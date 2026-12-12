@@ -33,6 +33,18 @@ def Operation.usedLabels : Operation → List Label
   | .MUL _ _ _ | .MULH _ _ _ | .MULHSU _ _ _ | .MULHU _ _ _
   | .DIV _ _ _ | .DIVU _ _ _ | .REM _ _ _ | .REMU _ _ _
   | .MULW _ _ _ | .DIVW _ _ _ | .DIVUW _ _ _ | .REMW _ _ _ | .REMUW _ _ _
+  | .ANDN _ _ _ | .ORN _ _ _ | .XNOR _ _ _
+  | .CLZ _ _ | .CTZ _ _ | .CPOP _ _
+  | .MAX _ _ _ | .MAXU _ _ _ | .MIN _ _ _ | .MINU _ _ _
+  | .SEXT_B _ _ | .SEXT_H _ _ | .ZEXT_H _ _
+  | .ROL _ _ _ | .ROR _ _ _ | .RORI _ _ _
+  | .ORC_B _ _ | .REV8 _ _
+  | .SH1ADD _ _ _ | .SH2ADD _ _ _ | .SH3ADD _ _ _
+  | .BCLR _ _ _ | .BEXT _ _ _ | .BINV _ _ _ | .BSET _ _ _
+  | .BCLRI _ _ _ | .BEXTI _ _ _ | .BINVI _ _ _ | .BSETI _ _ _
+  | .BREV8 _ _ | .ZIP _ _ | .UNZIP _ _ | .PACK _ _ _ | .PACKH _ _ _
+  | .CLMUL _ _ _ | .CLMULH _ _ _
+  | .CZERO_EQZ _ _ _ | .CZERO_NEZ _ _ _
   | .FENCE _ _ | .FENCE_I | .ECALL | .EBREAK
   | .LR_W _ _ | .SC_W _ _ _ | .AMO_W _ _ _ _
   | .CSRRW _ _ _ | .CSRRS _ _ _ | .CSRRC _ _ _

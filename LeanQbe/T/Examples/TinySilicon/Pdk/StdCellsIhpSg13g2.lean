@@ -21,11 +21,13 @@ digital standard-cell library (`sg13g2_stdcell.v`, `84` total foundry cells) and
   `sg13g2_stdcell.v`.
 - **8** zero-output physical filler / decap / antenna / sighold cells emitted by OpenROAD P&R
   (`sg13g2_fill_{1,2,4,8}`, `sg13g2_decap_{4,8}`, `sg13g2_antennanp`, `sg13g2_sighold`).
-- **16** sequential / ICG / latch primitives (`9` DFF/SDFF, `2` ICG, `5` latch) across **11**
-  archetypes.
-- **6** tristate cells (`sg13g2_ebufn_{2,4,8}`, `sg13g2_einvn_{2,4,8}`) explicitly excluded so
-  no tristate contention can silently lower as combinational logic (`54 + 8 + 16 + 6 = 84`).
-- **8** official foundry 1P/2P SRAM blackbox macros (`RM_IHPSG13_1P_*`, `RM_IHPSG13_2P_*`).
+- **12** sequential / ICG / resetless-latch primitives (`9` DFF/SDFF, `2` ICG, `1` resetless latch)
+  across **8** archetypes.
+- **10** excluded cells (`6` tristate `sg13g2_ebufn_*`/`sg13g2_einvn_*`, plus `4` async-reset
+  latches `sg13g2_dlhr_1`/`sg13g2_dlhrq_1`/`sg13g2_dllr_1`/`sg13g2_dllrq_1` whose `RESET_B` pin is
+  not modeled by `LatchSpec`) so no tristate or unmodeled reset pin can silently lower
+  (`54 + 8 + 12 + 6 + 4 = 84`).
+- **11** official foundry 1P SRAM blackbox macros (`RM_IHPSG13_1P_*`).
 -/
 
 set_option autoImplicit false
@@ -236,7 +238,7 @@ def sg13g2PhysEntries : List (String × CellKind) :=
   , ("sg13g2_antennanp", physAntenna), ("sg13g2_sighold", physSighold)
   ]
 
-/-! ## 4. Sequential / ICG / Latch Primitives (`16` Cells) -/
+/-! ## 4. Sequential / ICG / Resetless-Latch Primitives (`12` Cells) -/
 
 /-- Active-low asynchronous clear (`RESET_B = 0 => Q := 0`). -/
 def rstBAsyncClear : DffResetSpec :=
@@ -288,19 +290,7 @@ def arch_dlhq : CellKind :=
   .latch { dPin := "D", enPin := "GATE", enPol := .high
          , qPin := "Q", qnPin := none, transparent := true }
 
-def arch_dlhr : CellKind :=
-  .latch { dPin := "D", enPin := "GATE", enPol := .high
-         , qPin := "Q", qnPin := some "Q_N", transparent := true }
-
-def arch_dllr : CellKind :=
-  .latch { dPin := "D", enPin := "GATE_N", enPol := .low
-         , qPin := "Q", qnPin := some "Q_N", transparent := true }
-
-def arch_dllrq : CellKind :=
-  .latch { dPin := "D", enPin := "GATE_N", enPol := .low
-         , qPin := "Q", qnPin := none, transparent := true }
-
-/-- All `16` sequential / ICG / latch cells in `sg13g2_stdcell`. -/
+/-- All `12` sequential / ICG / resetless-latch cells in `sg13g2_stdcell`. -/
 def sg13g2SeqEntries : List (String × CellKind) :=
   [ ("sg13g2_dfrbp_1", arch_dfrbp), ("sg13g2_dfrbp_2", arch_dfrbp)
   , ("sg13g2_dfrbpq_1", arch_dfrbpq), ("sg13g2_dfrbpq_2", arch_dfrbpq)
@@ -308,9 +298,7 @@ def sg13g2SeqEntries : List (String × CellKind) :=
   , ("sg13g2_sdfrbpq_1", arch_sdfrbpq), ("sg13g2_sdfrbpq_2", arch_sdfrbpq)
   , ("sg13g2_sdfbbp_1", arch_sdfbbp)
   , ("sg13g2_lgcp_1", arch_lgcp), ("sg13g2_slgcp_1", arch_slgcp)
-  , ("sg13g2_dlhq_1", arch_dlhq), ("sg13g2_dlhr_1", arch_dlhr)
-  , ("sg13g2_dlhrq_1", arch_dlhq)
-  , ("sg13g2_dllr_1", arch_dllr), ("sg13g2_dllrq_1", arch_dllrq)
+  , ("sg13g2_dlhq_1", arch_dlhq)
   ]
 
 /-- The `6` tristate cells intentionally excluded from `sg13g2Lib`. -/
@@ -318,6 +306,11 @@ def sg13g2ExcludedTristateNames : List String :=
   [ "sg13g2_ebufn_2", "sg13g2_ebufn_4", "sg13g2_ebufn_8"
   , "sg13g2_einvn_2", "sg13g2_einvn_4", "sg13g2_einvn_8"
   ]
+
+/-- The `4` async-reset latch cells intentionally excluded from `sg13g2Lib` so an unmodeled
+`RESET_B` pin on a latch can never silently lower. -/
+def sg13g2ExcludedAsyncLatchNames : List String :=
+  [ "sg13g2_dlhr_1", "sg13g2_dlhrq_1", "sg13g2_dllr_1", "sg13g2_dllrq_1" ]
 
 /-! ## 5. Official IHP SG13G2 Hard SRAM Macro Blackboxes (`8` Macros) -/
 
@@ -344,11 +337,14 @@ def mkIhpSram1pBmBist (addrW dataW : Nat) : CellKind :=
         , { name := "A_BIST_BM", dir := .input, width := dataW }
         ] }
 
-/-- Official IHP SG13G2 1P SRAM blackbox entries (`256B`..`16KB`). -/
+/-- Official IHP SG13G2 1P SRAM blackbox entries (`512B`..`16KB`). -/
 def sg13g2SramEntries : List (String × CellKind) :=
-  [ ("RM_IHPSG13_1P_256x32_c2_bm_bist", mkIhpSram1pBmBist 8 32)
+  [ ("RM_IHPSG13_1P_256x16_c2_bm_bist", mkIhpSram1pBmBist 8 16)
+  , ("RM_IHPSG13_1P_512x16_c2_bm_bist", mkIhpSram1pBmBist 9 16)
+  , ("RM_IHPSG13_1P_256x32_c2_bm_bist", mkIhpSram1pBmBist 8 32)
   , ("RM_IHPSG13_1P_512x32_c2_bm_bist", mkIhpSram1pBmBist 9 32)
   , ("RM_IHPSG13_1P_1024x32_c2_bm_bist", mkIhpSram1pBmBist 10 32)
+  , ("RM_IHPSG13_1P_256x48_c2_bm_bist", mkIhpSram1pBmBist 8 48)
   , ("RM_IHPSG13_1P_256x64_c2_bm_bist", mkIhpSram1pBmBist 8 64)
   , ("RM_IHPSG13_1P_512x64_c2_bm_bist", mkIhpSram1pBmBist 9 64)
   , ("RM_IHPSG13_1P_1024x64_c2_bm_bist", mkIhpSram1pBmBist 10 64)
@@ -358,7 +354,7 @@ def sg13g2SramEntries : List (String × CellKind) :=
 
 /-! ## 6. Complete `sg13g2Lib` & Kernel-Checked TCB Audit (`<= std3`) -/
 
-/-- Complete `86`-entry IHP SG13G2 lookup list (`54` comb + `8` phys + `16` seq + `8` SRAM). -/
+/-- Complete `85`-entry IHP SG13G2 lookup list (`54` comb + `8` phys + `12` seq + `11` SRAM). -/
 def sg13g2Entries : List (String × CellKind) :=
   sg13g2CombEntries ++ sg13g2PhysEntries ++ sg13g2SeqEntries ++ sg13g2SramEntries
 
@@ -387,20 +383,24 @@ def physCellWf : CellKind → Bool
 theorem sg13g2_inventory_accounting :
     sg13g2CombEntries.length = 54 ∧
     sg13g2PhysEntries.length = 8 ∧
-    sg13g2SeqEntries.length = 16 ∧
+    sg13g2SeqEntries.length = 12 ∧
     sg13g2ExcludedTristateNames.length = 6 ∧
+    sg13g2ExcludedAsyncLatchNames.length = 4 ∧
     sg13g2CombEntries.length + sg13g2PhysEntries.length +
-      sg13g2SeqEntries.length + sg13g2ExcludedTristateNames.length = 84 ∧
-    sg13g2SramEntries.length = 8 ∧
-    sg13g2Entries.length = 86 :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+      sg13g2SeqEntries.length + sg13g2ExcludedTristateNames.length +
+      sg13g2ExcludedAsyncLatchNames.length = 84 ∧
+    sg13g2SramEntries.length = 11 ∧
+    sg13g2Entries.length = 85 :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 theorem sg13g2_names_nodup :
     hasNoDups (sg13g2Entries.map Prod.fst) = true := by decide
 
 theorem sg13g2_tristate_excluded :
     sg13g2ExcludedTristateNames.all (fun n => !((sg13g2Entries.map Prod.fst).contains n)) =
-      true := rfl
+      true ∧
+    sg13g2ExcludedAsyncLatchNames.all (fun n => !((sg13g2Entries.map Prod.fst).contains n)) =
+      true := ⟨rfl, rfl⟩
 
 theorem sg13g2_comb_all_wf :
     sg13g2CombEntries.all (fun e => combCellWf e.2) = true := rfl

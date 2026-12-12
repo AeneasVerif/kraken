@@ -271,6 +271,124 @@ AArch64/X64 convention); labels and compound expressions resolve directly via `C
   if b == 0#w then a
   else a % b
 
+/-! ## Zbb Bit-Manipulation Helpers (RISC-V Bitmanip Spec v1.0) -/
+
+/-- Count leading zeros from bit `k - 1` down to `0` (auxiliary for `rvClz`). -/
+@[kstep] def rvClzAux {w : Nat} (a : BitVec w) : Nat → Nat
+  | 0 => 0
+  | k + 1 => if a.getLsbD k then 0 else 1 + rvClzAux a k
+
+/-- `CLZ`: count leading zeros in `w`-bit word `a` (`0..w`; returns `w` when `a = 0`). -/
+@[kstep] def rvClz {w : Nat} (a : BitVec w) : BitVec w :=
+  BitVec.ofNat w (rvClzAux a w)
+
+/-- Count trailing zeros from bit `i` upward over `rem` remaining bits (auxiliary for `rvCtz`). -/
+@[kstep] def rvCtzAux {w : Nat} (a : BitVec w) (i : Nat) : Nat → Nat
+  | 0 => 0
+  | rem + 1 => if a.getLsbD i then 0 else 1 + rvCtzAux a (i + 1) rem
+
+/-- `CTZ`: count trailing zeros in `w`-bit word `a` (`0..w`; returns `w` when `a = 0`). -/
+@[kstep] def rvCtz {w : Nat} (a : BitVec w) : BitVec w :=
+  BitVec.ofNat w (rvCtzAux a 0 w)
+
+/-- Count set bits in `0 .. k - 1` (auxiliary for `rvCpop`). -/
+@[kstep] def rvCpopAux {w : Nat} (a : BitVec w) : Nat → Nat
+  | 0 => 0
+  | k + 1 => (if a.getLsbD k then 1 else 0) + rvCpopAux a k
+
+/-- `CPOP`: population count of `w`-bit word `a` (`0..w`). -/
+@[kstep] def rvCpop {w : Nat} (a : BitVec w) : BitVec w :=
+  BitVec.ofNat w (rvCpopAux a w)
+
+/-- `ORC.B` byte accumulator over bytes `0 .. k - 1`. -/
+@[kstep] def rvOrcBAux {w : Nat} (a : BitVec w) : Nat → BitVec w
+  | 0 => 0#w
+  | k + 1 =>
+    let b := a.extractLsb' (k * 8) 8
+    let byteMask : BitVec w := if b != 0#8 then (0xFF#8).zeroExtend w <<< (k * 8) else 0#w
+    byteMask ||| rvOrcBAux a k
+
+/-- `ORC.B`: set each byte to `0xFF` if any bit in that byte is `1`, else `0x00`. -/
+@[kstep] def rvOrcB {w : Nat} (a : BitVec w) : BitVec w :=
+  rvOrcBAux a (w / 8)
+
+/-- `REV8` byte accumulator placing byte `nBytes - 1 - k` at byte `k`. -/
+@[kstep] def rvRev8Aux {w : Nat} (a : BitVec w) (nBytes : Nat) : Nat → BitVec w
+  | 0 => 0#w
+  | k + 1 =>
+    let srcByte := nBytes - 1 - k
+    let b := a.extractLsb' (srcByte * 8) 8
+    (b.zeroExtend w <<< (k * 8)) ||| rvRev8Aux a nBytes k
+
+/-- `REV8`: reverse the byte order of a `w`-bit word (`w` a multiple of `8`). -/
+@[kstep] def rvRev8 {w : Nat} (a : BitVec w) : BitVec w :=
+  rvRev8Aux a (w / 8) (w / 8)
+
+/-- Reverse the 8 bits of a single byte. -/
+@[kstep] def rvBrevByte (b : BitVec 8) : BitVec 8 :=
+  (b.extractLsb' 0 1 ++ b.extractLsb' 1 1 ++ b.extractLsb' 2 1 ++ b.extractLsb' 3 1 ++
+   b.extractLsb' 4 1 ++ b.extractLsb' 5 1 ++ b.extractLsb' 6 1 ++ b.extractLsb' 7 1)
+
+/-- `BREV8` byte accumulator over bytes `0 .. k - 1`. -/
+@[kstep] def rvBrev8Aux {w : Nat} (a : BitVec w) : Nat → BitVec w
+  | 0 => 0#w
+  | k + 1 =>
+    let b := rvBrevByte (a.extractLsb' (k * 8) 8)
+    (b.zeroExtend w <<< (k * 8)) ||| rvBrev8Aux a k
+
+/-- `BREV8` (`Zbkb`): reverse the bit order within each byte of `a`. -/
+@[kstep] def rvBrev8 {w : Nat} (a : BitVec w) : BitVec w :=
+  rvBrev8Aux a (w / 8)
+
+/-- `ZIP` (`Zbkb`, RV32): interleave low 16 bits at even positions and high 16 bits at odd positions. -/
+@[kstep] def rvZip32Aux (a : BitVec 32) : Nat → BitVec 32
+  | 0 => 0#32
+  | k + 1 =>
+    let lo : BitVec 32 := if a.getLsbD k then 1#32 <<< (2 * k) else 0#32
+    let hi : BitVec 32 := if a.getLsbD (16 + k) then 1#32 <<< (2 * k + 1) else 0#32
+    lo ||| hi ||| rvZip32Aux a k
+
+@[kstep] def rvZip32 (a : BitVec 32) : BitVec 32 := rvZip32Aux a 16
+
+/-- `UNZIP` (`Zbkb`, RV32): gather even bits into low 16 bits and odd bits into high 16 bits. -/
+@[kstep] def rvUnzip32Aux (a : BitVec 32) : Nat → BitVec 32
+  | 0 => 0#32
+  | k + 1 =>
+    let lo : BitVec 32 := if a.getLsbD (2 * k) then 1#32 <<< k else 0#32
+    let hi : BitVec 32 := if a.getLsbD (2 * k + 1) then 1#32 <<< (16 + k) else 0#32
+    lo ||| hi ||| rvUnzip32Aux a k
+
+@[kstep] def rvUnzip32 (a : BitVec 32) : BitVec 32 := rvUnzip32Aux a 16
+
+/-- `PACK` (`Zbkb`): concatenate low `w/2` bits of `b` above low `w/2` bits of `a`. -/
+@[kstep] def rvPack {w : Nat} (a b : BitVec w) : BitVec w :=
+  let half := w / 2
+  ((b.extractLsb' 0 half).zeroExtend w <<< half) ||| (a.extractLsb' 0 half).zeroExtend w
+
+/-- `PACKH` (`Zbkb`): zero-extended `(b[7:0] ++ a[7:0])`. -/
+@[kstep] def rvPackh {w : Nat} (a b : BitVec w) : BitVec w :=
+  ((b.extractLsb' 0 8).zeroExtend w <<< 8) ||| (a.extractLsb' 0 8).zeroExtend w
+
+/-- `CLMUL` (`Zbkc`) accumulator over bit positions `0 .. k - 1`. -/
+@[kstep] def rvClmulAux {w : Nat} (a b : BitVec w) : Nat → BitVec w
+  | 0 => 0#w
+  | k + 1 => (if b.getLsbD k then a <<< k else 0#w) ^^^ rvClmulAux a b k
+
+/-- `CLMUL` (`Zbkc`): low `w` bits of carryless (GF(2)[x]) product `a * b`. -/
+@[kstep] def rvClmul {w : Nat} (a b : BitVec w) : BitVec w :=
+  rvClmulAux a b w
+
+/-- `CLMULH` (`Zbkc`) accumulator over bit positions `1 .. k`. -/
+@[kstep] def rvClmulhAux {w : Nat} (a b : BitVec w) : Nat → BitVec w
+  | 0 => 0#w
+  | k + 1 =>
+    let term := if k = 0 then 0#w else if b.getLsbD k then a >>> (w - k) else 0#w
+    term ^^^ rvClmulhAux a b k
+
+/-- `CLMULH` (`Zbkc`): high `w` bits of carryless (GF(2)[x]) product `a * b`. -/
+@[kstep] def rvClmulh {w : Nat} (a b : BitVec w) : BitVec w :=
+  rvClmulhAux a b w
+
 /-- Apply a 32-bit RV64 `*W` register-register operation, sign-extending the 32-bit result to `cfg.bits`. -/
 @[kstep] def evalWordOp (cfg : Config) (f : BitVec 32 → BitVec 32 → BitVec 32)
     (rd rs1 rs2 : Reg) (s : MachineData cfg.bits) (next : MachineData cfg.bits → Effects cfg.bits) :
@@ -502,6 +620,213 @@ Byte-level PC bounds, wrapping, and `IALIGN` checks are enforced in `Kraken.RISC
     match cfg.hasM with
     | false => .unimplemented "M extension disabled"
     | true => evalWordOp cfg rvRemu rd rs1 rs2 s next
+  -- Zbb extension (RISC-V Bitmanip Spec v1.0)
+  | .ANDN rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (s.regs.get rs1 &&& ~~~(s.regs.get rs2)) next
+  | .ORN rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (s.regs.get rs1 ||| ~~~(s.regs.get rs2)) next
+  | .XNOR rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (~~~(s.regs.get rs1 ^^^ s.regs.get rs2)) next
+  | .CLZ rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (rvClz (s.regs.get rs1)) next
+  | .CTZ rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (rvCtz (s.regs.get rs1)) next
+  | .CPOP rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (rvCpop (s.regs.get rs1)) next
+  | .MAX rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let v1 := s.regs.get rs1
+      let v2 := s.regs.get rs2
+      s.setReg rd (if v1.slt v2 then v2 else v1) next
+  | .MAXU rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let v1 := s.regs.get rs1
+      let v2 := s.regs.get rs2
+      s.setReg rd (if v1.ult v2 then v2 else v1) next
+  | .MIN rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let v1 := s.regs.get rs1
+      let v2 := s.regs.get rs2
+      s.setReg rd (if v1.slt v2 then v1 else v2) next
+  | .MINU rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let v1 := s.regs.get rs1
+      let v2 := s.regs.get rs2
+      s.setReg rd (if v1.ult v2 then v1 else v2) next
+  | .SEXT_B rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (((s.regs.get rs1).setWidth 8).signExtend cfg.bits) next
+  | .SEXT_H rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (((s.regs.get rs1).setWidth 16).signExtend cfg.bits) next
+  | .ZEXT_H rd rs1 =>
+    match cfg.hasZbb || cfg.hasZbkb with
+    | false => .unimplemented "Zbb/Zbkb extension disabled"
+    | true => s.setReg rd (((s.regs.get rs1).setWidth 16).zeroExtend cfg.bits) next
+  | .ROL rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd ((s.regs.get rs1).rotateLeft sh) next
+  | .ROR rd rs1 rs2 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd ((s.regs.get rs1).rotateRight sh) next
+  | .RORI rd rs1 shamt =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true =>
+      match decide (shamt < cfg.bits) with
+      | false => .unimplemented "RORI shift amount out of range"
+      | true => s.setReg rd ((s.regs.get rs1).rotateRight shamt) next
+  | .ORC_B rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (rvOrcB (s.regs.get rs1)) next
+  | .REV8 rd rs1 =>
+    match cfg.hasZbb with
+    | false => .unimplemented "Zbb extension disabled"
+    | true => s.setReg rd (rvRev8 (s.regs.get rs1)) next
+  -- Zba extension: address generation
+  | .SH1ADD rd rs1 rs2 =>
+    match cfg.hasZba with
+    | false => .unimplemented "Zba extension disabled"
+    | true => s.setReg rd ((s.regs.get rs1 <<< 1) + s.regs.get rs2) next
+  | .SH2ADD rd rs1 rs2 =>
+    match cfg.hasZba with
+    | false => .unimplemented "Zba extension disabled"
+    | true => s.setReg rd ((s.regs.get rs1 <<< 2) + s.regs.get rs2) next
+  | .SH3ADD rd rs1 rs2 =>
+    match cfg.hasZba with
+    | false => .unimplemented "Zba extension disabled"
+    | true => s.setReg rd ((s.regs.get rs1 <<< 3) + s.regs.get rs2) next
+  -- Zbs extension: single-bit instructions
+  | .BSET rd rs1 rs2 =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd (s.regs.get rs1 ||| (BitVec.ofNat cfg.bits 1 <<< sh)) next
+  | .BCLR rd rs1 rs2 =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd (s.regs.get rs1 &&& ~~~(BitVec.ofNat cfg.bits 1 <<< sh)) next
+  | .BINV rd rs1 rs2 =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd (s.regs.get rs1 ^^^ (BitVec.ofNat cfg.bits 1 <<< sh)) next
+  | .BEXT rd rs1 rs2 =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      let sh := (s.regs.get rs2).toNat % cfg.bits
+      s.setReg rd ((s.regs.get rs1 >>> sh) &&& BitVec.ofNat cfg.bits 1) next
+  | .BSETI rd rs1 shamt =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      match decide (shamt < cfg.bits) with
+      | false => .unimplemented "BSETI shift amount out of range"
+      | true => s.setReg rd (s.regs.get rs1 ||| (BitVec.ofNat cfg.bits 1 <<< shamt)) next
+  | .BCLRI rd rs1 shamt =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      match decide (shamt < cfg.bits) with
+      | false => .unimplemented "BCLRI shift amount out of range"
+      | true => s.setReg rd (s.regs.get rs1 &&& ~~~(BitVec.ofNat cfg.bits 1 <<< shamt)) next
+  | .BINVI rd rs1 shamt =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      match decide (shamt < cfg.bits) with
+      | false => .unimplemented "BINVI shift amount out of range"
+      | true => s.setReg rd (s.regs.get rs1 ^^^ (BitVec.ofNat cfg.bits 1 <<< shamt)) next
+  | .BEXTI rd rs1 shamt =>
+    match cfg.hasZbs with
+    | false => .unimplemented "Zbs extension disabled"
+    | true =>
+      match decide (shamt < cfg.bits) with
+      | false => .unimplemented "BEXTI shift amount out of range"
+      | true => s.setReg rd ((s.regs.get rs1 >>> shamt) &&& BitVec.ofNat cfg.bits 1) next
+  -- Zbkb extension: scalar crypto bitmanip completion
+  | .BREV8 rd rs1 =>
+    match cfg.hasZbkb with
+    | false => .unimplemented "Zbkb extension disabled"
+    | true => s.setReg rd (rvBrev8 (s.regs.get rs1)) next
+  | .ZIP rd rs1 =>
+    match cfg.hasZbkb with
+    | false => .unimplemented "Zbkb extension disabled"
+    | true =>
+      match cfg.xlen with
+      | .RV32 => s.setReg rd ((rvZip32 ((s.regs.get rs1).setWidth 32)).zeroExtend cfg.bits) next
+      | .RV64 => .unimplemented "ZIP requires RV32 + Zbkb"
+  | .UNZIP rd rs1 =>
+    match cfg.hasZbkb with
+    | false => .unimplemented "Zbkb extension disabled"
+    | true =>
+      match cfg.xlen with
+      | .RV32 => s.setReg rd ((rvUnzip32 ((s.regs.get rs1).setWidth 32)).zeroExtend cfg.bits) next
+      | .RV64 => .unimplemented "UNZIP requires RV32 + Zbkb"
+  | .PACK rd rs1 rs2 =>
+    match cfg.hasZbkb with
+    | false => .unimplemented "Zbkb extension disabled"
+    | true => s.setReg rd (rvPack (s.regs.get rs1) (s.regs.get rs2)) next
+  | .PACKH rd rs1 rs2 =>
+    match cfg.hasZbkb with
+    | false => .unimplemented "Zbkb extension disabled"
+    | true => s.setReg rd (rvPackh (s.regs.get rs1) (s.regs.get rs2)) next
+  -- Zbkc extension: carryless multiply
+  | .CLMUL rd rs1 rs2 =>
+    match cfg.hasZbkc with
+    | false => .unimplemented "Zbkc extension disabled"
+    | true => s.setReg rd (rvClmul (s.regs.get rs1) (s.regs.get rs2)) next
+  | .CLMULH rd rs1 rs2 =>
+    match cfg.hasZbkc with
+    | false => .unimplemented "Zbkc extension disabled"
+    | true => s.setReg rd (rvClmulh (s.regs.get rs1) (s.regs.get rs2)) next
+  -- Zicond extension: integer conditional operations
+  | .CZERO_EQZ rd rs1 rs2 =>
+    match cfg.hasZicond with
+    | false => .unimplemented "Zicond extension disabled"
+    | true =>
+      let res := if s.regs.get rs2 == BitVec.ofNat cfg.bits 0 then BitVec.ofNat cfg.bits 0 else s.regs.get rs1
+      s.setReg rd res next
+  | .CZERO_NEZ rd rs1 rs2 =>
+    match cfg.hasZicond with
+    | false => .unimplemented "Zicond extension disabled"
+    | true =>
+      let res := if s.regs.get rs2 != BitVec.ofNat cfg.bits 0 then BitVec.ofNat cfg.bits 0 else s.regs.get rs1
+      s.setReg rd res next
   -- Memory ordering & environment
   | .FENCE _ _ => next s
   | .FENCE_I   => next s

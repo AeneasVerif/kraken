@@ -410,3 +410,7 @@ roots = ["TinySilicon.Tv0BioV3IhpCert"]
 [[lean_lib]]
 name = "TinySiliconTv0BioV3Gf180"
 roots = ["TinySilicon.Tv0BioV3Gf180Cert"]
+
+[[lean_lib]]
+name = "TinySiliconTv0BioHarvardIhp"
+roots = ["TinySilicon.Tv0BioHarvardIhpCert"]

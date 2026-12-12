@@ -410,4 +410,71 @@ example :
     ((stepB .rv64im rv64AddiImg base st0 .done).run 0).map (fun st => (st.data.regs.X10, st.pc)) =
       Except.ok (42#64, Int64.ofBitVec (base + 4#64)) := rfl
 
+/-! ## `Zbb 1.0` Encode / Decode Round-Trip Tests (`encode32With` / `decode32With`) -/
+
+private def checkZbb (cfg : Config) (ins : Instr) (w : BitVec 32) : Bool :=
+  encode32With cfg ins == some w && decode32With cfg w == some ins
+
+example : checkZbb .rv32imczbb ⟨.ANDN   .x10 .x11 .x12⟩ 0x40c5f533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.ORN    .x10 .x11 .x12⟩ 0x40c5e533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.XNOR   .x10 .x11 .x12⟩ 0x40c5c533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.MIN    .x10 .x11 .x12⟩ 0x0ac5c533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.MINU   .x10 .x11 .x12⟩ 0x0ac5d533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.MAX    .x10 .x11 .x12⟩ 0x0ac5e533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.MAXU   .x10 .x11 .x12⟩ 0x0ac5f533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.ROL    .x10 .x11 .x12⟩ 0x60c59533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.ROR    .x10 .x11 .x12⟩ 0x60c5d533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.CLZ    .x10 .x11⟩      0x60059513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.CTZ    .x10 .x11⟩      0x60159513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.CPOP   .x10 .x11⟩      0x60259513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.SEXT_B .x10 .x11⟩      0x60459513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.SEXT_H .x10 .x11⟩      0x60559513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.ZEXT_H .x10 .x11⟩      0x0805c533#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.RORI   .x10 .x11 7⟩    0x6075d513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.ORC_B  .x10 .x11⟩      0x2875d513#32 = true := rfl
+example : checkZbb .rv32imczbb ⟨.REV8   .x10 .x11⟩      0x6985d513#32 = true := rfl
+example : checkZbb .rv64imzbb  ⟨.ZEXT_H .x10 .x11⟩      0x0805c53b#32 = true := rfl
+example : checkZbb .rv64imzbb  ⟨.REV8   .x10 .x11⟩      0x6b85d513#32 = true := rfl
+example : decode32With .rv32imc 0x40c5f533#32 = none := rfl
+
+/-! ## `Zba`, `Zbs`, `Zbkb`, `Zbkc`, `Zicond` Golden Binary Vectors -/
+
+-- Zba (f7=0b0010000=0x10, f3=2/4/6, op=0x33)
+example : checkZbb .rv32imcbkc ⟨.SH1ADD .x10 .x11 .x12⟩ 0x20c5a533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.SH2ADD .x10 .x11 .x12⟩ 0x20c5c533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.SH3ADD .x10 .x11 .x12⟩ 0x20c5e533#32 = true := rfl
+
+-- Zbs (register and immediate forms)
+example : checkZbb .rv32imcbkc ⟨.BSET  .x10 .x11 .x12⟩ 0x28c59533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BCLR  .x10 .x11 .x12⟩ 0x48c59533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BINV  .x10 .x11 .x12⟩ 0x68c59533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BEXT  .x10 .x11 .x12⟩ 0x48c5d533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BSETI .x10 .x11 7⟩    0x28759513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BCLRI .x10 .x11 7⟩    0x48759513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BINVI .x10 .x11 7⟩    0x68759513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.BEXTI .x10 .x11 7⟩    0x4875d513#32 = true := rfl
+
+-- Zbkb (BREV8, ZIP, UNZIP, PACK, PACKH; PACK with rs2=x0 aliases ZEXT_H on RV32)
+example : checkZbb .rv32imcbkc ⟨.BREV8 .x10 .x11⟩      0x6875d513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.ZIP   .x10 .x11⟩      0x08f59513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.UNZIP .x10 .x11⟩      0x08f5d513#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.PACK  .x10 .x11 .x12⟩ 0x08c5c533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.PACKH .x10 .x11 .x12⟩ 0x08c5f533#32 = true := rfl
+example : encode32With .rv32imcbkc ⟨.PACK .x10 .x11 .x0⟩ = none := rfl
+
+-- Zbkc (CLMUL, CLMULH)
+example : checkZbb .rv32imcbkc ⟨.CLMUL  .x10 .x11 .x12⟩ 0x0ac59533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.CLMULH .x10 .x11 .x12⟩ 0x0ac5b533#32 = true := rfl
+
+-- Zicond (CZERO.EQZ, CZERO.NEZ)
+example : checkZbb .rv32imcbkc ⟨.CZERO_EQZ .x10 .x11 .x12⟩ 0x0ec5d533#32 = true := rfl
+example : checkZbb .rv32imcbkc ⟨.CZERO_NEZ .x10 .x11 .x12⟩ 0x0ec5f533#32 = true := rfl
+
+-- Disabled extension guard checks
+example : decode32With .rv32imczbb 0x20c5a533#32 = none := rfl
+example : decode32With .rv32imczbb 0x28c59533#32 = none := rfl
+example : decode32With .rv32imczbb 0x6875d513#32 = none := rfl
+example : decode32With .rv32imczbb 0x0ac59533#32 = none := rfl
+example : decode32With .rv32imczbb 0x0ec5d533#32 = none := rfl
+
 end Kraken.RISCV.EncodeDecodeTests

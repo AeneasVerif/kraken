@@ -212,6 +212,16 @@ syntax &"slliw" : riscv_shift_imm_op
 syntax &"srliw" : riscv_shift_imm_op
 /-- Shift right arithmetic 32-bit word immediate (RV64I). -/
 syntax &"sraiw" : riscv_shift_imm_op
+/-- Rotate right immediate (Zbb). -/
+syntax &"rori" : riscv_shift_imm_op
+/-- Single-bit clear immediate (Zbs). -/
+syntax &"bclri" : riscv_shift_imm_op
+/-- Single-bit extract immediate (Zbs). -/
+syntax &"bexti" : riscv_shift_imm_op
+/-- Single-bit invert immediate (Zbs). -/
+syntax &"binvi" : riscv_shift_imm_op
+/-- Single-bit set immediate (Zbs). -/
+syntax &"bseti" : riscv_shift_imm_op
 
 /-- Three-register ALU and M-extension mnemonics taking `(rd, rs1, rs2)`. -/
 declare_syntax_cat riscv_rrr_op (behavior := both)
@@ -271,6 +281,50 @@ syntax &"divuw" : riscv_rrr_op
 syntax &"remw" : riscv_rrr_op
 /-- Unsigned 32-bit word remainder, sign-extended (RV64M). -/
 syntax &"remuw" : riscv_rrr_op
+/-- Bitwise AND with negated second operand (Zbb). -/
+syntax &"andn" : riscv_rrr_op
+/-- Bitwise OR with negated second operand (Zbb). -/
+syntax &"orn" : riscv_rrr_op
+/-- Bitwise XNOR (Zbb). -/
+syntax &"xnor" : riscv_rrr_op
+/-- Signed maximum (Zbb). -/
+syntax &"max" : riscv_rrr_op
+/-- Unsigned maximum (Zbb). -/
+syntax &"maxu" : riscv_rrr_op
+/-- Signed minimum (Zbb). -/
+syntax &"min" : riscv_rrr_op
+/-- Unsigned minimum (Zbb). -/
+syntax &"minu" : riscv_rrr_op
+/-- Rotate left (Zbb). -/
+syntax &"rol" : riscv_rrr_op
+/-- Rotate right (Zbb). -/
+syntax &"ror" : riscv_rrr_op
+/-- Shift left by 1 and add (Zba). -/
+syntax &"sh1add" : riscv_rrr_op
+/-- Shift left by 2 and add (Zba). -/
+syntax &"sh2add" : riscv_rrr_op
+/-- Shift left by 3 and add (Zba). -/
+syntax &"sh3add" : riscv_rrr_op
+/-- Single-bit clear (Zbs). -/
+syntax &"bclr" : riscv_rrr_op
+/-- Single-bit extract (Zbs). -/
+syntax &"bext" : riscv_rrr_op
+/-- Single-bit invert (Zbs). -/
+syntax &"binv" : riscv_rrr_op
+/-- Single-bit set (Zbs). -/
+syntax &"bset" : riscv_rrr_op
+/-- Pack low halves of registers (Zbkb). -/
+syntax &"pack" : riscv_rrr_op
+/-- Pack low bytes of registers (Zbkb). -/
+syntax &"packh" : riscv_rrr_op
+/-- Carryless multiply low (Zbkc). -/
+syntax &"clmul" : riscv_rrr_op
+/-- Carryless multiply high (Zbkc). -/
+syntax &"clmulh" : riscv_rrr_op
+/-- Conditional zero if rs2 == 0 (Zicond). -/
+syntax_affixed "czero.eqz" : riscv_rrr_op
+/-- Conditional zero if rs2 != 0 (Zicond). -/
+syntax_affixed "czero.nez" : riscv_rrr_op
 
 /-- Two-register pseudo-instruction mnemonics taking `(rd, rs)`. -/
 declare_syntax_cat riscv_rr_pseudo_op (behavior := both)
@@ -292,6 +346,28 @@ syntax &"snez" : riscv_rr_pseudo_op
 syntax &"sltz" : riscv_rr_pseudo_op
 /-- Set if greater than zero (`slt rd, x0, rs`). -/
 syntax &"sgtz" : riscv_rr_pseudo_op
+/-- Count leading zeros (Zbb). -/
+syntax &"clz" : riscv_rr_pseudo_op
+/-- Count trailing zeros (Zbb). -/
+syntax &"ctz" : riscv_rr_pseudo_op
+/-- Population count (Zbb). -/
+syntax &"cpop" : riscv_rr_pseudo_op
+/-- Sign-extend byte (Zbb). -/
+syntax_affixed "sext.b" : riscv_rr_pseudo_op
+/-- Sign-extend halfword (Zbb). -/
+syntax_affixed "sext.h" : riscv_rr_pseudo_op
+/-- Zero-extend halfword (Zbb). -/
+syntax_affixed "zext.h" : riscv_rr_pseudo_op
+/-- Bitwise OR-combine byte (Zbb). -/
+syntax_affixed "orc.b" : riscv_rr_pseudo_op
+/-- Byte-reverse (Zbb). -/
+syntax &"rev8" : riscv_rr_pseudo_op
+/-- Bit-reverse each byte (Zbkb). -/
+syntax &"brev8" : riscv_rr_pseudo_op
+/-- Bit interleave (Zbkb, RV32). -/
+syntax &"zip" : riscv_rr_pseudo_op
+/-- Bit deinterleave (Zbkb, RV32). -/
+syntax &"unzip" : riscv_rr_pseudo_op
 
 /-- Instruction-cache fence mnemonic (`fence.i`, Zifencei). -/
 declare_syntax_cat riscv_fence_i_op (behavior := both)

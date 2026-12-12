@@ -751,4 +751,94 @@ private def runImm64 (op : Operation) (a : BitVec 64) : Option (BitVec 64) :=
   | some st => st.data.regs == initX0_64.regs && st.data.regs.get .x0 == 0#64
   | none => false
 
+/-! ## 11. `Zbb 1.0` Bit-Manipulation Extension (RV32 & RV64) -/
+
+private def runZbbUn32 (op : Operation) (a : BitVec 32) : Option (BitVec 32) :=
+  (runOp .rv32imczbb op { regs := { X1 := a } }).map (·.data.regs.X3)
+
+private def runZbbUn64 (op : Operation) (a : BitVec 64) : Option (BitVec 64) :=
+  (runOp .rv64imzbb op { regs := { X1 := a } }).map (·.data.regs.X3)
+
+#guard runBin .rv32imczbb .ANDN 0x0f0f_f0f0#32 0x00ff_00ff#32 == some 0x0f00_f000#32
+#guard runBin .rv32imczbb .ORN  0x0f0f_0000#32 0x00ff_ff00#32 == some 0xff0f_00ff#32
+#guard runBin .rv32imczbb .XNOR 0xaaaa_5555#32 0xffff_0000#32 == some 0xaaaa_aaaa#32
+#guard runBin .rv32imczbb .MIN  (-5#32)        3#32           == some (-5#32)
+#guard runBin .rv32imczbb .MAX  (-5#32)        3#32           == some 3#32
+#guard runBin .rv32imczbb .MINU (-5#32)        3#32           == some 3#32
+#guard runBin .rv32imczbb .MAXU (-5#32)        3#32           == some (-5#32)
+#guard runBin .rv32imczbb .ROL  0x8000_0001#32 1#32           == some 0x0000_0003#32
+#guard runBin .rv32imczbb .ROR  0x8000_0001#32 1#32           == some 0xc000_0000#32
+#guard runBin .rv32imczbb .ROL  0x1234_5678#32 36#32          == some 0x2345_6781#32
+#guard runZbbUn32 (.RORI   .x3 .x1 8)  0x1234_5678#32 == some 0x7812_3456#32
+#guard runZbbUn32 (.CLZ    .x3 .x1)    0#32           == some 32#32
+#guard runZbbUn32 (.CLZ    .x3 .x1)    0x0080_0000#32 == some 8#32
+#guard runZbbUn32 (.CTZ    .x3 .x1)    0#32           == some 32#32
+#guard runZbbUn32 (.CTZ    .x3 .x1)    0x0080_0000#32 == some 23#32
+#guard runZbbUn32 (.CPOP   .x3 .x1)    0xa5a5_0f01#32 == some 13#32
+#guard runZbbUn32 (.SEXT_B .x3 .x1)    0x1234_5680#32 == some 0xffff_ff80#32
+#guard runZbbUn32 (.SEXT_H .x3 .x1)    0x1234_8001#32 == some 0xffff_8001#32
+#guard runZbbUn32 (.ZEXT_H .x3 .x1)    0x1234_8001#32 == some 0x0000_8001#32
+#guard runZbbUn32 (.ORC_B  .x3 .x1)    0x0001_8000#32 == some 0x00ff_ff00#32
+#guard runZbbUn32 (.REV8   .x3 .x1)    0x1234_5678#32 == some 0x7856_3412#32
+
+-- RV64 Zbb checks & disabled-flag guard
+#guard runZbbUn64 (.CLZ   .x3 .x1) 0#64                     == some 64#64
+#guard runZbbUn64 (.CTZ   .x3 .x1) 0#64                     == some 64#64
+#guard runZbbUn64 (.REV8  .x3 .x1) 0x0123_4567_89ab_cdef#64 == some 0xefcd_ab89_6745_2301#64
+#guard runZbbUn64 (.ORC_B .x3 .x1) 0x0001_0000_8000_00ff#64 == some 0x00ff_0000_ff00_00ff#64
+#guard isUnimpl (evalOp .rv32im (.ANDN .x3 .x1 .x2) {})
+#guard isUnimpl (evalOp .rv32imczbb (.RORI .x3 .x1 32) {})
+
+/-! ## 12. `Zba`, `Zbs`, `Zbkb`, `Zbkc`, `Zicond` Semantics Tests (RV32) -/
+
+private def runExtUn32 (op : Operation) (a : BitVec 32) : Option (BitVec 32) :=
+  (runOp .rv32imcbkc op { regs := { X1 := a } }).map (·.data.regs.X3)
+
+-- Zba
+#guard runBin .rv32imcbkc .SH1ADD 0x0000_0005#32 0x0000_0010#32 == some 0x0000_001a#32
+#guard runBin .rv32imcbkc .SH2ADD 0x0000_0005#32 0x0000_0010#32 == some 0x0000_0024#32
+#guard runBin .rv32imcbkc .SH3ADD 0x0000_0005#32 0x0000_0010#32 == some 0x0000_0038#32
+
+-- Zbs
+#guard runBin .rv32imcbkc .BSET 0x0000_0000#32 37#32 == some 0x0000_0020#32
+#guard runBin .rv32imcbkc .BCLR 0xffff_ffff#32 37#32 == some 0xffff_ffdf#32
+#guard runBin .rv32imcbkc .BINV 0x0000_0021#32 5#32  == some 0x0000_0001#32
+#guard runBin .rv32imcbkc .BEXT 0x0000_0020#32 5#32  == some 1#32
+#guard runBin .rv32imcbkc .BEXT 0x0000_0020#32 4#32  == some 0#32
+#guard runExtUn32 (.BSETI .x3 .x1 31) 0#32           == some 0x8000_0000#32
+#guard runExtUn32 (.BCLRI .x3 .x1 31) 0x8000_0001#32 == some 0x0000_0001#32
+#guard runExtUn32 (.BINVI .x3 .x1 0)  0x0000_0000#32 == some 0x0000_0001#32
+#guard runExtUn32 (.BEXTI .x3 .x1 31) 0x8000_0000#32 == some 1#32
+
+-- Zbkb
+#guard runExtUn32 (.BREV8 .x3 .x1) 0x8142_2418#32 == some 0x8142_2418#32
+#guard runExtUn32 (.BREV8 .x3 .x1) 0x0102_80f0#32 == some 0x8040_010f#32
+#guard runExtUn32 (.ZIP   .x3 .x1) 0x0001_0000#32 == some 0x0000_0002#32
+#guard runExtUn32 (.ZIP   .x3 .x1) 0x0000_ffff#32 == some 0x5555_5555#32
+#guard runExtUn32 (.UNZIP .x3 .x1) 0x5555_5555#32 == some 0x0000_ffff#32
+#guard runExtUn32 (.UNZIP .x3 .x1) 0xaaaa_aaaa#32 == some 0xffff_0000#32
+#guard runBin .rv32imcbkc .PACK  0x1234_5678#32 0x9abc_def0#32 == some 0xdef0_5678#32
+#guard runBin .rv32imcbkc .PACKH 0x1234_5678#32 0x9abc_def0#32 == some 0x0000_f078#32
+
+-- Zbkc (carryless multiply: (x + 1)*(x + 1) = x^2 + 1 in GF(2)[x], MSB*MSB -> bit 62 = bit 30 of clmulh)
+#guard runBin .rv32imcbkc .CLMUL  0x0000_0003#32 0x0000_0003#32 == some 0x0000_0005#32
+#guard runBin .rv32imcbkc .CLMULH 0x0000_0003#32 0x0000_0003#32 == some 0x0000_0000#32
+#guard runBin .rv32imcbkc .CLMUL  0x8000_0000#32 0x8000_0000#32 == some 0x0000_0000#32
+#guard runBin .rv32imcbkc .CLMULH 0x8000_0000#32 0x8000_0000#32 == some 0x4000_0000#32
+#guard runBin .rv32imcbkc .CLMUL  0xffff_ffff#32 0x0000_0003#32 == some 0x0000_0001#32
+#guard runBin .rv32imcbkc .CLMULH 0xffff_ffff#32 0x0000_0003#32 == some 0x0000_0001#32
+
+-- Zicond
+#guard runBin .rv32imcbkc .CZERO_EQZ 0xdead_beef#32 0#32 == some 0#32
+#guard runBin .rv32imcbkc .CZERO_EQZ 0xdead_beef#32 1#32 == some 0xdead_beef#32
+#guard runBin .rv32imcbkc .CZERO_NEZ 0xdead_beef#32 0#32 == some 0xdead_beef#32
+#guard runBin .rv32imcbkc .CZERO_NEZ 0xdead_beef#32 1#32 == some 0#32
+
+-- Disabled extension guards
+#guard isUnimpl (evalOp .rv32imczbb (.SH1ADD .x3 .x1 .x2) {})
+#guard isUnimpl (evalOp .rv32imczbb (.BSET .x3 .x1 .x2) {})
+#guard isUnimpl (evalOp .rv32imczbb (.BREV8 .x3 .x1) {})
+#guard isUnimpl (evalOp .rv32imczbb (.CLMUL .x3 .x1 .x2) {})
+#guard isUnimpl (evalOp .rv32imczbb (.CZERO_EQZ .x3 .x1 .x2) {})
+
 end Kraken.RISCV.SemanticsTests

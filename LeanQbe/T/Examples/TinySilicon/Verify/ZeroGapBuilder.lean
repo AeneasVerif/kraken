@@ -241,16 +241,18 @@ def buildPostPnrZeroGapBundle
     (rmOverride? : Option RMap := none)
     (bankLayout? : Option (Nat × Nat) := none)
     (invGoldMask : Nat := 0)
-    (connOutW? : Option Nat := none) : Except String PostPnrZeroGapBundle := do
+    (connOutW? : Option Nat := none)
+    (cutBb : Bool := false) : Except String PostPnrZeroGapBundle := do
   let connOutW := connOutW?.getD outW
   if connOutW > outW then
     .error s!"buildPostPnrZeroGapBundle: connOutW {connOutW} > outW {outW}"
   let src := String.fromUTF8! nlBytes
   let design ← parseDesign src
-  let topMod ←
+  let topMod0 ←
     match design.modules.find? (fun m => m.name == topModName) with
     | some m => .ok m
     | none => .error s!"buildPostPnrZeroGapBundle: module `{topModName}` not found"
+  let (topMod, _) ← if cutBb then cutBlackboxes topMod0 lib else .ok (topMod0, [])
   let (nlElab, _) ← elaborateModule topMod lib
   let (piKeysMsb, poKeysMsb) := collectPortBitKeysMsb topMod
   if piKeysMsb.size != nlElab.piIds.size then
