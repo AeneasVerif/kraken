@@ -56,35 +56,75 @@ open LeanQbe.T.Examples.Cpc.Rare.Lib.ArithRingKit
 
 /-! ## 1. Arithmetic, Real, `Reals_Ints`, and Skolem Pattern Combinators -/
 
-@[expose] public section
 
+@[expose] public section
 abbrev pIntDiv (a b : Pat) : Pat := papp .intDiv [a, b]
+end
+@[expose] public section
 abbrev pIntMod (a b : Pat) : Pat := papp .intMod [a, b]
+end
+@[expose] public section
 abbrev pIntDivByZero (a : Pat) : Pat := papp .intDivByZero [a]
+end
+@[expose] public section
 abbrev pModByZero (a : Pat) : Pat := papp .modByZero [a]
+end
+@[expose] public section
 abbrev pPurify (a : Pat) : Pat := papp .purify [a]
 
 abbrev pToReal (a : Pat) : Pat := papp .toReal [a]
+end
+@[expose] public section
 abbrev pToInt (x : Pat) : Pat := papp .toInt [x]
+end
+@[expose] public section
 abbrev pIsInt (x : Pat) : Pat := papp .isInt [x]
+end
+@[expose] public section
 abbrev pRealNeg (x : Pat) : Pat := papp .realNegOp [x]
+end
+@[expose] public section
 abbrev pRealAbs (x : Pat) : Pat := papp .realAbs [x]
+end
+@[expose] public section
 abbrev pRealDivByZero (x : Pat) : Pat := papp .realDivByZero [x]
+end
+@[expose] public section
 abbrev pRealAdd2 (x y : Pat) : Pat := papp .realAdd [x, y]
+end
+@[expose] public section
 abbrev pRealSub (x y : Pat) : Pat := papp .realSub [x, y]
+end
+@[expose] public section
 abbrev pRealMul2 (x y : Pat) : Pat := papp .realMul [x, y]
+end
+@[expose] public section
 abbrev pRealDiv (x y : Pat) : Pat := papp .realDiv [x, y]
+end
+@[expose] public section
 abbrev pRealDivTotal (x y : Pat) : Pat := papp .realDivTotal [x, y]
+end
+@[expose] public section
 abbrev pRealLe (x y : Pat) : Pat := papp .realLe [x, y]
+end
+@[expose] public section
 abbrev pRealLt (x y : Pat) : Pat := papp .realLt [x, y]
+end
+@[expose] public section
 abbrev pRealGe (x y : Pat) : Pat := papp .realGe [x, y]
+end
+@[expose] public section
 abbrev pRealGt (x y : Pat) : Pat := papp .realGt [x, y]
 
 abbrev pRealZero : Pat := papp .toReal [pnumx (eLit 0)]
-abbrev pRealOne : Pat := papp .toReal [pnumx (eLit 1)]
-abbrev pIntNegOneOp : Pat := papp .intNegOp [pnumx (eLit 1)]
-
 end
+@[expose] public section
+abbrev pRealOne : Pat := papp .toReal [pnumx (eLit 1)]
+end
+@[expose] public section
+abbrev pIntNegOneOp : Pat := papp .intNegOp [pnumx (eLit 1)]
+end
+
 
 /-! ## 2. Domain Lemmas (`Int`, `RealField`, Floor, Euclidean Div/Mod, & `int.log2`) -/
 
@@ -283,20 +323,9 @@ private theorem sound_int_mod_over_mod_v {op : NodeOp} (hop : op = .intAdd ∨ o
   subst hxsEq hysEq
   exact dyn_mk_eq (hmod xs1 ys1 r c)
 
-local macro "prove_ite_lift" sortTag:ident : tactic =>
-  `(tactic| (
-    intro tm si _ _ vL vR hL hR _
-    letI : RealField tm.R := tm.realField
-    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
-    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
-    rare_bind multi si bool 0 c eR $sortTag 1 x eR $sortTag 2 y eR $sortTag 3 a eR
-    eval_pat_simp_core; rw [← eL, ← eR]
-    apply dyn_mk_eq
-    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]))
 
 /-! ## 3. Verified Arithmetic RARE Rewrite Rules (`60` Rules Across Int, Real, & `Reals_Ints`) -/
 
-public section
 
 /-! ### 3.1 Inequality & Equality Eliminations and Normalizations (`16` Rules) -/
 
@@ -304,9 +333,11 @@ kit_rewrite ruleArithElimGtInt :
   pIntGt (pvar 0) (pvar 1) ↦ pNot (pIntGe (pvar 1) (pvar 0))
   by rare_prep int2 0 a 1 b; apply dyn_mk_eq; apply propext; omega
 
+public section
 kit_rewrite ruleArithElimGtReal :
   pRealGt (pvar 0) (pvar 1) ↦ pNot (pRealGe (pvar 1) (pvar 0))
   by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (Ops.Reals.realLt_iff_not_ge y x))
+end
 
 kit_rewrite ruleArithElimLtInt :
   pIntLt (pvar 0) (pvar 1) ↦ pNot (pIntGe (pvar 0) (pvar 1))
@@ -316,17 +347,15 @@ kit_rewrite ruleArithElimLtReal :
   pRealLt (pvar 0) (pvar 1) ↦ pNot (pRealGe (pvar 0) (pvar 1))
   by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (Ops.Reals.realLt_iff_not_ge x y))
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleArithElimLeqInt :
   pIntLe (pvar 0) (pvar 1) ↦ pIntGe (pvar 1) (pvar 0)
   by rare_prep int2 0 a 1 b
-
 end
 
-public section
+
 
 kit_rewrite ruleArithElimLeqReal :
   pRealLe (pvar 0) (pvar 1) ↦ pRealGe (pvar 1) (pvar 0)
@@ -408,6 +437,7 @@ kit_rewrite ruleArithAbsEqReal :
     pOr2 (pEq (pvar 0) (pvar 1)) (pEq (pvar 0) (pRealNeg (pvar 1)))
   by rare_prep real2 0 x 1 y; exact dyn_mk_eq (propext (realAbs_eq_iff x y))
 
+public section
 kit_rewrite ruleArithAbsIntGt :
   pIntGt (pIntAbs (pvar 0)) (pIntAbs (pvar 1)) ↦
     pIte (pIntGe (pvar 0) (pnumx (eLit 0)))
@@ -422,6 +452,7 @@ kit_rewrite ruleArithAbsIntGt :
     by_cases h0 : (0 : Int) ≤ x <;> by_cases h1 : (0 : Int) ≤ y <;>
       by_cases hn0 : x < 0 <;> by_cases hn1 : y < 0 <;>
       simp only [Ops.Core.smtIte, Ops.Ints.intAbs_eq_ite, h0, h1, hn0, hn1, ↓reduceIte] <;> omega
+end
 
 kit_rewrite ruleArithAbsRealGt :
   pRealGt (pRealAbs (pvar 0)) (pRealAbs (pvar 1)) ↦
@@ -440,22 +471,54 @@ kit_rewrite ruleArithAbsRealGt :
 kit_rewrite ruleArithGeqIteLiftInt :
   pIntGe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pIntGe (pvar 1) (pvar 3)) (pIntGe (pvar 2) (pvar 3))
-  by prove_ite_lift int
+  by
+    intro tm si _ _ vL vR hL hR _
+    letI : RealField tm.R := tm.realField
+    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
+    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
+    rare_bind multi si bool 0 c eR int 1 x eR int 2 y eR int 3 a eR
+    eval_pat_simp_core; rw [← eL, ← eR]
+    apply dyn_mk_eq
+    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]
 
 kit_rewrite ruleArithGeqIteLiftReal :
   pRealGe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pRealGe (pvar 1) (pvar 3)) (pRealGe (pvar 2) (pvar 3))
-  by prove_ite_lift real
+  by
+    intro tm si _ _ vL vR hL hR _
+    letI : RealField tm.R := tm.realField
+    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
+    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
+    rare_bind multi si bool 0 c eR real 1 x eR real 2 y eR real 3 a eR
+    eval_pat_simp_core; rw [← eL, ← eR]
+    apply dyn_mk_eq
+    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]
 
 kit_rewrite ruleArithLeqIteLiftInt :
   pIntLe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pIntLe (pvar 1) (pvar 3)) (pIntLe (pvar 2) (pvar 3))
-  by prove_ite_lift int
+  by
+    intro tm si _ _ vL vR hL hR _
+    letI : RealField tm.R := tm.realField
+    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
+    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
+    rare_bind multi si bool 0 c eR int 1 x eR int 2 y eR int 3 a eR
+    eval_pat_simp_core; rw [← eL, ← eR]
+    apply dyn_mk_eq
+    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]
 
 kit_rewrite ruleArithLeqIteLiftReal :
   pRealLe (pIte (pvar 0) (pvar 1) (pvar 2)) (pvar 3) ↦
     pIte (pvar 0) (pRealLe (pvar 1) (pvar 3)) (pRealLe (pvar 2) (pvar 3))
-  by prove_ite_lift real
+  by
+    intro tm si _ _ vL vR hL hR _
+    letI : RealField tm.R := tm.realField
+    have eL := patDenotes_imp_evalSimplePat? (by decide) hL
+    have eR := patDenotes_imp_evalSimplePat? (by decide) hR
+    rare_bind multi si bool 0 c eR real 1 x eR real 2 y eR real 3 a eR
+    eval_pat_simp_core; rw [← eL, ← eR]
+    apply dyn_mk_eq
+    by_cases hc : c <;> simp only [Ops.Core.smtIte, hc, ↓reduceIte]
 
 kit_rewrite ruleArithMaxGeq1Int :
   pIntGe (pIte (pIntGe (pvar 0) (pvar 1)) (pvar 0) (pvar 1)) (pvar 0) ↦ pTrue
@@ -597,19 +660,16 @@ kit_rewrite ruleArithModOverMod1 :
     pIntModTotal (pIntModTotal (pvar 1) (pvar 0)) (pvar 0) ↦ pIntModTotal (pvar 1) (pvar 0)
   by rare_prep int2 1 r 0 c; apply dyn_mk_eq; simp [Ops.Ints.intModTotal_eq_emod, int_emod_eq]
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleArithModOverMod :
   [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] ⊢
     pIntModTotal (pIntAddV [plist 0, pIntModTotal (pvar 1) (pvar 0), plist 1] true) (pvar 0) ↦
       pIntModTotal (pIntAddV [plist 0, pvar 1, plist 1] true) (pvar 0)
   by exact sound_int_mod_over_mod_v (.inl rfl) int_mod_over_mod_add
 
-end
 
-public section
 
 kit_rewrite ruleArithModOverModMult :
   [pEq (pEq (pvar 0) (pnumx (eLit 0))) pFalse] ⊢
@@ -631,6 +691,7 @@ kit_rewrite ruleArithDivisibleElim :
     eval_pat_simp; rw [← eL, ← eR]
     have hne : c ≠ 0 := by omega
     simp only [Ops.Ints.intModTotal, hne, ↓reduceIte]
+end
 
 kit_rewrite ruleArithRealDivTotal :
   [pEq (pEq (pvar 1) pRealZero) pFalse] ⊢
@@ -664,6 +725,7 @@ kit_rewrite ruleArithToIntElimToReal :
   pToInt (pToReal (pvar 0)) ↦ pvar 0 with [gInt 0]
   by rare_prep int1 0 n; exact dyn_mk_eq (RealField.floor_ofInt n)
 
+public section
 kit_rewrite ruleArithToIntElim :
   [pEq (pIntLt (pnumx (eLit 0)) (pvar 1)) pTrue] ⊢
     pToInt (pRealDivTotal (pToReal (pvar 0)) (pToReal (pvar 1))) ↦
@@ -679,6 +741,7 @@ kit_rewrite ruleArithToIntElim :
     eval_pat_simp; rw [← eP] at hvp; rw [← eL, ← eR]
     dsimp only at hvp
     exact dyn_mk_eq (toInt_divTotal_toReal x (of_eq_true hvp))
+end
 
 kit_rewrite ruleArithToIntAddToReal :
   pToInt (pRealAdd2 (pvar 0) (pToReal (pvar 1))) ↦
@@ -724,10 +787,9 @@ kit_rewrite ruleArithDivElimToReal2 :
       RealField.ofInt_ne_zero_iff.mpr (of_eq_false hvp)
     simp only [hneR, ↓reduceIte]
 
-end
+
 
 @[expose] public section
-
 kit_rewrite ruleArithIntEqConflict :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
     pEq (pToReal (pvar 0)) (pvar 1) ↦ pFalse
@@ -743,10 +805,9 @@ kit_rewrite ruleArithIntEqConflict :
     dsimp only at hvp
     have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
     exact dyn_mk_eq (propext ⟨fun heqR => hni (by rw [← heqR, RealField.floor_ofInt]), False.elim⟩)
-
 end
 
-public section
+
 
 kit_rewrite ruleArithIntEqConflictSymm :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
@@ -764,6 +825,7 @@ kit_rewrite ruleArithIntEqConflictSymm :
     have hni : ¬ (RealField.ofInt (RealField.floor c) = c) := of_eq_false hvp
     exact dyn_mk_eq (propext ⟨fun heqR => hni (by rw [heqR, RealField.floor_ofInt]), False.elim⟩)
 
+public section
 kit_rewrite ruleArithIntGeqTighten :
   [pEq (pEq (pToReal (pToInt (pvar 1))) (pvar 1)) pFalse] ⊢
     pRealGe (pToReal (pvar 0)) (pvar 1) ↦
@@ -791,6 +853,7 @@ kit_rewrite ruleArithIntGeqTighten :
       have hlt := RealField.lt_floor_add_one_self c
       have hleR := (RealField.ofInt_le_iff (R := tm.R)).mpr hge
       exact Lean.Grind.Preorder.le_of_lt (Lean.Grind.Preorder.lt_of_lt_of_le hlt hleR)
+end
 
 kit_rewrite ruleArithToRealEq :
   pEq (pToReal (pvar 0)) (pToReal (pvar 1)) ↦ pEq (pvar 0) (pvar 1)
@@ -843,17 +906,14 @@ kit_step schemaArithRedRealDiv :
       (pRealDivTotal (pvar 0) (pvar 1)))
   by rare_prep stepReal2 0 x 1 y; trivial
 
-end
+
 
 @[expose] public section
-
 kit_step schemaArithRedIsInt :
   pEq (pIsInt (pvar 0)) (pEq (pToReal (pToInt (pvar 0))) (pvar 0))
   by rare_prep stepReal1 0 x; trivial
 
-end
 
-public section
 
 kit_step schemaArithRedToInt :
   pAnd2
@@ -880,6 +940,7 @@ kit_step schemaArithRedIntLog2 :
     rare_prep stepInt1 0 u
     have hb := int_log2_reduction_bounds u
     exact ⟨trivial, hb.1, hb.2⟩
+end
 
 kit_step schemaArithRedDivTotalPos :
   pAnd2
@@ -917,6 +978,7 @@ kit_step schemaArithRedDivTotalNegOp :
     eval_pat_simp; rw [← eC]
     exact ⟨trivial, int_divTotal_bounds_neg u c hneg⟩
 
+public section
 kit_step schemaArithRedDivTotalNegLit :
   [pEq (pIntAdd2 (pnum 2) (pnumx (eLit 1))) (pnumx (eLit 0))] ⊢
     pAnd2
@@ -940,6 +1002,7 @@ kit_step schemaArithRedDivTotalNegLit :
     have hmEq : m = -1 := by omega
     subst hmEq
     exact ⟨trivial, int_divTotal_bounds_neg u c hneg⟩
+end
 
 kit_step schemaArithRedDivTotalSym :
   pAnd2
@@ -999,6 +1062,7 @@ kit_step schemaArithRedModTotalNegOp :
     eval_pat_simp; rw [← eC]
     exact ⟨int_modTotal_eq_sub_mul_divTotal u c, int_divTotal_bounds_neg u c hneg⟩
 
+public section
 kit_step schemaArithRedModTotalSym :
   pAnd2
     (pEq (pIntModTotal (pvar 0) (pvar 1))
@@ -1020,9 +1084,11 @@ kit_step schemaArithRedModTotalSym :
     rare_prep stepInt2 0 u 1 v
     exact ⟨int_modTotal_eq_sub_mul_divTotal u v,
       int_divTotal_bounds_pos u v, int_divTotal_bounds_neg u v⟩
+end
 
 /-! ## 5. Bundled Rule Lists & Deterministic `"CPCR"` ROM Packaging -/
 
+public section
 /-- All 60 verified arithmetic RARE rewrite rules (`VerifiedRewriteRule`). -/
 def arithRewriteRules : List VerifiedRewriteRule :=
   [ ruleArithElimGtInt, ruleArithElimGtReal
@@ -1109,7 +1175,7 @@ theorem arithRom_encode_isSome : (encodeVerifiedRom arithVerifiedRules).isSome =
 /-- Semantic ROM soundness (`SemRomSound`) for `arithRomBytes` (`<= std3`). -/
 theorem arithRom_sound : SemRomSound arithRomBytes :=
   encodeVerifiedRom_getD_sound arithRom_encode_isSome
-
 end
+
 
 end LeanQbe.T.Examples.Cpc.Rare.Lib.Arith

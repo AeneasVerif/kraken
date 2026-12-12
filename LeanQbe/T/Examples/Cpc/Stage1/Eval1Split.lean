@@ -25,6 +25,7 @@ Implements Ruling 2 (#20) and PR 1.12 decomposition of CPC `:rule evaluate` step
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Examples.Cpc.Stage1
 
@@ -36,7 +37,7 @@ public inductive EvalVal where
   | bv (width : Nat) (val : Nat)
   | char (cp : UInt32)
   | str (chars : Array UInt32)
-  deriving BEq, Repr, Inhabited
+  deriving BEq, Inhabited
 
 /-- Summary returned by `splitEvaluate`: updated arena, emitted steps, final fact & value. -/
 public structure EvalSplitResult where
@@ -70,35 +71,39 @@ private def decodeRatLimbs? (limbs : Array UInt64) : Option EvalVal := do
 `rat`, `bv`, `char`, `str`, `seq.empty` of `Char`). -/
 public def decodeLitVal? (arena : DagArena) (tid : UInt32) : Option EvalVal := do
   let node ← arena.nodes[tid.toNat]?
-  match node.op, node.payload with
-  | .boolTrue, .inline0 => some (.bool true)
-  | .boolFalse, .inline0 => some (.bool false)
-  | .intPos, .literal limbs => some (.int (limbsLEToNat limbs : Int))
-  | .intNeg, .literal limbs => some (.int (-(limbsLEToNat limbs : Int)))
-  | .ratPos, .literal limbs | .ratNeg, .literal limbs => decodeRatLimbs? limbs
-  | .bvLit, .literal limbs =>
-    let sd ← arena.sortDesc? node.sortId
-    match sd with
-    | .bv w =>
-      let wNat := w.toNat
-      if wNat == 0 || wNat > maxEvalBvWidth then
-        none
-      else
-        some (.bv wNat ((limbsLEToNat limbs) % (1 <<< wNat)))
-    | _ => none
-  | .charLit, .literal #[cp] => some (.char cp.toUInt32)
-  | .strLit, .literal limbs => some (.str (limbs.map UInt64.toUInt32))
-  | .seqEmpty, .inline0 =>
-    let sd ← arena.sortDesc? node.sortId
-    match sd with
-    | .seq elemSid =>
-      let esd ← arena.sortDesc? elemSid
-      if esd == .char then some (.str #[]) else none
-    | _ => none
-  | _, _ => none
+  let op := node.op
+  match node.payload with
+  | .inline0 =>
+    if op == .boolTrue then some (.bool true)
+    else if op == .boolFalse then some (.bool false)
+    else if op == .seqEmpty then
+      let sd ← arena.sortDesc? node.sortId
+      match sd with
+      | .seq elemSid =>
+        let esd ← arena.sortDesc? elemSid
+        if esd == .char then some (.str #[]) else none
+      | _ => none
+    else none
+  | .literal limbs =>
+    if op == .intPos then some (.int (limbsLEToNat limbs : Int))
+    else if op == .intNeg then some (.int (-(limbsLEToNat limbs : Int)))
+    else if op == .ratPos || op == .ratNeg then decodeRatLimbs? limbs
+    else if op == .bvLit then
+      let sd ← arena.sortDesc? node.sortId
+      match sd with
+      | .bv w =>
+        let wNat := w.toNat
+        if wNat == 0 || wNat > maxEvalBvWidth then none
+        else some (.bv wNat ((limbsLEToNat limbs) % (1 <<< wNat)))
+      | _ => none
+    else if op == .charLit then
+      if limbs.size == 1 then some (.char limbs[0]!.toUInt32) else none
+    else if op == .strLit then some (.str (limbs.map UInt64.toUInt32))
+    else none
+  | _ => none
 
 /-- Intern an `EvalVal` as its canonical literal node in `arena`. -/
-public def internEvalVal (arena : DagArena) : EvalVal → Except String (DagArena × UInt32)
+private def internEvalVal (arena : DagArena) : EvalVal → Except String (DagArena × UInt32)
   | .bool b => pure (arena.internBoolLit b)
   | .int z => pure (arena.internIntLit z)
   | .rat isNeg p q => arena.internRatLit isNeg p q
@@ -234,44 +239,43 @@ private def bvSameWidthVals? (cvals : Array (Option EvalVal)) :
   return (w0, out)
 
 private def evalCoreIntOp (op : NodeOp) (cvals : Array (Option EvalVal)) : Option EvalVal :=
-  match op with
-  | .not =>
+  if op == .not then
     match cvals with
     | #[some (.bool b)] => some (.bool (!b))
     | _ => none
-  | .and => do
+  else if op == .and then do
     let bs ← boolVals? cvals
     if bs.size < 2 then none
     some (.bool (bs.foldl (· && ·) true))
-  | .or => do
+  else if op == .or then do
     let bs ← boolVals? cvals
     if bs.size < 2 then none
     some (.bool (bs.foldl (· || ·) false))
-  | .xor => do
+  else if op == .xor then do
     let bs ← boolVals? cvals
     if bs.size < 2 then none
     some (.bool (bs.foldl (· != ·) false))
-  | .implies =>
+  else if op == .implies then
     match cvals with
     | #[some (.bool a), some (.bool b)] => some (.bool (!a || b))
     | _ => none
-  | .eq => do
+  else if op == .eq then do
     let vs ← cvals.toList.mapM id
     evalEqAll vs
-  | .distinct => do
+  else if op == .distinct then do
     let vs ← cvals.toList.mapM id
     evalDistinctAll vs
-  | .neg =>
+  else if op == .neg then
     match cvals with
     | #[some (.int z)] => some (.int (-z))
     | #[some (.rat neg p q)] => normRatVal (!neg) p q
     | _ => none
-  | .abs =>
+  else if op == .abs then
     match cvals with
     | #[some (.int z)] => some (.int (if z < 0 then -z else z))
     | #[some (.rat _ p q)] => normRatVal false p q
     | _ => none
-  | .add =>
+  else if op == .add then
     match intVals? cvals with
     | some zs =>
       if zs.size < 2 then none else some (.int (zs.foldl (· + ·) 0))
@@ -286,7 +290,7 @@ private def evalCoreIntOp (op : NodeOp) (cvals : Array (Option EvalVal)) : Optio
           (fun n1 d1 n2 d2 => (n1 * d2 + n2 * d1, d1 * d2)) neg1 p1 q1 neg2 p2 q2 | none
         acc := (nr, pr, qr)
       some (.rat acc.1 acc.2.1 acc.2.2)
-  | .mul =>
+  else if op == .mul then
     match intVals? cvals with
     | some zs =>
       if zs.size < 2 then none else some (.int (zs.foldl (· * ·) 1))
@@ -301,77 +305,75 @@ private def evalCoreIntOp (op : NodeOp) (cvals : Array (Option EvalVal)) : Optio
           (fun n1 d1 n2 d2 => (n1 * n2, d1 * d2)) neg1 p1 q1 neg2 p2 q2 | none
         acc := (nr, pr, qr)
       some (.rat acc.1 acc.2.1 acc.2.2)
-  | .sub =>
+  else if op == .sub then
     match cvals with
     | #[some (.int a), some (.int b)] => some (.int (a - b))
     | #[some (.rat n1 p1 q1), some (.rat n2 p2 q2)] =>
       evalRatBin (fun a da b db => (a * db - b * da, da * db)) n1 p1 q1 n2 p2 q2
     | _ => none
-  | .intDiv =>
+  else if op == .intDiv then
     match cvals with
     | #[some (.int a), some (.int b)] => if b == 0 then none else some (.int (a.ediv b))
     | _ => none
-  | .intMod =>
+  else if op == .intMod then
     match cvals with
     | #[some (.int a), some (.int b)] => if b == 0 then none else some (.int (a.emod b))
     | _ => none
-  | .intDivTotal =>
+  else if op == .intDivTotal then
     match cvals with
-    | #[some (.int a), some (.int b)] =>
-      some (.int (if b == 0 then 0 else a.ediv b))
+    | #[some (.int a), some (.int b)] => some (.int (if b == 0 then 0 else a.ediv b))
     | _ => none
-  | .intModTotal =>
+  else if op == .intModTotal then
     match cvals with
-    | #[some (.int a), some (.int b)] =>
-      some (.int (if b == 0 then a else a.emod b))
+    | #[some (.int a), some (.int b)] => some (.int (if b == 0 then a else a.emod b))
     | _ => none
-  | .realDiv =>
+  else if op == .realDiv then
     match cvals with
     | #[some (.rat _ _ _), some (.rat _ 0 _)] => none
     | #[some (.rat n1 p1 q1), some (.rat n2 p2 q2)] =>
       evalRatBin (fun a da b db => (a * db, da * b)) n1 p1 q1 n2 p2 q2
     | _ => none
-  | .realDivTotal =>
+  else if op == .realDivTotal then
     match cvals with
     | #[some (.rat _ _ _), some (.rat _ 0 _)] => some (.rat false 0 1)
     | #[some (.rat n1 p1 q1), some (.rat n2 p2 q2)] =>
       evalRatBin (fun a da b db => (a * db, da * b)) n1 p1 q1 n2 p2 q2
     | _ => none
-  | .lt | .le | .gt | .ge =>
+  else if op == .lt || op == .le || op == .gt || op == .ge then
     match cvals with
     | #[some (.int a), some (.int b)] =>
-      let res := match op with
-        | .lt => decide (a < b)
-        | .le => decide (a ≤ b)
-        | .gt => decide (a > b)
-        | _ => decide (a ≥ b)
+      let res :=
+        if op == .lt then decide (a < b)
+        else if op == .le then decide (a ≤ b)
+        else if op == .gt then decide (a > b)
+        else decide (a ≥ b)
       some (.bool res)
     | #[some (.rat n1 p1 q1), some (.rat n2 p2 q2)] =>
       let (a, da) := ratToSigned n1 p1 q1
       let (b, db) := ratToSigned n2 p2 q2
       let lhs := a * db
       let rhs := b * da
-      let res := match op with
-        | .lt => decide (lhs < rhs)
-        | .le => decide (lhs ≤ rhs)
-        | .gt => decide (lhs > rhs)
-        | _ => decide (lhs ≥ rhs)
+      let res :=
+        if op == .lt then decide (lhs < rhs)
+        else if op == .le then decide (lhs ≤ rhs)
+        else if op == .gt then decide (lhs > rhs)
+        else decide (lhs ≥ rhs)
       some (.bool res)
     | _ => none
-  | .intPow2 =>
+  else if op == .intPow2 then
     match cvals with
     | #[some (.int z)] =>
       if z < 0 then some (.int 0)
       else if z > 4096 then none
       else some (.int ((1 <<< z.toNat : Nat) : Int))
     | _ => none
-  | .intLog2 =>
+  else if op == .intLog2 then
     match cvals with
     | #[some (.int z)] =>
       if z ≤ 0 then some (.int 0)
       else some (.int (Nat.log2 z.toNat : Int))
     | _ => none
-  | .intIsPow2 =>
+  else if op == .intIsPow2 then
     match cvals with
     | #[some (.int z)] =>
       if z ≤ 0 then some (.bool false)
@@ -379,115 +381,114 @@ private def evalCoreIntOp (op : NodeOp) (cvals : Array (Option EvalVal)) : Optio
         let n := z.toNat
         some (.bool ((n &&& (n - 1)) == 0))
     | _ => none
-  | .intDivisible =>
+  else if op == .intDivisible then
     match cvals with
     | #[some (.int d), some (.int a)] =>
       if d == 0 then some (.bool (a == 0))
       else some (.bool (a.emod d.natAbs == 0))
     | _ => none
-  | .toReal =>
+  else if op == .toReal then
     match cvals with
     | #[some (.int z)] => normRatVal (z < 0) z.natAbs 1
     | _ => none
-  | .toInt =>
+  else if op == .toInt then
     match cvals with
     | #[some (.rat neg p q)] =>
       let (n, d) := ratToSigned neg p q
       some (.int (n.ediv d))
     | _ => none
-  | .isInt =>
+  else if op == .isInt then
     match cvals with
     | #[some (.rat _ _ q)] => some (.bool (q == 1))
     | _ => none
-  | _ => none
+  else none
 
 private def evalBvOp (arena : DagArena) (op : NodeOp)
     (childTids : Array UInt32) (cvals : Array (Option EvalVal)) : Option EvalVal := do
-  match op with
-  | .bvSize =>
+  if op == .bvSize then
     if childTids.size != 1 then none
     let sid ← arena.nodeSort? childTids[0]!
     let sd ← arena.sortDesc? sid
     match sd with
     | .bv w => some (.int (w.toNat : Int))
     | _ => none
-  | .bvNot =>
+  else if op == .bvNot then
     match cvals with
     | #[some (.bv w x)] => some (.bv w (~~~(BitVec.ofNat w x)).toNat)
     | _ => none
-  | .bvNeg =>
+  else if op == .bvNeg then
     match cvals with
     | #[some (.bv w x)] => some (.bv w (-(BitVec.ofNat w x)).toNat)
     | _ => none
-  | .bvNego =>
+  else if op == .bvNego then
     match cvals with
     | #[some (.bv w x)] => some (.bool (BitVec.ofNat w x).negOverflow)
     | _ => none
-  | .ubvToInt =>
+  else if op == .ubvToInt then
     match cvals with
     | #[some (.bv _ x)] => some (.int (x : Int))
     | _ => none
-  | .sbvToInt =>
+  else if op == .sbvToInt then
     match cvals with
     | #[some (.bv w x)] => some (.int (BitVec.ofNat w x).toInt)
     | _ => none
-  | .atBv =>
+  else if op == .atBv then
     match childTids, cvals with
     | #[_, wTid], #[some (.int z), _] =>
       let w ← arena.nonNegIntLit? wTid
       if w == 0 || w > maxEvalBvWidth then none
       some (.bv w (BitVec.ofInt w z).toNat)
     | _, _ => none
-  | .intToBv =>
+  else if op == .intToBv then
     match childTids, cvals with
     | #[wTid, _], #[_, some (.int z)] =>
       let w ← arena.nonNegIntLit? wTid
       if w == 0 || w > maxEvalBvWidth then none
       some (.bv w (BitVec.ofInt w z).toNat)
     | _, _ => none
-  | .bvAnd | .bvOr | .bvXor | .bvAdd | .bvMul =>
+  else if op == .bvAnd || op == .bvOr || op == .bvXor || op == .bvAdd || op == .bvMul then
     let (w, xs) ← bvSameWidthVals? cvals
     if xs.size < 2 then none
     let mut acc := BitVec.ofNat w xs[0]!
     for i in [1:xs.size] do
       let cur := BitVec.ofNat w xs[i]!
-      acc := match op with
-        | .bvAnd => acc &&& cur
-        | .bvOr => acc ||| cur
-        | .bvXor => acc ^^^ cur
-        | .bvAdd => acc + cur
-        | _ => acc * cur
+      acc :=
+        if op == .bvAnd then acc &&& cur
+        else if op == .bvOr then acc ||| cur
+        else if op == .bvXor then acc ^^^ cur
+        else if op == .bvAdd then acc + cur
+        else acc * cur
     some (.bv w acc.toNat)
-  | .bvNand | .bvNor | .bvXnor | .bvSub
-  | .bvUdiv | .bvUrem | .bvSdiv | .bvSrem | .bvSmod
-  | .bvShl | .bvLshr | .bvAshr =>
+  else if op == .bvNand || op == .bvNor || op == .bvXnor || op == .bvSub ||
+      op == .bvUdiv || op == .bvUrem || op == .bvSdiv || op == .bvSrem || op == .bvSmod ||
+      op == .bvShl || op == .bvLshr || op == .bvAshr then
     match cvals with
     | #[some (.bv w1 x), some (.bv w2 y)] =>
       if w1 != w2 || w1 == 0 || w1 > maxEvalBvWidth then none
       let a := BitVec.ofNat w1 x
       let b := BitVec.ofNat w1 y
-      let r : BitVec w1 := match op with
-        | .bvNand => ~~~(a &&& b)
-        | .bvNor => ~~~(a ||| b)
-        | .bvXnor => ~~~(a ^^^ b)
-        | .bvSub => a - b
-        | .bvUdiv => BitVec.smtUDiv a b
-        | .bvUrem => BitVec.umod a b
-        | .bvSdiv => BitVec.smtSDiv a b
-        | .bvSrem => BitVec.srem a b
-        | .bvSmod => BitVec.smod a b
-        | .bvShl => a <<< b.toNat
-        | .bvLshr => a >>> b.toNat
-        | _ => a.sshiftRight b.toNat
+      let r : BitVec w1 :=
+        if op == .bvNand then ~~~(a &&& b)
+        else if op == .bvNor then ~~~(a ||| b)
+        else if op == .bvXnor then ~~~(a ^^^ b)
+        else if op == .bvSub then a - b
+        else if op == .bvUdiv then BitVec.smtUDiv a b
+        else if op == .bvUrem then BitVec.umod a b
+        else if op == .bvSdiv then BitVec.smtSDiv a b
+        else if op == .bvSrem then BitVec.srem a b
+        else if op == .bvSmod then BitVec.smod a b
+        else if op == .bvShl then a <<< b.toNat
+        else if op == .bvLshr then a >>> b.toNat
+        else a.sshiftRight b.toNat
       some (.bv w1 r.toNat)
     | _ => none
-  | .bvComp =>
+  else if op == .bvComp then
     match cvals with
     | #[some (.bv w1 x), some (.bv w2 y)] =>
       if w1 != w2 || w1 == 0 || w1 > maxEvalBvWidth then none
       some (.bv 1 (if x == y then 1 else 0))
     | _ => none
-  | .bvConcat =>
+  else if op == .bvConcat then
     if cvals.size < 2 then none
     let mut totalW : Nat := 0
     let mut acc : Nat := 0
@@ -497,7 +498,7 @@ private def evalBvOp (arena : DagArena) (op : NodeOp)
       totalW := totalW + w
       acc := (acc <<< w) ||| x
     some (.bv totalW acc)
-  | .bvExtract =>
+  else if op == .bvExtract then
     match childTids, cvals with
     | #[hiTid, loTid, _], #[_, _, some (.bv w x)] =>
       let hi ← arena.nonNegIntLit? hiTid
@@ -507,7 +508,7 @@ private def evalBvOp (arena : DagArena) (op : NodeOp)
       let v := ((BitVec.ofNat w x).extractLsb hi lo).toNat
       some (.bv outW v)
     | _, _ => none
-  | .bvZeroExt | .bvSignExt =>
+  else if op == .bvZeroExt || op == .bvSignExt then
     match childTids, cvals with
     | #[kTid, _], #[_, some (.bv w x)] =>
       let k ← arena.nonNegIntLit? kTid
@@ -516,7 +517,7 @@ private def evalBvOp (arena : DagArena) (op : NodeOp)
       let r := if op == .bvZeroExt then a.zeroExtend (w + k) else a.signExtend (w + k)
       some (.bv (w + k) r.toNat)
     | _, _ => none
-  | .bvRepeat =>
+  else if op == .bvRepeat then
     match childTids, cvals with
     | #[kTid, _], #[_, some (.bv w x)] =>
       let k ← arena.nonNegIntLit? kTid
@@ -524,7 +525,7 @@ private def evalBvOp (arena : DagArena) (op : NodeOp)
       let r := (BitVec.ofNat w x).replicate k
       some (.bv (k * w) r.toNat)
     | _, _ => none
-  | .bvRotateLeft | .bvRotateRight =>
+  else if op == .bvRotateLeft || op == .bvRotateRight then
     match childTids, cvals with
     | #[kTid, _], #[_, some (.bv w x)] =>
       let k ← arena.nonNegIntLit? kTid
@@ -533,123 +534,119 @@ private def evalBvOp (arena : DagArena) (op : NodeOp)
       let r := if op == .bvRotateLeft then a.rotateLeft k else a.rotateRight k
       some (.bv w r.toNat)
     | _, _ => none
-  | .bvUlt | .bvUle | .bvUgt | .bvUge | .bvSlt | .bvSle | .bvSgt | .bvSge
-  | .bvUaddo | .bvSaddo | .bvUmulo | .bvSmulo | .bvUsubo | .bvSsubo | .bvSdivo =>
+  else if op == .bvUlt || op == .bvUle || op == .bvUgt || op == .bvUge ||
+      op == .bvSlt || op == .bvSle || op == .bvSgt || op == .bvSge ||
+      op == .bvUaddo || op == .bvSaddo || op == .bvUmulo || op == .bvSmulo ||
+      op == .bvUsubo || op == .bvSsubo || op == .bvSdivo then
     match cvals with
     | #[some (.bv w1 x), some (.bv w2 y)] =>
       if w1 != w2 || w1 == 0 || w1 > maxEvalBvWidth then none
       let a := BitVec.ofNat w1 x
       let b := BitVec.ofNat w1 y
-      let res := match op with
-        | .bvUlt => a.ult b
-        | .bvUle => a.ule b
-        | .bvUgt => b.ult a
-        | .bvUge => b.ule a
-        | .bvSlt => a.slt b
-        | .bvSle => a.sle b
-        | .bvSgt => b.slt a
-        | .bvSge => b.sle a
-        | .bvUaddo => a.uaddOverflow b
-        | .bvSaddo => a.saddOverflow b
-        | .bvUsubo => a.usubOverflow b
-        | .bvSsubo => a.ssubOverflow b
-        | .bvUmulo => a.umulOverflow b
-        | .bvSmulo => a.smulOverflow b
-        | _ => a.sdivOverflow b
+      let res :=
+        if op == .bvUlt then a.ult b
+        else if op == .bvUle then a.ule b
+        else if op == .bvUgt then b.ult a
+        else if op == .bvUge then b.ule a
+        else if op == .bvSlt then a.slt b
+        else if op == .bvSle then a.sle b
+        else if op == .bvSgt then b.slt a
+        else if op == .bvSge then b.sle a
+        else if op == .bvUaddo then a.uaddOverflow b
+        else if op == .bvSaddo then a.saddOverflow b
+        else if op == .bvUsubo then a.usubOverflow b
+        else if op == .bvSsubo then a.ssubOverflow b
+        else if op == .bvUmulo then a.umulOverflow b
+        else if op == .bvSmulo then a.smulOverflow b
+        else a.sdivOverflow b
       some (.bool res)
     | _ => none
-  | _ => none
+  else none
 
 private def evalStrOp (op : NodeOp) (cvals : Array (Option EvalVal)) : Option EvalVal :=
-  match op with
-  | .seqUnit =>
+  if op == .seqUnit then
     match cvals with
     | #[some (.char cp)] => some (.str #[cp])
     | _ => none
-  | .seqLen =>
+  else if op == .seqLen then
     match cvals with
     | #[some (.str s)] => some (.int (s.size : Int))
     | _ => none
-  | .seqRev =>
+  else if op == .seqRev then
     match cvals with
     | #[some (.str s)] => some (.str s.reverse)
     | _ => none
-  | .strToCode =>
+  else if op == .strToCode then
     match cvals with
-    | #[some (.str s)] =>
-      some (.int (if s.size == 1 then (s[0]!.toNat : Int) else -1))
+    | #[some (.str s)] => some (.int (if s.size == 1 then (s[0]!.toNat : Int) else -1))
     | _ => none
-  | .strToUpper =>
+  else if op == .strToUpper then
     match cvals with
     | #[some (.str s)] =>
       some (.str (s.map fun cp =>
         if cp.toNat < 128 then (Char.toUpper (Char.ofNat cp.toNat)).toNat.toUInt32 else cp))
     | _ => none
-  | .strToLower =>
+  else if op == .strToLower then
     match cvals with
     | #[some (.str s)] =>
       some (.str (s.map fun cp =>
         if cp.toNat < 128 then (Char.toLower (Char.ofNat cp.toNat)).toNat.toUInt32 else cp))
     | _ => none
-  | .strIsDigit =>
+  else if op == .strIsDigit then
     match cvals with
     | #[some (.str s)] =>
       some (.bool (s.size == 1 && 0x30 ≤ s[0]!.toNat && s[0]!.toNat ≤ 0x39))
     | _ => none
-  | .seqConcat => Id.run do
+  else if op == .seqConcat then Id.run do
     if cvals.size < 2 then return none
     let mut acc : Array UInt32 := #[]
     for cv in cvals do
       let some (.str s) := cv | return none
       acc := acc ++ s
     return some (.str acc)
-  | .seqContains =>
+  else if op == .seqContains then
     match cvals with
     | #[some (.str x), some (.str y)] =>
       some (.bool (y.isEmpty || (findSubarrayFrom x y 0).isSome))
     | _ => none
-  | .seqPrefixOf =>
+  else if op == .seqPrefixOf then
     match cvals with
     | #[some (.str p), some (.str s)] =>
       some (.bool (p.size ≤ s.size && s.extract 0 p.size == p))
     | _ => none
-  | .seqSuffixOf =>
+  else if op == .seqSuffixOf then
     match cvals with
     | #[some (.str p), some (.str s)] =>
       some (.bool (p.size ≤ s.size && s.extract (s.size - p.size) s.size == p))
     | _ => none
-  | .seqExtract =>
+  else if op == .seqExtract then
     match cvals with
-    | #[some (.str s), some (.int i), some (.int j)] =>
-      some (.str (seqExtractSlice s i j))
+    | #[some (.str s), some (.int i), some (.int j)] => some (.str (seqExtractSlice s i j))
     | _ => none
-  | .seqAt =>
+  else if op == .seqAt then
     match cvals with
-    | #[some (.str s), some (.int i)] =>
-      some (.str (seqExtractSlice s i 1))
+    | #[some (.str s), some (.int i)] => some (.str (seqExtractSlice s i 1))
     | _ => none
-  | .seqReplace =>
+  else if op == .seqReplace then
     match cvals with
-    | #[some (.str s), some (.str p), some (.str r)] =>
-      some (.str (seqReplaceFirst s p r))
+    | #[some (.str s), some (.str p), some (.str r)] => some (.str (seqReplaceFirst s p r))
     | _ => none
-  | .seqReplaceAll =>
+  else if op == .seqReplaceAll then
     match cvals with
-    | #[some (.str s), some (.str p), some (.str r)] =>
-      some (.str (seqReplaceAllAcc s p r))
+    | #[some (.str s), some (.str p), some (.str r)] => some (.str (seqReplaceAllAcc s p r))
     | _ => none
-  | .strLt =>
+  else if op == .strLt then
     match cvals with
     | #[some (.str x), some (.str y)] => some (.bool (lexLtChars x y))
     | _ => none
-  | .strLe =>
+  else if op == .strLe then
     match cvals with
     | #[some (.str x), some (.str y)] => some (.bool (lexLeChars x y))
     | _ => none
-  | _ => none
+  else none
 
 /-- Evaluate a single depth-1 operator application given decoded child constant values. -/
-public def evalSingleOp (arena : DagArena) (op : NodeOp)
+private def evalSingleOp (arena : DagArena) (op : NodeOp)
     (childTids : Array UInt32) (childVals : Array (Option EvalVal)) : Option EvalVal :=
   match evalCoreIntOp op childVals with
   | some v => some v
@@ -658,19 +655,20 @@ public def evalSingleOp (arena : DagArena) (op : NodeOp)
     | some v => some v
     | none => evalStrOp op childVals
 
-private def indexWindow : NodeOp → Nat × Nat
-  | .atBv => (0, 1)
-  | .bvExtract => (2, 0)
-  | .bvZeroExt | .bvSignExt | .bvRepeat | .bvRotateLeft | .bvRotateRight
-  | .intToBv | .intDivisible => (1, 0)
-  | _ => (0, 0)
+private def indexWindow (op : NodeOp) : Nat × Nat :=
+  if op == .atBv then (0, 1)
+  else if op == .bvExtract then (2, 0)
+  else if op == .bvZeroExt || op == .bvSignExt || op == .bvRepeat ||
+      op == .bvRotateLeft || op == .bvRotateRight ||
+      op == .intToBv || op == .intDivisible then (1, 0)
+  else (0, 0)
 
 private def isVariadicCongOp (op : NodeOp) (nChildren : Nat) : Bool :=
-  match op with
-  | .and | .or | .xor | .add | .mul | .bvAnd | .bvOr | .bvXor
-  | .bvAdd | .bvMul | .bvConcat | .seqConcat => true
-  | .distinct => nChildren ≥ 3
-  | _ => false
+  if op == .and || op == .or || op == .xor || op == .add || op == .mul ||
+      op == .bvAnd || op == .bvOr || op == .bvXor ||
+      op == .bvAdd || op == .bvMul || op == .bvConcat || op == .seqConcat then true
+  else if op == .distinct then nChildren ≥ 3
+  else false
 
 private structure SplitState where
   arena : DagArena
@@ -707,7 +705,7 @@ private def internSameOp (arena : DagArena) (node : NodeKey) (cs : Array UInt32)
   | .symApp symId _ => arena.internSymApp symId cs
   | _ => arena.internOp node.op cs (some node.sortId)
 
-private def splitEvalRec (st0 : SplitState) (tid : UInt32) (fuel : Nat) :
+private partial def splitEvalRec (st0 : SplitState) (tid : UInt32) (fuel : Nat) :
     Except String (SplitState × UInt32 × Option UInt32) := do
   match fuel with
   | 0 =>
@@ -857,7 +855,6 @@ private def splitEvalRec (st0 : SplitState) (tid : UInt32) (fuel : Nat) :
           transCount := st3.transCount + 1
           memo := st3.memo.insert tid (resTid, some fidFin) }
       return (st3, resTid, some fidFin)
-termination_by fuel
 
 /-- Split `:rule evaluate :args (argTid)` bottom-up into single-operator `eval1` steps plus
 `cong`/`nary_cong`/`trans`/`refl` proof plumbing, returning `(= argTid resTid)` at `finalFactId`.
