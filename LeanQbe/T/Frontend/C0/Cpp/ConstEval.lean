@@ -24,15 +24,15 @@ Pure (non-`meta`) compile-time evaluator shared by `ParseBase`, `TemplateMangle`
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Stored `constexpr` function entry for compile-time evaluation. -/
-structure ConstEvalFn : Type where
+public structure ConstEvalFn : Type where
   name : String
   curNs : List String := []
   retTy : QualType
@@ -41,7 +41,7 @@ structure ConstEvalFn : Type where
   deriving Inhabited
 
 /-- Environment for compile-time constant expression evaluation. -/
-structure ConstEvalEnv : Type where
+public structure ConstEvalEnv : Type where
   consts : Std.HashMap String Int := {}
   constTys : Std.HashMap String QualType := {}
   fns : Std.HashMap String ConstEvalFn := {}
@@ -55,7 +55,7 @@ structure ConstEvalEnv : Type where
 
 /-- Scope-aware hooks backing unified compile-time constant expression evaluation across
 `ConstEvalEnv` (post-resolution ASTs) and `Mangle`/`Cxx17Sugar` (`SymbolTable` scopes). -/
-structure ConstEvalScope : Type where
+public structure ConstEvalScope : Type where
   layoutEnv : LayoutEnv := {}
   resolveAlias : QualType → QualType := id
   lookupEnumBase : List String → Option QualType := fun _ => none
@@ -82,25 +82,25 @@ structure ConstEvalScope : Type where
   checkQualLocals : Bool := false
   realFnPtr : Bool := true
 
-def ConstEvalScope.resolveAliasAt (sc : ConstEvalScope) (fnNs? : Option (List String))
+public def ConstEvalScope.resolveAliasAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (qt : QualType) : QualType :=
   match sc.resolveAliasIn? with
   | some f => f fnNs? qt
   | none => sc.resolveAlias qt
 
-def ConstEvalScope.lookupEnumBaseAt (sc : ConstEvalScope) (fnNs? : Option (List String))
+public def ConstEvalScope.lookupEnumBaseAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (p : List String) (isG : Bool) : Option QualType :=
   match sc.lookupEnumBaseIn? with
   | some f => f fnNs? p isG
   | none => sc.lookupEnumBase p
 
-def ConstEvalScope.resolveAggRefAt (sc : ConstEvalScope) (fnNs? : Option (List String))
+public def ConstEvalScope.resolveAggRefAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (p : List String) (isG : Bool) : Option C0Type :=
   match sc.resolveAggRefIn? with
   | some f => f fnNs? p isG
   | none => sc.resolveAggRef? p
 
-def ConstEvalScope.isScopedEnumAt (sc : ConstEvalScope) (fnNs? : Option (List String))
+public def ConstEvalScope.isScopedEnumAt (sc : ConstEvalScope) (fnNs? : Option (List String))
     (p : List String) (isG : Bool) : Bool :=
   match sc.isScopedEnumIn? with
   | some f => f fnNs? p isG
@@ -115,19 +115,20 @@ def ConstEvalScope.lookupFnCandidates (sc : ConstEvalScope) (fnNs? : Option (Lis
     | none => []
 
 /-- Convert a typed `ConstInt` back into a `QualType` (`bool` or `.int signed bits`). -/
-def qualTypeOfConstInt (c : ConstInt) : QualType :=
+public def qualTypeOfConstInt (c : ConstInt) : QualType :=
   if c.isBool then QualType.plain .bool
   else QualType.plain (.int c.signed c.bits)
 
 /-- Wrap a surviving `if constexpr` branch statement so branch-local declarations stay scoped
 without introducing extra blocks around existing blocks or `.empty`. -/
-def wrapScopedBranch : CppStmt → CppStmt
+public def wrapScopedBranch : CppStmt → CppStmt
   | .block ss => .block ss
   | .empty => .empty
   | single => .block [single]
 
 /-- Resolve type aliases stored in `env.typeAliases` with bounded fuel. -/
-partial def resolveConstAlias (env : ConstEvalEnv) (qt : QualType) (fuel : Nat := 32) : QualType :=
+public partial def resolveConstAlias (env : ConstEvalEnv) (qt : QualType) (fuel : Nat := 32)
+    : QualType :=
   if fuel == 0 then qt
   else
     let mergeC (c : Bool) (t : QualType) : QualType :=
@@ -144,14 +145,14 @@ partial def resolveConstAlias (env : ConstEvalEnv) (qt : QualType) (fuel : Nat :
     | _ => qt
 
 /-- Lookup the integer underlying type of an enum in `env.enumBases`. -/
-def lookupConstEnumBase? (env : ConstEvalEnv) (path : List String) : Option QualType :=
+public def lookupConstEnumBase? (env : ConstEvalEnv) (path : List String) : Option QualType :=
   let keys := [manglePath path, String.intercalate "::" path] ++
     (match path with | [s] => [s] | _ => [])
   keys.findSome? env.enumBases.get?
 
 /-- Normalize integer constant `v` to the width and signedness of `qt` given alias & enum
 hooks. -/
-partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
+public partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
     (realFnPtr : Bool := true) : Int :=
@@ -189,7 +190,7 @@ partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
 
 /-- Check that constant value `v` fits in NTTP type `qt` without narrowing or overflow
 (ISO C++17 `[temp.arg.nontype]/2` / `[expr.const]/4`, Audit R93 `P0-11`). -/
-partial def checkNttpRangeCore (resolveAlias : QualType → QualType)
+public partial def checkNttpRangeCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none) :
     Except String Int := do
@@ -222,7 +223,7 @@ partial def checkNttpRangeCore (resolveAlias : QualType → QualType)
   | _ => pure v
 
 /-- Extract `(canonicalEnumKey, isScoped)` if `qt` resolves to an enumeration type under `scope`. -/
-def enumIdentityOfQualType (scope : ConstEvalScope) (fnNs? : Option (List String))
+public def enumIdentityOfQualType (scope : ConstEvalScope) (fnNs? : Option (List String))
     (qt : QualType) : Option (String × Bool) :=
   let rqt := scope.resolveAliasAt fnNs? ((scope.resolveType fnNs? qt).toOption.getD qt)
   match rqt.ty with
@@ -239,7 +240,8 @@ def enumIdentityOfQualType (scope : ConstEvalScope) (fnNs? : Option (List String
 - Scoped enum NTTP requires exact same canonical scoped enum type.
 - Unscoped enum NTTP rejects mismatched explicit enum types.
 - Integral/`bool` NTTP rejects scoped enums. -/
-def checkNttpEnumCompat (paramEnum? argEnum? : Option (String × Bool)) : Except String Unit :=
+public def checkNttpEnumCompat (paramEnum? argEnum? : Option (String × Bool)) : Except String Unit
+    :=
   match paramEnum?, argEnum? with
   | some (pCanon, true), some (aCanon, true) =>
     if pCanon != aCanon then
@@ -264,7 +266,7 @@ def normalizeConstForTy (env : ConstEvalEnv) (qt : QualType) (v : Int) : Int :=
   normalizeConstForTyCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v none env.realFnPtr
 
 /-- Construct a typed literal/cast expression for constant `v` given alias & enum hooks. -/
-partial def mkTypedConstExprCore (resolveAlias : QualType → QualType)
+public partial def mkTypedConstExprCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none) : CppExpr :=
   let rqt := resolveAlias qt
@@ -301,11 +303,11 @@ partial def mkTypedConstExprCore (resolveAlias : QualType → QualType)
   | _ => .intLit nv .none true
 
 /-- Construct a typed literal/cast expression for compile-time constant `v` of type `qt`. -/
-def mkTypedConstExpr (env : ConstEvalEnv) (qt : QualType) (v : Int) : CppExpr :=
+public def mkTypedConstExpr (env : ConstEvalEnv) (qt : QualType) (v : Int) : CppExpr :=
   mkTypedConstExprCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
 
 /-- Convert `(qt, v)` to `ConstInt` given alias & enum hooks. -/
-partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
+public partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
     (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none)
     (realFnPtr : Bool := true) : ConstInt :=
@@ -329,7 +331,7 @@ partial def constIntOfQualTypeCore (resolveAlias : QualType → QualType)
   | _ => constIntOfLit v .none true
 
 /-- Convert a resolved `QualType` to `C0Type` for SysV LP64 layout queries. -/
-partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
+public partial def constQualTypeToC0TypeCore (layoutEnv : LayoutEnv)
     (resolveAlias : QualType → QualType) (lookupEnumBase : List String → Option QualType)
     (qt : QualType)
     (resolveAggRef? : List String → Option C0Type := fun _ => none)
@@ -475,7 +477,7 @@ def evalFieldOffset (env : ConstEvalEnv) (qt : QualType) (fld : String) : Except
 
 /-- Compute and register SysV LP64 layout for concrete aggregate `canonName` with explicit
 header fields (`__base` / `__vtag`) and scope-aware type/enum/aggregate resolution. -/
-def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName : String)
+public def ConstEvalEnv.registerClassLayoutWith (env : ConstEvalEnv) (canonName : String)
     (isUnion : Bool) (hdrFields : List FieldDecl) (cppFields : List CppFieldDecl)
     (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType)
@@ -529,7 +531,7 @@ private def popScopedTypedLocals (outer after : Std.HashMap String ConstInt)
   outer.toList.foldl (fun m (k, v) =>
     m.insert k (if declared.contains k then v else after.getD k v)) {}
 
-inductive EvalFlow : Type
+public inductive EvalFlow : Type
   | next
   | brk
   | cont
@@ -613,7 +615,7 @@ private def resolveConstAliasInNs (env : ConstEvalEnv) (fnNs? : Option (List Str
   | _, _ => rqt
 
 /-- Build a `ConstEvalScope` backed by `env`. -/
-def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
+public def ConstEvalEnv.toScope (env : ConstEvalEnv) : ConstEvalScope :=
   {
     layoutEnv := env.layoutEnv
     realFnPtr := env.realFnPtr
@@ -967,7 +969,7 @@ mutual
   /-- Evaluate a compile-time constant expression with exact C++ width & signedness under
   an explicit `ConstEvalScope` (`initNs` is the top-level namespace, `fnNs?` overrides scope
   inside active `constexpr` function calls). -/
-  partial def evalConstTypedWithScope (scope : ConstEvalScope)
+  public partial def evalConstTypedWithScope (scope : ConstEvalScope)
       (initNs : List String := []) (fnNs? : Option (List String) := none)
       (locals : Std.HashMap String ConstInt := {})
       (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
@@ -1266,7 +1268,7 @@ mutual
 end
 
 /-- Evaluate a compile-time integer/boolean constant expression under `scope`. -/
-def evalConstIntWithScope (scope : ConstEvalScope) (initNs : List String := [])
+public def evalConstIntWithScope (scope : ConstEvalScope) (initNs : List String := [])
     (locals : Std.HashMap String Int := {}) (fuel : Nat := 2048) (e : CppExpr) :
     Except String Int := do
   let typedLocs := locals.toList.foldl (fun m (k, v) =>
@@ -1274,7 +1276,7 @@ def evalConstIntWithScope (scope : ConstEvalScope) (initNs : List String := [])
   pure (← evalConstTypedWithScope scope initNs none typedLocs fuel e).val
 
 /-- Evaluate a constant expression under explicit `scope` with typed `(QualType × Int)` locals. -/
-def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+public def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
     (typedLocals : Std.HashMap String (QualType × Int) := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
   let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
@@ -1285,7 +1287,7 @@ def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List S
 
 /-- Infer `(canonicalEnumKey, isScoped)` for a compile-time constant expression `e` if it has
 enumeration type (returns `none` for integral/boolean expressions). -/
-partial def inferConstExprEnumTag? (scope : ConstEvalScope) (initNs : List String := [])
+public partial def inferConstExprEnumTag? (scope : ConstEvalScope) (initNs : List String := [])
     (fnNs? : Option (List String) := none)
     (typedLocals : Std.HashMap String (QualType × Int) := {})
     (fuel : Nat := 64) (e : CppExpr) : Option (String × Bool) :=
@@ -1329,13 +1331,13 @@ partial def inferConstExprEnumTag? (scope : ConstEvalScope) (initNs : List Strin
     | _ => none
 
 /-- Evaluate an integer/boolean constant expression under explicit `scope` with typed locals. -/
-def evalConstIntWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
+public def evalConstIntWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])
     (typedLocals : Std.HashMap String (QualType × Int) := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
   pure (← evalConstTypedWithScopeTypedLocals scope initNs typedLocals fuel e).val
 
 /-- Evaluate a constant expression under `env` with typed `(QualType × Int)` locals. -/
-def evalConstTypedWithTypedLocals (env : ConstEvalEnv)
+public def evalConstTypedWithTypedLocals (env : ConstEvalEnv)
     (typedLocals : Std.HashMap String (QualType × Int) := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
   let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
@@ -1349,7 +1351,7 @@ def evalConstIntWithTypedLocals (env : ConstEvalEnv)
   pure (← evalConstTypedWithTypedLocals env typedLocals fuel e).val
 
 /-- Evaluate a compile-time integer/boolean constant expression under `env`. -/
-def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
+public def evalConstInt (env : ConstEvalEnv) (locals : Std.HashMap String Int := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String Int := do
   let typedLocs := locals.toList.foldl (fun m (k, v) =>
     m.insert k (constIntOfLit v .none true)) ({} : Std.HashMap String ConstInt)
@@ -1364,7 +1366,7 @@ def evalConstNat (env : ConstEvalEnv) (e : CppExpr) (fuel : Nat := 2048) : Excep
 /-! ## Intrinsic C++17 Type Traits (`std::is_*_v`, `cpp0::is_*_v`, `is_*::value`) -/
 
 /-- Structural canonical equality on resolved `QualType`s for `is_same` / `is_same_v`. -/
-partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
+public partial def constQualEq (env : ConstEvalEnv) (a b : QualType) : Bool :=
   let ra := resolveConstAlias env a
   let rb := resolveConstAlias env b
   ra.isConst == rb.isConst &&
@@ -1418,14 +1420,14 @@ private def builtinTraitBaseName? (raw : String) (isVarForm : Bool) : Option Str
 
 /-- True if `parts` names a C++17 `*_v` variable-template type trait (`std::is_same_v`,
 `cpp0::is_pointer_v`, or unqualified `is_const_v`). -/
-def isBuiltinTypeTraitVPath (parts : List String) : Option String :=
+public def isBuiltinTypeTraitVPath (parts : List String) : Option String :=
   match parts with
   | [nm] | ["std", nm] | ["cpp0", nm] => builtinTraitBaseName? nm true
   | _ => none
 
 /-- Recognize either `std::is_*_v<...>` (`tail == []`) or `std::is_*<...>::value`
 (`tail == ["value"]`). -/
-def matchBuiltinTypeTraitPath (parts : List String) (tail : List String) : Option String :=
+public def matchBuiltinTypeTraitPath (parts : List String) (tail : List String) : Option String :=
   if tail.isEmpty then isBuiltinTypeTraitVPath parts
   else if tail == ["value"] then
     match parts with
@@ -1434,7 +1436,7 @@ def matchBuiltinTypeTraitPath (parts : List String) (tail : List String) : Optio
   else none
 
 /-- Evaluate an intrinsic C++17 type trait `traitName` on normalized `QualType` arguments. -/
-def evalBuiltinTypeTrait (env : ConstEvalEnv) (traitName : String) (args : List QualType) :
+public def evalBuiltinTypeTrait (env : ConstEvalEnv) (traitName : String) (args : List QualType) :
     Except String Bool := do
   match traitName, args with
   | "is_same", [a, b] => pure (constQualEq env a b)

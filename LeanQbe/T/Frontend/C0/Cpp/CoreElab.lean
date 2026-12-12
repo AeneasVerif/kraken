@@ -60,8 +60,6 @@ per LeanQbe's M3 module-system firewall convention; pure non-meta helpers live i
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open Lean Elab Command Term Meta
@@ -135,7 +133,7 @@ private meta partial def applyInlineHintsToLeanExpr (attrs : FnInlineAttrs) (e :
 /-- Elaborate an already-lowered `C0.TranslationUnit` into kernel `Func`/`Fn`/`Module`
 definitions, optionally emitting `O(|lfn|)` `Func.Wf` proofs via `C0.c0_wf_of_denote` and
 applying C++0 surface `fnAttrs` (`FnInlineAttr` / `InlineHint`). -/
-meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
+public meta def elabCpp0TU (modPrefix? : Option Name) (tu : TranslationUnit)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
@@ -310,7 +308,7 @@ private meta partial def c0TypeContainsF64 (structs unions : Std.HashMap String 
 in `tu` that transitively contains floating-point fields (`f64`/`v4f64`/`v8f64`) before `BitVec 64`
 erasure, so `c0_rep_of_record!` never misclassifies FP-bearing aggregates as `.regHandle`/`.sroa`.
 -/
-meta def emitCpp0RecordF64Markers (tu : TranslationUnit) (_filter? : Option (List String)) :
+public meta def emitCpp0RecordF64Markers (tu : TranslationUnit) (_filter? : Option (List String)) :
     CommandElabM Unit := do
   let mut structs : Std.HashMap String (List FieldDecl) := {}
   let mut unions : Std.HashMap String (List FieldDecl) := {}
@@ -349,7 +347,7 @@ meta def emitCpp0RecordF64Markers (tu : TranslationUnit) (_filter? : Option (Lis
 
 /-- Compile C++0 source with `compile` and generate `c0_record_bytes!` views & `@[fc_bytes]`
 lemmas for all structs/classes via `EmitC0.emitC0StructsOnly`. -/
-meta def elabCpp0RecordBytesWith
+public meta def elabCpp0RecordBytesWith
     (compile : String → Std.HashMap String String → Except String TranslationUnit)
     (filter? : Option (List String)) (src : String) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
@@ -362,7 +360,7 @@ meta def elabCpp0RecordBytesWith
 
 /-- Compile C++0 source once with `compile` and elaborate BOTH `c0_record_bytes!` struct views
 and all lowered functions/module definitions. -/
-meta def elabCpp0DeclAndRecordBytesWith
+public meta def elabCpp0DeclAndRecordBytesWith
     (compile : String → Std.HashMap String String → Except String TranslationUnit)
     (modPrefix? : Option Name) (filter? : Option (List String)) (src : String)
     (exits : List Sym := []) (forceExpose : Bool := false)
@@ -381,11 +379,11 @@ meta def elabCpp0DeclAndRecordBytesWith
     emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
 /-- Register a C++0 header in `C0.c0HeaderExt` so `#include "<name>.h"` works across C0/C++0. -/
-meta def elabCpp0Header (name : String) (src : String) : CommandElabM Unit :=
+public meta def elabCpp0Header (name : String) (src : String) : CommandElabM Unit :=
   modifyEnv fun env => c0HeaderExt.addEntry env (name, src)
 
 /-- Compile C++0 source with `compile` and display the desugared C0 source via `logInfo`. -/
-meta def elabCpp0DesugarWith
+public meta def elabCpp0DesugarWith
     (compile : String → Std.HashMap String String → Except String TranslationUnit)
     (src : String) : CommandElabM Unit := do
   let hdrMap := getC0Headers (← getEnv)
@@ -395,6 +393,8 @@ meta def elabCpp0DesugarWith
   logInfo (emitC0TU tu)
 
 /-! ## PR-CPP-1 Core Commands (`cpp0_core_*!`) -/
+
+public section
 
 syntax cpp0CoreOpt := ident " := " ident
 syntax cpp0CoreOpts := "(" sepBy1(cpp0CoreOpt, ",") ")"
@@ -452,5 +452,7 @@ elab_rules : command
       (cyclic := cfg.cyclic) (forceCompact := cfg.forceCompact)
   | `(#cpp0_core_desugar $src:str) =>
     elabCpp0DesugarWith (fun s h => compileCpp0Core s h) src.getString
+
+end
 
 end LeanQbe.T.Frontend.C0.Cpp

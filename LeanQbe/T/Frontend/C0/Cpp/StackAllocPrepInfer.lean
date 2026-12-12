@@ -24,8 +24,8 @@ Extracted from `StackAllocPrep.lean` so every C++0 module stays compact:
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -33,32 +33,34 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## 0. Shared `cpp0::function_ref`, Hierarchy & Alias-Scan Helpers -/
 
-def fnRefSigMethName : String := "__fnref_sig"
-def fnRefCtorSentinelPfx : String := "__cpp0_fnref_ctor__:"
-def fnRefCallSentinelPfx : String := "__cpp0_fnref_call__:"
-def fnRefBindNullPfx : String := "__cpp0_fnref_bind_null__:"
-def fnRefBindStaticPfx : String := "__cpp0_fnref_bind_static__:"
-def fnRefBindObjPfx : String := "__cpp0_fnref_bind_obj__:"
-def fnRefBindTempPfx : String := "__cpp0_fnref_bind_temp__:"
+public def fnRefSigMethName : String := "__fnref_sig"
+public def fnRefCtorSentinelPfx : String := "__cpp0_fnref_ctor__:"
+public def fnRefCallSentinelPfx : String := "__cpp0_fnref_call__:"
+public def fnRefBindNullPfx : String := "__cpp0_fnref_bind_null__:"
+public def fnRefBindStaticPfx : String := "__cpp0_fnref_bind_static__:"
+public def fnRefBindObjPfx : String := "__cpp0_fnref_bind_obj__:"
+public def fnRefBindTempPfx : String := "__cpp0_fnref_bind_temp__:"
 
-def mkFnRefCtorSentinel (cls : String) : String := s!"{fnRefCtorSentinelPfx}{cls}"
-def mkFnRefCallSentinel (cls : String) : String := s!"{fnRefCallSentinelPfx}{cls}"
-def mkFnRefBindNullSentinel (cls : String) : String := s!"{fnRefBindNullPfx}{cls}"
-def mkFnRefBindStaticSentinel (cls tgt : String) : String := s!"{fnRefBindStaticPfx}{cls}:{tgt}"
-def mkFnRefBindObjSentinel (cls callableCls opCallMangled : String) (isConst : Bool) : String :=
+public def mkFnRefCtorSentinel (cls : String) : String := s!"{fnRefCtorSentinelPfx}{cls}"
+public def mkFnRefCallSentinel (cls : String) : String := s!"{fnRefCallSentinelPfx}{cls}"
+public def mkFnRefBindNullSentinel (cls : String) : String := s!"{fnRefBindNullPfx}{cls}"
+public def mkFnRefBindStaticSentinel (cls tgt : String) : String
+    := s!"{fnRefBindStaticPfx}{cls}:{tgt}"
+public def mkFnRefBindObjSentinel (cls callableCls opCallMangled : String) (isConst : Bool) : String
+    :=
   s!"{fnRefBindObjPfx}{cls}:{callableCls}:{opCallMangled}:{if isConst then "1" else "0"}"
-def mkFnRefBindTempSentinel (cls callableCls opCallMangled : String) : String :=
+public def mkFnRefBindTempSentinel (cls callableCls opCallMangled : String) : String :=
   s!"{fnRefBindTempPfx}{cls}:{callableCls}:{opCallMangled}"
 
 /-- Recognize whether `qt` names a synthesized `__cpp0_fnref_*` handle struct. -/
-def isFnRefStructQual (qt : QualType) : Bool :=
+public def isFnRefStructQual (qt : QualType) : Bool :=
   match qt.stripRef.ty with
   | .structTag [cls] _ | .named [cls] _ => cls.startsWith fnRefClsPrefix
   | _ => false
 
 /-- Recognize a synthesized `struct __cpp0_fnref_<sigKey>` type in `sym`, returning
 `(clsName, retTy, paramTys)` from its marker `__fnref_sig` method. -/
-def lookupFnRefSig? (sym : SymbolTable) (qt : QualType) :
+public def lookupFnRefSig? (sym : SymbolTable) (qt : QualType) :
     Option (String × QualType × List QualType) :=
   match qt.stripRef.ty with
   | .structTag [cls] _ | .named [cls] _ =>
@@ -74,7 +76,7 @@ def lookupFnRefSig? (sym : SymbolTable) (qt : QualType) :
 
 /-- Walk `clsCanon` and its single-inheritance ancestors to find `(declCls, declCi, overloads)`
 for member function `meth`. -/
-def lookupMethodsInHierarchyPrep (sym : SymbolTable) (clsCanon meth : String) :
+public def lookupMethodsInHierarchyPrep (sym : SymbolTable) (clsCanon meth : String) :
     Option (String × ClassInfo × List MethodInfo) := do
   let ci ← sym.classes.get? clsCanon
   for anc in clsCanon :: ci.ancestors do
@@ -87,7 +89,8 @@ def lookupMethodsInHierarchyPrep (sym : SymbolTable) (clsCanon meth : String) :
 /-- Select and validate the `operator()` (`__op_call`) overload on `callableCls` for binding to
 `cpp0::function_ref<retTy(paramTys...)>`, enforcing member access, `= delete`, pure-virtual
 devirtualization safety, and non-const preference over const twins on non-const objects. -/
-def selectFnRefOpCall (sym : SymbolTable) (enclosingCls? : Option String) (callableCls : String)
+public def selectFnRefOpCall (sym : SymbolTable) (enclosingCls? : Option String) (callableCls
+    : String)
     (srcIsConst srcIsLVal : Bool) (retTy : QualType) (paramTys : List QualType)
     (ctxDesc : String) : Except String MethodInfo := do
   let some ci := sym.classes.get? callableCls
@@ -126,7 +129,7 @@ def selectFnRefOpCall (sym : SymbolTable) (enclosingCls? : Option String) (calla
   pure opMi
 
 /-- Compare two parameter lists modulo top-level `const` qualifiers. -/
-def paramDeclsMatchPrep (a b : List ParamDecl) : Bool :=
+public def paramDeclsMatchPrep (a b : List ParamDecl) : Bool :=
   a.length == b.length &&
   (a.zip b).all fun (pa, pb) =>
     { pa.ty with isConst := false } == { pb.ty with isConst := false }
@@ -134,7 +137,7 @@ def paramDeclsMatchPrep (a b : List ParamDecl) : Bool :=
 def shortSymNamePrep (nm : String) : String :=
   (nm.splitOn "__").getLastD nm
 
-partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
+public partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 8) : Option QualType :=
   if fuel == 0 then none
   else match qt.ty with
@@ -152,20 +155,20 @@ partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
   | _ => some qt
 
 /-- True iff `e` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def exprHasBareThisEscape : CppExpr → Bool
+public partial def exprHasBareThisEscape : CppExpr → Bool
   | .thisExpr => true
   | .arrow .thisExpr _ => false
   | .arrowMethodCall .thisExpr _ as => as.any exprHasBareThisEscape
   | e => AstMap.anyExprChildren exprHasBareThisEscape e
 
 /-- True iff `s` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
+public partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
   AstMap.anyStmtChildren exprHasBareThisEscape (fun _ => false) stmtHasBareThisEscape s
 
 /-! ## 1. Scope-Aware Pre-Pass-3 Type & Expression Inference (`P0-6`) -/
 
 /-- Lexical scope state tracked during pre-Pass-3 scans (`ConstRefAlias`). -/
-structure PrepScope : Type where
+public structure PrepScope : Type where
   curNs : List String := []
   curUsings : ScopeUsings := {}
   localAliases : Std.HashMap String QualType := {}
@@ -173,7 +176,7 @@ structure PrepScope : Type where
   enclosingCls? : Option String := none
   deriving Inhabited
 
-def clsScopeUsingsPrep (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
+public def clsScopeUsingsPrep (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
   let baseU := sym.activeUsings ci.nsPath
   let mergedAliases := (ci.ancestors.reverse ++ [ci.canonName]).foldl (fun acc anc =>
     match sym.classes.get? anc with
@@ -181,13 +184,13 @@ def clsScopeUsingsPrep (sym : SymbolTable) (ci : ClassInfo) : ScopeUsings :=
     | none => acc) ({} : Std.HashMap String QualType)
   baseU.merge { typeAliases := mergedAliases }
 
-def prepScopeForClass (sym : SymbolTable) (ci : ClassInfo) : PrepScope := {
+public def prepScopeForClass (sym : SymbolTable) (ci : ClassInfo) : PrepScope := {
   curNs := ci.nsPath
   curUsings := clsScopeUsingsPrep sym ci
   enclosingCls? := some ci.canonName
 }
 
-def prepScopeForFn (sym : SymbolTable) (fnName : String) : PrepScope :=
+public def prepScopeForFn (sym : SymbolTable) (fnName : String) : PrepScope :=
   let ns := sym.fnEnclosingNs.getD fnName []
   { curNs := ns, curUsings := sym.fnScopeUsings.getD fnName (sym.activeUsings ns) }
 
@@ -209,7 +212,7 @@ private partial def qualMentionsUnresolvedAlias (unres : Std.HashSet String)
 
 /-- Resolve an unresolved AST `QualType` in `sc`, returning `none` (fail-closed) on ambiguity,
 unresolved local aliases, or lookup errors. -/
-def resolveTypeInPrepScope? (sym : SymbolTable) (sc : PrepScope) (qt : QualType) :
+public def resolveTypeInPrepScope? (sym : SymbolTable) (sc : PrepScope) (qt : QualType) :
     Option QualType :=
   if !sc.unresolvedAliases.isEmpty && qualMentionsUnresolvedAlias sc.unresolvedAliases qt then
     none
@@ -219,7 +222,7 @@ def resolveTypeInPrepScope? (sym : SymbolTable) (sc : PrepScope) (qt : QualType)
     | .error _ => none
 
 /-- Update `PrepScope` for a block-scoped `using` directive, symbol import, or type alias. -/
-def applyPrepUsing (sym : SymbolTable) (sc : PrepScope) (u : UsingDecl) : PrepScope :=
+public def applyPrepUsing (sym : SymbolTable) (sc : PrepScope) (u : UsingDecl) : PrepScope :=
   let curU := sc.curUsings
   match u with
   | .namespaceDirective path isG =>
@@ -263,7 +266,7 @@ def applyPrepUsing (sym : SymbolTable) (sc : PrepScope) (u : UsingDecl) : PrepSc
 
 /-- Unwrap exact canonical typedefs on an already-resolved `QualType` without fuzzy suffix
 matching across unrelated namespaces. -/
-partial def unwrapCanonicalTypedefPrep? (sym : SymbolTable) (qt : QualType)
+public partial def unwrapCanonicalTypedefPrep? (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 8) : Option QualType :=
   if fuel == 0 then none
   else match qt.ty with
@@ -275,13 +278,13 @@ partial def unwrapCanonicalTypedefPrep? (sym : SymbolTable) (qt : QualType)
   | _ => some qt
 
 /-- Exact canonical class lookup on an already-resolved `QualType`. -/
-def lookupClassOfCanonicalQual? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
+public def lookupClassOfCanonicalQual? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
   (unwrapCanonicalTypedefPrep? sym qt.stripRef).bind fun u =>
     match u.ty with
     | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ => sym.classes.get? nm
     | _ => none
 
-def lookupClassInfoInScope? (sym : SymbolTable) (sc : PrepScope) (p : List String)
+public def lookupClassInfoInScope? (sym : SymbolTable) (sc : PrepScope) (p : List String)
     (isG : Bool := false) : Option ClassInfo :=
   (resolveTypeInPrepScope? sym sc (QualType.plain (.named p isG))).bind
     (lookupClassOfCanonicalQual? sym)
@@ -299,12 +302,12 @@ def lookupClassInfoByPath? (sym : SymbolTable) (p : List String) : Option ClassI
       | _ => none
     | none => none
 
-def lookupClassOfQualPrep? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
+public def lookupClassOfQualPrep? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
   match qt.stripRef.ty with
   | .structTag p _ | .unionTag p _ | .named p _ => lookupClassInfoByPath? sym p
   | _ => none
 
-def lookupFieldTyInClass? (sym : SymbolTable) (ci : ClassInfo) (fld : String) :
+public def lookupFieldTyInClass? (sym : SymbolTable) (ci : ClassInfo) (fld : String) :
     Option QualType :=
   (ci.canonName :: ci.ancestors).findSome? fun anc =>
     (sym.classes.get? anc).bind fun aci =>
@@ -328,7 +331,7 @@ private def callableRetTyCanonical? (sym : SymbolTable) (calleeTy : QualType) : 
 /-- Scope-aware pre-Pass-3 expression type inference. Local variables in `localTys` are expected to
 store canonical resolved types; unresolved AST type annotations and function/class paths are
 resolved in `sc`, failing closed (`none`) on ambiguity or shadowing errors. -/
-partial def inferSimpleExprTyInScope? (sym : SymbolTable) (sc : PrepScope)
+public partial def inferSimpleExprTyInScope? (sym : SymbolTable) (sc : PrepScope)
     (localTys : Std.HashMap String QualType) (e : CppExpr) : Option QualType :=
   match e with
   | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))
@@ -466,7 +469,7 @@ partial def inferSimpleExprTyInScope? (sym : SymbolTable) (sc : PrepScope)
             | _ => none
   | _ => none
 
-def deduceSimpleAutoTyInScope? (sym : SymbolTable) (sc : PrepScope)
+public def deduceSimpleAutoTyInScope? (sym : SymbolTable) (sc : PrepScope)
     (localTys : Std.HashMap String QualType) (declTy : QualType) (initE : CppExpr) :
     Option QualType :=
   (inferSimpleExprTyInScope? sym sc localTys initE).map fun ti =>
@@ -488,7 +491,7 @@ def deduceSimpleAutoTyInScope? (sym : SymbolTable) (sc : PrepScope)
     | _ => declTy
 
 /-- Update block-scoped `localTys` for a structured-binding declaration in `sc`. -/
-def bindStructBindLocalTysInScope (sym : SymbolTable) (sc : PrepScope)
+public def bindStructBindLocalTysInScope (sym : SymbolTable) (sc : PrepScope)
     (localTys : Std.HashMap String QualType) (vars : List StructBindVar) (initE : CppExpr) :
     Std.HashMap String QualType :=
   let elemTys? : Option (List QualType) :=
@@ -504,7 +507,7 @@ def bindStructBindLocalTysInScope (sym : SymbolTable) (sc : PrepScope)
       | some et => acc.insert v.name et
       | none => acc.erase v.name) localTys
 
-partial def inferSimpleExprTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+public partial def inferSimpleExprTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (e : CppExpr) : Option QualType :=
   match e with
   | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))

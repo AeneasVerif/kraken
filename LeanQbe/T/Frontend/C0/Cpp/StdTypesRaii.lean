@@ -30,8 +30,6 @@ and nested `expected<optional<T>, E>` with trivial error type `E`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -47,7 +45,7 @@ inductive StdRaiiShape : Type
 
 /-- True iff `ci` is an 8-byte `.regHandle` RAII class eligible as an `optional`/`expected`
 value payload (requires a destructor and at least a copy or move constructor). -/
-def isRegHandleRaiiClass (ci : ClassInfo) : Bool :=
+public def isRegHandleRaiiClass (ci : ClassInfo) : Bool :=
   (ci.kind matches .regHandle _) && ci.needsDtor && (ci.hasCopyCtor || ci.hasMoveCtor)
 
 private def regHandleClassOfQual? (sym : SymbolTable) (qt : QualType) :
@@ -94,12 +92,12 @@ def StdRaiiShape.leafClass : StdRaiiShape → String × ClassInfo
 
 /-- True iff `qt` is an owned (non-reference) `optional`/`expected` requiring Pass-4 RAII
 destruction. -/
-def stdTyNeedsRaiiDtor (sym : SymbolTable) (qt : QualType) : Bool :=
+public def stdTyNeedsRaiiDtor (sym : SymbolTable) (qt : QualType) : Bool :=
   !qt.isAnyRef && (stdRaiiShapeOf? sym qt).isSome
 
 /-- True iff `qt` (after stripping any reference) is an `optional`/`expected` with a `.regHandle`
 RAII payload. -/
-def stdValHasRaii (sym : SymbolTable) (qt : QualType) : Bool :=
+public def stdValHasRaii (sym : SymbolTable) (qt : QualType) : Bool :=
   (stdRaiiShapeOf? sym qt.stripRef).isSome
 
 /-- Extract the leaf `.regHandle` RAII class of `qt` (stripping any reference) if present. -/
@@ -108,14 +106,14 @@ def stdRaiiLeafClass? (sym : SymbolTable) (qt : QualType) : Option (String × Cl
 
 /-- True iff `qt` (stripping any reference) is an `optional`/`expected` whose `.regHandle` RAII
 leaf is copyable (`ci.hasCopyCtor`, lowered via `CopySem`). -/
-def stdTyIsCopyableRaii (sym : SymbolTable) (qt : QualType) : Bool :=
+public def stdTyIsCopyableRaii (sym : SymbolTable) (qt : QualType) : Bool :=
   match stdRaiiLeafClass? sym qt with
   | some (_, ci) => ci.hasCopyCtor
   | none => false
 
 /-- True iff `qt` (stripping any reference) is an `optional`/`expected` whose `.regHandle` RAII
 leaf is move-only (`!ci.hasCopyCtor && ci.hasMoveCtor`). -/
-def stdTyIsMoveOnlyRaii (sym : SymbolTable) (qt : QualType) : Bool :=
+public def stdTyIsMoveOnlyRaii (sym : SymbolTable) (qt : QualType) : Bool :=
   match stdRaiiLeafClass? sym qt with
   | some (_, ci) => !ci.hasCopyCtor && ci.hasMoveCtor
   | none => false
@@ -128,7 +126,7 @@ def stdDtorValFnName (clsCanon : String) (ci : ClassInfo) : String :=
 
 /-- Collect the deduplicated list of `.regHandle` RAII leaf class names referenced by a list of
 `__cpp_std_dtor` target types (so Pass 5a pre-requests their `.dtorVal` helpers). -/
-def collectStdDtorLeafClasses (sym : SymbolTable) (dtorTys : List QualType) : List String :=
+public def collectStdDtorLeafClasses (sym : SymbolTable) (dtorTys : List QualType) : List String :=
   Id.run do
     let mut seen : Std.HashSet String := {}
     let mut out : List String := []
@@ -143,7 +141,7 @@ def collectStdDtorLeafClasses (sym : SymbolTable) (dtorTys : List QualType) : Li
 
 /-- Lower `.stdCall "__cpp_std_dtor" [dtorTy] [arg]` into nested `if (flag)` statements calling
 `stdDtorValFnName` on the leaf `.regHandle` component of `comps`. -/
-def buildStdDtorStmts (sym : SymbolTable) (dtorTy : QualType) (comps : List CppExpr) :
+public def buildStdDtorStmts (sym : SymbolTable) (dtorTy : QualType) (comps : List CppExpr) :
     Except String (List CppStmt) := do
   let some shape := stdRaiiShapeOf? sym dtorTy.stripRef
     | throw s!"internal error: buildStdDtorStmts on non-RAII std type {repr dtorTy}"
@@ -168,7 +166,7 @@ private def retQualTypeOfStdComps : List QualType → QualType
 
 /-- Build a lazy `static inline` `cpp0_std_copy_*` multi-return helper that conditionally calls
 `<cls>__copy_ctor__val` on the leaf `.regHandle` component when all enclosing flags are true. -/
-def buildStdCopyHelperDecl (sym : SymbolTable) (fnName : String) (copyTy : QualType)
+public def buildStdCopyHelperDecl (sym : SymbolTable) (fnName : String) (copyTy : QualType)
     (compTys : List QualType) : Except String FnDecl := do
   let some shape := stdRaiiShapeOf? sym copyTy.stripRef
     | throw s!"internal error: buildStdCopyHelperDecl on non-RAII std type {repr copyTy}"

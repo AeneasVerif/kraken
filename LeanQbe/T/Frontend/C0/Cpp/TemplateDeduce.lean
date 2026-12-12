@@ -28,15 +28,15 @@ Pure (non-`meta`) structural deduction and partial-ordering engine for C++0 temp
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Accumulated bindings during template argument deduction or partial-spec matching. -/
-structure DeduceBindings : Type where
+public structure DeduceBindings : Type where
   typeBinds : Std.HashMap String QualType := {}
   valBinds : Std.HashMap String (QualType × Int) := {}
   skolemValBinds : Std.HashMap String (QualType × Nat) := {}
@@ -46,14 +46,14 @@ structure DeduceBindings : Type where
   deriving Inhabited
 
 /-- Per-template resolution scope used during cross-namespace partial ordering (`P1-12`). -/
-structure DeduceScope : Type where
+public structure DeduceScope : Type where
   resolveTmplPath : List String → Bool → Option String := fun _ _ => none
   expandAliasApp : List String → Bool → List TemplateArg → List String →
     Except String (Option QualType) := fun _ _ _ _ => pure none
   constScope? : Option ConstEvalScope := none
 
 /-- Context passed to the structural unifier. -/
-structure DeduceCtx : Type where
+public structure DeduceCtx : Type where
   tparamNames : Std.HashSet String := {}
   nttpTypes : Std.HashMap String QualType := {}
   typePackNames : Std.HashSet String := {}
@@ -71,7 +71,7 @@ structure DeduceCtx : Type where
   strictSubsumption : Bool := false
 
 /-- Structural equality on normalized `QualType`s (treating `structTag p` == `named p`). -/
-def canonQualEq (a b : QualType) : Bool :=
+public def canonQualEq (a b : QualType) : Bool :=
   constQualEq {} a b
 
 /-- Structural equality on canonical template arguments. -/
@@ -82,7 +82,7 @@ def canonArgEq : CanonTemplateArg → CanonTemplateArg → Bool
   | _, _ => false
 
 /-- Structural equality on canonical template argument lists. -/
-def canonArgsEq (as bs : List CanonTemplateArg) : Bool :=
+public def canonArgsEq (as bs : List CanonTemplateArg) : Bool :=
   as.length == bs.length && (as.zip bs).all fun (a, b) => canonArgEq a b
 
 private def dctxResolveAlias (dctx : DeduceCtx) (qt : QualType) : QualType :=
@@ -235,9 +235,6 @@ private def lookupInstOrigin? (dctx : DeduceCtx) (path : List String) : Option I
 
 private def stripConstIf (strip : Bool) (qt : QualType) : QualType :=
   if strip && !qt.isAnyRef then { qt with isConst := false } else qt
-
-private def dedupStrs (xs : List String) : List String :=
-  xs.foldl (fun acc s => if acc.contains s then acc else acc ++ [s]) []
 
 mutual
   private partial def collectMentionedPacksQual (dctx : DeduceCtx) (qt : QualType) : List String :=
@@ -778,7 +775,7 @@ mutual
       let tailTargets := targetArgs.drop prefixPats.length
       match patArgs.getLast! with
       | .packExpandType tyPat =>
-        let packs := dedupStrs (collectMentionedPacksQual dctx tyPat)
+        let packs := dedupStrList (collectMentionedPacksQual dctx tyPat)
         if packs.isEmpty then
           throw "variadic template pattern does not reference any parameter pack"
         let stepCtx := promotePacksToSingle dctx packs
@@ -855,7 +852,8 @@ mutual
 end
 
 /-- Build a `DeduceCtx` for a template parameter list `tparams`. -/
-def mkDeduceCtx (tparams : List TemplateParam) (instOrigin : Std.HashMap String InstOriginInfo)
+public def mkDeduceCtx (tparams : List TemplateParam) (instOrigin
+    : Std.HashMap String InstOriginInfo)
     (resolveTmplPath : List String → Bool → Option String) (constEnv : ConstEvalEnv)
     (exactMode : Bool := false) (strictSubsumption : Bool := false)
     (expandAliasApp : List String → Bool → List TemplateArg → List String →
@@ -887,7 +885,7 @@ private def hasPackTemplateParam (tparams : List TemplateParam) : Bool :=
 
 /-- Seed `DeduceBindings` with explicit prefix `explicitArgs` and unify all call arguments
 against `fnParams` (supporting trailing variadic function parameter packs `Ts... args`). -/
-def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
+public def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
     (explicitArgs : List CanonTemplateArg) (fnParams : List ParamDecl)
     (argTys : List (Option QualType))
     (argIsLVals : List Bool := []) : Except String DeduceBindings := do
@@ -973,7 +971,7 @@ def deduceFnTemplateBindings (dctx : DeduceCtx) (tparams : List TemplateParam)
     let pPack := fnParams.getLast!
     let tailArgTys := argTys.drop fixedParams.length
     let tailLVals := argIsLVals.drop fixedParams.length
-    let packs := dedupStrs (collectMentionedPacksQual dctx pPack.ty)
+    let packs := dedupStrList (collectMentionedPacksQual dctx pPack.ty)
     if packs.isEmpty then
       throw "function parameter pack does not reference any template parameter pack"
     let explicitLen : Nat :=
@@ -1000,12 +998,12 @@ array-to-pointer decay), `2` = numeric / `nullptr` / `void*` / derived-to-base c
 `2` = reference binding adding const or binding lvalue const-ref to rvalue.
 Per `[over.ics.rank]/3.2.3`, `refQual` ONLY breaks ties when BOTH candidates are reference
 bindings (`a.refQual > 0 && b.refQual > 0`), so `f(T)` vs `f(const T&)` is ambiguous. -/
-structure ConvRank : Type where
+public structure ConvRank : Type where
   conv : Nat
   refQual : Nat := 0
   deriving BEq, Inhabited, Repr
 
-instance (n : Nat) : OfNat ConvRank n where
+public instance (n : Nat) : OfNat ConvRank n where
   ofNat := { conv := n, refQual := 0 }
 
 /-- True iff single-argument conversion rank `a` is strictly better than `b`. -/
@@ -1014,23 +1012,23 @@ def isBetterConvRank (a b : ConvRank) : Bool :=
   (a.conv == b.conv && a.refQual > 0 && b.refQual > 0 && a.refQual < b.refQual)
 
 /-- True iff conversion rank vector `a` is no worse than `b` in every parameter. -/
-def isNoWorseRankList (a b : List ConvRank) : Bool :=
+public def isNoWorseRankList (a b : List ConvRank) : Bool :=
   a.length == b.length &&
   (a.zip b).all fun (x, y) => !isBetterConvRank y x
 
 /-- True iff conversion rank vector `a` strictly dominates `b` under ISO C++ `[over.ics.rank]`
 (no worse in any parameter and strictly better in at least one). -/
-def isBetterRankList (a b : List ConvRank) : Bool :=
+public def isBetterRankList (a b : List ConvRank) : Bool :=
   a.length == b.length &&
   (a.zip b).all (fun (x, y) => !isBetterConvRank y x) &&
   (a.zip b).any (fun (x, y) => isBetterConvRank x y)
 
 /-- True iff every argument in rank vector `rs` is an unbeatable exact match. -/
-def rankListIsExact (rs : List ConvRank) : Bool :=
+public def rankListIsExact (rs : List ConvRank) : Bool :=
   rs.all fun r => r.conv == 0 && r.refQual <= 1
 
 /-- Non-dominated Pareto frontier of conversion rank vectors (deduplicated). -/
-def paretoFrontierRanks (ranks : List (List ConvRank)) : List (List ConvRank) := Id.run do
+public def paretoFrontierRanks (ranks : List (List ConvRank)) : List (List ConvRank) := Id.run do
   let nonDom := ranks.filter fun rA => !ranks.any fun rB => isBetterRankList rB rA
   let mut out : List (List ConvRank) := []
   for r in nonDom do
@@ -1039,7 +1037,7 @@ def paretoFrontierRanks (ranks : List (List ConvRank)) : List (List ConvRank) :=
 
 /-- Rank conversion quality of a concrete or instantiated function signature against call args.
 Returns `none` if any argument is incompatible or uninferable. -/
-def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
+public def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
     (lookupEnumBase : List String → Option QualType)
     (isDerivedFrom : QualType → QualType → Bool)
     (fnParams : List ParamDecl) (argTys : List (Option QualType))
@@ -1139,7 +1137,7 @@ def rankInstantiatedFnParams (resolveAlias : QualType → QualType)
 
 /-- Match a class template partial specialization `(specTParams, specArgs)` against concrete
 canonical arguments `targetArgs`. Fails if any pattern mismatches or any param stays unbound. -/
-def matchClassPartialSpec (instOrigin : Std.HashMap String InstOriginInfo)
+public def matchClassPartialSpec (instOrigin : Std.HashMap String InstOriginInfo)
     (resolveTmplPath : List String → Bool → Option String) (constEnv : ConstEvalEnv)
     (specTParams : List TemplateParam) (specArgs : List TemplateArg)
     (targetArgs : List CanonTemplateArg)
@@ -1337,7 +1335,7 @@ def fnTemplateSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
     fnTemplateSubsumesAt instOrigin constEnv scopeA tparamsA paramsA scopeB tparamsB paramsB 0
 
 /-- True iff `fA` is strictly more specialized than `fB`. -/
-def isMoreSpecializedFn (instOrigin : Std.HashMap String InstOriginInfo)
+public def isMoreSpecializedFn (instOrigin : Std.HashMap String InstOriginInfo)
     (constEnv : ConstEvalEnv)
     (scopeA : DeduceScope) (tparamsA : List TemplateParam) (paramsA : List ParamDecl)
     (scopeB : DeduceScope) (tparamsB : List TemplateParam) (paramsB : List ParamDecl) : Bool :=
@@ -1379,7 +1377,7 @@ private def classSpecSubsumesAt (instOrigin : Std.HashMap String InstOriginInfo)
   | .error _ => false
 
 /-- Check whether class partial specialization `specA` is at least as general as `specB`. -/
-def classSpecSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
+public def classSpecSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
     (constEnv : ConstEvalEnv)
     (scopeA : DeduceScope) (tparamsA : List TemplateParam) (specArgsA : List TemplateArg)
     (scopeB : DeduceScope) (tparamsB : List TemplateParam) (specArgsB : List TemplateArg) :
@@ -1391,7 +1389,7 @@ def classSpecSubsumes (instOrigin : Std.HashMap String InstOriginInfo)
     classSpecSubsumesAt instOrigin constEnv scopeA tparamsA specArgsA scopeB tparamsB specArgsB 0
 
 /-- True iff class partial specialization `specA` is strictly more specialized than `specB`. -/
-def isMoreSpecializedClassSpec (instOrigin : Std.HashMap String InstOriginInfo)
+public def isMoreSpecializedClassSpec (instOrigin : Std.HashMap String InstOriginInfo)
     (constEnv : ConstEvalEnv)
     (scopeA : DeduceScope) (tparamsA : List TemplateParam) (specArgsA : List TemplateArg)
     (scopeB : DeduceScope) (tparamsB : List TemplateParam) (specArgsB : List TemplateArg) :

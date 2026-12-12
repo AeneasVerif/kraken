@@ -34,8 +34,6 @@ Implements Passes 3 and 6 of the C++0 compilation pipeline:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -113,7 +111,7 @@ private partial def ptrTargetHasNonConstLevel (qt : QualType) : Bool :=
     | .ptr inner => ptrTargetHasNonConstLevel inner
     | _ => false
 
-def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
+public def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
     (ts : TypedExpr) : Except String Unit := do
   let srcVal := ts.ty.stripRef
   let srcTy := unwrapUnscopedEnum ctx.sym srcVal.ty
@@ -294,7 +292,7 @@ private partial def ternaryBranchHasMemAccess (ctx : CheckCtx) : CppExpr → Boo
 
 mutual
   /-- Type-check and rewrite a single expression bottom-up using `hooks`. -/
-  partial def checkExpr (hooks : ResolveHooks) (ctx : CheckCtx) (e : CppExpr) :
+  public partial def checkExpr (hooks : ResolveHooks) (ctx : CheckCtx) (e : CppExpr) :
       Except String TypedExpr := do
     match e with
     | .intLit v suf isDec =>
@@ -726,7 +724,7 @@ mutual
       isMemBacked := fi.retTy.isRef
     }
 
-  partial def checkIndirectFnPtrCallWith
+  public partial def checkIndirectFnPtrCallWith
       (coerceArg : SymbolTable → QualType → TypedExpr → String → Option RefAbi →
         Except String CppExpr)
       (hooks : ResolveHooks) (ctx : CheckCtx)
@@ -757,7 +755,7 @@ mutual
       isMemBacked := retTy.isRef
     }
 
-  partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
+  public partial def checkIndirectFnPtrCall (hooks : ResolveHooks) (ctx : CheckCtx)
       (calleeExpr : CppExpr) (retTy : QualType) (paramTys : List QualType)
       (targs : List TypedExpr) : Except String TypedExpr :=
     checkIndirectFnPtrCallWith
@@ -789,7 +787,7 @@ mutual
           ctx.checkNotFrozenExpr te.expr
           let err? :=
             if te.ty.stripRef.isConst then some s!"cannot modify const member '{nm}'" else none
-          match resolvedExprToLVal? te.expr with
+          match exprToLVal? te.expr with
           | some lv' => pure (lv', te.ty.stripRef, err?)
           | none => throw s!"cannot assign to non-lvalue member '{nm}'"
         | none => throw s!"unbound variable '{nm}' in assignment"
@@ -827,7 +825,7 @@ mutual
             if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
             else if fty.isConst then some s!"cannot modify field '{fld}' through pointer to const"
             else none
-          match resolvedExprToLVal? te.expr with
+          match exprToLVal? te.expr with
           | some lv' => pure (lv', fty, err?)
           | none => throw s!"cannot assign to non-lvalue field '{fld}' via 'operator->'"
         else
@@ -894,7 +892,7 @@ mutual
       pure (.exprDot bExpr fld, fieldQualType tb.ty.stripRef.isConst fi, err?)
 
   /-- Validate mutability and type of an assignable `CppLVal`. -/
-  partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :
+  public partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :
       Except String (CppLVal × QualType) := do
     let (lv', ty, err?) ← checkLValPath hooks ctx lv
     if let some msg := err? then
@@ -981,7 +979,7 @@ mutual
     | _ => pure declTy
 
   /-- Check and rewrite a sequence of statements, returning `(checkedStmts, updatedCtx)`. -/
-  partial def checkStmtList (hooks : ResolveHooks) (ctx : CheckCtx) (stmts : List CppStmt) :
+  public partial def checkStmtList (hooks : ResolveHooks) (ctx : CheckCtx) (stmts : List CppStmt) :
       Except String (List CppStmt × CheckCtx) := do
     let mut curCtx := ctx
     let mut out : List CppStmt := []
@@ -994,7 +992,7 @@ mutual
     pure (out, curCtx)
 
   /-- Check and rewrite a single statement, returning `(checkedStmt, updatedCtx)`. -/
-  partial def checkStmt (hooks : ResolveHooks) (ctx : CheckCtx) (s : CppStmt) :
+  public partial def checkStmt (hooks : ResolveHooks) (ctx : CheckCtx) (s : CppStmt) :
       Except String (CppStmt × CheckCtx) := do
     if let some (s', newLocs) ← hooks.resolveSpecialStmt ctx (checkExpr hooks) s then
       let mut ctx' := newLocs.foldl CheckCtx.pushLocal ctx
@@ -1343,7 +1341,7 @@ mutual
 end
 
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
-def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
+public def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
     (promoteScalarAddr : Bool := true) : Except String CppUnit := do
   for (tdNm, tdTy) in sym.typedefs.toList do
     checkNoConstPunUnionInQual sym tdNm tdTy
@@ -1440,7 +1438,7 @@ mutual
 
   /-- Lower a resolved `QualType` to its C0 representation (`T&` → `T*`, `const T&` → `T` or `T*`).
   When `sym.realFnPtr = true`, `.fnPtr` lowers to a real 8-byte `C0Type.fnPtr`. -/
-  partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
+  public partial def lowerQualTypeToC0 (sym : SymbolTable) (isReturn : Bool) (qt : QualType) :
       Except String C0Type := do
     match qt.ty with
     | .void => pure .void
@@ -1526,7 +1524,7 @@ private def fnRetIsRef (sym : SymbolTable) (fnName : String) : Bool :=
 
 /-- Lower a `QualType` to C0 when parameter `paramIdx` of function `fnName` uses
 alias-aware `fnParamRefAbiAt`. -/
-def lowerQualTypeToC0Param (sym : SymbolTable) (fnName : String) (paramIdx : Nat)
+public def lowerQualTypeToC0Param (sym : SymbolTable) (fnName : String) (paramIdx : Nat)
     (qt : QualType) : Except String C0Type := do
   match qt.ty with
   | .ref inner =>
@@ -1842,7 +1840,8 @@ mutual
 end
 
 /-- Pass 6 entry point: lower two-tier references and emit a pure `C0.TranslationUnit`. -/
-def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String TranslationUnit := do
+public def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String TranslationUnit
+    := do
   let mut out : List Decl := []
   for d in unit.decls do
     match d with
@@ -1931,7 +1930,7 @@ def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String Tran
   pure { decls := out, callTables := sym.callTables }
 
 /-- Core PR-CPP-1 end-to-end compilation pipeline (Pass 0 → Pass 1 → Pass 3 → Pass 6). -/
-def compileCpp0Core (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0Core (src : String) (headers : Std.HashMap String String := {})
     (hooks : ResolveHooks := {}) : Except String TranslationUnit := do
   let unit0 ← parseCpp0 src headers
   let (unit1, sym0) ← resolveNamespacesAndCollect unit0

@@ -17,6 +17,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -43,8 +44,6 @@ Pure (non-`meta`) implementation of PR-CPP-3 (re-exporting `StdTypes` for `expan
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -79,87 +78,22 @@ private def ownerNsOfParam? (sym : SymbolTable) (qt : QualType) : Option (List S
   | _ => none
 
 -- Rewrite `this`, `*this`, and `this->...` inside a member operator body to `__cpp_self`.
-mutual
-  private partial def rewriteSelfExpr : CppExpr → CppExpr
-    | .unary .deref .thisExpr => .var "__cpp_self"
-    | .thisExpr => .unary .addrOf (.var "__cpp_self")
-    | .arrow .thisExpr fld => .field (.var "__cpp_self") fld
-    | .arrowMethodCall .thisExpr m args =>
-      .methodCall (.var "__cpp_self") m (args.map rewriteSelfExpr)
-    | .cast t e => .cast t (rewriteSelfExpr e)
-    | .staticCast t e => .staticCast t (rewriteSelfExpr e)
-    | .reinterpretCast t e => .reinterpretCast t (rewriteSelfExpr e)
-    | .sizeofExpr e => .sizeofExpr (rewriteSelfExpr e)
-    | .unary op e => .unary op (rewriteSelfExpr e)
-    | .binary op l r => .binary op (rewriteSelfExpr l) (rewriteSelfExpr r)
-    | .ternary c t e => .ternary (rewriteSelfExpr c) (rewriteSelfExpr t) (rewriteSelfExpr e)
-    | .field b f => .field (rewriteSelfExpr b) f
-    | .arrow p f => .arrow (rewriteSelfExpr p) f
-    | .index a i => .index (rewriteSelfExpr a) (rewriteSelfExpr i)
-    | .call fn isG args => .call fn isG (args.map rewriteSelfExpr)
-    | .callExpr c args => .callExpr (rewriteSelfExpr c) (args.map rewriteSelfExpr)
-    | .methodCall o m args => .methodCall (rewriteSelfExpr o) m (args.map rewriteSelfExpr)
-    | .arrowMethodCall p m args =>
-      .arrowMethodCall (rewriteSelfExpr p) m (args.map rewriteSelfExpr)
-    | .ctorCall t args => .ctorCall t (args.map rewriteSelfExpr)
-    | .stdMove e => .stdMove (rewriteSelfExpr e)
-    | .stdCall fn ts args => .stdCall fn ts (args.map rewriteSelfExpr)
-    | .optSome t? v => .optSome t? (rewriteSelfExpr v)
-    | .expOk o? e? v? => .expOk o? e? (v?.map rewriteSelfExpr)
-    | .expErr o? e? e => .expErr o? e? (rewriteSelfExpr e)
-    | .spanMake t? p n => .spanMake t? (rewriteSelfExpr p) (rewriteSelfExpr n)
-    | .tupleLit es => .tupleLit (es.map rewriteSelfExpr)
-    | other => other
+private partial def rewriteSelfExpr : CppExpr → CppExpr
+  | .unary .deref .thisExpr => .var "__cpp_self"
+  | .thisExpr => .unary .addrOf (.var "__cpp_self")
+  | .arrow .thisExpr fld => .field (.var "__cpp_self") fld
+  | .arrowMethodCall .thisExpr m args =>
+    .methodCall (.var "__cpp_self") m (args.map rewriteSelfExpr)
+  | other => AstMap.mapExprChildrenM (m := Id) rewriteSelfExpr other
 
-  private partial def rewriteSelfLVal : CppLVal → CppLVal
-    | .var nm => .var nm
-    | .deref .thisExpr => .var "__cpp_self"
-    | .deref p => .deref (rewriteSelfExpr p)
-    | .arrow .thisExpr fld => .dot (.var "__cpp_self") fld
-    | .arrow p fld => .arrow (rewriteSelfExpr p) fld
-    | .index a i => .index (rewriteSelfExpr a) (rewriteSelfExpr i)
-    | .dot b fld => .dot (rewriteSelfLVal b) fld
-    | .exprDot b fld => .exprDot (rewriteSelfExpr b) fld
+private partial def rewriteSelfLVal : CppLVal → CppLVal
+  | .deref .thisExpr => .var "__cpp_self"
+  | .arrow .thisExpr fld => .dot (.var "__cpp_self") fld
+  | .dot b fld => .dot (rewriteSelfLVal b) fld
+  | other => AstMap.mapLValExprsM (m := Id) rewriteSelfExpr other
 
-  private partial def rewriteSelfStmt : CppStmt → CppStmt
-    | .block ss => .block (ss.map rewriteSelfStmt)
-    | .decl ty nm (.expr e) => .decl ty nm (.expr (rewriteSelfExpr e))
-    | .decl ty nm (.ctorArgs as) => .decl ty nm (.ctorArgs (as.map rewriteSelfExpr))
-    | .autoDecl ty nm e => .autoDecl ty nm (rewriteSelfExpr e)
-    | .structBindDecl c r vs e => .structBindDecl c r vs (rewriteSelfExpr e)
-    | .ctorDecl ty nm as => .ctorDecl ty nm (as.map rewriteSelfExpr)
-    | .assign lv op? rhs => .assign (rewriteSelfLVal lv) op? (rewriteSelfExpr rhs)
-    | .incDec lv isInc => .incDec (rewriteSelfLVal lv) isInc
-    | .exprStmt e => .exprStmt (rewriteSelfExpr e)
-    | .callStmt tgts fn isG args =>
-      let tgts' := tgts.map fun
-        | .lval lv => CppCallTarget.lval (rewriteSelfLVal lv)
-        | other => other
-      .callStmt tgts' fn isG (args.map rewriteSelfExpr)
-    | .ifStmt c t e? =>
-      .ifStmt (rewriteSelfExpr c) (rewriteSelfStmt t) (e?.map rewriteSelfStmt)
-    | .ifConstexprStmt c t e? =>
-      .ifConstexprStmt (rewriteSelfExpr c) (rewriteSelfStmt t) (e?.map rewriteSelfStmt)
-    | .whileStmt c b => .whileStmt (rewriteSelfExpr c) (rewriteSelfStmt b)
-    | .doWhileStmt b c => .doWhileStmt (rewriteSelfStmt b) (rewriteSelfExpr c)
-    | .forStmt i? c? st? b =>
-      .forStmt (i?.map rewriteSelfStmt) (c?.map rewriteSelfExpr)
-        (st?.map rewriteSelfStmt) (rewriteSelfStmt b)
-    | .rangeFor ty nm r b => .rangeFor ty nm (rewriteSelfExpr r) (rewriteSelfStmt b)
-    | .switchStmt s arms =>
-      let arms' := arms.map fun a =>
-        { a with vals := a.vals.map rewriteSelfExpr, body := a.body.map rewriteSelfStmt }
-      .switchStmt (rewriteSelfExpr s) arms'
-    | .retStmt vs => .retStmt (vs.map rewriteSelfExpr)
-    | .labelStmt l s => .labelStmt l (rewriteSelfStmt s)
-    | .assumeStmt c => .assumeStmt (rewriteSelfExpr c)
-    | .checkStmt c ln => .checkStmt (rewriteSelfExpr c) ln
-    | .assertStmt c ln => .assertStmt (rewriteSelfExpr c) ln
-    | .staticAssertStmt c msg => .staticAssertStmt (rewriteSelfExpr c) msg
-    | .tryStmt ty nm e => .tryStmt ty nm (rewriteSelfExpr e)
-    | .tryVoidStmt e => .tryVoidStmt (rewriteSelfExpr e)
-    | other => other
-end
+private partial def rewriteSelfStmt (s : CppStmt) : CppStmt :=
+  AstMap.mapStmtChildrenM (m := Id) rewriteSelfExpr rewriteSelfLVal rewriteSelfStmt s
 
 private def validateDefaultArgsTrailing (fnLabel : String) (params : List ParamDecl) :
     Except String Unit := do
@@ -396,7 +330,7 @@ private partial def collectOpDecls (curNs : List String) (decls : List CppDecl) 
 
 /-- Validate free function overload declarations and collect & lower all member and free
 operator declarations into mangled `FnDecl`s registered in `SymbolTable`. -/
-def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
+public def collectOperators (unit : CppUnit) (sym0 : SymbolTable) :
     Except String (CppUnit × SymbolTable) := do
   let (outDecls, finalSt) ← (collectOpDecls [] unit.decls).run { sym := sym0 }
   pure ({ decls := outDecls }, finalSt.sym)
@@ -1510,7 +1444,7 @@ private def resolveStdArgClassMethodRanked? (extra : ResolveHooks) (chk : CheckE
 
 /-- Build `overloadHooks`, optionally forwarding recursive default-argument checking through
 `extra` hooks (used by PR-CPP-4 when composing with `ClassRaii.classHooks`). -/
-partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
+public partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
   resolveUnqualIdent := fun ctx nm => do
     if ctx.enclosingClass.isNone then
       if let some (clsNm, selfIsConst) := activeEnclosingClass? ctx then
@@ -1793,7 +1727,7 @@ def overloadHooks : ResolveHooks := mkOverloadHooks {}
 /-- Compile C++0 source with the PR-CPP-3 pipeline (Pass 0 → Pass 1 + `collectOperators` →
 Pass 2 `expandSugar` → Pass 3 `checkAndResolveBodies overloadHooks` → Pass 5
 `lowerStdTypesWithSym` → Pass 6 `lowerRefsAndEmitC0`). -/
-def compileCpp0OverloadStd (src : String) (headers : Std.HashMap String String := {})
+public def compileCpp0OverloadStd (src : String) (headers : Std.HashMap String String := {})
     (extraHooks : ResolveHooks := {}) : Except String TranslationUnit := do
   let unit0 ← parseCpp0 src headers
   let (unit1, sym1) ← resolveNamespacesAndCollect unit0
@@ -1806,12 +1740,13 @@ def compileCpp0OverloadStd (src : String) (headers : Std.HashMap String String :
   lowerRefsAndEmitC0 sym5 unit5
 
 /-- Compile C++0 source with `compileCpp0OverloadStd` and emit readable C0 source code. -/
-def compileCpp0OverloadStdToC0Str (src : String) (headers : Std.HashMap String String := {}) :
+public def compileCpp0OverloadStdToC0Str (src : String) (headers : Std.HashMap String String := {})
+    :
     Except String String :=
   desugarCpp0With (fun s h => compileCpp0OverloadStd s h) src headers
 
 /-- Compile C++0 source with `compileCpp0OverloadStd` and lower directly to `C0.LModule`. -/
-def lowerCpp0OverloadStdToLModule (src : String) (headers : Std.HashMap String String := {})
+public def lowerCpp0OverloadStdToLModule (src : String) (headers : Std.HashMap String String := {})
     (pruneInline : Bool := false) (flattenElseIf : Bool := false)
     (balancedSwitch : Bool := true) : Except String LModule := do
   let tu ← compileCpp0OverloadStd src headers

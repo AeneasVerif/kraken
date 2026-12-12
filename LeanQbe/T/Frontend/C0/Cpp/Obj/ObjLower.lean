@@ -13,6 +13,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -36,8 +37,6 @@ Pure (non-`meta`) Pass 3 hooks and Pass 5/6 bridge for Tier-2 C++0 object suppor
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -81,7 +80,7 @@ private def checkDtorAccessObj (ctx : CheckCtx) (clsCanon : String) : Except Str
 
 /-- Pass 3 `ResolveHooks` for `cpp0::is_a<Sub>(p)`, `cpp0::dyn_cast<Sub>(p)`, and
 `cpp0::destroy(p)`. -/
-def objHooks : ResolveHooks := {
+public def objHooks : ResolveHooks := {
   resolveSpecialExpr := fun ctx chk e => do
     match e with
     | .stdCall "cpp0::is_a" tyArgs args =>
@@ -184,94 +183,35 @@ private def recordObjHelper (spec : ObjHelperSpec) : ObjExpandM String := do
     set (list ++ [spec], seen.insert nm)
   pure nm
 
-mutual
-  private partial def rewriteObjExpr (e : CppExpr) : ObjExpandM CppExpr := do
-    match e with
-    | .cast ty s => pure (.cast ty (← rewriteObjExpr s))
-    | .staticCast ty s => pure (.staticCast ty (← rewriteObjExpr s))
-    | .reinterpretCast ty s => pure (.reinterpretCast ty (← rewriteObjExpr s))
-    | .sizeofExpr s => pure (.sizeofExpr (← rewriteObjExpr s))
-    | .unary op s => pure (.unary op (← rewriteObjExpr s))
-    | .binary op l r => pure (.binary op (← rewriteObjExpr l) (← rewriteObjExpr r))
-    | .ternary c t f =>
-      pure (.ternary (← rewriteObjExpr c) (← rewriteObjExpr t) (← rewriteObjExpr f))
-    | .field b fld => pure (.field (← rewriteObjExpr b) fld)
-    | .arrow p fld => pure (.arrow (← rewriteObjExpr p) fld)
-    | .index a i => pure (.index (← rewriteObjExpr a) (← rewriteObjExpr i))
-    | .tupleLit es => pure (.tupleLit (← es.mapM rewriteObjExpr))
-    | .call [fn] isG args =>
-      let args' ← args.mapM rewriteObjExpr
-      if let some (srcCls, subCls) := parseIsATag? fn then
-        let hNm ← recordObjHelper (.isA srcCls subCls)
-        pure (.call [hNm] true args')
-      else if let some (srcCls, subCls, isC) := parseDynCastTag? fn then
-        let hNm ← recordObjHelper (.dynCast srcCls subCls isC)
-        pure (.call [hNm] true args')
-      else
-        pure (.call [fn] isG args')
-    | .call fn isG args => pure (.call fn isG (← args.mapM rewriteObjExpr))
-    | .methodCall o m args =>
-      pure (.methodCall (← rewriteObjExpr o) m (← args.mapM rewriteObjExpr))
-    | .arrowMethodCall p m args =>
-      pure (.arrowMethodCall (← rewriteObjExpr p) m (← args.mapM rewriteObjExpr))
-    | other => pure other
+private partial def rewriteObjExpr (e : CppExpr) : ObjExpandM CppExpr := do
+  match e with
+  | .call [fn] isG args =>
+    let args' ← args.mapM rewriteObjExpr
+    if let some (srcCls, subCls) := parseIsATag? fn then
+      let hNm ← recordObjHelper (.isA srcCls subCls)
+      pure (.call [hNm] true args')
+    else if let some (srcCls, subCls, isC) := parseDynCastTag? fn then
+      let hNm ← recordObjHelper (.dynCast srcCls subCls isC)
+      pure (.call [hNm] true args')
+    else
+      pure (.call [fn] isG args')
+  | other => AstMap.mapExprChildrenM rewriteObjExpr other
 
-  private partial def rewriteObjLVal (lv : CppLVal) : ObjExpandM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← rewriteObjExpr p))
-    | .arrow p fld => pure (.arrow (← rewriteObjExpr p) fld)
-    | .index a i => pure (.index (← rewriteObjExpr a) (← rewriteObjExpr i))
-    | .dot b fld => pure (.dot (← rewriteObjLVal b) fld)
-    | .exprDot b fld => pure (.exprDot (← rewriteObjExpr b) fld)
-
-  private partial def rewriteObjStmt (s : CppStmt) : ObjExpandM CppStmt := do
-    match s with
-    | .block ss => pure (.block (← ss.mapM rewriteObjStmt))
-    | .decl ty nm init =>
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (CppInitVal.expr (← rewriteObjExpr e))
-        | .ctorArgs es => pure (CppInitVal.ctorArgs (← es.mapM rewriteObjExpr))
-      pure (.decl ty nm init')
-    | .assign lv op? rhs => pure (.assign (← rewriteObjLVal lv) op? (← rewriteObjExpr rhs))
-    | .incDec lv isInc => pure (.incDec (← rewriteObjLVal lv) isInc)
-    | .exprStmt e => pure (.exprStmt (← rewriteObjExpr e))
-    | .callStmt tgts fn isG args =>
-      let tgts' ← tgts.mapM fun
-        | .lval lv => do pure (.lval (← rewriteObjLVal lv))
-        | other => pure other
-      let args' ← args.mapM rewriteObjExpr
-      match fn with
-      | [f0] =>
-        if let some (srcCls, subCls) := parseIsATag? f0 then
-          let hNm ← recordObjHelper (.isA srcCls subCls)
-          pure (.callStmt tgts' [hNm] true args')
-        else if let some (srcCls, subCls, isC) := parseDynCastTag? f0 then
-          let hNm ← recordObjHelper (.dynCast srcCls subCls isC)
-          pure (.callStmt tgts' [hNm] true args')
-        else
-          pure (.callStmt tgts' [f0] isG args')
-      | _ => pure (.callStmt tgts' fn isG args')
-    | .ifStmt c t e? =>
-      pure (.ifStmt (← rewriteObjExpr c) (← rewriteObjStmt t) (← e?.mapM rewriteObjStmt))
-    | .whileStmt c b => pure (.whileStmt (← rewriteObjExpr c) (← rewriteObjStmt b))
-    | .doWhileStmt b c => pure (.doWhileStmt (← rewriteObjStmt b) (← rewriteObjExpr c))
-    | .forStmt i? c? st? b =>
-      pure (.forStmt (← i?.mapM rewriteObjStmt) (← c?.mapM rewriteObjExpr)
-        (← st?.mapM rewriteObjStmt) (← rewriteObjStmt b))
-    | .switchStmt sc arms =>
-      let arms' ← arms.mapM fun a => do
-        pure { a with vals := ← a.vals.mapM rewriteObjExpr, body := ← a.body.mapM rewriteObjStmt }
-      pure (.switchStmt (← rewriteObjExpr sc) arms')
-    | .retStmt es => pure (.retStmt (← es.mapM rewriteObjExpr))
-    | .labelStmt l inner => pure (.labelStmt l (← rewriteObjStmt inner))
-    | .assumeStmt c => pure (.assumeStmt (← rewriteObjExpr c))
-    | .checkStmt c ln => pure (.checkStmt (← rewriteObjExpr c) ln)
-    | .assertStmt c ln => pure (.assertStmt (← rewriteObjExpr c) ln)
-    | .staticAssertStmt c msg => pure (.staticAssertStmt (← rewriteObjExpr c) msg)
-    | other => pure other
-end
+private partial def rewriteObjStmt (s : CppStmt) : ObjExpandM CppStmt := do
+  let gl := AstMap.mapLValExprsM rewriteObjExpr
+  match s with
+  | .callStmt tgts [f0] isG args =>
+    let tgts' ← AstMap.mapCallTargetLValsM gl tgts
+    let args' ← args.mapM rewriteObjExpr
+    if let some (srcCls, subCls) := parseIsATag? f0 then
+      let hNm ← recordObjHelper (.isA srcCls subCls)
+      pure (.callStmt tgts' [hNm] true args')
+    else if let some (srcCls, subCls, isC) := parseDynCastTag? f0 then
+      let hNm ← recordObjHelper (.dynCast srcCls subCls isC)
+      pure (.callStmt tgts' [hNm] true args')
+    else
+      pure (.callStmt tgts' [f0] isG args')
+  | other => AstMap.mapStmtChildrenM rewriteObjExpr gl rewriteObjStmt other
 
 private def synthesizeObjHelper (sym : SymbolTable) (spec : ObjHelperSpec) :
     Except String (FnDecl × FnInfo) := do
@@ -343,7 +283,7 @@ private def synthesizeObjHelper (sym : SymbolTable) (spec : ObjHelperSpec) :
 
 /-- Rewrite `cpp0::is_a` / `cpp0::dyn_cast` sentinel calls and synthesize their single-evaluation
 `static inline` helper functions. -/
-def expandObjHelperCalls (sym0 : SymbolTable) (unit : CppUnit) :
+public def expandObjHelperCalls (sym0 : SymbolTable) (unit : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let runRewrite : ObjExpandM (List CppDecl) := do
     unit.decls.mapM fun
@@ -368,73 +308,28 @@ def expandObjHelperCalls (sym0 : SymbolTable) (unit : CppUnit) :
 
 /-! ## `CallTable` Finalization & Callees-First Topological Ordering -/
 
-mutual
-  private partial def collectCalleesExpr (vtMap : Std.HashMap String (List String))
-      (acc : List String) (e : CppExpr) : List String :=
-    match e with
-    | .unary .addrOf (.var nm) => acc ++ [nm]
-    | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
-    | .unary _ s | .field s _ | .arrow s _ => collectCalleesExpr vtMap acc s
-    | .binary _ l r | .index l r =>
-      collectCalleesExpr vtMap (collectCalleesExpr vtMap acc l) r
-    | .ternary c t f =>
-      collectCalleesExpr vtMap (collectCalleesExpr vtMap (collectCalleesExpr vtMap acc c) t) f
-    | .tupleLit es => es.foldl (collectCalleesExpr vtMap) acc
-    | .call [fn] _ args =>
-      let acc1 := args.foldl (collectCalleesExpr vtMap) acc
-      match parseCallTableCallee? fn with
-      | some tbl => acc1 ++ (vtMap.getD tbl [])
-      | none => acc1 ++ [fn]
-    | .call _ _ args => args.foldl (collectCalleesExpr vtMap) acc
-    | _ => acc
+private partial def collectCalleesExpr (vtMap : Std.HashMap String (List String))
+    (acc : List String) (e : CppExpr) : List String :=
+  match e with
+  | .unary .addrOf (.var nm) => acc ++ [nm]
+  | .call [fn] _ args =>
+    let acc1 := args.foldl (collectCalleesExpr vtMap) acc
+    match parseCallTableCallee? fn with
+    | some tbl => acc1 ++ (vtMap.getD tbl [])
+    | none => acc1 ++ [fn]
+  | other => AstMap.foldExprChildren (collectCalleesExpr vtMap) acc other
 
-  private partial def collectCalleesLVal (vtMap : Std.HashMap String (List String))
-      (acc : List String) (lv : CppLVal) : List String :=
-    match lv with
-    | .var _ => acc
-    | .deref p | .arrow p _ | .exprDot p _ => collectCalleesExpr vtMap acc p
-    | .index a i => collectCalleesExpr vtMap (collectCalleesExpr vtMap acc a) i
-    | .dot b _ => collectCalleesLVal vtMap acc b
-
-  private partial def collectCalleesStmt (vtMap : Std.HashMap String (List String))
-      (acc : List String) (s : CppStmt) : List String :=
-    match s with
-    | .block ss => ss.foldl (collectCalleesStmt vtMap) acc
-    | .decl _ _ (.expr e) => collectCalleesExpr vtMap acc e
-    | .decl _ _ (.ctorArgs es) | .retStmt es => es.foldl (collectCalleesExpr vtMap) acc
-    | .assign lv _ r => collectCalleesExpr vtMap (collectCalleesLVal vtMap acc lv) r
-    | .incDec lv _ => collectCalleesLVal vtMap acc lv
-    | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _ | .staticAssertStmt e _ =>
-      collectCalleesExpr vtMap acc e
-    | .callStmt tgts fn _ args =>
-      let acc1 := tgts.foldl (fun a t => match t with
-        | .lval lv => collectCalleesLVal vtMap a lv
-        | _ => a) acc
-      let acc2 := args.foldl (collectCalleesExpr vtMap) acc1
-      match fn with
-      | [f0] =>
-        match parseCallTableCallee? f0 with
-        | some tbl => acc2 ++ (vtMap.getD tbl [])
-        | none => acc2 ++ [f0]
-      | _ => acc2
-    | .ifStmt c t e? =>
-      let acc1 := collectCalleesStmt vtMap (collectCalleesExpr vtMap acc c) t
-      match e? with
-      | some el => collectCalleesStmt vtMap acc1 el
-      | none => acc1
-    | .whileStmt c b | .doWhileStmt b c =>
-      collectCalleesStmt vtMap (collectCalleesExpr vtMap acc c) b
-    | .forStmt i? c? st? b =>
-      let acc1 := match i? with | some i => collectCalleesStmt vtMap acc i | none => acc
-      let acc2 := match c? with | some c => collectCalleesExpr vtMap acc1 c | none => acc1
-      let acc3 := match st? with | some st => collectCalleesStmt vtMap acc2 st | none => acc2
-      collectCalleesStmt vtMap acc3 b
-    | .switchStmt sc arms =>
-      arms.foldl (fun a arm => arm.body.foldl (collectCalleesStmt vtMap) a)
-        (collectCalleesExpr vtMap acc sc)
-    | .labelStmt _ inner => collectCalleesStmt vtMap acc inner
-    | _ => acc
-end
+private partial def collectCalleesStmt (vtMap : Std.HashMap String (List String))
+    (acc : List String) (s : CppStmt) : List String :=
+  let ge := collectCalleesExpr vtMap
+  let gl := AstMap.foldLValExprs ge
+  let acc1 := AstMap.foldStmtChildren ge gl (collectCalleesStmt vtMap) acc s
+  match s with
+  | .callStmt _ [f0] _ _ =>
+    match parseCallTableCallee? f0 with
+    | some tbl => acc1 ++ (vtMap.getD tbl [])
+    | none => acc1 ++ [f0]
+  | _ => acc1
 
 private partial def dfsTopoVisit (edges : Std.HashMap String (List String)) (nm : String)
     (state : Std.HashMap String UInt8) (order : List String) :
@@ -527,7 +422,7 @@ private def flattenAbiRetQual (sym : SymbolTable) (retTy : QualType) :
 
 /-- Flatten `PendingVTable` signatures after `StdTypes.lowerStdTypesWithSym`, emit
 `C0.CallTableDecl`s onto `sym.callTables`, and topologically sort defined `FnDecl`s. -/
-def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolTable)
+public def finalizeCallTablesAndTopoSort (vtables : List PendingVTable) (sym0 : SymbolTable)
     (unit : CppUnit) : Except String (CppUnit × SymbolTable) := do
   let mut sym := sym0
   if sym.realFnPtr then

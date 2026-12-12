@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -29,8 +30,6 @@ Strictly additive C++17 front-end desugaring passes for BoringSSL (`libcrypto` +
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -56,7 +55,7 @@ def fnv1a32Hex (src : String) : String := Id.run do
   return String.ofList chars
 
 /-- Deterministic translation-unit-unique identifier for `namespace { ... }`. -/
-def mkAnonNsName (src : String) (tuIdx : Nat := 0) : String :=
+public def mkAnonNsName (src : String) (tuIdx : Nat := 0) : String :=
   s!"anon_tu{tuIdx}_{fnv1a32Hex src}"
 
 private partial def markAnonStaticDecls (decls : List CppDecl) : List CppDecl :=
@@ -81,7 +80,7 @@ private partial def expandAnonDecls (anonName : String) (decls : List CppDecl) :
 
 /-- Rewrite all `namespace { ... }` blocks in `unit` to internal `static` symbols under `anonName`
 with an accompanying `using namespace <anonName>;` directive in the enclosing scope. -/
-def desugarAnonNamespaces (anonName : String) (unit : CppUnit) : CppUnit :=
+public def desugarAnonNamespaces (anonName : String) (unit : CppUnit) : CppUnit :=
   { decls := expandAnonDecls anonName unit.decls }
 
 /-! ## 2. Nested Type Declarations Inside Classes (`C::Sub`, `C::Enum`) -/
@@ -187,30 +186,7 @@ private partial def substExprVars (sub : Std.HashMap String CppExpr) (e : CppExp
   if sub.isEmpty then e
   else match e with
   | .var nm => sub.getD nm e
-  | .cast t s => .cast t (substExprVars sub s)
-  | .staticCast t s => .staticCast t (substExprVars sub s)
-  | .reinterpretCast t s => .reinterpretCast t (substExprVars sub s)
-  | .sizeofExpr s => .sizeofExpr (substExprVars sub s)
-  | .unary op s => .unary op (substExprVars sub s)
-  | .binary op l r => .binary op (substExprVars sub l) (substExprVars sub r)
-  | .ternary c t f => .ternary (substExprVars sub c) (substExprVars sub t) (substExprVars sub f)
-  | .field b fld => .field (substExprVars sub b) fld
-  | .arrow p fld => .arrow (substExprVars sub p) fld
-  | .index a i => .index (substExprVars sub a) (substExprVars sub i)
-  | .call fn isG as => .call fn isG (as.map (substExprVars sub))
-  | .callExpr c as => .callExpr (substExprVars sub c) (as.map (substExprVars sub))
-  | .methodCall o m as => .methodCall (substExprVars sub o) m (as.map (substExprVars sub))
-  | .arrowMethodCall p m as =>
-    .arrowMethodCall (substExprVars sub p) m (as.map (substExprVars sub))
-  | .ctorCall ty as => .ctorCall ty (as.map (substExprVars sub))
-  | .stdMove s => .stdMove (substExprVars sub s)
-  | .stdCall fn ts as => .stdCall fn ts (as.map (substExprVars sub))
-  | .optSome t v => .optSome t (substExprVars sub v)
-  | .expOk t1 t2 v? => .expOk t1 t2 (v?.map (substExprVars sub))
-  | .expErr t1 t2 v => .expErr t1 t2 (substExprVars sub v)
-  | .spanMake t p l => .spanMake t (substExprVars sub p) (substExprVars sub l)
-  | .tupleLit es => .tupleLit (es.map (substExprVars sub))
-  | other => other
+  | other => AstMap.mapExprChildrenM (m := Id) (substExprVars sub) other
 
 private def expandBaseInitInCtor (baseCd : ClassDecl) (baseShortName : String)
     (dc : CtorDecl) : Except String CtorDecl := do
@@ -459,10 +435,10 @@ def expandSingleInheritance (unit : CppUnit) : Except String CppUnit := do
 /-! ## 4. Compile-Time `constexpr` Function Interpreter & `if constexpr` Dead-Branch Pruning -/
 
 /-- Stored compile-time `constexpr` function entry. -/
-abbrev ConstexprFnEntry := ConstEvalFn
+public abbrev ConstexprFnEntry := ConstEvalFn
 
 /-- Table of `constexpr` functions and `static constexpr` class methods. -/
-structure ConstexprFnTable : Type where
+public structure ConstexprFnTable : Type where
   byName : Std.HashMap String ConstexprFnEntry := {}
   deriving Inhabited
 
@@ -651,7 +627,7 @@ private partial def foldPreMangleDecls (ceFns : ConstexprFnTable) (curNs : List 
 1. Nested class/enum/alias flattening (`C::Sub`),
 2. Single public inheritance & inheriting constructors (`using Base::Base;`),
 3. Early `constexpr` function folding in constant declarations & enumerators. -/
-def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := true) :
+public def preprocessCxx17PostMono (unit1 : CppUnit) (realFnPtr : Bool := true) :
     Except String (CppUnit × ConstexprFnTable) := do
   let u2 := flattenNestedClassTypes unit1
   let u3 ← expandSingleInheritance u2
@@ -793,7 +769,7 @@ end
 
 /-- Post-Mangle C++17 pass: verifies all class-body and function-body `static_assert`s and prunes
 `if constexpr (cond)` dead branches BEFORE Pass 3 typechecking and lowering. -/
-def pruneConstexprAndAsserts (sym : SymbolTable) (ceFns0 : ConstexprFnTable)
+public def pruneConstexprAndAsserts (sym : SymbolTable) (ceFns0 : ConstexprFnTable)
     (unit : CppUnit) : Except String CppUnit := do
   -- Augment `ceFns` with post-Mangle canonical function names
   let postFns := collectConstexprFns unit

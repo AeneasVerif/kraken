@@ -21,8 +21,6 @@ keeping `Parser.lean` well below the 2,500 LOC maintainability ceiling while pre
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -30,7 +28,7 @@ open LeanQbe.T.Frontend.C0
 /-! ## Parser State & Monad -/
 
 /-- Mutable recursive-descent parser state for C++0. -/
-structure ParseState : Type where
+public structure ParseState : Type where
   toks : Array CppTok
   pos : Nat := 0
   knownTypes : Std.HashSet String
@@ -44,9 +42,9 @@ structure ParseState : Type where
   earlyConstexprFns : Std.HashMap String ConstEvalFn := {}
   realFnPtr : Bool := true
 
-abbrev ParserM := StateT ParseState (Except String)
+public abbrev ParserM := StateT ParseState (Except String)
 
-def defaultKnownTypes : Std.HashSet String :=
+public def defaultKnownTypes : Std.HashSet String :=
   Std.HashSet.ofList
     [ "uint8_t", "uint16_t", "uint32_t", "uint64_t"
     , "int8_t", "int16_t", "int32_t", "int64_t"
@@ -56,16 +54,16 @@ def defaultKnownTypes : Std.HashSet String :=
 
 /-! ## Token & Backtracking Primitives -/
 
-def peekTok (off : Nat := 0) : ParserM CppTok := do
+public def peekTok (off : Nat := 0) : ParserM CppTok := do
   let st ← get
   pure (st.toks[st.pos + off]?.getD { kind := .eof, line := 0 })
 
-def nextTok : ParserM CppTok := do
+public def nextTok : ParserM CppTok := do
   let tok ← peekTok
   modify fun st => { st with pos := st.pos + 1 }
   pure tok
 
-def tokDesc : CppTokKind → String
+public def tokDesc : CppTokKind → String
   | .ident s => s!"identifier '{s}'"
   | .intLit v _ _ => s!"integer literal {v}"
   | .floatLit _ => "float literal"
@@ -76,53 +74,53 @@ def tokDesc : CppTokKind → String
   | .pragma p => s!"#pragma ({repr p})"
   | .eof => "end of file"
 
-def failAt {α : Type} (msg : String) : ParserM α := do
+public def failAt {α : Type} (msg : String) : ParserM α := do
   let tok ← peekTok
   throw s!"C++0 parse error (line {tok.line}, at {tokDesc tok.kind}): {msg}"
 
-def expectSym (s : String) : ParserM Unit := do
+public def expectSym (s : String) : ParserM Unit := do
   let tok ← peekTok
   if tok.kind == .sym s then
     let _ ← nextTok
   else
     failAt s!"expected '{s}', got {tokDesc tok.kind}"
 
-def matchSym (s : String) : ParserM Bool := do
+public def matchSym (s : String) : ParserM Bool := do
   let tok ← peekTok
   if tok.kind == .sym s then
     let _ ← nextTok
     pure true
   else pure false
 
-def matchKw (s : String) : ParserM Bool := do
+public def matchKw (s : String) : ParserM Bool := do
   let tok ← peekTok
   if tok.kind == .kw s then
     let _ ← nextTok
     pure true
   else pure false
 
-def matchCppKw (s : String) : ParserM Bool := do
+public def matchCppKw (s : String) : ParserM Bool := do
   let tok ← peekTok
   if tok.kind == .cppKw s then
     let _ ← nextTok
     pure true
   else pure false
 
-def expectCppKw (s : String) : ParserM Unit := do
+public def expectCppKw (s : String) : ParserM Unit := do
   let tok ← peekTok
   if tok.kind == .cppKw s then
     let _ ← nextTok
   else
     failAt s!"expected '{s}', got {tokDesc tok.kind}"
 
-def expectIdent : ParserM String := do
+public def expectIdent : ParserM String := do
   let tok ← nextTok
   match tok.kind with
   | .ident s => pure s
   | _ => throw s!"C++0 parse error (line {tok.line}): expected identifier, got {tokDesc tok.kind}"
 
 /-- Close a template argument list `>`, splitting a `>>` token into two `>` tokens (C++11). -/
-def expectTemplateClose : ParserM Unit := do
+public def expectTemplateClose : ParserM Unit := do
   let tok ← peekTok
   if tok.kind == .sym ">" then
     let _ ← nextTok
@@ -132,7 +130,7 @@ def expectTemplateClose : ParserM Unit := do
   else
     failAt s!"expected '>' to close template arguments, got {tokDesc tok.kind}"
 
-def isEllipsisAt : ParserM Bool := do
+public def isEllipsisAt : ParserM Bool := do
   let t0 ← peekTok 0
   if t0.kind == .sym "..." then return true
   if t0.kind == .sym "." then
@@ -141,7 +139,7 @@ def isEllipsisAt : ParserM Bool := do
     return t1.kind == .sym "." && t2.kind == .sym "."
   pure false
 
-def matchEllipsis : ParserM Bool := do
+public def matchEllipsis : ParserM Bool := do
   let t0 ← peekTok 0
   if t0.kind == .sym "..." then
     let _ ← nextTok
@@ -156,7 +154,7 @@ def matchEllipsis : ParserM Bool := do
       return true
   pure false
 
-def parseFoldOp : ParserM FoldOp := do
+public def parseFoldOp : ParserM FoldOp := do
   if ← matchSym "+" then pure (.bin .add)
   else if ← matchSym "-" then pure (.bin .sub)
   else if ← matchSym "*" then pure (.bin .mul)
@@ -178,25 +176,25 @@ def parseFoldOp : ParserM FoldOp := do
   else if ← matchSym "," then pure .comma
   else failAt s!"expected fold expression operator, got {tokDesc (← peekTok).kind}"
 
-def tryBacktrack {α : Type} (p : ParserM α) : ParserM (Option α) := do
+public def tryBacktrack {α : Type} (p : ParserM α) : ParserM (Option α) := do
   let saved ← get
   match p.run saved with
   | .ok (a, st') => set st'; pure (some a)
   | .error _ => set saved; pure none
 
-def registerKnownType (nm : String) : ParserM Unit :=
+public def registerKnownType (nm : String) : ParserM Unit :=
   modify fun st => { st with knownTypes := st.knownTypes.insert nm }
 
-def registerTemplateType (nm : String) : ParserM Unit :=
+public def registerTemplateType (nm : String) : ParserM Unit :=
   modify fun st =>
     { st with
       knownTypes := st.knownTypes.insert nm
       knownTemplateTypes := st.knownTemplateTypes.insert nm }
 
-def registerTemplateFn (nm : String) : ParserM Unit :=
+public def registerTemplateFn (nm : String) : ParserM Unit :=
   modify fun st => { st with knownTemplateFns := st.knownTemplateFns.insert nm }
 
-def withInTemplateArgExpr {α : Type} (flag : Bool) (p : ParserM α) : ParserM α := do
+public def withInTemplateArgExpr {α : Type} (flag : Bool) (p : ParserM α) : ParserM α := do
   let saved := (← get).inTemplateArgExpr
   modify fun st => { st with inTemplateArgExpr := flag }
   try
@@ -209,7 +207,7 @@ def withInTemplateArgExpr {α : Type} (flag : Bool) (p : ParserM α) : ParserM �
 
 /-! ## Qualified Name, Builtin Type & Operator Helpers -/
 
-def parseQualName : ParserM (Bool × List String) := do
+public def parseQualName : ParserM (Bool × List String) := do
   let isGlobal ← matchSym "::"
   let first ← expectIdent
   let mut parts := [first]
@@ -221,7 +219,7 @@ def parseQualName : ParserM (Bool × List String) := do
     | _ => break
   pure (isGlobal, parts)
 
-def builtinScalarMap (s : String) : Option CppType :=
+public def builtinScalarMap (s : String) : Option CppType :=
   match s with
   | "void" => some .void
   | "bool" | "_Bool" => some .bool
@@ -236,7 +234,7 @@ def builtinScalarMap (s : String) : Option CppType :=
   | "f64" | "double" => some .f64
   | _ => none
 
-def isBuiltinTmplPath (parts : List String) : Option String :=
+public def isBuiltinTmplPath (parts : List String) : Option String :=
   match parts with
   | ["optional"] | ["std", "optional"] | ["cpp0", "optional"] => some "optional"
   | ["expected"] | ["std", "expected"] | ["cpp0", "expected"] => some "expected"
@@ -250,14 +248,14 @@ def isBuiltinTmplPath (parts : List String) : Option String :=
     some "function_ref"
   | _ => none
 
-def isStdMovePath (parts : List String) : Bool :=
+public def isStdMovePath (parts : List String) : Bool :=
   parts == ["std", "move"] || parts == ["cpp0", "move"]
 
-def isMakeUniquePath (parts : List String) : Bool :=
+public def isMakeUniquePath (parts : List String) : Bool :=
   parts == ["MakeUnique"] || parts == ["bssl", "MakeUnique"] ||
   parts == ["cpp0", "MakeUnique"] || parts == ["std", "make_unique"]
 
-def isMakeSpanPath (parts : List String) : Option Bool :=
+public def isMakeSpanPath (parts : List String) : Option Bool :=
   if parts == ["MakeSpan"] || parts == ["bssl", "MakeSpan"] || parts == ["cpp0", "MakeSpan"] then
     some false
   else if parts == ["MakeConstSpan"] || parts == ["bssl", "MakeConstSpan"] ||
@@ -265,28 +263,28 @@ def isMakeSpanPath (parts : List String) : Option Bool :=
     some true
   else none
 
-def isNulloptPath (parts : List String) : Bool :=
+public def isNulloptPath (parts : List String) : Bool :=
   parts == ["std", "nullopt"] || parts == ["cpp0", "nullopt"] || parts == ["nullopt"]
 
-def c0RetArity? : CppTokKind → Option Nat
+public def c0RetArity? : CppTokKind → Option Nat
   | .ident "C0_RET2" => some 2
   | .ident "C0_RET3" => some 3
   | .ident "C0_RET4" => some 4
   | _ => none
 
-def c0TupArity? : CppTokKind → Option Nat
+public def c0TupArity? : CppTokKind → Option Nat
   | .ident "C0_TUP2" => some 2
   | .ident "C0_TUP3" => some 3
   | .ident "C0_TUP4" => some 4
   | _ => none
 
-def c0TieArity? : CppTokKind → Option Nat
+public def c0TieArity? : CppTokKind → Option Nat
   | .ident "C0_TIE2" => some 2
   | .ident "C0_TIE3" => some 3
   | .ident "C0_TIE4" => some 4
   | _ => none
 
-def parseCvQuals : ParserM Bool := do
+public def parseCvQuals : ParserM Bool := do
   let mut isC := false
   while true do
     if ← matchKw "const" then isC := true
@@ -294,11 +292,11 @@ def parseCvQuals : ParserM Bool := do
     else break
   pure isC
 
-def isCIntKw : CppTokKind → Bool
+public def isCIntKw : CppTokKind → Bool
   | .kw "char" | .kw "short" | .kw "int" | .kw "long" | .kw "signed" | .kw "unsigned" => true
   | _ => false
 
-def parseCIntType : ParserM CppType := do
+public def parseCIntType : ParserM CppType := do
   let mut signed? : Option Bool := none
   let mut hasChar := false
   let mut hasShort := false
@@ -321,7 +319,7 @@ def parseCIntType : ParserM CppType := do
   else if longCount >= 1 then pure (.int isSigned 64)
   else pure (.int isSigned 32)
 
-def parseOverloadOp : ParserM OverloadOp := do
+public def parseOverloadOp : ParserM OverloadOp := do
   if ← matchKw "bool" then
     pure .convBool
   else if ← matchSym "==" then pure .eq
@@ -358,29 +356,18 @@ def parseOverloadOp : ParserM OverloadOp := do
   else
     failAt s!"unsupported or invalid operator after 'operator', got {tokDesc (← peekTok).kind}"
 
-def refineOpArity (op : OverloadOp) (isMember : Bool) (nParams : Nat) : OverloadOp :=
+public def refineOpArity (op : OverloadOp) (isMember : Bool) (nParams : Nat) : OverloadOp :=
   let isUnary := (isMember && nParams == 0) || (!isMember && nParams == 1)
   match op with
   | .sub => if isUnary then .unaryNeg else .sub
   | .mul => if isUnary then .unaryDeref else .mul
   | other => other
 
-partial def exprToLVal? : CppExpr → Option CppLVal
-  | .var nm => some (.var nm)
-  | .unary .deref p => some (.deref p)
-  | .arrow p fld => some (.arrow p fld)
-  | .index a i => some (.index a i)
-  | .field base fld =>
-    match exprToLVal? base with
-    | some lv => some (.dot lv fld)
-    | none => some (.exprDot base fld)
-  | _ => none
-
-partial def stripOuterPtrs : CppType → CppType
+public partial def stripOuterPtrs : CppType → CppType
   | .ptr inner => stripOuterPtrs inner.ty
   | t => t
 
-def parsePtrRefChain (start : QualType) : ParserM QualType := do
+public def parsePtrRefChain (start : QualType) : ParserM QualType := do
   let mut cur := start
   while true do
     if ← matchSym "*" then
@@ -402,7 +389,7 @@ def parsePtrRefChain (start : QualType) : ParserM QualType := do
       break
   pure cur
 
-def isKnownTypeStart : ParserM Bool := do
+public def isKnownTypeStart : ParserM Bool := do
   let saved ← get
   let _ ← parseCvQuals
   let tok ← peekTok
@@ -434,7 +421,7 @@ def isKnownTypeStart : ParserM Bool := do
   set saved
   pure res
 
-def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
+public def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
   if ← matchSym "=" then pure (some none)
   else if ← matchSym "+=" then pure (some (some .add))
   else if ← matchSym "-=" then pure (some (some .sub))
@@ -450,13 +437,13 @@ def parseCompoundAssignOp? : ParserM (Option (Option BinOp)) := do
 
 /-! ## Early Compile-Time Evaluation (Delegating to `ConstEval`) -/
 
-def earlyEvalEnv (st : ParseState) : ConstEvalEnv :=
+public def earlyEvalEnv (st : ParseState) : ConstEvalEnv :=
   { consts := st.earlyConsts, fns := st.earlyConstexprFns, realFnPtr := st.realFnPtr }
 
 /-- Try to evaluate `e` as a non-negative `Nat` at parse time; returns `none` if `e` depends on
 template parameters, `sizeof`/`alignof`, or not-yet-resolved symbols (deferring to Pass 0.6), and
 fails immediately if `e` evaluates to a negative integer. -/
-def tryEvalParserConstNat (e : CppExpr) : ParserM (Option Nat) := do
+public def tryEvalParserConstNat (e : CppExpr) : ParserM (Option Nat) := do
   let st ← get
   match evalConstInt (earlyEvalEnv st) {} 512 e with
   | .ok v =>
@@ -474,12 +461,12 @@ def evalParserConstNat (e : CppExpr) : ParserM Nat := do
   | .error err =>
     failAt s!"dimension must be a compile-time non-negative constant ({err})"
 
-def tryRecordEarlyConst (nm : String) (e : CppExpr) : ParserM Unit := do
+public def tryRecordEarlyConst (nm : String) (e : CppExpr) : ParserM Unit := do
   let st ← get
   if let .ok v := evalConstInt (earlyEvalEnv st) {} 512 e then
     modify fun s => { s with earlyConsts := s.earlyConsts.insert nm v }
 
-def tryRecordEarlyConstexprFn (nm : String) (retTy : QualType) (params : List ParamDecl)
+public def tryRecordEarlyConstexprFn (nm : String) (retTy : QualType) (params : List ParamDecl)
     (body? : Option (List CppStmt)) : ParserM Unit := do
   if let some body := body? then
     if params.all (·.name.isSome) then
@@ -488,7 +475,7 @@ def tryRecordEarlyConstexprFn (nm : String) (retTy : QualType) (params : List Pa
 
 /-! ## Shared Keyword Guards, Std Utilities & Lambda Capture Parser -/
 
-def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit := do
+public def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit := do
   match tok.kind with
   | .cppKw kw =>
     match kw with
@@ -523,7 +510,7 @@ def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit
     | _ => pure ()
   | _ => pure ()
 
-def isStdUtility (parts : List String) : Option String :=
+public def isStdUtility (parts : List String) : Option String :=
   match parts with
   | ["std", fn] =>
     if fn == "find" || fn == "min" || fn == "max" || fn == "clamp" || fn == "swap" then
@@ -535,7 +522,7 @@ def isStdUtility (parts : List String) : Option String :=
     else none
   | _ => none
 
-partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
+public partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
     ParserM (LambdaDefaultCap × List LambdaCapture) := do
   expectSym "["
   if ← matchSym "]" then
@@ -609,7 +596,7 @@ partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
 
 /-- Combine two parsed `CppInlineAttr` annotations, failing closed on contradictory pairs
 (`always_inline` vs `noinline`/`cold`). -/
-def mergeInlineAttr (a b : CppInlineAttr) : ParserM CppInlineAttr := do
+public def mergeInlineAttr (a b : CppInlineAttr) : ParserM CppInlineAttr := do
   match a, b with
   | .auto, x => pure x
   | x, .auto => pure x
@@ -650,7 +637,7 @@ private def parseOneAttrItem : ParserM CppInlineAttr := do
 
 /-- Parse zero or more C++11 `[[gnu::...]]` or GNU `__attribute__((...))` attribute specifiers
 and merge them into a single `CppInlineAttr`. -/
-def parseInlineAttrs : ParserM CppInlineAttr := do
+public def parseInlineAttrs : ParserM CppInlineAttr := do
   let mut cur : CppInlineAttr := .auto
   while true do
     if (← peekTok).kind == .sym "[" && (← peekTok 1).kind == .sym "[" then

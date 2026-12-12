@@ -31,22 +31,21 @@ file-disjoint and never need to modify `Syntax.lean`:
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Member access specifier inside `class`/`struct` bodies. -/
-inductive Access : Type
+public inductive Access : Type
   | public_
   | protected_
   | private_
   deriving BEq, Inhabited, Repr
 
 /-- Tier 1 overloadable operators (excludes short-circuiting `&&`, `||`, `,`, `?:`). -/
-inductive OverloadOp : Type
+public inductive OverloadOp : Type
   | eq | ne | lt | le | gt | ge
   | add | sub | mul | div | mod
   | bitand | bitor | bitxor | shl | shr
@@ -58,13 +57,13 @@ inductive OverloadOp : Type
   deriving BEq, Inhabited, Repr
 
 /-- C++17 fold expression binary operator (binary `C0.BinOp` or comma `,`). -/
-inductive FoldOp : Type
+public inductive FoldOp : Type
   | bin (op : BinOp)
   | comma
   deriving BEq, Inhabited, Repr
 
 /-- C++17 fold expression shape (binary left vs right determined by which side holds the pack). -/
-inductive FoldKind : Type
+public inductive FoldKind : Type
   | unaryLeft
   | unaryRight
   | binary
@@ -72,7 +71,7 @@ inductive FoldKind : Type
 
 /-- Surface function/method inline hint attribute (`[[gnu::always_inline]]`,
 `__attribute__((noinline))`, `[[gnu::cold]]`, etc.) lowered onto `FnInlineAttr` / `InlineHint`. -/
-inductive CppInlineAttr : Type
+public inductive CppInlineAttr : Type
   | auto
   | inline_
   | noinline
@@ -81,18 +80,19 @@ inductive CppInlineAttr : Type
   deriving BEq, Inhabited, Repr
 
 /-- Capture-default mode in a C++ lambda introducer (`[]`, `[=]`, `[&]`). -/
-inductive LambdaDefaultCap : Type
+public inductive LambdaDefaultCap : Type
   | none
   | byVal
   | byRef
   deriving BEq, Inhabited, Repr
 
 /-- Single variable binding in C++17 structured bindings `auto [a, b, _] = ...;`. -/
-structure StructBindVar : Type where
+public structure StructBindVar : Type where
   name : String
   isDiscard : Bool := false
   deriving BEq, Inhabited
 
+public section
 mutual
   /-- Surface C++0 types covering all Tier 1 constructs, function pointers, and templates. -/
   inductive CppType : Type
@@ -289,54 +289,86 @@ mutual
     | usingStmt (u : UsingDecl)
     deriving BEq, Inhabited
 end
+end
 
 /-- Pre-Pass-0.6 template parameter (`typename T = Def`, `size_t N = 16`, or packs `...`). -/
-inductive TemplateParam : Type
+public inductive TemplateParam : Type
   | typeParam (name : String) (defaultTy : Option QualType := none)
   | nonTypeParam (ty : QualType) (name : String) (defaultVal : Option CppExpr := none)
   | typePackParam (name : String)
   | nonTypePackParam (ty : QualType) (name : String)
   deriving BEq, Inhabited
 
-@[expose, reducible] def CppType.u8 : CppType := .int false 8
-@[expose, reducible] def CppType.u16 : CppType := .int false 16
-@[expose, reducible] def CppType.u32 : CppType := .int false 32
-@[expose, reducible] def CppType.u64 : CppType := .int false 64
-@[expose, reducible] def CppType.i8 : CppType := .int true 8
-@[expose, reducible] def CppType.i16 : CppType := .int true 16
-@[expose, reducible] def CppType.i32 : CppType := .int true 32
-@[expose, reducible] def CppType.i64 : CppType := .int true 64
+@[expose, reducible] public def CppType.u8 : CppType := .int false 8
+@[expose, reducible] public def CppType.u16 : CppType := .int false 16
+@[expose, reducible] public def CppType.u32 : CppType := .int false 32
+@[expose, reducible] public def CppType.u64 : CppType := .int false 64
+@[expose, reducible] public def CppType.i8 : CppType := .int true 8
+@[expose, reducible] public def CppType.i16 : CppType := .int true 16
+@[expose, reducible] public def CppType.i32 : CppType := .int true 32
+@[expose, reducible] public def CppType.i64 : CppType := .int true 64
 
-@[expose, reducible] def QualType.plain (ty : CppType) : QualType :=
+@[expose, reducible] public def QualType.plain (ty : CppType) : QualType :=
   { ty, isConst := false }
 
-@[expose, reducible] def QualType.mkConst (ty : CppType) : QualType :=
+@[expose, reducible] public def QualType.mkConst (ty : CppType) : QualType :=
   { ty, isConst := true }
 
-def QualType.isRef (qt : QualType) : Bool :=
+public def QualType.isRef (qt : QualType) : Bool :=
   match qt.ty with
   | .ref _ => true
   | _ => false
 
-def QualType.isRValRef (qt : QualType) : Bool :=
+public def QualType.isRValRef (qt : QualType) : Bool :=
   match qt.ty with
   | .rvalRef _ => true
   | _ => false
 
-def QualType.isAnyRef (qt : QualType) : Bool :=
+public def QualType.isAnyRef (qt : QualType) : Bool :=
   qt.isRef || qt.isRValRef
 
-def QualType.isPtr (qt : QualType) : Bool :=
+public def QualType.isPtr (qt : QualType) : Bool :=
   match qt.ty with
   | .ptr _ => true
   | _ => false
 
-def QualType.stripRef (qt : QualType) : QualType :=
+public def QualType.stripRef (qt : QualType) : QualType :=
   match qt.ty with
   | .ref inner | .rvalRef inner => inner
   | _ => qt
 
-partial def QualType.hasAuto (qt : QualType) : Bool :=
+/-- Convert any `CppLVal` into its corresponding `CppExpr`. -/
+public partial def cppLValToExpr : CppLVal → CppExpr
+  | .var nm => .var nm
+  | .deref p => .unary .deref p
+  | .arrow p f => .arrow p f
+  | .index a i => .index a i
+  | .dot b f => .field (cppLValToExpr b) f
+  | .exprDot b f => .field b f
+
+/-- Convert a syntactic lvalue `CppExpr` into a `CppLVal` (falling back to `.exprDot`). -/
+public partial def exprToLVal? : CppExpr → Option CppLVal
+  | .var nm => some (.var nm)
+  | .unary .deref p => some (.deref p)
+  | .arrow p fld => some (.arrow p fld)
+  | .index a i => some (.index a i)
+  | .field base fld =>
+    match exprToLVal? base with
+    | some lv => some (.dot lv fld)
+    | none => some (.exprDot base fld)
+  | _ => none
+
+/-- Split nested `.field` projections into `(rootExpr, [f1, f2, ...])`. -/
+public def collectCppFieldChain : CppExpr → List String → CppExpr × List String
+  | .field base fld, acc => collectCppFieldChain base (fld :: acc)
+  | root, acc => (root, acc)
+
+/-- Split nested `.dot` projections into `(rootLVal, [f1, f2, ...])`. -/
+public def collectCppLValChain : CppLVal → List String → CppLVal × List String
+  | .dot base fld, acc => collectCppLValChain base (fld :: acc)
+  | root, acc => (root, acc)
+
+public partial def QualType.hasAuto (qt : QualType) : Bool :=
   match qt.ty with
   | .auto => true
   | .ptr inner | .ref inner | .rvalRef inner => inner.hasAuto
@@ -354,25 +386,25 @@ def fnRefMarkerParam : QualType :=
   QualType.plain .nullptrTy
 
 /-- Construct the surface `QualType` for `cpp0::function_ref<retTy(paramTys...)>`. -/
-def mkFnRefQualType (retTy : QualType) (paramTys : List QualType) (isConst : Bool := false) :
+public def mkFnRefQualType (retTy : QualType) (paramTys : List QualType) (isConst : Bool := false) :
     QualType :=
   { ty := .fnPtr retTy (fnRefMarkerParam :: paramTys), isConst }
 
 /-- Recognize a `cpp0::function_ref<Ret(Args...)>` type, returning `(Ret, Args)`. -/
-def isFnRefType? (qt : QualType) : Option (QualType × List QualType) :=
+public def isFnRefType? (qt : QualType) : Option (QualType × List QualType) :=
   match qt.ty with
   | .fnPtr retTy (p0 :: rest) =>
     if p0 == fnRefMarkerParam then some (retTy, rest) else none
   | _ => none
 
 /-- Member initializer entry `m_field(args...)` in a constructor initializer list. -/
-structure MemberInit : Type where
+public structure MemberInit : Type where
   fieldName : String
   args : List CppExpr
   deriving BEq, Inhabited
 
 /-- Constructor declaration/definition inside or outside a class. -/
-structure CtorDecl : Type where
+public structure CtorDecl : Type where
   className : String
   params : List ParamDecl
   inits : List MemberInit := []
@@ -386,7 +418,7 @@ structure CtorDecl : Type where
   deriving BEq, Inhabited
 
 /-- Destructor declaration/definition `~Class()`. -/
-structure DtorDecl : Type where
+public structure DtorDecl : Type where
   className : String
   body : Option (List CppStmt) := none
   access : Access := .public_
@@ -400,7 +432,7 @@ structure DtorDecl : Type where
   deriving BEq, Inhabited
 
 /-- Member function declaration/definition inside a class. -/
-structure MethodDecl : Type where
+public structure MethodDecl : Type where
   name : String
   retTy : QualType
   params : List ParamDecl
@@ -420,7 +452,7 @@ structure MethodDecl : Type where
   deriving BEq, Inhabited
 
 /-- Copy or move assignment operator `Cls & operator=(...)` inside or outside a class. -/
-structure AssignOpDecl : Type where
+public structure AssignOpDecl : Type where
   className : String
   retTy : QualType
   param : ParamDecl
@@ -432,7 +464,7 @@ structure AssignOpDecl : Type where
   deriving BEq, Inhabited
 
 /-- Free or member operator overload declaration/definition. -/
-structure OperatorDecl : Type where
+public structure OperatorDecl : Type where
   op : OverloadOp
   qualClass : Option (List String) := none
   retTy : QualType
@@ -447,7 +479,7 @@ structure OperatorDecl : Type where
   deriving BEq, Inhabited
 
 /-- Compile-time `constexpr` or `static constexpr` scalar constant declaration. -/
-structure ConstexprDecl : Type where
+public structure ConstexprDecl : Type where
   name : String
   ty : QualType
   init : CppExpr
@@ -456,7 +488,7 @@ structure ConstexprDecl : Type where
   deriving BEq, Inhabited
 
 /-- Base-class specifier `: [virtual] [public|protected|private] Base` on a class/struct. -/
-structure BaseSpec : Type where
+public structure BaseSpec : Type where
   access : Option Access := none
   isVirtual : Bool := false
   basePath : List String
@@ -464,13 +496,13 @@ structure BaseSpec : Type where
   deriving BEq, Inhabited
 
 /-- Single enumerator item inside an `enum` or `enum class`. -/
-structure EnumItem : Type where
+public structure EnumItem : Type where
   name : String
   val : Option CppExpr := none
   deriving BEq, Inhabited
 
 /-- Scoped `enum class` / `enum struct` or unscoped `enum` declaration. -/
-structure EnumClassDecl : Type where
+public structure EnumClassDecl : Type where
   name : Option String
   isScoped : Bool
   baseTy : Option QualType := none
@@ -478,7 +510,7 @@ structure EnumClassDecl : Type where
   deriving BEq, Inhabited
 
 /-- Free function or out-of-line member function (`qualClass = some [...]`) declaration. -/
-structure FnDecl : Type where
+public structure FnDecl : Type where
   name : String
   qualClass : Option (List String) := none
   isStatic : Bool := false
@@ -495,7 +527,7 @@ structure FnDecl : Type where
   deriving BEq, Inhabited
 
 /-- Top-level `static const` lookup table declaration (`T tbl[N] = {...};`). -/
-structure CppConstTableDecl : Type where
+public structure CppConstTableDecl : Type where
   elemTy : QualType
   name : String
   lenExpr : Option CppExpr := none
@@ -504,6 +536,7 @@ structure CppConstTableDecl : Type where
   isStatic : Bool := false
   deriving BEq, Inhabited
 
+public section
 mutual
   /-- `class`, `struct`, or `union` declaration/definition. -/
   structure ClassDecl : Type where
@@ -567,23 +600,24 @@ mutual
         (args : List TemplateArg) (isFn : Bool := false)
     deriving BEq, Inhabited
 end
+end
 
 /-- Parsed C++0 translation unit. -/
-structure CppUnit : Type where
+public structure CppUnit : Type where
   decls : List CppDecl
   deriving BEq, Inhabited
 
-section ReprInstances
+public section
 open LeanQbe.T.Frontend.C0.Cpp
 deriving instance Repr for StructBindVar, CppType, QualType, CppFieldDecl, TemplateArg,
   UsingDecl, LambdaCapture, ParamDecl, CppExpr, CppLVal, CppInitVal, CppCallTarget,
   CppSwitchArm, CppStmt, TemplateParam, MemberInit, CtorDecl, DtorDecl, MethodDecl,
   AssignOpDecl, OperatorDecl, ConstexprDecl, BaseSpec, EnumItem, EnumClassDecl, FnDecl,
   CppConstTableDecl, ClassDecl, CppDecl, CppUnit
-end ReprInstances
+end
 
 /-- Canonical namespace-qualified stem (`["a", "b", "f"]` -> `"a__b__f"`). -/
-def manglePath (path : List String) : String :=
+public def manglePath (path : List String) : String :=
   String.intercalate "__" path
 
 end LeanQbe.T.Frontend.C0.Cpp

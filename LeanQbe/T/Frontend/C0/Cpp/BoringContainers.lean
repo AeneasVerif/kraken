@@ -14,6 +14,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.BoringContainersLocal
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -40,8 +41,6 @@ and compatible end-to-end with verified `C0Alloc` (`C0Heap *`):
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -49,7 +48,7 @@ open LeanQbe.T.Frontend.C0
 /-! ## Metadata for Synthesized BoringSSL Container Classes -/
 
 /-- Kind of monomorphized BoringSSL container class. -/
-inductive BoringKind : Type
+public inductive BoringKind : Type
   | uniquePtr (elem : QualType)
   | array (elem : QualType)
   | inplaceVec (elem : QualType) (cap : Nat)
@@ -57,7 +56,7 @@ inductive BoringKind : Type
 
 /-- Registry mapping synthesized container struct names (`bssl_UniquePtr_*`, `bssl_Array_*`,
 `bssl_InplaceVector_*`) back to their element types and capacities. -/
-structure BoringRegistry : Type where
+public structure BoringRegistry : Type where
   byClass : Std.HashMap String BoringKind := {}
   deriving Inhabited
 
@@ -971,28 +970,10 @@ mutual
     let ge := monoExpr curNs usings
     let gt := ensureBoringType curNs usings
     match e with
-    | .cast t s => pure (.cast (← gt t) (← ge s))
-    | .staticCast t s => pure (.staticCast (← gt t) (← ge s))
-    | .reinterpretCast t s => pure (.reinterpretCast (← gt t) (← ge s))
-    | .sizeofTy t => pure (.sizeofTy (← gt t))
-    | .alignofTy t => pure (.alignofTy (← gt t))
-    | .sizeofExpr s => pure (.sizeofExpr (← ge s))
-    | .offsetof t fld => pure (.offsetof (← gt t) fld)
-    | .unary op s => pure (.unary op (← ge s))
-    | .binary op l r => pure (.binary op (← ge l) (← ge r))
-    | .ternary c t f => pure (.ternary (← ge c) (← ge t) (← ge f))
-    | .field b fld => pure (.field (← ge b) fld)
-    | .arrow p fld => pure (.arrow (← ge p) fld)
-    | .index a i => pure (.index (← ge a) (← ge i))
-    | .call fn isG as => pure (.call fn isG (← as.mapM ge))
-    | .callExpr c as => pure (.callExpr (← ge c) (← as.mapM ge))
     | .methodCall o m as =>
       if m == "back" && as.isEmpty then modify fun s => { s with needSpanBack := true }
       if m == "last" && as.length == 1 then modify fun s => { s with needSpanLast := true }
       pure (.methodCall (← ge o) m (← as.mapM ge))
-    | .arrowMethodCall p m as => pure (.arrowMethodCall (← ge p) m (← as.mapM ge))
-    | .ctorCall ty as => pure (.ctorCall (← gt ty) (← as.mapM ge))
-    | .stdMove s => pure (.stdMove (← ge s))
     | .stdCall "bssl_make_unique" [rawElem] as =>
       let elem ← gt rawElem
       let _ ← gt (QualType.plain (.uniquePtr elem))
@@ -1010,26 +991,15 @@ mutual
                 recordSpanElem e; recordSpanElem { e with isConst := true }
               | _ => pure ()
       pure (.stdCall fn ts' as')
-    | .optSome t? v => pure (.optSome (← t?.mapM gt) (← ge v))
-    | .optNone t? => pure (.optNone (← t?.mapM gt))
-    | .expOk o? e? v? => pure (.expOk (← o?.mapM gt) (← e?.mapM gt) (← v?.mapM ge))
-    | .expErr o? e? v => pure (.expErr (← o?.mapM gt) (← e?.mapM gt) (← ge v))
     | .spanMake t? p n =>
       let t'? ← t?.mapM gt
       if let some et := t'? then recordSpanElem et; recordSpanElem { et with isConst := true }
       pure (.spanMake t'? (← ge p) (← ge n))
-    | .tupleLit es => pure (.tupleLit (← es.mapM ge))
-    | other => pure other
+    | other => AstMap.mapExprTypesAndChildrenM gt ge other
 
   private partial def monoLVal (curNs : List String) (usings : ScopeUsings) (lv : CppLVal) :
-      MonoM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← monoExpr curNs usings p))
-    | .arrow p f => pure (.arrow (← monoExpr curNs usings p) f)
-    | .index a i => pure (.index (← monoExpr curNs usings a) (← monoExpr curNs usings i))
-    | .dot b f => pure (.dot (← monoLVal curNs usings b) f)
-    | .exprDot b f => pure (.exprDot (← monoExpr curNs usings b) f)
+      MonoM CppLVal :=
+    AstMap.mapLValExprsM (monoExpr curNs usings) lv
 
   private partial def applyUsingToScope (sym : SymbolTable) (curNs : List String)
       (curU : ScopeUsings) (u : UsingDecl) : MonoM ScopeUsings := do
@@ -1080,6 +1050,7 @@ mutual
   private partial def monoStmt (curNs : List String) (usings : ScopeUsings) (s : CppStmt) :
       MonoM CppStmt := do
     let ge := monoExpr curNs usings
+    let gl := monoLVal curNs usings
     let gs := monoStmt curNs usings
     let gt := ensureBoringType curNs usings
     match s with
@@ -1087,11 +1058,7 @@ mutual
     | .decl ty nm init =>
       let ty' ← gt ty
       modify fun s0 => { s0 with localTys := s0.localTys.insert nm ty' }
-      let init' ← match init with
-        | .zeroInit => pure CppInitVal.zeroInit
-        | .expr e => pure (CppInitVal.expr (← ge e))
-        | .ctorArgs as => pure (CppInitVal.ctorArgs (← as.mapM ge))
-      pure (.decl ty' nm init')
+      pure (.decl ty' nm (← AstMap.mapInitValExprsM ge init))
     | .autoDecl ty nm e =>
       let ty' ← if ty.hasAuto then pure ty else gt ty
       pure (.autoDecl ty' nm (← ge e))
@@ -1099,39 +1066,19 @@ mutual
       let ty' ← gt ty
       modify fun s0 => { s0 with localTys := s0.localTys.insert nm ty' }
       pure (.ctorDecl ty' nm (← as.mapM ge))
-    | .structBindDecl c r vs e => pure (.structBindDecl c r vs (← ge e))
-    | .assign lv op? rhs => pure (.assign (← monoLVal curNs usings lv) op? (← ge rhs))
-    | .incDec lv isInc => pure (.incDec (← monoLVal curNs usings lv) isInc)
-    | .exprStmt e => pure (.exprStmt (← ge e))
     | .callStmt tgts fn isG args =>
       let tgts' ← tgts.mapM fun
         | .decl dty nm => do pure (CppCallTarget.decl (← gt dty) nm)
-        | .lval lv => do pure (CppCallTarget.lval (← monoLVal curNs usings lv))
+        | .lval lv => do pure (CppCallTarget.lval (← gl lv))
         | .discard => pure .discard
       pure (.callStmt tgts' fn isG (← args.mapM ge))
-    | .ifStmt c t e? => pure (.ifStmt (← ge c) (← gs t) (← e?.mapM gs))
-    | .whileStmt c b => pure (.whileStmt (← ge c) (← gs b))
-    | .doWhileStmt b c => pure (.doWhileStmt (← gs b) (← ge c))
-    | .forStmt i? c? st? b =>
-      pure (.forStmt (← i?.mapM gs) (← c?.mapM ge) (← st?.mapM gs) (← gs b))
     | .rangeFor ty v r b =>
       let ty' ← if ty.hasAuto then pure ty else gt ty
       pure (.rangeFor ty' v (← ge r) (← gs b))
-    | .switchStmt sc arms =>
-      let arms' ← arms.mapM fun a => do
-        pure { a with vals := ← a.vals.mapM ge, body := ← a.body.mapM gs }
-      pure (.switchStmt (← ge sc) arms')
-    | .retStmt vs => pure (.retStmt (← vs.mapM ge))
-    | .labelStmt l inner => pure (.labelStmt l (← gs inner))
-    | .assumeStmt c => pure (.assumeStmt (← ge c))
-    | .checkStmt c ln => pure (.checkStmt (← ge c) ln)
-    | .assertStmt c ln => pure (.assertStmt (← ge c) ln)
-    | .staticAssertStmt c msg => pure (.staticAssertStmt (← ge c) msg)
     | .tryStmt ty nm e =>
       let ty' ← if ty.hasAuto then pure ty else gt ty
       pure (.tryStmt ty' nm (← ge e))
-    | .tryVoidStmt e => pure (.tryVoidStmt (← ge e))
-    | other => pure other
+    | other => AstMap.mapStmtChildrenM ge gl gs other
 end
 
 private def monoBodyWithParams (curNs : List String) (usings : ScopeUsings)
@@ -1228,7 +1175,7 @@ private def monoDecl (d : CppDecl) : MonoM CppDecl := do
 
 /-- Unroll stack-local `InplaceVector<T, N>`s and monomorphize all `UniquePtr<T>`, `Array<T>`,
 and memory-backed `InplaceVector<T, N>` occurrences into synthesized C++0 classes. -/
-def lowerBoringContainers (sym : SymbolTable) (unit0 : CppUnit) :
+public def lowerBoringContainers (sym : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable × BoringRegistry) := do
   let collectRaw (u : CppUnit) : Std.HashMap String ClassDecl := u.decls.foldl (fun m d =>
     match d with | .classDecl cd => if cd.isForwardDecl then m else m.insert cd.name cd | _ => m) {}
@@ -1628,7 +1575,7 @@ private partial def resolveBoringSpecialStmt (reg : BoringRegistry) (ctx : Check
             fun f => .arrow (.var pNm) f, fun f => .arrow (.var pNm) f)
       else
         if te.expr matches .var _ | .field (.var _) _ | .arrow .thisExpr _ then
-          let some lv := resolvedExprToLVal? te.expr
+          let some lv := exprToLVal? te.expr
             | throw "UniquePtr::swap receiver must be an assignable lvalue"
           pure ([], fun f => .field te.expr f, fun f => .dot lv f)
         else
@@ -1692,7 +1639,7 @@ private def resolveSpanSlice? (ctx : CheckCtx) (elem : QualType) (spE : CppExpr)
 `MakeUnique<T>`, `Array<T>::data`/`[]`/`MakeSpan`/`MakeConstSpan`, memory-backed
 `InplaceVector<T, N>::[]`/`MakeSpan`, `MakeSpan(...)`, `MakeConstSpan(...)`, and
 `span::first`/`span::last`. -/
-partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
+public partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
   checkFieldAccess := fun ctx tb fld isArrow => do
     if !isArrow then return none
     let some (clsNm, .uniquePtr elem) := lookupBoringClass? reg ctx.sym tb.ty | return none

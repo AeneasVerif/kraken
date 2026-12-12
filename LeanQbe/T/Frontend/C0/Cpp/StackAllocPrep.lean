@@ -29,8 +29,6 @@ Pure (non-`meta`) helper analyses supporting SA-4 addressable stack objects and 
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -246,7 +244,7 @@ private def propagateValRefEdges (edges : List (String × String))
 
 /-- True iff a non-reference local variable of type `qt` can be stackalloc-promoted when its
 address is taken (`&x`) or bound to a memory-backed reference (`T &` / aliased `const T &`). -/
-def isPromotableLocalQualTy (sym : SymbolTable) (qt : QualType) : Bool :=
+public def isPromotableLocalQualTy (sym : SymbolTable) (qt : QualType) : Bool :=
   if qt.isAnyRef then false
   else match qt.ty with
   | .bool | .int _ _ | .f64 | .ptr _ | .fnPtr _ _ | .enumTag _ _ => true
@@ -598,7 +596,7 @@ mutual
 end
 
 /-- Build initial parameter-type map for `collectAddrTakenInStmts` from parameter declarations. -/
-def prepParamTysMap (ps : List ParamDecl) : Std.HashMap String QualType :=
+public def prepParamTysMap (ps : List ParamDecl) : Std.HashMap String QualType :=
   ps.foldl (fun acc p => match p.name with | some nm => acc.insert nm p.ty | none => acc) {}
 
 /-- Scan statement list `ss` for every variable name whose address is taken (`&x`, `&x.f`) or
@@ -606,7 +604,7 @@ that is bound directly to a memory-backed local reference or passed to a functio
 whose parameter expects a memory-backed reference (or, before Pass 3.5b, `cpp0::function_ref`).
 Note: only class/struct/union locals (NOT scalars) are promoted by callers, preserving bare
 `&scalar` fail-closed diagnostics! -/
-def collectAddrTakenInStmts (sym : SymbolTable) (ss : List CppStmt)
+public def collectAddrTakenInStmts (sym : SymbolTable) (ss : List CppStmt)
     (includeFnRef : Bool := true) (scope : PrepScope := {})
     (initLocalTys : Std.HashMap String QualType := {}) : Std.HashSet String :=
   let resolvedInit := initLocalTys.toList.foldl (fun acc (nm, ty) =>
@@ -2228,7 +2226,8 @@ def checkNoStackPointerEscape (sym : SymbolTable) (retTy : QualType) (params : L
     pure ()
 
 /-- Whole-TU stack-pointer escape analysis with interprocedural call/method summaries. -/
-def checkNoStackPointerEscapeUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit := do
+public def checkNoStackPointerEscapeUnit (sym : SymbolTable) (unit : CppUnit) : Except String Unit
+    := do
   let fnEffs ← computeFnEscapeEffects sym unit
   for d in unit.decls do
     match d with

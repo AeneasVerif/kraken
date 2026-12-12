@@ -25,15 +25,13 @@ Pure (non-`meta`) bridge wiring C++0 surface attributes (`[[gnu::always_inline]]
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
 /-- Convert a parsed `CppInlineAttr` into core `LeanQbe.T.FnInlineAttr`. -/
-@[expose] def CppInlineAttr.toFnInlineAttr : CppInlineAttr → FnInlineAttr
+def CppInlineAttr.toFnInlineAttr : CppInlineAttr → FnInlineAttr
   | .auto => .auto
   | .inline_ => .inline
   | .noinline => .noinline
@@ -43,7 +41,7 @@ open LeanQbe.T.Frontend.C0
 /-- Map a callee-level `FnInlineAttr` to the call-site `InlineHint` on `Expr.call`/`TFlat.call`.
 Both `.noinline` and `.cold` emit call-site `.noinline` (while `FnInlineAttrs` retains `.cold`
 distinctly for `InlineSitePlan`'s cold-branch heuristics). -/
-@[expose] def fnAttrToCallHint : FnInlineAttr → InlineHint
+public def fnAttrToCallHint : FnInlineAttr → InlineHint
   | .auto => .auto
   | .inline => .inline
   | .noinline => .noinline
@@ -87,7 +85,7 @@ private def collectCppInlineAttrsCore (strict : Bool) (unit : CppUnit) :
 
 /-- Collect deduplicated `FnInlineAttrs` from a Pass-5b lowered `CppUnit`, merging forward
 declarations with definitions and failing closed on conflicting explicit attributes. -/
-def collectCppInlineAttrsChecked (unit : CppUnit) : Except String FnInlineAttrs :=
+public def collectCppInlineAttrsChecked (unit : CppUnit) : Except String FnInlineAttrs :=
   collectCppInlineAttrsCore true unit
 
 /-- Collect deduplicated `FnInlineAttrs` from a Pass-5b lowered `CppUnit`, merging forward
@@ -99,7 +97,7 @@ def collectCppInlineAttrs (unit : CppUnit) : FnInlineAttrs :=
 
 /-- Merge `FnInlineAttrs` across multiple translation units, keeping the first non-`.auto` entry
 per symbol (failing closed on conflicting non-`.auto` attributes for the same symbol). -/
-def mergeFnInlineAttrs (lists : List FnInlineAttrs) : Except String FnInlineAttrs := do
+public def mergeFnInlineAttrs (lists : List FnInlineAttrs) : Except String FnInlineAttrs := do
   let mut map : Std.HashMap Sym FnInlineAttr := {}
   let mut order : List Sym := []
   for attrs in lists do
@@ -117,7 +115,7 @@ def mergeFnInlineAttrs (lists : List FnInlineAttrs) : Except String FnInlineAttr
 mutual
   /-- Rewrite `.auto` `TFlat.call` hints using `attrs : FnInlineAttrs`, preserving all non-`.auto`
   explicit call-site hints and all de Bruijn indices identically. -/
-  @[expose] def applyInlineHintsTFlat (attrs : FnInlineAttrs) {rs : List Ty} :
+  public def applyInlineHintsTFlat (attrs : FnInlineAttrs) {rs : List Ty} :
       TFlat rs → TFlat rs
     | .let_ op k => .let_ op (applyInlineHintsTFlat attrs k)
     | .roAddr sym k => .roAddr sym (applyInlineHintsTFlat attrs k)
@@ -144,57 +142,43 @@ mutual
       .group (applyInlineHintsTBlocks attrs bodies) (applyInlineHintsTFlat attrs k)
 
   /-- Rewrite call hints inside `TBlocks`. -/
-  @[expose] def applyInlineHintsTBlocks (attrs : FnInlineAttrs) {rs : List Ty} :
+  public def applyInlineHintsTBlocks (attrs : FnInlineAttrs) {rs : List Ty} :
       {sig : List (List Ty)} → TBlocks rs sig → TBlocks rs sig
     | _, .nil => .nil
     | _, .cons b bs => .cons (applyInlineHintsTFlat attrs b) (applyInlineHintsTBlocks attrs bs)
 end
 
 mutual
-  theorem wfCheck_applyInlineHintsTFlat (attrs : FnInlineAttrs) {rs : List Ty} :
+  public theorem wfCheck_applyInlineHintsTFlat (attrs : FnInlineAttrs) {rs : List Ty} :
       ∀ (tf : TFlat rs) (Γ : List Ty) (Δ : List (List Ty)),
         (applyInlineHintsTFlat attrs tf).wfCheck Γ Δ = tf.wfCheck Γ Δ
-    | .let_ _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .roAddr _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .fnAddr _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .load _ _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .store _ _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .call _ _ _ k _, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .callTable _ _ _ _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
-    | .callInd _ _ _ k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck, wfCheck_applyInlineHintsTFlat attrs k]
+    | .let_ _ k, Γ, Δ | .roAddr _ k, Γ, Δ | .fnAddr _ k, Γ, Δ
+    | .load _ _ k, Γ, Δ | .store _ _ k, Γ, Δ | .call _ _ _ k _, Γ, Δ
+    | .callTable _ _ _ _ k, Γ, Δ | .callInd _ _ _ k, Γ, Δ => by
+      dsimp only [applyInlineHintsTFlat, TFlat.wfCheck]
+      rw [wfCheck_applyInlineHintsTFlat attrs k]
     | .stackalloc _ _ _ b k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck,
-        wfCheck_applyInlineHintsTFlat attrs b, wfCheck_applyInlineHintsTFlat attrs k]
+      dsimp only [applyInlineHintsTFlat, TFlat.wfCheck]
+      rw [wfCheck_applyInlineHintsTFlat attrs b, wfCheck_applyInlineHintsTFlat attrs k]
     | .jnz _ t e, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck,
-        wfCheck_applyInlineHintsTFlat attrs t, wfCheck_applyInlineHintsTFlat attrs e]
-    | .jump _ _, _, _ => rfl
-    | .ret _, _, _ => rfl
-    | .exit _ _, _, _ => rfl
-    | .hlt, _, _ => rfl
+      dsimp only [applyInlineHintsTFlat, TFlat.wfCheck]
+      rw [wfCheck_applyInlineHintsTFlat attrs t, wfCheck_applyInlineHintsTFlat attrs e]
+    | .jump _ _, _, _ | .ret _, _, _ | .exit _ _, _, _ | .hlt, _, _ => rfl
     | .group bs k, Γ, Δ => by
-      simp only [applyInlineHintsTFlat, TFlat.wfCheck,
-        wfCheck_applyInlineHintsTBlocks attrs bs, wfCheck_applyInlineHintsTFlat attrs k]
+      dsimp only [applyInlineHintsTFlat, TFlat.wfCheck]
+      rw [wfCheck_applyInlineHintsTBlocks attrs bs, wfCheck_applyInlineHintsTFlat attrs k]
 
-  theorem wfCheck_applyInlineHintsTBlocks (attrs : FnInlineAttrs) {rs : List Ty} :
+  public theorem wfCheck_applyInlineHintsTBlocks (attrs : FnInlineAttrs) {rs : List Ty} :
       ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (Γ : List Ty) (Δ : List (List Ty)),
         (applyInlineHintsTBlocks attrs bs).wfCheck Γ Δ = bs.wfCheck Γ Δ
     | _, .nil, _, _ => rfl
     | _, .cons b bs, Γ, Δ => by
-      simp only [applyInlineHintsTBlocks, TBlocks.wfCheck,
-        wfCheck_applyInlineHintsTFlat attrs b, wfCheck_applyInlineHintsTBlocks attrs bs]
+      dsimp only [applyInlineHintsTBlocks, TBlocks.wfCheck]
+      rw [wfCheck_applyInlineHintsTFlat attrs b, wfCheck_applyInlineHintsTBlocks attrs bs]
 end
 
 /-- Apply `FnInlineAttrs` call-site hints onto a `C0.TFlatFn`. -/
-@[expose] def applyInlineHintsTFlatFn (attrs : FnInlineAttrs) (tff : C0.TFlatFn) : C0.TFlatFn :=
+public def applyInlineHintsTFlatFn (attrs : FnInlineAttrs) (tff : C0.TFlatFn) : C0.TFlatFn :=
   if attrs.isEmpty then tff
   else { tff with flat := applyInlineHintsTFlat attrs tff.flat }
 

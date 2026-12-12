@@ -18,8 +18,6 @@ Renders `C0.TranslationUnit` values into clean, re-parseable C0 source strings:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -355,7 +353,7 @@ def emitC0CallTable (ct : CallTableDecl) : String :=
   s!"call_table {ct.name} : ({pStr}) -> {retStr} = {tgtStr};"
 
 /-- Pretty-print a full `C0.TranslationUnit` as readable, valid C0 source code. -/
-def emitC0TU (tu : TranslationUnit) : String :=
+public def emitC0TU (tu : TranslationUnit) : String :=
   if tu.callTables.isEmpty then
     String.intercalate "\n\n" (tu.decls.map emitC0Decl)
   else
@@ -369,7 +367,7 @@ def emitC0TU (tu : TranslationUnit) : String :=
 
 /-- Pretty-print only `typedef`, `struct`/`union`, and `enum` declarations of `tu`
 for zero-diff integration with `C0.RecordBytesElab.elabC0RecordBytes`. -/
-def emitC0StructsOnly (tu : TranslationUnit) : String :=
+public def emitC0StructsOnly (tu : TranslationUnit) : String :=
   let typeDecls := tu.decls.filter fun
     | .typedef _ _ | .structDef _ | .enumConsts _ => true
     | _ => false

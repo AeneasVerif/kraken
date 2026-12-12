@@ -64,8 +64,10 @@ Pure, zero-`unsafe` C++0 `.rodata` support without touching `Cpp/Syntax.lean` or
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
-public meta section
+meta section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -78,7 +80,7 @@ open LeanQbe.T.Frontend.C0
 /-- Output of `preprocessCpp0Rodata`: rewritten C++0 source, interned expression strings
 `(sym, rawBytes)` (excluding trailing NUL), and alignment overrides for synthesized `__ro_bytes`
 struct tables. -/
-structure RodataPreprocessResult where
+public structure RodataPreprocessResult where
   src : String
   internedStrings : List (String × List UInt8) := []
   alignOverrides : Std.HashMap String Nat := {}
@@ -2068,7 +2070,7 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
 
 /-- Preprocess C++0 source for first-class `.rodata`: lowers top-level `static const <StructTy>`
 singletons/tables (Pass B) and interns expression-position string literals (Pass A). -/
-def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {})
+public def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {})
     (startStrIdx : Nat := 0) (strSymPrefix : String := "__cpp0_ro")
     (realFnPtr : Bool := true) :
     Except String RodataPreprocessResult := do
@@ -2089,8 +2091,6 @@ def preprocessCpp0Rodata (src : String) (hdrMap : Std.HashMap String String := {
 end LeanQbe.T.Frontend.C0.Cpp
 
 end
-
-public section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -2374,33 +2374,18 @@ private meta def compilePreprocessedCpp0 (src : String) (modPrefix? : Option Nam
     m.insert ns (startIdx + preRes.internedStrings.length)
   pure (preRes, tu)
 
-/-- Preprocess C++0 source with `.rodata` lowering, compile via `Cpp.Lower.compileCpp0ToC0`,
-and elaborate all functions, `.rodata` objects, and SLRO theorems. -/
-meta def elabCpp0RodataModule (modPrefix? : Option Name) (src : String)
-    (exits : List Sym := []) (forceExpose : Bool := false)
-    (registerShapes : Bool := true) (emitModule : Bool := true)
-    (emitWf : Bool := false) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (realFnPtr : Bool := true) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
-  elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic (realFnPtr := realFnPtr)
-
-/-- Preprocess C++0 source, generate `c0_record_bytes!` views for structs, and elaborate
-`.rodata`-backed functions/module definitions in one shot. -/
-meta def elabCpp0RodataAndRecordBytes (modPrefix? : Option Name)
-    (filter? : Option (List String)) (src : String)
-    (exits : List Sym := []) (forceExpose : Bool := false)
-    (registerShapes : Bool := true) (emitModule : Bool := true)
-    (emitWf : Bool := false) (pruneInline : Bool := false)
-    (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (realFnPtr : Bool := true) : CommandElabM Unit := do
-  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := realFnPtr)
-  let structsSrc := emitC0StructsOnly tu
-  elabC0RecordBytes filter? structsSrc
-  emitCpp0RecordF64Markers tu filter?
-  elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic (realFnPtr := realFnPtr)
+/-- Preprocess C++0 source with `.rodata` lowering, optionally emit `c0_record_bytes!` views,
+compile via `Cpp.Lower.compileCpp0ToC0`, and elaborate `.rodata` objects and SLRO theorems. -/
+private meta def elabCpp0RodataDriver (modPrefix? : Option Name) (src : String)
+    (cfg : Cpp0DeclOptsCfg) (recordBytesFilter? : Option (Option (List String)) := none) :
+    CommandElabM Unit := do
+  let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix? (realFnPtr := cfg.realFnPtr)
+  if let some filter? := recordBytesFilter? then
+    elabC0RecordBytes filter? (emitC0StructsOnly tu)
+    emitCpp0RecordF64Markers tu filter?
+  elabCpp0RodataTU modPrefix? tu preRes [] false true true
+    cfg.emitWf cfg.pruneInline cfg.flattenElseIf cfg.balancedSwitch cfg.cyclic
+    (realFnPtr := cfg.realFnPtr)
 
 private meta def elabCpp0RodataCStr (cstrId : Syntax) (symOpt? : Option (TSyntax `str))
     (litStr : String) : CommandElabM Unit := do
@@ -2408,6 +2393,11 @@ private meta def elabCpp0RodataCStr (cstrId : Syntax) (symOpt? : Option (TSyntax
   let cSym := match symOpt? with | some s => s.getString | none => nm
   let litRepr := reprStr litStr
   let symRepr := reprStr cSym
+  let wpHdr :=
+    "{ro : LeanQbe.T.RoState} {Γ : LeanQbe.T.Env}\n" ++
+    "    {rs : List LeanQbe.T.Ty} {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost}\n" ++
+    "    {base : BitVec 64} {a : LeanQbe.T.Arg LeanQbe.T.Val LeanQbe.T.i64}\n" ++
+    "    {k : LeanQbe.T.Val LeanQbe.T.i8 → LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}\n"
   let cmds : List String :=
     [ s!"def {nm}.str : String := {litRepr}"
     , s!"def {nm}.ba : ByteArray := LeanQbe.T.Frontend.C0.cstrBytes {nm}.str"
@@ -2425,28 +2415,16 @@ private meta def elabCpp0RodataCStr (cstrId : Syntax) (symOpt? : Option (TSyntax
       s!"  LeanQbe.T.RodataDef.ofCStr_alignOk {symRepr} {nm}.str false"
     , s!"theorem {nm}.nul_at_end : {nm}.bytes[{nm}.len]? = some 0 :=\n" ++
       s!"  LeanQbe.T.Frontend.C0.cstrBytes_nul_at_end {nm}.str"
-    , s!"theorem {nm}.loadByte_wpRo " ++
-      "{ro : LeanQbe.T.RoState} {Γ : LeanQbe.T.Env}\n" ++
-      "    {rs : List LeanQbe.T.Ty} {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost}\n" ++
-      "    {base : BitVec 64} {a : LeanQbe.T.Arg LeanQbe.T.Val LeanQbe.T.i64}\n" ++
-      "    {k : LeanQbe.T.Val LeanQbe.T.i8 → LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}\n" ++
-      "    {R_ro : Mem 64 → Prop} {m : Mem 64} {i : Nat}\n" ++
-      "    (hdisj : m.inter ro.mem = ∅)\n" ++
-      s!"    (hro : (LeanQbe.T.bytes base {nm}.bytes ⋆ R_ro) ro.mem)\n" ++
-      s!"    (hi : i < {nm}.len + 1)\n" ++
-      "    (hAddr : a.val = base + BitVec.ofNat 64 i)\n" ++
-      "    (hk : LeanQbe.T.wpRo ro Γ Q X\n" ++
+    , s!"theorem {nm}.loadByte_wpRo " ++ wpHdr ++
+      "    {R_ro : Mem 64 → Prop} {m : Mem 64} {i : Nat} (hdisj : m.inter ro.mem = ∅)\n" ++
+      s!"    (hro : (LeanQbe.T.bytes base {nm}.bytes ⋆ R_ro) ro.mem) (hi : i < {nm}.len + 1)\n" ++
+      "    (hAddr : a.val = base + BitVec.ofNat 64 i) (hk : LeanQbe.T.wpRo ro Γ Q X\n" ++
       s!"      (k (BitVec.ofNat 8 ({nm}.bytes[i]'({nm}.bytes_length ▸ hi)).toNat)) m) :\n" ++
       "    LeanQbe.T.wpRo ro Γ Q X (.load LeanQbe.T.i8 a k) m := by\n" ++
       s!"  dsimp only [{nm}.bytes, {nm}.ba] at hro\n" ++
       "  exact LeanQbe.T.Frontend.C0.roCStr_loadByte_wpRo hdisj hro hi (by decide) hAddr hk"
-    , s!"theorem {nm}.loadNul_wpRo " ++
-      "{ro : LeanQbe.T.RoState} {Γ : LeanQbe.T.Env}\n" ++
-      "    {rs : List LeanQbe.T.Ty} {Q : LeanQbe.T.Post rs} {X : LeanQbe.T.XPost}\n" ++
-      "    {base : BitVec 64} {a : LeanQbe.T.Arg LeanQbe.T.Val LeanQbe.T.i64}\n" ++
-      "    {k : LeanQbe.T.Val LeanQbe.T.i8 → LeanQbe.T.Expr LeanQbe.T.Val LeanQbe.T.Cont rs}\n" ++
-      "    {R_ro : Mem 64 → Prop} {m : Mem 64}\n" ++
-      "    (hdisj : m.inter ro.mem = ∅)\n" ++
+    , s!"theorem {nm}.loadNul_wpRo " ++ wpHdr ++
+      "    {R_ro : Mem 64 → Prop} {m : Mem 64} (hdisj : m.inter ro.mem = ∅)\n" ++
       s!"    (hro : (LeanQbe.T.bytes base {nm}.bytes ⋆ R_ro) ro.mem)\n" ++
       s!"    (hAddr : a.val = base + BitVec.ofNat 64 {nm}.len)\n" ++
       "    (hk : LeanQbe.T.wpRo ro Γ Q X (k 0#8) m) :\n" ++
@@ -2459,6 +2437,8 @@ private meta def elabCpp0RodataCStr (cstrId : Syntax) (symOpt? : Option (TSyntax
 
 /-! ## 5. User Commands (`cpp0_rodata*!`) -/
 
+public section
+
 syntax "cpp0_rodata! " (cpp0DeclOpts)? (ident)? str : command
 syntax "cpp0_rodata_decl! " (cpp0DeclOpts)? (ident)? str : command
 syntax "cpp0_rodata_and_record_bytes! " (cpp0DeclOpts)? (ident)? ("[" ident,* "]")? str : command
@@ -2468,29 +2448,20 @@ syntax "cpp0_rodata_table! " ident " : " ident ("(" &"sym" " := " str ")")?
 
 elab_rules : command
   | `(cpp0_rodata! $[$opts:cpp0DeclOpts]? $[$pfx:ident]? $src:str) => do
-    let cfg ← parseFullCpp0DeclOpts opts
-    elabCpp0RodataModule (pfx.map (·.getId)) src.getString
-      (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
-      (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
+    elabCpp0RodataDriver (pfx.map (·.getId)) src.getString (← parseFullCpp0DeclOpts opts)
   | `(cpp0_rodata_decl! $[$opts:cpp0DeclOpts]? $[$pfx:ident]? $src:str) => do
-    let cfg ← parseFullCpp0DeclOpts opts
-    elabCpp0RodataModule (pfx.map (·.getId)) src.getString
-      (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
-      (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
+    elabCpp0RodataDriver (pfx.map (·.getId)) src.getString (← parseFullCpp0DeclOpts opts)
   | `(cpp0_rodata_and_record_bytes! $[$opts:cpp0DeclOpts]? $[$pfx:ident]?
         $[ [ $ss:ident,* ] ]? $src:str) => do
-    let cfg ← parseFullCpp0DeclOpts opts
-    elabCpp0RodataAndRecordBytes (pfx.map (·.getId))
-      (ss.map fun xs => xs.getElems.toList.map (·.getId.toString)) src.getString
-      (emitWf := cfg.emitWf) (pruneInline := cfg.pruneInline)
-      (flattenElseIf := cfg.flattenElseIf) (balancedSwitch := cfg.balancedSwitch)
-      (cyclic := cfg.cyclic) (realFnPtr := cfg.realFnPtr)
+    let flt? := ss.map fun xs => xs.getElems.toList.map (·.getId.toString)
+    elabCpp0RodataDriver (pfx.map (·.getId)) src.getString (← parseFullCpp0DeclOpts opts)
+      (some flt?)
   | `(cpp0_rodata_cstr! $id:ident $[(sym := $sym?:str)]? $s:str) =>
     elabCpp0RodataCStr id sym? s.getString
   | `(cpp0_rodata_table! $tblId:ident : $sId:ident $[(sym := $sym?:str)]?
         := #[ $rows:roStructRow,* ]) =>
     elabRodataStructTableCore tblId sId sym? rows.getElems
+
+end
 
 end LeanQbe.T.Frontend.C0.Cpp

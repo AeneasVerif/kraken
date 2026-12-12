@@ -30,14 +30,12 @@ Pure (non-`meta`) AST substitution engine for C++0 template instantiation:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Substitution environment binding type/NTTP params, variadic packs, and optional class self. -/
-structure SubstEnv : Type where
+public structure SubstEnv : Type where
   typeMap : Std.HashMap String QualType := {}
   valMap : Std.HashMap String (QualType × Int) := {}
   typePackMap : Std.HashMap String (List QualType) := {}
@@ -70,7 +68,7 @@ def SubstEnv.shadowType (env : SubstEnv) (nm : String) : SubstEnv :=
     typePackMap := env.typePackMap.erase nm
     selfClass? := self' }
 
-def SubstEnv.shadowParams (env : SubstEnv) (ps : List ParamDecl) : SubstEnv :=
+public def SubstEnv.shadowParams (env : SubstEnv) (ps : List ParamDecl) : SubstEnv :=
   ps.foldl (fun acc p => match p.name with | some nm => acc.shadowVal nm | none => acc) env
 
 def SubstEnv.shadowTemplateParam (env : SubstEnv) (tp : TemplateParam) : SubstEnv :=
@@ -91,12 +89,12 @@ def SubstEnv.lookupPackLen? (env : SubstEnv) (nm : String) : Option Nat :=
   else env.packLens.get? nm
 
 /-- Exact ISO C++ `const` composition: `const` does not apply to outer references. -/
-def composeQual (outerConst : Bool) (inner : QualType) : QualType :=
+public def composeQual (outerConst : Bool) (inner : QualType) : QualType :=
   if inner.isAnyRef then inner
   else { inner with isConst := outerConst || inner.isConst }
 
 /-- ISO C++ `[dcl.ref]/6` reference collapsing. -/
-def mkRefCollapsed (isRVal : Bool) (inner : QualType) : QualType :=
+public def mkRefCollapsed (isRVal : Bool) (inner : QualType) : QualType :=
   match inner.ty with
   | .ref _ => inner
   | .rvalRef e => if isRVal then inner else QualType.plain (.ref e)
@@ -109,9 +107,6 @@ private def isEnvSelfName (env : SubstEnv) (nm : String) : Option (List String �
   match env.selfClass? with
   | some (rawNm, instPath, isUnion) => if nm == rawNm then some (instPath, isUnion) else none
   | none => none
-
-private def dedupStrings (xs : List String) : List String :=
-  xs.foldl (fun acc s => if acc.contains s then acc else acc ++ [s]) []
 
 mutual
   private partial def collectPacksQualType (env : SubstEnv) (qt : QualType) : List String :=
@@ -281,7 +276,7 @@ private def ppFoldOp : FoldOp → String
 
 mutual
   /-- Capture-avoiding substitution into a `QualType` (rejecting unexpanded type packs). -/
-  partial def substQualType (env : SubstEnv) (qt : QualType) : Except String QualType := do
+  public partial def substQualType (env : SubstEnv) (qt : QualType) : Except String QualType := do
     match qt.ty with
     | .void | .bool | .int _ _ | .f64 | .auto | .nullptrTy => pure qt
     | .ptr e =>
@@ -441,7 +436,7 @@ mutual
       pure { ty := .templateApp path' isG' args' tail, isConst := qt.isConst }
 
   /-- Substitute and expand a template argument list (handling `Ts...` and `Ns...`). -/
-  partial def substTemplateArgList (env : SubstEnv) (args : List TemplateArg) :
+  public partial def substTemplateArgList (env : SubstEnv) (args : List TemplateArg) :
       Except String (List TemplateArg) := do
     let mut out : List TemplateArg := []
     for arg in args do
@@ -449,7 +444,7 @@ mutual
       | .typeArg ty => out := out ++ [.typeArg (← substQualType env ty)]
       | .exprArg e => out := out ++ [.exprArg (← substExpr env e)]
       | .packExpandType tyPat =>
-        let packs := dedupStrings (collectPacksQualType env tyPat)
+        let packs := dedupStrList (collectPacksQualType env tyPat)
         if packs.isEmpty then
           throw "template argument pack expansion '...' contains no unexpanded parameter pack"
         let n ← checkPackLengths env packs
@@ -457,7 +452,7 @@ mutual
           let ei ← envForPackIndex env packs i
           out := out ++ [.typeArg (← substQualType ei tyPat)]
       | .packExpandExpr ePat =>
-        let packs := dedupStrings (collectPacksExpr env ePat)
+        let packs := dedupStrList (collectPacksExpr env ePat)
         if packs.isEmpty then
           throw "template argument pack expansion '...' contains no unexpanded parameter pack"
         let n ← checkPackLengths env packs
@@ -467,13 +462,13 @@ mutual
     pure out
 
   /-- Substitute and expand an expression argument list (handling `args...`, `(args + 1)...`). -/
-  partial def substExprList (env : SubstEnv) (args : List CppExpr) :
+  public partial def substExprList (env : SubstEnv) (args : List CppExpr) :
       Except String (List CppExpr) := do
     let mut out : List CppExpr := []
     for a in args do
       match a with
       | .packExpand pat =>
-        let packs := dedupStrings (collectPacksExpr env pat)
+        let packs := dedupStrList (collectPacksExpr env pat)
         if packs.isEmpty then
           throw "pack expansion '...' does not contain any unexpanded parameter pack"
         let n ← checkPackLengths env packs
@@ -484,7 +479,8 @@ mutual
         out := out ++ [← substExpr env other]
     pure out
 
-  partial def substFieldDecl (env : SubstEnv) (f : CppFieldDecl) : Except String CppFieldDecl := do
+  public partial def substFieldDecl (env : SubstEnv) (f : CppFieldDecl) : Except String CppFieldDecl
+      := do
     let ty' ← substQualType env f.ty
     let bwE'? ← f.bitWidthExpr.mapM (substExpr env)
     pure { f with ty := ty', bitWidthExpr := bwE'? }
@@ -494,7 +490,7 @@ mutual
       (lhs : CppExpr) (rhs? : Option CppExpr) : Except String CppExpr := do
     match kind with
     | .unaryLeft | .unaryRight =>
-      let packs := dedupStrings (collectPacksExpr env lhs)
+      let packs := dedupStrList (collectPacksExpr env lhs)
       if packs.isEmpty then
         throw "fold expression does not contain an unexpanded parameter pack"
       let n ← checkPackLengths env packs
@@ -525,8 +521,8 @@ mutual
       let bop ← match op with
         | .bin b => pure b
         | .comma => throw "comma fold expression is only supported as a statement"
-      let lhsPacks := dedupStrings (collectPacksExpr env lhs)
-      let rhsPacks := dedupStrings (collectPacksExpr env rhs)
+      let lhsPacks := dedupStrList (collectPacksExpr env lhs)
+      let rhsPacks := dedupStrList (collectPacksExpr env rhs)
       if !lhsPacks.isEmpty && !rhsPacks.isEmpty then
         throw "binary fold expression cannot contain unexpanded parameter packs on both sides"
       if lhsPacks.isEmpty && rhsPacks.isEmpty then
@@ -551,7 +547,7 @@ mutual
         pure (items.foldl (fun acc x => .binary bop acc x) initE)
 
   /-- Capture-avoiding substitution into a `CppExpr` (enforcing NTTP & pack soundness). -/
-  partial def substExpr (env : SubstEnv) (e : CppExpr) : Except String CppExpr := do
+  public partial def substExpr (env : SubstEnv) (e : CppExpr) : Except String CppExpr := do
     match e with
     | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr | .thisExpr => pure e
     | .sizeofPack nm =>
@@ -730,7 +726,7 @@ mutual
       pure (.methodTemplateCall obj' isArrow meth targs' args')
 
   /-- Capture-avoiding substitution into a `CppLVal` (rejects modifying NTTPs or bare packs). -/
-  partial def substLVal (env : SubstEnv) (lv : CppLVal) : Except String CppLVal := do
+  public partial def substLVal (env : SubstEnv) (lv : CppLVal) : Except String CppLVal := do
     match lv with
     | .var nm =>
       if let some (.var realNm) := env.exprMap.get? nm then
@@ -750,7 +746,7 @@ mutual
       (lhs : CppExpr) (rhs? : Option CppExpr) : Except String CppStmt := do
     let exprs : List CppExpr ← match kind with
       | .unaryLeft | .unaryRight =>
-        let packs := dedupStrings (collectPacksExpr env lhs)
+        let packs := dedupStrList (collectPacksExpr env lhs)
         if packs.isEmpty then
           throw "fold expression does not contain an unexpanded parameter pack"
         let n ← checkPackLengths env packs
@@ -762,8 +758,8 @@ mutual
       | .binary =>
         let some rhs := rhs?
           | throw "internal error: binary fold expression missing right operand"
-        let lhsPacks := dedupStrings (collectPacksExpr env lhs)
-        let rhsPacks := dedupStrings (collectPacksExpr env rhs)
+        let lhsPacks := dedupStrList (collectPacksExpr env lhs)
+        let rhsPacks := dedupStrList (collectPacksExpr env rhs)
         if !lhsPacks.isEmpty && !rhsPacks.isEmpty then
           throw "binary fold expression cannot contain unexpanded parameter packs on both sides"
         if lhsPacks.isEmpty && rhsPacks.isEmpty then
@@ -798,7 +794,7 @@ mutual
     | other => pure (other, env)
 
   /-- Capture-avoiding substitution through a lexical statement sequence, tracking shadowing. -/
-  partial def substStmtList (env : SubstEnv) (stmts : List CppStmt) :
+  public partial def substStmtList (env : SubstEnv) (stmts : List CppStmt) :
       Except String (List CppStmt × SubstEnv) := do
     let mut cur := env
     let mut out : List CppStmt := []
@@ -809,7 +805,8 @@ mutual
     pure (out, cur)
 
   /-- Capture-avoiding substitution into a single `CppStmt`. -/
-  partial def substStmt (env : SubstEnv) (s : CppStmt) : Except String (CppStmt × SubstEnv) := do
+  public partial def substStmt (env : SubstEnv) (s : CppStmt) : Except String (CppStmt × SubstEnv)
+      := do
     match s with
     | .empty | .breakStmt | .continueStmt | .gotoStmt _ => pure (s, env)
     | .block ss =>
@@ -944,13 +941,13 @@ end
 
 /-- Substitute into a parameter list, expanding function parameter packs `Ts... args` into
 concrete `__pack_args_0, ..., __pack_args_{k-1}` parameters and binding `exprPackMap`. -/
-def substParamList (env : SubstEnv) (params : List ParamDecl) :
+public def substParamList (env : SubstEnv) (params : List ParamDecl) :
     Except String (List ParamDecl × SubstEnv) := do
   let mut cur := env
   let mut out : List ParamDecl := []
   for p in params do
     if p.isPack then
-      let packs := dedupStrings (collectPacksQualType cur p.ty)
+      let packs := dedupStrList (collectPacksQualType cur p.ty)
       if packs.isEmpty then
         throw "function parameter pack does not reference any template parameter pack"
       let n ← checkPackLengths cur packs
@@ -974,7 +971,7 @@ def substParamList (env : SubstEnv) (params : List ParamDecl) :
   pure (out, cur)
 
 /-- Substitute into a `MethodDecl`. -/
-def substMethodDecl (env : SubstEnv) (md : MethodDecl) : Except String MethodDecl := do
+public def substMethodDecl (env : SubstEnv) (md : MethodDecl) : Except String MethodDecl := do
   let retTy' ← substQualType env md.retTy
   let (params', bodyEnv) ← substParamList env md.params
   let body'? ← md.body.mapM fun ss => do
@@ -983,7 +980,7 @@ def substMethodDecl (env : SubstEnv) (md : MethodDecl) : Except String MethodDec
   pure { md with retTy := retTy', params := params', body := body'? }
 
 /-- Substitute into a `CtorDecl` (rewriting `className` to `instLocalName`). -/
-def substCtorDecl (env : SubstEnv) (instLocalName : String) (c : CtorDecl) :
+public def substCtorDecl (env : SubstEnv) (instLocalName : String) (c : CtorDecl) :
     Except String CtorDecl := do
   let (params', bodyEnv) ← substParamList env c.params
   let inits' ← c.inits.mapM fun mi => do
@@ -994,7 +991,7 @@ def substCtorDecl (env : SubstEnv) (instLocalName : String) (c : CtorDecl) :
   pure { c with className := instLocalName, params := params', inits := inits', body := body'? }
 
 /-- Substitute into a `DtorDecl` (rewriting `className` to `instLocalName`). -/
-def substDtorDecl (env : SubstEnv) (instLocalName : String) (d : DtorDecl) :
+public def substDtorDecl (env : SubstEnv) (instLocalName : String) (d : DtorDecl) :
     Except String DtorDecl := do
   let body'? ← d.body.mapM fun ss => do
     let (ss', _) ← substStmtList env ss
@@ -1002,7 +999,7 @@ def substDtorDecl (env : SubstEnv) (instLocalName : String) (d : DtorDecl) :
   pure { d with className := instLocalName, body := body'? }
 
 /-- Substitute into an `AssignOpDecl` (rewriting `className` to `instLocalName`). -/
-def substAssignOpDecl (env : SubstEnv) (instLocalName : String) (a : AssignOpDecl) :
+public def substAssignOpDecl (env : SubstEnv) (instLocalName : String) (a : AssignOpDecl) :
     Except String AssignOpDecl := do
   let retTy' ← substQualType env a.retTy
   let ([p'], bodyEnv) ← substParamList env [a.param]
@@ -1013,7 +1010,7 @@ def substAssignOpDecl (env : SubstEnv) (instLocalName : String) (a : AssignOpDec
   pure { a with className := instLocalName, retTy := retTy', param := p', body := body'? }
 
 /-- Substitute into an `OperatorDecl`. -/
-def substOperatorDecl (env : SubstEnv) (od : OperatorDecl) : Except String OperatorDecl := do
+public def substOperatorDecl (env : SubstEnv) (od : OperatorDecl) : Except String OperatorDecl := do
   let retTy' ← substQualType env od.retTy
   let (params', bodyEnv) ← substParamList env od.params
   let body'? ← od.body.mapM fun ss => do
@@ -1022,7 +1019,7 @@ def substOperatorDecl (env : SubstEnv) (od : OperatorDecl) : Except String Opera
   pure { od with retTy := retTy', params := params', body := body'? }
 
 /-- Substitute into a `FnDecl`. -/
-def substFnDecl (env : SubstEnv) (fd : FnDecl) : Except String FnDecl := do
+public def substFnDecl (env : SubstEnv) (fd : FnDecl) : Except String FnDecl := do
   let retTy' ← substQualType env fd.retTy
   let (params', bodyEnv) ← substParamList env fd.params
   let body'? ← fd.body.mapM fun ss => do
@@ -1076,7 +1073,7 @@ private def substBasePath (env : SubstEnv) (isG : Bool) (path : List String)
 
 /-- Substitute into a `ClassDecl` (rewriting `name` to `instLocalName` and respecting
 class-scope alias/field shadowing and inner member-template parameter shadowing). -/
-partial def substClassDecl (env : SubstEnv) (instLocalName : String) (cd : ClassDecl) :
+public partial def substClassDecl (env : SubstEnv) (instLocalName : String) (cd : ClassDecl) :
     Except String ClassDecl := do
   let (baseCls'?, baseTArgs'?, baseRename?) ← match cd.baseClass with
     | some (bIsG, bPath) =>

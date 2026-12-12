@@ -27,14 +27,12 @@ to `C0.tokenizeWithMacros` with zero duplication and zero edits to `C0/Lexer.lea
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
 /-- Token kind for the C++0 frontend (extends `C0.TokKind` with `.cppKw` and `.sym "::"`). -/
-inductive CppTokKind : Type
+public inductive CppTokKind : Type
   | ident (s : String)
   | intLit (val : Int) (suffix : IntSuffix) (isDecimal : Bool := true)
   | floatLit (bits : UInt64)
@@ -47,16 +45,16 @@ inductive CppTokKind : Type
   deriving Repr, BEq, Inhabited
 
 /-- Token carrying its 1-based source line number. -/
-structure CppTok : Type where
+public structure CppTok : Type where
   kind : CppTokKind
   line : Nat
   deriving Repr, BEq, Inhabited
 
 /-- Internal sentinel identifier injected by `encodeScopeOp` for bare `::`. -/
-def scopeSentinel : String := "__leanqbe_cpp0_scope__"
+public def scopeSentinel : String := "__leanqbe_cpp0_scope__"
 
 /-- Tier 1 C++0 keywords plus Tier 2/3 keywords recognized for fail-closed diagnostics. -/
-def cppKeywords : Std.HashSet String :=
+public def cppKeywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ -- Tier 1
       "namespace", "using", "class", "public", "private", "protected"
@@ -89,7 +87,7 @@ private def peekPpDirective (cs : Array Char) (startIdx : Nat) : String := Id.ru
 
 /-- Lexically aware pre-scanner replacing every bare `::` outside comments, strings,
 char literals, and `#include`/`#pragma` directives with ` __leanqbe_cpp0_scope__ `. -/
-def encodeScopeOp (src : String) : Except String String := do
+public def encodeScopeOp (src : String) : Except String String := do
   if containsSubstring src scopeSentinel then
     throw s!"C++0 lexer error: source contains reserved internal token '{scopeSentinel}'"
   let cs := src.toList.toArray
@@ -211,7 +209,7 @@ private def reclassifyTok (t : Tok) : CppTok :=
   { kind, line := t.line }
 
 /-- Tokenize C++0 source (with optional registered headers) by reusing `C0.tokenizeWithMacros`. -/
-def lexCpp0 (src : String) (headers : Std.HashMap String String := {}) :
+public def lexCpp0 (src : String) (headers : Std.HashMap String String := {}) :
     Except String (Array CppTok) := do
   let encSrc ← encodeScopeOp src
   let mut encHeaders : Std.HashMap String String := {}

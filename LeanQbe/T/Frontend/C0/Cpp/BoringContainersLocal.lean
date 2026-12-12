@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -22,8 +23,6 @@ memory-backed `InplaceVector` monomorphization in `BoringContainers`.
 -/
 
 set_option autoImplicit false
-
-public section
 
 namespace LeanQbe.T.Frontend.C0.Cpp
 
@@ -272,11 +271,6 @@ mutual
         throw (s!"stack-local InplaceVector '{nm}' cannot be passed by value/reference " ++
           "directly (allocate in struct/UniquePtr or access elements via operator[])")
       pure (.var nm)
-    | .cast t s => pure (.cast t (← ge s))
-    | .staticCast t s => pure (.staticCast t (← ge s))
-    | .reinterpretCast t s => pure (.reinterpretCast t (← ge s))
-    | .sizeofExpr s => pure (.sizeofExpr (← ge s))
-    | .unary op s => pure (.unary op (← ge s))
     | .binary .logand l r =>
       let l' ← ge l
       let (rPre, r') ← withIsolatedIVecPre (ge r)
@@ -296,38 +290,16 @@ mutual
         emitIVecPre (.ifStmt (.unary .lognot l')
           (.block (rPre ++ [.assign (.var sc) none r'])) none)
         pure (.var sc)
-    | .binary op l r => pure (.binary op (← ge l) (← ge r))
     | .ternary c t f =>
       let c' ← ge c
       let (tPre, t') ← withIsolatedIVecPre (ge t)
       let (fPre, f') ← withIsolatedIVecPre (ge f)
       if tPre.isEmpty && fPre.isEmpty then pure (.ternary c' t' f')
       else throw "InplaceVector mutating call inside '?:' branch must be bound to a local first"
-    | .field b fld => pure (.field (← ge b) fld)
-    | .arrow p fld => pure (.arrow (← ge p) fld)
-    | .index a i => pure (.index (← ge a) (← ge i))
-    | .call fn isG as => pure (.call fn isG (← as.mapM ge))
-    | .callExpr c as => pure (.callExpr (← ge c) (← as.mapM ge))
-    | .methodCall o m as => pure (.methodCall (← ge o) m (← as.mapM ge))
-    | .arrowMethodCall p m as => pure (.arrowMethodCall (← ge p) m (← as.mapM ge))
-    | .ctorCall ty as => pure (.ctorCall ty (← as.mapM ge))
-    | .stdMove s => pure (.stdMove (← ge s))
-    | .stdCall fn ts as => pure (.stdCall fn ts (← as.mapM ge))
-    | .optSome t v => pure (.optSome t (← ge v))
-    | .expOk t1 t2 v? => pure (.expOk t1 t2 (← v?.mapM ge))
-    | .expErr t1 t2 v => pure (.expErr t1 t2 (← ge v))
-    | .spanMake t p n => pure (.spanMake t (← ge p) (← ge n))
-    | .tupleLit es => pure (.tupleLit (← es.mapM ge))
-    | other => pure other
+    | other => AstMap.mapExprChildrenM ge other
 
-  private partial def lowerIVecLVal (lv : CppLVal) : IVecM CppLVal := do
-    match lv with
-    | .var nm => pure (.var nm)
-    | .deref p => pure (.deref (← lowerIVecExpr p))
-    | .arrow p f => pure (.arrow (← lowerIVecExpr p) f)
-    | .index a i => pure (.index (← lowerIVecExpr a) (← lowerIVecExpr i))
-    | .dot b f => pure (.dot (← lowerIVecLVal b) f)
-    | .exprDot b f => pure (.exprDot (← lowerIVecExpr b) f)
+  private partial def lowerIVecLVal (lv : CppLVal) : IVecM CppLVal :=
+    AstMap.mapLValExprsM lowerIVecExpr lv
 
   private partial def emitLocalIVecDecls (nm : String) (spec : LocalIVecSpec)
       (copyFrom? : Option (String × Bool)) : IVecM (List CppStmt) := do
@@ -621,7 +593,7 @@ mutual
 end
 
 /-- Unroll eligible stack-local `InplaceVector<T, N>` variables across all bodies in `unit`. -/
-def unrollLocalIVecsInUnit (sym : SymbolTable)
+public def unrollLocalIVecsInUnit (sym : SymbolTable)
     (rawClasses : Std.HashMap String ClassDecl) (unit : CppUnit) :
     Except String CppUnit := do
   let runBody (curNs : List String) (usings : ScopeUsings) (body : List CppStmt) :

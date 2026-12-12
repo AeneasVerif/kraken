@@ -37,8 +37,6 @@ Pure (non-`meta`) implementation of Passes 2 and 5 for PR-CPP-3:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -46,38 +44,38 @@ open LeanQbe.T.Frontend.C0
 /-! ## Canonical Type Predicates & SROA Component Validation -/
 
 /-- Sentinel type representing untyped `std::nullopt` prior to target `optional<T>` coercion. -/
-def nulloptSentinelTy : QualType :=
+public def nulloptSentinelTy : QualType :=
   QualType.plain (.optional (QualType.plain .nullptrTy))
 
 /-- True iff `e` is an untyped `std::nullopt` literal (`.optNone none`). -/
-def isNulloptExpr : CppExpr → Bool
+public def isNulloptExpr : CppExpr → Bool
   | .optNone none => true
   | _ => false
 
 /-- True iff `qt` is the `nulloptSentinelTy` placeholder. -/
-def isNulloptTy (qt : QualType) : Bool :=
+public def isNulloptTy (qt : QualType) : Bool :=
   match qt.ty with
   | .optional inner => inner.ty == .nullptrTy
   | _ => false
 
 /-- True iff `ty` is one of the builtin monomorphized value templates. -/
-def isStdTemplateCppTy : CppType → Bool
+public def isStdTemplateCppTy : CppType → Bool
   | .optional _ | .expected _ _ | .span _ => true
   | _ => false
 
 /-- Strip `const StdTmpl &` / `StdTmpl &` to the underlying std template type if present. -/
-def stdTemplateOfQual? (qt : QualType) : Option QualType :=
+public def stdTemplateOfQual? (qt : QualType) : Option QualType :=
   if isStdTemplateCppTy qt.ty then some qt
   else match qt.ty with
     | .ref inner => if isStdTemplateCppTy inner.ty then some inner else none
     | _ => none
 
 /-- True iff `qt` is a builtin value template or a reference to one. -/
-def isStdSroaQualTy (qt : QualType) : Bool :=
+public def isStdSroaQualTy (qt : QualType) : Bool :=
   (stdTemplateOfQual? qt).isSome
 
 /-- Canonicalize aggregate/enum tag paths to a single canonical name if resolved in `sym`. -/
-def canonTagName? (sym : SymbolTable) : CppType → Option String
+public def canonTagName? (sym : SymbolTable) : CppType → Option String
   | .structTag [nm] false | .unionTag [nm] false | .enumTag [nm] false => some nm
   | .named [nm] false =>
     if sym.classes.contains nm || sym.enums.contains nm then some nm else none
@@ -85,7 +83,7 @@ def canonTagName? (sym : SymbolTable) : CppType → Option String
 
 /-- Exact canonical C++0 type equality (ignoring top-level value `const`, preserving inner
 pointer/reference/span pointee `const`). -/
-partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
+public partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
   if let (some na, some nb) := (canonTagName? sym a, canonTagName? sym b) then
     na == nb
   else
@@ -109,7 +107,7 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
-partial def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
+public partial def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
     Except String Unit := do
   match qt.stripRef.ty with
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
@@ -165,7 +163,7 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
     throw s!"{ctxDesc}: unsupported component type {repr other}"
 
 /-- Compute the flattened scalar register components of a builtin value template (`≤ 7` regs). -/
-partial def sroaComponents (sym : SymbolTable) (qt : QualType) :
+public partial def sroaComponents (sym : SymbolTable) (qt : QualType) :
     Except String (List QualType) := do
   if let .ref inner := qt.ty then
     if isStdTemplateCppTy inner.ty then
@@ -217,7 +215,8 @@ partial def sroaComponents (sym : SymbolTable) (qt : QualType) :
     throw s!"internal error: sroaComponents called on non-std type {repr other}"
 
 /-- Recursively validate any builtin `optional`/`expected`/`span` occurring inside `qt`. -/
-partial def validateStdTypesInQual (sym : SymbolTable) (qt : QualType) : Except String Unit := do
+public partial def validateStdTypesInQual (sym : SymbolTable) (qt : QualType) : Except String Unit
+    := do
   if isStdSroaQualTy qt then
     let _ ← sroaComponents sym qt
     return
@@ -227,7 +226,7 @@ partial def validateStdTypesInQual (sym : SymbolTable) (qt : QualType) : Except 
   | _ => pure ()
 
 /-- True iff `src` (`span<U>`) implicitly converts to `tgt` (`span<const U>`). -/
-def isSpanConstQualification (sym : SymbolTable) (srcTy tgtTy : CppType) : Bool :=
+public def isSpanConstQualification (sym : SymbolTable) (srcTy tgtTy : CppType) : Bool :=
   match srcTy, tgtTy with
   | .span sElem, .span tElem =>
     !sElem.isConst && tElem.isConst && canonTypeEq sym sElem.ty tElem.ty
@@ -516,7 +515,7 @@ private def expandSugarDecl (sym : SymbolTable) (d : CppDecl) : SugarM CppDecl :
 
 /-- Pass 2 entry point: expand `TRY`/`TRY_VOID`, range-based `for`, and `std::swap` statements
 prior to Pass 3 (`checkAndResolveBodies`) and Pass 4 (`insertRaiiDtors`). -/
-def expandSugar (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
+public def expandSugar (sym : SymbolTable) (unit : CppUnit) : Except String CppUnit := do
   let (decls', _) ← (unit.decls.mapM (expandSugarDecl sym)).run 0
   pure { decls := decls' }
 
@@ -2047,7 +2046,7 @@ private def flattenFnRetTy (sym : SymbolTable) (retTy : QualType) : Except Strin
 /-- Pass 5 entry point (returning both lowered `CppUnit` and updated `SymbolTable` so Pass 6
 `ConstRef.lowerRefsAndEmitC0` sees exact flattened parameter indices on mixed `span`/`optional` +
 `T&` signatures). -/
-def lowerStdTypesWithSym (sym : SymbolTable) (unit : CppUnit) :
+public def lowerStdTypesWithSym (sym : SymbolTable) (unit : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let runPass : LowerStdM (List CppDecl × Std.HashMap String (QualType × List ParamDecl)) := do
     let mut flatSigs : Std.HashMap String (QualType × List ParamDecl) := {}

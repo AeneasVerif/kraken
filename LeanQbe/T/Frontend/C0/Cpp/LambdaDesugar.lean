@@ -38,8 +38,6 @@ types) into concrete C++0 closure structs `__Lambda_tu<tuIdx>_<seqId>`:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
@@ -833,7 +831,7 @@ private def updateDeducedFnRetInSym (sym : SymbolTable) (mangledName : String)
 
 /-- Pass 1b.5 entry point: desugar all `CppExpr.lambda` expressions and `auto`-return functions
 into concrete Tier-1 `ClassDecl` closure structs and constructor calls. -/
-def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
+public def desugarLambdas (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
     Except String (CppUnit × SymbolTable) := do
   let mut initClsDecls : Std.HashMap String ClassDecl := {}
   for d in unit0.decls do
