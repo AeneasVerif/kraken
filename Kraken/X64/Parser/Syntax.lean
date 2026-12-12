@@ -415,6 +415,8 @@ syntax_affixed (suffixes := avx_bwdq) "vpermi2" : x64_avx3_lane_op
 syntax_affixed (suffixes := avx_unpack) "vpunpckl" : x64_avx3_lane_op
 /-- Unpack and interleave the high-order elements of the two sources, within each 16-byte block. -/
 syntax_affixed (suffixes := avx_unpack) "vpunpckh" : x64_avx3_lane_op
+/-- Compare packed integers for equality. -/
+syntax_affixed (suffixes := avx_bwdq) "vpcmpeq" : x64_avx3_lane_op
 
 /-- Lane-suffixed AVX vector instruction mnemonics taking an 8-bit immediate (`$imm, src, dst`). -/
 declare_syntax_cat x64_avx_lane_imm_op (behavior := both)

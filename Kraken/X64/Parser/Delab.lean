@@ -970,6 +970,8 @@ private def delabAvxOperation (aw : Width) (w? : Option AvxWidth) : X64DelabM (T
     delabAvx3LaneOp "vpermi2" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
   | AvxOperation.vpunpckl _ nExpr _ _ _ => delabAvx3LaneOp "vpunpckl" (← delabUnpackSuffix nExpr) aw
   | AvxOperation.vpunpckh _ nExpr _ _ _ => delabAvx3LaneOp "vpunpckh" (← delabUnpackSuffix nExpr) aw
+  | AvxOperation.vpcmpeq _ nExpr _ _ _ =>
+    delabAvx3LaneOp "vpcmpeq" (← delabLaneSuffix nExpr [.W8, .W16, .W32, .W64]) aw
   | AvxOperation.vpand    _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpand))    aw
   | AvxOperation.vpandn   _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpandn))   aw
   | AvxOperation.vpor     _ _ _ _ => delabAvx3Op (← `(x64_avx3_op| vpor))     aw

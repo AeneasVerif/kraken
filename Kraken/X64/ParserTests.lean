@@ -1300,6 +1300,14 @@ section packed_lanes
   Instr.avx .W64 .W128 (.psrl .W64 (.avx (.xmm .mm3)) (.regOrMem (.avx (.xmm .mm2))))
 #guard ⸨instr| vpermi2w %zmm1, %zmm2, %zmm3 ⸩ =
   Instr.avx .W64 .W512 (.vpermi2 .W16 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.zmm .mm1)))
+#guard ⸨instr| vpcmpeqb %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmpeq .W8 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
+#guard ⸨instr| vpcmpeqw (%rax), %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpcmpeq .W16 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vpcmpeqd %ymm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vpcmpeq .W32 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.ymm .mm1)))
+#guard ⸨instr| vpcmpeqq %xmm1, %xmm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W128 (.vpcmpeq .W64 (.avx (.xmm .mm3)) (.avx (.xmm .mm2)) (.avx (.xmm .mm1)))
 
 /--
 info: ⸨prog|
@@ -1311,7 +1319,9 @@ info: ⸨prog|
   pandn %xmm3, %xmm4
   pxor (%rax), %xmm1
   psllw (%rax), %xmm4
-  psrld $31, %xmm5⸩ : List _root_.Directive
+  psrld $31, %xmm5
+  vpcmpeqd (%rax), %ymm2, %ymm3
+  vpcmpeqq %xmm4, %xmm5, %xmm6⸩ : List _root_.Directive
 -/
 #guard_msgs in
 #check ⸨prog|
@@ -1324,6 +1334,8 @@ info: ⸨prog|
   pxor (%rax), %xmm1
   psllw (%rax), %xmm4
   psrld $31, %xmm5
+  vpcmpeqd (%rax), %ymm2, %ymm3
+  vpcmpeqq %xmm4, %xmm5, %xmm6
 ⸩
 
 end packed_lanes
