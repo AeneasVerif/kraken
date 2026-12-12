@@ -1632,6 +1632,10 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.State
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Step
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.System
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.DatasheetSummary
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
