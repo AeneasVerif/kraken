@@ -1512,6 +1512,9 @@ private def resolveContainerIndexMut (reg : BoringRegistry) (ctx : CheckCtx)
   let some ci := ctx.sym.classes.get? clsNm | return none
   if ta.ty.stripRef.isConst then throw s!"cannot modify element of const '{ppQualType ta.ty}'"
   let ti ← chk ctx idx
+  if ta.fromConstPtrInt || ti.fromConstPtrInt then
+    throw ("cannot index container with integer derived from 'const' pointer " ++
+      "(breaks immutable safety)")
   if !isIntScalarTy ti.ty.stripRef.ty then
     throw "container subscript index must be an integer type"
   let idxCast := CppExpr.cast (QualType.plain CppType.u64) ti.expr
@@ -1641,6 +1644,8 @@ private def resolveSpanSlice? (ctx : CheckCtx) (elem : QualType) (spE : CppExpr)
   let u64t := QualType.plain CppType.u64
   let spTy := QualType.plain (.span elem)
   let chkInt (te : TypedExpr) (lbl : String) : Except String CppExpr := do
+    if te.fromConstPtrInt then
+      throw s!"{lbl}: cannot use integer derived from 'const' pointer (breaks immutable safety)"
     if !isIntScalarTy (unwrapUnscopedEnum ctx.sym te.ty.stripRef.ty) then
       throw s!"{lbl} must be an integer type"
     pure (.cast u64t te.expr)
@@ -1713,7 +1718,7 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
           expr := ptrExpr
           ty := QualType.plain (.ptr { ty := .structTag [subCls] false, isConst := elem.isConst })
         }
-        return ← (classHooks.compose overloadHooks).resolveMethodCall
+        return ← ((mkOverloadHooks classHooks).compose classHooks).resolveMethodCall
           ctx ptrRecv meth true targs
     -- 2. `span<T>::first(cnt)`, `span<T>::last(cnt)`, `span<T>::front()`, `span<T>::back()`
     if !isArrow then
@@ -1874,6 +1879,9 @@ partial def buildBoringHooks (reg : BoringRegistry) : ResolveHooks := {
     pure none
 
   resolveIndex := fun ctx ta ti => do
+    if ta.fromConstPtrInt || ti.fromConstPtrInt then
+      throw ("cannot index container with integer derived from 'const' pointer " ++
+        "(breaks immutable safety)")
     let some (clsNm, bkind) := lookupBoringClass? reg ctx.sym ta.ty | return none
     let some ci := ctx.sym.classes.get? clsNm | return none
     if !isIntScalarTy ti.ty.stripRef.ty then
