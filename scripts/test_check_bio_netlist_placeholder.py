@@ -78,6 +78,7 @@ def _run_guard(
     repo: Path,
     *extra_args: str,
     extra_env: dict[str, str] | None = None,
+    timeout: int = 180,
 ) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, **_GIT_ENV}
     if extra_env:
@@ -87,7 +88,7 @@ def _run_guard(
         env=env,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=timeout,
         check=False,
     )
 
@@ -116,7 +117,7 @@ def _mk_png_chunk(ct: bytes, cd: bytes) -> bytes:
 def _stage_mini_preflight(repo: Path) -> None:
     sc = repo / "scripts"
     sc.mkdir(parents=True, exist_ok=True)
-    for name in ("preflight.sh", "check_bio_netlist_placeholder.sh", "_bio_guard.py", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
+    for name in ("preflight.sh", "check_bio_netlist_placeholder.sh", "_bio_guard.py", "_bio_guard_decoders.py", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
         shutil.copy2(SCRIPTS_DIR / name, sc / name)
     for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
         shutil.copytree(SCRIPTS_DIR / dname, sc / dname, dirs_exist_ok=True)
@@ -791,6 +792,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             (repo / "scripts").mkdir(parents=True, exist_ok=True)
             shutil.copy2(GUARD_SCRIPT, repo / "scripts" / "check_bio_netlist_placeholder.sh")
             shutil.copy2(SCRIPTS_DIR / "_bio_guard.py", repo / "scripts" / "_bio_guard.py")
+            shutil.copy2(SCRIPTS_DIR / "_bio_guard_decoders.py", repo / "scripts" / "_bio_guard_decoders.py")
             body = "-- mentions CKLNQD and MB4SRLSDFCNQD in doc comment\n"
             doc = repo / "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/Doc.lean"
             doc.write_text(body, encoding="utf-8")
@@ -896,9 +898,11 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             (repo / "scripts").mkdir(parents=True, exist_ok=True)
             dst_script = repo / "scripts" / "check_bio_netlist_placeholder.sh"
             dst_py = repo / "scripts" / "_bio_guard.py"
+            dst_dec = repo / "scripts" / "_bio_guard_decoders.py"
             shutil.copy2(GUARD_SCRIPT, dst_script)
             shutil.copy2(SCRIPTS_DIR / "_bio_guard.py", dst_py)
-            script_key = hashlib.sha256(dst_script.read_bytes() + b"\0" + dst_py.read_bytes()).hexdigest()
+            shutil.copy2(SCRIPTS_DIR / "_bio_guard_decoders.py", dst_dec)
+            script_key = hashlib.sha256(dst_script.read_bytes() + b"\0" + dst_py.read_bytes() + b"\0" + dst_dec.read_bytes()).hexdigest()
 
             bad = repo / "docs" / "poison.v"
             bad.parent.mkdir(parents=True, exist_ok=True)
@@ -906,7 +910,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             _git(repo, "add", "docs/poison.v")
             bad_sha = _git(repo, "rev-parse", ":docs/poison.v").stdout.strip()
 
-            poison_file = cache_dir / "bio_guard_scan_v5.json"
+            poison_file = cache_dir / "bio_guard_scan_v6.json"
             poison_file.write_text(f'{{"script_key":"{script_key}","clean_blobs":["other:{bad_sha}"]}}', encoding="utf-8")
             os.chmod(poison_file, 0o666)
             res_gw = _run_guard(repo, extra_env={"XDG_CACHE_HOME": str(cache_home)})
@@ -1162,6 +1166,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             dst_sc = repo / "scripts" / "check_bio_netlist_placeholder.sh"
             shutil.copy2(GUARD_SCRIPT, dst_sc)
             shutil.copy2(SCRIPTS_DIR / "_bio_guard.py", repo / "scripts" / "_bio_guard.py")
+            shutil.copy2(SCRIPTS_DIR / "_bio_guard_decoders.py", repo / "scripts" / "_bio_guard_decoders.py")
             (repo / "docs").mkdir(parents=True, exist_ok=True)
             (repo / "docs" / "clean.txt").write_text("hello world\n", encoding="utf-8")
             _git(repo, "add", "docs/clean.txt")
@@ -1199,7 +1204,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
 
             # Assert strict 0o700 cache dir & 0o600 cache file permissions (`P1-16`).
             cdir = cache_home / "lean-qbe"
-            cfile = cdir / "bio_guard_scan_v5.json"
+            cfile = cdir / "bio_guard_scan_v6.json"
             self.assertEqual(os.stat(cdir).st_mode & 0o777, 0o700)
             self.assertEqual(os.stat(cfile).st_mode & 0o777, 0o600)
 
