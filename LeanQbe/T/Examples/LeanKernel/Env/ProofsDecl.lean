@@ -1643,8 +1643,9 @@ private theorem region40_to_env_cells {p : BitVec 64} {R : Mem 64 → Prop} {m :
 
 theorem lk_env_init_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvInitSpec xs m Q X → Func.wp Γ lk_env_init.body xs m Q X := by
-  dsimp [lk_env_init]; rintro ⟨env, trust, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
-  obtain ⟨w0, w1, w2, w3, u0, u1, hmc⟩ := region40_to_env_cells hm
+  dsimp [lk_env_init]; rintro ⟨env, trust, ⟨⟩⟩ m Q X ⟨v0, R, hm, hQ⟩
+  obtain ⟨w0, w1, w2, w3, u0, u1, hmc⟩ := region40_to_env_cells (R := cell64 (env + 40#64) v0 ⋆ R)
+    (sep_cast hm (by ac_rfl))
   unfold Func.wp lk_env_init_body
   sym => fsteps; tactic => rename_i hm1; unfold lkEnvStructMem; framecalc using hm1
 

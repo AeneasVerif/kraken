@@ -43,8 +43,10 @@ with explicit OOM propagation and zero leaks / double-frees (`0` externs, `0` ex
 stackalloc, acyclic, `<= 5` args, UBSan-clean C99):
 - `LkEnvEntry` (`32` B): `{ u64 name; u64 hash; u64 cinfo; u64 state; }` caching `lk_name_hash`
   for `O(1)` probe fast-reject before `lk_name_eq`.
-- `LkEnv` (`40` B): `{ LkEnvEntry *entries; u64 cap; u64 len; u64 tombstones; u32 quot_init;
-  u32 trust_level; }`.
+- `LkEnv` (`48` B): `{ LkEnvEntry *entries; u64 cap; u64 len; u64 tombstones; u32 quot_init;
+  u32 trust_level; u64 version; }`. `version` is bumped on every successful mutation
+  (`add_const` / `set_const` / `erase` / `rehash` / `destroy`) so `LkWhnfCtx` can invalidate its
+  WHNF / DefEq caches whenever the environment changes (`lk_whnf_ctx_sync`).
 - Core API: `lk_env_init`, `lk_env_destroy`, `lk_env_rehash`, `lk_env_find`, `lk_env_contains`,
   `lk_env_find_kind`, `lk_env_find_defn`, `lk_env_find_ctor`, `lk_env_find_induct`,
   `lk_env_add_const`, `lk_env_set_const`, `lk_env_erase`, `lk_env_mark_quot_init`,
@@ -95,6 +97,7 @@ typedef struct {
   u64         tombstones;
   u32         quot_init;
   u32         trust_level;
+  u64         version;
 } LkEnv;
 
 _Static_assert(sizeof(LkEnvEntry) == 32, \"LkEnvEntry size\");
@@ -103,13 +106,14 @@ _Static_assert(offsetof(LkEnvEntry, hash) == 8, \"LkEnvEntry.hash\");
 _Static_assert(offsetof(LkEnvEntry, cinfo) == 16, \"LkEnvEntry.cinfo\");
 _Static_assert(offsetof(LkEnvEntry, state) == 24, \"LkEnvEntry.state\");
 
-_Static_assert(sizeof(LkEnv) == 40, \"LkEnv size\");
+_Static_assert(sizeof(LkEnv) == 48, \"LkEnv size\");
 _Static_assert(offsetof(LkEnv, entries) == 0, \"LkEnv.entries\");
 _Static_assert(offsetof(LkEnv, cap) == 8, \"LkEnv.cap\");
 _Static_assert(offsetof(LkEnv, len) == 16, \"LkEnv.len\");
 _Static_assert(offsetof(LkEnv, tombstones) == 24, \"LkEnv.tombstones\");
 _Static_assert(offsetof(LkEnv, quot_init) == 32, \"LkEnv.quot_init\");
 _Static_assert(offsetof(LkEnv, trust_level) == 36, \"LkEnv.trust_level\");
+_Static_assert(offsetof(LkEnv, version) == 40, \"LkEnv.version\");
 
 #endif
 "
@@ -138,6 +142,7 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
   env->tombstones = 0ULL;
   env->quot_init = 0u;
   env->trust_level = trust_level;
+  env->version = 0ULL;
 }
 
 u64 lk_env_len(LkEnv *env) {
@@ -175,6 +180,7 @@ void lk_env_destroy(LkRuntime *rt, LkEnv *env) {
   env->len = 0ULL;
   env->tombstones = 0ULL;
   env->quot_init = 0u;
+  env->version = env->version + 1ULL;
 }
 
 u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
@@ -219,6 +225,7 @@ u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
   env->entries = ne;
   env->cap = new_cap;
   env->tombstones = 0ULL;
+  env->version = env->version + 1ULL;
   return 1ULL;
 }
 
@@ -375,11 +382,19 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
 }
 
 u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo) {
-  return lk_env_insert_core(rt, pool, env, cinfo, 0u);
+  u32 r = lk_env_insert_core(rt, pool, env, cinfo, 0u);
+  if (r == LK_ENV_OK) {
+    env->version = env->version + 1ULL;
+  }
+  return r;
 }
 
 u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo) {
-  return lk_env_insert_core(rt, pool, env, cinfo, 1u);
+  u32 r = lk_env_insert_core(rt, pool, env, cinfo, 1u);
+  if (r == LK_ENV_OK) {
+    env->version = env->version + 1ULL;
+  }
+  return r;
 }
 
 u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
@@ -410,6 +425,7 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
         es[idx].state = LK_SLOT_TOMB;
         env->len = env->len - 1ULL;
         env->tombstones = env->tombstones + 1ULL;
+        env->version = env->version + 1ULL;
         (void)lk_dec(rt, kn);
         (void)lk_dec(rt, old_c);
         return 1u;

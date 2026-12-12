@@ -83,13 +83,13 @@ Comprehensive arch-isolated verification for `Examples/LeanKernel/Env/` (`<= std
 1. **Architecture-isolation guard** (`0` X64 / Arm64 / `Kraken.X64` / `Kraken.AArch64` imports).
 2. **Live `gcc -std=c11` & `g++ -std=c++17` `_Static_assert` ABI Oracle** against upstream
    `<lean/lean.h>` (`v4.37.0-nightly-2026-11-08`) verifying exact LP64 struct layouts (`LkEnvEntry`
-   32 B, `LkEnv` 40 B, `LkWhnfCacheEntry` 24 B, `LkWhnfCache` 24 B, `LkPtrPairSet` 24 B,
+   32 B, `LkEnv` 48 B, `LkWhnfCacheEntry` 24 B, `LkWhnfCache` 24 B, `LkPtrPairSet` 24 B,
    `LkWhnfCtx` 80 B).
 3. **Live Lean `4.37.0` Pure & `Lean.Kernel` Differential Oracle** comparing `Env.Spec`
    (`LkReducibilityHints`, `lkNatLitToCtorPure`, `lkStrLitToCtorPure`, `lkReduceNatOpPure`,
    `lkWhnfPure`) against live `Lean.ReducibilityHints`, `Lean.Kernel.whnf`, and
    `Lean.Kernel.isDefEq` on checked declarations.
-4. **Closed stackalloc-free C0 test suite (`lk2cTestMod`, 4 drivers, `rt->live_objs == 0`):**
+4. **Closed stackalloc-free C0 test suite (`lk2cTestMod`, 5 drivers, `rt->live_objs == 0`):**
    - `lk2c_test_decl_all8`: all 8 `ConstantInfo` (`0..7`), all 7 `Declaration` (`0..6`),
      `ReducibilityHints`, `DefinitionSafety`, `QuotKind`, `ConstantVal`, `*Val`, and OOM safety.
    - `lk2c_test_env_twozone`: two-zone `H_heap ∪ H_persist` (`m_rc == 0` persistent objects + heap
@@ -100,6 +100,10 @@ Comprehensive arch-isolated verification for `Examples/LeanKernel/Env/` (`<= std
    - `lk2c_test_is_def_eq`: structural fast path, βδιζ conversion, `Sort`/`Const`/`App`/`Lam`/
      `ForallE` congruence, lit-vs-ctor conversion, `ReducibilityHints`-guided lazy delta,
      `thmInfo` proof-irrelevance hook, ground `defeq_cache`, and negative cases.
+   - `lk2c_test_r106_regress` (Audit `R106` `P1-1`): exact fuel boundary, stale `last_err`,
+     `us == []` guard on `Nat.*`, `.proj` out-of-range / non-ctor / congruence, λ-η, `Prop`-guarded
+     proof irrelevance (`Sort 1` inhabitants are never irrelevant), and cache invalidation on
+     `set_const` / `erase` / `add_const` / `proof_irrel_ok` toggles.
 5. **4-way differential parity** on `lk2cTestMod`: `FlatInterp`, unfused & fused `FastInterp.RB64`,
    `PrintC` C99 (`-std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`), `PrintCpp`
    emission + C++0 `lkDeclCppWrap` (`lk_cpp_decl_upcast_check`), PLUS a **live `libleanshared.so`
@@ -205,14 +209,14 @@ private def lk2cAbiOracleSrc : String :=
   "} LkEnvEntry;\n" ++
   "typedef struct {\n" ++
   "  LkEnvEntry *entries; uint64_t cap; uint64_t len; uint64_t tombstones;\n" ++
-  "  uint32_t quot_init; uint32_t trust_level;\n" ++
+  "  uint32_t quot_init; uint32_t trust_level; uint64_t version;\n" ++
   "} LkEnv;\n" ++
   "typedef struct { uint64_t key; uint64_t val; uint64_t state; } LkWhnfCacheEntry;\n" ++
   "typedef struct { LkWhnfCacheEntry *entries; uint64_t cap; uint64_t len; } LkWhnfCache;\n" ++
   "typedef struct { void *entries; uint64_t cap; uint64_t len; } LkPtrPairSet;\n" ++
   "typedef struct {\n" ++
   "  LkEnv *env; LkWhnfCache whnf_cache; LkPtrPairSet defeq_cache; uint64_t fuel;\n" ++
-  "  uint32_t last_err; uint32_t use_cache; uint32_t proof_irrel_ok; uint32_t _pad;\n" ++
+  "  uint32_t last_err; uint32_t use_cache; uint32_t proof_irrel_ok; uint32_t cache_stamp;\n" ++
   "} LkWhnfCtx;\n\n" ++
   "LK_SA(sizeof(LkObj) == sizeof(lean_object) && sizeof(LkObj) == 8, \"LkObj sz\");\n" ++
   "LK_SA(LK_AO(LkObj) == LK_AO(lean_object), \"LkObj align\");\n" ++
@@ -221,10 +225,11 @@ private def lk2cAbiOracleSrc : String :=
   "LK_SA(sizeof(LkEnvEntry) == 32 && offsetof(LkEnvEntry, name) == 0 && " ++
   "offsetof(LkEnvEntry, hash) == 8 && offsetof(LkEnvEntry, cinfo) == 16 && " ++
   "offsetof(LkEnvEntry, state) == 24, \"LkEnvEntry layout\");\n" ++
-  "LK_SA(sizeof(LkEnv) == 40 && offsetof(LkEnv, entries) == 0 && " ++
+  "LK_SA(sizeof(LkEnv) == 48 && offsetof(LkEnv, entries) == 0 && " ++
   "offsetof(LkEnv, cap) == 8 && offsetof(LkEnv, len) == 16 && " ++
   "offsetof(LkEnv, tombstones) == 24 && offsetof(LkEnv, quot_init) == 32 && " ++
-  "offsetof(LkEnv, trust_level) == 36, \"LkEnv layout\");\n" ++
+  "offsetof(LkEnv, trust_level) == 36 && offsetof(LkEnv, version) == 40, " ++
+  "\"LkEnv layout\");\n" ++
   "LK_SA(sizeof(LkWhnfCacheEntry) == 24 && offsetof(LkWhnfCacheEntry, key) == 0 && " ++
   "offsetof(LkWhnfCacheEntry, val) == 8 && offsetof(LkWhnfCacheEntry, state) == 16, " ++
   "\"LkWhnfCacheEntry layout\");\n" ++
@@ -235,7 +240,7 @@ private def lk2cAbiOracleSrc : String :=
   "offsetof(LkWhnfCtx, whnf_cache) == 8 && offsetof(LkWhnfCtx, defeq_cache) == 32 && " ++
   "offsetof(LkWhnfCtx, fuel) == 56 && offsetof(LkWhnfCtx, last_err) == 64 && " ++
   "offsetof(LkWhnfCtx, use_cache) == 68 && offsetof(LkWhnfCtx, proof_irrel_ok) == 72 && " ++
-  "offsetof(LkWhnfCtx, _pad) == 76, \"LkWhnfCtx layout\");\n" ++
+  "offsetof(LkWhnfCtx, cache_stamp) == 76, \"LkWhnfCtx layout\");\n" ++
   "LK_SA(LEAN_MAX_SMALL_NAT == 0x7FFFFFFFFFFFFFFFULL, \"LEAN_MAX_SMALL_NAT\");\n"
 
 #eval show IO Unit from do
@@ -1232,8 +1237,436 @@ u64 lk2c_test_is_def_eq(u64 arena, u64 arena_len) {
 }
 "
 
+/-! ### `R106` `P1-1` regression driver (fuel boundary, `last_err`, `us == []`, `.proj`, η,
+`Prop`-guarded proof irrelevance, mutable-env / `proof_irrel_ok` cache invalidation) -/
+
+c0_decl! (wf := true) lk2cDrvR106 "
+#include \"c0_growable_alloc.h\"
+#include \"c0_std_bignum.h\"
+#include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
+#include \"lk_level.h\"
+#include \"lk_expr.h\"
+#include \"lk_decl.h\"
+#include \"lk_env.h\"
+#include \"lk_whnf.h\"
+
+extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
+extern void lk_rt_init(LkRuntime *rt);
+extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
+extern void lk_rt_destroy(LkRuntime *rt);
+extern u64 lk_box(u64 n);
+extern u32 lk_obj_tag(u64 o);
+extern void lk_inc(u64 o);
+extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u64 lk_ctor_get(u64 o, u32 i);
+extern u64 lk_mk_string_from_bytes(LkRuntime *rt, u8 *src, u64 byte_len);
+extern u64 lk_nat_from_u64(LkRuntime *rt, u64 n);
+extern u64 lk_nat_add(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u64 lk_nat_shl(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u64 lk_name_anon(void);
+extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
+extern u64 lk_list_nil(void);
+extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
+extern u64 lk_level_zero(void);
+extern u64 lk_level_mk_succ(LkRuntime *rt, u64 u);
+extern u64 lk_level_mk_param(LkRuntime *rt, u64 name);
+extern u64 lk_level_mk_max_raw(LkRuntime *rt, u64 u, u64 v);
+extern u64 lk_lit_mk_nat(LkRuntime *rt, u64 n);
+extern u64 lk_lit_mk_str(LkRuntime *rt, u64 s);
+extern u64 lk_expr_mk_bvar(LkRuntime *rt, u64 idx);
+extern u64 lk_expr_mk_sort(LkRuntime *rt, u64 u);
+extern u64 lk_expr_mk_const(LkRuntime *rt, u64 name, u64 us);
+extern u64 lk_expr_mk_app(LkRuntime *rt, u64 fn, u64 arg);
+extern u64 lk_expr_mk_lam(LkRuntime *rt, u64 name, u64 ty, u64 body, u32 bi);
+extern u64 lk_expr_mk_forall(LkRuntime *rt, u64 name, u64 ty, u64 body, u32 bi);
+extern u64 lk_expr_mk_let(LkRuntime *rt, u64 name, u64 ty, u64 val, u64 body, u32 nd);
+extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
+extern u64 lk_expr_mk_mdata(LkRuntime *rt, u64 md, u64 e);
+extern u64 lk_expr_mk_proj(LkRuntime *rt, u64 sname, u64 idx, u64 e);
+extern u32 lk_expr_eqv(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
+extern u64 lk_rh_abbrev(void);
+extern u64 lk_rh_mk_regular(LkRuntime *rt, u32 height);
+extern u64 lk_cval_mk(LkRuntime *rt, u64 name, u64 lparams, u64 ty);
+extern u64 lk_defn_val_mk(LkRuntime *rt, u64 cval, u64 val, u64 hints, u32 safety, u64 all);
+extern u64 lk_thm_val_mk(LkRuntime *rt, u64 cval, u64 val, u64 all);
+extern u64 lk_ctor_val_mk(LkRuntime *rt, u64 cval, u64 induct, u64 cidx, u64 nparams, u64 nfields);
+extern u64 lk_cinfo_mk_defn(LkRuntime *rt, u64 v);
+extern u64 lk_cinfo_mk_thm(LkRuntime *rt, u64 v);
+extern u64 lk_cinfo_mk_ctor(LkRuntime *rt, u64 v);
+extern void lk_env_init(LkEnv *env, u32 trust_level);
+extern void lk_env_destroy(LkRuntime *rt, LkEnv *env);
+extern u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+extern u32 lk_expr_is_ground(u64 e);
+extern void lk_whnf_ctx_init(LkWhnfCtx *ctx, LkEnv *env, u64 fuel);
+extern void lk_whnf_ctx_destroy(LkRuntime *rt, LkWhnfCtx *ctx);
+extern void lk_whnf_ctx_set_fuel(LkWhnfCtx *ctx, u64 fuel);
+extern u32 lk_whnf_ctx_last_err(LkWhnfCtx *ctx);
+extern u64 lk_mk_const_str2(LkRuntime *rt, u64 l1, u64 w1, u64 l2, u64 w2, u64 us);
+extern u64 lk_nat_lit_to_ctor(LkRuntime *rt, BiPool *pool, u64 lit_expr);
+extern u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr);
+extern u64 lk_whnf(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
+extern u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b);
+extern u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo);
+extern u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name);
+
+static u64 r106_n(LkRuntime *rt, u8 *buf, u64 c0, u64 c1) {
+  buf[0ULL] = (u8)c0;
+  buf[1ULL] = (u8)c1;
+  return lk_name_mk_str(rt, lk_name_anon(), lk_mk_string_from_bytes(rt, buf, 2ULL));
+}
+
+static u64 r106_lit(LkRuntime *rt, u64 n) {
+  return lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, lk_nat_from_u64(rt, n)));
+}
+
+static u64 r106_c(LkRuntime *rt, u64 nm) {
+  lk_inc(nm);
+  return lk_expr_mk_const(rt, nm, lk_list_nil());
+}
+
+static u64 r106_defn(LkRuntime *rt, u64 nm, u64 ty, u64 val) {
+  lk_inc(nm);
+  return lk_cinfo_mk_defn(rt, lk_defn_val_mk(rt, lk_cval_mk(rt, nm, lk_list_nil(), ty),
+    val, lk_rh_mk_regular(rt, 1u), LK_SAFETY_SAFE, lk_list_nil()));
+}
+
+static u64 r106_thm(LkRuntime *rt, u64 nm, u64 ty, u64 val) {
+  lk_inc(nm);
+  return lk_cinfo_mk_thm(rt, lk_thm_val_mk(rt, lk_cval_mk(rt, nm, lk_list_nil(), ty),
+    val, lk_list_nil()));
+}
+
+static u32 r106_add(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 ci) {
+  u32 r = lk_env_add_const(rt, pool, env, ci);
+  (void)lk_dec(rt, ci);
+  return r;
+}
+
+/* `whnf(e) == ex` with `last_err == OK`; consumes `e` and `ex`. */
+static u32 r106_whnf_is(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u64 ex) {
+  u64 w = lk_whnf(rt, pool, ctx, e);
+  u32 ok = (w != 0ULL && lk_whnf_ctx_last_err(ctx) == LK_WHNF_ERR_OK &&
+            lk_expr_eqv(rt, pool, w, ex) == 1u) ? 1u : 0u;
+  if (w != 0ULL) { (void)lk_dec(rt, w); }
+  (void)lk_dec(rt, e);
+  (void)lk_dec(rt, ex);
+  return ok;
+}
+
+/* `is_def_eq_core(a, b)`; consumes `a` and `b`. */
+static u32 r106_deq(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b) {
+  u32 r = lk_is_def_eq_core(rt, pool, ctx, a, b);
+  (void)lk_dec(rt, a);
+  (void)lk_dec(rt, b);
+  return r;
+}
+
+/* `Pr.mk Prop 11 22` */
+static u64 r106_mk_pr(LkRuntime *rt, u64 nPrMk, u64 s0) {
+  lk_inc(s0);
+  return lk_expr_mk_app(rt, lk_expr_mk_app(rt, lk_expr_mk_app(rt, r106_c(rt, nPrMk), s0),
+    r106_lit(rt, 11ULL)), r106_lit(rt, 22ULL));
+}
+
+static u64 r106_proj(LkRuntime *rt, u64 nPr, u64 idx, u64 e) {
+  lk_inc(nPr);
+  return lk_expr_mk_proj(rt, nPr, lk_box(idx), e);
+}
+
+u64 lk2c_test_r106_regress(u64 arena, u64 arena_len) {
+  LkRuntime *rt = (LkRuntime *)arena;
+  u8 *sbuf = (u8 *)(arena + 1632ULL);
+  BiPool *pool = (BiPool *)(arena + 1664ULL);
+  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  LkEnv *env = (LkEnv *)(arena + 4864ULL);
+  LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 4928ULL);
+  lk_rt_init(rt);
+  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
+    return 501ULL;
+  }
+  if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
+    return 502ULL;
+  }
+  lk_env_init(env, 0u);
+  u64 s0 = lk_expr_mk_sort(rt, lk_level_zero());
+  u64 s1 = lk_expr_mk_sort(rt, lk_level_mk_succ(rt, lk_level_zero()));
+  u64 nPr = r106_n(rt, sbuf, 80ULL, 114ULL);
+  sbuf[0ULL] = (u8)109u; sbuf[1ULL] = (u8)107u;
+  lk_inc(nPr);
+  u64 nPrMk = lk_name_mk_str(rt, nPr, lk_mk_string_from_bytes(rt, sbuf, 2ULL));
+  u64 nK = r106_n(rt, sbuf, 107ULL, 107ULL);
+  u64 nKd = r106_n(rt, sbuf, 107ULL, 100ULL);
+  u64 nMp = r106_n(rt, sbuf, 109ULL, 112ULL);
+  u64 nCv = r106_n(rt, sbuf, 99ULL, 118ULL);
+  u64 nPp = r106_n(rt, sbuf, 80ULL, 112ULL);
+  u64 nTy = r106_n(rt, sbuf, 84ULL, 121ULL);
+  u64 nFp = r106_n(rt, sbuf, 70ULL, 112ULL);
+  u64 nFs = r106_n(rt, sbuf, 70ULL, 115ULL);
+  u64 nP1 = r106_n(rt, sbuf, 112ULL, 49ULL);
+  u64 nP2 = r106_n(rt, sbuf, 112ULL, 50ULL);
+  u64 nQ1 = r106_n(rt, sbuf, 113ULL, 49ULL);
+  u64 nQ2 = r106_n(rt, sbuf, 113ULL, 50ULL);
+  u64 nR1 = r106_n(rt, sbuf, 114ULL, 49ULL);
+  u64 nR2 = r106_n(rt, sbuf, 114ULL, 50ULL);
+  u64 nU1 = r106_n(rt, sbuf, 117ULL, 49ULL);
+  u64 nU2 = r106_n(rt, sbuf, 117ULL, 50ULL);
+  /* Pr.mk : ctor(numParams = 1, numFields = 2); kd := kk; mp := Pr.mk Prop 11 22; cv := 11 */
+  lk_inc(nPrMk); lk_inc(s0); lk_inc(nPr);
+  u64 prCi = lk_cinfo_mk_ctor(rt, lk_ctor_val_mk(rt,
+    lk_cval_mk(rt, nPrMk, lk_list_nil(), s0), nPr, lk_box(0ULL), lk_box(1ULL), lk_box(2ULL)));
+  lk_inc(s0);
+  u64 kdCi = r106_defn(rt, nKd, s0, r106_c(rt, nK));
+  lk_inc(s0);
+  u64 mpCi = r106_defn(rt, nMp, s0, r106_mk_pr(rt, nPrMk, s0));
+  lk_inc(s0);
+  u64 cvCi = r106_defn(rt, nCv, s0, r106_lit(rt, 11ULL));
+  /* Pp : Prop; Ty : Sort 1; Fp : Sort 1 -> Prop; Fs : Sort 1 -> Sort 1 */
+  lk_inc(s0); lk_inc(s0);
+  u64 ppCi = r106_defn(rt, nPp, s0, s0);
+  lk_inc(s1); lk_inc(s0);
+  u64 tyCi = r106_defn(rt, nTy, s1, s0);
+  lk_inc(s1); lk_inc(s0); lk_inc(s0);
+  u64 fpCi = r106_defn(rt, nFp, lk_expr_mk_forall(rt, lk_name_anon(), s1, s0, LK_BI_DEFAULT), s0);
+  lk_inc(s1); lk_inc(s1); lk_inc(s0);
+  u64 fsCi = r106_defn(rt, nFs, lk_expr_mk_forall(rt, lk_name_anon(), s1, s1, LK_BI_DEFAULT), s0);
+  if (r106_add(rt, pool, env, prCi) != LK_ENV_OK || r106_add(rt, pool, env, kdCi) != LK_ENV_OK ||
+      r106_add(rt, pool, env, mpCi) != LK_ENV_OK || r106_add(rt, pool, env, cvCi) != LK_ENV_OK ||
+      r106_add(rt, pool, env, ppCi) != LK_ENV_OK || r106_add(rt, pool, env, tyCi) != LK_ENV_OK ||
+      r106_add(rt, pool, env, fpCi) != LK_ENV_OK || r106_add(rt, pool, env, fsCi) != LK_ENV_OK) {
+    return 503ULL;
+  }
+  /* Theorems: p_i : Pp (Prop); q_i : Ty (Sort 1); r_i : Fp Prop (Prop); u_i : Fs Prop (Sort 1) */
+  lk_inc(s0); lk_inc(s0);
+  u32 tq = r106_add(rt, pool, env, r106_thm(rt, nP1, r106_c(rt, nPp), s0));
+  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nP2, r106_c(rt, nPp), s0));
+  lk_inc(s0); lk_inc(s0);
+  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nQ1, r106_c(rt, nTy), s0));
+  tq = tq | r106_add(rt, pool, env, r106_thm(rt, nQ2, r106_c(rt, nTy), s0));
+  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s0);
+  tq = tq | r106_add(rt, pool, env,
+    r106_thm(rt, nR1, lk_expr_mk_app(rt, r106_c(rt, nFp), s0), s0));
+  tq = tq | r106_add(rt, pool, env,
+    r106_thm(rt, nR2, lk_expr_mk_app(rt, r106_c(rt, nFp), s0), s0));
+  lk_inc(s0); lk_inc(s0); lk_inc(s0); lk_inc(s0);
+  tq = tq | r106_add(rt, pool, env,
+    r106_thm(rt, nU1, lk_expr_mk_app(rt, r106_c(rt, nFs), s0), s0));
+  tq = tq | r106_add(rt, pool, env,
+    r106_thm(rt, nU2, lk_expr_mk_app(rt, r106_c(rt, nFs), s0), s0));
+  if (tq != LK_ENV_OK) {
+    return 504ULL;
+  }
+  lk_whnf_ctx_init(ctx, env, LK_WHNF_DEFAULT_FUEL);
+
+  /* A. Exact fuel boundary: a leaf needs exactly 1 step, `mdata` + leaf exactly 2 steps */
+  lk_whnf_ctx_set_fuel(ctx, 1ULL);
+  if (r106_whnf_is(rt, pool, ctx, r106_lit(rt, 42ULL), r106_lit(rt, 42ULL)) != 1u) {
+    return 510ULL;
+  }
+  lk_whnf_ctx_set_fuel(ctx, 2ULL);
+  if (r106_whnf_is(rt, pool, ctx, lk_expr_mk_mdata(rt, lk_list_nil(), r106_lit(rt, 42ULL)),
+                   r106_lit(rt, 42ULL)) != 1u) {
+    return 511ULL;
+  }
+  lk_whnf_ctx_set_fuel(ctx, 1ULL);
+  u64 md1 = lk_expr_mk_mdata(rt, lk_list_nil(), r106_lit(rt, 42ULL));
+  u64 wf1 = lk_whnf(rt, pool, ctx, md1);
+  (void)lk_dec(rt, md1);
+  if (wf1 != 0ULL || lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_FUEL) {
+    return 512ULL;
+  }
+
+  /* B. Stale `last_err` never leaks into later fast-path successes */
+  ctx->fuel = LK_WHNF_DEFAULT_FUEL;
+  u64 l7 = r106_lit(rt, 7ULL);
+  if (lk_is_def_eq_core(rt, pool, ctx, l7, l7) != LK_DEFEQ_TRUE ||
+      lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_OK) {
+    return 513ULL;
+  }
+  ctx->fuel = 0ULL;
+  if (lk_whnf(rt, pool, ctx, l7) != 0ULL || lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_FUEL) {
+    return 514ULL;
+  }
+  ctx->fuel = LK_WHNF_DEFAULT_FUEL;
+  if (lk_whnf(rt, pool, ctx, 0ULL) != 0ULL || lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_OK) {
+    return 515ULL;
+  }
+  ctx->fuel = 0ULL;
+  (void)lk_whnf(rt, pool, ctx, l7);
+  ctx->fuel = LK_WHNF_DEFAULT_FUEL;
+  if (r106_deq(rt, pool, ctx, r106_lit(rt, 7ULL), r106_lit(rt, 7ULL)) != LK_DEFEQ_TRUE ||
+      lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_OK) {
+    return 516ULL;
+  }
+  (void)lk_dec(rt, l7);
+
+  /* C. `Nat.*` literal reductions require `us == []` (`Nat.succ.{0} 41` stays stuck) */
+  u64 eSuccU = lk_expr_mk_app(rt, lk_mk_const_str2(rt, 3ULL, 0x74614EULL, 4ULL, 0x63637573ULL,
+    lk_list_cons(rt, lk_level_zero(), lk_list_nil())), r106_lit(rt, 41ULL));
+  lk_inc(eSuccU);
+  if (r106_whnf_is(rt, pool, ctx, eSuccU, eSuccU) != 1u) {
+    return 520ULL;
+  }
+  u64 eAddU = lk_expr_mk_app(rt, lk_expr_mk_app(rt,
+    lk_mk_const_str2(rt, 3ULL, 0x74614EULL, 3ULL, 0x646461ULL,
+      lk_list_cons(rt, lk_level_zero(), lk_list_nil())),
+    r106_lit(rt, 19ULL)), r106_lit(rt, 23ULL));
+  lk_inc(eAddU);
+  if (r106_whnf_is(rt, pool, ctx, eAddU, eAddU) != 1u) {
+    return 521ULL;
+  }
+  if (r106_whnf_is(rt, pool, ctx, lk_expr_mk_app(rt,
+        lk_mk_const_str2(rt, 3ULL, 0x74614EULL, 4ULL, 0x63637573ULL, lk_list_nil()),
+        r106_lit(rt, 41ULL)), r106_lit(rt, 42ULL)) != 1u) {
+    return 522ULL;
+  }
+
+  /* D. `.proj`: out-of-range field & non-ctor stay stuck; delta struct; proj congruence */
+  u64 pjOob = r106_proj(rt, nPr, 2ULL, r106_mk_pr(rt, nPrMk, s0));
+  lk_inc(pjOob);
+  if (r106_whnf_is(rt, pool, ctx, pjOob, pjOob) != 1u) {
+    return 530ULL;
+  }
+  u64 pjLit = r106_proj(rt, nPr, 0ULL, r106_lit(rt, 42ULL));
+  lk_inc(pjLit);
+  if (r106_whnf_is(rt, pool, ctx, pjLit, pjLit) != 1u) {
+    return 531ULL;
+  }
+  if (r106_whnf_is(rt, pool, ctx, r106_proj(rt, nPr, 1ULL, r106_c(rt, nMp)),
+                   r106_lit(rt, 22ULL)) != 1u) {
+    return 532ULL;
+  }
+  if (r106_deq(rt, pool, ctx,
+        r106_proj(rt, nPr, 0ULL, lk_expr_mk_app(rt, r106_c(rt, nK), r106_c(rt, nKd))),
+        r106_proj(rt, nPr, 0ULL, lk_expr_mk_app(rt, r106_c(rt, nK), r106_c(rt, nK))))
+      != LK_DEFEQ_TRUE) {
+    return 533ULL;
+  }
+  if (r106_deq(rt, pool, ctx,
+        r106_proj(rt, nPr, 0ULL, lk_expr_mk_app(rt, r106_c(rt, nK), r106_c(rt, nKd))),
+        r106_proj(rt, nPr, 1ULL, lk_expr_mk_app(rt, r106_c(rt, nK), r106_c(rt, nK))))
+      != LK_DEFEQ_FALSE) {
+    return 534ULL;
+  }
+
+  /* E. Lambda-eta: `fun x => kk x` == `kk` (both orders); non-eta lambdas stay distinct */
+  lk_inc(s0);
+  if (r106_deq(rt, pool, ctx, lk_expr_mk_lam(rt, lk_name_anon(), s0,
+        lk_expr_mk_app(rt, r106_c(rt, nK), lk_expr_mk_bvar(rt, lk_box(0ULL))), LK_BI_DEFAULT),
+        r106_c(rt, nK)) != LK_DEFEQ_TRUE) {
+    return 535ULL;
+  }
+  lk_inc(s0);
+  if (r106_deq(rt, pool, ctx, r106_c(rt, nK), lk_expr_mk_lam(rt, lk_name_anon(), s0,
+        lk_expr_mk_app(rt, r106_c(rt, nK), lk_expr_mk_bvar(rt, lk_box(0ULL))), LK_BI_DEFAULT))
+      != LK_DEFEQ_TRUE) {
+    return 536ULL;
+  }
+  lk_inc(s0);
+  if (r106_deq(rt, pool, ctx, lk_expr_mk_lam(rt, lk_name_anon(), s0,
+        lk_expr_mk_app(rt, lk_expr_mk_bvar(rt, lk_box(0ULL)), lk_expr_mk_bvar(rt, lk_box(0ULL))),
+        LK_BI_DEFAULT), r106_c(rt, nK)) != LK_DEFEQ_FALSE) {
+    return 537ULL;
+  }
+  lk_inc(s0);
+  if (r106_deq(rt, pool, ctx, lk_expr_mk_lam(rt, lk_name_anon(), s0, r106_c(rt, nK),
+        LK_BI_DEFAULT), r106_c(rt, nK)) != LK_DEFEQ_FALSE) {
+    return 538ULL;
+  }
+
+  /* F. Proof irrelevance ONLY for proofs of `Prop`s (never for `Sort 1` inhabitants) */
+  if (r106_deq(rt, pool, ctx, r106_c(rt, nP1), r106_c(rt, nP2)) != LK_DEFEQ_TRUE) {
+    return 540ULL;
+  }
+  if (r106_deq(rt, pool, ctx, r106_c(rt, nQ1), r106_c(rt, nQ2)) != LK_DEFEQ_FALSE ||
+      lk_whnf_ctx_last_err(ctx) != LK_WHNF_ERR_OK) {
+    return 541ULL;
+  }
+  if (r106_deq(rt, pool, ctx, r106_c(rt, nR1), r106_c(rt, nR2)) != LK_DEFEQ_TRUE) {
+    return 542ULL;
+  }
+  if (r106_deq(rt, pool, ctx, r106_c(rt, nU1), r106_c(rt, nU2)) != LK_DEFEQ_FALSE) {
+    return 543ULL;
+  }
+
+  /* G. Env mutation (`set_const`/`erase`/`add_const`) & `proof_irrel_ok` invalidate the
+     pointer-keyed WHNF / DefEq caches (same `cvE` / `cP*` pointers would hit stale entries) */
+  u64 cvE = r106_c(rt, nCv);
+  u64 l11 = r106_lit(rt, 11ULL);
+  lk_inc(cvE);
+  if (r106_whnf_is(rt, pool, ctx, cvE, r106_lit(rt, 11ULL)) != 1u ||
+      ctx->whnf_cache.len == 0ULL) {
+    return 550ULL;
+  }
+  if (lk_is_def_eq_core(rt, pool, ctx, cvE, l11) != LK_DEFEQ_TRUE ||
+      ctx->defeq_cache.len == 0ULL) {
+    return 551ULL;
+  }
+  u64 ver0 = env->version;
+  lk_inc(s0);
+  u64 cv2Ci = r106_defn(rt, nCv, s0, r106_lit(rt, 22ULL));
+  u32 sc = lk_env_set_const(rt, pool, env, cv2Ci);
+  (void)lk_dec(rt, cv2Ci);
+  if (sc != LK_ENV_OK || env->version == ver0) {
+    return 552ULL;
+  }
+  lk_inc(cvE);
+  if (r106_whnf_is(rt, pool, ctx, cvE, r106_lit(rt, 22ULL)) != 1u) {
+    return 553ULL;
+  }
+  if (lk_is_def_eq_core(rt, pool, ctx, cvE, l11) != LK_DEFEQ_FALSE) {
+    return 554ULL;
+  }
+  lk_inc(cvE);
+  if (r106_deq(rt, pool, ctx, cvE, r106_lit(rt, 22ULL)) != LK_DEFEQ_TRUE) {
+    return 555ULL;
+  }
+  if (lk_env_erase(rt, pool, env, nCv) != 1u) {
+    return 556ULL;
+  }
+  lk_inc(cvE);
+  if (r106_whnf_is(rt, pool, ctx, cvE, r106_c(rt, nCv)) != 1u) {
+    return 557ULL;
+  }
+  lk_inc(s0);
+  lk_inc(cvE);
+  if (r106_add(rt, pool, env, r106_defn(rt, nCv, s0, r106_lit(rt, 33ULL))) != LK_ENV_OK ||
+      r106_whnf_is(rt, pool, ctx, cvE, r106_lit(rt, 33ULL)) != 1u) {
+    return 558ULL;
+  }
+  u64 cP1 = r106_c(rt, nP1);
+  u64 cP2 = r106_c(rt, nP2);
+  if (lk_is_def_eq_core(rt, pool, ctx, cP1, cP2) != LK_DEFEQ_TRUE) {
+    return 559ULL;
+  }
+  ctx->proof_irrel_ok = 0u;
+  if (lk_is_def_eq_core(rt, pool, ctx, cP1, cP2) != LK_DEFEQ_FALSE) {
+    return 560ULL;
+  }
+  ctx->proof_irrel_ok = 1u;
+  if (lk_is_def_eq_core(rt, pool, ctx, cP1, cP2) != LK_DEFEQ_TRUE) {
+    return 561ULL;
+  }
+
+  lk_whnf_ctx_destroy(rt, ctx);
+  lk_env_destroy(rt, env);
+  (void)lk_dec(rt, cP2); (void)lk_dec(rt, cP1); (void)lk_dec(rt, l11); (void)lk_dec(rt, cvE);
+  (void)lk_dec(rt, nU2); (void)lk_dec(rt, nU1); (void)lk_dec(rt, nR2); (void)lk_dec(rt, nR1);
+  (void)lk_dec(rt, nQ2); (void)lk_dec(rt, nQ1); (void)lk_dec(rt, nP2); (void)lk_dec(rt, nP1);
+  (void)lk_dec(rt, nFs); (void)lk_dec(rt, nFp); (void)lk_dec(rt, nTy); (void)lk_dec(rt, nPp);
+  (void)lk_dec(rt, nCv); (void)lk_dec(rt, nMp); (void)lk_dec(rt, nKd); (void)lk_dec(rt, nK);
+  (void)lk_dec(rt, nPrMk); (void)lk_dec(rt, nPr);
+  (void)lk_dec(rt, s1); (void)lk_dec(rt, s0);
+  if (rt->live_objs != 0ULL) {
+    return 590ULL;
+  }
+  lk_rt_destroy(rt);
+  return 0ULL;
+}
+"
+
 private def lk2cTestMod : LeanQbe.T.Module :=
-  { fns := lkEnvFullMod.fns ++ lk2cDrvDeclEnv_fns ++ lk2cDrvWhnf_fns
+  { fns := lkEnvFullMod.fns ++ lk2cDrvDeclEnv_fns ++ lk2cDrvWhnf_fns ++ lk2cDrvR106_fns
     externs := []
     exits := [] }
 
@@ -1248,7 +1681,8 @@ private def lk2cTestEntryNames : List Sym :=
   [ "lk2c_test_decl_all8"
   , "lk2c_test_env_twozone"
   , "lk2c_test_whnf_betadeltazeta"
-  , "lk2c_test_is_def_eq" ]
+  , "lk2c_test_is_def_eq"
+  , "lk2c_test_r106_regress" ]
 
 -- 5.1 `PrintC` C99 + `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined`
 private def lk2cC0AsanDriver : String :=
@@ -1274,6 +1708,8 @@ private def lk2cC0AsanDriver : String :=
   "  CHECK(lk2c_test_whnf_betadeltazeta(base, len));\n" ++
   "  memset(arena_words, 0, sizeof(arena_words));\n" ++
   "  CHECK(lk2c_test_is_def_eq(base, len));\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  CHECK(lk2c_test_r106_regress(base, len));\n" ++
   "  printf(\"LK2C_C0_ASAN_UBSAN_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
@@ -1343,7 +1779,8 @@ private def lk2cLiveLeanOracleDriver : String :=
   "extern lean_object *lean_expr_mk_let(lean_object *n, lean_object *t,\n" ++
   "                                     lean_object *v, lean_object *b, uint8_t nd);\n" ++
   "extern lean_object *lean_expr_mk_mdata(lean_object *md, lean_object *e);\n" ++
-  "extern uint8_t lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b);\n\n" ++
+  "extern uint8_t lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b);\n" ++
+  "extern lean_object *lean_expr_mk_lit(lean_object *l);\n\n" ++
   "static uint64_t live_arena[65536];\n\n" ++
   "static uint64_t p2u(lean_object *o) { return (uint64_t)(uintptr_t)o; }\n" ++
   "static lean_object *u2p(uint64_t u) { return (lean_object *)(uintptr_t)u; }\n\n" ++
@@ -1486,6 +1923,35 @@ private def lk2cLiveLeanOracleDriver : String :=
   "  lean_mark_persistent(eDelta);\n" ++
   "  uint64_t kwD = lk_whnf(rt, pool, ctx, p2u(eDelta));\n" ++
   "  if (kwD == 0ULL || lean_expr_eqv(u2p(kwD), s0) != 1) return 57;\n" ++
+  "  /* 5. R106 P1-1: Nat.add / Nat.succ lits reduce, Nat.succ.{0} (us != []) stays stuck */\n" ++
+  "  lean_object *nNat = lean_name_mk_string(lean_box(0), lean_mk_string(\"Nat\"));\n" ++
+  "  lean_inc(nNat);\n" ++
+  "  lean_object *nSucc = lean_name_mk_string(nNat, lean_mk_string(\"succ\"));\n" ++
+  "  lean_object *nAdd = lean_name_mk_string(nNat, lean_mk_string(\"add\"));\n" ++
+  "  lean_object *l41 = lean_alloc_ctor(0, 1, 0);\n" ++
+  "  lean_ctor_set(l41, 0, lean_box(41));\n" ++
+  "  lean_object *e41 = lean_expr_mk_lit(l41);\n" ++
+  "  lean_object *us0 = lean_alloc_ctor(1, 2, 0);\n" ++
+  "  lean_ctor_set(us0, 0, lean_box(0)); lean_ctor_set(us0, 1, lean_box(0));\n" ++
+  "  lean_inc(nSucc); lean_inc(e41); lean_inc(e41); lean_inc(e41);\n" ++
+  "  lean_object *nat5[3];\n" ++
+  "  nat5[0] = lean_expr_mk_app(lean_expr_mk_const(nSucc, us0), e41);\n" ++
+  "  nat5[1] = lean_expr_mk_app(lean_expr_mk_app(lean_expr_mk_const(nAdd, lean_box(0)), e41),\n" ++
+  "                             e41);\n" ++
+  "  nat5[2] = lean_expr_mk_app(lean_expr_mk_const(nSucc, lean_box(0)), e41);\n" ++
+  "  for (int i = 0; i < 3; i++) {\n" ++
+  "    lean_mark_persistent(nat5[i]);\n" ++
+  "    lean_object *nr = lean_kernel_whnf(lean_env, lctx, nat5[i]);\n" ++
+  "    if (lean_obj_tag(nr) != 1) return 60 + i;\n" ++
+  "    lean_object *nw = lean_ctor_get(nr, 0);\n" ++
+  "    lean_mark_persistent(nw);\n" ++
+  "    uint64_t kn = lk_whnf(rt, pool, ctx, p2u(nat5[i]));\n" ++
+  "    if (kn == 0ULL || lean_expr_eqv(u2p(kn), nw) != 1) {\n" ++
+  "      fprintf(stderr, \"DIFF R106 Nat whnf %d vs live lean_kernel_whnf\\n\", i);\n" ++
+  "      return 63 + i;\n" ++
+  "    }\n" ++
+  "    (void)lk_dec(rt, kn);\n" ++
+  "  }\n" ++
   "  (void)lk_dec(rt, kwD);\n" ++
   "  (void)lk_dec(rt, kw);\n" ++
   "  (void)lk_dec(rt, lkIdCi);\n" ++

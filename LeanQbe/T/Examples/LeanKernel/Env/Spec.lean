@@ -603,9 +603,26 @@ inductive LkWhnfRel (env : LkEnv) : LkExpr → LkExpr → Prop where
   | u :: us, v :: vs => lkLevelEquiv u v && lkLevelListEquiv us vs
   | _, _ => false
 
+/-- `∀`-telescope peeling matching `lk_known_proof_type`'s `is_prop` guard: after βδιζ-WHNF
+instantiating one `∀` binder per argument, the remaining type WHNFs to `Sort 0`. -/
+inductive LkPiPeelsToProp (env : LkEnv) : LkExpr → List LkExpr → Prop where
+  | done {ty : LkExpr} : LkWhnfRel env ty (.sort .zero) → LkPiPeelsToProp env ty []
+  | step {ty d b : LkExpr} {n : LkName} {bi : LkBinderInfo} {a : LkExpr} {as : List LkExpr} :
+      LkWhnfRel env ty (.forallE n d b bi) →
+      LkPiPeelsToProp env (b.instantiatePure 0 [a] false) as →
+      LkPiPeelsToProp env ty (a :: as)
+
+/-- Upstream `is_prop(T)` (`whnf(infer_type(T)) == Sort 0`) restricted to constant-headed `T`
+(the only shape `lk_known_proof_type` accepts; every other shape is conservatively non-`Prop`). -/
+@[expose] def LkTypeIsProp (env : LkEnv) (T : LkExpr) : Prop :=
+  ∃ (c : LkName) (us : List LkLevel) (args : List LkExpr) (ci : LkConstInfo),
+    lkAppSpine T = (.const c us, args) ∧ env.find? c = some ci ∧
+    ci.levelParams.length = us.length ∧
+    LkPiPeelsToProp env (ci.type.instantiateLParamsPure ci.levelParams us) args
+
 /-- Pure definitional-equality relation matching `lk_is_def_eq_core` (βδιζ WHNF, `eqv`,
-`Sort`/`Const`/`App`/`Lam`/`ForallE` congruence, `Nat`/`String` literal conversion, and
-`thmInfo` proof-irrelevance). -/
+`Sort`/`Const`/`App`/`Lam`/`ForallE`/`Proj` congruence, λ-η, `Nat`/`String` literal conversion,
+and `Prop`-guarded `thmInfo` proof-irrelevance). -/
 inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
   | refl (e : LkExpr) : LkDefEqRel env e e
   | symm {a b : LkExpr} : LkDefEqRel env a b → LkDefEqRel env b a
@@ -626,10 +643,16 @@ inductive LkDefEqRel (env : LkEnv) : LkExpr → LkExpr → Prop where
       LkDefEqRel env (.forallE n1 t1 b1 bi1) (.forallE n2 t2 b2 bi2)
   | natLit (n : Nat) : LkDefEqRel env (.lit (.natVal n)) (lkNatLitToCtorPure n)
   | strLit (bs : List UInt8) : LkDefEqRel env (.lit (.strVal bs)) (lkStrLitToCtorPure bs)
+  | proj {s1 s2 : LkName} {idx : Nat} {e1 e2 : LkExpr} :
+      LkDefEqRel env e1 e2 → LkDefEqRel env (.proj s1 idx e1) (.proj s2 idx e2)
+  | eta {n : LkName} {ty f : LkExpr} {bi : LkBinderInfo} :
+      f.structLooseBVarRange = 0 → LkDefEqRel env (.lam n ty (.app f (.bvar 0)) bi) f
   | proofIrrel {n1 n2 : LkName} {us1 us2 : List LkLevel} {tv1 tv2 : LkTheoremVal} :
       env.findThm? n1 = some tv1 → env.findThm? n2 = some tv2 →
       tv1.toConstantVal.levelParams.length = us1.length →
       tv2.toConstantVal.levelParams.length = us2.length →
+      LkTypeIsProp env
+        (tv1.toConstantVal.type.instantiateLParamsPure tv1.toConstantVal.levelParams us1) →
       LkDefEqRel env
         (tv1.toConstantVal.type.instantiateLParamsPure tv1.toConstantVal.levelParams us1)
         (tv2.toConstantVal.type.instantiateLParamsPure tv2.toConstantVal.levelParams us2) →
@@ -785,7 +808,7 @@ structure LkEnvEntryVal where
   | [] => emp
   | e :: es => e.atPtr base ⋆ lkEnvEntriesMem (base + 32#64) es
 
-/-- Spatial layout of `LkEnv` (`40` B). -/
+/-- Spatial layout of the first `40` B of `LkEnv` (`48` B; `version` cell at `+40`). -/
 @[expose] def lkEnvStructMem (p : BitVec 64) (entries cap len tomb : BitVec 64)
     (quotInit trustLevel : BitVec 32) : Mem 64 → Prop :=
   cell64 p entries ⋆ cell64 (p + 8#64) cap ⋆ cell64 (p + 16#64) len ⋆
@@ -825,7 +848,7 @@ structure LkWhnfEntryVal where
 
 /-- Spatial layout of `LkWhnfCtx` (`80` B). -/
 @[expose] def lkWhnfCtxMem (p envPtr wcEnt wcCap wcLen dcEnt dcCap dcLen fuel : BitVec 64)
-    (lastErr useCache proofIrrel pad : BitVec 32) : Mem 64 → Prop :=
+    (lastErr useCache proofIrrel stamp : BitVec 32) : Mem 64 → Prop :=
   cell64 p envPtr ⋆
   lkWhnfCacheMem (p + 8#64) wcEnt wcCap wcLen ⋆
   lkPtrPairSetMem (p + 32#64) dcEnt dcCap dcLen ⋆
@@ -833,7 +856,7 @@ structure LkWhnfEntryVal where
   cell (t := i32) (p + 64#64) lastErr ⋆
   cell (t := i32) (p + 68#64) useCache ⋆
   cell (t := i32) (p + 72#64) proofIrrel ⋆
-  cell (t := i32) (p + 76#64) pad
+  cell (t := i32) (p + 76#64) stamp
 
 /-- Pure linear-probe lookup matching `lk_whnf_cache_lookup` on a table of size `cap`. -/
 @[expose] def lkWhnfProbeLookup (slots : List LkWhnfEntryVal) (mask : Nat)
@@ -1043,9 +1066,10 @@ every used entry maps a **ground** expression (`lkExprIsGround e = true`) to a v
 
 @[expose] def lkEnvInitSpec : Spec [i64, i32] [] :=
   fun (env, trust, ()) m Q _ =>
-    ∃ (R : Mem 64 → Prop),
-      (region env 40 ⋆ R) m ∧
-      ∀ m', (lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 trust ⋆ R) m' → Q () m'
+    ∃ (v0 : BitVec 64) (R : Mem 64 → Prop),
+      (region env 40 ⋆ cell64 (env + 40#64) v0 ⋆ R) m ∧
+      ∀ m', (lkEnvStructMem env 0#64 0#64 0#64 0#64 0#32 trust ⋆
+        cell64 (env + 40#64) 0#64 ⋆ R) m' → Q () m'
 
 @[expose] def lkEnvLenSpec : Spec [i64] [i64] :=
   fun (env, ()) m Q _ =>
