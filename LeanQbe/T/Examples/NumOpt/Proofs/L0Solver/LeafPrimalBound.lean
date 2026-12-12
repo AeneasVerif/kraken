@@ -789,6 +789,150 @@ public theorem leaf_primal_fit_row_step {P : UnifiedProb} {lam0 : RVec P.p}
   · rw [hStepSplit]; grind
   · rw [hStepSplit, hcast]; grind
 
+set_option maxHeartbeats 400000 in
+/-- Tight quadratic-term bound for `q_hi = ivNextUp(0.5 * ivNextUp(rho_j * ivNextUp(bj^2)))`. -/
+private theorem leaf_primal_quad_coord_tight {P : UnifiedProb} {lam0 : RVec P.p}
+    {loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
+    (hL0 : L0ValidProb P lam0)
+    {β : RVec P.p} (j : Fin P.p)
+    {bjW rhoW rB2 rRb2 rQ : BitVec 64}
+    (hbjF : f64IsFinite bjW = true) (hbjEq : f64ValRat bjW = β j)
+    (hrhoF : f64IsFinite rhoW = true) (hrhoEq : f64ValRat rhoW = P.rho j)
+    (hB2 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d bjW)
+      (unpackFloat .d bjW)) rB2)
+    (hRb2 : floatResultRel .d (UnpackedFloat.mul .binary64 (unpackFloat .d rhoW)
+      (unpackFloat .d (ivNextUp rB2))) rRb2)
+    (hQ : floatResultRel .d (UnpackedFloat.mul .binary64
+      (unpackFloat .d 0x3FE0000000000000#64) (unpackFloat .d (ivNextUp rRb2))) rQ)
+    (hβabsJ : (β j).abs ≤ R.M_β)
+    (hCoordLeJ : P.penCoord j (β j) + (if β j = 0 then 0 else lam0 j) ≤
+      l0LeafCoordPenMax R M_lam0) :
+    let M_pen1 := l0LeafCoordPenMax R M_lam0
+    f64IsFinite (ivNextUp rQ) = true ∧
+    0 ≤ f64ValRat (ivNextUp rQ) ∧
+    (P.rho j / 2) * ratSq (β j) ≤ f64ValRat (ivNextUp rQ) ∧
+    f64ValRat (ivNextUp rQ) ≤
+      (P.rho j / 2) * ratSq (β j) + 16 * u64 * M_pen1 + (3 * R.M_ρ + 7) * eta64 := by
+  intro M_pen1
+  have hMβb := R.hNoOverflow.2.2.1
+  have hMρb := R.hNoOverflow.2.2.2.2.1
+  have hbjSqNN : 0 ≤ β j * β j := ratSq_nonneg (β j)
+  have hbjSqLe : ratSq (β j) ≤ ratSq R.M_β := by
+    rw [show ratSq (β j) = ratSq (β j).abs by unfold ratSq; rw [rat_abs_eq]; split <;> grind]
+    exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) hβabsJ hβabsJ
+  have hb2Bd : (f64ValRat bjW * f64ValRat bjW).abs ≤ pow2Z 400 := by
+    rw [hbjEq, rat_abs_eq, ite_eq_left hbjSqNN]
+    exact Rat.le_trans hbjSqLe (pow2Z_mul_le R.hMβ R.hMβ hMβb hMβb (c := 400) (by omega))
+  have ⟨hb2F, hb2Lo, hb2Hi⟩ :=
+    ivNextUp_fmul_tight hbjF hbjF hB2 (Rat.le_trans hb2Bd (pow2Z_le_of_le (by omega)))
+  rw [hbjEq] at hb2Lo hb2Hi
+  rw [rat_abs_eq, ite_eq_left hbjSqNN] at hb2Hi
+  have hb2NN : 0 ≤ f64ValRat (ivNextUp rB2) := Rat.le_trans (ratSq_nonneg (β j)) hb2Lo
+  have h4uLe14 : 4 * u64 ≤ 1 / 16 := by
+    rw [four_u64_eq, ← pow2Z_neg4_eq]; exact pow2Z_le_of_le (by omega)
+  have hb2Le401 : f64ValRat (ivNextUp rB2) ≤ pow2Z 401 := by
+    have h1 : f64ValRat (ivNextUp rB2) ≤ (1 + 4 * u64) * pow2Z 400 + 4 * eta64 := by
+      have hm := Rat.mul_le_mul_of_nonneg_left
+        (Rat.le_trans hbjSqLe (pow2Z_mul_le R.hMβ R.hMβ hMβb hMβb (c := 400) (by omega)))
+        (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
+      unfold ratSq at hm; grind
+    have h2 : 4 * eta64 ≤ (1 / 2) * pow2Z 400 := by
+      rw [four_eta64_eq]
+      have ha := pow2Z_le_of_le (show (-1073 : Int) ≤ 399 by omega)
+      have hb : pow2Z 400 = 2 * pow2Z 399 := by rw [← pow2Z_add_one]; rfl
+      rw [hb]; grind
+    have h401 : pow2Z 401 = 2 * pow2Z 400 := by rw [← pow2Z_add_one]; rfl
+    have h4u400 := Rat.mul_le_mul_of_nonneg_right h4uLe14 (Rat.le_of_lt (pow2Z_pos 400))
+    have := pow2Z_pos 400; rw [h401]; grind
+  have hrb2NN : 0 ≤ f64ValRat rhoW * f64ValRat (ivNextUp rB2) :=
+    Rat.mul_nonneg (hrhoEq ▸ P.hrho j) hb2NN
+  have hrb2Bd : (f64ValRat rhoW * f64ValRat (ivNextUp rB2)).abs ≤ pow2Z 601 := by
+    rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq]
+    exact pow2Z_mul_le (P.hrho j) hb2NN (Rat.le_trans (R.hrhoHi j) hMρb) hb2Le401
+      (c := 601) (by omega)
+  have ⟨hrb2F, hrb2Lo, hrb2Hi⟩ :=
+    ivNextUp_fmul_tight hrhoF hb2F hRb2 (Rat.le_trans hrb2Bd (pow2Z_le_of_le (by omega)))
+  rw [hrhoEq] at hrb2Lo
+  rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq] at hrb2Hi
+  have hrb2NN' : 0 ≤ f64ValRat (ivNextUp rRb2) := Rat.le_trans (hrhoEq ▸ hrb2NN) hrb2Lo
+  have hrb2Le602 : f64ValRat (ivNextUp rRb2) ≤ pow2Z 602 := by
+    have h1 : f64ValRat (ivNextUp rRb2) ≤ (1 + 4 * u64) * pow2Z 601 + 4 * eta64 := by
+      have hm := Rat.mul_le_mul_of_nonneg_left
+        (by rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq] at hrb2Bd; exact hrb2Bd)
+        (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
+      grind
+    have h2 : 4 * eta64 ≤ (1 / 2) * pow2Z 601 := by
+      rw [four_eta64_eq]
+      have ha := pow2Z_le_of_le (show (-1073 : Int) ≤ 600 by omega)
+      have hb : pow2Z 601 = 2 * pow2Z 600 := by rw [← pow2Z_add_one]; rfl
+      rw [hb]; grind
+    have h602 : pow2Z 602 = 2 * pow2Z 601 := by rw [← pow2Z_add_one]; rfl
+    have h4u601 := Rat.mul_le_mul_of_nonneg_right h4uLe14 (Rat.le_of_lt (pow2Z_pos 601))
+    have := pow2Z_pos 601; rw [h602]; grind
+  have hqNN : 0 ≤ f64ValRat 0x3FE0000000000000#64 * f64ValRat (ivNextUp rRb2) := by
+    rw [f64ValRat_half]; grind
+  have hqBd : (f64ValRat 0x3FE0000000000000#64 * f64ValRat (ivNextUp rRb2)).abs ≤ pow2Z 602 := by
+    rw [rat_abs_eq, ite_eq_left hqNN, f64ValRat_half]
+    have := pow2Z_pos 602; grind
+  have ⟨hqF, hqLo, hqHi⟩ :=
+    ivNextUp_fmul_tight f64IsFinite_half hrb2F hQ (Rat.le_trans hqBd (pow2Z_le_of_le (by omega)))
+  rw [f64ValRat_half] at hqLo
+  rw [rat_abs_eq, ite_eq_left hqNN, f64ValRat_half] at hqHi
+  have hqExactLe : (P.rho j / 2) * ratSq (β j) ≤ f64ValRat (ivNextUp rQ) := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left hb2Lo (P.hrho j)
+    unfold ratSq at *; grind
+  have hqTight : f64ValRat (ivNextUp rQ) ≤
+      (P.rho j / 2) * ratSq (β j) + 16 * u64 * M_pen1 + (3 * R.M_ρ + 7) * eta64 := by
+    have hρb2Le : P.rho j * ratSq (β j) ≤ 2 * M_pen1 := by
+      have hlamNNj : 0 ≤ P.lamPos j ∧ 0 ≤ P.lamNeg j := R.hlamNN j
+      have hl1 : 0 ≤ P.lamPos j * ratPosPart (β j) + P.lamNeg j * ratNegPart (β j) := by
+        have := Rat.mul_nonneg hlamNNj.1
+          (by unfold ratPosPart; split <;> grind : 0 ≤ ratPosPart (β j))
+        have := Rat.mul_nonneg hlamNNj.2
+          (by unfold ratNegPart; split <;> grind : 0 ≤ ratNegPart (β j))
+        grind
+      have hl0NN : 0 ≤ lam0 j := (hL0.2.2.2 j).2.2
+      unfold UnifiedProb.penCoord at hCoordLeJ; split at hCoordLeJ <;> grind
+    have h1 := Rat.mul_le_mul_of_nonneg_left hb2Hi (P.hrho j)
+    have h2 : P.rho j * f64ValRat (ivNextUp rB2) ≤
+        P.rho j * ratSq (β j) + 4 * u64 * (P.rho j * ratSq (β j)) + 4 * R.M_ρ * eta64 := by
+      have hrhoHij : P.rho j ≤ R.M_ρ := R.hrhoHi j
+      have hr := Rat.mul_le_mul_of_nonneg_right hrhoHij
+        (by have := eta64_pos; grind : 0 ≤ 4 * eta64)
+      unfold ratSq; grind
+    have h3 : 4 * u64 * (P.rho j * f64ValRat (ivNextUp rB2)) ≤
+        5 * u64 * (P.rho j * ratSq (β j)) + R.M_ρ * eta64 := by
+      have hm := Rat.mul_le_mul_of_nonneg_left h2 (by have := u64_pos; grind : 0 ≤ 4 * u64)
+      have hρbNN := Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j))
+      have huρbNN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hρbNN
+      have hReNN := Rat.mul_nonneg R.hMρ (Rat.le_of_lt eta64_pos)
+      have ha := Rat.mul_le_mul_of_nonneg_right h4uLe14
+        (by grind : 0 ≤ 4 * u64 * (P.rho j * ratSq (β j)))
+      have hb := Rat.mul_le_mul_of_nonneg_right h4uLe14 (by grind : 0 ≤ 4 * R.M_ρ * eta64)
+      grind
+    have hrb2T : f64ValRat (ivNextUp rRb2) ≤
+        P.rho j * ratSq (β j) + 9 * u64 * (P.rho j * ratSq (β j)) + (5 * R.M_ρ + 4) * eta64 := by
+      grind
+    have h4 : 4 * u64 * (1 / 2 * f64ValRat (ivNextUp rRb2)) ≤
+        3 * u64 * (P.rho j * ratSq (β j)) + (1 / 2) * R.M_ρ * eta64 + eta64 := by
+      have hm := Rat.mul_le_mul_of_nonneg_left hrb2T (by have := u64_pos; grind : 0 ≤ 2 * u64)
+      have ha := Rat.mul_le_mul_of_nonneg_right (show 9 * u64 ≤ 1 / 2 by grind)
+        (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 2 * u64)
+          (Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j))))
+      have hb := Rat.mul_le_mul_of_nonneg_right (show 10 * u64 ≤ 1 / 2 by grind)
+        (Rat.mul_nonneg R.hMρ (Rat.le_of_lt eta64_pos))
+      have hc := Rat.mul_le_mul_of_nonneg_right (show 8 * u64 ≤ 1 by grind) (Rat.le_of_lt eta64_pos)
+      grind
+    have h5 := Rat.mul_le_mul_of_nonneg_left hρb2Le (by have := u64_pos; grind : 0 ≤ 8 * u64)
+    have h6 := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ u64)
+      (Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j)))
+    have := eta64_pos; grind
+  rw [f64ValRat_half] at hqNN
+  exact ⟨hqF, Rat.le_trans hqNN hqLo, hqExactLe, hqTight⟩
+
 set_option maxHeartbeats 600000 in
 /-- Pure step for a nonzero coordinate `j` in the penalty loop of
 `bwen_l0_vsolv_leaf_primal_upper`. -/
@@ -934,118 +1078,9 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
     have hm := Rat.mul_le_mul_of_nonneg_left hl1LeM (by have := u64_pos; grind : 0 ≤ 4 * u64)
     rw [hl1Exact] at hl1Hi hm; grind
   -- 2. `b2_hi`, `rb2_hi`, `q_hi`
-  have hbjSqNN : 0 ≤ β j * β j := ratSq_nonneg (β j)
-  have hbjSqLe : ratSq (β j) ≤ ratSq R.M_β := by
-    rw [show ratSq (β j) = ratSq (β j).abs by unfold ratSq; rw [rat_abs_eq]; split <;> grind]
-    exact rat_mul_le_mul (rat_abs_nonneg _) (rat_abs_nonneg _) (hβabs j) (hβabs j)
-  have hb2Bd : (f64ValRat bjW * f64ValRat bjW).abs ≤ pow2Z 400 := by
-    rw [hbjEq, rat_abs_eq, ite_eq_left hbjSqNN]
-    exact Rat.le_trans hbjSqLe (pow2Z_mul_le R.hMβ R.hMβ hMβb hMβb (c := 400) (by omega))
-  have ⟨hb2F, hb2Lo, hb2Hi⟩ :=
-    ivNextUp_fmul_tight hbjF hbjF hB2 (Rat.le_trans hb2Bd (pow2Z_le_of_le (by omega)))
-  rw [hbjEq] at hb2Lo hb2Hi
-  rw [rat_abs_eq, ite_eq_left hbjSqNN] at hb2Hi
-  have hb2NN : 0 ≤ f64ValRat (ivNextUp rB2) := Rat.le_trans (ratSq_nonneg (β j)) hb2Lo
-  have h4uLe14 : 4 * u64 ≤ 1 / 16 := by
-    rw [four_u64_eq, ← pow2Z_neg4_eq]; exact pow2Z_le_of_le (by omega)
-  have hb2Le401 : f64ValRat (ivNextUp rB2) ≤ pow2Z 401 := by
-    have h1 : f64ValRat (ivNextUp rB2) ≤ (1 + 4 * u64) * pow2Z 400 + 4 * eta64 := by
-      have hm := Rat.mul_le_mul_of_nonneg_left
-        (Rat.le_trans hbjSqLe (pow2Z_mul_le R.hMβ R.hMβ hMβb hMβb (c := 400) (by omega)))
-        (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
-      unfold ratSq at hm; grind
-    have h2 : 4 * eta64 ≤ (1 / 2) * pow2Z 400 := by
-      rw [four_eta64_eq]
-      have ha := pow2Z_le_of_le (show (-1073 : Int) ≤ 399 by omega)
-      have hb : pow2Z 400 = 2 * pow2Z 399 := by rw [← pow2Z_add_one]; rfl
-      rw [hb]; grind
-    have h401 : pow2Z 401 = 2 * pow2Z 400 := by rw [← pow2Z_add_one]; rfl
-    have h4u400 := Rat.mul_le_mul_of_nonneg_right h4uLe14 (Rat.le_of_lt (pow2Z_pos 400))
-    have := pow2Z_pos 400; rw [h401]; grind
-  have hrb2NN : 0 ≤ f64ValRat rhoW * f64ValRat (ivNextUp rB2) :=
-    Rat.mul_nonneg (hrhoEq ▸ P.hrho j) hb2NN
-  have hrb2Bd : (f64ValRat rhoW * f64ValRat (ivNextUp rB2)).abs ≤ pow2Z 601 := by
-    rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq]
-    exact pow2Z_mul_le (P.hrho j) hb2NN (Rat.le_trans (R.hrhoHi j) hMρb) hb2Le401
-      (c := 601) (by omega)
-  have ⟨hrb2F, hrb2Lo, hrb2Hi⟩ :=
-    ivNextUp_fmul_tight hrhoF hb2F hRb2 (Rat.le_trans hrb2Bd (pow2Z_le_of_le (by omega)))
-  rw [hrhoEq] at hrb2Lo
-  rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq] at hrb2Hi
-  have hrb2NN' : 0 ≤ f64ValRat (ivNextUp rRb2) := Rat.le_trans (hrhoEq ▸ hrb2NN) hrb2Lo
-  have hrb2Le602 : f64ValRat (ivNextUp rRb2) ≤ pow2Z 602 := by
-    have h1 : f64ValRat (ivNextUp rRb2) ≤ (1 + 4 * u64) * pow2Z 601 + 4 * eta64 := by
-      have hm := Rat.mul_le_mul_of_nonneg_left
-        (by rw [rat_abs_eq, ite_eq_left hrb2NN, hrhoEq] at hrb2Bd; exact hrb2Bd)
-        (by have := u64_pos; grind : 0 ≤ 1 + 4 * u64)
-      grind
-    have h2 : 4 * eta64 ≤ (1 / 2) * pow2Z 601 := by
-      rw [four_eta64_eq]
-      have ha := pow2Z_le_of_le (show (-1073 : Int) ≤ 600 by omega)
-      have hb : pow2Z 601 = 2 * pow2Z 600 := by rw [← pow2Z_add_one]; rfl
-      rw [hb]; grind
-    have h602 : pow2Z 602 = 2 * pow2Z 601 := by rw [← pow2Z_add_one]; rfl
-    have h4u601 := Rat.mul_le_mul_of_nonneg_right h4uLe14 (Rat.le_of_lt (pow2Z_pos 601))
-    have := pow2Z_pos 601; rw [h602]; grind
-  have hqNN : 0 ≤ f64ValRat 0x3FE0000000000000#64 * f64ValRat (ivNextUp rRb2) := by
-    rw [f64ValRat_half]; grind
-  have hqBd : (f64ValRat 0x3FE0000000000000#64 * f64ValRat (ivNextUp rRb2)).abs ≤ pow2Z 602 := by
-    rw [rat_abs_eq, ite_eq_left hqNN, f64ValRat_half]
-    have := pow2Z_pos 602; grind
-  have ⟨hqF, hqLo, hqHi⟩ :=
-    ivNextUp_fmul_tight f64IsFinite_half hrb2F hQ (Rat.le_trans hqBd (pow2Z_le_of_le (by omega)))
-  rw [f64ValRat_half] at hqLo
-  rw [rat_abs_eq, ite_eq_left hqNN, f64ValRat_half] at hqHi
-  have hqExactLe : (P.rho j / 2) * ratSq (β j) ≤ f64ValRat (ivNextUp rQ) := by
-    have h1 := Rat.mul_le_mul_of_nonneg_left hb2Lo (P.hrho j)
-    unfold ratSq at *; grind
-  have hqTight : f64ValRat (ivNextUp rQ) ≤
-      (P.rho j / 2) * ratSq (β j) + 16 * u64 * M_pen1 + (3 * R.M_ρ + 7) * eta64 := by
-    have hρb2Le : P.rho j * ratSq (β j) ≤ 2 * M_pen1 := by
-      have h1 := hCoordLe j
-      have hlamNNj : 0 ≤ P.lamPos j ∧ 0 ≤ P.lamNeg j := R.hlamNN j
-      have hl1 : 0 ≤ P.lamPos j * ratPosPart (β j) + P.lamNeg j * ratNegPart (β j) := by
-        have := Rat.mul_nonneg hlamNNj.1
-          (by unfold ratPosPart; split <;> grind : 0 ≤ ratPosPart (β j))
-        have := Rat.mul_nonneg hlamNNj.2
-          (by unfold ratNegPart; split <;> grind : 0 ≤ ratNegPart (β j))
-        grind
-      have hl0NN : 0 ≤ lam0 j := (hL0.2.2.2 j).2.2
-      unfold UnifiedProb.penCoord at h1; split at h1 <;> grind
-    have h1 := Rat.mul_le_mul_of_nonneg_left hb2Hi (P.hrho j)
-    have h2 : P.rho j * f64ValRat (ivNextUp rB2) ≤
-        P.rho j * ratSq (β j) + 4 * u64 * (P.rho j * ratSq (β j)) + 4 * R.M_ρ * eta64 := by
-      have hrhoHij : P.rho j ≤ R.M_ρ := R.hrhoHi j
-      have hr := Rat.mul_le_mul_of_nonneg_right hrhoHij
-        (by have := eta64_pos; grind : 0 ≤ 4 * eta64)
-      unfold ratSq; grind
-    have h3 : 4 * u64 * (P.rho j * f64ValRat (ivNextUp rB2)) ≤
-        5 * u64 * (P.rho j * ratSq (β j)) + R.M_ρ * eta64 := by
-      have hm := Rat.mul_le_mul_of_nonneg_left h2 (by have := u64_pos; grind : 0 ≤ 4 * u64)
-      have hρbNN := Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j))
-      have huρbNN := Rat.mul_nonneg (Rat.le_of_lt u64_pos) hρbNN
-      have hReNN := Rat.mul_nonneg R.hMρ (Rat.le_of_lt eta64_pos)
-      have ha := Rat.mul_le_mul_of_nonneg_right h4uLe14
-        (by grind : 0 ≤ 4 * u64 * (P.rho j * ratSq (β j)))
-      have hb := Rat.mul_le_mul_of_nonneg_right h4uLe14 (by grind : 0 ≤ 4 * R.M_ρ * eta64)
-      grind
-    have hrb2T : f64ValRat (ivNextUp rRb2) ≤
-        P.rho j * ratSq (β j) + 9 * u64 * (P.rho j * ratSq (β j)) + (5 * R.M_ρ + 4) * eta64 := by
-      grind
-    have h4 : 4 * u64 * (1 / 2 * f64ValRat (ivNextUp rRb2)) ≤
-        3 * u64 * (P.rho j * ratSq (β j)) + (1 / 2) * R.M_ρ * eta64 + eta64 := by
-      have hm := Rat.mul_le_mul_of_nonneg_left hrb2T (by have := u64_pos; grind : 0 ≤ 2 * u64)
-      have ha := Rat.mul_le_mul_of_nonneg_right (show 9 * u64 ≤ 1 / 2 by grind)
-        (Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ 2 * u64)
-          (Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j))))
-      have hb := Rat.mul_le_mul_of_nonneg_right (show 10 * u64 ≤ 1 / 2 by grind)
-        (Rat.mul_nonneg R.hMρ (Rat.le_of_lt eta64_pos))
-      have hc := Rat.mul_le_mul_of_nonneg_right (show 8 * u64 ≤ 1 by grind) (Rat.le_of_lt eta64_pos)
-      grind
-    have h5 := Rat.mul_le_mul_of_nonneg_left hρb2Le (by have := u64_pos; grind : 0 ≤ 8 * u64)
-    have h6 := Rat.mul_nonneg (by have := u64_pos; grind : 0 ≤ u64)
-      (Rat.mul_nonneg (P.hrho j) (ratSq_nonneg (β j)))
-    have := eta64_pos; grind
+  have ⟨hqF, hqValNN, hqExactLe, hqTight⟩ :=
+    leaf_primal_quad_coord_tight hL0 j hbjF hbjEq hrhoF hrhoEq hB2 hRb2 hQ
+      (hβabs j) (hCoordLe j).2
   -- 3. Bound the 3 additions (`pen1`, `pen2`, `pen3`) against `S_cap`
   let pM := (P.p : Rat) * M_pen1
   have hpMNN : 0 ≤ pM := Rat.mul_nonneg Rat.natCast_nonneg hMpen1NN
@@ -1173,8 +1208,6 @@ public theorem leaf_primal_pen_coord_step {P : UnifiedProb} {lam0 : RVec P.p}
       finSum_nonneg fun q => by split; exact (hCoordLe q).1; exact Rat.le_refl
     grind
   have hl1ValNN : 0 ≤ f64ValRat (ivNextUp rL1) := Rat.le_trans hl1NN hl1Lo
-  have hqValNN : 0 ≤ f64ValRat (ivNextUp rQ) := by
-    rw [f64ValRat_half] at hqNN; exact Rat.le_trans hqNN hqLo
   have hl0ValNN : 0 ≤ f64ValRat lam0W := by rw [hl0Eq]; exact (hL0.2.2.2 j).2.2
   have h1056 : pow2Z (-1056) + 20 * eta64 ≤ pow2Z (-1055) := by
     have h20 : 20 * eta64 ≤ pow2Z (-1056) := by

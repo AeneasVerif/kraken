@@ -333,7 +333,8 @@ public theorem l0_bnb_empty_cfg_impossible (probSb : SizedBytes) :
 public theorem l0_bnb_hostile_neg_lam0_impossible (probSb : SizedBytes) :
     ¬ BwenL0GlobalOptCertified probSb demoL0HostileNegLam0CfgSb := by
   intro h
-  obtain ⟨_, _, cws, _, _, P, lam0, _, _, _, hcws, _, _, _, hl0val, hcwsLen, _, _, _, hlam0Eq, _⟩ := h
+  obtain ⟨_, _, cws, _, _, P, lam0, _, _, _, hcws, _, _, _, hl0val, hcwsLen, _, _, _, hlam0Eq,
+    _⟩ := h
   have hlen := congrArg List.length hcws
   rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
   have hclen : cws.length = 13 := by
