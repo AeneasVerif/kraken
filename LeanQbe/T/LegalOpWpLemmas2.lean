@@ -9,8 +9,6 @@ import LeanQbe.T.StepSimp
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 section LegalWp
@@ -297,7 +295,7 @@ private theorem legalOp_declassify_wp (target : LegalTarget)
       TRel (fun u x lv => valsTup lv = encodeVal target u x) r lr →
       P r → wp Γ Q X (k lr) m) :
     wp Γ Q X (legalOp target (Op.mk (.declassify t) args₂) k) m := by
-  rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
   dsimp only [Op.wp, vals] at hw
   rw [OpCode.wp_declassify, ← lift1_id t a₁.val] at hw
   dsimp only [legalOp]
@@ -325,7 +323,7 @@ private theorem legalOp_declassify_wp (target : LegalTarget)
     exact opWp_lift1_of_treeRel1 id id (fun _ a q => q a)
       (fun _ _ _ h => h) (fun _ _ _ _ hpq h => hpq _ h) u x p htr
 
-theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
     {ts : List Ty} {op₁ : Op Val ts} {op₂ : Op (LVar target Val) ts}
@@ -340,16 +338,16 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
   if hpart : isLegalOpPart2 op₁.code = true then
     exact legalOp_wp_part2 target hv hG hop hsupp hpart hw hk
   else
-  rcases hop with ⟨code, hargs⟩; dsimp only at hsupp hw hpart
+  rcases hop with @⟨_, _, code, args₁, args₂, hargs⟩; dsimp only at hsupp hw hpart
   cases code with
   | copy t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [legalOp]
     exact hk _ _ (TRel.cons (valsTup_legalArg target hG ha) TRel.nil) hw
   | declassify t => exact legalOp_declassify_wp target hG t hargs hsupp hw hk
   | add t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_intBin_wp target hG OpCode.add (fun {n} x1 x2 => x1 + x2) (fun x1 x2 => x1 ^^ x2)
       (fun u x y p => OpCode.wp_add u (x, y, ()) p) (fun _ => rfl)
@@ -358,11 +356,11 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         rw [wp_let, op2_wp_eq, OpCode.wp_xor, ha', hb']; exact hpre _ rfl)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.add (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_add]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_add]; exact hpre))
       hsupp ha hb hw hk
   | sub t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_intBin_wp target hG OpCode.sub (fun {n} x1 x2 => x1 - x2) (fun x1 x2 => x1 ^^ x2)
       (fun u x y p => OpCode.wp_sub u (x, y, ()) p) (fun _ => rfl)
@@ -371,11 +369,11 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         rw [wp_let, op2_wp_eq, OpCode.wp_xor, ha', hb']; exact hpre _ rfl)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.sub (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_sub]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_sub]; exact hpre))
       hsupp ha hb hw hk
   | mul t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_intBin_wp target hG OpCode.mul (fun {n} x1 x2 => x1 * x2) (fun x1 x2 => x1 && x2)
       (fun u x y p => OpCode.wp_mul u (x, y, ()) p) (fun _ => rfl)
@@ -384,10 +382,10 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         rw [wp_let, op2_wp_eq, OpCode.wp_and, ha', hb']; exact hpre _ rfl)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.mul (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_mul]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_mul]; exact hpre))
       hsupp ha hb hw hk
   | neg t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_neg] at hw
     dsimp only [legalOp]
@@ -417,42 +415,42 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       · simp only [beq_iff_eq, hn0, ↓reduceIte]
         rw [wp_let, op1_wp_eq, OpCode.wp_neg]; dsimp only
         refine emitMaskToN_wp hs.2.1 rfl fun r hr => ?_
-        simp only [Arg.val_var, lift1] at hr
+        dsimp only [Arg.val_var, lift1] at hr
         apply hpre r
         rw [hr, hx', opWp_setWidth_neg hs.2.1 x]
     · intro fmt _ x' x cont m' hx' hpre
       exact legalFloatBits1_wp (fun w => .neg (.bits w)) fmt (fun a => -a)
-        (fun a post => by simp [OpCode.wp_neg, lift1]) x' x hx' hpre
+        (fun a post => by rw [OpCode.wp_neg]; exact Iff.rfl) x' x hx' hpre
     · intro u _ _ _ x p htr
       rw [OpCode.wp_neg]
       exact opWp_lift1_of_treeRel1 (fun {n} x => -x) id (fun _ a q => q (-a))
         (fun _ _ _ h => h) (fun _ _ _ _ hpq h => hpq _ h) u x p htr
   | and t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_bitwiseBin_wp target hG OpCode.and (fun {n} x1 x2 => x1 &&& x2)
       (fun x1 x2 => x1 && x2)
       (fun u x y p => OpCode.wp_and u (x, y, ()) p) (fun _ => rfl) (fun _ => trivial) hsupp ha hb hw
         hk
   | or t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_bitwiseBin_wp target hG OpCode.or (fun {n} x1 x2 => x1 ||| x2)
       (fun x1 x2 => x1 || x2)
       (fun u x y p => OpCode.wp_or u (x, y, ()) p) (fun _ => rfl) (fun _ => trivial) hsupp ha hb hw
         hk
   | xor t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_bitwiseBin_wp target hG OpCode.xor (fun {n} x1 x2 => x1 ^^^ x2)
       (fun x1 x2 => x1 ^^ x2)
       (fun u x y p => OpCode.wp_xor u (x, y, ()) p) (fun _ => rfl) (fun _ => trivial) hsupp ha hb hw
         hk
   | not t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_not] at hw
     dsimp only [legalOp]
@@ -495,15 +493,14 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       · simp only [beq_iff_eq, hn0, ↓reduceIte]
         split
         · next hnw =>
-          rw [wp_let, op1_wp_eq, OpCode.wp_not]; dsimp only
-          simp only [lift1]
+          rw [wp_let, op1_wp_eq, OpCode.wp_not]; dsimp only [lift1]
           refine hpre _ ?_
-          simp only [Arg.val_var]
+          dsimp only [Arg.val_var]
           exact op1_setWidth_self (op := fun {k} (x : BitVec k) => ~~~x) hnw hx'
         · next _ =>
           rw [wp_let, op1_wp_eq, OpCode.wp_not]; dsimp only
           refine emitMaskToN_wp hs.2.1 rfl fun r hr => ?_
-          simp only [Arg.val_var, lift1] at hr
+          dsimp only [Arg.val_var, lift1] at hr
           apply hpre r; rw [hr, hx', opWp_not_setWidth hs.2.1 x]
     · intro fmt _ x' x cont m' hx' hpre
       dsimp only
@@ -512,16 +509,16 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       · rw [wp_let, op1_wp_eq, OpCode.wp_bitcast, wp_let, op1_wp_eq, OpCode.wp_not,
           wp_let, op1_wp_eq, OpCode.wp_bitcast]
         apply hpre (Arg.var _)
-        simp only [Arg.val_var, toBits, ofBits, lift1, BitVec.cast_eq]
+        dsimp only [Arg.val_var, toBits, ofBits, lift1]
+        simp only [BitVec.cast_eq]
         rw [hx']
     · intro u _ _ _ x p htr
       rw [OpCode.wp_not]
       exact opWp_lift1_of_treeRel1 (fun {n} x => ~~~x) (fun x => !x) (fun _ a q => q (~~~a))
         (fun _ _ _ h => h) (fun _ _ _ _ hpq h => hpq _ h) u x p htr
   | ternlog t imm =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    have ⟨ha, hb, hc'⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_ternlog] at hw
     dsimp only [legalOp]
@@ -576,7 +573,7 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         split
         · rw [wp_let, op3_wp_eq, OpCode.wp_ternlog]; dsimp only
           refine emitMaskToN_wp hs.2.1 rfl fun r hr => ?_
-          simp only [Arg.val_var, lift3] at hr
+          dsimp only [Arg.val_var, lift3] at hr
           apply hpre r; rw [hr, ha', hb', hc'']
           exact congrArg (BitVec.setWidth _) (opWp_ternaryLogic_setWidth hs.2.1 a b c imm)
         · refine emitTernlogBits_wp a' b' c' imm fun r1 hr1 =>
@@ -593,7 +590,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         split
         · rw [wp_let, op3_wp_eq, OpCode.wp_ternlog, wp_let, op1_wp_eq, OpCode.wp_bitcast]
           apply hpre (Arg.var _)
-          simp only [Arg.val_var, toBits, ofBits, lift3, BitVec.cast_eq]
+          dsimp only [Arg.val_var, toBits, ofBits, lift3]
+          simp only [BitVec.cast_eq]
           rw [ha', hb', hc'']
         · refine emitTernlogBits_wp _ _ _ imm fun br hbr => ?_
           rw [wp_let, op1_wp_eq, OpCode.wp_bitcast]
@@ -605,66 +603,65 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       exact opWp_lift3_of_treeRel3 (fun {n} x y z => ternaryLogic x y z imm)
         (fun x y z => ternaryLogicBool x y z imm) u x y z p htr
   | shl t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_shiftBin_wp target hG OpCode.shl (fun {n} x y => x <<< (y.toNat % n))
       (fun u x y p => OpCode.wp_shl u (x, y, ()) p)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.shl (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_shl]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_shl]; exact hpre))
       (fun _ _ _ _ hsk => by cases hsk)
       (fun u c w s _ hunif x => opWp_shl_uniformShift u c w s hunif x)
       hsupp ha hb hw hk
   | lshr t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_shiftBin_wp target hG OpCode.lshr (fun {n} x y => x >>> (y.toNat % n))
       (fun u x y p => OpCode.wp_lshr u (x, y, ()) p)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.lshr (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_lshr]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_lshr]; exact hpre))
       (fun _ _ _ _ hsk => by cases hsk) (fun _ _ _ _ hsk => by cases hsk)
       hsupp ha hb hw hk
   | ashr t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_shiftBin_wp target hG OpCode.ashr (fun {n} x y => x.sshiftRight (y.toNat % n))
       (fun u x y p => OpCode.wp_ashr u (x, y, ()) p)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.ashr (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_ashr]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_ashr]; exact hpre))
       (fun _ _ _ _ hsk => by cases hsk) (fun _ _ _ _ hsk => by cases hsk)
       hsupp ha hb hw hk
   | rotl t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_shiftBin_wp target hG OpCode.rotl (fun {n} x y => x.rotateLeft (y.toNat % n))
       (fun u x y p => OpCode.wp_rotl u (x, y, ()) p)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.rotl (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_rotl]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_rotl]; exact hpre))
       (fun u c w s _ hunif x => opWp_rotl_uniformShift u c w s hunif x)
       (fun _ _ _ _ hsk => by cases hsk)
       hsupp ha hb hw hk
   | rotr t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [legalOp]
     exact legalOp_shiftBin_wp target hG OpCode.rotr (fun {n} x y => x.rotateRight (y.toNat % n))
       (fun u x y p => OpCode.wp_rotr u (x, y, ()) p)
       (fun n hsn a' b' a b cont m' ha' hb' hpre =>
         legalBitsArith_wp target hsn (OpCode.rotr (Ty.bits n)) trivial a' b' a b ha' hb'
-          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_rotr]; simpa [lift2] using hpre))
+          (by dsimp only [Op.wp, vals]; rw [OpCode.wp_rotr]; exact hpre))
       (fun _ _ _ _ hsk => by cases hsk) (fun _ _ _ _ hsk => by cases hsk)
       hsupp ha hb hw hk
   | fshl n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    have ⟨ha, hb, hc'⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_fshl] at hw
     dsimp only [legalOp]
@@ -702,9 +699,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         simpa [opWp_ofNat_toNat (Nat.lt_trans (Nat.mod_lt _ hn_pos) hn_lt)] using
           opWp_fshl_widened hn_pos hn_lt a₁.val b₁.val c₁.val
   | fshr n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    have ⟨ha, hb, hc'⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_fshr] at hw
     dsimp only [legalOp]
@@ -742,14 +738,14 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         simpa [opWp_ofNat_toNat (Nat.lt_trans (Nat.mod_lt _ hn_pos) hn_lt)] using
           opWp_fshr_widened hn_pos hn_lt a₁.val b₁.val c₁.val
   | bswap t =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_bswap] at hw
     dsimp only [legalOp]
     exact legalBswapTree_wp target hv t hsupp (legalArg target a₂) a₁.val
       (valsTup_legalArg target hG ha) fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw
   | clz n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_clz] at hw
     dsimp only [legalOp]
@@ -775,10 +771,10 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         refine hk _ _ (TRel.cons ?_ TRel.nil) hw
         change (_, ()) = (BitVec.setWidth (target.widenWidth n) a₁.val.clz, ())
         congr 1
-        simp only [Arg.val_var, Arg.val_imm, lift2, haeq]
+        dsimp only [Arg.val_var, Arg.val_imm, lift2]; rw [haeq]
         exact opWp_clz_widened (Nat.pos_of_ne_zero hn0) (Nat.lt_of_le_of_ne hs.2.1 hnw) a₁.val
   | cls n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_cls] at hw
     dsimp only [legalOp]
@@ -810,10 +806,10 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         refine hk _ _ (TRel.cons ?_ TRel.nil) hw
         change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
         congr 1
-        simp only [Arg.val_var, Arg.val_imm, lift2, hsa]
+        dsimp only [Arg.val_var, Arg.val_imm, lift2]; rw [hsa]
         exact opWp_cls_widened hn_pos hn_lt a₁.val
   | rbit n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_rbit] at hw
     dsimp only [legalOp]
@@ -839,13 +835,13 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         refine hk _ _ (TRel.cons ?_ TRel.nil) hw
         change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
         congr 1
-        simp only [Arg.val_var, Arg.val_imm, lift2, haeq]
+        dsimp only [Arg.val_var, Arg.val_imm, lift2]; rw [haeq]
         have hmod := opWp_ofNat_toNat_mod (Nat.sub_lt (Nat.lt_of_lt_of_le (Nat.pos_of_ne_zero hn0)
           hs.2.1) (Nat.pos_of_ne_zero hn0) : target.widenWidth n - n < target.widenWidth n)
         rw [hmod]
         exact opWp_rbit_widened (Nat.pos_of_ne_zero hn0) (Nat.lt_of_le_of_ne hs.2.1 hnw) a₁.val
   | ctz n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_ctz] at hw
     dsimp only [legalOp]
@@ -872,10 +868,10 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         refine hk _ _ (TRel.cons ?_ TRel.nil) hw
         change (_, ()) = (BitVec.setWidth (target.widenWidth n) _, ())
         congr 1
-        simp only [Arg.val_var, Arg.val_imm, lift2, haeq]
+        dsimp only [Arg.val_var, Arg.val_imm, lift2]; rw [haeq]
         exact opWp_ctz_widened (Nat.pos_of_ne_zero hn0) (Nat.lt_of_le_of_ne hs.2.1 hnw) a₁.val
   | popcnt n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_popcnt] at hw
     dsimp only [legalOp]
@@ -894,8 +890,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       change (_, ()) = (BitVec.setWidth (target.widenWidth n) a₁.val.cpop, ())
       congr 1; rw [haeq]; exact opWp_popcnt_widened hs.2.1 a₁.val
   | cmp o t m_ty hm =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩;
-      rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     cases hm
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_cmp] at hw
@@ -906,9 +902,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       (fun res hres => hk (liftCmp (fun {n} => o.evalBits) o.evalBool t a₁.val b₁.val, ())
         (res, ()) (TRel.cons hres TRel.nil) hw)
   | select t =>
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨c₁, a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, a₂, b₂, ⟨⟩⟩
+    have ⟨hc', ha, hb⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_select] at hw
     dsimp only [legalOp]
@@ -920,9 +915,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       (fun res => k (res, ())) m
       (fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw)
   | blend t m_ty hm =>
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨c₁, a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, a₂, b₂, ⟨⟩⟩
+    have ⟨hc', ha, hb⟩ := trel3 hargs
     cases hm
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_blend] at hw
@@ -933,127 +927,124 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       (valsTup_legalArg target hG hb) (fun res => k (res, ())) m
       (fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw)
   | zext m' n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_zext] at hw
     dsimp only [legalOp]
     have ha_val := valsTup_legalArg target hG ha
-    split
-    · next a' hpa =>
-      dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
-      rw [hpa] at ha_val
-      have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
-      dsimp only [LegalTarget.supportsOpCode] at hsupp
-      simp only [Bool.and_eq_true] at hsupp
-      by_cases hgt : m' > n
-      · simp only [hgt, ↓reduceIte]
-        exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
-      · simp only [hgt, ↓reduceIte]
-        exact legalZextBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
+    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩
+    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
+    rw [hpa] at ha_val
+    have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
+    dsimp only [LegalTarget.supportsOpCode] at hsupp
+    simp only [Bool.and_eq_true] at hsupp
+    by_cases hgt : m' > n
+    · simp only [hgt, ↓reduceIte]
+      exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
+    · simp only [hgt, ↓reduceIte]
+      exact legalZextBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
   | sext m' n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_sext] at hw
     dsimp only [legalOp]
     have ha_val := valsTup_legalArg target hG ha
-    split
-    · next a' hpa =>
-      dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
-      rw [hpa] at ha_val
-      have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
-      dsimp only [LegalTarget.supportsOpCode] at hsupp
-      simp only [Bool.and_eq_true] at hsupp
-      by_cases hgt : m' > n
-      · simp only [hgt, ↓reduceIte]
-        rw [signExtend_eq_setWidth_of_le (by omega)] at hw
-        exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
-      · have hmn : m' ≤ n := by omega
-        simp only [hgt, ↓reduceIte]
-        have hsm := opWp_widen_spec hv hsupp.1
-        have hsn := opWp_widen_spec hv hsupp.2
-        have hmono := opWp_widen_mono hv hsupp.1 hsupp.2 hmn
-        by_cases hm0 : m' = 0
-        · subst hm0; simp only [beq_self_eq_true, ↓reduceIte]
-          refine hk _ _ (TRel.cons ?_ TRel.nil) hw
-          have ha0 : a₁.val = 0#0 := Subsingleton.elim _ _
-          change (0#(target.widenWidth n), ()) =
-            (BitVec.setWidth (target.widenWidth n) (BitVec.signExtend n a₁.val), ())
-          rw [ha0]
-          congr 1; apply BitVec.eq_of_toNat_eq
-          rw [BitVec.signExtend_eq_setWidth_of_msb_false (by rfl)]; simp
-        · simp only [beq_iff_eq, hm0, ↓reduceIte]
-          have hm_pos : 0 < m' := Nat.pos_of_ne_zero hm0
-          refine emitSextToW_wp hm_pos hsm.2.1 haeq fun sx hsx => ?_
-          have hstep2 : ∀ (cont : Arg Val (Ty.bits (target.widenWidth n)) → _),
-              (∀ r : Arg Val (Ty.bits (target.widenWidth n)),
-                r.val = BitVec.signExtend (target.widenWidth n) a₁.val → wp Γ Q X (cont r) m) →
-              wp Γ Q X (if h : target.widenWidth m' = target.widenWidth n then
-                  cont (castArgBits h sx)
-                else if target.widenWidth m' < target.widenWidth n then
-                  Expr.let_ (op1 (OpCode.sext (target.widenWidth m') (target.widenWidth n)) sx)
-                    fun (r, _) => cont (Arg.var r)
-                else Expr.hlt) m := by
-            intro cont hcont
-            by_cases heqw : target.widenWidth m' = target.widenWidth n
-            · simp only [heqw, ↓reduceDIte]
-              apply hcont (castArgBits heqw sx)
-              rw [val_castArgBits, hsx]
-              apply BitVec.eq_of_getLsbD_eq; intro i hi
-              rw [getLsbD_eq_rec heqw, BitVec.getLsbD_signExtend, BitVec.getLsbD_signExtend,
-                decide_eq_true hi, decide_eq_true (by rw [heqw]; exact hi)]
-            · have hltw : target.widenWidth m' < target.widenWidth n :=
-                Nat.lt_of_le_of_ne hmono heqw
-              simp only [heqw, ↓reduceDIte, hltw, ↓reduceIte]
-              rw [wp_let, op1_wp_eq, OpCode.wp_sext]
-              apply hcont (Arg.var _)
-              simp only [Arg.val_var]
-              rw [hsx]
-              apply BitVec.eq_of_getLsbD_eq
-              intro i hi
-              simp only [BitVec.getLsbD_signExtend, decide_eq_true hi, Bool.true_and]
-              by_cases him : i < target.widenWidth m'
-              · simp [him]
-              · have hlast : target.widenWidth m' - 1 < target.widenWidth m' := by omega
-                have hmsb_eq : (BitVec.signExtend (target.widenWidth m') a₁.val).msb = a₁.val.msb :=
-                  by
-                  rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_signExtend, decide_eq_true hlast,
-                    Bool.true_and]
-                  by_cases hlastm : target.widenWidth m' - 1 < m'
-                  · have heqm : target.widenWidth m' - 1 = m' - 1 := by omega
-                    simp only [heqm, ← BitVec.msb_eq_getLsbD_last, ite_self]
-                  · simp only [hlastm, ↓reduceIte]
-                have him' : ¬ i < m' := by omega
-                simp [him, him', hmsb_eq]
-          refine hstep2 (fun r => emitMaskToN n (target.widenWidth n) r fun rm => k ((rm, ()), ()))
-            fun r hr => ?_
-          refine emitMaskToN_wp hsn.2.1 rfl fun rm hrm => ?_
-          refine hk _ _ (TRel.cons ?_ TRel.nil) hw
-          change (rm.val, ()) =
-            (BitVec.setWidth (target.widenWidth n) (BitVec.signExtend n a₁.val), ())
-          congr 1; rw [hrm, hr]; congr 1
-          apply BitVec.eq_of_getLsbD_eq; intro i hi
-          simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
-            BitVec.getLsbD_signExtend, decide_eq_true (Nat.lt_of_lt_of_le hi hsn.2.1)]
+    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩
+    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
+    rw [hpa] at ha_val
+    have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
+    dsimp only [LegalTarget.supportsOpCode] at hsupp
+    simp only [Bool.and_eq_true] at hsupp
+    by_cases hgt : m' > n
+    · simp only [hgt, ↓reduceIte]
+      rw [signExtend_eq_setWidth_of_le (by omega)] at hw
+      exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
+    · have hmn : m' ≤ n := by omega
+      simp only [hgt, ↓reduceIte]
+      have hsm := opWp_widen_spec hv hsupp.1
+      have hsn := opWp_widen_spec hv hsupp.2
+      have hmono := opWp_widen_mono hv hsupp.1 hsupp.2 hmn
+      by_cases hm0 : m' = 0
+      · subst hm0; simp only [beq_self_eq_true, ↓reduceIte]
+        refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+        have ha0 : a₁.val = 0#0 := Subsingleton.elim _ _
+        change (0#(target.widenWidth n), ()) =
+          (BitVec.setWidth (target.widenWidth n) (BitVec.signExtend n a₁.val), ())
+        rw [ha0]
+        congr 1; apply BitVec.eq_of_toNat_eq
+        rw [BitVec.signExtend_eq_setWidth_of_msb_false (by rfl)]; simp
+      · simp only [beq_iff_eq, hm0, ↓reduceIte]
+        have hm_pos : 0 < m' := Nat.pos_of_ne_zero hm0
+        refine emitSextToW_wp hm_pos hsm.2.1 haeq fun sx hsx => ?_
+        have hstep2 : ∀ (cont : Arg Val (Ty.bits (target.widenWidth n)) → _),
+            (∀ r : Arg Val (Ty.bits (target.widenWidth n)),
+              r.val = BitVec.signExtend (target.widenWidth n) a₁.val → wp Γ Q X (cont r) m) →
+            wp Γ Q X (if h : target.widenWidth m' = target.widenWidth n then
+                cont (castArgBits h sx)
+              else if target.widenWidth m' < target.widenWidth n then
+                Expr.let_ (op1 (OpCode.sext (target.widenWidth m') (target.widenWidth n)) sx)
+                  fun (r, _) => cont (Arg.var r)
+              else Expr.hlt) m := by
+          intro cont hcont
+          by_cases heqw : target.widenWidth m' = target.widenWidth n
+          · simp only [heqw, ↓reduceDIte]
+            apply hcont (castArgBits heqw sx)
+            rw [val_castArgBits, hsx]
+            apply BitVec.eq_of_getLsbD_eq; intro i hi
+            rw [getLsbD_eq_rec heqw, BitVec.getLsbD_signExtend, BitVec.getLsbD_signExtend,
+              decide_eq_true hi, decide_eq_true (by rw [heqw]; exact hi)]
+          · have hltw : target.widenWidth m' < target.widenWidth n :=
+              Nat.lt_of_le_of_ne hmono heqw
+            simp only [heqw, ↓reduceDIte, hltw, ↓reduceIte]
+            rw [wp_let, op1_wp_eq, OpCode.wp_sext]
+            apply hcont (Arg.var _)
+            simp only [Arg.val_var]
+            rw [hsx]
+            apply BitVec.eq_of_getLsbD_eq
+            intro i hi
+            simp only [BitVec.getLsbD_signExtend, decide_eq_true hi, Bool.true_and]
+            by_cases him : i < target.widenWidth m'
+            · simp [him]
+            · have hlast : target.widenWidth m' - 1 < target.widenWidth m' := by omega
+              have hmsb_eq : (BitVec.signExtend (target.widenWidth m') a₁.val).msb = a₁.val.msb :=
+                by
+                rw [BitVec.msb_eq_getLsbD_last, BitVec.getLsbD_signExtend, decide_eq_true hlast,
+                  Bool.true_and]
+                by_cases hlastm : target.widenWidth m' - 1 < m'
+                · have heqm : target.widenWidth m' - 1 = m' - 1 := by omega
+                  simp only [heqm, ← BitVec.msb_eq_getLsbD_last, ite_self]
+                · simp only [hlastm, ↓reduceIte]
+              have him' : ¬ i < m' := by omega
+              simp [him, him', hmsb_eq]
+        refine hstep2 (fun r => emitMaskToN n (target.widenWidth n) r fun rm => k ((rm, ()), ()))
+          fun r hr => ?_
+        refine emitMaskToN_wp hsn.2.1 rfl fun rm hrm => ?_
+        refine hk _ _ (TRel.cons ?_ TRel.nil) hw
+        change (rm.val, ()) =
+          (BitVec.setWidth (target.widenWidth n) (BitVec.signExtend n a₁.val), ())
+        congr 1; rw [hrm, hr]; congr 1
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
+          BitVec.getLsbD_signExtend, decide_eq_true (Nat.lt_of_lt_of_le hi hsn.2.1)]
   | trunc m' n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_trunc] at hw
     dsimp only [legalOp]
     have ha_val := valsTup_legalArg target hG ha
-    split
-    · next a' hpa =>
-      dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
-      rw [hpa] at ha_val
-      have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
-      dsimp only [LegalTarget.supportsOpCode] at hsupp
-      simp only [Bool.and_eq_true] at hsupp
-      by_cases hgt : n > m'
-      · simp only [hgt, ↓reduceIte]
-        exact legalZextBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
-      · simp only [hgt, ↓reduceIte]
-        exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
+    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩
+    dsimp only [Tup, LVar, LegalTarget.legalTys] at k ha_val ⊢
+    rw [hpa] at ha_val
+    have haeq : a'.val = BitVec.setWidth (target.widenWidth m') a₁.val := (Prod.mk.inj ha_val).1
+    dsimp only [LegalTarget.supportsOpCode] at hsupp
+    simp only [Bool.and_eq_true] at hsupp
+    by_cases hgt : n > m'
+    · simp only [hgt, ↓reduceIte]
+      exact legalZextBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
+    · simp only [hgt, ↓reduceIte]
+      exact legalTruncBits_wp target hv hsupp.1 hsupp.2 (by omega) haeq hw hk
   | ofBool n =>
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨c₁, ⟨⟩⟩; rcases args₂ with ⟨c₂, ⟨⟩⟩; have hc' := trel1 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_ofBool] at hw
     dsimp only [legalOp]
@@ -1080,9 +1071,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
       rw [BitVec.toNat_ofNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   | addc n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    have ⟨ha, hb, hc'⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_addc] at hw
     dsimp only [legalOp]
@@ -1130,7 +1120,7 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
           op2_wp_eq, OpCode.wp_add]
         refine emitMaskToN_wp hs.2.1 rfl fun s hs_eq => ?_
         rw [wp_let, op2_wp_eq, OpCode.wp_cmp]
-        simp only [Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits] at hs_eq ⊢
+        dsimp only [Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits] at hs_eq ⊢
         have hwid := opWp_addc_widened (Nat.pos_of_ne_zero hn0) (Nat.lt_of_le_of_ne hs.2.1 hnw)
           a₁.val b₁.val c₁.val
         refine hk _ _ (TRel.cons ?_ (TRel.cons ?_ TRel.nil)) hw
@@ -1139,9 +1129,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         · change (BitVec.ule (1#(target.widenWidth n) <<< n) _, ()) = (_, ())
           congr 1; rw [haeq, hbeq, hceq]; exact hwid.2
   | subb n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩
-    rcases hargs with _ | @⟨_, _, c₁, c₂, _, _, hc', hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, c₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, c₂, ⟨⟩⟩
+    have ⟨ha, hb, hc'⟩ := trel3 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_subb] at hw
     dsimp only [legalOp]
@@ -1196,8 +1185,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         · change (decide (a'.val.toNat < b'.val.toNat + c'.val.toNat), ()) = (_, ())
           congr 1; rw [haeq, hbeq, hceq]; exact hwid.2
   | umulw n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_umulw] at hw
     dsimp only [legalOp]
@@ -1234,8 +1223,8 @@ theorem legalOp_wp (target : LegalTarget) (hv : target.valid = true)
         exact legalOp_mulw_tail_wp target hn_pos hn_lt _ _ _ _ hw
           (by rw [haeq, hbeq, hwid.1]) (by rw [haeq, hbeq, hwid.2]) hk
   | smulw n =>
-    rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩
-    rcases hargs with _ | @⟨_, _, b₁, b₂, _, _, hb, hargs⟩; cases hargs
+    rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
+    have ⟨ha, hb⟩ := trel2 hargs
     dsimp only [Op.wp, vals] at hw
     rw [OpCode.wp_smulw] at hw
     dsimp only [legalOp]

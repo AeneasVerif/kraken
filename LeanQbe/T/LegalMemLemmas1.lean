@@ -345,8 +345,9 @@ private theorem emitLoadChunk_wp (w c byteOff : Nat) (hcw_le_w : 8 * c ≤ w)
       have hw2 : w < 2 ^ w := Nat.lt_two_pow_self
       have hmod : (BitVec.ofNat w (8 * byteOff)).toNat % w = 8 * byteOff := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltw hw2), Nat.mod_eq_of_lt hltw]
-      simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_shl,
-        lift2, Arg.val_imm]
+      simp only [hne, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [wp, Op.wp, op2, vals]
+      rw [OpCode.wp_shl]; dsimp only [lift2, Arg.val_imm]
       exact hk (.var _) (by dsimp only [Arg.val_var]; rw [hmod, hvw])
   have hLoadStep : ∀ (ap : Arg Val i64), ap.val = ptr.val + BitVec.ofNat 64 byteOff →
       wp Γ Q X (Expr.load (.bits (8 * c)) ap fun raw =>
@@ -378,7 +379,8 @@ private theorem emitLoadChunk_wp (w c byteOff : Nat) (hcw_le_w : 8 * c ≤ w)
       apply hShift (castArgBits heq (.var chunkVal))
       rw [val_castArgBits, Arg.val_var, cast_eq_setWidth heq]
     · have hlt : 8 * c < w := by omega
-      simp only [heq, hlt, ↓reduceDIte, ↓reduceIte, wp, Op.wp, op1, vals, OpCode.wp_zext]
+      simp only [heq, hlt, ↓reduceDIte, ↓reduceIte]
+      dsimp only [wp, Op.wp, op1, vals]; rw [OpCode.wp_zext]
       exact hShift (.var _) rfl
   by_cases hb0 : byteOff = 0
   · simp only [hb0, beq_self_eq_true, ↓reduceIte]
@@ -386,9 +388,50 @@ private theorem emitLoadChunk_wp (w c byteOff : Nat) (hcw_le_w : 8 * c ≤ w)
     exact hLoadStep ptr (by simp)
   · have hne : (byteOff == 0) = false := beq_false_of_ne hb0
     simp only [hne, Bool.false_eq_true, ↓reduceIte] at hLoadStep
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-      lift2, Arg.val_imm]
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]; dsimp only [lift2, Arg.val_imm]
     exact hLoadStep (.var _) rfl
+
+private theorem loadChunk_shifted_getLsbD {n w c byteOff restSum : Nat}
+    (hb_le_w : 8 * ((n + 7) / 8) ≤ w)
+    (hcw_le_w : 8 * c ≤ w) (hsum' : byteOff + (c + restSum) = (n + 7) / 8)
+    (bs1 bs2 bs3 : List UInt8)
+    (hl1 : bs1.length = byteOff) (hl2 : bs2.length = c) (hl3 : bs3.length = restSum)
+    (sv : Arg Val (.bits w))
+    (hsv : sv.val = (BitVec.ofInt (8 * c) (Int.ofBytes bs2)).setWidth w <<< (8 * byteOff))
+    (i : Nat) :
+    sv.val.getLsbD i =
+      if 8 * byteOff ≤ i ∧ i < 8 * (byteOff + c) then
+        (BitVec.ofInt (8 * ((n + 7) / 8)) (Int.ofBytes (bs1 ++ (bs2 ++ bs3)))).getLsbD i
+      else false := by
+  rw [hsv, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
+  clear sv hsv
+  by_cases hi_w : i < w
+  · by_cases hi_lo : i < 8 * byteOff
+    · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := by
+        clear bs1 bs2 bs3 hl1 hl2 hl3; omega
+      simp [hi_lo, hnot]
+    · by_cases hi_hi : i < 8 * (byteOff + c)
+      · have hsub : i - 8 * byteOff < 8 * c := by clear bs1 bs2 bs3 hl1 hl2 hl3; omega
+        have hle_lo : 8 * byteOff ≤ i := Nat.le_of_not_lt hi_lo
+        have hsub_w : i - 8 * byteOff < w := Nat.lt_of_lt_of_le hsub hcw_le_w
+        have hsp1 :=
+          memWp_getLsbD_ofInt_ofBytes_append (byteOff + (c + restSum)) bs1 (bs2 ++ bs3)
+            (by simp [hl1, hl2, hl3]) i
+        rw [hsum', hl1] at hsp1
+        rw [hsp1, ite_eq_right hi_lo]
+        have hsp2 := memWp_getLsbD_ofInt_ofBytes_append ((bs2 ++ bs3).length) bs2 bs3
+          List.length_append.symm (i - 8 * byteOff)
+        rw [List.length_append, hl2, hl3] at hsp2
+        rw [List.length_append, hl2, hl3, hsp2, ite_eq_left hsub]
+        simp [hi_w, hi_lo, hi_hi, hle_lo, hsub_w]
+      · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := fun h => hi_hi h.2
+        have hge_c : 8 * c ≤ i - 8 * byteOff := by clear bs1 bs2 bs3 hl1 hl2 hl3; omega
+        rw [BitVec.getLsbD_of_ge _ _ hge_c]
+        simp [hi_w, hi_lo, hnot]
+  · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := by
+      clear bs1 bs2 bs3 hl1 hl2 hl3; intro _; omega
+    simp only [decide_eq_false hi_w, Bool.false_and, hnot, ↓reduceIte]
 
 private theorem emitLoadBits_go_wp (target : LegalTarget) (_hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {n w : Nat}
@@ -442,46 +485,24 @@ private theorem emitLoadBits_go_wp (target : LegalTarget) (_hv : target.valid = 
     have hLoadChunk : loadVal m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) =
         some (BitVec.ofInt (8 * c) (Int.ofBytes bs2)) := by
       apply memWp_loadVal_bits_of_loadBytes
-      simpa [Ty.bytes, Ty.size, show (8 * c + 7) / 8 = c by omega] using h2
-    have hSvBits : ∀ (sv : Arg Val (.bits w)),
-        sv.val = (BitVec.ofInt (8 * c) (Int.ofBytes bs2)).setWidth w <<< (8 * byteOff) →
-        ∀ i, sv.val.getLsbD i =
-          if 8 * byteOff ≤ i ∧ i < 8 * (byteOff + c) then
-            (BitVec.ofInt (8 * ((n + 7) / 8)) (Int.ofBytes (bs1 ++ (bs2 ++ bs3)))).getLsbD i
-          else false := by
-      intro sv hsv i
-      rw [hsv, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
-      by_cases hi_w : i < w
-      · by_cases hi_lo : i < 8 * byteOff
-        · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := by omega
-          simp [hi_lo, hnot]
-        · by_cases hi_hi : i < 8 * (byteOff + c)
-          · have hsub : i - 8 * byteOff < 8 * c := by omega
-            have hsp1 :=
-              memWp_getLsbD_ofInt_ofBytes_append (byteOff + (c + rest.sum)) bs1 (bs2 ++ bs3)
-              (by simp [hl1, hl2, hl3]) i
-            rw [hsum', hl1] at hsp1
-            rw [hsp1, ite_eq_right hi_lo]
-            have hsp2 := memWp_getLsbD_ofInt_ofBytes_append ((bs2 ++ bs3).length) bs2 bs3
-              List.length_append.symm (i - 8 * byteOff)
-            rw [List.length_append, hl2, hl3] at hsp2
-            rw [List.length_append, hl2, hl3, hsp2, ite_eq_left hsub]
-            simp [hi_w, hi_lo, hi_hi, show 8 * byteOff ≤ i by omega, show i - 8 * byteOff < w by
-              omega]
-          · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := by omega
-            rw [BitVec.getLsbD_of_ge _ _ (by omega)]
-            simp [hi_w, hi_lo, hnot]
-      · have hnot : ¬ (8 * byteOff ≤ i ∧ i < 8 * (byteOff + c)) := by omega
-        simp only [decide_eq_false hi_w, Bool.false_and, hnot, ↓reduceIte]
+      have hdivc : (8 * c + 7) / 8 = c := by
+        clear _hnone hMem hbl hMem_rw _h1 h2 _h3 hl1 hl2 hl3 bs1 bs2 bs3 m ptr acc hacc hk; omega
+      simpa [Ty.bytes, Ty.size, hdivc] using h2
+    have hSvBits := loadChunk_shifted_getLsbD hb_le_w hcw_le_w hsum' bs1 bs2 bs3 hl1 hl2 hl3
+    have hbo_lt : 8 * byteOff < w := by
+      clear _hnone hMem hbl hMem_rw _h1 h2 _h3 hl1 hl2 hl3 bs1 bs2 bs3 m ptr acc hacc hk
+        hLoadChunk hSvBits
+      omega
+    have hsum_rest : byteOff + c + rest.sum = (n + 7) / 8 := by rw [Nat.add_assoc]; exact hsum'
     dsimp only [emitLoadBits.go]
     cases acc with
     | none =>
-      refine emitLoadChunk_wp w c byteOff hcw_le_w (by omega) hLoadChunk
+      refine emitLoadChunk_wp w c byteOff hcw_le_w hbo_lt hLoadChunk
         (fun sv => emitLoadBits.go n w ptr k (byteOff + c) rest (some sv))
         fun sv hsv => ?_
       refine emitLoadBits_go_wp target _hv hnw hw64 hw8 _hn_pos (bs := bs1 ++ (bs2 ++ bs3)) hMem
         rest (byteOff + c) (some sv)
-        (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) (by omega) (fun h => by cases h)
+        (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) hsum_rest (fun h => by cases h)
         (fun ac hac i => ?_) hk
       cases hac
       rw [hSvBits sv hsv i]
@@ -490,23 +511,24 @@ private theorem emitLoadBits_go_wp (target : LegalTarget) (_hv : target.valid = 
         simp [hb0]
       · simp [hi_hi]
     | some prev =>
-      refine emitLoadChunk_wp w c byteOff hcw_le_w (by omega) hLoadChunk
+      refine emitLoadChunk_wp w c byteOff hcw_le_w hbo_lt hLoadChunk
         (fun sv => Expr.let_ (op2 (OpCode.or (.bits w)) prev sv) fun (u, _) =>
           emitLoadBits.go n w ptr k (byteOff + c) rest (some (.var u)))
         fun sv hsv => ?_
       dsimp only [wp, Op.wp, op2, vals, OpCode.wp_or, lift2]
       refine emitLoadBits_go_wp target _hv hnw hw64 hw8 _hn_pos (bs := bs1 ++ (bs2 ++ bs3)) hMem
         rest (byteOff + c) (some (.var _))
-        (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) (by omega) (fun h => by cases h)
+        (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) hsum_rest (fun h => by cases h)
         (fun ac hac i => ?_) hk
       cases hac
       dsimp only [Arg.val_var]
       rw [BitVec.getLsbD_or, hacc prev rfl i, hSvBits sv hsv i]
       by_cases hi_lo : i < 8 * byteOff
-      · have hi_hi : i < 8 * (byteOff + c) := by omega
+      · have hi_hi : i < 8 * (byteOff + c) :=
+          Nat.lt_of_lt_of_le hi_lo (Nat.mul_le_mul_left 8 (Nat.le_add_right _ _))
         simp [hi_lo, hi_hi]
       · by_cases hi_hi : i < 8 * (byteOff + c)
-        · simp [hi_lo, hi_hi, show 8 * byteOff ≤ i from by omega]
+        · simp [hi_lo, hi_hi, Nat.le_of_not_lt hi_lo]
         · simp [hi_lo, hi_hi]
 
 private theorem emitLoadBits_wp (target : LegalTarget) (hv : target.valid = true)
@@ -539,6 +561,71 @@ private theorem emitLoadBits_wp (target : LegalTarget) (hv : target.valid = true
     exact emitLoadBits_go_wp target hv hnw hw64 hw8 hn_pos hMem
       (chunkBytes target.bitWidths ((n + 7) / 8)) 0 none hcs (by omega) (fun _ => rfl)
       (fun _ h => by cases h) hk
+
+private theorem storeByteChunk_addr_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {vw : Nat} (vec : BitVec vw) {c byteOff restSum : Nat}
+    (_hc_pos : 0 < c) (hc_vw : 8 * (byteOff + c) ≤ vw)
+    (hrest_le : c + restSum ≤ 2 ^ 64)
+    {m : Mem 64} (ptr : Arg Val i64) (val : Arg Val (.bits (8 * c)))
+    (hval : val.val = (vec >>> (8 * byteOff)).setWidth (8 * c))
+    (hOkC : storeOk m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff))
+    {bs2 : List UInt8}
+    (hLoadRest : m.loadBytes ((ptr.val + BitVec.ofNat 64 byteOff) + BitVec.ofNat 64 c) restSum =
+      some bs2)
+    (k tail : Expr Val Cont rs)
+    (htail : ∀ m',
+      (∃ bs', m'.loadBytes (ptr.val + BitVec.ofNat 64 (byteOff + c)) restSum = some bs') →
+      wp Γ Q X k (m'.storeBytes (ptr.val + BitVec.ofNat 64 (byteOff + c))
+        (Int.toBytes restSum ((vec.toNat : Int) / (256 : Int) ^ (byteOff + c)))) →
+      wp Γ Q X tail m')
+    (hk : wp Γ Q X k (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
+      (Int.toBytes (c + restSum) ((vec.toNat : Int) / (256 : Int) ^ byteOff)))) :
+    wp Γ Q X
+      (if byteOff == 0 then Expr.store (t := .bits (8 * c)) val ptr tail
+       else Expr.let_ (op2 (OpCode.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, _) =>
+         Expr.store (t := .bits (8 * c)) val (.var ap) tail) m := by
+  have hStep : ∀ ap : Arg Val i64, ap.val = ptr.val + BitVec.ofNat 64 byteOff →
+      wp Γ Q X (Expr.store (t := .bits (8 * c)) val ap tail) m := by
+    intro ap hap
+    rw [wp_store, hap]
+    refine ⟨hOkC, ?_⟩
+    have hbw : (Ty.bits (8 * c)).bytes = c := by
+      dsimp only [Ty.bytes, Ty.size]
+      clear vec m ptr val hval hOkC bs2 hLoadRest k tail htail hk ap hap; omega
+    have hbytes_eq :
+        Int.toBytes c (((val.val : BitVec (8 * c)).setWidth (8 * (Ty.bits (8 * c)).bytes)).toInt) =
+          Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff) := by
+      rw [hbw, BitVec.setWidth_eq, hval]
+      exact memWp_int_toBytes_shift hc_vw vec
+    have hm' : storeMem m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) val.val =
+        m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
+          (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)) := by
+      simp only [storeMem, mem_storeInt_def, toBits, hbw]
+      exact congrArg (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)) hbytes_eq
+    rw [hm']
+    have ha_rest : (ptr.val + BitVec.ofNat 64 byteOff) + BitVec.ofNat 64 c =
+        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+    refine htail _ (memWp_loadBytes_isSome_storeBytes _ ⟨bs2, ha_rest ▸ hLoadRest⟩) ?_
+    have hlen_le : (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)).length +
+        (Int.toBytes restSum ((vec.toNat : Int) / (256 : Int) ^ (byteOff + c))).length ≤
+        2 ^ 64 := by
+      rw [Int.toBytes_length, Int.toBytes_length]; exact hrest_le
+    have ha_len : (ptr.val + BitVec.ofNat 64 byteOff) +
+        BitVec.ofNat 64 (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)).length =
+        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
+      rw [Int.toBytes_length, ha_rest]
+    have hdiv : ((vec.toNat : Int) / (256 : Int) ^ byteOff) / (256 : Int) ^ c =
+        (vec.toNat : Int) / (256 : Int) ^ (byteOff + c) := by
+      rw [Int.pow_add]
+      exact Int.ediv_ediv_of_nonneg (Int.pow_nonneg (by decide))
+    rwa [← ha_len, ← memWp_storeBytes_append m (ptr.val + BitVec.ofNat 64 byteOff) _ _ hlen_le,
+      ← hdiv, ← memWp_int_toBytes_add c restSum ((vec.toNat : Int) / (256 : Int) ^ byteOff)]
+  by_cases hb0 : byteOff = 0
+  · subst hb0; simp only [beq_self_eq_true, ↓reduceIte]; exact hStep ptr (by simp)
+  · simp only [beq_false_of_ne hb0, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]; dsimp only [lift2, Arg.val_imm]
+    exact hStep (.var _) rfl
 
 private theorem emitStoreBits_go_wp (target : LegalTarget) (_hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {n w : Nat}
@@ -583,8 +670,8 @@ private theorem emitStoreBits_go_wp (target : LegalTarget) (_hv : target.valid =
         have hltw : 8 * byteOff < w := by omega
         have hmod : (BitVec.ofNat w (8 * byteOff)).toNat % w = 8 * byteOff := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hltw hw2), Nat.mod_eq_of_lt hltw]
-        simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_lshr,
-          lift2, Arg.val_imm]
+        simp only [hne, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_lshr]; dsimp only [lift2, Arg.val_imm]
         exact hcont (.var _) (by dsimp only [Arg.val_var]; rw [hmod])
     refine hShifted (fun sv =>
       (fun val =>
@@ -611,7 +698,8 @@ private theorem emitStoreBits_go_wp (target : LegalTarget) (_hv : target.valid =
         apply hcont (castArgBits heq.symm sv)
         rw [val_castArgBits, hsv, cast_eq_setWidth heq.symm]
       · have hlt : 8 * c < w := by omega
-        simp only [heq, hlt, ↓reduceDIte, ↓reduceIte, wp, Op.wp, op1, vals, OpCode.wp_trunc]
+        simp only [heq, hlt, ↓reduceDIte, ↓reduceIte]
+        dsimp only [wp, Op.wp, op1, vals]; rw [OpCode.wp_trunc]
         exact hcont (.var _) (by simp [hsv])
     refine hToCw (fun val =>
       if byteOff == 0 then .store (t := .bits (8 * c)) val ptr
@@ -619,71 +707,15 @@ private theorem emitStoreBits_go_wp (target : LegalTarget) (_hv : target.valid =
       else Expr.let_ (op2 (OpCode.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, _) =>
         .store (t := .bits (8 * c)) val (.var ap) (emitStoreBits.go w v ptr k (byteOff + c) rest))
       fun val hval => ?_
-    have hAddr : ∀ (cont : Arg Val i64 → Expr Val Cont rs),
-        (∀ ap : Arg Val i64, ap.val = ptr.val + BitVec.ofNat 64 byteOff → wp Γ Q X (cont ap) m) →
-        wp Γ Q X (if byteOff == 0 then cont ptr
-          else Expr.let_ (op2 (OpCode.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, _) =>
-            cont (.var ap)) m := by
-      intro cont hcont
-      by_cases hb0 : byteOff = 0
-      · simp only [hb0, beq_self_eq_true, ↓reduceIte]
-        subst hb0
-        exact hcont ptr (by simp)
-      · have hne : (byteOff == 0) = false := beq_false_of_ne hb0
-        simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-          lift2, Arg.val_imm]
-        exact hcont (.var _) rfl
-    refine hAddr
-      (fun ap => .store (t := .bits (8 * c)) val ap (emitStoreBits.go w v ptr k (byteOff + c) rest))
-      fun ap hap => ?_
-    rw [wp_store, hap]
-    refine ⟨hOkC, ?_⟩
-    have hbytes_eq :
-      Int.toBytes c (((val.val : BitVec (8 * c)).setWidth (8 * (Ty.bits (8 * c)).bytes)).toInt) =
-        Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff) := by
-      have hbw : (Ty.bits (8 * c)).bytes = c := by simp [Ty.bytes, Ty.size]; omega
-      rw [hbw, BitVec.setWidth_eq, hval]
-      exact memWp_int_toBytes_shift (by omega) v.val
-    have hm' : storeMem m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) val.val =
-        m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
-          (Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff)) := by
-      simp only [storeMem, mem_storeInt_def, toBits,
-        show (Ty.bits (8 * c)).bytes = c by simp [Ty.bytes, Ty.size]; omega]
-      exact congrArg (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)) hbytes_eq
-    rw [hm']
-    have ha_rest : (ptr.val + BitVec.ofNat 64 byteOff) + BitVec.ofNat 64 c =
-        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    have hOkRest : ∃ bs', (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
-        (Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff))).loadBytes
-        (ptr.val + BitVec.ofNat 64 (byteOff + c)) rest.sum = some bs' := by
-      apply memWp_loadBytes_isSome_storeBytes
-      rw [← ha_rest]
-      exact ⟨bs2, hLoadRest⟩
-    refine emitStoreBits_go_wp target _hv hnw hw64 hw8 _hn_pos v ptr k rest (byteOff + c) _
-      (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) (by omega) hOkRest ?_
-    have hlen_le : (Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff)).length +
-        (Int.toBytes rest.sum ((v.val.toNat : Int) / (256 : Int) ^ (byteOff + c))).length ≤ 2 ^
-          64 := by
-      rw [Int.toBytes_length, Int.toBytes_length]; omega
-    have ha_len : (ptr.val + BitVec.ofNat 64 byteOff) +
-        BitVec.ofNat 64 (Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff)).length =
-        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
-      rw [Int.toBytes_length, ha_rest]
-    rw [← ha_len, ← memWp_storeBytes_append m (ptr.val + BitVec.ofNat 64 byteOff) _ _ hlen_le]
-    have hAddBytes :
-        Int.toBytes c ((v.val.toNat : Int) / (256 : Int) ^ byteOff) ++
-          Int.toBytes rest.sum ((v.val.toNat : Int) / (256 : Int) ^ (byteOff + c)) =
-        Int.toBytes (c + rest.sum) ((v.val.toNat : Int) / (256 : Int) ^ byteOff) := by
-      rw [memWp_int_toBytes_add c rest.sum ((v.val.toNat : Int) / (256 : Int) ^ byteOff)]
-      congr 2
-      have hdiv : ((v.val.toNat : Int) / (256 : Int) ^ byteOff) / (256 : Int) ^ c =
-          (v.val.toNat : Int) / (256 : Int) ^ (byteOff + c) := by
-        rw [Int.pow_add]
-        exact (Int.ediv_ediv_of_nonneg (Int.pow_nonneg (by decide)))
-      exact hdiv.symm
-    rw [hAddBytes]
-    simpa [List.sum_cons] using hk
+    exact storeByteChunk_addr_wp v.val hc_pos
+      (by clear v ptr k m hLoadC hLoadRest hOkC hk hShifted sv hsv hToCw val hval; omega)
+      (by clear v ptr k m hLoadC hLoadRest hOkC hk hShifted sv hsv hToCw val hval; omega)
+      ptr val hval hOkC hLoadRest k (emitStoreBits.go w v ptr k (byteOff + c) rest)
+      (fun m' hOkRest hk' =>
+        emitStoreBits_go_wp target _hv hnw hw64 hw8 _hn_pos v ptr k rest (byteOff + c) m'
+          (fun x hx => hcs x (List.mem_cons_of_mem _ hx))
+          (by rw [Nat.add_assoc]; exact hsum') hOkRest hk')
+      (by simpa [List.sum_cons] using hk)
 
 private theorem emitStoreBits_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {n : Nat}
@@ -930,15 +962,16 @@ private theorem emitLoadChunk64_wp (c byteOff : Nat) (hc64 : 8 * c ≤ 64)
       apply hk (castArgBits heq (.var chunkVal))
       rw [val_castArgBits, Arg.val_var, cast_eq_setWidth heq]
     · have hlt : 8 * c < 64 := by omega
-      simp only [heq, hlt, ↓reduceDIte, ↓reduceIte, wp, Op.wp, op1, vals, OpCode.wp_zext]
+      simp only [heq, hlt, ↓reduceDIte, ↓reduceIte]
+      dsimp only [wp, Op.wp, op1, vals]; rw [OpCode.wp_zext]
       exact hk (.var _) rfl
   by_cases hb0 : byteOff = 0
   · simp only [hb0, beq_self_eq_true, ↓reduceIte]
     subst hb0
     exact hStep ptr (by simp)
   · have hne : (byteOff == 0) = false := beq_false_of_ne hb0
-    simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-      lift2, Arg.val_imm]
+    simp only [hne, Bool.false_eq_true, ↓reduceIte]
+    dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]; dsimp only [lift2, Arg.val_imm]
     exact hStep (.var _) rfl
 
 private theorem loadByteChunksToWords64_wp (target : LegalTarget) (_hv : target.valid = true)
@@ -1057,7 +1090,8 @@ private theorem storeByteChunksFromWords64_wp (target : LegalTarget) (_hv : targ
           BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and, BitVec.getLsbD_ushiftRight]
         simp [hmin]
       · have hlt : 8 * c < 64 := by omega
-        simp only [heq, hlt, ↓reduceDIte, ↓reduceIte, wp, Op.wp, op1, vals, OpCode.wp_trunc]
+        simp only [heq, hlt, ↓reduceDIte, ↓reduceIte]
+        dsimp only [wp, Op.wp, op1, vals]; rw [OpCode.wp_trunc]
         refine hcont (.var _) ?_
         apply BitVec.eq_of_getLsbD_eq
         intro j hj
@@ -1075,74 +1109,15 @@ private theorem storeByteChunksFromWords64_wp (target : LegalTarget) (_hv : targ
           Expr.store (t := .bits (8 * c)) val (.var ap)
             (storeByteChunksFromWords64 words ptr (byteOff + c) rest k))
       fun val hval => ?_
-    have hAddr : ∀ (cont : Arg Val i64 → Expr Val Cont rs),
-        (∀ ap : Arg Val i64, ap.val = ptr.val + BitVec.ofNat 64 byteOff → wp Γ Q X (cont ap) m) →
-        wp Γ Q X (if byteOff == 0 then cont ptr
-          else Expr.let_ (op2 (OpCode.add i64) ptr (.imm (BitVec.ofNat 64 byteOff))) fun (ap, _) =>
-            cont (.var ap)) m := by
-      intro cont hcont
-      by_cases hb0 : byteOff = 0
-      · simp only [hb0, beq_self_eq_true, ↓reduceIte]
-        subst hb0
-        exact hcont ptr (by simp)
-      · have hne : (byteOff == 0) = false := beq_false_of_ne hb0
-        simp only [hne, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-          lift2, Arg.val_imm]
-        exact hcont (.var _) rfl
-    refine hAddr
-      (fun ap =>
-      .store (t := .bits (8 * c)) val ap
-      (storeByteChunksFromWords64 words ptr (byteOff + c) rest k))
-      fun ap hap => ?_
-    rw [wp_store, hap]
-    refine ⟨hOkC, ?_⟩
-    have hbytes_eq :
-      Int.toBytes c (((val.val : BitVec (8 * c)).setWidth (8 * (Ty.bits (8 * c)).bytes)).toInt) =
-        Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff) := by
-      have hbw : (Ty.bits (8 * c)).bytes = c := by simp [Ty.bytes, Ty.size]; omega
-      rw [hbw, BitVec.setWidth_eq, hval]
-      exact memWp_int_toBytes_shift (by omega) vec
-    have hm' : storeMem m (.bits (8 * c)) (ptr.val + BitVec.ofNat 64 byteOff) val.val =
-        m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
-          (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)) := by
-      simp only [storeMem, mem_storeInt_def, toBits,
-        show (Ty.bits (8 * c)).bytes = c by simp [Ty.bytes, Ty.size]; omega]
-      exact congrArg (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)) hbytes_eq
-    rw [hm']
-    have ha_rest : (ptr.val + BitVec.ofNat 64 byteOff) + BitVec.ofNat 64 c =
-        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    have hOkRest : ∃ bs', (m.storeBytes (ptr.val + BitVec.ofNat 64 byteOff)
-        (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff))).loadBytes
-        (ptr.val + BitVec.ofNat 64 (byteOff + c)) rest.sum = some bs' := by
-      apply memWp_loadBytes_isSome_storeBytes
-      rw [← ha_rest]
-      exact ⟨bs2, hLoadRest⟩
-    refine storeByteChunksFromWords64_wp target _hv hb_le words vec hWords ptr k rest (byteOff + c)
-      _
-      (fun x hx => hcs x (List.mem_cons_of_mem _ hx)) (by omega) hOkRest ?_
-    have hlen_le : (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)).length +
-        (Int.toBytes rest.sum ((vec.toNat : Int) / (256 : Int) ^ (byteOff + c))).length ≤ 2 ^ 64 :=
-          by
-      rw [Int.toBytes_length, Int.toBytes_length]; omega
-    have ha_len : (ptr.val + BitVec.ofNat 64 byteOff) +
-        BitVec.ofNat 64 (Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff)).length =
-        ptr.val + BitVec.ofNat 64 (byteOff + c) := by
-      rw [Int.toBytes_length, ha_rest]
-    rw [← ha_len, ← memWp_storeBytes_append m (ptr.val + BitVec.ofNat 64 byteOff) _ _ hlen_le]
-    have hAddBytes :
-        Int.toBytes c ((vec.toNat : Int) / (256 : Int) ^ byteOff) ++
-          Int.toBytes rest.sum ((vec.toNat : Int) / (256 : Int) ^ (byteOff + c)) =
-        Int.toBytes (c + rest.sum) ((vec.toNat : Int) / (256 : Int) ^ byteOff) := by
-      rw [memWp_int_toBytes_add c rest.sum ((vec.toNat : Int) / (256 : Int) ^ byteOff)]
-      congr 2
-      have hdiv : ((vec.toNat : Int) / (256 : Int) ^ byteOff) / (256 : Int) ^ c =
-          (vec.toNat : Int) / (256 : Int) ^ (byteOff + c) := by
-        rw [Int.pow_add]
-        exact (Int.ediv_ediv_of_nonneg (Int.pow_nonneg (by decide)))
-      exact hdiv.symm
-    rw [hAddBytes]
-    simpa [List.sum_cons] using hk
+    exact storeByteChunk_addr_wp vec hc_pos
+      (by clear words vec hWords ptr k m hLoadC hLoadRest hOkC hk raw hRaw hToCw val hval; omega)
+      (by clear words vec hWords ptr k m hLoadC hLoadRest hOkC hk raw hRaw hToCw val hval; omega)
+      ptr val hval hOkC hLoadRest k (storeByteChunksFromWords64 words ptr (byteOff + c) rest k)
+      (fun m' hOkRest hk' =>
+        storeByteChunksFromWords64_wp target _hv hb_le words vec hWords ptr k rest (byteOff + c) m'
+          (fun x hx => hcs x (List.mem_cons_of_mem _ hx))
+          (by rw [Nat.add_assoc]; exact hsum') hOkRest hk')
+      (by simpa [List.sum_cons] using hk)
 
 theorem legalLoad_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
@@ -1199,8 +1174,8 @@ theorem legalLoad_wp (target : LegalTarget) (hv : target.valid = true)
         obtain ⟨hLa, hLb⟩ := loadVal_pair_of_isByteAlignedStruct hba hLoad
         refine legalLoad_wp target hv a hSupPair.1 (by omega) hLa fun la hla => ?_
         have hane : (a.bytes == 0) = false := beq_false_of_ne (by omega)
-        simp only [hane, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-          lift2, Arg.val_imm]
+        simp only [hane, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]; dsimp only [lift2, Arg.val_imm]
         refine legalLoad_wp target hv b hSupPair.2 (by omega) (ptr := .var _) hLb fun lb hlb => ?_
         exact hk _ (valsTup_tupToSplit_encode target hf (by rw [valsTup_tupAppend, hla, hlb]))
       · simp only [hba, Bool.false_eq_true, ↓reduceIte]
@@ -1307,8 +1282,8 @@ theorem legalStore_wp (target : LegalTarget) (hv : target.valid = true)
           simpa [tupSplit_tupAppend] using this
         refine legalStore_wp target hv a hSupPair.1 (by omega) hla hOkA ?_
         have hane : (a.bytes == 0) = false := beq_false_of_ne (by omega)
-        simp only [hane, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals, OpCode.wp_add,
-          lift2, Arg.val_imm]
+        simp only [hane, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]; dsimp only [lift2, Arg.val_imm]
         refine legalStore_wp target hv b hSupPair.2 (by omega) (ptr := .var _) hlb (hOkB va) ?_
         dsimp only [Arg.val_var]
         rwa [storeMem_pair_of_isByteAlignedStruct hba hble va vb]

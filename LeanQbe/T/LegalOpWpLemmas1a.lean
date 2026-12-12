@@ -37,7 +37,7 @@ private theorem opWp_minGe_none_not_mem (n : Nat) : ∀ (ws : List Nat),
 
 private theorem opWp_minGe_spec (n : Nat) : ∀ (ws : List Nat) (w : Nat),
     minGe n ws = some w → w ∈ ws ∧ n ≤ w ∧ ∀ x ∈ ws, n ≤ x → w ≤ x
-  | [], _, h => by simp [minGe] at h
+  | [], _, h => by cases h
   | a :: ws, w, h => by
     change (match minGe n ws with
       | none => if n ≤ a then some a else none
@@ -180,21 +180,20 @@ theorem opWp_valsTup_encodeImm (target : LegalTarget) (t : Ty) (v : Val t) :
   | bits n => rfl
   | float f => rfl
   | pair a b iha ihb =>
-    unfold encodeImm
-    dsimp only
+    dsimp only [encodeImm]
     by_cases h : target.keepsPacked (a.pair b) = true
-    · simp only [h, ↓reduceDIte]
+    · rw [dite_eq_left h]
       have hlt : target.legalTys (a.pair b) = [a.pair b] := by
         simp [LegalTarget.legalTys, h]
       rw [encodeVal_self target (show target.isLegalTy (a.pair b) = true from h)]
-      unfold tupToPacked
+      dsimp only [tupToPacked]
       have hm : ∀ (ls : List Ty) (hl : ls = [a.pair b]),
           valsTup (cast (congrArg (Tup (Arg Val)) hl.symm) (Arg.imm (V := Val) v, ())) =
             cast (congrArg (Tup Val) hl.symm) (v, ()) := by
         intro ls hl; subst hl; rfl
       exact hm (target.legalTys (a.pair b)) hlt
     · have hf : target.keepsPacked (a.pair b) = false := Bool.eq_false_iff.mpr h
-      simp only [hf, Bool.false_eq_true, ↓reduceDIte]
+      rw [dite_eq_right h]
       have hlt : target.legalTys (a.pair b) = target.legalTys a ++ target.legalTys b := by
         simp [LegalTarget.legalTys, hf]
       have hm : ∀ (ls : List Ty) (hl : ls = target.legalTys a ++ target.legalTys b)
@@ -202,9 +201,9 @@ theorem opWp_valsTup_encodeImm (target : LegalTarget) (t : Ty) (v : Val t) :
           valsTup (cast (congrArg (Tup (Arg Val)) hl.symm) xs) =
             cast (congrArg (Tup Val) hl.symm) (valsTup xs) := by
         intro ls hl xs; subst hl; rfl
-      unfold tupToSplit
-      rw [hm (target.legalTys (a.pair b)) hlt, opWp_tupAppend_vals, iha v.1, ihb v.2]
-      simp [encodeVal, hf]
+      dsimp only [tupToSplit, encodeVal]
+      rw [hm (target.legalTys (a.pair b)) hlt, opWp_tupAppend_vals, iha v.1, ihb v.2,
+        dite_eq_right h]
 
 theorem opWp_valsTup_tupToPacked {target : LegalTarget} {a b : Ty}
     (h : target.keepsPacked (a.pair b) = true) (xs : Tup (Arg Val) [a.pair b]) :
@@ -249,7 +248,8 @@ theorem opWp_valsTup_tupToSplit {target : LegalTarget} {a b : Ty}
         cast (congrArg (Tup Val) hl.symm) (valsTup xs) := by
     intro ls hl xs; subst hl; rfl
   rw [hm (target.legalTys (a.pair b)) hlt, opWp_tupAppend_vals, ha, hb]
-  simp [encodeVal, hf]
+  dsimp only [encodeVal]
+  rw [dite_eq_right (by rw [hf]; exact Bool.false_ne_true)]
 
 theorem opWp_valsTup_splitToTup {target : LegalTarget} {a b : Ty}
     (hf : target.keepsPacked (a.pair b) = false)
@@ -262,7 +262,7 @@ theorem opWp_valsTup_splitToTup {target : LegalTarget} {a b : Ty}
   have henc : encodeVal target (a.pair b) v =
       cast (congrArg (Tup Val) hlt.symm)
         (tupAppend (encodeVal target a v.1) (encodeVal target b v.2)) := by
-    simp [encodeVal, hf]
+    dsimp only [encodeVal]; rw [dite_eq_right (by rw [hf]; exact Bool.false_ne_true)]
   rw [henc] at hval
   unfold splitToTup
   have hm : ∀ (ls : List Ty) (hl : ls = target.legalTys a ++ target.legalTys b)
@@ -712,19 +712,18 @@ theorem opWp_rotl_uniformShift :
           lift2 (fun {n} a b => a.rotateRight (b.toNat % n)) (fun a _ => a) u x
             (splatBits w (BitVec.ofNat w (w - s)) u) =
           lift2 (fun {n} a b => a.rotateLeft (b.toNat % n)) (fun a _ => a) u x c)
-  | .bool, c, _, _, h, _ => by simp [uniformShiftLeaf?] at h
-  | .float _, c, _, _, h, _ => by simp [uniformShiftLeaf?] at h
+  | .bool, _, _, _, h, _ => by cases h
+  | .float _, _, _, _, h, _ => by cases h
   | .bits n, c, w, s, h, x => by
-    simp only [uniformShiftLeaf?] at h
-    split at h
-    · cases h
-    · rename_i hne0
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
+    dsimp only [uniformShiftLeaf?] at h
+    by_cases hne0 : (n == 0) = true
+    · rw [ite_eq_left hne0] at h; cases h
+    · rw [ite_eq_right hne0] at h
+      rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
       have hw : 0 < n := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hne0
       have hsw : c.toNat % n < n := Nat.mod_lt _ hw
       refine ⟨rfl, ?_⟩
-      simp only [lift2, splatBits, ↓reduceDIte]
+      dsimp only [lift2, splatBits]; rw [dite_eq_left rfl]
       split
       · rename_i hs0
         have hs0' : c.toNat % n = 0 := by simpa using hs0
@@ -733,14 +732,14 @@ theorem opWp_rotl_uniformShift :
         have hs0' : c.toNat % n ≠ 0 := by simpa using hs0
         exact opWp_rotl_eq_rotr hw x hs0' hsw
   | .pair a b, c, w, s, h, x => by
-    simp only [uniformShiftLeaf?] at h
+    dsimp only [uniformShiftLeaf?] at h
     cases ha : uniformShiftLeaf? a c.1 with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some p =>
       cases hb : uniformShiftLeaf? b c.2 with
-      | none => simp [ha, hb] at h
+      | none => rw [ha, hb] at h; cases h
       | some q =>
-        simp only [ha, hb] at h
+        rw [ha, hb] at h
         dsimp only [bind, Option.bind] at h
         split at h <;> simp at h
         rename_i hcond
@@ -773,19 +772,18 @@ theorem opWp_shl_uniformShift :
               (splatBits w (BitVec.ofNat w (w - s)) u))
             (splatBits w (BitVec.allOnes w <<< s) u) =
           lift2 (fun {n} a b => a <<< (b.toNat % n)) (fun a _ => a) u x c)
-  | .bool, c, _, _, h, _ => by simp [uniformShiftLeaf?] at h
-  | .float _, c, _, _, h, _ => by simp [uniformShiftLeaf?] at h
+  | .bool, _, _, _, h, _ => by cases h
+  | .float _, _, _, _, h, _ => by cases h
   | .bits n, c, w, s, h, x => by
-    simp only [uniformShiftLeaf?] at h
-    split at h
-    · cases h
-    · rename_i hne0
-      simp only [Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
+    dsimp only [uniformShiftLeaf?] at h
+    by_cases hne0 : (n == 0) = true
+    · rw [ite_eq_left hne0] at h; cases h
+    · rw [ite_eq_right hne0] at h
+      rcases Prod.mk.inj (Option.some.inj h) with ⟨rfl, rfl⟩
       have hw : 0 < n := Nat.pos_of_ne_zero fun h0 => by simp [h0] at hne0
       have hsw : c.toNat % n < n := Nat.mod_lt _ hw
       refine ⟨rfl, ?_⟩
-      simp only [lift2, splatBits, ↓reduceDIte]
+      dsimp only [lift2, splatBits]; rw [dite_eq_left rfl, dite_eq_left rfl]
       split
       · rename_i hs0
         have hs0' : c.toNat % n = 0 := by simpa using hs0
@@ -794,14 +792,14 @@ theorem opWp_shl_uniformShift :
         have hs0' : c.toNat % n ≠ 0 := by simpa using hs0
         exact opWp_shl_eq_rotr_and hw x hs0' hsw
   | .pair a b, c, w, s, h, x => by
-    simp only [uniformShiftLeaf?] at h
+    dsimp only [uniformShiftLeaf?] at h
     cases ha : uniformShiftLeaf? a c.1 with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some p =>
       cases hb : uniformShiftLeaf? b c.2 with
-      | none => simp [ha, hb] at h
+      | none => rw [ha, hb] at h; cases h
       | some q =>
-        simp only [ha, hb] at h
+        rw [ha, hb] at h
         dsimp only [bind, Option.bind] at h
         split at h <;> simp at h
         rename_i hcond

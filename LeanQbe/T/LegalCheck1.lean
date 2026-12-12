@@ -77,51 +77,15 @@ public theorem emitSextToW_isLegal (target : LegalTarget) {Γ : List (Ty × VarK
   sextToWEmit_eq_emitSextToW n w x k ▸
     (sextToWEmit n w).run_isLegal target (x, ()) (sextToWEmit_isLegal target hw) ⟨hx, trivial⟩ hk
 
-public theorem emitCountModMul_isLegal (target : LegalTarget) (hv : target.valid = true)
+private theorem emitCountModMul_isLegal (target : LegalTarget) (hv : target.valid = true)
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {w n : Nat}
     (hw : w ∈ target.bitWidths)
     (x : Arg K (.bits w)) (hx : ArgNormal target Γ (.bits w) x)
     {k : Arg K (.bits w) → Expr K KL rs}
     (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.bits w) r) k) :
-    (toTFlat (emitCountModMul w n x k) Γ.length Δ.length).isLegal target Γ Δ = true := by
-  have hleg : target.isLegalTy (.bits w) = true := isLegalTy_bits hw
-  have hwpos : 0 < w := (valid_bitWidth_spec hv hw).1
-  dsimp only [emitCountModMul]
-  refine isLegal_let_op2_2res target (.umulw w) x (.imm _) _ rfl
-    (isLegalOp_of_and2 hw (decide_eq_true hwpos) rfl) hx hleg hleg hleg ?_
-  let Γ1 := pushNormal [.bits w, .bits w] Γ
-  have h01 : CtxExtends Γ Γ1 := CtxExtends.pushNormal [.bits w, .bits w] Γ
-  have hΓ1_eq : Γ1 = (.bits w, .normal) :: (.bits w, .normal) :: Γ := rfl
-  have hhi : ArgNormal target Γ1 (.bits w) (.var (Γ.length + 1)) := by
-    rw [hΓ1_eq]
-    simpa using ArgNormal.head target ((.bits w, .normal) :: Γ) hleg
-  have hx1 : ArgNormal target Γ1 (.bits w) x := hx.mono h01
-  refine isLegal_let_op2_normal target (.sub (.bits w)) x (.var (Γ.length + 1)) _ rfl
-    (isLegalOp_of_decide hw rfl) hx1 hhi hleg ?_
-  let Γ2 := (.bits w, .normal) :: Γ1
-  have h12 : CtxExtends Γ1 Γ2 := CtxExtends.cons _ _
-  refine isLegal_let_op2_normal target (.lshr (.bits w)) (.var Γ1.length) (.imm _) _ rfl
-    (isLegalOp_of_decide hw rfl) (ArgNormal.head target Γ1 hleg) hleg hleg ?_
-  let Γ3 := (.bits w, .normal) :: Γ2
-  have h23 : CtxExtends Γ2 Γ3 := CtxExtends.cons _ _
-  have h13 : CtxExtends Γ1 Γ3 := h12.trans h23
-  refine isLegal_let_op2_normal target (.add (.bits w)) (.var (Γ.length + 1)) (.var Γ2.length) _ rfl
-    (isLegalOp_of_decide hw rfl) (hhi.mono h13) (ArgNormal.head target Γ2 hleg) hleg ?_
-  let Γ4 := (.bits w, .normal) :: Γ3
-  have h34 : CtxExtends Γ3 Γ4 := CtxExtends.cons _ _
-  refine isLegal_let_op2_normal target (.lshr (.bits w)) (.var Γ3.length) (.imm _) _ rfl
-    (isLegalOp_of_decide hw rfl) (ArgNormal.head target Γ3 hleg) hleg hleg ?_
-  let Γ5 := (.bits w, .normal) :: Γ4
-  have h45 : CtxExtends Γ4 Γ5 := CtxExtends.cons _ _
-  refine isLegal_let_op2_normal target (.mul (.bits w)) (.var Γ4.length) (.imm _) _ rfl
-    (isLegalOp_of_decide hw rfl) (ArgNormal.head target Γ4 hleg) hleg hleg ?_
-  let Γ6 := (.bits w, .normal) :: Γ5
-  have h56 : CtxExtends Γ5 Γ6 := CtxExtends.cons _ _
-  have h16 : CtxExtends Γ1 Γ6 := h13.trans (h34.trans (h45.trans h56))
-  refine isLegal_let_op2_normal target (.sub (.bits w)) x (.var Γ5.length) _ rfl
-    (isLegalOp_of_decide hw rfl) (hx1.mono h16) (ArgNormal.head target Γ5 hleg) hleg ?_
-  exact hk ((.bits w, .normal) :: Γ6) (.var Γ6.length)
-    (h01.trans (h16.trans (CtxExtends.cons _ _))) (ArgNormal.head target Γ6 hleg)
+    (toTFlat (emitCountModMul w n x k) Γ.length Δ.length).isLegal target Γ Δ = true :=
+  (emitCountModMul_bundle target w n).isLegal
+    ⟨hw, (valid_bitWidth_spec hv hw).1⟩ (x, ()) ⟨hx, trivial⟩ hk
 
 public theorem emitCountMod_isLegal (target : LegalTarget) (hv : target.valid = true)
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {n w : Nat}
@@ -350,7 +314,7 @@ public theorem ArgNormal_getD_i64 (target : LegalTarget) {Γ : List (Ty × VarKi
     | zero => exact hws w List.mem_cons_self
     | succ i => exact ih (fun x hx => hws x (List.mem_cons_of_mem _ hx)) i
 
-public theorem pushLeafWord64_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+private theorem pushLeafWord64_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (h64 : 64 ∈ target.bitWidths) (w : Nat) :
     ∀ {Γ : List (Ty × VarKind)} (leaf : Arg K i64) (ws : List (Arg K i64)) (acc : Arg K i64)
       (accBits : Nat),
@@ -409,7 +373,7 @@ public theorem pushLeafWord64_isLegal (target : LegalTarget) {Δ : List (List Ty
             · exact (hws x hm).mono hExt3
             · simp only [List.mem_singleton] at hm; subst hm; exact hlo.mono (CtxExtends.cons _ _)
 
-public theorem packLeavesToWords64_go_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+private theorem packLeavesToWords64_go_isLegal (target : LegalTarget) {Δ : List (List Ty)}
     {rs : List Ty} (hv : target.valid = true) :
     ∀ (u : Ty) {Γ : List (Ty × VarKind)} (xs : Tup (Arg K) (target.leafTys u))
       (ws : List (Arg K i64)) (acc : Arg K i64) (accBits : Nat),
@@ -514,7 +478,7 @@ public theorem packLeavesToWords64_isLegal (target : LegalTarget) {Δ : List (Li
     · exact hws' x hm
     · simp only [List.mem_singleton] at hm; subst hm; exact hacc'
 
-public theorem extractBitsFromWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+private theorem extractBitsFromWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
     {rs : List Ty} (h64 : 64 ∈ target.bitWidths) {Γ : List (Ty × VarKind)}
     (words : List (Arg K i64)) (hwords : ∀ w ∈ words, ArgNormal target Γ i64 w)
     (off w : Nat) {k : Arg K i64 → Expr K KL rs}
@@ -642,7 +606,7 @@ public theorem unpackWords64ToLeaves_isLegal (target : LegalTarget) {Δ : List (
       (off + a.size) b hsupp.2 fun Γ2 fb hExt2 hfb => ?_
     exact hk Γ2 (tupAppend fa fb) (hExt1.trans hExt2) (ArgsNormal_tupAppend (hfa.mono hExt2) hfb)
 
-public theorem loadByteChunksToWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+private theorem loadByteChunksToWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
     {rs : List Ty} (hv : target.valid = true) :
     ∀ {Γ : List (Ty × VarKind)} (ptr : Arg K i64) (byteOff : Nat) (cs : List Nat)
       (ws : List (Arg K i64)) (acc : Arg K i64) (accBits : Nat),
@@ -721,7 +685,7 @@ public theorem loadByteChunksToWords64_isLegal (target : LegalTarget) {Δ : List
         (isLegalOp_of_decide h64 rfl) hptr hleg64 hleg64 ?_
       exact afterAddr (.var Γ.length) (CtxExtends.cons _ _) (ArgNormal.head target Γ hleg64)
 
-public theorem storeByteChunksFromWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
+private theorem storeByteChunksFromWords64_isLegal (target : LegalTarget) {Δ : List (List Ty)}
   {rs : List Ty}
     (hv : target.valid = true) :
     ∀ {Γ : List (Ty × VarKind)} (words : List (Arg K i64)) (ptr : Arg K i64) (byteOff : Nat)
@@ -782,7 +746,7 @@ public theorem storeByteChunksFromWords64_isLegal (target : LegalTarget) {Δ : L
         (isLegalOp_of_and3 h64 hcw (decide_eq_true hlt) rfl) hraw hlegCw ?_
       exact afterVal (.var Γ1.length) (CtxExtends.cons _ _) (ArgNormal.head target Γ1 hlegCw)
 
-public theorem emitLoadBits_go_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+private theorem emitLoadBits_go_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {n w : Nat} (hw : w ∈ target.bitWidths) :
     ∀ {Γ : List (Ty × VarKind)} (ptr : Arg K i64) (byteOff : Nat) (cs : List Nat)
       (acc : Option (Arg K (.bits w))) {k : Arg K (.bits w) → Expr K KL rs},
@@ -960,7 +924,7 @@ public theorem emitLoadBits_go_isLegal (target : LegalTarget) {Δ : List (List T
               (hExt12.trans ((CtxExtends.cons _ _).trans (CtxExtends.cons _ _)))
               (ArgNormal.head target Γ3 hlegW)
 
-public theorem emitLoadBits_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+private theorem emitLoadBits_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {n w : Nat} (hw : w ∈ target.bitWidths)
     {Γ : List (Ty × VarKind)} (ptr : Arg K i64) (hptr : ArgNormal target Γ i64 ptr)
     {k : Arg K (.bits w) → Expr K KL rs}
@@ -975,7 +939,7 @@ public theorem emitLoadBits_isLegal (target : LegalTarget) {Δ : List (List Ty)}
     refine emitLoadBits_go_isLegal target hv hw ptr 0 _ none hptr ?_ (fun _ h => by cases h) hk
     exact (chunkBytes_pos_mem_sum target.bitWidths (valid_mem8 hv) ((n + 7) / 8)).1
 
-public theorem emitStoreBits_go_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+private theorem emitStoreBits_go_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {w : Nat} (hw : w ∈ target.bitWidths) :
     ∀ {Γ : List (Ty × VarKind)} (v : Arg K (.bits w)) (ptr : Arg K i64) (byteOff : Nat)
       (cs : List Nat) {k : Expr K KL rs},
@@ -1061,7 +1025,7 @@ public theorem emitStoreBits_go_isLegal (target : LegalTarget) {Δ : List (List 
             ((ArgNormal.head target Γ1 hlegCw).mono (CtxExtends.cons _ _))
               (ArgNormal.head target Γ2 hleg64)
 
-public theorem emitStoreBits_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
+private theorem emitStoreBits_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true) {n w : Nat} (hw : w ∈ target.bitWidths)
     {Γ : List (Ty × VarKind)} (v : Arg K (.bits w)) (ptr : Arg K i64) {k : Expr K KL rs}
     (hvarg : ArgNormal target Γ (.bits w) v) (hptr : ArgNormal target Γ i64 ptr)
@@ -1236,37 +1200,12 @@ public theorem legalFloatBit2_isLegal (target : LegalTarget) {Δ : List (List Ty
     {k : Arg K (.float f) → Expr K KL rs}
     (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.float f) r) k) :
     (toTFlat (legalFloatBit2 target mkOp mkFOp f x y k) Γ.length Δ.length).isLegal target Γ Δ =
-      true := by
+      true :=
   have ⟨hfw, _⟩ := valid_float_spec hv hf
-  have hlegF : target.isLegalTy (.float f) = true := isLegalTy_float hf
-  have hlegFw : target.isLegalTy (.bits f.width) = true := isLegalTy_bits hfw
-  dsimp only [legalFloatBit2]
-  by_cases hsb : target.scalarFloatBitwise = true
-  · simp only [hsb, ↓reduceIte]
-    refine isLegal_let_op2_normal target (mkFOp f) x y _ (hmkFNe f) (hmkFOp f _ hsb hf) hx hy hlegF
-      ?_
-    exact hk _ (.var Γ.length) (CtxExtends.cons _ _) (ArgNormal.head target Γ hlegF)
-  · simp only [hsb, Bool.false_eq_true, ↓reduceIte]
-    refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) x _ rfl
-      (isLegalOp_bitcast hlegF hlegFw rfl) hx hlegFw ?_
-    let Γ1 := (.bits f.width, VarKind.normal) :: Γ
-    have hExt1 : CtxExtends Γ Γ1 := CtxExtends.cons _ _
-    refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) y _ rfl
-      (isLegalOp_bitcast hlegF hlegFw rfl) (hy.mono hExt1) hlegFw ?_
-    let Γ2 := (.bits f.width, VarKind.normal) :: Γ1
-    have hExt2 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
-    refine isLegal_let_op2_normal target (mkOp f.width) (.var Γ.length) (.var Γ1.length) _
-      (hmkNe f.width)
-      (hmkOp f.width _ hfw)
-      ((ArgNormal.head target Γ hlegFw).mono (CtxExtends.cons _ _))
-        (ArgNormal.head target Γ1 hlegFw) hlegFw ?_
-    let Γ3 := (.bits f.width, VarKind.normal) :: Γ2
-    have hExt3 : CtxExtends Γ Γ3 := hExt2.trans (CtxExtends.cons _ _)
-    refine isLegal_let_op1_normal target (.bitcast (.bits f.width) (.float f) rfl) (.var Γ2.length)
-      _ rfl
-      (isLegalOp_bitcast hlegFw hlegF rfl) (ArgNormal.head target Γ2 hlegFw)
-        hlegF ?_
-    exact hk _ (.var Γ3.length) (hExt3.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ3 hlegF)
+  (legalFloatBit2_bundle target mkOp mkFOp f).isLegal
+    ⟨hf, hfw, hmkNe f.width, hmkFNe f, fun u => hmkOp f.width u hfw,
+      fun hsb u => hmkFOp f u hsb hf⟩
+    (x, y, ()) ⟨hx, hy, trivial⟩ hk
 
 public theorem legalFloatBits2_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true)
@@ -1278,29 +1217,10 @@ public theorem legalFloatBits2_isLegal (target : LegalTarget) {Δ : List (List T
       (hy : ArgNormal target Γ (.float f) y)
     {k : Arg K (.float f) → Expr K KL rs}
     (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.float f) r) k) :
-    (toTFlat (legalFloatBits2 mkOp f x y k) Γ.length Δ.length).isLegal target Γ Δ = true := by
+    (toTFlat (legalFloatBits2 mkOp f x y k) Γ.length Δ.length).isLegal target Γ Δ = true :=
   have ⟨hfw, _⟩ := valid_float_spec hv hf
-  have hlegF : target.isLegalTy (.float f) = true := isLegalTy_float hf
-  have hlegFw : target.isLegalTy (.bits f.width) = true := isLegalTy_bits hfw
-  dsimp only [legalFloatBits2]
-  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) x _ rfl
-    (isLegalOp_bitcast hlegF hlegFw rfl) hx hlegFw ?_
-  let Γ1 := (.bits f.width, VarKind.normal) :: Γ
-  have hExt1 : CtxExtends Γ Γ1 := CtxExtends.cons _ _
-  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) y _ rfl
-    (isLegalOp_bitcast hlegF hlegFw rfl) (hy.mono hExt1) hlegFw ?_
-  let Γ2 := (.bits f.width, VarKind.normal) :: Γ1
-  have hExt2 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
-  refine isLegal_let_op2_normal target (mkOp f.width) (.var Γ.length) (.var Γ1.length) _
-    (hmkNe f.width) (hmkOp f.width _ hfw)
-    ((ArgNormal.head target Γ hlegFw).mono (CtxExtends.cons _ _))
-    (ArgNormal.head target Γ1 hlegFw) hlegFw ?_
-  let Γ3 := (.bits f.width, VarKind.normal) :: Γ2
-  have hExt3 : CtxExtends Γ Γ3 := hExt2.trans (CtxExtends.cons _ _)
-  refine isLegal_let_op1_normal target (.bitcast (.bits f.width) (.float f) rfl) (.var Γ2.length)
-    _ rfl (isLegalOp_bitcast hlegFw hlegF rfl)
-    (ArgNormal.head target Γ2 hlegFw) hlegF ?_
-  exact hk _ (.var Γ3.length) (hExt3.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ3 hlegF)
+  (legalFloatBits2_bundle target mkOp f).isLegal
+    ⟨hf, hfw, hmkNe f.width, fun u => hmkOp f.width u hfw⟩ (x, y, ()) ⟨hx, hy, trivial⟩ hk
 
 public theorem legalFloatBits1_isLegal (target : LegalTarget) {Δ : List (List Ty)} {rs : List Ty}
     (hv : target.valid = true)
@@ -1311,23 +1231,10 @@ public theorem legalFloatBits1_isLegal (target : LegalTarget) {Δ : List (List T
     (x : Arg K (.float f)) (hx : ArgNormal target Γ (.float f) x)
     {k : Arg K (.float f) → Expr K KL rs}
     (hk : IsLegalCont target Γ Δ (fun Γ' r => ArgNormal target Γ' (.float f) r) k) :
-    (toTFlat (legalFloatBits1 mkOp f x k) Γ.length Δ.length).isLegal target Γ Δ = true := by
+    (toTFlat (legalFloatBits1 mkOp f x k) Γ.length Δ.length).isLegal target Γ Δ = true :=
   have ⟨hfw, _⟩ := valid_float_spec hv hf
-  have hlegF : target.isLegalTy (.float f) = true := isLegalTy_float hf
-  have hlegFw : target.isLegalTy (.bits f.width) = true := isLegalTy_bits hfw
-  dsimp only [legalFloatBits1]
-  refine isLegal_let_op1_normal target (.bitcast (.float f) (.bits f.width) rfl) x _ rfl
-    (isLegalOp_bitcast hlegF hlegFw rfl) hx hlegFw ?_
-  let Γ1 := (.bits f.width, VarKind.normal) :: Γ
-  have hExt1 : CtxExtends Γ Γ1 := CtxExtends.cons _ _
-  refine isLegal_let_op1_normal target (mkOp f.width) (.var Γ.length) _
-    (hmkNe f.width) (hmkOp f.width _ hfw) (ArgNormal.head target Γ hlegFw) hlegFw ?_
-  let Γ2 := (.bits f.width, VarKind.normal) :: Γ1
-  have hExt2 : CtxExtends Γ Γ2 := hExt1.trans (CtxExtends.cons _ _)
-  refine isLegal_let_op1_normal target (.bitcast (.bits f.width) (.float f) rfl) (.var Γ1.length)
-    _ rfl (isLegalOp_bitcast hlegFw hlegF rfl)
-    (ArgNormal.head target Γ1 hlegFw) hlegF ?_
-  exact hk _ (.var Γ2.length) (hExt2.trans (CtxExtends.cons _ _)) (ArgNormal.head target Γ2 hlegF)
+  (legalFloatBits1_bundle target mkOp f).isLegal
+    ⟨hf, hfw, hmkNe f.width, hmkOp f.width false hfw⟩ (x, ()) ⟨hx, trivial⟩ hk
 
 
 end LegalIsLegal

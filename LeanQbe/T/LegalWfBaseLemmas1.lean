@@ -765,18 +765,6 @@ public theorem joinArgs_rel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
   | _ :: _, (_, _), (_, _), .cons h hs =>
     TRel_tupAppend (legalArg_rel target hc h) (joinArgs_rel hc hs)
 
-public theorem Wf.let3 {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c u : Ty} (code : OpCode [a, b, c] [u])
-    {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} {y₁ : Arg V₁ b} {y₂ : Arg V₂ b}
-    {z₁ : Arg V₁ c} {z₂ : Arg V₂ c}
-    (hx : ArgRel G a x₁ x₂) (hy : ArgRel G b y₁ y₂) (hz : ArgRel G c z₁ z₂)
-    {k₁ : Arg V₁ u → Expr V₁ L₁ rs} {k₂ : Arg V₂ u → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' u r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (.let_ (op3 code x₁ y₁ z₁) fun r => k₁ (.var r.fst))
-           (.let_ (op3 code x₂ y₂ z₂) fun r => k₂ (.var r.fst)) :=
-  .let_ (.mk code (.cons hx (.cons hy (.cons hz .nil)))) fun r₁ r₂ =>
-    hk (fun _ hp => List.mem_cons_of_mem _ hp) (.var r₁.fst) (.var r₂.fst) (.var List.mem_cons_self)
-
 public theorem Wf.let1M {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a u : Ty} (code : OpCode [a] [u])
     {x₁ : Arg V₁ a} {x₂ : Arg V₂ a} (hx : ArgRel G a x₁ x₂)
@@ -839,27 +827,14 @@ public theorem emitMaskToN_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
   maskToNEmit_eq_emitMaskToN n w x₁ k₁ ▸ maskToNEmit_eq_emitMaskToN n w x₂ k₂ ▸
     (maskToNEmit n w).run_wf (.cons hx .nil) hk
 
-public theorem emitCountModMul_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem emitCountModMul_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (w n : Nat)
     {x₁ : Arg V₁ (.bits w)} {x₂ : Arg V₂ (.bits w)} (hx : ArgRel G (.bits w) x₁ x₂)
     {k₁ : Arg V₁ (.bits w) → Expr V₁ L₁ rs} {k₂ : Arg V₂ (.bits w) → Expr V₂ L₂ rs}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, ArgRel G' (.bits w) y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂))
       :
     Wf G D (emitCountModMul w n x₁ k₁) (emitCountModMul w n x₂ k₂) :=
-  .let_ (.mk (.umulw w) (.cons hx (.cons (.imm _) .nil))) fun (lo₁, hi₁, ()) (lo₂, hi₂, ()) =>
-  have h0 : ∀ p ∈ G, p ∈ (⟨.bits w, lo₁, lo₂⟩ :: ⟨.bits w, hi₁, hi₂⟩ :: G) :=
-    fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp)
-  have hhi : ArgRel (⟨.bits w, lo₁, lo₂⟩ :: ⟨.bits w, hi₁, hi₂⟩ :: G) (.bits w)
-      (.var hi₁) (.var hi₂) :=
-    .var (List.mem_cons_of_mem _ List.mem_cons_self)
-  Wf.let2 (.sub (.bits w)) (hx.weaken h0) hhi fun s1 _ _ ht1 =>
-  Wf.let2 (.lshr (.bits w)) ht1 (.imm _) fun s2 _ _ ht2 =>
-  Wf.let2 (.add (.bits w)) (hhi.weaken (sub_trans s1 s2)) ht2 fun s3 _ _ ht3 =>
-  Wf.let2 (.lshr (.bits w)) ht3 (.imm _) fun s4 _ _ hq =>
-  Wf.let2 (.mul (.bits w)) hq (.imm _) fun s5 _ _ hqn =>
-  have s05 := sub_trans h0 (sub_trans s1 (sub_trans s2 (sub_trans s3 (sub_trans s4 s5))))
-  Wf.let2 (.sub (.bits w)) (hx.weaken s05) hqn fun s6 rem₁ rem₂ hrem =>
-  hk (sub_trans s05 s6) rem₁ rem₂ hrem
+  (emitCountModMul_bundle .aarch64 w n).wf (.cons hx .nil) hk
 
 public theorem emitCountMod_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (n w : Nat)

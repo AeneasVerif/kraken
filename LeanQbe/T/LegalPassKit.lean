@@ -33,6 +33,34 @@ namespace LegalPassKit
 
 /-! ## 1. `TFlat.supportsSource` & `TBlocks.supportsSource` `[t_step_simp]` Rules -/
 
+private theorem band2 {a b : Bool} : (a && b) = true ↔ a = true ∧ b = true :=
+  Bool.and_eq_true_iff
+
+private theorem band3L {a b c : Bool} :
+    ((a && b) && c) = true ↔ (a = true ∧ b = true) ∧ c = true := by
+  simp only [Bool.and_eq_true_iff]
+
+private theorem band3R {a b c : Bool} :
+    ((a && b) && c) = true ↔ a = true ∧ b = true ∧ c = true := by
+  simp only [Bool.and_eq_true_iff, and_assoc]
+
+private theorem band4R {a b c d : Bool} :
+    (((a && b) && c) && d) = true ↔ a = true ∧ b = true ∧ c = true ∧ d = true := by
+  simp only [Bool.and_eq_true_iff, and_assoc]
+
+private theorem band6R {a b c d e f : Bool} :
+    (((((a && b) && c) && d) && e) && f) = true ↔
+      a = true ∧ b = true ∧ c = true ∧ d = true ∧ e = true ∧ f = true := by
+  simp only [Bool.and_eq_true_iff, and_assoc]
+
+private theorem bandDec3L {a : Bool} {p : Prop} [Decidable p] {c : Bool} :
+    ((a && decide p) && c) = true ↔ (a = true ∧ p) ∧ c = true := by
+  simp only [Bool.and_eq_true_iff, decide_eq_true_eq]
+
+private theorem bandDec4L {p : Prop} [Decidable p] {a b c : Bool} :
+    (((decide p && a) && b) && c) = true ↔ (p ∧ a = true ∧ b = true) ∧ c = true := by
+  simp only [Bool.and_eq_true_iff, decide_eq_true_eq, and_assoc]
+
 theorem toTBlocks_supportsSource_get_full (target : LegalTarget) {rs : List Ty} (nv nl : Nat) :
     ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig),
       (toTBlocks bs nv nl).supportsSource target = true →
@@ -40,14 +68,9 @@ theorem toTBlocks_supportsSource_get_full (target : LegalTarget) {rs : List Ty} 
         ts.all target.supportsTy = true ∧
         (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true
   | _, .nil, _, _, i => nomatch i
-  | _, .cons _ _, hs, _, .here => by
-    dsimp only [toTBlocks, TBlocks.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact ⟨hs.1.1, hs.1.2⟩
-  | _, .cons _ bs, hs, _, .there i => by
-    dsimp only [toTBlocks, TBlocks.supportsSource] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact toTBlocks_supportsSource_get_full target nv nl bs hs.2 i
+  | _, .cons _ _, hs, _, .here => (band3L.mp hs).1
+  | _, .cons _ bs, hs, _, .there i =>
+    toTBlocks_supportsSource_get_full target nv nl bs (band3L.mp hs).2 i
 
 theorem toTBlocks_supportsSource_get (target : LegalTarget) {rs : List Ty} (nv nl : Nat)
     {sig : List (List Ty)} (bs : Blocks K KL rs sig)
@@ -63,24 +86,21 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
         (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true) →
       (toTBlocks bs nv nl).supportsSource target = true
   | [], .nil, _, _ => rfl
-  | _ :: _, .cons _ bs, hsig, hget => by
-    dsimp only [List.all_cons] at hsig
-    simp only [Bool.and_eq_true] at hsig
-    dsimp only [toTBlocks, TBlocks.supportsSource]
-    simp only [Bool.and_eq_true]
-    exact ⟨⟨hsig.1, hget .here⟩, toTBlocks_supportsSource_of_get target nv nl bs hsig.2
-      (fun i => hget (.there i))⟩
+  | _ :: _, .cons _ bs, hsig, hget =>
+    have hs := band2.mp hsig
+    band3L.mpr ⟨⟨hs.1, hget .here⟩,
+      toTBlocks_supportsSource_of_get target nv nl bs hs.2 fun i => hget (.there i)⟩
 
 @[t_step_simp] theorem TFlat.supportsSource_let {target : LegalTarget} {rs ts : List Ty}
     {op : Op K ts} {k : TFlat rs} :
     (TFlat.let_ op k).supportsSource target = true ↔
-      target.supportsOpCode op.code = true ∧ k.supportsSource target = true := by
-  simp [TFlat.supportsSource]
+      target.supportsOpCode op.code = true ∧ k.supportsSource target = true :=
+  band2
 
 @[t_step_simp] theorem TFlat.supportsSource_roAddr {target : LegalTarget} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} :
-    (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true := by
-  simp [TFlat.supportsSource]
+    (TFlat.roAddr sym k).supportsSource target = true ↔ k.supportsSource target = true :=
+  Iff.rfl
 
 @[t_step_simp] theorem TFlat.supportsSource_fnAddr {target : LegalTarget} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} :
@@ -89,21 +109,21 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
 @[t_step_simp] theorem TFlat.supportsSource_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSource target = true ↔
-      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSource target = true := by
-  simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
+      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSource target = true :=
+  bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSource_store {target : LegalTarget} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.store v a k).supportsSource target = true ↔
-      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSource target = true := by
-  simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
+      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSource target = true :=
+  bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSource_call {target : LegalTarget} {rs : List Ty}
     {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.call f bs (hint := hint) args k).supportsSource target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
-        k.supportsSource target = true := by
-  simp [TFlat.supportsSource, Bool.and_assoc, and_assoc]
+        k.supportsSource target = true :=
+  band3L
 
 @[t_step_simp] theorem TFlat.supportsSource_callTable {target : LegalTarget} {rs : List Ty}
     {tbl : CallTable} {as bs : List Ty} {idx : Arg K i32} {args : Tup (Arg K) as}
@@ -119,8 +139,8 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {k : TFlat rs} :
     (TFlat.callTable tbl bs idx args k).supportsSourceTables target = true ↔
       (32 ∈ target.bitWidths ∧ as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
-        k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+        k.supportsSourceTables target = true :=
+  bandDec4L
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_callInd {target : LegalTarget} {rs : List Ty}
     {fn : Arg K i64} {as bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs} :
@@ -130,14 +150,14 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
     (TFlat.stackalloc size align ts body k).supportsSource target = true ↔
       ts.all target.supportsTy = true ∧ body.supportsSource target = true ∧
-        k.supportsSource target = true := by
-  simp [TFlat.supportsSource, Bool.and_assoc]
+        k.supportsSource target = true :=
+  band3R
 
 @[t_step_simp] theorem TFlat.supportsSource_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
     (TFlat.jnz c t e).supportsSource target = true ↔
-      t.supportsSource target = true ∧ e.supportsSource target = true := by
-  simp [TFlat.supportsSource]
+      t.supportsSource target = true ∧ e.supportsSource target = true :=
+  band2
 
 @[t_step_simp] theorem TFlat.supportsSource_jump {target : LegalTarget} {rs ts : List Ty}
     {j : Nat} {args : Tup (Arg K) ts} :
@@ -158,8 +178,8 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {sig : List (List Ty)} {bs : TBlocks rs sig} {k : TFlat rs} :
     (TFlat.group bs k).supportsSource target = true ↔
       sig.all (·.all target.supportsTy) = true ∧
-        bs.supportsSource target = true ∧ k.supportsSource target = true := by
-  simp [TFlat.supportsSource, Bool.and_assoc]
+        bs.supportsSource target = true ∧ k.supportsSource target = true :=
+  band3R
 
 @[t_step_simp] theorem TBlocks.supportsSource_nil {target : LegalTarget} {rs : List Ty} :
     (TBlocks.nil : TBlocks rs []).supportsSource target = true := rfl
@@ -168,8 +188,8 @@ theorem toTBlocks_supportsSource_of_get (target : LegalTarget) {rs : List Ty} (n
     {sig : List (List Ty)} {b : TFlat rs} {bs : TBlocks rs sig} :
     (TBlocks.cons (ts := ts) b bs).supportsSource target = true ↔
       (ts.all target.supportsTy = true ∧ b.supportsSource target = true) ∧
-        bs.supportsSource target = true := by
-  simp [TBlocks.supportsSource, Bool.and_assoc, and_assoc]
+        bs.supportsSource target = true :=
+  band3L
 
 @[t_step_simp] theorem toTFlat_supportsSource_let {target : LegalTarget} {rs ts : List Ty}
     {op : Op K ts} {k : Tup K ts → Expr K KL rs} {nv nl : Nat} :
@@ -282,14 +302,9 @@ theorem toTBlocks_supportsSourceTables_get_full (target : LegalTarget) {rs : Lis
         (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSourceTables target =
           true
   | _, .nil, _, _, i => nomatch i
-  | _, .cons _ _, hs, _, .here => by
-    dsimp only [toTBlocks, TBlocks.supportsSourceTables] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact ⟨hs.1.1, hs.1.2⟩
-  | _, .cons _ bs, hs, _, .there i => by
-    dsimp only [toTBlocks, TBlocks.supportsSourceTables] at hs
-    simp only [Bool.and_eq_true] at hs
-    exact toTBlocks_supportsSourceTables_get_full target nv nl bs hs.2 i
+  | _, .cons _ _, hs, _, .here => (band3L.mp hs).1
+  | _, .cons _ bs, hs, _, .there i =>
+    toTBlocks_supportsSourceTables_get_full target nv nl bs (band3L.mp hs).2 i
 
 theorem toTBlocks_supportsSourceTables_get (target : LegalTarget) {rs : List Ty} (nv nl : Nat)
     {sig : List (List Ty)} (bs : Blocks K KL rs sig)
@@ -307,25 +322,22 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
           true) →
       (toTBlocks bs nv nl).supportsSourceTables target = true
   | [], .nil, _, _ => rfl
-  | _ :: _, .cons _ bs, hsig, hget => by
-    dsimp only [List.all_cons] at hsig
-    simp only [Bool.and_eq_true] at hsig
-    dsimp only [toTBlocks, TBlocks.supportsSourceTables]
-    simp only [Bool.and_eq_true]
-    exact ⟨⟨hsig.1, hget .here⟩, toTBlocks_supportsSourceTables_of_get target nv nl bs hsig.2
-      (fun i => hget (.there i))⟩
+  | _ :: _, .cons _ bs, hsig, hget =>
+    have hs := band2.mp hsig
+    band3L.mpr ⟨⟨hs.1, hget .here⟩,
+      toTBlocks_supportsSourceTables_of_get target nv nl bs hs.2 fun i => hget (.there i)⟩
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_let {target : LegalTarget} {rs ts : List Ty}
     {op : Op K ts} {k : TFlat rs} :
     (TFlat.let_ op k).supportsSourceTables target = true ↔
-      target.supportsOpCode op.code = true ∧ k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables]
+      target.supportsOpCode op.code = true ∧ k.supportsSourceTables target = true :=
+  band2
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_roAddr {target : LegalTarget} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} :
     (TFlat.roAddr sym k).supportsSourceTables target = true ↔
-      k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables]
+      k.supportsSourceTables target = true :=
+  Iff.rfl
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_fnAddr {target : LegalTarget} {rs : List Ty}
     {sym : Sym} {k : TFlat rs} :
@@ -334,34 +346,34 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
 @[t_step_simp] theorem TFlat.supportsSourceTables_load {target : LegalTarget} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).supportsSourceTables target = true ↔
-      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSourceTables target = true :=
+  bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_store {target : LegalTarget} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.store v a k).supportsSourceTables target = true ↔
-      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+      (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧ k.supportsSourceTables target = true :=
+  bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_call {target : LegalTarget} {rs : List Ty}
     {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.call f bs (hint := hint) args k).supportsSourceTables target = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
-        k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc, and_assoc]
+        k.supportsSourceTables target = true :=
+  band3L
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_stackalloc {target : LegalTarget} {rs : List Ty}
     {size align : Nat} {ts : List Ty} {body k : TFlat rs} :
     (TFlat.stackalloc size align ts body k).supportsSourceTables target = true ↔
       ts.all target.supportsTy = true ∧ body.supportsSourceTables target = true ∧
-        k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc]
+        k.supportsSourceTables target = true :=
+  band3R
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_jnz {target : LegalTarget} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
     (TFlat.jnz c t e).supportsSourceTables target = true ↔
-      t.supportsSourceTables target = true ∧ e.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables]
+      t.supportsSourceTables target = true ∧ e.supportsSourceTables target = true :=
+  band2
 
 @[t_step_simp] theorem TFlat.supportsSourceTables_jump {target : LegalTarget} {rs ts : List Ty}
     {j : Nat} {args : Tup (Arg K) ts} :
@@ -382,8 +394,8 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
     {sig : List (List Ty)} {bs : TBlocks rs sig} {k : TFlat rs} :
     (TFlat.group bs k).supportsSourceTables target = true ↔
       sig.all (·.all target.supportsTy) = true ∧
-        bs.supportsSourceTables target = true ∧ k.supportsSourceTables target = true := by
-  simp [TFlat.supportsSourceTables, Bool.and_assoc]
+        bs.supportsSourceTables target = true ∧ k.supportsSourceTables target = true :=
+  band3R
 
 @[t_step_simp] theorem TBlocks.supportsSourceTables_nil {target : LegalTarget} {rs : List Ty} :
     (TBlocks.nil : TBlocks rs []).supportsSourceTables target = true := rfl
@@ -392,8 +404,8 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
     {sig : List (List Ty)} {b : TFlat rs} {bs : TBlocks rs sig} :
     (TBlocks.cons (ts := ts) b bs).supportsSourceTables target = true ↔
       (ts.all target.supportsTy = true ∧ b.supportsSourceTables target = true) ∧
-        bs.supportsSourceTables target = true := by
-  simp [TBlocks.supportsSourceTables, Bool.and_assoc, and_assoc]
+        bs.supportsSourceTables target = true :=
+  band3L
 
 @[t_step_simp] theorem toTFlat_supportsSourceTables_let {target : LegalTarget} {rs ts : List Ty}
     {op : Op K ts} {k : Tup K ts → Expr K KL rs} {nv nl : Nat} :
@@ -496,26 +508,15 @@ theorem toTBlocks_supportsSourceTables_of_get (target : LegalTarget) {rs : List 
   if allowTables then bs.supportsSourceTables target else bs.supportsSource target
 
 theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTables : Bool)
-    {rs : List Ty} (nv nl : Nat) :
-    ∀ {sig : List (List Ty)} (bs : Blocks K KL rs sig),
-      TBlocks.supportsSourceWith target allowTables (toTBlocks bs nv nl) = true →
-      ∀ {ts} (i : Member ts sig),
-        ts.all target.supportsTy = true ∧
-        TFlat.supportsSourceWith target allowTables
-          (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl) = true
-  | _, .nil, _, _, i => nomatch i
-  | _, .cons _ _, hs, _, .here => by
-    cases allowTables <;>
-      simp only [TBlocks.supportsSourceWith, TFlat.supportsSourceWith, toTBlocks,
-        TBlocks.supportsSource, TBlocks.supportsSourceTables, ↓reduceIte, Bool.false_eq_true,
-        Bool.and_eq_true] at hs ⊢ <;>
-      exact ⟨hs.1.1, hs.1.2⟩
-  | _, .cons _ bs, hs, _, .there i => by
-    cases allowTables <;>
-      simp only [TBlocks.supportsSourceWith, toTBlocks, TBlocks.supportsSource,
-        TBlocks.supportsSourceTables, ↓reduceIte, Bool.false_eq_true, Bool.and_eq_true] at hs <;>
-      exact toTBlocks_supportsSourceWith_get_full target _ nv nl bs
-        (by simpa [TBlocks.supportsSourceWith] using hs.2) i
+    {rs : List Ty} (nv nl : Nat) {sig : List (List Ty)} (bs : Blocks K KL rs sig)
+    (hs : TBlocks.supportsSourceWith target allowTables (toTBlocks bs nv nl) = true)
+    {ts} (i : Member ts sig) :
+    ts.all target.supportsTy = true ∧
+      TFlat.supportsSourceWith target allowTables
+        (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl) = true := by
+  cases allowTables
+  · exact toTBlocks_supportsSource_get_full target nv nl bs hs i
+  · exact toTBlocks_supportsSourceTables_get_full target nv nl bs hs i
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_let {target : LegalTarget} {allowTables : Bool}
     {rs ts : List Ty} {op : Op K ts} {k : Tup K ts → Expr K KL rs} {nv nl : Nat} :
@@ -523,15 +524,15 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
       target.supportsOpCode op.code = true ∧
         TFlat.supportsSourceWith target allowTables
           (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables]
+  cases allowTables
+  · exact toTFlat_supportsSource_let
+  · exact toTFlat_supportsSourceTables_let
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_roAddr {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
     TFlat.supportsSourceWith target allowTables (toTFlat (.roAddr sym k) nv nl) = true ↔
       TFlat.supportsSourceWith target allowTables (toTFlat (k nv) (nv + 1) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables]
+  cases allowTables <;> exact Iff.rfl
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_fnAddr {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {sym : Sym} {k : K i64 → Expr K KL rs} {nv nl : Nat} :
@@ -543,18 +544,14 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
     TFlat.supportsSourceWith target allowTables (toTFlat (.load t a k) nv nl) = true ↔
       (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧
         TFlat.supportsSourceWith target allowTables (toTFlat (k nv) (nv + 1) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-      Bool.and_assoc, and_assoc]
+  cases allowTables <;> exact bandDec3L
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_store {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {t : Ty} {v : Arg K t} {a : Arg K i64} {k : Expr K KL rs} {nv nl : Nat} :
     TFlat.supportsSourceWith target allowTables (toTFlat (.store v a k) nv nl) = true ↔
       (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧
         TFlat.supportsSourceWith target allowTables (toTFlat k nv nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-      Bool.and_assoc, and_assoc]
+  cases allowTables <;> exact bandDec3L
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_call {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as}
@@ -564,9 +561,7 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         TFlat.supportsSourceWith target allowTables
           (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-      Bool.and_assoc, and_assoc]
+  cases allowTables <;> exact band3L
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_callTable {target : LegalTarget}
     {allowTables : Bool} {rs : List Ty} {tbl : CallTable} {as bs : List Ty}
@@ -577,9 +572,15 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
         as.all target.supportsTy = true ∧ bs.all target.supportsTy = true ∧
         TFlat.supportsSourceWith target allowTables
           (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-      Bool.and_assoc]
+  cases allowTables
+  · change false = true ↔ false = true ∧ _
+    exact ⟨fun h => False.elim (Bool.false_ne_true h), fun h => h.1⟩
+  · change (toTFlat (.callTable tbl (bs := bs) idx args k) nv nl).supportsSourceTables target =
+        true ↔ true = true ∧ 32 ∈ target.bitWidths ∧
+        as.all target.supportsTy = true ∧ bs.all target.supportsTy = true ∧
+        (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl).supportsSourceTables target = true
+    rw [toTFlat_supportsSourceTables_callTable]
+    simp only [true_and, and_assoc]
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_callInd {target : LegalTarget}
     {allowTables : Bool} {rs : List Ty} {fn : Arg K i64} {as bs : List Ty}
@@ -597,17 +598,14 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
         TFlat.supportsSourceWith target allowTables (toTFlat (body nv 0) (nv + 1) 1) = true ∧
         TFlat.supportsSourceWith target allowTables
           (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables,
-      Bool.and_assoc]
+  cases allowTables <;> exact band3R
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_jnz {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {c : Arg K .bool} {t e : Expr K KL rs} {nv nl : Nat} :
     TFlat.supportsSourceWith target allowTables (toTFlat (.jnz c t e) nv nl) = true ↔
       TFlat.supportsSourceWith target allowTables (toTFlat t nv nl) = true ∧
         TFlat.supportsSourceWith target allowTables (toTFlat e nv nl) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, toTFlat, TFlat.supportsSource, TFlat.supportsSourceTables]
+  cases allowTables <;> exact band2
 
 @[t_step_simp] theorem toTFlat_supportsSourceWith_jump {target : LegalTarget} {allowTables : Bool}
     {rs ts : List Ty} {j : KL ts} {args : Tup (Arg K) ts} {nv nl : Nat} :
@@ -641,9 +639,9 @@ theorem toTBlocks_supportsSourceWith_get_full (target : LegalTarget) (allowTable
           (toTBlocks (bs (Tup.levels sig nl)) nv (nl + sig.length)) = true ∧
         TFlat.supportsSourceWith target allowTables
           (toTFlat (k (Tup.levels sig nl)) nv (nl + sig.length)) = true := by
-  cases allowTables <;>
-    simp [TFlat.supportsSourceWith, TBlocks.supportsSourceWith, toTFlat, TFlat.supportsSource,
-      TFlat.supportsSourceTables, Bool.and_assoc]
+  cases allowTables
+  · exact toTFlat_supportsSource_group
+  · exact toTFlat_supportsSourceTables_group
 
 /-- Unified `Func` source-support predicate parameterized by `allowTables`. -/
 @[expose] def Func.supportsSourceWith (target : LegalTarget) (allowTables : Bool)
@@ -694,13 +692,15 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     TFlat.supportsSourceWith target allowTables (.let_ op k) = true ↔
       target.supportsOpCode op.code = true ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables
+  · exact TFlat.supportsSource_let
+  · exact TFlat.supportsSourceTables_let
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_roAddr {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {sym : Sym} {k : TFlat rs} :
     TFlat.supportsSourceWith target allowTables (.roAddr sym k) = true ↔
       TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact Iff.rfl
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_fnAddr {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {sym : Sym} {k : TFlat rs} :
@@ -712,14 +712,14 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     TFlat.supportsSourceWith target allowTables (.load t a k) = true ↔
       (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_store {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
     TFlat.supportsSourceWith target allowTables (.store v a k) = true ↔
       (target.supportsTy t = true ∧ t.bytes ≤ 2 ^ 64) ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact bandDec3L
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_call {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {f : Sym} {as bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as}
@@ -727,7 +727,7 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     TFlat.supportsSourceWith target allowTables (.call f bs (hint := hint) args k) = true ↔
       (as.all target.supportsTy = true ∧ bs.all target.supportsTy = true) ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact band3L
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_callTable {target : LegalTarget}
     {allowTables : Bool} {rs : List Ty} {tbl : CallTable} {as bs : List Ty}
@@ -736,7 +736,15 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
       allowTables = true ∧ 32 ∈ target.bitWidths ∧
         as.all target.supportsTy = true ∧ bs.all target.supportsTy = true ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp, and_assoc]
+  cases allowTables
+  · change false = true ↔ false = true ∧ _
+    exact ⟨fun h => False.elim (Bool.false_ne_true h), fun h => h.1⟩
+  · change (TFlat.callTable tbl bs idx args k).supportsSourceTables target = true ↔
+      true = true ∧ 32 ∈ target.bitWidths ∧
+        as.all target.supportsTy = true ∧ bs.all target.supportsTy = true ∧
+        k.supportsSourceTables target = true
+    rw [TFlat.supportsSourceTables_callTable]
+    simp only [true_and, and_assoc]
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_callInd {target : LegalTarget}
     {allowTables : Bool} {rs : List Ty} {fn : Arg K i64} {as bs : List Ty}
@@ -750,14 +758,14 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
       ts.all target.supportsTy = true ∧
         TFlat.supportsSourceWith target allowTables body = true ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact band3R
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_jnz {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} {c : Arg K .bool} {t e : TFlat rs} :
     TFlat.supportsSourceWith target allowTables (.jnz c t e) = true ↔
       TFlat.supportsSourceWith target allowTables t = true ∧
         TFlat.supportsSourceWith target allowTables e = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, t_step_simp]
+  cases allowTables <;> exact band2
 
 @[t_step_simp] theorem TFlat.supportsSourceWith_jump {target : LegalTarget} {allowTables : Bool}
     {rs ts : List Ty} {j : Nat} {args : Tup (Arg K) ts} :
@@ -787,7 +795,9 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
       sig.all (·.all target.supportsTy) = true ∧
         TBlocks.supportsSourceWith target allowTables bs = true ∧
         TFlat.supportsSourceWith target allowTables k = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, TBlocks.supportsSourceWith, t_step_simp]
+  cases allowTables
+  · exact TFlat.supportsSource_group
+  · exact TFlat.supportsSourceTables_group
 
 @[t_step_simp] theorem TBlocks.supportsSourceWith_nil {target : LegalTarget} {allowTables : Bool}
     {rs : List Ty} :
@@ -799,7 +809,9 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     TBlocks.supportsSourceWith target allowTables (.cons (ts := ts) b bs) = true ↔
       (ts.all target.supportsTy = true ∧ TFlat.supportsSourceWith target allowTables b = true) ∧
         TBlocks.supportsSourceWith target allowTables bs = true := by
-  cases allowTables <;> simp [TFlat.supportsSourceWith, TBlocks.supportsSourceWith, t_step_simp]
+  cases allowTables
+  · exact TBlocks.supportsSource_cons
+  · exact TBlocks.supportsSourceTables_cons
 
 /-! ## 3. `TFlat.isLegal` `[t_step_simp]` Rules & `LegalCheck*` Combinators -/
 
@@ -812,44 +824,44 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
 @[t_step_simp ↓] theorem checkLegalArgs_cons_eq_true (Γ : List (Ty × VarKind)) {t : Ty}
     {ts : List Ty} (a : Arg K t) (as : Tup (Arg K) ts) :
     checkLegalArgs Γ (ts := t :: ts) (a, as) = true ↔
-      checkLegalArg Γ t a = true ∧ checkLegalArgs Γ as = true := by
-  dsimp only [checkLegalArgs]; exact Bool.and_eq_true_iff
+      checkLegalArg Γ t a = true ∧ checkLegalArgs Γ as = true :=
+  band2
 
 @[t_step_simp ↓] theorem TFlat.isLegal_roAddr_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {sym : Sym} {k : TFlat rs} :
     (TFlat.roAddr sym k).isLegal target Γ Δ = true ↔
-      target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
+      target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true :=
+  band2
 
 @[t_step_simp ↓] theorem TFlat.isLegal_fnAddr_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {sym : Sym} {k : TFlat rs} :
     (TFlat.fnAddr sym k).isLegal target Γ Δ = true ↔
-      target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
+      target.isLegalTy i64 = true ∧ k.isLegal target ((i64, .normal) :: Γ) Δ = true :=
+  band2
 
 @[t_step_simp ↓] theorem TFlat.isLegal_load_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.load t a k).isLegal target Γ Δ = true ↔
       target.isLegalTy t = true ∧ checkLegalArg Γ i64 a = true ∧
-        k.isLegal target ((t, .normal) :: Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target ((t, .normal) :: Γ) Δ = true :=
+  band3R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_store_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {t : Ty} {v : Arg K t} {a : Arg K i64} {k : TFlat rs} :
     (TFlat.store v a k).isLegal target Γ Δ = true ↔
       target.isLegalTy t = true ∧ checkLegalArg Γ t v = true ∧ checkLegalArg Γ i64 a = true ∧
-        k.isLegal target Γ Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target Γ Δ = true :=
+  band4R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_call_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
     {f : Sym} {bs : List Ty} {hint : InlineHint} {args : Tup (Arg K) as} {k : TFlat rs} :
     (TFlat.call f bs (hint := hint) args k).isLegal target Γ Δ = true ↔
       target.isLegalSig as = true ∧ target.isLegalSig bs = true ∧ checkLegalArgs Γ args = true ∧
-        k.isLegal target (pushNormal bs Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target (pushNormal bs Γ) Δ = true :=
+  band4R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_callTable_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
@@ -857,8 +869,8 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     (TFlat.callTable tbl bs idx args k).isLegal target Γ Δ = true ↔
       target.isLegalTy i32 = true ∧ target.isLegalSig as = true ∧ target.isLegalSig bs = true ∧
         checkLegalArg Γ i32 idx = true ∧ checkLegalArgs Γ args = true ∧
-        k.isLegal target (pushNormal bs Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target (pushNormal bs Γ) Δ = true :=
+  band6R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_callInd_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
@@ -866,8 +878,8 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     (TFlat.callInd fn bs args k).isLegal target Γ Δ = true ↔
       target.isLegalTy i64 = true ∧ target.isLegalSig as = true ∧ target.isLegalSig bs = true ∧
         checkLegalArg Γ i64 fn = true ∧ checkLegalArgs Γ args = true ∧
-        k.isLegal target (pushNormal bs Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target (pushNormal bs Γ) Δ = true :=
+  band6R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_stackalloc_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
@@ -875,24 +887,23 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     (TFlat.stackalloc size align ts body k).isLegal target Γ Δ = true ↔
       target.isLegalTy i64 = true ∧ target.isLegalSig ts = true ∧
         body.isLegal target ((i64, .normal) :: Γ) [ts] = true ∧
-        k.isLegal target (pushNormal ts Γ) Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target (pushNormal ts Γ) Δ = true :=
+  band4R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_jnz_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty}
     {c : Arg K .bool} {t e : TFlat rs} :
     (TFlat.jnz c t e).isLegal target Γ Δ = true ↔
       checkLegalArg Γ .bool c = true ∧ t.isLegal target Γ Δ = true ∧
-        e.isLegal target Γ Δ = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        e.isLegal target Γ Δ = true :=
+  band3R
 
 @[t_step_simp ↓] theorem TFlat.isLegal_jump_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs ts : List Ty}
     {j : Nat} {args : Tup (Arg K) ts} :
     (TFlat.jump (rs := rs) j args).isLegal target Γ Δ = true ↔
       target.isLegalSig ts = true ∧ listGet? Δ j = some ts ∧ checkLegalArgs Γ args = true := by
-  dsimp only [TFlat.isLegal]
-  simp only [Bool.and_eq_true, and_assoc]
+  refine band3R.trans ?_
   refine and_congr_right fun _ => and_congr_left fun _ => ?_
   cases h : listGet? Δ j with
   | none => simp
@@ -904,15 +915,15 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
 @[t_step_simp ↓] theorem TFlat.isLegal_ret_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} {vs : Tup (Arg K) rs} :
     (TFlat.ret vs).isLegal target Γ Δ = true ↔
-      target.isLegalSig rs = true ∧ checkLegalArgs Γ vs = true := by
-  dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
+      target.isLegalSig rs = true ∧ checkLegalArgs Γ vs = true :=
+  band2
 
 @[t_step_simp ↓] theorem TFlat.isLegal_exit_eq_true {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs as : List Ty}
     {f : Sym} {args : Tup (Arg K) as} :
     (TFlat.exit (rs := rs) f args).isLegal target Γ Δ = true ↔
-      target.isLegalSig as = true ∧ checkLegalArgs Γ args = true := by
-  dsimp only [TFlat.isLegal]; exact Bool.and_eq_true_iff
+      target.isLegalSig as = true ∧ checkLegalArgs Γ args = true :=
+  band2
 
 @[t_step_simp] theorem TFlat.isLegal_hlt {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} :
@@ -924,8 +935,8 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     (TFlat.group bs k).isLegal target Γ Δ = true ↔
       sig.all target.isLegalSig = true ∧
         bs.isLegal target Γ (pushTypes sig Δ) = true ∧
-        k.isLegal target Γ (pushTypes sig Δ) = true := by
-  dsimp only [TFlat.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        k.isLegal target Γ (pushTypes sig Δ) = true :=
+  band3R
 
 @[t_step_simp] theorem TBlocks.isLegal_nil {target : LegalTarget}
     {Γ : List (Ty × VarKind)} {Δ : List (List Ty)} {rs : List Ty} :
@@ -936,8 +947,8 @@ theorem toTBlocks_supportsSourceWith_of_get (target : LegalTarget) (allowTables 
     {sig : List (List Ty)} {b : TFlat rs} {bs : TBlocks rs sig} :
     (TBlocks.cons (ts := ts) b bs).isLegal target Γ Δ = true ↔
       target.isLegalSig ts = true ∧ b.isLegal target (pushNormal ts Γ) Δ = true ∧
-        bs.isLegal target Γ Δ = true := by
-  dsimp only [TBlocks.isLegal]; simp only [Bool.and_eq_true, and_assoc]
+        bs.isLegal target Γ Δ = true :=
+  band3R
 
 /-- Block-list reconstruction for `TBlocks.isLegal` from pointwise member legality. -/
 theorem toTBlocks_isLegal_of_forall (target : LegalTarget) {rs : List Ty}
@@ -949,11 +960,10 @@ theorem toTBlocks_isLegal_of_forall (target : LegalTarget) {rs : List Ty}
           target (pushNormal ts Γ) Δ = true) →
       (toTBlocks bs Γ.length Δ.length).isLegal target Γ Δ = true
   | [], .nil, _ => rfl
-  | ts :: _, .cons _ bs, h => by
-    dsimp only [toTBlocks]
-    rw [TBlocks.isLegal_cons_eq_true]
+  | ts :: _, .cons _ bs, h =>
     have h0 := h ts .here
-    exact ⟨h0.1, h0.2, toTBlocks_isLegal_of_forall target bs fun ts' i => h ts' (.there i)⟩
+    TBlocks.isLegal_cons_eq_true.mpr
+      ⟨h0.1, h0.2, toTBlocks_isLegal_of_forall target bs fun ts' i => h ts' (.there i)⟩
 
 /-- Invert membership in a mapped list `xs.map f` back to an original `Member` witness. -/
 theorem member_map_inv {α β : Type} (f : α → β) :
@@ -979,8 +989,8 @@ theorem isLegalSig_nil (target : LegalTarget) : target.isLegalSig [] = true := r
 
 theorem isLegalSig_cons {target : LegalTarget} {t : Ty} {ts : List Ty} :
     target.isLegalSig (t :: ts) = true ↔
-      target.isLegalTy t = true ∧ target.isLegalSig ts = true := by
-  simp [LegalTarget.isLegalSig]
+      target.isLegalTy t = true ∧ target.isLegalSig ts = true :=
+  band2
 
 theorem isLegalOp_of_bool {target : LegalTarget} {as rs : List Ty}
     {op : OpCode as rs} {u a : Bool} (ha : a = true) (h : target.isLegalOp op u = a) :
@@ -1049,16 +1059,18 @@ theorem supportsTy_bool (target : LegalTarget) : target.supportsTy .bool = true 
 
 theorem supportsTy_pair {target : LegalTarget} {a b : Ty} :
     target.supportsTy (.pair a b) = true ↔
-      target.supportsTy a = true ∧ target.supportsTy b = true := by
-  simp [LegalTarget.supportsTy]
+      target.supportsTy a = true ∧ target.supportsTy b = true :=
+  band2
 
 theorem supportsTy_bits_iff {target : LegalTarget} {n : Nat} :
     target.supportsTy (.bits n) = true ↔ (∃ w ∈ target.bitWidths, n ≤ w) ∧ n ≤ 64 := by
-  simp [LegalTarget.supportsTy]
+  change (target.bitWidths.any (fun w => decide (n ≤ w)) && decide (n ≤ 64)) = true ↔ _
+  simp only [Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq]
 
 theorem supportsTy_float_iff {target : LegalTarget} {f : Fmt} :
     target.supportsTy (.float f) = true ↔ f ∈ target.floatFmts ∧ f.width ≤ 64 := by
-  simp [LegalTarget.supportsTy]
+  change (decide (f ∈ target.floatFmts) && decide (f.width ≤ 64)) = true ↔ _
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
 
 theorem valid_mem8 {target : LegalTarget} (hv : target.valid = true) :
     8 ∈ target.bitWidths := by
