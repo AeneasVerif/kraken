@@ -108,6 +108,18 @@ structure Batch2AlignSpec where
   goldPiConsts : List Batch2PiConstRule := []
   ignoredGoldPoPaths : List (List String) := []
   ignoreGoldPoBit : List String → Nat → Bool := fun _ _ => false
+  /-- Netlist PO port names explicitly allowed to remain unmapped (whole port). Any other
+  unmapped Impl PO bit fails closed unless matched by `allowUnmappedImplPo`. -/
+  allowedUnmappedImplPoPorts : List String := []
+  /-- Bit-level predicate `(portName, bitIdx) → Bool` for Impl PO bits explicitly allowed to remain
+  unmapped (e.g. unconnected single boundary bits or cut-blackbox clock/scan inputs). -/
+  allowUnmappedImplPo : String → Nat → Bool := fun _ _ => false
+  /-- Netlist non-clock PI port names explicitly allowed to remain unmapped (whole port). Any
+  other unrecognized non-clock Impl PI bit fails closed unless matched by `allowUnmappedImplPi`. -/
+  allowedUnmappedImplPiPorts : List String := []
+  /-- Bit-level predicate `(portName, bitIdx) → Bool` for non-clock Impl PI bits explicitly
+  allowed to remain unmapped (e.g. cut-blackbox scan outputs). -/
+  allowUnmappedImplPi : String → Nat → Bool := fun _ _ => false
 
 /-- Output of pure alignment between a Quartz `QSeqModule` and a lowered netlist module. -/
 structure Batch2Alignment where
@@ -329,7 +341,15 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
           | .error s!"[{spec.label}] piMapOverride `{pName}[{bitIdx}]` -> unknown ({gPath},{gBit})"
         implPiToGold := implPiToGold.push (some gp)
       | none =>
-        implPiToGold := implPiToGold.push (inMap.get? ([pName], bitIdx))
+        match inMap.get? ([pName], bitIdx) with
+        | some gp => implPiToGold := implPiToGold.push (some gp)
+        | none =>
+          if spec.allowedUnmappedImplPiPorts.contains pName ||
+              spec.allowUnmappedImplPi pName bitIdx then
+            implPiToGold := implPiToGold.push none
+          else
+            .error s!"[{spec.label}] unmapped non-clock netlist PI bit `{pName}[{bitIdx}]` \
+(add to allowedUnmappedImplPiPorts / allowUnmappedImplPi if intentionally unused)"
   let mut constMap : Std.HashMap Nat Bool := {}
   for rule in spec.goldPiConsts do
     let some gp := inMap.get? (rule.goldPath, rule.bitIdx)
@@ -343,6 +363,7 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
       .error s!"[{spec.label}] duplicate netlist PO bit key `{key.1}[{key.2}]`"
     poKeyToIdx := poKeyToIdx.insert key j
   let mut goldPoToImpl : Array (Option Nat) := Array.mkEmpty Out.size
+  let mut mappedImplPos : Std.HashSet Nat := {}
   let mut keepPos : Array Nat := Array.mkEmpty Out.size
   for j in [0:outPaths.size] do
     let (gPath, gBit) := outPaths[j]!
@@ -356,10 +377,18 @@ def alignBatch2Module (In State Out : QType) (spec : Batch2AlignSpec)
       match targetKey.bind (poKeyToIdx.get? ·) with
       | some implIdx =>
         goldPoToImpl := goldPoToImpl.push (some implIdx)
+        mappedImplPos := mappedImplPos.insert implIdx
         keepPos := keepPos.push j
       | none =>
         .error s!"[{spec.label}] Gold PO {fmtBatch2Leaf gPath gBit} unmapped \
 (tried {repr targetKey})"
+  for j in [0:poBitKeysMsb.size] do
+    if !mappedImplPos.contains j then
+      let (pNm, pBit) := poBitKeysMsb[j]!
+      if !spec.allowedUnmappedImplPoPorts.contains pNm &&
+          !spec.allowUnmappedImplPo pNm pBit then
+        .error s!"[{spec.label}] unmapped netlist PO bit `{pNm}[{pBit}]` \
+(add to allowedUnmappedImplPoPorts / allowUnmappedImplPo if intentionally excluded)"
   let (perm, _) ← buildPermFromNetlistFlops State flopRegKeys (fun rk => do
     let (gPath, gBit) ← spec.flopMap rk
     .ok (gPath, gBit, false)) true
@@ -557,6 +586,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
   -- On `peri_cdc` (copy 0), `m_axil_awprot[2]` is unconnected at the silicon boundary (unused by
   -- `peri_filter`); all 170 flops (incl. `m_axil_awprot_reg[2]`) and all `mem_cdc` POs are live.
   ignoreGoldPoBit := fun p b => copyIdx == 0 && p == ["m", "aw", "prot"] && b == 2
+  allowUnmappedImplPo := fun p b => copyIdx == 0 && p == "m_axil_awprot" && b == 2
 
 @[expose] def axilCdcRdAlignSpec (copyIdx : Nat) : Batch2AlignSpec where
   label := s!"axil_cdc_rd_DATA_WIDTH32_ADDR_WIDTH32_STRB_WIDTH4{copyIdx}"
@@ -568,6 +598,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
   poMapOverride := axilCdcPoMap
   flopMap := axilCdcChanFlopMap
   ignoreGoldPoBit := fun p b => copyIdx == 0 && p == ["m", "ar", "prot"] && b == 2
+  allowUnmappedImplPo := fun p b => copyIdx == 0 && p == "m_axil_arprot" && b == 2
 
 @[expose] def axilCdcAlignSpec (copyIdx : Nat) : Batch2AlignSpec where
   label := s!"axil_cdc_DATA_WIDTH32_ADDR_WIDTH32{copyIdx}"
@@ -582,8 +613,12 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
     if rk.startsWith "axil_cdc_wr_inst/" then .ok ("wr" :: subP, b)
     else if rk.startsWith "axil_cdc_rd_inst/" then .ok ("rd" :: subP, b)
     else .error s!"axilCdcAlignSpec: unexpected hierarchy `{rk}`"
-  ignoreGoldPoBit := fun p _ =>
-    copyIdx == 0 && (p == ["m", "aw", "prot"] || p == ["m", "ar", "prot"])
+  -- In `axil_cdc_DATA_WIDTH32_ADDR_WIDTH320` (`peri_cdc`), `m_axil_arprot[0]` is live while
+  -- `m_axil_arprot[2:1]` and `m_axil_awprot[2:0]` are unconnected at the wrapper boundary.
+  ignoreGoldPoBit := fun p b =>
+    copyIdx == 0 && (p == ["m", "aw", "prot"] || (p == ["m", "ar", "prot"] && b ≥ 1))
+  allowUnmappedImplPo := fun p b =>
+    copyIdx == 0 && (p == "m_axil_awprot" || (p == "m_axil_arprot" && b ≥ 1))
 
 /-! ## 5. Priority 3: S6a AXI-Lite Core Side (`/prv_axil` + `/axil_demux` & Sub-Modules) -/
 
@@ -633,6 +668,8 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
     .ok ([stripOneReg rawBase], bit?.getD 0)
   ignoredGoldPoPaths :=
     if wcOut == 0 then [["m_wc_select"], ["m_wc_decerr"]] else []
+  allowedUnmappedImplPoPorts :=
+    if wcOut == 0 then ["m_wc_select", "m_wc_decerr"] else []
 
 @[expose] def axilRegFlopMap (isWrM : Bool) (rk : String) : Except String (List String × Nat) := do
   let leaf := lastPathSeg rk
@@ -670,6 +707,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
     | _ => none
   flopMap := axilRegFlopMap false
   ignoredGoldPoPaths := if ignoreSResp then [["s", "r", "resp"]] else []
+  allowedUnmappedImplPoPorts := if ignoreSResp then ["s_axil_rresp"] else []
 
 @[expose] def axilRegWrAlignSpec (modName : String) (isWrM : Bool) : Batch2AlignSpec where
   label := modName
@@ -685,6 +723,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
     | _ => none
   flopMap := axilRegFlopMap isWrM
   ignoreGoldPoBit := fun p b => !isWrM && p == ["s", "b", "resp"] && b == 1
+  allowUnmappedImplPo := fun p b => !isWrM && p == "s_axil_bresp" && b == 1
 
 @[expose] def crossbarChanFlopMap (isWr : Bool) (rk : String) :
     Except String (List String × Nat) := do
@@ -756,6 +795,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
   poMapOverride := crossbarPoMap
   flopMap := crossbarChanFlopMap false
   ignoredGoldPoPaths := [["s", "r", "resp"]]
+  allowedUnmappedImplPoPorts := ["s_axil_rresp"]
 
 @[expose] def crossbarWrAlignSpec : Batch2AlignSpec where
   label :=
@@ -766,6 +806,7 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
   poMapOverride := crossbarPoMap
   flopMap := crossbarChanFlopMap true
   ignoreGoldPoBit := fun p b => p == ["s", "b", "resp"] && b == 1
+  allowUnmappedImplPo := fun p b => p == "s_axil_bresp" && b == 1
 
 @[expose] def crossbarFullAlignSpec : Batch2AlignSpec where
   label := "axil_crossbar_1_2_6000000040000000_0000001d0000001d"
@@ -783,6 +824,8 @@ parent boundary, so synthesis constant-folded `clobber = 0` inside each module. 
       .error s!"crossbarFullAlignSpec: unexpected hierarchy `{rk}`"
   ignoredGoldPoPaths := [["s", "r", "resp"]]
   ignoreGoldPoBit := fun p b => p == ["s", "b", "resp"] && b == 1
+  allowedUnmappedImplPoPorts := ["s_axil_rresp"]
+  allowUnmappedImplPo := fun p b => p == "s_axil_bresp" && b == 1
 
 /-! ## 6. Priority 4: S5 APB SFR (`apb_sfr2`, 74 instances, `2,242` FF) -/
 
@@ -920,7 +963,11 @@ port `(portName, bitIdx)` (using big-endian word packing for `sfrcnt > 1`). -/
   , ignoreGoldPoBit := fun gPath gBit =>
       match apbSfr2PoMap dw sfrcnt gPath gBit with
       | some (pName, pBit) => !(isOutputDriven pName pBit)
-      | none => false }
+      | none => false
+  , allowUnmappedImplPo := fun pName pBit => !(isOutputDriven pName pBit)
+  , allowedUnmappedImplPiPorts :=
+      [ "apbslave_pstrb", "apbslave_pprot", "apbslave_apbactive"
+      , "apbslave_prdata", "apbslave_pready", "apbslave_pslverr" ] }
 
 /-! ## 7. Priority 5: S4 PicoRV32 Core Shells (`mach_0..3__core`, `4 × 525` local FF, cutting
 verified `cpuregs` + `genblk1_pcpi_mul`) -/
@@ -1187,7 +1234,25 @@ Masks only genuinely unconnected boundary outputs (`mem_la_*` unconnected in `bi
       [ ["core", "mem_la_read"], ["core", "mem_la_write"], ["core", "mem_la_addr"]
       , ["core", "mem_la_wdata"], ["core", "mem_la_wstrb"] ]
   , ignoreGoldPoBit := fun gPath gBit =>
-      gPath == ["mul_in", "pcpi_insn"] && ((15 ≤ gBit && gBit ≤ 24) || (7 ≤ gBit && gBit ≤ 11)) }
+      gPath == ["mul_in", "pcpi_insn"] && ((15 ≤ gBit && gBit ≤ 24) || (7 ≤ gBit && gBit ≤ 11))
+  , allowedUnmappedImplPoPorts :=
+      [ "eoi", "trace_valid", "trace_data", "pcpi_valid", "pcpi_insn", "pcpi_rs1", "pcpi_rs2"
+      , "mem_la_read", "mem_la_write", "mem_la_addr", "mem_la_wdata", "mem_la_wstrb" ]
+  , allowUnmappedImplPo := fun pName pBit =>
+      (pName == s!"{mulInPfx}pcpi_insn" &&
+        ((15 ≤ pBit && pBit ≤ 24) || (7 ≤ pBit && pBit ≤ 11))) ||
+      (match stripPfx? pName regsInPfx |>.orElse (fun _ => stripPfx? pName mulInPfx) with
+       | some pin =>
+         pin == "clk" || hasPfx pin "clock_opt_cts_func1_" ||
+         pin == "test_se" || hasPfx pin "test_si" ||
+         pin == "Internal_scan_in" || pin == "ScanCompression_mode_in"
+       | none => false)
+  , allowedUnmappedImplPiPorts :=
+      ["irq", "pcpi_wr", "pcpi_rd", "pcpi_wait", "pcpi_ready"]
+  , allowUnmappedImplPi := fun pName _ =>
+      match stripPfx? pName regsOutPfx |>.orElse (fun _ => stripPfx? pName mulOutPfx) with
+      | some pin => hasPfx pin "test_so"
+      | none => false }
 
 /-! ## 8. Tier-0 Pure Sanity Theorems (`<= std3`) -/
 
