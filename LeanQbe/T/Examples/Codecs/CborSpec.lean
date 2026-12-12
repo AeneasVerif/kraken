@@ -123,10 +123,6 @@ def cborLexLt : List UInt8 → List UInt8 → Bool
   | a :: as, b :: bs =>
       if a < b then true else if a > b then false else cborLexLt as bs
 
-/-- Extract subslice `bs[lo .. hi)`. -/
-def sliceRange (bs : List UInt8) (lo hi : Nat) : List UInt8 :=
-  (bs.drop lo).take (hi - lo)
-
 /-- Check RFC 8949 §4.2.1 canonical float16 bit-pattern validity (NaN must be `0x7e00`). -/
 def cborF16Canonical (h : UInt64) : Bool :=
   let mag := h &&& 0x7fff
@@ -1060,35 +1056,6 @@ theorem bv64_shl8_or {v b : BitVec 64} (hv : v.toNat < 2 ^ 56) (hb : b.toNat < 2
   have hlt : v.toNat * 256 + b.toNat < 2 ^ 64 := by omega
   rw [hm, Nat.mod_eq_of_lt hlt]
 
-theorem sliceRange_len (src : List UInt8) (lo hi : Nat) (h1 : lo ≤ hi) (h2 : hi ≤ src.length) :
-    (sliceRange src lo hi).length = hi - lo := by
-  unfold sliceRange
-  rw [List.length_take, List.length_drop]
-  omega
-
-theorem sliceRange_len_add (src : List UInt8) (lo len : Nat) (h : lo + len ≤ src.length) :
-    (sliceRange src lo (lo + len)).length = len := by
-  rw [sliceRange_len src lo (lo + len) (by omega) h]
-  omega
-
-theorem sliceRange_succ (src : List UInt8) (lo j : Nat) (h : lo + j < src.length) :
-    sliceRange src lo (lo + (j + 1)) = sliceRange src lo (lo + j) ++ [src[lo + j]'h] := by
-  unfold sliceRange
-  have hd : src[lo + j]'h = (src.drop lo)[j]'(by simp; omega) := by simp
-  have hsub : lo + (j + 1) - lo = j + 1 := by omega
-  have hsub0 : lo + j - lo = j := by omega
-  rw [hsub, hsub0, hd, List.take_add_one]
-  simp
-
-theorem sliceRange_self_empty (src : List UInt8) (lo : Nat) :
-    sliceRange src lo lo = [] := by
-  simp [sliceRange]
-
-theorem sliceRange_take_prefix (src : List UInt8) (n lo hi : Nat) (h : hi ≤ n) :
-    sliceRange (src.take n) lo hi = sliceRange src lo hi := by
-  unfold sliceRange
-  rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
-
 theorem list_take_slice_append_step (dst src : List UInt8) (dstOff srcOff i : Nat)
     (hsrc : srcOff + i < src.length) (hdst : dstOff + i < dst.length) :
     ((dst.take dstOff ++ sliceRange src srcOff (srcOff + i) ++
@@ -1177,51 +1144,6 @@ theorem decodeBeNat_snoc (xs : List UInt8) (b : UInt8) :
     | nil => rfl
     | cons x xs ih => simp only [List.cons_append, decodeBeNatGo, ih]
   exact hgo 0 xs
-
-@[expose] def c0ByteClsRaw (b : BitVec 64) : BitVec 64 :=
-  (13133678630146146304#64 >>> ((b >>> (4 : Nat) <<< (2 : Nat)).toNat % 64) &&& 15#64) +
-    BitVec.ofNat 64 (b >>> (1 : Nat) == 96#64).toNat * 7#64 -
-    BitVec.ofNat 64 (b == 224#64).toNat +
-    BitVec.ofNat 64 (b == 237#64).toNat -
-    BitVec.ofNat 64 (b == 240#64).toNat * 3#64 -
-    BitVec.ofNat 64 ((b - 241#64).ult 3#64).toNat * 2#64 -
-    BitVec.ofNat 64 (b == 244#64).toNat
-
-private theorem c0ByteClsRaw_fin (hi lo : Fin 16) :
-    c0ByteClsRaw (BitVec.ofNat 64 (16 * hi.val + lo.val)) =
-      c0Utf8ByteClass (BitVec.ofNat 64 (16 * hi.val + lo.val)) := by
-  decide +revert
-
-theorem c0ByteClsRaw_eq (b : BitVec 64) (hb : b.toNat < 256) :
-    c0ByteClsRaw b = c0Utf8ByteClass b := by
-  have hsplit : b = BitVec.ofNat 64 (16 * (b.toNat / 16) + b.toNat % 16) := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    omega
-  rw [hsplit]
-  exact c0ByteClsRaw_fin ⟨b.toNat / 16, by omega⟩ ⟨b.toNat % 16, by omega⟩
-
-@[expose] def c0StepRaw (st cls : BitVec 64) : BitVec 64 :=
-  let s0Next := 26896482046224#64 >>> ((cls <<< (2 : Nat)).toNat % 64) &&& 15#64
-  let isc := BitVec.ofNat 64 ((cls - 1#64).ult 3#64).toNat
-  let cmask := 1#64 <<< ((cls &&& 3#64).toNat % 64) >>> (1 : Nat) * isc
-  let ok := BitVec.ofNat 64 ((33148864#64 >>> ((st * 3#64).toNat % 64) &&& cmask) != 0#64).toNat
-  let validNext := 13742776336#64 >>> ((st <<< (2 : Nat)).toNat % 64) &&& 3#64
-  let non0Next := 1#64 ^^^ ok * (validNext ^^^ 1#64)
-  let is0 := BitVec.ofNat 64 (st == 0#64).toNat
-  is0 * s0Next + (1#64 - is0) * non0Next
-
-private theorem c0StepRaw_fin (s : Fin 9) (c : Fin 12) :
-    c0StepRaw (BitVec.ofNat 64 s.val) (BitVec.ofNat 64 c.val) =
-      c0Utf8DfaStep (BitVec.ofNat 64 s.val) (BitVec.ofNat 64 c.val) := by
-  decide +revert
-
-theorem c0StepRaw_eq {st cls : BitVec 64} (hst : st.toNat < 9) (hc : cls.toNat < 12) :
-    c0StepRaw st cls = c0Utf8DfaStep st cls := by
-  have hs : st = BitVec.ofNat 64 st.toNat := by simp
-  have hcl : cls = BitVec.ofNat 64 cls.toNat := by simp
-  rw [hs, hcl]
-  exact c0StepRaw_fin ⟨st.toNat, hst⟩ ⟨cls.toNat, hc⟩
 
 theorem take_add1_splice_zero (xs : List UInt8) (b : UInt8) :
     ([b] ++ xs).take 1 = [b] := rfl
@@ -1313,12 +1235,6 @@ theorem u8_ofNat_bv64_setWidth (x : UInt8) :
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_setWidth]
 
-theorem sliceRange_1_drop (src : List UInt8) (n k : Nat) (_h1 : n ≤ src.length)
-    (h2 : k ≤ n - 1) :
-    sliceRange src 1 (1 + k) = ((src.take n).drop 1).take k := by
-  unfold sliceRange
-  rw [List.drop_take, Nat.add_sub_cancel_left, List.take_take, Nat.min_eq_left (by omega)]
-
 theorem cborHeadLen_of_ext {ai val : Nat} (hlo : 24 ≤ ai) (hhi : ai ≤ 27)
     (hmin : cborArgMin ai ≤ val) (hlt : val < 256 ^ cborArgBytes ai) :
     cborHeadLen val = 1 + cborArgBytes ai := by
@@ -1350,20 +1266,6 @@ theorem cborDecodeHead_extMin_none {mt ai : Nat} (hlo : 24 ≤ ai) (hhi : ai ≤
   · exfalso
     rcases (by omega : ai = 24 ∨ ai = 25 ∨ ai = 26 ∨ ai = 27) with rfl | rfl | rfl | rfl <;>
       simp [h7, cborArgMin] at hmv
-
-theorem utf8DfaRun_sink (xs : List UInt8) : utf8DfaRun 1 xs = 1 := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih =>
-      dsimp only [utf8DfaRun] at ih ⊢
-      rw [List.foldl_cons, utf8DfaStep_1_sink]
-      exact ih
-
-theorem sliceRange_split (xs : List UInt8) (a b c : Nat) (hab : a ≤ b) (hbc : b ≤ c) :
-    sliceRange xs a c = sliceRange xs a b ++ sliceRange xs b c := by
-  unfold sliceRange
-  have h2 : c - a = (b - a) + (c - b) := by omega
-  rw [h2, List.take_add, List.drop_drop, show a + (b - a) = b by omega]
 
 @[expose] def cborFrameWords (fr : CborFrame) : List (BitVec 64) :=
   [BitVec.ofNat 64 fr.kind, BitVec.ofNat 64 fr.rem,

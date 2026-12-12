@@ -5,9 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Codecs.Spec
-import LeanQbe.T.Examples.Codecs.CborSpec
 public import LeanQbe.T.Examples.Codecs.JsonSpec
 public import LeanQbe.T.Examples.Codecs.JsonProgram
+public import LeanQbe.T.Examples.Codecs.ProofsUtf8
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -35,6 +35,7 @@ and strict UTF-8 JSON string scanning.
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -101,10 +102,8 @@ def jsonIsExpChSpec : Spec [i64] [i64] :=
   fun (b, ()) m Q _ => b.toNat < 256 ∧
     Q (if UInt8.ofNat b.toNat == 0x65 || UInt8.ofNat b.toNat == 0x45 then 1#64 else 0#64, ()) m
 
-/-- `json_utf8_step(state, b)` spec. -/
-def jsonUtf8StepSpec : Spec [i64, i64] [i64] :=
-  fun (st, b, ()) m Q _ => st.toNat < 9 ∧ b.toNat < 256 ∧
-    Q (BitVec.ofNat 64 (utf8DfaStep st.toNat (utf8ByteClass (UInt8.ofNat b.toNat))), ()) m
+/-- `json_utf8_step(state, b)` spec (reusing unified `utf8StepSpec`). -/
+abbrev jsonUtf8StepSpec : Spec [i64, i64] [i64] := utf8StepSpec
 
 /-- `json_skip_ws(buf, len, pos)` spec. -/
 def jsonSkipWsSpec : Spec [i64, i64, i64] [i64] :=
@@ -488,20 +487,8 @@ theorem jsonIsExpCh_wp (Γ : Env) :
   sym => fsteps_nogrp; all_goals tactic => simp_all
 
 theorem jsonUtf8Step_wp (Γ : Env) :
-    ∀ xs m Q X, jsonUtf8StepSpec xs m Q X → Func.wp Γ json_utf8_step_body xs m Q X := by
-  rintro ⟨st, b, ⟨⟩⟩ mem Q X ⟨hst, hb, hQ⟩; unfold Func.wp json_utf8_step_body
-  sym =>
-    fsteps_nogrp; tactic =>
-      have hsEq : st = BitVec.ofNat 64 st.toNat := by simp
-      have hc0 : c0Utf8ByteClass b = BitVec.ofNat 64 (utf8ByteClass (UInt8.ofNat b.toNat)) := by
-        simpa [Nat.mod_eq_of_lt hb] using c0Utf8ByteClass_eq (UInt8.ofNat b.toNat)
-      have hcl : (c0Utf8ByteClass b).toNat < 12 := by
-        rw [hc0, BitVec.toNat_ofNat,
-          Nat.mod_eq_of_lt (Nat.lt_trans (utf8ByteClass_lt _) (by decide))]
-        exact utf8ByteClass_lt _
-      have hd0 := c0Utf8DfaStep_eq hst (utf8ByteClass_lt (UInt8.ofNat b.toNat))
-      rw [← hsEq, ← hc0] at hd0; change Q (c0StepRaw st (c0ByteClsRaw b), ()) mem
-      rw [c0ByteClsRaw_eq b hb, c0StepRaw_eq hst hcl, hd0]; exact hQ
+    ∀ xs m Q X, jsonUtf8StepSpec xs m Q X → Func.wp Γ json_utf8_step_body xs m Q X :=
+  utf8Step_wp Γ
 
 theorem jsonAtomKind_wp (Γ : Env) :
     ∀ xs m Q X, jsonAtomKindSpec xs m Q X → Func.wp Γ json_atom_kind_body xs m Q X := by

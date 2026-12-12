@@ -13,7 +13,6 @@ public import LeanQbe.T.AsmV2.ImageCheckElabCore
 public import LeanQbe.T.AsmV2.NativeBridgeCommon
 public import LeanQbe.T.AssumeBits
 public import LeanQbe.T.AssumeBitsLemmas
-public import LeanQbe.T.Bedrock2.Phoas
 public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.BinaryLayout
 public import LeanQbe.T.BinaryLayoutArch
@@ -401,7 +400,6 @@ public import LeanQbe.T.Logic.Rep.Tup
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.SepTree
 public import LeanQbe.T.Logic.SlabChain
-public import LeanQbe.T.Logic.SlabLayout
 public import LeanQbe.T.Logic.SpecTable
 public import LeanQbe.T.Logic.TailrecLoop
 public import LeanQbe.T.Logic.TailrecLoopLemmas
