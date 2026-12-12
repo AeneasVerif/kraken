@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_calc_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 /-!
@@ -21,7 +22,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec.Internal LeanQbe.T.Examples.Kissat.Src.Internal
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 
 /-- WP soundness proof for `kissat_calc_max_vars`. -/
 public theorem kissat_calc_max_vars_wp (Γ : Env)
@@ -36,8 +37,10 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
       refine wp_join_group (ts := [i64])
         (fun (bva_cap, ()) m0 => m0 = m ∧ bva_cap.toNat ≤ 32768) ?_ ?_
       · rintro _ ⟨bva_cap, ⟨⟩⟩ m0 ⟨rfl, hbva⟩
-        have hmv_sum : mv.toNat + bva_cap.toNat < 2 * dimacsBound := by grind [dimacsBound]
-        have hmaxv_eq : (mv + bva_cap).toNat = mv.toNat + bva_cap.toNat := by grind [dimacsBound]
+        have hmv_sum : mv.toNat + bva_cap.toNat < 2 * dimacsBound := by
+          unfold dimacsBound; omega
+        have hmaxv_eq : (mv + bva_cap).toNat = mv.toNat + bva_cap.toNat :=
+          Lib.BvIndex.bv64_add_toNat (by omega)
         have hfx_lt := fullFixedBytes_lt hmv_sum
         sym =>
           fsteps_nogrp
@@ -46,8 +49,7 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
           fsteps_nogrp
           all_goals ftactic => first
             | exact Nat.le_refl _ | (unfold dimacsBound; omega) | (rw [← hf0]; exact hfit)
-            | (rw [hmaxv_eq]; exact hmv_sum) | (rw [hmaxv_eq]; omega)
-            | (rw [hmaxv_eq]; bv_omega)
+            | (rw [hmaxv_eq]; exact hmv_sum) | (rw [hmaxv_eq]; wnf_omega)
       · intro _ hJ
         sym =>
           fsteps_nogrp
@@ -77,7 +79,7 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
                                    sym =>
                                      fsteps
                                      all_goals ftactic => first
-                                       | exact ⟨rfl, hcand'⟩ | exact ⟨rfl, by bv_omega⟩
+                                       | exact ⟨rfl, hcand'⟩ | exact ⟨rfl, by wnf_omega⟩
                            · intro _ hJc2
                              sym =>
                                fsteps
@@ -86,7 +88,12 @@ public theorem kissat_calc_max_vars_wp (Γ : Env)
                      · intro _ hJc1
                        sym =>
                          fsteps
-                         · ftactic => exact ⟨rfl, by grind⟩
+                         · ftactic =>
+                             refine ⟨rfl, ?_⟩
+                             have hlt8 : mv.toNat < 8192 := by wnf_omega
+                             change (mv <<< (2 : Nat)).toNat ≤ 32768
+                             rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq]
+                             omega
                          · ftactic => exact ⟨rfl, by decide⟩))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
@@ -43,6 +44,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -54,6 +56,16 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 2. Flush Separation & Composition Helpers -/
 
+private theorem t_perm_uncarve {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (H ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R)))))) m) :
+    (H ⋆ (((A ⋆ (B ⋆ (C ⋆ D))) ⋆ E) ⋆ R)) m := by
+  framecalc
+
+private theorem t_perm_carve {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (H ⋆ (((A ⋆ (B ⋆ (C ⋆ D))) ⋆ E) ⋆ R)) m) :
+    (H ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R)))))) m := by
+  framecalc
+
 private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
     {vs : ArrVals} {wvec' wstk' wsort' : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -63,7 +75,7 @@ private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
     let vs' := flushVals vs wvec' wstk' wsort'
     (Eq (hMem.At hp) ⋆ ArrSet h propSearchArrs vs' ⋆ R) m := by
   intro vs'
-  rw [FlushMemCfg_fc_eq] at hm
+  dsimp only [FlushMemCfg] at hm
   have hdel_eq : ArrSet h0 delayedFlushArrs vs' = ArrSet h delayedFlushArrs vs' :=
     ArrSet.congr_hdr hc_h (as := delayedFlushArrs)
   have hdel_arr : ArrSet h0 delayedFlushArrs vs' =
@@ -87,8 +99,9 @@ private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
   have hrem_hdr : ArrSet h0 (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs' =
       ArrSet h (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs' :=
     ArrSet.congr_hdr hc_h (as := propSearchArrs.filter (· ∉ delayedFlushArrs))
-  rw [propSearchArrs_carve_delayedFlush h vs', ← hdel_eq, hdel_arr, ← hrem_hdr, hrem_vals]
-  framecalc
+  rw [propSearchArrs_carve_delayedFlush h vs', ← hdel_eq, hdel_arr, ← hrem_hdr, hrem_vals,
+    sep_assoc]
+  exact t_perm_uncarve hm
 
 private theorem propSearch_to_flushMemCfg {hp : BitVec 64} {hMem h0 : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -103,25 +116,8 @@ private theorem propSearch_to_flushMemCfg {hp : BitVec 64} {hMem h0 : FullHdr}
     rw [show delayedFlushArrs = [.watch_vec, .watch_stk, .wsort, .delayed] by rfl,
       ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
     rfl
-  rw [propSearchArrs_carve_delayedFlush h0 vs, hdel_eq] at hm
-  rw [FlushMemCfg_fc_eq]
-  framecalc
-
-private theorem flushMemCfg_of_fc {hp : BitVec 64} {h h0 : FullHdr}
-    {wvec wstk wsort del : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ (array (t := i32) h0.watch_vec wvec ⋆
-      (array (t := i32) h0.watch_stk wstk ⋆ (array (t := i32) h0.wsort wsort ⋆
-        (array (t := i32) h0.delayed del ⋆ R))))) m) :
-    FlushMemCfg hp h h0 wvec wstk wsort del R m := by
-  rw [FlushMemCfg_fc_eq]
-  exact hm
-
-private theorem flushMemCfg_eq {hp : BitVec 64} {h h0 : FullHdr}
-    {wvec wvec' wstk wstk' wsort del : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hwv : wvec = wvec') (hws : wstk = wstk')
-    (hm : FlushMemCfg hp h h0 wvec wstk wsort del R m) :
-    FlushMemCfg hp h h0 wvec' wstk' wsort del R m := by
-  subst hwv; subst hws; exact hm
+  rw [propSearchArrs_carve_delayedFlush h0 vs, hdel_eq, sep_assoc] at hm
+  exact t_perm_carve hm
 
 private theorem flushTail_slow_call {hp di : BitVec 64} {F_cur : List (List Nat)}
     {hMem h0 hL : FullHdr} {vs0 : ArrVals} {idx dlen skip_lit : Nat}
@@ -218,169 +214,882 @@ private theorem flushTail_slow_call {hp di : BitVec 64} {F_cur : List (List Nat)
 
 /-! ## 3. Delayed-Watch Flush WP (`flushDelayedTailExpr_wp`) -/
 
+private def TailHdrBox (hp : BitVec 64) (hMem h0 : FullHdr)
+    (wsort : List (BitVec 32)) (Rrem : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hMem.At hp) ⋆ (array (t := i32) h0.wsort wsort ⋆ Rrem)
+
+private abbrev TailFastMem (ctx : PropStaticCtx) (wstkPtr : BitVec 64) (hMem h0 : FullHdr)
+    (wvec wstk wsort del : List (BitVec 32)) (Rrem : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) ctx.wvecPtr wvec ⋆
+    (array (t := i32) wstkPtr wstk ⋆
+      (array (t := i32) ctx.delPtr del ⋆ TailHdrBox ctx.hp hMem h0 wsort Rrem))
+
+fc_unfold TailFastMem
+
+private theorem t_perm_flush_to_fast {A B C D E F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m) :
+    (B ⋆ (C ⋆ (E ⋆ (A ⋆ (D ⋆ F))))) m := by
+  framecalc
+
+private theorem t_perm_fast_to_flush {A B C D E F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (B ⋆ (C ⋆ (E ⋆ (A ⋆ (D ⋆ F))))) m) :
+    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m := by
+  framecalc
+
+private theorem t_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by
+  framecalc
+
+private theorem t_perm3 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by
+  framecalc
+
+private theorem tailFastMem_of_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
+    {hMem h0 : FullHdr} {wvec wstk wsort del : List (BitVec 32)} {Rrem : Mem 64 → Prop}
+    {m : Mem 64} (hctx_wv : ctx.wvecPtr = h0.watch_vec) (hctx_del : ctx.delPtr = h0.delayed)
+    (hwstk : wstkPtr = h0.watch_stk)
+    (hm : FlushMemCfg ctx.hp hMem h0 wvec wstk wsort del Rrem m) :
+    TailFastMem ctx wstkPtr hMem h0 wvec wstk wsort del Rrem m := by
+  dsimp only [FlushMemCfg] at hm
+  rw [← hctx_wv, ← hwstk, ← hctx_del] at hm
+  exact t_perm_flush_to_fast hm
+
+private theorem tailFastMem_to_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
+    {hMem h0 : FullHdr} {wvec wstk wsort del : List (BitVec 32)} {Rrem : Mem 64 → Prop}
+    {m : Mem 64} (hctx_wv : ctx.wvecPtr = h0.watch_vec) (hctx_del : ctx.delPtr = h0.delayed)
+    (hwstk : wstkPtr = h0.watch_stk)
+    (hm : TailFastMem ctx wstkPtr hMem h0 wvec wstk wsort del Rrem m) :
+    FlushMemCfg ctx.hp hMem h0 wvec wstk wsort del Rrem m := by
+  dsimp only [TailFastMem, TailHdrBox] at hm
+  rw [hctx_wv, hwstk, hctx_del] at hm
+  exact t_perm_fast_to_flush hm
+
+private theorem t_mul3_lt_pow64 {idx dcap : Nat} (hi : idx ≤ dcap) (hc : dcap < 2 ^ 31) :
+    3 * idx < 2 ^ 64 :=
+  Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 3 hi)
+    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hc (by decide : 0 < 3)) (by decide))
+
+private theorem t_bv64_add1_eq_lt {w : BitVec 64} {n : Nat}
+    (h1 : w.toNat + 1 < n) (hn : n < 2 ^ 61) :
+    (w + 1#64).toNat = w.toNat + 1 ∧ (w + 1#64).toNat < n := by
+  have heq : (w + 1#64).toNat = w.toNat + 1 :=
+    bv64_add1_toNat (Nat.lt_trans h1 (Nat.lt_trans hn (by decide)))
+  exact ⟨heq, heq.symm ▸ h1⟩
+
+private theorem t_bv64_u32_add_eq {a b : BitVec 32} :
+    (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
+  have ha : a.toNat < 2 ^ 64 := Nat.lt_trans a.isLt (by decide)
+  have hb : b.toNat < 2 ^ 64 := Nat.lt_trans b.isLt (by decide)
+  have hab : a.toNat + b.toNat < 2 ^ 64 :=
+    Nat.lt_trans (Nat.add_lt_add a.isLt b.isLt) (by decide)
+  simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hab]
+
+private theorem t_del_idx3_bounds {idx dcap len : Nat}
+    (hlen : len = 3 * dcap) (hdc : dcap < 2 ^ 31) (hidx : idx < dcap) :
+    3 * idx < len ∧ 3 * idx + 1 < len ∧ 3 * idx + 2 < len ∧ len < 2 ^ 61 ∧
+      (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx ∧
+      (BitVec.ofNat 64 (3 * idx) + 1#64).toNat = 3 * idx + 1 ∧
+      (BitVec.ofNat 64 (3 * idx) + 2#64).toNat = 3 * idx + 2 := by
+  have h3 : 3 * idx + 3 ≤ len :=
+    hlen ▸ (Nat.mul_succ 3 idx ▸ Nat.mul_le_mul_left 3 (Nat.succ_le_of_lt hidx))
+  have h2 : 3 * idx + 2 < len := h3
+  have h1 : 3 * idx + 1 < len := Nat.lt_trans (Nat.lt_succ_self _) h2
+  have h0 : 3 * idx < len := Nat.lt_trans (Nat.lt_succ_self _) h1
+  have hlt61 : len < 2 ^ 61 :=
+    Nat.lt_trans (hlen ▸ Nat.mul_lt_mul_of_pos_left hdc (by decide : 0 < 3)) (by decide)
+  have h3i : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
+    bv64_ofNat_toNat (Nat.lt_trans h0 (Nat.lt_trans hlt61 (by decide)))
+  have h3i_1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat = 3 * idx + 1 := by
+    rw [(t_bv64_add1_eq_lt (w := BitVec.ofNat 64 (3 * idx)) (h3i.symm ▸ h1) hlt61).1, h3i]
+  have h3i_2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat = 3 * idx + 2 := by
+    rw [BitVec.toNat_add, h3i]
+    exact Nat.mod_eq_of_lt (Nat.lt_trans h2 (Nat.lt_trans hlt61 (by decide)))
+  exact ⟨h0, h1, h2, hlt61, h3i, h3i_1, h3i_2⟩
+
+private theorem t_wvec_idx2_bounds {rw mv len : Nat}
+    (hlen : len = 4 * mv) (hmv : 2 * mv < 2 ^ 32) (hrw : rw < 2 * mv) :
+    2 * rw < len ∧ 2 * rw + 1 < len ∧ len < 2 ^ 61 := by
+  have hwv4 : 4 * mv = 2 * (2 * mv) := Nat.mul_assoc 2 2 mv
+  have h2 : 2 * rw + 2 ≤ len :=
+    (hlen.trans hwv4) ▸ (Nat.mul_succ 2 rw ▸ Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt hrw))
+  have h1 : 2 * rw + 1 < len := h2
+  have h0 : 2 * rw < len := Nat.lt_trans (Nat.lt_succ_self _) h1
+  have hlt61 : len < 2 ^ 61 :=
+    Nat.lt_trans ((hlen.trans hwv4) ▸ Nat.mul_lt_mul_of_pos_left hmv (by decide : 0 < 2))
+      (by decide)
+  exact ⟨h0, h1, hlt61⟩
+
+private theorem t_wstk_len_lt61 {len wcap : Nat} (hlen : len = wcap) (hwc : wcap < 2 ^ 31) :
+    len < 2 ^ 61 :=
+  Nat.lt_trans (hlen ▸ hwc) (by decide)
+
+private theorem t_bv64_add3_idx {idx dcap : Nat} (hlt : idx < dcap) (hcap : dcap < 2 ^ 31) :
+    BitVec.ofNat 64 (3 * idx) + 3 = BitVec.ofNat 64 (3 * (idx + 1)) := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 : 3 * (idx + 1) < 2 ^ 64 := t_mul3_lt_pow64 (Nat.succ_le_of_lt hlt) hcap
+  have h0 : 3 * idx < 2 ^ 64 := t_mul3_lt_pow64 (Nat.le_of_lt hlt) hcap
+  have hbv : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx := bv64_ofNat_toNat h0
+  change (BitVec.ofNat 64 (3 * idx) + 3#64).toNat = _
+  rw [bv64_add3_toNat (hbv.symm ▸ (Nat.mul_succ 3 idx ▸ h1)), hbv, bv64_ofNat_toNat h1]
+  exact (Nat.mul_succ 3 idx).symm
+
+private c0_subexpr_slice! tHead from flushDelayedTailExpr at []
+  cut [kPos at [to_jnz, jnzT], kZero at [to_jnz, jnzF]]
+private c0_subexpr tPos from flushDelayedTailExpr at [to_jnz, jnzT]
+private c0_subexpr_slice! tEntryHdr from tPos at []
+  cut [kJoin at [to_group]]
+private c0_subexpr tJoinOuter from tPos at [to_group]
+private c0_subexpr! tExitBody from tPos at [to_group, body 0]
+private c0_subexpr tWhile from tPos at [to_group, entry]
+private c0_subexpr! tLoop from tWhile at [body 0]
+private c0_subexpr_slice! tLoopHead from tLoop at []
+  cut [kIn at [to_jnz, jnzT], kOut at [to_jnz, jnzF]]
+private c0_subexpr tInLoop from tLoop at [to_jnz, jnzT]
+private c0_subexpr_slice! tLoadEntry from tInLoop at []
+  cut [kDisp at [to_group]]
+private c0_subexpr_slice! tLoadDel from tLoadEntry at []
+  cut [kWv at [to_load 3, loadSkip]]
+private c0_subexpr tLoadWvec from tLoadEntry at [to_load 3, loadSkip]
+private c0_subexpr tDisp from tInLoop at [to_group]
+
+private c0_subexpr_slice! tSentinelPre from flushSentinelBranchExpr at []
+  cut [kLoads at [to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr_slice! tSentinelLds from flushSentinelBranchExpr
+  at [to_jnz, jnzT, to_jnz, jnzT]
+  cut [kStore at [to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr tSentinelSt from flushSentinelBranchExpr
+  at [to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]
+private c0_subexpr_slice! tSentinelSt1 from tSentinelSt at []
+  cut [kSt2 at [to_store 2, storeSkip]]
+private c0_subexpr tSentinelWu from tSentinelSt at [to_store 3, storeSkip]
+
+private c0_subexpr_slice! tEndChk from flushEndBranchExpr at []
+  cut [kStore at [to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr tEndSt from flushEndBranchExpr
+  at [to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]
+private c0_subexpr_slice! tEndSt1 from tEndSt at []
+  cut [kSt2 at [to_store 2, storeSkip]]
+private c0_subexpr tEndSt2 from tEndSt at [to_store 2, storeSkip]
+private c0_subexpr_slice! tWvecBump from tEndSt2 at []
+  cut [kBump at [to_store, storeSkip]]
+private c0_subexpr tAdd2Jump from tEndSt2 at [to_store, storeSkip]
+
+private c0_subexpr tEmpty from tDisp at [entry, body 0, entry, body 0, entry]
+private c0_subexpr_slice! tEmptyChk from tEmpty at []
+  cut [kStore at [to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr tEmptySt from tEmpty at [to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]
+private c0_subexpr_slice! tEmptySt1 from tEmptySt at []
+  cut [kSt2 at [to_store 2, storeSkip]]
+
+private c0_subexpr tSlow from tDisp at [entry, body 0, entry, body 0, body 0]
+private c0_subexpr_slice! tSlowStore from tSlow at []
+  cut [kAfter at [to_store 2, storeSkip]]
+private c0_subexpr tSlowJoin from tSlow at [to_store 2, storeSkip]
+private c0_subexpr tSlowReload from tSlow at [to_store 2, storeSkip, body 0]
+
+/-! ## Pure 2-Atom Building-Block Lemmas for `flushDelayedTailExpr` -/
+
+private theorem tHead_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {di : BitVec 64} {kPos kZero : Expr Val Cont [i64]}
+    (hPos : 0 < di.toNat → wp Γ Q X kPos m)
+    (hZero : di.toNat = 0 → wp Γ Q X kZero m) :
+    wp Γ Q X (tHead di kPos kZero) m := by
+  unfold tHead
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact hPos (by simpa using (by assumption : BitVec.toNat (0 : BitVec 64) < di.toNat))
+    · ftactic =>
+        have hnp : ¬0 < di.toNat := by
+          simpa using (by assumption : ¬BitVec.toNat (0 : BitVec 64) < di.toNat)
+        exact hZero (Nat.eq_zero_of_not_pos hnp)
+
+private theorem tEntryHdr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {ctx : PropStaticCtx} {hMem : FullHdr} {R_hdr : Mem 64 → Prop}
+    {kJoin : BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hm : (Eq (hMem.At ctx.hp) ⋆ R_hdr) m)
+    (hk : wp Γ Q X (kJoin hMem.wcap hMem.wlen hMem.wusable) m) :
+    wp Γ Q X (tEntryHdr ctx kJoin) m := by
+  unfold tEntryHdr
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hk
+
+private theorem tSlowStore_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {ctx : PropStaticCtx} {wl wu : BitVec 64} {hMem : FullHdr} {R_hdr : Mem 64 → Prop}
+    {kAfter : Expr Val Cont [i64]}
+    (hm : (Eq (hMem.At ctx.hp) ⋆ R_hdr) ml)
+    (hk : ∀ m' : Mem 64, (Eq (((hMem.set_wlen wl).set_wusable wu).At ctx.hp) ⋆ R_hdr) m' →
+      wp Γ Q X kAfter m') :
+    wp Γ Q X (tSlowStore ctx wl wu kAfter) ml := by
+  unfold tSlowStore
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hk _ (by assumption)
+
+private theorem tSlowReload_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {mc : Mem 64}
+    {ctx : PropStaticCtx} {hMem' : FullHdr} {R_hdr : Mem 64 → Prop}
+    {kJ5 : Cont [i64, i64, i64, i64, i64]} {j cf' : BitVec 64}
+    (hm : (Eq (hMem'.At ctx.hp) ⋆ R_hdr) mc)
+    (hk : kJ5 (hMem'.watch_stk, cf', hMem'.wlen, hMem'.wusable, j, ()) mc) :
+    wp Γ Q X (tSlowReload ctx (kJ5, ()) j cf') mc := by
+  unfold tSlowReload
+  sym =>
+    fsteps_nogrp
+
+private theorem tWvecBump_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {ctx : PropStaticCtx} {rw sz_bv : BitVec 32}
+    {wvec : List (BitVec 32)} {R_wv : Mem 64 → Prop}
+    {kBump : Expr Val Cont [i64]}
+    (hwv_lt61 : wvec.length < 2 ^ 61) (hwv_b1 : 2 * rw.toNat + 1 < wvec.length)
+    (hm : (array (t := i32) ctx.wvecPtr wvec ⋆ R_wv) ml)
+    (hOk : ∀ (m' : Mem 64),
+      let wvec' := wvec.set (2 * rw.toNat + 1)
+        (BitVec.setWidth 32 (BitVec.setWidth 64 sz_bv + 2#64))
+      (array (t := i32) ctx.wvecPtr wvec' ⋆ R_wv) m' →
+      wp Γ Q X kBump m') :
+    wp Γ Q X (tWvecBump ctx (BitVec.setWidth 64 rw <<< 1#64)
+      (BitVec.setWidth 64 sz_bv) kBump) ml := by
+  have hrw64_1 := bv64_shl1_u32_add1 rw
+  have hrw64_1_bd : (BitVec.setWidth 64 rw <<< 1#64 + 1#64).toNat < wvec.length :=
+    hrw64_1.symm ▸ hwv_b1
+  have _ := hwv_lt61; have _ := hrw64_1_bd
+  unfold tWvecBump
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact hOk _ (by rw [← (by assumption : _ = wvec.set _ _)]; assumption)
+
+private theorem tEndSt1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wstkPtr wl : BitVec 64} {ow cr : BitVec 32}
+    {wstk : List (BitVec 32)} {R_ws : Mem 64 → Prop}
+    {kSt2 : Expr Val Cont [i64]}
+    (hws_lt61 : wstk.length < 2 ^ 61) (hwl2_ws : wl.toNat + 2 ≤ wstk.length)
+    (hm : (array (t := i32) wstkPtr wstk ⋆ R_ws) ml)
+    (hOk : ∀ (m' : Mem 64),
+      let wstk' := (wstk.set wl.toNat ow).set (wl.toNat + 1) cr
+      (array (t := i32) wstkPtr wstk' ⋆ R_ws) m' →
+      wp Γ Q X kSt2 m') :
+    wp Γ Q X (tEndSt1 wstkPtr wl ow cr kSt2) ml := by
+  have hwl1_ws : wl.toNat + 1 < wstk.length := hwl2_ws
+  have hwl0_ws : wl.toNat < wstk.length := Nat.lt_trans (Nat.lt_succ_self _) hwl1_ws
+  obtain ⟨hwl1_eq, hwl1_bd⟩ := t_bv64_add1_eq_lt hwl1_ws hws_lt61
+  have _ := hwl0_ws; have _ := hwl1_eq; have _ := hwl1_bd
+  unfold tEndSt1
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hws_eq2 : _ = (wstk.set wl.toNat ow).set (wl.toNat + 1) cr :=
+          list_set2_eq (by assumption) (by assumption)
+        exact hOk _ (by rw [← hws_eq2]; assumption)
+
+private theorem tSentinelPre_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wl : BitVec 64} {off_bv sz_bv : BitVec 32}
+    {kJ8 : Cont []} {kLoads : Expr Val Cont [i64]}
+    (hwl_le : wl.toNat ≤ 2 ^ 61)
+    (hOk : 0 < sz_bv.toNat → off_bv.toNat + sz_bv.toNat + 2 ≤ wl.toNat → wp Γ Q X kLoads ml)
+    (hFail : kJ8 () ml) :
+    wp Γ Q X (tSentinelPre wl (BitVec.setWidth 64 off_bv)
+      (BitVec.setWidth 64 sz_bv) kJ8 kLoads) ml := by
+  have _ := hwl_le
+  unfold tSentinelPre
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hOk (by assumption) (by assumption)
+
+private theorem tSentinelLds_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wstkPtr : BitVec 64} {off_bv sz_bv : BitVec 32}
+    {wstk : List (BitVec 32)} {R_stk : Mem 64 → Prop}
+    {kJ8 : Cont []} {kStore : Expr Val Cont [i64]}
+    (hws_lt61 : wstk.length < 2 ^ 61)
+    (h0_bd : off_bv.toNat + sz_bv.toNat < wstk.length)
+    (h1_bd : off_bv.toNat + sz_bv.toNat + 1 < wstk.length)
+    (hm : (array (t := i32) wstkPtr wstk ⋆ R_stk) ml)
+    (hOk :
+      wstk[off_bv.toNat + sz_bv.toNat]? = some 0xFFFFFFFF#32 →
+      wstk[off_bv.toNat + sz_bv.toNat + 1]? = some 0xFFFFFFFF#32 →
+      wp Γ Q X kStore ml)
+    (hFail : kJ8 () ml) :
+    wp Γ Q X (tSentinelLds wstkPtr (BitVec.setWidth 64 off_bv)
+      (BitVec.setWidth 64 sz_bv) kJ8 kStore) ml := by
+  have hsum := t_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
+    hsum.symm ▸ h0_bd
+  obtain ⟨hsum1, hsum1_bd⟩ :=
+    t_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+      (hsum.symm ▸ h1_bd) hws_lt61
+  have _ := hsum; have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
+  unfold tSentinelLds
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hs0 : wstk[off_bv.toNat + sz_bv.toNat]? = some 0xFFFFFFFF#32 := by
+          rw [List.getElem?_eq_getElem h0_bd]; exact congrArg some (by assumption)
+        have hs1 : wstk[off_bv.toNat + sz_bv.toNat + 1]? = some 0xFFFFFFFF#32 := by
+          rw [List.getElem?_eq_getElem h1_bd]; exact congrArg some (by assumption)
+        exact hOk hs0 hs1
+
+private theorem tSentinelSt1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wstkPtr : BitVec 64} {ow cr off_bv sz_bv : BitVec 32}
+    {wstk : List (BitVec 32)} {R_ws : Mem 64 → Prop}
+    {kSt2 : Expr Val Cont [i64]}
+    (hws_lt61 : wstk.length < 2 ^ 61)
+    (h0_bd : off_bv.toNat + sz_bv.toNat < wstk.length)
+    (h1_bd : off_bv.toNat + sz_bv.toNat + 1 < wstk.length)
+    (hm : (array (t := i32) wstkPtr wstk ⋆ R_ws) ml)
+    (hOk : ∀ (m' : Mem 64),
+      let wstk' := (wstk.set (off_bv.toNat + sz_bv.toNat) ow).set
+        (off_bv.toNat + sz_bv.toNat + 1) cr
+      (array (t := i32) wstkPtr wstk' ⋆ R_ws) m' →
+      wp Γ Q X kSt2 m') :
+    wp Γ Q X (tSentinelSt1 wstkPtr ow cr (BitVec.setWidth 64 off_bv)
+      (BitVec.setWidth 64 sz_bv) kSt2) ml := by
+  have hsum := t_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
+    hsum.symm ▸ h0_bd
+  obtain ⟨hsum1, hsum1_bd⟩ :=
+    t_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+      (hsum.symm ▸ h1_bd) hws_lt61
+  have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
+  unfold tSentinelSt1
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hws_eq2 : _ =
+            (wstk.set (off_bv.toNat + sz_bv.toNat) ow).set
+              (off_bv.toNat + sz_bv.toNat + 1) cr :=
+          list_set2_eq (by assumption) (by assumption)
+        exact hOk _ (by rw [← hws_eq2]; assumption)
+
+private theorem tSentinelWu_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {wstkPtr confl wl wu : BitVec 64} {kJ7 : Cont [i64, i64, i64, i64]}
+    (hOk : ∀ wu' : BitVec 64, kJ7 (wstkPtr, confl, wl, wu', ()) m) :
+    wp Γ Q X (tSentinelWu wstkPtr confl wl wu kJ7) m := by
+  unfold tSentinelWu
+  refine wp_join_state1 (t := i64) (α := BitVec 64) (fun x => x)
+    (fun _ m'' => m'' = m)
+    (fun _ wu' m'' hm'' => by subst hm''; rw [Blocks.get_here]; exact hOk wu') ?_
+  intro _ _
+  sym =>
+    fsteps_nogrp
+    · ftactic => rfl
+    · ftactic => rfl
+
+private theorem tEndChk_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wl wcap : BitVec 64} {off_bv sz_bv : BitVec 32}
+    {kJ10 : Cont []} {kStore : Expr Val Cont [i64]}
+    (hwc_lt32 : wcap.toNat < 2 ^ 31) (hwl_le : wl.toNat ≤ wcap.toNat)
+    (hOk : 0 < sz_bv.toNat → off_bv.toNat + sz_bv.toNat = wl.toNat →
+      wl.toNat + 2 ≤ wcap.toNat → wp Γ Q X kStore ml)
+    (hFail : kJ10 () ml) :
+    wp Γ Q X (tEndChk wl wcap (BitVec.setWidth 64 off_bv)
+      (BitVec.setWidth 64 sz_bv) kJ10 kStore) ml := by
+  have _ := hwc_lt32; have _ := hwl_le
+  unfold tEndChk
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact hOk (by assumption) (bv32_sum_eq_u64_toNat (by assumption)) (by assumption)
+
+private theorem tEmptyChk_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {wcap wl : BitVec 64} {sz_bv : BitVec 32}
+    {kFail : Cont []} {kStore : Expr Val Cont [i64]}
+    (hwc_lt32 : wcap.toNat < 2 ^ 31) (hwl_le : wl.toNat ≤ wcap.toNat)
+    (hOk : sz_bv.toNat = 0 → 0 < wl.toNat → wl.toNat + 2 ≤ wcap.toNat → wp Γ Q X kStore ml)
+    (hFail : kFail () ml) :
+    wp Γ Q X (tEmptyChk wcap wl (BitVec.setWidth 64 sz_bv) (kFail, ()) kStore) ml := by
+  have _ := hwc_lt32; have _ := hwl_le
+  unfold tEmptyChk
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        exact hOk (bv32_toNat_eq_zero_of_setWidth64 (by assumption))
+          (by simpa using (by assumption : BitVec.toNat (0 : BitVec 64) < wl.toNat))
+          (by assumption)
+
+private theorem tEmptySt1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {ctx : PropStaticCtx} {wl : BitVec 64} {rw : BitVec 32}
+    {wvec : List (BitVec 32)} {R_wv : Mem 64 → Prop}
+    {kSt2 : Expr Val Cont [i64]}
+    (hwv_lt61 : wvec.length < 2 ^ 61)
+    (hwv_b0 : 2 * rw.toNat < wvec.length) (hwv_b1 : 2 * rw.toNat + 1 < wvec.length)
+    (hm : (array (t := i32) ctx.wvecPtr wvec ⋆ R_wv) ml)
+    (hOk : ∀ (m' : Mem 64),
+      let wvec' := (wvec.set (2 * rw.toNat) (BitVec.setWidth 32 wl)).set (2 * rw.toNat + 1) 2#32
+      (array (t := i32) ctx.wvecPtr wvec' ⋆ R_wv) m' →
+      wp Γ Q X kSt2 m') :
+    wp Γ Q X (tEmptySt1 ctx wl (BitVec.setWidth 64 rw <<< 1#64) kSt2) ml := by
+  have hrw64 := bv64_shl1_u32 rw
+  have hrw64_1 := bv64_shl1_u32_add1 rw
+  have hrw64_bd : (BitVec.setWidth 64 rw <<< 1#64).toNat < wvec.length := hrw64.symm ▸ hwv_b0
+  have hrw64_1_bd : (BitVec.setWidth 64 rw <<< 1#64 + 1#64).toNat < wvec.length :=
+    hrw64_1.symm ▸ hwv_b1
+  have _ := hwv_lt61; have _ := hrw64_bd; have _ := hrw64_1_bd
+  unfold tEmptySt1
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hwv_eq2 : _ =
+            (wvec.set (2 * rw.toNat) (BitVec.setWidth 32 wl)).set (2 * rw.toNat + 1) 2#32 :=
+          list_set2_eq (by assumption) (by assumption)
+        exact hOk _ (by rw [← hwv_eq2]; assumption)
+
+private theorem tLoadDel_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {ctx : PropStaticCtx} {del : List (BitVec 32)} {R_del : Mem 64 → Prop}
+    {idx dcap : Nat}
+    {kWv : BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [i64]}
+    (hdl_len : del.length = 3 * dcap) (hdcap_lt : dcap < 2 ^ 31) (hidx_lt : idx < dcap)
+    (hm : (array (t := i32) ctx.delPtr del ⋆ R_del) ml)
+    (hk : ∀ (h3i0 : 3 * idx < del.length) (h3i1 : 3 * idx + 1 < del.length)
+      (h3i2 : 3 * idx + 2 < del.length),
+      wp Γ Q X (kWv (del[3 * idx]'h3i0) (del[3 * idx + 1]'h3i1) (del[3 * idx + 2]'h3i2)) ml) :
+    wp Γ Q X (tLoadDel ctx (BitVec.ofNat 64 (3 * idx)) kWv) ml := by
+  obtain ⟨h3i0, h3i1, h3i2, hdl_lt61, h3i, h3i_1, h3i_2⟩ :=
+    t_del_idx3_bounds hdl_len hdcap_lt hidx_lt
+  have h3i_bd0 : (BitVec.ofNat 64 (3 * idx)).toNat < del.length := h3i.symm ▸ h3i0
+  have h3i_bd1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat < del.length := h3i_1.symm ▸ h3i1
+  have h3i_bd2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat < del.length := h3i_2.symm ▸ h3i2
+  have _ := hdl_lt61; have _ := h3i_bd0; have _ := h3i_bd1; have _ := h3i_bd2
+  unfold tLoadDel
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        simpa only [h3i, h3i_1, h3i_2] using hk h3i0 h3i1 h3i2
+
+private theorem tLoadWvec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {ctx : PropStaticCtx} {wvec : List (BitVec 32)} {R_wv : Mem 64 → Prop}
+    {rw ow cr : BitVec 32} {mv : Nat}
+    {kDisp : BitVec 32 → BitVec 32 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    (hwv_len : wvec.length = 4 * mv) (hmv_lt : 2 * mv < 2 ^ 32) (hrw_lt : rw.toNat < 2 * mv)
+    (hm : (array (t := i32) ctx.wvecPtr wvec ⋆ R_wv) ml)
+    (hk : ∀ (hwv_b0 : 2 * rw.toNat < wvec.length) (hwv_b1 : 2 * rw.toNat + 1 < wvec.length),
+      wvec.length < 2 ^ 61 →
+      wp Γ Q X (kDisp ow cr (BitVec.setWidth 64 rw <<< 1#64)
+        (BitVec.setWidth 64 (wvec[2 * rw.toNat]'hwv_b0))
+        (BitVec.setWidth 64 (wvec[2 * rw.toNat + 1]'hwv_b1))) ml) :
+    wp Γ Q X (tLoadWvec ctx kDisp rw ow cr) ml := by
+  obtain ⟨hwv_b0, hwv_b1, hwv_lt61⟩ := t_wvec_idx2_bounds hwv_len hmv_lt hrw_lt
+  have hrw64 := bv64_shl1_u32 rw
+  have hrw64_1 := bv64_shl1_u32_add1 rw
+  have hrw64_bd : (BitVec.setWidth 64 rw <<< 1#64).toNat < wvec.length := hrw64.symm ▸ hwv_b0
+  have hrw64_1_bd : (BitVec.setWidth 64 rw <<< 1#64 + 1#64).toNat < wvec.length :=
+    hrw64_1.symm ▸ hwv_b1
+  have _ := hrw64_bd; have _ := hrw64_1_bd
+  unfold tLoadWvec
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hsh : BitVec.setWidth 64 rw <<< (1 : Nat) = BitVec.setWidth 64 rw <<< 1#64 := rfl
+        simpa only [hrw64, hrw64_1, hsh] using hk hwv_b0 hwv_b1 hwv_lt61
+
+/-! ## Loop Step, Slow Fallback, Exit Block & `flushDelayedTailExpr_wp` -/
+
 private abbrev FlushStepSt : Type := FullHdr × List (BitVec 32) × List (BitVec 32)
 
-private def FlushStepInv (F_cur : List (List Nat)) (ctx_hp : BitVec 64) (hMem h0 : FullHdr)
-    (vs0 : ArrVals) (idx dlen skip_lit : Nat) (Rrem : Mem 64 → Prop)
+private def FlushStepInv (F_cur : List (List Nat)) (ctx : PropStaticCtx) (wstkPtr : BitVec 64)
+    (hMem h0 : FullHdr) (vs0 : ArrVals) (idx dlen skip_lit : Nat) (Rrem : Mem 64 → Prop)
     (st : FlushStepSt) (m' : Mem 64) : Prop :=
   st.1 = flushHdr h0 st.1.wlen st.1.wusable ∧
   FlushLoopInv F_cur h0 st.1 vs0 (flushVals vs0 st.2.1 st.2.2 vs0.wsort) 0 (idx + 1) dlen
     skip_lit ∧
-  FlushMemCfg ctx_hp hMem h0 st.2.1 st.2.2 vs0.wsort vs0.delayed Rrem m'
+  TailFastMem ctx wstkPtr hMem h0 st.2.1 st.2.2 vs0.wsort vs0.delayed Rrem m'
 
-private theorem flushSentinelBranch_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
-    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hMem h0 hL : FullHdr} {vs0 : ArrVals}
-    {wvec wstk : List (BitVec 32)} {wstkPtr confl : BitVec 64} {idx dlen skip_lit : Nat}
-    {Rrem : Mem 64 → Prop} {kJ7 : Cont [i64, i64, i64, i64]} {kJ8 : Cont []}
-    (hctx_wv : ctx.wvecPtr = h0.watch_vec) (hctx_del : ctx.delPtr = h0.delayed)
-    (hwstk : wstkPtr = h0.watch_stk) (heqL : hL = flushHdr h0 hL.wlen hL.wusable)
-    (hb0 : PropSearchHdrBounds h0) (hl0_del : ArrLensOk h0 delayedFlushArrs vs0)
-    (hdok : DelayedWatchesOk h0.cur_vars.toNat h0.arena_len.toNat vs0.arena vs0.delayed dlen
-      skip_lit)
+private abbrev TailExitSt : Type :=
+  FullHdr × FullHdr × List (BitVec 32) × List (BitVec 32) ×
+    List (BitVec 32) × BitVec 64 × BitVec 64
+
+private def TailExitInv (F_cur : List (List Nat)) (ctx : PropStaticCtx)
+    (hMem h0 : FullHdr) (vs0 : ArrVals) (di confl : BitVec 64)
+    (dlen skip_lit : Nat) (Rrem : Mem 64 → Prop)
+    (st : TailExitSt) (m' : Mem 64) : Prop :=
+  let hMem' := st.1
+  let h' := st.2.1
+  let wvec' := st.2.2.1
+  let wstk' := st.2.2.2.1
+  let wsort' := st.2.2.2.2.1
+  let cf' := st.2.2.2.2.2.1
+  let j' := st.2.2.2.2.2.2
+  h' = flushHdr h0 h'.wlen h'.wusable ∧
+  (cf' = confl ∨ cf' = 2#64) ∧
+  FlushWatchesPost F_cur h0 h' vs0 (flushVals vs0 wvec' wstk' wsort') 0 dlen skip_lit ∧
+  (j'.toNat < di.toNat → hMem' = (hMem.set_wlen h'.wlen).set_wusable h'.wusable) ∧
+  (di.toNat ≤ j'.toNat → hMem' = hMem) ∧
+  FlushMemCfg ctx.hp hMem' h0 wvec' wstk' wsort' vs0.delayed Rrem m'
+
+private def TailLoopCtx (Γ : Env) (ctx : PropStaticCtx)
+    (wstkPtr : BitVec 64) (hMem h0 : FullHdr) (vs0 : ArrVals)
+    (dlen skip_lit : Nat) : Prop :=
+  Γ.Has "kissat_flush_delayed_slow" flushDelayedSlowSpec ∧
+  ctx.wvecPtr = h0.watch_vec ∧ ctx.delPtr = h0.delayed ∧ wstkPtr = h0.watch_stk ∧
+  h0.CfgEq hMem ∧
+  hMem.cur_vars = h0.cur_vars ∧ hMem.max_vars = h0.max_vars ∧
+  hMem.arena_len = h0.arena_len ∧ hMem.delayed_cap = h0.delayed_cap ∧
+  hMem.trail_end.toNat ≤ hMem.cur_vars.toNat ∧
+  hMem.propagated.toNat ≤ hMem.trail_end.toNat ∧
+  PropSearchHdrBounds h0 ∧ ArrLensOk h0 delayedFlushArrs vs0 ∧
+  DelayedWatchesOk h0.cur_vars.toNat h0.arena_len.toNat vs0.arena vs0.delayed dlen skip_lit
+
+private abbrev TailJ12St : Type :=
+  FullHdr × FullHdr × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) × BitVec 64
+
+private theorem tSlow_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {wstkPtr di confl : BitVec 64}
+    {hMem h0 hL : FullHdr} {vs0 : ArrVals} {idx dlen skip_lit : Nat}
+    {wvec wstk : List (BitVec 32)} {Rrem : Mem 64 → Prop}
+    {kJ5 : Cont [i64, i64, i64, i64, i64]}
+    (tlc : TailLoopCtx Γ ctx wstkPtr hMem h0 vs0 dlen skip_lit)
+    (hdc_lt32 : h0.delayed_cap.toNat < 2 ^ 31)
+    (hdlen_cap : dlen ≤ h0.delayed_cap.toNat) (hdi : di.toNat = 3 * dlen)
+    (hidx_lt : idx < dlen) (heqL : hL = flushHdr h0 hL.wlen hL.wusable)
     (hfl : FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk vs0.wsort) 0 idx dlen skip_lit)
-    (hidx_lt : idx < dlen) (hmv_lt32 : 2 * h0.max_vars.toNat < 2 ^ 32)
-    (hwv_len : wvec.length = 4 * h0.max_vars.toNat) (hws_len : wstk.length = h0.wcap.toNat)
+    (hm_l : TailFastMem ctx wstkPtr hMem h0 wvec wstk vs0.wsort vs0.delayed Rrem ml)
+    (hJ5 : ∀ (st : TailExitSt) (mc : Mem 64),
+      TailExitInv F_cur ctx hMem h0 vs0 di confl dlen skip_lit Rrem st mc →
+      kJ5 (st.2.1.watch_stk, st.2.2.2.2.2.1, st.2.1.wlen, st.2.1.wusable,
+        st.2.2.2.2.2.2, ()) mc) :
+    wp Γ Q X (tSlow ctx di confl (kJ5, ()) hL.wlen hL.wusable (BitVec.ofNat 64 (3 * idx))) ml := by
+  obtain ⟨hSlow, hctx_wv, hctx_del, hwstk, hc0, hmem_cv, hmem_mv, hmem_al, hmem_dc,
+    hmem_te, hmem_prop, hb0, _, hdok⟩ := tlc
+  have hm_cfg := tailFastMem_to_cfg hctx_wv hctx_del hwstk hm_l
+  clear hm_l
+  let j := BitVec.ofNat 64 (3 * idx)
+  have hlt_cap := Nat.lt_of_lt_of_le hidx_lt hdlen_cap
+  have hj_lt_di : j.toNat < di.toNat := by
+    rw [bv64_ofNat_toNat (t_mul3_lt_pow64 (Nat.le_of_lt hlt_cap) hdc_lt32), hdi]
+    exact Nat.mul_lt_mul_of_pos_left hidx_lt (by decide : 0 < 3)
+  refine tSlowStore_wp (kAfter := tSlowJoin ctx di confl (kJ5, ()) j) hm_cfg fun ms hms => ?_
+  unfold tSlowJoin
+  let J12Inv : TailJ12St → Mem 64 → Prop := fun st mc =>
+    let hMem' := st.1; let h' := st.2.1; let wvec' := st.2.2.1
+    let wstk' := st.2.2.2.1; let wsort' := st.2.2.2.2.1; let cf' := st.2.2.2.2.2
+    h' = flushHdr h0 h'.wlen h'.wusable ∧
+    (cf' = confl ∨ cf' = 2#64) ∧
+    FlushWatchesPost F_cur h0 h' vs0 (flushVals vs0 wvec' wstk' wsort') 0 dlen skip_lit ∧
+    hMem' = (hMem.set_wlen h'.wlen).set_wusable h'.wusable ∧
+    FlushMemCfg ctx.hp hMem' h0 wvec' wstk' wsort' vs0.delayed Rrem mc
+  refine wp_join_state1 (t := i64) (α := TailJ12St)
+    (fun st => st.2.2.2.2.2) J12Inv ?_ ?_
+  · intro _ st mc ⟨heqh', hcf', hp', hmMem', hm'⟩
+    rw [Blocks.get_here]
+    have hws_m : st.1.watch_stk = st.2.1.watch_stk := by
+      rw [hmMem', heqh', fullHdr_watch_stk_flushHdr]
+      exact (cfgEq_watch_stk hc0).symm
+    have hwl_m : st.1.wlen = st.2.1.wlen := by rw [hmMem']; rfl
+    have hwu_m : st.1.wusable = st.2.1.wusable := by rw [hmMem']; rfl
+    exact tSlowReload_wp hm'
+      (hws_m.symm ▸ hwl_m.symm ▸ hwu_m.symm ▸
+        hJ5 (st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2.1, st.2.2.2.2.2, j) mc
+          ⟨heqh', hcf', hp', fun _ => hmMem',
+            fun hge => absurd (Nat.lt_of_lt_of_le hj_lt_di hge) (Nat.lt_irrefl _), hm'⟩)
+  · intro J12 hJ12
+    c0_hcall hSlow
+    refine flushTail_slow_call hc0 hmem_cv hmem_mv hmem_al hmem_dc hmem_te hmem_prop hb0 hdc_lt32
+      hdlen_cap hdi hidx_lt hdok heqL hfl hms
+      fun ok wlen' wu' wvec' wstk' wsort' m' hp' hm' => ?_
+    have hM_eq : (hMem.set_wlen wlen').set_wusable wu' =
+        (hMem.set_wlen (flushHdr h0 wlen' wu').wlen).set_wusable
+          (flushHdr h0 wlen' wu').wusable := by
+      rw [fullHdr_wlen_flushHdr, fullHdr_wusable_flushHdr]
+    sym =>
+      fstep
+      · ftactic =>
+          exact hJ12 ((hMem.set_wlen wlen').set_wusable wu', flushHdr h0 wlen' wu',
+            wvec', wstk', wsort', confl) m'
+            ⟨flushHdr_eq_self _ _ _, Or.inl rfl, hp', hM_eq, hm'⟩
+      · ftactic =>
+          exact hJ12 ((hMem.set_wlen wlen').set_wusable wu', flushHdr h0 wlen' wu',
+            wvec', wstk', wsort', 2#64) m'
+            ⟨flushHdr_eq_self _ _ _, Or.inr rfl, hp', hM_eq, hm'⟩
+
+private theorem tDisp_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {wstkPtr di confl : BitVec 64}
+    {hMem h0 hL : FullHdr} {vs0 : ArrVals} {idx dlen skip_lit : Nat}
+    {wvec wstk : List (BitVec 32)} {Rrem : Mem 64 → Prop}
+    {kJ5 : Cont [i64, i64, i64, i64, i64]} {kJ6 : Cont [i64, i64, i64]}
+    (tlc : TailLoopCtx Γ ctx wstkPtr hMem h0 vs0 dlen skip_lit)
+    (hdc_lt32 : h0.delayed_cap.toNat < 2 ^ 31) (hwc_lt32 : h0.wcap.toNat < 2 ^ 31)
+    (hdlen_cap : dlen ≤ h0.delayed_cap.toNat) (hdi : di.toNat = 3 * dlen)
+    (hidx_lt : idx < dlen) (heqL : hL = flushHdr h0 hL.wlen hL.wusable)
+    (hfl : FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk vs0.wsort) 0 idx dlen skip_lit)
+    (hwv_len : wvec.length = 4 * h0.max_vars.toNat)
+    (hws_len : wstk.length = h0.wcap.toNat)
     (hwso_len : vs0.wsort.length = 2 * h0.max_vars.toNat)
-    (hdel_lt61 : vs0.delayed.length < 2 ^ 61) (hwv_lt61 : wvec.length < 2 ^ 61)
-    (hws_lt61 : wstk.length < 2 ^ 61)
-    (h3i_bd0 : (BitVec.ofNat 64 (3 * idx)).toNat < vs0.delayed.length)
-    (h3i_bd1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat < vs0.delayed.length)
-    (h3i_bd2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat < vs0.delayed.length)
-    (hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
+    (hwv_L : hL.wlen.toNat ≤ h0.wcap.toNat)
+    (hwv_lt61 : wvec.length < 2 ^ 61) (hws_lt61 : wstk.length < 2 ^ 61)
     (h3i0 : 3 * idx < vs0.delayed.length) (h3i1 : 3 * idx + 1 < vs0.delayed.length)
     (h3i2 : 3 * idx + 2 < vs0.delayed.length)
-    (hwv_b0 : 2 * vs0.delayed[3 * idx].toNat < wvec.length)
-    (hwv_b1 : 2 * vs0.delayed[3 * idx].toNat + 1 < wvec.length)
-    (hrw64 : (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64).toNat =
-      2 * vs0.delayed[3 * idx].toNat)
-    (hrw64_1 : (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64 + 1#64).toNat =
-      2 * vs0.delayed[3 * idx].toNat + 1)
-    (hlay_b : wvec[2 * vs0.delayed[3 * idx].toNat].toNat +
-      wvec[2 * vs0.delayed[3 * idx].toNat + 1].toNat ≤ hL.wlen.toNat)
-    (hwv_L : hL.wlen.toNat ≤ h0.wcap.toNat)
-    (hm_l : (Eq (hMem.At ctx.hp) ⋆ (array (t := i32) ctx.wvecPtr wvec ⋆
-      (array (t := i32) wstkPtr wstk ⋆ (array (t := i32) h0.wsort vs0.wsort ⋆
-        (array (t := i32) ctx.delPtr vs0.delayed ⋆ Rrem))))) ml)
-    (hJ7 : ∀ st m', FlushStepInv F_cur ctx.hp hMem h0 vs0 idx dlen skip_lit Rrem st m' →
-      wp Γ Q X (Expr.jump kJ7 (Arg.var st.1.watch_stk, Arg.var confl, Arg.var st.1.wlen,
-        Arg.var st.1.wusable, ())) m')
-    (hJ8 : wp Γ Q X (Expr.jump kJ8 ()) ml) :
-    wp Γ Q X (flushSentinelBranchExpr ctx wstkPtr confl hL.wlen hL.wusable
-      (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64) vs0.delayed[3 * idx + 1]
-      vs0.delayed[3 * idx + 2] (BitVec.setWidth 64 wvec[2 * vs0.delayed[3 * idx].toNat])
-      (BitVec.setWidth 64 wvec[2 * vs0.delayed[3 * idx].toNat + 1]) kJ7 kJ8) ml := by
-  unfold flushSentinelBranchExpr
-  have _ := hmv_lt32; have _ := hdel_lt61; have _ := hwv_lt61; have _ := hws_lt61
-  have _ := h3i_bd0; have _ := h3i_bd1; have _ := h3i_bd2; have _ := hcv_le
-  have _ := h3i0; have _ := h3i1; have _ := h3i2
-  have _ := hrw64; have _ := hrw64_1; have _ := hlay_b; have _ := hwv_L
+    (hwv_b0 : 2 * (vs0.delayed[3 * idx]'h3i0).toNat < wvec.length)
+    (hwv_b1 : 2 * (vs0.delayed[3 * idx]'h3i0).toNat + 1 < wvec.length)
+    (hm_l : TailFastMem ctx wstkPtr hMem h0 wvec wstk vs0.wsort vs0.delayed Rrem ml)
+    (hJ5 : ∀ (st : TailExitSt) (mc : Mem 64),
+      TailExitInv F_cur ctx hMem h0 vs0 di confl dlen skip_lit Rrem st mc →
+      kJ5 (st.2.1.watch_stk, st.2.2.2.2.2.1, st.2.1.wlen, st.2.1.wusable,
+        st.2.2.2.2.2.2, ()) mc)
+    (hNext : ∀ (st : FlushStepSt) (m' : Mem 64),
+      FlushStepInv F_cur ctx wstkPtr hMem h0 vs0 idx dlen skip_lit Rrem st m' →
+      kJ6 (st.1.wlen, st.1.wusable, BitVec.ofNat 64 (3 * (idx + 1)), ()) m') :
+    wp Γ Q X (tDisp ctx wstkPtr di confl hMem.wcap (kJ5, ()) (kJ6, ())
+      hL.wlen hL.wusable (BitVec.ofNat 64 (3 * idx))
+      (vs0.delayed[3 * idx + 1]'h3i1) (vs0.delayed[3 * idx + 2]'h3i2)
+      (BitVec.setWidth 64 (vs0.delayed[3 * idx]'h3i0) <<< 1#64)
+      (BitVec.setWidth 64 (wvec[2 * (vs0.delayed[3 * idx]'h3i0).toNat]'hwv_b0))
+      (BitVec.setWidth 64 (wvec[2 * (vs0.delayed[3 * idx]'h3i0).toNat + 1]'hwv_b1))) ml := by
+  let rw := vs0.delayed[3 * idx]'h3i0
+  let ow := vs0.delayed[3 * idx + 1]'h3i1
+  let cr := vs0.delayed[3 * idx + 2]'h3i2
+  let off_bv := wvec[2 * rw.toNat]'hwv_b0
+  let sz_bv := wvec[2 * rw.toNat + 1]'hwv_b1
+  let ridx := BitVec.setWidth 64 rw <<< 1#64
+  let doff := BitVec.setWidth 64 off_bv
+  let dsz := BitVec.setWidth 64 sz_bv
+  have hwstk := tlc.2.2.2.1
+  have hwc_mem0 : hMem.wcap = h0.wcap := congrArg FullHdrCfg.wcap tlc.2.2.2.2.1
+  have hwc_m_lt32 : hMem.wcap.toNat < 2 ^ 31 := hwc_mem0.symm ▸ hwc_lt32
+  have hwv_Lm : hL.wlen.toNat ≤ hMem.wcap.toNat := hwc_mem0.symm ▸ hwv_L
+  have hb0 := tlc.2.2.2.2.2.2.2.2.2.2.2.1
+  have hl0_del := tlc.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hdok := tlc.2.2.2.2.2.2.2.2.2.2.2.2.2
+  have hd0 := delayed_get_eq rfl h3i0
+  have hd1 := delayed_get_eq rfl h3i1
+  have hd2 := delayed_get_eq rfl h3i2
+  have hoff := delayed_get_eq rfl hwv_b0
+  have hsz := delayed_get_eq rfl hwv_b1
+  unfold tDisp
+  let StepInv := FlushStepInv F_cur ctx wstkPtr hMem h0 vs0 idx dlen skip_lit Rrem
+  refine wp_join_state (ts := [i64, i64, i64, i64]) (α := FlushStepSt)
+    (fun st => (st.1.watch_stk, confl, st.1.wlen, st.1.wusable, ())) StepInv ?_ ?_
+  · intro J7 st m' hst
+    rw [Blocks.get_here]
+    change kJ6 (st.1.wlen, st.1.wusable, BitVec.ofNat 64 (3 * idx) + 3, ()) m'
+    rw [t_bv64_add3_idx (Nat.lt_of_lt_of_le hidx_lt hdlen_cap) hdc_lt32]
+    exact hNext st m' hst
+  · intro J7 hJ7
+    refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
+    · intro J8 m'' hm''
+      subst m''
+      rw [Blocks.get_here]
+      refine wp_join_state (ts := [i64, i64, i64, i64]) (α := FlushStepSt)
+        (fun st => (st.1.watch_stk, confl, st.1.wlen, st.1.wusable, ()))
+        (fun st m' => StepInv st m' ∧ st.1.wusable = hL.wusable)
+        (fun _ st m' ⟨hst, _⟩ => by rw [Blocks.get_here]; exact hJ7 st m' hst) ?_
+      intro J9 hJ9
+      refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
+      · intro J10 m'' hm''
+        subst m''
+        rw [Blocks.get_here]
+        refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
+        · intro J11 m'' hm''
+          subst m''
+          rw [Blocks.get_here]
+          exact tSlow_wp tlc hdc_lt32 hdlen_cap hdi hidx_lt heqL hfl hm_l hJ5
+        · intro J11 hJ11
+          exact tEmptyChk_wp
+            (kStore := tEmptySt ctx wstkPtr confl hL.wlen hL.wusable ow cr ridx (J9, ()))
+            hwc_m_lt32 hwv_Lm
+            (fun hsz0 hwl_pos hwl2_m =>
+              have hwl2_le : hL.wlen.toNat + 2 ≤ h0.wcap.toNat := hwc_mem0 ▸ hwl2_m
+              tEmptySt1_wp
+                (kSt2 := tEndSt1 wstkPtr hL.wlen ow cr
+                  (tAdd2Jump wstkPtr confl hL.wlen hL.wusable J9))
+                hwv_lt61 hwv_b0 hwv_b1 hm_l fun _ hm1 =>
+                tEndSt1_wp (kSt2 := tAdd2Jump wstkPtr confl hL.wlen hL.wusable J9)
+                  hws_lt61 (hws_len.symm ▸ hwl2_le) (t_perm2 hm1) fun m' hm' =>
+                  hwstk.symm ▸
+                    hJ9 (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) m'
+                      ⟨⟨flushHdr_eq_self _ _ _,
+                        flush_empty_loopInv hL.wusable heqL hb0 hl0_del hdok hfl hidx_lt
+                          hd0 hd1 hd2 hwv_len hws_len hwso_len hsz hsz0 hwl_pos hwl2_le,
+                        t_perm2 hm'⟩, rfl⟩)
+            (hJ11 ml rfl)
+      · intro J10 hJ10
+        change wp Γ Q X (tEndChk hL.wlen hMem.wcap doff dsz J10
+          (tEndSt ctx wstkPtr confl hL.wlen hL.wusable ridx ow cr dsz J9)) ml
+        exact tEndChk_wp
+          (kStore := tEndSt ctx wstkPtr confl hL.wlen hL.wusable ridx ow cr dsz J9)
+          hwc_m_lt32 hwv_Lm
+          (fun hsz_pos hend_eq hwl2_m =>
+            have hwl2_le : hL.wlen.toNat + 2 ≤ h0.wcap.toNat := hwc_mem0 ▸ hwl2_m
+            tEndSt1_wp (kSt2 := tEndSt2 ctx wstkPtr confl hL.wlen hL.wusable ridx dsz J9)
+              hws_lt61 (hws_len.symm ▸ hwl2_le) (t_perm2 hm_l) fun _ hm1 =>
+              tWvecBump_wp (kBump := tAdd2Jump wstkPtr confl hL.wlen hL.wusable J9)
+                hwv_lt61 hwv_b1 (t_perm2 hm1) fun m' hm' =>
+                hwstk.symm ▸
+                  hJ9 (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) m'
+                    ⟨⟨flushHdr_eq_self _ _ _,
+                      flush_end_loopInv hL.wusable heqL hb0 hl0_del hdok hfl hidx_lt
+                        hd0 hd1 hd2 hwv_len hws_len hwso_len hoff hsz hsz_pos hend_eq hwl2_le,
+                      hm'⟩, rfl⟩)
+          (hJ10 ml rfl)
+    · intro J8 hJ8
+      have hwl_ws : hL.wlen.toNat ≤ wstk.length := hws_len.symm ▸ hwv_L
+      let kSt := tSentinelSt ctx wstkPtr confl hL.wlen hL.wusable ridx ow cr doff dsz J7
+      change wp Γ Q X (tSentinelPre hL.wlen doff dsz J8
+        (tSentinelLds wstkPtr doff dsz J8 kSt)) ml
+      refine tSentinelPre_wp (kLoads := tSentinelLds wstkPtr doff dsz J8 kSt)
+        (Nat.le_of_lt (Nat.lt_of_le_of_lt hwl_ws hws_lt61)) ?_ (hJ8 ml rfl)
+      intro hsz_pos hend2_le
+      have h1_bd : off_bv.toNat + sz_bv.toNat + 1 < wstk.length := Nat.le_trans hend2_le hwl_ws
+      have h0_bd : off_bv.toNat + sz_bv.toNat < wstk.length :=
+        Nat.lt_trans (Nat.lt_succ_self _) h1_bd
+      refine tSentinelLds_wp (kStore := kSt) hws_lt61 h0_bd h1_bd (t_perm2 hm_l) ?_ (hJ8 ml rfl)
+      intro hs0 hs1
+      refine tSentinelSt1_wp
+        (kSt2 := tWvecBump ctx ridx dsz (tSentinelWu wstkPtr confl hL.wlen hL.wusable J7))
+        hws_lt61 h0_bd h1_bd (t_perm2 hm_l) fun _ hm1 => ?_
+      refine tWvecBump_wp (kBump := tSentinelWu wstkPtr confl hL.wlen hL.wusable J7)
+        hwv_lt61 hwv_b1 (t_perm2 hm1) fun m' hm' => ?_
+      refine tSentinelWu_wp fun wu' => ?_
+      have hcomm := Nat.add_comm off_bv.toNat sz_bv.toNat
+      have hfl_wu := flush_sentinel_loopInv wu' heqL hb0 hl0_del hdok
+        hfl hidx_lt hd0 hd1 hd2 hwv_len hws_len hwso_len hoff hsz
+        hsz_pos hend2_le (hcomm ▸ hs0) (hcomm ▸ hs1)
+      dsimp only at hfl_wu
+      rw [← hcomm] at hfl_wu
+      exact hwstk.symm ▸ hJ7 (flushHdr h0 hL.wlen wu', _, _) m'
+        ⟨flushHdr_eq_self _ _ _, hfl_wu, hm'⟩
+
+private theorem t_flushLoopInv_lens {F_cur : List (List Nat)} {h0 hL : FullHdr} {vs0 : ArrVals}
+    {wvec wstk wsort : List (BitVec 32)} {idx0 idx dlen skip_lit : Nat}
+    (hfl : FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk wsort) idx0 idx dlen skip_lit) :
+    wvec.length = 4 * h0.max_vars.toNat ∧
+      wstk.length = h0.wcap.toNat ∧
+      wsort.length = 2 * h0.max_vars.toNat ∧
+      hL.wlen.toNat ≤ h0.wcap.toNat := by
+  have hcc : hL.wcap = h0.wcap := congrArg FullHdrCfg.wcap hfl.cfg
+  have hmv : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfl.cfg
+  have hwv : wvec.length = 4 * h0.max_vars.toNat := by
+    have h1 := hfl.lens .watch_vec (by decide)
+    dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1
+    rwa [hmv] at h1
+  have hws : wstk.length = h0.wcap.toNat := by
+    have h1 := hfl.lens .watch_stk (by decide)
+    dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1
+    rwa [hcc] at h1
+  have hwso : wsort.length = 2 * h0.max_vars.toNat := by
+    have h1 := hfl.lens .wsort (by decide)
+    dsimp only [ArrVals.get, ArrVals.set, flushVals, expectedArrLen] at h1
+    rwa [hmv] at h1
+  have hwl : hL.wlen.toNat ≤ h0.wcap.toNat := by
+    rw [← hcc]; exact hfl.bounds.dense.wlen_le
+  exact ⟨hwv, hws, hwso, hwl⟩
+
+private theorem tLoopHead_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {di : BitVec 64} {idx dlen dcap : Nat}
+    {kIn kOut : Expr Val Cont [i64]}
+    (hidx_le : idx ≤ dlen) (hdlen_cap : dlen ≤ dcap) (hdc_lt32 : dcap < 2 ^ 31)
+    (hdi : di.toNat = 3 * dlen)
+    (hIn : idx < dlen → wp Γ Q X kIn ml)
+    (hOut : idx = dlen → BitVec.ofNat 64 (3 * idx) = di → wp Γ Q X kOut ml) :
+    wp Γ Q X (tLoopHead di (BitVec.ofNat 64 (3 * idx)) kIn kOut) ml := by
+  have h3i : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
+    bv64_ofNat_toNat (t_mul3_lt_pow64 (Nat.le_trans hidx_le hdlen_cap) hdc_lt32)
+  have _ := h3i
+  unfold tLoopHead
   sym =>
     fsteps_nogrp
     · ftactic =>
-        let hfl_wu := fun wu' => flush_sentinel_loopInv wu' heqL hb0 hl0_del hdok hfl hidx_lt
-          (delayed_get_eq rfl (by omega)) (delayed_get_eq rfl (by omega))
-          (delayed_get_eq rfl (by omega)) hwv_len hws_len hwso_len
-          (delayed_get_eq rfl hwv_b0) (delayed_get_eq rfl hwv_b1) (by assumption) (by assumption)
-          (by rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some (by assumption))
-          (by rw [List.getElem?_eq_getElem (by omega)]; exact congrArg some (by assumption))
-        refine wp_join_state1 (t := i64) (α := FlushStepSt) (fun (h', _, _) => h'.wusable)
-          (fun st m' => FlushStepInv F_cur ctx.hp hMem h0 vs0 idx dlen skip_lit Rrem st m' ∧
-            st.1.wlen = hL.wlen ∧ st.1.watch_stk = wstkPtr)
-          (fun J9w st m' ⟨hst, hwl, hws⟩ => by
-            rw [Blocks.get_here, ← hwl, ← hws]; exact hJ7 st m' hst) ?_
-        intro J9w hJ9w
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hws_eq2 : _ =
-                  (wstk.set _ vs0.delayed[3 * idx + 1]).set _ vs0.delayed[3 * idx + 2] :=
-                list_set2_eq (by assumption) (by assumption)
-              exact hJ9w (flushHdr h0 hL.wlen (hL.wusable - 2#64), _, _) _
-                ⟨⟨flushHdr_eq_self _ _ _, hfl_wu _,
-                  flushMemCfg_of_fc (by
-                    rw [← hctx_wv, ← hwstk, ← hctx_del, ← hws_eq2]; framecalc)⟩, rfl, hwstk.symm⟩
-          · ftactic =>
-              have hws_eq2 : _ =
-                  (wstk.set _ vs0.delayed[3 * idx + 1]).set _ vs0.delayed[3 * idx + 2] :=
-                list_set2_eq (by assumption) (by assumption)
-              exact hJ9w (hL, _, _) _
-                ⟨⟨heqL, heqL.symm ▸ hfl_wu hL.wusable,
-                  flushMemCfg_of_fc (by
-                    rw [← hctx_wv, ← hwstk, ← hctx_del, ← hws_eq2]; framecalc)⟩, rfl,
-                  by rw [heqL]; exact hwstk.symm⟩
-    · ftactic => exact hJ8
-    · ftactic => exact hJ8
-    · ftactic => exact hJ8
-    · ftactic => exact hJ8
+        exact hIn (Nat.lt_of_mul_lt_mul_left (hdi ▸ (by assumption : 3 * idx < di.toNat)))
+    · ftactic =>
+        have hge : dlen ≤ idx :=
+          Nat.le_of_mul_le_mul_left (hdi ▸ (by assumption : di.toNat ≤ 3 * idx)) (by decide)
+        have heq_idx : idx = dlen := Nat.le_antisymm hidx_le hge
+        have hbv_di : BitVec.ofNat 64 (3 * idx) = di :=
+          BitVec.eq_of_toNat_eq (h3i.trans ((congrArg (3 * ·) heq_idx).trans hdi.symm))
+        exact hOut heq_idx hbv_di
 
-private theorem flushEndBranch_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
-    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hMem h0 hL : FullHdr} {vs0 : ArrVals}
-    {wvec wstk : List (BitVec 32)} {wstkPtr confl : BitVec 64} {idx dlen skip_lit : Nat}
-    {Rrem : Mem 64 → Prop} {kJ9 : Cont [i64, i64, i64, i64]} {kJ10 : Cont []}
-    (hctx_wv : ctx.wvecPtr = h0.watch_vec) (hctx_del : ctx.delPtr = h0.delayed)
-    (hwstk : wstkPtr = h0.watch_stk) (heqL : hL = flushHdr h0 hL.wlen hL.wusable)
-    (hwc_mem0 : hMem.wcap = h0.wcap)
-    (hb0 : PropSearchHdrBounds h0) (hl0_del : ArrLensOk h0 delayedFlushArrs vs0)
-    (hdok : DelayedWatchesOk h0.cur_vars.toNat h0.arena_len.toNat vs0.arena vs0.delayed dlen
-      skip_lit)
-    (hfl : FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk vs0.wsort) 0 idx dlen skip_lit)
-    (hidx_lt : idx < dlen) (hmv_lt32 : 2 * h0.max_vars.toNat < 2 ^ 32)
+private theorem tLoop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {wstkPtr di confl : BitVec 64}
+    {hMem h0 hL : FullHdr} {vs0 : ArrVals} {idx dlen skip_lit : Nat}
+    {wvec wstk : List (BitVec 32)} {Rrem : Mem 64 → Prop}
+    {kJ5 : Cont [i64, i64, i64, i64, i64]} {kJ6 : Cont [i64, i64, i64]}
+    (tlc : TailLoopCtx Γ ctx wstkPtr hMem h0 vs0 dlen skip_lit)
+    (hdl_len : vs0.delayed.length = 3 * h0.delayed_cap.toNat)
+    (hdc_lt32 : h0.delayed_cap.toNat < 2 ^ 31)
+    (hmv_lt32 : 2 * h0.max_vars.toNat < 2 ^ 32)
     (hwc_lt32 : h0.wcap.toNat < 2 ^ 31)
-    (hwv_len : wvec.length = 4 * h0.max_vars.toNat) (hws_len : wstk.length = h0.wcap.toNat)
-    (hwso_len : vs0.wsort.length = 2 * h0.max_vars.toNat)
-    (hdel_lt61 : vs0.delayed.length < 2 ^ 61) (hwv_lt61 : wvec.length < 2 ^ 61)
-    (hws_lt61 : wstk.length < 2 ^ 61)
-    (h3i_bd0 : (BitVec.ofNat 64 (3 * idx)).toNat < vs0.delayed.length)
-    (h3i_bd1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat < vs0.delayed.length)
-    (h3i_bd2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat < vs0.delayed.length)
-    (hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
-    (h3i0 : 3 * idx < vs0.delayed.length) (h3i1 : 3 * idx + 1 < vs0.delayed.length)
-    (h3i2 : 3 * idx + 2 < vs0.delayed.length)
-    (hwv_b0 : 2 * vs0.delayed[3 * idx].toNat < wvec.length)
-    (hwv_b1 : 2 * vs0.delayed[3 * idx].toNat + 1 < wvec.length)
-    (hrw64 : (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64).toNat =
-      2 * vs0.delayed[3 * idx].toNat)
-    (hrw64_1 : (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64 + 1#64).toNat =
-      2 * vs0.delayed[3 * idx].toNat + 1)
-    (hwv_L : hL.wlen.toNat ≤ h0.wcap.toNat)
-    (hm_l : (Eq (hMem.At ctx.hp) ⋆ (array (t := i32) ctx.wvecPtr wvec ⋆
-      (array (t := i32) wstkPtr wstk ⋆ (array (t := i32) h0.wsort vs0.wsort ⋆
-        (array (t := i32) ctx.delPtr vs0.delayed ⋆ Rrem))))) ml)
-    (hJ9 : ∀ st m', FlushStepInv F_cur ctx.hp hMem h0 vs0 idx dlen skip_lit Rrem st m' ∧
-      st.1.wusable = hL.wusable →
-      wp Γ Q X (Expr.jump kJ9 (Arg.var st.1.watch_stk, Arg.var confl, Arg.var st.1.wlen,
-        Arg.var st.1.wusable, ())) m')
-    (hJ10 : wp Γ Q X (Expr.jump kJ10 ()) ml) :
-    wp Γ Q X (flushEndBranchExpr ctx wstkPtr confl hL.wlen hL.wusable hMem.wcap
-      (BitVec.setWidth 64 vs0.delayed[3 * idx] <<< 1#64) vs0.delayed[3 * idx + 1]
-      vs0.delayed[3 * idx + 2] (BitVec.setWidth 64 wvec[2 * vs0.delayed[3 * idx].toNat])
-      (BitVec.setWidth 64 wvec[2 * vs0.delayed[3 * idx].toNat + 1]) kJ9 kJ10) ml := by
-  unfold flushEndBranchExpr
-  have _ := hmv_lt32; have _ := hdel_lt61; have _ := hwv_lt61; have _ := hws_lt61
-  have _ := h3i_bd0; have _ := h3i_bd1; have _ := h3i_bd2; have _ := hcv_le
-  have _ := h3i0; have _ := h3i1; have _ := h3i2; have _ := hrw64; have _ := hrw64_1
+    (hdlen_cap : dlen ≤ h0.delayed_cap.toNat) (hdi : di.toNat = 3 * dlen)
+    (hidx_le : idx ≤ dlen) (heqL : hL = flushHdr h0 hL.wlen hL.wusable)
+    (hfl : FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk vs0.wsort) 0 idx dlen skip_lit)
+    (hm_l : TailFastMem ctx wstkPtr hMem h0 wvec wstk vs0.wsort vs0.delayed Rrem ml)
+    (hJ5 : ∀ (st : TailExitSt) (mc : Mem 64),
+      TailExitInv F_cur ctx hMem h0 vs0 di confl dlen skip_lit Rrem st mc →
+      kJ5 (st.2.1.watch_stk, st.2.2.2.2.2.1, st.2.1.wlen, st.2.1.wusable,
+        st.2.2.2.2.2.2, ()) mc)
+    (hNext : idx < dlen → ∀ (st : FlushStepSt) (m' : Mem 64),
+      FlushStepInv F_cur ctx wstkPtr hMem h0 vs0 idx dlen skip_lit Rrem st m' →
+      kJ6 (st.1.wlen, st.1.wusable, BitVec.ofNat 64 (3 * (idx + 1)), ()) m') :
+    wp Γ Q X (tLoop ctx wstkPtr di confl hMem.wcap (kJ5, ()) (kJ6, ())
+      hL.wlen hL.wusable (BitVec.ofNat 64 (3 * idx))) ml :=
+  let j := BitVec.ofNat 64 (3 * idx)
+  let kd := tDisp ctx wstkPtr di confl hMem.wcap (kJ5, ()) (kJ6, ()) hL.wlen hL.wusable j
+  tLoopHead_wp
+    (kIn := tInLoop ctx wstkPtr di confl hMem.wcap (kJ5, ()) (kJ6, ()) hL.wlen hL.wusable j)
+    (kOut := Expr.jump kJ5
+      (Arg.var wstkPtr, Arg.var confl, Arg.var hL.wlen, Arg.var hL.wusable, Arg.var j, ()))
+    hidx_le hdlen_cap hdc_lt32 hdi
+    (fun hidx_lt =>
+      let ⟨hwv_len, hws_len, hwso_len, hwv_L⟩ := t_flushLoopInv_lens hfl
+      have hb0 := tlc.2.2.2.2.2.2.2.2.2.2.2.1
+      have hdok := tlc.2.2.2.2.2.2.2.2.2.2.2.2.2
+      have hrw_mv : (vs0.delayed[3 * idx]?.getD 0#32).toNat < 2 * h0.max_vars.toNat :=
+        Nat.lt_of_lt_of_le (hdok idx hidx_lt).1
+          (Nat.mul_le_mul_left 2 hb0.dense.cur_vars_le)
+      have hws_lt61 : wstk.length < 2 ^ 61 := t_wstk_len_lt61 hws_len hwc_lt32
+      tLoadDel_wp (kWv := tLoadWvec ctx kd)
+        hdl_len hdc_lt32 (Nat.lt_of_lt_of_le hidx_lt hdlen_cap) (t_perm3 hm_l)
+        fun h3i0 h3i1 h3i2 =>
+          have hrw_eq :
+              (vs0.delayed[3 * idx]?.getD 0#32).toNat = (vs0.delayed[3 * idx]'h3i0).toNat :=
+            congrArg (fun o => (o.getD 0#32).toNat) (List.getElem?_eq_getElem h3i0)
+          tLoadWvec_wp (kDisp := kd) hwv_len hmv_lt32 (hrw_eq ▸ hrw_mv) hm_l
+            fun hwv_b0 hwv_b1 hwv_lt61 =>
+              tDisp_wp tlc hdc_lt32 hwc_lt32 hdlen_cap hdi hidx_lt heqL hfl
+                hwv_len hws_len hwso_len hwv_L hwv_lt61 hws_lt61 h3i0 h3i1 h3i2 hwv_b0 hwv_b1
+                hm_l hJ5 (hNext hidx_lt))
+    fun hidx_eq hbv_di => by
+      subst hidx_eq
+      have hws_L : wstkPtr = hL.watch_stk := by rw [heqL]; exact tlc.2.2.2.1
+      change kJ5 (wstkPtr, confl, hL.wlen, hL.wusable, BitVec.ofNat 64 (3 * idx), ()) ml
+      rw [hbv_di, hws_L]
+      exact hJ5 (hMem, hL, wvec, wstk, vs0.wsort, confl, di) ml
+        ⟨heqL, Or.inl rfl, hfl.toPost, fun hlt => absurd hlt (Nat.lt_irrefl _),
+          fun _ => rfl, tailFastMem_to_cfg tlc.2.1 tlc.2.2.1 tlc.2.2.2.1 hm_l⟩
+
+private theorem tExitBody_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m' : Mem 64}
+    {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hMem h0 : FullHdr} {vs0 : ArrVals}
+    {di confl : BitVec 64} {dlen skip_lit : Nat} {Rrem : Mem 64 → Prop}
+    {kExit : BitVec 64 → BitVec 64 → Expr Val Cont [i64]}
+    {st : TailExitSt}
+    (hst : TailExitInv F_cur ctx hMem h0 vs0 di confl dlen skip_lit Rrem st m')
+    (hkPost : ∀ (m'' : Mem 64),
+      FlushMemCfg ctx.hp ((hMem.set_wlen st.2.1.wlen).set_wusable st.2.1.wusable) h0
+        st.2.2.1 st.2.2.2.1 st.2.2.2.2.1 vs0.delayed Rrem m'' →
+      wp Γ Q X (kExit st.2.1.watch_stk st.2.2.2.2.2.1) m'') :
+    wp Γ Q X (tExitBody ctx di kExit st.2.1.watch_stk st.2.2.2.2.2.1
+      st.2.1.wlen st.2.1.wusable st.2.2.2.2.2.2) m' := by
+  obtain ⟨_, _, _, hlt_m, hge_m, hm'⟩ := hst
+  unfold tExitBody
+  refine wp_join0 (fun m'' =>
+      FlushMemCfg ctx.hp ((hMem.set_wlen st.2.1.wlen).set_wusable st.2.1.wusable) h0
+        st.2.2.1 st.2.2.2.1 st.2.2.2.2.1 vs0.delayed Rrem m'')
+    (fun _ m'' hm'' => by rw [Blocks.get_here]; exact hkPost m'' hm'') ?_
+  intro J6w hJ6w
   sym =>
-    fsteps_nogrp
+    fstep
+    fstep
     · ftactic =>
-        have hfl' := flush_end_loopInv hL.wusable heqL hb0 hl0_del hdok hfl hidx_lt
-          (delayed_get_eq rfl (by omega)) (delayed_get_eq rfl (by omega))
-          (delayed_get_eq rfl (by omega)) hwv_len hws_len hwso_len
-          (delayed_get_eq rfl hwv_b0) (delayed_get_eq rfl hwv_b1)
-          (by assumption) (bv32_sum_eq_u64_toNat (by assumption))
-          (u64_add2_mod_le hwv_L hwc_lt32 (by rw [← hwc_mem0]; bv_omega))
-        have hwstk_eq' : wstkPtr = (flushHdr h0 (hL.wlen + 2#64) hL.wusable).watch_stk := hwstk
-        rw [hwstk_eq']
-        have hws_eq2 : _ =
-            (wstk.set hL.wlen.toNat vs0.delayed[3 * idx + 1]).set
-              (hL.wlen.toNat + 1) vs0.delayed[3 * idx + 2] :=
-          list_set2_eq (by assumption) (by assumption)
-        exact hJ9 (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) _
-          ⟨⟨flushHdr_eq_self _ _ _, hfl',
-            flushMemCfg_of_fc (by
-              rw [← hctx_wv, ← hwstk, ← hctx_del, ← hws_eq2]; framecalc)⟩, rfl⟩
-    · ftactic => exact hJ10
-    · ftactic => exact hJ10
-    · ftactic => exact hJ10
+        rw [hge_m (by assumption)] at hm'
+        exact tSlowStore_wp (kAfter := Expr.jump (ts := []) J6w ()) hm'
+          fun m'' hm'' => hJ6w m'' hm''
+    · ftactic =>
+        have hlt : st.2.2.2.2.2.2.toNat < di.toNat :=
+          Nat.lt_of_not_ge (by assumption)
+        rw [hlt_m hlt] at hm'
+        exact hJ6w m' hm'
+
+private abbrev TailLoopSt : Type :=
+  Nat × FullHdr × List (BitVec 32) × List (BitVec 32)
 
 private theorem flushDelayedTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {F_cur : List (List Nat)}
@@ -413,334 +1122,84 @@ private theorem flushDelayedTailExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
         ArrSet h' propSearchArrs (flushVals vs0 wvec' wstk' wsort') ⋆ R) m' →
       wp Γ Q X (kExit wp' cf') m') :
     wp Γ Q X (flushDelayedTailExpr ctx wstkPtr di confl kExit) m := by
-  unfold flushDelayedTailExpr
-  have hl0_del : ArrLensOk h0 delayedFlushArrs vs0 := fun a ha =>
-    hl0 a (by revert a ha; decide)
-  have hdc_lt32 := propSearchHdrBounds_delayed_cap_lt32 hb0
-  have hmv_lt32 := propSearchHdrBounds_max_vars_lt32 hb0
-  have hwc_lt32 := propSearchHdrBounds_wcap_lt32 hb0
-  have hdl_len : vs0.delayed.length = 3 * h0.delayed_cap.toNat := hl0 .delayed (by decide)
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        have hdi_pos : 0 < di.toNat := by omega
-        have hdlen_pos : 0 < dlen := by omega
-        let Rrem := ArrSet h0 (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs0 ⋆ R
-        have hm_f0 := propSearch_to_flushMemCfg hm
-        have hfl0 : FlushLoopInv F_cur h0 h0 vs0
-            (flushVals vs0 vs0.watch_vec vs0.watch_stk vs0.wsort) 0 0 dlen skip_lit := by
-          rw [flushVals_self]; exact FlushLoopInv.refl F_cur hb0 hl0_del hlay0 0 dlen skip_lit
-        let ExitSt := FullHdr × FullHdr × List (BitVec 32) × List (BitVec 32) ×
-          List (BitVec 32) × BitVec 64 × BitVec 64
-        let ExitInv : ExitSt → Mem 64 → Prop :=
-          fun (hMem', h', wvec', wstk', wsort', cf', j') m' =>
-            h' = flushHdr h0 h'.wlen h'.wusable ∧
-            (cf' = confl ∨ cf' = 2#64) ∧
-            FlushWatchesPost F_cur h0 h' vs0 (flushVals vs0 wvec' wstk' wsort') 0 dlen skip_lit ∧
-            (j'.toNat < di.toNat → hMem' = (hMem.set_wlen h'.wlen).set_wusable h'.wusable) ∧
-            (di.toNat ≤ j'.toNat → hMem' = hMem) ∧
-            FlushMemCfg ctx.hp hMem' h0 wvec' wstk' wsort' vs0.delayed Rrem m'
-        refine wp_join_state (ts := [i64, i64, i64, i64, i64]) (α := ExitSt)
-          (fun (_, h', _, _, _, cf', j') => (h'.watch_stk, cf', h'.wlen, h'.wusable, j', ()))
-          ExitInv ?_ ?_
-        · intro J5 ⟨hMem', h', wvec', wstk', wsort', cf', j'⟩ m'
-            ⟨heqh', hcf', hpost', hlt_m, hge_m, hm'⟩
-          rw [Blocks.get_here]
-          let hMemPost := (hMem.set_wlen h'.wlen).set_wusable h'.wusable
-          have hc_post : h0.CfgEq hMemPost := hc0
-          have hc_h' : h0.CfgEq h' := by rw [heqh']; exact flushHdr_cfgEq h0 h'.wlen h'.wusable
-          refine wp_join0 (fun m'' =>
-              FlushMemCfg ctx.hp hMemPost h0 wvec' wstk' wsort' vs0.delayed Rrem m'') ?_ ?_
-          · intro J6w m'' hm''
-            rw [Blocks.get_here]
-            have hm_fin := flushMem_to_propSearch hc_post hc_h' hm''
-            exact hk h'.watch_stk cf' h' wvec' wstk' wsort' m'' rfl heqh' hcf'
-              (fun _ => hpost') (fun hz => absurd hdlen_pos (by omega)) hm_fin
-          · intro J6w hJ6w
-            rw [FlushMemCfg_fc_eq] at hm'
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hge : di.toNat ≤ j'.toNat := by assumption
-                  rw [hge_m hge] at hm'
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic => framecalc
-              · ftactic =>
-                  have hlt : j'.toNat < di.toNat := by omega
-                  rw [hlt_m hlt] at hm'
-                  framecalc
-        · intro J5 hJ5
-          let St := Nat × FullHdr × List (BitVec 32) × List (BitVec 32)
-          refine wp_while_state (ts := [i64, i64, i64]) (α := St)
-            (fun st => (st.2.1.wlen, st.2.1.wusable, BitVec.ofNat 64 (3 * st.1), ()))
-            (fun st => dlen - st.1)
-            (fun (idx, hL, wvec, wstk) ml =>
-              idx ≤ dlen ∧
-              hL = flushHdr h0 hL.wlen hL.wusable ∧
-              FlushLoopInv F_cur h0 hL vs0 (flushVals vs0 wvec wstk vs0.wsort) 0 idx dlen skip_lit ∧
-              FlushMemCfg ctx.hp hMem h0 wvec wstk vs0.wsort vs0.delayed Rrem ml) ?_ ?_
-          · intro J6 hJ6
-            rw [hmem_wlen, hmem_wu]
-            exact hJ6 (0, h0, vs0.watch_vec, vs0.watch_stk) m
-              ⟨Nat.zero_le _, (flushHdr_self h0).symm, hfl0, hm_f0⟩
-          · intro J6 ⟨idx, hL, wvec, wstk⟩ ml ⟨hidx_le, heqL, hfl, hm_l⟩ hRec
-            rw [Blocks.get_here]
-            dsimp only
-            have hcc : hL.wcap = h0.wcap := congrArg FullHdrCfg.wcap hfl.cfg
-            have hmv : hL.max_vars = h0.max_vars := congrArg FullHdrCfg.max_vars hfl.cfg
-            have hwv_len : wvec.length = 4 * h0.max_vars.toNat := by
-              have h1' := hfl.lens .watch_vec (by decide)
-              simp only [flushVals, arrset_simp] at h1'
-              rwa [hmv] at h1'
-            have hws_len : wstk.length = h0.wcap.toNat := by
-              have h1' := hfl.lens .watch_stk (by decide)
-              simp only [flushVals, arrset_simp] at h1'
-              rwa [hcc] at h1'
-            have hwso_len : vs0.wsort.length = 2 * h0.max_vars.toNat := by
-              have h1' := hfl.lens .wsort (by decide)
-              simp only [flushVals, arrset_simp] at h1'
-              rwa [hmv] at h1'
-            have hdel_eq : h0.delayed = hMem.delayed :=
-              (congrArg FullHdrCfg.delayed hc0).symm
-            have hwvec_eq : h0.watch_vec = hMem.watch_vec :=
-              (congrArg FullHdrCfg.watch_vec hc0).symm
-            have hwstk_eq : h0.watch_stk = hMem.watch_stk :=
-              (congrArg FullHdrCfg.watch_stk hc0).symm
-            have h3i : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-              bv64_ofNat_toNat (by omega)
-            have hdel_lt61 : vs0.delayed.length < 2 ^ 61 := by omega
-            have hwv_lt61 : wvec.length < 2 ^ 61 := by omega
-            have hws_lt61 : wstk.length < 2 ^ 61 := by omega
-            rw [FlushMemCfg_fc_eq, ← hctx_wv, ← hwstk, ← hctx_del] at hm_l
-            clear hm_f0 hfl0
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have h3i_lt : 3 * idx < di.toNat := by assumption
-                  have hidx_lt : idx < dlen := by omega
-                  have h3i_1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat = 3 * idx + 1 := by
-                    rw [bv64_add1_toNat (by rw [h3i]; omega), h3i]
-                  have h3i_2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat = 3 * idx + 2 := by
-                    rw [BitVec.toNat_add, h3i]
-                    change (3 * idx + 2) % 2 ^ 64 = _
-                    omega
-                  have h3i_bd0 : (BitVec.ofNat 64 (3 * idx)).toNat < vs0.delayed.length := by omega
-                  have h3i_bd1 :
-                      (BitVec.ofNat 64 (3 * idx) + 1#64).toNat < vs0.delayed.length := by omega
-                  have h3i_bd2 :
-                      (BitVec.ofNat 64 (3 * idx) + 2#64).toNat < vs0.delayed.length := by omega
-                  obtain ⟨hrw_lt, _, _, _, _⟩ := hdok idx hidx_lt
-                  have hrw_eq :
-                      (vs0.delayed[3 * idx]?.getD 0#32).toNat = vs0.delayed[3 * idx].toNat := by
-                    rw [List.getElem?_eq_getElem (by omega)]; rfl
-                  have hrw_lt' : vs0.delayed[3 * idx].toNat < 2 * h0.cur_vars.toNat :=
-                    hrw_eq ▸ hrw_lt
-                  have hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat :=
-                    hb0.dense.cur_vars_le
-                  have hrw64 := bv64_shl1_u32 vs0.delayed[3 * idx]
-                  have hrw64_1 := bv64_shl1_u32_add1 vs0.delayed[3 * idx]
-                  have hwv_b0 : 2 * vs0.delayed[3 * idx].toNat < wvec.length := by omega
-                  have hwv_b1 : 2 * vs0.delayed[3 * idx].toNat + 1 < wvec.length := by omega
-                  have hcv_L : hL.cur_vars = h0.cur_vars := by rw [heqL]; rfl
-                  have hwv_L : hL.wlen.toNat ≤ h0.wcap.toNat := by
-                    rw [← hcc]; exact hfl.bounds.dense.wlen_le
-                  have hlay_b :
-                      wvec[2 * vs0.delayed[3 * idx].toNat].toNat +
-                      wvec[2 * vs0.delayed[3 * idx].toNat + 1].toNat ≤ hL.wlen.toNat := by
-                    have hb := hfl.layout.bounds vs0.delayed[3 * idx].toNat
-                      (by rw [hcv_L]; exact hrw_lt')
-                    simpa only [flushVals_watch_vec, watchOff, watchSize,
-                      List.getElem?_eq_getElem hwv_b0, List.getElem?_eq_getElem hwv_b1,
-                      Option.getD_some] using hb
-                  have hwc_mem0 : hMem.wcap = h0.wcap := congrArg FullHdrCfg.wcap hc0
-                  have hws_mem0 : hMem.watch_stk = h0.watch_stk := (cfgEq_watch_stk hc0).symm
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        let StepSt := FlushStepSt
-                        let StepInv := FlushStepInv F_cur ctx.hp hMem h0 vs0 idx dlen skip_lit Rrem
-                        refine wp_join_state (ts := [i64, i64, i64, i64]) (α := StepSt)
-                          (fun (h', _, _) => (h'.watch_stk, confl, h'.wlen, h'.wusable, ()))
-                          StepInv ?_ ?_
-                        · intro J7 ⟨h', wvec', wstk'⟩ m' ⟨heq', hfl', hm'⟩
-                          rw [Blocks.get_here]
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hj_next : BitVec.ofNat 64 (3 * idx) + 3 =
-                                    BitVec.ofNat 64 (3 * (idx + 1)) := by
-                                  apply BitVec.eq_of_toNat_eq
-                                  have hbv : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-                                    bv64_ofNat_toNat (by omega)
-                                  change (BitVec.ofNat 64 (3 * idx) + 3#64).toNat = _
-                                  rw [bv64_add3_toNat (by omega), hbv,
-                                    bv64_ofNat_toNat (by omega)]
-                                  omega
-                                rw [hj_next]
-                                exact hRec (idx + 1, h', wvec', wstk') m' (by omega)
-                                  ⟨by omega, heq', hfl', hm'⟩
-                        · intro J7 hJ7
-                          refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
-                          · intro J8 m'' hm''
-                            subst m''
-                            rw [Blocks.get_here]
-                            refine wp_join_state (ts := [i64, i64, i64, i64]) (α := StepSt)
-                              (fun (h', _, _) => (h'.watch_stk, confl, h'.wlen, h'.wusable, ()))
-                              (fun st m' => StepInv st m' ∧ st.1.wusable = hL.wusable)
-                              (fun _ st m' ⟨hst, _⟩ => by
-                                rw [Blocks.get_here]; exact hJ7 st m' hst) ?_
-                            intro J9 hJ9
-                            refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
-                            · intro J10 m'' hm''
-                              subst m''
-                              rw [Blocks.get_here]
-                              refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
-                              · intro J11 m'' hm''
-                                subst m''
-                                rw [Blocks.get_here]
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      let J12St := FullHdr × FullHdr × List (BitVec 32) ×
-                                        List (BitVec 32) × List (BitVec 32) × BitVec 64
-                                      let J12Inv : J12St → Mem 64 → Prop :=
-                                        fun (hMem', h', wvec', wstk', wsort', cf') mc =>
-                                          h' = flushHdr h0 h'.wlen h'.wusable ∧
-                                          (cf' = confl ∨ cf' = 2#64) ∧
-                                          FlushWatchesPost F_cur h0 h' vs0
-                                            (flushVals vs0 wvec' wstk' wsort') 0 dlen skip_lit ∧
-                                          hMem' = (hMem.set_wlen h'.wlen).set_wusable h'.wusable ∧
-                                          FlushMemCfg ctx.hp hMem' h0 wvec' wstk' wsort'
-                                            vs0.delayed Rrem mc
-                                      refine wp_join_state1 (t := i64) (α := J12St)
-                                        (fun (_, _, _, _, _, cf') => cf') J12Inv ?_ ?_
-                                      · intro J12 ⟨hMem', h', wvec', wstk', wsort', cf'⟩ mc
-                                          ⟨heqh', hcf', hp', hmMem', hm'⟩
-                                        rw [Blocks.get_here]
-                                        rw [hmMem', FlushMemCfg_fc_eq] at hm'
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              have hws_h' : h'.watch_stk = h0.watch_stk := by
-                                                rw [heqh']
-                                                exact fullHdr_watch_stk_flushHdr h0 h'.wlen
-                                                  h'.wusable
-                                              rw [hws_mem0, ← hws_h']
-                                              exact hJ5 (_, h', wvec', wstk', wsort', cf',
-                                                BitVec.ofNat 64 (3 * idx)) mc
-                                                ⟨heqh', hcf', hp', fun _ => rfl,
-                                                  fun hge => absurd hge (by omega),
-                                                  flushMemCfg_of_fc hm'⟩
-                                      · intro J12 hJ12
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic =>
-                                              c0_hcall hFlushSlow
-                                              refine flushTail_slow_call hc0 hmem_cv hmem_mv
-                                                hmem_al hmem_dc hmem_te hmem_prop hb0 hdc_lt32
-                                                hdlen_cap hdi hidx_lt hdok heqL hfl
-                                                (flushMemCfg_of_fc (by
-                                                  rw [← hctx_wv, ← hwstk, ← hctx_del]
-                                                  framecalc))
-                                                fun ok wlen' wu' wvec' wstk' wsort' m' hp'
-                                                  hm' => ?_
-                                              cases ok
-                                              · sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      exact hJ12
-                                                        ((hMem.set_wlen wlen').set_wusable wu',
-                                                          flushHdr h0 wlen' wu', wvec', wstk',
-                                                          wsort', 2#64) m'
-                                                        ⟨flushHdr_eq_self _ _ _, Or.inr rfl, hp',
-                                                          by rw [fullHdr_wlen_flushHdr,
-                                                            fullHdr_wusable_flushHdr], hm'⟩
-                                              · sym =>
-                                                  fsteps_nogrp
-                                                  · ftactic =>
-                                                      exact hJ12
-                                                        ((hMem.set_wlen wlen').set_wusable wu',
-                                                          flushHdr h0 wlen' wu', wvec', wstk',
-                                                          wsort', confl) m'
-                                                        ⟨flushHdr_eq_self _ _ _, Or.inl rfl, hp',
-                                                          by rw [fullHdr_wlen_flushHdr,
-                                                            fullHdr_wusable_flushHdr], hm'⟩
-                              · intro J11 hJ11
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      have hfl' := flush_empty_loopInv hL.wusable heqL
-                                        hb0 hl0_del hdok hfl hidx_lt
-                                        (delayed_get_eq rfl (by omega))
-                                        (delayed_get_eq rfl (by omega))
-                                        (delayed_get_eq rfl (by omega))
-                                        hwv_len hws_len hwso_len
-                                        (delayed_get_eq rfl hwv_b1)
-                                        (bv32_toNat_eq_zero_of_setWidth64 (by assumption))
-                                        (by simpa using (by assumption :
-                                          BitVec.toNat (0 : BitVec 64) < hL.wlen.toNat))
-                                        (u64_add2_mod_le hwv_L hwc_lt32 (by
-                                          rw [← hwc_mem0]; bv_omega))
-                                      have hwstk_eq' : wstkPtr =
-                                          (flushHdr h0 (hL.wlen + 2#64) hL.wusable).watch_stk :=
-                                        hwstk
-                                      rw [hwstk_eq']
-                                      have hwv_eq2 : _ =
-                                          (wvec.set (2 * vs0.delayed[3 * idx].toNat)
-                                            (BitVec.setWidth 32 hL.wlen)).set
-                                            (2 * vs0.delayed[3 * idx].toNat + 1) 2#32 :=
-                                        list_set2_eq (by assumption) (by assumption)
-                                      have hws_eq2 : _ =
-                                          (wstk.set hL.wlen.toNat vs0.delayed[3 * idx + 1]).set
-                                            (hL.wlen.toNat + 1) vs0.delayed[3 * idx + 2] :=
-                                        list_set2_eq (by assumption) (by assumption)
-                                      exact hJ9 (flushHdr h0 (hL.wlen + 2#64) hL.wusable, _, _) _
-                                        ⟨⟨flushHdr_eq_self _ _ _, hfl',
-                                          flushMemCfg_of_fc (by
-                                            rw [← hctx_wv, ← hwstk, ← hctx_del]
-                                            rw [← hwv_eq2, ← hws_eq2]
-                                            framecalc)⟩, rfl⟩
-                                  · ftactic => rfl
-                                  · ftactic => rfl
-                                  · ftactic => rfl
-                            · intro J10 hJ10
-                              exact flushEndBranch_wp hctx_wv hctx_del hwstk heqL hwc_mem0 hb0
-                                hl0_del hdok hfl hidx_lt hmv_lt32 hwc_lt32 hwv_len hws_len hwso_len
-                                hdel_lt61 hwv_lt61 hws_lt61 h3i_bd0 h3i_bd1 h3i_bd2 hcv_le
-                                (by omega) (by omega) (by omega) hwv_b0 hwv_b1 hrw64 hrw64_1 hwv_L
-                                hm_l hJ9 (hJ10 ml rfl)
-                          · intro J8 hJ8
-                            exact flushSentinelBranch_wp hctx_wv hctx_del hwstk heqL hb0 hl0_del
-                              hdok hfl hidx_lt hmv_lt32 hwv_len hws_len hwso_len hdel_lt61
-                              hwv_lt61 hws_lt61 h3i_bd0 h3i_bd1 h3i_bd2 hcv_le
-                              (by omega) (by omega) (by omega) hwv_b0 hwv_b1 hrw64 hrw64_1
-                              hlay_b hwv_L hm_l hJ7 (hJ8 ml rfl)
-              · ftactic =>
-                  have h3i_ge : di.toNat ≤ 3 * idx := by assumption
-                  have hidx_eq : idx = dlen := by omega
-                  have hbv_di : BitVec.ofNat 64 (3 * idx) = di := by
-                    apply BitVec.eq_of_toNat_eq
-                    rw [h3i, hdi, hidx_eq]
-                  have hws_L : wstkPtr = hL.watch_stk := by rw [heqL]; exact hwstk
-                  rw [hbv_di, hws_L]
-                  exact hJ5 (hMem, hL, wvec, wstk, vs0.wsort, confl, di) ml
-                    ⟨heqL, Or.inl rfl, hfl.toPost, fun hlt => absurd hlt (by omega),
-                      fun _ => rfl, flushMemCfg_of_fc (by
-                        rw [← hctx_wv, ← hwstk, ← hctx_del]; exact hm_l)⟩
-    · ftactic =>
-        have hdlen_z : dlen = 0 := by
-          try rw [show BitVec.toNat (0 : BitVec 64) = 0 from rfl] at *
-          omega
-        have hmem_self : (hMem.set_wlen h0.wlen).set_wusable h0.wusable = hMem := by
-          rw [← hmem_wlen, ← hmem_wu]; exact (flushHdr_self hMem).symm
-        have hm' : (Eq (((hMem.set_wlen h0.wlen).set_wusable h0.wusable).At ctx.hp) ⋆
-            ArrSet h0 propSearchArrs (flushVals vs0 vs0.watch_vec vs0.watch_stk vs0.wsort) ⋆
-            R) m := by
-          rw [hmem_self, flushVals_self]; exact hm
-        exact hk wstkPtr confl h0 vs0.watch_vec vs0.watch_stk vs0.wsort m
-          hwstk (flushHdr_self h0).symm (Or.inl rfl) (fun hp => absurd hp (by omega))
-          (fun _ => ⟨rfl, flushVals_self vs0, rfl⟩) hm'
+  refine wp_congr_expr (tHead_eq ctx wstkPtr di confl kExit)
+    (tHead_wp
+      (kPos := tPos ctx wstkPtr di confl kExit)
+      (kZero := kExit wstkPtr confl) ?_ ?_)
+  · intro hdi_pos
+    have hdlen_pos : 0 < dlen := by
+      cases dlen with
+      | zero => rw [Nat.mul_zero] at hdi; exact False.elim (Nat.ne_of_gt hdi_pos hdi)
+      | succ n => exact Nat.zero_lt_succ n
+    have hl0_del : ArrLensOk h0 delayedFlushArrs vs0 := fun a ha =>
+      hl0 a (by revert a ha; decide)
+    have tlc : TailLoopCtx Γ ctx wstkPtr hMem h0 vs0 dlen skip_lit :=
+      ⟨hFlushSlow, hctx_wv, hctx_del, hwstk, hc0, hmem_cv, hmem_mv, hmem_al, hmem_dc,
+        hmem_te, hmem_prop, hb0, hl0_del, hdok⟩
+    have hdc_lt32 := propSearchHdrBounds_delayed_cap_lt32 hb0
+    have hmv_lt32 := propSearchHdrBounds_max_vars_lt32 hb0
+    have hwc_lt32 := propSearchHdrBounds_wcap_lt32 hb0
+    have hdl_len : vs0.delayed.length = 3 * h0.delayed_cap.toNat := hl0 .delayed (by decide)
+    let Rrem := ArrSet h0 (propSearchArrs.filter (· ∉ delayedFlushArrs)) vs0 ⋆ R
+    have hm_f0 := propSearch_to_flushMemCfg hm
+    have hfl0 : FlushLoopInv F_cur h0 h0 vs0
+        (flushVals vs0 vs0.watch_vec vs0.watch_stk vs0.wsort) 0 0 dlen skip_lit := by
+      rw [flushVals_self]; exact FlushLoopInv.refl F_cur hb0 hl0_del hlay0 0 dlen skip_lit
+    refine tEntryHdr_wp (kJoin := tJoinOuter ctx wstkPtr di confl kExit) hm_f0 ?_
+    unfold tJoinOuter
+    refine wp_join_state (ts := [i64, i64, i64, i64, i64]) (α := TailExitSt)
+      (fun st => (st.2.1.watch_stk, st.2.2.2.2.2.1, st.2.1.wlen, st.2.1.wusable,
+        st.2.2.2.2.2.2, ()))
+      (TailExitInv F_cur ctx hMem h0 vs0 di confl dlen skip_lit Rrem) ?_ ?_
+    · intro J5 st m' hst
+      fsplit_wp (tExitBody_wp hst ?_)
+      intro m'' hm''
+      have hc_h' : h0.CfgEq st.2.1 := by
+        rw [hst.1]; exact flushHdr_cfgEq h0 st.2.1.wlen st.2.1.wusable
+      exact hk st.2.1.watch_stk st.2.2.2.2.2.1 st.2.1
+        st.2.2.1 st.2.2.2.1 st.2.2.2.2.1 m'' rfl hst.1 hst.2.1
+        (fun _ => hst.2.2.1) (fun hz => absurd (hz ▸ hdlen_pos) (Nat.lt_irrefl 0))
+        (flushMem_to_propSearch hc0 hc_h' hm'')
+    · intro J5 hJ5
+      refine wp_while_state (ts := [i64, i64, i64]) (α := TailLoopSt)
+        (fun st => (st.2.1.wlen, st.2.1.wusable, BitVec.ofNat 64 (3 * st.1), ()))
+        (fun st => dlen - st.1)
+        (fun st ml =>
+          st.1 ≤ dlen ∧
+          st.2.1 = flushHdr h0 st.2.1.wlen st.2.1.wusable ∧
+          FlushLoopInv F_cur h0 st.2.1 vs0 (flushVals vs0 st.2.2.1 st.2.2.2 vs0.wsort)
+            0 st.1 dlen skip_lit ∧
+          TailFastMem ctx wstkPtr hMem h0 st.2.2.1 st.2.2.2 vs0.wsort vs0.delayed Rrem ml)
+        ?_ ?_
+      · intro J6 hJ6
+        rw [hmem_wlen, hmem_wu]
+        exact hJ6 (0, h0, vs0.watch_vec, vs0.watch_stk) m
+          ⟨Nat.zero_le _, (flushHdr_self h0).symm, hfl0,
+            tailFastMem_of_cfg hctx_wv hctx_del hwstk hm_f0⟩
+      · intro J6 st ml ⟨hidx_le, heqL, hfl, hm_l⟩ hRec
+        fsplit_wp (tLoop_wp tlc hdl_len hdc_lt32 hmv_lt32 hwc_lt32 hdlen_cap hdi
+          hidx_le heqL hfl hm_l hJ5 ?_)
+        intro hidx_lt st' m' ⟨heq', hfl', hm'⟩
+        exact hRec (st.1 + 1, st'.1, st'.2.1, st'.2.2) m'
+          (Nat.sub_lt_sub_left hidx_lt (Nat.lt_succ_self st.1))
+          ⟨Nat.succ_le_of_lt hidx_lt, heq', hfl', hm'⟩
+  · intro hdi_z
+    have hdlen_z : dlen = 0 := by
+      cases dlen with
+      | zero => rfl
+      | succ n =>
+        rw [hdi_z] at hdi
+        exact absurd hdi (Nat.ne_of_lt (Nat.mul_pos (by decide) (Nat.zero_lt_succ n)))
+    have hmem_self : (hMem.set_wlen h0.wlen).set_wusable h0.wusable = hMem := by
+      rw [← hmem_wlen, ← hmem_wu]; exact (flushHdr_self hMem).symm
+    have hm' : (Eq (((hMem.set_wlen h0.wlen).set_wusable h0.wusable).At ctx.hp) ⋆
+        ArrSet h0 propSearchArrs (flushVals vs0 vs0.watch_vec vs0.watch_stk vs0.wsort) ⋆
+        R) m := by
+      rw [hmem_self, flushVals_self]; exact hm
+    exact hk wstkPtr confl h0 vs0.watch_vec vs0.watch_stk vs0.wsort m
+      hwstk (flushHdr_self h0).symm (Or.inl rfl)
+      (fun hp => absurd (hdlen_z ▸ hp) (Nat.lt_irrefl 0))
+      (fun _ => ⟨rfl, flushVals_self vs0, rfl⟩) hm'
 
 /-! ## 4. Complete `J1` Post-Inner-Loop Tail (`PostOvfTailExit`, `postOvfTailExpr_wp`) -/
 

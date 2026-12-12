@@ -45,7 +45,7 @@ public theorem fwd_xor1_mod2 (a : Nat) : (a ^^^ 1) % 2 = 1 - a % 2 := by
   have : (a ^^^ 1).testBit 0 = !(a.testBit 0) := by grind
   grind
 
-public theorem fwd_bv32_bit_disj (x mask target : BitVec 32)
+private theorem fwd_bv32_bit_disj (x mask target : BitVec 32)
     (hm : (target &&& mask) = 0#32) :
     ((x ||| target) &&& mask) = (x &&& mask) ∧
     ((x &&& ~~~target) &&& mask) = (x &&& mask) := by
@@ -63,7 +63,7 @@ public theorem fwd_bit24_clear_pres (x : BitVec 32) :
   ⟨(fwd_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by decide)).2,
    (fwd_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).2⟩
 
-public theorem fwd_garb_sub_bits (x : BitVec 32) :
+private theorem fwd_garb_sub_bits (x : BitVec 32) :
     (((x ||| 0x00080000#32) ||| 0x01000000#32) &&& 0x00080000#32) ≠ 0#32 ∧
     (((x ||| 0x00080000#32) ||| 0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
   have h1 := bv32_or_garb_bits x
@@ -71,33 +71,15 @@ public theorem fwd_garb_sub_bits (x : BitVec 32) :
   exact ⟨by rw [h2.1]; exact h1.1, by rw [h2.2]; exact h1.2.2⟩
 
 public theorem fwd_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    x ≠ 0xFFFFFFFF#32 := by grind
+    x ≠ 0xFFFFFFFF#32 := by
+  rintro rfl; revert hlt; decide
 
 public theorem fwd_bv32_mask_7fffffff_eq {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32) = x := by grind [BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod]
-
-public theorem fwd_bv32_or_bin_flag {ot : BitVec 32} (hlt : ot.toNat < 2 ^ 31 - 1) :
-    let w := (ot &&& 0x7FFFFFFF#32) ||| 0x80000000#32
-    (w &&& 0x80000000#32) ≠ 0#32 ∧
-    w ≠ 0xFFFFFFFF#32 ∧
-    (w &&& 0x7FFFFFFF#32) = ot := by
-  intro w
-  have hlo : (w &&& 0x7FFFFFFF#32) = ot := by
-    grind [fwd_bv32_mask_7fffffff_eq, BitVec.and_or_distrib_right,
-      BitVec.and_assoc, BitVec.or_zero]
-  refine ⟨?_, ?_, hlo⟩ <;> grind [BitVec.and_or_distrib_right, BitVec.and_self, BitVec.or_zero]
-
-public theorem fwd_bv8_dom_pos_sle {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (v.signExtend 32).sle 0#32 = false) : v = 1#8 := by
-  rcases hd with rfl | rfl | rfl <;> simp_all
-
-public theorem fwd_bv8_dom_pos_slt {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (0#32 : BitVec 32).slt (v.signExtend 32) = true) : v = 1#8 := by
-  rcases hd with rfl | rfl | rfl <;> simp_all
-
-public theorem fwd_bv8_dom_neg_slt {v : BitVec 8} (hd : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
-    (h : (v.signExtend 32).slt 0#32 = true) : v = 0xFF#8 := by
-  rcases hd with rfl | rfl | rfl <;> simp_all
+    (x &&& 0x7FFFFFFF#32) = x := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and]
+  change x.toNat &&& (2 ^ 31 - 1) = x.toNat
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hlt]
 
 public theorem fwd_bv32_or_shrk_bits (x : BitVec 32) :
     ((x ||| 0x00800000#32) &&& 0x00800000#32) ≠ 0#32 ∧
@@ -300,17 +282,6 @@ public theorem watchStackLayout_reset_empty {cv : Nat} {wvec wstk : List (BitVec
     pos_off := fun l hl hp => by obtain ⟨_, h2⟩ := hzero l hl; omega
     disjoint := fun l1 _ hl1 _ _ hp1 _ => by obtain ⟨_, h2⟩ := hzero l1 hl1; omega
     no_sentinel := fun l hl idx hidx => by obtain ⟨_, h2⟩ := hzero l hl; omega }
-
-public theorem modeWatchesInv_reset_empty {F_cur : List (List Nat)} {cv al : Nat}
-    {dm : BitVec 64} {ar wvec wstk : List (BitVec 32)}
-    (hzero : ∀ l < 2 * cv, watchOff wvec l = 0 ∧ watchSize wvec l = 0) :
-    ModeWatchesInv F_cur cv al 1 dm ar wvec wstk := by
-  have hlay := watchStackLayout_reset_empty (wstk := wstk) hzero
-  by_cases hdm : dm = 0#64
-  · simp only [ModeWatchesInv, hdm, ↓reduceIte]
-    exact ⟨hlay, fun l hl => by rw [(hzero l hl).2]; exact .empty⟩
-  · simp only [ModeWatchesInv, hdm, ↓reduceIte]
-    exact ⟨hlay, fun l hl => by rw [(hzero l hl).2]; exact .empty⟩
 
 /-- Verbatim slice-preserving defragmentation preserves `ModeWatchesInv`. -/
 public theorem modeWatchesInv_of_defrag {F_cur : List (List Nat)} {cv al wl wl' : Nat}
@@ -928,32 +899,6 @@ public theorem arenaClausesInv_shrink {F_cur : List (List Nat)} {cv al cref nsz 
 
 /-! ## 4. Literal-Mark & CNF Strengthening Helpers -/
 
-public theorem litMark_set_iff {mv : Nat} {lits : List Nat} {lm : List (BitVec 8)}
-    {li : BitVec 32} {i : Nat}
-    (hlm : lm.length = 2 * mv) (hli_lt : li.toNat < 2 * mv) (hi_lt : i < lits.length)
-    (hget : lits[i]'hi_lt = li.toNat)
-    (htk : ∀ x < 2 * mv, lm[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ lits.take i) :
-    ∀ x < 2 * mv, (lm.set li.toNat 1#8)[x]?.getD 0#8 ≠ 0#8 ↔ x ∈ lits.take (i + 1) := by
-  intro x hx
-  rw [List.take_succ_eq_append_getElem hi_lt, hget, List.mem_append, List.mem_singleton]
-  by_cases hxe : x = li.toNat
-  · subst hxe; rw [List.getElem?_set_self (by omega), Option.getD_some]; simp
-  · rw [List.getElem?_set_ne (Ne.symm hxe), htk x hx]; simp [hxe]
-
-public theorem litMark_clear_step {mv : Nat} {lits : List Nat} {lm : List (BitVec 8)}
-    {li : BitVec 32} {i : Nat}
-    (hlm : lm.length = 2 * mv) (hi_lt : i < lits.length) (hget : lits[i]'hi_lt = li.toNat)
-    (hrem : ∀ x < 2 * mv, lm[x]?.getD 0#8 ≠ 0#8 → x ∈ lits.drop i) :
-    ∀ x < 2 * mv, (lm.set li.toNat 0#8)[x]?.getD 0#8 ≠ 0#8 → x ∈ lits.drop (i + 1) := by
-  intro x hx hnz
-  by_cases hxe : x = li.toNat
-  · subst hxe; rw [List.getElem?_set_self (by omega), Option.getD_some] at hnz
-    exact absurd rfl hnz
-  · rw [List.getElem?_set_ne (Ne.symm hxe)] at hnz
-    have hmem := hrem x hx hnz
-    rw [List.drop_eq_getElem_cons hi_lt, hget, List.mem_cons] at hmem
-    exact hmem.resolve_left hxe
-
 /-- Resolving `(l ∨ ot)` with `(l ∨ ¬ot)` yields the unit clause `(l)`
 (`remove_duplicated_binaries`). -/
 public theorem fwd_resolve_bin_same_lit {F : CNF Nat} {l ot : Nat}
@@ -1042,27 +987,6 @@ public theorem nodup_div2_no_taut :
       rcases List.mem_cons.mp hneg with heq | hmem'
       · exact hnd.1 (List.mem_map.mpr ⟨l, hmem, by rw [← heq]; exact (litVar_litNeg l).symm⟩)
       · exact nodup_div2_no_taut hnd.2 hmem hmem'
-
-/-- Dropping a level-0 falsified literal `drop` from an entailed clause `cl` preserves
-entailment. -/
-public theorem fwd_filter_drop_entails {F : CNF Nat} {cl : List Nat} {drop : Nat}
-    (hcl : F.EntailsClause (cnfClause cl))
-    (hfalse : F.EntailsClause (cnfClause [drop ^^^ 1])) :
-    F.EntailsClause (cnfClause (cl.filter (· != drop))) := by
-  rw [CNF.entails_clause_def]; intro α hα
-  have s1 := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hcl α hα)
-  rw [← clauseEvalVal_iff]
-  simp only [clauseEvalVal, List.any_eq_true] at s1 ⊢
-  obtain ⟨l, hl, hsl⟩ := s1
-  by_cases hld : l = drop
-  · subst hld
-    exfalso
-    have sn := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hfalse α hα)
-    simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false] at sn
-    have hnl : evalLitVal α (l ^^^ 1) = !(evalLitVal α l) := by
-      simpa [litNeg] using evalLitVal_litNeg α l
-    rw [hnl, hsl] at sn; simp at sn
-  · exact ⟨l, List.mem_filter.mpr ⟨hl, bne_iff_ne.mpr hld⟩, hsl⟩
 
 /-- Filtering a list preserves `Nodup` of `map (· / 2)`. -/
 public theorem fwd_filter_nodup {xs : List Nat} {p : Nat → Bool}

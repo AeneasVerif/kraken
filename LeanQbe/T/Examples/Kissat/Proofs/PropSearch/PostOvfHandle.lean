@@ -61,20 +61,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. Pure Composition, Frame & State Invariants -/
 
-public theorem propTrailExt_congr_h0 {h0 h0' h1 : FullHdr} {vs0 vs1 : ArrVals}
-    (hte : h0'.trail_end = h0.trail_end) (hcv : h0'.cur_vars = h0.cur_vars)
-    (e : PropTrailExt h0 h1 vs0 vs1) : PropTrailExt h0' h1 vs0 vs1 where
-  trail_end_ge := hte ▸ e.trail_end_ge
-  trail_pres i hi := e.trail_pres i (hte ▸ hi)
-  values_pres l hl hnz := e.values_pres l (hcv ▸ hl) hnz
-  level_pres i hi := e.level_pres i (hte ▸ hi)
-  trail_pos_pres i hi := e.trail_pos_pres i (hte ▸ hi)
-
-public theorem propTrailRsnsPres_congr_h0 {h0 h0' : FullHdr} {vs0 vs1 : ArrVals}
-    (hte : h0'.trail_end = h0.trail_end)
-    (r : PropTrailRsnsPres h0 vs0 vs1) : PropTrailRsnsPres h0' vs0 vs1 :=
-  fun i hi => r i (hte ▸ hi)
-
 private theorem ovf_carve_wstk {hMem h : FullHdr} {vs : ArrVals} {ctx_hp wstkPtr : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hws : wstkPtr = h.watch_stk)

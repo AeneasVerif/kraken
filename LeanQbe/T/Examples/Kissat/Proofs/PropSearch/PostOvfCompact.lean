@@ -260,24 +260,30 @@ public theorem arenaWatchLargePairsOk_weaken_oom {refs : List Nat} {ar : List (B
 
 /-! ## 3. Separation Helpers -/
 
+private def WstkRestBox (ctx_hp : BitVec 64) (hMem h : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hMem.At ctx_hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs ⋆ R
+
+private def WvecRestBox (ctx_hp : BitVec 64) (hMem h : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hMem.At ctx_hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs ⋆ R
+
 private theorem carve_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (hwstk : wstkPtr = h.watch_stk)
     (hm : (Eq (hMem.At ctx_hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
-    (Eq (hMem.At ctx_hp) ⋆
-      (array (t := i32) wstkPtr vs.watch_stk ⋆
-        ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m := by
+    (array (t := i32) wstkPtr vs.watch_stk ⋆ WstkRestBox ctx_hp hMem h vs R) m := by
   rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide),
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
   simp only [arrset_simp] at hm
-  rwa [← hwstk] at hm
+  rw [← hwstk] at hm
+  unfold WstkRestBox; framecalc using hm
 
 private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {ws' : List (BitVec 32)}
     (hwstk : wstkPtr = h.watch_stk)
-    (hm : (Eq (hMem.At ctx_hp) ⋆
-      (array (t := i32) wstkPtr ws' ⋆
-        ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m) :
+    (hm : (array (t := i32) wstkPtr ws' ⋆ WstkRestBox ctx_hp hMem h vs R) m) :
     (Eq (hMem.At ctx_hp) ⋆ ArrSet h propSearchArrs (vs.set .watch_stk ws') ⋆ R) m := by
+  unfold WstkRestBox at hm
   rw [ArrSet.carve [.watch_stk] (by decide) propSearchArrs_nodup (by decide)]
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.watch_stk]))
     fun a ha => by
@@ -286,27 +292,25 @@ private theorem pack_wstk {hMem h : FullHdr} {vs : ArrVals} {wstkPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne ws'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrset_simp]
-  rwa [← hwstk]
+  simp only [arrset_simp, ← hwstk]
+  framecalc using hm
 
 private theorem carve_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (hwvec : wvecPtr = h.watch_vec)
     (hm : (Eq (hMem.At ctx_hp) ⋆ ArrSet h propSearchArrs vs ⋆ R) m) :
-    (Eq (hMem.At ctx_hp) ⋆
-      (array (t := i32) wvecPtr vs.watch_vec ⋆
-        ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs) ⋆ R) m := by
+    (array (t := i32) wvecPtr vs.watch_vec ⋆ WvecRestBox ctx_hp hMem h vs R) m := by
   rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide),
     ArrSet.cons, ArrSet.nil, sep_emp] at hm
   simp only [arrset_simp] at hm
-  rwa [← hwvec] at hm
+  rw [← hwvec] at hm
+  unfold WvecRestBox; framecalc using hm
 
 private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {wv' : List (BitVec 32)}
     (hwvec : wvecPtr = h.watch_vec)
-    (hm : (Eq (hMem.At ctx_hp) ⋆
-      (array (t := i32) wvecPtr wv' ⋆
-        ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec])) vs) ⋆ R) m) :
+    (hm : (array (t := i32) wvecPtr wv' ⋆ WvecRestBox ctx_hp hMem h vs R) m) :
     (Eq (hMem.At ctx_hp) ⋆ ArrSet h propSearchArrs (vs.set .watch_vec wv') ⋆ R) m := by
+  unfold WvecRestBox at hm
   rw [ArrSet.carve [.watch_vec] (by decide) propSearchArrs_nodup (by decide)]
   have hrem := ArrSet.congr_vals (h := h) (as := propSearchArrs.filter (· ∉ [.watch_vec]))
     fun a ha => by
@@ -315,8 +319,8 @@ private theorem pack_wvec {hMem h : FullHdr} {vs : ArrVals} {wvecPtr ctx_hp : Bi
         subst heq; exact hm_f (by simp)
       exact ArrVals.get_set_ne vs hne wv'
   rw [hrem, ArrSet.cons, ArrSet.nil, sep_emp]
-  simp only [arrset_simp]
-  rwa [← hwvec]
+  simp only [arrset_simp, ← hwvec]
+  framecalc using hm
 
 /-! ## 4. Compaction & Sentinel-Fill WP Proofs (`fillSentinelExpr_wp`, `compactSliceExpr_wp`) -/
 
@@ -326,9 +330,7 @@ private theorem fillSentinelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
     (hwstk : wstkPtr = h.watch_stk) (hwlen : vs.watch_stk.length = h.wcap.toNat)
     (hcap_lt : h.wcap.toNat < 2 * dimacsBound) (hend_le : ed.toNat ≤ vs.watch_stk.length)
     (hq1_le : q1.toNat ≤ ed.toNat)
-    (hm : (Eq (hMem.At ctx_hp) ⋆
-      (array (t := i32) wstkPtr vs.watch_stk ⋆
-        ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m)
+    (hm : (array (t := i32) wstkPtr vs.watch_stk ⋆ WstkRestBox ctx_hp hMem h vs R) m)
     (hk : ∀ (ws' : List (BitVec 32)) (m' : Mem 64),
       ws'.length = vs.watch_stk.length →
       (∀ idx < q1.toNat, ws'[idx]? = vs.watch_stk[idx]?) →
@@ -347,9 +349,7 @@ private theorem fillSentinelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
       (∀ idx < q1.toNat, ws[idx]? = vs.watch_stk[idx]?) ∧
       (∀ idx, q1.toNat ≤ idx → idx < k.toNat → ws[idx]? = some 0xFFFFFFFF#32) ∧
       (∀ idx, ed.toNat ≤ idx → ws[idx]? = vs.watch_stk[idx]?) ∧
-      (Eq (hMem.At ctx_hp) ⋆
-        (array (t := i32) wstkPtr ws ⋆
-          ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m')
+      (array (t := i32) wstkPtr ws ⋆ WstkRestBox ctx_hp hMem h vs R) m')
     (fun j4 hj4 => by
       sym =>
         fsteps_nogrp
@@ -371,10 +371,8 @@ private theorem fillSentinelExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
                   rename_i m_next pk hpk _ hm_next
                   have hk1_to : (k + 1#64).toNat = k.toNat + 1 :=
                     bv64_add1_toNat (a := k) (by omega)
-                  have hm_ws : (Eq (hMem.At ctx_hp) ⋆
-                      (array (t := i32) wstkPtr (ws.set k.toNat 0xFFFFFFFF#32) ⋆
-                        ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R)
-                      m_next := by
+                  have hm_ws : (array (t := i32) wstkPtr (ws.set k.toNat 0xFFFFFFFF#32) ⋆
+                      WstkRestBox ctx_hp hMem h vs R) m_next := by
                     rw [hpk] at hm_next
                     framecalc
                   refine hj4 (k + 1#64, ws.set k.toNat 0xFFFFFFFF#32) m_next
@@ -443,9 +441,7 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
       (∀ j < p'.toNat - p.toNat, ws[q.toNat + j]? = vs.watch_stk[p.toNat + j]?) ∧
       (∀ idx, p'.toNat ≤ idx → idx < ed.toNat → ws[idx]? = vs.watch_stk[idx]?) ∧
       (∀ idx, ed.toNat ≤ idx → ws[idx]? = vs.watch_stk[idx]?) ∧
-      (Eq (hMem.At ctx.hp) ⋆
-        (array (t := i32) wstkPtr ws ⋆
-          ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R) m')
+      (array (t := i32) wstkPtr ws ⋆ WstkRestBox ctx.hp hMem h vs R) m')
     (fun j2 hj2 => by
       sym =>
         fsteps_nogrp
@@ -472,10 +468,8 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                     bv64_add1_toNat (a := p') (by omega)
                   have hq1_to : (q' + 1#64).toNat = q'.toNat + 1 :=
                     bv64_add1_toNat (a := q') (by omega)
-                  have hm_ws : (Eq (hMem.At ctx.hp) ⋆
-                      (array (t := i32) wstkPtr (ws.set q'.toNat (ws[p'.toNat]'hp_bd')) ⋆
-                        ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs) ⋆ R)
-                      m_next := by
+                  have hm_ws : (array (t := i32) wstkPtr (ws.set q'.toNat (ws[p'.toNat]'hp_bd')) ⋆
+                      WstkRestBox ctx.hp hMem h vs R) m_next := by
                     rw [hpk] at hm_next
                     framecalc
                   refine hj2 (p' + 1#64, q' + 1#64, ws.set q'.toNat (ws[p'.toNat]'hp_bd'))
@@ -524,10 +518,8 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                   let vs_mid := (vs.set .watch_stk ws).set .watch_vec wv'
                   have hm_mid :
                       (Eq (hMem.At ctx.hp) ⋆ ArrSet h propSearchArrs vs_mid ⋆ R) m_mid := by
-                    have hpre_wv : (Eq (hMem.At ctx.hp) ⋆
-                        (array (t := i32) ctx.wvecPtr wv' ⋆
-                          ArrSet h (propSearchArrs.filter (· ∉ [.watch_vec]))
-                            (vs.set .watch_stk ws)) ⋆ R) m_mid := by
+                    have hpre_wv : (array (t := i32) ctx.wvecPtr wv' ⋆
+                        WvecRestBox ctx.hp hMem h (vs.set .watch_stk ws) R) m_mid := by
                       have hnl_plus : nl64.toNat + 1 = 2 * notLit32.toNat + 1 := by omega
                       rw [hpk_wv, hnl_plus, hnsz] at hm_step
                       framecalc
@@ -558,10 +550,8 @@ public theorem compactSliceExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : 
                           let hMem1 := hMem.set_wusable wu1
                           let h1 := h.set_wusable wu1
                           have hcfg_1 : h.CfgEq h1 := rfl
-                          have hm1 : (Eq (hMem1.At ctx.hp) ⋆
-                              (array (t := i32) wstkPtr vs_mid.watch_stk ⋆
-                                ArrSet h1 (propSearchArrs.filter (· ∉ [.watch_stk])) vs_mid) ⋆
-                              R) m_wu := by
+                          have hm1 : (array (t := i32) wstkPtr vs_mid.watch_stk ⋆
+                              WstkRestBox ctx.hp hMem1 h1 vs_mid R) m_wu := by
                             have h0 : (Eq (hMem1.At ctx.hp) ⋆
                                 ArrSet h1 propSearchArrs vs_mid ⋆ R) m_wu := by
                               rw [ArrSet.congr_hdr hcfg_1.symm]
@@ -701,11 +691,11 @@ public theorem fullHdr_cfgEq_set_wusable (h : FullHdr) (wu : BitVec 64) :
     h.CfgEq (h.set_wusable wu) := by
   cases h; simp only [FullHdr.CfgEq, FullHdr.set_wusable]
 
-public theorem fullHdr_wcap_set_wusable (h : FullHdr) (wu : BitVec 64) :
+private theorem fullHdr_wcap_set_wusable (h : FullHdr) (wu : BitVec 64) :
     (h.set_wusable wu).wcap = h.wcap := by
   cases h; simp only [FullHdr.set_wusable]
 
-public theorem fullHdr_max_vars_set_wusable (h : FullHdr) (wu : BitVec 64) :
+private theorem fullHdr_max_vars_set_wusable (h : FullHdr) (wu : BitVec 64) :
     (h.set_wusable wu).max_vars = h.max_vars := by
   cases h; simp only [FullHdr.set_wusable]
 
@@ -780,18 +770,6 @@ public theorem flushVals_unowned (vs : ArrVals) (wvec' wstk' wsort' : List (BitV
       | exact absurd (by decide : ArrayFieldTag.watch_vec ∈ delayedFlushArrs) ha
       | exact absurd (by decide : ArrayFieldTag.watch_stk ∈ delayedFlushArrs) ha
       | exact absurd (by decide : ArrayFieldTag.wsort ∈ delayedFlushArrs) ha
-      | rfl
-
-public theorem arrVals_set_stk_vec_get (vs : ArrVals) (ws1 wv1 : List (BitVec 32)) :
-    ∀ a, a ∉ propSearchArrs →
-      ((vs.set .watch_stk ws1).set .watch_vec wv1).get a = vs.get a :=
-  fun a ha => by
-    cases a <;> first
-      | exact absurd (by decide : ArrayFieldTag.arena ∈ propSearchArrs) ha
-      | exact absurd (by decide : ArrayFieldTag.delayed ∈ propSearchArrs) ha
-      | exact absurd (by decide : ArrayFieldTag.watch_vec ∈ propSearchArrs) ha
-      | exact absurd (by decide : ArrayFieldTag.watch_stk ∈ propSearchArrs) ha
-      | exact absurd (by decide : ArrayFieldTag.wsort ∈ propSearchArrs) ha
       | rfl
 
 public theorem flushVals_arena (vs : ArrVals) (wvec' wstk' wsort' : List (BitVec 32)) :

@@ -62,7 +62,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 2. `PropInnerInv` Binary Watch Preservation Helpers -/
 
-public theorem propInnerInv_write_bin {mode : PropSearchMode} {F0 : CNF Nat}
+private theorem propInnerInv_write_bin {mode : PropSearchMode} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {ctx : PropStaticCtx} {hSlice hMem h : FullHdr}
     {vs0 vs : ArrVals} {notLit32 w0 : BitVec 32} {off end_v : Nat} {st : PropInnerState}
     (inv : PropInnerInv mode F0 F_cur ctx hSlice vs0 hMem notLit32 off end_v h vs st)
@@ -451,11 +451,6 @@ public theorem propSearchHdrBounds_of_eqs {h h' : FullHdr} (hb : PropSearchHdrBo
     by rw [h7, h4]; exact hb.dense.trail_end_le,
     by rw [h8, h7]; exact hb.dense.propagated_le⟩,
    by rw [h9]; exact hb.delayed_cap_lt⟩
-
-public theorem propConflictOkW_of_emptyWatches {F_cur : List (List Nat)} {h : FullHdr}
-    {vs : ArrVals} (hc : PropConflictOkW F_cur (emptyWatchHdr h) (emptyWatchArrs h vs)) :
-    PropConflictOkW F_cur h vs :=
-  ⟨hc.type_ok, fun h1 => hc.bin h1, fun h2 => hc.large h2⟩
 
 private theorem pack_pk {ctx : PropStaticCtx} {hMem h : FullHdr} (vs vs_w : ArrVals)
     {wstkPtr : BitVec 64} {R : Mem 64 → Prop} {m' : Mem 64} {pk : List (BitVec 32)}

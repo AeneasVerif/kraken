@@ -27,34 +27,30 @@ open LeanQbe.T
 
 /-! ## 1. Pure `BitVec` Arithmetic & Indexing Bridges -/
 
-public theorem bv64_setWidth32_eq_ofNat {x : BitVec 64} (h : x.toNat < 2 ^ 32) :
-    x.setWidth 32 = BitVec.ofNat 32 x.toNat := by have _ := h; grind
+public theorem bv64_setWidth32_eq_ofNat {x : BitVec 64} (_h : x.toNat < 2 ^ 32) :
+    x.setWidth 32 = BitVec.ofNat 32 x.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
 
 public theorem bv64_mul4_mod4 {k : BitVec 64} (hk : k.toNat < 2 ^ 62) :
-    (k * 4#64).toNat % 4 = 0 := by have _ := hk; grind
+    (k * 4#64).toNat % 4 = 0 := by
+  have hk' : k.toNat * 4 < 2 ^ 64 := by have : 2 ^ 62 * 4 = 2 ^ 64 := rfl; omega
+  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt hk']
+  omega
 
 public theorem bv64_mul8_div8 {k : BitVec 64} (hk : k.toNat < 2 ^ 61) :
-    (k * 8#64).toNat / 8 = k.toNat := by grind
+    (k * 8#64).toNat / 8 = k.toNat := by
+  have hk' : k.toNat * 8 < 2 ^ 64 := by have : 2 ^ 61 * 8 = 2 ^ 64 := rfl; omega
+  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt hk']
+  omega
 
 public theorem bv64_mul8_mod8 {k : BitVec 64} (hk : k.toNat < 2 ^ 61) :
-    (k * 8#64).toNat % 8 = 0 := by have _ := hk; grind
+    (k * 8#64).toNat % 8 = 0 := by
+  have hk' : k.toNat * 8 < 2 ^ 64 := by have : 2 ^ 61 * 8 = 2 ^ 64 := rfl; omega
+  rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, Nat.mod_eq_of_lt hk']
+  omega
 
 /-! ## 2. Slice Permutation & In-Place Set Helpers -/
-
-public theorem slice_swap_perm {α : Type} {ws ws0 : List α} {n root ch : Nat}
-    (hr : root < n) (hc : ch < n) (hlen : ws.length = ws0.length)
-    (hws_len : n ≤ ws0.length)
-    (hhi : ∀ k, n ≤ k → ws[k]? = ws0[k]?)
-    (hlo : ∀ k, k < n → ∃ j, j < n ∧ ws[k]? = ws0[j]?) :
-    let vr := ws[root]'(by omega)
-    let vc := ws[ch]'(by omega)
-    let ws' := (ws.set root vc).set ch vr
-    ws'.length = ws0.length ∧
-    (∀ k, n ≤ k → ws'[k]? = ws0[k]?) ∧
-    (∀ k, k < n → ∃ j, j < n ∧ ws'[k]? = ws0[j]?) := by
-  intro vr vc ws'
-  rcases hlo root hr with ⟨j1, hj1, _⟩; rcases hlo ch hc with ⟨j2, hj2, _⟩
-  grind
 
 public theorem slice_set_lo_pres {α : Type} {ws ws0 : List α} {n dst : Nat} {v : α}
     (hd : dst < n) (hn : n ≤ ws.length) (hv : ∃ j, j < n ∧ some v = ws0[j]?)
@@ -63,13 +59,15 @@ public theorem slice_set_lo_pres {α : Type} {ws ws0 : List α} {n dst : Nat} {v
     (hlo : ∀ k, k < n → ∃ j, j < n ∧ ws[k]? = ws0[j]?) :
     (ws.set dst v).length = ws0.length ∧
     (∀ k, n ≤ k → (ws.set dst v)[k]? = ws0[k]?) ∧
-    (∀ k, k < n → ∃ j, j < n ∧ (ws.set dst v)[k]? = ws0[j]?) := by grind
+    (∀ k, k < n → ∃ j, j < n ∧ (ws.set dst v)[k]? = ws0[j]?) := by
+  refine ⟨List.length_set.trans hlen, fun k hk => ?_, fun k hk => ?_⟩
+  · rw [List.getElem?_set_ne (by omega)]; exact hhi k hk
+  · by_cases hkd : k = dst
+    · subst hkd; rcases hv with ⟨j, hj, hvj⟩
+      rw [List.getElem?_set_self (by omega)]; exact ⟨j, hj, hvj⟩
+    · rw [List.getElem?_set_ne (Ne.symm hkd)]; exact hlo k hk
 
 /-! ## 3. Additional `BitVec` & Literal-Unmapping Helpers for `Compact-B` -/
-
-public theorem bv32_shr1_zext_lt {lit : BitVec 32} {n m : Nat}
-    (hl : lit.toNat < 2 * n) (hnm : n ≤ m) :
-    ((lit >>> (1 : BitVec 32)).setWidth 64).toNat < m := by grind
 
 public theorem bv32_lit_pack {nv : Nat} (hnv : nv < 2 ^ 30) (ot : BitVec 32) :
     ((BitVec.ofNat 32 nv <<< 1#32) ||| (ot &&& 1#32)).toNat = 2 * nv + ot.toNat % 2 := by

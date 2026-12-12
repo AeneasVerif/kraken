@@ -73,7 +73,6 @@ public abbrev FwdExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 public theorem fwdEmpFrame_ok : FwdFrameOk fwdEmpFrame := fun _ _ _ _ => rfl
 
 public theorem assignUnitSpec_xfree : Spec.XFree Clause.assignUnitSpec := by xfree
-public theorem addBinTopSpec_xfree : Spec.XFree addBinTopSpec := by xfree
 
 public theorem assignUnitArrs_nodup : assignUnitArrs.Nodup := by decide
 public theorem addBinArrs_nodup : addBinArrs.Nodup := by decide
@@ -210,22 +209,6 @@ public theorem arenaNextSpecWith_emp_of_spec {Γ : Env}
     Γ.Has "kissat_arena_next" (arenaNextSpecWith fwdEmpFrame) := by
   rintro ⟨hp, cref, ⟨⟩⟩ m Q X ⟨hdr, ar, R, hok, hm, hQ⟩
   exact h (hp, cref, ()) m Q X ⟨hdr, ar, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
-
-/-- `F`-framed wrapper for `Spec.Backbone.countWatchesSpec`. -/
-@[expose] public def countWatchesSpecWith (F : FwdExtraFrame) : Spec [i64, i32] [i64] :=
-  fun (hp, lit, ()) m Q _ =>
-    ∃ (h : FullHdr) (wvec wstk : List (BitVec 32)) (R : Mem 64 → Prop),
-      OccCountOk wvec wstk lit ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
-        array (t := i32) h.watch_stk wstk ⋆ F hp h ⋆ R) m ∧
-      ∀ r : BitVec 64, Q (r, ()) m
-
-public theorem countWatchesSpecWith_emp_of_spec {Γ : Env}
-    (h : Γ.Has "kissat_count_watches" countWatchesSpec) :
-    Γ.Has "kissat_count_watches" (countWatchesSpecWith fwdEmpFrame) := by
-  rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨hdr, wvec, wstk, R, hok, hm, hQ⟩
-  exact h (hp, lit, ()) m Q X
-    ⟨hdr, wvec, wstk, R, hok, by simpa only [fwdEmpFrame, sep_emp] using hm, hQ⟩
 
 /-- `F`-framed wrapper for `Spec.Limits.decClauseCountSpec`. -/
 @[expose] public def decClauseCountSpecWith (F : FwdExtraFrame) (_hF : FwdFrameOk F) :

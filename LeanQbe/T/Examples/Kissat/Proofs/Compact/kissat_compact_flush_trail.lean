@@ -32,7 +32,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
 
 /-- Framed FrameCalc WP proof for `kissat_compact_flush_trail`. -/
-public theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
+private theorem kissat_compact_flush_trail_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     (as : List ArrayFieldTag := compactFlushArrs)
     (ExtRel : List (BitVec 64) → List (BitVec 64) → Prop := M6ExtW2aRel)

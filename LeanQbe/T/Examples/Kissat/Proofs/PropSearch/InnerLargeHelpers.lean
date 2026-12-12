@@ -49,7 +49,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. `PropOvfExit` & Pure Arena / Invariant Helpers -/
 
-public theorem lits_xor_other {l0 l1 not_lit : BitVec 32}
+private theorem lits_xor_other {l0 l1 not_lit : BitVec 32}
     (hl : l0 = not_lit ∨ l1 = not_lit) :
     (l0 = not_lit ∧ l0 ^^^ l1 ^^^ not_lit = l1) ∨
     (l1 = not_lit ∧ l0 ^^^ l1 ^^^ not_lit = l0) := by
@@ -93,7 +93,7 @@ private theorem mem_arena_lit_ex {ar : List (BitVec 32)} {cref l : Nat}
     simp [List.getElem_take, List.getElem_drop]
   rw [← hw_eq, h1]
 
-public theorem nodup_repl_ne {ar : List (BitVec 32)} {cref ri : Nat} {l0 l1 repl : BitVec 32}
+private theorem nodup_repl_ne {ar : List (BitVec 32)} {cref ri : Nat} {l0 l1 repl : BitVec 32}
     (hnd : ((arenaClauseLits ar cref).map (· / 2)).Nodup)
     (hcsz3 : 3 ≤ arenaClauseSize ar cref)
     (hfit : cref + 3 + arenaClauseSize ar cref ≤ ar.length)
@@ -220,7 +220,7 @@ public theorem otherWlp_skip_cref_not_mem {cv al : Nat}
     · exact hne_oth h.symm
     · exact hne_not h.symm
 
-public theorem otherWlp_set_srch {F_cur : List (List Nat)} {cv al : Nat}
+private theorem otherWlp_set_srch {F_cur : List (List Nat)} {cv al : Nat}
     {ar wvec wstk : List (BitVec 32)} {not_lit cref : Nat} {nsrch : BitVec 32}
     (ha : ArenaClausesInv F_cur cv al ar) (href : cref ∈ arenaClauseRefs ar al)
     (hrefs_eq : arenaClauseRefs (ar.set (cref + 1) nsrch) al = arenaClauseRefs ar al)
@@ -236,7 +236,7 @@ public theorem otherWlp_set_srch {F_cur : List (List Nat)} {cv al : Nat}
   have hslots := arena_set_srch_slots ha href nsrch pr.2.toNat ((hwlp l hl hne).2 pr hpr).2.1
   exact ⟨hslots.1, by rw [hslots.2.1], by rw [hslots.2.2]⟩
 
-public theorem otherWlp_swap_watched {al cv : Nat} {ar ar' wvec wstk : List (BitVec 32)}
+private theorem otherWlp_swap_watched {al cv : Nat} {ar ar' wvec wstk : List (BitVec 32)}
     {not_lit cref other : BitVec 32}
     (hrefs_eq : arenaClauseRefs ar' al = arenaClauseRefs ar al)
     (hl0 : ar[cref.toNat + 3]? = some not_lit ∧ ar[cref.toNat + 4]? = some other ∨
@@ -887,19 +887,6 @@ public theorem pack_wstk2_only {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' 
   rw [hrem]
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← hwstk]
-  framecalc
-
-public theorem pack_wstk2_arr {hMem h : FullHdr} {ctx : PropStaticCtx} (vs vs' : ArrVals)
-    {wstkPtr : BitVec 64} {R : Mem 64 → Prop} {m' : Mem 64} {pk2 pk1 : List (BitVec 32)}
-    (hwstk : wstkPtr = h.watch_stk)
-    (hpres : ∀ a, a ∉ [.watch_stk] → vs'.get a = vs.get a)
-    {q0 q1 : Nat} {w0 cref : BitVec 32}
-    (hp2 : pk2 = pk1.set q1 cref) (hp1 : pk1 = vs.watch_stk.set q0 w0)
-    (hws_eq : vs'.watch_stk = (vs.watch_stk.set q0 w0).set q1 cref)
-    (hm : (array (t := i32) wstkPtr pk2 ⋆
-      (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter (· ∉ [.watch_stk])) vs ⋆ R)) m') :
-    (ArrSet h propSearchArrs vs' ⋆ (Eq (hMem.At ctx.hp) ⋆ R)) m' := by
-  have hp := pack_wstk2_only vs vs' hwstk hpres hp2 hp1 hws_eq hm
   framecalc
 
 public theorem arrSet_carve_ar_lvl {ctx : PropStaticCtx} {h : FullHdr} {vs : ArrVals}

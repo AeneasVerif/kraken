@@ -78,7 +78,7 @@ public theorem compactArena_entails_kept {F_cur : List (List Nat)} {inv : List (
   entails_of_mem_or_false hold hsub
 
 /-- Appends one binary watch word onto a `CompactUnmapBinSliceOk` slice. -/
-public theorem compactUnmapBinSliceOk_append_bin {ncv : Nat} {inv : List (BitVec 32)}
+private theorem compactUnmapBinSliceOk_append_bin {ncv : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {wstk wstk' : List (BitVec 32)} {nlit off off' rem : Nat}
     {w0 : BitVec 32} (h : CompactUnmapBinSliceOk ncv inv F_cur wstk nlit off rem)
     (hpre : ∀ idx < rem, wstk'[off' + idx]? = wstk[off + idx]?)
@@ -540,7 +540,7 @@ private theorem arenaScanRefs_mem_ge {ar : List (BitVec 32)} {alen : Nat} :
 
 /-- Any clause reference already in compacted prefix `[0 ..< d1)` remains in `[0 ..< d2)` with
 identical header, size, and literals when `[0 ..< d1)` is preserved. -/
-public theorem compactArenaPrefix_ref_mono {ncv d1 d2 : Nat} {inv : List (BitVec 32)}
+private theorem compactArenaPrefix_ref_mono {ncv d1 d2 : Nat} {inv : List (BitVec 32)}
     {F_cur : List (List Nat)} {ar1 ar2 : List (BitVec 32)}
     (hpre1 : CompactArenaPrefix ncv inv F_cur ar1 d1) (hle : d1 ≤ d2)
     (hd2 : d2 ≤ ar2.length) (hpre : ∀ i < d1, ar2[i]? = ar1[i]?)
@@ -619,7 +619,7 @@ public theorem compactArenaReasonsInv_init (F_cur : List (List Nat))
 
 /-- Every clause ref in `arenaScanRefs` strictly greater than `pos` is
 `≥ arenaNextOff ar alen pos`. -/
-public theorem arenaScanRefs_gt_ge_next {ar : List (BitVec 32)} {alen pos r : Nat}
+private theorem arenaScanRefs_gt_ge_next {ar : List (BitVec 32)} {alen pos r : Nat}
     (hpos : pos ∈ arenaScanRefs ar alen 0 alen) (hr : r ∈ arenaScanRefs ar alen 0 alen)
     (hlt : pos < r) : arenaNextOff ar alen pos ≤ r := by
   have go : ∀ (fuel p : Nat), alen - p ≤ fuel →

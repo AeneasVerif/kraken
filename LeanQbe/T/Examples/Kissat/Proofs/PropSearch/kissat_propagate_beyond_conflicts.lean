@@ -259,12 +259,14 @@ private theorem postOvfFlushLoopBeyondNewExpr_wp {Γ : Env} {Q : Post [i64]} {X 
                 exact ⟨w0, st_p, hM_o, h', vs', hp_ge, hlt2, rfl, rfl, rfl, rfl, rfl, rfl,
                   hc0_o, hc1_o, hox⟩))
 
+set_option maxRecDepth 20000 in
+set_option maxHeartbeats 800000 in
 private theorem kissat_propagate_beyond_conflicts_body_eq (hp : BitVec 64) :
     @kissat_propagate_beyond_conflicts_body Val Cont (hp, ()) =
       propEntryNewExpr modeBeyond (Arg.imm 0xFFFFFFFF#64)
         (postOvfFlushLoopBeyondNewExpr modeBeyond.dynProb modeBeyond.hasReplSelf true
           (Arg.imm 0xFFFFFFFF#64)) hp := by
-  c0_ast_rfl
+  rfl
 
 /-- FrameCalc WP soundness proof for `kissat_propagate_beyond_conflicts`. -/
 public theorem kissat_propagate_beyond_conflicts_wp (Γ : Env)

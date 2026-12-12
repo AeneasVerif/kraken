@@ -704,30 +704,23 @@ public theorem vars_loop3_step_proofs {vs0 : ArrVals} {ncv old_cv : Nat}
       hlen_ps.trans st3.mid.hpos⟩
     hv_ge := pf.1, hv := pf.2.1, hvl := pf.2.2.1, hrsn := pf.2.2.2 }
 
-public structure VarsMfLoopBds (vs : ArrVals) (nv : BitVec 64) (old_cv : Nat) : Prop where
-  hnv_wk : nv.toNat < vs.work_stk2.length
-  hnv4_div : (nv * 4#64).toNat / 4 = nv.toNat
-  hnv_idx : (nv * 4#64).toNat / 4 < vs.work_stk2.length
-  hov_lt_old : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < old_cv
-  hov_v0 : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) <<< 1#64).toNat <
-    vs.values.length
-  hov_lv : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
-    vs.level.length
-  hnv1 : (nv + 1#64).toNat = nv.toNat + 1
-  hidx4 : nv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = nv.toNat
-  hov_wk_eq : vs.work_stk2[nv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-    rw [hidx4]; exact hnv_wk) = vs.work_stk2[nv.toNat]'hnv_wk
-  hov_mul4 : (vs.work_stk2[nv.toNat]'hnv_wk).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-    (vs.work_stk2[nv.toNat]'hnv_wk).toNat
-  hov_lt_v : 2 * (vs.work_stk2[nv.toNat]'hnv_wk).toNat < vs.values.length
-  hov_lt_l : (vs.work_stk2[nv.toNat]'hnv_wk).toNat < vs.level.length
-
 public theorem vars_mf_loop_bds {h : FullHdr} {vs : ArrVals} {old_cv ncv nv : BitVec 64}
     (hmax_bd' : h.max_vars.toNat < 2 ^ 60) (hold_le : old_cv.toNat ≤ h.max_vars.toNat)
     (hncv_le : ncv.toNat ≤ old_cv.toNat) (hL : VarsArrLens h vs)
     (hstk_lt : ∀ k < ncv.toNat, k ≤ (vs.work_stk2[k]?.getD 0#32).toNat ∧
       (vs.work_stk2[k]?.getD 0#32).toNat < old_cv.toNat)
-    (hnv_lt : nv.toNat < ncv.toNat) : VarsMfLoopBds vs nv old_cv.toNat :=
+    (hnv_lt : nv.toNat < ncv.toNat) :
+    ∃ (hnv_wk : nv.toNat < vs.work_stk2.length)
+      (_ : (nv * 4#64).toNat / 4 = nv.toNat)
+      (hnv_idx : (nv * 4#64).toNat / 4 < vs.work_stk2.length),
+      (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < old_cv.toNat ∧
+      ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) <<< 1#64).toNat <
+        vs.values.length ∧
+      ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
+        vs.level.length ∧
+      (nv + 1#64).toNat = nv.toNat + 1 ∧
+      2 * (vs.work_stk2[nv.toNat]'hnv_wk).toNat < vs.values.length ∧
+      (vs.work_stk2[nv.toNat]'hnv_wk).toNat < vs.level.length := by
   have hnv_max : nv.toNat < h.max_vars.toNat := by omega
   have hnv_wk : nv.toNat < vs.work_stk2.length := by have := hL.work_stk2; omega
   have hm48 := vars_mul48_bd nv (by omega)
@@ -742,69 +735,14 @@ public theorem vars_mf_loop_bds {h : FullHdr} {vs : ArrVals} {old_cv ncv nv : Bi
       h.max_vars.toNat := by omega
   have hm48o := vars_mul48_bd (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64)
     (by omega)
-  have hidx4 : nv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = nv.toNat := by omega
-  have hov_wk_eq : vs.work_stk2[nv.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
-      rw [hidx4]; exact hnv_wk) = vs.work_stk2[nv.toNat]'hnv_wk := by congr 1
   have hov_lt_ov : (vs.work_stk2[nv.toNat]'hnv_wk).toNat < old_cv.toNat := by
     have := hov_lt_old_cv; rwa [bv32_setWidth64_toNat, hov_eq] at this
-  { hnv_wk := hnv_wk, hnv4_div := hm48.1, hnv_idx := hnv_idx
-    hov_lt_old := hov_lt_old_cv
-    hov_v0 := by rw [bv64_shl1_bv_toNat (by omega), hL.values]; omega
-    hov_lv := by rw [hm48o.1]; have := hL.level; omega
-    hnv1 := bv64_add1_toNat (by omega)
-    hidx4 := hidx4, hov_wk_eq := hov_wk_eq
-    hov_mul4 := by omega
-    hov_lt_v := by have := hL.values; omega
-    hov_lt_l := by have := hL.level; omega }
-
-public structure VarsLoop2Bds (vs : ArrVals) (mid : VarsMidSt vs) (nv : BitVec 64)
-    (old_cv : Nat) : Prop where
-  hnv_wk : nv.toNat < vs.work_stk2.length
-  hnv4_div : (nv * 4#64).toNat / 4 = nv.toNat
-  hnv4_mod : (nv * 4#64).toNat % 4 = 0
-  hnv8_div : (nv * 8#64).toNat / 8 = nv.toNat
-  hnv8_mod : (nv * 8#64).toNat % 8 = 0
-  hnv_idx : (nv * 4#64).toNat / 4 < vs.work_stk2.length
-  hov_eq : vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx = vs.work_stk2[nv.toNat]'hnv_wk
-  hov_lt_old : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < old_cv
-  hov4_div : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 =
-    (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat
-  hov4_mod : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat % 4 = 0
-  hov8_div : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 8#64).toNat / 8 =
-    (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat
-  hov8_mod : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 8#64).toNat % 8 = 0
-  hnv_fl : (nv * 4#64).toNat / 4 < mid.flagsL.length
-  hov_fl : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
-    mid.flagsL.length
-  hnv_v0 : (nv <<< 1#64).toNat < mid.valsL.length
-  hnv_v1 : ((nv <<< 1#64) ||| 1#64).toNat < (mid.valsL.set (nv <<< 1#64).toNat 0#8).length
-  hov_v0 : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) <<< 1#64).toNat <
-    mid.valsL.length
-  hov_v1 : (((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) <<< 1#64) |||
-    1#64).toNat < mid.valsL.length
-  hnv_lv : (nv * 4#64).toNat / 4 < mid.levelL.length
-  hov_lv : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
-    mid.levelL.length
-  hnv_rs : (nv * 4#64).toNat / 4 < mid.reasonL.length
-  hov_rs : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
-    mid.reasonL.length
-  hnv_ph : nv.toNat < mid.phL.length
-  hov_ph : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < mid.phL.length
-  hnv_pt : nv.toNat < mid.ptL.length
-  hov_pt : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < mid.ptL.length
-  hnv_pb : nv.toNat < mid.pbL.length
-  hov_pb : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < mid.pbL.length
-  hnv_wb : nv.toNat < mid.wbL.length
-  hov_wb : (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64).toNat < mid.wbL.length
-  hnv_sc : (nv * 8#64).toNat / 8 < mid.scL.length
-  hov_sc : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 8#64).toNat / 8 <
-    mid.scL.length
-  hnv_qs : (nv * 4#64).toNat / 4 < mid.qsL.length
-  hov_qs : ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
-    mid.qsL.length
-  hnv_qp : (nv * 4#64).toNat / 4 < mid.qpL.length
-  hnv_qn : (nv * 4#64).toNat / 4 < mid.qnL.length
-  hnv_ps : (nv * 4#64).toNat / 4 < mid.posL.length
+  exact ⟨hnv_wk, hm48.1, hnv_idx, hov_lt_old_cv,
+    by rw [bv64_shl1_bv_toNat (by omega), hL.values]; omega,
+    by rw [hm48o.1]; have := hL.level; omega,
+    bv64_add1_toNat (by omega),
+    by have := hL.values; omega,
+    by have := hL.level; omega⟩
 
 public theorem vars_loop2_bds {h : FullHdr} {vs : ArrVals} (mid : VarsMidSt vs)
     {old_cv ncv nv : BitVec 64}
@@ -812,7 +750,25 @@ public theorem vars_loop2_bds {h : FullHdr} {vs : ArrVals} (mid : VarsMidSt vs)
     (hncv_le : ncv.toNat ≤ old_cv.toNat) (hL : VarsArrLens h vs)
     (hstk_lt : ∀ k < ncv.toNat, k ≤ (vs.work_stk2[k]?.getD 0#32).toNat ∧
       (vs.work_stk2[k]?.getD 0#32).toNat < old_cv.toNat)
-    (hnv_lt : nv.toNat < ncv.toNat) : VarsLoop2Bds vs mid nv old_cv.toNat :=
+    (hnv_lt : nv.toNat < ncv.toNat) :
+    ∃ (_hnv_wk : nv.toNat < vs.work_stk2.length)
+      (hnv_idx : (nv * 4#64).toNat / 4 < vs.work_stk2.length),
+      (nv * 4#64).toNat / 4 < mid.flagsL.length ∧
+      ((vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64) * 4#64).toNat / 4 <
+        mid.flagsL.length ∧
+      (nv <<< 1#64).toNat < mid.valsL.length ∧
+      ((nv <<< 1#64) ||| 1#64).toNat < (mid.valsL.set (nv <<< 1#64).toNat 0#8).length ∧
+      (nv * 4#64).toNat / 4 < mid.levelL.length ∧
+      (nv * 4#64).toNat / 4 < mid.reasonL.length ∧
+      nv.toNat < mid.phL.length ∧
+      nv.toNat < mid.ptL.length ∧
+      nv.toNat < mid.pbL.length ∧
+      nv.toNat < mid.wbL.length ∧
+      (nv * 8#64).toNat / 8 < mid.scL.length ∧
+      (nv * 4#64).toNat / 4 < mid.qsL.length ∧
+      (nv * 4#64).toNat / 4 < mid.qpL.length ∧
+      (nv * 4#64).toNat / 4 < mid.qnL.length ∧
+      (nv * 4#64).toNat / 4 < mid.posL.length := by
   have hnv_max : nv.toNat < h.max_vars.toNat := by omega
   have hnv_wk : nv.toNat < vs.work_stk2.length := by have := hL.work_stk2; omega
   have hm48 := vars_mul48_bd nv (by omega)
@@ -827,33 +783,21 @@ public theorem vars_loop2_bds {h : FullHdr} {vs : ArrVals} (mid : VarsMidSt vs)
       h.max_vars.toNat := by omega
   have hm48o := vars_mul48_bd (vs.work_stk2[(nv * 4#64).toNat / 4]'hnv_idx |>.setWidth 64)
     (by omega)
-  { hnv_wk := hnv_wk, hnv4_div := hm48.1, hnv4_mod := hm48.2.1, hnv8_div := hm48.2.2.1,
-    hnv8_mod := hm48.2.2.2, hnv_idx := hnv_idx, hov_eq := hov_eq, hov_lt_old := hov_lt_old,
-    hov4_div := hm48o.1, hov4_mod := hm48o.2.1, hov8_div := hm48o.2.2.1, hov8_mod := hm48o.2.2.2,
-    hnv_fl := (by rw [hm48.1, mid.hflags]; have := hL.flags; omega),
-    hov_fl := (by rw [hm48o.1, mid.hflags]; have := hL.flags; omega),
-    hnv_v0 := (by rw [bv64_shl1_bv_toNat (by omega), mid.hvals, hL.values]; omega),
-    hnv_v1 := (by rw [List.length_set, vars_shl1_or1 (by omega), mid.hvals, hL.values]; omega),
-    hov_v0 := (by rw [bv64_shl1_bv_toNat (by omega), mid.hvals, hL.values]; omega),
-    hov_v1 := (by rw [vars_shl1_or1 (by omega), mid.hvals, hL.values]; omega),
-    hnv_lv := (by rw [hm48.1, mid.hlevel]; have := hL.level; omega),
-    hov_lv := (by rw [hm48o.1, mid.hlevel]; have := hL.level; omega),
-    hnv_rs := (by rw [hm48.1, mid.hreason]; have := hL.reason; omega),
-    hov_rs := (by rw [hm48o.1, mid.hreason]; have := hL.reason; omega),
-    hnv_ph := (by rw [mid.hph]; have := hL.phases; omega),
-    hov_ph := (by rw [mid.hph]; have := hL.phases; omega),
-    hnv_pt := (by rw [mid.hpt]; have := hL.phases_target; omega),
-    hov_pt := (by rw [mid.hpt]; have := hL.phases_target; omega),
-    hnv_pb := (by rw [mid.hpb]; have := hL.phases_best; omega),
-    hov_pb := (by rw [mid.hpb]; have := hL.phases_best; omega),
-    hnv_wb := (by rw [mid.hwb]; have := hL.walk_best; omega),
-    hov_wb := (by rw [mid.hwb]; have := hL.walk_best; omega),
-    hnv_sc := (by rw [hm48.2.2.1, mid.hsc]; have := hL.score; omega),
-    hov_sc := (by rw [hm48o.2.2.1, mid.hsc]; have := hL.score; omega),
-    hnv_qs := (by rw [hm48.1, mid.hqs]; have := hL.q_stamp; omega),
-    hov_qs := (by rw [hm48o.1, mid.hqs]; have := hL.q_stamp; omega),
-    hnv_qp := (by rw [hm48.1, mid.hqp]; have := hL.q_prev; omega),
-    hnv_qn := (by rw [hm48.1, mid.hqn]; have := hL.q_next; omega),
-    hnv_ps := (by rw [hm48.1, mid.hpos]; have := hL.pos; omega) }
+  exact ⟨hnv_wk, hnv_idx,
+    by rw [hm48.1, mid.hflags]; have := hL.flags; omega,
+    by rw [hm48o.1, mid.hflags]; have := hL.flags; omega,
+    by rw [bv64_shl1_bv_toNat (by omega), mid.hvals, hL.values]; omega,
+    by rw [List.length_set, vars_shl1_or1 (by omega), mid.hvals, hL.values]; omega,
+    by rw [hm48.1, mid.hlevel]; have := hL.level; omega,
+    by rw [hm48.1, mid.hreason]; have := hL.reason; omega,
+    by rw [mid.hph]; have := hL.phases; omega,
+    by rw [mid.hpt]; have := hL.phases_target; omega,
+    by rw [mid.hpb]; have := hL.phases_best; omega,
+    by rw [mid.hwb]; have := hL.walk_best; omega,
+    by rw [hm48.2.2.1, mid.hsc]; have := hL.score; omega,
+    by rw [hm48.1, mid.hqs]; have := hL.q_stamp; omega,
+    by rw [hm48.1, mid.hqp]; have := hL.q_prev; omega,
+    by rw [hm48.1, mid.hqn]; have := hL.q_next; omega,
+    by rw [hm48.1, mid.hpos]; have := hL.pos; omega⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

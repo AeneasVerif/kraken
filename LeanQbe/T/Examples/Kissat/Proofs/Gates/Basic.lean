@@ -15,8 +15,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 /-!
 # Shared FrameCalc Helpers for `Proofs.Gates` (`Proofs.Gates.Basic`)
 
-Pure BitVec / `List` / `ScrFrame` / `LitMarkClear` / `GateClauseOk` / `GateEntryOk` helpers
-shared across `Proofs/Gates/*.lean` (`0` `Proof.*` imports, `0` `public section`,
+Pure BitVec / `List` / `ScrFrame` / `LitMarkClear` helpers shared across
+`Proofs/Gates/*.lean` (`0` `Proof.*` imports, `0` `public section`,
 `set_option framecalc.check true`).
 -/
 
@@ -36,65 +36,32 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 public theorem getElem_congr {α : Type} {xs : List α} {i j : Nat} (h : i = j)
     (hi : i < xs.length) (hj : j < xs.length) : xs[i]'hi = xs[j]'hj := by
-  subst h; rfl
+  simp only [h]
 
-public theorem zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by grind
+public theorem zext32_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
 public theorem bv32_xor1_lt {nv : Nat} (l : BitVec 32) (hl : l.toNat < 2 * nv) :
     (l ^^^ 1#32).toNat = l.toNat ^^^ 1 ∧ (l ^^^ 1#32).toNat < 2 * nv := by
-  have := nat_xor1_div2 l.toNat; grind
+  have hx : (l ^^^ 1#32).toNat = l.toNat ^^^ 1 := BitVec.toNat_xor l 1#32
+  have hd := nat_xor1_div2 l.toNat
+  exact ⟨hx, by rw [hx]; omega⟩
 
-public theorem xor1_lt {nv : Nat} (l : BitVec 32) (hl : l.toNat < 2 * nv) :
-    (l ^^^ 1#32).toNat < 2 * nv :=
-  (bv32_xor1_lt l hl).2
+public theorem u32_and7fff_self (j : BitVec 32) (hj : j.toNat < 2 ^ 31) :
+    (j &&& 0x7FFFFFFF#32).toNat = j.toNat := by
+  rw [BitVec.toNat_and]
+  change j.toNat &&& (2 ^ 31 - 1) = j.toNat
+  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hj]
 
-public theorem u32_and7fff_lt {n : Nat} (r : BitVec 32)
-    (hr : r = 0xFFFFFFFF#32 ∨ (r &&& 0x7FFFFFFF#32).toNat < n) (hne : r ≠ 0xFFFFFFFF#32) :
-    (r &&& 0x7FFFFFFF#32).toNat < n :=
-  hr.resolve_left hne
-
-public theorem u32_and7fff_or8000 (j : BitVec 32) (hj : j.toNat < 2 ^ 31) :
+private theorem u32_and7fff_or8000 (j : BitVec 32) (hj : j.toNat < 2 ^ 31) :
     ((j ||| 0x80000000#32) &&& 0x7FFFFFFF#32) = j := by
-  rw [BitVec.and_or_distrib_right]
-  have h0 : (0x80000000#32 &&& 0x7FFFFFFF#32) = 0#32 := by decide
-  rw [h0, BitVec.or_zero]
-  apply BitVec.eq_of_toNat_eq; grind
+  rw [BitVec.and_or_distrib_right,
+    show (0x80000000#32 &&& 0x7FFFFFFF#32) = 0#32 from rfl, BitVec.or_zero]
+  exact BitVec.eq_of_toNat_eq (u32_and7fff_self j hj)
 
 public theorem u32_and7fff_or8000_toNat (j : BitVec 32) (hj : j.toNat < 2 ^ 31) :
     ((j ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat = j.toNat :=
   congrArg BitVec.toNat (u32_and7fff_or8000 j hj)
-
-public theorem u32_and7fff_self (j : BitVec 32) (hj : j.toNat < 2 ^ 31) :
-    (j &&& 0x7FFFFFFF#32).toNat = j.toNat := by grind
-
-public theorem m7_mask_lt_16 (idx : BitVec 32) (hi : idx.toNat < 512) :
-    (idx >>> (5 : Nat)).toNat < 16 := by grind
-
-public theorem m7_mask_idx_lo (base idx : BitVec 32)
-    (hb : base.toNat = 1024 ∨ base.toNat = 1040) (hi : idx.toNat < 512) :
-    1024 ≤ (base + (idx >>> (5 : Nat))).toNat ∧
-    (base + (idx >>> (5 : Nat))).toNat < 1056 := by grind
-
-public theorem m7_bit_disjoint (p b : Nat) (hp : p < 16) (hb : b < 16) (hne : b ≠ p) :
-    (1#32 <<< p) &&& (1#32 <<< b) = 0#32 := by
-  have hall : ∀ p' < 16, ∀ b' < 16, b' ≠ p' → (1#32 <<< p') &&& (1#32 <<< b') = 0#32 := by
-    decide
-  exact hall p hp b hb hne
-
-public theorem m7_bit_test_imp (mask p : BitVec 32) (_hp : p.toNat < 16)
-    (h : ((mask >>> p.toNat) &&& 1#32) ≠ 0#32) : (mask &&& (1#32 <<< p.toNat)) ≠ 0#32 := by
-  intro hz; have := congrArg (·.getLsbD p.toNat) hz; apply h; ext i hi; grind
-
-public theorem m7_xor_idx_lt (m : BitVec 8) (k : BitVec 32)
-    (hm : (m.setWidth 32).slt 2#32 = false)
-    (hk : ¬ k.toNat ≤ (2 ^ 32 - 2 % 2 ^ 32 + m.toNat) % 2 ^ 32 / 2) :
-    ((m.setWidth 32 - 2#32) >>> (1 : Nat)).toNat < k.toNat := by
-  have _ := hm; grind
-
-public theorem m7_xor_bit_lt (x : BitVec 32) (hx : x.toNat < 4) :
-    (1#32 <<< (x.toNat % 32)).toNat < 16 := by
-  rcases (by omega : x.toNat = 0 ∨ x.toNat = 1 ∨ x.toNat = 2 ∨ x.toNat = 3) with
-    h | h | h | h <;> simp [h]
 
 /-! ## 2. `ScrFrame` & `LitMarkClear` Helpers -/
 
@@ -108,20 +75,10 @@ public theorem scrFrame_trans {scr0 scr1 scr2 : List (BitVec 32)} {lo hi : Nat}
   ⟨h12.1.trans h01.1, fun i hi_len hor =>
     (h12.2 i (h01.1.symm ▸ hi_len) hor).trans (h01.2 i hi_len hor)⟩
 
-public theorem scrFrame_weaken {scr0 scr1 : List (BitVec 32)} {lo1 hi1 lo2 hi2 : Nat}
-    (hlo : lo2 ≤ lo1) (hhi : hi1 ≤ hi2) (hf : ScrFrame scr0 scr1 lo1 hi1) :
-    ScrFrame scr0 scr1 lo2 hi2 :=
-  ⟨hf.1, fun i hi_len hor => hf.2 i hi_len (by rcases hor with h | h <;> omega)⟩
-
 public theorem scrFrame_set {scr : List (BitVec 32)} {idx lo hi : Nat} {v : BitVec 32}
     (hlo : lo ≤ idx) (hhi : idx < hi) :
     ScrFrame scr (scr.set idx v) lo hi :=
   ⟨List.length_set, fun i _ hor => List.getElem?_set_ne (by omega)⟩
-
-public theorem scrFrame_set_trans {scr0 scr1 : List (BitVec 32)} {idx lo hi : Nat}
-    {v : BitVec 32} (hf : ScrFrame scr0 scr1 lo hi) (hlo : lo ≤ idx) (hhi : idx < hi) :
-    ScrFrame scr0 (scr1.set idx v) lo hi :=
-  scrFrame_trans hf (scrFrame_set hlo hhi)
 
 public theorem lm_set_at {lm : List (BitVec 8)} {l : Nat} {v : BitVec 8} {P : Nat → Prop}
     (hprev : ∀ y < lm.length, lm[y]?.getD 0#8 ≠ 0#8 → P y) (hnew : P l) :
@@ -131,21 +88,6 @@ public theorem lm_set_at {lm : List (BitVec 8)} {l : Nat} {v : BitVec 8} {P : Na
   by_cases hyl : y = l
   · subst hyl; exact hnew
   · rw [List.getElem?_set_ne (Ne.symm hyl)] at hnz; exact hprev y hy hnz
-
-public theorem lm_set2_at {lm : List (BitVec 8)} {x0 x1 : Nat} {v0 v1 : BitVec 8}
-    {P : Nat → Prop}
-    (hprev : ∀ y < lm.length, lm[y]?.getD 0#8 ≠ 0#8 → P y)
-    (hx0 : P x0) (hx1 : P x1) :
-    ∀ y < ((lm.set x0 v0).set x1 v1).length,
-      ((lm.set x0 v0).set x1 v1)[y]?.getD 0#8 ≠ 0#8 → P y := by
-  intro y hy hnz
-  simp only [List.length_set] at hy
-  by_cases hy1 : y = x1
-  · subst hy1; exact hx1
-  · rw [List.getElem?_set_ne (Ne.symm hy1)] at hnz
-    by_cases hy0 : y = x0
-    · subst hy0; exact hx0
-    · rw [List.getElem?_set_ne (Ne.symm hy0)] at hnz; exact hprev y hy hnz
 
 public theorem lm_clear_step {lm : List (BitVec 8)} {l : Nat} {P : Nat → Prop}
     (hlm : l < lm.length)
@@ -157,62 +99,5 @@ public theorem lm_clear_step {lm : List (BitVec 8)} {l : Nat} {P : Nat → Prop}
   · subst hxl; simp [List.getElem?_set_self hlm] at hnz
   · rw [List.getElem?_set_ne (Ne.symm hxl)] at hnz
     exact (hprev x hx hnz).resolve_left hxl
-
-public theorem lm_clear2_step {lm : List (BitVec 8)} {x0 x1 : Nat}
-    (hx0 : x0 < lm.length) (hx1 : x1 < lm.length) {P : Nat → Prop}
-    (hprev : ∀ y < lm.length, lm[y]?.getD 0#8 ≠ 0#8 → y = x0 ∨ y = x1 ∨ P y) :
-    ∀ y < ((lm.set x0 0#8).set x1 0#8).length,
-      ((lm.set x0 0#8).set x1 0#8)[y]?.getD 0#8 ≠ 0#8 → P y := by
-  intro y hy hnz
-  simp only [List.length_set] at hy
-  by_cases hy1 : y = x1
-  · subst y
-    rw [List.getElem?_set_self (by simp [hx1]), Option.getD_some] at hnz
-    exact absurd rfl hnz
-  · rw [List.getElem?_set_ne (Ne.symm hy1)] at hnz
-    by_cases hy0 : y = x0
-    · subst y
-      rw [List.getElem?_set_self hx0, Option.getD_some] at hnz
-      exact absurd rfl hnz
-    · rw [List.getElem?_set_ne (Ne.symm hy0)] at hnz
-      rcases hprev y hy hnz with h | h | h
-      · exact absurd h hy0
-      · exact absurd h hy1
-      · exact h
-
-/-! ## 3. `GateClauseOk` & `GateEntryOk` Helpers -/
-
-public theorem gateClauseOk_sz_lt {ar : List (BitVec 32)} {nv : Nat} {cr : BitVec 32}
-    (hok : GateClauseOk ar nv cr.toNat) :
-    cr.toNat + 2 < ar.length ∧
-    (ar[cr.toNat + 2]'(by have := hok.1; omega)).toNat = (ar[cr.toNat + 2]?.getD 0#32).toNat := by
-  have hlt : cr.toNat + 2 < ar.length := by have := hok.1; omega
-  refine ⟨hlt, ?_⟩
-  rw [List.getElem?_eq_getElem hlt, Option.getD_some]
-
-public theorem gateClauseOk_lit_lt {ar : List (BitVec 32)} {nv : Nat} {cr i : BitVec 32}
-    (hok : GateClauseOk ar nv cr.toNat)
-    (hi : i.toNat < (ar[cr.toNat + 2]?.getD 0#32).toNat) :
-    cr.toNat + 3 + i.toNat < ar.length ∧
-    (ar[cr.toNat + 3 + i.toNat]'(by have := hok.1; omega)).toNat < 2 * nv := by
-  have hlt : cr.toNat + 3 + i.toNat < ar.length := by have := hok.1; omega
-  refine ⟨hlt, ?_⟩
-  have h := hok.2 i.toNat hi
-  rw [List.getElem?_eq_getElem hlt, Option.getD_some] at h
-  exact h
-
-public theorem gateEntryOk_bin {ar : List (BitVec 32)} {nv : Nat} {w : BitVec 32}
-    (hok : GateEntryOk ar nv w) (hbin : (w &&& 0x80000000#32) ≠ 0#32) :
-    (w &&& 0x7FFFFFFF#32).toNat < 2 * nv := by
-  unfold GateEntryOk at hok
-  rw [ite_eq_left hbin] at hok
-  exact hok
-
-public theorem gateEntryOk_clause {ar : List (BitVec 32)} {nv : Nat} {w : BitVec 32}
-    (hok : GateEntryOk ar nv w) (hnb : (w &&& 0x80000000#32) = 0#32) :
-    GateClauseOk ar nv w.toNat := by
-  unfold GateEntryOk at hok
-  rw [ite_eq_right (fun h => h hnb)] at hok
-  exact hok
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates

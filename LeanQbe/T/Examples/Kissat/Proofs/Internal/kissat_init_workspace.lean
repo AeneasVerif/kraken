@@ -41,9 +41,6 @@ private theorem sep_ws_split {A B1 B2 R : Mem 64 → Prop} {m : Mem 64}
 private theorem sep_ws_merge {A B1 B2 R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B2 ⋆ (B1 ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ R) m := sep_ac h
 
-private theorem sep_ws_repack_ext {A B C D R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ (D ⋆ R)) m) : (A ⋆ B ⋆ D ⋆ C ⋆ R) m := sep_ac h
-
 private theorem sep_ws_for_hdr {A H E C R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ H ⋆ E ⋆ C ⋆ R) m) : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m := sep_ac h
 

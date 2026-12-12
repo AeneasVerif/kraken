@@ -424,17 +424,6 @@ private theorem arenaWatchLargePairsOk_tail {refs : List Nat} {ar : List (BitVec
   exact ⟨(List.nodup_cons.mp (by simpa using h1.1)).2,
     fun pr hpr => h1.2 pr (List.mem_cons_of_mem _ hpr)⟩
 
-public theorem splitLargePairsOk_step_bin_skip {cv al : Nat} {oom : BitVec 64}
-    {ar wstk : List (BitVec 32)} {not_lit off q p end_v : Nat} {w0 : BitVec 32}
-    (h : SplitLargePairsOk cv al oom ar wstk not_lit off q p end_v)
-    (hp_lt : p < end_v) (hp0 : wstk[p]? = some w0) (hfl : (w0 &&& pwBinFlag) ≠ 0#32) :
-    SplitLargePairsOk cv al oom ar wstk not_lit off q (p + 1) end_v := by
-  have hrem : arenaWatchLargePairs wstk p (end_v - p) =
-      arenaWatchLargePairs wstk (p + 1) (end_v - (p + 1)) := by
-    rw [show end_v - p = (end_v - (p + 1)) + 1 by omega, arenaWatchLargePairs_succ]
-    simp [hp0, show (w0 &&& 0x80000000#32) ≠ 0#32 from hfl]
-  simpa [SplitLargePairsOk, hrem] using h
-
 public theorem splitLargePairsOk_step_bin_keep {F_cur : List (List Nat)} {cv al wl : Nat}
     {ar wvec wstk : List (BitVec 32)} {not_lit off q p end_v : Nat} {w0 : BitVec 32}
     (hsw : SplitWatchesInv F_cur cv al wl ar wvec wstk not_lit off q p end_v)
@@ -551,23 +540,6 @@ public theorem splitLargePairsOk_step_large_keep {F_cur : List (List Nat)} {cv a
     rw [hrem_step] at hlp
     exact (hlp.2 (w0, cref) (List.mem_append_right _ (List.mem_cons_self ..))).1
   exact splitLargePairsOk_step_large_keep_lit hsw hlp hq_le hp_le hq_lt hp0 hp1 hfl hw0_lt hfl
-
-public theorem splitLargePairsOk_finish_compact {cv al : Nat} {oom : BitVec 64}
-    {ar wvec' wstk wstk' : List (BitVec 32)} {not_lit off q end_v : Nat}
-    (hlp : SplitLargePairsOk cv al oom ar wstk not_lit off q end_v end_v)
-    (hoff' : watchOff wvec' not_lit = off) (hsz' : watchSize wvec' not_lit = q - off)
-    (hout : ∀ idx, idx < q → wstk'[idx]? = wstk[idx]?) :
-    arenaWatchLargePairsOk (arenaClauseRefs ar al) ar oom cv not_lit
-      (arenaWatchLargePairs wstk' (watchOff wvec' not_lit) (watchSize wvec' not_lit)) := by
-  have hrem : arenaWatchLargePairs wstk end_v (end_v - end_v) = [] := by
-    simp [Nat.sub_self, arenaWatchLargePairs]
-  dsimp only [SplitLargePairsOk] at hlp
-  rw [hrem, List.append_nil] at hlp
-  have hcong := Dense.arenaWatchLargePairs_congr_slice (w1 := wstk') (w2 := wstk)
-    (rem := q - off) (p1 := off) (p2 := off) fun j hj => by
-      have hq : off + j < q := by omega
-      exact hout (off + j) hq
-  rw [hoff', hsz', hcong]; exact hlp
 
 public theorem arenaWatchLargePairsOk_update_ar {refs refs' : List Nat} {ar ar' : List (BitVec 32)}
     {oom : BitVec 64} {cv lit : Nat} {ps : List (BitVec 32 × BitVec 32)}

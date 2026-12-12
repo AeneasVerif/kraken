@@ -9,10 +9,13 @@ public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_bve_elim_clause
 public import LeanQbe.T.Examples.Kissat.Src.Gates
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Gates.BasicM8
-import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_match_ternary_clause`
@@ -28,7 +31,8 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+open scoped LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
@@ -36,6 +40,79 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Gates
 open LeanQbe.T.Examples.Kissat.Proofs.Common
+
+/-! ## Pure Arithmetic & Abstract Frame Helpers -/
+
+private theorem bv32_zext64_eq (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+
+private theorem bv64_trunc32_eq {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
+    (BitVec.setWidth 32 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
+
+private theorem bv32_add1_eq {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
+    (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hx
+
+private theorem bv32_off_add_eq (off idx : BitVec 32) (hsum : off.toNat + idx.toNat ≤ 4002) :
+    (off + idx).toNat = off.toNat + idx.toNat := by
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hsum (by decide))]
+
+private theorem mod64_add2_lt (w ac : BitVec 32)
+    (hc : (w.toNat + (2#64).toNat) % 2 ^ 64 < ac.toNat % 2 ^ 64) :
+    w.toNat + 2 < ac.toNat := by
+  have hw := w.isLt; have hac := ac.isLt
+  change (w.toNat + 2) % 2 ^ 64 < ac.toNat % 2 ^ 64 at hc
+  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc
+  exact hc
+
+private theorem mod64_add3_le (w sz ac : BitVec 32)
+    (hc : (w.toNat + (3#64).toNat + sz.toNat) % 2 ^ 64 ≤ ac.toNat % 2 ^ 64) :
+    w.toNat + 3 + sz.toNat ≤ ac.toNat := by
+  have hw := w.isLt; have hsz := sz.isLt; have hac := ac.isLt
+  change (w.toNat + 3 + sz.toNat) % 2 ^ 64 ≤ ac.toNat % 2 ^ 64 at hc
+  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc
+  exact hc
+
+private theorem mod64_not_mul2_le (cv ld : BitVec 32)
+    (hc : ¬ ((2#64).toNat * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64) :
+    ld.toNat < 2 * cv.toNat := by
+  have hcv := cv.isLt; have hld := ld.isLt
+  change ¬ (2 * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64 at hc
+  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
+    Nat.mod_eq_of_lt (by omega)] at hc
+  exact Nat.lt_of_not_le hc
+
+private theorem zext32_add3_add_toNat (w k : BitVec 32) :
+    (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat = w.toNat + 3 + k.toNat := by
+  have hw := w.isLt; have hk := k.isLt
+  rw [BitVec.toNat_add, BitVec.toNat_add, bv32_zext64_eq, bv32_zext64_eq]
+  have h1 : (w.toNat + (3#64).toNat) % 2 ^ 64 = w.toNat + 3 := by
+    change (w.toNat + 3) % 2 ^ 64 = w.toNat + 3; exact Nat.mod_eq_of_lt (by omega)
+  rw [h1]; exact Nat.mod_eq_of_lt (by omega)
+
+private theorem mt_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by framecalc
+
+private theorem mt_perm_scan {Sc Ar Vl B : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Sc ⋆ (Ar ⋆ (Vl ⋆ B))) m) : (Ar ⋆ (Vl ⋆ (Sc ⋆ B))) m := by framecalc
+
+private theorem mt_box_in {Hd Ar Vl Sc Rest R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Hd ⋆ (Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R) m) :
+    (Sc ⋆ (Ar ⋆ (Vl ⋆ (Hd ⋆ Rest ⋆ R)))) m := by framecalc
+
+private theorem mt_box_out {Hd Ar Vl Sc Rest R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Sc ⋆ (Ar ⋆ (Vl ⋆ (Hd ⋆ Rest ⋆ R)))) m) :
+    (Hd ⋆ (Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R) m := by framecalc
+
+private theorem mt_hdr_front {Hd Ar Vl Sc Rest R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Hd ⋆ (Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R) m) :
+    (Hd ⋆ ((Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R)) m := by framecalc
+
+private theorem mt_hdr_unfront {Hd Ar Vl Sc Rest R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Hd ⋆ ((Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R)) m) :
+    (Hd ⋆ (Ar ⋆ Vl ⋆ Sc ⋆ Rest) ⋆ R) m := by framecalc
 
 private def matchRestArrs : List ArrayFieldTag :=
   [.flags, .watch_vec, .watch_stk, .q_stamp, .score, .work_stk1, .sim_sig]
@@ -62,7 +139,10 @@ private theorem scrFrame_4132_4134_trans_elim {scr0 scr1 scr2 : List (BitVec 32)
     ScrFrame scr0 scr2 4132 4134 := by
   refine ⟨hlen2.trans h01.1, fun k hk hor => ?_⟩
   have hk1 : k < scr1.length := h01.1 ▸ hk
-  have hne : k ≠ 4133 := by omega
+  have hne : k ≠ 4133 := by
+    rcases hor with hlt | hge
+    · exact Nat.ne_of_lt (Nat.lt_trans hlt (by decide : 4132 < 4133))
+    · exact Nat.ne_of_gt (Nat.lt_of_lt_of_le (by decide : 4133 < 4134) hge)
   exact (h12 k hk1 hne).trans (h01.2 k hk hor)
 
 private theorem gatesBveHdrRel_fields {h h' : FullHdr} (hr : GatesBveHdrRel h h') :
@@ -70,138 +150,399 @@ private theorem gatesBveHdrRel_fields {h h' : FullHdr} (hr : GatesBveHdrRel h h'
     h'.arena_cap = h.arena_cap ∧ h'.scratch_cap = h.scratch_cap ∧
     h'.wlen = h.wlen ∧
     h'.arena = h.arena ∧ h'.values = h.values ∧ h'.scratch_buf = h.scratch_buf := by
-  rcases hr with ⟨ag, ni, nr, rfl⟩
-  rcases h with ⟨d, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17,
-    a18, a19, a20, a21, a22, a23, a24, a25, a26, a27, a28, a29, a30, a31, a32, a33, a34, a35,
-    a36, a37, a38, a39, a40, a41, a42, a43, a44, a45, a46, a47, a48, a49, a50, a51, a52, a53,
-    a54, a55, a56, a57, a58⟩
-  cases d
+  rcases hr with ⟨_, _, _, rfl⟩
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private structure MatchLoopInv (h : FullHdr) (hp : BitVec 64) (opp_off opp_n : BitVec 32)
+private def MatchTailBox (hp : BitVec 64) (hj : FullHdr) (vsj : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hj.At hp) ⋆ ArrSet hj matchRestArrs vsj ⋆ R
+
+private def MatchLoopInv (h : FullHdr) (hp : BitVec 64) (opp_off opp_n : BitVec 32)
     (vs : ArrVals) (R : Mem 64 → Prop) (j : BitVec 32)
-    (hj : FullHdr) (vsj : ArrVals) (mj : Mem 64) : Prop where
-  j_le : j.toNat ≤ opp_n.toNat
-  hdr_rel : GatesBveHdrRel h hj
-  lens : ArrLensOk hj bveElimClauseArrs vsj
-  vals_eq : vsj.values = vs.values
-  wv_eq : vsj.watch_vec = vs.watch_vec
-  ws_eq : vsj.watch_stk = vs.watch_stk
-  qs_eq : vsj.q_stamp = vs.q_stamp
-  sc_eq : vsj.score = vs.score
-  fl_rel : BveFlagsRel vs.values vs.flags vsj.flags
-  garb : GateClausesMarkedGarb (ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat)
-    vs.arena vsj.arena
-  scr_fr : ScrFrame vs.scratch_buf vsj.scratch_buf 4132 4134
-  hidx_le : (vsj.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat
-  mem_ok : (Eq (hj.At hp) ⋆ array (t := i32) hj.arena vsj.arena ⋆
-    array (t := i8) hj.values vs.values ⋆ array (t := i32) hj.scratch_buf vsj.scratch_buf ⋆
-    ArrSet hj matchRestArrs vsj ⋆ R) mj
+    (hj : FullHdr) (vsj : ArrVals) (mj : Mem 64) : Prop :=
+  j.toNat ≤ opp_n.toNat ∧
+  GatesBveHdrRel h hj ∧
+  ArrLensOk hj bveElimClauseArrs vsj ∧
+  vsj.values = vs.values ∧
+  vsj.watch_vec = vs.watch_vec ∧
+  vsj.watch_stk = vs.watch_stk ∧
+  vsj.q_stamp = vs.q_stamp ∧
+  vsj.score = vs.score ∧
+  BveFlagsRel vs.values vs.flags vsj.flags ∧
+  GateClausesMarkedGarb (ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat)
+    vs.arena vsj.arena ∧
+  ScrFrame vs.scratch_buf vsj.scratch_buf 4132 4134 ∧
+  (vsj.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat ∧
+  (array (t := i32) hj.scratch_buf vsj.scratch_buf ⋆
+    (array (t := i32) hj.arena vsj.arena ⋆
+      (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) mj
 
-private def matchClauseExpr (hp pAr pVals : BitVec 64) (w oppLit x y j sz cv : BitVec 32)
-    (kNext : Cont []) : Expr Val Cont [i32] :=
-  Expr.group (sig := [[.bool, .bool, .bool, .bool, i32]]) (fun _Js =>
-    Blocks.cons (fun p =>
-      Expr.group (sig := [[]]) (fun _Js2 =>
-        Blocks.cons (fun _ =>
-          Expr.jnz (Arg.var p.fst)
-            (Expr.group (sig := [[]]) (fun _Js3 =>
-              Blocks.cons (fun _ =>
-                Expr.let_ ⟨OpCode.or i32, (Arg.var j, Arg.imm 2147483648, ())⟩ fun p_r =>
-                Expr.ret (Arg.var p_r.fst, ())) Blocks.nil) fun Js3 =>
-              Expr.jnz (Arg.var p.snd.snd.fst)
-                (Expr.jnz (Arg.var p.snd.snd.snd.fst) (Expr.ret (Arg.var j, ()))
-                  (Expr.jump Js3.1 ()))
-                (Expr.jump Js3.1 ()))
-            (Expr.jump kNext ())) Blocks.nil) fun Js2 =>
-        Expr.jnz (Arg.var p.snd.fst)
-          (Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_bve_elim_clause"
-            (Arg.var hp, Arg.var w, Arg.imm 4294967295, ()) fun _ => Expr.jump Js2.1 ())
-          (Expr.jump Js2.1 ())) Blocks.nil) fun Js =>
-    Expr.group (sig := [[.bool, .bool, .bool, .bool, i32]]) (fun Js_1 =>
-      Blocks.cons (fun p =>
-        Expr.let_ ⟨OpCode.ult i32, (Arg.var p.snd.snd.snd.snd.fst, Arg.var sz, ())⟩ fun p_3 =>
-        Expr.jnz (Arg.var p_3.fst)
-          (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var w, ())⟩ fun p_4 =>
-           Expr.let_ ⟨OpCode.add i64, (Arg.var p_4.fst, Arg.imm 3, ())⟩ fun p_5 =>
-           Expr.let_ ⟨OpCode.zext 32 64, (Arg.var p.snd.snd.snd.snd.fst, ())⟩ fun p_6 =>
-           Expr.let_ ⟨OpCode.add i64, (Arg.var p_5.fst, Arg.var p_6.fst, ())⟩ fun p_7 =>
-           Expr.let_ ⟨OpCode.mul i64, (Arg.var p_7.fst, Arg.imm 4, ())⟩ fun p_8 =>
-           Expr.let_ ⟨OpCode.add i64, (Arg.var pAr, Arg.var p_8.fst, ())⟩ fun p_9 =>
-           Expr.load i32 (Arg.var p_9.fst) fun ld =>
-           Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_10 =>
-           Expr.let_ ⟨OpCode.zext 32 64, (Arg.var cv, ())⟩ fun p_11 =>
-           Expr.let_ ⟨OpCode.mul i64, (Arg.imm 2, Arg.var p_11.fst, ())⟩ fun p_12 =>
-           Expr.let_ ⟨OpCode.uge i64, (Arg.var p_10.fst, Arg.var p_12.fst, ())⟩ fun p_13 =>
-           Expr.jnz (Arg.var p_13.fst)
-             (Expr.jump Js.1 (Arg.imm false, Arg.imm false, Arg.var p.snd.snd.fst,
-               Arg.var p.snd.snd.snd.fst, Arg.var p.snd.snd.snd.snd.fst, ()))
-             (Expr.let_ ⟨OpCode.zext 32 64, (Arg.var ld, ())⟩ fun p_14 =>
-              Expr.let_ ⟨OpCode.add i64, (Arg.var pVals, Arg.var p_14.fst, ())⟩ fun p_15 =>
-              Expr.load i8 (Arg.var p_15.fst) fun ld_1 =>
-              Expr.group (sig := [[.bool, .bool, .bool, .bool]]) (fun _Js_u =>
-                Blocks.cons (fun p_16 =>
-                  Expr.let_ ⟨OpCode.add i32, (Arg.var p.snd.snd.snd.snd.fst, Arg.imm 1, ())⟩
-                    fun p_k1 =>
-                  Expr.jump Js_1.1 (Arg.var p_16.fst, Arg.var p_16.snd.fst,
-                    Arg.var p_16.snd.snd.fst, Arg.var p_16.snd.snd.snd.fst, Arg.var p_k1.fst,
-                    ())) Blocks.nil) fun Js_u =>
-                Expr.let_ ⟨OpCode.trunc 32 8, (Arg.imm 0, ())⟩ fun p_z =>
-                Expr.let_ ⟨OpCode.sext 8 32, (Arg.var ld_1, ())⟩ fun p_s1 =>
-                Expr.let_ ⟨OpCode.sext 8 32, (Arg.var p_z.fst, ())⟩ fun p_s0 =>
-                Expr.let_ ⟨OpCode.sgt i32, (Arg.var p_s1.fst, Arg.var p_s0.fst, ())⟩ fun p_gt =>
-                Expr.jnz (Arg.var p_gt.fst)
-                  (Expr.jump Js_u.1 (Arg.imm false, Arg.imm true, Arg.var p.snd.snd.fst,
-                    Arg.var p.snd.snd.snd.fst, ()))
-                  (Expr.group (sig := [[.bool, .bool, .bool]]) (fun _Js_v =>
-                    Blocks.cons (fun pv =>
-                      Expr.jump Js_u.1 (Arg.var pv.fst, Arg.var p.snd.fst, Arg.var pv.snd.fst,
-                        Arg.var pv.snd.snd.fst, ())) Blocks.nil) fun Js_v =>
-                    Expr.jnz (Arg.var p.fst)
-                      (Expr.let_ ⟨OpCode.trunc 32 8, (Arg.imm 0, ())⟩ fun p_z2 =>
-                       Expr.let_ ⟨OpCode.sext 8 32, (Arg.var ld_1, ())⟩ fun p_v1 =>
-                       Expr.let_ ⟨OpCode.sext 8 32, (Arg.var p_z2.fst, ())⟩ fun p_v0 =>
-                       Expr.let_ ⟨OpCode.eq i32, (Arg.var p_v1.fst, Arg.var p_v0.fst, ())⟩
-                         fun p_eq =>
-                       Expr.jnz (Arg.var p_eq.fst)
-                         (Expr.let_ ⟨OpCode.ne i32, (Arg.var ld, Arg.var oppLit, ())⟩ fun p_ne =>
-                          Expr.jnz (Arg.var p_ne.fst)
-                            (Expr.group (sig := [[.bool, .bool, .bool]]) (fun _Js_w =>
-                              Blocks.cons (fun pw =>
-                                Expr.jump Js_v.1 (Arg.var pw.fst, Arg.var pw.snd.fst,
-                                  Arg.var pw.snd.snd.fst, ())) Blocks.nil) fun Js_w =>
-                              Expr.let_ ⟨OpCode.eq i32, (Arg.var ld, Arg.var x, ())⟩ fun p_ex =>
-                              Expr.jnz (Arg.var p_ex.fst)
-                                (Expr.jump Js_w.1 (Arg.var p.fst, Arg.imm true,
-                                  Arg.var p.snd.snd.snd.fst, ()))
-                                (Expr.group (sig := [[.bool, .bool]]) (fun _Js_y =>
-                                  Blocks.cons (fun py =>
-                                    Expr.jump Js_w.1 (Arg.var py.fst, Arg.var p.snd.snd.fst,
-                                      Arg.var py.snd.fst, ())) Blocks.nil) fun Js_y =>
-                                  Expr.let_ ⟨OpCode.eq i32, (Arg.var ld, Arg.var y, ())⟩ fun p_ey =>
-                                  Expr.jnz (Arg.var p_ey.fst)
-                                    (Expr.jump Js_y.1 (Arg.var p.fst, Arg.imm true, ()))
-                                    (Expr.jump Js_y.1 (Arg.imm false, Arg.var p.snd.snd.snd.fst,
-                                      ()))))
-                            (Expr.jump Js_v.1 (Arg.var p.fst, Arg.var p.snd.snd.fst,
-                              Arg.var p.snd.snd.snd.fst, ())))
-                         (Expr.jump Js_v.1 (Arg.var p.fst, Arg.var p.snd.snd.fst,
-                           Arg.var p.snd.snd.snd.fst, ())))
-                      (Expr.jump Js_v.1 (Arg.var p.fst, Arg.var p.snd.snd.fst,
-                        Arg.var p.snd.snd.snd.fst, ())))))
-          (Expr.jump Js.1 (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
-            Arg.var p.snd.snd.snd.fst, Arg.var p.snd.snd.snd.snd.fst, ()))) Blocks.nil)
-    fun Js_1 => Expr.jump Js_1.1 (Arg.imm true, Arg.imm false, Arg.imm false, Arg.imm false,
-      Arg.imm 0, ())
+private theorem matchLoopInv_unbox {hj : FullHdr} {hp : BitVec 64} {vs vsj : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} (hv : vsj.values = vs.values)
+    (hm : (array (t := i32) hj.scratch_buf vsj.scratch_buf ⋆
+      (array (t := i32) hj.arena vsj.arena ⋆
+        (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) m) :
+    (Eq (hj.At hp) ⋆ ArrSet hj bveElimClauseArrs vsj ⋆ R) m := by
+  rw [arrSet_bveElim_split, hv]
+  exact mt_box_out hm
 
-private theorem match_clause_wp (Γ : Env)
+private theorem matchLoopInv_box {hj : FullHdr} {hp : BitVec 64} {vs vsj : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64} (hv : vsj.values = vs.values)
+    (hm : (Eq (hj.At hp) ⋆ ArrSet hj bveElimClauseArrs vsj ⋆ R) m) :
+    (array (t := i32) hj.scratch_buf vsj.scratch_buf ⋆
+      (array (t := i32) hj.arena vsj.arena ⋆
+        (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) m := by
+  rw [arrSet_bveElim_split, hv] at hm
+  exact mt_box_in hm
+
+/-! ## Subexpression Slices -/
+
+private c0_subexpr_slice! mtLoadHdr from kissat_match_ternary_clause_body at []
+  cut [kOuter at [to_group]]
+private c0_subexpr mtOuter from kissat_match_ternary_clause_body at [to_group]
+private c0_subexpr! mtOuterLoop from mtOuter at [body 0]
+private c0_subexpr_slice! mtOuterHead from mtOuterLoop at []
+  cut [kIn at [to_jnz, jnzT], kOut at [to_jnz, jnzF]]
+private c0_subexpr mtOuterIn from mtOuterLoop at [to_jnz, jnzT]
+private c0_subexpr_slice! mtIncLoadW from mtOuterIn at []
+  cut [kDispW at [to_group]]
+private c0_subexpr mtDispW from mtOuterIn at [to_group]
+private c0_subexpr mtBinBranch from mtDispW at [entry, to_jnz, jnzT]
+private c0_subexpr mtNonBinOuter from mtDispW at [entry, to_jnz, jnzF]
+private c0_subexpr_slice! mtCheckAr from mtNonBinOuter at []
+  cut [kClause at [entry, to_jnz, jnzT, to_jnz, jnzT, to_group, entry, to_jnz, jnzT]]
+private c0_subexpr mtClause from mtNonBinOuter
+  at [entry, to_jnz, jnzT, to_jnz, jnzT, to_group, entry, to_jnz, jnzT]
+private c0_subexpr mtAfterScan from mtClause at [body 0]
+private c0_subexpr mtPostElim from mtAfterScan at [body 0]
+private c0_subexpr mtScan from mtClause at [entry]
+private c0_subexpr! mtScanBody from mtScan at [body 0]
+private c0_subexpr_slice! mtScanHead from mtScanBody at []
+  cut [kIn at [to_jnz, jnzT], kOut at [to_jnz, jnzF]]
+private c0_subexpr mtScanIn from mtScanBody at [to_jnz, jnzT]
+private c0_subexpr_slice! mtScanLoadLit from mtScanIn at []
+  cut [kVal at [to_jnz, jnzF]]
+private c0_subexpr mtScanVal from mtScanIn at [to_jnz, jnzF]
+private c0_subexpr_slice! mtScanLoadVal from mtScanVal at []
+  cut [kUpd at [to_group]]
+private c0_subexpr mtScanUpd from mtScanVal at [to_group]
+
+/-! ## Pure 0/2-Atom Building-Block Lemmas (Zero `FullHdr`!) -/
+
+private theorem mtLoadHdr_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {hp : BitVec 64} {h : FullHdr} {R_hdr : Mem 64 → Prop}
+    {kOuter : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 32 → BitVec 32 →
+      Expr Val Cont [i32]}
+    (hm : (Eq (h.At hp) ⋆ R_hdr) m)
+    (hk : wp Γ Q X (kOuter h.arena h.scratch_buf h.values
+      (BitVec.setWidth 32 h.arena_cap) (BitVec.setWidth 32 h.cur_vars)) m) :
+    wp Γ Q X (mtLoadHdr hp kOuter) m := by
+  unfold mtLoadHdr
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hk
+
+private theorem mtOuterHead_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {n idx : BitVec 32} {kIn kOut : Expr Val Cont [i32]}
+    (hIn : idx.toNat < n.toNat → wp Γ Q X kIn m)
+    (hOut : n.toNat ≤ idx.toNat → wp Γ Q X kOut m) :
+    wp Γ Q X (mtOuterHead n idx kIn kOut) m := by
+  unfold mtOuterHead
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hIn (by assumption)
+    · ftactic => exact hOut (Nat.le_of_not_lt (by assumption))
+
+private theorem mtIncLoadW_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {pScr : BitVec 64} {opp_off j : BitVec 32} {scr : List (BitVec 32)} {R_scr : Mem 64 → Prop}
+    {kDispW : BitVec 32 → Expr Val Cont [i32]}
+    (h4132 : 4132 < scr.length) (hsum : opp_off.toNat + j.toNat ≤ 4002)
+    (hm : (array (t := i32) pScr scr ⋆ R_scr) m)
+    (hk : ∀ (m_s : Mem 64),
+      let scr_s := scr.set 4132 (scr[4132]'h4132 + 1#32)
+      ∀ (hoj_s : opp_off.toNat + j.toNat < scr_s.length),
+      (array (t := i32) pScr scr_s ⋆ R_scr) m_s →
+      wp Γ Q X (kDispW (scr_s[opp_off.toNat + j.toNat]'hoj_s)) m_s) :
+    wp Γ Q X (mtIncLoadW opp_off pScr j kDispW) m := by
+  have hadd := bv32_off_add_eq opp_off j hsum
+  have hoj_lt : opp_off.toNat + j.toNat < scr.length :=
+    Nat.lt_trans (Nat.lt_of_le_of_lt hsum (by decide : 4002 < 4132)) h4132
+  have hz : (BitVec.setWidth 64 (opp_off + j)).toNat = opp_off.toNat + j.toNat := by
+    rw [bv32_zext64_eq, hadd]
+  have _ := h4132; have _ := hoj_lt
+  unfold mtIncLoadW
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i m_s pk_s hpk_s _ hm_s
+        have hlen_s : pk_s.length = scr.length := by rw [hpk_s, List.length_set]
+        have hz_s : (BitVec.setWidth 64 (opp_off + j)).toNat < pk_s.length :=
+          hz.symm ▸ (hlen_s.symm ▸ hoj_lt)
+        have _ := hz_s
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              subst pk_s
+              have hoj_s :
+                  opp_off.toNat + j.toNat < (scr.set 4132 (scr[4132]'h4132 + 1#32)).length :=
+                List.length_set.symm ▸ hoj_lt
+              have hsp := hk m_s hoj_s hm_s
+              try rw [getElem_congr hadd _ hoj_s]
+              try rw [getElem_congr
+                (Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hsum (by decide))) _ hoj_s]
+              exact hsp
+
+private theorem mtBinBranch_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {x y j w : BitVec 32} {kSkip : Cont []}
+    (hHit : Q (j ||| 0x80000000#32, ()) m)
+    (hSkip : kSkip () m) :
+    wp Γ Q X (mtBinBranch x y j w (kSkip, ())) m := by
+  unfold mtBinBranch
+  refine wp_join0 (fun m' => m' = m)
+    (fun _ m' hm' => by
+      subst m'; rw [Blocks.get_here]
+      sym => fsteps_nogrp) ?_
+  intro Jb _
+  sym =>
+    fsteps_nogrp <;> ftactic => exact rfl
+
+private theorem mtCheckAr_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {pAr : BitVec 64} {ac w : BitVec 32} {ar : List (BitVec 32)}
+    {R_ar P_skip : Mem 64 → Prop} {kSkip : Cont []}
+    {kClause : BitVec 32 → Tup Cont [[]] → Expr Val Cont [i32]}
+    (har_len : ar.length = ac.toNat)
+    (hm : (array (t := i32) pAr ar ⋆ R_ar) m)
+    (hP_m : P_skip m)
+    (hSkip : ∀ m', P_skip m' → kSkip () m')
+    (hkClause : ∀ (sz : BitVec 32) (kSkip2 : Cont []) (hw2_lt : w.toNat + 2 < ar.length),
+      sz = ar[w.toNat + 2]'hw2_lt →
+      w.toNat + 3 + sz.toNat ≤ ar.length →
+      (∀ m', P_skip m' → kSkip2 () m') →
+      wp Γ Q X (kClause sz (kSkip2, ())) m) :
+    wp Γ Q X (mtCheckAr pAr ac w (kSkip, ()) kClause) m := by
+  unfold mtCheckAr
+  refine wp_join0 P_skip
+    (fun _ m' hm' => by rw [Blocks.get_here, wp_jump]; exact hSkip m' hm') ?_
+  intro J1 hJ1
+  sym =>
+    fstep; fstep; fstep; fstep; fstep
+    · ftactic =>
+        have hw2_lt : w.toNat + 2 < ar.length :=
+          har_len.symm ▸ mod64_add2_lt w ac (by assumption)
+        have hw_lt : w.toNat < ar.length :=
+          Nat.lt_trans (Nat.lt_add_of_pos_right (by decide : 0 < 2)) hw2_lt
+        have _ := hw_lt; have _ := hw2_lt
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              refine wp_join0 P_skip
+                (fun _ m' hm' => by rw [Blocks.get_here, wp_jump]; exact hJ1 m' hm') ?_
+              intro J2 hJ2
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    have hw_sz : w.toNat + 3 + (ar[w.toNat + 2]'hw2_lt).toNat ≤ ar.length :=
+                      har_len.symm ▸ mod64_add3_le w (ar[w.toNat + 2]'hw2_lt) ac (by assumption)
+                    exact hkClause _ J2 hw2_lt rfl hw_sz hJ2
+    · ftactic => rw [wp_jump]; exact hJ1 m hP_m
+
+private theorem mtScanHead_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {sz k : BitVec 32} {kIn kOut : Expr Val Cont [i32]}
+    (hIn : k.toNat < sz.toNat → wp Γ Q X kIn m)
+    (hOut : sz.toNat ≤ k.toNat → wp Γ Q X kOut m) :
+    wp Γ Q X (mtScanHead sz k kIn kOut) m := by
+  unfold mtScanHead
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hIn (by assumption)
+    · ftactic => exact hOut (Nat.le_of_not_lt (by assumption))
+
+private theorem mtScanLoadLit_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {pAr : BitVec 64} {cv w : BitVec 32} {sx sy : Bool} {k : BitVec 32}
+    {ar : List (BitVec 32)} {R_ar : Mem 64 → Prop}
+    {kOut : Cont [.bool, .bool, .bool, .bool, i32]}
+    {kVal : BitVec 32 → Expr Val Cont [i32]}
+    (hw3k : w.toNat + 3 + k.toNat < ar.length)
+    (hm : (array (t := i32) pAr ar ⋆ R_ar) m)
+    (hAbort : kOut (false, false, sx, sy, k, ()) m)
+    (hkVal : (ar[w.toNat + 3 + k.toNat]'hw3k).toNat < 2 * cv.toNat →
+      wp Γ Q X (kVal (ar[w.toNat + 3 + k.toNat]'hw3k)) m) :
+    wp Γ Q X (mtScanLoadLit pAr cv w (kOut, ()) sx sy k kVal) m := by
+  have hz3k : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat =
+      w.toNat + 3 + k.toNat := zext32_add3_add_toNat w k
+  have hz_bd : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat < ar.length :=
+    hz3k.symm ▸ hw3k
+  have hwk3_eq : w.toNat + k.toNat + 3 = w.toNat + 3 + k.toNat :=
+    Nat.add_right_comm w.toNat k.toNat 3
+  have hwk3_bd : w.toNat + k.toNat + 3 < ar.length := hwk3_eq.symm ▸ hw3k
+  have _ := hz_bd; have _ := hwk3_bd
+  unfold mtScanLoadLit
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hget : ar[w.toNat + k.toNat + 3]'hwk3_bd = ar[w.toNat + 3 + k.toNat]'hw3k :=
+          getElem_congr hwk3_eq hwk3_bd hw3k
+        have hlt : (ar[w.toNat + 3 + k.toNat]'hw3k).toNat < 2 * cv.toNat := by
+          rw [← hget]
+          exact mod64_not_mul2_le cv (ar[w.toNat + k.toNat + 3]'hwk3_bd) (by assumption)
+        rw [hget]
+        exact hkVal hlt
+
+private theorem mtScanLoadVal_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {pVals : BitVec 64} {ld : BitVec 32} {vals : List (BitVec 8)} {R_v : Mem 64 → Prop}
+    {kUpd : BitVec 8 → Expr Val Cont [i32]}
+    (hld : ld.toNat < vals.length)
+    (hm : (array (t := i8) pVals vals ⋆ R_v) m)
+    (hkUpd : wp Γ Q X (kUpd (vals[ld.toNat]'hld)) m) :
+    wp Γ Q X (mtScanLoadVal pVals ld kUpd) m := by
+  have hz : (BitVec.setWidth 64 ld).toNat < vals.length := by
+    rw [bv32_zext64_eq]; exact hld
+  have _ := hz; have _ := hld
+  unfold mtScanLoadVal
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hkUpd
+
+private theorem mtScanUpd_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {opp_lit x y : BitVec 32} {ok sat sx sy : Bool} {k ld : BitVec 32} {ld_1 : BitVec 8}
+    {kLoop : Cont [.bool, .bool, .bool, .bool, i32]}
+    (hLoop : ∀ ok' sat' sx' sy' : Bool,
+      kLoop (ok', sat', sx', sy', k + 1#32, ()) m) :
+    wp Γ Q X (mtScanUpd opp_lit x y (kLoop, ()) ok sat sx sy k ld ld_1) m := by
+  unfold mtScanUpd
+  refine wp_join_state_pure (ts := [.bool, .bool, .bool, .bool])
+    (α := Bool × Bool × Bool × Bool)
+    (fun p => (p.1, p.2.1, p.2.2.1, p.2.2.2, ())) (fun _ => True)
+    (fun _ p _ => by
+      rw [Blocks.get_here]
+      sym => fsteps_nogrp) ?_
+  intro Ju hJu
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hJu (_, _, _, _) trivial
+    · ftactic =>
+        refine wp_join_state_pure (ts := [.bool, .bool, .bool])
+          (α := Bool × Bool × Bool)
+          (fun p => (p.1, p.2.1, p.2.2, ())) (fun _ => True)
+          (fun _ p _ => by
+            rw [Blocks.get_here, wp_jump]; exact hJu (p.1, sat, p.2.1, p.2.2) trivial) ?_
+        intro Jv hJv
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              refine wp_join_state_pure (ts := [.bool, .bool, .bool])
+                (α := Bool × Bool × Bool)
+                (fun p => (p.1, p.2.1, p.2.2, ())) (fun _ => True)
+                (fun _ p _ => by
+                  rw [Blocks.get_here, wp_jump]; exact hJv (p.1, p.2.1, p.2.2) trivial) ?_
+              intro Jw hJw
+              sym =>
+                fsteps_nogrp
+                · ftactic => exact hJw (_, _, _) trivial
+                · ftactic =>
+                    refine wp_join_state_pure (ts := [.bool, .bool])
+                      (α := Bool × Bool)
+                      (fun p => (p.1, p.2, ())) (fun _ => True)
+                      (fun _ p _ => by
+                        rw [Blocks.get_here, wp_jump]; exact hJw (p.1, sx, p.2) trivial) ?_
+                    intro Jy hJy
+                    sym => fsteps_nogrp <;> ftactic => exact hJy (_, _) trivial
+          · ftactic => exact hJv (_, _, _) trivial
+          · ftactic => exact hJv (_, _, _) trivial
+          · ftactic => exact hJv (_, _, _) trivial
+
+private abbrev MtScanSt : Type := Bool × Bool × Bool × Bool × BitVec 32
+
+private theorem mtScan_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {pAr pVals : BitVec 64} {opp_lit x y cv w sz : BitVec 32}
+    {ar : List (BitVec 32)} {vals : List (BitVec 8)} {R_scan : Mem 64 → Prop}
+    {kDone : Cont [.bool, .bool, .bool, .bool, i32]}
+    (hw_sz : w.toNat + 3 + sz.toNat ≤ ar.length)
+    (hcv_vals : 2 * cv.toNat ≤ vals.length)
+    (hm : (array (t := i32) pAr ar ⋆ (array (t := i8) pVals vals ⋆ R_scan)) m)
+    (hDone : ∀ (ok_f sat_f sx_f sy_f : Bool) (k_f : BitVec 32),
+      (sat_f = true → ∀ k' < sz.toNat,
+        (ar[w.toNat + 3 + k']?.getD 0#32).toNat < 2 * cv.toNat) →
+      kDone (ok_f, sat_f, sx_f, sy_f, k_f, ()) m) :
+    wp Γ Q X (mtScan opp_lit x y pAr pVals cv w sz (kDone, ())) m := by
+  unfold mtScan
+  refine wp_while_state_pure (ts := [.bool, .bool, .bool, .bool, i32]) (α := MtScanSt)
+    (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2, ()))
+    (fun st => sz.toNat - st.2.2.2.2.toNat)
+    (fun st =>
+      st.2.2.2.2.toNat ≤ sz.toNat ∧
+      ∀ k' < st.2.2.2.2.toNat, (ar[w.toNat + 3 + k']?.getD 0#32).toNat < 2 * cv.toNat)
+    ?_ ?_
+  · intro L hL
+    exact hL (true, false, false, false, 0#32)
+      ⟨Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _)⟩
+  · intro L st ⟨hk_le, hok_lits⟩ hRec
+    let ok_k := st.1; let sat_k := st.2.1
+    let sx_k := st.2.2.1; let sy_k := st.2.2.2.1; let k := st.2.2.2.2
+    fsplit_wp (mtScanHead_wp
+      (kIn := mtScanIn opp_lit x y pAr pVals cv w (kDone, ()) (L, ()) ok_k sat_k sx_k sy_k k)
+      (kOut := Expr.jump kDone
+        (Arg.var ok_k, Arg.var sat_k, Arg.var sx_k, Arg.var sy_k, Arg.var k, ()))
+      ?_ ?_)
+    · intro hk_lt
+      have hw3k : w.toNat + 3 + k.toNat < ar.length :=
+        Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hw_sz
+      have hk1 : (k + 1#32).toNat = k.toNat + 1 :=
+        bv32_add1_eq (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hk_lt) sz.isLt)
+      refine mtScanLoadLit_wp
+        (kVal := mtScanVal opp_lit x y pVals (L, ()) ok_k sat_k sx_k sy_k k)
+        hw3k hm (hDone false false sx_k sy_k k fun h => Bool.noConfusion h) ?_
+      intro hld_cv
+      have hld_vals : (ar[w.toNat + 3 + k.toNat]'hw3k).toNat < vals.length :=
+        Nat.lt_of_lt_of_le hld_cv hcv_vals
+      refine mtScanLoadVal_wp
+        (kUpd := mtScanUpd opp_lit x y (L, ()) ok_k sat_k sx_k sy_k k
+          (ar[w.toNat + 3 + k.toNat]'hw3k))
+        hld_vals (mt_perm2 hm) ?_
+      refine mtScanUpd_wp fun ok' sat' sx' sy' =>
+        hRec (ok', sat', sx', sy', k + 1#32)
+          (by dsimp only; rw [hk1]; exact Nat.sub_lt_sub_left hk_lt (Nat.lt_succ_self _))
+          ⟨by dsimp only; rw [hk1]; exact Nat.succ_le_of_lt hk_lt,
+            fun k' hk' => by
+              dsimp only at hk'; rw [hk1] at hk'
+              rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hk') with hlt | rfl
+              · exact hok_lits k' hlt
+              · rw [List.getElem?_eq_getElem hw3k, Option.getD_some]; exact hld_cv⟩
+    · intro hk_ge
+      have hk_eq : k.toNat = sz.toNat := Nat.le_antisymm hk_le hk_ge
+      exact hDone ok_k sat_k sx_k sy_k k fun _ k' hk' => hok_lits k' (hk_eq.symm ▸ hk')
+
+private theorem mtPostElim_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
+    {j : BitVec 32} {ok_f sx_f sy_f : Bool} {kNext : Cont []}
+    (hExact : Q (j, ()) m)
+    (hPartial : Q (j ||| 0x80000000#32, ()) m)
+    (hSkip : kNext () m) :
+    wp Γ Q X (mtPostElim j (kNext, ()) ok_f sx_f sy_f) m := by
+  unfold mtPostElim
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        refine wp_join0 (fun m' => m' = m)
+          (fun _ m' hm' => by
+            subst m'; rw [Blocks.get_here]
+            sym => fsteps_nogrp; ftactic => exact hPartial) ?_
+        intro Jp _
+        sym =>
+          fsteps_nogrp
+          · ftactic => exact hExact
+          · ftactic => exact rfl
+          · ftactic => exact rfl
+
+/-! ## Non-Binary Clause Handler & Main Theorem -/
+
+private theorem match_clause_wp {Γ : Env}
     (hElim : Γ.Has "kissat_bve_elim_clause" bveElimClauseSpec)
-    (h hj : FullHdr) (hp : BitVec 64) (opp_lit x y opp_off opp_n j w sz : BitVec 32)
-    (vs vsj : ArrVals) (scr_s : List (BitVec 32)) (R : Mem 64 → Prop) (m_s : Mem 64)
-    (Q : Post [i32]) (X : XPost) (kNext : Cont [])
+    {h hj : FullHdr} {hp : BitVec 64} {opp_lit x y opp_off opp_n j w sz : BitVec 32}
+    {vs vsj : ArrVals} {scr_s : List (BitVec 32)} {R : Mem 64 → Prop} {m_s : Mem 64}
+    {Q : Post [i32]} {X : XPost} {kNext : Cont []}
     (hb : GatesBveBounds h) (hcap16 : 16384 ≤ h.scratch_cap.toNat)
     (hlay : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk)
-    (_hooff_le : opp_off.toNat + opp_n.toNat ≤ 4002) (hon_le : opp_n.toNat ≤ 2001)
+    (hon_le : opp_n.toNat ≤ 2001)
     (hvals_len : vs.values.length = 2 * h.max_vars.toNat)
     (hrel_j : GatesBveHdrRel h hj) (hlen_j : ArrLensOk hj bveElimClauseArrs vsj)
     (hv_j : vsj.values = vs.values) (hwv_j : vsj.watch_vec = vs.watch_vec)
@@ -209,8 +550,7 @@ private theorem match_clause_wp (Γ : Env)
     (hsc_j : vsj.score = vs.score) (hfl_j : BveFlagsRel vs.values vs.flags vsj.flags)
     (hgarb_j : GateClausesMarkedGarb (ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat)
       vs.arena vsj.arena)
-    (_hfr_j : ScrFrame vs.scratch_buf vsj.scratch_buf 4132 4134)
-    (hj_lt : j.toNat < opp_n.toNat) (_hw_nb : (w &&& 0x80000000#32) = 0#32)
+    (hj_lt : j.toNat < opp_n.toNat)
     (hw_mask : ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat w.toNat)
     (hw2_lt : w.toNat + 2 < vsj.arena.length)
     (hsz_eq : sz = vsj.arena[w.toNat + 2]'hw2_lt)
@@ -218,9 +558,9 @@ private theorem match_clause_wp (Γ : Env)
     (hscr_s_len : scr_s.length = h.scratch_cap.toNat)
     (hfr_s : ScrFrame vs.scratch_buf scr_s 4132 4134)
     (hhidx_s : (scr_s[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat)
-    (hm_s : (Eq (hj.At hp) ⋆ array (t := i32) hj.arena vsj.arena ⋆
-      array (t := i8) hj.values vs.values ⋆ array (t := i32) hj.scratch_buf scr_s ⋆
-      ArrSet hj matchRestArrs vsj ⋆ R) m_s)
+    (hm_s : (array (t := i32) hj.scratch_buf scr_s ⋆
+      (array (t := i32) hj.arena vsj.arena ⋆
+        (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) m_s)
     (hQ : ∀ (r : BitVec 32) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       GatesBveHdrRel h h' → ArrLensOk h' bveElimClauseArrs vs' →
       vs'.values = vs.values → vs'.watch_vec = vs.watch_vec → vs'.watch_stk = vs.watch_stk →
@@ -235,11 +575,13 @@ private theorem match_clause_wp (Γ : Env)
       Q (r, ()) m')
     (hkNext : ∀ m1, (∃ hj1 vs1, MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 m1) →
       kNext () m1) :
-    wp Γ Q X (matchClauseExpr hp h.arena h.values w opp_lit x y j sz
-      (BitVec.setWidth 32 h.cur_vars) kNext) m_s := by
+    wp Γ Q X (mtClause hp opp_lit x y h.arena h.values
+      (BitVec.setWidth 32 h.cur_vars) j w sz (kNext, ())) m_s := by
   have hmx := hb.max_vars_lt
   have hcv := hb.cur_vars_le
   unfold dimacsBound at hmx
+  have hcv32 : (BitVec.setWidth 32 h.cur_vars).toNat = h.cur_vars.toNat :=
+    bv64_trunc32_eq (Nat.lt_of_le_of_lt hcv (Nat.lt_trans hmx (by decide)))
   have hflds_j := gatesBveHdrRel_fields hrel_j
   have hb_j : GatesBveBounds hj := gatesBveHdrRel_bounds hb hrel_j
   have hhidx_eq : bveHeapIdx h = 4133 := bveHeapIdx_m8 hcap16
@@ -247,58 +589,44 @@ private theorem match_clause_wp (Γ : Env)
   have hlen_s : ArrLensOk hj bveElimClauseArrs vs_s :=
     arrLensOk_set hlen_j .scratch_buf scr_s
       (hscr_s_len.trans (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1]))
-  have hrest_s : ArrSet hj matchRestArrs vs_s = ArrSet hj matchRestArrs vsj :=
-    matchRestArrs_congr_set_scr hj vsj scr_s
+  have hrest_s : MatchTailBox hp hj vs_s R = MatchTailBox hp hj vsj R := by
+    dsimp only [MatchTailBox]; rw [matchRestArrs_congr_set_scr]
+  have hj_2001 : j.toNat < 2001 := Nat.lt_of_lt_of_le hj_lt hon_le
+  have hj1_le : (j + 1#32).toNat ≤ opp_n.toNat := by
+    rw [bv32_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))]
+    exact Nat.succ_le_of_lt hj_lt
   have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
-    refine ⟨by grind, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
+    refine ⟨hj1_le, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
       hgarb_j, hfr_s, hhidx_s, ?_⟩
     rw [hrest_s]; simp only [vs_s, arrset_simp]; exact hm_s
-  unfold matchClauseExpr
-  refine wp_join_group (ts := [.bool, .bool, .bool, .bool, i32])
-    (fun (ok_f, sat_f, sx_f, sy_f, k_f, _) mk =>
-      mk = m_s ∧ (sat_f = true → ∀ k' < sz.toNat,
-        (vsj.arena[w.toNat + 3 + k']?.getD 0#32).toNat < 2 * h.cur_vars.toNat)) ?_ ?_
-  · rintro _ ⟨ok_f, sat_f, sx_f, sy_f, k_f, ⟨⟩⟩ mk ⟨hmk_eq, hsat_f⟩
-    rw [Blocks.get_here]; dsimp only
+  unfold mtClause
+  refine wp_join_state_pure (ts := [.bool, .bool, .bool, .bool, i32]) (α := MtScanSt)
+    (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2, ()))
+    (fun st => st.2.1 = true → ∀ k' < sz.toNat,
+      (vsj.arena[w.toNat + 3 + k']?.getD 0#32).toNat < 2 * h.cur_vars.toNat) ?_ ?_
+  · intro _ st hsat_f
+    rw [Blocks.get_here]
     refine wp_join0 (fun m1 => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
       MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 m1) ?_ ?_
     · rintro _ m1 ⟨hj1, vs1, inv1⟩
       rw [Blocks.get_here]
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            refine wp_join0 (fun mb' =>
-              (Eq (hj1.At hp) ⋆ array (t := i32) hj1.arena vs1.arena ⋆
-                array (t := i8) hj1.values vs.values ⋆
-                array (t := i32) hj1.scratch_buf vs1.scratch_buf ⋆
-                ArrSet hj1 matchRestArrs vs1 ⋆ R) mb') ?_ ?_
-            · rintro _ mb' hmb'
-              rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine hQ (j ||| 0x80000000#32) hj1 vs1 mb' inv1.hdr_rel inv1.lens
-                    inv1.vals_eq inv1.wv_eq inv1.ws_eq inv1.qs_eq inv1.sc_eq inv1.fl_rel
-                    inv1.garb inv1.scr_fr inv1.hidx_le
-                    (Or.inr (by rw [u32_and7fff_or8000_toNat j (by omega)]; exact hj_lt)) ?_
-                  rw [arrSet_bveElim_split, inv1.vals_eq]; framecalc
-            · intro Js_m hJs_m
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine hQ j hj1 vs1 _ inv1.hdr_rel inv1.lens inv1.vals_eq inv1.wv_eq
-                      inv1.ws_eq inv1.qs_eq inv1.sc_eq inv1.fl_rel inv1.garb inv1.scr_fr
-                      inv1.hidx_le (Or.inr (by rw [u32_and7fff_self j (by omega)]; exact hj_lt))
-                      ?_
-                    rw [arrSet_bveElim_split, inv1.vals_eq]
-                    have := inv1.mem_ok; framecalc
-                · ftactic => exact inv1.mem_ok
-                · ftactic => exact inv1.mem_ok
-        · ftactic => exact ⟨hj1, vs1, inv1⟩
+      rcases inv1 with ⟨hj1_le', hrel_1, hlen_1, hv_1, hwv_1, hws_1, hqs_1, hsc_1,
+        hfl_1, hgarb_1, hfr_1, hhidx_1, hm_1⟩
+      have hm_1_out := matchLoopInv_unbox hv_1 hm_1
+      have hr_j : (j &&& 0x7FFFFFFF#32).toNat < opp_n.toNat := by
+        rw [u32_and7fff_self j (Nat.lt_trans hj_2001 (by decide))]; exact hj_lt
+      have hr_or : ((j ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat < opp_n.toNat := by
+        rw [u32_and7fff_or8000_toNat j (Nat.lt_trans hj_2001 (by decide))]; exact hj_lt
+      exact mtPostElim_wp
+        (hQ j hj1 vs1 m1 hrel_1 hlen_1 hv_1 hwv_1 hws_1 hqs_1 hsc_1 hfl_1
+          hgarb_1 hfr_1 hhidx_1 (Or.inr hr_j) hm_1_out)
+        (hQ (j ||| 0x80000000#32) hj1 vs1 m1 hrel_1 hlen_1 hv_1 hwv_1 hws_1 hqs_1 hsc_1 hfl_1
+          hgarb_1 hfr_1 hhidx_1 (Or.inr hr_or) hm_1_out)
+        (hkNext m1 ⟨hj1, vs1, hj1_le', hrel_1, hlen_1, hv_1, hwv_1, hws_1, hqs_1, hsc_1,
+          hfl_1, hgarb_1, hfr_1, hhidx_1, hm_1⟩)
     · intro Jsat hJsat
-      rw [hmk_eq]
       sym =>
-        fsteps_nogrp
+        fstep
         · ftactic =>
             have hw_ok_j : GateClauseOk vsj.arena hj.cur_vars.toNat w.toNat := by
               rw [hflds_j.1]
@@ -310,116 +638,56 @@ private theorem match_clause_wp (Γ : Env)
             have hlay_j : WatchStackLayout hj.cur_vars.toNat hj.wlen.toNat
                 vs_s.watch_vec vs_s.watch_stk := by
               rw [hflds_j.1, hflds_j.2.2.2.2.1]
-              simp only [vs_s, arrset_simp]
-              rw [hwv_j, hws_j]; exact hlay
+              simp only [vs_s, arrset_simp]; rw [hwv_j, hws_j]; exact hlay
             have hhidx_sj : (vs_s.scratch_buf[bveHeapIdx hj]?.getD 0#32).toNat ≤
                 hj.cur_vars.toNat := by
               rw [bveHeapIdx_eq_of_hdrRel hrel_j, hflds_j.1]; exact hhidx_s
+            have hm_call : (Eq (hj.At hp) ⋆ ArrSet hj bveElimClauseArrs vs_s ⋆ R) m_s := by
+              have hms' : (array (t := i32) hj.scratch_buf vs_s.scratch_buf ⋆
+                  (array (t := i32) hj.arena vs_s.arena ⋆
+                    (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vs_s R))) m_s := by
+                rw [hrest_s]; simp only [vs_s, arrset_simp]; exact hm_s
+              exact matchLoopInv_unbox (by simp only [vs_s, arrset_simp]; exact hv_j) hms'
             refine wp_call_of_spec _ _ (hElim _ _ _ X ?_)
             dsimp only [bveElimClauseSpec, vals, Arg.val]
-            refine ⟨hj, vs_s, R, hb_j, hlen_s, hw_ok_j, hlay_j, hhidx_sj, ?_,
+            refine ⟨hj, vs_s, R, hb_j, hlen_s, hw_ok_j, hlay_j, hhidx_sj, hm_call,
               fun h' vs' m' hrel' hlen' hv' hwv' hws' hqs' hsc' hfl' hgarb' hfr' hhidx'
                 hm' => ?_⟩
-            · rw [arrSet_bveElim_split, hrest_s]; simp only [vs_s, arrset_simp]; framecalc
-            · have hfr_f := scrFrame_4132_4134_trans_elim hfr_s hfr'.1 (fun k' hk' hne =>
-                hfr'.2 k' hk' (by
-                  rw [bveHeapIdx_eq_of_hdrRel hrel_j, hhidx_eq]
-                  if hlt : k' < 4133 then exact Or.inl hlt else exact Or.inr (by omega)))
-              have hgarb_f : GateClausesMarkedGarb
-                  (ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat)
-                  vs.arena vs'.arena :=
-                gateClausesMarkedGarb_trans hgarb_j
-                  (gateClausesMarkedGarb_mono hgarb' fun _ heq => heq ▸ hw_mask)
-              have hhidx_f : (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤
-                  h.cur_vars.toNat := by
-                rw [← bveHeapIdx_eq_of_hdrRel hrel_j, ← hflds_j.1]; exact hhidx'
-              have hv'_orig : vs'.values = vs.values := hv'.trans hv_j
-              have hfl'_j : BveFlagsRel vs.values vsj.flags vs'.flags := by
-                simp only [vs_s, arrset_simp] at hfl'
-                simpa only [hv_j] using hfl'
-              have hj1_le : (j + 1#32).toNat ≤ opp_n.toNat := by
-                have := hj_lt; grind
-              rw [arrSet_bveElim_split] at hm'
-              refine hJsat m' ⟨h', vs', hj1_le, gatesBveHdrRel_trans hrel_j hrel', hlen',
-                hv'_orig, hwv'.trans hwv_j, hws'.trans hws_j, hqs'.trans hqs_j,
-                hsc'.trans hsc_j, bveFlagsRel_trans hfl_j hfl'_j, hgarb_f, hfr_f, hhidx_f, ?_⟩
-              rw [hv'_orig] at hm'; framecalc
-        · ftactic => exact ⟨hj, vs_s, hinv_s⟩
+            have hfr_f := scrFrame_4132_4134_trans_elim hfr_s hfr'.1 (fun k' hk' hne =>
+              hfr'.2 k' hk' (by
+                rw [bveHeapIdx_eq_of_hdrRel hrel_j, hhidx_eq]
+                exact Nat.lt_or_gt_of_ne hne))
+            have hgarb_f : GateClausesMarkedGarb
+                (ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat)
+                vs.arena vs'.arena :=
+              gateClausesMarkedGarb_trans hgarb_j
+                (gateClausesMarkedGarb_mono hgarb' fun _ heq => heq ▸ hw_mask)
+            have hhidx_f : (vs'.scratch_buf[bveHeapIdx h]?.getD 0#32).toNat ≤
+                h.cur_vars.toNat := by
+              rw [← bveHeapIdx_eq_of_hdrRel hrel_j, ← hflds_j.1]; exact hhidx'
+            have hv'_orig : vs'.values = vs.values :=
+              hv'.trans (by simp only [vs_s, arrset_simp]; exact hv_j)
+            have hfl'_j : BveFlagsRel vs.values vsj.flags vs'.flags := by
+              simp only [vs_s, arrset_simp] at hfl'; rw [hv_j] at hfl'; exact hfl'
+            rw [wp_jump]
+            exact hJsat m' ⟨h', vs', hj1_le, gatesBveHdrRel_trans hrel_j hrel', hlen',
+              hv'_orig, hwv'.trans (by simp only [vs_s, arrset_simp]; exact hwv_j),
+              hws'.trans (by simp only [vs_s, arrset_simp]; exact hws_j),
+              hqs'.trans (by simp only [vs_s, arrset_simp]; exact hqs_j),
+              hsc'.trans (by simp only [vs_s, arrset_simp]; exact hsc_j),
+              bveFlagsRel_trans hfl_j hfl'_j, hgarb_f, hfr_f, hhidx_f,
+              matchLoopInv_box hv'_orig hm'⟩
+        · ftactic => rw [wp_jump]; exact hJsat m_s ⟨hj, vs_s, hinv_s⟩
   · intro Jx hJx
-    refine wp_loop_group (ts := [.bool, .bool, .bool, .bool, i32])
-      (fun rem (ok_k, sat_k, sx_k, sy_k, k, _) mk =>
-        mk = m_s ∧ k.toNat ≤ sz.toNat ∧ rem = sz.toNat - k.toNat ∧
-        ∀ k' < k.toNat, (vsj.arena[w.toNat + 3 + k']?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
-      ?_ ?_
-    · rintro Jk remk ⟨ok_k, sat_k, sx_k, sy_k, k, ⟨⟩⟩ mk hLk ⟨hmk_eq, hk_le, rfl, hok_lits⟩
-      rw [hmk_eq] at *; clear hmk_eq mk
-      rw [Blocks.get_here]; dsimp only
-      sym =>
-        fsteps_nogrp
-        · ftactic => exact ⟨rfl, fun h => absurd h (by decide)⟩
-        · ftactic =>
-            refine wp_join_group (ts := [.bool, .bool, .bool, .bool])
-              (fun _ mk => mk = m_s) ?_ ?_
-            · rintro _ ⟨ok', sat', sx', sy', ⟨⟩⟩ mk hmk_eq
-              rw [hmk_eq]
-              rw [Blocks.get_here]; dsimp only
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  exact hLk (sz.toNat - (k + 1#32).toNat)
-                    (ok', sat', sx', sy', k + 1#32, ()) m_s (by grind)
-                    ⟨rfl, by grind, rfl, fun k' hk' => by
-                      have hk1 : (k + 1#32).toNat = k.toNat + 1 := by grind
-                      rw [hk1] at hk'
-                      rcases Nat.lt_or_eq_of_le (Nat.lt_succ_iff.mp hk') with hlt | rfl
-                      · exact hok_lits k' hlt
-                      · have hw3k : w.toNat + 3 + k.toNat < vsj.arena.length := by grind
-                        rw [List.getElem?_eq_getElem hw3k, Option.getD_some]
-                        grind⟩
-            · intro Jk_up hJk_up
-              sym =>
-                fsteps_nogrp
-                · ftactic => exact rfl
-                · ftactic =>
-                    refine wp_join_group (ts := [.bool, .bool, .bool])
-                      (fun _ mk => mk = m_s) ?_ ?_
-                    · rintro _ ⟨ok', sx', sy', ⟨⟩⟩ mk hmk_eq
-                      rw [hmk_eq, Blocks.get_here]; dsimp only
-                      exact hJk_up (ok', sat_k, sx', sy', ()) m_s rfl
-                    · intro Jk1 hJk1
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            refine wp_join_group (ts := [.bool, .bool, .bool])
-                              (fun _ mk => mk = m_s) ?_ ?_
-                            · rintro _ ⟨ok', sx', sy', ⟨⟩⟩ mk hmk_eq
-                              rw [hmk_eq, Blocks.get_here]; dsimp only
-                              exact hJk1 (ok', sx', sy', ()) m_s rfl
-                            · intro Jk2 hJk2
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic => exact rfl
-                                · ftactic =>
-                                    refine wp_join_group (ts := [.bool, .bool])
-                                      (fun _ mk => mk = m_s) ?_ ?_
-                                    · rintro _ ⟨ok', sy', ⟨⟩⟩ mk hmk_eq
-                                      rw [hmk_eq, Blocks.get_here]; dsimp only
-                                      exact hJk2 (ok', sx_k, sy', ()) m_s rfl
-                                    · intro Jk3 hJk3
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic => exact rfl
-                                        · ftactic => exact rfl
-                        · ftactic => exact rfl
-                        · ftactic => exact rfl
-                        · ftactic => exact rfl
-        · ftactic =>
-            have hk_eq : k.toNat = sz.toNat := by omega
-            exact ⟨rfl, fun _ k' hk' => hok_lits k' (hk_eq ▸ hk')⟩
-    · intro Jk hJk
-      simp only [wp_jump]
-      exact hJk sz.toNat (true, false, false, false, 0#32, ()) m_s
-        ⟨rfl, Nat.zero_le _, rfl, fun k' hk' => absurd hk' (Nat.not_lt_zero _)⟩
+    have hcv_vals : 2 * (BitVec.setWidth 32 h.cur_vars).toNat ≤ vs.values.length := by
+      rw [hcv32, hvals_len]; exact Nat.mul_le_mul_left 2 hcv
+    have hm_ar : (array (t := i32) h.arena vsj.arena ⋆
+        (array (t := i8) h.values vs.values ⋆
+          (array (t := i32) hj.scratch_buf scr_s ⋆ MatchTailBox hp hj vsj R))) m_s := by
+      rw [← hflds_j.2.2.2.2.2.1, ← hflds_j.2.2.2.2.2.2.1]
+      exact mt_perm_scan hm_s
+    exact mtScan_wp hw_sz hcv_vals hm_ar fun ok_f sat_f sx_f sy_f k_f hsat =>
+      hJx (ok_f, sat_f, sx_f, sy_f, k_f) (by rw [hcv32] at hsat; exact hsat)
 
 /-- Canonical FrameCalc WP proof for `kissat_match_ternary_clause`. -/
 public theorem kissat_match_ternary_clause_wp (Γ : Env)
@@ -428,166 +696,141 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
       Func.wp Γ kissat_match_ternary_clause_body a m Q X := by
   rintro ⟨hp, opp_lit, x, y, opp_off, opp_n, ⟨⟩⟩ m0 Q X
     ⟨h, vs, R, hb, hcap16, hlen, hlay, hooff, hon, _hent_n, hhidx, hm0, hQ⟩
-  have hmx := hb.max_vars_lt
   have hac := hb.arena_cap_lt
-  have hwc := hb.wcap_lt
-  have hsc := hb.scratch_cap_lt
-  unfold dimacsBound at hmx hac hwc hsc
-  have hcv := hb.cur_vars_le
-  have hscr_ge : 16384 ≤ h.scratch_cap.toNat := hcap16
+  unfold dimacsBound at hac
+  have hac32 : (BitVec.setWidth 32 h.arena_cap).toNat = h.arena_cap.toNat :=
+    bv64_trunc32_eq (Nat.lt_trans hac (by decide))
   have hhidx_eq : bveHeapIdx h = 4133 := bveHeapIdx_m8 hcap16
-  have hooff_le : opp_off.toNat + opp_n.toNat ≤ 4002 := hooff
-  have hon_le : opp_n.toNat ≤ 2001 := hon
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
-  have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
-  have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
-  rw [arrSet_bveElim_split] at hm0
-  unfold Func.wp kissat_match_ternary_clause_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine wp_loop_group (ts := [i32])
-        (fun rem (j, _) mj => ∃ (hj : FullHdr) (vsj : ArrVals),
-          rem = opp_n.toNat - j.toNat ∧
-          MatchLoopInv h hp opp_off opp_n vs R j hj vsj mj)
-        ?_ ?_
-      · rintro J rem ⟨j, ⟨⟩⟩ mj hL ⟨hj, vsj, rfl, inv⟩
-        rcases inv with ⟨hj_le, hrel_j, hlen_j, hv_j, hwv_j, hws_j, hqs_j, hsc_j,
-          hfl_j, hgarb_j, hfr_j, hhidx_j, hmj⟩
-        have hflds_j := gatesBveHdrRel_fields hrel_j
-        have hb_j : GatesBveBounds hj := gatesBveHdrRel_bounds hb hrel_j
-        have har_j_len : vsj.arena.length = h.arena_cap.toNat :=
-          (hlen_j .arena (by decide)).trans (by rw [expectedArrLen_arena, hflds_j.2.2.1])
-        have hscr_j_len : vsj.scratch_buf.length = h.scratch_cap.toNat :=
-          (hlen_j .scratch_buf (by decide)).trans
-            (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1])
-        have h4132_lt : 4132 < vsj.scratch_buf.length := by omega
-        rw [Blocks.get_here]; dsimp only
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              have hj_lt : j.toNat < opp_n.toNat := by grind
-              have hoj_lt : opp_off.toNat + j.toNat < vsj.scratch_buf.length := by omega
-              let scr_s := vsj.scratch_buf.set 4132 (vsj.scratch_buf[4132] + 1#32)
-              let vs_s := vsj.set .scratch_buf scr_s
-              have hlen_s : ArrLensOk hj bveElimClauseArrs vs_s :=
-                arrLensOk_set hlen_j .scratch_buf scr_s
-                  ((List.length_set.trans hscr_j_len).trans
-                    (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1]))
-              have hfr_s : ScrFrame vs.scratch_buf scr_s 4132 4134 :=
-                scrFrame_trans hfr_j (scrFrame_set (by decide) (by decide))
-              have hhidx_s : (scr_s[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat := by
-                dsimp only [scr_s]
-                rw [hhidx_eq, List.getElem?_set_ne (by decide)]
-                rwa [hhidx_eq] at hhidx_j
-              have hrest_s : ArrSet hj matchRestArrs vs_s = ArrSet hj matchRestArrs vsj :=
-                matchRestArrs_congr_set_scr hj vsj scr_s
-              have hret_r : ∀ (r : BitVec 32),
-                  (r = 0xFFFFFFFF#32 ∨ (r &&& 0x7FFFFFFF#32).toNat < opp_n.toNat) →
-                  ∀ m_r,
-                    (Eq (hj.At hp) ⋆ array (t := i32) hj.arena vsj.arena ⋆
-                      array (t := i8) hj.values vs.values ⋆
-                      array (t := i32) hj.scratch_buf scr_s ⋆
-                      ArrSet hj matchRestArrs vsj ⋆ R) m_r →
-                    Q (r, ()) m_r := by
-                intro r hr m_r hm_r
-                refine hQ r hj vs_s m_r hrel_j hlen_s hv_j hwv_j hws_j hqs_j
-                  hsc_j hfl_j hgarb_j hfr_s hhidx_s hr ?_
-                rw [arrSet_bveElim_split, hrest_s]
-                simp only [vs_s, arrset_simp]
-                rw [hv_j]
-                framecalc
-              rename_i m_s pk_s pk_hs _ hm_s
-              have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
-                refine ⟨by grind, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
-                  hgarb_j, hfr_s, hhidx_s, ?_⟩
-                rw [hrest_s]; simp only [vs_s, arrset_simp]; framecalc
-              refine wp_join0 (fun mj' => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
-                MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj') ?_ ?_
-              · rintro _ mj' ⟨hj1, vs1, hinv1⟩
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    exact hL (opp_n.toNat - (j + 1#32).toNat) (j + 1#32, ()) mj' (by grind)
-                      ⟨hj1, vs1, rfl, hinv1⟩
-              · intro Jj hJj
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      refine wp_join0 (fun mb' =>
-                        (Eq (hj.At hp) ⋆ array (t := i32) hj.arena vsj.arena ⋆
-                          array (t := i8) hj.values vs.values ⋆
-                          array (t := i32) hj.scratch_buf scr_s ⋆
-                          ArrSet hj matchRestArrs vsj ⋆ R) mb') ?_ ?_
-                      · rintro _ mb' hmb'
-                        rw [Blocks.get_here]
-                        sym =>
-                          fsteps_nogrp
-                          ftactic =>
-                            exact hret_r (j ||| 0x80000000#32)
-                              (Or.inr (by rw [u32_and7fff_or8000_toNat j (by omega)]; exact hj_lt))
-                              mb' hmb'
-                      · intro Js_1 hJs_1
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic => framecalc
-                          · ftactic => framecalc
-                          · ftactic => exact ⟨hj, vs_s, hinv_s⟩
-                  · ftactic =>
-                      have hoj_s : opp_off.toNat + j.toNat < scr_s.length := by
-                        dsimp only [scr_s]; rw [List.length_set]; omega
-                      let w := scr_s[opp_off.toNat + j.toNat]'hoj_s
-                      have hw_nb : (w &&& 0x80000000#32) = 0#32 := by grind
-                      have hw_eq : vs.scratch_buf[opp_off.toNat + j.toNat]?.getD 0#32 = w := by
-                        have := hfr_s.2 (opp_off.toNat + j.toNat) (by omega) (Or.inl (by omega))
-                        rw [← this, List.getElem?_eq_getElem hoj_s, Option.getD_some]
-                      have hw_mask : ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat
-                          w.toNat :=
-                        ⟨j.toNat, hj_lt, by rw [hw_eq]; exact hw_nb, by rw [hw_eq]⟩
-                      refine wp_join0 (fun mj' => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
-                        MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj') ?_ ?_
-                      · rintro _ mj' hmj'
-                        rw [Blocks.get_here]
-                        exact hJj mj' hmj'
-                      · intro Jj2 hJj2
-                        sym =>
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hw_bd : w.toNat < vsj.arena.length := by grind
-                              have hw2_lt : w.toNat + 2 < vsj.arena.length := by grind
-                              let sz := vsj.arena[w.toNat + 2]'hw2_lt
-                              refine wp_join0 (fun mj' => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
-                                MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj')
-                                ?_ ?_
-                              · rintro _ mj' hmj'
-                                rw [Blocks.get_here]
-                                exact hJj2 mj' hmj'
-                              · intro Jj3 hJj3
-                                sym =>
-                                  fsteps_nogrp
-                                  · ftactic =>
-                                      have hw_sz : w.toNat + 3 + sz.toNat ≤ vsj.arena.length := by
-                                        grind
-                                      exact match_clause_wp Γ hElim h hj hp opp_lit x y opp_off
-                                        opp_n j w sz vs vsj scr_s R m_s Q X Jj3 hb hcap16 hlay
-                                        hooff_le hon_le hvals_len hrel_j hlen_j hv_j hwv_j hws_j
-                                        hqs_j hsc_j hfl_j hgarb_j hfr_j hj_lt hw_nb hw_mask hw2_lt
-                                        rfl hw_sz (List.length_set.trans hscr_j_len) hfr_s
-                                        hhidx_s (by framecalc) hQ hJj3
-                                  · ftactic => exact ⟨hj, vs_s, hinv_s⟩
-                          · ftactic => exact ⟨hj, vs_s, hinv_s⟩
-                          · ftactic => exact ⟨hj, vs_s, hinv_s⟩
-          · ftactic =>
-              refine hQ 0xFFFFFFFF#32 hj vsj mj hrel_j hlen_j hv_j hwv_j hws_j
-                hqs_j hsc_j hfl_j hgarb_j hfr_j hhidx_j (Or.inl rfl) ?_
-              rw [arrSet_bveElim_split, hv_j]
-              framecalc
-      · intro J hJ
-        simp only [wp_jump]
-        exact hJ opp_n.toNat (0#32, ()) m0
-          ⟨h, vs, rfl, Nat.zero_le _, gatesBveHdrRel_refl h, hlen, rfl, rfl, rfl, rfl, rfl,
-            bveFlagsRel_refl vs.values vs.flags, gateClausesMarkedGarb_refl _ vs.arena,
-            scrFrame_refl vs.scratch_buf _ _, hhidx, by framecalc⟩
+  refine wp_congr_expr (mtLoadHdr_eq hp opp_lit x y opp_off opp_n) ?_
+  have hm0_hdr : (Eq (h.At hp) ⋆ (ArrSet h bveElimClauseArrs vs ⋆ R)) m0 := by
+    rw [arrSet_bveElim_split] at hm0 ⊢
+    exact mt_hdr_front hm0
+  refine mtLoadHdr_wp (kOuter := mtOuter hp opp_lit x y opp_off opp_n) hm0_hdr ?_
+  unfold mtOuter
+  refine wp_while_state (ts := [i32]) (α := BitVec 32 × FullHdr × ArrVals)
+    (fun st => (st.1, ())) (fun st => opp_n.toNat - st.1.toNat)
+    (fun st mj => MatchLoopInv h hp opp_off opp_n vs R st.1 st.2.1 st.2.2 mj)
+    ?_ ?_
+  · intro L hL
+    exact hL (0#32, h, vs) m0
+      ⟨Nat.zero_le _, gatesBveHdrRel_refl h, hlen, rfl, rfl, rfl, rfl, rfl,
+        bveFlagsRel_refl vs.values vs.flags, gateClausesMarkedGarb_refl _ vs.arena,
+        scrFrame_refl vs.scratch_buf _ _, hhidx, matchLoopInv_box rfl hm0⟩
+  · intro L st mj inv hRec
+    let j := st.1; let hj := st.2.1; let vsj := st.2.2
+    rcases inv with ⟨hj_le, hrel_j, hlen_j, hv_j, hwv_j, hws_j, hqs_j, hsc_j,
+      hfl_j, hgarb_j, hfr_j, hhidx_j, hmj⟩
+    have hflds_j := gatesBveHdrRel_fields hrel_j
+    fsplit_wp (mtOuterHead_wp
+      (kIn := mtOuterIn hp opp_lit x y opp_off h.arena h.scratch_buf h.values
+        (BitVec.setWidth 32 h.arena_cap) (BitVec.setWidth 32 h.cur_vars) (L, ()) j)
+      (kOut := Expr.ret (Arg.imm 4294967295, ())) ?_ ?_)
+    · intro hj_lt
+      have har_j_len : vsj.arena.length = (BitVec.setWidth 32 h.arena_cap).toNat :=
+        (hlen_j .arena (by decide)).trans
+          (by rw [expectedArrLen_arena, hflds_j.2.2.1, hac32])
+      have hscr_j_len : vsj.scratch_buf.length = h.scratch_cap.toNat :=
+        (hlen_j .scratch_buf (by decide)).trans
+          (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1])
+      have h4132_lt : 4132 < vsj.scratch_buf.length :=
+        hscr_j_len.symm ▸ Nat.lt_of_lt_of_le (by decide : 4132 < 16384) hcap16
+      have hj_sum : opp_off.toNat + j.toNat ≤ 4002 :=
+        Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj_lt) _) hooff
+      have hj_2001 : j.toNat < 2001 := Nat.lt_of_lt_of_le hj_lt hon
+      have hj1_eq : (j + 1#32).toNat = j.toNat + 1 :=
+        bv32_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))
+      rw [hflds_j.2.2.2.2.2.2.2] at hmj
+      refine mtIncLoadW_wp
+        (kDispW := mtDispW hp opp_lit x y h.arena h.values
+          (BitVec.setWidth 32 h.arena_cap) (BitVec.setWidth 32 h.cur_vars) (L, ()) j)
+        h4132_lt hj_sum hmj ?_
+      intro m_s scr_s hoj_s hm_s
+      let w := scr_s[opp_off.toNat + j.toNat]'hoj_s
+      let vs_s := vsj.set .scratch_buf scr_s
+      have hscr_s_len : scr_s.length = h.scratch_cap.toNat :=
+        List.length_set.trans hscr_j_len
+      have hlen_s : ArrLensOk hj bveElimClauseArrs vs_s :=
+        arrLensOk_set hlen_j .scratch_buf scr_s
+          (hscr_s_len.trans (by rw [expectedArrLen_scratch_buf, hflds_j.2.2.2.1]))
+      have hfr_s : ScrFrame vs.scratch_buf scr_s 4132 4134 :=
+        scrFrame_trans hfr_j (scrFrame_set (by decide) (by decide))
+      have hhidx_s : (scr_s[bveHeapIdx h]?.getD 0#32).toNat ≤ h.cur_vars.toNat := by
+        dsimp only [scr_s]
+        rw [hhidx_eq, List.getElem?_set_ne (by decide)]
+        rw [hhidx_eq] at hhidx_j; exact hhidx_j
+      have hrest_s : MatchTailBox hp hj vs_s R = MatchTailBox hp hj vsj R := by
+        dsimp only [MatchTailBox]; rw [matchRestArrs_congr_set_scr]
+      have hm_s_hj : (array (t := i32) hj.scratch_buf scr_s ⋆
+          (array (t := i32) hj.arena vsj.arena ⋆
+            (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) m_s := by
+        rw [hflds_j.2.2.2.2.2.2.2]; exact hm_s
+      have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
+        refine ⟨by rw [hj1_eq]; exact Nat.succ_le_of_lt hj_lt,
+          hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
+          hgarb_j, hfr_s, hhidx_s, ?_⟩
+        rw [hrest_s]; simp only [vs_s, arrset_simp]; exact hm_s_hj
+      unfold mtDispW
+      refine wp_join0 (fun mj' => ∃ (hj1 : FullHdr) (vs1 : ArrVals),
+        MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj')
+        (fun _ mj' ⟨hj1, vs1, hinv1⟩ => by
+          rw [Blocks.get_here]
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                exact hRec (j + 1#32, hj1, vs1) mj'
+                  (by dsimp only; rw [hj1_eq]; exact Nat.sub_lt_sub_left hj_lt (Nat.lt_succ_self _))
+                  hinv1) ?_
+      intro Jj hJj
+      sym =>
+        fstep; fstep; fstep
+        · ftactic =>
+            have hr_or : ((j ||| 0x80000000#32) &&& 0x7FFFFFFF#32).toNat < opp_n.toNat := by
+              rw [u32_and7fff_or8000_toNat j (Nat.lt_trans hj_2001 (by decide))]; exact hj_lt
+            have hm_out : (Eq (hj.At hp) ⋆ ArrSet hj bveElimClauseArrs vs_s ⋆ R) m_s := by
+              have hms' : (array (t := i32) hj.scratch_buf vs_s.scratch_buf ⋆
+                  (array (t := i32) hj.arena vs_s.arena ⋆
+                    (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vs_s R))) m_s := by
+                rw [hrest_s]; simp only [vs_s, arrset_simp]; exact hm_s_hj
+              exact matchLoopInv_unbox (by simp only [vs_s, arrset_simp]; exact hv_j) hms'
+            exact mtBinBranch_wp
+              (hQ (j ||| 0x80000000#32) hj vs_s m_s hrel_j hlen_s
+                (by simp only [vs_s, arrset_simp]; exact hv_j)
+                (by simp only [vs_s, arrset_simp]; exact hwv_j)
+                (by simp only [vs_s, arrset_simp]; exact hws_j)
+                (by simp only [vs_s, arrset_simp]; exact hqs_j)
+                (by simp only [vs_s, arrset_simp]; exact hsc_j)
+                (by simp only [vs_s, arrset_simp]; exact hfl_j)
+                (by simp only [vs_s, arrset_simp]; exact hgarb_j)
+                hfr_s hhidx_s (Or.inr hr_or) hm_out)
+              (hJj m_s ⟨hj, vs_s, hinv_s⟩)
+        · ftactic =>
+            have hw_nb : (w &&& 0x80000000#32) = 0#32 := by assumption
+            have hoj_vs : opp_off.toNat + j.toNat < vs.scratch_buf.length :=
+              hfr_s.1 ▸ hoj_s
+            have hw_eq : vs.scratch_buf[opp_off.toNat + j.toNat]?.getD 0#32 = w := by
+              rw [← hfr_s.2 (opp_off.toNat + j.toNat) hoj_vs
+                (Or.inl (Nat.lt_of_le_of_lt hj_sum (by decide : 4002 < 4132))),
+                List.getElem?_eq_getElem hoj_s, Option.getD_some]
+            have hw_mask : ScrMaskNonBinAt vs.scratch_buf opp_off.toNat opp_n.toNat w.toNat :=
+              ⟨j.toNat, hj_lt, by rw [hw_eq]; exact hw_nb, by rw [hw_eq]⟩
+            have hm_ar : (array (t := i32) h.arena vsj.arena ⋆
+                (array (t := i32) hj.scratch_buf scr_s ⋆
+                  (array (t := i8) hj.values vs.values ⋆ MatchTailBox hp hj vsj R))) m_s := by
+              rw [← hflds_j.2.2.2.2.2.1]; exact mt_perm2 hm_s_hj
+            exact mtCheckAr_wp
+              (P_skip := fun mj' => ∃ hj1 vs1,
+                MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj1 vs1 mj')
+              (kClause := mtClause hp opp_lit x y h.arena h.values
+                (BitVec.setWidth 32 h.cur_vars) j w)
+              har_j_len hm_ar ⟨hj, vs_s, hinv_s⟩ hJj
+              fun sz kSkip2 hw2_lt hsz_eq hw_sz hSkip2 =>
+                match_clause_wp hElim hb hcap16 hlay hon hvals_len hrel_j hlen_j
+                  hv_j hwv_j hws_j hqs_j hsc_j hfl_j hgarb_j hj_lt hw_mask hw2_lt
+                  hsz_eq hw_sz hscr_s_len hfr_s hhidx_s hm_s_hj hQ hSkip2
+    · intro _
+      exact hQ 0xFFFFFFFF#32 hj vsj mj hrel_j hlen_j hv_j hwv_j hws_j
+        hqs_j hsc_j hfl_j hgarb_j hfr_j hhidx_j (Or.inl rfl)
+        (matchLoopInv_unbox hv_j hmj)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates
