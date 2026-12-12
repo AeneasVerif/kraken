@@ -10,7 +10,7 @@ Kraken's `vpaddd dst, src1, src2` against the spec's EVEX forms (`EVEX.128/256/5
 in the shapes VEX does not reach (zmm, or a register from 16 to 31; `vpadddRows`): `src1` in
 `EVEX.vvvv`, `src2` a register or any memory operand in scope (compressed displacement, `disp8*N`).
 Kraken never masks: the forms run with `k0`, for which the spec's masked loop (`Instr_PADD_m`) is
-the unmasked one (`Instr_PADD_m_ones`), which is Kraken's `packedBinOp` (`Instr_PADD_run_k`), and
+the unmasked one (`Instr_PADD_m_ones`), which is Kraken's `lanesBinOp` (`Instr_PADD_run_k`), and
 the masked memory read behaves like Kraken's single read of the whole vector
 (`Proofs/MaskedMem.lean`). Both clear the destination above the vector length.
 -/
@@ -40,7 +40,7 @@ theorem Instr_PADD_m_ones (σ : St) (k : Nat) (hk : k ≤ 64) (old x y : Bits) (
 theorem Instr_PADD_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw.bits) (c : Instruction_Context)
     (md : Bits) :
     (Instr_PADD_m 32 (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨aw.bits, y⟩ c md).run σ =
-      .ok (⟨aw.bits, BitVec.packedBinOp 32 (· + ·) x y⟩, σ) := by
+      .ok (⟨aw.bits, BitVec.lanesBinOp 32 (· + ·) x y⟩, σ) := by
   cases aw
   · exact (Instr_PADD_m_ones σ 4 (by decide) old _ _ c md).trans (Instr_PADD_run_k σ 4 x y)
   · exact (Instr_PADD_m_ones σ 8 (by decide) old _ _ c md).trans (Instr_PADD_run_k σ 8 x y)
@@ -108,7 +108,7 @@ theorem evexPaddRR_run (aw : AvxWidth) (d a b : RegMm) (σ : St) (h : Inv σ) (h
     (hl : dc.context.lock_prefix_present = false) (hw : dc.context.rex_w = Isa.bv 1 0)
     (he : dc.context.evex_prefix_present = true) (nip : BitVec 64) (hip : dc.ip = ⟨64, nip⟩) :
     (step (evexPaddRR aw dst src1 src2 dc)).run σ =
-      .ok ((), vexPost d ((BitVec.packedBinOp 32 (· + ·) ((σ.zmm a.fin).setWidth aw.bits)
+      .ok ((), vexPost d ((BitVec.lanesBinOp 32 (· + ·) ((σ.zmm a.fin).setWidth aw.bits)
         ((σ.zmm b.fin).setWidth aw.bits)).setWidth 512) σ nip) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -172,8 +172,8 @@ theorem encode_paddd_rrE (aw : AvxWidth) (d a b : AvxReg aw)
 theorem interp_vpaddd_rrE [Labels] {aw : AvxWidth} (d a b : AvxReg aw) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.avx b))) st p).All post ↔
-      post ⟨st.setAvxReg d (BitVec.packedBinOp 32 (· + ·) (st.zmms.get a) (st.zmms.get b)), p.upper⟩ :=
-  Iff.rfl
+      post ⟨st.setAvxReg d (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
+  rw [lanesBinOp_eq_packedBinOp32]; exact Iff.rfl
 
 /-- Kraken's `vpaddd` on registers matches Intel's spec in the shapes it encodes with EVEX (zmm, or a
 register from 16 to 31): both add the dword lanes and clear the destination above the vector length. -/
@@ -198,7 +198,7 @@ theorem paddd_rr_matchesE (aw : AvxWidth) (d a b : AvxReg aw) (hE : vpadddVexRow
     (by subst hdc; simp only [Enc.decodeE, ctxE, hW]; rfl) (by subst hdc; rfl) p.upper.toBitVec
     (by subst hdc; rw [← hu]; rfl)
   rw [hrel.zmm, hrel.zmm, zmms_get, zmms_get] at hstep
-  generalize hw : BitVec.packedBinOp 32 (· + ·) (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
+  generalize hw : BitVec.lanesBinOp 32 (· + ·) (s₀.zmms.get a) (s₀.zmms.get b) = w at hstep
   obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
   have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
   have hrun : Sdm.runAtE e p.lower.toBitVec σ = .ok ((), vexPost d.base (w.setWidth 512) σ p.upper.toBitVec) := by
@@ -273,7 +273,7 @@ theorem evexPaddMem_step (aw : AvxWidth) (d a : RegMm) (σ : St) (h : Inv σ) (h
 theorem evexPaddMemTail_run (aw : AvxWidth) (d : RegMm) (σ : St) (h : Inv σ) (hv : VexOn σ) (dst : Bits)
     (hd : Isa.Unsigned dst = (d.num : Int)) (dc : Decode) (nip : BitVec 64) (old : Bits) (x v : BitVec aw.bits) :
     (evexPaddMemTail aw dst old ⟨aw.bits, x⟩ dc nip ⟨aw.bits, v⟩).run (resetStep σ) =
-      .ok ((), vexPost d ((BitVec.packedBinOp 32 (· + ·) x v).setWidth 512) σ nip) := by
+      .ok ((), vexPost d ((BitVec.lanesBinOp 32 (· + ·) x v).setWidth 512) σ nip) := by
   simp only [evexPaddMemTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_PADD_m_aw]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl,
     wrW_run aw _ (popStart_inv σ _ h) hv d dst hd]
@@ -340,7 +340,8 @@ theorem interp_vpaddd_memE [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg a
     (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
-        post ⟨st.setAvxReg d (BitVec.packedBinOp 32 (· + ·) (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
+        post ⟨st.setAvxReg d (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
+  simp only [lanesBinOp_eq_packedBinOp32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
@@ -396,7 +397,7 @@ theorem paddd_mem_matchesEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a :
       rw [Outcome.All_bind]
       exact this _
   | some i =>
-    generalize hw : BitVec.packedBinOp 32 (· + ·) (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
+    generalize hw : BitVec.lanesBinOp 32 (· + ·) (s₀.zmms.get a) (BitVec.ofInt aw.bits i) = w
     obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
     have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
     refine ⟨True, false, fun _ => vexPost d.base (w.setWidth 512) σ p.upper.toBitVec,

@@ -9,7 +9,7 @@ import all Kraken.Mem
 Soundness and completeness of Kraken's AVX `vpsrld dst, src, imm8` (`VEX.128/256.66.0F 72 /2 ib`) for
 `xmm0` to `xmm15` and `ymm0` to `ymm15` with a register source (zmm, registers 16 to 31 and the
 memory source use EVEX: `Proofs/EvexPsrld.lean`), for every constant that fits a byte. The destination is in `VEX.vvvv`.
-The spec's `PSRL` loop is Kraken's `mapLanes` at any multiple of 32 bits (`Instr_PSRL_run_k`): each
+The spec's `PSRL` loop is Kraken's `lanesMap` at any multiple of 32 bits (`Instr_PSRL_run_k`): each
 dword shifts right by the immediate's low byte, to zero from 32 up (`psrlLane`). Both sides clear the
 destination's bits above the vector length.
 -/
@@ -22,10 +22,10 @@ namespace KrakenSDM.Spec
 /-- Kraken's `vpsrld` lane function. -/
 def psrlLane (c : Nat) (y : BitVec 32) : BitVec 32 := if c < 32 then y >>> c else 0#32
 
-/-- The spec's `PSRLD` loop by an 8-bit count is Kraken's `mapLanes`, at any multiple of 32 bits. -/
+/-- The spec's `PSRLD` loop by an 8-bit count is Kraken's `lanesMap`, at any multiple of 32 bits. -/
 theorem Instr_PSRL_run_k (σ : St) (k : Nat) (x : BitVec (k * 32)) (c : BitVec 8) :
     (Instr_PSRL 32 ((k * 32 : Nat) : Int) 8 ⟨k * 32, x⟩ ⟨8, c⟩).run σ =
-      .ok (⟨k * 32, x.mapLanes 32 (psrlLane c.toNat)⟩, σ) := by
+      .ok (⟨k * 32, x.lanesMap 32 (psrlLane c.toNat)⟩, σ) := by
   have hk : Isa.div ((k * 32 : Nat) : Int) 32 = .ok (k : Int) := by
     simp only [Isa.div, show (0 ≤ ((k * 32 : Nat) : Int) ∧ (0 : Int) < 32) from ⟨by omega, by decide⟩]
     congr 1; push_cast; simp
@@ -50,7 +50,7 @@ theorem Instr_PSRL_run_k (σ : St) (k : Nat) (x : BitVec (k * 32)) (c : BitVec 8
   congr 3
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  rw [hb, BitVec.mapLanes, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
+  rw [hb, BitVec.lanesMap, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
   simp only [hj, decide_true, Bool.true_and, show j < 32 * k by omega, show j < 32 * (k * 32 / 32) by omega]
   rw [hs]
   simp only [Isa.Shift_Right_Logical, checked_eq, Int.toNat_natCast, BitVec.lane, psrlLane]
@@ -61,11 +61,11 @@ theorem Instr_PSRL_run_k (σ : St) (k : Nat) (x : BitVec (k * 32)) (c : BitVec 8
     rw [BitVec.getLsbD_of_ge _ _ (by omega), Bool.and_false]
 
 theorem Instr_PSRL_run_128 (σ : St) (x : BitVec 128) (c : BitVec 8) :
-    (Instr_PSRL 32 128 8 ⟨128, x⟩ ⟨8, c⟩).run σ = .ok (⟨128, x.mapLanes 32 (psrlLane c.toNat)⟩, σ) :=
+    (Instr_PSRL 32 128 8 ⟨128, x⟩ ⟨8, c⟩).run σ = .ok (⟨128, x.lanesMap 32 (psrlLane c.toNat)⟩, σ) :=
   Instr_PSRL_run_k σ 4 x c
 
 theorem Instr_PSRL_run_256 (σ : St) (x : BitVec 256) (c : BitVec 8) :
-    (Instr_PSRL 32 256 8 ⟨256, x⟩ ⟨8, c⟩).run σ = .ok (⟨256, x.mapLanes 32 (psrlLane c.toNat)⟩, σ) :=
+    (Instr_PSRL 32 256 8 ⟨256, x⟩ ⟨8, c⟩).run σ = .ok (⟨256, x.lanesMap 32 (psrlLane c.toNat)⟩, σ) :=
   Instr_PSRL_run_k σ 8 x c
 
 theorem bits64_add_one (ip : BitVec 64) : (⟨64, ip⟩ : Bits) + (1 : Int) = ⟨64, ip + 1#64⟩ := rfl
@@ -108,7 +108,7 @@ theorem vpsrld128_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
     (ip : BitVec 64) (hip : dc.ip = ⟨64, ip⟩) (x : BitVec 8)
     (hfetch : (Mem_Fetch ⟨64, ip⟩ 8).run (resetStep σ) = .ok (⟨8, x⟩, resetStep σ)) :
     (step (Form.VPSRLD_XMMdq_XMMdq_IMMb dc)).run σ =
-      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth 128).mapLanes 32 (psrlLane x.toNat)).setWidth 512) σ
+      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth 128).lanesMap 32 (psrlLane x.toNat)).setWidth 512) σ
         (ip + 1#64)) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -131,7 +131,7 @@ theorem interp_vpsrld128 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
-        ((st.zmms.get (.xmm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
+        ((st.zmms.get (.xmm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vpsrld xmm, xmm, imm8` matches Intel's spec, for `xmm0` to `xmm15` and every constant that
@@ -152,7 +152,7 @@ theorem vpsrld128_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) 
     (by simp only [Enc.decodeV, ctxV, hpp]) rfl rfl _ rfl _ hfe
   have hxs : (σ.zmm s.fin).setWidth 128 = s₀.zmms.get (.xmm s) := by rw [RegZmms.get_xmm, hrel.zmm]
   rw [imm8_take, ← hup, hxs] at hstep
-  generalize hw : (s₀.zmms.get (.xmm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat) = w at hstep
+  generalize hw : (s₀.zmms.get (.xmm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat) = w at hstep
   have hr := vex_rel (.xmm d) w s₀ σ p.upper _ hinv hrel (w.setWidth 512)
     (by simp [RegZmms.set, AvxReg.base, RegZmms.get512_set512])
     (fun q hq => by simp only [AvxReg.base] at hq; simp [RegZmms.set, RegZmms.get512_set512, hq])
@@ -197,7 +197,7 @@ theorem vpsrld256_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
     (ip : BitVec 64) (hip : dc.ip = ⟨64, ip⟩) (x : BitVec 8)
     (hfetch : (Mem_Fetch ⟨64, ip⟩ 8).run (resetStep σ) = .ok (⟨8, x⟩, resetStep σ)) :
     (step (Form.VPSRLD_YMMqq_YMMqq_IMMb dc)).run σ =
-      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth 256).mapLanes 32 (psrlLane x.toNat)).setWidth 512) σ
+      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth 256).lanesMap 32 (psrlLane x.toNat)).setWidth 512) σ
         (ip + 1#64)) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -220,7 +220,7 @@ theorem interp_vpsrld256 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
-        ((st.zmms.get (.ymm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
+        ((st.zmms.get (.ymm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv]; exact Iff.rfl
 
 /-- Kraken's `vpsrld ymm, ymm, imm8` matches Intel's spec, for `ymm0` to `ymm15` and every constant that
@@ -241,7 +241,7 @@ theorem vpsrld256_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) 
     (by simp only [Enc.decodeV, ctxV, hpp]) rfl _ rfl _ hfe
   have hxs : (σ.zmm s.fin).setWidth 256 = s₀.zmms.get (.ymm s) := by rw [RegZmms.get_ymm, hrel.zmm]
   rw [imm8_take, ← hup, hxs] at hstep
-  generalize hw : (s₀.zmms.get (.ymm s)).mapLanes 32 (psrlLane (v.toBitVec.take 8).toNat) = w at hstep
+  generalize hw : (s₀.zmms.get (.ymm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat) = w at hstep
   have hr := vex_rel (.ymm d) w s₀ σ p.upper _ hinv hrel (w.setWidth 512)
     (by simp [RegZmms.set, AvxReg.base, RegZmms.get512_set512])
     (fun q hq => by simp only [AvxReg.base] at hq; simp [RegZmms.set, RegZmms.get512_set512, hq])

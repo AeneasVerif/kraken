@@ -102,6 +102,22 @@ private def busy : MachineData :=
 #guard BitVec.ofBitVec32x4 (0x00000000#32, 0x11111111#32, 0x22222222#32, 0x33333333#32) ==
   0x33333333_22222222_11111111_00000000#128
 
+/-! `toLanes` and `Lanes.toBitVec` order the lanes from the lowest up, at other widths too. -/
+
+#guard (0x33333333_33333333_22222222_22222222_11111111_11111111_00000000_00000000#256).toLanes .W64 ==
+  (0x00000000_00000000#64, 0x11111111_11111111#64, 0x22222222_22222222#64, 0x33333333_33333333#64)
+#guard Lanes.toBitVec (laneW := .W128) (simdW := .W256) (1#128, 2#128) == (2#256 <<< 128 ||| 1#256)
+
+/-! A vector has no lanes as wide as itself. -/
+
+/--
+error: could not synthesize default value for parameter 'h' using tactics
+---
+error: `grind` failed
+-/
+#guard_msgs (substring := true) in
+example (x : BitVec 128) := x.toLanes .W128 (simdW := .W128)
+
 private def runDiv (prog : Program) : Option String :=
   let exe := Program.fakeLayout ([.label "start"] ++ prog ++ [.label "end"])
   let r : Except String Unit := do

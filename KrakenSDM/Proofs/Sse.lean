@@ -10,7 +10,7 @@ Soundness and completeness of Kraken's SSE2 `paddd` (`66 0F FE /r`), for `xmm0` 
 registers the legacy encoding reaches), from a register or any memory operand.
 
 Both sides add the four dword lanes (`Instr_PADD_run`: the spec's element loop and Kraken's
-`packedBinOp` agree lane by lane) and keep bits 128 and up of the destination (`xmm_rel`). From
+`lanesBinOp` agree lane by lane) and keep bits 128 and up of the destination (`xmm_rel`). From
 memory both require the 16-byte operand aligned: the spec's read is `Explicitly_Aligned` and
 raises #GP, Kraken's `checkAlign` gives `gp_unaligned`; an unmapped operand faults on both sides
 (`matches_of_faultA`).
@@ -45,7 +45,7 @@ namespace KrakenSDM.Spec
 theorem interp_paddd_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco Int64) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
-        (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ :=
+        (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ :=
   Iff.rfl
 
 /-- Kraken's `paddd xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
@@ -55,7 +55,7 @@ theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : M
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
-          (BitVec.packedBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
+          (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
   simp only [interp_addrA hd, MachineData.loadAvx, isAligned, zeroExtend_memAddr]
   by_cases hal : (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0
@@ -67,9 +67,9 @@ theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : M
     | some i => simp; rfl
   · simp_all [Kraken.Effects.All]
 
-/-- The spec's `PADDD` on 128 bits is Kraken's `packedBinOp`. -/
+/-- The spec's `PADDD` on 128 bits is Kraken's `lanesBinOp`. -/
 theorem Instr_PADD_run (σ : St) (x y : BitVec 128) :
-    (Instr_PADD 32 128 ⟨128, x⟩ ⟨128, y⟩).run σ = .ok (⟨128, BitVec.packedBinOp 32 (· + ·) x y⟩, σ) := by
+    (Instr_PADD 32 128 ⟨128, x⟩ ⟨128, y⟩).run σ = .ok (⟨128, BitVec.lanesBinOp 32 (· + ·) x y⟩, σ) := by
   simp only [Instr_PADD, Isa.intRange, run_bind]
   simp (config := {decide := true}) [Isa.div, List.range, List.range.loop, Outcome.bind, Isa.Zero]
   have m1 : (340282366920938463444927863362353627135#128) = ~~~((BitVec.allOnes 32).setWidth 128 <<< 32) := by decide
@@ -98,7 +98,7 @@ theorem PADDD_RR_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St)
     (e : Enc) (hrep0 : e.fields.rep = none) (hrm : e.fields.modrm = some (3, d.num % 8, s.num % 8)) (hR : e.fields.rexR = d.num / 8)
     (hB : e.fields.rexB = s.num / 8) :
     (step (Form.PADDD_XMMdq_XMMdq (e.decode pc σ.ds))).run σ =
-      .ok ((), xmmPost d (BitVec.packedBinOp 32 (· + ·) ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
+      .ok ((), xmmPost d (BitVec.lanesBinOp 32 (· + ·) ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
         σ (pc + BitVec.ofNat 64 e.ipOffset)) := by
   have hdr : (e.decode pc σ.ds).context.rex_r4 ++ (e.decode pc σ.ds).context.rex_r3 ++ (e.decode pc σ.ds).reg =
       xidx d.num := by
@@ -154,7 +154,7 @@ theorem paddd_rr_matches (d s : RegMm) :
     rw [encode_rep he]
     first | (rw [hform]; rfl) | (rw [hf]; rfl) | (rcases hf with ⟨hf, -⟩ | ⟨hf, -⟩ <;> rw [hf] <;> rfl)
   have hu : p.lower.toBitVec + BitVec.ofNat 64 e.ipOffset = p.upper.toBitVec := by rw [hplaced.len, hlen]
-  generalize hv : BitVec.packedBinOp 32 (· + ·) (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
+  generalize hv : BitVec.lanesBinOp 32 (· + ·) (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
   have hr := xmm_rel d v s₀ σ p.upper _ hinv hrel
   have hrun : Sdm.runAt e p.lower.toBitVec σ = .ok ((), xmmPost d v σ p.upper.toBitVec) := by
     simp only [Sdm.runAt, hf, ← hu, ← hv, RegZmms.get_xmm, ← hrel.zmm]
@@ -230,7 +230,7 @@ theorem PADDD_M_step (d : RegMm) (hd : d.num < 16) (σ : St) (h : Inv σ) (pc : 
 
 theorem padddMemTail_run (d : RegMm) (hd : d.num < 16) (σ : St) (h : Inv σ) (nip : BitVec 64) (x v : BitVec 128) :
     (padddMemTail d nip ⟨128, x⟩ ⟨128, v⟩).run (resetStep σ) =
-      .ok ((), xmmPost d (BitVec.packedBinOp 32 (· + ·) x v) σ nip) := by
+      .ok ((), xmmPost d (BitVec.lanesBinOp 32 (· + ·) x v) σ nip) := by
   simp only [padddMemTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_PADD_run]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl, Write_XMM_run _ (popStart_inv σ _ h) d hd]
   simp only [Outcome.bind, run_Branch_Taken]
@@ -271,7 +271,7 @@ theorem paddd_m_matches {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrExpr)
     · rw [hK]; simp [hl]
     · simp [hl]
   | some i =>
-    generalize hv : BitVec.packedBinOp 32 (· + ·) (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
+    generalize hv : BitVec.lanesBinOp 32 (· + ·) (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
     have hr := xmm_rel d v s₀ σ p.upper _ hinv hrel
     refine ⟨A.toNat % 16 = 0, false, fun _ => xmmPost d v σ p.upper.toBitVec,
       fun _ => ⟨s₀.setAvxLegacyReg (.xmm d) v, p.upper⟩, fun post => ?_, fun hQ P => hfault P ?_,

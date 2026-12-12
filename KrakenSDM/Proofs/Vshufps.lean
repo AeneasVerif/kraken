@@ -107,7 +107,7 @@ theorem selectDword_lane {w : Nat} (a : BitVec w) (blk : Nat) (s : BitVec 2) :
 theorem getLsbD_ofBitVec32x4 (x0 x1 x2 x3 : BitVec 32) (k : Nat) (hk : k < 128) :
     (BitVec.ofBitVec32x4 (x0, x1, x2, x3)).getLsbD k =
       (match k / 32 with | 0 => x0 | 1 => x1 | 2 => x2 | _ => x3).getLsbD (k % 32) := by
-  unfold BitVec.ofBitVec32x4
+  rw [ofBitVec32x4_eq]
   simp only [BitVec.getLsbD_append]
   by_cases h0 : k < 32
   · rw [show k / 32 = 0 by omega, Nat.mod_eq_of_lt h0]; simp [h0]

@@ -85,12 +85,13 @@ theorem toBitVec32x4_lanes (x : BitVec 128) :
     x.toBitVec32x4 = (x.lane 32 0, x.lane 32 1, x.lane 32 2, x.lane 32 3) := rfl
 
 /-- Kraken's `ofBitVec32x4` is `ofLanes` over the four dwords, lowest first. -/
-theorem ofBitVec32x4_ofLanes (a b c d : BitVec 32) :
+theorem ofBitVec32x4_ofLanes4 (a b c d : BitVec 32) :
     BitVec.ofBitVec32x4 (a, b, c, d) = BitVec.ofLanes 128 32 fun | 0 => a | 1 => b | 2 => c | _ => d := by
+  rw [ofBitVec32x4_eq]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   rw [BitVec.ofLanes, getLsbD_laneFold 128 32 (by decide)]
-  simp only [BitVec.ofBitVec32x4, BitVec.getLsbD_append]
+  simp only [BitVec.getLsbD_append]
   obtain ⟨k, j, hj, rfl⟩ : ∃ k j, j < 32 ∧ i = 32 * k + j := ⟨i / 32, i % 32, Nat.mod_lt _ (by omega), by omega⟩
   have hk : (32 * k + j) / 32 = k := by omega
   have hm : (32 * k + j) % 32 = j := by omega
@@ -102,6 +103,13 @@ theorem ofBitVec32x4_ofLanes (a b c d : BitVec 32) :
   all_goals simp (config := {decide := true}) [hj, show j < 128 by omega, show j + 32 < 128 by omega,
     show j + 64 < 128 by omega, show j + 96 < 128 by omega]
   all_goals (try congr 1) <;> (try omega)
+
+/-- `ofBitVec32x4_ofLanes4` for any argument: Kraken's terms build the tuple with types (`Tuple`,
+`Lanes`) that `simp` does not unfold, so the rewrite is stated on a variable. -/
+theorem ofBitVec32x4_ofLanes (l : Lanes .W32 .W128) :
+    BitVec.ofBitVec32x4 l = BitVec.ofLanes 128 32 fun | 0 => l.1 | 1 => l.2.1 | 2 => l.2.2.1 | _ => l.2.2.2 := by
+  obtain ⟨a, b, c, d⟩ := l
+  exact ofBitVec32x4_ofLanes4 a b c d
 
 theorem Instr_SHA256MSG1_eq (x y : BitVec 128) :
     Instr_SHA256MSG1 ⟨128, x⟩ ⟨128, y⟩ = ⟨128, Sha256.msg1 x y⟩ := by

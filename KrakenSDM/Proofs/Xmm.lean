@@ -1,6 +1,7 @@
 module
 
 public import KrakenSDM.Proofs.Pop
+public import KrakenSDM.Proofs.Lanes
 import all Kraken.Mem
 
 /-!
@@ -227,11 +228,11 @@ theorem extractLsb'_extractLsb'' {w} (x : BitVec w) (a b c n : Nat) (h : a + c �
 
 /-- Kraken's packed operation on four dwords, lane by lane. -/
 theorem packedBinOp_128_32 (op : BitVec 32 → BitVec 32 → BitVec 32) (x y : BitVec 128) :
-    BitVec.packedBinOp 32 op x y =
+    BitVec.lanesBinOp 32 op x y =
       BitVec.setWidth 128 ((BitVec.setWidth 96 ((BitVec.setWidth 64 ((op (x.extractLsb' 96 32) (y.extractLsb' 96 32)).append
         (op (x.extractLsb' 64 32) (y.extractLsb' 64 32)))).append (op (x.extractLsb' 32 32) (y.extractLsb' 32 32)))).append
         (op (x.extractLsb' 0 32) (y.extractLsb' 0 32))) := by
-  simp only [BitVec.packedBinOp, BitVec.ofLanes, BitVec.lane, Nat.reduceDiv, List.range_succ, List.range_zero,
+  simp only [BitVec.lanesBinOp, BitVec.ofLanes, BitVec.lane, Nat.reduceDiv, List.range_succ, List.range_zero,
     List.nil_append, List.cons_append, List.foldl_cons, List.foldl_nil, Nat.reduceMul]
   apply BitVec.eq_of_getLsbD_eq
   intro i hi

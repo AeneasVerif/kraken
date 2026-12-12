@@ -152,7 +152,7 @@ theorem psBody_run (arith : Bits → Bits → Bool → Rounding_Mode → Bool �
     (c : Instruction_Context) (hc : c.evex_b = Isa.bv 1 0) (md : Bits) (x y : BitVec 128) :
     ∃ m' : BitVec 32, m'.extractLsb' 6 10 = σ.mxcsr.extractLsb' 6 10 ∧
       (psBody arith 32 128 ⟨128, x⟩ ⟨128, y⟩ c md).run σ =
-        .ok (⟨128, BitVec.packedBinOp 32 g x y⟩, { σ with mxcsr := m' }) := by
+        .ok (⟨128, BitVec.lanesBinOp 32 g x y⟩, { σ with mxcsr := m' }) := by
   obtain ⟨hdaz, hftz, hum, hmask, hrc⟩ := mxcsr_fields _ hm
   simp only [psBody, Isa.intRange, run_bind, FP_Get_DAZ, FP_Get_FTZ, MXCSR, run_get, run_pure, Outcome.bind, hc]
   have hne : (Isa.bv 1 0 == Isa.bv 1 1) = false := by decide
@@ -254,7 +254,7 @@ theorem interp_ps_rr [Labels] (h : PsOp k f op rr rm) (d s : RegMm) (st : Machin
     (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 .W128 (k (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
-        (BitVec.packedBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
+        (BitVec.lanesBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ := by
   cases h <;> exact Iff.rfl
 
 /-- Kraken's `addps xmm, m128` and `subps xmm, m128`: the address must be 16-byte aligned and the
@@ -265,7 +265,7 @@ theorem interp_ps_rm [Labels] (aw : Width) (h : PsOp k f op rr rm) (d : RegMm) (
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
-          (BitVec.packedBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
+          (BitVec.lanesBinOp 32 (sseBinOp f) (st.zmms.get (.xmm d)) (BitVec.ofInt 128 i)), p.upper⟩ := by
   cases h
   all_goals
     simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, Kraken.Effects.All]
@@ -337,7 +337,7 @@ theorem PS_RR_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St) (h
     (hB : e.fields.rexB = s.num / 8) (hosz : e.fields.osz = false) (hrep0 : e.fields.rep = none) :
     ∃ m' : BitVec 32, m'.extractLsb' 6 10 = σ.mxcsr.extractLsb' 6 10 ∧
       (step (psRR (psBody arith) (e.decode pc σ.ds))).run σ =
-        .ok ((), xmmPost d (BitVec.packedBinOp 32 g ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
+        .ok ((), xmmPost d (BitVec.lanesBinOp 32 g ((σ.zmm d.fin).setWidth 128) ((σ.zmm s.fin).setWidth 128))
           (withMxcsr σ m') (pc + BitVec.ofNat 64 e.ipOffset)) := by
   have hdr : (e.decode pc σ.ds).context.rex_r4 ++ (e.decode pc σ.ds).context.rex_r3 ++ (e.decode pc σ.ds).reg =
       xidx d.num := by
@@ -421,7 +421,7 @@ theorem psMemTail_run (d : RegMm) (hd : d.num < 16) (σ : St) (h : Inv σ)
     (c : Instruction_Context) (hc : c.evex_b = Isa.bv 1 0) (md : Bits) (x v : BitVec 128) :
     ∃ m' : BitVec 32, m'.extractLsb' 6 10 = σ.mxcsr.extractLsb' 6 10 ∧
       (psMemTail arith d nip c md ⟨128, x⟩ ⟨128, v⟩).run (resetStep σ) =
-        .ok ((), xmmPost d (BitVec.packedBinOp 32 g x v) (withMxcsr σ m') nip) := by
+        .ok ((), xmmPost d (BitVec.lanesBinOp 32 g x v) (withMxcsr σ m') nip) := by
   obtain ⟨m', hm', hbody⟩ := psBody_run arith g (ex _) (popStart σ nip) (hl _) hmx c hc md x v
   refine ⟨m', hm', ?_⟩
   simp only [psMemTail, run_bind, Outcome.bind, run_Next_IP_write]
@@ -450,7 +450,7 @@ theorem ps_rr_matches (h : PsOp k f op rr rm) (d s : RegMm) :
     (fun τ a b => FP_Arithmetic_lane τ op f h.fpOp a b) d s hd hs σ hinv hrel.mxcsr p.lower.toBitVec e hrm hR hB hosz
     (by rw [encode_rep he (by cases h <;> rfl), hf]; cases h <;> rfl)
   obtain ⟨hinv', hrel'⟩ := withMxcsr_rel _ σ m' hm' hinv hrel
-  generalize hv : BitVec.packedBinOp 32 (sseBinOp f) (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
+  generalize hv : BitVec.lanesBinOp 32 (sseBinOp f) (s₀.zmms.get (.xmm d)) (s₀.zmms.get (.xmm s)) = v
   have hr := xmm_rel d v s₀ (withMxcsr σ m') p.upper _ hinv' hrel'
   have hrun : Sdm.runAt e p.lower.toBitVec σ = .ok ((), xmmPost d v (withMxcsr σ m') p.upper.toBitVec) := by
     simp only [Sdm.runAt, hf, h.run_rr, ← hu, ← hv, RegZmms.get_xmm, ← hrel.zmm]
@@ -494,7 +494,7 @@ theorem ps_m_matches {aw : Width} (haw : AddrW aw) (h : PsOp k f op rr rm) (d : 
     · rw [hK]; simp [hl]
     · simp [hl]
   | some i =>
-    generalize hv : BitVec.packedBinOp 32 (sseBinOp f) (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
+    generalize hv : BitVec.lanesBinOp 32 (sseBinOp f) (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i) = v
     obtain ⟨m', hm', htail⟩ := psMemTail_run (FP.Arithmetic op) (sseBinOp f) (fun τ => laneExc τ op)
       (fun τ a b => FP_Arithmetic_lane τ op f h.fpOp a b) d hd σ hinv hrel.mxcsr p.upper.toBitVec
       (e.decodeA p.lower.toBitVec σ.ds).context rfl (Isa.bv 2 md) (s₀.zmms.get (.xmm d)) (BitVec.ofInt 128 i)

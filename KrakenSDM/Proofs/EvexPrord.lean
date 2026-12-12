@@ -28,7 +28,7 @@ theorem prord_lane (x : BitVec 32) (c : Nat) (hc : c < 32) :
 
 theorem Instr_PRORD_m_ones (σ : St) (k : Nat) (hk : k ≤ 64) (old : Bits) (x : BitVec (k * 32)) (imm : BitVec 8) :
     (Instr_PRORD_m 32 ((k * 32 : Nat) : Int) old (Isa.All_Ones 64) ⟨k * 32, x⟩ ⟨8, imm⟩).run σ =
-      .ok (⟨k * 32, x.mapLanes 32 (·.rotateRight (imm.toNat % 32))⟩, σ) := by
+      .ok (⟨k * 32, x.lanesMap 32 (·.rotateRight (imm.toNat % 32))⟩, σ) := by
   have hd : Isa.div ((k * 32 : Nat) : Int) 32 = .ok (k : Int) := by
     simp only [Isa.div]; rw [ite_eq_left (by omega)]; congr 1; omega
   have hr : Isa.intRange 0 ((k : Int) - 1) = (List.range k).map (fun i : Nat => (0 : Int) + (i : Int)) := by
@@ -62,7 +62,7 @@ theorem Instr_PRORD_m_ones (σ : St) (k : Nat) (hk : k ≤ 64) (old : Bits) (x :
   congr 3
   apply BitVec.eq_of_getLsbD_eq
   intro j hj
-  rw [hb, BitVec.mapLanes, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
+  rw [hb, BitVec.lanesMap, BitVec.ofLanes, getLsbD_laneFold (k * 32) 32 (by decide)]
   simp only [hj, decide_true, Bool.true_and, show j < 32 * k by omega, show j < 32 * (k * 32 / 32) by omega]
   rw [hs, prord_lane _ _ (Nat.mod_lt _ (by decide))]
   simp only [Isa.Shift_Right_Logical, Isa.Shift_Left_Logical, checked_eq, Logic.or, Bits.or, Bits.same, BitVec.lane,
@@ -71,7 +71,7 @@ theorem Instr_PRORD_m_ones (σ : St) (k : Nat) (hk : k ≤ 64) (old : Bits) (x :
 
 theorem Instr_PRORD_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x : BitVec aw.bits) (imm : BitVec 8) :
     (Instr_PRORD_m 32 (aw.bits : Int) old (Isa.All_Ones 64) ⟨aw.bits, x⟩ ⟨8, imm⟩).run σ =
-      .ok (⟨aw.bits, x.mapLanes 32 (·.rotateRight (imm.toNat % 32))⟩, σ) := by
+      .ok (⟨aw.bits, x.lanesMap 32 (·.rotateRight (imm.toNat % 32))⟩, σ) := by
   cases aw
   · exact Instr_PRORD_m_ones σ 4 (by decide) old x imm
   · exact Instr_PRORD_m_ones σ 8 (by decide) old x imm
@@ -113,7 +113,7 @@ theorem prordRR_run (aw : AvxWidth) (d s : RegMm) (σ : St) (h : Inv σ) (hv : V
     (he : dc.context.evex_prefix_present = true) (ip : BitVec 64) (hip : dc.ip = ⟨64, ip⟩) (x : BitVec 8)
     (hfetch : (Mem_Fetch ⟨64, ip⟩ 8).run (resetStep σ) = .ok (⟨8, x⟩, resetStep σ)) :
     (step (prordRR aw dst src dc)).run σ =
-      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth aw.bits).mapLanes 32 (·.rotateRight (x.toNat % 32))).setWidth 512)
+      .ok ((), vexPost d ((((σ.zmm s.fin).setWidth aw.bits).lanesMap 32 (·.rotateRight (x.toNat % 32))).setWidth 512)
         σ (ip + 1#64)) := by
   have hτ := Inv_resetStep σ h
   have hvτ : VexOn (resetStep σ) := hv
@@ -194,9 +194,9 @@ theorem encode_prord_rr (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr) (choic
 theorem interp_prord_rr [Labels] {aw : AvxWidth} (d s : AvxReg aw) (c : ConstExpr) (st : MachineData)
     (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx .W64 aw (.vprord (.avx d) (.avx s) c)) st p).All post ↔
-      post ⟨st.setAvxReg d ((st.zmms.get s).mapLanes 32
+      post ⟨st.setAvxReg d ((st.zmms.get s).lanesMap 32
         (·.rotateRight ((v.toBitVec.take 8).toNat % 32))), p.upper⟩ := by
-  rw [← hv]; exact Iff.rfl
+  rw [← hv, lanesMap_eq_mapLanes32]; exact Iff.rfl
 
 /-- Kraken's `vprord` on registers matches Intel's spec, for all 32 registers at every vector length
 and any constant that fits a byte: each dword rotates right by the immediate's low byte modulo 32,
@@ -221,7 +221,7 @@ theorem prord_rr_matches (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr) :
     (by subst hdc; simp only [Enc.decodeE, ctxE, hpp]) (by subst hdc; rfl) (by subst hdc; rfl) (by subst hdc; rfl)
     (by subst hdc; simp only [Enc.decodeE, ctxE, hW]; rfl) (by subst hdc; rfl) _ (by subst hdc; rfl) _ hfe
   rw [imm8_take, ← hup, hrel.zmm, zmms_get] at hstep
-  generalize hw : (s₀.zmms.get s).mapLanes 32 (·.rotateRight ((v.toBitVec.take 8).toNat % 32)) = w at hstep
+  generalize hw : (s₀.zmms.get s).lanesMap 32 (·.rotateRight ((v.toBitVec.take 8).toNat % 32)) = w at hstep
   obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
   have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
   have hrun : Sdm.runAtE e p.lower.toBitVec σ = .ok ((), vexPost d.base (w.setWidth 512) σ p.upper.toBitVec) := by
@@ -306,7 +306,7 @@ theorem prordMem_step (aw : AvxWidth) (d : RegMm) (σ : St) (h : Inv σ) (hv : V
 theorem prordMemTail_run (aw : AvxWidth) (d : RegMm) (σ : St) (h : Inv σ) (hv : VexOn σ) (dst : Bits)
     (hd : Isa.Unsigned dst = (d.num : Int)) (nip : BitVec 64) (x v : BitVec aw.bits) (imm : BitVec 8) :
     (prordMemTail aw dst ⟨aw.bits, x⟩ ⟨8, imm⟩ nip ⟨aw.bits, v⟩).run (resetStep σ) =
-      .ok ((), vexPost d ((v.mapLanes 32 (·.rotateRight (imm.toNat % 32))).setWidth 512) σ nip) := by
+      .ok ((), vexPost d ((v.lanesMap 32 (·.rotateRight (imm.toNat % 32))).setWidth 512) σ nip) := by
   simp only [prordMemTail, run_bind, Outcome.bind, run_Next_IP_write, Instr_PRORD_m_aw]
   rw [show ({ resetStep σ with nextIp := nip } : St) = popStart σ nip from rfl,
     wrW_run aw _ (popStart_inv σ _ h) hv d dst hd]
@@ -384,9 +384,10 @@ theorem interp_prord_mem [Labels] (ad : Width) {aw : AvxWidth} (d : AvxReg aw) (
     (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
     (Kraken.run (.avx ad aw (.vprord (.avx d) (.mem m) c)) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
-        post ⟨st.setAvxReg d ((BitVec.ofInt aw.bits i).mapLanes 32
+        post ⟨st.setAvxReg d ((BitVec.ofInt aw.bits i).lanesMap 32
           (·.rotateRight ((v.toBitVec.take 8).toNat % 32))), p.upper⟩ := by
   rw [← hv]
+  simp only [lanesMap_eq_mapLanes32]
   simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
@@ -443,7 +444,7 @@ theorem prord_mem_matchesA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d : Av
       rw [Outcome.All_bind]
       exact this _
   | some i =>
-    generalize hw : (BitVec.ofInt aw.bits i).mapLanes 32 (·.rotateRight ((v.toBitVec.take 8).toNat % 32)) = w
+    generalize hw : (BitVec.ofInt aw.bits i).lanesMap 32 (·.rotateRight ((v.toBitVec.take 8).toNat % 32)) = w
     obtain ⟨hV, hk⟩ := zmms_set aw d w s₀.zmms
     have hr := vex_rel d w s₀ σ p.upper _ hinv hrel _ hV hk
     refine ⟨True, false, fun _ => vexPost d.base (w.setWidth 512) σ p.upper.toBitVec,
