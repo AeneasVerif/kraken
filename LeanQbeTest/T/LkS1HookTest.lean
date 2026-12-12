@@ -424,10 +424,12 @@ extern u64 c0_mheap_add_region(C0MultiHeap *mh, u64 base, u64 len);
 extern u32 lk_ro_mpz_valid(u64 o);
 extern u32 lk_ro_nat_to_u64(u64 o, u64 *out);
 extern u32 lk_ro_expr_is_ground(u64 o);
-extern u32 lk_ro_recognize_trigger(u64 expr_o, u64 eff_name, u64 rsl_name, LkHookTrigger *out);
+extern u32 lk_ro_extract_nat_lit(u64 e, u64 *out_nat);
+extern u32 lk_ro_recognize_trigger(u64 expr_o, u64 rsl_name, LkHookTrigger *out);
 extern u32 lk_ro_sized_bytes_len(u64 o, u64 *out_len);
 extern u32 lk_ro_sized_bytes_copy(u64 o, u8 *dst, u64 cap, u64 *out_len);
 extern u64 lk_c0_marshal_prod_nat_nat(C0MultiHeap *mh, u64 rc, u8 *out_buf, u64 out_len);
+extern u64 lk_c0_marshal_expr_nat_lit(C0MultiHeap *mh, u64 nat_obj);
 extern u64 lk_ro_ctor_get(u64 o, u32 i);
 
 /* Helper: bump-allocate 8-byte aligned raw memory from a caller test arena. */
@@ -568,30 +570,29 @@ u64 lks1_test_codec_and_trigger(u64 arena, u64 arena_len) {
     if (lk_ro_expr_is_ground(e_bad) != 0u) { return 114ULL; }
     bit_idx = bit_idx + 1u;
   }
-  /* 4. lk_ro_recognize_trigger: evalFuelFree (4 args, arbitrary proof) & runSafeLqb0 */
-  u64 s_eff = lks1_mk_str(&cur, end, 0x6575466C617665ULL, 0ULL, 7ULL);
+  /* 4. lk_ro_recognize_trigger: Kernel_0-reducible runSafeLqb0 (4 nat args) */
   u64 s_rsl = lks1_mk_str(&cur, end, 0x6661536E7572ULL, 0ULL, 6ULL);
-  u64 nm_eff = lks1_mk_name1(&cur, end, s_eff, 111ULL);
   u64 nm_rsl = lks1_mk_name1(&cur, end, s_rsl, 222ULL);
-  u64 e_eff = lks1_mk_const_expr(&cur, end, nm_eff, 0ULL);
+  u64 e_rsl = lks1_mk_const_expr(&cur, end, nm_rsl, 0ULL);
   u64 e_prog = lks1_mk_nat_expr(&cur, end, (17ULL << 1ULL) | 1ULL, 0ULL);
   u64 e_in = lks1_mk_nat_expr(&cur, end, (25ULL << 1ULL) | 1ULL, 0ULL);
   u64 e_scr = lks1_mk_nat_expr(&cur, end, (8ULL << 1ULL) | 1ULL, 0ULL);
-  u64 e_prf = lks1_mk_const_expr(&cur, end, nm_rsl, 0ULL);
-  u64 app1 = lks1_mk_app_expr(&cur, end, e_eff, e_prog, 0ULL);
+  u64 e_fuel = lks1_mk_nat_expr(&cur, end, (64ULL << 1ULL) | 1ULL, 0ULL);
+  u64 app1 = lks1_mk_app_expr(&cur, end, e_rsl, e_prog, 0ULL);
   u64 app2 = lks1_mk_app_expr(&cur, end, app1, e_in, 0ULL);
   u64 app3 = lks1_mk_app_expr(&cur, end, app2, e_scr, 0ULL);
-  u64 app4 = lks1_mk_app_expr(&cur, end, app3, e_prf, 0ULL);
+  u64 app4 = lks1_mk_app_expr(&cur, end, app3, e_fuel, 0ULL);
   LkHookTrigger *tr = (LkHookTrigger *)lks1_bump(&cur, end, 48ULL);
-  if (lk_ro_recognize_trigger(app4, nm_eff, nm_rsl, tr) != LK_HOOK_ERR_OK) { return 115ULL; }
-  if (tr->kind != LK_TRIG_EVAL_FUEL_FREE || tr->scr_len != 8ULL || tr->proof_arg != e_prf) {
+  if (lk_ro_recognize_trigger(app4, nm_rsl, tr) != LK_HOOK_ERR_OK) { return 115ULL; }
+  if (tr->kind != LK_TRIG_RUN_SAFE_LQB0 || tr->scr_len != 8ULL ||
+      tr->fuel != 64ULL || tr->_reserved != 0ULL) {
     return 116ULL;
   }
-  u64 app_ng = lks1_mk_app_expr(&cur, end, app3, e_prf, (1ULL << 40ULL));
-  if (lk_ro_recognize_trigger(app_ng, nm_eff, nm_rsl, tr) != LK_HOOK_ERR_NON_GROUND) {
+  u64 app_ng = lks1_mk_app_expr(&cur, end, app3, e_fuel, (1ULL << 40ULL));
+  if (lk_ro_recognize_trigger(app_ng, nm_rsl, tr) != LK_HOOK_ERR_NON_GROUND) {
     return 117ULL;
   }
-  /* 5. lk_c0_marshal_prod_nat_nat roundtrip on LK-3c MultiHeap */
+  /* 5. lk_c0_marshal_prod_nat_nat & lk_c0_marshal_expr_nat_lit roundtrips on LK-3c MultiHeap */
   C0MultiHeap *mh = (C0MultiHeap *)lks1_bump(&cur, end, (u64)sizeof(C0MultiHeap));
   c0_mheap_init(mh);
   u64 hbase = lks1_bump(&cur, end, 16384ULL);
@@ -610,6 +611,11 @@ u64 lks1_test_codec_and_trigger(u64 arena, u64 arena_len) {
   }
   if (rb[0] != (u8)0x51 || rb[1] != (u8)0x82 || rb[2] != (u8)0x73 || rb[3] != (u8)0x24) {
     return 122ULL;
+  }
+  u64 ex_lit = lk_c0_marshal_expr_nat_lit(mh, (42ULL << 1ULL) | 1ULL);
+  if (ex_lit == 0ULL || lk_ro_expr_is_ground(ex_lit) != 1u) { return 123ULL; }
+  if (lk_ro_extract_nat_lit(ex_lit, out_u) != 1u || *out_u != ((42ULL << 1ULL) | 1ULL)) {
+    return 124ULL;
   }
   return 0ULL;
 }
@@ -841,6 +847,8 @@ u64 lks1_test_env_pinned(u64 arena, u64 arena_len) {
   u64 def_stub = lks1_mk_axiom_ci(&cur, end, cv_def, 0u);
   u64 def_bad_v = lks1_mk_defn_ci(&cur, end, cv_def, val_bad, LK_DEF_SAFETY_SAFE);
   u64 def_bad_t = lks1_mk_defn_ci(&cur, end, cv_def_t, val0, LK_DEF_SAFETY_SAFE);
+  u64 def_bad_h = lks1_mk_defn_ci(&cur, end, cv_def, val0, LK_DEF_SAFETY_SAFE);
+  *((u64 *)(*((u64 *)(def_bad_h + 8ULL)) + 24ULL)) = 3ULL;
   u64 def_part = lks1_mk_defn_ci(&cur, end, cv_def, val0, LK_DEF_SAFETY_PARTIAL);
   u64 ind_ok = lks1_mk_induct_ci(&cur, end, cv_ind, 1ULL, 0u);
   u64 ind_bad = lks1_mk_induct_ci(&cur, end, cv_ind, 2ULL, 0u);
@@ -887,6 +895,9 @@ u64 lks1_test_env_pinned(u64 arena, u64 arena_len) {
   ivals[1] = def_bad_t;
   e_neg = lks1_mk_env(&cur, end, 0ULL, 0ULL, inms, ivals, 5ULL, 0u);
   if (lk_ro_verify_env_pinned(e_neg, pins, 5ULL, wl) != 0u) { return 207ULL; }
+  ivals[1] = def_bad_h;
+  e_neg = lks1_mk_env(&cur, end, 0ULL, 0ULL, inms, ivals, 5ULL, 0u);
+  if (lk_ro_verify_env_pinned(e_neg, pins, 5ULL, wl) != 0u) { return 216ULL; }
   ivals[1] = def_part;
   e_neg = lks1_mk_env(&cur, end, 0ULL, 0ULL, inms, ivals, 5ULL, 0u);
   if (lk_ro_verify_env_pinned(e_neg, pins, 5ULL, wl) != 0u) { return 208ULL; }
@@ -947,10 +958,8 @@ u64 lks1_test_hook_eval_e2e(u64 arena, u64 arena_len) {
   /* SizedBytes input [0x11, 0x22, 0x33, 0x44] -> 0x0144332211 (fits in small scalar Nat!) */
   u64 in_nat = (0x0144332211ULL << 1ULL) | 1ULL;
   u64 scr_nat = (8ULL << 1ULL) | 1ULL;
-  u64 s_eff = lks1_mk_str(&cur, end, 0x6575466C617665ULL, 0ULL, 7ULL);
   u64 s_rsl = lks1_mk_str(&cur, end, 0x6661536E7572ULL, 0ULL, 6ULL);
   u64 s_acc = lks1_mk_str(&cur, end, 0x6363416C657566ULL, 0ULL, 7ULL);
-  u64 nm_eff = lks1_mk_name1(&cur, end, s_eff, 11ULL);
   u64 nm_rsl = lks1_mk_name1(&cur, end, s_rsl, 22ULL);
   u64 nm_acc = lks1_mk_name1(&cur, end, s_acc, 33ULL);
   u64 ty0 = lks1_mk_nat_expr(&cur, end, (1ULL << 1ULL) | 1ULL, 0ULL);
@@ -967,33 +976,31 @@ u64 lks1_test_hook_eval_e2e(u64 arena, u64 arena_len) {
   pins[0].name_obj = nm_acc;
   pins[0].expected_cinfo = acc_stub;
   pins[0].pin_kind = LK_PIN_KIND_THM_OR_STUB;
-  LkHookConfig *cfg = (LkHookConfig *)lks1_bump(&cur, end, 40ULL);
-  cfg->eval_fuel_free_name = nm_eff;
+  LkHookConfig *cfg = (LkHookConfig *)lks1_bump(&cur, end, 24ULL);
   cfg->run_safe_lqb0_name = nm_rsl;
   cfg->pins = pins;
   cfg->num_pins = 1ULL;
-  cfg->default_fuel = 64ULL;
-  u64 e0 = lks1_mk_const_expr(&cur, end, nm_eff, 0ULL);
+  u64 e0 = lks1_mk_const_expr(&cur, end, nm_rsl, 0ULL);
   u64 e1 = lks1_mk_app_expr(&cur, end, e0, lks1_mk_nat_expr(&cur, end, prog_nat, 0ULL), 0ULL);
   u64 e2 = lks1_mk_app_expr(&cur, end, e1, lks1_mk_nat_expr(&cur, end, in_nat, 0ULL), 0ULL);
   u64 e3 = lks1_mk_app_expr(&cur, end, e2, lks1_mk_nat_expr(&cur, end, scr_nat, 0ULL), 0ULL);
-  u64 e4 = lks1_mk_app_expr(&cur, end, e3, lks1_mk_const_expr(&cur, end, nm_acc, 0ULL), 0ULL);
+  u64 fuel_nat = (64ULL << 1ULL) | 1ULL;
+  u64 e4 = lks1_mk_app_expr(&cur, end, e3, lks1_mk_nat_expr(&cur, end, fuel_nat, 0ULL), 0ULL);
   LkLqb0Scratch *sc = (LkLqb0Scratch *)lks1_bump(&cur, end, (u64)sizeof(LkLqb0Scratch));
-  sc->prog_words = (u64 *)lks1_bump(&cur, end, 64ULL * 8ULL);
-  sc->prog_cap_words = 64ULL;
-  sc->arena = (u8 *)lks1_bump(&cur, end, 256ULL);
-  sc->arena_cap = 256ULL;
-  sc->reg_stack = (u64 *)lks1_bump(&cur, end, 128ULL * 8ULL);
-  sc->reg_cap = 128ULL;
-  sc->frame_stack = (u64 *)lks1_bump(&cur, end, 32ULL * 8ULL);
-  sc->frame_cap = 32ULL;
+  sc->prog_buf = (u8 *)lks1_bump(&cur, end, 512ULL);
+  sc->prog_cap = 512ULL;
+  sc->in_buf = (u8 *)lks1_bump(&cur, end, 256ULL);
+  sc->in_cap = 256ULL;
+  sc->work_buf = (u8 *)lks1_bump(&cur, end, 8192ULL);
+  sc->work_cap = 8192ULL;
   LkHookOut *out_st = (LkHookOut *)lks1_bump(&cur, end, 32ULL);
-  /* 1. Positive end-to-end eval */
+  /* 1. Positive end-to-end eval via verified CoreVM.lqb0_exec */
   if (lk_hook_eval_ro(env_ok, e4, cfg, wl, sc, out_st) != 1u) { return 301ULL; }
   if (out_st->ok != 1u || out_st->err_code != LK_HOOK_ERR_OK ||
       out_st->rc != 4ULL || out_st->out_len != 4ULL) { return 302ULL; }
-  if (sc->arena[0] != (u8)(0x11 ^ 0x5A) || sc->arena[1] != (u8)(0x22 ^ 0x5A) ||
-      sc->arena[2] != (u8)(0x33 ^ 0x5A) || sc->arena[3] != (u8)(0x44 ^ 0x5A)) { return 303ULL; }
+  u8 *out_slice = sc->work_buf + sc->out_off;
+  if (out_slice[0] != (u8)(0x11 ^ 0x5A) || out_slice[1] != (u8)(0x22 ^ 0x5A) ||
+      out_slice[2] != (u8)(0x33 ^ 0x5A) || out_slice[3] != (u8)(0x44 ^ 0x5A)) { return 303ULL; }
   /* 2. Negative: tampered EnvPinned rejected */
   if (lk_hook_eval_ro(env_bad, e4, cfg, wl, sc, out_st) != 0u ||
       out_st->err_code != LK_HOOK_ERR_ENV_UNPINNED) { return 304ULL; }
@@ -1121,7 +1128,14 @@ private def lkS1C99Driver : String :=
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_acyclic
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_sound_acyclic
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_evalFuelFree_acyclic
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookCertMod_moduleOk
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookDispatchMod_moduleOk
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookUnit
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookEvalRo_sound
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookEvalRo_implies_callSpec
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHook_lqb0Exec_callSpec
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHook_lqb0_realized_sound
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHook_lqb0_realized_ok_eq_evalFuelFree
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHook_linkedCertScc_eval_ro_sound
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.nv_lk_ro_persistent_expr_ground
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.nv_lk_ro_mpz_rejects_negative_size
 #assert_std3 LeanQbeTest.T.LkS1HookTest.test_fromrb64_demo_refl

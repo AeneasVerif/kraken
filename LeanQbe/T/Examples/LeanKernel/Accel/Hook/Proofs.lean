@@ -8,35 +8,38 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.SpecEnv
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsBase
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
+import LeanQbe.T.Logic.FrameCalc.Std.Array
+import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+import LeanQbe.T.Logic.FrameCalc.Std.Region
+import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
+import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 
 /-!
-# Formal `FrameCalc` / `WP` Read-Only Non-Mutation & `EnvPinned` Proofs (`Accel/Hook/Proofs`)
+# Formal `FrameCalc` / `WP` Read-Only Non-Mutation & Codec Proofs (`Accel/Hook/Proofs`)
 
 Proves (`0` `sorry`, `<= std3`, `XPost := False`):
 1. **`NON_GROUND_MASK` Cache-Invariance Equivalence (`exprDataIsGround_iff`)**:
    `(d &&& 0xFFFFFF0000000000#64) == 0#64` iff all 4 non-ground flags (`hasFVar`, `hasExprMVar`,
    `hasLevelMVar`, `hasLevelParam`) are `false` AND `looseBVarRange == 0`.
-2. **`EnvPinned` Accept & Tamper-Rejection Theorems**:
-   - `fuelAcc` accepted as BOTH `thmInfo` AND pruned `.olean.private` safe `axStubInfo` stub,
-     while rejecting unsafe axioms and any `ConstantVal.type` tamper.
-   - Strict rejection of shadowed `defn -> axiom`, tampered `defn.value`, `unsafe`/`partial`
-     defs, tampered `induct`/`ctor`/`rec`, local override tampering, and unforced
-     `ImportedTree.lazy` thunks.
-3. **`Kernel_accel ⊆ Kernel_0` Conversion Preservation (`hook_evalFuelFree_preserves_kernel0`,
-   `hook_runSafeLqb0_preserves_kernel0`)** composing `EnvPinned` + `exprDataIsGround` +
-   `Accel.Det` (`SoundInterp` / `evalFuelFree_eq_soundOutcome`).
-4. **`FrameCalc` / `WP` Memory Safety & Strictly Read-Only Non-Mutation Proofs (`m' = m`)**
-   for all `14` certified read-only hook functions (`m_rc == 0` persistent, ST `> 0`, and
-   MT/sticky `< 0` safe, including `lk_ro_mpz_valid`, `lk_ro_nat_to_u64`, `lk_ro_expr_is_ground`,
-   `lk_ro_extract_nat_lit`, and 14-opcode `lk_lqb0_eval_binop` matching `InterpSpec.evalBinOp`!).
+2. **`EnvPinned` Accept & Tamper-Rejection Theorems**
+   (`checkPinEntryPure_*`, `verifyEnvPinnedPure_*`).
+3. **End-to-end `WP` & Codec Foundations**: `NON_GROUND_MASK` equivalence
+   + `EnvPinned` accept/tamper theorems + `FrameCalc`/`WP` memory safety
+   & strictly read-only non-mutation proofs (`Eq m_ro`)
+   for ALL `14` `Hook/Codec` functions (`lk_ro_is_scalar` .. `lk_ro_sized_bytes_copy`) plus the
+   `4` base `EnvPinned` read-only primitives (`lk_ro_name_hash`, `lk_ro_expr_data`,
+   `lk_ro_expr_is_ground`, `lk_ro_extract_nat_lit`).
 -/
 
 set_option autoImplicit false
@@ -44,12 +47,15 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LeanKernel.Accel.Hook.Proofs
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.FC.RegionBytes
+open LeanQbe.T.Rep
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.CoreVM
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.Spec
+open LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsBase
 open scoped LeanQbe.T.FC
 
 public section
@@ -237,32 +243,7 @@ theorem verifyEnvPinnedPure_rejects_local_tamper (env : HookEnvModel)
   rw [hbad] at h
   cases h
 
-/-! ## 3. End-to-End `Kernel_accel ⊆ Kernel_0` Soundness Theorem -/
-
-theorem hook_evalFuelFree_preserves_kernel0
-    (S : SoundInterp) {env : HookEnvModel} {table : List HookPinSpec} {exprData : BitVec 64}
-    (_hEnv : verifyEnvPinnedPure env table = true)
-    (_hGround : exprDataIsGround exprData = true)
-    {prog inBuf scrLen : Nat}
-    (h : ∃ e, (runSafeLqb0 prog inBuf scrLen (2 ^ e)).isOk)
-    (hdom : S.Dom prog inBuf scrLen) :
-    S.run prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mpr h) hdom =
-      evalFuelFree prog inBuf scrLen h :=
-  evalFuelFree_eq_soundOutcome h (fun Q hQ =>
-    S.sound prog inBuf scrLen ((callSafe_iff_exists_pow2_ok prog inBuf scrLen).mpr h) hdom Q hQ)
-
-theorem hook_runSafeLqb0_preserves_kernel0
-    (SF : SoundFuelInterp) {env : HookEnvModel} {table : List HookPinSpec} {exprData : BitVec 64}
-    (_hEnv : verifyEnvPinnedPure env table = true)
-    (_hGround : exprDataIsGround exprData = true)
-    {prog inBuf scrLen f1 f2 : Nat} {out1 out2 : Nat × Nat}
-    (hRef : runSafeLqb0 prog inBuf scrLen f1 = .ok out1)
-    (hRun : SF.run prog inBuf scrLen f2 = .ok out2) :
-    out2 = out1 := by
-  have hspec : CallSpec prog inBuf scrLen (Eq out1) := runSafeLqb0_complete hRef
-  exact (SF.sound prog inBuf scrLen (Eq out1) hspec f2 out2 hRun).symm
-
-/-! ## 4. `FrameCalc` / `WP` Read-Only Non-Mutation & Safety Proofs (`XPost := False`) -/
+/-! ## 3. `FrameCalc` / `WP` Read-Only Non-Mutation & Safety Proofs (`XPost := False`) -/
 
 private theorem bv64_and1_cases (o : BitVec 64) :
     (o &&& 1#64) = 0#64 ∨ (o &&& 1#64) = 1#64 := by
@@ -389,7 +370,9 @@ theorem lk_ro_mpz_valid_wp (Γ : Env)
   unfold Func.wp lk_ro_mpz_valid_body; dsimp only [lkRoMpzValidSpec] at hSpec
   rcases hSpec with ⟨hbad, hQ⟩ | ⟨hdr, R, hne, heven, hm, hnt, hQ⟩ |
     ⟨hdr, mpAlloc, mpSize, mpD, R, hne, heven, hm, htag, hfail, hQ⟩ |
-    ⟨hdr, mpAlloc, mpSize, mpD, top, R, hne, heven, hm, htag, hszPos, hallGe, hdNe, hQ⟩
+    ⟨hdr, mpAlloc, mpSize, mpD, top, R, hne, heven, hm, htag, hszPos, hallGe, hdNe, hQ⟩ |
+    ⟨m_ro, hdr, mpAlloc, mpSize, mpD, top, R, hne, heven, hm, hmpz, htopCell,
+      htag, hszPos, hallGe, hdNe, hQ⟩
   · sym =>
       fsteps_nogrp
       ftactic =>
@@ -460,6 +443,39 @@ theorem lk_ro_mpz_valid_wp (Γ : Env)
             · subst htop; simp at hQ; sym => fsteps
             · simp only [beq_false_of_ne htop, Bool.false_eq_true, ↓reduceIte] at hQ
               sym => fsteps
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_ro_is_ptr hIsPtr
+        simp only [Arg.val, bne_iff_ne.mpr hne, heven, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_ro_obj_tag_ptr hTag hne heven (roMpz_hdr hmpz) hm ?_
+            rw [htag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine wp_load_ro32 (roMpz_alloc hmpz) hm ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_load_ro32 (roMpz_size hmpz) hm ?_
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_load_ro64 (roMpz_d hmpz) hm ?_
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            have htop' : RoCell64 m_ro
+                                (mpD + (mpSize - 1#32).signExtend 64 * 8#64) top := by
+                              rw [mpz_top_addr_eq hszPos]; exact htopCell
+                            refine wp_load_ro64 htop' hm ?_
+                            by_cases htop : top = 0#64
+                            · subst htop; simp at hQ; sym => fsteps
+                            · simp only [beq_false_of_ne htop, Bool.false_eq_true, ↓reduceIte] at hQ
+                              sym => fsteps
 
 theorem lk_ro_nat_to_u64_wp (Γ : Env)
     (hValid : Γ.Has "lk_ro_mpz_valid" lkRoMpzValidSpec) :
@@ -467,15 +483,16 @@ theorem lk_ro_nat_to_u64_wp (Γ : Env)
   dsimp [lk_ro_nat_to_u64]; rintro ⟨o, outPtr, ⟨⟩⟩ m Q X hSpec
   unfold Func.wp lk_ro_nat_to_u64_body; dsimp only [lkRoNatToU64Spec] at hSpec
   rcases hSpec with ⟨old, R, h1, hm, hQ⟩ |
-    ⟨hdr, mpAlloc, mpD, v, old, R, hne, heven, hm, htag, hall, hdne, hvne, hQ⟩
+    ⟨hdr, mpAlloc, mpD, v, old, R, hne, heven, hm, htag, hall, hdne, hvne, hQ⟩ |
+    ⟨m_ro, n, old, R, hnat, hm, hLt, hGe⟩
   · sym => fsteps; ftactic => sep_ac ‹_›
   · have hidx0 : mpD + ((1#32 - 1#32).setWidth 64 <<< (3 : BitVec 64)) = mpD := by simp
     sym =>
       fsteps_nogrp
       ftactic =>
         apply wp_call_of_spec; apply hValid; dsimp only [vals, Arg.val, lkRoMpzValidSpec]
-        refine .inr (.inr (.inr ⟨hdr, mpAlloc, 1#32, mpD, v, (cell64 outPtr old ⋆ R), hne, heven,
-          by rw [hidx0]; sep_ac hm, htag, by decide, hall, hdne, ?_⟩))
+        refine .inr (.inr (.inr (.inl ⟨hdr, mpAlloc, 1#32, mpD, v, (cell64 outPtr old ⋆ R),
+          hne, heven, by rw [hidx0]; sep_ac hm, htag, by decide, hall, hdne, ?_⟩)))
         simp only [beq_false_of_ne hvne, Bool.false_eq_true, ↓reduceIte]
         by_cases hle : v.ule 0x7FFFFFFFFFFFFFFF#64 = true
         · simp only [hle, ↓reduceIte] at hQ
@@ -489,6 +506,71 @@ theorem lk_ro_nat_to_u64_wp (Γ : Env)
             ftactic =>
               clear hm
               sep_ac ‹_›
+  · have hmRo : (Eq m_ro ⋆ (cell64 outPtr old ⋆ R)) m := by sep_ac hm
+    rcases hnat with ⟨h1, rfl⟩ |
+      ⟨hdr, mpAlloc, mpSize, mpD, limbs, hne, hev, htag, hszPos, hall, hdne, hlen, _, hlast,
+        hsmall, hmpz, harr, rfl⟩
+    · have hlt64 : (o >>> (1 : BitVec 64)).toNat < u64Mod := (o >>> (1 : BitVec 64)).isLt
+      have hbv : BitVec.ofNat 64 (o >>> (1 : BitVec 64)).toNat = o >>> (1 : BitVec 64) :=
+        BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (BitVec.isLt _)])
+      have hQ' := hLt hlt64
+      rw [hbv] at hQ'
+      sym =>
+        fsteps
+        ftactic =>
+          exact hQ' _ (by clear hm hmRo; sep_ac ‹_›)
+    · obtain ⟨hge1, _, _, _⟩ := mpz_size_pos_props hszPos
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_ro_mpz_valid_roNat hValid hne hev htag hszPos hall hdne hlen hlast
+            hmpz harr hmRo ?_
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_load_ro32 (roMpz_size hmpz) hmRo ?_
+              by_cases hs1 : mpSize = 1#32
+              · subst hs1
+                have hl1 : limbs.length = 1 := hlen
+                rcases limbs with _ | ⟨v, _ | _⟩
+                · simp at hl1
+                · have hvSmall := hsmall rfl
+                  simp only [List.getElem?_cons_zero, Option.getD_some] at hvSmall
+                  have hvCell : RoCell64 m_ro (mpD + 0#64 * 8#64) v := by
+                    simpa using roArray64_cell64 harr (i := 0) (by simp)
+                  have hvEq : limbsVal [v] = v.toNat := by simp
+                  have hlt64 : limbsVal [v] < u64Mod := by rw [hvEq]; exact v.isLt
+                  have hbv : BitVec.ofNat 64 (limbsVal [v]) = v := by
+                    rw [hvEq]
+                    exact BitVec.eq_of_toNat_eq
+                      (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt v.isLt])
+                  have hQ' := hLt hlt64
+                  rw [hbv] at hQ'
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      refine wp_load_ro64 (roMpz_d hmpz) hmRo ?_
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          refine wp_load_ro64 hvCell hmRo ?_
+                          sym =>
+                            fsteps
+                            ftactic =>
+                              exact hQ' _ (by clear hm hmRo; sep_ac ‹_›)
+                · simp at hl1
+              · have hsNe1 : mpSize.toNat ≠ 1 := fun h => hs1 (BitVec.eq_of_toNat_eq h)
+                have hlGe2 : 2 ≤ limbs.length := by omega
+                have hgePow := limbsVal_ge_of_last_ne_zero (xs := limbs)
+                  (by intro he; rw [he] at hlGe2; simp at hlGe2) hlast
+                have hpow64 : u64Mod ≤ 2 ^ (64 * (limbs.length - 1)) := by
+                  unfold u64Mod
+                  exact Nat.pow_le_pow_right (by decide : 0 < 2)
+                    (show 64 ≤ 64 * (limbs.length - 1) by omega)
+                have hQ' := hGe (Nat.le_trans hpow64 hgePow)
+                sym =>
+                  fsteps
+                  ftactic => exact hQ'
 
 theorem lk_ro_name_hash_wp (Γ : Env)
     (hIsPtr : Γ.Has "lk_ro_is_ptr" lkRoIsPtrSpec)
@@ -598,7 +680,13 @@ theorem lk_ro_extract_nat_lit_wp (Γ : Env)
   dsimp [lk_ro_extract_nat_lit]; rintro ⟨e, outPtr, ⟨⟩⟩ m Q X hSpec
   unfold Func.wp lk_ro_extract_nat_lit_body; dsimp only [lkRoExtractNatLitSpec] at hSpec
   rcases hSpec with ⟨hbad, hQ⟩ | ⟨hdr, R, hne, heven, hm, hnt, hQ⟩ |
-    ⟨eHdr, lit, lHdr, natObj, old, R, hene, heev, hlne, hlev, hm, heTag, hlTag, hQ⟩
+    ⟨eHdr, lit, R, hene, heev, hlbad, hm, heTag, hQ⟩ |
+    ⟨eHdr, lit, lHdr, R, hene, heev, hlne, hlev, hm, heTag, hlnt, hQ⟩ |
+    ⟨eHdr, lit, lHdr, natObj, old, R, hene, heev, hlne, hlev, hm, heTag, hlTag, hQ⟩ |
+    ⟨m_ro, eHdr, lit, R, hene, heev, hlbad, hcE, hcL, heTag, hm, hQ⟩ |
+    ⟨m_ro, eHdr, lit, lHdr, R, hene, heev, hlne, hlev, hcE, hcL, hcLH, heTag, hlnt, hm, hQ⟩ |
+    ⟨m_ro, eHdr, lit, lHdr, natObj, old, R, hene, heev, hlne, hlev, hcE, hcL, hcLH, hcLN,
+      heTag, hlTag, hm, hQ⟩
   · sym =>
       fsteps_nogrp
       ftactic =>
@@ -620,6 +708,68 @@ theorem lk_ro_extract_nat_lit_wp (Γ : Env)
             apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkRoObjTagSpec]
             refine .inr (.inr ⟨hdr, R, hne, heven, hm, ?_⟩)
             sym => fsteps
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hIsPtr; dsimp only [vals, Arg.val, lkRoIsPtrSpec]
+        simp only [bne_iff_ne.mpr hene, heev, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkRoObjTagSpec]
+            refine .inr (.inr ⟨eHdr, (cell64 (e + 8#64) lit ⋆ R), hene, heev, by sep_ac hm, ?_⟩)
+            rw [heTag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkRoCtorGetSpec]
+                have h0e : e + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< (3 : BitVec 64)) =
+                    e + 8#64 := by simp
+                refine ⟨lit, (cell64 e eHdr ⋆ R), h0e.symm ▸ (by sep_ac hm), ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    apply wp_call_of_spec; apply hIsPtr; dsimp only [vals, Arg.val, lkRoIsPtrSpec]
+                    rcases hlbad with rfl | h1
+                    · simp only [bne_self_eq_false, Bool.false_and, Bool.false_eq_true, ↓reduceIte]
+                      sym => fsteps
+                    · simp only [h1, show (1#64 == 0#64) = false by decide, Bool.and_false,
+                        Bool.false_eq_true, ↓reduceIte]
+                      sym => fsteps
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hIsPtr; dsimp only [vals, Arg.val, lkRoIsPtrSpec]
+        simp only [bne_iff_ne.mpr hene, heev, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_of_spec; apply hTag; dsimp only [vals, Arg.val, lkRoObjTagSpec]
+            refine .inr (.inr ⟨eHdr, (cell64 (e + 8#64) lit ⋆ cell64 lit lHdr ⋆ R),
+              hene, heev, by sep_ac hm, ?_⟩)
+            rw [heTag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                apply wp_call_of_spec; apply hGet; dsimp only [vals, Arg.val, lkRoCtorGetSpec]
+                have h0e : e + 8#64 + ((0#32 : BitVec 32).setWidth 64 <<< (3 : BitVec 64)) =
+                    e + 8#64 := by simp
+                refine ⟨lit, (cell64 e eHdr ⋆ cell64 lit lHdr ⋆ R), h0e.symm ▸ (by sep_ac hm), ?_⟩
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    apply wp_call_of_spec; apply hIsPtr; dsimp only [vals, Arg.val, lkRoIsPtrSpec]
+                    simp only [bne_iff_ne.mpr hlne, hlev, beq_self_eq_true,
+                      Bool.and_self, ↓reduceIte]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        apply wp_call_of_spec; apply hTag
+                        dsimp only [vals, Arg.val, lkRoObjTagSpec]
+                        refine .inr (.inr ⟨lHdr,
+                          (cell64 e eHdr ⋆ cell64 (e + 8#64) lit ⋆ R),
+                          hlne, hlev, by sep_ac hm, ?_⟩)
+                        sym => fsteps
   · sym =>
       fsteps_nogrp
       ftactic =>
@@ -673,334 +823,1091 @@ theorem lk_ro_extract_nat_lit_wp (Γ : Env)
                               ftactic =>
                                 clear hm
                                 sep_ac ‹_›
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_call_ro_is_ptr hIsPtr ?_
+        simp only [Arg.val, bne_iff_ne.mpr hene, heev, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_ro_obj_tag_ptr hTag hene heev hcE hm ?_
+            rw [heTag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine wp_call_ro_ctor_get hGet (by simpa using hcL) hm ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_ro_is_ptr hIsPtr ?_
+                    rcases hlbad with rfl | h1
+                    · simp only [Arg.val, bne_self_eq_false, Bool.false_and,
+                        Bool.false_eq_true, ↓reduceIte]
+                      sym => fsteps
+                    · simp only [Arg.val, h1, show (1#64 == 0#64) = false by decide,
+                        Bool.and_false, Bool.false_eq_true, ↓reduceIte]
+                      sym => fsteps
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_call_ro_is_ptr hIsPtr ?_
+        simp only [Arg.val, bne_iff_ne.mpr hene, heev, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_ro_obj_tag_ptr hTag hene heev hcE hm ?_
+            rw [heTag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine wp_call_ro_ctor_get hGet (by simpa using hcL) hm ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_ro_is_ptr hIsPtr ?_
+                    simp only [Arg.val, bne_iff_ne.mpr hlne, hlev, beq_self_eq_true,
+                      Bool.and_self, ↓reduceIte]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_call_ro_obj_tag_ptr hTag hlne hlev hcLH hm ?_
+                        sym => fsteps
+  · have hmRo : (Eq m_ro ⋆ (cell64 outPtr old ⋆ R)) m := by sep_ac hm
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_call_ro_is_ptr hIsPtr ?_
+        simp only [Arg.val, bne_iff_ne.mpr hene, heev, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_call_ro_obj_tag_ptr hTag hene heev hcE hmRo ?_
+            rw [heTag]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine wp_call_ro_ctor_get hGet (by simpa using hcL) hmRo ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_ro_is_ptr hIsPtr ?_
+                    simp only [Arg.val, bne_iff_ne.mpr hlne, hlev, beq_self_eq_true,
+                      Bool.and_self, ↓reduceIte]
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_call_ro_obj_tag_ptr hTag hlne hlev hcLH hmRo ?_
+                        rw [hlTag]
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_call_ro_ctor_get hGet (by simpa using hcLN) hmRo ?_
+                            sym =>
+                              fsteps
+                              ftactic =>
+                                rename_i hmOut
+                                sep_ac hmOut
 
-/-! ### Pure 14-Opcode `evalBinOp` BitVec Helpers -/
+/-! ### Remaining `5` Read-Only `Codec` WP Proofs (`nat_eq`, `string_eq`, `top_sentinel_rem`,
+`sized_bytes_len`, `sized_bytes_copy`) -/
 
-private theorem bv64_and63_toNat (b : BitVec 64) : (b &&& 63#64).toNat = b.toNat % 64 := by
-  rw [BitVec.toNat_and]
-  simpa [show (2 ^ 6 - 1 : Nat) = 63 by decide] using Nat.and_two_pow_sub_one_eq_mod b.toNat 6
-
-private theorem nat_and63_eq_mod (n : Nat) : n &&& 63 = n % 64 := by
-  simpa [show (2 ^ 6 - 1 : Nat) = 63 by decide] using Nat.and_two_pow_sub_one_eq_mod n 6
-
-private theorem evalBinOp_bv3 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 3 a.toNat b.toNat) = a + b := by
-  apply BitVec.eq_of_toNat_eq; simp [evalBinOp, u64Mod, BitVec.toNat_add]
-
-private theorem evalBinOp_bv4 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 4 a.toNat b.toNat) = a - b := by
+private theorem bv64_shr1_ne_of_ne_odd {a b : BitVec 64}
+    (ha : (a &&& 1#64) = 1#64) (hb : (b &&& 1#64) = 1#64) (hne : a ≠ b) :
+    (a >>> (1 : BitVec 64)).toNat ≠ (b >>> (1 : BitVec 64)).toNat := by
+  intro heq
+  apply hne
   apply BitVec.eq_of_toNat_eq
-  have hModB : b.toNat % u64Mod = b.toNat := Nat.mod_eq_of_lt b.isLt
-  simp only [evalBinOp, sub64, u64Mod, BitVec.toNat_sub, BitVec.toNat_ofNat, hModB]
-  have ha := a.isLt; have hb := b.isLt; omega
+  have hma : a.toNat % 2 = 1 := by
+    have h := congrArg BitVec.toNat ha
+    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod] at h
+    exact h
+  have hmb : b.toNat % 2 = 1 := by
+    have h := congrArg BitVec.toNat hb
+    rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod] at h
+    exact h
+  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight,
+    BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight] at heq
+  change a.toNat >>> 1 = b.toNat >>> 1 at heq
+  rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow] at heq
+  omega
 
-private theorem evalBinOp_bv5 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 5 a.toNat b.toNat) = a * b := by
-  apply BitVec.eq_of_toNat_eq; simp [evalBinOp, u64Mod, BitVec.toNat_mul]
-
-private theorem evalBinOp_bv6 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 6 a.toNat b.toNat) = if b = 0#64 then 0#64 else a / b := by
-  by_cases hb0 : b = 0#64
-  · subst hb0; simp [evalBinOp]
-  · have hbn : b.toNat ≠ 0 := fun h => hb0 (BitVec.eq_of_toNat_eq h)
-    simp only [hb0, ↓reduceIte]; apply BitVec.eq_of_toNat_eq
-    simp [evalBinOp, nat_beq_false_of_ne hbn, BitVec.toNat_udiv,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) a.isLt)]
-
-private theorem evalBinOp_bv7 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 7 a.toNat b.toNat) = if b = 0#64 then a else a % b := by
-  by_cases hb0 : b = 0#64
-  · subst hb0
-    apply BitVec.eq_of_toNat_eq
-    simp [evalBinOp, u64Mod, Nat.mod_eq_of_lt a.isLt]
-  · have hbn : b.toNat ≠ 0 := fun h => hb0 (BitVec.eq_of_toNat_eq h)
-    simp only [hb0, ↓reduceIte]; apply BitVec.eq_of_toNat_eq
-    simp [evalBinOp, nat_beq_false_of_ne hbn, BitVec.toNat_umod,
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (Nat.mod_lt _ (Nat.pos_of_ne_zero hbn))
-        (Nat.le_of_lt b.isLt))]
-
-private theorem evalBinOp_bv8 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 8 a.toNat b.toNat) = a &&& b := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [evalBinOp, u64Mod, BitVec.toNat_ofNat, BitVec.toNat_and]
-  have hlt : a.toNat &&& b.toNat < 2 ^ 64 := Nat.and_lt_two_pow a.toNat b.isLt
-  change (a.toNat &&& b.toNat) % 2 ^ 64 % 2 ^ 64 = a.toNat &&& b.toNat
-  rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-
-private theorem evalBinOp_bv9 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 9 a.toNat b.toNat) = a ||| b := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [evalBinOp, u64Mod, BitVec.toNat_ofNat, BitVec.toNat_or]
-  have hlt : a.toNat ||| b.toNat < 2 ^ 64 := Nat.or_lt_two_pow a.isLt b.isLt
-  change (a.toNat ||| b.toNat) % 2 ^ 64 % 2 ^ 64 = a.toNat ||| b.toNat
-  rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-
-private theorem evalBinOp_bv10 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 10 a.toNat b.toNat) = a ^^^ b := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [evalBinOp, u64Mod, BitVec.toNat_ofNat, BitVec.toNat_xor]
-  have hlt : a.toNat ^^^ b.toNat < 2 ^ 64 := Nat.xor_lt_two_pow a.isLt b.isLt
-  change (a.toNat ^^^ b.toNat) % 2 ^ 64 % 2 ^ 64 = a.toNat ^^^ b.toNat
-  rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt hlt]
-
-private theorem evalBinOp_bv11 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 11 a.toNat b.toNat) = a <<< (b &&& 63#64) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, bv64_and63_toNat]
-  simp [evalBinOp, u64Mod, Nat.shiftLeft_eq]
-
-private theorem evalBinOp_bv12 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 12 a.toNat b.toNat) = a >>> (b &&& 63#64) := by
-  apply BitVec.eq_of_toNat_eq
-  have hModA : a.toNat % u64Mod = a.toNat := Nat.mod_eq_of_lt a.isLt
-  rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, bv64_and63_toNat]
-  simp [evalBinOp, u64Mod, hModA, Nat.shiftRight_eq_div_pow,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) a.isLt)]
-
-private theorem evalBinOp_bv13 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 13 a.toNat b.toNat) =
-      if (b &&& 63#64) = 0#64 then a >>> (b &&& 63#64)
-      else if a.ult 0x8000000000000000#64 then a >>> (b &&& 63#64)
-      else (a >>> (b &&& 63#64)) ||| (0#64 - (1#64 <<< (64#64 - (b &&& 63#64)))) := by
-  have hModA : a.toNat % u64Mod = a.toNat := Nat.mod_eq_of_lt a.isLt
-  have hb63 := bv64_and63_toNat b
-  by_cases hsh0 : (b &&& 63#64) = 0#64
-  · simp only [hsh0, ↓reduceIte]
-    have hsh0n : b.toNat % 64 = 0 := by rw [← hb63, hsh0]; rfl
-    apply BitVec.eq_of_toNat_eq; simp [evalBinOp, ashr64, u64Mod, hModA, hsh0n]
-  · simp only [hsh0, ↓reduceIte]
-    have hshnz : b.toNat % 64 ≠ 0 := fun h => hsh0 (BitVec.eq_of_toNat_eq (hb63.trans h))
-    by_cases hneg : a.ult 0x8000000000000000#64 = true
-    · simp only [hneg, ↓reduceIte]
-      have halt : a.toNat < u64SignBit := by
-        unfold BitVec.ult at hneg; unfold u64SignBit; simpa using hneg
-      have hble : Nat.ble (a.toNat + 1) u64SignBit = true := Nat.ble_eq.mpr halt
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, hb63]
-      simp [evalBinOp, ashr64, u64Mod, hModA, hble, Nat.shiftRight_eq_div_pow,
-        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) a.isLt)]
-    · have hneg' : a.ult 0x8000000000000000#64 = false := Bool.eq_false_iff.mpr hneg
-      simp only [hneg', Bool.false_eq_true, ↓reduceIte]
-      have hage : u64SignBit ≤ a.toNat := by
-        unfold BitVec.ult at hneg'; unfold u64SignBit; simp at hneg'; omega
-      have hsh_lt : (b &&& 63#64).toNat < 64 := by rw [hb63]; exact Nat.mod_lt _ (by decide)
-      have hsub_lt : (64#64 - (b &&& 63#64)).toNat = 64 - b.toNat % 64 := by
-        rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; rw [hb63]; simp; omega), hb63]; rfl
-      have hpow_lt : 2 ^ (64 - b.toNat % 64) < 2 ^ 64 :=
-        Nat.pow_lt_pow_right (by decide) (by omega)
-      have hmask_eq : (0#64 - (1#64 <<< (64#64 - (b &&& 63#64)))).toNat =
-          u64Mod - Nat.shiftLeft 1 (64 - b.toNat % 64) := by
-        rw [BitVec.toNat_sub, BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hsub_lt]
-        simp [Nat.shiftLeft_eq, u64Mod, Nat.mod_eq_of_lt hpow_lt]
-      have hbleF : Nat.ble (a.toNat + 1) u64SignBit = false :=
-        Bool.eq_false_iff.mpr (fun h => by rw [Nat.ble_eq] at h; omega)
-      apply BitVec.eq_of_toNat_eq
-      rw [BitVec.toNat_or, BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, hb63, hmask_eq]
-      simp only [evalBinOp, ashr64, u64Mod, hModA, nat_beq_false_of_ne hshnz, hbleF,
-        Bool.or_self, Bool.false_eq_true, ↓reduceIte, BitVec.toNat_ofNat]
-      have hlt : Nat.lor (Nat.shiftRight a.toNat (b.toNat % 64))
-          (18446744073709551616 - Nat.shiftLeft 1 (64 - b.toNat % 64)) < 2 ^ 64 := by
-        have h1 : a.toNat >>> (b.toNat % 64) < 2 ^ 64 := by
-          rw [Nat.shiftRight_eq_div_pow]
-          exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) a.isLt
-        have h2 : 18446744073709551616 - (1 <<< (64 - b.toNat % 64)) < 2 ^ 64 := by
-          have hpos : 0 < 1 <<< (64 - b.toNat % 64) := by
-            rw [Nat.shiftLeft_eq, Nat.one_mul]; exact Nat.two_pow_pos _
-          omega
-        exact Nat.or_lt_two_pow h1 h2
-      exact Nat.mod_eq_of_lt hlt
-
-private theorem evalBinOp_bv14 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 14 a.toNat b.toNat) = if a = b then 1#64 else 0#64 := by
-  have hModA : a.toNat % u64Mod = a.toNat := Nat.mod_eq_of_lt a.isLt
-  have hModB : b.toNat % u64Mod = b.toNat := Nat.mod_eq_of_lt b.isLt
+theorem lk_ro_nat_eq_wp (Γ : Env)
+    (hIsScalar : Γ.Has "lk_ro_is_scalar" lkRoIsScalarSpec)
+    (hValid : Γ.Has "lk_ro_mpz_valid" lkRoMpzValidSpec) :
+    ∀ xs m Q X, lkRoNatEqSpec xs m Q X → Func.wp Γ lk_ro_nat_eq.body xs m Q X := by
+  dsimp [lk_ro_nat_eq]; rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨m_ro, na, nb, R, ha, hb, hm, hQ⟩
+  unfold Func.wp lk_ro_nat_eq_body
   by_cases hab : a = b
-  · subst hab; simp [evalBinOp, hModA]
-  · have hne : a.toNat ≠ b.toNat := fun h => hab (BitVec.eq_of_toNat_eq h)
-    simp only [hab, ↓reduceIte]; simp [evalBinOp, hModA, hModB, nat_beq_false_of_ne hne]
+  · subst hab
+    have hEq : na = nb := roNat_det ha hb
+    subst hEq
+    simp only [beq_self_eq_true, ↓reduceIte] at hQ
+    rcases ha with ⟨h1, _⟩ |
+      ⟨hdr, mpAlloc, mpSize, mpD, limbs, hne, hev, htag, hszPos, hall, hdne, hlen, _, hlast,
+        _, hmpz, harr, _⟩
+    · sym => fsteps
+    · sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_call_ro_mpz_valid_roNat hValid hne hev htag hszPos hall hdne hlen hlast
+            hmpz harr hm ?_
+          sym => fsteps
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_ro_is_scalar hIsScalar
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            apply wp_call_ro_is_scalar hIsScalar
+            rcases ha with ⟨ha1, rfl⟩ |
+              ⟨hdra, alloca, sza, da, la, hnea, heva, htaga, hszaPos, halla, hdnea, hlena, _,
+                hlasta, hsmalla, hmpza, harra, rfl⟩
+            · simp only [Arg.val, ha1, beq_self_eq_true, ↓reduceIte]
+              have hneNat : (a >>> (1 : BitVec 64)).toNat ≠ nb := by
+                by_cases hb1 : (b &&& 1#64) = 1#64
+                · rcases hb with ⟨_, rfl⟩ | ⟨_, _, _, _, _, _, hevb, _⟩
+                  · exact bv64_shr1_ne_of_ne_odd ha1 hb1 hab
+                  · rw [hb1] at hevb; cases hevb
+                · have hevb : (b &&& 1#64) = 0#64 := (bv64_and1_cases b).resolve_right hb1
+                  have hlt := roNat_scalar_lt (m_ro := m_ro)
+                    (show RoNat m_ro a (a >>> (1 : BitVec 64)).toNat from .inl ⟨ha1, rfl⟩) ha1
+                  have hge := roNat_mpz_ge hb hevb
+                  omega
+              simp only [beq_false_of_ne hneNat, Bool.false_eq_true, ↓reduceIte] at hQ
+              rcases bv64_and1_cases b with hb0 | hb1
+              · simp only [hb0, show (0#64 == 1#64) = false by decide, Bool.false_eq_true,
+                  ↓reduceIte]
+                sym => fsteps
+              · simp only [hb1, beq_self_eq_true, ↓reduceIte]; sym => fsteps
+            · simp only [Arg.val, heva, show (0#64 == 1#64) = false by decide,
+                Bool.false_eq_true, ↓reduceIte]
+              rcases hb with ⟨hb1, rfl⟩ |
+                ⟨hdrb, allocb, szb, db, lb, hneb, hevb, htagb, hszbPos, hallb, hdneb, hlenb, _,
+                  hlastb, hsmallb, hmpzb, harrb, rfl⟩
+              · simp only [hb1, beq_self_eq_true, ↓reduceIte]
+                have hge := roNat_mpz_ge
+                  (.inr ⟨hdra, alloca, sza, da, la, hnea, heva, htaga, hszaPos, halla, hdnea,
+                    hlena, by omega, hlasta, hsmalla, hmpza, harra, rfl⟩) heva
+                have hlt := roNat_scalar_lt (m_ro := m_ro)
+                  (show RoNat m_ro b (b >>> (1 : BitVec 64)).toNat from .inl ⟨hb1, rfl⟩) hb1
+                have hneNat : limbsVal la ≠ (b >>> (1 : BitVec 64)).toNat := by omega
+                simp only [beq_false_of_ne hneNat, Bool.false_eq_true, ↓reduceIte] at hQ
+                sym => fsteps
+              · simp only [hevb, show (0#64 == 1#64) = false by decide,
+                  Bool.false_eq_true, ↓reduceIte]
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    refine wp_call_ro_mpz_valid_roNat hValid hnea heva htaga hszaPos halla hdnea
+                      hlena hlasta hmpza harra hm ?_
+                    sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_call_ro_mpz_valid_roNat hValid hneb hevb htagb hszbPos hallb hdneb
+                          hlenb hlastb hmpzb harrb hm ?_
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_load_ro32 (roMpz_size hmpza) hm ?_
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                refine wp_load_ro32 (roMpz_size hmpzb) hm ?_
+                                by_cases hszEq : sza = szb
+                                · subst hszEq
+                                  obtain ⟨_, _, hse, _⟩ := mpz_size_pos_props hszaPos
+                                  have hlenEq : la.length = lb.length := by omega
+                                  have hnToNat : (sza.signExtend 64).toNat = la.length := by
+                                    rw [hse, BitVec.toNat_setWidth,
+                                      Nat.mod_eq_of_lt (Nat.lt_trans sza.isLt (by decide))]; omega
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      refine wp_load_ro32 (roMpz_size hmpza) hm ?_
+                                      sym =>
+                                        fsteps_nogrp
+                                        ftactic =>
+                                          let Inv : Tup Val [i64] → Mem 64 → Prop :=
+                                            fun (i, ()) m' =>
+                                            i.toNat ≤ la.length ∧
+                                            (∀ k, k < i.toNat → la[k]? = lb[k]?) ∧ m' = m
+                                          refine wp_loop_inv Inv
+                                            (fun (i, ()) _ => la.length - i.toNat)
+                                            (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
+                                          · exact hJ (0#64, ()) m
+                                              ⟨Nat.zero_le _, fun _ hk => absurd hk (by simp), rfl⟩
+                                          · rcases hInv with ⟨hiLe, hpref, rfl⟩
+                                            by_cases hiLt : i.toNat < la.length
+                                            · have hult : i.ult (sza.signExtend 64) = true := by
+                                                unfold BitVec.ult; simp [hnToNat, hiLt]
+                                              sym =>
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  refine wp_load_ro64 (roMpz_d hmpza) hm ?_
+                                                  sym =>
+                                                    fsteps_nogrp
+                                                    ftactic =>
+                                                      have hia : RoCell64 m_ro (da + i * 8#64)
+                                                          (la[i.toNat]'hiLt) := by
+                                                        have hmul : i * 8#64 =
+                                                            BitVec.ofNat 64 (i.toNat * 8) := by
+                                                          apply BitVec.eq_of_toNat_eq
+                                                          rw [BitVec.toNat_mul, BitVec.toNat_ofNat]
+                                                          rfl
+                                                        rw [hmul]; exact roArray64_cell64 harra hiLt
+                                                      refine wp_load_ro64 hia hm ?_
+                                                      sym =>
+                                                        fsteps_nogrp
+                                                        ftactic =>
+                                                          refine wp_load_ro64 (roMpz_d hmpzb) hm ?_
+                                                          sym =>
+                                                            fsteps_nogrp
+                                                            ftactic =>
+                                                              have hiLtB : i.toNat < lb.length := by
+                                                                omega
+                                                              have hib : RoCell64 m_ro
+                                                                  (db + i * 8#64)
+                                                                  (lb[i.toNat]'hiLtB) := by
+                                                                have hmul : i * 8#64 =
+                                                                    BitVec.ofNat 64
+                                                                      (i.toNat * 8) := by
+                                                                  apply BitVec.eq_of_toNat_eq
+                                                                  rw [BitVec.toNat_mul,
+                                                                    BitVec.toNat_ofNat]
+                                                                  rfl
+                                                                rw [hmul]
+                                                                exact roArray64_cell64 harrb hiLtB
+                                                              refine wp_load_ro64 hib hm ?_
+                                                              by_cases helem :
+                                                                  la[i.toNat]'hiLt =
+                                                                    lb[i.toNat]'hiLtB
+                                                              · sym =>
+                                                                  fsteps_nogrp
+                                                                  · tactic => bv_omega
+                                                                  · tactic =>
+                                                                      have hnext : (i + 1).toNat =
+                                                                          i.toNat + 1 := by bv_omega
+                                                                      refine ⟨by omega, ?_, rfl⟩
+                                                                      intro k hk
+                                                                      by_cases hki : k = i.toNat
+                                                                      · subst hki
+                                                                        simp [
+                                                                          List.getElem?_eq_getElem
+                                                                            hiLt,
+                                                                          List.getElem?_eq_getElem
+                                                                            hiLtB,
+                                                                          helem]
+                                                                      · exact hpref k (by omega)
+                                                              · have hneL :
+                                                                    limbsVal la ≠ limbsVal lb := by
+                                                                  intro heq
+                                                                  have hll :=
+                                                                    limbsVal_inj hlasta hlastb heq
+                                                                  subst hll; exact helem rfl
+                                                                simp only [beq_false_of_ne hneL,
+                                                                  Bool.false_eq_true,
+                                                                  ↓reduceIte] at hQ
+                                                                sym => fsteps
+                                            · have hult : i.ult (sza.signExtend 64) = false := by
+                                                unfold BitVec.ult; simp [hnToNat, hiLt]
+                                              have hEqL : la = lb := by
+                                                apply List.ext_getElem hlenEq
+                                                intro k hka hkb
+                                                have h := hpref k (by omega)
+                                                rw [List.getElem?_eq_getElem hka,
+                                                  List.getElem?_eq_getElem hkb] at h
+                                                exact Option.some.inj h
+                                              subst hEqL
+                                              simp only [beq_self_eq_true, ↓reduceIte] at hQ
+                                              sym => fsteps
+                                · have hneL : limbsVal la ≠ limbsVal lb := by
+                                    intro heq
+                                    have hll := limbsVal_inj hlasta hlastb heq
+                                    have hlenE := congrArg List.length hll
+                                    exact hszEq (BitVec.eq_of_toNat_eq (by omega))
+                                  simp only [beq_false_of_ne hneL, Bool.false_eq_true,
+                                    ↓reduceIte] at hQ
+                                  sym => fsteps
 
-private theorem evalBinOp_bv15 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 15 a.toNat b.toNat) = if a.ult b then 1#64 else 0#64 := by
-  have hModA : a.toNat % u64Mod = a.toNat := Nat.mod_eq_of_lt a.isLt
-  have hModB : b.toNat % u64Mod = b.toNat := Nat.mod_eq_of_lt b.isLt
-  by_cases hab : a.ult b = true
-  · have hlt : a.toNat < b.toNat := by unfold BitVec.ult at hab; simpa using hab
-    have hble : Nat.ble (a.toNat + 1) b.toNat = true := Nat.ble_eq.mpr hlt
-    simp only [hab, ↓reduceIte]; simp [evalBinOp, hModA, hModB, hble]
-  · have hab' : a.ult b = false := Bool.eq_false_iff.mpr hab
-    have hge : b.toNat ≤ a.toNat := by unfold BitVec.ult at hab'; simp at hab'; omega
-    have hble : Nat.ble (a.toNat + 1) b.toNat = false :=
-      Bool.eq_false_iff.mpr (fun h => by rw [Nat.ble_eq] at h; omega)
-    simp only [hab', Bool.false_eq_true, ↓reduceIte]; simp [evalBinOp, hModA, hModB, hble]
+theorem lk_ro_string_eq_wp (Γ : Env)
+    (hIsPtr : Γ.Has "lk_ro_is_ptr" lkRoIsPtrSpec)
+    (hTag : Γ.Has "lk_ro_obj_tag" lkRoObjTagSpec) :
+    ∀ xs m Q X, lkRoStringEqSpec xs m Q X → Func.wp Γ lk_ro_string_eq.body xs m Q X := by
+  dsimp [lk_ro_string_eq]; rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨m_ro, bsa, bsb, R, ha, hb, hm, hQ⟩
+  unfold Func.wp lk_ro_string_eq_body
+  obtain ⟨hdra, hnea, heva, htaga, hlta, hca, hsza, hba⟩ := ha
+  obtain ⟨hdrb, hneb, hevb, htagb, hltb, hcb, hszb, hbb⟩ := hb
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply wp_call_ro_is_ptr hIsPtr
+      simp only [Arg.val, bne_iff_ne.mpr hnea, heva, beq_self_eq_true, Bool.and_self, ↓reduceIte]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          apply wp_call_ro_is_ptr hIsPtr
+          simp only [Arg.val, bne_iff_ne.mpr hneb, hevb, beq_self_eq_true,
+            Bool.and_self, ↓reduceIte]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_call_ro_obj_tag_ptr hTag hnea heva hca hm ?_
+              rw [htaga]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_call_ro_obj_tag_ptr hTag hneb hevb hcb hm ?_
+                  rw [htagb]
+                  by_cases hab : a = b
+                  · subst hab
+                    have hEq : bsa = bsb :=
+                      roString_det ⟨hdra, hnea, heva, htaga, hlta, hca, hsza, hba⟩
+                        ⟨hdrb, hneb, hevb, htagb, hltb, hcb, hszb, hbb⟩
+                    subst hEq
+                    simp only [beq_self_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · sym =>
+                      fsteps_nogrp
+                      ftactic =>
+                        refine wp_load_ro64 hsza hm ?_
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_load_ro64 hszb hm ?_
+                            by_cases hlenEq : bsa.length = bsb.length
+                            · have hbvEq :
+                                BitVec.ofNat 64 bsa.length = BitVec.ofNat 64 bsb.length :=
+                                congrArg (BitVec.ofNat 64) hlenEq
+                              rw [hbvEq]
+                              sym =>
+                                fsteps_nogrp
+                                ftactic =>
+                                  refine wp_load_ro64 (hbvEq ▸ hsza) hm ?_
+                                  sym =>
+                                    fsteps_nogrp
+                                    ftactic =>
+                                      let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
+                                        i.toNat ≤ bsb.length ∧
+                                        (∀ k, k < i.toNat → bsa[k]? = bsb[k]?) ∧ m' = m
+                                      refine wp_loop_inv Inv (fun (i, ()) _ => bsb.length - i.toNat)
+                                        (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
+                                      · exact hJ (0#64, ()) m
+                                          ⟨Nat.zero_le _, fun _ hk => absurd hk (by simp), rfl⟩
+                                      · rcases hInv with ⟨hiLe, hpref, rfl⟩
+                                        have hmodLen : (BitVec.ofNat 64 bsb.length).toNat =
+                                            bsb.length := by
+                                          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hltb]
+                                        by_cases hiLt : i.toNat < bsb.length
+                                        · have hult :
+                                            i.ult (BitVec.ofNat 64 bsb.length) = true := by
+                                            unfold BitVec.ult; simp [hmodLen, hiLt]
+                                          have hiLtA : i.toNat < bsa.length := by omega
+                                          have hcaI : RoCell8 m_ro (a + 32#64 + i)
+                                              (bsa[i.toNat]'hiLtA).toBitVec := by
+                                            have hiBv : a + 32#64 + i =
+                                                a + 32#64 + BitVec.ofNat 64 i.toNat := by
+                                              congr 1
+                                              exact (BitVec.eq_of_toNat_eq
+                                                (by rw [BitVec.toNat_ofNat,
+                                                  Nat.mod_eq_of_lt i.isLt])).symm
+                                            rw [hiBv]
+                                            exact roBytes_cell8 hba hiLtA (Nat.le_of_lt hlta)
+                                          have hcbI : RoCell8 m_ro (b + 32#64 + i)
+                                              (bsb[i.toNat]'hiLt).toBitVec := by
+                                            have hiBv : b + 32#64 + i =
+                                                b + 32#64 + BitVec.ofNat 64 i.toNat := by
+                                              congr 1
+                                              exact (BitVec.eq_of_toNat_eq
+                                                (by rw [BitVec.toNat_ofNat,
+                                                  Nat.mod_eq_of_lt i.isLt])).symm
+                                            rw [hiBv]
+                                            exact roBytes_cell8 hbb hiLt (Nat.le_of_lt hltb)
+                                          sym =>
+                                            fsteps_nogrp
+                                            ftactic =>
+                                              refine wp_load_ro8 hcaI hm ?_
+                                              sym =>
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  refine wp_load_ro8 hcbI hm ?_
+                                                  by_cases heqB :
+                                                      (bsa[i.toNat]'hiLtA).toBitVec =
+                                                        (bsb[i.toNat]'hiLt).toBitVec
+                                                  · have heqU :
+                                                        bsa[i.toNat]'hiLtA = bsb[i.toNat]'hiLt := by
+                                                      apply UInt8.eq_of_toBitVec_eq heqB
+                                                    sym =>
+                                                      fsteps_nogrp
+                                                      · tactic => bv_omega
+                                                      · tactic =>
+                                                          have hnext : (i + 1).toNat =
+                                                              i.toNat + 1 := by bv_omega
+                                                          refine ⟨by omega, ?_, rfl⟩
+                                                          intro k hk
+                                                          by_cases hki : k = i.toNat
+                                                          · subst hki
+                                                            simp [List.getElem?_eq_getElem hiLtA,
+                                                              List.getElem?_eq_getElem hiLt, heqU]
+                                                          · exact hpref k (by omega)
+                                                  · have hneS : bsa ≠ bsb := by
+                                                      intro he; subst he; exact heqB rfl
+                                                    simp only [beq_false_of_ne hneS,
+                                                      Bool.false_eq_true, ↓reduceIte] at hQ
+                                                    sym => fsteps
+                                        · have hult :
+                                            i.ult (BitVec.ofNat 64 bsb.length) = false := by
+                                            unfold BitVec.ult; simp [hmodLen, hiLt]
+                                          have hEqS : bsa = bsb := by
+                                            apply List.ext_getElem hlenEq
+                                            intro k hka hkb
+                                            have h := hpref k (by omega)
+                                            rw [List.getElem?_eq_getElem hka,
+                                              List.getElem?_eq_getElem hkb] at h
+                                            exact Option.some.inj h
+                                          subst hEqS
+                                          simp only [beq_self_eq_true, ↓reduceIte] at hQ
+                                          sym => fsteps
+                            · have hbvNe :
+                                  BitVec.ofNat 64 bsa.length ≠ BitVec.ofNat 64 bsb.length := by
+                                intro heq
+                                have ht := congrArg BitVec.toNat heq
+                                simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlta,
+                                  Nat.mod_eq_of_lt hltb] at ht
+                                exact hlenEq ht
+                              have hneS : bsa ≠ bsb := fun h => hlenEq (congrArg List.length h)
+                              simp only [beq_false_of_ne hneS, Bool.false_eq_true, ↓reduceIte] at hQ
+                              sym => fsteps
 
-private theorem evalBinOp_bv16 (a b : BitVec 64) :
-    BitVec.ofNat 64 (evalBinOp 16 a.toNat b.toNat) =
-      if (a ^^^ 0x8000000000000000#64).ult (b ^^^ 0x8000000000000000#64) then 1#64 else 0#64 := by
-  have hModA : a.toNat % u64Mod = a.toNat := Nat.mod_eq_of_lt a.isLt
-  have hModB : b.toNat % u64Mod = b.toNat := Nat.mod_eq_of_lt b.isLt
-  have hxA : (a ^^^ 0x8000000000000000#64).toNat = Nat.xor a.toNat u64SignBit := by
-    rw [BitVec.toNat_xor]; rfl
-  have hxB : (b ^^^ 0x8000000000000000#64).toNat = Nat.xor b.toNat u64SignBit := by
-    rw [BitVec.toNat_xor]; rfl
-  by_cases hab : (a ^^^ 0x8000000000000000#64).ult (b ^^^ 0x8000000000000000#64) = true
-  · have hlt : Nat.xor a.toNat u64SignBit < Nat.xor b.toNat u64SignBit := by
-      unfold BitVec.ult at hab; rw [hxA, hxB] at hab; simpa using hab
-    have hble : Nat.ble (Nat.xor a.toNat u64SignBit + 1) (Nat.xor b.toNat u64SignBit) = true :=
-      Nat.ble_eq.mpr hlt
-    simp only [hab, ↓reduceIte]; simp only [evalBinOp, cslt64, hModA, hModB, hble]; rfl
-  · have hab' : (a ^^^ 0x8000000000000000#64).ult (b ^^^ 0x8000000000000000#64) = false :=
-      Bool.eq_false_iff.mpr hab
-    have hge : Nat.xor b.toNat u64SignBit ≤ Nat.xor a.toNat u64SignBit := by
-      unfold BitVec.ult at hab'; rw [hxA, hxB] at hab'; simp at hab'; omega
-    have hble : Nat.ble (Nat.xor a.toNat u64SignBit + 1) (Nat.xor b.toNat u64SignBit) = false :=
-      Bool.eq_false_iff.mpr (fun h => by rw [Nat.ble_eq] at h; omega)
-    simp only [hab', Bool.false_eq_true, ↓reduceIte]
-    simp only [evalBinOp, cslt64, hModA, hModB, hble]; rfl
-
-/-- Exact 14-opcode `LQB0` ALU soundness proof matching `Accel.InterpSpec.evalBinOp`! -/
-theorem lk_lqb0_eval_binop_wp (Γ : Env) :
-    ∀ xs m Q X, lkLqb0EvalBinopSpec xs m Q X → Func.wp Γ lk_lqb0_eval_binop.body xs m Q X := by
-  dsimp [lk_lqb0_eval_binop]; rintro ⟨op, a, b, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp lk_lqb0_eval_binop_body; dsimp only [lkLqb0EvalBinopSpec] at hQ
-  have hdisj :
-      op = 3#32 ∨ op = 4#32 ∨ op = 5#32 ∨ op = 6#32 ∨ op = 7#32 ∨ op = 8#32 ∨ op = 9#32 ∨
-      op = 10#32 ∨ op = 11#32 ∨ op = 12#32 ∨ op = 13#32 ∨ op = 14#32 ∨ op = 15#32 ∨
-      op = 16#32 ∨ ¬ (3 ≤ op.toNat ∧ op.toNat ≤ 16) := by
-    by_cases hr : 3 ≤ op.toNat ∧ op.toNat ≤ 16
-    · have hc : op.toNat = 3 ∨ op.toNat = 4 ∨ op.toNat = 5 ∨ op.toNat = 6 ∨ op.toNat = 7 ∨
-        op.toNat = 8 ∨ op.toNat = 9 ∨ op.toNat = 10 ∨ op.toNat = 11 ∨ op.toNat = 12 ∨
-        op.toNat = 13 ∨ op.toNat = 14 ∨ op.toNat = 15 ∨ op.toNat = 16 := by omega
-      rcases hc with h | h | h | h | h | h | h | h | h | h | h | h | h | h
-      · exact .inl (BitVec.eq_of_toNat_eq h)
-      · exact .inr (.inl (BitVec.eq_of_toNat_eq h))
-      · exact .inr (.inr (.inl (BitVec.eq_of_toNat_eq h)))
-      · exact .inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h))))
-      · exact .inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h)))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h)))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inl (BitVec.eq_of_toNat_eq h)))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          (.inl (BitVec.eq_of_toNat_eq h))))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          (.inl (BitVec.eq_of_toNat_eq h)))))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          (.inl (BitVec.eq_of_toNat_eq h))))))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          (.inl (BitVec.eq_of_toNat_eq h)))))))))))))
-      · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-          (.inl (BitVec.eq_of_toNat_eq h))))))))))))))
-    · exact .inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr (.inr
-        (.inr hr)))))))))))))
-  rcases hdisj with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | hout
-  · simp only [show (3#32 : BitVec 32).toNat = 3 from rfl, show (3 ≤ 3 ∧ 3 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv3] at hQ; sym => fsteps
-  · simp only [show (4#32 : BitVec 32).toNat = 4 from rfl, show (3 ≤ 4 ∧ 4 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv4] at hQ; sym => fsteps
-  · simp only [show (5#32 : BitVec 32).toNat = 5 from rfl, show (3 ≤ 5 ∧ 5 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv5] at hQ; sym => fsteps
-  · simp only [show (6#32 : BitVec 32).toNat = 6 from rfl, show (3 ≤ 6 ∧ 6 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv6] at hQ
-    by_cases hb0 : b = 0#64
-    · subst hb0; simp at hQ; sym => fsteps
-    · simp only [hb0, ↓reduceIte] at hQ; sym => fsteps
-  · simp only [show (7#32 : BitVec 32).toNat = 7 from rfl, show (3 ≤ 7 ∧ 7 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv7] at hQ
-    by_cases hb0 : b = 0#64
-    · subst hb0; simp at hQ; sym => fsteps
-    · simp only [hb0, ↓reduceIte] at hQ; sym => fsteps
-  · simp only [show (8#32 : BitVec 32).toNat = 8 from rfl, show (3 ≤ 8 ∧ 8 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv8] at hQ; sym => fsteps
-  · simp only [show (9#32 : BitVec 32).toNat = 9 from rfl, show (3 ≤ 9 ∧ 9 ≤ 16) = True by decide,
-      ite_true, evalBinOp_bv9] at hQ; sym => fsteps
-  · simp only [show (10#32 : BitVec 32).toNat = 10 from rfl,
-      show (3 ≤ 10 ∧ 10 ≤ 16) = True by decide, ite_true, evalBinOp_bv10] at hQ
+theorem lk_ro_top_sentinel_rem_wp (Γ : Env) :
+    ∀ xs m Q X, lkRoTopSentinelRemSpec xs m Q X →
+      Func.wp Γ lk_ro_top_sentinel_rem.body xs m Q X := by
+  dsimp [lk_ro_top_sentinel_rem]; rintro ⟨top, outPtr, ⟨⟩⟩ m Q X ⟨old, R, hm, hQ⟩
+  unfold Func.wp lk_ro_top_sentinel_rem_body
+  by_cases htop0 : top = 0#64
+  · subst htop0
+    simp only [topSentinelRem?, beq_self_eq_true, ↓reduceIte] at hQ
     sym => fsteps
-  · simp only [show (11#32 : BitVec 32).toNat = 11 from rfl,
-      show (3 ≤ 11 ∧ 11 ≤ 16) = True by decide, ite_true, evalBinOp_bv11] at hQ
-    have hsh : a <<< ((b &&& 63#64).toNat % 64) = a <<< (b &&& 63#64) := by
-      rw [BitVec.shiftLeft_eq',
-        Nat.mod_eq_of_lt (by rw [bv64_and63_toNat]; exact Nat.mod_lt _ (by decide))]
-    rw [← hsh] at hQ; sym => fsteps
-  · simp only [show (12#32 : BitVec 32).toNat = 12 from rfl,
-      show (3 ≤ 12 ∧ 12 ≤ 16) = True by decide, ite_true, evalBinOp_bv12] at hQ
-    have hsh : a >>> ((b &&& 63#64).toNat % 64) = a >>> (b &&& 63#64) := by
-      rw [BitVec.ushiftRight_eq',
-        Nat.mod_eq_of_lt (by rw [bv64_and63_toNat]; exact Nat.mod_lt _ (by decide))]
-    rw [← hsh] at hQ; sym => fsteps
-  · simp only [show (13#32 : BitVec 32).toNat = 13 from rfl,
-      show (3 ≤ 13 ∧ 13 ≤ 16) = True by decide, ite_true, evalBinOp_bv13] at hQ
-    have hsh : a >>> ((b &&& 63#64).toNat % 64) = a >>> (b &&& 63#64) := by
-      rw [BitVec.ushiftRight_eq',
-        Nat.mod_eq_of_lt (by rw [bv64_and63_toNat]; exact Nat.mod_lt _ (by decide))]
-    by_cases hsh0 : (b &&& 63#64) = 0#64
-    · have h0 : a >>> ((b &&& 63#64).toNat % 64) = a >>> 0#64 := by rw [hsh, hsh0]
-      simp only [hsh0, ↓reduceIte] at hQ; rw [← h0] at hQ; sym => fsteps
-    · simp only [hsh0, ↓reduceIte] at hQ
-      by_cases hneg : a.ult 0x8000000000000000#64 = true
-      · have hlt : a.toNat < (0x8000000000000000#64 : BitVec 64).toNat := by
-          unfold BitVec.ult at hneg; simpa using hneg
-        simp only [hneg, ↓reduceIte, ← hsh] at hQ; sym => fsteps
-      · have hneg' : a.ult 0x8000000000000000#64 = false := Bool.eq_false_iff.mpr hneg
-        have hge : ¬ (a.toNat < (0x8000000000000000#64 : BitVec 64).toNat) := by
-          unfold BitVec.ult at hneg'; exact decide_eq_false_iff_not.mp hneg'
-        have hsub64 : (64#64 - (b &&& 63#64)).toNat < 64 := by
-          have hb63 := bv64_and63_toNat b
-          have hnz : (b &&& 63#64).toNat ≠ 0 := fun h => hsh0 (BitVec.eq_of_toNat_eq h)
-          have hlt64 : (b &&& 63#64).toNat < 64 := by rw [hb63]; exact Nat.mod_lt _ (by decide)
-          rw [hb63] at hnz
-          rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hb63]; simp; omega), hb63]
-          simp; omega
-        have hsh2 : (1#64 : BitVec 64) <<< ((64#64 - (b &&& 63#64)).toNat % 64) =
-            (1#64 : BitVec 64) <<< (64#64 - (b &&& 63#64)) := by
-          rw [BitVec.shiftLeft_eq', Nat.mod_eq_of_lt hsub64]
-        simp only [hneg', Bool.false_eq_true, ↓reduceIte, ← hsh, ← hsh2] at hQ
-        sym => fsteps
-  · simp only [show (14#32 : BitVec 32).toNat = 14 from rfl,
-      show (3 ≤ 14 ∧ 14 ≤ 16) = True by decide, ite_true, evalBinOp_bv14] at hQ
-    by_cases hab : a = b
-    · subst hab; simp at hQ; sym => fsteps
-    · simp only [hab, ↓reduceIte] at hQ; sym => fsteps
-  · simp only [show (15#32 : BitVec 32).toNat = 15 from rfl,
-      show (3 ≤ 15 ∧ 15 ≤ 16) = True by decide, ite_true, evalBinOp_bv15] at hQ
-    by_cases hab : a.ult b = true
-    · have hlt : a.toNat < b.toNat := by unfold BitVec.ult at hab; simpa using hab
-      simp only [hab, ↓reduceIte] at hQ; sym => fsteps
-    · have hab' : a.ult b = false := Bool.eq_false_iff.mpr hab
-      have hge : ¬ (a.toNat < b.toNat) := by unfold BitVec.ult at hab'; simp at hab'; omega
-      simp only [hab', Bool.false_eq_true, ↓reduceIte] at hQ; sym => fsteps
-  · simp only [show (16#32 : BitVec 32).toNat = 16 from rfl,
-      show (3 ≤ 16 ∧ 16 ≤ 16) = True by decide, ite_true, evalBinOp_bv16] at hQ
-    by_cases hab : (a ^^^ 0x8000000000000000#64).ult (b ^^^ 0x8000000000000000#64) = true
-    · have hlt : (a ^^^ 0x8000000000000000#64).toNat <
-          (b ^^^ 0x8000000000000000#64).toNat := by
-        unfold BitVec.ult at hab; simpa using hab
-      simp only [hab, ↓reduceIte] at hQ; sym => fsteps
-    · have hab' : (a ^^^ 0x8000000000000000#64).ult (b ^^^ 0x8000000000000000#64) = false :=
-        Bool.eq_false_iff.mpr hab
-      have hge : ¬ ((a ^^^ 0x8000000000000000#64).toNat <
-          (b ^^^ 0x8000000000000000#64).toNat) := by
-        unfold BitVec.ult at hab'; exact decide_eq_false_iff_not.mp hab'
-      simp only [hab', Bool.false_eq_true, ↓reduceIte] at hQ; sym => fsteps
-  · have hne : ∀ k : Nat, 3 ≤ k → k ≤ 16 → op ≠ BitVec.ofNat 32 k := by
-      intro k hk1 hk2 heq; subst heq; exact hout ⟨by simp; omega, by simp; omega⟩
-    have h3 : op ≠ 3#32 := hne 3 (by omega) (by omega)
-    have h4 : op ≠ 4#32 := hne 4 (by omega) (by omega)
-    have h5 : op ≠ 5#32 := hne 5 (by omega) (by omega)
-    have h6 : op ≠ 6#32 := hne 6 (by omega) (by omega)
-    have h7 : op ≠ 7#32 := hne 7 (by omega) (by omega)
-    have h8 : op ≠ 8#32 := hne 8 (by omega) (by omega)
-    have h9 : op ≠ 9#32 := hne 9 (by omega) (by omega)
-    have h10 : op ≠ 10#32 := hne 10 (by omega) (by omega)
-    have h11 : op ≠ 11#32 := hne 11 (by omega) (by omega)
-    have h12 : op ≠ 12#32 := hne 12 (by omega) (by omega)
-    have h13 : op ≠ 13#32 := hne 13 (by omega) (by omega)
-    have h14 : op ≠ 14#32 := hne 14 (by omega) (by omega)
-    have h15 : op ≠ 15#32 := hne 15 (by omega) (by omega)
-    have h16 : op ≠ 16#32 := hne 16 (by omega) (by omega)
-    simp only [hout, ↓reduceIte] at hQ
-    sym => fsteps
+  · have hremEq : topSentinelRem? top = topSentinelRemAux top 7 := by
+      unfold topSentinelRem?
+      simp only [beq_false_of_ne htop0, Bool.false_eq_true, ↓reduceIte]
+    rw [hremEq] at hQ
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        let Inv : Tup Val [i64] → Mem 64 → Prop := fun (rem, ()) m' =>
+          rem.toNat ≤ 7 ∧ topSentinelRemAux top 7 = topSentinelRemAux top rem.toNat ∧ m' = m
+        refine wp_loop_inv Inv (fun (rem, ()) _ => rem.toNat)
+          (fun J hJ => ?_) (fun J (rem, ()) m' hInv ih => ?_)
+        · exact hJ (7#64, ()) m ⟨by decide, rfl, rfl⟩
+        · rcases hInv with ⟨hremLe, hauxEq, rfl⟩
+          by_cases hremPos : 0 < rem.toNat
+          · have hgt : (0#64 : BitVec 64).ult rem = true := by unfold BitVec.ult; simp [hremPos]
+            let k := rem.toNat - 1
+            have hkSucc : rem.toNat = k + 1 := by omega
+            have hshEq : ((rem <<< (3 : BitVec 64)).toNat % 64) = (k + 1) * 8 := by
+              rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
+                show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftLeft_eq, hkSucc]
+              rw [Nat.mod_eq_of_lt (by omega : (k + 1) * 8 < 2 ^ 64)]
+              exact Nat.mod_eq_of_lt (by omega)
+            have hhiEq : top >>> ((rem <<< (3 : BitVec 64)).toNat % 64) =
+                top >>> (BitVec.ofNat 64 ((k + 1) * 8)) := by
+              apply BitVec.eq_of_toNat_eq
+              rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
+                BitVec.toNat_ofNat, hshEq, Nat.mod_eq_of_lt (by omega : (k + 1) * 8 < 2 ^ 64)]
+            have hstep : topSentinelRemAux top (k + 1) =
+                let hi := top >>> (BitVec.ofNat 64 ((k + 1) * 8))
+                if hi != 0#64 then (if hi == 1#64 then some (k + 1) else none)
+                else topSentinelRemAux top k := rfl
+            rw [hkSucc, hstep] at hauxEq
+            dsimp only at hauxEq
+            by_cases hhi0 : top >>> (BitVec.ofNat 64 ((k + 1) * 8)) = 0#64
+            · have hhi0' : top >>> ((rem <<< (3 : BitVec 64)).toNat % 64) = 0#64 := hhiEq.trans hhi0
+              have haux' : topSentinelRemAux top 7 = topSentinelRemAux top k := by
+                simpa [hhi0] using hauxEq
+              have hsub : (rem - 1).toNat = k := by bv_omega
+              sym =>
+                fsteps_nogrp
+                · tactic => bv_omega
+                · tactic => exact ⟨by omega, by rwa [hsub], rfl⟩
+            · have hhiNe : (top >>> (BitVec.ofNat 64 ((k + 1) * 8)) != 0#64) = true :=
+                bne_iff_ne.mpr hhi0
+              have hhiNe' : top >>> ((rem <<< (3 : BitVec 64)).toNat % 64) ≠ 0#64 :=
+                fun h => hhi0 (hhiEq.symm.trans h)
+              by_cases hhi1 : top >>> (BitVec.ofNat 64 ((k + 1) * 8)) = 1#64
+              · have hhi1' : top >>> ((rem <<< (3 : BitVec 64)).toNat % 64) = 1#64 :=
+                  hhiEq.trans hhi1
+                have hres : topSentinelRemAux top 7 = some (k + 1) := by
+                  simpa [hhiNe, hhi1] using hauxEq
+                rw [hres] at hQ; dsimp only at hQ
+                have hremBv : BitVec.ofNat 64 (k + 1) = rem := by
+                  rw [← hkSucc]; exact BitVec.eq_of_toNat_eq (by simp)
+                rw [hremBv] at hQ
+                sym =>
+                  fsteps
+                  ftactic =>
+                    rename_i hmOut
+                    exact hmOut
+              · have hhiNe1' : top >>> ((rem <<< (3 : BitVec 64)).toNat % 64) ≠ 1#64 :=
+                  fun h => hhi1 (hhiEq.symm.trans h)
+                have hres : topSentinelRemAux top 7 = none := by
+                  rw [hhiNe, beq_false_of_ne hhi1] at hauxEq; simpa using hauxEq
+                rw [hres] at hQ; dsimp only at hQ
+                sym => fsteps
+          · have hrem0 : rem = 0#64 := BitVec.eq_of_toNat_eq (by change rem.toNat = 0; omega)
+            subst hrem0
+            have haux0 : topSentinelRemAux top 7 = (if top == 1#64 then some 0 else none) :=
+              hauxEq
+            rw [haux0] at hQ
+            by_cases htop1 : top = 1#64
+            · subst htop1
+              simp only [beq_self_eq_true, ↓reduceIte] at hQ
+              sym =>
+                fsteps
+                ftactic =>
+                  rename_i hmOut
+                  exact hmOut
+            · simp only [beq_false_of_ne htop1, Bool.false_eq_true, ↓reduceIte] at hQ
+              sym => fsteps
+
+theorem lk_ro_sized_bytes_len_wp (Γ : Env)
+    (hValid : Γ.Has "lk_ro_mpz_valid" lkRoMpzValidSpec)
+    (hTop : Γ.Has "lk_ro_top_sentinel_rem" lkRoTopSentinelRemSpec) :
+    ∀ xs m Q X, lkRoSizedBytesLenSpec xs m Q X →
+      Func.wp Γ lk_ro_sized_bytes_len.body xs m Q X := by
+  dsimp [lk_ro_sized_bytes_len]
+  rintro ⟨o, outPtr, ⟨⟩⟩ m Q X ⟨m_ro, n, old, R, hnat, hm, hOk, hFail⟩
+  unfold Func.wp lk_ro_sized_bytes_len_body
+  have hmRo : (Eq m_ro ⋆ (cell64 outPtr old ⋆ R)) m := by sep_ac hm
+  rcases hnat with ⟨h1, rfl⟩ |
+    ⟨hdr, mpAlloc, mpSize, mpD, limbs, hne, hev, htag, hszPos, hall, hdne, hlen, _, hlast,
+      _, hmpz, harr, rfl⟩
+  · sym =>
+      fsteps_nogrp
+      ftactic =>
+        apply wp_call_of_spec; apply hTop; dsimp only [vals, Arg.val, lkRoTopSentinelRemSpec]
+        refine ⟨old, (Eq m_ro ⋆ R), by sep_ac hm, ?_⟩
+        generalize hrem : topSentinelRem? _ = remOpt
+        cases remOpt with
+        | none =>
+          sym =>
+            fsteps
+            ftactic => exact hFail old m hm
+        | some rem =>
+          intro m' hm'
+          obtain ⟨hremLt, hsh⟩ := topSentinelRem_spec hrem
+          have hblenLt : rem < maxArenaLen := by unfold maxArenaLen; omega
+          have hsz := sizedBytesLen?_eq_of_shift hblenLt hsh
+          sym =>
+            fsteps
+            ftactic => exact hOk rem m' hsz hblenLt (by sep_ac hm')
+  · obtain ⟨hge1, hszLt, hse, _⟩ := mpz_size_pos_props hszPos
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        refine wp_call_ro_mpz_valid_roNat hValid hne hev htag hszPos hall hdne hlen hlast
+          hmpz harr hmRo ?_
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_load_ro32 (roMpz_size hmpz) hmRo ?_
+            have hnToNat : (mpSize.signExtend 64).toNat = limbs.length := by
+              rw [hse, BitVec.toNat_setWidth,
+                Nat.mod_eq_of_lt (Nat.lt_trans mpSize.isLt (by decide))]; omega
+            by_cases htooBig : 33554432 < limbs.length
+            · have hult : (33554432#64 : BitVec 64).ult (mpSize.signExtend 64) = true := by
+                unfold BitVec.ult; simp [hnToNat, htooBig]
+              sym =>
+                fsteps
+                ftactic => exact hFail old m hm
+            · have hult : (33554432#64 : BitVec 64).ult (mpSize.signExtend 64) = false := by
+                unfold BitVec.ult; simp [hnToNat, htooBig]
+              have hiTop : limbs.length - 1 < limbs.length := by omega
+              let top := limbs[limbs.length - 1]'hiTop
+              have htopCell : RoCell64 m_ro (mpD + (mpSize.signExtend 64 - 1#64) * 8#64) top := by
+                have hmul : (mpSize.signExtend 64 - 1#64) * 8#64 =
+                    BitVec.ofNat 64 ((limbs.length - 1) * 8) := by
+                  apply BitVec.eq_of_toNat_eq
+                  rw [BitVec.toNat_mul,
+                    BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hnToNat]; simp; omega),
+                    hnToNat, BitVec.toNat_ofNat]
+                  rfl
+                rw [hmul]; exact roArray64_cell64 harr hiTop
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  refine wp_load_ro64 (roMpz_d hmpz) hmRo ?_
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      refine wp_load_ro64 htopCell hmRo ?_
+                      sym =>
+                        fsteps_nogrp
+                        ftactic =>
+                          apply wp_call_of_spec; apply hTop
+                          dsimp only [vals, Arg.val, lkRoTopSentinelRemSpec]
+                          refine ⟨old, (Eq m_ro ⋆ R), by sep_ac hm, ?_⟩
+                          generalize hrem : topSentinelRem? top = remOpt
+                          cases remOpt with
+                          | none =>
+                            dsimp only
+                            sym =>
+                              fsteps
+                              ftactic => exact hFail old m hm
+                          | some rem =>
+                            dsimp only
+                            intro m1 hm1
+                            obtain ⟨hremLt, hshTop⟩ := topSentinelRem_spec hrem
+                            let blenNat := (limbs.length - 1) * 8 + rem
+                            have hblenEq :
+                                ((mpSize.signExtend 64 - 1#64) <<< (3 : BitVec 64)) +
+                                    BitVec.ofNat 64 rem =
+                                  BitVec.ofNat 64 blenNat := by
+                              apply BitVec.eq_of_toNat_eq
+                              have hsub :
+                                  (mpSize.signExtend 64 - 1#64).toNat = limbs.length - 1 := by
+                                rw [BitVec.toNat_sub_of_le
+                                    (by rw [BitVec.le_def, hnToNat]; simp; omega),
+                                  hnToNat]; rfl
+                              rw [BitVec.toNat_add, BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
+                                hsub, show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftLeft_eq,
+                                BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+                                Nat.mod_eq_of_lt (by omega : (limbs.length - 1) * 8 < 2 ^ 64),
+                                Nat.mod_eq_of_lt (by omega : rem < 2 ^ 64)]
+                            by_cases hltArena : blenNat < maxArenaLen
+                            · have hultA :
+                                  (((mpSize.signExtend 64 - 1#64) <<< (3 : BitVec 64)) +
+                                    BitVec.ofNat 64 rem).ult 268435456#64 = true := by
+                                rw [hblenEq]
+                                unfold BitVec.ult
+                                dsimp only [maxArenaLen] at hltArena
+                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                                simpa using hltArena
+                              have hneL : limbs ≠ [] := by
+                                intro h; rw [h] at hlen; simp at hlen; omega
+                              have hgetL : limbs.getLast hneL = top := List.getLast_eq_getElem hneL
+                              have hdecomp : limbs = limbs.dropLast ++ [top] := by
+                                rw [← hgetL]; exact (list_dropLast_append_getLast limbs hneL).symm
+                              have hdlL : limbs.dropLast.length = limbs.length - 1 :=
+                                List.length_dropLast
+                              have hshAll : limbsVal limbs >>> (8 * blenNat) = 1 := by
+                                have h8 : 8 * blenNat = 64 * limbs.dropLast.length + 8 * rem := by
+                                  omega
+                                rw [hdecomp, h8, Nat.shiftRight_add, limbsVal_shiftRight_prefix,
+                                  hshTop]
+                              have hsz := sizedBytesLen?_eq_of_shift hltArena hshAll
+                              sym =>
+                                fsteps
+                                · ftactic => exact hFail (BitVec.ofNat 64 rem) m1 (by sep_ac hm1)
+                                · ftactic =>
+                                    refine hOk blenNat _ hsz hltArena ?_
+                                    rw [← hblenEq]; framecalc
+                            · have hultA :
+                                  (((mpSize.signExtend 64 - 1#64) <<< (3 : BitVec 64)) +
+                                    BitVec.ofNat 64 rem).ult 268435456#64 = false := by
+                                rw [hblenEq]
+                                unfold BitVec.ult
+                                dsimp only [maxArenaLen] at hltArena
+                                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+                                simp [hltArena]
+                              sym => fsteps
+
+private theorem list_write_word_byte (dstBs : List UInt8) (pref : List UInt8) (w : BitVec 64)
+    (b : Nat) (_hb : b < 8) (_hlen : pref.length + b < dstBs.length) :
+    (pref ++ wordLeBytes w b ++ dstBs.drop (pref.length + b)).take (pref.length + b) ++
+      [UInt8.ofNat (((w >>> (BitVec.ofNat 64 (b * 8))) &&& 255#64).toNat)] ++
+      (pref ++ wordLeBytes w b ++ dstBs.drop (pref.length + b)).drop (pref.length + b + 1) =
+    pref ++ wordLeBytes w (b + 1) ++ dstBs.drop (pref.length + (b + 1)) := by
+  have h1 : (pref ++ wordLeBytes w b).length = pref.length + b := by
+    rw [List.length_append, wordLeBytes_length]
+  rw [List.take_append_of_le_length (by rw [h1]; exact Nat.le_refl _),
+    List.take_of_length_le (by rw [h1]; exact Nat.le_refl _),
+    List.drop_append, List.drop_eq_nil_of_le (by rw [h1]; omega), List.nil_append, h1,
+    show pref.length + b + 1 - (pref.length + b) = 1 by omega,
+    List.drop_drop, wordLeBytes_succ]
+  simp only [List.append_assoc, Nat.add_assoc]
+
+private theorem word_byte_eq (word : BitVec 64) (b : BitVec 64) (hb : b.toNat < 8) :
+    UInt8.ofNat (((word >>> ((b <<< (3 : Nat)).toNat % 64)) &&& 255#64).setWidth 8).toNat =
+      UInt8.ofNat (((word >>> BitVec.ofNat 64 (b.toNat * 8)) &&& 255#64).toNat) := by
+  have hshMod : (b <<< (3 : Nat)).toNat % 64 = b.toNat * 8 := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
+      Nat.mod_eq_of_lt (by omega : b.toNat * 8 < 2 ^ 64)]
+    exact Nat.mod_eq_of_lt (by omega)
+  congr 1
+  rw [BitVec.toNat_setWidth, BitVec.toNat_and, BitVec.toNat_and, BitVec.ushiftRight_eq',
+    BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight, hshMod]
+  have hbof : (BitVec.ofNat 64 (b.toNat * 8)).toNat = b.toNat * 8 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : b.toNat * 8 < 2 ^ 64)]
+  rw [hbof]
+  have hlt256 : (word.toNat >>> (b.toNat * 8)) &&& (255#64 : BitVec 64).toNat < 256 := by
+    rw [show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+    exact Nat.mod_lt _ (by decide)
+  exact Nat.mod_eq_of_lt hlt256
+
+theorem lk_ro_sized_bytes_copy_wp (Γ : Env)
+    (hLen : Γ.Has "lk_ro_sized_bytes_len" lkRoSizedBytesLenSpec) :
+    ∀ xs m Q X, lkRoSizedBytesCopySpec xs m Q X →
+      Func.wp Γ lk_ro_sized_bytes_copy.body xs m Q X := by
+  dsimp [lk_ro_sized_bytes_copy]
+  rintro ⟨o, dstPtr, cap, outPtr, ⟨⟩⟩ m Q X ⟨m_ro, n, dstBs, old, R, hnat, hdstL, hm, hOk, hFail⟩
+  unfold Func.wp lk_ro_sized_bytes_copy_body
+  have hfitDst : dstBs.length ≤ 2 ^ 64 := hdstL ▸ Nat.le_of_lt cap.isLt
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply wp_call_of_spec; apply hLen; dsimp only [vals, Arg.val, lkRoSizedBytesLenSpec]
+      refine ⟨m_ro, n, old, (Eq (dstBs.At dstPtr) ⋆ R), hnat, by sep_ac hm, ?_, ?_⟩
+      · intro blen m1 hsz hblenLt hm1
+        have hblen64 : blen < 2 ^ 64 := by unfold maxArenaLen at hblenLt; omega
+        have hblenBv : (BitVec.ofNat 64 blen).toNat = blen := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hblen64]
+        by_cases hgtCap : cap.toNat < blen
+        · have hultCap : cap.ult (BitVec.ofNat 64 blen) = true := by
+            unfold BitVec.ult; rw [hblenBv]; simpa using hgtCap
+          sym =>
+            fsteps
+            ftactic => exact hFail (BitVec.ofNat 64 blen) m1 (by sep_ac hm1)
+        · have hultCap : cap.ult (BitVec.ofNat 64 blen) = false := by
+            unfold BitVec.ult; rw [hblenBv]; simp [hgtCap]
+          have hblenLeCap : blen ≤ cap.toNat := by omega
+          rcases hnat with ⟨h1, rfl⟩ |
+            ⟨hdr, mpAlloc, mpSize, mpD, limbs, hne, hev, htag, hszPos, hall, hdne, hlenL, _,
+              hlast, _, hmpz, harr, rfl⟩
+          · obtain ⟨_, hsh⟩ := nat_shiftRight_eq_one_of_sizedBytesLen? hsz
+            have hblen8 : blen < 8 := by
+              by_cases h8 : blen < 8
+              · exact h8
+              · have hlt := roNat_scalar_lt (m_ro := m_ro)
+                  (show RoNat m_ro o (o >>> (1 : BitVec 64)).toNat from .inl ⟨h1, rfl⟩) h1
+                have hpow : 2 ^ 63 < 2 ^ (8 * blen) :=
+                  Nat.pow_lt_pow_right (by decide) (by omega)
+                rw [Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt (by omega)] at hsh
+                cases hsh
+            let v := o >>> (1 : BitVec 64)
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
+                  i.toNat ≤ blen ∧
+                  (wordLeBytes v i.toNat ++ dstBs.drop i.toNat).length = cap.toNat ∧
+                  (Eq m_ro ⋆ Eq ((wordLeBytes v i.toNat ++ dstBs.drop i.toNat).At dstPtr) ⋆
+                    cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) m'
+                refine wp_loop_inv Inv (fun (i, ()) _ => blen - i.toNat)
+                  (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
+                · refine hJ (0#64, ()) m1 ⟨Nat.zero_le _,
+                    by simp [wordLeBytes_zero, hdstL],
+                    by simpa [wordLeBytes_zero] using (by sep_ac hm1 :
+                      (Eq m_ro ⋆ Eq (dstBs.At dstPtr) ⋆
+                        cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) m1)⟩
+                · rcases hInv with ⟨hiLe, hcurL, hm'⟩
+                  by_cases hiLt : i.toNat < blen
+                  · have hultI : i.ult (BitVec.ofNat 64 blen) = true := by
+                      unfold BitVec.ult; rw [hblenBv]; simpa using hiLt
+                    have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                    sym =>
+                      fsteps
+                      · tactic => bv_omega
+                      · tactic =>
+                          refine ⟨by omega, ?_, ?_⟩
+                          · rw [hnext, List.length_append, wordLeBytes_length, List.length_drop,
+                              hdstL]; omega
+                          · refine sep_eq_target_m2 (by framecalc) ?_
+                            fold_pk
+                            rw [toBytes_1_bv8, word_byte_eq (o >>> (1 : Nat)) i (by omega), hnext]
+                            have hvEq : o >>> (1 : Nat) = v := rfl
+                            rw [hvEq]
+                            simpa using list_write_word_byte dstBs [] v i.toNat (by omega)
+                              (by simp [hdstL]; omega)
+                  · have hultI : i.ult (BitVec.ofNat 64 blen) = false := by
+                      unfold BitVec.ult; rw [hblenBv]; simp [hiLt]
+                    have hiEq : i.toNat = blen := by omega
+                    rw [hiEq] at hm'
+                    have hEnc : encodeBytesU8 (wordLeBytes v blen) = v.toNat :=
+                      encodeBytesU8_wordLeBytes hblen8 hsh
+                    sym =>
+                      fsteps
+                      ftactic =>
+                        refine hOk (wordLeBytes v blen) (dstBs.drop blen) _
+                          (by rw [wordLeBytes_length, List.length_drop, hdstL]; omega)
+                          (by rw [wordLeBytes_length]; exact hblenLt) hEnc ?_
+                        rw [wordLeBytes_length]
+                        refine sep_eq_target_m2 (by framecalc) ?_
+                        fold_pk; rfl
+          · have hneL : limbs ≠ [] := by
+              obtain ⟨hge1, _, _, _⟩ := mpz_size_pos_props hszPos
+              intro h; rw [h] at hlenL; simp at hlenL; omega
+            obtain ⟨hq, hremSh⟩ := sizedBytesLen?_limbs_decomp hneL hlast hsz
+            have hfwNat : ((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)).toNat = blen / 8 := by
+              rw [BitVec.ushiftRight_eq', BitVec.toNat_ushiftRight, hblenBv,
+                show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftRight_eq_div_pow]
+            have hremNat : ((BitVec.ofNat 64 blen) &&& 7#64).toNat = blen % 8 := by
+              rw [BitVec.toNat_and, hblenBv, show (7#64 : BitVec 64).toNat = 2 ^ 3 - 1 from rfl,
+                Nat.and_two_pow_sub_one_eq_mod]
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                refine wp_load_ro64 (roMpz_d hmpz)
+                  (by sep_ac hm1 : (Eq m_ro ⋆
+                    (cell64 outPtr (BitVec.ofNat 64 blen) ⋆ (Eq (dstBs.At dstPtr) ⋆ R))) m1) ?_
+                sym =>
+                  fsteps_nogrp
+                  ftactic =>
+                    let InvW : Tup Val [i64] → Mem 64 → Prop := fun (w, ()) m' =>
+                      w.toNat ≤ blen / 8 ∧
+                      (wordsLeBytes (limbs.take w.toNat) ++ dstBs.drop (8 * w.toNat)).length =
+                        cap.toNat ∧
+                      (Eq m_ro ⋆
+                        Eq ((wordsLeBytes (limbs.take w.toNat) ++
+                          dstBs.drop (8 * w.toNat)).At dstPtr) ⋆
+                        cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) m'
+                    refine wp_loop_inv InvW (fun (w, ()) _ => blen / 8 - w.toNat)
+                      (fun Jw hJw => ?_) (fun Jw (w, ()) mW hInvW ihW => ?_)
+                    · refine hJw (0#64, ()) m1 ⟨Nat.zero_le _,
+                        by simp [wordsLeBytes_nil, hdstL],
+                        by simpa [wordsLeBytes_nil] using (by sep_ac hm1 :
+                          (Eq m_ro ⋆ Eq (dstBs.At dstPtr) ⋆
+                            cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) m1)⟩
+                    · rcases hInvW with ⟨hwLe, hcurLW, hmW⟩
+                      by_cases hwLt : w.toNat < blen / 8
+                      · have hultW : w.ult ((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) = true := by
+                          unfold BitVec.ult; rw [hfwNat]; simpa using hwLt
+                        have hwLtL : w.toNat < limbs.length := by omega
+                        let word := limbs[w.toNat]'hwLtL
+                        have hwordCell : RoCell64 m_ro (mpD + w * 8#64) word := by
+                          have hmul : w * 8#64 = BitVec.ofNat 64 (w.toNat * 8) := by
+                            apply BitVec.eq_of_toNat_eq
+                            rw [BitVec.toNat_mul, BitVec.toNat_ofNat]; rfl
+                          rw [hmul]; exact roArray64_cell64 harr hwLtL
+                        have hbaseNat : (w <<< (3 : BitVec 64)).toNat = 8 * w.toNat := by
+                          rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
+                            show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftLeft_eq]
+                          rw [Nat.mod_eq_of_lt (by omega : w.toNat * 8 < 2 ^ 64)]; omega
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_load_ro64 hwordCell
+                              (by sep_ac hmW : (Eq m_ro ⋆
+                                (Eq ((wordsLeBytes (limbs.take w.toNat) ++
+                                  dstBs.drop (8 * w.toNat)).At dstPtr) ⋆
+                                cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R)) mW) ?_
+                            sym =>
+                              fsteps_nogrp
+                              ftactic =>
+                                let pref := wordsLeBytes (limbs.take w.toNat)
+                                have hprefL : pref.length = 8 * w.toNat := by
+                                  rw [wordsLeBytes_length, List.length_take_of_le (by omega)]
+                                let InvB : Tup Val [i64] → Mem 64 → Prop := fun (b, ()) mB =>
+                                  b.toNat ≤ 8 ∧
+                                  (pref ++ wordLeBytes word b.toNat ++
+                                    dstBs.drop (8 * w.toNat + b.toNat)).length = cap.toNat ∧
+                                  (Eq m_ro ⋆
+                                    Eq ((pref ++ wordLeBytes word b.toNat ++
+                                      dstBs.drop (8 * w.toNat + b.toNat)).At dstPtr) ⋆
+                                    cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) mB
+                                refine wp_loop_inv InvB (fun (b, ()) _ => 8 - b.toNat)
+                                  (fun Jb hJb => ?_) (fun Jb (b, ()) mB hInvB ihB => ?_)
+                                · refine hJb (0#64, ()) mW ⟨Nat.zero_le _,
+                                    by simpa [pref, wordLeBytes_zero] using hcurLW,
+                                    by simpa [pref, wordLeBytes_zero] using hmW⟩
+                                · rcases hInvB with ⟨hbLe, hcurLB, hmB⟩
+                                  by_cases hbLt : b.toNat < 8
+                                  · have hultB : b.ult 8#64 = true := by
+                                      unfold BitVec.ult; simpa using hbLt
+                                    have hnextB : (b + 1).toNat = b.toNat + 1 := by bv_omega
+                                    have hidxNat : ((w <<< (3 : BitVec 64)) + b).toNat =
+                                        8 * w.toNat + b.toNat := by
+                                      rw [BitVec.toNat_add, hbaseNat,
+                                        Nat.mod_eq_of_lt (by omega)]
+                                    sym =>
+                                      fsteps
+                                      · tactic => bv_omega
+                                      · tactic =>
+                                          refine ⟨by omega, ?_, ?_⟩
+                                          · rw [hnextB, List.length_append, List.length_append,
+                                              hprefL, wordLeBytes_length, List.length_drop,
+                                              hdstL]; omega
+                                          · refine sep_eq_target_m2 (by framecalc) ?_
+                                            fold_pk
+                                            rw [toBytes_1_bv8,
+                                              show ((w <<< 3) + b).toNat =
+                                                8 * w.toNat + b.toNat from
+                                                hidxNat,
+                                              hnextB, word_byte_eq word b hbLt, ← hprefL]
+                                            exact list_write_word_byte dstBs pref word b.toNat
+                                              hbLt (by omega)
+                                  · have hultB : b.ult 8#64 = false := by
+                                      unfold BitVec.ult; simp [hbLt]
+                                    have hbEq : b.toNat = 8 := by omega
+                                    rw [hbEq] at hmB hcurLB
+                                    have htakeSucc :
+                                        wordsLeBytes (limbs.take (w.toNat + 1)) =
+                                          pref ++ wordLeBytes word 8 := by
+                                      rw [List.take_succ_eq_append_getElem hwLtL,
+                                        wordsLeBytes_append]
+                                      simp [pref, word, wordsLeBytes_cons, wordsLeBytes_nil]
+                                    have hnextW : (w + 1).toNat = w.toNat + 1 := by bv_omega
+                                    sym =>
+                                      fsteps_nogrp
+                                      · tactic => bv_omega
+                                      · tactic =>
+                                          refine ⟨by omega, ?_, ?_⟩
+                                          · rw [hnextW, htakeSucc,
+                                              show 8 * (w.toNat + 1) = 8 * w.toNat + 8 by omega]
+                                            exact hcurLB
+                                          · rw [hnextW, htakeSucc,
+                                              show 8 * (w.toNat + 1) = 8 * w.toNat + 8 by omega]
+                                            exact hmB
+                      · have hultW :
+                            w.ult ((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) = false := by
+                          unfold BitVec.ult; rw [hfwNat]; simp [hwLt]
+                        have hwEq : w.toNat = blen / 8 := by omega
+                        rw [hwEq] at hmW hcurLW
+                        have htakeDl : limbs.take (blen / 8) = limbs.dropLast := by
+                          rw [hq, List.dropLast_eq_take]
+                        rw [htakeDl] at hmW hcurLW
+                        let pref := wordsLeBytes limbs.dropLast
+                        have hprefL : pref.length = 8 * (blen / 8) := by
+                          rw [wordsLeBytes_length, List.length_dropLast, hq]
+                        let tail := limbs.getLast hneL
+                        have hdecomp : limbs = limbs.dropLast ++ [tail] :=
+                          (list_dropLast_append_getLast limbs hneL).symm
+                        have hEncAll :
+                            encodeBytesU8 (pref ++ wordLeBytes tail (blen % 8)) =
+                              limbsVal limbs := by
+                          rw [hdecomp]
+                          exact encodeBytesU8_limbs (Nat.mod_lt _ (by decide)) hremSh
+                        have hcopLAll : (pref ++ wordLeBytes tail (blen % 8)).length = blen := by
+                          rw [List.length_append, hprefL, wordLeBytes_length]; omega
+                        sym =>
+                          fsteps_nogrp
+                          ftactic =>
+                            refine wp_join_group
+                              (fun _ mEnd =>
+                                (Eq m_ro ⋆
+                                  Eq ((pref ++ wordLeBytes tail (blen % 8) ++
+                                    dstBs.drop blen).At dstPtr) ⋆
+                                  cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) mEnd)
+                              (fun _ _ mEnd hmEnd => ?_) (fun Jend hJend => ?_)
+                            · sym =>
+                                fsteps
+                                ftactic =>
+                                  refine hOk (pref ++ wordLeBytes tail (blen % 8))
+                                    (dstBs.drop blen) _
+                                    (by rw [hcopLAll, List.length_drop, hdstL]; omega)
+                                    (by rw [hcopLAll]; exact hblenLt) hEncAll ?_
+                                  rw [hcopLAll]
+                                  refine sep_eq_target_m2 (by framecalc) ?_
+                                  fold_pk; rfl
+                            · by_cases hremPos : 0 < blen % 8
+                              · have hultR :
+                                    (0#64 : BitVec 64).ult ((BitVec.ofNat 64 blen) &&& 7#64) =
+                                      true := by
+                                  unfold BitVec.ult; rw [hremNat]; simpa using hremPos
+                                have htailIdx : blen / 8 < limbs.length := by
+                                  have hpos := List.length_pos_iff.mpr hneL; omega
+                                have htailEq : limbs[blen / 8]'htailIdx = tail := by
+                                  dsimp only [tail]; rw [List.getLast_eq_getElem]; congr 1
+                                have htailCell : RoCell64 m_ro
+                                    (mpD + ((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) * 8#64)
+                                    tail := by
+                                  have hmul : ((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) * 8#64 =
+                                      BitVec.ofNat 64 ((blen / 8) * 8) := by
+                                    apply BitVec.eq_of_toNat_eq
+                                    rw [BitVec.toNat_mul, hfwNat, BitVec.toNat_ofNat]; rfl
+                                  rw [hmul, ← htailEq]; exact roArray64_cell64 harr htailIdx
+                                have hbaseTail :
+                                    (((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) <<<
+                                      (3 : BitVec 64)).toNat = 8 * (blen / 8) := by
+                                  rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, hfwNat,
+                                    show (3 : BitVec 64).toNat = 3 from rfl, Nat.shiftLeft_eq,
+                                    Nat.mod_eq_of_lt (by omega : (blen / 8) * 8 < 2 ^ 64)]; omega
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    refine wp_load_ro64 htailCell
+                                      (by sep_ac hmW : (Eq m_ro ⋆
+                                        (Eq ((wordsLeBytes limbs.dropLast ++
+                                          dstBs.drop (8 * (blen / 8))).At dstPtr) ⋆
+                                        cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R)) mW) ?_
+                                    sym =>
+                                      fsteps_nogrp
+                                      ftactic =>
+                                        let InvR : Tup Val [i64] → Mem 64 → Prop :=
+                                          fun (b, ()) mR =>
+                                          b.toNat ≤ blen % 8 ∧
+                                          (pref ++ wordLeBytes tail b.toNat ++
+                                            dstBs.drop (8 * (blen / 8) + b.toNat)).length =
+                                              cap.toNat ∧
+                                          (Eq m_ro ⋆
+                                            Eq ((pref ++ wordLeBytes tail b.toNat ++
+                                              dstBs.drop (8 * (blen / 8) + b.toNat)).At dstPtr) ⋆
+                                            cell64 outPtr (BitVec.ofNat 64 blen) ⋆ R) mR
+                                        refine wp_loop_inv InvR
+                                          (fun (b, ()) _ => blen % 8 - b.toNat)
+                                          (fun Jr hJr => ?_) (fun Jr (b, ()) mR hInvR ihR => ?_)
+                                        · refine hJr (0#64, ()) mW ⟨Nat.zero_le _,
+                                            by simpa [pref, wordLeBytes_zero] using hcurLW,
+                                            by simpa [pref, wordLeBytes_zero] using hmW⟩
+                                        · rcases hInvR with ⟨hbLe, hcurLR, hmR⟩
+                                          by_cases hbLt : b.toNat < blen % 8
+                                          · have hultB :
+                                                b.ult ((BitVec.ofNat 64 blen) &&& 7#64) = true := by
+                                              unfold BitVec.ult; rw [hremNat]; simpa using hbLt
+                                            have hnextB : (b + 1).toNat = b.toNat + 1 := by bv_omega
+                                            have hidxNat :
+                                                ((((BitVec.ofNat 64 blen) >>> (3 : BitVec 64)) <<<
+                                                  (3 : BitVec 64)) + b).toNat =
+                                                8 * (blen / 8) + b.toNat := by
+                                              rw [BitVec.toNat_add, hbaseTail,
+                                                Nat.mod_eq_of_lt (by omega)]
+                                            sym =>
+                                              fsteps
+                                              · tactic => bv_omega
+                                              · tactic =>
+                                                  refine ⟨by omega, ?_, ?_⟩
+                                                  · rw [hnextB, List.length_append,
+                                                      List.length_append, hprefL,
+                                                      wordLeBytes_length, List.length_drop,
+                                                      hdstL]; omega
+                                                  · refine sep_eq_target_m2 (by framecalc) ?_
+                                                    fold_pk
+                                                    rw [toBytes_1_bv8,
+                                                      show ((((BitVec.ofNat 64 blen) >>> 3) <<< 3) +
+                                                        b).toNat = 8 * (blen / 8) + b.toNat from
+                                                          hidxNat,
+                                                      hnextB, word_byte_eq tail b (by omega),
+                                                      ← hprefL]
+                                                    exact list_write_word_byte dstBs pref tail
+                                                      b.toNat (by omega) (by omega)
+                                          · have hultB :
+                                                b.ult ((BitVec.ofNat 64 blen) &&& 7#64) =
+                                                  false := by
+                                              unfold BitVec.ult; rw [hremNat]; simp [hbLt]
+                                            have hbEq : b.toNat = blen % 8 := by omega
+                                            rw [hbEq,
+                                              show 8 * (blen / 8) + blen % 8 = blen by omega]
+                                              at hmR
+                                            sym =>
+                                              fsteps_nogrp
+                                              ftactic => exact hmR
+                              · have hultR :
+                                    (0#64 : BitVec 64).ult ((BitVec.ofNat 64 blen) &&& 7#64) =
+                                      false := by
+                                  unfold BitVec.ult; rw [hremNat]; simp [hremPos]
+                                have hrem0 : blen % 8 = 0 := by omega
+                                have hblenDiv : 8 * (blen / 8) = blen := by omega
+                                sym =>
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    simpa [pref, hrem0, wordLeBytes_zero, hblenDiv] using hmW
+      · intro v' m1 hm1
+        sym =>
+          fsteps
+          ftactic => exact hFail v' m1 (by sep_ac hm1)
 
 end
 

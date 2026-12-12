@@ -188,16 +188,16 @@ u32 lk_ro_level_eq_buf(u64 a, u64 b, u64 *stk, u64 cap, u64 max_steps) {
     if (x == y) {
       continue;
     }
+    if (lk_ro_is_ptr(x) == 0u || lk_ro_is_ptr(y) == 0u) {
+      return 0u;
+    }
     u32 tx = lk_ro_obj_tag(x);
     u32 ty = lk_ro_obj_tag(y);
     if (tx != ty) {
       return 0u;
     }
     if (tx == LK_H_LVL_ZERO) {
-      return 0u;
-    }
-    if (lk_ro_is_ptr(x) == 0u || lk_ro_is_ptr(y) == 0u) {
-      return 0u;
+      continue;
     }
     if (tx == LK_H_LVL_SUCC) {
       if (sp >= cap) {
@@ -274,6 +274,31 @@ u32 lk_ro_lit_eq(u64 a, u64 b) {
   return 0u;
 }
 
+/* Leaf / level-only constructors of Expr (bvar, fvar, mvar, sort, const, lit), 0 stackalloc. */
+u32 lk_ro_expr_leaf_eq(u64 x, u64 y, u32 tx, u64 *lvl_stk, u64 lvl_cap, u64 max_steps) {
+  if (tx == LK_H_EXPR_BVAR) {
+    return lk_ro_nat_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u));
+  }
+  if (tx == LK_H_EXPR_FVAR || tx == LK_H_EXPR_MVAR) {
+    return lk_ro_name_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u));
+  }
+  if (tx == LK_H_EXPR_SORT) {
+    return lk_ro_level_eq_buf(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u),
+      lvl_stk, lvl_cap, max_steps);
+  }
+  if (tx == LK_H_EXPR_CONST) {
+    if (lk_ro_name_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
+      return 0u;
+    }
+    return lk_ro_list_level_eq_buf(lk_ro_ctor_get(x, 1u), lk_ro_ctor_get(y, 1u),
+      lvl_stk, lvl_cap, max_steps);
+  }
+  if (tx == LK_H_EXPR_LIT) {
+    return lk_ro_lit_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u));
+  }
+  return 0u;
+}
+
 /* Strictly read-only structural Expr equality across all 12 constructors (0..11), 0 stackalloc. */
 u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
   if (a == b) {
@@ -314,28 +339,13 @@ u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
     if (lk_ro_expr_data(x) != lk_ro_expr_data(y)) {
       return 0u;
     }
-    if (tx == LK_H_EXPR_BVAR) {
-      if (lk_ro_nat_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
+    if (tx <= LK_H_EXPR_CONST || tx == LK_H_EXPR_LIT) {
+      if (lk_ro_expr_leaf_eq(x, y, tx, lvl_stk, lvl_cap, max_steps) == 0u) {
         return 0u;
       }
-    } else if (tx == LK_H_EXPR_FVAR || tx == LK_H_EXPR_MVAR) {
-      if (lk_ro_name_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
-        return 0u;
-      }
-    } else if (tx == LK_H_EXPR_SORT) {
-      if (lk_ro_level_eq_buf(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u),
-            lvl_stk, lvl_cap, max_steps) == 0u) {
-        return 0u;
-      }
-    } else if (tx == LK_H_EXPR_CONST) {
-      if (lk_ro_name_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
-        return 0u;
-      }
-      if (lk_ro_list_level_eq_buf(lk_ro_ctor_get(x, 1u), lk_ro_ctor_get(y, 1u),
-            lvl_stk, lvl_cap, max_steps) == 0u) {
-        return 0u;
-      }
-    } else if (tx == LK_H_EXPR_APP) {
+      continue;
+    }
+    if (tx == LK_H_EXPR_APP) {
       if (sp + 2ULL > expr_cap) {
         return 0u;
       }
@@ -345,7 +355,9 @@ u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
       stk[sp << 1ULL] = lk_ro_ctor_get(x, 1u);
       stk[(sp << 1ULL) + 1ULL] = lk_ro_ctor_get(y, 1u);
       sp = sp + 1ULL;
-    } else if (tx == LK_H_EXPR_LAM || tx == LK_H_EXPR_FORALLE) {
+      continue;
+    }
+    if (tx == LK_H_EXPR_LAM || tx == LK_H_EXPR_FORALLE) {
       if (lk_ro_ctor_get_u8(x, 32u) != lk_ro_ctor_get_u8(y, 32u)) {
         return 0u;
       }
@@ -361,7 +373,9 @@ u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
       stk[sp << 1ULL] = lk_ro_ctor_get(x, 2u);
       stk[(sp << 1ULL) + 1ULL] = lk_ro_ctor_get(y, 2u);
       sp = sp + 1ULL;
-    } else if (tx == LK_H_EXPR_LETE) {
+      continue;
+    }
+    if (tx == LK_H_EXPR_LETE) {
       if (lk_ro_ctor_get_u8(x, 40u) != lk_ro_ctor_get_u8(y, 40u)) {
         return 0u;
       }
@@ -380,21 +394,18 @@ u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
       stk[sp << 1ULL] = lk_ro_ctor_get(x, 3u);
       stk[(sp << 1ULL) + 1ULL] = lk_ro_ctor_get(y, 3u);
       sp = sp + 1ULL;
-    } else if (tx == LK_H_EXPR_LIT) {
-      if (lk_ro_lit_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
-        return 0u;
-      }
-    } else if (tx == LK_H_EXPR_MDATA) {
-      if (lk_ro_ctor_get(x, 0u) != lk_ro_ctor_get(y, 0u)) {
-        return 0u;
-      }
+      continue;
+    }
+    if (tx == LK_H_EXPR_MDATA) {
       if (sp + 1ULL > expr_cap) {
         return 0u;
       }
       stk[sp << 1ULL] = lk_ro_ctor_get(x, 1u);
       stk[(sp << 1ULL) + 1ULL] = lk_ro_ctor_get(y, 1u);
       sp = sp + 1ULL;
-    } else if (tx == LK_H_EXPR_PROJ) {
+      continue;
+    }
+    if (tx == LK_H_EXPR_PROJ) {
       if (lk_ro_name_eq(lk_ro_ctor_get(x, 0u), lk_ro_ctor_get(y, 0u)) == 0u) {
         return 0u;
       }
@@ -407,9 +418,9 @@ u32 lk_ro_expr_eq(u64 a, u64 b, LkHookWorklist *wl) {
       stk[sp << 1ULL] = lk_ro_ctor_get(x, 2u);
       stk[(sp << 1ULL) + 1ULL] = lk_ro_ctor_get(y, 2u);
       sp = sp + 1ULL;
-    } else {
-      return 0u;
+      continue;
     }
+    return 0u;
   }
   return 1u;
 }
@@ -783,6 +794,23 @@ u32 lk_ro_check_pin_entry(u64 got_ci, u64 exp_ci, u32 pin_kind, LkHookWorklist *
     if (lk_ro_expr_eq(lk_ro_ctor_get(gv, 1u), lk_ro_ctor_get(ev, 1u), wl) == 0u) {
       return 0u;
     }
+    u64 gh = lk_ro_ctor_get(gv, 2u);
+    u64 eh = lk_ro_ctor_get(ev, 2u);
+    if (gh != eh) {
+      if (lk_ro_is_ptr(gh) == 0u || lk_ro_is_ptr(eh) == 0u) {
+        return 0u;
+      }
+      if (lk_ro_obj_tag(gh) != LK_H_RHINTS_REGULAR ||
+          lk_ro_obj_tag(eh) != LK_H_RHINTS_REGULAR) {
+        return 0u;
+      }
+      if (lk_ro_ctor_get_u8(gh, 0u) != lk_ro_ctor_get_u8(eh, 0u) ||
+          lk_ro_ctor_get_u8(gh, 1u) != lk_ro_ctor_get_u8(eh, 1u) ||
+          lk_ro_ctor_get_u8(gh, 2u) != lk_ro_ctor_get_u8(eh, 2u) ||
+          lk_ro_ctor_get_u8(gh, 3u) != lk_ro_ctor_get_u8(eh, 3u)) {
+        return 0u;
+      }
+    }
     return lk_ro_list_name_eq(lk_ro_ctor_get(gv, 3u), lk_ro_ctor_get(ev, 3u));
   }
   if (pin_kind == LK_PIN_KIND_INDUCT) {
@@ -899,7 +927,7 @@ u32 lk_ro_verify_env_pinned(u64 env, LkPinEntry *pins, u64 num_pins, LkHookWorkl
 
 end
 
-#guard lkHookEnvCore_fns.length == 10
+#guard lkHookEnvCore_fns.length == 11
 #guard lkHookEnvFind_fns.length == 10
 #guard lkHookEnvMod.checkAcyclic == true
 #guard lkHookEnv_fns.all (fun f => f.as.length <= 6)
@@ -907,6 +935,35 @@ end
 public section
 
 theorem lkHookEnvMod_checkAcyclic : lkHookEnvMod.checkAcyclic = true := by t_kernel_rfl
+
+theorem lkHookEnv_fns_wf : ∀ f ∈ lkHookEnv_fns, f.Wf := by
+  intro f hf
+  simp only [lkHookEnv_fns, lkHookEnvCore_fns, lkHookEnvFind_fns, lkHookEnvLookup_fns,
+    lkHookEnvVerify_fns, List.cons_append, List.nil_append, List.mem_cons,
+    List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact lk_ro_name_hash_wf
+  · exact lk_ro_name_last_part_eq_wf
+  · exact lk_ro_name_eq_wf
+  · exact lk_ro_list_name_eq_wf
+  · exact lk_ro_expr_data_wf
+  · exact lk_ro_expr_is_ground_wf
+  · exact lk_ro_level_eq_buf_wf
+  · exact lk_ro_list_level_eq_buf_wf
+  · exact lk_ro_lit_eq_wf
+  · exact lk_ro_expr_leaf_eq_wf
+  · exact lk_ro_expr_eq_wf
+  · exact lk_ro_phashmap_find_wf
+  · exact lk_ro_trie_elem_key_wf
+  · exact lk_ro_trie_find_child_wf
+  · exact lk_ro_ctrie_find_wf
+  · exact lk_ro_itree_find_wf
+  · exact lk_ro_env_find_wf
+  · exact lk_ro_check_cval_wf
+  · exact lk_ro_check_rec_rules_wf
+  · exact lk_ro_check_pin_entry_wf
+  · exact lk_ro_verify_env_pinned_wf
 
 end
 

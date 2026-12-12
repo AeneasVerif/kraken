@@ -171,6 +171,7 @@ typedef struct {
 #define LK_DEF_SAFETY_UNSAFE      0u
 #define LK_DEF_SAFETY_SAFE        1u
 #define LK_DEF_SAFETY_PARTIAL     2u
+#define LK_H_RHINTS_REGULAR       2u
 
 #define LK_AXIOM_IS_UNSAFE_OFF    8u
 #define LK_DEFN_SAFETY_OFF        32u
@@ -188,10 +189,9 @@ typedef struct {
 #define LK_PIN_KIND_CTOR          3u
 #define LK_PIN_KIND_REC           4u
 
-/* Trigger recognition & error codes */
+/* Trigger recognition & error codes (only Kernel_0-reducible runSafeLqb0!) */
 #define LK_TRIG_NONE              0u
-#define LK_TRIG_EVAL_FUEL_FREE    1u
-#define LK_TRIG_RUN_SAFE_LQB0     2u
+#define LK_TRIG_RUN_SAFE_LQB0     1u
 
 #define LK_HOOK_ERR_OK            0u
 #define LK_HOOK_ERR_NOT_TRIGGER   1u
@@ -225,7 +225,7 @@ typedef struct {
   u64 inbuf_nat;
   u64 scr_len;
   u64 fuel;
-  u64 proof_arg;
+  u64 _reserved;
 } LkHookTrigger;
 
 typedef struct {
@@ -243,26 +243,24 @@ typedef struct {
 } LkHookWorklist;
 
 typedef struct {
-  u64          eval_fuel_free_name;
   u64          run_safe_lqb0_name;
   LkPinEntry * pins;
   u64          num_pins;
-  u64          default_fuel;
 } LkHookConfig;
 
 typedef struct {
-  u64 *         prog_words;
-  u64           prog_cap_words;
+  u8 *          prog_buf;
+  u64           prog_cap;
   u64           prog_len;
-  u8 *          arena;
-  u64           arena_cap;
+  u8 *          in_buf;
+  u64           in_cap;
   u64           in_len;
-  u64           scr_len;
-  u64           fuel;
-  u64 *         reg_stack;
-  u64           reg_cap;
-  u64 *         frame_stack;
-  u64           frame_cap;
+  u8 *          work_buf;
+  u64           work_cap;
+  u64           cfg_scr_len;
+  u64           cfg_fuel;
+  u64           cfg_work_len;
+  u64           out_off;
   LkHookTrigger trig;
 } LkLqb0Scratch;
 
@@ -293,7 +291,7 @@ _Static_assert(sizeof(LkPinEntry) == 32, \"LkPinEntry size\");
 _Static_assert(sizeof(LkHookTrigger) == 48, \"LkHookTrigger size\");
 _Static_assert(sizeof(LkHookOut) == 32, \"LkHookOut size\");
 _Static_assert(sizeof(LkHookWorklist) == 24, \"LkHookWorklist size\");
-_Static_assert(sizeof(LkHookConfig) == 40, \"LkHookConfig size\");
+_Static_assert(sizeof(LkHookConfig) == 24, \"LkHookConfig size\");
 _Static_assert(sizeof(LkLqb0Scratch) == 144, \"LkLqb0Scratch size\");
 
 #endif
@@ -481,12 +479,7 @@ u32 lk_ro_top_sentinel_rem(u64 top, u64 *out_rem) {
 u32 lk_ro_sized_bytes_len(u64 o, u64 *out_len) {
   if ((o & LK_H_SCALAR_MASK) == 1ULL) {
     u64 v = o >> 1ULL;
-    u64 rem = 0ULL;
-    if (lk_ro_top_sentinel_rem(v, &rem) == 0u) {
-      return 0u;
-    }
-    *out_len = rem;
-    return 1u;
+    return lk_ro_top_sentinel_rem(v, out_len);
   }
   if (lk_ro_mpz_valid(o) == 0u) {
     return 0u;
@@ -497,10 +490,10 @@ u32 lk_ro_sized_bytes_len(u64 o, u64 *out_len) {
     return 0u;
   }
   u64 top = mpz->mp_d[nlimbs - 1ULL];
-  u64 rem = 0ULL;
-  if (lk_ro_top_sentinel_rem(top, &rem) == 0u) {
+  if (lk_ro_top_sentinel_rem(top, out_len) == 0u) {
     return 0u;
   }
+  u64 rem = *out_len;
   u64 blen = ((nlimbs - 1ULL) << 3ULL) + rem;
   if (blen >= LK_LQB0_MAX_ARENA_LEN) {
     return 0u;
@@ -510,10 +503,10 @@ u32 lk_ro_sized_bytes_len(u64 o, u64 *out_len) {
 }
 
 u32 lk_ro_sized_bytes_copy(u64 o, u8 *dst, u64 cap, u64 *out_len) {
-  u64 blen = 0ULL;
-  if (lk_ro_sized_bytes_len(o, &blen) == 0u) {
+  if (lk_ro_sized_bytes_len(o, out_len) == 0u) {
     return 0u;
   }
+  u64 blen = *out_len;
   if (blen > cap) {
     return 0u;
   }
@@ -552,36 +545,6 @@ u32 lk_ro_sized_bytes_copy(u64 o, u8 *dst, u64 cap, u64 *out_len) {
     }
   }
   *out_len = blen;
-  return 1u;
-}
-
-u32 lk_ro_sized_words_copy(u64 o, u64 *dst, u64 cap_words, u64 *out_words) {
-  u64 blen = 0ULL;
-  if (lk_ro_sized_bytes_len(o, &blen) == 0u) {
-    return 0u;
-  }
-  if ((blen & 7ULL) != 0ULL) {
-    return 0u;
-  }
-  u64 nwords = blen >> 3ULL;
-  if (nwords > cap_words) {
-    return 0u;
-  }
-  if (nwords == 0ULL) {
-    *out_words = 0ULL;
-    return 1u;
-  }
-  if ((o & LK_H_SCALAR_MASK) == 1ULL) {
-    return 0u;
-  }
-  LkHookMpz *mpz = (LkHookMpz *)o;
-  u64 *limbs = mpz->mp_d;
-  u64 i = 0ULL;
-  while (i < nwords) {
-    dst[i] = limbs[i];
-    i = i + 1ULL;
-  }
-  *out_words = nwords;
   return 1u;
 }
 "
@@ -673,6 +636,8 @@ u64 lk_c0_marshal_sized_bytes_nat(C0MultiHeap *mh, u8 *buf, u64 len) {
   return p;
 }
 
+/* Host-level Prod Nat Nat builder (NOT a kernel Expr; for kernel Expr use
+ * `lk_c0_marshal_expr_nat_lit` below). */
 u64 lk_c0_marshal_prod_nat_nat(C0MultiHeap *mh, u64 rc, u8 *out_buf, u64 out_len) {
   u64 rc_obj = lk_c0_marshal_u64_nat(mh, rc);
   if (rc_obj == 0ULL) {
@@ -707,6 +672,25 @@ u64 lk_c0_marshal_prod_nat_nat(C0MultiHeap *mh, u64 rc, u8 *out_buf, u64 out_len
   *(u64 *)(prod + 16ULL) = buf_obj;
   return prod;
 }
+
+/* Kernel Expr.lit (Literal.natVal nat_obj) builder with ground Expr.Data (bits 40..63 = 0). */
+u64 lk_c0_marshal_expr_nat_lit(C0MultiHeap *mh, u64 nat_obj) {
+  u64 lit = c0_mheap_malloc(mh, 16ULL);
+  if (lit == 0ULL) {
+    return 0ULL;
+  }
+  u64 ex = c0_mheap_malloc(mh, 24ULL);
+  if (ex == 0ULL) {
+    c0_mheap_free(mh, lit);
+    return 0ULL;
+  }
+  *(u64 *)lit = 1ULL | (16ULL << 32ULL) | (1ULL << 48ULL) | (((u64)LK_H_LIT_NAT) << 56ULL);
+  *(u64 *)(lit + 8ULL) = nat_obj;
+  *(u64 *)ex = 1ULL | (24ULL << 32ULL) | (1ULL << 48ULL) | (((u64)LK_H_EXPR_LIT) << 56ULL);
+  *(u64 *)(ex + 8ULL) = lit;
+  *(u64 *)(ex + 16ULL) = 0x0000000100000001ULL;
+  return ex;
+}
 "
 
 @[expose] def lkHookCodecMod : LeanQbe.T.Module :=
@@ -717,8 +701,8 @@ u64 lk_c0_marshal_prod_nat_nat(C0MultiHeap *mh, u64 rc, u8 *out_buf, u64 out_len
 
 end
 
-#guard lkHookCodec_fns.length == 15
-#guard lkHookC0Marshal_fns.length == 3
+#guard lkHookCodec_fns.length == 14
+#guard lkHookC0Marshal_fns.length == 4
 #guard lkHookCodecMod.checkAcyclic == true
 #guard lkHookC0MarshalMod.checkAcyclic == true
 #guard lkHookCodec_fns.all (fun f => f.as.length <= 6)
@@ -734,7 +718,7 @@ theorem lkHookCodec_fns_wf : ∀ f ∈ lkHookCodec_fns, f.Wf := by
   intro f hf
   simp only [lkHookCodec_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl
   · exact lk_ro_is_scalar_wf
   · exact lk_ro_is_ptr_wf
   · exact lk_ro_obj_tag_wf
@@ -749,7 +733,6 @@ theorem lkHookCodec_fns_wf : ∀ f ∈ lkHookCodec_fns, f.Wf := by
   · exact lk_ro_top_sentinel_rem_wf
   · exact lk_ro_sized_bytes_len_wf
   · exact lk_ro_sized_bytes_copy_wf
-  · exact lk_ro_sized_words_copy_wf
 
 end
 
