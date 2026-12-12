@@ -89,7 +89,7 @@ register_option leanqbe.exec.interpFuel : Nat := {
 
 /-- Default maximum concurrent worker tasks for `runExecBatch` / `probeExecBatch`. -/
 register_option leanqbe.exec.jobs : Nat := {
-  defValue := 16
+  defValue := 4
   descr := "Default maximum parallel tasks for LeanQbe.Attest batch execution"
 }
 

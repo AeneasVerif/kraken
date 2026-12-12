@@ -91,7 +91,8 @@ private theorem checkNot_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
           cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases hchk
   | float _ | pair _ _ =>
     dsimp only [checkOpCode] at hchk
@@ -208,7 +209,8 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
             exact ⟨rfl, henv.push_ofKind ⟨rfl, by
               dsimp only [ScalRel]; rw [htoNat]; exact ⟨Nat.zero_le _, by omega, Nat.one_dvd _⟩⟩⟩
           · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases hchk
   | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩
@@ -252,7 +254,8 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           · cases hchk
             exact ⟨rfl, henv.push_ofKind ⟨rfl, Nat.zero_le _, hbd_n, Nat.one_dvd _⟩⟩
           · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases hchk
   | ofBool n =>
     rcases args with ⟨a, ⟨⟩⟩
@@ -358,7 +361,8 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           · cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
           cases hchk; exact ⟨rfl, henv.push_ofKind ⟨rfl, trivial⟩⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases hchk
   | prefetch _ =>
     rcases args with ⟨a, ⟨⟩⟩

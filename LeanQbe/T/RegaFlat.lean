@@ -267,7 +267,7 @@ def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × 
   | .let_ (ts := ts) _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + ts.length) nl
     (nv1, nl1, d + 1)
-  | .roAddr _ k, nv, nl =>
+  | .roAddr _ k, nv, nl | .fnAddr _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + 1) nl
     (nv1, nl1, d + 1)
   | .load _ _ k, nv, nl =>
@@ -276,7 +276,7 @@ def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × 
   | .store _ _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k nv nl
     (nv1, nl1, d + 1)
-  | .call _ bs _ k _, nv, nl | .callTable _ bs _ _ k, nv, nl =>
+  | .call _ bs _ k _, nv, nl | .callTable _ bs _ _ k, nv, nl | .callInd _ bs _ k, nv, nl =>
     let (nv1, nl1, d) := exprIpCountFlat k (nv + bs.length) nl
     (nv1, nl1, d + 1)
   | .stackalloc _ _ ts body k, nv, nl =>
@@ -368,7 +368,7 @@ def exprFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
     !argsHaveVar (flatArgs vd ve op.args) x &&
       exprFreeOfVarFlat h x k (vd + ts.length) (insertVLevels ts.length vd nv ve) le
         (nv + ts.length) nl
-  | .roAddr _ k, vd, ve, le, nv, nl =>
+  | .roAddr _ k, vd, ve, le, nv, nl | .fnAddr _ k, vd, ve, le, nv, nl =>
     exprFreeOfVarFlat h x k (vd + 1) (ve.insert vd nv) le (nv + 1) nl
   | .load _ a k, vd, ve, le, nv, nl =>
     !argHasVar (flatArg vd ve a) x &&
@@ -382,6 +382,10 @@ def exprFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
         (nv + bs.length) nl
   | .callTable (bs := bs) _ idx args k, vd, ve, le, nv, nl =>
     !argHasVar (flatArg vd ve idx) x && !argsHaveVar (flatArgs vd ve args) x &&
+      exprFreeOfVarFlat h x k (vd + bs.length) (insertVLevels bs.length vd nv ve) le
+        (nv + bs.length) nl
+  | .callInd (bs := bs) fn args k, vd, ve, le, nv, nl =>
+    !argHasVar (flatArg vd ve fn) x && !argsHaveVar (flatArgs vd ve args) x &&
       exprFreeOfVarFlat h x k (vd + bs.length) (insertVLevels bs.length vd nv ve) le
         (nv + bs.length) nl
   | .stackalloc _ _ _ _ _, _, _, _, _, _ => false
@@ -681,12 +685,14 @@ mutual
 def flatUsesYmm {rs : List Ty} : TFlat rs → Bool
   | .let_ (ts := ts) op k =>
     tysHasYmm op.sig || tysHasYmm ts || flatUsesYmm k
-  | .roAddr _ k => flatUsesYmm k
+  | .roAddr _ k | .fnAddr _ k => flatUsesYmm k
   | .load t _ k => tyIsYmm t || flatUsesYmm k
   | .store (t := t) _ _ k => tyIsYmm t || flatUsesYmm k
   | .call _ (as := as) bs _ k _ =>
     tysHasYmm as || tysHasYmm bs || flatUsesYmm k
   | .callTable _ (as := as) bs _ _ k =>
+    tysHasYmm as || tysHasYmm bs || flatUsesYmm k
+  | .callInd _ (as := as) bs _ k =>
     tysHasYmm as || tysHasYmm bs || flatUsesYmm k
   | .stackalloc _ _ ts body k =>
     tysHasYmm ts || flatUsesYmm body || flatUsesYmm k
@@ -743,6 +749,8 @@ def lowerFlatExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerFlatExpr I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl (ip + 1)
             st2 ft fwd fwdTgts tables usesYmm spCur)
+  | .fnAddr _ _ => .error "fnAddr: unsupported"
+  | .callInd _ _ _ _ => .error "callInd: unsupported"
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"
@@ -1166,6 +1174,8 @@ def lowerFlatExprStack (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List T
         prepend (mc ++ c)
           (lowerFlatExprStack I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl
             (ip + 1) st2 ft fwd fwdTgts tables usesYmm spCur k_in)
+  | .fnAddr _ _ => .error "fnAddr: unsupported"
+  | .callInd _ _ _ _ => .error "callInd: unsupported"
   | .load t a k =>
     match stepPre I h' ip st with
     | none => .error "load: pre"

@@ -67,6 +67,14 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
         dsimp only [validateDupPlanFlat, validatePlan]
         exact ih (outVD' := 0) (outLD' := 0) _ (.cons hΓ) (hmV.cons i64 ()) hlr hk
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan _ k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 _ =>
+        dsimp only [validateDupPlanFlat, validatePlan]
+        exact ih (outVD' := 0) (outLD' := 0) _ (.cons hΓ) (hmV.cons i64 ()) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rfl,
     fun plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       obtain ⟨_, h⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ ha)
@@ -101,6 +109,17 @@ private theorem validateDupPlanFlat_both {rs : List Ty} :
       obtain ⟨_, hi'⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hi)
       obtain ⟨_, ha'⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ ha)
       dsimp only [denote]; rw [hi', ha']; dsimp only
+      cases plan with
+      | node1 _ =>
+        dsimp only [validateDupPlanFlat, validatePlan]
+        exact ih (outVD' := 0) (outLD' := 0) _ (CtxTypes.push (Tup.units bs) hΓ)
+          (trieCtxMatch_insertTupEnv hmV _) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan _ bs _ k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      obtain ⟨_, hf'⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hΓ hf)
+      obtain ⟨_, ha'⟩ := Option.isSome_iff_exists.1 (denoteArgs_isSome_of_checkArgs hΓ ha)
+      dsimp only [denote]; rw [hf', ha']; dsimp only
       cases plan with
       | node1 _ =>
         dsimp only [validateDupPlanFlat, validatePlan]
@@ -265,6 +284,14 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
         dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
         exact congrArg (TFlat.roAddr sym) (ih _ (.cons hΓ) (hmV.cons i64 (Arg.var outVD)) hmL hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ Δ _ _ _ outVD _ _ _ _ plan sym k hΓ _ hmV hmL hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 _ =>
+        dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
+        exact congrArg (TFlat.fnAddr sym) (ih _ (.cons hΓ) (hmV.cons i64 (Arg.var outVD)) hmL hk)
+      | leaf | node2 _ _ | group _ _ _ => rfl,
     @fun _ Δ _ _ _ outVD _ _ _ _ plan t a k hΓ _ hmV hmL hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
@@ -303,6 +330,19 @@ private theorem rewriteDupFlat_both {rs : List Ty} :
       | node1 _ =>
         dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
         refine congrArg (TFlat.callTable tbl bs _ _) ?_
+        have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
+        rw [mkFreshVar_eq_toArgTup] at hfresh
+        exact ih _ (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk
+      | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ _ Δ _ _ inVD outVD _ _ inVE _ plan fn bs args k hΓ _ hmV hmL hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | node1 _ =>
+        dsimp only [rewriteExpr, rewriteDupFlat, toTFlat]
+        refine congrArg (TFlat.callInd _ bs _) ?_
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
         exact ih _ (ctxTypes_pushTup_rev _ hΓ) hfresh hmL hk
@@ -492,6 +532,14 @@ private theorem validateSpecPlanFlat_both {rs : List Ty} :
         dsimp only [validateSpecPlanFlat, validateSpecPlan]
         exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons i64 (Arg.var ())) hlr hk
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan _ k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [validateSpecPlanFlat, validateSpecPlan]
+        exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons i64 (Arg.var ())) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rfl,
     fun plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]
@@ -525,6 +573,17 @@ private theorem validateSpecPlanFlat_both {rs : List Ty} :
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf
       dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        dsimp only [validateSpecPlanFlat, validateSpecPlan]
+        exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hmV _) hlr hk
+      | leaf | node2 _ _ | group _ _ _ => rfl,
+    fun plan fn bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf,
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
       cases plan with
       | node1 pk =>
@@ -763,6 +822,16 @@ private theorem rewriteSpecFlat_both {rs : List Ty} :
           (ih (outVD' := outVD + 1) (outLD' := outLD) pk (.cons hΓ)
             (hmV.cons i64 (Arg.var outVD)) hlr hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ Δ _ _ _ outVD _ outLD _ _ plan sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteSpecExpr, rewriteSpecFlat, toTFlat]
+        refine congrArg (TFlat.fnAddr sym)
+          (ih (outVD' := outVD + 1) (outLD' := outLD) pk (.cons hΓ)
+            (hmV.cons i64 (Arg.var outVD)) hlr hk)
+      | leaf | node2 _ _ | group _ _ _ => rfl,
     @fun _ Δ _ _ _ outVD _ outLD _ _ plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha]; dsimp only
@@ -807,6 +876,20 @@ private theorem rewriteSpecFlat_both {rs : List Ty} :
         have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
         rw [mkFreshVar_eq_toArgTup] at hfresh
         refine congrArg (TFlat.callTable tbl bs _ _)
+          (ih (outVD' := outVD + bs.length) (outLD' := outLD) pk
+            (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+      | leaf | node2 _ _ | group _ _ _ => rfl,
+    @fun _ _ Δ _ _ inVD outVD _ outLD inVE _ plan fn bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha]; dsimp only
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteSpecExpr, rewriteSpecFlat, toTFlat]
+        have hfresh := trieCtxMatch_insertFreshWith (fun _ _ od => Arg.var od) hmV bs outVD
+        rw [mkFreshVar_eq_toArgTup] at hfresh
+        refine congrArg (TFlat.callInd _ bs _)
           (ih (outVD' := outVD + bs.length) (outLD' := outLD) pk
             (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | leaf | node2 _ _ | group _ _ _ => rfl,

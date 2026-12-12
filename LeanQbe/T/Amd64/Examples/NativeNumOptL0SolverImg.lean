@@ -26,7 +26,7 @@ meta import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Chk1
 meta import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Chk2
 
 /-!
-# Closed x86-64 `CodeImage` of `NumOpt.Src.L0VerifiedSolver` (`47` fns)
+# Closed x86-64 `CodeImage` of `NumOpt.Src.L0VerifiedSolver` (`53` fns)
 -/
 
 set_option autoImplicit false

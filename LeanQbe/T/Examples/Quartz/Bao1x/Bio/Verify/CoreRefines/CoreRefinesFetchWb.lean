@@ -139,8 +139,8 @@ theorem phwInvNext_of_mem {cid : CoreId} {sh1 sh2 : BioSharedState} {pc32 : BitV
     cases ((bioFetchHalf cid sh1 pc32).extractLsb' 0 2 == 3#2)
     · exact heq.2.1
     · exact heq.2.2
-  refine ⟨phwInv_of_mem hnext h.1, fun h1 h32 => ?_⟩
-  obtain ⟨hp, hc, hb⟩ := h.2 h1 h32
+  refine ⟨phwInv_of_mem hnext h.1, fun h1 => ?_⟩
+  obtain ⟨hp, hc, hb⟩ := h.2 h1
   exact ⟨hp, hc, hb.trans (bioFetchHalf_eq_of_mem hnext).symm⟩
 
 theorem fetchMemInv_of_mem {cid : CoreId} {sh1 sh2 : BioSharedState} {pc32 : BitVec 32}
@@ -800,7 +800,8 @@ private theorem fetchMem_step_fetching1 (cid : CoreId) (q : PicoRv32State)
             simp [hi]
           have hne32 : ((bioReadWord32 cid shared pc32).extractLsb' 0 2 != 3#2) = true := by
             rw [hlo2]; simp [bne, beq_false_of_ne h32]
-          exact phwInvNext_of_compressed_aligned cid shared heven hp1 h32 _ rfl (by simp [hne32])
+          exact phwInvNext_of_compressed_aligned cid shared heven hp1 h32 _ (by simp [hne32]) rfl
+            (by simp [hne32])
     · simp [fetchRank, stepDecodeEval, hdt, hst, hsec]
     · simp [stepDecodeEval, picoDecodeAll_eq_direct, picoDecodeDirect]
     · simp [stepDecodeEval, picoDecodeAll_eq_direct, picoDecodeDirect]
@@ -952,7 +953,7 @@ private theorem fetchMem_step_prefetchedRaw (cid : CoreId) (q : PicoRv32State)
     (hphw : PhwInvNext cid shared pc32 q.core.mem) :
     FetchAdvancePost cid shared pc32 q
       (picoRv32EvalStep q (mkPicoCoreIn cid q shared env true)).1 := by
-  rcases hphw with ⟨⟨hcl, hphw1⟩, _⟩
+  rcases hphw with ⟨⟨hcl, hphw1⟩, hphw2⟩
   have hp := picoRv32EvalStep_fetch_proj cid q shared env true hcs hpv hptc hpmul
   rcases hp with ⟨hpm', htr', hpv', htc', hto', hcs', hls', hlb', _, hnpc', _, _,
     hpcpi', hdec', hmem'⟩
@@ -995,7 +996,7 @@ private theorem fetchMem_step_prefetchedRaw (cid : CoreId) (q : PicoRv32State)
   · refine FetchMemInv.prefetchedStage1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl ?_ ?_ ?_
     · dsimp only; exact expandRvcMemEval_eq_picoExpandRvc _ rfl rfl (Or.inr rfl)
     · exact stepDecodeEval_stage1_agrees _ rfl rfl
-    · exact ⟨⟨Or.inr rfl, hphw1⟩, fun h => absurd h (by rw [h1]; decide)⟩
+    · exact ⟨⟨Or.inr rfl, hphw1⟩, fun h => let ⟨hp, _, hb⟩ := hphw2 h; ⟨hp, rfl, hb⟩⟩
   · simp [fetchRank, stepDecodeEval, hdt, hst]
   · simp [stepDecodeEval, picoDecodeAll_eq_direct, picoDecodeDirect]
   · simp [stepDecodeEval, picoDecodeAll_eq_direct, picoDecodeDirect]
@@ -1060,8 +1061,8 @@ private theorem fetchMem_step_prefetchedStage1 (cid : CoreId) (q : PicoRv32State
       , mem_do_rinst_done := 0#1, next_decoder_trigger := 0#1, next_decoder_pseudo := 0#1 }
       (picoLatchedWord cid shared pc32) rfl rfl hdt hdpt hs1 hrq
     refine ⟨by simp [stepDecodeEval, hjal], hs2.1, hs2.2, rfl, by simp [stepDecodeEval], ?_⟩
-    exact ⟨⟨Or.inr rfl, hphw1⟩, fun hp1' h32' => by
-      obtain ⟨hph0, _, hbuf0⟩ := hphw2 hp1' h32'; exact ⟨hph0, rfl, hbuf0⟩⟩
+    exact ⟨⟨Or.inr rfl, hphw1⟩, fun hp1' => by
+      obtain ⟨hph0, _, hbuf0⟩ := hphw2 hp1'; exact ⟨hph0, rfl, hbuf0⟩⟩
   · simp only [hjal, QuartzSimp.bv1_one_ne_zero, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, bv1_ofBool_t, true_and]
     exact ⟨by simp, by simp [stepDecodeEval], by simp [stepDecodeEval]⟩
@@ -1127,8 +1128,8 @@ private theorem fetchMem_step_prefetchedStage2 (cid : CoreId) (q : PicoRv32State
       (picoLatchedWord cid shared pc32) rfl rfl (Or.inr hdpt) hall.toStage2
     refine ⟨by simp [stepDecodeEval, hjal], hd.1.toStage2, hd.2.trans hpcpi,
       rfl, by simp [stepDecodeEval], ?_⟩
-    exact ⟨⟨Or.inr rfl, hphw1⟩, fun hp1' h32' => by
-      obtain ⟨hph0, _, hbuf0⟩ := hphw2 hp1' h32'; exact ⟨hph0, rfl, hbuf0⟩⟩
+    exact ⟨⟨Or.inr rfl, hphw1⟩, fun hp1' => by
+      obtain ⟨hph0, _, hbuf0⟩ := hphw2 hp1'; exact ⟨hph0, rfl, hbuf0⟩⟩
   · simp only [hjal, QuartzSimp.bv1_one_ne_zero, Bool.not_true, Bool.false_eq_true,
       ↓reduceIte, bv1_ofBool_t, true_and]
     exact ⟨by simp, by simp [stepDecodeEval], by simp [stepDecodeEval]⟩
@@ -1173,7 +1174,7 @@ theorem fetchMem_advance_one (cid : CoreId) (q : PicoRv32State) (shared : BioSha
 
 /-! ## 3. `fetchWait_to_ready` (1–5 Cycles From `fetchWait` to `readyLdRs1` / `readyJal`) -/
 
-private theorem fetchAdvancePost_to_cleanBoundary (cid : CoreId) (q q' : PicoRv32State)
+theorem fetchAdvancePost_to_cleanBoundary (cid : CoreId) (q q' : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState)
     (hregs : absBioRegs q'.cpuregs.regs = core.regs)
     (hgm : q'.cpuregs.gpio_mask = core.gpioMask)
@@ -1272,7 +1273,7 @@ private theorem fetchAdvancePost_to_cleanBoundary (cid : CoreId) (q q' : PicoRv3
           hmst' hmval' hri' hpr' hmrd' hmwr' hsec' hlmv' hdt'
       exact Or.inr ⟨hdt, .readyJal hrm' hcs' hlb' hnqr' hdec hop hwb, Or.inr ⟨hcs', hlb'⟩⟩
 
-private theorem fetchWait_step_no_shared (cid : CoreId) (q : PicoRv32State)
+theorem fetchWait_step_no_shared (cid : CoreId) (q : PicoRv32State)
     (shared : BioSharedState) (env : BioCoreEnv) (pc32 : BitVec 32) (memReady : Bool)
     (hcs : q.core.exec.cpu_state = cpuStateFetch)
     (hst : q.core.exec.latched_store = 0#1)

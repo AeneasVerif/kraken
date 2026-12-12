@@ -22,6 +22,7 @@ shared across `lb_rup_check`, `lb_rat_check`, and `lb_rat_exhaustive`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes
 
@@ -58,7 +59,7 @@ public theorem pstate_sep {mv : Nat} {vb tb te : BitVec 64} {assign : Assignment
 
 /-- `assign` extends `baseAssign` only at variables listed in `extTrail`, all previously
 unassigned in `baseAssign`. -/
-public def CleanExt (mv : Nat) (baseAssign assign : Assignment)
+public noncomputable def CleanExt (mv : Nat) (baseAssign assign : Assignment)
     (extTrail : List (BitVec 64)) : Prop :=
   (∀ i < mv + 1, assignByte assign i ≠ assignByte baseAssign i →
     ∃ x ∈ extTrail, (bvAbs x).toNat = i) ∧
@@ -130,12 +131,17 @@ public theorem backtrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       simpa using hJ 0 m ⟨Nat.zero_le _, by simpa using hm0⟩)
     (fun J i m' ⟨hi, hm'⟩ ih => by
       dsimp only [Blocks.get_here] at *; wp_unfold
+      have htl64 : 4 * trail.length < 2 ^ 64 := by omega
+      have hi64 : 4 * i < 2 ^ 64 := by omega
       refine ⟨fun heq => ?_, fun hne => ?_⟩
-      · obtain rfl : i = trail.length := by grind
+      · have hi_eq : i = trail.length := by
+          have ht := (cursor_eq_iff hi64 htl64).mp (hte ▸ heq); omega
+        subst hi_eq
         rw [List.take_length, clearTrailBytes_assignBytes hcov] at hm'
         have hlen' : 4 * (trail ++ tf).length = 4 * N := by simp [hlen]
         exact hk m' (by rw [← hlen']; framecalc using hm')
-      · have hlt : i < trail.length := by grind
+      · have hlt : i < trail.length :=
+          Nat.lt_of_le_of_ne hi fun h => hne (by rw [hte, h])
         have hv := hvalid trail[i] (List.getElem_mem hlt)
         have hld := load_int4Array (xs := trail ++ tf) (m := m') (i := i) (by simp; omega)
           (by framecalc using hm')
@@ -182,14 +188,16 @@ public theorem partialBacktrack_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       have hte_diff : te = te_base + BitVec.ofNat 64 (4 * extTrail.length) := by
         rw [hte, hteb, List.length_append, Nat.mul_add, BitVec.ofNat_add, BitVec.add_assoc]
       have hlen_ext : 4 * extTrail.length < 2 ^ 64 := by simp at hlen; omega
+      have hi64 : 4 * i < 2 ^ 64 := by omega
       refine ⟨fun heq => ?_, fun hne => ?_⟩
-      · obtain rfl : i = extTrail.length := by
-          rw [hte_diff] at heq; grind
+      · have hi_eq : i = extTrail.length := by
+          have ht := (cursor_eq_iff hi64 hlen_ext).mp (hte_diff ▸ heq); omega
+        subst hi_eq
         rw [List.take_length, clearTrailBytes_cleanExt hclean, List.append_assoc] at hm'
         refine hk m' (pstate_sep.mpr ⟨hteb, hbase_cov, hbase_val, by simp at hlen ⊢; omega, ?_⟩)
         rw [sep_assoc]; exact hm'
-      · have hlt : i < extTrail.length := by
-          rw [hte_diff] at hne; grind
+      · have hlt : i < extTrail.length :=
+          Nat.lt_of_le_of_ne hi fun h => hne (by rw [hte_diff, h])
         have hv := hvalid extTrail[i] (List.mem_append_right _ (List.getElem_mem hlt))
         have haddr : te_base + BitVec.ofNat 64 (4 * i) =
             tb + BitVec.ofNat 64 (4 * (baseTrail.length + i)) := by
@@ -232,7 +240,7 @@ public theorem assignedLit_pstate {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     simpa [getElem_assignBytes mv assign hi', toLiteral] using hld'
   refine ⟨_, hld, ?_⟩; rw [sext8 _ (isInt8_assignByte _ _)]; exact hk
 
-public theorem store_assignLit_pstate {mv N : Nat} {vb tb te wlit : BitVec 64}
+private theorem store_assignLit_pstate {mv N : Nat} {vb tb te wlit : BitVec 64}
     {assign : Assignment} {trail tf : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hwlit : IsValidLit mv wlit)
     (hm : (PState mv vb tb te assign trail tf N ⋆ R) m) (hcap : 1 ≤ tf.length) :
@@ -255,8 +263,11 @@ public theorem store_assignLit_pstate {mv N : Nat} {vb tb te wlit : BitVec 64}
   rw [show (trail ++ t0 :: tf').set trail.length wlit = (trail ++ [wlit]) ++ tf' by
     simp [List.set_append_right]] at hm2
   rw [show vb + bvAbs wlit = vb + BitVec.ofNat 64 (toLiteral wlit).1 by simp [toLiteral]]
-  refine ⟨ok1, ok2, tf', rfl, pstate_sep.2 ⟨by grind, trailCoversAssign_insert wlit hcov,
-    by grind, by simp at hlen ⊢; omega, sep_cast hm2 (by ac_rfl)⟩⟩
+  refine ⟨ok1, ok2, tf', rfl, pstate_sep.2 ⟨by rw [ptr4]; simp, trailCoversAssign_insert wlit hcov,
+    fun t ht => by rcases List.mem_append.mp ht with ht | ht
+                   · exact htv t ht
+                   · rwa [List.mem_singleton.mp ht],
+    by simp at hlen ⊢; omega, sep_cast hm2 (by ac_rfl)⟩⟩
 
 public theorem assignLitChecked_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fail : Cont []} {vb tb tlim te wlit idx : BitVec 64} {mv : Nat}
@@ -273,7 +284,10 @@ public theorem assignLitChecked_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     wp Γ Q X (assignLitChecked fail vb tlim te wlit idx k) m := by
   obtain ⟨hte, _, _, hlen, _⟩ := pstate_sep.mp hm
   unfold assignLitChecked; subst hidx htlim; wp_unfold
-  refine ⟨fun _ => by grind, fun hnfull => ?_⟩
+  have hm64 : 4 * (mv + 1) < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) htfit
+  have htl64 : 4 * trail.length < 2 ^ 64 := by omega
+  refine ⟨fun hfull => hfail (by have ht := (cursor_eq_iff htl64 hm64).mp (hte ▸ hfull); omega),
+    fun hnfull => ?_⟩
   have hne_len : trail.length ≠ mv + 1 := fun heq => hnfull (by rw [hte, heq])
   rw [show (BitVec.sshiftRight wlit 63 ||| 1) = bvSignByte wlit from rfl]
   obtain ⟨ok1, ok2, tf', _, hm'⟩ := store_assignLit_pstate hwlit hm (by omega)
@@ -475,7 +489,7 @@ public theorem rupInner_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       hdone m' unit te assign (curTrail ++ extTrail) tf (by simpa using hsome) hm')
 
 /-- Static tail of `WorkState` excluding `(values, trail)` (`PState`) and `PoolUsed`. -/
-public def wsRupRest (c : WorkCfg) (pcur cur0 : BitVec 64) (ptrs : List (BitVec 64))
+public noncomputable def wsRupRest (c : WorkCfg) (pcur cur0 : BitVec 64) (ptrs : List (BitVec 64))
     (poolRem : Nat) : Mem 64 → Prop :=
   word8Array c.hdr (c.hdrWords pcur cur0) ⋆
   region (c.vb + BitVec.ofNat 64 (c.mv + 1)) (c.vBytes - (c.mv + 1)) ⋆

@@ -58,8 +58,9 @@ theorem h_cec_link :
   · rw [← Bitblast.Build.Arm64.KLinked.kbCoreCert.fns_eq, ← Core.cecCoreLC.fns_eq]
     exact Bitblast.Build.Arm64.KLinked.disj_of_pred isCecName
       (by t_kernel_rfl) (by t_kernel_rfl)
-  · exact Bitblast.Build.Arm64.KLinked.progSmall_append_lt63 armDirSize (fun _ => rfl) _ _
-      Bitblast.Build.Arm64.KLinked.kbCore_code_lt cecCoreLC_code_lt
+  · refine Bitblast.Build.Arm64.KLinked.progSmall_append_lt63 armDirSize (fun _ => rfl) _ _ ?_ ?_
+    · exact Bitblast.Build.Arm64.KLinked.kbCore_code_lt
+    · exact cecCoreLC_code_lt
 
 @[expose] noncomputable def cecCert :
     LeanQbe.T.LinkedCert armTarget armLayout armLegalTarget armLabelClean

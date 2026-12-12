@@ -153,11 +153,13 @@ meta section
 
 mutual
 private def tflatCalleesAux {rs : List Ty} : TFlat rs → List SigEntry → List SigEntry
-  | .let_ _ k, cs | .roAddr _ k, cs | .load _ _ k, cs | .store _ _ k, cs => tflatCalleesAux k cs
+  | .let_ _ k, cs | .roAddr _ k, cs | .fnAddr _ k, cs | .load _ _ k, cs | .store _ _ k, cs =>
+      tflatCalleesAux k cs
   | .call f (as := as) bs _ k _, cs =>
       tflatCalleesAux k (addCalleeEntry (f, as, bs) cs)
   | .callTable tbl (as := as) bs _ _ k, cs =>
       tflatCalleesAux k (tbl.targets.foldl (fun acc f => addCalleeEntry (f, as, bs) acc) cs)
+  | .callInd _ _ _ k, cs => tflatCalleesAux k cs
   | .stackalloc _ _ _ body k, cs => tflatCalleesAux k (tflatCalleesAux body cs)
   | .jnz _ t e, cs => tflatCalleesAux e (tflatCalleesAux t cs)
   | .jump _ _, cs | .ret _, cs | .exit _ _, cs | .hlt, cs => cs
@@ -171,8 +173,8 @@ end
 
 mutual
 private def tflatExitsOk (exits : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
       tflatExitsOk exits k
   | .stackalloc _ _ _ body k => tflatExitsOk exits body && tflatExitsOk exits k
   | .jnz _ t e => tflatExitsOk exits t && tflatExitsOk exits e

@@ -46,29 +46,35 @@ def BranchRefHolds (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (nv : Nat)
         lookupLvl vs₂ nv (.bits n) lvl = some v₂ →
         lo ≤ v₁.toNat
   | .ptrNonNull lvl r bnd =>
-      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+      lvl < nv ∧ r < cfg.numRegions ∧ ∀ (v₁ v₂ : BitVec 64),
         lookupLvl vs₁ nv i64 lvl = some v₁ →
         lookupLvl vs₂ nv i64 lvl = some v₂ →
         ValRel cfg ρ₁ ρ₂ (.optPtr r bnd) i64 v₁ v₂ →
         ValRel cfg ρ₁ ρ₂ (.ptr r (.bnd 0 (if bnd then 0 else relocSlack))) i64 v₁ v₂
   | .hdrNonNull lvl r off =>
-      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+      lvl < nv ∧ r < cfg.numRegions ∧ ∀ (v₁ v₂ : BitVec 64),
         lookupLvl vs₁ nv i64 lvl = some v₁ →
         lookupLvl vs₂ nv i64 lvl = some v₂ →
         ValRel cfg ρ₁ ρ₂ (.optHdr r off) i64 v₁ v₂ →
         ValRel cfg ρ₁ ρ₂ (.hdr r off off 0) i64 v₁ v₂
   | .ptrStrictInReg lvl r =>
-      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+      lvl < nv ∧ r < cfg.numRegions ∧ ∀ (v₁ v₂ : BitVec 64),
         lookupLvl vs₁ nv i64 lvl = some v₁ →
         lookupLvl vs₂ nv i64 lvl = some v₂ →
         (∃ b, ValRel cfg ρ₁ ρ₂ (.ptr r b) i64 v₁ v₂) →
         ValRel cfg ρ₁ ρ₂ (.ptr r .strictInReg) i64 v₁ v₂
   | .ptrGeLo lvl r lo =>
-      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+      lvl < nv ∧ r < cfg.numRegions ∧ ∀ (v₁ v₂ : BitVec 64),
         lookupLvl vs₁ nv i64 lvl = some v₁ →
         lookupLvl vs₂ nv i64 lvl = some v₂ →
         ∀ lo' sl, ValRel cfg ρ₁ ρ₂ (.ptr r (.bnd lo' sl)) i64 v₁ v₂ →
         ValRel cfg ρ₁ ρ₂ (.ptr r (.bnd (max lo' lo) sl)) i64 v₁ v₂
+  | .codePtrNonNull lvl as bs aks rks =>
+      lvl < nv ∧ ∀ (v₁ v₂ : BitVec 64),
+        lookupLvl vs₁ nv i64 lvl = some v₁ →
+        lookupLvl vs₂ nv i64 lvl = some v₂ →
+        ValRel cfg ρ₁ ρ₂ (.optCodePtr as bs aks rks) i64 v₁ v₂ →
+        ValRel cfg ρ₁ ρ₂ (.codePtr as bs aks rks) i64 v₁ v₂
 
 /-- Relation linking checker environment `(nv, env)` with lock-step runtime stacks `(vs₁, vs₂)`. -/
 structure RelocEnvRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) (nv : Nat)
@@ -169,11 +175,19 @@ public theorem BranchRefHolds.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {n
     {vs₁ vs₂ : List ((t : Ty) × Val t)} {x₁ x₂ : (t : Ty) × Val t} {ref : BranchRef}
     (h : BranchRefHolds cfg ρ₁ ρ₂ nv vs₁ vs₂ ref) :
     BranchRefHolds cfg ρ₁ ρ₂ (nv + 1) (x₁ :: vs₁) (x₂ :: vs₂) ref := by
-  cases ref <;> (have hlt := h.1; refine ⟨Nat.lt_succ_of_lt hlt, ?_⟩)
-  · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
-  · intro n v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
-  all_goals
-    intro v₁ v₂ h1 h2; rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 v₁ v₂ h1 h2
+  cases ref with
+  | scalLe _ _ | scalGe _ _ =>
+    have hlt := h.1
+    refine ⟨Nat.lt_succ_of_lt hlt, fun n v₁ v₂ h1 h2 => ?_⟩
+    rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 n v₁ v₂ h1 h2
+  | ptrNonNull _ _ _ | hdrNonNull _ _ _ | ptrStrictInReg _ _ | ptrGeLo _ _ _ =>
+    have hlt := h.1
+    refine ⟨Nat.lt_succ_of_lt hlt, h.2.1, fun v₁ v₂ h1 h2 => ?_⟩
+    rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2.2 v₁ v₂ h1 h2
+  | codePtrNonNull _ _ _ _ _ =>
+    have hlt := h.1
+    refine ⟨Nat.lt_succ_of_lt hlt, fun v₁ v₂ h1 h2 => ?_⟩
+    rw [lookupLvl_cons_lt hlt] at h1 h2; exact h.2 v₁ v₂ h1 h2
 
 public theorem RelocEnvRel.push {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
@@ -498,7 +512,7 @@ public theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       rcases hcond with ⟨rfl, rfl⟩
       obtain rfl := valRel_bits64_of_nonScal rfl hv
-      exact href.2 v₁ v₂ hl1 hl2 hv
+      exact href.2.2 v₁ v₂ hl1 hl2 hv
   | hdrNonNull _ r off =>
     cases k <;> try exact hv
     dsimp only [refineKind]
@@ -507,7 +521,7 @@ public theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
       simp only [Bool.and_eq_true, beq_iff_eq] at hcond
       rcases hcond with ⟨rfl, rfl⟩
       obtain rfl := valRel_bits64_of_nonScal rfl hv
-      exact href.2 v₁ v₂ hl1 hl2 hv
+      exact href.2.2 v₁ v₂ hl1 hl2 hv
   | ptrStrictInReg _ r =>
     cases k <;> try exact hv
     dsimp only [refineKind]
@@ -516,7 +530,7 @@ public theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
       simp only [beq_iff_eq] at hcond
       subst hcond
       obtain rfl := valRel_bits64_of_nonScal rfl hv
-      exact href.2 v₁ v₂ hl1 hl2 ⟨_, hv⟩
+      exact href.2.2 v₁ v₂ hl1 hl2 ⟨_, hv⟩
   | ptrGeLo _ r lo =>
     cases k <;> try exact hv
     cases ‹PtrBnd› <;> try exact hv
@@ -526,7 +540,18 @@ public theorem refineKind_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv :
       simp only [beq_iff_eq] at hcond
       subst hcond
       obtain rfl := valRel_bits64_of_nonScal rfl hv
-      exact href.2 v₁ v₂ hl1 hl2 _ _ hv
+      exact href.2.2 v₁ v₂ hl1 hl2 _ _ hv
+  | codePtrNonNull _ as bs aks rks =>
+    cases k <;> try exact hv
+    dsimp only [refineKind]
+    split <;> try exact hv
+    next hcond =>
+      simp only [Bool.and_eq_true, beq_iff_eq] at hcond
+      rcases hcond with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+      obtain rfl := RKind.listEq_of_beq _ _ hak
+      obtain rfl := RKind.listEq_of_beq _ _ hrk
+      obtain rfl := valRel_bits64_of_nonScal rfl hv
+      exact href.2 v₁ v₂ hl1 hl2 hv
 
 public theorem RelocEnvRel.refineBranchRef {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {nv : Nat}
     {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}

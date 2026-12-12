@@ -254,6 +254,11 @@ public theorem memLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
     obtain ⟨hc', hmst'⟩ := hc.applySeed mst; rw [hmst']
     exact .roAddr sym fun v₁ v₂ => ih (MVal.fresh v₁ next) (MVal.fresh v₂ next) (next + 1)
       baseOff _ _ _ (hG.freshOne v₁ v₂ next) (hc'.weaken fun _ => List.mem_cons_of_mem _)
+  | fnAddr sym _ ih =>
+    intro G' next baseOff c₁ c₂ mst hG hc; dsimp only [memLoadSweep]
+    obtain ⟨hc', hmst'⟩ := hc.applySeed mst; rw [hmst']
+    exact .fnAddr sym fun v₁ v₂ => ih (MVal.fresh v₁ next) (MVal.fresh v₂ next) (next + 1)
+      baseOff _ _ _ (hG.freshOne v₁ v₂ next) (hc'.weaken fun _ => List.mem_cons_of_mem _)
   | @load G D t a₁ a₂ k₁ k₂ ha _ ih =>
     intro G' next baseOff c₁ c₂ mst hG hc
     rw [memLoadSweep_load', memLoadSweep_load', ha.mkey_eq hG]; dsimp only
@@ -281,6 +286,11 @@ public theorem memLoad_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
   | callTable tbl hidx hargs _ ih =>
     intro G' next baseOff _ _ _ hG _
     exact .callTable tbl (hidx.mout hG) (TRel.mout hG hargs) fun xs₁ xs₂ => ih
+      (freshMVals _ xs₁ next) (freshMVals _ xs₂ next) (next + _) baseOff [] [] _
+      (hG.freshTup _ xs₁ xs₂ next) .nil
+  | callInd hfn hargs _ ih =>
+    intro G' next baseOff _ _ _ hG _
+    exact .callInd (hfn.mout hG) (TRel.mout hG hargs) fun xs₁ xs₂ => ih
       (freshMVals _ xs₁ next) (freshMVals _ xs₂ next) (next + _) baseOff [] [] _
       (hG.freshTup _ xs₁ xs₂ next) .nil
   | stackalloc size align _ _ ihb ihk =>

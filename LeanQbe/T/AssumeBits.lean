@@ -393,6 +393,8 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
     | .emit op' wrap => .let_ op' fun xs => assumeBits (next + ts.length) F (k (wrap xs))
   | .roAddr sym k =>
     .roAddr sym fun p => assumeBits (next + 1) F (k (ABVal.fresh p next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => assumeBits (next + 1) F (k (ABVal.fresh p next))
   | .load t a k =>
     .load t a.abOut fun v => assumeBits (next + 1) F (k (ABVal.fresh v next))
   | .store v a k =>
@@ -402,6 +404,9 @@ def assumeBits {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : N
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.abOut (tupAOut args) fun xs =>
+      assumeBits (next + bs.length) F (k (freshABVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.abOut (tupAOut args) fun xs =>
       assumeBits (next + bs.length) F (k (freshABVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
     .stackalloc size align

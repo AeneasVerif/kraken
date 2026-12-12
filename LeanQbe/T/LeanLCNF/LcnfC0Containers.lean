@@ -25,6 +25,9 @@ open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
 local elab "rt_r2_c0_file! " pfx:ident path:str : command => do
+  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   let content ← IO.FS.readFile path.getString
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) content
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)

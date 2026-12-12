@@ -13,38 +13,7 @@
  *   - `IO.{getArgs, monoMsNow, monoNanosNow, Process.exit}`
  */
 
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfIoPStats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfIoPStats st;
-} LcnfIoPHdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfIoPHdr s;
-  u64 scratch;
-  u64 scratch_cap;
-} LcnfIoPRt;
+#include "lcnf_c0_rt.h"
 
 extern void lcnf_panic(u64 rt, u64 code);
 extern u64 lcnf_alloc(u64 rt, u64 sz);
@@ -216,7 +185,7 @@ u64 io_mk_sys_time(u64 rt, u64 sec, u64 nsec) {
 }
 
 u64 lcnf_io_metadata(u64 rt, u64 path) {
-  LcnfIoPRt *r = (LcnfIoPRt *)rt;
+  LcnfC0FullRt *r = (LcnfC0FullRt *)rt;
   u64 scr = r->scratch;
   if (scr == 0ULL || r->scratch_cap < 8ULL) {
     lcnf_panic(rt, 3ULL);

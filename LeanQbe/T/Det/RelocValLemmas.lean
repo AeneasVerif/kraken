@@ -415,7 +415,8 @@ public theorem valRel_bits64_of_nonScal {cfg : RelocCfg} {ρ₁ ρ₂ : Placemen
     t = i64 := by
   cases k with
   | scal _ => cases hns
-  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
     cases t with
     | bits n =>
       by_cases hn : n = 64
@@ -683,6 +684,36 @@ public theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ 
       cases k₂ with
       | wrapLimit r₂ => obtain rfl : r₁ = r₂ := beq_iff_eq.mp hle; exact h
       | _ => cases hle
+    | codePtr as₁ bs₁ ak₁ rk₁ =>
+      cases k₂ with
+      | codePtr as₂ bs₂ ak₂ rk₂ =>
+        change (((as₁ == as₂ && bs₁ == bs₂) && RKind.listBeq ak₁ ak₂) &&
+          RKind.listBeq rk₁ rk₂) = true at hle
+        simp only [Bool.and_eq_true, beq_iff_eq] at hle
+        rcases hle with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        exact h
+      | optCodePtr as₂ bs₂ ak₂ rk₂ =>
+        change (((as₁ == as₂ && bs₁ == bs₂) && RKind.listBeq ak₁ ak₂) &&
+          RKind.listBeq rk₁ rk₂) = true at hle
+        simp only [Bool.and_eq_true, beq_iff_eq] at hle
+        rcases hle with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        exact Or.inr h
+      | _ => cases hle
+    | optCodePtr as₁ bs₁ ak₁ rk₁ =>
+      cases k₂ with
+      | optCodePtr as₂ bs₂ ak₂ rk₂ =>
+        change (((as₁ == as₂ && bs₁ == bs₂) && RKind.listBeq ak₁ ak₂) &&
+          RKind.listBeq rk₁ rk₂) = true at hle
+        simp only [Bool.and_eq_true, beq_iff_eq] at hle
+        rcases hle with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        exact h
+      | _ => cases hle
   · cases k₁ with
     | scal s₁ =>
       cases k₂ with
@@ -701,6 +732,15 @@ public theorem ValRel.le_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k₁ 
         change (t == i64 && decide (r₂ < cfg.numRegions)) = true at hle
         simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hle
         rcases hle with ⟨rfl, hr₂⟩; exact ⟨hr₂, Or.inl h.1⟩
+      | optCodePtr _ _ _ _ =>
+        cases s₁ with
+        | range lo hi _ =>
+          cases lo <;> cases hi <;> try cases hle
+          obtain rfl : t = i64 := beq_iff_eq.mp hle
+          rcases h with ⟨rfl, _, hhi, _⟩
+          have h0 : v₁ = 0#64 := BitVec.eq_of_toNat_eq (by change v₁.toNat = 0; omega)
+          exact Or.inl ⟨h0, h0⟩
+        | _ => cases hle
       | _ => cases hle
     | _ => exact absurd rfl hns
 
@@ -885,6 +925,24 @@ public theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k�
           exact ⟨scal0_le_optHdr hb.1, optHdr_le_self cfg r₂ o₂⟩
         | _ => cases hjoin
       | optPtrOff r₂ => cases hjoin; exact ⟨scal_le_optPtrOff hb.1, beq_self_eq_true r₂⟩
+      | codePtr as₂ bs₂ ak₂ rk₂ =>
+        cases s₁ with
+        | range lo hi _ =>
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨beq_self_eq_true i64, by
+            change (((as₂ == as₂ && bs₂ == bs₂) && RKind.listBeq ak₂ ak₂) &&
+              RKind.listBeq rk₂ rk₂) = true
+            simp [RKind.listBeq_self]⟩
+        | _ => cases hjoin
+      | optCodePtr as₂ bs₂ ak₂ rk₂ =>
+        cases s₁ with
+        | range lo hi _ =>
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨beq_self_eq_true i64, by
+            change (((as₂ == as₂ && bs₂ == bs₂) && RKind.listBeq ak₂ ak₂) &&
+              RKind.listBeq rk₂ rk₂) = true
+            simp [RKind.listBeq_self]⟩
+        | _ => cases hjoin
       | _ => cases hjoin
     | ptr r₁ b₁ =>
       cases k₂ with
@@ -995,6 +1053,88 @@ public theorem ValRel.join_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement} {k�
       | wrapLimit r₂ =>
         obtain ⟨rfl, rfl⟩ := eq_of_ite_beq_some hjoin
         exact ⟨beq_self_eq_true r₁, beq_self_eq_true r₁⟩
+      | _ => cases hjoin
+    | codePtr as₁ bs₁ ak₁ rk₁ =>
+      cases k₂ with
+      | codePtr as₂ bs₂ ak₂ rk₂ =>
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        have hself : (RKind.codePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.codePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        exact ⟨hself, hself⟩
+      | optCodePtr as₂ bs₂ ak₂ rk₂ =>
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        have h1 : (RKind.codePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.optCodePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        have h2 : (RKind.optCodePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.optCodePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        exact ⟨h1, h2⟩
+      | scal s₂ =>
+        cases s₂ with
+        | range lo hi _ =>
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨by
+            change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+              RKind.listBeq rk₁ rk₁) = true
+            simp [RKind.listBeq_self], beq_self_eq_true i64⟩
+        | _ => cases hjoin
+      | _ => cases hjoin
+    | optCodePtr as₁ bs₁ ak₁ rk₁ =>
+      cases k₂ with
+      | optCodePtr as₂ bs₂ ak₂ rk₂ =>
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        have hself : (RKind.optCodePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.optCodePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        exact ⟨hself, hself⟩
+      | codePtr as₂ bs₂ ak₂ rk₂ =>
+        obtain ⟨hc, rfl⟩ := of_ite_some hjoin
+        simp only [Bool.and_eq_true, beq_iff_eq] at hc
+        rcases hc with ⟨⟨⟨rfl, rfl⟩, hak⟩, hrk⟩
+        obtain rfl := RKind.listEq_of_beq _ _ hak
+        obtain rfl := RKind.listEq_of_beq _ _ hrk
+        have h1 : (RKind.optCodePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.optCodePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        have h2 : (RKind.codePtr as₁ bs₁ ak₁ rk₁).le cfg i64
+            (.optCodePtr as₁ bs₁ ak₁ rk₁) = true := by
+          change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+            RKind.listBeq rk₁ rk₁) = true
+          simp [RKind.listBeq_self]
+        exact ⟨h1, h2⟩
+      | scal s₂ =>
+        cases s₂ with
+        | range lo hi _ =>
+          cases lo <;> cases hi <;> cases hjoin
+          exact ⟨by
+            change (((as₁ == as₁ && bs₁ == bs₁) && RKind.listBeq ak₁ ak₁) &&
+              RKind.listBeq rk₁ rk₁) = true
+            simp [RKind.listBeq_self], beq_self_eq_true i64⟩
+        | _ => cases hjoin
       | _ => cases hjoin
 
 public section

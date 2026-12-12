@@ -236,7 +236,7 @@ private theorem licmSweep_wp_aux {Γ : Env} {rs : List Ty}
           ih (freshGVals ts xs b) xs hD (b + ts.length) (fupdTup ρ b xs)
             (envInsertTup env b xs) tbl _ (hG.freshGVals xs) (hE.insertTup xs)
             (hT.upd_all xs) m hk2) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
@@ -412,6 +412,12 @@ theorem licmSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
     have hsub : ∀ p ∈ G', p ∈ (⟨i64, v₁, v₂⟩ :: G') := fun _ hq => List.mem_cons_of_mem _ hq
     exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) (env₁.insert b ⟨i64, v₁⟩) (env₂.insert b ⟨i64, v₂⟩)
       tbl₁ tbl₂ _ ((hE.weaken hsub).insert b List.mem_cons_self) (hT.weaken hsub)
+  | fnAddr sym _ ih =>
+    intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
+    refine .fnAddr sym fun v₁ v₂ => ?_
+    have hsub : ∀ p ∈ G', p ∈ (⟨i64, v₁, v₂⟩ :: G') := fun _ hq => List.mem_cons_of_mem _ hq
+    exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) (env₁.insert b ⟨i64, v₁⟩) (env₂.insert b ⟨i64, v₂⟩)
+      tbl₁ tbl₂ _ ((hE.weaken hsub).insert b List.mem_cons_self) (hT.weaken hsub)
   | load t ha _ ih =>
     intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_
@@ -430,6 +436,12 @@ theorem licmSweep_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
   | callTable ctbl hidx hargs _ ih =>
     intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
     refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
+    have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
+    exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
+      (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
+  | callInd hfn hargs _ ih =>
+    intro G' hG b env₁ env₂ tbl₁ tbl₂ plan hE hT
+    refine .callInd (hfn.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     have hsub : ∀ p ∈ G', p ∈ Tup.zip xs₁ xs₂ ++ G' := fun _ hq => List.mem_append_right _ hq
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) (envInsertTup env₁ b xs₁)
       (envInsertTup env₂ b xs₂) tbl₁ tbl₂ _ (hE.insertTup xs₁ xs₂ b) (hT.weaken hsub)
@@ -525,6 +537,8 @@ private theorem scanTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .roAddr _ k, senv, rt, st, hsupp, hacc => by
     dsimp only [TFlat.supportsSource] at hsupp
     exact scanTFlat_supports target k _ _ st hsupp hacc
+  | .fnAddr _ _, _, _, _, hsupp, _ => by
+    dsimp only [TFlat.supportsSource] at hsupp; cases hsupp
   | .load _ _ k, senv, rt, st, hsupp, hacc => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact scanTFlat_supports target k _ _ st hsupp.2 hacc
@@ -592,6 +606,8 @@ private theorem analyzeTFlat_supports (target : LegalTarget) {rs : List Ty} :
   | .roAddr _ k, next, env, tbl, hsupp => by
     dsimp only [TFlat.supportsSource] at hsupp
     exact analyzeTFlat_supports target k _ _ tbl hsupp
+  | .fnAddr _ _, _, _, _, hsupp => by
+    dsimp only [TFlat.supportsSource] at hsupp; cases hsupp
   | .load _ _ k, next, env, tbl, hsupp => by
     simp only [TFlat.supportsSource, Bool.and_eq_true] at hsupp
     exact analyzeTFlat_supports target k _ _ tbl hsupp.2
@@ -703,6 +719,8 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
     exact ih nv₁ (nv₂, b) (b + 1) _ tbl _ (nv₁ + 1) nl₁ (nv₂ + 1) nl₂ hsupp
       (HoistPlan.supports_node1 hplan)
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hsupp _; simp only [t_step_simp] at hsupp; cases hsupp
   | load _ _ _ ih =>
     intro b env tbl plan nv₁ nl₁ nv₂ nl₂ hsupp hplan
     dsimp only [licmSweep]; simp only [t_step_simp] at hsupp ⊢
@@ -718,7 +736,7 @@ private theorem licmSweep_supportsSource (target : LegalTarget) {rs : List Ty}
     exact ⟨hsupp.1,
       ih (Tup.levels _ nv₁) (freshGVals _ (Tup.levels _ nv₂) b) (b + _) _ tbl _
         (nv₁ + _) nl₁ (nv₂ + _) nl₂ hsupp.2 (HoistPlan.supports_node1 hplan)⟩
-  | callTable _ _ _ _ _ =>
+  | callTable _ _ _ _ _ | callInd _ _ _ _ =>
     intro _ _ _ _ _ _ _ _ hsupp _
     dsimp only [toTFlat] at hsupp; simp only [t_step_simp] at hsupp; cases hsupp
   | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>

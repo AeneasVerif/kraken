@@ -156,8 +156,8 @@ def readGroupStats (nl : Nat) : Nat → StatTrie → List BlkStat
 mutual
 /-- Single bottom-up `O(N)` pass collecting per-group incoming jump statistics. -/
 def collectStats {rs : List Ty} (nl : Nat) : TFlat rs → StatTree × StatTrie
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     let (sk, st) := collectStats nl k
     (.node1 sk, st)
   | .stackalloc _ _ _ body k =>
@@ -208,8 +208,8 @@ def isThreadSafeOp {sig rs : List Ty} : OpCode sig rs → Bool
 
 /-- Bounded AST node count for `TFlat` (returns `none` if `> budget` or contains `.group`). -/
 def tflatSmallNoGroup? {rs : List Ty} (budget : Nat) : TFlat rs → Option Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     match budget with
     | 0 => none
     | b + 1 => (tflatSmallNoGroup? b k).map (· + 1)
@@ -229,8 +229,8 @@ def tflatSmallNoGroup? {rs : List Ty} (budget : Nat) : TFlat rs → Option Nat
 mutual
 /-- Check whether `tf` contains a jump targeting label index `targetIdx`. -/
 def tflatJumpsTo {rs : List Ty} (targetIdx : Nat) : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k =>
     tflatJumpsTo targetIdx k
   | .jnz _ t e => tflatJumpsTo targetIdx t || tflatJumpsTo targetIdx e
   | .jump j _ => j == targetIdx
@@ -331,8 +331,8 @@ structure BlockOracleInfo (rs : List Ty) where
 mutual
 /-- Exact AST node count of a `TFlat` expression (including nested `.group` blocks). -/
 def ctFlatSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
     1 + ctFlatSize k
   | .stackalloc _ _ _ body k => 1 + ctFlatSize body + ctFlatSize k
   | .jnz _ t e => 1 + ctFlatSize t + ctFlatSize e
@@ -348,8 +348,8 @@ end
 mutual
 /-- True iff `tf` contains any `.call` instruction (used to avoid duplicating call sites). -/
 def ctHasCall {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => ctHasCall k
-  | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .stackalloc _ _ _ _ _ => true
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k => ctHasCall k
+  | .call _ _ _ _ _ | .callTable _ _ _ _ _ | .callInd _ _ _ _ | .stackalloc _ _ _ _ _ => true
   | .jnz _ t e => ctHasCall t || ctHasCall e
   | .group bs k => ctBlocksHasCall bs || ctHasCall k
   | _ => false
@@ -381,8 +381,9 @@ mutual
 /-- Accumulate into `acc` (length `n`) the blocks `[0..n)` of a `.group` at de Bruijn label
 offset `shift` directly jumped to by `tf`. -/
 def ctDirectRefs {rs : List Ty} (shift n : Nat) : TFlat rs → List Bool → List Bool
-  | .let_ _ k, acc | .roAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc | .call _ _ _ k _, acc
-  | .callTable _ _ _ _ k, acc | .stackalloc _ _ _ _ k, acc =>
+  | .let_ _ k, acc | .roAddr _ k, acc | .fnAddr _ k, acc | .load _ _ k, acc | .store _ _ k, acc
+  | .call _ _ _ k _, acc | .callTable _ _ _ _ k, acc | .callInd _ _ _ k, acc
+  | .stackalloc _ _ _ _ k, acc =>
     ctDirectRefs shift n k acc
   | .jnz _ t e, acc => ctDirectRefs shift n e (ctDirectRefs shift n t acc)
   | .jump j _, acc =>
@@ -526,9 +527,9 @@ mutual
 (newest label first, matching de Bruijn label index `0`). -/
 def buildCTPlan {rs : List Ty} (env : List (Option (BlockOracleInfo rs))) :
     TFlat rs → StatTree → (splitOnly : Bool := false) → CTPlan
-  | .let_ _ k, .node1 sk, s | .roAddr _ k, .node1 sk, s | .load _ _ k, .node1 sk, s
-  | .store _ _ k, .node1 sk, s | .call _ _ _ k _, .node1 sk, s
-  | .callTable _ _ _ _ k, .node1 sk, s =>
+  | .let_ _ k, .node1 sk, s | .roAddr _ k, .node1 sk, s | .fnAddr _ k, .node1 sk, s
+  | .load _ _ k, .node1 sk, s | .store _ _ k, .node1 sk, s | .call _ _ _ k _, .node1 sk, s
+  | .callTable _ _ _ _ k, .node1 sk, s | .callInd _ _ _ k, .node1 sk, s =>
     .node1 (buildCTPlan env k sk s)
   | .jnz _ t e, .node2 st se, s => .node2 (buildCTPlan env t st s) (buildCTPlan env e se s)
   | .stackalloc _ _ _ body k, .node2 sb sk, s =>
@@ -698,12 +699,14 @@ def validateInline {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     | some out => validateInline (b + 1) pk (k out)
     | none => (validateInline b pk (k (noneArgTup dts))).map (· + 1)
   | b + 1, .node1 pk, .roAddr _ k
+  | b + 1, .node1 pk, .fnAddr _ k
   | b + 1, .node1 pk, .load _ _ k =>
     (validateInline b pk (k (.var none))).map (· + 1)
   | b + 1, .node1 pk, .store _ _ k =>
     (validateInline b pk k).map (· + 1)
   | b + 1, .node1 pk, .call _ (bs := bs) _ k _
-  | b + 1, .node1 pk, .callTable _ (bs := bs) _ _ k =>
+  | b + 1, .node1 pk, .callTable _ (bs := bs) _ _ k
+  | b + 1, .node1 pk, .callInd (bs := bs) _ _ k =>
     (validateInline b pk (k (noneArgTup bs))).map (· + 1)
   | b + 1, .node2 pt pe, .jnz c t e =>
     match flattenArg c with
@@ -732,6 +735,8 @@ def rewriteCTInline {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       | none => .hlt
   | .node1 pk, .roAddr sym k =>
     .roAddr sym fun p => rewriteCTInline pk (k (.var (some p)))
+  | .node1 pk, .fnAddr sym k =>
+    .fnAddr sym fun p => rewriteCTInline pk (k (.var (some p)))
   | .node1 pk, .load t a k =>
     match toRealArg? (flattenArg a) with
     | some ra => .load t ra fun v => rewriteCTInline pk (k (.var (some v)))
@@ -749,6 +754,11 @@ def rewriteCTInline {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match toRealArg? (flattenArg idx), toRealArgs? (flattenArgs args) with
     | some ridx, some rargs =>
       .callTable tbl ridx rargs fun xs => rewriteCTInline pk (k (toOptArgTup xs))
+    | _, _ => .hlt
+  | .node1 pk, .callInd fn args k =>
+    match toRealArg? (flattenArg fn), toRealArgs? (flattenArgs args) with
+    | some rfn, some rargs =>
+      .callInd rfn rargs fun xs => rewriteCTInline pk (k (toOptArgTup xs))
     | _, _ => .hlt
   | .node2 pt pe, .jnz c t e =>
     match flattenArg c with
@@ -925,6 +935,8 @@ def rewriteCTAux {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
       | none => .hlt
   | .node1 pk, .roAddr sym k =>
     .roAddr sym fun p => rewriteCTAux pk (k (.var (some p)))
+  | .node1 pk, .fnAddr sym k =>
+    .fnAddr sym fun p => rewriteCTAux pk (k (.var (some p)))
   | .node1 pk, .load t a k =>
     match toRealArg? (flattenArg a) with
     | some ra => .load t ra fun v => rewriteCTAux pk (k (.var (some v)))
@@ -941,6 +953,11 @@ def rewriteCTAux {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     match toRealArg? (flattenArg idx), toRealArgs? (flattenArgs args) with
     | some ridx, some rargs =>
       .callTable tbl ridx rargs fun xs => rewriteCTAux pk (k (toOptArgTup xs))
+    | _, _ => .hlt
+  | .node1 pk, .callInd fn args k =>
+    match toRealArg? (flattenArg fn), toRealArgs? (flattenArgs args) with
+    | some rfn, some rargs =>
+      .callInd rfn rargs fun xs => rewriteCTAux pk (k (toOptArgTup xs))
     | _, _ => .hlt
   | .node2 pb pk, .stackalloc size align body k =>
     .stackalloc size align
@@ -1012,10 +1029,12 @@ def validateCTPlan {rs : List Ty} :
     | some out => validateCTPlan pk (k out)
     | none => validateCTPlan pk (k (toOptArgTup (Tup.units dts)))
   | .node1 pk, .roAddr _ k
+  | .node1 pk, .fnAddr _ k
   | .node1 pk, .load _ _ k => validateCTPlan pk (k (.var (some ())))
   | .node1 pk, .store _ _ k => validateCTPlan pk k
   | .node1 pk, .call _ (bs := bs) _ k _
-  | .node1 pk, .callTable _ (bs := bs) _ _ k =>
+  | .node1 pk, .callTable _ (bs := bs) _ _ k
+  | .node1 pk, .callInd (bs := bs) _ _ k =>
     validateCTPlan pk (k (toOptArgTup (Tup.units bs)))
   | .node2 pb pk, .stackalloc _ _ (ts := ts) body k =>
     validateCTPlan pb (body (.var (some ())) (CTLabel.noInline (.keep ()))) &&

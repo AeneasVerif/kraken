@@ -876,37 +876,22 @@ private theorem dflt_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
       HWp Δh rt retTy J rf.envH Qh Xh b σ) :
     HWpDfltAlts Δh rt retTy J rf.envH Qh Xh alts' σ := by
   induction alts' with
-  | nil =>
-    rw [PRWpDfltAlts.eq_1] at hpr
-    exact False.elim hpr
+  | nil => exact False.elim hpr
   | cons a rest ih =>
     rcases a with ⟨pat, b⟩
     cases pat with
     | dflt =>
-      rw [HWpDfltAlts.eq_2]
-      rw [PRWpDfltAlts.eq_2] at hpr
-      have hne : ∀ (tgt : Nat) (name : String),
-          target? = some tgt → LcPat.dflt = LcPat.ctor 0 name → False := by
-        intro _ _ _ h; cases h
-      rw [perceusAltsWf.eq_4 env retTy jps rf.ctx sm x scruTy b rest target? hne] at hwf
-      simp only [Bool.true_and, Bool.and_eq_true] at hwf
-      exact hbody (hmem _ _ List.mem_cons_self) hwf.1 hpr
+      dsimp only [HWpDfltAlts]
+      dsimp only [PRWpDfltAlts] at hpr
+      have hwf_b : perceusCodeWf env retTy jps rf.ctx sm b = true := by
+        cases target? <;> dsimp only [perceusAltsWf, Bool.true_and] at hwf <;>
+          exact (Bool.and_eq_true _ _ |>.mp hwf).1
+      exact hbody (hmem _ _ List.mem_cons_self) hwf_b hpr
     | ctor ci cname =>
-      rw [HWpDfltAlts.eq_3]
-      rw [PRWpDfltAlts.eq_3] at hpr
+      dsimp only [HWpDfltAlts]
+      dsimp only [PRWpDfltAlts] at hpr
       have hrest_wf : perceusAltsWf env retTy jps rf.ctx sm x scruTy target? rest = true := by
-        match target?, ci with
-        | some tgt, 0 =>
-          rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x scruTy b rest 0 cname tgt cname rfl]
-            at hwf
-          exact (Bool.and_eq_true _ _ |>.mp hwf).2
-        | none, ci =>
-          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest ci cname none
-            (fun _ _ h => by cases h)] at hwf
-          exact (Bool.and_eq_true _ _ |>.mp hwf).2
-        | some tgt, ci + 1 =>
-          rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x scruTy b rest (ci + 1) cname (some tgt)
-            (fun _ _ _ h => by cases h)] at hwf
+        cases target? <;> cases ci <;> dsimp only [perceusAltsWf] at hwf <;>
           exact (Bool.and_eq_true _ _ |>.mp hwf).2
       exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hrest_wf hpr
 
@@ -945,18 +930,18 @@ private theorem ctor_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
       (HWpDfltAlts Δh rt retTy J rf.envH Qh Xh alts) σ := by
   induction alts' with
   | nil =>
-    rw [HWpCtorAlts.eq_1]; rw [PRWpCtorAlts.eq_1] at hpr; exact hpr_dflt hpr
+    dsimp only [HWpCtorAlts]; dsimp only [PRWpCtorAlts] at hpr; exact hpr_dflt hpr
   | cons a rest ih =>
     rcases a with ⟨pat, b⟩
     cases pat with
     | dflt =>
-      rw [HWpCtorAlts.eq_3]; rw [PRWpCtorAlts.eq_4] at hpr
-      rw [perceusAltsWf.eq_4 env retTy jps rf.ctx sm x vx.ty b rest target?
-        (fun _ _ _ h => by cases h)] at hwf
-      simp only [Bool.true_and, Bool.and_eq_true] at hwf
-      exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
+      dsimp only [HWpCtorAlts]; dsimp only [PRWpCtorAlts] at hpr
+      have hwf2 : perceusAltsWf env retTy jps rf.ctx sm x vx.ty target? rest = true := by
+        cases target? <;> dsimp only [perceusAltsWf] at hwf <;>
+          exact (Bool.and_eq_true _ _ |>.mp hwf).2
+      exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf2 hpr
     | ctor ci cname =>
-      rw [HWpCtorAlts.eq_2]
+      dsimp only [HWpCtorAlts]
       have hstep_ctx1 :
           ∀ (htag_if : env.scalarCtors.contains cname = true → isTaggedPVal pv = true),
           let ctx1 :=
@@ -982,45 +967,72 @@ private theorem ctor_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
       · obtain ⟨tgt, htg, rfl⟩ := hsp0
         have hsp_tgt := htgt tgt htg
         rw [htg] at hpr hwf
-        rw [PRWpCtorAlts.eq_2] at hpr
-        rw [perceusAltsWf.eq_2 env retTy jps rf.ctx sm x vx.ty b rest 0 cname tgt cname rfl] at hwf
+        dsimp only [PRWpCtorAlts] at hpr
+        dsimp only [perceusAltsWf] at hwf
         simp only [Bool.and_eq_true] at hwf
-        by_cases hhit : 0 = tag
-        · simp only [hhit, ↓reduceIte] at hpr ⊢
+        by_cases hhit : tag = 0
+        · subst hhit
+          simp only [↓reduceIte] at hpr ⊢
           obtain ⟨htag_if, hpr_b⟩ := hpr
           obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, hsp1⟩ :=
             hstep_ctx1 htag_if
-          have hρ0 : (ρP x).bind PVal.tag? = some 0 := by rwa [hhit]
           rcases hsp1 (x, tgt) hsp_tgt with hp1_mem | ⟨_, v1, hgv1, hno1⟩
           · obtain ⟨hrc2, hc2, hpo2, hnr2, hpcb2, hsth2, hep2, hsbv2, hsbp2, hex2, hsh2⟩ :=
-              markExcl_invs hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hep1 hsbv1 hsbp1 hex1 hsh1 hp1_mem hρ0
-            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
-              ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self, by simp [casesBranchCtx, htg]⟩
+              markExcl_invs hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hep1 hsbv1 hsbp1 hex1 hsh1 hp1_mem hptag
+            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩
+              ((if env.scalarCtors.contains cname then rf.ctx.markScalarBranch x
+                else rf.ctx).markExcl tgt)
+              ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self, by rw [htg]; rfl⟩
               hwf.1.2 hpr_b hrc2 hc2 hpo2 hnr2 hpcb2 hsth2 hih hep2 hsbv2 hsbp2 hex2 hsw hsh2 hrs
-          · have hctx_eq : (if env.scalarCtors.contains cname = true
+          · have hctx_eq : (if env.scalarCtors.contains cname
                 then rf.ctx.markScalarBranch x else rf.ctx).markExcl tgt =
-                (if env.scalarCtors.contains cname = true
+                (if env.scalarCtors.contains cname
                   then rf.ctx.markScalarBranch x else rf.ctx) := by
               dsimp only at hgv1; unfold RcCtx.markExcl; rw [hgv1]; dsimp only; rw [hno1]; simp
-            rw [hctx_eq] at hwf hpr_b
-            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩ _
+            have hwf_b : perceusCodeWf env retTy jps
+                (if env.scalarCtors.contains cname then rf.ctx.markScalarBranch x else rf.ctx)
+                sm b = true := by
+              have hb := hwf.1.2; rwa [hctx_eq] at hb
+            have hpr_b' : PRWp m env retTy Δr jps
+                (if env.scalarCtors.contains cname then rf.ctx.markScalarBranch x else rf.ctx)
+                Jp ρP rem wr rcr Qp Xp b := by
+              rwa [hctx_eq] at hpr_b
+            exact hbody ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self⟩
+              (if env.scalarCtors.contains cname then rf.ctx.markScalarBranch x else rf.ctx)
               ⟨LcPat.ctor 0 cname, hmem _ _ List.mem_cons_self,
-                by simpa [casesBranchCtx, htg] using hctx_eq.symm⟩
-              hwf.1.2 hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
-        · simp only [hhit, ↓reduceIte] at hpr ⊢
+                by rw [htg]; dsimp only [casesBranchCtx]; exact hctx_eq.symm⟩
+              hwf_b hpr_b' hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
+        · have h0ne : ¬(0 = tag) := fun h => hhit h.symm
+          simp only [h0ne, ↓reduceIte] at hpr ⊢
           exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) (htg ▸ hwf.2) (htg ▸ hpr)
-      · have hne : ∀ (tgt' : Nat), target? = some tgt' → ci = 0 → False :=
-          fun tgt' h1 h2 => hsp0 ⟨tgt', h1, h2⟩
-        have hne2 : ∀ (tgt' : Nat) (name : String),
-            target? = some tgt' → LcPat.ctor ci cname = LcPat.ctor 0 name → False :=
-          fun tgt' _ h1 hc => by cases hc; exact hsp0 ⟨tgt', h1, rfl⟩
-        rw [PRWpCtorAlts.eq_3 m env retTy Δr jps rf.ctx x target? pv Jp ρP tag rem wr rcr Qp Xp
-          _ ci cname b rest hne] at hpr
-        rw [perceusAltsWf.eq_3 env retTy jps rf.ctx sm x vx.ty b rest ci cname target? hne2] at hwf
-        simp only [Bool.and_eq_true] at hwf
+      · have hpr_wf :
+            (if ci = tag then
+                (env.scalarCtors.contains cname = true → isTaggedPVal pv = true) ∧
+                PRWp m env retTy Δr jps
+                  (if env.scalarCtors.contains cname = true then rf.ctx.markScalarBranch x
+                   else rf.ctx) Jp ρP rem wr rcr Qp Xp b
+              else
+                PRWpCtorAlts m env retTy Δr jps rf.ctx x target? pv Jp ρP tag rem wr rcr Qp Xp rest
+                  (PRWpDfltAlts m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Qp Xp alts)) ∧
+            perceusCodeWf env retTy jps
+              (if env.scalarCtors.contains cname = true then rf.ctx.markScalarBranch x else rf.ctx)
+              sm b = true ∧
+            perceusAltsWf env retTy jps rf.ctx sm x vx.ty target? rest = true := by
+          cases htg : target? <;> cases ci
+          · rw [htg] at hpr hwf; dsimp only [PRWpCtorAlts, perceusAltsWf] at hpr hwf
+            have hw := Bool.and_eq_true _ _ |>.mp hwf
+            exact ⟨hpr, (Bool.and_eq_true _ _ |>.mp hw.1).2, hw.2⟩
+          · rw [htg] at hpr hwf; dsimp only [PRWpCtorAlts, perceusAltsWf] at hpr hwf
+            have hw := Bool.and_eq_true _ _ |>.mp hwf
+            exact ⟨hpr, (Bool.and_eq_true _ _ |>.mp hw.1).2, hw.2⟩
+          · exact False.elim (hsp0 ⟨_, htg, rfl⟩)
+          · rw [htg] at hpr hwf; dsimp only [PRWpCtorAlts, perceusAltsWf] at hpr hwf
+            have hw := Bool.and_eq_true _ _ |>.mp hwf
+            exact ⟨hpr, (Bool.and_eq_true _ _ |>.mp hw.1).2, hw.2⟩
+        rcases hpr_wf with ⟨hpr', hwf_b, hwf_rest⟩
         by_cases hhit : ci = tag
-        · simp only [hhit, ↓reduceIte] at hpr ⊢
-          obtain ⟨htag_if, hpr_b⟩ := hpr
+        · simp only [hhit, ↓reduceIte] at hpr' ⊢
+          obtain ⟨htag_if, hpr_b⟩ := hpr'
           obtain ⟨hrc1, hc1, hpo1, hnr1, hpcb1, hsth1, hep1, hsbv1, hsbp1, hex1, hsh1, _⟩ :=
             hstep_ctx1 htag_if
           exact hbody ⟨LcPat.ctor ci cname, hmem _ _ List.mem_cons_self⟩ _
@@ -1031,9 +1043,9 @@ private theorem ctor_alts_sim {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δ
               · rfl
               · exact absurd ⟨_, htg, rfl⟩ hsp0
               · rfl⟩
-            hwf.1.2 hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
-        · simp only [hhit, ↓reduceIte] at hpr ⊢
-          exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf.2 hpr
+            hwf_b hpr_b hrc1 hc1 hpo1 hnr1 hpcb1 hsth1 hih hep1 hsbv1 hsbp1 hex1 hsw hsh1 hrs
+        · simp only [hhit, ↓reduceIte] at hpr' ⊢
+          exact ih (fun p b' hm => hmem p b' (List.mem_cons_of_mem _ hm)) hwf_rest hpr'
 
 /-- Stepwise simulation for `LcCode.cases` exposing the exact branch pattern and
     `casesBranchCtx`. -/
@@ -1066,9 +1078,9 @@ public theorem cases_branch_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} 
       HWp Δh rt retTy J rf.envH Qh Xh b σ) :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.cases x alts) σ := by
   obtain ⟨vx, hgx, hlx⟩ := checkLive_facts hchk
-  rw [perceusCodeWf.eq_5] at hwf
+  dsimp only [perceusCodeWf] at hwf
   rw [hgx] at hwf
-  rw [PRWp.eq_4] at hpr
+  dsimp only [PRWp] at hpr
   rw [hgx] at hpr
   cases hptag : (ρP x).bind PVal.tag? with
   | none => rw [hptag] at hpr; exact False.elim hpr
@@ -1081,7 +1093,7 @@ public theorem cases_branch_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} 
       obtain ⟨hsafe, hpr_alts⟩ := hpr
       have htag : pv.tag? = some tag := by rw [hρx] at hptag; exact hptag
       have hc_tag := casesTag_step hinv hshd hgx hlx hρx htag hsafe
-      rw [HWp.eq_4]
+      dsimp only [HWp]
       refine ⟨tag, hc_tag, ctor_alts_sim hgx hlx hρx hptag
         (fun tgt h => find_sharedPreds_some h)
         hinv hclean hpo hnorc hpcb hsth hih hepres hsbv hsbp hexcl hsw hshd hrs

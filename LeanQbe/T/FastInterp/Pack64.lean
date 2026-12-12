@@ -78,11 +78,17 @@ public structure PackedProg where
   callTables : Array (Array UInt32) := #[]
   fnStackBytes : Array UInt32 := #[]
   spInit : UInt64 := 0
+  roBase : UInt64 := 0
   deriving Inhabited
 
 /-- Return a copy of `pp` with updated initial guest stack pointer `spInit`. -/
 @[expose, inline] public def PackedProg.withSp (pp : PackedProg) (spInit : UInt64) : PackedProg :=
   { pp with spInit := spInit }
+
+/-- Return a copy of `pp` with updated `.rodata` base `roBase` and guest stack top `spInit`. -/
+@[expose, inline] public def PackedProg.withLayout (pp : PackedProg) (roBase spInit : UInt64) :
+    PackedProg :=
+  { pp with roBase := roBase, spInit := spInit }
 
 /-- Zero-cost compatibility accessor for file-disjoint `RB64/**` modules; `PackedProg` no longer
 stores a `dirtyOk` struct field because `checkMeta` enforces `ProgLiveGate` unconditionally. -/
@@ -404,10 +410,12 @@ private def anyBelow (n : Nat) (p : Nat → Bool) : Bool :=
   | 0 => false
   | k + 1 => anyBelow k p || p k
 
-/-- Stack-slab metadata parity and layout/cover check for `PackedProg` against `Prog`. -/
+/-- Stack-slab and `.rodata`-base metadata parity and layout/cover check for `PackedProg`
+against `Prog`. -/
 public def checkStackMeta (P : Prog) (pp : PackedProg) : Bool :=
   (pp.fnStackBytes == P.fnStackBytes) &&
   (pp.spInit == P.spInit) &&
+  (pp.roBase == P.roBase) &&
   (P.fnStackBytes.isEmpty ||
     (P.wf && progClosed P && P.stackActive && checkFnCover P.fns P.code.size))
 
@@ -694,11 +702,18 @@ public theorem checkMeta_fnStackBytes_eq {P : Prog} {pp : PackedProg}
     pp.fnStackBytes = P.fnStackBytes := by
   unfold checkMeta checkStackMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
-  exact h.2.1.1
+  exact h.2.1.1.1
 
 public theorem checkMeta_spInit_eq {P : Prog} {pp : PackedProg}
     (h : checkMeta P pp = true) :
     pp.spInit = P.spInit := by
+  unfold checkMeta checkStackMeta at h
+  simp only [Bool.and_eq_true, beq_iff_eq] at h
+  exact h.2.1.1.2
+
+public theorem checkMeta_roBase_eq {P : Prog} {pp : PackedProg}
+    (h : checkMeta P pp = true) :
+    pp.roBase = P.roBase := by
   unfold checkMeta checkStackMeta at h
   simp only [Bool.and_eq_true, beq_iff_eq] at h
   exact h.2.1.2
@@ -1805,6 +1820,7 @@ public def packProg (P : Prog) : PackedProg := Id.run do
     callTables := P.callTables
     fnStackBytes := P.fnStackBytes
     spInit := P.spInit
+    roBase := P.roBase
   }
 
 end LeanQbe.T.FastInterp

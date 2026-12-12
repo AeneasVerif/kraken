@@ -46,12 +46,15 @@ def peekFlagsFlat {rs : List Ty}
         (insertTupEnv inD inE (dummyFVals ts nk)) k
   | fuel + 1, nk, inD, inE, .roAddr _ k =>
     peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨i64, dummyFVal nk⟩) k
+  | fuel + 1, nk, inD, inE, .fnAddr _ k =>
+    peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨i64, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .load t _ k =>
     peekFlagsFlat stepFlags fuel (nk + 1) (inD + 1) (inE.insert inD ⟨t, dummyFVal nk⟩) k
   | fuel + 1, nk, inD, inE, .store _ _ k =>
     peekFlagsFlat stepFlags fuel nk inD inE k
   | fuel + 1, nk, inD, inE, .call _ bs _ k _
-  | fuel + 1, nk, inD, inE, .callTable _ bs _ _ k =>
+  | fuel + 1, nk, inD, inE, .callTable _ bs _ _ k
+  | fuel + 1, nk, inD, inE, .callInd _ bs _ k =>
     peekFlagsFlat stepFlags fuel (nk + bs.length) (inD + bs.length)
       (insertTupEnv inD inE (dummyFVals bs nk)) k
   | _, _, _, _, _ => 0
@@ -108,6 +111,9 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
   | .roAddr sym k, inD, inE, outD =>
     .roAddr sym
       (foldFlatRun k (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
+  | .fnAddr sym k, inD, inE, outD =>
+    .fnAddr sym
+      (foldFlatRun k (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))
   | .load t a k, inD, inE, outD =>
     let a' := (resolveEnvArg inD inE a).fout
     .load t (idxArg outD a')
@@ -136,6 +142,12 @@ def foldFlatRun {rs : List Ty} : TFlat rs → Nat → Trie ((t : Ty) × FVal K t
       .callTable tbl bs (idxArg outD (.var v)) (idxArgs outD args')
         (foldFlatRun k (inD + bs.length)
           (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
+  | .callInd fn bs args k, inD, inE, outD =>
+    let fn' := (resolveEnvArg inD inE fn).fout
+    let args' := mapArgTup Arg.fout (resolveEnvArgs inD inE args)
+    .callInd (idxArg outD fn') bs (idxArgs outD args')
+      (foldFlatRun k (inD + bs.length)
+        (insertTupEnv inD inE (freshFVals bs (Tup.levels bs outD) outD)) (outD + bs.length))
   | .stackalloc size align ts body k, inD, inE, outD =>
     .stackalloc size align ts
       (foldFlatRun body (inD + 1) (inE.insert inD ⟨i64, FVal.fresh outD outD⟩) (outD + 1))

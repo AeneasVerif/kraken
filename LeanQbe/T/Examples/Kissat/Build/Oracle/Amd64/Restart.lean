@@ -1,10 +1,9 @@
 module
 
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Restart
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS21
+public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS20
 
 set_option autoImplicit false
 
@@ -34,7 +33,9 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "0000000000000314B111010054BLCN7J5H405000244BLCN7J51D4010144BLCUDN7154010134BN7X1503000",
   "314B111010024BXK921A2020502001M2301A202342043720532XT5123umWWWWeWWWWWWXgpZJ0YWWoWaWYWW",
   "WWWYeWWW00XWWfWoWWWWgYYXaWae40YWWWWWWWWWWW00/z/tj+hv/llhxwzt/tlN00014045200"]
-@[expose] def ext_kissat_restarting : List (SigEntry × Nat) := Oracle.Restart.ext_kissat_restarting
+@[expose] def ext_kissat_restarting : List (SigEntry × Nat) :=
+  [(("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_sub", [i64, i64], [i64]), 48)]
 
 @[expose] def hint_kissat_restart : x64Isa.Hints := _decH #[
   "XD5039021A031E2316251101010838081101010868020F2101010816251101010838081101010868020F21",
@@ -42,35 +43,54 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "10XmdWXWyYwWcWyWaZmhfqYXW70YWWWWWWWWWeWWXWWWWWmeY00mXeWmbXWWYWbWYWqaWYWeaX00mXWWWaWeWY",
   "WaWWWmXWWWWW00Z+/zl+/rz//x/r/x+tt/x/ltzV0000304500"]
 @[expose] def ext_kissat_restart : List (SigEntry × Nat) :=
-  Oracle.Restart.sigs_kissat_restart.zip [128, 152, 232]
+  [(("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
+   (("kissat_next_decision_variable", [i64], [i64]), 152),
+   (("kissat_backtrack", [i64, i64], []), 200)]
 
 @[expose] def hint_kissat_switch_search_mode : x64Isa.Hints :=
   let h := _decH #[
-  "cI3031021606062A020908010104040A010801311121321A21014102111A090A0A0A2A110209030A5D1G1H",
+  "cF3031021606062A020908010104040A010801311121321A21014102111A090A0A0A2A110209030A571G1H",
   "1B231909202350011A03080A0239000624040223040221080A090611010A0802332E0319093A0A08380143",
-  "11270203080A1I61080231021923110109090103230808530B02040B02A3111A020A331101030101010171",
-  "010A0A0A0A0A230A4011030201010109090808210A0803010231211A0A1909090A0016061A0A0A060A0A09",
-  "090806062A020908010104070A01080712071A020908010104040A01080411171707110A111101M0000000",
-  "01452B7102021451110104545YEDYGGYKBYIH1950101345YEDYGG0300015YKBYED45YIHYGG17501016YKBY",
-  "ED45YIHYGGZ17060005AYKBYED45YIHYGGZ17ZM4Z9AZCAZH90Ac0007BYKBYED45YIHYGGZ17ZM4a36ZS4a2A",
-  "a2J11BY0110HYKBYED45YIHYGGZ17ZM4a36a3KZS4a2Aa2Ja4Ea4LaHFaHMa0C11HY0115445YEDYGGYR90400",
-  "00545YEDYGGYR9YKB1150102745YEDYGGYR9YKBbEAbGI1170104345YEDYGG1B30107345cRBcS7030001145",
-  "01000014501000200000011451110101245eN921A20205245g1B1720102245gH7142010902041bN2303123",
-  "16722610433132742348J221122212dV20038j73XE62625AXA6365636YfYeWWWWWWWWWWoWfguWWWWXYyuWn",
-  "grWXWoneczuWWdmWcWWpaXmWrieWWWWcWcuydWckWeXmWcWuZmWWm+ZaawrgqYoXekawcrbmWWWYZJ0mWWXXWY",
-  "WeeWWWWWWWWYWWWmWWmaWWWWmWWWmXeWWWoaWWWXWWWWWWWWWWYYWmWWWWWYWWmWWWWWWWWWWWWmWWWWWWWW80",
-  "oWWWoWWWWeWWWmmfWaaWWWWWWWeXWWWeWWeYeXXeeWaWeWqWWWfYWWWWmXXWWmmqWeXXWeWeXXYXWaeXWWWWWW",
-  "WXWWWeWWWWYeWe40XeWWXeWYWcWZWWWWWWaWWiWmWWWaWWWWWWWWWWWmWWWeWWWmWWaWWWWWZWYiaZeYYWWWWW",
-  "YWeWmWWWWWWWWWWWWWeWWWeWWWWbWWWW00d////t+htt+hv///d//+w/byttz//////lz/t/l//dvlzzll/t/d",
-  "+Z///bv///+/zz/+++d/Xqb/l/lyixz/tlz///yl//z///l//+/vl/lN0005604529A00"]
-  { h with crossData := CrossOracleS21.cd_x64_kissat_switch_search_mode }
+  "112D0203080A1I61080231021923110109090103230853040B02A3111A020A331101030101010171010A0A",
+  "0A0A0A230A4011030201010109090808210A0803010231211A0A1909090A0016061A0A0A060A0A09090806",
+  "062A020908010104070A01080712071A020908010104040A01080411171707110A111101O000000001452B",
+  "7102021451110104545YGGYE7YKBYIH1950101345YGGYE70300015YKBYE745YIHYGG1D501016YKBYE745YI",
+  "HYGGZ1D060005AYKBYE745YIHYGGZ1DZM4Z9AZCAZH90Ac0007BYKBYE745YIHYGGZ1DZM4a36ZS4a2Aa2J11B",
+  "Y0110HYKBYE745YIHYGGZ1DZM4a36a3KZS4a2Aa2Ja4Ea4LaHFaHMa0C11HY0115445YGGYE7YR9040000545Y",
+  "GGYE7YR9YKB1150102745YGGYE7YR9YKBbEAbGI1170104345YGGYE71B30101345YGGYE7030002445YGGYE7",
+  "cFB040002345cOBcP703000114501000014501000200000011451110101245eK921A20205245fUB1720102",
+  "245gE7142010902041bN230312316722610433132742348J221122212dQ20038j23XE62625AXA6365636Yf",
+  "YeWWWWWWWWWWoWfguWWWWXYyuWngrWXWoneczuWXyWcWWpaXmWrieWWWWcWcuydWckWeXmWcWuZmWWm+Zaawrg",
+  "qYoXekawcrbmWWWYZJ0mWWXXWYWeeWWWWWWWWWWWWWWWmWWmmmWWWmXeWWWoaWWWXWWWWWWWWWWYYWmWWWWWYW",
+  "WmWWWWWWWWWWWWmWWWWWWWW80oWWWoWWWWeWWWmmfWaaWWWWWWWeXWWWeWWeYWeeeWaWeWqWWWfYWWWWmXXWWm",
+  "mqWeXXWeWeXXYXWaeXWWWWWWWXWWWeWWWWYeWe40XeWWXeWYWcWZWWWWWWaWWiWmWWWaWWWWWWWWWWaWWWeWWW",
+  "mWWaWWWWWYWYeaZeYYWWWWWYWeWmWWWWWWWWWWWWWeWWWeWWWWbWWWW00d////t+htt+hv///d//+w/byttz//",
+  "////lz/t/l//dx/lll/t/d+Z///bv///+/zz/+++d/Xqb/l/lyixz/tlz///yl//z///l//+/vl/lN00056045",
+  "29A00"]
+  { h with crossData := CrossOracleS20.cd_x64_kissat_switch_search_mode }
 @[expose] def ext_kissat_switch_search_mode : List (SigEntry × Nat) :=
-  Oracle.Restart.sigs_kissat_switch_search_mode.zip [128, 80, 72, 40, 0, 48, 64]
+  [(("kissat_nlogpown", [i64, i64], [i64]), 128),
+   (("f64u_mul", [i64, i64], [i64]), 80),
+   (("kissat_bubble_down", [i64, i32], []), 72),
+   (("kissat_push_heap", [i64, i32], []), 40),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_swap_averages", [i64, i64, i64], []), 48),
+   (("f64u_log10_u64", [i64], [i64]), 64)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_restarting, hint_kissat_restart,
     hint_kissat_switch_search_mode]
 
 @[expose] def ext : List (SigEntry × Nat) :=
-  Oracle.Restart.sigs.zip [80, 48, 128, 152, 232, 128, 72, 40, 0, 48, 64]
+  [(("f64u_mul", [i64, i64], [i64]), 80),
+   (("f64u_sub", [i64, i64], [i64]), 48),
+   (("kissat_next_random_decision_level", [i64, i64], [i64]), 128),
+   (("kissat_next_decision_variable", [i64], [i64]), 152),
+   (("kissat_backtrack", [i64, i64], []), 200),
+   (("kissat_nlogpown", [i64, i64], [i64]), 128),
+   (("kissat_bubble_down", [i64, i32], []), 72),
+   (("kissat_push_heap", [i64, i32], []), 40),
+   (("kissat_tiers_init", [i64], []), 0),
+   (("kissat_swap_averages", [i64, i64, i64], []), 48),
+   (("f64u_log10_u64", [i64], [i64]), 64)]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Restart

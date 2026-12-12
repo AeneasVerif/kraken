@@ -151,12 +151,14 @@ mutual
 in `e`. -/
 def exprOutSlots (I : Isa) {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → Nat
   | .let_ _ k => exprOutSlots I (k (Tup.units _))
-  | .roAddr _ k => exprOutSlots I (k ())
+  | .roAddr _ k | .fnAddr _ k => exprOutSlots I (k ())
   | .load _ _ k => exprOutSlots I (k ())
   | .store _ _ k => exprOutSlots I k
   | .call _ (as := as) (bs := bs) _ k _ =>
     max (I.stackArgCount as) (exprOutSlots I (k (Tup.units bs)))
   | .callTable _ (as := as) (bs := bs) _ _ k =>
+    max (I.stackArgCount as) (exprOutSlots I (k (Tup.units bs)))
+  | .callInd _ (as := as) (bs := bs) _ k =>
     max (I.stackArgCount as) (exprOutSlots I (k (Tup.units bs)))
   | .stackalloc _ _ (ts := ts) body k =>
     max (exprOutSlots I (body () ())) (exprOutSlots I (k (Tup.units ts)))
@@ -184,6 +186,7 @@ def Expr.backendOkStack (I : Isa) {rs : List Ty} :
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOkStack I
   | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOkStack I
+  | .fnAddr _ _ | .callInd _ _ _ => false
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOkStack I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOkStack I
   | .call _ (as := as) (bs := bs) _ k _ =>

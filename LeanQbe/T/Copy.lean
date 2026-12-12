@@ -162,6 +162,8 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
     | .emit op' next' wrap => .let_ op' fun xs => copy next' (k (wrap xs))
   | .roAddr sym k =>
     .roAddr sym fun p => copy (next + 1) (k (CVal.fresh p next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => copy (next + 1) (k (CVal.fresh p next))
   | .load t a k =>
     .load t a.cout fun v => copy (next + 1) (k (CVal.fresh v next))
   | .store v a k =>
@@ -171,6 +173,9 @@ def copy {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (next : Nat) :
       copy (next + bs.length) (k (freshCVals bs xs next))
   | .callTable tbl (bs := bs) idx args k =>
     .callTable tbl idx.cout (tupCOut args) fun xs =>
+      copy (next + bs.length) (k (freshCVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.cout (tupCOut args) fun xs =>
       copy (next + bs.length) (k (freshCVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
     .stackalloc size align

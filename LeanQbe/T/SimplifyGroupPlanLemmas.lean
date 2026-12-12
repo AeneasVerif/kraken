@@ -580,6 +580,8 @@ private theorem rewriteExprFlat_wfCheck {rs : List Ty}
         (rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh ts) (hL.push_Vout ts) hval hwf2)
     | roAddr _ k =>
       exact rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64]) hval hwf
+    | fnAddr _ k =>
+      exact rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh [i64]) (hL.push_Vout [i64]) hval hwf
     | load t _ k =>
       have ⟨hwf1, hwf2⟩ := band_true hwf
       exact band_intro (checkArg_sgpResolveArg hV hwf1)
@@ -595,6 +597,12 @@ private theorem rewriteExprFlat_wfCheck {rs : List Ty}
       exact band_intro (checkArgs_sgpResolveArgs hV hwf1)
         (rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf2)
     | callTable _ bs _ _ k =>
+      have ⟨hwf12, hwf3⟩ := band_true hwf
+      have ⟨hwf1, hwf2⟩ := band_true hwf12
+      exact band_intro
+        (band_intro (checkArg_sgpResolveArg hV hwf1) (checkArgs_sgpResolveArgs hV hwf2))
+        (rewriteExprFlat_wfCheck pk k (hV.pushTup_fresh bs) (hL.push_Vout bs) hval hwf3)
+    | callInd _ bs _ k =>
       have ⟨hwf12, hwf3⟩ := band_true hwf
       have ⟨hwf1, hwf2⟩ := band_true hwf12
       exact band_intro
@@ -845,10 +853,12 @@ private theorem callsOkTF_rewriteExprFlat {a : List SigEntry} {e : List Sym} {rs
     cases tf with
     | let_ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | roAddr _ k => exact callsOkTF_rewriteExprFlat pk k hL hwf hc
+    | fnAddr _ k => exact callsOkTF_rewriteExprFlat pk k hL hwf hc
     | load _ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | store _ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | call _ _ _ k => exact ⟨hc.1, callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc.2⟩
     | callTable _ _ _ _ k => exact ⟨hc.1, callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc.2⟩
+    | callInd _ _ _ k => exact callsOkTF_rewriteExprFlat pk k hL (band_true hwf).2 hc
     | _ => exact trivial
   | node2 pt pe =>
     cases tf with
@@ -1361,6 +1371,7 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
         rewriteExprFlat_wp Γ₀ Q X pk k (hV.pushTup_fresh xs) (hL.push_Vout hV.2.2.2.1 xs)
           hval hwf2 m hxs) h
     | roAddr _ _ => exact False.elim h
+    | fnAddr _ _ => exact False.elim h
     | load t _ k =>
       have ⟨hwf1, hwf2⟩ := band_true hwf
       obtain ⟨a', hda⟩ := denoteArg_eq_of_checkArg_isSome hV.2.1 hwf1
@@ -1412,6 +1423,10 @@ private theorem rewriteExprFlat_wp (Γ₀ : Env) {rs : List Ty} (Q : Post rs) (X
       exact ⟨f, hf, P, E, hG, fun r m' hr =>
         rewriteExprFlat_wp Γ₀ Q X pk k (hV.pushTup_fresh r) (hL.push_Vout hV.2.2.2.1 r)
           hval hwf3 m' (hP r m' hr), hE⟩
+    | callInd fn _ args _ =>
+      dsimp only [denote] at h
+      cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+        simp only [hf, ha] at h <;> exact False.elim h
     | _ => exact False.elim (Bool.false_ne_true hval)
   | node2 pt pe =>
     cases tf with

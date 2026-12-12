@@ -192,8 +192,9 @@ if [ "$WFAIL" -eq 1 ]; then
   WFAIL_ARGS=(--wfail)
 fi
 
+UNIT="leanqbe-build-$$-$(date +%s).scope"
 cgroup_cmd=()
-build_cgroup_cmd cgroup_cmd "$MEM" "" leanqbe-builds.slice -- \
+build_cgroup_cmd cgroup_cmd "$MEM" "$UNIT" leanqbe-builds.slice -- \
   env \
   LAKE_ARTIFACT_CACHE=true \
   LAKE_RESTORE_ARTIFACTS=true \
@@ -244,5 +245,16 @@ fi
 
 leanqbe_configure_build_slice leanqbe-builds.slice
 leanqbe_maybe_singleflight "$ROOT" "$JOBS" "$MEM" "$TIMEOUT" "$WFAIL" -- "${TARGETS[@]}"
+
+if [ "${cgroup_cmd[0]}" = "systemd-run" ]; then
+  _LEANQBE_SCOPE_UNIT="$UNIT"
+  leanqbe_register_traps
+  rc=0
+  "${cmd[@]}" &
+  _LEANQBE_BUILD_PID=$!
+  wait "$_LEANQBE_BUILD_PID" || rc=$?
+  _LEANQBE_BUILD_PID=""
+  exit "$rc"
+fi
 
 exec "${cmd[@]}"

@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Build.Oracle.Heap
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 
@@ -28,28 +27,28 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
 
 @[expose] def hint_kissat_bubble_up : x64Isa.Hints := _decH #[
   "N3001021314152606170208392A091B0B370702320649163000000044D48151B316441107D48151B3F5UA7",
-  "01674111020010cWcuydWckXcr10XWWWWWWWWWW00mXXWWmmqWW80ZWYiaZeYYWYW00X//+/zz/+++d//F0000",
+  "01674111020010cWcuydWckXcr10XWWWWWWWWWW00mXXWWmmqWW80YWYeaZeYYWYW00X//+/zz/+++d//F0000",
   "4234000"]
 @[expose] def ext_kissat_bubble_up : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_bubble_down : x64Isa.Hints := _decH #[
   "X6300C021B1D152E140E020839260F06026707022103082F0F082C0806070132272A0E0F06021640000000",
   "45DD8G5C5GBB1A5C1008DD8G5GBBF570K4UH4EF6A84402AX5ADD8G5GBBF570K4X2EUH3671A8323U2305123",
-  "11XL22110uWXpWZWucZWckWsr10eYWWWWWWWW00YWWeWaXWmYWmqWW80iWWvWXWeYXWYYWYW00d//v//iltz+/",
+  "11XL22110uWXpWZWucZWckWsr10eYWWWWWWWW00YWWeWaXWmYWmqWW80eWWnWXWeYXWYYWYW00d//v//iltz+/",
   "v++d//F0002623406700"]
 @[expose] def ext_kissat_bubble_down : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_push_heap : x64Isa.Hints := _decH #[
   "X12117021C1B39160207060620020304151606070208392A091B0B3707023206491640000000300000044T",
   "46151S316441107T46151S3V5XCAQ01674111020010cWcuydWckWgWiWpr20XWWWWWWWWWWWWWW00mXXWWmmq",
-  "WaWYaW80ZWYiaZeYYWWWcWWW00///+/zz/+++d/t/xt/F00004234000"]
+  "WaWYaW80YWYeaZeYYWWWaWWW00///+/zz/+++d/t/xt/F00004234000"]
 @[expose] def ext_kissat_push_heap : List (SigEntry × Nat) := []
 
 @[expose] def hint_kissat_pop_heap : x64Isa.Hints := _decH #[
   "H20160I081713040B2C0408290C0824020440014001000000002760F44FJCE3C7GB07A001260F40220000X",
   "mWiZXe50YaXWWW00XYWmWYG0mWaXWW00Zz/zx+//uV000022300"]
 @[expose] def ext_kissat_pop_heap : List (SigEntry × Nat) :=
-  Oracle.Heap.sigs_kissat_pop_heap.zip [72]
+  [(("kissat_bubble_down", [i64, i32], []), 72)]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_bubble_up, hint_kissat_bubble_down,
     hint_kissat_push_heap, hint_kissat_pop_heap]

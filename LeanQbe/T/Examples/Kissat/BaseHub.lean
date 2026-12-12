@@ -93,10 +93,6 @@ public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS70
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS71
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS72
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS73
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS74
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS75
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS76
-public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS77
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Decide
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Deduce
 public import LeanQbe.T.Examples.Kissat.Build.Inl.Definition

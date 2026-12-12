@@ -22,6 +22,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes.Proofs.Prog
 
@@ -33,6 +34,71 @@ open LeanQbe.T.ProofUtil
 open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes
+
+private theorem ratSubRupAux_succ (fuel mv cap : Nat)
+    (table : List (Option (List (BitVec 64)))) (vals : List (BitVec 64))
+    (trailLen : Nat) (bs : List UInt8) :
+    ratSubRupAux (fuel + 1) mv cap table vals trailLen bs =
+      match readLeb128Pure bs with
+      | none => none
+      | some (0, _) => none
+      | some (u, bs') =>
+        if u % 2 != 0 then none
+        else if u / 2 < cap then
+          match table[u / 2]? with
+          | some (some alits) =>
+            match rupInnerPure mv alits 0 vals trailLen with
+            | none => none
+            | some (unit, vals', trailLen') =>
+              if unit != 0 then ratSubRupAux fuel mv cap table vals' trailLen' bs'
+              else some bs'
+          | _ => none
+        else none := rfl
+
+private theorem ratLoopAux_succ (fuel mv cap : Nat) (pivot : BitVec 64)
+    (table : List (Option (List (BitVec 64)))) (baseVals : List (BitVec 64))
+    (btl : Nat) (bsStart bs : List UInt8) :
+    ratLoopAux (fuel + 1) mv cap pivot table baseVals btl bsStart bs =
+      match readLeb128Pure bs with
+      | none => none
+      | some (0, bs') =>
+        if ratExhaustivePure cap (-pivot) table bsStart then some bs' else none
+      | some (u, bs') =>
+        if u % 2 == 0 then
+          if u / 2 < cap then
+            match table[u / 2]? with
+            | some (some _) => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs'
+            | _ => none
+          else none
+        else if u / 2 < cap then
+          match table[u / 2]? with
+          | some (some dlits) =>
+            match ratExtendPure mv (-pivot) dlits baseVals btl with
+            | .fail => none
+            | .taut => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs'
+            | .ok extVals extLen =>
+              match ratSubRupAux (bs'.length + 1) mv cap table extVals extLen bs' with
+              | none => none
+              | some bs'' => ratLoopAux fuel mv cap pivot table baseVals btl bsStart bs''
+          | _ => none
+        else none := rfl
+
+private theorem ratExtendPure_nil (mv : Nat) (negPivot : BitVec 64)
+    (vals : List (BitVec 64)) (trailLen : Nat) :
+    ratExtendPure mv negPivot [] vals trailLen = .ok vals trailLen := rfl
+
+private theorem ratExtendPure_cons (mv : Nat) (negPivot lit : BitVec 64)
+    (lits vals : List (BitVec 64)) (trailLen : Nat) :
+    ratExtendPure mv negPivot (lit :: lits) vals trailLen =
+      if lit == negPivot then ratExtendPure mv negPivot lits vals trailLen
+      else
+        let idx := (bvAbs lit).toNat
+        let val := evalAssignedLit (vals.getD idx 0) lit
+        if val.slt 0 then ratExtendPure mv negPivot lits vals trailLen
+        else if (0 : BitVec 64).slt val then .taut
+        else if trailLen == mv + 1 then .fail
+        else ratExtendPure mv negPivot lits (vals.set idx (bvSignByte (-lit))) (trailLen + 1) :=
+  rfl
 
 private structure RatLoopSt where
   idx : Nat
@@ -104,35 +170,35 @@ private theorem subRupStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                 %hact:b = cnel %hals, 0
                 jnz %hact, { ⟨kHint hals hp2⟩ }, { ⟨.jump Jfail ()⟩ }
               }, { ⟨.jump Jfail ()⟩ } } } }) m' := by
-  have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
   refine readLeb128_spec hprf_fit hidx rfl rfl (pstate_wsRupRest_prf hm')
     hfail_leb (fun u bs' hleb hu hlt hbs' _ => ?_)
-  have hidx'_le : prfBytes.length - bs'.length ≤ prfBytes.length := by omega
+  have hu64 : u < 2 ^ 64 := Nat.lt_trans hu (by decide : 2 ^ 28 < 2 ^ 64)
+  have hidx'_le : prfBytes.length - bs'.length ≤ prfBytes.length := Nat.sub_le _ _
   wp_unfold
-  refine bv_eq_zero_branch (by omega : u < 2 ^ 64)
+  refine bv_eq_zero_branch hu64
     (fun hu0 => by subst hu0; exact hfail_zero bs' hleb) (fun hu_ne0 => ?_)
-  obtain ⟨u_pred, hu_succ⟩ : ∃ k, u = k + 1 := ⟨u - 1, by omega⟩; subst hu_succ
-  refine bv_odd_branch (u := u_pred + 1) (by omega : u_pred + 1 < 2 ^ 64)
-    (fun hodd => hfail_bad u_pred bs' hleb (Or.inl hodd)) (fun _ => ?_)
-  rw [bv_shr_one (by omega : u_pred + 1 < 2 ^ 64)]
-  refine ult_branch (by omega : (u_pred + 1) / 2 < 2 ^ 64) hcap64
+  rcases Nat.exists_eq_succ_of_ne_zero hu_ne0 with ⟨u_pred, rfl⟩
+  have haid64 : (u_pred + 1) / 2 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hu64
+  refine bv_odd_branch (u := u_pred + 1) hu64
+    (fun hodd => hfail_bad u_pred bs' hleb (Or.inl hodd)) (fun heven => ?_)
+  rw [bv_shr_one hu64]
+  refine ult_branch haid64 hcap64
     (fun haid_lt => ?_)
     (fun hge => hfail_bad u_pred bs' hleb (Or.inr (Or.inl hge)))
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : (u_pred + 1) / 2 < 2 ^ 64)]
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haid64]
   obtain ⟨hplen, htlen, hrel⟩ := htbl
   have hspec_a := hrel ((u_pred + 1) / 2) haid_lt
   have hget : table[(u_pred + 1) / 2]? = some (table[(u_pred + 1) / 2]'(htlen ▸ haid_lt)) :=
     List.getElem?_eq_getElem (htlen ▸ haid_lt)
-  have hld_cb := load_cb_wsRupRest (hplen ▸ haid_lt) hm'
-  refine ⟨_, hld_cb, ?_⟩
+  refine ⟨_, load_cb_wsRupRest (hplen ▸ haid_lt) hm', ?_⟩
   cases ht_a : table[(u_pred + 1) / 2]'(htlen ▸ haid_lt) with
   | none =>
     rw [ht_a] at hspec_a hget
     exact ⟨fun h => absurd hspec_a h, fun _ => hfail_bad u_pred bs' hleb (Or.inr (Or.inr hget))⟩
   | some alits =>
     rw [ht_a] at hspec_a hget; obtain ⟨hne, hvalid_a, R_a, hpu_a⟩ := hspec_a
-    exact ⟨fun _ => hhint u_pred bs' alits R_a hleb hlt hbs' hidx'_le (by grind) haid_lt
-      hget hvalid_a _ hpu_a, fun h => absurd h hne⟩
+    exact ⟨fun _ => hhint u_pred bs' alits R_a hleb hlt hbs' hidx'_le
+      (bne_eq_false_iff_eq.mp heven) haid_lt hget hvalid_a _ hpu_a, fun h => absurd h hne⟩
 
 private theorem ratLoopStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {Jfail : Cont []} {c : WorkCfg} {prf_ptr pcur cur0 te : BitVec 64} {poolRem idx : Nat}
@@ -204,36 +270,29 @@ private theorem ratLoopStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
                 %ract:b = cnel %dls, 0
                 jnz %ract, { ⟨kOdd dls p2⟩ }, { ⟨.jump Jfail ()⟩ }
               }, { ⟨.jump Jfail ()⟩ } } } }) m' := by
-  have hfa := c.fit_active; unfold WorkCfg.activeBytes at hfa
   refine readLeb128_spec hprf_fit hidx rfl rfl (pstate_wsRupRest_prf hm')
     hfail_leb (fun u bs' hleb hu hlt hbs' _ => ?_)
-  have hidx'_le : prfBytes.length - bs'.length ≤ prfBytes.length := by omega
+  have hu64 : u < 2 ^ 64 := Nat.lt_trans hu (by decide : 2 ^ 28 < 2 ^ 64)
+  have hidx'_le : prfBytes.length - bs'.length ≤ prfBytes.length := Nat.sub_le _ _
   wp_unfold
-  refine bv_eq_zero_branch (by omega : u < 2 ^ 64)
+  refine bv_eq_zero_branch hu64
     (fun hu0 => by subst hu0; exact hzero bs' hleb hbs' hidx'_le) (fun hu_ne0 => ?_)
-  obtain ⟨u_pred, hu_succ⟩ : ∃ k, u = k + 1 := ⟨u - 1, by omega⟩; subst hu_succ
+  rcases Nat.exists_eq_succ_of_ne_zero hu_ne0 with ⟨u_pred, rfl⟩
+  have haid64 : (u_pred + 1) / 2 < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hu64
   have heven_iff : (BitVec.ofNat 64 (u_pred + 1) &&& (1 : BitVec 64)) = 0 ↔
       (u_pred + 1) % 2 = 0 := by
-    have hmod : (BitVec.ofNat 64 (u_pred + 1) &&& (1 : BitVec 64)).toNat =
-        (u_pred + 1) % 2 := by
-      simp only [BitVec.toNat_and, BitVec.toNat_ofNat,
-        show (1 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod,
-        Nat.mod_eq_of_lt (by omega : u_pred + 1 < 2 ^ 64)]
-    constructor
-    · intro h; have h0 := congrArg BitVec.toNat h; rw [hmod] at h0; exact h0
-    · intro h; apply BitVec.eq_of_toNat_eq; rw [hmod]; exact h
+    rw [bv_and_one hu64, bv_eq_zero_iff (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
   refine ⟨fun heqv => ?_, fun hnev => ?_⟩
   · have heven : (u_pred + 1) % 2 = 0 := heven_iff.mp heqv
-    rw [bv_shr_one (by omega : u_pred + 1 < 2 ^ 64)]
-    refine ult_branch (by omega : (u_pred + 1) / 2 < 2 ^ 64) hcap64
+    rw [bv_shr_one hu64]
+    refine ult_branch haid64 hcap64
       (fun haid_lt => ?_) (fun hge => hfail_even u_pred bs' hleb heven (Or.inl hge))
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : (u_pred + 1) / 2 < 2 ^ 64)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haid64]
     obtain ⟨hplen, htlen, hrel⟩ := htbl
     have hspec_a := hrel ((u_pred + 1) / 2) haid_lt
     have hget : table[(u_pred + 1) / 2]? = some (table[(u_pred + 1) / 2]'(htlen ▸ haid_lt)) :=
       List.getElem?_eq_getElem (htlen ▸ haid_lt)
-    have hld_cb := load_cb_wsRupRest (hplen ▸ haid_lt) hm'
-    refine ⟨_, hld_cb, ?_⟩
+    refine ⟨_, load_cb_wsRupRest (hplen ▸ haid_lt) hm', ?_⟩
     cases ht_a : table[(u_pred + 1) / 2]'(htlen ▸ haid_lt) with
     | none =>
       rw [ht_a] at hspec_a hget
@@ -243,19 +302,17 @@ private theorem ratLoopStep {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       rw [ht_a] at hspec_a hget
       exact ⟨fun _ => heven_ok u_pred bs' alits hleb hlt hbs' hidx'_le heven haid_lt hget,
         fun h => absurd h hspec_a.1⟩
-  · have hodd : (u_pred + 1) % 2 = 1 := by
-      have hne0 : (u_pred + 1) % 2 ≠ 0 := fun h => hnev (heven_iff.mpr h)
-      omega
-    rw [bv_shr_one (by omega : u_pred + 1 < 2 ^ 64)]
-    refine ult_branch (by omega : (u_pred + 1) / 2 < 2 ^ 64) hcap64
+  · have hodd : (u_pred + 1) % 2 = 1 :=
+      (Nat.mod_two_eq_zero_or_one (u_pred + 1)).resolve_left fun h => hnev (heven_iff.mpr h)
+    rw [bv_shr_one hu64]
+    refine ult_branch haid64 hcap64
       (fun hrid_lt => ?_) (fun hge => hfail_odd u_pred bs' hleb hodd (Or.inl hge))
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : (u_pred + 1) / 2 < 2 ^ 64)]
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt haid64]
     obtain ⟨hplen, htlen, hrel⟩ := htbl
     have hspec_d := hrel ((u_pred + 1) / 2) hrid_lt
     have hget : table[(u_pred + 1) / 2]? = some (table[(u_pred + 1) / 2]'(htlen ▸ hrid_lt)) :=
       List.getElem?_eq_getElem (htlen ▸ hrid_lt)
-    have hld_cb := load_cb_wsRupRest (hplen ▸ hrid_lt) hm'
-    refine ⟨_, hld_cb, ?_⟩
+    refine ⟨_, load_cb_wsRupRest (hplen ▸ hrid_lt) hm', ?_⟩
     cases ht_d : table[(u_pred + 1) / 2]'(htlen ▸ hrid_lt) with
     | none =>
       rw [ht_d] at hspec_d hget
@@ -291,7 +348,7 @@ public theorem lb_rat_check_wp (Γ : Env)
     have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
     have htb : c.tRaw ≤ c.tBytes := by unfold WorkCfg.tBytes; omega
     unfold WorkCfg.activeBytes WorkCfg.tRaw at *; omega
-  have hmv_lt := c.hmv; unfold dimacsBound at hmv_lt
+  have ht64 : 4 * (c.mv + 1) < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_left _ _) htfit
   have hteb : te_base = c.tb + BitVec.ofNat 64 (4 * baseTrail.length) := (pstate_sep.mp hm_ps).1
   have hbase_cov : TrailCoversAssign c.mv baseAssign baseTrail := (pstate_sep.mp hm_ps).2.1
   wp_unfold
@@ -331,9 +388,9 @@ public theorem lb_rat_check_wp (Γ : Env)
       dsimp only [Blocks.get_here] at *
       rw [show (0 : BitVec 64) - pivot = -pivot by simp]
       refine ratLoopStep hprf_fit hcap64 htbl hidx hm'
-        (fun hnone => goFail (by rw [ratLoopAux.eq_2, hnone] at hpure; exact hpure) hm')
+        (fun hnone => goFail (by rw [ratLoopAux_succ, hnone] at hpure; exact hpure) hm')
         (fun bs' hleb hbs' hidx'_le => by
-          rw [ratLoopAux.eq_2, hleb] at hpure; dsimp only at hpure
+          rw [ratLoopAux_succ, hleb] at hpure
           have hnp_nz : (-pivot) ≠ 0 := (isValidLit_neg hpiv_v).2.1
           obtain ⟨R_exh, hm_ex, hback⟩ := pstate_wsRupRest_to_exh hm'
           refine wp_call_ret1 _ _
@@ -351,9 +408,8 @@ public theorem lb_rat_check_wp (Γ : Env)
             cases ratExhaustivePure c.cap (-pivot) table (prfBytes.drop idx_rs) <;> decide
           wp_unfold
           refine ⟨fun hnz => ?_, fun hz => ?_⟩
-          · have hexh := hex_nz_iff.mp hnz
-            simp only [hexh, ↓reduceIte] at hpure
-            refine backtrack_spec (by omega) (hback _ hm_ex) (fun m_bt hm_bt => ?_)
+          · simp only [hex_nz_iff.mp hnz, ↓reduceIte] at hpure
+            refine backtrack_spec ht64 (hback _ hm_ex) (fun m_bt hm_bt => ?_)
             have hstore := store_ws_cur
               (cur' := prf_ptr + BitVec.ofNat 64 (prfBytes.length - bs'.length))
               (backtrack_wsRupRest_to_ws hsum htbl hpu hm_bt)
@@ -369,30 +425,28 @@ public theorem lb_rat_check_wp (Γ : Env)
             simp only [hexh_f, Bool.false_eq_true, ↓reduceIte] at hpure
             exact goFail hpure hm')
         (fun u_pred bs' hleb heven hbad => by
-          rw [ratLoopAux.eq_2, hleb] at hpure; dsimp only at hpure
-          have hev_b : ((u_pred + 1) % 2 == 0) = true := beq_iff_eq.mpr heven
-          simp only [hev_b, ↓reduceIte] at hpure
+          rw [ratLoopAux_succ, hleb] at hpure
+          simp only [beq_iff_eq.mpr heven, ↓reduceIte] at hpure
           rcases hbad with hge | hnone
-          · exact goFail (by simp [hge] at hpure; exact hpure) hm'
-          · exact goFail (by simp [hnone] at hpure; exact hpure) hm')
+          · exact goFail (by simp only [hge, ↓reduceIte] at hpure; exact hpure) hm'
+          · exact goFail (by simp only [hnone, ite_self] at hpure; exact hpure) hm')
         (fun u_pred bs' alits hleb hlt hbs' hidx'_le heven haid hget => by
-          rw [ratLoopAux.eq_2, hleb] at hpure; dsimp only at hpure
-          have hev_b : ((u_pred + 1) % 2 == 0) = true := beq_iff_eq.mpr heven
-          simp only [hev_b, ↓reduceIte, haid, hget] at hpure
+          rw [ratLoopAux_succ, hleb] at hpure
+          simp only [beq_iff_eq.mpr heven, ↓reduceIte, haid, hget] at hpure
           exact ih ⟨prfBytes.length - bs'.length, fuel'⟩ m' (by dsimp; omega)
             ⟨tf, by dsimp; rw [← hbs']; omega, hidx'_le, by rwa [← hbs'], hm'⟩)
         (fun u_pred bs' hleb hodd hbad => by
-          rw [ratLoopAux.eq_2, hleb] at hpure; dsimp only at hpure
+          rw [ratLoopAux_succ, hleb] at hpure
           have hev_b : ((u_pred + 1) % 2 == 0) = false :=
-            beq_false_of_ne (by omega : (u_pred + 1) % 2 ≠ 0)
+            beq_false_of_ne (by rw [hodd]; decide)
           simp only [hev_b, Bool.false_eq_true, ↓reduceIte] at hpure
           rcases hbad with hge | hnone
-          · exact goFail (by simp [hge] at hpure; exact hpure) hm'
-          · exact goFail (by simp [hnone] at hpure; exact hpure) hm')
+          · exact goFail (by simp only [hge, ↓reduceIte] at hpure; exact hpure) hm'
+          · exact goFail (by simp only [hnone, ite_self] at hpure; exact hpure) hm')
         (fun u_pred bs' dlits R_d hleb hlt hbs' hidx'_le hodd hrid hget hval_d dls hpu_d => by
-          rw [ratLoopAux.eq_2, hleb] at hpure; dsimp only at hpure
+          rw [ratLoopAux_succ, hleb] at hpure
           have hev_b : ((u_pred + 1) % 2 == 0) = false :=
-            beq_false_of_ne (by omega : (u_pred + 1) % 2 ≠ 0)
+            beq_false_of_ne (by rw [hodd]; decide)
           simp only [hev_b, Bool.false_eq_true, ↓reduceIte, hrid, hget] at hpure
           let idx1 := prfBytes.length - bs'.length
           refine wp_while_state (fun st : RatSubSt =>
@@ -436,16 +490,14 @@ public theorem lb_rat_check_wp (Γ : Env)
                     (fun hlt => ?_) (fun heq => ?_)
                   · have hlit := hval_d dlits[i] (List.getElem_mem hlt)
                     rw [sext32 _ hlit.1, List.drop_eq_getElem_cons hlt] at *
-                    rw [ratExtendPure] at hext_pure
+                    rw [ratExtendPure_cons] at hext_pure
                     dsimp only at hext_pure
                     refine ⟨fun hnp => ?_, fun hnne => ?_⟩
-                    · have heq_np : dlits[i] = -pivot := hnp
-                      simp only [heq_np, beq_self_eq_true, ↓reduceIte] at hext_pure
+                    · simp only [hnp, beq_self_eq_true, ↓reduceIte] at hext_pure
                       simpa only [ptr4] using
                         ihr ⟨i + 1, te_r, assign_r, extTrail_r, tf_r⟩ m_r (by dsimp; omega)
                           ⟨hlt, hclean_r, hm_r, hext_pure⟩
-                    · have hne_np : (dlits[i] == -pivot) = false := beq_false_of_ne hnne
-                      simp only [hne_np, Bool.false_eq_true, ↓reduceIte,
+                    · simp only [beq_false_of_ne hnne, Bool.false_eq_true, ↓reduceIte,
                         assignBytes_getD assign_r hlit] at hext_pure
                       refine assignedLit_pstate hlit hm_r ?_; wp_unfold
                       refine ⟨fun hneg => ?_, fun hnneg => ?_⟩
@@ -455,8 +507,8 @@ public theorem lb_rat_check_wp (Γ : Env)
                             ⟨hlt, hclean_r, hm_r, hext_pure⟩
                       · refine ⟨fun hpos => ?_, fun hnpos => ?_⟩
                         · simp only [hnneg, hpos, Bool.false_eq_true, ↓reduceIte] at hext_pure
-                          rw [hext_pure] at hpure; dsimp only at hpure
-                          refine partialBacktrack_spec (by omega) hteb hbase_cov hclean_r hm_r
+                          rw [hext_pure] at hpure
+                          refine partialBacktrack_spec ht64 hteb hbase_cov hclean_r hm_r
                             (fun m_bt hm_bt => ?_)
                           rw [← sep_assoc (q := R_d), ← hpu_d] at hm_bt
                           exact ih ⟨idx1, fuel'⟩ m_bt (by dsimp; omega)
@@ -472,7 +524,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                             (fun m_r' tf_r' hne_len hm_r' => ?_)
                           · simp only [hnneg, hnpos, beq_iff_eq.mpr hfull, Bool.false_eq_true,
                               ↓reduceIte] at hext_pure
-                            rw [hext_pure] at hpure; dsimp only at hpure
+                            rw [hext_pure] at hpure
                             rw [← sep_assoc (q := R_d), ← hpu_d] at hm_r
                             exact goFail hpure hm_r
                           · simp only [hnneg, hnpos, beq_eq_false_iff_ne.mpr hne_len,
@@ -490,8 +542,8 @@ public theorem lb_rat_check_wp (Γ : Env)
                                 (by dsimp; omega) ⟨hlt, hclean_r',
                                   by simpa [List.append_assoc] using hm_r',
                                   by simpa [List.length_append, Nat.add_assoc] using hext_pure⟩
-                  · subst heq; rw [List.drop_length, ratExtendPure] at hext_pure
-                    rw [hext_pure] at hpure; dsimp only at hpure
+                  · subst heq; rw [List.drop_length, ratExtendPure_nil] at hext_pure
+                    rw [hext_pure] at hpure
                     rw [← sep_assoc (q := R_d), ← hpu_d] at hm_r
                     refine hJsub ⟨idx1, te_r, assign_r, extTrail_r, tf_r, bs'.length + 1⟩ m_r ?_
                     have hpure_fin :
@@ -514,20 +566,27 @@ public theorem lb_rat_check_wp (Γ : Env)
               dsimp only [Blocks.get_here] at *
               refine subRupStep hprf_fit hcap64 htbl hidx_w hm_w
                 (fun hnone => goFail (by
-                  rw [ratSubRupAux.eq_2, hnone] at hpure_w; exact hpure_w) hm_w)
+                  rw [ratSubRupAux_succ, hnone] at hpure_w; exact hpure_w) hm_w)
                 (fun bs'' hleb => goFail (by
-                  rw [ratSubRupAux.eq_2, hleb] at hpure_w; exact hpure_w) hm_w)
+                  rw [ratSubRupAux_succ, hleb] at hpure_w; exact hpure_w) hm_w)
                 (fun u_pred' bs'' hleb hbad => by
-                  rw [ratSubRupAux.eq_2, hleb] at hpure_w; dsimp only at hpure_w
+                  rw [ratSubRupAux_succ, hleb] at hpure_w
                   rcases hbad with hodd' | hge' | hnone'
-                  · exact goFail (by simp [hodd'] at hpure_w; exact hpure_w) hm_w
-                  · exact goFail (by simp [hge'] at hpure_w; exact hpure_w) hm_w
-                  · exact goFail (by simp [hnone'] at hpure_w; exact hpure_w) hm_w)
+                  · exact goFail (by simp only [hodd', ↓reduceIte] at hpure_w; exact hpure_w) hm_w
+                  · exact goFail (by
+                      by_cases ho : ((u_pred' + 1) % 2 != 0) = true <;>
+                        simp only [ho, hge', Bool.false_eq_true, ↓reduceIte] at hpure_w <;>
+                        exact hpure_w) hm_w
+                  · exact goFail (by
+                      by_cases ho : ((u_pred' + 1) % 2 != 0) = true <;>
+                        by_cases hc : (u_pred' + 1) / 2 < c.cap <;>
+                        simp only [ho, hc, hnone', Bool.false_eq_true, ↓reduceIte] at hpure_w <;>
+                        exact hpure_w) hm_w)
                 (fun u_pred' bs'' alits R_a hleb hlt' hbs'' hidx''_le heven' haid hsome
                     hval_a hals hpu_a => by
-                  rw [ratSubRupAux.eq_2, hleb] at hpure_w; dsimp only at hpure_w
-                  have heven_b : ((u_pred' + 1) % 2 != 0) = false := by simp [heven']
-                  simp only [heven_b, Bool.false_eq_true, ↓reduceIte, haid, hsome] at hpure_w
+                  rw [ratSubRupAux_succ, hleb] at hpure_w
+                  simp only [bne_eq_false_iff_eq.mpr heven', Bool.false_eq_true, ↓reduceIte,
+                    haid, hsome] at hpure_w
                   let sidx' := prfBytes.length - bs''.length
                   refine wp_join_state (fun st : SubIdoneSt => (st.unit, st.te, ()))
                     (fun st m_i => CleanExt c.mv baseAssign st.assign st.extTrail ∧
@@ -549,7 +608,7 @@ public theorem lb_rat_check_wp (Γ : Env)
                             by dsimp [sidx']; rw [← hbs'']; exact hpure_w, hm_i⟩
                       · simp only [bne_eq_false_iff_eq.mpr hntu, Bool.false_eq_true, ↓reduceIte]
                           at hpure_w
-                        refine partialBacktrack_spec (by omega) hteb hbase_cov hclean2 hm_i
+                        refine partialBacktrack_spec ht64 hteb hbase_cov hclean2 hm_i
                           (fun m_bt hm_bt => ?_)
                         exact ih ⟨sidx', fuel'⟩ m_bt (by dsimp; omega)
                           ⟨extTrail2 ++ tf2, by dsimp [sidx']; rw [← hbs'']; omega,

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -146,10 +147,29 @@ private partial def subobjClassTags (sym : SymbolTable) (qt : QualType)
   | .structTag p _ | .unionTag p _ | .named p _ =>
     let nm := manglePath p
     if sym.classes.contains nm then clsNamePair nm
-    else match sym.typedefs.get? nm with
-      | some target => subobjClassTags sym target (fuel - 1)
-      | none => clsNamePair nm
+    else
+      let direct := match sym.typedefs.get? nm with
+        | some target => subobjClassTags sym target (fuel - 1)
+        | none => []
+      let byShort := match p with
+        | [short] =>
+          sym.typedefs.toList.flatMap fun (k, tgt) =>
+            if shortClsName k == short then subobjClassTags sym tgt (fuel - 1) else []
+        | _ => []
+      if direct.isEmpty && byShort.isEmpty then clsNamePair nm
+      else dedupStr (clsNamePair nm ++ direct ++ byShort)
   | _ => []
+
+private def classFieldTysInHierarchy (sym : SymbolTable) (clsCanon : String) :
+    Std.HashMap String QualType :=
+  match sym.classes.get? clsCanon with
+  | none => {}
+  | some ci =>
+    (clsCanon :: ci.ancestors).foldl (fun acc anc =>
+      match sym.classes.get? anc with
+      | some aci =>
+        aci.fields.foldl (fun a f => if f.name == "__base" then a else a.insert f.name f.ty) acc
+      | none => acc) {}
 
 private def classSubobjTags (sym : SymbolTable) (cd : ClassDecl) (ci : ClassInfo) : List String :=
   let baseNames :=
@@ -161,13 +181,429 @@ private def classSubobjTags (sym : SymbolTable) (cd : ClassDecl) (ci : ClassInfo
     if fi.name == some "__base" then [] else subobjClassTags sym fi.ty
   baseTags ++ ciFieldTags ++ cdFieldTags
 
-private def scanParamDefaults (sym : SymbolTable) (locNms allFlds : Std.HashSet String)
-    (params : List ParamDecl) : Bool × List String :=
+private partial def collectLocalNamesStmt (acc : Std.HashSet String)
+    (s : CppStmt) : Std.HashSet String :=
+  let acc1 := match s with
+    | .decl _ nm _ | .autoDecl _ nm _ | .ctorDecl _ nm _
+    | .tryStmt _ nm _ | .rangeFor _ nm _ _ => acc.insert nm
+    | .structBindDecl _ _ vars _ =>
+      vars.foldl (fun a v => if v.isDiscard then a else a.insert v.name) acc
+    | .callStmt tgts _ _ _ =>
+      tgts.foldl (fun a t => match t with | .decl _ nm => a.insert nm | _ => a) acc
+    | _ => acc
+  AstMap.foldStmtChildren (fun a _ => a) (fun a _ => a) collectLocalNamesStmt acc1 s
+
+private def collectBodyLocalNames (params : List ParamDecl) (body : List CppStmt) :
+    Std.HashSet String :=
+  let pSet := params.foldl (fun a p => match p.name with | some nm => a.insert nm | none => a) {}
+  body.foldl collectLocalNamesStmt pSet
+
+private def allClassFieldNames (sym : SymbolTable) : Std.HashSet String :=
+  sym.classes.toList.foldl (fun acc (_, ci) =>
+    ci.fields.foldl (fun a f => if f.name == "__base" then a else a.insert f.name) acc) {}
+
+private partial def clsTagsOfQualPrep (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) : List String :=
+  if fuel == 0 then []
+  else match qt.stripRef.ty with
+    | .structTag p _ | .unionTag p _ | .named p _ =>
+      let full := manglePath p
+      let own := match p.getLast? with
+        | some last => if last == full then [full] else [full, last]
+        | none => if full.isEmpty then [] else [full]
+      if sym.classes.contains full then own
+      else
+        let direct := match sym.typedefs.get? full with
+          | some tgt => clsTagsOfQualPrep sym tgt (fuel - 1)
+          | none => []
+        let byShort := match p with
+          | [short] =>
+            let top := sym.typedefs.toList.flatMap fun (k, tgt) =>
+              if shortSymNamePrep k == short then clsTagsOfQualPrep sym tgt (fuel - 1) else []
+            let clsA := sym.classes.toList.flatMap fun (_, ci) =>
+              match ci.typeAliases.get? short with
+              | some tgt => clsTagsOfQualPrep sym tgt (fuel - 1)
+              | none => []
+            top ++ clsA
+          | _ =>
+            if p.length >= 2 then
+              let clsPath := p.dropLast
+              let alias := p.getLast!
+              sym.classes.toList.flatMap fun (cls, ci) =>
+                if keyMatchesPathPrep clsPath false cls then
+                  match ci.typeAliases.get? alias with
+                  | some tgt => clsTagsOfQualPrep sym tgt (fuel - 1)
+                  | none => []
+                else []
+            else []
+        dedupStr (own ++ direct ++ byShort)
+    | .array elem _ | .arrayExpr elem _ | .optional elem | .uniquePtr elem | .boringArray elem
+    | .inplaceVector elem _ | .inplaceVectorExpr elem _ =>
+      clsTagsOfQualPrep sym elem (fuel - 1)
+    | .expected ok err =>
+      dedupStr (clsTagsOfQualPrep sym ok (fuel - 1) ++ clsTagsOfQualPrep sym err (fuel - 1))
+    | .tuple ts =>
+      dedupStr (ts.flatMap fun t => clsTagsOfQualPrep sym t (fuel - 1))
+    | .anonAggregate _ flds =>
+      dedupStr (flds.flatMap fun f => clsTagsOfQualPrep sym f.ty (fuel - 1))
+    | _ => []
+
+private def isSimpleScalarQualPrep (sym : SymbolTable) (qt : QualType) : Bool :=
+  match unwrapCastTypedefPrep sym qt.stripRef with
+  | none => false
+  | some u =>
+    match u.ty with
+    | .void | .bool | .int _ _ | .f64 | .ptr _ | .fnPtr _ _ | .enumTag _ _ | .nullptrTy => true
+    | .named [nm] _ => sym.enums.contains nm
+    | _ => false
+
+private def retTyTempCtorDtorTags (sym : SymbolTable) (qt : QualType) : List String :=
+  if qt.isAnyRef || isSimpleScalarQualPrep sym qt then []
+  else
+    let tags := clsTagsOfQualPrep sym qt
+    if tags.isEmpty then ["#any_ctor", "#any_dtor"]
+    else tags.flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+
+private def sigParamRetCtorDtorTags (sym : SymbolTable) (params : List ParamDecl)
+    (retTy? : Option QualType) : List String :=
+  let pTags := params.flatMap fun p => retTyTempCtorDtorTags sym p.ty
+  let rTags := match retTy? with
+    | some rt => retTyTempCtorDtorTags sym rt
+    | none => []
+  dedupStr (pTags ++ rTags)
+
+private def callableRetTempTags (sym : SymbolTable) (calleeTy : QualType) : List String :=
+  if let some (_, rt, _) := lookupFnRefSig? sym calleeTy then
+    retTyTempCtorDtorTags sym rt
+  else if let some (rt, _) := isFnRefType? calleeTy.stripRef then
+    retTyTempCtorDtorTags sym rt
+  else match calleeTy.stripRef.ty with
+    | .fnPtr rt _ => retTyTempCtorDtorTags sym rt
+    | _ =>
+      match lookupClassOfQualPrep? sym calleeTy with
+      | some ci =>
+        match lookupMethodsInHierarchyPrep sym ci.canonName "__op_call" with
+        | some (_, _, mis) => mis.flatMap fun mi => retTyTempCtorDtorTags sym mi.retTy
+        | none => ["#any_ctor", "#any_dtor"]
+      | none => ["#any_ctor", "#any_dtor"]
+
+private def callRetTempTags (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (fn : List String) (isG : Bool) : List String :=
+  let stem := manglePath fn
+  if fn.length == 1 && fn.head!.startsWith fnRefCtorSentinelPfx then []
+  else if fn.length == 1 && fn.head!.startsWith fnRefCallSentinelPfx then
+    let cls := (fn.head!.drop fnRefCallSentinelPfx.length).toString
+    match lookupFnRefSig? sym (QualType.plain (.structTag [cls] false)) with
+    | some (_, rt, _) => retTyTempCtorDtorTags sym rt
+    | none => ["#any_ctor", "#any_dtor"]
+  else if isKnownPureRuntimeExtern stem then []
+  else
+    let locTags? : Option (List String) := match fn with
+      | [nm] => (localTys.get? nm).map (callableRetTempTags sym)
+      | _ => none
+    let fnCands : List FnInfo :=
+      let direct := match sym.fnByMangled.get? stem with | some fi => [fi] | none => []
+      let ovs := sym.fnOverloads.getD stem []
+      let byRaw := match fn.getLast? with
+        | some raw => if isG then [] else sym.fnOverloads.getD raw []
+        | none => []
+      let byPath := sym.fnByMangled.toList.filterMap fun (k, fi) =>
+        if keyMatchesPathPrep fn isG k then some fi else none
+      direct ++ ovs ++ byRaw ++ byPath
+    let clsMatches :=
+      sym.classes.toList.any (fun (k, _) => keyMatchesPathPrep fn isG k) ||
+      sym.typedefs.toList.any (fun (k, _) => keyMatchesPathPrep fn isG k)
+    let ctorTags :=
+      if clsMatches then
+        (clsTagsOfQualPrep sym (QualType.plain (.named fn isG))).flatMap fun c =>
+          [s!"#ctor:{c}", s!"#dtor:{c}"]
+      else []
+    let fnTags := fnCands.flatMap fun fi => retTyTempCtorDtorTags sym fi.retTy
+    let isBuiltin := match fn.getLast? with
+      | some raw => (c0BuiltinRetTy? raw).isSome
+      | none => false
+    match locTags? with
+    | some lt => dedupStr (lt ++ fnTags ++ ctorTags)
+    | none =>
+      if !fnCands.isEmpty || clsMatches || isBuiltin then dedupStr (fnTags ++ ctorTags)
+      else ["#any_ctor", "#any_dtor"]
+
+private def methodRetTempTags (sym : SymbolTable) (localTys : Std.HashMap String QualType)
+    (recv : CppExpr) (isArr : Bool) (meth : String) : List String :=
+  let known? := (inferSimpleExprTy? sym localTys recv).bind fun ot =>
+    let r? := if isArr then
+        match unwrapCastTypedefPrep sym ot.stripRef with
+        | some u => match u.ty with | .ptr inn | .uniquePtr inn => some inn | _ => none
+        | none => none
+      else some ot.stripRef
+    r?.bind (lookupClassOfQualPrep? sym)
+  match known? with
+  | some ci =>
+    let mTags := match lookupMethodsInHierarchyPrep sym ci.canonName meth with
+      | some (_, _, mis) => mis.flatMap fun mi => retTyTempCtorDtorTags sym mi.retTy
+      | none => []
+    let fTags := match lookupFieldTyInClass? sym ci meth with
+      | some fty => callableRetTempTags sym fty
+      | none => []
+    let comb := dedupStr (mTags ++ fTags)
+    if comb.isEmpty && (lookupMethodsInHierarchyPrep sym ci.canonName meth).isNone &&
+        (lookupFieldTyInClass? sym ci meth).isNone then
+      ["#any_ctor", "#any_dtor"]
+    else comb
+  | none =>
+    let allMis := sym.classes.toList.flatMap fun (_, ci) => ci.methods.getD meth []
+    if allMis.isEmpty then ["#any_ctor", "#any_dtor"]
+    else dedupStr (allMis.flatMap fun mi => retTyTempCtorDtorTags sym mi.retTy)
+
+private def unaryOpTag? : UnaryOp → List String
+  | .neg => ["#op:op_neg"]
+  | .bitnot => ["#op:op_bitnot"]
+  | .lognot => ["#op:op_lognot", "#op:op_bool"]
+  | .deref => ["#op:op_deref"]
+  | _ => []
+
+private def binOpTag? : BinOp → List String
+  | .add => ["#op:op_add"] | .sub => ["#op:op_sub"] | .mul => ["#op:op_mul"]
+  | .div => ["#op:op_div"] | .mod => ["#op:op_mod"]
+  | .bitand => ["#op:op_bitand"] | .bitor => ["#op:op_bitor"] | .bitxor => ["#op:op_bitxor"]
+  | .shl => ["#op:op_shl"] | .shr => ["#op:op_shr"]
+  | .eq => ["#op:op_eq"] | .ne => ["#op:op_ne"] | .lt => ["#op:op_lt"]
+  | .le => ["#op:op_le"] | .gt => ["#op:op_gt"] | .ge => ["#op:op_ge"]
+  | .logand | .logor => ["#op:op_bool"]
+
+private partial def collectDirectCallStemsExpr (sym : SymbolTable)
+    (localTys : Std.HashMap String QualType) (locNms allFlds : Std.HashSet String)
+    (e : CppExpr) : List String :=
+  let own : List String := match e with
+    | .unary op _ => unaryOpTag? op
+    | .binary op _ _ => binOpTag? op
+    | .ternary _ _ _ => ["#op:op_bool"]
+    | .cast ty _ | .staticCast ty _ => if ty.ty == .bool then ["#op:op_bool"] else []
+    | .index _ _ => ["#op:op_index"]
+    | .arrow _ _ => ["#op:op_arrow"]
+    | .callExpr callee _ =>
+      let retToks := match inferSimpleExprTy? sym localTys callee with
+        | some cty => callableRetTempTags sym cty
+        | none => ["#any_ctor", "#any_dtor"]
+      ["#op:op_call", "#indirect"] ++ retToks
+    | .call fn isG _ =>
+      let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
+      let indTok := match fn with
+        | [nm] => if locNms.contains nm then ["#op:op_call", "#indirect"] else []
+        | _ => []
+      let dtorTok :=
+        if fn.length >= 2 && fn.getLast? == some "destroy" then
+          (clsTagsOfQualPrep sym (QualType.plain (.named fn.dropLast false))).map fun c =>
+            s!"#dtor:{c}"
+        else []
+      let retTok := callRetTempTags sym localTys fn isG
+      [manglePath fn] ++ rawTok ++ indTok ++ dtorTok ++ retTok
+    | .stdCall fn tyArgs args =>
+      if fn == "cpp0::destroy" then
+        let tyTags := tyArgs.flatMap (clsTagsOfQualPrep sym)
+        let argTags := match args.head?.bind (inferSimpleExprTy? sym localTys) with
+          | some pt =>
+            match unwrapCastTypedefPrep sym pt.stripRef with
+            | some upt =>
+              match upt.ty with
+              | .ptr inn | .uniquePtr inn => clsTagsOfQualPrep sym inn
+              | _ => clsTagsOfQualPrep sym pt
+            | none => []
+          | none => []
+        let tags := dedupStr (tyTags ++ argTags)
+        if tags.isEmpty then ["#any_dtor"] else tags.map fun c => s!"#dtor:{c}"
+      else if fn == "bssl_make_unique" then
+        let tags := tyArgs.flatMap (clsTagsOfQualPrep sym)
+        if tags.isEmpty then ["#any_ctor", "#any_dtor"]
+        else tags.flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+      else if fn == "min" || fn == "max" || fn == "clamp" || fn == "find" then
+        ["#op:op_lt", "#op:op_eq"] ++ tyArgs.flatMap (retTyTempCtorDtorTags sym)
+      else if fn == "swap" then
+        ["#op:op_assign", "#any_ctor", "#any_dtor"]
+      else
+        tyArgs.flatMap (retTyTempCtorDtorTags sym)
+    | .methodCall recv m _ =>
+      let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
+      [m, s!"#meth:{m}"] ++ indTok ++ methodRetTempTags sym localTys recv false m
+    | .arrowMethodCall recv m _ =>
+      let indTok := if allFlds.contains m then ["#op:op_call", "#indirect"] else []
+      ["#op:op_arrow", m, s!"#meth:{m}"] ++ indTok ++ methodRetTempTags sym localTys recv true m
+    | .ctorCall ty _ =>
+      (clsTagsOfQualPrep sym ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+    | .optSome ty? v =>
+      match ty? <|> inferSimpleExprTy? sym localTys v with
+      | some el => retTyTempCtorDtorTags sym el
+      | none => []
+    | .expOk ok? err? v? =>
+      let okT := match ok? <|> (v?.bind (inferSimpleExprTy? sym localTys)) with
+        | some t => retTyTempCtorDtorTags sym t
+        | none => []
+      let erT := match err? with | some t => retTyTempCtorDtorTags sym t | none => []
+      okT ++ erT
+    | .expErr ok? err? v =>
+      let okT := match ok? with | some t => retTyTempCtorDtorTags sym t | none => []
+      let erT := match err? <|> inferSimpleExprTy? sym localTys v with
+        | some t => retTyTempCtorDtorTags sym t
+        | none => []
+      okT ++ erT
+    | _ => []
+  AstMap.foldExprChildren
+    (fun acc sub => acc ++ collectDirectCallStemsExpr sym localTys locNms allFlds sub) own e
+
+private partial def collectDirectCallStemsLVal (sym : SymbolTable)
+    (localTys : Std.HashMap String QualType) (locNms allFlds : Std.HashSet String) :
+    CppLVal → List String
+  | .index a i =>
+    ["#op:op_index"] ++ collectDirectCallStemsExpr sym localTys locNms allFlds a ++
+      collectDirectCallStemsExpr sym localTys locNms allFlds i
+  | .deref p => ["#op:op_deref"] ++ collectDirectCallStemsExpr sym localTys locNms allFlds p
+  | .arrow p _ =>
+    ["#op:op_deref", "#op:op_arrow"] ++ collectDirectCallStemsExpr sym localTys locNms allFlds p
+  | .dot b _ => collectDirectCallStemsLVal sym localTys locNms allFlds b
+  | lv => AstMap.foldLValExprs
+      (fun acc e => acc ++ collectDirectCallStemsExpr sym localTys locNms allFlds e) [] lv
+
+private def seedParamTys (seedTys : Std.HashMap String QualType)
+    (params : List ParamDecl) : Std.HashMap String QualType :=
+  params.foldl (fun m p =>
+    match p.name with | some nm => m.insert nm p.ty | none => m) seedTys
+
+mutual
+  private partial def collectDirectCallStemsStmtList (sym : SymbolTable)
+      (localTys0 : Std.HashMap String QualType) (locNms allFlds : Std.HashSet String)
+      (ss : List CppStmt) : List String × Std.HashMap String QualType :=
+    ss.foldl (fun (acc, lt) s =>
+      let (stems, lt') := collectDirectCallStemsStmtScoped sym lt locNms allFlds s
+      (acc ++ stems, lt')) ([], localTys0)
+
+  private partial def collectDirectCallStemsStmtScoped (sym : SymbolTable)
+      (localTys : Std.HashMap String QualType) (locNms allFlds : Std.HashSet String)
+      (s : CppStmt) : List String × Std.HashMap String QualType :=
+    let ge := collectDirectCallStemsExpr sym localTys locNms allFlds
+    let gl := collectDirectCallStemsLVal sym localTys locNms allFlds
+    let own : List String := match s with
+      | .decl ty _ (.expr _) =>
+        let boolTok := if ty.ty == .bool then ["#op:op_bool"] else []
+        let tags := clsTagsOfQualPrep sym ty
+        let clsTok :=
+          if ty.isAnyRef then tags.map fun c => s!"#dtor:{c}"
+          else tags.flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+        boolTok ++ clsTok
+      | .autoDecl ty _ initE =>
+        if ty.isPtr then []
+        else match deduceSimpleAutoTy? sym localTys ty initE with
+          | some dt =>
+            if isSimpleScalarQualPrep sym dt then
+              if dt.stripRef.ty == .bool then ["#op:op_bool"] else []
+            else
+              let tags := clsTagsOfQualPrep sym dt
+              if tags.isEmpty then ["#any_ctor", "#any_dtor"]
+              else tags.flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+          | none => ["#any_ctor", "#any_dtor"]
+      | .structBindDecl _ _ _ initE =>
+        match inferSimpleExprTy? sym localTys initE with
+        | some dt =>
+          if isSimpleScalarQualPrep sym dt then []
+          else
+            let tags := clsTagsOfQualPrep sym dt
+            if tags.isEmpty then ["#any_ctor", "#any_dtor"]
+            else tags.flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+        | none => ["#any_ctor", "#any_dtor"]
+      | .decl ty _ .zeroInit | .decl ty _ (.ctorArgs _) | .ctorDecl ty _ _ =>
+        (clsTagsOfQualPrep sym ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+      | .rangeFor ty _ _ _ =>
+        if ty.hasAuto then ["#any_ctor", "#any_dtor"]
+        else (clsTagsOfQualPrep sym ty).flatMap fun c => [s!"#ctor:{c}", s!"#dtor:{c}"]
+      | .ifStmt _ _ _ | .whileStmt _ _ | .doWhileStmt _ _ | .forStmt _ (some _) _ _
+      | .assumeStmt _ | .checkStmt _ _ | .assertStmt _ _ => ["#op:op_bool"]
+      | .assign _ _ _ => ["#op:op_assign"]
+      | .callStmt _ fn isG _ =>
+        let rawTok := match fn.getLast? with | some r => [s!"#raw:{r}"] | none => []
+        let indTok := match fn with
+          | [nm] => if locNms.contains nm then ["#op:op_call", "#indirect"] else []
+          | _ => []
+        [manglePath fn] ++ rawTok ++ indTok ++ callRetTempTags sym localTys fn isG
+      | _ => []
+    match s with
+    | .block ss =>
+      let (stems, _) := collectDirectCallStemsStmtList sym localTys locNms allFlds ss
+      (own ++ stems, localTys)
+    | .decl ty nm init =>
+      let initStems := match init with
+        | .zeroInit => []
+        | .expr e => ge e
+        | .ctorArgs es => es.flatMap ge
+      (own ++ initStems, localTys.insert nm ty)
+    | .autoDecl ty nm initE =>
+      let lt' := match deduceSimpleAutoTy? sym localTys ty initE with
+        | some dt => localTys.insert nm dt
+        | none => localTys.erase nm
+      (own ++ ge initE, lt')
+    | .structBindDecl _ _ vars initE =>
+      let lt' := bindStructBindLocalTys sym localTys vars initE
+      (own ++ ge initE, lt')
+    | .ctorDecl ty nm args =>
+      (own ++ args.flatMap ge, localTys.insert nm ty)
+    | .callStmt tgts _ _ args =>
+      let tStems := tgts.flatMap fun | .lval lv => gl lv | _ => []
+      let lt' := tgts.foldl (fun a t => match t with | .decl dty nm => a.insert nm dty | _ => a)
+        localTys
+      (own ++ tStems ++ args.flatMap ge, lt')
+    | .ifStmt c t e? | .ifConstexprStmt c t e? =>
+      let (tStems, _) := collectDirectCallStemsStmtScoped sym localTys locNms allFlds t
+      let eStems := match e? with
+        | some el => (collectDirectCallStemsStmtScoped sym localTys locNms allFlds el).1
+        | none => []
+      (own ++ ge c ++ tStems ++ eStems, localTys)
+    | .whileStmt c b =>
+      let (bStems, _) := collectDirectCallStemsStmtScoped sym localTys locNms allFlds b
+      (own ++ ge c ++ bStems, localTys)
+    | .doWhileStmt b c =>
+      let (bStems, _) := collectDirectCallStemsStmtScoped sym localTys locNms allFlds b
+      (own ++ bStems ++ ge c, localTys)
+    | .forStmt i? c? st? b =>
+      let (iStems, forTys) := match i? with
+        | some (.block ss) => collectDirectCallStemsStmtList sym localTys locNms allFlds ss
+        | some i => collectDirectCallStemsStmtScoped sym localTys locNms allFlds i
+        | none => ([], localTys)
+      let cStems := match c? with
+        | some c => collectDirectCallStemsExpr sym forTys locNms allFlds c
+        | none => []
+      let stStems := match st? with
+        | some stS => (collectDirectCallStemsStmtScoped sym forTys locNms allFlds stS).1
+        | none => []
+      let (bStems, _) := collectDirectCallStemsStmtScoped sym forTys locNms allFlds b
+      (own ++ iStems ++ cStems ++ stStems ++ bStems, localTys)
+    | .rangeFor ty nm rangeE b =>
+      let forTys := if !ty.hasAuto then localTys.insert nm ty else localTys.erase nm
+      let (bStems, _) := collectDirectCallStemsStmtScoped sym forTys locNms allFlds b
+      (own ++ ge rangeE ++ bStems, localTys)
+    | .switchStmt sc arms =>
+      let aStems := arms.flatMap fun arm =>
+        let (bStems, _) := collectDirectCallStemsStmtList sym localTys locNms allFlds arm.body
+        arm.vals.flatMap ge ++ bStems
+      (own ++ ge sc ++ aStems, localTys)
+    | .labelStmt _ inner =>
+      let (iStems, lt') := collectDirectCallStemsStmtScoped sym localTys locNms allFlds inner
+      (own ++ iStems, lt')
+    | .tryStmt ty nm e =>
+      let lt' := if !ty.hasAuto then localTys.insert nm ty else localTys.erase nm
+      (own ++ ge e, lt')
+    | _ =>
+      let childStems := AstMap.foldStmtChildren
+        (fun acc e => acc ++ ge e)
+        (fun acc lv => acc ++ gl lv)
+        (fun acc _ => acc) [] s
+      (own ++ childStems, localTys)
+end
+
+private def scanParamDefaults (sym : SymbolTable) (seedTys : Std.HashMap String QualType)
+    (locNms allFlds : Std.HashSet String) (params : List ParamDecl) : Bool × List String :=
   params.foldl (fun (dirty, calls) p =>
     match p.defaultVal with
     | some defE =>
       (dirty || exprHasMutablePtrCast sym defE,
-       calls ++ collectDirectCallStemsExpr locNms allFlds defE)
+       calls ++ collectDirectCallStemsExpr sym seedTys locNms allFlds defE)
     | none => (dirty, calls)) (false, [])
 
 private structure DefinedCallables : Type where
@@ -242,13 +678,14 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
   let shortCls := shortClsName cd.name
   let encFlds := (classFieldNamesInHierarchy sym cd.name).toList
   let encFldSet : Std.HashSet String := encFlds.foldl Std.HashSet.insert {}
+  let encFldTys := classFieldTysInHierarchy sym cd.name
   let some ci := sym.classes.get? cd.name | return st
   let subTags := classSubobjTags sym cd ci
   let subobjDtorCalls := subTags.map fun c => s!"#dtor:{c}"
   let subobjCtorCalls := subTags.map fun c => s!"#ctor:{c}"
   let fieldDefDirty := cd.fieldDefaults.any fun (_, e) => exprHasMutablePtrCast sym e
   let fieldDefCalls := cd.fieldDefaults.flatMap fun (_, e) =>
-    collectDirectCallStemsExpr encFldSet allFlds e
+    collectDirectCallStemsExpr sym encFldTys encFldSet allFlds e
   let synthCtorEdges := fieldDefCalls ++ subobjCtorCalls
   if fieldDefDirty then
     st := { st with dirtyCtors := st.dirtyCtors.insert cd.name |>.insert shortCls }
@@ -258,6 +695,12 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
     st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_synth" synthCtorEdges }
   if !subobjDtorCalls.isEmpty then
     st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__dtor" subobjDtorCalls }
+  if ci.isPolymorphic then
+    for anc in ci.ancestors do
+      if (sym.classes.get? anc).any (·.isPolymorphic) then
+        st := { st with
+          fnEdges := mergeEdges st.fnEdges s!"{anc}::__dtor" [s!"#dtor:{cd.name}"]
+        }
   for md in cd.methods do
     if md.isDeleted then
       if let some ms := ci.methods.get? md.name then
@@ -265,7 +708,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
               paramDeclsMatchPrep mi.params md.params then
             st := { st with deletedMeths := st.deletedMeths.insert mi.mangledName }
-    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds md.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldTys encFldSet allFlds md.params
     match md.body with
     | some body =>
       let hasMutCast := defDirty || body.any (stmtHasMutablePtrCast sym)
@@ -299,7 +742,10 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
                 mi.params.length == md.params.length then
               st := { st with bareThisMeths := st.bareThisMeths.insert mi.mangledName }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames md.params body)
-      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let paramTys := seedParamTys encFldTys md.params
+      let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+      let sigCalls := sigParamRetCtorDtorTags sym md.params (some md.retTy)
+      let callees := defCalls ++ sigCalls ++ bodyCalls
       st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::{md.name}" callees }
     | none =>
       if !defCalls.isEmpty then
@@ -336,7 +782,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
                   else st.dirtyFnPtrTargets
               }
   for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
-    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds c.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldTys encFldSet allFlds c.params
     match c.body with
     | some body =>
       let initDirty :=
@@ -349,10 +795,13 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           if ciCtor.params.length == c.params.length then
             st := { st with directFns := st.directFns.insert ciCtor.mangledName }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames c.params body)
+      let paramTys := seedParamTys encFldTys c.params
       let initCalls :=
-        c.inits.flatMap fun mi => mi.args.flatMap (collectDirectCallStemsExpr locNms allFlds)
-      let bodyCalls := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
-      let allCalls := defCalls ++ synthCtorEdges ++ initCalls ++ bodyCalls
+        c.inits.flatMap fun mi =>
+          mi.args.flatMap (collectDirectCallStemsExpr sym paramTys locNms allFlds)
+      let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+      let sigCalls := sigParamRetCtorDtorTags sym c.params none
+      let allCalls := defCalls ++ sigCalls ++ synthCtorEdges ++ initCalls ++ bodyCalls
       st := { st with
         fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__ctor_{cIdx}" allCalls
       }
@@ -380,7 +829,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
         if let some dm := ci.dtorMangledName then
           st := { st with directFns := st.directFns.insert dm }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [] body)
-      let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let (callees, _) := collectDirectCallStemsStmtList sym encFldTys locNms allFlds body
       st := { st with fnEdges := mergeEdges st.fnEdges s!"{cd.name}::__dtor" callees }
     | none =>
       if !dt.isDefaulted && !dt.isPureVirtual then
@@ -389,13 +838,16 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           st := { st with bodylessCallees := st.bodylessCallees.insert dm }
   for od in cd.operators do
     let opK := mangleOpName od.op
-    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds od.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldTys encFldSet allFlds od.params
     match od.body with
     | some body =>
       if defDirty || body.any (stmtHasMutablePtrCast sym) then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames od.params body)
-      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let paramTys := seedParamTys encFldTys od.params
+      let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+      let sigCalls := sigParamRetCtorDtorTags sym od.params (some od.retTy)
+      let callees := defCalls ++ sigCalls ++ bodyCalls
       st := { st with opEdges := (opK, callees) :: st.opEdges }
     | none =>
       if defDirty then
@@ -403,13 +855,16 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
       if !defCalls.isEmpty then
         st := { st with opEdges := (opK, defCalls) :: st.opEdges }
   for aop in cd.assignOps do
-    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds [aop.param]
+    let (defDirty, defCalls) := scanParamDefaults sym encFldTys encFldSet allFlds [aop.param]
     match aop.body with
     | some body =>
       if defDirty || body.any (stmtHasMutablePtrCast sym) then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert "op_assign" }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [aop.param] body)
-      let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+      let paramTys := seedParamTys encFldTys [aop.param]
+      let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+      let sigCalls := sigParamRetCtorDtorTags sym [aop.param] (some aop.retTy)
+      let callees := defCalls ++ sigCalls ++ bodyCalls
       st := { st with opEdges := ("op_assign", callees) :: st.opEdges }
     | none =>
       if defDirty then
@@ -489,12 +944,15 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
   for d in unit.decls do
     match d with
     | .fnDecl fd =>
-      let (defDirty, defCalls) := scanParamDefaults sym {} allFlds fd.params
+      let (defDirty, defCalls) := scanParamDefaults sym {} {} allFlds fd.params
       let opK? := opKindOfFn? sym fd.name
       match fd.body with
       | some body =>
         let locNms := collectBodyLocalNames fd.params body
-        let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+        let paramTys := seedParamTys {} fd.params
+        let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+        let sigCalls := sigParamRetCtorDtorTags sym fd.params (some fd.retTy)
+        let callees := defCalls ++ sigCalls ++ bodyCalls
         if let some opK := opK? then
           st := { st with opEdges := (opK, callees) :: st.opEdges }
         if defDirty || body.any (stmtHasMutablePtrCast sym) then
@@ -537,13 +995,16 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
           }
     | .operatorDecl od =>
       let opK := mangleOpName od.op
-      let (defDirty, defCalls) := scanParamDefaults sym {} allFlds od.params
+      let (defDirty, defCalls) := scanParamDefaults sym {} {} allFlds od.params
       match od.body with
       | some body =>
         if defDirty || body.any (stmtHasMutablePtrCast sym) then
           st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
         let locNms := collectBodyLocalNames od.params body
-        let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
+        let paramTys := seedParamTys {} od.params
+        let (bodyCalls, _) := collectDirectCallStemsStmtList sym paramTys locNms allFlds body
+        let sigCalls := sigParamRetCtorDtorTags sym od.params (some od.retTy)
+        let callees := defCalls ++ sigCalls ++ bodyCalls
         st := { st with opEdges := (opK, callees) :: st.opEdges }
       | none =>
         if defDirty then
@@ -574,6 +1035,8 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
     else if c.startsWith "#meth:" then dmn.contains ((c.drop 6).toString)
     else if c.startsWith "#ctor:" then dc.contains ((c.drop 6).toString)
     else if c.startsWith "#dtor:" then dd.contains ((c.drop 6).toString)
+    else if c == "#any_ctor" then !dc.isEmpty
+    else if c == "#any_dtor" then !dd.isEmpty
     else
       df.contains c || dm.contains c || dmn.contains c || st.bodylessCallees.contains c ||
       dr.contains c ||

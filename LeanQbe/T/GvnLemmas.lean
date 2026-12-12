@@ -466,7 +466,7 @@ private theorem gvn_wp_aux {Γ : Env} {rs : List Ty}
           rw [tupGev_fupdTup ρ xs hlt, hkev, ← hargs.gout_vals hG] at hP
           rw [gvalVals_freshGVals]
           exact hself P hP
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
@@ -753,6 +753,11 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
     refine .roAddr sym fun v₁ v₂ => ?_
     exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) tbl₁ tbl₂
       (hT.weaken fun _ hq => List.mem_cons_of_mem _ hq)
+  | fnAddr sym _ ih =>
+    intro G' hG b tbl₁ tbl₂ hT
+    refine .fnAddr sym fun v₁ v₂ => ?_
+    exact ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) tbl₁ tbl₂
+      (hT.weaken fun _ hq => List.mem_cons_of_mem _ hq)
   | load t ha _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .load t (ha.gout hG) fun v₁ v₂ => ?_
@@ -769,6 +774,11 @@ theorem gvn_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : Li
   | callTable ctbl hidx hargs _ ih =>
     intro G' hG b tbl₁ tbl₂ hT
     refine .callTable ctbl (hidx.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
+    exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
+      (hT.weaken fun _ hq => List.mem_append_right _ hq)
+  | callInd hfn hargs _ ih =>
+    intro G' hG b tbl₁ tbl₂ hT
+    refine .callInd (hfn.gout hG) (TRel.gout hG hargs) fun xs₁ xs₂ => ?_
     exact ih _ _ (hG.freshGVals xs₁ xs₂ b) (b + _) tbl₁ tbl₂
       (hT.weaken fun _ hq => List.mem_append_right _ hq)
   | stackalloc size align _ _ ihb ihk =>

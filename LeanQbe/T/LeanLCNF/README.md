@@ -64,11 +64,11 @@ This component pairs two subsystems indexed together in [`LeanQbe-README.md`](..
      [`LcnfC0Ffi.lean`](LcnfC0Ffi.lean)). Alongside it (leaving `rtC0CoreMod` and `Claims/*` untouched),
      **`SH-3`** adds the `123`-function pure-C0 dynamic-heap IO runtime `rtC0IoMod` (`19` POSIX host externs;
      [`LcnfC0Io.lean`](LcnfC0Io.lean), [`Runtime/Io/Program.lean`](Runtime/Io/Program.lean),
-     [`c0/lcnf_c0_r0_dyn.c`](c0/lcnf_c0_r0_dyn.c), [`c0/lcnf_c0_sh3_ext.c`](c0/lcnf_c0_sh3_ext.c),
+     [`c0/lcnf_c0_rt.h`](c0/lcnf_c0_rt.h), [`c0/lcnf_c0_r0_dyn.c`](c0/lcnf_c0_r0_dyn.c), [`c0/lcnf_c0_sh3_ext.c`](c0/lcnf_c0_sh3_ext.c),
      [`c0/lcnf_c0_io_prim.c`](c0/lcnf_c0_io_prim.c), paired with POSIX host shim
      [`test/lcnf/lcnf_io_shim.c`](../../../test/lcnf/lcnf_io_shim.c)), and **`SH-4`** extends it to the `152`-function
      pure-C0 **`rtC0SelfHostMod`** (`rtC0IoMod` + `27`-fn IEEE-754 `Runtime.SoftFloat.softFloatMod` + `2`-fn
-     `rtSh4Ext` in [`c0/lcnf_c0_sh4_ext.c`](c0/lcnf_c0_sh4_ext.c), covering `38/38` `Lower.rtCalls`, `31/31`
+     `rtSh4Ext` in [`c0/lcnf_c0_sh3_ext.c`](c0/lcnf_c0_sh3_ext.c), covering `38/38` `Lower.rtCalls`, `31/31`
      `sh3RtCalls`, and `2/2` `sh4RtCalls` with `0` `libleanshared`/`libgmp`/`libm`). *(A stale docstring in
      `LcnfC0Full.lean` cites `25` R2b fns; live `rtR2bMod` has `19`.)*
 2. **Standalone Verified Algorithmic & Crypto Kernels ([`X64/Kernels`](../../Claims/X64/Kernels.lean), [`Arm64/Kernels`](../../Claims/Arm64/Kernels.lean), [`NativeCurve25519Limbs`](../Amd64/Examples/NativeCurve25519Limbs.lean)):**

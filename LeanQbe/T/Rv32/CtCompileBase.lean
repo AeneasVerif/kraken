@@ -1637,7 +1637,11 @@ theorem compileTFlat_ct [Host]
           hls' hpubOk hbody hvs hsteps hwpK k0 hpsK hkK)
   | .roAddr _ _, _, _, _, _, _, _,
       hcomp, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by cases hcomp
+  | .fnAddr _ _, _, _, _, _, _, _,
+      hcomp, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by cases hcomp
   | .callTable _ _ _ _ _, _, _, _, _, _, _,
+      hcomp, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by cases hcomp
+  | .callInd _ _ _ _, _, _, _, _, _, _,
       hcomp, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => by cases hcomp
 
 /-- Mutual companion to `compileTFlat_ct`: establishes `ClosedG (ctAlignedObs .portable)` for the

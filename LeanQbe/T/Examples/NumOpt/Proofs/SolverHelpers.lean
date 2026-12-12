@@ -2166,9 +2166,9 @@ theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBox
     let β' := approxCycle steps β0
     B.BoxFeas β' ∧
     ∀ βstar : RVec p, B.BoxFeas βstar →
-      (0 < R.ρMin → R.cMin = R.ρMin →
+      (0 < R.ρMin → R.ρMin ≤ R.cMin →
         B.obj β' - B.obj βstar ≤
-          bwenCycleFactorQ p R.ρMin R.L * (B.obj β0 - B.obj βstar) + R.E_cyc) ∧
+          bwenCycleFactorQCurv p R.ρMin R.cMin R.L * (B.obj β0 - B.obj βstar) + R.E_cyc_curv) ∧
       (0 < finSum (fun j : Fin p => ratSq (B.hi j - B.lo j)) → 0 < R.L →
         let h0 := B.obj β0 - B.obj βstar
         let h1 := B.obj β' - B.obj βstar
@@ -2251,16 +2251,14 @@ theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBox
       (fun st hst _ => hstepBox st hst) (fun pre st suf hsp _ => hstepErr pre st suf hsp) hstepObj
     rwa [hlen] at hp
   constructor
-  · intro hρPos hcMinEq
-    have hPathρ : actualStepSq steps β0 ≤
-        (4 / R.ρMin) * (B.obj β0 - B.obj β') + R.E_path := hcMinEq ▸ hPath
-    have hcon := B.perturbed_ccd_cycle_contraction hρPos R.hrhoLo R.hLip hnodup hcover hstar
-      before hbefore hEw hPathρ
+  · intro hρPos _hρLe
+    have hcon := B.perturbed_ccd_cycle_contraction_curv hρPos R.hcMinPos R.hrhoLo R.hLip hnodup
+      hcover hstar before hbefore hEw hPath
     dsimp only at hcon
-    let c := (4 * (p : Rat) * ratSq R.L) / ratSq R.ρMin
+    let c := (4 * (p : Rat) * ratSq R.L) / (R.ρMin * R.cMin)
     have hcNN : 0 ≤ c := rat_div_nonneg
       (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind) (ratSq_nonneg R.L))
-      (rat_mul_pos hρPos hρPos)
+      (rat_mul_pos hρPos R.hcMinPos)
     have h1cPos : 0 < 1 + c := by grind
     have hcoefNN : 0 ≤ (p : Rat) * ratSq R.L / R.ρMin :=
       rat_div_nonneg (Rat.mul_nonneg (Rat.natCast_nonneg (a := p)) (ratSq_nonneg R.L)) hρPos
@@ -2271,7 +2269,7 @@ theorem regime_ccd_cycle_progress {n p : Nat} {B : BwenProblem n p} (R : BwenBox
         (by grind : R.E_path + 4 * normSq (vecSub β' w) ≤ R.E_path + 4 * R.Δ2_bd) hcoefNN
       grind
     have hEcycLe := rat_div_le_div_of_nonneg_right hnumLe h1cPos
-    unfold bwenCycleFactorQ BwenBoxRegime.E_cyc bwenCycleRatioC
+    unfold bwenCycleFactorQCurv BwenBoxRegime.E_cyc_curv bwenCycleRatioCCurv
     dsimp only [β', w, c] at hcon hEcycLe ⊢
     grind
   · intro hDboxPos hLpos

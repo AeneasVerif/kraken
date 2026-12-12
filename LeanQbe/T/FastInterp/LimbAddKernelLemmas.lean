@@ -6,14 +6,14 @@ module
 
 public import LeanQbe.T.FastInterp.LimbAddKernel
 public import LeanQbe.T.FastInterp.MemLemmas
-public import LeanQbe.T.FastInterp.FrameLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 
+import LeanQbe.T.FastInterp.FrameLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Soundness & Refinement Proofs for `LimbAddKernel` (`LeanQbe.T.FastInterp.LimbAddKernelLemmas`)
@@ -36,6 +36,9 @@ namespace LeanQbe.T.FastInterp
 open LeanQbe.T
 open LeanQbe.T.Native
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 /-! ## 1. Arithmetic & Concrete `ByteArray` ↔ `Mem 64` Refinement -/
 
@@ -104,13 +107,13 @@ private theorem readLimbAddFast1_eq_mem64 {mem : ByteArray} {m : Mem 64}
     readLimbAddFast1 len?.isSome i base (len?.getD 0) mem hsz hok = av := by
   cases len? with
   | none =>
-    simp only [Option.isSome_none, Option.getD_none, readLimbAddMem64] at hok hread ⊢
+    dsimp only [Option.isSome_none, Option.getD_none, readLimbAddMem64] at hok hread ⊢
     obtain ⟨bs, hload, rfl⟩ := memLoad8_eq_loadBytes hread
     have hadr : UInt64.ofBitVec (limbAddAddr base i).toBitVec = limbAddAddr base i := rfl
     dsimp only [readLimbAddFast1]
     exact ld8_of_loadBytes href hsz hload (by simpa [hadr] using limbAddAddr8OkU64_lt hsz hok)
   | some len =>
-    simp only [Option.isSome_some, Option.getD_some, readLimbAddMem64] at hok hread ⊢
+    dsimp only [Option.isSome_some, Option.getD_some, readLimbAddMem64] at hok hread ⊢
     dsimp only [readLimbAddFast1]
     by_cases hc : i < len
     · simp only [hc, ↓reduceIte, ↓reduceDIte] at hread ⊢
@@ -131,7 +134,7 @@ private theorem readLimbAddFast_eq_mem64 {mem : ByteArray} {m : Mem 64}
     readLimbAddFast len?.isSome i lim base (len?.getD 0) mem hsz hlt hsafe = av := by
   cases len? with
   | none =>
-    simp only [Option.isSome_none, Option.getD_none, readLimbAddMem64] at hsafe hread ⊢
+    dsimp only [Option.isSome_none, Option.getD_none, readLimbAddMem64] at hsafe hread ⊢
     obtain ⟨bs, hload, rfl⟩ := memLoad8_eq_loadBytes hread
     have hadr : UInt64.ofBitVec (limbAddAddr base i).toBitVec = limbAddAddr base i := rfl
     dsimp only [readLimbAddFast]
@@ -139,7 +142,7 @@ private theorem readLimbAddFast_eq_mem64 {mem : ByteArray} {m : Mem 64}
       (by
         simpa [hadr] using limbAddRangeSafe_addr_ok (by simpa [limbAddSrcSafe] using hsafe) hsz hlt)
   | some len =>
-    simp only [Option.isSome_some, Option.getD_some, readLimbAddMem64] at hsafe hread ⊢
+    dsimp only [Option.isSome_some, Option.getD_some, readLimbAddMem64] at hsafe hread ⊢
     dsimp only [readLimbAddFast]
     by_cases hc : i < len
     · simp only [hc, ↓reduceIte, ↓reduceDIte] at hread ⊢
@@ -173,37 +176,36 @@ public theorem limbAddNCore_refines_mem64 {desc : LimbAddDesc} {f : List UInt64}
     intro i c m m' c' mem hsafe hdiff href hloop
     have hnot : ¬ (i < lim) := by
       intro hlt; have : i.toNat < lim.toNat := hlt; omega
-    simp only [limbAddLoopMem64, Option.some.injEq, Prod.mk.injEq] at hloop
-    obtain ⟨rfl, rfl⟩ := hloop
-    unfold limbAddNCore; simp [hnot, href]
+    dsimp only [limbAddLoopMem64] at hloop
+    injection hloop with hlp; rcases Prod.mk.inj hlp with ⟨rfl, rfl⟩
+    unfold limbAddNCore; rw [dite_eq_right hnot]; exact ⟨rfl, rfl, href⟩
   | succ k ih =>
     intro i c m m' c' mem hsafe hdiff href hloop
     have hlt : i < lim := by
       have : i.toNat < lim.toNat := by omega
       exact this
-    simp only [limbAddLoopMem64, hlt, ↓reduceIte] at hloop
+    unfold limbAddLoopMem64 at hloop; rw [ite_eq_left hlt] at hloop
     cases hst : stepLimbAddMem64 desc f i c m with
-    | none => simp [hst] at hloop
+    | none => rw [hst] at hloop; cases hloop
     | some p =>
       obtain ⟨cout, m1⟩ := p
-      simp only [hst] at hloop
-      unfold stepLimbAddMem64 at hst
+      rw [hst] at hloop; dsimp only at hloop
+      unfold stepLimbAddMem64 at hst; dsimp only at hst
       cases hrA : readLimbAddMem64 m (AVM.frameGet f desc.sAbase)
           (desc.sAlen?.map (AVM.frameGet f)) i with
-      | none => simp [hrA] at hst
+      | none => rw [hrA] at hst; cases hst
       | some av =>
-        simp only [hrA] at hst
+        rw [hrA] at hst; dsimp only at hst
         cases hrB : readLimbAddMem64 m (AVM.frameGet f desc.sBbase)
             (desc.sBlen?.map (AVM.frameGet f)) i with
-        | none => simp [hrB] at hst
+        | none => rw [hrB] at hst; cases hst
         | some bv =>
-          simp only [hrB] at hst
+          rw [hrB] at hst; dsimp only at hst
           cases hms : AVM.memStore m 8 (limbAddAddr (AVM.frameGet f desc.sObase) i)
               (limbAddStep av bv c).1 with
-          | none => simp [hms] at hst
+          | none => rw [hms] at hst; cases hst
           | some mStore =>
-            simp only [hms, Option.some.injEq, Prod.mk.injEq] at hst
-            obtain ⟨rfl, rfl⟩ := hst
+            rw [hms] at hst; injection hst with h1; rcases Prod.mk.inj h1 with ⟨rfl, rfl⟩
             have hAis : (desc.sAlen?.map (AVM.frameGet f)).isSome = desc.sAlen?.isSome := by
               cases desc.sAlen? <;> rfl
             have hBis : (desc.sBlen?.map (AVM.frameGet f)).isSome = desc.sBlen?.isSome := by
@@ -278,31 +280,30 @@ public theorem runLimbAddRaw_refines_execAVM {desc : LimbAddDesc} {fnEntry : Nat
         frame := AVM.frameSet (AVM.frameSet s.frame desc.sIdx i') desc.sCarry c'
         mem := sExec.mem } ∧
       mem'.size = mem.size ∧ MemRefines mem' sExec.mem := by
-  unfold execLimbAddAVM at hexec
+  unfold execLimbAddAVM at hexec; dsimp only at hexec
   cases hst : stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
       (AVM.frameGet s.frame desc.sCarry) s.mem with
-  | none => simp [hst] at hexec
+  | none => rw [hst] at hexec; cases hexec
   | some p1 =>
     obtain ⟨c1, m1⟩ := p1
-    simp only [hst] at hexec
-    unfold stepLimbAddMem64 at hst
+    rw [hst] at hexec; dsimp only at hexec
+    unfold stepLimbAddMem64 at hst; dsimp only at hst
     cases hrA : readLimbAddMem64 s.mem (AVM.frameGet s.frame desc.sAbase)
         (desc.sAlen?.map (AVM.frameGet s.frame)) (AVM.frameGet s.frame desc.sIdx) with
-    | none => simp [hrA] at hst
+    | none => rw [hrA] at hst; cases hst
     | some av =>
-      simp only [hrA] at hst
+      rw [hrA] at hst; dsimp only at hst
       cases hrB : readLimbAddMem64 s.mem (AVM.frameGet s.frame desc.sBbase)
           (desc.sBlen?.map (AVM.frameGet s.frame)) (AVM.frameGet s.frame desc.sIdx) with
-      | none => simp [hrB] at hst
+      | none => rw [hrB] at hst; cases hst
       | some bv =>
-        simp only [hrB] at hst
+        rw [hrB] at hst; dsimp only at hst
         cases hms : AVM.memStore s.mem 8
             (limbAddAddr (AVM.frameGet s.frame desc.sObase) (AVM.frameGet s.frame desc.sIdx))
             (limbAddStep av bv (AVM.frameGet s.frame desc.sCarry)).1 with
-        | none => simp [hms] at hst
+        | none => rw [hms] at hst; cases hst
         | some mStore =>
-          simp only [hms, Option.some.injEq, Prod.mk.injEq] at hst
-          obtain ⟨rfl, rfl⟩ := hst
+          rw [hms] at hst; injection hst with h1; rcases Prod.mk.inj h1 with ⟨rfl, rfl⟩
           have hsz : mem.size < USize.size := by
             by_cases h : mem.size < USize.size
             · exact h
@@ -934,13 +935,13 @@ private theorem step_addc_store_inc {P : Prog} {fn : FnInfo} {slice : Array Inst
 
 /-- Shared single-iteration contract satisfied by both `checkLimbAddCondAt` and
 `checkLimbAddUncondAt`. -/
-private structure LimbAddIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (desc : LimbAddDesc) : Prop where
-  sIdxNeCarry : desc.sIdx ≠ desc.sCarry
-  sIdxLt : desc.sIdx.toNat < fn.numSlots.toNat
-  sCarryLt : desc.sCarry.toNat < fn.numSlots.toNat
-  exitLiveSz : (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat
-  iter : ∀ s : AVM.State,
+private def LimbAddIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (desc : LimbAddDesc) : Prop :=
+  desc.sIdx ≠ desc.sCarry ∧
+  desc.sIdx.toNat < fn.numSlots.toNat ∧
+  desc.sCarry.toNat < fn.numSlots.toNat ∧
+  (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat ∧
+  (∀ s : AVM.State,
     s.pc = fn.entry.toNat + desc.headerOff →
     s.frame.length = fn.numSlots.toNat →
     match stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
@@ -963,50 +964,24 @@ private structure LimbAddIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (
         AVM.frameGet s1.frame desc.sObase = AVM.frameGet s.frame desc.sObase ∧
         (∀ v, v < fn.numSlots.toNat → v ≠ desc.sIdx.toNat → v ≠ desc.sCarry.toNat →
           (liveIn.getD desc.exitOff #[]).getD v false = true →
-          s1.frame.getD v 0 = s.frame.getD v 0)
+          s1.frame.getD v 0 = s.frame.getD v 0))
 
-
-set_option smartUnfolding false in
 private theorem checkLimbAddCondAt_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc}
     (hcode : ∀ k, k < slice.size → P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkLimbAddCondAt fn slice liveIn st = some desc) :
     LimbAddIterContract P fn liveIn desc := by
-  unfold checkLimbAddCondAt at hchk; obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
-  obtain ⟨hliveSzF, hchk⟩ := km_ite_none hchk
-  have hst17 : st + 17 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat := by
-    simpa [bne_eq_false_iff_eq] using hliveSzF
-  revert hchk; km_pg slice[st]?, kmJult, kmJult_eq => ⟨idx0, alen, pc3⟩, h0
-  km_pg slice[st + 1]?, kmMovI0, kmMovI0_eq => va0, h1
-  km_pg slice[st + 2]?, kmJmp, kmJmp_eq => pc6, h2
-  km_pg slice[st + 3]?, kmShlI3, kmShlI3_eq => ⟨t1, idx3⟩, h3
-  km_pg slice[st + 4]?, kmAddM64, kmAddM64_eq => ⟨t1', a4, b4⟩, h4
-  km_pg slice[st + 5]?, kmLd8_64, kmLd8_64_eq => ⟨va5, t1'5⟩, h5
-  km_pg slice[st + 6]?, kmJult, kmJult_eq => ⟨idx6, blen, pc9⟩, h6
-  km_pg slice[st + 7]?, kmMovI0, kmMovI0_eq => vb0, h7
-  km_pg slice[st + 8]?, kmJmp, kmJmp_eq => pc12, h8
-  km_pg slice[st + 9]?, kmShlI3, kmShlI3_eq => ⟨t2, idx9⟩, h9
-  km_pg slice[st + 10]?, kmAddM64, kmAddM64_eq => ⟨t2', a10, b10⟩, h10
-  km_pg slice[st + 11]?, kmLd8_64, kmLd8_64_eq => ⟨vb11, t2'11⟩, h11
-  km_pg slice[st + 12]?, kmAddc64, kmAddc64_eq => ⟨sSum, sCarry, argA, argB, cIn⟩, h12
-  km_pg slice[st + 13]?, kmShlI3, kmShlI3_eq => ⟨t3, idx13⟩, h13
-  km_pg slice[st + 14]?, kmAddM64, kmAddM64_eq => ⟨t3', a14, b14⟩, h14
-  km_pg slice[st + 15]?, kmSt8, kmSt8_eq => ⟨sum15, t3'15⟩, h15
-  km_pg slice[st + 16]?, kmIncjlt, kmIncjlt_eq => ⟨sIdx, sLim, backPc⟩, h16; intro hchk
-  obtain ⟨sAbase, hmA, hchk⟩ := km_opt_bind hchk; obtain ⟨sBbase, hmB, hchk⟩ := km_opt_bind hchk
-  obtain ⟨sObase, hmO, hchk⟩ := km_opt_bind hchk
-  obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]; focus
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne,
+  refine checkLimbAddCondAt_unpack hchk fun sIdx sLim sAbase alen sBbase blen sObase sCarry
+      t1 t1' va0 t2 t2' vb0 sSum argA argB t3 t3' a4 b4 a10 b10 a14 b14
+      pc3 pc6 pc9 pc12 backPc hst17 hExitSz
+      h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
+      hmA hmB hmO hArg hcond hdEq => ?_
+  rw [hdEq]; focus
+        simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne,
           decide_eq_true_eq, List.all_cons, List.all_nil, Bool.and_true, slotNotIn,
           Bool.not_eq_true'] at hcond
-        rcases hcond with ⟨⟨⟨⟨⟨hPcs, hIdxs⟩, hRegs⟩, hBds⟩, hDisj⟩, hDead⟩
+        rcases hcond with ⟨⟨⟨hPcs, hBds⟩, hDisj⟩, hDead⟩
         rcases hPcs with ⟨⟨⟨⟨hpc3, hpc6⟩, hpc9⟩, hpc12⟩, hbackPc⟩
-        rcases hIdxs with ⟨⟨⟨⟨heqI0, heqI3⟩, heqI6⟩, heqI9⟩, heqI13⟩
-        subst idx0; subst idx3; subst idx6; subst idx9; subst idx13
-        rcases hRegs with ⟨⟨⟨⟨⟨⟨⟨heqVa, heqVb⟩, heqT1'⟩, heqT2'⟩, heqT3'⟩, heqSum⟩, heqCin⟩, hArg⟩
-        subst va5; subst vb11; subst t1'5; subst t2'11; subst t3'15; subst sum15; subst cIn
         rcases hBds with ⟨⟨⟨hIdxLt, hCarryLt⟩,
           hLimLt, hAbLt, hAlLt, hBbLt, hBlLt, hObLt⟩,
           ht1Lt, ht1'Lt, hvaLt, ht2Lt, ht2'Lt, hvbLt, hSumLt, ht3Lt, ht3'Lt⟩
@@ -1182,34 +1157,14 @@ private theorem checkLimbAddUncondAt_contract {P : Prog} {fn : FnInfo} {slice : 
     (hcode : ∀ k, k < slice.size → P.code[fn.entry.toNat + k]? = slice[k]?)
     (hchk : checkLimbAddUncondAt fn slice liveIn st = some desc) :
     LimbAddIterContract P fn liveIn desc := by
-  unfold checkLimbAddUncondAt at hchk; obtain ⟨hpreF, hchk⟩ := km_ite_none hchk
-  obtain ⟨hliveSzF, hchk⟩ := km_ite_none hchk
-  have hst11 : st + 11 < slice.size := by
-    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
-  have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat := by
-    simpa [bne_eq_false_iff_eq] using hliveSzF
-  revert hchk; km_pg slice[st]?, kmShlI3, kmShlI3_eq => ⟨t1, idx0⟩, h0
-  km_pg slice[st + 1]?, kmAddM64, kmAddM64_eq => ⟨t1', a1, b1⟩, h1
-  km_pg slice[st + 2]?, kmLd8_64, kmLd8_64_eq => ⟨va, t1'2⟩, h2
-  km_pg slice[st + 3]?, kmShlI3, kmShlI3_eq => ⟨t2, idx3⟩, h3
-  km_pg slice[st + 4]?, kmAddM64, kmAddM64_eq => ⟨t2', a4, b4⟩, h4
-  km_pg slice[st + 5]?, kmLd8_64, kmLd8_64_eq => ⟨vb, t2'5⟩, h5
-  km_pg slice[st + 6]?, kmAddc64, kmAddc64_eq => ⟨sSum, sCarry, argA, argB, cIn⟩, h6
-  km_pg slice[st + 7]?, kmShlI3, kmShlI3_eq => ⟨t3, idx7⟩, h7
-  km_pg slice[st + 8]?, kmAddM64, kmAddM64_eq => ⟨t3', a8, b8⟩, h8
-  km_pg slice[st + 9]?, kmSt8, kmSt8_eq => ⟨sum9, t3'9⟩, h9
-  km_pg slice[st + 10]?, kmIncjlt, kmIncjlt_eq => ⟨sIdx, sLim, backPc⟩, h10; intro hchk
-  obtain ⟨sAbase, hmA, hchk⟩ := km_opt_bind hchk; obtain ⟨sBbase, hmB, hchk⟩ := km_opt_bind hchk
-  obtain ⟨sObase, hmO, hchk⟩ := km_opt_bind hchk
-  obtain ⟨hcond, hchkEq⟩ := km_ite_some hchk; rw [← hchkEq]; focus
-        simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne,
+  refine checkLimbAddUncondAt_unpack hchk fun sIdx sLim sAbase sBbase sObase sCarry
+      t1 t1' va t2 t2' vb sSum argA argB t3 t3' a1 b1 a4 b4 a8 b8 backPc hst11 hExitSz
+      h0 h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 hmA hmB hmO hArg hcond hdEq => ?_
+  rw [hdEq]; focus
+        simp only [Bool.and_eq_true, beq_iff_eq, bne_iff_ne,
           decide_eq_true_eq, List.all_cons, List.all_nil, Bool.and_true, slotNotIn,
           Bool.not_eq_true'] at hcond
-        rcases hcond with ⟨⟨⟨⟨⟨hbackPc, hIdxs⟩, hRegs⟩, hBds⟩, hDisj⟩, hDead⟩
-        rcases hIdxs with ⟨⟨heqI0, heqI3⟩, heqI7⟩
-        subst idx0; subst idx3; subst idx7
-        rcases hRegs with ⟨⟨⟨⟨⟨heqT1', heqT2'⟩, heqT3'⟩, heqSum⟩, heqCin⟩, hArg⟩
-        subst t1'2; subst t2'5; subst t3'9; subst sum9; subst cIn
+        rcases hcond with ⟨⟨⟨hbackPc, hBds⟩, hDisj⟩, hDead⟩
         rcases hBds with ⟨⟨⟨hIdxLt, hCarryLt⟩, hLimLt, hAbLt, hBbLt, hObLt⟩,
           ht1Lt, ht1'Lt, hvaLt, ht2Lt, ht2'Lt, hvbLt, hSumLt, ht3Lt, ht3'Lt⟩
         rcases hDisj with ⟨⟨⟨⟨⟨⟨⟨⟨hIC,
@@ -1450,7 +1405,8 @@ private theorem limbAdd_tail_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Arr
     omega
   | succ m ih =>
     intro s hpc hlen hlt hdiff
-    have h1 := hc.iter s hpc hlen
+    rcases hc with ⟨hcNe, hcILt, hcCLt, hcExSz, hcIter⟩
+    have h1 := hcIter s hpc hlen
     unfold limbAddLoopMem64
     simp only [hlt, ↓reduceIte]
     cases hst : stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
@@ -1482,16 +1438,16 @@ private theorem limbAdd_tail_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Arr
                 (AVM.frameGet s.frame desc.sLim).toNat := hlt
               omega))
         simp only [hnot, ↓reduceIte] at hpc1
-        simp only [limbAddLoopMem64]
+        dsimp only [limbAddLoopMem64]
         refine ⟨k1, s1, hk1Pos, hrun1, hpc1, hmem1, hstk1, hrc1,
-          by simp [AVM.frameSet, hlen], hlen1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+          by simp [AVM.frameSet, hlen], hlen1, hcExSz, fun v hvLt hvLive => ?_⟩
         by_cases hvC : v = desc.sCarry.toNat
         · rw [list_getD_eq_frameGet _ desc.sCarry hvC, list_getD_eq_frameGet _ desc.sCarry hvC,
-            frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]), hCarry1]
+            frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]), hCarry1]
         · by_cases hvI : v = desc.sIdx.toNat
           · rw [list_getD_eq_frameGet _ desc.sIdx hvI, list_getD_eq_frameGet _ desc.sIdx hvI,
-              frameGet_set_ne _ hc.sIdxNeCarry,
-              frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt), hIdx1, heqLim]
+              frameGet_set_ne _ hcNe,
+              frameGet_frameSet_self _ (by rw [hlen]; exact hcILt), hIdx1, heqLim]
           · rw [frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
             exact (hLive1 v hvLt hvI hvC hvLive).symm
       | succ m' =>
@@ -1518,20 +1474,20 @@ private theorem limbAdd_tail_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Arr
           obtain ⟨k2, s', hk2Pos, hrun2, hpc2, hmem2, hstk2, hrc2, hag2⟩ := hih
           refine ⟨k1 + k2, s', by omega, fun r => ?_, hpc2, hmem2,
             hstk2.trans hstk1, hrc2.trans hrc1,
-            by simp [AVM.frameSet, hlen], hag2.2.1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+            by simp [AVM.frameSet, hlen], hag2.2.1, hcExSz, fun v hvLt hvLive => ?_⟩
           · rw [show k1 + k2 + r = k1 + (k2 + r) by omega, hrun1, hrun2]
           · have h2v := hag2.2.2.2 v hvLt hvLive
             by_cases hvC : v = desc.sCarry.toNat
             · rw [← h2v, list_getD_eq_frameGet _ desc.sCarry hvC,
                 list_getD_eq_frameGet _ desc.sCarry hvC,
-                frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]),
-                frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hc.sCarryLt])]
+                frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]),
+                frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hcCLt])]
             · by_cases hvI : v = desc.sIdx.toNat
               · rw [← h2v, list_getD_eq_frameGet _ desc.sIdx hvI,
                   list_getD_eq_frameGet _ desc.sIdx hvI,
-                  frameGet_set_ne _ hc.sIdxNeCarry, frameGet_set_ne _ hc.sIdxNeCarry,
-                  frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt),
-                  frameGet_frameSet_self _ (by rw [hlen1]; exact hc.sIdxLt), hLim1]
+                  frameGet_set_ne _ hcNe, frameGet_set_ne _ hcNe,
+                  frameGet_frameSet_self _ (by rw [hlen]; exact hcILt),
+                  frameGet_frameSet_self _ (by rw [hlen1]; exact hcILt), hLim1]
               · rw [← h2v, frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI,
                   frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
                 exact (hLive1 v hvLt hvI hvC hvLive).symm
@@ -1548,7 +1504,8 @@ private theorem limbAdd_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array 
         s'.pc = sExec.pc ∧ s'.mem = sExec.mem ∧
         s'.stk = sExec.stk ∧ s'.retCount = sExec.retCount ∧
         FrameAgree fn.numSlots.toNat (liveIn.getD desc.exitOff #[]) sExec.frame s'.frame) := by
-  have h1 := hc.iter s hpc hlen
+  have ⟨hcNe, hcILt, hcCLt, hcExSz, hcIter⟩ := hc
+  have h1 := hcIter s hpc hlen
   unfold execLimbAddAVM
   cases hst : stepLimbAddMem64 desc s.frame (AVM.frameGet s.frame desc.sIdx)
       (AVM.frameGet s.frame desc.sCarry) s.mem with
@@ -1588,20 +1545,20 @@ private theorem limbAdd_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array 
         obtain ⟨k2, s', hk2Pos, hrun2, hpc2, hmem2, hstk2, hrc2, hag2⟩ := htail
         refine ⟨k1 + k2, s', by omega, fun r => ?_, hpc2, hmem2,
           hstk2.trans hstk1, hrc2.trans hrc1,
-          by simp [AVM.frameSet, hlen], hag2.2.1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+          by simp [AVM.frameSet, hlen], hag2.2.1, hcExSz, fun v hvLt hvLive => ?_⟩
         · rw [show k1 + k2 + r = k1 + (k2 + r) by omega, hrun1, hrun2]
         · have h2v := hag2.2.2.2 v hvLt hvLive
           by_cases hvC : v = desc.sCarry.toNat
           · rw [← h2v, list_getD_eq_frameGet _ desc.sCarry hvC,
               list_getD_eq_frameGet _ desc.sCarry hvC,
-              frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]),
-              frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hc.sCarryLt])]
+              frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]),
+              frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hcCLt])]
           · by_cases hvI : v = desc.sIdx.toNat
             · rw [← h2v, list_getD_eq_frameGet _ desc.sIdx hvI,
                 list_getD_eq_frameGet _ desc.sIdx hvI,
-                frameGet_set_ne _ hc.sIdxNeCarry, frameGet_set_ne _ hc.sIdxNeCarry,
-                frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt),
-                frameGet_frameSet_self _ (by rw [hlen1]; exact hc.sIdxLt), hLim1]
+                frameGet_set_ne _ hcNe, frameGet_set_ne _ hcNe,
+                frameGet_frameSet_self _ (by rw [hlen]; exact hcILt),
+                frameGet_frameSet_self _ (by rw [hlen1]; exact hcILt), hLim1]
             · rw [← h2v, frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI,
                 frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
               exact (hLive1 v hvLt hvI hvC hvLive).symm
@@ -1609,14 +1566,14 @@ private theorem limbAdd_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array 
       refine ⟨(fun h => by cases h), fun sExec hsEq => ?_⟩
       subst hsEq
       refine ⟨k1, s1, hk1Pos, hrun1, hpc1, hmem1, hstk1, hrc1,
-        by simp [AVM.frameSet, hlen], hlen1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+        by simp [AVM.frameSet, hlen], hlen1, hcExSz, fun v hvLt hvLive => ?_⟩
       by_cases hvC : v = desc.sCarry.toNat
       · rw [list_getD_eq_frameGet _ desc.sCarry hvC, list_getD_eq_frameGet _ desc.sCarry hvC,
-          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]), hCarry1]
+          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]), hCarry1]
       · by_cases hvI : v = desc.sIdx.toNat
         · rw [list_getD_eq_frameGet _ desc.sIdx hvI, list_getD_eq_frameGet _ desc.sIdx hvI,
-            frameGet_set_ne _ hc.sIdxNeCarry,
-            frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt), hIdx1]
+            frameGet_set_ne _ hcNe,
+            frameGet_frameSet_self _ (by rw [hlen]; exact hcILt), hIdx1]
         · rw [frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
           exact (hLive1 v hvLt hvI hvC hvLive).symm
 
@@ -1692,12 +1649,12 @@ private theorem u64_ld8x_addr_eq (base idx : UInt64) (m : Nat)
       Nat.mod_mod, Nat.mod_mod, ← Nat.add_mod, Nat.add_assoc]
   exact hlhs.trans hrhs.symm
 
-private structure U4InvAgree (desc : LimbAddDesc) (f f0 : List UInt64) : Prop where
-  idx : AVM.frameGet f desc.sIdx = AVM.frameGet f0 desc.sIdx
-  lim : AVM.frameGet f desc.sLim = AVM.frameGet f0 desc.sLim
-  aBase : AVM.frameGet f desc.sAbase = AVM.frameGet f0 desc.sAbase
-  bBase : AVM.frameGet f desc.sBbase = AVM.frameGet f0 desc.sBbase
-  oBase : AVM.frameGet f desc.sObase = AVM.frameGet f0 desc.sObase
+private def U4InvAgree (desc : LimbAddDesc) (f f0 : List UInt64) : Prop :=
+  AVM.frameGet f desc.sIdx = AVM.frameGet f0 desc.sIdx ∧
+  AVM.frameGet f desc.sLim = AVM.frameGet f0 desc.sLim ∧
+  AVM.frameGet f desc.sAbase = AVM.frameGet f0 desc.sAbase ∧
+  AVM.frameGet f desc.sBbase = AVM.frameGet f0 desc.sBbase ∧
+  AVM.frameGet f desc.sObase = AVM.frameGet f0 desc.sObase
 
 private theorem u4InvAgree_refl (desc : LimbAddDesc) (f : List UInt64) :
     U4InvAgree desc f f := ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -1758,6 +1715,7 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
   let oBaseV := AVM.frameGet f0 desc.sObase; let idxM := idxV + UInt64.ofNat m
   unfold stepLimbAddMem64 readLimbAddMem64
   simp only [hAlen, hBlen, Option.map_some, Option.map_none, hmLt, ↓reduceIte]
+  rcases hInv with ⟨hInvI, hInvL, hInvA, hInvB, hInvO⟩
   have hadrA := u64_ld8x_addr_eq aBaseV idxV m hno
   have hadrB := u64_ld8x_addr_eq bBaseV idxV m hno
   have hadrO := u64_ld8x_addr_eq oBaseV idxV m hno
@@ -1766,17 +1724,17 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
     rw [show 0 + 1 + r = 1 + r by omega, Nat.add_comm 1 r]; dsimp only [AVM.run]
     have htrap : AVM.step P s = .trap := by
       unfold AVM.step; rw [hpc, hcode off (by omega), h0]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hInv.aBase, hInv.idx, hadrA, hldA]
+      dsimp only [Instr.sem, AVM.dstep]; rw [hInvA, hInvI, hadrA, hldA]
     rw [htrap]
   let f1 := AVM.frameSet s.frame va av
   let s1 : AVM.State := { s with pc := fn.entry.toNat + (off + 1), frame := f1 }
   have hs0 : AVM.step P s = .next s1 := by
     unfold AVM.step; rw [hpc, hcode off (by omega), h0]; dsimp only [Instr.sem, AVM.dstep]
-    rw [hInv.aBase, hInv.idx, hadrA, hldA]; simp [f1, s1, hpc, Nat.add_assoc]
+    rw [hInvA, hInvI, hadrA, hldA]; simp [f1, s1, hpc, Nat.add_assoc]
   have hf1B : AVM.frameGet f1 desc.sBbase = bBaseV := by
-    rw [frameGet_set_ne _ hvaB]; exact hInv.bBase
+    rw [frameGet_set_ne _ hvaB]; exact hInvB
   have hf1I : AVM.frameGet f1 desc.sIdx = idxV := by
-    rw [frameGet_set_ne _ hvaI]; exact hInv.idx
+    rw [frameGet_set_ne _ hvaI]; exact hInvI
   rcases hldB : AVM.memLoad s.mem 8 false (limbAddAddr bBaseV idxM) 0xffffffffffffffff with _ | bv
   · refine ⟨1, fun r => ?_⟩
     rw [show 1 + 1 + r = 1 + (1 + r) by omega, Nat.add_comm 1 (1 + r)]
@@ -1816,15 +1774,15 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
       frameSet_getD_ne _ _ _ h2u, frameSet_getD_ne _ _ _ h1u]
   have hf3Inv : U4InvAgree desc f3 f0 :=
     ⟨(hpresF3 _ (slot_toNat_ne_of_ne hvaI) (slot_toNat_ne_of_ne hvbI)
-        (slot_toNat_ne_of_ne hSumI) (slot_toNat_ne_of_ne hcOutI)).trans hInv.idx,
+        (slot_toNat_ne_of_ne hSumI) (slot_toNat_ne_of_ne hcOutI)).trans hInvI,
      (hpresF3 _ (slot_toNat_ne_of_ne hvaL) (slot_toNat_ne_of_ne hvbL)
-        (slot_toNat_ne_of_ne hSumL) (slot_toNat_ne_of_ne hcOutL)).trans hInv.lim,
+        (slot_toNat_ne_of_ne hSumL) (slot_toNat_ne_of_ne hcOutL)).trans hInvL,
      (hpresF3 _ (slot_toNat_ne_of_ne hvaA) (slot_toNat_ne_of_ne hvbA)
-        (slot_toNat_ne_of_ne hSumA) (slot_toNat_ne_of_ne hcOutA)).trans hInv.aBase,
+        (slot_toNat_ne_of_ne hSumA) (slot_toNat_ne_of_ne hcOutA)).trans hInvA,
      (hpresF3 _ (slot_toNat_ne_of_ne hvaB) (slot_toNat_ne_of_ne hvbB)
-        (slot_toNat_ne_of_ne hSumB) (slot_toNat_ne_of_ne hcOutB)).trans hInv.bBase,
+        (slot_toNat_ne_of_ne hSumB) (slot_toNat_ne_of_ne hcOutB)).trans hInvB,
      (hpresF3 _ (slot_toNat_ne_of_ne hvaO) (slot_toNat_ne_of_ne hvbO)
-        (slot_toNat_ne_of_ne hSumO) (slot_toNat_ne_of_ne hcOutO)).trans hInv.oBase⟩
+        (slot_toNat_ne_of_ne hSumO) (slot_toNat_ne_of_ne hcOutO)).trans hInvO⟩
   have hf3Sum : AVM.frameGet f3 sSum = sumV := by
     rw [frameGet_set_ne _ hSumCout,
       frameGet_frameSet_self _ (by simp [f2, f1, AVM.frameSet, hlen, hSumLt])]
@@ -1839,7 +1797,7 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
     dsimp only [AVM.run]; rw [hs2, Nat.add_comm 1 r]; dsimp only [AVM.run]
     have htrap : AVM.step P s3 = .trap := by
       unfold AVM.step; dsimp only [s3]; rw [hcode (off + 3) hbd, h3]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hf3Sum, hf3Inv.oBase, hf3Inv.idx, hadrO, hms']
+      dsimp only [Instr.sem, AVM.dstep]; rw [hf3Sum, hf3Inv.2.2.2.2, hf3Inv.1, hadrO, hms']
     rw [htrap]
   | some m' =>
     have hms' : AVM.memStore s.mem 8 (limbAddAddr oBaseV idxM) sumV = some m' := hms
@@ -1848,7 +1806,7 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
     have hs3 : AVM.step P s3 = .next s4 := by
       unfold AVM.step; dsimp only [s3]; rw [hcode (off + 3) hbd, h3]
       dsimp only [Instr.sem, AVM.dstep]
-      rw [hf3Sum, hf3Inv.oBase, hf3Inv.idx, hadrO, hms',
+      rw [hf3Sum, hf3Inv.2.2.2.2, hf3Inv.1, hadrO, hms',
         show fn.entry.toNat + (off + 3) + 1 = fn.entry.toNat + (off + 4) by omega]
     refine ⟨f3, fun r => ?_, by simp [f3, f2, f1, AVM.frameSet, hlen],
       frameGet_frameSet_self _ (by simp [f2, f1, AVM.frameSet, hlen, hcOutLt]),
@@ -1916,17 +1874,17 @@ private theorem u4_loop_mem64_split4 {desc : LimbAddDesc} {f : List UInt64} {lim
   dsimp only; rcases stepLimbAddMem64 desc f (i + UInt64.ofNat 1) c1 m1 with _ | ⟨c2, m2⟩; · rfl
   dsimp only; rcases stepLimbAddMem64 desc f (i + UInt64.ofNat 2) c2 m2 with _ | ⟨c3, m3⟩; · rfl
   dsimp only; rcases stepLimbAddMem64 desc f (i + UInt64.ofNat 3) c3 m3 with _ | ⟨c4, m4⟩; · rfl
-  simp only [limbAddLoopMem64]
+  dsimp only [limbAddLoopMem64]
 
-private structure LimbAddU4IterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (desc : LimbAddDesc) : Prop where
-  sIdxNeCarry : desc.sIdx ≠ desc.sCarry
-  sIdxLt : desc.sIdx.toNat < fn.numSlots.toNat
-  sCarryLt : desc.sCarry.toNat < fn.numSlots.toNat
-  exitLiveSz : (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat
-  sAlenEq : desc.sAlen? = some desc.sLim
-  sBlenEq : desc.sBlen? = none
-  iter4 : ∀ (s : AVM.State),
+private def LimbAddU4IterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (desc : LimbAddDesc) : Prop :=
+  desc.sIdx ≠ desc.sCarry ∧
+  desc.sIdx.toNat < fn.numSlots.toNat ∧
+  desc.sCarry.toNat < fn.numSlots.toNat ∧
+  (liveIn.getD desc.exitOff #[]).size = fn.numSlots.toNat ∧
+  desc.sAlen? = some desc.sLim ∧
+  desc.sBlen? = none ∧
+  (∀ (s : AVM.State),
     s.pc = fn.entry.toNat + desc.headerOff →
     s.frame.length = fn.numSlots.toNat →
     (AVM.frameGet s.frame desc.sIdx).toNat + 4 ≤ (AVM.frameGet s.frame desc.sLim).toNat →
@@ -1949,7 +1907,7 @@ private structure LimbAddU4IterContract (P : Prog) (fn : FnInfo) (liveIn : Array
         AVM.frameGet s1.frame desc.sObase = AVM.frameGet s.frame desc.sObase ∧
         (∀ v, v < fn.numSlots.toNat → v ≠ desc.sIdx.toNat → v ≠ desc.sCarry.toNat →
           (liveIn.getD desc.exitOff #[]).getD v false = true →
-          s1.frame.getD v 0 = s.frame.getD v 0)
+          s1.frame.getD v 0 = s.frame.getD v 0))
 
 private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc}
@@ -2084,8 +2042,8 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
     rw [show 12 + kt + 1 + r = 4 + (4 + (4 + (kt + 1 + r))) by omega, hrun1]
     simpa [sA, sB, show st + 4 + 4 = st + 8 by omega, show st + 8 + 4 = st + 12 by omega] using
       (hrun2 (4 + (kt + 1 + r))).trans ((hrun3 (kt + 1 + r)).trans (hkt r))
-  rcases q4 with ⟨c4, m4⟩; simp only [hS3, limbAddLoopMem64] at hst3 ⊢
-  obtain ⟨f4, hrun4, hlen4, hc4, hinv4, hpres4⟩ := hst3
+  rcases q4 with ⟨c4, m4⟩; rw [hS3] at hst3; dsimp only [limbAddLoopMem64] at hst3 ⊢
+  obtain ⟨f4, hrun4, hlen4, hc4, ⟨hinv4I, hinv4L, hinv4A, hinv4B, hinv4O⟩, hpres4⟩ := hst3
   rw [hc3Eq] at hc4
   let sD : AVM.State := { s with pc := fn.entry.toNat + (st + 16), frame := f4, mem := m4 }
   let f5 := AVM.frameSet f4 sIdx (AVM.frameGet s.frame sIdx + 4)
@@ -2093,7 +2051,7 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
   have hsD : AVM.step P sD = .next sE := by
     unfold AVM.step; dsimp only [sD]; rw [hcode (st + 16) (by omega), h16]
     dsimp only [Instr.sem, AVM.dstep]
-    rw [hinv4.idx, u64_and_allOnes_eq,
+    rw [hinv4I, u64_and_allOnes_eq,
       show fn.entry.toNat + (st + 16) + 1 = fn.entry.toNat + (st + 17) by omega]
   let sF : AVM.State :=
     { s with
@@ -2103,7 +2061,7 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
   have hf5Idx : AVM.frameGet f5 sIdx = AVM.frameGet s.frame sIdx + 4 :=
     frameGet_frameSet_self _ (by rw [hlen4]; exact hIdxLt)
   have hf5Lim : AVM.frameGet f5 sLim = AVM.frameGet s.frame sLim := by
-    rw [frameGet_set_ne _ hILim]; exact hinv4.lim
+    rw [frameGet_set_ne _ hILim]; exact hinv4L
   have hsE : AVM.step P sE = .next sF := by
     unfold AVM.step; dsimp only [sE]; rw [hcode (st + 17) (by omega), h17]
     dsimp only [Instr.sem, AVM.dstep]; rw [hf5Idx, hf5Lim]
@@ -2122,9 +2080,9 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
   refine ⟨sF, hrunAll, rfl, rfl, rfl, rfl,
     by simp [sF, f5, AVM.frameSet, hlen4], hf5Idx,
     by dsimp only [sF]; rw [frameGet_set_ne _ hIC.symm]; exact hc4, hf5Lim,
-    by dsimp only [sF]; rw [frameGet_set_ne _ hIAb]; exact hinv4.aBase,
-    by dsimp only [sF]; rw [frameGet_set_ne _ hIBb]; exact hinv4.bBase,
-    by dsimp only [sF]; rw [frameGet_set_ne _ hIOb]; exact hinv4.oBase,
+    by dsimp only [sF]; rw [frameGet_set_ne _ hIAb]; exact hinv4A,
+    by dsimp only [sF]; rw [frameGet_set_ne _ hIBb]; exact hinv4B,
+    by dsimp only [sF]; rw [frameGet_set_ne _ hIOb]; exact hinv4O,
     fun v hvLt hvI hvC hvLive => ?_⟩
   dsimp only [sF]; rw [frameSet_getD_ne _ _ _ hvI]
   exact (hpres4 v hvLt hvC hvLive).trans ((hpres3 v hvLt hvC hvLive).trans
@@ -2146,6 +2104,7 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
           FrameAgree fn.numSlots.toNat (liveIn.getD desc.exitOff #[])
             (AVM.frameSet (AVM.frameSet s.frame desc.sIdx (AVM.frameGet s.frame desc.sLim))
               desc.sCarry c') s'.frame := by
+  have ⟨hcNe, hcILt, hcCLt, hcExSz, hcAlEq, hcBlEq, hcIter4⟩ := hc
   intro q; induction q with
   | zero =>
     intro s hpc hlen hlt hdiff
@@ -2155,7 +2114,7 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
     have hinc4 : (AVM.frameGet s.frame desc.sIdx + 4).toNat =
         (AVM.frameGet s.frame desc.sIdx).toNat + 4 := by
       rw [UInt64.toNat_add, show (4 : UInt64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-    have h1 := hc.iter4 s hpc hlen h4; rw [show 4 * (0 + 1) = 4 from rfl]
+    have h1 := hcIter4 s hpc hlen h4; rw [show 4 * (0 + 1) = 4 from rfl]
     rcases hloop : limbAddLoopMem64 desc s.frame (AVM.frameGet s.frame desc.sLim) 4
         (AVM.frameGet s.frame desc.sIdx) (AVM.frameGet s.frame desc.sCarry) s.mem with _ | p4
     · simp only [hloop] at h1 ⊢; exact h1
@@ -2172,14 +2131,14 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
           (AVM.frameGet s.frame desc.sLim).toNat by omega
     simp only [hnot, ↓reduceIte] at hpc1
     refine ⟨18, s1, by omega, hrun1, hpc1, hmem1, hstk1, hrc1,
-      by simp [AVM.frameSet, hlen], hlen1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+      by simp [AVM.frameSet, hlen], hlen1, hcExSz, fun v hvLt hvLive => ?_⟩
     by_cases hvC : v = desc.sCarry.toNat
     · rw [list_getD_eq_frameGet _ desc.sCarry hvC, list_getD_eq_frameGet _ desc.sCarry hvC,
-        frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]), hCarry1]
+        frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]), hCarry1]
     by_cases hvI : v = desc.sIdx.toNat
     · rw [list_getD_eq_frameGet _ desc.sIdx hvI, list_getD_eq_frameGet _ desc.sIdx hvI,
-        frameGet_set_ne _ hc.sIdxNeCarry,
-        frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt), hIdx1, heqLim]
+        frameGet_set_ne _ hcNe,
+        frameGet_frameSet_self _ (by rw [hlen]; exact hcILt), hIdx1, heqLim]
     rw [frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
     exact (hLive1 v hvLt hvI hvC hvLive).symm
   | succ q' ih =>
@@ -2192,7 +2151,7 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
       rw [UInt64.toNat_add, show (4 : UInt64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
     rw [show 4 * (q' + 1 + 1) = 4 + 4 * (q' + 1) by omega,
       u4_loop_mem64_split4 (n := 4 * (q' + 1)) h4]
-    have h1 := hc.iter4 s hpc hlen h4
+    have h1 := hcIter4 s hpc hlen h4
     rcases hloop1 : limbAddLoopMem64 desc s.frame (AVM.frameGet s.frame desc.sLim) 4
         (AVM.frameGet s.frame desc.sIdx) (AVM.frameGet s.frame desc.sCarry) s.mem with _ | p4
     · simp only [hloop1] at h1 ⊢; exact h1
@@ -2205,10 +2164,10 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
     simp only [hlt4, ↓reduceIte] at hpc1
     have hAl1 : ∀ sl, desc.sAlen? = some sl →
         AVM.frameGet s1.frame sl = AVM.frameGet s.frame sl :=
-      fun sl hsl => by rw [hc.sAlenEq] at hsl; cases hsl; exact hLim1
+      fun sl hsl => by rw [hcAlEq] at hsl; cases hsl; exact hLim1
     have hBl1 : ∀ sl, desc.sBlen? = some sl →
         AVM.frameGet s1.frame sl = AVM.frameGet s.frame sl :=
-      fun sl hsl => by rw [hc.sBlenEq] at hsl; cases hsl
+      fun sl hsl => by rw [hcBlEq] at hsl; cases hsl
     have hcongr := limbAddLoopMem64_frame_congr (lim := AVM.frameGet s.frame desc.sLim)
       hA1 hAl1 hB1 hBl1 hO1 (4 * (q' + 1)) (AVM.frameGet s.frame desc.sIdx + 4) c4 m4
     rw [← hcongr, ← hLim1, ← hIdx1, ← hCarry1, ← hmem1]
@@ -2222,20 +2181,20 @@ private theorem u4_blocks_equiv {P : Prog} {fn : FnInfo} {liveIn : Array (Array 
     rcases pEnd with ⟨c', m'⟩; simp only [hloop2] at hih ⊢
     obtain ⟨k2, s', _, hrun2, hpc2, hmem2, hstk2, hrc2, hag2⟩ := hih
     refine ⟨18 + k2, s', by omega, fun r => ?_, hpc2, hmem2, hstk2.trans hstk1, hrc2.trans hrc1,
-      by simp [AVM.frameSet, hlen], hag2.2.1, hc.exitLiveSz, fun v hvLt hvLive => ?_⟩
+      by simp [AVM.frameSet, hlen], hag2.2.1, hcExSz, fun v hvLt hvLive => ?_⟩
     · rw [show 18 + k2 + r = 18 + (k2 + r) by omega, hrun1, hrun2]
     · have h2v := hag2.2.2.2 v hvLt hvLive
       by_cases hvC : v = desc.sCarry.toNat
       · rw [← h2v, list_getD_eq_frameGet _ desc.sCarry hvC,
           list_getD_eq_frameGet _ desc.sCarry hvC,
-          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hc.sCarryLt]),
-          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hc.sCarryLt])]
+          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hcCLt]),
+          frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen1, hcCLt])]
       by_cases hvI : v = desc.sIdx.toNat
       · rw [← h2v, list_getD_eq_frameGet _ desc.sIdx hvI,
           list_getD_eq_frameGet _ desc.sIdx hvI,
-          frameGet_set_ne _ hc.sIdxNeCarry, frameGet_set_ne _ hc.sIdxNeCarry,
-          frameGet_frameSet_self _ (by rw [hlen]; exact hc.sIdxLt),
-          frameGet_frameSet_self _ (by rw [hlen1]; exact hc.sIdxLt), hLim1]
+          frameGet_set_ne _ hcNe, frameGet_set_ne _ hcNe,
+          frameGet_frameSet_self _ (by rw [hlen]; exact hcILt),
+          frameGet_frameSet_self _ (by rw [hlen1]; exact hcILt), hLim1]
       rw [← h2v, frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI,
         frameSet_getD_ne _ _ _ hvC, frameSet_getD_ne _ _ _ hvI]
       exact (hLive1 v hvLt hvI hvC hvLive).symm
@@ -2254,7 +2213,7 @@ private theorem limbAddU4_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Arra
         s'.pc = sExec.pc ∧ s'.mem = sExec.mem ∧
         s'.stk = sExec.stk ∧ s'.retCount = sExec.retCount ∧
         FrameAgree fn.numSlots.toNat (liveIn.getD desc.exitOff #[]) sExec.frame s'.frame) := by
-  rw [hc.sAlenEq, hc.sBlenEq] at halign
+  rw [hc.2.2.2.2.1, hc.2.2.2.2.2.1] at halign
   simp only [limbAddUnroll4AlignOk, Option.isSome_some, Option.isSome_none, Bool.not_true,
     Bool.false_or, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at halign
   obtain ⟨hlt, hand⟩ := halign

@@ -15,6 +15,30 @@ namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 open Std Std.ExtHashMap Lean.Grind Lean.Grind.CommRing
 open LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+private theorem sep13_to_hptc_m {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem sep13_of_hptc_m {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem sep13_to_htmc_m {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
+    (A1 ⋆ A3 ⋆ A4 ⋆ (A2 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem sep13_of_htmc_m {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (A1 ⋆ A3 ⋆ A4 ⋆ (A2 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m) :
+    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 /-- Targeted split exposing `hdr`, `pool`, `tmon`, `tcoef` for `crp_int_mul_row`. -/
 public theorem intWorkMem_split_hptc {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -33,15 +57,16 @@ public theorem intWorkMem_split_hptc {work unit : BitVec 64}
          array64 (intPtrTmon work unit) tmon' ⋆ array64 (intPtrTcoef work unit) tcoef' ⋆ Rrest) m' →
         (IntWorkMem work unit.toNat hdr' pool' tmon' tcoef' tmpMon tmpCoef ix ix2
           bnPool bnA bnB bnOut ⋆ R) m' := by
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, hsep⟩ := intWorkMem_to_sep hm
-  refine ⟨h1, h2, h3, h4, h9, h13, h14,
-    array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
-    array64 (intPtrIx work unit) ix ⋆ array64 (intPtrIx2 work unit) ix2 ⋆
-    array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA ⋆
-    array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆ R,
-    by simp only [sep_assoc] at hsep ⊢; exact hsep,
-    fun h' p' tm' tc' m' hh hp ht hc hm' => intWorkMem_of_sep hh hp ht hc h5 h6 h7 h8 h9 h10 h11
-      h12 h13 h14 (by simp only [sep_assoc] at hm' ⊢; exact hm')⟩
+  have hs := intWorkMem_to_sep hm
+  exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
+    sep13_to_hptc_m hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    fun _ _ _ _ _ hh hp ht hc hm' =>
+      intWorkMem_of_sep hh hp ht hc hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_hptc_m hm')⟩
+
 /-- Targeted split exposing `hdr`, `tmon`, `tcoef` for `crp_int_mul_slices` / `crp_int_op_pow`. -/
 public theorem intWorkMem_split_htmc {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -60,15 +85,15 @@ public theorem intWorkMem_split_htmc {work unit : BitVec 64}
          array64 (intPtrTcoef work unit) tcoef' ⋆ Rrest) m' →
         (IntWorkMem work unit.toNat hdr' pool tmon' tcoef' tmpMon tmpCoef ix ix2
           bnPool bnA bnB bnOut ⋆ R) m' := by
-  obtain ⟨h1, h2, h3, h4, h9, h13, h14, tP, hsep, hre⟩ := intWorkMem_split_hptc hm
-  have hswap : ∀ (A B C D E : Mem 64 → Prop),
-      (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) = (A ⋆ (C ⋆ (D ⋆ (B ⋆ E)))) := fun A B C D E => by
-    congr 1; rw [← sep_assoc C D E, ← sep_assoc B (C ⋆ D) E, sep_comm B (C ⋆ D),
-      sep_assoc (C ⋆ D) B E, sep_assoc C D (B ⋆ E)]
-  refine ⟨h1, h2, h3, h4, h9, h13, h14, array64 (intPtrPool work) pool ⋆ tP, ?_,
-    fun h' tm' tc' m' hh ht hc hm' => hre h' pool tm' tc' m' hh h2 ht hc ?_⟩
-  · simp only [sep_assoc] at hsep ⊢; rwa [← hswap]
-  · simp only [sep_assoc] at hm' ⊢; rwa [hswap]
+  have hs := intWorkMem_to_sep hm
+  exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
+    sep13_to_htmc_m hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    fun _ _ _ _ hh ht hc hm' =>
+      intWorkMem_of_sep hh hs.2.1 ht hc hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (sep13_of_htmc_m hm')⟩
 private theorem intState_extend_pres {unit : Nat}
     {hdr pool tmon tcoef bnPool hdr' pool' tmon' tcoef' bnPool' : List (BitVec 64)}
     (hpL : pool.length = 3 * unit) (hpL' : pool'.length = 3 * unit) (htmL : tmon.length = unit)
@@ -92,7 +117,10 @@ private theorem intState_extend_pres {unit : Nat}
     IntStateWf unit hdr' pool' tmon' tcoef' bnPool' ∧ IntIdealSound hdr' pool' tmon' tcoef' bnPool'
         ∧
     IntExtends hdr pool tmon tcoef bnPool hdr' pool' tmon' tcoef' bnPool' := by
-  have ⟨hm1, hmU0, hp0, hb1, _, _, hspU, hnhU, hnsU, _, hsWf, hhWf, hstWf⟩ := hwf
+  have hm1 := hwf.1; have hp0 := hwf.2.2.1; have hb1 := hwf.2.2.2.1
+  have hspU := hwf.2.2.2.2.2.2.1; have hnhU := hwf.2.2.2.2.2.2.2.1
+  have hnsU := hwf.2.2.2.2.2.2.2.2.1; have hsWf := hwf.2.2.2.2.2.2.2.2.2.2.1
+  have hhWf := hwf.2.2.2.2.2.2.2.2.2.2.2.1; have hstWf := hwf.2.2.2.2.2.2.2.2.2.2.2.2
   have h2 := hkeep 2 (Or.inl rfl)
   have h3 := hkeep 3 (Or.inr (Or.inl rfl))
   have h4 := hkeep 4 (Or.inr (Or.inr (Or.inl rfl)))
@@ -141,7 +169,7 @@ private theorem intState_extend_pres {unit : Nat}
       rw [intExtends_stepDen hwf hpL hpL' htmL htmL' htcL htcL' hbpL hbpL' hext hwf' ht ctx]
       exact hb.2 t ht⟩
 
-public theorem intState_hdr_scratch_pres {unit : Nat}
+private theorem intState_hdr_scratch_pres {unit : Nat}
     {hdr pool tmon tcoef bnPool hdr' : List (BitVec 64)}
     (hpL : pool.length = 3 * unit) (htmL : tmon.length = unit) (htcL : tcoef.length = unit)
     (hbpL : bnPool.length = 4 * unit) (hwf : IntStateWf unit hdr pool tmon tcoef bnPool)

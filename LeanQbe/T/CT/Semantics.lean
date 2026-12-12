@@ -32,6 +32,7 @@ Returns `none` iff an unmatched `.retFn` occurs at depth `0`. -/
 def callDepthFrom : Nat → LeakTrace → Option Nat
   | d, [] => some d
   | d, .call _ :: rest => callDepthFrom (d + 1) rest
+  | d, .callInd _ :: rest => callDepthFrom (d + 1) rest
   | 0, .retFn :: _ => none
   | d + 1, .retFn :: rest => callDepthFrom d rest
   | d, _ :: rest => callDepthFrom d rest
@@ -65,6 +66,8 @@ def ObsSem.ctDefault (prof : DoitProfile := .portable) : ObsSem LeakTrace where
   onJump tr k := k tr
   onCall f tr k := k (tr ++ [.call f])
   onCallTable tbl idx f tr k := k (tr ++ [.callTable tbl.name idx, .call f])
+  onFnAddr _ _ tr k := k tr
+  onCallInd target tr k := k (tr ++ [.callInd target])
   onRet tr k := k (tr ++ [.retFn])
   onExit f tr k := k (tr ++ [.exitFn f])
   onHlt _ := False
@@ -73,6 +76,12 @@ def ObsSem.ctDefault (prof : DoitProfile := .portable) : ObsSem LeakTrace where
 abbrev Func.wpCt (prof : DoitProfile := .portable) {as rs : List Ty}
     (Γ : WpEnvG LeakTrace) (f : Func as rs) : SpecG LeakTrace as rs :=
   f.wpGen (ObsSem.ctDefault prof) Γ
+
+/-- Unified SLRO + indirect-call CT-by-default weakest precondition of a closed `Func`. -/
+abbrev Func.wpCtRo (prof : DoitProfile := .portable) (ro : RoState) {as rs : List Ty}
+    (Γ : WpEnvG LeakTrace) (Ψ : CodeSpecEnvG LeakTrace) (f : Func as rs) :
+    SpecG LeakTrace as rs :=
+  f.wpGenRo ro (ObsSem.ctDefault prof) Γ Ψ
 
 /-- Lift a trace-agnostic `WP.Env` into `WpEnvG LeakTrace` with trivial frame `True`. -/
 def WpEnvG.ignoreTrace (Γ : Env) : WpEnvG LeakTrace :=
@@ -140,7 +149,7 @@ theorem callDepthFrom_append (t₁ t₂ : LeakTrace) :
   | cons e rest ih =>
     intro d
     cases e with
-    | call _ => exact ih (d + 1)
+    | call _ | callInd _ => exact ih (d + 1)
     | retFn =>
       cases d with
       | zero => rfl
@@ -157,7 +166,7 @@ theorem callDepthFrom_add (k : Nat) (tr : LeakTrace) :
   | cons e rest ih =>
     intro d d' h
     cases e with
-    | call _ =>
+    | call _ | callInd _ =>
       dsimp only [callDepthFrom] at h ⊢
       have heq : d + k + 1 = (d + 1) + k := by omega
       rw [heq]
@@ -172,17 +181,18 @@ theorem callDepthFrom_add (k : Nat) (tr : LeakTrace) :
     | _ => exact ih h
 
 theorem callDepthFrom_of_no_call_ret {evs : LeakTrace}
-    (hno : ∀ e ∈ evs, (∀ f, e ≠ .call f) ∧ e ≠ .retFn) (d : Nat) :
+    (hno : ∀ e ∈ evs, (∀ f, e ≠ .call f) ∧ (∀ p, e ≠ .callInd p) ∧ e ≠ .retFn) (d : Nat) :
     callDepthFrom d evs = some d := by
   induction evs generalizing d with
   | nil => rfl
   | cons e rest ih =>
     have he := hno e List.mem_cons_self
-    have hrest : ∀ e' ∈ rest, (∀ f, e' ≠ .call f) ∧ e' ≠ .retFn :=
+    have hrest : ∀ e' ∈ rest, (∀ f, e' ≠ .call f) ∧ (∀ p, e' ≠ .callInd p) ∧ e' ≠ .retFn :=
       fun e' hm => hno e' (List.mem_cons_of_mem _ hm)
     cases e with
     | call f => exact absurd rfl (he.1 f)
-    | retFn => exact absurd rfl he.2
+    | callInd p => exact absurd rfl (he.2.1 p)
+    | retFn => exact absurd rfl he.2.2
     | _ => exact ih hrest d
 
 theorem IsBalanced.nil : IsBalanced [] := rfl
@@ -199,10 +209,20 @@ theorem IsBalanced.toExitTrace {tr : LeakTrace} (h : IsBalanced tr) : IsExitTrac
 theorem IsBalanced.leakEvents (prof : DoitProfile) {sig rs : List Ty}
     (code : OpCode sig rs) (args : Tup Val sig) :
     IsBalanced (code.leakEvents prof args) :=
-  callDepthFrom_of_no_call_ret (code.leakEvents_no_call_ret prof args) 0
+  callDepthFrom_of_no_call_ret (fun e he =>
+    let h := code.leakEvents_no_call_ret prof args e he
+    ⟨h.1, code.leakEvents_no_callInd prof args e he, h.2⟩) 0
 
 theorem IsBalanced.call_ret (f : Sym) {Δ : LeakTrace} (hret : IsRetTrace Δ) :
     IsBalanced (.call f :: Δ) := by
+  rcases hret with ⟨body, rfl, hbal⟩
+  dsimp only [IsBalanced, callDepthFrom]
+  have hb1 : callDepthFrom 1 body = some 1 := callDepthFrom_add 1 body hbal
+  rw [callDepthFrom_append, hb1]
+  rfl
+
+theorem IsBalanced.callInd_ret (p : BitVec 64) {Δ : LeakTrace} (hret : IsRetTrace Δ) :
+    IsBalanced (.callInd p :: Δ) := by
   rcases hret with ⟨body, rfl, hbal⟩
   dsimp only [IsBalanced, callDepthFrom]
   have hb1 : callDepthFrom 1 body = some 1 := callDepthFrom_add 1 body hbal
@@ -222,6 +242,11 @@ theorem IsExitTrace.call_exit (f : Sym) {Δ : LeakTrace} (hex : IsExitTrace Δ) 
   rcases hex with ⟨d, hd⟩
   exact ⟨d + 1, callDepthFrom_add 1 Δ hd⟩
 
+theorem IsExitTrace.callInd_exit (p : BitVec 64) {Δ : LeakTrace} (hex : IsExitTrace Δ) :
+    IsExitTrace (.callInd p :: Δ) := by
+  rcases hex with ⟨d, hd⟩
+  exact ⟨d + 1, callDepthFrom_add 1 Δ hd⟩
+
 end LeanQbe.T.CT
 
 namespace LeanQbe.T
@@ -238,6 +263,8 @@ theorem ObsSem.ctDefault_mono (prof : DoitProfile) : (ObsSem.ctDefault prof).Mon
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
   stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
@@ -252,6 +279,8 @@ theorem ObsSem.ctDefault_frameInv_true (prof : DoitProfile) :
   jump_frame _ _ := trivial
   call_frame _ _ _ := trivial
   callTable_frame _ _ _ _ _ := trivial
+  fnAddr_frame _ _ _ _ := trivial
+  callInd_frame _ _ _ := trivial
   stackalloc_frame _ _ _ _ _ := trivial
   ret_frame _ _ := trivial
   exit_frame _ _ _ := trivial
@@ -308,7 +337,7 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     dsimp only [wp, wpGen, Op.wp, ObsSem.ctDefault] at hw ⊢
     rw [trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hG.append vs) hD m _ hvs) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ hw
     exact hw
   | load _ ha _ ih =>
@@ -339,6 +368,9 @@ private theorem wpCt_erase_trace_of_wf (prof : DoitProfile) {Γ : Env} {rs : Lis
     refine ⟨f, hf, P₀, E₀, hcall, fun r m' hp => ?_, fun g cs ys m' he => ?_⟩
     · exact ih r r (hG.append r) hD m' [] (hk r m' [] (hP₀ r m' [] trivial hp))
     · exact hex g cs ys m' [] (hE₀ g cs ys m' [] trivial he)
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ hw
+    exact hw
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr ⟨hok, hw⟩
     dsimp only [wp]
@@ -481,7 +513,7 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
     rw [← trel_vals hG hargs, List.append_assoc]
     exact ⟨OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mp h,
            OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _).mpr h⟩
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _
     exact Iff.rfl
   | load _ ha _ ih =>
@@ -559,6 +591,9 @@ private theorem wpCt_shift_trace_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTra
         exact (ih r r (hG.append r) hD m' tr'').mpr (hk₂ r m' tr'' hp)
       · rintro g cs ys m' _ ⟨tr'', rfl, he⟩
         exact hex₂ g cs ys m' tr'' he
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _
+    exact Iff.rfl
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr
     dsimp only [wpGen, ObsSem.ctDefault]
@@ -721,7 +756,7 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs =>
       ih vs vs (hG.append vs) hD m _ (hbal.append (IsBalanced.leakEvents prof code _)) hvs) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ _ hw
     exact hw
   | load _ ha _ ih =>
@@ -812,6 +847,9 @@ private theorem wpCt_balanced_of_wf (prof : DoitProfile) {Γ : WpEnvG LeakTrace}
             (hbal.append (rfl : IsBalanced [.callTable tbl.name idx₁.val]))
             (IsExitTrace.call_exit f hexit)
       exact ⟨hex', hex g cs ys m' _ he⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact hw
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr hbal ⟨hok, h₁⟩
     dsimp only [wpGen, ObsSem.ctDefault]

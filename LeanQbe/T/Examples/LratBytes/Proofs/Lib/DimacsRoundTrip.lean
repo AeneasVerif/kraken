@@ -12,7 +12,7 @@ import LeanQbe.T.Examples.LratBytes.Proofs.Lib.DimacsScan
 /-!
 # Pure DIMACS Body Soundness & Encoder Round-Trip (`LratBytes.Proofs.Lib.DimacsRoundTrip`)
 
-Proves `parseBodyPure_sound` and `parseDimacs_encodeDimacs`.
+Proves `parseBodyPure_sound` and `parseDimacs_encodeDimacs` via `Dimacs.RoundTrip`.
 -/
 
 set_option autoImplicit false
@@ -41,7 +41,7 @@ private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (B
       · subst hb45; rw [parseClausePure_succ_45 hsw] at hp
         split at hp; · nomatch hp
         rcases hpn : parseNat rest with _ | ⟨v, rest1⟩ <;> rw [hpn] at hp; · nomatch hp
-        dsimp at hp; split at hp; · nomatch hp
+        dsimp only at hp; split at hp; · nomatch hp
         rename_i hnv
         simp only [Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq, not_or] at hnv
         have hv1 : 1 ≤ v := by omega
@@ -56,9 +56,11 @@ private theorem parseClausePure_sound_aux {fuel mv poolRem : Nat} {acc : List (B
       · rw [parseClausePure_succ_pos hsw hb45] at hp
         split at hp; · nomatch hp
         rcases hpn : parseNat (b :: rest) with _ | ⟨v, rest1⟩ <;> rw [hpn] at hp; · nomatch hp
-        dsimp at hp
+        dsimp only at hp
         by_cases hv0 : v = 0
-        · subst hv0; simp at hp; obtain ⟨rfl, _, rfl⟩ := hp
+        · subst hv0; simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq,
+            Prod.mk.injEq] at hp
+          obtain ⟨rfl, _, rfl⟩ := hp
           refine ⟨?_, fun x hx => hacc x (List.mem_reverse.mp hx)⟩
           rw [parseClauseAux_succ_pos hsw hb45, hpn, ← List.map_reverse]; rfl
         · simp only [beq_eq_false_iff_ne.mpr hv0, Bool.false_eq_true, ↓reduceIte] at hp
@@ -90,20 +92,20 @@ private theorem parseBodyPure_sound_aux {mv k poolRem poolRem' : Nat}
     cases hsw : (skipWsComments bs).isEmpty <;> rw [hsw] at hbody
     · simp only [Bool.false_eq_true, ↓reduceIte] at hbody; cases hbody
     · simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hbody; obtain ⟨rfl, _⟩ := hbody
-      have hsw' : (Dimacs.skipWsComments bs).isEmpty = true := hsw
-      exact ⟨fun cnf0 => by
-          dsimp only [parseClauses]; rw [Dimacs.parseClauses.eq_def]; simp only [hsw', ↓reduceIte],
+      exact ⟨fun cnf0 => by rw [Dimacs.parseClauses_zero, hsw]; rfl,
         by simp, fun cl hcl => hrev cl (List.mem_reverse.mp hcl)⟩
   | succ k ih =>
     rcases hcl : parseClausePure (bs.length + 1) mv poolRem [] bs with _ | ⟨clits, poolRem1, bs'⟩
     · rw [parseBodyPure, hcl] at hbody; cases hbody
-    · rw [parseBodyPure, hcl] at hbody; dsimp at hbody
+    · rw [parseBodyPure, hcl] at hbody; dsimp only [bind, Option.bind] at hbody
       obtain ⟨hcl_aux, hcl_val⟩ := parseClausePure_sound_aux hmv (by simp) hcl
-      have hparse_cl : Dimacs.parseClause mv bs = some (toClause clits, bs') := hcl_aux
+      have hparse_cl : parseClause mv bs = some (toClause clits, bs') := hcl_aux
       obtain ⟨hcnf_eq, hlen, hval_all⟩ := ih (fun cl hmem => by
         rcases List.mem_cons.mp hmem with rfl | hmem; exact hcl_val; exact hrev cl hmem) hbody
       refine ⟨fun cnf0 => ?_, by simp [hlen]; omega, hval_all⟩
-      dsimp only [parseClauses]; rw [Dimacs.parseClauses.eq_def]; dsimp; rw [hparse_cl]; grind
+      rw [Dimacs.parseClauses_succ, hparse_cl]; dsimp only [Option.bind]
+      simpa only [List.reverse_cons, List.foldl_append, List.foldl_cons, List.foldl_nil] using
+        hcnf_eq cnf0
 
 public theorem parseBodyPure_sound {cnfBytes bodyRest : List UInt8} {mv nc poolInts poolRem' : Nat}
     {clauses : List (List (BitVec 64))} (hhdr : parseHeader cnfBytes = some (mv, nc, bodyRest))
@@ -113,7 +115,7 @@ public theorem parseBodyPure_sound {cnfBytes bodyRest : List UInt8} {mv nc poolI
       some (clauses.foldl (fun c lits => c.add (toClause lits)) CNF.empty) ∧
     clauses.length = nc ∧ (∀ cl ∈ clauses, ∀ x ∈ cl, IsValidLit mv x) := by
   obtain ⟨hclauses, hlen, hval⟩ := parseBodyPure_sound_aux hmv (by simp) hbody
-  exact ⟨by unfold parseDimacs; grind, by simpa using hlen, hval⟩
+  exact ⟨by unfold parseDimacs; rw [hhdr]; exact hclauses CNF.empty, by simpa using hlen, hval⟩
 
 /-! ## 2. DIMACS encoder round-trip (`parseDimacs_encodeDimacs`) -/
 

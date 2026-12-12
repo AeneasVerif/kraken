@@ -21,19 +21,26 @@ meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 # CI-Safe Synthetic Unit Tests for BIO Per-Module Verified JIT CEC (`BioModuleCecTest`)
 
 Exercises the full Layer L2 BIO per-module CEC stack (`BioElab` → `BioAlign` → `BioModuleCec` →
-kernel-verified x86-64 `cecRealX64` / `cecProc`) exclusively on hand-written synthetic structural
-Verilog netlists (ZERO external netlist required, runs cleanly in CI):
+kernel-verified `520`-function QBE-IR `cecInterpRealization` under `Tier1.Host.None`) exclusively
+on hand-written synthetic structural Verilog netlists (ZERO external netlist required, CI-safe):
 
 1. **Single-clock BIO leaf (`synth_bio_unit`, `8` FF):** combines `MB4SRLSDFQD` banked flops,
    QN-only inverted `SDFQNOPTBAD` (`flag_reg`, auto-detected `inv = true`), async-set
    `MB2SRLSDFSNQD` (`mask_reg`), ICG-gated `SDFKCNQD` (`hold_bit_reg`), BIO-new `XNR3D`,
    post-CTS clock auto-aliasing, DFT zero-ties, and dead `LNQD` lockup-latch pruning:
-   - Verified in `IO` via `checkBioModuleEquiv` (`cecRealX64`, `rc = 20` UNSAT).
-   - Verified as a compile-time `MetaM` zero-gap `TraceEquiv` theorem via
-     `declareElabTraceEquivLive` (`LeanQbe.Attest.runExec cecProc`, `<= std3` + `1` `_native_obs`).
-   - Negative-control mutant (`qSynthBioUnitMut`) rejected with `rc = 10` SAT.
+   - Verified in `IO` via `checkBioModuleEquiv` (`cecInterpRealization`, `rc = 20` UNSAT).
+   - Verified as a compile-time `MetaM` zero-gap theorem via `declareElabTraceEquivLive`:
+     under `Tier1.Host.None`, declares `BioModuleCecTest.Live.synthBio_bv_traceEquiv_of_cecPost`
+     (`<= std3`, `0` custom axioms) and runs `cecInterpRealization` (`rc = 20`) at compile time
+     (`mode=std3_cond+verified_interp`); importing `Tier1.Host.CecX64` upgrades automatically to
+     unconditional `synthBio_bv_traceEquiv` (`<= std3 + 1 _native_obs`).
+   - PO-mutant negative control (`qSynthBioUnitMut`) rejected with `rc = 10` SAT.
+   - FF next-state-only negative control (`qSynthBioUnitFfMut`, identical POs) rejected with
+     `rc = 10` SAT.
 2. **Dual-clock BIO CDC leaf (`synth_bio_cdc`, `3` FF, `clk_a` + `clk_b` + CTS alias):**
-   verifies `multiClock := true` + `ticksToEnables` alignment and `cecRealX64` (`rc = 20` UNSAT).
+   verifies `multiClock := true` + `ticksToEnables` alignment (`rc = 20` UNSAT).
+3. **Fail-closed alignment negative controls (`alignModule`):** verifies rejection of duplicate PO
+   keys, unmapped extra Impl POs, and mismatched flop sets.
 -/
 
 set_option autoImplicit false
@@ -119,6 +126,33 @@ theorem qSynthBioUnit_wf : qSynthBioUnit.Wf :=
         { acc := accN, flag := flagN, mask := maskN, hold_bit := holdN }
       -- Mutant bug: drops `st.mask[1]` from `z`
       let zOut := st.flag ^^^ st.hold_bit ^^^ st.mask[0]
+      let out : SynthBioOut := { y := st.acc, z := zOut }
+      (stN, out))
+
+/-- FF next-state-only mutant of `qSynthBioUnit`: POs (`y`, `z`) are identical to `qSynthBioUnit`,
+while `hold_bit`'s next-state flips `st.flag ^^^ b0` to `!(st.flag ^^^ b0)`. Confirms the step
+miter checks next-state flip-flops as well as primary outputs (`rc = 10` SAT). -/
+@[expose] def qSynthBioUnitFfMut :
+    QSeqModule SynthBioIn.qtype SynthBioState.qtype SynthBioOut.qtype :=
+  mkSeq "synth_bio_unit_ff_mut" (quartz|
+    fn step_synth_bio_ff_mut (arg : .pair SynthBioState.qtype SynthBioIn.qtype) :
+        .pair SynthBioState.qtype SynthBioOut.qtype :=
+      let (st, inp) := arg
+      let a0 := inp.a[0]; let a1 := inp.a[1]; let a2 := inp.a[2]
+      let b0 := inp.b[0]; let b1 := inp.b[1]; let b2 := inp.b[2]
+      let d0 := if inp.rst_n then (a0 ^^^ b0) else false
+      let d1 := if inp.rst_n then (a1 && b1) else false
+      let d2 := if inp.rst_n then (a2 || b2) else false
+      let d3 := if inp.rst_n then !(a0 ^^^ a1 ^^^ a2) else false
+      let accN := d3 ++ d2 ++ d1 ++ d0
+      let flagN := if !inp.rst_n then true else (a0 && b0)
+      let maskN := if !inp.rst_n then 3#2 else inp.a[1:0]
+      -- FF-only mutant bug: inverts next-state data of `hold_bit`
+      let holdN :=
+        if inp.en then (if !inp.rst_n then false else !(st.flag ^^^ b0)) else st.hold_bit
+      let stN : SynthBioState :=
+        { acc := accN, flag := flagN, mask := maskN, hold_bit := holdN }
+      let zOut := st.flag ^^^ st.hold_bit ^^^ st.mask[0] ^^^ st.mask[1]
       let out : SynthBioOut := { y := st.acc, z := zOut }
       (stN, out))
 
@@ -241,7 +275,8 @@ endmodule
 
 end
 
-/-! ## 3. Compile-Time Zero-Gap `MetaM` Theorem Verification (`<= std3` + `1` `_native_obs`) -/
+/-! ## 3. Compile-Time Zero-Gap `MetaM` Theorem Verification (`std3_cond+verified_interp` /
+`native_obs`) -/
 
 run_meta do
   let d ← IO.ofExcept (parseDesign synthBioUnitVerilog)
@@ -263,19 +298,20 @@ run_meta do
   unless invCnt == 1 && simMis == 0 do
     throwError "BioModuleCecTest: expected invCnt=1, simMis=0, got ({invCnt}, {simMis})"
   let rm ← IO.ofExcept <| buildSignedRMap al.flopPerm invArr []
-  let (thmName, closedNative) ← declareElabTraceEquivLive
+  let (thmName, thmMode) ← declareElabTraceEquivLive
     `BioModuleCecTest.Live "synthBio"
     ``SynthBioIn.qtype ``SynthBioState.qtype ``SynthBioOut.qtype
     ``qSynthBioUnit ``qSynthBioUnit_wf
     qSynthBioUnit nlGoldIo rm
-  let mode := if closedNative then "native_obs" else "std3+verified_interp"
-  IO.println s!"BioModuleCecTest [MetaM]: declared `{thmName}` (8 FF, inv=1, mode={mode})"
+  IO.println s!"BioModuleCecTest [MetaM]: declared `{thmName}` \
+(8 FF, inv=1, mode={thmMode.describe})"
 
 end BioModuleCecTest
 
 public section
 
 open LeanQbe.T.Examples.Cec.Netlist
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
 open Bao1xBioNetlist.BioElab
 open Bao1xBioNetlist.BioModuleCec
 open BioModuleCecTest
@@ -292,14 +328,23 @@ def main : IO UInt32 := do
   unless r1.flopCount == 8 && r1.invFlopCount == 1 && r1.cecRc == 20 do
     throw <| IO.userError s!"BioModuleCecTest t1 unexpected report: {repr r1}"
   IO.println s!"  [OK] synth_bio_unit: UNSAT rc=20 (8 FF, inv=1 auto-detected, {r1.elapsedMs} ms)"
-  -- Test 2: Negative-control mutant must return rc=10 (SAT)
+  -- Test 2a: PO negative-control mutant must return rc=10 (SAT)
   let rMut ← checkBioModuleEquiv sess d1 c1 "synth_bio_unit"
     { tieDftZero := true, dropScanOuts := true
     , autoAliasCtsTo? := some "clk", multiClock := false, rebuildIcg := false }
     qSynthBioUnitMut synthBioUnitSpec (expectSat := true)
   unless rMut.cecRc == 10 do
-    throw <| IO.userError s!"BioModuleCecTest t2 mutant unexpected rc={rMut.cecRc}"
-  IO.println s!"  [OK] synth_bio_unit_mut: SAT rc=10 rejected cleanly ({rMut.elapsedMs} ms)"
+    throw <| IO.userError s!"BioModuleCecTest t2a mutant unexpected rc={rMut.cecRc}"
+  IO.println s!"  [OK] synth_bio_unit_mut (PO): SAT rc=10 rejected cleanly ({rMut.elapsedMs} ms)"
+  -- Test 2b: FF next-state-only mutant (identical POs) must return rc=10 (SAT)
+  let rFfMut ← checkBioModuleEquiv sess d1 c1 "synth_bio_unit"
+    { tieDftZero := true, dropScanOuts := true
+    , autoAliasCtsTo? := some "clk", multiClock := false, rebuildIcg := false }
+    qSynthBioUnitFfMut synthBioUnitSpec (expectSat := true)
+  unless rFfMut.cecRc == 10 do
+    throw <| IO.userError s!"BioModuleCecTest t2b FF-only mutant unexpected rc={rFfMut.cecRc}"
+  IO.println s!"  [OK] synth_bio_unit_ff_mut (FF-only): SAT rc=10 rejected \
+({rFfMut.elapsedMs} ms)"
   -- Test 3: Dual-clock synthetic BIO CDC unit (multiClock := true + ticksToEnables)
   let d2 ← IO.ofExcept (parseDesign synthBioCdcVerilog)
   let (c2, _, _) ← IO.ofExcept (classifyBioDesign d2 true)
@@ -310,7 +355,29 @@ def main : IO UInt32 := do
   unless r2.flopCount == 3 && r2.domains.size == 2 && r2.cecRc == 20 do
     throw <| IO.userError s!"BioModuleCecTest t3 unexpected report: {repr r2}"
   IO.println s!"  [OK] synth_bio_cdc (dual-clock): UNSAT rc=20 (3 FF, 2 doms, {r2.elapsedMs} ms)"
-  IO.println "BioModuleCecTest: ALL SYNTHETIC VERIFIED JIT CEC TESTS PASSED."
+  -- Test 4: Fail-closed alignment negative controls (duplicate PO key, extra Impl PO, bad flop set)
+  let low1 ← IO.ofExcept <| lowerBioSubmoduleFromDesign d1 c1 "synth_bio_unit"
+    { tieDftZero := true, dropScanOuts := true
+    , autoAliasCtsTo? := some "clk", multiClock := false, rebuildIcg := false }
+  let regKeys1 := disambiguateReportRegKeys low1.report
+  let dupPo := low1.poBitKeysMsb.push ("z", 0)
+  match alignModule SynthBioIn.qtype SynthBioState.qtype SynthBioOut.qtype synthBioUnitSpec
+      low1.elabBase low1.domains low1.multiClock low1.piBitKeysMsb dupPo regKeys1 with
+  | .error _ => pure ()
+  | .ok _ => throw <| IO.userError "BioModuleCecTest t4a: expected duplicate PO key error"
+  let extraPo := low1.poBitKeysMsb.push ("rogue_out", 0)
+  match alignModule SynthBioIn.qtype SynthBioState.qtype SynthBioOut.qtype synthBioUnitSpec
+      low1.elabBase low1.domains low1.multiClock low1.piBitKeysMsb extraPo regKeys1 with
+  | .error _ => pure ()
+  | .ok _ => throw <| IO.userError "BioModuleCecTest t4b: expected unmapped extra Impl PO error"
+  let shortRegs := regKeys1.extract 0 (regKeys1.size - 1)
+  match alignModule SynthBioIn.qtype SynthBioState.qtype SynthBioOut.qtype synthBioUnitSpec
+      low1.elabBase low1.domains low1.multiClock low1.piBitKeysMsb low1.poBitKeysMsb shortRegs with
+  | .error _ => pure ()
+  | .ok _ => throw <| IO.userError "BioModuleCecTest t4c: expected flop count mismatch error"
+  IO.println ("  [OK] alignModule negative controls: " ++
+    "duplicate PO, extra Impl PO, flop mismatch rejected")
+  IO.println "BioModuleCecTest: ALL SYNTHETIC VERIFIED CEC TESTS PASSED."
   return 0
 
 end

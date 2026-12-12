@@ -58,6 +58,10 @@ def splitAtMatchingRet : Nat → LeakTrace → Option (LeakTrace × LeakTrace)
       match splitAtMatchingRet (d + 1) rest with
       | some (pre, post) => some (.call f :: pre, post)
       | none => none
+  | d, .callInd p :: rest =>
+      match splitAtMatchingRet (d + 1) rest with
+      | some (pre, post) => some (.callInd p :: pre, post)
+      | none => none
   | d, e :: rest =>
       match splitAtMatchingRet d rest with
       | some (pre, post) => some (e :: pre, post)
@@ -95,6 +99,15 @@ theorem splitAtMatchingRet_eq :
       cases hs
       obtain ⟨heq, _⟩ := splitAtMatchingRet_eq hsub
       exact ⟨congrArg (.call f :: ·) heq, fun h => nomatch h⟩
+  | d, .callInd ptr :: rest, _, _, hs => by
+    dsimp only [splitAtMatchingRet] at hs
+    cases hsub : splitAtMatchingRet (d + 1) rest with
+    | none => rw [hsub] at hs; nomatch hs
+    | some p =>
+      rw [hsub] at hs
+      cases hs
+      obtain ⟨heq, _⟩ := splitAtMatchingRet_eq hsub
+      exact ⟨congrArg (.callInd ptr :: ·) heq, fun h => nomatch h⟩
   | d, .load _ _ :: rest, _, _, hs
   | d, .store _ _ :: rest, _, _, hs
   | d, .prefetch _ :: rest, _, _, hs
@@ -143,9 +156,14 @@ def mapCallBrackets (σCal : Sym → LeakTrace → LeakTrace) : LeakTrace → Le
       match splitCallBody rest with
       | some (Δ_cal, ⟨after, _hlt⟩) => .call f :: (σCal f Δ_cal ++ mapCallBrackets σCal after)
       | none => .call f :: σCal f rest
+  | .callInd p :: rest =>
+      match splitCallBody rest with
+      | some (Δ_cal, ⟨after, _hlt⟩) => .callInd p :: (Δ_cal ++ mapCallBrackets σCal after)
+      | none => .callInd p :: rest
   | e :: rest => e :: mapCallBrackets σCal rest
 termination_by tr => tr.length
 decreasing_by
+  · exact _hlt
   · exact _hlt
   · exact Nat.lt_succ_self _
 
@@ -235,6 +253,14 @@ theorem splitAtMatchingRet_append_of_some :
       rw [hsub] at hs
       cases hs
       rw [splitAtMatchingRet_append_of_some hsub t₂]
+  | d, .callInd ptr :: rest, _, _, hs, t₂ => by
+    dsimp only [splitAtMatchingRet, List.cons_append] at hs ⊢
+    cases hsub : splitAtMatchingRet (d + 1) rest with
+    | none => rw [hsub] at hs; nomatch hs
+    | some p =>
+      rw [hsub] at hs
+      cases hs
+      rw [splitAtMatchingRet_append_of_some hsub t₂]
   | d, .load _ _ :: rest, _, _, hs, t₂
   | d, .store _ _ :: rest, _, _, hs, t₂
   | d, .prefetch _ :: rest, _, _, hs, t₂
@@ -268,6 +294,11 @@ theorem splitAtMatchingRet_some_of_callDepthFrom :
     | call f =>
       obtain ⟨pre, post, hs, hpost⟩ := splitAtMatchingRet_some_of_callDepthFrom rest (d + 1) h
       refine ⟨.call f :: pre, post, ?_, hpost⟩
+      dsimp only [splitAtMatchingRet]
+      rw [hs]
+    | callInd p =>
+      obtain ⟨pre, post, hs, hpost⟩ := splitAtMatchingRet_some_of_callDepthFrom rest (d + 1) h
+      refine ⟨.callInd p :: pre, post, ?_, hpost⟩
       dsimp only [splitAtMatchingRet]
       rw [hs]
     | load t a =>
@@ -314,6 +345,12 @@ theorem splitAtMatchingRet_of_callDepthFrom :
     dsimp only [List.cons_append, splitAtMatchingRet]
     rw [heq, splitAtMatchingRet_of_callDepthFrom tl rest d h]
     cases splitAtMatchingRet (d + k') rest <;> rfl
+  | .callInd p :: tl, rest, k, k', d, h => by
+    dsimp only [callDepthFrom] at h
+    have heq : d + k + 1 = d + (k + 1) := by omega
+    dsimp only [List.cons_append, splitAtMatchingRet]
+    rw [heq, splitAtMatchingRet_of_callDepthFrom tl rest d h]
+    cases splitAtMatchingRet (d + k') rest <;> rfl
   | .retFn :: _, _, 0, _, _, h => by cases h
   | .retFn :: tl, rest, k + 1, k', d, h => by
     dsimp only [callDepthFrom] at h
@@ -338,15 +375,19 @@ theorem splitAtMatchingRet_of_callDepthFrom :
 theorem splitAtMatchingRet_retTrace {Δ : LeakTrace} (hret : IsRetTrace Δ) (after : LeakTrace) :
     splitAtMatchingRet 0 (Δ ++ after) = some (Δ, after) := by
   rcases hret with ⟨body, rfl, hbal⟩
-  rw [List.append_assoc]
+  rw [List.append_assoc, List.singleton_append]
   have h := splitAtMatchingRet_of_callDepthFrom body (.retFn :: after) (k := 0) (k' := 0) 0 hbal
-  simpa [splitAtMatchingRet] using h
+  have h0 : splitAtMatchingRet 0 (.retFn :: after) = some ([.retFn], after) := rfl
+  rw [Nat.add_zero] at h
+  rw [h, h0]
 
 theorem splitAtMatchingRet_exitTrace {Δ : LeakTrace} (hex : IsExitTrace Δ) :
     splitAtMatchingRet 0 Δ = none := by
   rcases hex with ⟨k', hk⟩
   have h := splitAtMatchingRet_of_callDepthFrom Δ [] (k := 0) (k' := k') 0 hk
-  simpa [splitAtMatchingRet] using h
+  have h0 : splitAtMatchingRet k' [] = none := rfl
+  rw [List.append_nil, Nat.add_zero, Nat.zero_add] at h
+  rw [h, h0]
 
 theorem splitCallBody_of_some {rest pre post : LeakTrace}
     (hs : splitAtMatchingRet 0 rest = some (pre, post)) :
@@ -385,6 +426,14 @@ theorem mapCallBrackets_append_of_isBalanced (σCal : Sym → LeakTrace → Leak
     rw [List.cons_append]
     simp [mapCallBrackets, splitCallBody_of_some hs, splitCallBody_of_some hs₂, ih,
       List.append_assoc]
+  | .callInd p :: rest, hbal, t₂ => by
+    obtain ⟨pre, post, hs, hpost⟩ := splitAtMatchingRet_some_of_callDepthFrom rest 0 hbal
+    have hs₂ := splitAtMatchingRet_append_of_some hs t₂
+    have _ : post.length < (LeakEvent.callInd p :: rest).length := splitAtMatchingRet_length_lt hs
+    have ih := mapCallBrackets_append_of_isBalanced σCal post hpost t₂
+    rw [List.cons_append]
+    simp [mapCallBrackets, splitCallBody_of_some hs, splitCallBody_of_some hs₂, ih,
+      List.append_assoc]
   | .load _ _ :: rest, hbal, t₂
   | .store _ _ :: rest, hbal, t₂
   | .prefetch _ :: rest, hbal, t₂
@@ -397,6 +446,19 @@ theorem mapCallBrackets_append_of_isBalanced (σCal : Sym → LeakTrace → Leak
     simp [mapCallBrackets, ih]
 termination_by t₁ => t₁.length
 
+private theorem splitAtMatchingRet_none_of_no_ret {evs : LeakTrace}
+    (hno : ∀ e ∈ evs, e ≠ .retFn) : ∀ d, splitAtMatchingRet d evs = none := by
+  induction evs with
+  | nil => intro _; rfl
+  | cons e rest ih =>
+    intro d
+    have he := hno e List.mem_cons_self
+    have hrest : ∀ e' ∈ rest, e' ≠ .retFn := fun e' hm => hno e' (List.mem_cons_of_mem _ hm)
+    cases e with
+    | retFn => exact absurd rfl he
+    | call _ | callInd _ => dsimp only [splitAtMatchingRet]; rw [ih hrest (d + 1)]
+    | _ => dsimp only [splitAtMatchingRet]; rw [ih hrest d]
+
 theorem mapCallBrackets_of_no_call_ret (σCal : Sym → LeakTrace → LeakTrace) {evs : LeakTrace}
     (hno : ∀ e ∈ evs, (∀ f, e ≠ .call f) ∧ e ≠ .retFn) :
     mapCallBrackets σCal evs = evs := by
@@ -408,6 +470,9 @@ theorem mapCallBrackets_of_no_call_ret (σCal : Sym → LeakTrace → LeakTrace)
       fun e' hm => hno e' (List.mem_cons_of_mem _ hm)
     cases e with
     | call f => exact absurd rfl (he.1 f)
+    | callInd p =>
+      have hs := splitAtMatchingRet_none_of_no_ret (fun e' hm => (hrest e' hm).2) 0
+      simp [mapCallBrackets, splitCallBody_of_none hs]
     | retFn => exact absurd rfl he.2
     | _ => simp [mapCallBrackets, ih hrest]
 
@@ -434,6 +499,15 @@ theorem mapCallBrackets_id : ∀ (tr : LeakTrace), mapCallBrackets (fun _ => id)
       have _ : post.length < (LeakEvent.call f :: rest).length := splitAtMatchingRet_length_lt hs
       have ⟨heq, _⟩ := splitAtMatchingRet_eq hs
       simp [mapCallBrackets, splitCallBody_of_some hs, id, mapCallBrackets_id post, ← heq]
+  | .callInd ptr :: rest => by
+    cases hs : splitAtMatchingRet 0 rest with
+    | none => simp [mapCallBrackets, splitCallBody_of_none hs]
+    | some p =>
+      rcases p with ⟨pre, post⟩
+      have _ : post.length < (LeakEvent.callInd ptr :: rest).length :=
+        splitAtMatchingRet_length_lt hs
+      have ⟨heq, _⟩ := splitAtMatchingRet_eq hs
+      simp [mapCallBrackets, splitCallBody_of_some hs, mapCallBrackets_id post, ← heq]
   | .load _ _ :: rest
   | .store _ _ :: rest
   | .prefetch _ :: rest
@@ -517,7 +591,7 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
     rw [hmap]
     exact ih vs vs (hG.append vs) hD m _
       (hbal.append (IsBalanced.leakEvents prof code _)) hvs
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ _ hw
     exact hw
   | load t ha _ ih =>
@@ -622,6 +696,9 @@ private theorem wpCt_mapCallBrackets_of_wf (prof : DoitProfile)
         simp only [List.append_assoc, List.cons_append, List.nil_append]
       rw [hmap]
       exact hex g cs ys m' _ he
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact hw
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr_src hbal ⟨hok, h₁⟩
     dsimp only [wpGen, ObsSem.ctDefault]

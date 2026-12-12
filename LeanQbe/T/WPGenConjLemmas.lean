@@ -294,6 +294,9 @@ private theorem denote_wpGen_iff_aux {W : Type} {S : ObsSem W} (hS : S.Mono)
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _
     rfl
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _
+    rfl
   | load t ha _ ih =>
     intro Q X vs ls hvs hls m w
     have hda := denoteArg_idxArg' hvs ha
@@ -350,6 +353,11 @@ private theorem denote_wpGen_iff_aux {W : Type} {S : ObsSem W} (hS : S.Mono)
         (lvlMatch_pushTupV hvs r) hls m' w'').2
       rw [pushTup_length r vs] at hk
       exact hk (hP r m' w'' hr)
+  | callInd hfn hargs _ _ =>
+    intro Q X vs ls hvs _ _ _
+    have hdf := denoteArg_idxArg' hvs hfn
+    have hda := denoteArgs_idxArgs' hvs hargs
+    dsimp only [toTFlat, denote]; rw [hdf, hda]; rfl
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro Q X vs ls hvs hls m w
     dsimp only [toTFlat, denote, wpGen]
@@ -581,6 +589,7 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
         hS₂.let_mono op.code _ w₂ _ _ (fun w₂' hw₂' =>
           denote_conj_prod hS₁ hS₂ k hQ hX (pushTup r vs) hls m w₁' w₂' hw₁' hw₂') hr₂) hr₁
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, h₁, h₂ => ⟨h₁, h₂⟩
   | .load t a k, _, _, _, _, _, _, hQ, hX, vs, _, _, _, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote] at h₁ h₂ ⊢
     cases hda : denoteArg vs a <;> simp only [hda] at h₁ h₂ ⊢
@@ -644,6 +653,10 @@ private theorem denote_conj_prod {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ :
             (hk₁ r m' w₁'' hp₁) (hk₂ r m' w₂'' hp₂),
         fun g cs xs m' ⟨w₁'', w₂''⟩ ⟨he₁, he₂⟩ =>
           hX g cs xs m' w₁'' w₂'' (hex₁ g cs xs m' w₁'' he₁) (hex₂ g cs xs m' w₂'' he₂)⟩
+  | .callInd fn _ args _, _, _, _, _, _, _, _, _, vs, _, _, _, _, _, _, _, h₁, h₂ => by
+    dsimp only [denote] at h₁ h₂ ⊢
+    cases hdf : denoteArg vs fn <;> cases hda : denoteArgs vs args <;>
+      simp only [hdf, hda] at h₁ h₂ ⊢ <;> exact ⟨h₁, h₂⟩
   | .stackalloc size align ts body k, Q₁, Q₂, X₁, X₂, Q, X, hQ, hX,
       vs, ls₁, ls₂, ls₁₂, hls, m, w₁, w₂, h₁, h₂ => by
     dsimp only [denote, wpGen, ObsSem.prod] at h₁ h₂ ⊢

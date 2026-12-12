@@ -1409,7 +1409,19 @@ theorem stepCore_eq_clean_of_wellFormed
   have he : bioEventRd d = archEventRd d.instr.op := bioEventRd_eq_arch_of_wf hdec hwf
   have hrd : d.rd = opArchRd d.instr.op := bioRd_eq_opArchRd_of_wf hdec hwf
   have hvol : hasSideEffectOrVolatileRead d = archHasSideEffectOrVolatileRead d.instr.op := by
-    unfold hasSideEffectOrVolatileRead archHasSideEffectOrVolatileRead; rw [hf]
+    unfold hasSideEffectOrVolatileRead archHasSideEffectOrVolatileRead
+    rw [hf, he]; unfold archEventRd
+    rcases opSrcRegs d.instr.op with ⟨s1, s2⟩
+    dsimp only
+    have hreg : ∀ s : Option Reg, (s == some .x30) = true → s = some .x30 := by
+      intro s hs; cases s with
+      | none => cases hs
+      | some r => cases r <;> first | rfl | cases hs
+    cases h1 : (s1 == some .x30) <;> cases h2 : (s2 == some .x30)
+    · simp
+    · rw [hreg s2 h2]; simp [isVolatileOrSideEffectReg]
+    · rw [hreg s1 h1]; simp [isVolatileOrSideEffectReg]
+    · rw [hreg s1 h1]; simp [isVolatileOrSideEffectReg]
   have hrb : checkReadBlock core shared env d = checkArchReadBlock core shared d.instr.op := by
     unfold checkReadBlock checkArchReadBlock
     rw [hq, hf, he]; rfl

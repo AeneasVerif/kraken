@@ -240,7 +240,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
             | succ _ => cases sa <;> exact checkSubBits_ptrDiff_sound henv hva hvb hchk
           | succ _ => cases sa <;> exact checkSubBits_ptrDiff_sound henv hva hvb hchk
         | succ _ => cases sa <;> exact checkSubBits_ptrDiff_sound henv hva hvb hchk
-      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         exact checkSubBits_ptrDiff_sound henv hva hvb hchk
     | hdr r lo hi step =>
       cases kb with
@@ -298,7 +299,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
               BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
           exact ⟨rfl, by omega, by omega, Nat.one_dvd _⟩
         · apply hfin _ rfl; rw [bv64_sub_same_base, bv64_sub_same_base]; exact ⟨rfl, trivial⟩
-      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         exact checkSubBits_ptrDiff_sound henv hva hvb hchk
     | ptr r bnd =>
       cases kb with
@@ -373,7 +375,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
             cases lo₂ <;> (try cases hi₂) <;> (try cases st₂) <;>
               exact checkSubBits_ptrDiff_sound henv hva hvb hchk
         | unbnd | strictInReg => exact checkSubBits_ptrDiff_sound henv hva hvb hchk
-      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases bnd <;> exact checkSubBits_ptrDiff_sound henv hva hvb hchk
     | optPtr r _ =>
       cases kb with
@@ -387,7 +390,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         rcases hva with ⟨_, ⟨rfl, rfl⟩ | ⟨off, _, ha1_eq, ha2_eq⟩⟩
         · exact ⟨hr, Or.inl rfl⟩
         · exact ⟨hr, Or.inr (hshift_sub hr off ha1_eq ha2_eq rfl).2⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         exact checkSubBits_ptrDiff_sound henv hva hvb hchk
     | optHdr r off =>
       cases kb with
@@ -401,7 +405,8 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         rcases hva with ⟨_, ⟨rfl, rfl⟩ | ⟨_, ha1_eq, ha2_eq⟩⟩
         · exact ⟨hr, Or.inl rfl⟩
         · exact ⟨hr, Or.inr (hshift_sub hr off ha1_eq ha2_eq rfl).2⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         exact checkSubBits_ptrDiff_sound henv hva hvb hchk
     | optPtrOff r =>
       cases kb with
@@ -415,9 +420,10 @@ theorem checkSubBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         rcases hva with ⟨_, rfl | rfl⟩
         · exact ⟨hr, Or.inl rfl⟩
         · exact ⟨hr, Or.inr (by simp only [BitVec.sub_eq_add_neg]; ac_rfl)⟩
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         exact checkSubBits_ptrDiff_sound henv hva hvb hchk
-    | wrapLimit _ =>
+    | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
       exact checkSubBits_ptrDiff_sound henv hva hvb hchk
 
 theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -509,9 +515,11 @@ theorem checkAddBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                       | invBaseCap _ => trivial
                   | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
                     | invBaseCap _ => trivial
-                | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+                | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
                   exact hptr (.scal sa) _ hva hvb hchk
-              | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+              | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
                 exact hptr _ kb hva hvb hchk
 
 theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -581,7 +589,8 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           rw [BitVec.and_comm a₁ b₁, BitVec.and_comm a₁ b₂]
           exact ⟨rfl, henv.push_ofKind (checkAndPtrMask_sound hvp hpm hvb (by omega))⟩
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hchk
-      | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases sa with
         | range _ _ _ => dsimp only at hchk; peel1 hchk => _ hcond
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hchk
@@ -596,14 +605,17 @@ theorem checkAndBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           rcases hcond with ⟨rfl, rfl⟩; peel1 hchk => kr hpm; rcases hchk with ⟨rfl⟩
           exact ⟨rfl, henv.push_ofKind (checkAndPtrMask_sound hvp hpm hva (by omega))⟩
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hchk
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
-    | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
+    | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
       cases kb with
       | scal sb =>
         cases sb with
         | range _ _ _ => dsimp only at hchk; peel1 hchk => _ hcond
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hchk
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -660,9 +672,11 @@ theorem checkShlBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
             · trivial
           | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => trivial
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
         cases hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
       cases hchk
 
 theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
@@ -734,8 +748,10 @@ theorem checkLshrBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           | any | invTotalCap | invBaseCap _ => trivial
         | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ =>
           cases sa <;> trivial
-      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
-    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+      | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
+    | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     {nv : Nat} {env : Trie VarInfo} {vs₁ vs₂ : List ((t : Ty) × Val t)}
@@ -804,9 +820,11 @@ theorem checkMulBits_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
                       | invBaseCap _ => trivial
                   | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _
                     | invBaseCap _ => trivial
-                | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+                | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
                   cases hchk
-              | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+              | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
                 cases hchk
 
 theorem checkCmpBool_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}

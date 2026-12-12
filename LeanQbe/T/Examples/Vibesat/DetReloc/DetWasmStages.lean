@@ -263,6 +263,7 @@ public theorem vibesat_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {av
       last_learned := fun i _ => Or.inl (by
         simp only [vs0, vibesatInitVsOfDynArrs, List.getElem?_replicate]
         split <;> rfl)
+      first_red_ok := Or.inl (by rw [← hh]; rfl)
       extend_len_le := by rw [hex]; simp
       dense_zero := hdm
       swp_sched_len_le := by

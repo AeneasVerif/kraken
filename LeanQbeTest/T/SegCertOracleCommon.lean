@@ -99,6 +99,12 @@ private def fmtFmt : Fmt → String
 private def fmtPrefetchHint : PrefetchHint → String
   | .t0 => ".t0" | .t1 => ".t1"
 
+private def fmtInlineHint : InlineHint → String
+  | .auto => ".auto"
+  | .inline => ".inline"
+  | .noinline => ".noinline"
+  | .alwaysInline => ".alwaysInline"
+
 private def fmtCmpOp : CmpOp → String
   | .eq => ".eq" | .ne => ".ne" | .ult => ".ult" | .ule => ".ule" | .ugt => ".ugt"
   | .uge => ".uge" | .slt => ".slt" | .sle => ".sle" | .sgt => ".sgt" | .sge => ".sge"
@@ -292,13 +298,14 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
       if line.length <= maxCol then [line]
       else [s!"{ind}TFlat.store (t := {tS}) {vS}", s!"{subInd}{aS} <|"]
     hd ++ fmtTFlatLines depth sfx k
-  | .call f (as := as) bs args k _ =>
+  | .call f (as := as) bs args k hint =>
     let ind := mkIndent depth
     let subInd := mkIndent (depth + 2)
     let asS := fmtTyListStr as
     let bsS := fmtTyListStr bs
     let argsS := fmtTupArgKInline as args
-    let one := s!"{ind}TFlat.call {fmtStr f} (as := {asS}) {bsS} {argsS} <|"
+    let hintSfx := if hint == .auto then "" else s!" (hint := {fmtInlineHint hint})"
+    let one := s!"{ind}TFlat.call {fmtStr f} (as := {asS}) {bsS} {argsS}{hintSfx} <|"
     let hd :=
       if one.length <= maxCol then [one]
       else
@@ -309,7 +316,7 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
             [s!"{ind}TFlat.call {fmtStr f}"] ++
               fmtListLines (subInd ++ "(as := ") ")" (subInd ++ "  ") (as.map fmtTyStr) ++
               fmtListLines subInd "" (subInd ++ "  ") (bs.map fmtTyStr)
-        l1Lines ++ fmtTupArgKLines subInd " <|" (subInd ++ "  ") as args
+        l1Lines ++ fmtTupArgKLines subInd s!"{hintSfx} <|" (subInd ++ "  ") as args
     hd ++ fmtTFlatLines depth sfx k
   | .jnz c t e =>
     let ind := mkIndent depth

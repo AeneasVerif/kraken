@@ -26,22 +26,23 @@ corresponding to standalone netlist instance `/prv_axil`
 
 ## Silicon-Faithful `PIPELINE_AXI_MEM_READY = 1` Quirks (Tracked for Wave-2/3)
 1. **Combinational `mem_rdata` vs registered `mem_ready`**: `mem_rdata` is driven combinationally
-   from `mem_axi_rdata` (`picorv32.v:2876`), while `mem_ready` is registered 1 cycle after
-   `xfer_done` (`rvalid` or `bvalid`). Consumers must sample `mem_rdata` on the cycle `rvalid = 1`
+   from `mem_axi_rdata` (`picorv32.v:2876`), while `mem_ready_reg` (`mem_ready`) is registered 1
+   cycle after `(isWrite && bvalid) || (!isWrite && rvalid)` (and `xfer_done` is registered 1 cycle
+   after `mem_valid && mem_ready_reg`). Consumers must sample `mem_rdata` on the cycle `rvalid = 1`
    or hold `mem_axi_rdata` stable into the `mem_ready = 1` cycle.
-2. **Ungated `mem_ready_reg` & `xfer_done` next-state**: `mem_ready_reg <= xfer_done` and
-   `xfer_done <= (isWrite && bvalid) || (!isWrite && rvalid)` are not gated by `mem_valid`.
-   A single quiescent idle cycle (`resetn = 1, mem_valid = 0, mem_axi_bvalid = 0,
-   mem_axi_rvalid = 0`, matching `/axil_demux` after async reset) unconditionally clears ALL 5
-   flops — including the 3 unreset flops — to `adapterIdleState`
+2. **Ungated `mem_ready_reg` next-state**: `mem_ready_reg <= (isWrite && bvalid) || (!isWrite &&
+   rvalid)` is not gated by `mem_valid`, while `xfer_done <= mem_valid && mem_ready_reg`
+   (`picorv32.v:2898-2915`). A single quiescent idle cycle (`resetn = 1, mem_valid = 0,
+   mem_axi_bvalid = 0, mem_axi_rvalid = 0`, matching `/axil_demux` after async reset)
+   unconditionally clears ALL 5 flops — including the 3 unreset flops — to `adapterIdleState`
    (`qPicoAxilAdapter_reset_recovery_idle`).
 
 ## Theorems
 - `qPicoAxilAdapter_wf` & `qPicoAxilAdapter_state_size` (`= 5`)
 - `qPicoAxilAdapter_step_eq`: exact algebraic step equivalence
 - `qPicoAxilAdapter_reset_step` & `qPicoAxilAdapter_reset_recovery_idle`: exact partial-reset
-  behavior and 1-cycle (when `xfer_done = 0`) / 2-cycle (unconditional from any 5-bit power-on
-  state) recovery to `adapterIdleState`
+  behavior and unconditional 1-cycle recovery from any arbitrary 5-bit power-on state to
+  `adapterIdleState`
 - `qPicoAxilAdapter_read_single_txn`: a native PicoRV32 read (`mem_valid = 1, mem_wstrb = 0`)
   held until completion produces **exactly one** AXI4-Lite AR handshake with identical `addr`
   and `arprot = {mem_instr, 2'b00}`, **zero** AW/W handshakes, asserts `rready = 1` with

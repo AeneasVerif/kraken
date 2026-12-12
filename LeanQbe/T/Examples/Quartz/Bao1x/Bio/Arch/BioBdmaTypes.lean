@@ -260,8 +260,12 @@ quartz_struct! BioBdmaState where
   cdcL2pBank      : CdcL2pBankState
 
 -- Top-level functional + blackbox-cut return inputs to `bio_bdma` (`1,034` bits).
--- Note: `cmbist` does not affect the `11,849` open-loop logic flops (cut at pre-`rbspmux`
--- `imem_cmd`), and gates functional `bioram1kx32` writes off in `BioBdmaClosedLoop.stepBioRams4`.
+-- Note: `BioBdmaFuncIn` carries the functional `cmbist` pin while omitting the 306 external BIST
+-- command/clock pins (`rbif_bioram1kx32_{0..3}__{ramclk,ramcen,ramaddr,ramwen,ramgwen,ramwdata}`,
+-- tied `0` in functional mode per `FRONTEND_NOTES.md:151`). Under functional mode `cmbist = 0`,
+-- `rbspmux` forwards `imem_cmd` (`Bioram1kx32Cmd`) directly to the `bioram1kx32` cut boundary
+-- (`FRONTEND_NOTES.md:170`); in `BioBdmaClosedLoop.stepBioRams4`, `cmbist = 1` suppresses
+-- functional RAM writes.
 quartz_struct! BioBdmaFuncIn where
   reset_n     : BitVec 1
   cmatpg      : BitVec 1
@@ -357,6 +361,27 @@ theorem bioBdma_io_schemas_wf_noPadding :
     BioBdmaSiliconWrapIn.qtype.wf = true ∧ BioBdmaSiliconWrapIn.qtype.hasNoPadding = true ∧
     BioBdmaOut.qtype.size = 1297 ∧
     BioBdmaOut.qtype.wf = true ∧ BioBdmaOut.qtype.hasNoPadding = true := by
+  decide
+
+/-- Exact top-level external vs blackbox-cut PO accounting for `BioBdmaOut` (`1,297` bits = `797`
+external non-scan PO bits + `500` blackbox-cut command PO bits) reconciled against the fabricated
+netlist's `896` top-level PO bits (`667` dynamic + `107` const + `55` undriven = `829` non-scan +
+`67` `test_so*`, with `32` `bio_gpio_*__pu` omitted and `23` undriven bits explicitly `0`; closing
+Audit R99 `P1-13`). -/
+theorem bioBdmaOut_po_census :
+    let extPoBits :=
+      32 + 32 + 4 + ApbSlaveOut.qtype.size +
+      4 * ApbSlaveOut.qtype.size + 4 * ApbSlaveOut.qtype.size +
+      AximMasterOut.qtype.size + AhbmMasterOut.qtype.size + 4 * 32
+    let cutPoBits :=
+      4 * Bioram1kx32Cmd.qtype.size + 4 * Bioram1kx32Trim.qtype.size + BridgeCutOut.qtype.size
+    extPoBits = 797 ∧
+    cutPoBits = 500 ∧
+    extPoBits + cutPoBits = BioBdmaOut.qtype.size ∧
+    extPoBits + 32 = 829 ∧
+    667 + 107 + 55 = 829 ∧
+    32 + 23 = 55 ∧
+    829 + 67 = 896 := by
   decide
 
 end

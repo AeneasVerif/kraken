@@ -39,11 +39,13 @@ private theorem expr_callsOk_mono {s₁ s₂ : List SigEntry} {ex : List Sym}
     e.callsOk s₁ ex → e.callsOk s₂ ex
   | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
   | .roAddr _ k, hc => expr_callsOk_mono hsub (k ()) hc
+  | .fnAddr _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
   | .call _ _ k _, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .callTable _ _ _ k, hc =>
       ⟨fun f hf => hsub _ (hc.1 f hf), expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
+  | .callInd _ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
   | .stackalloc _ _ body k, hc =>
       ⟨expr_callsOk_mono hsub (body () ()) hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .jnz _ t e, hc => ⟨expr_callsOk_mono hsub t hc.1, expr_callsOk_mono hsub e hc.2⟩
@@ -280,10 +282,12 @@ private theorem expr_roOk_mono {r₁ r₂ : List Sym} (hsub : ∀ s ∈ r₁, s 
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → e.roOk r₁ → e.roOk r₂
   | .let_ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
   | .roAddr sym k, h => ⟨hsub sym h.1, expr_roOk_mono hsub (k ()) h.2⟩
+  | .fnAddr _ k, h => expr_roOk_mono hsub (k ()) h
   | .load _ _ k, h => expr_roOk_mono hsub (k ()) h
   | .store _ _ k, h => expr_roOk_mono hsub k h
   | .call _ _ k _, h => expr_roOk_mono hsub (k (Tup.units _)) h
   | .callTable _ _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
+  | .callInd _ _ k, h => expr_roOk_mono hsub (k (Tup.units _)) h
   | .stackalloc _ _ body k, h =>
     ⟨expr_roOk_mono hsub (body () ()) h.1, expr_roOk_mono hsub (k (Tup.units _)) h.2⟩
   | .jnz _ t e, h => ⟨expr_roOk_mono hsub t h.1, expr_roOk_mono hsub e h.2⟩

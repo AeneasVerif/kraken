@@ -1232,7 +1232,7 @@ public theorem stepSafeAux_nonCallRet_next {P : Prog} (pc : USize) (hi mem : Byt
       VM.stepSafeAux P P.fns rfl pc hi mem ctl2 hmem hhi hp2 false
         (fun h => Bool.noConfusion h) ins h2 = .next pc' hi' mem' ctl2 := by
   cases ins <;> dsimp only [VM.stepSafeAux]
-  case call | callTable | ret | stackAddr => simp [isCallOrRet] at hcr
+  case call | callTable | callInd | ret | stackAddr | roAddr => simp [isCallOrRet] at hcr
   case trap => exact False.elim h1
   case umulw dlo dhi a b n m =>
     by_cases h64 : (n == 64) = true
@@ -1355,7 +1355,7 @@ private theorem stepBankNonCall_next_in_fn {P : Prog} {idx : Nat}
     exact ht
   rw [stepBankNonCall_eq_stepSafeAux P P.fns rfl pc hi mem hmem hhi ins hcr hins] at hstep
   cases ins
-  case call | callTable | ret | stackAddr => simp [isCallOrRet] at hcr
+  case call | callTable | callInd | ret | stackAddr | roAddr => simp [isCallOrRet] at hcr
   case trap => exact False.elim hins
   case jmp tgt =>
     dsimp only [VM.stepSafeAux] at hstep
@@ -1414,7 +1414,7 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
   suffices hgen : ∀ (ins : Instr),
       P.code[c.pc.toNat]? = some ins →
       ∀ (hins : VM.InstrSafe P c.toState ins),
-        match stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl
+        match stepBankAux P P.fns rfl P.callTables rfl P.fnStackBytes rfl P.roBase rfl
             c.pc c.hi c.mem c.bank hc.hmem hc.hhi hc.hbank ins hins with
         | .done _ _ => True
         | .next pc' hi' mem' bank' => BankSpRel P ⟨pc', hi', mem', bank'⟩ from
@@ -1485,6 +1485,14 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
         have hfs := hv.2.2 hv.2.1
         have hcal := hfs.2 hfs.1
         exact hcallA fnIdx argBase retBase hfs.1 hcal.2.2.1 hcal.2.2.2
+      | callInd ptrSlot argBase retBase arity retCount =>
+        unfold stepBankAux
+        simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+        let vptr := Frame.get c.hi ptrSlot hins.1 hc.hhi
+        let fnIdx := (vptr >>> 3).toUInt32
+        have hv := hins.2 hc.hhi hins.1
+        have hcal := hv.2.2 hv.2.1
+        exact hcallA fnIdx argBase retBase hv.2.1 hcal.2.2.1 hcal.2.2.2
       | ret resBase =>
         unfold stepBankAux
         simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
@@ -1508,6 +1516,10 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
             refine Or.inl ⟨hsa, hfsb0, by rw [hsp', hsp0, hpc0]; rfl, ?_⟩
             intro k hk; dsimp only at hk ⊢; rw [hctl']; rw [hd'] at hk; exact hctl0 k hk
       | stackAddr d off =>
+        unfold stepBankAux
+        simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+        exact Or.inl ⟨hsa, hfsb0, hsp0, hctl0⟩
+      | roAddr d off =>
         unfold stepBankAux
         simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
         exact Or.inl ⟨hsa, hfsb0, hsp0, hctl0⟩
@@ -1647,6 +1659,14 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
         have hfs := hv.2.2 hv.2.1
         have hcal := hfs.2 hfs.1
         exact hcallB fnIdx argBase retBase rfl hfs.1 hcal.2.2.1 hcal.2.2.2
+      | callInd ptrSlot argBase retBase arity retCount =>
+        unfold stepBankAux
+        simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+        let vptr := Frame.get c.hi ptrSlot hins.1 hc.hhi
+        let fnIdx := (vptr >>> 3).toUInt32
+        have hv := hins.2 hc.hhi hins.1
+        have hcal := hv.2.2 hv.2.1
+        exact hcallB fnIdx argBase retBase rfl hv.2.1 hcal.2.2.1 hcal.2.2.2
       | ret resBase =>
         unfold stepBankAux
         simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
@@ -1705,6 +1725,14 @@ public theorem stepBank_preserves_bankSpRel {P : Prog} {c : BankCfg}
                 | nil => rfl
                 | cons s1 r1 => rfl
       | stackAddr d off =>
+        unfold stepBankAux
+        simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
+        have hpc1_nat : (c.pc + 1).toNat = c.pc.toNat + 1 := pc_add_one_toNat hc.hpc hcsz
+        have hpc1_lt : (c.pc + 1).toNat < P.fns[idx].entry.toNat + P.fns[idx].codeLen.toNat := by
+          rw [hpc1_nat]
+          exact closed_next_in_range hfn_cl hlen hge hlt hget_ins rfl
+        exact hsame_fn (c.pc + 1) _ _ (by omega) hpc1_lt
+      | roAddr d off =>
         unfold stepBankAux
         simp only [isCallOrRet, Bool.true_eq_false, ↓reduceDIte]
         have hpc1_nat : (c.pc + 1).toNat = c.pc.toNat + 1 := pc_add_one_toNat hc.hpc hcsz

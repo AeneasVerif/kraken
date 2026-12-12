@@ -534,11 +534,13 @@ theorem fnMem_fixedBytes_bnd {topoMod : Module} :
     Src.Internal.fns[2] ∈ (vibesatLinkedMod topoMod).fns :=
   kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [List.getElem_mem])
 
+private theorem fnInitWorkspace_mem_internal_c : fnInitWorkspace ∈ Src.Internal.fns := by
+  have : fnInitWorkspace = Src.Internal.fns[11] := rfl
+  rw [this]; exact List.getElem_mem _
+
 theorem fnMem_initWorkspace_bnd {topoMod : Module} :
     fnInitWorkspace ∈ (vibesatLinkedMod topoMod).fns :=
-  kissat40Fns_sub_vibesat (by
-    unfold kissat40Fns
-    simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl])
+  kissat40Fns_sub_vibesat (by unfold kissat40Fns; simp [fnInitWorkspace_mem_internal_c])
 
 theorem fullEnv_has_fixed_bytes :
     fullEnv.Has "kissat_fixed_bytes" Spec.Internal.kissatFixedBytesSpec :=
@@ -658,8 +660,7 @@ theorem vibesat_solve_bytes_wasm_ne0_implies_init_ne0 {wm : WModule} {topoMod : 
       (fun _ hp => nomatch hp) sym eargs m' hrun_iw)
   | ok r_iw m_iw =>
     have hiw_k := interpFn_vibesat_to_kissat40 hnd
-      (by unfold kissat40Fns
-          simp [findFnByName_mem (xs := Src.Internal.fns) (name := "kissat_init_workspace") rfl])
+      (by unfold kissat40Fns; simp [fnInitWorkspace_mem_internal_c])
       hrun_iw
     rw [detOutcome_eq_of_interpFn hiw_k]
     intro hr0
@@ -684,6 +685,7 @@ theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
       { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
     (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
+    (hops_g : topoMod.opsDet = true)
     {carve : Bool} {inPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
     {m : Mem 64}
     (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wlen)
@@ -758,6 +760,8 @@ theorem vibesat_wasm_run_of_inv {wm : WModule} {topoMod : Module} {wf : WFunc}
         fun _ memLen' m' _ _ hm' =>
           vibesat_wasmMemInv_recombine hbuf.work_fit (hcarve ▸ hsh) (carve := true)
             (by dsimp only [WasmMemInv] at hm' ⊢; rw [hb] at hm'; exact hm')⟩
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨hw, f_w, hrun⟩ :=
     detOutcome_spec hFull rfl (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hwp
   exact ⟨⟨f_w, hrun⟩, hw⟩

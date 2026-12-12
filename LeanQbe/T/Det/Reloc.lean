@@ -581,6 +581,7 @@ theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       ValidPlacement cfg ρ_mid ∧
       TotalFit cfg ρ_mid ∧
       (∀ r < cfg.numRegions, ρ_mid.size r = ρ₁.size r) ∧
+      ρ_mid.code = ρ₁.code ∧
       (∀ p, inDom cfg ρ₁ p → ¬ inDom cfg ρ_mid p) ∧
       (∀ p, inDom cfg ρ_mid p → ¬ inDom cfg ρ₂ p) ∧
       GoodPair cfg ρ₁ ρ_mid ∧ GoodPair cfg ρ_mid ρ₂ := by
@@ -878,7 +879,7 @@ theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
           · simp only [ham, hr1m, ↓reduceIte] at heq
             exact hb_c2 a (by omega) r₁ (by omega) r₂ hr₂ hne1 hne2 o₁ ho₁ o₂ ho₂ heq
   obtain ⟨b, hb_v, hb_disj, hb_ext, hb_c1, hb_c2⟩ := hbuild N (Nat.le_refl N)
-  let ρ_mid : Placement := ⟨b, ρ₁.size⟩
+  let ρ_mid : Placement := { base := b, size := ρ₁.size, code := ρ₁.code }
   have hV_mid : ValidPlacement cfg ρ_mid := {
     nonnull := fun r hr => (hb_v r hr).1
     alignBound := hV₁.alignBound
@@ -945,7 +946,7 @@ theorem GoodPair.exists_mid_totalFit {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       · exfalso
         apply hb_c2 r hr r₁ hr₁ r₂ hr₂ (Ne.symm h1) (Ne.symm h2) o₁ ho₁ o₂ ho₂
         rw [← hp1]; exact hp2
-  exact ⟨ρ_mid, hV_mid, hTot_mid, fun _ _ => rfl, hdisj1, hdisj2, hG1, hG2⟩
+  exact ⟨ρ_mid, hV_mid, hTot_mid, fun _ _ => rfl, rfl, hdisj1, hdisj2, hG1, hG2⟩
 
 /-- Constructive existence of a completely disjoint intermediate placement `V_mid` between ANY two
 valid placements `ρ₁` and `ρ₂` of the same sizes, giving two `GoodPair` hops `(ρ₁, ρ_mid)` and
@@ -960,7 +961,8 @@ theorem GoodPair.exists_mid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       (∀ p, inDom cfg ρ₁ p → ¬ inDom cfg ρ_mid p) ∧
       (∀ p, inDom cfg ρ_mid p → ¬ inDom cfg ρ₂ p) ∧
       GoodPair cfg ρ₁ ρ_mid ∧ GoodPair cfg ρ_mid ρ₂ :=
-  let ⟨ρ_mid, hV, _, hszm, hd1, hd2, hG1, hG2⟩ := GoodPair.exists_mid_totalFit hV₁ hV₂ hsz hfit
+  let ⟨ρ_mid, hV, _, hszm, _, hd1, hd2, hG1, hG2⟩ :=
+    GoodPair.exists_mid_totalFit hV₁ hV₂ hsz hfit
   ⟨ρ_mid, hV, hszm, hd1, hd2, hG1, hG2⟩
 
 end

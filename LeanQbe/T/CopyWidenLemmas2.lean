@@ -1376,7 +1376,9 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
   | k, .let_ _ (.load ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.call ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.callTable ..), _, _, _, _, hk64, hlen, _, hm, hwp
+  | k, .let_ _ (.callInd ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.roAddr ..), _, _, _, _, hk64, hlen, _, hm, hwp
+  | k, .let_ _ (.fnAddr ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.stackalloc ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.jnz ..), _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .let_ _ (.ret ..), _, _, _, _, hk64, hlen, _, hm, hwp
@@ -1387,7 +1389,9 @@ private theorem matchContigI64Stores_wp_extract {Γ : Env} {rs : List Ty} {Q : P
   | k, .store .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .call .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .callTable .., _, _, _, _, hk64, hlen, _, hm, hwp
+  | k, .callInd .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .roAddr .., _, _, _, _, hk64, hlen, _, hm, hwp
+  | k, .fnAddr .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .stackalloc .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .jnz .., _, _, _, _, hk64, hlen, _, hm, hwp
   | k, .jump .., _, _, _, _, hk64, hlen, _, hm, hwp
@@ -1628,6 +1632,7 @@ private theorem buildFillVec16Prefix_wp_sim {Γ : Env} {rs : List Ty} {Q : Post 
     exact runBuildFillVec16Prefix_wp h2 h32 (by omega) hiLo (by omega) hv0 hvStore
       hptrLoc hivLoc hdomAll hJ
   | .load .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _ | .callTable .., _, _, _, _, hm, _
+  | .callInd .., _, _, _, _, hm, _ | .fnAddr .., _, _, _, _, hm, _
   | .jnz .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
@@ -1680,7 +1685,8 @@ private theorem buildFillVec16Body_wp_sim {Γ : Env} {rs : List Ty} {Q : Post rs
         rw [denote_shiftTFlat Val Cont e vsLocal vsExtra vsOuter]; exact hwp.2 he
     · rw [ite_eq_right hcond] at hm; cases hm
   | .load .., _, _, _, _, hm, _ | .store .., _, _, _, _, hm, _ | .call .., _, _, _, _, hm, _
-  | .callTable .., _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, hm, _ | .callInd .., _, _, _, _, hm, _
+  | .fnAddr .., _, _, _, _, hm, _
   | .jump .., _, _, _, _, hm, _ | .ret .., _, _, _, _, hm, _ | .exit .., _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group .., _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Header] at hm; cases hm
@@ -1846,7 +1852,8 @@ private theorem buildFillVec16EntryPrefix_wp {Γ : Env} {rs : List Ty} {Q : Post
     exact runBuildFillVec16Prefix_wp h2 h32 (by omega) hiLo (by omega) rfl hvStore hptrLoc hivLoc
       (fun j hj => by rw [hdom2]; exact hdomAll j hj) (by rw [hIdemp]; exact hOrigLeVec _ _ hJOrig)
   | .load .., _, _, _, _, _, hm, _ | .call .., _, _, _, _, _, hm, _
-  | .callTable .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
+  | .callTable .., _, _, _, _, _, hm, _ | .callInd .., _, _, _, _, _, hm, _
+  | .fnAddr .., _, _, _, _, _, hm, _ | .jnz .., _, _, _, _, _, hm, _
   | .jump .., _, _, _, _, _, hm, _ | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by
     dsimp only [matchFillVec16Prefix] at hm; cases hm
@@ -1928,6 +1935,7 @@ private theorem buildFillVec16Entry_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     · rw [ite_eq_right hcond] at hm; cases hm
   | .load .., _, _, _, _, _, hm, _ | .store .., _, _, _, _, _, hm, _
   | .call .., _, _, _, _, _, hm, _ | .callTable .., _, _, _, _, _, hm, _
+  | .callInd .., _, _, _, _, _, hm, _ | .fnAddr .., _, _, _, _, _, hm, _
   | .jump .., _, _, _, _, _, hm, _
   | .ret .., _, _, _, _, _, hm, _ | .exit .., _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, _, hm, _ | .group .., _, _, _, _, _, hm, _ => by

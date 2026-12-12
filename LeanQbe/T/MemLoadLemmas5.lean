@@ -28,7 +28,7 @@ private theorem assumeElim_wp_aux {Γ : Env} {rs : List Ty} (e : Expr Val Cont r
     ∀ {Q : Post rs} {X : XPost} m, wp Γ Q X e m → wp Γ Q X (assumeElim e) m := by
   induction e using Expr.induct with
   | let_ _ _ ih => intro _ _ m h; exact Op.wp_mono (fun r => ih r m) h
-  | roAddr _ _ _ => intro _ _ _ h; exact False.elim h
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ => intro _ _ _ h; exact False.elim h
   | load _ _ _ ih => intro _ _ m ⟨v, hv, hk⟩; exact ⟨v, hv, ih v m hk⟩
   | store _ _ k ih =>
     intro Q X m ⟨hok, hk⟩; dsimp only [assumeElim]; cases hk' : (assumeElim k).isHlt with
@@ -81,11 +81,13 @@ public theorem assumeElim_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     (hwf : Wf G D e₁ e₂) : Wf G D (assumeElim e₁) (assumeElim e₂) := by
   induction hwf using Wf.induct with
   | let_ hop _ ih => exact .let_ hop ih | roAddr sym _ ih => exact .roAddr sym ih
+  | fnAddr sym _ ih => exact .fnAddr sym ih
   | load t ha _ ih => exact .load t ha ih
   | store hv ha _ ih =>
     dsimp only [assumeElim]; rw [ih.isHlt_eq]; split; exact .hlt; exact .store hv ha ih
   | call f hargs _ ih => exact .call f hargs ih
   | callTable tbl hidx hargs _ ih => exact .callTable tbl hidx hargs ih
+  | callInd hfn hargs _ ih => exact .callInd hfn hargs ih
   | stackalloc size align _ _ ihb ihk => exact .stackalloc size align ihb ihk
   | jnz hc _ _ iht ihe => dsimp only [assumeElim, mkJnzAssume]; rw [iht.isHlt_eq, ihe.isHlt_eq]
                           split; exact iht; split; exact ihe; exact .jnz hc iht ihe
@@ -104,7 +106,7 @@ mutual
 public theorem TFlat.wfCheck_assumeElim {rs : List Ty} :
     {Γ : List Ty} → {Δ : List (List Ty)} → {tf : TFlat rs} →
     tf.wfCheck Γ Δ = true → tf.assumeElim.wfCheck Γ Δ = true
-  | _, _, .roAddr _ k, hwf => TFlat.wfCheck_assumeElim (tf := k) hwf
+  | _, _, .roAddr _ k, hwf | _, _, .fnAddr _ k, hwf => TFlat.wfCheck_assumeElim (tf := k) hwf
   | Γ, Δ, .let_ _ k, hwf | Γ, Δ, .load _ _ k, hwf | Γ, Δ, .store _ _ k, hwf => by
     simp only [TFlat.wfCheck, Bool.and_eq_true] at hwf; dsimp only [TFlat.assumeElim]
     split <;> simp_all [TFlat.wfCheck, TFlat.wfCheck_assumeElim]
@@ -112,6 +114,9 @@ public theorem TFlat.wfCheck_assumeElim {rs : List Ty} :
     simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
   | Γ, Δ, .callTable tbl bs idx args k, hwf => by
+    simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
+    exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
+  | Γ, Δ, .callInd fn bs args k, hwf => by
     simp only [TFlat.wfCheck, TFlat.assumeElim, Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, TFlat.wfCheck_assumeElim hwf.2⟩
   | Γ, Δ, .stackalloc size align ts body k, hwf => by
@@ -175,7 +180,7 @@ private theorem assumeElim_wp_aux_tf {Γ : Env} {rs : List Ty} :
           (Op.wp_mono (fun r hr => assumeElim_wp_aux_tf k Q X (pushTup r vs) ls m hr) hw))
       · simpa [denote, ha, wp] using
           Op.wp_mono (fun r => assumeElim_wp_aux_tf k Q X (pushTup r vs) ls m) hw
-  | .roAddr _ _, _, _, _, _, _, hw => False.elim hw
+  | .roAddr _ _, _, _, _, _, _, hw | .fnAddr _ _, _, _, _, _, _, hw => False.elim hw
   | .load t a k, Q, X, vs, ls, m, hw => by
     dsimp only [TFlat.assumeElim, denote] at hw ⊢; cases ha : denoteArg vs a with
     | none => rw [ha] at hw; split; exact hw; simpa [denote, ha] using hw
@@ -209,6 +214,11 @@ private theorem assumeElim_wp_aux_tf {Γ : Env} {rs : List Ty} :
         rw [hi, ha] at hw; obtain ⟨f, hf, P, E, hΓ, hP, hE⟩ := hw
         exact ⟨f, hf, P, E, hΓ,
           fun r m' hr => assumeElim_wp_aux_tf k Q X (pushTup r vs) ls m' (hP r m' hr), hE⟩
+  | .callInd fn _ args _, _, _, vs, _, _, hw => by
+    dsimp only [denote] at hw
+    cases hfn : denoteArg vs fn <;> simp only [hfn] at hw
+    · exact False.elim hw
+    · cases ha : denoteArgs vs args <;> simp only [ha] at hw <;> exact False.elim hw
   | .stackalloc size align ts body k, Q, X, vs, ls, m, hw => by
     dsimp only [TFlat.assumeElim, denote, wp] at hw ⊢
     refine ⟨hw.1, fun p bs hal hlen m_all hm done hdone => ?_⟩

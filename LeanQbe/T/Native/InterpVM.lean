@@ -432,7 +432,7 @@ Strict tail recursion on `.let_`, `.load`, `.store`, `.jnz`, `.jump`, and `.grou
       match evalArgsArray vs args with
       | some eargs => .exit f eargs arena
       | none => .ub
-    | .roAddr _ _ => .ub
+    | .roAddr _ _ | .fnAddr _ _ | .callInd _ _ _ _ => .ub
     | .hlt => .ub
     | .group bodies k =>
       let frame : FastGroupFrame rs := ⟨pushTBlocksArray bodies #[], vs.size⟩
@@ -691,7 +691,7 @@ public theorem ArenaSameBases.trans {a b c : ArenaMem}
       match specEvalArgs vs args with
       | some eargs => .exit f eargs m
       | none => .ub
-    | .roAddr _ _ => .ub
+    | .roAddr _ _ | .fnAddr _ _ | .callInd _ _ _ _ => .ub
     | .hlt => .ub
     | .group bodies k =>
       let frame := specGroupFrame bodies vs
@@ -936,7 +936,7 @@ public theorem interpFlatCore_eq_specInterpFlat (fm : FlatModule)
         rw [← pushTupArray_toList_reverse r vs_a]
         exact interpFlatCore_eq_specInterpFlat fm lookup hlook shrinkFn hshrink base fuel ls_l ls_f
           (pushTupArray r vs_a) k arena m hmem (framesSim_pushTup r hsim)
-    | roAddr _ _ => trivial
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => trivial
     | load t a k =>
       dsimp only [interpFlatCore, specInterpFlat]
       rw [evalArgArray_eq]

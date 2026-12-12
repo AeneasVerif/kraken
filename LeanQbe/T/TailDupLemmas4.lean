@@ -391,7 +391,7 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty}
                 (hGk p))
               hDk hD m hpost
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw2
     exact False.elim hw2
   | load t ha _ ih =>
@@ -447,6 +447,9 @@ private theorem rewriteSpecExpr_wp {Γ : Env} {rs : List Ty}
             (trel_mem_zip_argShape (toArgTup_shape_trel _ _) p) (hGk p))
           hDk hD m' (hP r m' hp), hE⟩
     | _ => dsimp only [validateSpecPlan] at hval; cases hval
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ hw2
+    exact False.elim hw2
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
     intro Q X Gk Dk ek hwk plan hval hG hGk hDk hD m ⟨hok, hw2⟩
     rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
@@ -643,6 +646,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
   | roAddr _ _ ih =>
     intro p hc
     cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
+  | fnAddr _ _ ih =>
+    intro p hc
+    cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
   | load _ _ _ ih =>
     intro p hc
     cases p with | node1 pk => exact ih (.var ()) () pk hc | _ => trivial
@@ -655,6 +661,9 @@ private theorem rewriteSpecExpr_callsOk {allowed : List SigEntry} {exits : List 
   | callTable _ _ _ _ ih =>
     intro p ⟨hf, hc⟩
     cases p with | node1 pk => exact ⟨hf, ih _ (Tup.units _) pk hc⟩ | _ => trivial
+  | callInd _ _ _ ih =>
+    intro p hc
+    cases p with | node1 pk => exact ih _ (Tup.units _) pk hc | _ => trivial
   | stackalloc _ _ _ _ ihb ihk =>
     intro p ⟨hb, hk⟩
     cases p with

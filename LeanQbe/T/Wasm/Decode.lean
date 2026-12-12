@@ -4,16 +4,15 @@ public import Std.Data.HashSet
 public import LeanQbe.T.Wasm.Ast
 
 /-!
-# WebAssembly 1.0/2.0 Binary Format Decoder (`LeanQbe.T.Wasm.Decode`)
+# Unified WebAssembly 1.0/2.0 Binary Format Decoder (`LeanQbe.T.Wasm.Decode`)
 
-Provides a pure, total, verified-sandbox WebAssembly binary format decoder:
-* `decodeWasmBytes : ByteArray → Except String WModule`:
-  Decodes standard `.wasm` binaries (magic `\0asm`, version 1, strict LEB128 unsigned/signed
-  integers with bounded recursion and overlong/truncation rejection, standard sections in
-  order, ignoring custom section 0, structured instruction control trees).
+Single kernel-reducible `O(n)` `List UInt8` WebAssembly binary format decoder shared by:
+* `decodeWasmBytes : ByteArray → Except String WModule` (verified core sandbox subset),
+* `LeanQbe.T.Wasm.Normalize` (`decodeRawWasmBytes` extended normalizer AST via `WInstrOps`), and
+* `LeanQbe.T.Wasm.BinaryProv` (compositional sharded kernel binary provenance via `decodeFuncBodyL`,
+  `decodeExportSectionL`, and `decodeSectionsLoopLG`).
 
-See `LeanQbe.T.Wasm.Pipeline` for the combined `decodeAndLowerWasm` /
-`decodeAndLowerWasm_semScc` entry points.
+See `LeanQbe.T.Wasm.Pipeline` for `decodeAndLowerWasm` and `decodeNormalizeAndLowerWasm`.
 -/
 
 set_option autoImplicit false
@@ -24,7 +23,7 @@ namespace LeanQbe.T.Wasm
 
 open LeanQbe.T
 
-/-! ## Reader State & Strict LEB128 Decoders -/
+/-! ## Stream Cursor, Header & Strict LEB128 Decoders -/
 
 /-- Immutable byte slice reader cursor. -/
 structure Reader where
@@ -36,155 +35,145 @@ structure Reader where
 @[reducible] def Reader.remaining (r : Reader) : Nat :=
   r.bytes.size - r.pos
 
-/-- Read a single byte from the stream. -/
-def Reader.readU8 (r : Reader) : Except String (UInt8 × Reader) :=
-  if r.pos < r.bytes.size then
-    .ok (r.bytes.get! r.pos, { r with pos := r.pos + 1 })
-  else
-    .error s!"unexpected EOF at offset {r.pos}"
+/-- Remaining unread bytes of a `Reader` as a `List UInt8`. -/
+def Reader.toList (r : Reader) : List UInt8 :=
+  r.bytes.data.toList.drop r.pos
 
-/-- Read `len` bytes from the stream. -/
-def Reader.readBytes (r : Reader) (len : Nat) : Except String (ByteArray × Reader) :=
-  if r.pos + len ≤ r.bytes.size then
-    .ok (r.bytes.extract r.pos (r.pos + len), { r with pos := r.pos + len })
-  else
-    .error s!"unexpected EOF reading {len} bytes at offset {r.pos}"
+/-- Advance `r` by the number of bytes consumed between `xs` and `rest`. -/
+def Reader.advanceTo (r : Reader) (xs rest : List UInt8) : Reader :=
+  { r with pos := r.pos + (xs.length - rest.length) }
 
-/-- Ensure no unread bytes remain in `r`. -/
-def Reader.ensureEmpty (what : String) (r : Reader) : Except String Unit :=
-  if r.remaining != 0 then .error s!"trailing {r.remaining} bytes in {what}" else .ok ()
+/-- Standard 8-byte WebAssembly binary header (`\0asm\x01\x00\x00\x00`). -/
+def wasmHeaderBytes : List UInt8 :=
+  [0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00]
 
-/-- Consume an expected trailing `0x00` byte. -/
-def Reader.expectZero (what : String) (r : Reader) : Except String Reader := do
-  let (b, r') ← r.readU8
-  if b == 0 then .ok r'
-  else .error s!"{what} expected trailing 0x00, got {b} at offset {r.pos}"
+/-- Tail-recursively split `n` prefix bytes from `xs` (`O(min n |xs|)`, DoS-safe on huge `n`). -/
+def takeDrop : Nat → List UInt8 → List UInt8 → Except String (List UInt8 × List UInt8)
+  | 0, acc, xs => .ok (acc.reverse, xs)
+  | _ + 1, _, [] => .error "unexpected EOF"
+  | n + 1, acc, b :: xs => takeDrop n (b :: acc) xs
 
-/-- Structurally recursive unsigned LEB128 loop (`rem` bytes remaining, `maxBytes` total). -/
-def decodeULebAux (maxBytes lastMask : Nat) (label : String) :
-    Nat → Nat → Nat → Reader → Except String (Nat × Reader)
-  | 0, _, _, cur => .error s!"{label} LEB128 overflow at offset {cur.pos}"
-  | rem + 1, res, shift, cur => do
-    let (b, next) ← cur.readU8
-    let valBits := b.toNat &&& 0x7F
-    if rem == 0 then
-      if (b.toNat &&& lastMask) != 0 then
-        .error s!"overlong {label} LEB128 at offset {next.pos - 1}"
-      else if (b.toNat &&& 0x80) != 0 then
-        .error s!"{label} LEB128 exceeds {maxBytes} bytes at offset {next.pos - 1}"
-      else
-        .ok (res ||| (valBits <<< shift), next)
-    else
-      let res' := res ||| (valBits <<< shift)
-      if (b.toNat &&& 0x80) == 0 then .ok (res', next)
-      else decodeULebAux maxBytes lastMask label rem res' (shift + 7) next
+/-- Validate and strip the 8-byte `\0asm` v1 binary header. -/
+def peelWasmHeaderL (xs : List UInt8) : Except String (List UInt8) := do
+  let (hdr, rest) ← takeDrop 8 [] xs
+  if hdr == wasmHeaderBytes then .ok rest
+  else .error "invalid WebAssembly 1.0 binary header"
 
-/-- Strict bounded unsigned LEB128 decoder with overlong rejection. -/
-def decodeULeb (maxBytes lastMask : Nat) (label : String) (r : Reader) :
-    Except String (Nat × Reader) :=
-  decodeULebAux maxBytes lastMask label maxBytes 0 0 r
+/-- Ensure no unread bytes remain in `xs`. -/
+def ensureEmptyL (what : String) : List UInt8 → Except String Unit
+  | [] => .ok ()
+  | _ :: _ => .error ("trailing bytes in " ++ what)
 
-/-- Strict unsigned 32-bit LEB128 decoder with overlong rejection (at most 5 bytes). -/
-def decodeU32 (r : Reader) : Except String (UInt32 × Reader) :=
-  Prod.map UInt32.ofNat id <$> decodeULeb 5 0x70 "u32" r
+/-- Consume an expected `0x00` byte from `xs`. -/
+def expectZeroL (what : String) : List UInt8 → Except String (List UInt8)
+  | b :: rest => if b == 0 then .ok rest else .error (what ++ ": expected trailing 0x00")
+  | [] => .error (what ++ ": unexpected EOF")
 
-/-- Decode an unsigned 32-bit LEB128 integer directly as `Nat`. -/
-@[reducible] def decodeU32Nat (r : Reader) : Except String (Nat × Reader) :=
-  Prod.map UInt32.toNat id <$> decodeU32 r
-
-/-- Strict unsigned 64-bit LEB128 decoder with overlong rejection (at most 10 bytes). -/
-def decodeU64 (r : Reader) : Except String (UInt64 × Reader) :=
-  Prod.map UInt64.ofNat id <$> decodeULeb 10 0x7E "u64" r
-
-/-- Structurally recursive signed LEB128 loop (`rem` bytes remaining). -/
-def decodeSLebAux (signMask padMask : Nat) (label : String) :
-    Nat → Nat → Nat → Reader → Except String (Int × Reader)
-  | 0, _, _, cur => .error s!"{label} LEB128 overflow at offset {cur.pos}"
-  | rem + 1, res, shift, cur => do
-    let (b, next) ← cur.readU8
+/-- `O(1)`-per-byte strict bounded unsigned LEB128 decoder with overlong rejection. -/
+def decodeULebL :
+    Nat → Nat → Nat → Nat → List UInt8 → Except String (Nat × List UInt8)
+  | 0, _, _, _, _ | _ + 1, _, _, _, [] => .error "uleb"
+  | rem + 1, lastMask, res, shift, b :: rest =>
     let res' := res ||| ((b.toNat &&& 0x7F) <<< shift)
-    let shift' := shift + 7
+    if rem == 0 then
+      if (b.toNat &&& lastMask) != 0 then .error "uleb overlong"
+      else if (b.toNat &&& 0x80) != 0 then .error "uleb exceeds" else .ok (res', rest)
+    else if (b.toNat &&& 0x80) == 0 then .ok (res', rest)
+    else decodeULebL rem lastMask res' (shift + 7) rest
+
+/-- Strict unsigned 32-bit LEB128 decoder (at most 5 bytes). -/
+def decodeU32L (xs : List UInt8) : Except String (UInt32 × List UInt8) :=
+  Prod.map UInt32.ofNat id <$> decodeULebL 5 0x70 0 0 xs
+
+/-- Unsigned 32-bit LEB128 decoder returning `Nat`. -/
+def decodeU32NatL (xs : List UInt8) : Except String (Nat × List UInt8) :=
+  Prod.map UInt32.toNat id <$> decodeU32L xs
+
+/-- `O(1)`-per-byte strict bounded signed LEB128 decoder with sign-padding verification. -/
+def decodeSLebL :
+    Nat → Nat → Nat → Nat → Nat → List UInt8 → Except String (Int × List UInt8)
+  | 0, _, _, _, _, _ | _ + 1, _, _, _, _, [] => .error "sleb"
+  | rem + 1, signMask, padMask, res, shift, b :: rest =>
+    let res' := res ||| ((b.toNat &&& 0x7F) <<< shift)
     if (b.toNat &&& 0x80) == 0 then
+      let val : Int :=
+        if (b.toNat &&& 0x40) != 0 then (res' : Int) - ((1 : Int) <<< (shift + 7)) else res'
       if rem == 0 then
         let signBit := (b.toNat &&& signMask) != 0
         let padBits := b.toNat &&& padMask
-        if signBit && padBits != padMask then
-          .error s!"invalid signed {label} sign padding at offset {next.pos - 1}"
-        else if !signBit && padBits != 0 then
-          .error s!"invalid signed {label} zero padding at offset {next.pos - 1}"
-        else
-          let val : Int :=
-            if (b.toNat &&& 0x40) != 0 then (res' : Int) - ((1 : Int) <<< shift') else res'
-          .ok (val, next)
-      else
-        let val : Int :=
-          if (b.toNat &&& 0x40) != 0 then (res' : Int) - ((1 : Int) <<< shift') else res'
-        .ok (val, next)
-    else
-      decodeSLebAux signMask padMask label rem res' shift' next
+        if signBit && padBits != padMask then .error "sleb sign pad"
+        else if !signBit && padBits != 0 then .error "sleb zero pad" else .ok (val, rest)
+      else .ok (val, rest)
+    else decodeSLebL rem signMask padMask res' (shift + 7) rest
 
-/-- Strict bounded signed LEB128 decoder with overlong and sign-extension verification. -/
-def decodeSLeb (maxBytes signMask padMask : Nat) (label : String) (r : Reader) :
-    Except String (Int × Reader) :=
-  decodeSLebAux signMask padMask label maxBytes 0 0 r
+/-- Strict signed 32-bit LEB128 decoder. -/
+def decodeS32L (xs : List UInt8) : Except String (BitVec 32 × List UInt8) :=
+  Prod.map (BitVec.ofInt 32) id <$> decodeSLebL 5 0x08 0x70 0 0 xs
 
-/-- Strict signed 32-bit LEB128 decoder with overlong and sign-extension verification. -/
-def decodeS32 (r : Reader) : Except String (BitVec 32 × Reader) :=
-  Prod.map (BitVec.ofInt 32) id <$> decodeSLeb 5 0x08 0x70 "s32" r
-
-/-- Strict signed 64-bit LEB128 decoder with overlong and sign-extension verification. -/
-def decodeS64 (r : Reader) : Except String (BitVec 64 × Reader) :=
-  Prod.map (BitVec.ofInt 64) id <$> decodeSLeb 10 0x01 0x7E "s64" r
+/-- Strict signed 64-bit LEB128 decoder. -/
+def decodeS64L (xs : List UInt8) : Except String (BitVec 64 × List UInt8) :=
+  Prod.map (BitVec.ofInt 64) id <$> decodeSLebL 10 0x01 0x7E 0 0 xs
 
 /-- Signed 33-bit LEB128 decoder for block type indices. -/
+def decodeS33L (xs : List UInt8) : Except String (Int × List UInt8) :=
+  decodeSLebL 5 0x10 0x60 0 0 xs
+
+/-- `Reader`-cursor wrapper around `decodeS33L`. -/
 def decodeS33 (r : Reader) : Except String (Int × Reader) :=
-  decodeSLeb 5 0x10 0x60 "s33" r
+  let xs := r.toList
+  (decodeS33L xs).map fun p => (p.1, r.advanceTo xs p.2)
 
-/-- Decode a list of `cnt` elements using element decoder `dec`. -/
-def decodeList {α : Type} (fuel : Nat) (cnt : Nat)
-    (dec : Reader → Except String (α × Reader)) (r : Reader) :
-    Except String (List α × Reader) := do
-  match cnt with
-  | 0 => .ok ([], r)
-  | n + 1 =>
-    if fuel == 0 then
-      .error s!"decodeList: fuel exhausted at offset {r.pos}"
-    else
-      let (x, r1) ← dec r
-      let (xs, r2) ← decodeList (fuel - 1) n dec r1
-      .ok (x :: xs, r2)
+/-- Tail-recursive list decoder reading `cnt` items via `dec`. -/
+def decodeListAuxL {α : Type} (dec : List UInt8 → Except String (α × List UInt8)) :
+    Nat → List α → List UInt8 → Except String (List α × List UInt8)
+  | 0, acc, xs => .ok (acc.reverse, xs)
+  | n + 1, acc, xs => do
+    let (x, xs1) ← dec xs
+    decodeListAuxL dec n (x :: acc) xs1
 
-/-! ## Value and Block Type Decoders -/
+/-- Decode `cnt` elements from `xs` using element decoder `dec`. -/
+def decodeListL {α : Type} (cnt : Nat)
+    (dec : List UInt8 → Except String (α × List UInt8)) (xs : List UInt8) :
+    Except String (List α × List UInt8) :=
+  decodeListAuxL dec cnt [] xs
 
-/-- Decode a single scalar value type (`0x7F` -> `i32`, `0x7E` -> `i64`). -/
-def decodeValTy (r : Reader) : Except String (WValTy × Reader) := do
-  let (b, r') ← r.readU8
-  match b with
-  | 0x7F => .ok (.i32, r')
-  | 0x7E => .ok (.i64, r')
-  | _ => .error s!"unsupported value type {b} at offset {r.pos}"
+/-! ## Value, Block, Limits & Memory-Immediate Decoders -/
 
-/-- Decode structured block type (`0x40` empty, `0x7F` i32, `0x7E` i64, or s33 type index). -/
-def decodeBlockTy (r : Reader) : Except String (WBlockTy × Reader) := do
-  let (v, r1) ← decodeS33 r
-  if v == -64 then
-    return (.empty, r1)
-  else if v == -1 then
-    return (.val .i32, r1)
-  else if v == -2 then
-    return (.val .i64, r1)
-  else if v ≥ 0 then
-    return (.func v.toNat, r1)
-  else
-    .error s!"invalid block type {v} at offset {r.pos}"
+/-- Decode a scalar value type (`0x7F` -> `i32`, `0x7E` -> `i64`). -/
+def decodeValTyL : List UInt8 → Except String (WValTy × List UInt8)
+  | b :: rest =>
+    if b == 0x7F then .ok (.i32, rest)
+    else if b == 0x7E then .ok (.i64, rest)
+    else .error "unsupported value type"
+  | [] => .error "valty: unexpected EOF"
+
+/-- Decode structured block type (`0x40` empty, `0x7F` i32, `0x7E` i64, or `s33` type index). -/
+def decodeBlockTyL (xs : List UInt8) : Except String (WBlockTy × List UInt8) := do
+  let (v, xs1) ← decodeS33L xs
+  if v == -64 then .ok (.empty, xs1)
+  else if v == -1 then .ok (.val .i32, xs1)
+  else if v == -2 then .ok (.val .i64, xs1)
+  else if v ≥ 0 then .ok (.func v.toNat, xs1)
+  else .error "invalid block type"
+
+/-- Decode WebAssembly `limits` (`flag:u8` in `{0x00, 0x01}`, `min:u32`, optional `max:u32`). -/
+def decodeLimitsL : List UInt8 → Except String (WMemSpec × List UInt8)
+  | [] => .error "limits: unexpected EOF"
+  | flag :: xs1 => do
+    let (minP, xs2) ← decodeU32L xs1
+    if flag == 0x00 then .ok (⟨minP.toNat, none⟩, xs2)
+    else if flag == 0x01 then
+      let (maxP, xs3) ← decodeU32L xs2
+      .ok (⟨minP.toNat, some maxP.toNat⟩, xs3)
+    else .error "invalid limits flag"
 
 /-- Decode a static memory immediate operand `align:u32, offset:u32`. -/
-def decodeMemArg (r : Reader) : Except String (WMemArg × Reader) := do
-  let (align, r1) ← decodeU32 r
-  let (offset, r2) ← decodeU32 r1
-  return (⟨offset, align.toNat⟩, r2)
+def decodeMemArgL (xs : List UInt8) : Except String (WMemArg × List UInt8) := do
+  let (align, xs1) ← decodeU32L xs
+  let (offset, xs2) ← decodeU32L xs1
+  .ok (⟨offset, align.toNat⟩, xs2)
 
-/-! ## Opcode Lookup Tables & Instruction Decoder -/
+/-! ## Opcode Lookup Tables & Parameterized Instruction Decoder -/
 
 def relOpTable : Array WRelOp :=
   #[.eq, .ne, .lt_s, .lt_u, .gt_s, .gt_u, .le_s, .le_u, .ge_s, .ge_u]
@@ -248,185 +237,155 @@ def decodePureOp? (opByte : UInt8) : Option WInstr :=
     | 0xC4 => some (.unop .i64 .extend32_s)
     | _ => none
 
+/-- Non-recursive decoder for all non-block core WebAssembly instructions (hot opcodes first for
+fast kernel reduction). -/
+def decodeLeafInstrL (opByte : UInt8) (xs : List UInt8) : Except String (WInstr × List UInt8) :=
+  match decodePureOp? opByte with
+  | some instr => .ok (instr, xs)
+  | none =>
+    match decodeLoadOp? opByte with
+    | some (ty, w, sg) => (decodeMemArgL xs).map fun p => (.load ty w sg p.1, p.2)
+    | none =>
+      match decodeStoreOp? opByte with
+      | some (ty, w) => (decodeMemArgL xs).map fun p => (.store ty w p.1, p.2)
+      | none =>
+        if opByte == 0x20 then (decodeU32NatL xs).map fun p => (.local_get p.1, p.2)
+        else if opByte == 0x21 then (decodeU32NatL xs).map fun p => (.local_set p.1, p.2)
+        else if opByte == 0x22 then (decodeU32NatL xs).map fun p => (.local_tee p.1, p.2)
+        else if opByte == 0x41 then (decodeS32L xs).map fun p => (.i32_const p.1, p.2)
+        else if opByte == 0x42 then (decodeS64L xs).map fun p => (.i64_const p.1, p.2)
+        else if opByte == 0x0C then (decodeU32NatL xs).map fun p => (.br p.1, p.2)
+        else if opByte == 0x0D then (decodeU32NatL xs).map fun p => (.br_if p.1, p.2)
+        else if opByte == 0x10 then (decodeU32NatL xs).map fun p => (.call p.1, p.2)
+        else if opByte == 0x0E then do
+          let (cnt, xs1) ← decodeU32L xs
+          let (ts, xs2) ← decodeListL cnt.toNat decodeU32NatL xs1
+          let (defT, xs3) ← decodeU32NatL xs2
+          .ok (.br_table ts defT, xs3)
+        else if opByte == 0x23 then (decodeU32NatL xs).map fun p => (.global_get p.1, p.2)
+        else if opByte == 0x3F then (expectZeroL "memory.size" xs).map (.memory_size, ·)
+        else if opByte == 0x40 then (expectZeroL "memory.grow" xs).map (.memory_grow, ·)
+        else if opByte == 0xFC then do
+          let (subOp, xs1) ← decodeU32L xs
+          if subOp.toNat == 0x0A then do
+            let xs2 ← expectZeroL "memory.copy[0]" xs1
+            let xs3 ← expectZeroL "memory.copy[1]" xs2
+            .ok (.memory_copy, xs3)
+          else if subOp.toNat == 0x0B then (expectZeroL "memory.fill" xs1).map (.memory_fill, ·)
+          else .error "unsupported 0xFC opcode"
+        else .error "unsupported WebAssembly opcode"
+
+/-- AST constructor algebra parameterizing structured instruction decoding over core `WInstr`
+(`onGlobalSet? = none`) vs extended `RawWInstr` (`onGlobalSet? = some .global_set`). -/
+structure WInstrOps (ι : Type) where
+  ofLeaf : WInstr → ι
+  mkBlock : WBlockTy → List ι → ι
+  mkLoop : WBlockTy → List ι → ι
+  mkIf : WBlockTy → List ι → List ι → ι
+  onGlobalSet? : Option (Nat → ι) := none
+
+/-- Core `WInstr` instruction constructor algebra (`global.set` rejected). -/
+def coreInstrOps : WInstrOps WInstr where
+  ofLeaf := id
+  mkBlock := .block
+  mkLoop := .loop
+  mkIf := .if_
+  onGlobalSet? := none
+
 mutual
 /-- Decode a sequence of instructions until `0x0B` (`end`), or `0x05` (`else`) when
-`stopOnElse` is true. Returns the instruction list, whether it ended on `else` (true) vs
-`end` (false), and the updated reader. -/
-def decodeInstrSeq (fuel : Nat) (stopOnElse : Bool) (r : Reader) :
-    Except String (List WInstr × Bool × Reader) :=
-  match fuel with
-  | 0 => .error s!"decodeInstrSeq: fuel exhausted at offset {r.pos}"
-  | fuel + 1 => do
-    let (opByte, r1) ← r.readU8
-    if opByte == 0x0B then
-      .ok ([], false, r1)
+`stopOnElse` is true. -/
+def decodeInstrSeqLG {ι : Type} (ops : WInstrOps ι) (fuel : Nat) (stopOnElse : Bool)
+    (xs : List UInt8) : Except String (List ι × Bool × List UInt8) :=
+  match fuel, xs with
+  | 0, _ => .error "decodeInstrSeq: fuel exhausted"
+  | _ + 1, [] => .error "decodeInstrSeq: unexpected EOF"
+  | fuel + 1, opByte :: xs1 =>
+    if opByte == 0x0B then .ok ([], false, xs1)
     else if opByte == 0x05 then
-      if stopOnElse then .ok ([], true, r1)
-      else .error s!"unexpected 'else' opcode 0x05 at offset {r.pos}"
-    else
-      let (instr, r2) ← decodeOneInstr fuel opByte r1
-      let (rest, endedElse, r3) ← decodeInstrSeq fuel stopOnElse r2
-      .ok (instr :: rest, endedElse, r3)
+      if stopOnElse then .ok ([], true, xs1) else .error "unexpected 'else' opcode 0x05"
+    else do
+      let (instr, xs2) ← decodeOneInstrLG ops fuel opByte xs1
+      let (rest, endedElse, xs3) ← decodeInstrSeqLG ops fuel stopOnElse xs2
+      .ok (instr :: rest, endedElse, xs3)
 
 /-- Decode one instruction whose initial opcode byte is `opByte`. -/
-def decodeOneInstr (fuel : Nat) (opByte : UInt8) (r : Reader) :
-    Except String (WInstr × Reader) :=
+def decodeOneInstrLG {ι : Type} (ops : WInstrOps ι) (fuel : Nat) (opByte : UInt8)
+    (xs : List UInt8) : Except String (ι × List UInt8) :=
   match fuel with
-  | 0 => .error s!"decodeOneInstr: fuel exhausted at offset {r.pos}"
-  | fuel + 1 => do
-    if let some instr := decodePureOp? opByte then return (instr, r)
-    if let some (ty, w, sg) := decodeLoadOp? opByte then
-      let (arg, r1) ← decodeMemArg r; return (.load ty w sg arg, r1)
-    if let some (ty, w) := decodeStoreOp? opByte then
-      let (arg, r1) ← decodeMemArg r; return (.store ty w arg, r1)
-    match opByte with
-    | 0x02 | 0x03 =>
-      let (bt, r1) ← decodeBlockTy r
-      let (body, endedElse, r2) ← decodeInstrSeq fuel false r1
-      if endedElse then .error s!"structured block closed with 'else' at offset {r1.pos}"
-      else .ok (if opByte == 0x02 then .block bt body else .loop bt body, r2)
-    | 0x04 =>
-      let (bt, r1) ← decodeBlockTy r
-      let (thenBody, endedElse, r2) ← decodeInstrSeq fuel true r1
-      if endedElse then
-        let (elseBody, endedElse2, r3) ← decodeInstrSeq fuel false r2
-        if endedElse2 then .error s!"nested 'else' inside else-branch at offset {r2.pos}"
-        else .ok (.if_ bt thenBody elseBody, r3)
-      else .ok (.if_ bt thenBody [], r2)
-    | 0x0C => let (d, r1) ← decodeU32Nat r; .ok (.br d, r1)
-    | 0x0D => let (d, r1) ← decodeU32Nat r; .ok (.br_if d, r1)
-    | 0x0E =>
-      let (cnt, r1) ← decodeU32 r
-      let (targets, r2) ← decodeList (r1.remaining + 1) cnt.toNat decodeU32Nat r1
-      let (defT, r3) ← decodeU32Nat r2; .ok (.br_table targets defT, r3)
-    | 0x10 => let (idx, r1) ← decodeU32Nat r; .ok (.call idx, r1)
-    | 0x20 => let (idx, r1) ← decodeU32Nat r; .ok (.local_get idx, r1)
-    | 0x21 => let (idx, r1) ← decodeU32Nat r; .ok (.local_set idx, r1)
-    | 0x22 => let (idx, r1) ← decodeU32Nat r; .ok (.local_tee idx, r1)
-    | 0x23 => let (idx, r1) ← decodeU32Nat r; .ok (.global_get idx, r1)
-    | 0x3F => let r1 ← r.expectZero "memory.size"; .ok (.memory_size, r1)
-    | 0x40 => let r1 ← r.expectZero "memory.grow"; .ok (.memory_grow, r1)
-    | 0x41 => let (c, r1) ← decodeS32 r; .ok (.i32_const c, r1)
-    | 0x42 => let (c, r1) ← decodeS64 r; .ok (.i64_const c, r1)
-    | 0xFC =>
-      let (subOp, r1) ← decodeU32 r
-      match subOp.toNat with
-      | 0x0A =>
-        let r2 ← r1.expectZero "memory.copy[0]"; let r3 ← r2.expectZero "memory.copy[1]"
-        .ok (.memory_copy, r3)
-      | 0x0B => let r2 ← r1.expectZero "memory.fill"; .ok (.memory_fill, r2)
-      | _ => .error s!"unsupported 0xFC prefix opcode {subOp} at offset {r.pos}"
-    | _ => .error s!"unsupported WebAssembly opcode {opByte} at offset {r.pos}"
+  | 0 => .error "decodeOneInstr: fuel exhausted"
+  | fuel + 1 =>
+    if opByte == 0x02 || opByte == 0x03 then do
+      let (bt, xs1) ← decodeBlockTyL xs
+      let (body, ee, xs2) ← decodeInstrSeqLG ops fuel false xs1
+      if ee then .error "structured block closed with 'else'"
+      else .ok (if opByte == 0x02 then ops.mkBlock bt body else ops.mkLoop bt body, xs2)
+    else if opByte == 0x04 then do
+      let (bt, xs1) ← decodeBlockTyL xs
+      let (tb, ee, xs2) ← decodeInstrSeqLG ops fuel true xs1
+      if ee then
+        let (eb, ee2, xs3) ← decodeInstrSeqLG ops fuel false xs2
+        if ee2 then .error "nested 'else' inside else-branch"
+        else .ok (ops.mkIf bt tb eb, xs3)
+      else .ok (ops.mkIf bt tb [], xs2)
+    else if opByte == 0x24 then
+      match ops.onGlobalSet? with
+      | some mk => (decodeU32NatL xs).map fun p => (mk p.1, p.2)
+      | none => .error "unsupported global.set (0x24)"
+    else
+      (decodeLeafInstrL opByte xs).map fun p => (ops.ofLeaf p.1, p.2)
 end
 
-/-! ## Section Parsers -/
+/-- `Reader`-cursor wrapper around `decodeOneInstrLG coreInstrOps`. -/
+def decodeOneInstr (fuel : Nat) (opByte : UInt8) (r : Reader) :
+    Except String (WInstr × Reader) :=
+  let xs := r.toList
+  (decodeOneInstrLG coreInstrOps fuel opByte xs).map fun p => (p.1, r.advanceTo xs p.2)
 
-/-- Parse Type section (id 1): list of function signatures `(params -> results)`. -/
-def decodeTypeSection (r : Reader) : Except String (List WFuncTy) := do
-  let (count, r1) ← decodeU32 r
-  let (types, cur) ← decodeList (r1.remaining + 1) count.toNat (fun c => do
-    let (form, c1) ← c.readU8
-    if form != 0x60 then .error s!"expected 0x60 for func type, got {form} at offset {c.pos}"
-    else
-      let (pCount, c2) ← decodeU32 c1
-      let (params, c3) ← decodeList (c2.remaining + 1) pCount.toNat decodeValTy c2
-      let (rCount, c4) ← decodeU32 c3
-      let (results, c5) ← decodeList (c4.remaining + 1) rCount.toNat decodeValTy c4
-      return (⟨params, results⟩, c5)) r1
-  cur.ensureEmpty "type section"; .ok types
+/-! ## Pure Kernel-Reducible AVL Set (`OrdSet α`) & Fresh Name Helpers -/
 
-/-- Parse Function section (id 3): list of type indices corresponding to code entries. -/
-def decodeFuncSection (r : Reader) : Except String (List Nat) := do
-  let (count, r1) ← decodeU32 r
-  let (typeIndices, cur) ← decodeList (r1.remaining + 1) count.toNat decodeU32Nat r1
-  cur.ensureEmpty "function section"; .ok typeIndices
-
-/-- Parse Memory section (id 5): initial and optional maximum page count. -/
-def decodeMemorySection (r : Reader) : Except String (Option WMemSpec) := do
-  let (count, cur) ← decodeU32 r
-  if count == 0 then cur.ensureEmpty "memory section"; return none
-  else if count > 1 then
-    throw s!"multiple memories ({count}) unsupported in WebAssembly 1.0/2.0 sandbox"
-  let (flag, r1) ← cur.readU8; let (minPages, r2) ← decodeU32 r1
-  match flag with
-  | 0x00 => r2.ensureEmpty "memory section"; .ok (some ⟨minPages.toNat, none⟩)
-  | 0x01 =>
-    let (maxPages, r3) ← decodeU32 r2
-    r3.ensureEmpty "memory section"; .ok (some ⟨minPages.toNat, some maxPages.toNat⟩)
-  | _ => throw s!"invalid memory limits flag {flag} at offset {r1.pos}"
-
-/-- Parse Global section (id 6): declarations with `i32.const`/`i64.const` initializer. -/
-def decodeGlobalSection (r : Reader) : Except String (List WGlobalDecl) := do
-  let (count, r1) ← decodeU32 r
-  let mut globals : List WGlobalDecl := []
-  let mut cur := r1
-  for _ in List.range count.toNat do
-    let (ty, rTy) ← decodeValTy cur
-    let (mutByte, rMut) ← rTy.readU8
-    if mutByte > 1 then throw s!"invalid global mutability byte {mutByte} at offset {rTy.pos}"
-    let (initOp, rInit) ← rMut.readU8
-    let (initVal, rEndByte) ← match initOp with
-      | 0x41 =>
-        if ty != .i32 then throw "mismatched global type i64 with i32.const initializer"
-        Prod.map (BitVec.setWidth 64) id <$> decodeS32 rInit
-      | 0x42 =>
-        if ty != .i64 then throw "mismatched global type i32 with i64.const initializer"
-        decodeS64 rInit
-      | _ => throw s!"unsupported global init opcode {initOp} at offset {rInit.pos}"
-    let (endByte, rNext) ← rEndByte.readU8
-    if endByte != 0x0B then throw s!"global init expr missing trailing 0x0B (got {endByte})"
-    globals := ⟨ty, mutByte == 1, initVal⟩ :: globals
-    cur := rNext
-  cur.ensureEmpty "global section"
-  .ok globals.reverse
-
-/-- Pure kernel-reducible balanced binary search tree (AVL) over `String` (`O(log n)` lookup and
-insertion, zero opaque `String.hash` / `USize`). -/
-inductive StrSet where
+/-- Pure kernel-reducible balanced binary search tree (AVL) over any `[Ord α]` key type
+(`O(log n)` lookup and insertion, zero opaque `USize` / `HashSet`). -/
+inductive OrdSet (α : Type) where
   | empty
-  | node (h : Nat) (k : String) (l r : StrSet)
+  | node (h : Nat) (k : α) (l r : OrdSet α)
   deriving Inhabited
 
-/-- Height of a `StrSet` node (`0` for `empty`). -/
-def StrSet.height : StrSet → Nat
+/-- Height of an `OrdSet` node (`0` for `empty`). -/
+def OrdSet.height {α : Type} : OrdSet α → Nat
   | .empty => 0
   | .node h _ _ _ => h
 
-/-- Construct a `StrSet` node with cached height. -/
-def StrSet.mkNode (k : String) (l r : StrSet) : StrSet :=
+/-- Construct an `OrdSet` node with cached height. -/
+def OrdSet.mkNode {α : Type} (k : α) (l r : OrdSet α) : OrdSet α :=
   .node (max l.height r.height + 1) k l r
 
-/-- Rebalance a `StrSet` node after a single insertion. -/
-def StrSet.balance (k : String) (l r : StrSet) : StrSet :=
+/-- Rebalance an `OrdSet` node after a single insertion. -/
+def OrdSet.balance {α : Type} (k : α) (l r : OrdSet α) : OrdSet α :=
   let hl := l.height
   let hr := r.height
   if hl > hr + 1 then
     match l with
     | .node _ lk ll lr =>
-      if ll.height ≥ lr.height then
-        StrSet.mkNode lk ll (StrSet.mkNode k lr r)
-      else
-        match lr with
+      if ll.height ≥ lr.height then OrdSet.mkNode lk ll (OrdSet.mkNode k lr r)
+      else match lr with
         | .node _ lrk lrl lrr =>
-          StrSet.mkNode lrk (StrSet.mkNode lk ll lrl) (StrSet.mkNode k lrr r)
-        | .empty => StrSet.mkNode k l r
-    | .empty => StrSet.mkNode k l r
+          OrdSet.mkNode lrk (OrdSet.mkNode lk ll lrl) (OrdSet.mkNode k lrr r)
+        | .empty => OrdSet.mkNode k l r
+    | .empty => OrdSet.mkNode k l r
   else if hr > hl + 1 then
     match r with
     | .node _ rk rl rr =>
-      if rr.height ≥ rl.height then
-        StrSet.mkNode rk (StrSet.mkNode k l rl) rr
-      else
-        match rl with
+      if rr.height ≥ rl.height then OrdSet.mkNode rk (OrdSet.mkNode k l rl) rr
+      else match rl with
         | .node _ rlk rll rlr =>
-          StrSet.mkNode rlk (StrSet.mkNode k l rll) (StrSet.mkNode rk rlr rr)
-        | .empty => StrSet.mkNode k l r
-    | .empty => StrSet.mkNode k l r
-  else
-    StrSet.mkNode k l r
+          OrdSet.mkNode rlk (OrdSet.mkNode k l rll) (OrdSet.mkNode rk rlr rr)
+        | .empty => OrdSet.mkNode k l r
+    | .empty => OrdSet.mkNode k l r
+  else OrdSet.mkNode k l r
 
-/-- Membership query on a `StrSet`. -/
-def StrSet.contains (s : StrSet) (x : String) : Bool :=
+/-- Membership query on an `OrdSet`. -/
+def OrdSet.contains {α : Type} [Ord α] (s : OrdSet α) (x : α) : Bool :=
   match s with
   | .empty => false
   | .node _ k l r =>
@@ -435,20 +394,23 @@ def StrSet.contains (s : StrSet) (x : String) : Bool :=
     | .eq => true
     | .gt => r.contains x
 
-/-- Insert `x` into a `StrSet`, maintaining AVL height balance. -/
-def StrSet.insert (s : StrSet) (x : String) : StrSet :=
+/-- Insert `x` into an `OrdSet`, maintaining AVL height balance. -/
+def OrdSet.insert {α : Type} [Ord α] (s : OrdSet α) (x : α) : OrdSet α :=
   match s with
   | .empty => .node 1 x .empty .empty
   | .node _ k l r =>
     match compare x k with
-    | .lt => StrSet.balance k (l.insert x) r
+    | .lt => OrdSet.balance k (l.insert x) r
     | .eq => s
-    | .gt => StrSet.balance k l (r.insert x)
+    | .gt => OrdSet.balance k l (r.insert x)
 
-/-- Count entries in a `StrSet`. -/
-def StrSet.size : StrSet → Nat
+/-- Count entries in an `OrdSet`. -/
+def OrdSet.size {α : Type} : OrdSet α → Nat
   | .empty => 0
   | .node _ _ l r => 1 + l.size + r.size
+
+/-- Kernel-reducible `String` set alias. -/
+abbrev StrSet := OrdSet String
 
 /-- Kernel-reducible decimal `Nat` formatter (`≤ 20` digits, avoids opaque `Nat.repr`). -/
 def natToDecChars : Nat → Nat → List Char → List Char
@@ -473,291 +435,383 @@ def pickFreshFnNameStrSet (used : StrSet) (base : String) : String :=
         | f + 1 => go f (k + 1)
     go (used.size + 1) 0
 
-/-- Pick a fresh function name starting from `base` not already in `used`. -/
-def pickFreshFnNameSet (used : Std.HashSet String) (base : String) : String :=
-  if !used.contains base then base
-  else
-    let rec go (fuel k : Nat) : String :=
-      let cand := s!"{base}_{k}"
-      if !used.contains cand then cand
-      else match fuel with
-        | 0 => cand
-        | f + 1 => go f (k + 1)
-    go (used.size + 1) 0
+/-! ## Unified Section Parsers -/
 
-/-- Structurally recursive loop decoding `rem` export entries with cross-kind name uniqueness. -/
-def decodeExportEntries (numFuncs numTables numMems numGlobals : Nat) :
-    Nat → Reader → StrSet → List (Nat × String) → Except String (List (Nat × String) × Reader)
-  | 0, cur, _, fnExportsRev => .ok (fnExportsRev.reverse, cur)
-  | rem + 1, cur, seenNames, fnExportsRev => do
-    let (nameLen, rNameLen) ← decodeU32 cur
-    let (nameBytes, rKind) ← rNameLen.readBytes nameLen.toNat
-    let some nameStr := String.fromUTF8? nameBytes
-      | throw s!"invalid UTF-8 in export name at offset {cur.pos}"
-    if seenNames.contains nameStr then
-      throw s!"duplicate export name '{nameStr}' at offset {cur.pos}"
-    let seenNames' := seenNames.insert nameStr
-    let (kind, rIdx) ← rKind.readU8
-    if kind > 0x03 then throw s!"invalid export kind {kind} at offset {rKind.pos}"
-    let (itemIdx, rNext) ← decodeU32 rIdx
-    let idx := itemIdx.toNat
-    let fnExportsRev' ← match kind with
-      | 0x00 =>
-        if idx ≥ numFuncs then throw s!"unknown function export index {idx}"
-        else pure ((idx, nameStr) :: fnExportsRev)
-      | 0x01 =>
-        if idx ≥ numTables then throw s!"unknown table export index {idx}"
-        else pure fnExportsRev
-      | 0x02 =>
-        if idx ≥ numMems then throw s!"unknown memory export index {idx}"
-        else pure fnExportsRev
-      | 0x03 =>
-        if idx ≥ numGlobals then throw s!"unknown global export index {idx}"
-        else pure fnExportsRev
-      | _ => pure fnExportsRev
-    decodeExportEntries numFuncs numTables numMems numGlobals rem rNext seenNames' fnExportsRev'
+/-- Parse Type section (id 1): list of function signatures `(params -> results)`. -/
+def decodeTypeSectionL (xs : List UInt8) : Except String (List WFuncTy) := do
+  let (count, xs1) ← decodeU32L xs
+  let (types, xs2) ← decodeListL count.toNat (fun c =>
+    match c with
+    | [] => .error "functype: unexpected EOF"
+    | form :: c1 =>
+      if form != 0x60 then .error "expected 0x60 for func type"
+      else do
+        let (pCount, c2) ← decodeU32L c1
+        let (params, c3) ← decodeListL pCount.toNat decodeValTyL c2
+        let (rCount, c4) ← decodeU32L c3
+        let (results, c5) ← decodeListL rCount.toNat decodeValTyL c4
+        .ok (⟨params, results⟩, c5)) xs1
+  ensureEmptyL "type section" xs2
+  .ok types
 
-/-- Parse Export section (id 7): validate cross-kind name uniqueness and index bounds against
-`(numFuncs, numTables, numMems, numGlobals)`, returning exported function `(fnIdx, name)` pairs. -/
-def decodeExportSectionChecked (numFuncs numTables numMems numGlobals : Nat) (r : Reader) :
-    Except String (List (Nat × String)) := do
-  let (count, r1) ← decodeU32 r
-  let (fnExports, cur) ←
-    decodeExportEntries numFuncs numTables numMems numGlobals count.toNat r1 .empty []
-  cur.ensureEmpty "export section"
-  .ok fnExports
+/-- `Reader` wrapper around `decodeTypeSectionL`. -/
+def decodeTypeSection (r : Reader) : Except String (List WFuncTy) :=
+  decodeTypeSectionL r.toList
+
+/-- Parse Import section (id 2): only `0` imports allowed in extended normalizer mode. -/
+def decodeImportSectionEmptyL (xs : List UInt8) : Except String Unit := do
+  let (count, xs1) ← decodeU32L xs
+  if count != 0 then .error "imports unsupported"
+  else ensureEmptyL "import section" xs1
+
+/-- Parse Function section (id 3): list of type indices corresponding to code entries. -/
+def decodeFuncSectionL (xs : List UInt8) : Except String (List Nat) := do
+  let (count, xs1) ← decodeU32L xs
+  let (typeIndices, xs2) ← decodeListL count.toNat decodeU32NatL xs1
+  ensureEmptyL "function section" xs2
+  .ok typeIndices
+
+/-- `Reader` wrapper around `decodeFuncSectionL`. -/
+def decodeFuncSection (r : Reader) : Except String (List Nat) :=
+  decodeFuncSectionL r.toList
+
+/-- Parse Table section (id 4): allow at most 1 unused table (`0x70` funcref / `0x6F` externref). -/
+def decodeTableSectionUnusedL (xs : List UInt8) : Except String Nat := do
+  let (count, xs1) ← decodeU32L xs
+  if count == 0 then
+    ensureEmptyL "table section" xs1
+    .ok 0
+  else if count == 1 then
+    match xs1 with
+    | [] => .error "table section: unexpected EOF"
+    | elemTy :: xs2 =>
+      if elemTy != 0x70 && elemTy != 0x6F then .error "unsupported table element type"
+      else do
+        let (_, xs3) ← decodeLimitsL xs2
+        ensureEmptyL "table section" xs3
+        .ok 1
+  else .error "multiple tables unsupported"
+
+/-- Parse Memory section (id 5): initial and optional maximum page count. -/
+def decodeMemorySectionL (xs : List UInt8) : Except String (Option WMemSpec) := do
+  let (count, xs1) ← decodeU32L xs
+  if count == 0 then
+    ensureEmptyL "memory section" xs1
+    .ok none
+  else if count == 1 then
+    let (spec, xs2) ← decodeLimitsL xs1
+    ensureEmptyL "memory section" xs2
+    .ok (some spec)
+  else .error "multiple memories unsupported"
+
+/-- `Reader` wrapper around `decodeMemorySectionL`. -/
+def decodeMemorySection (r : Reader) : Except String (Option WMemSpec) :=
+  decodeMemorySectionL r.toList
+
+/-- Structurally recursive loop decoding `rem` global declarations. -/
+def decodeGlobalEntriesL :
+    Nat → List UInt8 → List WGlobalDecl → Except String (List WGlobalDecl × List UInt8)
+  | 0, xs, acc => .ok (acc.reverse, xs)
+  | rem + 1, xs, acc => do
+    let (ty, xs1) ← decodeValTyL xs
+    match xs1 with
+    | mutByte :: initOp :: xs2 =>
+      if mutByte > 1 then .error "invalid global mutability byte"
+      else do
+        let (initVal, xs3) ←
+          if initOp == 0x41 then
+            if ty != .i32 then .error "mismatched global i64 with i32.const"
+            else Prod.map (BitVec.setWidth 64) id <$> decodeS32L xs2
+          else if initOp == 0x42 then
+            if ty != .i64 then .error "mismatched global i32 with i64.const"
+            else decodeS64L xs2
+          else .error "unsupported global init opcode"
+        match xs3 with
+        | endByte :: xs4 =>
+          if endByte != 0x0B then .error "global init expr missing trailing 0x0B"
+          else decodeGlobalEntriesL rem xs4 (⟨ty, mutByte == 1, initVal⟩ :: acc)
+        | [] => .error "global init: unexpected EOF"
+    | _ => .error "global decl: unexpected EOF"
+
+/-- Parse Global section (id 6): declarations with `i32.const`/`i64.const` initializers. -/
+def decodeGlobalSectionL (xs : List UInt8) : Except String (List WGlobalDecl) := do
+  let (count, xs1) ← decodeU32L xs
+  let (globals, xs2) ← decodeGlobalEntriesL count.toNat xs1 []
+  ensureEmptyL "global section" xs2
+  .ok globals
+
+/-- `O(n)` export-entry loop validating cross-kind name uniqueness and index bounds. -/
+def decodeExportEntriesL (numFuncs numTables numMems numGlobals : Nat) :
+    Nat → List UInt8 → StrSet → List (Nat × String) →
+    Except String (List (Nat × String) × List UInt8)
+  | 0, xs, _, rev => .ok (rev.reverse, xs)
+  | rem + 1, xs, seen, rev => do
+    let (nameLen, xs1) ← decodeU32L xs
+    let (nameBytes, xs2) ← takeDrop nameLen.toNat [] xs1
+    let some nameStr := String.fromUTF8? ⟨nameBytes.toArray⟩
+      | .error "invalid UTF-8 in export name"
+    if seen.contains nameStr then .error "duplicate export name"
+    else match xs2 with
+      | [] => .error "export kind: unexpected EOF"
+      | kind :: xs3 =>
+        if kind > 0x03 then .error "invalid export kind"
+        else do
+          let (itemIdx, xs4) ← decodeU32L xs3
+          let idx := itemIdx.toNat
+          let rev' ←
+            if kind == 0x00 then
+              if idx ≥ numFuncs then .error "unknown function export index"
+              else .ok ((idx, nameStr) :: rev)
+            else if kind == 0x01 then
+              if idx ≥ numTables then .error "unknown table export index" else .ok rev
+            else if kind == 0x02 then
+              if idx ≥ numMems then .error "unknown memory export index" else .ok rev
+            else
+              if idx ≥ numGlobals then .error "unknown global export index" else .ok rev
+          decodeExportEntriesL numFuncs numTables numMems numGlobals rem xs4
+            (seen.insert nameStr) rev'
+
+/-- Parse Export section (id 7) on `List UInt8`. -/
+def decodeExportSectionL (numFuncs numTables numMems numGlobals : Nat)
+    (xs : List UInt8) : Except String (List (Nat × String)) := do
+  let (count, xs1) ← decodeU32L xs
+  let (exps, xs2) ←
+    decodeExportEntriesL numFuncs numTables numMems numGlobals count.toNat xs1 .empty []
+  ensureEmptyL "export section" xs2
+  .ok exps
+
+/-- Parse Element section (id 9): only `0` element segments allowed in normalizer mode. -/
+def decodeElemSectionEmptyL (xs : List UInt8) : Except String Unit := do
+  let (count, xs1) ← decodeU32L xs
+  if count != 0 then .error "non-empty element section unsupported"
+  else ensureEmptyL "element section" xs1
 
 /-- Parse `i32.const` constant expression terminated by `0x0B`. -/
-def decodeConstI32Expr (r : Reader) : Except String (BitVec 32 × Reader) := do
-  let (op, r1) ← r.readU8
-  if op != 0x41 then
-    throw s!"expected i32.const (0x41) in offset expr, got {op} at offset {r.pos}"
-  let (val, r2) ← decodeS32 r1
-  let (endB, r3) ← r2.readU8
-  if endB != 0x0B then
-    throw s!"expected 0x0B end in offset expr, got {endB} at offset {r2.pos}"
-  .ok (val, r3)
+def decodeConstI32ExprL : List UInt8 → Except String (BitVec 32 × List UInt8)
+  | op :: xs1 =>
+    if op != 0x41 then .error "expected i32.const (0x41) in offset expr"
+    else do
+      let (val, xs2) ← decodeS32L xs1
+      match xs2 with
+      | endB :: xs3 =>
+        if endB != 0x0B then .error "expected 0x0B end in offset expr"
+        else .ok (val, xs3)
+      | [] => .error "offset expr: unexpected EOF"
+  | [] => .error "offset expr: unexpected EOF"
+
+/-- Structurally recursive loop decoding `rem` active memory-0 data segments. -/
+def decodeDataEntriesL :
+    Nat → List UInt8 → List WDataSeg → Except String (List WDataSeg × List UInt8)
+  | 0, xs, acc => .ok (acc.reverse, xs)
+  | rem + 1, xs, acc => do
+    let (mode, xs1) ← decodeU32NatL xs
+    let xsAfterMem ←
+      if mode == 0 then .ok xs1
+      else if mode == 2 then do
+        let (memIdx, xs2) ← decodeU32NatL xs1
+        if memIdx != 0 then .error "unsupported non-zero memory index in data segment"
+        else .ok xs2
+      else .error "unsupported data segment mode"
+    let (off, xs3) ← decodeConstI32ExprL xsAfterMem
+    let (len, xs4) ← decodeU32NatL xs3
+    let (payload, xs5) ← takeDrop len [] xs4
+    decodeDataEntriesL rem xs5 (⟨off, ⟨payload.toArray⟩⟩ :: acc)
 
 /-- Parse Data section (id 11): active memory-0 segments with `i32.const` offsets. -/
-def decodeDataSection (r : Reader) : Except String (List WDataSeg) := do
-  let (count, r1) ← decodeU32 r
-  let mut segs : List WDataSeg := []
-  let mut cur := r1
-  for _ in List.range count.toNat do
-    let (mode, rMode) ← decodeU32Nat cur
-    let rAfterMem ←
-      if mode == 0 then
-        pure rMode
-      else if mode == 2 then
-        let (memIdx, rMem) ← decodeU32Nat rMode
-        if memIdx != 0 then
-          throw s!"unsupported non-zero memory index {memIdx} in data segment"
-        pure rMem
-      else
-        throw s!"unsupported data segment mode {mode} (only active memory 0 supported)"
-    let (off, rOff) ← decodeConstI32Expr rAfterMem
-    let (len, rLen) ← decodeU32Nat rOff
-    let (payload, rNext) ← rLen.readBytes len
-    segs := ⟨off, payload⟩ :: segs
-    cur := rNext
-  cur.ensureEmpty "data section"
-  .ok segs.reverse
+def decodeDataSectionL (xs : List UInt8) : Except String (List WDataSeg) := do
+  let (count, xs1) ← decodeU32L xs
+  let (segs, xs2) ← decodeDataEntriesL count.toNat xs1 []
+  ensureEmptyL "data section" xs2
+  .ok segs
 
 /-- Parse DataCount section (id 12): returns declared segment count. -/
-def decodeDataCountSection (r : Reader) : Except String Nat := do
-  let (count, r1) ← decodeU32 r
-  r1.ensureEmpty "datacount section"
+def decodeDataCountSectionL (xs : List UInt8) : Except String Nat := do
+  let (count, xs1) ← decodeU32L xs
+  ensureEmptyL "datacount section" xs1
   .ok count.toNat
 
 /-- Decode `rem` local declaration groups in a single function body, enforcing the `65536` cap. -/
-def decodeLocalDecls (fnIdx : Nat) :
-    Nat → Nat → Reader → List WValTy → Except String (List WValTy × Reader)
-  | 0, _, curLoc, locals => .ok (locals, curLoc)
-  | rem + 1, totalLocals, curLoc, locals => do
-    let (locCnt, rNextCnt) ← decodeU32 curLoc
-    let (locTy, rNextTy) ← decodeValTy rNextCnt
-    if totalLocals + locCnt.toNat > 65536 then
-      throw s!"function {fnIdx} exceeds locals cap (65536)"
-    decodeLocalDecls fnIdx rem (totalLocals + locCnt.toNat) rNextTy
-      (locals ++ List.replicate locCnt.toNat locTy)
+def decodeLocalDeclsL :
+    Nat → Nat → List UInt8 → List WValTy → Except String (List WValTy × List UInt8)
+  | 0, _, xs, locs => .ok (locs, xs)
+  | rem + 1, totalLocals, xs, locs => do
+    let (locCnt, xs1) ← decodeU32L xs
+    let (locTy, xs2) ← decodeValTyL xs1
+    if totalLocals + locCnt.toNat > 65536 then .error "locals cap"
+    else
+      decodeLocalDeclsL rem (totalLocals + locCnt.toNat) xs2
+        (locs ++ List.replicate locCnt.toNat locTy)
 
-/-- Decode a single function's locals and instruction body from its `bodyBytes` slice. -/
-def decodeFuncBody (fnIdx : Nat) (bodyBytes : ByteArray) :
-    Except String (List WValTy × List WInstr) := do
-  let bodyReader : Reader := ⟨bodyBytes, 0⟩
-  let (localDeclsCount, rLocCount) ← decodeU32 bodyReader
-  if localDeclsCount.toNat > 65536 then
-    throw s!"function {fnIdx} exceeds local declarations cap (65536)"
-  let (locals, curLoc) ← decodeLocalDecls fnIdx localDeclsCount.toNat 0 rLocCount []
-  let (body, endedElse, rEnd) ← decodeInstrSeq (bodyReader.remaining + 1) false curLoc
-  if endedElse then throw s!"function {fnIdx} code body terminated with unexpected 'else'"
-  rEnd.ensureEmpty s!"function {fnIdx} code body"
-  .ok (locals, body)
+/-- Parameterized `O(n)` single-function body decoder on `List UInt8`. -/
+def decodeFuncBodyLG {ι : Type} (ops : WInstrOps ι) (bodyLen : Nat) (xs : List UInt8) :
+    Except String (List WValTy × List ι) := do
+  let (localDeclsCount, xs1) ← decodeU32L xs
+  if localDeclsCount.toNat > 65536 then .error "local decls cap"
+  else
+    let (locals, xs2) ← decodeLocalDeclsL localDeclsCount.toNat 0 xs1 []
+    let (body, endedElse, xs3) ← decodeInstrSeqLG ops (bodyLen + 1) false xs2
+    if endedElse then .error "unexpected else"
+    else
+      ensureEmptyL "function code body" xs3
+      .ok (locals, body)
 
-/-- Build secondary export forwarding stubs for a function `i` with extra export names `rest`. -/
-def mkExportAliases (i tIdx : Nat) (types : List WFuncTy) (rest : List String) : List WFunc :=
+/-- `O(n)` core `WInstr` single-function body decoder on `List UInt8`. -/
+def decodeFuncBodyL (bodyLen : Nat) (xs : List UInt8) :
+    Except String (List WValTy × List WInstr) :=
+  decodeFuncBodyLG coreInstrOps bodyLen xs
+
+/-- Build secondary export forwarding stubs for function `i` with extra export names `rest`. -/
+def mkExportAliasesG {ι φ : Type} (ops : WInstrOps ι)
+    (mkFn : Sym → Nat → List WValTy → List ι → Bool → φ)
+    (i tIdx : Nat) (types : List WFuncTy) (rest : List String) : List φ :=
   let paramsLen := match types[tIdx]? with | some ft => ft.params.length | none => 0
-  let fwdBody := (List.range paramsLen).map WInstr.local_get ++ [.call i]
-  rest.map fun aliasName => ⟨aliasName, tIdx, [], fwdBody⟩
+  let fwdBody := (List.range paramsLen).map (fun p => ops.ofLeaf (.local_get p)) ++
+    [ops.ofLeaf (.call i)]
+  rest.map fun aliasName => mkFn aliasName tIdx [] fwdBody true
 
 /-- Structurally recursive loop decoding `rem` code entries starting at function index `i`. -/
-def decodeCodeEntries (types : List WFuncTy) (typeIndices : List Nat)
-    (fnExports : List (Nat × String)) :
-    Nat → Nat → Reader → StrSet → List WFunc → List WFunc →
-    Except String (List WFunc × Reader)
-  | 0, _, cur, _, funcsRev, aliasesRev => .ok (funcsRev.reverse ++ aliasesRev.reverse, cur)
-  | rem + 1, i, cur, usedNames, funcsRev, aliasesRev => do
-    let (bodySize, rBodySize) ← decodeU32 cur
-    let (bodyBytes, rNext) ← rBodySize.readBytes bodySize.toNat
-    let (locals, body) ← decodeFuncBody i bodyBytes
+def decodeCodeEntriesLG {ι φ : Type} (ops : WInstrOps ι)
+    (mkFn : Sym → Nat → List WValTy → List ι → Bool → φ)
+    (types : List WFuncTy) (typeIndices : List Nat) (fnExports : List (Nat × String)) :
+    Nat → Nat → List UInt8 → StrSet → List φ → List φ →
+    Except String (List φ × List UInt8)
+  | 0, _, xs, _, funcsRev, aliasesRev => .ok (funcsRev.reverse ++ aliasesRev.reverse, xs)
+  | rem + 1, i, xs, usedNames, funcsRev, aliasesRev => do
+    let (bodySize, xs1) ← decodeU32L xs
+    let (bodyBytes, xs2) ← takeDrop bodySize.toNat [] xs1
+    let (locals, body) ← decodeFuncBodyLG ops bodySize.toNat bodyBytes
     let tIdx := typeIndices[i]?.getD 0
     let exps := (fnExports.filter (·.1 == i)).map (·.2)
-    let (fnName, usedNames', aliasesRev') := match exps with
+    let (fnName, isExp, usedNames', aliasesRev') := match exps with
       | [] =>
         let nm := pickFreshFnNameStrSet usedNames ("wasm_fn_" ++ natToDecStr i)
-        (nm, usedNames.insert nm, aliasesRev)
+        (nm, false, usedNames.insert nm, aliasesRev)
       | prim :: rest =>
-        let newAliases := mkExportAliases i tIdx types rest
-        (prim, usedNames, newAliases.reverse ++ aliasesRev)
-    decodeCodeEntries types typeIndices fnExports rem (i + 1) rNext usedNames'
-      (⟨fnName, tIdx, locals, body⟩ :: funcsRev) aliasesRev'
+        let newAliases := mkExportAliasesG ops mkFn i tIdx types rest
+        (prim, true, usedNames, newAliases.reverse ++ aliasesRev)
+    decodeCodeEntriesLG ops mkFn types typeIndices fnExports rem (i + 1) xs2 usedNames'
+      (mkFn fnName tIdx locals body isExp :: funcsRev) aliasesRev'
 
-/-- Parse Code section (id 10): locals declarations, instruction trees, collision-free internal
-names, and forwarding stubs for secondary function export aliases. -/
-def decodeCodeSection (r : Reader) (fnCount : Nat) (types : List WFuncTy)
-    (typeIndices : List Nat) (fnExports : List (Nat × String)) : Except String (List WFunc) := do
-  let (count, r1) ← decodeU32 r
-  if count.toNat != fnCount then
-    throw s!"function section count ({fnCount}) != code section count ({count})"
-  let usedNames := fnExports.foldl (fun s (_, nm) => s.insert nm) StrSet.empty
-  let (funcs, cur) ←
-    decodeCodeEntries types typeIndices fnExports fnCount 0 r1 usedNames [] []
-  cur.ensureEmpty "code section"
-  .ok funcs
+/-- Parse Code section (id 10): local declarations, instruction trees, collision-free internal
+names, and forwarding stubs for secondary export aliases. -/
+def decodeCodeSectionLG {ι φ : Type} (ops : WInstrOps ι)
+    (mkFn : Sym → Nat → List WValTy → List ι → Bool → φ)
+    (fnCount : Nat) (types : List WFuncTy) (typeIndices : List Nat)
+    (fnExports : List (Nat × String)) (xs : List UInt8) : Except String (List φ) := do
+  let (count, xs1) ← decodeU32L xs
+  if count.toNat != fnCount then .error "function section count != code section count"
+  else
+    let usedNames : StrSet := fnExports.foldl (fun s (_, nm) => s.insert nm) .empty
+    let (funcs, xs2) ←
+      decodeCodeEntriesLG ops mkFn types typeIndices fnExports fnCount 0 xs1 usedNames [] []
+    ensureEmptyL "code section" xs2
+    .ok funcs
 
-/-! ## Top-Level Binary Module Decoder -/
+/-! ## Unified Top-Level Binary Section Loop -/
 
-/-- WebAssembly binary section order rank for core decoder (`1..9`, `12` DataCount, `10` Code,
-`11` Data). -/
-def coreSectionRank (secId : UInt8) : Except String Nat :=
-  match secId with
-  | 1 => .ok 1
-  | 2 => .ok 2
-  | 3 => .ok 3
-  | 4 => .ok 4
-  | 5 => .ok 5
-  | 6 => .ok 6
-  | 7 => .ok 7
-  | 8 => .ok 8
-  | 9 => .ok 9
-  | 12 => .ok 10
-  | 10 => .ok 11
-  | 11 => .ok 12
-  | _ => .error s!"unknown section id {secId}"
+/-- WebAssembly binary section order rank (`1..9`, `12` DataCount, `10` Code, `11` Data). -/
+def wasmSectionRank (secId : UInt8) : Except String Nat :=
+  if 1 ≤ secId && secId ≤ 9 then .ok secId.toNat
+  else if secId == 12 then .ok 10
+  else if secId == 10 then .ok 11
+  else if secId == 11 then .ok 12
+  else .error "unknown section id"
 
-structure CoreDecodeState where
-  types : List WFuncTy
-  funcs : List WFunc
-  memory : Option WMemSpec
-  globals : List WGlobalDecl
-  dataSegs : List WDataSeg
-
-/-- Intermediate accumulator for `decodeCoreSectionsLoop`. -/
-structure CoreSecAcc where
+/-- Unified accumulator for `decodeSectionsLoopLG` over function AST type `φ`. -/
+structure SecAcc (φ : Type) where
   lastRank : Nat := 0
   types : List WFuncTy := []
   typeIndices : List Nat := []
+  numTables : Nat := 0
   memory : Option WMemSpec := none
   globals : List WGlobalDecl := []
   fnExports : List (Nat × String) := []
-  funcs : List WFunc := []
+  funcs : List φ := []
   dataSegs : List WDataSeg := []
   dataCount? : Option Nat := none
   seenCode : Bool := false
 
-/-- Structurally recursive section-decoding loop for `decodeCoreSections` (kernel-reducible,
-zero `while`/`repeatM`). -/
-def decodeCoreSectionsLoop (bs : ByteArray) :
-    Nat → Reader → CoreSecAcc → Except String CoreDecodeState
-  | fuel, cur, acc =>
-    if cur.pos < bs.size then
-      match fuel with
-      | 0 => .error "section loop fuel exhausted"
-      | fuel' + 1 => do
-        let (secId, r1) ← cur.readU8
-        let (secLen, r2) ← decodeU32 r1
-        let (secBytes, rNext) ← r2.readBytes secLen.toNat
-        if secId == 0 then
-          decodeCoreSectionsLoop bs fuel' rNext acc
-        else
-          let rank ← coreSectionRank secId
-          if rank ≤ acc.lastRank then
-            throw s!"section {secId} out of order or duplicated (previous rank {acc.lastRank})"
-          let secReader : Reader := ⟨secBytes, 0⟩
-          let acc1 := { acc with lastRank := rank }
-          let acc2 ← match secId with
-            | 1 => do
-              let ts ← decodeTypeSection secReader
-              pure { acc1 with types := ts }
-            | 3 => do
-              let tis ← decodeFuncSection secReader
-              pure { acc1 with typeIndices := tis }
-            | 5 => do
-              let mem ← decodeMemorySection secReader
-              pure { acc1 with memory := mem }
-            | 6 => do
-              let globs ← decodeGlobalSection secReader
-              pure { acc1 with globals := globs }
-            | 7 => do
-              let numMems := if acc1.memory.isSome then 1 else 0
-              let exps ← decodeExportSectionChecked
-                acc1.typeIndices.length 0 numMems acc1.globals.length secReader
-              pure { acc1 with fnExports := exps }
-            | 12 => do
-              let dc ← decodeDataCountSection secReader
-              pure { acc1 with dataCount? := some dc }
-            | 10 => do
-              let fs ← decodeCodeSection secReader
-                acc1.typeIndices.length acc1.types acc1.typeIndices acc1.fnExports
-              pure { acc1 with funcs := fs, seenCode := true }
-            | 11 => do
-              let ds ← decodeDataSection secReader
-              pure { acc1 with dataSegs := ds }
-            | 2 | 4 | 8 | 9 => throw s!"section (id {secId}) unsupported in verified sandbox"
-            | _ => throw s!"unknown section id {secId}"
-          decodeCoreSectionsLoop bs fuel' rNext acc2
-    else do
-      if !acc.typeIndices.isEmpty && !acc.seenCode then
-        throw "function section present without corresponding code section"
-      if let some dc := acc.dataCount? then
-        if dc != acc.dataSegs.length then
-          throw s!"datacount mismatch ({dc} != {acc.dataSegs.length})"
-      .ok { types := acc.types, funcs := acc.funcs, memory := acc.memory,
-            globals := acc.globals, dataSegs := acc.dataSegs }
+/-- Structurally recursive section-decoding loop shared by core `decodeWasmBytes`
+(`allowExt = false`) and normalizing `decodeRawWasmBytes` (`allowExt = true`). -/
+def decodeSectionsLoopLG {ι φ : Type} (allowExt : Bool) (ops : WInstrOps ι)
+    (mkFn : Sym → Nat → List WValTy → List ι → Bool → φ) :
+    Nat → List UInt8 → SecAcc φ → Except String (SecAcc φ)
+  | _, [], acc =>
+    if !acc.typeIndices.isEmpty && !acc.seenCode then
+      .error "function section present without corresponding code section"
+    else match acc.dataCount? with
+      | some dc =>
+        if dc != acc.dataSegs.length then .error "datacount mismatch"
+        else .ok acc
+      | none => .ok acc
+  | 0, _ :: _, _ => .error "section loop fuel exhausted"
+  | fuel + 1, secId :: xs1, acc => do
+    let (secLen, xs2) ← decodeU32L xs1
+    let (secBytes, xsNext) ← takeDrop secLen.toNat [] xs2
+    if secId == 0 then
+      decodeSectionsLoopLG allowExt ops mkFn fuel xsNext acc
+    else
+      let rank ← wasmSectionRank secId
+      if rank ≤ acc.lastRank then .error "section out of order or duplicated"
+      else
+        let acc1 := { acc with lastRank := rank }
+        let acc2 ←
+          if secId == 1 then
+            (decodeTypeSectionL secBytes).map fun ts => { acc1 with types := ts }
+          else if secId == 2 then
+            if allowExt then (decodeImportSectionEmptyL secBytes).map fun _ => acc1
+            else .error "import section unsupported in verified sandbox"
+          else if secId == 3 then
+            (decodeFuncSectionL secBytes).map fun tis => { acc1 with typeIndices := tis }
+          else if secId == 4 then
+            if allowExt then
+              (decodeTableSectionUnusedL secBytes).map fun nt => { acc1 with numTables := nt }
+            else .error "table section unsupported in verified sandbox"
+          else if secId == 5 then
+            (decodeMemorySectionL secBytes).map fun mem => { acc1 with memory := mem }
+          else if secId == 6 then
+            (decodeGlobalSectionL secBytes).map fun gs => { acc1 with globals := gs }
+          else if secId == 7 then
+            let numMems := if acc1.memory.isSome then 1 else 0
+            (decodeExportSectionL acc1.typeIndices.length acc1.numTables numMems
+              acc1.globals.length secBytes).map fun exps => { acc1 with fnExports := exps }
+          else if secId == 9 then
+            if allowExt then (decodeElemSectionEmptyL secBytes).map fun _ => acc1
+            else .error "element section unsupported in verified sandbox"
+          else if secId == 12 then
+            (decodeDataCountSectionL secBytes).map fun dc => { acc1 with dataCount? := some dc }
+          else if secId == 10 then
+            (decodeCodeSectionLG ops mkFn acc1.typeIndices.length acc1.types acc1.typeIndices
+              acc1.fnExports secBytes).map fun fs => { acc1 with funcs := fs, seenCode := true }
+          else if secId == 11 then
+            (decodeDataSectionL secBytes).map fun ds => { acc1 with dataSegs := ds }
+          else .error "section unsupported in verified sandbox"
+        decodeSectionsLoopLG allowExt ops mkFn fuel xsNext acc2
 
-def decodeCoreSections (bs : ByteArray) : Except String CoreDecodeState := do
-  if bs.size < 8 then throw s!"binary too short ({bs.size} bytes < 8-byte wasm header)"
-  if bs.extract 0 4 != ⟨#[0x00, 0x61, 0x73, 0x6D]⟩ then
-    throw "invalid WebAssembly magic header (expected '\\0asm')"
-  if bs.extract 4 8 != ⟨#[0x01, 0x00, 0x00, 0x00]⟩ then
-    throw "unsupported WebAssembly binary version (expected version 1)"
-  decodeCoreSectionsLoop bs (bs.size + 100) ⟨bs, 8⟩ {}
+/-- Construct a core `WFunc` ignoring the export flag. -/
+def mkCoreWFunc (nm : Sym) (ti : Nat) (locs : List WValTy) (bd : List WInstr) (_ : Bool) :
+    WFunc :=
+  ⟨nm, ti, locs, bd⟩
 
-/-- Total WebAssembly binary format decoder
-`decodeWasmBytes : ByteArray → Except String WModule`.
-Rejects invalid headers, unknown/unsupported sections, out-of-order sections,
-overlong integers, and malformed instruction trees with clean error messages. -/
-def decodeWasmBytes (bs : ByteArray) : Except String WModule :=
-  (decodeCoreSections bs).map fun st =>
-    { types := st.types, funcs := st.funcs, memory := st.memory,
-      globals := st.globals, dataSegs := st.dataSegs }
+/-- Total WebAssembly binary format decoder `decodeWasmBytes : ByteArray → Except String WModule`.
+Rejects invalid headers, unknown/unsupported sections, out-of-order sections, overlong integers,
+and malformed instruction trees with clean error messages. -/
+def decodeWasmBytes (bs : ByteArray) : Except String WModule := do
+  let body ← peelWasmHeaderL bs.data.toList
+  let st ← decodeSectionsLoopLG false coreInstrOps mkCoreWFunc bs.size body {}
+  .ok { types := st.types, funcs := st.funcs, memory := st.memory,
+        globals := st.globals, dataSegs := st.dataSegs }
 
 /-- Every module produced by the core decoder uses zero auxiliary runtime bytes. -/
 theorem decodeWasmBytes_auxBytes {bs : ByteArray} {m : WModule}
     (h : decodeWasmBytes bs = .ok m) : m.auxBytes = 0 := by
-  simp only [decodeWasmBytes, Except.map] at h
-  cases hsec : decodeCoreSections bs <;> simp only [hsec, Except.ok.injEq] at h
+  dsimp only [decodeWasmBytes, Bind.bind, Except.bind] at h
+  cases hp : peelWasmHeaderL bs.data.toList <;> simp only [hp] at h
   · cases h
-  · subst h; rfl
+  · rename_i body
+    cases hs : decodeSectionsLoopLG false coreInstrOps mkCoreWFunc bs.size body {} <;>
+      simp only [hs, Except.ok.injEq] at h
+    · cases h
+    · subst h; rfl
 
 end LeanQbe.T.Wasm

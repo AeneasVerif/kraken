@@ -1385,8 +1385,9 @@ private theorem matchCopyTail_prefix {rs : List Ty} {is32 isTwo : Bool} :
     · rw [ite_eq_left hc] at hm; cases hm
       exact ⟨⟨[], by simp⟩, fun _ => ⟨rfl, rfl⟩⟩
     · rw [ite_eq_right hc] at hm; cases hm
-  | _, _, _, .roAddr .., _, _, hm | _, _, _, .call .., _, _, hm
-  | _, _, _, .callTable .., _, _, hm | _, _, _, .stackalloc .., _, _, hm
+  | _, _, _, .roAddr .., _, _, hm | _, _, _, .fnAddr .., _, _, hm | _, _, _, .call .., _, _, hm
+  | _, _, _, .callTable .., _, _, hm | _, _, _, .callInd .., _, _, hm
+  | _, _, _, .stackalloc .., _, _, hm
   | _, _, _, .jnz .., _, _, hm | _, _, _, .ret _, _, _, hm
   | _, _, _, .exit .., _, _, hm | _, _, _, .hlt, _, _, hm
   | _, _, _, .group .., _, _, hm => by cases hm
@@ -1659,8 +1660,10 @@ private theorem matchCopyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         rw [hvals, hmEq] at hwp; exact ⟨hokAcc, hwp⟩
     · rw [ite_eq_right hc] at hm; cases hm
   | _, _, _, _, _, .roAddr .., _, _, _, _, _, _, _, _, _, _, hm, _
+  | _, _, _, _, _, .fnAddr .., _, _, _, _, _, _, _, _, _, _, hm, _
   | _, _, _, _, _, .call .., _, _, _, _, _, _, _, _, _, _, hm, _
   | _, _, _, _, _, .callTable .., _, _, _, _, _, _, _, _, _, _, hm, _
+  | _, _, _, _, _, .callInd .., _, _, _, _, _, _, _, _, _, _, hm, _
   | _, _, _, _, _, .stackalloc .., _, _, _, _, _, _, _, _, _, _, hm, _
   | _, _, _, _, _, .jnz .., _, _, _, _, _, _, _, _, _, _, hm, _
   | _, _, _, _, _, .ret _, _, _, _, _, _, _, _, _, _, _, hm, _
@@ -1725,9 +1728,10 @@ public theorem matchCopyBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
           · rw [ite_eq_right hiv] at hm; cases hm
         · rw [dite_eq_right hw] at hm; cases hm
       | _ => rw [hcSym] at hm; cases hm
-  | _, _, .roAddr .., _, _, _, hm, _ | _, _, .load .., _, _, _, hm, _
-  | _, _, .store .., _, _, _, hm, _ | _, _, .call .., _, _, _, hm, _
-  | _, _, .callTable .., _, _, _, hm, _ | _, _, .stackalloc .., _, _, _, hm, _
+  | _, _, .roAddr .., _, _, _, hm, _ | _, _, .fnAddr .., _, _, _, hm, _
+  | _, _, .load .., _, _, _, hm, _ | _, _, .store .., _, _, _, hm, _
+  | _, _, .call .., _, _, _, hm, _ | _, _, .callTable .., _, _, _, hm, _
+  | _, _, .callInd .., _, _, _, hm, _ | _, _, .stackalloc .., _, _, _, hm, _
   | _, _, .jump .., _, _, _, hm, _ | _, _, .ret _, _, _, _, hm, _
   | _, _, .exit .., _, _, _, hm, _ | _, _, .hlt, _, _, _, hm, _
   | _, _, .group .., _, _, _, hm, _ => by cases hm

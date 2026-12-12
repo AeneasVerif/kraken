@@ -2022,23 +2022,29 @@ end
 private theorem hOfP_preservesObjsWf (m : LcModule) (Δp : PEnv) :
     HEnvPreservesObjsWf m.decls (hOfP m Δp) := by
   intro f _ ws σ P E _ h
-  rcases h with ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
+  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
-      ⟨hc'.1.2.1, hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp⟩, hx⟩
+      ⟨hc'.1.2.1, h.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp⟩,
+    h.2.2.2.2.2.2.2.2.2.2⟩
 
 /-- `hOfPIdx m Δp k` preserves `∀ o ∈ σ'.objs, o.Wf` across every user call return. -/
 private theorem hOfPIdx_preservesObjsWf (m : LcModule) (Δp : Nat → PEnv) (k : Nat) :
     HEnvPreservesObjsWf m.decls (hOfPIdx m Δp k) := by
   intro f _ ws σ P E _ h
-  rcases h with ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
+  let ⟨rt, h⟩ := h; let ⟨d, h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
+  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
   exact ⟨rt, d, Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd, hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
+    h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
-      ⟨hc'.1.2.1, hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp⟩, hx⟩
+      ⟨hc'.1.2.1, h.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp⟩,
+    h.2.2.2.2.2.2.2.2.2.2⟩
 
 /-- Bridge from `HModuleOk (hOfP m Δp) m` to `HModuleMutOk (hOfP m Δp) m` for any `m.objsWfSafe`
 module (covering `.isShared`, `.oset`, `.uset`, `.sset`, `.setTag`, and `.del`). -/
@@ -2048,8 +2054,10 @@ public theorem hModuleOk_hOfP_to_hModuleMutOk {m : LcModule} {Δp : PEnv}
   intro d hd rt as σ Q X hinv hpm hspec
   simp only [LcModule.objsWfSafe, List.all_eq_true] at hsafe
   have hwfEntry : ∀ o ∈ σ.objs, o.Wf := by
-    rcases hspec with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hrc, _⟩
-    exact hrc.1.1.2.1
+    let ⟨_, h⟩ := hspec; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    exact h.2.2.2.1.1.1.2.1
   exact hwp_to_hwpMut_of_objsWf (hOfP_preservesObjsWf m Δp) d.body (hsafe d hd)
     (fun _ _ _ h => False.elim h) hwfEntry (hok d hd rt as σ Q X hinv hpm hspec)
 
@@ -2067,8 +2075,10 @@ public theorem hModuleOkIdx_hOfPIdx_to_hModuleMutOkIdx {m : LcModule} {Δp : Nat
     | succ k' => exact hOfPIdx_preservesObjsWf m Δp k'
   intro hspec
   have hwfEntry : ∀ o ∈ σ.objs, o.Wf := by
-    rcases hspec with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hrc, _⟩
-    exact hrc.1.1.2.1
+    let ⟨_, h⟩ := hspec; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h; let ⟨_, h⟩ := h
+    exact h.2.2.2.1.1.1.2.1
   exact hwp_to_hwpMut_of_objsWf hΔk d.body (hsafe d hd)
     (fun _ _ _ h => False.elim h) hwfEntry (hok.2 k d hd rt as σ Q X hinv hpm hspec)
 
@@ -2088,16 +2098,18 @@ public theorem hOfP_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.na
     (Δp : PEnv) : HEnv.RetTyped m (hOfP m Δp) := by
   have hnodup := nodup_of_symsNodup hnd
   intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX h
-  rcases h with ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
-  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup hd' hd hnm
+  let ⟨rt, h⟩ := h; let ⟨d', h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
+  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
+  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup h.1 hd h.2.1
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd', rfl, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
+    h.1, rfl, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
       hQ rw σ' (valRep_word_toTTy hvr)
-        (hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp),
-    fun c rem' wr' rcr' σ' hxp her => hX _ σ' (hx c rem' wr' rcr' σ' hxp her)⟩
+        (h.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp),
+    fun c rem' wr' rcr' σ' hxp her => hX _ σ' (h.2.2.2.2.2.2.2.2.2.2 c rem' wr' rcr' σ' hxp her)⟩
 
 /-- `hOfPIdx m Δp k` automatically satisfies `HEnv.RetTyped m (hOfPIdx m Δp k)` whenever `m.decls`
 has distinct declaration names. -/
@@ -2105,15 +2117,17 @@ public theorem hOfPIdx_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·
     (Δp : Nat → PEnv) (k : Nat) : HEnv.RetTyped m (hOfPIdx m Δp k) := by
   have hnodup := nodup_of_symsNodup hnd
   intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX h
-  rcases h with ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd', hnm, hres, hrc, hhih, hrsi, hlen, hdp, hdr, hq, hx⟩
-  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup hd' hd hnm
+  let ⟨rt, h⟩ := h; let ⟨d', h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
+  let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
+  let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
+  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup h.1 hd h.2.1
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
-    hd', rfl, hres, hrc, hhih, hrsi, hlen, hdp, hdr,
+    h.1, rfl, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
+    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1,
     fun r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp =>
       hQ rw σ' (valRep_word_toTTy hvr)
-        (hq r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp),
-    fun c rem' wr' rcr' σ' hxp her => hX _ σ' (hx c rem' wr' rcr' σ' hxp her)⟩
+        (h.2.2.2.2.2.2.2.2.2.1 r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcp),
+    fun c rem' wr' rcr' σ' hxp her => hX _ σ' (h.2.2.2.2.2.2.2.2.2.2 c rem' wr' rcr' σ' hxp her)⟩
 
 end LeanQbe.T.LeanLCNF.Perceus

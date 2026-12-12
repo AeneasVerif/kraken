@@ -36,12 +36,15 @@ mutual
 inductive TFlat (rs : List Ty) : Type
   | let_ {ts : List Ty} (op : Op K ts) (k : TFlat rs) : TFlat rs
   | roAddr (sym : Sym) (k : TFlat rs) : TFlat rs
+  | fnAddr (sym : Sym) (k : TFlat rs) : TFlat rs
   | load (t : Ty) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | store {t : Ty} (v : Arg K t) (a : Arg K i64) (k : TFlat rs) : TFlat rs
   | call (f : Sym) {as : List Ty} (bs : List Ty) (args : Tup (Arg K) as) (k : TFlat rs)
       (hint : InlineHint := .auto) : TFlat rs
   | callTable (tbl : CallTable) {as : List Ty} (bs : List Ty)
       (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs) : TFlat rs
+  | callInd (fn : Arg K i64) {as : List Ty} (bs : List Ty)
+      (args : Tup (Arg K) as) (k : TFlat rs) : TFlat rs
   | stackalloc (size align : Nat) (ts : List Ty) (body : TFlat rs) (k : TFlat rs) : TFlat rs
   | jnz (c : Arg K .bool) (t e : TFlat rs) : TFlat rs
   | jump {ts : List Ty} (j : Nat) (args : Tup (Arg K) ts) : TFlat rs
@@ -87,6 +90,7 @@ def toTFlat {rs : List Ty} : Expr K KL rs → Nat → Nat → TFlat rs
   | .let_ (ts := ts) op k, nv, nl =>
     .let_ ⟨op.code, idxArgs nv op.args⟩ (toTFlat (k (Tup.levels ts nv)) (nv + ts.length) nl)
   | .roAddr sym k, nv, nl => .roAddr sym (toTFlat (k nv) (nv + 1) nl)
+  | .fnAddr sym k, nv, nl => .fnAddr sym (toTFlat (k nv) (nv + 1) nl)
   | .load t a k, nv, nl => .load t (idxArg nv a) (toTFlat (k nv) (nv + 1) nl)
   | .store v a k, nv, nl => .store (idxArg nv v) (idxArg nv a) (toTFlat k nv nl)
   | .call f (bs := bs) (hint := h) args k, nv, nl =>
@@ -94,6 +98,9 @@ def toTFlat {rs : List Ty} : Expr K KL rs → Nat → Nat → TFlat rs
       (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl)
   | .callTable tbl (bs := bs) idx args k, nv, nl =>
     .callTable tbl bs (idxArg nv idx) (idxArgs nv args)
+      (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl)
+  | .callInd fn (bs := bs) args k, nv, nl =>
+    .callInd (idxArg nv fn) bs (idxArgs nv args)
       (toTFlat (k (Tup.levels bs nv)) (nv + bs.length) nl)
   | .stackalloc size align (ts := ts) body k, nv, nl =>
     .stackalloc size align ts
@@ -203,6 +210,8 @@ def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
     | none => .hlt
   | .roAddr sym k, vs, ls =>
     .roAddr sym fun p => denote V L k (⟨i64, p⟩ :: vs) ls
+  | .fnAddr sym k, vs, ls =>
+    .fnAddr sym fun p => denote V L k (⟨i64, p⟩ :: vs) ls
   | .load t a k, vs, ls =>
     match denoteArg vs a with
     | some a' => .load t a' fun v => denote V L k (⟨t, v⟩ :: vs) ls
@@ -220,6 +229,11 @@ def denote (V : Ty → Type) (L : List Ty → Type) {rs : List Ty} :
     match denoteArg vs idx, denoteArgs vs args with
     | some idx', some args' =>
       .callTable tbl (bs := bs) idx' args' fun xs => denote V L k (pushTup xs vs) ls
+    | _, _ => .hlt
+  | .callInd fn bs args k, vs, ls =>
+    match denoteArg vs fn, denoteArgs vs args with
+    | some fn', some args' =>
+      .callInd fn' (bs := bs) args' fun xs => denote V L k (pushTup xs vs) ls
     | _, _ => .hlt
   | .stackalloc size align ts body k, vs, ls =>
     .stackalloc size align (ts := ts)
@@ -275,11 +289,14 @@ context `Δ`. -/
 def TFlat.wfCheck {rs : List Ty} (Γ : List Ty) (Δ : List (List Ty)) : TFlat rs → Bool
   | .let_ (ts := ts) op k => checkArgs Γ op.args && k.wfCheck (pushTypes ts Γ) Δ
   | .roAddr _ k => k.wfCheck (i64 :: Γ) Δ
+  | .fnAddr _ k => k.wfCheck (i64 :: Γ) Δ
   | .load t a k => checkArg Γ i64 a && k.wfCheck (t :: Γ) Δ
   | .store (t := t) v a k => checkArg Γ t v && checkArg Γ i64 a && k.wfCheck Γ Δ
   | .call _ bs args k _ => checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
   | .callTable _ bs idx args k =>
     checkArg Γ i32 idx && checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
+  | .callInd fn bs args k =>
+    checkArg Γ i64 fn && checkArgs Γ args && k.wfCheck (pushTypes bs Γ) Δ
   | .stackalloc _ _ ts body k =>
     body.wfCheck (i64 :: Γ) [ts] && k.wfCheck (pushTypes ts Γ) Δ
   | .jnz c t e => checkArg Γ .bool c && t.wfCheck Γ Δ && e.wfCheck Γ Δ
@@ -306,10 +323,12 @@ mutual
 def TFlat.noHlt {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => k.noHlt
   | .roAddr _ k => k.noHlt
+  | .fnAddr _ k => k.noHlt
   | .load _ _ k => k.noHlt
   | .store _ _ k => k.noHlt
   | .call _ _ _ k _ => k.noHlt
   | .callTable _ _ _ _ k => k.noHlt
+  | .callInd _ _ _ k => k.noHlt
   | .stackalloc _ _ _ body k => body.noHlt && k.noHlt
   | .jnz _ t e => t.noHlt && e.noHlt
   | .jump _ _ => true

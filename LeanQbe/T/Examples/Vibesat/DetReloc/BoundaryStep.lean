@@ -207,6 +207,8 @@ theorem vibesat_solve_bytes_step_lt1m_eq {wm : WModule} {topoMod : Module} {wf :
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; omega) ?_
       c0_hstraight
       exact hJpar (BitVec.ofNat 64 wlen, 0#64, ()) m ⟨rfl, rfl⟩
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨_, _, _, hrun, hok⟩ :=
     interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
@@ -437,6 +439,8 @@ theorem vibesat_solve_bytes_step_parseHeader_false {wm : WModule} {topoMod : Mod
       refine wp_jnz_false rfl ?_
       c0_hstraight
       exact hJs3 (BitVec.ofNat 64 wlen, 0#64, ()) m_ph ⟨rfl, rfl⟩
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨_, _, _, hrun, hok⟩ :=
     interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
@@ -651,7 +655,7 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
     (hty : (wm.types[wf.typeIdx]?).getD {} =
       { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
     (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup) (_hops_g : topoMod.opsDet = true)
+    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup) (hops_g : topoMod.opsDet = true)
     {inPtr workPtr fuel : BitVec 64} {cnfBytes wInit : List UInt8}
     (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
@@ -819,7 +823,7 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
     simp only [↓reduceIte]; exact hm_inv
   have hsh_t : VibesatCarveShape true wInit.length := by rw [← hcarve]; exact hsh_c
   obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem
-    hty hfEntry hnd hbuf hsh_t (carve := true) (fuel := fuel) (m := mPost) hm_inv_if
+    hty hfEntry hnd hops_g hbuf hsh_t (carve := true) (fuel := fuel) (m := mPost) hm_inv_if
   let resW : Tup Val [i64] × Mem 64 :=
     detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
       (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 offW,
@@ -968,6 +972,8 @@ private theorem vibesat_solve_bytes_step_parseHeader_some_carve
       rw [hadd_sub_w]
       exact hm_end ▸ hJs4 (BitVec.ofNat 64 offW, workPtr + BitVec.ofNat 64 offV, ())
         mPost ⟨rfl, rfl⟩
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨_, _, _, hrun, hok⟩ :=
     interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
   have hret_eq : detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes
@@ -1215,7 +1221,7 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
         bytes_At_inter_empty hbuf.in_fit (hwah_len ▸ hbuf.work_fit) (hwah_len ▸ hdj),
         rfl, ⟨wAfterHdr, hwah_len, rfl⟩⟩
     obtain ⟨⟨f_w, hrun_w⟩, _⟩ := vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem
-      hty hfEntry hnd hbuf (hcarve ▸ hsh_c) (carve := false) (fuel := fuel) hm_inv
+      hty hfEntry hnd hops_g hbuf (hcarve ▸ hsh_c) (carve := false) (fuel := fuel) hm_inv
     let resW : Tup Val [i64] × Mem 64 :=
       detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytesWasm
         (inPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wInit.length,
@@ -1302,6 +1308,8 @@ theorem vibesat_solve_bytes_step_parseHeader_some {wm : WModule} {topoMod : Modu
           refine wp_jnz_false (by simp only [Arg.val]; exact hule1) ?_
           c0_hstraight
           exact hJs4 (BitVec.ofNat 64 wInit.length, 0#64, ()) m_ph ⟨rfl, rfl⟩
+    haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+      ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
     obtain ⟨_, _, _, hrun, hok⟩ :=
       interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
     have hret_eq : detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes

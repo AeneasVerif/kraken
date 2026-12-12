@@ -453,12 +453,13 @@ private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
 global target lists across all TUs (prefixing TU-private `static` targets with `__tu{i}__`). -/
 def buildGlobalFnPtrPlan (tus : Array (SymbolTable × CppUnit))
     (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnPtrPlan := Id.run do
+  let effPriv := augmentPreMultiTuPrivStatics tus tuPrivStatics
   let mut targetsBySig : Std.HashMap String (List String) := {}
   let mut tagMap : Std.HashMap (String × String) Nat := {}
   for i in [:tus.size] do
     let (sym_i, unit_i) := tus[i]!
     let (scan, _) := scanFnPtrUnit sym_i unit_i
-    let priv := tuPrivStatics[i]?.getD {}
+    let priv := effPriv[i]?.getD {}
     for sigKey in scan.sigOrder do
       for tgt in scan.targetsBySig.getD sigKey [] do
         let gTgt := if priv.contains tgt then s!"__tu{i}__{tgt}" else tgt
@@ -467,7 +468,7 @@ def buildGlobalFnPtrPlan (tus : Array (SymbolTable × CppUnit))
           let nextIdx := prev.length + 1
           targetsBySig := targetsBySig.insert sigKey (prev ++ [gTgt])
           tagMap := tagMap.insert (sigKey, gTgt) nextIdx
-  { targetsBySig, tagBySigGlobalTarget := tagMap, tuPrivStatics }
+  { targetsBySig, tagBySigGlobalTarget := tagMap, tuPrivStatics := effPriv }
 
 /-- Pass 3.5 entry point: lowers function-pointer references, `nullptr` function pointers, and
 indirect function-pointer calls into 1-based `u32` tags + `PendingVTable` `call_table`s.

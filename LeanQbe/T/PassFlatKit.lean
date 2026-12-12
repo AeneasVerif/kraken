@@ -559,6 +559,10 @@ theorem roAddr {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
     {sym : Sym} {k : TFlat rs} (h : (TFlat.roAddr sym k).wfCheck Γ Δ = true) :
     k.wfCheck (i64 :: Γ) Δ = true := h
 
+theorem fnAddr {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {sym : Sym} {k : TFlat rs} (h : (TFlat.fnAddr sym k).wfCheck Γ Δ = true) :
+    k.wfCheck (i64 :: Γ) Δ = true := h
+
 theorem load {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
     {t : Ty} {a : Arg K i64} {k : TFlat rs} (h : (TFlat.load t a k).wfCheck Γ Δ = true) :
     checkArg Γ i64 a = true ∧ k.wfCheck (t :: Γ) Δ = true :=
@@ -580,6 +584,12 @@ theorem callTable {rs as : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
     (h : (TFlat.callTable tbl bs idx args k).wfCheck Γ Δ = true) :
     checkArg Γ i32 idx = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true :=
   StepSimp.wfCheck_callTable.mp h
+
+theorem callInd {rs as : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
+    {fn : Arg K i64} {bs : List Ty} {args : Tup (Arg K) as} {k : TFlat rs}
+    (h : (TFlat.callInd fn bs args k).wfCheck Γ Δ = true) :
+    checkArg Γ i64 fn = true ∧ checkArgs Γ args = true ∧ k.wfCheck (pushTypes bs Γ) Δ = true :=
+  StepSimp.wfCheck_callInd.mp h
 
 theorem stackalloc {rs : List Ty} {Γ : List Ty} {Δ : List (List Ty)}
     {size align : Nat} {ts : List Ty} {body k : TFlat rs}
@@ -675,6 +685,22 @@ theorem denote_callTable {V : Ty → Type} {L : List Ty → Type} {rs as : List 
   obtain ⟨idx', hdi⟩ := denoteArg_exists_of_checkArg hΓ hi
   obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
   exact ⟨idx', args', hdi, hda, hi, ha, hk, by simp only [t_step_simp, hdi, hda]⟩
+
+theorem denote_callInd {V : Ty → Type} {L : List Ty → Type} {rs as : List Ty}
+    {Γ : List Ty} {Δ : List (List Ty)}
+    {vs : List ((u : Ty) × V u)} {ls : List ((us : List Ty) × L us)}
+    (hΓ : CtxTypes Γ vs) {fn : Arg K i64} {bs : List Ty}
+    {args : Tup (Arg K) as} {k : TFlat rs}
+    (hwf : (TFlat.callInd fn bs args k).wfCheck Γ Δ = true) :
+    ∃ fn' args', denoteArg vs fn = some fn' ∧ denoteArgs vs args = some args' ∧
+      checkArg Γ i64 fn = true ∧ checkArgs Γ args = true ∧
+      k.wfCheck (pushTypes bs Γ) Δ = true ∧
+      denote V L (.callInd fn bs args k) vs ls =
+        .callInd fn' (bs := bs) args' fun xs => denote V L k (pushTup xs vs) ls := by
+  obtain ⟨hf, ha, hk⟩ := callInd hwf
+  obtain ⟨fn', hdf⟩ := denoteArg_exists_of_checkArg hΓ hf
+  obtain ⟨args', hda⟩ := denoteArgs_exists_of_checkArgs hΓ ha
+  exact ⟨fn', args', hdf, hda, hf, ha, hk, by simp only [t_step_simp, hdf, hda]⟩
 
 theorem denote_jnz {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {Γ : List Ty} {Δ : List (List Ty)}
@@ -891,6 +917,10 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     dsimp only [toTFlat, denote]
     exact .roAddr sym fun p₁ p₃ => ih p₁ nv (RelCtxMatch.cons p₁ p₃ hG) hD
+  | @fnAddr G D sym k₁ k₂ _ ih =>
+    intro nv nl G₁₃ D₁₃ vs ls hG hD
+    dsimp only [toTFlat, denote]
+    exact .fnAddr sym fun p₁ p₃ => ih p₁ nv (RelCtxMatch.cons p₁ p₃ hG) hD
   | @load G D t a₁ a₂ k₁ k₂ ha _ ih =>
     intro nv nl G₁₃ D₁₃ vs ls hG hD
     obtain ⟨a', hda, hrel⟩ := denoteArg_idxArg_rel hG ha
@@ -918,6 +948,14 @@ theorem denote_wf_src {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     dsimp only [toTFlat, denote]
     rw [hdi, hda]
     exact .callTable tbl hreli hrels fun xs₁ xs₃ =>
+      ih xs₁ (Tup.levels bs nv) (RelCtxMatch.pushTup xs₁ xs₃ hG) hD
+  | @callInd G D as bs fn₁ fn₂ args₁ args₂ k₁ k₂ hfn hargs _ ih =>
+    intro nv nl G₁₃ D₁₃ vs ls hG hD
+    obtain ⟨fn', hdf, hrelf⟩ := denoteArg_idxArg_rel hG hfn
+    obtain ⟨args', hda, hrels⟩ := denoteArgs_idxArgs_rel hG hargs
+    dsimp only [toTFlat, denote]
+    rw [hdf, hda]
+    exact .callInd hrelf hrels fun xs₁ xs₃ =>
       ih xs₁ (Tup.levels bs nv) (RelCtxMatch.pushTup xs₁ xs₃ hG) hD
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro nv nl G₁₃ D₁₃ vs ls hG hD
@@ -1098,11 +1136,13 @@ mutual
     {rs : List Ty} : TFlat rs → Prop
   | .let_ _ k => callsOkTF allowed exits k
   | .roAddr _ k => callsOkTF allowed exits k
+  | .fnAddr _ k => callsOkTF allowed exits k
   | .load _ _ k => callsOkTF allowed exits k
   | .store _ _ k => callsOkTF allowed exits k
   | .call f (as := as) bs _ k _ => (f, as, bs) ∈ allowed ∧ callsOkTF allowed exits k
   | .callTable tbl (as := as) bs _ _ k =>
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ callsOkTF allowed exits k
+  | .callInd _ _ _ k => callsOkTF allowed exits k
   | .stackalloc _ _ _ body k => callsOkTF allowed exits body ∧ callsOkTF allowed exits k
   | .jnz _ t e => callsOkTF allowed exits t ∧ callsOkTF allowed exits e
   | .jump _ _ | .ret _ | .hlt => True
@@ -1122,6 +1162,9 @@ end
 @[simp] theorem callsOkTF_roAddr (a : List SigEntry) (e : List Sym) {rs : List Ty}
     (sym : Sym) (k : TFlat rs) :
     callsOkTF a e (.roAddr sym k) = callsOkTF a e k := rfl
+@[simp] theorem callsOkTF_fnAddr (a : List SigEntry) (e : List Sym) {rs : List Ty}
+    (sym : Sym) (k : TFlat rs) :
+    callsOkTF a e (.fnAddr sym k) = callsOkTF a e k := rfl
 @[simp] theorem callsOkTF_load (a : List SigEntry) (e : List Sym) {rs : List Ty} (t : Ty)
     (ptr : Arg K i64) (k : TFlat rs) :
     callsOkTF a e (.load t ptr k) = callsOkTF a e k := rfl
@@ -1136,6 +1179,10 @@ end
     (args : Tup (Arg K) as) (k : TFlat rs) :
     callsOkTF a e (.callTable tbl bs idx args k) =
       ((∀ f ∈ tbl.targets, (f, as, bs) ∈ a) ∧ callsOkTF a e k) := rfl
+@[simp] theorem callsOkTF_callInd (a : List SigEntry) (e : List Sym) {rs : List Ty}
+    (fn : Arg K i64) {as : List Ty} (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    callsOkTF a e (.callInd fn bs args k) = callsOkTF a e k := rfl
 @[simp] theorem callsOkTF_stackalloc (a : List SigEntry) (e : List Sym) {rs : List Ty}
     (size align : Nat) (ts : List Ty) (body k : TFlat rs) :
     callsOkTF a e (.stackalloc size align ts body k) =
@@ -1197,6 +1244,9 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
   | .roAddr _ k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
     exact callsOkTF_denote k h (⟨i64, ()⟩ :: vs) ls
+  | .fnAddr _ k, h, vs, ls => by
+    dsimp only [denote, Expr.callsOk]
+    exact callsOkTF_denote k h (⟨i64, ()⟩ :: vs) ls
   | .load t a k, h, vs, ls => by
     dsimp only [denote]
     cases denoteArg vs a with
@@ -1223,6 +1273,14 @@ theorem callsOkTF_denote {allowed : List SigEntry} {exits : List Sym} {rs : List
     · refine ⟨h.1, ?_⟩
       change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
       exact callsOkTF_denote k h.2 _ ls
+  | .callInd fn bs args k, h, vs, ls => by
+    dsimp only [denote]
+    cases denoteArg vs fn <;> cases denoteArgs vs args
+    · trivial
+    · trivial
+    · trivial
+    · change (denote (fun _ => Unit) (fun _ => Unit) k (pushTup (Tup.units bs) vs) ls).callsOk _ _
+      exact callsOkTF_denote k h _ ls
   | .stackalloc _ _ ts body k, h, vs, ls => by
     dsimp only [denote, Expr.callsOk]
     exact ⟨callsOkTF_denote body h.1 (⟨i64, ()⟩ :: vs) [⟨ts, ()⟩],
@@ -1276,6 +1334,10 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     dsimp only [TFlat.wfCheck] at hwf
     dsimp only [denote, Expr.callsOk] at hc
     exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
+  | .fnAddr _ k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [denote, Expr.callsOk] at hc
+    exact callsOkTF_of_denote k (CtxTypes.cons hΓ) hΔ hwf hc
   | .load t a k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     obtain ⟨_, _, _, hk, hden⟩ := FlatWf.denote_load hΓ hwf
     rw [hden] at hc
@@ -1292,6 +1354,10 @@ theorem callsOkTF_of_denote {allowed : List SigEntry} {exits : List Sym} {rs : L
     obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_callTable hΓ hwf
     rw [hden] at hc
     exact ⟨hc.1, callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc.2⟩
+  | .callInd fn bs args k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
+    obtain ⟨_, _, _, _, _, _, hk, hden⟩ := FlatWf.denote_callInd hΓ hwf
+    rw [hden] at hc
+    exact callsOkTF_of_denote k (CtxTypes.push (Tup.units bs) hΓ) hΔ hk hc
   | .stackalloc _ _ ts body k, Γ, Δ, vs, ls, hΓ, hΔ, hwf, hc => by
     obtain ⟨hb, hk⟩ := FlatWf.stackalloc hwf
     exact ⟨callsOkTF_of_denote body (CtxTypes.cons hΓ) (CtxTypes.cons .nil) hb hc.1,
@@ -1338,6 +1404,8 @@ theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : Lis
     exact callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .roAddr _ hk, nv, nl =>
     callsOkTF_toTFlat (hk () nv) (nv + 1) nl
+  | _, _, _, _, .fnAddr _ hk, nv, nl =>
+    callsOkTF_toTFlat (hk () nv) (nv + 1) nl
   | _, _, _, _, .load _ _ hk, nv, nl =>
     callsOkTF_toTFlat (hk () nv) (nv + 1) nl
   | _, _, _, _, .store _ _ hk, nv, nl =>
@@ -1346,6 +1414,8 @@ theorem callsOkTF_toTFlat {allowed : List SigEntry} {exits : List Sym} {rs : Lis
     and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .callTable _ _ _ hk, nv, nl =>
     and_congr_right fun _ => callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
+  | _, _, _, _, .callInd _ _ hk, nv, nl =>
+    callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl
   | _, _, _, _, .stackalloc _ _ hbody hk, nv, nl =>
     and_congr (callsOkTF_toTFlat (hbody () nv () 0) (nv + 1) 1)
       (callsOkTF_toTFlat (hk (Tup.units _) (Tup.levels _ nv)) (nv + _) nl)
@@ -1463,6 +1533,9 @@ theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
   | _, _, _, _, .roAddr _ hk, Γ, Δ, hG, hD => by
     dsimp only [toTFlat, TFlat.wfCheck]
     exact toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD
+  | _, _, _, _, .fnAddr _ hk, Γ, Δ, hG, hD => by
+    dsimp only [toTFlat, TFlat.wfCheck]
+    exact toTFlat_wfCheck_of_wf (hk () Γ.length) (LvlsWf.cons hG) hD
   | _, _, _, _, .load _ ha hk, Γ, Δ, hG, hD => by
     simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
     exact ⟨checkArg_idxArg_of_lvlsWf hG ha,
@@ -1480,6 +1553,12 @@ theorem toTFlat_wfCheck_of_wf {rs : List Ty} :
   | _, _, _, _, .callTable _ hidx hargs hk, Γ, Δ, hG, hD => by
     simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
     refine ⟨⟨checkArg_idxArg_of_lvlsWf hG hidx, checkArgs_idxArgs_of_lvlsWf hG hargs⟩, ?_⟩
+    simpa [pushTypes_length, Nat.add_comm] using
+      toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
+        (LvlsWf.pushTup (Tup.units _) hG) hD
+  | _, _, _, _, .callInd hfn hargs hk, Γ, Δ, hG, hD => by
+    simp only [toTFlat, TFlat.wfCheck, Bool.and_eq_true]
+    refine ⟨⟨checkArg_idxArg_of_lvlsWf hG hfn, checkArgs_idxArgs_of_lvlsWf hG hargs⟩, ?_⟩
     simpa [pushTypes_length, Nat.add_comm] using
       toTFlat_wfCheck_of_wf (hk (Tup.units _) (Tup.levels _ Γ.length))
         (LvlsWf.pushTup (Tup.units _) hG) hD

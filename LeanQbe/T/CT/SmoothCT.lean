@@ -45,17 +45,33 @@ def Func.IsSmoothCT {Pub Sec : Type} {as rs : List Ty} (prof : DoitProfile)
       (fun rets m' tr' => funcPost pub sec rets m' ∧ tr' = tr₀ ++ pubLeak pub)
       (fun _ _ _ _ _ => False)
 
+/-- Unified SmoothCT contract over Harvard `(ro, Γ, Ψ)` supporting `.roAddr`, `.fnAddr`,
+`.callInd`, and `P1-12`-disjoint `.stackalloc` via `Func.wpCtRo`. -/
+def Func.IsSmoothCTRo {Pub Sec : Type} {as rs : List Ty} (prof : DoitProfile)
+    (ro : RoState) (Γ : WpEnvG LeakTrace) (Ψ : CodeSpecEnvG LeakTrace) (f : Func as rs)
+    (mkArgs : Pub → Sec → Tup Val as) (mkMem : Pub → Sec → Mem 64)
+    (valid : Pub → Sec → Prop)
+    (funcPost : Pub → Sec → Tup Val rs → Mem 64 → Prop)
+    (pubLeak : Pub → LeakTrace) : Prop :=
+  ∀ (pub : Pub) (sec : Sec) (tr₀ : LeakTrace), valid pub sec →
+    f.wpCtRo prof ro Γ Ψ (mkArgs pub sec) (mkMem pub sec) tr₀
+      (fun rets m' tr' => funcPost pub sec rets m' ∧ tr' = tr₀ ++ pubLeak pub)
+      (fun _ _ _ _ _ => False)
+
 /-- Structural predicate asserting that an `Expr` contains no `.stackalloc` nodes. -/
 inductive Expr.NoStackAlloc {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr V L rs → Prop where
   | let_ {ts} {op : Op V ts} {k} : (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.let_ op k)
   | roAddr {sym k} : (∀ p, Expr.NoStackAlloc (k p)) → Expr.NoStackAlloc (.roAddr sym k)
+  | fnAddr {sym k} : (∀ p, Expr.NoStackAlloc (k p)) → Expr.NoStackAlloc (.fnAddr sym k)
   | load {t a k} : (∀ v, Expr.NoStackAlloc (k v)) → Expr.NoStackAlloc (.load t a k)
   | store {t} {v : Arg V t} {a k} : Expr.NoStackAlloc k → Expr.NoStackAlloc (.store v a k)
   | call {f as bs hint} {args : Tup (Arg V) as} {k : Tup V bs → Expr V L rs} :
       (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.call f (hint := hint) args k)
   | callTable {tbl as bs} {idx} {args : Tup (Arg V) as} {k : Tup V bs → Expr V L rs} :
       (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.callTable tbl idx args k)
+  | callInd {as bs} {fn} {args : Tup (Arg V) as} {k : Tup V bs → Expr V L rs} :
+      (∀ xs, Expr.NoStackAlloc (k xs)) → Expr.NoStackAlloc (.callInd fn args k)
   | jnz {c t e} : Expr.NoStackAlloc t → Expr.NoStackAlloc e → Expr.NoStackAlloc (.jnz c t e)
   | jump {ts} {j : L ts} {args} : Expr.NoStackAlloc (.jump j args)
   | ret {vs} : Expr.NoStackAlloc (.ret vs)
@@ -265,7 +281,7 @@ private theorem wpCt_lift_ctAlloc_of_noStackAlloc (prof : DoitProfile) {Γ : WpE
       ObsSem.stackAllocBases] at hw ⊢
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hnk vs) (hG.append vs) hD m _ hvs) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ _ hw
     exact False.elim hw
   | load _ ha _ ih =>
@@ -308,6 +324,9 @@ private theorem wpCt_lift_ctAlloc_of_noStackAlloc (prof : DoitProfile) {Γ : WpE
       exact ih r r (hnk r) (hG.append r) hD m' tr' (hk r m' tr' hp)
     · rintro g cs ys m' ⟨tr', _⟩ ⟨he, rfl⟩
       exact ⟨hex g cs ys m' tr' he, rfl⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | stackalloc _ _ _ _ _ _ =>
     intro hnsa
     nomatch hnsa

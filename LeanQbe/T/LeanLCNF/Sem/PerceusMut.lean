@@ -1239,8 +1239,8 @@ public theorem oset_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
         rf'.extH = rf.extH ∧ rf.ctx.consumeArg y = .ok rf'.ctx →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.oset x i y k) σ := by
-  rw [PRWp.eq_7] at hpr
-  rw [HWp.eq_7]
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   obtain ⟨vx, hgx, hno, hpers, hrt, hown1, hex, hlx⟩ := checkExcl_facts hchk
   cases hρx : ρP x with
   | none => simp [hρx] at hpr
@@ -1261,7 +1261,7 @@ public theorem oset_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
             simp only [PVal.setObj] at hset
             by_cases hi_p : i < fs.length
             · simp only [hi_p, ite_true] at hset; cases hset
-              unfold perceusCodeWf at hwf; dsimp only at hwf
+              dsimp only [perceusCodeWf] at hwf
               simp only [hgx, hcons, Bool.and_eq_true] at hwf
               have hy_init : argScalarInit sm y = true := by
                 cases y with

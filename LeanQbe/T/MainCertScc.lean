@@ -325,12 +325,13 @@ private theorem exprCheckCallsOk_mono_exits {allowed : List SigEntry} {exits exi
     ∀ (e : Expr (fun _ => Unit) (fun _ => Unit) rs),
       e.checkCallsOk allowed exits = true → e.checkCallsOk allowed exits' = true
   | .let_ _ k, h => exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h
-  | .roAddr _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
+  | .roAddr _ k, h | .fnAddr _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .load _ _ k, h => exprCheckCallsOk_mono_exits hsub (k ()) h
   | .store _ _ k, h => exprCheckCallsOk_mono_exits hsub k h
   | .call _ _ k _, h | .callTable _ _ _ k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h.2⟩
+  | .callInd _ _ k, h => exprCheckCallsOk_mono_exits hsub (k (Tup.units _)) h
   | .stackalloc _ _ body k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h ⊢
     exact ⟨exprCheckCallsOk_mono_exits hsub (body () ()) h.1,

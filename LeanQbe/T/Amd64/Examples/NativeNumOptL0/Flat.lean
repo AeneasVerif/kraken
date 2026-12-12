@@ -20,10 +20,10 @@ meta import LeanQbe.T.Amd64.Examples.NativeNumOpt.Flat
 /-!
 # Materialized Plan-Inlined `TFlatFn` Data Leaf for `NumOptL0` (`NativeNumOptL0.Flat`)
 
-Materializes the `8` direct verified `ℓ₀` BnB solver functions (`[39..47)` of
+Materializes the `14` direct verified `ℓ₀` BnB solver functions (`[39..53)` of
 `bwenL0VerifiedSolverMod.inlinePlan NativeNumOpt.numOptInlPlan`, on top of the `39`-function
-plan-inlined `bwenCheckerMod` prefix reused verbatim from `NativeNumOpt`) into `5` exposed
-noncomputable `TFlatFn` slices (`fnSlice0..fnSlice4`) with per-function kernel `rfl` bridges
+plan-inlined `bwenCheckerMod` prefix reused verbatim from `NativeNumOpt`) into `7` exposed
+noncomputable `TFlatFn` slices (`fnSlice0..fnSlice6`) with per-function kernel `rfl` bridges
 for parallel sharded `seg_cert!`.
 -/
 
@@ -118,13 +118,13 @@ run_cmd do
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let listSymTy := mkApp (Lean.mkConst ``List [.zero]) symTy
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
-  if l0Arr.size != 47 || chkArr.size != 39 || fnConsts.length != 8 then
+  if l0Arr.size != 53 || chkArr.size != 39 || fnConsts.length != 14 then
     throwError
       "NativeNumOptL0.Flat: sizes l0={l0Arr.size} chk={chkArr.size} new={fnConsts.length}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
-    #[(0, 3), (3, 5), (5, 6), (6, 7), (7, 8)]
+    #[(0, 3), (3, 5), (5, 7), (7, 9), (9, 12), (12, 13), (13, 14)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     let nilSymE := mkApp (Lean.mkConst ``List.nil [.zero]) symTy
@@ -138,12 +138,12 @@ run_cmd do
       addCertDef fpNm listFlatTy (InlineMeta.mkListLit .zero flatTy fSub) false
       addCertDef fnNm listFnTy (InlineMeta.mkListLit 1 fnTy fnSub) false
       fnParts := fnParts.push (Lean.mkConst fnNm)
-    -- 8-function L0 suffix plan-inline equality (independent of cands since planFor = [])
+    -- 14-function L0 suffix plan-inline equality (independent of cands since planFor = [])
     let mut sufInlProof := mkApp (Lean.mkConst ``inlineFnsPlan_nil_const) planE
     let mut sufFlatList := nilFnE
     let mut sufSrcList := nilFnE
-    for revI in [:8] do
-      let i := 7 - revI
+    for revI in [:14] do
+      let i := 13 - revI
       let fFlatE := fnArr[i]!
       let fSrcE := l0Arr[39 + i]!
       let fNmE := mkApp (Lean.mkConst ``LeanQbe.T.Fn.name) fSrcE

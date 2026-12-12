@@ -270,7 +270,8 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
               cases ka with
               | scal sa => cases sa <;> cases hchk
               | ptr _ bnd => cases bnd <;> cases hchk
-              | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+              | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+              | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
             | some vb =>
               exact hbin _ (fun x y => by
                   dsimp only [OpCode.eval?, Ty.hasFloat, lift2]; exact ⟨_, rfl⟩)
@@ -647,6 +648,8 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
       · dsimp only [interpFlat]; rw [hv2, ha2]; dsimp only; rw [hs2]; exact hr2
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by
       cases hchk
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by
+      cases hchk
   | .callTable tbl bs idx args k, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by
       dsimp only [denote] at hwp
@@ -717,6 +720,10 @@ private theorem entryReloc_flat {cfg : RelocCfg} {sigs : SigLookup} {hints : Blo
                 rw [hlook_e]; dsimp only; rw [hc2']; exact hk2'
         · cases hchk
       · cases hchk
+  | .callInd _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hwp => by
+      dsimp only [denote] at hwp
+      peel1 hwp => _dfn _hfn
+      peel1 hwp => _dargs _hargs
   | .stackalloc _ _ _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, hchk, _ => by cases hchk
   | .call f bs args k _, ls_chk, ls₁, ls₂, ls_d, nv, env, vs₁, vs₂, hid, hid', m₁, m₂,
       hfr, henv, hm, hchk, hwp => by

@@ -28,6 +28,7 @@ meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes
 
@@ -237,7 +238,10 @@ public theorem tableRel_set_none {mv cap : Nat} {ptrs : List (BitVec 64)}
     (htr : TableRel mv cap ptrs table PoolUsed) :
     TableRel mv cap (ptrs.set did 0) (table.set did none) PoolUsed := by
   obtain ⟨hplen, htlen, hrel⟩ := htr
-  refine ⟨by simp [hplen], by simp [htlen], fun i hi => ?_⟩; grind
+  refine ⟨by simp [hplen], by simp [htlen], fun i hi => ?_⟩
+  by_cases heq : i = did
+  · subst heq; simp only [List.getElem_set_self]
+  · simp only [List.getElem_set_ne (Ne.symm heq)]; exact hrel i hi
 
 public theorem tableRel_set_some {mv cap : Nat} {ptrs : List (BitVec 64)}
     {table : List (Option (List (BitVec 64)))} {PoolUsed : Mem 64 → Prop}
@@ -247,6 +251,9 @@ public theorem tableRel_set_some {mv cap : Nat} {ptrs : List (BitVec 64)}
     (htr : TableRel mv cap ptrs table PoolUsed) :
     TableRel mv cap (ptrs.set id c_ptr) (table.set id (some clits)) PoolUsed := by
   obtain ⟨hplen, htlen, hrel⟩ := htr
-  refine ⟨by simp [hplen], by simp [htlen], fun i hi => ?_⟩; grind
+  refine ⟨by simp [hplen], by simp [htlen], fun i hi => ?_⟩
+  by_cases heq : i = id
+  · subst heq; simp only [List.getElem_set_self]; exact ⟨hc_ptr, hclits, hpool⟩
+  · simp only [List.getElem_set_ne (Ne.symm heq)]; exact hrel i hi
 
 end LeanQbe.T.Examples.LratBytes

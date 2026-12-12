@@ -181,6 +181,9 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
   | .roAddr _ k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
     (s, .node1 kt, ok)
+  | .fnAddr _ k =>
+    let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
+    (s, .node1 kt, ok)
   | .load _ a k =>
     let (s, kt, ok) := liveVarsP dropLets dropLoads g.sub1 (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then (addArgKey a s, .letNode true kt, ok)
@@ -196,6 +199,10 @@ def liveVarsP (dropLets dropLoads : Bool) {rs : List Ty} (g : PTree) (b : Nat) :
     let (s, kt, ok) :=
       liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
     (addArgKey idx (addArgKeys args s), .node1 kt, ok)
+  | .callInd fn (bs := bs) args k =>
+    let (s, kt, ok) :=
+      liveVarsP dropLets dropLoads g.sub1 (b + bs.length) (k (Tup.levels bs b))
+    (addArgKey fn (addArgKeys args s), .node1 kt, ok)
   | .stackalloc _ _ (ts := ts) body k =>
     let (sb, ktb, okb) := liveVarsP dropLets dropLoads g.subT (b + 1) (body b (maskOf ts []))
     let (sk, ktk, okk) :=
@@ -243,6 +250,10 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .roAddr sym (fun p => dceSweepP kt' (k (some p)))
     | _ => .hlt
+  | .fnAddr sym k =>
+    match kt with
+    | .node1 kt' => .fnAddr sym (fun p => dceSweepP kt' (k (some p)))
+    | _ => .hlt
   | .load t a k =>
     match kt with
     | .letNode true kt' => .load t (argSweep a) (fun v => dceSweepP kt' (k (some v)))
@@ -261,6 +272,12 @@ def dceSweepP {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' =>
       .callTable tbl (argSweep idx) (argsSweep args)
+        (fun xs => dceSweepP kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .callInd fn (bs := bs) args k =>
+    match kt with
+    | .node1 kt' =>
+      .callInd (argSweep fn) (argsSweep args)
         (fun xs => dceSweepP kt' (k (someTup bs xs)))
     | _ => .hlt
   | .stackalloc size align (ts := ts) body k =>

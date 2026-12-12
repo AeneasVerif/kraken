@@ -149,6 +149,34 @@ private theorem hiSat_zero_of_fcmpLe {hiBit : BitVec 64} {hiOpt : Option Rat}
     · cases hdec; trivial
     · cases hdec
 
+private theorem fcmpLe_zero_of_loSat {loBit : BitVec 64} {loOpt : Option Rat}
+    (hdec : decodeLoBound loBit = some loOpt) (hsat : loSat loOpt 0) :
+    fcmpLeaf .le .d loBit 0#64 = true := by
+  unfold decodeLoBound at hdec
+  by_cases hf : f64IsFinite loBit = true
+  · simp only [hf, ↓reduceIte, Option.some.injEq] at hdec
+    rw [← hdec] at hsat
+    exact (fcmpLeaf_le_zero_iff hf).mpr hsat
+  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hdec
+    split at hdec
+    · rename_i hni
+      rw [beq_iff_eq.mp hni]; decide
+    · cases hdec
+
+private theorem fcmpLe_zero_of_hiSat {hiBit : BitVec 64} {hiOpt : Option Rat}
+    (hdec : decodeHiBound hiBit = some hiOpt) (hsat : hiSat hiOpt 0) :
+    fcmpLeaf .le .d 0#64 hiBit = true := by
+  unfold decodeHiBound at hdec
+  by_cases hf : f64IsFinite hiBit = true
+  · simp only [hf, ↓reduceIte, Option.some.injEq] at hdec
+    rw [← hdec] at hsat
+    exact (fcmpLeaf_eq_rat_le f64IsFinite_zero hf).mpr (by rw [f64ValRat_zero]; exact hsat)
+  · simp only [hf, Bool.false_eq_true, ↓reduceIte] at hdec
+    split at hdec
+    · rename_i hpi
+      rw [beq_iff_eq.mp hpi]; decide
+    · cases hdec
+
 public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
     (hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec) :
     ∀ xs m Q X, bwenL0VsolvValidateProbSpec xs m Q X →
@@ -156,13 +184,20 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
   rintro ⟨probPtr, lam0Ptr, ⟨⟩⟩ mem Q X
     ⟨ps, pb, lam0Ws, R, hm, hLens, hQ⟩
   unfold Func.wp bwen_l0_vsolv_validate_prob_body
-  have hRetFalse : Q (false, ()) mem := hQ false (fun h => nomatch h)
+  have hRetFalseOf : (probPtr ≠ 0#64 → lam0Ptr ≠ 0#64 →
+      ¬ ∃ (P : UnifiedProb) (lam0 : RVec P.p),
+        ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+        ∀ j : Fin P.p,
+          f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+          f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) →
+      Q (false, ()) mem := fun hno =>
+    hQ false (fun hp hl hex => absurd hex (hno hp hl)) (fun h => nomatch h)
   sym =>
     fsteps_nogrp
     ftactic =>
       refine head_wp_call (vs := (probPtr, ())) rfl
-        (hValidate (probPtr, ()) mem _ X ⟨fun _ => by
-          sym => fsteps_nogrp; tactic => exact hRetFalse, fun _ =>
+        (hValidate (probPtr, ()) mem _ X ⟨fun hp0 => by
+          sym => fsteps_nogrp; tactic => exact hRetFalseOf (fun hp _ _ => hp hp0), fun hpNe =>
           ⟨ps, pb, array64 lam0Ptr lam0Ws ⋆ R, sep_cast hm (by ac_rfl),
             fun hn hp => by
               have hL := hLens hn hp
@@ -170,7 +205,11 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
                 hL.2.2.2.2.2.2.1, hL.2.2.2.2.2.2.2.2⟩,
             fun ok hok => ?_⟩⟩)
       cases ok
-      · sym => fsteps_nogrp; tactic => exact hRetFalse
+      · sym =>
+          fsteps_nogrp
+          tactic =>
+            exact hRetFalseOf (fun _ _ ⟨P', _, hVal', _, _⟩ => by
+              have := hok.mpr ⟨P', hVal'⟩; cases this)
       obtain ⟨P, hVal⟩ := hok.mp rfl
       have hPn : ps.n.toNat = P.n := hVal.1
       have hPp : ps.p.toNat = P.p := hVal.2.1
@@ -207,9 +246,18 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
       clear hm
       sym =>
         fsteps_nogrp
-        · tactic => exact hRetFalse
-        · tactic => exact hRetFalse
-        · tactic => exact hRetFalse
+        · tactic =>
+            exact hRetFalseOf (fun _ _ ⟨P', _, hVal', hL0', _⟩ => by
+              have hne : ps.nGroups ≠ 0#64 := by assumption
+              have h0 : ps.nGroups.toNat = 0 := hVal'.2.2.1.trans hL0'.1
+              exact hne (BitVec.eq_of_toNat_eq h0))
+        · tactic =>
+            exact hRetFalseOf (fun _ _ ⟨P', _, hVal', hL0', _⟩ => by
+              have hgt : (4096 : BitVec 64).toNat < ps.p.toNat := by assumption
+              rw [bv64_toNat_maxP, hVal'.2.1] at hgt
+              have := hL0'.2.2.1; unfold l0VsolvMaxP at this; omega)
+        · tactic =>
+            exact hRetFalseOf (fun _ hl _ => hl (by assumption))
         · ftactic =>
             have hng0 : P.ng = 0 := by
               have h0 : ps.nGroups = 0#64 := by assumption
@@ -265,14 +313,60 @@ public theorem bwen_l0_vsolv_validate_prob_wp (Γ : Env)
                         exact hiSat_zero_of_fcmpLe (hCoordVal k).2 hle
                       exact ⟨hloS, hhiS, hlamFin, hlamNN⟩
                     · exact hok k (by omega)
-                · tactic => exact hRetFalse
-                · tactic => exact hRetFalse
-                · tactic => exact hRetFalse
-                · tactic => exact hRetFalse
+                · tactic =>
+                    exact hRetFalseOf (fun _ _ ⟨P', lam0', hVal', hL0', hlam'⟩ => by
+                      have hjLt : j.toNat < P'.p := by rw [← hVal'.2.1]; omega
+                      have hloE : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+                      have hhiE : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+                      have hlamE : lam0Ws[j.toNat]'(by omega) = lam0Ws.getD j.toNat 0#64 :=
+                        getElem_eq_getD lam0Ws 0#64 (by omega) rfl
+                      have hc' := hVal'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
+                      have hl0j := hL0'.2.2.2 ⟨j.toNat, hjLt⟩
+                      have hlj := hlam' ⟨j.toNat, hjLt⟩
+                      have hge := (fcmpLeaf_ge_zero_iff hlj.1).mpr (by rw [hlj.2]; exact hl0j.2.2)
+                      rw [← hlamE] at hge
+                      have hgeF : fcmpLeaf .ge .d (lam0Ws[j.toNat]'(by omega)) 0#64 = false :=
+                        by assumption
+                      rw [hge] at hgeF; cases hgeF)
+                · tactic =>
+                    exact hRetFalseOf (fun _ _ ⟨P', lam0', hVal', _, hlam'⟩ => by
+                      have hjLt : j.toNat < P'.p := by rw [← hVal'.2.1]; omega
+                      have hlamE : lam0Ws[j.toNat]'(by omega) = lam0Ws.getD j.toNat 0#64 :=
+                        getElem_eq_getD lam0Ws 0#64 (by omega) rfl
+                      have hfin := (f64IsFinite_iff_expMask _).mp (hlam' ⟨j.toNat, hjLt⟩).1
+                      rw [← hlamE] at hfin
+                      exact hfin (by assumption))
+                · tactic =>
+                    exact hRetFalseOf (fun _ _ ⟨P', lam0', hVal', hL0', _⟩ => by
+                      have hjLt : j.toNat < P'.p := by rw [← hVal'.2.1]; omega
+                      have hhiE : pb.hiWs[j.toNat]'(by omega) = pb.hiWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.hiWs 0#64 (by omega) rfl
+                      have hc' := hVal'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
+                      have hle := fcmpLe_zero_of_hiSat hc'.2.2.2.2.2.2.2
+                        (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).2.1
+                      rw [← hhiE] at hle
+                      have hleF : fcmpLeaf .le .d 0#64 (pb.hiWs[j.toNat]'(by omega)) = false :=
+                        by assumption
+                      rw [hle] at hleF; cases hleF)
+                · tactic =>
+                    exact hRetFalseOf (fun _ _ ⟨P', lam0', hVal', hL0', _⟩ => by
+                      have hjLt : j.toNat < P'.p := by rw [← hVal'.2.1]; omega
+                      have hloE : pb.loWs[j.toNat]'(by omega) = pb.loWs.getD j.toNat 0#64 :=
+                        getElem_eq_getD pb.loWs 0#64 (by omega) rfl
+                      have hc' := hVal'.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ⟨j.toNat, hjLt⟩
+                      have hle := fcmpLe_zero_of_loSat hc'.2.2.2.2.2.2.1
+                        (hL0'.2.2.2 ⟨j.toNat, hjLt⟩).1
+                      rw [← hloE] at hle
+                      have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false :=
+                        by assumption
+                      rw [hle] at hleF; cases hleF)
                 · tactic =>
                     let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
-                    refine hQ true (fun _ => ⟨P, lam0, hVal, ⟨hng0, hKind0, hpLeMax, fun k => ?_⟩,
-                      fun k => ?_⟩)
+                    refine hQ true (fun _ _ _ => rfl)
+                      (fun _ => ⟨P, lam0, hVal, ⟨hng0, hKind0, hpLeMax, fun k => ?_⟩,
+                        fun k => ?_⟩)
                     · have hk := hok k (by omega)
                       exact ⟨hk.1, hk.2.1, hk.2.2.2⟩
                     · have hk := hok k (by omega)

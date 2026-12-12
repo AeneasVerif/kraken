@@ -405,84 +405,6 @@ end
 
 /-! ## 0b. Tier-P Soundness of `specializeExpandedMod` -/
 
-section PWpEqs
-variable {ar : PArity} {Δ : PEnv} {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost}
-
-private theorem pwp_eq_1 {x : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.let_ x ty v k) =
-      PVal.wp ar Δ ρ ty v (fun r => PWp ar Δ J (ρ.set x r) Q X k) X := rfl
-private theorem pwp_eq_2 {j : Nat} {ps : List LcParam} {body k : LcCode} :
-    PWp ar Δ J ρ Q X (.jp j ps body k) =
-      ∀ (Jj : List PVal → Prop),
-        (∀ as, as.length = ps.length →
-          PWp ar Δ (J.set j Jj) (ρ.bindAll ps as) Q X body → Jj as) →
-        PWp ar Δ (J.set j Jj) ρ Q X k := rfl
-private theorem pwp_eq_3 {j : Nat} {as : List LcArg} :
-    PWp ar Δ J ρ Q X (.jmp j as) =
-      match ρ.evalArgs as with | some vs => J j vs | none => False := rfl
-private theorem pwp_eq_4 {x : Nat} {alts : List (LcPat × LcCode)} :
-    PWp ar Δ J ρ Q X (.cases x alts) =
-      match (ρ x).bind PVal.tag? with
-      | some tag => PWpCtorAlts ar Δ J ρ Q X tag alts (PWpDfltAlts ar Δ J ρ Q X alts)
-      | none => False := rfl
-private theorem pwp_eq_5 {a : LcArg} :
-    PWp ar Δ J ρ Q X (.ret a) =
-      match ρ.evalArg a with | some v => Q v | none => False := rfl
-private theorem pwp_eq_6 : PWp ar Δ J ρ Q X .unreach = X panicUnreachable := rfl
-private theorem pwp_eq_7 {x i : Nat} {y : LcArg} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.oset x i y k) =
-      match ρ x, ρ.evalArg y with
-      | some xv, some yv =>
-        match xv.setObj i yv with
-        | some xv' => PWp ar Δ J (ρ.set x xv') Q X k
-        | none => False
-      | _, _ => False := rfl
-private theorem pwp_eq_8 {x i y : Nat} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.uset x i y k) =
-      match ρ x, ρ y with
-      | some xv, some yv =>
-        match xv.setUsize i yv with
-        | some xv' => PWp ar Δ J (ρ.set x xv') Q X k
-        | none => False
-      | _, _ => False := rfl
-private theorem pwp_eq_9 {x n off y : Nat} {ty : LcTy} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.sset x n off y ty k) =
-      match ρ x, ρ y with
-      | some xv, some yv =>
-        match xv.setScalar n off ty yv with
-        | some xv' => PWp ar Δ J (ρ.set x xv') Q X k
-        | none => False
-      | _, _ => False := rfl
-private theorem pwp_eq_10 {x cidx : Nat} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.setTag x cidx k) =
-      match (ρ x).bind (·.setTag cidx) with
-      | some xv' => PWp ar Δ J (ρ.set x xv') Q X k
-      | none => False := rfl
-private theorem pwp_eq_11 {x n : Nat} {chk : Bool} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.inc x n chk k) = PWp ar Δ J ρ Q X k := rfl
-private theorem pwp_eq_12 {x n : Nat} {chk : Bool} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.dec x n chk k) = PWp ar Δ J ρ Q X k := rfl
-private theorem pwp_eq_13 {x : Nat} {k : LcCode} :
-    PWp ar Δ J ρ Q X (.del x k) = PWp ar Δ J ρ Q X k := rfl
-private theorem pwpCtorAlts_eq_1 {tag : Nat} {kDflt : Prop} :
-    PWpCtorAlts ar Δ J ρ Q X tag [] kDflt = kDflt := rfl
-private theorem pwpCtorAlts_eq_2 {tag ci : Nat} {nm : String} {b : LcCode}
-    {rest : List (LcPat × LcCode)} {kDflt : Prop} :
-    PWpCtorAlts ar Δ J ρ Q X tag ((.ctor ci nm, b) :: rest) kDflt =
-      if ci = tag then PWp ar Δ J ρ Q X b
-      else PWpCtorAlts ar Δ J ρ Q X tag rest kDflt := rfl
-private theorem pwpCtorAlts_eq_3 {tag : Nat} {b : LcCode}
-    {rest : List (LcPat × LcCode)} {kDflt : Prop} :
-    PWpCtorAlts ar Δ J ρ Q X tag ((.dflt, b) :: rest) kDflt =
-      PWpCtorAlts ar Δ J ρ Q X tag rest kDflt := rfl
-private theorem pwpDfltAlts_eq_1 : PWpDfltAlts ar Δ J ρ Q X [] = False := rfl
-private theorem pwpDfltAlts_eq_2 {b : LcCode} {rest : List (LcPat × LcCode)} :
-    PWpDfltAlts ar Δ J ρ Q X ((.dflt, b) :: rest) = PWp ar Δ J ρ Q X b := rfl
-private theorem pwpDfltAlts_eq_3 {ci : Nat} {nm : String} {b : LcCode}
-    {rest : List (LcPat × LcCode)} :
-    PWpDfltAlts ar Δ J ρ Q X ((.ctor ci nm, b) :: rest) = PWpDfltAlts ar Δ J ρ Q X rest := rfl
-end PWpEqs
-
 private theorem renameVar_lookup {src dst y : Nat} {ρ₁ ρ₂ : PValEnv}
     (hsrc : ρ₁ src = ρ₂ dst) (hrest : ∀ w, w ≠ src → w ≠ dst → ρ₁ w = ρ₂ w)
     (hne : y ≠ dst) :
@@ -585,9 +507,9 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       ρ₁ src = ρ₂ dst → (∀ w, w ≠ src → w ≠ dst → ρ₁ w = ρ₂ w) →
       PWp ar Δ J ρ₁ Q X c → PWp ar Δ J ρ₂ Q X (renameVarCode src dst c)
   | .let_ z ty v k, J, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
     have hzd : z ≠ dst := beq_eq_false_iff_ne.mp hb.1
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hkU : codeUsesVar dst k = false := by
       simpa [bne_iff_ne.mpr hzd] using hu.2
     dsimp only [renameVarCode]; rw [pwp_eq_1] at h ⊢
@@ -610,9 +532,9 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       · subst hwz; simp [PValEnv.set]
       · simp [PValEnv.set, hwz, hrest w hws hwd]
   | .jp j ps body k, J, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
     rcases hb with ⟨⟨hbPs, hbBody⟩, hbK⟩
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hbU : codeUsesVar dst body = false := by simpa [hbPs] using hu.1
     dsimp only [renameVarCode]; rw [pwp_eq_2] at h ⊢
     intro Jj hcl
@@ -632,12 +554,12 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       have hrel := bindAll_rename_rel ps as hbPs hpsF hsrc hrest
       exact renameVarCode_pwp src dst body hbU hbBody hrel.1 hrel.2 hbody
   | .jmp j as, _, ρ₁, ρ₂, hu, _, hsrc, hrest, h => by
-    simp only [codeUsesVar] at hu
+    dsimp only [codeUsesVar] at hu
     dsimp only [renameVarCode]; rw [pwp_eq_3] at h ⊢
     rwa [← renameArgs_eval hsrc hrest hu]
   | .cases x alts, J, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
-    simp only [codeBindsOrMutates] at hb
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
+    dsimp only [codeBindsOrMutates] at hb
     have hxd : x ≠ dst := beq_eq_false_iff_ne.mp hu.1
     dsimp only [renameVarCode]; rw [pwp_eq_4] at h ⊢
     rw [← renameVar_lookup hsrc hrest hxd]
@@ -646,14 +568,14 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       (J := J) (ρ₁ := ρ₁) (ρ₂ := ρ₂) hu.2 hb hsrc hrest
     exact ihA.1 _ ihA.2 h
   | .ret a, _, ρ₁, ρ₂, hu, _, hsrc, hrest, h => by
-    simp only [codeUsesVar] at hu
+    dsimp only [codeUsesVar] at hu
     dsimp only [renameVarCode]; rw [pwp_eq_5] at h ⊢
     rwa [← renameArg_eval hsrc hrest hu]
   | .unreach, _, _, _, _, _, _, _, h => by
     dsimp only [renameVarCode]; rw [pwp_eq_6] at h ⊢; exact h
   | .oset x i a k, _, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hxd : x ≠ dst := beq_eq_false_iff_ne.mp hb.1
     dsimp only [renameVarCode]; rw [pwp_eq_7] at h ⊢
     rw [← renameVar_lookup hsrc hrest hxd, ← renameArg_eval hsrc hrest hu.1.2]
@@ -676,8 +598,8 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       · subst hwx; simp [PValEnv.set]
       · simp [PValEnv.set, hwx, hrest w hws hwd]
   | .uset x i y k, _, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hxd : x ≠ dst := beq_eq_false_iff_ne.mp hb.1
     have hyd : y ≠ dst := beq_eq_false_iff_ne.mp hu.1.2
     dsimp only [renameVarCode]; rw [pwp_eq_8] at h ⊢
@@ -701,8 +623,8 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       · subst hwx; simp [PValEnv.set]
       · simp [PValEnv.set, hwx, hrest w hws hwd]
   | .sset x n off y ty k, _, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hxd : x ≠ dst := beq_eq_false_iff_ne.mp hb.1
     have hyd : y ≠ dst := beq_eq_false_iff_ne.mp hu.1.2
     dsimp only [renameVarCode]; rw [pwp_eq_9] at h ⊢
@@ -726,8 +648,8 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       · subst hwx; simp [PValEnv.set]
       · simp [PValEnv.set, hwx, hrest w hws hwd]
   | .setTag x cidx k, _, ρ₁, ρ₂, hu, hb, hsrc, hrest, h => by
-    simp only [codeBindsOrMutates, Bool.or_eq_false_iff] at hb
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeBindsOrMutates] at hb; simp only [Bool.or_eq_false_iff] at hb
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     have hxd : x ≠ dst := beq_eq_false_iff_ne.mp hb.1
     dsimp only [renameVarCode]; rw [pwp_eq_10] at h ⊢
     rw [← renameVar_lookup hsrc hrest hxd]
@@ -748,15 +670,15 @@ private theorem renameVarCode_pwp {ar : PArity} {Δ : PEnv} {Q : PPost} {X : PXP
       · subst hwx; simp [PValEnv.set]
       · simp [PValEnv.set, hwx, hrest w hws hwd]
   | .inc _ _ _ k, _, _, _, hu, hb, hsrc, hrest, h => by
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     dsimp only [renameVarCode]; rw [pwp_eq_11] at h ⊢
     exact renameVarCode_pwp src dst k hu.2 hb hsrc hrest h
   | .dec _ _ _ k, _, _, _, hu, hb, hsrc, hrest, h => by
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     dsimp only [renameVarCode]; rw [pwp_eq_12] at h ⊢
     exact renameVarCode_pwp src dst k hu.2 hb hsrc hrest h
   | .del _ k, _, _, _, hu, hb, hsrc, hrest, h => by
-    simp only [codeUsesVar, Bool.or_eq_false_iff] at hu
+    dsimp only [codeUsesVar] at hu; simp only [Bool.or_eq_false_iff] at hu
     dsimp only [renameVarCode]; rw [pwp_eq_13] at h ⊢
     exact renameVarCode_pwp src dst k hu.2 hb hsrc hrest h
 
@@ -1344,7 +1266,8 @@ private theorem extractReleaseFields_pwp {ar : PArity} {Δ : PEnv} {J : PJEnv}
             (fun _ _ _ hj => hj) hfast
           have hwt : w ≠ t := fun he => by
             subst he
-            simp [codeUsesVar, argUsesVar, beq_false_of_ne (Ne.symm htOrig), htRest] at hw
+            dsimp only [codeUsesVar, argUsesVar] at hw
+            simp [beq_false_of_ne (Ne.symm htOrig), htRest] at hw
           simp [PValEnv.set, hwt]
         rw [pwp_eq_7] at hstrip
         dsimp only [emitOsetErased]

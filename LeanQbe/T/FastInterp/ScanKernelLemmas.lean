@@ -7,12 +7,12 @@ module
 public import LeanQbe.T.FastInterp.ScanKernel
 public import LeanQbe.T.FastInterp.ScanKernelRefLemmas
 public import LeanQbe.T.FastInterp.ScanKernelDecLemmas
-public import LeanQbe.T.FastInterp.MemLemmas
-public import LeanQbe.T.FastInterp.FrameLemmas
-public import LeanQbe.T.FastInterp.FuseLiveLemmas
-public import LeanQbe.T.FastInterp.AVMFrameLemmas
 public import LeanQbe.T.FastInterp.IndirectScanKernel
 
+import LeanQbe.T.FastInterp.MemLemmas
+import LeanQbe.T.FastInterp.FrameLemmas
+import LeanQbe.T.FastInterp.FuseLiveLemmas
+import LeanQbe.T.FastInterp.AVMFrameLemmas
 import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
 import LeanQbe.T.FastInterp.KernelMatchKit
 
@@ -30,6 +30,9 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 private abbrev scJeqOrAddI1 :
     Instr → Option ((Slot × Slot × UInt32) ⊕ (Slot × Slot × UInt64))
@@ -47,22 +50,22 @@ private theorem scJeqOrAddI1_eq {i v} : scJeqOrAddI1 i = some v →
 /-! ## 4. Bytecode Soundness for `scanU8SkipWs` (`checkScanU8WsAt_sound`) -/
 
 /-- End-to-end bytecode soundness for `scanU8SkipWs` (`checkScanU8WsAt_sound`, `<= std3`). -/
-private structure ScanU8WsIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
-    (desc : ScanU8WsDesc) : Prop where
-  sPLt : desc.sP.toNat < fn.numSlots.toNat
-  sCLt : ∀ sc, desc.sC? = some sc → sc.toNat < fn.numSlots.toNat ∧ sc ≠ desc.sP
-  sP1Lt : ∀ sp1, desc.sP1? = some sp1 → sp1.toNat < fn.numSlots.toNat ∧ sp1 ≠ desc.sP ∧
-    ∀ sc, desc.sC? = some sc → sp1 ≠ sc
-  eofLiveSz : (liveIn.getD desc.eofOff #[]).size = fn.numSlots.toNat
-  nonWsLiveSz : (liveIn.getD desc.nonWsOff #[]).size = fn.numSlots.toNat
-  eofStep : ∀ s : AVM.State,
+private def ScanU8WsIterContract (P : Prog) (fn : FnInfo) (liveIn : Array (Array Bool))
+    (desc : ScanU8WsDesc) : Prop :=
+  desc.sP.toNat < fn.numSlots.toNat ∧
+  (∀ sc, desc.sC? = some sc → sc.toNat < fn.numSlots.toNat ∧ sc ≠ desc.sP) ∧
+  (∀ sp1, desc.sP1? = some sp1 → sp1.toNat < fn.numSlots.toNat ∧ sp1 ≠ desc.sP ∧
+    ∀ sc, desc.sC? = some sc → sp1 ≠ sc) ∧
+  (liveIn.getD desc.eofOff #[]).size = fn.numSlots.toNat ∧
+  (liveIn.getD desc.nonWsOff #[]).size = fn.numSlots.toNat ∧
+  (∀ s : AVM.State,
     s.pc = fn.entry.toNat + desc.headerOff →
     s.frame.length = fn.numSlots.toNat →
     AVM.frameGet s.frame desc.sP = AVM.frameGet s.frame desc.sEnd →
     ∃ k s1, 0 < k ∧ (∀ r, AVM.run P (k + r) s = AVM.run P r s1) ∧
       s1.pc = fn.entry.toNat + desc.eofOff ∧ s1.mem = s.mem ∧
-      s1.stk = s.stk ∧ s1.retCount = s.retCount ∧ s1.frame = s.frame
-  iter : ∀ s : AVM.State,
+      s1.stk = s.stk ∧ s1.retCount = s.retCount ∧ s1.frame = s.frame) ∧
+  (∀ s : AVM.State,
     s.pc = fn.entry.toNat + desc.headerOff →
     s.frame.length = fn.numSlots.toNat →
     AVM.frameGet s.frame desc.sP ≠ AVM.frameGet s.frame desc.sEnd →
@@ -98,7 +101,7 @@ private structure ScanU8WsIterContract (P : Prog) (fn : FnInfo) (liveIn : Array 
             (∀ sc, desc.sC? = some sc → u ≠ sc.toNat) →
             (∀ sp1, desc.sP1? = some sp1 → u ≠ sp1.toNat) →
             (liveIn.getD desc.nonWsOff #[]).getD u false = true →
-            s1.frame.getD u 0 = s.frame.getD u 0)
+            s1.frame.getD u 0 = s.frame.getD u 0))
 
 private theorem step_ws_pred {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {st : Nat} {sC t5 t6 t7 t8 a b : Slot} {sh1 sh2 : UInt8} {s : AVM.State} {ns : Nat}
@@ -391,6 +394,11 @@ private def WsFormBTailSpec (e st : Nat) (slice : Array Instr) (sP t8 : Slot)
     slice[st + 7]? = some (.addI sP sP 1 0xffffffffffffffff) ∧
     slice[st + 8]? = some (.jmp backPc) ∧ backPc.toNat = e + st ∧ nonWsOff = nonWsPc.toNat - e)
 
+private theorem opt_none_some_bind {α β : Type} {o : Option α} {f : α → Option β} {d : β}
+    (h : (match o with | none => none | some v => f v) = some d) :
+    ∃ v, o = some v ∧ f v = some d := by
+  cases o with | none => cases h | some v => exact ⟨v, rfl, h⟩
+
 set_option smartUnfolding false in
 private theorem checkScanU8WsFormBAt_unpack {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {desc : ScanU8WsDesc} {R : Prop}
@@ -431,8 +439,7 @@ private theorem checkScanU8WsFormBAt_unpack {fn : FnInfo} {slice : Array Instr}
   km_pg slice[st + 6]?, kmAny, kmAny_eq => i6, h6
   km_po matchCommArg? a0 b0 sP => sEnd, hmEnd
   intro hchk1; obtain ⟨heLe, hchk2⟩ := km_prop_ite hchk1; clear hchk1
-  (try dsimp only at hchk2); split at hchk2; · cases hchk2
-  rename_i nonWsOff hNw
+  obtain ⟨nonWsOff, hNw, hchk2⟩ := opt_none_some_bind hchk2
   obtain ⟨hcond0, hchkEq⟩ := km_ite_some hchk2
   have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
   have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
@@ -454,12 +461,9 @@ private theorem checkScanU8WsFormBAt_unpack {fn : FnInfo} {slice : Array Instr}
       simp only [Bool.and_eq_true, beq_iff_eq] at hPaPb; rcases hPaPb with ⟨_, _⟩; subst sPa sPb
       exact Or.inl ⟨backPc, rfl, hstPos, hBackEq, hPrev, hEq.symm⟩
     case jeqI t8' imm nonWsPc =>
-      by_cases himm : imm = 0; rotate_left
-      · exfalso; set_option smartUnfolding true in simp [himm] at hNw
-      subst himm; (try dsimp only at hNw)
       obtain ⟨hB2, hNw1⟩ := km_ite_bind hNw; clear hNw
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hB2
-      rcases hB2 with ⟨⟨_, hNwLe⟩, hst8⟩; subst t8'
+      rcases hB2 with ⟨⟨⟨_, _⟩, hNwLe⟩, hst8⟩; subst imm t8'
       revert hNw1
       km_pg slice[st + 7]?, kmAddI1_64, kmAddI1_64_eq => ⟨sPa, sPb⟩, h7
       km_pg slice[st + 8]?, kmJmp, kmJmp_eq => backPc, h8
@@ -671,6 +675,7 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
           sExec.pc = fn.entry.toNat + exitOff ∧ s'.pc = sExec.pc ∧ s'.mem = sExec.mem ∧
           s'.stk = sExec.stk ∧ s'.retCount = sExec.retCount ∧
           FrameAgree fn.numSlots.toNat (liveIn.getD exitOff #[]) sExec.frame s'.frame) := by
+  have ⟨hcPLt, hcCLt, hcP1Lt, hcEofSz, hcNwSz, hcEofStep, hcIter⟩ := hc
   intro n; induction n with
   | zero =>
     intro s hpc hlen hle hdiff
@@ -678,24 +683,24 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
       UInt64.toNat.inj (by
         have : (AVM.frameGet s.frame desc.sP).toNat ≤ (AVM.frameGet s.frame desc.sEnd).toNat := hle
         omega)
-    obtain ⟨k1, s1, hk1Pos, hrun1, hpc1, hmem1, hstk1, hrc1, hf1⟩ := hc.eofStep s hpc hlen heq
+    obtain ⟨k1, s1, hk1Pos, hrun1, hpc1, hmem1, hstk1, hrc1, hf1⟩ := hcEofStep s hpc hlen heq
     unfold execScanU8WsAVM; simp only [hdiff, scanU8WsLoopMem64, ↓reduceIte, Option.some.injEq]
     refine ⟨(fun h => by cases h), fun sExec hsEq => ?_⟩; subst hsEq
     refine ⟨k1, s1, desc.eofOff, hk1Pos, hrun1, rfl, hpc1, hmem1, hstk1, hrc1,
-      by simp [frameSetOpt_length, AVM.frameSet, hlen], by rw [hf1, hlen], hc.eofLiveSz,
+      by simp [frameSetOpt_length, AVM.frameSet, hlen], by rw [hf1, hlen], hcEofSz,
       fun u huLt _ => ?_⟩
     rw [hf1]
     by_cases huP1 : ∃ sp1, desc.sP1? = some sp1 ∧ u = sp1.toNat
     · rcases huP1 with ⟨sp1, hsp1, rfl⟩
       cases desc.sC? <;> simp only [frameSetOpt, hsp1] <;>
-        exact frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hc.sP1Lt sp1 hsp1).1]) _
+        exact frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hcP1Lt sp1 hsp1).1]) _
     · rw [frameSetOpt_getD_ne _ _ _ (fun sp1 h heq => huP1 ⟨sp1, h, heq⟩)]
       by_cases huC : ∃ sc, desc.sC? = some sc ∧ u = sc.toNat
       · rcases huC with ⟨sc, hsc, rfl⟩; simp only [frameSetOpt, hsc]
-        exact frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hc.sCLt sc hsc).1]) _
+        exact frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hcCLt sc hsc).1]) _
       · rw [frameSetOpt_getD_ne _ _ _ (fun sc h heq => huC ⟨sc, h, heq⟩)]
         by_cases huP : u = desc.sP.toNat
-        · subst huP; exact frameSet_getD_eq (by rw [hlen]; exact hc.sPLt) _
+        · subst huP; exact frameSet_getD_eq (by rw [hlen]; exact hcPLt) _
         · exact frameSet_getD_ne _ _ _ huP
   | succ m ih =>
     intro s hpc hlen hle hdiff
@@ -707,7 +712,7 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
       fun heq => UInt64.lt_irrefl _ (heq ▸ hlt)
     have hneB : (AVM.frameGet s.frame desc.sP == AVM.frameGet s.frame desc.sEnd) = false :=
       beq_false_of_ne hne
-    have h1 := hc.iter s hpc hlen hne; unfold execScanU8WsAVM
+    have h1 := hcIter s hpc hlen hne; unfold execScanU8WsAVM
     simp only [hdiff, scanU8WsLoopMem64, hneB, Bool.false_eq_true, ↓reduceIte]
     cases hld : AVM.memLoad s.mem 1 false (AVM.frameGet s.frame desc.sP) 0xff with
     | none => simp only [hld] at h1 ⊢; exact ⟨fun _ => h1, fun _ h => by cases h⟩
@@ -833,9 +838,9 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
                       AVM.frameSet (frameSetOpt (AVM.frameSet s1.frame desc.sP pF) desc.sC? cF')
                     sp1 p1F' by simp [frameSetOpt, hsp1]]
                 rw [frameSet_getD_eq
-                      (by simp [frameSetOpt_length, AVM.frameSet, hlen, (hc.sP1Lt sp1 hsp1).1]),
+                      (by simp [frameSetOpt_length, AVM.frameSet, hlen, (hcP1Lt sp1 hsp1).1]),
                   frameSet_getD_eq
-                    (by simp [frameSetOpt_length, AVM.frameSet, hlen1, (hc.sP1Lt sp1 hsp1).1])]
+                    (by simp [frameSetOpt_length, AVM.frameSet, hlen1, (hcP1Lt sp1 hsp1).1])]
                 exact hp1FEq (by simp [hsp1])
               · rw [← h2u, frameSetOpt_getD_ne _ _ _ (fun sp1 h heq => huP1 ⟨sp1, h, heq⟩),
                   frameSetOpt_getD_ne _ _ _ (fun sp1 h heq => huP1 ⟨sp1, h, heq⟩)]
@@ -847,15 +852,15 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
                     show frameSetOpt (AVM.frameSet s1.frame desc.sP pF) desc.sC? cF' =
                       AVM.frameSet (AVM.frameSet s1.frame desc.sP pF) sc cF'
                       by simp [frameSetOpt, hsc]]
-                  rw [frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hc.sCLt sc hsc).1]),
-                    frameSet_getD_eq (by simp [AVM.frameSet, hlen1, (hc.sCLt sc hsc).1])]
+                  rw [frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hcCLt sc hsc).1]),
+                    frameSet_getD_eq (by simp [AVM.frameSet, hlen1, (hcCLt sc hsc).1])]
                   exact hcFEq (by simp [hsc])
                 · rw [frameSetOpt_getD_ne _ _ _ (fun sc h heq => huC ⟨sc, h, heq⟩),
                     frameSetOpt_getD_ne _ _ _ (fun sc h heq => huC ⟨sc, h, heq⟩)]
                   by_cases huP : u = desc.sP.toNat
                   · subst huP
-                    rw [frameSet_getD_eq (by rw [hlen]; exact hc.sPLt),
-                      frameSet_getD_eq (by rw [hlen1]; exact hc.sPLt)]
+                    rw [frameSet_getD_eq (by rw [hlen]; exact hcPLt),
+                      frameSet_getD_eq (by rw [hlen1]; exact hcPLt)]
                   · rw [frameSet_getD_ne _ _ _ huP, frameSet_getD_ne _ _ _ huP]
                     have hOr : (liveIn.getD desc.eofOff #[]).getD u false = true ∨
                         (liveIn.getD desc.nonWsOff #[]).getD u false = true := by
@@ -871,7 +876,7 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
         refine ⟨(fun h => by cases h), fun sExec hsEq => ?_⟩
         subst hsEq
         refine ⟨k1, s1, desc.nonWsOff, hk1Pos, hrun1, rfl, hpc1, hmem1, hstk1, hrc1,
-          by simp [frameSetOpt_length, AVM.frameSet, hlen], hlen1, hc.nonWsLiveSz,
+          by simp [frameSetOpt_length, AVM.frameSet, hlen], hlen1, hcNwSz,
           fun u huLt huLive => ?_⟩
         by_cases huP1 : ∃ sp1, desc.sP1? = some sp1 ∧ u = sp1.toNat
         · rcases huP1 with ⟨sp1, hsp1, rfl⟩
@@ -882,7 +887,7 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
                 (frameSetOpt (AVM.frameSet s.frame desc.sP (AVM.frameGet s.frame desc.sP))
                   desc.sC? c) sp1 (AVM.frameGet s.frame desc.sP + 1) by simp [frameSetOpt, hsp1]]
           rw [frameSet_getD_eq
-                (by simp [frameSetOpt_length, AVM.frameSet, hlen, (hc.sP1Lt sp1 hsp1).1])]
+                (by simp [frameSetOpt_length, AVM.frameSet, hlen, (hcP1Lt sp1 hsp1).1])]
           exact (hP11 sp1 hsp1).symm
         · rw [frameSetOpt_getD_ne _ _ _ (fun sp1 h heq => huP1 ⟨sp1, h, heq⟩)]
           by_cases huC : ∃ sc, desc.sC? = some sc ∧ u = sc.toNat
@@ -891,12 +896,12 @@ private theorem scanU8Ws_contract_sound {P : Prog} {fn : FnInfo} {liveIn : Array
                 desc.sC? c =
                   AVM.frameSet (AVM.frameSet s.frame desc.sP (AVM.frameGet s.frame desc.sP))
                 sc c by simp [frameSetOpt, hsc]]
-            rw [frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hc.sCLt sc hsc).1])]
+            rw [frameSet_getD_eq (by simp [AVM.frameSet, hlen, (hcCLt sc hsc).1])]
             exact (hC1 sc hsc).symm
           · rw [frameSetOpt_getD_ne _ _ _ (fun sc h heq => huC ⟨sc, h, heq⟩)]
             by_cases huP : u = desc.sP.toNat
             · subst huP
-              rw [frameSet_getD_eq (by rw [hlen]; exact hc.sPLt)]; exact hP1.symm
+              rw [frameSet_getD_eq (by rw [hlen]; exact hcPLt)]; exact hP1.symm
             · rw [frameSet_getD_ne _ _ _ huP]
               exact (hLive1 u huLt huP (fun sc h heq => huC ⟨sc, h, heq⟩)
                 (fun sp1 h heq => huP1 ⟨sp1, h, heq⟩) huLive).symm

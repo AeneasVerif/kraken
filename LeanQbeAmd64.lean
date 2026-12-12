@@ -1005,6 +1005,7 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOptCsc.S07
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCsc.Sk
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCscChecker
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg
+public import LeanQbe.T.Amd64.Examples.NativeNumOptDualGap
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Cert
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Chk0
@@ -1020,11 +1021,14 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S01
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S02
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S03
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S04
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S05
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S06
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.SkL0
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0SolverImg
 public import LeanQbe.T.Amd64.Examples.NativeNumOptSolver
 public import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
+public import LeanQbe.T.Amd64.Examples.NativeNumOptTier2Conv
 public import LeanQbe.T.Amd64.Examples.NativeShardCover
 public import LeanQbe.T.Amd64.Examples.NativeVerilogSpan
 public import LeanQbe.T.Amd64.Examples.NativeWordAig

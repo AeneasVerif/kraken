@@ -315,7 +315,7 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .let_ (ts := ts) op k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     checkArgsFast vd vm op.args && wfCheckFast vd' vm' Δ k
-  | .roAddr _ k =>
+  | .roAddr _ k | .fnAddr _ k =>
     wfCheckFast (vd + 1) (vm.insert vd i64) Δ k
   | .load t a k =>
     checkArgFast vd vm i64 a && wfCheckFast (vd + 1) (vm.insert vd t) Δ k
@@ -327,6 +327,9 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .callTable _ bs idx args k =>
     let (vd', vm') := pushTypesTrie bs (vd, vm)
     checkArgFast vd vm i32 idx && checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
+  | .callInd fn bs args k =>
+    let (vd', vm') := pushTypesTrie bs (vd, vm)
+    checkArgFast vd vm i64 fn && checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
   | .stackalloc _ _ ts body k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     wfCheckFast (vd + 1) (vm.insert vd i64) [ts] body && wfCheckFast vd' vm' Δ k
@@ -844,10 +847,10 @@ mutual
 private theorem papsAcc_eq :
     ∀ (c : LcCode) (ps : List String), papsAcc c ps = c.refs.2.1 ++ ps
   | .let_ _ _ v k, ps => by
-    simp only [papsAcc, LcCode.refs, papsAcc_eq k ps]
+    dsimp only [papsAcc, LcCode.refs]; rw [papsAcc_eq k ps]
     cases v <;> rfl
   | .jp _ _ b k, ps => by
-    simp only [papsAcc, LcCode.refs, papsAcc_eq k ps, papsAcc_eq b _, List.append_assoc]
+    dsimp only [papsAcc, LcCode.refs]; rw [papsAcc_eq k ps, papsAcc_eq b _, List.append_assoc]
   | .cases _ alts, ps => altsPapsAcc_eq alts ps
   | .oset _ _ _ k, ps | .uset _ _ _ k, ps | .sset _ _ _ _ _ k, ps | .setTag _ _ k, ps
   | .inc _ _ _ k, ps | .dec _ _ _ k, ps | .del _ k, ps => papsAcc_eq k ps
@@ -858,24 +861,25 @@ private theorem altsPapsAcc_eq :
       altsPapsAcc alts ps = (LcCode.altsRefs alts).2.1 ++ ps
   | [], _ => rfl
   | (_, b) :: rest, ps => by
-    simp only [altsPapsAcc, LcCode.altsRefs, altsPapsAcc_eq rest ps, papsAcc_eq b _,
-      List.append_assoc]
+    dsimp only [altsPapsAcc, LcCode.altsRefs]
+    rw [altsPapsAcc_eq rest ps, papsAcc_eq b _, List.append_assoc]
 end
 
 private theorem collectModulePaps_eq :
     ∀ (ds : List LcDecl), collectModulePaps ds = ds.flatMap fun d => d.body.refs.2.1
   | [] => rfl
-  | d :: ds => by simp [collectModulePaps, papsAcc_eq, collectModulePaps_eq ds]
+  | d :: ds => by
+    dsimp only [collectModulePaps]; rw [List.flatMap_cons, papsAcc_eq, collectModulePaps_eq ds]
 
 theorem papTargetsFast_eq (m : LcModule) : papTargetsFast m = m.papTargets := by
-  simp [papTargetsFast, LcModule.papTargets, dedupStrFast_eq, collectModulePaps_eq]
+  dsimp only [papTargetsFast, LcModule.papTargets]; rw [dedupStrFast_eq, collectModulePaps_eq]
 
 mutual
 private theorem maxApCode_eq : ∀ (c : LcCode), maxApCode c = c.refs.2.2
   | .let_ _ _ v k => by
-    simp only [maxApCode, LcCode.refs, maxApCode_eq k]
+    dsimp only [maxApCode, LcCode.refs]; rw [maxApCode_eq k]
     cases v <;> rfl
-  | .jp _ _ b k => by simp [maxApCode, LcCode.refs, maxApCode_eq b, maxApCode_eq k]
+  | .jp _ _ b k => by dsimp only [maxApCode, LcCode.refs]; rw [maxApCode_eq b, maxApCode_eq k]
   | .cases _ alts => altsMaxApCode_eq alts
   | .oset _ _ _ k | .uset _ _ _ k | .sset _ _ _ _ _ k | .setTag _ _ k
   | .inc _ _ _ k | .dec _ _ _ k | .del _ k => maxApCode_eq k
@@ -884,7 +888,8 @@ private theorem maxApCode_eq : ∀ (c : LcCode), maxApCode c = c.refs.2.2
 private theorem altsMaxApCode_eq :
     ∀ (alts : List (LcPat × LcCode)), altsMaxApCode alts = (LcCode.altsRefs alts).2.2
   | [] => rfl
-  | (_, b) :: rest => by simp [altsMaxApCode, LcCode.altsRefs, maxApCode_eq b, altsMaxApCode_eq]
+  | (_, b) :: rest => by
+    dsimp only [altsMaxApCode, LcCode.altsRefs]; rw [maxApCode_eq b, altsMaxApCode_eq]
 end
 
 theorem maxApFast_eq (m : LcModule) : maxApFast m = m.maxAp := by
@@ -899,7 +904,7 @@ private theorem litsAcc_eq :
     ∀ (c : LcCode) (ss : List String) (ns : List Nat),
       litsAcc c (ss, ns) = (c.lits.1 ++ ss, c.lits.2 ++ ns)
   | .let_ _ _ v k, ss, ns => by
-    simp only [litsAcc, LcCode.lits, litsAcc_eq k ss ns]
+    dsimp only [litsAcc, LcCode.lits]; rw [litsAcc_eq k ss ns]
     cases v with
     | lit l =>
       cases l with
@@ -908,7 +913,8 @@ private theorem litsAcc_eq :
       | scalar _ => rfl
     | _ => rfl
   | .jp _ _ b k, ss, ns => by
-    simp only [litsAcc, LcCode.lits, litsAcc_eq k ss ns, litsAcc_eq b, List.append_assoc]
+    dsimp only [litsAcc, LcCode.lits]
+    rw [litsAcc_eq k ss ns, litsAcc_eq b, List.append_assoc, List.append_assoc]
   | .cases _ alts, ss, ns => altsLitsAcc_eq alts ss ns
   | .oset _ _ _ k, ss, ns | .uset _ _ _ k, ss, ns | .sset _ _ _ _ _ k, ss, ns
   | .setTag _ _ k, ss, ns | .inc _ _ _ k, ss, ns | .dec _ _ _ k, ss, ns
@@ -920,8 +926,8 @@ private theorem altsLitsAcc_eq :
       altsLitsAcc alts (ss, ns) = ((LcCode.altsLits alts).1 ++ ss, (LcCode.altsLits alts).2 ++ ns)
   | [], _, _ => rfl
   | (_, b) :: rest, ss, ns => by
-    simp only [altsLitsAcc, LcCode.altsLits, altsLitsAcc_eq rest ss ns, litsAcc_eq b,
-      List.append_assoc]
+    dsimp only [altsLitsAcc, LcCode.altsLits]
+    rw [altsLitsAcc_eq rest ss ns, litsAcc_eq b, List.append_assoc, List.append_assoc]
 end
 
 private theorem collectModuleLits_eq :
@@ -930,8 +936,8 @@ private theorem collectModuleLits_eq :
         ((ds.map (·.body.lits)).flatMap (·.1), (ds.map (·.body.lits)).flatMap (·.2))
   | [] => rfl
   | d :: ds => by
-    simp only [collectModuleLits, collectModuleLits_eq ds, litsAcc_eq, List.map_cons,
-      List.flatMap_cons]
+    dsimp only [collectModuleLits]; rw [collectModuleLits_eq ds, litsAcc_eq]
+    simp only [List.map_cons, List.flatMap_cons]
 
 private theorem declsFirstTrie_find? :
     ∀ (ds : List LcDecl) (f : String), (declsFirstTrie ds).find? f = ds.find? (·.name == f)
@@ -1020,15 +1026,15 @@ private theorem toFlatArgFast_eq {fc : LFlatCtxFast} {c : LFlatCtx}
   cases a with
   | imm _ _ => rfl
   | var id t' =>
-    simp only [toFlatArgFast, toFlatArg]
-    split
+    dsimp only [toFlatArgFast, toFlatArg]
+    cases (t' == t)
+    · rfl
     · unfold LFlatCtxFast.lookupVar LFlatCtx.lookupVar
       rw [h.1]
       have hv := h.2.2.1 id
       rcases hfind : c.vars.find? (·.1 == id) with _ | ⟨_, lvl, t''⟩
-      · rw [hfind] at hv; simp only [Option.map] at hv; rw [hv, hfind]
-      · rw [hfind] at hv; simp only [Option.map] at hv; rw [hv, hfind]
-    · rfl
+      · rw [hfind] at hv; dsimp only [Option.map] at hv; rw [hv, hfind]
+      · rw [hfind] at hv; dsimp only [Option.map] at hv; rw [hv, hfind]
 
 private theorem toFlatArgsFast_eq {fc : LFlatCtxFast} {c : LFlatCtx} (h : LFlatCtxRel fc c) :
     ∀ (ts : List Ty) (as : List LArg), toFlatArgsFast fc ts as = toFlatArgs c ts as
@@ -1036,49 +1042,50 @@ private theorem toFlatArgsFast_eq {fc : LFlatCtxFast} {c : LFlatCtx} (h : LFlatC
   | [], _ :: _ => rfl
   | _ :: _, [] => rfl
   | t :: ts, a :: as => by
-    simp only [toFlatArgsFast, toFlatArgs, toFlatArgFast_eq h t a, toFlatArgsFast_eq h ts as]
+    dsimp only [toFlatArgsFast, toFlatArgs]; rw [toFlatArgFast_eq h t a, toFlatArgsFast_eq h ts as]
 
 mutual
 theorem lExprToTFlatFast_eq :
     ∀ {fc : LFlatCtxFast} {c : LFlatCtx}, LFlatCtxRel fc c →
       ∀ (rs : List Ty) (e : LExpr), lExprToTFlatFast fc rs e = lExprToTFlat c rs e
   | fc, c, h, rs, .let_ op binders k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h,
-      lExprToTFlatFast_eq (h.pushVars binders) rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgsFast_eq h, lExprToTFlatFast_eq (h.pushVars binders) rs k]
   | fc, c, h, rs, .roAddr sym binder k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, lExprToTFlatFast_eq (h.pushVar binder) rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [lExprToTFlatFast_eq (h.pushVar binder) rs k]
   | fc, c, h, rs, .load t addr binder k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h,
-      lExprToTFlatFast_eq (h.pushVar binder) rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgFast_eq h, lExprToTFlatFast_eq (h.pushVar binder) rs k]
   | fc, c, h, rs, .store t val addr k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h, lExprToTFlatFast_eq h rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgFast_eq h, toFlatArgFast_eq h, lExprToTFlatFast_eq h rs k]
   | fc, c, h, rs, .call f as bs args binders k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h,
-      lExprToTFlatFast_eq (h.pushVars binders) rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgsFast_eq h, lExprToTFlatFast_eq (h.pushVars binders) rs k]
   | fc, c, h, rs, .jnz cond t e => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h,
-      lExprToTFlatFast_eq h rs t, lExprToTFlatFast_eq h rs e]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgFast_eq h, lExprToTFlatFast_eq h rs t, lExprToTFlatFast_eq h rs e]
   | fc, c, h, rs, .jump lid ts args => by
     have hlbl : fc.lookupLbl lid ts = c.lookupLbl lid ts := by
       unfold LFlatCtxFast.lookupLbl LFlatCtx.lookupLbl
       rw [h.2.1]
       have hl := h.2.2.2 lid
       rcases hfind : c.lbls.find? (·.1 == lid) with _ | ⟨_, lvl, ts'⟩
-      · rw [hfind] at hl; simp only [Option.map] at hl; rw [hl, hfind]
-      · rw [hfind] at hl; simp only [Option.map] at hl; rw [hl, hfind]
-    simp only [lExprToTFlatFast, lExprToTFlat, hlbl, toFlatArgsFast_eq h]
+      · rw [hfind] at hl; dsimp only [Option.map] at hl; rw [hl, hfind]
+      · rw [hfind] at hl; dsimp only [Option.map] at hl; rw [hl, hfind]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [hlbl, toFlatArgsFast_eq h]
   | fc, c, h, rs, .ret rs' args => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [toFlatArgsFast_eq h]
   | fc, c, h, _, .exit f as args => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgsFast_eq h]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]; rw [toFlatArgsFast_eq h]
   | _, _, _, _, .hlt => rfl
   | fc, c, h, rs, .group blocks k => by
     have h' := h.pushLbls blocks
-    simp only [lExprToTFlatFast, lExprToTFlat, lBlocksToTBlocksFast_eq h' rs blocks,
-      lExprToTFlatFast_eq h' rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [lBlocksToTBlocksFast_eq h' rs blocks, lExprToTFlatFast_eq h' rs k]
   | fc, c, h, rs, .callTable tbl as bs idx args binders k => by
-    simp only [lExprToTFlatFast, lExprToTFlat, toFlatArgFast_eq h, toFlatArgsFast_eq h,
-      lExprToTFlatFast_eq (h.pushVars binders) rs k]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
+    rw [toFlatArgFast_eq h, toFlatArgsFast_eq h, lExprToTFlatFast_eq (h.pushVars binders) rs k]
   | fc, c, h, rs, .stackalloc size align ptr doneLbl outs body k => by
     have hClear : LFlatCtxRel
         { vdepth := (fc.pushVar ptr).vdepth, ldepth := 0,
@@ -1087,7 +1094,7 @@ theorem lExprToTFlatFast_eq :
           vars := (c.pushVar ptr).vars, lbls := [] } :=
       ⟨(h.pushVar ptr).1, rfl, (h.pushVar ptr).2.2.1, fun _ => rfl⟩
     have hBody := hClear.pushLbl doneLbl (outs.map (·.ty))
-    simp only [lExprToTFlatFast, lExprToTFlat]
+    dsimp only [lExprToTFlatFast, lExprToTFlat]
     rw [lExprToTFlatFast_eq hBody rs body, lExprToTFlatFast_eq (h.pushVars outs) rs k]
 
 theorem lBlocksToTBlocksFast_eq :
@@ -1096,8 +1103,8 @@ theorem lBlocksToTBlocksFast_eq :
         lBlocksToTBlocksFast fc rs blks = lBlocksToTBlocks c rs blks
   | _, _, _, _, [] => rfl
   | _, _, h, rs, (_, ps, b) :: rest => by
-    simp only [lBlocksToTBlocksFast, lBlocksToTBlocks,
-      lExprToTFlatFast_eq (h.pushVars ps) rs b, lBlocksToTBlocksFast_eq h rs rest]
+    dsimp only [lBlocksToTBlocksFast, lBlocksToTBlocks]
+    rw [lExprToTFlatFast_eq (h.pushVars ps) rs b, lBlocksToTBlocksFast_eq h rs rest]
 end
 
 /-- Structural lookup agreement between `(vd, vm)` and value-type stack `Γ`. -/
@@ -1168,33 +1175,47 @@ theorem wfCheckFast_eq {rs : List Ty} :
     have h' := VStackRel.pushTypes ts h
     rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
-    simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
-  | vd, vm, Γ, h, Δ, .roAddr _ k => by
-    simp only [wfCheckFast, TFlat.wfCheck, wfCheckFast_eq (h.cons i64) Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [hp]; dsimp only
+    rw [checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .roAddr _ k | vd, vm, Γ, h, Δ, .fnAddr _ k => by
+    dsimp only [wfCheckFast, TFlat.wfCheck]; rw [wfCheckFast_eq (h.cons i64) Δ k]
   | vd, vm, Γ, h, Δ, .load t a k => by
-    simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]; rw [checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
   | vd, vm, Γ, h, Δ, .store v a k => by
-    simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq h Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [checkArgFast_eq h, checkArgFast_eq h, wfCheckFast_eq h Δ k]
   | vd, vm, Γ, h, Δ, .call _ bs args k _ => by
     have h' := VStackRel.pushTypes bs h
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
-    simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [hp]; dsimp only
+    rw [checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
   | vd, vm, Γ, h, Δ, .callTable _ bs idx args k => by
     have h' := VStackRel.pushTypes bs h
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
-    simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgFast_eq h, checkArgsFast_eq h,
-      wfCheckFast_eq h' Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [hp]; dsimp only
+    rw [checkArgFast_eq h, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .callInd fn bs args k => by
+    have h' := VStackRel.pushTypes bs h
+    rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
+    rw [hp] at h'
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [hp]; dsimp only
+    rw [checkArgFast_eq h, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
   | vd, vm, Γ, h, Δ, .stackalloc _ _ ts body k => by
     have h' := VStackRel.pushTypes ts h
     rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
-    simp only [wfCheckFast, TFlat.wfCheck, hp, wfCheckFast_eq (h.cons i64) [ts] body,
-      wfCheckFast_eq h' Δ k]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [hp]; dsimp only
+    rw [wfCheckFast_eq (h.cons i64) [ts] body, wfCheckFast_eq h' Δ k]
   | vd, vm, Γ, h, Δ, .jnz c t e => by
-    simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq h Δ t,
-      wfCheckFast_eq h Δ e]
+    dsimp only [wfCheckFast, TFlat.wfCheck]
+    rw [checkArgFast_eq h, wfCheckFast_eq h Δ t, wfCheckFast_eq h Δ e]
   | vd, vm, Γ, h, Δ, .jump (ts := ts) j args => by
     dsimp only [wfCheckFast, TFlat.wfCheck]
     rw [checkArgsFast_eq h]

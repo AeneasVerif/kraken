@@ -885,6 +885,8 @@ mutual
       let outs ← emitOp op.code op.args
       goExpr (k outs)
     | .roAddr _ _ => throw "PrintQbe: roAddr is not supported by stock QBE"
+    | .fnAddr _ _ => throw "PrintQbe: fnAddr is not supported by stock QBE"
+    | .callInd _ _ _ => throw "PrintQbe: callInd is not supported by stock QBE"
     | .load t a k => do
       let op ← liftE (loadInstr t)
       let v ← freshVar

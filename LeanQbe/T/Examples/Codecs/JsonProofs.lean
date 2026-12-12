@@ -35,6 +35,7 @@ together with `jsonTable`, `jsonEnv`, and `jsonModule_ok : ModuleOk jsonEnv json
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -1455,12 +1456,12 @@ end
 
 /-- Function specification table for all 27 functions in `jsonModule` (`≤ std3`). -/
 def jsonTable : List SpecEntry :=
-  [ SpecEntry.ofFn json_is_ws jsonIsWsSpec true
+  [ SpecEntry.ofFn json_utf8_step jsonUtf8StepSpec true
+  , SpecEntry.ofFn json_is_ws jsonIsWsSpec true
   , SpecEntry.ofFn json_is_digit jsonIsDigitSpec true
   , SpecEntry.ofFn json_is_hex jsonIsHexSpec true
   , SpecEntry.ofFn json_is_simple_esc jsonIsSimpleEscSpec true
   , SpecEntry.ofFn json_is_exp_ch jsonIsExpChSpec true
-  , SpecEntry.ofFn json_utf8_step jsonUtf8StepSpec true
   , SpecEntry.ofFn json_skip_ws jsonSkipWsSpec true
   , SpecEntry.ofFn json_skip_digits jsonSkipDigitsSpec true
   , SpecEntry.ofFn json_scan_frac jsonScanFracSpec true
@@ -1491,33 +1492,33 @@ end
 
 public section
 
-theorem jsonIsWs_wf : Func.Wf json_is_ws_body := by t_wf_reify
-theorem jsonIsDigit_wf : Func.Wf json_is_digit_body := by t_wf_reify
-theorem jsonIsHex_wf : Func.Wf json_is_hex_body := by t_wf_reify
-theorem jsonIsSimpleEsc_wf : Func.Wf json_is_simple_esc_body := by t_wf_reify
-theorem jsonIsExpCh_wf : Func.Wf json_is_exp_ch_body := by t_wf_reify
-theorem jsonUtf8Step_wf : Func.Wf json_utf8_step_body := by t_wf_reify
-theorem jsonSkipWs_wf : Func.Wf json_skip_ws_body := by t_wf_reify
-theorem jsonSkipDigits_wf : Func.Wf json_skip_digits_body := by t_wf_reify
-theorem jsonScanFrac_wf : Func.Wf json_scan_frac_body := by t_wf_reify
-theorem jsonExpDigitPos_wf : Func.Wf json_exp_digit_pos_body := by t_wf_reify
-theorem jsonScanExp_wf : Func.Wf json_scan_exp_body := by t_wf_reify
-theorem jsonScanNumTail_wf : Func.Wf json_scan_num_tail_body := by t_wf_reify
-theorem jsonNumIntStart_wf : Func.Wf json_num_int_start_body := by t_wf_reify
-theorem jsonLeadZeroBad_wf : Func.Wf json_lead_zero_bad_body := by t_wf_reify
-theorem jsonScanNumber_wf : Func.Wf json_scan_number_body := by t_wf_reify
-theorem jsonScanEscape_wf : Func.Wf json_scan_escape_body := by t_wf_reify
-theorem jsonScanString_wf : Func.Wf json_scan_string_body := by t_wf_reify
-theorem jsonMatchTrue_wf : Func.Wf json_match_true_body := by t_wf_reify
-theorem jsonMatchFalse_wf : Func.Wf json_match_false_body := by t_wf_reify
-theorem jsonMatchNull_wf : Func.Wf json_match_null_body := by t_wf_reify
-theorem jsonScanAtom_wf : Func.Wf json_scan_atom_body := by t_wf_reify
-theorem jsonAtomKind_wf : Func.Wf json_atom_kind_body := by t_wf_reify
-theorem jsonNextRk_wf : Func.Wf json_next_rk_body := by t_wf_reify
-theorem jsonMaxU64_wf : Func.Wf json_max_u64_body := by t_wf_reify
-theorem jsonScanCore_wf : Func.Wf json_scan_core_body := by t_wf_reify
-theorem jsonValidateBytes_wf : Func.Wf json_validate_bytes_body := by t_wf_reify
-theorem jsonScanStats_wf : Func.Wf json_scan_stats_body := by t_wf_reify
+private theorem jsonUtf8Step_wf : Func.Wf json_utf8_step_body := by t_wf_reify
+private theorem jsonIsWs_wf : Func.Wf json_is_ws_body := by t_wf_reify
+private theorem jsonIsDigit_wf : Func.Wf json_is_digit_body := by t_wf_reify
+private theorem jsonIsHex_wf : Func.Wf json_is_hex_body := by t_wf_reify
+private theorem jsonIsSimpleEsc_wf : Func.Wf json_is_simple_esc_body := by t_wf_reify
+private theorem jsonIsExpCh_wf : Func.Wf json_is_exp_ch_body := by t_wf_reify
+private theorem jsonSkipWs_wf : Func.Wf json_skip_ws_body := by t_wf_reify
+private theorem jsonSkipDigits_wf : Func.Wf json_skip_digits_body := by t_wf_reify
+private theorem jsonScanFrac_wf : Func.Wf json_scan_frac_body := by t_wf_reify
+private theorem jsonExpDigitPos_wf : Func.Wf json_exp_digit_pos_body := by t_wf_reify
+private theorem jsonScanExp_wf : Func.Wf json_scan_exp_body := by t_wf_reify
+private theorem jsonScanNumTail_wf : Func.Wf json_scan_num_tail_body := by t_wf_reify
+private theorem jsonNumIntStart_wf : Func.Wf json_num_int_start_body := by t_wf_reify
+private theorem jsonLeadZeroBad_wf : Func.Wf json_lead_zero_bad_body := by t_wf_reify
+private theorem jsonScanNumber_wf : Func.Wf json_scan_number_body := by t_wf_reify
+private theorem jsonScanEscape_wf : Func.Wf json_scan_escape_body := by t_wf_reify
+private theorem jsonScanString_wf : Func.Wf json_scan_string_body := by t_wf_reify
+private theorem jsonMatchTrue_wf : Func.Wf json_match_true_body := by t_wf_reify
+private theorem jsonMatchFalse_wf : Func.Wf json_match_false_body := by t_wf_reify
+private theorem jsonMatchNull_wf : Func.Wf json_match_null_body := by t_wf_reify
+private theorem jsonScanAtom_wf : Func.Wf json_scan_atom_body := by t_wf_reify
+private theorem jsonAtomKind_wf : Func.Wf json_atom_kind_body := by t_wf_reify
+private theorem jsonNextRk_wf : Func.Wf json_next_rk_body := by t_wf_reify
+private theorem jsonMaxU64_wf : Func.Wf json_max_u64_body := by t_wf_reify
+private theorem jsonScanCore_wf : Func.Wf json_scan_core_body := by t_wf_reify
+private theorem jsonValidateBytes_wf : Func.Wf json_validate_bytes_body := by t_wf_reify
+private theorem jsonScanStats_wf : Func.Wf json_scan_stats_body := by t_wf_reify
 
 theorem jsonModule_acyclic : jsonModule.checkAcyclic = true := by decide
 
@@ -1525,8 +1526,8 @@ private theorem jsonTable_names :
     jsonTable.map SpecEntry.name = jsonModule.fns.map Fn.name := by decide
 
 private theorem jsonFns_wf : AllFns Fn.Wf jsonModule.fns :=
-  ⟨jsonIsWs_wf, jsonIsDigit_wf, jsonIsHex_wf, jsonIsSimpleEsc_wf, jsonIsExpCh_wf,
-   jsonUtf8Step_wf, jsonSkipWs_wf, jsonSkipDigits_wf, jsonScanFrac_wf, jsonExpDigitPos_wf,
+  ⟨jsonUtf8Step_wf, jsonIsWs_wf, jsonIsDigit_wf, jsonIsHex_wf, jsonIsSimpleEsc_wf, jsonIsExpCh_wf,
+   jsonSkipWs_wf, jsonSkipDigits_wf, jsonScanFrac_wf, jsonExpDigitPos_wf,
    jsonScanExp_wf, jsonScanNumTail_wf, jsonNumIntStart_wf, jsonLeadZeroBad_wf, jsonScanNumber_wf,
    jsonScanEscape_wf, jsonScanString_wf, jsonMatchTrue_wf, jsonMatchFalse_wf, jsonMatchNull_wf,
    jsonScanAtom_wf, jsonAtomKind_wf, jsonNextRk_wf, jsonMaxU64_wf, jsonScanCore_wf,
@@ -1538,12 +1539,12 @@ private theorem jsonSat_row {Γ : Env} (hΓ : Γ.Sat jsonTable) (fn : Fn) (S : S
 
 private theorem jsonTable_impl (Γ : Env) (hΓ : Γ.Sat jsonTable) :
     TableImpl Γ jsonModule.fns jsonTable :=
-  ⟨SpecEntry.Impl.of (jsonIsWs_wp Γ),
+  ⟨SpecEntry.Impl.of (jsonUtf8Step_wp Γ),
+   SpecEntry.Impl.of (jsonIsWs_wp Γ),
    SpecEntry.Impl.of (jsonIsDigit_wp Γ),
    SpecEntry.Impl.of (jsonIsHex_wp Γ),
    SpecEntry.Impl.of (jsonIsSimpleEsc_wp Γ),
    SpecEntry.Impl.of (jsonIsExpCh_wp Γ),
-   SpecEntry.Impl.of (jsonUtf8Step_wp Γ),
    SpecEntry.Impl.of (jsonSkipWs_wp Γ
      (jsonSat_row hΓ json_is_ws jsonIsWsSpec (by simp [jsonTable]) (by xfree))),
    SpecEntry.Impl.of (jsonSkipDigits_wp Γ

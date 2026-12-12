@@ -34,6 +34,8 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     motive (.let_ op k))
   (roAddr : ∀ (sym : Sym) (k : V i64 → Expr V L rs), (∀ p, motive (k p)) →
     motive (.roAddr sym k))
+  (fnAddr : ∀ (sym : Sym) (k : V i64 → Expr V L rs), (∀ p, motive (k p)) →
+    motive (.fnAddr sym k))
   (load : ∀ t (a : Arg V i64) (k : V t → Expr V L rs), (∀ v, motive (k v)) →
     motive (.load t a k))
   (store : ∀ {t} (v : Arg V t) (a : Arg V i64) (k : Expr V L rs), motive k →
@@ -43,6 +45,8 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     (∀ xs, motive (k xs)) → motive (.call f (hint := hint) args k))
   (callTable : ∀ (tbl : CallTable) {as bs} (idx : Arg V i32) (args : Tup (Arg V) as)
     (k : Tup V bs → Expr V L rs), (∀ xs, motive (k xs)) → motive (.callTable tbl idx args k))
+  (callInd : ∀ {as bs} (fn : Arg V i64) (args : Tup (Arg V) as)
+    (k : Tup V bs → Expr V L rs), (∀ xs, motive (k xs)) → motive (.callInd fn args k))
   (stackalloc : ∀ (size align : Nat) {ts} (body : V i64 → L ts → Expr V L rs)
     (k : Tup V ts → Expr V L rs), (∀ p d, motive (body p d)) → (∀ xs, motive (k xs)) →
     motive (.stackalloc size align body k))
@@ -55,17 +59,19 @@ variable {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {motive : Expr 
     (∀ Js {ts} (i : Member ts sig) xs, motive ((bodies Js).get i xs)) → (∀ Js, motive (k Js)) →
     motive (.group bodies k))
 
-include let_ roAddr load store call callTable stackalloc jnz jump ret exit hlt group
+include let_ roAddr fnAddr load store call callTable callInd stackalloc jnz jump ret exit hlt group
 
 mutual
 /-- One-motive structural induction on `Expr`, usable with `induction e using Expr.induct`. -/
 theorem Expr.induct : (e : Expr V L rs) → motive e
   | .let_ op k => let_ op k fun xs => Expr.induct (k xs)
   | .roAddr sym k => roAddr sym k fun p => Expr.induct (k p)
+  | .fnAddr sym k => fnAddr sym k fun p => Expr.induct (k p)
   | .load t a k => load t a k fun v => Expr.induct (k v)
   | .store v a k => store v a k (Expr.induct k)
   | .call f (hint := h) args k => call f (hint := h) args k fun xs => Expr.induct (k xs)
   | .callTable tbl idx args k => callTable tbl idx args k fun xs => Expr.induct (k xs)
+  | .callInd fn args k => callInd fn args k fun xs => Expr.induct (k xs)
   | .stackalloc size align body k =>
       stackalloc size align body k
         (fun p d => Expr.induct (body p d)) (fun xs => Expr.induct (k xs))
@@ -121,6 +127,24 @@ theorem closedRo_iff (ro : RoState) (Γ : Env) {rs : List Ty} (Q : Post rs) (X :
     · intro h
       exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
 
+/-- Positional characterization of `ClosedRoInd`. -/
+theorem closedRoInd_iff (ro : RoState) (Γ : Env) (Ψ : CodeSpecEnv) {rs : List Ty}
+    (Q : Post rs) (X : XPost) :
+    {sig : List (List Ty)} → (bs : Blocks Val Cont rs sig) → (Js : Tup Cont sig) →
+    (ClosedRoInd ro Γ Ψ Q X bs Js ↔
+      ∀ {ts} (i : Member ts sig) xs m, wpRoInd ro Γ Ψ Q X (bs.get i xs) m → Js.get i xs m)
+  | [], .nil, () => by dsimp only [ClosedRoInd]; simp only [true_iff]; intro _ i; exact nomatch i
+  | _ :: _, .cons b bs, (J, Js) => by
+    change ((∀ xs m, wpRoInd ro Γ Ψ Q X (b xs) m → J xs m) ∧ ClosedRoInd ro Γ Ψ Q X bs Js) ↔ _
+    rw [closedRoInd_iff ro Γ Ψ Q X bs Js]
+    constructor
+    · rintro ⟨hb, hbs⟩ _ i xs m h
+      cases i with
+      | here => exact hb xs m h
+      | there i => exact hbs i xs m h
+    · intro h
+      exact ⟨fun xs m => h .here xs m, fun i xs m => h (.there i) xs m⟩
+
 /-! ## Monotonicity of `wp` and `Func.spec` -/
 
 private theorem wp_conseq_aux {Γ Γ' : Env}
@@ -137,6 +161,9 @@ private theorem wp_conseq_aux {Γ Γ' : Env}
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ h
     exact False.elim h
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ h
+    exact False.elim h
   | load t a k ih =>
     intro Q Q' X X' hQ hX m ⟨v, hv, h⟩
     exact ⟨v, hv, ih v hQ hX m h⟩
@@ -151,6 +178,9 @@ private theorem wp_conseq_aux {Γ Γ' : Env}
     intro Q Q' X X' hQ hX m ⟨f, hf, P, E, hG, hP, hE⟩
     exact ⟨f, hf, P, E, hΓ f _ _ _ m P E hG, fun r m' hr => ih r hQ hX m' (hP r m' hr),
       fun g cs xs m' he => hX g cs xs m' (hE g cs xs m' he)⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ h
+    exact False.elim h
   | stackalloc size align body k ihb ihk =>
     intro Q Q' X X' hQ hX m ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
@@ -490,6 +520,9 @@ private theorem wp_frame_aux {r : Mem 64} {Γ₁ Γ₂ : Env} {rs : List Ty}
   | roAddr _ _ =>
     intro _ _ _ _ _ _ h
     exact False.elim h
+  | fnAddr _ _ =>
+    intro _ _ _ _ _ _ h
+    exact False.elim h
   | load t ha hk =>
     intro Q X hG hD m hdisj ⟨v, hv, hcont⟩
     rw [wpArgRel_eq_val hG ha] at hv
@@ -535,6 +568,9 @@ private theorem wp_frame_aux {r : Mem 64} {Γ₁ Γ₂ : Env} {rs : List Ty}
       rw [sep_iff] at hsep ⊢
       rcases hsep with ⟨m₁, r', hu, hd, he, hre⟩
       exact ⟨m₁, r', hu, hd, hE g cs xs m₁ he, hre⟩
+  | callInd _ _ _ =>
+    intro _ _ _ _ _ _ h
+    exact False.elim h
   | @stackalloc _ _ size align _ _ _ k₁ _ hbody hk =>
     intro Q X hG hD m hdisj ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen m_all hm done₂ hdone₂ => ?_⟩

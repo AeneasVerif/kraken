@@ -687,7 +687,10 @@ private theorem isSelfTail_let_eq (fn : String) (ar x : Nat) (ty : LcTy) (v : Lc
       | _ => false := by
   cases v <;> try rfl
   cases k with
-  | ret a => cases a <;> simp [isSelfTail, isRetVar, Bool.and_assoc]
+  | ret a =>
+    cases a
+    · rfl
+    · dsimp only [isSelfTail, isRetVar]; rw [Bool.and_assoc]
   | _ => rfl
 
 theorem mkLetKeepTail_isSelfTail (fn : String) (ar x : Nat) (ty : LcTy) (v : LcVal)
@@ -711,18 +714,17 @@ theorem mkLetKeepTail_hasSelfTail (fn : String) (ar x : Nat) (ty : LcTy) (v : Lc
   dsimp only [mkLetKeepTail] at his ⊢
   by_cases hg : (isFapVal v && !isRetVar x k₁ && isRetVar x k₂) = true
   · simp only [hg, ↓reduceIte] at his ⊢
-    conv => lhs; unfold hasSelfTail
-    rw [his]; conv => lhs; arg 2; unfold hasSelfTail
-    simp [isSelfTail]
+    dsimp only [hasSelfTail]
+    rw [his]; dsimp only [isSelfTail]; simp only [Bool.false_or]
   · simp only [hg, Bool.false_eq_true, ↓reduceIte] at his ⊢
-    conv => lhs; unfold hasSelfTail
+    dsimp only [hasSelfTail]
     rw [his]
 
 private theorem selfTailJump?_of_false (c : LCtx) (code : LcCode)
     (h : isSelfTail c.fn c.params.length code = false) : selfTailJump? c code = none := by
-  unfold selfTailJump?; cases code <;> try rfl
+  cases code <;> try rfl
   rename_i _ _ v _; cases v <;> try rfl
-  cases c.loop? <;> simp [h]
+  dsimp only [selfTailJump?]; cases c.loop? <;> simp [h]
 
 theorem lowerCode_mkLetKeepTail_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {c₁ c₂ : LCtx} (env : LEnv) (x : Nat) (ty : LcTy) (v : LcVal) (k₁ k₂ : LcCode)
@@ -749,21 +751,19 @@ theorem lowerCode_mkLetKeepTail_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n
     subst hd
     have his₂ : isSelfTail c₂.fn c₂.params.length (.let_ x ty v k₁) = true := by
       rw [← hc.fn_eq, ← hc.params_eq]; exact his
-    cases v <;> try (simp [isSelfTail] at his; done)
+    cases v <;> try (cases his; done)
     rename_i f as
     have hl := hc.loop_sim
     cases hl1 : c₁.loop? <;> cases hl2 : c₂.loop? <;> simp only [hl1, hl2, LoopSim] at hl
-    · conv => lhs; unfold lowerCode
-      conv => rhs; unfold lowerCode
-      simp only [selfTailJump?, hl1, hl2]
+    · dsimp only [lowerCode, selfTailJump?]
+      simp only [hl1, hl2]
       apply lowerVal_sim env ty (.fap f as) hc; intro P' m₁ m₂ r₁ r₂ hm₁ hm₂ hA hL hr
       conv => rhs; rw [← hk_eq]
       exact hk P' m₁ m₂ (c₁.bind x r₁ ty) (c₂.bind x r₂ ty) hm₁ hm₂ rfl rfl
         ((hc.lift hA hL).bind x ty hr)
     · cases hl
-    · conv => lhs; unfold lowerCode
-      conv => rhs; unfold lowerCode
-      simp only [selfTailJump?, hl1, hl2, his, his₂, ↓reduceIte]
+    · dsimp only [lowerCode, selfTailJump?]
+      simp only [hl1, hl2, his, his₂, ↓reduceIte]
       rw [← hc.params_eq]
       refine lm_reader_sim (mapM_arg_reader (as.zip c₁.params) fun p => argAt_reader hc p.1 p.2)
         fun _ _ has => LMSim.jump hl has
@@ -771,26 +771,23 @@ theorem lowerCode_mkLetKeepTail_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n
       Bool.eq_false_iff.mpr his
     have his2 : isSelfTail c₂.fn c₂.params.length (mkLetKeepTail x ty v k₁ k₂) = false := by
       rw [← hc.fn_eq, ← hc.params_eq, mkLetKeepTail_isSelfTail _ _ x ty v k₁ k₂ hret]; exact his1
-    conv => lhs; unfold lowerCode
+    conv => lhs; dsimp only [lowerCode]
     rw [selfTailJump?_of_false c₁ _ his1]; dsimp only
     by_cases hg : (isFapVal v && !isRetVar x k₁ && isRetVar x k₂) = true
     · have hmk : mkLetKeepTail x ty v k₁ k₂ = .let_ x ty v (.let_ x ty (.box .erased x) k₂) := by
         simp [mkLetKeepTail, hg]
       rw [hmk] at his2 ⊢
-      conv => rhs; unfold lowerCode
+      conv => rhs; dsimp only [lowerCode]
       rw [selfTailJump?_of_false c₂ _ his2]; dsimp only
       apply lowerVal_sim env ty v hc; intro P' m₁ m₂ r₁ r₂ hm₁ hm₂ hA hL hr
-      have hbox : lowerCode env (c₂.bind x r₂ ty) (.let_ x ty (.box .erased x) k₂) =
-          lowerCode env ((c₂.bind x r₂ ty).bind x r₂ ty) k₂ := by
-        conv => lhs; unfold lowerCode
-        simp only [selfTailJump?, lowerVal, LCtx.var, LCtx.bind, List.lookup, beq_self_eq_true,
-          pure_bind]
-      conv => rhs; rw [hbox]
+      conv =>
+        rhs; dsimp only [selfTailJump?, lowerVal]
+        simp only [LCtx.var, LCtx.bind, List.lookup, beq_self_eq_true, pure_bind]
       exact hk P' m₁ m₂ (c₁.bind x r₁ ty) ((c₂.bind x r₂ ty).bind x r₂ ty) hm₁ hm₂ rfl rfl
         (((hc.lift hA hL).bind x ty hr).bind_dup_right x ty r₁ r₂)
     · have hmk : mkLetKeepTail x ty v k₁ k₂ = .let_ x ty v k₂ := by simp [mkLetKeepTail, hg]
       rw [hmk] at his2 ⊢
-      conv => rhs; unfold lowerCode
+      conv => rhs; dsimp only [lowerCode]
       rw [selfTailJump?_of_false c₂ _ his2]; dsimp only
       apply lowerVal_sim env ty v hc; intro P' m₁ m₂ r₁ r₂ hm₁ hm₂ hA hL hr
       exact hk P' m₁ m₂ (c₁.bind x r₁ ty) (c₂.bind x r₂ ty) hm₁ hm₂ rfl rfl
@@ -830,8 +827,8 @@ theorem lowerCode_jp_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : 
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.jp j ps b₁ k₁))
       (lowerCode env c₂ (.jp j ps b₂ k₂)) := by
-  intro n₁' e₁ h; conv at h => lhs; unfold lowerCode
-  conv => rhs; arg 1; unfold lowerCode
+  intro n₁' e₁ h; conv at h => lhs; dsimp only [lowerCode]
+  conv => rhs; arg 1; dsimp only [lowerCode]
   let ts := ps.map (·.ty.toTTy)
   rw [lm_bind_run] at h; rcases h with ⟨lbl₁, s₁, hlbl₁, h1⟩
   rw [fresh_run, Except.ok.injEq, Prod.mk.injEq] at hlbl₁; rcases hlbl₁ with ⟨rfl, rfl⟩
@@ -880,7 +877,7 @@ theorem lowerCode_jp_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : 
 theorem lowerCode_jmp_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {c₁ c₂ : LCtx} (env : LEnv) (j : Nat) (as : List LcArg) (hc : LCtxSim d P n₁ n₂ c₁ c₂) :
     LMSim noPanic P n₁ n₂ (lowerCode env c₁ (.jmp j as)) (lowerCode env c₂ (.jmp j as)) := by
-  unfold lowerCode
+  dsimp only [lowerCode]
   cases h1 : c₁.jps.lookup j with
   | none => dsimp only; exact LMSim.lfail _ _
   | some p =>
@@ -895,13 +892,13 @@ theorem lowerCode_jmp_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ :
 theorem lowerCode_ret_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {c₁ c₂ : LCtx} (env : LEnv) (a : LcArg) (hc : LCtxSim d P n₁ n₂ c₁ c₂) :
     LMSim noPanic P n₁ n₂ (lowerCode env c₁ (.ret a)) (lowerCode env c₂ (.ret a)) := by
-  unfold lowerCode; rw [← hc.ret_eq]
+  dsimp only [lowerCode]; rw [← hc.ret_eq]
   exact lm_reader_sim (argAt_reader hc a c₁.retTy) fun _ _ ha => LMSim.ret (ArgsSim.one ha)
 
 theorem lowerCode_unreach_sim {noPanic : Bool} {d : Bool} {P : EnvPred} {n₁ n₂ : Nat}
     {c₁ c₂ : LCtx} (env : LEnv) (hc : LCtxSim d P n₁ n₂ c₁ c₂) :
     LMSim noPanic P n₁ n₂ (lowerCode env c₁ .unreach) (lowerCode env c₂ .unreach) := by
-  unfold lowerCode; exact LMSim.exit (ArgsSim.two hc.rt_sim (imm64_sim ..))
+  dsimp only [lowerCode]; exact LMSim.exit (ArgsSim.two hc.rt_sim (imm64_sim ..))
 
 abbrev Cont0Sim (noPanic : Bool) (P : EnvPred) (n₁ n₂ : Nat) (a₁ a₂ : LM LExpr) : Prop :=
   ∀ (P' : EnvPred) (m₁ m₂ : Nat), n₁ ≤ m₁ → n₂ ≤ m₂ →
@@ -914,8 +911,8 @@ theorem lowerCode_oset_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.oset x i y k₁)) (lowerCode env c₂ (.oset x i y k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   exact lm_reader_sim (cvar_reader hc x) fun _ _ ⟨_, hx⟩ =>
     lm_reader_sim (argAt_reader hc y .tobject) fun _ _ hy => storeAt_sim i64 (8 + 8 * i) hy hx hk
 
@@ -924,8 +921,8 @@ theorem lowerCode_uset_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.uset x i y k₁)) (lowerCode env c₂ (.uset x i y k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   exact lm_reader_sim (cvar_reader hc y) fun _ _ ⟨_, hy⟩ =>
     lm_reader_sim (cvar_reader hc x) fun _ _ ⟨_, hx⟩ => storeAt_sim i64 (8 + 8 * i) hy hx hk
 
@@ -934,8 +931,8 @@ theorem lowerCode_sset_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.sset x n off y ty k₁)) (lowerCode env c₂ (.sset x n off y ty k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   exact lm_reader_sim (argAt_reader hc (.var y) ty) fun _ _ hy =>
     lm_reader_sim (cvar_reader hc x) fun _ _ ⟨_, hx⟩ =>
       storeAt_sim ty.toTTy (8 + 8 * n + off) hy hx hk
@@ -945,8 +942,8 @@ theorem lowerCode_setTag_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} 
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.setTag x cidx k₁)) (lowerCode env c₂ (.setTag x cidx k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   exact lm_reader_sim (cvar_reader hc x) fun _ _ ⟨_, hx⟩ => storeAt_sim i8 7 (imm_sim ..) hx hk
 
 theorem lowerCode_inc_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c₁ c₂ : LCtx}
@@ -954,8 +951,8 @@ theorem lowerCode_inc_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c�
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.inc x n chk k₁)) (lowerCode env c₂ (.inc x n chk k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   refine lm_reader_sim (cvar_reader hc x) fun ⟨_, xt₁⟩ ⟨_, xt₂⟩ ⟨ht, hx⟩ => ?_
   dsimp only at ht hx; subst ht; exact emitInc_sim xt₁ n chk hx hk
 
@@ -964,8 +961,8 @@ theorem lowerCode_dec_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c�
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂
       (lowerCode env c₁ (.dec x n chk k₁)) (lowerCode env c₂ (.dec x n chk k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   refine lm_reader_sim (cvar_reader hc x) fun ⟨_, xt₁⟩ ⟨_, xt₂⟩ ⟨ht, hx⟩ => ?_
   dsimp only at ht hx; subst ht; exact emitDec_sim xt₁ chk n hc.rt_sim hx hk
 
@@ -973,8 +970,8 @@ theorem lowerCode_del_sim {noPanic d : Bool} {P : EnvPred} {n₁ n₂ : Nat} {c�
     (env : LEnv) (x : Nat) (k₁ k₂ : LcCode) (hc : LCtxSim d P n₁ n₂ c₁ c₂)
     (hk : Cont0Sim noPanic P n₁ n₂ (lowerCode env c₁ k₁) (lowerCode env c₂ k₂)) :
     LMSim noPanic P n₁ n₂ (lowerCode env c₁ (.del x k₁)) (lowerCode env c₂ (.del x k₂)) := by
-  conv => lhs; unfold lowerCode
-  conv => rhs; unfold lowerCode
+  conv => lhs; dsimp only [lowerCode]
+  conv => rhs; dsimp only [lowerCode]
   exact lm_reader_sim (cvar_reader hc x) fun _ _ ⟨_, hx⟩ =>
     call0_sim "lcnf_free_obj" [i64, i64] (ArgsSim.two hc.rt_sim hx) hk
 

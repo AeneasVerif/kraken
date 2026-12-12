@@ -49,168 +49,6 @@ def relocMaxTotalSize : Nat := 2 ^ 61
 /-- Region identifier (`0 .. cfg.numRegions - 1`). -/
 abbrev RegionId := Nat
 
-/-- Semantic classification of an 8-byte aligned slot `[8*q, 8*q + 8)` in a typed struct block. -/
-inductive CellKind where
-  /-- Eight scalar bytes (byte-identical across placements). -/
-  | scal
-  /-- Non-null 8-byte pointer into region `r`; when `bnd = true`, offset is in `[0, size r]`. -/
-  | ptr (r : RegionId) (bnd : Bool := false)
-  /-- Non-null 8-byte bounded pointer into region `r` with explicit slack `sl ≤ relocSlack`. -/
-  | ptrSlack (r : RegionId) (sl : Nat)
-  /-- Nullable 8-byte pointer into region `r` (`0` or bounded pointer into `r`). -/
-  | optPtr (r : RegionId) (bnd : Bool := false)
-  deriving Inhabited
-
-def CellKind.beq (a b : CellKind) : Bool :=
-  match a with
-  | .scal => b.ctorIdx == 0
-  | .ptr r1 b1 =>
-    if h : b.ctorIdx = 1 then
-      CellKind.ptr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
-    else false
-  | .ptrSlack r1 s1 =>
-    if h : b.ctorIdx = 2 then
-      CellKind.ptrSlack.elim b h fun r2 s2 => r1 == r2 && s1 == s2
-    else false
-  | .optPtr r1 b1 =>
-    if h : b.ctorIdx = 3 then
-      CellKind.optPtr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
-    else false
-
-theorem CellKind.beq_self : (a : CellKind) → a.beq a = true
-  | .scal => rfl
-  | .ptr _ _ | .ptrSlack _ _ | .optPtr _ _ => by
-    dsimp only [CellKind.beq]
-    simp only [CellKind.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
-
-theorem CellKind.eq_of_beq (a b : CellKind) (h : a.beq b = true) : a = b := by
-  cases a <;> cases b <;>
-    first
-    | rfl
-    | exact False.elim (Bool.false_ne_true h)
-    | (dsimp only [CellKind.beq] at h
-       simp only [CellKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
-       rw [h.1, h.2])
-
-@[instance_reducible] instance : DecidableEq CellKind :=
-  decEqOfBeq CellKind.beq CellKind.beq_self CellKind.eq_of_beq
-
-/-- Ext-2 scalar field value-range invariant on bytes `[off, off + width)` of a struct block. -/
-structure FieldRange where
-  off : Nat
-  width : Nat
-  lo : Nat
-  hi : Nat
-  deriving Inhabited
-
-def FieldRange.beq (a b : FieldRange) : Bool :=
-  a.off == b.off && a.width == b.width && a.lo == b.lo && a.hi == b.hi
-
-theorem FieldRange.beq_self (a : FieldRange) : a.beq a = true := by
-  dsimp only [FieldRange.beq]; simp only [beq_self_eq_true, Bool.and_self]
-
-theorem FieldRange.eq_of_beq : (a b : FieldRange) → a.beq b = true → a = b
-  | ⟨_, _, _, _⟩, ⟨_, _, _, _⟩, h => by
-    dsimp only [FieldRange.beq] at h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1.1, h.1.1.2, h.1.2, h.2]
-
-@[instance_reducible] instance : DecidableEq FieldRange :=
-  decEqOfBeq FieldRange.beq FieldRange.beq_self FieldRange.eq_of_beq
-
-/-- Layout of a typed struct region (`ptrCells` keyed by 8-byte slot index `q = off / 8`). -/
-structure StructDesc where
-  size : Nat
-  ptrCells : Trie CellKind := .empty
-  fieldRanges : List FieldRange := []
-  deriving Inhabited
-
-def StructDesc.beq (a b : StructDesc) : Bool :=
-  a.size == b.size && a.ptrCells == b.ptrCells && a.fieldRanges == b.fieldRanges
-
-theorem StructDesc.beq_self (a : StructDesc) : a.beq a = true := by
-  dsimp only [StructDesc.beq]; simp only [beq_self_eq_true, Bool.and_self]
-
-theorem StructDesc.eq_of_beq : (a b : StructDesc) → a.beq b = true → a = b
-  | ⟨_, _, _⟩, ⟨_, _, _⟩, h => by
-    dsimp only [StructDesc.beq] at h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1.1, h.1.2, h.2]
-
-@[instance_reducible] instance : DecidableEq StructDesc :=
-  decEqOfBeq StructDesc.beq StructDesc.beq_self StructDesc.eq_of_beq
-
-/-- Kind of 8-byte slot `q` in `sd`; out-of-range slots are always `.scal`. -/
-def StructDesc.slotKind (sd : StructDesc) (q : Nat) : CellKind :=
-  if 8 * q + 8 ≤ sd.size then (sd.ptrCells.find? q).getD .scal else .scal
-
-/-- True iff 8-byte slot `q` holds pure scalar bytes. -/
-def StructDesc.isScalarSlot (sd : StructDesc) (q : Nat) : Bool :=
-  sd.slotKind q == .scal
-
-/-- True iff byte offset `off` inside a region with struct prefix `sd` is a scalar byte. -/
-def StructDesc.isScalarByte (sd : StructDesc) (off : Nat) : Bool :=
-  if off < sd.size then sd.isScalarSlot (off / 8) else true
-
-/-- Specification of a single memory region. -/
-structure RegionSpec where
-  /-- Alignment exponent: `2^alignLog2 ∣ base.toNat` (implies `2^alignLog2 ∣ δ.toNat`). -/
-  alignLog2 : Nat := 0
-  /-- Optional typed struct prefix (`none` = pure scalar buffer). -/
-  struct? : Option StructDesc := none
-  deriving Inhabited
-
-def RegionSpec.beq (a b : RegionSpec) : Bool :=
-  a.alignLog2 == b.alignLog2 && a.struct? == b.struct?
-
-theorem RegionSpec.beq_self (a : RegionSpec) : a.beq a = true := by
-  dsimp only [RegionSpec.beq]; simp only [beq_self_eq_true, Bool.and_self]
-
-theorem RegionSpec.eq_of_beq : (a b : RegionSpec) → a.beq b = true → a = b
-  | ⟨_, _⟩, ⟨_, _⟩, h => by
-    dsimp only [RegionSpec.beq] at h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, h.2]
-
-@[instance_reducible] instance : DecidableEq RegionSpec :=
-  decEqOfBeq RegionSpec.beq RegionSpec.beq_self RegionSpec.eq_of_beq
-
-/-- Static region structure configuration shared by checker and lock-step semantics. -/
-structure RelocCfg where
-  regions : List RegionSpec
-  deriving Inhabited
-
-def RelocCfg.beq (a b : RelocCfg) : Bool :=
-  a.regions == b.regions
-
-theorem RelocCfg.beq_self (a : RelocCfg) : a.beq a = true :=
-  beq_self_eq_true _
-
-theorem RelocCfg.eq_of_beq : (a b : RelocCfg) → a.beq b = true → a = b
-  | ⟨_⟩, ⟨_⟩, h => congrArg RelocCfg.mk (beq_iff_eq.mp h)
-
-@[instance_reducible] instance : DecidableEq RelocCfg :=
-  decEqOfBeq RelocCfg.beq RelocCfg.beq_self RelocCfg.eq_of_beq
-
-def RelocCfg.numRegions (cfg : RelocCfg) : Nat := cfg.regions.length
-
-def RelocCfg.regionSpec (cfg : RelocCfg) (r : RegionId) : RegionSpec :=
-  (listGet? cfg.regions r).getD default
-
-def RelocCfg.alignLog2 (cfg : RelocCfg) (r : RegionId) : Nat :=
-  (cfg.regionSpec r).alignLog2
-
-def RelocCfg.struct? (cfg : RelocCfg) (r : RegionId) : Option StructDesc :=
-  (cfg.regionSpec r).struct?
-
-def RelocCfg.isScalarRegion (cfg : RelocCfg) (r : RegionId) : Bool :=
-  (cfg.struct? r).isNone
-
-def RelocCfg.isScalarByte (cfg : RelocCfg) (r : RegionId) (off : Nat) : Bool :=
-  match cfg.struct? r with
-  | none => true
-  | some sd => sd.isScalarByte off
-
 /-- Optional sound refinement on a scalar value (`v₁ = v₂`). -/
 inductive ScalInfo where
   | any
@@ -322,8 +160,14 @@ inductive RKind where
   | optPtrOff (r : RegionId)
   /-- Canonical wrap-guard limit `BitVec.allOnes 64 - base r`. -/
   | wrapLimit (r : RegionId)
+  /-- Non-null 8-byte function pointer with IR signature `(as, bs)` and relocation kinds
+  `(argKinds, retKinds)`. -/
+  | codePtr (as bs : List Ty) (argKinds retKinds : List RKind)
+  /-- Nullable 8-byte function pointer (`0` or valid `codePtr` with signature `(as, bs)`). -/
+  | optCodePtr (as bs : List Ty) (argKinds retKinds : List RKind)
   deriving Inhabited
 
+mutual
 def RKind.beq (a b : RKind) : Bool :=
   match a with
   | .scal s1 =>
@@ -349,23 +193,315 @@ def RKind.beq (a b : RKind) : Bool :=
     if h : b.ctorIdx = 5 then RKind.optPtrOff.elim b h (r1 == ·) else false
   | .wrapLimit r1 =>
     if h : b.ctorIdx = 6 then RKind.wrapLimit.elim b h (r1 == ·) else false
+  | .codePtr as1 bs1 ak1 rk1 =>
+    if h : b.ctorIdx = 7 then
+      RKind.codePtr.elim b h fun as2 bs2 ak2 rk2 =>
+        as1 == as2 && bs1 == bs2 && RKind.listBeq ak1 ak2 && RKind.listBeq rk1 rk2
+    else false
+  | .optCodePtr as1 bs1 ak1 rk1 =>
+    if h : b.ctorIdx = 8 then
+      RKind.optCodePtr.elim b h fun as2 bs2 ak2 rk2 =>
+        as1 == as2 && bs1 == bs2 && RKind.listBeq ak1 ak2 && RKind.listBeq rk1 rk2
+    else false
 
+def RKind.listBeq : List RKind → List RKind → Bool
+  | [], [] => true
+  | k1 :: ks1, k2 :: ks2 => RKind.beq k1 k2 && RKind.listBeq ks1 ks2
+  | _, _ => false
+end
+
+mutual
 theorem RKind.beq_self : (a : RKind) → a.beq a = true
   | .scal _ | .ptr _ _ | .hdr _ _ _ _ | .optPtr _ _
   | .optHdr _ _ | .optPtrOff _ | .wrapLimit _ => by
     dsimp only [RKind.beq]
     simp only [RKind.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+  | .codePtr _ _ ak rk | .optCodePtr _ _ ak rk => by
+    dsimp only [RKind.beq]
+    simp only [RKind.ctorIdx, ↓reduceDIte, beq_self_eq_true,
+      RKind.listBeq_self ak, RKind.listBeq_self rk, Bool.and_self]
 
-theorem RKind.eq_of_beq (a b : RKind) (h : a.beq b = true) : a = b := by
-  cases a <;> cases b <;>
-    first
-    | exact False.elim (Bool.false_ne_true h)
-    | (dsimp only [RKind.beq] at h
+theorem RKind.listBeq_self : (xs : List RKind) → RKind.listBeq xs xs = true
+  | [] => rfl
+  | k :: ks => by
+    dsimp only [RKind.listBeq]
+    rw [RKind.beq_self k, RKind.listBeq_self ks]; rfl
+end
+
+mutual
+theorem RKind.eq_of_beq : (a b : RKind) → a.beq b = true → a = b
+  | .scal s1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, beq_iff_eq] at h; rw [h])
+  | .ptr r1 b1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2])
+  | .hdr r1 lo1 hi1 st1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
        simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
-       first | rw [h] | rw [h.1, h.2] | rw [h.1.1.1, h.1.1.2, h.1.2, h.2])
+       rw [h.1.1.1, h.1.1.2, h.1.2, h.2])
+  | .optPtr r1 b1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2])
+  | .optHdr r1 o1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h; rw [h.1, h.2])
+  | .optPtrOff r1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, beq_iff_eq] at h; rw [h])
+  | .wrapLimit r1, b, h => by
+    cases b <;> first | exact False.elim (Bool.false_ne_true h) |
+      (dsimp only [RKind.beq] at h
+       simp only [RKind.ctorIdx, ↓reduceDIte, beq_iff_eq] at h; rw [h])
+  | .codePtr as1 bs1 ak1 rk1, b, h => by
+    cases b with
+    | codePtr as2 bs2 ak2 rk2 =>
+      dsimp only [RKind.beq] at h
+      simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1.1.1, h.1.1.2, RKind.listEq_of_beq ak1 ak2 h.1.2, RKind.listEq_of_beq rk1 rk2 h.2]
+    | _ => exact False.elim (Bool.false_ne_true h)
+  | .optCodePtr as1 bs1 ak1 rk1, b, h => by
+    cases b with
+    | optCodePtr as2 bs2 ak2 rk2 =>
+      dsimp only [RKind.beq] at h
+      simp only [RKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+      rw [h.1.1.1, h.1.1.2, RKind.listEq_of_beq ak1 ak2 h.1.2, RKind.listEq_of_beq rk1 rk2 h.2]
+    | _ => exact False.elim (Bool.false_ne_true h)
+
+theorem RKind.listEq_of_beq : (xs ys : List RKind) → RKind.listBeq xs ys = true → xs = ys
+  | [], [], _ => rfl
+  | [], _ :: _, h | _ :: _, [], h => False.elim (Bool.false_ne_true h)
+  | k1 :: ks1, k2 :: ks2, h => by
+    dsimp only [RKind.listBeq] at h
+    simp only [Bool.and_eq_true] at h
+    rw [RKind.eq_of_beq k1 k2 h.1, RKind.listEq_of_beq ks1 ks2 h.2]
+end
 
 @[instance_reducible] instance : DecidableEq RKind :=
   decEqOfBeq RKind.beq RKind.beq_self RKind.eq_of_beq
+
+/-- Function-level relocation signature specifying argument and return `RKind`s. -/
+structure RelocSig where
+  argKinds : List RKind
+  retKinds : List RKind
+  deriving Inhabited
+
+def RelocSig.beq (a b : RelocSig) : Bool :=
+  a.argKinds == b.argKinds && a.retKinds == b.retKinds
+
+theorem RelocSig.beq_self (a : RelocSig) : a.beq a = true := by
+  dsimp only [RelocSig.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem RelocSig.eq_of_beq : (a b : RelocSig) → a.beq b = true → a = b
+  | ⟨_, _⟩, ⟨_, _⟩, h => by
+    dsimp only [RelocSig.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
+
+@[instance_reducible] instance : DecidableEq RelocSig :=
+  decEqOfBeq RelocSig.beq RelocSig.beq_self RelocSig.eq_of_beq
+
+/-- Convenience constructor for `RKind.codePtr` from a `RelocSig`. -/
+def RKind.codePtrSig (as bs : List Ty) (sig : RelocSig) : RKind :=
+  .codePtr as bs sig.argKinds sig.retKinds
+
+/-- Convenience constructor for `RKind.optCodePtr` from a `RelocSig`. -/
+def RKind.optCodePtrSig (as bs : List Ty) (sig : RelocSig) : RKind :=
+  .optCodePtr as bs sig.argKinds sig.retKinds
+
+/-- Semantic classification of an 8-byte aligned slot `[8*q, 8*q + 8)` in a typed struct block. -/
+inductive CellKind where
+  /-- Eight scalar bytes (byte-identical across placements). -/
+  | scal
+  /-- Non-null 8-byte pointer into region `r`; when `bnd = true`, offset is in `[0, size r]`. -/
+  | ptr (r : RegionId) (bnd : Bool := false)
+  /-- Non-null 8-byte bounded pointer into region `r` with explicit slack `sl ≤ relocSlack`. -/
+  | ptrSlack (r : RegionId) (sl : Nat)
+  /-- Nullable 8-byte pointer into region `r` (`0` or bounded pointer into `r`). -/
+  | optPtr (r : RegionId) (bnd : Bool := false)
+  /-- Non-null 8-byte function pointer slot with IR signature `(as, bs)` and `RelocSig`. -/
+  | codePtr (as bs : List Ty) (sig : RelocSig)
+  /-- Nullable 8-byte function pointer slot (`0` or valid `codePtr`). -/
+  | optCodePtr (as bs : List Ty) (sig : RelocSig)
+  deriving Inhabited
+
+def CellKind.beq (a b : CellKind) : Bool :=
+  match a with
+  | .scal => b.ctorIdx == 0
+  | .ptr r1 b1 =>
+    if h : b.ctorIdx = 1 then
+      CellKind.ptr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+  | .ptrSlack r1 s1 =>
+    if h : b.ctorIdx = 2 then
+      CellKind.ptrSlack.elim b h fun r2 s2 => r1 == r2 && s1 == s2
+    else false
+  | .optPtr r1 b1 =>
+    if h : b.ctorIdx = 3 then
+      CellKind.optPtr.elim b h fun r2 b2 => r1 == r2 && b1 == b2
+    else false
+  | .codePtr as1 bs1 s1 =>
+    if h : b.ctorIdx = 4 then
+      CellKind.codePtr.elim b h fun as2 bs2 s2 => as1 == as2 && bs1 == bs2 && s1 == s2
+    else false
+  | .optCodePtr as1 bs1 s1 =>
+    if h : b.ctorIdx = 5 then
+      CellKind.optCodePtr.elim b h fun as2 bs2 s2 => as1 == as2 && bs1 == bs2 && s1 == s2
+    else false
+
+theorem CellKind.beq_self : (a : CellKind) → a.beq a = true
+  | .scal => rfl
+  | .ptr _ _ | .ptrSlack _ _ | .optPtr _ _ | .codePtr _ _ _ | .optCodePtr _ _ _ => by
+    dsimp only [CellKind.beq]
+    simp only [CellKind.ctorIdx, ↓reduceDIte, beq_self_eq_true, Bool.and_self]
+
+theorem CellKind.eq_of_beq (a b : CellKind) (h : a.beq b = true) : a = b := by
+  cases a <;> cases b <;>
+    first
+    | rfl
+    | exact False.elim (Bool.false_ne_true h)
+    | (dsimp only [CellKind.beq] at h
+       simp only [CellKind.ctorIdx, ↓reduceDIte, Bool.and_eq_true, beq_iff_eq] at h
+       first | rw [h.1, h.2] | rw [h.1.1, h.1.2, h.2])
+
+@[instance_reducible] instance : DecidableEq CellKind :=
+  decEqOfBeq CellKind.beq CellKind.beq_self CellKind.eq_of_beq
+
+/-- Ext-2 scalar field value-range invariant on bytes `[off, off + width)` of a struct block. -/
+structure FieldRange where
+  off : Nat
+  width : Nat
+  lo : Nat
+  hi : Nat
+  deriving Inhabited
+
+def FieldRange.beq (a b : FieldRange) : Bool :=
+  a.off == b.off && a.width == b.width && a.lo == b.lo && a.hi == b.hi
+
+theorem FieldRange.beq_self (a : FieldRange) : a.beq a = true := by
+  dsimp only [FieldRange.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem FieldRange.eq_of_beq : (a b : FieldRange) → a.beq b = true → a = b
+  | ⟨_, _, _, _⟩, ⟨_, _, _, _⟩, h => by
+    dsimp only [FieldRange.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1.1, h.1.1.2, h.1.2, h.2]
+
+@[instance_reducible] instance : DecidableEq FieldRange :=
+  decEqOfBeq FieldRange.beq FieldRange.beq_self FieldRange.eq_of_beq
+
+/-- Layout of a typed struct region (`ptrCells` keyed by 8-byte slot index `q = off / 8`). -/
+structure StructDesc where
+  size : Nat
+  ptrCells : Trie CellKind := .empty
+  fieldRanges : List FieldRange := []
+  deriving Inhabited
+
+def StructDesc.beq (a b : StructDesc) : Bool :=
+  a.size == b.size && a.ptrCells == b.ptrCells && a.fieldRanges == b.fieldRanges
+
+theorem StructDesc.beq_self (a : StructDesc) : a.beq a = true := by
+  dsimp only [StructDesc.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem StructDesc.eq_of_beq : (a b : StructDesc) → a.beq b = true → a = b
+  | ⟨_, _, _⟩, ⟨_, _, _⟩, h => by
+    dsimp only [StructDesc.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1.1, h.1.2, h.2]
+
+@[instance_reducible] instance : DecidableEq StructDesc :=
+  decEqOfBeq StructDesc.beq StructDesc.beq_self StructDesc.eq_of_beq
+
+/-- Kind of 8-byte slot `q` in `sd`; out-of-range slots are always `.scal`. -/
+def StructDesc.slotKind (sd : StructDesc) (q : Nat) : CellKind :=
+  if 8 * q + 8 ≤ sd.size then (sd.ptrCells.find? q).getD .scal else .scal
+
+/-- True iff 8-byte slot `q` holds pure scalar bytes. -/
+def StructDesc.isScalarSlot (sd : StructDesc) (q : Nat) : Bool :=
+  sd.slotKind q == .scal
+
+/-- True iff byte offset `off` inside a region with struct prefix `sd` is a scalar byte. -/
+def StructDesc.isScalarByte (sd : StructDesc) (off : Nat) : Bool :=
+  if off < sd.size then sd.isScalarSlot (off / 8) else true
+
+/-- Specification of a single memory region. -/
+structure RegionSpec where
+  /-- Alignment exponent: `2^alignLog2 ∣ base.toNat` (implies `2^alignLog2 ∣ δ.toNat`). -/
+  alignLog2 : Nat := 0
+  /-- Optional typed struct prefix (`none` = pure scalar buffer). -/
+  struct? : Option StructDesc := none
+  deriving Inhabited
+
+def RegionSpec.beq (a b : RegionSpec) : Bool :=
+  a.alignLog2 == b.alignLog2 && a.struct? == b.struct?
+
+theorem RegionSpec.beq_self (a : RegionSpec) : a.beq a = true := by
+  dsimp only [RegionSpec.beq]; simp only [beq_self_eq_true, Bool.and_self]
+
+theorem RegionSpec.eq_of_beq : (a b : RegionSpec) → a.beq b = true → a = b
+  | ⟨_, _⟩, ⟨_, _⟩, h => by
+    dsimp only [RegionSpec.beq] at h
+    simp only [Bool.and_eq_true, beq_iff_eq] at h
+    rw [h.1, h.2]
+
+@[instance_reducible] instance : DecidableEq RegionSpec :=
+  decEqOfBeq RegionSpec.beq RegionSpec.beq_self RegionSpec.eq_of_beq
+
+/-- Static region structure configuration shared by checker and lock-step semantics. -/
+structure RelocCfg where
+  regions : List RegionSpec
+  deriving Inhabited
+
+def RelocCfg.beq (a b : RelocCfg) : Bool :=
+  a.regions == b.regions
+
+theorem RelocCfg.beq_self (a : RelocCfg) : a.beq a = true :=
+  beq_self_eq_true _
+
+theorem RelocCfg.eq_of_beq : (a b : RelocCfg) → a.beq b = true → a = b
+  | ⟨_⟩, ⟨_⟩, h => congrArg RelocCfg.mk (beq_iff_eq.mp h)
+
+@[instance_reducible] instance : DecidableEq RelocCfg :=
+  decEqOfBeq RelocCfg.beq RelocCfg.beq_self RelocCfg.eq_of_beq
+
+/-- Extended relocation configuration for `.roAddr` / read-only `.data.rel.ro` regions
+(keeps `RelocCfg` 1-field and `RegionSpec` 2-field for 0-diff compatibility). -/
+structure RoRelocCfg where
+  cfg : RelocCfg
+  roSyms : List (Sym × RegionId × Nat) := []
+  readOnlyRegions : List RegionId := []
+  deriving Inhabited
+
+def RoRelocCfg.lookupRoSym (rc : RoRelocCfg) (sym : Sym) : Option (RegionId × Nat) :=
+  (rc.roSyms.find? (·.1 == sym)).map Prod.snd
+
+def RoRelocCfg.isReadOnly (rc : RoRelocCfg) (r : RegionId) : Bool :=
+  rc.readOnlyRegions.contains r
+
+def RelocCfg.numRegions (cfg : RelocCfg) : Nat := cfg.regions.length
+
+def RelocCfg.regionSpec (cfg : RelocCfg) (r : RegionId) : RegionSpec :=
+  (listGet? cfg.regions r).getD default
+
+def RelocCfg.alignLog2 (cfg : RelocCfg) (r : RegionId) : Nat :=
+  (cfg.regionSpec r).alignLog2
+
+def RelocCfg.struct? (cfg : RelocCfg) (r : RegionId) : Option StructDesc :=
+  (cfg.regionSpec r).struct?
+
+def RelocCfg.isScalarRegion (cfg : RelocCfg) (r : RegionId) : Bool :=
+  (cfg.struct? r).isNone
+
+def RelocCfg.isScalarByte (cfg : RelocCfg) (r : RegionId) (off : Nat) : Bool :=
+  match cfg.struct? r with
+  | none => true
+  | some sd => sd.isScalarByte off
 
 /-- Convert a struct `CellKind` into the corresponding SSA `RKind`. -/
 def RKind.ofCellKind : CellKind → RKind
@@ -374,6 +510,27 @@ def RKind.ofCellKind : CellKind → RKind
   | .ptr r true => .ptr r (.bnd 0 0)
   | .ptrSlack r sl => .ptr r (.bnd 0 sl)
   | .optPtr r bnd => .optPtr r bnd
+  | .codePtr as bs sig => .codePtr as bs sig.argKinds sig.retKinds
+  | .optCodePtr as bs sig => .optCodePtr as bs sig.argKinds sig.retKinds
+
+mutual
+/-- True iff `k` syntactically mentions region `r` (or total-region-size caps, which depend on
+region count; used to verify `.stackalloc` non-escape). -/
+def RKind.mentionsRegion (r : RegionId) : RKind → Bool
+  | .scal (.regCap r' _) => r == r'
+  | .scal (.totalCap _) | .scal .invTotalCap
+  | .scal (.baseCap _ _) | .scal (.invBaseCap _) => true
+  | .scal _ => false
+  | .ptr r' _ | .hdr r' _ _ _ | .optPtr r' _ | .optHdr r' _ | .optPtrOff r' | .wrapLimit r' =>
+      r == r'
+  | .codePtr _ _ aks rks | .optCodePtr _ _ aks rks =>
+      RKind.listMentionsRegion r aks || RKind.listMentionsRegion r rks
+
+/-- True iff any `RKind` in `ks` syntactically mentions region `r`. -/
+def RKind.listMentionsRegion (r : RegionId) : List RKind → Bool
+  | [] => false
+  | k :: ks => k.mentionsRegion r || RKind.listMentionsRegion r ks
+end
 
 /-- Decidable subtyping on `ScalInfo`. -/
 def ScalInfo.le : ScalInfo → ScalInfo → Bool
@@ -427,6 +584,13 @@ def RKind.le (cfg : RelocCfg) (t : Ty) : RKind → RKind → Bool
   | .scal (.range 0 0 _), .optHdr r₂ _ => t == i64 && r₂ < cfg.numRegions
   | .scal _, .optPtrOff r₂ => t == i64 && r₂ < cfg.numRegions
   | .wrapLimit r₁, .wrapLimit r₂ => r₁ == r₂
+  | .codePtr as₁ bs₁ ak₁ rk₁, .codePtr as₂ bs₂ ak₂ rk₂ =>
+      as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂
+  | .codePtr as₁ bs₁ ak₁ rk₁, .optCodePtr as₂ bs₂ ak₂ rk₂ =>
+      as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂
+  | .optCodePtr as₁ bs₁ ak₁ rk₁, .optCodePtr as₂ bs₂ ak₂ rk₂ =>
+      as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂
+  | .scal (.range 0 0 _), .optCodePtr _ _ _ _ => t == i64
   | _, _ => false
 
 /-- Sound upper bound (join) on `ScalInfo` (used for `select`). -/
@@ -508,35 +672,68 @@ def RKind.join : RKind → RKind → Option RKind
   | .optPtrOff r₁, .scal _ => some (.optPtrOff r₁)
   | .scal _, .optPtrOff r₂ => some (.optPtrOff r₂)
   | .wrapLimit r₁, .wrapLimit r₂ => if r₁ == r₂ then some (.wrapLimit r₁) else none
+  | .codePtr as₁ bs₁ ak₁ rk₁, .codePtr as₂ bs₂ ak₂ rk₂ =>
+      if as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂ then
+        some (.codePtr as₁ bs₁ ak₁ rk₁)
+      else none
+  | .optCodePtr as₁ bs₁ ak₁ rk₁, .optCodePtr as₂ bs₂ ak₂ rk₂ =>
+      if as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂ then
+        some (.optCodePtr as₁ bs₁ ak₁ rk₁)
+      else none
+  | .codePtr as₁ bs₁ ak₁ rk₁, .optCodePtr as₂ bs₂ ak₂ rk₂ =>
+      if as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂ then
+        some (.optCodePtr as₁ bs₁ ak₁ rk₁)
+      else none
+  | .optCodePtr as₁ bs₁ ak₁ rk₁, .codePtr as₂ bs₂ ak₂ rk₂ =>
+      if as₁ == as₂ && bs₁ == bs₂ && RKind.listBeq ak₁ ak₂ && RKind.listBeq rk₁ rk₂ then
+        some (.optCodePtr as₁ bs₁ ak₁ rk₁)
+      else none
+  | .optCodePtr as₁ bs₁ ak₁ rk₁, .scal (.range 0 0 _) =>
+      some (.optCodePtr as₁ bs₁ ak₁ rk₁)
+  | .scal (.range 0 0 _), .optCodePtr as₂ bs₂ ak₂ rk₂ =>
+      some (.optCodePtr as₂ bs₂ ak₂ rk₂)
+  | .codePtr as₁ bs₁ ak₁ rk₁, .scal (.range 0 0 _) =>
+      some (.optCodePtr as₁ bs₁ ak₁ rk₁)
+  | .scal (.range 0 0 _), .codePtr as₂ bs₂ ak₂ rk₂ =>
+      some (.optCodePtr as₂ bs₂ ak₂ rk₂)
   | _, _ => none
-
-/-- Function-level relocation signature specifying argument and return `RKind`s. -/
-structure RelocSig where
-  argKinds : List RKind
-  retKinds : List RKind
-  deriving Inhabited
-
-def RelocSig.beq (a b : RelocSig) : Bool :=
-  a.argKinds == b.argKinds && a.retKinds == b.retKinds
-
-theorem RelocSig.beq_self (a : RelocSig) : a.beq a = true := by
-  dsimp only [RelocSig.beq]; simp only [beq_self_eq_true, Bool.and_self]
-
-theorem RelocSig.eq_of_beq : (a b : RelocSig) → a.beq b = true → a = b
-  | ⟨_, _⟩, ⟨_, _⟩, h => by
-    dsimp only [RelocSig.beq] at h
-    simp only [Bool.and_eq_true, beq_iff_eq] at h
-    rw [h.1, h.2]
-
-@[instance_reducible] instance : DecidableEq RelocSig :=
-  decEqOfBeq RelocSig.beq RelocSig.beq_self RelocSig.eq_of_beq
 
 /-! ## 2. Placements, `ValidPlacement`, and `GoodPair` -/
 
-/-- Concrete memory placement assigning a base address and byte size to each region. -/
+/-- Validated bijective code-address map attached to a `Placement` (empty by default). -/
+structure CodePlacement where
+  fnAddr : Sym → Option (BitVec 64)
+  fnOfAddr : BitVec 64 → Option Sym
+  fnSig : Sym → Option (List Ty × List Ty × RelocSig)
+  fnNonNull : ∀ f p, fnAddr f = some p → p ≠ 0#64
+  fnInj : ∀ f g p, fnAddr f = some p → fnAddr g = some p → f = g
+  fnOfAddr_of_fnAddr : ∀ f p, fnAddr f = some p → fnOfAddr p = some f
+  fnAddr_of_fnOfAddr : ∀ p f, fnOfAddr p = some f → fnAddr f = some p
+
+/-- Empty code-address placement with no mapped code symbols. -/
+def CodePlacement.empty : CodePlacement where
+  fnAddr _ := none
+  fnOfAddr _ := none
+  fnSig _ := none
+  fnNonNull _ _ h := nomatch h
+  fnInj _ _ _ h := nomatch h
+  fnOfAddr_of_fnAddr _ _ h := nomatch h
+  fnAddr_of_fnOfAddr _ _ h := nomatch h
+
+instance : Inhabited CodePlacement := ⟨CodePlacement.empty⟩
+
+/-- Concrete memory placement assigning a base address and byte size to each region, plus an
+optional validated bijective code-address map (`code`). -/
 structure Placement where
   base : RegionId → BitVec 64
   size : RegionId → Nat
+  code : CodePlacement := CodePlacement.empty
+
+/-- Code-address lookup for symbol `f` under placement `ρ`. -/
+abbrev Placement.fnAddr (ρ : Placement) : Sym → Option (BitVec 64) := ρ.code.fnAddr
+
+/-- Inverse code-address lookup under placement `ρ`. -/
+abbrev Placement.fnOfAddr (ρ : Placement) : BitVec 64 → Option Sym := ρ.code.fnOfAddr
 
 /-- Relative displacement of region `r` from placement `ρ₁` to `ρ₂` in `BitVec 64`. -/
 def Placement.delta (ρ₁ ρ₂ : Placement) (r : RegionId) : BitVec 64 :=
@@ -549,6 +746,10 @@ def inRegion (ρ : Placement) (r : RegionId) (p : BitVec 64) : Prop :=
 /-- Address `p` lies inside some region `r < cfg.numRegions` of placement `ρ`. -/
 def inDom (cfg : RelocCfg) (ρ : Placement) (p : BitVec 64) : Prop :=
   ∃ r < cfg.numRegions, inRegion ρ r p
+
+/-- Code-pointer disjointness from all data regions of `cfg` under placement `ρ`. -/
+def CodePlacement.disjDom (cfg : RelocCfg) (ρ : Placement) : Prop :=
+  ∀ f p, ρ.fnAddr f = some p → ¬ inDom cfg ρ p
 
 /-- Sum of region sizes across `0 .. cfg.numRegions - 1`. -/
 def totalRegionSize (cfg : RelocCfg) (ρ : Placement) : Nat :=
@@ -605,7 +806,21 @@ public theorem GoodPair.toValidPair {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 
 -- Retained solely for `VarInfo` (`deriving Repr`) in `RelocCheck.lean`; kept outside `@[expose]`.
 public section
-deriving instance Repr for ScalInfo, PtrBnd, RKind
+deriving instance Repr for ScalInfo, PtrBnd
+
+def rkindReprAux : RKind → Std.Format
+  | .scal s => f!"RKind.scal ({repr s})"
+  | .ptr r b => f!"RKind.ptr {r} ({repr b})"
+  | .hdr r lo hi st => f!"RKind.hdr {r} {lo} {hi} {st}"
+  | .optPtr r b => f!"RKind.optPtr {r} {b}"
+  | .optHdr r o => f!"RKind.optHdr {r} {o}"
+  | .optPtrOff r => f!"RKind.optPtrOff {r}"
+  | .wrapLimit r => f!"RKind.wrapLimit {r}"
+  | .codePtr as bs _ _ => f!"RKind.codePtr (arity {as.length} -> {bs.length})"
+  | .optCodePtr as bs _ _ => f!"RKind.optCodePtr (arity {as.length} -> {bs.length})"
+
+instance : Repr RKind where
+  reprPrec k _ := rkindReprAux k
 end
 
 @[expose] public section
@@ -683,6 +898,17 @@ def ValRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) : RKind → (t : Ty) → V
       r < cfg.numRegions ∧
       v₁ = BitVec.allOnes 64 - ρ₁.base r ∧ v₂ = BitVec.allOnes 64 - ρ₂.base r
   | .wrapLimit _, _, _, _ => False
+  | .codePtr as bs aks rks, .bits 64, v₁, v₂ =>
+      ∃ f : Sym, ρ₁.fnAddr f = some v₁ ∧ ρ₂.fnAddr f = some v₂ ∧
+        ρ₁.code.fnSig f = some (as, bs, ⟨aks, rks⟩) ∧
+        ρ₂.code.fnSig f = some (as, bs, ⟨aks, rks⟩)
+  | .codePtr _ _ _ _, _, _, _ => False
+  | .optCodePtr as bs aks rks, .bits 64, v₁, v₂ =>
+      (v₁ = 0 ∧ v₂ = 0) ∨
+      ∃ f : Sym, ρ₁.fnAddr f = some v₁ ∧ ρ₂.fnAddr f = some v₂ ∧
+        ρ₁.code.fnSig f = some (as, bs, ⟨aks, rks⟩) ∧
+        ρ₂.code.fnSig f = some (as, bs, ⟨aks, rks⟩)
+  | .optCodePtr _ _ _ _, _, _, _ => False
 
 /-- Pointwise relocation relation on value tuples. -/
 def TupValRel (cfg : RelocCfg) (ρ₁ ρ₂ : Placement) :
@@ -750,6 +976,15 @@ def relocVal (ρ₁ ρ₂ : Placement) : RKind → (t : Ty) → Val t → Val t
   | .optHdr r _, .bits 64, v => if v == 0#64 then 0#64 else v + ρ₁.delta ρ₂ r
   | .optPtrOff r, .bits 64, v => v + ρ₁.delta ρ₂ r
   | .wrapLimit r, .bits 64, _ => BitVec.allOnes 64 - ρ₂.base r
+  | .codePtr _ _ _ _, .bits 64, v =>
+      match ρ₁.fnOfAddr v with
+      | some f => (ρ₂.fnAddr f).getD v
+      | none => v
+  | .optCodePtr _ _ _ _, .bits 64, v =>
+      if v == 0#64 then 0#64
+      else match ρ₁.fnOfAddr v with
+      | some f => (ρ₂.fnAddr f).getD v
+      | none => v
   | _, _, v => v
 
 /-- Relocate a tuple of values from `ρ₁` to `ρ₂`. -/

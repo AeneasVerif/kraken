@@ -283,16 +283,17 @@ private theorem scalar_fail_sub2_eq
     (hbuf : DetBuffersFit inPtr workPtr cnfBytes.length wInit.length)
     (hdj : DisjointBytes inPtr cnfBytes.length workPtr wInit.length)
     (hw3456 : 3456 ≤ wInit.length)
-    {d' : KissatDimacs} {mTail₁' mTail₂' : Mem 64}
+    {d' : KissatDimacs} {bs1' bs2' : List UInt8} {mTail₁' mTail₂' : Mem 64}
+    (hbs1' : bs1'.length = 1152) (hbs2' : bs2'.length = 1152)
+    (hscal_bs : ∀ q, 4 ≤ q → q < 144 → q ∉ fullHdrDataPtrQs →
+      (bs1'.drop (8 * q)).take 8 = (bs2'.drop (8 * q)).take 8)
     (hm1 : (bytes inPtr cnfBytes ⋆ Eq (d'.At (workPtr + 2304#64)) ⋆
-      Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 false) ⋆
-      Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 true) ⋆
+      Eq (hdrRangeMem (workPtr + 2304#64) bs1' 4 140 false) ⋆
+      Eq (hdrRangeMem (workPtr + 2304#64) bs1' 4 140 true) ⋆
       Eq ((wInit.drop 3456).At (workPtr + 2304#64 + 1152#64))) mTail₁')
     (hm2 : (bytes inPtr cnfBytes ⋆ Eq (d'.At (workPtr + 2304#64)) ⋆
-      Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 false) ⋆
-      Eq (hdrRangeMem (workPtr + 2304#64)
-        (((canonWorkInit (placementOfBuffers inPtr workPtr cnfBytes.length wInit.length)
-          wInit).drop 2304).take 1152) 4 140 true) ⋆
+      Eq (hdrRangeMem (workPtr + 2304#64) bs2' 4 140 false) ⋆
+      Eq (hdrRangeMem (workPtr + 2304#64) bs2' 4 140 true) ⋆
       Eq ((wInit.drop 3456).At (workPtr + 2304#64 + 1152#64))) mTail₂') :
     let ρ := placementOfBuffers inPtr workPtr cnfBytes.length wInit.length
     let ext := wInit.take 2304
@@ -306,26 +307,14 @@ private theorem scalar_fail_sub2_eq
   intro ρ ext m₁ m₂
   have hfit_c := hbuf.in_fit; have hfit_w := hbuf.work_fit
   let hdr_addr := workPtr + 2304#64
-  let bs1 := (wInit.drop 2304).take 1152
-  let bs2 := ((canonWorkInit ρ wInit).drop 2304).take 1152
   let tail := wInit.drop 3456
-  have hw_len_c : (canonWorkInit ρ wInit).length = wInit.length := canonWorkInit_length ρ wInit
   have he_eq : (canonWorkInit ρ wInit).take 2304 = ext := canonWorkInit_take_2304 ρ wInit
   have he_len : ext.length = 2304 := List.length_take_of_le (by omega)
-  have hbs1 : bs1.length = 1152 := by
-    dsimp only [bs1]; rw [List.length_take_of_le (by rw [List.length_drop]; omega)]
-  have hbs2 : bs2.length = 1152 := by
-    dsimp only [bs2]; rw [List.length_take_of_le (by rw [List.length_drop, hw_len_c]; omega)]
   have htail_len : tail.length = wInit.length - 3456 := List.length_drop
   have hh_nat : hdr_addr.toNat = workPtr.toNat + 2304 := by
     dsimp only [hdr_addr]; rw [BitVec.toNat_add, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by decide : 2304 < 2 ^ 64), Nat.mod_eq_of_lt (by omega)]
   have hfit_h1152 : hdr_addr.toNat + 1152 < 2 ^ 64 := by omega
-  have hfalse_eq : hdrRangeMem hdr_addr bs2 4 140 false =
-      hdrRangeMem hdr_addr bs1 4 140 false := by
-    dsimp only [bs1, bs2]
-    exact (canonWorkInit_hdrRangeMem_false (inPtr := inPtr) (workPtr := workPtr)
-      (hdr_addr := hdr_addr) (cnfBytes := cnfBytes) hw3456).symm
   have pack_hdr : ∀ {bs : List UInt8} {m : Mem 64},
       (bytes inPtr cnfBytes ⋆ Eq (d'.At hdr_addr) ⋆
         Eq (hdrRangeMem hdr_addr bs 4 140 false) ⋆ Eq (hdrRangeMem hdr_addr bs 4 140 true) ⋆
@@ -341,11 +330,10 @@ private theorem scalar_fail_sub2_eq
       sep_iff.mpr ⟨ma, mb, hu, hdj_ab, rfl, hmb⟩
     framecalc using hm'
   obtain ⟨m_h1, hmh1_sep, hm1_re⟩ := pack_hdr hm1
-  rw [← hfalse_eq] at hm2
   obtain ⟨m_h2, hmh2_sep, hm2_re⟩ := pack_hdr hm2
   have hfit_h1152_le : hdr_addr.toNat + 1152 ≤ 2 ^ 64 := Nat.le_of_lt hfit_h1152
-  obtain ⟨hd1, hd1_d, hd1_non41, hm_hd1⟩ := fullHdr_of_dimacs_range hbs1 hfit_h1152_le hmh1_sep
-  obtain ⟨hd2, hd2_d, hd2_non41, hm_hd2⟩ := fullHdr_of_dimacs_range hbs2 hfit_h1152_le hmh2_sep
+  obtain ⟨hd1, hd1_d, hd1_non41, hm_hd1⟩ := fullHdr_of_dimacs_range hbs1' hfit_h1152_le hmh1_sep
+  obtain ⟨hd2, hd2_d, hd2_non41, hm_hd2⟩ := fullHdr_of_dimacs_range hbs2' hfit_h1152_le hmh2_sep
   have hcombine : ∀ {hd : FullHdr} {m_tail m_h : Mem 64},
       Eq (hd.At hdr_addr) m_h →
       (bytes inPtr cnfBytes ⋆ Eq m_h ⋆ Eq (tail.At (hdr_addr + 1152#64))) m_tail →
@@ -449,34 +437,7 @@ private theorem scalar_fail_sub2_eq
         by_cases hq4 : q < 4
         · simp only [hq4, ↓reduceIte]
         · simp only [hq4, ↓reduceIte]
-          apply List.ext_getElem?; intro idx
-          by_cases hidx : idx < 8
-          · rw [List.getElem?_take_of_lt hidx, List.getElem?_take_of_lt hidx,
-              List.getElem?_drop, List.getElem?_drop]
-            dsimp only [bs1, bs2]
-            rw [List.getElem?_take_of_lt (by omega), List.getElem?_take_of_lt (by omega),
-              List.getElem?_drop, List.getElem?_drop,
-              show 2304 + (8 * q + idx) = 2304 + 8 * q + idx by omega]
-            have hsc_idx : isKissatScalarOff (2304 + 8 * q + idx) = true := by
-              unfold isKissatScalarOff
-              simp only [decide_eq_true (by omega : 2304 ≤ 2304 + 8 * q + idx),
-                decide_eq_true (by omega : 2304 + 8 * q + idx < 3456), Bool.and_self, ↓reduceIte,
-                show (2304 + 8 * q + idx - 2304) / 8 = q by omega]
-              have hq2 : q ≠ 2 := by omega
-              have hc : kissatHdrPtrSlots.contains q = false := by
-                cases hc0 : kissatHdrPtrSlots.contains q
-                · rfl
-                · exfalso
-                  have hm := List.contains_iff_mem.mp hc0
-                  have hqs : kissatHdrPtrSlots = 2 :: fullHdrDataPtrQs := by decide
-                  rw [hqs, List.mem_cons] at hm
-                  rcases hm with h2 | hrest
-                  · exact hq2 h2
-                  · exact hnot41 hrest
-              rw [hc]; rfl
-            exact (canonWorkInit_scalar ρ wInit hsc_idx).symm
-          · rw [List.getElem?_eq_none (by rw [List.length_take]; omega),
-              List.getElem?_eq_none (by rw [List.length_take]; omega)]
+          exact hscal_bs q (by omega) hq144 hnot41
       have hgetk := congrArg (fun xs : List UInt8 => xs[k]?) hslice_hd
       simp only [List.getElem?_take_of_lt hk8, List.getElem?_drop, hqk] at hgetk
       rw [List.getElem?_append_left (by rw [hehd1]; omega),
@@ -727,16 +688,17 @@ private theorem same_placement_fail_eq
        mTail₂' = (cnfBytes.At inPtr).union
         ((((canonWorkInit (placementOfBuffers inPtr workPtr cnfBytes.length wInit.length)
           wInit).drop 2304).take 1152 ++ wInit.drop 3456).At (workPtr + 2304#64))) ∨
-      ∃ d' : KissatDimacs,
+      ∃ (d' : KissatDimacs) (bs1' bs2' : List UInt8),
+        bs1'.length = 1152 ∧ bs2'.length = 1152 ∧
+        (∀ q, 4 ≤ q → q < 144 → q ∉ fullHdrDataPtrQs →
+          (bs1'.drop (8 * q)).take 8 = (bs2'.drop (8 * q)).take 8) ∧
         (bytes inPtr cnfBytes ⋆ Eq (d'.At (workPtr + 2304#64)) ⋆
-          Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 false) ⋆
-          Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 true) ⋆
+          Eq (hdrRangeMem (workPtr + 2304#64) bs1' 4 140 false) ⋆
+          Eq (hdrRangeMem (workPtr + 2304#64) bs1' 4 140 true) ⋆
           Eq ((wInit.drop 3456).At (workPtr + 2304#64 + 1152#64))) mTail₁' ∧
         (bytes inPtr cnfBytes ⋆ Eq (d'.At (workPtr + 2304#64)) ⋆
-          Eq (hdrRangeMem (workPtr + 2304#64) ((wInit.drop 2304).take 1152) 4 140 false) ⋆
-          Eq (hdrRangeMem (workPtr + 2304#64)
-            (((canonWorkInit (placementOfBuffers inPtr workPtr cnfBytes.length wInit.length)
-              wInit).drop 2304).take 1152) 4 140 true) ⋆
+          Eq (hdrRangeMem (workPtr + 2304#64) bs2' 4 140 false) ⋆
+          Eq (hdrRangeMem (workPtr + 2304#64) bs2' 4 140 true) ⋆
           Eq ((wInit.drop 3456).At (workPtr + 2304#64 + 1152#64))) mTail₂')
     (hm1_eq : (cnfBytes.At inPtr).union (wInit.At workPtr) =
       ((cnfBytes.At inPtr).union
@@ -787,7 +749,7 @@ private theorem same_placement_fail_eq
     solveBytes_iw0_eq hbuf hw3456 hfl0 hiw1
   have hr2 : res₂ = ((0#64, ()), mTail₂'.union ((wInit.take 2304).At workPtr)) :=
     solveBytes_iw0_eq hbuf hw3456 hfl0 hiw2
-  rcases hm_sub with ⟨rfl, rfl⟩ | ⟨d', hm1_d', hm2_d'⟩
+  rcases hm_sub with ⟨rfl, rfl⟩ | ⟨d', bs1', bs2', hb1', hb2', hsc', hm1_d', hm2_d'⟩
   · rw [← hm1_eq] at hr1; rw [← hm2_eq] at hr2
     have hm1_b : (bytes inPtr cnfBytes ⋆ bytes workPtr wInit) res₁.2 := by
       rw [hr1]; exact sep_iff.mpr ⟨_, _, rfl, hdj₁, rfl, rfl⟩
@@ -796,7 +758,7 @@ private theorem same_placement_fail_eq
     exact ⟨by rw [hr1, hr2], fun ⟨_, hne⟩ => absurd hne0_1 hne,
       wInit, canonWorkInit ρ wInit, rfl, hw_len_c, hm1_b, hm2_b, hsc_w⟩
   · obtain ⟨wOut₁, wOut₂, hw1_l, hw2_l, hm1_b, hm2_b, hsc⟩ :=
-      scalar_fail_sub2_eq hbuf hdj hw3456 hm1_d' hm2_d'
+      scalar_fail_sub2_eq hbuf hdj hw3456 hb1' hb2' hsc' hm1_d' hm2_d'
     rw [he_eq] at hm2_b
     exact ⟨by rw [hr1, hr2], fun ⟨_, hne⟩ => absurd hne0_1 hne,
       wOut₁, wOut₂, hw1_l, hw2_l, by rw [hr1]; exact hm1_b, by rw [hr2]; exact hm2_b, hsc⟩

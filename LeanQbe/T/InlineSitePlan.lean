@@ -83,10 +83,12 @@ mutual
 def exprCallSyms {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List Sym
   | .let_ _ k => exprCallSyms (k (Tup.units _))
   | .roAddr _ k => exprCallSyms (k ())
+  | .fnAddr _ k => exprCallSyms (k ())
   | .load _ _ k => exprCallSyms (k ())
   | .store _ _ k => exprCallSyms k
   | .call f (bs := bs) _ k _ => f :: exprCallSyms (k (Tup.units bs))
   | .callTable _ (bs := bs) _ _ k => exprCallSyms (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => exprCallSyms (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       exprCallSyms (body () ()) ++ exprCallSyms (k (Tup.units ts))
   | .jnz _ t e => exprCallSyms t ++ exprCallSyms e
@@ -112,6 +114,7 @@ def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree × List (Option Sym)
   | .let_ _ k => splitSiteExpr ds (k (Tup.units _))
   | .roAddr _ k => splitSiteExpr ds (k ())
+  | .fnAddr _ k => splitSiteExpr ds (k ())
   | .load _ _ k => splitSiteExpr ds (k ())
   | .store _ _ k => splitSiteExpr ds k
   | .call _ (bs := bs) _ k _ =>
@@ -121,6 +124,7 @@ def splitSiteExpr {rs : List Ty} (ds : List (Option Sym)) :
           let (tk, ds') := splitSiteExpr rest (k (Tup.units bs))
           (.call d tk, ds')
   | .callTable _ (bs := bs) _ _ k => splitSiteExpr ds (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => splitSiteExpr ds (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       let (tb, ds1) := splitSiteExpr ds (body () ())
       let (tk, ds2) := splitSiteExpr ds1 (k (Tup.units ts))
@@ -155,6 +159,7 @@ def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type
     (t : SiteTree) : Expr V L rs → Expr V L rs
   | .let_ op k => .let_ op fun xs => inlineExprSiteTree cands t (k xs)
   | .roAddr sym k => .roAddr sym fun v => inlineExprSiteTree cands t (k v)
+  | .fnAddr sym k => .fnAddr sym fun v => inlineExprSiteTree cands t (k v)
   | .load ty a k => .load ty a fun v => inlineExprSiteTree cands t (k v)
   | .store v a k => .store v a (inlineExprSiteTree cands t k)
   | .call f (as := as) (bs := bs) (hint := h) args k =>
@@ -176,6 +181,8 @@ def inlineExprSiteTree (cands : List Fn) {V : Ty → Type} {L : List Ty → Type
           .call f (hint := h) args fun xs => inlineExprSiteTree cands tk (k xs)
   | .callTable tbl idx args k =>
       .callTable tbl idx args fun xs => inlineExprSiteTree cands t (k xs)
+  | .callInd fn args k =>
+      .callInd fn args fun xs => inlineExprSiteTree cands t (k xs)
   | .stackalloc size align body k =>
       match t with
       | .stackalloc tb tk =>
@@ -377,6 +384,8 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
       .step c nv (inlOpVars op) (toInlSiteCNode (nv + ts.length) nl (k (Tup.levels ts nv)))
   | .roAddr _ k =>
       .step 1 nv [] (toInlSiteCNode (nv + 1) nl (k nv))
+  | .fnAddr _ k =>
+      .step 1 nv [] (toInlSiteCNode (nv + 1) nl (k nv))
   | .load _ a k =>
       .step 1 nv (inlArgVars a) (toInlSiteCNode (nv + 1) nl (k nv))
   | .store v a k =>
@@ -386,6 +395,9 @@ def toInlSiteCNode {rs : List Ty} (nv nl : Nat) :
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .callTable _ (bs := bs) idx args k =>
       .callTbl nv (inlNatUnion (inlArgVars idx) (inlTupVars args))
+        (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
+  | .callInd fn (bs := bs) args k =>
+      .callTbl nv (inlNatUnion (inlArgVars fn) (inlTupVars args))
         (toInlSiteCNode (nv + bs.length) nl (k (Tup.levels bs nv)))
   | .stackalloc _ _ (ts := ts) body k =>
       .stack nv (toInlSiteCNode (nv + 1) 1 (body nv 0))

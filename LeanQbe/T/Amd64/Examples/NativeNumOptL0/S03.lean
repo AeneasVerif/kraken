@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 
 /-!
-# `NumOptL0` Amd64 Cert Shard `S03` (`[6..7)`: `dfs_core`)
+# `NumOptL0` Amd64 Cert Shard `S03` (`[7..9)`: `leaf_primal_upper`, `leaf_dual_lower`)
 -/
 
 set_option autoImplicit false

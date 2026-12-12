@@ -940,7 +940,7 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
   obtain ⟨d, hd, rfl, hbrs, hpts, hrty, hcst⟩ := mkRcModEnv_find_decl hfind
   have hd_props := hmwf d hd
   have hpvwf' := hpvwf
-  unfold perceusValWf at hpvwf'
+  dsimp only [perceusValWf] at hpvwf'
   simp only [Bool.and_eq_true, hfind] at hpvwf'
   rcases hpvwf' with ⟨hfr, hwf_rest⟩
   simp only [beq_iff_eq, decide_eq_true_eq] at hwf_rest
@@ -954,11 +954,11 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
     simp only [happ, Bool.and_eq_true] at happw
     rcases happw with ⟨hbsurv, hex_excl⟩
     have hctx'_eq : ctx' = ctx1.bindOwned x ty := by
-      unfold checkVal at hcv
+      dsimp only [checkVal] at hcv
       simp [hfind, hncst_b, happ, Functor.map, Except.map] at hcv
       exact hcv.symm
     subst hctx'_eq
-    unfold PRValWp at hpr
+    dsimp only [PRValWp] at hpr
     have hnoob : (d.name == "outOfBounds._redArg") = false := by
       rw [Bool.eq_false_iff]
       intro h

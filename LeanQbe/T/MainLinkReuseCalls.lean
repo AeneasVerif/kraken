@@ -49,11 +49,12 @@ mutual
 @[expose] public def Expr.rawExitsAux {rs : List Ty} (acc : List Sym) :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List Sym
   | .let_ _ k => Expr.rawExitsAux acc (k (Tup.units _))
-  | .roAddr _ k => Expr.rawExitsAux acc (k ())
+  | .roAddr _ k | .fnAddr _ k => Expr.rawExitsAux acc (k ())
   | .load _ _ k => Expr.rawExitsAux acc (k ())
   | .store _ _ k => Expr.rawExitsAux acc k
   | .call _ (bs := bs) _ k _ => Expr.rawExitsAux acc (k (Tup.units bs))
-  | .callTable _ (bs := bs) _ _ k => Expr.rawExitsAux acc (k (Tup.units bs))
+  | .callTable _ (bs := bs) _ _ k | .callInd _ (bs := bs) _ k =>
+    Expr.rawExitsAux acc (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
     Expr.rawExitsAux (Expr.rawExitsAux acc (body () ())) (k (Tup.units ts))
   | .jnz _ t e => Expr.rawExitsAux (Expr.rawExitsAux acc t) e
@@ -89,7 +90,7 @@ public theorem Expr.callsOk_mono_both {a₁ a₂ : List SigEntry} {x₁ x₂ : L
     (ha : ∀ c, c ∈ a₁ → c ∈ a₂) (hx : ∀ g, g ∈ x₁ → g ∈ x₂) {rs : List Ty}
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) (hc : e.callsOk a₁ x₁) : e.callsOk a₂ x₂ := by
   induction e using Expr.induct with
-  | let_ _ _ ih | roAddr _ _ ih | load _ _ _ ih => exact ih _ hc
+  | let_ _ _ ih | roAddr _ _ ih | fnAddr _ _ ih | load _ _ _ ih | callInd _ _ _ ih => exact ih _ hc
   | store _ _ _ ih => exact ih hc
   | call _ _ _ ih => exact ⟨ha _ hc.1, ih _ hc.2⟩
   | callTable _ _ _ _ ih => exact ⟨fun f hf => ha _ (hc.1 f hf), ih _ hc.2⟩
@@ -133,7 +134,7 @@ private theorem expr_rawSpec {rs : List Ty} (acc : List SigEntry) (eacc : List S
     (∀ x ∈ acc, x ∈ Expr.calleesAux e acc) ∧ (∀ g ∈ eacc, g ∈ Expr.rawExitsAux eacc e) ∧
     e.callsOk (Expr.calleesAux e acc) (Expr.rawExitsAux eacc e)
   | .let_ _ k => expr_rawSpec acc eacc (k (Tup.units _))
-  | .roAddr _ k => expr_rawSpec acc eacc (k ())
+  | .roAddr _ k | .fnAddr _ k => expr_rawSpec acc eacc (k ())
   | .load _ _ k => expr_rawSpec acc eacc (k ())
   | .store _ _ k => expr_rawSpec acc eacc k
   | .call _ (bs := bs) _ k _ =>
@@ -144,6 +145,7 @@ private theorem expr_rawSpec {rs : List Ty} (acc : List SigEntry) (eacc : List S
     let ih := expr_rawSpec acc' eacc (k (Tup.units bs))
     ⟨fun _ hx => ih.1 _ (foldl_addCalleeEntry_mem tbl.targets acc hx), ih.2.1,
       ⟨fun _ hf => ih.1 _ (foldl_addCalleeEntry_self tbl.targets acc hf), ih.2.2⟩⟩
+  | .callInd _ (bs := bs) _ k => expr_rawSpec acc eacc (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
     let hb := expr_rawSpec acc eacc (body () ())
     let hk := expr_rawSpec (Expr.calleesAux (body () ()) acc)
@@ -202,6 +204,8 @@ private theorem wf_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
       (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) → (tr s (.let_ op k)).callsOk a x)
     (hroAddr : ∀ {D} (sym : Sym) (k : V₁ i64 → Expr V₁ L₁ rs) s, LblOk s D →
       (∀ p s', LblOk s' D → (tr s' (k p)).callsOk a x) → (tr s (.roAddr sym k)).callsOk a x)
+    (hfnAddr : ∀ {D} (sym : Sym) (k : V₁ i64 → Expr V₁ L₁ rs) s, LblOk s D →
+      (∀ p s', LblOk s' D → (tr s' (k p)).callsOk a x) → (tr s (.fnAddr sym k)).callsOk a x)
     (hload : ∀ {D} t (arg : Arg V₁ i64) (k : V₁ t → Expr V₁ L₁ rs) s, LblOk s D →
       (∀ v s', LblOk s' D → (tr s' (k v)).callsOk a x) → (tr s (.load t arg k)).callsOk a x)
     (hstore : ∀ {D t} (v : Arg V₁ t) (arg : Arg V₁ i64) (k : Expr V₁ L₁ rs) s, LblOk s D →
@@ -215,6 +219,10 @@ private theorem wf_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
       (k : Tup V₁ bs → Expr V₁ L₁ rs) s, LblOk s D → (∀ f ∈ tbl.targets, (f, as, bs) ∈ a) →
       (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) →
       (tr s (.callTable tbl idx args k)).callsOk a x)
+    (hcallInd : ∀ {D as bs} (fn : Arg V₁ i64) (args : Tup (Arg V₁) as)
+      (k : Tup V₁ bs → Expr V₁ L₁ rs) s, LblOk s D →
+      (∀ xs s', LblOk s' D → (tr s' (k xs)).callsOk a x) →
+      (tr s (.callInd fn args k)).callsOk a x)
     (hstackalloc : ∀ {D ts} size align (body : V₁ i64 → L₁ ts → Expr V₁ L₁ rs)
       (k : Tup V₁ ts → Expr V₁ L₁ rs) s, LblOk s D →
       (∀ p d s', LblOk s' [⟨ts, d, ()⟩] → (tr s' (body p d)).callsOk a x) →
@@ -240,11 +248,14 @@ private theorem wf_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
   induction hwf using Wf.induct generalizing s with
   | let_ _ _ ih => exact hlet _ _ s hD fun xs s' hD' => ih xs (Tup.units _) s' hD' hc
   | roAddr _ _ ih => exact hroAddr _ _ s hD fun p s' hD' => ih p () s' hD' hc
+  | fnAddr _ _ ih => exact hfnAddr _ _ s hD fun p s' hD' => ih p () s' hD' hc
   | load t _ _ ih => exact hload t _ _ s hD fun v s' hD' => ih v () s' hD' hc
   | store _ _ _ ih => exact hstore _ _ _ s hD fun s' hD' => ih s' hD' hc
   | call f _ _ ih => exact hcall f _ _ s hD hc.1 fun xs s' hD' => ih xs (Tup.units _) s' hD' hc.2
   | callTable tbl _ _ _ ih =>
     exact hcallTable tbl _ _ _ s hD hc.1 fun xs s' hD' => ih xs (Tup.units _) s' hD' hc.2
+  | callInd _ _ _ ih =>
+    exact hcallInd _ _ _ s hD fun xs s' hD' => ih xs (Tup.units _) s' hD' hc
   | stackalloc size align _ _ ihb ihk =>
     exact hstackalloc size align _ _ s hD
       (fun p d s' hD' => ihb p () d () s' hD' hc.1)
@@ -273,6 +284,9 @@ private theorem wf_callsOk4 {a : List SigEntry} {x : List Sym} {rs : List Ty}
     (hroAddr : ∀ (sym : Sym) (k : V₁ i64 → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
       (∀ p a' b' c' d', (tr a' b' c' d' (k p)).callsOk a x) →
       (tr pa pb pc pd (.roAddr sym k)).callsOk a x)
+    (hfnAddr : ∀ (sym : Sym) (k : V₁ i64 → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
+      (∀ p a' b' c' d', (tr a' b' c' d' (k p)).callsOk a x) →
+      (tr pa pb pc pd (.fnAddr sym k)).callsOk a x)
     (hload : ∀ t (arg : Arg V₁ i64) (k : V₁ t → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
       (∀ v a' b' c' d', (tr a' b' c' d' (k v)).callsOk a x) →
       (tr pa pb pc pd (.load t arg k)).callsOk a x)
@@ -289,6 +303,10 @@ private theorem wf_callsOk4 {a : List SigEntry} {x : List Sym} {rs : List Ty}
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ a) →
       (∀ xs a' b' c' d', (tr a' b' c' d' (k xs)).callsOk a x) →
       (tr pa pb pc pd (.callTable tbl idx args k)).callsOk a x)
+    (hcallInd : ∀ {as bs} (fn : Arg V₁ i64) (args : Tup (Arg V₁) as)
+      (k : Tup V₁ bs → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
+      (∀ xs a' b' c' d', (tr a' b' c' d' (k xs)).callsOk a x) →
+      (tr pa pb pc pd (.callInd fn args k)).callsOk a x)
     (hstackalloc : ∀ {ts} size align (body : V₁ i64 → Unit → Expr V₁ (fun _ => Unit) rs)
       (k : Tup V₁ ts → Expr V₁ (fun _ => Unit) rs) pa pb pc pd,
       (∀ p a' b' c' d', (tr a' b' c' d' (body p ())).callsOk a x) →
@@ -316,6 +334,8 @@ private theorem wf_callsOk4 {a : List SigEntry} {x : List Sym} {rs : List Ty}
     exact hlet _ _ pa pb pc pd fun xs a' b' c' d' => ih xs (Tup.units _) a' b' c' d' hc
   | roAddr _ _ ih =>
     exact hroAddr _ _ pa pb pc pd fun p a' b' c' d' => ih p () a' b' c' d' hc
+  | fnAddr _ _ ih =>
+    exact hfnAddr _ _ pa pb pc pd fun p a' b' c' d' => ih p () a' b' c' d' hc
   | load t _ _ ih => exact hload t _ _ pa pb pc pd fun v a' b' c' d' => ih v () a' b' c' d' hc
   | store _ _ _ ih => exact hstore _ _ _ pa pb pc pd fun a' b' c' d' => ih a' b' c' d' hc
   | call f _ _ ih =>
@@ -323,6 +343,9 @@ private theorem wf_callsOk4 {a : List SigEntry} {x : List Sym} {rs : List Ty}
   | callTable tbl _ _ _ ih =>
     exact hcallTable tbl _ _ _ pa pb pc pd hc.1 fun xs a' b' c' d' =>
       ih xs (Tup.units _) a' b' c' d' hc.2
+  | callInd _ _ _ ih =>
+    exact hcallInd _ _ _ pa pb pc pd fun xs a' b' c' d' =>
+      ih xs (Tup.units _) a' b' c' d' hc
   | stackalloc size align _ _ ihb ihk =>
     exact hstackalloc size align _ _ pa pb pc pd
       (fun p a' b' c' d' => ihb p () () () a' b' c' d' hc.1)
@@ -346,6 +369,7 @@ private theorem expr_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
     (hlet : ∀ {ts} op (k : Tup (fun _ => Unit) ts → _),
       (∀ xs, (tr (k xs)).callsOk a x) → (tr (.let_ op k)).callsOk a x)
     (hroAddr : ∀ sym (k : Unit → _), (tr (k ())).callsOk a x → (tr (.roAddr sym k)).callsOk a x)
+    (hfnAddr : ∀ sym (k : Unit → _), (tr (k ())).callsOk a x → (tr (.fnAddr sym k)).callsOk a x)
     (hload : ∀ t arg (k : Unit → _), (tr (k ())).callsOk a x → (tr (.load t arg k)).callsOk a x)
     (hstore : ∀ {t} (v : Arg (fun _ => Unit) t) (arg : Arg (fun _ => Unit) i64) k,
       (tr k).callsOk a x → (tr (.store v arg k)).callsOk a x)
@@ -358,6 +382,11 @@ private theorem expr_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
       (k : Tup (fun _ => Unit) bs → _),
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ a) → (∀ xs, (tr (k xs)).callsOk a x) →
       (tr (.callTable tbl idx args k)).callsOk a x)
+    (hcallInd : ∀ {as bs} (fn : Arg (fun _ => Unit) i64)
+      (args : Tup (Arg (fun _ => Unit)) as)
+      (k : Tup (fun _ => Unit) bs → _),
+      (∀ xs, (tr (k xs)).callsOk a x) →
+      (tr (.callInd fn args k)).callsOk a x)
     (hstackalloc : ∀ {ts} size align (body : Unit → Unit → Expr (fun _ => Unit) (fun _ => Unit) rs)
       (k : Tup (fun _ => Unit) ts → _),
       (tr (body () ())).callsOk a x → (∀ xs, (tr (k xs)).callsOk a x) →
@@ -375,11 +404,14 @@ private theorem expr_callsOk {a : List SigEntry} {x : List Sym} {rs : List Ty}
   induction e using Expr.induct with
   | let_ _ _ ih => exact hlet _ _ fun xs => ih xs (tup_units_unit_eq xs ▸ hc)
   | roAddr _ _ ih => exact hroAddr _ _ (ih () hc)
+  | fnAddr _ _ ih => exact hfnAddr _ _ (ih () hc)
   | load _ _ _ ih => exact hload _ _ _ (ih () hc)
   | store _ _ _ ih => exact hstore _ _ _ (ih hc)
   | call _ _ _ ih => exact hcall _ _ _ hc.1 fun xs => ih xs (tup_units_unit_eq xs ▸ hc.2)
   | callTable _ _ _ _ ih =>
     exact hcallTable _ _ _ _ hc.1 fun xs => ih xs (tup_units_unit_eq xs ▸ hc.2)
+  | callInd _ _ _ ih =>
+    exact hcallInd _ _ _ fun xs => ih xs (tup_units_unit_eq xs ▸ hc)
   | stackalloc size align _ _ ihb ihk =>
     exact hstackalloc size align _ _ (ihb () () hc.1) fun xs => ihk xs (tup_units_unit_eq xs ▸ hc.2)
   | jnz _ _ _ iht ihe => exact hjnz _ _ _ (iht hc.1) (ihe hc.2)
@@ -402,6 +434,8 @@ local macro "calls_wf_std" unfoldFn:tactic bget:tactic : tactic =>
         exact_s (ih _), hD); done)
     | ((intro _ _ _ _ _ s hD ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
         exact_s ih, hD); done)
+    | ((intro _ _ _ _ _ _ s hD ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
+        exact_s (ih _), hD); done)
     | ((intro _ _ _ _ _ _ s hD hm ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
         refine ⟨hm, ?_⟩; exact_s (ih _), hD); done)
     | ((intro _ _ _ _ _ _ _ s hD hm ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
@@ -427,6 +461,8 @@ local macro "calls_wf4_std" unfoldFn:tactic bget:tactic : tactic =>
         exact4 (ih _)); done)
     | ((intro _ _ _ _ a b c d ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
         exact4 ih); done)
+    | ((intro _ _ _ _ _ a b c d ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
+        exact4 (ih _)); done)
     | ((intro _ _ _ _ _ a b c d hm ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
         refine ⟨hm, ?_⟩; exact4 (ih _)); done)
     | ((intro _ _ _ _ _ _ a b c d hm ih; $unfoldFn; (try dsimp only [Expr.callsOk]);
@@ -482,7 +518,7 @@ public theorem Func.fold_callsOk {allowed : List SigEntry} {exits : List Sym} {a
     ((Func.fold f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   refine wf_callsOk (fun b e => _root_.LeanQbe.T.fold b e) (fun _ _ => True)
     (hf (FVal _) _ _ _ (freshFVals as (Tup.units as) 0) _) as.length trivial hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std (dsimp only [_root_.LeanQbe.T.fold]) (rw [foldB_get])
   · intro _ _ op _ _ _ ih; rw [fold_let']
     cases op.simpAct with
@@ -508,7 +544,7 @@ public theorem Func.canon_callsOk {allowed : List SigEntry} {exits : List Sym} {
     ((Func.canon f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   refine wf_callsOk (fun b e => _root_.LeanQbe.T.canon b e) (fun _ _ => True)
     (hf (CanonVal _) _ _ _ (freshCanonVals as (Tup.units as) 0) _) as.length trivial hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std (dsimp only [_root_.LeanQbe.T.canon]) (rw [canonB_get])
 
 private theorem copy_let' {V : Ty → Type} {L : List Ty → Type} {ts rs : List Ty}
@@ -528,7 +564,7 @@ public theorem Func.copy_callsOk {allowed : List SigEntry} {exits : List Sym} {a
     ((Func.copy f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   refine wf_callsOk (fun b e => _root_.LeanQbe.T.copy b e) (fun _ _ => True)
     (hf (CVal _) _ _ _ (freshCVals as (Tup.units as) 0) _) as.length trivial hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std (dsimp only [_root_.LeanQbe.T.copy]) (rw [copyB_get])
   · intro _ _ op _ b _ ih; rw [copy_let']
     cases op.copyLet b <;> exact ih _ _ trivial
@@ -560,7 +596,7 @@ public theorem Func.gvn_callsOk {allowed : List SigEntry} {exits : List Sym} {as
     ((Func.gvn f) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk allowed exits := by
   refine wf_callsOk (fun (s : Nat × GvnTbl (fun _ => Unit)) e => _root_.LeanQbe.T.gvn s.1 s.2 e)
     (fun _ _ => True) (hf (GVal _) _ _ _ (freshGVals as (Tup.units as) 0) _) (as.length, .empty)
-    trivial hc ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    trivial hc ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std (dsimp only [_root_.LeanQbe.T.gvn]) (rw [gvnB_get])
   · intro _ _ op _ s _ ih; rw [gvn_let']
     by_cases heff : op.code.isEffectful = true
@@ -671,7 +707,7 @@ public theorem Func.divConst_callsOk {allowed : List SigEntry} {exits : List Sym
       allowed exits := by
   refine wf_callsOk (fun (_ : Unit) e => _root_.LeanQbe.T.divConst e) (fun _ _ => True)
     (hf (Arg _) _ _ _ (toArgTup (Tup.units as)) _) () trivial hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf_std (dsimp only [_root_.LeanQbe.T.divConst]) (rw [divConstB_get_eq])
   · intro _ _ op _ _ _ ih; exact divConstOp_callsOk op _ fun res => ih res () trivial
 
@@ -700,7 +736,7 @@ public theorem Func.memLoad_callsOk {allowed : List SigEntry} {exits : List Sym}
       allowed exits := by
   refine wf_callsOk4 (fun n bo ca mst e => memLoadSweep n bo ca mst e)
     (hf (MVal _) _ _ _ (freshMVals as (Tup.units as) 0) _) as.length .empty [] _ hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   all_goals calls_wf4_std (dsimp only [memLoadSweep]) (rw [memLoadSweepB_get_eq])
   · intro t arg _ _ pb pc pd ih
     rw [MemLoadImpl.memLoadSweep_load']; dsimp only
@@ -741,6 +777,9 @@ local macro "calls_dce" unfoldFn:tactic bthm:ident : tactic =>
     | ((intro _ _ _ _ _ kt _ ih; cases kt with
         | node1 kt' => $unfoldFn; exact ih kt' trivial
         | _ => $unfoldFn; exact trivial); done)
+    | ((intro _ _ _ _ _ _ kt _ ih; cases kt with
+        | node1 kt' => $unfoldFn; exact ih _ kt' trivial
+        | _ => $unfoldFn; exact trivial); done)
     | ((intro _ _ _ _ _ _ kt _ hm ih; cases kt with
         | node1 kt' => $unfoldFn; exact ⟨hm, ih _ kt' trivial⟩
         | _ => $unfoldFn; exact trivial); done)
@@ -769,7 +808,7 @@ public theorem Func.dceWith_callsOk (dropLets dropLoads : Bool)
       (Tup.units as)).callsOk allowed exits := by
   refine wf_callsOk (fun (kt : KeepTree) e => dceSweep kt e) (fun _ _ => True)
     (hf (OptV _) _ _ _ (someTup as (Tup.units as)) _) _ trivial hc
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
   calls_dce (dsimp only [dceSweep]) dceSweepB_callsOk
 
 /-- `Func.dce` preserves `Expr.callsOk`. -/
@@ -797,7 +836,7 @@ public theorem Func.dcePWith_callsOk (dl dld : Bool) (rounds : Nat := 0)
   dsimp only [Func.dcePWith]; split
   · refine wf_callsOk (fun (kt : DceParam.PTree) e => DceParam.dceSweepP kt e) (fun _ _ => True)
       (hf (OptV _) _ (DceParam.NLabel _) _ (someTup as (Tup.units as)) _) _ trivial hc
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     calls_dce (dsimp only [DceParam.dceSweepP]) dceSweepBP_callsOk
   · exact Func.dceWith_callsOk dl dld hf hc
 
@@ -816,7 +855,7 @@ private theorem callsOkTF_assumeElim {a : List SigEntry} {x : List Sym} {rs : Li
     split
     · trivial
     · exact callsOkTF_assumeElim k h
-  | .roAddr _ k, h => by
+  | .roAddr _ k, h | .fnAddr _ k, h => by
     dsimp only [TFlat.assumeElim]
     first
     | exact callsOkTF_assumeElim k h
@@ -833,6 +872,7 @@ private theorem callsOkTF_assumeElim {a : List SigEntry} {x : List Sym} {rs : Li
     · exact callsOkTF_assumeElim k h
   | .call _ _ _ k _, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_assumeElim k h.2⟩
+  | .callInd _ _ _ k, h => callsOkTF_assumeElim k h
   | .stackalloc _ _ _ body k, h => ⟨callsOkTF_assumeElim body h.1, callsOkTF_assumeElim k h.2⟩
   | .jnz _ t e, h => by
     dsimp only [TFlat.assumeElim, TFlat.mkJnzAssume]
@@ -880,10 +920,11 @@ private theorem callsOkTF_mergeRetsAux {a : List SigEntry} {x : List Sym} {rs : 
     (baseIdx : Nat) (consts : List (Tup Val rs)) :
     (tf : TFlat rs) → PassFlatKit.callsOkTF a x tf →
     PassFlatKit.callsOkTF a x (tf.mergeRetsAux baseIdx consts)
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h =>
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h =>
     callsOkTF_mergeRetsAux baseIdx consts k h
   | .call _ _ _ k _, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
   | .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
+  | .callInd _ _ _ k, h => callsOkTF_mergeRetsAux baseIdx consts k h
   | .stackalloc _ _ _ _ k, h => ⟨h.1, callsOkTF_mergeRetsAux baseIdx consts k h.2⟩
   | .jnz _ t e, h =>
     ⟨callsOkTF_mergeRetsAux baseIdx consts t h.1,
@@ -1063,7 +1104,7 @@ public theorem Func.licmPure_callsOk {allowed : List SigEntry} {exits : List Sym
   · refine wf_callsOk4 (fun b env tbl pl e => licmSweep b env tbl pl e)
       (hf (GVal _) _ _ _ (freshGVals as (Tup.units as) 0) _)
       as.length (envInsertTup .empty 0 (Tup.units as)) .empty _ hc
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     all_goals calls_wf4_std (dsimp only [licmSweep]) (rw [licmSweepB_get_eq])
     · intro _ op _ _ _ pc pl ih; rw [licmSweep_let']; dsimp only
       cases pc.find op.sig _ op.code (tupGKey op.args) <;>
@@ -1101,7 +1142,7 @@ public theorem Func.licm_callsOk {allowed : List SigEntry} {exits : List Sym} {a
   · refine Func.licmPure_callsOk (roSweepFunc_wf hf1) ?_
     refine wf_callsOk4 (fun b env pl (_ : Unit) e => roSweep b env pl e) (hf1 _ _ _ _ _ _)
       as.length (envInsertTup .empty 0 (Tup.units as)) _ () hc1
-      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
+      ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_
     all_goals calls_wf4_std (dsimp only [roSweep]) (rw [roSweepB_get_eq'])
     · intro t _ _ _ pb pl _ ih; rw [roSweep_load']
       cases pl with

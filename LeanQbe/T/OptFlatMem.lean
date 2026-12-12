@@ -49,7 +49,7 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let baseOff' := stepBaseOff next baseOff op.code (lvlArgs next op.args)
     let (s, r, kt) := analyzeMemFlat (next + ts.length) nl baseOff' immCache k
     (s, r, .node1 kt)
-  | .roAddr _ k | .load _ _ k =>
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k =>
     let (s, r, kt) := analyzeMemFlat (next + 1) nl baseOff immCache k
     (s, r, .node1 kt)
   | .store (t := t) v a k =>
@@ -58,7 +58,7 @@ def analyzeMemFlat {rs : List Ty} (next nl : Nat) (baseOff : BaseOffMap)
     let (s, r, kt) := analyzeMemFlat next nl baseOff immCache' k
     let w : WriteSpan := ⟨ak, t.bytes⟩
     (MemSummary.addWrite w s, trieMap (fun rt => { rt with sum := rt.sum.addWrite w }) r, .node1 kt)
-  | .call _ bs _ k _ | .callTable _ bs _ _ k =>
+  | .call _ bs _ k _ | .callTable _ bs _ _ k | .callInd _ bs _ k =>
     let (_, r, kt) := analyzeMemFlat (next + bs.length) nl baseOff [] k
     (.unknown, trieMap (fun rt => { rt with sum := .unknown }) r, .node1 kt)
   | .stackalloc _ _ ts body k =>
@@ -158,6 +158,11 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     let inEnv' := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
     .roAddr sym
       (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff sc.1 (mstNode1 sc.2) k inEnv')
+  | .fnAddr sym k, inEnv =>
+    let sc := applySeed cache mst
+    let inEnv' := inEnv.insert inDepth ⟨i64, MVal.fresh outDepth inDepth⟩
+    .fnAddr sym
+      (memLoadSweepFlat (inDepth + 1) (outDepth + 1) baseOff sc.1 (mstNode1 sc.2) k inEnv')
   | .load t a k, inEnv =>
     let sc := applySeed cache mst
     let ma := resolveMVal inDepth inEnv a
@@ -195,6 +200,14 @@ def memLoadSweepFlat {rs : List Ty} (inDepth outDepth : Nat) (baseOff : BaseOffM
     let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
       inDepth outDepth bs inEnv
     .callTable tbl bs idxOut outs
+      (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
+        (mstNode1 (mstBody mst)) k inEnv')
+  | .callInd fn bs args k, inEnv =>
+    let fnOut := idxArg outDepth (resolveMVal inDepth inEnv fn).out
+    let outs := resolveMOuts inDepth outDepth inEnv args
+    let inEnv' := insertFreshWith (fun _ inD outD => MVal.fresh outD inD)
+      inDepth outDepth bs inEnv
+    .callInd fnOut bs outs
       (memLoadSweepFlat (inDepth + bs.length) (outDepth + bs.length) baseOff []
         (mstNode1 (mstBody mst)) k inEnv')
   | .stackalloc size align ts body k, inEnv =>
@@ -272,7 +285,8 @@ mutual
 /-- True iff `tf` contains any `udiv`/`urem`/`sdiv`/`srem` operation. -/
 def hasDivRem {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeIsDivRem op.code || hasDivRem k
-  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k => hasDivRem k
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => hasDivRem k
   | .stackalloc _ _ _ body k => hasDivRem body || hasDivRem k
   | .jnz _ t e => hasDivRem t || hasDivRem e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false

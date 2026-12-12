@@ -358,3 +358,12 @@ root = "Bao1xBioNetlist.BioLiveLeafCec"
 [[lean_lib]]
 name = "Bao1xBioLiveLeafThm"
 roots = ["Bao1xBioNetlist.BioLivePioDividerThm"]
+
+# Baochip-1x BIO Wave-3 whole-block alignment, W2AG lowering, simulation & sharding probe (opt-in).
+[[lean_exe]]
+name = "bio_whole_block_probe"
+root = "Bao1xBioNetlist.BioWholeBlockProbe"
+
+[[lean_exe]]
+name = "bio_live_batch2_cec"
+root = "Bao1xBioNetlist.BioLiveBatch2Cec"

@@ -26,6 +26,7 @@ open Lean.Elab.Tactic.Grind (GrindTacticM)
 
 /-- Peel `∃`, `∧` and `m =*> P` off a root goal type into private unknowns (rule 1). -/
 partial def peel (ty : Expr) : GrindContextM Expr := withCtx do
+  Core.checkSystem "framecalc.frame"
   -- `have`/`show` leave annotations on goals
   let ty := (← instantiateMVars ty).cleanupAnnotations
   let ty' ← whnfR ty
@@ -211,6 +212,7 @@ def solveTask (goal : MVarId) (using? : Option Expr := none) (forceRank : Bool :
     let mut wins : Array (Expr × Lean.Elab.Tactic.Grind.SavedState × FrameState × Array Step ×
       WinScore) := #[]
     for hyp in hyps do
+      Core.checkSystem "framecalc.frame"
       rollbackTo s0 b0
       s0 ← get
       let fvar := Expr.fvar hyp.fvarId
@@ -306,6 +308,7 @@ def solvePredEq (g : MVarId) : GrindContextM Unit :=
       let mut σ := #[]
       let mut hs := #[]
       for t in R do
+        Core.checkSystem "framecalc.frame"
         let mut found := false
         for i in [0:L.size] do
           if used[i]! then continue

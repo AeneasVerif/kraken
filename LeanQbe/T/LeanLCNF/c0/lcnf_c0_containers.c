@@ -7,36 +7,7 @@
  * Verified via `Func.wp` (`ModuleOk`) in `LcnfC0ContainersProof*.lean`.
  */
 
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfC0Stats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfC0Stats st;
-} LcnfC0Hdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfC0Hdr s;
-} LcnfC0Rt;
+#include "lcnf_c0_rt.h"
 
 extern void lcnf_panic(u64 rt, u64 code);
 extern u64 lcnf_alloc(u64 rt, u64 sz);

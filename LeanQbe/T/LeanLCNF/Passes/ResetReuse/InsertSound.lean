@@ -37,13 +37,13 @@ private theorem substReuse_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : 
       have hzne : tok ≠ z := Nat.ne_of_gt hmax.1
       simp only [substReuse]
       split
-      · rw [PWp.eq_1] at h ⊢
+      · rw [pwp_eq_1] at h ⊢
         dsimp only [PVal.wp] at h ⊢
         obtain ⟨tv, htv⟩ := Option.isSome_iff_exists.mp htok
         rw [htv]
         cases hev : ρ.evalArgs ys <;> simp [hev] at h ⊢
         exact h
-      · rw [PWp.eq_1] at h ⊢
+      · rw [pwp_eq_1] at h ⊢
         refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx) h
         exact substReuse_pwp rcMode tok ci relaxed k hmax.2.2
           (by simp [PValEnv.set, hzne, htok]) hk
@@ -54,17 +54,17 @@ private theorem substReuse_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : 
       simp only [substReuse]
       split
       · exact h
-      · rw [PWp.eq_1] at h ⊢
+      · rw [pwp_eq_1] at h ⊢
         refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ hx => hx) h
         exact substReuse_pwp rcMode tok ci relaxed k hmax.2.2
           (by simp [PValEnv.set, hzne, htok]) hk
   | .inc _ _ _ k, _, _, _, _, hmax, htok, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    simp only [substReuse]; rw [PWp.eq_11] at h ⊢
+    simp only [substReuse]; rw [pwp_eq_11] at h ⊢
     exact substReuse_pwp rcMode tok ci relaxed k hmax.2 htok h
   | .dec _ _ _ k, _, _, _, _, hmax, htok, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    simp only [substReuse]; rw [PWp.eq_12] at h ⊢
+    simp only [substReuse]; rw [pwp_eq_12] at h ⊢
     exact substReuse_pwp rcMode tok ci relaxed k hmax.2 htok h
   | .uset z i y k, _, ρ, _, _, hmax, htok, h => by
     simp only [codeMaxId, Nat.max_lt] at hmax
@@ -72,7 +72,7 @@ private theorem substReuse_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : 
     simp only [substReuse]
     split
     · exact h
-    · rw [PWp.eq_8] at h ⊢
+    · rw [pwp_eq_8] at h ⊢
       cases hz : ρ z <;> cases hy : ρ y <;> simp [hz, hy] at h ⊢
       rename_i xv yv
       cases hs : xv.setUsize i yv <;> simp [hs] at h ⊢
@@ -84,7 +84,7 @@ private theorem substReuse_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : 
     simp only [substReuse]
     split
     · exact h
-    · rw [PWp.eq_9] at h ⊢
+    · rw [pwp_eq_9] at h ⊢
       cases hz : ρ z <;> cases hy : ρ y <;> simp [hz, hy] at h ⊢
       rename_i xv yv
       cases hs : xv.setScalar m off ty yv <;> simp [hs] at h ⊢
@@ -94,7 +94,7 @@ private theorem substReuse_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : 
     simp only [codeMaxId, Nat.max_lt] at hmax
     simp only [substReuse]
     split
-    · rw [PWp.eq_4] at h ⊢
+    · rw [pwp_eq_4] at h ⊢
       cases ht : (ρ discr).bind PVal.tag? <;> simp [ht] at h ⊢
       exact substReuseAlts_ctor_pwp rcMode tok ci relaxed _ alts hmax.2 htok
         (substReuseAlts_dflt_pwp rcMode tok ci relaxed alts hmax.2 htok) h
@@ -114,23 +114,23 @@ private theorem substReuseAlts_ctor_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool
       PWpCtorAlts ar Δ J ρ Q X tag
         (finalizeReuseAlts rcMode tok (substReuseAlts rcMode tok ci relaxed alts).1) d₂
   | [], _, _, _, _, _, _, _, _, hd, h => by
-    simp only [substReuseAlts, finalizeReuseAlts]; rw [PWpCtorAlts.eq_1] at h ⊢; exact hd h
+    simp only [substReuseAlts, finalizeReuseAlts]; rw [pwpCtorAlts_eq_1] at h ⊢; exact hd h
   | (.ctor ci' _, b) :: rest, _, _, _, _, _, _, hmax, htok, hd, h => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [substReuseAlts, finalizeReuseAlts]
-    rw [PWpCtorAlts.eq_2] at h ⊢
+    rw [pwpCtorAlts_eq_2] at h ⊢
     by_cases hci : ci' = tag
     · rw [ite_eq_left hci] at h ⊢
       have hb := substReuse_pwp rcMode tok ci relaxed b hmax.1 htok h
       cases (substReuse rcMode tok ci relaxed b).2 || !rcMode
-      · simp only [Bool.false_eq_true, ↓reduceIte]; rw [PWp.eq_12]; exact hb
+      · simp only [Bool.false_eq_true, ↓reduceIte]; rw [pwp_eq_12]; exact hb
       · simp only [↓reduceIte]; exact hb
     · rw [ite_eq_right hci] at h ⊢
       exact substReuseAlts_ctor_pwp rcMode tok ci relaxed tag rest hmax.2 htok hd h
   | (.dflt, _) :: rest, _, _, _, _, _, _, hmax, htok, hd, h => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [substReuseAlts, finalizeReuseAlts]
-    rw [PWpCtorAlts.eq_3] at h ⊢
+    rw [pwpCtorAlts_eq_3] at h ⊢
     exact substReuseAlts_ctor_pwp rcMode tok ci relaxed tag rest hmax.2 htok hd h
 
 private theorem substReuseAlts_dflt_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (tok : Nat)
@@ -140,19 +140,19 @@ private theorem substReuseAlts_dflt_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool
       PWpDfltAlts ar Δ J ρ Q X alts →
       PWpDfltAlts ar Δ J ρ Q X
         (finalizeReuseAlts rcMode tok (substReuseAlts rcMode tok ci relaxed alts).1)
-  | [], _, _, _, _, _, _, h => by rw [PWpDfltAlts.eq_1] at h; exact False.elim h
+  | [], _, _, _, _, _, _, h => by rw [pwpDfltAlts_eq_1] at h; exact False.elim h
   | (.dflt, b) :: _, _, _, _, _, hmax, htok, h => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [substReuseAlts, finalizeReuseAlts]
-    rw [PWpDfltAlts.eq_2] at h ⊢
+    rw [pwpDfltAlts_eq_2] at h ⊢
     have hb := substReuse_pwp rcMode tok ci relaxed b hmax.1 htok h
     cases (substReuse rcMode tok ci relaxed b).2 || !rcMode
-    · simp only [Bool.false_eq_true, ↓reduceIte]; rw [PWp.eq_12]; exact hb
+    · simp only [Bool.false_eq_true, ↓reduceIte]; rw [pwp_eq_12]; exact hb
     · simp only [↓reduceIte]; exact hb
   | (.ctor _ _, _) :: rest, _, _, _, _, hmax, htok, h => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     simp only [substReuseAlts, finalizeReuseAlts]
-    rw [PWpDfltAlts.eq_3] at h ⊢
+    rw [pwpDfltAlts_eq_3] at h ⊢
     exact substReuseAlts_dflt_pwp rcMode tok ci relaxed rest hmax.2 htok h
 end
 
@@ -162,7 +162,7 @@ private theorem resetWrap_pwp {ar : PArity} {Δ : PEnv} (rcMode : Bool) (x tok :
     (hx : (ρ x).isSome = true) (hwp : PWp ar Δ J ρ Q X k) :
     PWp ar Δ J ρ Q X
       (.let_ tok .tobject (.reset ci.size x) (substReuse rcMode tok ci relaxed k).1) := by
-  rw [PWp.eq_1]; dsimp only [PVal.wp]
+  rw [pwp_eq_1]; dsimp only [PVal.wp]
   obtain ⟨xv, hxv⟩ := Option.isSome_iff_exists.mp hx
   rw [hxv]
   have hwp' : PWp ar Δ J (ρ.set tok .erased) Q X k :=
@@ -201,7 +201,7 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
         (ρ x).isSome = true → PWp ar Δ J ρ Q X c → PWp ar Δ J ρ Q X c'
   | .dec y m chk k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_1]
+    rw [insertAtDeathRc_eq_1]
     by_cases hyx : (y == x) = true
     · simp only [hyx, ↓reduceIte]
       by_cases hcond : (m == 1 && !codeUsesVar x k) = true
@@ -211,7 +211,7 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
           refine ⟨by omega, ?_, fun hx hwp => ?_⟩
           · have hs := substReuse_maxId true n ci relaxed k (n := n + 1) (by omega) (by omega)
             simp only [codeMaxId, valMaxId, Nat.max_lt]; exact ⟨by omega, by omega, hs⟩
-          · rw [PWp.eq_12] at hwp
+          · rw [pwp_eq_12] at hwp
             exact resetWrap_pwp true x n ci relaxed k hmax.2 hx hwp
         · have hchF := Bool.eq_false_iff.mpr hch
           simp only [hchF, Bool.false_eq_true, ↓reduceIte, passM_pure_run]
@@ -222,10 +222,10 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
       have ih := insertAtDeathRc_spec (ar := ar) (Δ := Δ) x ci relaxed k n hxlt hmax.2
       refine ⟨ih.1, ?_, fun hx hwp => ?_⟩
       · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-      · rw [PWp.eq_12] at hwp ⊢; exact ih.2.2 hx hwp
+      · rw [pwp_eq_12] at hwp ⊢; exact ih.2.2 hx hwp
   | .let_ z ty v k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_2]
+    rw [insertAtDeathRc_eq_2]
     by_cases hstop : (z == x || valIsCtorUsing x v || valIsOwnedUse x v) = true
     · simp only [hstop, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
@@ -235,12 +235,12 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
       refine ⟨ih.1, ?_, fun hx hwp => ?_⟩
       · simp only [codeMaxId, Nat.max_lt]
         exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
-      · rw [PWp.eq_1] at hwp ⊢
+      · rw [pwp_eq_1] at hwp ⊢
         exact PVal.wp_conseq (PEnv.le_refl Δ)
           (fun r hk => ih.2.2 (by simp [PValEnv.set, hzx, hx]) hk) (fun _ he => he) hwp
   | .inc y m chk k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_3]
+    rw [insertAtDeathRc_eq_3]
     by_cases hyx : (y == x) = true
     · simp only [hyx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
@@ -248,10 +248,10 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
       have ih := insertAtDeathRc_spec (ar := ar) (Δ := Δ) x ci relaxed k n hxlt hmax.2
       refine ⟨ih.1, ?_, fun hx hwp => ?_⟩
       · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-      · rw [PWp.eq_11] at hwp ⊢; exact ih.2.2 hx hwp
+      · rw [pwp_eq_11] at hwp ⊢; exact ih.2.2 hx hwp
   | .cases discr alts, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRc.eq_4]
+    rw [insertAtDeathRc_eq_4]
     by_cases huse : codeUsesVar x (.cases discr alts) = true
     · simp only [huse, ↓reduceIte]
       by_cases hdx : (discr == x) = true
@@ -261,7 +261,7 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
         have ih := insertAtDeathRcAlts_spec (ar := ar) (Δ := Δ) x ci relaxed alts n hxlt hmax.2
         refine ⟨ih.1, ?_, fun {J ρ Q X} hx hwp => ?_⟩
         · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-        · rw [PWp.eq_4] at hwp ⊢
+        · rw [pwp_eq_4] at hwp ⊢
           cases ht : (ρ discr).bind PVal.tag? <;> simp [ht] at hwp ⊢
           exact ih.2.2.1 _ hx (ih.2.2.2 hx) hwp
     · simp only [huse, Bool.false_eq_true, ↓reduceIte, passM_pure_run]
@@ -269,7 +269,7 @@ private theorem insertAtDeathRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : L
   | .jp _ _ _ _, n, _, hmax | .jmp _ _, n, _, hmax | .ret _, n, _, hmax
   | .unreach, n, _, hmax | .oset _ _ _ _, n, _, hmax | .uset _ _ _ _, n, _, hmax
   | .sset _ _ _ _ _ _, n, _, hmax | .setTag _ _ _, n, _, hmax | .del _ _, n, _, hmax => by
-    simp only [insertAtDeathRc, passM_pure_run]
+    dsimp only [insertAtDeathRc]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, fun _ h => h⟩
 
 private theorem insertAtDeathRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : LcCtor)
@@ -283,13 +283,13 @@ private theorem insertAtDeathRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci
       (∀ {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost},
         (ρ x).isSome = true → PWpDfltAlts ar Δ J ρ Q X alts → PWpDfltAlts ar Δ J ρ Q X alts')
   | [], n, _, _ => by
-    rw [insertAtDeathRcAlts.eq_1, passM_pure_run]
+    rw [insertAtDeathRcAlts_eq_1, passM_pure_run]
     refine ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, fun _ => ?_, fun _ hdf => ?_⟩
-    · intro _ _ _ _ _ _ _ hd h; rw [PWpCtorAlts.eq_1] at h ⊢; exact hd h
-    · rw [PWpDfltAlts.eq_1] at hdf; exact False.elim hdf
+    · intro _ _ _ _ _ _ _ hd h; rw [pwpCtorAlts_eq_1] at h ⊢; exact hd h
+    · rw [pwpDfltAlts_eq_1] at hdf; exact False.elim hdf
   | (pat, b) :: rest, n, hxlt, hmax => by
     simp only [altsMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathRcAlts.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertAtDeathRcAlts_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     have ihB := insertAtDeathRc_spec (ar := ar) (Δ := Δ) x ci relaxed b n hxlt hmax.1
     let rb := (insertAtDeathRc x ci relaxed b).run n
     have ihR := insertAtDeathRcAlts_spec (ar := ar) (Δ := Δ) x ci relaxed rest rb.2
@@ -300,16 +300,16 @@ private theorem insertAtDeathRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci
     · intro tag J ρ Q X d₁ d₂ hx hd hct
       cases pat with
       | ctor ci' _ =>
-        rw [PWpCtorAlts.eq_2] at hct ⊢
+        rw [pwpCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci' = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB.2.2 hx hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
       | dflt =>
-        rw [PWpCtorAlts.eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
+        rw [pwpCtorAlts_eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
     · intro J ρ Q X hx hdf
       cases pat with
-      | dflt => rw [PWpDfltAlts.eq_2] at hdf ⊢; exact ihB.2.2 hx hdf
-      | ctor _ _ => rw [PWpDfltAlts.eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
+      | dflt => rw [pwpDfltAlts_eq_2] at hdf ⊢; exact ihB.2.2 hx hdf
+      | ctor _ _ => rw [pwpDfltAlts_eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
 end
 
 private theorem pValEnv_bindAll_isSome_of_not_any (x : Nat) :
@@ -330,7 +330,7 @@ private theorem insertAtDeathPreRcAlts_cons_run (x : Nat) (ci : LcCtor) (relaxed
       let rb := (insertAtDeathPreRc x ci relaxed b).run n
       let r := (insertAtDeathPreRcAlts x ci relaxed rest).run rb.2
       ((pat, rb.1) :: r.1, r.2) := by
-  rw [insertAtDeathPreRcAlts.eq_2, passM_bind_run]
+  rw [insertAtDeathPreRcAlts_eq_2, passM_bind_run]
   unfold insertAtDeathPreRc; rw [passM_bind_run]
   rcases (insertAtDeathPreRcGo x ci relaxed b).run n with ⟨⟨b', alive⟩, n1⟩
   cases alive <;> rfl
@@ -345,7 +345,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         (ρ x).isSome = true → PWp ar Δ J ρ Q X c → PWp ar Δ J ρ Q X c'
   | .cases discr alts, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_1]
+    rw [insertAtDeathPreRcGo_eq_1]
     by_cases huse : codeUsesVar x (.cases discr alts) = true
     · simp only [huse, ↓reduceIte]
       by_cases hdx : (discr == x) = true
@@ -355,14 +355,14 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         have ih := insertAtDeathPreRcAlts_spec (ar := ar) (Δ := Δ) x ci relaxed alts n hxlt hmax.2
         refine ⟨ih.1, ?_, fun {J ρ Q X} hx hwp => ?_⟩
         · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-        · rw [PWp.eq_4] at hwp ⊢
+        · rw [pwp_eq_4] at hwp ⊢
           cases ht : (ρ discr).bind PVal.tag? <;> simp [ht] at hwp ⊢
           exact ih.2.2.1 _ hx (ih.2.2.2 hx) hwp
     · simp only [huse, Bool.false_eq_true, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
   | .jp j ps body k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_2]
+    rw [insertAtDeathPreRcGo_eq_2]
     by_cases hsh : ps.any (·.id == x) = true
     · simp only [hsh, ↓reduceIte, passM_bind_run, passM_pure_run]
       have ihK := insertAtDeathPreRcGo_spec (ar := ar) (Δ := Δ) x ci relaxed k n hxlt hmax.2.2.2
@@ -370,7 +370,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
       · simp only [codeMaxId, Nat.max_lt]
         exact ⟨Nat.lt_of_lt_of_le hmax.1 ihK.1, Nat.lt_of_lt_of_le hmax.2.1 ihK.1,
           Nat.lt_of_lt_of_le hmax.2.2.1 ihK.1, ihK.2.1⟩
-      · rw [PWp.eq_2] at hwp ⊢; intro Jj hcl; exact ihK.2.2 hx (hwp Jj hcl)
+      · rw [pwp_eq_2] at hwp ⊢; intro Jj hcl; exact ihK.2.2 hx (hwp Jj hcl)
     · have hshF := Bool.eq_false_iff.mpr hsh
       simp only [hshF, Bool.false_eq_true, ↓reduceIte, passM_bind_run, passM_pure_run]
       have ihK := insertAtDeathPreRcGo_spec (ar := ar) (Δ := Δ) x ci relaxed k n hxlt hmax.2.2.2
@@ -382,13 +382,13 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         exact ⟨Nat.lt_of_lt_of_le hmax.1 (Nat.le_trans ihK.1 ihB.1),
           Nat.lt_of_lt_of_le hmax.2.1 (Nat.le_trans ihK.1 ihB.1),
           ihB.2.1, Nat.lt_of_lt_of_le ihK.2.1 ihB.1⟩
-      · rw [PWp.eq_2] at hwp ⊢
+      · rw [pwp_eq_2] at hwp ⊢
         intro Jj hcl
         exact ihK.2.2 hx (hwp Jj fun as hlen hb =>
           hcl as hlen (ihB.2.2 (pValEnv_bindAll_isSome_of_not_any x ps as ρ hshF hx) hb))
   | .let_ z ty v k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_3]
+    rw [insertAtDeathPreRcGo_eq_3]
     by_cases hct : valIsCtorUsing x v = true
     · simp only [hct, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
@@ -407,7 +407,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
           refine ⟨ihK.1, ?_, fun hx hwp => ?_⟩
           · simp only [codeMaxId, Nat.max_lt]
             exact ⟨Nat.lt_of_lt_of_le hmax.1 ihK.1, Nat.lt_of_lt_of_le hmax.2.1 ihK.1, ihK.2.1⟩
-          · rw [PWp.eq_1] at hwp ⊢
+          · rw [pwp_eq_1] at hwp ⊢
             exact PVal.wp_conseq (PEnv.le_refl Δ)
               (fun r hk => ihK.2.2 (by simp [PValEnv.set, hzne, hx]) hk) (fun _ he => he) hwp
         by_cases hfnd : rk.1.2 = true
@@ -428,14 +428,14 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
               · simp only [codeMaxId, Nat.max_lt]
                 exact ⟨Nat.lt_of_lt_of_le hmax.1 (Nat.le_trans ihK.1 htry.1),
                   Nat.lt_of_lt_of_le hmax.2.1 (Nat.le_trans ihK.1 htry.1), htry.2.1⟩
-              · rw [PWp.eq_1] at hwp ⊢
+              · rw [pwp_eq_1] at hwp ⊢
                 refine PVal.wp_conseq (PEnv.le_refl Δ) (fun r hk => ?_) (fun _ he => he) hwp
                 have hx' : ((ρ.set z r) x).isSome = true := by simp [PValEnv.set, hzne, hx]
                 exact htry.2.2 hx' (ihK.2.2 hx' hk)
             · simp only [hvu, Bool.false_eq_true, ↓reduceIte, passM_pure_run]; exact hbase
   | .uset z i y k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_4]
+    rw [insertAtDeathPreRcGo_eq_4]
     by_cases hzx : (z == x) = true
     · simp only [hzx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
@@ -450,7 +450,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         refine ⟨ihK.1, ?_, fun {J ρ Q X} hx hwp => ?_⟩
         · simp only [codeMaxId, Nat.max_lt]
           exact ⟨Nat.lt_of_lt_of_le hmax.1 ihK.1, Nat.lt_of_lt_of_le hmax.2.1 ihK.1, ihK.2.1⟩
-        · rw [PWp.eq_8] at hwp ⊢
+        · rw [pwp_eq_8] at hwp ⊢
           cases hz0 : ρ z <;> cases hy0 : ρ y <;> simp [hz0, hy0] at hwp ⊢
           rename_i xv yv
           cases hs : xv.setUsize i yv <;> simp [hs] at hwp ⊢
@@ -470,7 +470,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
           · simp only [codeMaxId, Nat.max_lt]
             exact ⟨Nat.lt_of_lt_of_le hmax.1 (Nat.le_trans ihK.1 htry.1),
               Nat.lt_of_lt_of_le hmax.2.1 (Nat.le_trans ihK.1 htry.1), htry.2.1⟩
-          · rw [PWp.eq_8] at hwp ⊢
+          · rw [pwp_eq_8] at hwp ⊢
             cases hz0 : ρ z <;> cases hy0 : ρ y <;> simp [hz0, hy0] at hwp ⊢
             rename_i xv yv
             cases hs : xv.setUsize i yv with
@@ -482,7 +482,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         · simp only [hyx, Bool.false_eq_true, ↓reduceIte, passM_pure_run]; exact hbase
   | .sset z m off y ty k, n, hxlt, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertAtDeathPreRcGo.eq_5]
+    rw [insertAtDeathPreRcGo_eq_5]
     by_cases hzx : (z == x) = true
     · simp only [hzx, ↓reduceIte, passM_pure_run]
       exact ⟨Nat.le_refl n, by simp only [codeMaxId, Nat.max_lt]; exact hmax, fun _ h => h⟩
@@ -497,7 +497,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
         refine ⟨ihK.1, ?_, fun {J ρ Q X} hx hwp => ?_⟩
         · simp only [codeMaxId, Nat.max_lt]
           exact ⟨Nat.lt_of_lt_of_le hmax.1 ihK.1, Nat.lt_of_lt_of_le hmax.2.1 ihK.1, ihK.2.1⟩
-        · rw [PWp.eq_9] at hwp ⊢
+        · rw [pwp_eq_9] at hwp ⊢
           cases hz0 : ρ z <;> cases hy0 : ρ y <;> simp [hz0, hy0] at hwp ⊢
           rename_i xv yv
           cases hs : xv.setScalar m off ty yv <;> simp [hs] at hwp ⊢
@@ -517,7 +517,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
           · simp only [codeMaxId, Nat.max_lt]
             exact ⟨Nat.lt_of_lt_of_le hmax.1 (Nat.le_trans ihK.1 htry.1),
               Nat.lt_of_lt_of_le hmax.2.1 (Nat.le_trans ihK.1 htry.1), htry.2.1⟩
-          · rw [PWp.eq_9] at hwp ⊢
+          · rw [pwp_eq_9] at hwp ⊢
             cases hz0 : ρ z <;> cases hy0 : ρ y <;> simp [hz0, hy0] at hwp ⊢
             rename_i xv yv
             cases hs : xv.setScalar m off ty yv with
@@ -530,7 +530,7 @@ private theorem insertAtDeathPreRcGo_spec {ar : PArity} {Δ : PEnv} (x : Nat) (c
   | .jmp _ _, n, _, hmax | .ret _, n, _, hmax | .unreach, n, _, hmax
   | .oset _ _ _ _, n, _, hmax | .setTag _ _ _, n, _, hmax
   | .inc _ _ _ _, n, _, hmax | .dec _ _ _ _, n, _, hmax | .del _ _, n, _, hmax => by
-    simp only [insertAtDeathPreRcGo, passM_pure_run]
+    dsimp only [insertAtDeathPreRcGo]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, fun _ h => h⟩
 
 private theorem insertAtDeathPreRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : LcCtor)
@@ -544,10 +544,10 @@ private theorem insertAtDeathPreRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) 
       (∀ {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost},
         (ρ x).isSome = true → PWpDfltAlts ar Δ J ρ Q X alts → PWpDfltAlts ar Δ J ρ Q X alts')
   | [], n, _, _ => by
-    rw [insertAtDeathPreRcAlts.eq_1, passM_pure_run]
+    rw [insertAtDeathPreRcAlts_eq_1, passM_pure_run]
     refine ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, fun _ => ?_, fun _ hdf => ?_⟩
-    · intro _ _ _ _ _ _ _ hd h; rw [PWpCtorAlts.eq_1] at h ⊢; exact hd h
-    · rw [PWpDfltAlts.eq_1] at hdf; exact False.elim hdf
+    · intro _ _ _ _ _ _ _ hd h; rw [pwpCtorAlts_eq_1] at h ⊢; exact hd h
+    · rw [pwpDfltAlts_eq_1] at hdf; exact False.elim hdf
   | (pat, b) :: rest, n, hxlt, hmax => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     rw [insertAtDeathPreRcAlts_cons_run]
@@ -576,15 +576,15 @@ private theorem insertAtDeathPreRcAlts_spec {ar : PArity} {Δ : PEnv} (x : Nat) 
     · intro tag J ρ Q X d₁ d₂ hx hd hct
       cases pat with
       | ctor ci' _ =>
-        rw [PWpCtorAlts.eq_2] at hct ⊢
+        rw [pwpCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci' = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ihB.2.2 hx hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
-      | dflt => rw [PWpCtorAlts.eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
+      | dflt => rw [pwpCtorAlts_eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
     · intro J ρ Q X hx hdf
       cases pat with
-      | dflt => rw [PWpDfltAlts.eq_2] at hdf ⊢; exact ihB.2.2 hx hdf
-      | ctor _ _ => rw [PWpDfltAlts.eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
+      | dflt => rw [pwpDfltAlts_eq_2] at hdf ⊢; exact ihB.2.2 hx hdf
+      | ctor _ _ => rw [pwpDfltAlts_eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
 end
 
 private theorem insertAtDeathPreRc_spec {ar : PArity} {Δ : PEnv} (x : Nat) (ci : LcCtor)
@@ -631,7 +631,7 @@ private theorem insertResetReuseAltsM_cons_run (ctors : List LcCtor) (rcMode rel
       let r2 := (altDeathStepM ctors rcMode relaxed skip x pat r1.1).run r1.2
       let r := (insertResetReuseAltsM ctors rcMode relaxed already skip x rest).run r2.2
       ((pat, r2.1) :: r.1, r.2) := by
-  rw [insertResetReuseAltsM.eq_2, passM_bind_run]; dsimp only [altDeathStepM]
+  rw [insertResetReuseAltsM_eq_2, passM_bind_run]; dsimp only [altDeathStepM]
   cases skip
   · simp only [Bool.false_eq_true, ↓reduceIte]
     cases pat with
@@ -652,14 +652,14 @@ private theorem insertResetReusePassM_spec {ar : PArity} {Δ : PEnv}
         PWp ar Δ J ρ Q X c → PWp ar Δ J ρ Q X c'
   | .cases x alts, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_1, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_1, passM_bind_run, passM_pure_run]
     let skip := already.contains x
     let already' := if skip then already else x :: already
     have ih := insertResetReuseAltsM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       already' skip x alts n hmax.1 hmax.2
     refine ⟨ih.1, ?_, fun {J ρ Q X} hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_4] at hwp ⊢
+    · rw [pwp_eq_4] at hwp ⊢
       cases ht : (ρ x).bind PVal.tag? with
       | none => simp [ht] at hwp
       | some tag =>
@@ -669,7 +669,7 @@ private theorem insertResetReusePassM_spec {ar : PArity} {Δ : PEnv}
         exact ih.2.2.1 tag hx (ih.2.2.2 hx) hwp
   | .jp j ps body k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     let alreadyB := ps.foldl (fun acc p => if p.borrow then p.id :: acc else acc) already
     have ihB := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       body alreadyB n hmax.2.2.1
@@ -681,90 +681,90 @@ private theorem insertResetReusePassM_spec {ar : PArity} {Δ : PEnv}
       exact ⟨Nat.lt_of_lt_of_le hmax.1 (Nat.le_trans ihB.1 ihK.1),
         Nat.lt_of_lt_of_le hmax.2.1 (Nat.le_trans ihB.1 ihK.1),
         Nat.lt_of_lt_of_le ihB.2.1 ihK.1, ihK.2.1⟩
-    · rw [PWp.eq_2] at hwp ⊢
+    · rw [pwp_eq_2] at hwp ⊢
       intro Jj hcl
       exact ihK.2.2 (hwp Jj fun as hlen hb => hcl as hlen (ihB.2.2 hb))
   | .let_ z ty v k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_3, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_3, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       k already n hmax.2.2
     refine ⟨ih.1, ?_, fun hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]
       exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_1] at hwp ⊢
+    · rw [pwp_eq_1] at hwp ⊢
       exact PVal.wp_conseq (PEnv.le_refl Δ) (fun _ hk => ih.2.2 hk) (fun _ he => he) hwp
   | .oset y i a k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_4, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_4, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       k already n hmax.2.2
     refine ⟨ih.1, ?_, fun {J ρ Q X} hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]
       exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_7] at hwp ⊢
+    · rw [pwp_eq_7] at hwp ⊢
       cases h1 : ρ y <;> cases h2 : ρ.evalArg a <;> simp [h1, h2] at hwp ⊢
       rename_i xv yv
       cases hs : xv.setObj i yv <;> simp [hs] at hwp ⊢; exact ih.2.2 hwp
   | .uset y i z k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_5, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_5, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       k already n hmax.2.2
     refine ⟨ih.1, ?_, fun {J ρ Q X} hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]
       exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_8] at hwp ⊢
+    · rw [pwp_eq_8] at hwp ⊢
       cases h1 : ρ y <;> cases h2 : ρ z <;> simp [h1, h2] at hwp ⊢
       rename_i xv zv
       cases hs : xv.setUsize i zv <;> simp [hs] at hwp ⊢; exact ih.2.2 hwp
   | .sset y m off z ty k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_6, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_6, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       k already n hmax.2.2
     refine ⟨ih.1, ?_, fun {J ρ Q X} hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]
       exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, Nat.lt_of_lt_of_le hmax.2.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_9] at hwp ⊢
+    · rw [pwp_eq_9] at hwp ⊢
       cases h1 : ρ y <;> cases h2 : ρ z <;> simp [h1, h2] at hwp ⊢
       rename_i xv zv
       cases hs : xv.setScalar m off ty zv <;> simp [hs] at hwp ⊢; exact ih.2.2 hwp
   | .setTag y cidx k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_7, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_7, passM_bind_run, passM_pure_run]
     have ih := insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed
       k already n hmax.2
     refine ⟨ih.1, ?_, fun {J ρ Q X} hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_10] at hwp ⊢
+    · rw [pwp_eq_10] at hwp ⊢
       cases hs : (ρ y).bind (·.setTag cidx) <;> simp [hs] at hwp ⊢; exact ih.2.2 hwp
   | .inc _ _ _ k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_8, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_8, passM_bind_run, passM_pure_run]
     have ih :=
       insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed k already n hmax.2
     refine ⟨ih.1, ?_, fun hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_11] at hwp ⊢; exact ih.2.2 hwp
+    · rw [pwp_eq_11] at hwp ⊢; exact ih.2.2 hwp
   | .dec _ _ _ k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_9, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_9, passM_bind_run, passM_pure_run]
     have ih :=
       insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed k already n hmax.2
     refine ⟨ih.1, ?_, fun hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_12] at hwp ⊢; exact ih.2.2 hwp
+    · rw [pwp_eq_12] at hwp ⊢; exact ih.2.2 hwp
   | .del _ k, already, n, hmax => by
     simp only [codeMaxId, Nat.max_lt] at hmax
-    rw [insertResetReusePassM.eq_10, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_10, passM_bind_run, passM_pure_run]
     have ih :=
       insertResetReusePassM_spec (ar := ar) (Δ := Δ) ctors rcMode relaxed k already n hmax.2
     refine ⟨ih.1, ?_, fun hwp => ?_⟩
     · simp only [codeMaxId, Nat.max_lt]; exact ⟨Nat.lt_of_lt_of_le hmax.1 ih.1, ih.2.1⟩
-    · rw [PWp.eq_13] at hwp ⊢; exact ih.2.2 hwp
+    · rw [pwp_eq_13] at hwp ⊢; exact ih.2.2 hwp
   | .jmp _ _, _, n, hmax | .ret _, _, n, hmax | .unreach, _, n, hmax => by
-    simp only [insertResetReusePassM, passM_pure_run]
+    dsimp only [insertResetReusePassM]; rw [passM_pure_run]
     exact ⟨Nat.le_refl n, hmax, fun h => h⟩
 
 private theorem insertResetReuseAltsM_spec {ar : PArity} {Δ : PEnv}
@@ -778,10 +778,10 @@ private theorem insertResetReuseAltsM_spec {ar : PArity} {Δ : PEnv}
       (∀ {J : PJEnv} {ρ : PValEnv} {Q : PPost} {X : PXPost},
         (ρ x).isSome = true → PWpDfltAlts ar Δ J ρ Q X alts → PWpDfltAlts ar Δ J ρ Q X alts')
   | [], n, _, _ => by
-    rw [insertResetReuseAltsM.eq_1, passM_pure_run]
+    rw [insertResetReuseAltsM_eq_1, passM_pure_run]
     refine ⟨Nat.le_refl n, by simp only [altsMaxId]; omega, fun _ => ?_, fun _ hdf => ?_⟩
-    · intro _ _ _ _ _ _ _ hd h; rw [PWpCtorAlts.eq_1] at h ⊢; exact hd h
-    · rw [PWpDfltAlts.eq_1] at hdf; exact False.elim hdf
+    · intro _ _ _ _ _ _ _ hd h; rw [pwpCtorAlts_eq_1] at h ⊢; exact hd h
+    · rw [pwpDfltAlts_eq_1] at hdf; exact False.elim hdf
   | (pat, b) :: rest, n, hxlt, hmax => by
     simp only [altsMaxId, Nat.max_lt] at hmax
     rw [insertResetReuseAltsM_cons_run]
@@ -823,15 +823,15 @@ private theorem insertResetReuseAltsM_spec {ar : PArity} {Δ : PEnv}
     · intro tag J ρ Q X d₁ d₂ hx hd hct
       cases pat with
       | ctor ci' _ =>
-        rw [PWpCtorAlts.eq_2] at hct ⊢
+        rw [pwpCtorAlts_eq_2] at hct ⊢
         by_cases hci : ci' = tag
         · rw [ite_eq_left hci] at hct ⊢; exact ih2.2.2 hx hct
         · rw [ite_eq_right hci] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
-      | dflt => rw [PWpCtorAlts.eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
+      | dflt => rw [pwpCtorAlts_eq_3] at hct ⊢; exact ihR.2.2.1 tag hx hd hct
     · intro J ρ Q X hx hdf
       cases pat with
-      | dflt => rw [PWpDfltAlts.eq_2] at hdf ⊢; exact ih2.2.2 hx hdf
-      | ctor _ _ => rw [PWpDfltAlts.eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
+      | dflt => rw [pwpDfltAlts_eq_2] at hdf ⊢; exact ih2.2.2 hx hdf
+      | ctor _ _ => rw [pwpDfltAlts_eq_3] at hdf ⊢; exact ihR.2.2.2 hx hdf
 end
 
 /-- `insertResetReuseWithAt` preserves Tier-P `PWp` and maintains `codeMaxId` below `nextId'`. -/
@@ -1039,7 +1039,7 @@ private theorem insertAtDeathRc_noIsShared (x : Nat) (ci : LcCtor) (relaxed : Bo
     ∀ (c : LcCode) (n : Nat), noIsSharedCode c = true →
       noIsSharedCode ((insertAtDeathRc x ci relaxed c).run n).1 = true
   | .dec y m chk k, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathRc.eq_1]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathRc_eq_1]
     cases y == x
     · simp only [Bool.false_eq_true, ↓reduceIte, passM_bind_run, passM_pure_run, noIsSharedCode,
         insertAtDeathRc_noIsShared x ci relaxed k n h]
@@ -1051,32 +1051,32 @@ private theorem insertAtDeathRc_noIsShared (x : Nat) (ci : LcCtor) (relaxed : Bo
             Bool.and_self, substReuse_noIsShared true n ci relaxed k h]
         · simp only [hch, Bool.false_eq_true, ↓reduceIte, passM_pure_run, noIsSharedCode, h]
   | .let_ z ty v k, n, h => by
-    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathRc.eq_2]
+    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathRc_eq_2]
     cases z == x || valIsCtorUsing x v || valIsOwnedUse x v <;>
       simp only [↓reduceIte, Bool.false_eq_true, passM_bind_run, passM_pure_run, noIsSharedCode,
         Bool.and_self, h.1, h.2, insertAtDeathRc_noIsShared x ci relaxed k n h.2]
   | .inc y m chk k, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathRc.eq_3]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathRc_eq_3]
     cases y == x <;>
       simp only [↓reduceIte, Bool.false_eq_true, passM_bind_run, passM_pure_run, noIsSharedCode,
         h, insertAtDeathRc_noIsShared x ci relaxed k n h]
   | .cases discr alts, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathRc.eq_4]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathRc_eq_4]
     cases codeUsesVar x (.cases discr alts) <;> cases discr == x <;>
       simp only [↓reduceIte, Bool.false_eq_true, passM_bind_run, passM_pure_run, noIsSharedCode,
         h, insertAtDeathRcAlts_noIsShared x ci relaxed alts n h]
   | .jp _ _ _ _, _, h | .jmp _ _, _, h | .ret _, _, h | .unreach, _, h
   | .oset _ _ _ _, _, h | .uset _ _ _ _, _, h | .sset _ _ _ _ _ _, _, h
   | .setTag _ _ _, _, h | .del _ _, _, h => by
-    simp only [insertAtDeathRc, passM_pure_run]; exact h
+    dsimp only [insertAtDeathRc]; rw [passM_pure_run]; exact h
 
 private theorem insertAtDeathRcAlts_noIsShared (x : Nat) (ci : LcCtor) (relaxed : Bool) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat), noIsSharedAlts alts = true →
       noIsSharedAlts ((insertAtDeathRcAlts x ci relaxed alts).run n).1 = true
-  | [], _, _ => by rw [insertAtDeathRcAlts.eq_1, passM_pure_run]; rfl
+  | [], _, _ => by rw [insertAtDeathRcAlts_eq_1, passM_pure_run]; rfl
   | (_, b) :: rest, n, h => by
     simp only [noIsSharedAlts, Bool.and_eq_true] at h
-    rw [insertAtDeathRcAlts.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertAtDeathRcAlts_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     simp only [noIsSharedAlts, Bool.and_self, insertAtDeathRc_noIsShared x ci relaxed b n h.1,
       insertAtDeathRcAlts_noIsShared x ci relaxed rest _ h.2]
 end
@@ -1086,12 +1086,12 @@ private theorem insertAtDeathPreRcGo_noIsShared (x : Nat) (ci : LcCtor) (relaxed
     ∀ (c : LcCode) (n : Nat), noIsSharedCode c = true →
       noIsSharedCode ((insertAtDeathPreRcGo x ci relaxed c).run n).1.1 = true
   | .cases discr alts, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo.eq_1]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo_eq_1]
     cases codeUsesVar x (.cases discr alts) <;> cases discr == x <;>
       simp only [↓reduceIte, Bool.false_eq_true, passM_bind_run, passM_pure_run, noIsSharedCode,
         h, insertAtDeathPreRcAlts_noIsShared x ci relaxed alts n h]
   | .jp _ ps body k, n, h => by
-    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathPreRcGo.eq_2]
+    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathPreRcGo_eq_2]
     have ihK := insertAtDeathPreRcGo_noIsShared x ci relaxed k n h.2
     rcases hgoK : (insertAtDeathPreRcGo x ci relaxed k).run n with ⟨⟨k', fk⟩, n1⟩
     rw [hgoK] at ihK; dsimp only at ihK
@@ -1104,7 +1104,7 @@ private theorem insertAtDeathPreRcGo_noIsShared (x : Nat) (ci : LcCtor) (relaxed
     · simp only [↓reduceIte, passM_bind_run, hgoK, passM_pure_run, noIsSharedCode, Bool.and_self,
         h.1, ihK]
   | .let_ z ty v k, n, h => by
-    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathPreRcGo.eq_3]
+    simp only [noIsSharedCode, Bool.and_eq_true] at h; rw [insertAtDeathPreRcGo_eq_3]
     cases valIsCtorUsing x v
     · simp only [Bool.false_eq_true, ↓reduceIte]
       cases z == x
@@ -1118,7 +1118,7 @@ private theorem insertAtDeathPreRcGo_noIsShared (x : Nat) (ci : LcCtor) (relaxed
       · simp only [↓reduceIte, passM_pure_run, noIsSharedCode, Bool.and_self, h.1, h.2]
     · simp only [↓reduceIte, passM_pure_run, noIsSharedCode, Bool.and_self, h.1, h.2]
   | .uset z i y k, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo.eq_4]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo_eq_4]
     cases z == x
     · simp only [Bool.false_eq_true, ↓reduceIte, passM_bind_run]
       have ihK := insertAtDeathPreRcGo_noIsShared x ci relaxed k n h
@@ -1129,7 +1129,7 @@ private theorem insertAtDeathPreRcGo_noIsShared (x : Nat) (ci : LcCtor) (relaxed
           ihK, tryInsertPreRc_noIsShared _ _ _ _ _ ihK]
     · simp only [↓reduceIte, passM_pure_run, noIsSharedCode, h]
   | .sset z m off y ty k, n, h => by
-    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo.eq_5]
+    simp only [noIsSharedCode] at h; rw [insertAtDeathPreRcGo_eq_5]
     cases z == x
     · simp only [Bool.false_eq_true, ↓reduceIte, passM_bind_run]
       have ihK := insertAtDeathPreRcGo_noIsShared x ci relaxed k n h
@@ -1142,12 +1142,12 @@ private theorem insertAtDeathPreRcGo_noIsShared (x : Nat) (ci : LcCtor) (relaxed
   | .jmp _ _, _, h | .ret _, _, h | .unreach, _, h
   | .oset _ _ _ _, _, h | .setTag _ _ _, _, h
   | .inc _ _ _ _, _, h | .dec _ _ _ _, _, h | .del _ _, _, h => by
-    simp only [insertAtDeathPreRcGo, passM_pure_run]; exact h
+    dsimp only [insertAtDeathPreRcGo]; rw [passM_pure_run]; exact h
 
 private theorem insertAtDeathPreRcAlts_noIsShared (x : Nat) (ci : LcCtor) (relaxed : Bool) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat), noIsSharedAlts alts = true →
       noIsSharedAlts ((insertAtDeathPreRcAlts x ci relaxed alts).run n).1 = true
-  | [], _, _ => by rw [insertAtDeathPreRcAlts.eq_1, passM_pure_run]; rfl
+  | [], _, _ => by rw [insertAtDeathPreRcAlts_eq_1, passM_pure_run]; rfl
   | (pat, b) :: rest, n, h => by
     simp only [noIsSharedAlts, Bool.and_eq_true] at h
     rw [insertAtDeathPreRcAlts_cons_run]
@@ -1181,34 +1181,35 @@ private theorem insertResetReusePassM_noIsShared
       noIsSharedCode ((insertResetReusePassM ctors rcMode relaxed already c).run n).1 = true
   | .cases x alts, already, n, h => by
     simp only [noIsSharedCode] at h
-    rw [insertResetReusePassM.eq_1, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_1, passM_bind_run, passM_pure_run]
     exact insertResetReuseAltsM_noIsShared ctors rcMode relaxed _ _ x alts n h
   | .jp _ _ body k, already, n, h => by
     simp only [noIsSharedCode, Bool.and_eq_true] at h
-    rw [insertResetReusePassM.eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_2, passM_bind_run, passM_bind_run, passM_pure_run]
     exact Bool.and_eq_true _ _ |>.mpr
       ⟨insertResetReusePassM_noIsShared ctors rcMode relaxed body _ n h.1,
         insertResetReusePassM_noIsShared ctors rcMode relaxed k _ _ h.2⟩
   | .let_ _ _ _ k, already, n, h => by
     simp only [noIsSharedCode, Bool.and_eq_true] at h
-    rw [insertResetReusePassM.eq_3, passM_bind_run, passM_pure_run]
+    rw [insertResetReusePassM_eq_3, passM_bind_run, passM_pure_run]
     exact Bool.and_eq_true _ _ |>.mpr
       ⟨h.1, insertResetReusePassM_noIsShared ctors rcMode relaxed k already n h.2⟩
   | .oset _ _ _ k, already, n, h | .uset _ _ _ k, already, n, h
   | .sset _ _ _ _ _ k, already, n, h | .setTag _ _ k, already, n, h
   | .inc _ _ _ k, already, n, h | .dec _ _ _ k, already, n, h
   | .del _ k, already, n, h => by
-    simp only [insertResetReusePassM, passM_bind_run, passM_pure_run, noIsSharedCode] at h ⊢
+    dsimp only [insertResetReusePassM, noIsSharedCode] at h ⊢
+    simp only [passM_bind_run, passM_pure_run]
     exact insertResetReusePassM_noIsShared ctors rcMode relaxed k already n h
   | .jmp _ _, _, _, h | .ret _, _, _, h | .unreach, _, _, h => by
-    simp only [insertResetReusePassM, passM_pure_run]; exact h
+    dsimp only [insertResetReusePassM]; rw [passM_pure_run]; exact h
 
 private theorem insertResetReuseAltsM_noIsShared
     (ctors : List LcCtor) (rcMode relaxed : Bool) (already : List Nat) (skip : Bool) (x : Nat) :
     ∀ (alts : List (LcPat × LcCode)) (n : Nat), noIsSharedAlts alts = true →
       noIsSharedAlts ((insertResetReuseAltsM ctors rcMode relaxed already skip x alts).run n).1 =
         true
-  | [], _, _ => by rw [insertResetReuseAltsM.eq_1, passM_pure_run]; rfl
+  | [], _, _ => by rw [insertResetReuseAltsM_eq_1, passM_pure_run]; rfl
   | (pat, b) :: rest, n, h => by
     simp only [noIsSharedAlts, Bool.and_eq_true] at h
     rw [insertResetReuseAltsM_cons_run]; dsimp only

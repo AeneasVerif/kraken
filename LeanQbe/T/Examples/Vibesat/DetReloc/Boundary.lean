@@ -683,11 +683,11 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
       Nat.mod_eq_zero_of_dvd (Nat.dvd_trans (by decide : 8 ∣ 64) (Nat.dvd_of_mod_eq_zero h))
     have hr1 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₁) (workPtr := workPtr₁)
       (cnfLen := cnfBytes.length) (wlen := wInit₁.length) (m := m₁) hv haux hsub hacyc hext
-      hexits hwf hnm hmem hty hfEntry hnd
+      hexits hwf hnm hmem hty hfEntry hnd hops_g
       (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₁.workAlign64, h⟩)
     have hr2 := vibesat_solve_bytes_early_eq (cnfPtr := inPtr₂) (workPtr := workPtr₂)
       (cnfLen := cnfBytes.length) (wlen := wInit₂.length) (m := m₂) hv haux hsub hacyc hext
-      hexits hwf hnm hmem hty hfEntry hnd
+      hexits hwf hnm hmem hty hfEntry hnd hops_g
       (hearly.elim .inl fun h => .inr ⟨hm8 _ hbuf₂.workAlign64, hw_len ▸ h⟩)
     have hdj1 := bytes_At_inter_empty hbuf₁.in_fit hbuf₁.work_fit hdj₁
     have hdj2 := bytes_At_inter_empty hbuf₂.in_fit hbuf₂.work_fit hdj₂
@@ -741,7 +741,7 @@ public theorem vibesat_solve_bytes_reloc {wm : WModule} {topoMod : Module} {wf :
       simp only [Nat.lt_irrefl, decide_false, Bool.false_eq_true, ↓reduceIte, List.drop_length,
         List.append_nil] at hinv
       exact (vibesat_wasm_run_of_inv hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-        hbuf ⟨hw3, fun h => Bool.noConfusion h⟩ (carve := false) (fuel := fuel) hinv).1
+        hops_g hbuf ⟨hw3, fun h => Bool.noConfusion h⟩ (carve := false) (fuel := fuel) hinv).1
     by_cases hlt1m : wInit₁.length < 1048576
     · obtain ⟨_, hrun1⟩ := mk_inv_false inPtr₁ workPtr₁ hbuf₁ hdj₁ hw_ge
       obtain ⟨_, hrun2⟩ := mk_inv_false inPtr₂ workPtr₂ hbuf₂ hdj₂ (hw_len ▸ hw_ge)

@@ -385,7 +385,7 @@ private theorem canon_wp_aux {Γ : Env} {rs : List Ty}
       have hstep := OpRel.canonLet_wp hG b hargs hw
       dsimp only [canon, wp]
       exact Op.wp_mono (fun ys ⟨hk2, hG'⟩ => ih _ ys hD (b + ts.length) hG' m hk2) hstep
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ | callInd _ _ _ _ =>
     intro _ _ _ _ _ _ hw
     exact False.elim hw
   | load t ha _ ih =>
@@ -785,6 +785,9 @@ theorem canon_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   | roAddr sym _ ih =>
     intro G' hG b
     exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
+  | fnAddr sym _ ih =>
+    intro G' hG b
+    exact .fnAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
   | load t ha _ ih =>
     intro G' hG b
     exact .load t (ha.cnout hG) fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1)
@@ -798,6 +801,10 @@ theorem canon_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : 
   | callTable tbl hidx hargs _ ih =>
     intro G' hG b
     exact .callTable tbl (hidx.cnout hG) (TRel.cnout hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshCanonVals xs₁ xs₂ b) (b + _)
+  | callInd hfn hargs _ ih =>
+    intro G' hG b
+    exact .callInd (hfn.cnout hG) (TRel.cnout hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshCanonVals xs₁ xs₂ b) (b + _)
   | stackalloc size align _ _ ihb ihk =>
     intro G' hG b

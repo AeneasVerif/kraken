@@ -242,6 +242,8 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
             (b + ts.length) F
   | roAddr sym _ ih =>
     intro G' hG b F; exact .roAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
+  | fnAddr sym _ ih =>
+    intro G' hG b F; exact .fnAddr sym fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
   | load t ha _ ih =>
     intro G' hG b F
     exact .load t (argRel_pRel hG ha).1 fun v₁ v₂ => ih _ _ (hG.freshOne v₁ v₂ b) (b + 1) F
@@ -254,6 +256,10 @@ public theorem pathCondOpt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty →
   | callTable tbl hidx hargs _ ih =>
     intro G' hG b F
     exact .callTable tbl (argRel_pRel hG hidx).1 (trel_pOut_rel hG hargs) fun xs₁ xs₂ =>
+      ih _ _ (hG.freshPVals xs₁ xs₂ b) (b + _) F
+  | callInd hfn hargs _ ih =>
+    intro G' hG b F
+    exact .callInd (argRel_pRel hG hfn).1 (trel_pOut_rel hG hargs) fun xs₁ xs₂ =>
       ih _ _ (hG.freshPVals xs₁ xs₂ b) (b + _) F
   | stackalloc size align _ _ ihb ihk =>
     intro G' hG b F
@@ -305,11 +311,12 @@ public theorem pathCondOpt_callsOk {allowed : List SigEntry} {exits : List Sym} 
     cases pcStepAux op₁.code op₁.args F b with
     | elim res => exact ih res (Tup.units ts) b F hc
     | emit op' wrap => exact ih (wrap (Tup.units ts)) (Tup.units ts) (b + ts.length) F hc
-  | roAddr _ _ ih => intro b F hc; exact ih _ () (b + 1) F hc
+  | roAddr _ _ ih | fnAddr _ _ ih => intro b F hc; exact ih _ () (b + 1) F hc
   | load _ _ _ ih => intro b F hc; exact ih _ () (b + 1) F hc
   | store _ _ _ ih => intro b F hc; exact ih b F hc
   | call _ _ _ ih => intro b F hc; exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
   | callTable _ _ _ _ ih => intro b F hc; exact ⟨hc.1, ih _ (Tup.units _) (b + _) F hc.2⟩
+  | callInd _ _ _ ih => intro b F hc; exact ih _ (Tup.units _) (b + _) F hc
   | stackalloc _ _ _ _ ihb ihk =>
     intro b F ⟨hb, hk⟩
     exact ⟨ihb _ () () () (b + 1) F hb, ihk _ (Tup.units _) (b + _) F hk⟩
@@ -967,11 +974,11 @@ public theorem validateInline_sim {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
         · rw [he₁, he₂]
           exact validateInline_sim (b + 1) pk (hk o₁ o₂)
             (CtxPred.append (P := fun _ => ArgShapeEq) (ArgShapeEq.mem_zip ho) hG) hD
-      | roAddr _ hk | load _ _ hk =>
+      | roAddr _ hk | fnAddr _ hk | load _ _ hk =>
         exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
           (CtxPred.cons (P := fun _ => ArgShapeEq) rfl hG) hD)
       | store _ _ hk => exact congrArg (Option.map (· + 1)) (validateInline_sim b pk hk hG hD)
-      | call _ _ hk | callTable _ _ _ hk =>
+      | call _ _ hk | callTable _ _ _ hk | callInd _ _ hk =>
         exact congrArg (Option.map (· + 1)) (validateInline_sim b pk (hk _ _)
           (CtxPred.append (P := fun _ => ArgShapeEq) mem_zip_noneArgTup_shape hG) hD)
       | _ => rfl
@@ -1063,6 +1070,14 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
         ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
           (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
     | _ => exact .hlt
+  | fnAddr sym _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
+          (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro p G' D' hG hD
     cases p with
@@ -1101,6 +1116,18 @@ private theorem rewriteCTInline_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
       dsimp only [rewriteCTInline]; rw [hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
+        ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
+          (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
+  | callInd hfn hargs _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      obtain ⟨f₁, f₂, hf₁, hf₂, hf⟩ := (OptArgRel.flattenArg hG hfn).toRealArg?
+      obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
+      dsimp only [rewriteCTInline]; rw [hf₁, hf₂, hr₁, hr₂]
+      exact .callInd hf hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
@@ -1582,6 +1609,14 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
         ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
           (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
     | _ => exact .hlt
+  | fnAddr sym _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      exact .fnAddr sym fun v₁ v₂ =>
+        ih (.var (some v₁)) (.var (some v₂)) pk (ctx_optArgRel_cons_var hG v₁ v₂)
+          (hD.weaken (fun _ h => List.mem_cons_of_mem _ h) (fun _ h => h))
+    | _ => exact .hlt
   | load t ha _ ih =>
     intro p G' D' hG hD
     cases p with
@@ -1620,6 +1655,18 @@ public theorem rewriteCTAux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
       dsimp only [rewriteCTAux]; rw [hi₁, hi₂, hr₁, hr₂]
       exact .callTable tbl hi hr fun xs₁ xs₂ =>
+        ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
+          (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
+          (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))
+    | _ => exact .hlt
+  | callInd hfn hargs _ ih =>
+    intro p G' D' hG hD
+    cases p with
+    | node1 pk =>
+      obtain ⟨f₁, f₂, hf₁, hf₂, hf⟩ := (OptArgRel.flattenArg hG hfn).toRealArg?
+      obtain ⟨r₁, r₂, hr₁, hr₂, hr⟩ := trel_toRealArgs?_rel (trel_flattenArgs_opt hG hargs)
+      dsimp only [rewriteCTAux]; rw [hf₁, hf₂, hr₁, hr₂]
+      exact .callInd hf hr fun xs₁ xs₂ =>
         ih (toOptArgTup xs₁) (toOptArgTup xs₂) pk
           (ctx_optArgRel_append (mem_zip_toOptArgTup xs₁ xs₂) hG)
           (hD.weaken (fun _ h => List.mem_append_right _ h) (fun _ h => h))

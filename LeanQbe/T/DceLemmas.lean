@@ -160,6 +160,9 @@ private theorem dceWith_wp_aux (dropLets dropLoads : Bool) {Γ : Env} {rs : List
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ hw
     exact False.elim hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | load t ha _ ih =>
     intro Q X hD hG Gk Dk b ek hwk hnd m hw
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -215,6 +218,9 @@ private theorem dceWith_wp_aux (dropLets dropLoads : Bool) {Γ : Env} {rs : List
     exact ih (someTup bs r) r hD (SomeEq.append_some hG r) (b + bs.length) (kk (Tup.levels bs b))
       (hkk (Tup.levels bs b) (someTup bs r))
       (NoneDead.append_some_addArgKeys argsk b r hnd') m' (hP r m' hp)
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ hw
+    exact False.elim hw
   | @stackalloc _ _ size align ts _ _ _ k₂ _ _ ihb ihk =>
     intro Q X hD hG Gk Dk b ek hwk hnd m ⟨hok, hw⟩
     rcases hwk.rhs_stackalloc with ⟨bodyk, kk, rfl, hbodyk, hkk⟩
@@ -362,6 +368,14 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     refine .roAddr sym fun v₁ v₂ => ?_
     exact ih (some v₁) (some v₂) (DceRel.cons_some hrel v₁ v₂) (b + 1) (kk b)
       (hkk b (some v₁)) (NoneDead.cons_some hnd b v₁)
+  | fnAddr sym _ ih =>
+    intro G' hrel Gk Dk b ek hwk hnd
+    rcases hwk.rhs_fnAddr with ⟨kk, rfl, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep]
+    refine .fnAddr sym fun v₁ v₂ => ?_
+    exact ih (some v₁) (some v₂) (DceRel.cons_some hrel v₁ v₂) (b + 1) (kk b)
+      (hkk b (some v₁)) (NoneDead.cons_some hnd b v₁)
   | load t ha _ ih =>
     intro G' hrel Gk Dk b ek hwk hnd
     rcases hwk.rhs_load with ⟨ak, kk, rfl, hak, hkk⟩
@@ -406,6 +420,19 @@ theorem dceWith_wf (dropLets dropLoads : Bool)
     have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey idxk _) hnd
     refine .callTable tbl
       (argSweep_rel_of_inSet hnd hrel hidxk hidx (Arg.InSet.addArgKey idxk _))
+      (TRel.argsSweep_of_inSet hnd' hrel hargsk hargs (ArgsInSet.addArgKeys argsk _))
+      fun xs₁ xs₂ => ?_
+    exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂)
+      (b + bs.length) (kk (Tup.levels bs b)) (hkk (Tup.levels bs b) (someTup bs xs₁))
+      (NoneDead.append_some_addArgKeys argsk b xs₁ hnd')
+  | @callInd _ _ _ bs _ _ _ _ _ _ hfn hargs _ ih =>
+    intro G' hrel Gk Dk b ek hwk hnd
+    rcases hwk.rhs_callInd with ⟨fnk, argsk, kk, rfl, hfnk, hargsk, hkk⟩
+    dsimp only [liveVarsWith] at hnd ⊢
+    dsimp only [dceSweep]
+    have hnd' : NoneDead (addArgKeys argsk _) Gk := NoneDead.sub (TrieSub.addArgKey fnk _) hnd
+    refine .callInd
+      (argSweep_rel_of_inSet hnd hrel hfnk hfn (Arg.InSet.addArgKey fnk _))
       (TRel.argsSweep_of_inSet hnd' hrel hargsk hargs (ArgsInSet.addArgKeys argsk _))
       fun xs₁ xs₂ => ?_
     exact ih (someTup bs xs₁) (someTup bs xs₂) (DceRel.append_some hrel xs₁ xs₂)

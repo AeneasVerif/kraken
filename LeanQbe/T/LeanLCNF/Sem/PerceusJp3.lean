@@ -483,7 +483,7 @@ private theorem jpBaseCtx_static_agree_aux {env : RcModEnv} {retTy : LcTy} {jps 
     (hwf : perceusCodeWf env retTy jps ctx sm (LcCode.jp j ps body k) = true) :
     StaticAgree (baseCtxLiveIds (optC.getD ctx)) ctx (optC.getD ctx) := by
   have hwf_orig := hwf
-  rw [perceusCodeWf.eq_3] at hwf; dsimp only at hwf
+  dsimp only [perceusCodeWf] at hwf
   let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
   have ha1 := Bool.and_eq_true _ _ |>.mp hwf
   have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
@@ -565,7 +565,7 @@ private theorem agreeCode_jp_body_init {env : RcModEnv} {retTy : LcTy} {jps : Li
     StaticAgree (liveIds.filter (fun id => !(ps.map (·.id) ++ mutated).contains id)) ctx0
       (baseCtx.bindParams ps) := by
   have hwf_orig := hwf
-  rw [perceusCodeWf.eq_3] at hwf; dsimp only at hwf
+  dsimp only [perceusCodeWf] at hwf
   have ha1 := Bool.and_eq_true _ _ |>.mp hwf
   have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
   have ha3 := Bool.and_eq_true _ _ |>.mp ha2.1
@@ -638,10 +638,9 @@ private theorem agreeCode_jp {j : Nat} {ps : List LcParam} {body k : LcCode}
   intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
     jc hjc hj
   have hwf_orig := hwf
-  rw [checkCode.eq_2] at hchk
-  rw [perceusCodeWf.eq_3] at hwf
-  rw [jpLiveNoMut.eq_5] at hnm
-  dsimp only at hchk hwf
+  dsimp only [checkCode] at hchk
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [jpLiveNoMut] at hnm
   let jInfo : RcJpInfo := { id := j, params := ps, scopeIds := ctx.vars.map (·.id) }
   have ha1 := Bool.and_eq_true _ _ |>.mp hwf
   have ha2 := Bool.and_eq_true _ _ |>.mp ha1.1
@@ -697,8 +696,8 @@ private theorem agreeCode_jp {j : Nat} {ps : List LcParam} {body k : LcCode}
 private theorem agreeCode_jmp {j : Nat} {as : List LcArg} :
     AgreeCodeProp (LcCode.jmp j as) := by
   intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs _ hchk _ hnm hagree jc hjc hj
-  rw [checkCode.eq_3] at hchk
-  rw [jpLiveNoMut.eq_6] at hnm
+  dsimp only [checkCode] at hchk
+  dsimp only [jpLiveNoMut] at hnm
   cases hf : jps.find? (·.id == j) with
   | none => rw [hf] at hchk; cases hchk
   | some info =>
@@ -754,7 +753,7 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
       jc hjc hj
     obtain ⟨ctx', sm', hcv, hwfv, _, hk, hwfk⟩ := checkCode_let_unwrap hchk hwf
     obtain ⟨hs', hkeep'⟩ := checkVal_static_invs hs hwfv hcv
-    rw [jpLiveNoMut.eq_1] at hnm
+    dsimp only [jpLiveNoMut] at hnm
     have hagree1 := staticAgree_mono_ids (filter_mut_cons_sub liveIds mutated x) hagree
     have hne_mut : ∀ id ∈ liveIds.filter (fun z => !(x :: mutated).contains z), id ≠ x := by
       intro id hid heq
@@ -769,7 +768,8 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
   · intro x alts ihA
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
-    rw [checkCode.eq_4] at hchk; rw [perceusCodeWf.eq_5] at hwf; rw [jpLiveNoMut.eq_7] at hnm
+    dsimp only [checkCode] at hchk; dsimp only [perceusCodeWf] at hwf
+    dsimp only [jpLiveNoMut] at hnm
     obtain ⟨u, hchkL, hA⟩ := except_bind_ok hchk; cases u
     cases hg : ctx.get? x with
     | none => rw [hg] at hwf; simp at hwf
@@ -778,7 +778,7 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
       exact ihA env retTy jps ctx sm x vx.ty _ jumps targetJ liveIds mutated ctx0
         hs hjps hchkL hA hwf hnm hagree jc hjc hj
   · intro a env retTy jps ctx sm jumps _ _ _ _ _ _ hchk _ _ _ jc hjc _
-    rw [checkCode.eq_5] at hchk; dsimp only at hchk
+    dsimp only [checkCode] at hchk
     by_cases hrc : retTy.needsRc = true
     · simp only [hrc, ↓reduceIte] at hchk
       obtain ⟨_, _, h1⟩ := except_bind_ok hchk
@@ -790,13 +790,13 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
       obtain ⟨_, _, hj⟩ := except_bind_ok h2
       simp only [pure, Except.pure, Except.ok.injEq] at hj; subst hj; cases hjc
   · intro env retTy jps ctx sm jumps _ _ _ _ _ _ hchk _ _ _ jc hjc _
-    rw [checkCode.eq_6] at hchk; simp only [pure, Except.pure, Except.ok.injEq] at hchk
+    dsimp only [checkCode] at hchk; simp only [pure, Except.pure, Except.ok.injEq] at hchk
     subst hchk; cases hjc
   · intro x i y k ih
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
     obtain ⟨ctx1, _, hca, hk, hwfk⟩ := checkCode_oset_unwrap hchk hwf
-    rw [jpLiveNoMut.eq_10] at hnm
+    dsimp only [jpLiveNoMut] at hnm
     have hcons : CtxStaticInv ctx1 ∧
         (∀ id, (ctx.get? id).isSome = true → (ctx1.get? id).isSome = true) ∧
         CtxLiveTyBack ctx ctx1 := by
@@ -822,7 +822,8 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
   · intro x i y k ih
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
-    rw [checkCode.eq_8] at hchk; rw [perceusCodeWf.eq_12] at hwf; rw [jpLiveNoMut.eq_11] at hnm
+    dsimp only [checkCode] at hchk; dsimp only [perceusCodeWf] at hwf
+    dsimp only [jpLiveNoMut] at hnm
     obtain ⟨_, _, h1⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok h1
     have hagree' := staticAgree_mono_ids (filter_mut_cons_sub liveIds mutated x) hagree
@@ -831,7 +832,8 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
   · intro x n off y ty k ih
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
-    rw [checkCode.eq_9] at hchk; rw [perceusCodeWf.eq_13] at hwf; rw [jpLiveNoMut.eq_12] at hnm
+    dsimp only [checkCode] at hchk; dsimp only [perceusCodeWf] at hwf
+    dsimp only [jpLiveNoMut] at hnm
     obtain ⟨_, _, h1⟩ := except_bind_ok hchk
     obtain ⟨_, _, hk⟩ := except_bind_ok h1
     have hagree' := staticAgree_mono_ids (filter_mut_cons_sub liveIds mutated x) hagree
@@ -840,7 +842,8 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
   · intro x cidx k ih
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
-    rw [checkCode.eq_10] at hchk; rw [perceusCodeWf.eq_14] at hwf; rw [jpLiveNoMut.eq_13] at hnm
+    dsimp only [checkCode] at hchk; dsimp only [perceusCodeWf] at hwf
+    dsimp only [jpLiveNoMut] at hnm
     obtain ⟨_, _, hk⟩ := except_bind_ok hchk
     have hagree' := staticAgree_mono_ids (filter_mut_cons_sub liveIds mutated x) hagree
     exact ih env retTy jps ctx sm jumps targetJ liveIds (x :: mutated) ctx0
@@ -849,7 +852,7 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
     obtain ⟨v, ctx1, hg, hvl, h1, hk, hwfk⟩ := checkCode_inc_unwrap hchk hwf
-    rw [jpLiveNoMut.eq_2] at hnm
+    dsimp only [jpLiveNoMut] at hnm
     rcases h1 with rfl | ⟨_, rfl⟩
     · exact ih env retTy jps ctx1 sm jumps targetJ liveIds mutated ctx0 hs hjps hk hwfk hnm
         hagree jc hjc hj
@@ -876,7 +879,7 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
     obtain ⟨ctx1, hcons, hk, hwfk⟩ := checkCode_dec_unwrap hchk hwf
-    rw [jpLiveNoMut.eq_3] at hnm
+    dsimp only [jpLiveNoMut] at hnm
     have hs1 := ctxStaticInv_consumeVar hs hcons
     obtain ⟨_, hty1, hsp1⟩ := consumeVar_live_ty_back hcons hs.1
     have hagree' : StaticAgree (liveIds.filter (fun z => !mutated.contains z)) ctx0 ctx1 :=
@@ -893,7 +896,7 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
     intro env retTy jps ctx sm jumps targetJ liveIds mutated ctx0 hs hjps hchk hwf hnm hagree
       jc hjc hj
     obtain ⟨ctx1, _, hcons, hk, hwfk⟩ := checkCode_del_unwrap hchk hwf
-    rw [jpLiveNoMut.eq_4] at hnm
+    dsimp only [jpLiveNoMut] at hnm
     have hs1 := ctxStaticInv_consumeVar hs hcons
     obtain ⟨_, hty1, hsp1⟩ := consumeVar_live_ty_back hcons hs.1
     have hagree' : StaticAgree (liveIds.filter (fun z => !mutated.contains z)) ctx0 ctx1 :=
@@ -907,14 +910,14 @@ private theorem agree_rec_all (code : LcCode) : AgreeCodeProp code := by
       hs1 (jpsScopeIn_mono hjps (fun id hid => get?_isSome_consumeVar hcons id hid))
       hk hwfk hnm hagree' jc hjc hj
   · intro env retTy jps ctx sm scru scruTy tgt? jumps _ _ _ _ _ _ _ hchk _ _ _ jc hjc _
-    rw [checkAlts.eq_1] at hchk; simp only [pure, Except.pure, Except.ok.injEq] at hchk
+    dsimp only [checkAlts] at hchk; simp only [pure, Except.pure, Except.ok.injEq] at hchk
     subst hchk; cases hjc
   · intro hd tl ihB ihR
     intro env retTy jps ctx sm scru scruTy tgt? jumps targetJ liveIds mutated ctx0
       hs hjps hchkL hchk hwf hnm hagree jc hjc hj
     obtain ⟨j1, j2, ctxB, rfl, h1, h2, hwf1, hwf2, ⟨ctx1, hbr, hmsb⟩⟩ :=
       checkAlts_cons_unwrap hchk hwf
-    rw [jpAltsLiveNoMut.eq_2] at hnm
+    rcases hd with ⟨pat, _⟩; dsimp only [jpAltsLiveNoMut] at hnm
     have hnm_pair := Bool.and_eq_true _ _ |>.mp hnm
     have h1s : CtxStaticInv ctx1 ∧
         (∀ id, (ctx.get? id).isSome = true → (ctx1.get? id).isSome = true) ∧

@@ -70,13 +70,18 @@ private partial def isConstTableRootedExpr (ctx : CheckCtx) : CppExpr → Bool
   | .var nm =>
     ctx.sym.constTables.contains nm ||
     (ctx.lookupLocal nm).map (·.pointsToConstTable) == some true
-  | .cast _ s | .staticCast _ s | .reinterpretCast _ s
-  | .unary .addrOf s | .unary .deref s | .field s _ | .arrow s _ =>
+  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s
+  | .unary .addrOf s | .unary .deref s | .unary .neg s | .unary .pos s | .unary .bitnot s
+  | .field s _ | .arrow s _ =>
     isConstTableRootedExpr ctx s
   | .index a _ => isConstTableRootedExpr ctx a
-  | .binary .add l r | .binary .sub l r =>
-    isConstTableRootedExpr ctx l || isConstTableRootedExpr ctx r
+  | .binary op l r =>
+    match op with
+    | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => false
+    | _ => isConstTableRootedExpr ctx l || isConstTableRootedExpr ctx r
   | .ternary _ t f => isConstTableRootedExpr ctx t || isConstTableRootedExpr ctx f
+  | .stdCall fn _ args =>
+    (fn == "min" || fn == "max" || fn == "clamp") && args.any (isConstTableRootedExpr ctx)
   | _ => false
 
 private partial def isConstTableRootedLVal (ctx : CheckCtx) : CppLVal → Bool
@@ -87,14 +92,43 @@ private partial def isConstTableRootedLVal (ctx : CheckCtx) : CppLVal → Bool
   | .index a _ => isConstTableRootedExpr ctx a
   | .dot b _ => isConstTableRootedLVal ctx b
 
+private def isConstPtrOrArrVal (sym : SymbolTable) (qt : QualType) : Bool :=
+  match unwrapUnscopedEnum sym qt.ty with
+  | .ptr inner => inner.isConst
+  | .array elem _ => qt.isConst || elem.isConst
+  | _ => false
+
+private partial def ptrTargetHasNonConstLevel (qt : QualType) : Bool :=
+  if !qt.isConst then true
+  else match qt.ty with
+    | .ptr inner => ptrTargetHasNonConstLevel inner
+    | _ => false
+
 private def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
-    (src : CppExpr) : Except String Unit := do
-  if isConstTableRootedExpr ctx src then
+    (ts : TypedExpr) : Except String Unit := do
+  let srcVal := ts.ty.stripRef
+  let srcTy := unwrapUnscopedEnum ctx.sym srcVal.ty
+  let tgtTy := unwrapUnscopedEnum ctx.sym rty.ty
+  if isConstTableRootedExpr ctx ts.expr then
+    match srcTy, tgtTy with
+    | .ptr _, .int _ _ | .array _ _, .int _ _ =>
+      throw ("cannot cast read-only constant table pointer to integer " ++
+        "(breaks immutable rodata safety)")
+    | _, _ => pure ()
     match rty.ty with
-    | .ptr inner | .ref inner =>
-      if qualTypeHasMutableField ctx.sym inner then
+    | .ptr inner | .ref inner | .rvalRef inner =>
+      if ptrTargetHasNonConstLevel inner then
+        throw (s!"cannot cast read-only constant table to non-const pointer/reference " ++
+          s!"{repr rty} (breaks immutable rodata safety)")
+      if qualTypeHasMutableOrPtrToMutable ctx.sym inner then
         throw (s!"cannot cast read-only constant table to pointer/reference to " ++
           s!"{repr inner} containing a 'mutable' field")
+    | _ => pure ()
+  if ts.fromConstPtrInt then
+    match rty.ty with
+    | .ptr _ | .ref _ | .rvalRef _ =>
+      throw ("cannot cast integer derived from 'const' pointer back to pointer/reference " ++
+        "(breaks immutable safety)")
     | _ => pure ()
 
 private def canCarryConstTablePtr (qt : QualType) : Bool :=
@@ -214,6 +248,7 @@ mutual
       if let some lv := ctx.lookupLocal nm then
         return {
           expr := .var nm, ty := lv.ty, isLVal := lv.isLVal, isMemBacked := lv.isMemBacked
+          fromConstPtrInt := lv.fromConstPtrInt
         }
       if let some hooked ← hooks.resolveUnqualIdent ctx nm then
         return hooked
@@ -236,26 +271,35 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "C-style cast" false rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx rty ts.expr
+      checkNoMutableConstTableCast ctx rty ts
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "C-style cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
-      pure { expr := .cast rty ts.expr, ty := rty }
+      let cpi := ts.fromConstPtrInt ||
+        (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+      pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .staticCast ty sub =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "static_cast" false rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx rty ts.expr
+      checkNoMutableConstTableCast ctx rty ts
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "static_cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
-      pure { expr := .cast rty ts.expr, ty := rty }
+      let cpi := ts.fromConstPtrInt ||
+        (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+      pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .reinterpretCast ty sub =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "reinterpret_cast" true rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx rty ts.expr
-      pure { expr := .cast rty ts.expr, ty := rty }
+      checkNoMutableConstTableCast ctx rty ts
+      let cpi := ts.fromConstPtrInt ||
+        (isConstPtrOrArrVal ctx.sym ts.ty.stripRef &&
+          (unwrapUnscopedEnum ctx.sym rty.ty matches .int _ _))
+      pure { expr := .cast rty ts.expr, ty := rty, fromConstPtrInt := cpi }
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       pure { expr := .sizeofTy rty, ty := QualType.plain CppType.u64 }
@@ -290,6 +334,9 @@ mutual
           pure { expr := .unary .deref ts.expr, ty := inner, isLVal := true, isMemBacked := true }
         | _ => throw s!"cannot dereference non-pointer type {repr sTy}"
       | .addrOf =>
+        if ts.fromConstPtrInt && !ctx.inUnevaluated then
+          throw ("cannot take address of integer derived from 'const' pointer " ++
+            "(breaks immutable safety)")
         if ts.ty.isRef then
           let inner := ts.ty.stripRef
           if !ts.isMemBacked && !ctx.inUnevaluated then
@@ -312,7 +359,8 @@ mutual
         if (scopedEnumInfo? ctx.sym sTy).isSome then
           throw "cannot apply arithmetic/bitwise unary operator to scoped enum"
         let rty := if sTy == .f64 then .f64 else intPromoteExact sTy
-        pure { expr := .unary op ts.expr, ty := QualType.plain rty }
+        pure { expr := .unary op ts.expr, ty := QualType.plain rty,
+               fromConstPtrInt := ts.fromConstPtrInt }
     | .binary op lhs rhs =>
       let tl ← checkExpr hooks ctx lhs
       let tr ← checkExpr hooks ctx rhs
@@ -347,14 +395,16 @@ mutual
         let r' ← (hooks.resolveCondConv ctx tr).map (·.getD tr)
         pure { expr := .binary op l'.expr r'.expr, ty := QualType.plain .bool }
       | .shl | .shr =>
-        pure { expr := .binary op tl.expr tr.expr, ty := QualType.plain (intPromoteExact lt) }
+        pure { expr := .binary op tl.expr tr.expr, ty := QualType.plain (intPromoteExact lt),
+               fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
       | .add =>
         match lt, rt with
         | .ptr _, _ => pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain lt }
         | _, .ptr _ => pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain rt }
         | _, _ =>
           let ut ← usualArithCpp lt rt
-          pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain ut }
+          pure { expr := .binary .add tl.expr tr.expr, ty := QualType.plain ut,
+                 fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
       | .sub =>
         match lt, rt with
         | .ptr _, .ptr _ =>
@@ -362,10 +412,12 @@ mutual
         | .ptr _, _ => pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain lt }
         | _, _ =>
           let ut ← usualArithCpp lt rt
-          pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain ut }
+          pure { expr := .binary .sub tl.expr tr.expr, ty := QualType.plain ut,
+                 fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
       | _ =>
         let ut ← usualArithCpp lt rt
-        pure { expr := .binary op tl.expr tr.expr, ty := QualType.plain ut }
+        pure { expr := .binary op tl.expr tr.expr, ty := QualType.plain ut,
+               fromConstPtrInt := tl.fromConstPtrInt || tr.fromConstPtrInt }
     | .ternary cond thn els =>
       let tc0 ← checkExpr hooks ctx cond
       let tc ← (hooks.resolveCondConv ctx tc0).map (·.getD tc0)
@@ -373,11 +425,13 @@ mutual
       let te ← checkExpr hooks ctx els
       let b1 := tt.ty.stripRef
       let b2 := te.ty.stripRef
+      let branchCpi := tt.fromConstPtrInt || te.fromConstPtrInt
       if tt.isLVal && te.isLVal && b1.ty == b2.ty then
         let resTy : QualType := { ty := b1.ty, isConst := b1.isConst || b2.isConst }
         return {
           expr := .ternary tc.expr tt.expr te.expr
           ty := resTy, isLVal := true, isMemBacked := tt.isMemBacked && te.isMemBacked
+          fromConstPtrInt := branchCpi
         }
       let t1 := unwrapUnscopedEnum ctx.sym b1.ty
       let t2 := unwrapUnscopedEnum ctx.sym b2.ty
@@ -434,7 +488,7 @@ mutual
                   else throw s!"incompatible '?:' branch types: {repr t1} vs {repr t2}"
                 else throw s!"incompatible '?:' branch types: {repr t1} vs {repr t2}"
               else throw s!"incompatible '?:' branch types: {repr t1} vs {repr t2}"
-      pure { expr := .ternary tc.expr thnE elsE, ty := resTy }
+      pure { expr := .ternary tc.expr thnE elsE, ty := resTy, fromConstPtrInt := branchCpi }
     | .field base fld =>
       let tb ← checkExpr hooks ctx base
       if let some hooked ← hooks.checkFieldAccess ctx tb fld false then
@@ -483,6 +537,9 @@ mutual
         return hooked
       if !isG && fnPath.length == 1 then
         if let some bt := c0BuiltinRetTy? fnPath.head! <|> c0F64BuiltinRetTy? fnPath.head! then
+          if targs.any (·.fromConstPtrInt) then
+            throw ("cannot pass integer derived from 'const' pointer to builtin " ++
+              "(breaks immutable safety)")
           return { expr := .call fnPath true (targs.map (·.expr)), ty := bt }
       let some stem ← resolveFnStemInScope ctx.sym ctx.curNs ctx.curUsings fnPath isG
         | throw s!"unknown function '{String.intercalate "::" fnPath}'"
@@ -525,6 +582,9 @@ mutual
         throw s!"method call '->{meth}(...)' is not resolved (requires ClassRaii/OverloadStd)"
     | .tupleLit es =>
       let tes ← es.mapM (checkExpr hooks ctx)
+      if tes.any (·.fromConstPtrInt) then
+        throw ("cannot pack integer derived from 'const' pointer into tuple " ++
+          "(breaks immutable safety)")
       pure { expr := .tupleLit (tes.map (·.expr)), ty := QualType.plain (.tuple (tes.map (·.ty))) }
     | .lambda _ _ _ _ _ _ =>
       throw "lambda expressions require the full C++0 pipeline (compileCpp0ToC0)"
@@ -554,6 +614,10 @@ mutual
         | none =>
           throw (s!"too few arguments in call to '{fi.mangledName}': " ++
             s!"expected {fi.params.length}, got {targs.length}")
+    let allowFreeCpi :=
+      fi.mangledName == "c0_free" &&
+        (ctx.enclosingClass.map (fun c =>
+          c.startsWith "bssl_UniquePtr_" || c.startsWith "bssl_Array_") == some true)
     let mut finalExprs : List CppExpr := []
     for idx in [:fi.params.length] do
       let p := fi.params[idx]!
@@ -562,7 +626,7 @@ mutual
         | .ref inner => some (fnParamRefAbiAt ctx.sym fi.mangledName idx inner)
         | _ => none
       let ce ← coerceAssignCompat ctx.sym p.ty a s!"argument to '{fi.mangledName}'" abi?
-        ctx.enclosingClass
+        ctx.enclosingClass allowFreeCpi
       if !p.ty.isAnyRef then
         checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{fi.mangledName}'"
         hooks.checkCopyable ctx p.ty
@@ -858,6 +922,9 @@ mutual
     | .autoDecl declTy nm init =>
       let ti ← checkExpr hooks ctx init
       let deduced ← deduceAutoType ctx declTy ti
+      if ti.fromConstPtrInt && (deduced.isAnyRef || !isIntCppTy deduced.ty) then
+        throw (s!"initialization of '{nm}': cannot bind integer derived from 'const' pointer " ++
+          "to reference or non-integer (breaks immutable safety)")
       if !deduced.isAnyRef then
         checkValueInitMoveCopy ctx.sym deduced ti s!"initialization of '{nm}'"
         hooks.checkCopyable ctx deduced
@@ -880,7 +947,8 @@ mutual
       let ptsRo := canCarryConstTablePtr deduced && isConstTableRootedExpr ctx ti.expr
       let lv : LocalVarInfo := {
         name := nm, ty := deduced, isLVal := true, isMemBacked := isMem
-        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo, constexprVal := cval?
+        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo
+        fromConstPtrInt := ti.fromConstPtrInt, constexprVal := cval?
       }
       let mut nextCtx := ctx.pushLocal lv
       if let .ref inner := deduced.ty then
@@ -941,8 +1009,9 @@ mutual
               else if localConstRefIsMemBacked ctx.sym te.expr te.isMemBacked then some .memPtr
               else some (refAbiOf ctx.sym true false inner.ty)
             | _ => none
+          let allowLocalCpi := !rty.isAnyRef && isIntCppTy (unwrapUnscopedEnum ctx.sym rty.ty)
           let ce ← coerceAssignCompat ctx.sym rty te s!"initialization of '{nm}'" abi?
-            ctx.enclosingClass
+            ctx.enclosingClass allowLocalCpi
           if !rty.isAnyRef then
             checkValueInitMoveCopy ctx.sym rty te s!"initialization of '{nm}'"
             hooks.checkCopyable ctx rty
@@ -976,9 +1045,11 @@ mutual
       let ptsLoc := rty.isRef && (teOpt.bind fun te => isLocalNonMemRef ctx te.expr).isSome
       let ptsRo := canCarryConstTablePtr rty &&
         (teOpt.map (fun te => isConstTableRootedExpr ctx te.expr) == some true)
+      let fromCpi := teOpt.map (·.fromConstPtrInt) == some true
       let lv : LocalVarInfo := {
         name := nm, ty := rty, isLVal := true, isMemBacked := isMem
-        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo, constexprVal := cval?
+        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo
+        fromConstPtrInt := fromCpi, constexprVal := cval?
       }
       let mut nextCtx := ctx.pushLocal lv
       if let (.ref inner, some te) := (rty.ty, teOpt) then

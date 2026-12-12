@@ -54,7 +54,7 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
       cases toRealOp? op' with
       | none => trivial
       | some _ => exact ih _ (Tup.units ts) (next + ts.length) F hc
-  | roAddr _ _ ih => intro next F hc; exact ih _ () (next + 1) F hc
+  | roAddr _ _ ih | fnAddr _ _ ih => intro next F hc; exact ih _ () (next + 1) F hc
   | load _ _ _ ih =>
     intro next F hc; rw [rewriteCrossTail_load]
     cases toRealArg? _ with | none => trivial | some _ => exact ih _ () (next + 1) F hc
@@ -70,6 +70,10 @@ private theorem rewriteCrossTail_callsOk {allowed : List SigEntry} {exits : List
     intro next F ⟨hf, hc⟩; rw [rewriteCrossTail_callTable]
     cases toRealArg? _ <;> cases toRealArgs? _ <;>
       first | trivial | exact ⟨hf, ih _ (Tup.units _) (next + _) F hc⟩
+  | callInd _ _ _ ih =>
+    intro next F hc; rw [rewriteCrossTail_callInd]
+    cases toRealArg? _ <;> cases toRealArgs? _ <;>
+      first | trivial | exact ih _ (Tup.units _) (next + _) F hc
   | jnz _ _ _ iht ihe =>
     intro next F ⟨ht, he⟩; rw [rewriteCrossTail_jnz]
     cases resolveBool? F _ with
@@ -235,7 +239,7 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
         | none => trivial
         | some _ => exact ih _ (Tup.units ts) (next + ts.length) F pk hD hc
     | _ => trivial
-  | roAddr _ _ ih =>
+  | roAddr _ _ ih | fnAddr _ _ ih =>
     intro next F p hD hc
     cases p with | node1 pk => exact ih _ () (next + 1) F pk hD hc | _ => trivial
   | load _ _ _ ih =>
@@ -268,6 +272,14 @@ private theorem rewriteCrossPlan_callsOk {allowed : List SigEntry} {exits : List
       rw [rewriteCrossPlan_callTable]
       cases toRealArg? _ <;> cases toRealArgs? _ <;>
         first | trivial | exact ⟨hf, ih _ (Tup.units _) (next + _) F pk hD hc⟩
+    | _ => trivial
+  | callInd _ _ _ ih =>
+    intro next F p hD hc
+    cases p with
+    | node1 pk =>
+      rw [rewriteCrossPlan_callInd]
+      cases toRealArg? _ <;> cases toRealArgs? _ <;>
+        first | trivial | exact ih _ (Tup.units _) (next + _) F pk hD hc
     | _ => trivial
   | @stackalloc _ _ _ _ ts _ _ _ _ _ _ ihb ihk =>
     intro next F p hD ⟨hb, hk⟩

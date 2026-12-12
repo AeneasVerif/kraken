@@ -15,36 +15,9 @@
  * zero recursion, zero alloca, and zero shift/signed-overflow C99 UB.
  */
 
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfSh3Stats;
+#include "lcnf_c0_rt.h"
 
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfSh3Stats st;
-} LcnfSh3Hdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfSh3Hdr s;
-} LcnfSh3Rt;
+#ifndef LCNF_C0_SH4_ONLY
 
 extern void lcnf_panic(u64 rt, u64 code);
 extern void r2_inc_obj(u64 o);
@@ -287,7 +260,7 @@ u64 sh3_unbox_clamped(u64 v, u64 lim) {
 }
 
 u64 lcnf_ba_copy_slice(u64 rt, u64 src, u64 src_off_v, u64 dest, u64 dest_off_v, u64 len_v) {
-  LcnfSh3Rt *r = (LcnfSh3Rt *)rt;
+  LcnfC0Rt *r = (LcnfC0Rt *)rt;
   u64 exact = r->extra_args[0ULL] & 1ULL;
   u64 src_sz = *(u64 *)(src + 8ULL);
   u64 dest_sz = *(u64 *)(dest + 8ULL);
@@ -610,3 +583,36 @@ u64 lcnf_panic_core(u64 rt, u64 def_val, u64 msg) {
   r2_inc_obj(def_val);
   return def_val;
 }
+
+#endif /* !LCNF_C0_SH4_ONLY */
+
+#ifdef LCNF_C0_SH4_EXT
+
+/*
+ * Self-Hosting Wave B1 (SH-4) String.Internal extensions:
+ *   - `lcnf_string_is_empty(rt, s)`: `String.Internal.isEmpty` (`s : obj` owned -> `u8` `0`/`1`).
+ *   - `lcnf_string_uget_byte(rt, s, idx)`: `String.Internal.ugetUTF8Byte` (`s : @& obj` borrowed).
+ */
+
+extern void r2_dec_obj(u64 rt, u64 o);
+
+u64 lcnf_string_is_empty(u64 rt, u64 s) {
+  u64 sz_with_nul = *(u64 *)(s + 8ULL);
+  u64 res = (sz_with_nul <= 1ULL) ? 1ULL : 0ULL;
+  r2_dec_obj(rt, s);
+  return res;
+}
+
+u64 lcnf_string_uget_byte(u64 rt, u64 s, u64 idx) {
+  u64 sz_with_nul = *(u64 *)(s + 8ULL);
+  if (sz_with_nul <= 1ULL) {
+    return 0ULL;
+  }
+  u64 sz = sz_with_nul - 1ULL;
+  if (idx >= sz) {
+    return 0ULL;
+  }
+  return (u64)(*(u8 *)(s + 32ULL + idx));
+}
+
+#endif /* LCNF_C0_SH4_EXT */

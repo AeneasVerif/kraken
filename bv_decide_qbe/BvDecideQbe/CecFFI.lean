@@ -135,9 +135,6 @@ def resetCecStats : IO Unit :=
 def hostHasNativeCecRealization : MetaM Bool :=
   Tier1.Host.hostHasNativeRealization ``cecUnit
 
-@[inline] def withUnlimitedHeartbeats {α : Type} (act : MetaM α) : MetaM α :=
-  withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) act
-
 def findAttestObsAxiom (hPost : Expr) : Name :=
   (hPost.getUsedConstants.find? fun c =>
     let s := c.toString
@@ -168,7 +165,7 @@ private def mkCecRunExecWitness (words : Array Nat) (workCap : Nat)
     (probBA hintsBA : ByteArray) (cfg : ExecConfig) : UnsatWitness :=
   mkAttestedWitness words fun reflectedExpr _ => do
     let procE := mkApp (mkConst ``cecProc) (mkNatLit workCap)
-    let (res, hPost) ← withUnlimitedHeartbeats <|
+    let (res, hPost) ← Core.withCurrHeartbeats <|
       LeanQbe.Attest.runExec procE #[probBA, hintsBA] cfg
     unless res.rc == cecAcceptRc do
       throwError "cec_decide: runExec returned rc={res.rc} (expected 20)"
@@ -200,6 +197,7 @@ def checkCecBytesWithStats (prob hints : ByteArray)
   let rem8 := (8 + prob.size + hints.size) % 8
   let tailPad := ByteArray.mk (Array.replicate ((8 - rem8) % 8) 0)
   for _ in [:8] do
+    Core.checkSystem "bv_decide_qbe.cec"
     attempts := attempts + 1
     let rc ← match fiCp? with
       | some cp =>
@@ -209,7 +207,7 @@ def checkCecBytesWithStats (prob hints : ByteArray)
         | .error _ => pure 0
       | none =>
         let procE := mkApp (mkConst ``cecProc) (mkNatLit curBytes)
-        let res ← withUnlimitedHeartbeats <|
+        let res ← Core.withCurrHeartbeats <|
           LeanQbe.Attest.probeExec procE #[prob, hints] #[] cfg
         pure res.rc
     usedBytes := curBytes

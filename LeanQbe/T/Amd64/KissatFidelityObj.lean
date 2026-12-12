@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Amd64.AsmV2.ElfLower
+public import LeanQbe.T.Amd64.AsmV2.ElfLowerSound
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.FEmitData
 public import LeanQbe.T.Examples.Kissat.Build.Amd64.Full
 import LeanQbe.T.Amd64.KissatFidelityObjS0
@@ -86,8 +87,9 @@ private theorem hints_append_allChunks {T : Target} {lt : LegalTarget} {exits : 
 /-- `FEmitData.hints` is exactly the hint list of `Full.fullCert.chunks`. -/
 theorem fid_x64_hints_eq : FEmitData.hints = chunksHints Full.fullCert.chunks := by
   change FEmitData.hints = chunksHints (SegChunks.allChunks Full.allSegChunks)
-  unfold FEmitData.hints Full.allSegChunks
+  unfold FEmitData.hints
   simp only [List.append_assoc]
+  unfold Full.allSegChunks
   refine hints_append_allChunks (T := x64Target)
     (ss₁ :=
       [Amd64.Float64.cert.part0, Amd64.Float64.F64uMul.cert, Amd64.Float64.F64uDiv.cert,
@@ -385,7 +387,7 @@ theorem fid_x64_obj_sound (globals : List String) (lm : ElfLoweredModule)
       assembleX64With rc Full.fullCert.code none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc Full.fullCert.code baseAddr
-      let exe := Kraken.Layout.apply layout Full.fullCert.code
+      let exe := layout.apply Full.fullCert.code
       (∃ hsmall : exe.sizeBefore Full.fullCert.code.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host Full.fullCert.code layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
@@ -402,7 +404,7 @@ theorem fid_x64_obj_sound_aligned (globals : List String) (lm : ElfLoweredModule
       assembleX64With rc dirsAligned none = .ok (CodeBlob.mkChecked .x86_64 lm.bytes) ∧
       let blob := CodeBlob.mkChecked .x86_64 lm.bytes
       let layout := mkX64V2Layout rc dirsAligned baseAddr
-      let exe := Kraken.Layout.apply layout dirsAligned
+      let exe := layout.apply dirsAligned
       (∃ hsmall : exe.sizeBefore dirsAligned.length < 2 ^ 64,
         @_root_.Host.LabelsUnique (mkX64V2Host dirsAligned layout hsmall)) ∧
       CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf

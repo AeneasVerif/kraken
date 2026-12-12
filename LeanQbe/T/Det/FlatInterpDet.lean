@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Det.OpDet
+public import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.FlatLemmas
@@ -53,7 +54,7 @@ theorem interpCore_mono {M : Module} :
       cases hop : evalOp vs op with
       | none => rfl
       | some r => rw [hop] at hne; exact interpCore_mono hf hne
-    | roAddr _ _ => rfl
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => rfl
     | load t a k =>
       dsimp only [interpCore] at hne ⊢
       cases ha : evalArg vs a with
@@ -185,6 +186,7 @@ theorem interpFlat_mono {M : Module} :
     cases tf with
     | stackalloc _ _ _ _ _ =>
       dsimp only [interpFlat] at hne; exact False.elim (hne rfl)
+    | fnAddr _ _ | callInd _ _ _ _ => rfl
     | _ => flat_step_mono hne (interpFlat_mono hf)
 
 theorem interpFunc_mono {M : Module} {fuel₁ fuel₂ : Nat} (hle : fuel₁ ≤ fuel₂)
@@ -405,6 +407,7 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
       Option.bind_eq_bind, Option.bind_some, heval_op]
     exact hrun
   | .roAddr _ _, _, _, _, _, _, _, hwp => hwp.elim
+  | .fnAddr _ _, _, _, _, _, _, _, hwp => hwp.elim
   | .load t a k, hno, ls_i, ls_d, vs, m, hrel, hwp => by
     dsimp only [denote] at hwp
     peel1 hwp => da ha
@@ -476,6 +479,10 @@ theorem wp_terminates_flat {M : Module} {Γ : Env} (hEnv : EnvTerminates M Γ)
       dsimp only [interpFlat]; rw [evalArg_of_denoteArg hidx, evalArgs_of_denoteArgs hargs]
       dsimp only; rw [hf]; dsimp only; rw [hlook]; dsimp only
       rw [hrun_c']; exact hrun_k'
+  | .callInd fn _ args _, _, _, _, vs, _, _, hwp => by
+    dsimp only [denote] at hwp
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at hwp <;> exact hwp.elim
   | .stackalloc _ _ _ _ _, hno, _, _, _, _, _, _ => by cases hno
   | .jnz c t e, hno, ls_i, ls_d, vs, m, hrel, hwp => by
     simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno
@@ -866,7 +873,7 @@ theorem interpFlat_complete_bound {M : Module} {Γ : Env} :
         dsimp only [denote]; rw [hdargs]; dsimp only [wp, Op.wp]; rw [hvals]
         exact opCode_wp_of_det_eval? op.code vargs _ hdetTf.1 hop
           (ih' fuel hlt Q X ls_i ls_d (pushTup r vs) k m _ hdetTf.2 hFrel' hrun hne hok)
-      | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
+      | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => dsimp only [interpFlat] at hrun; cases hrun
       | load t a k =>
         dsimp only [TFlat.opsDet] at hdetTf; dsimp only [interpFlat] at hrun
         peel1 hrun => av ha; peel1 hrun => v hv
@@ -1029,8 +1036,8 @@ theorem TFlat.noStackAlloc_of_opsDet {rs : List Ty} :
   | .let_ op k, h => by
     simp only [TFlat.opsDet, Bool.and_eq_true] at h
     exact TFlat.noStackAlloc_of_opsDet k h.2
-  | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
-  | .callTable _ _ _ _ k, h =>
+  | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h
+  | .callTable _ _ _ _ k, h | .callInd _ _ _ k, h =>
     TFlat.noStackAlloc_of_opsDet k h
   | .stackalloc _ _ _ _ _, h => by cases h
   | .jnz _ t e, h => by
@@ -1082,8 +1089,8 @@ theorem Module.det {Γ : Env} {M : Module}
 mutual
 /-- True iff `tf : TFlat rs` contains no `.exit` node. -/
 def TFlat.noExit {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k
-  | .call _ _ _ k _ | .callTable _ _ _ _ k => k.noExit
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k => k.noExit
   | .stackalloc _ _ _ body k => body.noExit && k.noExit
   | .jnz _ t e => t.noExit && e.noExit
   | .jump _ _ | .ret _ | .hlt => true
@@ -1109,6 +1116,9 @@ private theorem toTFlat_noExit_of_callsOk {allowed : List SigEntry} {rs : List T
   | roAddr _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk nv ()) hcalls (nv + 1) nl
+  | fnAddr _ hk =>
+    intro nv nl
+    exact toTFlat_noExit_of_callsOk (hk nv ()) hcalls (nv + 1) nl
   | load _ _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk nv ()) hcalls (nv + 1) nl
@@ -1121,6 +1131,9 @@ private theorem toTFlat_noExit_of_callsOk {allowed : List SigEntry} {rs : List T
   | callTable _ _ _ hk =>
     intro nv nl
     exact toTFlat_noExit_of_callsOk (hk (Tup.levels _ nv) (Tup.units _)) hcalls.2 (nv + _) nl
+  | callInd _ _ hk =>
+    intro nv nl
+    exact toTFlat_noExit_of_callsOk (hk (Tup.levels _ nv) (Tup.units _)) hcalls (nv + _) nl
   | stackalloc _ _ hbody hk =>
     intro nv nl
     dsimp only [toTFlat, TFlat.noExit]
@@ -1222,7 +1235,7 @@ theorem interpCore_ne_exit {M : Module}
       | some r =>
         rw [hop] at h
         exact interpCore_ne_exit hno fuel sp doneSig? ls (pushTup r vs) k m htf hls sym eargs m' h
-    | roAddr _ _ => cases h
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => cases h
     | load t a k =>
       dsimp only [interpCore] at h
       cases ha : evalArg vs a with
@@ -1389,7 +1402,7 @@ theorem interpFlat_ne_exit {M : Module}
       dsimp only [interpFlat] at h
       peel_det h
       exact interpFlat_ne_exit hno fuel ls (pushTup _ vs) k m htf hls sym eargs m' h
-    | roAddr _ _ => dsimp only [interpFlat] at h; cases h
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => dsimp only [interpFlat] at h; cases h
     | load t a k =>
       dsimp only [interpFlat] at h
       peel_det h
@@ -1606,5 +1619,277 @@ theorem Module.det_exists {Γ : Env} {M : Module} [ModuleNoStackAlloc M]
         Γ fn.name fn.as fn.rs args m Q (fun _ _ _ _ => False) →
         Q (F args m).1 (F args m).2 :=
   ⟨detOutcome M fn, fun _ _ _ h => (detOutcome_spec hM hext hfn h).1⟩
+
+/-! ## Unified `FlatInterpRo` Fuel Monotonicity & Determinism (`detOutcomeRo`) -/
+
+/-- Fuel monotonicity for `interpCoreRo` supporting `.roAddr`, `.fnAddr`, `.callInd`, and
+`.stackalloc` with zero `ModuleNoStackAlloc` restriction. -/
+theorem interpCoreRo_mono {M : Module} {ro : RoState} {cm : RoCodeMap} :
+    ∀ {fuel₁ fuel₂ : Nat}, fuel₁ ≤ fuel₂ →
+      ∀ {sp : Nat} {doneSig? : Option (List Ty)} {rs : List Ty}
+        {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
+        {tf : TFlat rs} {m : Mem 64},
+        interpCoreRo M ro cm sp fuel₁ doneSig? ls vs tf m ≠ .outOfFuel →
+        interpCoreRo M ro cm sp fuel₂ doneSig? ls vs tf m =
+          interpCoreRo M ro cm sp fuel₁ doneSig? ls vs tf m
+  | 0, _, _, _, _, _, _, _, _, _, hne => False.elim (hne rfl)
+  | fuel₁ + 1, fuel₂, hle, sp, doneSig?, rs, ls, vs, tf, m, hne => by
+    obtain ⟨f₂, rfl⟩ : ∃ f₂, fuel₂ = f₂ + 1 := ⟨fuel₂ - 1, by omega⟩
+    have hf : fuel₁ ≤ f₂ := Nat.le_of_succ_le_succ hle
+    cases tf with
+    | let_ op k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hop : evalOp vs op with
+      | none => rfl
+      | some r => rw [hop] at hne; exact interpCoreRo_mono hf hne
+    | roAddr sym k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hra : ro.addr sym with
+      | none => rfl
+      | some p => rw [hra] at hne; exact interpCoreRo_mono hf hne
+    | fnAddr sym k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hfa : cm.addrOfSym sym with
+      | none => rfl
+      | some p => rw [hfa] at hne; exact interpCoreRo_mono hf hne
+    | load t a k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases ha : evalArg vs a with
+      | none => rfl
+      | some av =>
+        rw [ha] at hne; dsimp only at hne ⊢
+        cases hl : loadVal (roLoadMem ro.mem m) t av with
+        | none => rfl
+        | some v => rw [hl] at hne; exact interpCoreRo_mono hf hne
+    | store v a k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hv : evalArg vs v with
+      | none => rfl
+      | some vv =>
+        cases ha : evalArg vs a with
+        | none => rfl
+        | some av =>
+          rw [hv, ha] at hne; dsimp only at hne ⊢
+          cases hl : m.loadInt av _ with
+          | none => rfl
+          | some _ => rw [hl] at hne; exact interpCoreRo_mono hf hne
+    | call f bs args k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases ha : evalArgs vs args with
+      | none => rfl
+      | some vargs =>
+        rw [ha] at hne; dsimp only at hne ⊢
+        cases hl : lookupFn M f _ bs with
+        | none => rfl
+        | some calleeBody =>
+          rw [hl] at hne; dsimp only at hne ⊢
+          cases hc :
+              interpCoreRo M ro cm sp fuel₁ none [] (pushTup vargs []) (reifyFunc calleeBody) m with
+          | outOfFuel => rw [hc] at hne; exact False.elim (hne rfl)
+          | ub | done _ _ _ | exit _ _ _ =>
+            rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+          | ok rets m1 =>
+            rw [hc] at hne
+            rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+            exact interpCoreRo_mono hf hne
+    | callTable tbl bs idx args k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hi : evalArg vs idx with
+      | none => rfl
+      | some vidx =>
+        cases ha : evalArgs vs args with
+        | none => rfl
+        | some vargs =>
+          rw [hi, ha] at hne; dsimp only at hne ⊢
+          cases htgt : tbl.targets[vidx.toNat]? with
+          | none => rfl
+          | some f =>
+            rw [htgt] at hne; dsimp only at hne ⊢
+            cases hl : lookupFn M f _ bs with
+            | none => rfl
+            | some calleeBody =>
+              rw [hl] at hne; dsimp only at hne ⊢
+              cases hc :
+                  interpCoreRo M ro cm sp fuel₁ none [] (pushTup vargs [])
+                    (reifyFunc calleeBody) m with
+              | outOfFuel => rw [hc] at hne; exact False.elim (hne rfl)
+              | ub | done _ _ _ | exit _ _ _ =>
+                rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+              | ok rets m1 =>
+                rw [hc] at hne
+                rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+                exact interpCoreRo_mono hf hne
+    | callInd fn bs args k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hfn : evalArg vs fn with
+      | none => rfl
+      | some pc =>
+        cases ha : evalArgs vs args with
+        | none => rfl
+        | some vargs =>
+          rw [hfn, ha] at hne; dsimp only at hne ⊢
+          cases hsym : cm.symOfAddr pc with
+          | some f =>
+            rw [hsym] at hne; dsimp only at hne ⊢
+            cases hl : lookupFn M f _ bs with
+            | none => rfl
+            | some calleeBody =>
+              rw [hl] at hne; dsimp only at hne ⊢
+              cases hc :
+                  interpCoreRo M ro cm sp fuel₁ none [] (pushTup vargs [])
+                    (reifyFunc calleeBody) m with
+              | outOfFuel => rw [hc] at hne; exact False.elim (hne rfl)
+              | ub | done _ _ _ | exit _ _ _ =>
+                rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+              | ok rets m1 =>
+                rw [hc] at hne
+                rw [interpCoreRo_mono hf (by rw [hc]; intro x; cases x), hc]
+                exact interpCoreRo_mono hf hne
+          | none =>
+            rw [hsym] at hne; dsimp only at hne ⊢
+            cases hnat : cm.nativeAt pc with
+            | none => rfl
+            | some extFn =>
+              rw [hnat] at hne; dsimp only at hne ⊢
+              cases hext : extFn _ bs vargs m with
+              | none => rfl
+              | some res =>
+                rw [hext] at hne
+                cases res with
+                | outOfFuel => exact False.elim (hne rfl)
+                | ub | exit _ _ _ => rfl
+                | ok rets m1 => exact interpCoreRo_mono hf hne
+    | stackalloc size align ts body k =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hchk : checkStackAllocOk size align with
+      | false => rfl
+      | true =>
+        simp only [hchk, ↓reduceIte] at hne ⊢
+        cases hsp : nextGuestSp sp size with
+        | none => exact False.elim (hne (by simp [hsp]))
+        | some pair =>
+          rcases pair with ⟨sp', p⟩; rw [hsp] at hne; dsimp only at hne ⊢
+          cases hfr : (memRangeFree m p size && memRangeFree ro.mem p size) with
+          | false =>
+            rw [hfr] at hne; simp only [Bool.false_eq_true, ↓reduceIte] at hne
+            exact False.elim (hne rfl)
+          | true =>
+            simp only [hfr, ↓reduceIte] at hne ⊢
+            cases hb : interpCoreRo M ro cm sp' fuel₁ (some ts) [] (⟨i64, p⟩ :: vs) body
+                (m.union ((List.replicate size (0 : UInt8)).At p)) with
+            | outOfFuel => rw [hb] at hne; exact False.elim (hne rfl)
+            | ub | ok _ _ | exit _ _ _ =>
+              rw [interpCoreRo_mono hf (by rw [hb]; intro x; cases x), hb]
+            | done ts' vargs m_out =>
+              rw [hb] at hne
+              rw [interpCoreRo_mono hf (by rw [hb]; intro x; cases x), hb]
+              dsimp only at hne ⊢
+              cases hd : listTyDecEq ts' ts with
+              | isFalse => rfl
+              | isTrue => rw [hd] at hne; exact interpCoreRo_mono hf hne
+    | jnz c t e =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases hc : evalArg vs c with
+      | none => rfl
+      | some b => rw [hc] at hne; cases b <;> exact interpCoreRo_mono hf hne
+    | jump j args =>
+      dsimp only [interpCoreRo] at hne ⊢
+      cases ha : evalArgs vs args with
+      | none => rfl
+      | some vargs =>
+        rw [ha] at hne; dsimp only at hne ⊢
+        cases hl : lookupLabel ls j with
+        | none => rfl
+        | some entry =>
+          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
+          rw [hl] at hne; dsimp only at hne ⊢
+          cases hd : listTyDecEq ts' _ with
+          | isFalse => rfl
+          | isTrue => rw [hd] at hne; exact interpCoreRo_mono hf hne
+    | ret _ => rfl
+    | exit _ _ => rfl
+    | hlt => rfl
+    | group _ _ => dsimp only [interpCoreRo] at hne ⊢; exact interpCoreRo_mono hf hne
+
+/-- Uniqueness of non-`outOfFuel` results of `interpCoreRo` across arbitrary fuels. -/
+theorem interpCoreRo_det {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {sp fuel₁ fuel₂ : Nat} {doneSig? : Option (List Ty)} {rs : List Ty}
+    {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
+    {tf : TFlat rs} {m : Mem 64} {r₁ r₂ : CoreResult rs}
+    (h1 : interpCoreRo M ro cm sp fuel₁ doneSig? ls vs tf m = r₁) (hne1 : r₁ ≠ .outOfFuel)
+    (h2 : interpCoreRo M ro cm sp fuel₂ doneSig? ls vs tf m = r₂) (hne2 : r₂ ≠ .outOfFuel) :
+    r₁ = r₂ := by
+  rcases Nat.le_total fuel₁ fuel₂ with hle | hle
+  · rw [← h2, interpCoreRo_mono hle (h1 ▸ hne1), h1]
+  · rw [← h1, interpCoreRo_mono hle (h2 ▸ hne2), h2]
+
+theorem interpFlatRoFull_mono {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {fuel₁ fuel₂ : Nat} (hle : fuel₁ ≤ fuel₂)
+    {rs : List Ty} {ls : List (GroupFrame rs)} {vs : List ((t : Ty) × Val t)}
+    {tf : TFlat rs} {m : Mem 64} {sp : Nat}
+    (hne : interpFlatRoFull M ro cm fuel₁ ls vs tf m sp ≠ .outOfFuel) :
+    interpFlatRoFull M ro cm fuel₂ ls vs tf m sp =
+      interpFlatRoFull M ro cm fuel₁ ls vs tf m sp := by
+  dsimp only [interpFlatRoFull] at hne ⊢
+  have hne' : interpCoreRo M ro cm sp fuel₁ none ls vs tf m ≠ .outOfFuel := by
+    intro h; rw [h] at hne; exact hne rfl
+  rw [interpCoreRo_mono hle hne']
+
+theorem interpFuncRoFull_mono {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {fuel₁ fuel₂ : Nat} (hle : fuel₁ ≤ fuel₂)
+    {as rs : List Ty} {f : Func as rs} {args : Tup Val as} {m : Mem 64} {sp : Nat}
+    (hne : interpFuncRoFull M ro cm fuel₁ f args m sp ≠ .outOfFuel) :
+    interpFuncRoFull M ro cm fuel₂ f args m sp =
+      interpFuncRoFull M ro cm fuel₁ f args m sp :=
+  interpFlatRoFull_mono hle hne
+
+theorem interpFuncRoFull_det_result {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {fuel₁ fuel₂ : Nat} {as rs : List Ty} {f : Func as rs} {args : Tup Val as}
+    {m : Mem 64} {sp : Nat} {r₁ r₂ : InterpResult rs}
+    (h1 : interpFuncRoFull M ro cm fuel₁ f args m sp = r₁) (hne1 : r₁ ≠ .outOfFuel)
+    (h2 : interpFuncRoFull M ro cm fuel₂ f args m sp = r₂) (hne2 : r₂ ≠ .outOfFuel) :
+    r₁ = r₂ := by
+  rcases Nat.le_total fuel₁ fuel₂ with hle | hle
+  · rw [← h2, interpFuncRoFull_mono hle (h1 ▸ hne1), h1]
+  · rw [← h1, interpFuncRoFull_mono hle (h2 ▸ hne2), h2]
+
+theorem interpFuncRoFull_ok_eq {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {fuel₁ fuel₂ : Nat} {as rs : List Ty} {f : Func as rs} {args : Tup Val as}
+    {m : Mem 64} {sp : Nat} {r₁ r₂ : Tup Val rs} {m₁' m₂' : Mem 64}
+    (h1 : interpFuncRoFull M ro cm fuel₁ f args m sp = .ok r₁ m₁')
+    (h2 : interpFuncRoFull M ro cm fuel₂ f args m sp = .ok r₂ m₂') :
+    r₁ = r₂ ∧ m₁' = m₂' := by
+  have heq := interpFuncRoFull_det_result h1 (by intro h; cases h) h2 (by intro h; cases h)
+  cases heq
+  exact ⟨rfl, rfl⟩
+
+/-- Canonical deterministic `(result, postMemory)` outcome function over `interpFuncRoFull`
+(supports `.roAddr`, `.fnAddr`, `.callInd`, and `.stackalloc` with no `ModuleNoStackAlloc` gate). -/
+noncomputable def detOutcomeRo (M : Module) (ro : RoState) (cm : RoCodeMap) (fn : Fn)
+    (args : Tup Val fn.as) (m : Mem 64) (sp : Nat := defaultGuestSp) :
+    Tup Val fn.rs × Mem 64 :=
+  @dite _ (∃ fuel res m', interpFuncRoFull M ro cm fuel fn.body args m sp = .ok res m')
+    (Classical.propDecidable _)
+    (fun h =>
+      let h1 := Classical.choose_spec h
+      let res := Classical.choose h1
+      let m' := Classical.choose (Classical.choose_spec h1)
+      (res, m'))
+    (fun _ => (defaultTup fn.rs, m))
+
+theorem detOutcomeRo_eq_of_interpFuncRoFull {M : Module} {ro : RoState} {cm : RoCodeMap}
+    {fn : Fn} {args : Tup Val fn.as} {m : Mem 64} {sp : Nat}
+    {fuel : Nat} {res : Tup Val fn.rs} {m' : Mem 64}
+    (hrun : interpFuncRoFull M ro cm fuel fn.body args m sp = .ok res m') :
+    detOutcomeRo M ro cm fn args m sp = (res, m') := by
+  have hex : ∃ fuel res m', interpFuncRoFull M ro cm fuel fn.body args m sp = .ok res m' :=
+    ⟨fuel, res, m', hrun⟩
+  dsimp only [detOutcomeRo]
+  split
+  · next h' =>
+    have hspec := Classical.choose_spec (Classical.choose_spec (Classical.choose_spec h'))
+    obtain ⟨rfl, rfl⟩ := interpFuncRoFull_ok_eq hspec hrun
+    rfl
+  · next h' => exact absurd hex h'
 
 end LeanQbe.T

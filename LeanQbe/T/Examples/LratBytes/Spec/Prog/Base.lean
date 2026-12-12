@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Examples.LratBytes.Ref.Format
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.Logic.Rules
-public import LeanQbe.Bedrock2.Test.LratTrimCheckProof
 
 /-!
 # Shared Executable Mirror & Workspace State Definitions (`LratBytes.Spec.Prog.Base`)

@@ -61,6 +61,9 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
   | .roAddr _ k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
     (s, .node1 kt)
+  | .fnAddr _ k =>
+    let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
+    (s, .node1 kt)
   | .load _ a k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + 1) (k b)
     if !dropLoads || (s.find? b).isSome then
@@ -76,6 +79,9 @@ def liveVarsWith (dropLets dropLoads : Bool) {rs : List Ty} (b : Nat) :
   | .callTable _ (bs := bs) idx args k =>
     let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
     (addArgKey idx (addArgKeys args s), .node1 kt)
+  | .callInd fn (bs := bs) args k =>
+    let (s, kt) := liveVarsWith dropLets dropLoads (b + bs.length) (k (Tup.levels bs b))
+    (addArgKey fn (addArgKeys args s), .node1 kt)
   | .stackalloc _ _ (ts := ts) body k =>
     let (sb, ktb) := liveVarsWith dropLets dropLoads (b + 1) (body b ())
     let (sk, ktk) := liveVarsWith dropLets dropLoads (b + ts.length) (k (Tup.levels ts b))
@@ -117,6 +123,10 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' => .roAddr sym (fun p => dceSweep kt' (k (some p)))
     | _ => .hlt
+  | .fnAddr sym k =>
+    match kt with
+    | .node1 kt' => .fnAddr sym (fun p => dceSweep kt' (k (some p)))
+    | _ => .hlt
   | .load t a k =>
     match kt with
     | .letNode true kt' => .load t (argSweep a) (fun v => dceSweep kt' (k (some v)))
@@ -135,6 +145,11 @@ def dceSweep {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     match kt with
     | .node1 kt' =>
       .callTable tbl (argSweep idx) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
+    | _ => .hlt
+  | .callInd fn (bs := bs) args k =>
+    match kt with
+    | .node1 kt' =>
+      .callInd (argSweep fn) (argsSweep args) (fun xs => dceSweep kt' (k (someTup bs xs)))
     | _ => .hlt
   | .stackalloc size align (ts := ts) body k =>
     match kt with

@@ -1919,18 +1919,15 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
         f64 gap = bwen_safe_gap(P, D);
         if (gap <= tol_m) {
           f64 tau_m = c0_f64_sqrt(bwen_fast_dot(st->r, st->r, n));
-          f64 a_s = bwen_safe_pzc_alpha(prob, st, st->beta_tmp, a_m, tau_m);
-          u64 i = 0ULL;
-          while (i < n) {
-            st->theta[i] = a_s * st->r[i];
-            i = i + 1ULL;
-          }
+          f64 a_s = bwen_fill_safe_pzc_theta(prob, st, st->r, st->beta_tmp, a_m, tau_m);
           if (proposal_only && cfg->tol > 0.0) {
             f64 D_s = (a_s == a_m)
                           ? D
                           : bwen_eval_dual_at_alpha(prob, st->r, st->beta_tmp, a_s, pzc);
             f64 gap_s = bwen_safe_gap(P, D_s);
-            if (iv_is_finite(P) && iv_is_finite(D_s) && gap_s <= 0.85 * cfg->tol) {
+            if (iv_is_finite(P) && iv_is_finite(D_s) &&
+                (gap_s <= 0.85 * cfg->tol ||
+                 (tol_m <= tol_m_floor && gap_s <= cfg->tol))) {
               st->cert.D_lo = D_s;
               st->cert.P_hi = P;
               st->cert.gap_hi = gap_s;
@@ -2215,18 +2212,15 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
           v_p = st->v_r;
         }
         f64 tau_p = c0_f64_sqrt(bwen_fast_dot(th_p, th_p, n));
-        f64 a_p = bwen_safe_pzc_alpha(prob, st, v_p, a_best, tau_p);
-        u64 ip = 0ULL;
-        while (ip < n) {
-          st->theta[ip] = a_p * th_p[ip];
-          ip = ip + 1ULL;
-        }
+        f64 a_p = bwen_fill_safe_pzc_theta(prob, st, th_p, v_p, a_best, tau_p);
         if (proposal_only && cfg->tol > 0.0) {
           f64 D_p = (a_p == a_best)
                         ? D_best
                         : bwen_eval_dual_at_alpha(prob, th_p, v_p, a_p, pzc);
           f64 prop_gap = bwen_safe_gap(P, D_p);
-          if (iv_is_finite(P) && iv_is_finite(D_p) && prop_gap <= 0.85 * cfg->tol) {
+          if (iv_is_finite(P) && iv_is_finite(D_p) &&
+              (prop_gap <= 0.85 * cfg->tol ||
+               (tol_int <= tol_floor && prop_gap <= cfg->tol))) {
             st->cert.D_lo = D_p;
             st->cert.P_hi = P;
             st->cert.gap_hi = prop_gap;

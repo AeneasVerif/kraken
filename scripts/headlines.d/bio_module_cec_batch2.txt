@@ -1,0 +1,14 @@
+# Baochip-1x BIO Layer L2 Batch-2 alignment & PicoRV32 shell headlines (<= std3).
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.picoRv32ShellStepFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.qPicoRv32Shell_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.decompBitsAll_ambig_b2_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.decompBitsAll_asc_b2_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.axilCdcChanFlopMap_sdom_sync_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.axilCdcChanFlopMap_mdom_clkmode_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.crossbarChanFlopMap_saddr_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.crossbarChanFlopMap_wrm_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.parseApbSfr2ModName_word_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.parseApbSfr2ModName_multi6_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.apbSfr2_multi6_bigEndian_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.picoShell_layout_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2.picoRv32ShellFlopMap_samples_ok

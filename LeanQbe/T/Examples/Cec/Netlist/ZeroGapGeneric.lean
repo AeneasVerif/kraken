@@ -19,10 +19,11 @@ silicon verification core shared across Baochip-1x (`cram_axi`, `1` multiplier c
 
 1. **`ChipZeroGapSpec`:** Pure Tier-0 chip-description record packaging a chip's Quartz model
    `mod : QSeqModule In State Out`, its kernel-verified `W2AG` v1 `ModWordPkg` (`pkg`, `callees`,
-   `pkgSb`), physical pin precondition `pinPred`, connected output projection `projOut`, canonical
-   `MWW1` PI/PO index maps (`piLitFn`, `poSrcBit`) with their proofs, and pinned SHA-256 digest
-   `netlistSha256`.
+   `pkgSb`), physical pin precondition `pinPred` together with non-vacuity witness `hPinNonEmpty`,
+   connected output projection `projOut`, canonical `MWW1` PI/PO index maps (`piLitFn`, `poSrcBit`)
+   with their proofs, and pinned SHA-256 digest `netlistSha256`.
 2. **`ChipZeroGapCert` & `chipZeroGapCert_of_posts`:** Zero-hypothesis conjunction of
+   `Nonempty (BijectiveRMap spec.State.size rmap)`, `∃ inp, spec.pinPred inp`,
    `QSeqSiliconStepEquiv`, SHA-256 pinning of `nlBs`, and raw-Verilog `ByteSpanNetlistSat`.
 3. **`LiveMulCutSbBundle` & `chip_zero_gap_live`:** Master `SizedBytes`-level composition theorem
    uniting all `8` verified native checkers with `0`, `1`, `4`, or arbitrary `N` multiplier-cut
@@ -46,6 +47,7 @@ open LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 open LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice
 open LeanQbe.T.Examples.Quartz
 open LeanQbe.T.Examples.Quartz.Backend
+open LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 
 /-! ## 1. Tier-0 Chip-Description Record (`ChipZeroGapSpec`) & Certificate -/
@@ -67,6 +69,7 @@ public structure ChipZeroGapSpec where
   pkgSb         : SizedBytes
   hPkgParse     : parseModWordPkg pkgSb.toList = some pkg
   pinPred       : In.interp → Prop
+  hPinNonEmpty  : ∃ inp : In.interp, pinPred inp
   projOut       : Out.interp → BitVec nConnPo
   piLitFn       : Nat → UInt32
   hPiLitOk      : ∀ k < In.size,
@@ -80,14 +83,18 @@ public structure ChipZeroGapSpec where
   netlistSha256 : List UInt8
 
 /-- Generic zero-gap ground silicon certificate for any `spec : ChipZeroGapSpec`:
-conjunction of `QSeqSiliconStepEquiv` on concrete `siliconStepOfElabWire`, SHA-256 pinning of
-`nlBs` to `spec.netlistSha256`, and raw-Verilog `ByteSpanNetlistSat` on that same `nlBs`. -/
+non-vacuous conjunction of bijective register correspondence `Nonempty (BijectiveRMap ...)`,
+pin-precondition satisfiability `∃ inp, spec.pinPred inp`, `QSeqSiliconStepEquiv` on concrete
+`siliconStepOfElabWire`, SHA-256 pinning of `nlBs` to `spec.netlistSha256`, and raw-Verilog
+`ByteSpanNetlistSat` on that same `nlBs`. -/
 public abbrev ChipZeroGapCert (spec : ChipZeroGapSpec)
     (nlBs vspWitBs : List UInt8)
     (w : ElabAigWire) (poMap : Array Nat) (hFlopSz : w.nFlop = spec.State.size)
     (encodePhysPi : spec.In.interp → Bits w.nPi)
     (rmap : Fin spec.State.size → Fin spec.State.size)
     (invBit : Fin spec.State.size → Bool) : Prop :=
+  Nonempty (BijectiveRMap spec.State.size rmap) ∧
+  (∃ inp : spec.In.interp, spec.pinPred inp) ∧
   QSeqSiliconStepEquiv spec.mod spec.pinPred spec.projOut
     (siliconStepOfElabWire w poMap hFlopSz encodePhysPi) rmap invBit ∧
   sha256Digest nlBs = spec.netlistSha256 ∧
@@ -133,14 +140,15 @@ public structure LiveMulCutSbBundle where
 
 public section
 
-/-- Construct `ChipZeroGapCert spec` directly from multi-cut `SiliconMiterBridge` bundles and the
-SHA-256 digest proof on `nlBs` (`<= std3`). -/
+/-- Construct `ChipZeroGapCert spec` directly from kernel `BijectiveRMap`, multi-cut
+`SiliconMiterBridge` bundles, and the SHA-256 digest proof on `nlBs` (`<= std3`). -/
 theorem chipZeroGapCert_of_posts (spec : ChipZeroGapSpec)
     {nlBs elabBs origBs mapBs vspWitBs wordWitBs : List UInt8}
     {origProb : CecProb} {w : ElabAigWire} {emap : ElabToMiterMap}
     (encodePhysPi : spec.In.interp → Bits w.nPi)
     (rmap : Fin spec.State.size → Fin spec.State.size)
     (invBit : Fin spec.State.size → Bool)
+    (hBij : BijectiveRMap spec.State.size rmap)
     (hNetSha : sha256Digest nlBs = spec.netlistSha256)
     (hOrigParse : parseCecProb origBs = some origProb)
     (hFlopSz : w.nFlop = spec.State.size)
@@ -154,7 +162,7 @@ theorem chipZeroGapCert_of_posts (spec : ChipZeroGapSpec)
   let ⟨hStep, hVsp⟩ :=
     qSeqSiliconStepEquiv_of_multiCut_posts spec.mod spec.pinPred spec.projOut
       encodePhysPi rmap invBit hOrigParse hFlopSz hConnPo hLeft hRight hMiter hBound
-  ⟨hStep, hNetSha, hVsp⟩
+  ⟨⟨hBij⟩, spec.hPinNonEmpty, hStep, hNetSha, hVsp⟩
 
 /-- Convert a `SizedBytes`-level `LiveMulCutSbBundle` into a `MulCutShardBundle` (`<= std3`). -/
 def LiveMulCutSbBundle.toMulCutShardBundle (c : LiveMulCutSbBundle) : MulCutShardBundle := by
@@ -201,13 +209,15 @@ def LiveMulCutSbBundle.toMulCutShardBundle (c : LiveMulCutSbBundle) : MulCutShar
 /-! ## 3. Master Generic Zero-Gap Multi-Cut Live Composition (`chip_zero_gap_live`, `<= std3`) -/
 
 /-- **Generic Zero-Gap Live Composition Theorem (`chip_zero_gap_live`, `<= std3`):**
-Composes ALL `8` verified native checkers with arbitrary `0..N` multiplier-cut shards
-(`cutBundles`) directly into `ChipZeroGapCert spec` (`QSeqSiliconStepEquiv` + SHA-256 pinning +
-raw-Verilog `ByteSpanNetlistSat`) for any `spec : ChipZeroGapSpec`. -/
+Composes kernel `BijectiveRMap` + ALL `8` verified native checkers with arbitrary `0..N`
+multiplier-cut shards (`cutBundles`) directly into `ChipZeroGapCert spec` (`BijectiveRMap` +
+non-vacuous `pinPred` + `QSeqSiliconStepEquiv` + SHA-256 pinning + raw-Verilog
+`ByteSpanNetlistSat`) for any `spec : ChipZeroGapSpec`. -/
 theorem chip_zero_gap_live
     (spec : ChipZeroGapSpec) (covCap : Nat)
     (rmap : Fin spec.State.size → Fin spec.State.size)
     (invBit : Fin spec.State.size → Bool)
+    (hBij : BijectiveRMap spec.State.size rmap)
     (nlSb elabSb pkgSb origSb emapSb vspSb wordWitSb coverSb : SizedBytes)
     (hPkgEq : pkgSb = spec.pkgSb)
     (origHdr20Sb origBodySb : SizedBytes)
@@ -359,7 +369,7 @@ theorem chip_zero_gap_live
       hRmapAgree
       (fun out j => by rw [hPoIdxEq j]; exact spec.hPoSrcOk out j)
   exact ⟨w, emap, hFlopSz, hElabParse, hMapParse,
-    chipZeroGapCert_of_posts spec (encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit
+    chipZeroGapCert_of_posts spec (encodePhysPiOfEmap emap.piMap w.nPi) rmap invBit hBij
       hNetSha hOrigParse hFlopSz hConnPoEq hLeft hRight hMiter hBound⟩
 
 #assert_std3 chipZeroGapCert_of_posts

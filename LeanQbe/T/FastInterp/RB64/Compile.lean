@@ -37,8 +37,7 @@ def size (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .call _ (as := as) bs _ k _ => as.length + 1 + size (dctx.pushDepth bs.length) k
   | .callTable _ (as := as) bs idx _ k =>
     as.length + argImmCost idx + 1 + size (dctx.pushDepth bs.length) k
-  | .roAddr _ _ => 1
-  | .stackalloc _ _ _ _ _ => 1
+  | .roAddr _ _ | .fnAddr _ _ | .callInd _ _ _ _ | .stackalloc _ _ _ _ _ => 1
   | .jnz (.imm true) t _ => size dctx t
   | .jnz (.imm false) _ e => size dctx e
   | .jnz (.var _) t e => 1 + size dctx e + size dctx t
@@ -74,8 +73,7 @@ def reqSlotsTFlat (dctx : DepthCtx) {rs : List Ty} : TFlat rs → Nat
   | .callTable _ (as := as) bs idx _ k =>
     max (dctx.depth + max (as.length + argImmCost idx) bs.length)
       (reqSlotsTFlat (dctx.pushDepth bs.length) k)
-  | .roAddr _ _ => dctx.depth
-  | .stackalloc _ _ _ _ _ => dctx.depth
+  | .roAddr _ _ | .fnAddr _ _ | .callInd _ _ _ _ | .stackalloc _ _ _ _ _ => dctx.depth
   | .jnz (.imm true) t _ => reqSlotsTFlat dctx t
   | .jnz (.imm false) _ e => reqSlotsTFlat dctx e
   | .jnz (.var _) t e => max dctx.depth (max (reqSlotsTFlat dctx e) (reqSlotsTFlat dctx t))
@@ -140,8 +138,7 @@ def emit (base : Nat) (ctx : Ctx) {rs : List Ty} : TFlat rs → List RB64.Instr
       | none => .trap
     preArgs ++ preIdx ++ [callIns] ++
       emit (base + preArgs.length + preIdx.length + 1) (ctx.pushDepth bs.length) k
-  | .roAddr _ _ => [.trap]
-  | .stackalloc _ _ _ _ _ => [.trap]
+  | .roAddr _ _ | .fnAddr _ _ | .callInd _ _ _ _ | .stackalloc _ _ _ _ _ => [.trap]
   | .jnz (.imm true) t _ => emit base ctx t
   | .jnz (.imm false) _ e => emit base ctx e
   | .jnz (.var i) t e =>

@@ -1,0 +1,25 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Wave-3 whole-block W2AG flattening (59 modular fns, 11,849 FF),
+# packed-permutation RMap bridge, and 47-shard Wave-3 partition/coverage theorems (all <= std3).
+
+# Modular W2AG v1 flattening & soundness for qBioBdmaSiliconWrap / qBioBdma (BioWholeBlockShards)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaModWordPkg_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaModWordPkg_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaModWordPkg_root
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaModWordPkg_calleesOk
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaModWordPkg_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdma_modWordPkg_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaQuartzPkgSb_valid
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards.bioBdmaQuartzPkgSb_parse
+
+# Packed-permutation RMap, 47-shard Wave-3 cover/disjointness & accounting (BioWholeBlockAlign)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.rmapOfPackedPerm_entries
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.rmapOfPackedPerm_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.sortRanges_perm
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.checkExactIntervalPartition_sound
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_ff_shards_exact_partition
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_ff_shards_cover_and_disjoint
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_po_shards_exact_partition
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_po_shards_cover_and_disjoint
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWave3_total_accounting
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign.bioWholeBlockAlign_pattern_sanity

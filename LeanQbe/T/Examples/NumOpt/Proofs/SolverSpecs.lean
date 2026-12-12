@@ -219,9 +219,9 @@ def Tier1CycleProgress (P : UnifiedProb) (cn2Ws betaWs betaWs' : List (BitVec 64
     (∀ j : Fin P.p, f64IsFinite (betaWs'.getD j.val 0#64) = true) ∧
     B.BoxFeas β' ∧
     ∀ βstar : RVec P.p, B.BoxFeas βstar →
-      (0 < R.ρMin → R.cMin = R.ρMin →
+      (0 < R.ρMin → R.ρMin ≤ R.cMin →
         B.obj β' - B.obj βstar ≤
-          bwenCycleFactorQ P.p R.ρMin R.L * (B.obj β0 - B.obj βstar) + R.E_cyc) ∧
+          bwenCycleFactorQCurv P.p R.ρMin R.cMin R.L * (B.obj β0 - B.obj βstar) + R.E_cyc_curv) ∧
       (0 < finSum (fun j : Fin P.p => ratSq (hiVal j - loVal j)) → 0 < R.L →
         let h0 := B.obj β0 - B.obj βstar
         let h1 := B.obj β' - B.obj βstar
@@ -246,7 +246,7 @@ def Tier1SolveConverges (P : UnifiedProb) (tolBits : BitVec 64) (maxItersEff : N
     B.BoxFeas βstar →
     B.obj (bwenZeroClamp B) - B.obj βstar ≤ H0 →
     0 ≤ H0 →
-    ((0 < R.ρMin ∧ R.cMin = R.ρMin ∧
+    ((0 < R.ρMin ∧ R.ρMin ≤ R.cMin ∧
         R.E_cyc / (1 - bwenCycleFactorQ P.p R.ρMin R.L) < f64ValRat tolBits ∧
         bwenCodeIterBound P.p R.ρMin R.L R.E_cyc H0 (f64ValRat tolBits) ≤ maxItersEff) ∨
      (0 < finSum (fun j : Fin P.p => ratSq (hiVal j - loVal j)) ∧ 0 < R.L ∧

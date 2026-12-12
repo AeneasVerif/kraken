@@ -36,12 +36,13 @@ public structure PackEnv where
   callTables : Array (Array UInt32) := #[]
   fnStackBytes : Array UInt32 := #[]
   stackActive : Bool := false
+  roBase : UInt64 := 0
   deriving Inhabited
 
 /-- Materialize the runtime `PackEnv` for a validated `PackedProg`. -/
 @[expose, inline] public def mkPackEnv (pp : PackedProg) : PackEnv :=
   ⟨pp.fns, pp.consts, pp.cold, pp.stdKernels, 8, pp.callTables, pp.fnStackBytes,
-    !pp.fnStackBytes.isEmpty⟩
+    !pp.fnStackBytes.isEmpty, pp.roBase⟩
 
 /-- Scale an unscaled `BankOut` next PC (`pc`) into a pre-scaled byte offset (`pc <<< 3`). -/
 @[expose, always_inline] public def bankOutToByte : BankOut → BankOut
@@ -651,13 +652,14 @@ public theorem stepBankAux_congr_prog {P1 P2 : Prog} {fns : Array FnInfo}
     (h1 : fns = P1.fns) (h2 : fns = P2.fns)
     {ct : Array (Array UInt32)} (hct1 : ct = P1.callTables) (hct2 : ct = P2.callTables)
     {fsb : Array UInt32} (hfsb1 : fsb = P1.fnStackBytes) (hfsb2 : fsb = P2.fnStackBytes)
+    {roB : UInt64} (hro1 : roB = P1.roBase) (hro2 : roB = P2.roBase)
     (pc : USize) (hi mem : ByteArray) (bank : CallBank)
     (hmem : mem.size < USize.size) (hhi : hi.size < USize.size) (hbank : CallBankOk bank)
     (ins : Instr)
     (hs1 : VM.InstrSafe P1 ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins)
     (hs2 : VM.InstrSafe P2 ⟨pc, hi, mem, bank.toStack, bank.retCount⟩ ins) :
-    stepBankAux P1 fns h1 ct hct1 fsb hfsb1 pc hi mem bank hmem hhi hbank ins hs1 =
-    stepBankAux P2 fns h2 ct hct2 fsb hfsb2 pc hi mem bank hmem hhi hbank ins hs2 := by
+    stepBankAux P1 fns h1 ct hct1 fsb hfsb1 roB hro1 pc hi mem bank hmem hhi hbank ins hs1 =
+    stepBankAux P2 fns h2 ct hct2 fsb hfsb2 roB hro2 pc hi mem bank hmem hhi hbank ins hs2 := by
   unfold stepBankAux
   split
   · next hcr =>
@@ -693,7 +695,7 @@ public theorem packLoopInv_decBase {env : PackEnv} {w : ByteArray} {pcByte : USi
     {hf : pcByte.toNat + 8 ≤ w.size} {hz : w.size < packWordsLimit}
     {op : UInt8} (hOp : pb0 w hf = op) (hns : superDescOfOp? op = none) :
     ∃ ins, decodeWord w env.consts env.cold pcByte hf hz = some ins ∧
-      VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0⟩
+      VM.InstrSafe ⟨#[], env.fns, #[], env.callTables, #[], 0, 0⟩
         ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩ ins := by
   obtain ⟨P, pp, hchk, henv, hw, hp⟩ := inv
   have hm := (checkPacked_sound hchk).1

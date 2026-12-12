@@ -79,73 +79,93 @@ mutual
   rs)`. When `allowTables = true`, `.callTable` is legalized (requiring `widenWidth 32 = 32`);
   when `allowTables = false` (default), `.callTable` fails closed to `.hlt`. -/
 def legalExpr (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
-    (e : Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false) :
+    (e : Expr (LVar target V) (LLab target L) rs) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) :
     Expr V L (target.legalSig rs) :=
   match e with
-  | .let_ op k => legalOp target op fun res => legalExpr target (k res) allowTables
+  | .let_ op k => legalOp target op fun res => legalExpr target (k res) allowTables allowCallInd
   | .roAddr sym k =>
     if h64 : target.widenWidth 64 = 64 then
       .roAddr sym fun p =>
-        legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables
+        legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables allowCallInd
+    else .hlt
+  | .fnAddr sym k =>
+    if allowCallInd then
+      if h64 : target.widenWidth 64 = 64 then
+        .fnAddr sym fun p =>
+          legalExpr target (k (castArgBits h64.symm (.var p), ())) allowTables allowCallInd
+      else .hlt
     else .hlt
   | .load t a k =>
     if h64 : target.widenWidth 64 = 64 then
       legalLoad target t (castArgBits h64 (legalArg target a).1) fun res =>
-        legalExpr target (k res) allowTables
+        legalExpr target (k res) allowTables allowCallInd
     else .hlt
   | .store (t := t) v a k =>
     if h64 : target.widenWidth 64 = 64 then
       legalStore target t (legalArg target v) (castArgBits h64 (legalArg target a).1)
-        (legalExpr target k allowTables)
+        (legalExpr target k allowTables allowCallInd)
     else .hlt
   | .call f (as := as) (bs := bs) (hint := h) args k =>
     .call f (as := target.legalSig as) (bs := target.legalSig bs) (hint := h)
       (joinArgs target args) fun res =>
-        legalExpr target (k (splitParams target bs res)) allowTables
+        legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
   | .callTable tbl (as := as) (bs := bs) idx args k =>
     if allowTables then
       if h32 : target.widenWidth 32 = 32 then
         .callTable tbl (as := target.legalSig as) (bs := target.legalSig bs)
           (castArgBits h32 (legalArg target idx).1) (joinArgs target args) fun res =>
-            legalExpr target (k (splitParams target bs res)) allowTables
+            legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
+      else .hlt
+    else .hlt
+  | .callInd fn (as := as) (bs := bs) args k =>
+    if allowCallInd then
+      if h64 : target.widenWidth 64 = 64 then
+        .callInd (as := target.legalSig as) (bs := target.legalSig bs)
+          (castArgBits h64 (legalArg target fn).1) (joinArgs target args) fun res =>
+            legalExpr target (k (splitParams target bs res)) allowTables allowCallInd
       else .hlt
     else .hlt
   | .stackalloc size align (ts := ts) body k =>
     if h64 : target.widenWidth 64 = 64 then
       .stackalloc size align (ts := target.legalSig ts)
         (fun p d =>
-          legalExpr target (body (castArgBits h64.symm (.var p), ()) d) allowTables)
-        (fun res => legalExpr target (k (splitParams target ts res)) allowTables)
+          legalExpr target (body (castArgBits h64.symm (.var p), ()) d) allowTables allowCallInd)
+        (fun res => legalExpr target (k (splitParams target ts res)) allowTables allowCallInd)
     else .hlt
   | .jnz c t e =>
-    .jnz (legalArg target c).1 (legalExpr target t allowTables) (legalExpr target e allowTables)
+    .jnz (legalArg target c).1 (legalExpr target t allowTables allowCallInd)
+      (legalExpr target e allowTables allowCallInd)
   | .jump j args => .jump j (joinArgs target args)
   | .ret vs => .ret (joinArgs target vs)
   | .exit f (as := as) args => .exit f (as := target.legalSig as) (joinArgs target args)
   | .hlt => .hlt
   | .group (sig := sig) bodies k =>
     .group (sig := sig.map target.legalSig)
-      (fun Js => legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables)
-      (fun Js => legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables)
+      (fun Js =>
+        legalBlocks target (bodies (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
+      (fun Js =>
+        legalExpr target (k (tupLiftMap target.legalSig L Js)) allowTables allowCallInd)
 
 /-- Legalize a block list `Blocks`. -/
 def legalBlocks (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {sig : List (List Ty)} (bs : Blocks (LVar target V) (LLab target L) rs sig)
-    (allowTables : Bool := false) :
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
     Blocks V L (target.legalSig rs) (sig.map target.legalSig) :=
   match bs with
   | .nil => .nil
   | .cons (ts := ts) b bs =>
-    .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables)
-      (legalBlocks target bs allowTables)
+    .cons (fun xs => legalExpr target (b (splitParams target ts xs)) allowTables allowCallInd)
+      (legalBlocks target bs allowTables allowCallInd)
 end
 
 /-- Legalize a closed typed function `Func as rs` for `target`. -/
 def Func.legal (target : LegalTarget) {as rs : List Ty} (f : Func as rs)
-    (allowTables : Bool := false) :
+    (allowTables : Bool := false) (allowCallInd : Bool := false) :
     Func (target.legalSig as) (target.legalSig rs) :=
   fun V L xs =>
-    legalExpr target (f (LVar target V) (LLab target L) (splitParams target as xs)) allowTables
+    legalExpr target (f (LVar target V) (LLab target L) (splitParams target as xs))
+      allowTables allowCallInd
 
 /-- Table-aware legalization of a closed typed function `Func as rs` for `target`. -/
 abbrev Func.legalTables (target : LegalTarget) {as rs : List Ty} (f : Func as rs) :
@@ -153,8 +173,10 @@ abbrev Func.legalTables (target : LegalTarget) {as rs : List Ty} (f : Func as rs
   Func.legal target f true
 
 /-- Legalize a named typed function `Fn`. -/
-def Fn.legal (target : LegalTarget) (fn : Fn) (allowTables : Bool := false) : Fn :=
-  ⟨fn.name, target.legalSig fn.as, target.legalSig fn.rs, Func.legal target fn.body allowTables⟩
+def Fn.legal (target : LegalTarget) (fn : Fn) (allowTables : Bool := false)
+    (allowCallInd : Bool := false) : Fn :=
+  ⟨fn.name, target.legalSig fn.as, target.legalSig fn.rs,
+    Func.legal target fn.body allowTables allowCallInd⟩
 
 /-- Table-aware legalization of a named typed function `Fn`. -/
 abbrev Fn.legalTables (target : LegalTarget) (fn : Fn) : Fn :=
@@ -455,6 +477,8 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
         checkLegalArgs Γ args && k.isLegal target (pushNormal ts Γ) Δ
   | .roAddr _ k =>
     target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ
+  | .fnAddr _ k =>
+    target.isLegalTy i64 && k.isLegal target ((i64, .normal) :: Γ) Δ
   | .load t a k =>
     target.isLegalTy t && checkLegalArg Γ i64 a && k.isLegal target ((t, .normal) :: Γ) Δ
   | .store (t := t) v a k =>
@@ -465,6 +489,10 @@ def TFlat.isLegal (target : LegalTarget) {rs : List Ty}
   | .callTable _ (as := as) bs idx args k =>
     target.isLegalTy i32 && target.isLegalSig as && target.isLegalSig bs &&
       checkLegalArg Γ i32 idx && checkLegalArgs Γ args &&
+      k.isLegal target (pushNormal bs Γ) Δ
+  | .callInd fn (as := as) bs args k =>
+    target.isLegalTy i64 && target.isLegalSig as && target.isLegalSig bs &&
+      checkLegalArg Γ i64 fn && checkLegalArgs Γ args &&
       k.isLegal target (pushNormal bs Γ) Δ
   | .stackalloc _ _ ts body k =>
     target.isLegalTy i64 && target.isLegalSig ts &&
@@ -551,11 +579,13 @@ mutual
 def TFlat.supportsSource (target : LegalTarget) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => target.supportsOpCode op.code && k.supportsSource target
   | .roAddr _ k => k.supportsSource target
+  | .fnAddr _ _ => false
   | .load t _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSource target
   | .store (t := t) _ _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSource target
   | .call _ (as := as) bs _ k _ =>
     as.all target.supportsTy && bs.all target.supportsTy && k.supportsSource target
   | .callTable _ _ _ _ _ => false
+  | .callInd _ _ _ _ => false
   | .stackalloc _ _ ts body k =>
     ts.all target.supportsTy && body.supportsSource target && k.supportsSource target
   | .jnz _ t e => t.supportsSource target && e.supportsSource target
@@ -585,6 +615,7 @@ mutual
 def TFlat.supportsSourceTables (target : LegalTarget) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => target.supportsOpCode op.code && k.supportsSourceTables target
   | .roAddr _ k => k.supportsSourceTables target
+  | .fnAddr _ _ => false
   | .load t _ k => target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceTables target
   | .store (t := t) _ _ k =>
     target.supportsTy t && t.bytes ≤ 2 ^ 64 && k.supportsSourceTables target
@@ -593,6 +624,7 @@ def TFlat.supportsSourceTables (target : LegalTarget) {rs : List Ty} : TFlat rs 
   | .callTable _ (as := as) bs _ _ k =>
     (32 ∈ target.bitWidths) && as.all target.supportsTy && bs.all target.supportsTy &&
       k.supportsSourceTables target
+  | .callInd _ _ _ _ => false
   | .stackalloc _ _ ts body k =>
     ts.all target.supportsTy && body.supportsSourceTables target && k.supportsSourceTables target
   | .jnz _ t e => t.supportsSourceTables target && e.supportsSourceTables target

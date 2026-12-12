@@ -502,8 +502,8 @@ private theorem checkJump0Inc1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         have hv : nextA.val = iVal + 1#64 := sigma_val_eq hNext
         rw [hv] at hwp; exact hwp
     · cases hChk
-  | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
-  | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+  | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
+  | callInd _ _ _ _ | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ hChk _ _; cases hChk
 
 private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg K i64} :
@@ -528,7 +528,8 @@ private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg
           simp only [hSp, hA] at hm; split at hm
           · cases hm; exact ⟨rfl, rfl⟩
           · cases hm
-  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
+  | .roAddr _ _, _, _, hm | .fnAddr _ _, _, _, hm | .load _ _ _, _, _, hm
+  | .call _ _ _ _ _, _, _, hm | .callInd _ _ _ _, _, _, hm
   | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
@@ -595,7 +596,8 @@ private theorem matchBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
               have hAddrVal := sigma_val_eq hEqAddr
               exact ⟨hAddrVal ▸ hwp.1, checkJump0Inc1_wp cont hChk hEnv (hAddrVal ▸ hwp.2)⟩
           · rw [ite_eq_right hChk] at hm; cases hm
-  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .call _ _ _ _ _, _, _, hm
+  | .roAddr _ _, _, _, hm | .fnAddr _ _, _, _, hm | .load _ _ _, _, _, hm
+  | .call _ _ _ _ _, _, _, hm | .callInd _ _ _ _, _, _, hm
   | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
   | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchBodyTail] at hm; cases hm
 
@@ -653,9 +655,10 @@ private theorem matchFillBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
         exact ht vsLocal iVal m hEnv
           (hwp.1 (by rw [sigma_val_eq hCEq, ← hLtEq]; exact hC)) baseA oVal hBs hO
     | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
-  | .roAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .store _ _ _, _, _, hm
-  | .call _ _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
-  | .hlt, _, _, hm | .group _ _, _, _, hm => by dsimp only [matchFillBody] at hm; cases hm
+  | .roAddr _ _, _, _, hm | .fnAddr _ _, _, _, hm | .load _ _ _, _, _, hm | .store _ _ _, _, _, hm
+  | .call _ _ _ _ _, _, _, hm | .callInd _ _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm
+  | .exit _ _, _, _, hm | .hlt, _, _, hm | .group _ _, _, _, hm => by
+    dsimp only [matchFillBody] at hm; cases hm
 
 private theorem liftOp_cmp_wp {o : CmpOp} {a b : Arg Val i64} {K : Tup Val [.bool] → Prop}
     (hK : K (o.evalBits a.val b.val, ())) :
@@ -750,9 +753,10 @@ private theorem matchFillBody_stripJnz_wp {Γ : Env} {rs : List Ty} {Q : Post rs
           fun hC => hwp.2 (Bool.eq_false_iff.mpr (by
             rw [sigma_val_eq hCEq, ← hLtEq]; exact hC))⟩
       | loopI | outer _ | const _ | add _ _ | shlConst _ _ | other => rw [hc] at hm; cases hm
-  | .roAddr _ _, _, _, _, _, hm, _
+  | .roAddr _ _, _, _, _, _, hm, _ | .fnAddr _ _, _, _, _, _, hm, _
   | .load _ _ _, _, _, _, _, hm, _ | .store _ _ _, _, _, _, _, hm, _
-  | .call _ _ _ _ _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, hm, _
+  | .call _ _ _ _ _, _, _, _, _, hm, _ | .callInd _ _ _ _, _, _, _, _, hm, _
+  | .jump _ _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by
     dsimp only [matchFillBody] at hm; cases hm
@@ -1235,6 +1239,10 @@ private theorem zpeelTFAux_roAddr (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasO
     {rs : List Ty} (sym : Sym) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.roAddr sym k) =
       .roAddr sym (zpeelTFAux cfg (cenv.push none) (hasOff.push false) k) := rfl
+private theorem zpeelTFAux_fnAddr (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
+    {rs : List Ty} (sym : Sym) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.fnAddr sym k) =
+      .fnAddr sym (zpeelTFAux cfg (cenv.push none) (hasOff.push false) k) := rfl
 private theorem zpeelTFAux_load (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
     {rs : List Ty} (t : Ty) (a : Arg K i64) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.load t a k) =
@@ -1253,6 +1261,12 @@ private theorem zpeelTFAux_callTable (cfg : ZeroPeelConfig) (cenv : ConstEnv) (h
     (args : Tup (Arg K) as) (k : TFlat rs) :
     zpeelTFAux cfg cenv hasOff (.callTable tbl bs idx args k) =
       .callTable tbl bs idx args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+        (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
+private theorem zpeelTFAux_callInd (cfg : ZeroPeelConfig) (cenv : ConstEnv) (hasOff : Array Bool)
+    {rs : List Ty} (fn : Arg K i64) {as : List Ty} (bs : List Ty)
+    (args : Tup (Arg K) as) (k : TFlat rs) :
+    zpeelTFAux cfg cenv hasOff (.callInd fn bs args k) =
+      .callInd fn bs args (zpeelTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
         (hasOff ++ (bs.map fun _ => false).toArray) k) := rfl
 private theorem zpeelTFAux_stackalloc (cfg : ZeroPeelConfig) (cenv : ConstEnv)
     (hasOff : Array Bool) {rs : List Ty} (size align : Nat) (ts : List Ty) (b k : TFlat rs) :
@@ -1412,6 +1426,10 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
     rw [wfCheck_roAddr_eq] at h
     rw [zpeelTFAux_roAddr, wfCheck_roAddr_eq]
     exact wfCheck_zpeelTFAux cfg _ _ k (i64 :: G) D h
+  | cenv, hasOff, .fnAddr _ k, G, D, h => by
+    rw [wfCheck_fnAddr_eq] at h
+    rw [zpeelTFAux_fnAddr, wfCheck_fnAddr_eq]
+    exact wfCheck_zpeelTFAux cfg _ _ k (i64 :: G) D h
   | cenv, hasOff, .load t _ k, G, D, h => by
     rw [wfCheck_load_eq, Bool.and_eq_true] at h
     rw [zpeelTFAux_load, wfCheck_load_eq, Bool.and_eq_true]
@@ -1427,6 +1445,10 @@ private theorem wfCheck_zpeelTFAux (cfg : ZeroPeelConfig) {rs : List Ty} :
   | cenv, hasOff, .callTable _ bs _ _ k, G, D, h => by
     rw [wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true] at h
     rw [zpeelTFAux_callTable, wfCheck_callTable_eq, Bool.and_eq_true, Bool.and_eq_true]
+    exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
+  | cenv, hasOff, .callInd _ bs _ k, G, D, h => by
+    rw [wfCheck_callInd_eq, Bool.and_eq_true, Bool.and_eq_true] at h
+    rw [zpeelTFAux_callInd, wfCheck_callInd_eq, Bool.and_eq_true, Bool.and_eq_true]
     exact ⟨h.1, wfCheck_zpeelTFAux cfg _ _ k (pushTypes bs G) D h.2⟩
   | cenv, hasOff, .stackalloc _ _ ts b k, G, D, h => by
     rw [wfCheck_stackalloc_eq, Bool.and_eq_true] at h
@@ -1817,7 +1839,8 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty}
       rw [hda] at hwp; dsimp only at hwp ⊢; rw [wp_let] at hwp ⊢
       exact evalConstOp_wp hC op hda (fun r hCr hr => zpeelTFAux_wp cfg _ _ k _ D hwf.2
         (pushTup r vs) ls₁ ls₂ hCr (CtxTypes_pushTup r hG) hD₁ hD₂ hLs hr) hwp
-  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _ => fun hwp => False.elim hwp
+  | _, _, .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _
+  | _, _, .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _ => fun hwp => False.elim hwp
   | cenv, hasOff, .load t a k, G, D, hwf, vs, ls₁, ls₂, hC, hG, hD₁, hD₂, hLs => by
     intro hwp
     rw [wfCheck_load_eq, Bool.and_eq_true] at hwf
@@ -1872,6 +1895,10 @@ private theorem zpeelTFAux_wp {Γ : Env} {rs : List Ty}
         exact ⟨f, hf, P, E, hPre, fun r m' hp => zpeelTFAux_wp cfg _ _ k (pushTypes bs G) D hwf.2
           (pushTup r vs) ls₁ ls₂ (constEnvMatch_push_nones hC r)
           (CtxTypes_pushTup r hG) hD₁ hD₂ hLs (hPost r m' hp), hEx⟩
+  | _, _, .callInd fn _ args _, _, _, _, vs, _, _, _, _, _, _, _ => by
+    intro hwp; rw [denote_callInd_eq] at hwp
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at hwp <;> exact False.elim hwp
   | cenv, hasOff, .stackalloc size align ts b k, G, D, hwf, vs, ls₁, ls₂,
       hC, hG, hD₁, hD₂, hLs => by
     rename_i Q X m
@@ -2128,6 +2155,9 @@ private theorem zpeelTFAux_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, _, .roAddr _ k, h => by
     rw [zpeelTFAux_roAddr]; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
     exact zpeelTFAux_callsOk cfg _ _ k h
+  | _, _, .fnAddr _ k, h => by
+    rw [zpeelTFAux_fnAddr]; simp only [PassFlatKit.callsOkTF_fnAddr] at h ⊢
+    exact zpeelTFAux_callsOk cfg _ _ k h
   | _, _, .load _ _ k, h => by
     rw [zpeelTFAux_load]; simp only [PassFlatKit.callsOkTF_load] at h ⊢
     exact zpeelTFAux_callsOk cfg _ _ k h
@@ -2140,6 +2170,9 @@ private theorem zpeelTFAux_callsOk {allowed : List SigEntry} {exits : List Sym}
   | _, _, .callTable _ _ _ _ k, h => by
     rw [zpeelTFAux_callTable]; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
     exact ⟨h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩
+  | _, _, .callInd _ _ _ k, h => by
+    rw [zpeelTFAux_callInd]; simp only [PassFlatKit.callsOkTF_callInd] at h ⊢
+    exact zpeelTFAux_callsOk cfg _ _ k h
   | cenv, hasOff, .stackalloc _ _ _ b k, h => by
     rw [zpeelTFAux_stackalloc]; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
     exact ⟨zpeelTFAux_callsOk cfg _ _ b h.1, zpeelTFAux_callsOk cfg _ _ k h.2⟩

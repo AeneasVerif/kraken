@@ -49,7 +49,7 @@ in `bio_bdma.sv:687-710, 1703-1869, 1931`, silicon config: `REGISTER_RAM` define
      `ctl_action_sync`)
    - `core_clk_count` (`30` FF, NO async reset: `0` when `!en_sync`, else `core_clk_count + 1`)
    - `clkdiv_reset = !reset_n || (clkdiv_restart && !cmatpg)`
-   - `core_resetn = reset_n && (!a_restart || cmatpg)`.
+   - `core_resetn = (!a_restart && reset_n) || cmatpg` (netlist `CDN`, `FRONTEND_NOTES.md:129`).
 
 Provenance: mirrors `github.com/baochip/baochip-1x` @ `86d5293` (`tapeout-a1`, CERN-OHL-W-2.0).
 -/
@@ -200,9 +200,9 @@ quartz_struct! PerCoreGlueOut where
       else if inp.ctl_action_sync then inp.en
       else st.en_sync
     let clkCountNext := if !st.en_sync then 0#30 else st.core_clk_count + 1#30
-    -- Reset & clock-gate outputs (L1859, L1867, L1931)
+    -- Reset & clock-gate outputs (L1859, L1867, L1931; netlist CDN `FRONTEND_NOTES.md:129`)
     let clkdivReset := !inp.reset_n || (inp.clkdiv_restart && !inp.cmatpg)
-    let coreResetn  := inp.reset_n && (!inp.a_restart || inp.cmatpg)
+    let coreResetn  := (!inp.a_restart && inp.reset_n) || inp.cmatpg
     let coreClkEn   := $(qIcgEnable (quartz| !stall) (quartz| inp.cmatpg))
     let st' : PerCoreGlueState := {
       quantum                := quantumNext,
@@ -705,6 +705,23 @@ theorem perCoreGlue_quantum_resumes_nonvacuous :
   refine ⟨st0, inpDiv, inpExt, inpDiv, rfl, rfl, rfl, rfl, rfl, rfl,
     Or.inl ⟨rfl, rfl⟩, rfl, rfl, rfl, rfl, Or.inr ⟨rfl, by decide, rfl⟩,
     by decide, by decide, rfl, rfl⟩
+
+/-- **ATPG Reset Override (`qPerCoreGlue_core_resetn_cmatpg_override`, `<= std3`):**
+At `(reset_n = 0#1, cmatpg = 1#1)`, `qPerCoreGlue` outputs `core_resetn = 1#1` for arbitrary
+`a_restart`, matching silicon netlist `CDN = (~a_restart & reset_n) | cmatpg`
+(`FRONTEND_NOTES.md:129`, closing Audit R99 `P1-11`). -/
+theorem qPerCoreGlue_core_resetn_cmatpg_override
+    (st : PerCoreGlueState) (inp : PerCoreGlueIn)
+    (hRst0 : inp.reset_n = 0#1) (hAtpg1 : inp.cmatpg = 1#1) :
+    (PerCoreGlueOut.ofQ (qPerCoreGlue.stepFn (PerCoreGlueState.toQ st)
+      (PerCoreGlueIn.toQ inp)).2).core_resetn = 1#1 := by
+  have hOut :
+      (PerCoreGlueOut.ofQ (qPerCoreGlue.stepFn (PerCoreGlueState.toQ st)
+        (PerCoreGlueIn.toQ inp)).2).core_resetn =
+      ((BitVec.ofBool (inp.a_restart == 0#1) &&& inp.reset_n) ||| inp.cmatpg) := rfl
+  rw [hOut, hRst0, hAtpg1]
+  have h : ∀ x : BitVec 1, ((BitVec.ofBool (x == 0#1) &&& 0#1) ||| 1#1) = 1#1 := by decide
+  exact h inp.a_restart
 
 end
 

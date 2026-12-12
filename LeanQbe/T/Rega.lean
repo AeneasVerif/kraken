@@ -1909,12 +1909,14 @@ def deferScan {I : Isa} (h : I.Hints) {rs : List Ty} :
         else acc.2
       | _, _ => acc.2
     deferScan h k' (nv + ts.length) nl (ip + 1) (accJ, accL)
-  | .roAddr _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
+  | .roAddr _ k, nv, nl, ip, acc | .fnAddr _ k, nv, nl, ip, acc =>
+    deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .load _ _ k, nv, nl, ip, acc => deferScan h (k nv) (nv + 1) nl (ip + 1) acc
   | .store _ _ k, nv, nl, ip, acc => deferScan h k nv nl (ip + 1) acc
   | .call (bs := bs) _ _ k _, nv, nl, ip, acc =>
     deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
-  | .callTable (bs := bs) _ _ _ k, nv, nl, ip, acc =>
+  | .callTable (bs := bs) _ _ _ k, nv, nl, ip, acc
+  | .callInd (bs := bs) _ _ k, nv, nl, ip, acc =>
     deferScan h (k (Tup.levels bs nv)) (nv + bs.length) nl (ip + 1) acc
   | .stackalloc _ _ (ts := ts) body k, nv, nl, ip, acc =>
     let (acc1, nv1, nl1, ip1) := deferScan h (body nv nl) (nv + 1) (nl + 1) (ip + 1) acc
@@ -2144,6 +2146,8 @@ def lowerExpr (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerExpr I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables
             usesYmm spCur)
+  | .fnAddr _ _ => .error "fnAddr: unsupported"
+  | .callInd _ _ _ => .error "callInd: unsupported"
   | .load t a k =>
     match stepPre I h ip st with
     | none => .error "load: pre"

@@ -539,6 +539,171 @@ theorem substReuseAlts_maxId (rcMode : Bool) (tok : Nat) (ci : LcCtor) (relaxed 
     · exact substReuseAlts_maxId rcMode tok ci relaxed rest htok hc.2 p hmem
 end
 
+section InsertStepEqs
+variable {x : Nat} {ci : LcCtor} {relaxed : Bool}
+
+theorem insertAtDeathRc_eq_1 {y n : Nat} {chk : Bool} {k : LcCode} :
+    insertAtDeathRc x ci relaxed (.dec y n chk k) = (
+      if y == x then
+        if n == 1 && !codeUsesVar x k then do
+          let tok ← freshId
+          let (k', ch) := substReuse true tok ci relaxed k
+          if ch then pure (.let_ tok .tobject (.reset ci.size x) k')
+          else pure (.dec y n chk k)
+        else pure (.dec y n chk k)
+      else do pure (.dec y n chk (← insertAtDeathRc x ci relaxed k))) := rfl
+theorem insertAtDeathRc_eq_2 {z : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} :
+    insertAtDeathRc x ci relaxed (.let_ z ty v k) = (
+      if z == x || valIsCtorUsing x v || valIsOwnedUse x v then pure (.let_ z ty v k)
+      else do pure (.let_ z ty v (← insertAtDeathRc x ci relaxed k))) := rfl
+theorem insertAtDeathRc_eq_3 {y n : Nat} {chk : Bool} {k : LcCode} :
+    insertAtDeathRc x ci relaxed (.inc y n chk k) = (
+      if y == x then pure (.inc y n chk k)
+      else do pure (.inc y n chk (← insertAtDeathRc x ci relaxed k))) := rfl
+theorem insertAtDeathRc_eq_4 {discr : Nat} {alts : List (LcPat × LcCode)} :
+    insertAtDeathRc x ci relaxed (.cases discr alts) = (
+      if codeUsesVar x (.cases discr alts) then
+        if discr == x then pure (.cases discr alts)
+        else do pure (.cases discr (← insertAtDeathRcAlts x ci relaxed alts))
+      else pure (.cases discr alts)) := rfl
+theorem insertAtDeathRcAlts_eq_1 :
+    insertAtDeathRcAlts x ci relaxed [] = pure [] := rfl
+theorem insertAtDeathRcAlts_eq_2 {pat : LcPat} {b : LcCode} {rest : List (LcPat × LcCode)} :
+    insertAtDeathRcAlts x ci relaxed ((pat, b) :: rest) = (
+      do
+      let b' ← insertAtDeathRc x ci relaxed b
+      let rest' ← insertAtDeathRcAlts x ci relaxed rest
+      pure ((pat, b') :: rest')) := rfl
+
+theorem insertAtDeathPreRcGo_eq_1 {discr : Nat} {alts : List (LcPat × LcCode)} :
+    insertAtDeathPreRcGo x ci relaxed (.cases discr alts) = (
+      if codeUsesVar x (.cases discr alts) then
+        if discr == x then pure (.cases discr alts, true)
+        else do
+          let alts' ← insertAtDeathPreRcAlts x ci relaxed alts
+          pure (.cases discr alts', true)
+      else pure (.cases discr alts, false)) := rfl
+theorem insertAtDeathPreRcGo_eq_2 {j : Nat} {ps : List LcParam} {body k : LcCode} :
+    insertAtDeathPreRcGo x ci relaxed (.jp j ps body k) = (
+      if ps.any (·.id == x) then do
+        let (k', fk) ← insertAtDeathPreRcGo x ci relaxed k
+        pure (.jp j ps body k', fk)
+      else do
+        let (k', fk) ← insertAtDeathPreRcGo x ci relaxed k
+        let (body', fb) ← insertAtDeathPreRcGo x ci relaxed body
+        pure (.jp j ps body' k', fk || fb)) := rfl
+theorem insertAtDeathPreRcGo_eq_3 {z : Nat} {ty : LcTy} {v : LcVal} {k : LcCode} :
+    insertAtDeathPreRcGo x ci relaxed (.let_ z ty v k) = (
+      if valIsCtorUsing x v then pure (.let_ z ty v k, true)
+      else if z == x then pure (.let_ z ty v k, valUsesVar x v)
+      else do
+        let (k', found) ← insertAtDeathPreRcGo x ci relaxed k
+        if found then pure (.let_ z ty v k', true)
+        else if valIsOwnedUse x v then pure (.let_ z ty v k', true)
+        else if valUsesVar x v then do
+          let k'' ← tryInsertPreRc x ci relaxed k'
+          pure (.let_ z ty v k'', true)
+        else pure (.let_ z ty v k', false)) := rfl
+theorem insertAtDeathPreRcGo_eq_4 {z i y : Nat} {k : LcCode} :
+    insertAtDeathPreRcGo x ci relaxed (.uset z i y k) = (
+      if z == x then pure (.uset z i y k, true)
+      else do
+        let (k', found) ← insertAtDeathPreRcGo x ci relaxed k
+        if found then pure (.uset z i y k', true)
+        else if y == x then do
+          let k'' ← tryInsertPreRc x ci relaxed k'
+          pure (.uset z i y k'', true)
+        else pure (.uset z i y k', false)) := rfl
+theorem insertAtDeathPreRcGo_eq_5 {z n off y : Nat} {ty : LcTy} {k : LcCode} :
+    insertAtDeathPreRcGo x ci relaxed (.sset z n off y ty k) = (
+      if z == x then pure (.sset z n off y ty k, true)
+      else do
+        let (k', found) ← insertAtDeathPreRcGo x ci relaxed k
+        if found then pure (.sset z n off y ty k', true)
+        else if y == x then do
+          let k'' ← tryInsertPreRc x ci relaxed k'
+          pure (.sset z n off y ty k'', true)
+        else pure (.sset z n off y ty k', false)) := rfl
+theorem insertAtDeathPreRcAlts_eq_1 :
+    insertAtDeathPreRcAlts x ci relaxed [] = pure [] := rfl
+theorem insertAtDeathPreRcAlts_eq_2 {pat : LcPat} {b : LcCode} {rest : List (LcPat × LcCode)} :
+    insertAtDeathPreRcAlts x ci relaxed ((pat, b) :: rest) = (do
+      let (b', alive) ← insertAtDeathPreRcGo x ci relaxed b
+      let b'' ← if alive then pure b' else tryInsertPreRc x ci relaxed b'
+      let rest' ← insertAtDeathPreRcAlts x ci relaxed rest
+      pure ((pat, b'') :: rest')) := rfl
+
+variable {ctors : List LcCtor} {rcMode : Bool} {already : List Nat}
+
+theorem insertResetReusePassM_eq_1 {alts : List (LcPat × LcCode)} :
+    insertResetReusePassM ctors rcMode relaxed already (.cases x alts) = (
+      do
+      let skip := already.contains x
+      let already' := if skip then already else x :: already
+      let alts' ← insertResetReuseAltsM ctors rcMode relaxed already' skip x alts
+      pure (.cases x alts')) := rfl
+theorem insertResetReusePassM_eq_2 {j : Nat} {ps : List LcParam} {body k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.jp j ps body k) = (
+      do
+      let alreadyB := ps.foldl (fun acc p => if p.borrow then p.id :: acc else acc) already
+      let body' ← insertResetReusePassM ctors rcMode relaxed alreadyB body
+      let k' ← insertResetReusePassM ctors rcMode relaxed already k
+      pure (.jp j ps body' k')) := rfl
+theorem insertResetReusePassM_eq_3 {ty : LcTy} {v : LcVal} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.let_ x ty v k) = (
+      do
+      pure (.let_ x ty v (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_4 {i : Nat} {y : LcArg} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.oset x i y k) = (
+      do
+      pure (.oset x i y (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_5 {i y : Nat} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.uset x i y k) = (
+      do
+      pure (.uset x i y (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_6 {n off y : Nat} {ty : LcTy} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.sset x n off y ty k) = (
+      do
+      pure (.sset x n off y ty (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_7 {cidx : Nat} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.setTag x cidx k) = (
+      do
+      pure (.setTag x cidx (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_8 {n : Nat} {chk : Bool} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.inc x n chk k) = (
+      do
+      pure (.inc x n chk (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_9 {n : Nat} {chk : Bool} {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.dec x n chk k) = (
+      do
+      pure (.dec x n chk (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReusePassM_eq_10 {k : LcCode} :
+    insertResetReusePassM ctors rcMode relaxed already (.del x k) = (
+      do
+      pure (.del x (← insertResetReusePassM ctors rcMode relaxed already k))) := rfl
+theorem insertResetReuseAltsM_eq_1 {skip : Bool} :
+    insertResetReuseAltsM ctors rcMode relaxed already skip x [] = pure [] := rfl
+theorem insertResetReuseAltsM_eq_2 {skip : Bool} {pat : LcPat} {b : LcCode}
+    {rest : List (LcPat × LcCode)} :
+    insertResetReuseAltsM ctors rcMode relaxed already skip x ((pat, b) :: rest) = (
+      do
+      let b1 ← insertResetReusePassM ctors rcMode relaxed already b
+      let b2 ←
+        if skip then pure b1
+        else
+          match pat with
+          | .dflt => pure b1
+          | .ctor cidx cname =>
+            match lookupCtor ctors cidx cname with
+            | none => pure b1
+            | some ci =>
+              if ci.isScalar then pure b1
+              else if rcMode then insertAtDeathRc x ci relaxed b1
+              else insertAtDeathPreRc x ci relaxed b1
+      let rest' ← insertResetReuseAltsM ctors rcMode relaxed already skip x rest
+      pure ((pat, b2) :: rest')) := rfl
+end InsertStepEqs
+
 end LeanQbe.T.LeanLCNF.Passes.ResetReuse
 
 end

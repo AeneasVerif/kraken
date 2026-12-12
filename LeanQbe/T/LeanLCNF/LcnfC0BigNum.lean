@@ -31,50 +31,64 @@ namespace LeanQbe.T.LeanLCNF
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 
+def LcnfC0BaseRt.sizeof : Nat := 33672
+
+structure LcnfC0BigNumRt where
+  base_s_large_free : BitVec 64
+  base_s_ba_empty : BitVec 64
+  base_s_cur : BitVec 64
+  base_s_end : BitVec 64
+  base_s_work : BitVec 64
+  base_s_work_cap : BitVec 64
+  base_s_chunks : BitVec 64
+  base_s_nchunks : BitVec 64
+  base_s_chunks_cap : BitVec 64
+  base_s_st_allocs : BitVec 64
+  base_s_st_frees : BitVec 64
+  base_s_st_live : BitVec 64
+  base_s_st_peak_live : BitVec 64
+  base_s_st_persistent : BitVec 64
+  base_s_st_reused : BitVec 64
+  base_s_st_cold_decs : BitVec 64
+  base_s_st_bytes : BitVec 64
+  scratch : BitVec 64
+  scratch_cap : BitVec 64
+
+def LcnfC0BigNumRt.sizeof : Nat := 33688
+
+def LcnfC0BigNumRt.At (p : BitVec 64) (s : LcnfC0BigNumRt) :
+    Std.ExtHashMap (BitVec 64) UInt8 → Prop :=
+  LeanQbe.T.cell (t := .bits 64) (p + 33536) s.base_s_large_free ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33544) s.base_s_ba_empty ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33552) s.base_s_cur ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33560) s.base_s_end ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33568) s.base_s_work ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33576) s.base_s_work_cap ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33584) s.base_s_chunks ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33592) s.base_s_nchunks ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33600) s.base_s_chunks_cap ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33608) s.base_s_st_allocs ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33616) s.base_s_st_frees ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33624) s.base_s_st_live ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33632) s.base_s_st_peak_live ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33640) s.base_s_st_persistent ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33648) s.base_s_st_reused ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33656) s.base_s_st_cold_decs ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33664) s.base_s_st_bytes ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33672) s.scratch ⋆
+    LeanQbe.T.cell (t := .bits 64) (p + 33680) s.scratch_cap
+
 local elab "rt_r1_c0! " pfx:ident src:str : command => do
-  let srcId := Lean.mkIdent (pfx.getId.appendAfter "_src")
-  Lean.Elab.Command.elabCommand (← `(def $srcId : String := $src))
-  LeanQbe.T.Frontend.C0.elabC0Layout src.getString
+  if !(getC0Headers (← Lean.getEnv)).contains "lcnf_c0_rt.h" then
+    let hdr ← IO.FS.readFile "LeanQbe/T/LeanLCNF/c0/lcnf_c0_rt.h"
+    Lean.modifyEnv fun env => c0HeaderExt.addEntry env ("lcnf_c0_rt.h", hdr)
   LeanQbe.T.Frontend.C0.elabC0Module (some pfx.getId) src.getString
     (exits := ["lcnf_panic"]) (forceExpose := true) (emitWf := true)
 
+/-! ## Pure C0 `Nat` & `Int` Kernel (`rt_r1_c0!`) -/
+
 rt_r1_c0! rtR1 "
-typedef struct {
-  u64 allocs;
-  u64 frees;
-  u64 live;
-  u64 peak_live;
-  u64 persistent;
-  u64 reused;
-  u64 cold_decs;
-  u64 bytes;
-} LcnfC0BaseStats;
-
-typedef struct {
-  u64 large_free;
-  u64 ba_empty;
-  u64 cur;
-  u64 end;
-  u64 work;
-  u64 work_cap;
-  u64 chunks;
-  u64 nchunks;
-  u64 chunks_cap;
-  LcnfC0BaseStats st;
-} LcnfC0BaseHdr;
-
-typedef struct {
-  u64 extra_args[32];
-  u64 globals[4096];
-  u64 free_list[64];
-  LcnfC0BaseHdr s;
-} LcnfC0BaseRt;
-
-typedef struct {
-  LcnfC0BaseRt base;
-  u64 scratch;
-  u64 scratch_cap;
-} LcnfC0BigNumRt;
+#include \"lcnf_c0_rt.h\"
 
 extern void lcnf_panic(u64 rt, u64 code);
 extern u64 lcnf_alloc(u64 rt, u64 sz);

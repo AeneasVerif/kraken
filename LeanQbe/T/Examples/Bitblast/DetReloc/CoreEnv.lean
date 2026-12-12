@@ -428,6 +428,140 @@ private theorem bbCoreModule_opsDet_core : bbCoreModule.opsDet = true := by
 instance : ModuleNoStackAlloc bbCoreModule :=
   ModuleNoStackAlloc.of_opsDet bbCoreModule_opsDet_core
 
+/-- Any `res ≠ .outOfFuel, .ub` execution in `M₁` replays identically in any supermodule `M₂`. -/
+theorem interpFlat_subset {M₁ M₂ : Module}
+    (hsub : ∀ f as bs (body : Func as bs), lookupFn M₁ f as bs = some body →
+      lookupFn M₂ f as bs = some body) :
+    ∀ (fuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs)) (vs : List ((t : Ty) × Val t))
+      (tf : TFlat rs) (m : Mem 64) (res : InterpResult rs),
+      interpFlat M₁ fuel ls vs tf m = res →
+      res ≠ .outOfFuel → res ≠ .ub →
+      interpFlat M₂ fuel ls vs tf m = res
+  | 0, _, _, _, _, _, _, hrun, hne, _ => by subst hrun; exact False.elim (hne rfl)
+  | fuel + 1, _, ls, vs, tf, m, res, hrun, hne, hub => by
+    cases tf with
+    | let_ op k =>
+      simp only [interpFlat] at hrun ⊢
+      cases hop : evalOp vs op with
+      | none => simp only [hop] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some r =>
+        simp only [hop] at hrun ⊢
+        exact interpFlat_subset hsub fuel ls _ _ m res hrun hne hub
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ => exact hrun
+    | callTable tbl bs idx args k =>
+      simp only [interpFlat] at hrun ⊢
+      cases hi : evalArg vs idx with
+      | none => simp only [hi] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some vidx =>
+        simp only [hi] at hrun
+        cases ha : evalArgs vs args with
+        | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some vargs =>
+          simp only [ha] at hrun; dsimp only at ⊢
+          cases hget : tbl.targets[vidx.toNat]? with
+          | none => rw [hget] at hrun; subst hrun; exact False.elim (hub rfl)
+          | some f =>
+            rw [hget] at hrun; dsimp only at hrun ⊢
+            cases hl : lookupFn M₁ f _ bs with
+            | none => rw [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+            | some calleeBody =>
+              rw [hl] at hrun
+              rw [hsub f _ bs calleeBody hl]; dsimp only at hrun ⊢
+              cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+              | outOfFuel => simp only [hc] at hrun; subst hrun; exact False.elim (hne rfl)
+              | ub => simp only [hc] at hrun; subst hrun; exact False.elim (hub rfl)
+              | exit sym eargs m' =>
+                simp only [hc] at hrun
+                have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+                  m (.exit sym eargs m') hc (by intro h; cases h) (by intro h; cases h)
+                simp only [hc2]; exact hrun
+              | ok rets m' =>
+                simp only [hc] at hrun
+                have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+                  m (.ok rets m') hc (by intro h; cases h) (by intro h; cases h)
+                simp only [hc2]
+                exact interpFlat_subset hsub fuel ls _ _ m' res hrun hne hub
+    | load t a k =>
+      simp only [interpFlat] at hrun ⊢
+      cases ha : evalArg vs a with
+      | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some av =>
+        simp only [ha] at hrun ⊢
+        cases hl : loadVal m t av with
+        | none => simp only [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some v =>
+          simp only [hl] at hrun ⊢
+          exact interpFlat_subset hsub fuel ls _ _ m res hrun hne hub
+    | store v a k =>
+      simp only [interpFlat] at hrun ⊢
+      cases hv : evalArg vs v with
+      | none => simp only [hv] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some vv =>
+        simp only [hv] at hrun
+        cases ha : evalArg vs a with
+        | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some av =>
+          simp only [ha] at hrun; dsimp only at ⊢
+          cases hl : m.loadInt av _ with
+          | none => simp only [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+          | some _ =>
+            simp only [hl] at hrun; dsimp only at ⊢
+            exact interpFlat_subset hsub fuel ls vs k _ res hrun hne hub
+    | call f bs args k =>
+      simp only [interpFlat] at hrun ⊢
+      cases ha : evalArgs vs args with
+      | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some vargs =>
+        simp only [ha] at hrun; dsimp only at ⊢
+        cases hl : lookupFn M₁ f _ bs with
+        | none => rw [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some calleeBody =>
+          rw [hl] at hrun
+          rw [hsub f _ bs calleeBody hl]; dsimp only at hrun ⊢
+          cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+          | outOfFuel => simp only [hc] at hrun; subst hrun; exact False.elim (hne rfl)
+          | ub => simp only [hc] at hrun; subst hrun; exact False.elim (hub rfl)
+          | exit sym eargs m' =>
+            simp only [hc] at hrun
+            have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+              m (.exit sym eargs m') hc (by intro h; cases h) (by intro h; cases h)
+            simp only [hc2]; exact hrun
+          | ok rets m' =>
+            simp only [hc] at hrun
+            have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+              m (.ok rets m') hc (by intro h; cases h) (by intro h; cases h)
+            simp only [hc2]
+            exact interpFlat_subset hsub fuel ls _ _ m' res hrun hne hub
+    | jnz c t e =>
+      simp only [interpFlat] at hrun ⊢
+      cases hc : evalArg vs c with
+      | none => simp only [hc] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some b =>
+        simp only [hc] at hrun ⊢
+        cases b <;> exact interpFlat_subset hsub fuel ls vs _ m res hrun hne hub
+    | jump j args =>
+      simp only [interpFlat] at hrun ⊢
+      cases ha : evalArgs vs args with
+      | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some vargs =>
+        simp only [ha] at hrun ⊢
+        cases hl : lookupLabel ls j with
+        | none => simp only [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some entry =>
+          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
+          simp only [hl] at hrun ⊢
+          cases hdec : listTyDecEq ts' _ with
+          | isFalse _ => simp only [hdec] at hrun; subst hrun; exact False.elim (hub rfl)
+          | isTrue _ =>
+            simp only [hdec] at hrun ⊢
+            exact interpFlat_subset hsub fuel _ _ b m res hrun hne hub
+    | ret vs' => exact hrun
+    | exit f args => exact hrun
+    | hlt => exact hrun
+    | group bodies k =>
+      simp only [interpFlat] at hrun ⊢
+      exact interpFlat_subset hsub fuel _ vs k m res hrun hne hub
+
 theorem interpFn_bbCore_to_mod {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)
     {fuel : Nat} {fn : Fn} {args : Tup Val fn.as} {m : Mem 64} {r : Tup Val fn.rs} {m' : Mem 64}
@@ -458,6 +592,8 @@ theorem env_ofModule_runEnv_frame {Γ : Env} {M : Module} (hnd : M.namesNodup)
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem hfn),
     Or.inr ⟨fn.body, fuel, .ok r m', lookupFn_of_mem hnd hfn, hrun', (by intro h; cases h),
       hQ m' hF'⟩⟩
+
+private instance : ModuleNoStackAlloc bbCoreModule := ⟨by t_kernel_rfl⟩
 
 theorem env_ofModule_bbCore_wp {Γ : Env} {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)

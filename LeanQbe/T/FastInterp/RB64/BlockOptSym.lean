@@ -181,6 +181,7 @@ inductive SymEvent where
   | umulw (a b : SymVal)
   | addc (a b c : SymVal)
   | subb (a b c : SymVal)
+  | roAddr (off : UInt32)
 
 /-- Exposed structural equality on `SymEvent` (nested match avoids `O(n^2)` splitters). -/
 def SymEvent.beq (x y : SymEvent) : Bool :=
@@ -213,6 +214,8 @@ def SymEvent.beq (x y : SymEvent) : Bool :=
     match y with
     | .subb a2 b2 c2 => SymVal.beq a1 a2 && SymVal.beq b1 b2 && SymVal.beq c1 c2
     | _ => false
+  | .roAddr o1 =>
+    match y with | .roAddr o2 => o1 == o2 | _ => false
 
 instance : BEq SymEvent := ⟨SymEvent.beq⟩
 
@@ -516,6 +519,7 @@ def SymEvent.allSlotsLive (row : Array UInt64) : SymEvent → Bool
     a.allSlotsLive row && v.allSlotsLive row
   | .select c a b | .addc c a b | .subb c a b =>
     c.allSlotsLive row && a.allSlotsLive row && b.allSlotsLive row
+  | .roAddr _ => true
 
 /-- Check that every `.slot s` leaf in `c` is live in `row`. -/
 def SymCond.allSlotsLive (row : Array UInt64) : SymCond → Bool
