@@ -1,13 +1,8 @@
 #!/usr/bin/env python3
-"""Audit R104, R106, R107, R108, R109 & R110 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104, R106, R107, R108, R109, R110 & R111 PoC regression tests for `scripts/_bio_guard.py`.
 
-Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
-variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
-after header line, Quoted-Printable, UTF-7), `P1-6`, `P1-7`, ALL 8 Audit R106 `P0-1`
-reproducers + siblings, ALL 16 Audit R107 `P0-2` reproducers + siblings, ALL 5 Audit R108
-`P1` string-wrapper / Rust raw-string reproducers + siblings, ALL 6 Audit R109 `P1-1`
-no-space/raw-concat & call/statement wrapper reproducers + siblings, AND ALL Audit R110
-`P1-1` unspaced-EOL/macro/multi-arg/method/C#/multi-call wrapper reproducers + siblings.
+Covers ALL R104 (`P0-3..5`, `P1-6..7`), R106 (`P0-1`), R107 (`P0-2`), R108 (`P1`),
+R109 (`P1-1`), R110 (`P1-1`), AND ALL 18 Audit R111 (`P1-2..5`, `P2-4`) reproducers + siblings.
 """
 from __future__ import annotations
 
@@ -429,6 +424,66 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r110=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r111_p1_2_to_p1_5_and_p2_4_all_eighteen_reproducers(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        co = zlib.compressobj(level=9, wbits=-15)
+        raw_def = co.compress(secret * 4) + co.flush()
+        b64_xz = base64.b64encode(xz_net)
+        b85_xz = base64.b85encode(xz_net)
+        b85_rd = base64.b85encode(raw_def)
+        a85_rd = base64.a85encode(raw_def)
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        # C-escaped Ascii85 (`\` -> `\\`, `"` -> `\"`)
+        a85_c_esc = b"\n".join(
+            b'emit("' + a85_rd[i : i + 20].replace(b"\\", b"\\\\").replace(b'"', b'\\"') + b'");'
+            for i in range(0, len(a85_rd), 20)
+        ) + b"\n"
+
+        # Rust 0-hash raw string ending in `\` paired with second emit
+        rust_r0_bs = b"\n".join(
+            b'emit(r"' + b85_xz[i : i + 19] + b'\\"); emit("' + b85_xz[i + 19 : i + 39] + b'");'
+            for i in range(0, len(b85_xz), 39)
+        ) + b"\n"
+
+        # JS template interpolation `${""}` splitting 20-char chunks
+        js_tmpl_empty = b"\n".join(
+            b"emit(`" + b85_xz[i : i + 10] + b'${""}' + b85_xz[i + 10 : i + 20] + b"`);"
+            for i in range(0, len(b85_xz), 20)
+        ) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # R111-P1-2 (4 multi-line string literals):
+            ("docs/r111_ml_triple_b85.py", b's = """' + _wrap(b"", b85_xz, 20) + b'"""\n', "forbidden compressed/archive"),
+            ("docs/r111_ml_rust_raw_b64.rs", b'let s = r#"' + _wrap(b"", b64_xz, 22) + b'"#;\n', "forbidden compressed/archive"),
+            ("docs/r111_ml_backtick_b85.js", b"const s = `" + _wrap(b"", b85_xz, 20) + b"`;\n", "forbidden compressed/archive"),
+            ("docs/r111_ml_cpp_raw_b64.cc", b'const char* s = R"(' + _wrap(b"", b64_xz, 22) + b')";\n', "forbidden compressed/archive"),
+            # R111-P1-3 (2 in-string comment-char truncations):
+            ("docs/r111_instring_pct.c", _wrap(b'printf("val = %s", "', b85_xz, 20, b'");'), "forbidden compressed/archive"),
+            ("docs/r111_instring_hash.c", _wrap(b'emit("tag #1", "', b85_xz, 20, b'");'), "forbidden compressed/archive"),
+            # R111-P1-4 (6 multi-literal / unspaced `#` / quoted-note comment / floor-div):
+            ("docs/r111_trailing_kwarg_b85.py", _wrap(b'write("', b85_xz, 20, b'", mode="w")'), "forbidden compressed/archive"),
+            ("docs/r111_json_key_b85.json", _wrap(b'{"', b85_xz, 20, b'": "v"},'), "forbidden compressed/archive"),
+            ("docs/r111_prefix_tag_b64.c", _wrap(b'emit("k", "', b64_xz, 24, b'");'), "forbidden compressed/archive"),
+            ("docs/r111_unspaced_hash_qcmt.py", _wrap(b'emit("', b85_xz, 20, b'")#"note"'), "forbidden compressed/archive"),
+            ("docs/r111_quoted_note_bare_b64.py", _wrap(b'# "note" ', b64_xz, 24, b""), "forbidden compressed/archive"),
+            ("docs/r111_floor_div_b85.py", _wrap(b'emit(4//2, 6//2, "', b85_xz, 20, b'")'), "forbidden compressed/archive"),
+            # R111-P1-5 (4 Lean prime / C-escaped Ascii85 / Rust 0-hash `r"\"` / JS `${""}`):
+            ("docs/r111_lean_primed_vars.lean", _wrap(b'foo(c\', "', b85_xz, 20, b'", d\')'), "forbidden compressed/archive"),
+            ("docs/r111_c_escaped_a85.c", a85_c_esc, "raw-deflate"),
+            ("docs/r111_rust_r0_backslash.rs", rust_r0_bs, "forbidden compressed/archive"),
+            ("docs/r111_js_tmpl_empty.js", js_tmpl_empty, "forbidden compressed/archive"),
+            # R111-P2-4 (2 bare `---c` / `///c` Track 4 EOL comments):
+            ("docs/r111_b85_triple_dash_eol.lean", _wrap(b"", b85_rd, 20, b"---c"), "raw-deflate"),
+            ("docs/r111_a85_triple_slash_eol.c", _wrap(b"", a85_rd, 20, b"///c"), "raw-deflate"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r111=rel):
                 self._assert_rejected(rel, body, expect)
 
 
