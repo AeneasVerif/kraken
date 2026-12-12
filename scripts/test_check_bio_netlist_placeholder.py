@@ -18,6 +18,8 @@ Covers Audit R93 & R94 hardening (`P1-2..P1-4`, `P2-4`, R94 `P1-4..P1-7`, `P2-10
 
 from __future__ import annotations
 
+import base64
+import gzip
 import hashlib
 import lzma
 import os
@@ -643,6 +645,208 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                     check=False,
                 )
                 self.assertEqual(res_bad.returncode, 2, f"{bad_flag} should exit 2")
+
+    def test_r95_p1_8_lean_and_md_archive_and_verilog_dump_blocked(self) -> None:
+        # 1. Archives renamed to `.lean` / `.md` (including inside Bio/Netlist/) must fail closed.
+        arch_cases: list[tuple[str, bytes]] = [
+            ("LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/notes.md", lzma.compress(b"secret")),
+            ("LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/Notes.lean", gzip.compress(b"secret")),
+            ("docs/dump.lean", b"\x28\xb5\x2f\xfd" + b"\x00" * 32),
+            ("docs/dump.md", b"\x00" * 257 + b"ustar\x00" + b"\x00" * 250),
+        ]
+        for rel, body in arch_cases:
+            with self.subTest(arch_lm=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body)
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected archive rejection on `{rel}`")
+                self.assertIn("forbidden compressed/archive", res.stderr)
+
+        # 2. Verilog module-body dumps and >=25-instance gate dumps inside `.lean`/`.md` fail closed.
+        dump_cases: list[tuple[str, str]] = [
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/notes.md",
+                "module bio_bdma_I_rbif_bioram1kx32 (input aclk);\n  wire w;\nendmodule\n",
+            ),
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/Notes.lean",
+                "module MB4SRLSDFCNQD (input CP, output Q1);\n  assign Q1 = 1'b0;\nendmodule\n",
+            ),
+            (
+                "docs/dump.lean",
+                "module AOI21D (input A1, A2, B, output ZN);\n  assign ZN = 1'b0;\nendmodule\n",
+            ),
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/gates.md",
+                "".join(f"  MB4SRLSDFCNQD u_{i} (.CP(clk), .D1(d), .Q1(q));\n" for i in range(26)),
+            ),
+        ]
+        for rel, body in dump_cases:
+            with self.subTest(dump_lm=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected dump rejection on `{rel}`")
+
+        # 3. Legitimate `.lean`/`.md` mentioning cell names & <=14 synthetic instances pass cleanly.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo")
+            synth_test = repo / "tier1/Bao1xBioNetlist/BioElabTest.lean"
+            synth_test.parent.mkdir(parents=True, exist_ok=True)
+            synth_test.write_text(
+                "-- Synthetic 14-gate test fixture\n"
+                + "".join(f"  AN2D u_{i} (.A1(a), .A2(b), .Z(y));\n" for i in range(14)),
+                encoding="utf-8",
+            )
+            _git(repo, "add", "tier1/Bao1xBioNetlist/BioElabTest.lean")
+            res_ok = _run_guard(repo)
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_r95_p1_9_suffixed_identifiers_and_expanded_stdcells(self) -> None:
+        snippets = [
+            ("mb4_suffix", "MB4SRLSDFCNQD u_ff (.CP(clk));\n"),
+            ("mb2_suffix", "MB2SRLSDFQD u_ff2 (.CP(clk));\n"),
+            ("mangled_top", "wire bio_bdma_I_rbif_bioram1kx32_rbif_slave_AW_10_DW_32_net;\n"),
+            ("sdfcnqd_inst", "SDFCNQD u0 (.CP(clk), .D(d), .Q(q));\n"),
+            ("aoi21d_inst", "AOI21D u1 (.A1(a), .A2(b), .B(c), .ZN(y));\n"),
+            ("mux4d_inst", "MUX4D u2 (.I0(a), .I1(b), .I2(c), .I3(d), .Z(y));\n"),
+            ("inr4d_inst", "INR4D u3 (.A1(a), .B1(b), .ZN(y));\n"),
+            ("lnqd_inst", "LNQD u4 (.D(a), .EN(e), .Q(q));\n"),
+            ("xnr3d_inst", "XNR3D u5 (.A1(a), .A2(b), .A3(c), .ZN(y));\n"),
+            ("fa1d_inst", "FA1D u6 (.A(a), .B(b), .CI(c), .S(s), .CO(co));\n"),
+            ("ha1d_inst", "HA1D u7 (.A(a), .B(b), .S(s), .C(co));\n"),
+            ("maoi22d_inst", "MAOI22D u8 (.A1(a), .A2(b), .B1(c), .B2(d), .ZN(y));\n"),
+            ("moai22d_inst", "MOAI22D u9 (.A1(a), .A2(b), .B1(c), .B2(d), .ZN(y));\n"),
+            ("buffd_inst", "BUFFD u10 (.I(a), .Z(y));\n"),
+        ]
+        for name, body in snippets:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / "docs" / "submod.v"
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text(body, encoding="utf-8")
+                _git(repo, "add", "docs/submod.v")
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected P1-9 rejection for `{name}`")
+
+    def test_r95_p1_10_archives_fail_closed_repo_wide_and_base64_blocked(self) -> None:
+        opaque_archives: list[tuple[str, bytes]] = [
+            ("docs/data.zst", b"\x28\xb5\x2f\xfd" + b"\x00" * 64),
+            ("docs/data.7z", b"7z\xbc\xaf\x27\x1c" + b"\x00" * 64),
+            ("docs/data.lz4", b"\x04\x22\x4d\x18" + b"\x00" * 64),
+            ("docs/corrupt.xz", b"\xfd7zXZ\x00not-a-valid-xz-stream"),
+            (
+                "docs/padded.gz",
+                gzip.compress((b"A" * (1024 * 1024 + 64)) + b"\nmodule CKLNQD; endmodule\n"),
+            ),
+            ("docs/pack.tar", b"\x00" * 257 + b"ustar\x00" + b"\x00" * 250),
+        ]
+        for rel, body in opaque_archives:
+            with self.subTest(archive=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body)
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"archive `{rel}` must fail closed")
+                self.assertIn("forbidden compressed/archive", res.stderr)
+
+        # Base64-encoded companion & base64-encoded archive must fail closed too.
+        b64_payload = base64.b64encode(
+            (b"// padded\n" * 30) + b"module MB4SRLSDFCNQD (input CP); endmodule\n"
+        )
+        b64_arch = base64.b64encode(lzma.compress(b"hidden payload" * 40).ljust(260, b"\x00"))
+        for rel, body in (
+            ("docs/enc.b64", b64_payload),
+            ("docs/enc.txt", b64_payload),
+            ("LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/enc.md", b64_arch),
+        ):
+            with self.subTest(b64=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body)
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"base64 leak `{rel}` must fail closed")
+                self.assertIn("base64", res.stderr)
+
+    def test_r95_p1_11_all_refs_catches_pathless_tag_to_blob(self) -> None:
+        # 1. Direct tag to confidential-content blob (`git tag leak <blob-sha>`).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo_tag_content")
+            sha = _git(
+                repo,
+                "hash-object",
+                "-w",
+                "--stdin",
+                stdin_text="MB4SRLSDFCNQD u_tag (.CP(clk));\n",
+            ).stdout.strip()
+            _git(repo, "tag", "leak-blob", sha)
+            res = _run_guard(repo, "--all-refs")
+            self.assertNotEqual(res.returncode, 0, "--all-refs must catch pathless tag-to-blob")
+            self.assertIn("<pathless-ref-blob>", res.stderr)
+            self.assertIn("MB4SRLSDFCNQD", res.stderr)
+
+        # 2. Direct tag to confidential-digest blob (`--extra-forbidden-digest`).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo_tag_digest")
+            raw = "synthetic pathless tag digest fixture\n"
+            pin = f"{len(raw.encode())}:{hashlib.sha256(raw.encode()).hexdigest()}"
+            sha = _git(repo, "hash-object", "-w", "--stdin", stdin_text=raw).stdout.strip()
+            _git(repo, "tag", "leak-digest", sha)
+            res = _run_guard(repo, "--all-refs", "--extra-forbidden-digest", pin)
+            self.assertNotEqual(res.returncode, 0, "--all-refs must catch pathless digest blob")
+            self.assertIn("matches pinned confidential BIO artifact", res.stderr)
+
+        # 3. Direct tag to archive blob (zstd).
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo_tag_arch")
+            zst_file = Path(tmp) / "tmp.zst"
+            zst_file.write_bytes(b"\x28\xb5\x2f\xfd" + b"\x00" * 32)
+            sha = _git(repo, "hash-object", "-w", str(zst_file)).stdout.strip()
+            _git(repo, "tag", "leak-zst", sha)
+            res = _run_guard(repo, "--all-refs")
+            self.assertNotEqual(res.returncode, 0, "--all-refs must catch pathless archive blob")
+            self.assertIn("forbidden compressed/archive", res.stderr)
+
+    def test_r95_scan_cache_separates_lean_and_other_modes(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cache_home = tmp_path / "xdg_cache"
+            repo = _make_clean_repo(tmp_path / "repo")
+            # Copy script into repo so cache path activates.
+            (repo / "scripts").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(GUARD_SCRIPT, repo / "scripts" / "check_bio_netlist_placeholder.sh")
+            body = "-- mentions CKLNQD and MB4SRLSDFCNQD in doc comment\n"
+            doc = repo / "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/Doc.lean"
+            doc.write_text(body, encoding="utf-8")
+            _git(repo, "add", "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/Doc.lean")
+            _git(repo, "commit", "-q", "-m", "clean lean comment")
+
+            env = {"XDG_CACHE_HOME": str(cache_home)}
+            res_ok = _run_guard(repo, extra_env=env)
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+            # Reusing the EXACT SAME blob SHA under a non-.lean path must STILL be rejected!
+            bad = repo / "docs" / "same_blob.v"
+            bad.parent.mkdir(parents=True, exist_ok=True)
+            bad.write_text(body, encoding="utf-8")
+            _git(repo, "add", "docs/same_blob.v")
+            res_bad = _run_guard(repo, extra_env=env)
+            self.assertNotEqual(
+                res_bad.returncode,
+                0,
+                "clean cache for .lean mode must never mask non-.lean content scan",
+            )
+            self.assertIn("CKLNQD", res_bad.stderr)
 
     def test_preflight_wiring_contains_step_1d(self) -> None:
         pf_txt = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
