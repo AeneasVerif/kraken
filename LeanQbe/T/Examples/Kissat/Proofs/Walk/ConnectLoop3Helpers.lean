@@ -34,7 +34,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Walk
 /-! ## 1. Loop 2 (`while (l < two_v)`) -/
 
 /-- C0 AST of Loop 2 (`while (l < two_v)`) of `kissat_walk_connect_occurrences`. -/
-public abbrev connectLoop2Expr
+public noncomputable abbrev connectLoop2Expr
     (two_v occ_cap trc tmk ws : Val i64)
     (rest : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group
@@ -248,7 +248,7 @@ public theorem connect_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 /-! ## 2. Loop 3 (`while (c < ncl)`) Helpers -/
 
 /-- Helper emitting one occurrence-list write for a single literal `lit` in Loop 3. -/
-public abbrev connectLoop3LitExpr
+public noncomputable abbrev connectLoop3LitExpr
     (two_v vals wsort tmk trc scr occ_base scap : Val i64)
     (cb_val : Val i64) (lit : Val i32) (Js_out : Cont []) : Expr Val Cont [i64] :=
   Expr.let_
@@ -478,7 +478,7 @@ public theorem connect_loop3_lit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic => exact hJs ws scr m hws_len hscr_len hpre hm
 
 /-- Binary-clause branch in Loop 3 of `kissat_walk_connect_occurrences`. -/
-public abbrev connectLoop3BinExpr
+public noncomputable abbrev connectLoop3BinExpr
     (two_v vals wsort tmk trc scr occ_base scap cb_val : Val i64)
     (p_l0 ld_11 : Val i32) (Js_c : Cont []) : Expr Val Cont [i64] :=
   Expr.group
@@ -539,7 +539,7 @@ public theorem connect_loop3_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         hJs_nxt m1 ⟨ws1, scr1, hws1, hscr1, hpre1, hm1⟩
 
 /-- Inner `while (j < csz)` loop in Loop 3 of `kissat_walk_connect_occurrences`. -/
-public abbrev connectLoop3JExpr
+public noncomputable abbrev connectLoop3JExpr
     (two_v vals arena wsort tmk trc scr occ_base scap cb_val : Val i64)
     (w0 csz : Val i32) (Js_out : Cont []) : Expr Val Cont [i64] :=
   Expr.group

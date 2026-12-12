@@ -12,7 +12,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 # Shared `Containers` L3a Helpers (`Runtime.Proofs.Containers.L3aHelpers`)
 
 Provides:
-1. `BaCanon.arrSize_lt_64`, `BaCanon.cap_lt_64`, and `RtC0State.workCap_eq_of_preservesMeta`
+1. `BaCanon.arrSize_lt_64` and `RtC0State.workCap_eq_of_preservesMeta`
    dot-notation helpers in `LeanQbe.T.LeanLCNF`.
 2. `@[c0_load]` / `@[c0_store]` wrappers over `Runtime.Proofs.Lib.Containers` for legacy
    `lc_hcstep` compatibility (`LcnfC0ContainersProof3`, `LcnfC0StringsProof*`).
@@ -34,7 +34,7 @@ public theorem BaCanon.arrSize_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.arrSize 
   have := hc.2.2.2.2.2.2.2.2
   unfold baMaxCap at *; omega
 
-public theorem BaCanon.cap_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.cap < 2 ^ 64 := by
+private theorem BaCanon.cap_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.cap < 2 ^ 64 := by
   have := hc.2.2.2.2.2.2.2.2
   unfold baMaxCap at *; omega
 

@@ -14,6 +14,7 @@ import LeanQbe.T.Arm64.IselPair
 import LeanQbe.T.Arm64.IselShift
 import LeanQbe.T.Arm64.Native.ByteSemDecode
 import Lean.Data.Json
+import LeanQbeTest.T.IsaDiffFuzzCommon
 meta import Kraken.AArch64.Semantics
 meta import Kraken.AArch64.Syntax
 meta import LeanQbe.T.Arm64.AsmV2.ArmXmlSpec
@@ -42,14 +43,7 @@ open LeanQbe.T
 open LeanQbe.T.Arm64
 open LeanQbe.T.Arm64.AsmV2
 open LeanQbe.T.Arm64.Native
-
-private def hexU32 (w : BitVec 32) : String :=
-  let digits := "0123456789abcdef".toList
-  let rec go (n : Nat) (k : Nat) (acc : List Char) : String :=
-    match k with
-    | 0 => String.ofList acc
-    | k' + 1 => go (n / 16) k' (digits[n % 16]! :: acc)
-  go w.toNat 8 []
+open LeanQbeTest.T.IsaDiffFuzzCommon
 
 private def checkArmAstRoundtrip (ins : Instr) : Except String (BitVec 32 × String) := do
   let rLbl : String → Except String Int := fun _ => .error "no_label"
@@ -70,14 +64,6 @@ private def runStraightLineArmAst (init : MachineData) (ins : Instr) :
   let eff := @Instr.interp dummyLabels ins init p (fun d => .done ⟨d, p.upper⟩)
     (fun _ _ => .unimplemented "jump")
   (Kraken.Effects.run 0x5a5a5a5a5a5a5a5a eff).map Kraken.MachineState.data
-
-private def boundary64 : Array UInt64 := #[
-  0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff,
-  0x7fffffff, 0x80000000, 0xffffffff, 0x100000000,
-  0xdeadbeef00000000, 0xdeadbeef80000001, 0x5555555555555555,
-  0xaaaaaaaaaaaaaaaa, 0x7fffffffffffffff, 0x8000000000000000,
-  0xffffffffffffffff
-]
 
 private def allArmConds : Array CondCode := #[
   .EQ, .NE, .CS, .CC, .MI, .PL, .VS, .VC,
@@ -324,47 +310,34 @@ private def runArmWave2Suite : IO Nat := do
 
   return count
 
-private def runBatchAsmV2 : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let raw ← stdin.readToEnd
-  let j ← IO.ofExcept (Json.parse raw)
-  let arr ← IO.ofExcept (j.getArr?)
-  let mut outArr : Array Json := #[]
-  for item in arr do
-    let seq ← IO.ofExcept (item.getStr?)
-    let res : Json ←
-      try
-        let prog ← Kraken.AArch64.Parser.parse seq
-        match assembleArm64 prog with
-        | .ok blob =>
-          let n := blob.codeEnd / 4
-          let mut wordsJson : Array Json := #[]
-          let mut encsJson : Array Json := #[]
-          let mut bOk := true
-          for i in [:n] do
-            let w32 := readU32LE blob.bytes (4 * i)
-            wordsJson := wordsJson.push (Json.str (hexU32 w32))
-            match decodeWord w32 with
-            | none =>
-              bOk := false
-              encsJson := encsJson.push (Json.str "<decode_none>")
-            | some dec =>
-              encsJson := encsJson.push (Json.str dec.encId)
-              if (decodeToKraken blob.bytes (4 * i) dec).isNone then
-                bOk := false
-          pure <| Json.mkObj [
-            ("ok", Json.bool true),
-            ("words_hex", Json.arr wordsJson),
-            ("enc_ids", Json.arr encsJson),
-            ("bytesem_ok", Json.bool bOk)
-          ]
-        | .error err =>
-          pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str err)]
-      catch e =>
-        pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str e.toString)]
-    outArr := outArr.push res
-  IO.println (Json.arr outArr).compress
-  return 0
+private def runBatchAsmV2 : IO UInt32 :=
+  runStrBatchCli fun seq => do
+    let prog ← Kraken.AArch64.Parser.parse seq
+    match assembleArm64 prog with
+    | .ok blob =>
+      let n := blob.codeEnd / 4
+      let mut wordsJson : Array Json := #[]
+      let mut encsJson : Array Json := #[]
+      let mut bOk := true
+      for i in [:n] do
+        let w32 := readU32LE blob.bytes (4 * i)
+        wordsJson := wordsJson.push (Json.str (hexU32 w32))
+        match decodeWord w32 with
+        | none =>
+          bOk := false
+          encsJson := encsJson.push (Json.str "<decode_none>")
+        | some dec =>
+          encsJson := encsJson.push (Json.str dec.encId)
+          if (decodeToKraken blob.bytes (4 * i) dec).isNone then
+            bOk := false
+      pure <| Json.mkObj [
+        ("ok", Json.bool true),
+        ("words_hex", Json.arr wordsJson),
+        ("enc_ids", Json.arr encsJson),
+        ("bytesem_ok", Json.bool bOk)
+      ]
+    | .error err =>
+      pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str err)]
 
 private def regsToJson (r : Reg64s) : Json :=
   Json.mkObj [
@@ -381,43 +354,30 @@ private def regsToJson (r : Reg64s) : Json :=
     ("x30", Json.num r.X30.toNat), ("sp", Json.num r.SP.toNat)
   ]
 
-private def runEvalProgs : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let raw ← stdin.readToEnd
-  let j ← IO.ofExcept (Json.parse raw)
-  let arr ← IO.ofExcept (j.getArr?)
-  let mut outArr : Array Json := #[]
-  for item in arr do
-    let seq ← IO.ofExcept (item.getStr?)
-    let res : Json ←
-      try
-        let fullSeq := "__start:\n" ++ seq ++ "\n__end:"
-        let prog ← Kraken.AArch64.Parser.parse fullSeq
-        let exe := prog.fakeLayout
-        let startPc := (Kraken.Executable.labels exe).label! "__start"
-        let endPc := (Kraken.Executable.labels exe).label! "__end"
-        let init : MachineState := {
-          data := { regs := { SP := (0xcafe200 : UInt64) }, dmem := ∅ }
-          pc := startPc
-        }
-        match Executable.eval exe init (fun s => Kraken.MachineState.pc s == endPc) with
-        | .ok st =>
-          let d := Kraken.MachineState.data st
-          let flags := Json.mkObj [
-            ("n", Json.bool d.status.n), ("z", Json.bool d.status.z),
-            ("c", Json.bool d.status.c), ("v", Json.bool d.status.v)
-          ]
-          pure <| Json.mkObj [
-            ("ok", Json.bool true),
-            ("state", Json.mkObj [("regs", regsToJson d.regs), ("flags", flags)])
-          ]
-        | .error err =>
-          pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str err)]
-      catch e =>
-        pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str e.toString)]
-    outArr := outArr.push res
-  IO.println (Json.arr outArr).compress
-  return 0
+private def runEvalProgs : IO UInt32 :=
+  runStrBatchCli fun seq => do
+    let fullSeq := "__start:\n" ++ seq ++ "\n__end:"
+    let prog ← Kraken.AArch64.Parser.parse fullSeq
+    let exe := prog.fakeLayout
+    let startPc := (Kraken.Executable.labels exe).label! "__start"
+    let endPc := (Kraken.Executable.labels exe).label! "__end"
+    let init : MachineState := {
+      data := { regs := { SP := (0xcafe200 : UInt64) }, dmem := ∅ }
+      pc := startPc
+    }
+    match Executable.eval exe init (fun s => Kraken.MachineState.pc s == endPc) with
+    | .ok st =>
+      let d := Kraken.MachineState.data st
+      let flags := Json.mkObj [
+        ("n", Json.bool d.status.n), ("z", Json.bool d.status.z),
+        ("c", Json.bool d.status.c), ("v", Json.bool d.status.v)
+      ]
+      pure <| Json.mkObj [
+        ("ok", Json.bool true),
+        ("state", Json.mkObj [("regs", regsToJson d.regs), ("flags", flags)])
+      ]
+    | .error err =>
+      pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str err)]
 
 -- Kernel-checked spot witnesses for wave-2 Arm64 AsmV2 encodings
 #guard (checkArmAstRoundtrip (armBitfieldInstrI .ubfx .W64 .X0 .X1 4 12)).isOk

@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 Elaborates the dual-compiled C0++/C++17 a posteriori Fenchel-duality and Gap-Safe screening
 checker (`bwen_checker.h`, including `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn`
 definitions, `fns_wf`, and the exit-free module `bwenCheckerMod` (`<= std3`, zero `*Lemmas*`
-imports). Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@db815b33e565`.
+imports). Header digests: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`.
 -/
 
 set_option autoImplicit false

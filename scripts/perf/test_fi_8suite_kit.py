@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.dont_write_bytecode = True
 
@@ -222,6 +223,20 @@ class TestStageFi8SuiteKit(unittest.TestCase):
             self.assertIn(f"| {idx} => some (.{cname}", dec_fn)
 
         self.assertEqual(stg_fi.VM_ENGINE_CHOICES, ("raw",))
+        self.assertEqual(stg_fi.VM_IR_CHOICES, ("rb64",))
+        emit_src = stg_fi.render_stage_emit_p64_lean(
+            enc_fn, dec_fn, ["Collatz"], pathlib.Path("/tmp/bc"), pathlib.Path("/tmp/meta.json"),
+        )
+        self.assertIn("import LeanQbe.T.FastInterp.RB64", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.QbeToRB64.compileModulePar", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.RB64.slotAllocPar", emit_src)
+        self.assertIn("LeanQbe.T.FastInterp.RB64.optProgPar", emit_src)
+        self.assertNotIn("fusePar", emit_src)
+        with self.assertRaises(ValueError):
+            stg_fi.render_stage_emit_p64_lean(
+                enc_fn, dec_fn, ["Collatz"], pathlib.Path("/tmp/bc"),
+                pathlib.Path("/tmp/meta.json"), vm_ir="fi",
+            )
         self.assertEqual(stg_fi.resolve_vm_opt_mode("x86_64", "raw"), "raw")
         self.assertEqual(stg_fi.resolve_vm_opt_mode("aarch64", "raw"), "raw")
         with self.assertRaises(ValueError):
@@ -323,6 +338,57 @@ class TestStageFi8SuiteKit(unittest.TestCase):
             capture_output=True, text=True, check=True,
         )
         self.assertEqual(iso.returncode, 0)
+
+    def test_compile_static_fi_runner_ldflags_order(self) -> None:
+        runner_src = str(stg_c0.PERF_DIR / "fi_suite_runner.c")
+        with tempfile.TemporaryDirectory() as td:
+            out_bin = pathlib.Path(td) / "fi_suite_runner"
+            for arch, cc_bin, base_cmd, override in [
+                ("x86_64", "gcc", ["gcc", "-static"], None),
+                ("aarch64", "aarch64-linux-gnu-gcc", ["aarch64-linux-gnu-gcc", "-static"], None),
+                ("x86_64", "clang", ["clang", "-static"], "/opt/custom-cc"),
+            ]:
+                seen_cmds: list[list[str]] = []
+
+                def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                    seen_cmds.append(list(cmd))
+                    return subprocess.CompletedProcess(cmd, 0, "", "")
+
+                with mock.patch.object(stg_c0.subprocess, "run", side_effect=fake_run), \
+                     mock.patch.object(stg_c0, "verify_static_binary", return_value={"ok": True}):
+                    stg_fi.compile_static_fi_runner(
+                        arch, cc_bin, base_cmd, out_bin, runner_cc_override=override
+                    )
+
+                self.assertGreaterEqual(len(seen_cmds), 1)
+                for cmd in seen_cmds:
+                    self.assertIn("-static", cmd)
+                    self.assertIn(runner_src, cmd)
+                    self.assertIn("-lm", cmd)
+                    self.assertGreater(cmd.index("-lm"), cmd.index(runner_src))
+                    self.assertGreater(cmd.index("-lm"), cmd.index("-static"))
+
+            cc = shutil.which("gcc") or shutil.which("clang")
+            if cc:
+                host_arch = stg_fi.ac.normalize_arch(os.uname().machine)
+                libm_c = pathlib.Path(td) / "uses_libm.c"
+                libm_bin = pathlib.Path(td) / "uses_libm"
+                libm_c.write_text(
+                    "#include <math.h>\n"
+                    "#include <stdio.h>\n"
+                    "int main(void) {\n"
+                    "  volatile double x = 1.0;\n"
+                    "  printf(\"%.3f\\n\", sin(x));\n"
+                    "  return 0;\n"
+                    "}\n",
+                    encoding="utf-8",
+                )
+                base_cmd, _ = stg_c0.probe_static_linker(cc, host_arch, pathlib.Path(td))
+                info = stg_c0.compile_static_c99_bin(
+                    host_arch, cc, base_cmd, libm_c, libm_bin, extra_ldflags=["-lm"]
+                )
+                self.assertEqual(info["elf_arch"], host_arch)
+                self.assertEqual(info["dynamic_deps"], [])
 
 
 class TestFiSuiteRunnerAndShim(unittest.TestCase):

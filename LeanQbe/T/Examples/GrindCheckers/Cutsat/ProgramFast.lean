@@ -27,7 +27,7 @@ All functions have `<= 6` arguments, `0` externs, `0` `malloc`, `0` recursion, a
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

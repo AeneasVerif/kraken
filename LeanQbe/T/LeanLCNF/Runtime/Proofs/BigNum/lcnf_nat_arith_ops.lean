@@ -282,7 +282,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
     apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
       (xs.fst = if aVal = bVal then 1#64 else 0#64) ∧ m' = m)
     · intro _ xs m' ⟨hxs, hm'⟩
-      simp only [Blocks.get]; rw [wp_ret]
+      simp only [Blocks.get_here]; rw [wp_ret]
       exact hret_cmp (aVal = bVal) (fun _ => Iff.rfl) (fun h => by simp at h)
         (fun h => by simp at h) xs.fst m' ⟨hxs, hm'⟩
     · intro _ hJs
@@ -304,7 +304,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
       apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
         (xs.fst = if aVal < bVal then 1#64 else 0#64) ∧ m' = m)
       · intro _ xs m' ⟨hxs, hm'⟩
-        simp only [Blocks.get]; rw [wp_ret]
+        simp only [Blocks.get_here]; rw [wp_ret]
         exact hret_cmp (aVal < bVal) (fun h => by simp at h) (fun _ => Iff.rfl)
           (fun h => by simp at h) xs.fst m' ⟨hxs, hm'⟩
       · intro _ hJs
@@ -330,7 +330,7 @@ private theorem lcnf_nat_arith_op678_wp {Γ : Env} (hCmp : Γ.Has "bn_cmp" bnCmp
       apply wp_join_group (fun (xs : Tup Val [i64]) (m' : Mem 64) =>
         (xs.fst = if aVal ≤ bVal then 1#64 else 0#64) ∧ m' = m)
       · intro _ xs m' ⟨hxs, hm'⟩
-        simp only [Blocks.get]; rw [wp_ret]
+        simp only [Blocks.get_here]; rw [wp_ret]
         exact hret_cmp (aVal ≤ bVal) (fun h => by simp at h) (fun h => by simp at h)
           (fun _ => Iff.rfl) xs.fst m' ⟨hxs, hm'⟩
       · intro _ hJs
@@ -801,7 +801,7 @@ private theorem lcnf_nat_arith_op5_wp {Γ : Env}
         array64 (scr + BitVec.ofNat 64 (8 * (limbLenNat aVal + limbLenNat bVal))) scrOut ⋆
         lcnfHeap objs ⋆ R) m')
   · intro _ _ m' ⟨hcase, hm'⟩
-    simp only [Blocks.get]
+    simp only [Blocks.get_here]
     have hmod_eq : aVal % bVal = aVal := by
       rcases hcase with rfl | hlt
       · simp

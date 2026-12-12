@@ -2228,6 +2228,13 @@ theorem stf0_z6_eq (P : Fin 65 → BitVec 64) (z : Fin 17 → BitVec 64) (hZ : Z
 end
 
 /--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.canonical_bytes_iff_lt_edL'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms canonical_bytes_iff_lt_edL
+
+/--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.sigTryFrom_phase1_correct'
 depends on axioms: [propext, Classical.choice, Quot.sound]
 -/

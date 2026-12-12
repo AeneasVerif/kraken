@@ -36,13 +36,13 @@ open LeanQbe.T.Wasm.HostGuestLink
 open LeanQbe.T.Wasm.GuestLinkKit
 open LeanQbe.T.Examples.Bitblast.Src
 
-@[expose] public section
-
 /-- `BVM1` candidate model magic (`"BVM1"` little-endian = `0x314D5642`). -/
-def bvmMagic : Nat := 0x314D5642
+private def bvmMagic : Nat := 0x314D5642
 
 /-- `BVM1` candidate model format version (`1`). -/
-def bvmVersion : Nat := 1
+private def bvmVersion : Nat := 1
+
+@[expose] public section
 
 /-- External C ABI signature of lowered Wasm `bvprop_wasm_solve` (`5 ≤ 6` GPR args). -/
 def bvprop_wasm_extern : Extern :=
@@ -404,47 +404,43 @@ def topoGuestMod (guestFns : List Fn) : LeanQbe.T.Module :=
 def linkGuestWithHost (guestFns : List Fn) : LeanQbe.T.Module :=
   { fns := topoSortFns guestFns ++ Validate.fns ++ fns, externs := [], exits := [] }
 
+end
+
 /-- Closed `bvprop` module linked against `GuestBytes.validLoweredRes`. -/
-def bvpropAllModule? : Except String LeanQbe.T.Module := do
+public def bvpropAllModule? : Except String LeanQbe.T.Module := do
   let (_, wmod) ← GuestBytes.validLoweredRes
   pure (linkGuestWithHost wmod.fns)
 
 /-- Closed `bvprop` module linked with valid Wasm guest. -/
-def bvpropAllModule : LeanQbe.T.Module :=
+public def bvpropAllModule : LeanQbe.T.Module :=
   match bvpropAllModule? with
   | .ok m => m
   | .error _ => bvpropHostModule
 
 /-- Closed `bvprop` module linked against `GuestBytes.hostileLoweredRes`. -/
-def bvpropHostileModule? : Except String LeanQbe.T.Module := do
+public def bvpropHostileModule? : Except String LeanQbe.T.Module := do
   let (_, wmod) ← GuestBytes.hostileLoweredRes
   pure (linkGuestWithHost wmod.fns)
 
 /-- Closed `bvprop` module linked with hostile Wasm guest. -/
-def bvpropHostileModule : LeanQbe.T.Module :=
+public def bvpropHostileModule : LeanQbe.T.Module :=
   match bvpropHostileModule? with
   | .ok m => m
   | .error _ => bvpropHostModule
-
-end
-
-public section
 
 private theorem append_wf {xs ys : List Fn}
     (hx : ∀ f ∈ xs, f.Wf) (hy : ∀ f ∈ ys, f.Wf) :
     ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
   (List.mem_append.mp hf).elim (hx f) (hy f)
 
-theorem topoSortFns_mem {fs : List Fn} {f : Fn} (hf : f ∈ topoSortFns fs) : f ∈ fs :=
+private theorem topoSortFns_mem {fs : List Fn} {f : Fn} (hf : f ∈ topoSortFns fs) : f ∈ fs :=
   wasmTopoSortFns_mem hf
 
-theorem bvpropHostModule_wf : ∀ f ∈ bvpropHostModule.fns, f.Wf :=
+public theorem bvpropHostModule_wf : ∀ f ∈ bvpropHostModule.fns, f.Wf :=
   append_wf Validate.fns_wf fns_wf
 
-theorem linkGuestWithHost_wf {guestFns : List Fn} (hg : ∀ f ∈ guestFns, f.Wf) :
+private theorem linkGuestWithHost_wf {guestFns : List Fn} (hg : ∀ f ∈ guestFns, f.Wf) :
     ∀ f ∈ (linkGuestWithHost guestFns).fns, f.Wf :=
   append_wf (append_wf (fun f hf => hg f (topoSortFns_mem hf)) Validate.fns_wf) fns_wf
-
-end
 
 end LeanQbe.T.Examples.Bitblast.PropSls.Host

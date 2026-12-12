@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
+meta import Lean
 meta import LeanQbe.T.LeanLCNF.BasicElab
 
 /-!
@@ -24,9 +25,9 @@ into the native `lean -c` reference oracle, so all backends run the *same* sourc
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.LeanLCNF.Demo
+
+public section
 
 -- BEGIN LCNF DEMO
 /-! ### 1. Okasaki red-black tree map (`Nat ↦ Nat`) -/
@@ -398,14 +399,316 @@ def usList : Nat → List USize → List USize
 def usizeSum (n : Nat) : Nat := (usFold (· + ·) 7 (usList n [])).toNat
 -- END LCNF DEMO
 
+end
+
+/-! Compact private codec + blob-backed `demoMod` to avoid `_closed_*` `.olean.private` bloat. -/
+
+private def unescStr (s : String) : String :=
+  (s.foldl (init := (false, "")) fun (esc, acc) c =>
+    if esc then
+      let c' := match c with | 'p' => '|' | 'n' => '\n' | 'r' => '\r' | _ => c
+      (false, acc.push c')
+    else if c == '\\' then (true, acc)
+    else (false, acc.push c)).2
+
+private def decRaw (toks : Array String) (pos : Nat) : String × Nat :=
+  (toks.getD pos "", pos + 1)
+
+private def decStr (toks : Array String) (pos : Nat) : String × Nat :=
+  let (s, p) := decRaw toks pos; (unescStr s, p)
+
+private def decNat (toks : Array String) (pos : Nat) : Nat × Nat :=
+  let (s, p) := decRaw toks pos; (s.toNat?.getD 0, p)
+
+private def decBool (toks : Array String) (pos : Nat) : Bool × Nat :=
+  let (s, p) := decRaw toks pos; (s == "1", p)
+
+private def decListN {α : Type} (f : Array String → Nat → α × Nat)
+    (toks : Array String) : Nat → Nat → Array α → List α × Nat
+  | 0, pos, acc => (acc.toList, pos)
+  | n + 1, pos, acc =>
+    let (x, pos) := f toks pos
+    decListN f toks n pos (acc.push x)
+
+private def decList {α : Type} (f : Array String → Nat → α × Nat)
+    (toks : Array String) (pos : Nat) : List α × Nat :=
+  let (n, pos) := decNat toks pos
+  decListN f toks n pos #[]
+
+private def decTy (toks : Array String) (pos : Nat) : LcTy × Nat :=
+  let (t, p) := decRaw toks pos
+  let ty := match t with
+    | "o" => .object | "t" => .tobject | "g" => .tagged | "e" => .erased | "v" => .void
+    | "1" => .uint8 | "2" => .uint16 | "4" => .uint32 | "8" => .uint64 | "u" => .usize
+    | _ => .float
+  (ty, p)
+
+private def decArg (toks : Array String) (pos : Nat) : LcArg × Nat :=
+  let (t, p) := decRaw toks pos
+  if t == "e" then (.erased, p)
+  else let (id, p) := decNat toks p; (.var id, p)
+
+private def decLit (toks : Array String) (pos : Nat) : LcLit × Nat :=
+  let (t, p) := decRaw toks pos
+  match t with
+  | "n" => let (n, p) := decNat toks p; (.nat n, p)
+  | "s" => let (s, p) := decStr toks p; (.str s, p)
+  | _ => let (n, p) := decNat toks p; (.scalar n, p)
+
+private def decCtor (toks : Array String) (pos : Nat) : LcCtor × Nat :=
+  let (name, p) := decStr toks pos
+  let (cidx, p) := decNat toks p
+  let (size, p) := decNat toks p
+  let (usize, p) := decNat toks p
+  let (ssize, p) := decNat toks p
+  ({ name, cidx, size, usize, ssize }, p)
+
+private def decParam (toks : Array String) (pos : Nat) : LcParam × Nat :=
+  let (id, p) := decNat toks pos
+  let (ty, p) := decTy toks p
+  let (borrow, p) := decBool toks p
+  ({ id, ty, borrow }, p)
+
+private def decPat (toks : Array String) (pos : Nat) : LcPat × Nat :=
+  let (t, p) := decRaw toks pos
+  if t == "c" then
+    let (cidx, p) := decNat toks p
+    let (name, p) := decStr toks p
+    (.ctor cidx name, p)
+  else (.dflt, p)
+
+private def decVal (toks : Array String) (pos : Nat) : LcVal × Nat :=
+  let (t, p) := decRaw toks pos
+  match t with
+  | "l" => let (l, p) := decLit toks p; (.lit l, p)
+  | "e" => (.erased, p)
+  | "ap" => let (f, p) := decNat toks p; let (a, p) := decList decArg toks p; (.ap f a, p)
+  | "ct" => let (c, p) := decCtor toks p; let (a, p) := decList decArg toks p; (.ctor c a, p)
+  | "op" => let (i, p) := decNat toks p; let (x, p) := decNat toks p; (.oproj i x, p)
+  | "up" => let (i, p) := decNat toks p; let (x, p) := decNat toks p; (.uproj i x, p)
+  | "sp" =>
+    let (n, p) := decNat toks p; let (o, p) := decNat toks p; let (x, p) := decNat toks p
+    (.sproj n o x, p)
+  | "fa" => let (f, p) := decStr toks p; let (a, p) := decList decArg toks p; (.fap f a, p)
+  | "pa" => let (f, p) := decStr toks p; let (a, p) := decList decArg toks p; (.pap f a, p)
+  | "rs" => let (n, p) := decNat toks p; let (x, p) := decNat toks p; (.reset n x, p)
+  | "ru" =>
+    let (x, p) := decNat toks p; let (c, p) := decCtor toks p
+    let (u, p) := decBool toks p; let (a, p) := decList decArg toks p
+    (.reuse x c u a, p)
+  | "bx" => let (ty, p) := decTy toks p; let (x, p) := decNat toks p; (.box ty x, p)
+  | "ub" => let (x, p) := decNat toks p; (.unbox x, p)
+  | _ => let (x, p) := decNat toks p; (.isShared x, p)
+
+mutual
+private def decCodeChain (toks : Array String) (pos : Nat) :
+    Nat → Array (LcCode → LcCode) → LcCode × Nat
+  | 0, acc => (acc.foldr (· ·) .unreach, pos)
+  | fuel + 1, acc =>
+    let (t, p) := decRaw toks pos
+    match t with
+    | "ret" => let (a, p) := decArg toks p; (acc.foldr (· ·) (.ret a), p)
+    | "un" => (acc.foldr (· ·) .unreach, p)
+    | "jmp" =>
+      let (j, p) := decNat toks p; let (a, p) := decList decArg toks p
+      (acc.foldr (· ·) (.jmp j a), p)
+    | "cs" =>
+      let (x, p) := decNat toks p; let (n, p) := decNat toks p
+      let (alts, p) := decAlts toks p n fuel #[]
+      (acc.foldr (· ·) (.cases x alts), p)
+    | "let" =>
+      let (x, p) := decNat toks p; let (ty, p) := decTy toks p
+      let (v, p) := decVal toks p
+      decCodeChain toks p fuel (acc.push (.let_ x ty v))
+    | "jp" =>
+      let (j, p) := decNat toks p; let (ps, p) := decList decParam toks p
+      let (b, p) := decCodeChain toks p fuel #[]
+      decCodeChain toks p fuel (acc.push (.jp j ps b))
+    | "os" =>
+      let (x, p) := decNat toks p; let (i, p) := decNat toks p; let (y, p) := decArg toks p
+      decCodeChain toks p fuel (acc.push (.oset x i y))
+    | "us" =>
+      let (x, p) := decNat toks p; let (i, p) := decNat toks p; let (y, p) := decNat toks p
+      decCodeChain toks p fuel (acc.push (.uset x i y))
+    | "ss" =>
+      let (x, p) := decNat toks p; let (n, p) := decNat toks p; let (o, p) := decNat toks p
+      let (y, p) := decNat toks p; let (ty, p) := decTy toks p
+      decCodeChain toks p fuel (acc.push (.sset x n o y ty))
+    | "st" =>
+      let (x, p) := decNat toks p; let (c, p) := decNat toks p
+      decCodeChain toks p fuel (acc.push (.setTag x c))
+    | "in" =>
+      let (x, p) := decNat toks p; let (n, p) := decNat toks p; let (c, p) := decBool toks p
+      decCodeChain toks p fuel (acc.push (.inc x n c))
+    | "dc" =>
+      let (x, p) := decNat toks p; let (n, p) := decNat toks p; let (c, p) := decBool toks p
+      decCodeChain toks p fuel (acc.push (.dec x n c))
+    | "dl" =>
+      let (x, p) := decNat toks p
+      decCodeChain toks p fuel (acc.push (.del x))
+    | _ => (acc.foldr (· ·) .unreach, p)
+termination_by fuel _ => (fuel, 0)
+
+private def decAlts (toks : Array String) (pos : Nat) :
+    Nat → Nat → Array (LcPat × LcCode) → List (LcPat × LcCode) × Nat
+  | 0, _, acc => (acc.toList, pos)
+  | cnt + 1, fuel, acc =>
+    let (pat, p) := decPat toks pos
+    let (code, p) := decCodeChain toks p fuel #[]
+    decAlts toks p cnt fuel (acc.push (pat, code))
+termination_by cnt fuel _ => (fuel, cnt + 1)
+end
+
+private def decDecl (toks : Array String) (pos : Nat) : LcDecl × Nat :=
+  let (name, p) := decStr toks pos
+  let (params, p) := decList decParam toks p
+  let (retTy, p) := decTy toks p
+  let (body, p) := decCodeChain toks p (toks.size + 1) #[]
+  ({ name, params, retTy, body }, p)
+
+private def decExtern (toks : Array String) (pos : Nat) : LcExtern × Nat :=
+  let (name, p) := decStr toks pos
+  let (params, p) := decList decTy toks p
+  let (retTy, p) := decTy toks p
+  ({ name, params, retTy }, p)
+
+private def decSnap (toks : Array String) (pos : Nat) : LcSnap × Nat :=
+  let (name, p) := decStr toks pos
+  let (mono, p) := decStr toks p
+  let (impure, p) := decStr toks p
+  ({ name, mono, impure }, p)
+
+private def decLcModule (blob : String) : LcModule :=
+  let toks := (blob.splitOn "|").toArray
+  let (name, p) := decStr toks 0
+  let (roots, p) := decList decStr toks p
+  let (decls, p) := decList decDecl toks p
+  let (externs, p) := decList decExtern toks p
+  let (snaps, _) := decList decSnap toks p
+  { name, roots, decls, externs, snaps }
+
+meta section CodecElab
+open Lean Elab Command
+
+private abbrev EncM := StateM (Array String) Unit
+private def emitTok (s : String) : EncM := modify (·.push s)
+private def encNat (n : Nat) : EncM := emitTok (toString n)
+private def encBool (b : Bool) : EncM := emitTok (if b then "1" else "0")
+
+private def encStr (s : String) : EncM :=
+  emitTok <| s.foldl (init := "") fun acc c => match c with
+    | '\\' => acc ++ "\\\\" | '|' => acc ++ "\\p" | '\n' => acc ++ "\\n" | '\r' => acc ++ "\\r"
+    | _ => acc.push c
+
+private def encList {α : Type} (f : α → EncM) (xs : List α) : EncM := do
+  encNat xs.length; xs.forM f
+
+private def encTy : LcTy → EncM
+  | .object => emitTok "o" | .tobject => emitTok "t" | .tagged => emitTok "g"
+  | .erased => emitTok "e" | .void => emitTok "v" | .uint8 => emitTok "1"
+  | .uint16 => emitTok "2" | .uint32 => emitTok "4" | .uint64 => emitTok "8"
+  | .usize => emitTok "u" | .float => emitTok "f"
+
+private def encArg : LcArg → EncM
+  | .erased => emitTok "e"
+  | .var id => do emitTok "v"; encNat id
+
+private def encLit : LcLit → EncM
+  | .nat n => do emitTok "n"; encNat n
+  | .str s => do emitTok "s"; encStr s
+  | .scalar n => do emitTok "c"; encNat n
+
+private def encCtor (c : LcCtor) : EncM := do
+  encStr c.name; encNat c.cidx; encNat c.size; encNat c.usize; encNat c.ssize
+
+private def encParam (p : LcParam) : EncM := do encNat p.id; encTy p.ty; encBool p.borrow
+
+private def encPat : LcPat → EncM
+  | .ctor cidx nm => do emitTok "c"; encNat cidx; encStr nm
+  | .dflt => emitTok "d"
+
+private def encVal : LcVal → EncM
+  | .lit l => do emitTok "l"; encLit l
+  | .erased => emitTok "e"
+  | .ap f a => do emitTok "ap"; encNat f; encList encArg a
+  | .ctor c a => do emitTok "ct"; encCtor c; encList encArg a
+  | .oproj i x => do emitTok "op"; encNat i; encNat x
+  | .uproj i x => do emitTok "up"; encNat i; encNat x
+  | .sproj n o x => do emitTok "sp"; encNat n; encNat o; encNat x
+  | .fap f a => do emitTok "fa"; encStr f; encList encArg a
+  | .pap f a => do emitTok "pa"; encStr f; encList encArg a
+  | .reset n x => do emitTok "rs"; encNat n; encNat x
+  | .reuse x c u a => do emitTok "ru"; encNat x; encCtor c; encBool u; encList encArg a
+  | .box ty x => do emitTok "bx"; encTy ty; encNat x
+  | .unbox x => do emitTok "ub"; encNat x
+  | .isShared x => do emitTok "is"; encNat x
+
+private partial def encCode : LcCode → EncM
+  | .ret a => do emitTok "ret"; encArg a
+  | .unreach => emitTok "un"
+  | .jmp j a => do emitTok "jmp"; encNat j; encList encArg a
+  | .cases x alts => do
+    emitTok "cs"; encNat x; encNat alts.length
+    for (p, c) in alts do encPat p; encCode c
+  | .let_ x ty v k => do emitTok "let"; encNat x; encTy ty; encVal v; encCode k
+  | .jp j ps b k => do emitTok "jp"; encNat j; encList encParam ps; encCode b; encCode k
+  | .oset x i y k => do emitTok "os"; encNat x; encNat i; encArg y; encCode k
+  | .uset x i y k => do emitTok "us"; encNat x; encNat i; encNat y; encCode k
+  | .sset x n o y ty k => do
+    emitTok "ss"; encNat x; encNat n; encNat o; encNat y; encTy ty; encCode k
+  | .setTag x c k => do emitTok "st"; encNat x; encNat c; encCode k
+  | .inc x n c k => do emitTok "in"; encNat x; encNat n; encBool c; encCode k
+  | .dec x n c k => do emitTok "dc"; encNat x; encNat n; encBool c; encCode k
+  | .del x k => do emitTok "dl"; encNat x; encCode k
+
+private def encDecl (d : LcDecl) : EncM := do
+  encStr d.name; encList encParam d.params; encTy d.retTy; encCode d.body
+
+private def encExtern (e : LcExtern) : EncM := do
+  encStr e.name; encList encTy e.params; encTy e.retTy
+
+private def encSnap (s : LcSnap) : EncM := do
+  encStr s.name; encStr s.mono; encStr s.impure
+
+private def encLcModule (m : LcModule) : String :=
+  let (_, toks) := (do
+    encStr m.name; encList encStr m.roots; encList encDecl m.decls
+    encList encExtern m.externs; encList encSnap m.snaps).run #[]
+  String.intercalate "|" toks.toList
+
+private def elabLcnfBlob (blobId : Ident) (modName : String) (roots : List Ident) :
+    CommandElabM Unit := do
+  let ns ← getCurrNamespace
+  let rs ← liftTermElabM <| roots.mapM fun r =>
+    Lean.resolveGlobalConstNoOverload r.raw
+  let m ← liftCoreM <| readLcModule modName rs
+  let decl : Declaration := .defnDecl {
+    name := ns ++ blobId.getId
+    levelParams := []
+    type := mkConst ``String
+    value := mkStrLit (encLcModule m)
+    hints := .regular 0
+    safety := .safe
+  }
+  liftCoreM do addDecl decl; compileDecl decl
+
+local syntax "lcnf_blob_of_lean! " ident str "[" ident,* "]" : command
+local elab_rules : command
+  | `(command| lcnf_blob_of_lean! $blobId:ident $modName:str [$roots:ident,*]) =>
+    elabLcnfBlob blobId modName.getString roots.getElems.toList
+
 /-! The demo program: real impure LCNF of the entry points and their transitive callees. -/
-lcnf_of_lean! demoMod
+lcnf_blob_of_lean! demoModBlob "demoMod"
   [rbBench, rbPersist, rbLinear, rbShared, sortBench, satSolve, vmBench, usizeSum]
+
+end CodecElab
+
+public def demoMod : LcModule := decLcModule demoModBlob
 
 /-- Hand-built impure LCNF for paths the compiler rarely emits: `reset` whose token is `dec`'d
 instead of reused (`Probe.resetDec n`: the child must survive, result `n`) and `reset`/`reuse`
 with a tag update (`Probe.reuse n`: result `n` iff the reused cell carries the new tag). -/
-def probeDecls : List LcDecl :=
+public def probeDecls : List LcDecl :=
   let c0 : LcCtor := { name := "Probe.box", cidx := 0, size := 1, usize := 0, ssize := 0 }
   let c1 : LcCtor := { name := "Probe.alt", cidx := 1, size := 1, usize := 0, ssize := 0 }
   [ { name := "LeanQbe.T.LeanLCNF.Probe.resetDec", params := [{ id := 1, ty := .tobject }]
@@ -421,6 +724,6 @@ def probeDecls : List LcDecl :=
                  , (.dflt, .dec 4 1 false (.dec 1 1 true (.ret .erased))) ] } ]
 
 /-- The program lowered and tested by `test/lcnf/run.sh`: the demo module plus `probeDecls`. -/
-def lcnfProgram : LcModule := { demoMod with decls := demoMod.decls ++ probeDecls }
+public def lcnfProgram : LcModule := { demoMod with decls := demoMod.decls ++ probeDecls }
 
 end LeanQbe.T.LeanLCNF.Demo

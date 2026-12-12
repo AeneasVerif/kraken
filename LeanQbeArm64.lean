@@ -673,6 +673,7 @@ public import LeanQbe.T.Arm64.Native.ByteSemDecode
 public import LeanQbe.T.Arm64.Native.ByteSemDecodeAlu
 public import LeanQbe.T.Arm64.Native.ByteSemInterp
 public import LeanQbe.T.Arm64.Native.ByteSemRo
+public import LeanQbe.T.Arm64.Native.ByteSemStack
 public import LeanQbe.T.Arm64.Native.CtCheck
 public import LeanQbe.T.Arm64.Native.CtEnv
 public import LeanQbe.T.Arm64.Native.CtOpSound

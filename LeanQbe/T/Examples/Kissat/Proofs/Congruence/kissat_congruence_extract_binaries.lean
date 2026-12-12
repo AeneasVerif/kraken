@@ -482,7 +482,8 @@ private theorem eb_core_with_wstk {F0 : CNF Nat} {F_cur : List (List Nat)}
       srch_ok := hc.witness.srch_ok }
   exact ⟨hlen', { hc with witness := hw' }⟩
 
-@[reducible] private def eb_phase2_expr (hp scr npairs : BitVec 64) : Expr Val Cont [i64] :=
+@[reducible] private noncomputable def eb_phase2_expr (hp scr npairs : BitVec 64) :
+    Expr Val Cont [i64] :=
   .call (as := [i64]) (bs := []) "kissat_sort_binary_watches" (Arg.var hp, ()) fun _ =>
   .let_ { sig := [i32], code := .sext 32 64, args := (Arg.imm 1, ()) } fun p =>
   .let_ { sig := [i64, i64], code := .lshr i64,

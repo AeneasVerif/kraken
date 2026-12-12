@@ -131,6 +131,9 @@ structure Hints (Reg VReg Cond : Type) where
   crossData : List Nat := []
   /-- Total static byte size reserved for addressable `Expr.stackalloc` objects (`0` = no slab). -/
   allocBytes : Nat := 0
+  /-- Maximum number of 8-byte outgoing stack-argument slots across `.call`/`.callTable` sites
+  (`0` = register-only ABI; outgoing stack args occupy physical slots `[0 .. outSlots)`). -/
+  outSlots : Nat := 0
   deriving Repr
 
 def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
@@ -175,14 +178,19 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
       Lean.toExpr h.elide, Lean.toExpr h.invertJnz, Lean.toExpr h.deferJnz, Lean.toExpr h.deferLea,
       Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.flagOnlyBool,
       Lean.toExpr h.nslots, Lean.toExpr h.saved,
-      balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes]
+      balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes, Lean.toExpr h.outSlots]
+
+/-- Total local body slots (`h.nslots + h.outSlots`; `h.nslots` by `rfl` when `outSlots = 0`). -/
+@[reducible] def Hints.localSlots {R V C : Type} (h : Hints R V C) : Nat :=
+  h.nslots + h.outSlots
 
 /-- Starting 8-byte slot index of the addressable stack slab (`h.nslots` by `rfl` when
-`allocBytes = 0`; rounded to an even slot so `8 * slabBaseSlot % 16 = 0` when `allocBytes > 0`). -/
+`outSlots = 0 ∧ allocBytes = 0`; rounded to an even slot so `8 * slabBaseSlot % 16 = 0` when
+`allocBytes > 0`). -/
 def Hints.slabBaseSlot {R V C : Type} (h : Hints R V C) : Nat :=
   match h.allocBytes with
-  | 0 => h.nslots
-  | _ => h.nslots + (h.nslots % 2)
+  | 0 => h.nslots + h.outSlots
+  | _ => (h.nslots + h.outSlots) + ((h.nslots + h.outSlots) % 2)
 
 /-- Number of 8-byte granules reserved for addressable `stackalloc` objects
 (`0` when `allocBytes = 0`). -/

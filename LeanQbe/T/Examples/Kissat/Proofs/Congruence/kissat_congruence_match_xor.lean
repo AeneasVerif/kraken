@@ -282,7 +282,7 @@ private theorem mx_dedup_push_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     · rw [List.getElem?_set_ne (by omega)]; exact hm3_lt j (by bv_omega)
   · rw [hk1, hw1]; exact hpush.2
 
-private abbrev mxRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev mxRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
     (scr_p tmp_p : V i64) (ent ua ea_bv : V i32) : Expr V L [i32] :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ =>
   .group (sig := [[i32]]) (fun Jl => .cons (fun pj =>

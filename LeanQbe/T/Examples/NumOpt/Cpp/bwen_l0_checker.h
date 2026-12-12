@@ -61,7 +61,10 @@ BWEN_FN u64 bwen_l0_tree_bytes_size(u64 n, u64 p, u64 n_nodes, u64 n_leaves) {
 
 /* Minimum work bytes needed by bwen_l0_check_bytes for (n, p, n_nodes) */
 BWEN_FN u64 bwen_l0_check_work_bytes(u64 n, u64 p, u64 n_nodes) {
-  (void)n_nodes;
+  if (n == 0ULL || p == 0ULL || n > BWEN_MAX_DIM || p > BWEN_MAX_DIM ||
+      n_nodes == 0ULL || n_nodes > BWEN_MAX_DIM) {
+    return 0ULL;
+  }
   u64 sz = BWEN_OUT_HDR_BYTES;
   sz = sz + bwen_align8((u64)sizeof(BwenProb));
   sz = sz + bwen_align8((u64)sizeof(BwenCertOut));
@@ -69,6 +72,7 @@ BWEN_FN u64 bwen_l0_check_work_bytes(u64 n, u64 p, u64 n_nodes) {
   sz = sz + bwen_align8((2ULL * p + 2ULL) * 4ULL); /* stack_node */
   sz = sz + bwen_align8((2ULL * p + 2ULL) * 4ULL); /* stack_phase */
   sz = sz + bwen_align8(p); /* assign[p] */
+  sz = sz + bwen_align8(n_nodes); /* visited[n_nodes] */
   return sz;
 }
 
@@ -319,6 +323,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
   u32 *stack_phase = (u32 *)(work + off);
   off = off + bwen_align8(stack_cap * 4ULL);
   u8 *assign = work + off;
+  off = off + bwen_align8(p);
+  u8 *visited = work + off;
 
   u64 toff = L0_WIRE_HDR_BYTES;
   const f64 *lam0 = (const f64 *)(tree_buf + toff);
@@ -354,6 +360,11 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
     assign[j] = L0_STATE_UNDEC;
     j = j + 1ULL;
   }
+  u64 vk = 0ULL;
+  while (vk < n_nodes) {
+    visited[vk] = 0u;
+    vk = vk + 1ULL;
+  }
 
   stack_node[0ULL] = 0u;
   stack_phase[0ULL] = 0u;
@@ -361,12 +372,20 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
   f64 min_D_lo = iv_pinf();
   f64 max_gap_hi = 0.0;
   u64 leaves_checked = 0ULL;
+  u64 visited_cnt = 0ULL;
   bool ok = true;
 
   while (sp > 0ULL && ok) {
     u64 top = sp - 1ULL;
     u32 idx = stack_node[top];
     u32 phase = stack_phase[top];
+    if (phase == 0u &&
+        ((u64)idx >= n_nodes || ((u32)visited[idx] & 1u) != 0u ||
+         visited_cnt >= n_nodes)) {
+      out->err_code = BWEN_ERR_BAD_BUF;
+      ok = false;
+      break;
+    }
     u64 noff = nodes_off + (u64)idx * L0_NODE_BYTES;
     u32 kind = bwen_rd_u32(tree_buf, noff);
     u32 var_or_leaf = bwen_rd_u32(tree_buf, noff + 4ULL);
@@ -379,10 +398,15 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
       out->err_code = BWEN_ERR_BAD_BUF;
       ok = false;
     } else if (kind == L0_NODE_LEAF) {
-      if ((u64)var_or_leaf >= n_leaves) {
+      visited[idx] = (u8)((u32)visited[idx] | 1u);
+      visited_cnt = visited_cnt + 1ULL;
+      if ((u64)left_idx != 0ULL || (u64)right_idx != 0ULL ||
+          (u64)var_or_leaf >= n_leaves ||
+          ((u32)visited[var_or_leaf] & 2u) != 0u) {
         out->err_code = BWEN_ERR_BAD_BUF;
         ok = false;
       } else {
+        visited[var_or_leaf] = (u8)((u32)visited[var_or_leaf] | 2u);
         const f64 *theta = leaf_thetas + (u64)var_or_leaf * n;
         if (!bwen_l0_node_dual_lower(prob, lam0, assign, theta, out)) {
           ok = false;
@@ -404,7 +428,7 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
         }
       }
     } else if (kind == L0_NODE_BRANCH) {
-      if ((u64)var_or_leaf >= p ||
+      if ((u64)var_or_leaf >= p || left_idx == right_idx ||
           !((u64)idx < (u64)left_idx && (u64)left_idx < n_nodes) ||
           !((u64)idx < (u64)right_idx && (u64)right_idx < n_nodes)) {
         out->err_code = BWEN_ERR_BAD_BUF;
@@ -414,6 +438,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
           out->err_code = BWEN_ERR_BAD_BUF;
           ok = false;
         } else {
+          visited[idx] = (u8)((u32)visited[idx] | 1u);
+          visited_cnt = visited_cnt + 1ULL;
           assign[var_or_leaf] = L0_STATE_FIXED0;
           stack_phase[top] = 1u;
           stack_node[sp] = left_idx;
@@ -441,7 +467,8 @@ BWEN_FN u64 bwen_l0_check_bytes(const u8 *prob_buf, u64 plen,
     }
   }
 
-  if (ok && leaves_checked > 0ULL && iv_is_finite(min_D_lo)) {
+  if (ok && visited_cnt == n_nodes && leaves_checked == n_leaves &&
+      leaves_checked > 0ULL && iv_is_finite(min_D_lo)) {
     bwen_wr_u64(work, 0ULL, 1ULL);
     bwen_wr_f64(work, 8ULL, min_D_lo);
     bwen_wr_f64(work, 16ULL, p_hi);

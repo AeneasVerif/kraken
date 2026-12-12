@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Logic.ControlComb
 
 /-!
 # Tail & Branch WP Helpers for `kissat_walk_pick_literal`
@@ -299,10 +300,10 @@ public theorem pick_bin_both_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         ftactic =>
                           refine wp_join_group (ts := [i64]) (fun _ m4 => m4 = m3) ?_ ?_
                           · intro _ ⟨clp, ⟨⟩⟩ m4 hm4
-                            rw [hm4]; simp only [Blocks.get]
+                            rw [hm4]; rw [Blocks.get_here]
                             refine wp_join_group (ts := [i32]) (fun _ m5 => m5 = m3) ?_ ?_
                             · intro _ ⟨_chosen, ⟨⟩⟩ m5 hm5
-                              rw [hm5]; simp only [Blocks.get]
+                              rw [hm5]; rw [Blocks.get_here]
                               sym =>
                                 fsteps_nogrp
                                 ftactic =>
@@ -311,6 +312,27 @@ public theorem pick_bin_both_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               sym => fsteps_nogrp <;> ftactic => rfl
                           · intro _ _
                             sym => fsteps_nogrp <;> ftactic => rfl
+
+private def PTBox (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
+    (wk1 : List (BitVec 32)) (wk2_64 : List (BitVec 64)) (scr : List (BitVec 32))
+    (m : Mem 64) : Prop :=
+  PickMem h hp vs R wk1 wk2_64 scr m
+
+private def PTValArRest (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
+    (wk1 : List (BitVec 32)) (wk2_64 : List (BitVec 64)) (scr : List (BitVec 32)) :
+    Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆
+    array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
+    array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
+    array (t := i32) h.scratch_buf scr ⋆ R
+
+private theorem ptBox_to_va {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {wk1 : List (BitVec 32)} {wk2_64 : List (BitVec 64)}
+    {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : PTBox h hp vs R wk1 wk2_64 scr m) :
+    (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
+      PTValArRest h hp vs R wk1 wk2_64 scr) m := by
+  unfold PTBox PickMem at hm; unfold PTValArRest; exact by framecalc using hm
 
 public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hAdd : Γ.Has "f64u_add" f64uAddSpec)
@@ -352,7 +374,7 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold dimacsBound at hmx hsc
   refine wp_join_group (ts := [i64, i32, i64]) (fun _ m2 => m2 = m) ?_ ?_
   · intro _ ⟨acc2, ch2, _si2, ⟨⟩⟩ m2 hm2
-    rw [hm2]; simp only [Blocks.get]
+    rw [hm2]; rw [Blocks.get_here]
     refine wp_join_group (ts := [i64, i32])
       (fun _ m3 =>
         ∃ wk1' wk2' scr',
@@ -360,13 +382,13 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           scr'.length = vs.scratch_buf.length ∧ WalkTblExpsOk scr' ∧
           PickMem h hp vs R wk1' wk2' scr' m3) ?_ ?_
     · intro _ ⟨_acc3, _ch3, ⟨⟩⟩ m3 ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hm3⟩
-      simp only [Blocks.get]
+      rw [Blocks.get_here]
       refine wp_join_group (ts := [i32]) (fun _ m4 => m4 = m3) ?_ ?_
       · intro _ ⟨_chosen, ⟨⟩⟩ m4 hm4
-        rw [hm4]; simp only [Blocks.get]
+        rw [hm4]; rw [Blocks.get_here]
         refine wp_join_group (ts := [i64]) (fun _ m5 => m5 = m3) ?_ ?_
         · intro _ ⟨clp, ⟨⟩⟩ m5 hm5
-          rw [hm5]; simp only [Blocks.get]
+          rw [hm5]; rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             ftactic => exact pick_ret_apply hwk2_cap hwk1' hwk2' hscr' hexps' hm3 hQ
@@ -385,7 +407,7 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   scr'.length = vs.scratch_buf.length ∧ WalkTblExpsOk scr' ∧
                   PickMem h hp vs R wk1' wk2' scr' m3) ?_ ?_
             · intro _ ⟨acc3, ch3, _k3, ⟨⟩⟩ m3 hinv
-              simp only [Blocks.get]
+              rw [Blocks.get_here]
               sym =>
                 fsteps_nogrp
                 ftactic => exact hinv
@@ -399,15 +421,16 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         wk1'.length = vs.work_stk1.length ∧
                         wk2'.length = h.max_vars.toNat ∧
                         scr'.length = vs.scratch_buf.length ∧ WalkTblExpsOk scr' ∧
-                        q.snd.fst.toNat ≤ csz.toNat ∧ PickMem h hp vs R wk1' wk2' scr' m3)
+                        q.snd.fst.toNat ≤ csz.toNat ∧ PTBox h hp vs R wk1' wk2' scr' m3)
                     (fun q _ => csz.toNat - q.snd.fst.toNat) ?_ ?_
                   · intro _ _
                     sym =>
                       fsteps_nogrp
                       ftactic => exact ⟨wk1, wk2_64, scr, hwk1, hwk2, hscr_len, hexps, htail, hm⟩
                   · intro _ ⟨accL, k, ⟨⟩⟩ mL
-                      ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hk, hmL⟩ ih3
-                    simp only [Blocks.get]
+                      ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hk, hmL⟩ _ih3
+                    clear hm hQ
+                    rw [Blocks.get_here]
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -429,19 +452,22 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               repeat rw [Nat.mod_eq_of_lt (by omega)]
                             rw [BitVec.toNat_mul, ha1]; simp only [BitVec.toNat_ofNat]
                             rw [Nat.mod_eq_of_lt (by omega)]; omega
+                          have hmL_va := ptBox_to_va hmL
                           sym =>
                             fsteps_nogrp
                             ftactic =>
+                              clear hmL_va
                               refine wp_join_group (ts := [i64, i32])
                                 (fun _ mN =>
                                   ∃ wk1'' wk2'' scr'',
                                     wk1''.length = vs.work_stk1.length ∧
                                     wk2''.length = h.max_vars.toNat ∧
                                     scr''.length = vs.scratch_buf.length ∧ WalkTblExpsOk scr'' ∧
-                                    PickMem h hp vs R wk1'' wk2'' scr'' mN) ?_ ?_
+                                    PTBox h hp vs R wk1'' wk2'' scr'' mN) ?_ ?_
                               · intro _ ⟨accN, chN, ⟨⟩⟩ mN
                                   ⟨wk1'', wk2'', scr'', hwk1'', hwk2'', hscr'', hexps'', hmN⟩
-                                simp only [Blocks.get]
+                                clear hmL
+                                rw [Blocks.get_here]
                                 have hk1_eq : (k + 1).toNat = k.toNat + 1 := by
                                   rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
                                     Nat.mod_eq_of_lt hk1_lt]
@@ -453,13 +479,19 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         hexps'', by rw [hk1_eq]; omega, hmN⟩
                               · intro _ hJs2
                                 let _lit3 := vs.arena[w0.toNat + k.toNat + 3]'har_get3
+                                have hmL_va2 := ptBox_to_va hmL
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
+                                      clear hmL_va2
                                       refine pick_call_break_wp hBreak hmx hsc htmk_len htrc_len
-                                        hscr_cap hscr' hmL fun _b m1 hm1 => ?_
+                                        hscr_cap hscr' (by unfold PTBox at hmL; exact hmL)
+                                        fun _b m1 hm1 => ?_
                                       refine pick_score_grp_wp (b := _b) hscr' h2200 hexps_eq
                                         hm1 fun _sc => ?_
+                                      clear hmL
+                                      have hm1_b : PTBox h hp vs R wk1' wk2' scr' m1 := hm1
+                                      clear hm1
                                       sym =>
                                         fsteps_nogrp
                                         fcall! hAdd
@@ -468,18 +500,26 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                             fsteps_nogrp
                                             · ftactic =>
                                                 exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr',
-                                                  hexps', hm1⟩
+                                                  hexps', hm1_b⟩
                                             · ftactic =>
                                                 exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr',
-                                                  hexps', hm1⟩
+                                                  hexps', hm1_b⟩
                                   · ftactic =>
+                                      clear hmL_va2
                                       exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hmL⟩
                                   · ftactic =>
+                                      clear hmL_va2
                                       exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hmL⟩
-                      · ftactic => exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps', hmL⟩
+                      · ftactic =>
+                          exact ⟨wk1', wk2', scr', hwk1', hwk2', hscr', hexps',
+                            by unfold PTBox at hmL; exact hmL⟩
         · ftactic => exact ⟨wk1, wk2_64, scr, hwk1, hwk2, hscr_len, hexps, hm⟩
         · ftactic => exact ⟨wk1, wk2_64, scr, hwk1, hwk2, hscr_len, hexps, hm⟩
   · intro _ _
+    obtain ⟨R_wk, hm_wk⟩ : ∃ R_wk : Mem 64 → Prop,
+        (array (t := i32) h.work_stk1 wk1 ⋆ array64 h.work_stk2 wk2_64 ⋆ R_wk) m :=
+      ⟨_, by unfold PickMem at hm; exact by framecalc using hm⟩
+    clear hm hQ
     sym =>
       fsteps_nogrp
       ftactic =>
@@ -491,7 +531,7 @@ public theorem pick_large_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             fsteps_nogrp
             ftactic => exact ⟨rfl, Nat.zero_le _⟩
         · intro _ ⟨acc2, sidx, ⟨⟩⟩ m2 ⟨hm2, hsidx⟩ _ih2
-          simp only [Blocks.get]
+          rw [Blocks.get_here]
           rw [hm2]
           sym =>
             fsteps_nogrp

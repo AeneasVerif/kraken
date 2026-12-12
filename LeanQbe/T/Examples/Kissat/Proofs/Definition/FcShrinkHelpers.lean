@@ -45,41 +45,15 @@ public theorem shrink_off_add (mv x : BitVec 32) {k : Nat}
   have h3_lt : 4224 + k * mv.toNat + x.toNat < 2 ^ 32 := by omega
   rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt h3_lt]
 
-public theorem shrink_off_add2 (mv off idx : BitVec 32) {k : Nat}
-    (hmv : mv.toNat ≤ 8192) (hk : k ≤ 47) (hoff : off.toNat + idx.toNat < 2 ^ 30) :
-    (4224#32 + BitVec.ofNat 32 k * mv + off + idx).toNat =
-      4224 + k * mv.toNat + off.toNat + idx.toNat := by
-  have hk_lt : k % 2 ^ 32 = k := Nat.mod_eq_of_lt (by omega)
-  have hkm : k * mv.toNat ≤ 47 * 8192 := Nat.mul_le_mul hk hmv
-  have h1 : (BitVec.ofNat 32 k * mv).toNat = k * mv.toNat := by
-    rw [BitVec.toNat_mul, BitVec.toNat_ofNat, hk_lt, Nat.mod_eq_of_lt (by omega)]
-  have h2_lt : 4224 + k * mv.toNat < 2 ^ 32 := by omega
-  have h2 : (4224#32 + BitVec.ofNat 32 k * mv).toNat = 4224 + k * mv.toNat := by
-    rw [BitVec.toNat_add, h1, show (4224#32 : BitVec 32).toNat = 4224 from rfl,
-      Nat.mod_eq_of_lt h2_lt]
-  have h3_lt : 4224 + k * mv.toNat + off.toNat < 2 ^ 32 := by omega
-  have h3 : (4224#32 + BitVec.ofNat 32 k * mv + off).toNat = 4224 + k * mv.toNat + off.toNat := by
-    rw [BitVec.toNat_add, h2, Nat.mod_eq_of_lt h3_lt]
-  have h4_lt : 4224 + k * mv.toNat + off.toNat + idx.toNat < 2 ^ 32 := by omega
-  rw [BitVec.toNat_add, h3, Nat.mod_eq_of_lt h4_lt]
-
-public theorem shrink_shl1_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 30) :
-    (x <<< 1#32).toNat = 2 * x.toNat := by
-  grind
-
 public theorem shrink_shl2_toNat {x : BitVec 32} (hx : x.toNat < 2 ^ 29) :
     (x <<< 2#32).toNat = 4 * x.toNat := by
   grind
 
-public theorem shrink_and_16_toNat (x : BitVec 32) :
-    (x &&& 65535#32).toNat = x.toNat % 65536 := by
-  grind
-
-public theorem shrink_and_16_id {x : BitVec 32} (hx : x.toNat < 65536) :
+private theorem shrink_and_16_id {x : BitVec 32} (hx : x.toNat < 65536) :
     (x &&& 65535#32).toNat = x.toNat := by
   grind
 
-public theorem shrink_and_core_zero_of_lt {x : BitVec 32} (hx : x.toNat < 65536) :
+private theorem shrink_and_core_zero_of_lt {x : BitVec 32} (hx : x.toNat < 65536) :
     (x &&& 1073741824#32) = 0#32 := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_and, show (0#32 : BitVec 32).toNat = 0 from rfl,
@@ -89,14 +63,6 @@ public theorem shrink_and_core_zero_of_lt {x : BitVec 32} (hx : x.toNat < 65536)
   by_cases hk : 30 = k
   · subst hk; simp [Nat.testBit_lt_two_pow (by omega : x.toNat < 2 ^ 30)]
   · simp [hk]
-
-public theorem shrink_core_widx_bounds (eid : BitVec 32) :
-    let mbase : BitVec 32 := if (eid >>> 11#32) == 0#32 then 4002#32 else 4066#32
-    let widx := mbase + ((eid &&& 2047#32) >>> 5#32)
-    4002 ≤ widx.toNat ∧ widx.toNat < 4130 := by
-  intro mbase widx
-  dsimp only [widx, mbase]
-  split <;> grind
 
 /-! ## 2. Base Footprint & Compaction Invariants -/
 
@@ -192,13 +158,6 @@ public theorem compactClOk_init {scr_pre : List (BitVec 32)} {mv acap : BitVec 3
     CompactClOk scr_pre scr_pre mv acap 0 0 :=
   ⟨Nat.zero_le _, Nat.zero_le _, hmv, rfl, rfl, hac,
     fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ => ⟨rfl, rfl, rfl⟩⟩
-
-public theorem shrink_idx_div4 (a : BitVec 32) (ha : a.toNat < 2 ^ 30) :
-    (BitVec.setWidth 64 a * 4#64).toNat / 4 = a.toNat := by
-  have h64 : (BitVec.setWidth 64 a).toNat = a.toNat := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, h64, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mul_div_cancel _ (by decide)]
 
 public theorem compactClOk_set_arena {scr_pre scr : List (BitVec 32)} {mv acap v : BitVec 32}
     {new_nc dst_off idx : Nat}

@@ -118,7 +118,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       noStoresFlat tf = true →
       (wpAligned Γ Q X (denote Val Cont tf vs ls) m ↔ wp Γ Q X (denote Val Cont tf vs ls) m)
   | .let_ op k, vs, ls, m, hns => by
-    simp only [noStoresFlat] at hns
+    dsimp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hda : denoteArgs vs op.args with
     | none => rfl
@@ -131,7 +131,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   | .roAddr _ _, _, _, _, _ => Iff.rfl
   | .stackalloc _ _ _ _ _, _, _, _, hns => by cases hns
   | .load t a k, vs, ls, m, hns => by
-    simp only [noStoresFlat] at hns
+    dsimp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hda : denoteArg vs a with
     | none => rfl
@@ -141,7 +141,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
         wpAligned_iff_wp_of_noStores k (⟨t, v⟩ :: vs) ls m hns
   | .store _ _ _, _, _, _, hns => by cases hns
   | .call g bs args k _, vs, ls, m, hns => by
-    simp only [noStoresFlat] at hns
+    dsimp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hda : denoteArgs vs args with
     | none => rfl
@@ -152,7 +152,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
           forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
             wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m' hns
   | .callTable tbl bs idx args k, vs, ls, m, hns => by
-    simp only [noStoresFlat] at hns
+    dsimp only [noStoresFlat] at hns
     dsimp only [denote]
     cases hdi : denoteArg vs idx with
     | none => rfl
@@ -167,7 +167,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
               forall_congr' fun r => forall_congr' fun m' => imp_congr_right fun _ =>
                 wpAligned_iff_wp_of_noStores k (pushTup r vs) ls m' hns
   | .jnz c t e, vs, ls, m, hns => by
-    simp only [noStoresFlat, Bool.and_eq_true] at hns
+    dsimp only [noStoresFlat] at hns; simp only [Bool.and_eq_true] at hns
     dsimp only [denote]
     cases hdc : denoteArg vs c with
     | none => rfl
@@ -187,7 +187,7 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     cases denoteArgs vs args <;> rfl
   | .hlt, _, _, _, _ => Iff.rfl
   | .group bodies k, vs, ls, m, hns => by
-    simp only [noStoresFlat, Bool.and_eq_true] at hns
+    dsimp only [noStoresFlat] at hns; simp only [Bool.and_eq_true] at hns
     dsimp only [denote, wpAligned, wp]
     refine forall_congr' fun Js => imp_congr ?_ ?_
     · exact closedAligned_iff_closed_of_noStores bodies vs (pushTup Js ls) Js hns.1

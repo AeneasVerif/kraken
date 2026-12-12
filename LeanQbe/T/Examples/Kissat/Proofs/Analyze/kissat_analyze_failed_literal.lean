@@ -189,7 +189,7 @@ private theorem fl_rsn_cut_info {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : 
   rw [htrl_t'] at hri
   exact ⟨hrsn_val, ht'_cut, hri⟩
 
-private def flUnitPushExpr (pTmpLits cv unres ucnt t' : BitVec 64) (done err' : Bool)
+private noncomputable def flUnitPushExpr (pTmpLits cv unres ucnt t' : BitVec 64) (done err' : Bool)
     (unit lit' : BitVec 32) (Jexit : Cont [i64, i64, .bool, i64, i32, .bool])
     (Jafter : Cont [i64, i32, .bool]) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.cmp .eq i64 .bool rfl) (.var unres, .imm 1, ())) fun b0 =>

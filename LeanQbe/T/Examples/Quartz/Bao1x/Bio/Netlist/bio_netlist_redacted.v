@@ -1,0 +1,1 @@
+PLACEHOLDER_REPLACE_ME: this is NOT the BIO netlist. Replace this file with the real bio_netlist_redacted.v (9992158 bytes, sha256 1e56326254cdbbb3218a21307ce172ca7f48705a3fd8f6a84440d6435004c7ef) or set BAOCHIP_BIO_NETLIST_DIR; see README.md in this directory. NEVER commit the real netlist.

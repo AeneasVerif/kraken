@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. C0 Expression Abbreviations -/
 
-public abbrev fcTmkRegExpr (hp expPtr tmkPtr : BitVec 64)
+public noncomputable abbrev fcTmkRegExpr (hp expPtr tmkPtr : BitVec 64)
     (mv_s nv lv : BitVec 32) (abort_in : Bool)
     (K_abort : Expr Val Cont [i64])
     (K_ok : Cont [i32, Ty.bool]) : Expr Val Cont [i64] :=
@@ -73,7 +73,7 @@ public abbrev fcTmkRegExpr (hp expPtr tmkPtr : BitVec 64)
             (Expr.jump K_ok (Arg.var p_33.fst, Arg.var abort_in, ()))))))
     (Expr.jump K_ok (Arg.var nv, Arg.var abort_in, ()))
 
-public abbrev fcBinEmitExpr (tmkPtr scrPtr : BitVec 64)
+public noncomputable abbrev fcBinEmitExpr (tmkPtr scrPtr : BitVec 64)
     (mv2 acap_s o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32)
     (nc alen n_units triv_unit eid j1 v708 v920 nv' : BitVec 32) (ab' : Bool)
     (K284 : Cont [i32, i32, i32, i32, i32, Ty.bool, i32])
@@ -128,7 +128,7 @@ public abbrev fcBinEmitExpr (tmkPtr scrPtr : BitVec 64)
                 Expr.jump K506 (Arg.var nv', Arg.var p_51.fst, Arg.var p_52.fst,
                   Arg.var p_50.fst, Arg.var triv_unit, Arg.var ab', ()))))))))
 
-public abbrev fcBinBranchExpr (hp expPtr tmkPtr scrPtr : BitVec 64)
+public noncomputable abbrev fcBinBranchExpr (hp expPtr tmkPtr scrPtr : BitVec 64)
     (mv_s mv2 acap_s o_cl_off o_cl_meta o_cl_aux o_cl_units o_arena : BitVec 32)
     (nv nc alen n_units triv_unit : BitVec 32) (abort_in : Bool)
     (eid j1 w : BitVec 32)

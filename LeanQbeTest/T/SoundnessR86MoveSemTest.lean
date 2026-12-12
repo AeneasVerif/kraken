@@ -475,10 +475,11 @@ extern \"C\" u32 test_p09_p19_memonly_alias_and_deref(Audit * a, MemTrack * ext_
     if (x.id() != 7u || a->live != 1u || a->dtors != 0u) { return 5001u; }
 
     // Non-self ref alias move-assign MUST transfer and destroy old x!
+    // (R95 P0-8 now properly forbids reading moved-from `y.id()` after `std::move(ry)`.)
     MemTrack y(a, 19u);
     MemTrack & ry = y;
     x = std::move(ry);
-    if (x.id() != 19u || y.id() != 0u || a->live != 1u || a->dtors != 1u) { return 5002u; }
+    if (x.id() != 19u || a->live != 1u || a->dtors != 1u) { return 5002u; }
 
     // [P1-9] `.memOnly` local `dst = std::move(*ext_src);` direct mem-to-mem move-assign!
     MemTrack::init(ext_src, a, 43u);
@@ -741,9 +742,12 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
   assertEqIO r18 40#32 "P1-8 test_p18_nested_move"
   assertEqIO (loadVal m8 i64 (hAddr + 56#64)) (some 0#64) "P1-8 live_allocs == 0"
 
-  let ((rp2, ()), m9) ← runFlatCall "test_p2_all" [i64, i64, i64, i64, i64, .bool] [i32]
+  let ((rp2, ()), m9a) ← runFlatCall "test_p2_all" [i64, i64, i64, i64, i64, .bool] [i32]
     (hAddr, sc + 400#64, sc + 32#64, sc + 40#64, sc + 48#64, true, ()) m8
-  assertEqIO rp2 61#32 "P2-2..4 test_p2_all"
+  assertEqIO rp2 61#32 "P2-2..4 test_p2_all (cond=true)"
+  let ((rp2f, ()), m9) ← runFlatCall "test_p2_all" [i64, i64, i64, i64, i64, .bool] [i32]
+    (hAddr, sc + 400#64, sc + 32#64, sc + 40#64, sc + 48#64, false, ()) m9a
+  assertEqIO rp2f 49#32 "P2-2..4 test_p2_all (cond=false)"
   assertEqIO (loadVal m9 i64 (hAddr + 56#64)) (some 0#64) "C0Heap live_allocs == 0"
   assertEqIO (loadVal m9 i64 (hAddr + 64#64)) (some 0#64) "C0Heap live_bytes == 0"
   assertEqIO (loadVal m9 i32 (hAddr + 76#64)) free0 "C0Heap free_pages restored"
@@ -780,8 +784,10 @@ private def runFastSuite (fused : Bool) : IO Unit := do
   assertEqIO r15.toUInt32 171 s!"FastInterp(fused={fused}) P1-5"
   let (r18, m9) ← run1 "test_p18_nested_move" [h] m8
   assertEqIO r18.toUInt32 40 s!"FastInterp(fused={fused}) P1-8"
-  let (rp2, _) ← run1 "test_p2_all" [h, sc + 400, sc + 32, sc + 40, sc + 48, 1] m9
-  assertEqIO rp2.toUInt32 61 s!"FastInterp(fused={fused}) P2-2..4"
+  let (rp2, m10) ← run1 "test_p2_all" [h, sc + 400, sc + 32, sc + 40, sc + 48, 1] m9
+  assertEqIO rp2.toUInt32 61 s!"FastInterp(fused={fused}) P2-2..4 (cond=true)"
+  let (rp2f, _) ← run1 "test_p2_all" [h, sc + 400, sc + 32, sc + 40, sc + 48, 0] m10
+  assertEqIO rp2f.toUInt32 49 s!"FastInterp(fused={fused}) P2-2..4 (cond=false)"
 
 #eval runFastSuite false
 #eval runFastSuite true
@@ -824,6 +830,7 @@ private def c99AsanDriver : String :=
   "    ASSERT(test_p15_copy_not_move(sc + 32ULL) == 171u);\n" ++
   "    ASSERT(test_p18_nested_move(h) == 40u);\n" ++
   "    ASSERT(test_p2_all(h, sc + 400ULL, sc + 32ULL, sc + 40ULL, sc + 48ULL, 1) == 61u);\n" ++
+  "    ASSERT(test_p2_all(h, sc + 400ULL, sc + 32ULL, sc + 40ULL, sc + 48ULL, 0) == 49u);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 56ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint64_t *)(uintptr_t)(h + 64ULL) == 0ULL);\n" ++
   "    ASSERT(*(const uint32_t *)(uintptr_t)(h + 76ULL) == free0);\n" ++

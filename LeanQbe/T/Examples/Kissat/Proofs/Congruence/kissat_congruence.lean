@@ -193,7 +193,7 @@ private theorem cg_dense_prop_step (Γ : Env)
 
 /-! ## V2 Post-Attach Pipeline (`dp1 → find_units_equivs → dp2 → worklist_merge → flush → tail`) -/
 
-private def cg_mid_s4_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def cg_mid_s4_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
     (e3 has_wl : V .bool) : Expr V L [i64] :=
   .group (sig := [[.bool]]) (fun _Js => .cons (fun p37 =>
@@ -215,7 +215,7 @@ private def cg_mid_s4_expr {V : Ty → Type} {L : List Ty → Type}
        .jnz (.var cr.1) (.jump Jm.1 (.imm true, ())) (.jump Jm.1 (.var e3, ())))
       (.jump Js.1 (.var e3, ())))
 
-private def cg_mid_s3_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def cg_mid_s3_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
     (e2 has_wl : V .bool) : Expr V L [i64] :=
   .group (sig := [[.bool]]) (fun _Js => .cons (fun p36 =>
@@ -231,7 +231,7 @@ private def cg_mid_s3_expr {V : Ty → Type} {L : List Ty → Type}
         .jnz (.var pr.1) (.jump Js.1 (.var e2, ())) (.jump Js.1 (.imm true, ())))
        (.jump Js.1 (.var e2, ())))
 
-private def cg_mid_s2_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def cg_mid_s2_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
     (e1 has_wl : V .bool) : Expr V L [i64] :=
   .group (sig := [[.bool]]) (fun _Js => .cons (fun p35 =>
@@ -242,7 +242,7 @@ private def cg_mid_s2_expr {V : Ty → Type} {L : List Ty → Type}
      .let_ ⟨.cmp .eq i64 .bool rfl, (.var r.1, (.imm 20, ()))⟩ fun cr =>
      .jnz (.var cr.1) (.jump Js.1 (.imm true, ())) (.jump Js.1 (.var e1, ())))
 
-private def cg_mid_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def cg_mid_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tick_lim g_len ctrl_off nlits cv pRepr pTmk pVals : V i64)
     (e0 has_wl : V .bool) : Expr V L [i64] :=
   .group (sig := [[.bool]]) (fun _Js => .cons (fun p34 =>

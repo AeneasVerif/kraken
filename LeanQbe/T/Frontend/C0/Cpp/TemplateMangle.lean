@@ -86,8 +86,10 @@ partial def mangleCanonType (qt : QualType) : String :=
     | .boringArray e => s!"B{mangleCanonType e}"
     | .inplaceVector e cap => s!"I{cap}_{mangleCanonType e}"
     | .fnPtr ret ps =>
-      let psPart := String.join (ps.map fun p => "_" ++ mangleCanonType p)
-      s!"F{ps.length}_{mangleCanonType ret}{psPart}"
+      let stripTop (t : QualType) : QualType :=
+        if t.isAnyRef then t else { t with isConst := false }
+      let psPart := String.join (ps.map fun p => "_" ++ mangleCanonType (stripTop p))
+      s!"F{ps.length}_{mangleCanonType (stripTop ret)}{psPart}"
     | .auto => "Q"
     | .nullptrTy => "X"
     | .templateApp _ _ _ _ | .arrayExpr _ _ | .inplaceVectorExpr _ _ => "W"

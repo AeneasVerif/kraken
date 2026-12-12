@@ -20,6 +20,7 @@ Proves (`<= std3`, `0` sorry):
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -113,6 +114,14 @@ private theorem int_words_init {prob pwords cert work wwords : BitVec 64}
     hdr0, tail, htailL, sep_cast hwm0 (by ac_rfl), hwf0,
     (intRpnKit_ideal_iff _ _).mpr hideal0, hsp0, hnh0, hns0⟩
 
+private theorem int_sep_w3 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ B ⋆ D)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem int_sep_assoc_l4 {A B C D : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ D))) m) : (A ⋆ B ⋆ C ⋆ D) m :=
+  sep_cast h (by ac_rfl)
+
 /-- `crp_int_check_words` satisfies `intCheckWordsSpec`. -/
 public theorem crp_int_check_words_wp (Γ : Env)
     (hHyps : Γ.Has "crp_int_load_hyps" intLoadHypsSpec)
@@ -125,19 +134,20 @@ public theorem crp_int_check_words_wp (Γ : Env)
     ⟨ps, cs, ws, R, hm, hpsL, hcsL, hwsL, hps58, hcs58, hws58, hQ⟩
   unfold Func.wp crp_int_check_words_body; dsimp only
   sym =>
-    fsteps_nogrp
+    fsteps
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 ws mem rfl hm (fun h => absurd h (by decide))
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (int_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 0 (`RING_EQ`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ _ pk6 hpk6 _ _ _ pk7 hpk7 _ _ m1 pk8 hpk8 _ _ hcMode0
         obtain ⟨hp2, hfitW, st0, hdr0, tail, htailL, hwm0, hwf0, hideal0, hsp0, _, _⟩ :=
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
-            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
+            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (int_sep_w3 (by assumption))
         have hmode0 : (ps.getD 0 0#64 >>> 32).toNat = 0 := by
           rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode0]; rfl
         have hn2 : (ps.getD 1 0#64 &&& 0xFFFFFFFF#64).toNat = 2 := by
@@ -151,16 +161,18 @@ public theorem crp_int_check_words_wp (Γ : Env)
           (fun h => ⟨hp2, Or.inl ⟨hmode0, hn2,
             fun {α : Type} [inst : CommRing α] ctx => h ⟨α, inst⟩ ctx⟩⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (int_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (int_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 1 (`IDEAL_EQ`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ _ pk6 hpk6 _ _ _ pk7 hpk7 _ _ m1 pk8 hpk8 _ _ _ hcMode1 hcN2
         obtain ⟨hp2, hfitW, st0, hdr0, tail, htailL, hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
-            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
+            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (int_sep_w3 (by assumption))
         have hmode1 : (ps.getD 0 0#64 >>> 32).toNat = 1 := by
           rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode1]; rfl
         have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
@@ -190,14 +202,15 @@ public theorem crp_int_check_words_wp (Γ : Env)
               simpa [denoteGoalLhsK, denoteGoalRhsK, hmEq] using
                 h ⟨α, inst⟩ ctx (by simpa [hmEq] using hhyps)⟩)⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (int_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
     · -- Mode 2 (`IDEAL_UNSAT`)
       tactic =>
         rename_i hcP hcW _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ _ pk3 hpk3 _ _ _ pk4 hpk4 _ _
           _ pk5 hpk5 _ _ _ pk6 hpk6 _ _ _ pk7 hpk7 _ _ m1 pk8 hpk8 _ _ _ _ hcMode2
         obtain ⟨hp2, hfitW, st0, hdr0, tail, htailL, hwm0, hwf0, hideal0, hsp0, hnh0, hns0⟩ :=
           int_words_init pk8 (cs := cs) (R := R) (m1 := m1) hpsL hwsL hws58 hcP hcW
-            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (by framecalc)
+            (by rw [hpk8, hpk7, hpk6, hpk5, hpk4, hpk3, hpk2, hpk1]) (int_sep_w3 (by assumption))
         have hmode2 : (ps.getD 0 0#64 >>> 32).toNat = 2 := by
           rw [← bv64_getElem_getD0 ps (by omega : 0 < ps.length) rfl, hcMode2]; rfl
         have hw1Eq : ps[1]'(by omega) = ps.getD 1 0#64 := bv64_getElem_getD0 ps (by omega) rfl
@@ -220,7 +233,8 @@ public theorem crp_int_check_words_wp (Γ : Env)
                     simpa [hw1Eq, show (0xFFFFFFFF#64 : BitVec 64) = 4294967295#64 from rfl]
                       using hhypsIn) h hh⟩)⟩) hQ
     · tactic =>
-        refine hQ 0#64 _ _ ?_ (by framecalc) (fun h => absurd h (by decide)); simp [*]
+        refine hQ 0#64 _ _ ?_ (int_sep_assoc_l4 (by assumption)) (fun h => absurd h (by decide))
+        simp only [*, List.length_set]
 
 /-- `crp_int_check` satisfies `intCheckSpec`. -/
 public theorem crp_int_check_wp (Γ : Env)

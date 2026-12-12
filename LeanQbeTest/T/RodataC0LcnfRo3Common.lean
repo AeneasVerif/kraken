@@ -9,17 +9,19 @@ public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.Frontend.C0
 public import LeanQbe.T.LeanLCNF.Basic
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Arena
 public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.AsmV2.Elf64Sound
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0
 meta import LeanQbe.T.LeanLCNF.Basic
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 
 /-!
 # Arch-Free Shared Fixtures & SLRO `Func.wpRo` Specs for `RO-3` (C0 + LeanLCNF `.rodata`)
@@ -1012,5 +1014,15 @@ public theorem lcnfRoProbe_spec_of_roImg {img : RoCodeImage} {baseAddr : Int64}
           (fun rets m' ⟨hrc, _⟩ =>
             ⟨#[], ArenaReadsOuts.empty, by simp [lcnfRoPost, hget0, hrc]⟩)
           (fun _ _ _ _ h => False.elim h) _ _ hwp
+
+@[expose] public def ro3ElfBytes (inp : Asm.Elf64Input) : ByteArray :=
+  match Asm.serializeElf64 inp with
+  | .ok bs => bs
+  | .error _ => ByteArray.empty
+
+public theorem ro3Elf_sound (inp : Asm.Elf64Input) {bs : ByteArray}
+    (hser : Asm.serializeElf64 inp = .ok bs) :
+    Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness inp bs) :=
+  AsmV2.Elf64Sound.serializeElf64_sound inp bs hser
 
 end LeanQbeTest.T.RodataC0LcnfRo3

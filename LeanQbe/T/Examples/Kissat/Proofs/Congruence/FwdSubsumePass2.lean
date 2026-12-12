@@ -94,7 +94,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
 
 /-! ## 2. Pass-2 Expressions (`fs_pass2_push_expr`, `fs_pass2_body_expr`, `fs_pass2_expr`) -/
 
-@[expose] public def fs_pass2_push_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_pass2_push_expr {V : Ty → Type} {L : List Ty → Type}
     (hp pW2 : V i64) (msz cref lr : V i32) (cRed canP anyP : V .bool)
     (wstkC : V i64) (Jo2 : L [i64, .bool, .bool]) : Expr V L [i64] :=
   .jnz (.var canP)
@@ -127,7 +127,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
        (.jump Jo2 (.var wstkC, (.var canP, (.var anyP, ())))))
     (.jump Jo2 (.var wstkC, (.var canP, (.var anyP, ()))))
 
-@[expose] public def fs_pass2_body_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_pass2_body_expr {V : Ty → Type} {L : List Ty → Type}
     (hp tl pRepr pArena pVals pLitMark pTmp pScr pW2 pWvec ncand ci tk2 wstkC cv64 : V i64)
     (canP anyP : V .bool) (Js : L [i64, i64, .bool, .bool, i64]) (Js1 : L []) :
     Expr V L [i64] :=
@@ -233,7 +233,7 @@ public theorem fs_size_cv_le {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullH
                  fun Js3 => fs_reduce_k_expr pRepr pArena pVals pLitMark pTmp cv64 cref csz Js3.1)))
           (.jump Js1 ())) (.jump Js1 ())) (.jump Js1 ())
 
-@[expose] public def fs_pass2_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def fs_pass2_expr {V : Ty → Type} {L : List Ty → Type}
     (hp nlits tl pRepr pArena pVals pLitMark pTmp pScr pW2 pWvec ncand ticksInit
       wstkInit cv64 iInit : V i64) : Expr V L [i64] :=
   .group (sig := [[i64, i64, .bool, .bool, i64]]) (fun Js => .cons (fun p40 =>

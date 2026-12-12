@@ -11,16 +11,20 @@ import LeanQbe.T.Examples.Kissat.Src.HeaderElab
 /-!
 # Verified `SBVA` 3-Hop Structured Bounded Variable Addition (`Vibesat.Sbva.Src`)
 
-Pure-C0 3-hop VIG incidence-tiebreak BVA extension (`6` functions):
+Pure-C0 3-hop VIG incidence-tiebreak BVA extension (`8` functions):
+- `vibesat_sbva_vig3_hop1_lit`: 1-hop degree-weighted VIG neighbor accumulation helper.
+- `vibesat_sbva_vig3_hop2_lit`: 2-hop VIG neighbor accumulation helper.
 - `vibesat_sbva_vig3_build`: populates bounded 2-hop degree-weighted Variable Incidence Graph
   (VIG) scores from seed literal `f0` into scratch buffer `work_stk2`.
 - `vibesat_sbva_vig3_eval`: read-only 3-hop VIG incidence score evaluation for candidate `cand`.
 - `vibesat_sbva_scan_candidates`: wraps `kissat_factor_scan_candidates` with 3-hop VIG
   structural tie-breaking when multiple candidates achieve equal clause-match count `max_cc ≥ 2`.
-- `vibesat_sbva_try_literal`: call-renamed mirror of `kissat_factor_try_literal` using
-  `vibesat_sbva_scan_candidates` (1-symbol `RenameCallRel` transport).
-- `vibesat_sbva_factor`: call-renamed mirror of `kissat_factor` using `vibesat_sbva_try_literal`
-  (1-symbol `RenameCallRel` transport).
+- `vibesat_sbva_try_literal`: SBVA candidate-elimination loop mirroring `kissat_factor_try_literal`
+  with `vibesat_sbva_scan_candidates` and an explicit `vals[l] > 0` satisfied-clause filter
+  (proved in `Vibesat.Sbva.ProofsTryLit`).
+- `vibesat_sbva_factor`: `kissat_factor` mirror using `vibesat_sbva_try_literal` and score zeroing
+  without VSIDS `kissat_bubble_down` (transported over `Kissat.Proofs.Factor.kissat_factor_wp` via
+  1-symbol call rename + `drop_bubble_down`).
 - `vibesat_sbva_preprocess`: level-0 sparse-mode SBVA preprocessing pass (`enter_dense_mode` →
   `vibesat_sbva_factor` → `leave_dense_mode`) preserving `SearchSparseInv` / `ExtUnsatSound`.
 -/
@@ -519,7 +523,16 @@ u64 vibesat_sbva_factor(FullHdr *h, u64 budget) {
     fheap[ci] = 0u; fpos[ci] = 0u;
     ci = ci + 1ULL;
   }
-  (void)init_cv;
+  {
+    u64 *sc = (u64 *)h->score;
+    u64 fi = h->cur_vars;
+    while (fi > init_cv) {
+      fi = fi - 1ULL;
+      if (sc[fi] != 0ULL) {
+        sc[fi] = 0ULL;
+      }
+    }
+  }
   {
     u64 cv = h->cur_vars;
     u32 *qn = (u32 *)h->q_next;

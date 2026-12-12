@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -31,7 +32,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open FC.Head
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Src.Definition
@@ -39,12 +40,18 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 open LeanQbe.T.Examples.Kissat.Ref
 
-@[reducible] private def coreGetAt {xs : List (BitVec 32)} {n : Nat}
-    (hlen : xs.length = n) (i : Nat) (hi : i < n) : BitVec 32 :=
-  xs[i]'(hlen ▸ hi)
+private def CoreIncInv (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr0 scrb : List (BitVec 32)) (mv nc nv off_i k : BitVec 32)
+    (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
+  FidCoreInv scr0 mv.toNat nc.toNat scr ∧
+  (∀ c < nc.toNat, dk6IsCore scr c ↔ dk6IsCore scrb c) ∧
+  (∀ j < k.toNat,
+    let lv := (scr0[4224 + 47 * mv.toNat + off_i.toNat + j]?.getD 0#32).toNat / 2
+    lv < nv.toNat → (scr[4224 + 6 * mv.toNat + lv]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
+  (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m
 
 /-- Inner literal-marking loop for the `inc` clause in Phase 2b. -/
-private def coreIncMarkExpr (pScr : BitVec 64)
+private noncomputable def coreIncMarkExpr (pScr : BitVec 64)
     (mv nv off_i sz_i : BitVec 32) (Jm : Cont []) : Expr Val Cont [] :=
   let o_flags : BitVec 32 := 4224 + 6 * mv
   let o_arena : BitVec 32 := 4224 + 47 * mv
@@ -97,17 +104,11 @@ private theorem core_inc_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
         lv < nv.toNat → (scr'[4224 + 6 * mv.toNat + lv]?.getD 0#32 &&& 2#32) ≠ 0#32) →
       (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' → Jm () m') :
     wp Γ Q X (coreIncMarkExpr h.scratch_buf mv nv off_i sz_i Jm) mb := by
-  let IncInv (k : BitVec 32) (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
-    FidCoreInv scr0 mv.toNat nc.toNat scr ∧
-    (∀ c < nc.toNat, dk6IsCore scr c ↔ dk6IsCore scrb c) ∧
-    (∀ j < k.toNat,
-      let lv := (scr0[4224 + 47 * mv.toNat + off_i.toNat + j]?.getD 0#32).toNat / 2
-      lv < nv.toNat → (scr[4224 + 6 * mv.toNat + lv]?.getD 0#32 &&& 2#32) ≠ 0#32) ∧
-    (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m
   dsimp only [coreIncMarkExpr, fa2ScrOffPtr, fa2ScrPtr]
   refine wp_while_state1 (α := BitVec 32 × List (BitVec 32))
     (fun st => st.1) (fun st => sz_i.toNat - st.1.toNat)
-    (fun st mj => st.1.toNat ≤ sz_i.toNat ∧ IncInv st.1 st.2 mj)
+    (fun st mj => st.1.toNat ≤ sz_i.toNat ∧
+      CoreIncInv h hp R scr0 scrb mv nc nv off_i st.1 st.2 mj)
     (fun _ hLj => head_wp_jump rfl rfl (hLj (0#32, scrb) mb ⟨Nat.zero_le _, hikb,
       fun _ _ => Iff.rfl, fun _ h => absurd h (Nat.not_lt_zero _), hmb⟩)) ?_
   rintro _ ⟨k, scrk⟩ mk ⟨hk_le, hikk, hcore_k, hmk_k, hmk⟩ hLj
@@ -127,7 +128,7 @@ private theorem core_inc_mark_wp {Γ : Env} {Q : Post []} {X : XPost}
     have har := hikk.2.2.1 (4224 + 47 * mv.toNat + off_i.toNat + k.toNat) (by omega)
       (Or.inr (Or.inr (by omega)))
     rw [← har, List.getElem?_eq_getElem (by omega), Option.getD_some]
-  refine wp_join0 (fun ms => ∃ scrs, IncInv (k + 1#32) scrs ms)
+  refine wp_join0 (fun ms => ∃ scrs, CoreIncInv h hp R scr0 scrb mv nc nv off_i (k + 1#32) scrs ms)
     (fun _ ms ⟨scrs, hinv_s⟩ => by
       rw [Blocks.get_here]
       refine head_wp_add rfl rfl ?_
@@ -188,29 +189,54 @@ private theorem core_base_trace_sem {scr0 scrm : List (BitVec 32)} {mv nc nv inc
   · rw [htj, hdiv, hmv_n]; exact hmark k hk (by omega)
   · rw [htj, fa1_nat_xor1_inv]; exact hev
 
-/-- Canonical FrameCalc WP proof for `kissat_def_kitten_core`. -/
-public theorem kissat_def_kitten_core_wp (_Γ : Env) :
-    ∀ a m Q X, defKittenCoreSpec a m Q X →
-      Func.wp _Γ kissat_def_kitten_core_body a m Q X := by
-  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, scr0, R, hok0, hm0, hQ⟩
+private def CorePhase2Post (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop)
+    (scr0 : List (BitVec 32)) (mv nc : BitVec 32)
+    (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
+  FidCoreInv scr0 mv.toNat nc.toNat scr ∧
+  (DefK6Inv scr0 → DefK6FlagsClean scr) ∧
+  (DefK6Inv scr0 → scr0[fkhIncons]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
+    ∀ β : Nat → Bool, (∀ c < nc.toNat, dk6IsCore scr c → dk6Sat β scr0 c) → False) ∧
+  (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m
+
+private c0_subexpr_slice! corePrologueSub from kissat_def_kitten_core_body at []
+  cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem core_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {hp : BitVec 64} {h : FullHdr} {scr0 : List (BitVec 32)} {R : Mem 64 → Prop} {m0 : Mem 64}
+    {cont : Val i64 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Val i32 →
+      Val i32 → Val i32 → Val i32 → Val i32 → Val i32 → Expr Val Cont []}
+    (hok0 : FidK6BufOk scr0)
+    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr0 ⋆ R) m0)
+    (hbad_nv : (scr0[fkhMaxV]?.getD 0#32).toNat < (scr0[fkhNv]?.getD 0#32).toNat → Q () m0)
+    (hCont : ∀ (mv nc nv acap : BitVec 32),
+      (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat →
+      (scr0[fkhNc]?.getD 0#32).toNat = nc.toNat →
+      (scr0[fkhNv]?.getD 0#32).toNat = nv.toNat →
+      (scr0[fkhAcap]?.getD 0#32).toNat = acap.toNat →
+      256 ≤ mv.toNat → mv.toNat ≤ 8192 → nv.toNat ≤ mv.toNat → nc.toNat ≤ 4 * mv.toNat →
+      4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length →
+      wp Γ Q X (cont h.scratch_buf mv nc nv acap
+        (4224 + mv) (4224 + 5 * mv) (4224 + 6 * mv)
+        (4224 + 29 * mv) (4224 + 33 * mv) (4224 + 37 * mv)
+        (4224 + 47 * mv)) m0) :
+    wp Γ Q X (corePrologueSub hp cont) m0 := by
   have hmv_lo := fidK6BufOk_mv_lo hok0
   have hmv_hi := fidK6BufOk_mv_hi hok0
   have hfit := fidK6BufOk_fit hok0
   have hmin := fidK6BufOk_min_len hok0
-  have hlt_cap := fidK6BufOk_len_lt hok0
   have hnc_le0 := fidK6BufOk_nc_le hok0
   have h4214 : 4214 < scr0.length := by unfold fidK6MinLen at hmin; omega
   have h4193 : 4193 < scr0.length := by omega
   have h4192 : 4192 < scr0.length := by omega
   have h4207 : 4207 < scr0.length := by omega
-  have hmv_eq : scr0[fkhMaxV]?.getD 0#32 = scr0[4214]'h4214 := fa2_list_getElem?_getD_eq h4214
-  have hnc_eq : scr0[fkhNc]?.getD 0#32 = scr0[4193]'h4193 := fa2_list_getElem?_getD_eq h4193
-  have hnv_eq : scr0[fkhNv]?.getD 0#32 = scr0[4192]'h4192 := fa2_list_getElem?_getD_eq h4192
-  have hac_eq : scr0[fkhAcap]?.getD 0#32 = scr0[4207]'h4207 := fa2_list_getElem?_getD_eq h4207
-  let mv := scr0[4214]'h4214
-  let nc := scr0[4193]'h4193
-  let nv := scr0[4192]'h4192
-  let acap := scr0[4207]'h4207
+  generalize hmv_def : scr0[4214]'h4214 = mv
+  generalize hnc_def : scr0[4193]'h4193 = nc
+  generalize hnv_def : scr0[4192]'h4192 = nv
+  generalize hac_def : scr0[4207]'h4207 = acap
+  have hmv_eq : scr0[fkhMaxV]?.getD 0#32 = mv := (fa2_list_getElem?_getD_eq h4214).trans hmv_def
+  have hnc_eq : scr0[fkhNc]?.getD 0#32 = nc := (fa2_list_getElem?_getD_eq h4193).trans hnc_def
+  have hnv_eq : scr0[fkhNv]?.getD 0#32 = nv := (fa2_list_getElem?_getD_eq h4192).trans hnv_def
+  have hac_eq : scr0[fkhAcap]?.getD 0#32 = acap := (fa2_list_getElem?_getD_eq h4207).trans hac_def
   have hmv_n : (scr0[fkhMaxV]?.getD 0#32).toNat = mv.toNat := by rw [hmv_eq]
   have hnc_n : (scr0[fkhNc]?.getD 0#32).toNat = nc.toNat := by rw [hnc_eq]
   have hnv_n : (scr0[fkhNv]?.getD 0#32).toNat = nv.toNat := by rw [hnv_eq]
@@ -220,22 +246,43 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
   have hnc_le : nc.toNat ≤ 4 * mv.toNat := by simpa only [hnc_eq, hmv_eq] using hnc_le0
   have hfit' : 4224 + 47 * mv.toNat + acap.toNat ≤ scr0.length := by
     simpa only [hmv_eq, hac_eq] using hfit
-  unfold Func.wp kissat_def_kitten_core_body
+  unfold corePrologueSub
   sym =>
     fsteps_nogrp
     · ftactic =>
         exfalso
-        change (mv <<< 2#32).toNat < nc.toNat at hc
-        rw [fa2_bv32_shl2_toNat (by omega)] at hc; omega
+        change ((scr0[4214]'h4214) <<< 2#32).toNat < (scr0[4193]'h4193).toNat at hc
+        rw [hmv_def, hnc_def, fa2_bv32_shl2_toNat (by omega)] at hc; omega
     · ftactic =>
-        exact hQ scr0 m0 rfl (fun _ _ _ => rfl) hok0 (fun hinv0 => by
-          exfalso; have := hinv0.2.1.1; rw [hmv_n, hnv_n] at this
-          change mv.toNat < nv.toNat at hc; omega) hm0
+        change (scr0[4214]'h4214).toNat < (scr0[4192]'h4192).toNat at hc
+        rw [hmv_def, hnv_def, ← hmv_n, ← hnv_n] at hc
+        exact hc
     · ftactic =>
-        have hnv_le : nv.toNat ≤ mv.toNat := by
-          change ¬ mv.toNat < nv.toNat at hc; omega
-        have hnv_le0 : (scr0[fkhNv]?.getD 0#32).toNat ≤ mv.toNat := by rw [hnv_n]; exact hnv_le
-        refine wp_while_state1 (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
+        change ¬ (scr0[4214]'h4214).toNat < (scr0[4192]'h4192).toNat at hc
+        rw [hmv_def, hnv_def] at hc
+        have hnv_le : nv.toNat ≤ mv.toNat := by omega
+        dsimp only
+        have hres := hCont mv nc nv acap hmv_n hnc_n hnv_n hac_n
+          hmv_lo' hmv_hi' hnv_le hnc_le hfit'
+        rw [← hmv_def, ← hnc_def, ← hnv_def, ← hac_def] at hres
+        exact hres
+
+/-- Canonical FrameCalc WP proof for `kissat_def_kitten_core`. -/
+public theorem kissat_def_kitten_core_wp (_Γ : Env) :
+    ∀ a m Q X, defKittenCoreSpec a m Q X →
+      Func.wp _Γ kissat_def_kitten_core_body a m Q X := by
+  rintro ⟨hp, ⟨⟩⟩ m0 Q X ⟨h, scr0, R, hok0, hm0, hQ⟩
+  have hlt_cap := fidK6BufOk_len_lt hok0
+  have hbad_nv : (scr0[fkhMaxV]?.getD 0#32).toNat < (scr0[fkhNv]?.getD 0#32).toNat → Q () m0 :=
+    fun hbad => hQ scr0 m0 rfl (fun _ _ _ => rfl) hok0
+      (fun hinv0 => by have := hinv0.2.1.1; omega) hm0
+  unfold Func.wp
+  rw [corePrologueSub_eq]
+  refine core_prologue_wp hok0 hm0 hbad_nv ?_
+  intro mv nc nv acap hmv_n hnc_n hnv_n hac_n hmv_lo' hmv_hi' hnv_le hnc_le hfit'
+  have hnv_le0 : (scr0[fkhNv]?.getD 0#32).toNat ≤ mv.toNat := by rw [hnv_n]; exact hnv_le
+  exact (by
+        refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
           (fun st => nc.toNat - st.1.toNat)
           (fun st ml => st.1.toNat ≤ nc.toNat ∧ FidCoreInv scr0 mv.toNat nc.toNat st.2 ∧
             (DefK6Inv scr0 → DefK6FlagsClean st.2) ∧
@@ -275,14 +322,8 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
                   (fun v hv => by rw [List.getElem?_set_ne (by rw [hmv_l]; omega)]) (hclean_l hinv0)
               exact hpk_eq _ (by assumption)
             · ftactic =>
-              let Phase2Post (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
-                FidCoreInv scr0 mv.toNat nc.toNat scr ∧
-                (DefK6Inv scr0 → DefK6FlagsClean scr) ∧
-                (DefK6Inv scr0 → scr0[fkhIncons]?.getD 0xFFFFFFFF#32 ≠ 0xFFFFFFFF#32 →
-                  ∀ β : Nat → Bool, (∀ c < nc.toNat, dk6IsCore scr c → dk6Sat β scr0 c) → False) ∧
-                (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m
-              refine wp_join_state1 (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
-                (fun st m2 => Phase2Post st.2 m2) ?_ ?_
+              refine wp_join_state1 (t := i32) (α := BitVec 32 × List (BitVec 32)) (fun st => st.1)
+                (fun st m2 => CorePhase2Post h hp R scr0 mv nc st.2 m2) ?_ ?_
               · rintro _ ⟨_, scr2⟩ m2 ⟨hik2, hcl2, hunsat2, hm2⟩
                 dsimp only at hik2 hcl2 hunsat2 hm2
                 rw [Blocks.get_here]
@@ -607,6 +648,6 @@ public theorem kissat_def_kitten_core_wp (_Γ : Env) :
                         (Or.inl (by unfold fkhIncons; omega))
                       dsimp only [fkhIncons] at h1 hinc_lt
                       rw [← h1, List.getElem?_eq_getElem (by omega), Option.getD_some] at hinc_lt
-                      omega, hml⟩
+                      omega, hml⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Definition

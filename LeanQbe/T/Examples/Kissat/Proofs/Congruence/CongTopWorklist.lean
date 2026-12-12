@@ -100,19 +100,59 @@ public theorem cg_wlState_congr {F_cur : List (List Nat)} {g_len ctrl_off : BitV
     · rw [hcv, hscr]; exact hht
     · rw [hscr]; exact hocc
 
-@[expose] public def cg_worklist_ctrl_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_worklist_ctrl_exit_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [i64, .bool, i64, .bool]) (h tick_lim g_len pScr te_init : V i64)
     (early20 has_wl : V .bool)
-    (ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz : V i64) : Expr V L [i64] :=
-  let st32 (off val : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
+    (ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz k : V i64) : Expr V L [i64] :=
+  let st32 (off val : V i64) (cont : Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.mul i64, (.var off, (.imm 4, ()))⟩ fun m =>
     .let_ ⟨.add i64, (.var pScr, (.var m.1, ()))⟩ fun a =>
     .let_ ⟨.trunc 64 32, (.var val, ())⟩ fun v =>
-    .store (t := i32) (.var v.1) (.var a.1) k
-  let st32_0 (off : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
+    .store (t := i32) (.var v.1) (.var a.1) cont
+  let st32_0 (off : V i64) (cont : Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.mul i64, (.var off, (.imm 4, ()))⟩ fun m =>
     .let_ ⟨.add i64, (.var pScr, (.var m.1, ()))⟩ fun a =>
-    .store (t := i32) (.imm 0) (.var a.1) k
+    .store (t := i32) (.imm 0) (.var a.1) cont
+  .let_ ⟨.add i64, (.var h, (.imm 1144, ()))⟩ fun r1 =>
+  .store (t := i64) (.imm 0) (.var r1.1)
+    (st32 ctrl_off occ_bkt
+      (.let_ ⟨.add i64, (.var ctrl_off, (.imm 1, ()))⟩ fun k1 =>
+       st32 k1.1 bkt_off
+         (.let_ ⟨.add i64, (.var ctrl_off, (.imm 2, ()))⟩ fun k2 =>
+          st32 k2.1 inq_off
+            (.let_ ⟨.add i64, (.var ctrl_off, (.imm 3, ()))⟩ fun k3 =>
+             st32 k3.1 q_off
+               (.let_ ⟨.add i64, (.var ctrl_off, (.imm 4, ()))⟩ fun k4 =>
+                st32_0 k4.1
+                  (.let_ ⟨.add i64, (.var ctrl_off, (.imm 5, ()))⟩ fun k5 =>
+                   st32_0 k5.1
+                     (.let_ ⟨.add i64, (.var ctrl_off, (.imm 6, ()))⟩ fun k6 =>
+                      st32 k6.1 ht_off
+                        (.let_ ⟨.add i64, (.var ctrl_off, (.imm 7, ()))⟩ fun k7 =>
+                         st32 k7.1 ht_sz
+                           (.let_ ⟨.add i64, (.var ctrl_off, (.imm 8, ()))⟩ fun k8 =>
+                            st32 k8.1 te_init
+                              (.let_ ⟨.add i64, (.var ctrl_off, (.imm 9, ()))⟩ fun k9 =>
+                               st32 k9.1 tail_off
+                                 (.group (sig := [[.bool]]) (fun _Js9 =>
+                                    .cons (fun q =>
+                                      .jump J_out (.var k, (.var q.1,
+                                        (.var ctrl_off, (.var has_wl, ()))))) .nil)
+                                  fun Js9 =>
+                                  .call (as := [i64, i64, i64, i64]) (bs := [i64])
+                                    "kissat_congruence_worklist_extract"
+                                    (.var h, (.var g_len, (.var ctrl_off,
+                                      (.var tick_lim, ()))))
+                                    fun wr =>
+                                  .let_ ⟨.cmp .eq i64 .bool rfl, (.var wr.1, (.imm 20, ()))⟩
+                                    fun wc =>
+                                  .jnz (.var wc.1) (.jump Js9.1 (.imm true, ()))
+                                    (.jump Js9.1 (.var early20, ())))))))))))))
+
+@[expose] public noncomputable def cg_worklist_ctrl_expr {V : Ty → Type} {L : List Ty → Type}
+    (J_out : L [i64, .bool, i64, .bool]) (h tick_lim g_len pScr te_init : V i64)
+    (early20 has_wl : V .bool)
+    (ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz : V i64) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Js8 => .cons (fun p50 =>
      .let_ ⟨.cmp .ult i64 .bool rfl, (.var p50.1, (.var ht_sz, ()))⟩ fun hc =>
      .jnz (.var hc.1)
@@ -122,44 +162,11 @@ public theorem cg_wlState_congr {F_cur : List (List Nat)} {g_len ctrl_off : BitV
         .store (t := i32) (.imm 4294967295) (.var ha2.1)
           (.let_ ⟨.add i64, (.var p50.1, (.imm 1, ()))⟩ fun hi1 =>
            .jump Js8.1 (.var hi1.1, ())))
-       (.let_ ⟨.add i64, (.var h, (.imm 1144, ()))⟩ fun r1 =>
-        .store (t := i64) (.imm 0) (.var r1.1)
-          (st32 ctrl_off occ_bkt
-            (.let_ ⟨.add i64, (.var ctrl_off, (.imm 1, ()))⟩ fun k1 =>
-             st32 k1.1 bkt_off
-               (.let_ ⟨.add i64, (.var ctrl_off, (.imm 2, ()))⟩ fun k2 =>
-                st32 k2.1 inq_off
-                  (.let_ ⟨.add i64, (.var ctrl_off, (.imm 3, ()))⟩ fun k3 =>
-                   st32 k3.1 q_off
-                     (.let_ ⟨.add i64, (.var ctrl_off, (.imm 4, ()))⟩ fun k4 =>
-                      st32_0 k4.1
-                        (.let_ ⟨.add i64, (.var ctrl_off, (.imm 5, ()))⟩ fun k5 =>
-                         st32_0 k5.1
-                           (.let_ ⟨.add i64, (.var ctrl_off, (.imm 6, ()))⟩ fun k6 =>
-                            st32 k6.1 ht_off
-                              (.let_ ⟨.add i64, (.var ctrl_off, (.imm 7, ()))⟩ fun k7 =>
-                               st32 k7.1 ht_sz
-                                 (.let_ ⟨.add i64, (.var ctrl_off, (.imm 8, ()))⟩ fun k8 =>
-                                  st32 k8.1 te_init
-                                    (.let_ ⟨.add i64, (.var ctrl_off, (.imm 9, ()))⟩ fun k9 =>
-                                     st32 k9.1 tail_off
-                                       (.group (sig := [[.bool]]) (fun _Js9 =>
-                                          .cons (fun q =>
-                                            .jump J_out (.var p50.1, (.var q.1,
-                                              (.var ctrl_off, (.var has_wl, ()))))) .nil)
-                                        fun Js9 =>
-                                        .call (as := [i64, i64, i64, i64]) (bs := [i64])
-                                          "kissat_congruence_worklist_extract"
-                                          (.var h, (.var g_len, (.var ctrl_off,
-                                            (.var tick_lim, ()))))
-                                          fun wr =>
-                                        .let_ ⟨.cmp .eq i64 .bool rfl, (.var wr.1, (.imm 20, ()))⟩
-                                          fun wc =>
-                                        .jnz (.var wc.1) (.jump Js9.1 (.imm true, ()))
-                                          (.jump Js9.1 (.var early20, ()))))))))))))))) .nil)
+       (cg_worklist_ctrl_exit_expr J_out h tick_lim g_len pScr te_init early20 has_wl
+         ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz p50.1)) .nil)
     fun Js8 => .jump Js8.1 (.imm 0, ())
 
-@[expose] public def cg_ht_sz_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_ht_sz_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [i64, .bool, i64, .bool]) (h tick_lim g_len pScr te_init : V i64)
     (early20 has_wl : V .bool)
     (ht_max ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off : V i64) : Expr V L [i64] :=
@@ -182,7 +189,7 @@ public theorem cg_wlState_congr {F_cur : List (List Nat)} {g_len ctrl_off : BitV
           (.jump Js7.1 ()))
        (.jump Js7.1 ())) .nil) fun Js6 => .jump Js6.1 (.imm 64, ())
 
-@[expose] public def cg_occ_bkt_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_occ_bkt_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [i64, .bool, i64, .bool]) (h tick_lim g_len pScr nlits te_init : V i64)
     (early20 has_wl : V .bool) (ht_max ht_off rem_occ inq_words : V i64) : Expr V L [i64] :=
   let sext1 (k : V i64 → Expr V L [i64]) : Expr V L [i64] :=
@@ -227,7 +234,7 @@ public theorem cg_wlState_congr {F_cur : List (List Nat)} {g_len ctrl_off : BitV
           (.jump Js5.1 ()))
        (.jump Js5.1 ())) .nil) fun Js4 => .jump Js4.1 (.imm 16, ())
 
-@[expose] public def cg_worklist_setup_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_worklist_setup_expr {V : Ty → Type} {L : List Ty → Type}
     (J_out : L [i64, .bool, i64, .bool]) (h tick_lim cv nlits g_len pScr te_init d0 : V i64)
     (early20 has_wl : V .bool) : Expr V L [i64] :=
   let ld64_928 (k : V i64 → Expr V L [i64]) : Expr V L [i64] :=
@@ -270,6 +277,222 @@ public theorem cg_wlState_congr {F_cur : List (List Nat)} {g_len ctrl_off : BitV
              (.jump Js2.1 ()))
           (.jump Js2.1 ())) .nil) fun Js1 => .jump Js1.1 (.imm 64, ()))
     (.jump J_out (.var d0, (.var early20, (.imm 0, (.var has_wl, ())))))
+
+private theorem cg_ctrl_off_arith {sc hm b w g co : Nat} (hsc : sc < 2 ^ 31)
+    (h3 : 3 * b + w + 12 ≤ sc - hm - g) (hco : co = sc - hm - 3 * b - w - 12) :
+    g ≤ co ∧ co + 10 ≤ sc ∧
+      ∀ (d : BitVec 64), d.toNat ≤ 9 → ∀ (x : BitVec 64), x.toNat = co →
+        (x + d).toNat = co + d.toNat := by
+  refine ⟨by omega, by omega, fun d hd x hx => ?_⟩
+  rw [BitVec.toNat_add, hx, Nat.mod_eq_of_lt (by omega)]
+
+private theorem cg_step_wkl_wp (Γ : Env)
+    (hWork : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h_r : FullHdr} {vs0 vs_r : ArrVals}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m_pre : Mem 64}
+    {hp tick_lim g_len k ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz : BitVec 64}
+    {J_out : Cont [i64, .bool, i64, .bool]}
+    (hst_r : CongCoreState F0 F_cur congAllArrs h0 h_r vs0 vs_r)
+    (hlma : CongLitMarksClear h_r.max_vars.toNat vs_r.lit_mark)
+    (hgl0 : 0 < g_len.toNat) (hgl_ctrl : g_len.toNat ≤ ctrl_off.toNat)
+    (hgates_r : CongGateSeqOk congAndArityMax F_cur h_r.cur_vars.toNat vs_r.scratch_buf
+      g_len.toNat 0)
+    (hlay_r : CongCtrlLayout h_r vs_r.scratch_buf g_len.toNat ctrl_off.toNat occ_bkt.toNat
+      bkt_off.toNat tail_off.toNat inq_off.toNat q_off.toNat ht_off.toNat ht_sz.toNat)
+    (hht_r : CongHtInv congAndArityMax F_cur h_r.cur_vars.toNat vs_r.scratch_buf vs_r.scratch_buf
+      g_len.toNat ht_off.toNat ht_sz.toNat)
+    (hJ_out : ∀ (d : Val i64) (early20' : Bool) (co' : Val i64) (hwl' : Bool)
+      (hb : FullHdr) (vsb : ArrVals) (mb : Mem 64),
+      CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb →
+      CongLitMarksClear hb.max_vars.toNat vsb.lit_mark →
+      CgWlState F_cur g_len co' hwl' hb vsb →
+      (early20' = true → F0.Unsat) →
+      (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vsb ⋆ R) mb →
+      J_out (d, early20', co', hwl', ()) mb)
+    (hm_pre : (Eq (h_r.At hp) ⋆ ArrSet h_r congAllArrs vs_r ⋆ R) m_pre) :
+    wp Γ Q X (.group (sig := [[.bool]])
+      (fun _Js9 => .cons (fun q =>
+        .jump J_out (.var k, (.var q.1, (.var ctrl_off, (.var true, ()))))) .nil) fun Js9 =>
+      .call (as := [i64, i64, i64, i64]) (bs := [i64]) "kissat_congruence_worklist_extract"
+        (.var hp, (.var g_len, (.var ctrl_off, (.var tick_lim, ())))) fun wr =>
+      .let_ ⟨.cmp .eq i64 .bool rfl, (.var wr.1, (.imm 20, ()))⟩ fun wc =>
+      .jnz (.var wc.1) (.jump Js9.1 (.imm true, ())) (.jump Js9.1 (.var false, ())))
+      m_pre := by
+  have hm_wkl : (Eq (h_r.At hp) ⋆ ArrSet h_r congEvalGateArrs vs_r ⋆
+      (ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R)) m_pre := by
+    rw [cg_carve_worklist] at hm_pre; framecalc using hm_pre
+  refine wp_join_group (ts := [.bool])
+    (fun (e', ()) mb => ∃ hb vsb, CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb ∧
+      CongLitMarksClear hb.max_vars.toNat vsb.lit_mark ∧
+      CgWlState F_cur g_len ctrl_off true hb vsb ∧
+      (e' = true → F0.Unsat) ∧
+      (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vsb ⋆ R) mb)
+    (fun _ (e', ()) mb ⟨hb, vsb, hstb, hlmb, hwlb, hunsb, hmb⟩ => by
+      sym => fsteps_nogrp
+             ftactic => exact hJ_out k e' ctrl_off true hb vsb mb hstb hlmb hwlb hunsb hmb)
+    fun _ _ => by
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWork
+            refine ⟨F0, F_cur, h_r, vs_r, occ_bkt.toNat, bkt_off.toNat, tail_off.toNat,
+              inq_off.toNat, q_off.toNat, ht_off.toNat, ht_sz.toNat,
+              ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R,
+              (fun _ ha => hst_r.arr_lens _ (congEvalGateArrs_sub_all ha)), hst_r.core,
+              hlma, hst_r.repr_inv, hgl0, hgl_ctrl, hgates_r, hlay_r, hht_r,
+              by simpa only [FullHdr.At] using hm_wkl,
+              fun r hw vs_w ht_sz' mw hcfgw hlenw hcorew hlmw hcvw hflw halw htmpw hmcw
+                hextw hdelw hdw hrefsw hreprw hseqw hlayw hhtw hoccw hrw hunsw hguw
+                hmw => ?_⟩
+            let vs_m := cgOverlay congEvalGateArrs vs_w vs_r
+            have hst_m := cg_coreState_of_sub_cong hst_r
+              ⟨hcfgw, hcvw, hflw, halw, htmpw, hmcw, hextw, hdelw, hdw⟩
+              hlenw hcorew hrefsw hreprw (fun _ => hguw) (by decide) (by decide) (by decide)
+              (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
+              (by decide)
+            have hlm_m : CongLitMarksClear hw.max_vars.toNat vs_m.lit_mark := by
+              change CongLitMarksClear hw.max_vars.toNat (vs_m.get .lit_mark)
+              rw [cgOverlay_mem (a := .lit_mark) (by decide)]; exact hlmw
+            have hscr_m : vs_m.scratch_buf = vs_w.scratch_buf :=
+              cgOverlay_mem (sub := congEvalGateArrs) (a := .scratch_buf) (by decide)
+            have hwl_m : CgWlState F_cur g_len ctrl_off true hw vs_m := by
+              dsimp only [CgWlState]
+              refine ⟨hgl0, hgl_ctrl, occ_bkt.toNat, bkt_off.toNat,
+                tail_off.toNat, inq_off.toNat, q_off.toNat, ht_off.toNat, ht_sz', ?_, ?_,
+                ?_, ?_⟩
+              · rw [hscr_m]; exact hseqw
+              · rw [hscr_m]; exact hlayw
+              · rw [hscr_m]; exact hhtw
+              · rw [hscr_m]; exact hoccw
+            have hm_all : (Eq (hw.At hp) ⋆ ArrSet hw congAllArrs vs_m ⋆ R) mw := by
+              rw [cgOverlay_arrSet congEvalGateArrs_sub_all congAllArrs_nodup (by decide)]
+              have hre : ArrSet hw (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r =
+                  ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r :=
+                (ArrSet.congr_hdr hcfgw).symm
+              rw [hre]; framecalc
+            by_cases hr20 : r = 20#64
+            · sym =>
+                fsteps_nogrp
+                ftactic => exact ⟨hw, vs_m, hst_m, hlm_m, hwl_m, fun _ => hunsw hr20,
+                  hm_all⟩
+            · sym =>
+                fsteps_nogrp
+                ftactic =>
+                  exact ⟨hw, vs_m, hst_m, hlm_m, hwl_m,
+                    (fun h => absurd h (by decide)), hm_all⟩
+
+private theorem cg_worklist_ctrl_exit_wp (Γ : Env)
+    (hWork : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 ha : FullHdr} {vs0 vsa : ArrVals}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m7 : Mem 64}
+    {hp tick_lim g_len te_init ht_max ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off
+      ht_sz k : BitVec 64}
+    {scr7 : List (BitVec 32)} {p : Nat} {J_out : Cont [i64, .bool, i64, .bool]}
+    (hsc31 : ha.scratch_cap.toNat < 2 ^ 31)
+    (hlen7 : scr7.length = ha.scratch_cap.toNat)
+    (hpref7 : ∀ idx, idx < g_len.toNat → scr7[idx]? = vsa.scratch_buf[idx]?)
+    (hclr7 : ∀ t, t < k.toNat → scr7[ht_off.toNat + t]? = some 4294967295#32)
+    (hk_lt : ¬ k.toNat < ht_sz.toNat)
+    (hgl0 : 0 < g_len.toNat) (hgl67 : g_len.toNat ≤ 67108863)
+    (hp4 : 4 ≤ p) (hp22 : p ≤ 22) (hvp : occ_bkt.toNat = 2 ^ p)
+    (hmax_o : occ_bkt.toNat ≤ congOccBktMax)
+    (h3_o : 3 * occ_bkt.toNat + congInqWords ha.cur_vars.toNat + 12 ≤
+      ha.scratch_cap.toNat - ht_max.toNat - g_len.toNat)
+    (hpos : 0 < ht_sz.toNat) (hle_sz : ht_sz.toNat ≤ ht_max.toNat)
+    (hmax_sz : ht_sz.toNat ≤ 8388608)
+    (hht_o : ht_off.toNat = ha.scratch_cap.toNat - ht_max.toNat)
+    (hbkt_o : bkt_off.toNat = ha.scratch_cap.toNat - ht_max.toNat - occ_bkt.toNat)
+    (htail_o : tail_off.toNat = ha.scratch_cap.toNat - ht_max.toNat - 2 * occ_bkt.toNat)
+    (hinq_o : inq_off.toNat =
+      ha.scratch_cap.toNat - ht_max.toNat - 2 * occ_bkt.toNat - congInqWords ha.cur_vars.toNat)
+    (hq_o : q_off.toNat =
+      ha.scratch_cap.toNat - ht_max.toNat - 3 * occ_bkt.toNat - congInqWords ha.cur_vars.toNat)
+    (hctrl_o : ctrl_off.toNat =
+      ha.scratch_cap.toNat - ht_max.toNat - 3 * occ_bkt.toNat - congInqWords ha.cur_vars.toNat - 12)
+    (hsta : CongCoreState F0 F_cur congAllArrs h0 ha vs0 vsa)
+    (hlma : CongLitMarksClear ha.max_vars.toNat vsa.lit_mark)
+    (hgates : CongGateSeqOk congAndArityMax F_cur ha.cur_vars.toNat vsa.scratch_buf
+      g_len.toNat 0)
+    (hm7 : (Eq (ha.At hp) ⋆ array (t := i32) ha.scratch_buf scr7 ⋆
+      ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa ⋆ R) m7)
+    (hJ_out : ∀ (d : Val i64) (early20' : Bool) (co' : Val i64) (hwl' : Bool)
+      (hb : FullHdr) (vsb : ArrVals) (mb : Mem 64),
+      CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb →
+      CongLitMarksClear hb.max_vars.toNat vsb.lit_mark →
+      CgWlState F_cur g_len co' hwl' hb vsb →
+      (early20' = true → F0.Unsat) →
+      (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vsb ⋆ R) mb →
+      J_out (d, early20', co', hwl', ()) mb) :
+    wp Γ Q X (cg_worklist_ctrl_exit_expr J_out hp tick_lim g_len ha.scratch_buf te_init false true
+      ht_off occ_bkt bkt_off tail_off inq_off q_off ctrl_off ht_sz k) m7 := by
+  obtain ⟨hgl_ctrl, hco_sc, hco_add⟩ := cg_ctrl_off_arith hsc31 h3_o hctrl_o
+  have hco_len : ctrl_off.toNat + 10 ≤ scr7.length := hlen7.symm ▸ hco_sc
+  have hco1 : (ctrl_off + 1#64).toNat = ctrl_off.toNat + 1 := hco_add 1#64 (by decide) ctrl_off rfl
+  have hco2 : (ctrl_off + 2#64).toNat = ctrl_off.toNat + 2 := hco_add 2#64 (by decide) ctrl_off rfl
+  have hco3 : (ctrl_off + 3#64).toNat = ctrl_off.toNat + 3 := hco_add 3#64 (by decide) ctrl_off rfl
+  have hco4 : (ctrl_off + 4#64).toNat = ctrl_off.toNat + 4 := hco_add 4#64 (by decide) ctrl_off rfl
+  have hco5 : (ctrl_off + 5#64).toNat = ctrl_off.toNat + 5 := hco_add 5#64 (by decide) ctrl_off rfl
+  have hco6 : (ctrl_off + 6#64).toNat = ctrl_off.toNat + 6 := hco_add 6#64 (by decide) ctrl_off rfl
+  have hco7 : (ctrl_off + 7#64).toNat = ctrl_off.toNat + 7 := hco_add 7#64 (by decide) ctrl_off rfl
+  have hco8 : (ctrl_off + 8#64).toNat = ctrl_off.toNat + 8 := hco_add 8#64 (by decide) ctrl_off rfl
+  have hco9 : (ctrl_off + 9#64).toNat = ctrl_off.toNat + 9 := hco_add 9#64 (by decide) ctrl_off rfl
+  unfold cg_worklist_ctrl_exit_expr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hbd := cg_ctrl_bundle (maxA := congAndArityMax) (F_cur := F_cur)
+        (cv := ha.cur_vars.toNat) (te_init := te_init) hlen7 hsc31 hpref7 hclr7 hk_lt hgl0
+        (Nat.le_refl g_len.toNat) hgl67 hp4 hp22 hvp hmax_o h3_o hpos hle_sz hmax_sz
+        hht_o hbkt_o htail_o hinq_o hq_o hctrl_o
+      let scr_c :=
+        (((((((((scr7.set ctrl_off.toNat (BitVec.setWidth 32 occ_bkt)).set
+          (ctrl_off.toNat + 1) (BitVec.setWidth 32 bkt_off)).set
+          (ctrl_off.toNat + 2) (BitVec.setWidth 32 inq_off)).set
+          (ctrl_off.toNat + 3) (BitVec.setWidth 32 q_off)).set
+          (ctrl_off.toNat + 4) 0#32).set (ctrl_off.toNat + 5) 0#32).set
+          (ctrl_off.toNat + 6) (BitVec.setWidth 32 ht_off)).set
+          (ctrl_off.toNat + 7) (BitVec.setWidth 32 ht_sz)).set
+          (ctrl_off.toNat + 8) (BitVec.setWidth 32 te_init)).set
+          (ctrl_off.toNat + 9) (BitVec.setWidth 32 tail_off)
+      let vs_r := vsa.set .scratch_buf scr_c
+      let h_r := ha.set_res_sz 0#64
+      have hst_r0 := cg_coreState_with_ant_res hsta ha.ant_sz 0#64
+      have hhdr_r : h_r = (ha.set_ant_sz ha.ant_sz).set_res_sz 0#64 := by cases ha; rfl
+      rw [← hhdr_r] at hst_r0
+      have hst_r := cg_coreState_set_arr hst_r0 (a := .scratch_buf) (by decide)
+        (show vs_r.scratch_buf.length = expectedArrLen h_r .scratch_buf from hbd.1)
+      have h_eq_arr : ArrSet h_r congAllArrs vs_r =
+          (array (t := i32) ha.scratch_buf vs_r.scratch_buf ⋆
+            ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa) := by
+        rw [cg_carve_scr]
+        have h1 : array (t := i32) h_r.scratch_buf vs_r.scratch_buf =
+            array (t := i32) ha.scratch_buf vs_r.scratch_buf := rfl
+        have h2 : ArrSet h_r (congAllArrs.filter (· ∉ [.scratch_buf])) vs_r =
+            ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa := by
+          rw [ArrSet.congr_hdr (rfl : h_r.CfgEq ha)]
+          exact ArrSet.congr_vals fun b hb => ArrVals.get_set_ne _ (fun e => by
+            subst e; simp at hb) _
+        rw [h1, h2]
+      have hgates_r : CongGateSeqOk congAndArityMax F_cur h_r.cur_vars.toNat
+          vs_r.scratch_buf g_len.toNat 0 :=
+        congGateSeqOk_frame_slice (fun idx _ hi => hbd.2.2.1 idx hi) hgates
+      have hht_r : CongHtInv congAndArityMax F_cur h_r.cur_vars.toNat
+          vs_r.scratch_buf vs_r.scratch_buf g_len.toNat ht_off.toNat ht_sz.toNat := by
+        intro t ht
+        rcases hbd.2.2.2 t ht with h1 | h2 | ⟨hg, hin⟩
+        · exact Or.inl h1
+        · exact Or.inr (Or.inl h2)
+        · exact Or.inr (Or.inr
+            ⟨congGateAt_frame hbd.2.2.1 hg, congGateInSeq_frame hbd.2.2.1 hin⟩)
+      have hlay_r : CongCtrlLayout h_r vs_r.scratch_buf g_len.toNat ctrl_off.toNat
+          occ_bkt.toNat bkt_off.toNat tail_off.toNat inq_off.toNat q_off.toNat
+          ht_off.toNat ht_sz.toNat := hbd.2.1
+      apply cg_step_wkl_wp (h_r := h_r) (vs_r := vs_r) (k := k) Γ hWork hst_r hlma hgl0 hgl_ctrl
+        hgates_r hlay_r hht_r hJ_out
+      rw [h_eq_arr]
+      dsimp only [h_r, vs_r, scr_c, ArrVals.set]
+      rw [← hco1, ← hco2, ← hco3, ← hco4, ← hco5, ← hco6, ← hco7, ← hco8, ← hco9]
+      framecalc
 
 private theorem cg_worklist_ctrl_wp (Γ : Env)
     (hWork : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)
@@ -349,140 +572,12 @@ private theorem cg_worklist_ctrl_wp (Γ : Env)
                   · rw [List.getElem?_set_ne (by omega)]; exact hclr7 t (by omega),
                 ?_⟩
               framecalc
-      · have hbd := cg_ctrl_bundle (maxA := congAndArityMax) (F_cur := F_cur)
-          (cv := ha.cur_vars.toNat) (te_init := te_init) hlen7 hsc31 hpref7 hclr7 hk_lt hgl0
-          (Nat.le_refl g_len.toNat) hgl67 hp4 hp22 hvp hmax_o h3_o hpos hle_sz hmax_sz
-          hht_o hbkt_o htail_o hinq_o hq_o hctrl_o
-        let scr_c :=
-          (((((((((scr7.set ctrl_off.toNat (BitVec.setWidth 32 occ_bkt)).set
-            (ctrl_off.toNat + 1) (BitVec.setWidth 32 bkt_off)).set
-            (ctrl_off.toNat + 2) (BitVec.setWidth 32 inq_off)).set
-            (ctrl_off.toNat + 3) (BitVec.setWidth 32 q_off)).set
-            (ctrl_off.toNat + 4) 0#32).set (ctrl_off.toNat + 5) 0#32).set
-            (ctrl_off.toNat + 6) (BitVec.setWidth 32 ht_off)).set
-            (ctrl_off.toNat + 7) (BitVec.setWidth 32 ht_sz)).set
-            (ctrl_off.toNat + 8) (BitVec.setWidth 32 te_init)).set
-            (ctrl_off.toNat + 9) (BitVec.setWidth 32 tail_off)
-        let vs_r := vsa.set .scratch_buf scr_c
-        let h_r := ha.set_res_sz 0#64
-        have hst_r0 := cg_coreState_with_ant_res hsta ha.ant_sz 0#64
-        have hhdr_r : h_r = (ha.set_ant_sz ha.ant_sz).set_res_sz 0#64 := by cases ha; rfl
-        rw [← hhdr_r] at hst_r0
-        have hst_r := cg_coreState_set_arr hst_r0 (a := .scratch_buf) (by decide)
-          (show vs_r.scratch_buf.length = expectedArrLen h_r .scratch_buf from hbd.1)
-        have h_eq_arr : ArrSet h_r congAllArrs vs_r =
-            (array (t := i32) ha.scratch_buf vs_r.scratch_buf ⋆
-              ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa) := by
-          rw [cg_carve_scr]
-          have h1 : array (t := i32) h_r.scratch_buf vs_r.scratch_buf =
-              array (t := i32) ha.scratch_buf vs_r.scratch_buf := rfl
-          have h2 : ArrSet h_r (congAllArrs.filter (· ∉ [.scratch_buf])) vs_r =
-              ArrSet ha (congAllArrs.filter (· ∉ [.scratch_buf])) vsa := by
-            rw [ArrSet.congr_hdr (rfl : h_r.CfgEq ha)]
-            exact ArrSet.congr_vals fun b hb => ArrVals.get_set_ne _ (fun e => by
-              subst e; simp at hb) _
-          rw [h1, h2]
-        have hgates_r : CongGateSeqOk congAndArityMax F_cur h_r.cur_vars.toNat
-            vs_r.scratch_buf g_len.toNat 0 :=
-          congGateSeqOk_frame_slice (fun idx _ hi => hbd.2.2.1 idx hi) hgates
-        have hht_r : CongHtInv congAndArityMax F_cur h_r.cur_vars.toNat
-            vs_r.scratch_buf vs_r.scratch_buf g_len.toNat ht_off.toNat ht_sz.toNat := by
-          intro t ht
-          rcases hbd.2.2.2 t ht with h1 | h2 | ⟨hg, hin⟩
-          · exact Or.inl h1
-          · exact Or.inr (Or.inl h2)
-          · exact Or.inr (Or.inr
-              ⟨congGateAt_frame hbd.2.2.1 hg, congGateInSeq_frame hbd.2.2.1 hin⟩)
-        have h_step_wkl : ∀ m_pre,
-            (Eq (h_r.At hp) ⋆ ArrSet h_r congAllArrs vs_r ⋆ R) m_pre →
-            wp Γ Q X (.group (sig := [[.bool]])
-              (fun _Js9 => .cons (fun q =>
-                .jump J_out (.var k, (.var q.1, (.var ctrl_off, (.imm true, ()))))) .nil) fun Js9 =>
-              .call (as := [i64, i64, i64, i64]) (bs := [i64]) "kissat_congruence_worklist_extract"
-                (.var hp, (.var g_len, (.var ctrl_off, (.var tick_lim, ())))) fun wr =>
-              .let_ ⟨.cmp .eq i64 .bool rfl, (.var wr.1, (.imm 20, ()))⟩ fun wc =>
-              .jnz (.var wc.1) (.jump Js9.1 (.imm true, ())) (.jump Js9.1 (.imm false, ())))
-              m_pre := by
-          intro m_pre hm_pre
-          have hm_wkl : (Eq (h_r.At hp) ⋆ ArrSet h_r congEvalGateArrs vs_r ⋆
-              (ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R)) m_pre := by
-            rw [cg_carve_worklist] at hm_pre; framecalc using hm_pre
-          refine wp_join_group (ts := [.bool])
-            (fun (e', ()) mb => ∃ hb vsb, CongCoreState F0 F_cur congAllArrs h0 hb vs0 vsb ∧
-              CongLitMarksClear hb.max_vars.toNat vsb.lit_mark ∧
-              CgWlState F_cur g_len ctrl_off true hb vsb ∧
-              (e' = true → F0.Unsat) ∧
-              (Eq (hb.At hp) ⋆ ArrSet hb congAllArrs vsb ⋆ R) mb)
-            (fun _ (e', ()) mb ⟨hb, vsb, hstb, hlmb, hwlb, hunsb, hmb⟩ => by
-              sym => fsteps_nogrp
-                     ftactic => exact hJ_out k e' ctrl_off true hb vsb mb hstb hlmb hwlb hunsb hmb)
-            fun _ _ => by
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hWork
-                    refine ⟨F0, F_cur, h_r, vs_r, occ_bkt.toNat, bkt_off.toNat, tail_off.toNat,
-                      inq_off.toNat, q_off.toNat, ht_off.toNat, ht_sz.toNat,
-                      ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r ⋆ R,
-                      (fun _ ha => hst_r.arr_lens _ (congEvalGateArrs_sub_all ha)), hst_r.core,
-                      hlma, hst_r.repr_inv, hgl0, by rw [hctrl_o]; omega, hgates_r, hbd.2.1, hht_r,
-                      by simpa only [FullHdr.At] using hm_wkl,
-                      fun r hw vs_w ht_sz' mw hcfgw hlenw hcorew hlmw hcvw hflw halw htmpw hmcw
-                        hextw hdelw hdw hrefsw hreprw hseqw hlayw hhtw hoccw hrw hunsw hguw
-                        hmw => ?_⟩
-                    let vs_m := cgOverlay congEvalGateArrs vs_w vs_r
-                    have hst_m := cg_coreState_of_sub_cong hst_r
-                      ⟨hcfgw, hcvw, hflw, halw, htmpw, hmcw, hextw, hdelw, hdw⟩
-                      hlenw hcorew hrefsw hreprw (fun _ => hguw) (by decide) (by decide) (by decide)
-                      (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
-                      (by decide)
-                    have hlm_m : CongLitMarksClear hw.max_vars.toNat vs_m.lit_mark := by
-                      change CongLitMarksClear hw.max_vars.toNat (vs_m.get .lit_mark)
-                      rw [cgOverlay_mem (a := .lit_mark) (by decide)]; exact hlmw
-                    have hscr_m : vs_m.scratch_buf = vs_w.scratch_buf :=
-                      cgOverlay_mem (sub := congEvalGateArrs) (a := .scratch_buf) (by decide)
-                    have hwl_m : CgWlState F_cur g_len ctrl_off true hw vs_m := by
-                      dsimp only [CgWlState]
-                      refine ⟨hgl0, by rw [hctrl_o]; omega, occ_bkt.toNat, bkt_off.toNat,
-                        tail_off.toNat, inq_off.toNat, q_off.toNat, ht_off.toNat, ht_sz', ?_, ?_,
-                        ?_, ?_⟩
-                      · rw [hscr_m]; exact hseqw
-                      · rw [hscr_m]; exact hlayw
-                      · rw [hscr_m]; exact hhtw
-                      · rw [hscr_m]; exact hoccw
-                    have hm_all : (Eq (hw.At hp) ⋆ ArrSet hw congAllArrs vs_m ⋆ R) mw := by
-                      rw [cgOverlay_arrSet congEvalGateArrs_sub_all congAllArrs_nodup (by decide)]
-                      have hre : ArrSet hw (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r =
-                          ArrSet h_r (congAllArrs.filter (· ∉ congEvalGateArrs)) vs_r :=
-                        (ArrSet.congr_hdr hcfgw).symm
-                      rw [hre]; framecalc
-                    by_cases hr20 : r = 20#64
-                    · sym =>
-                        fsteps_nogrp
-                        ftactic => exact ⟨hw, vs_m, hst_m, hlm_m, hwl_m, fun _ => hunsw hr20,
-                          hm_all⟩
-                    · sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          exact ⟨hw, vs_m, hst_m, hlm_m, hwl_m,
-                            (fun h => absurd h (by decide)), hm_all⟩
-        have hco1 : (ctrl_off + 1#64).toNat = ctrl_off.toNat + 1 := by bv_omega
-        have hco2 : (ctrl_off + 2#64).toNat = ctrl_off.toNat + 2 := by bv_omega
-        have hco3 : (ctrl_off + 3#64).toNat = ctrl_off.toNat + 3 := by bv_omega
-        have hco4 : (ctrl_off + 4#64).toNat = ctrl_off.toNat + 4 := by bv_omega
-        have hco5 : (ctrl_off + 5#64).toNat = ctrl_off.toNat + 5 := by bv_omega
-        have hco6 : (ctrl_off + 6#64).toNat = ctrl_off.toNat + 6 := by bv_omega
-        have hco7 : (ctrl_off + 7#64).toNat = ctrl_off.toNat + 7 := by bv_omega
-        have hco8 : (ctrl_off + 8#64).toNat = ctrl_off.toNat + 8 := by bv_omega
-        have hco9 : (ctrl_off + 9#64).toNat = ctrl_off.toNat + 9 := by bv_omega
-        sym =>
+      · sym =>
           fsteps_nogrp
           ftactic =>
-            apply h_step_wkl
-            rw [h_eq_arr]
-            dsimp only [h_r, vs_r, scr_c, ArrVals.set]
-            rw [← hco1, ← hco2, ← hco3, ← hco4, ← hco5, ← hco6, ← hco7, ← hco8, ← hco9]
-            framecalc
+            exact cg_worklist_ctrl_exit_wp Γ hWork hsc31 hlen7 hpref7 hclr7 hk_lt hgl0 hgl67 hp4
+              hp22 hvp hmax_o h3_o hpos hle_sz hmax_sz hht_o hbkt_o htail_o hinq_o hq_o hctrl_o
+              hsta hlma hgates hm7 hJ_out
 
 private theorem cg_ht_sz_wp (Γ : Env)
     (hWork : Γ.Has "kissat_congruence_worklist_extract" congWorklistExtractSpec)

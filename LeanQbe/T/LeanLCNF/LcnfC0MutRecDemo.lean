@@ -1,14 +1,14 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Basic
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Bootstrap0.Splice0
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 public import LeanQbe.T.LinkBudgetLfp
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.BasicElab
 meta import LeanQbe.T.LeanLCNF.C0ExternElab
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.Bootstrap0.Splice0
 meta import LeanQbe.T.Frontend.C0.Elab
 

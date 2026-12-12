@@ -68,9 +68,9 @@ open LeanQbeTest.T.BoringSslDispatchDemoCommon
 /-! ## 1. Intrinsic Machine-Free `Native.Interp` Totality & Consistency -/
 
 set_option maxRecDepth 32768 in
-theorem bsslDemoMod_opsDet : bsslDemoMod_module.opsDet = true := rfl
+private theorem bsslDemoMod_opsDet : bsslDemoMod_module.opsDet = true := rfl
 
-theorem bssl_interp_totality_and_consistency (mTag aTag dTag : UInt64) :
+private theorem bssl_interp_totality_and_consistency (mTag aTag dTag : UInt64) :
     (¬ QbeCallSpec bsslDemoUnit "bssl_tls_checked_dispatch"
         (bsslAbi mTag aTag dTag) (bsslDom mTag aTag dTag) (fun _ _ => False)) ∧
     ∃ obs, (bsslProc mTag aTag dTag).Returns #[] obs ∧
@@ -83,33 +83,40 @@ theorem bssl_interp_totality_and_consistency (mTag aTag dTag : UInt64) :
       (bsslDom_empty mTag aTag dTag)⟩
 
 /-! ## 2. `Det/Reloc` Theorem B (`bsslDemoMod_opsDet`, `Module.relocCheck`, `detOutcome`) -/
-def bsslEvpRelocCfg : RelocCfg where
+private def bsslEvpRelocCfg : RelocCfg where
   regions := [⟨4, none⟩, ⟨4, none⟩, ⟨3, none⟩, ⟨3, none⟩]
-theorem bsslEvpRelocCfg_fieldRangesScalar : bsslEvpRelocCfg.fieldRangesScalar = true := rfl
-def sigEvpInit : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd], []⟩
-def sigEvpUpdate : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any], []⟩
-def sigEvpFinal : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 3 .unbnd], []⟩
-def sigEvpDigest : RelocSig :=
+private theorem bsslEvpRelocCfg_fieldRangesScalar : bsslEvpRelocCfg.fieldRangesScalar = true := rfl
+private def sigEvpInit : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd], []⟩
+private def sigEvpUpdate : RelocSig :=
+  ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any], []⟩
+private def sigEvpFinal : RelocSig := ⟨[.ptr 0 .unbnd, .ptr 1 .unbnd, .ptr 3 .unbnd], []⟩
+private def sigEvpDigest : RelocSig :=
   ⟨[.optPtr 0 false, .ptr 1 .unbnd, .ptr 2 .unbnd, .scal .any, .ptr 3 .unbnd], [.scal .any]⟩
-def bsslEvpRelocSigs : SigTable := [ ("bssl__Sha256Md__0__init__vthunk", sigEvpInit)
+private def bsslEvpRelocSigs : SigTable := [ ("bssl__Sha256Md__0__init__vthunk", sigEvpInit)
   , ("bssl__Sha384Md__0__init__vthunk", sigEvpInit)
   , ("bssl__Sha256Md__1__update__vthunk", sigEvpUpdate)
   , ("bssl__Sha384Md__1__update__vthunk", sigEvpUpdate)
   , ("bssl__Sha256Md__2__final_md__vthunk", sigEvpFinal)
   , ("bssl__Sha384Md__2__final_md__vthunk", sigEvpFinal)
   , ("bssl__evp_digest", sigEvpDigest) ]
-def bsslEvpRelocMod : Module :=
+private def bsslEvpRelocMod : Module :=
   { fns := [ bssl__Sha256Md__0__init__vthunk, bssl__Sha384Md__0__init__vthunk
            , bssl__Sha256Md__1__update__vthunk, bssl__Sha384Md__1__update__vthunk
            , bssl__Sha256Md__2__final_md__vthunk, bssl__Sha384Md__2__final_md__vthunk
            , bssl__evp_digest ] }
+private theorem bsslEvpRelocMod_evpDigest_mem :
+    bssl__evp_digest ∈ bsslEvpRelocMod.fns := by
+  dsimp only [bsslEvpRelocMod]
+  exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      List.mem_cons_self)))))
 set_option maxRecDepth 32768 in
-theorem bsslEvpRelocMod_checked :
+private theorem bsslEvpRelocMod_checked :
     bsslEvpRelocMod.relocCheck bsslEvpRelocCfg bsslEvpRelocSigs (fun _ => .empty) = true := rfl
-theorem bssl_evp_digest_reloc_sound :
+private theorem bssl_evp_digest_reloc_sound :
     FnRelocOK bsslEvpRelocCfg bsslEvpRelocMod bssl__evp_digest sigEvpDigest :=
-  Module.relocCheck_sound bsslEvpRelocMod_checked (by simp [bsslEvpRelocMod]) rfl
-theorem bssl_evp_digest_detOutcome_any_valid
+  Module.relocCheck_sound bsslEvpRelocMod_checked bsslEvpRelocMod_evpDigest_mem rfl
+private theorem bssl_evp_digest_detOutcome_any_valid
     {ρ₁ ρ₂ : Placement} (hV₁ : ValidPlacement bsslEvpRelocCfg ρ₁)
     (hV₂ : ValidPlacement bsslEvpRelocCfg ρ₂)
     (hsz : ∀ r < bsslEvpRelocCfg.numRegions, ρ₁.size r = ρ₂.size r)
@@ -130,7 +137,7 @@ theorem bssl_evp_digest_detOutcome_any_valid
       detOutcome bsslEvpRelocMod bssl__evp_digest args₂ m₂ = (r₂, m₂') ∧ r₁.1 = r₂.1 ∧
       MemRel bsslEvpRelocCfg ρ₁ ρ₂ m₁' m₂' := by
   have hlock : FnRelocLockstep bsslEvpRelocCfg bsslEvpRelocMod bssl__evp_digest sigEvpDigest :=
-    Module.relocCheck_lockstep bsslEvpRelocMod_checked (by simp [bsslEvpRelocMod]) rfl
+    Module.relocCheck_lockstep bsslEvpRelocMod_checked bsslEvpRelocMod_evpDigest_mem rfl
   obtain ⟨r₂, m₂', h2, hd1, hd2, hret, hm'⟩ :=
     Fn.detOutcome_reloc_any_valid hlock hV₁ hV₂ hsz hfit bsslEvpRelocCfg_fieldRangesScalar
       rfl rfl hargs hm h1 hno_ub
@@ -286,7 +293,7 @@ int main(void) {
 
 /-! ## 4. Strict `<= std3` Axiom Audit & Public Headline Witness -/
 
-public theorem co3_boringssl_core_suite_std3 : True := by
+private theorem co3_boringssl_core_suite_std3 : True := by
   have _ := @bsslDemoMod_ok
   have _ := @bssl_callSpec
   have _ := @bssl_tls13_callSpec

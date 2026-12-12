@@ -6,11 +6,13 @@ public import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.MainSplice
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbeTest.T.MainLinkFixtures
+public import LeanQbeTest.T.MainLinkDualCommon
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbeTest.T.MainLinkFixtures
+meta import LeanQbeTest.T.MainLinkDualCommon
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
@@ -40,6 +42,7 @@ namespace LeanQbeTest.T.MainLinkAmd64Test
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbeTest.T.MainLinkFixtures
+open LeanQbeTest.T.MainLinkDualCommon
 
 export LeanQbeTest.T.MainLinkFixtures (
   fnBump fnDoubleBump fnTop
@@ -52,29 +55,17 @@ export LeanQbeTest.T.MainLinkFixtures (
   twoChunkMod_wp threeChunkMod_wp
   initMemBytes initMemBytes_len initMemBytes_cell
 )
+export LeanQbeTest.T.MainLinkDualCommon (parBumpExt dupChunkFns badBumpExt)
 
 /-! ## 1. Target Support Theorems -/
 
-private theorem all_supports_x64 :
-    [fnBump, fnDoubleBump, fnTop].all (fun f => (f.earlyOpt).body.supportsSource x64LegalTarget) =
-      true := by
-  t_kernel_rfl
-
 theorem twoChunkMod_supp :
-    ∀ f ∈ twoChunkMod.fns, (f.earlyOpt).body.supportsSource x64LegalTarget = true := by
-  have hall := supportsAll_to_forall all_supports_x64
-  intro f hf
-  simp only [twoChunkMod, chunk1Fns, chunk2Fns, List.cons_append, List.nil_append,
-    List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl <;> exact hall _ (by simp)
+    ∀ f ∈ twoChunkMod.fns, (f.earlyOpt).body.supportsSource x64LegalTarget = true :=
+  twoChunkMod_supp_of x64LegalTarget (by t_kernel_rfl)
 
 theorem threeChunkMod_supp :
-    ∀ f ∈ threeChunkMod.fns, (f.earlyOpt).body.supportsSource x64LegalTarget = true := by
-  have hall := supportsAll_to_forall all_supports_x64
-  intro f hf
-  simp only [threeChunkMod, chunk1Fns, chunk2Fns, chunk3Fns, List.cons_append, List.nil_append,
-    List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl <;> exact hall _ (by simp)
+    ∀ f ∈ threeChunkMod.fns, (f.earlyOpt).body.supportsSource x64LegalTarget = true :=
+  threeChunkMod_supp_of x64LegalTarget (by t_kernel_rfl)
 
 /-! ## 2. Literal-backed per-chunk compilation (`splice_chunk_literals` + `compileCheckedLit`) -/
 
@@ -121,9 +112,6 @@ theorem chunk2_meta :
   compileCheckedLit x64Target x64Layout x64LegalTarget x64LabelClean
     (chunk1Compiled.sigBounds ++ []) [] 0 chunk2Fns chunk2Hints 2048
     chunk2Code chunk2Bounds chunk2_cm chunk2_meta
-
-/-- Parallel chunk 2 compiled against a standalone literal `ext` (independent of `chunk1`). -/
-def parBumpExt : List (SigEntry × Nat) := [(("bump", [i64, i64], [i64]), 0)]
 
 splice_chunk_literals chunk2ParCode chunk2ParBounds chunk2ParSigs
   x64Isa x64LegalTarget x64Frame.raBytes
@@ -189,37 +177,15 @@ theorem twoChunk_bound_eq :
 theorem twoChunk_doubleBump_fnSpec :
     x64Target.Defined twoChunkLinked.host "doubleBump" ∧
       x64Target.FnSpec twoChunkLinked.host "doubleBump" doubleBumpSpec
-        (twoChunkLinked.bound "doubleBump") 0 := by
-  have h := linkCompiled_fnSpec x64LabelClean chunk1Compiled chunk2Compiled twoChunk_link_check
-    twoChunkMod rfl linkΓ twoChunkMod_acyclic twoChunkMod_wf twoChunkMod_supp twoChunkMod_wp
-    (fun _ hx => nomatch hx) ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
-    (f := fnDoubleBump) (List.mem_cons_of_mem _ List.mem_cons_self)
-  exact ⟨h.1, fnSpec_of_legalEnv_legalSig_eq_noExit rfl rfl
-    (by simp [twoChunkMod, Module.sigs, chunk1Fns, chunk2Fns, Fn.sig])
-    (fun _ _ _ _ _ hs => hs) h.2⟩
+        (twoChunkLinked.bound "doubleBump") 0 :=
+  twoChunk_doubleBump_fnSpec_of x64LabelClean chunk1Compiled chunk2Compiled
+    twoChunk_link_check twoChunkMod_supp
 
-theorem twoChunk_run_ret1_sep :
-    Eventually (x64Target.mach.step twoChunkLinked.host)
-      (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
-        x64Target.RetsIn (bs := [i64]) (36#64, ()) (x64Target.mach.data st) ∧
-        (x64Target.mach.mem (x64Target.mach.data st) =⋆
-          (cell64 0x1000#64 21#64 ⋆ emp) ⋆
-          x64Target.Exit x64Init.sp0 (twoChunkLinked.bound "doubleBump") ⋆ emp))
-      (x64Target.mach.mkState
-        (x64Init.initState (as := [i64, i64]) (twoChunkLinked.bound "doubleBump") initMemBytes
-          (0x1000#64, 5#64, ()))
-        (x64Target.mach.labelAddr twoChunkLinked.host "doubleBump")) := by
-  refine x64Init.run_ret1_sep twoChunkLinked twoChunk_doubleBump_fnSpec.2
-    initMemBytes (0x1000#64, 5#64, ()) 36#64 (cell64 0x1000#64 21#64 ⋆ emp) initMemBytes_len rfl
-    (Q := fun rets m' => rets = (36#64, ()) ∧ (cell64 0x1000#64 21#64 ⋆ emp) m') ?_
-    (fun _ _ h => h) (by decide)
-  refine ⟨10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
-  simpa using hm'
+theorem twoChunk_run_ret1_sep : LinkedRunRet1Sep x64Init twoChunkLinked "doubleBump" 36#64 :=
+  twoChunk_run_ret1_sep_of x64Init twoChunkLinked twoChunk_doubleBump_fnSpec.2 rfl (by decide)
 
 def threeChunks : List (CompiledChunk x64Target x64LegalTarget [] 0) :=
-  [ ⟨[], chunk1Fns, chunk1Hints, 2048, chunk1Compiled⟩,
-    ⟨parBumpExt, chunk2Fns, chunk2Hints, 2048, chunk2ParCompiled⟩,
-    ⟨chunk2ParSigs ++ chunk1Sigs, chunk3Fns, chunk3Hints, 2048, chunk3Compiled⟩ ]
+  mkThreeChunks chunk1Compiled chunk2ParCompiled chunk3Compiled
 
 theorem threeChunk_link_check : checkLinkList x64Layout [] threeChunks = true := by
   t_kernel_rfl
@@ -233,41 +199,19 @@ theorem threeChunk_top_bound_eq :
     threeChunkLinked.bound "top" = chunk3Compiled.bound "top" :=
   linkCompiledList_bound threeChunk_link_check
     (c := ⟨chunk2ParSigs ++ chunk1Sigs, chunk3Fns, chunk3Hints, 2048, chunk3Compiled⟩)
-    (by simp [threeChunks]) (by simp [chunk3Fns, fnTop])
+    (by simp [threeChunks, mkThreeChunks]) (by simp [chunk3Fns, fnTop])
 
 theorem threeChunk_top_fnSpec :
     x64Target.Defined threeChunkLinked.host "top" ∧
-      x64Target.FnSpec threeChunkLinked.host "top" topSpec (threeChunkLinked.bound "top") 0 := by
-  have h := linkCompiledList_fnSpec x64LabelClean [] threeChunks threeChunk_link_check
-    threeChunkMod rfl linkΓ threeChunkMod_acyclic threeChunkMod_wf threeChunkMod_supp
-    threeChunkMod_wp (fun _ hx => nomatch hx)
-    ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
-    (f := fnTop) (by simp [threeChunkMod, chunk1Fns, chunk2Fns, chunk3Fns])
-  exact ⟨h.1, fnSpec_of_legalEnv_legalSig_eq_noExit rfl rfl
-    (by simp [threeChunkMod, Module.sigs, chunk1Fns, chunk2Fns, chunk3Fns, Fn.sig])
-    (fun _ _ _ _ _ hs => hs) h.2⟩
+      x64Target.FnSpec threeChunkLinked.host "top" topSpec (threeChunkLinked.bound "top") 0 :=
+  threeChunk_top_fnSpec_of x64LabelClean threeChunks threeChunk_link_check rfl threeChunkMod_supp
 
-theorem threeChunk_run_ret1_sep :
-    Eventually (x64Target.mach.step threeChunkLinked.host)
-      (fun st => x64Target.mach.pc st = x64Init.ra0 ∧
-        x64Target.RetsIn (bs := [i64]) (37#64, ()) (x64Target.mach.data st) ∧
-        (x64Target.mach.mem (x64Target.mach.data st) =⋆
-          (cell64 0x1000#64 21#64 ⋆ emp) ⋆
-          x64Target.Exit x64Init.sp0 (threeChunkLinked.bound "top") ⋆ emp))
-      (x64Target.mach.mkState
-        (x64Init.initState (as := [i64, i64]) (threeChunkLinked.bound "top") initMemBytes
-          (0x1000#64, 5#64, ()))
-        (x64Target.mach.labelAddr threeChunkLinked.host "top")) := by
-  refine x64Init.run_ret1_sep threeChunkLinked threeChunk_top_fnSpec.2
-    initMemBytes (0x1000#64, 5#64, ()) 37#64 (cell64 0x1000#64 21#64 ⋆ emp) initMemBytes_len rfl
-    (Q := fun rets m' => rets = (37#64, ()) ∧ (cell64 0x1000#64 21#64 ⋆ emp) m') ?_
-    (fun _ _ h => h) (by simp [threeChunks, chunksMaxBound])
-  refine ⟨10#64, emp, initMemBytes_cell, fun m' hm' => ⟨rfl, ?_⟩⟩
-  simpa using hm'
+theorem threeChunk_run_ret1_sep : LinkedRunRet1Sep x64Init threeChunkLinked "top" 37#64 :=
+  threeChunk_run_ret1_sep_of x64Init threeChunkLinked threeChunk_top_fnSpec.2 rfl
+    (by simp [threeChunks, mkThreeChunks, chunksMaxBound])
 
 /-! ## 4. Negative metadata checks (duplicate name, exit collision, bound mismatch) -/
 
-def dupChunkFns : List Fn := [{ fnDoubleBump with name := "bump" }]
 splice_module_hints dupChunkHints x64Isa x64LegalTarget dupChunkFns
 splice_chunk_literals dupChunkCode dupChunkBounds dupChunkSigs
   x64Isa x64LegalTarget x64Frame.raBytes
@@ -292,10 +236,10 @@ theorem exit_collision_rejected :
 theorem link_bad_bound_rejected :
     checkLinkList x64Layout []
       [ ⟨[], chunk1Fns, chunk1Hints, 2048, chunk1Compiled⟩,
-        ⟨[(("bump", [i64, i64], [i64]), chunk1Compiled.bound "bump" + 8)],
+        ⟨badBumpExt (chunk1Compiled.bound "bump"),
           chunk2Fns, chunk2Hints, 2048,
           compileChecked x64Target x64Layout x64LegalTarget x64LabelClean
-            [(("bump", [i64, i64], [i64]), chunk1Compiled.bound "bump" + 8)] [] 0
+            (badBumpExt (chunk1Compiled.bound "bump")) [] 0
             chunk2Fns chunk2Hints 2048 (by t_kernel_rfl)⟩ ] = false := by
   t_kernel_rfl
 

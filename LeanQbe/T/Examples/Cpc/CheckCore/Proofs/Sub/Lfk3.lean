@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Lfk2
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.GrindCheckers.Linarith.Bytes
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
@@ -22,6 +23,7 @@ import Init.GrindInstances.Ring.Int
 import Init.Grind.Ordered.Int
 import Init.Omega
 meta import Lean
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -41,6 +43,7 @@ FrameCalc `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -53,9 +56,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules LeanQbe.T.Examples.Cpc.CheckCore
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
-
-public section
+open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 4b. `cpc_lin_mul_i64_wp` & `cpc_validate_vmap_wp` -/
 
@@ -126,7 +127,7 @@ private theorem wp_join_grp_l3 {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : X
   dsimp only [wp]; intro ⟨J, ⟨⟩⟩ hc
   exact hentry J fun xs m' hp => hc.1 xs m' (hbody xs m' hp)
 
-theorem cpc_lin_mul_i64_wp (Γ : Env) :
+public theorem cpc_lin_mul_i64_wp (Γ : Env) :
     ∀ xs m Q X, cpcLinMulI64Spec xs m Q X →
       Func.wp Γ cpc_lin_mul_i64_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ
@@ -231,7 +232,7 @@ private theorem wp_call_aux_rd32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XP
   apply wp_call_of_spec; dsimp only [vals]
   exact hAux32 _ m _ X ⟨base, bs, baseByte, R, hsub, hfit, hbnd, hm, hk⟩
 
-theorem cpc_validate_vmap_wp (Γ : Env)
+public theorem cpc_validate_vmap_wp (Γ : Env)
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec) :
     ∀ xs m Q X, cpcValidateVmapSpec xs m Q X →
@@ -255,10 +256,10 @@ theorem cpc_validate_vmap_wp (Γ : Env)
     rw [hnP, hnC, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans htotN_lt (by decide))]
   have hnbEq : rawNodeBound true in0 cert = (⟨p, c⟩ : DagView).nNodes := by
     unfold rawNodeBound DagView.nNodes; simp only [↓reduceIte, ← hpHdr, ← hcHdr, hnP, hnC]
-  have hmSt : (bytes workPtr st.toBytes ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m := by
-    framecalc using hm
-  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆ F)) m := by
-    framecalc using hm
+  have hmSt : (bytes workPtr st.toBytes ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ F)) m :=
+    sep_cast hm (by ac_rfl)
+  have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆ F)) m :=
+    sep_cast hm (by ac_rfl)
   let d : DagView := ⟨p, c⟩
   let auxOff := c.header.layout.auxOff
   unfold Func.wp cpc_validate_vmap_body
@@ -305,7 +306,7 @@ theorem cpc_validate_vmap_wp (Γ : Env)
       rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (auxRd32_lt _ _)
     have hnp := hnodePack tidBv.toNat (by rw [haNodesSz]; exact htidLt)
     have hmIn0Cert : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-        (bytes workPtr st.toBytes ⋆ F)) m := by framecalc using hm
+        (bytes workPtr st.toBytes ⋆ F)) m := sep_cast hm (by ac_rfl)
     c0_hstraight
     refine wp_call_node_spack hSpack
       (by dsimp only [Arg.val]; rwa [hstIn0, hstCert])
@@ -700,7 +701,7 @@ private theorem justify_lfk_const_lt {hypBs : List UInt8} {h : Linarith.LinHyp}
     change _ = (LinHyp.mk .lt [⟨0, (auxRd64 hypBs 16).toInt⟩])
     rw [htermsEq, congrArg BitVec.toNat htv0]; rfl
 
-theorem cpc_justify_lfk_hyp_wp (Γ : Env)
+public theorem cpc_justify_lfk_hyp_wp (Γ : Env)
     (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
     (hMatch : Γ.Has "cpc_match_lfk_atom" cpcMatchLfkAtomSpec)
@@ -1145,7 +1146,7 @@ theorem cpc_justify_lfk_hyp_wp (Γ : Env)
 
 /-! ## 5b. Fast-Mode Scratch Carve/Uncarve & `wp_lfk_fast_init` -/
 
-theorem bv64_pack_nv_as_fm_hint {nv asBv fmBv hintBv : BitVec 64}
+public theorem bv64_pack_nv_as_fm_hint {nv asBv fmBv hintBv : BitVec 64}
     (hnv : nv.toNat < 2 ^ 32) (has : asBv.toNat ≤ 1) (hfm : fmBv.toNat ≤ 1) :
     let p := ((nv ||| (asBv <<< (32 : Nat))) ||| (fmBv <<< (33 : Nat))) ||| (hintBv <<< (34 : Nat))
     (p &&& 0xFFFFFFFF#64).toNat = nv.toNat ∧
@@ -1191,7 +1192,7 @@ theorem bv64_pack_nv_as_fm_hint {nv asBv fmBv hintBv : BitVec 64}
         hbit (x := fmBv) (k := 1) (by omega) (by omega)]
   exact ⟨congrArg BitVec.toNat h1, congrArg BitVec.toNat h2, h3⟩
 
-theorem lfk_fast_carve {fscr : BitVec 64} {nVars htCap scrLen : Nat} {R : Mem 64 → Prop}
+private theorem lfk_fast_carve {fscr : BitVec 64} {nVars htCap scrLen : Nat} {R : Mem 64 → Prop}
     {m : Mem 64} (hhtLo : 16 ≤ htCap) (hhtHi : htCap ≤ 0x1000000)
     (hlen : 1056 + 4 * htCap + 8 * nVars + 64 ≤ scrLen)
     (hfit : fscr.toNat + scrLen < 2 ^ 64)
@@ -1233,7 +1234,7 @@ theorem lfk_fast_carve {fscr : BitVec 64} {nVars htCap scrLen : Nat} {R : Mem 64
   rw [hremP, hremN, array64_eq_array] at hm4
   exact ⟨hdr0, dirty0, ht0, acc0, hhdrL, hdirL, hhtL, haccL, sep_cast hm4 (by ac_rfl)⟩
 
-theorem lfk_fast_uncarve {fscr : BitVec 64} {nVars htCap scrLen : Nat}
+private theorem lfk_fast_uncarve {fscr : BitVec 64} {nVars htCap scrLen : Nat}
     {htWs : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     (hhtHi : htCap ≤ 0x1000000) (hhtL : htWs.length = htCap)
     (hlen : 1056 + 4 * htCap + 8 * nVars + 64 ≤ scrLen)
@@ -1317,7 +1318,7 @@ private theorem bv64_mul8_idx_l3 {v : BitVec 64} (hv : 8 * v.toNat < 2 ^ 64) :
   rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hv]; omega
 
-theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     {pW workLen pC vmapPtr nvBv availBv fscr : Val i64}
     {cert : List UInt8} {vmapBase scrLen : Nat} {R : Mem 64 → Prop}
@@ -1530,13 +1531,13 @@ theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     c0_hstraight
     refine wp_store_acc64 fscr 0 (by omega) hmH0 (by dsimp only [Arg.val]; simp) fun m1 hm1 => ?_
     dsimp only [Arg.val] at hm1; c0_hstraight
-    refine wp_store_acc64 fscr 1 (by simp [hhdrL]) hm1 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 fscr 1 (by simp only [List.length_set, hhdrL]; decide) hm1 rfl
       fun m2 hm2 => ?_
     dsimp only [Arg.val] at hm2; c0_hstraight
-    refine wp_store_acc64 fscr 2 (by simp [hhdrL]) hm2 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 fscr 2 (by simp only [List.length_set, hhdrL]; decide) hm2 rfl
       fun m3 hm3 => ?_
     dsimp only [Arg.val] at hm3; c0_hstraight
-    refine wp_store_acc64 fscr 3 (by simp [hhdrL]) hm3 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 fscr 3 (by simp only [List.length_set, hhdrL]; decide) hm3 rfl
       fun m4 hm4 => ?_
     dsimp only [Arg.val] at hm4
     let hdr1 : List (BitVec 64) :=
@@ -1761,7 +1762,7 @@ private theorem auxRd64_len8_eq_littleEndian (bs : List UInt8) (h8 : bs.length =
       BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   omega
 
-theorem bytes64_getD_auxRd64 :
+public theorem bytes64_getD_auxRd64 :
     ∀ (ws : List (BitVec 64)) (k : Nat), k < ws.length →
       auxRd64 (bytes64 ws) (8 * k) = ws.getD k 0#64
   | [], _, hk => absurd hk (Nat.not_lt_zero _)
@@ -1778,7 +1779,7 @@ theorem bytes64_getD_auxRd64 :
     rw [show 8 * (k + 1) = 8 + 8 * k by omega, ← auxRd64_drop, List.drop_left' hwLen]
     exact bytes64_getD_auxRd64 rest k (Nat.lt_of_succ_lt_succ hk)
 
-theorem cpcWorkAt_eq_loc (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
+public theorem cpcWorkAt_eq_loc (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
     (ws : CpcWork) :
     CpcWork.At workPtr wl remScr ws =
       (bytes workPtr ws.state.toBytes ⋆
@@ -1790,7 +1791,7 @@ theorem cpcWorkAt_eq_loc (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
   dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
     cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
     CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
+  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
 private theorem ord_tmp_hyp_decode {eu ev ek : BitVec 64}
     (heu : eu.toNat < 2 ^ 32) (hev : ev.toNat < 2 ^ 32)
@@ -1840,12 +1841,12 @@ private theorem ord_carve_scratch {p : BitVec 64} {scrLen : Nat} {R : Mem 64 →
         region (p + 64#64) (scrLen - 64) ⋆ R) m := by
   obtain ⟨tmpWs, hlen, hm1⟩ := region_carve_array64_frame (cnt := 7) (by omega) (by omega) hm
   have h56 : BitVec.ofNat 64 (8 * 7) = 56#64 := rfl
-  rw [h56] at hm1
+  rw [h56, array64_eq_array] at hm1
   have hsp := region_split_eq (a := p + 56#64) (n1 := 8) (n2 := scrLen - 64)
     (n := scrLen - 56) (by omega) (by omega)
   have h64 : p + 56#64 + BitVec.ofNat 64 8 = p + 64#64 := by rw [BitVec.add_assoc]; rfl
   rw [h64] at hsp; rw [hsp] at hm1
-  exact ⟨tmpWs, hlen, by framecalc using hm1⟩
+  exact ⟨tmpWs, hlen, sep_cast hm1 (by ac_rfl)⟩
 
 private theorem ord_uncarve_scratch {p : BitVec 64} {scrLen : Nat}
     {tmpWs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1855,15 +1856,15 @@ private theorem ord_uncarve_scratch {p : BitVec 64} {scrLen : Nat}
     (region p scrLen ⋆ R) m := by
   have hmA : (array64 p tmpWs ⋆
       (region (p + 56#64) 8 ⋆ region (p + 64#64) (scrLen - 64) ⋆ R)) m := by
-    rw [array64_eq_array]; framecalc using hm
+    rw [array64_eq_array]; exact sep_cast hm (by ac_rfl)
   have hr1 : (region p 56 ⋆
       (region (p + 56#64) 8 ⋆ region (p + 64#64) (scrLen - 64) ⋆ R)) m :=
     sep_mono (P := array64 p tmpWs) (P' := region p 56)
       (fun _ h => array64_to_region_len hlen (by omega) h) hmA
   have hr2 : ((region p 56 ⋆ region (p + 56#64) 8) ⋆
-      (region (p + 64#64) (scrLen - 64) ⋆ R)) m := by framecalc using hr1
+      (region (p + 64#64) (scrLen - 64) ⋆ R)) m := sep_cast hr1 (by ac_rfl)
   rw [region_merge_of_sum (n := 64) rfl rfl (by decide : 56 + 8 ≤ 2 ^ 64)] at hr2
-  have hr3 : ((region p 64 ⋆ region (p + 64#64) (scrLen - 64)) ⋆ R) m := by framecalc using hr2
+  have hr3 : ((region p 64 ⋆ region (p + 64#64) (scrLen - 64)) ⋆ R) m := sep_cast hr2 (by ac_rfl)
   rwa [region_merge_of_sum (n := scrLen) rfl (by omega) (by omega)] at hr3
 
 private theorem decodeEdges_forall_of_idx {ws : List (BitVec 64)} {P : Linarith.OrdEdge → Prop} :
@@ -1910,7 +1911,15 @@ private theorem bv64_ord_edge_offs {e : Val i64} (he : 8 * (3 + 2 * e.toNat) < 2
     show (2#64 : BitVec 64).toNat = 2 from rfl, show (3#64 : BitVec 64).toNat = 3 from rfl]
   omega
 
-theorem cpc_check_ord_edges_wp (Γ : Env)
+private theorem ord_tmp_set7 {tmpWs : List (BitVec 64)} (htmpL : tmpWs.length = 7)
+    (a0 a1 a2 a3 a4 a5 a6 : BitVec 64) :
+    ((((((tmpWs.set 0 a0).set 1 a1).set 2 a2).set 3 a3).set 4 a4).set 5 a5).set 6 a6 =
+      [a0, a1, a2, a3, a4, a5, a6] := by
+  rcases tmpWs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩⟩⟩⟩
+  all_goals try cases htmpL
+  rfl
+
+public theorem cpc_check_ord_edges_wp (Γ : Env)
     (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAux64 : Γ.Has "cpc_aux_rd64" cpcAuxRd64Spec)
     (hJust : Γ.Has "cpc_justify_lfk_hyp" cpcJustifyLfkHypSpec) :
@@ -2123,33 +2132,30 @@ theorem cpc_check_ord_edges_wp (Γ : Env)
     refine wp_store_acc64 scratchPtr 0 (by omega) hmTmp0 (by dsimp only [Arg.val]; simp)
       fun m1 hm1 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 1 (by simp [htmpL]) hm1 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 1 (by simp only [List.length_set, htmpL]; decide) hm1 rfl
       fun m2 hm2 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 2 (by simp [htmpL]) hm2 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 2 (by simp only [List.length_set, htmpL]; decide) hm2 rfl
       fun m3 hm3 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 3 (by simp [htmpL]) hm3 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 3 (by simp only [List.length_set, htmpL]; decide) hm3 rfl
       fun m4 hm4 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 4 (by simp [htmpL]) hm4 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 4 (by simp only [List.length_set, htmpL]; decide) hm4 rfl
       fun m5 hm5 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 5 (by simp [htmpL]) hm5 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 5 (by simp only [List.length_set, htmpL]; decide) hm5 rfl
       fun m6 hm6 => ?_
     c0_hstraight
-    refine wp_store_acc64 scratchPtr 6 (by simp [htmpL]) hm6 (by dsimp only [Arg.val]; rfl)
+    refine wp_store_acc64 scratchPtr 6 (by simp only [List.length_set, htmpL]; decide) hm6 rfl
       fun m7 hm7 => ?_
     dsimp only [Arg.val] at hm7
     let tmpNew : List (BitVec 64) := [768#64, euBv + 1#64, 1#64, evBv + 1#64, -1#64, 0#64, -ekBv]
     have htmpEq : ((((((tmpWs.set 0 ((3 : Val i64) <<< OfNat.ofNat 8)).set 1
         (euBv + (1 : Val i64))).set 2 (1 : Val i64)).set 3
         (evBv + (1 : Val i64))).set 4 (-(1 : Val i64))).set 5
-        (0 : Val i64)).set 6 (-ekBv) = tmpNew := by
-      rcases tmpWs with
-        _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩⟩⟩⟩⟩
-      all_goals try cases htmpL
-      rfl
+        (0 : Val i64)).set 6 (-ekBv) = tmpNew :=
+      ord_tmp_set7 htmpL _ _ _ _ _ _ _
     have hm7' : (array (t := i64) scratchPtr tmpNew ⋆
         (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
           array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
@@ -2290,7 +2296,5 @@ theorem cpc_check_ord_edges_wp (Γ : Env)
 #assert_std3 cpc_validate_vmap_wp
 #assert_std3 cpc_justify_lfk_hyp_wp
 #assert_std3 cpc_check_ord_edges_wp
-
-end -- public section
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub

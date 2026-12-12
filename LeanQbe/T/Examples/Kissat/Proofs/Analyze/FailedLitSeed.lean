@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
@@ -34,7 +35,8 @@ public theorem fl_bv32_zext64_mul4 (v : BitVec 32) :
     BitVec.setWidth 64 v * 4#64 = BitVec.ofNat 64 (4 * v.toNat) := by
   bv_omega
 
-@[expose] public def flSeedBinExpr (hp pMark pLevel pWs1 cv : BitVec 64) (nf : BitVec 32)
+@[expose] public noncomputable def flSeedBinExpr (hp pMark pLevel pWs1 cv : BitVec 64) (nf
+    : BitVec 32)
     (Jseed : Cont [i64, .bool]) : Expr Val Cont [i64] :=
   let op64 (co : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk co (a, b, ())
   .let_ (op64 (.add i64) (.var hp) (.imm 536)) fun p1 =>
@@ -161,6 +163,40 @@ private theorem fl_seed_lit_skip {F0 : CNF Nat} {F_cur : List (List Nat)} {cut t
         (cnfClause (flLits vs1.mark vs.trail h.trail_end.toNat))) ∧
     (FlFocusMem hp h h1 ext vs1 ⋆ F hp h1 ⋆ R) m1
 
+private def FlSeedBox (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop)
+    (m : Mem 64) : Prop :=
+  (FlFocusMem hp h h1 ext vs1 ⋆ F hp h1 ⋆ R) m
+
+private def FlPushTail (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  array64 (hp - 2304#64) ext ⋆ array (t := i8) h.values vs1.values ⋆
+    array (t := i32) h.reason vs1.reason ⋆ array (t := i32) h.trail vs1.trail ⋆
+    array (t := i32) h.tmp_lits vs1.tmp_lits ⋆ array (t := i32) h.frame_dec vs1.frame_dec ⋆
+    ArrSet h failedLitRestTags vs1 ⋆ F hp h1 ⋆ R
+
+private def FlScanTail (hp : BitVec 64) (h h1 : FullHdr) (ext : List (BitVec 64))
+    (vs1 : ArrVals) (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) :
+    Mem 64 → Prop :=
+  Eq (h1.At hp) ⋆ array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
+    FlPushTail hp h h1 ext vs1 F R
+
+private theorem flSeedBox_to_push {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
+    {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : FlSeedBox hp h h1 ext vs1 F R m) :
+    (Eq (h1.At hp) ⋆ array (t := i8) h.mark vs1.mark ⋆ array (t := i32) h.level vs1.level ⋆
+      array (t := i32) h.work_stk1 vs1.work_stk1 ⋆
+      (array (t := i32) h.arena vs1.arena ⋆ FlPushTail hp h h1 ext vs1 F R)) m := by
+  unfold FlSeedBox FlFocusMem at hm; unfold FlPushTail; exact by framecalc using hm
+
+private theorem flSeedBox_to_aml {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)}
+    {vs1 : ArrVals} {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : FlSeedBox hp h h1 ext vs1 F R m) :
+    (array (t := i32) h.arena vs1.arena ⋆ array (t := i32) h.level vs1.level ⋆
+      array (t := i8) h.mark vs1.mark ⋆ FlScanTail hp h h1 ext vs1 F R) m := by
+  unfold FlSeedBox FlFocusMem at hm; unfold FlScanTail FlPushTail; exact by framecalc using hm
+
 private theorem fl_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
     {hp : BitVec 64} {h h1 : FullHdr} {ext : List (BitVec 64)} {vs vs1 : ArrVals}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} {R : Mem 64 → Prop} {q : BitVec 32} {m : Mem 64}
@@ -172,14 +208,11 @@ private theorem fl_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut :
     (hlvl_pos : 0 < (vs.level[q.toNat / 2]?.getD 0#32).toNat)
     (hq_t : ∃ mt < h.trail_end.toNat, (vs.trail[mt]?.getD 0#32).toNat = q.toNat ^^^ 1)
     (hq_c : ∃ mc < cut, (vs.trail[mc]?.getD 0#32).toNat = q.toNat ^^^ 1)
-    (hm : (Eq ((h1.set_min_clr_len (h1.min_clr_len + 1)).At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      array (t := i8) h.values vs1.values ⋆
+    (hm : (Eq ((h1.set_min_clr_len (h1.min_clr_len + 1)).At hp) ⋆
       array (t := i8) h.mark (vs1.mark.set (q.toNat / 2) 1#8) ⋆
-      array (t := i32) h.level vs1.level ⋆ array (t := i32) h.reason vs1.reason ⋆
-      array (t := i32) h.trail vs1.trail ⋆ array (t := i32) h.tmp_lits vs1.tmp_lits ⋆
-      array (t := i32) h.frame_dec vs1.frame_dec ⋆ array (t := i32) h.arena vs1.arena ⋆
+      array (t := i32) h.level vs1.level ⋆
       array (t := i32) h.work_stk1 (vs1.work_stk1.set h1.min_clr_len.toNat (q >>> 1)) ⋆
-      ArrSet h failedLitRestTags vs1 ⋆ F hp h1 ⋆ R) m) :
+      (array (t := i32) h.arena vs1.arena ⋆ FlPushTail hp h h1 ext vs1 F R)) m) :
     let h2 := h1.set_min_clr_len (h1.min_clr_len + 1#64)
     let vs2 : ArrVals :=
       { vs1 with mark := vs1.mark.set (q.toNat / 2) 1#8,
@@ -191,14 +224,18 @@ private theorem fl_seed_lit_step {F0 : CNF Nat} {F_cur : List (List Nat)} {cut :
       l ∈ flLits vs2.mark vs.trail h.trail_end.toNat) ∧
     ((cnfOfClauses F_cur).EntailsClause (cnfClause [q.toNat ^^^ 1]) ∨
       q.toNat ∈ flLits vs2.mark vs.trail h.trail_end.toNat) ∧
-    (FlFocusMem hp h h2 ext vs2 ⋆ F hp h2 ⋆ R) m := by
+    FlSeedBox hp h h2 ext vs2 F R m := by
   intro h2 vs2
   obtain ⟨_, hok2, hlen2, hpres2, hin2⟩ :=
     fl_push_step hw hcl1 hok (Nat.le_refl _) hq_lt hmrk0 hlvl_pos hq_t hq_c
   have hF12 : F hp h1 = F hp h2 := hF hp h1 h2 rfl rfl rfl
   refine ⟨hok2, hlen2, hpres2, hin2, ?_⟩
-  rw [← hF12]; dsimp only [FlFocusMem, vs2, h2]
-  rw [flRest_set_mark_ws1]; exact hm
+  unfold FlPushTail at hm
+  rw [hF12] at hm
+  unfold FlSeedBox FlFocusMem
+  dsimp only [vs2, h2]
+  rw [flRest_set_mark_ws1]
+  exact by framecalc using hm
 
 public theorem fl_seed_bin_wp {Γ Q X}
     {F : BitVec 64 → FullHdr → Mem 64 → Prop}
@@ -230,10 +267,14 @@ public theorem fl_seed_bin_wp {Γ Q X}
         (Nat.lt_of_lt_of_le (Nat.div_lt_of_lt_mul (hw0.trail_lits_lt j hj)) hcv_le)
     have hct_eq0 : h0.confl_lit0 = h.confl_lit0 := by rw [hh0]; rfl
     have hct_eq1 : h0.confl_lit1 = h.confl_lit1 := by rw [hh0]; rfl
-    dsimp only [flSeedBinExpr, FlFocusMem] at hm0 ⊢
+    have hm0_b : FlSeedBox hp h h0 ext vs F R m := hm0
+    clear hm0
+    have hm0_p := flSeedBox_to_push hm0_b
+    dsimp only [flSeedBinExpr]
     sym =>
       fsteps_nogrp
       ftactic =>
+        clear hm0_p
         refine wp_join_group (ts := [i64, .bool])
           (fun (un, dn, ()) m1 => FlSeedPost F_cur cut hp h ext vs F R un dn m1)
           (fun _ (un, dn, ()) m1 hst => by
@@ -244,8 +285,8 @@ public theorem fl_seed_bin_wp {Γ Q X}
           (fun _ _ => by
             sym =>
               fsteps_nogrp
-              · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0⟩
-              · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0⟩
+              · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0_b⟩
+              · ftactic => exact ⟨h0, vs, Nat.zero_le _, hok0, fun h => by simp at h, hm0_b⟩
               · ftactic =>
                   have : h.cur_vars.toNat ≤ (h0.confl_lit0.setWidth 32 >>> 1).toNat % 2 ^ 64 := by
                     assumption
@@ -263,8 +304,9 @@ public theorem fl_seed_bin_wp {Γ Q X}
                       u1.toNat = (flIdxs vsa.mark vs.trail h.trail_end.toNat).length ∧
                       ((cnfOfClauses F_cur).EntailsClause (cnfClause [c0.toNat ^^^ 1]) ∨
                         c0.toNat ∈ flLits vsa.mark vs.trail h.trail_end.toNat) ∧
-                      (FlFocusMem hp h ha ext vsa ⋆ F hp ha ⋆ R) m1)
+                      FlSeedBox hp h ha ext vsa F R m1)
                     (fun _ (u1, ()) m1 ⟨ha, vsa, hu1_le, hoka, hu1_eq, hc0_in, hm1⟩ => by
+                      clear hm0_b
                       rw [Blocks.get_here]
                       refine wp_join_group (ts := [i64])
                         (fun (u2, ()) m2 => ∃ hb vsb, u2.toNat ≤ h.cur_vars.toNat ∧
@@ -274,8 +316,9 @@ public theorem fl_seed_bin_wp {Γ Q X}
                             c0.toNat ∈ flLits vsb.mark vs.trail h.trail_end.toNat) ∧
                           ((cnfOfClauses F_cur).EntailsClause (cnfClause [c1.toNat ^^^ 1]) ∨
                             c1.toNat ∈ flLits vsb.mark vs.trail h.trail_end.toNat) ∧
-                          (FlFocusMem hp h hb ext vsb ⋆ F hp hb ⋆ R) m2)
+                          FlSeedBox hp h hb ext vsb F R m2)
                         (fun _ (u2, ()) m2 ⟨hb, vsb, hu2_le, hokb, hu2_eq, hc0_b, hc1_b, hm2⟩ => by
+                          clear hm1
                           rw [Blocks.get_here]
                           have hent_sb : (cnfOfClauses F_cur).EntailsClause
                               (cnfClause (flLits vsb.mark vs.trail h.trail_end.toNat)) := by
@@ -306,10 +349,11 @@ public theorem fl_seed_bin_wp {Γ Q X}
                             rw [hct_eq1]; exact fl_bv32_lshr1 c1
                           have hv1_addr :=
                             fl_bv32_zext64_mul4 (h0.confl_lit1.setWidth 32 >>> (1 : BitVec 32))
-                          dsimp only [FlFocusMem] at hm1
+                          have hm1_p := flSeedBox_to_push hm1
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
+                                clear hm1
                                 rename_i pk_m hpm _ _
                                 have hlvl_pos : 0 < (vs.level[c1.toNat / 2]?.getD 0#32).toNat := by
                                   have h1 : 0 < (vsa.level[(h0.confl_lit1.setWidth 32 >>>
@@ -410,9 +454,11 @@ public theorem fl_seed_bin_wp {Γ Q X}
                         rw [hct_eq0]; exact fl_bv32_lshr1 c0
                       have hv0_addr :=
                         fl_bv32_zext64_mul4 (h0.confl_lit0.setWidth 32 >>> (1 : BitVec 32))
+                      have hm0_p2 := flSeedBox_to_push hm0_b
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
+                            clear hm0_b
                             rename_i pk_m hpm _ _
                             have hlvl_pos : 0 < (vs.level[c0.toNat / 2]?.getD 0#32).toNat := by
                               have h1 : 0 < (vs.level[(h0.confl_lit0.setWidth 32 >>>
@@ -476,10 +522,11 @@ public theorem fl_seed_bin_wp {Γ Q X}
                               (by simpa only [hc0_to] using hf0)
                               (fun hp => by omega)
                             exact ⟨h0, vs, Nat.zero_le _, hok0, by rw [hfl0_nil]; rfl, hc0_in,
-                              hm0⟩))
+                              hm0_b⟩))
   · exact absurd (hct1.symm.trans hne) (by decide)
 
-@[expose] public def flSeedLargeExpr (hp pMark pLevel pArena pWs1 cv : BitVec 64) (nf : BitVec 32)
+@[expose] public noncomputable def flSeedLargeExpr (hp pMark pLevel pArena pWs1 cv : BitVec 64)
+    (nf : BitVec 32)
     (Jseed : Cont [i64, .bool]) : Expr Val Cont [i64] :=
   let op64 (co : OpCode [i64, i64] [i64]) (a b : Arg Val i64) := Op.mk co (a, b, ())
   .let_ (op64 (.add i64) (.var hp) (.imm 176)) fun p1 =>
@@ -626,7 +673,10 @@ public theorem fl_seed_large_wp {Γ Q X}
       rw [Nat.mod_eq_of_lt (by omega : h.confl_ref.toNat < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega : h.confl_ref.toNat + 2 < 2 ^ 64),
         idx_mul4_div4 (by omega), hcr2_to]
-    dsimp only [flSeedLargeExpr, FlFocusMem] at hm0 ⊢
+    have hm0_b : FlSeedBox hp h h0 ext vs F R m := hm0
+    clear hm0
+    have hm0_p := flSeedBox_to_push hm0_b
+    dsimp only [flSeedLargeExpr]
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -642,6 +692,7 @@ public theorem fl_seed_large_wp {Γ Q X}
             Nat.mod_eq_of_lt (by have := csz.isLt; omega)] at h1
           omega
       · ftactic =>
+          clear hm0_p
           refine wp_join_group (ts := [i64, .bool, i32])
             (fun (un, dn, _, ()) m1 => FlSeedPost F_cur cut hp h ext vs F R un dn m1)
             (fun _ (un, dn, _, ()) m1 hst => by
@@ -657,7 +708,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                   (∀ q ∈ (arenaClauseLits vs.arena h.confl_ref.toNat).take i.toNat,
                     (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                     q ∈ flLits vsi.mark vs.trail h.trail_end.toNat) ∧
-                  (FlFocusMem hp h hi ext vsi ⋆ F hp hi ⋆ R) m1)
+                  FlSeedBox hp h hi ext vsi F R m1)
                 (fun (_, i, ()) _ => csz.toNat - i.toNat)
                 (by
                   intro _ _
@@ -665,9 +716,10 @@ public theorem fl_seed_large_wp {Γ Q X}
                     fsteps_nogrp
                     ftactic =>
                       exact ⟨h0, vs, Nat.zero_le _, hok0, by rw [hfl0_nil]; rfl,
-                        fun _ hq => by simp at hq, hm0⟩)
+                        fun _ hq => by simp at hq, hm0_b⟩)
                 (by
                   rintro _ ⟨ui, i, ⟨⟩⟩ m1 ⟨hi, vsi, hi_le, hoki, hui_eq, hcovi, hm1⟩ _
+                  clear hm0_b
                   rw [Blocks.get_here]
                   have har_i : vsi.arena = vs.arena := by rw [hoki.vals]
                   have hmv_i : hi.max_vars = h.max_vars := by rw [hoki.hdr]; rfl
@@ -678,10 +730,11 @@ public theorem fl_seed_large_wp {Γ Q X}
                     hmv_i ▸ hoki.len.work_stk1_len
                   have hui_bd : ui.toNat ≤ h.cur_vars.toNat :=
                     Nat.le_trans (hui_eq ▸ flIdxs_length_le _ _ _) hte_le
-                  dsimp only [FlFocusMem] at hm1
+                  have hm1_aml := flSeedBox_to_aml hm1
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
+                        clear hm1_aml
                         exact ⟨hi, vsi, hui_bd, hoki, fun h => by simp at h, hm1⟩
                     · ftactic =>
                         have hi_lt : i.toNat < csz.toNat := by
@@ -767,8 +820,9 @@ public theorem fl_seed_large_wp {Γ Q X}
                             (∀ q ∈ (arenaClauseLits vs.arena h.confl_ref.toNat).take (i.toNat + 1),
                               (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                               q ∈ flLits vsi'.mark vs.trail h.trail_end.toNat) ∧
-                            (FlFocusMem hp h hi' ext vsi' ⋆ F hp hi' ⋆ R) m2)
+                            FlSeedBox hp h hi' ext vsi' F R m2)
                           (fun _ (ui', ()) m2 ⟨hi', vsi', hok', hui', hcov', hm2⟩ => by
+                            clear hm1 hm1_aml
                             rw [Blocks.get_here]
                             sym =>
                               fsteps_nogrp
@@ -777,9 +831,12 @@ public theorem fl_seed_large_wp {Γ Q X}
                                 exact ⟨hi', vsi', by omega, hok', hui',
                                   by simpa only [hi1_to] using hcov', hm2⟩)
                           (fun _ _ => by
+                            clear hm1_aml
+                            have hm1_p := flSeedBox_to_push hm1
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
+                                  clear hm1
                                   rename_i pk_m hpm _ _
                                   have hlvl_pos :
                                       0 < (vs.level[lit.toNat / 2]?.getD 0#32).toNat := by
@@ -824,7 +881,7 @@ public theorem fl_seed_large_wp {Γ Q X}
                                           (i.toNat + 1),
                                         (cnfOfClauses F_cur).EntailsClause (cnfClause [q ^^^ 1]) ∨
                                         q ∈ flLits vsi'.mark vs.trail h.trail_end.toNat) ∧
-                                      (FlFocusMem hp h hi' ext vsi' ⋆ F hp hi' ⋆ R) m2)
+                                      FlSeedBox hp h hi' ext vsi' F R m2)
                                     (fun _ ⟨⟩ m2 ⟨hi', vsi', hok', hui', hcov', hm2⟩ => by
                                       rw [Blocks.get_here]
                                       sym =>

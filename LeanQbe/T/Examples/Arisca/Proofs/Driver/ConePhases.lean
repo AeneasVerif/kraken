@@ -38,26 +38,11 @@ open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
 public theorem cone_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
     {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
     (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
     wp Γ Q X (.call f args k) m :=
   ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ he => he⟩
-
-public theorem cone_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = true) (ht : wp Γ Q X t m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
-
-public theorem cone_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = false) (hf : wp Γ Q X f m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
 
 private theorem cone_unpack_cur {A B C D E F G H I : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ I) m) :
@@ -601,13 +586,13 @@ private theorem cone_apply_step {Γ : LeanQbe.T.Env}
     · exact Or.inr ⟨h3.trans h1, h4.trans h2⟩
     · exact Or.inl ⟨h3.trans h2, h4.trans h1⟩
   cases hok_v : okA
-  · apply cone_wp_jnz_false rfl
+  · apply ar_wp_jnz_false rfl
     have hrsA : sA.rs_n = s.rs_n ∧ sA.rs_ptop = s.rs_ptop := by rw [hsA_s]; exact ⟨rfl, rfl⟩
     exact hQ false sA ruleOff ruleN rsM rsL rsH rsPool aA mA
       hpcA htcA (by rw [hrsA.1]; exact hrsn_le) (by rw [hrsA.2]; exact hrspt_le)
       (fun _ => hposA') (by dsimp only [ConeSame]; rw [hrsA.1, hrsA.2]; exact hsA_s)
       rfl rfl rfl rfl rfl rfl hlenA hixA_s (fun h => by cases h) hmA_repack
-  · apply cone_wp_jnz_true rfl
+  · apply ar_wp_jnz_true rfl
     obtain ⟨hSlA, hSortedA, hSigA, hTotA, hSyA, hPolyA⟩ := hokA hok_v
     exact hkTrue sA aA mA hpcA htcA htnA' hptA' hposA' hsA_s hlenA hixA_s
       hSlA hSortedA hSigA hTotA (fun hSb => hSyA s.n_nets.toNat (hSyL hSb) (hSyR hSb))
@@ -1108,7 +1093,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
             fun okV v sV mV hifV hmV => ?_⟩
           cases hokV : okV
           · rw [hokV] at hifV
-            apply cone_wp_jnz_false rfl
+            apply ar_wp_jnz_false rfl
             have hsV_eq : sV = sL := by
               by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
               · cases hifV.1
@@ -1128,7 +1113,7 @@ public theorem ar_do_cone_loop_wp {Γ : LeanQbe.T.Env}
                   exact hixL)
               (fun h => by cases h) hmV'
           · rw [hokV] at hifV
-            apply cone_wp_jnz_true rfl
+            apply ar_wp_jnz_true rfl
             have hpos_ltV : sL.pos.toNat < sL.nw.toNat := by
               by_cases hlt : sL.pos.toNat < sL.nw.toNat <;> simp only [hlt, ↓reduceIte] at hifV
               · exact hlt

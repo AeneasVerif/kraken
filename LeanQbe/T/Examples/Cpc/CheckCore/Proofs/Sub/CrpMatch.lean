@@ -11,20 +11,9 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -38,6 +27,7 @@ byte-slice, scratch-stack, and DAG operator-typing helpers re-exported via `Sub.
 -/
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -52,13 +42,13 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia LeanQbe.T.Examples.Cpc.Che
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 1. Shared `CRP1` Word-Slice, Scratch-Stack, & DAG Operator Typing Helpers -/
 
 namespace CrpMatch
 
-public theorem crp_pushInt_word_props {arg : BitVec 64} (harg : arg.toNat < 2 ^ 56) :
+private theorem crp_pushInt_word_props {arg : BitVec 64} (harg : arg.toNat < 2 ^ 56) :
     ((arg <<< 8) ||| 1#64).toNat = arg.toNat * 256 + 1 ∧
     Nat.land ((arg <<< 8) ||| 1#64).toNat 255 = 1 ∧
     Nat.shiftRight ((arg <<< 8) ||| 1#64).toNat 8 = arg.toNat := by
@@ -131,20 +121,16 @@ public theorem cpcWork_state_sep {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
     {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
-    ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m := by
-  unfold CpcWork.At Ws.Schema.At Ws.At cpcWorkSchema at hm
-  dsimp only [SetLens.toStateLens, Ws.Schema.toSetLens, Ws.Store.get, List.map, Ws.sepL] at hm
-  rw [sep_emp] at hm; exact ⟨_, by framecalc using hm⟩
+    ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m :=
+  cpcWork_focus_state hm
 
 public theorem cpcWork_fact_sep {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
     {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
     ∃ R : Mem 64 → Prop,
-      (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ R) m := by
-  unfold CpcWork.At Ws.Schema.At Ws.At cpcWorkSchema at hm
-  dsimp only [SetLens.toStateLens, Ws.Schema.toSetLens, Ws.Store.get, List.map, Ws.sepL] at hm
-  rw [sep_emp] at hm; exact ⟨_, by framecalc using hm⟩
+      (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ R) m :=
+  cpcWork_focus_fact hm
 
 public theorem wp_load_u32_arr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (base : BitVec 64) (i : Nat) {xs : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -156,98 +142,17 @@ public theorem wp_load_u32_arr {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
     (ha ▸ loadVal_array (t := i32) (by decide) hi hm) hk
 
 public theorem bv64_sub1_toNat {x : Val i64} (hx : 0 < x.toNat) :
-    (x - (1 : Val i64)).toNat = x.toNat - 1 := by
-  change (x - 1#64).toNat = x.toNat - 1
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
-    (by rw [show (1#64 : BitVec 64).toNat = 1 from rfl]; exact hx))]; rfl
+    (x - (1 : Val i64)).toNat = x.toNat - 1 :=
+  cpc_bv64_sub1_toNat hx
 
 public theorem wp_jnz_err {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {cond : Arg Val .bool} {rv : Arg Val i64} {eF : Expr Val Cont [i64]} (herr : Q (rv.val, ()) m)
     (hf : cond.val = false → wp Γ Q X eF m) : wp Γ Q X (.jnz cond (.ret (rv, ())) eF) m :=
-  wp_jnz_split' (fun _ => by rw [wp_ret]; exact herr) hf
+  cpc_wp_jnz_err herr hf
 
 end CrpMatch
 
 open CrpMatch
-
-private theorem auxRd32_toBytes4 (w : BitVec 32) :
-    auxRd32 (Int.toBytes 4 w.toInt) 0 = BitVec.setWidth 64 w := by
-  apply BitVec.eq_of_toNat_eq
-  rw [show (0 : Nat) = 4 * 0 from rfl, auxRd32_eq_u32AtBytes, BitVec.toNat_setWidth,
-    ← toNat_ofInt32_ofBytes_take4_zero_eq, List.take_of_length_le (by simp [Int.toBytes_length]),
-    ofBytes_toBytes, show 8 * 4 = 32 from rfl]
-  have hw := w.isLt
-  have htake : w.toInt.take 32 = (w.toNat : Int) := by
-    simp only [Int.take, BitVec.toInt_eq_msb_cond]; cases w.msb
-    · simp only [Bool.false_eq_true, ↓reduceIte]; exact Int.emod_eq_of_lt (by omega) (by omega)
-    · simp only [↓reduceIte]
-      change ((w.toNat : Int) - 4294967296) % 4294967296 = _
-      rw [Int.sub_emod_right]; exact Int.emod_eq_of_lt (by omega) (by omega)
-  rw [htake, BitVec.ofInt_natCast, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw,
-    Nat.mod_eq_of_lt (Nat.lt_trans hw (by decide))]
-
-private theorem auxRd64_toBytes8 (w : BitVec 64) : auxRd64 (Int.toBytes 8 w.toInt) 0 = w := by
-  have h8 : Int.toBytes 8 w.toInt =
-      Int.toBytes 4 w.toInt ++ Int.toBytes 4 (w.toInt / 4294967296) := by
-    dsimp only [Int.toBytes, List.cons_append, List.nil_append]
-    rw [show w.toInt / 256 / 256 / 256 / 256 = w.toInt / 4294967296 by omega]
-  have hw := w.isLt
-  have hlo : (Int.toBytes 8 w.toInt).take 4 = Int.toBytes 4 (BitVec.setWidth 32 w).toInt := by
-    rw [h8, List.take_left' (Int.toBytes_length 4 w.toInt), ← Int.toBytes_emod 4,
-      ← Int.toBytes_emod 4 ((BitVec.setWidth 32 w).toInt)]; congr 1
-    simp only [Int.take, BitVec.toInt_eq_msb_cond, BitVec.toNat_setWidth]
-    cases (BitVec.setWidth 32 w).msb <;> cases w.msb <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte];
-       rw [show (2 : Int) ^ (8 * 4) = 4294967296 from rfl];
-       (try rw [show (↑(2 ^ 64 : Nat) : Int) = 18446744073709551616 from rfl]);
-       (try rw [show (↑(2 ^ 32 : Nat) : Int) = 4294967296 from rfl]); omega)
-  have hhi : ((Int.toBytes 8 w.toInt).drop 4).take 4 =
-      Int.toBytes 4 (BitVec.setWidth 32 (w >>> 32)).toInt := by
-    rw [show (Int.toBytes 8 w.toInt).drop 4 = Int.toBytes 4 (w.toInt / 4294967296) by
-          rw [h8, List.drop_left' (Int.toBytes_length 4 w.toInt)],
-      List.take_of_length_le (by simp [Int.toBytes_length]), ← Int.toBytes_emod 4,
-      ← Int.toBytes_emod 4 ((BitVec.setWidth 32 (w >>> 32)).toInt)]; congr 1
-    have hsw : (BitVec.setWidth 32 (w >>> 32)).toNat = w.toNat / 4294967296 := by
-      rw [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
-        Nat.mod_eq_of_lt (by omega)]
-    simp only [Int.take, BitVec.toInt_eq_msb_cond, hsw]
-    cases (BitVec.setWidth 32 (w >>> 32)).msb <;> cases w.msb <;>
-      (simp only [Bool.false_eq_true, ↓reduceIte];
-       rw [show (2 : Int) ^ (8 * 4) = 4294967296 from rfl];
-       (try rw [show (↑(2 ^ 64 : Nat) : Int) = 18446744073709551616 from rfl]);
-       (try rw [show (↑(2 ^ 32 : Nat) : Int) = 4294967296 from rfl]); omega)
-  unfold auxRd64
-  rw [← auxRd32_take (bs := Int.toBytes 8 w.toInt) (off := 0) (n := 4) (by decide), hlo,
-    auxRd32_toBytes4, show 0 + 4 = 4 + 0 from rfl, ← auxRd32_drop,
-    ← auxRd32_take (bs := (Int.toBytes 8 w.toInt).drop 4) (off := 0) (n := 4) (by decide),
-    hhi, auxRd32_toBytes4]
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, hi,
-    decide_true, Bool.true_and]
-  by_cases h32 : i < 32
-  · simp [h32]
-  · simp [h32, show i - 32 < 32 by omega, show i - 32 < 64 by omega,
-      show 32 + (i - 32) = i by omega]
-private theorem auxRd64_bytesOf_i64_at : ∀ (ws : List (BitVec 64)) (i : Nat) (hi : i < ws.length),
-      auxRd64 (bytesOf (t := i64) ws) (8 * i) = ws[i]'hi
-  | [], _, hi => absurd hi (Nat.not_lt_zero _)
-  | w :: rest, 0, _ => by
-    change auxRd64 (Int.toBytes 8 w.toInt ++ bytesOf (t := i64) rest) 0 = w
-    have htk : ((Int.toBytes 8 w.toInt ++ bytesOf (t := i64) rest).take 8) =
-        Int.toBytes 8 w.toInt := List.take_left' (Int.toBytes_length 8 w.toInt)
-    rw [← auxRd64_take (n := 8) (by omega), htk]; exact auxRd64_toBytes8 w
-  | w :: rest, i + 1, hi => by
-    change auxRd64 (Int.toBytes 8 w.toInt ++ bytesOf (t := i64) rest) (8 * (i + 1)) = _
-    rw [show 8 * (i + 1) = 8 + 8 * i by omega, ← auxRd64_drop,
-      List.drop_left' (Int.toBytes_length 8 w.toInt)]
-    exact auxRd64_bytesOf_i64_at rest i (Nat.lt_of_succ_lt_succ hi)
-
-private theorem auxRd64_slice_i64 {cert : List UInt8} {off : Nat} {ws : List (BitVec 64)}
-    (_hbnd : off + 8 * ws.length ≤ cert.length)
-    (hbs : bytesOf (t := i64) ws = (cert.drop off).take (8 * ws.length))
-    {i : Nat} (hi : i < ws.length) : auxRd64 cert (off + 8 * i) = ws[i]'hi := by
-  rw [← auxRd64_drop, ← auxRd64_take (n := 8 * ws.length) (by omega), ← hbs]
-  exact auxRd64_bytesOf_i64_at ws i hi
 
 private theorem validateNodeTableMode?_item_loc (mode : WfMode)
     (pool : Array UInt32) (lits : Array UInt64)

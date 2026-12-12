@@ -48,16 +48,6 @@ private theorem lmapAt_size {g : Aiger19} (hwf : g.base.Wf) (k : Nat) :
   | 0 => by simp [Bmc.lmapAt, Bmc.lmap0, Bmc.lmap0Of, hwf.latchReset_sz]
   | t + 1 => by simp [Bmc.lmapAt, Bmc.lmapNext, hwf.latchNext_sz]
 
-private theorem bmcPairsFlat_append (xs ys : List (UInt32 × UInt32)) :
-    bmcPairsFlat (xs ++ ys) = bmcPairsFlat xs ++ bmcPairsFlat ys := by
-  simp [bmcPairsFlat, List.flatMap_append]
-
-private theorem bmcPairsFlat_length (xs : List (UInt32 × UInt32)) :
-    (bmcPairsFlat xs).length = 2 * xs.length := by
-  induction xs with
-  | nil => rfl
-  | cons x xs ih => simp [bmcPairsFlat] at ih ⊢; omega
-
 private theorem list_eq_two {α : Type _} : ∀ {xs : List α}, xs.length = 2 →
     ∃ x0 x1, xs = [x0, x1]
   | [x0, x1], _ => ⟨x0, x1, rfl⟩
@@ -103,6 +93,107 @@ private theorem bmc_frame_arith_bounds {I L A C M k t npi blk : Nat}
     rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right _ (by omega)
   have hBlkLe : blk ≤ (k + 1) * blk := Nat.le_mul_of_pos_left _ (by omega)
   omega
+
+private theorem bmc_frame_post {Q : Tup Val [i32] → Mem 64 → Prop}
+    {cx bx : BitVec 64} {s : WcCtxState} {b : BmcCtxState} {gm : Aiger19} {i k : Nat}
+    {t g : BitVec 32} {lnPtr lmPtr : BitVec 64} {dst0 : List (BitVec 32)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hA : gm.base.A = s.A.toNat) (hC : gm.cons.size = s.C.toNat)
+    (hI : gm.base.I = s.I.toNat) (hL : gm.base.L = s.L.toNat)
+    (hNpi' : b.n_pi.toNat = (k + 1) * gm.base.I + gm.base.L)
+    (hBlk' : b.blk.toNat = gm.base.A + gm.cons.size + 1)
+    (hProp : b.prop.toNat = i) (hAndsSz : gm.base.ands.size = s.A.toNat)
+    (hBlk : Bmc.blk gm = b.blk.toNat)
+    (hTB : t.toNat * b.blk.toNat + b.blk.toNat + b.n_pi.toNat + 1 < 2 ^ 26)
+    (hTBN : (t * b.blk).toNat = t.toNat * b.blk.toNat)
+    (hBaseN : (b.n_pi + 1 + t * b.blk).toNat = b.n_pi.toNat + 1 + t.toNat * b.blk.toNat)
+    (hPibN : (1 + t * s.I).toNat = 1 + t.toNat * s.I.toNat)
+    (hTakeLen : (List.take (2 * s.A.toNat) dst0).length = 2 * s.A.toNat)
+    (hGA : bmcGuardAddr s b (b.n_pi + 1 + t * b.blk).toNat =
+      b.gate0 + 8 * BitVec.setWidth 64 (t * b.blk) +
+        BitVec.ofNat 64 (4 * (dst0.take (2 * s.A.toNat)).length))
+    (hDp : b.gate0 + BitVec.ofNat 64 (8 * (t.toNat * (gm.base.A + gm.cons.size + 1))) =
+      b.gate0 + 8 * BitVec.setWidth 64 (t * b.blk))
+    (hg : g = (Bmc.guardIn gm k t.toNat).toBitVec)
+    (hm : (wcCtxMem cx s ⋆ Eq ((toBmcCtx b).At bx) ⋆
+      array (t := i32) s.lnxt (wcU32List gm.base.latchNext) ⋆
+      bytesMem s.lrst (wcRstBytes gm.base.latchReset) ⋆
+      array (t := i32) s.bad (wcU32List gm.badLits) ⋆
+      array (t := i32) s.cons (wcU32List gm.cons) ⋆
+      array (t := i32) s.ands (wcAndsFlat gm.base.ands) ⋆
+      array (t := i32) lmPtr (wcU32List (Bmc.lmapAt gm k t.toNat)) ⋆
+      array (t := i32) lnPtr (wcU32List (gm.base.latchNext.map
+        (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+          (b.n_pi + 1 + t * b.blk).toNat))) ⋆
+      array (t := i32) (b.gate0 + 8 * BitVec.setWidth 64 (t * b.blk))
+        (bmcPairsFlat (Bmc.andGates (Bmc.remap s.I.toNat s.L.toNat
+          (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+            (b.n_pi + 1 + t * b.blk).toNat) gm.base.ands)) ⋆
+      array (t := i32) (bmcGuardAddr s b (b.n_pi + 1 + t * b.blk).toNat)
+        (bmcPairsFlat (Bmc.guardGates s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩
+          (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat)
+            (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat) gm.cons ++
+          [(Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat,
+            Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat)
+              (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat
+                (gm.badLits.getD b.prop.toNat 0))])) ⋆
+      array (t := i32) (b.out0 + BitVec.ofNat 64 (8 * t.toNat))
+        [2#32 * (b.n_pi + 1#32 + t * b.blk + b.blk - 1#32), 0#32] ⋆ R) m)
+    (hQ : ∀ m', (wcCtxMem cx s ⋆ bmcCtxMem bx b ⋆ bmcModelMem s gm ⋆
+      array (t := i32) lmPtr (wcU32List (Bmc.lmapAt gm k t.toNat)) ⋆
+      array (t := i32) lnPtr (wcU32List (Bmc.lmapAt gm k (t.toNat + 1))) ⋆
+      array (t := i32) (b.gate0 + BitVec.ofNat 64 (8 * (t.toNat * Bmc.blk gm)))
+        (bmcPairsFlat (Bmc.frameGates gm i k t.toNat)) ⋆
+      array (t := i32) (b.out0 + BitVec.ofNat 64 (8 * t.toNat))
+        (bmcPairsFlat [(Bmc.outLit gm k t.toNat, (0 : UInt32))]) ⋆ R) m' →
+      Q ((Bmc.guardIn gm k (t.toNat + 1)).toBitVec, ()) m') :
+    Q ((Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat).toBitVec, ()) m := by
+  have hBase' : (b.n_pi + 1 + t * b.blk).toNat = Bmc.base gm k t.toNat := by
+    rw [hBaseN, hNpi', hBlk']; rfl
+  have hRm : Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+      (b.n_pi + 1 + t * b.blk).toNat = Bmc.remapAt gm k (Bmc.lmapAt gm k t.toNat) t.toNat := by
+    unfold Bmc.remapAt Bmc.pib
+    rw [hPibN, hBase', ← hI, ← hL]
+  have hGE : Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat =
+      Bmc.guardIn gm k (t.toNat + 1) := by
+    subst hg; rw [hBase', ← hA, ← hC]; rfl
+  have hX : bmcPairsFlat (Bmc.frameGates gm i k t.toNat) =
+      bmcPairsFlat (Bmc.andGates (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat)
+        (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat) gm.base.ands) ++
+      bmcPairsFlat (Bmc.guardGates s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩
+        (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+          (b.n_pi + 1 + t * b.blk).toNat) gm.cons ++
+        [(Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat,
+          Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+            (b.n_pi + 1 + t * b.blk).toNat (gm.badLits.getD b.prop.toNat 0))]) := by
+    subst hg
+    rw [hRm, hBase', ← hA, ← hC, hProp, ← wcPairsFlat_append]
+    simp only [Bmc.frameGates, Bmc.frameAnds, Bmc.frameGuards, Bmc.frameBad, Bmc.guardOut,
+      List.append_assoc]
+  have hXlen : (bmcPairsFlat (Bmc.andGates (Bmc.remap s.I.toNat s.L.toNat
+      (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat)
+        gm.base.ands)).length = (List.take (2 * s.A.toNat) dst0).length := by
+    rw [wcPairsFlat_length, hTakeLen]; simp [Bmc.andGates, hAndsSz]
+  have hV : (Bmc.outLit gm k t.toNat).toBitVec =
+      2#32 * (b.n_pi + 1#32 + t * b.blk + b.blk - 1#32) := by
+    rw [Bmc.outLit, show Bmc.base gm k t.toNat = b.n_pi.toNat + 1 + t.toNat * b.blk.toNat from
+      by rw [← hBase', hBaseN], hBlk]
+    exact bv32_outLit_eq hTB hTBN
+  rw [hGE]
+  apply hQ
+  rw [hX, show Bmc.blk gm = gm.base.A + gm.cons.size + 1 from rfl, hDp,
+    ← array_i32_join (p := bmcGuardAddr s b (b.n_pi + 1 + t * b.blk).toNat) (by rw [hGA, hXlen])]
+  have hLn : Bmc.lmapAt gm k (t.toNat + 1) = gm.base.latchNext.map
+      (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
+        (b.n_pi + 1 + t * b.blk).toNat) := by
+    rw [hRm]; rfl
+  have hOutL : bmcPairsFlat [(Bmc.outLit gm k t.toNat, 0)] =
+      [2#32 * (b.n_pi + 1#32 + t * b.blk + b.blk - 1#32), 0#32] := by
+    simp only [bmcPairsFlat, wcPairsFlat, List.flatMap_cons, List.flatMap_nil, List.append_nil, hV]
+    rfl
+  rw [hLn, hOutL, bmcCtxMem_eq_At]
+  simp only [bmcModelMem, wcModelMem]
+  exact wc_sep_of_eq hm (by ac_rfl)
 
 /-- FrameCalc V2 WP soundness for `bmc_frame`. -/
 public theorem bmc_frame_wp (Γ : Env)
@@ -188,7 +279,7 @@ public theorem bmc_frame_wp (Γ : Env)
     exact (fun n x a : Nat => by omega) b.n_pi.toNat (t.toNat * b.blk.toNat) s.A.toNat
   rw [show Bmc.blk gm = gm.base.A + gm.cons.size + 1 from rfl] at hm
   rw [hDp, ← List.take_append_drop (2 * s.A.toNat) dst0, ← array_i32_join hGA] at hm
-  simp only [bmcModelMem] at hm
+  simp only [bmcModelMem, wcModelMem] at hm
   simp only [wcCtxMem_eq_At, bmcCtxMem_eq_At] at hm
   have hPB : b.prop.toNat < gm.badLits.size := by rw [hProp]; exact hiB
   have hB1 : b.n_pi.toNat + 1 ≤ (b.n_pi + 1 + t * b.blk).toNat := by
@@ -217,53 +308,9 @@ public theorem bmc_frame_wp (Γ : Env)
       subst ho2 ho1
       obtain ⟨x0, x1, rfl⟩ := list_eq_two hOut0
       simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at hm
-      have hBase' : (b.n_pi + 1 + t * b.blk).toNat = Bmc.base gm k t.toNat := by
-        rw [hBaseN, hNpi', hBlk']; rfl
-      have hRm : Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
-          (b.n_pi + 1 + t * b.blk).toNat = Bmc.remapAt gm k (Bmc.lmapAt gm k t.toNat) t.toNat := by
-        unfold Bmc.remapAt Bmc.pib
-        rw [hPibN, hBase', ← hI, ← hL]
-      have hGE : Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat =
-          Bmc.guardIn gm k (t.toNat + 1) := by
-        subst hg
-        rw [hBase', ← hA, ← hC]; rfl
-      have hX : bmcPairsFlat (Bmc.frameGates gm i k t.toNat) =
-          bmcPairsFlat (Bmc.andGates (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat)
-            (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat) gm.base.ands) ++
-          bmcPairsFlat (Bmc.guardGates s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩
-            (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
-              (b.n_pi + 1 + t * b.blk).toNat) gm.cons ++
-            [(Bmc.guardEnd s.A.toNat (b.n_pi + 1 + t * b.blk).toNat ⟨g⟩ s.C.toNat,
-              Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
-                (b.n_pi + 1 + t * b.blk).toNat (gm.badLits.getD b.prop.toNat 0))]) := by
-        subst hg
-        rw [hRm, hBase', ← hA, ← hC, hProp, ← bmcPairsFlat_append]
-        simp only [Bmc.frameGates, Bmc.frameAnds, Bmc.frameGuards, Bmc.frameBad, Bmc.guardOut,
-          List.append_assoc]
-      have hXlen : (bmcPairsFlat (Bmc.andGates (Bmc.remap s.I.toNat s.L.toNat
-          (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat (b.n_pi + 1 + t * b.blk).toNat)
-            gm.base.ands)).length = (List.take (2 * s.A.toNat) dst0).length := by
-        rw [bmcPairsFlat_length, hTakeLen]; simp [Bmc.andGates, hAndsSz]
-      have hV : (Bmc.outLit gm k t.toNat).toBitVec =
-          2#32 * (b.n_pi + 1#32 + t * b.blk + b.blk - 1#32) := by
-        rw [Bmc.outLit, show Bmc.base gm k t.toNat = b.n_pi.toNat + 1 + t.toNat * b.blk.toNat from
-          by rw [← hBase', hBaseN], ← hBlk]
-        exact bv32_outLit_eq hTB hTBN
-      rw [hGE]
-      apply hQ
-      rw [hX, show Bmc.blk gm = gm.base.A + gm.cons.size + 1 from rfl, hDp,
-        ← array_i32_join (p := bmcGuardAddr s b (b.n_pi + 1 + t * b.blk).toNat)
-        (by rw [hGA, hXlen])]
-      have hLn : Bmc.lmapAt gm k (t.toNat + 1) = gm.base.latchNext.map
-          (Bmc.remap s.I.toNat s.L.toNat (Bmc.lmapAt gm k t.toNat) (1 + t * s.I).toNat
-            (b.n_pi + 1 + t * b.blk).toNat) := by
-        rw [hRm]; rfl
-      have hOutL : bmcPairsFlat [(Bmc.outLit gm k t.toNat, 0)] =
-          [2#32 * (b.n_pi + 1#32 + t * b.blk + b.blk - 1#32), 0#32] := by
-        simp only [bmcPairsFlat, List.flatMap_cons, List.flatMap_nil, List.append_nil, hV]
-        rfl
-      rw [hLn, hOutL, bmcCtxMem_eq_At]
-      simp only [bmcModelMem]
-      framecalc using hm
+      exact bmc_frame_post (cx := cx) (bx := bx) (lnPtr := lnPtr) (lmPtr := lmPtr) (R := R)
+        hA hC hI hL hNpi' hBlk' hProp hAndsSz hBlk'.symm hTB hTBN hBaseN hPibN hTakeLen hGA hDp
+        hg (by simp only [Array.getD, hPB, ↓reduceDIte] at hm ⊢; exact wc_sep_of_eq hm (by ac_rfl))
+        hQ
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

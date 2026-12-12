@@ -66,6 +66,13 @@ private theorem store_preserves_csrs {s : MachineData 32} {addr : BitVec 32} {mw
     | some i => rw [hld] at h; exact hret _ rfl h
     | none => rw [hld] at h; exact False.elim h
 
+private theorem ite_all_csrs {c : Bool} {a b : Effects 32} {P Q : MachineState 32 → Prop}
+    (ha : a.All P → a.All Q) (hb : b.All P → b.All Q)
+    (h : (if c then a else b).All P) : (if c then a else b).All Q := by
+  cases c with
+  | true => exact ha h
+  | false => exact hb h
+
 private theorem op_rv32im_preserves_csrs [Kraken.Labels] (op : Operation)
     (p : Std.Rco Int64) (s : MachineData 32)
     (next : MachineData 32 → Effects 32) (jmp : Int64 → MachineData 32 → Effects 32)
@@ -81,17 +88,11 @@ private theorem op_rv32im_preserves_csrs [Kraken.Labels] (op : Operation)
   | SB _ _ | SH _ _ | SW _ _ =>
     exact store_preserves_csrs hnext h
   | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _ =>
-    unfold Operation.interp at h ⊢; dsimp only at h ⊢
-    split at h
-    · rename_i hcond; simp only [hcond, ite_true]; exact hjmp _ s rfl h
-    · rename_i hcond; simp only [hcond]; exact hnext s rfl h
+    exact ite_all_csrs (hjmp _ s rfl) (hnext s rfl) h
   | JAL _ _ =>
     exact hjmp _ _ rfl h
   | JALR _ _ _ =>
-    dsimp only [Operation.interp, Config.rv32im, MachineData.setReg] at h ⊢
-    split at h
-    · exact False.elim h
-    · rename_i hal; simp only [hal]; exact hjmp _ _ rfl h
+    exact ite_all_csrs False.elim (hjmp _ _ rfl) h
   | SLLI _ _ shamt | SRLI _ _ shamt | SRAI _ _ shamt =>
     unfold Operation.interp at h ⊢; dsimp only at h ⊢
     cases hsh : decide (shamt < Config.rv32im.bits) with
@@ -643,6 +644,21 @@ private theorem emitOp_select_wp (t : Ty) (c : Arg K .bool) (a b : Arg K t)
         · simpa using hvb
         · simpa using hva
 
+omit [Host] in
+private theorem ite_none_eq_some {α : Type} {c : Bool} {x : Option α} {y : α}
+    (h : (if c then x else none) = some y) : c = true ∧ x = some y := by
+  cases c with
+  | true => exact ⟨rfl, h⟩
+  | false => cases h
+
+omit [Host] in
+private theorem ite2_none_eq_some {α : Type} {c1 c2 : Bool} {x y : Option α} {z : α}
+    (h : (if c1 then x else if c2 then y else none) = some z) :
+    (c1 = true ∧ x = some z) ∨ (c1 = false ∧ c2 = true ∧ y = some z) := by
+  cases c1 with
+  | true => exact Or.inl ⟨rfl, h⟩
+  | false => exact Or.inr ⟨rfl, ite_none_eq_some h⟩
+
 /-- Soundness of `emitOp` for every whitelisted `OpCode` in `rv32SupportedOp`:
 
 if `emitOp code args dstSlots slotOf = some prog`, then `code.wp` implies `Program.wp .rv32im prog`,
@@ -685,57 +701,45 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_add rfl)
-                (add_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_add rfl)
+              (add_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
         | bool | float _ | pair _ _ => cases hemit
       | sub t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_sub rfl)
-                (sub_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_sub rfl)
+              (sub_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
         | bool | float _ | pair _ _ => cases hemit
       | mul t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_mul rfl)
-                (mul_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_arith_wp hn (fun _ => wp_mul rfl)
+              (mul_subword (le32_of_w8_16_32 hn) va vb) hscr ha hb) hwp
         | bool | float _ | pair _ _ => cases hemit
       | neg t =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              have ht0 := (rv32ValHolds_bits_iff hn).mp ha
-              apply Program.wp_append; apply wp_sub
-              apply emitMaskWidth_wp .t0 (by decide) hn
-              simp only [RegFile.get_x0, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
-                RegFile.set_set_same, ht0, neg_subword (le32_of_w8_16_32 hn)]
-              exact ⟨trivial, scratchOnly_set_t0 hscr _, (rv32ValHolds_bits_iff hn).mpr rfl⟩) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ht0 := (rv32ValHolds_bits_iff hn).mp ha
+            apply Program.wp_append; apply wp_sub
+            apply emitMaskWidth_wp .t0 (by decide) hn
+            simp only [RegFile.get_x0, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
+              RegFile.set_set_same, ht0, neg_subword (le32_of_w8_16_32 hn)]
+            exact ⟨trivial, scratchOnly_set_t0 hscr _, (rv32ValHolds_bits_iff hn).mpr rfl⟩) hwp
         | bool | float _ | pair _ _ => cases hemit
       | and t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -745,14 +749,11 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             (fun _ hscr ha hb => body_bit_bool_wp (fun _ => wp_and rfl)
               (by cases va <;> cases vb <;> decide) hscr ha hb) hwp
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_and rfl)
-                (and_zeroExtend va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_and rfl)
+              (and_zeroExtend va vb) hscr ha hb) hwp
         | float _ | pair _ _ => cases hemit
       | or t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -762,14 +763,11 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             (fun _ hscr ha hb => body_bit_bool_wp (fun _ => wp_or rfl)
               (by cases va <;> cases vb <;> decide) hscr ha hb) hwp
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_or rfl)
-                (or_zeroExtend va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_or rfl)
+              (or_zeroExtend va vb) hscr ha hb) hwp
         | float _ | pair _ _ => cases hemit
       | xor t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -779,14 +777,11 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             (fun _ hscr ha hb => body_bit_bool_wp (fun _ => wp_xor rfl)
               (by cases va <;> cases vb <;> decide) hscr ha hb) hwp
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_xor rfl)
-                (xor_zeroExtend va vb) hscr ha hb) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_xor rfl)
+              (xor_zeroExtend va vb) hscr ha hb) hwp
         | float _ | pair _ _ => cases hemit
       | not t =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
@@ -799,155 +794,118 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             rw [ha]
             cases va <;> decide) hwp
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              have ht0 := (rv32ValHolds_bits_iff hn).mp ha
-              apply Program.wp_append; apply wp_xori
-              apply emitMaskWidth_wp .t0 (by decide) hn
-              simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
-                RegFile.set_set_same, ht0, not_subword (le32_of_w8_16_32 hn)]
-              exact ⟨trivial, scratchOnly_set_t0 hscr _, (rv32ValHolds_bits_iff hn).mpr rfl⟩) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ht0 := (rv32ValHolds_bits_iff hn).mp ha
+            apply Program.wp_append; apply wp_xori
+            apply emitMaskWidth_wp .t0 (by decide) hn
+            simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
+              RegFile.set_set_same, ht0, not_subword (le32_of_w8_16_32 hn)]
+            exact ⟨trivial, scratchOnly_set_t0 hscr _, (rv32ValHolds_bits_iff hn).mpr rfl⟩) hwp
         | float _ | pair _ _ => cases hemit
       | shl t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+          rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
+          · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
               (fun _ hscr ha hb => body_shl_sub_wp (w8_16_of_beq hw) hscr ha hb) hwp
-          · split at hemit
-            · next h32 =>
-              have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
-              subst hEq
-              exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
-                apply wp_sll
-                refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-                simp only [Rv32ValHolds,
-                  RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-                rw [ha, hb]; rfl) hwp
-            · cases hemit
+          · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
+            subst hEq
+            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
+              apply wp_sll
+              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+              simp only [Rv32ValHolds,
+                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
+              rw [ha, hb]; rfl) hwp
         | bool | float _ | pair _ _ => cases hemit
       | lshr t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+          rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
+          · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
               (fun _ hscr ha hb => body_lshr_sub_wp (w8_16_of_beq hw) hscr ha hb) hwp
-          · split at hemit
-            · next h32 =>
-              have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
-              subst hEq
-              exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
-                apply wp_srl
-                refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-                simp only [Rv32ValHolds,
-                  RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-                rw [ha, hb]; rfl) hwp
-            · cases hemit
+          · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
+            subst hEq
+            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
+              apply wp_srl
+              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+              simp only [Rv32ValHolds,
+                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
+              rw [ha, hb]; rfl) hwp
         | bool | float _ | pair _ _ => cases hemit
       | ashr t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+          rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
+          · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
               (fun _ hscr ha hb => body_ashr_sub_wp (w8_16_of_beq hw) hscr ha hb) hwp
-          · split at hemit
-            · next h32 =>
-              have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
-              subst hEq
-              exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
-                apply wp_sra
-                refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-                simp only [Rv32ValHolds,
-                  RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-                rw [ha, hb]; rfl) hwp
-            · cases hemit
+          · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
+            subst hEq
+            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
+              apply wp_sra
+              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+              simp only [Rv32ValHolds,
+                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
+              rw [ha, hb]; rfl) hwp
         | bool | float _ | pair _ _ => cases hemit
       | udiv n =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hbne, hpost⟩ := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hw =>
-          have hn := w8_16_32_of_beq hw
-          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-            (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_divu rfl)
-              (udiv_zeroExtend (le32_of_w8_16_32 hn) va vb hbne) hscr ha hb) hpost
-        · cases hemit
+        obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+        have hn := w8_16_32_of_beq hw
+        exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+          (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_divu rfl)
+            (udiv_zeroExtend (le32_of_w8_16_32 hn) va vb hbne) hscr ha hb) hpost
       | urem n =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hbne, hpost⟩ := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hw =>
-          have hn := w8_16_32_of_beq hw
-          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-            (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_remu rfl)
-              (urem_zeroExtend (le32_of_w8_16_32 hn) va vb hbne) hscr ha hb) hpost
-        · cases hemit
+        obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+        have hn := w8_16_32_of_beq hw
+        exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+          (fun _ hscr ha hb => body_bit_bits_wp hn (fun _ => wp_remu rfl)
+            (urem_zeroExtend (le32_of_w8_16_32 hn) va vb hbne) hscr ha hb) hpost
       | sdiv n =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hdef, hpost⟩ := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hw =>
-          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+        rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
+        · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
             (fun _ hscr ha hb => body_sdiv_sub_wp (w8_16_of_beq hw) hdef hscr ha hb) hpost
-        · split at hemit
-          · next h32 =>
-            have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
-            subst hEq
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_bit_bits_wp (Or.inr (Or.inr rfl)) (fun _ => wp_div rfl)
-                (by simpa [BitVec.zeroExtend] using rvDiv32_of_defined hdef) hscr ha hb) hpost
-          · cases hemit
+        · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
+          subst hEq
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_bit_bits_wp (Or.inr (Or.inr rfl)) (fun _ => wp_div rfl)
+              (by simpa [BitVec.zeroExtend] using rvDiv32_of_defined hdef) hscr ha hb) hpost
       | srem n =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hdef, hpost⟩ := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hw =>
-          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+        rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
+        · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
             (fun _ hscr ha hb => body_srem_sub_wp (w8_16_of_beq hw) hdef hscr ha hb) hpost
-        · split at hemit
-          · next h32 =>
-            have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
-            subst hEq
-            exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun _ hscr ha hb => body_bit_bits_wp (Or.inr (Or.inr rfl)) (fun _ => wp_rem rfl)
-                (by simpa [BitVec.zeroExtend] using rvRem32_of_defined hdef) hscr ha hb) hpost
-          · cases hemit
+        · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
+          subst hEq
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb => body_bit_bits_wp (Or.inr (Or.inr rfl)) (fun _ => wp_rem rfl)
+              (by simpa [BitVec.zeroExtend] using rvRem32_of_defined hdef) hscr ha hb) hpost
       | cmp o t m hm =>
         subst hm
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         cases t with
         | bits n =>
-          dsimp only [emitOp] at hemit
-          split at hemit
-          · next hw =>
-            have hn := w8_16_32_of_beq hw
-            exact emitBinOp_wp (u := .bool) (vr := o.evalBits va vb)
-              hemit hsp hmem hargs.1 hargs.2.1 hdst'
-              (fun r2 hscr ha hb =>
-                emitCmp_wp o hn
-                  ((rv32ValHolds_bits_iff hn).mp ha) ((rv32ValHolds_bits_iff hn).mp hb)
-                  fun r3 h3 hres =>
-                  ⟨rfl, regsEqOutside_trans hscr
-                    (scratchOnly_of_pair (by simp) (by simp) h3),
-                    hres⟩) hwp
-          · cases hemit
+          obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+          have hn := w8_16_32_of_beq hw
+          exact emitBinOp_wp (u := .bool) (vr := o.evalBits va vb)
+            hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun r2 hscr ha hb =>
+              emitCmp_wp o hn
+                ((rv32ValHolds_bits_iff hn).mp ha) ((rv32ValHolds_bits_iff hn).mp hb)
+                fun r3 h3 hres =>
+                ⟨rfl, regsEqOutside_trans hscr
+                  (scratchOnly_of_pair (by simp) (by simp) h3),
+                  hres⟩) hwp
         | bool | float _ | pair _ _ => cases hemit
       | select t =>
         rcases args with ⟨c, a, b, ⟨⟩⟩; rcases xs with ⟨vc, va, vb, ⟨⟩⟩
@@ -955,127 +913,115 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
           hargs.1 hargs.2.1 hargs.2.2.1 hdst' hwp
       | ofBool n =>
         rcases args with ⟨c, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hw =>
-          have hn := w8_16_32_of_beq hw
-          rcases hn with rfl | rfl | rfl
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-              Program.wp_nil ⟨rfl, hscr, by exact hc⟩) hwp
-        · cases hemit
+        obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
+        have hn := w8_16_32_of_beq hw
+        rcases hn with rfl | rfl | rfl
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
+            Program.wp_nil ⟨rfl, hscr, by exact hc⟩) hwp
       | zext m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hcond =>
-          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
-          rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-                rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-                rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-                rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-              Program.wp_nil ⟨rfl, hscr, by
-                simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢; rw [ha]⟩) hpost
-        · cases hemit
+        obtain ⟨hcond, hemit⟩ := ite_none_eq_some hemit
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
+        rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
+              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
+              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
+              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+            Program.wp_nil ⟨rfl, hscr, by
+              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢; rw [ha]⟩) hpost
       | sext m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hcond =>
-          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
-          rcases hcond with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              simp only [Rv32ValHolds] at ha
-              apply Program.wp_append
-              apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
-              simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-                ha, setWidth_zeroExtend_eq (n := 8) (by decide),
-                signExtend_setWidth_le (n := 16) (by decide)]
-              exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              simp only [Rv32ValHolds] at ha
-              apply Program.wp_append
-              apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
-              simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-                ha, setWidth_zeroExtend_eq (n := 8) (by decide),
-                BitVec.zeroExtend, BitVec.setWidth_eq]
-              exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              simp only [Rv32ValHolds] at ha
-              apply Program.wp_append
-              apply emitSextFrom_wp .t0 (by decide) (Or.inr (Or.inl rfl))
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
-              simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-                ha, setWidth_zeroExtend_eq (n := 16) (by decide),
-                BitVec.zeroExtend, BitVec.setWidth_eq]
-              exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
-        · cases hemit
+        obtain ⟨hcond, hemit⟩ := ite_none_eq_some hemit
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
+        rcases hcond with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            simp only [Rv32ValHolds] at ha
+            apply Program.wp_append
+            apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
+            simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
+              ha, setWidth_zeroExtend_eq (n := 8) (by decide),
+              signExtend_setWidth_le (n := 16) (by decide)]
+            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            simp only [Rv32ValHolds] at ha
+            apply Program.wp_append
+            apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
+            simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
+              ha, setWidth_zeroExtend_eq (n := 8) (by decide),
+              BitVec.zeroExtend, BitVec.setWidth_eq]
+            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            simp only [Rv32ValHolds] at ha
+            apply Program.wp_append
+            apply emitSextFrom_wp .t0 (by decide) (Or.inr (Or.inl rfl))
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
+            simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
+              ha, setWidth_zeroExtend_eq (n := 16) (by decide),
+              BitVec.zeroExtend, BitVec.setWidth_eq]
+            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
       | trunc m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
-        dsimp only [emitOp] at hemit
-        split at hemit
-        · next hcond =>
-          simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
-          rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds, BitVec.zeroExtend, BitVec.setWidth_eq] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha, zeroExtend64_setWidth_le (by decide),
-                  BitVec.setWidth_eq]) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha,
-                zeroExtend64_setWidth_le (by decide)]) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha,
-                zeroExtend64_setWidth_le (by decide)]) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha]) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha]) hpost
-          · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-              apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
-              refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds] at ha ⊢
-              rw [RegFile.get_set_same _ (by decide), ha,
-                zeroExtend_setWidth_trans (by decide) (by decide)]) hpost
-        · cases hemit
+        obtain ⟨hcond, hemit⟩ := ite_none_eq_some hemit
+        simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
+        rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds, BitVec.zeroExtend, BitVec.setWidth_eq] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha, zeroExtend64_setWidth_le (by decide),
+                BitVec.setWidth_eq]) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha,
+              zeroExtend64_setWidth_le (by decide)]) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha,
+              zeroExtend64_setWidth_le (by decide)]) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha]) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha]) hpost
+        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            simp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha,
+              zeroExtend_setWidth_trans (by decide) (by decide)]) hpost
       | ternlog _ _ | rotl _ | rotr _ | fshl _ | fshr _ | bswap _ | clz _ | cls _
       | rbit _ | ctz _ | popcnt _ | blend _ _ _ | addc _ | subb _ | umulw _ | smulw _
       | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _ | mkpair _ _ | unpair _ _ | bitcast _ _ _
@@ -1286,7 +1232,10 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
   | bits n =>
     by_cases h8 : n = 8
     · subst h8
-      dsimp only [emitLoadHeap] at hemit
+      change (emitLoadArg .t0 i64 addrArg slotOf).map
+        (fun cAddr =>
+          cAddr ++ [.instr ⟨.LBU .t0 { base := .t0, offset := .int64 0 }⟩] ++
+            emitStoreSlot .t0 dstSlot) = some prog at hemit
       cases hc : emitLoadArg .t0 i64 addrArg slotOf with
       | none => simp [hc] at hemit
       | some cAddr =>
@@ -1329,7 +1278,14 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
               rw [hdec']
     · by_cases h16 : n = 16
       · subst h16
-        dsimp only [emitLoadHeap] at hemit
+        change (emitLoadArg .t0 i64 addrArg slotOf).map
+          (fun cAddr =>
+            cAddr ++
+              [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
+                .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
+                .instr ⟨.SLLI .t2 .t2 8⟩,
+                .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
+              emitStoreSlot .t0 dstSlot) = some prog at hemit
         cases hc : emitLoadArg .t0 i64 addrArg slotOf with
         | none => simp [hc] at hemit
         | some cAddr =>
@@ -1401,7 +1357,20 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                   reduceCtorEq, not_false_eq_true]
       · by_cases h32 : n = 32
         · subst h32
-          dsimp only [emitLoadHeap] at hemit
+          change (emitLoadArg .t0 i64 addrArg slotOf).map
+            (fun cAddr =>
+              cAddr ++
+                [ .instr ⟨.LBU .t1 { base := .t0, offset := .int64 0 }⟩,
+                  .instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩,
+                  .instr ⟨.SLLI .t2 .t2 8⟩,
+                  .instr ⟨.OR .t1 .t1 .t2⟩,
+                  .instr ⟨.LBU .t2 { base := .t0, offset := .int64 2 }⟩,
+                  .instr ⟨.SLLI .t2 .t2 16⟩,
+                  .instr ⟨.OR .t1 .t1 .t2⟩,
+                  .instr ⟨.LBU .t2 { base := .t0, offset := .int64 3 }⟩,
+                  .instr ⟨.SLLI .t2 .t2 24⟩,
+                  .instr ⟨.OR .t0 .t1 .t2⟩ ] ++
+                emitStoreSlot .t0 dstSlot) = some prog at hemit
           cases hc : emitLoadArg .t0 i64 addrArg slotOf with
           | none => simp [hc] at hemit
           | some cAddr =>
@@ -1517,17 +1486,9 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                       apply hreg_eq
                       simp only [w0, w1, w2, w3, RegFile.get_set_same, RegFile.get_set_of_ne,
                         ne_eq, reduceCtorEq, not_false_eq_true]
-        · unfold emitLoadHeap at hemit
-          match n, h8, h16, h32, hemit with
-          | 0, _, _, _, hemit | 1, _, _, _, hemit | 2, _, _, _, hemit | 3, _, _, _, hemit
-          | 4, _, _, _, hemit | 5, _, _, _, hemit | 6, _, _, _, hemit | 7, _, _, _, hemit
-          | 9, _, _, _, hemit | 10, _, _, _, hemit | 11, _, _, _, hemit | 12, _, _, _, hemit
-          | 13, _, _, _, hemit | 14, _, _, _, hemit | 15, _, _, _, hemit
-          | 17, _, _, _, hemit | 18, _, _, _, hemit | 19, _, _, _, hemit | 20, _, _, _, hemit
-          | 21, _, _, _, hemit | 22, _, _, _, hemit | 23, _, _, _, hemit | 24, _, _, _, hemit
-          | 25, _, _, _, hemit | 26, _, _, _, hemit | 27, _, _, _, hemit | 28, _, _, _, hemit
-          | 29, _, _, _, hemit | 30, _, _, _, hemit | 31, _, _, _, hemit
-          | _ + 33, _, _, _, hemit => cases hemit
+        · dsimp only [emitLoadHeap] at hemit
+          rw [beq_false_of_ne h8, beq_false_of_ne h16, beq_false_of_ne h32] at hemit
+          cases hemit
   | float _ => cases hemit
   | pair _ _ => cases hemit
 
@@ -1553,9 +1514,13 @@ theorem emitStoreHeap_wp (t : Ty) (valArg : Arg K t) (addrArg : Arg K i64) (slot
   cases t with
   | bool | float _ | pair _ _ => cases hemit
   | bits n =>
-    match n, valArg, v, hemit, hval, hok, hQ with
-    | 32, valArg, v, hemit, hval, hok, hQ =>
-      dsimp only [emitStoreHeap] at hemit
+    by_cases hn : n = 32
+    · subst hn
+      change (match emitLoadArg .t0 i64 addrArg slotOf,
+                    emitLoadArg .t1 (.bits 32) valArg slotOf with
+        | some cAddr, some cVal =>
+          some (cAddr ++ cVal ++ [.instr ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩])
+        | _, _ => none) = some prog at hemit
       cases hcA : emitLoadArg .t0 i64 addrArg slotOf with
       | none => simp [hcA] at hemit
       | some cAddr =>
@@ -1602,18 +1567,9 @@ theorem emitStoreHeap_wp (t : Ty) (valArg : Arg K t) (addrArg : Arg K i64) (slot
               rw [sep_comm_l] at hs
               rwa [sep_assoc]
             exact hQ r2 _ (m32.storeInt (addr64.setWidth 32) 4 v.toInt) hscr2 hmem' hemb'
-    | 0, _, _, hemit, _, _, _ | 1, _, _, hemit, _, _, _ | 2, _, _, hemit, _, _, _
-    | 3, _, _, hemit, _, _, _ | 4, _, _, hemit, _, _, _ | 5, _, _, hemit, _, _, _
-    | 6, _, _, hemit, _, _, _ | 7, _, _, hemit, _, _, _ | 8, _, _, hemit, _, _, _
-    | 9, _, _, hemit, _, _, _ | 10, _, _, hemit, _, _, _ | 11, _, _, hemit, _, _, _
-    | 12, _, _, hemit, _, _, _ | 13, _, _, hemit, _, _, _ | 14, _, _, hemit, _, _, _
-    | 15, _, _, hemit, _, _, _ | 16, _, _, hemit, _, _, _ | 17, _, _, hemit, _, _, _
-    | 18, _, _, hemit, _, _, _ | 19, _, _, hemit, _, _, _ | 20, _, _, hemit, _, _, _
-    | 21, _, _, hemit, _, _, _ | 22, _, _, hemit, _, _, _ | 23, _, _, hemit, _, _, _
-    | 24, _, _, hemit, _, _, _ | 25, _, _, hemit, _, _, _ | 26, _, _, hemit, _, _, _
-    | 27, _, _, hemit, _, _, _ | 28, _, _, hemit, _, _, _ | 29, _, _, hemit, _, _, _
-    | 30, _, _, hemit, _, _, _ | 31, _, _, hemit, _, _, _
-    | _ + 33, _, _, hemit, _, _, _ => cases hemit
+    · dsimp only [emitStoreHeap] at hemit
+      rw [dite_eq_right_iff.mpr (fun h => absurd h hn)] at hemit
+      cases hemit
 
 end HeapProofs
 

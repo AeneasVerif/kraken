@@ -199,7 +199,7 @@ public theorem pick_tbl_load_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     ftactic => exact hcont _
 
 /-- C0 AST of RNG state step `r__ = tbl[1082] * ... + ...; tbl[1082] = r__`. -/
-public abbrev pickRngStepExpr (scr : Val i64) (cont : Val i64 → Expr Val Cont [i64]) :
+public noncomputable abbrev pickRngStepExpr (scr : Val i64) (cont : Val i64 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.mul i64,

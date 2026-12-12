@@ -327,7 +327,7 @@ private theorem bsslLargeRo_slot_spec {img : RoCodeImage} (hbuilt : bsslLargeRoB
   have hconfEx := arm64_conformingCallRo_of_dom (abi := abi) (maxBytes := maxNativeArenaBytes)
     hcr hrt hsz63 hentEx (Nat.le_refl _)
   have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true :=
-    (arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild 0
+    (arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild 0 (by decide)
       (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   have hscrWf : abi.scratchWellFormed = true := rfl
   refine spec_byteSemRo_of_fnSpecRo (bound := 16) (nX := 0) (code := bsslLargeProg)
@@ -335,9 +335,10 @@ private theorem bsslLargeRo_slot_spec {img : RoCodeImage} (hbuilt : bsslLargeRoB
     (hostOf := arm64RoHostOfBuild bsslLargeGlobals bsslLargeProg [] img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) hscrWf
     bsslLargeProg_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
-    arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr hfit
+    arm64RoHostOfBuild_loaded bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr halign
+      hfit
   have hinf : bsslLargeProg.IsInfixAt
       (arm64RoHostOfBuild bsslLargeGlobals bsslLargeProg [] img ablob hbuild baseAddr).prog 0 :=
     ⟨arm64RoTailDirs ablob, by rw [List.drop_zero]; exact hprog.symm⟩
@@ -884,7 +885,7 @@ private theorem bsslSfiRo_spec {img : RoCodeImage} (hbuilt : bsslSfiRoBuilt img)
   have hconfEx := arm64_conformingCallRo_of_dom (abi := abi) (maxBytes := maxNativeArenaBytes)
     hcr hrt hsz63 hentEx (Nat.le_refl _)
   have hdo : isDataOnlyArmProg (arm64RoTailDirs ablob) = true :=
-    (arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild 0
+    (arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild 0 (by decide)
       (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   have hscrWf : abi.scratchWellFormed = true := rfl
   refine spec_byteSemRo_of_fnSpecRo (bound := 16) (nX := 0) (code := bsslSfiProg)
@@ -892,9 +893,9 @@ private theorem bsslSfiRo_spec {img : RoCodeImage} (hbuilt : bsslSfiRoBuilt img)
     (hostOf := arm64RoHostOfBuild bsslSfiGlobals bsslSfiProg [] img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) hscrWf
     bsslSfiProg_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
-    arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr hfit
+    arm64RoHostOfBuild_loaded bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr halign hfit
   have hinf : bsslSfiProg.IsInfixAt
       (arm64RoHostOfBuild bsslSfiGlobals bsslSfiProg [] img ablob hbuild baseAddr).prog 0 :=
     ⟨arm64RoTailDirs ablob, by rw [List.drop_zero]; exact hprog.symm⟩

@@ -103,7 +103,7 @@ public theorem c0_armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : c0ArmBui
       hconfBase ins ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hdom).1).1
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true := by
     have hloaded := Arm64.Native.arm64RoHostOfBuild_loaded ["c0_ro_mix"] c0ArmCode c0Ro3_rodata
-      img ablob hbuild 0 (by change 0 + img.text.size < 2 ^ 64; omega)
+      img ablob hbuild 0 (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
     exact hloaded.2.2.1
   change img.Spec Arm64.Native.byteSemRo c0RoDom "c0_ro_mix" ro3Abi c0RoPost
   refine Arm64.Native.spec_byteSemRo_of_fnSpecRo
@@ -112,10 +112,10 @@ public theorem c0_armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : c0ArmBui
     (hostOf := Arm64.Native.arm64RoHostOfBuild ["c0_ro_mix"] c0ArmCode c0Ro3_rodata
       img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) (by decide) (by decide) hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
     Arm64.Native.arm64RoHostOfBuild_loaded ["c0_ro_mix"] c0ArmCode c0Ro3_rodata img ablob hbuild
-      baseAddr hfit
+      baseAddr halign hfit
   refine ⟨hprog, hlay, hcodeEnd, hload,
     Func.specRo (img.roStateAt baseAddr) (fun _ _ _ _ _ _ _ => False) c0_ro_mix_body, ?_, ?_⟩
   · refine Arm64.armPostPair_lowerFn_tables_ro_correct (k₀ := 0)
@@ -139,17 +139,14 @@ public def c0ArmElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Arm64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def c0ArmElfBytes : ByteArray :=
-  match Asm.serializeElf64 c0ArmElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def c0ArmElfBytes : ByteArray := ro3ElfBytes c0ArmElfInput
 
 #guard (Asm.serializeElf64 c0ArmElfInput).isOk
 
 public theorem c0_armElf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 c0ArmElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness c0ArmElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound c0ArmElfInput bs hser
+  ro3Elf_sound c0ArmElfInput hser
 
 /-! ## 2. LeanLCNF `Lower1.lowerModuleRo` Persistent `m_rc = 0` `.rodata` on AArch64 -/
 
@@ -205,7 +202,7 @@ public theorem lcnf_armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : lcnfAr
       maxNativeStack := fun ins hdom => hconfBase ins ((Bool.and_eq_true _ _).mp hdom).1
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true := by
     have hloaded := Arm64.Native.arm64RoHostOfBuild_loaded ["l_lcnf_ro_probe"] lcnfArmCode
-      lcnfRoDefs img ablob hbuild 0 (by change 0 + img.text.size < 2 ^ 64; omega)
+      lcnfRoDefs img ablob hbuild 0 (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
     exact hloaded.2.2.1
   change img.Spec Arm64.Native.byteSemRo lcnfRoDom "l_lcnf_ro_probe" ro3Abi lcnfRoPost
   refine Arm64.Native.spec_byteSemRo_of_fnSpecRo
@@ -214,10 +211,10 @@ public theorem lcnf_armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : lcnfAr
     (hostOf := Arm64.Native.arm64RoHostOfBuild ["l_lcnf_ro_probe"] lcnfArmCode lcnfRoDefs
       img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) (by decide) (by decide) hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
     Arm64.Native.arm64RoHostOfBuild_loaded ["l_lcnf_ro_probe"] lcnfArmCode lcnfRoDefs
-      img ablob hbuild baseAddr hfit
+      img ablob hbuild baseAddr halign hfit
   refine ⟨hprog, hlay, hcodeEnd, hload,
     Func.specRo (img.roStateAt baseAddr) (fun _ _ _ _ _ _ _ => False) lcnfRoProbeFn.body, ?_, ?_⟩
   · refine Arm64.armPostPair_lowerFn_tables_ro_correct (k₀ := 0)
@@ -244,10 +241,7 @@ public def lcnfArmElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Arm64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def lcnfArmElfBytes : ByteArray :=
-  match Asm.serializeElf64 lcnfArmElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def lcnfArmElfBytes : ByteArray := ro3ElfBytes lcnfArmElfInput
 
 #guard (Arm64.AsmV2.lowerDirectives ["l_lcnf_ro_probe"] lcnfArmCode false).isOk
 #guard (Asm.serializeElf64 lcnfArmElfInput).isOk
@@ -255,7 +249,7 @@ public def lcnfArmElfBytes : ByteArray :=
 public theorem lcnf_armElf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 lcnfArmElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness lcnfArmElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound lcnfArmElfInput bs hser
+  ro3Elf_sound lcnfArmElfInput hser
 
 private def lcnfRcArmHints : Arm64.armIsa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Arm64.armIsa lcnfRoRcProbeFn [])
@@ -272,10 +266,7 @@ public def lcnfRcArmElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Arm64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def lcnfRcArmElfBytes : ByteArray :=
-  match Asm.serializeElf64 lcnfRcArmElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def lcnfRcArmElfBytes : ByteArray := ro3ElfBytes lcnfRcArmElfInput
 
 #guard (Arm64.AsmV2.lowerDirectives ["l_lcnf_ro_rc_probe"] lcnfRcArmCode false).isOk
 #guard (Asm.serializeElf64 lcnfRcArmElfInput).isOk
@@ -283,7 +274,7 @@ public def lcnfRcArmElfBytes : ByteArray :=
 public theorem lcnfRc_armElf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 lcnfRcArmElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness lcnfRcArmElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound lcnfRcArmElfInput bs hser
+  ro3Elf_sound lcnfRcArmElfInput hser
 
 #assert_std3 LeanQbeTest.T.RodataC0LcnfRo3.Arm64.c0_armRoImg_byteSemRo_spec
 #assert_std3 LeanQbeTest.T.RodataC0LcnfRo3.Arm64.c0_armElf_sound

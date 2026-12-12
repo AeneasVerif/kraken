@@ -1,0 +1,61 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO leaf Quartz models S2 (RegFifo, PioDivider, CdcBlinded, ImemRam) <= std3 theorems.
+
+# RegFifo (regfifo, 299 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.regFifoState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.regFifoState_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.regFifo_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.regFifoInv_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_reset_empty
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_outputs
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_level_eq_length
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_event_thresholds
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_inv_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_absQueue_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_simultaneous_rw
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_write_when_full
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_read_when_empty
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo.qRegFifo_push_from_empty_two_cycle
+
+# PioDivider (pio_divider silicon, 26 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.pioDividerState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.pioDividerState_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.pioDivider_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_disabled_bypass
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_sub_unit_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_accum_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_accum_recurrence
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_exact_period_int_ge2
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_exact_period_one
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_restart_resynchronizes
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider.qPioDivider_concrete_witnesses
+
+# CdcBlinded (cdc_blinded, 9 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.cdcBlindedState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.cdcBlindedState_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.cdcBlinded_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.qCdcBlinded_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.qCdcBlinded_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.qCdcBlinded_domain_isolation
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.qCdcBlinded_quiescent
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded.qCdcBlinded_pulse_handshake
+
+# ImemRam (Ram_1rw_s + rbspmux, 32 FF + bioram1kx32 closed loop)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemRamState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemRamState_hasNoPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemRam_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.qImemRam_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.qImemRam_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.qImemRam_transparent
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.qImemRam_obs_irrelevant
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosedStep_equiv_simple
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosedRun_equiv_simple
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosed_read_after_write_masked
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosed_read_after_write_full
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosed_chip_disable_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam.imemClosed_raw_witness

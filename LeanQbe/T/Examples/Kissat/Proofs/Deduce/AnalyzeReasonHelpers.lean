@@ -1374,7 +1374,8 @@ public theorem rsn_lit_loop_done_post {F0 : CNF Nat} {F_cur : List (List Nat)} {
     hinv.tc_lt64 hinv.mcl_lt64 hinv.tl_lt64 hinv.cov hinv.pre
     (fun _ => ⟨hi_eq, har_len, hinv.ant_eq, hinv.done⟩) hmF hQ
 
-@[expose] public def rsnUnmarkLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def rsnUnmarkLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs
+    : List Ty}
   (pAr pFtrl pMclr glue0 : V i64) (rsn hdr0 : V i32) (ng : V i64)
   (Js : Tup L [[i32, i64]]) : Expr V L rs :=
   Expr.group (sig := [[i64]]) (fun Js_2 => Blocks.cons (fun p_33 =>
@@ -1428,7 +1429,7 @@ public theorem rsn_lit_loop_done_post {F0 : CNF Nat} {F_cur : List (List Nat)} {
     (Expr.jump Js.fst (Arg.var hdr0, Arg.var glue0, ())))) Blocks.nil)
     fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
-@[expose] public def rsnLitUnmarkedAst {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def rsnLitUnmarkedAst {V : Ty → Type} {L : List Ty → Type}
   (hp pTmp pWs1 pCl pAnt1 pRes pMcl pTc pTl : V i64)
   (cl32 pLit pLvl pVar : V i32) (Js : L [i64, i64, i64, i64]) : Expr V L [.bool] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons (fun p_63 =>
@@ -1482,7 +1483,7 @@ public theorem rsn_lit_loop_done_post {F0 : CNF Nat} {F_cur : List (List Nat)} {
                 args := (Arg.var pMcl, Arg.imm 1, ()) } fun p =>
     Expr.jump Js1.fst (Arg.var p.fst, ()))) (Expr.jump Js1.fst (Arg.var pMcl, ()))
 
-@[expose] public def rsnLitCheckMarkAst {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def rsnLitCheckMarkAst {V : Ty → Type} {L : List Ty → Type}
   (hp pMrk pTmp pWs1 pCl pAnt1 pRes pMcl pTc pTl : V i64)
   (cl32 pLit pLvl pVar skip_var : V i32) (Js : L [i64, i64, i64, i64]) : Expr V L [.bool] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.cmp .ne i32 Ty.bool rfl,

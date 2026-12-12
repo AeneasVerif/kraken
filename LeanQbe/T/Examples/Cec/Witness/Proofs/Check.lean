@@ -43,16 +43,6 @@ open LeanQbe.T.Examples.Cec.Witness.Spec
 
 /-! ## 1. Pure Helpers for Byte-Array Parsing & Frame Evaluation -/
 
-private theorem bv32_add1_lt {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1).toNat = j.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem bv64_add1_lt {p n : BitVec 64} (h : p.toNat < n.toNat) :
-    (p + 1).toNat = p.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
 private theorem bv32_two_mul_le_m {j : BitVec 32} (h : j.toNat ≤ 0x03FFFFFE) :
     (2 * j).toNat = 2 * j.toNat := by
   rw [BitVec.toNat_mul, show (2 : BitVec 32).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
@@ -78,8 +68,6 @@ private theorem bv32_add2_add1_add_lt {a b j : BitVec 32}
   have hb : (a + b + 1).toNat = a.toNat + b.toNat + 1 := by
     rw [BitVec.toNat_add, ha, h1, Nat.mod_eq_of_lt (by omega)]
   rw [BitVec.toNat_add, hb, Nat.mod_eq_of_lt h]
-
-private theorem nat_sub_eq_succ {a b : Nat} (h : b < a) : a - b = (a - (b + 1)) + 1 := by omega
 
 private theorem nat_div2_lt_succ {a m : Nat} (h : a ≤ 2 * m + 1) : a / 2 < m + 1 := by omega
 
@@ -121,33 +109,6 @@ private theorem eval_l2_pref_idx {k I L : Nat} (hk : k < I + L + 1 + 0) : k < I 
 
 private theorem eval_final_idx {k I L A M : Nat} (hM : M = I + L + A) (hk : k < M + 1) :
     k < I + L + 1 + A := by omega
-
-private theorem list_eq_of_len_pref {α : Type} {xs ys : List α} {n : Nat}
-    (hx : xs.length = n) (hy : ys.length = n) (hPref : ∀ k < n, xs[k]? = ys[k]?) :
-    xs = ys := by
-  apply List.ext_getElem (hx.trans hy.symm)
-  intro k h1 h2
-  have hP := hPref k (hx ▸ h1)
-  rw [List.getElem?_eq_getElem h1, List.getElem?_eq_getElem h2, Option.some.injEq] at hP
-  exact hP
-
-private theorem parseCh_bv_some_chk {bs : List UInt8} (c : UInt8) {p : BitVec 64} {ok : Bool}
-    {p' : BitVec 64} {cb : BitVec 8}
-    (h : ok = true → parseCh bs p.toNat ⟨cb⟩ = some p'.toNat)
-    (hok : ok = true) (hc : cb = c.toBitVec := by decide) :
-    parseCh bs p.toNat c = some p'.toNat := by
-  simpa [hc] using h hok
-
-private theorem parseCh0_bv_some_chk {bs : List UInt8} (c : UInt8) {ok : Bool} {p' : BitVec 64}
-    {cb : BitVec 8}
-    (h : ok = true → parseCh bs (0#64).toNat ⟨cb⟩ = some p'.toNat)
-    (hok : ok = true) (hc : cb = c.toBitVec := by decide) :
-    parseCh bs 0 c = some p'.toNat := by
-  simpa [hc] using h hok
-
-public theorem u8_eq_of_zext_chk {b : UInt8} {k : Nat} (hk : k < 256)
-    (h : BitVec.setWidth 32 b.toBitVec = BitVec.ofNat 32 k) : b = UInt8.ofNat k :=
-  fd19_u8_eq_of_zext_nat hk h
 
 private theorem bv8_zext32_xor_and (a b c d : BitVec 8) :
     BitVec.setWidth 8
@@ -238,9 +199,6 @@ private theorem array_getElem?_push_lt {α : Type} {a : Array α} {x : α} {k : 
   rw [Array.getElem?_eq_getElem (by simp; omega), Array.getElem_push_lt hk,
     Array.getElem?_eq_getElem hk]
 
-private theorem chk_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 public theorem bytesMem_split3_val {p : BitVec 64} {xs : List UInt8} {I : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hLen : 1 + I ≤ xs.length) (hm : (bytesMem p xs ⋆ R) m) :
@@ -256,7 +214,7 @@ public theorem bytesMem_split3_val {p : BitVec 64} {xs : List UInt8} {I : Nat}
   rw [hEq1, bytesMem_append, hL1] at hm
   rw [hEq2, hDrop, bytesMem_append, hL2] at hm
   rw [show BitVec.ofNat 64 1 = 1#64 from rfl] at hm
-  exact chk_sep_of_eq hm (by ac_rfl)
+  exact wc_sep_of_eq hm (by ac_rfl)
 
 public theorem bytesMem_join3_val {p : BitVec 64} {a b c : List UInt8} {I : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -265,10 +223,10 @@ public theorem bytesMem_join3_val {p : BitVec 64} {a b c : List UInt8} {I : Nat}
       bytesMem (p + 1#64 + BitVec.ofNat 64 I) c ⋆ R) m) :
     (bytesMem p (a ++ b ++ c) ⋆ R) m := by
   have hm1 : (bytesMem p a ⋆ (bytesMem (p + 1#64) b ⋆
-      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := chk_sep_of_eq hm (by ac_rfl)
+      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := wc_sep_of_eq hm (by ac_rfl)
   rw [← hB, ← bytesMem_append] at hm1
   have hm2 : ((bytesMem p a ⋆ bytesMem (p + BitVec.ofNat 64 a.length) (b ++ c)) ⋆ R) m := by
-    rw [hA, show BitVec.ofNat 64 1 = 1#64 from rfl]; exact chk_sep_of_eq hm1 (by ac_rfl)
+    rw [hA, show BitVec.ofNat 64 1 = 1#64 from rfl]; exact wc_sep_of_eq hm1 (by ac_rfl)
   rw [← bytesMem_append, ← List.append_assoc] at hm2
   exact hm2
 
@@ -443,7 +401,7 @@ public theorem wc_wit_head_wp (Γ : Env)
   have hLenLe : s.wit_len.toNat ≤ witBs.length := Nat.le_of_eq hLen
   simp only [wcCtxMem_eq_At] at hm hQ
   let R' : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ R
-  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := chk_sep_of_eq hm (by dsimp only [R']; ac_rfl)
+  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := wc_sep_of_eq hm (by dsimp only [R']; ac_rfl)
   have hFailM : Q (false, ()) m := hQ false s m (fun h => by cases h) (fun _ => rfl) hm
   sym =>
     fsteps_nogrp
@@ -452,21 +410,21 @@ public theorem wc_wit_head_wp (Γ : Env)
       refine ⟨witBs, R', hLenLe, hNw, hmB, fun ok1 p1 h1T h1F => ?_⟩
       cases ok1
     · fsteps_nogrp; ftactic => exact hFailM
-    ftactic => have hc1 := parseCh0_bv_some_chk 49 h1T rfl; clear h1T h1F
+    ftactic => have hc1 := parseCh0_bv_some_wc 49 h1T rfl; clear h1T h1F
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
       refine ⟨witBs, R', hLenLe, hNw, hmB, fun ok2 p2 h2T h2F => ?_⟩
       cases ok2
     · fsteps_nogrp; ftactic => exact hFailM
-    ftactic => have hc2 := parseCh_bv_some_chk 10 h2T rfl; clear h2T h2F
+    ftactic => have hc2 := parseCh_bv_some_wc 10 h2T rfl; clear h2T h2F
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
       refine ⟨witBs, R', hLenLe, hNw, hmB, fun ok3 p3 h3T h3F => ?_⟩
       cases ok3
     · fsteps_nogrp; ftactic => exact hFailM
-    ftactic => have hc3 := parseCh_bv_some_chk 98 h3T rfl; clear h3T h3F
+    ftactic => have hc3 := parseCh_bv_some_wc 98 h3T rfl; clear h3T h3F
     fsteps_nogrp
     ftactic =>
       apply wp_call_of_spec; apply hPnum; dsimp only [vals, Arg.val]
@@ -480,7 +438,7 @@ public theorem wc_wit_head_wp (Γ : Env)
       refine ⟨witBs, R', hLenLe, hNw, hmB, fun ok5 p5 h5T h5F => ?_⟩
       cases ok5
     · fsteps_nogrp; ftactic => exact hFailM
-    ftactic => have hc5 := parseCh_bv_some_chk 10 h5T rfl; clear h5T h5F
+    ftactic => have hc5 := parseCh_bv_some_wc 10 h5T rfl; clear h5T h5F
     fsteps_nogrp
     · ftactic => exact hFailM
     · ftactic =>
@@ -494,7 +452,7 @@ public theorem wc_wit_head_wp (Γ : Env)
           (fun h => by cases h)
         have hCtx : toWcCtx { s with prop := propV, wit_pos := p5 } =
             ((toWcCtx s).set_prop propV).set_wit_pos p5 := rfl
-        rw [hCtx]; exact chk_sep_of_eq ‹_› (by ac_rfl)
+        rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 3. `wc_parse_bits_wp` -/
 
@@ -595,7 +553,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                   fsteps
                   · ftactic =>
                       have hC48 : witBs[pCur.toNat] = 48 :=
-                        u8_eq_of_zext_chk (by decide) (by simpa +zetaDelta [hByteC] using hc)
+                        u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteC] using hc)
                       refine ⟨some false, by simp [parseWitBit, hC48], ?_⟩
                       have hS := list_take_set_drop_u8 (v := 0) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
@@ -603,7 +561,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                       rw [← hS]; framecalc
                   · ftactic =>
                       have hC120 : witBs[pCur.toNat] = 120 :=
-                        u8_eq_of_zext_chk (by decide) (by simpa +zetaDelta [hByteC] using hc)
+                        u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteC] using hc)
                       refine ⟨none, by simp [parseWitBit, hC120], ?_⟩
                       have hS := list_take_set_drop_u8 (v := 0) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
@@ -611,7 +569,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
                       rw [← hS]; framecalc
                   · ftactic =>
                       have hC49 : witBs[pCur.toNat] = 49 :=
-                        u8_eq_of_zext_chk (by decide) (by simpa +zetaDelta [hByteC] using hc)
+                        u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteC] using hc)
                       refine ⟨some true, by simp [parseWitBit, hC49], ?_⟩
                       have hS := list_take_set_drop_u8 (v := 1) (hDstLen ▸ hJLt)
                       change (Eq ((toWcCtx s).At cx) ⋆ bytes s.wit_ptr witBs ⋆
@@ -624,14 +582,14 @@ public theorem wc_parse_bits_wp (Γ : Env)
       · ftactic =>
           let RP : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ bytesMem dstPtr curDst ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RP, hLenLe, hNw, chk_sep_of_eq hm (by dsimp only [RP]; ac_rfl),
+          refine ⟨witBs, RP, hLenLe, hNw, wc_sep_of_eq hm (by dsimp only [RP]; ac_rfl),
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
           ftactic => exact hQ false s curDst _ hDstLen (fun h => by cases h) (fun _ => rfl) hm
         ftactic =>
           have hCh : parseCh witBs pCur.toNat 10 = some pEnd.toNat := by
-            have h0 := parseCh_bv_some_chk 10 hNlT rfl
+            have h0 := parseCh_bv_some_wc 10 hNlT rfl
             rwa [hTake] at h0
           clear hNlT hNlF
         fsteps_nogrp
@@ -651,7 +609,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
             (fun _ => ⟨acc, pEnd.toNat, hLine, by simp [BitVec.ofNat_toNat], rfl, hLt, hArr⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with wit_pos := pEnd } = (toWcCtx s).set_wit_pos pEnd := rfl
-          rw [hCtx]; exact chk_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 4. `wc_init_state_wp` -/
 
@@ -811,7 +769,7 @@ public theorem wc_init_state_wp (Γ : Env)
                       exact hQ false s curSt _ hStLen (fun h => by cases h) (fun _ => rfl) hm
                   · ftactic =>
                       have hC48 : witBs[pCur.toNat] = 48 :=
-                        u8_eq_of_zext_chk (by decide)
+                        u8_eq_of_zext_wc (by decide)
                           (by rw [← hLdC]; exact ‹BitVec.setWidth 32 ldC = BitVec.ofNat 32 48›)
                       have hRNe1 : rj ≠ .one := by
                         intro h1; apply hc; rw [hLdR, h1]; decide
@@ -835,7 +793,7 @@ public theorem wc_init_state_wp (Γ : Env)
                             exact hQ false s curSt _ hStLen (fun h => by cases h) (fun _ => rfl) hm
                         · ftactic =>
                             have hC49 : witBs[pCur.toNat] = 49 :=
-                              u8_eq_of_zext_chk (by decide)
+                              u8_eq_of_zext_wc (by decide)
                                 (by rw [← hLdC]
                                     exact ‹BitVec.setWidth 32 ldC = BitVec.ofNat 32 49›)
                             have hRNe0 : rj ≠ .zero := by
@@ -850,7 +808,7 @@ public theorem wc_init_state_wp (Γ : Env)
                             rw [← hS]; framecalc
                         · tactic =>
                             have hC120 : witBs[pCur.toNat] = 120 :=
-                              u8_eq_of_zext_chk (by decide)
+                              u8_eq_of_zext_wc (by decide)
                                 (by rw [← hLdC]
                                     exact ‹BitVec.setWidth 32 ldC = BitVec.ofNat 32 120›)
                             refine wp_join_group (ts := [i32])
@@ -877,7 +835,7 @@ public theorem wc_init_state_wp (Γ : Env)
                                 · ftactic =>
                                     have hREq1 : rj = .one :=
                                       (wcRstByte_eq_one_iff _).mp
-                                        (u8_eq_of_zext_chk (by decide)
+                                        (u8_eq_of_zext_wc (by decide)
                                           (by rw [← hLdR]
                                               exact ‹BitVec.setWidth 32 ldR = BitVec.ofNat 32 1›))
                                     exact ⟨rfl, by rw [hREq1]; rfl⟩
@@ -899,14 +857,14 @@ public theorem wc_init_state_wp (Γ : Env)
             Eq ((toWcCtx s).At cx) ⋆ bytesMem s.lrst (wcRstBytes g.base.latchReset) ⋆
               bytesMem s.state curSt ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RI, hLenLe, hNw, chk_sep_of_eq hm (by dsimp only [RI]; ac_rfl),
+          refine ⟨witBs, RI, hLenLe, hNw, wc_sep_of_eq hm (by dsimp only [RI]; ac_rfl),
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
           ftactic => exact hQ false s curSt _ hStLen (fun h => by cases h) (fun _ => rfl) hm
         ftactic =>
           have hCh : parseCh witBs pCur.toNat 10 = some pEnd.toNat := by
-            have h0 := parseCh_bv_some_chk 10 hNlT rfl
+            have h0 := parseCh_bv_some_wc 10 hNlT rfl
             rwa [hTake] at h0
           clear hNlT hNlF
         fsteps_nogrp
@@ -928,7 +886,7 @@ public theorem wc_init_state_wp (Γ : Env)
               hCompat', hStEq⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with wit_pos := pEnd } = (toWcCtx s).set_wit_pos pEnd := rfl
-          rw [hCtx]; exact chk_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 5. `wc_eval_frame_wp` -/
 
@@ -1099,7 +1057,7 @@ public theorem wc_eval_frame_wp (Γ : Env) :
               rw [hEqVal, ← bytesMem_eq_bytes s.val _
                   (nat_le_u64_of_le_m ((wcEvalVals_length g inp st) ▸ Nat.add_le_add_right hMBd 1)),
                 ← bytesMem_eq_bytes s.state _ hStFit] at hm
-              exact chk_sep_of_eq hm (by ac_rfl)
+              exact wc_sep_of_eq hm (by ac_rfl)
 
 /-! ## 6. `wc_check_cons_wp` -/
 
@@ -1268,9 +1226,24 @@ public theorem wc_step_state_wp (Γ : Env) :
             nat_le_u64_of_bv32 ((wcBitsVecBytes_length _).trans hGL)
           rw [hEqSt, ← bytesMem_eq_bytes s.val _ hValFit,
             ← bytesMem_eq_bytes s.state _ hNextFit] at hm
-          exact chk_sep_of_eq hm (by ac_rfl)
+          exact wc_sep_of_eq hm (by ac_rfl)
 
 /-! ## 8. `wc_drain_frames_wp` -/
+
+private theorem wc_drain_join_val {s sNext : WcCtxState} {cx : BitVec 64}
+    {witBs curVal dst1 : List UInt8} {R : Mem 64 → Prop} {mB : Mem 64}
+    (hVLen : curVal.length = s.M.toNat + 1) (hDst1 : dst1.length = s.I.toNat)
+    (hm : (bytesMem s.val (curVal.take 1) ⋆
+      (bytesMem (s.val + 1#64) dst1 ⋆
+        (bytesMem (s.val + 1#64 + BitVec.ofNat 64 s.I.toNat) (curVal.drop (1 + s.I.toNat)) ⋆
+          (wcCtxMem cx sNext ⋆ (bytesMem s.wit_ptr witBs ⋆ R))))) mB) :
+    (wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆
+      bytesMem s.val (curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)) ⋆ R) mB := by
+  have hmJoin := bytesMem_join3_val (p := s.val) (I := s.I.toNat)
+    (R := wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)
+    (by rw [List.length_take, hVLen]; exact Nat.min_eq_left (Nat.succ_le_succ (Nat.zero_le _)))
+    hDst1 (wc_sep_of_eq hm (by ac_rfl))
+  exact wc_sep_of_eq hmJoin (by ac_rfl)
 
 /-- FrameCalc V2 WP soundness for `wc_drain_frames`. -/
 public theorem wc_drain_frames_wp (Γ : Env)
@@ -1318,10 +1291,10 @@ public theorem wc_drain_frames_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hDot : witBs[pCur.toNat] = 46 :=
-                          u8_eq_of_zext_chk (by decide) (by simpa +zetaDelta [hByteW] using hc)
+                          u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteW] using hc)
                         rw [← wcCtxMem_eq_At, ← bytesMem_eq_bytes s.wit_ptr witBs hWitFit] at hm
                         refine hQ true { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                          (fun _ acc hPos => ?_) (chk_sep_of_eq hm (by ac_rfl))
+                          (fun _ acc hPos => ?_) (wc_sep_of_eq hm (by ac_rfl))
                         obtain ⟨acc', hEq, hLe, hPfx⟩ := hStep acc hPos
                         refine ⟨acc', ?_, hLe, hPfx⟩
                         rw [hEq]
@@ -1335,7 +1308,7 @@ public theorem wc_drain_frames_wp (Γ : Env)
                         have h1ILe : 1 + s.I.toNat ≤ curVal.length := by
                           rw [hVLen, Nat.add_comm]; exact Nat.add_le_add_right hIM 1
                         have hmSplit := bytesMem_split3_val (I := s.I.toNat) h1ILe
-                          (chk_sep_of_eq hm (by ac_rfl) :
+                          (wc_sep_of_eq hm (by ac_rfl) :
                             (bytesMem s.val curVal ⋆
                               (wcCtxMem cx { s with wit_pos := pCur } ⋆
                                 bytesMem s.wit_ptr witBs ⋆ R)) mL)
@@ -1351,39 +1324,25 @@ public theorem wc_drain_frames_wp (Γ : Env)
                               have hV1 :
                                   (curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)).length =
                                     s.M.toNat + 1 := drain_frames_vlen hVLen hDst1 hIM
-                              have hmJoin := bytesMem_join3_val (I := s.I.toNat)
-                                (by simp [hVLen]) hDst1
-                                (chk_sep_of_eq hm (by ac_rfl) :
-                                  (bytesMem s.val (curVal.take 1) ⋆
-                                    bytesMem (s.val + 1#64) dst1 ⋆
-                                    bytesMem (s.val + 1#64 + BitVec.ofNat 64 s.I.toNat)
-                                      (curVal.drop (1 + s.I.toNat)) ⋆
-                                    (wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)) mB)
+                              have hmJoin := wc_drain_join_val hVLen hDst1 hm
                               have hStep' :=
                                 drain_frames_step_push hpLt hNDot hLine hStep
                               rw [← hsNextPos] at hStep'
                               refine ⟨(sNext, BitVec.ofNat 64 pNext,
                                 curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)),
-                                ⟨hsNextS, hV1, hStep', chk_sep_of_eq hmJoin (by ac_rfl)⟩,
+                                ⟨hsNextS, hV1, hStep', hmJoin⟩,
                                 Nat.sub_lt_sub_left hpW (hsNextPos.symm ▸ hGt)⟩
                           · ftactic =>
                               have hsNextEq := hBF ‹okB = false›
                               have hV1 :
                                   (curVal.take 1 ++ dst1 ++ curVal.drop (1 + s.I.toNat)).length =
                                     s.M.toNat + 1 := drain_frames_vlen hVLen hDst1 hIM
-                              have hmJoin := bytesMem_join3_val (I := s.I.toNat)
-                                (by simp [hVLen]) hDst1
-                                (chk_sep_of_eq hm (by ac_rfl) :
-                                  (bytesMem s.val (curVal.take 1) ⋆
-                                    bytesMem (s.val + 1#64) dst1 ⋆
-                                    bytesMem (s.val + 1#64 + BitVec.ofNat 64 s.I.toNat)
-                                      (curVal.drop (1 + s.I.toNat)) ⋆
-                                    (wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)) mB)
+                              have hmJoin := wc_drain_join_val hVLen hDst1 hm
                               exact hQ false sNext _ mB hV1 ⟨pCur, hsNextEq⟩
-                                (fun h => by cases h) (chk_sep_of_eq hmJoin (by ac_rfl))
+                                (fun h => by cases h) hmJoin
               · ftactic =>
                   rw [← wcCtxMem_eq_At] at hm
                   exact hQ false { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                    (fun h => by cases h) (chk_sep_of_eq hm (by ac_rfl))
+                    (fun h => by cases h) (wc_sep_of_eq hm (by ac_rfl))
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

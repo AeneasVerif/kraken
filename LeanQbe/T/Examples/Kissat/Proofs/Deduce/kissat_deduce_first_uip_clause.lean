@@ -30,27 +30,30 @@ open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Src.Deduce
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private abbrev dedOp64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
+private noncomputable abbrev dedOp64 (c : OpCode [i64, i64] [i64]) (a b : Arg Val i64)
     (k : Val i64 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   .let_ { sig := [i64, i64], code := c, args := (a, b, ()) } fun p => k p.1
-private abbrev dedCmp64 (c : CmpOp) (a b : Arg Val i64) (k : Val .bool → Expr Val Cont [i64]) :=
+private noncomputable abbrev dedCmp64 (c : CmpOp) (a b : Arg Val i64) (k
+    : Val .bool → Expr Val Cont [i64]) :=
   Expr.let_ { sig := [i64, i64], code := .cmp c i64 .bool, args := (a, b, ()) } fun p => k p.1
-private abbrev dedCmp32 (c : CmpOp) (a b : Arg Val i32) (k : Val .bool → Expr Val Cont [i64]) :=
+private noncomputable abbrev dedCmp32 (c : CmpOp) (a b : Arg Val i32) (k
+    : Val .bool → Expr Val Cont [i64]) :=
   Expr.let_ { sig := [i32, i32], code := .cmp c i32 .bool, args := (a, b, ()) } fun p => k p.1
-private abbrev dedAddLoad (t : Ty) (p : Val i64) (off : BitVec 64)
+private noncomputable abbrev dedAddLoad (t : Ty) (p : Val i64) (off : BitVec 64)
     (k : Val t → Expr Val Cont [i64]) :=
   dedOp64 (.add i64) (.var p) (.imm off) fun a => Expr.load (t := t) (.var a) k
-private abbrev dedAddStore (t : Ty) (v : Arg Val t) (p : Val i64) (off : BitVec 64)
+private noncomputable abbrev dedAddStore (t : Ty) (v : Arg Val t) (p : Val i64) (off : BitVec 64)
     (nx : Expr Val Cont [i64]) :=
   dedOp64 (.add i64) (.var p) (.imm off) fun a => Expr.store (t := t) v (.var a) nx
-private abbrev dedTrunc32 (x : Val i64) (k : Val i32 → Expr Val Cont [i64]) :=
+private noncomputable abbrev dedTrunc32 (x : Val i64) (k : Val i32 → Expr Val Cont [i64]) :=
   Expr.let_ { sig := [i64], code := .trunc 64 32, args := (.var x, ()) } fun p => k p.1
-private abbrev dedZext64 (x : Val i32) (k : Val i64 → Expr Val Cont [i64]) :=
+private noncomputable abbrev dedZext64 (x : Val i32) (k : Val i64 → Expr Val Cont [i64]) :=
   Expr.let_ { sig := [i32], code := .zext 32 64, args := (.var x, ()) } fun p => k p.1
-private abbrev dedArr32Load (base idx : Val i64) (k : Val i32 → Expr Val Cont [i64]) :=
+private noncomputable abbrev dedArr32Load (base idx : Val i64) (k : Val i32 → Expr Val Cont [i64])
+    :=
   dedOp64 (.mul i64) (.var idx) (.imm 4#64) fun o =>
     dedOp64 (.add i64) (.var base) (.var o) fun a => Expr.load (t := i32) (.var a) k
-private abbrev dedReset (hp : Val i64) (r : BitVec 64) : Expr Val Cont [i64] :=
+private noncomputable abbrev dedReset (hp : Val i64) (r : BitVec 64) : Expr Val Cont [i64] :=
   .call (as := [i64]) (bs := []) "kissat_reset_analyzed" (.var hp, ()) fun _ => .ret (.imm r, ())
 
 private def DedSeedPost (F0 : CNF Nat) (F_cur : List (List Nat)) (cut : Nat)
@@ -234,7 +237,8 @@ private theorem ded_seed_bin_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_litera
       exact hJ1 (true, ()) m2 ⟨hb2, ext0, vsb2, hm6_2, hext2, hlen2, hw2, hcov2, hstat2,
         ⟨rfl, rfl, rfl, fun h => absurd (hct0.symm.trans h) (by decide)⟩, fun _ => hst, hm2⟩
 
-private abbrev dedEarlyExitExpr (hp : Val i64) (seed_ok : Val .bool) : Expr Val Cont [i64] :=
+private noncomputable abbrev dedEarlyExitExpr (hp : Val i64) (seed_ok : Val .bool)
+    : Expr Val Cont [i64] :=
   .call (as := [i64]) (bs := []) "kissat_reset_analyzed" (.var hp, ()) fun _ =>
     .jnz (.var seed_ok)
       (dedAddLoad i64 hp 192#64 fun ld => dedCmp64 .eq (.var ld) (.imm 1#64) fun p2 =>
@@ -314,7 +318,8 @@ private theorem dedFocus_of_tmp {hp h_ptr h ext vs R m}
       DedTmpTail hp h_ptr ext vs R) m) : (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
   unfold DedTmpTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
 
-private abbrev dedHafterExpr (hp tmp_lits_p : Val i64) (uip_v : Val i32) : Expr Val Cont [i64] :=
+private noncomputable abbrev dedHafterExpr (hp tmp_lits_p : Val i64) (uip_v : Val i32)
+    : Expr Val Cont [i64] :=
   dedCmp32 .eq (.var uip_v) (.imm 0xFFFFFFFF#32) fun p => .jnz (.var p) (dedReset hp 0#64)
     (.let_ { sig := [i32], code := .sext 32 64, args := (.imm 0#32, ()) } fun p1 =>
       dedOp64 (.mul i64) (.var p1.1) (.imm 4#64) fun p2 =>
@@ -379,7 +384,8 @@ private theorem dedFocus_of_arena {hp h_ptr h ext vs R m}
       DedArenaTail hp h_ptr ext vs R) m) : (DedFocusMem hp h_ptr h ext vs ⋆ R) m := by
   unfold DedArenaTail at hm; unfold DedFocusMem; dsimp only [FullHdr.At] at *; exact sep_ac hm
 
-private abbrev dedOtfsSubsumeRet2Expr (hp resolved_v init_res_sz old_ct old_cr : Val i64)
+private noncomputable abbrev dedOtfsSubsumeRet2Expr (hp resolved_v init_res_sz old_ct old_cr
+    : Val i64)
     (new_confl_arg : Arg Val i32) (to_bin : Bool) : Expr Val Cont [i64] :=
   .group (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
     dedAddLoad i64 hp 272#64 fun ld => dedAddStore i64 (.var ld) hp 1144#64 (dedReset hp 2#64))
@@ -391,11 +397,11 @@ private abbrev dedOtfsSubsumeRet2Expr (hp resolved_v init_res_sz old_ct old_cr :
             (.var hp, new_confl_arg, .var old_ct, .var old_cr, .imm to_bin, ())
             fun _ => .jump Js.1 PUnit.unit) (.jump Js.1 PUnit.unit)) (.jump Js.1 PUnit.unit)
 
-private abbrev dedOtfsBinTrueExpr (hp : Val i64) (_rsn : Val i32)
+private noncomputable abbrev dedOtfsBinTrueExpr (hp : Val i64) (_rsn : Val i32)
     (resolved_v init_res_sz old_ct old_cr : Val i64) : Expr Val Cont [i64] :=
   dedOtfsSubsumeRet2Expr hp resolved_v init_res_sz old_ct old_cr (.imm 0#32) true
 
-private abbrev dedOtfsLargeTrueExpr (hp : Val i64) (rsn : Val i32)
+private noncomputable abbrev dedOtfsLargeTrueExpr (hp : Val i64) (rsn : Val i32)
     (resolved_v init_res_sz old_ct old_cr : Val i64) : Expr Val Cont [i64] :=
   dedAddStore i64 (.imm 2#64) hp 528#64
     (dedZext64 rsn fun r64 => dedAddStore i64 (.var r64) hp 176#64
@@ -825,7 +831,7 @@ private theorem ded_otfs_large_wp {Γ : Env} (hClr : Γ.Has "kissat_reset_analyz
                   ← hs3.stat.cur_vars]; exact huip_lt
               exact hna1 rsn htr_lt hrsn_u hrsn_ne hnb heq, by rw [hcr_nat]; exact hmem_lits.1⟩
 
-private abbrev dedRsnAfterExpr (hp : Val i64) (p_bv rsn : Val i32)
+private noncomputable abbrev dedRsnAfterExpr (hp : Val i64) (p_bv rsn : Val i32)
     (res_next init_res_sz : Val i64) (Js : Cont [i64, i32, i64]) : Expr Val Cont [i64] :=
   dedAddLoad i64 hp 184#64 fun ld => dedAddLoad i64 hp 1144#64 fun ld1 =>
     .group (fun _ => Blocks.cons (fun (p2 : Tup Val [i64]) =>
@@ -1078,7 +1084,7 @@ private theorem ded_lp_rsn_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" 
     st.cut_cur st.hcut_le hidx'_cut_s hidx'_te hpos_res hs3 hp_nat hrsn_eq
     hl_p hrsn_ar hall_mrk' hres_bd_l hinit_l hm2
 
-private abbrev dedSeedBody (hp : Val i64) (Js : Cont [.bool]) : Expr Val Cont [i64] :=
+private noncomputable abbrev dedSeedBody (hp : Val i64) (Js : Cont [.bool]) : Expr Val Cont [i64] :=
   dedAddLoad i64 hp 528#64 fun ld => dedCmp64 .eq (.var ld) (.imm 1#64) fun p => .jnz (.var p)
     (.group (fun _ => Blocks.cons (fun (p : Tup Val [.bool]) => .jump Js (.var p.1, ()))
       Blocks.nil) fun J1 => dedAddLoad i64 hp 536#64 fun ld => dedTrunc32 ld fun p =>
@@ -1204,7 +1210,8 @@ private theorem ded_seed_wp {Γ : Env} (hLit : Γ.Has "kissat_analyze_literal" a
                   have h1_cf : (h0.confl_ref + 3#64).toNat = h0.confl_ref.toNat + 3 := by bv_omega
                   exact absurd (BitVec.le_def.mpr (by rw [h1_cf]; exact hbd0)) hno)
 
-private abbrev dedLpMrkExpr (hp tc_v res_v mrk_p lvl_p rsn_p : Val i64) (ld10 cl_v : Val i32)
+private noncomputable abbrev dedLpMrkExpr (hp tc_v res_v mrk_p lvl_p rsn_p : Val i64) (ld10 cl_v
+    : Val i32)
     (init_res_sz p22 : Val i64) (v32 : Val i32) (B : Cont [i64, i64, i32, i64])
     (Js : Cont [i64, i32, i64]) : Expr Val Cont [i64] :=
   dedZext64 v32 fun p28 => dedOp64 (.add i64) (.var mrk_p) (.var p28) fun p29 =>
@@ -1232,7 +1239,8 @@ private abbrev dedLpMrkExpr (hp tc_v res_v mrk_p lvl_p rsn_p : Val i64) (ld10 cl
                   (.jump Js (.var tc_v, .imm 0xFFFFFFFF#32, .var res_v, ())))
                 (.jump Js (.var tc_v, .imm 0xFFFFFFFF#32, .var res_v, ()))
 
-private abbrev dedLpIterExpr (hp tc_v idx_v res_v cv_v trl_p mrk_p lvl_p rsn_p : Val i64)
+private noncomputable abbrev dedLpIterExpr (hp tc_v idx_v res_v cv_v trl_p mrk_p lvl_p rsn_p
+    : Val i64)
     (cl_v : Val i32) (init_res_sz : Val i64)
     (B : Cont [i64, i64, i32, i64]) (L : Cont [i64, i64, i64]) : Expr Val Cont [i64] :=
   dedCmp64 .ugt (.var tc_v) (.imm 0#64) fun p => .jnz (.var p)
@@ -1398,7 +1406,8 @@ private theorem ded_lp_iter_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason"
                   rfl, rfl, rfl, hm_st⟩
     · ftactic => exact hB (dedBrkState_of_lp st) m' hm_st
 
-private abbrev dedWhileExpr (hp tc_0 te_0 cv_v trl_p mrk_p lvl_p rsn_p tmp_lits_p : Val i64)
+private noncomputable abbrev dedWhileExpr (hp tc_0 te_0 cv_v trl_p mrk_p lvl_p rsn_p tmp_lits_p
+    : Val i64)
     (cl_v : Val i32) (init_res_sz : Val i64) : Expr Val Cont [i64] :=
   .group (fun _ => Blocks.cons (fun (p_19 : Tup Val [i64, i64, i32, i64]) =>
     dedHafterExpr hp tmp_lits_p p_19.2.2.1) Blocks.nil) fun Js =>
@@ -1443,7 +1452,8 @@ private theorem ded_while_wp {Γ : Env} (hRsn : Γ.Has "kissat_analyze_reason" a
       Nat.le_refl _, hst_b, Nat.le_refl _, by simp, fun _ => rfl, fun _ => hb_confl⟩
     dsimp only; exact hL st0 m1 hm_b
 
-private abbrev dedPostSeedExpr (hp : Val i64) (seed_ok : Val .bool) : Expr Val Cont [i64] :=
+private noncomputable abbrev dedPostSeedExpr (hp : Val i64) (seed_ok : Val .bool)
+    : Expr Val Cont [i64] :=
   dedAddLoad i64 hp 1144#64 fun ld => dedAddLoad i64 hp 184#64 fun ld1 =>
     .group (fun _ => Blocks.cons (fun (_ : Tup Val []) => dedEarlyExitExpr hp seed_ok) Blocks.nil)
       fun Js => .jnz (.var seed_ok)

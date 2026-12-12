@@ -39,8 +39,6 @@ with the position-independent RV32IM assembler (`LeanQbe.T.Rv32.Assemble`) and H
 
 set_option autoImplicit false
 
-@[expose] public section
-
 namespace LeanQbe.T.Rv32
 
 open Kraken.RISCV
@@ -49,17 +47,19 @@ open Kraken.RISCV.Stack
 open Std
 open Std.ExtHashMap
 
+public section
+
 /-! ## 1. Deterministic Public Leakage Transformer (`pubRunTrace`, `rv32ByteLeakTransform`) -/
 
 /-- Map directive-level `.execPc pc` fetch markers to byte-level 4-byte `.fetch pc32 4` events,
 preserving all operand, memory, branch, and indirect-jump leakage events verbatim. -/
-def hostEventToByte (e : Kraken.RISCV.CT.LeakEvent 32) : Kraken.RISCV.CT.LeakEvent 32 :=
+@[expose] def hostEventToByte (e : Kraken.RISCV.CT.LeakEvent 32) : Kraken.RISCV.CT.LeakEvent 32 :=
   match e with
   | .execPc pc => .fetch (pc.toBitVec.setWidth 32) 4
   | other      => other
 
 /-- Map a directive-level `LeakTrace 32` to its corresponding byte-level `LeakTrace 32`. -/
-def hostTraceToByte (tr : Kraken.RISCV.CT.LeakTrace 32) : Kraken.RISCV.CT.LeakTrace 32 :=
+@[expose] def hostTraceToByte (tr : Kraken.RISCV.CT.LeakTrace 32) : Kraken.RISCV.CT.LeakTrace 32 :=
   tr.map hostEventToByte
 
 theorem hostTraceToByte_nil : hostTraceToByte [] = [] := rfl
@@ -82,7 +82,7 @@ theorem hostTraceToByte_operation_leakEvents [Kraken.Labels] (prof : CtProfile)
   | atomic _ | sc _ | csr _ | mret | wfi | cflush => rfl
 
 /-- Total functionalization of `PubRun` (`<= std3`), uniquely determined via `PubRun_det`. -/
-noncomputable def pubRunTrace [Host] (ps₀ : PubState)
+@[expose] noncomputable def pubRunTrace [Host] (ps₀ : PubState)
     (src : LeanQbe.T.CT.LeakTrace) : Kraken.RISCV.CT.LeakTrace 32 :=
   open Classical in
   if h : ∃ tgt, PubRun ps₀ src tgt then Classical.choose h else []
@@ -98,7 +98,7 @@ theorem pubRunTrace_eq [Host] {ps₀ : PubState} {src : LeanQbe.T.CT.LeakTrace}
 /-- Deterministic byte-level compiler leakage transformer `γ(prog, fnName, baseAddr, sp0, ra)`:
 maps any source `LeanQbe.T.CT.LeakTrace` to the exact RISC-V `Zkt` byte-level `LeakTrace 32`
 using strictly public layout and ABI parameters (zero secret dependence). -/
-noncomputable def rv32ByteLeakTransform (p : Program) (fnName : String)
+@[expose] noncomputable def rv32ByteLeakTransform (p : Program) (fnName : String)
     (baseAddr sp0 ra : BitVec 32) (src : LeanQbe.T.CT.LeakTrace) :
     Kraken.RISCV.CT.LeakTrace 32 :=
   open Classical in
@@ -127,588 +127,7 @@ theorem rv32ByteLeakTransform_eq_of_pubRun {p : Program} {fnName : String}
   dsimp only
   rw [@pubRunTrace_eq (hostOfProg p baseAddr hsize hnodup) _ _ _ hrun]
 
-/-! ## 2. Simple-PIC Invariant & Host-to-ByteSem Constant-Time Bridge -/
-
-/-- Constant expression is a literal integer offset `.int64 _`. -/
-def isSimpleConst : ConstExpr → Bool
-  | .int64 _ => true
-  | _        => false
-
-/-- Branch/jump target is either `.int64 _` or `.label _`. -/
-def isSimpleTarget : ConstExpr → Bool
-  | .int64 _ => true
-  | .label _ => true
-  | _        => false
-
-/-- Every instruction emitted by `LeanQbe.T.Rv32` uses literal `.int64` immediates/offsets and
-`.label` / `.int64` PC-relative branch/jump targets. -/
-def isSimplePicOp : Operation → Bool
-  | .LUI _ imm | .AUIPC _ imm => isSimpleConst imm
-  | .JAL _ target => isSimpleTarget target
-  | .JALR _ _ offset => isSimpleConst offset
-  | .BEQ _ _ target | .BNE _ _ target | .BLT _ _ target | .BGE _ _ target
-  | .BLTU _ _ target | .BGEU _ _ target => isSimpleTarget target
-  | .LB _ src | .LH _ src | .LW _ src | .LD _ src
-  | .LBU _ src | .LHU _ src | .LWU _ src => isSimpleConst src.offset
-  | .SB _ dst | .SH _ dst | .SW _ dst | .SD _ dst => isSimpleConst dst.offset
-  | .ADDI _ _ imm | .SLTI _ _ imm | .SLTIU _ _ imm | .XORI _ _ imm
-  | .ORI _ _ imm | .ANDI _ _ imm | .ADDIW _ _ imm => isSimpleConst imm
-  | _ => true
-
-def isSimplePicDir : Directive → Bool
-  | .label _ => true
-  | .instr i => isSimplePicOp i.op
-  | _        => false
-
-def isSimplePicProg (p : Program) : Bool :=
-  p.all isSimplePicDir
-
-private theorem isSimplePicProg_append {a b : Program}
-    (ha : isSimplePicProg a = true) (hb : isSimplePicProg b = true) :
-    isSimplePicProg (a ++ b) = true := by
-  simp only [isSimplePicProg, List.all_append, Bool.and_eq_true]
-  exact ⟨ha, hb⟩
-
-private theorem isSimplePicProg_emitLi32 (rd : Reg) (v : BitVec 32) :
-    isSimplePicProg (emitLi32 rd v) = true := by
-  unfold emitLi32; split <;> rfl
-
-private theorem isSimplePicProg_emitAddSpImm (rd base : Reg) (off : Int) :
-    isSimplePicProg (emitAddSpImm rd base off) = true := by
-  unfold emitAddSpImm
-  split
-  · rfl
-  · exact isSimplePicProg_append (isSimplePicProg_emitLi32 _ _) rfl
-
-private theorem isSimplePicProg_emitLoadSlot (rd : Reg) (slotIdx : Nat) :
-    isSimplePicProg (emitLoadSlot rd slotIdx) = true := by
-  unfold emitLoadSlot; dsimp only
-  split
-  · rfl
-  · exact isSimplePicProg_append (isSimplePicProg_emitLi32 _ _) rfl
-
-private theorem isSimplePicProg_emitStoreSlot (rs : Reg) (slotIdx : Nat) :
-    isSimplePicProg (emitStoreSlot rs slotIdx) = true := by
-  unfold emitStoreSlot; dsimp only
-  split
-  · rfl
-  · exact isSimplePicProg_append (isSimplePicProg_emitLi32 _ _) rfl
-
-private theorem isSimplePicProg_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t}
-    {slotOf : Nat → Nat} {ds : Program} (h : emitLoadArg rd t a slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  unfold emitLoadArg at h
-  split at h
-  · cases h
-  · cases a with
-    | var idx =>
-      simp only [Option.some.injEq] at h; subst h
-      exact isSimplePicProg_emitLoadSlot rd (slotOf idx)
-    | imm c =>
-      cases hw : rv32ValToWord t c with
-      | none => simp [hw] at h
-      | some w =>
-        simp only [hw, Option.map_some, Option.some.injEq] at h; subst h
-        exact isSimplePicProg_emitLi32 rd w
-
-private theorem isSimplePicProg_emitMaskWidth (rd : Reg) (n : Nat) :
-    isSimplePicProg (emitMaskWidth rd n) = true := by
-  unfold emitMaskWidth; split <;> rfl
-
-private theorem isSimplePicProg_emitSextFrom (rd : Reg) (n : Nat) :
-    isSimplePicProg (emitSextFrom rd n) = true := by
-  unfold emitSextFrom; split <;> rfl
-
-private theorem isSimplePicProg_emitMaskShiftAmt (n : Nat) :
-    isSimplePicProg (emitMaskShiftAmt n) = true := by
-  unfold emitMaskShiftAmt; split <;> rfl
-
-private theorem isSimplePicProg_emitCmp (o : CmpOp) (n : Nat) :
-    isSimplePicProg (emitCmp o n) = true := by
-  cases o <;> simp only [emitCmp]
-  all_goals
-    repeat apply isSimplePicProg_append
-    all_goals first
-      | exact isSimplePicProg_emitSextFrom _ _
-      | rfl
-
-private theorem isSimplePicProg_emitBinOp {t : Ty} {a b : Arg K t} {body : Program}
-    {dstSlot : Nat} {slotOf : Nat → Nat} {ds : Program}
-    (hbody : isSimplePicProg body = true)
-    (h : emitBinOp t a b body dstSlot slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  unfold emitBinOp at h
-  cases h0 : emitLoadArg .t0 t a slotOf with
-  | none => simp [h0] at h
-  | some c0 =>
-    cases h1 : emitLoadArg .t1 t b slotOf with
-    | none => simp [h0, h1] at h
-    | some c1 =>
-      simp only [h0, h1, Option.some.injEq] at h; subst h
-      exact isSimplePicProg_append
-        (isSimplePicProg_append
-          (isSimplePicProg_append (isSimplePicProg_emitLoadArg h0) (isSimplePicProg_emitLoadArg h1))
-          hbody)
-        (isSimplePicProg_emitStoreSlot .t0 dstSlot)
-
-private theorem isSimplePicProg_emitUnOp {t : Ty} {a : Arg K t} {body : Program}
-    {dstSlot : Nat} {slotOf : Nat → Nat} {ds : Program}
-    (hbody : isSimplePicProg body = true)
-    (h : emitUnOp t a body dstSlot slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  unfold emitUnOp at h
-  cases h0 : emitLoadArg .t0 t a slotOf with
-  | none => simp [h0] at h
-  | some c0 =>
-    simp only [h0, Option.some.injEq] at h; subst h
-    exact isSimplePicProg_append
-      (isSimplePicProg_append (isSimplePicProg_emitLoadArg h0) hbody)
-      (isSimplePicProg_emitStoreSlot .t0 dstSlot)
-
-private theorem isSimplePicProg_emitOp {sig rs : List Ty} {code : OpCode sig rs}
-    {args : Tup (Arg K) sig} {dstSlots : List Nat} {slotOf : Nat → Nat} {ds : Program}
-    (h : emitOp code args dstSlots slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  cases dstSlots with
-  | nil => cases h
-  | cons dstSlot rest =>
-    cases rest with
-    | cons _ _ => cases h
-    | nil =>
-      cases code with
-      | copy _ => rcases args with ⟨_, ⟨⟩⟩; exact isSimplePicProg_emitUnOp rfl h
-      | add t | sub t | mul t | and t | or t | xor t | shl t | lshr t | ashr t =>
-        rcases args with ⟨_, _, ⟨⟩⟩
-        cases t with
-        | bool => first | cases h | exact isSimplePicProg_emitBinOp rfl h
-        | bits n =>
-          match n with
-          | 8 | 16 | 32 =>
-            apply isSimplePicProg_emitBinOp ?_ h
-            repeat apply isSimplePicProg_append
-            all_goals first
-              | exact isSimplePicProg_emitMaskWidth _ _
-              | exact isSimplePicProg_emitSextFrom _ _
-              | exact isSimplePicProg_emitMaskShiftAmt _
-              | rfl
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | float _ | pair _ _ => cases h
-      | neg t | not t =>
-        rcases args with ⟨_, ⟨⟩⟩
-        cases t with
-        | bool => first | cases h | exact isSimplePicProg_emitUnOp rfl h
-        | bits n =>
-          match n with
-          | 8 | 16 | 32 =>
-            apply isSimplePicProg_emitUnOp ?_ h
-            repeat apply isSimplePicProg_append
-            all_goals first
-              | exact isSimplePicProg_emitMaskWidth _ _
-              | rfl
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | float _ | pair _ _ => cases h
-      | cmp o t _ _ =>
-        rcases args with ⟨_, _, ⟨⟩⟩
-        cases t with
-        | bits n =>
-          match n with
-          | 8 | 16 | 32 => exact isSimplePicProg_emitBinOp (isSimplePicProg_emitCmp o _) h
-          | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-          | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-          | _ + 33 => cases h
-        | bool | float _ | pair _ _ => cases h
-      | select t =>
-        rcases args with ⟨c, a, b, ⟨⟩⟩
-        dsimp only [emitOp] at h
-        cases h0 : emitLoadArg .t0 .bool c slotOf with
-        | none => simp [h0] at h
-        | some c0 =>
-          cases h1 : emitLoadArg .t1 t a slotOf with
-          | none => simp [h0, h1] at h
-          | some c1 =>
-            cases h2 : emitLoadArg .t2 t b slotOf with
-            | none => simp [h0, h1, h2] at h
-            | some c2 =>
-              simp only [h0, h1, h2, Option.some.injEq] at h; subst h
-              repeat apply isSimplePicProg_append
-              · exact isSimplePicProg_emitLoadArg h0
-              · exact isSimplePicProg_emitLoadArg h1
-              · exact isSimplePicProg_emitLoadArg h2
-              · rfl
-              · exact isSimplePicProg_emitStoreSlot .t0 dstSlot
-      | ofBool n =>
-        rcases args with ⟨_, ⟨⟩⟩
-        match n with
-        | 8 | 16 | 32 => exact isSimplePicProg_emitUnOp rfl h
-        | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 9 | 10 | 11 | 12 | 13 | 14 | 15
-        | 17 | 18 | 19 | 20 | 21 | 22 | 23 | 24 | 25 | 26 | 27 | 28 | 29 | 30 | 31
-        | _ + 33 => cases h
-      | zext _ _ =>
-        rcases args with ⟨_, ⟨⟩⟩; dsimp only [emitOp] at h
-        split at h
-        · exact isSimplePicProg_emitUnOp rfl h
-        · cases h
-      | sext m n =>
-        rcases args with ⟨_, ⟨⟩⟩; dsimp only [emitOp] at h
-        split at h
-        · exact isSimplePicProg_emitUnOp
-            (isSimplePicProg_append
-              (isSimplePicProg_emitSextFrom .t0 m) (isSimplePicProg_emitMaskWidth .t0 n)) h
-        · cases h
-      | trunc _ n =>
-        rcases args with ⟨_, ⟨⟩⟩; dsimp only [emitOp] at h
-        split at h
-        · exact isSimplePicProg_emitUnOp (isSimplePicProg_emitMaskWidth .t0 n) h
-        · cases h
-      | udiv _ | urem _ =>
-        rcases args with ⟨_, _, ⟨⟩⟩; dsimp only [emitOp] at h
-        split at h
-        · exact isSimplePicProg_emitBinOp rfl h
-        · cases h
-      | sdiv n | srem n =>
-        rcases args with ⟨_, _, ⟨⟩⟩; dsimp only [emitOp] at h
-        split at h
-        · apply isSimplePicProg_emitBinOp ?_ h
-          repeat apply isSimplePicProg_append
-          all_goals first
-            | exact isSimplePicProg_emitSextFrom _ _
-            | exact isSimplePicProg_emitMaskWidth _ _
-            | rfl
-        · split at h
-          · exact isSimplePicProg_emitBinOp rfl h
-          · cases h
-      | _ => cases h
-
-private theorem isSimplePicProg_emitLoadHeap {t : Ty} {addrArg : Arg K i64} {dstSlot : Nat}
-    {slotOf : Nat → Nat} {ds : Program} (h : emitLoadHeap t addrArg dstSlot slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  have hmk : ∀ (cAddr body : Program),
-      isSimplePicProg cAddr = true → isSimplePicProg body = true →
-      isSimplePicProg (cAddr ++ body ++ emitStoreSlot .t0 dstSlot) = true :=
-    fun _ _ hA hB => isSimplePicProg_append (isSimplePicProg_append hA hB)
-      (isSimplePicProg_emitStoreSlot .t0 dstSlot)
-  cases t with
-  | bool =>
-    dsimp only [emitLoadHeap] at h
-    cases hA : emitLoadArg .t0 i64 addrArg slotOf with
-    | none => simp [hA] at h
-    | some cA =>
-      simp only [hA, Option.map_some, Option.some.injEq] at h; subst h
-      exact hmk cA _ (isSimplePicProg_emitLoadArg hA) rfl
-  | bits n =>
-    match n, h with
-    | 8, h | 16, h | 32, h =>
-      dsimp only [emitLoadHeap] at h
-      cases hA : emitLoadArg .t0 i64 addrArg slotOf with
-      | none => simp [hA] at h
-      | some cA =>
-        simp only [hA, Option.map_some, Option.some.injEq] at h; subst h
-        exact hmk cA _ (isSimplePicProg_emitLoadArg hA) rfl
-    | 0, h | 1, h | 2, h | 3, h | 4, h | 5, h | 6, h | 7, h | 9, h | 10, h
-    | 11, h | 12, h | 13, h | 14, h | 15, h | 17, h | 18, h | 19, h | 20, h
-    | 21, h | 22, h | 23, h | 24, h | 25, h | 26, h | 27, h | 28, h | 29, h
-    | 30, h | 31, h | _ + 33, h => cases h
-  | float _ | pair _ _ => cases h
-
-private theorem isSimplePicProg_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
-    {slotOf : Nat → Nat} {ds : Program} (h : emitStoreHeap t v a slotOf = some ds) :
-    isSimplePicProg ds = true := by
-  cases t with
-  | bool | float _ | pair _ _ => cases h
-  | bits n =>
-    match n, v, h with
-    | 32, v, h =>
-      dsimp only [emitStoreHeap] at h
-      cases hA : emitLoadArg .t0 i64 a slotOf with
-      | none => simp [hA] at h
-      | some cA =>
-        cases hV : emitLoadArg .t1 (.bits 32) v slotOf with
-        | none => simp [hA, hV] at h
-        | some cV =>
-          simp only [hA, hV, Option.some.injEq] at h; subst h
-          exact isSimplePicProg_append
-            (isSimplePicProg_append
-              (isSimplePicProg_emitLoadArg hA) (isSimplePicProg_emitLoadArg hV))
-            rfl
-    | 0, _, h | 1, _, h | 2, _, h | 3, _, h | 4, _, h | 5, _, h | 6, _, h | 7, _, h
-    | 8, _, h | 9, _, h | 10, _, h | 11, _, h | 12, _, h | 13, _, h | 14, _, h | 15, _, h
-    | 16, _, h | 17, _, h | 18, _, h | 19, _, h | 20, _, h | 21, _, h | 22, _, h | 23, _, h
-    | 24, _, h | 25, _, h | 26, _, h | 27, _, h | 28, _, h | 29, _, h | 30, _, h | 31, _, h
-    | _ + 33, _, h => cases h
-
-private theorem isSimplePicProg_emitStoreRegsToSlots :
-    ∀ {regs : List Reg} {slot n : Nat} {ds : Program},
-      emitStoreRegsToSlots regs slot n = some ds → isSimplePicProg ds = true
-  | _, _, 0, _, h => by simp only [emitStoreRegsToSlots, Option.some.injEq] at h; subst h; rfl
-  | [], _, _ + 1, _, h => by cases h
-  | r :: rs, slot, n + 1, _, h => by
-    simp only [emitStoreRegsToSlots] at h
-    cases hR : emitStoreRegsToSlots rs (slot + 1) n with
-    | none => simp [hR] at h
-    | some cR =>
-      simp only [hR, Option.map_some, Option.some.injEq] at h; subst h
-      exact isSimplePicProg_append
-        (isSimplePicProg_emitStoreSlot r slot) (isSimplePicProg_emitStoreRegsToSlots hR)
-
-private theorem isSimplePicProg_emitLoadArgsToRegs {slotOf : Nat → Nat} :
-    ∀ {regs : List Reg} {ts : List Ty} {args : Tup (Arg K) ts} {ds : Program},
-      emitLoadArgsToRegs slotOf regs args = some ds → isSimplePicProg ds = true
-  | _, [], (), _, h => by simp only [emitLoadArgsToRegs, Option.some.injEq] at h; subst h; rfl
-  | [], _ :: _, _, _, h => by cases h
-  | r :: rs, _ :: _, (a, as), _, h => by
-    simp only [emitLoadArgsToRegs] at h
-    cases hA : emitLoadArg r _ a slotOf with
-    | none => simp [hA] at h
-    | some cA =>
-      cases hR : emitLoadArgsToRegs slotOf rs as with
-      | none => simp [hA, hR] at h
-      | some cR =>
-        simp only [hA, hR, Option.some.injEq] at h; subst h
-        exact isSimplePicProg_append
-          (isSimplePicProg_emitLoadArg hA) (isSimplePicProg_emitLoadArgsToRegs hR)
-
-private theorem isSimplePicProg_emitArgsToTmp {slotOf : Nat → Nat} :
-    ∀ {ts : List Ty} {args : Tup (Arg K) ts} {tmp : Nat} {ds : Program},
-      emitArgsToTmp slotOf args tmp = some ds → isSimplePicProg ds = true
-  | [], (), _, _, h => by simp only [emitArgsToTmp, Option.some.injEq] at h; subst h; rfl
-  | _ :: _, (a, as), tmp, _, h => by
-    simp only [emitArgsToTmp] at h
-    cases hA : emitLoadArg .t0 _ a slotOf with
-    | none => simp [hA] at h
-    | some cA =>
-      cases hR : emitArgsToTmp slotOf as (tmp + 1) with
-      | none => simp [hA, hR] at h
-      | some cR =>
-        simp only [hA, hR, Option.some.injEq] at h; subst h
-        exact isSimplePicProg_append
-          (isSimplePicProg_append
-            (isSimplePicProg_emitLoadArg hA) (isSimplePicProg_emitStoreSlot .t0 tmp))
-          (isSimplePicProg_emitArgsToTmp hR)
-
-private theorem isSimplePicProg_emitCopyFromTmp :
-    ∀ (moves : List (Nat × Nat)) (tmp : Nat),
-      isSimplePicProg (emitCopyFromTmp moves tmp) = true
-  | [], _ => rfl
-  | (_, dst) :: rest, tmp =>
-    isSimplePicProg_append
-      (isSimplePicProg_append
-        (isSimplePicProg_emitLoadSlot .t0 tmp) (isSimplePicProg_emitStoreSlot .t0 dst))
-      (isSimplePicProg_emitCopyFromTmp rest (tmp + 1))
-
-private theorem isSimplePicProg_emitParallelArgMoves {ts : List Ty} {args : Tup (Arg K) ts}
-    {slotOf : Nat → Nat} {dstBase tmpBase : Nat} {ds : Program}
-    (h : emitParallelArgMoves args slotOf dstBase tmpBase = some ds) :
-    isSimplePicProg ds = true := by
-  unfold emitParallelArgMoves at h
-  cases hp1 : emitArgsToTmp slotOf args tmpBase with
-  | none => simp [hp1] at h
-  | some c1 =>
-    simp only [hp1, Option.map_some, Option.some.injEq] at h; subst h
-    exact isSimplePicProg_append
-      (isSimplePicProg_emitArgsToTmp hp1) (isSimplePicProg_emitCopyFromTmp _ _)
-
-mutual
-private theorem compileTFlat_isSimplePic {fnName : Sym} {tmpBase numSlots fb : Nat}
-    {rs : List Ty} :
-    ∀ (tf : TFlat rs) (nv : Nat) (lblStack : List (Label × Nat)) (nextLbl : Nat)
-      {code : Program} {nl' : Nat},
-      compileTFlat fnName tmpBase numSlots fb tf nv lblStack nextLbl = some (code, nl') →
-      isSimplePicProg code = true
-  | .let_ (ts := ts) op k, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases h1 : emitOp op.code op.args (rangeFrom nv ts.length) (slotOfDepth nv) with
-    | none => simp [h1] at h
-    | some c1 =>
-      cases h2 : compileTFlat fnName tmpBase numSlots fb k (nv + ts.length) lblStack nextLbl with
-      | none => simp [h1, h2] at h
-      | some r2 =>
-        rcases r2 with ⟨c2, nl'⟩
-        simp only [h1, h2, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact isSimplePicProg_append
-          (isSimplePicProg_emitOp h1) (compileTFlat_isSimplePic k _ _ _ h2)
-  | .load t a k, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases h1 : emitLoadHeap t a nv (slotOfDepth nv) with
-    | none => simp [h1] at h
-    | some c1 =>
-      cases h2 : compileTFlat fnName tmpBase numSlots fb k (nv + 1) lblStack nextLbl with
-      | none => simp [h1, h2] at h
-      | some r2 =>
-        rcases r2 with ⟨c2, nl'⟩
-        simp only [h1, h2, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact isSimplePicProg_append
-          (isSimplePicProg_emitLoadHeap h1) (compileTFlat_isSimplePic k _ _ _ h2)
-  | .store v a k, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases h1 : emitStoreHeap _ v a (slotOfDepth nv) with
-    | none => simp [h1] at h
-    | some c1 =>
-      cases h2 : compileTFlat fnName tmpBase numSlots fb k nv lblStack nextLbl with
-      | none => simp [h1, h2] at h
-      | some r2 =>
-        rcases r2 with ⟨c2, nl'⟩
-        simp only [h1, h2, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact isSimplePicProg_append
-          (isSimplePicProg_emitStoreHeap h1) (compileTFlat_isSimplePic k _ _ _ h2)
-  | .call _ bs args k _, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases hA : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
-    | none => simp [hA] at h
-    | some cA =>
-      cases hR : emitStoreRegsToSlots retRegs nv bs.length with
-      | none => simp [hA, hR] at h
-      | some cR =>
-        cases hK : compileTFlat fnName tmpBase numSlots fb k (nv + bs.length) lblStack nextLbl with
-        | none => simp [hA, hR, hK] at h
-        | some rK =>
-          rcases rK with ⟨cK, nl'⟩
-          simp only [hA, hR, hK, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          repeat apply isSimplePicProg_append
-          · exact isSimplePicProg_emitLoadArgsToRegs hA
-          · rfl
-          · exact isSimplePicProg_emitStoreRegsToSlots hR
-          · exact compileTFlat_isSimplePic k _ _ _ hK
-  | .jnz c t e, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases hC : emitLoadArg .t0 .bool c (slotOfDepth nv) with
-    | none => simp [hC] at h
-    | some cC =>
-      cases hE : compileTFlat fnName tmpBase numSlots fb e nv lblStack (nextLbl + 1) with
-      | none => simp [hC, hE] at h
-      | some rE =>
-        rcases rE with ⟨cE, nl1⟩
-        simp only [hC, hE] at h
-        cases hT : compileTFlat fnName tmpBase numSlots fb t nv lblStack nl1 with
-        | none => simp [hT] at h
-        | some rT =>
-          rcases rT with ⟨cT, nl2⟩
-          simp only [hT, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
-          repeat apply isSimplePicProg_append
-          · exact isSimplePicProg_emitLoadArg hC
-          · rfl
-          · exact compileTFlat_isSimplePic e _ _ _ hE
-          · rfl
-          · exact compileTFlat_isSimplePic t _ _ _ hT
-  | .jump j args, nv, lblStack, _, _, _, h => by
-    simp only [compileTFlat] at h
-    cases hlg : listGet? lblStack j with
-    | none => simp [hlg] at h
-    | some entry =>
-      rcases entry with ⟨_, dstBase⟩
-      simp only [hlg] at h
-      cases hm : emitParallelArgMoves args (slotOfDepth nv) dstBase tmpBase with
-      | none => simp [hm] at h
-      | some cM =>
-        simp only [hm, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact isSimplePicProg_append (isSimplePicProg_emitParallelArgMoves hm) rfl
-  | .ret vs, nv, _, _, _, _, h => by
-    simp only [compileTFlat] at h
-    cases hR : emitLoadArgsToRegs (slotOfDepth nv) retRegs vs with
-    | none => simp [hR] at h
-    | some cR =>
-      simp only [hR, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
-      repeat apply isSimplePicProg_append
-      · exact isSimplePicProg_emitLoadArgsToRegs hR
-      · exact isSimplePicProg_emitLoadSlot .ra numSlots
-      · exact isSimplePicProg_emitAddSpImm .sp .sp (fb : Int)
-      · rfl
-  | .group (sig := sig) bodies k, nv, lblStack, nextLbl, _, _, h => by
-    simp only [compileTFlat] at h
-    cases hK : compileTFlat fnName tmpBase numSlots fb k nv
-        (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
-        (nextLbl + sig.length) with
-    | none => simp [hK] at h
-    | some rK =>
-      rcases rK with ⟨_, nl2⟩
-      simp only [hK] at h
-      cases hB : compileTBlocks fnName tmpBase numSlots fb bodies nv
-          (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
-          (allocBlockLabels fnName nv nextLbl sig.length) nl2 with
-      | none => simp [hB] at h
-      | some rB =>
-        rcases rB with ⟨_, nl3⟩
-        simp only [hB, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        exact isSimplePicProg_append
-          (compileTFlat_isSimplePic k _ _ _ hK) (compileTBlocks_isSimplePic bodies _ _ _ _ hB)
-  | .roAddr _ _, _, _, _, _, _, h
-  | .callTable _ _ _ _ _, _, _, _, _, _, h
-  | .exit _ _, _, _, _, _, _, h => by cases h
-  | .hlt, _, _, _, _, _, h => by
-    simp only [compileTFlat, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    rfl
-
-private theorem compileTBlocks_isSimplePic {fnName : Sym} {tmpBase numSlots fb : Nat}
-    {rs : List Ty} :
-    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (nv : Nat)
-      (lblStack entries : List (Label × Nat)) (nextLbl : Nat) {code : Program} {nl' : Nat},
-      compileTBlocks fnName tmpBase numSlots fb bs nv lblStack entries nextLbl = some (code, nl') →
-      isSimplePicProg code = true
-  | [], .nil, _, _, [], _, _, _, h => by
-    simp only [compileTBlocks, Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, _⟩; rfl
-  | [], .nil, _, _, _ :: _, _, _, _, h => by cases h
-  | _ :: _, .cons _ _, _, _, [], _, _, _, h => by cases h
-  | ts :: _, .cons b bs, nv, lblStack, (lbl, _) :: rest, nextLbl, _, _, h => by
-    simp only [compileTBlocks] at h
-    cases hB : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
-    | none => simp [hB] at h
-    | some rB =>
-      rcases rB with ⟨cB, nl1⟩
-      simp only [hB] at h
-      cases hBs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 with
-      | none => simp [hBs] at h
-      | some rBs =>
-        simp only [hBs, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
-        change isSimplePicProg ([.label lbl] ++ (cB ++ _)) = true
-        exact isSimplePicProg_append rfl
-          (isSimplePicProg_append
-            (compileTFlat_isSimplePic b _ _ _ hB) (compileTBlocks_isSimplePic bs _ _ _ _ hBs))
-end
-
-theorem compileTFlatModule_isSimplePic :
-    ∀ {fns : List TFlatFn} {prog : Program},
-      compileTFlatModule fns = some prog → isSimplePicProg prog = true
-  | [], _, h => by simp only [compileTFlatModule, Option.some.injEq] at h; subst h; rfl
-  | f :: rest, _, h => by
-    simp only [compileTFlatModule] at h
-    cases hF : compileTFlatFn f with
-    | none => simp [hF] at h
-    | some cF =>
-      cases hR : compileTFlatModule rest with
-      | none => simp [hF, hR] at h
-      | some cR =>
-        simp only [hF, hR, Option.some.injEq] at h; subst h
-        have hcF : isSimplePicProg cF = true := by
-          unfold compileTFlatFn at hF; dsimp only at hF
-          cases hSt : emitStoreRegsToSlots argRegs 0 f.as.length with
-          | none => simp [hSt] at hF
-          | some cSt =>
-            cases hBd : compileTFlat f.name (fnVarSlots f) (fnNumSlots f) (fnFrameBytes f)
-                f.body f.as.length [] 0 with
-            | none => simp [hSt, hBd] at hF
-            | some rBd =>
-              simp only [hSt, hBd, Option.some.injEq] at hF; subst hF
-              repeat apply isSimplePicProg_append
-              · exact isSimplePicProg_emitAddSpImm .sp .sp _
-              · exact isSimplePicProg_emitStoreSlot .ra _
-              · exact isSimplePicProg_emitStoreRegsToSlots hSt
-              · exact compileTFlat_isSimplePic f.body _ _ _ hBd
-        change isSimplePicProg ([.label f.name] ++ cF ++ cR) = true
-        exact isSimplePicProg_append
-          (isSimplePicProg_append rfl hcF) (compileTFlatModule_isSimplePic hR)
+/-! ## 2. Host-to-ByteSem Constant-Time Bridge -/
 
 private theorem operation_leakEvents_resolve_simple
     {Lhost L0 : Kraken.Labels} {span0 spanBase : Std.Rco Int64}
@@ -1706,11 +1125,81 @@ section ExamplesInstantiation
 
 open LeanQbe.T.Rv32.Examples
 
+/-- Generic `[i32]`-return, entry-offset-0 specialization of `compileRv32_hasPubLeakAt` shared by
+`ctMemEqual32`, `addMul32`, and `sumArray32`. -/
+private theorem compileRv32_i32_byteHasPubLeakAt
+    {SrcPub SrcSec : Type} {fn : Fn} (hrs : fn.rs = [i32])
+    {tf : TFlat fn.rs} {prog : Program} {img : ByteArray}
+    {entries : List (String × Nat)} {bound : Nat}
+    {baseAddr ra : BitVec 32}
+    {mkArgs : SrcPub → SrcSec → Tup Val fn.as}
+    {mkMem : SrcPub → SrcSec → Mem 64}
+    {valid : SrcPub → SrcSec → Prop}
+    {retVal : SrcPub → SrcSec → BitVec 32}
+    {srcPubLeak : SrcPub → LeanQbe.T.CT.LeakTrace}
+    (R : SrcPub → SrcSec → Mem 32 → Prop)
+    (hwf : fn.Wf)
+    (hreify : reifyFunc fn.body = tf)
+    (hchk : checkTFlatModule [⟨fn.name, fn.as, fn.rs, tf⟩] = true)
+    (hnoStores : noStoresFlat tf = true)
+    (hcomp : compileTFlatModule [⟨fn.name, fn.as, fn.rs, tf⟩] = some prog)
+    (himg : checkRv32Image prog img entries = true)
+    (hentry : lookupOffset entries fn.name = some 0)
+    (hboundEq : bound = fnStackBound [⟨fn.name, fn.as, fn.rs, tf⟩] ⟨fn.name, fn.as, fn.rs, tf⟩)
+    (halign : baseAddr.toNat % 4 = 0)
+    (hfit : baseAddr.toNat + img.size < 2 ^ 32)
+    (hraAlign : ra.toNat % 4 = 0)
+    (hraOut : RaOutside32 baseAddr img.size ra)
+    (hsmooth : Func.IsSmoothCT .portable WpEnvG.empty fn.body mkArgs mkMem valid
+      (fun pub sec rets m' => (hrs ▸ rets).1 = retVal pub sec ∧ m' = mkMem pub sec) srcPubLeak) :
+    ByteHasPubLeakAt
+      (Pub := Rv32SmoothPub SrcPub) (Sec := Rv32SmoothSec SrcSec)
+      .rv32im .zkt img baseAddr
+      (fun _ => Int64.ofBitVec (ra.zeroExtend 64))
+      (fun _ sec =>
+        ⟨{ sec.s with dmem := sec.s.dmem.union sec.codeMem },
+         Int64.ofBitVec (baseAddr.zeroExtend 64)⟩)
+      (fun pub sec =>
+        valid pub.srcPub sec.srcSec ∧
+        MemEmb sec.m32 (mkMem pub.srcPub sec.srcSec) ∧
+        Rv32ArgsIn sec.s.regs (mkArgs pub.srcPub sec.srcSec) ∧
+        sec.s.regs.get .ra = ra ∧
+        sec.s.regs.get .sp = pub.sp0 ∧
+        pub.sp0.toNat % 16 = 0 ∧
+        bound ≤ pub.sp0.toNat ∧
+        (sec.s.dmem =⋆ Eq sec.m32 ⋆ Reserve bound pub.sp0 ⋆ R pub.srcPub sec.srcSec) ∧
+        sec.s.dmem.inter sec.codeMem = ∅)
+      (fun pub sec ms' =>
+        ms'.data.regs.get .a0 = retVal pub.srcPub sec.srcSec ∧
+        Rv32Restored sec.s.regs ms'.data.regs ∧
+        ∃ d' m32',
+          ms'.data.dmem = d'.union sec.codeMem ∧
+          d'.inter sec.codeMem = ∅ ∧
+          MemEmb m32' (mkMem pub.srcPub sec.srcSec) ∧
+          (d' =⋆ Eq m32' ⋆ Reserve bound pub.sp0 ⋆ R pub.srcPub sec.srcSec))
+      (fun pub => rv32ByteLeakTransform prog fn.name baseAddr pub.sp0 ra
+        (srcPubLeak pub.srcPub)) := by
+  have hraw := compileRv32_hasPubLeakAt (entryOff := 0) (bound := bound)
+    R hwf hreify hchk hnoStores hcomp himg hentry hboundEq halign hfit hraAlign hraOut hsmooth
+  refine ⟨hraw.1, fun pub sec k₀ hv => ?_⟩
+  have hev := hraw.2 pub sec k₀ hv
+  rw [BitVec.add_zero] at hev
+  refine eventually_weaken _ _ _ _ ?_ hev
+  rintro st' ⟨hpc, ⟨d', rets, m32', m64', hdmem', hdisj', hemb', ⟨hretEq, hmEq⟩,
+    hrets', hrest', hd'⟩, hlk⟩
+  subst hmEq
+  have ha0 : st'.ms.data.regs.get .a0 = retVal pub.srcPub sec.srcSec :=
+    (show ∀ {rs} (hrs' : rs = [i32]) (r : Tup Val rs),
+        Rv32RetsIn st'.ms.data.regs r → (hrs' ▸ r).1 = retVal pub.srcPub sec.srcSec →
+        st'.ms.data.regs.get .a0 = retVal pub.srcPub sec.srcSec from by
+      rintro _ rfl ⟨ret0, ⟨⟩⟩ ⟨ha0, _⟩ rfl; exact ha0) hrs rets hrets' hretEq
+  exact ⟨hpc, ⟨ha0, hrest', d', m32', hdmem', hdisj', hemb', hd'⟩, hlk⟩
+
 /-! ### 5.1 `ctMemEqual32Bytes` (`ct_memequal32`, `ct.pdf` §8.1) -/
 
 /-- Exact public byte-level `Zkt` leakage trace of `ctMemEqual32Bytes`: depends strictly on
 `(baseAddr, sp0, ra, xPtr, yPtr, n)` and has ZERO dependence on secret arrays `xs, ys`. -/
-noncomputable def ctMemEqual32Rv32PubLeak (baseAddr sp0 ra : BitVec 32)
+@[expose] noncomputable def ctMemEqual32Rv32PubLeak (baseAddr sp0 ra : BitVec 32)
     (xPtr yPtr : BitVec 64) (n : Nat) : Kraken.RISCV.CT.LeakTrace 32 :=
   rv32ByteLeakTransform ctMemEqual32Prog "ctMemEqual32" baseAddr sp0 ra
     (ctMemEqual32PubLeak xPtr yPtr n)
@@ -1751,21 +1240,11 @@ theorem ctMemEqual32_byteHasPubLeakAt
           MemEmb m32' sec.srcSec.m ∧
           (d' =⋆ Eq m32' ⋆ Reserve ctMemEqual32StackBound pub.sp0 ⋆ R pub.srcPub sec.srcSec))
       (fun pub => ctMemEqual32Rv32PubLeak baseAddr pub.sp0 ra
-        pub.srcPub.xPtr pub.srcPub.yPtr pub.srcPub.n) := by
-  have hraw := compileRv32_hasPubLeakAt (fn := ctMemEqual32Fn) (tf := ctMemEqual32Flat)
-    (entryOff := 0) (bound := ctMemEqual32StackBound)
-    R ctMemEqual32Fn_wf rfl ctMemEqual32_checkMod rfl ctMemEqual32_compile_ok
+        pub.srcPub.xPtr pub.srcPub.yPtr pub.srcPub.n) :=
+  compileRv32_i32_byteHasPubLeakAt (fn := ctMemEqual32Fn) rfl R ctMemEqual32Fn_wf
+    ctMemEqual32_toTFlat ctMemEqual32_checkMod rfl ctMemEqual32_compile_ok
     ctMemEqual32_checkImage ctMemEqual32_entryOff rfl
     halign hfit hraAlign hraOut ctMemEqual32_isSmoothCT
-  refine ⟨hraw.1, fun pub sec k₀ hv => ?_⟩
-  have hev := hraw.2 pub sec k₀ hv
-  rw [BitVec.add_zero] at hev
-  refine eventually_weaken _ _ _ _ ?_ hev
-  rintro st' ⟨hpc, ⟨d', ⟨ret0, ⟨⟩⟩, m32', m64', hdmem', hdisj', hemb', ⟨hretEq, hmEq⟩,
-    ⟨ha0, _⟩, hrest', hd'⟩, hlk⟩
-  dsimp only [CtMemEqual32Post, Rv32ValHolds] at hretEq hmEq ha0
-  subst hmEq; subst hretEq
-  exact ⟨hpc, ⟨ha0, hrest', d', m32', hdmem', hdisj', hemb', hd'⟩, hlk⟩
 
 /-- **Headline `ct_memequal32` Byte-Level Constant-Time & Functional Theorem
 (`ctMemEqual32_byteIsConstantTimeAt`, `<= std3`):**
@@ -1807,30 +1286,35 @@ theorem ctMemEqual32_byteIsConstantTimeAt
           (d' =⋆ Eq m32' ⋆ Reserve ctMemEqual32StackBound pub.sp0 ⋆ R pub.srcPub sec.srcSec)) :=
   ⟨_, ctMemEqual32_byteHasPubLeakAt baseAddr ra R halign hfit hraAlign hraOut⟩
 
-/-! ### 5.2 `addMul32Bytes` (`a * b + c` with ALL THREE arithmetic operands secret!) -/
+/-! ### 5.2 `addMul32Bytes` & `sumArray32Bytes` -/
 
-/-- Secret inputs to `addMul32`: all three 32-bit operands `(a, b, c)` and heap `m`. -/
-structure AddMul32Sec where
-  a : BitVec 32
-  b : BitVec 32
-  c : BitVec 32
-  m : Mem 64
+abbrev AddMul32Sec := LeanQbe.T.Rv32.Examples.AddMul32Sec
+abbrev SumArray32Pub := LeanQbe.T.Rv32.Examples.SumArray32Pub
+abbrev SumArray32Sec := LeanQbe.T.Rv32.Examples.SumArray32Sec
+abbrev sumArray32LoopLeak := LeanQbe.T.Rv32.Examples.sumArray32LoopLeak
+abbrev sumArray32PubLeak := LeanQbe.T.Rv32.Examples.sumArray32PubLeak
 
-/-- Source SmoothCT specification for `addMul32Fn.body`: zero branches, zero memory accesses,
-public leakage `[.retFn]`. -/
 theorem addMul32_isSmoothCT :
     Func.IsSmoothCT (Pub := Unit) (Sec := AddMul32Sec) .portable WpEnvG.empty addMul32Fn.body
       (fun _ sec => (sec.a, sec.b, sec.c, ()))
       (fun _ sec => sec.m)
       (fun _ _ => True)
       (fun _ sec rets m' => rets.1 = sec.a * sec.b + sec.c ∧ m' = sec.m)
-      (fun _ => [.retFn]) := by
-  intro _ ⟨a, b, c, m⟩ tr₀ _
-  change wpGen (ObsSem.ctDefault .portable) WpEnvG.empty _ _
-    (addMul32Body Val (ContG LeanQbe.T.CT.LeakTrace) (a, b, c, ())) m tr₀
-  dsimp only [addMul32Body, wpGen, ObsSem.ctDefault, Op.wp, OpCode.wp, op2, vals, Arg.val, lift2,
-    Ty.hasFloat, OpCode.leakEvents]
-  exact ⟨⟨rfl, rfl⟩, by simp⟩
+      (fun _ => [.retFn]) :=
+  LeanQbe.T.Rv32.Examples.addMul32_isSmoothCT
+
+theorem sumArray32_isSmoothCT :
+    Func.IsSmoothCT (Pub := SumArray32Pub) (Sec := SumArray32Sec)
+      .portable WpEnvG.empty sumArray32Fn.body
+      (fun pub _ => (pub.arrPtr, BitVec.ofNat 32 pub.len, ()))
+      (fun _ sec => sec.m)
+      (fun pub sec =>
+        sec.xs.length = pub.len ∧
+        pub.arrPtr.toNat + 4 * pub.len < 2 ^ 32 ∧
+        ∃ R64, sec.m =⋆ array (t := i32) (pub.arrPtr.zeroExtend 64) sec.xs ⋆ R64)
+      (fun _ sec rets m' => rets.1 = sec.xs.foldl (· + ·) 0#32 ∧ m' = sec.m)
+      (fun pub => sumArray32PubLeak pub.arrPtr pub.len) :=
+  LeanQbe.T.Rv32.Examples.sumArray32_isSmoothCT
 
 /-- **Headline `addMul32` Byte-Level Constant-Time & Functional Theorem
 (`addMul32_byteIsConstantTimeAt`, `<= std3`):**
@@ -1868,175 +1352,12 @@ theorem addMul32_byteIsConstantTimeAt
           d'.inter sec.codeMem = ∅ ∧
           MemEmb m32' sec.srcSec.m ∧
           (d' =⋆ Eq m32' ⋆ Reserve addMul32StackBound pub.sp0 ⋆ R sec.srcSec)) := by
-  have hraw := compileRv32_hasPubLeakAt (fn := addMul32Fn) (tf := addMul32Flat)
-    (entryOff := 0) (bound := addMul32StackBound)
-    (fun _ sec => R sec) addMul32Fn_wf rfl addMul32_checkMod rfl addMul32_compile_ok
+  have hraw := compileRv32_i32_byteHasPubLeakAt (fn := addMul32Fn)
+    (bound := addMul32StackBound) rfl (fun _ sec => R sec)
+    addMul32Fn_wf addMul32_toTFlat addMul32_checkMod rfl addMul32_compile_ok
     addMul32_checkImage addMul32_entryOff rfl
     halign hfit hraAlign hraOut addMul32_isSmoothCT
-  refine ⟨fun pub => rv32ByteLeakTransform addMul32Prog addMul32Fn.name baseAddr pub.sp0 ra
-      [.retFn],
-    ⟨hraw.1, fun pub sec k₀ hv => ?_⟩⟩
-  have hev := hraw.2 pub sec k₀ ⟨trivial, hv⟩
-  rw [BitVec.add_zero] at hev
-  refine eventually_weaken _ _ _ _ ?_ hev
-  rintro st' ⟨hpc, ⟨d', ⟨ret0, ⟨⟩⟩, m32', m64', hdmem', hdisj', hemb', ⟨hretEq, hmEq⟩,
-    ⟨ha0, _⟩, hrest', hd'⟩, hlk⟩
-  dsimp only [Rv32ValHolds] at ha0
-  subst hmEq; subst hretEq
-  exact ⟨hpc, ⟨ha0, hrest', d', m32', hdmem', hdisj', hemb', hd'⟩, hlk⟩
-
-/-! ### 5.3 `sumArray32Bytes` (`xs.foldl (· + ·) 0#32` over secret array elements `xs`!) -/
-
-/-- Public inputs to `sumArray32`: base pointer `arrPtr` and element count `len`. -/
-structure SumArray32Pub where
-  arrPtr : BitVec 32
-  len    : Nat
-
-/-- Secret inputs to `sumArray32`: the 32-bit word array `xs` and memory `m`. -/
-structure SumArray32Sec where
-  xs : List (BitVec 32)
-  m  : Mem 64
-
-/-- Public source leakage trace suffix of `sumArray32` from index `k` with `rem` elements left. -/
-def sumArray32LoopLeak (arrPtr : BitVec 32) : Nat → Nat → LeanQbe.T.CT.LeakTrace
-  | _, 0 => [.branch false, .retFn]
-  | k, rem + 1 =>
-    .branch true ::
-    .load i32 (arrPtr.zeroExtend 64 + BitVec.ofNat 64 (4 * k)) ::
-    sumArray32LoopLeak arrPtr (k + 1) rem
-
-/-- Full public source leakage trace of `sumArray32(arrPtr, len)` (independent of `xs`). -/
-def sumArray32PubLeak (arrPtr : BitVec 32) (len : Nat) : LeanQbe.T.CT.LeakTrace :=
-  sumArray32LoopLeak arrPtr 0 len
-
-private theorem wpGen_loop1_sum {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {rs ts : List Ty}
-    {Q : PostG W rs} {X : XPostG W}
-    (body : ContG W ts → Tup Val ts → Expr Val (ContG W) rs)
-    (init : ContG W ts → Expr Val (ContG W) rs)
-    (I : Nat → Tup Val ts → Mem 64 → W → Prop)
-    (hstep : ∀ J : ContG W ts, ∀ n xs m w,
-      (∀ n' xs' m' w', n' < n → I n' xs' m' w' → J xs' m' w') →
-      I n xs m w → wpGen S Γ Q X (body J xs) m w)
-    {m : Mem 64} {w : W}
-    (hinit : ∀ J : ContG W ts, (∀ n xs m w, I n xs m w → J xs m w) →
-      wpGen S Γ Q X (init J) m w) :
-    wpGen S Γ Q X (loop1 body init) m w := by
-  intro (J, ()) ⟨hJ, _⟩
-  apply hinit J
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-    intro xs m' w' hI
-    exact hJ xs m' w'
-      (hstep J n xs m' w' (fun n' xs' m'' w'' hlt hI' => ih n' hlt xs' m'' w'' hI') hI)
-
-private theorem sumArray32_elemAddr_ct (arrPtr : BitVec 32) {k : Nat}
-    (hk : arrPtr.toNat + 4 * k < 2 ^ 32) :
-    (arrPtr + (BitVec.ofNat 32 k <<< ((2#32).toNat % 32))).setWidth 64 =
-      arrPtr.zeroExtend 64 + BitVec.ofNat 64 (4 * k) := by
-  apply BitVec.eq_of_toNat_eq
-  have hshl : (BitVec.ofNat 32 k <<< ((2#32).toNat % 32)).toNat = 4 * k := by
-    change ((BitVec.ofNat 32 k) <<< 2).toNat = 4 * k
-    rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : k < 2 ^ 32), show k <<< 2 = 4 * k by omega,
-      Nat.mod_eq_of_lt (by omega)]
-  have hadd32 : (arrPtr + (BitVec.ofNat 32 k <<< ((2#32).toNat % 32))).toNat =
-      arrPtr.toNat + 4 * k := by
-    rw [BitVec.toNat_add, hshl, Nat.mod_eq_of_lt hk]
-  rw [BitVec.toNat_setWidth, hadd32]
-  simp only [BitVec.zeroExtend, BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega : arrPtr.toNat + 4 * k < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : arrPtr.toNat < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : 4 * k < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : arrPtr.toNat + 4 * k < 2 ^ 64)]
-
-/-- Source SmoothCT specification for `sumArray32Fn.body`: sums secret `xs` while emitting public
-leakage `sumArray32PubLeak pub.arrPtr pub.len` independent of `xs`. -/
-theorem sumArray32_isSmoothCT :
-    Func.IsSmoothCT (Pub := SumArray32Pub) (Sec := SumArray32Sec)
-      .portable WpEnvG.empty sumArray32Fn.body
-      (fun pub _ => (pub.arrPtr, BitVec.ofNat 32 pub.len, ()))
-      (fun _ sec => sec.m)
-      (fun pub sec =>
-        sec.xs.length = pub.len ∧
-        pub.arrPtr.toNat + 4 * pub.len < 2 ^ 32 ∧
-        ∃ R64, sec.m =⋆ array (t := i32) (pub.arrPtr.zeroExtend 64) sec.xs ⋆ R64)
-      (fun _ sec rets m' => rets.1 = sec.xs.foldl (· + ·) 0#32 ∧ m' = sec.m)
-      (fun pub => sumArray32PubLeak pub.arrPtr pub.len) := by
-  rintro ⟨arrPtr, len⟩ ⟨xs, m⟩ tr₀ ⟨hlen_eq, hbound, R64, hmem⟩
-  dsimp only at hlen_eq hbound hmem
-  change wpGen (ObsSem.ctDefault .portable) WpEnvG.empty _ _
-    (sumArray32Body Val (ContG LeanQbe.T.CT.LeakTrace) (arrPtr, BitVec.ofNat 32 len, ())) m tr₀
-  dsimp only [sumArray32Body]
-  have hlen32 : len < 2 ^ 32 := by omega
-  refine wpGen_loop1_sum (ts := [i32, i32]) _ _
-    (fun rem (iv, acc, ()) m' tr =>
-      m' = m ∧ ∃ k : Nat, k ≤ len ∧ rem = len - k ∧
-        iv = BitVec.ofNat 32 k ∧
-        tr ++ sumArray32LoopLeak arrPtr k rem = tr₀ ++ sumArray32PubLeak arrPtr len ∧
-        (xs.drop k).foldl (· + ·) acc = xs.foldl (· + ·) 0#32)
-    ?_ ?_
-  · rintro J rem ⟨iv, acc, ⟨⟩⟩ m' tr hJ ⟨hmEq, k, hk_le, rfl, rfl, htr, hfold⟩
-    subst m'
-    change wpGen (ObsSem.ctDefault .portable) WpEnvG.empty _ _
-      (.jnz (.var ((BitVec.ofNat 32 k).ult (BitVec.ofNat 32 len))) _ _) m (tr ++ [])
-    rw [List.append_nil]
-    change (((BitVec.ofNat 32 k).ult (BitVec.ofNat 32 len) = true → _) ∧
-            ((BitVec.ofNat 32 k).ult (BitVec.ofNat 32 len) = false → _))
-    have hk_toNat : (BitVec.ofNat 32 k).toNat = k := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hlen_toNat : (BitVec.ofNat 32 len).toNat = len := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlen32]
-    constructor
-    · intro hlt_true
-      have hk_lt : k < len := by simpa [BitVec.ult, hk_toNat, hlen_toNat] using hlt_true
-      have hk_xs : k < xs.length := by omega
-      have hrem_eq : len - k = (len - (k + 1)) + 1 := by omega
-      change wpGen (ObsSem.ctDefault .portable) WpEnvG.empty _ _ _ m
-        ((((tr ++ [.branch ((BitVec.ofNat 32 k).ult (BitVec.ofNat 32 len))]) ++ []) ++ []) ++ [])
-      rw [hlt_true]; simp only [List.append_nil]
-      have haddr := sumArray32_elemAddr_ct arrPtr (k := k) (by omega)
-      have hload : loadVal m i32
-          ((arrPtr + (BitVec.ofNat 32 k <<< ((2#32).toNat % 32))).setWidth 64) =
-          some xs[k] := by
-        rw [haddr]; exact loadVal_array (t := i32) (by decide) hk_xs hmem
-      refine ⟨xs[k], hload, ?_⟩
-      change J (BitVec.ofNat 32 k + 1#32, acc + xs[k], ()) m
-        ((((tr ++ [.branch true]) ++ [.load i32 _]) ++ []) ++ [])
-      simp only [List.append_nil]
-      dsimp only [Arg.val, lift2]
-      rw [haddr]
-      have hsucc : BitVec.ofNat 32 k + 1#32 = BitVec.ofNat 32 (k + 1) := by
-        apply BitVec.eq_of_toNat_eq
-        simp [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : k < 2 ^ 32),
-          Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]
-      have htr' :
-          ((tr ++ [.branch true]) ++
-            [.load i32 (arrPtr.zeroExtend 64 + BitVec.ofNat 64 (4 * k))]) ++
-            sumArray32LoopLeak arrPtr (k + 1) (len - (k + 1)) =
-          tr₀ ++ sumArray32PubLeak arrPtr len := by
-        rw [hrem_eq] at htr
-        simpa [sumArray32LoopLeak, List.append_assoc] using htr
-      have hfold' : (xs.drop (k + 1)).foldl (· + ·) (acc + xs[k]) = xs.foldl (· + ·) 0#32 := by
-        rw [← List.foldl_cons, ← List.drop_eq_getElem_cons hk_xs]; exact hfold
-      exact hJ (len - (k + 1)) (BitVec.ofNat 32 k + 1#32, acc + xs[k], ()) m _
-        (by omega) ⟨rfl, k + 1, by omega, rfl, hsucc, htr', hfold'⟩
-    · intro hlt_false
-      have hk_eq : k = len := by
-        have hnot : ¬ k < len := by simpa [BitVec.ult, hk_toNat, hlen_toNat] using hlt_false
-        omega
-      subst k
-      change (acc = xs.foldl (· + ·) 0#32 ∧ m = m) ∧
-        ((tr ++ [.branch ((BitVec.ofNat 32 len).ult (BitVec.ofNat 32 len))]) ++ [.retFn]) =
-          tr₀ ++ sumArray32PubLeak arrPtr len
-      rw [hlt_false]
-      simp only [Nat.sub_self, sumArray32LoopLeak] at htr
-      have hdrop : xs.drop len = [] := List.drop_eq_nil_of_le (by omega)
-      rw [hdrop, List.foldl_nil] at hfold
-      exact ⟨⟨hfold, rfl⟩, by simpa [List.append_assoc] using htr⟩
-  · intro J hJ
-    change J (0#32, 0#32, ()) m tr₀
-    exact hJ len (0#32, 0#32, ()) m tr₀ ⟨rfl, 0, Nat.zero_le _, by simp, rfl, rfl, rfl⟩
+  exact ⟨_, hraw.1, fun pub sec k₀ hv => hraw.2 pub sec k₀ ⟨trivial, hv⟩⟩
 
 /-- **Headline `sumArray32` Byte-Level Constant-Time & Functional Theorem
 (`sumArray32_byteIsConstantTimeAt`, `<= std3`):**
@@ -2078,25 +1399,15 @@ theorem sumArray32_byteIsConstantTimeAt
           ms'.data.dmem = d'.union sec.codeMem ∧
           d'.inter sec.codeMem = ∅ ∧
           MemEmb m32' sec.srcSec.m ∧
-          (d' =⋆ Eq m32' ⋆ Reserve sumArray32StackBound pub.sp0 ⋆ R pub.srcPub sec.srcSec)) := by
-  have hraw := compileRv32_hasPubLeakAt (fn := sumArray32Fn) (tf := sumArray32Flat)
-    (entryOff := 0) (bound := sumArray32StackBound)
-    R sumArray32Fn_wf rfl sumArray32_checkMod rfl sumArray32_compile_ok
+          (d' =⋆ Eq m32' ⋆ Reserve sumArray32StackBound pub.sp0 ⋆ R pub.srcPub sec.srcSec)) :=
+  ⟨_, compileRv32_i32_byteHasPubLeakAt (fn := sumArray32Fn) rfl R sumArray32Fn_wf
+    sumArray32_toTFlat sumArray32_checkMod rfl sumArray32_compile_ok
     sumArray32_checkImage sumArray32_entryOff rfl
-    halign hfit hraAlign hraOut sumArray32_isSmoothCT
-  refine ⟨fun pub => rv32ByteLeakTransform sumArray32Prog sumArray32Fn.name baseAddr pub.sp0 ra
-      (sumArray32PubLeak pub.srcPub.arrPtr pub.srcPub.len),
-    ⟨hraw.1, fun pub sec k₀ hv => ?_⟩⟩
-  have hev := hraw.2 pub sec k₀ hv
-  rw [BitVec.add_zero] at hev
-  refine eventually_weaken _ _ _ _ ?_ hev
-  rintro st' ⟨hpc, ⟨d', ⟨ret0, ⟨⟩⟩, m32', m64', hdmem', hdisj', hemb', ⟨hretEq, hmEq⟩,
-    ⟨ha0, _⟩, hrest', hd'⟩, hlk⟩
-  dsimp only [Rv32ValHolds] at ha0
-  subst hmEq; subst hretEq
-  exact ⟨hpc, ⟨ha0, hrest', d', m32', hdmem', hdisj', hemb', hd'⟩, hlk⟩
+    halign hfit hraAlign hraOut sumArray32_isSmoothCT⟩
 
 end ExamplesInstantiation
+
+end
 
 /-! ## 6. Strict Axiom Hygiene Audit (`<= std3`) -/
 

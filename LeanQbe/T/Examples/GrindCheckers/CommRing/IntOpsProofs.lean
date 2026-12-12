@@ -41,6 +41,10 @@ private theorem int_le_of_add_le {a b u : Nat} (h : a + b ≤ u) : a ≤ u :=
 
 private theorem int_eq_len_le {a b u : Nat} (h : a ≤ u) (he : b = u) : a ≤ b := he ▸ h
 
+private theorem ops_sep_assoc_l3 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
 private theorem int_lt_pow58 {u k : Nat}
     (hu : 2048 + 16 * u < 2 ^ 58) (hk : k ≤ u) : k < 2 ^ 59 := by
   omega
@@ -691,7 +695,7 @@ private theorem int_op_neg_loop_step_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_ne
         clear hsepTC
       fcall hIntNeg using hwmCall
       rename_i nc hdr1 bnPool1 bnOut1 m1 hhdr1Oth hb1_1 hb1_2 hb1Pref hnegP
-      fsteps_nogrp
+      fsteps
       · tactic =>
           exact hlctx.hQ 0#64 hdr1 tmL tcL bnPool1 bnOut1 m1 hm (fun h => absurd rfl h)
       · ftactic =>
@@ -707,7 +711,8 @@ private theorem int_op_neg_loop_step_wp (Γ : Env) (hIntNeg : Γ.Has "crp_int_ne
             rename_i _ tm1 htm1 _ _ m2 tc1 htc1 _ hm2
             rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0] at hm2
             exact int_neg_loop_step_pure htmLL htcLL hbp1L hu58' hilt habi_bnd hlctx hreTC1
-              hmEq hvalI hhdr1Oth hb1_1 hb1_2 hb1Pref hncV hncVal htm1 htc1 (by framecalc using hm2)
+              hmEq hvalI hhdr1Oth hb1_1 hb1_2 hb1Pref hncV hncVal htm1 htc1
+              (ops_sep_assoc_l3 hm2)
     · -- `i ≥ alen`: finish by updating `work[1]`, `work[64+sp-1]`, `work[128+sp-1]`
       ftactic =>
         have hiEq : i.toNat = alen.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
@@ -1618,7 +1623,7 @@ private theorem int_addsub_loop2_src_b
     congr 1; exact bv64_getElem_getD0 tm2 hbbjLtM rfl
   have htm2'L : tm2'.length = unit.toNat := htm2'Eq ▸ int_len_set htm2L
   have hwmCall := hl2ctx.hreTC2 tm2' tc2 mS1 htm2'L htc2L
-    (by rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0]; framecalc using hmS1)
+    (by rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0]; exact ops_sep_assoc_l3 hmS1)
   have hcLoadEq : tc2[bbase.toNat + j.toNat]'hbbjLtC = tc2.getD (bbase.toNat + j.toNat) 0#64 :=
     bv64_getElem_getD0 tc2 hbbjLtC rfl
   refine ⟨htm2'Eq, htm2'L, hwmCall, hcLoadEq, hcLoadEq ▸ hcvJ, hvalJ,
@@ -1957,7 +1962,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
                 rename_i _ tm1' htm1' _ _ m2 tc1' htc1' _ hm2
                 exact int_addsub_loop1_step_pure htm0L htc0L htm1L htc1L hu58
                   (int_le_of_add_le hfitAB) habBnd hc htm1P htc1P hcopyA htm1' htc1'
-                  (by framecalc using hm2)
+                  (ops_sep_assoc_l3 hm2)
             · -- `i ≥ alen`: start Loop 2 (`j < blen`)
               tactic =>
                 have hiEq : i.toNat = alen.toNat := Nat.le_antisymm hile (Nat.not_lt.mp hc)
@@ -2011,7 +2016,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
                               htm2' hmS1
                         fcall hIntNeg using hwmCall
                         rename_i nc hdr1 bnPool1 bnOut1 m1 hhdr1Oth hb1_1 hb1_2 hb1Pref hnegP
-                        fsteps_nogrp
+                        fsteps
                         · tactic =>
                             exact hbctx.hQ 0#64 hdr1 tm2' tc2 tmpM0 tmpC0 ix0 ix20 bnPool1 bnA0 bnB0
                                 bnOut1
@@ -2031,16 +2036,18 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
                               rw [← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0] at hm2
                               exact int_addsub_loop2_neg_wrap htm0L htc0L htm2L htc2L htm2'L hbp1L
                                 hjlt hnegNe hbctx hl2ctx hreTC3 hhdr1Oth hb1_1 hb1_2 hb1Pref
-                                hncV hcLoadEq hvalJ hncVal htm2'Eq htc2' (by framecalc using hm2)
+                                hncV hcLoadEq hvalJ hncVal htm2'Eq htc2' (ops_sep_assoc_l3 hm2)
                       · -- `neg_b == 0`: copy `tcoef[bbase + j]` directly
                         tactic => exact bv64_dec_measure hjlt
                       · tactic =>
                           rename_i _ tm2' htm2' _ _ m2 tc2' htc2' _ hm2
                           exact int_addsub_loop2_pos_wrap htm0L htc0L htm2L htc2L hjlt hc hbctx
                             hl2ctx htm2' htc2'
-                            (by rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0]; framecalc using hm2)
+                            (by
+                              rw [intPtrTmon_eq_c0, intPtrTcoef_eq_c0]
+                              exact ops_sep_assoc_l3 hm2)
                     · -- `j ≥ blen`: call `crp_int_combine(work, unit, ttop, alen + blen)`
-                      fsteps_nogrp
+                      fsteps
                       ftactic =>
                         have hjEq : j.toNat = blen.toNat := Nat.le_antisymm hjle (Nat.not_lt.mp hc)
                         obtain ⟨hwmL, habSum, hmtopLe, hbL1, hbL2, _, hcombValid⟩ :=
@@ -2050,7 +2057,7 @@ public theorem crp_int_op_addsub_wp (Γ : Env)
                       rename_i kp1 hdrC tmon' tcoef' tmpM' tmpC' ix' ix2' bnPoolC bnAC bnBC bnOutC
                           mC
                         hhdrCOth hbC1 hbC2 hbCPref htmCPref htcCPref hcombP
-                      fsteps_nogrp
+                      fsteps
                       · tactic =>
                           exact hbctx.hQ 0#64 hdrC tmon' tcoef' tmpM' tmpC' ix' ix2' bnPoolC bnAC
                               bnBC bnOutC

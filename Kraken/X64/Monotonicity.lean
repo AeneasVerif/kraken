@@ -19,22 +19,18 @@ private meta def evalUnfoldOp : Lean.Elab.Tactic.Tactic := fun stx =>
   Lean.Elab.Tactic.withMainContext do
     let g ← Lean.Elab.Tactic.getMainGoal
     let some (α, lhs, rhs) := (← g.getType).eq? | throwError "expected equality"
-    let fvarOpt ← if stx[1].isNone then pure none
-      else pure (some (← Lean.Elab.Tactic.getFVarId stx[1][1]))
+    let fvarOpt ← if stx[1].isNone then pure none else some <$> Lean.Elab.Tactic.getFVarId stx[1][1]
     let newTgt := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
       (← reduceMatchHead lhs) (← reduceMatchHead rhs)
     let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar newTgt (← g.getTag)
     g.assign m
     let mut g' := m.mvarId!
     if let some fvarId := fvarOpt then
-      let ty ← fvarId.getType
-      if let .forallE n1 t1 (.forallE n2 t2 body bi2) bi1 := ty then
-        let args := t2.getAppArgs
-        if args.size == 5 then
-          let ul' ← reduceMatchHead args[3]!
-          let t2' := Lean.mkAppN t2.getAppFn (args.set! 3 ul')
-          let ty' := Lean.Expr.forallE n1 t1 (.forallE n2 t2' body bi2) bi1
-          g' ← g'.replaceLocalDeclDefEq fvarId ty'
+      if let .forallE n1 t1 (.forallE n2 t2 body bi2) bi1 ← fvarId.getType then
+        if t2.isAppOfArity ``Membership.mem 5 then
+          let args := t2.getAppArgs
+          let t2' := Lean.mkAppN t2.getAppFn (args.set! 3 (← reduceMatchHead args[3]!))
+          g' ← g'.replaceLocalDeclDefEq fvarId (.forallE n1 t1 (.forallE n2 t2' body bi2) bi1)
     Lean.Elab.Tactic.replaceMainGoal [g']
 
 variable {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)

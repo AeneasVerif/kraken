@@ -273,6 +273,80 @@ meta def elabCpp0ModuleWith
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 
+private meta partial def c0TypeContainsF64 (structs unions : Std.HashMap String (List FieldDecl))
+    (typedefs : Std.HashMap String C0Type) (visited : Std.HashSet String) (ty : C0Type)
+    (fuel : Nat := 32) : Bool :=
+  if fuel == 0 then true
+  else match ty with
+  | .f64 | .v4f64 | .v8f64 => true
+  | .array elem _ => c0TypeContainsF64 structs unions typedefs visited elem (fuel - 1)
+  | .anonAggregate _ flds =>
+    flds.any fun f => c0TypeContainsF64 structs unions typedefs visited f.ty (fuel - 1)
+  | .tuple elems =>
+    elems.any fun t => c0TypeContainsF64 structs unions typedefs visited t (fuel - 1)
+  | .structRef nm =>
+    if visited.contains ("s:" ++ nm) then false
+    else match structs.get? nm with
+      | some flds =>
+        let v' := visited.insert ("s:" ++ nm)
+        flds.any fun f => c0TypeContainsF64 structs unions typedefs v' f.ty (fuel - 1)
+      | none => false
+  | .unionRef nm =>
+    if visited.contains ("u:" ++ nm) then false
+    else match unions.get? nm with
+      | some flds =>
+        let v' := visited.insert ("u:" ++ nm)
+        flds.any fun f => c0TypeContainsF64 structs unions typedefs v' f.ty (fuel - 1)
+      | none => false
+  | .typedefRef nm =>
+    if visited.contains ("t:" ++ nm) then false
+    else match typedefs.get? nm with
+      | some t =>
+        c0TypeContainsF64 structs unions typedefs (visited.insert ("t:" ++ nm)) t (fuel - 1)
+      | none => false
+  | _ => false
+
+/-- Emit `«S».hasF64 : Bool := true` markers for every elaborated `c0_record_bytes!` struct/union
+in `tu` that transitively contains floating-point fields (`f64`/`v4f64`/`v8f64`) before `BitVec 64`
+erasure, so `c0_rep_of_record!` never misclassifies FP-bearing aggregates as `.regHandle`/`.sroa`.
+-/
+meta def emitCpp0RecordF64Markers (tu : TranslationUnit) (_filter? : Option (List String)) :
+    CommandElabM Unit := do
+  let mut structs : Std.HashMap String (List FieldDecl) := {}
+  let mut unions : Std.HashMap String (List FieldDecl) := {}
+  let mut typedefs : Std.HashMap String C0Type := {}
+  let mut candNames : Array (String × C0Type) := #[]
+  for d in tu.decls do
+    match d with
+    | .structDef sd =>
+      if sd.isUnion then
+        unions := unions.insert sd.name sd.fields
+        candNames := candNames.push (sd.name, .unionRef sd.name)
+      else
+        structs := structs.insert sd.name sd.fields
+        candNames := candNames.push (sd.name, .structRef sd.name)
+    | .typedef nm ty =>
+      typedefs := typedefs.insert nm ty
+      candNames := candNames.push (nm, ty)
+    | _ => pure ()
+  let ns ← getCurrNamespace
+  let mut seen : Std.HashSet String := {}
+  for (nm, ty) in candNames do
+    if seen.contains nm then continue
+    seen := seen.insert nm
+    if !c0TypeContainsF64 structs unions typedefs {} ty then continue
+    let env ← getEnv
+    let pubNm := ns ++ Name.mkSimple nm
+    let privNm := mkPrivateName env pubNm
+    let target? :=
+      if env.contains pubNm && isStructure env pubNm then some (pubNm, true)
+      else if env.contains privNm && isStructure env privNm then some (privNm, false)
+      else none
+    if let some (sName, isPub) := target? then
+      let markerNm := sName ++ `hasF64
+      if !env.contains markerNm then
+        liftCoreM <| addExposedDecl markerNm (Lean.mkConst ``Bool) (Lean.mkConst ``Bool.true) isPub
+
 /-- Compile C++0 source with `compile` and generate `c0_record_bytes!` views & `@[fc_bytes]`
 lemmas for all structs/classes via `EmitC0.emitC0StructsOnly`. -/
 meta def elabCpp0RecordBytesWith
@@ -284,6 +358,7 @@ meta def elabCpp0RecordBytesWith
     | .error err => throwError err
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
+  emitCpp0RecordF64Markers tu filter?
 
 /-- Compile C++0 source once with `compile` and elaborate BOTH `c0_record_bytes!` struct views
 and all lowered functions/module definitions. -/
@@ -301,6 +376,7 @@ meta def elabCpp0DeclAndRecordBytesWith
     | .error err => throwError err
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
+  emitCpp0RecordF64Markers tu filter?
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
 

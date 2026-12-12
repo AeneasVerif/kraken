@@ -87,12 +87,12 @@ public theorem list_replicate_snoc {α : Type _} (n : Nat) (x : α) :
     List.replicate n x ++ [x] = List.replicate (n + 1) x :=
   List.replicate_succ'.symm
 
-public theorem list_pairwise_ne_getElem {α : Type _}
+private theorem list_pairwise_ne_getElem {α : Type _}
     {xs : List α} (hnd : xs.Pairwise (· ≠ ·)) {i j : Nat}
     (hi : i < xs.length) (hj : j < xs.length) (hij : i ≠ j) : xs[i] ≠ xs[j] :=
   fun hEq => hij (RtCommon.nodup_getElem_inj hnd hi hj hEq)
 
-public theorem list_map_addr_eq_set {objs : List LcnfObj}
+private theorem list_map_addr_eq_set {objs : List LcnfObj}
     (hnodup : (objs.map LcnfObj.addr).Nodup) {i : Nat} (hi : i < objs.length)
     (p : LcnfObj → Prop) [DecidablePred p] (f : LcnfObj → LcnfObj)
     (hp : p objs[i]) :
@@ -346,12 +346,12 @@ public theorem bv32_toNat_of_nonneg (x : BitVec 32) (h : 0 ≤ x.toInt) :
     have hbd : x.toNat < 2 ^ 32 := x.isLt
     omega
 
-public theorem bv32_nonneg_of_toNat_lt (x : BitVec 32) (hlt : x.toNat < 2147483648) :
+private theorem bv32_nonneg_of_toNat_lt (x : BitVec 32) (hlt : x.toNat < 2147483648) :
     0 ≤ x.toInt := by
   rw [BitVec.toInt_eq_toNat_cond, ite_eq_left (by omega)]
   omega
 
-public theorem incRcVal_nonneg (rc : BitVec 32) (h : 0 ≤ rc.toInt) :
+private theorem incRcVal_nonneg (rc : BitVec 32) (h : 0 ≤ rc.toInt) :
     0 ≤ (incRcVal rc).toInt := by
   unfold incRcVal
   by_cases hlt : 0 < rc.toInt ∧ rc.toInt < 2147483647
@@ -384,7 +384,7 @@ public theorem incElemsList_append (xs ys : List (BitVec 64)) (objs : List LcnfO
   | nil => simp [incElemsList.eq_1]
   | cons x xs ih => simp [incElemsList.eq_2, ih]
 
-public theorem incObjList_exists_withRc (v : BitVec 64) {objs : List LcnfObj} {o : LcnfObj}
+private theorem incObjList_exists_withRc (v : BitVec 64) {objs : List LcnfObj} {o : LcnfObj}
     (ho : o ∈ objs) (hrc : 0 ≤ o.rc.toInt) :
     ∃ rc', o.withRc rc' ∈ incObjList v objs ∧ 0 ≤ rc'.toInt := by
   unfold incObjList
@@ -433,7 +433,7 @@ public theorem incObjList_has_addr (w v : BitVec 64) {objs : List LcnfObj}
         · rw [ite_eq_left ha]; simpa [LcnfObj.withRc] using hoa
         · rw [ite_eq_right ha]; exact hoa
 
-public theorem listConsCanon_withRc {o : LcnfObj} (hc : ListConsCanon o) {rc' : BitVec 32}
+private theorem listConsCanon_withRc {o : LcnfObj} (hc : ListConsCanon o) {rc' : BitVec 32}
     (hrc : 0 ≤ rc'.toInt) : ListConsCanon (o.withRc rc') := by
   rcases hc with ⟨h1, h2, _, h4, h5, h6, h7, h8⟩
   exact ⟨h1, h2, hrc, h4, h5, h6, h7, h8⟩

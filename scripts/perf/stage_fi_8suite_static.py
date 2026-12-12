@@ -104,7 +104,7 @@ PACK64_VM_CLOSURE_MODULES: list[str] = [
 
 VM_ENGINE_CHOICES: tuple[str, ...] = ("raw",)
 
-VM_IR_CHOICES: tuple[str, ...] = ("fi", "rb64")
+VM_IR_CHOICES: tuple[str, ...] = ("rb64",)
 
 
 def resolve_vm_opt_mode(arch: str, vm_engine: str) -> str:
@@ -465,7 +465,7 @@ def render_stage_emit_p64_lean(
     suites: list[str],
     bytecode_dir: pathlib.Path,
     meta_json_path: pathlib.Path,
-    vm_ir: str = "fi",
+    vm_ir: str = "rb64",
 ) -> str:
     """Render `StageEmitP64.lean` compiling selected C0 suites to validated `.p64` files."""
     if vm_ir not in VM_IR_CHOICES:
@@ -474,12 +474,11 @@ def render_stage_emit_p64_lean(
         "import LeanQbe.T.FastInterp.Pack64",
         "import LeanQbe.T.FastInterp.ParallelCompile",
         "import LeanQbe.T.FastInterp.IrPrepass",
+        "import LeanQbe.T.FastInterp.RB64",
         "import LeanQbe.T.Inline",
         "import LeanQbe.T.InlinePlan",
         "import LeanQbe.T.Notation",
     ]
-    if vm_ir == "rb64":
-        imports.append("import LeanQbe.T.FastInterp.RB64")
     if "Collatz" in suites:
         imports += [
             "import LeanQbe.T.Examples.FastInterp.BenchCollatz",
@@ -709,8 +708,7 @@ def stageCecMod : Module :=
             f'"kissat_solve_fi" "{bdir_esc}/kissat.p64")'
         )
 
-    if vm_ir == "rb64":
-        compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
+    compile_frontend_lean = """  let R ← match LeanQbe.T.FastInterp.QbeToRB64.compileModulePar M with
     | .ok r => pure r
     | .error e => throw (IO.userError s!"rb64 compile {name} failed: {reprStr e}")
   let Rsa := LeanQbe.T.FastInterp.RB64.slotAllocPar R
@@ -724,12 +722,6 @@ def stageCecMod : Module :=
     ",\\"rb64_win_w2pp\\":0" ++
     ",\\"rb64_win_w3\\":0" ++
     ",\\"rb64_win_w4\\":0" """
-    else:
-        compile_frontend_lean = """  let P0 ← match compilePar M with
-    | .ok p => pure p
-    | .error e => throw (IO.userError s!"compile {name} failed: {reprStr e}")
-  let P := fusePar (slotAllocPar P0)
-  let rb64Extra := "" """
 
     std_kernel_fields = "\n".join(
         f'    ",\\"{k}\\":" ++ toString (countSubop pp.stdKernels {i}) ++'
@@ -893,20 +885,21 @@ def main : IO UInt32 := do
 
 def ensure_fi_artifacts(root: pathlib.Path, arches: list[str], suites: list[str],
                         work_dir: pathlib.Path, jobs: int, fi_only: bool,
-                        vm_ir: str = "fi") -> None:
+                        vm_ir: str = "rb64") -> None:
     """Restore/build missing Lean `.olean`, `.c`, and `.c.o.export` artifacts via `build_bounded.sh`."""
+    if vm_ir not in VM_IR_CHOICES:
+        raise ValueError(f"Unsupported --vm-ir '{vm_ir}' (expected {'|'.join(VM_IR_CHOICES)})")
     if not fi_only:
         stg_c0.ensure_export_objs(root, arches, work_dir, jobs=jobs)
     need_mods = [
         *PACK64_VM_CLOSURE_MODULES,
         "LeanQbe.T.FastInterp.ParallelCompile",
         "LeanQbe.T.FastInterp.IrPrepass",
+        "LeanQbe.T.FastInterp.RB64",
         "LeanQbe.T.Inline",
         "LeanQbe.T.InlinePlan",
         "LeanQbe.T.Notation",
     ]
-    if vm_ir == "rb64":
-        need_mods.append("LeanQbe.T.FastInterp.RB64")
     if not fi_only:
         need_mods += ["LeanQbe.T.MainInline", "LeanQbe.T.Driver"]
         for arch in arches:
@@ -947,12 +940,12 @@ def stage_p64_bytecode_and_loader_c(
     shared_wdir: pathlib.Path,
     jobs: int = 8,
     emit_bin_cache: pathlib.Path | None = None,
-    vm_ir: str = "fi",
+    vm_ir: str = "rb64",
 ) -> tuple[pathlib.Path, pathlib.Path, list[dict[str, Any]]]:
     """Emit `.p64` pure-bytecode programs + `FiPack64Loader.c` once for all target arches."""
     if vm_ir not in VM_IR_CHOICES:
         raise ValueError(f"Unsupported --vm-ir '{vm_ir}' (expected {'|'.join(VM_IR_CHOICES)})")
-    ir_sfx = "" if vm_ir == "fi" else f"_{vm_ir}"
+    ir_sfx = f"_{vm_ir}"
     bc_cache = shared_wdir / f"bytecode_shared{ir_sfx}"
     bc_cache.mkdir(parents=True, exist_ok=True)
     emit_obj_dir = shared_wdir / "emit_obj"
@@ -1432,7 +1425,7 @@ def compile_static_fi_runner(
     """Compile `scripts/perf/fi_suite_runner.c` statically for `arch`."""
     return stg_c0.compile_static_runner(
         arch, cc_bin, base_link_cmd, out_bin,
-        runner_cc_override=runner_cc_override, extra_cflags=["-lm"],
+        runner_cc_override=runner_cc_override, extra_ldflags=["-lm"],
     )
 
 
@@ -1448,7 +1441,7 @@ def stage_fi_arch_bundle(
     vm_flags_mode: str = "auto",
     arm64_mcpu: str = DEFAULT_ARM64_MCPU,
     vm_engine: str = "raw",
-    vm_ir: str = "fi",
+    vm_ir: str = "rb64",
     cc_override: str | None = None,
     runner_cc_override: str | None = None,
     opt_flags: str = "",
@@ -1711,8 +1704,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--vm-ir",
         choices=list(VM_IR_CHOICES),
-        default="fi",
-        help="FastInterp compiler frontend IR: fi (default legacy FastInterp.compilePar) or rb64 (RB64-PR0 QbeToRB64.compileModulePar -> RB64.lowerParWithStats)",
+        default="rb64",
+        help="FastInterp compiler frontend IR: rb64 (native RB64S QbeToRB64.compileModulePar -> RB64.slotAllocPar -> RB64.optProgPar -> Prog.toFI)",
     )
     ap.add_argument(
         "--arm64-mcpu",

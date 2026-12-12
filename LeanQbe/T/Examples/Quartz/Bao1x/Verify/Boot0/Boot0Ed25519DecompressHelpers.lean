@@ -103,6 +103,154 @@ public theorem bytesWord_wordBytes (w : Nat → BitVec 32) (i : Nat) :
   rw [h0.1, h0.2, h1.1, h1.2, h2.1, h2.2, h3.1, h3.2, ← int_toBytes4_getD (w i)]
   exact BitVec.ofInt_ofBytes_toBytes 32 4 rfl (w i)
 
+/-- Exact 11-word shifted-by-3 staging layout created by `memcpy(dstBase + 3, srcBase, 40)`. -/
+@[expose] public def Shifted3Words (orig stage : Nat → BitVec 32) : Prop :=
+  (stage 0).ushiftRight 24 = (orig 0 &&& 0xff#32) ∧
+  (∀ k < 9, stage (k + 1) = (orig k).ushiftRight 8 ||| (orig (k + 1) <<< 24)) ∧
+  (stage 10 &&& 0x00ffffff#32) = (orig 9).ushiftRight 8
+
+private theorem bv32_ff_lt8 : ∀ i < 8, (0xff#32 : BitVec 32).getLsbD i = true := by decide
+private theorem bv32_ff_ge8 : ∀ i < 32, ¬(i < 8) → (0xff#32 : BitVec 32).getLsbD i = false := by
+  decide
+
+private theorem bv_getLsbD_of_ge {w : Nat} (x : BitVec w) {i : Nat} (hi : w ≤ i) :
+    x.getLsbD i = false := by
+  rw [BitVec.getLsbD]; exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt
+    (Nat.pow_le_pow_right (by decide) hi))
+
+private theorem getLsbD_ushr (x : BitVec 32) (k i : Nat) :
+    (x.ushiftRight k).getLsbD i = x.getLsbD (k + i) := by
+  change (x >>> k).getLsbD i = x.getLsbD (k + i)
+  rw [BitVec.getLsbD_ushiftRight]
+
+public theorem u8_zext32_getLsbD (b : UInt8) (i : Nat) :
+    (b.toBitVec.zeroExtend 32).getLsbD i = (decide (i < 8) && b.toBitVec.getLsbD i) := by
+  change (b.toBitVec.setWidth 32).getLsbD i = _
+  rw [BitVec.getLsbD_setWidth]
+  by_cases h8 : i < 8
+  · simp [h8, show i < 32 by omega]
+  · simp [h8, bv_getLsbD_of_ge b.toBitVec (Nat.le_of_not_lt h8)]
+
+private theorem ofInt_ofBytes4_eq_or (b0 b1 b2 b3 : UInt8) :
+    BitVec.ofInt 32 (Int.ofBytes [b0, b1, b2, b3]) =
+      (b0.toBitVec.zeroExtend 32) ||| ((b1.toBitVec.zeroExtend 32) <<< 8) |||
+      ((b2.toBitVec.zeroExtend 32) <<< 16) ||| ((b3.toBitVec.zeroExtend 32) <<< 24) := by
+  have hOf : Int.ofBytes [b0, b1, b2, b3] =
+      ((b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16 + b3.toNat * 2 ^ 24 : Nat) : Int) := by
+    change (((0 * 256 + (b3.toNat : Int)) * 256 + (b2.toNat : Int)) * 256 +
+      (b1.toNat : Int)) * 256 + (b0.toNat : Int) = _
+    omega
+  apply BitVec.eq_of_toNat_eq
+  rw [hOf, BitVec.ofInt_natCast, BitVec.toNat_ofNat]
+  have h0 := b0.toNat_lt; have h1 := b1.toNat_lt; have h2 := b2.toNat_lt; have h3 := b3.toNat_lt
+  rw [Nat.mod_eq_of_lt (by omega)]
+  have hOr : ∀ (x y : BitVec 32), x &&& y = 0#32 → x.toNat + y.toNat < 2 ^ 32 →
+      (x ||| y).toNat = x.toNat + y.toNat := fun x y hZ hLt => by
+    rw [← BitVec.add_eq_or_of_and_eq_zero x y hZ, BitVec.toNat_add, Nat.mod_eq_of_lt hLt]
+  have hz : ∀ u : UInt8, (u.toBitVec.zeroExtend 32).toNat = u.toNat := fun u => by
+    change (u.toBitVec.setWidth 32).toNat = u.toBitVec.toNat
+    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans u.toBitVec.isLt (by decide))]
+  have hsh : ∀ (u : UInt8) (s : Nat), s ≤ 24 →
+      ((u.toBitVec.zeroExtend 32) <<< s).toNat = u.toNat * 2 ^ s := fun u s hs => by
+    rw [BitVec.toNat_shiftLeft, hz, Nat.shiftLeft_eq]
+    have hpow : 2 ^ s ≤ 2 ^ 24 := Nat.pow_le_pow_right (by decide) hs
+    have h1 := Nat.mul_le_mul_left u.toNat hpow
+    have := u.toNat_lt; exact Nat.mod_eq_of_lt (by omega)
+  have hDisj1 : b0.toBitVec.zeroExtend 32 &&& (b1.toBitVec.zeroExtend 32 <<< 8) = 0#32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, u8_zext32_getLsbD, BitVec.getLsbD_zero]
+    by_cases h : i < 8 <;> simp [h]
+  have hDisj2 : (b0.toBitVec.zeroExtend 32 ||| (b1.toBitVec.zeroExtend 32 <<< 8)) &&&
+      (b2.toBitVec.zeroExtend 32 <<< 16) = 0#32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+               u8_zext32_getLsbD, BitVec.getLsbD_zero]
+    by_cases h : i < 16 <;> simp [h, show ¬(i < 16) → ¬(i < 8) by omega,
+      show ¬(i < 16) → ¬(i - 8 < 8) by omega]
+  have hDisj3 : ((b0.toBitVec.zeroExtend 32 ||| (b1.toBitVec.zeroExtend 32 <<< 8)) |||
+      (b2.toBitVec.zeroExtend 32 <<< 16)) &&& (b3.toBitVec.zeroExtend 32 <<< 24) = 0#32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
+               u8_zext32_getLsbD, BitVec.getLsbD_zero]
+    by_cases h : i < 24 <;> simp [h, show ¬(i < 24) → ¬(i < 8) by omega,
+      show ¬(i < 24) → ¬(i - 8 < 8) by omega, show ¬(i < 24) → ¬(i - 16 < 8) by omega]
+  have he1 : (b0.toBitVec.zeroExtend 32 ||| (b1.toBitVec.zeroExtend 32 <<< 8)).toNat =
+      b0.toNat + b1.toNat * 2 ^ 8 := by
+    rw [hOr _ _ hDisj1 (by rw [hz, hsh b1 8 (by decide)]; omega), hz, hsh b1 8 (by decide)]
+  have he2 : ((b0.toBitVec.zeroExtend 32 ||| (b1.toBitVec.zeroExtend 32 <<< 8)) |||
+      (b2.toBitVec.zeroExtend 32 <<< 16)).toNat =
+      b0.toNat + b1.toNat * 2 ^ 8 + b2.toNat * 2 ^ 16 := by
+    rw [hOr _ _ hDisj2 (by rw [he1, hsh b2 16 (by decide)]; omega), he1, hsh b2 16 (by decide)]
+  rw [hOr _ _ hDisj3 (by rw [he2, hsh b3 24 (by decide)]; omega), he2, hsh b3 24 (by decide)]
+
+private theorem wordBytes_unpack (w : Nat → BitVec 32) (k : Nat) :
+    let v (r : Nat) := (wordBytes w (4 * k + r)).toBitVec.zeroExtend 32
+    w k = v 0 ||| (v 1 <<< 8) ||| (v 2 <<< 16) ||| (v 3 <<< 24) := by
+  intro v
+  have h := bytesWord_wordBytes w k; unfold bytesWord at h
+  rw [show 4 * k = 4 * k + 0 from (Nat.add_zero _).symm] at h
+  rw [← h]; exact ofInt_ofBytes4_eq_or _ _ _ _
+
+public theorem wordBytes_shr_and (w : Nat → BitVec 32) (k : Nat) :
+    (wordBytes w (4 * k + 0)).toBitVec.zeroExtend 32 = w k &&& 0xff#32 ∧
+    (wordBytes w (4 * k + 1)).toBitVec.zeroExtend 32 = (w k).ushiftRight 8 &&& 0xff#32 ∧
+    (wordBytes w (4 * k + 2)).toBitVec.zeroExtend 32 = (w k).ushiftRight 16 &&& 0xff#32 ∧
+    (wordBytes w (4 * k + 3)).toBitVec.zeroExtend 32 = (w k).ushiftRight 24 := by
+  have hU := wordBytes_unpack w k; dsimp only at hU
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · rw [hU]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+        BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft]
+    by_cases h8 : i < 8
+    · rw [bv32_ff_lt8 i h8, Bool.and_true]
+      simp only [show i < 8 from h8, show i < 16 by omega, show i < 24 by omega,
+                 decide_true, Bool.not_true, Bool.false_and, Bool.and_false, Bool.or_false]
+    · rw [bv32_ff_ge8 i hi h8, Bool.and_false, u8_zext32_getLsbD]
+      simp only [h8, decide_false, Bool.false_and]
+  · rw [hU]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, getLsbD_ushr, BitVec.getLsbD_or, BitVec.getLsbD_or,
+        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft,
+        BitVec.getLsbD_shiftLeft]
+    by_cases h8 : i < 8
+    · rw [bv32_ff_lt8 i h8, Bool.and_true, u8_zext32_getLsbD, u8_zext32_getLsbD,
+          u8_zext32_getLsbD]
+      simp only [show 8 + i < 32 by omega, show ¬(8 + i < 8) by omega,
+                 show 8 + i - 8 = i by omega, show 8 + i < 16 by omega, show 8 + i < 24 by omega,
+                 show i < 8 from h8, decide_true, decide_false, Bool.not_false, Bool.not_true,
+                 Bool.false_and, Bool.true_and, Bool.and_true, Bool.false_or, Bool.or_false]
+    · rw [bv32_ff_ge8 i hi h8, Bool.and_false, u8_zext32_getLsbD]
+      simp only [h8, decide_false, Bool.false_and]
+  · rw [hU]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, getLsbD_ushr, BitVec.getLsbD_or, BitVec.getLsbD_or,
+        BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft,
+        BitVec.getLsbD_shiftLeft]
+    by_cases h8 : i < 8
+    · rw [bv32_ff_lt8 i h8, Bool.and_true, u8_zext32_getLsbD, u8_zext32_getLsbD,
+          u8_zext32_getLsbD, u8_zext32_getLsbD]
+      simp only [show ¬(16 + i < 8) by omega, show 16 + i < 32 by omega,
+                 show ¬(16 + i - 8 < 8) by omega, show 16 + i - 16 = i by omega,
+                 show ¬(16 + i < 16) by omega, show 16 + i < 24 by omega, show i < 8 from h8,
+                 decide_true, decide_false, Bool.not_false, Bool.not_true,
+                 Bool.false_and, Bool.and_false, Bool.true_and, Bool.and_true,
+                 Bool.false_or, Bool.or_false]
+    · rw [bv32_ff_ge8 i hi h8, Bool.and_false, u8_zext32_getLsbD]
+      simp only [h8, decide_false, Bool.false_and]
+  · rw [hU]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [getLsbD_ushr, BitVec.getLsbD_or, BitVec.getLsbD_or, BitVec.getLsbD_or,
+        BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_shiftLeft]
+    by_cases h8 : i < 8
+    · rw [u8_zext32_getLsbD, u8_zext32_getLsbD, u8_zext32_getLsbD, u8_zext32_getLsbD,
+          u8_zext32_getLsbD]
+      simp only [show ¬(24 + i < 8) by omega, show 24 + i < 32 by omega,
+                 show ¬(24 + i - 8 < 8) by omega, show ¬(24 + i - 16 < 8) by omega,
+                 show 24 + i - 24 = i by omega, show ¬(24 + i < 16) by omega,
+                 show ¬(24 + i < 24) by omega, show i < 8 from h8,
+                 decide_true, decide_false, Bool.not_false, Bool.false_and, Bool.and_false,
+                 Bool.true_and, Bool.and_true, Bool.false_or]
+    · rw [u8_zext32_getLsbD, bv_getLsbD_of_ge _ (by omega : 32 ≤ 24 + i),
+          show decide (24 + i < 32) = false from decide_eq_false (by omega)]
+      simp only [h8, decide_false, Bool.false_and, Bool.or_false]
+
 /-- Wide-input (`< 2 ^ 27`) wrapper around `bao1xBoot0_fe2625_mul_mod_p25519` strengthening its
 output to `Fe2625TightBound` via `dalekReduceSpec63_tight`. -/
 public theorem fe2625_mul_wide (env : MmioEnv 32)
@@ -403,6 +551,38 @@ private theorem cal12_of_agrees_h {cr : CryptoRegsV2} {m : CryptoMemV2} {rf : Re
     (h : cr.agrees m rf) : cal12OfRf rf = cal12OfSym cr :=
   CurveCal12.ext (h .s0).1 (h .s1).1 (h .s2).1 (h .s3).1 (h .s4).1 (h .s5).1
     (h .s6).1 (h .s7).1 (h .s8).1 (h .s9).1 (h .s10).1 (h .s11).1
+
+public theorem run_mc_exact (env : MmioEnv 32) (tr : List (BitVec 32 × Nat × Operation))
+    (hChk : boot0CheckTrace tr) {pc0 : BitVec 32} {cr0 : CryptoRegsV2} {m0 : CryptoMemV2}
+    {frame : Mem 32 → Prop} {st0 : MmioState 32}
+    (hPc : st0.mach.pc = pc64 pc0) (hAg : cr0.agrees m0 st0.mach.data.regs)
+    (hM : m0.Matches frame st0.mach.data.dmem)
+    (pc1 : BitVec 32) (m1 : CryptoMemV2)
+    (hRun : (cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩).map (fun s => (s.pc, s.mem)) = some (pc1, m1)) :
+    ∃ cs1 st1, cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩ = some cs1 ∧
+      Boot0Steps env tr.length st0 st1 ∧ st1.mmioLog = st0.mmioLog ∧
+      st1.mach.pc = pc64 pc1 ∧ cs1.regs.agrees m1 st1.mach.data.regs ∧
+      m1.Matches frame st1.mach.data.dmem := by
+  cases hT : cryptoSymTraceV2 tr ⟨pc0, cr0, m0⟩ with
+  | none => rw [hT] at hRun; cases hRun
+  | some cs1 =>
+    rw [hT] at hRun; injection hRun with hEq
+    have hP : cs1.pc = pc1 := congrArg Prod.fst hEq
+    have hMe : cs1.mem = m1 := congrArg Prod.snd hEq
+    obtain ⟨st1, hB, hL, hPc1, hR1, hM1⟩ := cryptoSymTraceV2_sound env tr hChk ⟨hPc, hAg, hM⟩ hT
+    rw [hMe] at hR1 hM1
+    exact ⟨cs1, st1, rfl, hB, hL, hPc1.trans (congrArg pc64 hP), hR1, hM1⟩
+
+public theorem evAg {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
+    (h : cr.agrees m rf) (r : Reg) {v : BitVec 32} (hEq : (cr.get r).eval = v) :
+    rf.get r = v := (h r).1.trans hEq
+
+public theorem c12Ag {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
+    (h : cr.agrees m rf) {c : CurveCal12}
+    (hEq : CurveCal12.mk (cr.get .s0).eval (cr.get .s1).eval (cr.get .s2).eval (cr.get .s3).eval
+      (cr.get .s4).eval (cr.get .s5).eval (cr.get .s6).eval (cr.get .s7).eval
+      (cr.get .s8).eval (cr.get .s9).eval (cr.get .s10).eval (cr.get .s11).eval = c) :
+    cal12OfRf rf = c := (cal12_of_agrees_h h).trans hEq
 
 private theorem rvCallee_of_cal12_eq {rf1 rf2 : RegFile 32}
     (h : cal12OfRf rf1 = cal12OfRf rf2) : ∀ r ∈ rvCalleeSaved, rf1.get r = rf2.get r :=

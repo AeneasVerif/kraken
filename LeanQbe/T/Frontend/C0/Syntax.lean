@@ -352,12 +352,24 @@ structure ConstInt : Type where
   | .typedefRef nm => throw s!"unresolved typedef '{nm}' in constant cast"
   | _ => throw "unsupported cast target in integer constant expression"
 
+@[expose] def checkConstIntRange (signed : Bool) (bits : Nat) (v : Int) (opDesc : String) :
+    Except String ConstInt :=
+  if !signed || bits == 0 then
+    pure (constIntOfSignedBits signed bits v)
+  else
+    let minV : Int := -(Int.ofNat (2 ^ (bits - 1)))
+    let maxV : Int := Int.ofNat (2 ^ (bits - 1)) - 1
+    if v < minV || v > maxV then
+      throw s!"signed integer overflow in constant expression ({opDesc}: {v} out of i{bits} range)"
+    else
+      pure { isBool := false, signed := true, bits, val := v }
+
 @[expose] def evalConstIntUnary (op : UnaryOp) (c : ConstInt) : Except String ConstInt :=
   match op with
   | .pos => pure c.promote
   | .neg =>
     let p := c.promote
-    pure (constIntOfSignedBits p.signed p.bits (-p.val))
+    checkConstIntRange p.signed p.bits (-p.val) "unary '-'"
   | .bitnot =>
     let p := c.promote
     let bv := ~~~(BitVec.ofInt p.bits p.val)
@@ -374,10 +386,14 @@ structure ConstInt : Type where
     let pb := cb.promote
     if pb.val < 0 || pb.val >= Int.ofNat pa.bits then
       throw s!"shift count {pb.val} out of range [0, {pa.bits}) in constant expression"
+    else if pa.signed then
+      if pa.val < 0 then
+        throw s!"signed left shift of negative value {pa.val} in constant expression"
+      else
+        checkConstIntRange true pa.bits (pa.val * Int.ofNat (2 ^ pb.val.toNat)) "'<<'"
     else
       let bv := (BitVec.ofInt pa.bits pa.val) <<< pb.val.toNat
-      let rv := if pa.signed then bv.toInt else Int.ofNat bv.toNat
-      pure { isBool := false, signed := pa.signed, bits := pa.bits, val := rv }
+      pure { isBool := false, signed := false, bits := pa.bits, val := Int.ofNat bv.toNat }
   | .shr =>
     let pa := ca.promote
     let pb := cb.promote
@@ -395,14 +411,18 @@ structure ConstInt : Type where
     let va := normConstSignedBits cs cw pa.val
     let vb := normConstSignedBits cs cw pb.val
     match op with
-    | .add => pure (constIntOfSignedBits cs cw (va + vb))
-    | .sub => pure (constIntOfSignedBits cs cw (va - vb))
-    | .mul => pure (constIntOfSignedBits cs cw (va * vb))
+    | .add => checkConstIntRange cs cw (va + vb) "'+'"
+    | .sub => checkConstIntRange cs cw (va - vb) "'-'"
+    | .mul => checkConstIntRange cs cw (va * vb) "'*'"
     | .div =>
       if vb == 0 then throw "division by zero in constant expression"
+      else if cs && cw > 0 && vb == -1 && va == -(Int.ofNat (2 ^ (cw - 1))) then
+        throw s!"signed integer overflow in constant expression ('/' on i{cw} min / -1)"
       else pure (constIntOfSignedBits cs cw (Int.tdiv va vb))
     | .mod =>
       if vb == 0 then throw "modulo by zero in constant expression"
+      else if cs && cw > 0 && vb == -1 && va == -(Int.ofNat (2 ^ (cw - 1))) then
+        throw s!"signed integer overflow in constant expression ('%' on i{cw} min % -1)"
       else pure (constIntOfSignedBits cs cw (Int.tmod va vb))
     | .bitand =>
       let bv := BitVec.ofInt cw va &&& BitVec.ofInt cw vb

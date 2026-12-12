@@ -408,13 +408,33 @@ bool test_hostile_trees() {
   u64 nodes_off = L0B1_WIRE_HDR_BYTES + 2ULL * op.p * 8ULL;
   u64 thetas_off = nodes_off + vout.n_nodes * L0B1_NODE_BYTES;
 
-  auto expect_reject = [&](const char *label, std::vector<u8> bad) -> bool {
+  auto expect_reject_prob = [&](const char *label, const std::vector<u8> &pb,
+                              const std::vector<u8> &bad) -> bool {
     l0bnb::L0B1VerifyOut bv;
-    bool ok = l0bnb::l0b1_verify_bytes(pbuf.data(), (u64)pbuf.size(),
-                                       bad.data(), (u64)bad.size(), &bv);
-    std::printf("  %-34s rejected=%s (err=%u)\n", label, ok ? "NO [FAIL]" : "YES",
+    bool ok1 = l0bnb::l0b1_verify_bytes(pb.data(), (u64)pb.size(),
+                                        bad.data(), (u64)bad.size(), &bv);
+#ifdef HAVE_BWEN_L0_CHECKER
+    u64 nn = (bad.size() >= L0B1_WIRE_HDR_BYTES) ? bwen_rd_u64(bad.data(), 32ULL) : vout.n_nodes;
+    if (nn == 0ULL || nn > BWEN_MAX_DIM) { nn = vout.n_nodes; }
+    u64 wlen = bwen_l0_check_work_bytes(op.n, op.p, nn);
+    if (wlen < BWEN_OUT_HDR_BYTES) { wlen = BWEN_OUT_HDR_BYTES; }
+    std::vector<u8> work(wlen, 0u);
+    u64 c0 = bwen_l0_check_bytes(pb.data(), (u64)pb.size(),
+                                 bad.data(), (u64)bad.size(),
+                                 work.data(), wlen);
+    bool rej = (!ok1) && (c0 == 0ULL);
+    std::printf("  %-34s rejected=%s (err=%u, c0=%llu)\n", label,
+                rej ? "YES" : "NO [FAIL]", bv.err_code, (unsigned long long)c0);
+    return rej;
+#else
+    std::printf("  %-34s rejected=%s (err=%u)\n", label, ok1 ? "NO [FAIL]" : "YES",
                 bv.err_code);
-    return !ok;
+    return !ok1;
+#endif
+  };
+
+  auto expect_reject = [&](const char *label, const std::vector<u8> &bad) -> bool {
+    return expect_reject_prob(label, pbuf, bad);
   };
 
   bool all_ok = true;
@@ -466,12 +486,56 @@ bool test_hostile_trees() {
     std::vector<u8> pbuf_box = op_box.pack_bwn1();
     std::vector<u8> bad = res.l0b1_bytes;
     bwen_wr_f64(bad.data(), L0B1_WIRE_HDR_BYTES + op.p * 8ULL, 99.0);
-    l0bnb::L0B1VerifyOut bv;
-    bool ok = l0bnb::l0b1_verify_bytes(pbuf_box.data(), (u64)pbuf_box.size(),
-                                       bad.data(), (u64)bad.size(), &bv);
-    std::printf("  %-34s rejected=%s (err=%u)\n", "Infeasible beta_best",
-                ok ? "NO [FAIL]" : "YES", bv.err_code);
-    all_ok = (!ok) && all_ok;
+    all_ok = expect_reject_prob("Infeasible beta_best", pbuf_box, bad) && all_ok;
+  }
+  /* 8. R89 P1-10: Exponential 2^64 DAG DoS (65-node chain where node i -> (i+1, i+1)) */
+  {
+    OwnedProb dop = make_synth(4, 65, 888, 0.2, 1ULL);
+    dop.lam0.assign(65, 1.0);
+    dop.rho.assign(65, 0.1);
+    std::vector<u8> dpbuf = dop.pack_bwn1();
+    const u64 dn_nodes = 65ULL;
+    const u64 dn_leaves = 1ULL;
+    u64 dtlen = L0B1_WIRE_HDR_BYTES + 2ULL * dop.p * 8ULL +
+                dn_nodes * L0B1_NODE_BYTES + dn_leaves * dop.n * 8ULL;
+    std::vector<u8> dag(dtlen, 0u);
+    bwen_wr_u64(dag.data(), 0ULL, L0B1_WIRE_MAGIC);
+    bwen_wr_u64(dag.data(), 8ULL, L0B1_WIRE_VERSION);
+    bwen_wr_u64(dag.data(), 16ULL, dop.n);
+    bwen_wr_u64(dag.data(), 24ULL, dop.p);
+    bwen_wr_u64(dag.data(), 32ULL, dn_nodes);
+    bwen_wr_u64(dag.data(), 40ULL, dn_leaves);
+    bwen_wr_f64(dag.data(), 48ULL, 1e-6);
+    bwen_wr_u64(dag.data(), 56ULL, dtlen);
+    for (u64 j = 0ULL; j < dop.p; ++j) {
+      bwen_wr_f64(dag.data(), L0B1_WIRE_HDR_BYTES + j * 8ULL, dop.lam0[j]);
+    }
+    u64 dnoff = L0B1_WIRE_HDR_BYTES + 2ULL * dop.p * 8ULL;
+    for (u64 k = 0ULL; k + 1ULL < dn_nodes; ++k) {
+      u64 off = dnoff + k * L0B1_NODE_BYTES;
+      l0bnb::wr_u32(dag.data(), off, L0B1_KIND_BRANCH);
+      l0bnb::wr_u32(dag.data(), off + 4ULL, (u32)k);
+      l0bnb::wr_u32(dag.data(), off + 8ULL, (u32)(k + 1ULL));
+      l0bnb::wr_u32(dag.data(), off + 12ULL, (u32)(k + 1ULL));
+    }
+    l0bnb::wr_u32(dag.data(), dnoff + (dn_nodes - 1ULL) * L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    bool ok1 = l0bnb::l0b1_verify_bytes(dpbuf.data(), (u64)dpbuf.size(),
+                                        dag.data(), (u64)dag.size(), &vout);
+#ifdef HAVE_BWEN_L0_CHECKER
+    u64 dwlen = bwen_l0_check_work_bytes(dop.n, dop.p, dn_nodes);
+    std::vector<u8> dwork(dwlen, 0u);
+    u64 ok2 = bwen_l0_check_bytes(dpbuf.data(), (u64)dpbuf.size(),
+                                  dag.data(), (u64)dag.size(),
+                                  dwork.data(), dwlen);
+    bool dag_rej = (!ok1) && (ok2 == 0ULL);
+    std::printf("  %-34s rejected=%s (c0=%llu)\n", "Exp 2^64 DAG DoS (65-node chain)",
+                dag_rej ? "YES" : "NO [FAIL]", (unsigned long long)ok2);
+#else
+    bool dag_rej = !ok1;
+    std::printf("  %-34s rejected=%s\n", "Exp 2^64 DAG DoS (65-node chain)",
+                dag_rej ? "YES" : "NO [FAIL]");
+#endif
+    all_ok = dag_rej && all_ok;
   }
 
   return all_ok;
