@@ -1119,8 +1119,8 @@ BWEN_FN f64 l0c_init_root(L0CardState *st) {
  }
  st->min_D_lo = best_root_D_lo;
  if (st->ev_pruned == 0ULL && (st->flags & L0_CARD_FLAG_SCREEN) != 0ULL &&
-   st->pool_len == st->pool_m && iv_is_finite(st->ev_D_lo)) {
-  f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, st->ev_D_lo);
+   st->pool_len == st->pool_m && iv_is_finite(st->cert.D_lo)) {
+  f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, st->cert.D_lo);
   if (iv_is_finite(gap_hi) && gap_hi >= 0.0) {
    u64 save_fix = st->fix_len;
    u64 nfix = l0c_screen_node(st, st->root_assign, gap_hi, st->ev_mu_used);
@@ -1361,6 +1361,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
     u64 si = 0ULL;
     while (si < ps) { st->beta_cand[st->surv[si]] = 0.0; si = si + 1ULL; }
     l0c_eval_node(st, st->cur_assign, ck1, par_mu, 5ULL, true);
+    f64 screen_d_lo = st->cert.D_lo;
     u64 r_rem = (k_cap > ck1) ? (k_cap - ck1) : 0ULL;
     f64 c_mu = par_mu;
     if (st->timed_out == 0ULL && st->ev_pruned == 0ULL && r_rem > 0ULL &&
@@ -1369,6 +1370,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
             ? ((par_mu > 0.0) ? (par_mu * 2.5) : 1e-4) : (par_mu * 0.4);
      f64 prev_d_lo = st->ev_D_lo; u64 prev_bv = st->ev_bvar;
      l0c_eval_node(st, st->cur_assign, ck1, mu2, 5ULL, true);
+     screen_d_lo = st->cert.D_lo;
      if (st->timed_out == 0ULL && st->ev_pruned == 0ULL) {
       if (iv_is_finite(prev_d_lo) &&
         (!iv_is_finite(st->ev_D_lo) || prev_d_lo > st->ev_D_lo)) {
@@ -1384,8 +1386,8 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
      if (iv_is_finite(par_lb) && par_lb > clb) { clb = par_lb; }
      u64 fix_cnt = 0ULL;
      if ((st->flags & L0_CARD_FLAG_SCREEN) != 0ULL &&
-       st->pool_len == st->pool_m && iv_is_finite(st->ev_D_lo)) {
-      f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, st->ev_D_lo);
+       st->pool_len == st->pool_m && iv_is_finite(screen_d_lo)) {
+      f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, screen_d_lo);
       if (iv_is_finite(gap_hi) && gap_hi >= 0.0) {
        fix_cnt = l0c_screen_node(st, st->cur_assign, gap_hi, st->ev_mu_used);
       }
@@ -1818,27 +1820,41 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
     if (st->prob->hi[j] > 0.0) {
      f64 pp = bwen_half_conj_hi(f64_sub_hi(st->xty_hi[j], st->prob->lam_pos[j]),
                                 L_lo, 0.0, st->prob->hi[j]);
-     if (pp > psi_hi) { psi_hi = pp; }
+     if (!iv_is_finite(pp) || pp > psi_hi) { psi_hi = pp; }
     }
     if (st->prob->lo[j] < 0.0) {
      f64 pn = bwen_half_conj_hi(f64_sub_hi(-st->xty_lo[j], st->prob->lam_neg[j]),
                                 L_lo, 0.0, -st->prob->lo[j]);
-     if (pn > psi_hi) { psi_hi = pn; }
+     if (!iv_is_finite(pn)) { psi_hi = pn; }
+     else if (iv_is_finite(psi_hi) && pn > psi_hi) { psi_hi = pn; }
     }
-    f64 vlo = iv_is_finite(psi_hi)
-                  ? f64_add_lo(f64_sub_lo(base_lo, psi_hi), st->lam0[j]) : iv_ninf();
-    if (!exact_k && base_lo < vlo) { vlo = base_lo; }
+    f64 vlo = iv_ninf();
+    if (iv_is_finite(base_lo) && iv_is_finite(psi_hi)) {
+     f64 diff_lo = f64_sub_lo(base_lo, psi_hi);
+     if (iv_is_finite(diff_lo) && iv_is_finite(st->lam0[j])) {
+      f64 sum_lo = f64_add_lo(diff_lo, st->lam0[j]);
+      if (iv_is_finite(sum_lo)) { vlo = sum_lo; }
+     }
+    }
+    if (!exact_k && iv_is_finite(base_lo) && base_lo < vlo) { vlo = base_lo; }
     if (vlo < best_1d_lo) { best_1d_lo = vlo; }
     j = j + 1ULL;
    }
    (void)l0c_eval_and_offer_supp(st, &best_j, 1ULL);
    f64 gh = f64_sub_hi(st->best_P_hi, best_1d_lo);
-   if (st->pool_len == 1ULL && iv_is_finite(best_1d_lo) && iv_is_finite(gh) &&
-     gh <= l0c_tol_eff(st, st->best_P_hi)) {
-    st->min_D_lo = (best_1d_lo <= st->best_P_hi) ? best_1d_lo : st->best_P_hi;
+   if (st->pool_len == 1ULL && iv_is_finite(st->best_P_hi) &&
+     iv_is_finite(best_1d_lo) && best_1d_lo <= st->best_P_hi &&
+     iv_is_finite(gh) && gh <= l0c_tol_eff(st, st->best_P_hi)) {
+    st->min_D_lo = best_1d_lo;
     st->max_gap_hi = (gh > 0.0) ? gh : 0.0;
     st->cert.err_code = BWEN_OK;
     ok_q = true;
+   } else if (iv_is_finite(st->best_P_hi) && iv_is_finite(best_1d_lo) &&
+     best_1d_lo > st->best_P_hi) {
+    st->min_D_lo = iv_ninf();
+    st->max_gap_hi = iv_pinf();
+    st->cert.err_code = BWEN_ERR_DUAL_NONFIN;
+    ok_q = false;
    } else { ok_q = l0c_bnb_solve(st); }
   } else if (!exact_k && st->unc_nnz <= q && iv_is_finite(st->unc_D_lo)) {
    /* Unconstrained convex optimum already has <= q nonzeros => immediate 0-node OPT! */
@@ -1860,9 +1876,11 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
    st->min_D_lo = st->unc_D_lo;
    f64 g_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
    st->max_gap_hi = iv_is_finite(g_hi) ? ((g_hi > 0.0) ? g_hi : 0.0) : iv_pinf();
-   ok_q = (st->pool_len == 1ULL && iv_is_finite(g_hi) &&
+   ok_q = (st->pool_len == 1ULL && iv_is_finite(st->best_P_hi) &&
+     iv_is_finite(st->min_D_lo) && iv_is_finite(g_hi) &&
      st->min_D_lo <= st->best_P_hi && st->max_gap_hi <= l0c_tol_eff(st, st->best_P_hi));
-   if (!ok_q) { ok_q = l0c_bnb_solve(st); }
+   if (ok_q) { st->cert.err_code = BWEN_OK; }
+   else { ok_q = l0c_bnb_solve(st); }
   } else {
    ok_q = l0c_bnb_solve(st);
    if (!exact_k && iv_is_finite(prev_best_P) && st->best_P_hi > prev_best_P) {
@@ -1872,7 +1890,9 @@ BWEN_FN u64 bwen_l0_card_path_bytes(const u8 *prob_buf, u64 plen,
     if (st->unc_D_lo > st->min_D_lo) { st->min_D_lo = st->unc_D_lo; }
     f64 tol_eff = l0c_tol_eff(st, st->best_P_hi);
     f64 g_hi = f64_sub_hi(st->best_P_hi, st->min_D_lo);
-    if (iv_is_finite(g_hi) && g_hi <= tol_eff) {
+    if (st->pool_len > 0ULL && iv_is_finite(st->best_P_hi) &&
+      iv_is_finite(st->min_D_lo) && st->min_D_lo <= st->best_P_hi &&
+      iv_is_finite(g_hi) && g_hi <= tol_eff) {
      st->max_gap_hi = (g_hi > 0.0) ? g_hi : 0.0;
      ok_q = true;
      st->cert.err_code = BWEN_OK;
