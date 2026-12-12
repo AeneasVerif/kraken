@@ -193,7 +193,7 @@ theorem intToBitVec_mul (it : IntType) (a b : Int) :
   rw [intOfNat_eq_cast, intOfNat_eq_cast, Int.natCast_emod, Int.natCast_mul,
     Int.toNat_of_nonneg ha, Int.toNat_of_nonneg hb, Int.toNat_of_nonneg hab, Int.mul_emod]
 
-theorem intToBitVec_toNat_unsigned (it : IntType) (x : Int)
+private theorem intToBitVec_toNat_unsigned (it : IntType) (x : Int)
     (hs : it.signed = .Unsigned) (hrep : it.canRepresent x = true) :
     0 ≤ x ∧ x < (2 ^ (it.size.raw * 8) : Nat) ∧ (intToBitVec it x).toNat = x.toNat := by
   obtain ⟨hlo, hhi⟩ := canRepresent_unsigned_bounds it x hs hrep
@@ -212,7 +212,7 @@ theorem intToBitVec_ofNat_unsigned (it : IntType) {n : Nat}
   rw [← Int.natCast_emod, Nat.mod_eq_of_lt hlt]
   exact Nat.mod_eq_of_lt hlt
 
-theorem intToBitVec_toInt_signed (it : IntType) (x : Int)
+private theorem intToBitVec_toInt_signed (it : IntType) (x : Int)
     (hs : it.signed = .Signed) (hrep : it.canRepresent x = true)
     (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) :
     (intToBitVec it x).toInt = x := by
@@ -239,18 +239,7 @@ theorem intToBitVec_toInt_signed (it : IntType) (x : Int)
 
 /-! ## 3. Clean `letOp1` / `letOp2` WP Helpers (Zero `OpCode.wp` Simp Bombs) -/
 
-theorem letOp1_wp {Γ : Env} {t u : QTy} {rs : List QTy} {Q : Post rs} {X : XPost}
-    {c : OpCode [t] [u]} {a : Arg QVal t} {k : QVal u → Expr QVal Cont rs} {m : Mem 64}
-    (h : c.wp (a.val, ()) (fun (r, ()) => LeanQbe.T.wp Γ Q X (k r) m)) :
-    LeanQbe.T.wp Γ Q X (letOp1 c a k) m :=
-  h
-
-theorem letOp2_wp {Γ : Env} {t u w : QTy} {rs : List QTy} {Q : Post rs} {X : XPost}
-    {c : OpCode [t, u] [w]} {a : Arg QVal t} {b : Arg QVal u}
-    {k : QVal w → Expr QVal Cont rs} {m : Mem 64}
-    (h : c.wp (a.val, b.val, ()) (fun (r, ()) => LeanQbe.T.wp Γ Q X (k r) m)) :
-    LeanQbe.T.wp Γ Q X (letOp2 c a b k) m :=
-  h
+export PhoasKit (letOp1_wp letOp2_wp)
 
 /-- Relational comparison refinement for both signed and unsigned integers (`rop ≠ .Cmp`). -/
 theorem cmp_relOp_eq {it : IntType}
@@ -269,7 +258,7 @@ theorem cmp_relOp_eq {it : IntType}
         constructor
         · intro h; have := congrArg BitVec.toNat h; omega
         · intro h; subst h; rfl
-      cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+      cases rop <;> dsimp only [relOpToCmpOp?, evalPureRelOp] at hcop hrel
       all_goals
         cases hcop <;> (
           cases hrel
@@ -284,7 +273,7 @@ theorem cmp_relOp_eq {it : IntType}
         constructor
         · intro h; rw [← hli, ← hri, h]
         · intro h; subst h; rfl
-      cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+      cases rop <;> dsimp only [relOpToCmpOp?, evalPureRelOp] at hcop hrel
       all_goals
         cases hcop <;> (
           cases hrel
@@ -311,7 +300,7 @@ theorem cmp_relOp_ptr_eq {rop : RelOp} {cop : CmpOp} {b : Bool} {l r : Int}
     constructor
     · intro h; have := congrArg BitVec.toNat h; omega
     · intro h; subst h; rfl
-  cases rop <;> simp only [relOpToCmpOp?, evalPureRelOp, Option.some.injEq] at hcop hrel
+  cases rop <;> dsimp only [relOpToCmpOp?, evalPureRelOp] at hcop hrel
   all_goals
     cases hcop <;> (
       cases hrel

@@ -26,8 +26,8 @@ public section
 
 /-! ## 1. Tuple, Label-Lookup, `SVal` & `SEnv` Parametricity Helpers -/
 
-open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip argRel_mono argRel_castBits
-  letOp1_wf letOp2_wf)
+open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip jumpRepLabel_wf mapRepBlocks_wf
+  argRel_mono argRel_castBits letOp1_wf letOp2_wf PEnv)
 
 /-- PHOAS well-formedness relation on two `SVal`s under variable context `G`. -/
 private inductive SVal.rel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
@@ -78,64 +78,47 @@ private theorem SVal.rel_ofTup {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} :
       .ptr (.var (hsub ⟨LeanQbe.T.i64, v₁, v₂⟩ (List.mem_cons_self ..)))
 
 /-- Pointwise PHOAS well-formedness relation on `SEnv`. -/
-private def SEnv.rel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
-    {locals : List STy} → SEnv V₁ locals → SEnv V₂ locals → Prop
-  | [], (), () => True
-  | _ :: _, (v₁, e₁), (v₂, e₂) => SVal.rel G v₁ v₂ ∧ SEnv.rel G e₁ e₂
+private abbrev SEnv.rel {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂)
+    {locals : List STy} (e₁ : SEnv V₁ locals) (e₂ : SEnv V₂ locals) : Prop :=
+  PEnv.rel (SVal.rel G) e₁ e₂
 
 private theorem SEnv.rel_mono {V₁ V₂ : QTy → Type} {G G' : Ctx V₁ V₂}
-    (hsub : ∀ x, x ∈ G → x ∈ G') :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals},
-      SEnv.rel G e₁ e₂ → SEnv.rel G' e₁ e₂
-  | [], (), (), _ => trivial
-  | _ :: _, (_, _), (_, _), ⟨hv, he⟩ => ⟨SVal.rel_mono hsub hv, SEnv.rel_mono hsub he⟩
+    (hsub : ∀ x, x ∈ G → x ∈ G') {locals : List STy}
+    {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (h : SEnv.rel G e₁ e₂) : SEnv.rel G' e₁ e₂ :=
+  PEnv.rel_mono (SVal.rel_mono hsub) h
 
-private theorem SEnv.rel_default {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) :
-    ∀ (locals : List STy), SEnv.rel G (SEnv.default locals) (SEnv.default locals)
-  | [] => trivial
-  | s :: rest => ⟨SVal.rel_default G s, SEnv.rel_default G rest⟩
+private theorem SEnv.rel_default {V₁ V₂ : QTy → Type} (G : Ctx V₁ V₂) (locals : List STy) :
+    SEnv.rel G (SEnv.default locals) (SEnv.default locals) :=
+  PEnv.rel_default (SVal.rel_default G) locals
 
-private theorem SEnv.rel_toTup {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals},
-      SEnv.rel G e₁ e₂ → TRel (ArgRel G) e₁.toTup e₂.toTup
-  | [], (), (), _ => .nil
-  | _ :: _, (_, _), (_, _), ⟨hv, he⟩ => tupAppend_trel (SVal.rel_toTup hv) (SEnv.rel_toTup he)
+private theorem SEnv.rel_toTup {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
+    (h : SEnv.rel G e₁ e₂) : TRel (ArgRel G) e₁.toTup e₂.toTup :=
+  PEnv.rel_toTup SVal.rel_toTup h
 
-private theorem SEnv.rel_ofTup {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} :
-    ∀ (locals : List STy) (t₁ : Tup V₁ (flatTysList locals)) (t₂ : Tup V₂ (flatTysList locals))
-      (_hsub : ∀ x, x ∈ Tup.zip t₁ t₂ → x ∈ G),
-      SEnv.rel G (SEnv.ofTup locals t₁) (SEnv.ofTup locals t₂)
-  | [], (), (), _ => trivial
-  | s :: rest, t₁, t₂, hsub => by
-      dsimp only [SEnv.ofTup, SEnv.rel]
-      refine ⟨SVal.rel_ofTup _ _ fun x hx => hsub x ?_,
-        SEnv.rel_ofTup rest _ _ fun x hx => hsub x ?_⟩
-      · rw [← tupSplit_zip s.flatTys t₁ t₂]; exact List.mem_append_left _ hx
-      · rw [← tupSplit_zip s.flatTys t₁ t₂]; exact List.mem_append_right _ hx
+private theorem SEnv.rel_ofTup {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂}
+    (locals : List STy) (t₁ : Tup V₁ (flatTysList locals)) (t₂ : Tup V₂ (flatTysList locals))
+    (hsub : ∀ x, x ∈ Tup.zip t₁ t₂ → x ∈ G) :
+    SEnv.rel G (SEnv.ofTup locals t₁) (SEnv.ofTup locals t₂) :=
+  PEnv.rel_ofTup (fun _ => SVal.rel_ofTup) locals t₁ t₂ hsub
 
-private theorem SEnv.rel_get {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (i : Nat),
-      SEnv.rel G e₁ e₂ →
-      match e₁.get i, e₂.get i with
-      | some ⟨s₁, v₁⟩, some ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, SVal.rel G (h ▸ v₁) v₂
-      | none, none => True
-      | _, _ => False
-  | [], (), (), _, _ => trivial
-  | _ :: _, (_, _), (_, _), 0, ⟨hv, _⟩ => ⟨rfl, hv⟩
-  | _ :: _, (_, _), (_, _), i + 1, ⟨_, he⟩ => SEnv.rel_get i he
+private theorem SEnv.rel_get {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (i : Nat)
+    (h : SEnv.rel G e₁ e₂) :
+    match e₁.get i, e₂.get i with
+    | some ⟨s₁, v₁⟩, some ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, SVal.rel G (h ▸ v₁) v₂
+    | none, none => True
+    | _, _ => False := by
+  have h0 := PEnv.rel_get i h
+  dsimp only [SEnv.get]
+  cases h1 : PEnv.get e₁ i <;> cases h2 : PEnv.get e₂ i <;> rw [h1, h2] at h0 <;> exact h0
 
-private theorem SEnv.rel_set {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
-      (i : Nat) {s : STy} {v₁ : SVal V₁ s} {v₂ : SVal V₂ s},
-      SEnv.rel G e₁ e₂ → SVal.rel G v₁ v₂ → SEnv.rel G (e₁.set i v₁) (e₂.set i v₂)
-  | [], (), (), _, _, _, _, _, _ => trivial
-  | s' :: _, (_, _), (_, _), 0, s, _, _, ⟨h0, he⟩, hv => by
-      dsimp only [SEnv.set]
-      by_cases h : s = s'
-      · subst h; simp only [↓reduceDIte]; exact ⟨hv, he⟩
-      · simp only [h, ↓reduceDIte]; exact ⟨h0, he⟩
-  | _ :: _, (_, _), (_, _), i + 1, _, _, _, ⟨h0, he⟩, hv =>
-      ⟨h0, SEnv.rel_set i he hv⟩
+private theorem SEnv.rel_set {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
+    (i : Nat) {s : STy} {v₁ : SVal V₁ s} {v₂ : SVal V₂ s}
+    (he : SEnv.rel G e₁ e₂) (hv : SVal.rel G v₁ v₂) :
+    SEnv.rel G (e₁.set i v₁) (e₂.set i v₂) :=
+  PEnv.rel_set i he hv
 
 private theorem initArgEnv_rel {V₁ V₂ : QTy → Type} {G : Ctx V₁ V₂} {locals : List STy} :
     ∀ (argIdxs : List (Nat × STy)) {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
@@ -656,12 +639,8 @@ private theorem jumpBb_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → T
     (hD : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D)
     {e₁ : SEnv V₁ pf.localSTys} {e₂ : SEnv V₂ pf.localSTys}
     (henv : SEnv.rel G e₁ e₂) (idx : Nat) :
-    Wf (rs := rs) G D
-      (match lookupRepLabel Js₁ idx with | some lbl => .jump lbl e₁.toTup | none => .hlt)
-      (match lookupRepLabel Js₂ idx with | some lbl => .jump lbl e₂.toTup | none => .hlt) := by
-  rcases lookupRepLabel_mem_zip Js₁ Js₂ idx hD with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
-  · rw [h1, h2]; exact .hlt
-  · rw [h1, h2]; exact .jump hm (SEnv.rel_toTup henv)
+    Wf (rs := rs) G D (jumpRepLabel Js₁ idx e₁.toTup) (jumpRepLabel Js₂ idx e₂.toTup) :=
+  jumpRepLabel_wf hD idx (SEnv.rel_toTup henv)
 
 private theorem compileSwitchCases_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
     {D : Ctx L₁ L₂} {rs : List QTy}
@@ -765,13 +744,8 @@ private theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy 
                           cases findBbIdx pf.bbEntries nb with
                           | none => exact .hlt
                           | some idx =>
-                              dsimp only
-                              rcases lookupRepLabel_mem_zip Js₁ Js₂ idx hD with
-                                ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
-                              · rw [h1, h2]; exact .hlt
-                              · rw [h1, h2]
-                                exact .jnz hbv (.jump hm
-                                  (SEnv.rel_toTup (SEnv.rel_mono hsub henv))) .hlt
+                              exact .jnz hbv
+                                (jumpBb_wf pf hD (SEnv.rel_mono hsub henv) idx) .hlt
                       | _ => exact .hlt
               | nil => exact .hlt
       | _ => exact .hlt
@@ -839,39 +813,21 @@ private theorem compileTerm_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy 
         · rename_i heq; subst heq; exact .ret (SVal.rel_toTup hv)
         · exact .hlt
 
-private theorem compileBlocks_wf {V₁ V₂ : QTy → Type} {L₁ L₂ : List QTy → Type}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
-    (sigs : FnSigEnv) (pf : ParsedFn)
-    {Js₁ : Tup L₁ (repSig (flatTysList pf.localSTys) pf.bbEntries.length)}
-    {Js₂ : Tup L₂ (repSig (flatTysList pf.localSTys) pf.bbEntries.length)}
-    (hD : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D) :
-    ∀ (bbs : List (BbName × BasicBlock)),
-      WfB G D (compileBlocks sigs pf Js₁ bbs) (compileBlocks sigs pf Js₂ bbs)
-  | [] => .nil
-  | (_, bb) :: rest =>
-      .cons
-        (fun xs₁ xs₂ =>
-          let henv := SEnv.rel_ofTup pf.localSTys xs₁ xs₂ fun _ hx => List.mem_append_left _ hx
-          compileStmts_wf pf bb.statements henv fun _ _ _ _ henv' =>
-            compileTerm_wf sigs pf hD henv' bb.terminator)
-        (compileBlocks_wf sigs pf hD rest)
-
 /-- Structural PHOAS well-formedness (`Fn.Wf`) of any `ParsedFn` compiled by `MiniRustSpec`. -/
 theorem compileParsedFn_wf (sigs : FnSigEnv) (pf : ParsedFn) :
     Fn.Wf (compileParsedFn sigs pf) := by
   intro V₁ V₂ L₁ L₂ args₁ args₂
-  dsimp only [compileParsedFn, compileParsedBody]
+  dsimp only [compileParsedFn, compileParsedBody, compileBlocks]
   have henv0 : SEnv.rel (Tup.zip args₁ args₂)
       (initArgEnv (SEnv.default pf.localSTys) pf.argIdxs args₁)
       (initArgEnv (SEnv.default pf.localSTys) pf.argIdxs args₂) :=
     initArgEnv_rel pf.argIdxs args₁ args₂ (SEnv.rel_default _ _) (fun _ hx => hx)
   refine .group
-    (fun Js₁ Js₂ => compileBlocks_wf sigs pf (fun _ hx => List.mem_append_left _ hx) pf.bbEntries)
-    (fun Js₁ Js₂ => by
-      rcases lookupRepLabel_mem_zip Js₁ Js₂ pf.startBbIdx
-          (fun _ hx => List.mem_append_left [] hx) with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hm⟩
-      · rw [h1, h2]; exact .hlt
-      · rw [h1, h2]; exact .jump hm (SEnv.rel_toTup henv0))
+    (fun Js₁ Js₂ => mapRepBlocks_wf pf.bbEntries fun (_, bb) _ xs₁ xs₂ =>
+      let henv := SEnv.rel_ofTup pf.localSTys xs₁ xs₂ fun _ hx => List.mem_append_left _ hx
+      compileStmts_wf pf bb.statements henv fun _ _ _ _ henv' =>
+        compileTerm_wf sigs pf (fun _ hx => List.mem_append_left _ hx) henv' bb.terminator)
+    (fun Js₁ Js₂ => jumpBb_wf pf (fun _ hx => List.mem_append_left [] hx) henv0 pf.startBbIdx)
 
 /-- Structural PHOAS well-formedness (`Fn.Wf`) of any upstream `MiniRust.Function`
 (`Upstream/Lang/Syntax.lean`) compiled by `compileFunc`. -/

@@ -29,8 +29,8 @@ public section
 /-! ## 1. Tuple, Label-Lookup, `SVal` & `SEnv` Parametricity Helpers -/
 
 export PhoasKit (tupSplit_tupAppend tupAppend_vals)
-open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip argRel_mono argRel_cast
-  letOp1_wf letOp2_wf)
+open PhoasKit (tupAppend_trel tupSplit_zip lookupRepLabel_mem_zip jumpRepLabel_wf mapRepBlocks_wf
+  argRel_mono argRel_cast letOp1_wf letOp2_wf PEnv)
 
 /-- PHOAS well-formedness relation on two `SVal`s under variable context `G`. -/
 private inductive SVal.rel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
@@ -76,68 +76,47 @@ private theorem SVal.rel_ofTup {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
   | .ptr, (_, ()), (_, ()), hsub => .ptr (.var (hsub _ (List.mem_cons_self ..)))
 
 /-- Pointwise PHOAS well-formedness relation on two `SEnv`s under `G`. -/
-private def SEnv.rel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
-    {locals : List STy} → SEnv V₁ locals → SEnv V₂ locals → Prop
-  | [], (), () => True
-  | _ :: _, (v₁, r₁), (v₂, r₂) => SVal.rel G v₁ v₂ ∧ SEnv.rel G r₁ r₂
+private abbrev SEnv.rel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂)
+    {locals : List STy} (e₁ : SEnv V₁ locals) (e₂ : SEnv V₂ locals) : Prop :=
+  PEnv.rel (SVal.rel G) e₁ e₂
 
 private theorem SEnv.rel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
-    (hsub : ∀ x, x ∈ G → x ∈ G') :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals},
-      SEnv.rel G e₁ e₂ → SEnv.rel G' e₁ e₂
-  | [], (), (), _ => trivial
-  | _ :: _, (_, _), (_, _), ⟨h1, h2⟩ => ⟨SVal.rel_mono hsub h1, SEnv.rel_mono hsub h2⟩
+    (hsub : ∀ x, x ∈ G → x ∈ G') {locals : List STy}
+    {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (h : SEnv.rel G e₁ e₂) : SEnv.rel G' e₁ e₂ :=
+  PEnv.rel_mono (SVal.rel_mono hsub) h
 
-private theorem SEnv.rel_default {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
-    ∀ (locals : List STy),
-      SEnv.rel G (SEnv.default (V := V₁) locals) (SEnv.default (V := V₂) locals)
-  | [] => trivial
-  | s :: rest => ⟨SVal.rel_default G s, SEnv.rel_default G rest⟩
+private theorem SEnv.rel_default {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) (locals : List STy) :
+    SEnv.rel G (SEnv.default (V := V₁) locals) (SEnv.default (V := V₂) locals) :=
+  PEnv.rel_default (SVal.rel_default G) locals
 
-private theorem SEnv.rel_pack {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals},
-      SEnv.rel G e₁ e₂ → TRel (ArgRel G) (SEnv.pack e₁) (SEnv.pack e₂)
-  | [], (), (), _ => .nil
-  | _ :: _, (_, _), (_, _), ⟨h1, h2⟩ => tupAppend_trel (SVal.rel_toTup h1) (SEnv.rel_pack h2)
+private theorem SEnv.rel_pack {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
+    (h : SEnv.rel G e₁ e₂) : TRel (ArgRel G) (SEnv.pack e₁) (SEnv.pack e₂) :=
+  PEnv.rel_toTup SVal.rel_toTup h
 
-private theorem SEnv.rel_unpack {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    ∀ (locals : List STy) (xs₁ : Tup V₁ (flatTysList locals)) (xs₂ : Tup V₂ (flatTysList locals))
-      (_hsub : ∀ x, x ∈ Tup.zip xs₁ xs₂ → x ∈ G),
-      SEnv.rel G (SEnv.unpack locals xs₁) (SEnv.unpack locals xs₂)
-  | [], (), (), _ => trivial
-  | s :: rest, xs₁, xs₂, hsub => by
-      dsimp only [SEnv.unpack, SEnv.rel]
-      have hzip := tupSplit_zip s.flatTys xs₁ xs₂
-      refine ⟨SVal.rel_ofTup s _ _ (fun x hx => hsub x (hzip ▸ List.mem_append_left _ hx)),
-        SEnv.rel_unpack rest _ _ (fun x hx => hsub x (hzip ▸ List.mem_append_right _ hx))⟩
+private theorem SEnv.rel_unpack {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    (locals : List STy) (xs₁ : Tup V₁ (flatTysList locals)) (xs₂ : Tup V₂ (flatTysList locals))
+    (hsub : ∀ x, x ∈ Tup.zip xs₁ xs₂ → x ∈ G) :
+    SEnv.rel G (SEnv.unpack locals xs₁) (SEnv.unpack locals xs₂) :=
+  PEnv.rel_ofTup SVal.rel_ofTup locals xs₁ xs₂ hsub
 
-private theorem SEnv.rel_get? {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (idx : Nat),
-      SEnv.rel G e₁ e₂ →
-      match SEnv.get? e₁ idx, SEnv.get? e₂ idx with
-      | some ⟨s₁, v₁⟩, some ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, SVal.rel G (h ▸ v₁) v₂
-      | none, none => True
-      | _, _ => False
-  | [], (), (), _, _ => trivial
-  | _ :: _, (_, _), (_, _), 0, ⟨h1, _⟩ => ⟨rfl, h1⟩
-  | _ :: _, (_, _), (_, _), idx + 1, ⟨_, h2⟩ => SEnv.rel_get? idx h2
+private theorem SEnv.rel_get? {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (idx : Nat)
+    (h : SEnv.rel G e₁ e₂) :
+    match SEnv.get? e₁ idx, SEnv.get? e₂ idx with
+    | some ⟨s₁, v₁⟩, some ⟨s₂, v₂⟩ => ∃ h : s₁ = s₂, SVal.rel G (h ▸ v₁) v₂
+    | none, none => True
+    | _, _ => False := by
+  have h0 := PEnv.rel_get idx h
+  dsimp only [SEnv.get?]
+  cases h1 : PEnv.get e₁ idx <;> cases h2 : PEnv.get e₂ idx <;> rw [h1, h2] at h0 <;> exact h0
 
-private theorem SEnv.rel_set {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂} :
-    ∀ {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
-      (idx : Nat) (s : STy) {v₁ : SVal V₁ s} {v₂ : SVal V₂ s},
-      SEnv.rel G e₁ e₂ → SVal.rel G v₁ v₂ →
-      SEnv.rel G (SEnv.set e₁ idx s v₁) (SEnv.set e₂ idx s v₂)
-  | [], (), (), _, _, _, _, _, _ => trivial
-  | s' :: _, (_, _), (_, _), 0, s, _, _, ⟨h1, h2⟩, hv => by
-      dsimp only [SEnv.set]
-      by_cases heq : s = s'
-      · subst heq
-        rw [dite_eq_left rfl, dite_eq_left rfl]
-        exact ⟨hv, h2⟩
-      · rw [dite_eq_right heq, dite_eq_right heq]
-        exact ⟨h1, h2⟩
-  | _ :: _, (_, _), (_, _), idx + 1, s, _, _, ⟨h1, h2⟩, hv =>
-      ⟨h1, SEnv.rel_set idx s h2 hv⟩
+private theorem SEnv.rel_set {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
+    {locals : List STy} {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals}
+    (idx : Nat) (s : STy) {v₁ : SVal V₁ s} {v₂ : SVal V₂ s}
+    (he : SEnv.rel G e₁ e₂) (hv : SVal.rel G v₁ v₂) :
+    SEnv.rel G (SEnv.set e₁ idx s v₁) (SEnv.set e₂ idx s v₂) :=
+  PEnv.rel_set idx he hv
 
 /-- Pointwise relation on unpacked argument lists. -/
 private inductive SValListRel {V₁ V₂ : Ty → Type} (G : Ctx V₁ V₂) :
@@ -191,11 +170,8 @@ private theorem jumpBlock_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → 
     {Js₂ : Tup L₂ (List.replicate numBlocks (flatTysList locals))}
     (hJs : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D)
     (target : BbId) {e₁ : SEnv V₁ locals} {e₂ : SEnv V₂ locals} (he : SEnv.rel G e₁ e₂) :
-    Wf G D (jumpBlock (rs := rs) Js₁ target e₁) (jumpBlock Js₂ target e₂) := by
-  unfold jumpBlock
-  rcases lookupRepLabel_mem_zip Js₁ Js₂ target hJs with ⟨h1, h2⟩ | ⟨_, _, h1, h2, hl⟩
-  · rw [h1, h2]; exact .hlt
-  · rw [h1, h2]; exact .jump hl (SEnv.rel_pack he)
+    Wf G D (jumpBlock (rs := rs) Js₁ target e₁) (jumpBlock Js₂ target e₂) :=
+  jumpRepLabel_wf hJs target (SEnv.rel_pack he)
 
 private theorem emitLoadScalar_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (s : STy)
@@ -996,16 +972,11 @@ private theorem compileBlocks_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
     {Js₂ : Tup L₂ (List.replicate numBlocks (flatTysList locals))}
     (hJs : ∀ x, x ∈ Tup.zip Js₁ Js₂ → x ∈ D) (blks : List BasicBlock) :
     WfB G D (compileBlocks sigs retTy hret retLocal f₁ Js₁ blks)
-      (compileBlocks sigs retTy hret retLocal f₂ Js₂ blks) := by
-  induction blks with
-  | nil => exact .nil
-  | cons blk rest ih =>
-      exact .cons
-        (fun xs₁ xs₂ =>
-          compileBlockFrom_wf sigs retTy hret retLocal hJs blk.stmts blk.term
-            (hf.mono (fun _ hx => List.mem_append_right _ hx))
-            (SEnv.rel_unpack locals xs₁ xs₂ (fun _ hx => List.mem_append_left _ hx)))
-        ih
+      (compileBlocks sigs retTy hret retLocal f₂ Js₂ blks) :=
+  mapRepBlocks_wf blks fun blk _ xs₁ xs₂ =>
+    compileBlockFrom_wf sigs retTy hret retLocal hJs blk.stmts blk.term
+      (hf.mono (fun _ hx => List.mem_append_right _ hx))
+      (SEnv.rel_unpack locals xs₁ xs₂ (fun _ hx => List.mem_append_left _ hx))
 
 /-- Every parsed MiniRust function compiles to a PHOAS-well-formed `LeanQbe.T.Fn`. -/
 theorem compileParsedFn_wf (sigs : List CompiledSig) (pf : ParsedFunc) :
@@ -1085,7 +1056,7 @@ private theorem jumpBlock_callsOk {allowed : List SigEntry} {exits : List Sym} {
     (Js : Tup (fun _ => Unit) (List.replicate numBlocks (flatTysList locals)))
     (target : BbId) (env : SEnv (fun _ => Unit) locals) :
     (jumpBlock (rs := rs) Js target env).callsOk allowed exits := by
-  unfold jumpBlock
+  unfold jumpBlock jumpRepLabel
   cases lookupRepLabel Js target <;> trivial
 
 private theorem emitLoadScalar_callsOk {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}

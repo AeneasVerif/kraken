@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.CompileWf
 public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemBridge
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Frontend.MiniRustNativeCommon
 
 /-!
 # Verified End-to-End AeneasBelt `MiniRust` Examples (`MiniRustSpec.Examples`)
@@ -33,7 +33,7 @@ namespace LeanQbe.T.Frontend.MiniRustSpec.Examples
 
 open Specr MiniRust
 open LeanQbe.T LeanQbe.T.Native
-open LeanQbe.T.Frontend.MiniRustSpec
+open LeanQbe.T.Frontend.MiniRustSpec LeanQbe.T.Frontend.MiniRustNativeCommon
 
 @[expose] public section
 
@@ -61,12 +61,6 @@ def gcdEnv (sym : Sym) : Env
         fun (a, b, ()) m Q _ => Q (BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat), ()) m
       else fun _ _ _ _ => False
   | _, _, _ => fun _ _ _ _ => False
-
-def u64BinAbi (a b : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.imm a, .imm b]
-
-def u64BinDom (a b : UInt64) : NativeDom :=
-  nativeArenaDom (u64BinAbi a b)
 
 def gcdPost (a b : UInt64) : NativePost :=
   fun _ obs => obs.rc = BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat)
@@ -119,8 +113,8 @@ def mrSpecGcdParsed : ParsedFn where
 def mrSpecGcdQbeFn : Fn := compileParsedFn [] mrSpecGcdParsed
 def mrSpecGcdMod : Module := { fns := [mrSpecGcdQbeFn] }
 def mrSpecGcdEnv : Env := gcdEnv "mr_spec_gcd"
-def mrSpecGcdAbi (a b : UInt64) : NativeAbi := u64BinAbi a b
-def mrSpecGcdDom (a b : UInt64) : NativeDom := u64BinDom a b
+abbrev mrSpecGcdAbi : UInt64 → UInt64 → NativeAbi := imm2Abi
+abbrev mrSpecGcdDom : UInt64 → UInt64 → NativeDom := imm2Dom
 def mrSpecGcdPost (a b : UInt64) : NativePost := gcdPost a b
 
 /-! ## 3. Example B: `aeneasGcdFn` (Verbatim Charon `gcdFn` from `minirust-lean`) -/
@@ -207,8 +201,8 @@ def aeneasGcdParsed : ParsedFn where
 def aeneasGcdQbeFn : Fn := compileParsedFn [] aeneasGcdParsed
 def aeneasGcdMod : Module := { fns := [aeneasGcdQbeFn] }
 def aeneasGcdEnv : Env := gcdEnv "aeneas_gcd"
-def aeneasGcdAbi (a b : UInt64) : NativeAbi := u64BinAbi a b
-def aeneasGcdDom (a b : UInt64) : NativeDom := u64BinDom a b
+abbrev aeneasGcdAbi : UInt64 → UInt64 → NativeAbi := imm2Abi
+abbrev aeneasGcdDom : UInt64 → UInt64 → NativeDom := imm2Dom
 def aeneasGcdPost (a b : UInt64) : NativePost := gcdPost a b
 
 end
@@ -250,17 +244,6 @@ private theorem u64_pair_valsRel (a b : BitVec 64) :
     simp only [u64IntTy, Size.fromBytesConst, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   · rw [intToBitVec_ofNat_unsigned u64IntTy b.isLt]
     simp only [u64IntTy, Size.fromBytesConst, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-
-private theorem gcd_callSpec {u : QbeUnit} {sym : Sym} {body : Func [i64, i64] [i64]}
-    (hmem : Fn.mk sym [i64, i64] [i64] body ∈ u.mod.fns)
-    (hwp : ∀ (a b : BitVec 64) (m : Mem 64) (Q : Post [i64]) (X : XPost),
-      Q (BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat), ()) m →
-      Func.wp u.env body (a, b, ()) m Q X)
-    (a b : UInt64) :
-    QbeCallSpec u sym (u64BinAbi a b) (u64BinDom a b) (gcdPost a b) := by
-  refine ⟨body, hmem, rfl, fun _ h => h, ?_⟩
-  intro _ _ _ _ _ _ _ _ m _
-  exact hwp a.toBitVec b.toBitVec m _ _ ⟨#[], ArenaReadsOuts.empty, rfl⟩
 
 /-! ## 5. `mrSpecGcdFn` AeneasBelt + QBE Soundness Proofs -/
 
@@ -359,10 +342,10 @@ private theorem mrSpecGcdMod_acyclic : mrSpecGcdMod.checkAcyclic = true := rfl
 theorem mrSpecGcdMod_ok : ModuleOk mrSpecGcdEnv mrSpecGcdMod :=
   Module.moduleOk_of_checkAcyclic mrSpecGcdMod_acyclic
     (fun _ h => by
-      simp only [mrSpecGcdMod, List.mem_singleton] at h; subst h
+      dsimp only [mrSpecGcdMod] at h; simp only [List.mem_singleton] at h; subst h
       exact compileParsedFn_wf [] mrSpecGcdParsed)
     (fun _ h xs m Q X hc => by
-      simp only [mrSpecGcdMod, List.mem_singleton] at h; subst h
+      dsimp only [mrSpecGcdMod] at h; simp only [List.mem_singleton] at h; subst h
       rcases xs with ⟨a, b, ⟨⟩⟩
       exact mrSpecGcd_qbe_wp _ a b m Q X hc)
 
@@ -372,13 +355,12 @@ theorem mrSpecGcdMod_ok : ModuleOk mrSpecGcdEnv mrSpecGcdMod :=
 theorem mrSpecGcd_callSpec (a b : UInt64) :
     QbeCallSpec mrSpecGcdUnit "mr_spec_gcd" (mrSpecGcdAbi a b) (mrSpecGcdDom a b)
       (mrSpecGcdPost a b) :=
-  gcd_callSpec List.mem_cons_self (mrSpecGcd_qbe_wp mrSpecGcdEnv) a b
+  qbeCallSpec_imm2 List.mem_cons_self fun m =>
+    mrSpecGcd_qbe_wp mrSpecGcdEnv a.toBitVec b.toBitVec m _ _ rfl
 
 @[expose] def mrSpecGcdProc (a b : UInt64) : NativeProc :=
   ⟨mrSpecGcdUnit, "mr_spec_gcd", mrSpecGcdAbi a b, mrSpecGcdDom a b, mrSpecGcdPost a b,
     mrSpecGcd_callSpec a b⟩
-
-theorem mrSpecGcdDom_empty (a b : UInt64) : mrSpecGcdDom a b #[] = true := rfl
 
 /-! ## 6. Verbatim Charon `aeneasGcdFn` Full `Machine.step`, `SafeStepsIO` & QBE Proofs -/
 
@@ -533,10 +515,10 @@ private theorem aeneasGcdMod_acyclic : aeneasGcdMod.checkAcyclic = true := rfl
 theorem aeneasGcdMod_ok : ModuleOk aeneasGcdEnv aeneasGcdMod :=
   Module.moduleOk_of_checkAcyclic aeneasGcdMod_acyclic
     (fun _ h => by
-      simp only [aeneasGcdMod, List.mem_singleton] at h; subst h
+      dsimp only [aeneasGcdMod] at h; simp only [List.mem_singleton] at h; subst h
       exact compileParsedFn_wf [] aeneasGcdParsed)
     (fun _ h xs m Q X hc => by
-      simp only [aeneasGcdMod, List.mem_singleton] at h; subst h
+      dsimp only [aeneasGcdMod] at h; simp only [List.mem_singleton] at h; subst h
       rcases xs with ⟨a, b, ⟨⟩⟩
       exact aeneasGcd_qbe_wp _ a b m Q X hc)
 
@@ -546,13 +528,12 @@ theorem aeneasGcdMod_ok : ModuleOk aeneasGcdEnv aeneasGcdMod :=
 theorem aeneasGcd_callSpec (a b : UInt64) :
     QbeCallSpec aeneasGcdUnit "aeneas_gcd" (aeneasGcdAbi a b) (aeneasGcdDom a b)
       (aeneasGcdPost a b) :=
-  gcd_callSpec List.mem_cons_self (aeneasGcd_qbe_wp aeneasGcdEnv) a b
+  qbeCallSpec_imm2 List.mem_cons_self fun m =>
+    aeneasGcd_qbe_wp aeneasGcdEnv a.toBitVec b.toBitVec m _ _ rfl
 
 @[expose] def aeneasGcdProc (a b : UInt64) : NativeProc :=
   ⟨aeneasGcdUnit, "aeneas_gcd", aeneasGcdAbi a b, aeneasGcdDom a b, aeneasGcdPost a b,
     aeneasGcd_callSpec a b⟩
-
-theorem aeneasGcdDom_empty (a b : UInt64) : aeneasGcdDom a b #[] = true := rfl
 
 end
 

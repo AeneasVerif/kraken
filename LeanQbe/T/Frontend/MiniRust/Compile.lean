@@ -50,7 +50,7 @@ inductive STy where
   | bool
   | int (it : IntType)
   | ptr
-  deriving DecidableEq, Repr, Inhabited
+  deriving DecidableEq
 
 namespace STy
 
@@ -79,9 +79,8 @@ def toMrType : STy → MrType
 end STy
 
 /-- Flat `LeanQbe.T.Ty` signature for a list of `STy`s. -/
-@[reducible] def flatTysList : List STy → List Ty
-  | [] => []
-  | a :: as => a.flatTys ++ flatTysList as
+abbrev flatTysList : List STy → List Ty :=
+  PhoasKit.flatTysOf STy.flatTys
 
 /-- Classify a list of `MrType`s into `List STy`, assigning `.unit` (0 SSA registers) to
 stack-allocated locals in `stackIds` (allowing aggregates and `&mut local`). -/
@@ -96,7 +95,7 @@ def parseLocalTysGo (stackIds : List LocalId) (idx : Nat) : List MrType → Opti
 
 /-! ## 2. Tuple Append/Split & Repeat-Signature Label Lookup -/
 
-export PhoasKit (tupAppend tupSplit repSig lookupRepLabel)
+export PhoasKit (tupAppend tupSplit repSig lookupRepLabel jumpRepLabel mapRepBlocks)
 
 /-! ## 3. Typed PHOAS Local Values (`SVal`) & Environments (`SEnv`) -/
 
@@ -134,41 +133,33 @@ end SVal
 
 /-- Typed PHOAS local variable environment matching `locals : List STy`. -/
 abbrev SEnv (V : Ty → Type) (locals : List STy) : Type :=
-  Tup (SVal V) locals
+  PhoasKit.PEnv SVal V locals
 
 namespace SEnv
 
 /-- Default (all-zero immediate) environment for `locals`. -/
-def default {V : Ty → Type} : (locals : List STy) → SEnv V locals
-  | [] => ()
-  | s :: rest => (SVal.default s, default rest)
+abbrev default {V : Ty → Type} (locals : List STy) : SEnv V locals :=
+  PhoasKit.PEnv.default SVal.default locals
 
 /-- Pack a typed `SEnv V locals` into a flat `Tup (Arg V) (flatTysList locals)`. -/
-def pack {V : Ty → Type} : {locals : List STy} → SEnv V locals → Tup (Arg V) (flatTysList locals)
-  | [], () => ()
-  | _ :: _, (sv, rest) => tupAppend sv.toTup (pack rest)
+abbrev pack {V : Ty → Type} {locals : List STy}
+    (e : SEnv V locals) : Tup (Arg V) (flatTysList locals) :=
+  PhoasKit.PEnv.toTup STy.flatTys (@SVal.toTup V) e
 
 /-- Unpack a flat `Tup V (flatTysList locals)` into a typed `SEnv V locals`. -/
-def unpack {V : Ty → Type} :
-    (locals : List STy) → Tup V (flatTysList locals) → SEnv V locals
-  | [], () => ()
-  | s :: rest, xs =>
-      let (hd, tl) := tupSplit s.flatTys xs
-      (SVal.ofTup s hd, unpack rest tl)
+abbrev unpack {V : Ty → Type}
+    (locals : List STy) (xs : Tup V (flatTysList locals)) : SEnv V locals :=
+  PhoasKit.PEnv.ofTup STy.flatTys SVal.ofTup locals xs
 
 /-- Look up local `idx` in `SEnv V locals`. -/
-def get? {V : Ty → Type} : {locals : List STy} → SEnv V locals → Nat → Option ((s : STy) × SVal V s)
-  | [], (), _ => none
-  | s :: _, (sv, _), 0 => some ⟨s, sv⟩
-  | _ :: _, (_, rest), idx + 1 => get? rest idx
+abbrev get? {V : Ty → Type} {locals : List STy} (e : SEnv V locals) (idx : Nat) :
+    Option ((s : STy) × SVal V s) :=
+  PhoasKit.PEnv.get e idx
 
 /-- Update local `idx` in `SEnv V locals` if its type matches `s`, else unchanged. -/
-def set {V : Ty → Type} : {locals : List STy} → SEnv V locals → Nat →
-    (s : STy) → SVal V s → SEnv V locals
-  | [], (), _, _, _ => ()
-  | s' :: _, (sv, rest), 0, s, v =>
-      if h : s = s' then (h ▸ v, rest) else (sv, rest)
-  | _ :: _, (sv, rest), idx + 1, s, v => (sv, set rest idx s v)
+abbrev set {V : Ty → Type} {locals : List STy} (e : SEnv V locals) (idx : Nat)
+    (s : STy) (v : SVal V s) : SEnv V locals :=
+  PhoasKit.PEnv.set e idx v
 
 /-- Unpack a flat list of argument registers into a list of typed `SVal`s. -/
 def unpackArgs {V : Ty → Type} :
@@ -201,13 +192,11 @@ abbrev letOp2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} {t u r : T
   PhoasKit.letOp2Arg c a b k
 
 /-- Emit a jump to block `target` passing packed local environment `env`, or `.hlt` if OOB. -/
-def jumpBlock {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+abbrev jumpBlock {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (Js : Tup L (List.replicate numBlocks (flatTysList locals)))
     (target : BbId) (env : SEnv V locals) : LeanQbe.T.Expr V L rs :=
-  match lookupRepLabel Js target with
-  | some j => .jump j (SEnv.pack env)
-  | none => .hlt
+  jumpRepLabel Js target (SEnv.pack env)
 
 /-- Emit a scalar memory load of `s : STy` from 64-bit address `addr`. -/
 def emitLoadScalar {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
@@ -732,16 +721,13 @@ def compileBlocks {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     {locals : List STy} {numBlocks : Nat}
     (sigs : List CompiledSig) (retTy : STy) (hret : retTy.flatTys = rs)
     (retLocal : LocalId) (frame : FrameCtx V)
-    (Js : Tup L (List.replicate numBlocks (flatTysList locals))) :
-    (blks : List BasicBlock) →
-    LeanQbe.T.Blocks V L rs (List.replicate blks.length (flatTysList locals))
-  | [] => .nil
-  | blk :: rest =>
-      .cons
-        (fun xs =>
-          let env := SEnv.unpack locals xs
-          compileBlockFrom sigs retTy hret retLocal frame Js env blk.stmts blk.term)
-        (compileBlocks sigs retTy hret retLocal frame Js rest)
+    (Js : Tup L (List.replicate numBlocks (flatTysList locals)))
+    (blks : List BasicBlock) :
+    LeanQbe.T.Blocks V L rs (List.replicate blks.length (flatTysList locals)) :=
+  mapRepBlocks
+    (fun blk xs =>
+      compileBlockFrom sigs retTy hret retLocal frame Js (SEnv.unpack locals xs) blk.stmts blk.term)
+    blks
 
 /-- Parsed metadata for a compiled core 64-bit MiniRust function (supporting both register-only
 functions and stack-frame functions with `&mut local` and aggregates). -/
@@ -752,7 +738,6 @@ structure ParsedFunc where
   retTy : STy
   frameSlots : List StackSlot := []
   frameSize : Nat := 0
-  deriving Repr
 
 /-- Whether `pf` requires a caller/ABI stack-frame buffer pointer parameter. -/
 @[reducible] def ParsedFunc.hasFrame (pf : ParsedFunc) : Bool :=

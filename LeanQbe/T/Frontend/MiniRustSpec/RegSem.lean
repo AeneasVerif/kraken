@@ -43,7 +43,6 @@ open Specr MiniRust
 structure TypedValue where
   val : Value BasicProv
   ty : Ty
-  deriving Repr
 
 /-- Function contract environment for modular call verification. -/
 abbrev FnSpecEnv (T : Type) :=
@@ -66,7 +65,6 @@ structure RegFrameState where
   stmtIdx : Nat
   locals : SpecMap LocalName (Option (Value BasicProv))
   mem : BasicMem X86_64
-  deriving Repr
 
 /-- Pure value evaluator on `(fn, locals)` matching `Thread.evalValueLang` on scalar
 expressions. -/
@@ -125,7 +123,6 @@ inductive RegOutcome where
   | returned (val : Value BasicProv) (mem : BasicMem X86_64)
   | abort (mem : BasicMem X86_64)
   | ub
-  deriving Repr
 
 /-- Single statement transition on `RegFrameState` (aligned line-by-line with `LangStep.lean`). -/
 def regStepStmt (fn : Function) (st : RegFrameState) : Statement → Option RegFrameState
@@ -348,10 +345,6 @@ def coreTyEq (t1 t2 : Ty) : Bool :=
       | none => false
   | none => false
 
-/-- Kernel-reducible well-formedness check for a scalar `ValueExpr`. -/
-def checkCoreExprOk (fn : Function) (e : ValueExpr) : Bool :=
-  (inferCoreExprTy fn 32 e).isSome
-
 /-- Kernel-reducible statement check matching `CoreStmtWf` (uses `coreTyEq` instead of `Ty.beq`). -/
 def checkCoreStmtOk (fn : Function) (s : Statement) : Bool :=
   match s with
@@ -527,6 +520,89 @@ def lnNat (a : LocalName) : Nat := a.raw.raw.toNat
 /-- Strictly ascending key order invariant on `SpecMap LocalName V`. -/
 def LocalKeysSorted {V : Type} (m : SpecMap LocalName V) : Prop :=
   List.Pairwise (fun a b => lnNat a < lnNat b) (m.entries.map Prod.fst)
+
+/-! ## 4b. Canonical Typed AST Derivations (`CoreExprTyped`, `CoreStmtTyped`, `CoreTermTyped`) -/
+
+/-- Canonical fuel-indexed inductive derivation of `inferCoreExprTy fn fuel e = some ty`,
+resolving all static type, width, and bound side conditions once so downstream simulation,
+`checkWf`, and QBE lowering proofs induct on 10 clean constructors instead of repeating
+250-line nested `ValueExpr` splits. -/
+inductive CoreExprTyped (fn : Function) : Nat → ValueExpr → Ty → Prop where
+  | constInt {fuel : Nat} {i : Int} {it : IntType} :
+      (it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8) →
+      it.canRepresent i = true →
+      CoreExprTyped fn (fuel + 1) (.Constant (.Int i) (.Int it)) (.Int it)
+  | constBool {fuel : Nat} (b : Bool) :
+      CoreExprTyped fn (fuel + 1) (.Constant (.Bool b) .Bool) .Bool
+  | constPtr {fuel : Nat} {addr : Int} :
+      SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8) = true →
+      CoreExprTyped fn (fuel + 1) (.Constant (.PointerWithoutProvenance addr) (.Ptr (.Raw .None)))
+        (.Ptr (.Raw .None))
+  | unitTuple {fuel : Nat} :
+      CoreExprTyped fn (fuel + 1) (.Tuple [] MiniRust.unitTy) MiniRust.unitTy
+  | loadLocal {fuel : Nat} {nm : LocalName} {ty : Ty} :
+      fn.locals.get nm = some ty →
+      CoreExprTyped fn (fuel + 1) (.Load (.Local nm)) ty
+  | intNeg {fuel : Nat} {arg : ValueExpr} {it : IntType} :
+      CoreExprTyped fn fuel arg (.Int it) →
+      CoreExprTyped fn (fuel + 1) (.UnOp (.Int .Neg) arg) (.Int it)
+  | transmuteBool {fuel : Nat} {arg : ValueExpr} {dst : IntType} :
+      dst.size.raw = 1 →
+      CoreExprTyped fn fuel arg .Bool →
+      CoreExprTyped fn (fuel + 1) (.UnOp (.Cast (.Transmute (.Int dst))) arg) (.Int dst)
+  | binInt {fuel : Nat} {iop : IntBinOp} {lhs rhs : ValueExpr} {it : IntType} :
+      coreIntBinOpAllowed iop it = true →
+      CoreExprTyped fn fuel lhs (.Int it) →
+      CoreExprTyped fn fuel rhs (.Int it) →
+      CoreExprTyped fn (fuel + 1) (.BinOp (.Int iop) lhs rhs) (.Int it)
+  | binRelInt {fuel : Nat} {rop : RelOp} {lhs rhs : ValueExpr} {it : IntType} :
+      (rop == .Cmp) = false →
+      CoreExprTyped fn fuel lhs (.Int it) →
+      CoreExprTyped fn fuel rhs (.Int it) →
+      CoreExprTyped fn (fuel + 1) (.BinOp (.Rel rop) lhs rhs) .Bool
+  | binRelPtr {fuel : Nat} {rop : RelOp} {lhs rhs : ValueExpr} :
+      (rop == .Cmp) = false →
+      CoreExprTyped fn fuel lhs (.Ptr (.Raw .None)) →
+      CoreExprTyped fn fuel rhs (.Ptr (.Raw .None)) →
+      CoreExprTyped fn (fuel + 1) (.BinOp (.Rel rop) lhs rhs) .Bool
+
+/-- Canonical inductive derivation of `CoreStmtWf fn s = true`. -/
+inductive CoreStmtTyped (fn : Function) : Statement → Prop where
+  | storageLive {nm : LocalName} {ty : Ty} :
+      fn.locals.get nm = some ty → CoreStmtTyped fn (.StorageLive nm)
+  | storageDead {nm : LocalName} {ty : Ty} :
+      fn.locals.get nm = some ty → CoreStmtTyped fn (.StorageDead nm)
+  | validateLocal {nm : LocalName} {ty : Ty} (fnEntry : Bool) :
+      fn.locals.get nm = some ty → CoreStmtTyped fn (.Validate (.Local nm) fnEntry)
+  | placeMentionLocal {nm : LocalName} {ty : Ty} :
+      fn.locals.get nm = some ty → CoreStmtTyped fn (.PlaceMention (.Local nm))
+  | deinitLocal {nm : LocalName} {ty : Ty} :
+      fn.locals.get nm = some ty → CoreStmtTyped fn (.Deinit (.Local nm))
+  | assignLocal {nm : LocalName} {rhs : ValueExpr} {dstTy rhsTy : Ty} :
+      fn.locals.get nm = some dstTy →
+      CoreExprTyped fn 32 rhs rhsTy →
+      (rhsTy == dstTy) = true →
+      CoreStmtTyped fn (.Assign (.Local nm) rhs)
+
+/-- Canonical inductive derivation of `CoreTermWf fn t = true`. -/
+inductive CoreTermTyped (fn : Function) : Terminator → Prop where
+  | goto {target : BbName} :
+      (fn.blocks.get target).isSome = true → CoreTermTyped fn (.Goto target)
+  | unreachable : CoreTermTyped fn .Unreachable
+  | return_ : CoreTermTyped fn .Return
+  | abort {retLoc : LocalName} {nb : Option BbName} {rty : Ty} :
+      fn.locals.get retLoc = some rty →
+      CoreTermTyped fn (.Intrinsic .Abort [] (.Local retLoc) nb)
+  | assume {cond : ValueExpr} {retLoc : LocalName} {nb : BbName} :
+      fn.locals.get retLoc = some MiniRust.unitTy →
+      (fn.blocks.get nb).isSome = true →
+      CoreExprTyped fn 32 cond .Bool →
+      CoreTermTyped fn (.Intrinsic .Assume [cond] (.Local retLoc) (some nb))
+  | switchInt {val : ValueExpr} {cases : SpecMap Int BbName} {fallback : BbName} {it : IntType} :
+      CoreExprTyped fn 32 val (.Int it) →
+      (fn.blocks.get fallback).isSome = true →
+      (∀ p ∈ cases.entries, it.canRepresent p.1 = true ∧ (fn.blocks.get p.2).isSome = true) →
+      CoreTermTyped fn (.Switch val cases fallback)
 
 end
 
@@ -1136,76 +1212,99 @@ private theorem primPattern_beq_refl (p : PrimPattern) : (p == p) = true := by
           rw [beq_self_eq_true a, beq_self_eq_true b, ih]; rfl
   | PatternedPtrNonNull => rfl
 
-theorem ty_beq_int (it : IntType) : (Ty.Int it == .Int it) = true := by
+private theorem ty_beq_int (it : IntType) : (Ty.Int it == .Int it) = true := by
   show MiniRust.Ty.beq (.Int it) (.Int it) = true
-  rw [MiniRust.Ty.beq.eq_def]; exact intType_beq_refl it
+  unfold MiniRust.Ty.beq; exact intType_beq_refl it
 
-theorem ty_beq_bool : (Ty.Bool == .Bool) = true := by
+private theorem ty_beq_bool : (Ty.Bool == .Bool) = true := by
   show MiniRust.Ty.beq .Bool .Bool = true
-  rw [MiniRust.Ty.beq.eq_def]
+  unfold MiniRust.Ty.beq; rfl
 
-theorem ty_beq_ptr (pt : PtrType) : (Ty.Ptr pt == .Ptr pt) = true := by
+private theorem ty_beq_ptr (pt : PtrType) : (Ty.Ptr pt == .Ptr pt) = true := by
   show MiniRust.Ty.beq (.Ptr pt) (.Ptr pt) = true
-  rw [MiniRust.Ty.beq.eq_def]; exact ptrType_beq_refl pt
+  unfold MiniRust.Ty.beq; exact ptrType_beq_refl pt
 
-theorem ty_beq_tuple_empty (h : TupleHeadLayout) :
+private theorem ty_beq_tuple_empty (h : TupleHeadLayout) :
     (Ty.Tuple [] h none == .Tuple [] h none) = true := by
   show MiniRust.Ty.beq (.Tuple [] h none) (.Tuple [] h none) = true
-  rw [MiniRust.Ty.beq.eq_def]; dsimp only
-  rw [MiniRust.Ty.beqFields.eq_def, MiniRust.Ty.beqOpt.eq_def]; dsimp only
-  rw [tupleHeadLayout_beq_refl h]; rfl
+  unfold MiniRust.Ty.beq MiniRust.Ty.beqFields MiniRust.Ty.beqOpt
+  simp only [Bool.true_and, Bool.and_true]
+  exact tupleHeadLayout_beq_refl h
 
 theorem ty_beq_unit : (MiniRust.unitTy == MiniRust.unitTy) = true :=
   ty_beq_tuple_empty ⟨Size.ZERO, Align.ONE, none⟩
 
-theorem ty_beq_patternedPrim {t : Ty} (ht : (t == t) = true) (p : PrimPattern) :
-    (Ty.PatternedPrim t p == .PatternedPrim t p) = true := by
-  show MiniRust.Ty.beq (.PatternedPrim t p) (.PatternedPrim t p) = true
-  rw [MiniRust.Ty.beq.eq_def]; dsimp only
-  have ht' : MiniRust.Ty.beq t t = true := ht
-  rw [ht', primPattern_beq_refl p]; rfl
+theorem ty_beq_bool_iff (t : Ty) : (t == .Bool) = true ↔ t = .Bool := by
+  constructor
+  · intro h; change MiniRust.Ty.beq t .Bool = true at h
+    cases t with | Bool => rfl | _ => unfold MiniRust.Ty.beq at h; cases h
+  · rintro rfl; exact ty_beq_bool
+
+theorem ty_beq_unit_iff (t : Ty) :
+    (t == MiniRust.unitTy) = true ↔ t = MiniRust.unitTy := by
+  constructor
+  · intro h
+    change MiniRust.Ty.beq t MiniRust.unitTy = true at h
+    unfold MiniRust.unitTy at h ⊢
+    cases t with
+    | Tuple fs hd uf =>
+        unfold MiniRust.Ty.beq at h
+        cases fs with
+        | cons _ _ =>
+            unfold MiniRust.Ty.beqFields at h
+            rw [Bool.false_and, Bool.false_and] at h; cases h
+        | nil =>
+            unfold MiniRust.Ty.beqFields at h
+            cases uf with
+            | some _ =>
+                unfold MiniRust.Ty.beqOpt at h; rw [Bool.and_false] at h; cases h
+            | none =>
+                unfold MiniRust.Ty.beqOpt at h
+                rw [Bool.true_and, Bool.and_true] at h
+                rcases hd with ⟨⟨sz⟩, ⟨al⟩, pa⟩
+                cases pa with
+                | some _ =>
+                    change ((sz == 0 && al == 0) && false) = true at h
+                    rw [Bool.and_false] at h; cases h
+                | none =>
+                    change ((sz == 0 && al == 0) && true) = true at h
+                    rw [Bool.and_true, Bool.and_eq_true] at h
+                    have hsz : sz = 0 := beq_iff_eq.mp h.1
+                    have hal : al = 0 := beq_iff_eq.mp h.2
+                    subst hsz hal; rfl
+    | _ => unfold MiniRust.Ty.beq at h; cases h
+  · rintro rfl; exact ty_beq_unit
+
+theorem opt_ty_beq_some_unit {o : Option Ty} (h : (o == some MiniRust.unitTy) = true) :
+    o = some MiniRust.unitTy := by
+  cases o with
+  | none => cases h
+  | some t => exact congrArg some ((ty_beq_unit_iff t).mp h)
+
+theorem opt_ty_beq_some_bool {o : Option Ty} (h : (o == some .Bool) = true) :
+    o = some .Bool := by
+  cases o with
+  | none => cases h
+  | some t => exact congrArg some ((ty_beq_bool_iff t).mp h)
 
 theorem initLocalVal_int (it : IntType) : initLocalVal (.Int it) = none := by
   unfold initLocalVal
   have h : (Ty.Int it == MiniRust.unitTy) = false := by
     show MiniRust.Ty.beq (.Int it) MiniRust.unitTy = false
-    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
+    unfold MiniRust.unitTy MiniRust.Ty.beq; rfl
   rw [h]; rfl
 
 theorem initLocalVal_bool : initLocalVal .Bool = none := by
   unfold initLocalVal
   have h : (Ty.Bool == MiniRust.unitTy) = false := by
     show MiniRust.Ty.beq .Bool MiniRust.unitTy = false
-    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
-  rw [h]; rfl
-
-theorem initLocalVal_ptr (pt : PtrType) : initLocalVal (.Ptr pt) = none := by
-  unfold initLocalVal
-  have h : (Ty.Ptr pt == MiniRust.unitTy) = false := by
-    show MiniRust.Ty.beq (.Ptr pt) MiniRust.unitTy = false
-    unfold MiniRust.unitTy; rw [MiniRust.Ty.beq.eq_def]
+    unfold MiniRust.unitTy MiniRust.Ty.beq; rfl
   rw [h]; rfl
 
 theorem initLocalVal_unit : initLocalVal MiniRust.unitTy = some MiniRust.unitValue := by
-  unfold initLocalVal
-  rw [ty_beq_unit]; rfl
+  unfold initLocalVal; rw [ty_beq_unit]; rfl
 
-theorem specMap_int_get_nil {V : Type} (k : Int) :
-    (SpecMap.mk ([] : List (Int × V))).get k = none := rfl
-
-theorem specMap_int_get_cons_eq {V : Type} {k1 k2 : Int} {v : V} {rest : List (Int × V)}
-    (heq : k1 = k2) :
-    (SpecMap.mk ((k1, v) :: rest)).get k2 = some v := by
-  subst heq
-  unfold SpecMap.get
-  have h : (compare k1 k1 == .eq) = true := by
-    unfold compare instOrdInt compareOfLessAndEq
-    have hnl : ¬ (k1 < k1) := Int.lt_irrefl k1
-    simp only [hnl, ↓reduceIte]; rfl
-  dsimp only [List.find?]
-  rw [h]
-
-theorem specMap_int_get_cons_ne {V : Type} {k1 k2 : Int} {v : V} {rest : List (Int × V)}
+private theorem specMap_int_get_cons_ne {V : Type} {k1 k2 : Int} {v : V} {rest : List (Int × V)}
     (hne : k1 ≠ k2) :
     (SpecMap.mk ((k1, v) :: rest)).get k2 = (SpecMap.mk rest).get k2 := by
   unfold SpecMap.get
@@ -1238,30 +1337,6 @@ theorem evalPureIntBinOp_rem_unsigned {it : IntType}
     canRepresent_ofNat_unsigned it hs hsz (Nat.lt_of_le_of_lt (Nat.mod_le _ _) ha)
   rw [hbne, htdiv, hdivRep, htmod, bringInBounds_of_canRepresent hremRep]; rfl
 
-theorem evalPureIntBinOp_div_unsigned {it : IntType}
-    (hs : it.signed = .Unsigned)
-    (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
-    {a b : Nat} (ha : a < 2 ^ (it.size.raw * 8)) (hb0 : b ≠ 0) :
-    evalPureIntBinOp .Div it (Int.ofNat a) (Int.ofNat b) = some (Int.ofNat (a / b)) := by
-  unfold evalPureIntBinOp
-  dsimp only
-  have hbne : (Int.ofNat b == 0) = false :=
-    Bool.eq_false_iff.mpr fun h => hb0 (Int.ofNat.inj (beq_iff_eq.mp h))
-  have htdiv : SpecInt.tdiv (Int.ofNat a) (Int.ofNat b) = Int.ofNat (a / b) := rfl
-  have hdivRep : it.canRepresent (Int.ofNat (a / b)) = true :=
-    canRepresent_ofNat_unsigned it hs hsz (Nat.lt_of_le_of_lt (Nat.div_le_self _ _) ha)
-  rw [hbne]
-  rw [htdiv, hdivRep]; rfl
-
-theorem evalPureRelOp_eq_of_eq {l r : Int} (h : l = r) :
-    evalPureRelOp .Eq l r = some true := by
-  subst h; unfold evalPureRelOp; dsimp only; rw [beq_self_eq_true]
-
-theorem evalPureRelOp_eq_of_ne {l r : Int} (h : l ≠ r) :
-    evalPureRelOp .Eq l r = some false := by
-  unfold evalPureRelOp; dsimp only
-  rw [beq_eq_false_iff_ne.mpr h]
-
 theorem evalPureRelOp_ne_of_ne {l r : Int} (h : l ≠ r) :
     evalPureRelOp .Ne l r = some true := by
   unfold evalPureRelOp; dsimp only
@@ -1270,6 +1345,211 @@ theorem evalPureRelOp_ne_of_ne {l r : Int} (h : l ≠ r) :
 theorem evalPureRelOp_ne_of_eq {l r : Int} (h : l = r) :
     evalPureRelOp .Ne l r = some false := by
   subst h; unfold evalPureRelOp; dsimp only; rw [bne_self_eq_false]
+
+/-! ## 8b. Soundness of `CoreExprTyped`, `CoreStmtTyped` & `CoreTermTyped` -/
+
+theorem CoreExprTyped.of_infer {fn : Function} :
+    ∀ {fuel : Nat} {e : ValueExpr} {ty : Ty},
+      inferCoreExprTy fn fuel e = some ty → CoreExprTyped fn fuel e ty
+  | 0, _, _, h => nomatch h
+  | fuel + 1, e, ty, h => by
+      cases e with
+      | Constant c cty =>
+          cases c <;> cases cty <;> dsimp only [inferCoreExprTy] at h <;> try (cases h; done)
+          · rename_i i it
+            cases hc : ((STy.ofTy (.Int it)).isSome && it.canRepresent i) <;> rw [hc] at h
+            · cases h
+            · injection h with hty; subst hty
+              rw [Bool.and_eq_true] at hc
+              obtain ⟨_, hs⟩ := Option.isSome_iff_exists.mp hc.1
+              exact .constInt (sty_ofTy_int_inv hs).1 hc.2
+          · injection h with hty; subst hty; exact .constBool _
+          · rename_i addr pt
+            cases hc : (pt == .Raw .None &&
+                SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8)) <;> rw [hc] at h
+            · cases h
+            · injection h with hty; subst hty
+              rw [Bool.and_eq_true] at hc
+              have hpt := ptrType_beq_raw_none hc.1; subst hpt
+              exact .constPtr hc.2
+      | Tuple es tty =>
+          cases es with
+          | cons _ _ => exact nomatch h
+          | nil =>
+              dsimp only [inferCoreExprTy] at h
+              cases hu : (tty == MiniRust.unitTy) <;> rw [hu] at h
+              · cases h
+              · injection h with hty; subst hty
+                have huEq := (ty_beq_unit_iff tty).mp hu; subst huEq
+                exact .unitTuple
+      | Load pe =>
+          cases pe with
+          | Local nm => exact .loadLocal h
+          | _ => exact nomatch h
+      | UnOp uop arg =>
+          cases uop with
+          | Int iop =>
+              cases iop with
+              | Neg =>
+                  dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at h
+                  cases ha : inferCoreExprTy fn fuel arg <;> rw [ha] at h
+                  · cases h
+                  · rename_i aty; cases aty <;> try (cases h; done)
+                    injection h with hty; subst hty
+                    exact .intNeg (CoreExprTyped.of_infer ha)
+              | _ => exact nomatch h
+          | Cast cop =>
+              cases cop with
+              | Transmute dstTy =>
+                  cases dstTy with
+                  | Int dst =>
+                      dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at h
+                      cases ha : inferCoreExprTy fn fuel arg <;> rw [ha] at h
+                      · cases h
+                      · rename_i aty; cases aty <;> try (cases h; done)
+                        dsimp only at h
+                        cases hd : (dst.size.raw == 1) <;> rw [hd] at h
+                        · cases h
+                        · injection h with hty; subst hty
+                          exact .transmuteBool (beq_iff_eq.mp hd) (CoreExprTyped.of_infer ha)
+                  | _ => exact nomatch h
+              | _ => exact nomatch h
+          | _ => exact nomatch h
+      | BinOp bop lhs rhs =>
+          cases bop with
+          | Int iop =>
+              dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at h
+              cases hl : inferCoreExprTy fn fuel lhs <;> rw [hl] at h
+              · cases h
+              · rename_i lty; cases lty with
+                | Int it1 =>
+                    cases hr : inferCoreExprTy fn fuel rhs <;> rw [hr] at h
+                    · cases h
+                    · rename_i rty; cases rty with
+                      | Int it2 =>
+                          dsimp only at h
+                          cases hc : (it2 == it1 && coreIntBinOpAllowed iop it1) <;> rw [hc] at h
+                          · cases h
+                          · injection h with hty; subst hty
+                            rw [Bool.and_eq_true] at hc
+                            have hit := (intType_beq_iff it2 it1).mp hc.1; subst hit
+                            exact .binInt hc.2 (CoreExprTyped.of_infer hl)
+                              (CoreExprTyped.of_infer hr)
+                      | _ => cases h
+                | _ => cases h
+          | Rel rop =>
+              dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at h
+              cases hcmp : (rop == .Cmp) <;> rw [hcmp] at h
+              · simp only [Bool.false_eq_true, ↓reduceIte] at h
+                cases hl : inferCoreExprTy fn fuel lhs <;> rw [hl] at h
+                · cases h
+                · rename_i lty
+                  cases hr : inferCoreExprTy fn fuel rhs <;> rw [hr] at h
+                  · cases h
+                  · rename_i rty
+                    dsimp only at h
+                    cases lty <;> cases rty <;> try (cases h; done)
+                    · rename_i it1 it2
+                      dsimp only at h
+                      cases hc : (it2 == it1) <;> rw [hc] at h
+                      · cases h
+                      · injection h with hty; subst hty
+                        have hit := (intType_beq_iff it2 it1).mp hc; subst hit
+                        exact .binRelInt hcmp (CoreExprTyped.of_infer hl)
+                          (CoreExprTyped.of_infer hr)
+                    · rename_i pt1 pt2
+                      dsimp only at h
+                      cases hc : (pt1 == .Raw .None && pt2 == .Raw .None) <;> rw [hc] at h
+                      · cases h
+                      · injection h with hty; subst hty
+                        rw [Bool.and_eq_true] at hc
+                        have hp1 := ptrType_beq_raw_none hc.1
+                        have hp2 := ptrType_beq_raw_none hc.2; subst hp1 hp2
+                        exact .binRelPtr hcmp (CoreExprTyped.of_infer hl)
+                          (CoreExprTyped.of_infer hr)
+              · cases h
+          | _ => exact nomatch h
+      | _ => exact nomatch h
+
+theorem CoreStmtTyped.of_wf {fn : Function} {s : Statement} (h : CoreStmtWf fn s = true) :
+    CoreStmtTyped fn s := by
+  cases s with
+  | StorageLive nm =>
+      obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .storageLive hty
+  | StorageDead nm =>
+      obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .storageDead hty
+  | Validate pe fnEntry =>
+      cases pe with
+      | Local nm =>
+          obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .validateLocal fnEntry hty
+      | _ => cases h
+  | PlaceMention pe =>
+      cases pe with
+      | Local nm =>
+          obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .placeMentionLocal hty
+      | _ => cases h
+  | Deinit pe =>
+      cases pe with
+      | Local nm =>
+          obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .deinitLocal hty
+      | _ => cases h
+  | Assign dst rhs =>
+      cases dst with
+      | Local nm =>
+          dsimp only [CoreStmtWf] at h
+          cases hty : fn.locals.get nm <;> rw [hty] at h
+          · cases h
+          · cases hinf : inferCoreExprTy fn 32 rhs <;> rw [hinf] at h
+            · cases h
+            · exact .assignLocal hty (CoreExprTyped.of_infer hinf) h
+      | _ => cases h
+  | SetDiscriminant _ _ => cases h
+
+theorem CoreTermTyped.of_wf {fn : Function} {t : Terminator} (h : CoreTermWf fn t = true) :
+    CoreTermTyped fn t := by
+  cases t with
+  | Goto target => exact .goto h
+  | Unreachable => exact .unreachable
+  | Return => exact .return_
+  | Intrinsic op args ret nb =>
+      cases op with
+      | Abort =>
+          cases args with
+          | nil =>
+              cases ret with
+              | Local retLoc =>
+                  obtain ⟨_, hty⟩ := Option.isSome_iff_exists.mp h; exact .abort hty
+              | _ => cases h
+          | cons _ _ => cases h
+      | Assume =>
+          cases args with
+          | cons cond rest =>
+              cases rest with
+              | nil =>
+                  cases ret with
+                  | Local retLoc =>
+                      cases nb with
+                      | some nextBb =>
+                          dsimp only [CoreTermWf] at h
+                          rw [Bool.and_eq_true, Bool.and_eq_true] at h
+                          exact .assume (opt_ty_beq_some_unit h.1.1) h.1.2
+                            (CoreExprTyped.of_infer (opt_ty_beq_some_bool h.2))
+                      | none => cases h
+                  | _ => cases h
+              | cons _ _ => cases h
+          | nil => cases h
+      | _ => cases h
+  | Switch val cases fallback =>
+      dsimp only [CoreTermWf] at h
+      cases hval : inferCoreExprTy fn 32 val <;> rw [hval] at h
+      · cases h
+      · rename_i vty; cases vty with
+        | Int it =>
+            rw [Bool.and_eq_true] at h
+            exact .switchInt (CoreExprTyped.of_infer hval) h.1
+              (fun p hp => (Bool.and_eq_true _ _).mp (List.all_eq_true.mp h.2 p hp))
+        | _ => cases h
+  | Call _ _ _ _ _ _ | StartUnwind _ _ | StopUnwind _ | ResumeUnwind => cases h
 
 /-! ## 9. Computable `checkCoreFnOk` Soundness (`coreFnOk_of_check`) -/
 
@@ -1549,18 +1829,6 @@ theorem regEvalVal_const_int {fn : Function}
   change (if it.canRepresent i then some (TypedValue.mk (.Int i) (.Int it)) else none) = _
   rw [hrep]; rfl
 
-theorem regEvalVal_const_bool (fn : Function)
-    (locals : SpecMap LocalName (Option (Value BasicProv))) (b : Bool) :
-    regEvalVal fn locals (.Constant (.Bool b) .Bool) = some ⟨.Bool b, .Bool⟩ := rfl
-
-theorem regEvalVal_unit (fn : Function)
-    (locals : SpecMap LocalName (Option (Value BasicProv))) :
-    regEvalVal fn locals (.Tuple [] MiniRust.unitTy) =
-      some ⟨MiniRust.unitValue, MiniRust.unitTy⟩ := by
-  change (if MiniRust.unitTy == MiniRust.unitTy then
-    some (TypedValue.mk MiniRust.unitValue MiniRust.unitTy) else none) = _
-  rw [ty_beq_unit]; rfl
-
 theorem regEvalVal_load {fn : Function}
     {locals : SpecMap LocalName (Option (Value BasicProv))}
     {nm : LocalName} {ty : Ty} {v : Value BasicProv}
@@ -1572,19 +1840,7 @@ theorem regEvalVal_load {fn : Function}
       Option.bind optV fun v => some (TypedValue.mk v ty)) = _
   rw [hloc, hval]; rfl
 
-theorem regEvalUnOp_neg {fn : Function}
-    {locals : SpecMap LocalName (Option (Value BasicProv))}
-    {arg : ValueExpr} {v : Int} {it : IntType}
-    (harg : regEvalVal fn locals arg = some ⟨.Int v, .Int it⟩) :
-    regEvalVal fn locals (.UnOp (.Int .Neg) arg) =
-      some ⟨.Int (it.bringInBounds (-v)), .Int it⟩ := by
-  change (Option.bind (regEvalVal fn locals arg) fun tv =>
-    match tv with
-    | ⟨.Int v, .Int it⟩ => some (TypedValue.mk (.Int (it.bringInBounds (-v))) (.Int it))
-    | _ => none) = _
-  rw [harg]; rfl
-
-theorem regEvalUnOp_transmute_bool {fn : Function}
+private theorem regEvalUnOp_transmute_bool {fn : Function}
     {locals : SpecMap LocalName (Option (Value BasicProv))}
     {arg : ValueExpr} {b : Bool} {dst : IntType}
     (harg : regEvalVal fn locals arg = some ⟨.Bool b, .Bool⟩)
@@ -1642,19 +1898,6 @@ theorem regEvalBinOp_rel_int {fn : Function}
     (hop : evalPureRelOp rop l r = some b) :
     regEvalVal fn locals (.BinOp (.Rel rop) lhs rhs) = some ⟨.Bool b, .Bool⟩ := by
   rw [regEvalVal_binOp_eq, hl, hr]; dsimp only [Option.bind]; rw [intType_beq_refl it, hop]; rfl
-
-theorem regEvalBinOp_rel_ptr {fn : Function}
-    {locals : SpecMap LocalName (Option (Value BasicProv))}
-    {rop : RelOp} {lhs rhs : ValueExpr}
-    {lp rp : Pointer BasicProv} {b : Bool}
-    (hl : regEvalVal fn locals lhs = some ⟨.Ptr lp, .Ptr (.Raw .None)⟩)
-    (hr : regEvalVal fn locals rhs = some ⟨.Ptr rp, .Ptr (.Raw .None)⟩)
-    (hlm : lp.metadata = none) (hrm : rp.metadata = none)
-    (hop : evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr = some b) :
-    regEvalVal fn locals (.BinOp (.Rel rop) lhs rhs) = some ⟨.Bool b, .Bool⟩ := by
-  rw [regEvalVal_binOp_eq, hl, hr]; dsimp only [Option.bind]
-  have hpt : (PtrType.Raw .None == .Raw .None) = true := rfl
-  rw [hpt, hlm, hrm]; dsimp only [Option.isNone]; rw [hop]; rfl
 
 theorem regFuncWp_of_init {calleeEnv : FnSpecEnv X86_64} {fn : Function}
     {argVals : List (Value BasicProv)} {mem : BasicMem X86_64}
@@ -1722,38 +1965,6 @@ theorem regSafe_storageDead {calleeEnv : FnSpecEnv X86_64} {fn : Function}
     | some _ => rfl
   unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
   unfold regStepStmt; dsimp only; rw [hnone]
-  exact hk
-
-theorem regSafe_placeMention {calleeEnv : FnSpecEnv X86_64} {fn : Function}
-    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
-    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName}
-    (hblk : fn.blocks.get st.bb = some blk)
-    (hstmt : blk.statements[st.stmtIdx]? = some (.PlaceMention (.Local nm)))
-    (hloc : (fn.locals.get nm).isSome = true)
-    (hlive : st.locals.containsKey nm = true)
-    (hk : RegSafeExec calleeEnv fn Q A { st with stmtIdx := st.stmtIdx + 1 }) :
-    RegSafeExec calleeEnv fn Q A st := by
-  apply RegSafeExec.step_intro
-  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
-  unfold regStepStmt; dsimp only; rw [hloc, hlive]
-  exact hk
-
-theorem regSafe_deinit {calleeEnv : FnSpecEnv X86_64} {fn : Function}
-    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
-    {st : RegFrameState} {blk : BasicBlock} {nm : LocalName} {ty : Ty}
-    {initVal : Option (Value BasicProv)}
-    (hblk : fn.blocks.get st.bb = some blk)
-    (hstmt : blk.statements[st.stmtIdx]? = some (.Deinit (.Local nm)))
-    (hloc : fn.locals.get nm = some ty)
-    (hlive : st.locals.containsKey nm = true)
-    (hinit : initLocalVal ty = initVal)
-    (hk : RegSafeExec calleeEnv fn Q A
-      { st with stmtIdx := st.stmtIdx + 1,
-                locals := st.locals.insertOnly nm initVal }) :
-    RegSafeExec calleeEnv fn Q A st := by
-  apply RegSafeExec.step_intro
-  unfold regStep; rw [hblk]; dsimp only; rw [hstmt]; dsimp only
-  unfold regStepStmt; dsimp only; rw [hloc]; dsimp only; rw [hlive, hinit]
   exact hk
 
 theorem regSafe_assign {calleeEnv : FnSpecEnv X86_64} {fn : Function}
@@ -1865,21 +2076,6 @@ theorem regSafe_return {calleeEnv : FnSpecEnv X86_64} {fn : Function}
   unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
   unfold regStepTerm; dsimp only; rw [hret, hval]
   exact hQ
-
-theorem regSafe_abort {calleeEnv : FnSpecEnv X86_64} {fn : Function}
-    {Q : Value BasicProv → BasicMem X86_64 → Prop} {A : BasicMem X86_64 → Prop}
-    {st : RegFrameState} {blk : BasicBlock} {retLoc : LocalName} {nb : Option BbName}
-    (hblk : fn.blocks.get st.bb = some blk)
-    (hend : blk.statements[st.stmtIdx]? = none)
-    (hterm : blk.terminator = .Intrinsic .Abort [] (.Local retLoc) nb)
-    (hret : (fn.locals.get retLoc).isSome = true)
-    (hlive : st.locals.containsKey retLoc = true)
-    (hA : A st.mem) :
-    RegSafeExec calleeEnv fn Q A st := by
-  apply RegSafeExec.step_intro
-  unfold regStep; rw [hblk]; dsimp only; rw [hend]; dsimp only; rw [hterm]
-  unfold regStepTerm; dsimp only; rw [hret, hlive]
-  exact hA
 
 end
 

@@ -532,6 +532,166 @@ theorem scalarRoundTrip_unit : ScalarRoundTrip MiniRust.unitTy := by
     rw [MiniRust.Ty.decodeTupleFields.eq_def]; rfl
 
 /-- `GlobalEnv.checkValue` and `GlobalEnv.checkValueDerefLang` succeed purely (`0` memory events)
+for any representable integer `IntType`. -/
+theorem checkValue_int_of_canRepresent (env : GlobalEnv (BasicMem X86_64))
+    {it : IntType} {x : Int} (hrep : it.canRepresent x = true) :
+    (env.checkValue (.Int x) (.Int it)).run = .ret (.ok ()) ∧
+    (env.checkValueDerefLang (.Int x) (.Int it)).run = .ret (.ok ()) := by
+  refine ⟨?_, by rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl⟩
+  rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]; rw [hrep]; rfl
+
+theorem encode_bool_eq (b : Bool) :
+    MiniRust.Ty.Bool.encode X86_64 (Prov := BasicProv) (.Bool b) =
+      .ret [.Init (if b then 1 else 0) none] := by
+  rw [MiniRust.Ty.encode.eq_def]; rfl
+
+theorem encode_unit_eq :
+    MiniRust.unitTy.encode X86_64 (Prov := BasicProv) MiniRust.unitValue = .ret [] := by
+  unfold MiniRust.unitTy MiniRust.unitValue
+  rw [MiniRust.Ty.encode.eq_def]; dsimp only
+  rw [MiniRust.Ty.encodeTupleFields.eq_def]; rfl
+
+theorem decode_int1_bool_eq (sg : Signedness) (b : Bool) :
+    (@MiniRust.Ty.decode X86_64 inferInstance (Memory.Provenance (BasicMem X86_64))
+      instBEqOfDecidableEq (.Int ⟨sg, ⟨1⟩⟩) [.Init (if b then 1 else 0) none]).run =
+    .ret (some (.Int (if b then 1 else 0))) := by
+  cases sg <;> cases b <;> (rw [MiniRust.Ty.decode.eq_def]; rfl)
+
+private theorem encode_int_inv_len {it : IntType} {v : Value BasicProv}
+    {bs : List (AbstractByte BasicProv)}
+    (henc : Ty.encode X86_64 (Prov := BasicProv) (.Int it) v = .ret bs) :
+    ∃ x, v = .Int x ∧ it.canRepresent x = true ∧ bs.length = it.size.raw := by
+  rw [Ty.encode.eq_def] at henc
+  cases v with
+  | Int i =>
+      dsimp only at henc
+      unfold encodeIntBytes Option.unwrapM Endianness.encode at henc
+      have hend : Target.endianness X86_64 = .LittleEndian := rfl
+      rw [hend] at henc
+      cases hinb : SpecInt.inBounds i it.signed it.size with
+      | false =>
+          rw [hinb] at henc
+          dsimp only [Bool.not_false, ↓reduceIte, specPanic, Functor.map, Bind.bind,
+            ITree.bind] at henc
+          nomatch henc
+      | true =>
+          rw [hinb] at henc
+          dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, Pure.pure, ITree.pure,
+            Bind.bind, ITree.bind] at henc
+          injection henc with hbs
+          refine ⟨i, rfl, hinb, ?_⟩
+          rw [← hbs, List.length_map, List.length_reverse, List.length_map,
+            List.length_reverse, List.length_range]
+  | _ => nomatch henc
+
+/-- `Ty.encode X86_64 (.Int u64IntTy) rv = .ret bs` implies `rv = .Int (Int.ofNat r)` for some
+`r < 2 ^ 64`. -/
+theorem encode_u64_inv {rv : Value BasicProv} {bs : List (AbstractByte BasicProv)}
+    (henc : (Ty.Int u64IntTy).encode X86_64 rv = .ret bs) :
+    ∃ r : Nat, r < 2 ^ 64 ∧ rv = .Int (Int.ofNat r) := by
+  obtain ⟨i, rfl, hinb, _⟩ := encode_int_inv_len henc
+  have hb := canRepresent_unsigned_bounds u64IntTy i rfl hinb
+  have hhi : i < (2 ^ 64 : Nat) := by simpa only [Size.fromBytesConst] using hb.2
+  refine ⟨i.toNat, by omega, ?_⟩
+  rw [Int.ofNat_eq_natCast, Int.toNat_of_nonneg hb.1]
+
+/-- Any value successfully encoded at a `ScalarRoundTrip` type satisfies `ScalarValOk`. -/
+theorem scalarValOk_of_encode_ret {ty : Ty} {v : Value BasicProv}
+    {bs : List (AbstractByte BasicProv)} (hrt : ScalarRoundTrip ty)
+    (henc : Ty.encode X86_64 (Prov := BasicProv) ty v = .ret bs) :
+    ScalarValOk ty v := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · obtain ⟨_, rfl, hrep, _⟩ := encode_int_inv_len henc; exact hrep
+  · obtain ⟨_, rfl, hrep, _⟩ := encode_int_inv_len henc; exact hrep
+  · rw [Ty.encode.eq_def] at henc
+    cases v with | Bool _ => trivial | _ => nomatch henc
+  · unfold MiniRust.unitTy at henc; rw [Ty.encode.eq_def] at henc
+    cases v with
+    | Tuple vs => cases vs with | nil => rfl | cons _ _ => nomatch henc
+    | _ => nomatch henc
+
+theorem encode_length_of_scalarRoundTrip {ty : Ty} {sz : Size} {al : Align}
+    (hrt : ScalarRoundTrip ty) (hlay : ty.layout? X86_64 = some (.Sized sz al))
+    {v : Value BasicProv} {bs : List (AbstractByte BasicProv)}
+    (henc : ty.encode X86_64 v = .ret bs) :
+    bs.length = sz.raw := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · injection hlay with h; injection h with hs _; rw [← hs]
+    exact (encode_int_inv_len henc).choose_spec.2.2
+  · injection hlay with h; injection h with hs _; rw [← hs]
+    exact (encode_int_inv_len henc).choose_spec.2.2
+  · injection hlay with h; injection h with hs _; rw [← hs]
+    rw [MiniRust.Ty.encode.eq_def] at henc
+    cases v with | Bool _ => injection henc with hbs; rw [← hbs]; rfl | _ => cases henc
+  · injection hlay with h; injection h with hs _; rw [← hs]
+    unfold MiniRust.unitTy at henc; rw [MiniRust.Ty.encode.eq_def] at henc
+    cases v with
+    | Tuple vs =>
+        cases vs with
+        | nil =>
+            dsimp only [Bind.bind, Pure.pure, ITree.bind, ITree.pure, assertM] at henc
+            rw [MiniRust.Ty.encodeTupleFields.eq_def] at henc
+            injection henc with hbs; rw [← hbs]; rfl
+        | cons _ _ => cases henc
+    | _ => cases henc
+
+theorem checkValue_int_irrel_noMem (env1 env2 : GlobalEnv (BasicMem X86_64))
+    (it : IntType) (rv : Value BasicProv) :
+    env1.checkValue rv (.Int it) = env2.checkValue rv (.Int it) ∧
+    env1.checkValueDerefLang rv (.Int it) = env2.checkValueDerefLang rv (.Int it) ∧
+    ((∃ r, (env2.checkValueDerefLang rv (.Int it)).run = .ret r) ∨
+     (∃ msg k,
+       (env2.checkValueDerefLang rv (.Int it)).run = .vis (.inl (.inl (.panic msg))) k)) := by
+  refine ⟨?_, ?_, ?_⟩
+  · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]; cases rv <;> rfl
+  · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
+    cases rv <;> rfl
+  · rw [GlobalEnv.checkValueDerefLang.eq_def]
+    cases rv with | Int _ => exact Or.inl ⟨.ok (), rfl⟩ | _ => exact Or.inr ⟨_, _, rfl⟩
+
+theorem checkValue_env_irrel_of_scalarRoundTrip
+    (env₁ env₂ : GlobalEnv (BasicMem X86_64)) {ty : Ty} (hrt : ScalarRoundTrip ty)
+    (v : Value BasicProv) :
+    env₁.checkValue v ty = env₂.checkValue v ty ∧
+    env₁.checkValueDerefLang v ty = env₂.checkValueDerefLang v ty ∧
+    ((∃ r, (env₂.checkValueDerefLang v ty).run = .ret r) ∨
+     (∃ msg k, (env₂.checkValueDerefLang v ty).run = .vis (.inl (.inl (.panic msg))) k)) := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · exact checkValue_int_irrel_noMem env₁ env₂ u64IntTy v
+  · exact checkValue_int_irrel_noMem env₁ env₂ u8IntTy v
+  · refine ⟨by rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]; cases v <;> rfl,
+      by rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
+         cases v <;> rfl, ?_⟩
+    rw [GlobalEnv.checkValueDerefLang.eq_def]
+    cases v with | Bool _ => exact Or.inl ⟨.ok (), rfl⟩ | _ => exact Or.inr ⟨_, _, rfl⟩
+  · unfold MiniRust.unitTy
+    refine ⟨?_, ?_, ?_⟩
+    · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
+      cases v with
+      | Tuple vs =>
+          dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
+            Pure.pure, ExceptT.pure, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
+            ITree.liftPanic, ITree.bind, ITree.pure, assertM, ensureElseUb]
+          cases vs <;>
+            (try rw [GlobalEnv.checkTupleFields.eq_def, GlobalEnv.checkTupleFields.eq_def]) <;>
+            rfl
+      | _ => rfl
+    · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
+      cases v with
+      | Tuple vs =>
+          dsimp only
+          rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def,
+              GlobalEnv.checkTupleFieldsDerefLang.eq_def]
+          cases vs <;> rfl
+      | _ => rfl
+    · rw [GlobalEnv.checkValueDerefLang.eq_def]
+      cases v with
+      | Tuple vs =>
+          dsimp only; rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def]
+          cases vs <;> exact Or.inl ⟨.ok (), rfl⟩
+      | _ => exact Or.inr ⟨_, _, rfl⟩
+
+/-- `GlobalEnv.checkValue` and `GlobalEnv.checkValueDerefLang` succeed purely (`0` memory events)
 for every `ScalarRoundTrip` type and `ScalarValOk` value. -/
 theorem checkValue_of_scalarValOk (env : GlobalEnv (BasicMem X86_64))
     {ty : Ty} {v : Value BasicProv}
@@ -539,58 +699,37 @@ theorem checkValue_of_scalarValOk (env : GlobalEnv (BasicMem X86_64))
     (env.checkValue v ty).run = .ret (.ok ()) ∧
     (ResultPanicM.isOk (env.checkValue v ty)) = .ret true ∧
     (env.checkValueDerefLang v ty).run = .ret (.ok ()) := by
+  have hmk : ∀ (hc : (env.checkValue v ty).run = .ret (.ok ()))
+      (hd : (env.checkValueDerefLang v ty).run = .ret (.ok ())),
+      (env.checkValue v ty).run = .ret (.ok ()) ∧
+      ResultPanicM.isOk (env.checkValue v ty) = .ret true ∧
+      (env.checkValueDerefLang v ty).run = .ret (.ok ()) := fun hc hd =>
+    ⟨hc, by unfold ResultPanicM.isOk ResultM.isOk; rw [hc]; rfl, hd⟩
   rcases hrt.1 with rfl | rfl | rfl | rfl
   · cases v with
-    | Int x =>
-        have hrep : u64IntTy.canRepresent x = true := hv
-        have hc : (env.checkValue (.Int x) (.Int u64IntTy)).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]
-          rw [hrep]; rfl
-        have hd : (env.checkValueDerefLang (.Int x) (.Int u64IntTy)).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
-        refine ⟨hc, ?_, hd⟩
-        unfold ResultPanicM.isOk ResultM.isOk; rw [hc]; rfl
+    | Int _ => obtain ⟨hc, hd⟩ := checkValue_int_of_canRepresent env hv; exact hmk hc hd
     | _ => exact False.elim hv
   · cases v with
-    | Int x =>
-        have hrep : u8IntTy.canRepresent x = true := hv
-        have hc : (env.checkValue (.Int x) (.Int u8IntTy)).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]
-          rw [hrep]; rfl
-        have hd : (env.checkValueDerefLang (.Int x) (.Int u8IntTy)).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
-        refine ⟨hc, ?_, hd⟩
-        unfold ResultPanicM.isOk ResultM.isOk; rw [hc]; rfl
+    | Int _ => obtain ⟨hc, hd⟩ := checkValue_int_of_canRepresent env hv; exact hmk hc hd
     | _ => exact False.elim hv
   · cases v with
-    | Bool b =>
-        have hc : (env.checkValue (.Bool b) .Bool).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValue.eq_def]; rfl
-        have hd : (env.checkValueDerefLang (.Bool b) .Bool).run = .ret (.ok ()) := by
-          rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
-        refine ⟨hc, ?_, hd⟩
-        unfold ResultPanicM.isOk ResultM.isOk; rw [hc]; rfl
+    | Bool _ =>
+        exact hmk (by rw [GlobalEnv.checkValue.eq_def]; rfl)
+          (by rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl)
     | _ => exact False.elim hv
   · unfold MiniRust.unitTy ScalarValOk at hv
     cases v with
     | Tuple vs =>
         cases vs with
         | nil =>
-            have hc : (env.checkValue (.Tuple []) MiniRust.unitTy).run = .ret (.ok ()) := by
-              unfold MiniRust.unitTy
-              rw [GlobalEnv.checkValue.eq_def]
-              dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-                Pure.pure, ExceptT.pure, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-                ITree.liftPanic, ITree.bind, ITree.pure, assertM, ensureElseUb]
-              rw [GlobalEnv.checkTupleFields.eq_def]; rfl
-            have hd : (env.checkValueDerefLang (.Tuple []) MiniRust.unitTy).run =
-                .ret (.ok ()) := by
-              unfold MiniRust.unitTy
-              rw [GlobalEnv.checkValueDerefLang.eq_def]
-              dsimp only
-              rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def]; rfl
-            refine ⟨hc, ?_, hd⟩
-            unfold ResultPanicM.isOk ResultM.isOk; rw [hc]; rfl
+            exact hmk
+              (by unfold MiniRust.unitTy; rw [GlobalEnv.checkValue.eq_def]
+                  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
+                    Pure.pure, ExceptT.pure, MonadLift.monadLift, MonadLiftT.monadLift,
+                    ExceptT.lift, ITree.liftPanic, ITree.bind, ITree.pure, assertM, ensureElseUb]
+                  rw [GlobalEnv.checkTupleFields.eq_def]; rfl)
+              (by unfold MiniRust.unitTy; rw [GlobalEnv.checkValueDerefLang.eq_def]; dsimp only
+                  rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def]; rfl)
         | cons _ _ => exact False.elim hv
     | _ => exact False.elim hv
 
@@ -601,27 +740,49 @@ theorem retagValLang_of_scalarValOk (th : Thread (BasicMem X86_64))
     (hrt : ScalarRoundTrip ty) (hv : ScalarValOk ty v) :
     (th.retagValLang env v ty fn_entry).run = .ret (.ok (v, th)) := by
   rcases hrt.1 with rfl | rfl | rfl | rfl
-  · cases v with
-    | Int _ => rw [Thread.retagValLang.eq_def]; rfl
-    | _ => exact False.elim hv
-  · cases v with
-    | Int _ => rw [Thread.retagValLang.eq_def]; rfl
-    | _ => exact False.elim hv
-  · cases v with
-    | Bool _ => rw [Thread.retagValLang.eq_def]; rfl
-    | _ => exact False.elim hv
+  · cases v with | Int _ => rw [Thread.retagValLang.eq_def]; rfl | _ => exact False.elim hv
+  · cases v with | Int _ => rw [Thread.retagValLang.eq_def]; rfl | _ => exact False.elim hv
+  · cases v with | Bool _ => rw [Thread.retagValLang.eq_def]; rfl | _ => exact False.elim hv
   · unfold MiniRust.unitTy ScalarValOk at hv
     cases v with
     | Tuple vs =>
         cases vs with
         | nil =>
-            unfold MiniRust.unitTy
-            rw [Thread.retagValLang.eq_def]
+            unfold MiniRust.unitTy; rw [Thread.retagValLang.eq_def]
             dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
               Pure.pure, ExceptT.pure, ITree.bind, ITree.pure]
             rw [Thread.retagTupleFieldsLang.eq_def]; rfl
         | cons _ _ => exact False.elim hv
     | _ => exact False.elim hv
+
+/-- Uniform `retagValLang` characterization on any `ScalarRoundTrip` type: either returns
+`(v, th)` unchanged or panics synchronously with identical message on both threads. -/
+theorem retagValLang_scalar_cases
+    (th1 th2 : Thread (BasicMem X86_64)) (env1 env2 : GlobalEnv (BasicMem X86_64))
+    {ty : Ty} (hrt : ScalarRoundTrip ty) (val0 : Value BasicProv) (fnEntry : Bool) :
+    (∃ v',
+      (th1.retagValLang env1 val0 ty fnEntry).run = .ret (.ok (v', th1)) ∧
+      (th2.retagValLang env2 val0 ty fnEntry).run = .ret (.ok (v', th2))) ∨
+    (∃ msg k1 k2,
+      (th1.retagValLang env1 val0 ty fnEntry).run = .vis (.inl (.inl (.panic msg))) k1 ∧
+      (th2.retagValLang env2 val0 ty fnEntry).run = .vis (.inl (.inl (.panic msg))) k2) := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
+    cases val0 <;> first | exact Or.inl ⟨_, rfl, rfl⟩ | exact Or.inr ⟨_, _, _, rfl, rfl⟩
+  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
+    cases val0 <;> first | exact Or.inl ⟨_, rfl, rfl⟩ | exact Or.inr ⟨_, _, _, rfl, rfl⟩
+  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
+    cases val0 <;> first | exact Or.inl ⟨_, rfl, rfl⟩ | exact Or.inr ⟨_, _, _, rfl, rfl⟩
+  · unfold MiniRust.unitTy
+    rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
+    cases val0 with
+    | Tuple vs =>
+        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
+          Pure.pure, ExceptT.pure, ITree.bind, ITree.pure]
+        cases vs <;>
+          (rw [Thread.retagTupleFieldsLang.eq_def, Thread.retagTupleFieldsLang.eq_def];
+           exact Or.inl ⟨_, rfl, rfl⟩)
+    | _ => first | exact Or.inl ⟨_, rfl, rfl⟩ | exact Or.inr ⟨_, _, _, rfl, rfl⟩
 
 end
 
@@ -652,7 +813,7 @@ theorem slotAddr_aligned (extBound : Int) (idx : Nat) (al : Align)
     simp only [Int.ofNat_eq_natCast, beq_iff_eq] <;>
     (rw [show ∀ x y : Int, Int.emod x y = x % y from fun _ _ => rfl]; omega)
 
-theorem slotAddr_disjoint (extBound : Int) {i j : Nat} (hne : i ≠ j)
+private theorem slotAddr_disjoint (extBound : Int) {i j : Nat} (hne : i ≠ j)
     {szi szj : Int} (hi : 0 ≤ szi ∧ szi ≤ 8) (hj : 0 ≤ szj ∧ szj ≤ 8) :
     slotAddr extBound i + szi ≤ slotAddr extBound j ∨
     slotAddr extBound j + szj ≤ slotAddr extBound i := by
@@ -815,8 +976,27 @@ theorem checkAbiCompatibility_self_of_scalarRoundTrip {ty : Ty}
     simp only [hne, Bool.false_eq_true, ↓reduceIte]
     rw [checkFieldsAbi.eq_def]; rfl
 
+/-- `checkAbiCompatibility (.Int u64IntTy) ty` reduces to `ty == .Int u64IntTy` for scalars. -/
+theorem checkAbi_u64_of_scalarRoundTrip {ty : Ty}
+    (hrt : ScalarRoundTrip ty) :
+    checkAbiCompatibility (.Int u64IntTy) ty = .ret (ty == .Int u64IntTy) := by
+  rcases hrt.1 with rfl | rfl | rfl | rfl
+  · rw [checkAbiCompatibility.eq_def]
+    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq (.Int u64IntTy) (.Int u64IntTy))
+    unfold MiniRust.Ty.beq; rfl
+  · rw [checkAbiCompatibility.eq_def]
+    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq (.Int u8IntTy) (.Int u64IntTy))
+    unfold MiniRust.Ty.beq; rfl
+  · rw [checkAbiCompatibility.eq_def]
+    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq .Bool (.Int u64IntTy))
+    unfold MiniRust.Ty.beq; rfl
+  · unfold MiniRust.unitTy
+    rw [checkAbiCompatibility.eq_def]
+    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq _ (.Int u64IntTy))
+    unfold MiniRust.Ty.beq; rfl
+
 /-- `BasicMemory.checkPtr` on live slot `k` at offset `0` (`sz.raw > 0`). -/
-theorem basicMem_checkPtr_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
+private theorem basicMem_checkPtr_at_slot {mm : BasicMem X86_64} {k : Nat} {sz : Size}
     (hk : k < mm.allocations.length)
     (hsz : 0 < sz.raw)
     (hlive : (mm.allocations[k]'hk).live = true)

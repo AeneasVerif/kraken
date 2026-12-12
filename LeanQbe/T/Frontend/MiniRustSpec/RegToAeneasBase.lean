@@ -254,6 +254,7 @@ private theorem stepUntilYield_allocate_wp
       (Except TerminationInfo (Thread (BasicMem X86_64))))
     (sh : SharedMem (BasicMem X86_64))
     (pool : SchedulerPool (BasicMem X86_64))
+    (hact : sh.mem.active_accesses = [])
     (hvs : Target.validSize X86_64 sz = true)
     (hk : ∀ (addr : Int), al.isAligned addr = true →
       let id : AllocId := ⟨Int.ofNat sh.mem.memory.allocations.length⟩
@@ -270,20 +271,10 @@ private theorem stepUntilYield_allocate_wp
         (ITree.vis (E := LangStepSig (BasicMem X86_64))
           (.inr (.inl (MemReq.allocate kind sz al))) k))
         sh pool) := by
-  rw [expandNonAtomic_allocate, stepUntilYield_vis_inr]
-  change SpecTreeWp Q
-    (ITree.bind
-      (ITree.bind
-        (ITree.bind (sh.mem.memory.allocate kind sz al () ()).run _) _) _)
-  unfold BasicMemory.allocate
-  dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run]
-  rw [hvs]
-  simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  dsimp only [ITree.bind, ExceptT.bindCont, Pure.pure, ExceptT.pure, ITree.pure,
-    MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift, ITree.liftPanic,
-    Functor.map, Function.comp]
-  intro x
-  exact hk x.val (alloc_pick_isAligned x.property)
+  rcases sh with ⟨⟨mm, act, next⟩, ipc⟩
+  dsimp only at hact; subst hact
+  rw [stepUntilYield_expand_allocate kind sz al k mm next ipc pool hvs]
+  exact fun x => hk x.val (alloc_pick_isAligned x.property)
 
 private theorem stepUntilYield_expand_wp
     {Stop : Machine (BasicMem X86_64) → Prop}
@@ -337,7 +328,7 @@ private theorem stepUntilYield_expand_wp
       · cases memq with
         | allocate kind sz al =>
             rcases hwp with ⟨hvs, hk⟩
-            exact stepUntilYield_allocate_wp kind sz al k sh _ hvs
+            exact stepUntilYield_allocate_wp kind sz al k sh _ hact hvs
               (fun addr hal => ih _ _ pendOpt hact (hk addr hal))
         | deallocate ptr kind sz al =>
             rcases hwp with ⟨mem', hde, hk⟩

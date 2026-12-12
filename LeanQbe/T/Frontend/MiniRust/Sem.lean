@@ -40,7 +40,6 @@ inductive ChoiceDom where
   | byte
   | addr
   | nat
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Semantic type of a `ChoiceDom`. -/
 @[reducible] def ChoiceDom.ty : ChoiceDom → Type
@@ -55,7 +54,6 @@ inductive MrEvent where
   | angelic (d : ChoiceDom)
   | ub
   | abort
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Answer type of a `MrEvent`. -/
 @[reducible] def MrEvent.ans : MrEvent → Type
@@ -117,13 +115,11 @@ structure MrAlloc where
   base : BitVec 64
   bytes : List MrByte
   live : Bool
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Byte-addressed block memory state. -/
 structure MrMem where
   allocs : List MrAlloc
   nextId : Nat
-  deriving DecidableEq, Repr, Inhabited
 
 namespace MrMem
 
@@ -192,7 +188,6 @@ inductive MrVal where
   | ptr (addr : BitVec 64)
   | tuple (elems : List MrVal)
   | unit
-  deriving Repr, Inhabited
 
 /-- Byte offset of an enum variant's payload after a tag of type `tagTy`. -/
 def enumPayloadOffset (tgt : TargetSpec) (tagTy : IntType) (payloadTy : MrType) : Nat :=
@@ -204,7 +199,6 @@ inductive MrSlot where
   | uninit
   | val (v : MrVal)
   | inMem (addr : BitVec 64) (ty : MrType)
-  deriving Repr, Inhabited
 
 /-- Function local environment indexed by `LocalId`. -/
 abbrev MrLocalEnv := List MrSlot
@@ -407,34 +401,39 @@ def evalCast (op : CastOp) (v : MrVal) : Option MrVal :=
 
 mutual
   /-- Evaluate a `ValueExpr` under local environment `env` and memory `mem`. -/
-  def evalValue (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
-      ValueExpr → Option MrVal
+  def evalValue (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) (e : ValueExpr) :
+      Option MrVal :=
+    match e with
     | .constInt it v => some (.int it v)
     | .constBool b => some (.bool b)
     | .load p => evalPlaceLoad tgt env mem p
     | .addrOf p => (evalPlaceAddr tgt env mem p).map MrVal.ptr
     | .readDiscriminant p tagTy =>
         (evalPlaceAddr tgt env mem p).bind (loadMrVal tgt mem (.int tagTy))
-    | .unOp op e => (evalValue tgt env mem e).bind (evalUnOp op)
+    | .unOp op e1 => (evalValue tgt env mem e1).bind (evalUnOp op)
     | .binOp op e1 e2 =>
         (evalValue tgt env mem e1).bind fun v1 =>
           (evalValue tgt env mem e2).bind fun v2 =>
             evalBinOp op v1 v2
-    | .cast op e => (evalValue tgt env mem e).bind (evalCast op)
+    | .cast op e1 => (evalValue tgt env mem e1).bind (evalCast op)
     | .tuple [] => some .unit
-    | .tuple (e :: es) => (evalValueList tgt env mem (e :: es)).map MrVal.tuple
+    | .tuple (e1 :: es) => (evalValueList tgt env mem (e1 :: es)).map MrVal.tuple
+  termination_by structural e
 
   /-- Evaluate a list of `ValueExpr`s left-to-right. -/
-  def evalValueList (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
-      List ValueExpr → Option (List MrVal)
+  def evalValueList (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) (es : List ValueExpr) :
+      Option (List MrVal) :=
+    match es with
     | [] => some []
-    | e :: es =>
+    | e :: rest =>
         (evalValue tgt env mem e).bind fun v =>
-          (evalValueList tgt env mem es).map (v :: ·)
+          (evalValueList tgt env mem rest).map (v :: ·)
+  termination_by structural es
 
   /-- Compute the memory address of an indirect or stack-allocated `PlaceExpr`. -/
-  def evalPlaceAddr (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
-      PlaceExpr → Option (BitVec 64)
+  def evalPlaceAddr (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) (p : PlaceExpr) :
+      Option (BitVec 64) :=
+    match p with
     | .local id =>
         match getLocal env id with
         | some (.inMem addr _) => some addr
@@ -460,10 +459,12 @@ mutual
     | .downcast base tagTy _ payloadTy =>
         (evalPlaceAddr tgt env mem base).map fun a =>
           a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy)
+  termination_by structural p
 
   /-- Load the value stored at `PlaceExpr`. -/
-  def evalPlaceLoad (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) :
-      PlaceExpr → Option MrVal
+  def evalPlaceLoad (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem) (p : PlaceExpr) :
+      Option MrVal :=
+    match p with
     | .local id =>
         match getLocal env id with
         | some (.val v) => some v
@@ -474,13 +475,24 @@ mutual
         | some (.ptr a) => loadMrVal tgt mem ty a
         | _ => none
     | .field base idx ty =>
-        (evalPlaceAddr tgt env mem (.field base idx ty)).bind (loadMrVal tgt mem ty)
+        ((evalPlaceAddr tgt env mem base).bind fun a =>
+          some (a + BitVec.ofNat 64 idx)).bind (loadMrVal tgt mem ty)
     | .index base idxExpr elemTy bound =>
-        (evalPlaceAddr tgt env mem (.index base idxExpr elemTy bound)).bind
-          (loadMrVal tgt mem elemTy)
-    | .downcast base tagTy variant payloadTy =>
-        (evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy)).bind
+        ((evalPlaceAddr tgt env mem base).bind fun a =>
+          match evalValue tgt env mem idxExpr with
+          | some (.int _ i) =>
+              let okBound := match bound with
+                | none => true
+                | some n => decide (i.toNat < n)
+              if okBound then
+                some (a + BitVec.ofNat 64 (i.toNat * elemTy.elemStride tgt))
+              else none
+          | _ => none).bind (loadMrVal tgt mem elemTy)
+    | .downcast base tagTy _ payloadTy =>
+        ((evalPlaceAddr tgt env mem base).map fun a =>
+          a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy)).bind
           (loadMrVal tgt mem payloadTy)
+  termination_by structural p
 end
 
 /-! ## 5. 1-Step Operational Semantics (`stepStmt`, `stepTerm`, `step`) -/
@@ -491,7 +503,6 @@ structure MrFrameState where
   stmtIdx : Nat
   locals : MrLocalEnv
   mem : MrMem
-  deriving Repr, Inhabited
 
 /-- Outcome of a single MiniRust operational step. -/
 inductive StepOutcome where
@@ -499,7 +510,6 @@ inductive StepOutcome where
   | call (callee : FnName) (args : List MrVal) (dest : LocalId) (nextBb : BbId)
       (locals : MrLocalEnv) (mem : MrMem)
   | returned (val : MrVal) (mem : MrMem)
-  deriving Repr, Inhabited
 
 /-- Execute one MiniRust `Stmt`, producing a 1-step `MrITree MrFrameState`. -/
 def stepStmt (tgt : TargetSpec) (localTys : List MrType) (st : MrFrameState) (s : Stmt) :
@@ -651,7 +661,6 @@ abbrev StackSlot := LocalId × Nat × MrType
 structure FrameLayout where
   slots : List StackSlot
   totalSize : Nat
-  deriving Repr, Inhabited
 
 /-- Compute aligned byte offsets for `stackLocals` under `tgt` starting from `cursor`. -/
 def computeFrameSlotsGo (tgt : TargetSpec) (localTys : List MrType) (cursor : Nat) :

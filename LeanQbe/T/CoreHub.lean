@@ -178,6 +178,7 @@ public import LeanQbe.T.Frontend.MiniRust.Examples
 public import LeanQbe.T.Frontend.MiniRust.Layout
 public import LeanQbe.T.Frontend.MiniRust.Sem
 public import LeanQbe.T.Frontend.MiniRust.Syntax
+public import LeanQbe.T.Frontend.MiniRustNativeCommon
 public import LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramBridge
 public import LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramHarness
 public import LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramSim

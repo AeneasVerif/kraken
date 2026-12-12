@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRustSpec.AeneasProgramHarness
-public import LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit
 
 /-!
 # Split-Step `LangSim` & `Thread.stepLang` Address-Relocation Simulation
@@ -191,41 +190,6 @@ private theorem LangSim.bindExcept {α₁ β₁ α₂ β₂ : Type}
   · exact False.elim hr
   · exact hf m1' m2' _ _ hr
 
-theorem stepUntilYield_expand_allocate
-    (kind : AllocationKind) (sz : Size) (al : Align)
-    (k : ThinPointer BasicProv → ITree (LangStepSig (BasicMem X86_64))
-      (Except TerminationInfo (Thread (BasicMem X86_64))))
-    (mm : BasicMem X86_64) (next : AccessId) (ipc : IntPtrCast BasicProv)
-    (pool : SchedulerPool (BasicMem X86_64))
-    (hv : Target.validSize X86_64 sz = true) :
-    stepUntilYield (expandNonAtomic
-      (ITree.vis (E := LangStepSig (BasicMem X86_64))
-        (.inr (.inl (MemReq.allocate kind sz al))) k))
-      ⟨⟨mm, [], next⟩, ipc⟩ pool =
-    .vis (.pick .int (some {
-        start := 1
-        «end» := (2 : Int) ^ (Target.ptrSize X86_64).bits.toNat
-        divisor := al.bytes })
-        (fun addr =>
-          if addr ≤ 0 then false
-          else if !(al.isAligned addr) then false
-          else if !(SpecInt.inBounds (addr + sz.bytes) .Unsigned (Target.ptrSize X86_64))
-            then false
-          else if mm.allocations.any (fun a => a.live && a.overlaps addr sz) then false
-          else true))
-      (fun x =>
-        let alloc : Allocation Unit Unit :=
-          ⟨List.replicate sz.raw .Uninit, x.val, al, kind, true, ()⟩
-        let ptr : ThinPointer BasicProv :=
-          ⟨x.val, some (⟨Int.ofNat mm.allocations.length⟩, ())⟩
-        stepUntilYield (expandNonAtomic (k ptr))
-          ⟨⟨⟨mm.allocations ++ [alloc]⟩, [], next⟩, ipc⟩ pool) := by
-  rw [expandNonAtomic_allocate, stepUntilYield_vis_inr]
-  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq, SharedMem.handleMemReq,
-    ConcurrentMemory.allocate, Memory.allocate]
-  unfold BasicMemory.allocate
-  rw [hv]; rfl
-
 /-- Core split-step interpreter bridge: whenever `LangSim R mm1 mm2 t1 t2` holds with empty
 `active_accesses` and `SpecTreeWp` holds on `m2`'s `stepUntilYield (expandNonAtomic t2)`
 continuation, `m1`'s `stepUntilYield (expandNonAtomic t1)` satisfies `FinSafeStepsIO`
@@ -400,34 +364,6 @@ private theorem langSim_of_noMem {α : Type} (mm1 mm2 : BasicMem X86_64)
     LangSim (OkRel fun m1' m2' a1 a2 => m1' = mm1 ∧ m2' = mm2 ∧ a1 = a2) mm1 mm2 m1.run m2.run :=
   h.1 ▸ langSim_noMem_refl mm1 mm2 m2 h.2
 
-private theorem checkValueDerefLang_noMem_of_scalarRoundTrip
-    (env : GlobalEnv (BasicMem X86_64)) {ty : Ty} (hrt : ScalarRoundTrip ty)
-    (v : Value BasicProv) :
-    (∃ r, (env.checkValueDerefLang v ty).run = .ret r) ∨
-    (∃ msg k, (env.checkValueDerefLang v ty).run = .vis (.inl (.inl (.panic msg))) k) := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [GlobalEnv.checkValueDerefLang.eq_def]
-    cases v
-    · exact Or.inl ⟨.ok (), rfl⟩
-    all_goals exact Or.inr ⟨_, _, rfl⟩
-  · rw [GlobalEnv.checkValueDerefLang.eq_def]
-    cases v
-    · exact Or.inl ⟨.ok (), rfl⟩
-    all_goals exact Or.inr ⟨_, _, rfl⟩
-  · rw [GlobalEnv.checkValueDerefLang.eq_def]
-    cases v
-    · exact Or.inr ⟨_, _, rfl⟩
-    · exact Or.inl ⟨.ok (), rfl⟩
-    all_goals exact Or.inr ⟨_, _, rfl⟩
-  · unfold MiniRust.unitTy
-    rw [GlobalEnv.checkValueDerefLang.eq_def]
-    cases v with
-    | Tuple vs =>
-        dsimp only
-        rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def]
-        cases vs <;> exact Or.inl ⟨.ok (), rfl⟩
-    | _ => exact Or.inr ⟨_, _, rfl⟩
-
 private theorem langSim_bindLiftPanic {α β₁ β₂ : Type}
     {R : BasicMem X86_64 → BasicMem X86_64 →
       Except TerminationInfo β₁ → Except TerminationInfo β₂ → Prop}
@@ -503,11 +439,9 @@ private theorem langSim_typedLoad
   | some val =>
       dsimp only
       have hirr := checkValue_env_irrel_of_scalarRoundTrip env1 env2 hrt val
-      rw [hirr.1, hirr.2]
+      rw [hirr.1, hirr.2.1]
       refine langSim_bindLiftResultPanic (fun _ => rfl) _ fun _ => ?_
-      refine LangSim.bindExcept
-        (langSim_noMem_refl mm1 mm2 _ (checkValueDerefLang_noMem_of_scalarRoundTrip env2 hrt val))
-        ?_
+      refine LangSim.bindExcept (langSim_noMem_refl mm1 mm2 _ hirr.2.2) ?_
       rintro _ _ _ _ ⟨rfl, rfl, rfl⟩
       exact .ret ⟨rfl, rfl, rfl⟩
 
@@ -600,159 +534,84 @@ private theorem langSim_evalPlace_local
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, sz, al, idx, s, k, hk1, hk2, hk4,
            rfl, hlay, hfind, hp1, hp2, haddr, hlive, hkind, hal, hdl⟩)
 
-private theorem langSim_evalValue
+private theorem langSim_evalValue_typed
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
-    (env1 env2 : GlobalEnv (BasicMem X86_64)) :
-    ∀ (fuel : Nat) {ve : ValueExpr} {exprTy : Ty}
-      {mm1 mm2 : BasicMem X86_64}
-      {callerFr1 callerFr2 fr1 fr2 : StackFrame (BasicMem X86_64)},
-      fr1.func = pf.fn → fr2.func = pf.fn →
-      MemFrameInv pf mm1 mm2 fr1.locals fr2.locals →
-      inferCoreExprTy pf.fn fuel ve = some exprTy →
-      let th1 : Thread (BasicMem X86_64) := ⟨[callerFr1, fr1], .Enabled, []⟩
-      let th2 : Thread (BasicMem X86_64) := ⟨[callerFr2, fr2], .Enabled, []⟩
-      LangSim (OkRel fun m1' m2' (vt1, t1') (vt2, t2') =>
-        m1' = mm1 ∧ m2' = mm2 ∧ vt1 = vt2 ∧ t1' = th1 ∧ t2' = th2) mm1 mm2
-        (th1.evalValueLang env1 ve).run
-        (th2.evalValueLang env2 ve).run
-  | 0, _, _, _, _, _, _, _, _, _, _, _, hinf => nomatch hinf
-  | fuel + 1, ve, exprTy, mm1, mm2, callerFr1, callerFr2, fr1, fr2, hfn1, hfn2, hinv, hinf => by
-      intro th1 th2
-      cases ve with
-      | Constant c ty =>
-          cases c <;> cases ty <;> dsimp only [inferCoreExprTy] at hinf <;> try cases hinf
-          · rw [evalValueLang_constant_eq, evalValueLang_constant_eq]
-            exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-          · rw [evalValueLang_constant_eq, evalValueLang_constant_eq]
-            exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-          · rw [evalValueLang_constant_eq, evalValueLang_constant_eq]
-            exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-      | Tuple es ty =>
-          cases es with
-          | nil =>
-              rw [evalValueLang_tuple_nil_eq, evalValueLang_tuple_nil_eq]
-              exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-          | cons _ _ => exact nomatch hinf
-      | Union _ _ _ => exact nomatch hinf
-      | Variant _ _ _ => exact nomatch hinf
-      | GetDiscriminant _ => exact nomatch hinf
-      | AddrOf _ _ => exact nomatch hinf
-      | Load pe =>
-          cases pe with
-          | Local nm =>
-              rw [evalValueLang_load_eq, evalValueLang_load_eq]
-              refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
-              rintro m1' m2' ⟨⟨pl1, ty1⟩, _⟩ ⟨⟨pl2, ty2⟩, _⟩
-                ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
-                 sz, al, idx, s, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2,
-                 _, hl2, _, _, hdl2⟩
-              subst m1' m2'
-              dsimp only
-              unfold GlobalEnv.placeLoadLang
-              rw [halPl1, halPl2]
-              dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              have hrt := hpure.2.2.2.2.2 nm ty1 hty
-              obtain ⟨_, sz', al', hlay?', hlay', _⟩ := hpure.2.2.2.2.2 nm ty1 hty
-              rw [hlay?] at hlay?'; injection hlay?' with hls
-              injection hls with hszEq halEq; subst hszEq halEq
-              have hkShape := forall2_getElem hinv.shape k hk1 hk2
-              have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-              refine LangSim.bindExcept
-                (langSim_typedLoad env1 env2 hrt hlay' hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2
-                  (align_one_isAligned _) (align_one_isAligned _)) ?_
-              rintro _ _ v _ ⟨rfl, rfl, rfl⟩
-              exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-          | _ => exact nomatch hinf
-      | UnOp op arg =>
-          cases op with
-          | Int iop =>
-              cases iop with
-              | Neg =>
-                  dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at hinf
-                  cases harg : inferCoreExprTy pf.fn fuel arg <;> rw [harg] at hinf
-                  · exact nomatch hinf
-                  · rename_i argTy
-                    rw [evalValueLang_unOp_eq, evalValueLang_unOp_eq]
-                    refine LangSim.bindExcept
-                      (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv harg) ?_
-                    rintro m1' m2' ⟨vt1, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
-                    subst m1' m2'
-                    refine LangSim.bindExcept
-                      (langSim_of_noMem mm1 mm2 (evalUnOpLang_intNeg_noMem env1 env2 vt1)) ?_
-                    rintro _ _ res _ ⟨rfl, rfl, rfl⟩
-                    exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-              | _ => exact nomatch hinf
-          | Cast cop =>
-              cases cop with
-              | Transmute dstTy =>
-                  cases dstTy with
-                  | Int dst =>
-                      dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at hinf
-                      cases harg : inferCoreExprTy pf.fn fuel arg <;> rw [harg] at hinf
-                      · exact nomatch hinf
-                      · rename_i argTy
-                        rw [evalValueLang_unOp_eq, evalValueLang_unOp_eq]
-                        refine LangSim.bindExcept
-                          (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv harg) ?_
-                        rintro m1' m2' ⟨vt1, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
-                        subst m1' m2'
-                        refine LangSim.bindExcept
-                          (langSim_of_noMem mm1 mm2
-                            (evalUnOpLang_transmuteInt_noMem env1 env2 dst vt1)) ?_
-                        rintro _ _ res _ ⟨rfl, rfl, rfl⟩
-                        exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-                  | _ => exact nomatch hinf
-              | _ => exact nomatch hinf
-          | _ => exact nomatch hinf
-      | BinOp op lhs rhs =>
-          cases op with
-          | Int iop =>
-              dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at hinf
-              cases hl : inferCoreExprTy pf.fn fuel lhs <;> rw [hl] at hinf
-              · exact nomatch hinf
-              · rename_i lty
-                cases lty with
-                | Int _ =>
-                    cases hr : inferCoreExprTy pf.fn fuel rhs <;> rw [hr] at hinf
-                    · exact nomatch hinf
-                    · rw [evalValueLang_binOp_eq, evalValueLang_binOp_eq]
-                      refine LangSim.bindExcept
-                        (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv hl) ?_
-                      rintro m1' m2' ⟨lvt, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
-                      subst m1' m2'
-                      refine LangSim.bindExcept
-                        (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv hr) ?_
-                      rintro m1'' m2'' ⟨rvt, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
-                      subst m1'' m2''
-                      refine LangSim.bindExcept
-                        (langSim_of_noMem mm1 mm2
-                          (evalBinOpLang_int_noMem env1 env2 iop lvt rvt)) ?_
-                      rintro _ _ res _ ⟨rfl, rfl, rfl⟩
-                      exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-                | _ => exact nomatch hinf
-          | Rel rop =>
-              dsimp only [inferCoreExprTy, Bind.bind, Option.bind] at hinf
-              by_cases hcmp : (rop == .Cmp) = true
-              · rw [hcmp] at hinf; exact nomatch hinf
-              · simp only [hcmp, Bool.false_eq_true, ↓reduceIte] at hinf
-                cases hl : inferCoreExprTy pf.fn fuel lhs <;> rw [hl] at hinf
-                · exact nomatch hinf
-                · cases hr : inferCoreExprTy pf.fn fuel rhs <;> rw [hr] at hinf
-                  · exact nomatch hinf
-                  · rw [evalValueLang_binOp_eq, evalValueLang_binOp_eq]
-                    refine LangSim.bindExcept
-                      (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv hl) ?_
-                    rintro m1' m2' ⟨lvt, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
-                    subst m1' m2'
-                    refine LangSim.bindExcept
-                      (langSim_evalValue hpure env1 env2 fuel hfn1 hfn2 hinv hr) ?_
-                    rintro m1'' m2'' ⟨rvt, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
-                    subst m1'' m2''
-                    refine LangSim.bindExcept
-                      (langSim_of_noMem mm1 mm2 (evalBinOpLang_rel_noMem env1 env2 rop lvt rvt)) ?_
-                    rintro _ _ res _ ⟨rfl, rfl, rfl⟩
-                    exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-          | _ => exact nomatch hinf
+    (env1 env2 : GlobalEnv (BasicMem X86_64))
+    {fuel : Nat} {ve : ValueExpr} {exprTy : Ty}
+    {mm1 mm2 : BasicMem X86_64}
+    {callerFr1 callerFr2 fr1 fr2 : StackFrame (BasicMem X86_64)}
+    (hfn1 : fr1.func = pf.fn) (hfn2 : fr2.func = pf.fn)
+    (hinv : MemFrameInv pf mm1 mm2 fr1.locals fr2.locals)
+    (ht : CoreExprTyped pf.fn fuel ve exprTy) :
+    let th1 : Thread (BasicMem X86_64) := ⟨[callerFr1, fr1], .Enabled, []⟩
+    let th2 : Thread (BasicMem X86_64) := ⟨[callerFr2, fr2], .Enabled, []⟩
+    LangSim (OkRel fun m1' m2' (vt1, t1') (vt2, t2') =>
+      m1' = mm1 ∧ m2' = mm2 ∧ vt1 = vt2 ∧ t1' = th1 ∧ t2' = th2) mm1 mm2
+      (th1.evalValueLang env1 ve).run
+      (th2.evalValueLang env2 ve).run := by
+  intro th1 th2
+  induction ht with
+  | constInt _ _ | constBool _ | constPtr _ =>
+      rw [evalValueLang_constant_eq, evalValueLang_constant_eq]
+      exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | unitTuple =>
+      rw [evalValueLang_tuple_nil_eq, evalValueLang_tuple_nil_eq]
+      exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | @loadLocal _ nm _ =>
+      rw [evalValueLang_load_eq, evalValueLang_load_eq]
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
+      rintro m1' m2' ⟨⟨pl1, ty1⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
+        ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
+         sz, al, _, _, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
+      cases hm1; cases hm2
+      dsimp only; unfold GlobalEnv.placeLoadLang
+      rw [halPl1, halPl2]; dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have hrt := hpure.2.2.2.2.2 nm ty1 hty
+      obtain ⟨hlay', _⟩ := layout_of_scalarRoundTrip hrt hlay?
+      have hkShape := forall2_getElem hinv.shape k hk1 hk2
+      have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
+      refine LangSim.bindExcept
+        (langSim_typedLoad env1 env2 hrt hlay' hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2
+          (align_one_isAligned _) (align_one_isAligned _)) ?_
+      rintro _ _ _ _ ⟨rfl, rfl, rfl⟩
+      exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | intNeg _ ih =>
+      rw [evalValueLang_unOp_eq, evalValueLang_unOp_eq]
+      refine LangSim.bindExcept ih ?_
+      rintro _ _ ⟨vt1, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
+      cases hm1; cases hm2
+      refine LangSim.bindExcept (langSim_of_noMem _ _ (evalUnOpLang_intNeg_noMem env1 env2 vt1)) ?_
+      rintro _ _ _ _ ⟨rfl, rfl, rfl⟩; exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | @transmuteBool _ _ dst _ _ ih =>
+      rw [evalValueLang_unOp_eq, evalValueLang_unOp_eq]
+      refine LangSim.bindExcept ih ?_
+      rintro _ _ ⟨vt1, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
+      cases hm1; cases hm2
+      refine LangSim.bindExcept
+        (langSim_of_noMem _ _ (evalUnOpLang_transmuteInt_noMem env1 env2 dst vt1)) ?_
+      rintro _ _ _ _ ⟨rfl, rfl, rfl⟩; exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | @binInt _ iop _ _ _ _ _ _ ihl ihr =>
+      rw [evalValueLang_binOp_eq, evalValueLang_binOp_eq]
+      refine LangSim.bindExcept ihl ?_
+      rintro _ _ ⟨lvt, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
+      cases hm1; cases hm2
+      refine LangSim.bindExcept ihr ?_
+      rintro _ _ ⟨rvt, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
+      cases hm1'; cases hm2'
+      refine LangSim.bindExcept
+        (langSim_of_noMem _ _ (evalBinOpLang_int_noMem env1 env2 iop lvt rvt)) ?_
+      rintro _ _ _ _ ⟨rfl, rfl, rfl⟩; exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  | @binRelInt _ rop _ _ _ _ _ _ ihl ihr | @binRelPtr _ rop _ _ _ _ _ ihl ihr =>
+      rw [evalValueLang_binOp_eq, evalValueLang_binOp_eq]
+      refine LangSim.bindExcept ihl ?_
+      rintro _ _ ⟨lvt, _⟩ ⟨_, _⟩ ⟨hm1, hm2, rfl, rfl, rfl⟩
+      cases hm1; cases hm2
+      refine LangSim.bindExcept ihr ?_
+      rintro _ _ ⟨rvt, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
+      cases hm1'; cases hm2'
+      refine LangSim.bindExcept
+        (langSim_of_noMem _ _ (evalBinOpLang_rel_noMem env1 env2 rop lvt rvt)) ?_
+      rintro _ _ _ _ ⟨rfl, rfl, rfl⟩; exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 private theorem langSim_storageDead
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
@@ -799,30 +658,8 @@ private theorem langSim_storageDead
       dsimp only
       cases hg1 : fr1.locals.get nm <;> cases hg2 : fr2.locals.get nm <;> rw [hg1, hg2] at hrel
       · dsimp only [pure_bind]
-        refine .ret ⟨rfl, rfl, ?_, hres, specMap_get_remove_self hinv.sorted2 nm⟩
-        refine {
-          shape := hinv.shape
-          len4 := hinv.len4
-          noHeap2 := hinv.noHeap2
-          resSlot := hinv.resSlot
-          init4 := hinv.init4
-          sorted1 := localKeysSorted_remove hinv.sorted1 nm
-          sorted2 := localKeysSorted_remove hinv.sorted2 nm
-          keysEq := specMap_remove_keys_eq hinv.keysEq nm
-          locsRel := fun nm' => by
-            by_cases hEq : nm' = nm
-            · subst hEq
-              rw [specMap_get_remove_self hinv.sorted1 nm',
-                  specMap_get_remove_self hinv.sorted2 nm']
-              trivial
-            · rw [specMap_get_remove_ne hinv.sorted1 hEq, specMap_get_remove_ne hinv.sorted2 hEq]
-              exact hinv.locsRel nm'
-          liveAbove4 := fun i hi hi4 hli => by
-            obtain ⟨nm', hg'⟩ := hinv.liveAbove4 i hi hi4 hli
-            have hne : nm' ≠ nm := fun hEq => by subst hEq; rw [hg2] at hg'; cases hg'
-            exact ⟨nm', by rwa [specMap_get_remove_ne hinv.sorted2 hne]⟩
-          disjLive2 := hinv.disjLive2
-        }
+        exact .ret ⟨rfl, rfl, memFrameInv_remove_none hinv hg2, hres,
+          specMap_get_remove_self hinv.sorted2 nm⟩
       · exact False.elim hrel
       · exact False.elim hrel
       · obtain ⟨ty', sz', al', idx, s, k, hk1, hk2, hk4, hty', hlay?', _, hp1, hp2,
@@ -1016,22 +853,11 @@ private theorem langSim_retagVal_scalar
         env1 val0 ty fnEntry).run
       ((⟨[callerFr2, fr2], .Enabled, []⟩ : Thread (BasicMem X86_64)).retagValLang
         env2 val0 ty fnEntry).run := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
-    cases val0 <;> first | exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩ | exact .panic
-  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
-    cases val0 <;> first | exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩ | exact .panic
-  · rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
-    cases val0 <;> first | exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩ | exact .panic
-  · unfold MiniRust.unitTy
-    rw [Thread.retagValLang.eq_def, Thread.retagValLang.eq_def]
-    cases val0 with
-    | Tuple vs =>
-        dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-          Pure.pure, ExceptT.pure, ITree.bind, ITree.pure]
-        rw [Thread.retagTupleFieldsLang.eq_def, Thread.retagTupleFieldsLang.eq_def]
-        cases vs <;> exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
-    | _ => first | exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩ | exact .panic
+  rcases retagValLang_scalar_cases ⟨[callerFr1, fr1], .Enabled, []⟩
+      ⟨[callerFr2, fr2], .Enabled, []⟩ env1 env2 hrt val0 fnEntry with
+    ⟨_, h1, h2⟩ | ⟨_, _, _, h1, h2⟩
+  · rw [h1, h2]; exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
+  · rw [h1, h2]; exact .panic
 
 private theorem langSim_evalStatement
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
@@ -1047,9 +873,8 @@ private theorem langSim_evalStatement
       (th1.evalStatementLang env1 stmt).run
       (th2.evalStatementLang env2 stmt).run := by
   rcases hpair with ⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv, hres⟩
-  cases stmt with
-  | SetDiscriminant _ _ => exact nomatch hswf
-  | StorageLive nm =>
+  cases CoreStmtTyped.of_wf hswf with
+  | @storageLive nm _ =>
       unfold Thread.evalStatementLang
       rw [exceptT_bind_run, exceptT_bind_run,
         thread_mutateCurFrame_two_lang, thread_mutateCurFrame_two_lang,
@@ -1057,11 +882,11 @@ private theorem langSim_evalStatement
       simp only [bind_assoc, pure_bind]
       refine LangSim.bindExcept (langSim_storageLive hpure hfn1 hfn2 hinv hres nm) ?_
       rintro m1' m2' f1' f2' ⟨hfn1', hfn2', hp1', hp2', hb1', hb2', hs1', hs2', hinv', hres'⟩
-      refine .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+      exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
         ⟨⟨f1', f2', rfl, rfl, hfn1', hfn2',
           hb1'.trans (hblk.trans hb2'.symm), hs1'.trans (hstmt.trans hs2'.symm),
           hp1'.trans hpop1, hp2'.trans hpop2, hinv', hres'⟩⟩)
-  | StorageDead nm =>
+  | @storageDead nm _ =>
       unfold Thread.evalStatementLang
       rw [exceptT_bind_run, exceptT_bind_run,
         thread_mutateCurFrame_two_lang, thread_mutateCurFrame_two_lang,
@@ -1069,140 +894,99 @@ private theorem langSim_evalStatement
       simp only [bind_assoc, pure_bind]
       refine LangSim.bindExcept (langSim_storageDead hpure hfn1 hfn2 hinv hres nm) ?_
       rintro m1' m2' f1' f2' ⟨hf1', hf2', hinv', hres', _⟩
-      refine .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+      exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
         ⟨⟨f1', f2', rfl, rfl, by rw [hf1']; exact hfn1, by rw [hf2']; exact hfn2,
           by rw [hf1', hf2']; exact hblk, by rw [hf1', hf2']; exact hstmt,
           by rw [hf1']; exact hpop1, by rw [hf2']; exact hpop2, hinv', hres'⟩⟩)
-  | PlaceMention pe =>
-      cases pe with
-      | Local nm =>
-          unfold Thread.evalStatementLang
-          refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
-          rintro _ _ ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ ⟨rfl, rfl, rfl, rfl, _⟩
-          exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
-            ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv, hres⟩⟩)
-      | _ => exact nomatch hswf
-  | Deinit pe =>
-      cases pe with
-      | Local nm =>
-          unfold Thread.evalStatementLang
-          refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
-          rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
-            ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
-             sz, al, idx, s, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2,
-             _, hl2, _, _, hdl2⟩
-          subst m1' m2'
-          dsimp only
-          rw [halPl1, halPl2]
-          simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          dsimp only [Memory.T, Memory.targetInst]
-          have hrt := hpure.2.2.2.2.2 nm ty hty
-          obtain ⟨_, sz', al', hlay?', hlay', _⟩ := hpure.2.2.2.2.2 nm ty hty
-          rw [hlay?] at hlay?'; injection hlay?' with hls
-          injection hls with hszEq halEq; subst hszEq halEq
-          rw [liftPanic_lang_bind_ret _ hlay', liftPanic_lang_bind_ret _ hlay',
-              liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz),
-              liftPanic_lang_bind_ret _ (rfl : (LayoutStrategy.Sized sz al).expectSize _ = .ret sz)]
-          unfold deinitLang
-          have hkShape := forall2_getElem hinv.shape k hk1 hk2
-          have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-          have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := by
-            rw [hkShape.1]; exact hdl2
-          let bs : List (AbstractByte BasicProv) := List.replicate sz.bytesNat .Uninit
-          have hbs : bs.length = sz.raw := List.length_replicate
-          have hinv' := memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm)
-          have hres' := resAddrInv_set hres hk1 hk2
-            { (mm1.allocations[k]'hk1) with data := bs }
-            { (mm2.allocations[k]'hk2) with data := bs } rfl rfl
-          exact .store hk1 hk2 hp1 hp2 hbs hl1 hl2 hdl1 hdl2
-            (align_one_isAligned _) (align_one_isAligned _)
-            (.ret (show OkRel _ _ _ (.ok _) (.ok _) from
-              ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv', hres'⟩⟩))
-      | _ => exact nomatch hswf
-  | Validate pe fnEntry =>
-      cases pe with
-      | Local nm =>
-          unfold Thread.evalStatementLang
-          refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
-          rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
-            ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
-             sz, al, idx, s, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2,
-             _, hl2, _, _, hdl2⟩
-          subst m1' m2'
-          dsimp only
-          unfold GlobalEnv.placeLoadLang GlobalEnv.placeStoreLang
-          rw [halPl1, halPl2]
-          dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-          have hrt := hpure.2.2.2.2.2 nm ty hty
-          obtain ⟨_, sz', al', hlay?', hlay', _⟩ := hpure.2.2.2.2.2 nm ty hty
-          rw [hlay?] at hlay?'; injection hlay?' with hls
-          injection hls with hszEq halEq; subst hszEq halEq
-          have hkShape := forall2_getElem hinv.shape k hk1 hk2
-          have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-          have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := by
-            rw [hkShape.1]; exact hdl2
-          refine LangSim.bindExcept
-            (langSim_typedLoad env1 env2 hrt hlay' hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2
-              (align_one_isAligned _) (align_one_isAligned _)) ?_
-          rintro m1'' m2'' val0 _ ⟨hm1', hm2', rfl⟩
-          subst m1'' m2''
-          refine LangSim.bindExcept
-            (langSim_retagVal_scalar env1 env2 mm1 mm2 callerFr1 callerFr2 fr1 fr2 hrt val0 fnEntry)
-            ?_
-          rintro m1''' m2''' ⟨val1, _⟩ ⟨_, _⟩ ⟨hm1'', hm2'', rfl, rfl, rfl⟩
-          subst m1''' m2'''
-          dsimp only
-          refine LangSim.bindExcept
-            (langSim_typedStore env1 env2 hrt hlay? hk1 hk2 hp1 hp2 hl1 hl2 hdl1 hdl2
-              (align_one_isAligned _) (align_one_isAligned _)) ?_
-          rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
-          exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
-            ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2,
-              memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
-              resAddrInv_set hres hk1 hk2
-                { (mm1.allocations[k]'hk1) with data := bs }
-                { (mm2.allocations[k]'hk2) with data := bs } rfl rfl⟩⟩)
-      | _ => exact nomatch hswf
-  | Assign dst rhs =>
-      cases dst with
-      | Local nm =>
-          dsimp only [CoreStmtWf] at hswf
-          cases htyGet : pf.fn.locals.get nm <;> rw [htyGet] at hswf
-          · exact nomatch hswf
-          · cases hrhs : inferCoreExprTy pf.fn 32 rhs <;> rw [hrhs] at hswf
-            · exact nomatch hswf
-            · unfold Thread.evalStatementLang
-              refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
-              rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
-                ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
-                 sz, al, idx, s, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2,
-                 _, hl2, _, _, hdl2⟩
-              subst m1' m2'
-              dsimp only
-              refine LangSim.bindExcept
-                (langSim_evalValue hpure env1 env2 32 hfn1 hfn2 hinv hrhs) ?_
-              rintro m1'' m2'' ⟨⟨val, _⟩, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
-              subst m1'' m2''
-              dsimp only
-              unfold GlobalEnv.placeStoreLang
-              rw [halPl1, halPl2]
-              dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-              have hrt := hpure.2.2.2.2.2 nm ty hty
-              have hkShape := forall2_getElem hinv.shape k hk1 hk2
-              have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-              have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := by
-                rw [hkShape.1]; exact hdl2
-              refine LangSim.bindExcept
-                (langSim_typedStore env1 env2 hrt hlay? hk1 hk2 hp1 hp2 hl1 hl2 hdl1 hdl2
-                  (align_one_isAligned _) (align_one_isAligned _)) ?_
-              rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
-              exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
-                ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2,
-                  memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
-                  resAddrInv_set hres hk1 hk2
-                    { (mm1.allocations[k]'hk1) with data := bs }
-                    { (mm2.allocations[k]'hk2) with data := bs } rfl rfl⟩⟩)
-      | _ => exact nomatch hswf
+  | @validateLocal nm _ fnEntry _ =>
+      unfold Thread.evalStatementLang
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
+      rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
+        ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
+         sz, al, _, _, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
+      cases hm1; cases hm2
+      dsimp only; unfold GlobalEnv.placeLoadLang GlobalEnv.placeStoreLang
+      rw [halPl1, halPl2]; dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have hrt := hpure.2.2.2.2.2 nm ty hty
+      obtain ⟨hlay', _⟩ := layout_of_scalarRoundTrip hrt hlay?
+      have hkShape := forall2_getElem hinv.shape k hk1 hk2
+      have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
+      have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := hkShape.1 ▸ hdl2
+      refine LangSim.bindExcept
+        (langSim_typedLoad env1 env2 hrt hlay' hk1 hk2 hp1 hp2 hl1 hl2 hkShape.1 hdl2
+          (align_one_isAligned _) (align_one_isAligned _)) ?_
+      rintro _ _ val0 _ ⟨hm1a, hm2a, rfl⟩
+      cases hm1a; cases hm2a
+      refine LangSim.bindExcept
+        (langSim_retagVal_scalar env1 env2 _ _ callerFr1 callerFr2 fr1 fr2 hrt val0 fnEntry) ?_
+      rintro _ _ ⟨_, _⟩ ⟨_, _⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      dsimp only
+      refine LangSim.bindExcept
+        (langSim_typedStore env1 env2 hrt hlay? hk1 hk2 hp1 hp2 hl1 hl2 hdl1 hdl2
+          (align_one_isAligned _) (align_one_isAligned _)) ?_
+      rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
+      exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+        ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2,
+          memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
+          resAddrInv_set hres hk1 hk2 _ _ rfl rfl⟩⟩)
+  | @placeMentionLocal nm _ _ =>
+      unfold Thread.evalStatementLang
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
+      rintro _ _ ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ ⟨rfl, rfl, rfl, rfl, _⟩
+      exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+        ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv, hres⟩⟩)
+  | @deinitLocal nm _ _ =>
+      unfold Thread.evalStatementLang
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
+      rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
+        ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
+         sz, al, _, _, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
+      cases hm1; cases hm2
+      dsimp only; rw [halPl1, halPl2]
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      dsimp only [Memory.T, Memory.targetInst]
+      have hrt := hpure.2.2.2.2.2 nm ty hty
+      obtain ⟨hlay', _⟩ := layout_of_scalarRoundTrip hrt hlay?
+      rw [liftPanic_lang_bind_ret _ hlay', liftPanic_lang_bind_ret _ hlay',
+        liftPanic_lang_bind_ret _ (expectSize_sized sz al _),
+        liftPanic_lang_bind_ret _ (expectSize_sized sz al _)]
+      unfold deinitLang
+      have hkShape := forall2_getElem hinv.shape k hk1 hk2
+      have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
+      have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := hkShape.1 ▸ hdl2
+      let bs : List (AbstractByte BasicProv) := List.replicate sz.bytesNat .Uninit
+      have hbs : bs.length = sz.raw := List.length_replicate
+      exact .store hk1 hk2 hp1 hp2 hbs hl1 hl2 hdl1 hdl2
+        (align_one_isAligned _) (align_one_isAligned _)
+        (.ret (show OkRel _ _ _ (.ok _) (.ok _) from
+          ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2,
+            memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
+            resAddrInv_set hres hk1 hk2 _ _ rfl rfl⟩⟩))
+  | @assignLocal nm _ _ _ _ hrhs _ =>
+      unfold Thread.evalStatementLang
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv nm) ?_
+      rintro m1' m2' ⟨⟨pl1, ty⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
+        ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
+         sz, _, _, _, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
+      cases hm1; cases hm2
+      dsimp only
+      refine LangSim.bindExcept (langSim_evalValue_typed hpure env1 env2 hfn1 hfn2 hinv hrhs) ?_
+      rintro m1a m2a ⟨⟨_, _⟩, _⟩ ⟨_, _⟩ ⟨hm1a, hm2a, rfl, rfl, rfl⟩
+      cases hm1a; cases hm2a
+      dsimp only; unfold GlobalEnv.placeStoreLang
+      rw [halPl1, halPl2]; dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+      have hrt := hpure.2.2.2.2.2 nm ty hty
+      have hkShape := forall2_getElem hinv.shape k hk1 hk2
+      have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
+      have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := hkShape.1 ▸ hdl2
+      refine LangSim.bindExcept
+        (langSim_typedStore env1 env2 hrt hlay? hk1 hk2 hp1 hp2 hl1 hl2 hdl1 hdl2
+          (align_one_isAligned _) (align_one_isAligned _)) ?_
+      rintro _ _ _ _ ⟨bs, hbs, rfl, rfl⟩
+      exact .ret (show OkRel _ _ _ (.ok _) (.ok _) from
+        ⟨⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2,
+          memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
+          resAddrInv_set hres hk1 hk2 _ _ rfl rfl⟩⟩)
 
 private theorem langSim_evalTerminator_assume
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
@@ -1216,7 +1000,7 @@ private theorem langSim_evalTerminator_assume
     (hinv : MemFrameInv pf mm1 mm2 fr1.locals fr2.locals)
     (hres : ResAddrInv addr3_1 addr3_2 mm1 mm2)
     {cond : ValueExpr} {retLoc : LocalName} {nextBb : BbName}
-    (hcondTy : inferCoreExprTy pf.fn 32 cond = some .Bool) :
+    (hcondTy : CoreExprTyped pf.fn 32 cond .Bool) :
     LangSim (OkRel (StepPostRel pf addr3_1 addr3_2 callerFr1 callerFr2)) mm1 mm2
       ((⟨[callerFr1, fr1], .Enabled, []⟩ : Thread (BasicMem X86_64)).evalTerminatorLang
         env1 (.Intrinsic .Assume [cond] (.Local retLoc) (some nextBb))).run
@@ -1226,20 +1010,18 @@ private theorem langSim_evalTerminator_assume
   refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv retLoc) ?_
   rintro m1' m2' ⟨⟨pl1, retTy⟩, _⟩ ⟨⟨pl2, _⟩, _⟩
     ⟨hm1, hm2, rfl, rfl, rfl, halPl1, halPl2,
-     sz, al, idx, s, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
-  subst m1' m2'
-  dsimp only [SpecList.mapStateM]
-  simp only [pure_bind, bind_assoc]
-  refine LangSim.bindExcept (langSim_evalValue hpure env1 env2 32 hfn1 hfn2 hinv hcondTy) ?_
-  rintro m1'' m2'' ⟨vt, _⟩ ⟨_, _⟩ ⟨hm1', hm2', rfl, rfl, rfl⟩
-  subst m1'' m2''
+     sz, _, _, _, k, hk1, hk2, _, hty, hlay?, _, hp1, hp2, _, hl2, _, _, hdl2⟩
+  cases hm1; cases hm2
+  dsimp only [SpecList.mapStateM]; simp only [pure_bind, bind_assoc]
+  refine LangSim.bindExcept (langSim_evalValue_typed hpure env1 env2 hfn1 hfn2 hinv hcondTy) ?_
+  rintro m1a m2a ⟨⟨cval, cty⟩, _⟩ ⟨_, _⟩ ⟨hm1a, hm2a, rfl, rfl, rfl⟩
+  cases hm1a; cases hm2a
   dsimp only
-  rcases vt with ⟨cval, cty⟩
   let thA1 : Thread (BasicMem X86_64) := ⟨[callerFr1, fr1], .Enabled, []⟩
   let thA2 : Thread (BasicMem X86_64) := ⟨[callerFr2, fr2], .Enabled, []⟩
   have hAssNoMem :
-      LangSim (OkRel fun m1' m2' (v1, t1') (v2, t2') =>
-        m1' = mm1 ∧ m2' = mm2 ∧ v1 = v2 ∧ t1' = thA1 ∧ t2' = thA2) mm1 mm2
+      LangSim (OkRel fun m1b m2b (v1, t1') (v2, t2') =>
+        m1b = mm1 ∧ m2b = mm2 ∧ v1 = v2 ∧ t1' = thA1 ∧ t2' = thA2) mm1 mm2
         (thA1.evalIntrinsicLang env1 .Assume [(cval, cty)] retTy).run
         (thA2.evalIntrinsicLang env2 .Assume [(cval, cty)] retTy).run := by
     unfold Thread.evalIntrinsicLang GlobalEnv.evalSharedIntrinsicLang
@@ -1257,16 +1039,14 @@ private theorem langSim_evalTerminator_assume
           · exact .ret ⟨rfl, rfl, rfl, rfl, rfl⟩
     | _ => exact .ret rfl
   refine LangSim.bindExcept hAssNoMem ?_
-  rintro m1''' m2''' ⟨vAss, _⟩ ⟨_, _⟩ ⟨hm1'', hm2'', rfl, rfl, rfl⟩
-  subst m1''' m2'''
-  dsimp only
-  unfold GlobalEnv.placeStoreLang
-  rw [halPl1, halPl2]
-  dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+  rintro _ _ ⟨_, _⟩ ⟨_, _⟩ ⟨hm1b, hm2b, rfl, rfl, rfl⟩
+  cases hm1b; cases hm2b
+  dsimp only; unfold GlobalEnv.placeStoreLang
+  rw [halPl1, halPl2]; dsimp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
   have hrt := hpure.2.2.2.2.2 retLoc retTy hty
   have hkShape := forall2_getElem hinv.shape k hk1 hk2
   have hl1 : (mm1.allocations[k]'hk1).live = true := hkShape.2.2.2.1.trans hl2
-  have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := by rw [hkShape.1]; exact hdl2
+  have hdl1 : (mm1.allocations[k]'hk1).data.length = sz.raw := hkShape.1 ▸ hdl2
   refine LangSim.bindExcept
     (langSim_typedStore env1 env2 hrt hlay? hk1 hk2 hp1 hp2 hl1 hl2 hdl1 hdl2
       (align_one_isAligned _) (align_one_isAligned _)) ?_
@@ -1275,9 +1055,7 @@ private theorem langSim_evalTerminator_assume
     Or.inl ⟨⟨fr1.jumpToBlock nextBb, fr2.jumpToBlock nextBb,
       rfl, rfl, hfn1, hfn2, rfl, rfl, hpop1, hpop2,
       memFrameInv_store hinv hk1 hk2 (hbs.trans hdl2.symm),
-      resAddrInv_set hres hk1 hk2
-        { (mm1.allocations[k]'hk1) with data := bs }
-        { (mm2.allocations[k]'hk2) with data := bs } rfl rfl⟩⟩)
+      resAddrInv_set hres hk1 hk2 _ _ rfl rfl⟩⟩)
 
 private theorem langSim_evalTerminator_return
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
@@ -1399,67 +1177,34 @@ private theorem langSim_evalTerminator
     LangSim (OkRel (StepPostRel pf addr3_1 addr3_2 callerFr1 callerFr2)) mm1 mm2
       (th1.evalTerminatorLang env1 term).run
       (th2.evalTerminatorLang env2 term).run := by
-  rcases hpair with ⟨fr1, fr2, rfl, rfl, hfn1, hfn2, hblk, hstmt, hpop1, hpop2, hinv, hres⟩
-  cases term with
-  | Call _ _ _ _ _ _ | StartUnwind _ _ | StopUnwind _ | ResumeUnwind =>
-      exact nomatch htwf
-  | Goto target =>
+  rcases hpair with ⟨fr1, fr2, rfl, rfl, hfn1, hfn2, _, _, hpop1, hpop2, hinv, hres⟩
+  cases CoreTermTyped.of_wf htwf with
+  | @goto target _ =>
       unfold Thread.evalTerminatorLang
       exact .ret (Or.inl ⟨⟨fr1.jumpToBlock target, fr2.jumpToBlock target,
         rfl, rfl, hfn1, hfn2, rfl, rfl, hpop1, hpop2, hinv, hres⟩⟩)
-  | Unreachable =>
+  | unreachable =>
+      unfold Thread.evalTerminatorLang; exact .ret rfl
+  | return_ =>
+      exact langSim_evalTerminator_return hpure hretU64 env1 env2 hfn1 hfn2 hpop1 hpop2 hinv hres
+  | @abort retLoc _ _ _ =>
       unfold Thread.evalTerminatorLang
+      refine LangSim.bindExcept (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv retLoc) ?_
+      rintro _ _ ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ ⟨rfl, rfl, rfl, rfl, _⟩
       exact .ret rfl
-  | Switch val cases fallback =>
-      dsimp only [CoreTermWf] at htwf
-      cases hval : inferCoreExprTy pf.fn 32 val <;> rw [hval] at htwf
-      · exact nomatch htwf
-      · unfold Thread.evalTerminatorLang
-        refine LangSim.bindExcept (langSim_evalValue hpure env1 env2 32 hfn1 hfn2 hinv hval) ?_
-        rintro _ _ ⟨⟨v, _⟩, _⟩ ⟨_, _⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
-        cases v with
-        | Int i =>
-            dsimp only
-            let nxt := (cases.get i).getD fallback
-            exact .ret (Or.inl ⟨⟨fr1.jumpToBlock nxt, fr2.jumpToBlock nxt,
-              rfl, rfl, hfn1, hfn2, rfl, rfl, hpop1, hpop2, hinv, hres⟩⟩)
-        | _ => dsimp only; exact .panic
-  | Intrinsic op args retExpr nb =>
-      cases op with
-      | Abort =>
-          cases args with
-          | nil =>
-              cases retExpr with
-              | Local retLoc =>
-                  unfold Thread.evalTerminatorLang
-                  refine LangSim.bindExcept
-                    (langSim_evalPlace_local env1 env2 hfn1 hfn2 hinv retLoc) ?_
-                  rintro _ _ ⟨⟨_, _⟩, _⟩ ⟨⟨_, _⟩, _⟩ ⟨rfl, rfl, rfl, rfl, _⟩
-                  exact .ret rfl
-              | _ => exact nomatch htwf
-          | cons _ _ => exact nomatch htwf
-      | Assume =>
-          cases args with
-          | nil => exact nomatch htwf
-          | cons cond rest =>
-              cases rest with
-              | cons _ _ => exact nomatch htwf
-              | nil =>
-                  cases retExpr with
-                  | Local retLoc =>
-                      cases nb with
-                      | none => exact nomatch htwf
-                      | some nextBb =>
-                          dsimp only [CoreTermWf] at htwf
-                          rw [Bool.and_eq_true] at htwf
-                          exact langSim_evalTerminator_assume hpure env1 env2
-                            hfn1 hfn2 hpop1 hpop2 hinv hres
-                            (opt_ty_beq_some_bool htwf.2)
-                  | _ => exact nomatch htwf
-      | _ => exact nomatch htwf
-  | Return =>
-      exact langSim_evalTerminator_return hpure hretU64 env1 env2
-        hfn1 hfn2 hpop1 hpop2 hinv hres
+  | @assume _ _ _ _ _ hcond =>
+      exact langSim_evalTerminator_assume hpure env1 env2 hfn1 hfn2 hpop1 hpop2 hinv hres hcond
+  | @switchInt _ cases fallback _ hval _ _ =>
+      unfold Thread.evalTerminatorLang
+      refine LangSim.bindExcept (langSim_evalValue_typed hpure env1 env2 hfn1 hfn2 hinv hval) ?_
+      rintro _ _ ⟨⟨v, _⟩, _⟩ ⟨_, _⟩ ⟨rfl, rfl, rfl, rfl, rfl⟩
+      cases v with
+      | Int i =>
+          dsimp only
+          let nxt := (cases.get i).getD fallback
+          exact .ret (Or.inl ⟨⟨fr1.jumpToBlock nxt, fr2.jumpToBlock nxt,
+            rfl, rfl, hfn1, hfn2, rfl, rfl, hpop1, hpop2, hinv, hres⟩⟩)
+      | _ => dsimp only; exact .panic
 
 theorem langSim_stepLang
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)

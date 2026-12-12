@@ -71,7 +71,7 @@ inductive STy where
   | bool
   | int (it : IntType) (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
   | ptr
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Shorthand `STy` for 8-bit unsigned integer (`u8`). -/
 abbrev STy.u8 : STy := .int u8IntTy validSize1
@@ -107,9 +107,8 @@ def ofTy : Ty → Option STy
 end STy
 
 /-- Flat `LeanQbe.T.Ty` signature for a list of `STy`s. -/
-@[reducible] def flatTysList : List STy → List QTy
-  | [] => []
-  | a :: as => a.flatTys ++ flatTysList as
+abbrev flatTysList : List STy → List QTy :=
+  PhoasKit.flatTysOf STy.flatTys
 
 /-! ## 2. PHOAS Scalar Values (`SVal`) & Local Environments (`SEnv`) -/
 
@@ -144,41 +143,32 @@ def ofTup {V : QTy → Type} : {s : STy} → Tup V s.flatTys → SVal V s
 
 end SVal
 
-export PhoasKit (tupAppend tupSplit repSig lookupRepLabel letOp1 letOp2)
+export PhoasKit (tupAppend tupSplit repSig lookupRepLabel jumpRepLabel mapRepBlocks letOp1 letOp2)
 
 /-- Local variable register environment indexed by `List STy`. -/
-abbrev SEnv (V : QTy → Type) : List STy → Type
-  | [] => PUnit
-  | s :: rest => SVal V s × SEnv V rest
+abbrev SEnv (V : QTy → Type) (locals : List STy) : Type :=
+  PhoasKit.PEnv SVal V locals
 
 namespace SEnv
 
-def default {V : QTy → Type} : (locals : List STy) → SEnv V locals
-  | [] => ()
-  | s :: rest => (SVal.default s, default rest)
+abbrev default {V : QTy → Type} (locals : List STy) : SEnv V locals :=
+  PhoasKit.PEnv.default SVal.default locals
 
-def toTup {V : QTy → Type} : {locals : List STy} → SEnv V locals → Tup (Arg V) (flatTysList locals)
-  | [], () => ()
-  | _ :: _, (sv, env) => tupAppend sv.toTup (toTup env)
+abbrev toTup {V : QTy → Type} {locals : List STy}
+    (e : SEnv V locals) : Tup (Arg V) (flatTysList locals) :=
+  PhoasKit.PEnv.toTup STy.flatTys (@SVal.toTup V) e
 
-def ofTup {V : QTy → Type} : (locals : List STy) → Tup V (flatTysList locals) → SEnv V locals
-  | [], () => ()
-  | s :: rest, xs =>
-      let (hd, tl) := tupSplit s.flatTys xs
-      (SVal.ofTup hd, ofTup rest tl)
+abbrev ofTup {V : QTy → Type} (locals : List STy)
+    (xs : Tup V (flatTysList locals)) : SEnv V locals :=
+  PhoasKit.PEnv.ofTup STy.flatTys (fun _ t => SVal.ofTup t) locals xs
 
-def get {V : QTy → Type} : {locals : List STy} → SEnv V locals → (i : Nat) →
-    Option ((s : STy) × SVal V s)
-  | [], _, _ => none
-  | s :: _, (sv, _), 0 => some ⟨s, sv⟩
-  | _ :: _, (_, env), i + 1 => get env i
+abbrev get {V : QTy → Type} {locals : List STy} (e : SEnv V locals) (i : Nat) :
+    Option ((s : STy) × SVal V s) :=
+  PhoasKit.PEnv.get e i
 
-def set {V : QTy → Type} : {locals : List STy} → SEnv V locals → (i : Nat) →
-    {s : STy} → SVal V s → SEnv V locals
-  | [], (), _, _, _ => ()
-  | s' :: _, (sv, env), 0, s, v =>
-      if h : s = s' then (h ▸ v, env) else (sv, env)
-  | _ :: _, (sv, env), i + 1, _, v => (sv, set env i v)
+abbrev set {V : QTy → Type} {locals : List STy} (e : SEnv V locals) (i : Nat)
+    {s : STy} (v : SVal V s) : SEnv V locals :=
+  PhoasKit.PEnv.set e i v
 
 end SEnv
 
@@ -189,7 +179,6 @@ structure FnSig where
   sym : Sym
   argTys : List STy
   retTy : STy
-  deriving DecidableEq, Repr
 
 /-- Lookup table of compiled function signatures in a program. -/
 abbrev FnSigEnv := List (FnName × FnSig)
@@ -574,19 +563,13 @@ def compileSwitchCases {V : QTy → Type} {L : List QTy → Type} {rs : List QTy
     (fallback : BbName) : List (Int × BbName) → LeanQbe.T.Expr V L rs
   | [] =>
       match findBbIdx pf.bbEntries fallback with
-      | some idx =>
-          match lookupRepLabel labels idx with
-          | some lbl => .jump lbl env.toTup
-          | none => .hlt
+      | some idx => jumpRepLabel labels idx env.toTup
       | none => .hlt
   | (key, target) :: rest =>
       letOp2 (.cmp .eq (.bits (it.size.raw * 8))) dv (.imm (intToBitVec it key)) fun eq =>
         let hitExpr : LeanQbe.T.Expr V L rs :=
           match findBbIdx pf.bbEntries target with
-          | some idx =>
-              match lookupRepLabel labels idx with
-              | some lbl => .jump lbl env.toTup
-              | none => .hlt
+          | some idx => jumpRepLabel labels idx env.toTup
           | none => .hlt
         .jnz (.var eq) hitExpr (compileSwitchCases pf labels env dv fallback rest)
 
@@ -620,10 +603,7 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
   match t with
   | .Goto target =>
       match findBbIdx pf.bbEntries target with
-      | some idx =>
-          match lookupRepLabel labels idx with
-          | some lbl => .jump lbl env.toTup
-          | none => .hlt
+      | some idx => jumpRepLabel labels idx env.toTup
       | none => .hlt
   | .Switch val cases fallback =>
       compileValue pf env val fun s sv =>
@@ -641,10 +621,7 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
             match s, sv with
             | .bool, .bool bv =>
                 match findBbIdx pf.bbEntries nb with
-                | some idx =>
-                    match lookupRepLabel labels idx with
-                    | some lbl => .jnz bv (.jump lbl env.toTup) .hlt
-                    | none => .hlt
+                | some idx => .jnz bv (jumpRepLabel labels idx env.toTup) .hlt
                 | none => .hlt
             | _, _ => .hlt
       | _ => .hlt
@@ -674,17 +651,15 @@ def compileTerm {V : QTy → Type} {L : List QTy → Type}
 /-- Build the `Blocks` tuple for all basic blocks in `pf.bbEntries`. -/
 def compileBlocks {V : QTy → Type} {L : List QTy → Type}
     (sigs : FnSigEnv) (pf : ParsedFn)
-    (labels : Tup L (repSig (flatTysList pf.localSTys) pf.bbEntries.length)) :
-    (bbs : List (BbName × BasicBlock)) →
-    LeanQbe.T.Blocks V L pf.retSTy.flatTys (repSig (flatTysList pf.localSTys) bbs.length)
-  | [] => .nil
-  | (_, bb) :: rest =>
-      .cons
-        (fun xs =>
-          let env := SEnv.ofTup pf.localSTys xs
-          compileStmts pf env bb.statements fun env' =>
-            compileTerm sigs pf labels env' bb.terminator)
-        (compileBlocks sigs pf labels rest)
+    (labels : Tup L (repSig (flatTysList pf.localSTys) pf.bbEntries.length))
+    (bbs : List (BbName × BasicBlock)) :
+    LeanQbe.T.Blocks V L pf.retSTy.flatTys (repSig (flatTysList pf.localSTys) bbs.length) :=
+  mapRepBlocks
+    (fun (_, bb) xs =>
+      let env := SEnv.ofTup pf.localSTys xs
+      compileStmts pf env bb.statements fun env' =>
+        compileTerm sigs pf labels env' bb.terminator)
+    bbs
 
 /-- Initialize local register environment with incoming function argument values. -/
 def initArgEnv {V : QTy → Type} {locals : List STy}
@@ -703,10 +678,7 @@ def compileParsedBody (sigs : FnSigEnv) (pf : ParsedFn) :
     let env0 : SEnv _ pf.localSTys := initArgEnv (SEnv.default pf.localSTys) pf.argIdxs args
     .group
       (fun labels => compileBlocks sigs pf labels pf.bbEntries)
-      (fun labels =>
-        match lookupRepLabel labels pf.startBbIdx with
-        | some lbl => .jump lbl env0.toTup
-        | none => .hlt)
+      (fun labels => jumpRepLabel labels pf.startBbIdx env0.toTup)
 
 /-- Compile a `ParsedFn` into a `LeanQbe.T.Fn`. -/
 def compileParsedFn (sigs : FnSigEnv) (pf : ParsedFn) : LeanQbe.T.Fn :=

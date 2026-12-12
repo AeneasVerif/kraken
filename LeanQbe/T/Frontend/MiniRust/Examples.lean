@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.MiniRust.CompileSound
-public import LeanQbe.T.Native.Portable
+public import LeanQbe.T.Frontend.MiniRustNativeCommon
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.WPLemmas
@@ -33,7 +33,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Frontend.MiniRust
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Native
+open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Frontend.MiniRustNativeCommon
 
 public section
 
@@ -177,73 +177,6 @@ private theorem loadMrVal_int {tgt : TargetSpec} {m : MrMem} {it : IntType}
   change (decodeInt it.size bs).map (MrVal.int it) = _
   rw [hdec]
   rfl
-
-private theorem evalValue_constInt (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (it : IntType) (v : BitVec it.bits) :
-    evalValue tgt env mem (.constInt it v) = some (.int it v) := by rw [evalValue]
-
-private theorem evalValue_load (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (p : PlaceExpr) :
-    evalValue tgt env mem (.load p) = evalPlaceLoad tgt env mem p := by rw [evalValue]
-
-private theorem evalValue_binOp (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (op : BinOp) (e1 e2 : ValueExpr) :
-    evalValue tgt env mem (.binOp op e1 e2) =
-      (evalValue tgt env mem e1).bind fun v1 =>
-        (evalValue tgt env mem e2).bind fun v2 => evalBinOp op v1 v2 := by rw [evalValue]
-
-private theorem evalValue_cast (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (op : CastOp) (e : ValueExpr) :
-    evalValue tgt env mem (.cast op e) = (evalValue tgt env mem e).bind (evalCast op) := by
-  rw [evalValue]
-
-private theorem evalValue_addrOf (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (p : PlaceExpr) :
-    evalValue tgt env mem (.addrOf p) = (evalPlaceAddr tgt env mem p).map MrVal.ptr := by
-  rw [evalValue]
-
-private theorem evalValue_readDiscriminant (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (p : PlaceExpr) (tagTy : IntType) :
-    evalValue tgt env mem (.readDiscriminant p tagTy) =
-      (evalPlaceAddr tgt env mem p).bind fun a => loadMrVal tgt mem (.int tagTy) a := by
-  rw [evalValue]
-
-private theorem evalPlaceLoad_local (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (id : LocalId) :
-    evalPlaceLoad tgt env mem (.local id) =
-      match getLocal env id with
-      | some (.val v) => some v
-      | some (.inMem addr ty) => loadMrVal tgt mem ty addr
-      | _ => none := by
-  rw [evalPlaceLoad]; rfl
-
-private theorem evalPlaceLoad_deref (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (ptrExpr : ValueExpr) (ty : MrType) :
-    evalPlaceLoad tgt env mem (.deref ptrExpr ty) =
-      match evalValue tgt env mem ptrExpr with
-      | some (.ptr a) => loadMrVal tgt mem ty a
-      | _ => none := by
-  rw [evalPlaceLoad]; rfl
-
-private theorem evalPlaceLoad_downcast (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
-    evalPlaceLoad tgt env mem (.downcast base tagTy variant payloadTy) =
-      (evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy)).bind fun a =>
-        loadMrVal tgt mem payloadTy a := by
-  rw [evalPlaceLoad]
-
-private theorem evalPlaceAddr_local (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (id : LocalId) :
-    evalPlaceAddr tgt env mem (.local id) =
-      match getLocal env id with | some (.inMem a _) => some a | _ => none := by
-  rw [evalPlaceAddr]; rfl
-
-private theorem evalPlaceAddr_downcast (tgt : TargetSpec) (env : MrLocalEnv) (mem : MrMem)
-    (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType) :
-    evalPlaceAddr tgt env mem (.downcast base tagTy variant payloadTy) =
-      (evalPlaceAddr tgt env mem base).map fun a =>
-        a + BitVec.ofNat 64 (enumPayloadOffset tgt tagTy payloadTy) := by
-  rw [evalPlaceAddr]
 
 private theorem step_storageLive_mem {calleeEnv : MrFnEnv} {f : MrFunc}
     {Q : MrVal → MrMem → Prop} {A : MrMem → Prop}
@@ -506,24 +439,17 @@ private theorem mrCheckedAdd_mrWp (a b : BitVec 64) (mm : MrMem) :
   unfold MrWp
   change MrSafeExec TargetSpec.x64 MrFnEnv.empty mrCheckedAdd _ _
     ⟨0, 0, [.uninit, .val (.int .u64 a), .val (.int .u64 b), .uninit], mm⟩
-  refine step_assign_reg (v := .int .u64 (a + b)) rfl rfl ?_ rfl (Or.inl rfl) rfl rfl ?_
-  · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-        evalValue_load, evalPlaceLoad_local]
-    rfl
-  · refine step_assign_reg (v := .int .u8 (if (a + b).ult a then 1#8 else 0#8))
-      rfl rfl ?_ rfl (Or.inl rfl) rfl rfl ?_
-    · rw [evalValue_cast, evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-          evalValue_load, evalPlaceLoad_local]
-      rfl
-    · refine step_term_switchInt (v := if (a + b).ult a then 1#8 else 0#8)
-        rfl rfl rfl rfl ?_ rfl ?_
-      · rw [evalValue_load, evalPlaceLoad_local]; rfl
-      · cases hov : (a + b).ult a with
-        | false =>
-            exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
-              ⟨rfl, Bool.false_ne_true, rfl⟩
-        | true =>
-            exact step_term_abort rfl rfl rfl rfl ⟨rfl, rfl⟩
+  refine step_assign_reg (v := .int .u64 (a + b)) rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_reg (v := .int .u8 (if (a + b).ult a then 1#8 else 0#8))
+    rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
+  refine step_term_switchInt (v := if (a + b).ult a then 1#8 else 0#8)
+    rfl rfl rfl rfl rfl rfl ?_
+  cases hov : (a + b).ult a with
+  | false =>
+      exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
+        ⟨rfl, Bool.false_ne_true, rfl⟩
+  | true =>
+      exact step_term_abort rfl rfl rfl rfl ⟨rfl, rfl⟩
 
 /-- End-to-end verified lowering of `mrCheckedAdd` preserving `MemRel mm km'` (`<= std3`). -/
 theorem mrCheckedAdd_compiled_wp (Γ : Env) (a b : BitVec 64) (mm : MrMem) (km : Mem 64)
@@ -612,10 +538,9 @@ private theorem mrSumArray_loop_mrWp (mm : MrMem) (words : List (BitVec 64)) :
   induction words with
   | nil =>
       intro ptr acc elemSlot _ _ _
-      refine step_term_switchInt (v := 0#64) rfl rfl rfl rfl ?_ rfl ?_
-      · rw [evalValue_load, evalPlaceLoad_local]; rfl
-      · exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
-          ⟨rfl, by dsimp only [sumU64]; rw [BitVec.add_zero]⟩
+      refine step_term_switchInt (v := 0#64) rfl rfl rfl rfl rfl rfl ?_
+      exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl
+        ⟨rfl, by dsimp only [sumU64]; rw [BitVec.add_zero]⟩
   | cons w ws ih =>
       intro ptr acc elemSlot hElem hlen ⟨hw, hws⟩
       have hlenSucc : ws.length + 1 < 2 ^ 64 := by
@@ -626,41 +551,26 @@ private theorem mrSumArray_loop_mrWp (mm : MrMem) (words : List (BitVec 64)) :
         simp only [BitVec.toNat_ofNat] at htn
         rw [Nat.mod_eq_of_lt hlenSucc] at htn
         omega
-      refine step_term_switchInt (v := BitVec.ofNat 64 (ws.length + 1)) rfl rfl rfl rfl ?_ rfl ?_
-      · rw [evalValue_load, evalPlaceLoad_local]; rfl
-      · dsimp only [lookupSwitchTarget]
-        rw [ite_eq_right hne]
-        -- Step 1: `_3 = *_1`
-        refine step_assign_reg (v := .int .u64 w) rfl rfl ?_ rfl hElem rfl rfl ?_
-        · rw [evalValue_load, evalPlaceLoad_deref, evalValue_load, evalPlaceLoad_local]
-          exact hw
-        · -- Step 2: `_0 = _0 + _3`
-          refine step_assign_reg (v := .int .u64 (acc + w))
-            rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
-          · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-                evalValue_load, evalPlaceLoad_local]
-            rfl
-          · -- Step 3: `_1 = ptrAdd(_1, 8)`
-            refine step_assign_reg (v := .ptr (ptr + 8#64))
-              rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
-            · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
-              rfl
-            · -- Step 4: `_2 = _2 - 1`
-              refine step_assign_reg (v := .int .u64 (BitVec.ofNat 64 (ws.length + 1) - 1#64))
-                rfl rfl ?_ rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
-              · rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local, evalValue_constInt]
-                rfl
-              · -- Step 5: `goto bb1`
-                refine step_term_goto rfl rfl rfl rfl ?_
-                dsimp only [setLocal, List.set]
-                have hsub : BitVec.ofNat 64 (ws.length + 1) - 1#64 = BitVec.ofNat 64 ws.length := by
-                  rw [BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
-                rw [hsub]
-                have hih := ih (ptr + 8#64) (acc + w) (.val (.int .u64 w))
-                  (Or.inr ⟨_, rfl⟩) (by omega) hws
-                have hsum : acc + w + sumU64 ws = acc + sumU64 (w :: ws) := by
-                  dsimp only [sumU64]; rw [BitVec.add_assoc]
-                rwa [hsum] at hih
+      refine step_term_switchInt (v := BitVec.ofNat 64 (ws.length + 1)) rfl rfl rfl rfl rfl rfl ?_
+      dsimp only [lookupSwitchTarget]
+      rw [ite_eq_right hne]
+      refine step_assign_reg (v := .int .u64 w) rfl rfl hw rfl hElem rfl rfl ?_
+      refine step_assign_reg (v := .int .u64 (acc + w))
+        rfl rfl rfl rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+      refine step_assign_reg (v := .ptr (ptr + 8#64))
+        rfl rfl rfl rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+      refine step_assign_reg (v := .int .u64 (BitVec.ofNat 64 (ws.length + 1) - 1#64))
+        rfl rfl rfl rfl (Or.inr ⟨_, rfl⟩) rfl rfl ?_
+      refine step_term_goto rfl rfl rfl rfl ?_
+      dsimp only [setLocal, List.set]
+      have hsub : BitVec.ofNat 64 (ws.length + 1) - 1#64 = BitVec.ofNat 64 ws.length := by
+        rw [BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
+      rw [hsub]
+      have hih := ih (ptr + 8#64) (acc + w) (.val (.int .u64 w))
+        (Or.inr ⟨_, rfl⟩) (by omega) hws
+      have hsum : acc + w + sumU64 ws = acc + sumU64 (w :: ws) := by
+        dsimp only [sumU64]; rw [BitVec.add_assoc]
+      rwa [hsum] at hih
 
 /-- Source-level MiniRust proof: `mrSumArray(ptr, words.length)` safely sums `words` without UB
 or abort. -/
@@ -675,7 +585,7 @@ private theorem mrSumArray_mrWp (mm : MrMem) (ptr : BitVec 64) (words : List (Bi
     ⟨0, 0, [.uninit, .val (.ptr ptr),
       .val (.int .u64 (BitVec.ofNat 64 words.length)), .uninit], mm⟩
   refine step_assign_reg (v := .int .u64 0#64)
-    rfl rfl (evalValue_constInt ..) rfl (Or.inl rfl) rfl rfl ?_
+    rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
   refine step_term_goto rfl rfl rfl rfl ?_
   have hloop := mrSumArray_loop_mrWp mm words ptr 0#64 .uninit (Or.inl rfl) hlen harr
   rw [BitVec.zero_add] at hloop
@@ -828,40 +738,16 @@ private theorem mrMutRefSwap_mrWp (a b frameBase : BitVec 64) (bs : List MrByte)
       exact writeSlice_read_self (bs := bs2) (off := 0) (newBs := encodeInt .b64 b) (by omega)
     exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit4 (by omega) hsl heb)
       (decodeInt_encodeInt .b64 b)
-  -- 1. storageLive 3
   refine step_storageLive_mem rfl rfl rfl ?_
-  -- 2. storageLive 4
   refine step_storageLive_mem rfl rfl rfl ?_
-  -- 3. x = a
-  refine step_assign_mem rfl rfl (by rw [evalValue_load, evalPlaceLoad_local]; rfl)
-    rfl rfl hst1 ?_
-  -- 4. y = b
-  refine step_assign_mem rfl rfl (by rw [evalValue_load, evalPlaceLoad_local]; rfl)
-    rfl rfl hst2 ?_
-  -- 5. px = &mut x
-  refine step_assign_reg rfl rfl (by rw [evalValue_addrOf, evalPlaceAddr_local]; rfl)
-    rfl (Or.inl rfl) rfl rfl ?_
-  -- 6. py = &mut y
-  refine step_assign_reg rfl rfl (by rw [evalValue_addrOf, evalPlaceAddr_local]; rfl)
-    rfl (Or.inl rfl) rfl rfl ?_
-  -- 7. tmp = *px
-  refine step_assign_reg rfl rfl
-    (by rw [evalValue_load, evalPlaceLoad_deref, evalValue_load, evalPlaceLoad_local]
-        exact hld2_a)
-    rfl (Or.inl rfl) rfl rfl ?_
-  -- 8. *px = *py
-  refine step_assign_deref rfl rfl
-    (by rw [evalValue_load, evalPlaceLoad_deref, evalValue_load, evalPlaceLoad_local]
-        exact hld2_b)
-    (by rw [evalValue_load, evalPlaceLoad_local]; rfl) hst3 ?_
-  -- 9. *py = tmp
-  refine step_assign_deref rfl rfl
-    (by rw [evalValue_load, evalPlaceLoad_local]; rfl)
-    (by rw [evalValue_load, evalPlaceLoad_local]; rfl) hst4 ?_
-  -- 10. _0 = x
-  refine step_assign_reg rfl rfl
-    (by rw [evalValue_load, evalPlaceLoad_local]; exact hld4_b)
-    rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_mem rfl rfl rfl rfl rfl hst1 ?_
+  refine step_assign_mem rfl rfl rfl rfl rfl hst2 ?_
+  refine step_assign_reg rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_reg rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_reg rfl rfl hld2_a rfl (Or.inl rfl) rfl rfl ?_
+  refine step_assign_deref rfl rfl hld2_b rfl hst3 ?_
+  refine step_assign_deref rfl rfl rfl rfl hst4 ?_
+  refine step_assign_reg rfl rfl hld4_b rfl (Or.inl rfl) rfl rfl ?_
   -- 11. storageDead 4
   refine step_storageDead rfl rfl (by change 4 < 8; decide) ?_
   -- 12. storageDead 3
@@ -979,9 +865,7 @@ private theorem mrOptionAdd_mrWp (hasVal x y frameBase : BitVec 64) (bs : List M
   refine step_storageLive_mem rfl rfl rfl ?_
   by_cases hhv : hasVal = 0#64
   · subst hhv
-    -- bb0: switchInt(0) => bb1
-    refine step_term_switchInt rfl rfl rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_local]; rfl) rfl ?_
+    refine step_term_switchInt rfl rfl rfl rfl rfl rfl ?_
     have ht0 : (encodeInt .b8 0#8).length = 1 := encodeInt_length .b8 0#8
     let bs1 := MrMem.writeSlice bs 0 (encodeInt .b8 0#8)
     have hlen1 : bs1.length = 16 :=
@@ -997,30 +881,19 @@ private theorem mrOptionAdd_mrWp (hasVal x y frameBase : BitVec 64) (bs : List M
         exact writeSlice_read_self (bs := bs) (off := 0) (newBs := encodeInt .b8 0#8) (by omega)
       exact loadMrVal_int (mrMemSingle_loadBytes (n := 1) hfit1 (by omega) hsl ht0)
         (decodeInt_encodeInt .b8 0#8)
-    -- bb1: setDiscriminant 0
-    refine step_setDiscriminant rfl rfl (by rw [evalPlaceAddr_local]; rfl) hstTag ?_
-    -- bb1: goto 3
+    refine step_setDiscriminant rfl rfl rfl hstTag ?_
     refine step_term_goto rfl rfl rfl rfl ?_
-    -- bb3: tag = readDiscriminant
-    refine step_assign_reg rfl rfl
-      (by rw [evalValue_readDiscriminant, evalPlaceAddr_local]; exact hldTag)
-      rfl (Or.inl rfl) rfl rfl ?_
-    -- bb3: switchInt(tag = 0) => bb5
-    refine step_term_switchInt rfl rfl rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_local]; rfl) rfl ?_
-    -- bb5: _0 = 0
-    refine step_assign_reg rfl rfl (evalValue_constInt ..) rfl (Or.inl rfl) rfl rfl ?_
-    -- bb5: storageDead 4
+    refine step_assign_reg rfl rfl hldTag rfl (Or.inl rfl) rfl rfl ?_
+    refine step_term_switchInt rfl rfl rfl rfl rfl rfl ?_
+    refine step_assign_reg rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
     refine step_storageDead rfl rfl (by change 4 < 7; decide) ?_
-    -- bb5: ret
     exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl rfl
   · have hbeq : (hasVal == 0#64) = false := beq_false_of_ne hhv
     have hspec : optionAddSpec hasVal x y = x + y := by
       delta optionAddSpec; rw [hbeq]; rfl
     rw [hspec]
     -- bb0: switchInt(hasVal != 0) => bb2
-    refine step_term_switchInt rfl rfl rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_local]; rfl)
+    refine step_term_switchInt rfl rfl rfl rfl rfl
       (by change (if (hasVal == 0#64) = true then 1 else 2) = 2; rw [hbeq]; rfl) ?_
     have ht1 : (encodeInt .b8 1#8).length = 1 := encodeInt_length .b8 1#8
     have hex : (encodeInt .b64 x).length = 8 := encodeInt_length .b64 x
@@ -1054,33 +927,13 @@ private theorem mrOptionAdd_mrWp (hasVal x y frameBase : BitVec 64) (bs : List M
         exact writeSlice_read_self (bs := bs1) (off := 8) (newBs := encodeInt .b64 x) (by omega)
       exact loadMrVal_int (mrMemSingle_loadBytes (n := 8) hfit2 (by omega) hsl hex)
         (decodeInt_encodeInt .b64 x)
-    -- bb2: setDiscriminant 1
-    refine step_setDiscriminant rfl rfl (by rw [evalPlaceAddr_local]; rfl) hstTag ?_
-    -- bb2: downcast(opt, Some) = x
-    refine step_assign_downcast rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_local]; rfl)
-      (by rw [evalPlaceAddr_downcast, evalPlaceAddr_local]; rfl) hstPay ?_
-    -- bb2: goto 3
+    refine step_setDiscriminant rfl rfl rfl hstTag ?_
+    refine step_assign_downcast rfl rfl rfl rfl hstPay ?_
     refine step_term_goto rfl rfl rfl rfl ?_
-    -- bb3: tag = readDiscriminant
-    refine step_assign_reg rfl rfl
-      (by rw [evalValue_readDiscriminant, evalPlaceAddr_local]; exact hldTag2)
-      rfl (Or.inl rfl) rfl rfl ?_
-    -- bb3: switchInt(tag = 1) => bb4
-    refine step_term_switchInt rfl rfl rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_local]; rfl) rfl ?_
-    -- bb4: v = load (downcast(opt, Some))
-    refine step_assign_reg rfl rfl
-      (by rw [evalValue_load, evalPlaceLoad_downcast, evalPlaceAddr_downcast,
-              evalPlaceAddr_local]
-          exact hldPay)
-      rfl (Or.inl rfl) rfl rfl ?_
-    -- bb4: _0 = v + y
-    refine step_assign_reg rfl rfl
-      (by rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-              evalValue_load, evalPlaceLoad_local]
-          rfl)
-      rfl (Or.inl rfl) rfl rfl ?_
+    refine step_assign_reg rfl rfl hldTag2 rfl (Or.inl rfl) rfl rfl ?_
+    refine step_term_switchInt rfl rfl rfl rfl rfl rfl ?_
+    refine step_assign_reg rfl rfl hldPay rfl (Or.inl rfl) rfl rfl ?_
+    refine step_assign_reg rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
     -- bb4: storageDead 4
     refine step_storageDead rfl rfl (by change 4 < 7; decide) ?_
     -- bb4: ret
@@ -1148,20 +1001,12 @@ private theorem mrCheckedAddTrap_mrWp (a b : BitVec 64) (mm : MrMem)
       ⟨0, 0, [.uninit, .val (.int .u64 a), .val (.int .u64 b), .uninit], mm⟩ := rfl
   rw [hinit]
   have hf : (a + b).ult a = false := Bool.eq_false_iff.mpr hnoOv
+  refine step_assign_reg rfl rfl rfl rfl (Or.inl rfl) rfl rfl ?_
   refine step_assign_reg rfl rfl
-    (by rw [evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-            evalValue_load, evalPlaceLoad_local]
-        rfl)
+    (by change some (MrVal.int .u8 (if (a + b).ult a = true then 1#8 else 0#8)) =
+          some (MrVal.int .u8 0#8); rw [hf]; rfl)
     rfl (Or.inl rfl) rfl rfl ?_
-  refine step_assign_reg rfl rfl
-    (by rw [evalValue_cast, evalValue_binOp, evalValue_load, evalPlaceLoad_local,
-            evalValue_load, evalPlaceLoad_local]
-        change some (MrVal.int .u8 (if (a + b).ult a = true then 1#8 else 0#8)) =
-          some (MrVal.int .u8 0#8)
-        rw [hf]; rfl)
-    rfl (Or.inl rfl) rfl rfl ?_
-  refine step_term_switchInt rfl rfl rfl rfl
-    (by rw [evalValue_load, evalPlaceLoad_local]; rfl) rfl ?_
+  refine step_term_switchInt rfl rfl rfl rfl rfl rfl ?_
   exact step_term_ret_reg rfl rfl rfl rfl rfl rfl rfl ⟨rfl, rfl⟩
 
 private theorem mrCheckedAddTrap_compiled_wp (Γ : Env) (a b : BitVec 64) (mm : MrMem)
@@ -1191,33 +1036,35 @@ theorem miniRustDemoMod_ok : ModuleOk miniRustDemoEnv miniRustDemoMod := by
   refine ⟨LeanQbe.T.listNodup_nodup (by decide), ?_⟩
   intro pre fn post hsp
   have hmem : fn ∈ miniRustDemoMod.fns := hsp ▸ List.mem_append_right _ (List.mem_cons_self ..)
-  simp only [miniRustDemoMod, List.mem_cons, List.not_mem_nil, or_false] at hmem
+  dsimp only [miniRustDemoMod] at hmem
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
   rcases hmem with rfl | rfl | rfl | rfl
   · exact ⟨mrCheckedAddTrap_wf,
       compileParsedFn_callsOk_noAbort mrCheckedAddTrapParsed (fun _ _ _ h => nomatch h)
         (by intro b hb
-            simp only [mrCheckedAddTrapParsed, mrCheckedAddTrap, List.mem_cons,
-              List.not_mem_nil, or_false] at hb
+            dsimp only [mrCheckedAddTrapParsed, mrCheckedAddTrap] at hb
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
             rcases hb with rfl | rfl | rfl <;> intro h <;> cases h),
       fun _ _ _ _ h => False.elim h⟩
   · exact ⟨mrSumArray_wf,
       compileParsedFn_callsOk_noAbort mrSumArrayParsed (fun _ _ _ h => nomatch h)
         (by intro b hb
-            simp only [mrSumArrayParsed, mrSumArray, List.mem_cons,
-              List.not_mem_nil, or_false] at hb
+            dsimp only [mrSumArrayParsed, mrSumArray] at hb
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
             rcases hb with rfl | rfl | rfl | rfl <;> intro h <;> cases h),
       fun _ _ _ _ h => False.elim h⟩
   · exact ⟨mrMutRefSwap_wf,
       compileParsedFn_callsOk_noAbort mrMutRefSwapParsed (fun _ _ _ h => nomatch h)
         (by intro b hb
-            simp only [mrMutRefSwapParsed, mrMutRefSwap, List.mem_singleton] at hb
+            dsimp only [mrMutRefSwapParsed, mrMutRefSwap] at hb
+            simp only [List.mem_singleton] at hb
             subst hb; intro h; cases h),
       fun _ _ _ _ h => False.elim h⟩
   · exact ⟨mrOptionAdd_wf,
       compileParsedFn_callsOk_noAbort mrOptionAddParsed (fun _ _ _ h => nomatch h)
         (by intro b hb
-            simp only [mrOptionAddParsed, mrOptionAdd, List.mem_cons,
-              List.not_mem_nil, or_false] at hb
+            dsimp only [mrOptionAddParsed, mrOptionAdd] at hb
+            simp only [List.mem_cons, List.not_mem_nil, or_false] at hb
             rcases hb with rfl | rfl | rfl | rfl | rfl | rfl <;> intro h <;> cases h),
       fun _ _ _ _ h => False.elim h⟩
 
@@ -1227,11 +1074,8 @@ theorem miniRustDemoMod_ok : ModuleOk miniRustDemoEnv miniRustDemoMod := by
 
 /-! ### 6a. `mr_checked_add` `QbeCallSpec` & `NativeProc` -/
 
-@[expose] def mrCheckedAddAbi (a b : UInt64) : NativeAbi :=
-  NativeAbi.ofArgs #[.imm a, .imm b]
-
-@[expose] def mrCheckedAddDom (a b : UInt64) : NativeDom :=
-  nativeArenaDom (mrCheckedAddAbi a b)
+abbrev mrCheckedAddAbi : UInt64 → UInt64 → NativeAbi := imm2Abi
+abbrev mrCheckedAddDom : UInt64 → UInt64 → NativeDom := imm2Dom
 
 @[expose] def mrCheckedAddPost (a b : UInt64) : NativePost :=
   fun _ obs => obs.rc = a.toBitVec + b.toBitVec
@@ -1239,26 +1083,17 @@ theorem miniRustDemoMod_ok : ModuleOk miniRustDemoEnv miniRustDemoMod := by
 theorem mrCheckedAdd_callSpec (a b : UInt64)
     (hnoOv : ¬ (a.toBitVec + b.toBitVec).ult a.toBitVec = true) :
     QbeCallSpec miniRustDemoUnit "mr_checked_add" (mrCheckedAddAbi a b)
-      (mrCheckedAddDom a b) (mrCheckedAddPost a b) := by
-  refine ⟨mrCheckedAddTrapFn.body, List.mem_cons_self, rfl, fun _ h => h, ?_⟩
-  intro _ _ _ _ _ _ _ _ m _
-  have hwp := mrCheckedAddTrap_compiled_wp miniRustDemoEnv a.toBitVec b.toBitVec
-    MrMem.empty m (memRel_empty m) hnoOv
-  exact LeanQbe.T.wp_mono (e := mrCheckedAddTrapFn.body Val Cont (a.toBitVec, b.toBitVec, ()))
-    (fun (r, ()) _ ⟨_, hr⟩ => ⟨#[], ArenaReadsOuts.empty, hr⟩)
-    (fun _ _ _ _ hf => False.elim hf)
-    m hwp
+      (mrCheckedAddDom a b) (mrCheckedAddPost a b) :=
+  qbeCallSpec_imm2 List.mem_cons_self fun m =>
+    LeanQbe.T.wp_mono (e := mrCheckedAddTrapFn.body Val Cont (a.toBitVec, b.toBitVec, ()))
+      (fun (_, ()) _ ⟨_, hr⟩ => hr) (fun _ _ _ _ hf => False.elim hf) m
+      (mrCheckedAddTrap_compiled_wp miniRustDemoEnv a.toBitVec b.toBitVec
+        MrMem.empty m (memRel_empty m) hnoOv)
 
 @[expose] def mrCheckedAddProc (a b : UInt64)
-    (hnoOv : ¬ (a.toBitVec + b.toBitVec).ult a.toBitVec = true) : NativeProc where
-  unit := miniRustDemoUnit
-  fn := "mr_checked_add"
-  abi := mrCheckedAddAbi a b
-  dom := mrCheckedAddDom a b
-  post := mrCheckedAddPost a b
-  spec := mrCheckedAdd_callSpec a b hnoOv
-
-theorem mrCheckedAddDom_empty (a b : UInt64) : mrCheckedAddDom a b #[] = true := rfl
+    (hnoOv : ¬ (a.toBitVec + b.toBitVec).ult a.toBitVec = true) : NativeProc :=
+  ⟨miniRustDemoUnit, "mr_checked_add", mrCheckedAddAbi a b, mrCheckedAddDom a b,
+    mrCheckedAddPost a b, mrCheckedAdd_callSpec a b hnoOv⟩
 
 /-! ### 6b. `mr_sum_array` `QbeCallSpec` & `NativeProc` -/
 
@@ -1407,114 +1242,48 @@ theorem mrSumArray_callSpec (wordCount : UInt64) :
 
 /-! ### 6c. `mr_mut_ref_swap` `QbeCallSpec` & `NativeProc` -/
 
-/-- Native ABI for `mr_mut_ref_swap(a, b, framePtr)`: 16-byte scratch stack frame. -/
-@[expose] def mrMutRefSwapAbi (a b : UInt64) : NativeAbi where
-  args := #[.imm a, .imm b, .scratchPtr 0]
-  scratch := #[16]
-  outs := #[]
-
-@[expose] def mrMutRefSwapDom (a b : UInt64) : NativeDom :=
-  nativeArenaDom (mrMutRefSwapAbi a b)
+abbrev mrMutRefSwapAbi : UInt64 → UInt64 → NativeAbi := scratch16Abi2
+abbrev mrMutRefSwapDom : UInt64 → UInt64 → NativeDom := scratch16Dom2
 
 @[expose] def mrMutRefSwapPost (_a b : UInt64) : NativePost :=
   fun _ obs => obs.rc = b.toBitVec
 
 theorem mrMutRefSwap_callSpec (a b : UInt64) :
     QbeCallSpec miniRustDemoUnit "mr_mut_ref_swap" (mrMutRefSwapAbi a b)
-      (mrMutRefSwapDom a b) (mrMutRefSwapPost a b) := by
-  refine ⟨mrMutRefSwapFn.body,
-    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self),
-    rfl, fun _ h => h, ?_⟩
-  intro _ _ inBufs scrBufs _ hscrMatch _ hscrNoWrap m hm
-  obtain ⟨hscrLen, hscrGet⟩ := hscrMatch
-  cases scrBufs with
-  | nil => cases hscrLen
-  | cons s0 srest =>
-      rcases s0 with ⟨fp, bs⟩
-      have hbs : bs = List.replicate 16 0 := hscrGet 0 Nat.zero_lt_one
-      subst hbs
-      have hfit : fp.toNat + 16 < 2 ^ 64 := by
-        have h := hscrNoWrap (fp, List.replicate 16 0) (List.mem_cons_self ..)
-        simpa only [List.length_replicate] using h
-      have hmAt : (Eq ((List.replicate 16 0).At fp) ⋆ (arenaMem srest ⋆ arenaMem inBufs)) m := by
-        rw [sep_comm] at hm
-        simpa only [arenaMem, sep_assoc] using hm
-      have hmemRel :=
-        memRel_single_of_sep_At (by simpa only [List.length_replicate] using hfit) hmAt
-      have hwp := mrMutRefSwap_compiled_wp miniRustDemoEnv a.toBitVec b.toBitVec fp
-        (initBytes (List.replicate 16 0)) m hmemRel
+      (mrMutRefSwapDom a b) (mrMutRefSwapPost a b) :=
+  qbeCallSpec_scratch16_2 (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
+    fun fp _ _ m hfit hmAt =>
+      mrMutRefSwap_compiled_wp miniRustDemoEnv a.toBitVec b.toBitVec fp
+        (initBytes (List.replicate 16 0)) m
+        (memRel_single_of_sep_At (by simpa only [List.length_replicate] using hfit) hmAt)
         (by simp only [initBytes, List.length_map, List.length_replicate]) hfit
-      exact LeanQbe.T.wp_mono
-        (e := mrMutRefSwapFn.body Val Cont (a.toBitVec, b.toBitVec, fp, ()))
-        (fun (r, ()) _ hr => ⟨#[], ArenaReadsOuts.empty, hr⟩)
-        (fun _ _ _ _ hf => False.elim hf)
-        m hwp
 
-@[expose] def mrMutRefSwapProc (a b : UInt64) : NativeProc where
-  unit := miniRustDemoUnit
-  fn := "mr_mut_ref_swap"
-  abi := mrMutRefSwapAbi a b
-  dom := mrMutRefSwapDom a b
-  post := mrMutRefSwapPost a b
-  spec := mrMutRefSwap_callSpec a b
-
-theorem mrMutRefSwapDom_empty (a b : UInt64) : mrMutRefSwapDom a b #[] = true := rfl
+@[expose] def mrMutRefSwapProc (a b : UInt64) : NativeProc :=
+  ⟨miniRustDemoUnit, "mr_mut_ref_swap", mrMutRefSwapAbi a b, mrMutRefSwapDom a b,
+    mrMutRefSwapPost a b, mrMutRefSwap_callSpec a b⟩
 
 /-! ### 6d. `mr_option_add` `QbeCallSpec` & `NativeProc` -/
 
-/-- Native ABI for `mr_option_add(hasVal, x, y, framePtr)`: 16-byte scratch stack frame. -/
-@[expose] def mrOptionAddAbi (hasVal x y : UInt64) : NativeAbi where
-  args := #[.imm hasVal, .imm x, .imm y, .scratchPtr 0]
-  scratch := #[16]
-  outs := #[]
-
-@[expose] def mrOptionAddDom (hasVal x y : UInt64) : NativeDom :=
-  nativeArenaDom (mrOptionAddAbi hasVal x y)
+abbrev mrOptionAddAbi : UInt64 → UInt64 → UInt64 → NativeAbi := scratch16Abi3
+abbrev mrOptionAddDom : UInt64 → UInt64 → UInt64 → NativeDom := scratch16Dom3
 
 @[expose] def mrOptionAddPost (hasVal x y : UInt64) : NativePost :=
   fun _ obs => obs.rc = optionAddSpec hasVal.toBitVec x.toBitVec y.toBitVec
 
 theorem mrOptionAdd_callSpec (hasVal x y : UInt64) :
     QbeCallSpec miniRustDemoUnit "mr_option_add" (mrOptionAddAbi hasVal x y)
-      (mrOptionAddDom hasVal x y) (mrOptionAddPost hasVal x y) := by
-  refine ⟨mrOptionAddFn.body,
-    List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
-    rfl, fun _ h => h, ?_⟩
-  intro _ _ inBufs scrBufs _ hscrMatch _ hscrNoWrap m hm
-  obtain ⟨hscrLen, hscrGet⟩ := hscrMatch
-  cases scrBufs with
-  | nil => cases hscrLen
-  | cons s0 srest =>
-      rcases s0 with ⟨fp, bs⟩
-      have hbs : bs = List.replicate 16 0 := hscrGet 0 Nat.zero_lt_one
-      subst hbs
-      have hfit : fp.toNat + 16 < 2 ^ 64 := by
-        have h := hscrNoWrap (fp, List.replicate 16 0) (List.mem_cons_self ..)
-        simpa only [List.length_replicate] using h
-      have hmAt : (Eq ((List.replicate 16 0).At fp) ⋆ (arenaMem srest ⋆ arenaMem inBufs)) m := by
-        rw [sep_comm] at hm
-        simpa only [arenaMem, sep_assoc] using hm
-      have hmemRel :=
-        memRel_single_of_sep_At (by simpa only [List.length_replicate] using hfit) hmAt
-      have hwp := mrOptionAdd_compiled_wp miniRustDemoEnv
-        hasVal.toBitVec x.toBitVec y.toBitVec fp
-        (initBytes (List.replicate 16 0)) m hmemRel
+      (mrOptionAddDom hasVal x y) (mrOptionAddPost hasVal x y) :=
+  qbeCallSpec_scratch16_3
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+    fun fp _ _ m hfit hmAt =>
+      mrOptionAdd_compiled_wp miniRustDemoEnv hasVal.toBitVec x.toBitVec y.toBitVec fp
+        (initBytes (List.replicate 16 0)) m
+        (memRel_single_of_sep_At (by simpa only [List.length_replicate] using hfit) hmAt)
         (by simp only [initBytes, List.length_map, List.length_replicate]) hfit
-      exact LeanQbe.T.wp_mono
-        (e := mrOptionAddFn.body Val Cont (hasVal.toBitVec, x.toBitVec, y.toBitVec, fp, ()))
-        (fun (r, ()) _ hr => ⟨#[], ArenaReadsOuts.empty, hr⟩)
-        (fun _ _ _ _ hf => False.elim hf)
-        m hwp
 
-@[expose] def mrOptionAddProc (hasVal x y : UInt64) : NativeProc where
-  unit := miniRustDemoUnit
-  fn := "mr_option_add"
-  abi := mrOptionAddAbi hasVal x y
-  dom := mrOptionAddDom hasVal x y
-  post := mrOptionAddPost hasVal x y
-  spec := mrOptionAdd_callSpec hasVal x y
-
-theorem mrOptionAddDom_empty (hasVal x y : UInt64) : mrOptionAddDom hasVal x y #[] = true := rfl
+@[expose] def mrOptionAddProc (hasVal x y : UInt64) : NativeProc :=
+  ⟨miniRustDemoUnit, "mr_option_add", mrOptionAddAbi hasVal x y, mrOptionAddDom hasVal x y,
+    mrOptionAddPost hasVal x y, mrOptionAdd_callSpec hasVal x y⟩
 
 end
 

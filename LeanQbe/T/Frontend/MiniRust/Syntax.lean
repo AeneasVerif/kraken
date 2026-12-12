@@ -41,7 +41,6 @@ inductive UnOp where
   | neg (it : IntType)
   | bitNot (it : IntType)
   | boolNot
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Binary operators on scalars (wrapping integer arithmetic, division/rem, bitwise, shifts,
 and comparisons). -/
@@ -63,7 +62,6 @@ inductive BinOp where
   | gt (it : IntType)
   | ge (it : IntType)
   | ptrAdd
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Scalar cast operators. -/
 inductive CastOp where
@@ -71,7 +69,6 @@ inductive CastOp where
   | boolToInt (dst : IntType)
   | intToPtr (src : IntType)
   | ptrToInt (dst : IntType)
-  deriving DecidableEq, Repr, Inhabited
 
 /-! ## 2. Places & Value Expressions -/
 
@@ -83,7 +80,6 @@ mutual
     | field (base : PlaceExpr) (idx : Nat) (ty : MrType)
     | index (base : PlaceExpr) (idx : ValueExpr) (elemTy : MrType) (bound : Option Nat := none)
     | downcast (base : PlaceExpr) (tagTy : IntType) (variant : Nat) (payloadTy : MrType)
-    deriving Repr, Inhabited
 
   /-- MiniRust value expression (evaluates to a typed runtime value). -/
   inductive ValueExpr where
@@ -96,7 +92,6 @@ mutual
     | binOp (op : BinOp) (lhs rhs : ValueExpr)
     | cast (op : CastOp) (arg : ValueExpr)
     | tuple (elems : List ValueExpr)
-    deriving Repr, Inhabited
 end
 
 /-! ## 3. Statements, Terminators, Basic Blocks, Functions & Programs -/
@@ -109,7 +104,6 @@ inductive Stmt where
   | storageDead (id : LocalId)
   | deinit (dst : PlaceExpr)
   | nop
-  deriving Repr, Inhabited
 
 /-- MiniRust basic-block terminator (`panic=abort` model matching AeneasBelt). -/
 inductive Terminator where
@@ -120,13 +114,11 @@ inductive Terminator where
   | ret
   | abort
   | unreachable
-  deriving Repr, Inhabited
 
 /-- A single MiniRust basic block: sequential statements ending in a terminator. -/
 structure BasicBlock where
   stmts : List Stmt
   term : Terminator
-  deriving Repr, Inhabited
 
 /-- A monomorphic MiniRust function.
 Convention (matching MIR / MiniRust):
@@ -142,13 +134,11 @@ structure MrFunc where
   blocks : List BasicBlock
   start : BbId := 0
   stackLocals : List LocalId := []
-  deriving Repr, Inhabited
 
 /-- A closed monomorphic MiniRust program. -/
 structure MrProgram where
   funcs : List MrFunc
   entry : FnName
-  deriving Repr, Inhabited
 
 end
 
