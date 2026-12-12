@@ -349,8 +349,9 @@ theorem Program.directivesAtAddress_addrOf (prog : Program Instr Const) [l : Wel
     have : e.sizeBefore (k + 1) = e.sizeBefore k := Program.sizeBefore_eq_of_addrOf_eq prog h
     grind
   refine ⟨(e.program.drop j).take (k - j), ?_, hpre⟩
-  rw [Executable.directivesAtAddress, Executable.withAddresses_dropWhile_addrOf _ j k hj hmin,
-    takeWhile_eq_take_of (n := k - j + 1)]
+  rw [Executable.directivesAtAddress, Executable.withAddresses_dropWhile_addrOf _ j k hj hmin]
+  dsimp only
+  rw [takeWhile_eq_take_of (n := k - j + 1)]
   · rw [List.map_take, List.map_drop, Executable.withAddresses_map_snd, List.take_add_one,
       List.getElem?_drop, Nat.add_sub_cancel' hjk, hc, Option.toList]
   · grind [Executable.getElem?_withAddresses_eq, Executable.sizeBefore_mono]
