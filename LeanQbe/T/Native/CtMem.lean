@@ -499,6 +499,7 @@ public structure CtFnSpecGen (Env : Type) where
   postEnv : Env
   frameBound : Nat
   inv : List (Kraken.Label × Env)
+  indTargets : List Kraken.Label := []
 
 /-- Look up an internal label invariant in `fn.inv`. -/
 @[expose] public def CtFnSpecGen.lookupInv {Env : Type} (fn : CtFnSpecGen Env)
@@ -511,6 +512,7 @@ public inductive InstrStepResultGen (Env : Type) where
   | jump (tgt : Kraken.Label) (env' : Env)
   | branch (tgt : Kraken.Label) (envTaken envFall : Env)
   | call (callee : Kraken.Label) (spOff : Int64) (envBefore : Env)
+  | callInd (spOff : Int64) (envBefore : Env)
   | ret (envAtRet : Env)
 
 /-- Arch-parametric single-step lockstep postcondition sharing `.fall`, `.jump`, and `.branch`. -/
@@ -519,7 +521,8 @@ public abbrev StepPostGen {Env State Data : Type} {topHi : Int}
     (slots : Env → List (Int64 × Taint)) (slotInFrame : Nat → Int64 → Bool)
     (LowEq : BitVec 64 → List (BitVec 64) → Int64 → Env → Data → Data → Prop)
     (labelOf : Kraken.Label → Int64)
-    (CallPost : Kraken.Label → Int64 → Env → Prop) (RetPost : Env → Prop)
+    (CallPost : Kraken.Label → Int64 → Env → Prop)
+    (CallIndPost : Int64 → Env → Prop) (RetPost : Env → Prop)
     (spTop sp₀ : BitVec 64) (depthOff : Int) (scrBufs : List (BitVec 64 × List UInt8))
     (curRa : Int64) (frameBound : Nat) (d₁ d₂ : Data) (pUpper : Int64)
     (st₁' st₂' : State) : InstrStepResultGen Env → Prop
@@ -545,6 +548,7 @@ public abbrev StepPostGen {Env State Data : Type} {topHi : Int}
       CallerStackPres topHi spTop depthOff (dmem d₁) (dmem d₂)
         (dmem (data st₁')) (dmem (data st₂'))
   | .call callee spOff envBefore => CallPost callee spOff envBefore
+  | .callInd spOff envBefore => CallIndPost spOff envBefore
   | .ret envAtRet => RetPost envAtRet
 
 /-- Look up the taint of an 8-byte stack slot at offset `off` in `slots`. -/
@@ -967,6 +971,22 @@ variable {Instr Const Env : Type}
         | some calSpec =>
           cfg.checkCall fn calSpec spOff envBefore &&
           checkWalkGen cfg scrSizes fns fn prog (k + 1) (cfg.postCallEnv envBefore calSpec.postEnv)
+      | some (.callInd spOff envBefore) =>
+        match fn.indTargets with
+        | [] => false
+        | t0 :: ts =>
+          match (t0 :: ts).mapM (fun nm => fns.find? (fun f => f.name == nm)) with
+          | none => false
+          | some [] => false
+          | some (c0 :: cs) =>
+            let postAfter := cs.foldl
+              (fun acc c => cfg.join acc (cfg.postCallEnv envBefore c.postEnv))
+              (cfg.postCallEnv envBefore c0.postEnv)
+            (c0 :: cs).all (fun calSpec =>
+              cfg.checkCall fn calSpec spOff envBefore &&
+              cfg.le (cfg.postCallEnv envBefore calSpec.postEnv) postAfter) &&
+            (cfg.slots postAfter).all (fun p => cfg.slotInFrame fn.frameBound p.1) &&
+            checkWalkGen cfg scrSizes fns fn prog (k + 1) postAfter
       | some (.ret envAtRet) => cfg.leRegsOnly envAtRet fn.postEnv
   else false
 termination_by prog.length - k
@@ -983,10 +1003,18 @@ decreasing_by all_goals omega
       checkWalkGen cfg scrSizes fns fn prog (k + 1) startEnv
     | none => false
 
-@[expose] public def ctCheckProgGen (cfg : CtCheckCfg Instr Const Env)
+/-- Whole-program constant-time checker permitting verified public-target indirect calls
+listed in each function's `indTargets`. -/
+@[expose] public def ctCheckProgIndGen (cfg : CtCheckCfg Instr Const Env)
     (scrSizes : List Nat) (fns : List (CtFnSpecGen Env))
     (prog : List (Kraken.Directive Instr Const)) : Bool :=
   prog.all cfg.dirClean && fns.all (checkFnGen cfg scrSizes fns prog)
+
+/-- Whole-program constant-time checker for direct-call programs (`indTargets = []`). -/
+@[expose] public def ctCheckProgGen (cfg : CtCheckCfg Instr Const Env)
+    (scrSizes : List Nat) (fns : List (CtFnSpecGen Env))
+    (prog : List (Kraken.Directive Instr Const)) : Bool :=
+  fns.all (fun f => f.indTargets.isEmpty) && ctCheckProgIndGen cfg scrSizes fns prog
 
 @[expose] public def mergeLabelEnvGen (join : Env → Env → Env)
     (inv : List (Kraken.Label × Env)) (lbl : Kraken.Label) (e : Env) :
@@ -1022,6 +1050,7 @@ decreasing_by all_goals omega
         | some calSpec =>
           inferWalkAuxGen cfg scrSizes fns frameBound prog fuel (k + 1)
             (cfg.postCallEnv envBefore calSpec.postEnv) inv
+      | some (.callInd _ _) => inv
 
 @[expose] public def inferCtFnSpecGen (cfg : CtCheckCfg Instr Const Env)
     (scrSizes : List Nat) (callees : List (CtFnSpecGen Env))
@@ -1139,6 +1168,24 @@ public structure CtCheckOps (Instr Const Env State Data Host : Type) where
               (cfg.postCallEnv envBefore calSpec.postEnv) ret₁ ret₂ ∧
             CallerStackPres topHi spTop depthOff
               (O.dmem (O.data st₁)) (O.dmem (O.data st₂)) (O.dmem ret₁) (O.dmem ret₂))
+    | .callInd spOff envBefore =>
+        O.pc st₁' = O.pc st₂' ∧
+        ∀ (fn calSpec : CtFnSpecGen Env),
+          cfg.checkCall fn calSpec spOff envBefore = true →
+          fn.frameBound = frameBound →
+          (-(maxNativeStack : Int) + (calSpec.frameBound : Int) ≤ depthOff + spOff.toInt ∧
+            depthOff + spOff.toInt ≤ 0) ∧
+          O.LowEq (sp₀ + spOff.toBitVec) (scrBufs.map Prod.fst) (O.addrOf h (k + 1))
+            calSpec.entryEnv (O.data st₁') (O.data st₂') ∧
+          (∀ ret₁ ret₂ : Data,
+            O.RetPost (sp₀ + spOff.toBitVec) (scrBufs.map Prod.fst) (O.addrOf h (k + 1))
+              calSpec.postEnv ret₁ ret₂ →
+            CallerStackPres topHi spTop (depthOff + spOff.toInt)
+              (O.dmem (O.data st₁')) (O.dmem (O.data st₂')) (O.dmem ret₁) (O.dmem ret₂) →
+            O.LowEq sp₀ (scrBufs.map Prod.fst) curRa
+              (cfg.postCallEnv envBefore calSpec.postEnv) ret₁ ret₂ ∧
+            CallerStackPres topHi spTop depthOff
+              (O.dmem (O.data st₁)) (O.dmem (O.data st₂)) (O.dmem ret₁) (O.dmem ret₂))
 
 /-- Proof axioms (`Prop`) bundling an architecture's single-step CT lemma and host-layout facts
 for the shared multi-step strong induction `ctCheckWalk_sound_gen`. -/
@@ -1173,9 +1220,44 @@ section CtSound
 variable {Instr Const Env State Data Host : Type} {topHi : Int} {cfg : CtCheckCfg Instr Const Env}
   {O : CtCheckOps Instr Const Env State Data Host}
 
-/-- Arch-parametric multi-step constant-time lockstep theorem across loops, branches, and nested
-interprocedural calls (strong induction on `(len, code.length - k)`). -/
-public theorem ctCheckWalk_sound_gen
+private theorem mapM_find?_mem {α β : Type} {f : α → Option β} :
+    ∀ {xs : List α} {ys : List β}, xs.mapM f = some ys →
+      ∀ x ∈ xs, ∃ y ∈ ys, f x = some y
+  | [], _, _, _, hm => nomatch hm
+  | x0 :: xs, ys, hm, x, hx => by
+    simp only [List.mapM_cons, bind, Option.bind, pure] at hm
+    cases hfx : f x0 with
+    | none => rw [hfx] at hm; cases hm
+    | some y0 =>
+      rw [hfx] at hm
+      cases hrest : xs.mapM f with
+      | none => rw [hrest] at hm; cases hm
+      | some ys' =>
+        rw [hrest] at hm; cases hm
+        rcases List.mem_cons.mp hx with rfl | hx'
+        · exact ⟨y0, List.mem_cons_self, hfx⟩
+        · obtain ⟨y, hy, hfy⟩ := mapM_find?_mem hrest x hx'
+          exact ⟨y, List.mem_cons_of_mem _ hy, hfy⟩
+
+/-- Runtime indirect-call target discipline: every dynamic target reached from an indirect call
+checked under `fn` lands on the entry label of some `tgt ∈ fn.indTargets`. -/
+@[expose] public def IndTargetsValid {Instr Const Env State Data Host : Type}
+    (cfg : CtCheckCfg Instr Const Env)
+    (O : CtCheckOps Instr Const Env State Data Host)
+    (img : CodeImage) (baseAddr : Int64) (h : Host)
+    (code : List (Kraken.Directive Instr Const)) (scrSizes : List Nat)
+    (fns : List (CtFnSpecGen Env)) : Prop :=
+  ∀ fn ∈ fns, ∀ k ins env spOff envBefore st st' tr,
+    code[k]? = some (.instr ins) →
+    O.pc st = O.addrOf h k →
+    cfg.checkInstr scrSizes fn.frameBound env ins = some (.callInd spOff envBefore) →
+    fn.indTargets ≠ [] →
+    O.stepCT img baseAddr st tr st' →
+    ∃ tgt ∈ fn.indTargets, O.pc st' = O.labelOf h tgt
+
+/-- Arch-parametric multi-step constant-time lockstep theorem across loops, branches, direct calls,
+and public-target indirect calls (strong induction on `(len, code.length - k)`). -/
+public theorem ctCheckWalk_sound_ind_gen
     (A : CtCheckSound topHi cfg O)
     {img : CodeImage} {baseAddr topRa : Int64} {h : Host}
     {code : List (Kraken.Directive Instr Const)} {scrBufs : List (BitVec 64 × List UInt8)}
@@ -1183,7 +1265,8 @@ public theorem ctCheckWalk_sound_gen
     (hpref : code <+: O.progOf h) (hload : O.CodeLoaded img baseAddr h) (hclean : O.ProgClean img h)
     (hraOut : RaOutsideImage baseAddr img.text.size topRa)
     (hdisjScr : StackScrDisjoint topHi spTop scrBufs)
-    (hct : ctCheckProgGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true) :
+    (hct : ctCheckProgIndGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true)
+    (hInd : IndTargetsValid cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns) :
     ∀ (len rem : Nat) (fn : CtFnSpecGen Env) (k : Nat) (env : Env)
       (sp₀ : BitVec 64) (depthOff : Int) (curRa : Int64)
       (st₁ st₂ st₁' st₂' : State) (tr₁ tr₂ : LeakTrace),
@@ -1207,7 +1290,8 @@ public theorem ctCheckWalk_sound_gen
         StepsCT O.pc (O.stepCT img baseAddr) topRa mid₂ trSuf₂ st₂' := by
   have hfnsOk : ∀ f ∈ fns,
       checkFnGen cfg (scrBufs.map (fun b => b.2.length)) fns code f = true := by
-    unfold ctCheckProgGen at hct; simp only [Bool.and_eq_true, List.all_eq_true] at hct; exact hct.2
+    unfold ctCheckProgIndGen at hct; simp only [Bool.and_eq_true, List.all_eq_true] at hct
+    exact hct.2
   have hInvOk : ∀ (f : CtFnSpecGen Env) (lbl : Kraken.Label) (invEnv : Env),
       f ∈ fns → f.lookupInv lbl = some invEnv →
       ∃ j, code[j]? = some (.label lbl) ∧
@@ -1386,8 +1470,157 @@ public theorem ctCheckWalk_sound_gen
                       exact ⟨m2, tr1a ++ trCal ++ trRest, tr1f, tr2f, fin₁, fin₂, by omega,
                         by simp [List.append_assoc], by simp [List.append_assoc], hfp1, hfp2, hfret,
                         callerStackPres_trans hpresMid hfpres, hfr1, hfr2⟩
+                | callInd spOff envBefore =>
+                  dsimp only at hwalk
+                  cases htgts : fn.indTargets with
+                  | nil => rw [htgts] at hwalk; cases hwalk
+                  | cons t0 ts =>
+                    rw [htgts] at hwalk; dsimp only at hwalk
+                    cases hmap : (t0 :: ts).mapM (fun nm => fns.find? (fun f => f.name == nm)) with
+                    | none => rw [hmap] at hwalk; cases hwalk
+                    | some calSpecs =>
+                      cases calSpecs with
+                      | nil => rw [hmap] at hwalk; cases hwalk
+                      | cons c0 cs =>
+                        rw [hmap] at hwalk; dsimp only at hwalk
+                        simp only [Bool.and_eq_true, List.all_eq_true] at hwalk
+                        obtain ⟨⟨hAllOk, hPostSlots⟩, hwalkCont⟩ := hwalk
+                        obtain ⟨hpcEq, hcallPost⟩ := hpost
+                        obtain ⟨tgt, htgtMem, hp1⟩ := hInd fn hfnMem k ins env spOff envBefore
+                          st₁ st₁Mid tr1a hpk hpc₁ hci (by simp [htgts]) hstep1
+                        have hp2 : O.pc st₂Mid = O.labelOf h tgt := hpcEq.symm.trans hp1
+                        have htgtIn : tgt ∈ t0 :: ts := htgts ▸ htgtMem
+                        obtain ⟨calSpec, hcalInCs, hfd⟩ := mapM_find?_mem hmap tgt htgtIn
+                        obtain ⟨hcallChk, hlePost⟩ := hAllOk calSpec hcalInCs
+                        obtain ⟨hcalDepth, hcalLow, hcont⟩ := hcallPost fn calSpec hcallChk rfl
+                        have hcalMem : calSpec ∈ fns := List.mem_of_find?_eq_some hfd
+                        have hcalName : calSpec.name = tgt := beq_iff_eq.mp
+                          (List.find?_some (p := fun f : CtFnSpecGen Env => f.name == tgt) hfd)
+                        have hcfCal := hfnsOk calSpec hcalMem; unfold checkFnGen at hcfCal
+                        simp only [Bool.and_eq_true, List.all_eq_true] at hcfCal
+                        have hcalEntryChk :=
+                          hcfCal.2 (calSpec.name, calSpec.entryEnv) List.mem_cons_self
+                        cases hidx : findLabelIdxGen code calSpec.name with
+                        | none => rw [hidx] at hcalEntryChk; cases hcalEntryChk
+                        | some j =>
+                          rw [hidx] at hcalEntryChk
+                          simp only [Bool.and_eq_true, List.all_eq_true] at hcalEntryChk
+                          have hcalPc : O.labelOf h tgt = O.addrOf h (j + 1) := by
+                            rw [← hcalName]
+                            exact A.hLabelAddr hload
+                              (prefix_getElem? hpref (findLabelIdxGen_getElem? hidx))
+                          obtain ⟨m1, trCal, tr1c, tr2c, ret₁, ret₂, hm1lt, rfl, rfl, hretPc1,
+                            hretPc2, hretPost, hretPres, hrest1c, hrest2c⟩ :=
+                            ihLen len' (by omega) (code.length - (j + 1)) calSpec (j + 1)
+                              calSpec.entryEnv (sp₀ + spOff.toBitVec) (depthOff + spOff.toInt)
+                              (O.addrOf h (k + 1)) st₁Mid st₂Mid st₁' st₂' tr1b tr2b rfl hcalMem
+                              hcalEntryChk.2 (hp1.trans hcalPc) (hp2.trans hcalPc)
+                              (sp_add_off_eq spOff hspEq) hcalDepth hcalEntryChk.1 hcalLow
+                              hrest1 hrest2
+                          obtain ⟨hpostLow, hpresMid⟩ :=
+                            hcont (O.data ret₁) (O.data ret₂) hretPost hretPres
+                          let postAfter := cs.foldl
+                            (fun acc c => cfg.join acc (cfg.postCallEnv envBefore c.postEnv))
+                            (cfg.postCallEnv envBefore c0.postEnv)
+                          have hpostLowW : O.LowEq sp₀ (scrBufs.map Prod.fst) curRa postAfter
+                              (O.data ret₁) (O.data ret₂) :=
+                            A.hLowEqMono hlePost hpostLow
+                          obtain ⟨m2, trRest, tr1f, tr2f, fin₁, fin₂, hm2lt, rfl, rfl, hfp1, hfp2,
+                            hfret, hfpres, hfr1, hfr2⟩ :=
+                            ihLen m1 (by omega) (code.length - (k + 1)) fn (k + 1)
+                              postAfter sp₀ depthOff curRa
+                              ret₁ ret₂ st₁' st₂' tr1c tr2c rfl hfnMem hwalkCont hretPc1 hretPc2
+                              hspEq hdepth hPostSlots hpostLowW hrest1c hrest2c
+                          exact ⟨m2, tr1a ++ trCal ++ trRest, tr1f, tr2f, fin₁, fin₂, by omega,
+                            by simp [List.append_assoc], by simp [List.append_assoc], hfp1, hfp2,
+                            hfret, callerStackPres_trans hpresMid hfpres, hfr1, hfr2⟩
       · simp [hklt] at hwalk
+#assert_std3 ctCheckWalk_sound_ind_gen
+
+/-- Arch-parametric multi-step constant-time lockstep theorem for direct-call programs
+(`ctCheckProgGen`, where `indTargets = []`). -/
+public theorem ctCheckWalk_sound_gen
+    (A : CtCheckSound topHi cfg O)
+    {img : CodeImage} {baseAddr topRa : Int64} {h : Host}
+    {code : List (Kraken.Directive Instr Const)} {scrBufs : List (BitVec 64 × List UInt8)}
+    {fns : List (CtFnSpecGen Env)} {spTop : BitVec 64}
+    (hpref : code <+: O.progOf h) (hload : O.CodeLoaded img baseAddr h) (hclean : O.ProgClean img h)
+    (hraOut : RaOutsideImage baseAddr img.text.size topRa)
+    (hdisjScr : StackScrDisjoint topHi spTop scrBufs)
+    (hct : ctCheckProgGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true) :
+    ∀ (len rem : Nat) (fn : CtFnSpecGen Env) (k : Nat) (env : Env)
+      (sp₀ : BitVec 64) (depthOff : Int) (curRa : Int64)
+      (st₁ st₂ st₁' st₂' : State) (tr₁ tr₂ : LeakTrace),
+      code.length - k = rem → fn ∈ fns →
+      checkWalkGen cfg (scrBufs.map (fun b => b.2.length)) fns fn code k env = true →
+      O.pc st₁ = O.addrOf h k → O.pc st₂ = O.addrOf h k →
+      sp₀ = spTop + BitVec.ofInt 64 depthOff →
+      (-(maxNativeStack : Int) + (fn.frameBound : Int) ≤ depthOff ∧ depthOff ≤ 0) →
+      (∀ q ∈ cfg.slots env, cfg.slotInFrame fn.frameBound q.1 = true) →
+      O.LowEq sp₀ (scrBufs.map Prod.fst) curRa env (O.data st₁) (O.data st₂) →
+      StepsCTN O.pc (O.stepCT img baseAddr) topRa len st₁ tr₁ st₁' →
+      StepsCT O.pc (O.stepCT img baseAddr) topRa st₂ tr₂ st₂' →
+      ∃ (m : Nat) (trPre trSuf₁ trSuf₂ : LeakTrace) (mid₁ mid₂ : State),
+        m < len ∧ tr₁ = trPre ++ trSuf₁ ∧ tr₂ = trPre ++ trSuf₂ ∧
+        O.pc mid₁ = curRa ∧ O.pc mid₂ = curRa ∧
+        O.RetPost sp₀ (scrBufs.map Prod.fst) curRa fn.postEnv (O.data mid₁) (O.data mid₂) ∧
+        CallerStackPres topHi spTop depthOff
+          (O.dmem (O.data st₁)) (O.dmem (O.data st₂))
+          (O.dmem (O.data mid₁)) (O.dmem (O.data mid₂)) ∧
+        StepsCTN O.pc (O.stepCT img baseAddr) topRa m mid₁ trSuf₁ st₁' ∧
+        StepsCT O.pc (O.stepCT img baseAddr) topRa mid₂ trSuf₂ st₂' := by
+  unfold ctCheckProgGen at hct
+  simp only [Bool.and_eq_true, List.all_eq_true] at hct
+  exact ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct.2
+    fun fn hfn _ _ _ _ _ _ _ _ _ _ _ hne _ =>
+      absurd (List.isEmpty_iff.mp (hct.1 fn hfn)) hne
 #assert_std3 ctCheckWalk_sound_gen
+
+/-- Arch-parametric prefix constant-time theorem for programs with public-target indirect calls
+(`ctCheckProgIndGen` + `IndTargetsValid`). -/
+public theorem byteSem_constantTime_of_ctCheckInd_prefix_gen
+    (A : CtCheckSound topHi cfg O)
+    {img : CodeImage} {baseAddr ra : Int64} {h : Host}
+    {code : List (Kraken.Directive Instr Const)} {scrBufs : List (BitVec 64 × List UInt8)}
+    {fns : List (CtFnSpecGen Env)} {fn : CtFnSpecGen Env} {sp₀ : BitVec 64} {off : Nat}
+    (hpref : code <+: O.progOf h) (hload : O.CodeLoaded img baseAddr h) (hclean : O.ProgClean img h)
+    (hraOut : RaOutsideImage baseAddr img.text.size ra)
+    (hdisjScr : StackScrDisjoint topHi sp₀ scrBufs)
+    (hct : ctCheckProgIndGen cfg (scrBufs.map (fun b => b.2.length)) fns code = true)
+    (hInd : IndTargetsValid cfg O img baseAddr h code (scrBufs.map (fun b => b.2.length)) fns)
+    (hfnMem : fn ∈ fns) (hent : img.entry? fn.name = some off)
+    {s₁ s₂ : Data} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : State}
+    (hlow : O.LowEq sp₀ (scrBufs.map Prod.fst) ra fn.entryEnv s₁ s₂)
+    (hsteps₁ : StepsCT O.pc (O.stepCT img baseAddr) ra
+      (O.mkState s₁ (baseAddr + Int64.ofNat off)) tr₁ st₁')
+    (hsteps₂ : StepsCT O.pc (O.stepCT img baseAddr) ra
+      (O.mkState s₂ (baseAddr + Int64.ofNat off)) tr₂ st₂') :
+    tr₁ = tr₂ := by
+  have hfnsOk : checkFnGen cfg (scrBufs.map (fun b => b.2.length)) fns code fn = true := by
+    unfold ctCheckProgIndGen at hct; simp only [Bool.and_eq_true, List.all_eq_true] at hct
+    exact hct.2 fn hfnMem
+  unfold checkFnGen at hfnsOk
+  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hfnsOk
+  have hentChk := hfnsOk.2 (fn.name, fn.entryEnv) List.mem_cons_self
+  cases hidx : findLabelIdxGen code fn.name with
+  | none => rw [hidx] at hentChk; cases hentChk
+  | some k =>
+    rw [hidx] at hentChk; simp only [Bool.and_eq_true, List.all_eq_true] at hentChk
+    have hpkH : (O.progOf h)[k]? = some (.label fn.name) :=
+      prefix_getElem? hpref (findLabelIdxGen_getElem? hidx)
+    have hpcEntry := A.hEntryAddr hload hent hpkH
+    obtain ⟨n, hsteps₁N⟩ := StepsCT.toN hsteps₁
+    obtain ⟨_, trPre, trS1, trS2, m1, m2, _, rfl, rfl, hm1p, hm2p, _, _, hmr1, hmr2⟩ :=
+      ctCheckWalk_sound_ind_gen A hpref hload hclean hraOut hdisjScr hct hInd n
+        (code.length - (k + 1)) fn (k + 1) fn.entryEnv sp₀ 0 ra
+        (O.mkState s₁ (baseAddr + Int64.ofNat off)) (O.mkState s₂ (baseAddr + Int64.ofNat off))
+        st₁' st₂' tr₁ tr₂ rfl hfnMem hentChk.2
+        ((A.hPcMk s₁ _).trans hpcEntry) ((A.hPcMk s₂ _).trans hpcEntry) (by simp) (by omega)
+        hentChk.1 (by rw [A.hDataMk, A.hDataMk]; exact hlow) hsteps₁N hsteps₂
+    cases hmr1 with
+    | refl _ => cases hmr2 with | refl _ => rfl | step hne _ _ => exact absurd hm2p hne
+    | step hne _ _ => exact absurd hm1p hne
+#assert_std3 byteSem_constantTime_of_ctCheckInd_prefix_gen
 
 /-- Arch-parametric prefix constant-time theorem (`code <+: O.progOf h`). -/
 public theorem byteSem_constantTime_of_ctCheck_prefix_gen
@@ -1407,30 +1640,12 @@ public theorem byteSem_constantTime_of_ctCheck_prefix_gen
     (hsteps₂ : StepsCT O.pc (O.stepCT img baseAddr) ra
       (O.mkState s₂ (baseAddr + Int64.ofNat off)) tr₂ st₂') :
     tr₁ = tr₂ := by
-  have hfnsOk : checkFnGen cfg (scrBufs.map (fun b => b.2.length)) fns code fn = true := by
-    unfold ctCheckProgGen at hct; simp only [Bool.and_eq_true, List.all_eq_true] at hct
-    exact hct.2 fn hfnMem
-  unfold checkFnGen at hfnsOk
-  simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at hfnsOk
-  have hentChk := hfnsOk.2 (fn.name, fn.entryEnv) List.mem_cons_self
-  cases hidx : findLabelIdxGen code fn.name with
-  | none => rw [hidx] at hentChk; cases hentChk
-  | some k =>
-    rw [hidx] at hentChk; simp only [Bool.and_eq_true, List.all_eq_true] at hentChk
-    have hpkH : (O.progOf h)[k]? = some (.label fn.name) :=
-      prefix_getElem? hpref (findLabelIdxGen_getElem? hidx)
-    have hpcEntry := A.hEntryAddr hload hent hpkH
-    obtain ⟨n, hsteps₁N⟩ := StepsCT.toN hsteps₁
-    obtain ⟨_, trPre, trS1, trS2, m1, m2, _, rfl, rfl, hm1p, hm2p, _, _, hmr1, hmr2⟩ :=
-      ctCheckWalk_sound_gen A hpref hload hclean hraOut hdisjScr hct n (code.length - (k + 1))
-        fn (k + 1) fn.entryEnv sp₀ 0 ra
-        (O.mkState s₁ (baseAddr + Int64.ofNat off)) (O.mkState s₂ (baseAddr + Int64.ofNat off))
-        st₁' st₂' tr₁ tr₂ rfl hfnMem hentChk.2
-        ((A.hPcMk s₁ _).trans hpcEntry) ((A.hPcMk s₂ _).trans hpcEntry) (by simp) (by omega)
-        hentChk.1 (by rw [A.hDataMk, A.hDataMk]; exact hlow) hsteps₁N hsteps₂
-    cases hmr1 with
-    | refl _ => cases hmr2 with | refl _ => rfl | step hne _ _ => exact absurd hm2p hne
-    | step hne _ _ => exact absurd hm1p hne
+  unfold ctCheckProgGen at hct
+  simp only [Bool.and_eq_true, List.all_eq_true] at hct
+  exact byteSem_constantTime_of_ctCheckInd_prefix_gen A hpref hload hclean hraOut hdisjScr hct.2
+    (fun f hf _ _ _ _ _ _ _ _ _ _ _ hne _ =>
+      absurd (List.isEmpty_iff.mp (hct.1 f hf)) hne)
+    hfnMem hent hlow hsteps₁ hsteps₂
 #assert_std3 byteSem_constantTime_of_ctCheck_prefix_gen
 
 end CtSound

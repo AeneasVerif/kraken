@@ -282,38 +282,62 @@ incoming stack argument slots `[sp - n .. sp + raBytes + 8 * k_in)`. -/
 def ExitStack (sp : BitVec 64) (n k_in : Nat) : Mem 64 → Prop :=
   region (sp - BitVec.ofNat 64 n) (n + T.frame.raBytes + 8 * k_in)
 
+/-- Per-call stack-argument step body parameterized by arbitrary entry PC `addr` and frame
+predicate `Fframe` (`R` for `none`, `Eq ro.mem ⋆ R` for `some ro`). -/
+@[reducible] def FnSpecStackAtStep (h : T.mach.Host) (addr : T.mach.Addr)
+    {as bs : List Ty} (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost)
+    (n nX : Nat) (locs : Tup (AbiLoc T.Reg T.VReg) as) (s : T.mach.MData) (ra : T.mach.Addr)
+    (Fframe : Mem 64 → Prop) : Prop :=
+  T.ArgsInStack args s locs →
+  T.frameSpec.raReg s ra →
+  T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
+  (T.mach.mem s =⋆ Eq m ⋆
+    T.EntryStack (T.mach.getGpr s T.frame.sp) ra n locs args ⋆ Fframe) →
+  Eventually (T.mach.step h)
+    (fun st =>
+      (T.mach.pc st = ra ∧
+        ∃ (rets : Tup Val bs) (m' : Mem 64),
+          Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
+          (T.mach.mem (T.mach.data st) =⋆
+            Eq m' ⋆
+              T.ExitStack (T.mach.getGpr s T.frame.sp) n (T.toIsa.stackArgCount as) ⋆ Fframe)) ∨
+      (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
+        X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
+        T.ArgsIn xs (T.mach.data st) ∧
+        T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
+        ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
+          nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
+          (T.mach.mem (T.mach.data st) =⋆
+            Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆ F ⋆ Fframe)))
+    (T.mach.mkState s addr)
+
+/-- Unified SLRO + stack-argument behavioral contract over arbitrary entry PC `addr` and
+optional immutable `.rodata`/`.data.rel.ro` frame `ro?`; specializes by `Iff.rfl` to
+`FnSpecRoStack` at `(some ro, labelAddr h sym)`. -/
+def FnSpecStackGen (h : T.mach.Host) (ro? : Option RoState) (addr : T.mach.Addr)
+    {as bs : List Ty} (spec : Spec as bs) (n nX : Nat) : Prop :=
+  match ro? with
+  | none =>
+    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+    ∀ (locs : Tup (AbiLoc T.Reg T.VReg) as) (s : T.mach.MData) (ra : T.mach.Addr)
+      (R : Mem 64 → Prop), T.FnSpecStackAtStep h addr args m Q X n nX locs s ra R
+  | some ro =>
+    ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
+    ∀ (locs : Tup (AbiLoc T.Reg T.VReg) as) (s : T.mach.MData) (ra : T.mach.Addr)
+      (R : Mem 64 → Prop), T.FnSpecStackAtStep h addr args m Q X n nX locs s ra (Eq ro.mem ⋆ R)
+
 /-- SLRO + stack-argument behavioral contract (`0` diff on `Target.FnSpec` / `Target.FnSpecRo`).
 Incoming stack arguments are owned-clobbered per SysV §3.2.2–3.2.3 & AAPCS64 §6.4.2/§6.8.2;
 tail-call `.exit` targets remain register-only (`T.ArgsIn`, `k_exit = 0`). -/
-def FnSpecRoStack (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
+@[reducible] def FnSpecRoStack (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
     (spec : Spec as bs) (n nX : Nat) : Prop :=
-  ∀ (args : Tup Val as) (m : Mem 64) (Q : Post bs) (X : XPost), spec args m Q X →
-  ∀ (locs : Tup (AbiLoc T.Reg T.VReg) as) (s : T.mach.MData) (ra : T.mach.Addr)
-    (R : Mem 64 → Prop),
-    T.ArgsInStack args s locs →
-    T.frameSpec.raReg s ra →
-    T.frameSpec.spEntry (T.mach.getGpr s T.frame.sp) →
-    (T.mach.mem s =⋆ Eq m ⋆
-      T.EntryStack (T.mach.getGpr s T.frame.sp) ra n locs args ⋆ (Eq ro.mem ⋆ R)) →
-    Eventually (T.mach.step h)
-      (fun st =>
-        (T.mach.pc st = ra ∧
-          ∃ (rets : Tup Val bs) (m' : Mem 64),
-            Q rets m' ∧ T.RetsIn rets (T.mach.data st) ∧ T.Restored s (T.mach.data st) ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆
-                T.ExitStack (T.mach.getGpr s T.frame.sp) n (T.toIsa.stackArgCount as) ⋆
-                (Eq ro.mem ⋆ R))) ∨
-        (∃ (sym' : Sym) (cs : List Ty) (xs : Tup Val cs) (m' : Mem 64),
-          X sym' cs xs m' ∧ T.Defined h sym' ∧ T.mach.pc st = T.mach.labelAddr h sym' ∧
-          T.ArgsIn xs (T.mach.data st) ∧
-          T.frameSpec.spEntry (T.mach.getGpr (T.mach.data st) T.frame.sp) ∧
-          ∃ (ra' : T.mach.Addr) (n' : Nat) (F : Mem 64 → Prop),
-            nX ≤ n' ∧ n' + T.frame.raBytes ≤ 2 ^ 64 ∧ T.frameSpec.raReg (T.mach.data st) ra' ∧
-            (T.mach.mem (T.mach.data st) =⋆
-              Eq m' ⋆ T.Entry (T.mach.getGpr (T.mach.data st) T.frame.sp) ra' n' ⋆
-                F ⋆ (Eq ro.mem ⋆ R))))
-      (T.mach.mkState s (T.mach.labelAddr h sym))
+  T.FnSpecStackGen h (some ro) (T.mach.labelAddr h sym) spec n nX
+
+/-- Stack-argument + SLRO open-world indirect-call contract table over raw 64-bit code pointers. -/
+def CodeSpecStackOk (h : T.mach.Host) (ro : RoState) (Ψ : CodeSpecEnv)
+    (indBound nX : Nat) : Prop :=
+  ∀ (p : BitVec 64) (as bs : List Ty),
+    T.FnSpecStackGen h (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX
 
 end Target
 
@@ -620,26 +644,23 @@ theorem stackArgsMem_of_array64 (I : Isa) (base : BitVec 64) :
       exact stackArgsMem_of_array64 I base (ts := ts) (args := args) h' hw ha
     · cases h
 
-/-- At `stackArgCount as = 0`, `Target.FnSpecRoStack` is logically equivalent to
-`Target.FnSpecRo`. -/
-theorem Target.FnSpecRoStack.iff_fnSpecRo (T : Target) {h : T.mach.Host} {ro : RoState}
-    {sym : Sym} {as bs : List Ty} {spec : Spec as bs} {n nX : Nat}
-    (hk : T.toIsa.stackArgCount as = 0) :
-    T.FnSpecRoStack h ro sym spec n nX ↔ T.FnSpecRo h ro sym spec n nX := by
+private theorem Target.FnSpecStackAtStep.iff_fnSpecAtStep (T : Target) {h : T.mach.Host}
+    {addr : T.mach.Addr} {as bs : List Ty} {args : Tup Val as} {m : Mem 64}
+    {Q : Post bs} {X : XPost} {n nX : Nat} {s : T.mach.MData} {ra : T.mach.Addr}
+    {Fframe : Mem 64 → Prop} (hk : T.toIsa.stackArgCount as = 0) :
+    (∀ locs, T.FnSpecStackAtStep h addr args m Q X n nX locs s ra Fframe) ↔
+      T.FnSpecAtStep h addr args m Q X n nX s ra Fframe := by
   constructor
-  · intro hst args m Q X hspec s ra R ⟨locs0, hal0, htr0⟩ hra hsp hmem
+  · intro hst ⟨locs0, hal0, htr0⟩ hra hsp hmem
     obtain ⟨halS, _⟩ := T.toIsa.assignArgsStack_of_assignArgs hal0
     have hargsS : T.ArgsInStack args s (abiRegsToLocs locs0) :=
       ⟨halS, (trel_abiLocRegHolds_of_abiRegs T.mach s locs0 args).mpr htr0⟩
     have hmemS : T.mach.mem s =⋆ Eq m ⋆
-        T.EntryStack (T.mach.getGpr s T.frame.sp) ra n (abiRegsToLocs locs0) args ⋆
-        (Eq ro.mem ⋆ R) := by
-      unfold Target.EntryStack
-      rw [StackArgsMem_of_abiRegs, sep_emp]
-      exact hmem
-    have hev := hst args m Q X hspec (abiRegsToLocs locs0) s ra R hargsS hra hsp hmemS
+        T.EntryStack (T.mach.getGpr s T.frame.sp) ra n (abiRegsToLocs locs0) args ⋆ Fframe := by
+      unfold Target.EntryStack; rw [StackArgsMem_of_abiRegs, sep_emp]; exact hmem
+    have hev := hst (abiRegsToLocs locs0) hargsS hra hsp hmemS
     simpa only [Target.ExitStack, Target.Exit, hk, Nat.mul_zero, Nat.add_zero] using hev
-  · intro hro args m Q X hspec locs s ra R ⟨halS, htrS⟩ hra hsp hmem
+  · intro hro locs ⟨halS, htrS⟩ hra hsp hmem
     rw [T.toIsa.assignArgsStack_eq_of_zero hk] at halS
     cases hal0 : T.toIsa.assignArgs as with
     | none => rw [hal0] at halS; cases halS
@@ -650,11 +671,36 @@ theorem Target.FnSpecRoStack.iff_fnSpecRo (T : Target) {h : T.mach.Host} {ro : R
       have hargs0 : T.ArgsIn args s :=
         ⟨locs0, hal0, (trel_abiLocRegHolds_of_abiRegs T.mach s locs0 args).mp htrS⟩
       have hmem0 : T.mach.mem s =⋆ Eq m ⋆
-          T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ (Eq ro.mem ⋆ R) := by
-        unfold Target.EntryStack at hmem
-        rwa [StackArgsMem_of_abiRegs, sep_emp] at hmem
-      have hev := hro args m Q X hspec s ra R hargs0 hra hsp hmem0
+          T.Entry (T.mach.getGpr s T.frame.sp) ra n ⋆ Fframe := by
+        unfold Target.EntryStack at hmem; rwa [StackArgsMem_of_abiRegs, sep_emp] at hmem
+      have hev := hro hargs0 hra hsp hmem0
       simpa only [Target.ExitStack, Target.Exit, hk, Nat.mul_zero, Nat.add_zero] using hev
+
+/-- At `stackArgCount as = 0`, `Target.FnSpecStackGen` is logically equivalent to
+`Target.FnSpecGen` for arbitrary entry PC `addr` and optional SLRO state `ro?`. -/
+theorem Target.FnSpecStackGen.iff_fnSpecGen (T : Target) {h : T.mach.Host} {ro? : Option RoState}
+    {addr : T.mach.Addr} {as bs : List Ty} {spec : Spec as bs} {n nX : Nat}
+    (hk : T.toIsa.stackArgCount as = 0) :
+    T.FnSpecStackGen h ro? addr spec n nX ↔ T.FnSpecGen h ro? addr spec n nX := by
+  cases ro? with
+  | none =>
+    exact ⟨fun hst args m Q X hs s ra R =>
+        (Target.FnSpecStackAtStep.iff_fnSpecAtStep T hk).mp (fun l => hst args m Q X hs l s ra R),
+      fun hro args m Q X hs l s ra R =>
+        (Target.FnSpecStackAtStep.iff_fnSpecAtStep T hk).mpr (hro args m Q X hs s ra R) l⟩
+  | some ro =>
+    exact ⟨fun hst args m Q X hs s ra R =>
+        (Target.FnSpecStackAtStep.iff_fnSpecAtStep T hk).mp (fun l => hst args m Q X hs l s ra R),
+      fun hro args m Q X hs l s ra R =>
+        (Target.FnSpecStackAtStep.iff_fnSpecAtStep T hk).mpr (hro args m Q X hs s ra R) l⟩
+
+/-- At `stackArgCount as = 0`, `Target.FnSpecRoStack` is logically equivalent to
+`Target.FnSpecRo`. -/
+theorem Target.FnSpecRoStack.iff_fnSpecRo (T : Target) {h : T.mach.Host} {ro : RoState}
+    {sym : Sym} {as bs : List Ty} {spec : Spec as bs} {n nX : Nat}
+    (hk : T.toIsa.stackArgCount as = 0) :
+    T.FnSpecRoStack h ro sym spec n nX ↔ T.FnSpecRo h ro sym spec n nX :=
+  Target.FnSpecStackGen.iff_fnSpecGen T hk
 
 /-- Lift any legacy `Target.FnSpec` (whose signature takes `0` stack args) into
 `Target.FnSpecRoStack` for arbitrary `.rodata` state `ro`. -/

@@ -733,6 +733,19 @@ public theorem shiftCount_interp_eq [Labels]
       (∀ (sOff : Int64), spOffAfter.toInt + 8 ≤ sOff.toInt →
         SlotEq sp₀ (scrBufs.map Prod.fst) curRa st₁'.data.dmem st₂'.data.dmem
           sOff (env.lookupSlot sOff)))
+    (fun spOffAfter envBefore =>
+      envBefore = env ∧ st₁'.pc = st₂'.pc ∧
+      st₁'.data.regs.get64 .rsp = sp₀ + spOffAfter.toBitVec ∧
+      st₂'.data.regs.get64 .rsp = sp₀ + spOffAfter.toBitVec ∧
+      Mem.loadInt st₁'.data.dmem (sp₀ + spOffAfter.toBitVec) 8 =
+        some (Int.ofBytes (Int.toBytes 8 p.upper.toBitVec.toInt)) ∧
+      Mem.loadInt st₂'.data.dmem (sp₀ + spOffAfter.toBitVec) 8 =
+        some (Int.ofBytes (Int.toBytes 8 p.upper.toBitVec.toInt)) ∧
+      NonRspLowEq sp₀ (scrBufs.map Prod.fst) curRa env st₁'.data st₂'.data ∧
+      CallerStackPres spTop depthOff d₁.dmem d₂.dmem st₁'.data.dmem st₂'.data.dmem ∧
+      (∀ (sOff : Int64), spOffAfter.toInt + 8 ≤ sOff.toInt →
+        SlotEq sp₀ (scrBufs.map Prod.fst) curRa st₁'.data.dmem st₂'.data.dmem
+          sOff (env.lookupSlot sOff)))
     (fun envAtRet =>
       envAtRet = env ∧ st₁'.pc = curRa ∧ st₂'.pc = curRa ∧
       st₁'.data.regs.get64 .rsp = sp₀ + 8#64 ∧ st₂'.data.regs.get64 .rsp = sp₀ + 8#64 ∧

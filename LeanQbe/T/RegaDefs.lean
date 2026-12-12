@@ -100,6 +100,7 @@ structure Ext where
   callees : List (Sym × List Ty × List Ty) := []
   exits : List Sym := []
   hasStackAlloc : Bool := false
+  hasCallInd : Bool := false
   deriving DecidableEq, Repr, Inhabited
 
 mutual

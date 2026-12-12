@@ -220,7 +220,7 @@ theorem p1_2_reloc_and_sym_bounds_enforced :
 theorem p1_2_elf64_sound_bounds_witness (inp : Elf64Input) (elf : ByteArray)
     (h : serializeElf64 inp = .ok elf) :
     (∀ (j : Nat) (hj : j < inp.relocs.length), inp.relocs[j].offset + 4 ≤ inp.text.size) ∧
-    (∀ s ∈ inp.syms, s.isDefined = true → s.inRodata = false →
+    (∀ s ∈ inp.syms, s.isDefined = true → s.inRodata = false → s.inDataRelRo = false →
       s.textOff + s.size ≤ inp.text.size) ∧
     (∀ ms ∈ inp.mapSyms, ms.textOff ≤ inp.text.size) ∧
     (∃ w : Elf64SoundWitness inp elf,

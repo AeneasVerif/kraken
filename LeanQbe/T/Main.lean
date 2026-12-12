@@ -139,11 +139,38 @@ reachable during `Rega.lowerExpr` traversal (pruning the statically dead arm of 
     Blocks.extAux bs cs₁ xs₁ hsa₁
 end
 
-/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`) from a typed function. -/
+mutual
+/-- True iff a reachable `.callInd` occurs during `Rega.lowerExpr` traversal (pruning statically
+dead `.jnz (.imm b)` arms identically to `Expr.extAux`). -/
+@[expose] def Expr.hasCallInd {rs : List Ty} :
+    Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
+  | .let_ (ts := ts) _ k => Expr.hasCallInd (k (Tup.units ts))
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k => Expr.hasCallInd (k ())
+  | .store _ _ k => Expr.hasCallInd k
+  | .call (bs := bs) _ _ k _ | .callTable (bs := bs) _ _ _ k => Expr.hasCallInd (k (Tup.units bs))
+  | .callInd _ _ _ => true
+  | .stackalloc _ _ (ts := ts) body k =>
+    Expr.hasCallInd (body () ()) || Expr.hasCallInd (k (Tup.units ts))
+  | .jnz (.imm b) t e => if b then Expr.hasCallInd t else Expr.hasCallInd e
+  | .jnz (.var _) t e => Expr.hasCallInd e || Expr.hasCallInd t
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
+  | .group (sig := sig) bodies k =>
+    let ls := Tup.units sig
+    Expr.hasCallInd (k ls) || Blocks.hasCallInd (bodies ls)
+
+/-- Mutual helper for `Expr.hasCallInd` over `Blocks`. -/
+@[expose] def Blocks.hasCallInd {rs : List Ty} :
+    {sig : List (List Ty)} → Blocks (fun _ => Unit) (fun _ => Unit) rs sig → Bool
+  | _, .nil => false
+  | _, .cons (ts := ts) b bs => Expr.hasCallInd (b (Tup.units ts)) || Blocks.hasCallInd bs
+end
+
+/-- Extract `Rega.Ext` (callee signatures, exit targets, `hasStackAlloc`, `hasCallInd`) from a
+typed function. -/
 @[expose] def Fn.ext (f : Fn) : Rega.Ext :=
-  let (cs, xs, hsa) :=
-    Expr.extAux (f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)) [] [] false
-  ⟨cs.reverse, xs.reverse, hsa⟩
+  let e := f.body (fun _ => Unit) (fun _ => Unit) (Tup.units f.as)
+  let (cs, xs, hsa) := Expr.extAux e [] [] false
+  ⟨cs.reverse, xs.reverse, hsa, e.hasCallInd⟩
 
 /-- Parameterized staged post-`Legal` mid-end accepting optional precomputed `CrossPlan` pairs
 `p12?` and `p34?`. When both are `none`, reduces definitionally to `Fn.midStage lt ef`. -/

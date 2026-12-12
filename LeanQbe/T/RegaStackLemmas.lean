@@ -120,8 +120,8 @@ private theorem isZeroLeaf_effExtStack (I : Isa) (h : I.Hints) (E : Ext)
   | false => simp [isZeroLeaf, effExtStack, hz]
   | true =>
     have hz' := hz; simp only [isZeroLeafStack, isZeroLeaf, Bool.and_eq_true] at hz'
-    simp [isZeroLeaf, effExtStack, hz, Hints.toLocalHints_totalSlots, hz'.1.1.1.1.1.1,
-      hz'.1.1.1.1.1.2]
+    simp [isZeroLeaf, effExtStack, hz, Hints.toLocalHints_totalSlots, hz'.1.1.1.1.1.1.1,
+      hz'.1.1.1.1.1.1.2]
 private theorem effFrame_effExtStack (I : Isa) (h : I.Hints) (E : Ext) (tables : List CallTable)
     (k_in : Nat) :
     effFrame I h.toLocalHints (effExtStack I h E tables k_in) [] =
@@ -2232,10 +2232,10 @@ private theorem lowerExprStack_jnz_ok
         simp only [Bool.false_eq_true, ite_false] at hle hlt hfin
         obtain ⟨rfl, rfl, rfl, rfl⟩ := finishJnzBranch_some hfin
         obtain ⟨hbr, hce⟩ := List.IsInfixAt.append hcf
-        obtain ⟨_, hlab, hrun⟩ :=
-          thread_ok (Q_cur := Q_cur) (X_cur := X_cur) hy.toBase ht hD (hth.1 rfl)
+        obtain ⟨_, hlab, hrun⟩ := thread_ok (Ψ := fun _ _ _ _ _ _ _ => False) (Q_cur := Q_cur)
+          (X_cur := X_cur) hy.toBase ht hD (hth.1 rfl)
         exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
-          ⟨fun htk => hrun (hwp.1 (by simpa using htk)) nv s' σ1 hA'
+          ⟨fun htk => hrun (wpRo_to_wpRoInd _ _ (hwp.1 (by simpa using htk))) nv s' σ1 hA'
             (by rw [isZeroLeaf_effExtStack]; exact inv_ro_iff.mpr ⟨hdisj, hI'⟩),
            fun hnt => runE ft _ s' hA' hI' hle hce (FT_congr (by simp [Nat.add_assoc]) hft)
             (hwp.2 (by simpa using hnt))⟩
@@ -2243,10 +2243,10 @@ private theorem lowerExprStack_jnz_ok
         simp only [ite_true] at hle hlt hfin
         obtain ⟨rfl, rfl, rfl, rfl⟩ := finishJnzBranch_some hfin
         obtain ⟨hbr, hct⟩ := List.IsInfixAt.append hcf
-        obtain ⟨_, hlab, hrun⟩ :=
-          thread_ok (Q_cur := Q_cur) (X_cur := X_cur) hy.toBase he hD (hth.2 rfl)
+        obtain ⟨_, hlab, hrun⟩ := thread_ok (Ψ := fun _ _ _ _ _ _ _ => False) (Q_cur := Q_cur)
+          (X_cur := X_cur) hy.toBase he hD (hth.2 rfl)
         exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
-          ⟨fun htk => hrun (hwp.2 (by simpa using htk)) nv s' σ1 hA'
+          ⟨fun htk => hrun (wpRo_to_wpRoInd _ _ (hwp.2 (by simpa using htk))) nv s' σ1 hA'
             (by rw [isZeroLeaf_effExtStack]; exact inv_ro_iff.mpr ⟨hdisj, hI'⟩),
            fun hnt => runT ft _ s' hA' hI' hlt hct (FT_congr (by simp [Nat.add_assoc]) hft)
             (hwp.1 (by simpa using hnt))⟩

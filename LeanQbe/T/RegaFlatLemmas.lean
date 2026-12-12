@@ -1326,13 +1326,41 @@ theorem lowerFlatExpr_eq (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {tables : 
         dsimp only
         rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf (nv + 1) nl (ip + 1)
           q.2 ft fwd fwdTgts spCur]
-  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => rfl
-  | .callInd fn _ args _, _, _, _, _, _, _, _, hΓ, _, hvm, _, hwf,
-      _, _, _, _, _, _, _, _ => by
+  | .fnAddr sym k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
+    dsimp only [TFlat.wfCheck] at hwf
+    dsimp only [lowerFlatExpr, denote, lowerExpr]
+    cases stepPre I h ip st with
+    | none => rfl
+    | some p =>
+      dsimp only
+      have hΓ' := CtxTypes.cons (a := i64) (v := (nv : VNat i64)) hΓ
+      have hvm' := hvm.cons i64 (nv : VNat i64)
+      cases lowerFnAddr I h nv p.2 sym with
+      | none => rfl
+      | some q =>
+        dsimp only
+        rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf (nv + 1) nl (ip + 1)
+          q.2 ft fwd fwdTgts spCur]
+  | .callInd fnArg bs args k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
+      nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [lowerFlatExpr, denote]
-    rw [denoteArg_eq_flatArg hΓ hvm fn hwf.1.1, denoteArgs_eq_flatArgs hΓ hvm args hwf.1.2]
-    rfl
+    rw [denoteArg_eq_flatArg hΓ hvm fnArg hwf.1.1, denoteArgs_eq_flatArgs hΓ hvm args hwf.1.2]
+    dsimp only [lowerExpr]
+    cases stepPre I h ip st with
+    | none => rfl
+    | some p =>
+      dsimp only
+      cases lowerCallIndStep (bs := bs) I h E nv ip p.2 (flatArg vDepth vEnv fnArg)
+          (flatArgs vDepth vEnv args) usesYmm with
+      | error _ => rfl
+      | ok q =>
+        dsimp only
+        have hΓ' := CtxTypes.push (Tup.levels bs nv) hΓ
+        have hvm' := trieProjMatch_insertVLevels (ts := bs) (nv := nv) hvm
+        rw [lowerFlatExpr_eq I h E fn k hΓ' hΔ hvm' hlm hwf.2 (nv + bs.length) nl (ip + 1)
+          q.2 ft fwd fwdTgts spCur]
   | .load t a k, Γ, Δ, vs, ls, vDepth, vEnv, lEnv, hΓ, hΔ, hvm, hlm, hwf,
       nv, nl, ip, st, ft, fwd, fwdTgts, spCur => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf

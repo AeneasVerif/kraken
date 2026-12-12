@@ -79,7 +79,15 @@ open LeanQbe.T.Arm64.AsmV2.NativeBridge LeanQbe.T.Native
 @[expose] public def ctCheckOp (scrSizes : List Nat) (frameBound : Nat) (env : CtEnv)
     {w : RegWidth} (op : Operation w) : Option InstrStepResult :=
   match op with
-  | .SDIV .. | .UDIV .. | .BLR .. | .BR .. => none
+  | .SDIV .. | .UDIV .. | .BR .. => none
+  | .BLR target =>
+    if !(env.readRegOrZr target).isPub then none
+    else match env.sp with
+      | .spRel spOff =>
+        if decide (-(frameBound : Int) ≤ spOff.toInt ∧ spOff.toInt ≤ 0) then
+          some (.callInd spOff env)
+        else none
+      | _ => none
   | .LDR dst (.lit (.addr _)) | .LDRSW dst (.lit (.addr _)) =>
     let _ := dst; none
   | .LDR dst (.lit (.pool _)) | .LDRSW dst (.lit (.pool _)) =>
@@ -743,6 +751,44 @@ private theorem ctCheckBl_sound {target : ConstExpr} {res : InstrStepResult}
       · rw [decide_eq_false hoff] at hchk; cases hchk
     | _ => rw [hsp] at hchk; cases hchk
 
+private theorem ctCheckBlr_sound {target : RegOrZr .W64} {res : InstrStepResult}
+    (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
+    (hchk : ctCheckOp (scrBufs.map (fun b => b.2.length)) frameBound env (.BLR target) = some res)
+    (p : Std.Rco Int64)
+    (htr₁ : arm64EffectsTrace tr₁ st₁'
+      ((Operation.BLR target).interp p d₁ (fun d => .done ⟨d, p.upper⟩)
+        (fun t d => .done ⟨d, t⟩)))
+    (htr₂ : arm64EffectsTrace tr₂ st₂'
+      ((Operation.BLR target).interp p d₂ (fun d => .done ⟨d, p.upper⟩)
+        (fun t d => .done ⟨d, t⟩))) :
+    tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
+  dsimp only [Operation.interp, MachineData.setRegOrZr] at htr₁ htr₂
+  dsimp only [ctCheckOp] at hchk
+  by_cases hpub : (env.readRegOrZr target).isPub = true
+  · simp only [hpub, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hchk
+    cases hsp : env.sp with
+    | spRel spOff =>
+      rw [hsp] at hchk; dsimp only at hchk
+      by_cases hoff : -(frameBound : Int) ≤ spOff.toInt ∧ spOff.toInt ≤ 0
+      · simp only [hoff.1, hoff.2, and_self, decide_true, ↓reduceIte, Option.some.injEq] at hchk
+        subst hchk
+        have htgtEq : d₁.regs.getRegOrZr target = d₂.regs.getRegOrZr target :=
+          (ctLowEq_readRegOrZr hlow target).eq_of_isPub hpub
+        rw [← htgtEq] at htr₂
+        rcases htr₁ with ⟨rfl, rfl⟩; rcases htr₂ with ⟨rfl, rfl⟩
+        have hspv := hlow.2.1; rw [hsp] at hspv
+        have hlr : BitVec.ofInt 64 p.upper.toInt = p.upper.toBitVec :=
+          (int64_toBitVec_eq_ofInt p.upper).symm
+        refine ⟨rfl, rfl, rfl, ?_, ?_, hlr, hlr, ?_, hlow.2.2.1, rfl, rfl⟩
+        · simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_SP_setXReg] using hspv.1
+        · simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_SP_setXReg] using hspv.2
+        · intro r hne
+          simpa [Reg64s.setRegOrZr, Reg64s.setRegOrZr64, reg64s_getXReg_setXReg,
+            xreg_beq_false hne] using hlow.1 r
+      · rw [decide_eq_false hoff] at hchk; cases hchk
+    | _ => rw [hsp] at hchk; cases hchk
+  · rw [Bool.eq_false_iff.mpr hpub] at hchk; cases hchk
+
 private theorem ctCheckRet_sound {target : RegOrZr .W64} {res : InstrStepResult}
     (hlow : CtLowEq sp₀ (scrBufs.map Prod.fst) curRa env d₁ d₂)
     (hchk : ctCheckOp (scrBufs.map (fun b => b.2.length)) frameBound env (.RET target) = some res)
@@ -790,8 +836,9 @@ public theorem ctCheckOp_sound {w : RegWidth} {op : Operation w} {res : InstrSte
       (op.interp p d₂ (fun d => .done ⟨d, p.upper⟩) (fun t d => .done ⟨d, t⟩))) :
     tr₁ = tr₂ ∧ StepPost spTop sp₀ depthOff scrBufs curRa frameBound env d₁ d₂ p st₁' st₂' res := by
   cases op with
-  | SDIV _ _ _ | UDIV _ _ _ | BLR _ | BR _ =>
+  | SDIV _ _ _ | UDIV _ _ _ | BR _ =>
     dsimp only [ctCheckOp] at hchk; cases hchk
+  | BLR _ => exact ctCheckBlr_sound hlow hchk p htr₁ htr₂
   | LDR dst src =>
     dsimp only [Operation.interp, AddrOrLit.interpLoad] at htr₁ htr₂
     cases src with

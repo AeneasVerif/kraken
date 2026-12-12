@@ -2270,6 +2270,16 @@ private def x64LayoutHostSpec (hcl : Rega.LabelClean x64Target.toIsa) :
     cases hfn
     refine ⟨.instr (x64SymAddrI sym rd), ?_, rfl, rfl, fun h => by cases h⟩
     simp [x64Target, x64Isa, x64Frame, x64SymAddr, emitClean]
+  callInd_not_reloc := by
+    intro r fn hr hfn
+    cases hr; cases hfn
+    refine ⟨.instr (x64CallRegI .rax), ?_, rfl, rfl, fun h => by cases h⟩
+    simp [x64Target, x64Isa, x64Frame, x64CallReg, emitClean]
+  fnAddr_not_reloc := by
+    intro fn hfn rd sym _ _
+    cases hfn
+    refine ⟨.instr (x64SymAddrI sym rd), ?_, rfl, rfl, fun h => by cases h⟩
+    simp [x64Target, x64Isa, x64Frame, x64SymAddr, emitClean]
 
 /-- **Main x86-64 X4 soundness theorem (with call tables):** if `Rega.lowerFn` emits `origCode`
 with `tables` and `x64LayoutDirs origCode` is placed at `k₀` in `host`, then `host` satisfies
@@ -2290,6 +2300,31 @@ public theorem x64_lowerFn_layout_tables_correct (hcl : Rega.LabelClean x64Targe
     x64Target.FnSpec host f.name (Func.spec Γ f.body) n nX :=
   layoutDirs_lowerFn_tables_correct (x64LayoutHostSpec hcl) host hints E tables f Γ n nX bound
     hwf hl hc hu hfr hn hcal hex htables
+
+/-- **Master x86-64 X4 generalized soundness theorem:** lifts `Rega.lowerFn_gen_correct`
+(`.roAddr`, `.fnAddr`, `.callTable`, `.callInd`, `.stackalloc`) across `x64LayoutDirs`. -/
+public theorem x64_lowerFn_layout_gen_correct (hcl : Rega.LabelClean x64Target.toIsa)
+    (host : x64Mach.Host) (hints : x64Target.toIsa.Hints) (E : Rega.Ext)
+    (tables : List CallTable) (ro : RoState) (f : Fn) (Γ : Env) (Ψ : CodeSpecEnv)
+    (n nX indBound : Nat) (bound : Sym → Nat)
+    {origCode : List Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hl : Rega.lowerFn x64Target.toIsa hints E f tables = .ok origCode)
+    (hc : (x64LayoutDirs origCode).IsInfixAt (x64Mach.prog host) k₀)
+    (hu : x64Target.LabelsUnique host) (hfr : Rega.effFrame x64Target.toIsa hints E tables ≤ n)
+    (hn : n + x64Frame.raBytes ≤ 2 ^ 64)
+    (hcal : ∀ (g : Sym) (as bs : List Ty), (g, as, bs) ∈ E.callees →
+      x64Target.FnSpecRo host ro g (Γ g as bs) (bound g) nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + bound g ≤ n)
+    (hex : ∀ (g : Sym), g ∈ E.exits → x64Target.Defined host g ∧ nX ≤ n)
+    (htables : x64Target.TablesOk host tables) (hro : x64Target.RoAddrOk host ro)
+    (hca : x64Target.CodeAddrOk host ro)
+    (hcs : E.hasCallInd = true →
+      x64Target.CodeSpecOk host ro Ψ indBound nX ∧
+        Rega.effFrame x64Target.toIsa hints E tables + x64Frame.raBytes + indBound ≤ n) :
+    x64Target.FnSpecGen host (some ro) (x64Mach.labelAddr host f.name)
+      (Func.specRoInd ro Γ Ψ f.body) n nX :=
+  layoutDirs_lowerFn_gen_correct (x64LayoutHostSpec hcl) host hints E tables ro f Γ Ψ n nX
+    indBound bound hwf hl hc hu hfr hn hcal hex htables hro hca hcs
 
 /-- **Main x86-64 X4 soundness theorem (with call tables & SLRO `.rodata`):** if `Rega.lowerFn`
 emits `origCode` with `tables` and `x64LayoutDirs origCode` is placed at `k₀` in `host`, then
