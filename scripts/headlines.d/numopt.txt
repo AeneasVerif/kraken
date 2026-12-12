@@ -134,3 +134,14 @@ LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_close_leaf_pool_signsplit
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_close_leaf_signsplit
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_rashomon_opt
+LeanQbe.T.Examples.NumOpt.L0CardProc LeanQbe.T.Examples.NumOpt.bwenL0CardSolver_callSpec
+LeanQbe.T.Examples.NumOpt.L0CardProc LeanQbe.T.Examples.NumOpt.bwenL0CardPath_callSpec
+LeanQbe.T.Examples.NumOpt.L0CardProc LeanQbe.T.Examples.NumOpt.l0_card_topm_rashomon_sound
+LeanQbe.T.Examples.NumOpt.L0CardProc LeanQbe.T.Examples.NumOpt.l0_card_global_opt_sound
+LeanQbe.T.Examples.NumOpt.L0CardProc LeanQbe.T.Examples.NumOpt.l0_card_path_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardSolverReal
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardSolverX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardPathX64_spec
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardSolverX64_topm_rashomon_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardSolverX64_global_opt_sound
+LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver LeanQbe.T.Amd64.Examples.NativeNumOptL0CardSolver.bwenL0CardPathX64_sound
