@@ -36,7 +36,7 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeFlintArf`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `flintArfX64Cert`: sharded SysV x86-64 `LinkedCert` over all `106` functions
+* `flintArfX64Cert`: sharded SysV x86-64 `LinkedCert` over all `102` functions
   of `flintArfUnit.mod` (`19` parallel `Seg*` shards).
 * `flintArfImg`: kernel-validated relocation-free code image assembled from `7`
   multi-file `ImageCheck` shards exporting `14` symbol(s).

@@ -17,7 +17,7 @@
         "LeanQbe.T.Examples.Flint.Proofs",
         "LeanQbe.T.Std.BigNum"
       ],
-      "fn_count": 106,
+      "fn_count": 102,
       "est_dirs_x64": 5731,
       "est_dirs_arm64": 5057,
       "max_bound": 2048,
@@ -27,24 +27,24 @@
       "flat_batch_size": 160,
       "slices": [
         [0, 8],
-        [8, 16],
-        [16, 24],
-        [24, 28],
-        [28, 29],
-        [29, 30],
-        [30, 44],
-        [44, 60],
-        [60, 74],
-        [74, 78],
-        [78, 79],
-        [79, 95],
-        [95, 96],
-        [96, 100],
+        [8, 9],
+        [9, 10],
+        [10, 24],
+        [24, 25],
+        [25, 26],
+        [26, 40],
+        [40, 56],
+        [56, 70],
+        [70, 74],
+        [74, 75],
+        [75, 91],
+        [91, 92],
+        [92, 96],
+        [96, 97],
+        [97, 99],
+        [99, 100],
         [100, 101],
-        [101, 103],
-        [103, 104],
-        [104, 105],
-        [105, 106]
+        [101, 102]
       ],
       "multi_file_image": true,
       "image_groups": [
@@ -60,7 +60,7 @@
       "enc_files": 2,
       "chk_files": 4,
       "x64_sort_shards": 2,
-      "staged_segs": [9, 11],
+      "staged_segs": [1, 2, 9, 11],
       "exports": [
         "arf_is_zero",
         "arf_is_finite",
@@ -154,7 +154,7 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.Flint.Proofs"
       ],
-      "fn_count": 293,
+      "fn_count": 289,
       "est_dirs_x64": 26000,
       "est_dirs_arm64": 23000,
       "max_bound": 4096,
@@ -304,7 +304,7 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.Flint.Proofs"
       ],
-      "fn_count": 330,
+      "fn_count": 326,
       "est_dirs_x64": 31000,
       "est_dirs_arm64": 27500,
       "max_bound": 4096,
@@ -345,7 +345,7 @@
       "unit_open_ns": [
         "LeanQbe.T.Examples.Flint.Proofs"
       ],
-      "fn_count": 492,
+      "fn_count": 488,
       "est_dirs_x64": 47939,
       "est_dirs_arm64": 42500,
       "max_bound": 4096,

@@ -33,7 +33,10 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Flint.Proofs
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 
-qbe_realize flintCaCertUnit exports ["flint_ca_cert_exec"] (name := flintCaCert)
+set_option maxRecDepth 2048 in
+qbe_realize flintCaCertUnit
+  exports ["flint_ca_cert_exec"]
+  (name := flintCaCert) (chunkSize := 1) (staged := true) (imageShards := 16)
 
 /-- Closed host-free AArch64 `CodeImage.Spec` for `flint_ca_cert_exec`. -/
 public theorem flintCaCert_arm64_spec (scrLen : Nat := 131072) :

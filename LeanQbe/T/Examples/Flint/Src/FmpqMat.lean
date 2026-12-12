@@ -610,7 +610,7 @@ u64 fmpq_mat_charpoly(FlintPolyCtx *ctx, fmpq_poly_t *cp, const fmpq_mat_t *mat)
 "
 
 /-- Self-contained `fmpq_mat` + `Std.BigNum` QBE module (`0` externs, `0` exits, acyclic). -/
-def flintFmpqMatMod : Module := ⟨bigNumMod.fns ++ flintFmpqMat_fns, [], []⟩
+def flintFmpqMatMod : Module := ⟨bigNumMod.fns ++ flintFmpqMat_fns, [], [], []⟩
 
 end
 

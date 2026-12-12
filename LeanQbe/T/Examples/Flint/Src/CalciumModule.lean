@@ -72,7 +72,7 @@ def flintCalciumFns : List Fn :=
 
 /-- Closed self-contained QBE `Module` for the entire FLINT 3 / Arb / Qqbar / Calcium stack. -/
 def flintCalciumModule : Module :=
-  ⟨flintCalciumFns, [], []⟩
+  ⟨flintCalciumFns, [], [], []⟩
 
 end
 

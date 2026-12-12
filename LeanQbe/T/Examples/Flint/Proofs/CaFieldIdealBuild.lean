@@ -811,7 +811,7 @@ private theorem ca_ideal_region40_init {p : BitVec 64} {dP : BitVec 64 → Prop}
        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ R) m := by
   obtain ⟨mP, mR, rfl, hd, ⟨hReg, hdP⟩, hR⟩ := sep_iff.mp hm
   have hd2 := region_to_memDom (by decide) hReg
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 5 p (by decide) hReg
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 5 p (by decide) hReg
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
@@ -2005,7 +2005,6 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
   · have := congrArg BitVec.toNat hbad0
     rw [hesNat, show (0 : BitVec 64).toNat = 0 from rfl] at this; omega
   · rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-    simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
     obtain ⟨FA, hSpA, hReA⟩ := caCtxCoreAt_split_arena (m := m)
       (by framecalc using hm : (CaCtxCoreAt L ctx st ar cs 1 0 ⋆ _) m)
     refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
@@ -2046,7 +2045,7 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
             refine ⟨BitVec.ofNat 64 (es[k.toNat]'hklt), by rw [hfExtAddr]; exact hldFExtK, ?_⟩
             rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
             rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-            simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]; rw [heAddr]
+            rw [heAddr]
             let hBackOuter := hBack
             refine wp_join_state1 (t := i64) (α := BitVec 64) id
               (CaIdealStepPost L ctx f gens st ar cs es dF R (k.toNat + 1))
@@ -2186,7 +2185,6 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                                 rw [wp_load]; dsimp only [Arg.val]; refine ⟨cX, hldCx, ?_⟩
                                 rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
                                 rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-                                simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
                                 rw [show cX + (0 : BitVec 64) * 8 = cX by simp, wp_store]
                                 dsimp only [Arg.val]; refine ⟨okCx0, ?_⟩
                                 fwhile_vars (μ := fun v => es.length - v.toNat)
@@ -2217,7 +2215,6 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                                     refine ⟨eX, loadVal_cell64 (by framecalc using hmv), ?_⟩
                                     rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
                                     rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-                                    simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
                                     refine wp_join_state1 (t := i32) (α := BitVec 32) id
                                       (fun w32 m' => m' = mv ∧ w32 = wE)
                                       (fun _ w32 m' ⟨hmEq, hwEq⟩ => by

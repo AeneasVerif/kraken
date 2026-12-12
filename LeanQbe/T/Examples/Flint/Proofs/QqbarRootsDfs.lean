@@ -1474,11 +1474,11 @@ theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
       show (2 : BitVec 64).toNat = 2 from rfl, show (8 : BitVec 64).toNat = 8 from rfl,
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
   rw [wp_let_mul_eq, wp_let_add_eq, wp_let_add_eq, wp_load]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
+  simp only [Arg.val, lift2,
     show (0 : BitVec 64) * 24 = 0#64 from rfl, BitVec.add_zero]
   refine ⟨BitVec.ofNat 64 P.length, hldPlen, ?_⟩
   rw [wp_let_sub_eq, wp_load]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, hdegBv]
+  simp only [Arg.val, lift2, hdegBv]
   refine ⟨polyPtr, hldPoly, ?_⟩
   rw [wp_load]
   simp only [Arg.val]
@@ -1487,16 +1487,16 @@ theorem qqbar_sturm_isolate_dfs_wp (Γ : Env)
   simp only [Arg.val]
   refine ⟨polyPtr, hldPoly, ?_⟩
   rw [wp_let_add_eq, wp_load]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  simp only [Arg.val, lift2]
   refine ⟨arenaPtr, hldAr, ?_⟩
   rw [wp_let_add_eq, wp_load]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  simp only [Arg.val, lift2]
   refine ⟨arbPtr, hldArb, ?_⟩
   rw [wp_let_add_eq, wp_load]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  simp only [Arg.val, lift2]
   refine ⟨BitVec.ofNat 64 ar.top, hldTop, ?_⟩
   rw [wp_let_mul_eq, wp_let_add_eq, wp_let_mul_eq]
-  simp only [Arg.val, lift2, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte, hstCapBv, hivSzBv]
+  simp only [Arg.val, lift2, hstCapBv, hivSzBv]
   refine dfs_alloc_arena_call hArenaAlloc (by exact har : ar.clearRetired.Wf) (by omega) (by
     omega) (by omega)
     (by framecalc using hEnt) (fun ivStPtr ar1 m1 har1 hExtAr01 hivRes => ?_)

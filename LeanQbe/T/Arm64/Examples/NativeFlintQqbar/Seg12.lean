@@ -15,7 +15,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg12` (`[95..99)`, `4` fns)
+# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg12` (`[75..90)`, `15` fns)
 -/
 
 set_option autoImplicit false

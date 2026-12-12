@@ -86,7 +86,7 @@ private theorem wp_let_emin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     (hk : ∀ p : Tup Val [i64], p.1.toInt = -arfExpBound → wp Γ Q X (k p) m) :
     wp Γ Q X (.let_ { sig := [i64, i64], code := OpCode.sub i64,
                       args := (Arg.imm 0, Arg.imm 288230376151711744, ()) } k) m := by
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_sub_eq]
   dsimp only [lift2, Arg.val]
   exact hk ((0 : BitVec 64) - 288230376151711744, ()) bv64_neg_arfExpBound_toInt
 
@@ -837,7 +837,7 @@ theorem arf_get_mag_wp (Γ : Env)
       (by rw [hblI]; unfold arfExpBound at *; omega)
       (by rw [hblI]; unfold arfExpBound at *; omega), hblI]
   have hremIff := arf_top64_rem_ne_zero_iff top sticky
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   dsimp only [lift2, Arg.val]
   fjoin_vars (inv := fun mv ev m1 =>
     m = m1 ∧ magLimbMin ≤ mv.toNat ∧ mv.toNat < magLimbTop ∧
@@ -862,7 +862,7 @@ theorem arf_get_mag_wp (Γ : Env)
         rw [BitVec.toNat_add, hmBvN, show (1 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by unfold magLimbTop at hmHi; omega)]
       have hJout := hJ
-      rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+      rw [wp_let_add_eq]
       dsimp only [lift2, Arg.val]
       fjoin_vars (inv := fun mv ev m1 =>
         m = m1 ∧ magLimbMin ≤ mv.toNat ∧ mv.toNat < magLimbTop ∧
@@ -2206,7 +2206,7 @@ theorem arf_add_err_wp (Γ : Env)
       MagSlot eyP ⋆ MagSlot ezP ⋆ MagSlot ymP ⋆ ArfSlot res ⋆ MagSlot err ⋆ HdrTail) m6 := by
     dsimp only [HdrTail, x1P, y1P, exP, eyP, ezP, ymP]; framecalc using hm6
   -- 5. Compute `p2 = min(prec' + 32, 65536)` and round `x1, y1`
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   dsimp only [lift2, Arg.val]
   fjoin_vars (inv := fun p2 mP => m6 = mP ∧ 1 ≤ p2.toNat ∧ p2.toNat ≤ arbPrecMax); rotate_left
   · have hp32N : (prec' + 32#64).toNat = prec'.toNat + 32 := by
@@ -2392,7 +2392,7 @@ theorem arf_add_err_wp (Γ : Env)
       have ⟨hshL, hshR⟩ := arf_add_sh_bounds hblA hblB hprecLe hmyLeMx hmxEq hmyEq hgapN hgapLe
       let R8 := x1Cells ⋆ y1Cells ⋆ MagAt exP vex ⋆ MagAt eyP vey ⋆ MagSlot ezP ⋆ MagSlot ymP ⋆
         ArfSlot res ⋆ MagSlot err ⋆ HdrTail
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      rw [wp_let_sext_eq]
       fjoin_vars (inv := fun sm se m9 =>
         ∃ (st3 : PoolState) (zsm : Int), st3.Wf ∧ st2.Extends st3 ∧ st3.len ≤ st2.len + 6150 ∧
           BigInt.Denotes st3 sm zsm ∧ biLimbs zsm ≤ 3074 ∧

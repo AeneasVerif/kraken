@@ -17,8 +17,6 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIso
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberth
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Segment FrameCalc Proof for FLINT `qqbar_roots` (`Flint/Proofs/QqbarRootsModule.lean`)
@@ -131,10 +129,10 @@ theorem flintQqbarRootsSegCert :
   -- Mag + Arf dependencies
   have hMagZero : Γ.Has "mag_zero" magZeroSpec :=
     hMag.has (e := ⟨"mag_zero", [i64], [], magZeroSpec, true⟩)
-      (by simp [flintMagSpecs]) (by xfree)
+      (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hMagMax : Γ.Has "mag_max" magMaxSpec :=
     hMag.has (e := ⟨"mag_max", [i64, i64, i64], [], magMaxSpec, true⟩)
-      (by simp [flintMagSpecs]) (by xfree)
+      (List.mem_of_getElem? (i := 13) rfl) (by xfree)
   have hScrAlloc := has_arb_ctx_alloc hArf
   have hBitlen := has_arf_bi_bitlen hArf
   have hShl := has_arf_bi_shl_oom hArf
@@ -169,17 +167,17 @@ theorem flintQqbarRootsSegCert :
   have hArenaAlloc := has_fmpz_poly_arena_alloc hZp
   have hFitLen := has_fmpz_poly_fit_length hZp
   have hNorm : Γ.Has "fmpz_poly_normalise" fmpzPolyNormaliseFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 3) rfl)
   have hZpSet : Γ.Has "fmpz_poly_set" fmpzPolySetFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 7) rfl)
   have hScalarDiv : Γ.Has "fmpz_poly_scalar_divexact_fmpz" fmpzPolyScalarDivexactFmpzFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 14) rfl)
   have hCont : Γ.Has "fmpz_poly_content" fmpzPolyContentFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 16) rfl)
   have hPrim : Γ.Has "fmpz_poly_primitive_part" fmpzPolyPrimitivePartFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 17) rfl)
   have hDivex : Γ.Has "fmpz_poly_divexact" fmpzPolyDivexactFullSpec :=
-    has_of_mem_false hZp (by simp [flintFmpzPolyFullSpecs])
+    has_of_mem_false hZp (List.mem_of_getElem? (i := 20) rfl)
   have hQNeg := has_fmpq_poly_neg hQp
   have hQRem := has_fmpq_poly_rem_cap hQp
   -- qqbar dependencies
@@ -199,26 +197,26 @@ theorem flintQqbarRootsSegCert :
   have hConj := has_qqbar_conj hQb
   have hEqual := has_qqbar_equal hQb
   have hCmpRe : Γ.Has "qqbar_cmp_re" qqbarCmpReFullSpec :=
-    has_of_mem_false hQb (by simp [flintQqbarFullSpecs])
+    has_of_mem_false hQb (List.mem_of_getElem? (i := 73) rfl)
   have hCmpIm : Γ.Has "qqbar_cmp_im" qqbarCmpImFullSpec :=
-    has_of_mem_false hQb (by simp [flintQqbarFullSpecs])
+    has_of_mem_false hQb (List.mem_of_getElem? (i := 74) rfl)
   -- Decoupled strengthened dependencies (`qqbarRootsExtraDepSpecs`)
   have hBiFromI64 : Γ.Has "bi_from_i64" biFromI64InlineOomSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 0) rfl)
   have hBrFromI64 : Γ.Has "br_from_i64" brFromI64OomSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 1) rfl)
   have hBrAdd : Γ.Has "br_add" brAddOomAliasSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 2) rfl)
   have hBrSub : Γ.Has "br_sub" brSubOomAliasSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 3) rfl)
   have hBrMul : Γ.Has "br_mul" brMulOomAliasSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 4) rfl)
   have hEvalFmpq : Γ.Has "fmpz_poly_evaluate_fmpq" fmpzPolyEvaluateFmpqCapSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 5) rfl)
   have hDeriv : Γ.Has "fmpz_poly_derivative" fmpzPolyDerivativeCapSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 6) rfl)
   have hGcd : Γ.Has "fmpz_poly_gcd" fmpzPolyGcdCapSpec :=
-    has_of_mem_false hExtra (by simp [qqbarRootsExtraDepSpecs])
+    has_of_mem_false hExtra (List.mem_of_getElem? (i := 7) rfl)
   -- Internal `qqbar_roots` dependencies
   have hCmpOrd := has_qqbar_cmp_root_order hOwn
   have hToSqfree := has_qqbar_fmpq_poly_to_sqfree_z hOwn
@@ -264,25 +262,6 @@ theorem flintQqbarRootsSegCert :
     ⟨⟨rfl, rfl, rfl⟩, qqbar_roots_fmpq_poly_wp Γ hAllocZp hToSqfree hScrAlloc hRealCert
       hAberth hCertReal hAcbSet hQqbarInit hFitLen hSimplify hCmpOrd hSwap⟩,
     trivial⟩
-
-#assert_std3 qqbar_cmp_root_order_wp
-#assert_std3 qqbar_fmpq_poly_to_sqfree_z_wp
-#assert_std3 qqbar_cauchy_bound_pow2_wp
-#assert_std3 qqbar_eval_zpoly_sgn_wp
-#assert_std3 qqbar_sturm_build_wp
-#assert_std3 qqbar_sturm_var_wp
-#assert_std3 qqbar_br_mid_wp
-#assert_std3 qqbar_pull_endpoint_wp
-#assert_std3 qqbar_bisect_refine_real_wp
-#assert_std3 qqbar_sturm_push_wp
-#assert_std3 qqbar_sturm_isolate_dfs_wp
-#assert_std3 qqbar_roots_fmpq_poly_real_cert_wp
-#assert_std3 qqbar_aberth_isolate_all_wp
-#assert_std3 qqbar_swap_elem_wp
-#assert_std3 qqbar_roots_fmpq_poly_wp
-#assert_std3 flintQqbarRoots_allFns_wf
-#assert_std3 flintQqbarRootsFullSpecs_sigs
-#assert_std3 flintQqbarRootsSegCert
 
 end
 

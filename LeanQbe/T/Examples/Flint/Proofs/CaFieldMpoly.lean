@@ -521,7 +521,7 @@ private theorem fmpzMpolyInitSlot_withDom_unpack {p : BitVec 64} {dP : BitVec 64
        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4) mP := by
     rcases hInit with ⟨c, e, nv, hEmp⟩ | hReg
     · exact ⟨c, e, 0#64, 0#64, nv, hEmp⟩
-    · obtain ⟨ws, hlen, harr⟩ := region_to_array64 5 p (by decide) hReg
+    · obtain ⟨ws, hlen, harr⟩ := region_to_array64C 5 p (by decide) hReg
       rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
       all_goals first | simp at hlen | skip
       simp only [array64] at harr
@@ -954,7 +954,6 @@ theorem ca_mpoly_from_fmpz_poly_var_wp (Γ : Env)
             refine ⟨cDst, loadVal_cell64 (by framecalc using hml), ?_⟩
             rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
             rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-            simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
             rw [hcAddr, wp_store]; dsimp only [Arg.val]; refine ⟨okC, ?_⟩
             fwhile_vars (μ := fun v => nvars.toNat - v.toNat)
               (inv := fun v mv => v.toNat ≤ nvars.toNat ∧
@@ -1000,7 +999,6 @@ theorem ca_mpoly_from_fmpz_poly_var_wp (Γ : Env)
                 rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
                 rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
                 rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-                simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
                 refine wp_join_state1 (t := i32) (α := BitVec 32) id
                   (fun w32 m' => m' = mv ∧ w32 = wExp)
                   (fun _ w32 m' ⟨hmEq, hwEq⟩ => by
@@ -1640,7 +1638,7 @@ private theorem ca_remap_map_reg_to_arr {mapPtr : BitVec 64} {mapN : Nat}
     (hm : (region mapPtr (8 * mapN) ⋆ R0) m3) :
     ∃ mapWs0 : List (BitVec 64), mapWs0.length = mapN ∧ (array64 mapPtr mapWs0 ⋆ R0) m3 := by
   obtain ⟨mMap, mRest3, huM3, hdM3, hMapReg, hRest3⟩ := sep_iff.mp hm
-  obtain ⟨mapWs0, hmapLen0, hmapArr0⟩ := region_to_array64 mapN mapPtr hFit hMapReg
+  obtain ⟨mapWs0, hmapLen0, hmapArr0⟩ := region_to_array64C mapN mapPtr hFit hMapReg
   exact ⟨mapWs0, hmapLen0, sep_iff.mpr ⟨mMap, mRest3, huM3, hdM3, hmapArr0, hRest3⟩⟩
 
 private theorem ca_remap_idx_addr {base i j : BitVec 64} {nv alloc : Nat}
@@ -1911,7 +1909,6 @@ theorem ca_mpoly_remap_wp (Γ : Env)
         (fun _ wN m' ⟨hmEq, hwEq⟩ => by
           subst m'; subst wN; simp only [Blocks.get, id]
           rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-          simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
           refine wp_call_spec hAlloc ?_; dsimp only [vals, Arg.val]
           refine ⟨ar1, FA2 ⋆ (cell64 dst cDst ⋆ cell64 (dst + 8#64) eDst ⋆
             cell64 (dst + 16#64) 0#64 ⋆ cell64 (dst + 24#64) (BitVec.ofNat 64 alloc) ⋆

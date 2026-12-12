@@ -2087,7 +2087,7 @@ theorem qqbar_poly_cert_real_wp (Γ : Env)
                               rw [BitVec.add_assoc]; rfl]; exact hlri0,
                             by rw [hw00, show scrPtr + (64 : BitVec 64) = scrPtr + 40#64 + 24#64 by
                               rw [BitVec.add_assoc]; rfl]; exact hlri1, hw0m, hwri,
-                            by rw [himEq]; exact magAt_to_slot_sep (by framecalc using hm5 :
+                            by rw [himEq]; exact magAt_to_slot_sepQ (by framecalc using hm5 :
                               (MagAt (scrPtr + 240#64) v0 ⋆ _) m5),
                             fun imVal m6 himAdd hm6 => ?_⟩
                           rw [himEq] at hm6
@@ -2123,7 +2123,7 @@ theorem qqbar_poly_cert_real_wp (Γ : Env)
                             (by unfold AcbCtxPtrs; framecalc using hw0P :
                               (AcbCtxPtrs ctx pool stL (scrPtr + 256#64) (scrCap - 256) ⋆ _) m8)
                           have hm8s :=
-                            magAt_to_slot_sep (by framecalc using hm8ctx :
+                            magAt_to_slot_sepQ (by framecalc using hm8ctx :
                               (MagAt (scrPtr + 240#64) imVal ⋆ _) m8)
                           wp_unfold
                           refine wp_call_spec hClamp ?_; dsimp only [vals, Arg.val]

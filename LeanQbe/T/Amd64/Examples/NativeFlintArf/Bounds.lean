@@ -19,7 +19,7 @@ meta import LeanQbe.T.Examples.Flint.Src.Arf
 
 Computes live register-allocation hints (`hints0..hints18`) and
 reverse-accumulated callee stack bounds (`ext0..ext18`) across all
-`19` slices of `flintArfMod` (`106` functions,
+`19` slices of `flintArfMod` (`102` functions,
 `maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports.
 -/
 
@@ -40,8 +40,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.Flint.Src.Arf.flintArfMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 106 then
-    throwError "Bounds (Amd64): expected 106 fns, got {flats.size}"
+  if flats.size != 102 then
+    throwError "Bounds (Amd64): expected 102 fns, got {flats.size}"
   let hintsFn := spillHintsFn x64Isa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -64,9 +64,8 @@ run_cmd do
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
-    #[(0, 8), (8, 16), (16, 24), (24, 28), (28, 29), (29, 30), (30, 44), (44, 60), (60, 74),
-      (74, 78), (78, 79), (79, 95), (95, 96), (96, 100), (100, 101), (101, 103), (103, 104),
-      (104, 105), (105, 106)]
+    #[(0, 8), (8, 9), (9, 10), (10, 24), (24, 25), (25, 26), (26, 40), (40, 56), (56, 70), (70, 74),
+      (74, 75), (75, 91), (91, 92), (92, 96), (96, 97), (97, 99), (99, 100), (100, 101), (101, 102)]
   let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

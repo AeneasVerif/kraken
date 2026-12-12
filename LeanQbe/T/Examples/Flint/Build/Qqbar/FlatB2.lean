@@ -13,10 +13,10 @@ meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Examples.Flint.Src.Qqbar
 
 /-!
-# Materialized `TFlatFn` Batch `2/3` (`[199..293)`, `94` fns)
+# Materialized `TFlatFn` Batch `2/3` (`[199..289)`, `90` fns)
 
-Arch-free slice materialization for `flintQqbarMod` (`fnSlice42..`
-`fnSlice79`). Zero Amd64/Arm64 or `MainHints`/`Spill`/`Live` imports.
+Arch-free slice materialization for `flintQqbarMod` (`fnSlice47..`
+`fnSlice81`). Zero Amd64/Arm64 or `MainHints`/`Spill`/`Live` imports.
 -/
 
 set_option autoImplicit false
@@ -57,9 +57,9 @@ run_cmd do
   let srcModE := Lean.mkConst ``flintQqbarMod
   let srcModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE
   let srcArr ← liftTermElabM <| peelListElems srcModFnsE
-  if srcArr.size != 293 then
-    throwError "FlatB2 (FlintQqbar): expected 293 fns, got {srcArr.size}"
-  let subSrc := (flintQqbarMod.fns.drop 199).take 94
+  if srcArr.size != 289 then
+    throwError "FlatB2 (FlintQqbar): expected 289 fns, got {srcArr.size}"
+  let subSrc := (flintQqbarMod.fns.drop 199).take 90
   let tfs : List TFlatFn :=
     subSrc.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
   let flatTy := Lean.mkConst ``LeanQbe.T.TFlatFn
@@ -70,14 +70,13 @@ run_cmd do
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat × Nat) :=
-    #[(42, 199, 201), (43, 201, 202), (44, 202, 203), (45, 203, 207), (46, 207, 208),
-      (47, 208, 209), (48, 209, 210), (49, 210, 211), (50, 211, 212), (51, 212, 213),
-      (52, 213, 216), (53, 216, 217), (54, 217, 218), (55, 218, 228), (56, 228, 230),
-      (57, 230, 231), (58, 231, 236), (59, 236, 237), (60, 237, 238), (61, 238, 239),
-      (62, 239, 255), (63, 255, 258), (64, 258, 259), (65, 259, 263), (66, 263, 265),
-      (67, 265, 266), (68, 266, 267), (69, 267, 270), (70, 270, 271), (71, 271, 273),
-      (72, 273, 274), (73, 274, 277), (74, 277, 278), (75, 278, 279), (76, 279, 280),
-      (77, 280, 281), (78, 281, 289), (79, 289, 293)]
+    #[(47, 199, 203), (48, 203, 204), (49, 204, 205), (50, 205, 206), (51, 206, 207),
+      (52, 207, 208), (53, 208, 209), (54, 209, 212), (55, 212, 213), (56, 213, 214),
+      (57, 214, 224), (58, 224, 226), (59, 226, 227), (60, 227, 232), (61, 232, 233),
+      (62, 233, 234), (63, 234, 235), (64, 235, 251), (65, 251, 254), (66, 254, 255),
+      (67, 255, 259), (68, 259, 261), (69, 261, 262), (70, 262, 263), (71, 263, 266),
+      (72, 266, 267), (73, 267, 269), (74, 269, 270), (75, 270, 273), (76, 273, 274),
+      (77, 274, 275), (78, 275, 276), (79, 276, 277), (80, 277, 285), (81, 285, 289)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     for (si, a, b) in slices do

@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` SysV x86-64 Cert Shard `Seg71` (`[271..273)`, `2` fns)
+# `FlintQqbar` SysV x86-64 Cert Shard `Seg71` (`[263..266)`, `3` fns)
 -/
 
 set_option autoImplicit false
@@ -28,6 +28,6 @@ open LeanQbe.T.Examples.Flint.Build.Qqbar
 open scoped LeanQbe.T in
 seg_cert! cert71 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice71
   (hints := hints71) (ext := ext71) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
+  (pruneExt := true)
 
 end LeanQbe.T.Amd64.Examples.NativeFlintQqbar

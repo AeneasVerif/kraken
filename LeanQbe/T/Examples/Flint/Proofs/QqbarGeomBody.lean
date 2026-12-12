@@ -831,13 +831,13 @@ theorem intersect_m25_drop {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCa
      ArbAt st11 (scrPtr + 320#64) vC ⋆ region scrPtr 320 ⋆ R) mD := by
   have hm := intersect_merge_m123 (p := scrPtr) (m := mD) (by framecalc using hD)
   have h1 := intersect_repack_xy (m := mD) (by framecalc using hm)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st11 (scrPtr + 144#64) vSum ⋆ _) mD)
-  have h3 := arfAt_to_slot_sep (by framecalc using h2 : (ArfAt st11 (scrPtr + 168#64) vDif ⋆ _) mD)
-  have h4 := magAt_to_slot_sep (by framecalc using h3 : (MagAt (scrPtr + 192#64) v5 ⋆ _) mD)
-  have h5 := magAt_to_slot_sep (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) mD)
-  have h6 := magAt_to_slot_sep (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) mD)
-  have h7 := magAt_to_slot_sep (by framecalc using h6 : (MagAt (scrPtr + 288#64) v3 ⋆ _) mD)
-  have h8 := magAt_to_slot_sep (by framecalc using h7 : (MagAt (scrPtr + 304#64) eDif ⋆ _) mD)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st11 (scrPtr + 144#64) vSum ⋆ _) mD)
+  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st11 (scrPtr + 168#64) vDif ⋆ _) mD)
+  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 192#64) v5 ⋆ _) mD)
+  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) mD)
+  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) mD)
+  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 288#64) v3 ⋆ _) mD)
+  have h8 := magAt_to_slot_sepQ (by framecalc using h7 : (MagAt (scrPtr + 304#64) eDif ⋆ _) mD)
   have h9 := intersect_collapse_d (p := scrPtr) (m := mD) (by framecalc using h8)
   framecalc using h9
 
@@ -934,16 +934,16 @@ theorem hull_post_collapse {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrCa
     (by framecalc using hxP :
       (ArfAt st2 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ _) mB)
   have hreg112 := region_collapse_hull_frame (p := scrPtr) (m := mB)
-    (by have s0 := arfAt_to_slot_sep (by framecalc using hyP : (ArfAt st2 scrPtr sm ⋆ _) mB)
-        have s1 := arfAt_to_slot_sep
+    (by have s0 := arfAt_to_slot_sepQ (by framecalc using hyP : (ArfAt st2 scrPtr sm ⋆ _) mB)
+        have s1 := arfAt_to_slot_sepQ
           (by framecalc using s0 : (ArfAt st2 (scrPtr + 24#64) dm ⋆ _) mB)
-        have s2 := magAt_to_slot_sep
+        have s2 := magAt_to_slot_sepQ
           (by framecalc using s1 : (MagAt (scrPtr + 48#64) es2 ⋆ _) mB)
-        have s3 := magAt_to_slot_sep
+        have s3 := magAt_to_slot_sepQ
           (by framecalc using s2 : (MagAt (scrPtr + 64#64) ed ⋆ _) mB)
-        have s4 := magAt_to_slot_sep
+        have s4 := magAt_to_slot_sepQ
           (by framecalc using s3 : (MagAt (scrPtr + 80#64) v3 ⋆ _) mB)
-        have s5 := magAt_to_slot_sep
+        have s5 := magAt_to_slot_sepQ
           (by framecalc using s4 : (MagAt (scrPtr + 96#64) m2v ⋆ _) mB)
         framecalc using s5)
   exact ⟨st2, 112, vB, Or.inr rfl, hwf2, hExt12, h112Le, fun _ => ⟨hbxB, hbyB,
@@ -968,8 +968,8 @@ theorem hull_arf_fail2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {scrC
   have hreg112 := region_collapse_hull_frame (m := m4)
     (by have s0a := sep_mono (P' := ArfAt st2 scrPtr sm) (fun _ h => ArfAt.mono hExt2 h)
           (by framecalc using hyP : (ArfAt st1 scrPtr sm ⋆ _) m4)
-        have s0 := arfAt_to_slot_sep (by framecalc using s0a : (ArfAt st2 scrPtr sm ⋆ _) m4)
-        have s2 := magAt_to_slot_sep
+        have s0 := arfAt_to_slot_sepQ (by framecalc using s0a : (ArfAt st2 scrPtr sm ⋆ _) m4)
+        have s2 := magAt_to_slot_sepQ
           (by framecalc using s0 : (MagAt (scrPtr + 48#64) es ⋆ _) m4)
         framecalc using s2)
   exact ⟨st2, 112, .indet, Or.inl rfl, hwf2, hExt12, h112Le, fun h => absurd h (by decide),
@@ -1096,14 +1096,14 @@ theorem intersect_fail_6_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO 
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m16) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m16 := by
-  have h1 := arfAt_to_slot_sep (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st11 hiM vHi ⋆ _) m16)
+  have h1 := arfAt_to_slot_sepQ (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st11 hiM vHi ⋆ _) m16)
   have h3 := intersect_merge_a05 (p := scrPtr) (m := m16) hLoSlots hHiSlots (by framecalc using h2)
-  have h4 := arfAt_to_slot_sep
+  have h4 := arfAt_to_slot_sepQ
     (by framecalc using h3 : (ArfAt st10 (scrPtr + 144#64) vSum ⋆ _) m16)
-  have h5 := magAt_to_slot_sep (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m16)
-  have h6 := magAt_to_slot_sep (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m16)
-  have h7 := magAt_to_slot_sep (by framecalc using h6 : (MagAt (scrPtr + 288#64) eSum ⋆ _) m16)
+  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m16)
+  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m16)
+  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 288#64) eSum ⋆ _) m16)
   have hm123 := intersect_merge_m123 (p := scrPtr) (m := m16)
     (by framecalc using h7 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
       MagSlot (scrPtr + 240#64) ⋆ _) m16)
@@ -1135,11 +1135,11 @@ theorem intersect_fail_5_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO 
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m15) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m15 := by
-  have h1 := arfAt_to_slot_sep (by framecalc using hm15 : (ArfAt st10 loM vLo ⋆ _) m15)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st10 hiM vHi ⋆ _) m15)
+  have h1 := arfAt_to_slot_sepQ (by framecalc using hm15 : (ArfAt st10 loM vLo ⋆ _) m15)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st10 hiM vHi ⋆ _) m15)
   have h3 := intersect_merge_a05 (p := scrPtr) (m := m15) hLoSlots hHiSlots (by framecalc using h2)
-  have h4 := magAt_to_slot_sep (by framecalc using h3 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m15)
-  have h5 := magAt_to_slot_sep (by framecalc using h4 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m15)
+  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m15)
+  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m15)
   have hm123 := intersect_merge_m123 (p := scrPtr) (m := m15)
     (by framecalc using h5 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
       MagSlot (scrPtr + 240#64) ⋆ _) m15)
@@ -1169,10 +1169,10 @@ theorem intersect_fail_c0_pack {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hiO
       ArfAt stHi xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt stHi yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m14) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m14 := by
-  have h1 := arfAt_to_slot_sep (by framecalc using hm14 : (ArfAt stHi loM vLo ⋆ _) m14)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt stHi hiM vHi ⋆ _) m14)
-  have h3 := magAt_to_slot_sep (by framecalc using h2 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m14)
-  have h4 := magAt_to_slot_sep (by framecalc using h3 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m14)
+  have h1 := arfAt_to_slot_sepQ (by framecalc using hm14 : (ArfAt stHi loM vLo ⋆ _) m14)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt stHi hiM vHi ⋆ _) m14)
+  have h3 := magAt_to_slot_sepQ (by framecalc using h2 : (MagAt (scrPtr + 256#64) eLo ⋆ _) m14)
+  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 272#64) eHi ⋆ _) m14)
   have hm123 := intersect_merge_m123 (p := scrPtr) (m := m14)
     (by framecalc using h4 : (MagSlot (scrPtr + 208#64) ⋆ MagSlot (scrPtr + 224#64) ⋆
       MagSlot (scrPtr + 240#64) ⋆ _) m14)
@@ -1196,15 +1196,15 @@ theorem intersect_fail_4_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st9 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m12) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m12 := by
   have h0 :=
-    arfAt_to_slot_sep (by framecalc using hm12 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m12)
-  have h1 := arfAt_to_slot_sep
+    arfAt_to_slot_sepQ (by framecalc using hm12 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m12)
+  have h1 := arfAt_to_slot_sepQ
     (by framecalc using h0 : (ArfAt st9 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m12)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m12)
-  have h3 := arfAt_to_slot_sep (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m12)
-  have h4 := arfAt_to_slot_sep (by framecalc using h3 : (ArfAt st8 (scrPtr + 96#64) vHx ⋆ _) m12)
-  have h5 := magAt_to_slot_sep (by framecalc using h4 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m12)
-  have h6 := magAt_to_slot_sep (by framecalc using h5 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m12)
-  have h7 := magAt_to_slot_sep (by framecalc using h6 : (MagAt (scrPtr + 224#64) eHx ⋆ _) m12)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m12)
+  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m12)
+  have h4 := arfAt_to_slot_sepQ (by framecalc using h3 : (ArfAt st8 (scrPtr + 96#64) vHx ⋆ _) m12)
+  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m12)
+  have h6 := magAt_to_slot_sepQ (by framecalc using h5 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m12)
+  have h7 := magAt_to_slot_sepQ (by framecalc using h6 : (MagAt (scrPtr + 224#64) eHx ⋆ _) m12)
   have h8 := intersect_collapse_b (p := scrPtr) (m := m12) (by framecalc using h7)
   have hx := sep_mono (P' := ArfAt st9 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt9 h)
     (by framecalc using h8 : (ArfAt st8 xPtr (.finite bx.mid) ⋆ _) m12)
@@ -1226,13 +1226,13 @@ theorem intersect_fail_3_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st7 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m11) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m11 := by
   have h0 :=
-    arfAt_to_slot_sep (by framecalc using hm11 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m11)
-  have h1 := arfAt_to_slot_sep
+    arfAt_to_slot_sepQ (by framecalc using hm11 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m11)
+  have h1 := arfAt_to_slot_sepQ
     (by framecalc using h0 : (ArfAt st7 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m11)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m11)
-  have h3 := arfAt_to_slot_sep (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m11)
-  have h4 := magAt_to_slot_sep (by framecalc using h3 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m11)
-  have h5 := magAt_to_slot_sep (by framecalc using h4 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m11)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m11)
+  have h3 := arfAt_to_slot_sepQ (by framecalc using h2 : (ArfAt st7 (scrPtr + 72#64) vLy ⋆ _) m11)
+  have h4 := magAt_to_slot_sepQ (by framecalc using h3 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m11)
+  have h5 := magAt_to_slot_sepQ (by framecalc using h4 : (MagAt (scrPtr + 208#64) eLy ⋆ _) m11)
   have h6 := intersect_collapse_b (p := scrPtr) (m := m11) (by framecalc using h5)
   have hy := sep_mono (P' := ArfAt st8 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt8 h)
     (by framecalc using h6 : (ArfAt st7 yPtr (.finite by_.mid) ⋆ _) m11)
@@ -1254,11 +1254,11 @@ theorem intersect_fail_2_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st7 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m10) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m10 := by
   have h0 :=
-    arfAt_to_slot_sep (by framecalc using hm10 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m10)
-  have h1 := arfAt_to_slot_sep
+    arfAt_to_slot_sepQ (by framecalc using hm10 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m10)
+  have h1 := arfAt_to_slot_sepQ
     (by framecalc using h0 : (ArfAt st7 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m10)
-  have h2 := arfAt_to_slot_sep (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m10)
-  have h3 := magAt_to_slot_sep (by framecalc using h2 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m10)
+  have h2 := arfAt_to_slot_sepQ (by framecalc using h1 : (ArfAt st6 (scrPtr + 48#64) vLx ⋆ _) m10)
+  have h3 := magAt_to_slot_sepQ (by framecalc using h2 : (MagAt (scrPtr + 192#64) eLx ⋆ _) m10)
   have h4 := intersect_collapse_b (p := scrPtr) (m := m10) (by framecalc using h3)
   have hx := sep_mono (P' := ArfAt st7 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt7 h)
     (by framecalc using h4 : (ArfAt st6 xPtr (.finite bx.mid) ⋆ _) m10)
@@ -1278,8 +1278,9 @@ theorem intersect_fail_1_pack {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} {sc
       ArfAt st6 xPtr (.finite bx.mid) ⋆ MagAt (xPtr + 24#64) (some bx.rad) ⋆
       ArfAt st5 yPtr (.finite by_.mid) ⋆ MagAt (yPtr + 24#64) (some by_.rad) ⋆ R) m9) :
     IntersectJoinInv ctx pool resPtr xPtr yPtr scrPtr scrCap st3 bx by_ R 0#64 m9 := by
-  have h0 := arfAt_to_slot_sep (by framecalc using hm9 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m9)
-  have h1 := arfAt_to_slot_sep
+  have h0 := arfAt_to_slot_sepQ
+    (by framecalc using hm9 : (ArfAt st6 scrPtr (.finite bx.rad) ⋆ _) m9)
+  have h1 := arfAt_to_slot_sepQ
     (by framecalc using h0 : (ArfAt st5 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m9)
   have h2 := intersect_collapse_b (p := scrPtr) (m := m9) (by framecalc using h1)
   have hy := sep_mono (P' := ArfAt st6 yPtr (.finite by_.mid)) (fun _ h => ArfAt.mono hExt6 h)
@@ -1336,7 +1337,7 @@ theorem intersect_lo_cmp_wp {rs : List Ty} {Γ : Env}
   have hE := sep_mono (P' := ArfAt stLo (scrPtr + 120#64) vHy) (fun _ h => ArfAt.mono hExtLo h)
     (by framecalc using hD : (ArfAt st9 (scrPtr + 120#64) vHy ⋆ _) mLo)
   by_cases hge : rcC.toInt ≥ 0
-  · have hDrop := arfAt_to_slot_sep
+  · have hDrop := arfAt_to_slot_sepQ
       (by framecalc using hE : (ArfAt stLo (scrPtr + 72#64) vLy ⋆ _) mLo)
     have h48 := intersect_merge_a01 (p := scrPtr) (m := mLo)
       (by framecalc using hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
@@ -1345,7 +1346,7 @@ theorem intersect_lo_cmp_wp {rs : List Ty} {Γ : Env}
         by rw [ha2]; framecalc using h48⟩
       (fun _ => rfl) (fun hlt => absurd hge (by omega))
   · have hlt : rcC.toInt < 0 := by omega
-    have hDrop := arfAt_to_slot_sep
+    have hDrop := arfAt_to_slot_sepQ
       (by framecalc using hE : (ArfAt stLo (scrPtr + 48#64) vLx ⋆ _) mLo)
     have h48 := intersect_merge_a01 (p := scrPtr) (m := mLo)
       (by framecalc using hDrop : (ArfSlot scrPtr ⋆ ArfSlot (scrPtr + 24#64) ⋆ _) mLo)
@@ -1399,14 +1400,14 @@ theorem intersect_hi_cmp_wp {rs : List Ty} {Γ : Env}
   have hD := sep_mono (P' := ArfAt stHi loM vLo) (fun _ h => ArfAt.mono hExtHi h)
     (by framecalc using hC : (ArfAt stLo loM vLo ⋆ _) mHi)
   by_cases hle : rcC.toInt ≤ 0
-  · have hDrop := arfAt_to_slot_sep
+  · have hDrop := arfAt_to_slot_sepQ
       (by framecalc using hD : (ArfAt stHi (scrPtr + 120#64) vHy ⋆ _) mHi)
     exact hCont rcC stHi a4 (scrPtr + 120#64) vHx mHi
       ⟨stHi, scrPtr + 120#64, vHx, hwfHi, hExtHi, Or.inl ⟨ha4, rfl, rfl⟩,
         by rw [ha4]; framecalc using hDrop⟩
       (fun _ => rfl) (fun hgt => absurd hle (by omega))
   · have hgt : rcC.toInt > 0 := by omega
-    have hDrop := arfAt_to_slot_sep
+    have hDrop := arfAt_to_slot_sepQ
       (by framecalc using hD : (ArfAt stHi (scrPtr + 96#64) vHx ⋆ _) mHi)
     exact hCont rcC stHi a5 (scrPtr + 96#64) vHy mHi
       ⟨stHi, scrPtr + 96#64, vHy, hwfHi, hExtHi, Or.inr ⟨ha5, rfl, rfl⟩,
@@ -1594,9 +1595,9 @@ theorem intersect_b4_to_cmp_prep {ctx pool resPtr xPtr yPtr scrPtr : BitVec 64} 
       region (scrPtr + 256#64) 104 ⋆ R) m12 := by
   have hExt59 := PoolState.Extends.trans hExt6 (PoolState.Extends.trans hExt7
     (PoolState.Extends.trans hExt8 hExt9))
-  have h12s0 := arfAt_to_slot_sep
+  have h12s0 := arfAt_to_slot_sepQ
     (by framecalc using hm12 : (ArfAt st8 scrPtr (.finite bx.rad) ⋆ _) m12)
-  have h12s1 := arfAt_to_slot_sep
+  have h12s1 := arfAt_to_slot_sepQ
     (by framecalc using h12s0 : (ArfAt st9 (scrPtr + 24#64) (.finite by_.rad) ⋆ _) m12)
   have h12x := sep_mono (P' := ArfAt st9 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExt9 h)
     (by framecalc using h12s1 : (ArfAt st8 xPtr (.finite bx.mid) ⋆ _) m12)
@@ -1638,8 +1639,8 @@ theorem intersect_c_finish_prep {ctx pool resPtr xPtr yPtr scrPtr loM loO hiM hi
       ArfSlot (scrPtr + 320#64) ⋆ MagSlot (scrPtr + 320#64 + 24#64) ⋆ R) m16 := by
   have hExtHi11 := PoolState.Extends.trans hExt10 hExt11
   have hExt311 := PoolState.Extends.trans hExt3Hi hExtHi11
-  have hm16a := arfAt_to_slot_sep (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
-  have hm16b := arfAt_to_slot_sep (by framecalc using hm16a : (ArfAt st11 hiM vHi ⋆ _) m16)
+  have hm16a := arfAt_to_slot_sepQ (by framecalc using hm16 : (ArfAt st11 loM vLo ⋆ _) m16)
+  have hm16b := arfAt_to_slot_sepQ (by framecalc using hm16a : (ArfAt st11 hiM vHi ⋆ _) m16)
   have hm16c := intersect_merge_a05 (p := scrPtr) (m := m16) hLoSlots hHiSlots
     (by framecalc using hm16b)
   have hm16x := sep_mono (P' := ArfAt st11 xPtr (.finite bx.mid)) (fun _ h => ArfAt.mono hExtHi11 h)
@@ -1689,7 +1690,7 @@ theorem intersect_mag_add_self_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt b vb ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
   rw [hva, hvb] at h1
   exact hCont res m' h1 (by framecalc using hm')
 
@@ -1725,7 +1726,7 @@ theorem intersect_mag_mul2_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt dst va ⋆ _) m)
   refine wp_call_spec hMagMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, _, ha0, ha1, hwa,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst va ⋆ _) m), fun res m' h1 hm' => ?_⟩
   rw [hva] at h1
   exact hCont res m' h1 (by framecalc using hm')
 
@@ -2088,10 +2089,10 @@ theorem intersect_m14_collapse {p : BitVec 64} {eLx eLy eHx eHy : Option Rat}
       MagAt (p + 224#64) eHx ⋆ MagAt (p + 240#64) eHy ⋆ R) m14) :
     (MagSlot (p + 192#64) ⋆ MagSlot (p + 208#64) ⋆ MagSlot (p + 224#64) ⋆
       MagSlot (p + 240#64) ⋆ R) m14 := by
-  have s := magAt_to_slot_sep (by framecalc using hm14 : (MagAt (p + 192#64) eLx ⋆ _) m14)
-  have s := magAt_to_slot_sep (by framecalc using s : (MagAt (p + 208#64) eLy ⋆ _) m14)
-  have s := magAt_to_slot_sep (by framecalc using s : (MagAt (p + 224#64) eHx ⋆ _) m14)
-  have s := magAt_to_slot_sep (by framecalc using s : (MagAt (p + 240#64) eHy ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (by framecalc using hm14 : (MagAt (p + 192#64) eLx ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 208#64) eLy ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 224#64) eHx ⋆ _) m14)
+  have s := magAt_to_slot_sepQ (by framecalc using s : (MagAt (p + 240#64) eHy ⋆ _) m14)
   framecalc using s
 
 theorem intersect_cand_arf_set_wp {rs : List Ty} {Γ : Env}
@@ -2147,7 +2148,7 @@ theorem intersect_cand_unpack_rad {scrPtr : BitVec 64} {st11 : PoolState} {bc1 :
     (ArfAt st11 (scrPtr + 320#64) (.finite bc1.mid) ⋆ MagSlot (scrPtr + 320#64 + 24#64) ⋆ R) m := by
   obtain ⟨_, _, ⟨rfl, rfl⟩, hU⟩ :=
     q_arbAt_unpack (by framecalc using hm : (ArbAt st11 (scrPtr + 320#64) (.ball bc1) ⋆ _) m)
-  have hS := magAt_to_slot_sep
+  have hS := magAt_to_slot_sepQ
     (by framecalc using hU : (MagAt (scrPtr + 320#64 + 24#64) (some bc1.rad) ⋆ _) m)
   framecalc using hS
 

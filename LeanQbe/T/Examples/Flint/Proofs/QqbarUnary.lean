@@ -299,7 +299,7 @@ private theorem q_unary_exact_acb_finish {Γ : Env} {sym : Sym} {fZ : CComplex �
         (fun _ h => q_fmpzPolyAtCap_withDom_mono hExtL2 h)
         (by framecalc using hm2 : (WithDom (FmpzPolyAtCap stL resPtr Pr alloc1) dPR1 ⋆ _) m2)
       have hRest2 := sep_mono (P' := FmpzPolyUnaryCapRest st2 resPtr xPtr Px allocX dPX)
-        (fun _ h => FmpzPolyUnaryCapRest.mono hExtL2 h)
+        (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtL2 h)
         (by framecalc using hPr2 : (FmpzPolyUnaryCapRest stL resPtr xPtr Px allocX dPX ⋆ _) m2)
       have hER2 := q_acbAt_to_withDom hdER (by framecalc using hRest2 :
         (AcbAt st2 (resPtr + 24#64) (fV encX) ⋆ _) m2)
@@ -322,7 +322,7 @@ private theorem q_unary_exact_acb_finish {Γ : Env} {sym : Sym} {fZ : CComplex �
         (fun _ hp => fmpzPolyAtCap_to_slotCap hp)
         (by framecalc using hm2 : (WithDom (FmpzPolyAtCap stL resPtr Pr alloc1) dPR1 ⋆ _) m2)
       have hRest2 := sep_mono (P' := FmpzPolyUnaryCapRest st2 resPtr xPtr Px allocX dPX)
-        (fun _ h => FmpzPolyUnaryCapRest.mono hExtL2 h)
+        (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtL2 h)
         (by framecalc using hPslot : (FmpzPolyUnaryCapRest stL resPtr xPtr Px allocX dPX ⋆ _) m2)
       have hER2 := q_acbSlot_to_withDom hdER (by framecalc using hRest2 :
         (AcbSlot (resPtr + 24#64) ⋆ _) m2)
@@ -546,7 +546,7 @@ theorem qqbar_neg_wp (Γ : Env)
     by framecalc using hmL, fun nc st1 mN hwf1 hExtL1 hncRes hmN => ?_⟩
   dsimp only
   have hRest1 := sep_mono (P' := FmpzPolyUnaryCapRest st1 resPtr xPtr Px allocX dPX)
-    (fun _ h => FmpzPolyUnaryCapRest.mono hExtL1 h)
+    (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtL1 h)
     (by framecalc using hmN : (FmpzPolyUnaryCapRest stL resPtr xPtr Px allocX dPX ⋆ _) mN)
   have hAcb1 := q_unary_acb_ite_mono hExtL1 (by framecalc using hRest1 :
     ((if resPtr = xPtr then WithDom (AcbAt stL (resPtr + 24#64) encX) dER

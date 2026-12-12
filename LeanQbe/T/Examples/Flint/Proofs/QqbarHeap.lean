@@ -145,7 +145,7 @@ theorem QqbarCmpPairDom.mono {st st' : PoolState} {xPtr yPtr : BitVec 64} {Px Py
       (fun _ hb => q_qqbarIsoAt_withDom_mono hExt hb) h''
     framecalc using h'''
 
-theorem FmpzPolyUnaryCapRest.mono {st st' : PoolState} {resPtr aPtr : BitVec 64} {A : FmpzPoly}
+theorem FmpzPolyUnaryCapRest.monoQ {st st' : PoolState} {resPtr aPtr : BitVec 64} {A : FmpzPoly}
     {allocA : Nat} {dA : BitVec 64 → Prop} {m : Mem 64} (hExt : st.Extends st')
     (h : FmpzPolyUnaryCapRest st resPtr aPtr A allocA dA m) :
     FmpzPolyUnaryCapRest st' resPtr aPtr A allocA dA m := by
@@ -170,7 +170,7 @@ instance (xPtr yPtr : BitVec 64) (Px Py : FmpzPoly) (zx zy : CComplex)
 
 instance (resPtr aPtr : BitVec 64) (A : FmpzPoly) (allocA : Nat) (dA : BitVec 64 → Prop) :
     MonoHeap (fun st : PoolState => FmpzPolyUnaryCapRest st resPtr aPtr A allocA dA) where
-  mono hExt h := FmpzPolyUnaryCapRest.mono hExt h
+  mono hExt h := FmpzPolyUnaryCapRest.monoQ hExt h
 
 /-! ## 2. `QqbarCtxPtrs` & `ArbCtxPtrs` / `AcbCtxPtrs` / `FlintPolyCtxPtrs` Bridges -/
 
@@ -1144,7 +1144,7 @@ initialize FC.Ext.registerMonoHeap {
   heapName := ``FmpzPolyUnaryCapRest
   stateArgIdx := 0
   extRelName := ``PoolState.Extends
-  monoThm := ``FmpzPolyUnaryCapRest.mono
+  monoThm := ``FmpzPolyUnaryCapRest.monoQ
 }
 
 end

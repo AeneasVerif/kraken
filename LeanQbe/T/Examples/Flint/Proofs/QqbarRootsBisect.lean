@@ -62,7 +62,7 @@ private theorem qb_region96_to_bigRatSlots6 {p : BitVec 64} {R : Mem 64 → Prop
     (BigRat.Slot p ⋆ BigRat.Slot (p + 16#64) ⋆ BigRat.Slot (p + 32#64) ⋆
      BigRat.Slot (p + 48#64) ⋆ BigRat.Slot (p + 64#64) ⋆ BigRat.Slot (p + 80#64) ⋆ R) m := by
   have h1 :=
-    region_to_bigRatSlotsAt 6 p (by decide) (by framecalc using hm : (region p (16 * 6) ⋆ R) m)
+    region_to_bigRatSlotsAtR 6 p (by decide) (by framecalc using hm : (region p (16 * 6) ⋆ R) m)
   simp only [BigRatSlotsAt] at h1
   have ha2 : p + 16#64 + 16#64 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
   have ha3 : p + 32#64 + 16#64 = p + 48#64 := by rw [BitVec.add_assoc]; rfl
@@ -80,7 +80,7 @@ private theorem qb_bigRatSlots6_to_region96 {p : BitVec 64} {R : Mem 64 → Prop
   have ha5 : p + 64#64 + 16#64 = p + 80#64 := by rw [BitVec.add_assoc]; rfl
   have h1 : (BigRatSlotsAt p 6 ⋆ R) m := by
     simp only [BigRatSlotsAt]; rw [ha2, ha3, ha4, ha5]; framecalc using hm
-  exact bigRatSlotsAt_to_region 6 p (by decide) h1
+  exact bigRatSlotsAt_to_regionR 6 p (by decide) h1
 
 private theorem qb_region80_to_arbSlots2 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 80 ⋆ R) m) : (ArbSlot p ⋆ ArbSlot (p + 40#64) ⋆ R) m := by

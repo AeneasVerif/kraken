@@ -908,7 +908,7 @@ theorem mag_mul_2exp_si_wp (Γ : Env)
       exact hQ none m' (magLe_none _) hm'
     · obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwf hxNInf hxNz
       rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      rw [wp_let_sext_eq]
       rw [wp_let_cmp_eq, wp_jnz]
       refine ⟨fun heGt0 => ?_, fun heLe0 => ?_⟩
       · rw [cast_eq] at heGt0; dsimp only [Arg.val, liftCmp] at heGt0
@@ -936,7 +936,7 @@ theorem mag_mul_2exp_si_wp (Γ : Env)
         rw [evalBits_sgt_eq] at heLe0
         have heLe0I : e.toInt ≤ 0 := by
           have := bv64_slt_false_iff.mp heLe0; rwa [bv64_sext32_zero_toInt] at this
-        rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+        rw [wp_let_sext_eq]
         rw [wp_let_cmp_eq, wp_jnz]
         refine ⟨fun heLt0 => ?_, fun heGe0 => ?_⟩
         · rw [cast_eq] at heLt0; dsimp only [Arg.val, liftCmp] at heLt0
@@ -1567,11 +1567,10 @@ theorem mag_sqrt_wp (Γ : Env)
       refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
       dsimp only; wp_unfold; exact hQ none m' (by simp [magSqrtUpper]) hm'
     · obtain ⟨hxl, hxh, hxeLo, hxeHi, hvx⟩ := magWord_norm_of_ne hwf hxNInf hxNz
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      rw [wp_let_sext_eq]
       rw [wp_let_sub_eq, wp_let_and_eq]
-      dsimp only [Arg.val, lift2, Ty.hasFloat]
-      simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      dsimp only [Arg.val, lift2]
+      rw [wp_let_sext_eq]
       let e2 : BitVec 64 := xe - BitVec.signExtend 64 (30 : BitVec 32)
       obtain ⟨he2I, _, _⟩ := bv64_exp_sub30_bounds hxeLo hxeHi
       have he2B : -(2 ^ 61 : Int) ≤ e2.toInt ∧ e2.toInt ≤ 2 ^ 61 := by
@@ -1671,7 +1670,7 @@ theorem mag_pow_ui_raw_wp (Γ : Env)
         refine hInf (z, ()) m _ X ⟨R, hm, fun m' hm' => ?_⟩
         dsimp only; wp_unfold
         exact hQ none m' (magLe_none _) hm'
-      · rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      · rw [wp_let_sext_eq]
         -- while (e != 0): loop state tuple in decl order (er, am, ae, bm, be)
         refine wp_loop_group (fun k st ml =>
           (MagSlot z ⋆ R) ml ∧ MagWord.Wf st.2.1 st.2.2.1 ∧
@@ -1861,7 +1860,7 @@ theorem mag_geom_series_wp (Γ : Env)
       rw [wp_let_cmp_eq, wp_jnz]
       simp only [Arg.val, evalBits_eq_beq, liftCmp, cast_eq, beq_iff_eq, beq_eq_false_iff_ne]
       refine ⟨fun _ => by rw [wp_jump]; exact hJi () m rfl, fun hxNInf => ?_⟩
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      rw [wp_let_sext_eq]
       rw [wp_let_cmp_eq, wp_jnz]
       simp only [Arg.val, evalBits_sge_eq, liftCmp, cast_eq]
       refine ⟨fun _ => by rw [wp_jump]; exact hJi () m rfl, fun hlt1 => ?_⟩
@@ -1873,7 +1872,7 @@ theorem mag_geom_series_wp (Γ : Env)
       have hxLt1 : dyadicVal (xm.toNat : Int) (xe.toInt - 30) < 1 :=
         (mag_lt_one_iff_exp_le_zero hxl hxh).mpr hxeLe0
       have hxNe0 : dyadicVal (xm.toNat : Int) (xe.toInt - 30) ≠ 0 := Rat.ne_of_gt hxPos
-      rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+      rw [wp_let_sext_eq]
       have h1Eq : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := by decide
       have hwf1 : MagWord.Wf (536870912 : BitVec 64)
           (BitVec.signExtend 64 (1 : BitVec 32)) := by rw [h1Eq]; exact magWord_wf_one

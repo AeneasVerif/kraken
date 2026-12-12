@@ -797,22 +797,21 @@ theorem fmpqMatBigNumOomSegCert : SegCert [] bigNumMod.fns fmpqMatBigNumOomSpecs
   have hSubOom := has_bi_sub_oom hBase
   have hMulOom := has_bi_mul_oom hBase
   have hNormOom := has_br_normalize_oom hBase
-  simp only [TableImpl, bigNumMod, biLimbPrims, biLimbOps_fns, biCore_fns, brCore_fns,
+  simp only [TableImpl, bigNumMod, biLimbPrims, biCore_fns, brCore_fns,
     fmpqMatBigNumOomSpecs, bigNumOomSpecs, limbPrimSpecs, biCoreOomSpecs, fmpqMatBrCoreOomSpecs,
     brCoreOomSpecs, List.cons_append, List.nil_append] at hBaseImpl ⊢
   rcases hBaseImpl with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
     h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30,
-    h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, _⟩
+    h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, _⟩
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
-    h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30,
-    h31,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h32.2 (br_from_i64_oom_wp Γ hFromOom)⟩,
-    h33,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h34.2 (br_add_oom_alias_wp Γ hAddOom hMulOom hNormOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h35.2 (br_sub_oom_alias_wp Γ hSubOom hMulOom hNormOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h36.2 (br_mul_oom_alias_wp Γ hMulOom hNormOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h37.2 (br_div_oom_alias_wp Γ hMulOom hNormOom)⟩,
-    h38, h39, h40, h41, h42, h43, h44, trivial⟩
+    h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h28.2 (br_from_i64_oom_wp Γ hFromOom)⟩,
+    h29,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h30.2 (br_add_oom_alias_wp Γ hAddOom hMulOom hNormOom)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h31.2 (br_sub_oom_alias_wp Γ hSubOom hMulOom hNormOom)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h32.2 (br_mul_oom_alias_wp Γ hMulOom hNormOom)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h33.2 (br_div_oom_alias_wp Γ hMulOom hNormOom)⟩,
+    h34, h35, h36, h37, h38, h39, h40, trivial⟩
 
 /-! ## 5. Reusable `BigRatArrayAt` & `BigRatSlotsAt` Indexing, Splitting, & Arena Bridges -/
 

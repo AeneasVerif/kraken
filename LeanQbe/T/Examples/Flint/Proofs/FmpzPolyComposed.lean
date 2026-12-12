@@ -399,7 +399,7 @@ private theorem mulmod_init_mul_poly {A B tz : FmpzPoly} {d : Nat}
     · by_cases hB0 : B = []
       · rw [hB0, zPolyMul_zero]; simp
       · have := zPolyMul_length_le_add_sub hA0 hB0; omega
-  exact ⟨(zPolyNormalise_eq_of_len_getD (zPolyIsNormal_mul A B) (by omega)
+  exact ⟨(zPolyNormalise_eq_of_len_getD (zPolyIsNormal_mulI A B) (by omega)
     (by rw [htz]; exact hinv)).symm, list_getD_eq_zero_of_le hlen⟩
 
 private theorem mulmod_take_norm_eq {tz : FmpzPoly} {d : Nat}

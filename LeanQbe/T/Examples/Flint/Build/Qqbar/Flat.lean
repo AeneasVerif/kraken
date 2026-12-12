@@ -17,7 +17,7 @@ meta import LeanQbe.T.MainCertInline
 /-!
 # Materialized `TFlatFn` Hub for `flintQqbarMod` (`FlintQqbar`)
 
-Joins `3` arch-free `FlatB*` batches (`80` slices, `293` fns)
+Joins `3` arch-free `FlatB*` batches (`82` slices, `289` fns)
 into `flintQqbarFlatMod` with `O(#slices)` proof `flintQqbarFlatMod_fns_eq`.
 -/
 
@@ -49,7 +49,7 @@ run_cmd do
   let listFlatTy := mkApp (Lean.mkConst ``List [.zero]) flatTy
   let listFnTy := mkApp (Lean.mkConst ``List [.one]) fnTy
   let modTy := Lean.mkConst ``LeanQbe.T.Module
-  let nSlices : Nat := 80
+  let nSlices : Nat := 82
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
@@ -69,10 +69,11 @@ run_cmd do
     let allFnE := catExpr 1 fnTy nilFnE fnParts
     let allSrcE := catExpr 1 fnTy nilFnE srcParts
     addCertDef fnsNm listFlatTy allFlatE false
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       allFnE
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let mut catProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut accFlat := nilFnE

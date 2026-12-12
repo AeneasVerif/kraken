@@ -246,7 +246,7 @@ theorem caHdrSlot_split_rat {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
   unfold CaHdrSlot at hH
   rw [show (144 : Nat) = 32 + 112 by decide, region_split (by decide)] at hH
   obtain ⟨m1, m2, rfl, hd1, h1, h2⟩ := sep_iff.mp hH
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 4 p (by decide) h1
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 4 p (by decide) h1
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
@@ -323,13 +323,13 @@ theorem caCtxFullAt_retire_cell_3slots {L : CaCtxLayout} {ctx f p1 p2 p3 wf : Bi
       CaFullSlot p2 ⋆ CaFullSlot p3 ⋆ R)) m)
   obtain ⟨a1, ha1, e1, m1⟩ := caCtxFullAt_retire_region (m := m) (n := 8) har (by decide)
     (by framecalc using hr0)
-  obtain ⟨a2, ha2, e2, m2⟩ := caCtxFullAt_retire_fullSlot ha1
+  obtain ⟨a2, ha2, e2, m2⟩ := caCtxFullAt_retire_fullSlotA ha1
     (by framecalc using m1 : (CaCtxFullAt L ctx st a1 cs ⋆ CaFullSlot p1 ⋆
       (CaFullSlot p2 ⋆ CaFullSlot p3 ⋆ R)) m)
-  obtain ⟨a3, ha3, e3, m3⟩ := caCtxFullAt_retire_fullSlot ha2
+  obtain ⟨a3, ha3, e3, m3⟩ := caCtxFullAt_retire_fullSlotA ha2
     (by framecalc using m2 : (CaCtxFullAt L ctx st a2 cs ⋆ CaFullSlot p2 ⋆
       (CaFullSlot p3 ⋆ R)) m)
-  obtain ⟨a4, ha4, e4, m4⟩ := caCtxFullAt_retire_fullSlot (m := m) ha3 (by framecalc using m3)
+  obtain ⟨a4, ha4, e4, m4⟩ := caCtxFullAt_retire_fullSlotA (m := m) ha3 (by framecalc using m3)
   exact ⟨a4, ha4, ArenaState.Extends.trans e1 (ArenaState.Extends.trans e2
     (ArenaState.Extends.trans e3 e4)), m4⟩
 
@@ -704,7 +704,7 @@ theorem evalQPolyC_add (a b : FmpqPoly) (z : CComplex) :
     evalQPolyC (qPolyAdd a b) z = CComplex.cAdd (evalQPolyC a z) (evalQPolyC b z) := by
   unfold qPolyAdd; rw [evalQPolyC_norm_ops, evalQPolyC_addRaw]
 
-theorem evalQPolyC_sub (a b : FmpqPoly) (z : CComplex) :
+theorem evalQPolyC_subC (a b : FmpqPoly) (z : CComplex) :
     evalQPolyC (qPolySub a b) z = CComplex.cSub (evalQPolyC a z) (evalQPolyC b z) := by
   unfold qPolySub; rw [evalQPolyC_add]
   have hneg : evalQPolyC (qPolyNeg b) z = caCNeg (evalQPolyC b z) := by
@@ -720,7 +720,7 @@ theorem evalQPolyC_sub (a b : FmpqPoly) (z : CComplex) :
   rcases evalQPolyC a z with ⟨ax, ay⟩; rcases evalQPolyC b z with ⟨bx, by_⟩
   simp only [caCNeg, CComplex.cAdd, CComplex.cSub]; apply Prod.ext <;> grind
 
-theorem evalQPolyC_mul (a b : FmpqPoly) (z : CComplex) :
+theorem evalQPolyC_mulC (a b : FmpqPoly) (z : CComplex) :
     evalQPolyC (qPolyMul a b) z = CComplex.cMul (evalQPolyC a z) (evalQPolyC b z) := by
   unfold qPolyMul; rw [evalQPolyC_norm_ops]
   have hscale : ∀ (c : Rat) (p : FmpqPoly),
@@ -1100,7 +1100,7 @@ private theorem caAddsubJoinedInv_of_nf {L : CaCtxLayout} {ctx res fslot lx ly o
   have hdx := hDenX hcomp zx hzx; have hdy := hDenY hcomp zy hzy
   simp only [caDen, CaCtxState.toRef, List.getElem?_map, hfiGet, Option.map_some] at hdx hdy ⊢
   cases hdx; cases hdy; congr 1; dsimp only [Pout]; split
-  · exact evalQPolyC_sub Px Py _
+  · exact evalQPolyC_subC Px Py _
   · exact evalQPolyC_add Px Py _
 
 private theorem caAddsubJoinedInv_of_nf_oom {L : CaCtxLayout} {ctx res fslot lx ly out : BitVec 64}
@@ -1602,7 +1602,7 @@ theorem ca_addsub_wp (Γ : Env)
       have hStep1 : CaStep st st ar ar1 cs cs :=
         ⟨hst, PoolState.Extends.refl st, har1, hExt1, CaCtxState.Extends.refl cs, id, id⟩
       exact (hQ 1#64 st ar1 cs (.special 1) _ (Or.inr rfl) hStep1).1 rfl ⟨by decide, by decide⟩
-        (fun _ _ => caFieldScale_zero hwf0)
+        (fun _ _ => caFieldScale_zeroA hwf0)
         (fun _ _ _ hzx hzy => by rcases hsp with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp [caDen] at hzx hzy)
         (fun _ => ⟨1, rfl⟩) (by framecalc using hstS)) ?_
   intro Js hJs
@@ -1983,7 +1983,7 @@ theorem ca_addsub_wp (Γ : Env)
             · obtain ⟨s0, s1, hAt⟩ := ca_br_post_pack_rat hReP (h1ok rfl)
               wp_unfold
               refine ⟨s0, s1, (hQ 1#64 st1 ar1 cs (.rat qr) _ (Or.inr rfl) hStep1).1 rfl
-                trivial (fun _ _ => caFieldScale_zero hwf0) (fun _ zx zy hzx hzy => by
+                trivial (fun _ _ => caFieldScale_zeroA hwf0) (fun _ zx zy hzx hzy => by
                   simp only [caDen] at hzx hzy ⊢; cases hzx; cases hzy
                   exact congrArg some (ca_addsub_den_rat isSub qx qy))
                 ca_binop_not_special_rat2 hAt⟩

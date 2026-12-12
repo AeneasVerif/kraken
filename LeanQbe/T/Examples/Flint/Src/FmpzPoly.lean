@@ -1847,7 +1847,7 @@ u64 fmpz_poly_composed_op_monic(FlintPolyCtx *ctx, fmpz_poly_t *rz,
 "
 
 /-- Self-contained `fmpz_poly` + `Std.BigNum` QBE module (`0` externs, `0` exits, acyclic). -/
-def flintFmpzPolyMod : Module := ⟨bigNumMod.fns ++ flintFmpzPoly_fns, [], []⟩
+def flintFmpzPolyMod : Module := ⟨bigNumMod.fns ++ flintFmpzPoly_fns, [], [], []⟩
 
 end
 

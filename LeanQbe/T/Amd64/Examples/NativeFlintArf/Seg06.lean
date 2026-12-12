@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintArf.Bounds
 
 /-!
-# `FlintArf` SysV x86-64 Cert Shard `Seg06` (`[30..44)`, `14` fns)
+# `FlintArf` SysV x86-64 Cert Shard `Seg06` (`[26..40)`, `14` fns)
 -/
 
 set_option autoImplicit false

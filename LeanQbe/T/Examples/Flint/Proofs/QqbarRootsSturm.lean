@@ -1507,7 +1507,7 @@ theorem qqbar_roots_fmpq_poly_real_cert_wp (Γ : Env)
       hwf, har, hPlenLt, hdegCap, hcapLt, hm, hQ⟩
   dsimp only [Func.wp, qqbar_roots_fmpq_poly_real_cert, qqbar_roots_fmpq_poly_real_cert_body]
   obtain ⟨csP, denP, cP, hdP, hsP, tailP, hdenPpos, hcsPnorm, _, _, hPeq, _, _, _, _, hPflat⟩ :=
-    fmpqPolyAt_unpack (by framecalc using hm : (FmpqPolyAt st pPtr P ⋆ _) m)
+    fmpqPolyAt_unpackR (by framecalc using hm : (FmpqPolyAt st pPtr P ⋆ _) m)
   have hPlenEq : P.length = csP.length := by rw [hPeq, qPolyOfZPoly_length hcsPnorm hdenPpos]
   have hPnorm : qPolyIsNormal P := by rw [hPeq]; exact qPolyOfZPoly_isNormal csP denP
   have hldPlen : loadVal m i64 (pPtr + 16#64) = some (BitVec.ofNat 64 P.length) := by

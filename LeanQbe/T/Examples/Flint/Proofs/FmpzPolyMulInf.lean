@@ -109,7 +109,7 @@ theorem fmpzPolyBinCapPre_mono {st st' : PoolState} {resPtr aPtr bPtr : BitVec 6
           (fun _ h => sep_mono_r (fun _ ha => ⟨FmpzPolyAtCap.mono hExt ha.1, ha.2⟩) h)
           (fun _ hb => ⟨FmpzPolyAtCap.mono hExt hb.1, hb.2⟩) _ hm
 
-theorem zPolyIsNormal_mul (A B : FmpzPoly) : zPolyIsNormal (zPolyMul A B) :=
+theorem zPolyIsNormal_mulI (A B : FmpzPoly) : zPolyIsNormal (zPolyMul A B) :=
   zPolyIsNormal_normalise _
 
 private theorem intSum_zero_of_all {f : Nat → Int} {n : Nat} (h : ∀ j, j < n → f j = 0) :
@@ -173,7 +173,7 @@ theorem zPolyMul_length_le_add_sub {A B : FmpzPoly} (hA : A ≠ []) (hB : B ≠ 
     (zPolyMul A B).length ≤ A.length + B.length - 1 := by
   by_cases h0 : zPolyMul A B = []
   · simp [h0]
-  · have hlast := zPolyIsNormal_last_ne_zero (zPolyIsNormal_mul A B) h0
+  · have hlast := zPolyIsNormal_last_ne_zero (zPolyIsNormal_mulI A B) h0
     exact Classical.byContradiction fun hgt => by
       have hge : A.length + B.length - 1 ≤ (zPolyMul A B).length - 1 := by omega
       have hz : (zPolyMul A B).getD ((zPolyMul A B).length - 1) 0 = 0 := by
@@ -414,7 +414,7 @@ private theorem mul_copy_finish_m {ctx pool arena res a b tmp cR ol : BitVec 64}
     (P := zPolyMul A B) (hs := wsC.take ol.toNat) (tail := wsC.drop ol.toNat)
     (alloc := alloc) (D := dRes)
     (m := storeMem (storeMem mc i64 (res + 8#64) ol) i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
-    (zPolyIsNormal_mul A B) (by simp [hlenC]; omega) (by simp [hlenC]; omega) hltR
+    (zPolyIsNormal_mulI A B) (by simp [hlenC]; omega) (by simp [hlenC]; omega) hltR
     (by rw [htkC, htkEq]; exact BigIntListDenotes.take ol.toNat hdenT) hdRes
     (by rw [← hsplit, ← holBv]; framecalc using hmc2)
   have hctxE := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
@@ -472,7 +472,7 @@ private theorem mul_steal_finish_m {ctx pool arena res a b tmp cR ol : BitVec 64
     (alloc := outN) (D := fun k => inRange res 24 k ∨ inRange tmp (8 * outN) k)
     (m := storeMem (storeMem (storeMem ml i64 res tmp) i64 (res + 16#64)
       (BitVec.ofNat 64 outN)) i64 (res + 8#64) ol)
-    (zPolyIsNormal_mul A B) (by simp [htmpLen]; omega) (by simp [htmpLen]; omega)
+    (zPolyIsNormal_mulI A B) (by simp [htmpLen]; omega) (by simp [htmpLen]; omega)
     houtLt (by rw [htkEq]; exact BigIntListDenotes.take ol.toNat hdenT) (fun _ => Iff.rfl)
     (by rw [← hsplit, ← holBv]; framecalc using hAbs)
   have hctxE := flintPolyCtxPtrs_pack (ctxPtr := ctx) (poolPtr := pool) (arenaPtr := arena)
@@ -989,7 +989,7 @@ theorem fmpz_poly_mul_cap_wp (Γ : Env)
                       have hiEq : i.toNat = A.length := by omega
                       rw [hiEq, List.take_of_length_le (Nat.le_refl _)] at hinvT
                       have hnormEq : zPolyNormalise tmpZs = zPolyMul A B :=
-                        zPolyNormalise_eq_of_len_getD (zPolyIsNormal_mul A B)
+                        zPolyNormalise_eq_of_len_getD (zPolyIsNormal_mulI A B)
                           (by rw [htzLen]; exact zPolyMul_length_le_add_sub hAne hBne)
                           (by rw [htzLen]; exact hinvT)
                       refine wp_loop_vars1 (fun ol => ol.toNat)

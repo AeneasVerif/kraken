@@ -56,7 +56,7 @@ public section
   | 0 => emp
   | n + 1 => MagSlot p ⋆ magSlotsAt (p + 16#64) n
 
-theorem region_to_acbSlotsAt :
+theorem region_to_acbSlotsAtQ :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       80 * n ≤ 2 ^ 64 → (region p (80 * n) ⋆ R) m → (acbSlotsAt p n ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [acbSlotsAt, region_zero] using hm
@@ -65,11 +65,11 @@ theorem region_to_acbSlotsAt :
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := AcbSlot p) (fun _ h => q_region80_to_acbSlot h)
       (by framecalc using hm : (region p 80 ⋆ _) m)
-    have h2 := region_to_acbSlotsAt n (p + 80#64) (by omega)
+    have h2 := region_to_acbSlotsAtQ n (p + 80#64) (by omega)
       (by framecalc using h1 : (region (p + 80#64) (80 * n) ⋆ _) m)
     unfold acbSlotsAt; framecalc using h2
 
-theorem acbSlotsAt_to_region :
+theorem acbSlotsAt_to_regionQ :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       80 * n ≤ 2 ^ 64 → (acbSlotsAt p n ⋆ R) m → (region p (80 * n) ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [acbSlotsAt, region_zero] using hm
@@ -77,13 +77,13 @@ theorem acbSlotsAt_to_region :
     unfold acbSlotsAt at hm
     have h1 := sep_mono (P' := region p 80) (fun _ h => q_acbSlot_to_region80 h)
       (by framecalc using hm : (AcbSlot p ⋆ _) m)
-    have h2 := acbSlotsAt_to_region n (p + 80#64) (by omega)
+    have h2 := acbSlotsAt_to_regionQ n (p + 80#64) (by omega)
       (by framecalc using h1 : (acbSlotsAt (p + 80#64) n ⋆ _) m)
     have hsum : 80 + 80 * n = 80 * (n + 1) := by omega
     rw [← hsum]; exact region_merge_step (m := m) (a := 80) (b := 80 * n) (by omega)
       (by framecalc using h2 : (region p 80 ⋆ region (p + 80#64) (80 * n) ⋆ _) m)
 
-theorem region_to_magSlotsAt :
+theorem region_to_magSlotsAtQ :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       16 * n ≤ 2 ^ 64 → (region p (16 * n) ⋆ R) m → (magSlotsAt p n ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [magSlotsAt, region_zero] using hm
@@ -92,11 +92,11 @@ theorem region_to_magSlotsAt :
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := MagSlot p) (fun _ h => region16_to_magSlot h)
       (by framecalc using hm : (region p 16 ⋆ _) m)
-    have h2 := region_to_magSlotsAt n (p + 16#64) (by omega)
+    have h2 := region_to_magSlotsAtQ n (p + 16#64) (by omega)
       (by framecalc using h1 : (region (p + 16#64) (16 * n) ⋆ _) m)
     unfold magSlotsAt; framecalc using h2
 
-theorem magSlotsAt_to_region :
+theorem magSlotsAt_to_regionQ :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       16 * n ≤ 2 ^ 64 → (magSlotsAt p n ⋆ R) m → (region p (16 * n) ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [magSlotsAt, region_zero] using hm
@@ -104,7 +104,7 @@ theorem magSlotsAt_to_region :
     unfold magSlotsAt at hm
     have h1 := sep_mono (P' := region p 16) (fun _ h => magSlot_to_region16 h)
       (by framecalc using hm : (MagSlot p ⋆ _) m)
-    have h2 := magSlotsAt_to_region n (p + 16#64) (by omega)
+    have h2 := magSlotsAt_to_regionQ n (p + 16#64) (by omega)
       (by framecalc using h1 : (magSlotsAt (p + 16#64) n ⋆ _) m)
     have hsum : 16 + 16 * n = 16 * (n + 1) := by omega
     rw [← hsum]; exact region_merge_step (m := m) (a := 16) (b := 16 * n) (by omega)
@@ -263,7 +263,7 @@ theorem eval_collapse200 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (AcbSlot p ⋆ AcbSlot (p + 80#64) ⋆ ArbSlot (p + 160#64) ⋆ R) m) :
     (region p 200 ⋆ R) m := by
   have hr1 :=
-    acbSlotsAt_to_region 2 p (m := m) (by decide) (by simp only [acbSlotsAt]; framecalc using h)
+    acbSlotsAt_to_regionQ 2 p (m := m) (by decide) (by simp only [acbSlotsAt]; framecalc using h)
   have hr2 := sep_mono (P' := region (p + 160#64) 40) (fun _ x => q_arbSlot_to_region40 x)
     (by framecalc using hr1 : (ArbSlot (p + 160#64) ⋆ _) m)
   have hr200 := region_merge_step (m := m) (a := 160) (b := 40) (by decide)
@@ -511,7 +511,7 @@ theorem krawczyk_split_s1 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   have h1 : (region p (320 + 528) ⋆ R) m := h
   rw [region_split (by decide)] at h1
   have h2 :=
-    region_to_acbSlotsAt 4 p (m := m) (by decide) (by framecalc using h1 : (region p 320 ⋆ _) m)
+    region_to_acbSlotsAtQ 4 p (m := m) (by decide) (by framecalc using h1 : (region p 320 ⋆ _) m)
   simp only [acbSlotsAt] at h2
   rw [show p + 80#64 + 80#64 = p + 160#64 by rw [BitVec.add_assoc]; rfl,
       show p + 160#64 + 80#64 = p + 240#64 by rw [BitVec.add_assoc]; rfl] at h2
@@ -520,7 +520,7 @@ theorem krawczyk_split_s1 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
 theorem krawczyk_collapse_s1 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (AcbSlot p ⋆ AcbSlot (p + 80#64) ⋆ AcbSlot (p + 160#64) ⋆ AcbSlot (p + 240#64) ⋆
      region (p + 320#64) 528 ⋆ R) m) : (region p 848 ⋆ R) m := by
-  have h1 := acbSlotsAt_to_region 4 p (m := m) (by decide) (by
+  have h1 := acbSlotsAt_to_regionQ 4 p (m := m) (by decide) (by
     simp only [acbSlotsAt]
     rw [show p + 80#64 + 80#64 = p + 160#64 by rw [BitVec.add_assoc]; rfl,
         show p + 160#64 + 80#64 = p + 240#64 by rw [BitVec.add_assoc]; rfl]
@@ -537,7 +537,7 @@ theorem krawczyk_split_s2 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   rw [region_split (by decide), show p + 320#64 + 160#64 = p + 480#64 by
     rw [BitVec.add_assoc]; rfl] at h1
   have h2 :=
-    region_to_acbSlotsAt 2 (p + 320#64) (m :=
+    region_to_acbSlotsAtQ 2 (p + 320#64) (m :=
       m) (by decide) (by framecalc using h1 : (region (p + 320#64) 160 ⋆ _) m)
   simp only [acbSlotsAt] at h2
   rw [show p + 320#64 + 80#64 = p + 400#64 by rw [BitVec.add_assoc]; rfl] at h2
@@ -547,7 +547,7 @@ theorem krawczyk_split_s2 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
   rw [region_split (by decide), show p + 480#64 + 320#64 = p + 800#64 by
     rw [BitVec.add_assoc]; rfl] at h3
   have h4 :=
-    region_to_magSlotsAt 3 (p + 800#64) (m :=
+    region_to_magSlotsAtQ 3 (p + 800#64) (m :=
       m) (by decide) (by framecalc using h3 : (region (p + 800#64) 48 ⋆ _) m)
   simp only [magSlotsAt] at h4
   rw [show p + 800#64 + 16#64 = p + 816#64 by rw [BitVec.add_assoc]; rfl,
@@ -557,7 +557,7 @@ theorem krawczyk_split_s2 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
 theorem krawczyk_merge_mw {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (MagSlot (p + 800#64) ⋆ MagSlot (p + 816#64) ⋆ MagSlot (p + 832#64) ⋆ R) m) :
     (region (p + 800#64) 48 ⋆ R) m := by
-  have h1 := magSlotsAt_to_region 3 (p + 800#64) (m := m) (by decide) (by
+  have h1 := magSlotsAt_to_regionQ 3 (p + 800#64) (m := m) (by decide) (by
     simp only [magSlotsAt]
     rw [show p + 800#64 + 16#64 = p + 816#64 by rw [BitVec.add_assoc]; rfl,
         show p + 816#64 + 16#64 = p + 832#64 by rw [BitVec.add_assoc]; rfl]
@@ -568,7 +568,7 @@ theorem krawczyk_split_s3 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (region (p + 480#64) 320 ⋆ R) m) :
     (AcbSlot (p + 480#64) ⋆ AcbSlot (p + 560#64) ⋆ AcbSlot (p + 640#64) ⋆ AcbSlot (p + 720#64) ⋆
       R) m := by
-  have h1 := region_to_acbSlotsAt 4 (p + 480#64) (m := m) (by decide) h
+  have h1 := region_to_acbSlotsAtQ 4 (p + 480#64) (m := m) (by decide) h
   simp only [acbSlotsAt] at h1
   rw [show p + 480#64 + 80#64 = p + 560#64 by rw [BitVec.add_assoc]; rfl,
       show p + 560#64 + 80#64 = p + 640#64 by rw [BitVec.add_assoc]; rfl,
@@ -580,7 +580,7 @@ theorem krawczyk_collapse_s3 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
      AcbSlot (p + 320#64) ⋆ AcbSlot (p + 400#64) ⋆ AcbSlot (p + 480#64) ⋆ AcbSlot (p + 560#64) ⋆
      AcbSlot (p + 640#64) ⋆ AcbSlot (p + 720#64) ⋆ region (p + 800#64) 48 ⋆ R) m) :
     (region p 848 ⋆ R) m := by
-  have h1 := acbSlotsAt_to_region 10 p (m := m) (by decide) (by
+  have h1 := acbSlotsAt_to_regionQ 10 p (m := m) (by decide) (by
     simp only [acbSlotsAt]
     rw [show p + 80#64 + 80#64 = p + 160#64 by rw [BitVec.add_assoc]; rfl,
         show p + 160#64 + 80#64 = p + 240#64 by rw [BitVec.add_assoc]; rfl,
@@ -1221,7 +1221,7 @@ theorem krawczyk_mag_add_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt src vs ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst vd ⋆ _) m),
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst vd ⋆ _) m),
     fun res m' h1 hm' => hCont res m' (by rw [← hva, ← hvb]; exact h1) (by framecalc using hm')⟩
 
 theorem krawczyk_mag_add_nn_wp {rs : List Ty} {Γ : Env}
@@ -1240,7 +1240,7 @@ theorem krawczyk_mag_add_nn_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt src vs ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst vd ⋆ _) m),
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst vd ⋆ _) m),
     fun res m' h1 hm' => ?_⟩
   refine hCont res m' (fun v1 v2 r h1e h2e hr => ?_) (by framecalc using hm')
   rw [h1e] at hva; rw [h2e] at hvb; rw [hr, hva, hvb] at h1
@@ -1260,7 +1260,7 @@ theorem krawczyk_mag_mul2_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt dst vd ⋆ _) m)
   refine wp_call_spec hMagMul2 ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, _, ha0, ha1, hwa,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst vd ⋆ _) m),
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst vd ⋆ _) m),
     fun res m' _ hm' => hCont res m' (by framecalc using hm')⟩
 
 theorem krawczyk_mag_set_wp {rs : List Ty} {Γ : Env}
@@ -1293,7 +1293,7 @@ theorem krawczyk_mag_add_pos_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt src vs ⋆ _) m)
   refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
   refine ⟨am, ae, bm, be, _, ha0, ha1, hb0, hb1, hwa, hwb,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt dst vd ⋆ _) m),
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt dst vd ⋆ _) m),
     fun res m' h1 hm' => ?_⟩
   refine hCont res m' (fun r hr => ?_) (by framecalc using hm')
   rw [hr, hva, hvb] at h1
@@ -1442,9 +1442,9 @@ theorem krawczyk_stage2_finish {ctx pool boxPtr pPtr ptPtr scrPtr : BitVec 64} {
   have hw5P :=
     q_acbAt_pack (by framecalc using hw4P :
       (ArbAt st3 (scrPtr + 400#64) v5r ⋆ ArbAt st3 (scrPtr + 400#64 + 40#64) v5i ⋆ _) m22)
-  have hmw0 := magAt_to_slot_sep (by framecalc using hw5P : (MagAt (scrPtr + 800#64) rOpt ⋆ _) m22)
-  have hmw1 := magAt_to_slot_sep (by framecalc using hmw0 : (MagAt (scrPtr + 816#64) v3 ⋆ _) m22)
-  have hmw2 := magAt_to_slot_sep (by framecalc using hmw1 : (MagAt (scrPtr + 832#64) vEps ⋆ _) m22)
+  have hmw0 := magAt_to_slot_sepQ (by framecalc using hw5P : (MagAt (scrPtr + 800#64) rOpt ⋆ _) m22)
+  have hmw1 := magAt_to_slot_sepQ (by framecalc using hmw0 : (MagAt (scrPtr + 816#64) v3 ⋆ _) m22)
+  have hmw2 := magAt_to_slot_sepQ (by framecalc using hmw1 : (MagAt (scrPtr + 832#64) vEps ⋆ _) m22)
   have hmwR := krawczyk_merge_mw (p := scrPtr) (m := m22) (by framecalc using hmw2)
   have hp3 :=
     q_poly_mono hExt3 (by framecalc using hmwR :

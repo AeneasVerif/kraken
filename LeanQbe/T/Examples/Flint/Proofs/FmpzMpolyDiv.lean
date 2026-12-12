@@ -677,7 +677,7 @@ theorem arena_alloc_exp_pack {arena p : BitVec 64} {ar0 : ArenaState}
     grind
   exact ⟨ar', ws, hwf', hExt', hwsL, hCons, by framecalc using hmA⟩
 
-theorem region8_to_cell64 {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+theorem region8_to_cell64M {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 8 ⋆ R) m) : ∃ v : BitVec 64, (cell64 p v ⋆ R) m := by
   obtain ⟨xs, hlen, hmA⟩ := region_to_array64_sep_mp (n := 1) (by decide) hm
   rcases xs with _ | ⟨v, _ | _⟩
@@ -708,7 +708,7 @@ theorem fmpzPolyArenaAllocSpec_cell8_opt {arPrev : ArenaState} {arena : BitVec 6
     exact hCont 0#64 arPrev (fun _ => False) 0#64 m' hwfPrev (ArenaState.Extends.refl arPrev)
       (ArenaState.Conserves.refl arPrev _) (fun h => absurd rfl h) (by framecalc using h)
   · rw [hal8] at hwf hExt hm'
-    obtain ⟨v0, hmC⟩ := region8_to_cell64 (by framecalc using hm' : (region ret 8 ⋆ _) m')
+    obtain ⟨v0, hmC⟩ := region8_to_cell64M (by framecalc using hm' : (region ret 8 ⋆ _) m')
     have hCons : arPrev.Conserves (arPrev.bump 8) (fun _ => False) (inRange ret 8) := by
       intro k; rw [heq]; simp [ArenaState.bump, ArenaState.Delta]; grind
     have hmW : (WithDom (cell64 ret v0) (inRange ret 8) ⋆

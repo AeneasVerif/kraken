@@ -16,7 +16,7 @@ meta import LeanQbe.T.Examples.Flint.Src.Qqbar
 # Materialized `TFlatFn` Batch `0/3` (`[0..100)`, `100` fns)
 
 Arch-free slice materialization for `flintQqbarMod` (`fnSlice0..`
-`fnSlice13`). Zero Amd64/Arm64 or `MainHints`/`Spill`/`Live` imports.
+`fnSlice18`). Zero Amd64/Arm64 or `MainHints`/`Spill`/`Live` imports.
 -/
 
 set_option autoImplicit false
@@ -57,8 +57,8 @@ run_cmd do
   let srcModE := Lean.mkConst ``flintQqbarMod
   let srcModFnsE := mkApp (Lean.mkConst ``LeanQbe.T.Module.fns) srcModE
   let srcArr ← liftTermElabM <| peelListElems srcModFnsE
-  if srcArr.size != 293 then
-    throwError "FlatB0 (FlintQqbar): expected 293 fns, got {srcArr.size}"
+  if srcArr.size != 289 then
+    throwError "FlatB0 (FlintQqbar): expected 289 fns, got {srcArr.size}"
   let subSrc := (flintQqbarMod.fns.drop 0).take 100
   let tfs : List TFlatFn :=
     subSrc.map fun fn => ⟨fn.name, fn.as, fn.rs, reifyFunc fn.body⟩
@@ -70,9 +70,9 @@ run_cmd do
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat × Nat) :=
-    #[(0, 0, 16), (1, 16, 24), (2, 24, 28), (3, 28, 29), (4, 29, 35), (5, 35, 51), (6, 51, 60),
-      (7, 60, 71), (8, 71, 78), (9, 78, 79), (10, 79, 94), (11, 94, 95), (12, 95, 99),
-      (13, 99, 100)]
+    #[(0, 0, 8), (1, 8, 9), (2, 9, 10), (3, 10, 20), (4, 20, 24), (5, 24, 25), (6, 25, 31),
+      (7, 31, 47), (8, 47, 56), (9, 56, 67), (10, 67, 74), (11, 74, 75), (12, 75, 90), (13, 90, 91),
+      (14, 91, 95), (15, 95, 96), (16, 96, 97), (17, 97, 99), (18, 99, 100)]
   liftCoreM do
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
     for (si, a, b) in slices do

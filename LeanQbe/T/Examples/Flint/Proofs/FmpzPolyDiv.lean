@@ -948,7 +948,7 @@ theorem fmpz_poly_divexact_cap_wp (Γ : Env)
                           · exact hloZ t (by omega)
                           · exact hhi4 t (by omega) ht
                         rw [hWAll0, zPolyAdd_zero, ← zPolyMul_normalise_left,
-                          (zPolyIsNormal_mul _ _).symm] at hrel4
+                          (zPolyIsNormal_mulI _ _).symm] at hrel4
                         -- Trim `qlen` via shared `poly_trim_loop_wp`
                         refine poly_trim_loop_wp (by rw [hlenQNat]; omega) (by omega) hdenQ4
                           (fun _ h1 h2 => by rw [hlenQNat] at h1; omega)

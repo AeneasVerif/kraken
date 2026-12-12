@@ -230,7 +230,7 @@ theorem arbCtxPtrs_restore_same {ctx pool scr : BitVec 64} {st : PoolState} {cap
 
 /-! ## 3. Region Carve/Collapse & `Arb`/`Acb`/`BigRat`/`Mag`/`FmpzPoly` Array Helpers -/
 
-theorem region_to_bigRatSlotsAt :
+theorem region_to_bigRatSlotsAtR :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       16 * n ≤ 2 ^ 64 → (region p (16 * n) ⋆ R) m → (BigRatSlotsAt p n ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [BigRatSlotsAt, region_zero] using hm
@@ -239,11 +239,11 @@ theorem region_to_bigRatSlotsAt :
     rw [← hsum, region_split (by omega)] at hm
     have h1 := sep_mono (P' := BigRat.Slot p) (fun _ h => q_region16_to_bigRatSlot h)
       (by framecalc using hm : (region p 16 ⋆ _) m)
-    have h2 := region_to_bigRatSlotsAt n (p + 16#64) (by omega)
+    have h2 := region_to_bigRatSlotsAtR n (p + 16#64) (by omega)
       (by framecalc using h1 : (region (p + 16#64) (16 * n) ⋆ _) m)
     unfold BigRatSlotsAt; framecalc using h2
 
-theorem bigRatSlotsAt_to_region :
+theorem bigRatSlotsAt_to_regionR :
     ∀ (n : Nat) (p : BitVec 64) {R : Mem 64 → Prop} {m : Mem 64},
       16 * n ≤ 2 ^ 64 → (BigRatSlotsAt p n ⋆ R) m → (region p (16 * n) ⋆ R) m
   | 0, p, _, _, _, hm => by simpa [BigRatSlotsAt, region_zero] using hm
@@ -251,7 +251,7 @@ theorem bigRatSlotsAt_to_region :
     unfold BigRatSlotsAt at hm
     have h1 := sep_mono (P' := region p 16) (fun _ h => q_bigRatSlot_to_region16 h)
       (by framecalc using hm : (BigRat.Slot p ⋆ _) m)
-    have h2 := bigRatSlotsAt_to_region n (p + 16#64) (by omega)
+    have h2 := bigRatSlotsAt_to_regionR n (p + 16#64) (by omega)
       (by framecalc using h1 : (BigRatSlotsAt (p + 16#64) n ⋆ _) m)
     have hsum : 16 + 16 * n = 16 * (n + 1) := by omega
     rw [← hsum]; exact region_merge_step (a := 16) (b := 16 * n) (by omega) (by framecalc using h2)
@@ -783,7 +783,7 @@ theorem arbAt_zero_rad_repack {st : PoolState} {p : BitVec 64} {mv : ArfVal}
   | nan =>
     exact ⟨.indet, q_arbAt_pack (v := .indet) (Or.inl fun _ h => by cases h) hm⟩
 
-theorem fmpqPolyAt_unpack {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
+theorem fmpqPolyAt_unpackR {st : PoolState} {p : BitVec 64} {P : FmpqPoly}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (FmpqPolyAt st p P ⋆ R) m) :
     ∃ (cs : FmpzPoly) (den : Nat) (cPtr hd : BitVec 64) (hs tail : List (BitVec 64)),
       0 < den ∧ zPolyIsNormal cs ∧ (cs = [] → den = 1) ∧

@@ -448,13 +448,13 @@ theorem mpolyExpCmp_irrefl : ∀ (a : MpolyExp), mpolyExpCmp a a ≠ .gt
     simp only [mpolyExpCmp, Nat.lt_irrefl, ↓reduceIte]
     exact mpolyExpCmp_irrefl as
 
-theorem mpolyTermsSorted_head_gt : ∀ {t : MpolyTerm} {rest : List MpolyTerm},
+theorem mpolyTermsSorted_head_gtC : ∀ {t : MpolyTerm} {rest : List MpolyTerm},
     mpolyTermsSorted (t :: rest) → ∀ u ∈ rest, mpolyExpCmp t.exp u.exp = .gt
   | _, [], _, _, hu => by cases hu
   | t, u0 :: rest, ⟨hgt, hs⟩, u, hu => by
     rcases List.mem_cons.mp hu with rfl | hmem
     · exact hgt
-    · exact mpolyExpCmp_trans hgt (mpolyTermsSorted_head_gt hs u hmem)
+    · exact mpolyExpCmp_trans hgt (mpolyTermsSorted_head_gtC hs u hmem)
 
 theorem mpolyTermsSorted_filter (f : MpolyTerm → Bool) :
     ∀ {ts : List MpolyTerm}, mpolyTermsSorted ts → mpolyTermsSorted (ts.filter f)
@@ -473,7 +473,7 @@ theorem mpolyTermsSorted_filter (f : MpolyTerm → Bool) :
       | nil => trivial
       | cons u us =>
         rw [hrf] at ih
-        refine ⟨mpolyTermsSorted_head_gt hs u ?_, ih⟩
+        refine ⟨mpolyTermsSorted_head_gtC hs u ?_, ih⟩
         have hmem : u ∈ rest.filter f := by rw [hrf]; exact List.mem_cons_self
         exact (List.mem_filter.mp hmem).1
 
@@ -1459,7 +1459,7 @@ theorem mpoly_vieta_lead_one (g : FmpzMpoly) (q : Nat → CComplex) (n k : Nat)
       rcases List.mem_cons.mp htTop_mem with rfl | hmem
       · exact htTop_coeff
       · exfalso
-        have hgt := mpolyTermsSorted_head_gt (by rw [← hts]; exact hcan.2) tTop hmem
+        have hgt := mpolyTermsSorted_head_gtC (by rw [← hts]; exact hcan.2) tTop hmem
         rw [htTop_exp] at hgt
         have hcmp : ∀ (a b : List Nat) (i : Nat), a.length = b.length →
             (∀ j, j < a.length → i + j < k → a.getD j 0 = 0 ∧ b.getD j 0 = 0) →

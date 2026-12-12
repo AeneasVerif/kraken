@@ -1487,7 +1487,7 @@ u64 arb_atanh(ArbCtx *ctx, arb_t *res, const arb_t *x, ulong prec) {
 
 /-- Self-contained `mag` + `arf` + `arb` + `Std.BigNum` QBE module (`0` externs, `0` exits). -/
 def flintArbMod : Module :=
-  ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns, [], []⟩
+  ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns, [], [], []⟩
 
 end
 

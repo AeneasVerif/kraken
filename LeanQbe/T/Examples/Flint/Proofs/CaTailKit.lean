@@ -1118,7 +1118,7 @@ theorem caMatFullSlot_to_raw {p : BitVec 64} {r c : Nat} {R : Mem 64 → Prop} {
   have h12 := sep_iff.mpr ⟨m1, m2, hu, hd, h1, h2⟩
   exact ⟨ePtr, hr, hc, by framecalc using h12⟩
 
-theorem bigRatArrayAt_append {st : PoolState} {p : BitVec 64} {xs ys : List Rat} {m : Mem 64} :
+theorem bigRatArrayAt_appendC {st : PoolState} {p : BitVec 64} {xs ys : List Rat} {m : Mem 64} :
     BigRatArrayAt st p (xs ++ ys) m ↔
       (BigRatArrayAt st p xs ⋆ BigRatArrayAt st (p + BitVec.ofNat 64 (16 * xs.length)) ys) m := by
   induction xs generalizing p m with
@@ -1144,7 +1144,7 @@ theorem bigRatArrayAt_append {st : PoolState} {p : BitVec 64} {xs ys : List Rat}
 theorem bigRatArrayAt_append_eq {st : PoolState} {p : BitVec 64} {xs ys : List Rat} :
     BigRatArrayAt st p (xs ++ ys) =
       (BigRatArrayAt st p xs ⋆ BigRatArrayAt st (p + BitVec.ofNat 64 (16 * xs.length)) ys) :=
-  funext fun _ => propext bigRatArrayAt_append
+  funext fun _ => propext bigRatArrayAt_appendC
 
 theorem store_region16_bigRat {st : PoolState} {p hn hd : BitVec 64} {q : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}

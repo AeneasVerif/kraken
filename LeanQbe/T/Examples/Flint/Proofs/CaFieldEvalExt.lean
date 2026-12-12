@@ -240,9 +240,9 @@ private theorem release_184 {L : CaCtxLayout} {ctx : BitVec 64} {st' : PoolState
     storeOk m i64 (L.arenaPtr + 8#64) ∧
     (CaCtxFullAt L ctx st' ar cs ⋆ F)
       (storeMem m i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have a1 := sep_mono (P := AcbSlot num) (P' := region num 80) (fun _ h => acbSlot_to_region80 h)
+  have a1 := sep_mono (P := AcbSlot num) (P' := region num 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using hm : (AcbSlot num ⋆ _) m)
-  have a2 := sep_mono (P := AcbSlot den) (P' := region den 80) (fun _ h => acbSlot_to_region80 h)
+  have a2 := sep_mono (P := AcbSlot den) (P' := region den 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using a1 : (AcbSlot den ⋆ _) m)
   rw [hDen, hNum] at a2
   have m1 := sep_mono (P := region zp 24 ⋆ region (zp + 24#64) 80) (P' := region zp 104)
@@ -264,9 +264,9 @@ private theorem release_160 {L : CaCtxLayout} {ctx : BitVec 64} {st' : PoolState
     storeOk m i64 (L.arenaPtr + 8#64) ∧
     (CaCtxFullAt L ctx st' ar cs ⋆ F)
       (storeMem m i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have a1 := sep_mono (P := AcbSlot num) (P' := region num 80) (fun _ h => acbSlot_to_region80 h)
+  have a1 := sep_mono (P := AcbSlot num) (P' := region num 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using hm : (AcbSlot num ⋆ _) m)
-  have a2 := sep_mono (P := AcbSlot den) (P' := region den 80) (fun _ h => acbSlot_to_region80 h)
+  have a2 := sep_mono (P := AcbSlot den) (P' := region den 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using a1 : (AcbSlot den ⋆ _) m)
   rw [hDen] at a2
   have m1 := sep_mono (P := region num 80 ⋆ region (num + 80#64) 80) (P' := region num 160)
@@ -390,10 +390,10 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
         (by framecalc using s1 : (region num 160 ⋆ _) m3)
       rw [← hDen'] at s2
       have c1 :=
-        sep_mono (P := region num 80) (P' := AcbSlot num) (fun _ h => region80_to_acbSlot h)
+        sep_mono (P := region num 80) (P' := AcbSlot num) (fun _ h => region80_to_acbSlotC h)
         (by framecalc using s2 : (region num 80 ⋆ _) m3)
       have c2 :=
-        sep_mono (P := region denP 80) (P' := AcbSlot denP) (fun _ h => region80_to_acbSlot h)
+        sep_mono (P := region denP 80) (P' := AcbSlot denP) (fun _ h => region80_to_acbSlotC h)
         (by framecalc using c1 : (region denP 80 ⋆ _) m3)
       framecalc using c2
     obtain ⟨FSub, hSpSub3, hMonoSub, hExtSub, hRdSub, hReSub⟩ :=
@@ -427,7 +427,7 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
       exact loadVal_of_memSub hsub3 hld
     obtain ⟨mZp, mRest3B, hEq3Z, hd3Z, hRegZp, hRest3B⟩ := sep_iff.mp
       (by framecalc using hRest3 : (region zp 24 ⋆ _) mRest3)
-    obtain ⟨wsZp, hwsLen, hArrZp⟩ := region_to_array64 3 zp (by omega) hRegZp
+    obtain ⟨wsZp, hwsLen, hArrZp⟩ := region_to_array64C 3 zp (by omega) hRegZp
     rcases wsZp with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> simp at hwsLen
     dsimp only [array64, array] at hArrZp
     have hm3z : (cell64 zp w0 ⋆ cell64 (zp + 8#64) w1 ⋆ cell64 (zp + 16#64) w2 ⋆
@@ -590,7 +590,7 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
       wp_unfold; fbranch hbadE _hE; · exact absurd hbadE (by decide)
       refine ⟨dH3, hldD7, ?_⟩
       refine wp_call_spec hArbSetZ ?_; dsimp only [vals, Arg.val]
-      have hm7d := acbSlot_unpack (by framecalc using hm7C : (AcbSlot denP ⋆ _) m7)
+      have hm7d := acbSlot_unpackC (by framecalc using hm7C : (AcbSlot denP ⋆ _) m7)
       refine ⟨st1, (den3 : Int), _, hStep1.1, BigInt.Denotes.mono hStep1.2 hDenD3,
         by framecalc using hm7d, fun m8 hm8 => ?_⟩
       wp_unfold
@@ -602,7 +602,7 @@ private theorem ca_eval_ca_from_cached_wp_nf (Γ : Env)
           cell64 (zp + 8#64) (BitVec.ofNat 64 csZ3.length) ⋆
           cell64 (zp + 16#64) (BitVec.ofNat 64 (hs3.length + tail3.length)) ⋆
           MemDom ar.retired ⋆ AcbSlot res ⋆ CaReadPre L st cs xPtr (.nf fi poly) R) m9 := by
-        have h := acbAt_pack (st := st1) (p := denP)
+        have h := acbAt_packC (st := st1) (p := denP)
           (vr := .ball (RatBall.point ((den3 : Int) : Rat))) (vi := .ball (RatBall.point 0))
           (m := m9) (F := CaCtxFullAt L ctx st1 (ar.clearRetired.bump 184) cs ⋆
             AcbAt st1 num vnum ⋆ cell64 zp cPtr3 ⋆
@@ -815,10 +815,10 @@ private theorem ca_eval_ca_from_cached_wp_mpolyQ (Γ : Env)
       rw [hNumPtr']; framecalc using hmCtx
     have s1 := region_split_left (a := num) (n1 := 80) (n2 := 80) (by omega) s0
     rw [← hDen'] at s1
-    have c1 := sep_mono (P := region num 80) (P' := AcbSlot num) (fun _ h => region80_to_acbSlot h)
+    have c1 := sep_mono (P := region num 80) (P' := AcbSlot num) (fun _ h => region80_to_acbSlotC h)
       (by framecalc using s1 : (region num 80 ⋆ _) m2)
     have c2 :=
-      sep_mono (P := region denP 80) (P' := AcbSlot denP) (fun _ h => region80_to_acbSlot h)
+      sep_mono (P := region denP 80) (P' := AcbSlot denP) (fun _ h => region80_to_acbSlotC h)
       (by framecalc using c1 : (region denP 80 ⋆ _) m2)
     framecalc using c2
   have hAr160Wf : (ar.clearRetired.bump 160).Wf := by
@@ -1301,7 +1301,7 @@ theorem ca_eval_acb_wp (Γ : Env)
                    AcbSlot res ⋆ CaReadPre L st cs xPtr x R) m1 (by framecalc using hm1)
                 rw [← hDumPtr'] at h0
                 have h1 := sep_mono (P := region dum 80) (P' := AcbSlot dum)
-                  (fun _ h => region80_to_acbSlot h)
+                  (fun _ h => region80_to_acbSlotC h)
                     (by framecalc using h0 : (region dum 80 ⋆ _) m1)
                 framecalc using h1
               refine wp_call_spec hEvalExt ?_; dsimp only [vals, Arg.val]
@@ -1326,7 +1326,8 @@ theorem ca_eval_acb_wp (Γ : Env)
                    hStep1.2.2.2.2.1, hStep1.2.2.2.2.2.1, hStep1.2.2.2.2.2.2⟩,
                   by framecalc using hRd1⟩
               · have hD2 := sep_mono (P := AcbSlot dum) (P' := region dum 80)
-                  (fun _ h => acbSlot_to_region80 h) (by framecalc using hm2 : (AcbSlot dum ⋆ _) m2)
+                  (fun _ h => acbSlot_to_region80C h)
+                  (by framecalc using hm2 : (AcbSlot dum ⋆ _) m2)
                 obtain ⟨hok, hm3⟩ := caCtxFullAt_release_region (m := m2) har (by omega) rfl
                   (by rw [← hDumPtr']; framecalc using hD2)
                 wp_unfold; refine ⟨hok, ?_⟩

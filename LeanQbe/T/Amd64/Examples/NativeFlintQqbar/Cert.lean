@@ -87,13 +87,15 @@ public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg76
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg77
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg78
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg79
+public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg80
+public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg81
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeFlintQqbar.Cert`)
 
 Assembles `flintQqbarX64Cert : LinkedCert x64Target ... flintQqbarMod [] [] 0 4096`
-over all `293` functions from `80` parallel `Seg*` shards via
+over all `289` functions from `82` parallel `Seg*` shards via
 `LinkedCert.ofSegs`, and exposes `16` chunk-aligned slices (`ds0..ds15`).
 -/
 
@@ -106,52 +108,52 @@ open LeanQbe.T.Examples.Flint.Src.Qqbar
 open LeanQbe.T.Examples.Flint.Build.Qqbar
 
 @[expose] public noncomputable def g0 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert00, cert01, cert02, cert03]
+  [cert00, cert01]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert04, cert05, cert06]
+  [cert02, cert03, cert04]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert07, cert08, cert09, cert10]
+  [cert05, cert06, cert07, cert08]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert11, cert12, cert13, cert14, cert15, cert16]
+  [cert09, cert10, cert11, cert12]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert17, cert18, cert19, cert20, cert21]
+  [cert13, cert14, cert15, cert16, cert17, cert18, cert19]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert22, cert23, cert24, cert25, cert26, cert27, cert28]
+  [cert20, cert21, cert22, cert23]
 
 @[expose] public noncomputable def g6 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert29, cert30, cert31, cert32]
+  [cert24, cert25, cert26, cert27, cert28, cert29, cert30]
 
 @[expose] public noncomputable def g7 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert33, cert34, cert35, cert36, cert37]
+  [cert31, cert32, cert33, cert34]
 
 @[expose] public noncomputable def g8 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert38, cert39, cert40]
+  [cert35, cert36, cert37, cert38, cert39, cert40]
 
 @[expose] public noncomputable def g9 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert41, cert42, cert43, cert44, cert45]
+  [cert41, cert42, cert43, cert44]
 
 @[expose] public noncomputable def g10 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert46, cert47, cert48, cert49, cert50]
+  [cert45, cert46, cert47, cert48, cert49, cert50]
 
 @[expose] public noncomputable def g11 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert51, cert52, cert53, cert54, cert55]
+  [cert51, cert52, cert53, cert54, cert55, cert56]
 
 @[expose] public noncomputable def g12 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert56, cert57, cert58, cert59, cert60, cert61, cert62]
+  [cert57, cert58, cert59, cert60, cert61, cert62, cert63]
 
 @[expose] public noncomputable def g13 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert63, cert64, cert65, cert66, cert67, cert68]
+  [cert64, cert65, cert66, cert67, cert68]
 
 @[expose] public noncomputable def g14 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert69, cert70, cert71, cert72, cert73, cert74, cert75]
+  [cert69, cert70, cert71, cert72, cert73, cert74, cert75, cert76]
 
 @[expose] public noncomputable def g15 : List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [cert76, cert77, cert78, cert79]
+  [cert77, cert78, cert79, cert80, cert81]
 
 @[expose] public noncomputable def flintQqbarX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
@@ -166,7 +168,7 @@ public theorem flintQqbarX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks flintQqbarX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `293`-fn SysV x86-64 `LinkedCert` for `flintQqbarMod`. -/
+/-- Full `289`-fn SysV x86-64 `LinkedCert` for `flintQqbarMod`. -/
 @[expose] public noncomputable def flintQqbarX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       flintQqbarMod [] [] 0 4096 :=

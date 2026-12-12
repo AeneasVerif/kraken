@@ -57,7 +57,7 @@ public section
 
 /-! ## 1. Shared Decision & Extension Helpers -/
 
-theorem acbAt_to_slot {st : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 64}
+theorem acbAt_to_slotC {st : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 64}
     (h : AcbAt st p v m) : AcbSlot p m := by
   have hArb : ∀ {q : BitVec 64} {u : ArbVal} {m0 : Mem 64}, ArbAt st q u m0 → ArbSlot q m0 := by
     rintro q u m0 ⟨mv, rv, _, hm0⟩

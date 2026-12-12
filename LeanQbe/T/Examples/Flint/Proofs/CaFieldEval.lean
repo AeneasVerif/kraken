@@ -198,12 +198,12 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
       have ha : (region acc 80 ⋆
           (FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆ MemDom ar.retired ⋆
            CaSubRest L ctx st' ⋆ F)) ml :=
-        sep_mono (P := AcbSlot acc) (P' := region acc 80) (fun _ h => acbSlot_to_region80 h)
+        sep_mono (P := AcbSlot acc) (P' := region acc 80) (fun _ h => acbSlot_to_region80C h)
           (by framecalc using hml)
       have hb : (region cb 80 ⋆
           (region acc 80 ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ MemDom ar.retired ⋆
            CaSubRest L ctx st' ⋆ F)) ml :=
-        sep_mono (P := AcbSlot cb) (P' := region cb 80) (fun _ h => acbSlot_to_region80 h)
+        sep_mono (P := AcbSlot cb) (P' := region cb 80) (fun _ h => acbSlot_to_region80C h)
           (by framecalc using ha)
       rw [hCbPtr'] at hb
       have hr1 : ((region acc 80 ⋆ region (acc + 80#64) 80) ⋆
@@ -231,12 +231,12 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
       have ha : (AcbSlot acc ⋆ (region cb 80 ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆
           MemDom ar.retired ⋆ CaSubRest L ctx st ⋆ AcbSlot res ⋆
           CaEvalZPolyFrame st pPtr zPtr P vz R)) m2 :=
-        sep_mono (P := region acc 80) (P' := AcbSlot acc) (fun _ h => region80_to_acbSlot h)
+        sep_mono (P := region acc 80) (P' := AcbSlot acc) (fun _ h => region80_to_acbSlotC h)
           (by framecalc using hm2sp)
       have hb : (AcbSlot cb ⋆ (AcbSlot acc ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆
           MemDom ar.retired ⋆ CaSubRest L ctx st ⋆ AcbSlot res ⋆
           CaEvalZPolyFrame st pPtr zPtr P vz R)) m2 :=
-        sep_mono (P := region cb 80) (P' := AcbSlot cb) (fun _ h => region80_to_acbSlot h)
+        sep_mono (P := region cb 80) (P' := AcbSlot cb) (fun _ h => region80_to_acbSlotC h)
           (by framecalc using ha)
       framecalc using hb
     have hPR2 := (hSubR0 (PoolState.Extends.refl st)
@@ -259,7 +259,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
     refine wp_call_spec hArbSetZ ?_; dsimp only [vals, Arg.val]
     have hDen0 : BigInt.Denotes st (hs2[P.length - 1]'(by omega)) (P[P.length - 1]'hi0Lt) :=
       bigIntListDenotes_getElem hDenL2 (P.length - 1) (by omega) hi0Lt
-    have hm2u := acbSlot_unpack (by framecalc using hm2s : (AcbSlot acc ⋆ _) m2)
+    have hm2u := acbSlot_unpackC (by framecalc using hm2s : (AcbSlot acc ⋆ _) m2)
     refine ⟨st, P[P.length - 1]'hi0Lt,
       ArbSlot (acc + 40#64) ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆
       MemDom ar.retired ⋆ CaSubRest L ctx st ⋆ AcbSlot res ⋆
@@ -277,7 +277,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
         FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆
         MemDom ar.retired ⋆ CaSubRest L ctx st ⋆ AcbSlot res ⋆
         CaEvalZPolyFrame st pPtr zPtr P vz R) m4 := by
-      have h := acbAt_pack (st := st) (p := acc)
+      have h := acbAt_packC (st := st) (p := acc)
         (vr := .ball (RatBall.point ((P[P.length - 1]'hi0Lt : Int) : Rat)))
         (vi := .ball (RatBall.point 0)) (m := m4)
         (F := FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆
@@ -362,7 +362,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
           fbranch hCnz hCz
           · refine ⟨cPtr5, hldC5, hs5[(iv - 1#64).toNat]'(by omega), hldCi, ?_⟩
             refine wp_call_spec hArbSetZ ?_; dsimp only [vals, Arg.val]
-            have hm5u := acbSlot_unpack (by framecalc using hm5 : (AcbSlot cb ⋆ _) m5)
+            have hm5u := acbSlot_unpackC (by framecalc using hm5 : (AcbSlot cb ⋆ _) m5)
             refine ⟨st1, P[(iv - 1#64).toNat]'hiv'Lt, _, hStep1.1, hDenI,
               by framecalc using hm5u, fun m6 hm6 => ?_⟩
             wp_unfold
@@ -374,7 +374,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
                 FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ MemDom ar.retired ⋆
                 CaSubRest L ctx st1 ⋆ AcbSlot res ⋆
                 CaEvalZPolyFrame st pPtr zPtr P vz R) m7 := by
-              have h := acbAt_pack (st := st1) (p := cb)
+              have h := acbAt_packC (st := st1) (p := cb)
                 (vr := .ball (RatBall.point ((P[(iv - 1#64).toNat]'hiv'Lt : Int) : Rat)))
                 (vi := .ball (RatBall.point 0)) (m := m7)
                 (F := AcbAt st1 acc vmul ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆
@@ -600,7 +600,7 @@ private theorem acbAt_unpack {st : PoolState} {p : BitVec 64} {v : AcbVal}
 
 private theorem region24_to_cells3 {p : BitVec 64} {m : Mem 64} (hm : region p 24 m) :
     ∃ w0 w1 w2 : BitVec 64, (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2) m := by
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 3 p (by omega) hm
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 3 p (by omega) hm
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩ <;> simp at hlen
   dsimp only [array64, array] at harr
   exact ⟨w0, w1, w2, by framecalc using harr⟩
@@ -655,16 +655,16 @@ private theorem conserves_release_424 {L : CaCtxLayout} {ctx : BitVec 64}
   have h1 : (region mid 80 ⋆ region pm 80 ⋆ region dpz 80 ⋆ region step 80 ⋆ region nxt 80 ⋆
       (FlintArenaAt L.arenaPtr ar1 ⋆ MemDom dDp ⋆ MemDom ar.retired ⋆
        CaSubRest L ctx st' ⋆ F)) m := by
-    have a1 := sep_mono (P := AcbSlot mid) (P' := region mid 80) (fun _ h => acbSlot_to_region80 h)
+    have a1 := sep_mono (P := AcbSlot mid) (P' := region mid 80) (fun _ h => acbSlot_to_region80C h)
       (by framecalc using hm : (AcbSlot mid ⋆ _) m)
-    have a2 := sep_mono (P := AcbSlot pm) (P' := region pm 80) (fun _ h => acbSlot_to_region80 h)
+    have a2 := sep_mono (P := AcbSlot pm) (P' := region pm 80) (fun _ h => acbSlot_to_region80C h)
       (by framecalc using a1 : (AcbSlot pm ⋆ _) m)
-    have a3 := sep_mono (P := AcbSlot dpz) (P' := region dpz 80) (fun _ h => acbSlot_to_region80 h)
+    have a3 := sep_mono (P := AcbSlot dpz) (P' := region dpz 80) (fun _ h => acbSlot_to_region80C h)
       (by framecalc using a2 : (AcbSlot dpz ⋆ _) m)
     have a4 :=
-      sep_mono (P := AcbSlot step) (P' := region step 80) (fun _ h => acbSlot_to_region80 h)
+      sep_mono (P := AcbSlot step) (P' := region step 80) (fun _ h => acbSlot_to_region80C h)
       (by framecalc using a3 : (AcbSlot step ⋆ _) m)
-    have a5 := sep_mono (P := AcbSlot nxt) (P' := region nxt 80) (fun _ h => acbSlot_to_region80 h)
+    have a5 := sep_mono (P := AcbSlot nxt) (P' := region nxt 80) (fun _ h => acbSlot_to_region80C h)
       (by framecalc using a4 : (AcbSlot nxt ⋆ _) m)
     framecalc using a5
   have h400 : (region mid 400 ⋆
@@ -1171,15 +1171,15 @@ private theorem ca_qqbar_refine_split_424 {L : CaCtxLayout}
   have s5 := region_split_left (a := step) (n1 := 80) (n2 := 80) (by omega)
     (by framecalc using s4 : (region step 160 ⋆ _) m6)
   rw [← hNxt'] at s5
-  have c1 := sep_mono (P := region mid 80) (P' := AcbSlot mid) (fun _ h => region80_to_acbSlot h)
+  have c1 := sep_mono (P := region mid 80) (P' := AcbSlot mid) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using s5 : (region mid 80 ⋆ _) m6)
-  have c2 := sep_mono (P := region pm 80) (P' := AcbSlot pm) (fun _ h => region80_to_acbSlot h)
+  have c2 := sep_mono (P := region pm 80) (P' := AcbSlot pm) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c1 : (region pm 80 ⋆ _) m6)
-  have c3 := sep_mono (P := region dpz 80) (P' := AcbSlot dpz) (fun _ h => region80_to_acbSlot h)
+  have c3 := sep_mono (P := region dpz 80) (P' := AcbSlot dpz) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c2 : (region dpz 80 ⋆ _) m6)
-  have c4 := sep_mono (P := region step 80) (P' := AcbSlot step) (fun _ h => region80_to_acbSlot h)
+  have c4 := sep_mono (P := region step 80) (P' := AcbSlot step) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c3 : (region step 80 ⋆ _) m6)
-  have c5 := sep_mono (P := region nxt 80) (P' := AcbSlot nxt) (fun _ h => region80_to_acbSlot h)
+  have c5 := sep_mono (P := region nxt 80) (P' := AcbSlot nxt) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c4 : (region nxt 80 ⋆ _) m6)
   obtain ⟨mDp, m6R, hEq6, hd6, hRegDp, h6R⟩ := sep_iff.mp
     (by framecalc using c5 : (region dp 24 ⋆ _) m6)
@@ -1508,7 +1508,7 @@ theorem ca_qqbar_refine_acb_wp (Γ : Env)
               FlintArenaAt L.arenaPtr arD ⋆ WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
               AcbSlot pm ⋆ AcbSlot dpz ⋆ AcbSlot step ⋆ AcbSlot nxt ⋆ MemDom ar.retired ⋆
               CaSubRest L ctx stl ⋆ CaRefineFrame st pPtr P R) mC := by
-            have h := acbAt_pack (st := stl) (p := mid) (vr := vm1) (vi := vm2) (m := mC)
+            have h := acbAt_packC (st := stl) (p := mid) (vr := vm1) (vi := vm2) (m := mC)
               (F := AcbAt stl zPtr vzl ⋆ FlintArenaAt L.arenaPtr arD ⋆
                     WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆
                     AcbSlot step ⋆ AcbSlot nxt ⋆ MemDom ar.retired ⋆ CaSubRest L ctx stl ⋆

@@ -295,7 +295,7 @@ private theorem region_arg_tail_merge {p : BitVec 64} {len cap : Nat} {R : Mem 6
 
 private theorem region40_to_arbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
     ArbSlot p m := by
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 5 p (by decide) hm
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 5 p (by decide) hm
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
@@ -382,7 +382,7 @@ private theorem region224_split_ext_empty {p : BitVec 64} {R : Mem 64 → Prop} 
       framecalc using h) hm
   obtain ⟨m56, mRest1, rfl, hd1, h56, hRest1⟩ := sep_iff.mp
     (by framecalc using h1 : (region p 56 ⋆ _) m)
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 7 p (by decide) h56
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 7 p (by decide) h56
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | _⟩⟩⟩⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
@@ -413,7 +413,7 @@ private theorem region224_split_ext_qqbar {p : BitVec 64} {R : Mem 64 → Prop} 
       framecalc using h) hm
   obtain ⟨m32, mRest1, rfl, hd1, h32, hRest1⟩ := sep_iff.mp
     (by framecalc using h1 : (region p 32 ⋆ _) m)
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 4 p (by decide) h32
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 4 p (by decide) h32
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | _⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
@@ -427,7 +427,7 @@ private theorem region224_split_ext_qqbar {p : BitVec 64} {R : Mem 64 → Prop} 
   have h5 := sep_mono (P' := QqbarHdrSlot (p + 32#64)) (fun _ hx => by
       rw [show (104 : Nat) = 24 + 80 by decide, region_split (by decide)] at hx
       obtain ⟨m24, m80, rfl, hdQ, h24, h80⟩ := sep_iff.mp hx
-      obtain ⟨ws, hlen, harr⟩ := region_to_array64 3 (p + 32#64) (by decide) h24
+      obtain ⟨ws, hlen, harr⟩ := region_to_array64C 3 (p + 32#64) (by decide) h24
       rcases ws with _ | ⟨q0, _ | ⟨q1, _ | ⟨q2, _ | _⟩⟩⟩
       all_goals first | simp at hlen | skip
       simp only [array64] at harr

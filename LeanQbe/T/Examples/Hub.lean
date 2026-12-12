@@ -1229,6 +1229,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.BigNumOom
 public import LeanQbe.T.Examples.Flint.Proofs.CaArith
 public import LeanQbe.T.Examples.Flint.Proofs.CaArithInv
 public import LeanQbe.T.Examples.Flint.Proofs.CaArithOps
+public import LeanQbe.T.Examples.Flint.Proofs.CaAudit
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertMath
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertModule
 public import LeanQbe.T.Examples.Flint.Proofs.CaCertOps
@@ -1383,6 +1384,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIso
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIsoBody
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAberthIsoStep
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsAudit
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsBisect
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsCmp
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarRootsDfs

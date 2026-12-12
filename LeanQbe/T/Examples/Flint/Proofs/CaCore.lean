@@ -998,13 +998,13 @@ private theorem region104_to_qi_parts {qi : BitVec 64} {m0 : Mem 64} (hr : regio
        AcbSlot (qi + 24#64)) m0 := by
   rw [show (104 : Nat) = 24 + 80 by decide, region_split (by decide)] at hr
   obtain ⟨mA, mB, rfl, hd, hA, hB⟩ := sep_iff.mp hr
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 3 qi (by decide) hA
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 3 qi (by decide) hA
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | _⟩⟩⟩
   all_goals first | simp at hlen | skip
   simp only [array64] at harr
   have hArb : ∀ q : BitVec 64, ∀ ma : Mem 64, region q 40 ma → ArbSlot q ma := by
     intro q ma hra
-    obtain ⟨wa, hla, hara⟩ := region_to_array64 5 q (by decide) hra
+    obtain ⟨wa, hla, hara⟩ := region_to_array64C 5 q (by decide) hra
     rcases wa with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩
     all_goals first | simp at hla | skip
     simp only [array64] at hara
@@ -1030,7 +1030,7 @@ private theorem ca_split_qi_cs {qi csPtr : BitVec 64} {F : Mem 64 → Prop} {m :
   obtain ⟨mQ0, mRestQ, huQ0, hdQ0, hRegQ0, hRestQ⟩ := sep_iff.mp hm
   obtain ⟨q0, q1, q2, hQcells⟩ := region104_to_qi_parts hRegQ0
   obtain ⟨mC0, mRestC, huC0, hdC0, hRegC0, hRestC⟩ := sep_iff.mp hRestQ
-  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64 3 csPtr (by decide) hRegC0
+  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64C 3 csPtr (by decide) hRegC0
   rcases wsC with _ | ⟨c0, _ | ⟨c1, _ | ⟨c2, _ | _⟩⟩⟩
   all_goals first | simp at hlenC | skip
   simp only [array64] at harrC
@@ -1056,7 +1056,7 @@ private theorem ca_split_reg16_nf {csPtr res : BitVec 64} {F : Mem 64 → Prop} 
        cell64 (res + 32#64) cp0 ⋆ cell64 (res + 40#64) hd0 ⋆
        cell64 (res + 48#64) 0#64 ⋆ cell64 (res + 56#64) 0#64 ⋆ F) m := by
   obtain ⟨mCs, mRest5, huCs, hdCs, hRegCs, hRest5⟩ := sep_iff.mp hm
-  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64 2 csPtr (by decide) hRegCs
+  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64C 2 csPtr (by decide) hRegCs
   rcases wsC with _ | ⟨c0, _ | ⟨c1, _ | _⟩⟩
   all_goals first | simp at hlenC | skip
   simp only [array64] at harrC

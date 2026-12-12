@@ -577,17 +577,17 @@ private theorem release_360 {L : CaCtxLayout} {ctx : BitVec 64} {st' : PoolState
     storeOk m i64 (L.arenaPtr + 8#64) ∧
     (CaCtxFullAt L ctx st' ar cs ⋆ F)
       (storeMem m i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have a1 := sep_mono (P := AcbSlot acc) (P' := region acc 80) (fun _ h => acbSlot_to_region80 h)
+  have a1 := sep_mono (P := AcbSlot acc) (P' := region acc 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using hm : (AcbSlot acc ⋆ _) m)
-  have a2 := sep_mono (P := AcbSlot term) (P' := region term 80) (fun _ h => acbSlot_to_region80 h)
+  have a2 := sep_mono (P := AcbSlot term) (P' := region term 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using a1 : (AcbSlot term ⋆ _) m)
-  have a3 := sep_mono (P := AcbSlot vp) (P' := region vp 80) (fun _ h => acbSlot_to_region80 h)
+  have a3 := sep_mono (P := AcbSlot vp) (P' := region vp 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using a2 : (AcbSlot vp ⋆ _) m)
   have a4 :=
-    sep_mono (P := AcbSlot gball) (P' := region gball 80) (fun _ h => acbSlot_to_region80 h)
+    sep_mono (P := AcbSlot gball) (P' := region gball 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using a3 : (AcbSlot gball ⋆ _) m)
   have a5 :=
-    sep_mono (P := ArbSlot scale) (P' := region scale 40) (fun _ h => arbSlot_to_region40 h)
+    sep_mono (P := ArbSlot scale) (P' := region scale 40) (fun _ h => arbSlot_to_region40C h)
     (by framecalc using a4 : (ArbSlot scale ⋆ _) m)
   rw [hScale, hGball, hVp, hTerm] at a5
   have m1 := sep_mono (P := region acc 80 ⋆ region (acc + 80#64) 80) (P' := region acc 160)
@@ -669,17 +669,17 @@ private theorem ca_eval_mpoly_split_360 {L : CaCtxLayout}
   have s4 := region_split_left (a := gball) (n1 := 80) (n2 := 40) (by omega)
     (by framecalc using s3 : (region gball 120 ⋆ _) m5)
   rw [← hScale'] at s4
-  have c1 := sep_mono (P := region acc 80) (P' := AcbSlot acc) (fun _ h => region80_to_acbSlot h)
+  have c1 := sep_mono (P := region acc 80) (P' := AcbSlot acc) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using s4 : (region acc 80 ⋆ _) m5)
-  have c2 := sep_mono (P := region term 80) (P' := AcbSlot term) (fun _ h => region80_to_acbSlot h)
+  have c2 := sep_mono (P := region term 80) (P' := AcbSlot term) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c1 : (region term 80 ⋆ _) m5)
-  have c3 := sep_mono (P := region vp 80) (P' := AcbSlot vp) (fun _ h => region80_to_acbSlot h)
+  have c3 := sep_mono (P := region vp 80) (P' := AcbSlot vp) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c2 : (region vp 80 ⋆ _) m5)
   have c4 :=
-    sep_mono (P := region gball 80) (P' := AcbSlot gball) (fun _ h => region80_to_acbSlot h)
+    sep_mono (P := region gball 80) (P' := AcbSlot gball) (fun _ h => region80_to_acbSlotC h)
     (by framecalc using c3 : (region gball 80 ⋆ _) m5)
   have c5 :=
-    sep_mono (P := region scale 40) (P' := ArbSlot scale) (fun _ h => region40_to_arbSlot h)
+    sep_mono (P := region scale 40) (P' := ArbSlot scale) (fun _ h => region40_to_arbSlotC h)
     (by framecalc using c4 : (region scale 40 ⋆ _) m5)
   framecalc using c5
 
@@ -846,7 +846,7 @@ private theorem ca_eval_mpoly_term_pack {L : CaCtxLayout}
       AcbAt stl term (.ball (RatBall.point (c : Rat)), .ball (RatBall.point 0)) ⋆
       AcbAt stl acc vacc ⋆ AcbSlot vp ⋆ AcbSlot gball ⋆ ScaleAt stl f scale ⋆
       MemDom ar.retired ⋆ AcbSlot res ⋆ CaEvalMpolyFrame L st cs pPtr P R) mT2 := by
-  have h := acbAt_pack (st := stl) (p := term) (vr := .ball (RatBall.point (c : Rat)))
+  have h := acbAt_packC (st := stl) (p := term) (vr := .ball (RatBall.point (c : Rat)))
     (vi := .ball (RatBall.point 0)) (m := mT2)
     (F := CaCtxFullAt L ctx stl (ar.clearRetired.bump 360) cs ⋆
       AcbAt stl acc vacc ⋆ AcbSlot vp ⋆ AcbSlot gball ⋆ ScaleAt stl f scale ⋆
@@ -1290,7 +1290,7 @@ theorem ca_eval_mpoly_from_cached_wp (Γ : Env)
           obtain ⟨hldCi, hDenI⟩ := ca_eval_mpoly_coeff_info hivLt hHsLenL hDenL hldCoeffL
           refine ⟨cPtrL, hldCL, hsL[iv.toNat]'(by omega), hldCi, ?_⟩
           refine wp_call_spec hArbSetZ ?_; dsimp only [vals, Arg.val]
-          have hmlT := acbSlot_unpack (by framecalc using hml : (AcbSlot term ⋆ _) ml)
+          have hmlT := acbSlot_unpackC (by framecalc using hml : (AcbSlot term ⋆ _) ml)
           refine ⟨stl, (P.terms[iv.toNat]'hivLt).coeff, _, hStepL.1, hDenI,
             by framecalc using hmlT, fun mT1 hmT1 => ?_⟩
           wp_unfold

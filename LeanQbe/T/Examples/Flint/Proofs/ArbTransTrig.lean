@@ -89,16 +89,16 @@ private theorem if_false_eq_true_tr {α : Sort _} (a b : α) :
     (if false = true then a else b) = b := rfl
 local macro "step_ptr_off" : tactic => `(tactic| (
   try dsimp only [op1, op2]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
   rw [wp_let_mul_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_tr]
   rw [wp_let_add_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_tr]))
 local macro "step_neg_sext" : tactic => `(tactic| (
   try dsimp only [op1]
   rw [wp_let_neg_eq]; dsimp only [Ty.hasFloat, Arg.val, lift1]; try rw [if_false_eq_true_tr]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]))
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]))
 local macro "step_sext" : tactic => `(tactic| (
   try dsimp only [op1]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]))
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]))
 local macro "step_add" : tactic => `(tactic| (
   try dsimp only [op2]
   rw [wp_let_add_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_tr]))

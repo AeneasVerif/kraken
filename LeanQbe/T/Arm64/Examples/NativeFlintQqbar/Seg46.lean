@@ -7,7 +7,7 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Arm64.TargLemmas
-public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB2
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -15,7 +15,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg46` (`[207..208)`, `1` fns)
+# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg46` (`[198..199)`, `1` fns)
 -/
 
 set_option autoImplicit false
@@ -25,6 +25,7 @@ namespace LeanQbe.T.Arm64.Examples.NativeFlintQqbar
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Flint.Build.Qqbar
 
+set_option maxRecDepth 2048 in
 open scoped LeanQbe.T in
 seg_cert! cert46 armTarget armLayout armLegalTarget armLabelClean fnSlice46
   (hints := hints46) (ext := ext46) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)

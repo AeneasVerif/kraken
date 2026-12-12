@@ -254,7 +254,7 @@ def flintNmodFns : List Fn :=
   ulongExtras_fns ++ nmodCore_fns ++ nmodVec_fns
 
 def flintNmodModule : Module :=
-  ⟨flintNmodFns, [], []⟩
+  ⟨flintNmodFns, [], [], []⟩
 
 end
 

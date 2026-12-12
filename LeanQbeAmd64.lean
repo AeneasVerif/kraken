@@ -1079,6 +1079,8 @@ public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg76
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg77
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg78
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg79
+public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg80
+public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Seg81
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Sk0
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Sk1
 public import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Sk2

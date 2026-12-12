@@ -15,7 +15,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Examples.NativeFlintArf.Bounds
 
 /-!
-# `FlintArf` AAPCS64 Arm64 Cert Shard `Seg09` (`[74..78)`, `4` fns)
+# `FlintArf` AAPCS64 Arm64 Cert Shard `Seg09` (`[70..74)`, `4` fns)
 -/
 
 set_option autoImplicit false
@@ -25,6 +25,7 @@ namespace LeanQbe.T.Arm64.Examples.NativeFlintArf
 open LeanQbe.T LeanQbe.T.Arm64
 open LeanQbe.T.Examples.Flint.Build.Arf
 
+set_option maxRecDepth 2048 in
 open scoped LeanQbe.T in
 seg_cert! cert09 armTarget armLayout armLegalTarget armLabelClean fnSlice9
   (hints := hints9) (ext := ext9) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)

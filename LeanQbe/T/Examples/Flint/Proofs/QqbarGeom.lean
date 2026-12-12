@@ -311,7 +311,8 @@ theorem qqbar_arb_hull_wp (Γ : Env)
     (by framecalc using hres1U : (MagAt (scrPtr + 96#64) m2v ⋆ _) m14)
   wp_unfold; refine wp_call_spec hMagSet ?_; dsimp only [vals, Arg.val]
   refine ⟨m2m, m2e, _, by rw [hm3p]; exact hlm20, by rw [hm3p]; exact hlm21, hwm2,
-    magAt_to_slot_sep (by framecalc using hres1U : (MagAt (resPtr + 24#64) (some br1.rad) ⋆ _) m14),
+    magAt_to_slot_sepQ
+      (by framecalc using hres1U : (MagAt (resPtr + 24#64) (some br1.rad) ⋆ _) m14),
     fun m15 hm15 => ?_⟩
   wp_unfold
   obtain ⟨vRes2, hrel2, hm15p⟩ := arb_pack_mid_mag (m := m15)
@@ -706,7 +707,7 @@ theorem qqbar_arb_intersect_fin_wp (Γ : Env)
       have := intersect_phase_b_mono2 hExt4 (by framecalc using h :
         (ArfAt st3 xPtr (.finite bx.mid) ⋆ ArfAt st3 yPtr (.finite by_.mid) ⋆ _) m8)
       have :=
-        arfAt_to_slot_sep (by framecalc using this : (ArfAt st4 scrPtr (.finite bx.rad) ⋆ _) m8)
+        arfAt_to_slot_sepQ (by framecalc using this : (ArfAt st4 scrPtr (.finite bx.rad) ⋆ _) m8)
       unfold AcbCtxPtrs; framecalc using this)⟩
   have hm8 := hOkB h1nz2
   -- Phase B

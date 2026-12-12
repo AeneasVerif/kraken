@@ -206,7 +206,7 @@ theorem mem_of_loadVal_i64_so {m : Mem 64} {a v : BitVec 64}
   simpa only [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using
     Mem.mem_of_loadBytes hbs (by decide : 0 < i64.bytes)
 
-theorem arbSlot_ne_arbAt {st : PoolState} {p1 p2 : BitVec 64} {v : ArbVal}
+theorem arbSlot_ne_arbAtC {st : PoolState} {p1 p2 : BitVec 64} {v : ArbVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArbSlot p1 ⋆ ArbAt st p2 v ⋆ R) m) : p1 ≠ p2 := by
   intro heq; subst heq
   obtain ⟨m1, m2, _, hd, h1, h2⟩ :=
@@ -1013,7 +1013,7 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     caCtxFullAt_split_arb (by framecalc using hm5 : (CaCtxFullAt L ctx st4 ar3 cs ⋆ _) m5)
   refine ⟨L.arbPtr, caCtxFullAt_load_arb (by framecalc using hm5), ?_⟩
   have hNeQdDb : qd + 24#64 ≠ db :=
-    arbSlot_ne_arbAt (by framecalc using hm5 : (ArbSlot (qd + 24#64) ⋆ ArbAt st4 db _ ⋆ _) m5)
+    arbSlot_ne_arbAtC (by framecalc using hm5 : (ArbSlot (qd + 24#64) ⋆ ArbAt st4 db _ ⋆ _) m5)
   refine wp_call_spec hArbSqrt ?_; dsimp only [vals, Arg.val]
   refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, .ball (RatBall.point (d : Rat)), _, hst4,
     by

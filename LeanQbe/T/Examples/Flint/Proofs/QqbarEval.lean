@@ -177,7 +177,7 @@ theorem qqbar_eval_poly_core_wp (Γ : Env)
           have hctEq' : ct = scrPtr + 160#64 := by rw [hctEq]
           rw [show scrPtr + 160#64 + 40#64 = scrPtr + 200#64 by rw [BitVec.add_assoc]; rfl,
             show scrCap - 160 - 40 = scrCap - 200 by omega] at hm2
-          have hw2 := region_to_acbSlotsAt 2 scrPtr (by decide)
+          have hw2 := region_to_acbSlotsAtQ 2 scrPtr (by decide)
             (by framecalc using hm2 : (region scrPtr 160 ⋆ _) m2)
           have hctS := sep_mono (P' := ArbSlot (scrPtr + 160#64))
             (fun _ h => q_region40_to_arbSlot h)

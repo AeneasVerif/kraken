@@ -532,7 +532,7 @@ void mag_geom_series(mag_t *res, const mag_t *x, ulong n) {
 "
 
 /-- Self-contained `mag` QBE module (`0` externs, `0` exits, acyclic). -/
-def flintMagMod : Module := ⟨flintMag_fns, [], []⟩
+def flintMagMod : Module := ⟨flintMag_fns, [], [], []⟩
 
 end
 

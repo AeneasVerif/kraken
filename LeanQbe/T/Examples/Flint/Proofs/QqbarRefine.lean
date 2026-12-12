@@ -273,7 +273,7 @@ theorem qqbar_point_newton_to_box_wp (Γ : Env)
                                     dsimp only [vals, Arg.val]
                                     refine ⟨_, (by
                                       rw [hw00, hmw24]
-                                      exact magAt_to_slot_sep (by framecalc using hw0iu :
+                                      exact magAt_to_slot_sepQ (by framecalc using hw0iu :
                                         (MagAt (scrPtr + 40#64 + 24#64) rI ⋆ _) m7)),
                                       fun m8 hm8 => ?_⟩
                                     rw [hw00, hmw24] at hm8

@@ -220,7 +220,7 @@ theorem rc_region64_to_bigRatSlots4 {p : BitVec 64} {R : Mem 64 → Prop} {m : M
     (hm : (region p 64 ⋆ R) m) :
     (BigRat.Slot p ⋆ BigRat.Slot (p + 16#64) ⋆ BigRat.Slot (p + 32#64) ⋆
      BigRat.Slot (p + 48#64) ⋆ R) m := by
-  have h1 := region_to_bigRatSlotsAt 4 p (by decide)
+  have h1 := region_to_bigRatSlotsAtR 4 p (by decide)
     (by framecalc using hm : (region p (16 * 4) ⋆ R) m)
   simp only [BigRatSlotsAt] at h1
   have a2 : p + 16#64 + 16#64 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
@@ -234,7 +234,7 @@ theorem rc_bigRatSlots4_to_region64 {p : BitVec 64} {R : Mem 64 → Prop} {m : M
   have a3 : p + 32#64 + 16#64 = p + 48#64 := by rw [BitVec.add_assoc]; rfl
   have h1 : (BigRatSlotsAt p 4 ⋆ R) m := by
     simp only [BigRatSlotsAt]; rw [a2, a3]; framecalc using hm
-  exact bigRatSlotsAt_to_region 4 p (by decide) h1
+  exact bigRatSlotsAt_to_regionR 4 p (by decide) h1
 
 theorem rc_copy_bigRat_slot {st : PoolState} {dst src : BitVec 64} {q : Rat}
     {R : Mem 64 → Prop} {m : Mem 64}

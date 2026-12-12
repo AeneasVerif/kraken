@@ -196,7 +196,7 @@ private theorem oom_wp_let_emin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hk : ∀ p : Tup Val [i64], p.1.toInt = -arfExpBound → wp Γ Q X (k p) m) :
     wp Γ Q X (.let_ { sig := [i64, i64], code := OpCode.sub i64,
                       args := (Arg.imm 0, Arg.imm 288230376151711744, ()) } k) m := by
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_sub_eq]
   dsimp only [lift2, Arg.val]
   exact hk ((0 : BitVec 64) - 288230376151711744, ()) bv64_neg_arfExpBound_toInt
 
@@ -1180,7 +1180,7 @@ theorem arf_get_mag_reads_wp (Γ : Env)
       (by rw [hblI]; unfold arfExpBound at *; omega)
       (by rw [hblI]; unfold arfExpBound at *; omega), hblI]
   have hremIff := arf_top64_rem_ne_zero_iff top sticky
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   dsimp only [lift2, Arg.val]
   fjoin_vars (inv := fun mv ev m1 =>
     m = m1 ∧ magLimbMin ≤ mv.toNat ∧ mv.toNat < magLimbTop ∧
@@ -1206,7 +1206,7 @@ theorem arf_get_mag_reads_wp (Γ : Env)
         rw [BitVec.toNat_add, hmBvN, show (1 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by unfold magLimbTop at hmHi; omega)]
       have hJout := hJ
-      rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+      rw [wp_let_add_eq]
       dsimp only [lift2, Arg.val]
       fjoin_vars (inv := fun mv ev m1 =>
         m = m1 ∧ magLimbMin ≤ mv.toNat ∧ mv.toNat < magLimbTop ∧
@@ -1545,7 +1545,7 @@ theorem arf_get_si_floor_oom_wp (Γ : Env)
     rw [wp_let_and_eq, wp_let_or_eq]; dsimp only [lift2, Arg.val]
     fjoin_vars (inv := fun mag ml => m = ml)
     · rintro rfl
-      rw [wp_let_shl_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+      rw [wp_let_shl_eq]
       dsimp only [lift2, Arg.val]
       fjoin_vars (inv := fun rc ml => m = ml)
       · rintro rfl; wp_unfold; exact hret0 rc
@@ -1555,7 +1555,7 @@ theorem arf_get_si_floor_oom_wp (Γ : Env)
     · fbranch _h3 _h4
       · wp_unfold; exact hJ _ m rfl
       · wp_unfold; exact hJ _ m rfl
-  · refine ⟨xe, hld1, by decide, xm, hld0, ?_⟩
+  · refine ⟨xe, hld1, xm, hld0, ?_⟩
     refine wp_call_spec hShrOom ?_; dsimp only [vals, Arg.val]
     refine ⟨st, z, R, hwf, hden, hm, fun q _ st1 m1 hwf1 hExt1 _ hm1 => ?_⟩
     dsimp only

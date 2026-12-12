@@ -130,7 +130,7 @@ private theorem core_wp_let_emin {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hk : ∀ p : Tup Val [i64], p.1.toInt = -arfExpBound → wp Γ Q X (k p) m) :
     wp Γ Q X (.let_ { sig := [i64, i64], code := OpCode.sub i64,
                       args := (Arg.imm 0, Arg.imm 288230376151711744, ()) } k) m := by
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_sub_eq]
   dsimp only [lift2, Arg.val]
   exact hk ((0 : BitVec 64) - 288230376151711744, ()) bv64_neg_arfExpBound_toInt
 

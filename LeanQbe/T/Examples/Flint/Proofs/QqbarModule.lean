@@ -38,8 +38,6 @@ import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyModule
 import LeanQbe.T.Examples.Flint.Proofs.FmpqMatBrOom
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Whole-Module FrameCalc Proof for FLINT `qqbar` (`293` Fns) (`Proofs/QqbarModule.lean`)
@@ -172,10 +170,37 @@ abbrev flintQqbarModEnv : Env := Env.ofTable flintQqbarModSpecs
 
 end
 
-private theorem has_of_mem_mag {Γ : Env} (h : Γ.Sat flintMagSpecs)
-    {name : Sym} {as rs : List Ty} {S : Spec as rs}
-    (he : ⟨name, as, rs, S, true⟩ ∈ flintMagSpecs) (hX : Spec.XFree S) : Γ.Has name S :=
-  h.has he hX
+private theorem has_at_false {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {nm : Sym} {as rs : List Ty} {S : Spec as rs}
+    (hi : ts[i]? = some ⟨nm, as, rs, S, false⟩) : Γ.Has nm S :=
+  Env.Sat.has_of_noExit_false h (List.mem_of_getElem? hi) rfl
+
+private theorem has_at_or_right {Γ : Env} {ts : List SpecEntry} (h : Γ.Sat ts) (i : Nat)
+    {nm : Sym} {as rs : List Ty} {S1 S2 : Spec as rs}
+    (hi : ts[i]? = some ⟨nm, as, rs, S1.or S2, false⟩) : Γ.Has nm S2 :=
+  (Env.Sat.has_of_noExit_false h (List.mem_of_getElem? hi) rfl).of_le Spec.le_or_right
+
+private theorem has_at_mag {Γ : Env} (h : Γ.Sat flintMagSpecs) (i : Nat)
+    {nm : Sym} {as rs : List Ty} {S : Spec as rs}
+    (hi : flintMagSpecs[i]? = some ⟨nm, as, rs, S, true⟩) (hX : Spec.XFree S) : Γ.Has nm S :=
+  h.has (List.mem_of_getElem? hi) hX
+
+private theorem sat_cons_same {Γ : Env} {e : SpecEntry} {xs ys : List SpecEntry}
+    (htl : Γ.Sat xs → Γ.Sat ys) (h : Γ.Sat (e :: xs)) : Γ.Sat (e :: ys) := by
+  intro a ha
+  rcases List.mem_cons.mp ha with rfl | ha'
+  · exact h a (List.mem_cons_self ..)
+  · exact htl (fun b hb => h b (List.mem_cons_of_mem _ hb)) a ha'
+
+private theorem sat_cons_or_left {Γ : Env} {nm : Sym} {as rs : List Ty} {S1 S2 : Spec as rs}
+    {xs ys : List SpecEntry}
+    (htl : Γ.Sat xs → Γ.Sat ys)
+    (h : Γ.Sat (⟨nm, as, rs, S1.or S2, false⟩ :: xs)) :
+    Γ.Sat (⟨nm, as, rs, S1, false⟩ :: ys) := by
+  intro a ha
+  rcases List.mem_cons.mp ha with rfl | ha'
+  · exact (Env.Sat.has_of_noExit_false h (List.mem_cons_self ..) rfl).of_le Spec.le_or_left
+  · exact htl (fun b hb => h b (List.mem_cons_of_mem _ hb)) a ha'
 
 public section
 
@@ -186,110 +211,9 @@ theorem qqbarTrigLaws_of_ref (hRef : RealRefSpec) : QqbarTrigLaws := by
 
 theorem sat_qqbarFullSpecs_of_module {Γ : Env} (h : Γ.Sat flintQqbarModuleSpecs) :
     Γ.Sat flintQqbarFullSpecs := by
-  intro e he
-  simp only [flintQqbarFullSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
-  rcases he with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact (Env.Sat.has_of_noExit_false h
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_alloc_zp", [i64, i64], [i64],
-          qqbarAllocZpSpec.or qqbarAllocZpWideSpecMod, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le Spec.le_or_left
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact (Env.Sat.has_of_noExit_false h
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_arb_intersect", [i64, i64, i64, i64, i64], [i64],
-          qqbarArbIntersectSpec.or qqbarArbIntersectFinSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le Spec.le_or_left
-  · exact (Env.Sat.has_of_noExit_false h
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_acb_intersect", [i64, i64, i64, i64, i64], [i64],
-          qqbarAcbIntersectSpec.or qqbarAcbIntersectFinSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le Spec.le_or_left
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact (Env.Sat.has_of_noExit_false h
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_refine_enclosure", [i64, i64, i64, i64], [i64],
-          qqbarRefineEnclosureFullSpec.or qqbarRefineEnclosurePresZSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le Spec.le_or_left
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact (Env.Sat.has_of_noExit_false h
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_bi_strip", [i64, i64, i64, i64], [i64, i64],
-          qqbarBiStripSpec.or qqbarBiStripOomSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le Spec.le_or_left
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
-  · exact h _ (by simp [flintQqbarModuleSpecs])
+  revert h
+  dsimp only [flintQqbarModuleSpecs, flintQqbarFullSpecs]
+  repeat (first | exact id | refine sat_cons_same ?_ | refine sat_cons_or_left ?_)
 
 theorem flintQqbar_allFns_wf : AllFns Fn.Wf flintQqbar_fns := by
   simp only [AllFns, flintQqbar_fns]
@@ -404,127 +328,60 @@ theorem flintQqbarSegCert (hTrig : QqbarTrigLaws) :
   have h_br_mul := (has_br_mul_oom_alias hBnMat).of_le brMulOomAliasSpec_le_qqbar
   have h_br_normalize := has_br_normalize_oom hBn
   have h_fmpz_poly_add : Γ.Has "fmpz_poly_add" QqbarDeps.fmpzPolyAddCapSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_add", [i64, i64, i64, i64], [i64],
-          fmpzPolyAddSpec.or QqbarDeps.fmpzPolyAddCapSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 11 rfl
   have h_fmpz_poly_arena_alloc := has_fmpz_poly_arena_alloc hPolyFull
   have h_fmpz_poly_composed_op_monic :
       Γ.Has "fmpz_poly_composed_op_monic" QqbarDeps.fmpzPolyComposedOpMonicPtrsSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_composed_op_monic", [i64, i64, i64, i64, i64], [i64],
-          fmpzPolyComposedOpMonicSpec.or QqbarDeps.fmpzPolyComposedOpMonicPtrsSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 35 rfl
   have h_fmpz_poly_composed_pow_monic :
       Γ.Has "fmpz_poly_composed_pow_monic" QqbarDeps.fmpzPolyComposedPowMonicPtrsSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_composed_pow_monic", [i64, i64, i64, i64], [i64],
-          fmpzPolyComposedPowMonicSpec.or QqbarDeps.fmpzPolyComposedPowMonicPtrsSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 34 rfl
   have h_fmpz_poly_cyclotomic : Γ.Has "fmpz_poly_cyclotomic" QqbarDeps.fmpzPolyCyclotomicPtrsSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_cyclotomic", [i64, i64, i64], [i64],
-          fmpzPolyCyclotomicSpec.or QqbarDeps.fmpzPolyCyclotomicPtrsSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 28 rfl
   have h_fmpz_poly_derivative : Γ.Has "fmpz_poly_derivative" QqbarDeps.fmpzPolyDerivativeCapSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_derivative", [i64, i64, i64], [i64],
-          fmpzPolyDerivativeSpec.or QqbarDeps.fmpzPolyDerivativeCapSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 18 rfl
   have h_fmpz_poly_divexact := has_fmpz_poly_divexact_cap hPolyFull
   have h_fmpz_poly_equal : Γ.Has "fmpz_poly_equal" fmpzPolyEqualSpec :=
-    Env.Sat.has_of_noExit_false hPolyFull
-      (by simp [flintFmpzPolyFullSpecs] :
-        ⟨"fmpz_poly_equal", [i64, i64, i64], [i64],
-          fmpzPolyEqualSpec, false⟩ ∈ flintFmpzPolyFullSpecs) rfl
+    has_at_false hPolyFull 9 rfl
   have h_fmpz_poly_evaluate_fmpq : Γ.Has "fmpz_poly_evaluate_fmpq" fmpzPolyEvaluateFmpqCapSpecMod :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_evaluate_fmpq", [i64, i64, i64, i64], [i64],
-          fmpzPolyEvaluateFmpqSpec.or fmpzPolyEvaluateFmpqCapSpecMod, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 29 rfl
   have h_fmpz_poly_fit_length := has_fmpz_poly_fit_length hPolyFull
   have h_fmpz_poly_gcd : Γ.Has "fmpz_poly_gcd" QqbarDeps.fmpzPolyGcdCapSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_gcd", [i64, i64, i64, i64], [i64],
-          fmpzPolyGcdSpec.or QqbarDeps.fmpzPolyGcdCapSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 26 rfl
   have h_fmpz_poly_inflate := has_fmpz_poly_inflate_cap hPolyFull
   have h_fmpz_poly_mul : Γ.Has "fmpz_poly_mul" QqbarDeps.fmpzPolyMulCapSpec :=
-    (Env.Sat.has_of_noExit_false hPoly
-      (by simp [flintFmpzPolyQqbarSpecs] :
-        ⟨"fmpz_poly_mul", [i64, i64, i64, i64], [i64],
-          fmpzPolyMulSpec.or QqbarDeps.fmpzPolyMulCapSpec, false⟩ ∈
-            flintFmpzPolyQqbarSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hPoly 15 rfl
   have h_fmpz_poly_normalise := has_fmpz_poly_normalise_cap hPolyFull
   have h_fmpz_poly_pow_bi := has_fmpz_poly_pow_bi hPolyFull
   have h_fmpz_poly_primitive_part := has_fmpz_poly_primitive_part_cap hPolyFull
   have h_fmpz_poly_set := has_fmpz_poly_set_cap hPolyFull
-  have h_mag_add : Γ.Has "mag_add" magAddSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
-  have h_mag_cmp : Γ.Has "mag_cmp" magCmpSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
-  have h_mag_is_finite : Γ.Has "mag_is_finite" magIsFiniteSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
-  have h_mag_max : Γ.Has "mag_max" magMaxSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
+  have h_mag_add : Γ.Has "mag_add" magAddSpec := has_at_mag hMag 17 rfl (by xfree)
+  have h_mag_cmp : Γ.Has "mag_cmp" magCmpSpec := has_at_mag hMag 12 rfl (by xfree)
+  have h_mag_is_finite : Γ.Has "mag_is_finite" magIsFiniteSpec := has_at_mag hMag 5 rfl (by xfree)
+  have h_mag_max : Γ.Has "mag_max" magMaxSpec := has_at_mag hMag 13 rfl (by xfree)
   have h_mag_mul_2exp_si : Γ.Has "mag_mul_2exp_si" magMul2ExpSiSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
-  have h_mag_set : Γ.Has "mag_set" magSetSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
+    has_at_mag hMag 15 rfl (by xfree)
+  have h_mag_set : Γ.Has "mag_set" magSetSpec := has_at_mag hMag 6 rfl (by xfree)
   have h_mag_set_ui_2exp_si : Γ.Has "mag_set_ui_2exp_si" magSetUi2ExpSiSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
-  have h_mag_zero : Γ.Has "mag_zero" magZeroSpec :=
-    has_of_mem_mag hMag (by simp [flintMagSpecs]) (by xfree)
+    has_at_mag hMag 10 rfl (by xfree)
+  have h_mag_zero : Γ.Has "mag_zero" magZeroSpec := has_at_mag hMag 0 rfl (by xfree)
   have h_qqbar_abs2 := has_qqbar_abs2 hOwnFull
   have h_qqbar_acb_contains := has_qqbar_acb_contains hOwnFull
   have h_qqbar_acb_hull := has_qqbar_acb_hull hOwnFull
   have h_qqbar_acb_intersect_fin : Γ.Has "qqbar_acb_intersect" qqbarAcbIntersectFinSpec :=
-    (Env.Sat.has_of_noExit_false hOwn
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_acb_intersect", [i64, i64, i64, i64, i64], [i64],
-          qqbarAcbIntersectSpec.or qqbarAcbIntersectFinSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hOwn 13 rfl
   have h_qqbar_add := has_qqbar_add hOwnFull
   have h_qqbar_add_rat := has_qqbar_add_rat hOwnFull
   have h_qqbar_alloc_zp_wide : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecMod :=
-    (Env.Sat.has_of_noExit_false hOwn
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_alloc_zp", [i64, i64], [i64],
-          qqbarAllocZpSpec.or qqbarAllocZpWideSpecMod, false⟩ ∈ flintQqbarModuleSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hOwn 4 rfl
   have h_qqbar_arb_contains := has_qqbar_arb_contains hOwnFull
   have h_qqbar_arb_hull := has_qqbar_arb_hull hOwnFull
   have h_qqbar_arb_intersect_fin : Γ.Has "qqbar_arb_intersect" qqbarArbIntersectFinSpec :=
-    (Env.Sat.has_of_noExit_false hOwn
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_arb_intersect", [i64, i64, i64, i64, i64], [i64],
-          qqbarArbIntersectSpec.or qqbarArbIntersectFinSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hOwn 12 rfl
   have h_qqbar_arb_intersect := has_qqbar_arb_intersect hOwnFull
   have h_qqbar_arf_set_mag := has_qqbar_arf_set_mag hOwnFull
   have h_qqbar_bi_strip_oom : Γ.Has "qqbar_bi_strip" qqbarBiStripOomSpec :=
-    (Env.Sat.has_of_noExit_false hOwn
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_bi_strip", [i64, i64, i64, i64], [i64, i64],
-          qqbarBiStripSpec.or qqbarBiStripOomSpec, false⟩ ∈ flintQqbarModuleSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hOwn 54 rfl
   have h_qqbar_binop := has_qqbar_binop hOwnFull
   have h_qqbar_clamp_prec := has_qqbar_clamp_prec hOwnFull
   have h_qqbar_cmp_part := has_qqbar_cmp_part hOwnFull
@@ -561,12 +418,7 @@ theorem flintQqbarSegCert (hTrig : QqbarTrigLaws) :
   have h_qqbar_refine_enclosure := has_qqbar_refine_enclosure hOwnFull
   have h_qqbar_refine_enclosure_presZ :
       Γ.Has "qqbar_refine_enclosure" qqbarRefineEnclosurePresZSpec :=
-    (Env.Sat.has_of_noExit_false hOwn
-      (by simp [flintQqbarModuleSpecs] :
-        ⟨"qqbar_refine_enclosure", [i64, i64, i64, i64], [i64],
-          qqbarRefineEnclosureFullSpec.or qqbarRefineEnclosurePresZSpec, false⟩ ∈
-            flintQqbarModuleSpecs) rfl).of_le
-      Spec.le_or_right
+    has_at_or_right hOwn 20 rfl
   have h_qqbar_rz_to_rad := has_qqbar_rz_to_rad hOwnFull
   have h_qqbar_select_sqfree_factor := has_qqbar_select_sqfree_factor hOwnFull
   have h_qqbar_set := has_qqbar_set hOwnFull
@@ -766,9 +618,6 @@ theorem flintQqbarSegCert (hTrig : QqbarTrigLaws) :
     ⟨⟨rfl, rfl, rfl⟩, qqbar_cmp_im_wp Γ h_qqbar_cmp_part⟩,
     trivial⟩
 
-#assert_std3 qqbarTrigLaws_of_ref
-#assert_std3 flintQqbarSegCert
-
 private theorem qqbarMod_mag_sigs :
     flintMagSpecs.map SpecEntry.sig = flintMag_fns.map Fn.sig := rfl
 
@@ -863,8 +712,6 @@ theorem flintQqbarMod_ok_of_fmpzPoly (hLaws : RealTransLaws) (hTrig : QqbarTrigL
 theorem flintQqbarMod_ok (hLaws : RealTransLaws) (hTrig : QqbarTrigLaws) :
     ModuleOk flintQqbarModEnv flintQqbarMod :=
   flintQqbarMod_ok_of_fmpzPoly hLaws hTrig flintFmpzPolyQqbarSegCert
-
-#assert_std3 flintQqbarMod_ok
 
 end
 

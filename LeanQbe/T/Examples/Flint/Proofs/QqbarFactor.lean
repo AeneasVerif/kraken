@@ -58,7 +58,7 @@ public section
 /-! ## 1. Wide `qqbar_alloc_zp` (`< 2 ^ 60`) & Capacity-Preserving `fmpz_poly_evaluate_fmpq` -/
 
 /-- Wide `qqbar_alloc_zp` contract matching `FmpzPolyRawAt`'s `P.length < 2 ^ 58` bound. -/
-@[expose] def qqbarAllocZpWideSpec : Spec [i64, i64] [i64] := fun (arenaPtr, cap, ()) m Q _ =>
+@[expose] def qqbarAllocZpWideSpecF : Spec [i64, i64] [i64] := fun (arenaPtr, cap, ()) m Q _ =>
   ∃ (ar : ArenaState) (R : Mem 64 → Prop),
     ar.Wf ∧ cap.toNat < 2 ^ 60 ∧ (FlintArenaAt arenaPtr ar ⋆ R) m ∧
     let c := if cap.toNat = 0 then 1 else cap.toNat
@@ -157,7 +157,7 @@ private theorem cells3_to_region24_f {p w0 w1 w2 : BitVec 64} {m : Mem 64}
 
 theorem qqbar_alloc_zp_wide_wp (Γ : Env)
     (hAlloc : Γ.Has "fmpz_poly_arena_alloc" fmpzPolyArenaAllocSpec) :
-    ∀ xs m Q X, qqbarAllocZpWideSpec xs m Q X → Func.wp Γ qqbar_alloc_zp.body xs m Q X := by
+    ∀ xs m Q X, qqbarAllocZpWideSpecF xs m Q X → Func.wp Γ qqbar_alloc_zp.body xs m Q X := by
   rintro ⟨arena, cap, ⟨⟩⟩ m Q X ⟨ar, R, hwf, hcapLt, hm, hQ⟩
   let c := if cap.toNat = 0 then 1 else cap.toNat
   dsimp only [Func.wp, qqbar_alloc_zp, qqbar_alloc_zp_body]
@@ -527,7 +527,7 @@ theorem q_factor_qqbarCtx_restore_retired {ctx poly arb pool arena scr : BitVec 
 /-! ## 3. Fn 42: `qqbar_verify_factor_div` -/
 
 theorem qqbar_verify_factor_div_wp (Γ : Env)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hScrAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hDivex : Γ.Has "fmpz_poly_divexact" fmpzPolyDivexactCapSpec)
     (hMaxBits : Γ.Has "qqbar_poly_max_bits" qqbarPolyMaxBitsSpec)
@@ -1659,7 +1659,7 @@ theorem qqbar_try_rat_root_wp (Γ : Env)
     (hRefine : Γ.Has "qqbar_refine_enclosure" qqbarRefineEnclosureFullSpec)
     (hScrAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hFindRat : Γ.Has "qqbar_find_exact_rat_root" qqbarFindExactRatRootSpec)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hBiNeg : Γ.Has "bi_neg" biNegOomSpec)
     (hSetLin : Γ.Has "qqbar_set_lin_poly" qqbarSetLinPolySpec)
     (hVerDiv : Γ.Has "qqbar_verify_factor_div" qqbarVerifyFactorDivSpec)

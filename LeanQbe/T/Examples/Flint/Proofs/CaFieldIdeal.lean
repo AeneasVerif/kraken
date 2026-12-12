@@ -274,7 +274,7 @@ private theorem fmpzMpolyInitSlot_unpack_id {p : BitVec 64} {dP : BitVec 64 → 
        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4) mP := by
     rcases hInit with ⟨c, e, nv, hEmp⟩ | hReg
     · exact ⟨c, e, 0#64, 0#64, nv, hEmp⟩
-    · obtain ⟨ws, hlen, harr⟩ := region_to_array64 5 p (by decide) hReg
+    · obtain ⟨ws, hlen, harr⟩ := region_to_array64C 5 p (by decide) hReg
       rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | _⟩⟩⟩⟩⟩
       all_goals first | simp at hlen | skip
       simp only [array64] at harr
@@ -530,7 +530,7 @@ private theorem ca_nf_prep_from_poly {L : CaCtxLayout} {ctx out argPtr dstF zp :
         cell64 (out + 24#64) 0#64 ⋆ cell64 (out + 32#64) (BitVec.ofNat 64 es.length)) dOut ⋆
       WithDom (CaFieldFullAt st dstF (.mpoly es [] false 1 [])) dF ⋆
       CaReadPre L st cs argPtr (.nf fi poly) R)) m2)
-  obtain ⟨wsZ, hwsZLen, hwsZArr⟩ := region_to_array64 3 zp (by decide) hReg24
+  obtain ⟨wsZ, hwsZLen, hwsZArr⟩ := region_to_array64C 3 zp (by decide) hReg24
   rcases wsZ with _ | ⟨z0, _ | ⟨z1, _ | ⟨z2, _ | _⟩⟩⟩
   all_goals first | simp at hwsZLen | skip
   simp only [array64] at hwsZArr

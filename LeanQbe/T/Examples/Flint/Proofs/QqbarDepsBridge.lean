@@ -42,7 +42,7 @@ import Init.Omega
 Provides:
 * `qqbarAllocZpWideSpecMod` & `fmpzPolyEvaluateFmpqCapSpecMod` plus private-import re-exports of
   the `QqbarFactor`/`QqbarSqfree`/`QqbarQuad`/`QqbarEqual` WP theorems (isolating `QqbarFactor`'s
-  `qqbarAllocZpWideSpec` from `QqbarScale`'s identical definition).
+  `qqbarAllocZpWideSpecF` from `QqbarScale`'s identical definition).
 * `Spec.Le` bridges from `FmpqMatFull`'s `br{Add,Mul}OomAliasSpec` to
   `QqbarDeps.br{Add,Mul}OomSpec`.
   * `flintFmpzPolyQqbarSpecs`: `36`-row `fmpz_poly` spec table adding `QqbarDeps` `Cap`/`Ptrs`
@@ -70,8 +70,8 @@ open LeanQbe.T.Examples.Flint.Spec.QqbarDeps
 
 @[expose] public section
 
-/-- Module-level copy of `qqbarAllocZpWideSpec` (`cap.toNat < 2 ^ 60`), definitionally identical
-to both `QqbarFactor.qqbarAllocZpWideSpec` and `QqbarScale.qqbarAllocZpWideSpec`. -/
+/-- Module-level copy of `qqbarAllocZpWideSpecF` (`cap.toNat < 2 ^ 60`), definitionally identical
+to both `QqbarFactor.qqbarAllocZpWideSpecF` and `QqbarScale.qqbarAllocZpWideSpecF`. -/
 def qqbarAllocZpWideSpecMod : Spec [i64, i64] [i64] := fun (arenaPtr, cap, ()) m Q _ =>
   ∃ (ar : ArenaState) (R : Mem 64 → Prop),
     ar.Wf ∧ cap.toNat < 2 ^ 60 ∧ (FlintArenaAt arenaPtr ar ⋆ R) m ∧
@@ -606,6 +606,22 @@ private theorem mem_zip_liftDomJs (m0 : Mem 64) :
     · cases heq; exact fun xs m' hdm hj => hj hdm
     · exact mem_zip_liftDomJs m0 Js htl
 
+private theorem dom_eq_of_sep_region {m m' m_all m_out : Mem 64} {p : BitVec 64}
+    {size : Nat} {bs : List UInt8} (hlen : bs.length = size)
+    (h1 : (Eq m ⋆ bytes p bs) m_all) (h2 : (Eq m' ⋆ region p size) m_out)
+    (hdom : ∀ k, k ∈ m_out ↔ k ∈ m_all) : ∀ k, k ∈ m' ↔ k ∈ m := by
+  rcases sep_iff.mp h1 with ⟨_, _, hu1, hd1, rfl, rfl⟩
+  rcases sep_iff.mp h2 with ⟨_, _, hu2, hd2, rfl, ⟨bs', hlen', rfl⟩⟩
+  intro k
+  have hreg : k ∈ bs'.At p ↔ k ∈ bs.At p := by rw [mem_At_iff, mem_At_iff, hlen', hlen]
+  have hdisj1 : ¬ (k ∈ m ∧ k ∈ bs.At p) := fun ⟨hm1, hb1⟩ =>
+    eq_empty_iff_forall_not_mem.mp hd1 k (by rw [inter_eq, mem_inter_iff]; exact ⟨hm1, hb1⟩)
+  have hdisj2 : ¬ (k ∈ m' ∧ k ∈ bs'.At p) := fun ⟨hm2, hb2⟩ =>
+    eq_empty_iff_forall_not_mem.mp hd2 k (by rw [inter_eq, mem_inter_iff]; exact ⟨hm2, hb2⟩)
+  have hall := hdom k
+  rw [← hu1, ← hu2, union_eq, union_eq, mem_union_iff, mem_union_iff] at hall
+  grind
+
 mutual
 private theorem wp_dom_eq_wf {Γ1 Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hΓ : ∀ f as bs xs (m : Mem 64) P E, Γ1 f as bs xs m P E →
@@ -628,6 +644,9 @@ private theorem wp_dom_eq_wf {Γ1 Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         rcases List.mem_append.mp hmem with hl | hr
         · exact mem_zip_eq hl
         · exact hG hr) hD m hdom) h
+  | roAddr _ _ =>
+    intro _ _ h
+    exact False.elim h
   | load t ha hk =>
     intro m hdom ⟨v, hv, h⟩
     rw [argRel_eq hG ha] at hv
@@ -649,6 +668,38 @@ private theorem wp_dom_eq_wf {Γ1 Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
         rcases List.mem_append.mp hmem with hl | hr'
         · exact mem_zip_eq hl
         · exact hG hr') hD m' (fun k => (hd' k).trans (hdom k)) (hP r m' hr), hE⟩
+  | callTable tbl hidx hargs hk =>
+    intro m hdom ⟨f, htbl, P, E, hcall, hP, hE⟩
+    rw [argRel_eq hG hidx] at htbl
+    rw [trel_argRel_eq hG hargs] at hcall
+    exact ⟨f, htbl, fun r m' => P r m' ∧ ∀ k, k ∈ m' ↔ k ∈ m, E, hΓ f _ _ _ m P E hcall,
+      fun r m' ⟨hr, hd'⟩ => wp_dom_eq_wf hΓ (hk r r) (fun hmem => by
+        rcases List.mem_append.mp hmem with hl | hr'
+        · exact mem_zip_eq hl
+        · exact hG hr') hD m' (fun k => (hd' k).trans (hdom k)) (hP r m' hr), hE⟩
+  | stackalloc size align hbody hk =>
+    intro m hdom ⟨hsok, h⟩
+    refine ⟨hsok, fun p bs halign hlen m_all hm_all done hdone => ?_⟩
+    let done1 : Cont _ := fun res m_out => (∀ k, k ∈ m_out ↔ k ∈ m_all) → done res m_out
+    have hbody1 := h p bs halign hlen m_all hm_all done1 (fun res m_out ⟨m', hm', hwk⟩ hdomOut =>
+      hdone res m_out ⟨m', hm', wp_dom_eq_wf hΓ (hk res res) (fun hmem => by
+        rcases List.mem_append.mp hmem with hl | hr'
+        · exact mem_zip_eq hl
+        · exact hG hr') hD m'
+        (fun k => (dom_eq_of_sep_region hlen hm_all hm' hdomOut k).trans (hdom k)) hwk⟩)
+    refine wp_mono
+      (Q := fun r m_out => (∃ m', (Eq m' ⋆ region p size) m_out ∧ Q r m') ∧
+        ∀ k, k ∈ m_out ↔ k ∈ m_all)
+      (fun r m_out ⟨⟨m', hm', hq⟩, hdomOut⟩ =>
+        ⟨m', hm', hq, fun k => (dom_eq_of_sep_region hlen hm_all hm' hdomOut k).trans (hdom k)⟩)
+      (fun _ _ _ _ hx => hx) _ m_all ?_
+    exact wp_dom_eq_wf hΓ (hbody p p done1 done) (fun hmem => by
+      rcases List.mem_cons.mp hmem with heq | hr
+      · cases heq; rfl
+      · exact hG hr) (fun hmem => by
+      rcases List.mem_cons.mp hmem with heq | hnil
+      · cases heq; exact fun xs m' hd hd1 => hd1 hd
+      · nomatch hnil) m_all (fun _ => Iff.rfl) hbody1
   | jnz hc ht he =>
     intro m hdom h
     dsimp only [wp] at h ⊢

@@ -336,7 +336,7 @@ theorem ca_field_join_wp (Γ : Env)
                (CaCtxFullAt L ctx st
                  (ar.clearRetired.bump (8 * (fa.extIdxs.length + fb.extIdxs.length))) cs ⋆
                 MemDom ar.retired ⋆ cell64 fidxOut wOld ⋆ R)) m1)
-          obtain ⟨ws0, hws0Len, hArr0⟩ := region_to_array64
+          obtain ⟨ws0, hws0Len, hArr0⟩ := region_to_array64C
             (fa.extIdxs.length + fb.extIdxs.length) buf (by omega) hRegB
           have hm1Arr : (CaCtxFullAt L ctx st
                 (ar.clearRetired.bump (8 * (fa.extIdxs.length + fb.extIdxs.length))) cs ⋆
@@ -368,7 +368,7 @@ theorem ca_field_join_wp (Γ : Env)
               have hldAi : loadVal ml i64 (aPtrL + iv * 8#64) =
                   some (BitVec.ofNat 64 (fa.extIdxs[iv.toNat]'hilt)) := by
                 simpa [bv64_ofNat_toNat_eq] using hldAIdxL iv.toNat hilt
-              obtain ⟨hok, hml'⟩ := array64_store_idx ws buf _ ml (by framecalc using hml)
+              obtain ⟨hok, hml'⟩ := array64_store_idxC ws buf _ ml (by framecalc using hml)
                 iv.toNat (by omega) (BitVec.ofNat 64 (fa.extIdxs[iv.toNat]'hilt))
               rw [bv64_ofNat_toNat_eq] at hok hml'
               have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by
@@ -412,7 +412,7 @@ theorem ca_field_join_wp (Γ : Env)
                   have hldBj : loadVal mj i64 (bPtrL + jv * 8#64) =
                       some (BitVec.ofNat 64 (fb.extIdxs[jv.toNat]'hjlt)) := by
                     simpa [bv64_ofNat_toNat_eq] using hldBIdxL jv.toNat hjlt
-                  obtain ⟨hok, hmj'⟩ := array64_store_idx ws2 buf _ mj (by framecalc using hmj)
+                  obtain ⟨hok, hmj'⟩ := array64_store_idxC ws2 buf _ mj (by framecalc using hmj)
                     (fa.extIdxs.length + jv.toNat) (by omega)
                     (BitVec.ofNat 64 (fb.extIdxs[jv.toNat]'hjlt))
                   have hIdxBV : BitVec.ofNat 64 (fa.extIdxs.length + jv.toNat) =

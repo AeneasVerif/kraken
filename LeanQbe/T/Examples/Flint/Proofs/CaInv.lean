@@ -351,7 +351,7 @@ private theorem ca_quad_neg_pack {L : CaCtxLayout} {ctx res x : BitVec 64} {st s
   have h1 := sep_mono (P' := FP st1) (fun _ h => hMonoP st st1 _ hESt1 h)
     (by framecalc using hm1 : (FP st ⋆ _) m1)
   have h2 := sep_mono (P' := CaUnaryPre L st1 cs res x xv R)
-    (fun _ h => caUnaryPre_mono hESt1 (CaCtxState.Extends.refl cs) h)
+    (fun _ h => caUnaryPre_monoA hESt1 (CaCtxState.Extends.refl cs) h)
     (by framecalc using h1 : (CaUnaryPre L st cs res x xv R ⋆ _) m1)
   exact hReP st1 _ m1 (by framecalc using h2)
 
@@ -458,7 +458,7 @@ private theorem ca_quad_finalize_ok {L : CaCtxLayout} {ctx res tmp den_ca : BitV
   have hsc1 : caFieldScale cs fi = 1 → caFieldScale cs1 fi = 1 := fun h => by
     rwa [caFieldScale_mono_ctx hE01 hfiLt]
   have hscX1 : caFieldScale cs fi = 1 → caFieldScale cs3 (caElemFieldIdx xr) = 1 :=
-    fun h => hscX (hscT (hsc1 h) hscG) (caFieldScale_zero hwf2)
+    fun h => hscX (hscT (hsc1 h) hscG) (caFieldScale_zeroA hwf2)
   have hgenD : caDen cs1.toRef genE = some zSv := by
     have he1 : cs1.exts[eidx]? = some (cs.exts[eidx]'helt) := by
       rw [hExts1, List.getElem?_eq_getElem helt]
@@ -787,7 +787,7 @@ theorem ca_inv_quad_monomial_fast_wp (Γ : Env)
                           dsimp only; refine ⟨fun h1g hwfG hscG hdenG hm6 => ?_, fun h0g hm6 => ?_⟩
                           · subst h1g; fbranch hbadg _hg; · exact absurd hbadg (by decide)
                             have hUn6 := sep_mono (P' := CaUnaryPre L st2 cs1 res x _ R)
-                              (fun _ hu => caUnaryPre_mono hStepG.2.1 hStepG.2.2.2.2.1 hu)
+                              (fun _ hu => caUnaryPre_monoA hStepG.2.1 hStepG.2.2.2.2.1 hu)
                               (by framecalc using hm6 : (CaUnaryPre L st1 cs res x _ R ⋆ _) m6)
                             refine wp_call_spec hInit ?_; dsimp only [vals, Arg.val]
                             refine ⟨st2, CaCtxFullAt L ctx st2 ar5 cs1 ⋆ CaFullAt st2 gen genE ⋆
@@ -1361,7 +1361,7 @@ theorem ca_inv_wp (Γ : Env)
     wp_unfold; refine ⟨hok, ?_⟩
     exact (hQ 1#64 st ar1 cs (.special 1) _ (Or.inr rfl)
       ⟨hst, PoolState.Extends.refl st, har1, hEA1, CaCtxState.Extends.refl cs, id, id⟩).1 rfl
-      ⟨by decide, by decide⟩ (fun _ => caFieldScale_zero hwf0) (fun _ => rfl)
+      ⟨by decide, by decide⟩ (fun _ => caFieldScale_zeroA hwf0) (fun _ => rfl)
       (fun _ h _ => by rw [hxvSp] at h; cases h)
       (fun _ => ⟨fun _ hz _ => by rw [hxvSp] at hz; simp [caDen] at hz,
         fun hz => by rw [hxvSp] at hz; simp [caDen] at hz⟩)
@@ -1397,7 +1397,7 @@ theorem ca_inv_wp (Γ : Env)
         wp_unfold; refine ⟨hok, ?_⟩
         exact (hQ 1#64 st ar1 cs (.special 3) _ (Or.inr rfl)
           ⟨hst, PoolState.Extends.refl st, har1, hEA1, CaCtxState.Extends.refl cs, id, id⟩).1 rfl
-          ⟨by decide, by decide⟩ (fun _ => caFieldScale_zero hwf0) (fun _ => rfl)
+          ⟨by decide, by decide⟩ (fun _ => caFieldScale_zeroA hwf0) (fun _ => rfl)
           (fun _ h hne => by cases h; exact absurd rfl hne)
           (fun _ => ⟨fun _ _ _ => Or.inr rfl, fun _ => trivial⟩)
           (fun ⟨_, h⟩ => nomatch h) (by framecalc using hAtSp)
@@ -1430,7 +1430,7 @@ theorem ca_inv_wp (Γ : Env)
           have hCtx2 := hReP st1 (CaFullAt st1 res (.rat (1 / q)) ⋆ R) m2
             (by dsimp only [CaFullAt, BigRat.AtRat]; framecalc using hFP1)
           exact (hQ 1#64 st1 ar1 cs (.rat (1 / q)) m2 (Or.inr rfl) hStep1).1 rfl trivial
-            (fun _ => caFieldScale_zero hwf0) (fun _ => rfl) (fun q' h _ => by cases h; rfl)
+            (fun _ => caFieldScale_zeroA hwf0) (fun _ => rfl) (fun q' h _ => by cases h; rfl)
             (fun _ => ca_inv_rat_sem_close hqNe)
             (fun ⟨_, h⟩ => nomatch h) (by framecalc using hCtx2)
         · subst h0; wp_unfold
@@ -1598,7 +1598,7 @@ theorem ca_inv_wp (Γ : Env)
               exact (hQ 1#64 st2 ar3 cs (.special 3) _ (Or.inr rfl)
                 (CaStep.trans hStep03 ⟨hPolyI.1, PoolState.Extends.refl st2, har3, hEA3,
                   CaCtxState.Extends.refl cs, id, id⟩)).1 rfl ⟨by decide, by decide⟩
-                (fun _ => caFieldScale_zero hwf0) (fun h => absurd h hfiNe0)
+                (fun _ => caFieldScale_zeroA hwf0) (fun h => absurd h hfiNe0)
                 (fun _ h _ => nomatch h)
                 (fun _ => ⟨fun _ _ _ => Or.inr rfl, fun _ => trivial⟩)
                 (fun ⟨_, h⟩ => nomatch h) (by framecalc using hAtSp)
@@ -1654,7 +1654,7 @@ theorem ca_inv_wp (Γ : Env)
             · exact absurd hbadf (by decide)
           · subst h0f; fbranch hbadf _hf; · exact absurd hbadf (by decide)
             have hUn2 := sep_mono (P' := CaUnaryPre L st2 cs1 res x (.mpolyQ fi Nx Dx) R)
-              (fun _ hu => caUnaryPre_mono hStepF.2.1 hStepF.2.2.2.2.1 hu)
+              (fun _ hu => caUnaryPre_monoA hStepF.2.1 hStepF.2.2.2.2.1 hu)
               (by framecalc using hm2 : (CaUnaryPre L st cs res x (.mpolyQ fi Nx Dx) R ⋆ _) m2)
             obtain ⟨ar3, har3, hEA3, hHdr2⟩ := caCtxFullAt_retire_slot hStepF.2.2.1
               (by framecalc using hUn2 :
@@ -1772,7 +1772,7 @@ theorem ca_inv_wp (Γ : Env)
                 exact (hQ 1#64 st3 ar5 cs1 (.special 3) _ (Or.inr rfl)
                   (CaStep.trans hStep04 ⟨hPolyI.1, PoolState.Extends.refl st3, har5, hEA5,
                     CaCtxState.Extends.refl cs1, id, id⟩)).1 rfl ⟨by decide, by decide⟩
-                  (fun _ => caFieldScale_zero hwf1) (fun h => absurd h hfiNe0)
+                  (fun _ => caFieldScale_zeroA hwf1) (fun h => absurd h hfiNe0)
                   (fun _ h _ => nomatch h)
                   (fun _ => ⟨fun _ _ _ => Or.inr rfl, fun _ => trivial⟩)
                   (fun ⟨_, h⟩ => nomatch h) (by framecalc using hAtSp)

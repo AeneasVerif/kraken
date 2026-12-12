@@ -15,7 +15,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg30` (`[147..148)`, `1` fns)
+# `FlintQqbar` AAPCS64 Arm64 Cert Shard `Seg30` (`[140..142)`, `2` fns)
 -/
 
 set_option autoImplicit false
@@ -28,6 +28,6 @@ open LeanQbe.T.Examples.Flint.Build.Qqbar
 open scoped LeanQbe.T in
 seg_cert! cert30 armTarget armLayout armLegalTarget armLabelClean fnSlice30
   (hints := hints30) (ext := ext30) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
+  (pruneExt := true)
 
 end LeanQbe.T.Arm64.Examples.NativeFlintQqbar

@@ -111,7 +111,7 @@ private theorem caMulJoinedInv_of_nf {L : CaCtxLayout} {ctx res fslot lx ly out 
     ca_binop_nf_ok_core hPoly hMonoP hReP hm⟩
   have hdx := hDenX hcomp zx hzx; have hdy := hDenY hcomp zy hzy
   simp only [caDen, CaCtxState.toRef, List.getElem?_map, hfiGet, Option.map_some] at hdx hdy ⊢
-  cases hdx; cases hdy; exact congrArg some (evalQPolyC_mul Px Py _)
+  cases hdx; cases hdy; exact congrArg some (evalQPolyC_mulC Px Py _)
 
 private theorem caMulJoinedInv_of_nf_oom {L : CaCtxLayout} {ctx res fslot lx ly out : BitVec 64}
     {st st1 st2 : PoolState} {ar ar5 ar6 : ArenaState} {cs cs1 : CaCtxState}
@@ -267,7 +267,7 @@ theorem ca_mul_wp (Γ : Env)
       have hStep1 : CaStep st st ar ar1 cs cs :=
         ⟨hst, PoolState.Extends.refl st, har1, hExt1, CaCtxState.Extends.refl cs, id, id⟩
       exact (hQ 1#64 st ar1 cs (.special 1) _ (Or.inr rfl) hStep1).1 rfl ⟨by decide, by decide⟩
-        (fun _ _ => caFieldScale_zero hwf0)
+        (fun _ _ => caFieldScale_zeroA hwf0)
         (fun _ => ⟨fun _ _ hzx hzy => by
             rcases hsp with ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> simp [caDen] at hzx hzy,
           fun _ _ _ => rfl⟩) (fun _ => ⟨1, rfl⟩) (by framecalc using hstS)) ?_
@@ -292,7 +292,7 @@ theorem ca_mul_wp (Γ : Env)
       have hStep1 : CaStep st st ar ar1 cs cs :=
         ⟨hst, PoolState.Extends.refl st, har1, hExt1, CaCtxState.Extends.refl cs, id, id⟩
       exact (hQ 1#64 st ar1 cs (.rat 0) m1 (Or.inr rfl) hStep1).1 rfl trivial
-        (fun _ _ => caFieldScale_zero hwf0) (fun _ => ca_mul_zero_den hz0 hnsY)
+        (fun _ _ => caFieldScale_zeroA hwf0) (fun _ => ca_mul_zero_den hz0 hnsY)
         (ca_binop_not_special hnsX hnsY) (by framecalc using hAt0)) ?_
   intro Jz hJz
   refine wp_join_group (fun _ m0 => m0 = m) (fun _ _ m0 hm0 => by
@@ -635,7 +635,7 @@ theorem ca_mul_wp (Γ : Env)
               (by framecalc using hm1 : (FP st ⋆ _) m1)
             obtain ⟨s0, s1, hAt⟩ := ca_br_post_pack_rat (m' := m1) hReP (by framecalc using hm1')
             wp_unfold; exact ⟨s0, s1, (hQ 1#64 st1 ar1 cs (.rat (qx * qy)) _ (Or.inr rfl) hStep1).1
-              rfl trivial (fun _ _ => caFieldScale_zero hwf0)
+              rfl trivial (fun _ _ => caFieldScale_zeroA hwf0)
               (fun _ => ⟨fun zx zy hzx hzy => by
                   simp only [caDen] at hzx hzy ⊢; cases hzx; cases hzy; congr 1
                   rw [CReal.ofRat_mul]; simp only [CComplex.cMul]; apply Prod.ext <;> grind,
@@ -1685,7 +1685,7 @@ theorem ca_quad_den_pin_unpack {L : CaCtxLayout} {ctx res x num_q gen den_ca tmp
   have h3 := sep_mono (P' := CaFullAt st' gen genE) (fun _ h => CaFullAt.mono hExt h)
     (by framecalc using h2 : (CaFullAt st gen genE ⋆ _) mPin)
   have h4 := sep_mono (P' := CaUnaryPre L st' cs res x (.mpolyQ fi Nx Dx) R)
-    (fun _ h => caUnaryPre_mono hExt (CaCtxState.Extends.refl cs) h)
+    (fun _ h => caUnaryPre_monoA hExt (CaCtxState.Extends.refl cs) h)
     (by framecalc using h3 : (CaUnaryPre L st cs res x (.mpolyQ fi Nx Dx) R ⋆ _) mPin)
   have hTot := sep_iff.mpr ⟨mBD, mPin, hu, hd, hBD, h4⟩
   have hCtx := hRe st' (CaFullSlot tmp ⋆ NumQOwned st' num_q fi nv dc de dl da ⋆

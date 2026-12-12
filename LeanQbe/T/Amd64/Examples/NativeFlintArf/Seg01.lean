@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintArf.Bounds
 
 /-!
-# `FlintArf` SysV x86-64 Cert Shard `Seg01` (`[8..16)`, `8` fns)
+# `FlintArf` SysV x86-64 Cert Shard `Seg01` (`[8..9)`, `1` fns)
 -/
 
 set_option autoImplicit false
@@ -25,9 +25,10 @@ namespace LeanQbe.T.Amd64.Examples.NativeFlintArf
 open LeanQbe.T LeanQbe.T.Amd64
 open LeanQbe.T.Examples.Flint.Build.Arf
 
+set_option maxRecDepth 2048 in
 open scoped LeanQbe.T in
 seg_cert! cert01 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice1
   (hints := hints1) (ext := ext1) (chunkSize := 1) (maxDirs := 600) (maxBound := 2048)
-  (pruneExt := true)
+  (pruneExt := true) (staged := true)
 
 end LeanQbe.T.Amd64.Examples.NativeFlintArf

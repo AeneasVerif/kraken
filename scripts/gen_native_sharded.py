@@ -262,7 +262,7 @@ def parse_c0_blocks_from_lean(lean_path: Path) -> dict[str, list[tuple[str, int]
     in_c0, bname, buf = False, "", []
     for ln in lean_path.read_text(encoding="utf-8").splitlines():
         if not in_c0:
-            m = re.match(r'^(?:flint_c0!|bi_c0!|br_c0!|c0!)\s+(\w+)\s+"(.*)$', ln)
+            m = re.match(r'^(?:\w+_c0!|c0!)\s+(\w+)\s+"(.*)$', ln)
             if m:
                 in_c0, bname, buf = True, m.group(1), [m.group(2)]
             continue
@@ -334,14 +334,37 @@ def resolve_module_fn_weights(
                     return hit
         return None
 
+    def _find_fn_weight(mod: str, fn_nm: str, visited: set[str]) -> int | None:
+        if mod in visited:
+            return None
+        visited.add(mod)
+        _load_mod(mod)
+        for fns in parsed_blocks[mod].values():
+            for nm, w in fns:
+                if nm == fn_nm:
+                    return w
+        for imp in parsed_imps[mod]:
+            if imp.startswith("LeanQbe.T."):
+                hit = _find_fn_weight(imp, fn_nm, visited)
+                if hit is not None:
+                    return hit
+        return None
+
     def _eval_expr(mod: str, expr: str) -> list[tuple[str, int]]:
         s = expr.strip()
         if s.startswith("⟨"):
             s = s[1:].split(",", 1)[0].strip()
+        elif s.startswith("{"):
+            m_fns = re.search(r"\bfns\s*:=\s*(.*?)(?:,|\}|$)", s, re.S)
+            if m_fns is not None:
+                s = m_fns.group(1).strip()
         out: list[tuple[str, int]] = []
         for part in (p.strip() for p in s.split("++") if p.strip()):
             if part.startswith("[") and part.endswith("]"):
-                out.extend((t.strip(), 25) for t in part[1:-1].split(",") if t.strip())
+                for tok in (t.strip() for t in part[1:-1].split(",") if t.strip()):
+                    fn_nm = tok.split(".")[-1]
+                    w = _find_fn_weight(mod, fn_nm, set())
+                    out.append((fn_nm, w if w is not None else 25))
                 continue
             sym = (part[:-4] if part.endswith(".fns") else part).split(".")[-1]
             hit = _find_sym(mod, sym, set())
@@ -864,10 +887,11 @@ def render_flat_single(t: TargetSpec, manifest_label: str) -> str:
         "    let allFnE := catExpr 1 fnTy nilFnE fnParts",
         "    let allSrcE := catExpr 1 fnTy nilFnE srcParts",
         "    addCertDef fnsNm listFlatTy allFlatE false",
-        "    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)",
+        "    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)",
         "      allFnE",
         "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))",
         "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))",
+        "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))",
         "    addCertDef modNm modTy modVal false",
         "    let mut catProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE",
         "    let mut accFlat := nilFnE",
@@ -1106,10 +1130,11 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
         "    let allFnE := catExpr 1 fnTy nilFnE fnParts",
         "    let allSrcE := catExpr 1 fnTy nilFnE srcParts",
         "    addCertDef fnsNm listFlatTy allFlatE false",
-        "    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)",
+        "    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)",
         "      allFnE",
         "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))",
         "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))",
+        "      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))",
         "    addCertDef modNm modTy modVal false",
         "    let mut catProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE",
         "    let mut accFlat := nilFnE",
@@ -1264,6 +1289,7 @@ def render_seg(
     if seg_idx in t.staged_segs:
         opts.append("(staged := true)")
     cmd_head = f"seg_cert! cert{seg_tag} {arch.targ} {arch.layout} {arch.lt} {arch.cl}"
+    cmd_prefix = ["set_option maxRecDepth 2048 in"] if seg_idx in t.staged_segs else []
     lines = [
         *LICENSE_HEADER,
         "module",
@@ -1289,6 +1315,7 @@ def render_seg(
         f"open LeanQbe.T {arch.ns_prefix}",
         f"open {t.build_ns}",
         "",
+        *cmd_prefix,
         "open scoped LeanQbe.T in",
         *wrap_tokens(f"{cmd_head} ", [f"fnSlice{seg_idx}"], indent="  "),
         *wrap_tokens("  ", opts, indent="  "),

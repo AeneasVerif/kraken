@@ -1081,6 +1081,9 @@ theorem flintQqbarExports_mem :
   · exact hsub _ (by simp [flintQqbar_fns, qqbar_cmp_re])
   · exact hsub _ (by simp [flintQqbar_fns, qqbar_cmp_im])
 
+#assert_std3 flintQqbarMod_ok
+#assert_std3 flintQqbarSegCert
+#assert_std3 qqbarTrigLaws_of_ref
 #assert_std3 qqbarClampPrec_callSpecIn
 #assert_std3 qqbarU64Gcd_callSpecIn
 #assert_std3 qqbarU64Isqrt_callSpecIn

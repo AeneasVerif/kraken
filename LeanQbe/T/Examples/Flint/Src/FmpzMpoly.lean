@@ -1489,7 +1489,7 @@ u64 fmpz_mpoly_q_div(FlintPolyCtx *ctx, fmpz_mpoly_q_t *res,
 "
 
 /-- Self-contained `fmpz_mpoly` + `fmpz_mpoly_q` + `Std.BigNum` QBE module (`0` externs). -/
-def flintFmpzMpolyMod : Module := ⟨bigNumMod.fns ++ flintFmpzMpoly_fns, [], []⟩
+def flintFmpzMpolyMod : Module := ⟨bigNumMod.fns ++ flintFmpzMpoly_fns, [], [], []⟩
 
 end
 

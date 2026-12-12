@@ -283,7 +283,7 @@ theorem vieta_mpolyArray_split_idx {st : PoolState} {p : BitVec 64}
       simp only [FmpzMpolyArrayAt, Nat.mul_zero, BitVec.add_zero, List.getElem_cons_zero] at hm ⊢
       refine ⟨fun st' => FmpzMpolyArrayAt st' (p + 40#64) rest,
         by dsimp only; framecalc using hm,
-        fun st1 st2 m0 hExt h => FmpzMpolyArrayAt.mono hExt h,
+        fun st1 st2 m0 hExt h => FmpzMpolyArrayAt.monoC hExt h,
         fun st' g' R' m' h =>
           by simp only [List.set_cons_zero, FmpzMpolyArrayAt]; dsimp only at h; framecalc using h⟩
     | succ j' =>
@@ -988,7 +988,7 @@ theorem vieta_region_to_array64 {a : BitVec 64} {n : Nat} {FR : Mem 64 → Prop}
     (h : 8 * n ≤ 2 ^ 64) (hm : (region a (8 * n) ⋆ FR) m) :
     ∃ xs : List (BitVec 64), xs.length = n ∧ (array64 a xs ⋆ FR) m := by
   obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hm
-  obtain ⟨xs, hlen, hxs⟩ := region_to_array64 n a h h1
+  obtain ⟨xs, hlen, hxs⟩ := region_to_array64C n a h h1
   exact ⟨xs, hlen, sep_iff.mpr ⟨m1, m2, rfl, hd, hxs, h2⟩⟩
 
 theorem vieta_load_rcp_cp {cpPtr cPtr dH extsPtr : BitVec 64} {n cap i : Nat}

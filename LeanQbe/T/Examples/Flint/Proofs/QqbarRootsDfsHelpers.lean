@@ -268,7 +268,7 @@ theorem dfs_region128_to_bigRatSlots8 {p : BitVec 64} {R : Mem 64 → Prop} {m :
     (BigRat.Slot p ⋆ BigRat.Slot (p + 16#64) ⋆ BigRat.Slot (p + 32#64) ⋆
      BigRat.Slot (p + 48#64) ⋆ BigRat.Slot (p + 64#64) ⋆ BigRat.Slot (p + 80#64) ⋆
      BigRat.Slot (p + 96#64) ⋆ BigRat.Slot (p + 112#64) ⋆ R) m := by
-  have h1 := region_to_bigRatSlotsAt 8 p (by decide)
+  have h1 := region_to_bigRatSlotsAtR 8 p (by decide)
     (by framecalc using hm : (region p (16 * 8) ⋆ R) m)
   simp only [BigRatSlotsAt] at h1
   have a2 : p + 16#64 + 16#64 = p + 32#64 := by rw [BitVec.add_assoc]; rfl
@@ -291,7 +291,7 @@ theorem dfs_bigRatSlots8_to_region128 {p : BitVec 64} {R : Mem 64 → Prop} {m :
   have a7 : p + 96#64 + 16#64 = p + 112#64 := by rw [BitVec.add_assoc]; rfl
   have h1 : (BigRatSlotsAt p 8 ⋆ R) m := by
     simp only [BigRatSlotsAt]; rw [a2, a3, a4, a5, a6, a7]; framecalc using hm
-  exact bigRatSlotsAt_to_region 8 p (by decide) h1
+  exact bigRatSlotsAt_to_regionR 8 p (by decide) h1
 
 theorem dfs_v_st_split2 {vStPtr : BitVec 64} {wsV : List (BitVec 64)} {k : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hk : 2 * k + 1 < wsV.length)
@@ -1715,7 +1715,7 @@ theorem wp_let_mul64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
 theorem wp_let_sext64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     {a : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64} :
     wp Γ Q X (Expr.let_ { sig := [i32], code := OpCode.sext 32 64, args := (a, ()) } k) m =
-      wp Γ Q X (k (BitVec.signExtend 64 a.val, ())) m := by rw [wp_let_sext_eq]; simp
+      wp Γ Q X (k (BitVec.signExtend 64 a.val, ())) m := by rw [wp_let_sext_eq]
 
 theorem wp_store64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     {v a : Arg Val i64} {k : Expr Val Cont rs} {m : Mem 64} :

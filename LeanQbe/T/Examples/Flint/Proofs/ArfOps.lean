@@ -265,7 +265,7 @@ theorem arf_get_si_floor_wp (Γ : Env)
         rw [Nat.mod_eq_of_lt (by omega),
           bv64_shl_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega),
           BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      rw [wp_let_shl_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+      rw [wp_let_shl_eq]
       dsimp only [lift2, Arg.val]
       fjoin_vars (inv := fun rc ml => m = ml ∧ rc.toInt = z * ((2 ^ xe.toNat : Nat) : Int))
       · rintro ⟨rfl, hrcI⟩; wp_unfold
@@ -305,7 +305,7 @@ theorem arf_get_si_floor_wp (Γ : Env)
       rw [bv64_zero_toInt] at hi; unfold arfExpBound at *; omega
     have hshNz : 0#64 - xe ≠ 0#64 := fun h => by
       have := congrArg BitVec.toNat h; rw [hshN] at this; simp at this; omega
-    refine ⟨xe, hld1, by decide, xm, hld0, ?_⟩
+    refine ⟨xe, hld1, xm, hld0, ?_⟩
     refine wp_call_spec hShr ?_; dsimp only [vals, Arg.val]
     refine ⟨st, z, ArfAt st x _ ⋆ R, hwf, hden, fun _ _ _ => by omega, by framecalc using hm,
       fun q _ st1 m1 hwf1 hExt1 hlen1 hnonOom hqSpec hm1 => ?_⟩
@@ -1118,8 +1118,8 @@ private theorem arf_div_shift_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   fbranch hshNeg hshZero
   · obtain ⟨hlshN, hnoutLe, hreI, hreLo, hreHi⟩ :=
       arf_div_shift_neg_bounds hM' hMlim hbxLe hbyLe hxlo hxhi hylo hyhi hre0I hshsI hshNeg
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-    rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+    rw [wp_let_sext_eq]
+    rw [wp_let_sub_eq]
     dsimp only [lift2, Arg.val]
     rw [show BitVec.signExtend 64 (0 : BitVec 32) = 0#64 by decide]
     refine wp_call_spec hShl ?_; dsimp only [vals, Arg.val]
@@ -1304,14 +1304,14 @@ theorem arf_div_err_wp (Γ : Env)
   rw [wp_load]; dsimp only [Arg.val]
   refine ⟨xm, loadVal_cell64 (by dsimp only [DTail, xCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   rw [wp_load]; dsimp only [lift2, Arg.val]
   refine ⟨xe, loadVal_cell64 (by dsimp only [DTail, xCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
   rw [wp_load]; dsimp only [Arg.val]
   refine ⟨ym, loadVal_cell64 (by dsimp only [DTail, yCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   rw [wp_load]; dsimp only [lift2, Arg.val]
   refine ⟨ye, loadVal_cell64 (by dsimp only [DTail, yCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
@@ -1362,10 +1362,10 @@ theorem arf_div_err_wp (Γ : Env)
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenAx)
   fbranch h0 _h; · exact absurd h0 (BigInt.Denotes.ne_zero hdenAy)
   fcall! hBitlen; fcall! hBitlen
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
+  rw [wp_let_add_eq]
+  rw [wp_let_sub_eq]
+  rw [wp_let_sub_eq]
   dsimp only [lift2, Arg.val]
   have hblxLt : natBitLen zx.natAbs ≤ 64 * bx := by have := natBitLen_le_64_mul_biLimbs zx; omega
   have hblyLt : natBitLen zy.natAbs ≤ 64 * by_ := by have := natBitLen_le_64_mul_biLimbs zy; omega
@@ -1489,8 +1489,8 @@ theorem arf_div_err_wp (Γ : Env)
     have hre1I : (re - BitVec.signExtend 64 (1 : BitVec 32)).toInt = re.toInt - 1 := by
       rw [bv64_toInt_sub_small (by rw [bv64_sext32_1_toInt]; omega)
         (by rw [bv64_sext32_1_toInt]; omega), bv64_sext32_1_toInt]
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
-    rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+    rw [wp_let_sext_eq]
+    rw [wp_let_sub_eq]
     dsimp only [lift2, Arg.val]
     fcall! hMagUi2Exp; wp_unfold
     rename_i veD m7c hleD _
@@ -1984,10 +1984,10 @@ theorem arf_sqrt_err_wp (Γ : Env)
     · wp_unfold; exact hJ 1#64 m ⟨rfl, by rw [bv64_eq_zero_toNat hp0]; decide⟩
     · wp_unfold; exact hJ prec m ⟨rfl, by have := bv64_ne_zero_toNat_pos hpNz; omega⟩
   rintro ⟨rfl, hprecEq⟩
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   rw [wp_load]; dsimp only [lift2, Arg.val]
   refine ⟨scrPtr, loadVal_cell64 (by framecalc using hmXu), ?_⟩
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   rw [wp_load]; dsimp only [lift2, Arg.val]
   refine ⟨BitVec.ofNat 64 scrCap, loadVal_cell64 (by framecalc using hmXu), ?_⟩
   have ht0 := allocTrack_init (m := m) (ctx := ctx) (poolPtr := poolPtr) (s0 := scrPtr)
@@ -2041,14 +2041,14 @@ theorem arf_sqrt_err_wp (Γ : Env)
   rw [wp_load]; dsimp only [Arg.val]
   refine ⟨xm, loadVal_cell64 (by dsimp only [STail, xCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   rw [wp_load]; dsimp only [lift2, Arg.val]
   refine ⟨xe, loadVal_cell64 (by dsimp only [STail, xCells] at hmSlots; framecalc using hmSlots),
     ?_⟩
   -- 3. Scale `u = z * 2^sh` with `xe - sh` even, `re = (xe - sh) / 2`, `s0 = 2^((bl(u)+1)/2)`
   fcall! hBitlen
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_mul_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
+  rw [wp_let_mul_eq]
   dsimp only [lift2, Arg.val]
   have hprecLt : prec'.toNat < 2 ^ 30 := by unfold arfSqrtWorkLimbs biOpLimbLimit at hmLim; omega
   have hblzLe : natBitLen z.natAbs ≤ 64 * bx := by have := natBitLen_le_64_mul_biLimbs z; omega
@@ -2091,8 +2091,8 @@ theorem arf_sqrt_err_wp (Γ : Env)
     have := bv64_sdiv2_even (a := xe - sh) (by rw [hxeSubI]; unfold arfExpBound at *; omega) heven
     omega
   let reBv := (xe - sh).sdiv (BitVec.signExtend 64 (2 : BitVec 32))
-  rw [wp_let_sub_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+  rw [wp_let_sub_eq]
+  rw [wp_let_sext_eq]
   dsimp only [lift2, Arg.val]
   rw [wp_let_sdiv_eq]; refine ⟨bv64_sdivDefined_two (xe - sh), ?_⟩
   dsimp only [Arg.val]
@@ -2132,8 +2132,8 @@ theorem arf_sqrt_err_wp (Γ : Env)
   have hqEqZu : dyadicVal z xe.toInt = dyadicVal (zu : Int) (2 * reBv.toInt) := by
     rw [hzuEq, hre2]; exact (dyadicVal_shift_int z sh.toNat xe.toInt).symm
   fcall! hBitlen
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
-  rw [wp_let_lshr_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
+  rw [wp_let_lshr_eq]
   dsimp only [lift2, Arg.val]
   have hkN : ((BitVec.ofNat 64 (natBitLen (z * ((2 ^ sh.toNat : Nat) : Int)).natAbs) +
       (1 : BitVec 64)) >>> ((1 : BitVec 64).toNat % 64)).toNat = (natBitLen zu + 1) / 2 := by

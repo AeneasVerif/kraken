@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` SysV x86-64 Cert Shard `Seg12` (`[95..99)`, `4` fns)
+# `FlintQqbar` SysV x86-64 Cert Shard `Seg12` (`[75..90)`, `15` fns)
 -/
 
 set_option autoImplicit false

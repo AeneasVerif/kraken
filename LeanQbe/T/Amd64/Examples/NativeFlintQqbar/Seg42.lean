@@ -7,7 +7,7 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB2
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` SysV x86-64 Cert Shard `Seg42` (`[199..201)`, `2` fns)
+# `FlintQqbar` SysV x86-64 Cert Shard `Seg42` (`[178..190)`, `12` fns)
 -/
 
 set_option autoImplicit false

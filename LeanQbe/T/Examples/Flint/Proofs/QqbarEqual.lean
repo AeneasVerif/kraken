@@ -1254,7 +1254,7 @@ set_option maxHeartbeats 900000 in
 theorem qqbar_equal_wp (Γ : Env)
     (hPolyEq : Γ.Has "fmpz_poly_equal" fmpzPolyEqualSpec)
     (hAcbOvl : Γ.Has "acb_overlaps" acbOverlapsFullSpec)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hGcd : Γ.Has "fmpz_poly_gcd" fmpzPolyGcdCapSpec)
     (hPrimPart : Γ.Has "fmpz_poly_primitive_part" fmpzPolyPrimitivePartCapSpec)
     (hDivex : Γ.Has "fmpz_poly_divexact" fmpzPolyDivexactCapSpec)

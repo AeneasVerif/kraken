@@ -7,7 +7,7 @@ module
 
 public import LeanQbe.T.MainCertSegApi
 public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB2
+public import LeanQbe.T.Examples.Flint.Build.Qqbar.FlatB1
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
@@ -15,7 +15,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeFlintQqbar.Bounds
 
 /-!
-# `FlintQqbar` SysV x86-64 Cert Shard `Seg44` (`[202..203)`, `1` fns)
+# `FlintQqbar` SysV x86-64 Cert Shard `Seg44` (`[195..197)`, `2` fns)
 -/
 
 set_option autoImplicit false
@@ -28,6 +28,6 @@ open LeanQbe.T.Examples.Flint.Build.Qqbar
 open scoped LeanQbe.T in
 seg_cert! cert44 x64Target x64Layout x64LegalTarget x64LabelClean fnSlice44
   (hints := hints44) (ext := ext44) (chunkSize := 1) (maxDirs := 600) (maxBound := 4096)
-  (pruneExt := true) (staged := true)
+  (pruneExt := true)
 
 end LeanQbe.T.Amd64.Examples.NativeFlintQqbar

@@ -1080,7 +1080,7 @@ ulong qqbar_roots_fmpq_poly(QqbarCtx *ctx, qqbar_t *roots_out, const fmpq_poly_t
 /-- Closed self-contained `qqbar` + `qqbar_roots` + `arb`/`acb` + `fmpz_poly`/`fmpq_poly`
 + `Std.BigNum` QBE module (`0` externs, `0` exits, strictly acyclic). -/
 def flintQqbarRootsMod : Module :=
-  ⟨flintQqbarMod.fns ++ FmpqPoly.flintFmpqPoly_fns ++ flintQqbarRoots_fns, [], []⟩
+  ⟨flintQqbarMod.fns ++ FmpqPoly.flintFmpqPoly_fns ++ flintQqbarRoots_fns, [], [], []⟩
 
 end
 

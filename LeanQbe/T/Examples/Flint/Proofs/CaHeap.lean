@@ -347,13 +347,13 @@ theorem CaExtArrayAt.mono {st st' : PoolState} (hExt : st.Extends st') :
   | _, _ :: _, _, hm =>
     sep_mono2_ca (fun _ h1 => CaExtFullAt.mono hExt h1) (fun _ h2 => CaExtArrayAt.mono hExt h2) hm
 
-theorem FmpzMpolyArrayAt.mono {st st' : PoolState} (hExt : st.Extends st') :
+theorem FmpzMpolyArrayAt.monoC {st st' : PoolState} (hExt : st.Extends st') :
     ∀ {p : BitVec 64} {gs : List FmpzMpoly} {m : Mem 64},
       FmpzMpolyArrayAt st p gs m → FmpzMpolyArrayAt st' p gs m
   | _, [], _, hm => hm
   | _, _ :: _, _, hm =>
     sep_mono2_ca (fun _ h1 => FmpzMpolyAt.mono hExt h1)
-      (fun _ h2 => FmpzMpolyArrayAt.mono hExt h2) hm
+      (fun _ h2 => FmpzMpolyArrayAt.monoC hExt h2) hm
 
 theorem CaFieldFullAt.mono {st st' : PoolState} {p : BitVec 64} {f : CaFieldEntry} {m : Mem 64}
     (hExt : st.Extends st') (h : CaFieldFullAt st p f m) : CaFieldFullAt st' p f m := by
@@ -370,7 +370,7 @@ theorem CaFieldFullAt.mono {st st' : PoolState} {p : BitVec 64} {f : CaFieldEntr
     obtain ⟨extPtr, idealPtr, hScale, idealCap, hle, hcap, hden, hm⟩ := h
     refine ⟨extPtr, idealPtr, hScale, idealCap, hle, hcap, BigInt.Denotes.mono hExt hden, ?_⟩
     have h1 := sep_mono (P' := FmpzMpolyArrayAt st' idealPtr ideal)
-      (fun _ hg => FmpzMpolyArrayAt.mono hExt hg)
+      (fun _ hg => FmpzMpolyArrayAt.monoC hExt hg)
       (by framecalc using hm : (FmpzMpolyArrayAt st idealPtr ideal ⋆ _) m)
     framecalc using h1
 
@@ -1878,7 +1878,7 @@ theorem caCtxFullAt_split_arb {L : CaCtxLayout} {ctxPtr : BitVec 64} {st : PoolS
         BiPool.At L.poolPtr st' ⋆ FlintArenaAt L.arenaPtr ar ⋆ region L.scrPtr L.scrCap ⋆ _) m')
     exact caCtxFullAt_pack hwf (by framecalc using hq')
 
-theorem region_to_array64 : ∀ (n : Nat) (p : BitVec 64), 8 * n ≤ 2 ^ 64 →
+theorem region_to_array64C : ∀ (n : Nat) (p : BitVec 64), 8 * n ≤ 2 ^ 64 →
     ∀ {m : Mem 64}, region p (8 * n) m → ∃ ws : List (BitVec 64), ws.length = n ∧ array64 p ws m
   | 0, p, _, m, hm => ⟨[], rfl, by simpa [array64, region_zero] using hm⟩
   | n + 1, p, hfit, m, hm => by
@@ -1886,7 +1886,7 @@ theorem region_to_array64 : ∀ (n : Nat) (p : BitVec 64), 8 * n ≤ 2 ^ 64 →
     rw [hsum, region_split (by omega)] at hm
     obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hm
     obtain ⟨w, hw⟩ := region8_to_cell64 h1
-    obtain ⟨ws, hlen, hws⟩ := region_to_array64 n (p + 8#64) (by omega) h2
+    obtain ⟨ws, hlen, hws⟩ := region_to_array64C n (p + 8#64) (by omega) h2
     exact ⟨w :: ws, by simp [hlen], sep_iff.mpr ⟨m1, m2, rfl, hd, hw, hws⟩⟩
 
 end

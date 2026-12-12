@@ -16,7 +16,7 @@ meta import LeanQbe.T.Examples.Flint.Src.Arf
 # Materialized `TFlatFn` Slices for `flintArfMod` (`FlintArf`)
 
 Arch-free (`0` Amd64/Arm64 imports, `0` `MainHints`/`Spill`/`Live` imports)
-materialization of all `106` functions of `flintArfMod` into
+materialization of all `102` functions of `flintArfMod` into
 `19` balanced slices (`fnSlice0..fnSlice18`) with
 per-function kernel `rfl` bridges (`flintArfFlatMod_fns_eq`, `flintArfFlatMod_eq`).
 -/
@@ -75,14 +75,13 @@ run_cmd do
   let (flatConsts, fnConsts) ← liftCoreM <| InlineMeta.emitMatFnDefs pfx tfs false
   if srcArr.size != fnConsts.length then
     throwError "Flat (FlintArf): srcArr {srcArr.size} != fnConsts {fnConsts.length}"
-  if srcArr.size != 106 then
-    throwError "Flat (FlintArf): expected 106 functions, got {srcArr.size}"
+  if srcArr.size != 102 then
+    throwError "Flat (FlintArf): expected 102 functions, got {srcArr.size}"
   let flatArr := flatConsts.toArray
   let fnArr := fnConsts.toArray
   let slices : Array (Nat × Nat) :=
-    #[(0, 8), (8, 16), (16, 24), (24, 28), (28, 29), (29, 30), (30, 44), (44, 60), (60, 74),
-      (74, 78), (78, 79), (79, 95), (95, 96), (96, 100), (100, 101), (101, 103), (103, 104),
-      (104, 105), (105, 106)]
+    #[(0, 8), (8, 9), (9, 10), (10, 24), (24, 25), (25, 26), (26, 40), (40, 56), (56, 70), (70, 74),
+      (74, 75), (75, 91), (91, 92), (92, 96), (96, 97), (97, 99), (99, 100), (100, 101), (101, 102)]
   liftCoreM do
     let nilFlatE := mkApp (Lean.mkConst ``List.nil [.zero]) flatTy
     let nilFnE := mkApp (Lean.mkConst ``List.nil [1]) fnTy
@@ -128,10 +127,11 @@ run_cmd do
     let allFnE := catExpr 1 fnTy nilFnE fnParts
     let allSrcE := catExpr 1 fnTy nilFnE srcParts
     addCertDef fnsNm listFlatTy allFlatE false
-    let modVal := mkApp3 (Lean.mkConst ``LeanQbe.T.Module.mk)
+    let modVal := mkApp4 (Lean.mkConst ``LeanQbe.T.Module.mk)
       allFnE
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Extern))
       (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.Sym))
+      (mkApp (Lean.mkConst ``List.nil [.zero]) (Lean.mkConst ``LeanQbe.T.RodataDef))
     addCertDef modNm modTy modVal false
     let mut catProof := mkApp2 (Lean.mkConst ``Eq.refl [2]) listFnTy nilFnE
     let mut accFlat := nilFnE

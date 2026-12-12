@@ -67,7 +67,7 @@ def extract_bn_prims(path: Path) -> str:
     src = extract_c0_str(path, "rt_r1_c0! rtR1 ")
     names = [
         "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed",
-        "bn_cmp", "bn_add", "bn_add_one", "bn_sub",
+        "bn_cmp", "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
     ]
     out: list[str] = []
     for nm in names:
@@ -714,14 +714,12 @@ def main() -> int:
         )
 
         bn_prims = extract_bn_prims(LCNF_BN)
-        bi_limb = extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biLimbOps ")
         bi_core = extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biCore ")
         br_core = extract_c0_str(BIGNUM_SRC / "BigRat.lean", "br_c0! brCore ")
         bn_c = td / "bignum.c"
         bn_c.write_text(
             '#include "c0.h"\n#include "c0_std_bignum.h"\n'
             + bn_prims + "\n"
-            + bi_limb + "\n"
             + bi_core.replace('#include "c0_std_bignum.h"', "") + "\n"
             + br_core.replace('#include "c0_std_bignum.h"', "") + "\n",
             encoding="utf-8",

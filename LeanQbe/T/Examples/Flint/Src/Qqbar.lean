@@ -2442,7 +2442,7 @@ i64 qqbar_cmp_im(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y) {
 (`0` externs, `0` exits, strictly acyclic). -/
 def flintQqbarMod : Module :=
   ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns ++ flintArb_fns ++ flintAcb_fns ++
-    flintFmpzPoly_fns ++ flintQqbar_fns, [], []⟩
+    flintFmpzPoly_fns ++ flintQqbar_fns, [], [], []⟩
 
 end
 

@@ -1960,7 +1960,7 @@ theorem qqbar_poly_unscale_wp (Γ : Env)
                     dsimp only
                     have hExt03 := PoolState.Extends.trans hExt02 hExt23
                     have hRest3 := sep_mono (P' := FmpzPolyUnaryCapRest st3 outPtr fPtr F allocF dF)
-                      (fun _ h => FmpzPolyUnaryCapRest.mono hExt23 h)
+                      (fun _ h => FmpzPolyUnaryCapRest.monoQ hExt23 h)
                       (by framecalc using hm3 :
                         (FmpzPolyUnaryCapRest st2 outPtr fPtr F allocF dF ⋆ _) m3)
                     fbranch hsp30 hsp3Nz
@@ -2004,7 +2004,7 @@ theorem qqbar_poly_unscale_wp (Γ : Env)
                   hspowD hiLtN, by framecalc using hmL, fun cH st2 m2 hwf2 hExtL2 hcRes hm2 => ?_⟩
                 dsimp only
                 have hRest2 := sep_mono (P' := FmpzPolyUnaryCapRest st2 outPtr fPtr F allocF dF)
-                  (fun _ h => FmpzPolyUnaryCapRest.mono hExtL2 h)
+                  (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtL2 h)
                   (by framecalc using hm2 :
                     (FmpzPolyUnaryCapRest stL outPtr fPtr F allocF dF ⋆ _) m2)
                 wp_unfold
@@ -2043,7 +2043,7 @@ theorem qqbar_poly_unscale_wp (Γ : Env)
               obtain ⟨hA, hB, hC⟩ := hNoR; rw [hA, hB, hC] at hmP
               have hExt0P := PoolState.Extends.trans hExtL hExtLP
               have hRestP := sep_mono (P' := FmpzPolyUnaryCapRest stP outPtr fPtr F allocF dF)
-                (fun _ h => FmpzPolyUnaryCapRest.mono hExtLP h)
+                (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtLP h)
                 (by framecalc using hmP : (FmpzPolyUnaryCapRest stL outPtr fPtr F allocF dF ⋆ _) mP)
               have hInP := q_polyUnaryPost_inplace (by framecalc using hRestP :
                 (FmpzPolyUnaryCapPost stP outPtr outPtr Out0 (zPolyPrimitivePart Out0)
@@ -2069,7 +2069,7 @@ theorem qqbar_poly_unscale_wp (Γ : Env)
               obtain ⟨hA, hB, hC⟩ := hNoR; rw [hA, hB, hC] at hmP
               have hExt0P := PoolState.Extends.trans hExtL hExtLP
               have hRestP := sep_mono (P' := FmpzPolyUnaryCapRest stP outPtr fPtr F allocF dF)
-                (fun _ h => FmpzPolyUnaryCapRest.mono hExtLP h)
+                (fun _ h => FmpzPolyUnaryCapRest.monoQ hExtLP h)
                 (by framecalc using hmP : (FmpzPolyUnaryCapRest stL outPtr fPtr F allocF dF ⋆ _) mP)
               have hInP := q_polyUnaryFail_inplace (by framecalc using hRestP :
                 (FmpzPolyUnaryCapFail stP outPtr outPtr Out0

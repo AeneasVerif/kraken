@@ -129,7 +129,6 @@ def build_gcc_o3_binary(td: Path, harness_obj: Path) -> Path:
     bn_c.write_text(
         '#include "c0.h"\n#include "c0_std_bignum.h"\n'
         + tce.extract_bn_prims(LCNF_BN) + "\n"
-        + tce.extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biLimbOps ") + "\n"
         + tce.extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biCore ").replace(
             '#include "c0_std_bignum.h"', ""
         ) + "\n"

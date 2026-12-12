@@ -31,7 +31,7 @@ class TestGenNativeSharded(unittest.TestCase):
 
         arf = by_id["FlintArf"]
         self.assertTrue(arf.enabled)
-        self.assertEqual(arf.fn_count, 106)
+        self.assertEqual(arf.fn_count, 102)
         self.assertEqual(len(arf.slices), 19)
         self.assertEqual(len(arf.image_groups), 7)
         self.assertTrue(arf.multi_file_image)
@@ -39,14 +39,14 @@ class TestGenNativeSharded(unittest.TestCase):
 
         qqbar = by_id["FlintQqbar"]
         self.assertTrue(qqbar.enabled)
-        self.assertEqual(qqbar.fn_count, 293)
+        self.assertEqual(qqbar.fn_count, 289)
         self.assertTrue(qqbar.multi_file_image)
         self.assertEqual(qqbar.max_bound, 4096)
         self.assertEqual(len(qqbar.lifted_specs), 10)
 
         for tid, expected_fns in [
-            ("FlintQqbarRoots", 330),
-            ("FlintCalcium", 492),
+            ("FlintQqbarRoots", 326),
+            ("FlintCalcium", 488),
         ]:
             t = by_id[tid]
             self.assertFalse(t.enabled)

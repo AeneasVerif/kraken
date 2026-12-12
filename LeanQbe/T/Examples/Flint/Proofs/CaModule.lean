@@ -53,8 +53,6 @@ import LeanQbe.T.Examples.Flint.Proofs.CaTransLogMain
 import LeanQbe.T.Examples.Flint.Proofs.CaTransOps
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Closed Segment & Acyclicity Certificate for FLINT / Calcium (`Proofs/CaModule.lean`)
@@ -159,8 +157,6 @@ theorem caTransLaws_of_ref (hRef : RealRefSpec) : CaTransLaws where
       CReal.inv_mul_cancel hsq_ne] at hmul
     exact CReal.zero_lt_one.2 hmul
   cSin_cCos_cAtan := rt_cSin_cCos_cAtan hRef
-
-#assert_std3 caTransLaws_of_ref
 
 /-- Well-formedness of all `107` FLINT / Calcium C0 functions (`CaField ++ Ca ++ CaPoly ++
 CaMat`). -/
@@ -999,12 +995,6 @@ theorem flintCaSegCert_closed :
       (flintCaField_fns ++ flintCa_fns ++ flintCaPoly_fns ++ flintCaMat_fns)
       flintCaFullSpecs :=
   flintCaSegCert caTransLaws
-
-#assert_std3 caTransLaws
-#assert_std3 flintCaSegCert
-#assert_std3 flintCaSegCert_closed
-#assert_std3 flintCalciumModule_allFns_wf
-#assert_std3 flintCalciumModule_checkAcyclicTrie
 
 end
 

@@ -32,7 +32,7 @@ import LeanQbe.T.FlatLemmas
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeFlintArf.Cert`)
 
 Assembles `flintArfX64Cert : LinkedCert x64Target ... flintArfMod [] [] 0 2048`
-over all `106` functions from `19` parallel `Seg*` shards via
+over all `102` functions from `19` parallel `Seg*` shards via
 `LinkedCert.ofSegs`, and exposes `7` chunk-aligned slices (`ds0..ds6`).
 -/
 
@@ -78,7 +78,7 @@ public theorem flintArfX64_link :
     checkLinkList x64Layout [] (SegChunks.allChunks flintArfX64Segs) = true := by
   t_kernel_rfl
 
-/-- Full `106`-fn SysV x86-64 `LinkedCert` for `flintArfMod`. -/
+/-- Full `102`-fn SysV x86-64 `LinkedCert` for `flintArfMod`. -/
 @[expose] public noncomputable def flintArfX64Cert :
     LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
       flintArfMod [] [] 0 2048 :=

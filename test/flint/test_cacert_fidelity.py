@@ -184,11 +184,10 @@ def main() -> int:
             encoding="utf-8",
         )
         bn_prims = extract_bn_prims(LCNF_BN)
-        bi_limb = extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biLimbOps ")
         bi_core = extract_c0_str(BIGNUM_SRC / "BigInt.lean", "bi_c0! biCore ")
         (tmp / "bignum.c").write_text(
             '#include "c0.h"\n#include "c0_std_bignum.h"\n'
-            + bn_prims + "\n" + bi_limb + "\n"
+            + bn_prims + "\n"
             + bi_core.replace('#include "c0_std_bignum.h"', "") + "\n",
             encoding="utf-8",
         )

@@ -783,7 +783,7 @@ theorem vieta_loop4b_wp {Γ : Env} {L : CaCtxLayout}
         have hGsMono1 := sep_mono
           (P := FmpzMpolyArrayAt stB (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
           (P' := FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-          (fun _ => FmpzMpolyArrayAt.mono hStepM.2.1)
+          (fun _ => FmpzMpolyArrayAt.monoC hStepM.2.1)
           (by framecalc using hHRe1 :
             (FmpzMpolyArrayAt stB (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mB1)
         wp_unfold; fbranch hBadM _hOkM; · exact absurd hBadM vieta_one_ne_zero
@@ -814,7 +814,7 @@ theorem vieta_loop4b_wp {Γ : Env} {L : CaCtxLayout}
           have hGsMono2 := sep_mono
             (P := FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
             (P' := FmpzMpolyArrayAt stB2 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-            (fun _ => FmpzMpolyArrayAt.mono hStepA.2.1)
+            (fun _ => FmpzMpolyArrayAt.monoC hStepA.2.1)
             (by framecalc using hHRe2 :
               (FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mB2)
           have hTmpSl := vieta_mpolyAt_to_slot (m := mB2)
@@ -894,7 +894,7 @@ theorem vieta_loop4b_wp {Γ : Env} {L : CaCtxLayout}
             have hGsM := sep_mono
               (P := FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
               (P' := FmpzMpolyArrayAt stB2 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-              (fun _ => FmpzMpolyArrayAt.mono hStepA.2.1)
+              (fun _ => FmpzMpolyArrayAt.monoC hStepA.2.1)
               (by framecalc using hC0 :
                 (FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mB2)
             exact hRetireL4 stB2 aS2 kv.toNat gsK [] usA mB2
@@ -918,7 +918,7 @@ theorem vieta_loop4b_wp {Γ : Env} {L : CaCtxLayout}
           have hGsMono1 := sep_mono
             (P := FmpzMpolyArrayAt stB (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
             (P' := FmpzMpolyArrayAt stB1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-            (fun _ => FmpzMpolyArrayAt.mono hStepM.2.1)
+            (fun _ => FmpzMpolyArrayAt.monoC hStepM.2.1)
             (by framecalc using hHRe1 :
               (FmpzMpolyArrayAt stB (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mB1)
           exact hRetireL4 stB1 arB1 kv.toNat gsK hsB usA mB1 hStepM.1
@@ -1144,7 +1144,7 @@ theorem vieta_loop4c_wp {Γ : Env} {L : CaCtxLayout}
           have hM2 := sep_mono
             (P := FmpzMpolyArrayAt stC (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
             (P' := FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-            (fun _ => FmpzMpolyArrayAt.mono hStepMC.2.1)
+            (fun _ => FmpzMpolyArrayAt.monoC hStepMC.2.1)
             (by framecalc using hM1 :
               (FmpzMpolyArrayAt stC (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mC1)
           wp_unfold; fbranch hBadMC _hOkMC; · exact absurd hBadMC vieta_one_ne_zero
@@ -1158,12 +1158,12 @@ theorem vieta_loop4c_wp {Γ : Env} {L : CaCtxLayout}
           refine ⟨fun h1AC hNvAC hEvAC hmC2 => ?_, fun h0AC hmC2 => ?_⟩
           · have hA1 := sep_mono (P := FmpzMpolyArrayAt stC1 hArr hsB)
               (P' := FmpzMpolyArrayAt stC2 hArr hsB)
-              (fun _ => FmpzMpolyArrayAt.mono hStepAC.2.1)
+              (fun _ => FmpzMpolyArrayAt.monoC hStepAC.2.1)
               (by framecalc using hmC2 : (FmpzMpolyArrayAt stC1 hArr hsB ⋆ _) mC2)
             have hA2 := sep_mono
               (P := FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
               (P' := FmpzMpolyArrayAt stC2 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-              (fun _ => FmpzMpolyArrayAt.mono hStepAC.2.1)
+              (fun _ => FmpzMpolyArrayAt.monoC hStepAC.2.1)
               (by framecalc using hA1 :
                 (FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mC2)
             have hTmpSlC := vieta_mpolyAt_to_slot (m := mC2)
@@ -1197,12 +1197,12 @@ theorem vieta_loop4c_wp {Γ : Env} {L : CaCtxLayout}
           · wp_unfold; fbranch _h0 hbad0
             · have hA1 := sep_mono (P := FmpzMpolyArrayAt stC1 hArr hsB)
                 (P' := FmpzMpolyArrayAt stC2 hArr hsB)
-                (fun _ => FmpzMpolyArrayAt.mono hStepAC.2.1)
+                (fun _ => FmpzMpolyArrayAt.monoC hStepAC.2.1)
                 (by framecalc using hmC2 : (FmpzMpolyArrayAt stC1 hArr hsB ⋆ _) mC2)
               have hA2 := sep_mono
                 (P := FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
                 (P' := FmpzMpolyArrayAt stC2 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-                (fun _ => FmpzMpolyArrayAt.mono hStepAC.2.1)
+                (fun _ => FmpzMpolyArrayAt.monoC hStepAC.2.1)
                 (by framecalc using hA1 :
                   (FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mC2)
               have hTmpSlC := vieta_mpolyAt_to_slot (m := mC2)
@@ -1230,7 +1230,7 @@ theorem vieta_loop4c_wp {Γ : Env} {L : CaCtxLayout}
             have hM2 := sep_mono
               (P := FmpzMpolyArrayAt stC (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
               (P' := FmpzMpolyArrayAt stC1 (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK)
-              (fun _ => FmpzMpolyArrayAt.mono hStepMC.2.1)
+              (fun _ => FmpzMpolyArrayAt.monoC hStepMC.2.1)
               (by framecalc using hM1 :
                 (FmpzMpolyArrayAt stC (gens + BitVec.ofNat 64 (40 * kv.toNat)) gsK ⋆ _) mC1)
             have hAddrStep : gens + BitVec.ofNat 64 (40 * k') + 40#64 =

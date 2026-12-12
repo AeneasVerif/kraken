@@ -58,7 +58,7 @@ public section
 
 /-! ## Shared `array64` Load / Store & `CaExtEntry` Helpers -/
 
-theorem array64_load_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
+theorem array64_load_idxC : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
     (F : Mem 64 → Prop) (m : Mem 64), (array64 p ws ⋆ F) m →
     ∀ (i : Nat) (hi : i < ws.length),
       loadVal m i64 (p + BitVec.ofNat 64 i * 8#64) = some (ws[i]'hi)
@@ -68,7 +68,7 @@ theorem array64_load_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
     simpa using loadVal_cell64 (by framecalc using hm : (cell64 p w ⋆ _) m)
   | w :: ws, p, F, m, hm, i + 1, hi => by
     dsimp only [array64, array] at hm
-    have hrec := array64_load_idx ws (p + 8#64) (cell64 p w ⋆ F) m
+    have hrec := array64_load_idxC ws (p + 8#64) (cell64 p w ⋆ F) m
       (by framecalc using hm) i (Nat.lt_of_succ_lt_succ hi)
     have haddr : p + 8#64 + BitVec.ofNat 64 i * 8#64 = p + BitVec.ofNat 64 (i + 1) * 8#64 := by
       rw [BitVec.add_assoc, BitVec.mul_comm (BitVec.ofNat 64 i),
@@ -77,7 +77,7 @@ theorem array64_load_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
       congr 2; omega
     simpa [haddr] using hrec
 
-theorem array64_store_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
+theorem array64_store_idxC : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
     (F : Mem 64 → Prop) (m : Mem 64), (array64 p ws ⋆ F) m →
     ∀ (i : Nat) (_hi : i < ws.length) (v : BitVec 64),
       storeOk m i64 (p + BitVec.ofNat 64 i * 8#64) ∧
@@ -93,7 +93,7 @@ theorem array64_store_idx : ∀ (ws : List (BitVec 64)) (p : BitVec 64)
     exact ⟨hok, by framecalc using hm'⟩
   | w :: ws, p, F, m, hm, i + 1, hi, v => by
     dsimp only [array64, array, List.set] at hm ⊢
-    obtain ⟨hok, hm'⟩ := array64_store_idx ws (p + 8#64) (cell64 p w ⋆ F) m
+    obtain ⟨hok, hm'⟩ := array64_store_idxC ws (p + 8#64) (cell64 p w ⋆ F) m
       (by framecalc using hm) i (Nat.lt_of_succ_lt_succ hi) v
     have haddr : p + 8#64 + BitVec.ofNat 64 i * 8#64 = p + BitVec.ofNat 64 (i + 1) * 8#64 := by
       rw [BitVec.add_assoc, BitVec.mul_comm (BitVec.ofNat 64 i),
@@ -295,7 +295,7 @@ private theorem ca_collect_exts_sort_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hivLtMax : iv.toNat < xs.length := by omega
       have hldKey : loadVal ml i64 (outPtr + iv * 8#64) = some (xs[iv.toNat]'hivLtMax) := by
         simpa [bv64_ofNat_toNat_eq] using
-          array64_load_idx xs outPtr _ ml (by framecalc using hml) iv.toNat hivLtMax
+          array64_load_idxC xs outPtr _ ml (by framecalc using hml) iv.toNat hivLtMax
       let key : BitVec 64 := xs[iv.toNat]'hivLtMax
       have hKeyLt : key.toNat < cs.exts.length := by
         have h := hBndL iv.toNat hivLt
@@ -320,7 +320,7 @@ private theorem ca_collect_exts_sort_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               rcases hPair with ⟨hmjEq, hjStop⟩; subst hmjEq
               wp_unfold
               have hjLtLen : jv.toNat < ys.length := by omega
-              obtain ⟨hok, hmj'⟩ := array64_store_idx ys outPtr _ mj (by framecalc using hmj)
+              obtain ⟨hok, hmj'⟩ := array64_store_idxC ys outPtr _ mj (by framecalc using hmj)
                 jv.toNat hjLtLen key
               rw [bv64_ofNat_toNat_eq] at hok hmj'
               refine ⟨hok, ?_⟩
@@ -476,14 +476,14 @@ private theorem ca_collect_exts_sort_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hjLtLen : jv.toNat < ys.length := by omega
           have hldPrev : loadVal mj i64 (outPtr + (jv - 1#64) * 8#64) =
               some (ys[jv.toNat - 1]'hjm1Lt) := by
-            have h := array64_load_idx ys outPtr _ mj (by framecalc using hmj)
+            have h := array64_load_idxC ys outPtr _ mj (by framecalc using hmj)
               (jv.toNat - 1) hjm1Lt
             have hbv : BitVec.ofNat 64 (jv.toNat - 1) = jv - 1#64 := by
               rw [← hjm1Nat, bv64_ofNat_toNat_eq]
             rw [← hbv]; exact h
           refine ⟨ys[jv.toNat - 1]'hjm1Lt, hldPrev, ?_⟩
           fbranch hjLt hjGe
-          · obtain ⟨hok, hmj'⟩ := array64_store_idx ys outPtr _ mj (by framecalc using hmj)
+          · obtain ⟨hok, hmj'⟩ := array64_store_idxC ys outPtr _ mj (by framecalc using hmj)
               jv.toNat hjLtLen (ys[jv.toNat - 1]'hjm1Lt)
             rw [bv64_ofNat_toNat_eq] at hok hmj'
             refine ⟨ys[jv.toNat - 1]'hjm1Lt, hldPrev, hok, ?_⟩
@@ -561,7 +561,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
       have hiLtIn : iv.toNat < inXs.length := by omega
       have hldE : loadVal ml i64 (inPtr + iv * 8#64) = some (inXs[iv.toNat]'hiLtIn) := by
         simpa [bv64_ofNat_toNat_eq] using
-          array64_load_idx inXs inPtr _ ml (by framecalc using hml) iv.toNat hiLtIn
+          array64_load_idxC inXs inPtr _ ml (by framecalc using hml) iv.toNat hiLtIn
       let eidx := inXs[iv.toNat]'hiLtIn
       have heidxBnd : eidx.toNat < cs.exts.length := hInBnd eidx (List.getElem_mem hiLtIn)
       have hi1 : (iv + 1#64).toNat = iv.toNat + 1 := by
@@ -598,7 +598,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
             fbranch hnGe hnLt
             · exact (hQ 0#64 xs 0 ml (Or.inl rfl) hxsLen).2 rfl hml
             · have hnLtLen : nv.toNat < xs.length := by omega
-              obtain ⟨hok, hml'⟩ := array64_store_idx xs outPtr _ ml (by framecalc using hml)
+              obtain ⟨hok, hml'⟩ := array64_store_idxC xs outPtr _ ml (by framecalc using hml)
                 nv.toNat hnLtLen eidx
               rw [bv64_ofNat_toNat_eq] at hok hml'
               have hn1 : (nv + 1#64).toNat = nv.toNat + 1 := by
@@ -648,7 +648,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
         · have hjLtLen : j.toNat < xs.length := by omega
           have hldJ : loadVal ml i64 (outPtr + j * 8#64) = some (xs[j.toNat]'hjLtLen) := by
             simpa [bv64_ofNat_toNat_eq] using
-              array64_load_idx xs outPtr _ ml (by framecalc using hml) j.toNat hjLtLen
+              array64_load_idxC xs outPtr _ ml (by framecalc using hml) j.toNat hjLtLen
           refine ⟨xs[j.toNat]'hjLtLen, hldJ, ?_⟩
           fbranch hEq hNe
           · exact hDedup (1#64, j, ()) ml ⟨rfl, fun _ => ⟨j.toNat, hjLt, by
@@ -685,7 +685,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
           have hcurLtLen : cur.toNat < ys.length := by omega
           have hldCur : loadVal m2 i64 (outPtr + cur * 8#64) = some (ys[cur.toNat]'hcurLtLen) := by
             simpa [bv64_ofNat_toNat_eq] using
-              array64_load_idx ys outPtr _ m2 (by framecalc using hm2) cur.toNat hcurLtLen
+              array64_load_idxC ys outPtr _ m2 (by framecalc using hm2) cur.toNat hcurLtLen
           let eCur := ys[cur.toNat]'hcurLtLen
           have heCurLt : eCur.toNat < cs.exts.length := by
             have h := hBnd2 cur.toNat hcurLt
@@ -833,7 +833,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
                         fbranch hnGe hnLt
                         · exact (hQ 0#64 zs 0 mK (Or.inl rfl) hzsLen).2 rfl hmk
                         · have hnLtLen : nvk.toNat < zs.length := by omega
-                          obtain ⟨hok, hmk'⟩ := array64_store_idx zs outPtr _ mK
+                          obtain ⟨hok, hmk'⟩ := array64_store_idxC zs outPtr _ mK
                             (by framecalc using hmk) nvk.toNat hnLtLen dep
                           rw [bv64_ofNat_toNat_eq] at hok hmk'
                           have hnk1 : (nvk + 1#64).toNat = nvk.toNat + 1 := by
@@ -880,7 +880,7 @@ theorem ca_collect_exts_desc_wp (Γ : Env) :
                       have hldJ : loadVal mK i64 (outPtr + j * 8#64) = some (zs[j.toNat]'hjLtLen) :=
                         by
                         simpa [bv64_ofNat_toNat_eq] using
-                          array64_load_idx zs outPtr _ mK (by framecalc using hmk) j.toNat hjLtLen
+                          array64_load_idxC zs outPtr _ mK (by framecalc using hmk) j.toNat hjLtLen
                       refine ⟨zs[j.toNat]'hjLtLen, hldJ, ?_⟩
                       fbranch hEq hNe
                       · exact hDedupK (1#64, j, ()) mK
@@ -1251,7 +1251,7 @@ private theorem region96_init_mpoly_cells {p permPtr slen : BitVec 64} {R : Mem 
      cell64 (p + 48#64) 0#64 ⋆ cell64 (p + 56#64) 0#64 ⋆ cell64 (p + 64#64) 0#64 ⋆
      cell64 (p + 72#64) 0#64 ⋆ cell64 (p + 80#64) 0#64 ⋆ cell64 (p + 88#64) 3#64 ⋆ R) m12 := by
   obtain ⟨mR, mF, rfl, hd, hReg, hF⟩ := sep_iff.mp hm
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 12 p (by omega) hReg
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 12 p (by omega) hReg
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7, _ |
     ⟨w8, _ | ⟨w9, _ | ⟨w10, _ | ⟨w11, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩ <;> simp at hlen
   dsimp only [array64, array] at harr
@@ -1793,7 +1793,7 @@ private theorem ca_mpoly_from_exts_init_bufs {L : CaCtxLayout} {ctx sorted slenS
         array64 sorted ws0 ⋆ cell64 slenSlot wSl0 ⋆ MemDom ar.retired ⋆ F) m2 := by
   obtain ⟨mS, mR2, hEq2, hd2, hRegS, hR2⟩ := sep_iff.mp
     (by framecalc using hm2 : (region sorted (8 * cs.exts.length) ⋆ _) m2)
-  obtain ⟨ws0, hws0Len, hArrS⟩ := region_to_array64 cs.exts.length sorted (by omega) hRegS
+  obtain ⟨ws0, hws0Len, hArrS⟩ := region_to_array64C cs.exts.length sorted (by omega) hRegS
   have hm2a := sep_iff.mpr ⟨mS, mR2, hEq2, hd2, hArrS, hR2⟩
   obtain ⟨mSl, mR3, hEq3, hd3, hRegSl, hR3⟩ := sep_iff.mp
     (by framecalc using hm2a : (region slenSlot 8 ⋆ _) m2)
@@ -1815,7 +1815,7 @@ private theorem ca_mpoly_from_exts_init_perm {L : CaCtxLayout} {ctx permIdxs : B
         array64 permIdxs ps0 ⋆ F) m4 := by
   obtain ⟨mP, mR4, hEq4, hd4, hRegP, hR4⟩ := sep_iff.mp
     (by framecalc using hm4 : (region permIdxs (8 * slen) ⋆ _) m4)
-  obtain ⟨ps0, hps0Len, hArrP0⟩ := region_to_array64 slen permIdxs (by omega) hRegP
+  obtain ⟨ps0, hps0Len, hArrP0⟩ := region_to_array64C slen permIdxs (by omega) hRegP
   have hm4a := sep_iff.mpr ⟨mP, mR4, hEq4, hd4, hArrP0, hR4⟩
   have hm4C := hReAP (ar.clearRetired.bump (8 * cs.exts.length + 8 + 8 * slen))
     (array64 permIdxs ps0 ⋆ F) m4 (by framecalc using hm4a)
@@ -2097,7 +2097,7 @@ theorem ca_ctx_field_mpoly_from_exts_wp (Γ : Env)
                             have hldSk : loadVal m3 i64 (sorted + kv * 8#64) =
                                 some (outXs'[kv.toNat]'(by omega)) := by
                               simpa [bv64_ofNat_toNat_eq] using
-                                array64_load_idx outXs' sorted _ m3 (by framecalc using hm3)
+                                array64_load_idxC outXs' sorted _ m3 (by framecalc using hm3)
                                   kv.toNat (by omega)
                             refine ⟨ePtr, by simpa [hFAddr] using hldEPtr,
                               BitVec.ofNat 64 (es[kv.toNat]'(by omega)), hldFk,
@@ -2184,9 +2184,9 @@ theorem ca_ctx_field_mpoly_from_exts_wp (Γ : Env)
                       have hldSi : loadVal ml i64 (sorted + iv * 8#64) =
                           some (outXs'[iv.toNat]'(by omega)) := by
                         simpa [bv64_ofNat_toNat_eq] using
-                          array64_load_idx outXs' sorted _ ml (by framecalc using hml)
+                          array64_load_idxC outXs' sorted _ ml (by framecalc using hml)
                             iv.toNat (by omega)
-                      obtain ⟨hok, hml'⟩ := array64_store_idx ps permIdxs _ ml
+                      obtain ⟨hok, hml'⟩ := array64_store_idxC ps permIdxs _ ml
                         (by framecalc using hml) iv.toNat (by omega) (outXs'[iv.toNat]'(by omega))
                       rw [bv64_ofNat_toNat_eq] at hok hml'
                       refine ⟨outXs'[iv.toNat]'(by omega), hldSi, hok, ?_⟩

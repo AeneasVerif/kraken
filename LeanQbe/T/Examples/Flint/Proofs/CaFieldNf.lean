@@ -156,7 +156,7 @@ private theorem region96_split_field {p : BitVec 64} {R : Mem 64 → Prop} {m : 
        cell64 (p + 56#64) w7 ⋆ cell64 (p + 64#64) w8 ⋆ cell64 (p + 72#64) w9 ⋆
        cell64 (p + 80#64) w10 ⋆ cell64 (p + 88#64) w11 ⋆ R) m := by
   obtain ⟨m96, mR, rfl, hd, h96, hR⟩ := sep_iff.mp hm
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 12 p (by decide) h96
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 12 p (by decide) h96
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ |
     ⟨w7, _ | ⟨w8, _ | ⟨w9, _ | ⟨w10, _ | ⟨w11, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals first | simp at hlen | skip
@@ -738,7 +738,6 @@ theorem ca_ctx_field_nf_from_ext_wp (Γ : Env)
                         ← bv64_mul_nat_ofNat 224 extIdx.toNat, bv64_ofNat_toNat_eq]
                   rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
                   rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
-                  simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
                   rw [show eidxs + (0 : BitVec 64) * 8 = eidxs by simp]
                   rw [wp_store]; dsimp only [Arg.val]; refine ⟨okE, ?_⟩
                   rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
@@ -794,7 +793,7 @@ theorem ca_ctx_field_nf_from_ext_wp (Γ : Env)
                         obtain ⟨mNc, mRestN, huNc, hdNc, hNcReg, hRestN⟩ := sep_iff.mp
                           (by framecalc using hCtx2 : (region nc (8 * P.length) ⋆ _) m2)
                         obtain ⟨ws0, hws0Len, hws0Arr⟩ :=
-                          region_to_array64 P.length nc (by omega) hNcReg
+                          region_to_array64C P.length nc (by omega) hNcReg
                         have hm2Arr : (CaCtxFullAt L ctx st ar2 cs ⋆ array64 nc ws0 ⋆
                             cell64 eidxs extIdx ⋆ cell64 fidxOut wOld ⋆ R) m2 := by
                           have h0 := sep_iff.mpr ⟨mNc, mRestN, huNc, hdNc, hws0Arr, hRestN⟩

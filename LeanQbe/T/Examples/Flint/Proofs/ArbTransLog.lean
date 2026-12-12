@@ -1057,10 +1057,10 @@ theorem arb_atanh_small_wp (Γ : Env)
     (by framecalc using hm2A : (ArbCtxPtrs ctx poolPtr st (scrPtr + 328#64) (scrCap - 328) ⋆ _) m2)
   obtain ⟨⟨_, _, ⟨rfl, rfl⟩, hrfx2, _⟩, _⟩ :=
     arbUnaryPre_extract (by framecalc using hm2U : (ArbUnaryPre st res x _ ⋆ _) m2)
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
   rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
   rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
   rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
   rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
   rw [wp_load]; dsimp only [Ty.hasFloat, ite_false, Arg.val]
@@ -1222,7 +1222,7 @@ theorem arb_atanh_small_wp (Γ : Env)
         show (2#64 : BitVec 64).toNat = 2 from rfl, show (32#64 : BitVec 64).toNat = 32 from rfl,
         Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
     rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-    rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+    rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
     rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]; rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
     rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
     refine wp_join_vars2 (fun okB _ mB =>
@@ -1290,14 +1290,14 @@ theorem arb_atanh_small_wp (Γ : Env)
     exact atanh_small_mul_fail_wp (w := w) hMagMul hSet rfl hcap58 hscrPos hscrFit h328Le
       hwf0 hExt0 (by framecalc using hm9r)
       (fun _ h => by
-        rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+        rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
         rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
         rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
         rw [show BitVec.signExtend 64 (4 : BitVec 32) * 16 = 64#64 by decide]; exact h)
       (fun _ h => h) (fun _ h => h)
       (fun _ h => by
         rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
-        rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+        rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
         rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]
         rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
         rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]; exact h) hQ

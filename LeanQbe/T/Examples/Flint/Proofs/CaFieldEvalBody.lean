@@ -62,9 +62,9 @@ theorem region_merge {a : BitVec 64} {n1 n2 : Nat} {m : Mem 64}
     region a (n1 + n2) m := by
   rw [← region_merge_eq rfl h2]; exact hm
 
-theorem region40_to_arbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
+theorem region40_to_arbSlotC {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
     ArbSlot p m := by
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 5 p (by omega) hm
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 5 p (by omega) hm
   rcases ws with _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | _⟩⟩⟩⟩⟩ <;> simp at hlen
   dsimp only [array64, array] at harr
   have hcells : ((cell64 p w1 ⋆ cell64 (p + 8#64) w2 ⋆ cell64 (p + 16#64) w3) ⋆
@@ -73,14 +73,14 @@ theorem region40_to_arbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 40 m) :
   obtain ⟨mA, mB, hEq, hdAB, hA, hB⟩ := sep_iff.mp hcells
   exact sep_iff.mpr ⟨mA, mB, hEq, hdAB, ⟨w1, w2, w3, hA⟩, ⟨w4, w5, hB⟩⟩
 
-theorem region80_to_acbSlot {p : BitVec 64} {m : Mem 64} (hm : region p 80 m) :
+theorem region80_to_acbSlotC {p : BitVec 64} {m : Mem 64} (hm : region p 80 m) :
     AcbSlot p m := by
   have hsp : (region p 40 ⋆ region (p + 40#64) 40) m :=
     (region_split (a := p) (n1 := 40) (n2 := 40) (by omega)) ▸ hm
   obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hsp
-  exact sep_iff.mpr ⟨m1, m2, rfl, hd, region40_to_arbSlot h1, region40_to_arbSlot h2⟩
+  exact sep_iff.mpr ⟨m1, m2, rfl, hd, region40_to_arbSlotC h1, region40_to_arbSlotC h2⟩
 
-theorem arbSlot_to_region40 {p : BitVec 64} {m : Mem 64} (hm : ArbSlot p m) :
+theorem arbSlot_to_region40C {p : BitVec 64} {m : Mem 64} (hm : ArbSlot p m) :
     region p 40 m := by
   obtain ⟨m1, m2, rfl, hd, ⟨w1, w2, w3, hA⟩, ⟨w4, w5, hB⟩⟩ := sep_iff.mp hm
   have hB' : (cell64 (p + 24#64) w4 ⋆ cell64 (p + 32#64) w5) m2 := by
@@ -90,11 +90,11 @@ theorem arbSlot_to_region40 {p : BitVec 64} {m : Mem 64} (hm : ArbSlot p m) :
     dsimp only [array64, array]; framecalc using h0
   exact array64_to_region (by simp) harr
 
-theorem acbSlot_to_region80 {p : BitVec 64} {m : Mem 64} (hm : AcbSlot p m) :
+theorem acbSlot_to_region80C {p : BitVec 64} {m : Mem 64} (hm : AcbSlot p m) :
     region p 80 m := by
   obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hm
   exact region_merge (a := p) (n1 := 40) (n2 := 40) (by omega)
-    (sep_iff.mpr ⟨m1, m2, rfl, hd, arbSlot_to_region40 h1, arbSlot_to_region40 h2⟩)
+    (sep_iff.mpr ⟨m1, m2, rfl, hd, arbSlot_to_region40C h1, arbSlot_to_region40C h2⟩)
 
 theorem arbAt_to_arbSlot {st : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
     (hm : ArbAt st p v m) : ArbSlot p m := by
@@ -111,16 +111,16 @@ theorem acbAt_to_acbSlot {st : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 
 
 theorem acbAt_to_region80 {st : PoolState} {p : BitVec 64} {v : AcbVal} {m : Mem 64}
     (hm : AcbAt st p v m) : region p 80 m :=
-  acbSlot_to_region80 (acbAt_to_acbSlot hm)
+  acbSlot_to_region80C (acbAt_to_acbSlot hm)
 
-theorem acbSlot_unpack {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+theorem acbSlot_unpackC {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (AcbSlot p ⋆ F) m) : (ArbSlot p ⋆ ArbSlot (p + 40#64) ⋆ F) m := by
   obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hm
   have h0 : ((ArbSlot p ⋆ ArbSlot (p + 40#64)) ⋆ F) (m1.union m2) :=
     sep_iff.mpr ⟨m1, m2, rfl, hd, h1, h2⟩
   framecalc using h0
 
-theorem acbAt_pack {st : PoolState} {p : BitVec 64} {vr vi : ArbVal} {F : Mem 64 → Prop}
+theorem acbAt_packC {st : PoolState} {p : BitVec 64} {vr vi : ArbVal} {F : Mem 64 → Prop}
     {m : Mem 64} (hm : (ArbAt st p vr ⋆ ArbAt st (p + 40#64) vi ⋆ F) m) :
     (AcbAt st p (vr, vi) ⋆ F) m := by
   have h0 : ((ArbAt st p vr ⋆ ArbAt st (p + 40#64) vi) ⋆ F) m := by framecalc using hm
@@ -452,9 +452,9 @@ private theorem caCtxFullAt_release_160 {L : CaCtxLayout} {ctxPtr argB tmp : Bit
     storeOk m i64 (L.arenaPtr + 8#64) ∧
     (CaCtxFullAt L ctxPtr st ar cs ⋆ R)
       (storeMem m i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top)) := by
-  have h1 := sep_mono (P := AcbSlot argB) (P' := region argB 80) (fun _ h => acbSlot_to_region80 h)
+  have h1 := sep_mono (P := AcbSlot argB) (P' := region argB 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using hm : (AcbSlot argB ⋆ _) m)
-  have h2 := sep_mono (P := AcbSlot tmp) (P' := region tmp 80) (fun _ h => acbSlot_to_region80 h)
+  have h2 := sep_mono (P := AcbSlot tmp) (P' := region tmp 80) (fun _ h => acbSlot_to_region80C h)
     (by framecalc using h1 : (AcbSlot tmp ⋆ _) m)
   have h3 : (region argB 160 ⋆ (CaCtxFullAt L ctxPtr st (ar.clearRetired.bump 160) cs ⋆
       MemDom ar.retired ⋆ R)) m := by
@@ -819,9 +819,9 @@ private theorem ca_field_eval_ext_split_argB {L : CaCtxLayout} {ctx argB res : B
     (fun _ h => (region_split (a := argB) (n1 := 80) (n2 := 80) (by omega)) ▸ h)
     (by framecalc using h0 : (region argB 160 ⋆ _) m1)
   have h1 := sep_mono (P := region argB 80) (P' := AcbSlot argB)
-    (fun _ h => region80_to_acbSlot h) (by framecalc using hs : (region argB 80 ⋆ _) m1)
+    (fun _ h => region80_to_acbSlotC h) (by framecalc using hs : (region argB 80 ⋆ _) m1)
   have h2 := sep_mono (P := region (argB + 80#64) 80) (P' := AcbSlot (argB + 80#64))
-    (fun _ h => region80_to_acbSlot h) (by framecalc using h1 : (region (argB + 80#64) 80 ⋆ _) m1)
+    (fun _ h => region80_to_acbSlotC h) (by framecalc using h1 : (region (argB + 80#64) 80 ⋆ _) m1)
   exact ⟨hAr160Wf, by framecalc using h2⟩
 
 private theorem ca_field_eval_ext_loads {L : CaCtxLayout} {ctx : BitVec 64}
@@ -883,7 +883,7 @@ private theorem ca_field_eval_ext_const_ok_pack {L : CaCtxLayout} {ctx argB res 
     (CaCtxFullAt L ctx st1 (ar.clearRetired.bump 160) csl ⋆
       AcbAt st1 (argB + 80#64) (vr, .ball (RatBall.point 0)) ⋆
       AcbSlot argB ⋆ MemDom ar.retired ⋆ AcbSlot res ⋆ R) m3 := by
-  have hAcbP := acbAt_pack (st := st1) (p := argB + 80#64) (vr := vr)
+  have hAcbP := acbAt_packC (st := st1) (p := argB + 80#64) (vr := vr)
     (vi := .ball (RatBall.point 0)) (m := m3) (by framecalc using hm3)
   have hF2 := sep_mono (P := FA2 stl) (P' := FA2 st1)
     (fun _ h => hMonoA2 stl st1 _ hExt h) (by framecalc using hAcbP : (FA2 stl ⋆ _) m3)
@@ -1214,7 +1214,7 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                 obtain ⟨FA2, hSpA2, hMonoA2, hReA2⟩ := caCtxFullAt_split_arb
                   (by framecalc using hml :
                     (CaCtxFullAt L ctx stl (ar.clearRetired.bump 160) csl ⋆ _) ml)
-                have hTmpU := acbSlot_unpack
+                have hTmpU := acbSlot_unpackC
                   (by framecalc using hSpA2 : (AcbSlot (argB + 80#64) ⋆ _) ml)
                 refine ⟨L.arbPtr, hldArb, ?_⟩
                 refine wp_call_spec hArbPi ?_; dsimp only [vals, Arg.val, CaDeps.arbConstPiSpec,
@@ -1254,7 +1254,7 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                 obtain ⟨FA2, hSpA2, hMonoA2, hReA2⟩ := caCtxFullAt_split_arb
                   (by framecalc using hml :
                     (CaCtxFullAt L ctx stl (ar.clearRetired.bump 160) csl ⋆ _) ml)
-                have hTmpU := acbSlot_unpack
+                have hTmpU := acbSlot_unpackC
                   (by framecalc using hSpA2 : (AcbSlot (argB + 80#64) ⋆ _) ml)
                 refine ⟨L.arbPtr, hldArb, ?_⟩
                 refine wp_call_spec hArbLog2 ?_; dsimp only [vals, Arg.val, CaDeps.arbConstLog2Spec,

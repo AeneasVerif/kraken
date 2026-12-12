@@ -1074,7 +1074,7 @@ theorem bi_mul_oom_wp (Γ : Env)
     (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hMul : Γ.Has "bi_bn_mul" bnMulSpec)
+    (hMul : Γ.Has "bn_mul" bnMulSpec)
     (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
     ∀ xs m Q X, biMulOomSpec xs m Q X → Func.wp Γ bi_mul.body xs m Q X := by
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, za, zb, R, hwf, hda, hdb, hm, hQ⟩
@@ -1565,7 +1565,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
     (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hAdd1 : Γ.Has "bn_add_one" bnAddOneSpec)
     (hSub : Γ.Has "bn_sub" bnSubSpec)
@@ -1841,7 +1841,7 @@ theorem bi_divmod_oom_wp (Γ : Env)
       (by omega) (by omega) (by omega) (by omega) hs5 hs6 hs7 hbVal hqBufVal hrBufVal hm4Clean hQ
 
 private theorem bi_gcd_oom_loop_wp {Γ : Env}
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec)
@@ -1877,7 +1877,7 @@ private theorem bi_gcd_oom_loop_wp {Γ : Env}
           Expr.let_ (Op.mk (OpCode.cmp CmpOp.ugt i64 Ty.bool rfl)
             (Arg.var p.snd.fst, Arg.imm 0, ())) fun p1 =>
           Expr.jnz (Arg.var p1.fst)
-            (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bi_bn_divmod"
+            (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := []) "bn_divmod"
               (Arg.var st.scratchPtr, Arg.var p.fst, Arg.var pV, Arg.var p.snd.fst,
                 Arg.var pQ, Arg.var pR, ()) fun _ =>
             Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim"
@@ -2064,7 +2064,7 @@ theorem bi_gcd_oom_wp (Γ : Env)
     (hMag1Oom : Γ.Has "bi_from_mag1" biFromMag1OomSpec)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
     (hUnpack : Γ.Has "bi_unpack_mag" biUnpackMagSpec)
-    (hDiv : Γ.Has "bi_bn_divmod" bnDivModSpec)
+    (hDiv : Γ.Has "bn_divmod" bnDivModSpec)
     (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
     (hPackOom : Γ.Has "bi_pack_limbs" biPackLimbsOomSpec) :
@@ -2443,8 +2443,8 @@ theorem bigNumOomSegCert : SegCert [] bigNumMod.fns bigNumOomSpecs := by
   have hAdd := has_bn_add_of_bi hBi
   have hAdd1 := has_bn_add_one_of_bi hBi
   have hSub := has_bn_sub_of_bi hBi
-  have hMul := has_bi_bn_mul_of_bi hBi
-  have hDiv := has_bi_bn_divmod_of_bi hBi
+  have hMul := has_bn_mul_of_bi hBi
+  have hDiv := has_bn_divmod_of_bi hBi
   have hIsNeg := has_bi_is_neg hBi
   have hLen := has_bi_limb_len hBi
   have hUnpack := has_bi_unpack_mag hBi
@@ -2456,32 +2456,31 @@ theorem bigNumOomSegCert : SegCert [] bigNumMod.fns bigNumOomSpecs := by
   have hCoreOom := has_bi_add_core_oom hOwn
   have hGcdOom := has_bi_gcd_oom hOwn
   have hDivOom := has_bi_divmod_oom hOwn
-  simp only [TableImpl, bigNumMod, biLimbPrims, biLimbOps_fns, biCore_fns, brCore_fns,
+  simp only [TableImpl, bigNumMod, biLimbPrims, biCore_fns, brCore_fns,
     bigNumOomSpecs, bigNumSpecs, limbPrimSpecs, biCoreOomSpecs, biCoreSpecs, brCoreOomSpecs,
     brCoreSpecs, List.cons_append, List.nil_append] at hOrigImpl ⊢
   rcases hOrigImpl with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
     h15, h16, h17, h18, h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30,
-    h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, _⟩
+    h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, _⟩
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14,
-    h15, h16, h17, h18,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h19.2 (bi_from_mag1_oom_wp Γ)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h20.2 (bi_pack_limbs_oom_wp Γ hTrim hMag1 hMag1Oom hCopy)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h21.2 (bi_from_i64_oom_wp Γ hMag1 hMag1Oom)⟩,
-    h22, h23,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h24.2 (bi_neg_oom_wp Γ hMag1 hMag1Oom hCopy)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h25.2
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h15.2 (bi_from_mag1_oom_wp Γ)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h16.2 (bi_pack_limbs_oom_wp Γ hTrim hMag1 hMag1Oom hCopy)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h17.2 (bi_from_i64_oom_wp Γ hMag1 hMag1Oom)⟩,
+    h18, h19,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h20.2 (bi_neg_oom_wp Γ hMag1 hMag1Oom hCopy)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h21.2
       (bi_add_core_oom_wp Γ hNegOom hLen hUnpack hAdd hCmp hSub hPackOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h26.2 (bi_add_oom_wp Γ hFromOom hCoreOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h27.2 (bi_sub_oom_wp Γ hFromOom hCoreOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h28.2
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h22.2 (bi_add_oom_wp Γ hFromOom hCoreOom)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h23.2 (bi_sub_oom_wp Γ hFromOom hCoreOom)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h24.2
       (bi_mul_oom_wp Γ hMag1Oom hLen hUnpack hMul hPackOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h29.2
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h25.2
       (bi_divmod_oom_wp Γ hMag1Oom hLen hUnpack hDiv hTrim hAdd1 hSub hPackOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h30.2
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h26.2
       (bi_gcd_oom_wp Γ hIsNeg hNegOom hMag1Oom hLen hUnpack hDiv hTrim hCopy hPackOom)⟩,
-    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h31.2
+    ⟨⟨rfl, rfl, rfl⟩, Spec.impl_or h27.2
       (br_normalize_oom_wp Γ hIsNeg hNegOom hGcdOom hDivOom)⟩,
-    h32, h33, h34, h35, h36, h37, h38, h39, h40, h41, h42, h43, h44, trivial⟩
+    h28, h29, h30, h31, h32, h33, h34, h35, h36, h37, h38, h39, h40, trivial⟩
 
 theorem bigNumOomMod_ok : ModuleOk (Env.ofTable bigNumOomSpecs) bigNumMod :=
   ModuleOk.ofCanonicalSigs bigNumMod_checkAcyclic bigNumMod_allFns_wf bigNumOomSpecs_sigs

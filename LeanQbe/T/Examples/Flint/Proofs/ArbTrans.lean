@@ -57,29 +57,26 @@ private abbrev restEqE := @arbTrans_arbUnaryRest_eq_sep
 private abbrev binDisjE := @arbTrans_arbBinRest_disj_sep
 private abbrev binLeftE := @arbTrans_arbBinRest_self_left_sep
 
-private theorem if_false_eq_true_e {α : Sort _} (a b : α) :
-    (if false = true then a else b) = b := rfl
-
 local macro "step_ptr_off" : tactic => `(tactic| (
   try dsimp only [op1, op2]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
-  rw [wp_let_mul_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_e]
-  rw [wp_let_add_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_e]))
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
+  rw [wp_let_mul_eq]; dsimp only [Arg.val, lift2]
+  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]))
 local macro "step_neg_sext" : tactic => `(tactic| (
   try dsimp only [op1]
-  rw [wp_let_neg_eq]; dsimp only [Ty.hasFloat, Arg.val, lift1]; try rw [if_false_eq_true_e]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]))
+  rw [wp_let_neg_eq]; dsimp only [Arg.val, lift1]
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]))
 local macro "step_sext" : tactic => `(tactic| (
   try dsimp only [op1]
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]))
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]))
 local macro "step_add" : tactic => `(tactic| (
   try dsimp only [op2]
-  rw [wp_let_add_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_e]))
+  rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]))
 local macro "step_sub" : tactic => `(tactic| (
   try dsimp only [op2]
-  rw [wp_let_sub_eq]; dsimp only [Ty.hasFloat, Arg.val, lift2]; try rw [if_false_eq_true_e]))
+  rw [wp_let_sub_eq]; dsimp only [Arg.val, lift2]))
 local macro "step_load" : tactic => `(tactic| (
-  rw [wp_load]; dsimp only [Ty.hasFloat, ite_false, Arg.val]))
+  rw [wp_load]; dsimp only [Arg.val]))
 
 public section
 theorem arbTrans_monoArf {st st' : PoolState} {p : BitVec 64} {v : ArfVal}
@@ -2074,7 +2071,7 @@ theorem arb_exp_wp (Γ : Env)
   rw [wp_let_add_eq]; dsimp only [Arg.val, lift2]
   refine wp_arb_copy_mid_to_fresh hArfSet hMagZero hwf (by framecalc using hm4C) fun m5 hm5 => ?_
   -- Step 1: `k`-reduction
-  rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩; dsimp only [Arg.val, lift1, ite_false]
+  rw [wp_let_sext_eq]; dsimp only [Arg.val, lift1]
   refine wp_join_vars2 (ExpKRedPost ctx poolPtr scrPtr w res x st scrCap bx R) ?_ ?_; rotate_left
   · intro Jk hJk
     have hElseRun : wp Γ Q X (Expr.call (as := [i64, i64]) (bs := []) "arb_set"

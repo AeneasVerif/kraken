@@ -583,7 +583,7 @@ QBE module (`0` externs, `0` exits, strictly acyclic). -/
 def flintCaCertFns : List Fn :=
   biMod.fns ++ flintCaCert_fns
 
-def flintCaCertModule : Module := ⟨flintCaCertFns, [], []⟩
+def flintCaCertModule : Module := ⟨flintCaCertFns, [], [], []⟩
 
 end
 

@@ -59,7 +59,7 @@ public section
 set_option maxRecDepth 2048 in
 set_option maxHeartbeats 700000 in
 theorem qqbar_select_sqfree_factor_wp (Γ : Env)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hArenaAlloc : Γ.Has "fmpz_poly_arena_alloc" fmpzPolyArenaAllocSpec)
     (hDeriv : Γ.Has "fmpz_poly_derivative" fmpzPolyDerivativeCapSpec)
     (hGcd : Γ.Has "fmpz_poly_gcd" fmpzPolyGcdCapSpec)

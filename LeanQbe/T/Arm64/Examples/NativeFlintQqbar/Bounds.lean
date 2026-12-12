@@ -17,9 +17,9 @@ meta import LeanQbe.T.Examples.Flint.Src.Qqbar
 /-!
 # Sharded Live Hints & Stack Bounds for `flintQqbarMod` (AAPCS64 Arm64)
 
-Computes live register-allocation hints (`hints0..hints79`) and
-reverse-accumulated callee stack bounds (`ext0..ext79`) across all
-`80` slices of `flintQqbarMod` (`293` functions,
+Computes live register-allocation hints (`hints0..hints81`) and
+reverse-accumulated callee stack bounds (`ext0..ext81`) across all
+`82` slices of `flintQqbarMod` (`289` functions,
 `maxBound = 4096`) with zero `Targ`/`*Lemmas*` imports.
 -/
 
@@ -40,8 +40,8 @@ run_cmd do
   let flats : Array TFlatFn :=
     (LeanQbe.T.Examples.Flint.Src.Qqbar.flintQqbarMod.fns.map fun f =>
       ⟨f.name, f.as, f.rs, reifyFunc f.body⟩).toArray
-  if flats.size != 293 then
-    throwError "Bounds (Arm64): expected 293 fns, got {flats.size}"
+  if flats.size != 289 then
+    throwError "Bounds (Arm64): expected 289 fns, got {flats.size}"
   let hintsFn := spillHintsFn armIsa
   let tasks := flats.map fun tf => Task.spawn fun () =>
     let ef := earlyOptFlat tf
@@ -64,17 +64,17 @@ run_cmd do
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
-    #[(0, 16), (16, 24), (24, 28), (28, 29), (29, 35), (35, 51), (51, 60), (60, 71), (71, 78),
-      (78, 79), (79, 94), (94, 95), (95, 99), (99, 100), (100, 101), (101, 103), (103, 104),
-      (104, 105), (105, 106), (106, 122), (122, 130), (130, 133), (133, 138), (138, 140),
-      (140, 141), (141, 142), (142, 143), (143, 144), (144, 146), (146, 147), (147, 148),
-      (148, 149), (149, 165), (165, 171), (171, 172), (172, 174), (174, 175), (175, 176),
-      (176, 179), (179, 182), (182, 194), (194, 199), (199, 201), (201, 202), (202, 203),
-      (203, 207), (207, 208), (208, 209), (209, 210), (210, 211), (211, 212), (212, 213),
-      (213, 216), (216, 217), (217, 218), (218, 228), (228, 230), (230, 231), (231, 236),
-      (236, 237), (237, 238), (238, 239), (239, 255), (255, 258), (258, 259), (259, 263),
-      (263, 265), (265, 266), (266, 267), (267, 270), (270, 271), (271, 273), (273, 274),
-      (274, 277), (277, 278), (278, 279), (279, 280), (280, 281), (281, 289), (289, 293)]
+    #[(0, 8), (8, 9), (9, 10), (10, 20), (20, 24), (24, 25), (25, 31), (31, 47), (47, 56), (56, 67),
+      (67, 74), (74, 75), (75, 90), (90, 91), (91, 95), (95, 96), (96, 97), (97, 99), (99, 100),
+      (100, 101), (101, 102), (102, 118), (118, 126), (126, 129), (129, 134), (134, 136),
+      (136, 137), (137, 138), (138, 139), (139, 140), (140, 142), (142, 143), (143, 144),
+      (144, 145), (145, 161), (161, 167), (167, 168), (168, 170), (170, 171), (171, 172),
+      (172, 175), (175, 178), (178, 190), (190, 195), (195, 197), (197, 198), (198, 199),
+      (199, 203), (203, 204), (204, 205), (205, 206), (206, 207), (207, 208), (208, 209),
+      (209, 212), (212, 213), (213, 214), (214, 224), (224, 226), (226, 227), (227, 232),
+      (232, 233), (233, 234), (234, 235), (235, 251), (251, 254), (254, 255), (255, 259),
+      (259, 261), (261, 262), (262, 263), (263, 266), (266, 267), (267, 269), (269, 270),
+      (270, 273), (273, 274), (274, 275), (275, 276), (276, 277), (277, 285), (285, 289)]
   let listHintsTy := Lean.toTypeExpr (List armIsa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

@@ -856,7 +856,7 @@ theorem arf_add_err_oom_wp (Γ : Env)
   subst hp2Eq; subst hp3Eq; subst hp4Eq; subst hp5Eq; subst hp6Eq
   have hmSlots := oom_add_carve6 (by framecalc using hm6 : (region scrPtr 112 ⋆ _) m6)
   clear hm hmU hmSlot0 hm6
-  rw [wp_let_add_eq]; simp only [Ty.hasFloat, Bool.false_eq_true, ↓reduceIte]
+  rw [wp_let_add_eq]
   dsimp only [lift2, Arg.val]
   fjoin_vars (inv := fun _ mP => m6 = mP); rotate_left
   · fbranch _h1 _h2
@@ -1022,7 +1022,7 @@ theorem arf_add_err_oom_wp (Γ : Env)
               rw [Rat.add_comm]
               exact arfRatErrCovers_combine4_gap hcovY hcovX hcovZ hleYm hleE1' hleE2 hleE3)
       · -- Small gap
-        rw [wp_let_sext_eq]; refine ⟨by decide, ?_⟩
+        rw [wp_let_sext_eq]
         fjoin_vars (inv := fun sm se m9 => ∃ (st3 : PoolState) (zsm : Int),
           st3.Wf ∧ st2.Extends st3 ∧
           (sm = 0#64 ∨ (BigInt.Denotes st3 sm zsm ∧

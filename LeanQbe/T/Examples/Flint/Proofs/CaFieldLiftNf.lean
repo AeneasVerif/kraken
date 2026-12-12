@@ -120,7 +120,7 @@ private theorem ca_lift_region24_to_cells3 {p : BitVec 64} {FR : Mem 64 → Prop
       (cell64 p w0 ⋆ cell64 (p + 8#64) w8 ⋆ cell64 (p + 16#64) w16 ⋆ FR) m := by
   have h1 := sep_mono (P := region p 24) (P' := fun m0 => ∃ xs : List (BitVec 64),
       xs.length = 3 ∧ array64 p xs m0)
-    (fun _ h => region_to_array64 3 p (by decide) h) hm
+    (fun _ h => region_to_array64C 3 p (by decide) h) hm
   obtain ⟨ma, mb, rfl, hd, ⟨xs, hxs, hArr⟩, hb⟩ := sep_iff.mp h1
   rcases xs with _ | ⟨w0, _ | ⟨w8, _ | ⟨w16, _ | _⟩⟩⟩ <;> simp at hxs
   simp only [array64] at hArr

@@ -66,8 +66,8 @@ meta import LeanQbe.T.Native.Std3Guard
 # Closed Host-Free SysV x86-64 `byteSem` Realization (`NativeFlintQqbar`)
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
-* `flintQqbarX64Cert`: sharded SysV x86-64 `LinkedCert` over all `293` functions
-  of `flintQqbarUnit.mod` (`80` parallel `Seg*` shards).
+* `flintQqbarX64Cert`: sharded SysV x86-64 `LinkedCert` over all `289` functions
+  of `flintQqbarUnit.mod` (`82` parallel `Seg*` shards).
 * `flintQqbarImg`: kernel-validated relocation-free code image assembled from `16`
   multi-file `ImageCheck` shards exporting `18` symbol(s).
 * `@[native_realization] flintQqbarReal : Realization byteSem flintQqbarUnit`

@@ -654,7 +654,7 @@ theorem ca_init_wp (Γ : Env) :
   unfold CaHdrSlot at hm
   have h18 : (region x (8 * 18) ⋆ R) m := hm
   obtain ⟨m1, m2, rfl, hd, hreg, hR⟩ := sep_iff.mp h18
-  obtain ⟨ws, hlen, harr⟩ := region_to_array64 18 x (by decide) hreg
+  obtain ⟨ws, hlen, harr⟩ := region_to_array64C 18 x (by decide) hreg
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | ⟨w6, _ | ⟨w7,
     _ | ⟨w8, _ | ⟨w9, _ | ⟨w10, _ | ⟨w11, _ | ⟨w12, _ | ⟨w13, _ | ⟨w14, _ | ⟨w15, _ | ⟨w16,
     _ | ⟨w17, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
@@ -695,7 +695,7 @@ theorem ca_ctx_init_wp (Γ : Env) :
        region L.extsPtr (224 * L.extCap) ⋆ region L.fieldsPtr (96 * L.fieldCap) ⋆
        region L.argsPtr (144 * L.argCap) ⋆ R)) m := by framecalc using hm
   obtain ⟨mC, mRest0, rfl, hd0, hregC, hRest0⟩ := sep_iff.mp h15
-  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64 15 ctx (by decide) hregC
+  obtain ⟨wsC, hlenC, harrC⟩ := region_to_array64C 15 ctx (by decide) hregC
   rcases wsC with _ | ⟨c0, _ | ⟨c1, _ | ⟨c2, _ | ⟨c3, _ | ⟨c4, _ | ⟨c5, _ | ⟨c6, _ | ⟨c7,
     _ | ⟨c8, _ | ⟨c9, _ | ⟨c10, _ | ⟨c11, _ | ⟨c12, _ | ⟨c13, _ | ⟨c14, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals first | simp at hlenC | skip
@@ -721,7 +721,7 @@ theorem ca_ctx_init_wp (Γ : Env) :
     rw [hfSplit, region_split (by omega)] at hr
     framecalc using hr
   obtain ⟨mF0, mRest2, rfl, hd1, hregF0, hRest2⟩ := sep_iff.mp hRest1
-  obtain ⟨wsF, hlenF, harrF⟩ := region_to_array64 12 L.fieldsPtr (by decide) hregF0
+  obtain ⟨wsF, hlenF, harrF⟩ := region_to_array64C 12 L.fieldsPtr (by decide) hregF0
   rcases wsF with _ | ⟨f0, _ | ⟨f1, _ | ⟨f2, _ | ⟨f3, _ | ⟨f4, _ | ⟨f5, _ | ⟨f6, _ | ⟨f7,
     _ | ⟨f8, _ | ⟨f9, _ | ⟨f10, _ | ⟨f11, _ | _⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩⟩
   all_goals first | simp at hlenF | skip

@@ -654,7 +654,7 @@ theorem pt_newt_zero_re_unpack {ctx pool resPtr pPtr zPtr scrPtr : BitVec 64} {s
   have hw0u := q_acbAt_unpack (by framecalc using hm6 : (AcbAt st4 scrPtr vw4 ⋆ _) m6)
   obtain ⟨mR, rR, _, hw0ru⟩ := q_arbAt_unpack
     (by framecalc using hw0u : (ArbAt st4 scrPtr vw4.1 ⋆ _) m6)
-  have hms := magAt_to_slot_sep (by framecalc using hw0ru : (MagAt (scrPtr + 24#64) rR ⋆ _) m6)
+  have hms := magAt_to_slot_sepQ (by framecalc using hw0ru : (MagAt (scrPtr + 24#64) rR ⋆ _) m6)
   exact ⟨mR, rR, trivial, by framecalc using hms⟩
 
 theorem pt_newt_zero_im_pack {ctx pool resPtr pPtr zPtr scrPtr : BitVec 64} {scrCap : Nat}
@@ -1112,11 +1112,11 @@ theorem refine_stop_repack {ctx pool zPtr pPtr scrPtr : BitVec 64} {scrCap : Nat
     q_acbAt_pack (by framecalc using hm8im :
       (ArbAt st1 scrPtr vw.1 ⋆ ArbAt st1 (scrPtr + 40#64) vw.2 ⋆ _) m8)
   have hm8mw0 :=
-    magAt_to_slot_sep (by framecalc using hm8w0 : (MagAt (scrPtr + 480#64) vm0' ⋆ _) m8)
+    magAt_to_slot_sepQ (by framecalc using hm8w0 : (MagAt (scrPtr + 480#64) vm0' ⋆ _) m8)
   have hm8mw1 :=
-    magAt_to_slot_sep (by framecalc using hm8mw0 : (MagAt (scrPtr + 496#64) vm1 ⋆ _) m8)
+    magAt_to_slot_sepQ (by framecalc using hm8mw0 : (MagAt (scrPtr + 496#64) vm1 ⋆ _) m8)
   have hm8mw2 :=
-    magAt_to_slot_sep (by framecalc using hm8mw1 : (MagAt (scrPtr + 512#64) vm2 ⋆ _) m8)
+    magAt_to_slot_sepQ (by framecalc using hm8mw1 : (MagAt (scrPtr + 512#64) vm2 ⋆ _) m8)
   have hm8c0 := refine_collapse_mw (p := scrPtr) (m := m8) (by framecalc using hm8mw2)
   have hm8c := acbCtxPtrs_to_arbCtx (m := m8) hs2.1 hs2.2.1 hs2.2.2
     (by unfold AcbCtxPtrs; framecalc using hm8c0 :
@@ -1166,7 +1166,7 @@ theorem refine_mag_max_alias_wp {rs : List Ty} {Γ : Env}
     magAt_load_pair (by framecalc using hm : (MagAt s2 v2 ⋆ _) m)
   refine wp_call_spec hMagMax ?_; dsimp only [vals, Arg.val]
   refine ⟨m1m, m1e, m2m, m2e, _, hl10, hl11, hl20, hl21, hw1, hw2,
-    magAt_to_slot_sep (by framecalc using hm : (MagAt s1 v1 ⋆ _) m),
+    magAt_to_slot_sepQ (by framecalc using hm : (MagAt s1 v1 ⋆ _) m),
     fun vOut m' _ _ _ hm' => hCont vOut m' (by framecalc using hm')⟩
 
 theorem refine_in_div_wp {rs : List Ty} {Γ : Env}

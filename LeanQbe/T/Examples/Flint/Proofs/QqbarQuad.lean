@@ -75,7 +75,7 @@ theorem q_quad_zPolyIsNormal_of_last :
 set_option maxRecDepth 2048 in
 set_option maxHeartbeats 900000 in
 theorem qqbar_try_even_quad_factor_wp (Γ : Env)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec)
     (hScrAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hAcbMul : Γ.Has "acb_mul" acbMulFullSpec)
@@ -671,7 +671,7 @@ set_option maxHeartbeats 900000 in
 theorem qqbar_try_complex_quad_factor_wp (Γ : Env)
     (hArbCon0 : Γ.Has "arb_contains_zero" arbContainsZeroFullSpec)
     (hBitlen : Γ.Has "arf_bi_bitlen" arfBiBitlenSpec)
-    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpec)
+    (hAllocZp : Γ.Has "qqbar_alloc_zp" qqbarAllocZpWideSpecF)
     (hScrAlloc : Γ.Has "arb_ctx_alloc" arbCtxAllocSpec)
     (hArbSetZ : Γ.Has "arb_set_fmpz" arbSetFmpzFullSpec)
     (hArbSqr : Γ.Has "arb_sqr" arbSqrFullSpec)

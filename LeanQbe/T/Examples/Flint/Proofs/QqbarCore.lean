@@ -130,11 +130,11 @@ theorem dyadicVal_1_neg1 : dyadicVal 1 (BitVec.ofInt 64 (-1)).toInt = 1 / 2 := b
   have he : (BitVec.ofInt 64 (-1)).toInt = -1 := by decide
   rw [he]; unfold dyadicVal; simp
 
-theorem magAt_to_slot_sep {p : BitVec 64} {v : Option Rat} {R : Mem 64 → Prop} {m : Mem 64}
+theorem magAt_to_slot_sepQ {p : BitVec 64} {v : Option Rat} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (MagAt p v ⋆ R) m) : (MagSlot p ⋆ R) m :=
   sep_mono (P' := MagSlot p) (fun _ h => magAt_to_slot h) hm
 
-theorem arfAt_to_slot_sep {st : PoolState} {p : BitVec 64} {v : ArfVal}
+theorem arfAt_to_slot_sepQ {st : PoolState} {p : BitVec 64} {v : ArfVal}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (ArfAt st p v ⋆ R) m) : (ArfSlot p ⋆ R) m :=
   sep_mono (P' := ArfSlot p) (fun _ h => arfAt_to_slot h) hm
 
@@ -1336,7 +1336,7 @@ theorem qqbar_arb_contains_wp (Γ : Env)
                           (by framecalc using hm4 : (MagAt mw er ⋆ _) m4)
                         refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
                         refine ⟨m1m, m1e, em, ee, _, hl10, hl11, hle0, hle1', hw1, hwe,
-                          magAt_to_slot_sep (by framecalc using hm4 :
+                          magAt_to_slot_sepQ (by framecalc using hm4 :
                             (MagAt (mw + 16#64) vm1 ⋆ _) m4),
                           fun vm2 m5 hle2 hm5 => ?_⟩
                         dsimp only; wp_unfold
@@ -1376,7 +1376,7 @@ theorem qqbar_arb_contains_wp (Γ : Env)
                         obtain ⟨im, ie, hwi, hvi, hli0, hli1⟩ := magReads_load_pair hReadIn5
                         refine wp_call_spec hMagAdd ?_; dsimp only [vals, Arg.val]
                         refine ⟨m2m, m2e, im, ie, _, hl20, hl21, hli0, hli1, hw2, hwi,
-                          magAt_to_slot_sep (by framecalc using hm5 :
+                          magAt_to_slot_sepQ (by framecalc using hm5 :
                             (MagAt (mw + 16#64) vm2 ⋆ _) m5),
                           fun vm3 m6 hle3 hm6 => ?_⟩
                         dsimp only
@@ -1407,13 +1407,13 @@ theorem qqbar_arb_contains_wp (Γ : Env)
                               region (scrPtr + 56#64) (scrCap - 56)) (m := m6)
                             (by rw [hmwEq] at hm6rest
                                 have h0 :=
-                                  arfAt_to_slot_sep (by framecalc using hm6rest :
+                                  arfAt_to_slot_sepQ (by framecalc using hm6rest :
                                     (ArfAt st1 scrPtr vr ⋆ _) m6)
                                 have h1 :=
-                                  magAt_to_slot_sep (by framecalc using h0 :
+                                  magAt_to_slot_sepQ (by framecalc using h0 :
                                     (MagAt (scrPtr + 24#64) er ⋆ _) m6)
                                 have h2 :=
-                                  magAt_to_slot_sep (by framecalc using h1 :
+                                  magAt_to_slot_sepQ (by framecalc using h1 :
                                     (MagAt (scrPtr + 24#64 + 16#64) vm3 ⋆ _) m6)
                                 rw [show scrPtr + 24#64 + 16#64 = scrPtr + 40#64 by
                                   rw [BitVec.add_assoc]; rfl] at h2

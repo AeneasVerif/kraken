@@ -743,7 +743,7 @@ theorem qqbar_fmpq_poly_to_sqfree_z_wp (Γ : Env)
     ⟨poolPtr, arenaPtr, st, ar, P, allocOut, dOut, R, hwf, har, hPlenLt, hm, hQ⟩
   dsimp only [Func.wp, qqbar_fmpq_poly_to_sqfree_z, qqbar_fmpq_poly_to_sqfree_z_body]
   obtain ⟨cs, den, cPtrP, hdP, hsP, tailP, hdenPos, hcsNorm, hcsNil, hcsGcd, hPeq,
-    hhsLen, hPcapLt, hdenP, hddP, hmP⟩ := fmpqPolyAt_unpack
+    hhsLen, hPcapLt, hdenP, hddP, hmP⟩ := fmpqPolyAt_unpackR
     (by framecalc using hm : (FmpqPolyAt st pPtr P ⋆ _) m)
   have hcsLenEq : cs.length = P.length := by rw [hPeq, qPolyOfZPoly_length hcsNorm hdenPos]
   have hldLen : loadVal m i64 (pPtr + 16#64) = some (BitVec.ofNat 64 cs.length) :=

@@ -971,7 +971,7 @@ u64 fmpq_poly_invmod(FlintPolyCtx *ctx, fmpq_poly_t *res,
 "
 
 /-- Self-contained `fmpq_poly` + `Std.BigNum` QBE module (`0` externs, `0` exits, acyclic). -/
-def flintFmpqPolyMod : Module := ⟨bigNumMod.fns ++ flintFmpqPoly_fns, [], []⟩
+def flintFmpqPolyMod : Module := ⟨bigNumMod.fns ++ flintFmpqPoly_fns, [], [], []⟩
 
 end
 

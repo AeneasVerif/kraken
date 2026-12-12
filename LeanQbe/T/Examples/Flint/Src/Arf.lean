@@ -1225,7 +1225,7 @@ u64 arf_sqrt_err(ArbCtx *ctx, arf_t *res, mag_t *err,
 "
 
 /-- Self-contained `mag` + `arf` + `Std.BigNum` QBE module (`0` externs, `0` exits, acyclic). -/
-def flintArfMod : Module := ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns, [], []⟩
+def flintArfMod : Module := ⟨bigNumMod.fns ++ flintMag_fns ++ flintArf_fns, [], [], []⟩
 
 end
 
