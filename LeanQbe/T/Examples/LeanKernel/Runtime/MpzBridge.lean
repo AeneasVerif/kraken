@@ -662,6 +662,10 @@ u64 lk_nat_bitwise_slow(LkRuntime *rt, u64 op, u64 a, u64 b) {
   u64 sb = b & LK_SCALAR_MASK;
   u64 ua = a >> 1ULL;
   u64 ub = b >> 1ULL;
+  if ((sa & sb) != 0ULL) {
+    u64 r = (op == 0ULL) ? (ua & ub) : ((op == 1ULL) ? (ua | ub) : (ua ^ ub));
+    return (r << 1ULL) | 1ULL;
+  }
   u64 na = (sa != 0ULL) ? ((ua == 0ULL) ? 0ULL : 1ULL) : (u64)(u32)((LkMpz *)a)->mp_size;
   u64 nb = (sb != 0ULL) ? ((ub == 0ULL) ? 0ULL : 1ULL) : (u64)(u32)((LkMpz *)b)->mp_size;
   u64 n = (op == 0ULL) ? ((na < nb) ? na : nb) : ((na > nb) ? na : nb);

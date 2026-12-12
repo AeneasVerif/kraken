@@ -82,6 +82,7 @@ extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
 extern void c0_mheap_free(C0MultiHeap *mh, u64 p);
 extern u64 c0_mheap_realloc(C0MultiHeap *mh, u64 p, u64 new_sz);
 extern u32 lk_obj_tag(u64 o);
+extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
 extern u64 lk_ctor_get(u64 o, u32 i);
@@ -469,9 +470,71 @@ u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
   }
   return (r == LK_ORD_LT) ? 1u : 0u;
 }
+
+/* Upstream `Name.append`: appends suffix `b` onto prefix `a` (returns owned `Name`, `0` on OOM). */
+u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
+  if (b == LK_NAME_ANON) {
+    lk_inc(a);
+    return a;
+  }
+  if (a == LK_NAME_ANON) {
+    lk_inc(b);
+    return b;
+  }
+  u64 cap = 16ULL;
+  u64 raw = c0_mheap_malloc(&rt->mh, cap << 3ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  u64 *stk = (u64 *)raw;
+  u64 top = 0ULL;
+  u64 cur = b;
+  u32 oom = 0u;
+  while (cur != LK_NAME_ANON) {
+    if (top == cap) {
+      u64 ncap = cap << 1ULL;
+      if (ncap <= cap || ncap > 0x01000000ULL) {
+        oom = 1u;
+        break;
+      }
+      u64 np = c0_mheap_realloc(&rt->mh, (u64)stk, ncap << 3ULL);
+      if (np == 0ULL) {
+        oom = 1u;
+        break;
+      }
+      stk = (u64 *)np;
+      cap = ncap;
+    }
+    stk[top] = cur;
+    top = top + 1ULL;
+    cur = lk_ctor_get(cur, 0u);
+  }
+  if (oom != 0u) {
+    c0_mheap_free(&rt->mh, (u64)stk);
+    return 0ULL;
+  }
+  lk_inc(a);
+  u64 acc = a;
+  while (top > 0ULL) {
+    top = top - 1ULL;
+    u64 node = stk[top];
+    u64 part = lk_ctor_get(node, 1u);
+    lk_inc(part);
+    u64 next = (lk_obj_tag(node) == LK_NAME_TAG_STR)
+      ? lk_name_mk_str(rt, acc, part)
+      : lk_name_mk_num(rt, acc, part);
+    if (next == 0ULL) {
+      c0_mheap_free(&rt->mh, (u64)stk);
+      return 0ULL;
+    }
+    acc = next;
+  }
+  c0_mheap_free(&rt->mh, (u64)stk);
+  return acc;
+}
 "
 
-/-- All `Name` & upstream hashing C0 functions (`18` functions). -/
+/-- All `Name` & upstream hashing C0 functions (`19` functions). -/
 @[expose] def lkName_fns : List Fn :=
   lkNameCore_fns
 
@@ -481,7 +544,7 @@ u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
 
 end
 
-#guard lkName_fns.length == 18
+#guard lkName_fns.length == 19
 #guard (lkNameMod.fns.map Fn.name).eraseDups.length == lkNameMod.fns.length
 #guard lkNameMod.checkAcyclic == true
 #guard lkName_fns.all (fun f => f.as.length <= 4)
@@ -494,7 +557,7 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   intro f hf
   simp only [lkName_fns, lkNameCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_mix_hash_wf
   · exact lk_mix_hash32_wf
   · exact lk_hash_str_bytes_wf
@@ -513,6 +576,7 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   · exact lk_name_quick_lt_wf
   · exact lk_name_cmp_wf
   · exact lk_name_lt_wf
+  · exact lk_name_append_wf
 
 end
 

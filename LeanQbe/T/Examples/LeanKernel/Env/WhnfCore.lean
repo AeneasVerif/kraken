@@ -147,7 +147,9 @@ typedef struct {
   u32          last_err;
   u32          use_cache;
   u32          proof_irrel_ok;
-  u32          cache_stamp;
+  u32          cached_pi;
+  LkEnv       *cached_env;
+  u64          cached_ver;
 } LkWhnfCtx;
 
 _Static_assert(sizeof(LkWhnfCacheEntry) == 24, \"LkWhnfCacheEntry size\");
@@ -160,7 +162,7 @@ _Static_assert(offsetof(LkWhnfCache, entries) == 0, \"LkWhnfCache.entries\");
 _Static_assert(offsetof(LkWhnfCache, cap) == 8, \"LkWhnfCache.cap\");
 _Static_assert(offsetof(LkWhnfCache, len) == 16, \"LkWhnfCache.len\");
 
-_Static_assert(sizeof(LkWhnfCtx) == 80, \"LkWhnfCtx size\");
+_Static_assert(sizeof(LkWhnfCtx) == 96, \"LkWhnfCtx size\");
 _Static_assert(offsetof(LkWhnfCtx, env) == 0, \"LkWhnfCtx.env\");
 _Static_assert(offsetof(LkWhnfCtx, whnf_cache) == 8, \"LkWhnfCtx.whnf_cache\");
 _Static_assert(offsetof(LkWhnfCtx, defeq_cache) == 32, \"LkWhnfCtx.defeq_cache\");
@@ -168,7 +170,9 @@ _Static_assert(offsetof(LkWhnfCtx, fuel) == 56, \"LkWhnfCtx.fuel\");
 _Static_assert(offsetof(LkWhnfCtx, last_err) == 64, \"LkWhnfCtx.last_err\");
 _Static_assert(offsetof(LkWhnfCtx, use_cache) == 68, \"LkWhnfCtx.use_cache\");
 _Static_assert(offsetof(LkWhnfCtx, proof_irrel_ok) == 72, \"LkWhnfCtx.proof_irrel_ok\");
-_Static_assert(offsetof(LkWhnfCtx, cache_stamp) == 76, \"LkWhnfCtx.cache_stamp\");
+_Static_assert(offsetof(LkWhnfCtx, cached_pi) == 76, \"LkWhnfCtx.cached_pi\");
+_Static_assert(offsetof(LkWhnfCtx, cached_env) == 80, \"LkWhnfCtx.cached_env\");
+_Static_assert(offsetof(LkWhnfCtx, cached_ver) == 88, \"LkWhnfCtx.cached_ver\");
 
 #endif
 "
@@ -199,6 +203,9 @@ u32 lk_expr_is_ground(u64 e) {
 }
 
 u32 lk_is_prop_sort(u64 e) {
+  if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
+    return 0u;
+  }
   if (lk_obj_tag(e) != LK_EXPR_SORT) {
     return 0u;
   }
@@ -367,7 +374,9 @@ void lk_whnf_ctx_init(LkWhnfCtx *ctx, LkEnv *env, u64 fuel) {
   ctx->last_err = LK_WHNF_ERR_OK;
   ctx->use_cache = 1u;
   ctx->proof_irrel_ok = 1u;
-  ctx->cache_stamp = 0u;
+  ctx->cached_pi = 0xFFFFFFFFu;
+  ctx->cached_env = (LkEnv *)0ULL;
+  ctx->cached_ver = 0ULL;
 }
 
 void lk_whnf_ctx_destroy(LkRuntime *rt, LkWhnfCtx *ctx) {
@@ -401,17 +410,9 @@ u32 lk_whnf_ctx_last_err(LkWhnfCtx *ctx) {
 
 void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force) {
   u32 pi = (ctx->proof_irrel_ok != 0u) ? 1u : 0u;
-  u32 stamp = 0xFFFFFFFFu;
   LkEnv *env = ctx->env;
-  if ((u64)env == 0ULL) {
-    stamp = pi;
-  } else {
-    u64 ver = env->version;
-    if (ver < 0x7FFFFFFFULL) {
-      stamp = (((u32)ver) << 1u) | pi;
-    }
-  }
-  if (force == 0u && stamp != 0xFFFFFFFFu && stamp == ctx->cache_stamp) {
+  u64 ver = ((u64)env == 0ULL) ? 0ULL : env->version;
+  if (force == 0u && ctx->cached_pi == pi && ctx->cached_env == env && ctx->cached_ver == ver) {
     return;
   }
   if (ctx->whnf_cache.len != 0ULL || (u64)ctx->whnf_cache.entries != 0ULL) {
@@ -432,7 +433,9 @@ void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force) {
     lk_pset_destroy(&rt->mh, &ctx->defeq_cache);
     lk_pset_init(&ctx->defeq_cache);
   }
-  ctx->cache_stamp = stamp;
+  ctx->cached_pi = pi;
+  ctx->cached_env = env;
+  ctx->cached_ver = ver;
 }
 "
 
@@ -954,7 +957,10 @@ extern u64 lk_expr_update_proj(LkRuntime *rt, u64 orig, u64 ne);
 extern u64 lk_expr_instantiate(LkRuntime *rt, u64 e, u64 n, u64 *subst);
 extern u64 lk_expr_instantiate1(LkRuntime *rt, u64 e, u64 v);
 extern u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs);
+extern u64 lk_ctor_val_induct(u64 v);
 extern u64 lk_ctor_val_nparams(u64 v);
+extern u64 lk_ctor_val_nfields(u64 v);
+extern u32 lk_name_eq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_cinfo_val(u64 ci);
 extern u64 lk_cinfo_lparams(u64 ci);
 extern u64 lk_defn_val_value(u64 v);
@@ -1213,9 +1219,12 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         if (lk_obj_tag(sh) == LK_EXPR_CONST && (u64)ctx->env != 0ULL) {
           u64 ci = lk_env_find_ctor(pool, ctx->env, lk_ctor_get(sh, 0u));
           if (ci != 0ULL) {
-            u64 np = lk_nat_to_u64_sat(lk_ctor_val_nparams(lk_cinfo_val(ci)));
+            u64 cv = lk_cinfo_val(ci);
+            u64 np = lk_nat_to_u64_sat(lk_ctor_val_nparams(cv));
+            u64 nf = lk_nat_to_u64_sat(lk_ctor_val_nfields(cv));
             u64 pidx = lk_nat_to_u64_sat(lk_ctor_get(orig_proj, 1u));
-            if (np <= sk && pidx < sk - np) {
+            if (lk_name_eq(pool, lk_ctor_val_induct(cv), lk_ctor_get(orig_proj, 0u)) != 0u &&
+                pidx < nf && sk == np + nf) {
               u64 want_pos = np + pidx;
               u64 steps_from_end = sk - 1ULL - want_pos;
               u64 w = res;
@@ -1425,7 +1434,12 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         top = top - 1ULL;
         u64 na = lk_expr_to_nat_val(ra);
         u64 nb = lk_expr_to_nat_val(res);
-        if (na != 0ULL && nb != 0ULL) {
+        u32 exp_ok = 1u;
+        if (nb != 0ULL && (nop == LK_NAT_OP_POW || nop == LK_NAT_OP_SHL) &&
+            lk_nat_to_u64_sat(nb) > 16777216ULL) {
+          exp_ok = 0u;
+        }
+        if (na != 0ULL && nb != 0ULL && exp_ok != 0u) {
           u64 out = lk_reduce_nat_binop(rt, pool, nop, na, nb);
           (void)lk_dec(rt, res);
           (void)lk_dec(rt, ra);
@@ -1547,6 +1561,8 @@ extern u64 lk_whnf_cheap(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
 extern void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force);
 extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_expr_loose_bvar_range(u64 e);
+extern u32 lk_expr_has_loose_bvar(LkRuntime *rt, u64 e, u64 idx);
+extern u64 lk_expr_lower_loose_bvars(LkRuntime *rt, u64 e, u64 s, u64 d);
 extern u64 lk_nat_to_u64_sat(u64 o);
 
 u32 lk_level_list_is_equiv(LkRuntime *rt, BiPool *pool, u64 us, u64 vs) {
@@ -1572,9 +1588,17 @@ u32 lk_level_list_is_equiv(LkRuntime *rt, BiPool *pool, u64 us, u64 vs) {
   return 0u;
 }
 
-/* Upstream `is_prop(ty)`: `whnf(infer_type(ty)) == Sort 0` for constant-headed `ty`. */
+/* Upstream `is_prop(ty)`: `whnf(infer_type(ty)) == Sort 0` for const-headed / ∀ `ty`. */
 u32 lk_type_is_prop(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 ty) {
-  u64 hd = ty;
+  if ((u64)ctx->env == 0ULL) {
+    ctx->last_err = LK_WHNF_ERR_OK;
+    return 0u;
+  }
+  u64 base_ty = ty;
+  while (lk_obj_tag(base_ty) == LK_EXPR_FORALLE) {
+    base_ty = lk_ctor_get(base_ty, 2u);
+  }
+  u64 hd = base_ty;
   u64 k = 0ULL;
   while (lk_obj_tag(hd) == LK_EXPR_APP) {
     k = k + 1ULL;
@@ -1601,7 +1625,7 @@ u32 lk_type_is_prop(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 ty) {
         } else if (lk_obj_tag(w) != LK_EXPR_FORALLE) {
           (void)lk_dec(rt, w);
         } else {
-          u64 a = ty;
+          u64 a = base_ty;
           u64 j = 0ULL;
           while (j + 1ULL + i < k) {
             a = lk_ctor_get(a, 0u);
@@ -1621,7 +1645,14 @@ u32 lk_type_is_prop(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 ty) {
         if (w == 0ULL) {
           err = (ctx->last_err != LK_WHNF_ERR_OK) ? ctx->last_err : LK_WHNF_ERR_OOM;
         } else {
-          is_prop = lk_is_prop_sort(w);
+          if (lk_obj_tag(w) == LK_EXPR_SORT) {
+            u32 eqz = lk_level_is_equivalent(rt, pool, lk_ctor_get(w, 0u), LK_LEVEL_ZERO);
+            if (eqz == LK_RES_OOM) {
+              err = LK_WHNF_ERR_OOM;
+            } else if (eqz != 0u) {
+              is_prop = 1u;
+            }
+          }
           (void)lk_dec(rt, w);
         }
       }
@@ -1953,48 +1984,44 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
               pair_ok = 1u;
             }
           } else if (kt > 0ULL && kt == ks) {
-            u32 heq = lk_expr_eqv(rt, pool, ht, hs);
-            if (heq == LK_RES_OOM) {
-              ctx->last_err = LK_WHNF_ERR_OOM;
-              res = LK_DEFEQ_OOM;
-              done = 1u;
-              break;
-            }
-            if (heq == 1u) {
-              if (top + kt > cap) {
-                u64 ncap = (cap << 1ULL) + kt;
-                u64 np = (ncap > cap && ncap <= 0x01000000ULL)
-                  ? c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL) : 0ULL;
-                if (np == 0ULL) {
-                  ctx->last_err = LK_WHNF_ERR_OOM;
-                  res = LK_DEFEQ_OOM;
-                  done = 1u;
-                  break;
-                }
-                stk = (u64 *)np;
-                cap = ncap;
+            if (top + kt + 1ULL > cap) {
+              u64 ncap = (cap << 1ULL) + kt + 1ULL;
+              u64 np = (ncap > cap && ncap <= 0x01000000ULL)
+                ? c0_mheap_realloc(&rt->mh, (u64)stk, ncap * 24ULL) : 0ULL;
+              if (np == 0ULL) {
+                ctx->last_err = LK_WHNF_ERR_OOM;
+                res = LK_DEFEQ_OOM;
+                done = 1u;
+                break;
               }
-              u64 wt2 = ct;
-              u64 ws2 = cs;
-              u64 j = 0ULL;
-              while (j < kt) {
-                u64 at = lk_ctor_get(wt2, 1u);
-                u64 as2 = lk_ctor_get(ws2, 1u);
-                lk_inc(at);
-                lk_inc(as2);
-                u64 bp = top * 3ULL;
-                stk[bp] = at;
-                stk[bp + 1ULL] = as2;
-                stk[bp + 2ULL] = 0ULL;
-                top = top + 1ULL;
-                wt2 = lk_ctor_get(wt2, 0u);
-                ws2 = lk_ctor_get(ws2, 0u);
-                j = j + 1ULL;
-              }
-              pair_ok = 1u;
-            } else {
-              pair_fail = 1u;
+              stk = (u64 *)np;
+              cap = ncap;
             }
+            u64 wt2 = ct;
+            u64 ws2 = cs;
+            u64 j = 0ULL;
+            while (j < kt) {
+              u64 at = lk_ctor_get(wt2, 1u);
+              u64 as2 = lk_ctor_get(ws2, 1u);
+              lk_inc(at);
+              lk_inc(as2);
+              u64 bp = top * 3ULL;
+              stk[bp] = at;
+              stk[bp + 1ULL] = as2;
+              stk[bp + 2ULL] = 0ULL;
+              top = top + 1ULL;
+              wt2 = lk_ctor_get(wt2, 0u);
+              ws2 = lk_ctor_get(ws2, 0u);
+              j = j + 1ULL;
+            }
+            lk_inc(ht);
+            lk_inc(hs);
+            u64 hbp = top * 3ULL;
+            stk[hbp] = ht;
+            stk[hbp + 1ULL] = hs;
+            stk[hbp + 2ULL] = 0ULL;
+            top = top + 1ULL;
+            pair_ok = 1u;
           } else if (tt == LK_EXPR_LIT && ts != LK_EXPR_LIT) {
             u32 lt = lk_obj_tag(lk_ctor_get(ct, 0u));
             u64 conv = (lt == LK_LIT_NAT)
@@ -2066,9 +2093,9 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
               continue;
             }
           } else if (tt == LK_EXPR_PROJ && ts == LK_EXPR_PROJ) {
-            /* Upstream `is_def_eq_core`: `proj_idx(t) == proj_idx(s) &&
-               is_def_eq(proj_struct(t), proj_struct(s))`. */
-            if (lk_nat_beq(pool, lk_ctor_get(ct, 1u), lk_ctor_get(cs, 1u)) == 1ULL) {
+            /* Upstream `is_def_eq_core`: struct name, proj idx, and struct expr must match. */
+            if (lk_name_eq(pool, lk_ctor_get(ct, 0u), lk_ctor_get(cs, 0u)) != 0u &&
+                lk_nat_beq(pool, lk_ctor_get(ct, 1u), lk_ctor_get(cs, 1u)) == 1ULL) {
               u64 st = lk_ctor_get(ct, 2u);
               u64 ss = lk_ctor_get(cs, 2u);
               lk_inc(st);
@@ -2081,20 +2108,33 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
             }
             pair_fail = 1u;
           } else if (tt == LK_EXPR_LAM || ts == LK_EXPR_LAM) {
-            /* Lambda-eta: `fun x => f x` == `f` when `f` has no loose bound variables. */
+            /* Lambda-eta under binders: `fun x => f x` == `lower(f, 1, 1)` if `!hasLoose(f, 0)`. */
             u64 lam = (tt == LK_EXPR_LAM) ? ct : cs;
             u64 bd = lk_ctor_get(lam, 2u);
             u32 eta = 0u;
             if (lk_obj_tag(bd) == LK_EXPR_APP) {
               u64 fv = lk_ctor_get(bd, 0u);
               u64 av = lk_ctor_get(bd, 1u);
-              if (lk_obj_tag(av) == LK_EXPR_BVAR &&
-                  lk_ctor_get(av, 0u) == 1ULL &&
-                  lk_expr_loose_bvar_range(fv) == 0ULL) {
-                lk_inc(fv);
-                (void)lk_dec(rt, lam);
-                if (tt == LK_EXPR_LAM) { ct = fv; } else { cs = fv; }
-                eta = 1u;
+              if (lk_obj_tag(av) == LK_EXPR_BVAR && lk_ctor_get(av, 0u) == 1ULL) {
+                u32 hb = lk_expr_has_loose_bvar(rt, fv, 0ULL);
+                if (hb == LK_RES_OOM) {
+                  ctx->last_err = LK_WHNF_ERR_OOM;
+                  res = LK_DEFEQ_OOM;
+                  done = 1u;
+                  break;
+                }
+                if (hb == 0u) {
+                  u64 lowered = lk_expr_lower_loose_bvars(rt, fv, 1ULL, 1ULL);
+                  if (lowered == 0ULL) {
+                    ctx->last_err = LK_WHNF_ERR_OOM;
+                    res = LK_DEFEQ_OOM;
+                    done = 1u;
+                    break;
+                  }
+                  (void)lk_dec(rt, lam);
+                  if (tt == LK_EXPR_LAM) { ct = lowered; } else { cs = lowered; }
+                  eta = 1u;
+                }
               }
             }
             if (eta != 0u) {

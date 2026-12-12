@@ -1643,8 +1643,9 @@ private theorem region40_to_env_cells {p : BitVec 64} {R : Mem 64 → Prop} {m :
 
 theorem lk_env_init_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvInitSpec xs m Q X → Func.wp Γ lk_env_init.body xs m Q X := by
-  dsimp [lk_env_init]; rintro ⟨env, trust, ⟨⟩⟩ m Q X ⟨v0, R, hm, hQ⟩
-  obtain ⟨w0, w1, w2, w3, u0, u1, hmc⟩ := region40_to_env_cells (R := cell64 (env + 40#64) v0 ⋆ R)
+  dsimp [lk_env_init]; rintro ⟨env, trust, ⟨⟩⟩ m Q X ⟨v0, u0, g0, R, hm, hQ⟩
+  obtain ⟨w0, w1, w2, w3, u0', u1', hmc⟩ := region40_to_env_cells
+    (R := cell64 (env + 40#64) v0 ⋆ cell64 (env + 48#64) u0 ⋆ cell64 (env + 56#64) g0 ⋆ R)
     (sep_cast hm (by ac_rfl))
   unfold Func.wp lk_env_init_body
   sym => fsteps; tactic => rename_i hm1; unfold lkEnvStructMem; framecalc using hm1
@@ -1657,7 +1658,7 @@ theorem lk_env_len_wp (Γ : Env) :
 theorem lk_env_mark_quot_init_wp (Γ : Env) :
     ∀ xs m Q X, lkEnvMarkQuotInitSpec xs m Q X →
       Func.wp Γ lk_env_mark_quot_init.body xs m Q X := by
-  dsimp [lk_env_mark_quot_init]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨old, R, hm, hQ⟩
+  dsimp [lk_env_mark_quot_init]; rintro ⟨env, ⟨⟩⟩ m Q X ⟨old, ver, R, hm, hQ⟩
   unfold Func.wp lk_env_mark_quot_init_body
   sym => fsteps; tactic => rename_i hm1; framecalc using hm1
 

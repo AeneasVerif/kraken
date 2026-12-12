@@ -220,8 +220,21 @@ public:
   inline u64 capacity(void) const { return m_cap; }
   inline bool empty(void) const { return m_size == 0ULL; }
   inline bool is_spilled(void) const { return m_heap != nullptr; }
+  inline u64 * data(void) { return (m_heap != nullptr) ? m_heap : m_inline; }
+  inline const u64 * data(void) const { return (m_heap != nullptr) ? m_heap : m_inline; }
   inline u64 get(u64 idx) const {
     return (m_heap != nullptr) ? m_heap[idx] : m_inline[idx];
+  }
+  inline void set_owned(u64 idx, u64 o) {
+    u64 * p = (m_heap != nullptr) ? m_heap : m_inline;
+    u64 old = p[idx];
+    p[idx] = o;
+    lk_dec(m_rt, old);
+  }
+  inline void shrink(u64 new_sz) {
+    while (m_size > new_sz) {
+      pop_back();
+    }
   }
 
   inline void clear(void) {

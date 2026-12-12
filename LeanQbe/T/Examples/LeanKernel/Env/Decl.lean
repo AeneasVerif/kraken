@@ -856,6 +856,47 @@ u32 lk_decl_is_unsafe_induct(u64 d) {
   }
   return 0u;
 }
+
+/* `Declaration` / `InductiveType` / `Constructor` field readers for `LK-3b` / `LK-3c`. */
+u32 lk_decl_kind(u64 d) {
+  return lk_obj_tag(d);
+}
+
+u64 lk_decl_val(u64 d) {
+  return lk_ctor_get(d, 0u);
+}
+
+u64 lk_decl_induct_lparams(u64 d) {
+  return lk_ctor_get(d, 0u);
+}
+
+u64 lk_decl_induct_nparams(u64 d) {
+  return lk_ctor_get(d, 1u);
+}
+
+u64 lk_decl_induct_types(u64 d) {
+  return lk_ctor_get(d, 2u);
+}
+
+u64 lk_indtype_name(u64 it) {
+  return lk_ctor_get(it, 0u);
+}
+
+u64 lk_indtype_type(u64 it) {
+  return lk_ctor_get(it, 1u);
+}
+
+u64 lk_indtype_ctors(u64 it) {
+  return lk_ctor_get(it, 2u);
+}
+
+u64 lk_ctor_decl_name(u64 cd) {
+  return lk_ctor_get(cd, 0u);
+}
+
+u64 lk_ctor_decl_type(u64 cd) {
+  return lk_ctor_get(cd, 1u);
+}
 "
 
 cpp0_header! "lk_decl_cpp.hpp" "
@@ -915,6 +956,44 @@ static_assert(sizeof(constant_val) == 8ULL, \"constant_val must be 8B\");
 static_assert(sizeof(constant_info) == 8ULL, \"constant_info must be 8B\");
 static_assert(sizeof(declaration) == 8ULL, \"declaration must be 8B\");
 
+/* 16-byte copyable + movable owning RAII wrappers for `LK-3a..3c` (`expected`/`TRY`-safe). */
+class rt_reducibility_hints : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline u32 height(void) const { return lk_rh_get_height(raw()); }
+  inline bool lt(const rt_reducibility_hints & other) const {
+    return lk_rh_lt(raw(), other.raw()) != 0u;
+  }
+};
+
+class rt_constant_val : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+};
+
+class rt_constant_info : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline u32 kind(void) const { return lk_cinfo_kind(raw()); }
+  inline u64 name_raw(void) const { return lk_cinfo_name(raw()); }
+  inline u64 hints_raw(void) const { return lk_cinfo_hints(raw()); }
+  inline bool is_unsafe(void) const { return lk_cinfo_is_unsafe(raw()) != 0u; }
+  inline bool has_value(bool allow_opaque) const {
+    return lk_cinfo_has_value(raw(), allow_opaque ? 1u : 0u) != 0u;
+  }
+};
+
+class rt_declaration : public rt_ref {
+public:
+  using rt_ref::rt_ref;
+  inline bool is_unsafe_induct(void) const { return lk_decl_is_unsafe_induct(raw()) != 0u; }
+};
+
+static_assert(sizeof(rt_reducibility_hints) == 16ULL, \"rt_reducibility_hints must be 16B\");
+static_assert(sizeof(rt_constant_val) == 16ULL, \"rt_constant_val must be 16B\");
+static_assert(sizeof(rt_constant_info) == 16ULL, \"rt_constant_info must be 16B\");
+static_assert(sizeof(rt_declaration) == 16ULL, \"rt_declaration must be 16B\");
+
 } // namespace lean
 
 #endif
@@ -952,8 +1031,8 @@ end
 
 #guard lkDeclHints_fns.length == 9
 #guard lkDeclVals_fns.length == 51
-#guard lkDeclCInfo_fns.length == 39
-#guard lkDecl_fns.length == 99
+#guard lkDeclCInfo_fns.length == 49
+#guard lkDecl_fns.length == 109
 #guard (lkDeclMod.fns.map Fn.name).eraseDups.length == lkDeclMod.fns.length
 #guard lkDeclMod.checkAcyclicTrie == true
 #guard lkDecl_fns.all (fun f => f.as.length <= 6)
@@ -980,6 +1059,7 @@ theorem lkDeclVals_fns_wf : ∀ f ∈ lkDeclVals_fns, f.Wf := by
   intro f hf
   simp only [lkDeclVals_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
@@ -1042,6 +1122,7 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_cinfo_mk_tag_wf
   · exact lk_cinfo_mk_ax_wf
@@ -1082,6 +1163,16 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   · exact lk_decl_mk_mutual_defn_wf
   · exact lk_decl_mk_induct_wf
   · exact lk_decl_is_unsafe_induct_wf
+  · exact lk_decl_kind_wf
+  · exact lk_decl_val_wf
+  · exact lk_decl_induct_lparams_wf
+  · exact lk_decl_induct_nparams_wf
+  · exact lk_decl_induct_types_wf
+  · exact lk_indtype_name_wf
+  · exact lk_indtype_type_wf
+  · exact lk_indtype_ctors_wf
+  · exact lk_ctor_decl_name_wf
+  · exact lk_ctor_decl_type_wf
 
 theorem lkDecl_fns_wf : ∀ f ∈ lkDecl_fns, f.Wf := by
   intro f hf

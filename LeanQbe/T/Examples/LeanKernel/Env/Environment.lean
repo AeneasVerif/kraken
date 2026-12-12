@@ -98,6 +98,8 @@ typedef struct {
   u32         quot_init;
   u32         trust_level;
   u64         version;
+  u64         upstream_env;
+  u64         upstream_gen;
 } LkEnv;
 
 _Static_assert(sizeof(LkEnvEntry) == 32, \"LkEnvEntry size\");
@@ -106,7 +108,7 @@ _Static_assert(offsetof(LkEnvEntry, hash) == 8, \"LkEnvEntry.hash\");
 _Static_assert(offsetof(LkEnvEntry, cinfo) == 16, \"LkEnvEntry.cinfo\");
 _Static_assert(offsetof(LkEnvEntry, state) == 24, \"LkEnvEntry.state\");
 
-_Static_assert(sizeof(LkEnv) == 48, \"LkEnv size\");
+_Static_assert(sizeof(LkEnv) == 64, \"LkEnv size\");
 _Static_assert(offsetof(LkEnv, entries) == 0, \"LkEnv.entries\");
 _Static_assert(offsetof(LkEnv, cap) == 8, \"LkEnv.cap\");
 _Static_assert(offsetof(LkEnv, len) == 16, \"LkEnv.len\");
@@ -114,6 +116,8 @@ _Static_assert(offsetof(LkEnv, tombstones) == 24, \"LkEnv.tombstones\");
 _Static_assert(offsetof(LkEnv, quot_init) == 32, \"LkEnv.quot_init\");
 _Static_assert(offsetof(LkEnv, trust_level) == 36, \"LkEnv.trust_level\");
 _Static_assert(offsetof(LkEnv, version) == 40, \"LkEnv.version\");
+_Static_assert(offsetof(LkEnv, upstream_env) == 48, \"LkEnv.upstream_env\");
+_Static_assert(offsetof(LkEnv, upstream_gen) == 56, \"LkEnv.upstream_gen\");
 
 #endif
 "
@@ -143,6 +147,8 @@ void lk_env_init(LkEnv *env, u32 trust_level) {
   env->quot_init = 0u;
   env->trust_level = trust_level;
   env->version = 0ULL;
+  env->upstream_env = 0ULL;
+  env->upstream_gen = 0ULL;
 }
 
 u64 lk_env_len(LkEnv *env) {
@@ -151,6 +157,7 @@ u64 lk_env_len(LkEnv *env) {
 
 void lk_env_mark_quot_init(LkEnv *env) {
   env->quot_init = 1u;
+  env->version = env->version + 1ULL;
 }
 
 u32 lk_env_is_quot_init(LkEnv *env) {
@@ -230,7 +237,7 @@ u64 lk_env_rehash(C0MultiHeap *mh, LkEnv *env, u64 new_cap) {
 }
 
 u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name) {
-  if (name == 0ULL) {
+  if ((u64)env == 0ULL || name == 0ULL) {
     return 0ULL;
   }
   u64 cap = env->cap;
@@ -283,6 +290,10 @@ u64 lk_env_find_induct(BiPool *pool, LkEnv *env, u64 name) {
   return lk_env_find_kind(pool, env, name, LK_CINFO_INDUCT);
 }
 
+u64 lk_env_find_rec(BiPool *pool, LkEnv *env, u64 name) {
+  return lk_env_find_kind(pool, env, name, LK_CINFO_REC);
+}
+
 u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 allow_overwrite) {
   if (cinfo == 0ULL || (cinfo & LK_SCALAR_MASK) != 0ULL) {
     return LK_ENV_INVALID;
@@ -319,6 +330,7 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
           es0[idx0].name = name;
           es0[idx0].hash = h;
           es0[idx0].cinfo = cinfo;
+          env->version = env->version + 1ULL;
           (void)lk_dec(rt, old_n);
           (void)lk_dec(rt, old_c);
           return LK_ENV_OK;
@@ -359,6 +371,7 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
       es[dst].cinfo = cinfo;
       es[dst].state = LK_SLOT_USED;
       env->len = env->len + 1ULL;
+      env->version = env->version + 1ULL;
       return LK_ENV_OK;
     }
     if (st == LK_SLOT_TOMB && first_tomb == cap) {
@@ -376,25 +389,18 @@ u32 lk_env_insert_core(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo, u32 a
     es[first_tomb].cinfo = cinfo;
     es[first_tomb].state = LK_SLOT_USED;
     env->len = env->len + 1ULL;
+    env->version = env->version + 1ULL;
     return LK_ENV_OK;
   }
   return LK_ENV_OOM;
 }
 
 u32 lk_env_add_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo) {
-  u32 r = lk_env_insert_core(rt, pool, env, cinfo, 0u);
-  if (r == LK_ENV_OK) {
-    env->version = env->version + 1ULL;
-  }
-  return r;
+  return lk_env_insert_core(rt, pool, env, cinfo, 0u);
 }
 
 u32 lk_env_set_const(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 cinfo) {
-  u32 r = lk_env_insert_core(rt, pool, env, cinfo, 1u);
-  if (r == LK_ENV_OK) {
-    env->version = env->version + 1ULL;
-  }
-  return r;
+  return lk_env_insert_core(rt, pool, env, cinfo, 1u);
 }
 
 u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
@@ -438,7 +444,7 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
 }
 "
 
-/-- All `Environment` C0 functions (`17` functions). -/
+/-- All `Environment` C0 functions (`18` functions). -/
 @[expose] def lkEnv_fns : List Fn :=
   lkEnvCore_fns
 
@@ -448,7 +454,7 @@ u32 lk_env_erase(LkRuntime *rt, BiPool *pool, LkEnv *env, u64 name) {
 
 end
 
-#guard lkEnv_fns.length == 17
+#guard lkEnv_fns.length == 18
 #guard (lkEnvMod.fns.map Fn.name).eraseDups.length == lkEnvMod.fns.length
 #guard lkEnvMod.checkAcyclicTrie == true
 #guard lkEnv_fns.all (fun f => f.as.length <= 5)
@@ -460,7 +466,7 @@ theorem lkEnvMod_checkAcyclic : lkEnvMod.checkAcyclicTrie = true := by t_kernel_
 theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   intro f hf
   simp only [lkEnv_fns, lkEnvCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_env_init_wf
   · exact lk_env_len_wf
@@ -475,6 +481,7 @@ theorem lkEnv_fns_wf : ∀ f ∈ lkEnv_fns, f.Wf := by
   · exact lk_env_find_defn_wf
   · exact lk_env_find_ctor_wf
   · exact lk_env_find_induct_wf
+  · exact lk_env_find_rec_wf
   · exact lk_env_insert_core_wf
   · exact lk_env_add_const_wf
   · exact lk_env_set_const_wf
