@@ -49,6 +49,12 @@ lean_lib WordLoopQbeCollatz
 @[default_target]
 lean_lib WordLoopQbeConst
 
+@[default_target]
+lean_lib WordLoopMemQbe
+
+@[default_target]
+lean_lib WordLoopMemFastInterp
+
 lean_lib WordLoopHost
 
 @[default_target]

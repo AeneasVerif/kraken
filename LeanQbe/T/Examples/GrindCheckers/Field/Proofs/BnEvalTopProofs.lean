@@ -25,13 +25,26 @@ import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
 
 Completes the remaining RPN tag steps (`0/1`, `2/3`, `6/7`), proves the BigNum RPN evaluator
 loop theorem `frat_bn_eval_expr_wp`, and proves the arbitrary-precision Mode-0 fallback driver
-`frat_eval_bn_wp` (`framecalc.check true`, `<= std3`).
+`frat_eval_bn_wp` (`<= std3`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
+
+private theorem bnEvalMem_to_call {St W L S R : Mem 64 → Prop} {m : Mem 64}
+    (h : (St ⋆ W ⋆ L ⋆ S ⋆ R) m) : (St ⋆ L ⋆ S ⋆ (W ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bnEvalMem_of_call {St W L S R : Mem 64 → Prop} {m : Mem 64}
+    (h : (St ⋆ L ⋆ S ⋆ (W ⋆ R)) m) : (St ⋆ W ⋆ L ⋆ S ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem bnEvalMem_to_pow {Pre Sl Post W L S R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((Pre ⋆ Sl ⋆ Post) ⋆ W ⋆ L ⋆ S ⋆ R) m) :
+    (Sl ⋆ L ⋆ S ⋆ (Pre ⋆ Post ⋆ W ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bnEvalMem_of_pow {Pre Sl Post W L S R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Sl ⋆ L ⋆ S ⋆ (Pre ⋆ Post ⋆ W ⋆ R)) m) :
+    ((Pre ⋆ Sl ⋆ Post) ⋆ W ⋆ L ⋆ S ⋆ R) m := sep_cast h (by ac_rfl)
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -169,15 +182,15 @@ private theorem bn_eval_tag01_wp {Γ : Env}
         intro stk' ml' _ hinv' hm'
         apply hJadd () ml'
         have hmCall : (array64 stkPtr stk' ⋆ array64 workPtr lhsSave ⋆
-            bnScrAny (workPtr + 792#64) ⋆ (array64 wordsPtr wXs ⋆ R)) ml' := by
-          unfold BnEvalMem at hm'; framecalc using hm'
+            bnScrAny (workPtr + 792#64) ⋆ (array64 wordsPtr wXs ⋆ R)) ml' :=
+          bnEvalMem_to_call hm'
         apply frat_bn_add_fn_call_wp hAdd stk' lhsSave target a restR
           (by dsimp [Arg.val]; exact hsp2) (by dsimp [Arg.val]; exact hinv') hlhsL
           (by dsimp [Arg.val]; exact hmCall)
         intro rc stk'' m'' hlen'' hrc hinv'' hm''
         dsimp only [Arg.val] at hinv'' hm''
-        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' := by
-          unfold BnEvalMem; framecalc using hm''
+        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' :=
+          bnEvalMem_of_call hm''
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro _; rw [wp_ret]; exact hExit stk'' m'' hlen'' hm''Out
         · intro hrcNzB
@@ -304,15 +317,15 @@ private theorem bn_eval_tag23_wp {Γ : Env}
         intro stk' ml' _ hbnz hinv' hm'
         apply hJmul () ml'
         have hmCall : (array64 stkPtr stk' ⋆ array64 workPtr lhsSave ⋆
-            bnScrAny (workPtr + 792#64) ⋆ (array64 wordsPtr wXs ⋆ R)) ml' := by
-          unfold BnEvalMem at hm'; framecalc using hm'
+            bnScrAny (workPtr + 792#64) ⋆ (array64 wordsPtr wXs ⋆ R)) ml' :=
+          bnEvalMem_to_call hm'
         apply frat_bn_mul_fn_call_wp hMul stk' lhsSave target a restR
           (by dsimp [Arg.val]; exact hsp2) (by dsimp [Arg.val]; exact hinv') hlhsL
           (by dsimp [Arg.val]; exact hmCall)
         intro rc stk'' m'' hlen'' hrc hinv'' hm''
         dsimp only [Arg.val] at hinv'' hm''
-        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' := by
-          unfold BnEvalMem; framecalc using hm''
+        have hm''Out : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk'' R m'' :=
+          bnEvalMem_of_call hm''
         refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
         · intro _; rw [wp_ret]; exact hExit stk'' m'' hlen'' hm''Out
         · intro hrcNzB
@@ -477,7 +490,7 @@ private theorem bn_eval_tag67_wp {Γ : Env}
               (array64 stkPtr pre ⋆
                 array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * (sp.toNat - 1) + 99))) post ⋆
                 array64 wordsPtr wXs ⋆ R)) ml' := by
-            unfold BnEvalMem at hm'; rw [hspStk, ← htopAddr] at hm'; framecalc using hm'
+            unfold BnEvalMem at hm'; rw [hspStk, ← htopAddr] at hm'; exact bnEvalMem_to_pow hm'
           apply frat_bn_pow_fn_call_wp hPow slotXs lhsSave baseQ htopInv hlhsL
             (by dsimp [Arg.val, topPtr]; dsimp [topPtr] at hmCall; exact hmCall)
           intro rc slot' m'' hslot'L hrc hslot'Ok hm''
@@ -488,7 +501,8 @@ private theorem bn_eval_tag67_wp {Γ : Env}
           have hm''Out :
               BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave (pre ++ slot' ++ post) R m'' := by
             unfold BnEvalMem
-            rw [← hjStk.2.2.2, ← htopAddr]; dsimp [topPtr]; framecalc using hm''
+            rw [← hjStk.2.2.2, ← htopAddr]
+            dsimp only [topPtr] at hm'' ⊢; exact bnEvalMem_of_pow hm''
           refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
           · intro _; rw [wp_ret]; exact hExit _ m'' hjStk.1 hm''Out
           · intro hrcNzB
@@ -762,6 +776,51 @@ private theorem bn_work_decompose {wXs : List (BitVec 64)} (hlen : 7335 ≤ wXs.
   simp only [List.append_assoc, stkXs, tail, g, r, q, gb, ga, t2, t1, p2, p1, lhsSave,
     List.take_append_drop, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1]
 
+private theorem bnScrMem_eq_p12 (scrBase : BitVec 64) (p1 p2 t1 t2 ga gb q r g : List (BitVec 64)) :
+    bnScrMem scrBase p1 p2 t1 t2 ga gb q r g =
+      (array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
+        (array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆
+         array64 (scrBase + 3200#64) ga ⋆ array64 (scrBase + 4000#64) gb ⋆
+         array64 (scrBase + 4800#64) q ⋆ array64 (scrBase + 5600#64) r ⋆
+         array64 (scrBase + 6400#64) g)) := by
+  unfold bnScrMem; ac_rfl
+
+private theorem bn_cmp_ac_hdrL {P1 P2 ST HL NL DL HR NR DR Pre2 Post2 R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : ((P1 ⋆ P2 ⋆ ST) ⋆ (HL ⋆ NL ⋆ DL ⋆ (Pre2 ⋆ (HR ⋆ NR ⋆ DR) ⋆ Post2) ⋆ R)) m) :
+    (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bn_cmp_ac_hdrR {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m) :
+    (HR ⋆ (HL ⋆ NL ⋆ DL ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bn_cmp_ac_mul1 {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (HL ⋆ (NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ P2 ⋆ ST ⋆ R)) m) :
+    (NL ⋆ DR ⋆ P1 ⋆ (HL ⋆ DL ⋆ HR ⋆ NR ⋆ Pre2 ⋆ Post2 ⋆ P2 ⋆ ST ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bn_cmp_ac_mul2 {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (NL ⋆ DR ⋆ P1 ⋆ (HL ⋆ DL ⋆ HR ⋆ NR ⋆ Pre2 ⋆ Post2 ⋆ P2 ⋆ ST ⋆ R)) m) :
+    (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bn_cmp_ac_scr {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m) :
+    ((P1 ⋆ P2 ⋆ ST) ⋆ ((HL ⋆ NL ⋆ DL) ⋆ (Pre2 ⋆ (HR ⋆ NR ⋆ DR) ⋆ Post2) ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem bn_cmp_ac_cmp {HL NL DL HR NR DR Pre2 Post2 P1 P2 ST R : Mem 64 → Prop}
+    {m : Mem 64}
+    (h : (NR ⋆ DL ⋆ P2 ⋆ (HL ⋆ NL ⋆ HR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ P1 ⋆ ST ⋆ R)) m) :
+    (P1 ⋆ P2 ⋆ (HL ⋆ NL ⋆ DL ⋆ HR ⋆ NR ⋆ DR ⋆ Pre2 ⋆ Post2 ⋆ ST ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
 private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
     (hMul : Γ.Has "bn_mul" bnMulSpec)
     (hCmp : Γ.Has "bn_cmp" bnCmpSpec)
@@ -849,25 +908,38 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
     hnumLTk, hdenLTk, hspSlotL⟩ := bnSlot_split3 workPtr slot1 hslot1L
   obtain ⟨hdrR, numR, denR, _, _, _, hhdrRL, hnumRL, hdenRL, hgR0, hgR1, hgR2,
     hnumRTk, hdenRTk, hspSlotR⟩ := bnSlot_split3 stkPtr slot2 hslot2L
+  have h792_800 : workPtr + 792#64 + 800#64 = workPtr + 8#64 * 199#64 := by
+    rw [BitVec.add_assoc]; rfl
+  have h8_99 : workPtr + 8#64 * 99#64 = workPtr + 792#64 := by
+    rw [show (8#64 : BitVec 64) * 99#64 = 792#64 by decide]
+  have h8_199 : workPtr + 8#64 * 199#64 = workPtr + 792#64 + 800#64 := h792_800.symm
+  have h8_999 : workPtr + 8#64 * 999#64 = stkPtr := by
+    rw [show (8#64 : BitVec 64) * 999#64 = 7992#64 by decide]
   have hmHdrL : (array64 workPtr hdrL ⋆
       (array64 (workPtr + 24#64) numL ⋆ array64 (workPtr + 408#64) denL ⋆
         array64 stkPtr hdrR ⋆ array64 (stkPtr + 24#64) numR ⋆
         array64 (stkPtr + 408#64) denR ⋆
         array64 stkPtr pre2 ⋆
         array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
-        bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆ R)) m3 := by
-    unfold bnScrMem at hm3Scr ⊢
-    dsimp [stkPtr] at hspStk2 hspSlotR ⊢
-    rw [hspStk2, hspSlotL, hspSlotR] at hm3Scr
-    framecalc using hm3Scr
+        array64 (workPtr + 792#64) p1 ⋆ array64 (workPtr + 792#64 + 800#64) p2 ⋆
+        (array64 (workPtr + 792#64 + 1600#64) t1 ⋆ array64 (workPtr + 792#64 + 2400#64) t2 ⋆
+         array64 (workPtr + 792#64 + 3200#64) ga ⋆ array64 (workPtr + 792#64 + 4000#64) gb ⋆
+         array64 (workPtr + 792#64 + 4800#64) q ⋆ array64 (workPtr + 792#64 + 5600#64) r ⋆
+         array64 (workPtr + 792#64 + 6400#64) g) ⋆ R)) m3 := by
+    rw [hspStk2, hspSlotL, hspSlotR, bnScrMem_eq_p12] at hm3Scr
+    exact bn_cmp_ac_hdrL hm3Scr
   have hmHdrR : (array64 stkPtr hdrR ⋆
       (array64 workPtr hdrL ⋆ array64 (workPtr + 24#64) numL ⋆
         array64 (workPtr + 408#64) denL ⋆
         array64 (stkPtr + 24#64) numR ⋆ array64 (stkPtr + 408#64) denR ⋆
         array64 stkPtr pre2 ⋆
         array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * 0 + 99))) post2 ⋆
-        bnScrMem (workPtr + 792#64) p1 p2 t1 t2 ga gb q r g ⋆ R)) m3 := by
-    unfold bnScrMem at hmHdrL ⊢; framecalc using hmHdrL
+        array64 (workPtr + 792#64) p1 ⋆ array64 (workPtr + 792#64 + 800#64) p2 ⋆
+        (array64 (workPtr + 792#64 + 1600#64) t1 ⋆ array64 (workPtr + 792#64 + 2400#64) t2 ⋆
+         array64 (workPtr + 792#64 + 3200#64) ga ⋆ array64 (workPtr + 792#64 + 4000#64) gb ⋆
+         array64 (workPtr + 792#64 + 4800#64) q ⋆ array64 (workPtr + 792#64 + 5600#64) r ⋆
+         array64 (workPtr + 792#64 + 6400#64) g) ⋆ R)) m3 :=
+    bn_cmp_ac_hdrR hmHdrL
   refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
   refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
   refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
@@ -934,11 +1006,10 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
             (by dsimp [Arg.val]; rw [hhR2]; omega)
             (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
             (by dsimp [Arg.val]; rw [hhL1, hhR2]; omega)
-            (by
-              dsimp [Arg.val]; unfold bnScrMem at hmHdrL
-              dsimp [stkPtr] at hmHdrL; framecalc using hmHdrL)
+            (by dsimp only [Arg.val]; rw [h8_999, h8_99]; exact bn_cmp_ac_mul1 hmHdrL)
           intro p1' m4 hp1'L hlp1Le hp1'V hm4
           dsimp only [Arg.val] at hlp1Le hp1'V hm4 ⊢
+          rw [h8_999, h8_99] at hm4
           rw [hhL1, hhR2] at hlp1Le hp1'V ⊢
           have hlp1_to : (BitVec.ofNat 64 (limbLenNat (nL * dR))).toNat =
               limbLenNat (nL * dR) := by
@@ -949,21 +1020,18 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
             (by dsimp [Arg.val]; rw [hhL2]; omega)
             (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
             (by dsimp [Arg.val]; rw [hhR1, hhL2]; omega)
-            (by dsimp [Arg.val]; framecalc using hm4)
+            (by dsimp only [Arg.val]; rw [h8_999, h8_199]; exact bn_cmp_ac_mul2 hm4)
           intro p2' m5 hp2'L hlp2Le hp2'V hm5
           dsimp only [Arg.val] at hlp2Le hp2'V hm5 ⊢
+          rw [h8_999, h8_199] at hm5
           rw [hhR1, hhL2] at hlp2Le hp2'V ⊢
           have hlp2_to : (BitVec.ofNat 64 (limbLenNat (nR * dL))).toNat =
               limbLenNat (nR * dL) := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nR, dL]; omega)]
-          have h792_800 : workPtr + 792#64 + 800#64 = workPtr + 8#64 * 199#64 := by
-            rw [BitVec.add_assoc]; rfl
           have hm5Scr : (bnScrMem (workPtr + 792#64) p1' p2' t1 t2 ga gb q r g ⋆
               (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 := by
-            unfold bnScrMem
-            rw [h792_800, hspStk2, hspSlotL, hspSlotR]
-            dsimp [stkPtr] at hm5 ⊢
-            framecalc using hm5
+            rw [hspStk2, hspSlotL, hspSlotR, bnScrMem_eq_p12]
+            exact bn_cmp_ac_scr hm5
           have hwf5 : BnScrWf p1' p2' t1 t2 ga gb q r g :=
             ⟨by omega, by omega, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
           have hm5Any : (bnScrAny (workPtr + 792#64) ⋆
@@ -974,7 +1042,7 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
           apply frat_bn_cmp_call_wp hCmp p1' p2'
             (by dsimp [Arg.val]; rw [hlp1_to]; dsimp [nL, dR]; omega)
             (by dsimp [Arg.val]; rw [hlp2_to]; dsimp [nR, dL]; omega)
-            (by dsimp [Arg.val]; framecalc using hm5)
+            (by dsimp only [Arg.val]; rw [h8_99, h8_199]; exact bn_cmp_ac_cmp hm5)
           refine wp_step_sext32_64 ?_
           refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
           · intro hcmpEqB
@@ -1006,6 +1074,36 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
         (fun _ => bnSlot_both_zero_eq hslot1Inv hslot2Inv hln0 hrn0) hm3Any
     · intro _; rw [wp_jump]; exact hElse
   · intro _; rw [wp_jump]; exact hElse
+
+private theorem bn_top_ac_init {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : ((H ⋆ Lh ⋆ Rh) ⋆ (Sv ⋆ Scr ⋆ St ⋆ Tl) ⋆ R) m) :
+    (H ⋆ (Lh ⋆ Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_fin {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Scr ⋆ (Sv ⋆ St ⋆ Tl ⋆ H ⋆ Lh ⋆ Rh ⋆ R)) m) :
+    ((H ⋆ Lh ⋆ Rh) ⋆ (Sv ⋆ Scr ⋆ St ⋆ Tl) ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_m0scr {H Lh Rh Sv Scr St Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (H ⋆ (Lh ⋆ Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ Tl ⋆ R)) m) :
+    (Scr ⋆ (Lh ⋆ Sv ⋆ St ⋆ H ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_evalL {Scr Lh Sv St H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Scr ⋆ (Lh ⋆ Sv ⋆ St ⋆ H ⋆ Rh ⋆ Tl ⋆ R)) m) :
+    (Lh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_ret0 {Lh Sv Scr St H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Lh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m) :
+    (Scr ⋆ (Sv ⋆ St ⋆ Tl ⋆ H ⋆ Lh ⋆ Rh ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_copy {Lh Sv Scr Pre Sl Post H Rh Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Lh ⋆ Sv ⋆ Scr ⋆ (Pre ⋆ Sl ⋆ Post) ⋆ (H ⋆ Rh ⋆ Tl ⋆ R)) m) :
+    (Sv ⋆ Sl ⋆ (Pre ⋆ Post ⋆ Scr ⋆ H ⋆ Lh ⋆ Rh ⋆ Tl ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem bn_top_ac_evalR {Sv Sl Pre Post Scr St H Lh Rh Tl R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Sv ⋆ Sl ⋆ (Pre ⋆ Post ⋆ Scr ⋆ H ⋆ Lh ⋆ Rh ⋆ Tl ⋆ R)) m)
+    (hstk : St = (Pre ⋆ Sl ⋆ Post)) :
+    (Rh ⋆ Sv ⋆ Scr ⋆ St ⋆ (H ⋆ Lh ⋆ Tl ⋆ R)) m :=
+  hstk ▸ sep_cast h (by ac_rfl)
 
 public theorem frat_eval_bn_wp (Γ : Env)
     (hCopy : Γ.Has "bn_copy" bnCopySpec)
@@ -1060,7 +1158,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
       rw [hbytesEq, hpSplit, hwXsCat,
         bn_work_eq workPtr lhsSave0 p1_0 p2_0 t1_0 t2_0 ga0 gb0 q0 r0 g0 stk0 tail0
           hlhs0L hwf0 hstk0L] at hmU
-      unfold bnScrMem at hmU ⊢; framecalc using hmU
+      exact bn_top_ac_init hmU
     clear hm
     let mInit := m
     have hFinishAny : ∀ (rc : BitVec 64) (sv st : List (BitVec 64)) (mF : Mem 64),
@@ -1086,19 +1184,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
           R) mF := by
         rw [hbytesEq, hpSplit,
           bn_work_eq workPtr sv p1' p2' t1' t2' ga' gb' q' r' g' st tail0 hsvL hwf' hstL]
-        have hac : (bnScrMem (workPtr + 792#64) p1' p2' t1' t2' ga' gb' q' r' g' ⋆
-            (array64 workPtr sv ⋆ array64 (workPtr + 7992#64) st ⋆
-              array64 (workPtr + 58680#64) tail0 ⋆
-              array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-              array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) =
-            ((array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-                array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs) ⋆
-              (array64 workPtr sv ⋆
-                bnScrMem (workPtr + 792#64) p1' p2' t1' t2' ga' gb' q' r' g' ⋆
-                array64 (workPtr + 7992#64) st ⋆ array64 (workPtr + 58680#64) tail0) ⋆ R) := by
-          generalize bnScrMem (workPtr + 792#64) p1' p2' t1' t2' ga' gb' q' r' g' = Pscr
-          ac_rfl
-        exact hac ▸ hmScrF
+        exact bn_top_ac_fin hmScrF
       exact hQ rc _ mF hlen' hrc hok hmJoinF
     refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
     refine wp_load_array64 (i := 1) (by dsimp [Arg.val]) (by omega) hm0 ?_
@@ -1117,27 +1203,13 @@ public theorem frat_eval_bn_wp (Γ : Env)
         (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
           array64 (workPtr + 7992#64) stk0 ⋆
           array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-          array64 (workPtr + 58680#64) tail0 ⋆ R)) mInit := by
-      have hm0Scr : (bnScrMem (workPtr + 792#64) p1_0 p2_0 t1_0 t2_0 ga0 gb0 q0 r0 g0 ⋆
-          (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
-            array64 (workPtr + 7992#64) stk0 ⋆
-            array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-            array64 (workPtr + 58680#64) tail0 ⋆ R)) mInit := by framecalc using hm0
-      exact sep_mono (fun _ => bnScrMem_intro_any hwf0) hm0Scr
+          array64 (workPtr + 58680#64) tail0 ⋆ R)) mInit :=
+      sep_mono (fun _ => bnScrMem_intro_any hwf0) (bn_top_ac_m0scr hm0)
     have hmEvalL : (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
         bnScrAny (workPtr + 792#64) ⋆ array64 (workPtr + 7992#64) stk0 ⋆
         (array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-          array64 (workPtr + 58680#64) tail0 ⋆ R)) mInit := by
-      have hac : (bnScrAny (workPtr + 792#64) ⋆
-          (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
-            array64 (workPtr + 7992#64) stk0 ⋆
-            array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-            array64 (workPtr + 58680#64) tail0 ⋆ R)) =
-          (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
-            bnScrAny (workPtr + 792#64) ⋆ array64 (workPtr + 7992#64) stk0 ⋆
-            (array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-              array64 (workPtr + 58680#64) tail0 ⋆ R)) := by ac_rfl
-      exact hac ▸ hm0Any
+          array64 (workPtr + 58680#64) tail0 ⋆ R)) mInit :=
+      bn_top_ac_evalL hm0Any
     apply frat_bn_eval_expr_call_wp hEval lhsWXs lhsSave0 stk0
       (by dsimp [Arg.val]; rw [hh2, hlhsWL])
       (by rw [hlhsWL]; omega)
@@ -1148,17 +1220,9 @@ public theorem frat_eval_bn_wp (Γ : Env)
     refine wp_step_cmp_i64 .eq ?_; rw [wp_jnz]; constructor
     · intro _; rw [wp_ret]
       refine hFinishAny 0#64 lhsSave0 stk1 m1 hlhs0L hstk1L (Or.inl rfl) (by simp) ?_
-      have hac : (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
-          bnScrAny (workPtr + 792#64) ⋆ array64 (workPtr + 8#64 * 999#64) stk1 ⋆
-          (array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆
-            array64 (workPtr + 58680#64) tail0 ⋆ R)) =
-          (bnScrAny (workPtr + 792#64) ⋆
-            (array64 workPtr lhsSave0 ⋆ array64 (workPtr + 7992#64) stk1 ⋆
-              array64 (workPtr + 58680#64) tail0 ⋆
-              array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-              array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆ R)) := by
-        rw [show (8#64 : BitVec 64) * 999#64 = 7992#64 by decide]; ac_rfl
-      exact hac ▸ hm1
+      rw [show (8 : BitVec 64) * 999 = 7992#64 by decide,
+        show (32 : BitVec 64) = 32#64 from rfl] at hm1
+      exact bn_top_ac_ret0 hm1
     · intro hrcLNzB
       dsimp only [Arg.val, CmpOp.evalBits] at hrcLNzB
       have hrcL1 : rcL = 1#64 :=
@@ -1188,9 +1252,8 @@ public theorem frat_eval_bn_wp (Γ : Env)
             change stkPtr + 0#64 = stkPtr; exact BitVec.add_zero stkPtr
           rw [hstk0_add] at hspStk1
           rw [hspStk1] at hm1
-          dsimp [stkPtr, hdr, lhsWXs, rhsWXs, lw] at hm1 ⊢
-          generalize bnScrAny (workPtr + 792#64) = Pscr at hm1 ⊢
-          framecalc using hm1)
+          dsimp only [stkPtr] at hm1 ⊢
+          exact bn_top_ac_copy hm1)
       intro m2 hm2
       dsimp only [Arg.val] at hm2
       rw [h8_999] at hm2
@@ -1224,12 +1287,8 @@ public theorem frat_eval_bn_wp (Γ : Env)
           array64 workPtr slot1 ⋆ bnScrAny (workPtr + 792#64) ⋆
           array64 stkPtr stk1 ⋆
           (array64 probPtr hdr ⋆ array64 (probPtr + 32#64) lhsWXs ⋆
-            array64 (workPtr + 58680#64) tail0 ⋆ R)) m2 := by
-        have hm2' := hm2
-        rw [hspStk1']
-        dsimp [stkPtr, hdr, lhsWXs, rhsWXs, lw] at hm2' ⊢
-        generalize bnScrAny (workPtr + 792#64) = Pscr at hm2' ⊢
-        framecalc using hm2'
+            array64 (workPtr + 58680#64) tail0 ⋆ R)) m2 :=
+        bn_top_ac_evalR hm2 (by dsimp only [stkPtr] at hm2 ⊢; exact hspStk1')
       apply frat_bn_eval_expr_call_wp hEval rhsWXs slot1 stk1
         (by dsimp [Arg.val]; exact hrhsWordsEq)
         (by rw [hrhsWL]; omega)

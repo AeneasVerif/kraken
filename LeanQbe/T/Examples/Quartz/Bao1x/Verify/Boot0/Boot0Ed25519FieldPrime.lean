@@ -16,9 +16,9 @@ zero-`bv_decide`, Init-only primality proof of `p25519 = 2^255 - 19` and prime-f
 1. **`p25519_prime` (`IsPrime p25519`):** Proved via Morrison's `N + 1` theorem on
    `p25519 + 1 = 2 * (2^127 - 3) * (2^127 + 3)` using the Pell unit `(3, 2) ∈ (Z/pZ)[√2]` and a
    10-step Pocklington certificate for the two 95-bit prime factors.
-2. **Prime-field `F_{p25519}` corollaries:** `feMul_cancel_left`, `feMul_cancel_right`,
-   `feMul_eq_zero_iff`, exact Fermat inversion (`feMul_feInv`, `feInv_ne_zero`), and Euler-criterion
-   non-squareness of the Ed25519 curve constant `edD` (`edD_nonsquare`).
+2. **Prime-field `F_{p25519}` corollaries:** `feMul_eq_zero_iff`, exact Fermat inversion
+   (`feMul_feInv`), and Euler-criterion non-squareness of the Ed25519 curve constant `edD`
+   (`edD_nonsquare`).
 -/
 
 set_option autoImplicit false
@@ -886,11 +886,11 @@ theorem p25519_prime : IsPrime p25519 :=
 
 /-! ### Prime Field `F_{p25519}` Corollaries (`feMul_feInv`, Cancellation, `edD_nonsquare`) -/
 
-theorem feMul_cancel_left {a b c : Nat} (ha : a % p25519 ≠ 0)
+private theorem feMul_cancel_left {a b c : Nat} (ha : a % p25519 ≠ 0)
     (h : (a * b) % p25519 = (a * c) % p25519) : b % p25519 = c % p25519 :=
   prime_mul_cancel_left p25519_prime (fun hd => ha (Nat.mod_eq_zero_of_dvd hd)) h
 
-theorem feMul_cancel_right {a b c : Nat} (hc : c % p25519 ≠ 0)
+private theorem feMul_cancel_right {a b c : Nat} (hc : c % p25519 ≠ 0)
     (h : (a * c) % p25519 = (b * c) % p25519) : a % p25519 = b % p25519 :=
   feMul_cancel_left hc (by rw [Nat.mul_comm c a, Nat.mul_comm c b]; exact h)
 
@@ -911,7 +911,7 @@ theorem feMul_feInv {z : Nat} (hz : z % p25519 ≠ 0) : (z * feInv z) % p25519 =
       show p25519 - 2 + 1 = p25519 - 1 by decide]
   exact fermat_little p25519_prime (fun hd => hz (Nat.mod_eq_zero_of_dvd hd))
 
-theorem feInv_ne_zero {z : Nat} (hz : z % p25519 ≠ 0) : feInv z % p25519 ≠ 0 := fun h0 => by
+private theorem feInv_ne_zero {z : Nat} (hz : z % p25519 ≠ 0) : feInv z % p25519 ≠ 0 := fun h0 => by
   have h1 := feMul_feInv hz
   rw [Nat.mul_mod, h0, Nat.mul_zero, Nat.zero_mod] at h1; exact absurd h1 (by decide)
 

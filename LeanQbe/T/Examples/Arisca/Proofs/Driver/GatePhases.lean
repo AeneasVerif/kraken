@@ -17,7 +17,7 @@ Proves `ar_do_gate_vso_wp`, `ar_do_gate_tail_wp`, `ar_do_gate_lmask_wp`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk false
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Driver
@@ -34,63 +34,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
-
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
-private theorem gate_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = true) (ht : wp Γ Q X t m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
-
-private theorem gate_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = false) (hf : wp Γ Q X f m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
-
-private theorem gate_wp_ult_branch {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a b : Arg Val i32} {va vb : BitVec 32} {t f : Expr Val Cont rs} {m : Mem 64}
-    (ha : a.val = va) (hb : b.val = vb)
-    (ht : va.toNat < vb.toNat → wp Γ Q X t m)
-    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i32 .bool rfl) (a, b, ()))
-      fun p => .jnz (Arg.var p.1) t f) m := by
-  apply FC.Head.head_wp_cmp_bits ha hb
-  by_cases h : va.toNat < vb.toNat
-  · exact gate_wp_jnz_true (by
-      dsimp only [Arg.val]; rw [evalBits_ult_eq_decide]; exact decide_eq_true h) (ht h)
-  · exact gate_wp_jnz_false (by
-      dsimp only [Arg.val]; rw [evalBits_ult_eq_decide]; exact decide_eq_false h) (hf h)
-
-private theorem arCtxLengthsOk_set_g_tto {s : ArCtxState} (i : Nat) (v : BitVec 64)
-    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_tto := s.g_tto.set i v } := by
-  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
-
-private theorem arCtxLengthsOk_set_g_vs {s : ArCtxState} {vs : List (BitVec 32)}
-    (h : ArCtxLengthsOk s) (hv : vs.length = s.g_vs.length) :
-    ArCtxLengthsOk { s with g_vs := vs } := by
-  simp only [arCtxLengthsOk_iff] at h ⊢; rw [hv]; exact h
-
-private theorem arCtxLengthsOk_set_g_tin {s : ArCtxState} (i : Nat) (v : BitVec 64)
-    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_tin := s.g_tin.set i v } := by
-  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
-
-private theorem arCtxLengthsOk_set_g_lnode {s : ArCtxState} (i : Nat) (v : BitVec 32)
-    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_lnode := s.g_lnode.set i v } := by
-  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
-
-private theorem arCtxLengthsOk_set_g_lmask {s : ArCtxState} (i : Nat) (v : BitVec 64)
-    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_lmask := s.g_lmask.set i v } := by
-  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
-
-private theorem arCtxLengthsOk_set_g_in {s : ArCtxState} (h : ArCtxLengthsOk s)
-    (i : Nat) (v1 v2 : BitVec 32) {vs : List (BitVec 32)}
-    (hvs : vs.length = s.g_vs.length) :
-    ArCtxLengthsOk { s with
-      g_innet := s.g_innet.set i v1, g_inneg := s.g_inneg.set i v2, g_vs := vs } := by
-  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; rw [hvs]; exact h
 
 private theorem gate_expl_eq_zero {kraw : BitVec 32}
     (h : ((kraw >>> (8 : BitVec 32).toNat) &&& BitVec.ofNat 32 1) = BitVec.ofNat 32 0) :
@@ -406,7 +349,7 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
           mN'', mV'', hsN'', hsP'', hmN'', hmV'', hsTo_eq, hTto, hmTo⟩ => by
           dsimp (config := { failIfUnchanged := false }) only
             at hj_le hsN'' hsP'' hmN'' hmV'' hTto hmTo ⊢
-          apply gate_wp_ult_branch (va := j) (vb := nout) rfl rfl
+          apply ar_wp_ult_branch (va := j) (vb := nout) rfl rfl
           · intro hj_lt
             have hsTo_ok : ArCtxLengthsOk sTo := by ar_ctx_lengths
             have hgo_j' : j.toNat < sTo.g_outs.length :=
@@ -448,13 +391,13 @@ private theorem ar_do_gate_vso_wp {Γ : LeanQbe.T.Env}
                   clear hmTo_tt
                   dsimp only [F_tt] at hmT3
                   cases hokT_b : okT
-                  · apply gate_wp_jnz_false rfl
+                  · apply ar_wp_jnz_false rfl
                     refine hFail sTo sN3 sP3 mN3 mV3 mT3
                       (by rw [hsTo_eq]; exact hrsn) (by rw [hsTo_eq]; exact hrspt)
                       (by rw [hsTo_eq]; exact hposL) hto_g
                       (hsN3.trans hsN'') (hsP3.trans hsP'') (hmN3.trans hmN'') (hmV3.trans hmV'')
                       (gateBodyMem_pack_tt hto_g hmT3)
-                  · apply gate_wp_jnz_true rfl
+                  · apply ar_wp_jnz_true rfl
                     have hgt_j : j.toNat < sTo.g_tto.length :=
                       hsTo_ok.g_tto ▸ Nat.lt_of_lt_of_le hj_lt ho2
                     have hmT3_a : (arCtxMem cx sTo ⋆ (aigArraysMem sTo aig olit ⋆
@@ -706,7 +649,7 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
       dsimp (config := { failIfUnchanged := false }) only
         at hj_le hsN' hsP' hmN' hmV'' hTin0 hTin1 hmTi ⊢
       have hsTi_len : ArCtxLengthsOk sTi := by ar_ctx_lengths
-      apply gate_wp_ult_branch (va := j) (vb := nin) rfl rfl
+      apply ar_wp_ult_branch (va := j) (vb := nin) rfl rfl
       · intro hj_lt
         refine wp_join_group (ts := [.bool]) (fun _ mT2 => ∃ sT2 sN'' sP'' mN'' mV'',
             sN''.length = stkN.length ∧ sP''.length = stkP.length ∧ mN''.length = memoN.length ∧
@@ -784,13 +727,13 @@ private theorem ar_do_gate_tail_wp {Γ : LeanQbe.T.Env}
                         clear hmTt
                         dsimp only [F_tt] at hmT2
                         cases hokT_b : okT
-                        · apply gate_wp_jnz_false rfl
+                        · apply ar_wp_jnz_false rfl
                           refine hFail sTi sN'' sP'' mN'' mV'' mT2 (by rw [hsTi_eq]; exact hrsn)
                             (by rw [hsTi_eq]; exact hrspt) (by rw [hsTi_eq]; exact hposL) hti_g
                             (hsN''.trans hsN') (hsP''.trans hsP')
                             (hmN''.trans hmN') (hmV2''.trans hmV'')
                             (gateBodyMem_pack_tt hti_g hmT2)
-                        · apply gate_wp_jnz_true rfl
+                        · apply ar_wp_jnz_true rfl
                           have hg_len : j.toNat < sTi.g_tin.length :=
                             hsTi_len.g_tin ▸ Nat.lt_of_lt_of_le hj_lt hn2
                           have hmT2_a : (arCtxMem cx sTi ⋆ (aigArraysMem sTi aig olit ⋆
@@ -941,7 +884,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
         (fun Jl kl ⟨ok_l, j, _⟩ mL hrecL ⟨hj_le, hk_l, sL, bs, hbs_l, hposL,
           hsL_eq, hbs0, hLnode, hmL⟩ => by
           dsimp (config := { failIfUnchanged := false }) only at hj_le hbs_l hposL hbs0 hLnode hmL ⊢
-          apply gate_wp_ult_branch (va := j) (vb := nl) rfl rfl
+          apply ar_wp_ult_branch (va := j) (vb := nl) rfl rfl
           · intro hj_lt
             clear hTail
             refine wp_join_group (ts := [.bool, i32]) (fun ⟨_, b, _⟩ mB => ∃ sB,
@@ -1012,7 +955,7 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                         (fun Jq kq ⟨q, _⟩ mQ hrecQ ⟨hq_le, hk_q, hmQ⟩ => by
                           clear hsB1_def
                           dsimp (config := { failIfUnchanged := false }) only at hq_le hmQ ⊢
-                          apply gate_wp_ult_branch (va := q) (vb := j) rfl rfl
+                          apply ar_wp_ult_branch (va := q) (vb := j) rfl rfl
                           · intro hq_lt
                             have hgl_q_nat : q.toNat < sB1v.g_lnode.length :=
                               hsB1_ok.g_lnode ▸ Nat.lt_trans hq_lt (Nat.lt_of_lt_of_le hj_lt hnl6)
@@ -1132,12 +1075,12 @@ private theorem ar_do_gate_lmask_wp {Γ : LeanQbe.T.Env}
                             (by rw [show sL.art = s.art by rw [hsL_eq]]; exact hart64)
                             (by rw [show sL.nw = s.nw by rw [hsL_eq]]; exact hnw4) hmL' ?_ ?_
                           · intro _ mB1 hmB1
-                            apply gate_wp_jnz_false rfl
+                            apply ar_wp_jnz_false rfl
                             rw [show sL.art = s.art by rw [hsL_eq]] at hmB1
                             exact hFailPre sL mB1 (by rw [hsL_eq]; exact hrsn)
                               (by rw [hsL_eq]; exact hrspt) hposL (by rw [hsL_eq]; rfl) hmB1
                           · intro b sB1 mB1 _ hposB1 _ hsB1_eq hmB1
-                            apply gate_wp_jnz_true rfl
+                            apply ar_wp_jnz_true rfl
                             have hposB1' : s.pos.toNat ≤ s.nw.toNat → sB1.pos.toNat ≤ s.nw.toNat :=
                               fun _ => by
                                 rw [show sL.nw = s.nw by rw [hsL_eq]] at hposB1; exact hposB1
@@ -1298,12 +1241,12 @@ public theorem ar_do_gate_nl_wp {Γ : LeanQbe.T.Env}
             (by rw [show sI.art = s.art by rw [hsI_eq]]; exact hart64)
             (by rw [show sI.nw = s.nw by rw [hsI_eq]]; exact hnw4) hmI' ?_ ?_
           · intro _ mN1 hmN1
-            apply gate_wp_jnz_false rfl
+            apply ar_wp_jnz_false rfl
             rw [show sI.art = s.art by rw [hsI_eq]] at hmN1
             exact hFailPre sI mN1 (by rw [hsI_eq]; exact hrsn)
               (by rw [hsI_eq]; exact hrspt) hposI (by rw [hsI_eq]; rfl) hmN1
           · intro nl sN1 mN1 _ hposN1 _ hsN1_eq hmN1
-            apply gate_wp_jnz_true rfl
+            apply ar_wp_jnz_true rfl
             have hposN1' : s.pos.toNat ≤ s.nw.toNat → sN1.pos.toNat ≤ s.nw.toNat := fun _ => by
               rw [show sI.nw = s.nw by rw [hsI_eq]] at hposN1; exact hposN1
             rw [show sI.art = s.art by rw [hsI_eq]] at hmN1
@@ -1382,7 +1325,7 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
       (arCtxMem cx sI ⋆ bytes s.art artBytes ⋆ Frest) mI)
     (fun J2 kj ⟨okI, j, _⟩ mI hrec2 ⟨hokI, hj_le, hk_2, sI, hposI, hsI_eq, hInsI, hVsI, hmI⟩ => by
       dsimp (config := { failIfUnchanged := false }) only at hj_le hposI hInsI hmI ⊢
-      apply gate_wp_ult_branch (va := j) (vb := nin) rfl rfl
+      apply ar_wp_ult_branch (va := j) (vb := nin) rfl rfl
       · intro hj_lt
         clear hNl
         have hmI' : (arCtxMem cx sI ⋆ bytes sI.art artBytes ⋆ Frest) mI := by
@@ -1391,12 +1334,12 @@ public theorem ar_do_gate_in_wp {Γ : LeanQbe.T.Env}
           (by rw [show sI.art = s.art by rw [hsI_eq]]; exact hart64)
           (by rw [show sI.nw = s.nw by rw [hsI_eq]]; exact hnw4) hmI' ?_ ?_
         · intro _ mI1 hmI1
-          apply gate_wp_jnz_false rfl
+          apply ar_wp_jnz_false rfl
           rw [show sI.art = s.art by rw [hsI_eq]] at hmI1
           exact hFailPre sI mI1 (by rw [hsI_eq]; exact hrsn)
             (by rw [hsI_eq]; exact hrspt) hposI (by rw [hsI_eq]; rfl) hmI1
         · intro wd sI1 mI1 _ hposI1 hwd hsI1_eq hmI1
-          apply gate_wp_jnz_true rfl
+          apply ar_wp_jnz_true rfl
           have hposI1' : s.pos.toNat ≤ s.nw.toNat → sI1.pos.toNat ≤ s.nw.toNat := fun _ => by
             rw [show sI.nw = s.nw by rw [hsI_eq]] at hposI1; exact hposI1
           have hsI1_ok : ArCtxLengthsOk sI1 := by ar_ctx_lengths

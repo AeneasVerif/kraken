@@ -659,6 +659,16 @@ private theorem loadRule_outer_loop_wp (Γ : T.Env)
         fun _ hk => absurd hk (Nat.not_lt_zero _), sigOk_empty _ _ _,
         by simp [monoTotalWords], hm0⟩)
 
+private theorem len_if_l {α : Type} (c : Nat) {x a b : List α}
+    (h : x.length = (if c = 0 then a else b).length) :
+    (if c = 0 then x else a).length = a.length := by
+  by_cases h0 : c = 0 <;> simp [h0] at h ⊢ <;> exact h
+
+private theorem len_if_r {α : Type} (c : Nat) {x a b : List α}
+    (h : x.length = (if c = 0 then a else b).length) :
+    (if c = 0 then b else x).length = b.length := by
+  by_cases h0 : c = 0 <;> simp [h0] at h ⊢ <;> exact h
+
 /-- WP soundness proof for `ar_load_rule` against `arLoadRuleSpec`. -/
 public theorem ar_load_rule_wp (Γ : T.Env)
     (hMsig : Γ.Has "ar_msig" arMsigSpec) :
@@ -752,26 +762,10 @@ public theorem ar_load_rule_wp (Γ : T.Env)
     fun {pt tmC poolC tsC tlC thC m'} hpt h1 h2 h3 h4 h5 hmF =>
       hQ false { s with tn := 0#32, ptop := pt, qn := 0#32 } _ _ _ _ _ _ _ _ _ _ m'
         (by simp) hpt rfl
-        (by dsimp only [srcTm] at h1; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h1 ⊢ <;> assumption)
-        (by dsimp only [srcTm] at h1; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h1 ⊢ <;> assumption)
-        (by dsimp only [srcTs] at h2; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h2 ⊢ <;> assumption)
-        (by dsimp only [srcTl] at h3; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h3 ⊢ <;> assumption)
-        (by dsimp only [srcTh] at h4; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h4 ⊢ <;> assumption)
-        (by dsimp only [srcTs] at h2; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h2 ⊢ <;> assumption)
-        (by dsimp only [srcTl] at h3; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h3 ⊢ <;> assumption)
-        (by dsimp only [srcTh] at h4; by_cases h0 : s.tc.toNat = 0 <;>
-          simp [h0] at h4 ⊢ <;> assumption)
-        (by dsimp only [srcPool] at h5; by_cases h0 : s.pc.toNat = 0 <;>
-          simp [h0] at h5 ⊢ <;> assumption)
-        (by dsimp only [srcPool] at h5; by_cases h0 : s.pc.toNat = 0 <;>
-          simp [h0] at h5 ⊢ <;> assumption)
+        (len_if_l s.tc.toNat h1) (len_if_r s.tc.toNat h1)
+        (len_if_l s.tc.toNat h2) (len_if_l s.tc.toNat h3) (len_if_l s.tc.toNat h4)
+        (len_if_r s.tc.toNat h2) (len_if_r s.tc.toNat h3) (len_if_r s.tc.toNat h4)
+        (len_if_l s.pc.toNat h5) (len_if_r s.pc.toNat h5)
         (by simp) (packMem rfl h1 h2 h3 h4 h5 hmF)
   sym =>
     fsteps_nogrp
@@ -812,26 +806,11 @@ public theorem ar_load_rule_wp (Γ : T.Env)
           (if s.tc.toNat = 0 then tl1 else tlC) (if s.tc.toNat = 0 then th1 else thC)
           (if s.pc.toNat = 0 then poolC else pool0) (if s.pc.toNat = 0 then pool1 else poolC)
           _ hcnt_le hpt_le rfl
-          (by dsimp only [srcTm] at htmC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htmC_len ⊢ <;> try exact htmC_len)
-          (by dsimp only [srcTm] at htmC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htmC_len ⊢ <;> try exact htmC_len)
-          (by dsimp only [srcTs] at htsC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htsC_len ⊢ <;> try exact htsC_len)
-          (by dsimp only [srcTl] at htlC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htlC_len ⊢ <;> try exact htlC_len)
-          (by dsimp only [srcTh] at hthC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at hthC_len ⊢ <;> try exact hthC_len)
-          (by dsimp only [srcTs] at htsC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htsC_len ⊢ <;> try exact htsC_len)
-          (by dsimp only [srcTl] at htlC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at htlC_len ⊢ <;> try exact htlC_len)
-          (by dsimp only [srcTh] at hthC_len; by_cases h0 : s.tc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at hthC_len ⊢ <;> try exact hthC_len)
-          (by dsimp only [srcPool] at hpoolC_len; by_cases h0 : s.pc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at hpoolC_len ⊢ <;> try exact hpoolC_len)
-          (by dsimp only [srcPool] at hpoolC_len; by_cases h0 : s.pc.toNat = 0 <;>
-            simp only [h0, ↓reduceIte] at hpoolC_len ⊢ <;> try exact hpoolC_len)
+          (len_if_l s.tc.toNat htmC_len) (len_if_r s.tc.toNat htmC_len)
+          (len_if_l s.tc.toNat htsC_len) (len_if_l s.tc.toNat htlC_len)
+          (len_if_l s.tc.toNat hthC_len) (len_if_r s.tc.toNat htsC_len)
+          (len_if_r s.tc.toNat htlC_len) (len_if_r s.tc.toNat hthC_len)
+          (len_if_l s.pc.toNat hpoolC_len) (len_if_r s.pc.toNat hpoolC_len)
           (fun _ => loadRule_done_inv hv_lt hvn_ne rfl hoff_cnt hi_done
             hPrev hSigC hWords hRules hRulesSorted)
           (packMem rfl htmC_len htsC_len htlC_len hthC_len hpoolC_len hmE)

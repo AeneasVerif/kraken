@@ -87,11 +87,13 @@ def LeanObjHdr.isExcl (h : LeanObjHdr) : Bool :=
 def LeanObjHdr.isShared (h : LeanObjHdr) : Bool :=
   1 < h.rc.toNat && h.rc.toNat < 2 ^ 31
 
-/-- Classify a heap header into `.persistent`, `.excl`, or `.shared rc`. -/
+/-- Classify a heap header into `.persistent` (`rc = 0` or negative `i32` `rc ≥ 2 ^ 31`),
+`.excl` (`rc = 1`), or `.shared rc` (`1 < rc < 2 ^ 31`). -/
 def LeanObjHdr.kind (h : LeanObjHdr) : RcKind :=
   if h.isPersistent then .persistent
   else if h.isExcl then .excl
-  else .shared h.rc.toNat
+  else if h.isShared then .shared h.rc.toNat
+  else .persistent
 
 /-- Reference-count increment on `LeanObjHdr` (no-op on persistent `rc = 0` or saturated `i32`
 `rc + 1 ≥ 2 ^ 31`). -/
@@ -539,6 +541,41 @@ handle without calling `incValSpec`/`copyValSpec`. -/
 def rcObjRefArgPred (vs : Tup Val [i64]) (p : BitVec 64) : Mem 64 → Prop :=
   pureSep (vs.1 = p)
 
+/-- Read-only handle value projection from `rcObjRefArgPred` (without exposing `pureSep` or
+allowing duplication via `IsPureVal`). -/
+theorem rcObjRefArgPred_eq {vs : Tup Val [i64]} {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (h : (rcObjRefArgPred vs p ⋆ F) m) : vs.1 = p :=
+  (sep_pure_l.mp h).1
+
+private theorem rcObjRefArgPred_intro_priv {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : F m) : (rcObjRefArgPred (p, ()) p ⋆ F) m := by
+  dsimp only [rcObjRefArgPred, pureSep]
+  exact sep_pure_l.mpr ⟨rfl, by rwa [Std.ExtHashMap.emp_sep]⟩
+
+private theorem rcObjRefArgPred_elim_priv {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (rcObjRefArgPred (p, ()) p ⋆ F) m) : F m := by
+  dsimp only [rcObjRefArgPred, pureSep] at hm
+  have h2 := (sep_pure_l.mp hm).2
+  rwa [Std.ExtHashMap.emp_sep] at h2
+
+/-- Ownership-gated intro for a null (moved-from) `obj_ref<T>` handle (`0#64`). -/
+theorem rcObjRefArgPred_null {F : Mem 64 → Prop} {m : Mem 64} (hm : F m) :
+    (rcObjRefArgPred (0#64, ()) 0#64 ⋆ F) m :=
+  rcObjRefArgPred_intro_priv hm
+
+/-- Ownership-gated intro for a tagged immediate Lean scalar handle. -/
+theorem rcObjRefArgPred_scalar {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hSc : isTaggedScalar p = true) (hm : F m) :
+    (rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  rcObjRefArgPred_intro_priv hm
+
+/-- Consume a null or tagged-scalar handle without touching any heap resource. -/
+theorem rcObjRefArgPred_null_or_scalar_elim {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hns : p = 0#64 ∨ isTaggedScalar p = true)
+    (hm : (rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    F m :=
+  rcObjRefArgPred_elim_priv hm
+
 end
 
 @[expose] public section
@@ -566,6 +603,7 @@ def RcOwnedRep.incValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
+      (∀ r', O.shareRel r a r' → O.wf r' a) ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
       ∀ r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ R_fr) m' → Q () m'
@@ -583,6 +621,7 @@ def RcOwnedRep.copyValSpec {α ρ : Type} (O : RcOwnedRep α ρ) :
   fun vs m Q _ =>
     ∃ (r : ρ) (a : α) (R_fr : Mem 64 → Prop),
       O.wf r a ∧
+      (∀ r', O.shareRel r a r' → O.wf r' a) ∧
       (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m ∧
       ∀ vs' r' m', O.shareRel r a r' → O.wf r' a →
         (O.res r' ⋆ O.rep.argPred vs a ⋆ O.rep.argPred vs' a ⋆ R_fr) m' → Q vs' m'
@@ -617,6 +656,15 @@ def RcObjCellAt {β : Type} (R : BytesRep β) (p : BitVec 64) (e : RcObjEntry β
   LeanObjHdr.bytesRep.atPtr p e.hdr ⋆
     region (p + 8#64) (payOff - 8) ⋆
     R.atPtr (p + BitVec.ofNat 64 payOff) e.val
+
+/-- Minimal concrete spatial `RcObjHeap` invariant owning at most one live cell
+`RcObjCellAt R p0 e` (used to witness non-vacuity of `rcObjRefOwnedRep` contracts without
+quantifying over arbitrary `heapInv`). -/
+def singleRcObjHeapInv {β : Type} (R : BytesRep β) (p0 : BitVec 64)
+    (H : RcObjHeap β) : Mem 64 → Prop :=
+  match H p0 with
+  | some e => RcObjCellAt R p0 e ⋆ pureSep (∀ q, q ≠ p0 → H q = none)
+  | none => pureSep (∀ q, H q = none)
 
 /-- Concrete linear `.regHandle i64` `RcOwnedRep` for `obj_ref<β>` over `RcObjHeap β` and heap
 invariant `heapInv : RcObjHeap β → Mem 64 → Prop`. -/
@@ -768,6 +816,195 @@ theorem RcObjHeap.alloc_inc_dec_drop_zero_leak {β : Type} {H : RcObjHeap β} {p
     decide
   simp only [hnp, hex, Bool.false_eq_true, ↓reduceIte]
   exact RcObjHeap.erase_insert_of_none hfresh
+
+/-- Spatial ownership-gated intro for a persistent (`m_rc = 0`) heap object backed by
+`RcObjCellAt R p e` (cannot forge handles from `emp` or prove `IsPureVal`). -/
+theorem rcObjRefArgPred_persistent {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hp0 : p ≠ 0#64) (_hSc : isTaggedScalar p = false) (_hPers : e.hdr.isPersistent = true)
+    (hm : (RcObjCellAt R p e ⋆ F) m) :
+    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+
+/-- Spatial ownership-gated intro for a freshly allocated exclusive (`m_rc = 1`) heap object backed
+by `RcObjCellAt R p e` (cannot forge handles from `emp` or prove `IsPureVal`). -/
+theorem rcObjRefArgPred_alloc {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hp0 : p ≠ 0#64) (_hSc : isTaggedScalar p = false) (_hExcl : e.hdr.isExcl = true)
+    (hm : (RcObjCellAt R p e ⋆ F) m) :
+    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+
+/-- Spatial ownership-gated handle duplication backed by an incremented concrete cell
+`RcObjCellAt R p e'` with `e'.hdr = e.hdr.incRc` (`rc ≥ 2`) and an existing owned handle. -/
+theorem rcObjRefArgPred_share_dup {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e e' : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hInc : e'.hdr = e.hdr.incRc) (_hNonPers : e.hdr.rc ≠ 0#32)
+    (_hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
+    (hm : (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+
+/-- Clean constructor for `RcOwnedRep.decValSpec` without unfolding `OwnedRep.dtorValSpec`. -/
+theorem RcOwnedRep.decValSpec_intro {α ρ : Type} (O : RcOwnedRep α ρ)
+    {vs : Tup Val O.rep.abi.valTys} {m : Mem 64} {Q : Post []} {X : XPost}
+    (r : ρ) (a : α) (R_fr : Mem 64 → Prop)
+    (hwf : O.wf r a)
+    (hm : (O.res r ⋆ O.rep.argPred vs a ⋆ R_fr) m)
+    (hQ : ∀ r' m', O.dropRel r a r' → (O.res r' ⋆ R_fr) m' → Q () m') :
+    O.decValSpec vs m Q X :=
+  ⟨r, a, R_fr, hwf, hm, hQ⟩
+
+/-- `shareRel` preserves `RcObjRefWf` whenever any mapped entry at `p` has headroom
+`rc + 2 < 2 ^ 31`. -/
+theorem rcObjRefWf_share_preserves {β : Type} (heapInv : RcObjHeap β → Mem 64 → Prop)
+    {H : RcObjHeap β} {p : BitVec 64}
+    (hwf : RcObjRefWf H p)
+    (hroom : ∀ e, H p = some e → e.hdr.rc.toNat + 2 < 2 ^ 31) :
+    ∀ H', (rcObjRefOwnedRep heapInv).shareRel H p H' → RcObjRefWf H' p := by
+  intro H' hShare
+  dsimp only [rcObjRefOwnedRep] at hShare
+  subst hShare
+  by_cases h0 : p = 0#64
+  · exact Or.inl h0
+  · by_cases hs : isTaggedScalar p = true
+    · exact Or.inr (Or.inl hs)
+    · have hsF : isTaggedScalar p = false := Bool.eq_false_iff.mpr hs
+      rcases hwf with rfl | hsc | ⟨e, hmem, hno⟩
+      · exact absurd rfl h0
+      · exact absurd hsc hs
+      · have hroomE := hroom e hmem
+        simp only [h0, hsF, Bool.false_eq_true, or_self, ↓reduceIte]
+        right; right
+        refine ⟨{ e with hdr := e.hdr.incRc }, ?_, ?_⟩
+        · dsimp only [RcObjHeap.incAt]; rw [hmem]; exact RcObjHeap.insert_self H p _
+        · by_cases hrc0 : e.hdr.rc = 0#32
+          · have hp : e.hdr.isPersistent = true := by simp [LeanObjHdr.isPersistent, hrc0]
+            rw [LeanObjHdr.incRc_of_persistent hp]
+            exact hno
+          · have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hrc0
+            have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
+            have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
+            have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+            dsimp only [LeanObjHdr.incRc]
+            simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true,
+              ↓reduceIte]
+            change (e.hdr.rc + 1#32).toNat + 1 < 2 ^ 31
+            rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
+            omega
+
+/-- Non-vacuity witness: `(rcObjRefOwnedRep heapInv).incValSpec` is directly inhabitable for any
+tagged scalar handle `mkTaggedScalar n` over any heap invariant state `heapInv H m`. -/
+theorem rcObjRefOwnedRep_incValSpec_nonvacuous_scalar {β : Type}
+    (heapInv : RcObjHeap β → Mem 64 → Prop) (H : RcObjHeap β) (n : BitVec 63)
+    {F : Mem 64 → Prop} {m : Mem 64} (hm : (heapInv H ⋆ F) m) (X : XPost) :
+    let p := mkTaggedScalar n
+    (rcObjRefOwnedRep heapInv).incValSpec (p, ()) m
+      (fun () m' => (heapInv H ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X := by
+  intro p
+  have hSc : isTaggedScalar p = true := isTaggedScalar_mkTaggedScalar n
+  refine ⟨H, p, F, Or.inr (Or.inl hSc), ?_, ?_, ?_⟩
+  · intro H' hShare
+    dsimp only [rcObjRefOwnedRep] at hShare
+    subst hShare
+    exact Or.inr (Or.inl hSc)
+  · exact sep_cast (rcObjRefArgPred_scalar hSc hm) (by ac_rfl)
+  · intro H' m' hShare _ hm'
+    dsimp only [rcObjRefOwnedRep] at hShare hm'
+    simp only [hSc, or_true, ↓reduceIte] at hShare
+    subst hShare
+    exact hm'
+
+/-- Non-vacuity witness: `(rcObjRefOwnedRep (singleRcObjHeapInv R p)).incValSpec` is directly
+inhabitable for a concrete exclusive (`rc = 1`) heap object cell `RcObjCellAt R p e`, advancing
+`H1 ↦ H1.incAt p`. -/
+theorem rcObjRefOwnedRep_incValSpec_nonvacuous_alloc {β : Type} (R : BytesRep β)
+    (p : BitVec 64) (csSz : BitVec 16) (other tag : BitVec 8) (v : β)
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hp0 : p ≠ 0#64) (hSc : isTaggedScalar p = false)
+    (hm : (RcObjCellAt R p { hdr := { rc := 1#32, csSz, other, tag }, val := v } ⋆ F) m)
+    (X : XPost) :
+    let e : RcObjEntry β := { hdr := { rc := 1#32, csSz, other, tag }, val := v }
+    let H1 := RcObjHeap.empty.insert p e
+    (rcObjRefOwnedRep (singleRcObjHeapInv R p)).incValSpec (p, ()) m
+      (fun () m' =>
+        (singleRcObjHeapInv R p (H1.incAt p) ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X := by
+  intro e H1
+  have hmem : H1 p = some e := RcObjHeap.insert_self RcObjHeap.empty p e
+  have hExcl : e.hdr.isExcl = true := by change (1#32 == 1#32) = true; decide
+  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by
+    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31
+    decide
+  have hwf : RcObjRefWf H1 p := Or.inr (Or.inr ⟨e, hmem, hno⟩)
+  have hroom : ∀ e', H1 p = some e' → e'.hdr.rc.toNat + 2 < 2 ^ 31 := by
+    intro e' he'
+    rw [hmem] at he'
+    cases he'
+    change (1#32 : BitVec 32).toNat + 2 < 2 ^ 31
+    decide
+  have hOthers : ∀ q, q ≠ p → H1 q = none := fun q hne =>
+    RcObjHeap.insert_ne RcObjHeap.empty hne e
+  have hmCell := rcObjRefArgPred_alloc R hp0 hSc hExcl hm
+  have hmInv : (singleRcObjHeapInv R p H1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+    dsimp only [singleRcObjHeapInv]
+    rw [hmem]
+    dsimp only
+    have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
+        (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+      sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
+    exact sep_cast hPure (by ac_rfl)
+  refine ⟨H1, p, F, hwf, rcObjRefWf_share_preserves (singleRcObjHeapInv R p) hwf hroom,
+    hmInv, ?_⟩
+  intro H' m' hShare _ hm'
+  dsimp only [rcObjRefOwnedRep] at hShare hm'
+  simp only [hp0, hSc, Bool.false_eq_true, or_self, ↓reduceIte] at hShare
+  subst hShare
+  exact hm'
+
+/-- Non-vacuity witness: `(rcObjRefOwnedRep (singleRcObjHeapInv R p)).decValSpec` is directly
+inhabitable for a concrete exclusive (`rc = 1`) heap object cell `RcObjCellAt R p e`, restoring
+the empty heap `RcObjHeap.empty`. -/
+theorem rcObjRefOwnedRep_decValSpec_nonvacuous_alloc {β : Type} (R : BytesRep β)
+    (p : BitVec 64) (csSz : BitVec 16) (other tag : BitVec 8) (v : β)
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hp0 : p ≠ 0#64) (hSc : isTaggedScalar p = false)
+    (hm : (RcObjCellAt R p { hdr := { rc := 1#32, csSz, other, tag }, val := v } ⋆ F) m)
+    (X : XPost) :
+    (rcObjRefOwnedRep (singleRcObjHeapInv R p)).decValSpec (p, ()) m
+      (fun () m' => (singleRcObjHeapInv R p RcObjHeap.empty ⋆ F) m') X := by
+  let e : RcObjEntry β := { hdr := { rc := 1#32, csSz, other, tag }, val := v }
+  let H1 := RcObjHeap.empty.insert p e
+  have hmem : H1 p = some e := RcObjHeap.insert_self RcObjHeap.empty p e
+  have hExcl : e.hdr.isExcl = true := by change (1#32 == 1#32) = true; decide
+  have hNotPers : e.hdr.isPersistent = false := by change (1#32 == 0#32) = false; decide
+  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by
+    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31
+    decide
+  have hwf : RcObjRefWf H1 p := Or.inr (Or.inr ⟨e, hmem, hno⟩)
+  have hOthers : ∀ q, q ≠ p → H1 q = none := fun q hne =>
+    RcObjHeap.insert_ne RcObjHeap.empty hne e
+  have hmCell := rcObjRefArgPred_alloc R hp0 hSc hExcl hm
+  have hmInv : (singleRcObjHeapInv R p H1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+    dsimp only [singleRcObjHeapInv]
+    rw [hmem]
+    dsimp only
+    have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
+        (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+      sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
+    exact sep_cast hPure (by ac_rfl)
+  refine RcOwnedRep.decValSpec_intro (rcObjRefOwnedRep (singleRcObjHeapInv R p)) H1 p F hwf
+    hmInv ?_
+  intro H' m' hDrop hm'
+  dsimp only [rcObjRefOwnedRep] at hDrop hm'
+  simp only [hp0, hSc, Bool.false_eq_true, or_self, ↓reduceIte] at hDrop
+  have hDec : H1.decAt p = RcObjHeap.empty := by
+    dsimp only [RcObjHeap.decAt]
+    rw [hmem]
+    simp only [hNotPers, hExcl, Bool.false_eq_true, ↓reduceIte]
+    exact RcObjHeap.erase_insert_of_none rfl
+  rw [hDec] at hDrop
+  subst hDrop
+  exact hm'
 
 end
 

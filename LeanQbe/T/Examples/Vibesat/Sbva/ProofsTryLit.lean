@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Vibesat.Sbva.Ref
 public import LeanQbe.T.Examples.Vibesat.Sbva.Src
 public import LeanQbe.T.Examples.Vibesat.Sbva.Spec
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_steps_cap

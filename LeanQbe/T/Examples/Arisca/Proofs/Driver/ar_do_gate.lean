@@ -34,30 +34,6 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-private theorem gate_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = true) (ht : wp Γ Q X t m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
-
-private theorem gate_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
-    (hc : c.val = false) (hf : wp Γ Q X f m) :
-    wp Γ Q X (.jnz c t f) m :=
-  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
-
-private theorem gate_wp_ult_branch {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a b : Arg Val i32} {va vb : BitVec 32} {t f : Expr Val Cont rs} {m : Mem 64}
-    (ha : a.val = va) (hb : b.val = vb)
-    (ht : va.toNat < vb.toNat → wp Γ Q X t m)
-    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
-    wp Γ Q X (.let_ (Op.mk (.cmp .ult i32 .bool rfl) (a, b, ()))
-      fun p => .jnz (Arg.var p.1) t f) m := by
-  apply FC.Head.head_wp_cmp_bits ha hb
-  by_cases h : va.toNat < vb.toNat
-  · exact gate_wp_jnz_true (by simp only [Arg.val, evalBits_ult_eq_decide, h, decide_true]) (ht h)
-  · exact gate_wp_jnz_false (by simp only [Arg.val, evalBits_ult_eq_decide, h, decide_false]) (hf h)
-
 private theorem arCtxMem_iff_gate_upd {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
     {R : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')
     (hm : (array64 cx s.blk0 ⋆ array (t := i32) (cx + 616#64) s.u32Blk ⋆
@@ -183,7 +159,7 @@ private theorem ar_do_gate_out_wp {Γ : LeanQbe.T.Env}
       clear hinv hsO
       subst hokO
       dsimp (config := { failIfUnchanged := false }) only at hrec1 hj_le hk_1 hposO hOutsO hmO ⊢
-      apply gate_wp_ult_branch (va := j) (vb := nout) rfl rfl
+      apply ar_wp_ult_branch (va := j) (vb := nout) rfl rfl
       · intro hj_lt
         have hmO' : (arCtxMem cx sO ⋆ bytes sO.art artBytes ⋆ Frest) mO := by
           rw [show sO.art = s.art by rw [hsO_eq]]; exact hmO
@@ -191,12 +167,12 @@ private theorem ar_do_gate_out_wp {Γ : LeanQbe.T.Env}
           (by rw [show sO.art = s.art by rw [hsO_eq]]; exact hart64)
           (by rw [show sO.nw = s.nw by rw [hsO_eq]]; exact hnw4) hmO' ?_ ?_
         · intro _ mO1 hmO1
-          apply gate_wp_jnz_false rfl
+          apply ar_wp_jnz_false rfl
           rw [show sO.art = s.art by rw [hsO_eq]] at hmO1
           exact failPre sO mO1 (by rw [hsO_eq]; exact hrsn)
             (by rw [hsO_eq]; exact hrspt) hposO (by rw [hsO_eq]; rfl) hmO1
         · intro outj sO1 mO1 hu1 hposO1 hu2 hsO1_eq hmO1
-          apply gate_wp_jnz_true rfl
+          apply ar_wp_jnz_true rfl
           have hposO1' : s.pos.toNat ≤ s.nw.toNat → sO1.pos.toNat ≤ s.nw.toNat :=
             fun _ => by rw [show sO.nw = s.nw by rw [hsO_eq]] at hposO1; exact hposO1
           rw [show sO.art = s.art by rw [hsO_eq]] at hmO1
@@ -410,7 +386,7 @@ public theorem ar_do_gate_wp (Γ : LeanQbe.T.Env)
     refine gate_nw_step (F := Frest) (cx := cx) hNW rfl hart64 hnw4
       (by dsimp only [Frest, gateBodyMem]; exact sep_cast hm (by ac_rfl)) ?_ ?_
     · intro _ m1 hm1
-      apply gate_wp_jnz_false rfl
+      apply ar_wp_jnz_false rfl
       exact failPre s m1 hrsn hrspt id rfl hm1
     · intro kraw s1 m1 _ hs1_pos _ hs1_eq hm1
       have hs1_g : GateSame s s1 := by rw [hs1_eq]; rfl

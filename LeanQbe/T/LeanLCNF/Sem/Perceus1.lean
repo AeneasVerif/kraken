@@ -1197,13 +1197,13 @@ private theorem PApply_PRApply_combine {m : LcModule} {ct : CloTab} {Δp : PEnv}
   cases fn with
   | clo f arity fixed =>
     intro rem wr rcr Kp Xp Kr Xr Kc Xc hK hX hp hr
-    rw [PApply.eq_1] at hp; rw [PRApply.eq_1] at hr ⊢
+    unfold PApply at hp; unfold PRApply at hr ⊢
     dsimp only at hp hr ⊢
     by_cases hemp : args.isEmpty = true
     · simp only [hemp, ↓reduceIte] at hp hr ⊢; exact hK _ _ _ _ hp hr
     · simp only [hemp, Bool.false_eq_true, ↓reduceIte] at hp hr ⊢
       by_cases h0 : arity - fixed.length = 0
-      · simp [h0] at hr
+      · rw [dite_eq_left h0] at hr; exact False.elim hr
       · simp only [h0, ↓reduceDIte] at hp hr ⊢
         by_cases hlt : args.length < arity - fixed.length
         · simp only [hlt, ↓reduceDIte] at hp hr ⊢
@@ -1232,7 +1232,7 @@ private theorem PApply_PRApply_combine {m : LcModule} {ct : CloTab} {Δp : PEnv}
               fun c rem' wr' rcr' ⟨hx1, hx2⟩ => hX _ _ _ _ (hEp c hx1) (hEr c rem' wr' rcr' hx2)⟩
   | _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ hr
-    simp [PRApply] at hr
+    unfold PRApply at hr; exact False.elim hr
 termination_by _ args => args.length
 decreasing_by
   simp only [List.length_drop]

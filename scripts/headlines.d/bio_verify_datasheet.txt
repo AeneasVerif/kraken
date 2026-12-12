@@ -1,0 +1,47 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Layer L4 compositional datasheet & security theorems (W2-D, <= std3).
+
+# End-to-End BDMA Security & Address-Filter Isolation (BdmaIsolation)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.mainSfrOut_filter_fields
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.adapterOut_axi_indep_of_rsp
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.stepCdc_out_eq_moore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_subsystem_wf_and_flops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.stepBdmaSys_filter_outs
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_end_to_end_protected_exclusion
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_crossbar_window_and_decerr_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_silicon_quirk_sfr_config_bit6_bit7
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_top_page_always_gutter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_single_owner_read_txn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_single_owner_write_txn
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_crossbar_and_cdc_conservation_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_end_to_end_nonvacuous_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation.bdma_unmapped_decerr_witness
+
+# Host-Core Instruction Memory Exclusion & Program Loading (ImemSecurity)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_subsystem_wf_and_flops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_sfr_ctrl_enable_disable_sync
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_enabled_core_noninterference_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_disabled_core_halted_and_counter_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_apb_quiescent_after_three_idle_cycles
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_disabled_core_program_load_and_readback
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_disabled_program_load_witness
+
+# Host SFR / FIFO / Event / IRQ / Quantum / GPIO Datasheet (SubsystemDatasheet)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_alias_page_equivalence
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.fifoHub_host_push_wins
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.fifoHub_host_pull_wins
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_host_txf_write_pushes_fifo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_fifo_to_host_rxf_read_pulls_fifo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_disabled_cores_cannot_op_fifo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_fifo_threshold_events_exact
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_core_masked_event_visibility
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_irq_silicon_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_irq_silicon_bug_ch1_suppressed_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_quantum_internal_divider_period_wakeup
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_quantum_extclk_rising_edge_wakeup
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_gpio_mask_isolation_and_polarity
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_gpio_multicore_simultaneous_set_clr_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet.bio_gpio_input_sync_to_x21
+
+# Layer L4 Umbrella & Unified Non-Vacuity Check (DatasheetSummary)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.DatasheetSummary LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.DatasheetSummary.bio_datasheet_nonvacuous

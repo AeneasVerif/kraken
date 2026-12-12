@@ -43,20 +43,6 @@ open LeanQbe.T.Examples.Cec.Witness.Spec
 
 /-! ## 1. Arithmetic & Header Helpers -/
 
-private theorem parseCh_bv_some {bs : List UInt8} (c : UInt8) {p : BitVec 64} {ok : Bool}
-    {p' : BitVec 64} {cb : BitVec 8}
-    (h : ok = true → parseCh bs p.toNat ⟨cb⟩ = some p'.toNat)
-    (hok : ok = true) (hc : cb = c.toBitVec := by decide) :
-    parseCh bs p.toNat c = some p'.toNat := by
-  simpa [hc] using h hok
-
-private theorem parseCh0_bv_some {bs : List UInt8} (c : UInt8) {ok : Bool} {p' : BitVec 64}
-    {cb : BitVec 8}
-    (h : ok = true → parseCh bs (0#64).toNat ⟨cb⟩ = some p'.toNat)
-    (hok : ok = true) (hc : cb = c.toBitVec := by decide) :
-    parseCh bs 0 c = some p'.toNat := by
-  simpa [hc] using h hok
-
 private theorem parseAigerHdr19_of_parts {bs : List UInt8} {M I L O A : BitVec 32}
     {p13 pEnd : Nat} {fields : List Nat}
     (hPfx : parseAigerHdrPrefix bs = some (M.toNat, I.toNat, L.toNat, O.toNat, A.toNat, p13))
@@ -79,9 +65,6 @@ private theorem parseAigerHdr19_of_parts {bs : List UInt8} {M I L O A : BitVec 3
 
 private theorem align8Nat_le_add7 (n : Nat) : align8Nat n ≤ n + 7 := by
   unfold align8Nat; omega
-
-private theorem il_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private theorem il_cap_of_not_lt {cap : BitVec 64} (hNlt : ¬ cap < 168#64) :
     wcCtxBytesNat ≤ cap.toNat := by
@@ -225,7 +208,7 @@ public theorem wc_init_wp (Γ : Env) :
         bv64_no_wrap_of_not_lt ‹_›
       have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap
         (Nat.le_of_lt d.work_cap.isLt)
-        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (il_sep_of_eq hm (by ac_rfl))
+        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (wc_sep_of_eq hm (by ac_rfl))
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -248,7 +231,7 @@ public theorem wc_init_wp (Γ : Env) :
                   0#64).set_wit_ptr d.wit_ptr).set_wit_len d.wit_len).set_wit_pos
                     0#64).set_work_ptr d.work_ptr).set_work_cap d.work_cap := rfl
             rw [hEq]
-            exact il_sep_of_eq ‹_› (by ac_rfl)
+            exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 3. `wc_parse_hdr_wp` -/
 
@@ -396,18 +379,18 @@ private theorem wc_parse_hdr_pfx_and_tail {aigBs : List UInt8}
   rcases hTailF with ⟨rfl, hPEq⟩
   have hPfx : parseAigerHdrPrefix aigBs =
       some (mV.toNat, iV.toNat, lV.toNat, oV.toNat, aV.toNat, p13.toNat) := by
-    have c0 := parseCh0_bv_some 97 h0T hok0
-    have c1 := parseCh_bv_some 105 h1T hok1
-    have c2 := parseCh_bv_some 103 h2T hok2
-    have c3 := parseCh_bv_some 32 h3T hok3
+    have c0 := parseCh0_bv_some_wc 97 h0T hok0
+    have c1 := parseCh_bv_some_wc 105 h1T hok1
+    have c2 := parseCh_bv_some_wc 103 h2T hok2
+    have c3 := parseCh_bv_some_wc 32 h3T hok3
     have d4 := h4T hok4
-    have c5 := parseCh_bv_some 32 h5T hok5
+    have c5 := parseCh_bv_some_wc 32 h5T hok5
     have d6 := h6T hok6
-    have c7 := parseCh_bv_some 32 h7T hok7
+    have c7 := parseCh_bv_some_wc 32 h7T hok7
     have d8 := h8T hok8
-    have c9 := parseCh_bv_some 32 h9T hok9
+    have c9 := parseCh_bv_some_wc 32 h9T hok9
     have d10 := h10T hok10
-    have c11 := parseCh_bv_some 32 h11T hok11
+    have c11 := parseCh_bv_some_wc 32 h11T hok11
     have d12 := h12T hok12
     rw [hTake] at c0 c1 c2 c3 d4 c5 d6 c7 d8 c9 d10 c11 d12
     unfold parseAigerHdrPrefix
@@ -420,6 +403,37 @@ private theorem wc_parse_hdr_pfx_and_tail {aigBs : List UInt8}
     rw [d10]; dsimp only; rw [c11]; dsimp only
     rw [d12]; rfl
   exact ⟨hPfx, fieldsB, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩
+
+private theorem wc_parse_hdr_branch {cx : BitVec 64} {s : WcCtxState} {aigBs : List UInt8}
+    {mV iV lV oV aV bV cV jV fV nbad : BitVec 32} {p13 pEndB pEndF : BitVec 64}
+    {fieldsB : List Nat} {R : Mem 64 → Prop} {Q : Post [.bool]} {mEnd : Mem 64}
+    (hMS : mV.toNat ≤ aigerMaxM ∧ mV.toNat = iV.toNat + lV.toNat + aV.toNat)
+    (hPfx : parseAigerHdrPrefix aigBs =
+      some (mV.toNat, iV.toNat, lV.toNat, oV.toNat, aV.toNat, p13.toNat))
+    (hTailB : parseHdr19Tail aigBs p13.toNat 4 [] = some (fieldsB, pEndB.toNat))
+    (hbEq : bV.toNat = fieldsB.getD 0 0) (hcEq : cV.toNat = fieldsB.getD 1 0)
+    (hjEq : jV.toNat = fieldsB.getD 2 0) (hfEq : fV.toNat = fieldsB.getD 3 0)
+    (hPEq : pEndB.toNat = pEndF.toNat)
+    (hQ : ∀ (ok : Bool) (s' : WcCtxState) m',
+      (ok = true →
+        ∃ (hdr : AigerHdr19) (p1 : Nat),
+          parseAigerHdr19 aigBs = some (hdr, p1) ∧
+          s' = { s with
+            M := BitVec.ofNat 32 hdr.M, I := BitVec.ofNat 32 hdr.I, L := BitVec.ofNat 32 hdr.L
+            O := BitVec.ofNat 32 hdr.O, A := BitVec.ofNat 32 hdr.A
+            B := BitVec.ofNat 32 hdr.B, C := BitVec.ofNat 32 hdr.C
+            J := BitVec.ofNat 32 hdr.J, F := BitVec.ofNat 32 hdr.F
+            n_bad := BitVec.ofNat 32 (if hdr.B = 0 then hdr.O else hdr.B)
+            aig_pos := BitVec.ofNat 64 p1 } ∧
+          WcHdrMatch s' hdr ∧ s'.aig_pos.toNat = p1) →
+      (ok = false → s' = s) →
+      (Eq ((toWcCtx s').At cx) ⋆ bytesMem s.aig_ptr aigBs ⋆ R) m' → Q (ok, ()) m')
+    (hm : (Eq (((((((((((((toWcCtx s).set_M mV).set_I iV).set_L lV).set_O oV).set_A
+      aV).set_B bV).set_C cV).set_J jV).set_F fV).set_n_bad nbad).set_aig_pos pEndF).At cx) ⋆
+      bytesMem s.aig_ptr aigBs ⋆ R) mEnd)
+    (hNb : nbad = if bV = 0#32 then oV else bV) :
+    Q (true, ()) mEnd :=
+  wc_parse_hdr_finish hQ hPfx hTailB hbEq hcEq hjEq hfEq hPEq hMS.1 hMS.2 hNb hm
 
 /-- FrameCalc V2 WP soundness for `wc_parse_hdr`. -/
 public theorem wc_parse_hdr_wp (Γ : Env)
@@ -451,10 +465,10 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                   · fcall hTail; rename_i okF pEndF fV mF hFT _; fsteps_nogrp
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (il_sep_of_eq ‹_› (by ac_rfl))
+                                          (wc_sep_of_eq ‹_› (by ac_rfl))
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (il_sep_of_eq ‹_› (by ac_rfl))
+                                          (wc_sep_of_eq ‹_› (by ac_rfl))
                                     · fsteps
                                       · ftactic =>
                                           obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
@@ -462,56 +476,36 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                               h6T h7T h8T h9T h10T h11T h12T hBT hCT hJT hFT ‹_›
                                               ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
                                               ‹_› ‹_› ‹_›
-                                          have hMS : mV.toNat ≤ aigerMaxM ∧
-                                              mV.toNat = iV.toNat + lV.toNat + aV.toNat :=
-                                            (fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩
-                                          apply wc_parse_hdr_finish (nbad := oV) hQ hPfx hTailB
-                                            hbEq hcEq hjEq hfEq hPEq hMS.1 hMS.2
+                                          exact wc_parse_hdr_branch
+                                            ((fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩)
+                                            hPfx hTailB hbEq hcEq hjEq hfEq hPEq
+                                            hQ (wc_sep_of_eq ‹_› (by ac_rfl))
                                             (by
                                               simp only [show bV = 0#32 from ‹bV = 0›, ↓reduceIte])
-                                          have hEq : toWcCtx {
-                                              s with
-                                              M := mV, I := iV, L := lV, O := oV, A := aV
-                                              B := bV, C := cV, J := jV, F := fV
-                                              n_bad := oV, aig_pos := pEndF } =
-                                              (((((((((((toWcCtx s).set_M mV).set_I iV).set_L
-                                                lV).set_O oV).set_A aV).set_B bV).set_C cV).set_J
-                                                jV).set_F fV).set_n_bad oV).set_aig_pos pEndF := rfl
-                                          rw [hEq]; exact il_sep_of_eq ‹_› (by ac_rfl)
                                       · ftactic =>
                                           obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
                                             wc_parse_hdr_pfx_and_tail hTake h0T h1T h2T h3T h4T h5T
                                               h6T h7T h8T h9T h10T h11T h12T hBT hCT hJT hFT ‹_›
                                               ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_› ‹_›
                                               ‹_› ‹_› ‹_›
-                                          have hMS : mV.toNat ≤ aigerMaxM ∧
-                                              mV.toNat = iV.toNat + lV.toNat + aV.toNat :=
-                                            (fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩
-                                          apply wc_parse_hdr_finish (nbad := bV) hQ hPfx hTailB
-                                            hbEq hcEq hjEq hfEq hPEq hMS.1 hMS.2
+                                          exact wc_parse_hdr_branch
+                                            ((fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩)
+                                            hPfx hTailB hbEq hcEq hjEq hfEq hPEq
+                                            hQ (wc_sep_of_eq ‹_› (by ac_rfl))
                                             (by
                                               simp only [show bV ≠ 0#32 from ‹¬bV = 0›, ↓reduceIte])
-                                          have hEq : toWcCtx {
-                                              s with
-                                              M := mV, I := iV, L := lV, O := oV, A := aV
-                                              B := bV, C := cV, J := jV, F := fV
-                                              n_bad := bV, aig_pos := pEndF } =
-                                              (((((((((((toWcCtx s).set_M mV).set_I iV).set_L
-                                                lV).set_O oV).set_A aV).set_B bV).set_C cV).set_J
-                                                jV).set_F fV).set_n_bad bV).set_aig_pos pEndF := rfl
-                                          rw [hEq]; exact il_sep_of_eq ‹_› (by ac_rfl)
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (il_sep_of_eq ‹_› (by ac_rfl))
+                                          (wc_sep_of_eq ‹_› (by ac_rfl))
                                   · ftactic =>
                                       exact hQ false s mJ (fun h => by cases h) (fun _ => rfl)
-                                        (il_sep_of_eq ‹_› (by ac_rfl))
+                                        (wc_sep_of_eq ‹_› (by ac_rfl))
                                 · ftactic =>
                                     exact hQ false s mC (fun h => by cases h) (fun _ => rfl)
-                                      (il_sep_of_eq ‹_› (by ac_rfl))
+                                      (wc_sep_of_eq ‹_› (by ac_rfl))
                               · ftactic =>
                                   exact hQ false s mB (fun h => by cases h) (fun _ => rfl)
-                                    (il_sep_of_eq ‹_› (by ac_rfl))
+                                    (wc_sep_of_eq ‹_› (by ac_rfl))
                             · ftactic => exact hFailM
                           · ftactic => exact hFailM
                         · ftactic => exact hFailM
@@ -549,6 +543,69 @@ private theorem wc_layout_ok_of_mem {s s' : WcCtxState} {R : Mem 64 → Prop} {m
   have hNb := h8.2.2.2.2.2.2.2.2.2
   exact ⟨s', lnxt, lrst, bad, cons, ands, val, st, hPres, hPtrs,
     hL ▸ h1, hL ▸ h2, hNb ▸ h3, hC ▸ h4, hA ▸ h5, hM ▸ h6, hL ▸ h7, hArena⟩
+
+private theorem wc_layout_ctx_eq (s : WcCtxState) :
+    let s' : WcCtxState := { s with
+      lnxt := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat
+      lrst := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat))
+      bad := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) +
+        BitVec.ofNat 64 (align8Nat s.L.toNat)
+      cons := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) +
+        BitVec.ofNat 64 (align8Nat s.L.toNat) + BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat))
+      ands := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) +
+        BitVec.ofNat 64 (align8Nat s.L.toNat) + BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) +
+        BitVec.ofNat 64 (align8Nat (4 * s.C.toNat))
+      val := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) +
+        BitVec.ofNat 64 (align8Nat s.L.toNat) + BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) +
+        BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) + BitVec.ofNat 64 (8 * s.A.toNat)
+      state := s.work_ptr + BitVec.ofNat 64 wcCtxBytesNat +
+        BitVec.ofNat 64 (align8Nat (4 * s.L.toNat)) + BitVec.ofNat 64 (align8Nat s.L.toNat) +
+        BitVec.ofNat 64 (align8Nat (4 * s.n_bad.toNat)) +
+        BitVec.ofNat 64 (align8Nat (4 * s.C.toNat)) +
+        BitVec.ofNat 64 (8 * s.A.toNat) + BitVec.ofNat 64 (align8Nat (s.M.toNat + 1))
+    }
+    toWcCtx s' =
+      (((((((toWcCtx s).set_lnxt (s.work_ptr + 168#64)).set_lrst
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64))).set_bad
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64) +
+          (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_cons
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64) +
+          (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_ands
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64) +
+          (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_val
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64) +
+          (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          8#64 * BitVec.setWidth 64 s.A)).set_state
+        (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
+          0xFFFFFFFFFFFFFFF8#64) +
+          (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
+          8#64 * BitVec.setWidth 64 s.A +
+          (BitVec.setWidth 64 s.M + 8#64 &&& 0xFFFFFFFFFFFFFFF8#64)) := by
+  intro s'
+  have h0 : toWcCtx s' =
+      (((((((toWcCtx s).set_lnxt s'.lnxt).set_lrst s'.lrst).set_bad s'.bad).set_cons
+        s'.cons).set_ands s'.ands).set_val s'.val).set_state s'.state := rfl
+  rw [h0]; dsimp only [s']
+  rw [show BitVec.ofNat 64 wcCtxBytesNat = 168#64 from rfl,
+    ← il_align4_bv s.L, ← il_align1_bv s.L, ← il_align4_bv s.n_bad,
+    ← il_align4_bv s.C, ← il_mul8_bv s.A, ← il_alignM_bv s.M]
 
 /-- FrameCalc V2 WP soundness for `wc_layout`. -/
 public theorem wc_layout_wp (Γ : Env) :
@@ -599,46 +656,8 @@ public theorem wc_layout_wp (Γ : Env) :
         have hPres : WcLayoutPreserves s' s :=
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
         refine wc_layout_ok_of_mem hPres hPtrs ?_
-        rw [wcCtxMem_eq_At]
-        have hEq : toWcCtx s' =
-            (((((((toWcCtx s).set_lnxt (s.work_ptr + 168#64)).set_lrst
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64))).set_bad
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64) +
-                (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_cons
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64) +
-                (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_ands
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64) +
-                (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64))).set_val
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64) +
-                (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                8#64 * BitVec.setWidth 64 s.A)).set_state
-              (s.work_ptr + 168#64 + (4#64 * BitVec.setWidth 64 s.L + 7#64 &&&
-                0xFFFFFFFFFFFFFFF8#64) +
-                (BitVec.setWidth 64 s.L + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.n_bad + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                (4#64 * BitVec.setWidth 64 s.C + 7#64 &&& 0xFFFFFFFFFFFFFFF8#64) +
-                8#64 * BitVec.setWidth 64 s.A +
-                (BitVec.setWidth 64 s.M + 8#64 &&& 0xFFFFFFFFFFFFFFF8#64)) := by
-          have h0 : toWcCtx s' =
-              (((((((toWcCtx s).set_lnxt s'.lnxt).set_lrst s'.lrst).set_bad s'.bad).set_cons
-                s'.cons).set_ands s'.ands).set_val s'.val).set_state s'.state := rfl
-          rw [h0]
-          dsimp only [s']
-          rw [show BitVec.ofNat 64 wcCtxBytesNat = 168#64 from rfl,
-            ← il_align4_bv s.L, ← il_align1_bv s.L, ← il_align4_bv s.n_bad,
-            ← il_align4_bv s.C, ← il_mul8_bv s.A, ← il_alignM_bv s.M]
-        rw [hEq]
-        exact il_sep_of_eq ‹_› (by ac_rfl)
+        rw [wcCtxMem_eq_At, wc_layout_ctx_eq s]
+        exact wc_sep_of_eq ‹_› (by ac_rfl)
     · ftactic => intro h; cases h
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

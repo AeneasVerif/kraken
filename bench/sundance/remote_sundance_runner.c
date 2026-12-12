@@ -13,29 +13,15 @@
  * `--fast-certified`) timing in `sundance_bench_v1` JSONL.
  */
 #define _GNU_SOURCE
+#define C99_RUNNER_KIT_FULL
+#include "../../scripts/perf/c99_runner_kit.h"
 #include <ctype.h>
-#include <errno.h>
-#include <fcntl.h>
-#include <inttypes.h>
-#include <poll.h>
-#include <sched.h>
-#include <signal.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
 #include <sys/resource.h>
-#include <sys/stat.h>
 #include <sys/time.h>
-#include <sys/types.h>
-#include <sys/wait.h>
-#include <time.h>
-#include <unistd.h>
 
 #define MAX_LANES 16
-#define MAX_CPUS 1024
+#define MAX_CPUS C99_MAX_CPUS
 #define MAX_WORKERS 256
-#define MAX_EXEC_ARGS 64
 #define CAPTURE_CAP 65536
 #define DEFAULT_HEAVY_WORK_MB 1024ULL
 #define DEFAULT_MAX_HEAVY_SLOTS 32
@@ -140,30 +126,8 @@ typedef struct {
   int nsiblings;
 } PhysCore;
 
-typedef struct {
-  uint64_t idle;
-  uint64_t total;
-  int valid;
-} CpuStat;
-
-static double now_sec(void) {
-  struct timespec ts;
-  clock_gettime(CLOCK_MONOTONIC, &ts);
-  return (double)ts.tv_sec + (double)ts.tv_nsec * 1e-9;
-}
-
-static const char *host_arch_str(void) {
-#if defined(__x86_64__) || defined(_M_X64)
-  return "x86_64";
-#elif defined(__aarch64__)
-  return "aarch64";
-#else
-  return "unknown";
-#endif
-}
-
 static void detect_cpu_model(char *out, size_t cap) {
-  snprintf(out, cap, "%s", host_arch_str());
+  snprintf(out, cap, "%s", c99_host_arch_str());
   FILE *f = fopen("/proc/cpuinfo", "r");
   if (!f) return;
   char line[512];
@@ -189,98 +153,7 @@ static void detect_cpu_model(char *out, size_t cap) {
 }
 
 static void json_write_escaped(FILE *f, const char *s) {
-  fputc('"', f);
-  if (s) {
-    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-      if (*p == '"' || *p == '\\') {
-        fputc('\\', f);
-        fputc((int)*p, f);
-      } else if (*p == '\n') {
-        fputs("\\n", f);
-      } else if (*p == '\r') {
-        fputs("\\r", f);
-      } else if (*p == '\t') {
-        fputs("\\t", f);
-      } else if (*p < 0x20) {
-        fprintf(f, "\\u%04x", (unsigned)*p);
-      } else {
-        fputc((int)*p, f);
-      }
-    }
-  }
-  fputc('"', f);
-}
-
-static int read_int_file(const char *path, int defv) {
-  FILE *f = fopen(path, "r");
-  if (!f) return defv;
-  int v = defv;
-  if (fscanf(f, "%d", &v) != 1) v = defv;
-  fclose(f);
-  return v;
-}
-
-static int parse_sibling_list(const char *path, int fallback_cpu, int *out, int cap) {
-  FILE *f = fopen(path, "r");
-  if (!f) {
-    if (cap > 0) { out[0] = fallback_cpu; return 1; }
-    return 0;
-  }
-  char buf[512];
-  if (!fgets(buf, sizeof(buf), f)) {
-    fclose(f);
-    if (cap > 0) { out[0] = fallback_cpu; return 1; }
-    return 0;
-  }
-  fclose(f);
-  int cnt = 0;
-  char *save = NULL;
-  for (char *tok = strtok_r(buf, ",\n\r", &save); tok && cnt < cap;
-       tok = strtok_r(NULL, ",\n\r", &save)) {
-    char *dash = strchr(tok, '-');
-    if (dash) {
-      *dash = '\0';
-      int a = atoi(tok);
-      int b = atoi(dash + 1);
-      for (int c = a; c <= b && cnt < cap; c++) out[cnt++] = c;
-    } else {
-      out[cnt++] = atoi(tok);
-    }
-  }
-  if (cnt == 0 && cap > 0) { out[0] = fallback_cpu; return 1; }
-  return cnt;
-}
-
-static int read_proc_stat(CpuStat *stats, int max_cpus) {
-  FILE *f = fopen("/proc/stat", "r");
-  if (!f) return 0;
-  for (int i = 0; i < max_cpus; i++) stats[i].valid = 0;
-  char line[1024];
-  int found = 0;
-  while (fgets(line, sizeof(line), f)) {
-    if (strncmp(line, "cpu", 3) != 0 || line[3] < '0' || line[3] > '9') continue;
-    char *endp = NULL;
-    long cid = strtol(line + 3, &endp, 10);
-    if (cid < 0 || cid >= max_cpus || !endp) continue;
-    uint64_t vals[10];
-    int nvals = 0;
-    char *p = endp;
-    while (*p && nvals < 10) {
-      while (*p == ' ' || *p == '\t') p++;
-      if (*p < '0' || *p > '9') break;
-      vals[nvals++] = (uint64_t)strtoull(p, &p, 10);
-    }
-    if (nvals >= 4) {
-      uint64_t tot = 0;
-      for (int i = 0; i < nvals; i++) tot += vals[i];
-      stats[cid].idle = vals[3] + (nvals >= 5 ? vals[4] : 0ULL);
-      stats[cid].total = tot;
-      stats[cid].valid = 1;
-      found++;
-    }
-  }
-  fclose(f);
-  return found > 0;
+  c99_write_json_escaped(f, s ? s : "");
 }
 
 static int discover_physical_cores(const char *cpu_spec, int no_pin, int *out_cpus, int max_out) {
@@ -320,10 +193,10 @@ static int discover_physical_cores(const char *cpu_spec, int no_pin, int *out_cp
       snprintf(p_pkg, sizeof(p_pkg), "/sys/devices/system/cpu/cpu%d/topology/physical_package_id", cpu);
       snprintf(p_core, sizeof(p_core), "/sys/devices/system/cpu/cpu%d/topology/core_id", cpu);
       snprintf(p_sib, sizeof(p_sib), "/sys/devices/system/cpu/cpu%d/topology/thread_siblings_list", cpu);
-      int pkg = read_int_file(p_pkg, 0);
+      int pkg = c99_read_int_file(p_pkg, 0);
       if (pass == 0 && pkg != 0) continue;
       if (pass == 1 && pkg == 0) continue;
-      int core_id = read_int_file(p_core, cpu);
+      int core_id = c99_read_int_file(p_core, cpu);
       int dup = 0;
       for (int i = 0; i < ncores; i++) {
         if (seen_pkg[i] == pkg && seen_core[i] == core_id) { dup = 1; break; }
@@ -333,7 +206,7 @@ static int discover_physical_cores(const char *cpu_spec, int no_pin, int *out_cp
       seen_core[ncores] = core_id;
       cores[ncores].cpu = cpu;
       cores[ncores].pkg = pkg;
-      cores[ncores].nsiblings = parse_sibling_list(p_sib, cpu, cores[ncores].siblings, 64);
+      cores[ncores].nsiblings = c99_parse_sibling_list(p_sib, cpu, cores[ncores].siblings, 64);
       ncores++;
     }
   }
@@ -348,21 +221,16 @@ static int discover_physical_cores(const char *cpu_spec, int no_pin, int *out_cp
 
   double score[MAX_CPUS];
   for (int i = 0; i < ncores; i++) score[i] = (cores[i].pkg == 0 ? 10.0 : 0.0);
-  CpuStat s0[MAX_CPUS], s1[MAX_CPUS];
-  if (read_proc_stat(s0, MAX_CPUS)) {
+  C99CpuStat s0[MAX_CPUS], s1[MAX_CPUS];
+  if (c99_read_proc_stat(s0, MAX_CPUS)) {
     struct timespec sl = {0, 40000000};
     nanosleep(&sl, NULL);
-    if (read_proc_stat(s1, MAX_CPUS)) {
+    if (c99_read_proc_stat(s1, MAX_CPUS)) {
       for (int i = 0; i < ncores; i++) {
         double min_sib = 1.0;
         for (int j = 0; j < cores[i].nsiblings; j++) {
-          int sc = cores[i].siblings[j];
-          if (sc >= 0 && sc < MAX_CPUS && s0[sc].valid && s1[sc].valid) {
-            uint64_t dt = s1[sc].total - s0[sc].total;
-            uint64_t di = s1[sc].idle - s0[sc].idle;
-            double f = dt > 0 ? ((double)di / (double)dt) : 1.0;
-            if (f < min_sib) min_sib = f;
-          }
+          double f = c99_cpu_idle_frac(s0, s1, cores[i].siblings[j]);
+          if (f < min_sib) min_sib = f;
         }
         score[i] += min_sib;
       }
@@ -440,12 +308,11 @@ static void resolve_instance_path(const char *archive_dir, const char *bundle_di
 }
 
 static uint32_t rd_u32_le(const uint8_t *p, size_t off) {
-  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) |
-         ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
+  return c99_read_u32_le(p + off);
 }
 
 static uint64_t rd_u64_le(const uint8_t *p, size_t off) {
-  return (uint64_t)rd_u32_le(p, off) | ((uint64_t)rd_u32_le(p, off + 4) << 32);
+  return c99_read_u64_le(p + off);
 }
 
 /* ---- Pure-C99 Zero-Dependency XZ / LZMA2 Streaming Decoder ---- */
@@ -555,15 +422,14 @@ static int xz_read_vli_stream(XzReader *r, uint32_t *crc32_acc, uint64_t *bytes_
   return 0;
 }
 
-static int write_all_fd(int fd, const uint8_t *buf, size_t len) {
+static int rw_all_fd(int fd, void *buf, size_t len, int is_write) {
+  uint8_t *p = (uint8_t *)buf;
   size_t off = 0;
   while (off < len) {
-    ssize_t w = write(fd, buf + off, len - off);
-    if (w < 0) {
-      if (errno == EINTR) continue;
-      return -1;
-    }
-    off += (size_t)w;
+    ssize_t n = is_write ? write(fd, p + off, len - off) : read(fd, p + off, len - off);
+    if (n > 0) off += (size_t)n;
+    else if (n < 0 && errno == EINTR) continue;
+    else return -1;
   }
   return 0;
 }
@@ -588,7 +454,7 @@ static int xz_dict_flush(XzDictOut *d) {
     size_t n = d->dict_pos - d->flush_pos;
     if (d->check_id == 1u) d->crc32_val = xz_crc32_step(d->crc32_val, p, n);
     else if (d->check_id == 4u) d->crc64_val = xz_crc64_step(d->crc64_val, p, n);
-    if (write_all_fd(d->out_fd, p, n) != 0) return 0;
+    if (rw_all_fd(d->out_fd, (void *)p, n, 1) != 0) return 0;
     d->flush_pos = d->dict_pos;
   }
   return 1;
@@ -1323,29 +1189,6 @@ static void inspect_cpcp_file(const char *cert_path, CertSummary *cs) {
   free(buf);
 }
 
-static void drain_fd(int fd, char *dst, size_t cap, size_t *len, int *eof_flag) {
-  char tmp[4096];
-  for (;;) {
-    ssize_t n = read(fd, tmp, sizeof(tmp));
-    if (n > 0) {
-      size_t cp = (size_t)n;
-      if (*len + cp >= cap - 1) cp = cap - 1 - *len;
-      if (cp > 0) {
-        memcpy(dst + *len, tmp, cp);
-        *len += cp;
-      }
-    } else if (n == 0) {
-      *eof_flag = 1;
-      break;
-    } else {
-      if (errno == EINTR) continue;
-      if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-      *eof_flag = 1;
-      break;
-    }
-  }
-}
-
 static int contains_ci(const char *hay, const char *needle) {
   if (!hay || !needle || !needle[0]) return 0;
   size_t nlen = strlen(needle);
@@ -1382,7 +1225,7 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
     return;
   }
 
-  double t0 = now_sec();
+  double t0 = c99_now_sec();
   pid_t pid = fork();
   if (pid < 0) {
     close(p_out[0]); close(p_out[1]);
@@ -1437,7 +1280,7 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
   size_t out_len = 0, err_len = 0;
   int eof_out = 0, eof_err = 0;
   while (!eof_out || !eof_err) {
-    double elapsed = now_sec() - t0;
+    double elapsed = c99_now_sec() - t0;
     if (timeout_s > 0.0 && elapsed >= timeout_s) {
       out->timed_out = 1;
       (void)kill(-pid, SIGKILL);
@@ -1460,15 +1303,15 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
     int pr = poll(pfds, 2, rem_ms);
     if (pr > 0) {
       if (!eof_out && (pfds[0].revents & (POLLIN | POLLHUP | POLLERR))) {
-        drain_fd(p_out[0], out->stdout_buf, sizeof(out->stdout_buf), &out_len, &eof_out);
+        c99_drain_fd(p_out[0], out->stdout_buf, sizeof(out->stdout_buf), &out_len, &eof_out);
       }
       if (!eof_err && (pfds[1].revents & (POLLIN | POLLHUP | POLLERR))) {
-        drain_fd(p_err[0], err_buf, sizeof(err_buf), &err_len, &eof_err);
+        c99_drain_fd(p_err[0], err_buf, sizeof(err_buf), &err_len, &eof_err);
       }
     }
   }
-  drain_fd(p_out[0], out->stdout_buf, sizeof(out->stdout_buf), &out_len, &eof_out);
-  drain_fd(p_err[0], err_buf, sizeof(err_buf), &err_len, &eof_err);
+  c99_drain_fd(p_out[0], out->stdout_buf, sizeof(out->stdout_buf), &out_len, &eof_out);
+  c99_drain_fd(p_err[0], err_buf, sizeof(err_buf), &err_len, &eof_err);
   close(p_out[0]);
   close(p_err[0]);
   out->stdout_buf[out_len] = '\0';
@@ -1480,7 +1323,7 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
   while (wait4(pid, &status, 0, &ru) < 0) {
     if (errno != EINTR) break;
   }
-  out->wall_ms = (now_sec() - t0) * 1000.0;
+  out->wall_ms = (c99_now_sec() - t0) * 1000.0;
   out->peak_rss_kb = (long)ru.ru_maxrss;
 
   if (WIFEXITED(status)) {
@@ -1501,14 +1344,21 @@ static void run_bounded_proc(char *const argv[], int cpu, double timeout_s, uint
   snprintf(out->stderr_tail, sizeof(out->stderr_tail), "%s", err_buf + tail_off);
 }
 
-static int find_json_num(const char *s, const char *key, double *out_v) {
+static const char *find_json_key_val(const char *s, const char *key, const char *suffix) {
   char pat[96];
-  snprintf(pat, sizeof(pat), "\"%s\":", key);
+  snprintf(pat, sizeof(pat), "\"%s\"%s", key, suffix);
   const char *p = strstr(s, pat);
-  if (!p) return 0;
+  if (!p) return NULL;
   p += strlen(pat);
-  while (*p == ' ' || *p == '\t') p++;
-  if (strncmp(p, "null", 4) == 0) return 0;
+  if (suffix[1] != '"') {
+    while (*p == ' ' || *p == '\t') p++;
+  }
+  return p;
+}
+
+static int find_json_num(const char *s, const char *key, double *out_v) {
+  const char *p = find_json_key_val(s, key, ":");
+  if (!p || strncmp(p, "null", 4) == 0) return 0;
   char *endp = NULL;
   double v = strtod(p, &endp);
   if (endp == p) return 0;
@@ -1517,13 +1367,8 @@ static int find_json_num(const char *s, const char *key, double *out_v) {
 }
 
 static int find_json_u64(const char *s, const char *key, uint64_t *out_v) {
-  char pat[96];
-  snprintf(pat, sizeof(pat), "\"%s\":", key);
-  const char *p = strstr(s, pat);
-  if (!p) return 0;
-  p += strlen(pat);
-  while (*p == ' ' || *p == '\t') p++;
-  if (*p < '0' || *p > '9') return 0;
+  const char *p = find_json_key_val(s, key, ":");
+  if (!p || *p < '0' || *p > '9') return 0;
   char *endp = NULL;
   unsigned long long v = strtoull(p, &endp, 10);
   if (endp == p) return 0;
@@ -1532,11 +1377,8 @@ static int find_json_u64(const char *s, const char *key, uint64_t *out_v) {
 }
 
 static int find_json_str(const char *s, const char *key, char *dst, size_t cap) {
-  char pat[96];
-  snprintf(pat, sizeof(pat), "\"%s\":\"", key);
-  const char *p = strstr(s, pat);
+  const char *p = find_json_key_val(s, key, ":\"");
   if (!p) return 0;
-  p += strlen(pat);
   size_t i = 0;
   while (*p && *p != '"' && i + 1 < cap) dst[i++] = *p++;
   dst[i] = '\0';
@@ -1611,6 +1453,42 @@ static void parse_external_verdict(const char *txt, char *verdict_out, size_t ca
   }
 }
 
+static void set_row_status(BenchRow *row, const char *verdict, const char *proof_mode,
+                           const char *error_tag, int exit_code) {
+  if (verdict) snprintf(row->verdict, sizeof(row->verdict), "%s", verdict);
+  if (proof_mode) snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", proof_mode);
+  if (error_tag) snprintf(row->error_tag, sizeof(row->error_tag), "%s", error_tag);
+  row->exit_code = exit_code;
+}
+
+static void populate_cert_meta(BenchRow *row, const char *cert_path, CertSummary *cs_out) {
+  row->cert_bytes = file_size_u64(cert_path);
+  inspect_cpcp_file(cert_path, cs_out);
+  if (cs_out->cert_steps > 0) row->cert_steps = cs_out->cert_steps;
+  row->n_subcerts = cs_out->n_kinds;
+  for (int i = 0; i < cs_out->n_kinds; i++) {
+    snprintf(row->subcerts[i], sizeof(row->subcerts[i]), "%s", cs_out->kinds[i]);
+  }
+}
+
+static void run_cpcp_checker(
+    const char *chk_bin, char *work_mb_str, char *prob_path, char *cert_path,
+    int cpu, double eff_timeout_s, uint64_t eff_mem_mb,
+    BenchRow *row, ProcResult *pr_out, ParsedTelem *pt_out, double *ms_out, int *crc_out) {
+  char *argv[12] = {
+      (char *)chk_bin, "--work-mb", work_mb_str, "--json", "--exit-zero",
+      prob_path, cert_path, NULL};
+  run_bounded_proc(argv, cpu, eff_timeout_s, eff_mem_mb, pr_out);
+  if (pr_out->peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr_out->peak_rss_kb;
+  parse_telem_output(pr_out->stdout_buf, pt_out);
+  *ms_out = pt_out->has_check_ms ? pt_out->check_ms
+                                 : (pt_out->has_internal_ms ? pt_out->internal_ms : pr_out->wall_ms);
+  int dead = (pr_out->timed_out || pr_out->oom_killed);
+  *crc_out = (!dead && pt_out->has_check_rc)
+                 ? pt_out->check_rc
+                 : (!dead && pr_out->exit_code == 0 ? 1 : 0);
+}
+
 static void execute_bench_task(
     const BenchInstance *inst, int inst_idx, const BenchLane *lane, int lane_idx,
     int rep, int cpu, uint64_t seq_id, const char *bundle_dir, const char *archive_dir,
@@ -1664,69 +1542,37 @@ static void execute_bench_task(
   if (strcmp(lane->kind, "checker_only") == 0) {
     snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "standalone_check");
     if (strcmp(inst->kind, "cpc1_chk") != 0 || !cert_in_path[0]) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "unknown");
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "missing_cpc1_pair");
-      row->exit_code = 2;
+      set_row_status(row, "unknown", NULL, "missing_cpc1_pair", 2);
       return;
     }
     row->prob_bytes = file_size_u64(in_path);
-    row->cert_bytes = file_size_u64(cert_in_path);
     CertSummary cs;
-    inspect_cpcp_file(cert_in_path, &cs);
-    row->cert_steps = cs.cert_steps;
-    row->n_subcerts = cs.n_kinds;
-    for (int i = 0; i < cs.n_kinds; i++) {
-      snprintf(row->subcerts[i], sizeof(row->subcerts[i]), "%s", cs.kinds[i]);
-    }
-
-    char *argv[12];
-    int ac = 0;
-    argv[ac++] = solver_path;
-    argv[ac++] = "--work-mb";
-    argv[ac++] = work_mb_str;
-    argv[ac++] = "--json";
-    argv[ac++] = "--exit-zero";
-    argv[ac++] = in_path;
-    argv[ac++] = cert_in_path;
-    argv[ac] = NULL;
+    populate_cert_meta(row, cert_in_path, &cs);
 
     ProcResult pr;
-    run_bounded_proc(argv, cpu, eff_timeout_s, eff_mem_mb, &pr);
-    row->peak_rss_kb = pr.peak_rss_kb;
-    row->exit_code = pr.exit_code;
-    if (pr.timed_out) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "timeout");
-      row->check_ms = pr.wall_ms;
-      row->total_certified_ms = pr.wall_ms;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "timeout");
-      return;
-    }
-    if (pr.oom_killed) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
-      row->check_ms = pr.wall_ms;
-      row->total_certified_ms = pr.wall_ms;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom");
-      return;
-    }
     ParsedTelem pt;
-    parse_telem_output(pr.stdout_buf, &pt);
-    double cms = pt.has_check_ms ? pt.check_ms : (pt.has_internal_ms ? pt.internal_ms : pr.wall_ms);
-    int crc = pt.has_check_rc ? pt.check_rc : (pr.exit_code == 0 ? 1 : 0);
-    row->check_ms = cms;
-    row->total_certified_ms = cms;
+    double cms = 0.0;
+    int crc = 0;
+    run_cpcp_checker(solver_path, work_mb_str, in_path, cert_in_path,
+                     cpu, eff_timeout_s, eff_mem_mb, row, &pr, &pt, &cms, &crc);
+    row->exit_code = pr.exit_code;
+    row->check_ms = (pr.timed_out || pr.oom_killed) ? pr.wall_ms : cms;
+    row->total_certified_ms = row->check_ms;
+    if (pr.timed_out || pr.oom_killed) {
+      const char *tag = pr.timed_out ? "timeout" : "oom";
+      set_row_status(row, tag, NULL, tag, pr.exit_code);
+      return;
+    }
     row->has_check_rc = 1;
     row->check_rc = crc;
     if (pr.exit_code != 0 && !pt.has_check_rc) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "checker_exec_err");
+      set_row_status(row, "err", NULL, "checker_exec_err", pr.exit_code);
     } else if (crc == 1) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "unsat");
-      row->exit_code = 20;
+      set_row_status(row, "unsat", NULL, NULL, 20);
     } else {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "unknown");
-      if (!cs.has_subart && strcmp(inst->expected, "unsat") == 0) {
-        snprintf(row->error_tag, sizeof(row->error_tag), "%s", "cert_check_failed");
-      }
+      set_row_status(row, "unknown", NULL,
+                     (!cs.has_subart && strcmp(inst->expected, "unsat") == 0) ? "cert_check_failed" : NULL,
+                     pr.exit_code);
     }
     return;
   }
@@ -1808,28 +1654,13 @@ static void execute_bench_task(
     ProcResult pr1;
     run_bounded_proc(argv1, cpu, eff_timeout_s, eff_mem_mb, &pr1);
     if (pr1.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr1.peak_rss_kb;
-    if (pr1.timed_out) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "timeout");
+    if (pr1.timed_out || pr1.oom_killed ||
+        (pr1.exit_code != 0 && pr1.exit_code != 10 && pr1.exit_code != 20)) {
+      const char *v = pr1.timed_out ? "timeout" : (pr1.oom_killed ? "oom" : "err");
+      const char *tag = pr1.timed_out ? "timeout" : (pr1.oom_killed ? "oom" : "solve_only_err");
       row->solve_only_ms = pr1.wall_ms;
       row->total_certified_ms = pr1.wall_ms;
-      row->exit_code = pr1.exit_code;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "timeout");
-      goto cleanup_tmp;
-    }
-    if (pr1.oom_killed) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
-      row->solve_only_ms = pr1.wall_ms;
-      row->total_certified_ms = pr1.wall_ms;
-      row->exit_code = pr1.exit_code;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom");
-      goto cleanup_tmp;
-    }
-    if (pr1.exit_code != 0 && pr1.exit_code != 10 && pr1.exit_code != 20) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-      row->solve_only_ms = pr1.wall_ms;
-      row->total_certified_ms = pr1.wall_ms;
-      row->exit_code = pr1.exit_code;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "solve_only_err");
+      set_row_status(row, v, NULL, tag, pr1.exit_code);
       goto cleanup_tmp;
     }
     ParsedTelem pt1;
@@ -1872,28 +1703,15 @@ static void execute_bench_task(
     run_bounded_proc(argv2, cpu, eff_timeout_s, eff_mem_mb, &pr2);
     if (pr2.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr2.peak_rss_kb;
     row->exit_code = pr2.exit_code;
-    if (pr2.timed_out) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "timeout");
+    if (pr2.timed_out || pr2.oom_killed ||
+        (pr2.exit_code != 0 && pr2.exit_code != 10 && pr2.exit_code != 20)) {
+      const char *v = pr2.timed_out ? "timeout" : (pr2.oom_killed ? "oom" : "err");
+      const char *tag = pr2.timed_out ? "timeout_emit"
+                                      : (pr2.oom_killed ? "oom_emit" : "solve_emit_err");
       row->solve_emit_ms = pr2.wall_ms;
       if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
       row->total_certified_ms = pr2.wall_ms;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "timeout_emit");
-      goto cleanup_tmp;
-    }
-    if (pr2.oom_killed) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "oom");
-      row->solve_emit_ms = pr2.wall_ms;
-      if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
-      row->total_certified_ms = pr2.wall_ms;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "oom_emit");
-      goto cleanup_tmp;
-    }
-    if (pr2.exit_code != 0 && pr2.exit_code != 10 && pr2.exit_code != 20) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-      row->solve_emit_ms = pr2.wall_ms;
-      if (fast_certified) row->solve_only_ms = row->solve_emit_ms;
-      row->total_certified_ms = pr2.wall_ms;
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "solve_emit_err");
+      set_row_status(row, v, NULL, tag, pr2.exit_code);
       goto cleanup_tmp;
     }
     ParsedTelem pt2;
@@ -1912,101 +1730,57 @@ static void execute_bench_task(
 
   /* Stage 3 & 4: Certificate checking (`sundance_chk_qbe`) or model validation + `total_certified_ms`. */
   if (stage2_rc == 20ULL) {
-    row->cert_bytes = file_size_u64(tmp_cert);
     CertSummary cs;
-    inspect_cpcp_file(tmp_cert, &cs);
-    if (cs.cert_steps > 0) row->cert_steps = cs.cert_steps;
-    row->n_subcerts = cs.n_kinds;
-    for (int i = 0; i < cs.n_kinds; i++) {
-      snprintf(row->subcerts[i], sizeof(row->subcerts[i]), "%s", cs.kinds[i]);
-    }
+    populate_cert_meta(row, tmp_cert, &cs);
 
     if (!check_cert || !checker_path[0]) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "unsat");
-      snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "cpcp_unchecked");
       row->check_ms = 0.0;
       row->total_certified_ms = row->solve_emit_ms;
-      row->exit_code = 20;
+      set_row_status(row, "unsat", "cpcp_unchecked", NULL, 20);
     } else if (row->prob_bytes == 0ULL || row->cert_bytes == 0ULL) {
-      snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-      snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "cpcp_checked");
-      snprintf(row->error_tag, sizeof(row->error_tag), "%s", "missing_emitted_cert");
+      set_row_status(row, "err", "cpcp_checked", "missing_emitted_cert", row->exit_code);
       row->has_check_rc = 1;
       row->check_rc = 0;
       row->total_certified_ms = row->solve_emit_ms;
     } else {
-      char *argv3[12];
-      int ac = 0;
-      argv3[ac++] = checker_path;
-      argv3[ac++] = "--work-mb";
-      argv3[ac++] = work_mb_str;
-      argv3[ac++] = "--json";
-      argv3[ac++] = "--exit-zero";
-      argv3[ac++] = tmp_prob;
-      argv3[ac++] = tmp_cert;
-      argv3[ac] = NULL;
-
       ProcResult pr3;
-      run_bounded_proc(argv3, cpu, eff_timeout_s, eff_mem_mb, &pr3);
-      if (pr3.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr3.peak_rss_kb;
       ParsedTelem pt3;
-      parse_telem_output(pr3.stdout_buf, &pt3);
-      row->check_ms = pt3.has_check_ms ? pt3.check_ms
-                                       : (pt3.has_internal_ms ? pt3.internal_ms : pr3.wall_ms);
+      int crc = 0;
+      run_cpcp_checker(checker_path, work_mb_str, tmp_prob, tmp_cert,
+                       cpu, eff_timeout_s, eff_mem_mb, row, &pr3, &pt3, &row->check_ms, &crc);
       row->total_certified_ms = row->solve_emit_ms + row->check_ms;
-      int crc = (!pr3.timed_out && !pr3.oom_killed && pt3.has_check_rc)
-                    ? pt3.check_rc
-                    : (!pr3.timed_out && !pr3.oom_killed && pr3.exit_code == 0 ? 1 : 0);
       row->has_check_rc = 1;
       row->check_rc = crc;
 
       if (pr3.timed_out || pr3.oom_killed) {
-        snprintf(row->verdict, sizeof(row->verdict), "%s", pr3.timed_out ? "timeout" : "oom");
-        snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "cpcp_checked");
-        snprintf(row->error_tag, sizeof(row->error_tag), "%s",
-                 pr3.timed_out ? "timeout_check" : "oom_check");
+        set_row_status(row, pr3.timed_out ? "timeout" : "oom", "cpcp_checked",
+                       pr3.timed_out ? "timeout_check" : "oom_check", row->exit_code);
       } else if (crc == 1) {
-        snprintf(row->verdict, sizeof(row->verdict), "%s", "unsat");
-        snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "cpcp_checked");
-        row->exit_code = 20;
+        set_row_status(row, "unsat", "cpcp_checked", NULL, 20);
 
         if (dual_check && alt_chk_path[0]) {
-          char *argv_alt[12] = {
-              alt_chk_path, "--work-mb", work_mb_str, "--json", "--exit-zero",
-              tmp_prob, tmp_cert, NULL};
           ProcResult pr_alt;
-          run_bounded_proc(argv_alt, cpu, eff_timeout_s, eff_mem_mb, &pr_alt);
-          if (pr_alt.peak_rss_kb > row->peak_rss_kb) row->peak_rss_kb = pr_alt.peak_rss_kb;
+          ParsedTelem pt_alt;
+          double cms_alt = 0.0;
+          int crc_alt = 0;
+          run_cpcp_checker(alt_chk_path, work_mb_str, tmp_prob, tmp_cert,
+                           cpu, eff_timeout_s, eff_mem_mb, row, &pr_alt, &pt_alt, &cms_alt, &crc_alt);
           if (pr_alt.timed_out || pr_alt.oom_killed) {
-            snprintf(row->verdict, sizeof(row->verdict), "%s", pr_alt.timed_out ? "timeout" : "oom");
-            snprintf(row->error_tag, sizeof(row->error_tag), "%s",
-                     pr_alt.timed_out ? "timeout_alt_check" : "oom_alt_check");
-            row->exit_code = pr_alt.exit_code;
+            set_row_status(row, pr_alt.timed_out ? "timeout" : "oom", NULL,
+                           pr_alt.timed_out ? "timeout_alt_check" : "oom_alt_check", pr_alt.exit_code);
           } else {
-            ParsedTelem pt_alt;
-            parse_telem_output(pr_alt.stdout_buf, &pt_alt);
             row->has_check_c0_ms = 1;
-            row->check_c0_ms = pt_alt.has_check_ms
-                                   ? pt_alt.check_ms
-                                   : (pt_alt.has_internal_ms ? pt_alt.internal_ms : pr_alt.wall_ms);
-            int crc_alt = pt_alt.has_check_rc ? pt_alt.check_rc : (pr_alt.exit_code == 0 ? 1 : 0);
+            row->check_c0_ms = cms_alt;
             if (crc_alt != 1) {
-              snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-              snprintf(row->error_tag, sizeof(row->error_tag), "%s", "alt_cert_check_failed");
-              row->exit_code = 1;
+              set_row_status(row, "err", NULL, "alt_cert_check_failed", 1);
             }
           }
         }
       } else if (cs.has_subart) {
         /* Phase-1 `StepOp.subArt` (`0x0088`) fails closed cleanly to `unknown` (matching Driver.lean). */
-        snprintf(row->verdict, sizeof(row->verdict), "%s", "unknown");
-        snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "subart_failclosed");
-        row->exit_code = 0;
+        set_row_status(row, "unknown", "subart_failclosed", NULL, 0);
       } else {
-        snprintf(row->verdict, sizeof(row->verdict), "%s", "err");
-        snprintf(row->proof_mode, sizeof(row->proof_mode), "%s", "cpcp_checked");
-        snprintf(row->error_tag, sizeof(row->error_tag), "%s", "cert_check_failed");
-        row->exit_code = 1;
+        set_row_status(row, "err", "cpcp_checked", "cert_check_failed", 1);
       }
     }
   } else if (stage2_rc == 10ULL) {
@@ -2335,7 +2109,7 @@ int main(int argc, char **argv) {
   const char *tmp_dir = NULL;
   const char *run_id = "local_run";
   const char *git_sha = "unknown";
-  const char *arch = host_arch_str();
+  const char *arch = c99_host_arch_str();
   const char *cpu_model_arg = NULL;
   const char *suite_tier = "dev";
   const char *cpu_spec = "auto";
@@ -2552,7 +2326,7 @@ int main(int argc, char **argv) {
     }
   }
 
-  double t_run_start = now_sec();
+  double t_run_start = c99_now_sec();
   if (jobs == 1) {
     int pin_cpu = (n_cores > 0) ? core_cpus[0] : -1;
     for (size_t ti = 0; ti < n_tasks; ti++) {
@@ -2565,7 +2339,7 @@ int main(int argc, char **argv) {
           check_cert, dual_check, fast_certified, &rows[ti]);
       if (n_tasks >= 250 && (((ti + 1u) % 250u == 0u) || (ti + 1u == n_tasks))) {
         fprintf(stderr, "SUNDANCE_PROGRESS: %zu/%zu tasks (%.1fs)\n",
-                ti + 1u, n_tasks, now_sec() - t_run_start);
+                ti + 1u, n_tasks, c99_now_sec() - t_run_start);
       }
     }
   } else {
@@ -2642,14 +2416,7 @@ int main(int argc, char **argv) {
               timeout_s, timeout_explicit, mem_mb, mem_mb_explicit,
               work_mb, out_mb, out_mb_explicit,
               check_cert, dual_check, fast_certified, &wrow);
-          size_t wr = 0;
-          const uint8_t *bp = (const uint8_t *)&wrow;
-          while (wr < sizeof(wrow)) {
-            ssize_t n = write(pfd[1], bp + wr, sizeof(wrow) - wr);
-            if (n > 0) wr += (size_t)n;
-            else if (n < 0 && errno == EINTR) continue;
-            else break;
-          }
+          (void)rw_all_fd(pfd[1], &wrow, sizeof(wrow), 1);
           close(pfd[1]);
           _exit(0);
         }
@@ -2674,26 +2441,17 @@ int main(int argc, char **argv) {
         if (active[s].pid == done) {
           BenchRow wrow;
           memset(&wrow, 0, sizeof(wrow));
-          size_t rd = 0;
-          uint8_t *bp = (uint8_t *)&wrow;
-          while (rd < sizeof(wrow)) {
-            ssize_t n = read(active[s].pipe_fd, bp + rd, sizeof(wrow) - rd);
-            if (n > 0) rd += (size_t)n;
-            else if (n < 0 && errno == EINTR) continue;
-            else break;
-          }
+          int ok_rd = (rw_all_fd(active[s].pipe_fd, &wrow, sizeof(wrow), 0) == 0);
           close(active[s].pipe_fd);
           int tidx = active[s].task_idx;
-          if (rd != sizeof(wrow)) {
+          if (!ok_rd) {
             wrow.inst_idx = tasks[tidx].inst_idx;
             wrow.lane_idx = tasks[tidx].lane_idx;
             wrow.rep = tasks[tidx].rep;
             wrow.cpu = active[s].cpu;
-            snprintf(wrow.verdict, sizeof(wrow.verdict), "%s", "err");
-            snprintf(wrow.proof_mode, sizeof(wrow.proof_mode), "%s", "none");
+            set_row_status(&wrow, "err", "none", "worker_crashed",
+                           WIFSIGNALED(st) ? (128 + WTERMSIG(st)) : 1);
             snprintf(wrow.telem_hash, sizeof(wrow.telem_hash), "0x0000000000000000");
-            snprintf(wrow.error_tag, sizeof(wrow.error_tag), "%s", "worker_crashed");
-            wrow.exit_code = WIFSIGNALED(st) ? (128 + WTERMSIG(st)) : 1;
           }
           rows[tidx] = wrow;
           if (active[s].is_heavy) active_heavy--;
@@ -2703,7 +2461,7 @@ int main(int argc, char **argv) {
           completed_cnt++;
           if (n_tasks >= 250 && ((completed_cnt % 250u == 0u) || (completed_cnt == n_tasks))) {
             fprintf(stderr, "SUNDANCE_PROGRESS: %zu/%zu tasks (%.1fs, active_heavy=%d)\n",
-                    completed_cnt, n_tasks, now_sec() - t_run_start, active_heavy);
+                    completed_cnt, n_tasks, c99_now_sec() - t_run_start, active_heavy);
           }
           break;
         }

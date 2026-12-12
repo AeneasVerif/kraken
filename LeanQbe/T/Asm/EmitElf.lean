@@ -99,23 +99,23 @@ and a packed `PackedRodata` image. -/
     (exportSyms? : Option (List String) := none) : Elf64Input :=
   let defFnSyms := collectDefinedSyms labels codeEnd exportSyms?
   let roSyms : List ElfSymDef :=
-    if packed.bytes.isEmpty then []
-    else
-      packed.entries.map fun e =>
-        { name := e.name
-          textOff := e.offset
-          isGlobal := e.isGlobal
-          isDefined := true
-          size := e.size
-          isFunc := false
-          isHidden := false
-          inRodata := true }
+    packed.entries.map fun e =>
+      { name := e.name
+        textOff := e.offset
+        isGlobal := e.isGlobal
+        isDefined := true
+        size := e.size
+        isFunc := false
+        isHidden := false
+        inRodata := true }
+  let roBytes : ByteArray :=
+    if !packed.entries.isEmpty && packed.bytes.isEmpty then ByteArray.mk #[0] else packed.bytes
   let defSyms := defFnSyms ++ roSyms
   let extSyms := collectExternSyms (defSyms.map (·.name)) relocs
   { mach
     text
     textAlign
-    rodata := packed.bytes
+    rodata := roBytes
     rodataAlign := packed.maxAlign
     syms := defSyms ++ extSyms
     mapSyms

@@ -78,9 +78,8 @@ private theorem iiGateAddr_c0 (ix : IndInvCtxState) {nd : BitVec 32}
 private theorem iiPairsFlat_join {base cur : BitVec 64} {done step : List (UInt32 × UInt32)}
     (hCur : cur = base + BitVec.ofNat 64 (8 * done.length)) :
     (array (t := i32) base (iiPairsFlat done) ⋆ array (t := i32) cur (iiPairsFlat step)) =
-      array (t := i32) base (iiPairsFlat (done ++ step)) := by
-  rw [iiPairsFlat_append]
-  exact array_i32_join (by rw [hCur, iiPairsFlat_length]; congr 2; omega)
+      array (t := i32) base (iiPairsFlat (done ++ step)) :=
+  wcPairsFlat_join hCur
 
 private theorem array_i32_split3 {a : BitVec 64} {xs : List (BitVec 32)} {n1 n2 : Nat}
     (h : n1 + n2 ≤ xs.length) :
@@ -193,6 +192,95 @@ public theorem ii_copy_ands_wp (Γ : Env) :
 
 /-! ## 3. `ii_emit_cur_clause_wp` -/
 
+private theorem ii_pair_of_len2 {α : Type} {xs : List α} (h : xs.length = 2) :
+    ∃ a b : α, xs = [a, b] := by
+  match xs, h with | [a, b], _ => exact ⟨a, b, rfl⟩
+
+private theorem ii_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
+
+private theorem ii_cur_inv_pre_eq (A B C D E F G R : Mem 64 → Prop) :
+    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ R))))))) =
+    (A ⋆ (C ⋆ (E ⋆ (B ⋆ (D ⋆ (F ⋆ (G ⋆ R))))))) := by
+  ac_rfl
+
+private theorem ii_nxt_inv_pre_eq (A B C D E F T : Mem 64 → Prop) :
+    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ T)))))) =
+    (A ⋆ (C ⋆ (D ⋆ (F ⋆ (B ⋆ (E ⋆ T)))))) := by
+  ac_rfl
+
+private theorem ii_nxt_clause_acc_step {nd j acc : BitVec 32} {guard : UInt32}
+    (_hAcc : acc = (IndInv.nxtClauseEnd nd.toNat guard j.toNat).toBitVec)
+    (_hNdFit : 2 * (nd.toNat + (j.toNat + 1)) < 2 ^ 32) :
+    (j.toNat + 1 : Nat) ≠ 0 →
+      2#32 * (nd + j) = (IndInv.nxtClauseEnd nd.toNat guard (j.toNat + 1)).toBitVec := by
+  intro _; unfold IndInv.nxtClauseEnd
+  simp only [Nat.add_one_ne_zero, ↓reduceIte]
+  c0_grind
+
+private theorem ii_cur_clause_acc_step {nd j acc : BitVec 32}
+    (_hAcc : acc = (IndInv.curClauseEnd nd.toNat j.toNat).toBitVec)
+    (_hNdFit : 2 * (nd.toNat + (j.toNat + 1)) < 2 ^ 32) :
+    (j.toNat + 1 : Nat) ≠ 0 →
+      2#32 * (nd + j) = (IndInv.curClauseEnd nd.toNat (j.toNat + 1)).toBitVec := by
+  intro _; unfold IndInv.curClauseEnd
+  simp only [Nat.add_one_ne_zero, ↓reduceIte]
+  c0_grind
+
+private theorem ii_cur_inv_step_arith {r nd : BitVec 32} {pos : BitVec 64} {len32 : UInt32}
+    {cl : List UInt32} {nCl : BitVec 32} {lenBs : Nat}
+    (hrLt : r.toNat < nCl.toNat)
+    (hBound : pos.toNat + 4 + 4 * len32.toNat ≤ lenBs) (hFit : lenBs < 2 ^ 64)
+    (hClLen : cl.length = len32.toNat)
+    (hNdFit : 2 * (nd.toNat + cl.length + 1) < 2 ^ 32) :
+    (r + 1).toNat = r.toNat + 1 ∧
+    (nd + len32.toBitVec).toNat = nd.toNat + cl.length ∧
+    (nd + len32.toBitVec + 1).toNat = nd.toNat + cl.length + 1 ∧
+    (pos + 4 + 4 * BitVec.setWidth 64 len32.toBitVec).toNat =
+      pos.toNat + 4 + 4 * len32.toNat ∧
+    2 * (nd + len32.toBitVec) = (UInt32.ofNat (2 * (nd.toNat + cl.length))).toBitVec ∧
+    8 * BitVec.setWidth 64 len32.toBitVec = BitVec.ofNat 64 (4 * (2 * cl.length)) := by
+  refine ⟨bv32_add1_lt hrLt, ?_, ?_, ?_, ?_, ?_⟩ <;> c0_grind
+
+private theorem ii_cur_inv_exit {I nd0 : Nat} {cls : List (List UInt32)}
+    {doneGs : List (UInt32 × UInt32)} {inv nd : BitVec 32}
+    (hNdFit : 2 * (nd0 + cls.length + IndInv.totalLitsList cls) < 2 ^ 32)
+    (hNdEq : nd.toNat = nd0 + doneGs.length)
+    (hCurEq : IndInv.curInvAux I nd0 1 cls =
+      (doneGs ++ (IndInv.curInvAux I nd.toNat ⟨inv⟩ []).1,
+        (IndInv.curInvAux I nd.toNat ⟨inv⟩ []).2.1,
+        (IndInv.curInvAux I nd.toNat ⟨inv⟩ []).2.2)) :
+    (IndInv.curInvAux I nd0 1 cls).1 = doneGs ∧
+    (IndInv.curInvAux I nd0 1 cls).2.1.toBitVec = inv ∧
+    BitVec.ofNat 32 (IndInv.curInvAux I nd0 1 cls).2.2 = nd := by
+  have hM := curInvAux_meta_local I cls nd0 1
+  simp only [IndInv.curInvAux, List.append_nil] at hCurEq
+  refine ⟨congrArg Prod.fst hCurEq, ?_, ?_⟩
+  · have h := congrArg (fun t => t.2.1.toBitVec) hCurEq
+    simpa [UInt32.toBitVec_ofBitVec] using h
+  · have h := congrArg (fun t => t.2.2) hCurEq
+    have hL := congrArg (fun t => t.1.length) hCurEq
+    rw [hM.1] at hL
+    rw [h]; apply BitVec.eq_of_toNat_eq
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+private theorem ii_nxt_inv_step_arith {r nd : BitVec 32} {pos : BitVec 64} {len32 : UInt32}
+    {cl : List UInt32} {nCl : BitVec 32} {lenBs : Nat}
+    (hrLt : r.toNat < nCl.toNat)
+    (hBound : pos.toNat + 4 + 4 * len32.toNat ≤ lenBs) (hFit : lenBs < 2 ^ 64)
+    (hClLen : cl.length = len32.toNat)
+    (hNdFit : 2 * (nd.toNat + cl.length) < 2 ^ 32) :
+    (r + 1).toNat = r.toNat + 1 ∧
+    (nd + len32.toBitVec).toNat = nd.toNat + cl.length ∧
+    (pos + 4 + 4 * BitVec.setWidth 64 len32.toBitVec).toNat =
+      pos.toNat + 4 + 4 * len32.toNat := by
+  refine ⟨bv32_add1_lt hrLt, ?_, ?_⟩ <;> c0_grind
+
+private theorem ii_out_base_step (out0 : BitVec 64) {r : BitVec 32} {nOut : Nat}
+    (hrLt : r.toNat < nOut) (hn : nOut < 2 ^ 31) :
+    out0 + 4 * BitVec.setWidth 64 (2 * (1 + r)) = out0 + 8#64 + BitVec.ofNat 64 (8 * r.toNat) := by
+  rw [ptr_add_ofNat_assoc]; congr 1; c0_grind
+
 /-- FrameCalc V2 WP soundness for `ii_emit_cur_clause`. -/
 public theorem ii_emit_cur_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec) :
     ∀ xs m Q X, iiEmitCurClauseSpec xs m Q X → Func.wp Γ ii_emit_cur_clause_body xs m Q X := by
@@ -245,8 +333,7 @@ public theorem ii_emit_cur_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
               rw [h2j1, hCurLit] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
                 by framecalc⟩, by rw [hJAdd]; omega⟩
-              · rw [hJAdd]; simp only [IndInv.curClauseEnd, Nat.add_one_ne_zero, ↓reduceIte]
-                c0_grind
+              · rw [hJAdd]; exact ii_cur_clause_acc_step hAcc (by omega) (Nat.add_one_ne_zero _)
               · rw [hJAdd, hpk, hpk1, hAcc]
                 exact pair_pref_step (by omega) hPref
       · ftactic =>
@@ -322,9 +409,8 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
           have hRemGe : 2 * cl.length + 2 ≤ remDst.length := by
             rw [hRemLen]; simp [IndInv.totalLitsList]; omega
           rw [array_i32_split3 (n1 := 2 * cl.length) (n2 := 2) hRemGe] at hm
-          obtain ⟨c0, c1, hSlice2⟩ : ∃ c0 c1, (remDst.drop (2 * cl.length)).take 2 = [c0, c1] := by
-            have hLen2 : ((remDst.drop (2 * cl.length)).take 2).length = 2 := by simp; omega
-            match (remDst.drop (2 * cl.length)).take 2, hLen2 with | [a, b], _ => exact ⟨a, b, rfl⟩
+          obtain ⟨c0, c1, hSlice2⟩ : ∃ c0 c1, (remDst.drop (2 * cl.length)).take 2 = [c0, c1] :=
+            ii_pair_of_len2 (by simp; omega)
           sym =>
             fcall hRd
             fsteps_nogrp
@@ -343,26 +429,21 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 hInvLen, hInvFit, by rw [UInt32.toNat_toBitVec, hP4]; exact hClParse,
                 hILFit, by simp only [UInt32.toNat_toBitVec]; rw [← hClLen]; omega,
                 by simp only [List.length_take, UInt32.toNat_toBitVec, ← hClLen]; omega,
-                by rw [wcCtxMem_eq_At]; framecalc using hm, ?_⟩
+                by rw [wcCtxMem_eq_At]; simp only [sep_assoc] at hm ⊢
+                   exact ii_sep_of_eq hm (ii_cur_inv_pre_eq _ _ _ _ _ _ _ _), ?_⟩
               intro m1 hm1
               rw [wcCtxMem_eq_At, hSlice2] at hm1
-              have h8Len : 8 * BitVec.setWidth 64 len32.toBitVec =
-                  BitVec.ofNat 64 (4 * (2 * cl.length)) := by c0_grind
+              obtain ⟨hRAdd, hNd1, hNdNext, hPNext, hInvNext, h8Len⟩ :=
+                ii_cur_inv_step_arith hrLt hBound (by omega) hClLen
+                  (by rw [hNdEq]; omega)
               rw [← h8Len] at hm1
               clear hm hRdLen
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  subst_vars
-                  try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
-                  have hRAdd : (r + 1).toNat = r.toNat + 1 := by wnf_omega
-                  have hNd1 : (nd + len32.toBitVec).toNat = nd.toNat + cl.length := by c0_grind
-                  have hNdNext : (nd + len32.toBitVec + 1).toNat = nd.toNat + cl.length + 1 := by
-                    c0_grind
-                  have hPNext : (pos + 4 + 4 * BitVec.setWidth 64 len32.toBitVec).toNat =
-                      pos.toNat + 4 + 4 * len32.toNat := by c0_grind
-                  have hInvNext : (2 * (nd + len32.toBitVec)) =
-                      (UInt32.ofNat (2 * (nd.toNat + cl.length))).toBitVec := by c0_grind
+                  clear hm1
+                  rename_i hmPost
+                  try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at hmPost
                   let newDone := doneGs ++ IndInv.curClauseGates s.I.toNat nd.toNat cl ++
                     [(⟨inv⟩, IndInv.curClauseEnd nd.toNat cl.length ^^^ 1)]
                   have hJoinDone :
@@ -396,7 +477,9 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                      by rw [hCurEq, hNdNext, hInvNext]
                         simp [IndInv.curInvAux, newDone, List.append_assoc],
                      by simp [hRemLen, IndInv.totalLitsList]; omega,
-                     by rw [← hJoinDone, ← hRemAddr]; framecalc⟩,
+                     by rw [← hJoinDone, ← hRemAddr]
+                        simp only [sep_assoc] at hmPost ⊢
+                        exact ii_sep_of_eq hmPost (ii_cur_inv_pre_eq _ _ _ _ _ _ _ _).symm⟩,
                     by rw [hRAdd]; omega⟩
       · ftactic =>
           have hREq : r.toNat = ix.n_clauses.toNat := by omega
@@ -408,16 +491,12 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
             List.eq_nil_of_length_eq_zero (by simpa [IndInv.totalLitsList] using hRemLen)
           subst hRem0
           rw [array_nil (t := i32)] at hm
-          simp only [IndInv.curInvAux, List.append_nil] at hCurEq
-          have ⟨hRes1, hInvBv, hNdBv⟩ :
-              (IndInv.curInvAux s.I.toNat nd0.toNat 1 cls).1 = doneGs ∧
-              (IndInv.curInvAux s.I.toNat nd0.toNat 1 cls).2.1.toBitVec = inv ∧
-              BitVec.ofNat 32 (IndInv.curInvAux s.I.toNat nd0.toNat 1 cls).2.2 = nd := by
-            c0_grind
+          have ⟨hRes1, hInvBv, hNdBv⟩ := ii_cur_inv_exit hNdFit hNdEq hCurEq
           rw [← hInvBv, ← hNdBv]
           apply hQ
           rw [hRes1, wcCtxMem_eq_At, indInvCtxMem_eq_At]
-          framecalc using hm
+          simp only [sep_assoc, sep_emp] at hm ⊢
+          exact hm
 
 /-! ## 5. `ii_emit_cons_bad_wp` -/
 
@@ -430,6 +509,37 @@ private theorem cons_final_eq {xs : List (BitVec 32)} {C : Nat} {f g : Nat → B
     (xs.set (2 * C) a).set (2 * C + 1) c = iiPairsFlat ps := by
   refine eq_iiPairsFlat (by simp [hLen, hps]) (fun k hk => ?_)
   c0_grind
+
+private theorem ii_cons_chain_bv_step {nd0 invCur j cur : BitVec 32}
+    (_hCur : cur = (IndInv.consChainEnd nd0.toNat ⟨invCur⟩ j.toNat).toBitVec)
+    (_hFit : 2 * (nd0.toNat + j.toNat + 1) < 2 ^ 32) :
+    2#32 * (nd0 + j) = (IndInv.consChainEnd nd0.toNat ⟨invCur⟩ (j.toNat + 1)).toBitVec := by
+  unfold IndInv.consChainEnd; simp only [Nat.add_one_ne_zero, ↓reduceIte]; c0_grind
+
+private theorem ii_cons_final_eq {nd0 invCur : BitVec 32} {cons bad : Array UInt32}
+    {curDst : List (BitVec 32)} {j prop C : BitVec 32}
+    (hCons : cons.size = C.toNat) (hProp : prop.toNat < bad.size)
+    (hJC : j.toNat = C.toNat) (hDstLen : curDst.length = 2 * (C.toNat + 1))
+    (hPref : ∀ k < j.toNat,
+      curDst[2 * k]? = some (IndInv.consChainEnd nd0.toNat ⟨invCur⟩ k).toBitVec ∧
+      curDst[2 * k + 1]? = some (cons.getD k 0).toBitVec)
+    (_hFit : 2 * (nd0.toNat + C.toNat + 1) < 2 ^ 32) :
+    (curDst.set (2 * C.toNat)
+        (IndInv.consChainEnd nd0.toNat ⟨invCur⟩ j.toNat).toBitVec).set
+      (2 * C.toNat + 1) (bad.getD prop.toNat 0).toBitVec =
+      iiPairsFlat (IndInv.consGates nd0.toNat ⟨invCur⟩ cons ++
+        [IndInv.badGate nd0.toNat ⟨invCur⟩ cons (bad[prop.toNat]'hProp)]) ∧
+    [2#32 * (nd0 + C), 0#32] =
+      iiPairsFlat [(UInt32.ofNat (2 * (nd0.toNat + C.toNat)), 0)] ∧
+    nd0 + C + 1 = BitVec.ofNat 32 (nd0.toNat + C.toNat + 1) := by
+  refine ⟨?_, congrArg (· :: [0#32]) (by c0_grind), by c0_grind⟩
+  rw [hJC]
+  refine cons_final_eq (by omega)
+    (by simp [IndInv.consGates, hCons]) (hJC ▸ hPref) (fun k hk hkC => ?_) (fun _ => ?_)
+  · rw [List.getElem_append_left (by simp [IndInv.consGates, hCons]; omega)]
+    simp only [IndInv.consGates, List.getElem_map, List.getElem_range, and_self]
+  · rw [List.getElem_append_right (by simp [IndInv.consGates, hCons])]
+    simp [IndInv.consGates, IndInv.badGate, hCons, Array.getD, hProp]
 
 /-- FrameCalc V2 WP soundness for `ii_emit_cons_bad`. -/
 public theorem ii_emit_cons_bad_wp (Γ : Env) :
@@ -468,7 +578,7 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
           have hjLt : j.toNat < (wcU32List cons).length := by rw [wcU32List_length]; omega
           have h2j : (2#32 * j).toNat = 2 * j.toNat := by wnf_omega
           have h2j1 : (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by wnf_omega
-          have hJAdd : (j + 1).toNat = j.toNat + 1 := by wnf_omega
+          have hJAdd : (j + 1).toNat = j.toNat + 1 := bv32_add1_lt (by omega : j.toNat < s.C.toNat)
           sym =>
             fsteps
             ftactic =>
@@ -482,8 +592,7 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
                 hConsAt] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
                 by framecalc⟩, by rw [hJAdd]; omega⟩
-              · rw [hJAdd]; simp only [IndInv.consChainEnd, Nat.add_one_ne_zero, ↓reduceIte]
-                c0_grind
+              · rw [hJAdd]; exact ii_cons_chain_bv_step hCur (by omega)
               · rw [hJAdd, hpk, hpk1, hCur]
                 exact pair_pref_step (by omega) hPref
       · tactic =>
@@ -491,40 +600,28 @@ public theorem ii_emit_cons_bad_wp (Γ : Env) :
           have hPb : ix.prop.toNat < (wcU32List bad).length := by rw [wcU32List_length]; omega
           have h2C : (2#32 * s.C).toNat = 2 * s.C.toNat := by wnf_omega
           have h2C1 : (2#32 * s.C + 1#32).toNat = 2 * s.C.toNat + 1 := by wnf_omega
-          match out0, hOut0 with
-          | [_, _], _ =>
-            sym =>
-              fsteps
-              ftactic =>
-                subst_vars
-                have hBadAt : (wcU32List bad)[ix.prop.toNat]'hPb =
-                    (bad.getD ix.prop.toNat 0).toBitVec := by
-                  simp [wcU32List, Array.getD, hProp, Array.getElem_toList]
-                have hX : (nd0 - ix.n_pi - 1#32).toNat = (nd0 - ix.n_pi - 1).toNat := rfl
-                have hEqDst : (curDst.set (2 * s.C.toNat)
-                      (IndInv.consChainEnd nd0.toNat ⟨invCur⟩ j.toNat).toBitVec).set
-                    (2 * s.C.toNat + 1) (bad.getD ix.prop.toNat 0).toBitVec =
-                    iiPairsFlat (IndInv.consGates nd0.toNat ⟨invCur⟩ cons ++
-                      [IndInv.badGate nd0.toNat ⟨invCur⟩ cons (bad.getD ix.prop.toNat 0)]) := by
-                  rw [hJC]
-                  refine cons_final_eq (by omega)
-                    (by simp [IndInv.consGates, hCons]) (hJC ▸ hPref) (fun k hk hkC => ?_)
-                    (fun _ => ?_)
-                  · rw [List.getElem_append_left (by simp [IndInv.consGates, hCons]; omega)]
-                    simp only [IndInv.consGates, List.getElem_map, List.getElem_range, and_self]
-                  · rw [List.getElem_append_right (by simp [IndInv.consGates, hCons])]
-                    simp [IndInv.consGates, IndInv.badGate, hCons]
-                have hOutEq : [2#32 * (nd0 + s.C), 0#32] =
-                    iiPairsFlat [(UInt32.ofNat (2 * (nd0.toNat + s.C.toNat)), 0)] :=
-                  congrArg (· :: [0#32]) (by c0_grind)
-                have hNdRet : nd0 + s.C + 1 = BitVec.ofNat 32 (nd0.toNat + s.C.toNat + 1) := by
-                  c0_grind
-                rw [hJC, hNdRet]
-                apply hQ
-                rw [wcCtxMem_eq_At, indInvCtxMem_eq_At, ← hEqDst, ← hOutEq]
-                simp only [hX, h2C, h2C1, hBadAt,
-                  show ∀ x y : Nat, (8 * x + 4 * y - 8 * x) / 4 = y by intros; omega] at *
-                framecalc
+          obtain ⟨o0, o1, rfl⟩ : ∃ o0 o1, out0 = [o0, o1] := by
+            rcases out0 with _ | ⟨o0, _ | ⟨o1, _ | _⟩⟩ <;> simp at hOut0
+            exact ⟨o0, o1, rfl⟩
+          sym =>
+            fsteps
+            ftactic =>
+              have hBadAt : (wcU32List bad)[ix.prop.toNat]'hPb =
+                  (bad.getD ix.prop.toNat 0).toBitVec := by
+                simp [wcU32List, Array.getD, hProp, Array.getElem_toList]
+              have hX : (nd0 - ix.n_pi - 1#32).toNat = (nd0 - ix.n_pi - 1).toNat := rfl
+              obtain ⟨hEqDst, hOutEq, hNdRet⟩ :=
+                ii_cons_final_eq hCons hProp hJC hDstLen hPref hNdFit
+              unfold iiPairsFlat at hEqDst hOutEq
+              subst_vars
+              rw [hJC, hNdRet]
+              apply hQ
+              simp only [hProp, ↓reduceDIte]
+              rw [show bad.getInternal ix.prop.toNat hProp = (bad[ix.prop.toNat]'hProp) from rfl,
+                wcCtxMem_eq_At, indInvCtxMem_eq_At, ← hEqDst, ← hOutEq]
+              simp only [hX, h2C, h2C1, hBadAt,
+                show ∀ x y : Nat, (8 * x + 4 * y - 8 * x) / 4 = y by intros; omega] at *
+              framecalc
 
 /-! ## 6. `ii_emit_nxt_clause_wp` -/
 
@@ -590,8 +687,7 @@ public theorem ii_emit_nxt_clause_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Sp
                   rw [h2j1, hNxtLit] at hpk
                   refine ⟨pk, ⟨by rw [hJAdd]; omega, ?_, by simp [hpk, hpk1, hDstLen], ?_,
                     by framecalc⟩, by rw [hJAdd]; omega⟩
-                  · rw [hJAdd]; simp only [IndInv.nxtClauseEnd, Nat.add_one_ne_zero, ↓reduceIte]
-                    c0_grind
+                  · rw [hJAdd]; exact ii_nxt_clause_acc_step hAcc (by omega) (Nat.add_one_ne_zero _)
                   · rw [hJAdd, hpk, hpk1, hAcc]
                     exact pair_pref_step (by omega) hPref
       · ftactic =>
@@ -677,9 +773,8 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
           have hOutGe : 2 ≤ remOut.length := by rw [hRemOutLen]; simp; omega
           rw [array_i32_split (iiGateAddr ix nd.toNat) remDst hRemGe,
             array_i32_split (ix.out0 + 8#64 + BitVec.ofNat 64 (8 * r.toNat)) remOut hOutGe] at hm
-          obtain ⟨o0, o1, hTakeO⟩ : ∃ o0 o1, remOut.take 2 = [o0, o1] := by
-            have hLen2 : (remOut.take 2).length = 2 := by simp; omega
-            match remOut.take 2, hLen2 with | [a, b], _ => exact ⟨a, b, rfl⟩
+          obtain ⟨o0, o1, hTakeO⟩ : ∃ o0 o1, remOut.take 2 = [o0, o1] :=
+            ii_pair_of_len2 (by simp; omega)
           sym =>
             fcall hRd
             fsteps_nogrp
@@ -701,23 +796,22 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 hInvLen, hInvFit, hLnxt, by rw [UInt32.toNat_toBitVec, hP4]; exact hClParse,
                 by simp only [UInt32.toNat_toBitVec]; rw [← hClLen]; omega,
                 by simp only [List.length_take, UInt32.toNat_toBitVec, ← hClLen]; omega,
-                by rw [wcCtxMem_eq_At]; framecalc using hm, ?_⟩
+                by rw [wcCtxMem_eq_At]; simp only [sep_assoc] at hm ⊢
+                   exact ii_sep_of_eq hm (ii_nxt_inv_pre_eq _ _ _ _ _ _ _), ?_⟩
               intro m1 hm1
               rw [wcCtxMem_eq_At, hTakeO] at hm1
-              have hOutBase : ix.out0 + 4 * BitVec.setWidth 64 (2 * (1 + r)) =
-                  ix.out0 + 8#64 + BitVec.ofNat 64 (8 * r.toNat) := by
-                rw [ptr_add_ofNat_assoc]; congr 1; c0_grind
+              have hOutBase := ii_out_base_step ix.out0 hrLt (by omega)
+              obtain ⟨hRAdd, hNdNext, hPNext⟩ :=
+                ii_nxt_inv_step_arith hrLt hBound (by omega) hClLen
+                  (by rw [hNdEq]; omega)
               rw [← hOutBase] at hm1
               clear hm hRdLen
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  subst_vars
-                  try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at *
-                  have hRAdd : (r + 1).toNat = r.toNat + 1 := by wnf_omega
-                  have hNdNext : (nd + len32.toBitVec).toNat = nd.toNat + cl.length := by c0_grind
-                  have hPNext : (pos + 4 + 4 * BitVec.setWidth 64 len32.toBitVec).toNat =
-                      pos.toNat + 4 + 4 * len32.toNat := by c0_grind
+                  clear hm1
+                  rename_i hmPost
+                  try simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at hmPost
                   let newDoneGs := doneGs ++ IndInv.nxtClauseGates lnxt nd.toNat ⟨guard⟩ cl
                   let newDoneOuts :=
                     doneOuts ++ [(IndInv.nxtClauseEnd nd.toNat ⟨guard⟩ cl.length, 0)]
@@ -753,7 +847,9 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                         simp [IndInv.nxtInvAux, newDoneGs, newDoneOuts, List.append_assoc],
                      by simp [hRemLen, IndInv.totalLitsList]; omega,
                      by simp [hRemOutLen]; omega,
-                     by rw [← hJoinGs, ← hJoinOuts, ← hRemGAddr, ← hRemOAddr]; framecalc⟩,
+                     by rw [← hJoinGs, ← hJoinOuts, ← hRemGAddr, ← hRemOAddr]
+                        simp only [sep_assoc] at hmPost ⊢
+                        exact ii_sep_of_eq hmPost (ii_nxt_inv_pre_eq _ _ _ _ _ _ _).symm⟩,
                     by rw [hRAdd]; omega⟩
       · ftactic =>
           have hREq : r.toNat = ix.n_clauses.toNat := by omega
@@ -772,6 +868,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
           have hRes2 : (IndInv.nxtInvAux lnxt nd0.toNat ⟨guard⟩ cls).2 = doneOuts :=
             congrArg Prod.snd hNxtEq
           rw [hRes1, hRes2, wcCtxMem_eq_At, indInvCtxMem_eq_At]
-          framecalc using hm
+          simp only [sep_assoc, sep_emp] at hm ⊢
+          exact hm
 
 end LeanQbe.T.Examples.Cec.IndInv.Proofs

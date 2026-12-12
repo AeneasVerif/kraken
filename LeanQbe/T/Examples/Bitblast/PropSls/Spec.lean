@@ -46,14 +46,10 @@ open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Rewrite
 open LeanQbe.T.Examples.Bitblast.PropSls.Host
 
-public section
-
 attribute [bv_bit_simp] mask64_getLsbD
 
-/-! ## 1. Pure 64-Bit BitVec Mirrors & Exact Equivalence to `BitVec` Semantics -/
-
 /-- Check if all variable widths and BV node widths in `bs` are `≤ 64`. -/
-structure ValidBvp1W64 (bs : List UInt8) : Prop where
+public structure ValidBvp1W64 (bs : List UInt8) : Prop where
   valid : ValidBVP1 bs
   vars_le64 : ∀ k < u32At bs 2, u32At bs (8 + 2 * k + 1) ≤ 64
   nodes_le64 : ∀ i < u32At bs 3,
@@ -61,7 +57,7 @@ structure ValidBvp1W64 (bs : List UInt8) : Prop where
     u32At bs base < opEq → u32At bs (base + 1) ≤ 64
 
 /-- Mirror of `ev_rotl64`. -/
-@[expose] def evRotl64 (x : BitVec 64) (w n : Nat) : BitVec 64 :=
+@[expose] public def evRotl64 (x : BitVec 64) (w n : Nat) : BitVec 64 :=
   if w == 0 then 0#64
   else
     let m := mask64 w
@@ -71,7 +67,7 @@ structure ValidBvp1W64 (bs : List UInt8) : Prop where
     else ((v <<< r) ||| (v >>> (w - r))) &&& m
 
 /-- Mirror of `ev_rotr64`. -/
-@[expose] def evRotr64 (x : BitVec 64) (w n : Nat) : BitVec 64 :=
+@[expose] public def evRotr64 (x : BitVec 64) (w n : Nat) : BitVec 64 :=
   if w == 0 then 0#64
   else
     let m := mask64 w
@@ -81,7 +77,7 @@ structure ValidBvp1W64 (bs : List UInt8) : Prop where
     else ((v >>> r) ||| (v <<< (w - r))) &&& m
 
 /-- Mirror of `ev_ashr64`. -/
-@[expose] def evAshr64 (x : BitVec 64) (w s : Nat) : BitVec 64 :=
+@[expose] public def evAshr64 (x : BitVec 64) (w s : Nat) : BitVec 64 :=
   if w == 0 then 0#64
   else
     let m := mask64 w
@@ -94,7 +90,7 @@ structure ValidBvp1W64 (bs : List UInt8) : Prop where
       if sign != 0#64 && 0 < s then res ||| ((m <<< (w - s)) &&& m) else res
 
 /-- Mirror of `ev_rev64` loop. -/
-@[expose] def evRev64Aux (v : BitVec 64) (w : Nat) : Nat → BitVec 64 → BitVec 64
+@[expose] public def evRev64Aux (v : BitVec 64) (w : Nat) : Nat → BitVec 64 → BitVec 64
   | 0, r => r
   | k + 1, r =>
     let i := w - (k + 1)
@@ -102,29 +98,29 @@ structure ValidBvp1W64 (bs : List UInt8) : Prop where
     evRev64Aux v w k r'
 
 /-- Mirror of `ev_rev64`. -/
-@[expose] def evRev64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
+@[expose] public def evRev64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
   evRev64Aux (x &&& mask64 w) w w 0#64
 
 /-- Mirror of `ev_clz64` loop. -/
-@[expose] def evClz64Aux (v : BitVec 64) : Nat → Nat → Nat
+@[expose] public def evClz64Aux (v : BitVec 64) : Nat → Nat → Nat
   | 0, c => c
   | bit + 1, c =>
     if ((v >>> bit) &&& 1#64) != 0#64 then c
     else evClz64Aux v bit (c + 1)
 
 /-- Mirror of `ev_clz64`. -/
-@[expose] def evClz64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
+@[expose] public def evClz64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
   if w == 0 then 0#64
   else BitVec.ofNat 64 (evClz64Aux (x &&& mask64 w) w 0) &&& mask64 w
 
 /-- Mirror of `ev_cpop64` loop. -/
-@[expose] def evCpop64Aux (v : BitVec 64) : Nat → Nat → Nat
+@[expose] public def evCpop64Aux (v : BitVec 64) : Nat → Nat → Nat
   | 0, c => c
   | k + 1, c =>
     evCpop64Aux v k (c + (if ((v >>> k) &&& 1#64) != 0#64 then 1 else 0))
 
 /-- Mirror of `ev_cpop64`. -/
-@[expose] def evCpop64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
+@[expose] public def evCpop64 (x : BitVec 64) (w : Nat) : BitVec 64 :=
   BitVec.ofNat 64 (evCpop64Aux (x &&& mask64 w) w 0) &&& mask64 w
 
 private theorem bit64_lsb_shr_ne0 {v : BitVec 64} {i : Nat} (hi : i < 64) :
@@ -137,7 +133,7 @@ private theorem bit64_lsb_shr_ne0 {v : BitVec 64} {i : Nat} (hi : i < 64) :
       simp [hne]
   let _ := hi; rw [h1]; bv_bit_grind
 
-theorem evRotl64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
+public theorem evRotl64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
     evRotl64 (BitVec.ofNat 64 v.toNat) w n =
       BitVec.ofNat 64 (v.rotateLeft n).toNat := by
   unfold evRotl64
@@ -150,7 +146,7 @@ theorem evRotl64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
       have hrm : n % w < w := Nat.mod_lt n (Nat.pos_of_ne_zero hw0)
       bv_bit_grind [BitVec.lt_of_getLsbD]
 
-theorem evRotr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
+public theorem evRotr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
     evRotr64 (BitVec.ofNat 64 v.toNat) w n =
       BitVec.ofNat 64 (v.rotateRight n).toNat := by
   unfold evRotr64
@@ -163,7 +159,7 @@ theorem evRotr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (n : Nat) :
       have hrm : n % w < w := Nat.mod_lt n (Nat.pos_of_ne_zero hw0)
       bv_bit_grind [BitVec.lt_of_getLsbD]
 
-theorem evAshr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (s : Nat) :
+public theorem evAshr64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) (s : Nat) :
     evAshr64 (BitVec.ofNat 64 v.toNat) w s =
       BitVec.ofNat 64 (v.sshiftRight s).toNat := by
   unfold evAshr64
@@ -218,7 +214,7 @@ private theorem evRev64Aux_getLsbD {w : Nat} (hw : w ≤ 64) (v : BitVec 64) :
       · have hnot : ¬ (j < k + 1) := by omega
         simp [hjk, heq, hnot]
 
-theorem evRev64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
+public theorem evRev64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     evRev64 (BitVec.ofNat 64 v.toNat) w = BitVec.ofNat 64 v.reverse.toNat := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj64
   unfold evRev64
@@ -285,7 +281,7 @@ private theorem evClz64Aux_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
       rw [evClz64Aux_eq hw v k (c + 1) (by omega)]; omega
     · simp
 
-theorem evClz64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
+public theorem evClz64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     evClz64 (BitVec.ofNat 64 v.toNat) w = BitVec.ofNat 64 v.clz.toNat := by
   unfold evClz64
   by_cases hw0 : w = 0
@@ -332,14 +328,14 @@ private theorem evCpop64Aux_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     rw [hcpop, evCpop64Aux_eq hw v k _ (by omega)]
     omega
 
-theorem evCpop64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
+public theorem evCpop64_eq {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
     evCpop64 (BitVec.ofNat 64 v.toNat) w = BitVec.ofNat 64 v.cpop.toNat := by
   unfold evCpop64
   rw [ofNat64_and_mask64 hw, evCpop64Aux_eq hw v w 0 (Nat.le_refl _), Nat.zero_add,
     rw_extract_full]
   exact ofNat64_and_mask64 hw v.cpop
 
-theorem evCpop64Aux_add (v : BitVec 64) :
+public theorem evCpop64Aux_add (v : BitVec 64) :
     ∀ k c d, evCpop64Aux v k (c + d) = evCpop64Aux v k c + d
   | 0, _, _ => rfl
   | k + 1, c, d => by
@@ -348,7 +344,7 @@ theorem evCpop64Aux_add (v : BitVec 64) :
         (c + (if (v >>> k &&& 1#64) != 0#64 then 1 else 0)) + d := by omega
     rw [this]; exact evCpop64Aux_add v k _ d
 
-theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
+public theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
     BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop k bs))) =
       BitVec.ofNat 8 (bs[k]'hk).toNat := by
   rw [List.drop_eq_getElem_cons hk]
@@ -356,7 +352,7 @@ theorem ofInt8_ofBytes_take1 (bs : List UInt8) (k : Nat) (hk : k < bs.length) :
   apply BitVec.eq_of_toNat_eq
   simp [Int.ofBytes]
 
-theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
+public theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
     (BitVec.ofNat 8 b0.toNat).setWidth 32 |||
       ((BitVec.ofNat 8 b1.toNat).setWidth 32 <<< (8 : Nat)) |||
       ((BitVec.ofNat 8 b2.toNat).setWidth 32 <<< (16 : Nat)) |||
@@ -390,7 +386,7 @@ theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
 
 /-- Build a `Lean.RArray BVExpr.PackedBitVec` assigning each `bvIdx` in `vars` its value from
 `varVals` (defaulting to `0#0` for unreferenced indices). -/
-@[expose] def lookupVarVal (bs : List UInt8) (varVals : List (BitVec 64)) (bvIdx : Nat) :
+@[expose] public def lookupVarVal (bs : List UInt8) (varVals : List (BitVec 64)) (bvIdx : Nat) :
     Nat → BVExpr.PackedBitVec
   | 0 => ⟨0#0⟩
   | k + 1 =>
@@ -401,7 +397,7 @@ theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
       lookupVarVal bs varVals bvIdx k
 
 /-- Consistency predicate checked by `ev_load_bvm1` when duplicate `bvIdx` appear in `vars`. -/
-@[expose] def VarValsConsistent (bs : List UInt8) (varVals : List (BitVec 64)) : Prop :=
+@[expose] public def VarValsConsistent (bs : List UInt8) (varVals : List (BitVec 64)) : Prop :=
   varVals.length = u32At bs 2 ∧
   (∀ k < u32At bs 2, (varVals.getD k 0#64) &&& mask64 (u32At bs (8 + 2 * k + 1)) =
     varVals.getD k 0#64) ∧
@@ -410,7 +406,7 @@ theorem u32OfBytesLE_pack (b0 b1 b2 b3 : UInt8) :
     u32At bs (8 + 2 * j + 1) = u32At bs (8 + 2 * i + 1) ∧
     varVals.getD j 0#64 = varVals.getD i 0#64)
 
-theorem lookupVarVal_hit {bs : List UInt8} {varVals : List (BitVec 64)}
+private theorem lookupVarVal_hit {bs : List UInt8} {varVals : List (BitVec 64)}
     (hcons : VarValsConsistent bs varVals) {n k : Nat} (hn : n ≤ u32At bs 2) (hk : k < n) :
     lookupVarVal bs varVals (u32At bs (8 + 2 * k)) n =
       ⟨BitVec.ofNat (u32At bs (8 + 2 * k + 1)) (varVals.getD k 0#64).toNat⟩ := by
@@ -430,14 +426,14 @@ theorem lookupVarVal_hit {bs : List UInt8} {varVals : List (BitVec 64)}
       exact ih (by omega) (by omega)
 
 /-- Build a `Lean.RArray` of length `N + 1` mapping `i ↦ f i`. -/
-@[expose] def rarrayOfFnAux {α : Type} (f : Nat → α) : Nat → Nat → Lean.RArray α
+@[expose] public def rarrayOfFnAux {α : Type} (f : Nat → α) : Nat → Nat → Lean.RArray α
   | lo, 0 => .leaf (f lo)
   | lo, fuel + 1 =>
     let half := (fuel + 1) / 2 + 1
     .branch (lo + half) (rarrayOfFnAux f lo (half - 1))
       (rarrayOfFnAux f (lo + half) (fuel + 1 - half))
 
-theorem rarrayOfFnAux_get {α : Type} (f : Nat → α) :
+private theorem rarrayOfFnAux_get {α : Type} (f : Nat → α) :
     ∀ len lo i, lo ≤ i → i ≤ lo + len → (rarrayOfFnAux f lo len).get i = f i := by
   intro len
   induction len using Nat.strongRecOn with
@@ -465,11 +461,11 @@ theorem rarrayOfFnAux_get {α : Type} (f : Nat → α) :
         exact ih (fuel + 1 - half) (by omega) (lo + half) i hge (by omega)
 
 /-- Maximum `bvIdx` across the first `n` variable entries of `bs`. -/
-@[expose] def maxBvIdx (bs : List UInt8) : Nat → Nat
+@[expose] public def maxBvIdx (bs : List UInt8) : Nat → Nat
   | 0 => 0
   | k + 1 => max (u32At bs (8 + 2 * k)) (maxBvIdx bs k)
 
-theorem le_maxBvIdx (bs : List UInt8) :
+private theorem le_maxBvIdx (bs : List UInt8) :
     ∀ n k, k < n → u32At bs (8 + 2 * k) ≤ maxBvIdx bs n
   | 0, _, hk => by omega
   | m + 1, k, hk => by
@@ -479,11 +475,12 @@ theorem le_maxBvIdx (bs : List UInt8) :
     · exact Nat.le_trans (le_maxBvIdx bs m k (by omega)) (Nat.le_max_right _ _)
 
 /-- Concrete `BVExpr.Assignment` built from `varVals` matching every variable entry in `bs`. -/
-@[expose] def mkAssignment (bs : List UInt8) (varVals : List (BitVec 64)) : BVExpr.Assignment :=
+@[expose] public def mkAssignment
+    (bs : List UInt8) (varVals : List (BitVec 64)) : BVExpr.Assignment :=
   let nv := u32At bs 2
   rarrayOfFnAux (fun idx => lookupVarVal bs varVals idx nv) 0 (maxBvIdx bs nv)
 
-theorem mkAssignment_eval_var {bs : List UInt8} {varVals : List (BitVec 64)}
+public theorem mkAssignment_eval_var {bs : List UInt8} {varVals : List (BitVec 64)}
     (hcons : VarValsConsistent bs varVals) {k : Nat} (hk : k < u32At bs 2) :
     (BVExpr.var (w := u32At bs (8 + 2 * k + 1)) (u32At bs (8 + 2 * k))).eval
       (mkAssignment bs varVals) =
@@ -498,7 +495,7 @@ theorem mkAssignment_eval_var {bs : List UInt8} {varVals : List (BitVec 64)}
 /-! ## 3. Top-Level `Spec` Contracts for `PropSls.Host` -/
 
 /-- `ev_rd32(ptr, idx)` reads `u32At bs idx.toNat`. -/
-@[expose] def evRd32Spec : Spec [i64, i64] [i32] :=
+@[expose] public def evRd32Spec : Spec [i64, i64] [i32] :=
   fun ⟨ptr, idx, ⟨⟩⟩ mem Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop),
       (bytes ptr bs ⋆ R) mem ∧
@@ -508,7 +505,7 @@ theorem mkAssignment_eval_var {bs : List UInt8} {varVals : List (BitVec 64)}
 
 /-- `bvp1_eval_model_bytes(prog_ptr, prog_len, model_ptr, model_len, work_ptr, work_cap)`:
 returns `10#64` ONLY IF `BVProg.parse progBs = some prog` and `∃ env, prog.eval env = true`! -/
-@[expose] def evalModelBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] public def evalModelBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨progPtr, progLen, modelPtr, modelLen, workPtr, workCap, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs modelBs workBs : List UInt8) (R : Mem 64 → Prop),
       (bytes progPtr progBs ⋆ bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R) mem ∧
@@ -529,7 +526,7 @@ returns `10#64` ONLY IF `BVProg.parse progBs = some prog` and `∃ env, prog.eva
 /-- `bvprop_solve_bytes(prog_ptr, prog_len, vm_ctx, work_ptr, work_cap, wasm_fuel)`:
 Paradigm-C Wasm-SFI contract using ONLY `wasmI32x3GuestSpec` (`0` solver WP LOC!):
 returns `10#64` ONLY IF `∃ prog env, BVProg.parse progBs = some prog ∧ prog.eval env = true`! -/
-@[expose] def bvpropSolveBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+@[expose] public def bvpropSolveBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨progPtr, progLen, vmCtx, workPtr, workCap, _wasmFuel, ⟨⟩⟩ mem Q _ =>
     ∃ (progBs workBs : List UInt8) (memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop),
       WasmMemInv true vmCtx memBase memLen memCap
@@ -546,7 +543,5 @@ returns `10#64` ONLY IF `∃ prog env, BVProg.parse progBs = some prog ∧ prog.
         (ret = 10#64 → ∃ (prog : BVLogicalExpr) (env : BVExpr.Assignment),
           BVProg.parse progBs = some prog ∧ prog.eval env = true) →
         Q (ret, ()) mem'
-
-end
 
 end LeanQbe.T.Examples.Bitblast.PropSls

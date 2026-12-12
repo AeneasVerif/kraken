@@ -8,8 +8,12 @@ public import LeanQbe.T.Arm64.AsmV2.CodeImageBridge
 
 Kernel-evaluable, `HashMap`-free check that a length-sentineled `Nat` literal is the machine code
 of a Kraken AArch64 program, and its soundness: a passing check gives
-`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` at every load address, with no hypothesis about any
-assembler run.
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel` at every 4-byte-aligned load address
+(`base % 4 = 0`, Arm ARM §D1.10.2) — or `Arm64V2PageCodeLoaded` at every 4 KiB page-aligned
+load address (`checkPageImage`) — with no hypothesis about any assembler run.
+(Unaligned `checkImage{Core,}_{loaded,hosts}` targeting `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`
+are retained strictly as internal lifting layers and for `LeanQbe/Claims/Arm64/AsmV2.lean`
+compatibility.)
 
 - `ImageLit`: the literal data of one image. The text and three packed tables are `Nat`
   literals: label keys (`labelKey`, an injective `Nat` code of the name), label offsets, and one
@@ -22,9 +26,11 @@ assembler run.
 - `checkImageCore`: `walk` plus the structural rules (`CodeImage.checkValidNat`), the pad and
   pool words, and the entry table. `checkImage` additionally checks that label keys are distinct.
 - `imageHostOf`: the host family `base ↦ Host.ofLayout (dirs ++ poolTail) (4-byte layout at base)`.
-- `checkImageCore_loaded`, `checkImage_loaded`: soundness. The witnesses for the label and pool
-  tables of `Arm64V2CodeLoaded` are `imageLabels dirs` (the program's own label offsets) and
-  `ImageLit.poolAddr`. `checkImage_hosts` adds that `dirs` starts the host program.
+- `checkImageCore_loaded_aligned`, `checkImage_loaded_aligned`, `checkImageCore_hosts_aligned`,
+  `checkImage_hosts_aligned`: 4-byte-aligned (`base % 4 = 0`) primary soundness entry points
+  producing `Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel` (with `dirs` starting the host
+  program). The unaligned `checkImage{Core,}_{loaded,hosts}` counterparts target
+  `Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` for internal lifting and `Claims` compatibility only.
 
 Label names are compared only through `labelKey`, which the kernel computes once per distinct
 string literal; all other work is `Nat` arithmetic on literals and `encodeInstr`.
@@ -786,15 +792,16 @@ private theorem walkWith_segOk (DecodeRel : Arm64V2DecodeRel) (d : ImageLit)
   | .byteArray _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
   | .word _ _ :: _, _, _, _, _, h, _ => by simp [ImageLit.walkWith] at h
 
-/-- Per-instruction soundness of non-page-relative `ImageLit.instrOk`. -/
-private theorem instrOk_decodeRel (d : ImageLit) (base : Int64) (labelsNat : String → Option Nat)
-    (labels : Kraken.Label → Int64)
+/-- Per-instruction soundness of non-page-relative `ImageLit.instrOk` into
+`ArmXmlKrakenDecodeRel` (intermediate layer lifted to `byteSem` which enforces `base % 4 = 0`). -/
+private theorem instrOk_decodeRel_plain (d : ImageLit) (base : Int64)
+    (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64)
     (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
       ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
     (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
     (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat) (hc : d.instrOk pc ins = true)
     (tail : List UInt8) :
-    ArmXmlKrakenNoPageDecodeRel base labelsNat d.poolAddr
+    ArmXmlKrakenDecodeRel base labelsNat d.poolAddr
       ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels := by
   unfold ImageLit.instrOk at hc
   cases henc : encodeInstr (d.resolveLabel pc) (d.resolvePool pc) ins none with
@@ -806,8 +813,22 @@ private theorem instrOk_decodeRel (d : ImageLit) (base : Int64) (labelsNat : Str
     have hbytes : (d.text.extract pc (pc + 4)).data.toList = (u32ToLEBytes w).data.toList := by
       rw [toList_extract, Nat.add_sub_cancel_left]
       exact text_slice_u32 d.textNat w hle (Nat.eq_of_beq_eq_true hc)
-    exact ⟨noPageRelInstr_of_encodeInstr_none henc, rfl, w, dec, pc,
+    exact ⟨rfl, w, dec, pc,
       by rw [hbytes]; exact armDecodeWordList_u32 w tail, hdec, rfl, hlbl, hmk⟩
+
+/-- Per-instruction soundness of 4-byte-aligned non-page-relative `ImageLit.instrOk`. -/
+private theorem instrOk_decodeRel (d : ImageLit) (base : Int64)
+    (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (labelsNat : String → Option Nat) (labels : Kraken.Label → Int64)
+    (hres : ∀ (pc : Nat) (sym : String) (dlt : Int), d.resolveLabel pc sym = .ok dlt →
+      ∃ tgt : Nat, labelsNat sym = some tgt ∧ dlt = (tgt : Int) - (pc : Int))
+    (hlbl : ∀ sym off, labelsNat sym = some off → labels sym = base + Int64.ofNat off)
+    (pc : Nat) (ins : Instr) (hle : pc + 4 ≤ byteLen d.textNat) (hc : d.instrOk pc ins = true)
+    (tail : List UInt8) :
+    ArmXmlKrakenNoPageDecodeRel base labelsNat d.poolAddr
+      ((d.text.extract pc (pc + 4)).data.toList ++ tail) 4 ins (base + Int64.ofNat pc) labels :=
+  ArmXmlKrakenNoPageDecodeRel_of_decodeRel hbase4
+    (instrOk_decodeRel_plain d base labelsNat labels hres hlbl pc ins hle hc tail)
 
 /-- Per-instruction soundness of 4 KiB page-aligned `ImageLit.instrOkPage` (`base % 4096 = 0`). -/
 private theorem instrOkPage_decodeRel (d : ImageLit) (base : Int64)
@@ -1196,30 +1217,52 @@ private theorem coreFactsWith_loaded (DecodeRel : Arm64V2DecodeRel)
         rw [sizeBefore_eq, hoff]
       · rw [hoff]; exact label_addr base (d.prog dirs) hsmall hu hk' }
 
-/-- **Non-page-relative soundness of `checkImageCore`.** Every passing check guarantees
-`ArmXmlKrakenNoPageDecodeRel` (no `ADRP (.label _)` or `ADD :lo12:(.label _)`) at every
-non-wrapping load address. -/
+/-- **4-byte-aligned non-page-relative soundness of `checkImageCore`.** Every passing check
+guarantees `ArmXmlKrakenNoPageDecodeRel` (`base % 4 = 0`, no `ADRP (.label _)` or
+`ADD :lo12:(.label _)`) at every 4-byte-aligned non-wrapping load address. -/
 public theorem checkImageCore_loaded_noPage {dirs : Program} {d : ImageLit}
     {globals : List String}
     (h : checkImageCore dirs d globals = true)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
       (d.prog dirs)[j]? = some (.label l) → i = j)
-    (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    (base : Int64) (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
   coreFactsWith_loaded ArmXmlKrakenNoPageDecodeRel (coreFacts h) hu base hfit
     (fun labelsNat labels hres hlbl pc ins hle hc tail =>
-      instrOk_decodeRel d base labelsNat labels hres hlbl pc ins hle hc tail)
+      instrOk_decodeRel d base hbase4 labelsNat labels hres hlbl pc ins hle hc tail)
 
-/-- **Soundness of `checkImageCore`.** If the check passes and the host program's labels are
-unique, the image is loaded (`Arm64V2CodeLoaded`) at every non-wrapping address (and contains no
-4 KiB page-relative `ADRP (.label _)` / `ADD :lo12:(.label _)` instructions). -/
+/-- **4-byte-aligned soundness of `checkImageCore`.** Produces
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel`, enforcing `base % 4 = 0`. -/
+public theorem checkImageCore_loaded_aligned {dirs : Program} {d : ImageLit}
+    {globals : List String}
+    (h : checkImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
+  { base_aligned_4 := hbase4
+    loaded := checkImageCore_loaded_noPage h hu base hbase4 hfit }
+
+/-- **Internal / Claims-compatibility-only** unaligned soundness of `checkImageCore`. If the check
+passes and the host program's labels are unique, the image satisfies
+`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` at every non-wrapping address (and contains no 4 KiB
+page-relative `ADRP (.label _)` / `ADD :lo12:(.label _)` instructions).
+
+Retained without a `base % 4 = 0` guard strictly as an internal lifting layer and for
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should prefer
+`checkImageCore_loaded_aligned` / `checkImageCore_hosts_aligned` (enforcing `base % 4 = 0`) or
+`Arm64V2RoCodeLoaded`. -/
 public theorem checkImageCore_loaded {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
       (d.prog dirs)[j]? = some (.label l) → i = j)
     (base : Int64) (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf h base) :=
-  (checkImageCore_loaded_noPage h hu base hfit).mono fun _ _ _ _ _ _ _ _ hr => hr.2
+  coreFactsWith_loaded ArmXmlKrakenDecodeRel (coreFacts h) hu base hfit
+    (fun labelsNat labels hres hlbl pc ins hle hc tail =>
+      instrOk_decodeRel_plain d base labelsNat labels hres hlbl pc ins hle hc tail)
 
 /-- **4 KiB Page-Aligned Soundness of `checkPageImageCore`.** Enforces
 `base.toUInt64.toNat % 4096 = 0` so `ADRP (.label _)` and `ADD :lo12:(.label _)` instructions
@@ -1299,13 +1342,26 @@ public theorem checkPageImage_labelsUnique {dirs : Program} {d : ImageLit} {glob
     simp only [checkPageImage, Bool.and_eq_true] at h; exact h.2
   exact coreFactsWith_labelsUnique (pageCoreFacts (checkPageImage_core h)) hk
 
-/-- **Soundness of `checkImage`.** A passing check alone gives `Arm64V2CodeLoaded` at every
-non-wrapping load address: no assembler run, build equation or label hypothesis remains. -/
+/-- **Internal / Claims-compatibility-only** unaligned soundness of `checkImage`: produces
+`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel` at every non-wrapping load address without a
+`base % 4 = 0` guard. Retained strictly for internal lifting and `LeanQbe/Claims/Arm64/AsmV2.lean`
+compatibility; external callers should prefer `checkImage_loaded_aligned` /
+`checkImage_hosts_aligned` (or `Arm64V2RoCodeLoaded`). -/
 public theorem checkImage_loaded {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImage dirs d globals = true) (base : Int64)
     (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
     Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf (checkImage_core h) base) :=
   checkImageCore_loaded (checkImage_core h) (checkImage_labelsUnique h) base hfit
+
+/-- **4-byte-aligned soundness of `checkImage`.** Requires `base % 4 = 0` and produces
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel`. -/
+public theorem checkImage_loaded_aligned {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImage dirs d globals = true) (base : Int64)
+    (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base
+      (imageHostOf (checkImage_core h) base) :=
+  checkImageCore_loaded_aligned (checkImage_core h) (checkImage_labelsUnique h) base hbase4 hfit
 
 /-- **4 KiB Page-Aligned Soundness of `checkPageImage`.** Requires
 `base.toUInt64.toNat % 4096 = 0` and produces `Arm64V2PageCodeLoaded`. -/
@@ -1317,8 +1373,11 @@ public theorem checkPageImage_loaded {dirs : Program} {d : ImageLit} {globals : 
   checkPageImageCore_loaded (checkPageImage_core h) (checkPageImage_labelsUnique h) base
     hbase4096 hfit
 
-/-- What a realization needs of the host family, at every address where the image fits: the
-checked directives start the host program, and the image is loaded. -/
+/-- **Internal / Claims-compatibility-only** unaligned host witness from `checkImageCore`: the
+checked directives start the host program, and the image satisfies unaligned
+`Arm64V2CodeLoaded ArmXmlKrakenDecodeRel`. Retained strictly for internal lifting and
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should prefer
+`checkImageCore_hosts_aligned` (enforcing `base % 4 = 0`) or `Arm64V2RoCodeLoaded`. -/
 public theorem checkImageCore_hosts {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImageCore dirs d globals = true)
     (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
@@ -1328,7 +1387,10 @@ public theorem checkImageCore_hosts {dirs : Program} {d : ImageLit} {globals : L
       Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base (imageHostOf h base) :=
   ⟨imageHostOf_infixAt h base, checkImageCore_loaded h hu base hfit⟩
 
-/-- `checkImageCore_hosts` for `checkImage`: no hypothesis besides the check. -/
+/-- **Internal / Claims-compatibility-only** unaligned host witness from `checkImage`: no
+hypothesis besides the check. Retained strictly for internal lifting and
+`LeanQbe/Claims/Arm64/AsmV2.lean` compatibility; external callers should prefer
+`checkImage_hosts_aligned` (enforcing `base % 4 = 0`) or `Arm64V2RoCodeLoaded`. -/
 public theorem checkImage_hosts {dirs : Program} {d : ImageLit} {globals : List String}
     (h : checkImage dirs d globals = true) (base : Int64)
     (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
@@ -1336,6 +1398,30 @@ public theorem checkImage_hosts {dirs : Program} {d : ImageLit} {globals : List 
       Arm64V2CodeLoaded ArmXmlKrakenDecodeRel d.image base
         (imageHostOf (checkImage_core h) base) :=
   ⟨imageHostOf_infixAt _ base, checkImage_loaded h base hfit⟩
+
+/-- 4-byte-aligned (`base % 4 = 0`, Arm ARM §D1.10.2) host witness from `checkImageCore`: the
+checked directives start the host program, and the image is loaded under
+`Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel`. -/
+public theorem checkImageCore_hosts_aligned {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImageCore dirs d globals = true)
+    (hu : ∀ (i j : Nat) (l : Kraken.Label), (d.prog dirs)[i]? = some (.label l) →
+      (d.prog dirs)[j]? = some (.label l) → i = j)
+    (base : Int64) (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    dirs.IsInfixAt (@_root_.Host.prog (imageHostOf h base)) 0 ∧
+      Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base (imageHostOf h base) :=
+  ⟨imageHostOf_infixAt h base, checkImageCore_loaded_aligned h hu base hbase4 hfit⟩
+
+/-- 4-byte-aligned (`base % 4 = 0`, Arm ARM §D1.10.2) host witness from `checkImage`: no
+hypothesis besides the check and 4-byte base alignment. -/
+public theorem checkImage_hosts_aligned {dirs : Program} {d : ImageLit} {globals : List String}
+    (h : checkImage dirs d globals = true) (base : Int64)
+    (hbase4 : base.toUInt64.toNat % 4 = 0)
+    (hfit : base.toUInt64.toNat + d.image.text.size < 2 ^ 64) :
+    dirs.IsInfixAt (@_root_.Host.prog (imageHostOf (checkImage_core h) base)) 0 ∧
+      Arm64V2AlignedCodeLoaded ArmXmlKrakenNoPageDecodeRel d.image base
+        (imageHostOf (checkImage_core h) base) :=
+  ⟨imageHostOf_infixAt _ base, checkImage_loaded_aligned h base hbase4 hfit⟩
 
 /-- 4 KiB page-aligned host witness from `checkPageImageCore` (`base % 4096 = 0`). -/
 public theorem checkPageImageCore_hosts {dirs : Program} {d : ImageLit} {globals : List String}

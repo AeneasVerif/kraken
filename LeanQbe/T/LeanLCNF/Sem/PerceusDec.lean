@@ -40,7 +40,9 @@ public theorem isTaggedPVal_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs :
   | erased =>
     dsimp only [ObjRep] at hobj; rw [hobj]; decide
   | bits w v =>
-    have hwlt : w < 64 := by simpa [isTaggedPVal] using htag
+    have hwlt : w < 64 := by
+      change decide (w < 64) = true at htag
+      exact of_decide_eq_true htag
     dsimp only [ObjRep] at hobj
     rcases hobj with ⟨_, hbv⟩ | ⟨hw64, _⟩
     · rw [hbv]
@@ -49,7 +51,9 @@ public theorem isTaggedPVal_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs :
       simp at hbit
     · omega
   | nat n =>
-    have hnlt : n < 2 ^ 63 := by simpa [isTaggedPVal] using htag
+    have hnlt : n < 2 ^ 63 := by
+      change decide (n < 2 ^ 63) = true at htag
+      exact of_decide_eq_true htag
     dsimp only [ObjRep] at hobj
     rw [(natRep_small hnlt).mp hobj]
     intro h0
@@ -57,8 +61,14 @@ public theorem isTaggedPVal_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs :
     rw [h0] at this; cases this
   | ctor cidx fs sc =>
     have hc : fs = [] ∧ sc = [] ∧ cidx < 2 ^ 63 := by
-      cases fs <;> cases sc <;> simp [isTaggedPVal] at htag
-      exact ⟨rfl, rfl, htag⟩
+      cases fs with
+      | nil =>
+        cases sc with
+        | nil =>
+          change decide (cidx < 2 ^ 63) = true at htag
+          exact ⟨rfl, rfl, of_decide_eq_true htag⟩
+        | cons _ _ => change false = true at htag; cases htag
+      | cons _ _ => change false = true at htag; cases htag
     obtain ⟨rfl, rfl, hclt⟩ := hc
     dsimp only [ObjRep] at hobj
     rcases hobj with ⟨_, _, _, hbv⟩ | ⟨hne, _⟩
@@ -67,7 +77,8 @@ public theorem isTaggedPVal_odd {ty : LcTy} {pv : PVal} {bv : BitVec 64} {objs :
       have := boxNat_and1_eq_one cidx
       rw [h0] at this; cases this
     · exact absurd ⟨rfl, rfl⟩ hne
-  | str _ | arr _ | barr _ | int _ | clo _ _ _ => simp [isTaggedPVal] at htag
+  | str _ | arr _ | barr _ | int _ | clo _ _ _ =>
+    change false = true at htag; cases htag
 
 /-- `ShadowOk` agrees on `PVal.tag?` for every live variable in `ctx`. -/
 public theorem shadow_tag?_eq {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
@@ -94,7 +105,12 @@ public theorem shadow_isTaggedPVal {sm : List (Nat × Nat × List Bool)} {ctx : 
     obtain ⟨_, _, _, cidx, fs, pscal, hscal, hρ0, hE0, hpl, hhl, _⟩ := hs
     rw [hρ] at hρ0; cases hρ0
     have hfp : fs = [] ∧ pscal = [] := by
-      cases fs <;> cases pscal <;> simp_all [isTaggedPVal]
+      cases fs with
+      | nil =>
+        cases pscal with
+        | nil => exact ⟨rfl, rfl⟩
+        | cons _ _ => change false = true at htag; cases htag
+      | cons _ _ => change false = true at htag; cases htag
     obtain ⟨rfl, rfl⟩ := hfp
     have hhs0 : hscal = [] := List.length_eq_zero_iff.mp (by simp at hpl; omega)
     subst hhs0
@@ -989,7 +1005,7 @@ private theorem HDecN_split_last {bv : BitVec 64} {ty : LcTy} {chk : Bool}
       HDecN bv ty chk m (HDecN bv ty chk 1 K) σ → HDecN bv ty chk (m + 1) K σ
   | 0, _, h => h
   | m + 1, σ, h => by
-    rw [HDecN.eq_2] at h ⊢
+    dsimp only [HDecN] at h ⊢
     exact ⟨h.1, fun σ' hrel => HDecN_split_last m σ' (h.2 σ' hrel)⟩
 
 private theorem nonPersistRefs_eq_map_sum (objs : List LcnfObj) (a : BitVec 64) :
@@ -1950,9 +1966,9 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
         rf.ctx.consumeVar x n = .ok rf'.ctx →
       HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
     HWp Δh rt retTy J rf.envH Qh Xh (LcCode.dec x n chk k) σ := by
-  rw [perceusCodeWf.eq_16] at hwf
-  rw [PRWp.eq_12] at hpr
-  rw [HWp.eq_12]
+  dsimp only [perceusCodeWf] at hwf
+  dsimp only [PRWp] at hpr
+  dsimp only [HWp]
   cases hget : rf.ctx.get? x with
   | none => simp [hget] at hwf
   | some v =>

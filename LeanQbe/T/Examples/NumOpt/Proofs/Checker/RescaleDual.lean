@@ -890,8 +890,8 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                         (fun x => x) (fun _ mlB15 =>
                           RescaleInv probPtr betaPtr rPtr thetaOutPtr outPtr
                             ps pb P betaWs rWs R mlB15)
-                        (fun x => x) (fun (_, r15, ()) => 6 - r15.toNat)
-                        (fun (_, r15, ()) ml15 => r15.toNat ≤ 6 ∧
+                        (fun x => x) (fun (_, r15, ()) => 10 - r15.toNat)
+                        (fun (_, r15, ()) ml15 => r15.toNat ≤ 10 ∧
                           RescaleInv probPtr betaPtr rPtr thetaOutPtr outPtr
                             ps pb P betaWs rWs R ml15)
                         (fun B15 bst15 mlB15 hB15 => ?_)
@@ -927,7 +927,7 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hr15Lt : r15.toNat < 6 := by assumption
+                              have hr15Lt : r15.toNat < 10 := by assumption
                               refine dual_lower_rescale_wp hDual rfl hm15 hVal hbetaL hth15
                                 fun ok15 out15' m15' hm15' hok15 => ?_
                               dsimp only [Arg.val] at hm15'

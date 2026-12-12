@@ -19,6 +19,7 @@ odd-multiplier `(c_odd * x == c2)` modular-inverse rewriting, and `(c_odd * x ==
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 
@@ -1206,7 +1207,7 @@ private theorem eq_linear_inner_wp {Γ : Env} {cfg : RwCfg} {s : RwState}
           · ftactic =>
               have hodd : (c1 &&& 1#64) = 1#64 := by assumption
               refine wp_call_of_spec _ _ (hModInv (c1, ()) mC1 _ X ?_)
-              dsimp only [rwModInv64Spec]
+              dsimp (config := { zeta := false }) only [rwModInv64Spec]
               exact eq_linear_emit_wp hConst hRaw hBox hm hew_nat hx_nn hgx
                 (eq_linear_mul_ev hew64 hrhs_ok1 hc1_ok1 hodd hevlhs
                   (hmul_x (by rw [‹lop = 7#32›]; rfl)))

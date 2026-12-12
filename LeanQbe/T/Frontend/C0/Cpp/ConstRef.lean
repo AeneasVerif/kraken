@@ -9,7 +9,11 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
+public import LeanQbe.T.Frontend.C0.Cpp.ConstRefAlias
+public import LeanQbe.T.Frontend.C0.Cpp.ConstRefCompat
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -36,971 +40,6 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-/-! ## Two-Tier Reference ABI Classification -/
-
-/-- Lowered C0 ABI for a C++0 reference type (`T &` or `const T &`). -/
-inductive RefAbi : Type
-  | valueReg
-  | memPtr
-  deriving Repr, BEq, Inhabited
-
-/-- Determine the exact C0 ABI of a reference to `inner`:
-* Mutable `T &` and any reference return ALWAYS use `.memPtr` (`T *`).
-* `const T &` parameters/locals use `.valueReg` (1 register, zero memory loads) for scalars
-  and `≤ 8B` structs/classes, and `.memPtr` (`const T *`) for `> 8B` structs/classes. -/
-def refAbiOf (sym : SymbolTable) (isConst : Bool) (isReturn : Bool) (inner : CppType) : RefAbi :=
-  if isReturn || !isConst then .memPtr
-  else
-    match inner with
-    | .bool | .int _ _ | .f64 | .ptr _ | .enumTag _ _ => .valueReg
-    | .structTag [nm] _ | .named [nm] _ =>
-      match sym.classes.get? nm with
-      | some ci =>
-        if !ci.isUnion && !ci.isPolymorphic && (ci.kind matches .regHandle _) then
-          .valueReg
-        else .memPtr
-      | none => .memPtr
-    | _ => .memPtr
-
-/-- Return `true` if `e` indexes/references an immutable C0 constant table (`sym.constTables`). -/
-partial def isConstTableExpr (sym : SymbolTable) : CppExpr → Bool
-  | .var canon => sym.constTables.contains canon
-  | .index arr _ => isConstTableExpr sym arr
-  | _ => false
-
-/-- Determine whether a local `const T &` initialized from `expr` (`isMemBacked`)
-should use `.memPtr` (`true`) or register/frozen alias (`false`). -/
-def localConstRefIsMemBacked (sym : SymbolTable) (e : CppExpr) (isMemBacked : Bool) : Bool :=
-  isMemBacked && !isConstTableExpr sym e
-
-private partial def sameScalarAlias (sym : SymbolTable) (a b : CppType) : Bool :=
-  let a := match a with
-    | .enumTag [nm] _ | .named [nm] _ =>
-      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => a
-    | t => t
-  let b := match b with
-    | .enumTag [nm] _ | .named [nm] _ =>
-      match sym.enums.get? nm with | some ei => ei.baseTy.ty | none => b
-    | t => t
-  if a == .void || b == .void then true
-  else if a == .int false 8 || a == .int true 8 || b == .int false 8 || b == .int true 8 then
-    true
-  else if a == b then true
-  else match a, b with
-    | .int _ w1, .int _ w2 => w1 == w2
-    | .ptr _, .ptr _ => true
-    | _, _ => false
-
-/-- Symmetric strict-aliasing and aggregate-subobject containment check: returns `true`
-if writing to an lvalue of type `writeTy` may alias an object of type `readTy`. -/
-def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
-  let rec contain (depth : Nat) (haystack needle : CppType) : Bool :=
-    match depth with
-    | 0 => true
-    | d + 1 =>
-      if sameScalarAlias sym haystack needle then true
-      else match haystack with
-        | .array elem _ | .span elem | .optional elem
-        | .boringArray elem | .inplaceVector elem _ =>
-          contain d elem.ty needle
-        | .tuple ts => ts.any (fun t => contain d t.ty needle)
-        | .expected ok err => contain d ok.ty needle || contain d err.ty needle
-        | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-          match sym.classes.get? nm with
-          | some ci => ci.fields.any (fun fi => contain d fi.ty.ty needle)
-          | none => false
-        | _ => false
-  contain 12 readTy writeTy || contain 12 writeTy readTy
-
-/-- Collect all types writable through pointers/references reachable from parameter type `qt`. -/
-def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
-  let rec go (depth : Nat) (seen : List String) (t : QualType) : List CppType :=
-    match depth with
-    | 0 => [CppType.void]
-    | d + 1 =>
-      match t.ty with
-      | .ptr inner | .ref inner | .rvalRef inner =>
-        (if !inner.isConst then [inner.ty] else []) ++ go d seen inner
-      | .span elem | .uniquePtr elem =>
-        (if !elem.isConst then [elem.ty] else []) ++ go d seen elem
-      | .boringArray elem =>
-        let eff := { elem with isConst := t.isConst || elem.isConst }
-        (if !eff.isConst then [elem.ty] else []) ++ go d seen eff
-      | .array elem _ | .optional elem | .inplaceVector elem _ =>
-        go d seen { elem with isConst := t.isConst || elem.isConst }
-      | .expected ok err =>
-        go d seen { ok with isConst := t.isConst || ok.isConst } ++
-        go d seen { err with isConst := t.isConst || err.isConst }
-      | .tuple ts =>
-        ts.foldl (fun acc x => acc ++ go d seen { x with isConst := t.isConst || x.isConst }) []
-      | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-        if seen.contains nm then []
-        else match sym.classes.get? nm with
-          | some ci =>
-            ci.fields.foldl (fun acc fi =>
-              acc ++ go d (nm :: seen) { fi.ty with isConst := t.isConst || fi.ty.isConst }) []
-          | none => []
-      | _ => []
-  go 10 [] qt
-
-/-- Determine whether a `.regHandle` `const` method requires pointer `this` (`.memThis`)
-due to aliasing writable capabilities, returning a reference, or mutable pointer casts. -/
-def methodUsesMemThis (sym : SymbolTable) (ci : ClassInfo) (mi : MethodInfo) : Bool :=
-  if !mi.isConst then true
-  else match ci.kind with
-    | .regHandle _ =>
-      let clsTy := CppType.structTag [ci.canonName] false
-      let retAlias := mi.retTy.isRef && typesMayAlias sym clsTy mi.retTy.stripRef.ty
-      let paramAlias := mi.params.any fun p =>
-        (writableCapsOfQual sym p.ty).any (typesMayAlias sym clsTy)
-      let clsFieldAlias :=
-        !mi.isStatic &&
-          (writableCapsOfQual sym (QualType.plain clsTy)).any (typesMayAlias sym clsTy)
-      retAlias || paramAlias || clsFieldAlias || mi.hasMutableReinterpret
-    | _ => true
-
-/-- Alias-aware `RefAbi` calculation for parameter `paramIdx` of a signature
-`(hasMutReinterp, retTy, params)` when `inner` is the referenced type. -/
-def fnParamRefAbiForSig (sym : SymbolTable) (hasMutReinterp : Bool) (retTy : QualType)
-    (params : List ParamDecl) (paramIdx : Nat) (inner : QualType) : RefAbi :=
-  if !inner.isConst then .memPtr
-  else if refAbiOf sym true false inner.ty == .memPtr then .memPtr
-  else if hasMutReinterp then .memPtr
-  else if retTy.isRef && typesMayAlias sym inner.ty retTy.stripRef.ty then .memPtr
-  else
-    let indexed := (List.range params.length).zip params
-    let hasWriter := indexed.any fun (j, pj) =>
-      j != paramIdx && (writableCapsOfQual sym pj.ty).any (typesMayAlias sym inner.ty)
-    if hasWriter then .memPtr else .valueReg
-
-/-- Alias-aware `RefAbi` lookup for parameter `paramIdx` of mangled function `fnName`. -/
-def fnParamRefAbiAt (sym : SymbolTable) (fnName : String) (paramIdx : Nat)
-    (inner : QualType) : RefAbi :=
-  if !inner.isConst then .memPtr
-  else if refAbiOf sym true false inner.ty == .memPtr then .memPtr
-  else match sym.fnByMangled.get? fnName with
-    | some fi => fnParamRefAbiForSig sym fi.hasMutableReinterpret fi.retTy fi.params paramIdx inner
-    | none => .valueReg
-
-/-- Pre-Pass 3 whole-unit scan detecting mutable pointer casts (`reinterpret_cast` / C-cast to
-non-const pointer) and propagating alias-promotion flags to `SymbolTable`. -/
-def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTable := Id.run do
-  let allFlds := allClassFieldNames sym
-  let mut directFns : Std.HashSet String := {}
-  let mut fnEdges : Std.HashMap String (List String) := {}
-  let mut methodDirect : Std.HashSet String := {}
-  let mut bareThisMeths : Std.HashSet String := {}
-  let mut dirtyRawNames : Std.HashSet String := {}
-  let mut dirtyMethNames : Std.HashSet String := {}
-  let mut dirtyCtors : Std.HashSet String := {}
-  let mut dirtyDtors : Std.HashSet String := {}
-  let mut deletedMeths : Std.HashSet String := {}
-  let mut opEdges : List (String × List String) := []
-  let mut dirtyOpKinds : Std.HashSet String := {}
-  let mut dirtyFnPtrTargets : Std.HashSet String := {}
-  let opKindOfFn? (fnNm : String) : Option String :=
-    match (sym.fnByMangled.get? fnNm).bind fun fi =>
-        if fi.rawName.startsWith "op_" then some fi.rawName else none with
-    | some k => some k
-    | none =>
-      let parts := fnNm.splitOn "__op_"
-      if parts.length > 1 then
-        let rest := (parts.drop 1).headD ""
-        some ("op_" ++ ((rest.splitOn "__").headD rest))
-      else none
-  let recordDirtyFnRaw (fnNm : String) (raws : Std.HashSet String) : Std.HashSet String :=
-    let r1 := match sym.fnByMangled.get? fnNm with
-      | some fi => raws.insert fi.rawName |>.insert fi.stem
-      | none => raws
-    let r2 := match (fnNm.splitOn "__").getLast? with
-      | some tail => r1.insert tail
-      | none => r1
-    r2.insert fnNm
-  for d in unit.decls do
-    match d with
-    | .fnDecl fd =>
-      if let some body := fd.body then
-        let locNms := collectBodyLocalNames fd.params body
-        let callees := body.flatMap (collectDirectCallStemsStmt locNms allFlds)
-        let opK? := opKindOfFn? fd.name
-        if let some opK := opK? then
-          opEdges := (opK, callees) :: opEdges
-        if body.any stmtHasMutablePtrCast then
-          directFns := directFns.insert fd.name
-          dirtyRawNames := recordDirtyFnRaw fd.name dirtyRawNames
-          if let some opK := opK? then
-            dirtyOpKinds := dirtyOpKinds.insert opK
-          else if !fd.name.startsWith "bssl_" then
-            dirtyFnPtrTargets := dirtyFnPtrTargets.insert fd.name
-        fnEdges := fnEdges.insert fd.name callees
-    | .operatorDecl od =>
-      if let some body := od.body then
-        let opK := mangleOpName od.op
-        if body.any stmtHasMutablePtrCast then
-          dirtyOpKinds := dirtyOpKinds.insert opK
-        let locNms := collectBodyLocalNames od.params body
-        opEdges := (opK, body.flatMap (collectDirectCallStemsStmt locNms allFlds)) :: opEdges
-    | .classDecl cd =>
-      let shortCls := (cd.name.splitOn "__").getLastD cd.name
-      let encFlds := (classFieldNamesInHierarchy sym cd.name).toList
-      if let some ci := sym.classes.get? cd.name then
-        for md in cd.methods do
-          if md.isDeleted then
-            if let some ms := ci.methods.get? md.name then
-              for mi in ms do
-                if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
-                    paramDeclsMatchPrep mi.params md.params then
-                  deletedMeths := deletedMeths.insert mi.mangledName
-          if let some body := md.body then
-            let hasMutCast := body.any stmtHasMutablePtrCast
-            let hasBareThis := body.any stmtHasBareThisEscape
-            if hasMutCast then
-              dirtyMethNames := dirtyMethNames.insert md.name
-              if md.name == "__op_call" then dirtyOpKinds := dirtyOpKinds.insert "op_call"
-              if let some ms := ci.methods.get? md.name then
-                for mi in ms do
-                  if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
-                      mi.params.length == md.params.length then
-                    methodDirect := methodDirect.insert mi.mangledName
-                    directFns := directFns.insert mi.mangledName
-                    if mi.isStatic && !cd.name.startsWith "bssl_" then
-                      dirtyFnPtrTargets := dirtyFnPtrTargets.insert mi.mangledName
-            else if hasBareThis then
-              if let some ms := ci.methods.get? md.name then
-                for mi in ms do
-                  if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
-                      mi.params.length == md.params.length then
-                    bareThisMeths := bareThisMeths.insert mi.mangledName
-            let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames md.params body)
-            fnEdges := fnEdges.insert s!"{cd.name}::{md.name}"
-              (body.flatMap (collectDirectCallStemsStmt locNms allFlds))
-        for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
-          let initDirty := c.inits.any fun mi => mi.args.any exprHasMutablePtrCast
-          let bodyDirty := (c.body.getD []).any stmtHasMutablePtrCast
-          if initDirty || bodyDirty then
-            dirtyCtors := dirtyCtors.insert cd.name |>.insert shortCls
-            for ciCtor in ci.ctors do
-              if ciCtor.params.length == c.params.length then
-                directFns := directFns.insert ciCtor.mangledName
-          let locNms :=
-            encFlds.foldl Std.HashSet.insert (collectBodyLocalNames c.params (c.body.getD []))
-          let initCalls :=
-            c.inits.flatMap fun mi => mi.args.flatMap (collectDirectCallStemsExpr locNms allFlds)
-          let bodyCalls := (c.body.getD []).flatMap (collectDirectCallStemsStmt locNms allFlds)
-          fnEdges := fnEdges.insert s!"{cd.name}::__ctor_{cIdx}" (initCalls ++ bodyCalls)
-        if let some dt := cd.dtor then
-          if let some body := dt.body then
-            if body.any stmtHasMutablePtrCast then
-              dirtyDtors := dirtyDtors.insert cd.name |>.insert shortCls
-              if let some dm := ci.dtorMangledName then
-                directFns := directFns.insert dm
-            let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [] body)
-            fnEdges := fnEdges.insert s!"{cd.name}::__dtor"
-              (body.flatMap (collectDirectCallStemsStmt locNms allFlds))
-        for od in cd.operators do
-          if let some body := od.body then
-            let opK := mangleOpName od.op
-            if body.any stmtHasMutablePtrCast then
-              dirtyOpKinds := dirtyOpKinds.insert opK
-            let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames od.params body)
-            opEdges := (opK, body.flatMap (collectDirectCallStemsStmt locNms allFlds)) :: opEdges
-        for aop in cd.assignOps do
-          if let some body := aop.body then
-            if body.any stmtHasMutablePtrCast then
-              dirtyOpKinds := dirtyOpKinds.insert "op_assign"
-            let locNms :=
-              encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [aop.param] body)
-            opEdges := ("op_assign", body.flatMap (collectDirectCallStemsStmt locNms allFlds)) ::
-              opEdges
-    | _ => pure ()
-  if directFns.isEmpty && methodDirect.isEmpty && bareThisMeths.isEmpty && dirtyCtors.isEmpty &&
-      dirtyDtors.isEmpty && dirtyOpKinds.isEmpty && deletedMeths.isEmpty then
-    return sym
-  let mut dirtyFns := directFns
-  let mut dirtyMeths := methodDirect
-  let calleeIsDirty (df : Std.HashSet String) (dm : Std.HashSet String)
-      (dr : Std.HashSet String) (dmn : Std.HashSet String)
-      (dc : Std.HashSet String) (dd : Std.HashSet String)
-      (dops : Std.HashSet String) (dfp : Std.HashSet String) (c : String) : Bool :=
-    if c.startsWith "#op:" then dops.contains ((c.drop 4).toString)
-    else if c == "#indirect" then dops.contains "op_call" || !dfp.isEmpty
-    else if c.startsWith "#raw:" then dr.contains ((c.drop 5).toString)
-    else if c.startsWith "#meth:" then dmn.contains ((c.drop 6).toString)
-    else if c.startsWith "#ctor:" then dc.contains ((c.drop 6).toString)
-    else if c.startsWith "#dtor:" then dd.contains ((c.drop 6).toString)
-    else
-      df.contains c || dm.contains c || dr.contains c ||
-      (sym.fnOverloads.getD c []).any (fun fi => df.contains fi.mangledName)
-  for _ in [:unit.decls.length + 16] do
-    let mut changed := false
-    for (opK, es) in opEdges do
-      if !dirtyOpKinds.contains opK && es.any (calleeIsDirty dirtyFns dirtyMeths
-          dirtyRawNames dirtyMethNames dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
-        dirtyOpKinds := dirtyOpKinds.insert opK
-        changed := true
-    for d in unit.decls do
-      if let .fnDecl fd := d then
-        if !dirtyFns.contains fd.name then
-          let callees := fnEdges.getD fd.name []
-          if callees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
-              dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
-            dirtyFns := dirtyFns.insert fd.name
-            dirtyRawNames := recordDirtyFnRaw fd.name dirtyRawNames
-            if let some opK := opKindOfFn? fd.name then
-              dirtyOpKinds := dirtyOpKinds.insert opK
-            else if !fd.name.startsWith "bssl_" then
-              dirtyFnPtrTargets := dirtyFnPtrTargets.insert fd.name
-            changed := true
-      if let .classDecl cd := d then
-        let shortCls := (cd.name.splitOn "__").getLastD cd.name
-        if let some ci := sym.classes.get? cd.name then
-          for md in cd.methods do
-            let callees := fnEdges.getD s!"{cd.name}::{md.name}" []
-            if callees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
-                dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
-              if md.name == "__op_call" && !dirtyOpKinds.contains "op_call" then
-                dirtyOpKinds := dirtyOpKinds.insert "op_call"
-                changed := true
-              if let some ms := ci.methods.get? md.name then
-                for mi in ms do
-                  if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
-                      mi.params.length == md.params.length &&
-                      !dirtyMeths.contains mi.mangledName then
-                    dirtyMeths := dirtyMeths.insert mi.mangledName
-                    dirtyFns := dirtyFns.insert mi.mangledName
-                    dirtyMethNames := dirtyMethNames.insert md.name
-                    if mi.isStatic && !cd.name.startsWith "bssl_" then
-                      dirtyFnPtrTargets := dirtyFnPtrTargets.insert mi.mangledName
-                    changed := true
-          for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
-            if !dirtyCtors.contains cd.name then
-              let callees := fnEdges.getD s!"{cd.name}::__ctor_{cIdx}" []
-              if callees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
-                  dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
-                dirtyCtors := dirtyCtors.insert cd.name |>.insert shortCls
-                for ciCtor in ci.ctors do
-                  if ciCtor.params.length == c.params.length then
-                    dirtyFns := dirtyFns.insert ciCtor.mangledName
-                changed := true
-          if !dirtyDtors.contains cd.name then
-            let callees := fnEdges.getD s!"{cd.name}::__dtor" []
-            if callees.any (calleeIsDirty dirtyFns dirtyMeths dirtyRawNames dirtyMethNames
-                dirtyCtors dirtyDtors dirtyOpKinds dirtyFnPtrTargets) then
-              dirtyDtors := dirtyDtors.insert cd.name |>.insert shortCls
-              if let some dm := ci.dtorMangledName then
-                dirtyFns := dirtyFns.insert dm
-              changed := true
-    if !changed then break
-  let mut byM := sym.fnByMangled
-  let baseHelperStem (nm : String) : String :=
-    if nm.endsWith "__cval" || nm.endsWith "__sroa" then (nm.dropEnd 6).toString
-    else if nm.endsWith "__val" || nm.endsWith "__mem" then (nm.dropEnd 5).toString
-    else nm
-  for (k, fi) in byM.toList do
-    let baseK := baseHelperStem k
-    let hasMut := fi.hasMutableReinterpret ||
-      dirtyFns.contains k || dirtyFns.contains fi.stem || dirtyFns.contains baseK
-    let isDel := fi.isDeleted || deletedMeths.contains k || deletedMeths.contains baseK
-    if hasMut != fi.hasMutableReinterpret || isDel != fi.isDeleted then
-      byM := byM.insert k { fi with hasMutableReinterpret := hasMut, isDeleted := isDel }
-  let mut ovs := sym.fnOverloads
-  for (stem, xs) in ovs.toList do
-    let xs' := xs.map fun fi =>
-      if dirtyFns.contains fi.mangledName || dirtyFns.contains stem then
-        { fi with hasMutableReinterpret := true }
-      else fi
-    ovs := ovs.insert stem xs'
-  let mut clss := sym.classes
-  for (cnm, ci) in clss.toList do
-    let mut meths' : Std.HashMap String (List MethodInfo) := {}
-    let mut updatedCi := ci
-    for (mnm, ms) in ci.methods.toList do
-      let ms' := ms.map fun mi =>
-        if dirtyMeths.contains mi.mangledName || bareThisMeths.contains mi.mangledName then
-          { mi with hasMutableReinterpret := true }
-        else mi
-      meths' := meths'.insert mnm ms'
-    updatedCi := { updatedCi with methods := meths' }
-    for (_, ms) in meths'.toList do
-      for mi in ms do
-        if let some prevFi := byM.get? mi.mangledName then
-          let usePtr := !mi.isStatic && methodUsesMemThis sym updatedCi mi
-          let fiUpdated := {
-            prevFi with
-            hasMutableReinterpret := mi.hasMutableReinterpret
-            params :=
-              if mi.isStatic then prevFi.params
-              else
-                let inner : QualType :=
-                  { ty := .structTag [ci.canonName] false, isConst := mi.isConst }
-                let thisP : ParamDecl :=
-                  if usePtr then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
-                  else { ty := inner, name := some "c0_this" }
-                thisP :: mi.params
-          }
-          byM := byM.insert mi.mangledName fiUpdated
-          if !mi.isStatic && (ci.kind matches .regHandle _) && mi.isConst && usePtr then
-            let cvalNm := s!"{mi.mangledName}__cval"
-            let clsTy : QualType := { ty := .structTag [ci.canonName] false, isConst := true }
-            let pThis : ParamDecl := { ty := clsTy, name := some "c0_this" }
-            let cvalFi : FnInfo := {
-              fiUpdated with
-              mangledName := cvalNm, stem := cvalNm
-              params := pThis :: mi.params, isStatic := true, isInline := true
-            }
-            byM := byM.insert cvalNm cvalFi
-    clss := clss.insert cnm updatedCi
-  return { sym with fnByMangled := byM, fnOverloads := ovs, classes := clss }
-
-/-! ## Pass 3 Context, Typed Expressions & `ResolveHooks` Extension Point -/
-
-/-- Local variable or parameter binding tracked during Pass 3 checking. -/
-structure LocalVarInfo : Type where
-  name : String
-  ty : QualType
-  isLVal : Bool := true
-  isMemBacked : Bool := false
-  isParam : Bool := false
-  pointsToLocal : Bool := false
-  constexprVal : Option Int := none
-  deriving Repr, BEq, Inhabited
-
-/-- Context threaded through Pass 3 checking and `ResolveHooks` callbacks. -/
-structure CheckCtx : Type where
-  sym : SymbolTable
-  curNs : List String := []
-  curUsings : ScopeUsings := {}
-  enclosingClass : Option String := none
-  thisIsConst : Bool := false
-  inCtorOrDtor : Bool := false
-  inUnevaluated : Bool := false
-  retTy : QualType := QualType.plain .void
-  locals : List LocalVarInfo := []
-  frozenLocals : Std.HashMap String String := {}
-  addrTakenLocals : Std.HashSet String := {}
-  deriving Inhabited
-
-def CheckCtx.lookupLocal (ctx : CheckCtx) (nm : String) : Option LocalVarInfo :=
-  ctx.locals.find? (·.name == nm)
-
-def CheckCtx.pushLocal (ctx : CheckCtx) (lv : LocalVarInfo) : CheckCtx :=
-  { ctx with locals := lv :: ctx.locals }
-
-/-- Extract root variable name of an lvalue expression (`.var` / `.field` / `this->fld`). -/
-def rootLValVarName? : CppExpr → Option String
-  | .var nm => some nm
-  | .thisExpr => some "this"
-  | .arrow .thisExpr fld => some s!"this->{fld}"
-  | .field base _ => rootLValVarName? base
-  | _ => none
-
-/-- Extract root variable name of a `CppLVal`. -/
-def rootLValVarOfLVal : CppLVal → Option String
-  | .var nm => some nm
-  | .arrow .thisExpr fld => some s!"this->{fld}"
-  | .dot base _ => rootLValVarOfLVal base
-  | _ => none
-
-/-- Fail closed if local `nm` (or `this->field` in a register/SROA method) is currently frozen by
-a register-ABI `const T &` alias. -/
-def CheckCtx.checkNotFrozenVar (ctx : CheckCtx) (nm : String) : Except String Unit := do
-  if let some aliasNm := ctx.frozenLocals.get? nm then
-    throw s!"cannot modify local variable '{nm}' while const reference '{aliasNm}' aliases it"
-  if nm == "this" then
-    if let some (fk, aliasNm) := ctx.frozenLocals.toList.find? (fun (k, _) =>
-        k.startsWith "this->") then
-      throw s!"cannot modify '{fk}' while const reference '{aliasNm}' aliases it"
-
-/-- Fail closed if expression `e` refers to a frozen local variable or `this->field`. -/
-def CheckCtx.checkNotFrozenExpr (ctx : CheckCtx) (e : CppExpr) : Except String Unit := do
-  if let some rootNm := rootLValVarName? e then
-    ctx.checkNotFrozenVar rootNm
-
-/-- True iff the enclosing class `this` may be lowered to `.regThis` or `.sroaThis`. -/
-def CheckCtx.enclosingThisMayBeNonMem (ctx : CheckCtx) : Bool :=
-  match ctx.enclosingClass.bind ctx.sym.classes.get? with
-  | some ci => ci.kind != .memOnly
-  | none => false
-
-/-- Record `srcNm` as frozen while register-ABI `const T &` `refNm` is in scope. -/
-def CheckCtx.freezeLocalAlias (ctx : CheckCtx) (refNm srcNm : String) : CheckCtx :=
-  { ctx with frozenLocals := ctx.frozenLocals.insert srcNm refNm }
-
-def CheckCtx.localConstMap (ctx : CheckCtx) : Std.HashMap String Int :=
-  ctx.locals.foldr (fun lv acc =>
-    match lv.constexprVal with
-    | some v => acc.insert lv.name v
-    | none => acc) {}
-
-/-- Result of bottom-up typing and rewriting a single `CppExpr`. -/
-structure TypedExpr : Type where
-  expr : CppExpr
-  ty : QualType
-  isLVal : Bool := false
-  isMemBacked : Bool := false
-  deriving Repr, BEq, Inhabited
-
-/-- Recursive sub-expression checker passed into `ResolveHooks` callbacks. -/
-abbrev CheckExprFn := CheckCtx → CppExpr → Except String TypedExpr
-
-/-- Extension hooks plugging PR-CPP-2 (`ClassRaii`) and PR-CPP-3 (`OverloadStd`) cleanly into
-`checkAndResolveBodies` without modifying `ConstRef.lean`. -/
-structure ResolveHooks : Type where
-  resolveUnqualIdent : CheckCtx → String → Except String (Option TypedExpr) :=
-    fun _ _ => pure none
-  checkFieldAccess : CheckCtx → TypedExpr → String → Bool → Except String (Option TypedExpr) :=
-    fun _ _ _ _ => pure none
-  resolveCall : CheckCtx → List String → Bool → List TypedExpr →
-      Except String (Option TypedExpr) :=
-    fun _ _ _ _ => pure none
-  resolveMethodCall : CheckCtx → TypedExpr → String → Bool → List TypedExpr →
-      Except String (Option TypedExpr) :=
-    fun _ _ _ _ _ => pure none
-  resolveBinaryOp : CheckCtx → BinOp → TypedExpr → TypedExpr →
-      Except String (Option TypedExpr) :=
-    fun _ _ _ _ => pure none
-  resolveUnaryOp : CheckCtx → UnaryOp → TypedExpr → Except String (Option TypedExpr) :=
-    fun _ _ _ => pure none
-  resolveIndex : CheckCtx → TypedExpr → TypedExpr → Except String (Option TypedExpr) :=
-    fun _ _ _ => pure none
-  resolveCondConv : CheckCtx → TypedExpr → Except String (Option TypedExpr) :=
-    fun _ _ => pure none
-  resolveSpecialExpr : CheckCtx → CheckExprFn → CppExpr → Except String (Option TypedExpr) :=
-    fun _ _ _ => pure none
-  checkCopyable : CheckCtx → QualType → Except String Unit :=
-    fun _ _ => pure ()
-  resolveStructBindTypes : CheckCtx → TypedExpr → Except String (Option (List QualType)) :=
-    fun _ _ => pure none
-  resolveSpecialStmt : CheckCtx → CheckExprFn → CppStmt →
-      Except String (Option (CppStmt × List LocalVarInfo)) :=
-    fun _ _ _ => pure none
-
-private def orElseOptM {α : Type} (m1 m2 : Except String (Option α)) :
-    Except String (Option α) := do
-  match ← m1 with
-  | some v => pure (some v)
-  | none => m2
-
-/-- Compose two `ResolveHooks` (`h1` takes precedence over `h2`; both `checkCopyable` run). -/
-def ResolveHooks.compose (h1 h2 : ResolveHooks) : ResolveHooks := {
-  resolveUnqualIdent := fun ctx nm =>
-    orElseOptM (h1.resolveUnqualIdent ctx nm) (h2.resolveUnqualIdent ctx nm)
-  checkFieldAccess := fun ctx b f isArr =>
-    orElseOptM (h1.checkFieldAccess ctx b f isArr) (h2.checkFieldAccess ctx b f isArr)
-  resolveCall := fun ctx fn isG args =>
-    orElseOptM (h1.resolveCall ctx fn isG args) (h2.resolveCall ctx fn isG args)
-  resolveMethodCall := fun ctx recv m isArr args =>
-    orElseOptM (h1.resolveMethodCall ctx recv m isArr args)
-      (h2.resolveMethodCall ctx recv m isArr args)
-  resolveBinaryOp := fun ctx op l r =>
-    orElseOptM (h1.resolveBinaryOp ctx op l r) (h2.resolveBinaryOp ctx op l r)
-  resolveUnaryOp := fun ctx op e =>
-    orElseOptM (h1.resolveUnaryOp ctx op e) (h2.resolveUnaryOp ctx op e)
-  resolveIndex := fun ctx a i =>
-    orElseOptM (h1.resolveIndex ctx a i) (h2.resolveIndex ctx a i)
-  resolveCondConv := fun ctx e =>
-    orElseOptM (h1.resolveCondConv ctx e) (h2.resolveCondConv ctx e)
-  resolveSpecialExpr := fun ctx chk e =>
-    orElseOptM (h1.resolveSpecialExpr ctx chk e) (h2.resolveSpecialExpr ctx chk e)
-  checkCopyable := fun ctx qt => do
-    h1.checkCopyable ctx qt
-    h2.checkCopyable ctx qt
-  resolveStructBindTypes := fun ctx te =>
-    orElseOptM (h1.resolveStructBindTypes ctx te) (h2.resolveStructBindTypes ctx te)
-  resolveSpecialStmt := fun ctx chk s =>
-    orElseOptM (h1.resolveSpecialStmt ctx chk s) (h2.resolveSpecialStmt ctx chk s)
-}
-
-/-! ## Type Compatibility, `const` Soundness & Cast Rules -/
-
-def validateFnTargetForSig (sym : SymbolTable) (mangledName : String)
-    (retTy : QualType) (paramTys : List QualType) (ctxDesc : String) : Except String Unit := do
-  if mangledName == "c0_abort" then
-    throw s!"{ctxDesc}: cannot form function pointer to exit symbol 'c0_abort'"
-  if let some fi := sym.fnByMangled.get? mangledName then
-    if fi.isDeleted then
-      throw s!"{ctxDesc}: cannot form function pointer to deleted function '{mangledName}'"
-    let sigPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-      { ty := normFnPtrParamTy pt, name := some s!"__fp_{k}" }
-    for idx in [:sigPs.length] do
-      if let .ref inner := sigPs[idx]!.ty.ty then
-        let wantAbi := fnParamRefAbiForSig sym false retTy sigPs idx inner
-        let gotAbi := fnParamRefAbiAt sym mangledName idx inner
-        if wantAbi != gotAbi then
-          throw (s!"{ctxDesc}: function '{mangledName}' reference parameter ABI does not " ++
-            "match function-pointer signature (due to mutable reinterpret_cast)")
-
-/-- Coerce `src` to target function pointer `(paramTys -> retTy)`, decaying stateless lambdas,
-`nullptr`, and overloaded function/static-method references while rejecting capturing lambdas. -/
-def tryCoerceToFnPtr (sym : SymbolTable) (retTy : QualType) (paramTys : List QualType)
-    (src : TypedExpr) (ctxDesc : String) (enclosingCls? : Option String := none) :
-    Except String CppExpr := do
-  let srcVal := src.ty.stripRef
-  let sigKey := fnPtrSigKey retTy paramTys
-  match srcVal.ty with
-  | .nullptrTy => pure mkFnNullExpr
-  | .fnPtr sRet sPs =>
-    if fnPtrSigsMatch sym retTy paramTys sRet sPs then
-      pure src.expr
-    else
-      throw (s!"{ctxDesc}: incompatible function pointer types: " ++
-        s!"expected {repr (CppType.fnPtr retTy paramTys)}, got {repr srcVal.ty}")
-  | .named ["__cpp0_ov_fnset", stem] false =>
-    let matches_ := (sym.fnOverloads.getD stem []).filter fun fi =>
-      fnPtrSigsMatch sym retTy paramTys fi.retTy (fi.params.map (·.ty))
-    match matches_ with
-    | [winner] =>
-      validateFnTargetForSig sym winner.mangledName retTy paramTys ctxDesc
-      pure (mkFnRefExpr sigKey winner.mangledName)
-    | [] =>
-      throw s!"{ctxDesc}: no overload of '{stem}' matches target function-pointer signature"
-    | _ =>
-      throw s!"{ctxDesc}: ambiguous overload of '{stem}' for target function-pointer signature"
-  | .named ["__cpp0_ov_methset", clsCanon, methNm] false =>
-    let cands := ((sym.classes.get? clsCanon).bind (·.methods.get? methNm)).getD []
-    let matches_ := cands.filter fun mi =>
-      mi.isStatic && fnPtrSigsMatch sym retTy paramTys mi.retTy (mi.params.map (·.ty))
-    match matches_ with
-    | [winner] =>
-      checkMemberAccess sym enclosingCls? clsCanon winner.access
-        s!"static method '{clsCanon}::{methNm}'"
-      validateFnTargetForSig sym winner.mangledName retTy paramTys ctxDesc
-      pure (mkFnRefExpr sigKey winner.mangledName)
-    | [] =>
-      if cands.any (fun m => !m.isStatic) then
-        throw (s!"{ctxDesc}: cannot form function pointer to non-static member function " ++
-          s!"'{clsCanon}::{methNm}'")
-      else
-        throw (s!"{ctxDesc}: no static method '{clsCanon}::{methNm}' matches target " ++
-          "function-pointer signature")
-    | _ =>
-      throw s!"{ctxDesc}: ambiguous static method '{clsCanon}::{methNm}' for function pointer"
-  | _ =>
-    if let some clsCanon := cppClassOfType? sym srcVal.ty then
-      if let some ci := sym.classes.get? clsCanon then
-        if let some invMis := ci.methods.get? "__invoke" then
-          if !invMis.isEmpty then
-            let hits := invMis.filter fun invMi =>
-              fnPtrSigsMatch sym retTy paramTys invMi.retTy (invMi.params.map (·.ty))
-            match hits with
-            | [invMi] =>
-              validateFnTargetForSig sym invMi.mangledName retTy paramTys ctxDesc
-              return mkFnRefExpr sigKey invMi.mangledName
-            | [] =>
-              throw s!"{ctxDesc}: stateless lambda signature does not match target function pointer"
-            | _ =>
-              throw s!"{ctxDesc}: ambiguous stateless lambda conversion to function pointer"
-        if ci.isLambdaClosure then
-          throw s!"{ctxDesc}: capturing lambda cannot convert to a function pointer"
-      throw s!"{ctxDesc}: cannot convert class '{clsCanon}' to function pointer"
-    throw s!"{ctxDesc}: cannot convert {repr srcVal.ty} to function pointer"
-
-private def parseDirectFnRefTarget? : CppExpr → Option String
-  | .call [fn] _ [] =>
-    if fn.startsWith fnRefSentinelPfx then
-      let rest := (fn.drop fnRefSentinelPfx.length).toString
-      match rest.splitOn ":" with
-      | [_, tgt] => some tgt
-      | _ => none
-    else none
-  | _ => none
-
-/-- Coerce `src` into a `cpp0::function_ref<retTy(paramTys...)>` (`clsNm`), supporting `nullptr`,
-free functions, static methods, stateless lambdas, capturing lambdas, and user functors. -/
-def tryCoerceToFnRef (sym : SymbolTable) (clsNm : String) (retTy : QualType)
-    (paramTys : List QualType) (src : TypedExpr) (ctxDesc : String)
-    (enclosingCls? : Option String := none) : Except String CppExpr := do
-  let srcVal := src.ty.stripRef
-  if cppClassOfType? sym srcVal.ty == some clsNm then
-    return src.expr
-  match srcVal.ty with
-  | .nullptrTy =>
-    return .call [mkFnRefBindNullSentinel clsNm] true []
-  | .fnPtr sRet sPs =>
-    if !fnPtrSigsMatch sym retTy paramTys sRet sPs then
-      throw s!"{ctxDesc}: function signature does not match cpp0::function_ref target"
-    if let some tgt := parseDirectFnRefTarget? src.expr then
-      validateFnTargetForSig sym tgt retTy paramTys ctxDesc
-      return .call [mkFnRefBindStaticSentinel clsNm tgt] true []
-    throw (s!"{ctxDesc}: cannot bind cpp0::function_ref to runtime function-pointer variable " ++
-      "(pass a function name, lambda, or functor)")
-  | .named ["__cpp0_ov_fnset", stem] false =>
-    let hits := (sym.fnOverloads.getD stem []).filter fun fi =>
-      fnPtrSigsMatch sym retTy paramTys fi.retTy (fi.params.map (·.ty))
-    match hits with
-    | [w] =>
-      validateFnTargetForSig sym w.mangledName retTy paramTys ctxDesc
-      return .call [mkFnRefBindStaticSentinel clsNm w.mangledName] true []
-    | [] => throw s!"{ctxDesc}: no overload of '{stem}' matches cpp0::function_ref signature"
-    | _ => throw s!"{ctxDesc}: ambiguous overload of '{stem}' for cpp0::function_ref"
-  | .named ["__cpp0_ov_methset", mCls, methNm] false =>
-    let cands := ((sym.classes.get? mCls).bind (·.methods.get? methNm)).getD []
-    let hits := cands.filter fun mi =>
-      mi.isStatic && fnPtrSigsMatch sym retTy paramTys mi.retTy (mi.params.map (·.ty))
-    match hits with
-    | [w] =>
-      checkMemberAccess sym enclosingCls? mCls w.access s!"static method '{mCls}::{methNm}'"
-      validateFnTargetForSig sym w.mangledName retTy paramTys ctxDesc
-      return .call [mkFnRefBindStaticSentinel clsNm w.mangledName] true []
-    | [] => throw s!"{ctxDesc}: no static method '{mCls}::{methNm}' matches cpp0::function_ref"
-    | _ => throw s!"{ctxDesc}: ambiguous static method '{mCls}::{methNm}' for cpp0::function_ref"
-  | _ =>
-    let some callableCls := cppClassOfType? sym srcVal.ty
-      | throw s!"{ctxDesc}: cannot convert {repr srcVal.ty} to cpp0::function_ref"
-    let some ci := sym.classes.get? callableCls
-      | throw s!"{ctxDesc}: unknown callable class '{callableCls}' for cpp0::function_ref"
-    if let some invMis := ci.methods.get? "__invoke" then
-      let invHits := invMis.filter fun mi =>
-        fnPtrSigsMatch sym retTy paramTys mi.retTy (mi.params.map (·.ty))
-      if let [invMi] := invHits then
-        validateFnTargetForSig sym invMi.mangledName retTy paramTys ctxDesc
-        return .call [mkFnRefBindStaticSentinel clsNm invMi.mangledName] true []
-    let opMi ← selectFnRefOpCall sym enclosingCls? callableCls srcVal.isConst src.isLVal
-      retTy paramTys ctxDesc
-    if src.isLVal then
-      if !src.isMemBacked then
-        throw s!"{ctxDesc}: callable '{callableCls}' must be memory-backed for cpp0::function_ref"
-      return .call [mkFnRefBindObjSentinel clsNm callableCls opMi.mangledName srcVal.isConst]
-        true [src.expr]
-    else
-      let isCallArg :=
-        (ctxDesc.splitOn "argument").length > 1 && (ctxDesc.splitOn "constructor").length == 1
-      if !isCallArg then
-        throw (s!"{ctxDesc}: cannot bind cpp0::function_ref to temporary capturing callable " ++
-          "(bind to a local variable first, or pass directly as a call argument)")
-      return .call [mkFnRefBindTempSentinel clsNm callableCls opMi.mangledName] true [src.expr]
-
-/-- Validate move-only / non-copyable RAII rules when initializing or passing by value into
-non-reference type `dstTy` from `src`. -/
-def checkValueInitMoveCopy (sym : SymbolTable) (dstTy : QualType) (src : TypedExpr)
-    (ctxDesc : String) : Except String Unit := do
-  if dstTy.isAnyRef then return ()
-  let cls? := match dstTy.ty with
-    | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-      if sym.classes.contains nm then some nm else none
-    | _ => none
-  if let some cls := cls? then
-    if let some ci := sym.classes.get? cls then
-      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-      let hasDelCopy := ci.ctors.any fun c =>
-        c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
-      let nonCopy := ci.isMoveOnly || needsDtor || hasDelCopy
-      if src.isLVal then
-        if needsDtor && !ci.hasMoveCtor && !ci.isMoveOnly then
-          throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
-            "(pass by 'T &' / 'T *' instead of copying by value)")
-        if hasDelCopy && !ci.hasMoveCtor && !ci.isMoveOnly then
-          throw s!"{ctxDesc}: class '{cls}' has a deleted copy constructor and cannot be copied"
-        if nonCopy then
-          throw (s!"{ctxDesc}: cannot copy move-only type '{cls}' " ++
-            "(copy constructor is deleted; use std::move(...))")
-      else
-        if nonCopy && src.ty.stripRef.isConst then
-          throw s!"{ctxDesc}: cannot move from const '{cls}'"
-        let isDirectCtorPrval := match src.expr with
-          | .call [fn] _ _ => fn.endsWith "__val" || fn.endsWith "__sroa"
-          | _ => false
-        if !isDirectCtorPrval && nonCopy && !ci.hasMoveCtor then
-          throw s!"{ctxDesc}: class '{cls}' has deleted copy and no move constructor"
-
-/-- Validate move-only / non-copyable RAII rules when assigning `src` into lvalue `dstTy`. -/
-def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Option BinOp)
-    (src : TypedExpr) (ctxDesc : String) : Except String Unit := do
-  let cls? := match dstTy.stripRef.ty with
-    | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-      if sym.classes.contains nm then some nm else none
-    | _ => none
-  if let some cls := cls? then
-    if let some ci := sym.classes.get? cls then
-      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-      if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor || ci.hasMoveAssign then
-        if op?.isSome then
-          throw s!"{ctxDesc}: compound assignment is disallowed on '{cls}'"
-        if src.isLVal then
-          if needsDtor && !ci.hasMoveAssign && !ci.isMoveOnly then
-            throw (s!"{ctxDesc}: class '{cls}' has a destructor and is non-copyable in C++0 " ++
-              "(pass by 'T &' / 'T *' instead of copying by value)")
-          if ci.isMoveOnly || ci.hasDeletedCopyAssign || needsDtor then
-            throw (s!"{ctxDesc}: cannot copy-assign move-only type '{cls}' " ++
-              "(copy assignment is deleted; use std::move(...))")
-        else
-          if (ci.isMoveOnly || needsDtor) && src.ty.stripRef.isConst then
-            throw s!"{ctxDesc}: cannot move-assign from const '{cls}'"
-          if (ci.isMoveOnly || needsDtor) && !ci.hasMoveAssign then
-            throw s!"{ctxDesc}: move assignment is deleted or unavailable for '{cls}'"
-
-/-- Verify that `src` can initialize/assign/pass into a target of type `target`. -/
-partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
-    (ctxDesc : String) (abiOverride? : Option RefAbi := none)
-    (enclosingCls? : Option String := none) : Except String Unit := do
-  let srcVal := src.ty.stripRef
-  let srcTy := unwrapUnscopedEnum sym srcVal.ty
-  let tgtTy := unwrapUnscopedEnum sym target.ty
-  match tgtTy with
-  | .ref inner =>
-    if !inner.isConst then
-      if !src.isLVal then
-        throw s!"{ctxDesc}: cannot bind non-const reference 'T &' to rvalue"
-      if srcVal.isConst then
-        throw s!"{ctxDesc}: cannot bind non-const reference 'T &' to const object"
-      if !src.isMemBacked then
-        throw (s!"{ctxDesc}: cannot bind mutable reference 'T &' to non-memory local " ++
-          "(C0 has no stack alloca; pass caller-owned memory)")
-      let innerTy := unwrapUnscopedEnum sym inner.ty
-      let upOk := match cppClassOfType? sym srcTy, cppClassOfType? sym innerTy with
-        | some sc, some tc => isDerivedFrom sym sc tc
-        | _, _ => false
-      if srcTy != innerTy && !upOk then
-        throw (s!"{ctxDesc}: incompatible types binding 'T &': " ++
-          s!"expected {repr innerTy}, got {repr srcTy}")
-    else
-      let baseAbi := refAbiOf sym true false inner.ty
-      let effAbi := abiOverride?.getD baseAbi
-      match effAbi with
-      | .valueReg =>
-        checkAssignCompat sym { inner with isConst := false } src ctxDesc none enclosingCls?
-      | .memPtr =>
-        if !src.isMemBacked then
-          if baseAbi == .memPtr then
-            throw s!"{ctxDesc}: cannot bind 'const T &' for >8B aggregate to non-memory temporary"
-          else
-            throw s!"{ctxDesc}: cannot bind memory-backed 'const T &' to non-memory argument"
-        let innerTy := unwrapUnscopedEnum sym inner.ty
-        let upOk := match cppClassOfType? sym srcTy, cppClassOfType? sym innerTy with
-          | some sc, some tc => isDerivedFrom sym sc tc
-          | _, _ => false
-        if srcTy != innerTy && !upOk then
-          throw (s!"{ctxDesc}: incompatible types binding 'const T &': " ++
-            s!"expected {repr innerTy}, got {repr srcTy}")
-  | .rvalRef inner =>
-    if src.isLVal then
-      throw s!"{ctxDesc}: cannot bind rvalue reference 'T &&' to lvalue (use std::move)"
-    if !inner.isConst && srcVal.isConst then
-      throw s!"{ctxDesc}: cannot bind non-const rvalue reference 'T &&' to const object"
-    let innerTy := unwrapUnscopedEnum sym inner.ty
-    if srcTy != innerTy then
-      if isArithCppTy innerTy && isArithCppTy srcTy then
-        pure ()
-      else
-        throw (s!"{ctxDesc}: incompatible types binding 'T &&': " ++
-          s!"expected {repr innerTy}, got {repr srcTy}")
-  | .ptr tgtInner =>
-    match srcTy with
-    | .nullptrTy => pure ()
-    | .ptr srcInner =>
-      checkPtrConstCompat srcInner tgtInner ctxDesc
-      let sBase := stripNestedPtrConst sym srcInner.ty
-      let tBase := stripNestedPtrConst sym tgtInner.ty
-      let upOk := match cppClassOfType? sym sBase, cppClassOfType? sym tBase with
-        | some sc, some tc => isDerivedFrom sym sc tc
-        | _, _ => false
-      if sBase != .void && tBase != .void && sBase != tBase && !upOk then
-        throw s!"{ctxDesc}: incompatible pointer types {repr srcInner.ty} * -> {repr tgtInner.ty} *"
-    | .array elemInner _ =>
-      let effElem := { elemInner with isConst := srcVal.isConst || elemInner.isConst }
-      checkPtrConstCompat effElem tgtInner ctxDesc
-      let sBase := stripNestedPtrConst sym elemInner.ty
-      let tBase := stripNestedPtrConst sym tgtInner.ty
-      if tBase != .void && sBase != tBase then
-        throw (s!"{ctxDesc}: incompatible array-to-pointer conversion " ++
-          s!"{repr elemInner.ty}[] -> {repr tgtInner.ty} *")
-    | _ =>
-      throw s!"{ctxDesc}: cannot convert non-pointer {repr srcTy} to pointer type"
-  | .fnPtr retTy paramTys =>
-    let _ ← tryCoerceToFnPtr sym retTy paramTys src ctxDesc enclosingCls?
-    pure ()
-  | _ =>
-    if let some (frCls, frRet, frPs) := lookupFnRefSig? sym target then
-      let _ ← tryCoerceToFnRef sym frCls frRet frPs src ctxDesc enclosingCls?
-      return
-    if srcTy == .nullptrTy then
-      throw s!"{ctxDesc}: cannot convert 'nullptr' to non-pointer type {repr tgtTy}"
-    if let some eTgt := scopedEnumInfo? sym tgtTy then
-      if srcTy != tgtTy then
-        throw (s!"{ctxDesc}: cannot implicitly convert {repr srcTy} to scoped enum " ++
-          s!"'{eTgt.canonName}' (use static_cast)")
-      return
-    if let some eSrc := scopedEnumInfo? sym srcTy then
-      throw (s!"{ctxDesc}: cannot implicitly convert scoped enum '{eSrc.canonName}' to " ++
-        s!"{repr tgtTy} (use static_cast)")
-    if isArithCppTy tgtTy && isArithCppTy srcTy then
-      pure ()
-    else if tgtTy == srcTy then
-      pure ()
-    else
-      if let (some sc, some tc) := (cppClassOfType? sym srcTy, cppClassOfType? sym tgtTy) then
-        if isStrictDerivedOf sym sc tc then
-          throw (s!"{ctxDesc}: object slicing from '{sc}' to base class '{tc}' is forbidden " ++
-            "in C++0 (pass by pointer or reference)")
-      throw s!"{ctxDesc}: incompatible types: expected {repr tgtTy}, got {repr srcTy}"
-
-/-- Check assignment compatibility and return the coerced expression (rewriting `nullptr`,
-stateless lambdas, and overloaded function symbols when `target` is a function pointer). -/
-def coerceAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
-    (ctxDesc : String) (abiOverride? : Option RefAbi := none)
-    (enclosingCls? : Option String := none) : Except String CppExpr := do
-  match target.ty with
-  | .fnPtr retTy paramTys =>
-    tryCoerceToFnPtr sym retTy paramTys src ctxDesc enclosingCls?
-  | .ref inner =>
-    if inner.isConst then
-      if let .fnPtr retTy paramTys := inner.ty then
-        if abiOverride?.getD (refAbiOf sym true false inner.ty) == .valueReg then
-          return ← tryCoerceToFnPtr sym retTy paramTys src ctxDesc enclosingCls?
-    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls?
-    pure src.expr
-  | _ =>
-    if let some (frCls, frRet, frPs) := lookupFnRefSig? sym target then
-      return ← tryCoerceToFnRef sym frCls frRet frPs src ctxDesc enclosingCls?
-    checkAssignCompat sym target src ctxDesc abiOverride? enclosingCls?
-    pure src.expr
-
-private def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
-    (tgt : QualType) (src : TypedExpr) (enclosingCls? : Option String := none) :
-    Except String Unit := do
-  let srcVal := src.ty.stripRef
-  let srcTy := unwrapUnscopedEnum sym srcVal.ty
-  let tgtTy := unwrapUnscopedEnum sym tgt.ty
-  match srcTy, tgtTy with
-  | .ptr srcIn, .ptr tgtIn =>
-    checkPtrConstCompat srcIn tgtIn kind
-    if !isReinterpret && kind == "static_cast" then
-      let sb := unwrapUnscopedEnum sym srcIn.ty
-      let tb := unwrapUnscopedEnum sym tgtIn.ty
-      let relOk := match cppClassOfType? sym sb, cppClassOfType? sym tb with
-        | some sc, some tc => isDerivedFrom sym sc tc || isDerivedFrom sym tc sc
-        | _, _ => false
-      if sb != .void && tb != .void && sb != tb && !relOk then
-        throw (s!"static_cast cannot convert unrelated pointers {repr sb} * -> {repr tb} * " ++
-          "(use reinterpret_cast)")
-  | .nullptrTy, .ptr _ => pure ()
-  | .nullptrTy, .fnPtr _ _ =>
-    if isReinterpret then
-      throw "reinterpret_cast cannot convert 'nullptr' to function pointer (use static_cast)"
-    pure ()
-  | .nullptrTy, _ =>
-    throw s!"{kind}: cannot cast 'nullptr' to non-pointer type {repr tgtTy}"
-  | _, .fnPtr retTy paramTys =>
-    if isReinterpret then
-      if !(srcTy matches .fnPtr _ _) then
-        throw s!"reinterpret_cast unsupported for {repr srcTy} -> function pointer"
-    else
-      let _ ← tryCoerceToFnPtr sym retTy paramTys src kind enclosingCls?
-  | .fnPtr _ _, _ =>
-    throw s!"{kind}: cannot cast function pointer to {repr tgtTy}"
-  | .ptr _, .int _ 64 | .int _ 64, .ptr _ =>
-    if kind == "static_cast" then
-      throw "static_cast cannot convert between pointer and integer (use reinterpret_cast)"
-  | .ptr _, .int _ _ | .int _ _, .ptr _ =>
-    if kind == "static_cast" then
-      throw "static_cast cannot convert between pointer and integer (use reinterpret_cast)"
-    else if isReinterpret then
-      throw "reinterpret_cast between pointer and integer requires 64-bit integer (u64/i64)"
-  | _, _ =>
-    if isReinterpret && !(isIntCppTy srcTy && isIntCppTy tgtTy) then
-      throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
-    pure ()
-
 private def c0F64BuiltinRetTy? : String → Option QualType
   | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
   | "c0_f64_min" | "c0_f64_max" => some (QualType.plain .f64)
@@ -1010,10 +49,12 @@ private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option Strin
   | .var nm =>
     match ctx.lookupLocal nm with
     | some lv =>
-      if !lv.isParam && (!lv.ty.isRef || !lv.isMemBacked || lv.pointsToLocal) then some nm
+      if (!lv.isParam || !lv.ty.isRef) && (!lv.ty.isRef || !lv.isMemBacked || lv.pointsToLocal) then
+        some nm
       else none
     | none => none
   | .field base _ => isLocalNonMemRef ctx base
+  | .ternary _ t f => isLocalNonMemRef ctx t <|> isLocalNonMemRef ctx f
   | .unary .deref (.unary .addrOf sub) => isLocalNonMemRef ctx sub
   | .index arr _ =>
     match arr with
@@ -1024,6 +65,33 @@ private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option Strin
       | none => none
     | _ => isLocalNonMemRef ctx arr
   | _ => none
+
+private partial def isConstTableRootedExpr (sym : SymbolTable) : CppExpr → Bool
+  | .var nm => sym.constTables.contains nm
+  | .cast _ s | .staticCast _ s | .reinterpretCast _ s
+  | .unary .addrOf s | .unary .deref s | .field s _ | .arrow s _ =>
+    isConstTableRootedExpr sym s
+  | .index a _ => isConstTableRootedExpr sym a
+  | .binary .add l r | .binary .sub l r =>
+    isConstTableRootedExpr sym l || isConstTableRootedExpr sym r
+  | .ternary _ t f => isConstTableRootedExpr sym t || isConstTableRootedExpr sym f
+  | _ => false
+
+private partial def isConstTableRootedLVal (sym : SymbolTable) : CppLVal → Bool
+  | .var nm => sym.constTables.contains nm
+  | .deref p | .arrow p _ | .exprDot p _ => isConstTableRootedExpr sym p
+  | .index a _ => isConstTableRootedExpr sym a
+  | .dot b _ => isConstTableRootedLVal sym b
+
+private def checkNoMutableConstTableCast (sym : SymbolTable) (rty : QualType)
+    (src : CppExpr) : Except String Unit := do
+  if isConstTableRootedExpr sym src then
+    match rty.ty with
+    | .ptr inner | .ref inner =>
+      if qualTypeHasMutableField sym inner then
+        throw (s!"cannot cast read-only constant table to pointer/reference to " ++
+          s!"{repr inner} containing a 'mutable' field")
+    | _ => pure ()
 
 private def resolveFnOrTableRef? (ctx : CheckCtx) (canon label : String) :
     Except String (Option TypedExpr) := do
@@ -1101,6 +169,13 @@ private partial def validateCppLocalArrayDims (nm : String) (qt : QualType) :
     throw s!"local array '{nm}' requires an explicit constant length"
   | _ => pure ()
 
+private partial def ternaryBranchHasMemAccess (ctx : CheckCtx) : CppExpr → Bool
+  | .unary .deref _ | .arrow _ _ | .index _ _ => true
+  | .var nm => (ctx.lookupLocal nm).map (·.isMemBacked) == some true
+  | .field b _ => ternaryBranchHasMemAccess ctx b
+  | .ternary _ t f => ternaryBranchHasMemAccess ctx t || ternaryBranchHasMemAccess ctx f
+  | _ => false
+
 /-! ## Pass 3: Bottom-Up Expression & Statement Checker -/
 
 mutual
@@ -1147,6 +222,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "C-style cast" false rty ts ctx.enclosingClass
+      checkNoMutableConstTableCast ctx.sym rty ts.expr
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "C-style cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
@@ -1155,6 +231,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "static_cast" false rty ts ctx.enclosingClass
+      checkNoMutableConstTableCast ctx.sym rty ts.expr
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "static_cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
@@ -1163,6 +240,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "reinterpret_cast" true rty ts ctx.enclosingClass
+      checkNoMutableConstTableCast ctx.sym rty ts.expr
       pure { expr := .cast rty ts.expr, ty := rty }
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
@@ -1279,8 +357,16 @@ mutual
       let tc ← (hooks.resolveCondConv ctx tc0).map (·.getD tc0)
       let tt ← checkExpr hooks ctx thn
       let te ← checkExpr hooks ctx els
-      let t1 := unwrapUnscopedEnum ctx.sym tt.ty.stripRef.ty
-      let t2 := unwrapUnscopedEnum ctx.sym te.ty.stripRef.ty
+      let b1 := tt.ty.stripRef
+      let b2 := te.ty.stripRef
+      if tt.isLVal && te.isLVal && b1.ty == b2.ty then
+        let resTy : QualType := { ty := b1.ty, isConst := b1.isConst || b2.isConst }
+        return {
+          expr := .ternary tc.expr tt.expr te.expr
+          ty := resTy, isLVal := true, isMemBacked := tt.isMemBacked && te.isMemBacked
+        }
+      let t1 := unwrapUnscopedEnum ctx.sym b1.ty
+      let t2 := unwrapUnscopedEnum ctx.sym b2.ty
       let (resTy, thnE, elsE) : QualType × CppExpr × CppExpr ←
         if isArithCppTy t1 && isArithCppTy t2 then
           pure (QualType.plain (← usualArithCpp t1 t2), tt.expr, te.expr)
@@ -1341,7 +427,7 @@ mutual
         return hooked
       let bVal := tb.ty.stripRef
       let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass bVal.ty fld
-      let fty := { fi.ty with isConst := bVal.isConst || fi.ty.isConst }
+      let fty := fieldQualType bVal.isConst fi
       let isMem := tb.isMemBacked ||
         (tb.ty.isRef && refAbiOf ctx.sym bVal.isConst false bVal.ty == .memPtr)
       pure {
@@ -1356,7 +442,7 @@ mutual
       match pVal.ty with
       | .ptr inner =>
         let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass inner.ty fld
-        let fty := { fi.ty with isConst := inner.isConst || fi.ty.isConst }
+        let fty := fieldQualType inner.isConst fi
         pure {
           expr := projectBaseExpr tp.expr depth fld true
           ty := fty, isLVal := true, isMemBacked := true
@@ -1371,9 +457,11 @@ mutual
       match aVal.ty with
       | .ptr elem =>
         pure { expr := .index ta.expr ti.expr, ty := elem, isLVal := true, isMemBacked := true }
-      | .array elem _ =>
-        let elemTy := { elem with isConst := aVal.isConst || elem.isConst }
-        pure { expr := .index ta.expr ti.expr, ty := elemTy, isLVal := true, isMemBacked := true }
+      | .array _ _ =>
+        match arrayElemQualWithConst aVal with
+        | some (elemTy, _) =>
+          pure { expr := .index ta.expr ti.expr, ty := elemTy, isLVal := true, isMemBacked := true }
+        | none => throw s!"subscript '[]' on non-pointer/array type {repr aVal.ty}"
       | other => throw s!"subscript '[]' on non-pointer/array type {repr other}"
     | .call fnPath isG args =>
       let targs ← args.mapM (checkExpr hooks ctx)
@@ -1510,89 +598,130 @@ mutual
       (fun sym pt a desc abi? => coerceAssignCompat sym pt a desc abi? ctx.enclosingClass)
       hooks ctx calleeExpr retTy paramTys targs
 
-  /-- Validate mutability and type of an assignable `CppLVal`. -/
-  partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :
-      Except String (CppLVal × QualType) := do
+  /-- Resolve an lvalue path, returning `(rewrittenLVal, fieldTy, constErr?)` where traversing
+  any `mutable` field clears `constErr?` so writes to `mutable` fields through `const` objects,
+  `const` references, or `const` methods succeed while non-mutable writes preserve exact errors. -/
+  private partial def checkLValPath (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :
+      Except String (CppLVal × QualType × Option String) := do
     match lv with
     | .var nm =>
       ctx.checkNotFrozenVar nm
       match ctx.lookupLocal nm with
       | some loc =>
         if loc.ty.isConst then
-          throw s!"cannot modify const variable '{nm}'"
-        match loc.ty.ty with
+          pure (.var nm, loc.ty, some s!"cannot modify const variable '{nm}'")
+        else match loc.ty.ty with
         | .ref inner | .rvalRef inner =>
           if inner.isConst then
-            throw s!"cannot modify object through const reference '{nm}'"
-          pure (.var nm, inner)
-        | _ => pure (.var nm, loc.ty)
+            pure (.var nm, inner, some s!"cannot modify object through const reference '{nm}'")
+          else
+            pure (.var nm, inner, none)
+        | _ => pure (.var nm, loc.ty, none)
       | none =>
         match ← hooks.resolveUnqualIdent ctx nm with
         | some te =>
           ctx.checkNotFrozenExpr te.expr
-          if te.ty.stripRef.isConst then
-            throw s!"cannot modify const member '{nm}'"
+          let err? :=
+            if te.ty.stripRef.isConst then some s!"cannot modify const member '{nm}'" else none
           match resolvedExprToLVal? te.expr with
-          | some lv' => pure (lv', te.ty.stripRef)
+          | some lv' => pure (lv', te.ty.stripRef, err?)
           | none => throw s!"cannot assign to non-lvalue member '{nm}'"
         | none => throw s!"unbound variable '{nm}' in assignment"
     | .deref p =>
       let tp ← checkExpr hooks ctx p
       match tp.ty.stripRef.ty with
       | .ptr inner =>
-        if inner.isConst then
-          throw "cannot write through pointer to const ('const T *')"
-        pure (.deref tp.expr, inner)
+        let err? :=
+          if inner.isConst then some "cannot write through pointer to const ('const T *')" else none
+        pure (.deref tp.expr, inner, err?)
       | other => throw s!"cannot dereference non-pointer {repr other} in assignment"
     | .arrow p fld =>
       let tp ← checkExpr hooks ctx p
       ctx.checkNotFrozenExpr (.arrow tp.expr fld)
       match tp.ty.stripRef.ty with
       | .ptr inner =>
-        if inner.isConst then
-          throw s!"cannot modify field '{fld}' through pointer to const"
         let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass inner.ty fld
-        if fi.ty.isConst then
-          throw s!"cannot modify const field '{fld}'"
-        pure (projectArrowBaseLVal tp.expr depth fld, fi.ty)
-      | other => throw s!"'->' on non-pointer {repr other} in assignment"
+        let isRo := isConstTableRootedExpr ctx.sym tp.expr
+        let err? :=
+          if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
+          else if isRo then
+            some s!"cannot modify field '{fld}' of read-only constant table"
+          else if inner.isConst && !fi.isMutable then
+            some s!"cannot modify field '{fld}' through pointer to const"
+          else none
+        pure (projectArrowBaseLVal tp.expr depth fld, fieldQualType inner.isConst fi, err?)
+      | other =>
+        if let some te ← hooks.checkFieldAccess ctx tp fld true then
+          let fty := te.ty.stripRef
+          let err? :=
+            if fty.isConst then some s!"cannot modify field '{fld}' through pointer to const"
+            else none
+          match resolvedExprToLVal? te.expr with
+          | some lv' => pure (lv', fty, err?)
+          | none => throw s!"cannot assign to non-lvalue field '{fld}' via 'operator->'"
+        else
+          throw s!"'->' on non-pointer {repr other} in assignment"
     | .index a i =>
       let ta ← checkExpr hooks ctx a
       let ti ← checkExpr hooks ctx i
       let aVal := ta.ty.stripRef
       match aVal.ty with
       | .ptr elem =>
-        if elem.isConst then
-          throw "cannot write to element of const pointer/array"
-        pure (.index ta.expr ti.expr, elem)
-      | .array elem _ =>
-        if aVal.isConst || elem.isConst then
-          throw "cannot write to element of const pointer/array"
-        pure (.index ta.expr ti.expr, elem)
+        let err? :=
+          if elem.isConst then some "cannot write to element of const pointer/array" else none
+        pure (.index ta.expr ti.expr, elem, err?)
+      | .array _ _ =>
+        match arrayElemQualWithConst aVal with
+        | some (elemTy, _) =>
+          let err? :=
+            if aVal.isConst || elemTy.isConst then
+              some "cannot write to element of const pointer/array"
+            else none
+          pure (.index ta.expr ti.expr, elemTy, err?)
+        | none => throw s!"subscript assignment on non-pointer/array {repr aVal.ty}"
       | other => throw s!"subscript assignment on non-pointer/array {repr other}"
     | .dot base fld =>
       if let .index a i := base then
         let ta ← checkExpr hooks ctx a
         if !(ta.ty.stripRef.ty matches .ptr _ | .array _ _) then
-          return ← checkLValMutable hooks ctx (.exprDot (.index a i) fld)
+          return ← checkLValPath hooks ctx (.exprDot (.index a i) fld)
+      if let .deref p := base then
+        let tp ← checkExpr hooks ctx p
+        if !(tp.ty.stripRef.ty matches .ptr _) then
+          return ← checkLValPath hooks ctx (.exprDot (.unary .deref p) fld)
       if let some rootNm := rootLValVarOfLVal lv then
         ctx.checkNotFrozenVar rootNm
-      let (base', baseTy) ← checkLValMutable hooks ctx base
+      let (base', baseTy, baseErr?) ← checkLValPath hooks ctx base
       let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass baseTy.ty fld
-      if fi.ty.isConst then
-        throw s!"cannot modify const field '{fld}'"
-      pure (projectBaseLVal base' depth fld, fi.ty)
+      let isRo := isConstTableRootedLVal ctx.sym base'
+      let err? :=
+        if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
+        else if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
+        else if fi.isMutable then none
+        else baseErr?
+      pure (projectBaseLVal base' depth fld, fieldQualType baseTy.isConst fi, err?)
     | .exprDot base fld =>
       let tb ← checkExpr hooks ctx base
       if !tb.isLVal then
         throw s!"cannot modify field '{fld}' of non-lvalue expression"
-      if tb.ty.stripRef.isConst then
-        throw s!"cannot modify field '{fld}' of const object"
       let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass tb.ty.stripRef.ty fld
-      if fi.ty.isConst then
-        throw s!"cannot modify const field '{fld}'"
+      let isRo := isConstTableRootedExpr ctx.sym tb.expr
+      let err? :=
+        if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
+        else if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
+        else if tb.ty.stripRef.isConst && !fi.isMutable then
+          some s!"cannot modify field '{fld}' of const object"
+        else none
       let bExpr := (List.range depth).foldl (fun acc _ => CppExpr.field acc "__base") tb.expr
-      pure (.exprDot bExpr fld, fi.ty)
+      pure (.exprDot bExpr fld, fieldQualType tb.ty.stripRef.isConst fi, err?)
+
+  /-- Validate mutability and type of an assignable `CppLVal`. -/
+  partial def checkLValMutable (hooks : ResolveHooks) (ctx : CheckCtx) (lv : CppLVal) :
+      Except String (CppLVal × QualType) := do
+    let (lv', ty, err?) ← checkLValPath hooks ctx lv
+    if let some msg := err? then
+      throw msg
+    pure (lv', ty)
 
   private partial def applyUsingToCtx (ctx : CheckCtx) (u : UsingDecl) :
       Except String CheckCtx := do
@@ -1615,10 +744,14 @@ mutual
       pure { ctx with curUsings := { curU with usingNamespaces := nsList } }
     | .symbolImport path isG =>
       let some shortNm := path.getLast? | throw "empty 'using' symbol import"
-      let resolved := if isG then path else ctx.curNs ++ path
+      let resolved := resolveSymbolImportPath ctx.sym ctx.curNs path isG
       pure {
         ctx with
-        curUsings := { curU with symbolImports := curU.symbolImports.insert shortNm resolved }
+        curUsings := {
+          curU with
+          symbolImports := curU.symbolImports.insert shortNm resolved
+          localSymbolImports := curU.localSymbolImports.insert shortNm resolved
+        }
       }
     | .typeAlias alias target =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs curU target
@@ -1663,7 +796,7 @@ mutual
           let elem' := { pElem with isConst := inner.isConst || pElem.isConst }
           pure { ty := .ptr elem', isConst := declTy.isConst }
         | .array aElem _ =>
-          let elem' := { aElem with isConst := inner.isConst || iv.isConst || aElem.isConst }
+          let elem' := qualTypePropagateConst (inner.isConst || iv.isConst) aElem
           pure { ty := .ptr elem', isConst := declTy.isConst }
         | other => throw s!"cannot deduce 'auto *' from non-pointer type {repr other}"
       else throw s!"unsupported auto pointer pattern {repr declTy}"
@@ -1691,7 +824,7 @@ mutual
         if let .ref inner := rty.ty then
           if inner.isConst then
             if let some lv := newLocs.find? (·.name == nm) then
-              if let some rootNm := rootLValVarName? initE then
+              for rootNm in rootLValVarNames initE do
                 if !lv.isMemBacked then
                   if let some srcLv := ctx.lookupLocal rootNm then
                     if !srcLv.isMemBacked && !srcLv.ty.stripRef.isConst then
@@ -1720,8 +853,9 @@ mutual
           else if localConstRefIsMemBacked ctx.sym ti.expr ti.isMemBacked then true
           else refAbiOf ctx.sym true false inner.ty == .memPtr
         | _ =>
-          isMemOnlyStackQualTy ctx.sym deduced ||
-            ((cppClassOfType? ctx.sym deduced.ty).isSome && ctx.addrTakenLocals.contains nm)
+          let canProm := if ctx.promoteScalarAddr then isPromotableLocalQualTy ctx.sym deduced
+            else (cppClassOfType? ctx.sym deduced.ty).isSome
+          isMemOnlyStackQualTy ctx.sym deduced || (canProm && ctx.addrTakenLocals.contains nm)
       let cval? :=
         if deduced.isConst && !deduced.isRef && (isIntCppTy deduced.ty ||
             (scopedEnumInfo? ctx.sym deduced.ty).isSome) then
@@ -1735,9 +869,17 @@ mutual
       }
       let mut nextCtx := ctx.pushLocal lv
       if let .ref inner := deduced.ty then
-        if inner.isConst && ti.isLVal && !ti.ty.stripRef.isConst then
-          if let some rootNm := rootLValVarName? ti.expr then
-            if !isMem || (rootNm.startsWith "this->" && ctx.enclosingThisMayBeNonMem) then
+        if inner.isConst && ti.isLVal then
+          if let .ternary _ t f := ti.expr then
+            if !isMem && (ternaryBranchHasMemAccess ctx t || ternaryBranchHasMemAccess ctx f) then
+              throw ("cannot bind register-ABI const reference to mixed memory/register '?:' " ++
+                "expression (bind branches to locals first)")
+          for rootNm in rootLValVarNames ti.expr do
+            let srcNonConst := match ctx.lookupLocal rootNm with
+              | some slv => !slv.ty.stripRef.isConst
+              | none => !ti.ty.stripRef.isConst
+            if srcNonConst &&
+                (!isMem || (rootNm.startsWith "this->" && ctx.enclosingThisMayBeNonMem)) then
               nextCtx := nextCtx.freezeLocalAlias nm rootNm
       pure (.decl deduced nm (.expr ti.expr), nextCtx)
     | .structBindDecl isConst isRef vars init =>
@@ -1757,10 +899,15 @@ mutual
       | .call fn isG args =>
         let mut targets : List CppCallTarget := []
         let mut nextCtx := ctx
-        for (v, ety) in vars.zip elemTys do
+        for (idx, (v, ety)) in (List.range vars.length).zip (vars.zip elemTys) do
           let bty := { ety with isConst := isConst || ety.isConst }
           if v.isDiscard then
-            targets := targets ++ [.discard]
+            if qualTypeHasDtor ctx.sym bty then
+              let freshNm := s!"__cpp0_sb_disc_{nextCtx.locals.length}_{idx}"
+              targets := targets ++ [.decl bty freshNm]
+              nextCtx := nextCtx.pushLocal { name := freshNm, ty := bty }
+            else
+              targets := targets ++ [.discard]
           else
             targets := targets ++ [.decl bty v.name]
             nextCtx := nextCtx.pushLocal { name := v.name, ty := bty }
@@ -1808,8 +955,9 @@ mutual
                 refAbiOf ctx.sym true false inner.ty == .memPtr
             | none => refAbiOf ctx.sym inner.isConst false inner.ty == .memPtr
         | _ =>
-          isMemOnlyStackQualTy ctx.sym rty ||
-            ((cppClassOfType? ctx.sym rty.ty).isSome && ctx.addrTakenLocals.contains nm)
+          let canProm := if ctx.promoteScalarAddr then isPromotableLocalQualTy ctx.sym rty
+            else (cppClassOfType? ctx.sym rty.ty).isSome
+          isMemOnlyStackQualTy ctx.sym rty || (canProm && ctx.addrTakenLocals.contains nm)
       let ptsLoc := rty.isRef && (teOpt.bind fun te => isLocalNonMemRef ctx te.expr).isSome
       let lv : LocalVarInfo := {
         name := nm, ty := rty, isLVal := true, isMemBacked := isMem
@@ -1817,9 +965,17 @@ mutual
       }
       let mut nextCtx := ctx.pushLocal lv
       if let (.ref inner, some te) := (rty.ty, teOpt) then
-        if inner.isConst && te.isLVal && !te.ty.stripRef.isConst then
-          if let some rootNm := rootLValVarName? te.expr then
-            if !isMem || (rootNm.startsWith "this->" && ctx.enclosingThisMayBeNonMem) then
+        if inner.isConst && te.isLVal then
+          if let .ternary _ t f := te.expr then
+            if !isMem && (ternaryBranchHasMemAccess ctx t || ternaryBranchHasMemAccess ctx f) then
+              throw ("cannot bind register-ABI const reference to mixed memory/register '?:' " ++
+                "expression (bind branches to locals first)")
+          for rootNm in rootLValVarNames te.expr do
+            let srcNonConst := match ctx.lookupLocal rootNm with
+              | some slv => !slv.ty.stripRef.isConst
+              | none => !te.ty.stripRef.isConst
+            if srcNonConst &&
+                (!isMem || (rootNm.startsWith "this->" && ctx.enclosingThisMayBeNonMem)) then
               nextCtx := nextCtx.freezeLocalAlias nm rootNm
       pure (.decl rty nm init', nextCtx)
     | .ctorDecl _ nm _ =>
@@ -1982,8 +1138,8 @@ mutual
 end
 
 /-- Pass 3 entry point: type-check and resolve all function bodies in `unit` bottom-up. -/
-def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit) :
-    Except String CppUnit := do
+def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit : CppUnit)
+    (promoteScalarAddr : Bool := true) : Except String CppUnit := do
   let decls' ← unit.decls.mapM fun d =>
     match d with
     | .fnDecl fd => do
@@ -1992,6 +1148,7 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
       | some body =>
         let curNs := sym.fnEnclosingNs.getD fd.name []
         let curUsings := sym.fnScopeUsings.getD fd.name (sym.activeUsings curNs)
+        let addrTaken := collectAddrTakenInStmts sym body
         let mut initLocals : List LocalVarInfo := []
         for idx in [:fd.params.length] do
           let p := fd.params[idx]!
@@ -1999,17 +1156,21 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
             | throw s!"function '{fd.name}' definition requires named parameters"
           let isMem := match p.ty.ty with
             | .ref inner => fnParamRefAbiAt sym fd.name idx inner == .memPtr
-            | _ => false
+            | _ =>
+              promoteScalarAddr && isPromotableLocalQualTy sym p.ty && addrTaken.contains pnm
           initLocals := {
             name := pnm, ty := p.ty, isLVal := true, isMemBacked := isMem, isParam := true
           } :: initLocals
         let ctx : CheckCtx := {
           sym, curNs, curUsings, retTy := fd.retTy, locals := initLocals
-          addrTakenLocals := collectAddrTakenInStmts sym body
+          addrTakenLocals := addrTaken, promoteScalarAddr
         }
         let (body', _) ← checkStmtList hooks ctx body
         pure (.fnDecl { fd with body := some body' })
     | .constTable td => do
+      if qualTypeHasMutableField sym td.elemTy then
+        throw (s!"constant table '{td.name}' cannot have element type " ++
+          s!"{repr td.elemTy} containing a 'mutable' field")
       let ctx : CheckCtx := { sym }
       let len'? ← td.lenExpr.mapM fun e => do
         pure (← checkExpr hooks ctx e).expr
@@ -2061,6 +1222,7 @@ private structure LowerRefCtx where
   sym : SymbolTable
   varAbis : List (String × Option RefAbi) := []
   varMemLocals : List (String × Bool) := []
+  varRenames : List (String × String) := []
   addrTakenLocals : Std.HashSet String := {}
   retIsMemRef : Bool := false
   retC0Ty : C0Type := .void
@@ -2071,11 +1233,22 @@ private def LowerRefCtx.lookupAbi (c : LowerRefCtx) (nm : String) : Option RefAb
 private def LowerRefCtx.isMemLocal (c : LowerRefCtx) (nm : String) : Bool :=
   ((c.varMemLocals.find? (·.1 == nm)).map (·.2)).getD false
 
+private def LowerRefCtx.resolveName (c : LowerRefCtx) (nm : String) : String :=
+  ((c.varRenames.find? (·.1 == nm)).map (·.2)).getD nm
+
+private def LowerRefCtx.hasVar (c : LowerRefCtx) (nm : String) : Bool :=
+  c.varAbis.any (·.1 == nm)
+
 private def LowerRefCtx.pushVar (c : LowerRefCtx) (nm : String) (abi? : Option RefAbi)
-    (isMemLoc : Bool := false) : LowerRefCtx :=
+    (isMemLoc : Bool := false) (emittedNm : String := nm) : LowerRefCtx :=
   { c with
     varAbis := (nm, abi?) :: c.varAbis
-    varMemLocals := (nm, isMemLoc) :: c.varMemLocals }
+    varMemLocals := (nm, isMemLoc) :: c.varMemLocals
+    varRenames := (nm, emittedNm) :: c.varRenames }
+
+private partial def exprRefsVar (nm : String) : CppExpr → Bool
+  | .var v => v == nm
+  | e => AstMap.anyExprChildren (exprRefsVar nm) e
 
 private def fnRetIsRef (sym : SymbolTable) (fnName : String) : Bool :=
   match sym.fnByMangled.get? fnName with
@@ -2120,15 +1293,17 @@ mutual
   private partial def lowerRefArg (ctx : LowerRefCtx) (e : CppExpr) : Except String Expr := do
     match e with
     | .var nm =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.var nm)
+      | some .memPtr => pure (.var rnm)
       | _ =>
-        if ctx.isMemLocal nm then pure (.unary .addrOf (.var nm))
+        if ctx.isMemLocal nm then pure (.unary .addrOf (.var rnm))
         else throw s!"cannot pass non-memory variable '{nm}' by pointer reference"
     | .unary .deref p => lowerExprToC0 ctx p
     | .field (.var nm) fld =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.unary .addrOf (.arrow (.var nm) fld))
+      | some .memPtr => pure (.unary .addrOf (.arrow (.var rnm) fld))
       | _ => pure (.unary .addrOf (.field (← lowerExprToC0 ctx (.var nm)) fld))
     | .field base fld =>
       match base with
@@ -2143,6 +1318,8 @@ mutual
       pure (.unary .addrOf (.arrow (← lowerExprToC0 ctx p) fld))
     | .index a i =>
       pure (.unary .addrOf (.index (← lowerExprToC0 ctx a) (← lowerExprToC0 ctx i)))
+    | .ternary c t f =>
+      pure (.ternary (← lowerExprToC0 ctx c) (← lowerRefArg ctx t) (← lowerRefArg ctx f))
     | .call [fn] _ args =>
       if fnRetIsRef ctx.sym fn then lowerCallRaw ctx fn args
       else throw s!"cannot bind memory reference to non-reference call '{fn}'"
@@ -2156,9 +1333,10 @@ mutual
     | .boolLit b => pure (.boolLit b)
     | .nullptr => pure .null
     | .var nm =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.unary .deref (.var nm))
-      | _ => pure (.var nm)
+      | some .memPtr => pure (.unary .deref (.var rnm))
+      | _ => pure (.var rnm)
     | .cast ty sub =>
       let c0ty ← lowerQualTypeToC0 ctx.sym false ty
       pure (.cast c0ty (← lowerExprToC0 ctx sub))
@@ -2173,17 +1351,19 @@ mutual
     | .sizeofExpr sub => pure (.sizeofExpr (← lowerExprToC0 ctx sub))
     | .offsetof ty fld => pure (.offsetof (← lowerQualTypeToC0 ctx.sym false ty) fld)
     | .unary .addrOf (.var nm) =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.var nm)
-      | _ => pure (.unary .addrOf (.var nm))
+      | some .memPtr => pure (.var rnm)
+      | _ => pure (.unary .addrOf (.var rnm))
     | .unary op sub => pure (.unary op (← lowerExprToC0 ctx sub))
     | .binary op l r => pure (.binary op (← lowerExprToC0 ctx l) (← lowerExprToC0 ctx r))
     | .ternary c t f =>
       pure (.ternary (← lowerExprToC0 ctx c) (← lowerExprToC0 ctx t) (← lowerExprToC0 ctx f))
     | .field (.var nm) fld =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.arrow (.var nm) fld)
-      | _ => pure (.field (.var nm) fld)
+      | some .memPtr => pure (.arrow (.var rnm) fld)
+      | _ => pure (.field (.var rnm) fld)
     | .field (.call [fn] _ args) fld =>
       if fnRetIsRef ctx.sym fn then
         pure (.arrow (← lowerCallRaw ctx fn args) fld)
@@ -2201,16 +1381,18 @@ mutual
   private partial def lowerLValToC0 (ctx : LowerRefCtx) (lv : CppLVal) : Except String LVal := do
     match lv with
     | .var nm =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.deref (.var nm))
-      | _ => pure (.var nm)
+      | some .memPtr => pure (.deref (.var rnm))
+      | _ => pure (.var rnm)
     | .deref p => pure (.deref (← lowerExprToC0 ctx p))
     | .arrow p fld => pure (.arrow (← lowerExprToC0 ctx p) fld)
     | .index a i => pure (.index (← lowerExprToC0 ctx a) (← lowerExprToC0 ctx i))
     | .dot (.var nm) fld =>
+      let rnm := ctx.resolveName nm
       match ctx.lookupAbi nm with
-      | some .memPtr => pure (.arrow (.var nm) fld)
-      | _ => pure (.dot (.var nm) fld)
+      | some .memPtr => pure (.arrow (.var rnm) fld)
+      | _ => pure (.dot (.var rnm) fld)
     | .dot base fld => pure (.dot (← lowerLValToC0 ctx base) fld)
     | .exprDot (.call [fn] _ args) fld =>
       if fnRetIsRef ctx.sym fn then
@@ -2262,6 +1444,7 @@ mutual
       | .var nm => ctx.lookupAbi nm == some .memPtr || ctx.isMemLocal nm
       | .unary .deref _ | .arrow _ _ | .index _ _ => true
       | .field b _ => isMemBackedExprPass6 ctx b
+      | .ternary _ t f => isMemBackedExprPass6 ctx t && isMemBackedExprPass6 ctx f
       | .call [fn] _ _ => fnRetIsRef ctx.sym fn
       | _ => false
 
@@ -2293,10 +1476,14 @@ mutual
           | some .memPtr => pure (InitVal.expr (← lowerRefArg ctx e))
           | _ => pure (InitVal.expr (← lowerExprToC0 ctx e))
         | .ctorArgs _ => throw s!"unlowered constructor init for '{nm}'"
+      let selfShadowInit := ctx.hasVar nm && match init with
+        | .expr e => exprRefsVar nm e
+        | _ => false
+      let emittedNm := if selfShadowInit then s!"{nm}__c0s{ctx.varAbis.length}" else nm
       let isMemLoc := abi?.isNone &&
         (isMemOnlyStackQualTy ctx.sym ty ||
-          ((cppClassOfType? ctx.sym ty.ty).isSome && ctx.addrTakenLocals.contains nm))
-      pure (.decl c0ty nm c0Init, ctx.pushVar nm abi? isMemLoc)
+          (isPromotableLocalQualTy ctx.sym ty && ctx.addrTakenLocals.contains nm))
+      pure (.decl c0ty emittedNm c0Init, ctx.pushVar nm abi? isMemLoc emittedNm)
     | .assign lv op? rhs =>
       pure (.assign (← lowerLValToC0 ctx lv) op? (← lowerExprToC0 ctx rhs), ctx)
     | .incDec lv isInc =>
@@ -2426,8 +1613,12 @@ def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String Tran
           match nm? with
           | some nm => pure (t, nm)
           | none => throw s!"function '{fd.name}' definition requires named parameters"
+        let addrTaken := collectAddrTakenInStmts sym body false
+        let varMemLocals := fd.params.filterMap fun p =>
+          p.name.map fun nm =>
+            (nm, !p.ty.isAnyRef && isPromotableLocalQualTy sym p.ty && addrTaken.contains nm)
         let rctx : LowerRefCtx := {
-          sym, varAbis, addrTakenLocals := collectAddrTakenInStmts sym body false
+          sym, varAbis, varMemLocals, addrTakenLocals := addrTaken
           retIsMemRef := fd.retTy.isRef, retC0Ty := retC0
         }
         let (c0Body, _) ← lowerStmtListToC0 rctx body
@@ -2468,7 +1659,7 @@ def compileCpp0Core (src : String) (headers : Std.HashMap String String := {})
   let unit0 ← parseCpp0 src headers
   let (unit1, sym0) ← resolveNamespacesAndCollect unit0
   let sym := populateAliasReinterpretInfo sym0 unit1
-  let unit3 ← checkAndResolveBodies hooks sym unit1
+  let unit3 ← checkAndResolveBodies hooks sym unit1 (promoteScalarAddr := false)
   lowerRefsAndEmitC0 sym unit3
 
 end LeanQbe.T.Frontend.C0.Cpp

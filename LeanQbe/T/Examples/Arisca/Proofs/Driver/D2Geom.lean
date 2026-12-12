@@ -71,6 +71,84 @@ private theorem dyn_segs_sum (a4 a8 ap avo avs : Nat) :
       (a4 + (a8 + (a8 + ap))))))))))))))))))))))))))))) =
       9 * a4 + 15 * a8 + 5 * ap + avo + avs := by omega
 
+private theorem pack_rsMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
+    (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64) {m : Mem 64}
+    (hm : (region s.rs_m (align8 (4 * cap)) ⋆ region s.rs_l (8 * cap) ⋆
+      region s.rs_h (8 * cap) ⋆ region s.rs_pool (align8 (4 * (12 * cap)))) m) :
+    ∃ (rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)),
+      rsM.length = cap ∧ rsL.length = cap ∧ rsH.length = cap ∧ rsPool.length = 12 * cap ∧
+      rsMem s rsM rsL rsH rsPool m := by
+  have hregs : (SlabChain.regPad32 s.rs_m cap ⋆ SlabChain.reg64 s.rs_l cap ⋆
+      SlabChain.reg64 s.rs_h cap ⋆ SlabChain.regPad32 s.rs_pool (12 * cap)) m := by
+    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  clear hm
+  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+
+private theorem pack_tMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
+    (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64) {m : Mem 64}
+    (hm : (region (s.tm.getD 0 0#64) (align8 (4 * cap)) ⋆ region (s.ts.getD 0 0#64) (8 * cap) ⋆
+      region (s.tl.getD 0 0#64) (8 * cap) ⋆ region (s.th.getD 0 0#64) (8 * cap) ⋆
+      region (s.tm.getD 1 0#64) (align8 (4 * cap)) ⋆ region (s.ts.getD 1 0#64) (8 * cap) ⋆
+      region (s.tl.getD 1 0#64) (8 * cap) ⋆ region (s.th.getD 1 0#64) (8 * cap) ⋆
+      region (s.pool.getD 0 0#64) (align8 (4 * (12 * cap))) ⋆
+      region (s.pool.getD 1 0#64) (align8 (4 * (12 * cap)))) m) :
+    ∃ (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
+      (pool0 pool1 : List (BitVec 32)),
+      tm0.length = cap ∧ tm1.length = cap ∧ ts0.length = cap ∧ tl0.length = cap ∧
+      th0.length = cap ∧ ts1.length = cap ∧ tl1.length = cap ∧ th1.length = cap ∧
+      pool0.length = 12 * cap ∧ pool1.length = 12 * cap ∧
+      tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 m := by
+  have hregs : (SlabChain.regPad32 (s.tm.getD 0 0#64) cap ⋆
+      SlabChain.reg64 (s.ts.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.tl.getD 0 0#64) cap ⋆
+      SlabChain.reg64 (s.th.getD 0 0#64) cap ⋆ SlabChain.regPad32 (s.tm.getD 1 0#64) cap ⋆
+      SlabChain.reg64 (s.ts.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.tl.getD 1 0#64) cap ⋆
+      SlabChain.reg64 (s.th.getD 1 0#64) cap ⋆ SlabChain.regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆
+      SlabChain.regPad32 (s.pool.getD 1 0#64) (12 * cap)) m := by
+    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  clear hm
+  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+
+private theorem pack_qMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
+    (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64)
+    (hvo : align8 (4 * (cap + 1)) ≤ 2 ^ 64) (hvs : align8 cap ≤ 2 ^ 64) {m : Mem 64}
+    (hm : (region s.qm (align8 (4 * cap)) ⋆ region s.qs (8 * cap) ⋆
+      region s.ql (8 * cap) ⋆ region s.qh (8 * cap) ⋆
+      region s.ix (align8 (4 * cap)) ⋆ region s.ix2 (align8 (4 * cap)) ⋆
+      region s.bx (align8 (4 * cap)) ⋆ region s.vq_off (align8 (4 * (cap + 1))) ⋆
+      region s.vq (align8 (4 * (12 * cap))) ⋆ region s.vq_skip (align8 cap)) m) :
+    ∃ (qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
+      (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8)),
+      qm.length = cap ∧ qs.length = cap ∧ ql.length = cap ∧ qh.length = cap ∧
+      ix.length = cap ∧ ix2.length = cap ∧ bx.length = cap ∧ vqOff.length = cap + 1 ∧
+      vq.length = 12 * cap ∧ vqSkip.length = cap ∧
+      qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip m := by
+  have hregs : (SlabChain.regPad32 s.qm cap ⋆ SlabChain.reg64 s.qs cap ⋆
+      SlabChain.reg64 s.ql cap ⋆ SlabChain.reg64 s.qh cap ⋆ SlabChain.regPad32 s.ix cap ⋆
+      SlabChain.regPad32 s.ix2 cap ⋆ SlabChain.regPad32 s.bx cap ⋆
+      SlabChain.regPad32 s.vq_off (cap + 1) ⋆ SlabChain.regPad32 s.vq (12 * cap) ⋆
+      SlabChain.regPad8 s.vq_skip cap) m := by
+    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  clear hm
+  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+
+private theorem pack_rMem (s : ArCtxState) (cap : Nat) (h4 : align8 (4 * cap) ≤ 2 ^ 64)
+    (h8 : 8 * cap ≤ 2 ^ 64) (hp : align8 (4 * (12 * cap)) ≤ 2 ^ 64) {m : Mem 64}
+    (hm : (region s.rm (align8 (4 * cap)) ⋆ region s.rl (8 * cap) ⋆
+      region s.rh (8 * cap) ⋆ region s.rm2 (align8 (4 * cap)) ⋆
+      region s.rl2 (8 * cap) ⋆ region s.rh2 (8 * cap) ⋆
+      region s.rpool (align8 (4 * (12 * cap)))) m) :
+    ∃ (rm : List (BitVec 32)) (rl rh : List (BitVec 64))
+      (rm2 : List (BitVec 32)) (rl2 rh2 : List (BitVec 64)) (rpool : List (BitVec 32)),
+      rm.length = cap ∧ rl.length = cap ∧ rh.length = cap ∧ rm2.length = cap ∧
+      rl2.length = cap ∧ rh2.length = cap ∧ rpool.length = 12 * cap ∧
+      rMem s rm rl rh rm2 rl2 rh2 rpool m := by
+  have hregs : (SlabChain.regPad32 s.rm cap ⋆ SlabChain.reg64 s.rl cap ⋆
+      SlabChain.reg64 s.rh cap ⋆ SlabChain.regPad32 s.rm2 cap ⋆ SlabChain.reg64 s.rl2 cap ⋆
+      SlabChain.reg64 s.rh2 cap ⋆ SlabChain.regPad32 s.rpool (12 * cap)) m := by
+    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+  clear hm
+  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+
 private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (htop0 : baseTop ≤ align8 s0.top.toNat)
@@ -146,38 +224,64 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
   have hap : ap = align8 (4 * (12 * cap)) := by dsimp only [ap]; unfold align8; omega
   dsimp only [rs, SlabChain.regionSeq] at hm_rs
   rw [hap] at hm_rs
-  have hregs : ((arCtxMem cx s ⋆
+  have htot := hgeom.top_eq; dsimp only [dynEndTop] at htot
+  have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]
+  have hlt_a4 : a4 ≤ 2 ^ 64 := by dsimp only [a4]; omega
+  have hlt_a8 : a8 ≤ 2 ^ 64 := by dsimp only [a8]; omega
+  have hlt_ap : align8 (4 * (12 * cap)) ≤ 2 ^ 64 := by rw [← hap]; dsimp only [ap]; omega
+  have hlt_avo : align8 (4 * (cap + 1)) ≤ 2 ^ 64 := by rw [hvo]; omega
+  have hlt_avs : avs ≤ 2 ^ 64 := by dsimp only [avs]; omega
+  have hm_groups : (arCtxMem cx s ⋆
+      (region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
+      ((region s.rs_m a4 ⋆ region s.rs_l a8 ⋆ region s.rs_h a8 ⋆
+        region s.rs_pool (align8 (4 * (12 * cap)))) ⋆
+      ((region (s.tm.getD 0 0#64) a4 ⋆ region (s.ts.getD 0 0#64) a8 ⋆
+        region (s.tl.getD 0 0#64) a8 ⋆ region (s.th.getD 0 0#64) a8 ⋆
+        region (s.tm.getD 1 0#64) a4 ⋆ region (s.ts.getD 1 0#64) a8 ⋆
+        region (s.tl.getD 1 0#64) a8 ⋆ region (s.th.getD 1 0#64) a8 ⋆
+        region (s.pool.getD 0 0#64) (align8 (4 * (12 * cap))) ⋆
+        region (s.pool.getD 1 0#64) (align8 (4 * (12 * cap)))) ⋆
+      ((region s.qm a4 ⋆ region s.qs a8 ⋆ region s.ql a8 ⋆ region s.qh a8 ⋆
+        region s.ix a4 ⋆ region s.ix2 a4 ⋆ region s.bx a4 ⋆ region s.vq_off avo ⋆
+        region s.vq (align8 (4 * (12 * cap))) ⋆ region s.vq_skip avs) ⋆
+      ((region s.rm a4 ⋆ region s.rl a8 ⋆ region s.rh a8 ⋆ region s.rm2 a4 ⋆
+        region s.rl2 a8 ⋆ region s.rh2 a8 ⋆ region s.rpool (align8 (4 * (12 * cap)))) ⋆
+      (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R))))))) m :=
+    sep_cast hm_rs (by simp only [sep_emp]; ac_rfl)
+  obtain ⟨m_ctx, m_a, hu_a, hd_a, h_ctx, h_a⟩ := sep_iff.mp hm_groups
+  obtain ⟨m_pre, m_b, hu_b, hd_b, h_pre, h_b⟩ := sep_iff.mp h_a
+  obtain ⟨m_rs, m_c, hu_c, hd_c, h_rs, h_c⟩ := sep_iff.mp h_b
+  obtain ⟨m_t, m_d, hu_d, hd_d, h_t, h_d⟩ := sep_iff.mp h_c
+  obtain ⟨m_q, m_e, hu_e, hd_e, h_q, h_e⟩ := sep_iff.mp h_d
+  obtain ⟨m_r, m_tail, hu_f, hd_f, h_r, h_tail⟩ := sep_iff.mp h_e
+  obtain ⟨rsM, rsL, rsH, rsPool, l1, l2, l3, l4, hp_rs⟩ :=
+    pack_rsMem s cap hlt_a4 hlt_a8 hlt_ap h_rs
+  obtain ⟨tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
+    l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, hp_t⟩ :=
+    pack_tMem s cap hlt_a4 hlt_a8 hlt_ap h_t
+  obtain ⟨qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
+    l15, l16, l17, l18, l19, l20, l21, l22, l23, l24, hp_q⟩ :=
+    pack_qMem s cap hlt_a4 hlt_a8 hlt_ap hlt_avo hlt_avs h_q
+  obtain ⟨rm, rl, rh, rm2, rl2, rh2, rpool,
+    l25, l26, l27, l28, l29, l30, l31, hp_r⟩ :=
+    pack_rMem s cap hlt_a4 hlt_a8 hlt_ap h_r
+  have hm_out : (arCtxMem cx s ⋆
       region (s0.w + BitVec.ofNat 64 baseTop) (align8 s0.top.toNat - baseTop) ⋆
-      SlabChain.regPad32 s.rs_m cap ⋆ SlabChain.reg64 s.rs_l cap ⋆
-      SlabChain.reg64 s.rs_h cap ⋆ SlabChain.regPad32 s.rs_pool (12 * cap) ⋆
-      SlabChain.regPad32 (s.tm.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.ts.getD 0 0#64) cap ⋆
-      SlabChain.reg64 (s.tl.getD 0 0#64) cap ⋆ SlabChain.reg64 (s.th.getD 0 0#64) cap ⋆
-      SlabChain.regPad32 (s.tm.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.ts.getD 1 0#64) cap ⋆
-      SlabChain.reg64 (s.tl.getD 1 0#64) cap ⋆ SlabChain.reg64 (s.th.getD 1 0#64) cap ⋆
-      SlabChain.regPad32 (s.pool.getD 0 0#64) (12 * cap) ⋆
-      SlabChain.regPad32 (s.pool.getD 1 0#64) (12 * cap) ⋆
-      SlabChain.regPad32 s.qm cap ⋆ SlabChain.reg64 s.qs cap ⋆ SlabChain.reg64 s.ql cap ⋆
-      SlabChain.reg64 s.qh cap ⋆ SlabChain.regPad32 s.ix cap ⋆ SlabChain.regPad32 s.ix2 cap ⋆
-      SlabChain.regPad32 s.bx cap ⋆ SlabChain.regPad32 s.vq_off (cap + 1) ⋆
-      SlabChain.regPad32 s.vq (12 * cap) ⋆ SlabChain.regPad8 s.vq_skip cap ⋆
-      SlabChain.regPad32 s.rm cap ⋆ SlabChain.reg64 s.rl cap ⋆ SlabChain.reg64 s.rh cap ⋆
-      SlabChain.regPad32 s.rm2 cap ⋆ SlabChain.reg64 s.rl2 cap ⋆ SlabChain.reg64 s.rh2 cap ⋆
-      SlabChain.regPad32 s.rpool (12 * cap)) ⋆
-      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m := by
-    have htot := hgeom.top_eq; dsimp only [dynEndTop] at htot
-    have hvo : align8 (4 * (cap + 1)) = align8 (4 * cap + 4) := by rw [Nat.mul_add]
-    have hlt_a4 : a4 ≤ 2 ^ 64 := by dsimp only [a4]; omega
-    have hlt_a8 : a8 ≤ 2 ^ 64 := by dsimp only [a8]; omega
-    have hlt_ap : align8 (4 * (12 * cap)) ≤ 2 ^ 64 := by
-      rw [← hap]; dsimp only [ap]; omega
-    have hlt_avo : align8 (4 * (cap + 1)) ≤ 2 ^ 64 := by rw [hvo]; omega
-    have hlt_avs : avs ≤ 2 ^ 64 := by dsimp only [avs]; omega
-    clear hu2 hd2 h111 h112 m111 m112
-    clear hm hcon hsum m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12
-    framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
-  clear hu2 hd2 h111 h112 m111 m112
-  clear hm hm_rs m1 m2 hu hd h1 h2 m11 m12 hu1 hd1 h11 h12
-  framecalc [-LeanQbe.T.FC.region_open, -fc_arrayPad]
+      rsMem s rsM rsL rsH rsPool ⋆
+      tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
+      qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
+      rMem s rm rl rh rm2 rl2 rh2 rpool ⋆
+      region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆ R) m :=
+    sep_cast (sep_iff.mpr ⟨m_ctx, m_a, hu_a, hd_a, h_ctx,
+      sep_iff.mpr ⟨m_pre, m_b, hu_b, hd_b, h_pre,
+        sep_iff.mpr ⟨m_rs, m_c, hu_c, hd_c, hp_rs,
+          sep_iff.mpr ⟨m_t, m_d, hu_d, hd_d, hp_t,
+            sep_iff.mpr ⟨m_q, m_e, hu_e, hd_e, hp_q,
+              sep_iff.mpr ⟨m_r, m_tail, hu_f, hd_f, hp_r, h_tail⟩⟩⟩⟩⟩⟩) (by ac_rfl)
+  exact ⟨rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1, pool0, pool1,
+    qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, rm, rl, rh, rm2, rl2, rh2, rpool,
+    l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17, l18, l19, l20,
+    l21, l22, l23, l24, l25, l26, l27, l28, l29, l30, l31, hm_out⟩
 
 public theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
 
@@ -577,7 +681,7 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
         qMem s' qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆
         rMem s' rm rl rh rm2 rl2 rh2 rpool ⋆
         region (s'.w + s'.top) (s'.wlen.toNat - s'.top.toNat) ⋆ R) m := by
-  let s32 : ArCtxState := { s0 with
+  obtain ⟨s32, hs32_eq⟩ : ∃ x : ArCtxState, x = { s0 with
     top := tp31, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
     rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
     tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
@@ -585,7 +689,8 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
     pcap := cap * 12, pool := (s0.pool.set 0 p13).set 1 p14, qcap := cap.setWidth 32,
     qm := p15, qs := p16, ql := p17, qh := p18, ix := p19, ix2 := p20, bx := p21,
     vq_off := p22, vq := p23, vq_skip := p24, rcap := cap.setWidth 32, rpcap := cap * 12,
-    rm := p25, rl := p26, rh := p27, rm2 := p28, rl2 := p29, rh2 := p30, rpool := p31 }
+    rm := p25, rl := p26, rh := p27, rm2 := p28, rl2 := p29, rh2 := p30, rpool := p31 } :=
+    ⟨_, rfl⟩
   have htm0_v := getD_set2_0 (a := p5) (b := p9) hlens.tm
   have htm1_v := getD_set2_1 (a := p5) (b := p9) hlens.tm
   have hts0_v := getD_set2_0 (a := p6) (b := p10) hlens.ts
@@ -600,18 +705,18 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
   rcases hp_t with ⟨hp5, hp6, hp7, hp8, hp9, hp10, hp11, hp12, hp13, hp14⟩
   rcases hp_q with ⟨hp15, hp16, hp17, hp18, hp19, hp20, hp21, hp22, hp23, hp24⟩
   rcases hp_r with ⟨hp25, hp26, hp27, hp28, hp29, hp30, hp31⟩
-  have hcap_v : s32.qcap.toNat = cap.toNat := hcap32_nat
-  have hpw_v : s32.pcap.toNat = 12 * cap.toNat := hpw_nat
+  have hcap_v : s32.qcap.toNat = cap.toNat := by rw [hs32_eq]; exact hcap32_nat
+  have hpw_v : s32.pcap.toNat = 12 * cap.toNat := by rw [hs32_eq]; exact hpw_nat
   have hp_off : ∀ {a b : BitVec 64} {n1 n2 d : Nat},
       a = s0.w + BitVec.ofNat 64 n1 → b = s0.w + BitVec.ofNat 64 n2 → n2 = n1 + d →
       b = a + BitVec.ofNat 64 d := by
     intro a b n1 n2 d ha hb hn; rw [hb, ha, addr_add_ofNat, hn]
-  have hix1 : s32.ix = s32.qh + BitVec.ofNat 64 (8 * cap.toNat) :=
-    hp_off hp18 hp19 (by omega)
-  have hix2 : s32.ix2 = s32.ix + BitVec.ofNat 64 (align8 (4 * cap.toNat)) :=
-    hp_off hp19 hp20 (by omega)
+  have hix1 : s32.ix = s32.qh + BitVec.ofNat 64 (8 * cap.toNat) := by
+    rw [hs32_eq]; exact hp_off hp18 hp19 (by omega)
+  have hix2 : s32.ix2 = s32.ix + BitVec.ofNat 64 (align8 (4 * cap.toNat)) := by
+    rw [hs32_eq]; exact hp_off hp19 hp20 (by omega)
   have hgeom : DynGeom s32 s0.top.toNat s32.qcap.toNat := by
-    rw [hcap_v]
+    rw [hcap_v, hs32_eq]
     refine
       { top_eq := ht31_fin, rs_m_eq := hp1,
         rs_l_eq := hp_off hp1 hp2 (by omega), rs_h_eq := hp_off hp2 hp3 (by omega),
@@ -629,7 +734,7 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
         qm_eq := hp_off (hp1_v.trans hp14) hp15 (by omega),
         qs_eq := hp_off hp15 hp16 (by omega), ql_eq := hp_off hp16 hp17 (by omega),
         qh_eq := hp_off hp17 hp18 (by omega),
-        ix_pair_eq := Or.inl ⟨hix1, hix2⟩,
+        ix_pair_eq := Or.inl (by rw [← hs32_eq]; exact ⟨hix1, hix2⟩),
         bx_eq := hp_off hp18 hp21 (by omega),
         vq_off_eq := hp_off hp21 hp22 (by omega),
         vq_eq := hp_off hp22 hp23 (by rw [Nat.mul_add]),
@@ -644,13 +749,15 @@ public theorem dyn_finish_alloc {cx : BitVec 64} {s0 : ArCtxState} {baseTop : Na
     htm0_l, htm1_l, hts0_l, htl0_l, hth0_l, hts1_l, htl1_l, hth1_l,
     hp0_l, hp1_l, hqm_l, hqs_l, hql_l, hqh_l, hix_l, hix2_l, hbx_l,
     hvqo_l, hvq_l, hvqs_l, hrm_l, hrl_l, hrh_l, hrm2_l, hrl2_l, hrh2_l, hrp_l, hm_pop⟩ :=
-    dyn_pop_alloc (s0 := s0) (s := s32) ht0_le rfl (hcap_v ▸ hgeom) hix1 hix2 hm
+    dyn_pop_alloc (s0 := s0) (s := s32) ht0_le (by rw [hs32_eq]) (hcap_v ▸ hgeom) hix1 hix2
+      (by rw [hs32_eq]; exact hm)
   exact ⟨s32, rsM, rsL, rsH, rsPool, tm0, tm1, ts0, tl0, th0, ts1, tl1, th1,
     pool0, pool1, qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip,
     rm, rl, rh, rm2, rl2, rh2, rpool,
     hcap_v.symm ▸ hcap16, hcap_v.symm ▸ hcapMax,
     by change s32.pcap.toNat = 12 * s32.qcap.toNat; rw [hpw_v, hcap_v],
-    rfl, rfl, rfl, rfl, rfl, ht31, hgeom, rfl,
+    by rw [hs32_eq], by rw [hs32_eq], by rw [hs32_eq], by rw [hs32_eq], by rw [hs32_eq],
+    by rw [hs32_eq]; exact ht31, hgeom, by rw [hs32_eq],
     hcap_v ▸ hrsM, hcap_v ▸ hrsL, hcap_v ▸ hrsH, hpw_v ▸ hrsPool,
     hcap_v ▸ htm0_l, hcap_v ▸ htm1_l, hcap_v ▸ hts0_l, hcap_v ▸ htl0_l,
     hcap_v ▸ hth0_l, hcap_v ▸ hts1_l, hcap_v ▸ htl1_l, hcap_v ▸ hth1_l,

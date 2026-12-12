@@ -665,13 +665,13 @@ private theorem wp_mul_pow2_branch {cfg : RwCfg} {s : RwState} {w a1 : BitVec 32
                 (Expr.jump JP2 ()))
           (Expr.jump JP2 ())) mP := by
   refine wp_call_of_spec _ _ (hPow2 (cb, ()) mP _ X ?_)
-  dsimp only [rwIsPow2Spec]
+  dsimp (config := { zeta := false }) only [rwIsPow2Spec]
   sym =>
     fsteps_nogrp
     · ftactic =>
       obtain ⟨hctz_lt, hcb_pow⟩ := isPow2_64_eq_shl (by assumption : isPow2_64 cb = true)
       refine wp_call_of_spec _ _ (hCtz (cb, ()) mP _ X ?_)
-      dsimp only [rwCtz64Spec]
+      dsimp (config := { zeta := false }) only [rwCtz64Spec]
       let k32 : BitVec 32 := BitVec.ofNat 32 (ctz64 cb)
       have hk32_nat : k32.toNat = ctz64 cb := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]
@@ -730,7 +730,7 @@ private theorem wp_mul_pow2_branch {cfg : RwCfg} {s : RwState} {w a1 : BitVec 32
                 rfl, hBox.hCfg, hInv2, hm2a, hwf_app, hdec_app, ?_⟩
               intro idx s3 m3a hInv3 hExt3 hm3a hres_app
               refine wp_call_of_spec _ _ (hMask (k32, ()) m3a _ X ?_)
-              dsimp only [rwMask64Spec]
+              dsimp (config := { zeta := false }) only [rwMask64Spec]
               have happ_ev : ∀ env,
                   (BVExpr.append (.extract 0 (w - k32).toNat ea1) elo hsum).eval env =
                     ea0.eval env * eb0.eval env := fun env => by
@@ -891,12 +891,14 @@ private theorem wp_divmod_pow2_branch
                 (Expr.jump JP ()))
           (Expr.jump JP ())) m2 := by
   let m := mask64 w.toNat
-  refine wp_call_of_spec _ _ (hPow2 (cb, ()) m2 _ X ?_); dsimp only [rwIsPow2Spec]
+  refine wp_call_of_spec _ _ (hPow2 (cb, ()) m2 _ X ?_)
+  dsimp (config := { zeta := false }) only [rwIsPow2Spec]
   sym =>
     fsteps_nogrp
     · ftactic =>
       obtain ⟨hctz_lt, hcb_pow⟩ := isPow2_64_eq_shl (by assumption : isPow2_64 cb = true)
-      refine wp_call_of_spec _ _ (hCtz (cb, ()) m2 _ X ?_); dsimp only [rwCtz64Spec]
+      refine wp_call_of_spec _ _ (hCtz (cb, ()) m2 _ X ?_)
+      dsimp (config := { zeta := false }) only [rwCtz64Spec]
       let k32 : BitVec 32 := BitVec.ofNat 32 (ctz64 cb)
       have hk32_nat : k32.toNat = ctz64 cb := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by wnf_omega)]
@@ -957,7 +959,7 @@ private theorem wp_divmod_pow2_branch
                 rfl, hBox.hCfg, hInv2, hm2a, hwf_app, hdec_app, ?_⟩
               intro idx s3 m3a hInv3 hExt3 hm3a hres_app
               refine wp_call_of_spec _ _ (hMask (w - k32, ()) m3a _ X ?_)
-              dsimp only [rwMask64Spec]
+              dsimp (config := { zeta := false }) only [rwMask64Spec]
               have happ_ev : ∀ env,
                   (BVExpr.append ehi (.extract k32.toNat (w - k32).toNat ea) hsum).eval
                     env = evalOp (ea.eval env) (eb.eval env) := fun env => by
@@ -1033,7 +1035,7 @@ private theorem wp_divmod_pow2_branch
                 rfl, hBox.hCfg, hInv2, hm2a, hwf_app, hdec_app, ?_⟩
               intro idx s3 m3a hInv3 hExt3 hm3a hres_app
               refine wp_call_of_spec _ _ (hMask (k32, ()) m3a _ X ?_)
-              dsimp only [rwMask64Spec]
+              dsimp (config := { zeta := false }) only [rwMask64Spec]
               have happ_ev : ∀ env,
                   (BVExpr.append ehi (.extract 0 k32.toNat ea) hsum).eval env =
                     evalOp (ea.eval env) (eb.eval env) := fun env => by
@@ -1142,13 +1144,16 @@ public theorem rw_opt_add_wp (Γ : Env)
       have hw64 : w.toNat ≤ 64 := by wnf_omega
       have ⟨ha_ok0, ha_ok1⟩ := outDag_ok_bounds hBox.hInv ha
       have ⟨hb_ok0, hb_ok1⟩ := outDag_ok_bounds hBox.hInv hb
-      refine wp_call_of_spec _ _ (hMask (w, ()) mJ _ X ?_); dsimp only [rwMask64Spec]
+      refine wp_call_of_spec _ _ (hMask (w, ()) mJ _ X ?_)
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       sym => fsteps_nogrp; ftactic =>
       refine wp_call_of_spec _ _ (hKb0 (w, s.ok0[a.toNat]'ha_ok0, s.ok1[a.toNat]'ha_ok1,
-        s.ok0[b.toNat]'hb_ok0, s.ok1[b.toNat]'hb_ok1, ()) mJ _ X ?_); dsimp only [rwKbAddK0Spec]
+        s.ok0[b.toNat]'hb_ok0, s.ok1[b.toNat]'hb_ok1, ()) mJ _ X ?_)
+      dsimp (config := { zeta := false }) only [rwKbAddK0Spec]
       sym => fsteps_nogrp; ftactic =>
       refine wp_call_of_spec _ _ (hKb1 (w, s.ok0[a.toNat]'ha_ok0, s.ok1[a.toNat]'ha_ok1,
-        s.ok0[b.toNat]'hb_ok0, s.ok1[b.toNat]'hb_ok1, ()) mJ _ X ?_); dsimp only [rwKbAddK1Spec]
+        s.ok0[b.toNat]'hb_ok0, s.ok1[b.toNat]'hb_ok1, ()) mJ _ X ?_)
+      dsimp (config := { zeta := false }) only [rwKbAddK1Spec]
       obtain ⟨hga, hgb, hcomm⟩ := hSem
       have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
       have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb; let m := mask64 w.toNat
@@ -1339,7 +1344,7 @@ public theorem rw_opt_mul_wp (Γ : Env)
     · ftactic =>
       have hw64 : w.toNat ≤ 64 := by wnf_omega
       refine wp_call_of_spec _ _ (hMask (w, ()) mJ _ X ?_)
-      dsimp only [rwMask64Spec]
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       let m := mask64 w.toNat
       refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, a, w, ()) mJ _ X ?_)
       refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ha, ?_⟩
@@ -1406,10 +1411,10 @@ public theorem rw_opt_mul_wp (Γ : Env)
         -- Trailing zeros computation -> jump JF (a1, b1, k0)
         sym => fsteps_nogrp; ftactic =>
         refine wp_call_of_spec _ _ (hCtz (~~~(s.ok0[a1.toNat]'ha1_ok0) &&& m, ()) m2 _ X ?_)
-        dsimp only [rwCtz64Spec]
+        dsimp (config := { zeta := false }) only [rwCtz64Spec]
         sym => fsteps_nogrp; ftactic =>
         refine wp_call_of_spec _ _ (hCtz (~~~(s.ok0[b1.toNat]'hb1_ok0) &&& m, ()) m2 _ X ?_)
-        dsimp only [rwCtz64Spec]
+        dsimp (config := { zeta := false }) only [rwCtz64Spec]
         let tza := ctz64 (~~~(s.ok0[a1.toNat]'ha1_ok0) &&& m)
         let tzb := ctz64 (~~~(s.ok0[b1.toNat]'hb1_ok0) &&& m)
         have htza_le : tza ≤ 64 := by
@@ -1452,7 +1457,7 @@ public theorem rw_opt_mul_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
             refine wp_call_of_spec _ _ (hMask (tz, ()) m3 _ X ?_)
-            dsimp only [rwMask64Spec]
+            dsimp (config := { zeta := false }) only [rwMask64Spec]
             have ⟨_, _, hkba1⟩ := outDag_bv_info hBox.hInv ha1 hga1
             have ⟨_, _, hkbb1⟩ := outDag_bv_info hBox.hInv hb1 hgb1
             sym => fsteps_nogrp; ftactic =>
@@ -1572,7 +1577,8 @@ public theorem rw_opt_divmod_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
       have hw64 : w.toNat ≤ 64 := by wnf_omega
-      refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_); dsimp only [rwMask64Spec]
+      refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
+      dsimp (config := { zeta := false }) only [rwMask64Spec]
       let m := mask64 w.toNat
       refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, a, w, ()) mem _ X ?_)
       refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, ha, ?_⟩; intro ac hac

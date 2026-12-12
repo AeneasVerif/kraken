@@ -313,7 +313,49 @@ private partial def resolveExpandedClass (env : InheritEnv)
       if uKey? != some baseKey && uPath.getLast? != some baseCd.name then
         throw (s!"'using {String.intercalate "::" uPath}::...' in '{cd.name}' " ++
           s!"does not name direct base class '{baseLabel}'")
-    -- Check field collisions
+    let sameParamSigs (a b : List ParamDecl) : Bool :=
+      a.length == b.length && (a.zip b).all fun (pa, pb) => pa.ty == pb.ty
+    if cd.fields.isEmpty then
+      -- Zero-extra-field transparent single inheritance (`class expr : public object_ref`):
+      -- preserve `bases`/`baseClass` for `Obj/Hierarchy` & `const Base &` upcasts, and
+      -- synthesize forwarding constructors `: Base(args...) {}`.
+      let baseInitName := if isG then s!"::{baseLabel}" else baseLabel
+      let mkForwardCtor (bc : CtorDecl) : CtorDecl :=
+        let namedPs := bc.params.zipIdx.map fun (p, i) =>
+          { p with name := some (p.name.getD s!"__inh_p_{i}") }
+        let fwdArgs := namedPs.map fun p =>
+          let nm := p.name.getD "__inh_p"
+          if p.ty.isRValRef then CppExpr.stdMove (.var nm) else CppExpr.var nm
+        {
+          className := cd.name
+          params := namedPs
+          inits := [{ fieldName := baseInitName, args := fwdArgs }]
+          body := some []
+          access := bc.access
+          isExplicit := bc.isExplicit
+          isInline := true
+        }
+      let mut ownCtors := cd.ctors
+      if baseCd.ctors.isEmpty then
+        if !ownCtors.any (fun c => c.params.isEmpty) then
+          ownCtors := ownCtors ++ [{
+            className := cd.name, params := []
+            inits := [{ fieldName := baseInitName, args := [] }]
+            body := some [], isInline := true
+          }]
+      else
+        for bc in baseCd.ctors do
+          if bc.access == .public_ && !bc.isDeleted &&
+             !isBaseCopyOrMoveCtor baseCd.name bc.params &&
+             !ownCtors.any (fun oc => sameParamSigs oc.params bc.params) then
+            ownCtors := ownCtors ++ [mkForwardCtor bc]
+      let expanded : ClassDecl := {
+        cd with
+        inheritBaseCtors := []
+        ctors := ownCtors
+      }
+      return (expanded, memo1.insert canonKey expanded)
+    -- Non-empty derived class with `using Base::Base;`: preserve tail-padding flattening.
     for df in cd.fields do
       if let some dfNm := df.name then
         if baseCd.fields.any (fun bf => bf.name == some dfNm) then
@@ -341,20 +383,17 @@ private partial def resolveExpandedClass (env : InheritEnv)
       cd.operators
     let baseShort := basePath.getLastD baseCd.name
     let mut ownCtors ← cd.ctors.mapM (expandBaseInitInCtor baseCd baseShort)
-    if !cd.inheritBaseCtors.isEmpty then
-      let sameParamSigs (a b : List ParamDecl) : Bool :=
-        a.length == b.length && (a.zip b).all fun (pa, pb) => pa.ty == pb.ty
-      if baseCd.ctors.isEmpty then
-        if !ownCtors.any (fun c => c.params.isEmpty) then
-          ownCtors := ownCtors ++ [{
-            className := cd.name, params := [], inits := [], body := some [], isInline := true
-          }]
-      else
-        for bc in baseCd.ctors do
-          if bc.access == .public_ && !bc.isDeleted &&
-             !isBaseCopyOrMoveCtor baseCd.name bc.params &&
-             !ownCtors.any (fun oc => sameParamSigs oc.params bc.params) then
-            ownCtors := ownCtors ++ [{ bc with className := cd.name }]
+    if baseCd.ctors.isEmpty then
+      if !ownCtors.any (fun c => c.params.isEmpty) then
+        ownCtors := ownCtors ++ [{
+          className := cd.name, params := [], inits := [], body := some [], isInline := true
+        }]
+    else
+      for bc in baseCd.ctors do
+        if bc.access == .public_ && !bc.isDeleted &&
+           !isBaseCopyOrMoveCtor baseCd.name bc.params &&
+           !ownCtors.any (fun oc => sameParamSigs oc.params bc.params) then
+          ownCtors := ownCtors ++ [{ bc with className := cd.name }]
     let mergedDtor : Option DtorDecl :=
       match cd.dtor, baseCd.dtor with
       | some dd, some bd =>

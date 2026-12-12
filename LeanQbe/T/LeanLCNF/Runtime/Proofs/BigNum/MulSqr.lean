@@ -48,7 +48,7 @@ c0_subexpr! mulSqrExpr from bn_mul_body at
   , group, body 0
   , group, entry, letSkip 1, jnzT, letSkip 1, jnzT ]
 
-c0_subexpr! mulSqrOffDiagExpr from bn_mul_body at
+private c0_subexpr! mulSqrOffDiagExpr from bn_mul_body at
   [ letSkip 1, jnzF, letSkip 1, jnzF
   , group, body 0
   , group, entry, letSkip 1, jnzT, letSkip 1, jnzT
@@ -60,7 +60,7 @@ c0_subexpr! mulSqrOffDiagExpr from bn_mul_body at
   , group, body 0, letSkip 1, jnzF
   , letSkip 2, storeSkip 1 ]
 
-c0_subexpr! mulSqrFusedExpr from bn_mul_body at
+private c0_subexpr! mulSqrFusedExpr from bn_mul_body at
   [ letSkip 1, jnzF, letSkip 1, jnzF
   , group, body 0
   , group, entry, letSkip 1, jnzT, letSkip 1, jnzT
@@ -73,32 +73,72 @@ c0_subexpr! mulSqrFusedExpr from bn_mul_body at
   , letSkip 2, storeSkip 1
   , group, body 0, letSkip 2, jnzF ]
 
-private theorem bv64_0_sq : (0 : BitVec 64) = 0#64 := rfl
-private theorem bv64_1_sq : (1 : BitVec 64) = 1#64 := rfl
-private theorem bv64_2_sq : (2 : BitVec 64) = 2#64 := rfl
-private theorem bv64_3_sq : (3 : BitVec 64) = 3#64 := rfl
-private theorem bv64_4_sq : (4 : BitVec 64) = 4#64 := rfl
-private theorem bv64_8_sq : (8 : BitVec 64) = 8#64 := rfl
-private theorem bv64_63_sq : (63 : BitVec 64) = 63#64 := rfl
-
-private theorem bv64_sext1_sq : BitVec.signExtend 64 (1 : BitVec 32) = 1#64 := rfl
-private theorem bv64_sext63_sq : BitVec.signExtend 64 (63 : BitVec 32) = 63#64 := rfl
+private theorem wp_let_copy_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.copy i64) a) k) m = wp Γ Q X (k (a.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_copy_eq]
+private theorem wp_let_add_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) a) k) m =
+      wp Γ Q X (k (a.1.val + a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_add_eq, LeanQbe.T.lift2]
+private theorem wp_let_sub_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.sub i64) a) k) m =
+      wp Γ Q X (k (a.1.val - a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_sub_eq, LeanQbe.T.lift2]
+private theorem wp_let_mul_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) a) k) m =
+      wp Γ Q X (k (a.1.val * a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_mul_eq, LeanQbe.T.lift2]
+private theorem wp_let_and_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.and i64) a) k) m =
+      wp Γ Q X (k (a.1.val &&& a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_and_eq, LeanQbe.T.lift2]
+private theorem wp_let_shl_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.shl i64) a) k) m =
+      wp Γ Q X (k (a.1.val <<< (a.2.1.val.toNat % 64), ())) m := by
+  simp only [LeanQbe.T.wp_let_shl_eq, LeanQbe.T.lift2]
+private theorem wp_let_lshr_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.lshr i64) a) k) m =
+      wp Γ Q X (k (a.1.val >>> (a.2.1.val.toNat % 64), ())) m := by
+  simp only [LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.lift2]
+private theorem wp_let_or_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.or i64) a) k) m =
+      wp Γ Q X (k (a.1.val ||| a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_or_eq, LeanQbe.T.lift2]
+private theorem wp_let_sext32_64_sq {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (a : Tup (Arg Val) [.bits 32]) (k : Tup Val [i64] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.sext 32 64) a) k) m =
+      wp Γ Q X (k (a.1.val.signExtend 64, ())) m :=
+  LeanQbe.T.wp_let_sext_eq 32 64 a k
+private theorem wp_let_cmp_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    (c : CmpOp) (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [.bool] → Expr Val Cont rs) :
+    wp Γ Q X (.let_ (Op.mk (.cmp c i64 .bool rfl) a) k) m =
+      wp Γ Q X (k (c.evalBits a.1.val a.2.1.val, ())) m := by
+  simp only [LeanQbe.T.wp_let_cmp_eq, cast_eq, LeanQbe.T.liftCmp]
 
 local macro "step_addr" : tactic =>
   `(tactic| (
-    simp only [
-      LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
-      LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_and_eq, LeanQbe.T.wp_let_shl_eq,
-      LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_sext_eq,
-      LeanQbe.T.wp_let_cmp_eq,
-      LeanQbe.T.Ty.hasFloat, LeanQbe.T.lift2, LeanQbe.T.liftCmp, LeanQbe.T.CmpOp.evalBits,
-      LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Arg.val,
-      LeanQbe.T.vals_nil, LeanQbe.T.vals_cons,
-      LeanQbe.T.Blocks.get,
-      bv64_0_sq, bv64_1_sq, bv64_2_sq, bv64_3_sq, bv64_4_sq, bv64_8_sq, bv64_63_sq,
-      bv64_sext1_sq, bv64_sext63_sq,
-      cast_eq, Bool.false_eq_true, ↓reduceIte]
-    try dsimp only [Prod.fst, Prod.snd, LeanQbe.T.Arg.val]))
+    repeat (first
+      | rw [wp_let_copy_i64]
+      | rw [wp_let_add_i64]
+      | rw [wp_let_sub_i64]
+      | rw [wp_let_mul_i64]
+      | rw [wp_let_and_i64]
+      | rw [wp_let_shl_i64]
+      | rw [wp_let_lshr_i64]
+      | rw [wp_let_or_i64]
+      | rw [wp_let_sext32_64_sq]
+      | rw [wp_let_cmp_i64])
+    try dsimp (config := { zeta := false, zetaDelta := false }) only [
+      Prod.fst, Prod.snd, LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Arg.val,
+      LeanQbe.T.CmpOp.evalBits]))
 
 private theorem wp_load_a_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {out a : BitVec 64} {outXs aXs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -130,6 +170,57 @@ private theorem wp_store_o_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 6
       wp Γ Q X k m') :
     wp Γ Q X (.store v addr k) m :=
   wp_store_array64 (R := array64 a aXs ⋆ R) haddr hi hm hk
+
+private theorem add4_le_of_dvd4 {k n : Nat} (hlt : k < n) (hk : k % 4 = 0) (hn : n % 4 = 0) :
+    k + 4 ≤ n := by omega
+private theorem si_add4_le_a {si k r4 na aLen : Nat} (hna : na ≤ aLen)
+    (hr4 : r4 ≤ na - 1 - si) (hk4 : k + 4 ≤ r4) : si + 1 + k + 4 ≤ aLen := by
+  omega
+private theorem two_si_add4_le_out {si k r4 na outLen : Nat} (hnout : na + na ≤ outLen)
+    (hr4 : r4 ≤ na - 1 - si) (hk4 : k + 4 ≤ r4) :
+    2 * si + 1 + k + 4 ≤ outLen := by omega
+private theorem row0_add4_le {k l4 na lLen : Nat} (hl : na ≤ lLen) (hl4 : l4 ≤ na - 1)
+    (hk4 : k + 4 ≤ l4) : k + 1 + 4 ≤ lLen := by omega
+private theorem row0_tail_lt {k na lLen : Nat} (hl : na ≤ lLen) (hk : k < na - 1) :
+    k + 1 < lLen := by omega
+private theorem tail_add1_a {si k na aLen : Nat} (hna : na ≤ aLen)
+    (hk : k < na - 1 - si) : si + 1 + k < aLen := by omega
+private theorem tail_add1_o {si k na outLen : Nat} (hnout : na + na ≤ outLen)
+    (hk : k < na - 1 - si) : 2 * si + 1 + k < outLen := by omega
+private theorem tail_o_le_m {si k r na : Nat} (hr : r = na - 1 - si) (hk : k < r) :
+    2 * si + 1 + k < si + na := by omega
+private theorem add4_o_le_m {si k r4 na : Nat} (hr4 : r4 ≤ na - 1 - si) (hk4 : k + 4 ≤ r4) :
+    2 * si + 1 + k + 3 < si + na := by omega
+private theorem nat_lt_eq {a b n : Nat} (heq : b = n) (h : a < n) : a < b := by omega
+private theorem add4_dvd4 {k : Nat} (h : k % 4 = 0) : (k + 4) % 4 = 0 := by omega
+private theorem add4_lt64_of_le {si k r4 na : Nat} (hk4 : k + 4 ≤ r4)
+    (hr4 : r4 ≤ na - 1 - si) (hsum64 : na + na < 2 ^ 64) : k + 4 < 2 ^ 64 := by omega
+private theorem add4_drop_lt {r4 na si k : Nat} (hr4 : r4 ≤ na - 1 - si)
+    (hk4 : k + 4 ≤ r4) : si + 1 + (k + 4) ≤ na := by omega
+private theorem row0_add4_lt64 {k l4 na : Nat} (hk4 : k + 4 ≤ l4) (hl4 : l4 ≤ na - 1)
+    (hsum64 : na + na < 2 ^ 64) : k + 4 < 2 ^ 64 := by omega
+private theorem row0_tail_drop {k na : Nat} (hk : k < na - 1) : 1 + (k + 1) ≤ na := by omega
+private theorem tail_drop_lt {si k na : Nat} (hk : k < na - 1 - si) : si + 1 + k < na := by
+  omega
+private theorem si_na_le_out {si na outLen l : Nat} (hlen : l = outLen)
+    (hsi : si + 1 < na) (hnout : na + na ≤ outLen) : si + na ≤ l := by omega
+private theorem row0_add4_drop {k l4 na : Nat} (hl4 : l4 ≤ na - 1) (hk4 : k + 4 ≤ l4) :
+    1 + (k + 4) ≤ na := by omega
+private theorem sub_add4_lt_sub {k r4 : Nat} (hk4 : k + 4 ≤ r4) : r4 - (k + 4) < r4 - k := by
+  omega
+private theorem lt_add4_0 {x l : Nat} (h : x + 4 ≤ l) : x < l := by omega
+private theorem lt_add4_1 {x l : Nat} (h : x + 4 ≤ l) : x + 1 < l := by omega
+private theorem lt_add4_2 {x l : Nat} (h : x + 4 ≤ l) : x + 2 < l := by omega
+private theorem lt_add4_3 {x l : Nat} (h : x + 4 ≤ l) : x + 3 < l := by omega
+private theorem lt_add4_1_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 1 < l := by omega
+private theorem lt_add4_2_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 2 < l := by omega
+private theorem lt_add4_3_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 3 < l := by omega
+private theorem ne_succ0 (x : Nat) : x ≠ x + 1 := by omega
+private theorem ne_succ1 (x : Nat) : x ≠ x + 2 := by omega
+private theorem ne_succ2 (x : Nat) : x + 1 ≠ x + 2 := by omega
+private theorem ne_succ30 (x : Nat) : x ≠ x + 3 := by omega
+private theorem ne_succ31 (x : Nat) : x + 1 ≠ x + 3 := by omega
+private theorem ne_succ32 (x : Nat) : x + 2 ≠ x + 3 := by omega
 
 /-! ## 1. Address & Algebraic Helpers for `mulSqr_wp` -/
 
@@ -327,8 +418,8 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       h2na, show (1#64 : BitVec 64).toNat = 1 from rfl, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega)]
   refine wp_store_o_sq (i := 2 * na.toNat - 1)
-    (by dsimp only [Arg.val]; rw [h2naSub1, bv64_mul8_ofNat_eq]) (by omega) hmSi
-    fun mPreF hmPreF => ?_
+    (by dsimp only [Arg.val]; rw [bv64_2, bv64_1, h2naSub1, bv64_8, bv64_mul8_ofNat_eq])
+    (by omega) hmSi fun mPreF hmPreF => ?_
   let outOff := outXs'.set (2 * na.toNat - 1) 0#64
   have houtOffLen : outOff.length = outXs.length := by simp [outOff, hlen']
   have houtOffVal : limbsVal (outOff.take (2 * na.toNat)) =
@@ -368,26 +459,26 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     refine wp_jnz_true hultFT ?_
     step_addr
     refine wp_load_a_sq (i := iF)
-      (by dsimp only [Arg.val]; rw [bv64_mul8_ofNat_eq]) (by omega) hmF ?_
+      (by dsimp only [Arg.val]; rw [bv64_8, bv64_mul8_ofNat_eq]) (by omega) hmF ?_
     refine wp_umulw_mk _ _ _ fun dlo dhi hdmul => ?_
     step_addr
     refine wp_load_o_sq (i := 2 * iF)
-      (by dsimp only [Arg.val]; rw [bv64_2si_mul8]) (by omega) hmF ?_
+      (by dsimp only [Arg.val]; rw [bv64_2, bv64_8, bv64_2si_mul8]) (by omega) hmF ?_
     step_addr
     refine wp_load_o_sq (i := 2 * iF + 1)
-      (by dsimp only [Arg.val]; rw [bv64_2si1_mul8]) (by omega) hmF ?_
+      (by dsimp only [Arg.val]; rw [bv64_2, bv64_1, bv64_8, bv64_2si1_mul8]) (by omega) hmF ?_
     step_addr
     refine wp_addc_mk _ _ _ _ fun s0 cy1 ha0 => ?_
     refine wp_addc_mk _ _ _ _ fun s1 cy2 ha1 => ?_
     step_addr
     refine wp_store_o_sq (i := 2 * iF)
-      (by dsimp only [Arg.val]; rw [bv64_2si_mul8]) (by omega) hmF fun m1 hm1 => ?_
+      (by dsimp only [Arg.val]; rw [bv64_2, bv64_8, bv64_2si_mul8]) (by omega) hmF fun m1 hm1 => ?_
     step_addr
     refine wp_store_o_sq (i := 2 * iF + 1)
-      (by dsimp only [Arg.val]; rw [bv64_2si1_mul8]) (by simp [hlenF]; omega) hm1
-      fun m2 hm2 => ?_
+      (by dsimp only [Arg.val]; rw [bv64_2, bv64_1, bv64_8, bv64_2si1_mul8])
+      (by simp [hlenF]; omega) hm1 fun m2 hm2 => ?_
     step_addr
-    rw [wp_jump]; dsimp only [Arg.val, vals]; rw [bv64_ofNat_add_eq iF 1]
+    rw [wp_jump]; dsimp only [Arg.val, vals]; rw [bv64_1, bv64_ofNat_add_eq iF 1]
     have ⟨hw0, hw1⟩ := drop_eq_getElem2 (k := 2 * iF) (by omega) (by omega) hDropF
     have hshl1 : ∀ x : BitVec 64,
         x <<< ((1#64 : BitVec 64).toNat % 64) = x <<< (1#64 : BitVec 64) :=
@@ -398,7 +489,10 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     have hstep := sqr_fused_step_nat hshLe (by simpa [Arg.val] using hdmul)
       (by simpa [Arg.val, hshl1] using ha0)
       (by simpa [Arg.val, hshl1, hshr63] using ha1)
-    rw [hshr63]
+    have hshr63' : ∀ x : BitVec 64,
+        x >>> ((BitVec.signExtend 64 (63 : BitVec 32)).toNat % 64) = x >>> (63#64 : BitVec 64) :=
+      fun _ => rfl
+    rw [hshr63']
     refine hRecF (BitVec.ofNat 64 (iF + 1), outXsF[2 * iF + 1]'(by omega) >>> 63#64,
         cy2, ()) m2 ?_
       ⟨iF + 1, (outXsF.set (2 * iF) s0).set (2 * iF + 1) s1, hltF, rfl, hstep.2,
@@ -425,7 +519,7 @@ private theorem mulSqrFused_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
       apply BitVec.eq_of_toNat_eq
       rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
         BitVec.toNat_ofNat]
-    rw [h2naEq]
+    rw [bv64_2, h2naEq]
     have hFinalSq : limbsVal (outXsF.take (2 * na.toNat)) =
         limbsVal (aXs.take na.toNat) * limbsVal (aXs.take na.toNat) := by
       rw [houtOffVal, sqr_decomp_nat aXs na.toNat hna] at hFusedInv
@@ -481,7 +575,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
     refine wp_jnz_true hultSiT ?_
     step_addr
     refine wp_load_a_sq (i := si)
-      (by dsimp only [Arg.val]; rw [bv64_mul8_ofNat_eq]) (by omega) hmSi ?_
+      (by dsimp only [Arg.val]; rw [bv64_8, bv64_mul8_ofNat_eq]) (by omega) hmSi ?_
     step_addr
     let ai := aXs[si]'(by omega)
     let rLen := na.toNat - 1 - si
@@ -523,83 +617,96 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
     · have hultK4T : (BitVec.ofNat 64 kNat).ult rLen4Bv = true := by
         rw [BitVec.ult, decide_eq_true_eq, hkToNat4]; exact hltK4
       refine wp_jnz_true hultK4T ?_
-      have hk4Le4 : kNat + 4 ≤ rLen4 := by omega
+      have hk4Le4 : kNat + 4 ≤ rLen4 := add4_le_of_dvd4 hltK4 hkDvd4 hrLen4Dvd
+      have hA4 : si + 1 + kNat + 4 ≤ aXs.length :=
+        si_add4_le_a hna hrLen4Le hk4Le4
+      have hO4 : 2 * si + 1 + kNat + 4 ≤ outXs.length :=
+        two_si_add4_le_out hnout hrLen4Le hk4Le4
+      have hO4'' : 2 * si + 1 + kNat + 4 ≤ outXs''.length := hlen'' ▸ hO4
       have hadd4 : BitVec.ofNat 64 kNat + 4#64 = BitVec.ofNat 64 (kNat + 4) :=
         bv64_ofNat_add_eq kNat 4
       -- Limb 0
       step_addr
       refine wp_load_a_sq (i := si + 1 + kNat)
-        (by dsimp only [Arg.val]; exact bv64_off_si1 a si kNat) (by omega) hmIn ?_
+        (by dsimp only [Arg.val]; exact bv64_off_si1 a si kNat) (lt_add4_0 hA4) hmIn ?_
       refine wp_umulw_mk _ _ _ fun l0 h0 hm0' => ?_
       refine wp_addc_mk _ _ _ _ fun t0 ox0 ht0 => ?_
       step_addr
       refine wp_load_o_sq (i := 2 * si + 1 + kNat)
-        (by dsimp only [Arg.val]; exact bv64_off_2si1 out si kNat) (by omega) hmIn ?_
+        (by dsimp only [Arg.val]; exact bv64_off_2si1 out si kNat) (lt_add4_0 hO4'') hmIn ?_
       refine wp_addc_mk _ _ _ _ fun o0 cx0 ho0 => ?_
       step_addr
       refine wp_store_o_sq (i := 2 * si + 1 + kNat)
-        (by dsimp only [Arg.val]; exact bv64_off_2si1 out si kNat) (by omega) hmIn
+        (by dsimp only [Arg.val]; exact bv64_off_2si1 out si kNat) (lt_add4_0 hO4'') hmIn
         fun m1 hm1 => ?_
+      have hlenS1 : (outXs''.set (2 * si + 1 + kNat) o0).length = outXs.length :=
+        (List.length_set ..).trans hlen''
       -- Limb 1
       step_addr
       refine wp_load_a_sq (i := si + 1 + kNat + 1)
-        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 1) (by omega) hm1 ?_
+        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 1) (lt_add4_1 hA4) hm1 ?_
       refine wp_umulw_mk _ _ _ fun l1 h1 hm1' => ?_
       refine wp_addc_mk _ _ _ _ fun t1 ox1 ht1 => ?_
       step_addr
       refine wp_load_o_sq (i := 2 * si + 1 + kNat + 1)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 1)
-        (by simp [hlen'']; omega) hm1 ?_
+        (lt_add4_1_eq hlenS1 hO4) hm1 ?_
       refine wp_addc_mk _ _ _ _ fun o1 cx1 ho1 => ?_
       step_addr
       refine wp_store_o_sq (i := 2 * si + 1 + kNat + 1)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 1)
-        (by simp [hlen'']; omega) hm1 fun m2 hm2 => ?_
+        (lt_add4_1_eq hlenS1 hO4) hm1 fun m2 hm2 => ?_
+      have hlenS2 : ((outXs''.set (2 * si + 1 + kNat) o0).set
+          (2 * si + 1 + kNat + 1) o1).length = outXs.length :=
+        (List.length_set ..).trans hlenS1
       -- Limb 2
       step_addr
       refine wp_load_a_sq (i := si + 1 + kNat + 2)
-        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 2) (by omega) hm2 ?_
+        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 2) (lt_add4_2 hA4) hm2 ?_
       refine wp_umulw_mk _ _ _ fun l2 h2 hm2' => ?_
       refine wp_addc_mk _ _ _ _ fun t2 ox2 ht2 => ?_
       step_addr
       refine wp_load_o_sq (i := 2 * si + 1 + kNat + 2)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 2)
-        (by simp [hlen'']; omega) hm2 ?_
+        (lt_add4_2_eq hlenS2 hO4) hm2 ?_
       refine wp_addc_mk _ _ _ _ fun o2 cx2 ho2 => ?_
       step_addr
       refine wp_store_o_sq (i := 2 * si + 1 + kNat + 2)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 2)
-        (by simp [hlen'']; omega) hm2 fun m3 hm3 => ?_
+        (lt_add4_2_eq hlenS2 hO4) hm2 fun m3 hm3 => ?_
+      have hlenS3 : (((outXs''.set (2 * si + 1 + kNat) o0).set
+          (2 * si + 1 + kNat + 1) o1).set (2 * si + 1 + kNat + 2) o2).length = outXs.length :=
+        (List.length_set ..).trans hlenS2
       -- Limb 3
       step_addr
       refine wp_load_a_sq (i := si + 1 + kNat + 3)
-        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 3) (by omega) hm3 ?_
+        (by dsimp only [Arg.val]; exact bv64_off_si1_d a si kNat 3) (lt_add4_3 hA4) hm3 ?_
       refine wp_umulw_mk _ _ _ fun l3 h3 hm3' => ?_
       refine wp_addc_mk _ _ _ _ fun t3 ox3 ht3 => ?_
       step_addr
       refine wp_load_o_sq (i := 2 * si + 1 + kNat + 3)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 3)
-        (by simp [hlen'']; omega) hm3 ?_
+        (lt_add4_3_eq hlenS3 hO4) hm3 ?_
       refine wp_addc_mk _ _ _ _ fun o3 cx3 ho3 => ?_
       step_addr
       refine wp_store_o_sq (i := 2 * si + 1 + kNat + 3)
         (by dsimp only [Arg.val]; exact bv64_off_2si1_d out si kNat 3)
-        (by simp [hlen'']; omega) hm3 fun m4 hm4 => ?_
+        (lt_add4_3_eq hlenS3 hO4) hm3 fun m4 hm4 => ?_
       -- Carry merge
       refine wp_addc_mk _ _ _ _ fun c1 d1 hc1 => ?_
       refine wp_addc_mk _ _ _ _ fun c2 d2 hc2 => ?_
       have hE1 : (outXs''.set (2 * si + 1 + kNat) o0)[2 * si + 1 + kNat + 1]'(
-          by simp [hlen'']; omega) = outXs''[2 * si + 1 + kNat + 1]'(by omega) := by
-        rw [List.getElem_set_ne (by omega)]
+          lt_add4_1_eq hlenS1 hO4) = outXs''[2 * si + 1 + kNat + 1]'(lt_add4_1 hO4'') := by
+        rw [List.getElem_set_ne (ne_succ0 _)]
       have hE2 : ((outXs''.set (2 * si + 1 + kNat) o0).set (2 * si + 1 + kNat + 1) o1)[
-          2 * si + 1 + kNat + 2]'(by simp [hlen'']; omega) =
-          outXs''[2 * si + 1 + kNat + 2]'(by omega) := by
-        rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega)]
+          2 * si + 1 + kNat + 2]'(lt_add4_2_eq hlenS2 hO4) =
+          outXs''[2 * si + 1 + kNat + 2]'(lt_add4_2 hO4'') := by
+        rw [List.getElem_set_ne (ne_succ2 _), List.getElem_set_ne (ne_succ1 _)]
       have hE3 : (((outXs''.set (2 * si + 1 + kNat) o0).set (2 * si + 1 + kNat + 1) o1).set
-          (2 * si + 1 + kNat + 2) o2)[2 * si + 1 + kNat + 3]'(by simp [hlen'']; omega) =
-          outXs''[2 * si + 1 + kNat + 3]'(by omega) := by
-        rw [List.getElem_set_ne (by omega), List.getElem_set_ne (by omega),
-          List.getElem_set_ne (by omega)]
+          (2 * si + 1 + kNat + 2) o2)[2 * si + 1 + kNat + 3]'(lt_add4_3_eq hlenS3 hO4) =
+          outXs''[2 * si + 1 + kNat + 3]'(lt_add4_3 hO4'') := by
+        rw [List.getElem_set_ne (ne_succ32 _), List.getElem_set_ne (ne_succ31 _),
+          List.getElem_set_ne (ne_succ30 _)]
       simp only [Arg.val] at ho1 ho2 ho3
       rw [hE1] at ho1; rw [hE2] at ho2; rw [hE3] at ho3
       have hStep4 := addmul1_step4_nat hm0' hm1' hm2' hm3'
@@ -610,16 +717,19 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         (by simpa [Arg.val, show (0#64 : BitVec 64).toNat = 0 from rfl] using hc1)
         (by simpa [Arg.val, show (0#64 : BitVec 64).toNat = 0 from rfl] using hc2)
       step_addr
-      rw [wp_jump]; dsimp only [Arg.val, vals]; rw [hadd4]
+      rw [wp_jump]; dsimp only [Arg.val, vals]; rw [bv64_4, hadd4]
       refine hRecK4 (c2, BitVec.ofNat 64 (kNat + 4), ()) m4 ?_
-        ⟨kNat + 4, _, hk4Le4, by omega, rfl, by simp [hlen''], ?_, hm4⟩
+        ⟨kNat + 4, _, hk4Le4, add4_dvd4 hkDvd4,
+          rfl, by rw [List.length_set]; exact hlenS3, ?_, hm4⟩
       · show rLen4 - (BitVec.ofNat 64 (kNat + 4)).toNat < rLen4 - (BitVec.ofNat 64 kNat).toNat
-        rw [hkToNat4, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+        rw [hkToNat4, ArrayCursorInv.toNat_ofNat_lt (add4_lt64_of_le hk4Le4 hrLen4Le hsum64)]
+        exact sub_add4_lt_sub hk4Le4
       · rw [limbsVal_drop_take_add4 (xs := aXs) (n := na.toNat) (off := si + 1) (k := kNat)
-          (by omega) hna]
+          (add4_drop_lt hrLen4Le hk4Le4) hna]
         exact sqr_addmul_step4
           (limbsVal_set4_window outXs'' o0 o1 o2 o3 (i := 2 * si + 1 + kNat)
-            (M := si + na.toNat) (by omega) (by omega))
+            (M := si + na.toNat) (add4_o_le_m hrLen4Le hk4Le4)
+            (si_na_le_out hlen'' hltSi hnout))
           hStep4 hInInv
     · have hkEqR4 : kNat = rLen4 := by omega
       subst hkEqR4
@@ -647,16 +757,19 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         refine wp_jnz_true hultKtT ?_
         step_addr
         refine wp_load_a_sq (i := si + 1 + k)
-          (by dsimp only [Arg.val]; exact bv64_off_si1 a si k) (by omega) hmT' ?_
+          (by dsimp only [Arg.val]; exact bv64_off_si1 a si k)
+          (tail_add1_a hna hltKt) hmT' ?_
         refine wp_umulw_mk _ _ _ fun lo hi hmul => ?_
         refine wp_addc_mk _ _ _ _ fun t0 ox ht0 => ?_
         step_addr
         refine wp_load_o_sq (i := 2 * si + 1 + k)
-          (by dsimp only [Arg.val]; exact bv64_off_2si1 out si k) (by omega) hmT' ?_
+          (by dsimp only [Arg.val]; exact bv64_off_2si1 out si k)
+          (nat_lt_eq hlenT' (tail_add1_o hnout hltKt)) hmT' ?_
         refine wp_addc_mk _ _ _ _ fun o0 cx ho0 => ?_
         step_addr
         refine wp_store_o_sq (i := 2 * si + 1 + k)
-          (by dsimp only [Arg.val]; exact bv64_off_2si1 out si k) (by omega) hmT'
+          (by dsimp only [Arg.val]; exact bv64_off_2si1 out si k)
+          (nat_lt_eq hlenT' (tail_add1_o hnout hltKt)) hmT'
           fun m1 hm1 => ?_
         refine wp_addc_mk _ _ _ _ fun c1 d1 hc1 => ?_
         refine wp_addc_mk _ _ _ _ fun c2 d2 hc2 => ?_
@@ -665,10 +778,10 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         refine hRecKt c2 (outXsT.set (2 * si + 1 + k) o0) m1 hltKt
           ⟨by simp [hlenT'], ?_, hm1⟩
         rw [limbsVal_drop_take_succ (xs := aXs) (n := na.toNat) (off := si + 1) (k := k)
-          (by omega) hna]
+          (tail_drop_lt hltKt) hna]
         exact sqr_addmul_step1
           (limbsVal_take_set_of_lt outXsT o0 (p := 2 * si + 1 + k) (M := si + na.toNat)
-            (by omega) (by omega))
+            (tail_o_le_m rfl hltKt) (si_na_le_out hlenT' hltSi hnout))
           (addmul1_step1_nat hmul (by simpa [Arg.val] using ht0)
             (by simpa [Arg.val] using ho0)
             (by simpa [Arg.val, show (0#64 : BitVec 64).toNat = 0 from rfl] using hc1)
@@ -683,7 +796,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         have hsinaEq : BitVec.ofNat 64 si + na = BitVec.ofNat 64 (si + na.toNat) := by
           apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
         refine wp_store_o_sq (i := si + na.toNat)
-          (by dsimp only [Arg.val]; rw [hsinaEq, bv64_mul8_ofNat_eq]) (by omega) hmT'
+          (by dsimp only [Arg.val]; rw [hsinaEq, bv64_8, bv64_mul8_ofNat_eq]) (by omega) hmT'
           fun mRow hmRow => ?_
         step_addr
         rw [wp_jump]
@@ -795,63 +908,74 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     · have hult0T : (BitVec.ofNat 64 kNat).ult len0_4Bv = true := by
         rw [BitVec.ult, decide_eq_true_eq, hkToNat]; exact hlt0
       refine wp_jnz_true hult0T ?_
-      have hk4Le : kNat + 4 ≤ len0_4 := by omega
+      have hk4Le : kNat + 4 ≤ len0_4 := add4_le_of_dvd4 hlt0 hkDvd hlen0_4Dvd
+      have hA0_4 : kNat + 1 + 4 ≤ aXs.length := row0_add4_le hna hlen0_4Le hk4Le
+      have hO0_4 : kNat + 1 + 4 ≤ outXs.length :=
+        row0_add4_le (Nat.le_trans (Nat.le_add_right _ _) hnout) hlen0_4Le hk4Le
+      have hO0_4' : kNat + 1 + 4 ≤ outXs0.length := hlen0' ▸ hO0_4
       have hadd4 : BitVec.ofNat 64 kNat + 4#64 = BitVec.ofNat 64 (kNat + 4) :=
         bv64_ofNat_add_eq kNat 4
       -- Limb 0
       step_addr
       refine wp_load_a_sq (i := kNat + 1)
-        (by dsimp only [Arg.val]; rw [bv64_plus8_add]) (by omega) hmL ?_
+        (by dsimp only [Arg.val]; rw [bv64_8, bv64_plus8_add]) (lt_add4_0 hA0_4) hmL ?_
       refine wp_umulw_mk _ _ _ fun l0 h0 hm0' => ?_
       refine wp_addc_mk _ _ _ _ fun s0 c0 ha0 => ?_
       step_addr
       refine wp_store_o_sq (i := kNat + 1)
-        (by dsimp only [Arg.val]; rw [bv64_plus8_add]) (by omega) hmL fun m1 hm1 => ?_
+        (by dsimp only [Arg.val]; rw [bv64_8, bv64_plus8_add]) (lt_add4_0 hO0_4') hmL
+        fun m1 hm1 => ?_
+      have hlenR1 : (outXs0.set (kNat + 1) s0).length = outXs.length :=
+        (List.length_set ..).trans hlen0'
       -- Limb 1
       step_addr
       refine wp_load_a_sq (i := kNat + 2)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 1) (by omega) hm1 ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 1) (lt_add4_1 hA0_4) hm1 ?_
       refine wp_umulw_mk _ _ _ fun l1 h1 hm1' => ?_
       refine wp_addc_mk _ _ _ _ fun s1 c1 ha1 => ?_
       step_addr
       refine wp_store_o_sq (i := kNat + 2)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 1) (by simp [hlen0']; omega) hm1
-        fun m2 hm2 => ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 1)
+        (lt_add4_1_eq hlenR1 hO0_4) hm1 fun m2 hm2 => ?_
+      have hlenR2 : ((outXs0.set (kNat + 1) s0).set (kNat + 2) s1).length = outXs.length :=
+        (List.length_set ..).trans hlenR1
       -- Limb 2
       step_addr
       refine wp_load_a_sq (i := kNat + 3)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 2) (by omega) hm2 ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 2) (lt_add4_2 hA0_4) hm2 ?_
       refine wp_umulw_mk _ _ _ fun l2 h2 hm2' => ?_
       refine wp_addc_mk _ _ _ _ fun s2 c2 ha2 => ?_
       step_addr
       refine wp_store_o_sq (i := kNat + 3)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 2) (by simp [hlen0']; omega) hm2
-        fun m3 hm3 => ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 2)
+        (lt_add4_2_eq hlenR2 hO0_4) hm2 fun m3 hm3 => ?_
+      have hlenR3 : (((outXs0.set (kNat + 1) s0).set (kNat + 2) s1).set
+          (kNat + 3) s2).length = outXs.length := (List.length_set ..).trans hlenR2
       -- Limb 3
       step_addr
       refine wp_load_a_sq (i := kNat + 4)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 3) (by omega) hm3 ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d a kNat 3) (lt_add4_3 hA0_4) hm3 ?_
       refine wp_umulw_mk _ _ _ fun l3 h3 hm3' => ?_
       refine wp_addc_mk _ _ _ _ fun s3 c3 ha3 => ?_
       step_addr
       refine wp_store_o_sq (i := kNat + 4)
-        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 3) (by simp [hlen0']; omega) hm3
-        fun m4 hm4 => ?_
+        (by dsimp only [Arg.val]; exact bv64_plus8_add_d out kNat 3)
+        (lt_add4_3_eq hlenR3 hO0_4) hm3 fun m4 hm4 => ?_
       refine wp_addc_mk _ _ _ _ fun cy d hcy => ?_
       step_addr
-      rw [wp_jump]; dsimp only [Arg.val, vals]; rw [hadd4]
+      rw [wp_jump]; dsimp only [Arg.val, vals]; rw [bv64_4, hadd4]
       refine hRec0 (cy, BitVec.ofNat 64 (kNat + 4), ()) m4 ?_
-        ⟨kNat + 4, _, hk4Le, by omega, rfl, by simp [hlen0'], ?_, hm4⟩
+        ⟨kNat + 4, _, hk4Le, add4_dvd4 hkDvd,
+          rfl, by rw [List.length_set]; exact hlenR3, ?_, hm4⟩
       · show len0_4 - (BitVec.ofNat 64 (kNat + 4)).toNat < len0_4 - (BitVec.ofNat 64 kNat).toNat
-        rw [hkToNat, ArrayCursorInv.toNat_ofNat_lt (by omega)]; omega
+        rw [hkToNat, ArrayCursorInv.toNat_ofNat_lt (row0_add4_lt64 hk4Le hlen0_4Le hsum64)]
+        exact sub_add4_lt_sub hk4Le
       · dsimp only [Arg.val]
-        have hset4 := limbsVal_set4_take outXs0 s0 s1 s2 s3 (i := kNat + 1) (by omega)
+        have hset4 := limbsVal_set4_take outXs0 s0 s1 s2 s3 (i := kNat + 1) hO0_4'
         have ha4 := limbsVal_drop_take_add4 (xs := aXs) (n := na.toNat) (off := 1) (k := kNat)
-          (by omega) hna
-        rw [show kNat + 4 + 1 = kNat + 1 + 4 by omega,
-          show (kNat + 1) + 1 = kNat + 2 by omega,
-          show (kNat + 1) + 2 = kNat + 3 by omega,
-          show (kNat + 1) + 3 = kNat + 4 by omega] at hset4 ⊢
+          (row0_add4_drop hlen0_4Le hk4Le) hna
+        rw [Nat.add_right_comm kNat 4 1, Nat.add_assoc kNat 1 1,
+          Nat.add_assoc kNat 1 2, Nat.add_assoc kNat 1 3] at hset4 ⊢
         rw [hset4, ha4]
         have hstep := mul1_step4_nat hm0' hm1' hm2' hm3'
           (by simpa [Arg.val] using ha0) (by simpa [Arg.val] using ha1)
@@ -882,20 +1006,25 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
         refine wp_jnz_true hultTT ?_
         step_addr
         refine wp_load_a_sq (i := k + 1)
-          (by dsimp only [Arg.val]; rw [bv64_plus8_add]) (by omega) hmT ?_
+          (by dsimp only [Arg.val]; rw [bv64_8, bv64_plus8_add])
+          (row0_tail_lt hna hltT) hmT ?_
         refine wp_umulw_mk _ _ _ fun lo hi hmul => ?_
         refine wp_addc_mk _ _ _ _ fun s c hadd => ?_
         step_addr
         refine wp_store_o_sq (i := k + 1)
-          (by dsimp only [Arg.val]; rw [bv64_plus8_add]) (by omega) hmT fun m1 hm1 => ?_
+          (by dsimp only [Arg.val]; rw [bv64_8, bv64_plus8_add])
+          (nat_lt_eq hlenT (row0_tail_lt (Nat.le_trans (Nat.le_add_right _ _) hnout) hltT))
+          hmT fun m1 hm1 => ?_
         refine wp_addc_mk _ _ _ _ fun cy d hcy => ?_
         step_addr
         rw [wp_jump]
-        refine hRec0t cy (outXsT.set (k + 1) s) m1 hltT ⟨by simp [hlenT], ?_, hm1⟩
-        have hset1 := limbsVal_take_set_succ outXsT s (i := k + 1) (by omega)
+        refine hRec0t cy (outXsT.set (k + 1) s) m1 hltT
+          ⟨by rw [List.length_set]; exact hlenT, ?_, hm1⟩
+        have hset1 := limbsVal_take_set_succ outXsT s (i := k + 1)
+          (nat_lt_eq hlenT (row0_tail_lt (Nat.le_trans (Nat.le_add_right _ _) hnout) hltT))
         have ha1 := limbsVal_drop_take_succ (xs := aXs) (n := na.toNat) (off := 1) (k := k)
-          (by omega) hna
-        rw [show k + 1 + 1 = k + 2 by omega] at hset1 ⊢
+          (row0_tail_drop hltT) hna
+        rw [Nat.add_assoc k 1 1] at hset1 ⊢
         rw [hset1, ha1]
         simp only [show 1 + k = k + 1 by omega]
         exact sqr_row0_step1 hInvT (mul1_step1_nat hmul (by simpa [Arg.val] using hadd)
@@ -907,7 +1036,7 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
         refine wp_jnz_false hultTF ?_
         step_addr
         refine wp_store_o_sq (i := na.toNat)
-          (by dsimp only [Arg.val]; rw [bv64_mul8_eq_r]) (by omega) hmT fun mR0 hmR0 => ?_
+          (by dsimp only [Arg.val]; rw [bv64_8, bv64_mul8_eq_r]) (by omega) hmT fun mR0 hmR0 => ?_
         have hRow0 : limbsVal ((outXsT.set na.toNat carryT).take (1 + na.toNat)) =
             sqrOffDiagSum aXs na.toNat 1 := by
           have htkAll : ((aXs.take na.toNat).drop 1).take len0 = (aXs.take na.toNat).drop 1 := by
