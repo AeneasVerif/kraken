@@ -348,8 +348,9 @@ private def checkIRRoots (cfg : Std3Config) (pe : Environment) (inits : HashSet 
       | none => pure ()
   return cs
 
-private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
-    (visitedInit : VisSet := {}) : CoreM (Std3Report × Array (Nat × Name)) := withoutExporting do
+private def scanConstantClosure (roots : Array Name) (cfg : Std3Config) (visitedInit : VisSet := {})
+    : CoreM (Std3Report × Array (Nat × Name)) := withoutExporting <| Core.withCurrHeartbeats <|
+  withTheReader Core.Context (fun c => {c with maxHeartbeats := max c.maxHeartbeats 2000000000}) do
   let pe := (← getEnv).setExporting false; let (sp, g0, p0?) ← getPriv
   let mut ps := p0?.map (g0, ·); let (inits, modCSimp) ← getBaseData pe sp
   let (csExt, csMap) := (Compiler.CSimp.ext.ext.getState pe, (Compiler.CSimp.ext.getState pe).map)
