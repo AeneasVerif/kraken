@@ -11,12 +11,16 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Core.Name
 public import LeanQbe.T.Examples.LeanKernel.Core.Level
 public import LeanQbe.T.Examples.LeanKernel.Core.Expr
+public import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevel
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -27,23 +31,28 @@ import Kraken.Separation
 /-!
 # Closed Whole-Module Certificate for `LK-2b` Core Kernel (`Core/Cert.lean`)
 
-Assembles the closed whole-module soundness certificate for `lkCoreCertMod` (`90` acyclic C0
+Assembles the closed whole-module soundness certificate for `lkCoreCertMod` (`128` acyclic C0
 functions, `0` externs, `0` exits, `XPost := False`, `<= std3`):
 - `35` `C0MultiHeap` growable slab+buddy allocator functions (`c0MultiHeapCert`),
-- `20` `LeanObj` core runtime, RC, and ctor layout/accessor functions (`lkCoreLeanObjSegCert`),
-- `16` `Name`, `List`, and `Level` hashing / `Level.Data` functions (`lkCoreNameLevelSegCert`),
-- `19` `Expr.Data`, `BinderInfo`/`nondep`, `bvar`/`app` constructors, and 16-slot
-  `LkReplaceCache` functions (`lkCoreExprReplaceSegCert`).
+- `22` `LeanObj` core runtime, RC, ctor, and string accessor functions (`lkCoreLeanObjSegCert`),
+- `28` `Name`, `List`, `Level` (`6/6` ctors), `lk_string_eq`, `lk_int_eq`, and `Substring.Raw`
+  primitives (`lkCoreNameLevelSegCert`),
+- `32` `Expr.Data`, `Literal` (`2/2` ctors), `List Level` folds, `Expr` constructors (`11/12`
+  here, with shared-child & OOM rollback), and `LkReplaceCache` functions
+  (`lkCoreExprReplaceSegCert`),
+- `11` string/literal hashing, `Name.str` (`3/3` `Name` ctors), `Expr.lit` (`12/12` `Expr` ctors),
+  and all `6/6` `Replace` pointer-sharing updaters (`lkCoreStrUpdatersSegCert`).
 
 Exports:
 - `lkCoreCert : SegCert [] lkCoreCertMod.fns lkCoreCertSpecs`
 - `lkCoreCertEnv`, `lkCoreCertEnv_sat`, `lkCoreCertMod_moduleOk`, `lkCoreCertMod_fn_sound`
-- Closed `<fn>_sound` theorems for every verified `LK-2b` function + `lk_rep_cache_lookup_twoZone`
+- Closed `<fn>_sound` theorems for key `LK-2b` functions + `lk_rep_cache_lookup_twoZone_cert`
 - Concrete `Mem 64` non-vacuity witnesses (`nv_lk_expr_and_level_data`,
   `nv_lk_expr_accessors_and_rep_cache`)
-- `#assert_std3` axiom hygiene guards on all exported `LK-2b` theorems (including the cached
-  `Level.Data` / `Expr.Data` invariants, all 6 short-circuit soundness theorems, two-zone
-  determinism/monotonicity, `replace_cache` soundness, and `expr_eq_fn` DAG memoization soundness).
+- `#assert_std3` axiom hygiene guards on all exported `LK-2b` theorems (including the clamped
+  `Level.Data` / `Expr.Data` invariants, all 6 short-circuit soundness theorems, unconditional
+  two-zone determinism/monotonicity across full `Int` and `LkSyntax`, `replace_cache` soundness,
+  and `expr_eq_fn` DAG memoization soundness).
 -/
 
 set_option autoImplicit false
@@ -61,12 +70,16 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Core.Name
 open LeanQbe.T.Examples.LeanKernel.Core.Level
 open LeanQbe.T.Examples.LeanKernel.Core.Expr
+open LeanQbe.T.Examples.LeanKernel.Core.ExprEq
 open LeanQbe.T.Examples.LeanKernel.Core.Replace
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevel
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsNameLevelCtors
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
+open LeanQbe.T.Examples.LeanKernel.Core.ProofsReplaceUpdaters
 
 /-! ## 1. Certified Function Lists, Specification Tables, & Closed `ModuleOk` -/
 
@@ -79,14 +92,18 @@ public section
   , lk_alloc_ctor, lk_ctor_get, lk_ctor_set
   , lk_ctor_get_uint8, lk_ctor_set_uint8
   , lk_ctor_get_uint64, lk_ctor_set_uint64
-  , lk_expr_data ]
+  , lk_expr_data, lk_string_size, lk_string_byte_at ]
 
 @[expose] def lkCoreNameLevel_fns : List Fn :=
   [ lk_mix_hash, lk_mix_hash32, lk_nat_hash, lk_name_num_hash_part
   , lk_name_anon, lk_name_hash
   , lk_list_nil, lk_list_head, lk_list_tail
   , lk_level_mk_data, lk_level_zero, lk_level_data
-  , lk_level_hash, lk_level_depth, lk_level_has_mvar, lk_level_has_param ]
+  , lk_level_hash, lk_level_depth, lk_level_has_mvar, lk_level_has_param
+  , lk_list_cons, lk_name_mk_num, lk_string_eq
+  , lk_level_mk_succ, lk_level_mk_max_raw, lk_level_mk_imax_raw
+  , lk_level_mk_param, lk_level_mk_mvar, lk_level_ctor_rank
+  , lk_int_eq, lk_substring_repair_pos, lk_substring_raw_eq ]
 
 @[expose] def lkCoreExprReplace_fns : List Fn :=
   [ lk_expr_mk_data, lk_expr_mk_app_data
@@ -95,7 +112,16 @@ public section
   , lk_expr_has_mvar, lk_expr_loose_bvar_range, lk_expr_has_loose_bvars
   , lk_expr_binder_info, lk_expr_let_nondep
   , lk_expr_mk_bvar, lk_expr_mk_app
-  , lk_is_likely_unshared, lk_rep_hash, lk_rep_cache_init, lk_rep_cache_lookup ]
+  , lk_is_likely_unshared, lk_rep_hash, lk_rep_cache_init, lk_rep_cache_lookup
+  , lk_lit_mk_nat, lk_lit_mk_str
+  , lk_list_level_hash, lk_list_level_flags
+  , lk_expr_mk_fvar, lk_expr_mk_mvar, lk_expr_mk_sort, lk_expr_mk_const
+  , lk_expr_mk_mdata, lk_expr_mk_proj, lk_expr_mk_lam, lk_expr_mk_forall, lk_expr_mk_let ]
+
+@[expose] def lkCoreStrUpdaters_fns : List Fn :=
+  [ lk_hash_str_bytes, lk_string_hash, lk_name_mk_str, lk_lit_hash, lk_expr_mk_lit
+  , lk_expr_update_app, lk_expr_update_lam, lk_expr_update_forall
+  , lk_expr_update_let, lk_expr_update_mdata, lk_expr_update_proj ]
 
 @[expose] def lkCoreLeanObjSpecs : List SpecEntry :=
   [ ⟨"lk_rt_init", [i64], [], lkRtInitSpec, false⟩
@@ -117,7 +143,9 @@ public section
   , ⟨"lk_ctor_set_uint8", [i64, i32, i32], [], lkCtorSetU8Spec, false⟩
   , ⟨"lk_ctor_get_uint64", [i64, i32], [i64], lkCtorGetU64Spec, false⟩
   , ⟨"lk_ctor_set_uint64", [i64, i32, i64], [], lkCtorSetU64Spec, false⟩
-  , ⟨"lk_expr_data", [i64], [i64], lkExprDataSpec, false⟩ ]
+  , ⟨"lk_expr_data", [i64], [i64], lkExprDataSpec, false⟩
+  , ⟨"lk_string_size", [i64], [i64], lkStringSizeSpec, false⟩
+  , ⟨"lk_string_byte_at", [i64, i64], [i32], lkStringByteAtSpec, false⟩ ]
 
 @[expose] def lkCoreNameLevelSpecs : List SpecEntry :=
   [ ⟨"lk_mix_hash", [i64, i64], [i64], lkMixHashSpec, false⟩
@@ -135,7 +163,19 @@ public section
   , ⟨"lk_level_hash", [i64], [i64], lkLevelHashSpec, false⟩
   , ⟨"lk_level_depth", [i64], [i64], lkLevelDepthSpec, false⟩
   , ⟨"lk_level_has_mvar", [i64], [i32], lkLevelHasMVarSpec, false⟩
-  , ⟨"lk_level_has_param", [i64], [i32], lkLevelHasParamSpec, false⟩ ]
+  , ⟨"lk_level_has_param", [i64], [i32], lkLevelHasParamSpec, false⟩
+  , ⟨"lk_list_cons", [i64, i64, i64], [i64], lkListConsSpec, false⟩
+  , ⟨"lk_name_mk_num", [i64, i64, i64], [i64], lkNameMkNumSpec, false⟩
+  , ⟨"lk_string_eq", [i64, i64], [i32], lkStringEqSpec, false⟩
+  , ⟨"lk_level_mk_succ", [i64, i64], [i64], lkLevelMkSuccSpec, false⟩
+  , ⟨"lk_level_mk_max_raw", [i64, i64, i64], [i64], lkLevelMkMaxRawSpec, false⟩
+  , ⟨"lk_level_mk_imax_raw", [i64, i64, i64], [i64], lkLevelMkIMaxRawSpec, false⟩
+  , ⟨"lk_level_mk_param", [i64, i64], [i64], lkLevelMkParamSpec, false⟩
+  , ⟨"lk_level_mk_mvar", [i64, i64], [i64], lkLevelMkMVarSpec, false⟩
+  , ⟨"lk_level_ctor_rank", [i64], [i32], lkLevelCtorRankSpec, false⟩
+  , ⟨"lk_int_eq", [i64, i64], [i32], lkIntEqSpec, false⟩
+  , ⟨"lk_substring_repair_pos", [i64, i64], [i64], lkSubstringRepairPosSpec, false⟩
+  , ⟨"lk_substring_raw_eq", [i64, i64], [i32], lkSubstringRawEqSpec, false⟩ ]
 
 @[expose] def lkCoreExprReplaceSpecs : List SpecEntry :=
   [ ⟨"lk_expr_mk_data", [i32, i64, i32, i32], [i64], lkExprMkDataSpec, false⟩
@@ -156,13 +196,41 @@ public section
   , ⟨"lk_is_likely_unshared", [i64], [i32], lkIsLikelyUnsharedSpec, false⟩
   , ⟨"lk_rep_hash", [i64, i32], [i64], lkRepHashSpec, false⟩
   , ⟨"lk_rep_cache_init", [i64], [], lkRepCacheInitSpec, false⟩
-  , ⟨"lk_rep_cache_lookup", [i64, i64, i32], [i64], lkRepCacheLookupSpec, false⟩ ]
+  , ⟨"lk_rep_cache_lookup", [i64, i64, i32], [i64], lkRepCacheLookupSpec, false⟩
+  , ⟨"lk_lit_mk_nat", [i64, i64], [i64], lkLitMkSpec 0, false⟩
+  , ⟨"lk_lit_mk_str", [i64, i64], [i64], lkLitMkSpec 1, false⟩
+  , ⟨"lk_list_level_hash", [i64], [i64], lkListLevelHashSpec, false⟩
+  , ⟨"lk_list_level_flags", [i64], [i32], lkListLevelFlagsSpec, false⟩
+  , ⟨"lk_expr_mk_fvar", [i64, i64], [i64], lkExprMkFVarSpec, false⟩
+  , ⟨"lk_expr_mk_mvar", [i64, i64], [i64], lkExprMkMVarSpec, false⟩
+  , ⟨"lk_expr_mk_sort", [i64, i64], [i64], lkExprMkSortSpec, false⟩
+  , ⟨"lk_expr_mk_const", [i64, i64, i64], [i64], lkExprMkConstSpec, false⟩
+  , ⟨"lk_expr_mk_mdata", [i64, i64, i64], [i64], lkExprMkMDataSpec, false⟩
+  , ⟨"lk_expr_mk_proj", [i64, i64, i64, i64], [i64], lkExprMkProjSpec, false⟩
+  , ⟨"lk_expr_mk_lam", [i64, i64, i64, i64, i32], [i64], lkExprMkBinderSpec 6 29#32, false⟩
+  , ⟨"lk_expr_mk_forall", [i64, i64, i64, i64, i32], [i64], lkExprMkBinderSpec 7 31#32, false⟩
+  , ⟨"lk_expr_mk_let", [i64, i64, i64, i64, i64, i32], [i64], lkExprMkLetSpec, false⟩ ]
+
+@[expose] def lkCoreStrUpdatersSpecs : List SpecEntry :=
+  [ ⟨"lk_hash_str_bytes", [i64, i64, i64], [i64], lkHashStrBytesSpec, false⟩
+  , ⟨"lk_string_hash", [i64], [i64], lkStringHashSpec, false⟩
+  , ⟨"lk_name_mk_str", [i64, i64, i64], [i64], lkNameMkStrSpec, false⟩
+  , ⟨"lk_lit_hash", [i64], [i64], lkLitHashSpec, false⟩
+  , ⟨"lk_expr_mk_lit", [i64, i64], [i64], lkExprMkLitSpec, false⟩
+  , ⟨"lk_expr_update_app", [i64, i64, i64, i64], [i64], lkExprUpdateAppSpec, false⟩
+  , ⟨"lk_expr_update_lam", [i64, i64, i64, i64], [i64], lkExprUpdateBinderSpec 6 29#32, false⟩
+  , ⟨"lk_expr_update_forall", [i64, i64, i64, i64], [i64], lkExprUpdateBinderSpec 7 31#32, false⟩
+  , ⟨"lk_expr_update_let", [i64, i64, i64, i64, i64], [i64], lkExprUpdateLetSpec, false⟩
+  , ⟨"lk_expr_update_mdata", [i64, i64, i64], [i64], lkExprUpdateMDataSpec, false⟩
+  , ⟨"lk_expr_update_proj", [i64, i64, i64], [i64], lkExprUpdateProjSpec, false⟩ ]
 
 @[expose] def lkCoreCertSpecs : List SpecEntry :=
-  multiHeapSpecs ++ lkCoreLeanObjSpecs ++ lkCoreNameLevelSpecs ++ lkCoreExprReplaceSpecs
+  multiHeapSpecs ++ lkCoreLeanObjSpecs ++ lkCoreNameLevelSpecs ++
+    lkCoreExprReplaceSpecs ++ lkCoreStrUpdatersSpecs
 
 @[expose] def lkCoreCertMod : LeanQbe.T.Module :=
-  { fns := c0MultiHeapMod.fns ++ lkCoreLeanObj_fns ++ lkCoreNameLevel_fns ++ lkCoreExprReplace_fns
+  { fns := c0MultiHeapMod.fns ++ lkCoreLeanObj_fns ++ lkCoreNameLevel_fns ++
+      lkCoreExprReplace_fns ++ lkCoreStrUpdaters_fns
     externs := []
     exits := [] }
 
@@ -248,12 +316,30 @@ theorem lkCoreLeanObjSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_data_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_size_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_byte_at_wp Γ⟩,
     trivial⟩
 
 theorem lkCoreNameLevelSegCert :
     SegCert lkCoreLeanObjSpecs lkCoreNameLevel_fns lkCoreNameLevelSpecs := by
   intro Γ hObj hOwn
+  have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -261,11 +347,43 @@ theorem lkCoreNameLevelSegCert :
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hED : Γ.Has "lk_expr_data" lkExprDataSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hStrSz : Γ.Has "lk_string_size" lkStringSizeSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hStrAt : Γ.Has "lk_string_byte_at" lkStringByteAtSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMix : Γ.Has "lk_mix_hash" lkMixHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNumH : Γ.Has "lk_name_num_hash_part" lkNameNumHashPartSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNH : Γ.Has "lk_name_hash" lkNameHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hLMkData : Γ.Has "lk_level_mk_data" lkLevelMkDataSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hLD : Γ.Has "lk_level_data" lkLevelDataSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hRepPos : Γ.Has "lk_substring_repair_pos" lkSubstringRepairPosSpec :=
     has_of_sat_mem hOwn (by
       dsimp only [lkCoreNameLevelSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -286,6 +404,18 @@ theorem lkCoreNameLevelSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_level_depth_wp Γ hLD⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_has_mvar_wp Γ hLD⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_level_has_param_wp Γ hLD⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_list_cons_wp Γ hAlloc hDec hSet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_mk_num_wp Γ hNH hNumH hMix hAlloc hDec hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_eq_wp Γ hStrSz hStrAt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_succ_wp Γ hLD hDec hMix hLMkData hAlloc hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_max_raw_wp Γ hLD hDec hMix hLMkData hAlloc hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_imax_raw_wp Γ hLD hDec hMix hLMkData hAlloc hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_param_wp Γ hNH hMix hLMkData hAlloc hDec hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_mk_mvar_wp Γ hNH hMix hLMkData hAlloc hDec hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_level_ctor_rank_wp Γ hTag⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_int_eq_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_substring_repair_pos_wp Γ hStrSz hStrAt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_substring_raw_eq_wp Γ hGet hRepPos hStrAt⟩,
     trivial⟩
 
 theorem lkCoreExprReplaceSegCert :
@@ -301,7 +431,15 @@ theorem lkCoreExprReplaceSegCert :
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -310,6 +448,10 @@ theorem lkCoreExprReplaceSegCert :
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hGetU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSetU8 : Γ.Has "lk_ctor_set_uint8" lkCtorSetU8Spec :=
     has_of_sat_mem hObj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -329,6 +471,26 @@ theorem lkCoreExprReplaceSegCert :
     has_of_sat_mem hNl (by
       dsimp only [lkCoreNameLevelSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNatH : Γ.Has "lk_nat_hash" lkNatHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNH : Γ.Has "lk_name_hash" lkNameHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hLH : Γ.Has "lk_level_hash" lkLevelHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHM : Γ.Has "lk_level_has_mvar" lkLevelHasMVarSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHP : Γ.Has "lk_level_has_param" lkLevelHasParamSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec :=
     has_of_sat_mem hOwn (by
       dsimp only [lkCoreExprReplaceSpecs]
@@ -338,6 +500,14 @@ theorem lkCoreExprReplaceSegCert :
       dsimp only [lkCoreExprReplaceSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hRepHash : Γ.Has "lk_rep_hash" lkRepHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hLLH : Γ.Has "lk_list_level_hash" lkListLevelHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hLLF : Γ.Has "lk_list_level_flags" lkListLevelFlagsSpec :=
     has_of_sat_mem hOwn (by
       dsimp only [lkCoreExprReplaceSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
@@ -355,18 +525,145 @@ theorem lkCoreExprReplaceSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_has_loose_bvars_wp Γ hED⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_binder_info_wp Γ hTag hGetU8⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_let_nondep_wp Γ hTag hGetU8⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_bvar_wp Γ hMix hMkData hAlloc hSet hSetU64⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_app_wp Γ hED hAppData hAlloc hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_bvar_wp Γ hDec hMix hMkData hAlloc hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_app_wp Γ hDec hED hAppData hAlloc hSet hSetU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_is_likely_unshared_wp Γ hExcl⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_hash_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_cache_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_cache_lookup_wp Γ hRepHash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_lit_mk_nat_wp Γ hDec hAlloc hSet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_lit_mk_str_wp Γ hDec hAlloc hSet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_list_level_hash_wp Γ hGet hMix hLH⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_list_level_flags_wp Γ hGet hHM hHP⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_fvar_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_mvar_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_sort_wp Γ hDec hAlloc hSet hSetU64 hMix hLH hHM hHP hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_const_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hLLH hLLF hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_mdata_wp Γ hDec hAlloc hSet hSetU64 hED hMix32 hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_proj_wp Γ hDec hAlloc hSet hSetU64 hED hMix hMix32 hNH hNatH
+      hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_lam_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_forall_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_let_wp Γ hDec hAlloc hSet hSetU8 hSetU64 hED hMix32 hMkData⟩,
     trivial⟩
 
-/-- Closed whole-module segment certificate for all `90` verified `LK-2b` kernel functions. -/
+theorem lkCoreStrUpdatersSegCert :
+    SegCert (lkCoreLeanObjSpecs ++ lkCoreNameLevelSpecs ++ lkCoreExprReplaceSpecs)
+      lkCoreStrUpdaters_fns lkCoreStrUpdatersSpecs := by
+  intro Γ hDeps hOwn
+  obtain ⟨hObjNl, hEr⟩ := sat_append_split hDeps
+  obtain ⟨hObj, hNl⟩ := sat_append_split hObjNl
+  have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hInc : Γ.Has "lk_inc" lkIncSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hDec : Γ.Has "lk_dec" lkDecNonFreeSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hStrSz : Γ.Has "lk_string_size" lkStringSizeSpec :=
+    has_of_sat_mem hObj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMix : Γ.Has "lk_mix_hash" lkMixHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNatH : Γ.Has "lk_nat_hash" lkNatHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hNH : Γ.Has "lk_name_hash" lkNameHashSpec :=
+    has_of_sat_mem hNl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkData : Γ.Has "lk_expr_mk_data" lkExprMkDataSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hBI : Γ.Has "lk_expr_binder_info" lkExprBinderInfoSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hND : Γ.Has "lk_expr_let_nondep" lkExprLetNondepSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkApp : Γ.Has "lk_expr_mk_app" lkExprMkAppSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkMData : Γ.Has "lk_expr_mk_mdata" lkExprMkMDataSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkProj : Γ.Has "lk_expr_mk_proj" lkExprMkProjSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkLam : Γ.Has "lk_expr_mk_lam" (lkExprMkBinderSpec 6 29#32) :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkForall : Γ.Has "lk_expr_mk_forall" (lkExprMkBinderSpec 7 31#32) :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hMkLet : Γ.Has "lk_expr_mk_let" lkExprMkLetSpec :=
+    has_of_sat_mem hEr (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHsb : Γ.Has "lk_hash_str_bytes" lkHashStrBytesSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreStrUpdatersSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hSH : Γ.Has "lk_string_hash" lkStringHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreStrUpdatersSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hLitH : Γ.Has "lk_lit_hash" lkLitHashSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkCoreStrUpdatersSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  simp only [TableImpl, lkCoreStrUpdaters_fns, lkCoreStrUpdatersSpecs]
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_hash_str_bytes_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_hash_wp Γ hStrSz hHsb⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_name_mk_str_wp Γ hDec hAlloc hSet hSetU64 hMix hNH hSH⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_lit_hash_wp Γ hTag hGet hNatH hSH⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_mk_lit_wp Γ hDec hAlloc hSet hSetU64 hMix hLitH hMkData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_app_wp Γ hInc hDec hGet hMkApp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_lam_wp Γ hInc hDec hGet hBI hMkLam⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_forall_wp Γ hInc hDec hGet hBI hMkForall⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_let_wp Γ hInc hDec hGet hND hMkLet⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_mdata_wp Γ hInc hDec hGet hMkMData⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_update_proj_wp Γ hInc hDec hGet hMkProj⟩,
+    trivial⟩
+
+/-- Closed whole-module segment certificate for all `128` verified `LK-2b` kernel functions. -/
 theorem lkCoreCert : SegCert [] lkCoreCertMod.fns lkCoreCertSpecs := by
   intro Γ _hDeps hOwn
-  obtain ⟨hRest1, hEr⟩ := sat_append_split hOwn
+  obtain ⟨hRest0, hSu⟩ := sat_append_split hOwn
+  obtain ⟨hRest1, hEr⟩ := sat_append_split hRest0
   obtain ⟨hMhObj, hNl⟩ := sat_append_split hRest1
   obtain ⟨hMh, hObj⟩ := sat_append_split hMhObj
   have hMhImpl := c0MultiHeapCert Γ (Env.Sat.nil Γ) hMh
@@ -375,12 +672,16 @@ theorem lkCoreCert : SegCert [] lkCoreCertMod.fns lkCoreCertSpecs := by
   have hObjNl : Γ.Sat (lkCoreLeanObjSpecs ++ lkCoreNameLevelSpecs) :=
     Env.Sat.append hObj hNl
   have hErImpl := lkCoreExprReplaceSegCert Γ hObjNl hEr
+  have hObjNlEr : Γ.Sat (lkCoreLeanObjSpecs ++ lkCoreNameLevelSpecs ++ lkCoreExprReplaceSpecs) :=
+    Env.Sat.append hObjNl hEr
+  have hSuImpl := lkCoreStrUpdatersSegCert Γ hObjNlEr hSu
   have hLenMh : c0MultiHeapMod.fns.length = multiHeapSpecs.length := by
     have h := congrArg List.length multiHeapSpecs_sigs
     simp only [List.length_map] at h; exact h.symm
   have h1 := tableImpl_append hLenMh hMhImpl hObjImpl
   have h2 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h1 hNlImpl
-  exact tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h2 hErImpl
+  have h3 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h2 hErImpl
+  exact tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h3 hSuImpl
 
 theorem lkCoreCertEnv_sat : lkCoreCertEnv.Sat lkCoreCertSpecs :=
   Env.Sat.ofTable_self lkCoreCertSpecs_nodup
@@ -393,14 +694,19 @@ theorem lkCoreCertMod_allFns_wf : AllFns Fn.Wf lkCoreCertMod.fns := by
       lk_del_push_wf, lk_dec_child_wf, lk_drop_children_wf, lk_dec_wf,
       lk_alloc_ctor_wf, lk_ctor_get_wf, lk_ctor_set_wf,
       lk_ctor_get_uint8_wf, lk_ctor_set_uint8_wf,
-      lk_ctor_get_uint64_wf, lk_ctor_set_uint64_wf, lk_expr_data_wf, trivial⟩
+      lk_ctor_get_uint64_wf, lk_ctor_set_uint64_wf, lk_expr_data_wf,
+      lk_string_size_wf, lk_string_byte_at_wf, trivial⟩
   have hNlWf : AllFns Fn.Wf lkCoreNameLevel_fns := by
     simp only [AllFns, lkCoreNameLevel_fns]
     exact ⟨lk_mix_hash_wf, lk_mix_hash32_wf, lk_nat_hash_wf, lk_name_num_hash_part_wf,
       lk_name_anon_wf, lk_name_hash_wf,
       lk_list_nil_wf, lk_list_head_wf, lk_list_tail_wf,
       lk_level_mk_data_wf, lk_level_zero_wf, lk_level_data_wf,
-      lk_level_hash_wf, lk_level_depth_wf, lk_level_has_mvar_wf, lk_level_has_param_wf, trivial⟩
+      lk_level_hash_wf, lk_level_depth_wf, lk_level_has_mvar_wf, lk_level_has_param_wf,
+      lk_list_cons_wf, lk_name_mk_num_wf, lk_string_eq_wf,
+      lk_level_mk_succ_wf, lk_level_mk_max_raw_wf, lk_level_mk_imax_raw_wf,
+      lk_level_mk_param_wf, lk_level_mk_mvar_wf, lk_level_ctor_rank_wf,
+      lk_int_eq_wf, lk_substring_repair_pos_wf, lk_substring_raw_eq_wf, trivial⟩
   have hErWf : AllFns Fn.Wf lkCoreExprReplace_fns := by
     simp only [AllFns, lkCoreExprReplace_fns]
     exact ⟨lk_expr_mk_data_wf, lk_expr_mk_app_data_wf,
@@ -411,14 +717,25 @@ theorem lkCoreCertMod_allFns_wf : AllFns Fn.Wf lkCoreCertMod.fns := by
       lk_expr_binder_info_wf, lk_expr_let_nondep_wf,
       lk_expr_mk_bvar_wf, lk_expr_mk_app_wf,
       lk_is_likely_unshared_wf, lk_rep_hash_wf, lk_rep_cache_init_wf, lk_rep_cache_lookup_wf,
-      trivial⟩
-  exact allFns_append (allFns_append (allFns_append c0MultiHeapMod_allFns_wf hObjWf) hNlWf) hErWf
+      lk_lit_mk_nat_wf, lk_lit_mk_str_wf,
+      lk_list_level_hash_wf, lk_list_level_flags_wf,
+      lk_expr_mk_fvar_wf, lk_expr_mk_mvar_wf, lk_expr_mk_sort_wf, lk_expr_mk_const_wf,
+      lk_expr_mk_mdata_wf, lk_expr_mk_proj_wf, lk_expr_mk_lam_wf, lk_expr_mk_forall_wf,
+      lk_expr_mk_let_wf, trivial⟩
+  have hSuWf : AllFns Fn.Wf lkCoreStrUpdaters_fns := by
+    simp only [AllFns, lkCoreStrUpdaters_fns]
+    exact ⟨lk_hash_str_bytes_wf, lk_string_hash_wf, lk_name_mk_str_wf, lk_lit_hash_wf,
+      lk_expr_mk_lit_wf, lk_expr_update_app_wf, lk_expr_update_lam_wf, lk_expr_update_forall_wf,
+      lk_expr_update_let_wf, lk_expr_update_mdata_wf, lk_expr_update_proj_wf, trivial⟩
+  exact allFns_append
+    (allFns_append (allFns_append (allFns_append c0MultiHeapMod_allFns_wf hObjWf) hNlWf) hErWf)
+    hSuWf
 
 theorem lkCoreCertMod_tableImpl :
     TableImpl lkCoreCertEnv lkCoreCertMod.fns lkCoreCertSpecs :=
   lkCoreCert lkCoreCertEnv (Env.Sat.nil lkCoreCertEnv) lkCoreCertEnv_sat
 
-/-- Closed whole-module soundness proof for `lkCoreCertMod` (`90` acyclic fns). -/
+/-- Closed whole-module soundness proof for `lkCoreCertMod` (`128` acyclic fns). -/
 theorem lkCoreCertMod_moduleOk : ModuleOk lkCoreCertEnv lkCoreCertMod :=
   ModuleOk.ofCanonicalTrie lkCoreCertMod_checkAcyclicTrie lkCoreCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkCoreCertSpecs_sigs
@@ -440,11 +757,13 @@ private theorem env_sat_all :
     lkCoreCertEnv.Sat multiHeapSpecs ∧
     lkCoreCertEnv.Sat lkCoreLeanObjSpecs ∧
     lkCoreCertEnv.Sat lkCoreNameLevelSpecs ∧
-    lkCoreCertEnv.Sat lkCoreExprReplaceSpecs := by
-  obtain ⟨h1, hEr⟩ := sat_append_split lkCoreCertEnv_sat
+    lkCoreCertEnv.Sat lkCoreExprReplaceSpecs ∧
+    lkCoreCertEnv.Sat lkCoreStrUpdatersSpecs := by
+  obtain ⟨h0, hSu⟩ := sat_append_split lkCoreCertEnv_sat
+  obtain ⟨h1, hEr⟩ := sat_append_split h0
   obtain ⟨h2, hNl⟩ := sat_append_split h1
   obtain ⟨hMh, hObj⟩ := sat_append_split h2
-  exact ⟨hMh, hObj, hNl, hEr⟩
+  exact ⟨hMh, hObj, hNl, hEr, hSu⟩
 
 private theorem has_obj {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkCoreLeanObjSpecs) : lkCoreCertEnv.Has nm S :=
@@ -456,7 +775,11 @@ private theorem has_nl {nm : Sym} {as bs : List Ty} {S : Spec as bs}
 
 private theorem has_er {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkCoreExprReplaceSpecs) : lkCoreCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.2 h
+  has_of_sat_mem env_sat_all.2.2.2.1 h
+
+private theorem has_su {nm : Sym} {as bs : List Ty} {S : Spec as bs}
+    (h : ⟨nm, as, bs, S, false⟩ ∈ lkCoreStrUpdatersSpecs) : lkCoreCertEnv.Has nm S :=
+  has_of_sat_mem env_sat_all.2.2.2.2 h
 
 public section
 
@@ -590,6 +913,9 @@ theorem lk_expr_mk_bvar_sound :
     ∀ xs m Q X, lkExprMkBVarSpec xs m Q X →
       Func.wp lkCoreCertEnv lk_expr_mk_bvar.body xs m Q X :=
   lk_expr_mk_bvar_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
     (has_nl (by
       dsimp only [lkCoreNameLevelSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
@@ -613,6 +939,9 @@ theorem lk_expr_mk_app_sound :
     (has_obj (by
       dsimp only [lkCoreLeanObjSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
     (has_er (by
       dsimp only [lkCoreExprReplaceSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
@@ -624,6 +953,143 @@ theorem lk_expr_mk_app_sound :
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
     (has_obj (by
       dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_name_mk_str_sound :
+    ∀ xs m Q X, lkNameMkStrSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_name_mk_str.body xs m Q X :=
+  lk_name_mk_str_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_nl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_nl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_su (by
+      dsimp only [lkCoreStrUpdatersSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_int_eq_sound :
+    ∀ xs m Q X, lkIntEqSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_int_eq.body xs m Q X :=
+  lk_int_eq_wp lkCoreCertEnv
+
+theorem lk_substring_raw_eq_sound :
+    ∀ xs m Q X, lkSubstringRawEqSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_substring_raw_eq.body xs m Q X :=
+  lk_substring_raw_eq_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_nl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_expr_mk_let_sound :
+    ∀ xs m Q X, lkExprMkLetSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_expr_mk_let.body xs m Q X :=
+  lk_expr_mk_let_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_nl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_er (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_expr_mk_lit_sound :
+    ∀ xs m Q X, lkExprMkLitSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_expr_mk_lit.body xs m Q X :=
+  lk_expr_mk_lit_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_nl (by
+      dsimp only [lkCoreNameLevelSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_su (by
+      dsimp only [lkCoreStrUpdatersSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_er (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_expr_update_app_sound :
+    ∀ xs m Q X, lkExprUpdateAppSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_expr_update_app.body xs m Q X :=
+  lk_expr_update_app_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_er (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lk_expr_update_let_sound :
+    ∀ xs m Q X, lkExprUpdateLetSpec xs m Q X →
+      Func.wp lkCoreCertEnv lk_expr_update_let.body xs m Q X :=
+  lk_expr_update_let_wp lkCoreCertEnv
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_obj (by
+      dsimp only [lkCoreLeanObjSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_er (by
+      dsimp only [lkCoreExprReplaceSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+    (has_er (by
+      dsimp only [lkCoreExprReplaceSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
 
 theorem lk_is_likely_unshared_sound :
@@ -651,7 +1117,7 @@ theorem lk_rep_cache_lookup_twoZone_cert
     {slots : List LkRepEntryVal} {e : LkExpr} {R : Mem 64 → Prop} {m m_in : Mem 64}
     (htz : LkTwoZoneInv rt H_in P m_in)
     (hinv : ReplaceCacheInv f H_in H_out P slots)
-    (hni : lkExprNoIntMData e) (hreal : e.Realizes H_in P key)
+    (hreal : e.Realizes H_in P key)
     (hcap_eq : mask.toNat + 1 = slots.length) (hcap_lt : slots.length < 2 ^ 64)
     (hm : (cell64 (c + 384#64) es ⋆ cell64 (c + 392#64) mask ⋆
            cell64 (c + 400#64) len ⋆ lkRepEntriesMem es slots ⋆ R) m) :
@@ -662,7 +1128,7 @@ theorem lk_rep_cache_lookup_twoZone_cert
     (has_er (by
       dsimp only [lkCoreExprReplaceSpecs]
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
-    htz hinv hni hreal hcap_eq hcap_lt hm
+    htz hinv hreal hcap_eq hcap_lt hm
 
 /-! ## 3. Concrete `Mem 64` Non-Vacuity Witnesses (`XPost := False`, `<= std3`) -/
 
@@ -845,7 +1311,9 @@ end
 /-! ## 4. `<= std3` Axiom Hygiene Guards -/
 
 #assert_std3 lkLevel_data_invariant
+#assert_std3 lkLvlDataDepth_mkData_clamp
 #assert_std3 lkExpr_data_invariant
+#assert_std3 lkDataLooseBVarRange_mkDataFlags_clamp
 #assert_std3 lkExprMkAppData_eq_mkData
 #assert_std3 liftLooseBVarsPure_data_shortCircuit
 #assert_std3 lowerLooseBVarsPure_data_shortCircuit
@@ -857,6 +1325,9 @@ end
 #assert_std3 lkLevel_mkIMax_sem
 #assert_std3 lkLevel_geqCore_sem
 #assert_std3 twoZoneWf_of_inv
+#assert_std3 lkNatTwoZone_det
+#assert_std3 lkIntTwoZone_det
+#assert_std3 lkSyntax_realizes_det
 #assert_std3 lkName_realizes_det
 #assert_std3 lkLevel_realizes_det
 #assert_std3 lkLiteral_realizes_det
@@ -867,6 +1338,7 @@ end
 #assert_std3 replaceCacheInv_set
 #assert_std3 replaceCacheInv_mono
 #assert_std3 lkExpr_eqWith_refl
+#assert_std3 lkExpr_eqWith_syntax_mdata_diff_sourceInfo
 #assert_std3 lkExpr_equal_imp_eqv
 #assert_std3 lkExpr_eqWith_hash
 #assert_std3 lkExpr_eqWith_ptrEq
@@ -875,6 +1347,7 @@ end
 #assert_std3 lkCoreLeanObjSegCert
 #assert_std3 lkCoreNameLevelSegCert
 #assert_std3 lkCoreExprReplaceSegCert
+#assert_std3 lkCoreStrUpdatersSegCert
 #assert_std3 lkCoreCert
 #assert_std3 lkCoreCertMod_checkAcyclicTrie
 #assert_std3 lkCoreCertMod_allFns_wf
@@ -883,6 +1356,13 @@ end
 #assert_std3 lk_expr_mk_app_data_sound
 #assert_std3 lk_expr_mk_bvar_sound
 #assert_std3 lk_expr_mk_app_sound
+#assert_std3 lk_name_mk_str_sound
+#assert_std3 lk_int_eq_sound
+#assert_std3 lk_substring_raw_eq_sound
+#assert_std3 lk_expr_mk_let_sound
+#assert_std3 lk_expr_mk_lit_sound
+#assert_std3 lk_expr_update_app_sound
+#assert_std3 lk_expr_update_let_sound
 #assert_std3 lk_rep_cache_init_sound
 #assert_std3 lk_rep_cache_lookup_sound
 #assert_std3 lk_rep_cache_lookup_twoZone_cert

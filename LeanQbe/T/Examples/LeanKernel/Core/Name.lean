@@ -66,6 +66,8 @@ c0_header! "lk_name.h" "
 #define LK_ORD_LT             0u
 #define LK_ORD_EQ             1u
 #define LK_ORD_GT             2u
+#define LK_ORD_OOM            3u
+#define LK_RES_OOM            2u
 
 #endif
 "
@@ -375,25 +377,43 @@ u32 lk_name_cmp(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
   if (sb != 0u) {
     return LK_ORD_GT;
   }
+  if ((lk_ctor_get(a, 0u) & LK_SCALAR_MASK) != 0ULL &&
+      (lk_ctor_get(b, 0u) & LK_SCALAR_MASK) != 0ULL) {
+    u32 ta = lk_obj_tag(a);
+    u32 tb = lk_obj_tag(b);
+    if (ta != tb) {
+      return (ta == LK_NAME_TAG_NUM) ? LK_ORD_LT : LK_ORD_GT;
+    }
+    if (ta == LK_NAME_TAG_STR) {
+      return lk_string_cmp(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    }
+    return lk_nat_cmp(pool, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+  }
   u64 la = 0ULL;
   u64 cur = a;
   while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (la >= 0x0FFFFFFFULL) {
+      return LK_ORD_OOM;
+    }
     la = la + 1ULL;
     cur = lk_ctor_get(cur, 0u);
   }
   u64 lb = 0ULL;
   cur = b;
   while ((cur & LK_SCALAR_MASK) == 0ULL) {
+    if (lb >= 0x0FFFFFFFULL) {
+      return LK_ORD_OOM;
+    }
     lb = lb + 1ULL;
     cur = lk_ctor_get(cur, 0u);
   }
   u64 tot = la + lb;
   if (tot > 0x0FFFFFFFULL) {
-    return LK_ORD_EQ;
+    return LK_ORD_OOM;
   }
   u64 raw = c0_mheap_malloc(&rt->mh, tot << 3ULL);
   if (raw == 0ULL) {
-    return LK_ORD_EQ;
+    return LK_ORD_OOM;
   }
   u64 *arr = (u64 *)raw;
   u64 i = la;
@@ -443,7 +463,11 @@ u32 lk_name_cmp(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
 }
 
 u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
-  return (lk_name_cmp(rt, pool, a, b) == LK_ORD_LT) ? 1u : 0u;
+  u32 r = lk_name_cmp(rt, pool, a, b);
+  if (r == LK_ORD_OOM) {
+    return LK_RES_OOM;
+  }
+  return (r == LK_ORD_LT) ? 1u : 0u;
 }
 "
 

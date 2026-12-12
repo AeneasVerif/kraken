@@ -93,11 +93,14 @@ theorem lkLvlDataHash_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool) :
     lkLvlDataHash (lkLevelMkData h dp hm hp) = h &&& 0xFFFFFFFF#64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   unfold lkLvlDataHash lkLevelMkData
+  dsimp only
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_or]
   by_cases h32 : i < 32
   · have hm32 : (0xFFFFFFFF#64 : BitVec 64).getLsbD i = true :=
       bv64_mask_bit_lt (k := 32) (by decide) h32
-    have h40 : ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40).getLsbD i = false := by
+    have h40 :
+        (BitVec.ofNat 64 (if dp > lkLevelMaxDepth then lkLevelMaxDepth else dp) <<< 40).getLsbD i =
+          false := by
       rw [BitVec.getLsbD_shiftLeft]; simp [show i < 40 by omega]
     have h1 : ((1#64 : BitVec 64) <<< 32).getLsbD i = false := by
       rw [bv64_shl_one_bit 32 i (by decide)]; simp [show i ≠ 32 by omega]
@@ -114,11 +117,13 @@ theorem lkLvlDataHasMVar_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool) :
     lkLvlDataHasMVar (lkLevelMkData h dp hm hp) = hm := by
   unfold lkLvlDataHasMVar
   rw [bv64_getBit_eq_one_iff _ 32 (by decide)]
-  unfold lkLevelMkData
+  unfold lkLevelMkData; dsimp only
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_and]
   have hm32 : (0xFFFFFFFF#64 : BitVec 64).getLsbD 32 = false :=
     bv64_mask_bit_ge (k := 32) (by decide) (by decide)
-  have h40 : ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40).getLsbD 32 = false := by
+  have h40 :
+      (BitVec.ofNat 64 (if dp > lkLevelMaxDepth then lkLevelMaxDepth else dp) <<< 40).getLsbD 32 =
+        false := by
     rw [BitVec.getLsbD_shiftLeft]; simp
   have h1 : ((1#64 : BitVec 64) <<< 32).getLsbD 32 = true := by
     rw [bv64_shl_one_bit 32 32 (by decide)]; rfl
@@ -133,11 +138,13 @@ theorem lkLvlDataHasParam_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool) :
     lkLvlDataHasParam (lkLevelMkData h dp hm hp) = hp := by
   unfold lkLvlDataHasParam
   rw [bv64_getBit_eq_one_iff _ 33 (by decide)]
-  unfold lkLevelMkData
+  unfold lkLevelMkData; dsimp only
   simp only [BitVec.getLsbD_or, BitVec.getLsbD_and]
   have hm32 : (0xFFFFFFFF#64 : BitVec 64).getLsbD 33 = false :=
     bv64_mask_bit_ge (k := 32) (by decide) (by decide)
-  have h40 : ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40).getLsbD 33 = false := by
+  have h40 :
+      (BitVec.ofNat 64 (if dp > lkLevelMaxDepth then lkLevelMaxDepth else dp) <<< 40).getLsbD 33 =
+        false := by
     rw [BitVec.getLsbD_shiftLeft]; simp
   have h1 : ((1#64 : BitVec 64) <<< 32).getLsbD 33 = false := by
     rw [bv64_shl_one_bit 32 33 (by decide)]; rfl
@@ -148,16 +155,20 @@ theorem lkLvlDataHasParam_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool) :
       BitVec.getLsbD_zero, hm32, h40, h1, h2,
       Bool.and_false, Bool.or_false, Bool.or_true]
 
-theorem lkLvlDataDepth_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool)
-    (hdp : dp ≤ lkLevelMaxDepth) :
-    lkLvlDataDepth (lkLevelMkData h dp hm hp) = dp := by
-  unfold lkLvlDataDepth lkLevelMkData
-  have hlt : dp < 2 ^ 24 := by unfold lkLevelMaxDepth at hdp; omega
+theorem lkLvlDataDepth_mkData_clamp (h : BitVec 64) (dp : Nat) (hm hp : Bool) :
+    lkLvlDataDepth (lkLevelMkData h dp hm hp) = Nat.min dp lkLevelMaxDepth := by
+  unfold lkLvlDataDepth lkLevelMkData; dsimp only
+  let d : Nat := if dp > lkLevelMaxDepth then lkLevelMaxDepth else dp
+  have hd_eq : d = Nat.min dp lkLevelMaxDepth := by
+    dsimp [d, lkLevelMaxDepth]; unfold Nat.min
+    by_cases hdp : dp > 0xFFFFFF <;> simp [hdp] <;> omega
+  have hlt : d < 2 ^ 24 := by
+    dsimp [d, lkLevelMaxDepth]; by_cases hdp : dp > 0xFFFFFF <;> simp [hdp] <;> omega
   have heq :
       (((h &&& 0xFFFFFFFF#64) |||
         (if hm then (1#64 <<< 32) else 0#64) |||
         (if hp then (1#64 <<< 33) else 0#64) |||
-        ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40)) >>> 40) = BitVec.ofNat 64 dp := by
+        (BitVec.ofNat 64 d <<< 40)) >>> 40) = BitVec.ofNat 64 d := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_and]
     have hm32 : (0xFFFFFFFF#64 : BitVec 64).getLsbD (40 + i) = false :=
@@ -167,28 +178,34 @@ theorem lkLvlDataDepth_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool)
     have h2 : ((1#64 : BitVec 64) <<< 33).getLsbD (40 + i) = false := by
       rw [bv64_shl_one_bit 33 (40 + i) (by decide)]; simp [show 40 + i ≠ 33 by omega]
     by_cases h24 : i < 24
-    · have hm24 : (0xFFFFFF#64 : BitVec 64).getLsbD i = true :=
-        bv64_mask_bit_lt (k := 24) (by decide) h24
-      have h40 : ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40).getLsbD (40 + i) =
-          (BitVec.ofNat 64 dp).getLsbD i := by
-        rw [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_and]
+    · have h40 : (BitVec.ofNat 64 d <<< 40).getLsbD (40 + i) = (BitVec.ofNat 64 d).getLsbD i := by
+        rw [BitVec.getLsbD_shiftLeft]
         simp [show 40 + i < 64 by omega, show ¬ (40 + i < 40) by omega,
-          show 40 + i - 40 = i by omega, hm24]
+          show 40 + i - 40 = i by omega]
       cases hm <;> cases hp <;>
         simp only [Bool.false_eq_true, eq_self, ite_true, ite_false,
           BitVec.getLsbD_zero, hm32, h1, h2, h40,
           Bool.and_false, Bool.false_or, Bool.or_false]
-    · have hdp0 : (BitVec.ofNat 64 dp).getLsbD i = false :=
+    · have hdp0 : (BitVec.ofNat 64 d).getLsbD i = false :=
         bv64_bit_lt_pow (k := 24)
           (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlt)
           (by omega)
-      have h40 : ((BitVec.ofNat 64 dp &&& 0xFFFFFF#64) <<< 40).getLsbD (40 + i) = false :=
+      have h40 : (BitVec.ofNat 64 d <<< 40).getLsbD (40 + i) = false :=
         BitVec.getLsbD_of_ge _ _ (by omega)
       cases hm <;> cases hp <;>
         simp only [Bool.false_eq_true, eq_self, ite_true, ite_false,
           BitVec.getLsbD_zero, hdp0, hm32, h1, h2, h40,
           Bool.and_false, Bool.or_false]
-  rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  change ((((h &&& 0xFFFFFFFF#64) |||
+      (if hm then (1#64 <<< 32) else 0#64) |||
+      (if hp then (1#64 <<< 33) else 0#64) |||
+      (BitVec.ofNat 64 d <<< 40)) >>> 40).toNat) = _
+  rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hd_eq]
+
+theorem lkLvlDataDepth_mkData (h : BitVec 64) (dp : Nat) (hm hp : Bool)
+    (hdp : dp ≤ lkLevelMaxDepth) :
+    lkLvlDataDepth (lkLevelMkData h dp hm hp) = dp := by
+  rw [lkLvlDataDepth_mkData_clamp]; unfold Nat.min; omega
 
 theorem lkDataHash_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVec 32) :
     lkDataHash (lkExprMkDataFlags h bvr dp fl) = h := by
@@ -204,6 +221,7 @@ theorem lkDataApproxDepth_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVe
     lkDataApproxDepth (lkExprMkDataFlags h bvr dp fl) = Nat.min dp lkExprMaxDepth := by
   unfold lkDataApproxDepth lkExprMkDataFlags
   let d : Nat := if dp > lkExprMaxDepth then lkExprMaxDepth else dp
+  let b : Nat := if bvr > lkExprMaxBvr then lkExprMaxBvr else bvr
   have hd_eq : d = Nat.min dp lkExprMaxDepth := by
     dsimp [d, lkExprMaxDepth]; unfold Nat.min; by_cases hdp : dp > 255 <;> simp [hdp] <;> omega
   have hd_lt : d < 256 := by
@@ -211,7 +229,7 @@ theorem lkDataApproxDepth_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVe
   have hbv :
       (((h.setWidth 64 ||| (BitVec.ofNat 64 d <<< 32) |||
          ((fl &&& 15#32).setWidth 64 <<< 40) |||
-         ((BitVec.ofNat 64 bvr &&& 0xFFFFF#64) <<< 44)) >>> 32) &&& 255#64) =
+         (BitVec.ofNat 64 b <<< 44)) >>> 32) &&& 255#64) =
       BitVec.ofNat 64 d := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_and, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or,
@@ -230,7 +248,7 @@ theorem lkDataApproxDepth_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVe
       simp [hm8, hd0]
   change ((((h.setWidth 64 ||| (BitVec.ofNat 64 d <<< 32) |||
       ((fl &&& 15#32).setWidth 64 <<< 40) |||
-      ((BitVec.ofNat 64 bvr &&& 0xFFFFF#64) <<< 44)) >>> 32) &&& 255#64).toNat) = _
+      (BitVec.ofNat 64 b <<< 44)) >>> 32) &&& 255#64).toNat) = _
   rw [hbv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hd_eq]
 
 theorem lkDataApproxDepth_mkData (h : BitVec 32) (bvr dp : Nat) (fv em lm lp : Bool) :
@@ -288,25 +306,26 @@ theorem lkDataHasLevelParam_mkData (h : BitVec 32) (bvr dp : Nat) (fv em lm lp :
   rw [bv64_getBit_eq_one_iff _ 43 (by decide), lkExprMkData_flag_bit h bvr dp _ 3 (by decide)]
   exact (lkExprFlagsWord_getLsbD fv em lm lp).2.2.2
 
-theorem lkDataLooseBVarRange_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVec 32)
-    (hbvr : bvr ≤ lkExprMaxBvr) :
-    lkDataLooseBVarRange (lkExprMkDataFlags h bvr dp fl) = bvr := by
-  unfold lkDataLooseBVarRange lkExprMkDataFlags
-  have hlt : bvr < 2 ^ 20 := by unfold lkExprMaxBvr at hbvr; omega
+theorem lkDataLooseBVarRange_mkDataFlags_clamp (h : BitVec 32) (bvr dp : Nat) (fl : BitVec 32) :
+    lkDataLooseBVarRange (lkExprMkDataFlags h bvr dp fl) = Nat.min bvr lkExprMaxBvr := by
+  unfold lkDataLooseBVarRange lkExprMkDataFlags; dsimp only
+  let b : Nat := if bvr > lkExprMaxBvr then lkExprMaxBvr else bvr
+  have hb_eq : b = Nat.min bvr lkExprMaxBvr := by
+    dsimp [b, lkExprMaxBvr]; unfold Nat.min; by_cases hb : bvr > 0xFFFFF <;> simp [hb] <;> omega
+  have hlt : b < 2 ^ 20 := by
+    dsimp [b, lkExprMaxBvr]; by_cases hb : bvr > 0xFFFFF <;> simp [hb] <;> omega
   have hd_lt : (if dp > lkExprMaxDepth then lkExprMaxDepth else dp) < 256 := by
     unfold lkExprMaxDepth; split <;> omega
   have heq :
       ((h.setWidth 64 |||
         (BitVec.ofNat 64 (if dp > lkExprMaxDepth then lkExprMaxDepth else dp) <<< 32) |||
         ((fl &&& 15#32).setWidth 64 <<< 40) |||
-        ((BitVec.ofNat 64 bvr &&& 0xFFFFF#64) <<< 44)) >>> 44) = BitVec.ofNat 64 bvr := by
+        (BitVec.ofNat 64 b <<< 44)) >>> 44) = BitVec.ofNat 64 b := by
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_and,
       BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth]
     by_cases h20 : i < 20
-    · have hm20 : (0xFFFFF#64 : BitVec 64).getLsbD i = true :=
-        bv64_mask_bit_lt (k := 20) (by decide) h20
-      have hd0 : (BitVec.ofNat 64 (if dp > lkExprMaxDepth then lkExprMaxDepth else dp)).getLsbD
+    · have hd0 : (BitVec.ofNat 64 (if dp > lkExprMaxDepth then lkExprMaxDepth else dp)).getLsbD
           (44 + i - 32) = false :=
         bv64_bit_lt_pow (k := 8)
           (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hd_lt) (by omega)
@@ -315,12 +334,27 @@ theorem lkDataLooseBVarRange_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : Bi
       have hh0 : h.getLsbD (44 + i) = false := BitVec.getLsbD_of_ge h _ (by omega)
       simp [show 44 + i < 64 by omega, show ¬ (44 + i < 32) by omega,
         show ¬ (44 + i < 40) by omega, show ¬ (44 + i < 44) by omega,
-        show 44 + i - 44 = i by omega, hm20, hd0, hf0, hh0]
-    · have hb0 : (BitVec.ofNat 64 bvr).getLsbD i = false :=
+        show 44 + i - 44 = i by omega, hd0, hf0, hh0]
+    · have hb0 : (BitVec.ofNat 64 b).getLsbD i = false :=
         bv64_bit_lt_pow (k := 20)
           (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hlt) (by omega)
       simp [show ¬ (44 + i < 64) by omega, hb0]
-  rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  change (((h.setWidth 64 |||
+      (BitVec.ofNat 64 (if dp > lkExprMaxDepth then lkExprMaxDepth else dp) <<< 32) |||
+      ((fl &&& 15#32).setWidth 64 <<< 40) |||
+      (BitVec.ofNat 64 b <<< 44)) >>> 44).toNat) = _
+  rw [heq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hb_eq]
+
+theorem lkDataLooseBVarRange_mkDataFlags_pos (h : BitVec 32) (bvr dp : Nat) (fl : BitVec 32)
+    (hpos : 0 < bvr) :
+    0 < lkDataLooseBVarRange (lkExprMkDataFlags h bvr dp fl) := by
+  rw [lkDataLooseBVarRange_mkDataFlags_clamp]
+  unfold lkExprMaxBvr Nat.min; omega
+
+theorem lkDataLooseBVarRange_mkDataFlags (h : BitVec 32) (bvr dp : Nat) (fl : BitVec 32)
+    (hbvr : bvr ≤ lkExprMaxBvr) :
+    lkDataLooseBVarRange (lkExprMkDataFlags h bvr dp fl) = bvr := by
+  rw [lkDataLooseBVarRange_mkDataFlags_clamp]; unfold Nat.min; omega
 
 theorem lkDataLooseBVarRange_mkData (h : BitVec 32) (bvr dp : Nat) (fv em lm lp : Bool)
     (hbvr : bvr ≤ lkExprMaxBvr) :
@@ -398,6 +432,18 @@ theorem lkExprMkAppData_eq_mkData (fData aData : BitVec 64) :
       256 := by
     rw [BitVec.toNat_ofNat]; unfold lkExprMaxDepth
     split <;> (rw [Nat.mod_eq_of_lt (by omega)]; omega)
+  have hmaxBvr_le : Nat.max (fData >>> 44).toNat (aData >>> 44).toNat ≤ lkExprMaxBvr := by
+    have h1 : (fData >>> 44).toNat < 2 ^ 20 := by
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; have := fData.isLt; omega
+    have h2 : (aData >>> 44).toNat < 2 ^ 20 := by
+      rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; have := aData.isLt; omega
+    unfold lkExprMaxBvr Nat.max; omega
+  have hmaxBvr_clamp :
+      (if Nat.max (fData >>> 44).toNat (aData >>> 44).toNat > lkExprMaxBvr
+       then lkExprMaxBvr
+       else Nat.max (fData >>> 44).toNat (aData >>> 44).toNat) =
+      Nat.max (fData >>> 44).toNat (aData >>> 44).toNat :=
+    ite_eq_right (by omega)
   have hmaxBvr :
       (if (fData >>> 44).toNat > (aData >>> 44).toNat then fData >>> 44 else aData >>> 44) =
       BitVec.ofNat 64 (Nat.max (fData >>> 44).toNat (aData >>> 44).toNat) := by
@@ -409,7 +455,7 @@ theorem lkExprMkAppData_eq_mkData (fData aData : BitVec 64) :
       (0x00000F0000000000#64 : BitVec 64).getLsbD k = decide (40 ≤ k ∧ k < 44) :=
     fun k hk => (by decide : ∀ j : Fin 64,
       (0x00000F0000000000#64 : BitVec 64).getLsbD j.val = decide (40 ≤ j.val ∧ j.val < 44)) ⟨k, hk⟩
-  rw [hdEq, hmaxBvr]
+  rw [hdEq, hmaxBvr, hmaxBvr_clamp]
   by_cases h32 : i < 32
   · have hm : (0x00000F0000000000#64 : BitVec 64).getLsbD i = false := by
       rw [hflagMask i hi]; simp [show ¬ (40 ≤ i) by omega]
@@ -461,10 +507,8 @@ theorem lkExprMkAppData_eq_mkData (fData aData : BitVec 64) :
         have hd0 := bv64_bit_lt_pow (k := 8) (i := i - 32) hdLt (by omega)
         have hf0 : (15#32 : BitVec 32).getLsbD (i - 40) = false :=
           bv32_bit_lt_pow (k := 4) (by decide) (by omega)
-        have hm20 : (0xFFFFF#64 : BitVec 64).getLsbD (i - 44) = true :=
-          bv64_mask_bit_lt (k := 20) (by decide) (by omega)
         simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft,
-          BitVec.getLsbD_setWidth, hm, hi, h32, h40, h44, hd0, hh0, hf0, hm20,
+          BitVec.getLsbD_setWidth, hm, hi, h32, h40, h44, hd0, hh0, hf0,
           show i - 40 < 64 by omega, decide_true, decide_false, Bool.not_false,
           Bool.and_false, Bool.true_and, Bool.and_true, Bool.false_or, Bool.or_false]
 

@@ -1,0 +1,45 @@
+# One per line: <module to import> <fully qualified constant>.
+# LK-2b Core Lean Kernel (Name, Level, Expr, ExprEq, Replace/Instantiate/Abstract):
+# 128-fn closed whole-module certificate, clamped Data invariants, unconditional
+# two-zone/Syntax/Int soundness, and acyclicity theorems (all <= std3).
+
+# Closed 128-fn whole-module certificate & non-vacuity witnesses (Core.Cert)
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lkCoreCertMod_checkAcyclicTrie
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lkCoreCertMod_allFns_wf
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lkCoreCert
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lkCoreCertMod_moduleOk
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_name_mk_str_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_int_eq_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_substring_raw_eq_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_mk_bvar_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_mk_app_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_mk_let_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_mk_lit_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_update_app_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_expr_update_let_sound
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.lk_rep_cache_lookup_twoZone_cert
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.nv_lk_expr_and_level_data
+LeanQbe.T.Examples.LeanKernel.Core.Cert LeanQbe.T.Examples.LeanKernel.Core.Cert.nv_lk_expr_accessors_and_rep_cache
+
+# Clamped 64-bit Level.Data / Expr.Data invariants & traversal short-circuit soundness (Core.ProofsData)
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkLevel_data_invariant
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkLvlDataDepth_mkData_clamp
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkExpr_data_invariant
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkDataLooseBVarRange_mkDataFlags_clamp
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkExprMkAppData_eq_mkData
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.liftLooseBVarsPure_data_shortCircuit
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lowerLooseBVarsPure_data_shortCircuit
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.instantiatePure_data_shortCircuit
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.abstractPure_data_shortCircuit
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.lkLevel_substParams_data_shortCircuit
+LeanQbe.T.Examples.LeanKernel.Core.ProofsData LeanQbe.T.Examples.LeanKernel.Core.ProofsData.instantiateLParamsPure_data_shortCircuit
+
+# Unconditional two-zone heap+persistent determinism/monotonicity, Int/Syntax & DAG eqv (Core.ProofsTwoZone)
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkNatTwoZone_det
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkIntTwoZone_det
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkSyntax_realizes_det
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkExpr_realizes_det
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkExpr_realizes_mono
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkExpr_eqWith_syntax_mdata_diff_sourceInfo
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkExpr_eqWith_ptrEq
+LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone.lkExpr_eqWith_psetHit

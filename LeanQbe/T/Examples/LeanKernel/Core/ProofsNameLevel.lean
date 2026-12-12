@@ -87,15 +87,6 @@ public section
       hdr.tag.toNat ≤ lkMaxCtorTag ∧ hdr.other = 0#8 ∧
       (LeanObjHdr.bytesRep.atPtr cur hdr ⋆ R) m ∧ Q (1#64, ()) m
 
-@[expose] def lkDecNonFreeSpec : Spec [i64, i64] [i32] :=
-  fun (_rt, o, ()) m Q _ =>
-    if o = 0#64 ∨ isTaggedScalar o = true then Q (0#32, ()) m
-    else
-      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
-        hdr.rc ≠ 1#32 ∧
-        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
-        ∀ m', (LeanObjHdr.bytesRep.atPtr o (lkDecRc1 hdr) ⋆ R) m' → Q (0#32, ()) m'
-
 /-! ## 2. Bit-Packing & Memory Helpers -/
 
 theorem bv64_and_mask32 (w : BitVec 64) :
@@ -833,6 +824,16 @@ theorem lk_expr_data_wp (Γ : Env) :
   have hoth := leanObjHdr_toWord_other hdr
   sym => fsteps
 
+theorem lk_string_size_wp (Γ : Env) :
+    ∀ xs m Q X, lkStringSizeSpec xs m Q X → Func.wp Γ lk_string_size.body xs m Q X := by
+  dsimp [lk_string_size]; rintro ⟨o, ⟨⟩⟩ m Q X ⟨sz, R, hm, hQ⟩
+  unfold Func.wp lk_string_size_body; sym => fsteps
+
+theorem lk_string_byte_at_wp (Γ : Env) :
+    ∀ xs m Q X, lkStringByteAtSpec xs m Q X → Func.wp Γ lk_string_byte_at.body xs m Q X := by
+  dsimp [lk_string_byte_at]; rintro ⟨o, i, ⟨⟩⟩ m Q X ⟨b, R, hm, hQ⟩
+  unfold Func.wp lk_string_byte_at_body; sym => fsteps
+
 /-! ## 4. `Name` Hashing & Accessor WP Proofs -/
 
 theorem lk_mix_hash_wp (Γ : Env) :
@@ -951,17 +952,29 @@ theorem lk_level_mk_data_wp (Γ : Env) :
     · simp only [h1]; exact BitVec.zero_shiftLeft _
   have hdp : BitVec.ofNat 64 dp.toNat = dp :=
     BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt dp.isLt])
-  have hres :
-      (((h &&& 0xFFFFFFFF#64) ||| ((hm &&& 1#32).setWidth 64 <<< (32 : BitVec 64)) |||
-        ((hp &&& 1#32).setWidth 64 <<< (33 : BitVec 64)) |||
-        ((dp &&& 0xFFFFFF#64) <<< (40 : BitVec 64)))) =
-      lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) := by
-    unfold lkLevelMkData; rw [hhm, hhp, hdp]; rfl
-  generalize hres_eq :
-      lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) = res at hQ hres
-  sym =>
-    fsteps
-    tactic => exact hres ▸ hQ
+  by_cases hgt : lkLevelMaxDepth < dp.toNat
+  · have hgt' : (0xFFFFFF#64 : BitVec 64).ult dp = true := by
+      unfold BitVec.ult; unfold lkLevelMaxDepth at hgt; simp [hgt]
+    have hres :
+        (((h &&& 0xFFFFFFFF#64) ||| ((hm &&& 1#32).setWidth 64 <<< (32 : BitVec 64)) |||
+          ((hp &&& 1#32).setWidth 64 <<< (33 : BitVec 64)) |||
+          ((0xFFFFFF#64 : BitVec 64) <<< (40 : BitVec 64)))) =
+        lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) := by
+      unfold lkLevelMkData; dsimp only; rw [ite_eq_left hgt, hhm, hhp]; rfl
+    generalize lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) =
+        res at hQ hres
+    sym => fsteps; tactic => exact hres ▸ hQ
+  · have hgt' : (0xFFFFFF#64 : BitVec 64).ult dp = false := by
+      unfold BitVec.ult; unfold lkLevelMaxDepth at hgt; simp [hgt]
+    have hres :
+        (((h &&& 0xFFFFFFFF#64) ||| ((hm &&& 1#32).setWidth 64 <<< (32 : BitVec 64)) |||
+          ((hp &&& 1#32).setWidth 64 <<< (33 : BitVec 64)) |||
+          (dp <<< (40 : BitVec 64)))) =
+        lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) := by
+      unfold lkLevelMkData; dsimp only; rw [ite_eq_right hgt, hhm, hhp, hdp]; rfl
+    generalize lkLevelMkData h dp.toNat ((hm &&& 1#32) == 1#32) ((hp &&& 1#32) == 1#32) =
+        res at hQ hres
+    sym => fsteps; tactic => exact hres ▸ hQ
 
 theorem lk_level_zero_wp (Γ : Env) :
     ∀ xs m Q X, lkLevelZeroSpec xs m Q X → Func.wp Γ lk_level_zero.body xs m Q X := by
