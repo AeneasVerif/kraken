@@ -635,6 +635,8 @@ public import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 public import LeanQbe.T.Examples.Cec.Netlist.SiliconMiterBridge
 public import LeanQbe.T.Examples.Cec.Netlist.Syntax
+public import LeanQbe.T.Examples.Cec.Netlist.ZeroGapGeneric
+public import LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice
 public import LeanQbe.T.Examples.Cec.NvTier2.FullNvTier2
 public import LeanQbe.T.Examples.Cec.NvTier2.Input
 public import LeanQbe.T.Examples.Cec.NvTier2.Shard01
