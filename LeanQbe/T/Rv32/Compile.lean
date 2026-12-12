@@ -144,7 +144,7 @@ private theorem list_split_last_sep {α : Type} {c : α} :
   exact ⟨List.reverse_inj.mp hx, List.reverse_inj.mp hd⟩
 
 /-- `mkBlockLabel` is injective in both function name and numeric label ID. -/
-theorem mkBlockLabel_inj {f1 f2 : Sym} {n1 n2 : Nat}
+private theorem mkBlockLabel_inj {f1 f2 : Sym} {n1 n2 : Nat}
     (h : mkBlockLabel f1 n1 = mkBlockLabel f2 n2) : f1 = f2 ∧ n1 = n2 := by
   unfold mkBlockLabel at h
   have hlist : (f1.toList ++ ['_']) ++ 'L' :: (Nat.repr n1).toList =
@@ -158,7 +158,10 @@ theorem mkBlockLabel_inj {f1 f2 : Sym} {n1 n2 : Nat}
 private theorem listIsPrefixOf_append {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (xs ys : List α), listIsPrefixOf xs (xs ++ ys) = true
   | [], _ => rfl
-  | a :: as, ys => by simp [listIsPrefixOf, listIsPrefixOf_append as ys]
+  | a :: as, ys => by
+    dsimp only [List.cons_append, listIsPrefixOf]
+    rw [beq_self_eq_true, Bool.true_and]
+    exact listIsPrefixOf_append as ys
 
 private theorem mkBlockLabel_ne_of_noInternalCollision {pfx name : Sym} {id : Nat}
     (h : noInternalCollision pfx name = true) : name ≠ mkBlockLabel pfx id := by
@@ -171,15 +174,14 @@ private theorem mkBlockLabel_ne_of_noInternalCollision {pfx name : Sym} {id : Na
 
 private theorem program_labels_append (p1 p2 : Program) :
     Kraken.Program.labels (p1 ++ p2) = Kraken.Program.labels p1 ++ Kraken.Program.labels p2 := by
-  simp [Kraken.Program.labels, List.filterMap_append]
+  dsimp only [Kraken.Program.labels]
+  exact List.filterMap_append
 
 private theorem program_labels_cons_label (l : Label) (p : Program) :
-    Kraken.Program.labels (.label l :: p) = l :: Kraken.Program.labels p := by
-  simp [Kraken.Program.labels]
+    Kraken.Program.labels (.label l :: p) = l :: Kraken.Program.labels p := rfl
 
 private theorem program_labels_cons_instr (ins : Instr) (p : Program) :
-    Kraken.Program.labels (.instr ins :: p) = Kraken.Program.labels p := by
-  simp [Kraken.Program.labels]
+    Kraken.Program.labels (.instr ins :: p) = Kraken.Program.labels p := rfl
 
 private theorem nodup_append_of_disjoint {α : Type} {l1 l2 : List α}
     (h1 : l1.Nodup) (h2 : l2.Nodup) (hdisj : ∀ x ∈ l1, x ∉ l2) : (l1 ++ l2).Nodup := by
@@ -231,7 +233,9 @@ private theorem labelsInRange_of_no_labels {fnName : Sym} {lo : Nat} {p : Progra
 private theorem allocBlockLabels_length (fnName : Sym) (dstBase nextLbl : Nat) :
     ∀ n : Nat, (allocBlockLabels fnName dstBase nextLbl n).length = n
   | 0 => rfl
-  | n + 1 => by simp [allocBlockLabels, allocBlockLabels_length fnName dstBase (nextLbl + 1) n]
+  | n + 1 => by
+    dsimp only [allocBlockLabels, List.length_cons]
+    rw [allocBlockLabels_length fnName dstBase (nextLbl + 1) n]
 
 mutual
 private theorem compileTFlat_labels_range {fnName : Sym} {tmpBase numSlots fb : Nat}
@@ -332,7 +336,8 @@ private theorem compileTFlat_labels_range {fnName : Sym} {tmpBase numSlots fb : 
           refine ⟨by omega, ?_, ?_⟩
           · rw [program_labels_append, program_labels_append, program_labels_append,
               hC, List.nil_append, program_labels_cons_label]
-            simp only [Kraken.Program.labels, List.filterMap_nil, List.append_assoc,
+            dsimp only [Kraken.Program.labels]
+            simp only [List.filterMap_nil, List.append_assoc,
               List.singleton_append]
             have hnodupE := hE.2.1
             have hnodupT := hT.2.1
@@ -358,7 +363,8 @@ private theorem compileTFlat_labels_range {fnName : Sym} {tmpBase numSlots fb : 
           · intro l hl
             rw [program_labels_append, program_labels_append, program_labels_append,
               hC, List.nil_append, program_labels_cons_label] at hl
-            simp only [Kraken.Program.labels, List.filterMap_nil, List.mem_append,
+            dsimp only [Kraken.Program.labels] at hl
+            simp only [List.filterMap_nil, List.mem_append,
               List.mem_singleton] at hl
             rcases hl with (hlE | rfl) | hlT
             · obtain ⟨k, hk1, hk2, heq⟩ := hE.2.2 l hlE
@@ -400,8 +406,7 @@ private theorem compileTFlat_labels_range {fnName : Sym} {tmpBase numSlots fb : 
   | .hlt, _, _, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h; simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
-    apply labelsInRange_of_no_labels
-    simp [Kraken.Program.labels]
+    exact labelsInRange_of_no_labels rfl
   | .group (sig := sig) bodies k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hk : compileTFlat fnName tmpBase numSlots fb k nv
@@ -456,13 +461,13 @@ private theorem compileTBlocks_labels_range {fnName : Sym} {tmpBase numSlots fb 
         ∃ k, ((hdrStart ≤ k ∧ k < hdrStart + sig.length) ∨
               (bodyStart ≤ k ∧ k < nextLbl')) ∧ l = mkBlockLabel fnName k
   | [], .nil, _, _, hdrStart, bodyStart, _, prog, nextLbl', h => by
-    simp only [List.length_nil, allocBlockLabels, compileTBlocks, Option.some.injEq,
-      Prod.mk.injEq] at h
+    dsimp only [List.length_nil, allocBlockLabels, compileTBlocks] at h
+    simp only [Option.some.injEq, Prod.mk.injEq] at h
     rcases h with ⟨rfl, rfl⟩
-    exact ⟨Nat.le_refl _, List.nodup_nil, fun l hl => by simp [Kraken.Program.labels] at hl⟩
+    exact ⟨Nat.le_refl _, List.nodup_nil, fun _ hl => nomatch hl⟩
   | ts :: sig, .cons b bs, nv, lblStack, hdrStart, bodyStart, hsep, prog, nextLbl', h => by
     simp only [List.length_cons] at hsep h
-    simp only [allocBlockLabels, compileTBlocks] at h
+    dsimp only [allocBlockLabels, compileTBlocks] at h
     cases hb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack bodyStart with
     | none => simp [hb] at h
     | some resB =>
@@ -512,7 +517,7 @@ end
 
 /-- Every label emitted by `compileTFlatFn f` is of the form `mkBlockLabel f.name k` and
 all labels in `prog` are pairwise distinct. -/
-theorem compileTFlatFn_labels_unique_and_prefixed {f : TFlatFn} {prog : Program}
+private theorem compileTFlatFn_labels_unique_and_prefixed {f : TFlatFn} {prog : Program}
     (h : compileTFlatFn f = some prog) :
     (Kraken.Program.labels prog).Nodup ∧
     ∀ l ∈ Kraken.Program.labels prog, ∃ k, l = mkBlockLabel f.name k := by
@@ -551,18 +556,18 @@ private theorem compileTFlatModule_labels_mem {fns : List TFlatFn} {prog : Progr
       ∃ f ∈ fns, l = f.name ∨ ∃ k, l = mkBlockLabel f.name k := by
   induction fns generalizing prog with
   | nil =>
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; intro l hl; simp [Kraken.Program.labels] at hl
+    dsimp only [compileTFlatModule] at h
+    injection h with h; subst h; intro _ hl; cases hl
   | cons f rest ih =>
-    simp only [compileTFlatModule] at h
+    dsimp only [compileTFlatModule] at h
     cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
+    | none => rw [hf] at h; cases h
     | some cF =>
       cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
+      | none => rw [hf, hr] at h; cases h
       | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
+        rw [hf, hr] at h
+        injection h with h; subst h
         intro l hl
         rw [program_labels_cons_label, program_labels_append, List.mem_cons,
           List.mem_append] at hl
@@ -580,19 +585,19 @@ private theorem compileTFlatModule_labels_unique_aux :
       compileTFlatModule fns = some prog →
       (Kraken.Program.labels prog).Nodup
   | [], _, _, _, h => by
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; exact List.nodup_nil
+    dsimp only [compileTFlatModule] at h
+    injection h with h; subst h; exact List.nodup_nil
   | f :: rest, prog, hnd, hnocoll, h => by
     simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
-    simp only [compileTFlatModule] at h
+    dsimp only [compileTFlatModule] at h
     cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
+    | none => rw [hf] at h; cases h
     | some cF =>
       cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
+      | none => rw [hf, hr] at h; cases h
       | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
+        rw [hf, hr] at h
+        injection h with h; subst h
         have hF := compileTFlatFn_labels_unique_and_prefixed hf
         have hR := compileTFlatModule_labels_unique_aux hnd.2
           (fun f1 hf1 f2 hf2 => hnocoll f1 (List.mem_cons_of_mem _ hf1)
@@ -634,13 +639,17 @@ private theorem emitLoadArg_isSome_of_check {rd : Reg} {t : Ty} {a : Arg K t}
     (emitLoadArg rd t a slotOf).isSome = true := by
   cases a with
   | var idx =>
-    simp only [checkRv32Arg] at h
-    simp [emitLoadArg, h]
+    dsimp only [checkRv32Arg] at h
+    dsimp only [emitLoadArg]
+    rw [h]; rfl
   | imm c =>
-    simp only [checkRv32Arg, Bool.and_eq_true] at h
+    dsimp only [checkRv32Arg] at h
+    rw [Bool.and_eq_true] at h
     cases hw : rv32ValToWord t c with
-    | none => simp [hw] at h
-    | some w => simp [emitLoadArg, h.1, hw]
+    | none => rw [hw] at h; cases h.2
+    | some w =>
+      dsimp only [emitLoadArg]
+      rw [h.1, hw]; rfl
 
 private theorem emitBinOp_isSome_of_check {t : Ty} {a b : Arg K t} {body : List Directive}
     {dstSlot : Nat} {slotOf : Nat → Nat}
@@ -648,17 +657,21 @@ private theorem emitBinOp_isSome_of_check {t : Ty} {a b : Arg K t} {body : List 
     (emitBinOp t a b body dstSlot slotOf).isSome = true := by
   have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) ha
   have h1 := emitLoadArg_isSome_of_check (rd := .t1) (slotOf := slotOf) hb
-  cases e0 : emitLoadArg .t0 t a slotOf <;> simp [e0] at h0
-  cases e1 : emitLoadArg .t1 t b slotOf <;> simp [e1] at h1
-  simp [emitBinOp, e0, e1]
+  cases e0 : emitLoadArg .t0 t a slotOf with
+  | none => rw [e0] at h0; cases h0
+  | some _ =>
+    cases e1 : emitLoadArg .t1 t b slotOf with
+    | none => rw [e1] at h1; cases h1
+    | some _ => dsimp only [emitBinOp]; rw [e0, e1]; rfl
 
 private theorem emitUnOp_isSome_of_check {t : Ty} {a : Arg K t} {body : List Directive}
     {dstSlot : Nat} {slotOf : Nat → Nat}
     (ha : checkRv32Arg t a = true) :
     (emitUnOp t a body dstSlot slotOf).isSome = true := by
   have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) ha
-  cases e0 : emitLoadArg .t0 t a slotOf <;> simp [e0] at h0
-  simp [emitUnOp, e0]
+  cases e0 : emitLoadArg .t0 t a slotOf with
+  | none => rw [e0] at h0; cases h0
+  | some _ => dsimp only [emitUnOp]; rw [e0]; rfl
 
 private theorem w8_16_32_of_beq {n : Nat}
     (h : (n == 8 || n == 16 || n == 32) = true) :
@@ -672,12 +685,12 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
   cases code with
   | copy t =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; rw [Bool.and_true] at hargs
     dsimp only [emitOp]
     exact emitUnOp_isSome_of_check hargs
   | add t | sub t | mul t =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     cases t with
     | bits n =>
       have hw : isRv32IntWidth n = true := hsup
@@ -687,7 +700,7 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | bool | float _ | pair _ _ => cases hsup
   | and t | or t | xor t =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     cases t with
     | bool =>
       dsimp only [emitOp]
@@ -700,7 +713,7 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | float _ | pair _ _ => cases hsup
   | shl t | lshr t | ashr t =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     cases t with
     | bits n =>
       rcases w8_16_32_of_beq hsup with rfl | rfl | rfl
@@ -716,7 +729,7 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | bool | float _ | pair _ _ => cases hsup
   | neg t =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; rw [Bool.and_true] at hargs
     cases t with
     | bits n =>
       have hw : isRv32IntWidth n = true := hsup
@@ -726,7 +739,7 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | bool | float _ | pair _ _ => cases hsup
   | not t =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; rw [Bool.and_true] at hargs
     cases t with
     | bool =>
       dsimp only [emitOp]
@@ -739,14 +752,14 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | float _ | pair _ _ => cases hsup
   | udiv n | urem n =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     have hw : isRv32IntWidth n = true := hsup
     dsimp only [emitOp]
     rw [ite_eq_left_iff.mpr (fun h => absurd hw h)]
     exact emitBinOp_isSome_of_check hargs.1 hargs.2
   | sdiv n | srem n =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     rcases w8_16_32_of_beq hsup with rfl | rfl | rfl
     · dsimp only [emitOp]
       rw [ite_eq_left (by decide)]
@@ -759,7 +772,7 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
       exact emitBinOp_isSome_of_check hargs.1 hargs.2
   | cmp o t _ _ =>
     rcases args with ⟨a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     cases t with
     | bits n =>
       have hw : isRv32IntWidth n = true := hsup
@@ -769,26 +782,32 @@ private theorem emitOp_isSome_of_check {sig rs : List Ty} {code : OpCode sig rs}
     | bool | float _ | pair _ _ => cases hsup
   | select t =>
     rcases args with ⟨c, a, b, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_eq_true, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; simp only [Bool.and_eq_true, Bool.and_true] at hargs
     have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) hargs.1
     have h1 := emitLoadArg_isSome_of_check (rd := .t1) (slotOf := slotOf) hargs.2.1
     have h2 := emitLoadArg_isSome_of_check (rd := .t2) (slotOf := slotOf) hargs.2.2
-    cases e0 : emitLoadArg .t0 .bool c slotOf <;> simp [e0] at h0
-    cases e1 : emitLoadArg .t1 t a slotOf <;> simp [e1] at h1
-    cases e2 : emitLoadArg .t2 t b slotOf <;> simp [e2] at h2
-    dsimp only [emitOp]
-    rw [e0, e1, e2]
-    rfl
+    cases e0 : emitLoadArg .t0 .bool c slotOf with
+    | none => rw [e0] at h0; cases h0
+    | some _ =>
+      cases e1 : emitLoadArg .t1 t a slotOf with
+      | none => rw [e1] at h1; cases h1
+      | some _ =>
+        cases e2 : emitLoadArg .t2 t b slotOf with
+        | none => rw [e2] at h2; cases h2
+        | some _ =>
+          dsimp only [emitOp]
+          rw [e0, e1, e2]
+          rfl
   | ofBool n =>
     rcases args with ⟨c, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; rw [Bool.and_true] at hargs
     have hw : isRv32IntWidth n = true := hsup
     dsimp only [emitOp]
     rw [ite_eq_left_iff.mpr (fun h => absurd hw h)]
     exact emitUnOp_isSome_of_check hargs
   | zext m n | sext m n | trunc m n =>
     rcases args with ⟨a, ⟨⟩⟩
-    simp only [checkRv32Args, Bool.and_true] at hargs
+    dsimp only [checkRv32Args] at hargs; rw [Bool.and_true] at hargs
     dsimp only [rv32SupportedOp] at hsup
     dsimp only [emitOp]
     rw [ite_eq_left_iff.mpr (fun h => absurd hsup h)]
@@ -799,13 +818,15 @@ private theorem emitLoadHeap_isSome_of_check {t : Ty} {a : Arg K i64} {dstSlot :
     {slotOf : Nat → Nat} (ht : rv32LoadLegalTy t = true) (ha : checkRv32Arg i64 a = true) :
     (emitLoadHeap t a dstSlot slotOf).isSome = true := by
   have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) ha
-  cases e0 : emitLoadArg .t0 i64 a slotOf <;> simp [e0] at h0
-  cases t with
-  | bool => simp [emitLoadHeap, e0]
-  | bits n =>
-    rcases w8_16_32_of_beq ht with rfl | rfl | rfl <;>
-      simp [emitLoadHeap, e0]
-  | float _ | pair _ _ => cases ht
+  cases e0 : emitLoadArg .t0 i64 a slotOf with
+  | none => rw [e0] at h0; cases h0
+  | some _ =>
+    cases t with
+    | bool => dsimp only [emitLoadHeap]; rw [e0]; rfl
+    | bits n =>
+      rcases w8_16_32_of_beq ht with rfl | rfl | rfl <;>
+        (dsimp only [emitLoadHeap]; rw [e0]; rfl)
+    | float _ | pair _ _ => cases ht
 
 private theorem emitStoreHeap_isSome_of_check {t : Ty} {v : Arg K t} {a : Arg K i64}
     {slotOf : Nat → Nat} (ht : rv32StoreLegalTy t = true)
@@ -816,48 +837,64 @@ private theorem emitStoreHeap_isSome_of_check {t : Ty} {v : Arg K t} {a : Arg K 
     obtain rfl : n = 32 := beq_iff_eq.mp ht
     have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) ha
     have h1 := emitLoadArg_isSome_of_check (rd := .t1) (slotOf := slotOf) hv
-    cases e0 : emitLoadArg .t0 i64 a slotOf <;> simp [e0] at h0
-    cases e1 : emitLoadArg .t1 (.bits 32) v slotOf <;> simp [e1] at h1
-    simp [emitStoreHeap, e0, e1]
+    cases e0 : emitLoadArg .t0 i64 a slotOf with
+    | none => rw [e0] at h0; cases h0
+    | some _ =>
+      cases e1 : emitLoadArg .t1 (.bits 32) v slotOf with
+      | none => rw [e1] at h1; cases h1
+      | some _ =>
+        change (match emitLoadArg .t0 i64 a slotOf, emitLoadArg .t1 (.bits 32) v slotOf with
+          | some cAddr, some cVal =>
+            some (cAddr ++ cVal ++
+              ([.instr ⟨.SW .t1 { base := .t0, offset := .int64 0 }⟩] : List Directive))
+          | _, _ => none).isSome = true
+        rw [e0, e1]; rfl
   | bool | float _ | pair _ _ => cases ht
 
 private theorem emitStoreRegsToSlots_isSome :
     ∀ {regs : List Reg} {slot n : Nat},
       n ≤ regs.length → (emitStoreRegsToSlots regs slot n).isSome = true
-  | _, _, 0, _ => by simp [emitStoreRegsToSlots]
+  | _, _, 0, _ => by unfold emitStoreRegsToSlots; rfl
   | [], _, _ + 1, h => by simp at h
   | r :: rs, slot, n + 1, h => by
     have h' : n ≤ rs.length := by simp at h; omega
     have ih := emitStoreRegsToSlots_isSome (regs := rs) (slot := slot + 1) h'
-    cases e : emitStoreRegsToSlots rs (slot + 1) n <;> simp [e] at ih
-    simp [emitStoreRegsToSlots, e]
+    cases e : emitStoreRegsToSlots rs (slot + 1) n with
+    | none => rw [e] at ih; cases ih
+    | some _ => dsimp only [emitStoreRegsToSlots]; rw [e]; rfl
 
 private theorem emitLoadArgsToRegs_isSome {slotOf : Nat → Nat} :
     ∀ {regs : List Reg} {ts : List Ty} {args : Tup (Arg K) ts},
       ts.length ≤ regs.length → checkRv32Args args = true →
       (emitLoadArgsToRegs slotOf regs args).isSome = true
-  | _, [], (), _, _ => by simp [emitLoadArgsToRegs]
+  | _, [], (), _, _ => by unfold emitLoadArgsToRegs; rfl
   | [], _ :: _, _, hlen, _ => by simp at hlen
   | r :: rs, t :: ts, (a, as), hlen, hchk => by
-    simp only [checkRv32Args, Bool.and_eq_true] at hchk
+    dsimp only [checkRv32Args] at hchk; rw [Bool.and_eq_true] at hchk
     have h0 := emitLoadArg_isSome_of_check (rd := r) (slotOf := slotOf) hchk.1
     have hrest := emitLoadArgsToRegs_isSome (slotOf := slotOf) (regs := rs)
       (by simp at hlen; omega) hchk.2
-    cases e0 : emitLoadArg r t a slotOf <;> simp [e0] at h0
-    cases er : emitLoadArgsToRegs slotOf rs as <;> simp [er] at hrest
-    simp [emitLoadArgsToRegs, e0, er]
+    cases e0 : emitLoadArg r t a slotOf with
+    | none => rw [e0] at h0; cases h0
+    | some _ =>
+      cases er : emitLoadArgsToRegs slotOf rs as with
+      | none => rw [er] at hrest; cases hrest
+      | some _ => dsimp only [emitLoadArgsToRegs]; rw [e0, er]; rfl
 
 private theorem emitArgsToTmp_isSome {slotOf : Nat → Nat} :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} (tmpSlot : Nat),
       checkRv32Args args = true → (emitArgsToTmp slotOf args tmpSlot).isSome = true
   | [], (), _, _ => rfl
   | t :: _, (a, as), tmpSlot, hchk => by
-    simp only [checkRv32Args, Bool.and_eq_true] at hchk
+    dsimp only [checkRv32Args] at hchk; rw [Bool.and_eq_true] at hchk
     have h0 := emitLoadArg_isSome_of_check (rd := .t0) (slotOf := slotOf) hchk.1
     have hrest := emitArgsToTmp_isSome (slotOf := slotOf) (tmpSlot + 1) hchk.2
-    cases e0 : emitLoadArg .t0 t a slotOf <;> simp [e0] at h0
-    cases er : emitArgsToTmp slotOf as (tmpSlot + 1) <;> simp [er] at hrest
-    simp [emitArgsToTmp, e0, er]
+    cases e0 : emitLoadArg .t0 t a slotOf with
+    | none => rw [e0] at h0; cases h0
+    | some _ =>
+      cases er : emitArgsToTmp slotOf as (tmpSlot + 1) with
+      | none => rw [er] at hrest; cases hrest
+      | some _ => dsimp only [emitArgsToTmp]; rw [e0, er]; rfl
 
 private theorem listGet?_isSome_of_lt {α : Type} :
     ∀ {xs : List α} {i : Nat}, i < xs.length → (listGet? xs i).isSome = true
@@ -873,9 +910,11 @@ private theorem lt_of_listGet?_isSome {α : Type} :
 
 private theorem pushTypes_length {α : Type} :
     ∀ (xs acc : List α), (pushTypes xs acc).length = xs.length + acc.length
-  | [], acc => by simp [pushTypes]
+  | [], acc => by dsimp only [pushTypes, List.length_nil]; omega
   | x :: xs, acc => by
-    simp only [pushTypes, pushTypes_length xs (x :: acc), List.length_cons]
+    dsimp only [pushTypes]
+    rw [pushTypes_length xs (x :: acc)]
+    simp only [List.length_cons]
     omega
 
 mutual
@@ -951,8 +990,9 @@ private theorem compileTFlat_isSome_of_check (fnName : Sym) (tmpBase numSlots fb
       rcases resE with ⟨cE, nl1⟩
       have ht := compileTFlat_isSome_of_check fnName tmpBase numSlots fb hrs t Γ Δ nv lblStack
         nl1 hlen hwf.1.2 hchk.1.2
-      cases et : compileTFlat fnName tmpBase numSlots fb t nv lblStack nl1 <;> simp [et] at ht
-      simp [et]
+      cases et : compileTFlat fnName tmpBase numSlots fb t nv lblStack nl1 with
+      | none => rw [et] at ht; cases ht
+      | some _ => dsimp only; rw [et]; rfl
   | .jump j args, Γ, Δ, nv, lblStack, nextLbl, hlen, hwf, hchk => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [checkTFlat] at hchk; simp only [Bool.and_eq_true] at hchk
@@ -998,8 +1038,9 @@ private theorem compileTFlat_isSome_of_check (fnName : Sym) (tmpBase numSlots fb
         hlen' (allocBlockLabels_length _ _ _ _) hwf.1 hchk.1.2
       cases eb : compileTBlocks fnName tmpBase numSlots fb bodies nv
           (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
-          (allocBlockLabels fnName nv nextLbl sig.length) nl2 <;> simp [eb] at hb
-      simp [eb]
+          (allocBlockLabels fnName nv nextLbl sig.length) nl2 with
+      | none => rw [eb] at hb; cases hb
+      | some _ => dsimp only; rw [eb]; rfl
 
 private theorem compileTBlocks_isSome_of_check (fnName : Sym) (tmpBase numSlots fb : Nat)
     {allowed : List SigEntry} {rs : List Ty} (hrs : rs.length ≤ 8) :
@@ -1015,20 +1056,20 @@ private theorem compileTBlocks_isSome_of_check (fnName : Sym) (tmpBase numSlots 
   | _ :: _, .cons _ _, _, _, _, _, [], _, _, he, _, _ => by simp at he
   | ts :: sig, .cons b bs, Γ, Δ, nv, lblStack, (lbl, db) :: rest, nextLbl,
       hlen, he, hwf, hchk => by
-    simp only [TBlocks.wfCheck, Bool.and_eq_true] at hwf
-    simp only [checkTBlocks, Bool.and_eq_true] at hchk
+    dsimp only [TBlocks.wfCheck] at hwf; rw [Bool.and_eq_true] at hwf
+    dsimp only [checkTBlocks] at hchk; rw [Bool.and_eq_true] at hchk
     have hb := compileTFlat_isSome_of_check fnName tmpBase numSlots fb hrs b (pushTypes ts Γ) Δ
       (nv + ts.length) lblStack nextLbl hlen hwf.1 hchk.1
-    simp only [compileTBlocks]
+    dsimp only [compileTBlocks]
     cases eb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
-    | none => simp [eb] at hb
+    | none => rw [eb] at hb; cases hb
     | some resB =>
       rcases resB with ⟨cB, nl1⟩
       have hbs := compileTBlocks_isSome_of_check fnName tmpBase numSlots fb hrs bs Γ Δ nv
         lblStack rest nl1 hlen (by simp at he; omega) hwf.2 hchk.2
-      cases ebs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 <;>
-        simp [ebs] at hbs
-      simp [ebs]
+      cases ebs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 with
+      | none => rw [ebs] at hbs; cases hbs
+      | some _ => dsimp only; rw [ebs]; rfl
 end
 
 /-- Every function passing `checkTFlatFn` compiles successfully (`some prog`). -/
@@ -1053,13 +1094,16 @@ private theorem compileTFlatModule_isSome_of_acyclic :
       (compileTFlatModule fns).isSome = true
   | _, [], _ => rfl
   | allowed, f :: rest, h => by
-    simp only [checkTFlatFnsAcyclic, Bool.and_eq_true] at h
+    dsimp only [checkTFlatFnsAcyclic] at h; rw [Bool.and_eq_true] at h
     have hf := compileTFlatFn_isSome_of_check h.1
     have hr := compileTFlatModule_isSome_of_acyclic h.2
-    simp only [compileTFlatModule]
-    cases ef : compileTFlatFn f <;> simp [ef] at hf
-    cases er : compileTFlatModule rest <;> simp [er] at hr
-    rfl
+    dsimp only [compileTFlatModule]
+    cases ef : compileTFlatFn f with
+    | none => rw [ef] at hf; cases hf
+    | some _ =>
+      cases er : compileTFlatModule rest with
+      | none => rw [er] at hr; cases hr
+      | some _ => rfl
 
 /-- Every module passing `checkTFlatModule` compiles successfully (`some prog`). -/
 theorem compileTFlatModule_isSome_of_check {fns : List TFlatFn}
@@ -1072,20 +1116,25 @@ theorem compileTFlatModule_isSome_of_check {fns : List TFlatFn}
 
 private theorem program_usedLabels_append (p1 p2 : Program) :
     Program.usedLabels (p1 ++ p2) = Program.usedLabels p1 ++ Program.usedLabels p2 := by
-  simp [Program.usedLabels, List.flatMap_append]
+  dsimp only [Program.usedLabels]
+  exact List.flatMap_append
 
 private theorem listGet?_mem {α : Type} :
     ∀ {xs : List α} {i : Nat} {x : α}, listGet? xs i = some x → x ∈ xs
   | [], _, _, h => by cases h
   | a :: _, 0, _, h => by
-    simp only [listGet?, Option.some.injEq] at h; subst h; exact List.mem_cons_self ..
+    dsimp only [listGet?] at h; injection h with h; subst h; exact List.mem_cons_self ..
   | _ :: xs, i + 1, _, h => List.mem_cons_of_mem _ (listGet?_mem h)
 
 private theorem mem_pushTypes_iff {α : Type} :
     ∀ {xs acc : List α} {x : α}, x ∈ pushTypes xs acc ↔ x ∈ xs ∨ x ∈ acc
-  | [], acc, x => by simp [pushTypes]
+  | [], acc, x => by
+    dsimp only [pushTypes]
+    exact ⟨Or.inr, fun h => h.elim (fun h0 => nomatch h0) id⟩
   | a :: xs, acc, x => by
-    simp only [pushTypes, mem_pushTypes_iff, List.mem_cons]
+    dsimp only [pushTypes]
+    rw [mem_pushTypes_iff]
+    simp only [List.mem_cons]
     constructor
     · rintro (hxs | rfl | hacc)
       · exact Or.inl (Or.inr hxs)
@@ -1222,12 +1271,12 @@ private theorem compileTFlat_usedLabels_mem {fnName : Sym} {tmpBase numSlots fb 
             · exact Or.inl (by
                 simp only [program_labels_append, List.mem_append, h1, true_or, or_true])
             · exact Or.inr (Or.inl h2)
-            · exact Or.inr (Or.inr (by simp [flatCallees, h3]))
+            · exact Or.inr (Or.inr (List.mem_append_right _ h3))
           · rcases compileTFlat_usedLabels_mem t nv lblStack nl1 ht l hlT with h1 | h2 | h3
             · exact Or.inl (by
                 simp only [program_labels_append, List.mem_append, h1, or_true])
             · exact Or.inr (Or.inl h2)
-            · exact Or.inr (Or.inr (by simp [flatCallees, h3]))
+            · exact Or.inr (Or.inr (List.mem_append_left _ h3))
   | .jump j args, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hl : listGet? lblStack j with
@@ -1300,7 +1349,7 @@ private theorem compileTFlat_usedLabels_mem {fnName : Sym} {tmpBase numSlots fb 
             · exact Or.inl
                 (by rw [program_labels_append]; exact List.mem_append_right _ (hhdr e heNew))
             · exact Or.inr (Or.inl (List.mem_map.mpr ⟨e, heOld, rfl⟩))
-          · exact Or.inr (Or.inr (by simp [flatCallees, h3]))
+          · exact Or.inr (Or.inr (List.mem_append_right _ h3))
         · rcases compileTBlocks_usedLabels_mem bodies nv _ _ nl2 hb l hlB with h1 | h2 | h3
           · exact Or.inl (by rw [program_labels_append]; exact List.mem_append_right _ h1)
           · rw [List.mem_map] at h2
@@ -1309,7 +1358,7 @@ private theorem compileTFlat_usedLabels_mem {fnName : Sym} {tmpBase numSlots fb 
             · exact Or.inl
                 (by rw [program_labels_append]; exact List.mem_append_right _ (hhdr e heNew))
             · exact Or.inr (Or.inl (List.mem_map.mpr ⟨e, heOld, rfl⟩))
-          · exact Or.inr (Or.inr (by simp [flatCallees, h3]))
+          · exact Or.inr (Or.inr (List.mem_append_left _ h3))
 
 private theorem compileTBlocks_headers_in_labels {fnName : Sym} {tmpBase numSlots fb : Nat}
     {rs : List Ty} :
@@ -1319,22 +1368,22 @@ private theorem compileTBlocks_headers_in_labels {fnName : Sym} {tmpBase numSlot
       compileTBlocks fnName tmpBase numSlots fb bs nv lblStack entries nextLbl =
         some (prog, nextLbl') →
       ∀ e ∈ entries, e.1 ∈ Kraken.Program.labels prog
-  | _, .nil, _, _, [], _, _, _, h => by intro e he; cases he
+  | _, .nil, _, _, [], _, _, _, _ => fun _ he => nomatch he
   | _, .nil, _, _, _ :: _, _, _, _, h => by cases h
   | _, .cons _ _, _, _, [], _, _, _, h => by cases h
   | _, .cons (ts := ts) b bs, nv, lblStack, (lbl, db) :: rest, nextLbl, prog, nextLbl', h => by
-    simp only [compileTBlocks] at h
+    dsimp only [compileTBlocks] at h
     cases hb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
-    | none => simp [hb] at h
+    | none => rw [hb] at h; cases h
     | some resB =>
       rcases resB with ⟨cB, nl1⟩
-      simp only [hb] at h
+      rw [hb] at h; dsimp only at h
       cases hbs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 with
-      | none => simp [hbs] at h
+      | none => rw [hbs] at h; cases h
       | some resBs =>
         rcases resBs with ⟨cBs, nl2⟩
-        simp only [hbs, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hbs] at h
+        injection h with h; injection h with h1 _; subst h1
         intro e he
         rw [program_labels_cons_label, program_labels_append, List.mem_cons, List.mem_append]
         rcases List.mem_cons.mp he with rfl | hrest
@@ -1354,28 +1403,27 @@ private theorem compileTBlocks_usedLabels_mem {fnName : Sym} {tmpBase numSlots f
         l ∈ lblStack.map Prod.fst ∨
         l ∈ blocksCallees bs
   | _, .nil, _, _, [], _, _, _, h => by
-    simp only [compileTBlocks, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩; intro l hl; cases hl
+    dsimp only [compileTBlocks] at h
+    injection h with h; injection h with h1 _; subst h1; intro _ hl; cases hl
   | _, .nil, _, _, _ :: _, _, _, _, h => by cases h
   | _, .cons _ _, _, _, [], _, _, _, h => by cases h
   | _, .cons (ts := ts) b bs, nv, lblStack, (lbl, db) :: rest, nextLbl, prog, nextLbl', h => by
-    simp only [compileTBlocks] at h
+    dsimp only [compileTBlocks] at h
     cases hb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
-    | none => simp [hb] at h
+    | none => rw [hb] at h; cases h
     | some resB =>
       rcases resB with ⟨cB, nl1⟩
-      simp only [hb] at h
+      rw [hb] at h; dsimp only at h
       cases hbs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 with
-      | none => simp [hbs] at h
+      | none => rw [hbs] at h; cases h
       | some resBs =>
         rcases resBs with ⟨cBs, nl2⟩
-        simp only [hbs, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hbs] at h
+        injection h with h; injection h with h1 _; subst h1
         intro l hlu
-        have hlab0 : Program.usedLabels [.label lbl] = [] := rfl
         have hcons : Program.usedLabels (.label lbl :: (cB ++ cBs)) =
-            Program.usedLabels cB ++ Program.usedLabels cBs := by
-          simp [Program.usedLabels, Directive.usedLabels, List.flatMap_append]
+            Program.usedLabels cB ++ Program.usedLabels cBs :=
+          program_usedLabels_append cB cBs
         rw [hcons, List.mem_append] at hlu
         rcases hlu with hlB | hlBs
         · rcases compileTFlat_usedLabels_mem b (nv + ts.length) lblStack nextLbl hb l hlB with
@@ -1384,14 +1432,14 @@ private theorem compileTBlocks_usedLabels_mem {fnName : Sym} {tmpBase numSlots f
               rw [program_labels_cons_label, program_labels_append]
               exact List.mem_cons_of_mem _ (List.mem_append_left _ h1))
           · exact Or.inr (Or.inl h2)
-          · exact Or.inr (Or.inr (by simp [blocksCallees, h3]))
+          · exact Or.inr (Or.inr (List.mem_append_left _ h3))
         · rcases compileTBlocks_usedLabels_mem bs nv lblStack rest nl1 hbs l hlBs with
             h1 | h2 | h3
           · exact Or.inl (by
               rw [program_labels_cons_label, program_labels_append]
               exact List.mem_cons_of_mem _ (List.mem_append_right _ h1))
           · exact Or.inr (Or.inl h2)
-          · exact Or.inr (Or.inr (by simp [blocksCallees, h3]))
+          · exact Or.inr (Or.inr (List.mem_append_right _ h3))
 end
 
 mutual
@@ -1437,7 +1485,7 @@ private theorem blocksCallees_in_allowed {allowed : List SigEntry} {rs : List Ty
       ∀ g ∈ blocksCallees bs, g ∈ allowed.map Prod.fst
   | _, .nil, _ => fun _ hx => nomatch hx
   | _, .cons b bs, h => by
-    simp only [checkTBlocks, Bool.and_eq_true] at h
+    dsimp only [checkTBlocks] at h; rw [Bool.and_eq_true] at h
     intro x hx
     rcases List.mem_append.mp hx with hb | hbs
     · exact flatCallees_in_allowed b h.1 x hb
@@ -1474,15 +1522,15 @@ private theorem compileTFlatModule_fnNames_in_labels :
       ∀ f ∈ fns, f.name ∈ Kraken.Program.labels prog
   | [], _, _, _, hf => nomatch hf
   | f :: rest, prog, h, g, hg => by
-    simp only [compileTFlatModule] at h
+    dsimp only [compileTFlatModule] at h
     cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
+    | none => rw [hf] at h; cases h
     | some cF =>
       cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
+      | none => rw [hf, hr] at h; cases h
       | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
+        rw [hf, hr] at h
+        injection h with h; subst h
         rw [program_labels_cons_label, program_labels_append]
         rcases List.mem_cons.mp hg with rfl | hrest
         · exact List.mem_cons_self ..
@@ -1496,23 +1544,23 @@ private theorem compileTFlatModule_usedLabels_aux :
       ∀ l ∈ Program.usedLabels prog,
         l ∈ Kraken.Program.labels prog ∨ l ∈ allowed.map Prod.fst
   | _, [], _, _, h => by
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; intro l hl; cases hl
+    dsimp only [compileTFlatModule] at h
+    injection h with h; subst h; intro _ hl; cases hl
   | allowed, f :: rest, prog, hchk, h => by
-    simp only [checkTFlatFnsAcyclic, Bool.and_eq_true] at hchk
-    simp only [compileTFlatModule] at h
+    dsimp only [checkTFlatFnsAcyclic] at hchk; rw [Bool.and_eq_true] at hchk
+    dsimp only [compileTFlatModule] at h
     cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
+    | none => rw [hf] at h; cases h
     | some cF =>
       cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
+      | none => rw [hf, hr] at h; cases h
       | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
+        rw [hf, hr] at h
+        injection h with h; subst h
         intro l hlu
         have hcons : Program.usedLabels (.label f.name :: (cF ++ cR)) =
-            Program.usedLabels cF ++ Program.usedLabels cR := by
-          simp [Program.usedLabels, Directive.usedLabels, List.flatMap_append]
+            Program.usedLabels cF ++ Program.usedLabels cR :=
+          program_usedLabels_append cF cR
         rw [hcons, List.mem_append] at hlu
         rcases hlu with hlF | hlR
         · rcases compileTFlatFn_usedLabels_mem hf l hlF with h1 | h2
@@ -1551,31 +1599,17 @@ private theorem checkTFlatFnsAcyclic_split :
   | seen, g :: rest, [], f, post, hchk, hsplit => by
     simp only [List.nil_append, List.cons.injEq] at hsplit
     rcases hsplit with ⟨rfl, _⟩
-    simp only [checkTFlatFnsAcyclic, Bool.and_eq_true] at hchk
+    dsimp only [checkTFlatFnsAcyclic] at hchk; rw [Bool.and_eq_true] at hchk
     simpa [List.append_nil] using hchk.1
   | seen, g :: rest, g' :: pre', f, post, hchk, hsplit => by
     simp only [List.cons_append, List.cons.injEq] at hsplit
     rcases hsplit with ⟨rfl, hrest⟩
-    simp only [checkTFlatFnsAcyclic, Bool.and_eq_true] at hchk
+    dsimp only [checkTFlatFnsAcyclic] at hchk; rw [Bool.and_eq_true] at hchk
     have hnext := hchk.2
     rw [show (seen.map fun h => (h.name, h.as, h.rs)) ++ [(g.name, g.as, g.rs)] =
         (seen ++ [g]).map (fun h => (h.name, h.as, h.rs)) by simp] at hnext
     have ih := checkTFlatFnsAcyclic_split (seen ++ [g]) rest pre' f post hnext hrest
     simpa [List.append_assoc] using ih
-
-private theorem findFlatFn_mem_and_name :
-    ∀ {fns : List TFlatFn} {g : Sym} {f : TFlatFn},
-      findFlatFn fns g = some f → f ∈ fns ∧ f.name = g
-  | [], _, _, h => by cases h
-  | x :: rest, g, f, h => by
-    simp only [findFlatFn] at h
-    split at h
-    · next heq =>
-      simp only [Option.some.injEq] at h
-      subst h
-      exact ⟨List.mem_cons_self .., beq_iff_eq.mp heq⟩
-    · have ⟨hm, hn⟩ := findFlatFn_mem_and_name h
-      exact ⟨List.mem_cons_of_mem _ hm, hn⟩
 
 private theorem findFlatFn_eq_of_mem_nodup {fns : List TFlatFn} {f : TFlatFn}
     (hnd : (fns.map TFlatFn.name).Nodup) (hf : f ∈ fns) :
@@ -1626,7 +1660,7 @@ private theorem calleesBound_stabilizes {fns : List TFlatFn}
     cases fuel with
     | zero => omega
     | succ fuel' =>
-      simp only [calleesBound]
+      dsimp only [calleesBound]
       apply listMaxBy_congr
       intro c hc
       obtain ⟨callee, hcal_k, hfind⟩ := hsplit_all hf c hc
@@ -1661,9 +1695,9 @@ theorem fnStackBound_callee_le {fns : List TFlatFn} (hchk : checkTFlatModule fns
     (by simpa [List.take_length] using hcal_fns) (fns.length + 1) (Nat.le_succ _)
   have hle : fnFrameBytes callee + calleesBound fns fns.length (flatCallees callee.body) ≤
       calleesBound fns (fns.length + 1) (flatCallees f.body) := by
-    simp only [calleesBound]
+    dsimp only [calleesBound]
     refine Nat.le_trans (Nat.le_of_eq ?_) (listMaxBy_le hg)
-    simp [hfind]
+    rw [hfind]
   omega
 
 /-! ## 9. Kernel-Reducible Smoke Checks & Axiom Hygiene (`<= std3`) -/

@@ -349,128 +349,133 @@ theorem emitLoadSlot_ra_ct [Host] (slotIdx : Nat) {k0 : Nat}
   dsimp only at hk0 hwp hstraight ⊢
   by_cases hfit : 4 * slotIdx < 2048
   · simp only [hfit, ↓reduceIte] at hk0 hwp hstraight ⊢
-    have hevSub0 := subHost_init_ev (Q := Qlw) hk0 hstraight.2.1 hwp
     let lwOp : Operation :=
       .LW .ra { base := .sp, offset := .int64 (Int64.ofNat (4 * slotIdx)) }
-    have hpi : ([.instr ⟨lwOp⟩] : Program)[0]? = some (.instr ⟨lwOp⟩) := rfl
-    have hdHost := host_prog_at_of_sub hk0 hpi
-    have hdHost0 : Host.prog[k0]? = some (.instr ⟨lwOp⟩) := by
-      rwa [Nat.add_zero] at hdHost
-    let Δ : Kraken.RISCV.CT.LeakTrace 32 :=
-      [.execPc (Host.addrOf (k0 + 0)),
-       .load (ps.sp + (Int64.ofNat (4 * slotIdx)).toBitVec.setWidth 32) .W32]
-    let ps' : PubState := { ps with k := k0 + 0 + 1, raReg := ra, raStack := raRest }
-    have hpub : pubStepSilent ps = some (ps', Δ) := by
-      rcases ps with ⟨pk, _, _, _, _, _, _, _⟩
-      obtain ⟨hh, _, _, _⟩ := hag
-      dsimp only [ps', Δ] at hh hk hras ⊢; subst hh; subst hras; rw [hk]
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]
-      rw [hdHost0]; rfl
-    have hi0 : 0 < ([.instr ⟨lwOp⟩] : Program).length := Nat.zero_lt_succ 0
-    have hstep1 := subHost_inv_step1 (Q := Qlw) hk0 hstraight.2.1 hi0 hpi rfl
-      (by rw [Nat.add_zero]; exact hevSub0)
-    have hctStep : stepCT .rv32im .zkt Host.exe ⟨⟨s, Host.addrOf (k0 + 0)⟩, tr⟩
-        (fun st' =>
-          Eventually (step1 .rv32im (@Host.exe (subHost [.instr ⟨lwOp⟩] k0 hk0 hstraight.2.1)))
-            (fun st => (st.pc = Host.addrOf (k0 + 1) ∧ Qlw st.data) ∨ False) st'.ms ∧
-          st'.ms.pc = Host.addrOf (k0 + 1) ∧
-          (∀ r, r ≠ .ra → st'.ms.data.regs.get r = s.regs.get r) ∧
-          st'.leak = tr ++ Δ) := by
-      rw [Host.stepCT_iff_interp_zkt hdHost]
-      rw [Host.step1_iff_interp .rv32im hdHost (host_size_pos_of_instr hdHost)] at hstep1
-      have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt
-          ⟨lwOp⟩ ⟨Host.addrOf (k0 + 0), Host.addrOf (k0 + 0 + 1)⟩ s = Δ := by
-        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-          ConstExpr.interp!, Δ, lwOp]; rw [hag.2.1]
-      rw [hleak]
-      exact effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ⟨h1, hpc, hregs, rfl⟩) _
-        (instr_interp_all_and hstep1 (load_all_preserves_regs hstep1))
-    rw [Nat.add_zero] at hctStep
-    refine .step _ _ hctStep ?_
-    rintro st' ⟨hevEnd, hpc', hregs', hleak'⟩
-    have hpost := subHost_extract_post (Q := Qlw) (s := st'.ms.data) hk0 hstraight.2.1
-      (all_instr_of_isStraightRv32im hstraight)
-      (by rcases st' with ⟨⟨d', pc'⟩, lk'⟩; dsimp only at hpc' hevEnd ⊢; subst hpc'; exact hevEnd)
-    exact .done _ ⟨hpc', hpost.1, hpost.2.1, hpost.2.2, ps', Δ,
-      ⟨hag.1, by rw [hregs' .sp (by decide), hag.2.1], hpost.2.2,
-        fun v hv => by rw [hregs' .t3 (by decide), hag.2.2.2 v hv]⟩,
-      rfl, rfl, rfl, rfl, rfl, PubSteps.singleSilent hag.1 hpub, hleak'⟩
+    have hsw := stepCT_of_wp_sandwich
+      (cPre := []) (cMid := [.instr ⟨lwOp⟩]) (cPost := [])
+      (P := fun s₁ => s₁ = s) (Q := Qlw)
+      (PubRel := fun p p' => p'.sp = p.sp ∧ p'.raReg = ra ∧
+        p'.raStack = raRest ∧ p'.retIdxStack = p.retIdxStack)
+      (srcEvs := []) (tr := tr) (by rfl) hstraight (.nil false) (.nil false) hk0 hwp
+      (fun {h} => @Program.wp_nil .rv32im h _ _ _ rfl) hk hag
+      (fun s₁ ps₁ tr₁ hs₁ hk₁ hag₁ hsp₁ _ hras₁ hret₁ _ hev₁ => by
+        subst s₁
+        have hpi : ([.instr ⟨lwOp⟩] : Program)[0]? = some (.instr ⟨lwOp⟩) := rfl
+        have hdHost0 : Host.prog[k0]? = some (.instr ⟨lwOp⟩) := by
+          have hd := host_prog_at_of_sub hk0 hpi; rwa [Nat.add_zero] at hd
+        let Δ : Kraken.RISCV.CT.LeakTrace 32 :=
+          [.execPc (Host.addrOf (k0 + 0)),
+           .load (ps₁.sp + (Int64.ofNat (4 * slotIdx)).toBitVec.setWidth 32) .W32]
+        let ps₂ : PubState := { ps₁ with k := k0 + 0 + 1, raReg := ra, raStack := raRest }
+        have hpub : pubStepSilent ps₁ = some (ps₂, Δ) := by
+          have hras1' : ps₁.raStack = ra :: raRest := hras₁.trans hras
+          rcases ps₁ with ⟨_, _, _, _, _, _, _, _⟩
+          obtain ⟨hh₁, _, _, _⟩ := hag₁
+          dsimp only [ps₂, Δ, List.length_nil] at hh₁ hk₁ hras1' ⊢
+          rw [Nat.add_zero] at hk₁; subst hh₁; subst hras1'; rw [hk₁]
+          unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hdHost0]; rfl
+        have hi0 : 0 < ([.instr ⟨lwOp⟩] : Program).length := Nat.zero_lt_succ 0
+        have hstep1 := subHost_inv_step1 (Q := Qlw) hk0 hstraight.2.1 hi0 hpi rfl hev₁
+        have hdHost := host_prog_at_of_sub hk0 hpi
+        have hctStep : stepCT .rv32im .zkt Host.exe ⟨⟨s, Host.addrOf (k0 + 0)⟩, tr₁⟩
+            (fun st' =>
+              Eventually (step1 .rv32im (@Host.exe (subHost [.instr ⟨lwOp⟩] k0 hk0 hstraight.2.1)))
+                (fun st => (st.pc = Host.addrOf (k0 + 1) ∧ Qlw st.data) ∨ False) st'.ms ∧
+              st'.ms.pc = Host.addrOf (k0 + 0 + 1) ∧
+              (∀ r, r ≠ .ra → st'.ms.data.regs.get r = s.regs.get r) ∧
+              st'.leak = tr₁ ++ Δ) := by
+          rw [Host.stepCT_iff_interp_zkt hdHost]
+          rw [Host.step1_iff_interp .rv32im hdHost (host_size_pos_of_instr hdHost)] at hstep1
+          have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt
+              ⟨lwOp⟩ ⟨Host.addrOf (k0 + 0), Host.addrOf (k0 + 0 + 1)⟩ s = Δ := by
+            dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+              ConstExpr.interp!, Δ, lwOp]; rw [hag₁.2.1]
+          rw [hleak]
+          exact effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ⟨h1, hpc, hregs, rfl⟩) _
+            (instr_interp_all_and hstep1 (load_all_preserves_regs hstep1))
+        refine .step _ _ hctStep ?_
+        rintro st' ⟨hevEnd, hpc', hregs', hleak'⟩
+        have hpost := subHost_extract_post (Q := Qlw) (s := st'.ms.data) hk0 hstraight.2.1
+          (all_instr_of_isStraightRv32im hstraight)
+          (by rcases st' with ⟨⟨d', pc'⟩, lk'⟩; dsimp only at hpc' hevEnd ⊢
+              rw [Nat.add_zero] at hpc'; subst hpc'; exact hevEnd)
+        exact .done _ ⟨hpc', hevEnd, ps₂, Δ,
+          ⟨hag₁.1, by rw [hregs' .sp (by decide), hag₁.2.1], hpost.2.2,
+            fun v hv => by rw [hregs' .t3 (by decide), hag₁.2.2.2 v hv]⟩,
+          rfl, ⟨hsp₁, rfl, rfl, hret₁⟩, PubSteps.singleSilent hag₁.1 hpub, hleak'⟩)
+      (fun ⟨h1, h2, h3, h4⟩ hs hr hrs hrt => ⟨hs.trans h1, hr.trans h2, hrs.trans h3, hrt.trans h4⟩)
+    refine eventually_weaken _ _ _ _ ?_ hsw
+    rintro st ⟨hpc, ⟨h1, h2, h3⟩, ps', Δ, hag', hk', ⟨hsp', hra', hras', hret'⟩, hst, hlk⟩
+    exact ⟨hpc, h1, h2, h3, ps', Δ, hag', hk', hsp', hra', hras', hret', hst, hlk⟩
   · simp only [hfit, ↓reduceIte] at hk0 hwp hstraight ⊢
     let cPre := emitLi32 .t3 (BitVec.ofNat 32 (4 * slotIdx)) ++ [.instr ⟨.ADD .t3 .sp .t3⟩]
-    have hPreEq : emitLi32 .t3 (BitVec.ofNat 32 (4 * slotIdx)) ++
-        [.instr ⟨.ADD .t3 .sp .t3⟩, .instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] =
-        cPre ++ [.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] := by
-      simp [cPre, List.append_assoc]
-    rw [hPreEq] at hk0 hwp hstraight ⊢
-    have hevSub0 := subHost_init_ev (Q := Qlw) hk0 hstraight.2.1 hwp
-    have hcPreInf : WP.IsInfixAt cPre
-        (cPre ++ [.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩]) 0 :=
-      ⟨[.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩], by simp⟩
-    have hlock := stepCT_lockstep_subHost_pubPlainSeq (Q := Qlw) (tr := tr)
-      hk0 hstraight.2.1 hstraight.2.2
-      ((pubPlainSeq_emitLi32_t3 _ false).append (.cons .addT3SpT3 (.nil true)))
-      (i0 := 0) hcPreInf (by simpa using hk) hag (fun h => by cases h)
-      (by rw [Nat.add_zero]; exact hevSub0)
-    refine eventually_trans _ _ _ _ hlock ?_
-    rintro ⟨⟨s₁, pc₁⟩, lk₁⟩ ⟨hpc₁, hev₁, ps₁, Δ₁, hag₁, hk₁, hsp₁, _, hras₁, hret₁, ht3₁,
-      hsteps₁, hleak₁⟩
-    dsimp only at hpc₁ hev₁ hleak₁ ⊢
-    simp only [Nat.add_zero] at hpc₁ hk₁
-    subst hpc₁; subst hleak₁
-    obtain ⟨v3, hv3⟩ := Option.isSome_iff_exists.mp (ht3₁ rfl)
-    have hpi : (cPre ++ [.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩])[cPre.length]? =
-        some (.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩) := by simp
-    have hiLt : cPre.length <
-        (cPre ++ ([.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] : Program)).length := by
-      simp
-    have hdHost := host_prog_at_of_sub hk0 hpi
-    have hstep1 := subHost_inv_step1 (Q := Qlw) hk0 hstraight.2.1 hiLt hpi rfl hev₁
-    let Δ₂ : Kraken.RISCV.CT.LeakTrace 32 :=
-      [.execPc (Host.addrOf (k0 + cPre.length)), .load v3 .W32]
-    let ps₂ : PubState := { ps₁ with k := k0 + cPre.length + 1, raReg := ra, raStack := raRest }
-    have hpub₂ : pubStepSilent ps₁ = some (ps₂, Δ₂) := by
-      have hras1' : ps₁.raStack = ra :: raRest := hras₁.trans hras
-      rcases ps₁ with ⟨_, _, _, _, _, _, _, _⟩
-      obtain ⟨hh₁, _, _, _⟩ := hag₁
-      dsimp only [ps₂, Δ₂] at hh₁ hk₁ hv3 hras1' ⊢
-      subst hh₁; subst hk₁; subst hv3; subst hras1'
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hdHost]; rfl
-    have hct₂ : stepCT .rv32im .zkt Host.exe
-        ⟨⟨s₁, Host.addrOf (k0 + cPre.length)⟩, tr ++ Δ₁⟩
-        (fun st' =>
-          Eventually (step1 .rv32im (@Host.exe (subHost _ k0 hk0 hstraight.2.1)))
-            (fun st => (st.pc = Host.addrOf
-                (k0 + (cPre ++ ([.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] :
-                  Program)).length) ∧ Qlw st.data) ∨ False) st'.ms ∧
-          st'.ms.pc = Host.addrOf (k0 + cPre.length + 1) ∧
-          (∀ r, r ≠ .ra → st'.ms.data.regs.get r = s₁.regs.get r) ∧
-          st'.leak = (tr ++ Δ₁) ++ Δ₂) := by
-      rw [Host.stepCT_iff_interp_zkt hdHost]
-      rw [Host.step1_iff_interp .rv32im hdHost (host_size_pos_of_instr hdHost)] at hstep1
-      have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt
-          ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩
-          ⟨Host.addrOf (k0 + cPre.length), Host.addrOf (k0 + cPre.length + 1)⟩ s₁ = Δ₂ := by
-        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-          ConstExpr.interp!, Δ₂]; rw [hag₁.2.2.2 v3 hv3, bv_off0_rv32, BitVec.add_zero]
-      rw [hleak]
-      exact effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ⟨h1, hpc, hregs, rfl⟩) _
-        (instr_interp_all_and hstep1 (load_all_preserves_regs hstep1))
-    refine .step _ _ hct₂ ?_
-    rintro st₂ ⟨hevEnd, hpc₂, hregs₂, hleak₂⟩
-    have hlenEq : k0 + cPre.length + 1 =
-        k0 +
-          (cPre ++ ([.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] : Program)).length := by
-      simp [List.length_append, Nat.add_assoc]
-    have hpost := subHost_extract_post (Q := Qlw) (s := st₂.ms.data) hk0 hstraight.2.1
-      (all_instr_of_isStraightRv32im hstraight)
-      (by rcases st₂ with ⟨⟨d', pc'⟩, lk'⟩; dsimp only at hpc₂ hevEnd ⊢
-          rw [hlenEq] at hpc₂; subst hpc₂; exact hevEnd)
-    exact .done _ ⟨by rwa [← hlenEq], hpost.1, hpost.2.1, hpost.2.2, ps₂, Δ₁ ++ Δ₂,
-      ⟨hag₁.1, by rw [hregs₂ .sp (by decide), hag₁.2.1], hpost.2.2,
-        fun v hv => by rw [hregs₂ .t3 (by decide), hag₁.2.2.2 v hv]⟩,
-      by dsimp only [ps₂]; rw [hlenEq], hsp₁, rfl, rfl, hret₁,
-      by simpa using hsteps₁.trans (PubSteps.singleSilent hag₁.1 hpub₂),
-      by simpa [List.append_assoc] using hleak₂⟩
+    have hsw := stepCT_of_wp_sandwich
+      (cPre := cPre) (cMid := [.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩]) (cPost := [])
+      (P := fun _ => True) (Q := Qlw)
+      (PubRel := fun p p' => p'.sp = p.sp ∧ p'.raReg = ra ∧
+        p'.raStack = raRest ∧ p'.retIdxStack = p.retIdxStack)
+      (srcEvs := []) (tr := tr) (by simp [cPre, List.append_assoc]) hstraight
+      ((pubPlainSeq_emitLi32_t3 _ false).append (.cons .addT3SpT3 (.nil true))) (.nil false)
+      hk0 hwp
+      (fun {h} => by apply Program.wp_append; apply emitLi32_wp; apply wp_add; trivial)
+      hk hag
+      (fun s₁ ps₁ tr₁ _ hk₁ hag₁ hsp₁ _ hras₁ hret₁ ht3₁ hev₁ => by
+        obtain ⟨v3, hv3⟩ := Option.isSome_iff_exists.mp (ht3₁ rfl)
+        let pFull : Program := emitLi32 .t3 (BitVec.ofNat 32 (4 * slotIdx)) ++
+          [.instr ⟨.ADD .t3 .sp .t3⟩, .instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩]
+        have hpi : pFull[cPre.length]? =
+            some (.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩) := by
+          have : pFull = cPre ++ [.instr ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩] := by
+            simp [pFull, cPre, List.append_assoc]
+          rw [this]; simp
+        have hiLt : cPre.length < pFull.length := (List.getElem?_eq_some_iff.mp hpi).1
+        have hdHost := host_prog_at_of_sub hk0 hpi
+        have hstep1 := subHost_inv_step1 (Q := Qlw) hk0 hstraight.2.1 hiLt hpi rfl hev₁
+        let Δ₂ : Kraken.RISCV.CT.LeakTrace 32 :=
+          [.execPc (Host.addrOf (k0 + cPre.length)), .load v3 .W32]
+        let ps₂ : PubState := { ps₁ with k := k0 + cPre.length + 1, raReg := ra, raStack := raRest }
+        have hpub₂ : pubStepSilent ps₁ = some (ps₂, Δ₂) := by
+          have hras1' : ps₁.raStack = ra :: raRest := hras₁.trans hras
+          rcases ps₁ with ⟨_, _, _, _, _, _, _, _⟩
+          obtain ⟨hh₁, _, _, _⟩ := hag₁
+          dsimp only [ps₂, Δ₂] at hh₁ hk₁ hv3 hras1' ⊢
+          subst hh₁; subst hk₁; subst hv3; subst hras1'
+          unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hdHost]; rfl
+        have hct₂ : stepCT .rv32im .zkt Host.exe
+            ⟨⟨s₁, Host.addrOf (k0 + cPre.length)⟩, tr₁⟩
+            (fun st' =>
+              Eventually (step1 .rv32im (@Host.exe (subHost pFull k0 hk0 hstraight.2.1)))
+                (fun st => (st.pc = Host.addrOf (k0 + pFull.length) ∧ Qlw st.data) ∨ False)
+                st'.ms ∧
+              st'.ms.pc = Host.addrOf (k0 + cPre.length + 1) ∧
+              (∀ r, r ≠ .ra → st'.ms.data.regs.get r = s₁.regs.get r) ∧
+              st'.leak = tr₁ ++ Δ₂) := by
+          rw [Host.stepCT_iff_interp_zkt hdHost]
+          rw [Host.step1_iff_interp .rv32im hdHost (host_size_pos_of_instr hdHost)] at hstep1
+          have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt
+              ⟨.LW .ra { base := .t3, offset := .int64 0 }⟩
+              ⟨Host.addrOf (k0 + cPre.length), Host.addrOf (k0 + cPre.length + 1)⟩ s₁ = Δ₂ := by
+            dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+              ConstExpr.interp!, Δ₂]; rw [hag₁.2.2.2 v3 hv3, bv_off0_rv32, BitVec.add_zero]
+          rw [hleak]
+          exact effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ⟨h1, hpc, hregs, rfl⟩) _
+            (instr_interp_all_and hstep1 (load_all_preserves_regs hstep1))
+        refine .step _ _ hct₂ ?_
+        rintro st₂ ⟨hevEnd, hpc₂, hregs₂, hleak₂⟩
+        have hlenEq : k0 + cPre.length + 1 = k0 + pFull.length := by
+          simp [pFull, cPre, List.length_append]; omega
+        have hpost := subHost_extract_post (Q := Qlw) (s := st₂.ms.data) hk0 hstraight.2.1
+          (all_instr_of_isStraightRv32im hstraight)
+          (by rcases st₂ with ⟨⟨d', pc'⟩, lk'⟩; dsimp only at hpc₂ hevEnd ⊢
+              rw [hlenEq] at hpc₂; subst hpc₂; exact hevEnd)
+        exact .done _ ⟨hpc₂, hevEnd, ps₂, Δ₂,
+          ⟨hag₁.1, by rw [hregs₂ .sp (by decide), hag₁.2.1], hpost.2.2,
+            fun v hv => by rw [hregs₂ .t3 (by decide), hag₁.2.2.2 v hv]⟩,
+          rfl, ⟨hsp₁, rfl, rfl, hret₁⟩, PubSteps.singleSilent hag₁.1 hpub₂, hleak₂⟩)
+      (fun ⟨h1, h2, h3, h4⟩ hs hr hrs hrt => ⟨hs.trans h1, hr.trans h2, hrs.trans h3, hrt.trans h4⟩)
+    refine eventually_weaken _ _ _ _ ?_ hsw
+    rintro st ⟨hpc, ⟨h1, h2, h3⟩, ps', Δ, hag', hk', ⟨hsp', hra', hras', hret'⟩, hst, hlk⟩
+    exact ⟨hpc, h1, h2, h3, ps', Δ, hag', hk', hsp', hra', hras', hret', hst, hlk⟩
 
 /-! ### Variable-Latency `DIV`/`REM` & Complete `emitOp_ct` -/
 
@@ -557,9 +562,17 @@ private theorem div_rem_ct_helper [Host] {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n 
         intro r2 h2 hvb2
         have ht0_eq : r2.get .t0 = va.zeroExtend 32 := by
           rw [h2 .t0 (by simp)]
-          rcases hn with rfl | rfl | rfl <;> simpa [Rv32ValHolds, BitVec.zeroExtend] using hva1
+          rcases hn with rfl | rfl | rfl
+          · exact hva1
+          · exact hva1
+          · have h : r1.get .t0 = va := hva1
+            rw [h, BitVec.zeroExtend, BitVec.setWidth_eq]
         have ht1_eq : r2.get .t1 = vb.zeroExtend 32 := by
-          rcases hn with rfl | rfl | rfl <;> simpa [Rv32ValHolds, BitVec.zeroExtend] using hvb2
+          rcases hn with rfl | rfl | rfl
+          · exact hvb2
+          · exact hvb2
+          · have h : r2.get .t1 = vb := hvb2
+            rw [h, BitVec.zeroExtend, BitVec.setWidth_eq]
         exact hpreWp r2 ht0_eq ht1_eq
       have hsw := stepCT_of_wp_sandwich
         (cPre := preAll) (cMid := [.instr ⟨divOp⟩]) (cPost := postAll)
@@ -660,7 +673,25 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
         (fun h => by cases h))
     rintro st ⟨hpc, hq, ps', Δ, hag', hk', hsp', hra', hras', hret', _, hsteps', hleak'⟩
     exact ⟨hpc, hq, ps', Δ, hag', hk', hsp', hra', hras', hret', hsteps', hleak'⟩
-  · cases dstSlots with
+  · have hsext2_wp : ∀ {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32) (hnLe : n ≤ 32)
+        {va vb : BitVec n} (r2 : RegFile 32),
+        r2.get .t0 = va.zeroExtend 32 → r2.get .t1 = vb.zeroExtend 32 →
+        ∀ [h : Kraken.RISCV.Host],
+          @Program.wp .rv32im h (emitSextFrom .t0 n ++ emitSextFrom .t1 n)
+            (fun s3 => s3.regs.get .t0 = va.signExtend 32 ∧ s3.regs.get .t1 = vb.signExtend 32)
+            (fun _ _ => False) { s with regs := r2, dmem := s.dmem } := by
+      intro n hn hnLe va vb r2 ht0 ht1 h
+      apply Program.wp_append
+      apply emitSextFrom_wp .t0 (by decide) hn
+      apply emitSextFrom_wp .t1 (by decide) hn
+      refine ⟨?_, ?_⟩
+      all_goals
+        simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
+          RegFile.get_set_same _ (show Reg.t1 ≠ .x0 by decide),
+          RegFile.get_set_of_ne _ (show Reg.t0 ≠ .t1 by decide),
+          RegFile.get_set_of_ne _ (show Reg.t1 ≠ .t0 by decide),
+          ht0, ht1, setWidth_zeroExtend_eq hnLe]
+    cases dstSlots with
     | nil => cases hemit
     | cons dstSlot rest =>
       cases rest with
@@ -718,17 +749,7 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
                 (pubPlainSeq_emitSextFrom .t1 n b (by decide) (by decide) (by decide)))
               (fun b => pubPlainSeq_emitMaskWidth .t0 n b (by decide) (by decide) (by decide))
               (Or.inr (Or.inr (Or.inl rfl)))
-              hsp4 hmem hargs.1 hargs.2.1
-              (fun r2 ht0 ht1 {h} => by
-                apply Program.wp_append
-                apply emitSextFrom_wp .t0 (by decide) hn
-                apply emitSextFrom_wp .t1 (by decide) hn
-                simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
-                  RegFile.get_set_same _ (show Reg.t1 ≠ .x0 by decide),
-                  RegFile.get_set_of_ne _ (show Reg.t0 ≠ .t1 by decide),
-                  RegFile.get_set_of_ne _ (show Reg.t1 ≠ .t0 by decide),
-                  ht0, ht1, setWidth_zeroExtend_eq hnLe]
-                exact ⟨rfl, rfl⟩)
+              hsp4 hmem hargs.1 hargs.2.1 (hsext2_wp hn hnLe)
               (fun ps₁ hh₁ hd₁ => by
                 rcases ps₁ with ⟨_, _, _, _, _, _, _, _⟩; dsimp only at hh₁ hd₁ ⊢; subst hh₁
                 unfold pubStepEvent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd₁]; rfl)
@@ -736,15 +757,13 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
                 dsimp only [Operation.leakEvents, Operation.ctClass, CtProfile.zkt]
                 rw [ht0, ht1]; rfl)
               hk0 hwpFull hk hag
-          · have h32 : n = 32 := beq_iff_eq.mp hn32
-            subst h32
+          · have h32 := beq_iff_eq.mp hn32; subst h32
             exact div_rem_ct_helper (Or.inr (Or.inr rfl)) (preBody := []) (postBody := [])
               (divOp := .DIV .t0 .t0 .t1) (rvK := .div)
               (srcEv := .varOp (.sdiv 32) [⟨32, va⟩, ⟨32, vb⟩])
               (lhs := va.signExtend 32) (rhs := vb.signExtend 32)
               hemit hstraight (fun b => .nil b) (fun b => .nil b)
-              (Or.inr (Or.inr (Or.inl rfl)))
-              hsp4 hmem hargs.1 hargs.2.1
+              (Or.inr (Or.inr (Or.inl rfl))) hsp4 hmem hargs.1 hargs.2.1
               (fun _ ht0 ht1 {h} => @Program.wp_nil .rv32im h _ _ _
                 ⟨by simpa [BitVec.zeroExtend, BitVec.signExtend] using ht0,
                  by simpa [BitVec.zeroExtend, BitVec.signExtend] using ht1⟩)
@@ -772,17 +791,7 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
                 (pubPlainSeq_emitSextFrom .t1 n b (by decide) (by decide) (by decide)))
               (fun b => pubPlainSeq_emitMaskWidth .t0 n b (by decide) (by decide) (by decide))
               (Or.inr (Or.inr (Or.inr rfl)))
-              hsp4 hmem hargs.1 hargs.2.1
-              (fun r2 ht0 ht1 {h} => by
-                apply Program.wp_append
-                apply emitSextFrom_wp .t0 (by decide) hn
-                apply emitSextFrom_wp .t1 (by decide) hn
-                simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
-                  RegFile.get_set_same _ (show Reg.t1 ≠ .x0 by decide),
-                  RegFile.get_set_of_ne _ (show Reg.t0 ≠ .t1 by decide),
-                  RegFile.get_set_of_ne _ (show Reg.t1 ≠ .t0 by decide),
-                  ht0, ht1, setWidth_zeroExtend_eq hnLe]
-                exact ⟨rfl, rfl⟩)
+              hsp4 hmem hargs.1 hargs.2.1 (hsext2_wp hn hnLe)
               (fun ps₁ hh₁ hd₁ => by
                 rcases ps₁ with ⟨_, _, _, _, _, _, _, _⟩; dsimp only at hh₁ hd₁ ⊢; subst hh₁
                 unfold pubStepEvent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd₁]; rfl)
@@ -790,15 +799,13 @@ theorem emitOp_ct [Host] {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (
                 dsimp only [Operation.leakEvents, Operation.ctClass, CtProfile.zkt]
                 rw [ht0, ht1]; rfl)
               hk0 hwpFull hk hag
-          · have h32 : n = 32 := beq_iff_eq.mp hn32
-            subst h32
+          · have h32 := beq_iff_eq.mp hn32; subst h32
             exact div_rem_ct_helper (Or.inr (Or.inr rfl)) (preBody := []) (postBody := [])
               (divOp := .REM .t0 .t0 .t1) (rvK := .rem)
               (srcEv := .varOp (.srem 32) [⟨32, va⟩, ⟨32, vb⟩])
               (lhs := va.signExtend 32) (rhs := vb.signExtend 32)
               hemit hstraight (fun b => .nil b) (fun b => .nil b)
-              (Or.inr (Or.inr (Or.inr rfl)))
-              hsp4 hmem hargs.1 hargs.2.1
+              (Or.inr (Or.inr (Or.inr rfl))) hsp4 hmem hargs.1 hargs.2.1
               (fun _ ht0 ht1 {h} => @Program.wp_nil .rv32im h _ _ _
                 ⟨by simpa [BitVec.zeroExtend, BitVec.signExtend] using ht0,
                  by simpa [BitVec.zeroExtend, BitVec.signExtend] using ht1⟩)
@@ -986,8 +993,8 @@ private theorem subHost_stepCT_zkt_preserve_t0 [Host]
 
 private theorem addr64_to_t0 {w : BitVec 32} {addr64 : BitVec 64}
     (h : Rv32ValHolds w i64 addr64) : w = addr64.setWidth 32 := by
-  simp only [Rv32ValHolds] at h
-  rw [h]
+  have h' : addr64 = w.zeroExtend 64 := h
+  rw [h']
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
   have hlt : w.toNat < 2 ^ 32 := w.isLt
@@ -1109,6 +1116,48 @@ theorem emitLoadHeap_ct [Host] (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat)
               (by decide) (by decide) (by decide) hpi hk₁ hag₁ ht0₁ hev₁)
           rintro st ⟨hpc, _, hev', ps₂, Δ₂, hag₂, hk₂, hs₂, hr₂, hrs₂, hrt₂, _, hst₂, hlk₂⟩
           exact ⟨hpc, hev', ps₂, Δ₂, hag₂, hk₂, hs₂, hr₂, hrs₂, hrt₂, hst₂, hlk₂⟩
+  have stepFinalByte : ∀ (idx : Nat) (off : Int64) (sh : Nat)
+      (hoff : off ≠ 0) (hsh : sh < 32),
+      prog[idx]? = some (.instr ⟨.LBU .t2 { base := .t0, offset := .int64 off }⟩) →
+      prog[idx + 1]? = some (.instr ⟨.SLLI .t2 .t2 sh⟩) →
+      prog[idx + 2]? = some (.instr ⟨.OR .t0 .t1 .t2⟩) →
+      ∀ (sA : MachineData 32) (psA : PubState) (lkA : Kraken.RISCV.CT.LeakTrace 32),
+        psA.k = k0 + idx → PubStateAgrees psA sA →
+        sA.regs.get .t0 = addr64.setWidth 32 → psA.heapAddr = some (addr64.setWidth 32) →
+        Eventually (step1 .rv32im (@Host.exe (subHost prog k0 hk0 hstraight.2.1)))
+          (fun st => (st.pc = Host.addrOf (k0 + prog.length) ∧ Q st.data) ∨ False)
+          ⟨sA, Host.addrOf (k0 + idx)⟩ →
+        Eventually (stepCT .rv32im .zkt Host.exe)
+          (fun st => st.ms.pc = Host.addrOf (k0 + (idx + 3)) ∧
+            Eventually (step1 .rv32im (@Host.exe (subHost prog k0 hk0 hstraight.2.1)))
+              (fun st' => (st'.pc = Host.addrOf (k0 + prog.length) ∧ Q st'.data) ∨ False) st.ms ∧
+            ∃ psB ΔB, PubStateAgrees psB st.ms.data ∧
+              psB.k = k0 + (idx + 3) ∧ psB.sp = psA.sp ∧ psB.raReg = psA.raReg ∧
+              psB.raStack = psA.raStack ∧ psB.retIdxStack = psA.retIdxStack ∧
+              PubSteps psA [] ΔB psB ∧ st.leak = lkA ++ ΔB)
+          ⟨⟨sA, Host.addrOf (k0 + idx)⟩, lkA⟩ := by
+    intro idx off sh hoff hsh hiA hiB hiC sA psA lkA hkA hagA ht0A hhA hevA
+    refine eventually_trans _ _ _ _
+      (subHost_stepCT_lbu_off hk0 hstraight.2.1 hoff hiA hkA hagA ht0A hhA hevA) ?_
+    rintro ⟨⟨sB, pcB⟩, lkB⟩ ⟨hpcB, ht0B, hevB, psB, ΔB, hagB, hkB, hspB, hraB, hrasB, hretB,
+      _, hstepsB, hleakB⟩
+    dsimp only at hpcB ht0B hevB hleakB ⊢; subst hpcB; subst hleakB
+    refine eventually_trans _ _ _ _
+      (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 hiB (Or.inl ⟨sh, hsh, rfl⟩)
+        (by omega) hagB ht0B (by simpa [Nat.add_assoc] using hevB)) ?_
+    rintro ⟨⟨sC, pcC⟩, lkC⟩ ⟨hpcC, ht0C, hevC, psC, ΔC, hagC, hkC, hspC, hraC, hrasC, hretC,
+      _, hstepsC, hleakC⟩
+    dsimp only at hpcC ht0C hevC hleakC ⊢; subst hpcC; subst hleakC
+    refine eventually_weaken _ _ _ _ ?_
+      (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 hiC (Or.inr (Or.inr rfl))
+        (by omega) hagC (ht0C (fun h => Operation.noConfusion h))
+        (by simpa [Nat.add_assoc] using hevC))
+    rintro stD ⟨hpcD, _, hevD, psD, ΔD, hagD, hkD, hspD, hraD, hrasD, hretD, _, hstepsD, hleakD⟩
+    exact ⟨by simpa [Nat.add_assoc] using hpcD, hevD, psD, ΔB ++ ΔC ++ ΔD, hagD, by omega,
+      hspD.trans (hspC.trans hspB), hraD.trans (hraC.trans hraB),
+      hrasD.trans (hrasC.trans hrasB), hretD.trans (hretC.trans hretB),
+      by simpa [List.append_assoc] using (hstepsB.trans hstepsC).trans hstepsD,
+      by simpa [List.append_assoc] using hleakD⟩
   cases t with
   | bool => exact case1Byte hemit
   | float _ | pair _ _ => cases hemit
@@ -1225,36 +1274,25 @@ theorem emitLoadHeap_ct [Host] (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat)
             rintro ⟨⟨s₄, pc₄⟩, lk₄⟩ ⟨hpc₄, ht0₄, hev₄, ps₄, Δ₄, hag₄, hk₄, hsp₄, hra₄, hras₄, hret₄,
               hheap₄, hsteps₄, hleak₄⟩
             dsimp only at hpc₄ ht0₄ hev₄ hleak₄ ⊢; subst hpc₄; subst hleak₄
-            refine eventually_trans _ _ _ _
-              (subHost_stepCT_lbu_off hk0 hstraight.2.1 (by decide) (hgetB 7 (by decide))
-                (by omega) hag₄ ht0₄ hheap₄ (by simpa [Nat.add_assoc] using hev₄)) ?_
-            rintro ⟨⟨s₅, pc₅⟩, lk₅⟩ ⟨hpc₅, ht0₅, hev₅, ps₅, Δ₅, hag₅, hk₅, hsp₅, hra₅, hras₅, hret₅,
-              _, hsteps₅, hleak₅⟩
-            dsimp only at hpc₅ ht0₅ hev₅ hleak₅ ⊢; subst hpc₅; subst hleak₅
-            refine eventually_trans _ _ _ _
-              (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 (hgetB 8 (by decide))
-                (Or.inl ⟨24, by decide, rfl⟩) (by omega) hag₅ ht0₅
-                (by simpa [Nat.add_assoc] using hev₅)) ?_
-            rintro ⟨⟨s₆, pc₆⟩, lk₆⟩ ⟨hpc₆, ht0₆, hev₆, ps₆, Δ₆, hag₆, hk₆, hsp₆, hra₆, hras₆, hret₆,
-              _, hsteps₆, hleak₆⟩
-            dsimp only at hpc₆ ht0₆ hev₆ hleak₆ ⊢; subst hpc₆; subst hleak₆
             refine eventually_weaken _ _ _ _ ?_
-              (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 (hgetB 9 (by decide))
-                (Or.inr (Or.inr rfl)) (by omega) hag₆ (ht0₆ (by decide))
-                (by simpa [Nat.add_assoc] using hev₆))
-            rintro st₇ ⟨hpc₇, _, hev₇, ps₇, Δ₇, hag₇, hk₇, hsp₇, hra₇, hras₇, hret₇, _, hsteps₇,
-              hleak₇⟩
-            have hpcEq : k0 + (cAddr.length + 9) + 1 = k0 + cAddr.length + body10.length := by
+              (stepFinalByte (cAddr.length + 7) 3 24 (by decide) (by decide)
+                (hgetB 7 (by decide))
+                (by rw [show cAddr.length + 7 + 1 = cAddr.length + 8 by omega]
+                    exact hgetB 8 (by decide))
+                (by rw [show cAddr.length + 7 + 2 = cAddr.length + 9 by omega]
+                    exact hgetB 9 (by decide))
+                s₄ ps₄ _ (by omega) hag₄ ht0₄ hheap₄ (by simpa [Nat.add_assoc] using hev₄))
+            rintro st₇ ⟨hpc₇, hev₇, ps₇, Δ₅, hag₇, hk₇, hsp₇, hra₇, hras₇, hret₇, hsteps₇, hleak₇⟩
+            have hpcEq : k0 + (cAddr.length + 7 + 3) = k0 + cAddr.length + body10.length := by
               simp [body10]; omega
             rw [hpcEq] at hpc₇ hk₇
-            exact ⟨hpc₇, hev₇, ps₇, Δ₂ ++ Δ₃ ++ Δ₄ ++ Δ₅ ++ Δ₆ ++ Δ₇, hag₇, hk₇,
-              hsp₇.trans (hsp₆.trans (hsp₅.trans (hsp₄.trans (hsp₃.trans hsp₂)))),
-              hra₇.trans (hra₆.trans (hra₅.trans (hra₄.trans (hra₃.trans hra₂)))),
-              hras₇.trans (hras₆.trans (hras₅.trans (hras₄.trans (hras₃.trans hras₂)))),
-              hret₇.trans (hret₆.trans (hret₅.trans (hret₄.trans (hret₃.trans hret₂)))),
+            exact ⟨hpc₇, hev₇, ps₇, Δ₂ ++ Δ₃ ++ Δ₄ ++ Δ₅, hag₇, hk₇,
+              hsp₇.trans (hsp₄.trans (hsp₃.trans hsp₂)),
+              hra₇.trans (hra₄.trans (hra₃.trans hra₂)),
+              hras₇.trans (hras₄.trans (hras₃.trans hras₂)),
+              hret₇.trans (hret₄.trans (hret₃.trans hret₂)),
               by simpa [List.append_assoc] using
-                ((((hsteps₂.trans hsteps₃).trans hsteps₄).trans hsteps₅).trans hsteps₆).trans
-                  hsteps₇,
+                ((hsteps₂.trans hsteps₃).trans hsteps₄).trans hsteps₇,
               by simpa [List.append_assoc] using hleak₇⟩
       · rw [h16, ite_eq_left rfl] at hemit
         have hn16 : n = 16 := beq_iff_eq.mp h16
@@ -1276,44 +1314,27 @@ theorem emitLoadHeap_ct [Host] (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat)
             have h1 : prog[cAddr.length + 1]? =
                 some (.instr ⟨.LBU .t2 { base := .t0, offset := .int64 1 }⟩) := by
               simp [hpEq, body4, List.append_assoc]
-            have h2 : prog[cAddr.length + 2]? = some (.instr ⟨.SLLI .t2 .t2 8⟩) := by
-              simp [hpEq, body4, List.append_assoc]
-            have h3 : prog[cAddr.length + 3]? = some (.instr ⟨.OR .t0 .t1 .t2⟩) := by
-              simp [hpEq, body4, List.append_assoc]
+            have h2 : prog[cAddr.length + 1 + 1]? = some (.instr ⟨.SLLI .t2 .t2 8⟩) := by
+              simp [hpEq, body4, List.append_assoc, Nat.add_assoc]
+            have h3 : prog[cAddr.length + 1 + 2]? = some (.instr ⟨.OR .t0 .t1 .t2⟩) := by
+              simp [hpEq, body4, List.append_assoc, Nat.add_assoc]
             refine eventually_trans _ _ _ _
               (subHost_stepCT_lbu0 (t := .bits 16) (tr := tr₁) hk0 hstraight.2.1
                 (by decide) (by decide) (by decide) h0 hk₁ hag₁ ht0₁ hev₁) ?_
             rintro ⟨⟨s₂, pc₂⟩, lk₂⟩ ⟨hpc₂, ht0₂, hev₂, ps₂, Δ₂, hag₂, hk₂, hsp₂, hra₂, hras₂, hret₂,
               hheap₂, hsteps₂, hleak₂⟩
             dsimp only at hpc₂ ht0₂ hev₂ hleak₂ ⊢; subst hpc₂; subst hleak₂
-            refine eventually_trans _ _ _ _
-              (subHost_stepCT_lbu_off hk0 hstraight.2.1 (by decide) h1
-                (by omega) hag₂ (ht0₂ (by decide)) hheap₂ (by simpa [Nat.add_assoc] using hev₂)) ?_
-            rintro ⟨⟨s₃, pc₃⟩, lk₃⟩ ⟨hpc₃, ht0₃, hev₃, ps₃, Δ₃, hag₃, hk₃, hsp₃, hra₃, hras₃, hret₃,
-              _, hsteps₃, hleak₃⟩
-            dsimp only at hpc₃ ht0₃ hev₃ hleak₃ ⊢; subst hpc₃; subst hleak₃
-            refine eventually_trans _ _ _ _
-              (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 h2 (Or.inl ⟨8, by decide, rfl⟩)
-                (by omega) hag₃ ht0₃ (by simpa [Nat.add_assoc] using hev₃)) ?_
-            rintro ⟨⟨s₄, pc₄⟩, lk₄⟩ ⟨hpc₄, ht0₄, hev₄, ps₄, Δ₄, hag₄, hk₄, hsp₄, hra₄, hras₄, hret₄,
-              _, hsteps₄, hleak₄⟩
-            dsimp only at hpc₄ ht0₄ hev₄ hleak₄ ⊢; subst hpc₄; subst hleak₄
             refine eventually_weaken _ _ _ _ ?_
-              (subHost_stepCT_zkt_preserve_t0 hk0 hstraight.2.1 h3 (Or.inr (Or.inr rfl))
-                (by omega) hag₄ (ht0₄ (by decide)) (by simpa [Nat.add_assoc] using hev₄))
-            rintro st₅ ⟨hpc₅, _, hev₅, ps₅, Δ₅, hag₅, hk₅, hsp₅, hra₅, hras₅, hret₅, _, hsteps₅,
-              hleak₅⟩
-            have hpcEq : k0 + (cAddr.length + 3) + 1 = k0 + cAddr.length + body4.length := by
+              (stepFinalByte (cAddr.length + 1) 1 8 (by decide) (by decide) h1 h2 h3
+                s₂ ps₂ _ (by omega) hag₂ (ht0₂ (by decide)) hheap₂
+                (by simpa [Nat.add_assoc] using hev₂))
+            rintro st₅ ⟨hpc₅, hev₅, ps₅, Δ₃, hag₅, hk₅, hsp₅, hra₅, hras₅, hret₅, hsteps₅, hleak₅⟩
+            have hpcEq : k0 + (cAddr.length + 1 + 3) = k0 + cAddr.length + body4.length := by
               simp [body4]; omega
             rw [hpcEq] at hpc₅ hk₅
-            exact ⟨hpc₅, hev₅, ps₅, Δ₂ ++ Δ₃ ++ Δ₄ ++ Δ₅, hag₅, hk₅,
-              hsp₅.trans (hsp₄.trans (hsp₃.trans hsp₂)),
-              hra₅.trans (hra₄.trans (hra₃.trans hra₂)),
-              hras₅.trans (hras₄.trans (hras₃.trans hras₂)),
-              hret₅.trans (hret₄.trans (hret₃.trans hret₂)),
-              by simpa [List.append_assoc] using
-                ((hsteps₂.trans hsteps₃).trans hsteps₄).trans hsteps₅,
-              by simpa [List.append_assoc] using hleak₅⟩
+            exact ⟨hpc₅, hev₅, ps₅, Δ₂ ++ Δ₃, hag₅, hk₅,
+              hsp₅.trans hsp₂, hra₅.trans hra₂, hras₅.trans hras₂, hret₅.trans hret₂,
+              hsteps₂.trans hsteps₅, by simpa [List.append_assoc] using hleak₅⟩
     · rw [h8, ite_eq_left rfl] at hemit
       have hn8 : n = 8 := beq_iff_eq.mp h8
       subst hn8

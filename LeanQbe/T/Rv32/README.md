@@ -56,10 +56,11 @@ faster cold elab, `congr_eq 75 → 0`) and Cleanup Track C (`91f1db4e7`) cut `Co
 | [`IselProof.lean`](IselProof.lean) | `emitOp_wp`, heap load/store, and parallel-move proofs. |
 | [`CompileDefs.lean`](CompileDefs.lean) | Frame sizing, `moduleStackBounds`, `checkTFlatModule`, and lowering `compileTFlatModule`. |
 | [`Compile.lean`](Compile.lean) | Label uniqueness, completeness on checked inputs, closed labels, stack-bound lemmas. |
-| [`CompileProofBase.lean`](CompileProofBase.lean) | `wpAligned`, `Rv32HostOk`, `Rv32FnSpec`, slot/frame relations and helper WP lemmas. |
-| [`CompileProof.lean`](CompileProof.lean) | Body, function, and module soundness plus the PHOAS bridge. |
+| [`CompileProofBase.lean`](CompileProofBase.lean) | `wpAligned`, parametric `alignedObs` (`wpGen_alignedObs_iff_of_noStores`), `Rv32HostOk`, `Rv32FnSpec`, slot/frame relations and helper WP lemmas. |
+| [`CompileProof.lean`](CompileProof.lean) | Parametric `ObsSem` execution interface (`Rv32ExecCtx`, `Rv32ExecSem`), unified body/function/module compiler soundness, functional `step1` instantiation, and PHOAS bridge. |
 | [`Assemble.lean`](Assemble.lean) | `assembleProg`, `checkRv32Image`, `allStoresFullWord`, and `hostOfProg` host-to-byteSem bridge. |
 | [`ByteSemBridge.lean`](ByteSemBridge.lean) | `compileTFlatModuleToBytes` and Connection Theorem 1. |
+| [`ImageCertKit.lean`](ImageCertKit.lean) | Kernel-reducible image certificate helpers shared across concrete RV32IM byte witnesses. |
 | [`OracleRv32imBase.lean`](OracleRv32imBase.lean) | Coupling relation `Rv32imRel`, `NoFenceI` / `noFenceIBool`, closed-loop core runner, step-reduction helpers. |
 | [`OracleRv32im.lean`](OracleRv32im.lean) | Oracle agreement and live-core refinement (above). |
 | [`Examples/SumArray32Spec.lean`](Examples/SumArray32Spec.lean) | `addMul32` / `sumArray32` source programs and `Func.wp` specs. |
@@ -68,7 +69,7 @@ faster cold elab, `congr_eq 75 → 0`) and Cleanup Track C (`91f1db4e7`) cut `Co
 | [`Examples/Rv32imEndToEnd.lean`](Examples/Rv32imEndToEnd.lean) | M4-lite end-to-end theorems on `rv32imFullCore`. |
 | [`CtIselBase.lean`](CtIselBase.lean) | `CT-3A` public abstract machine (`PubState`, `pubStepSilent`, `pubStepEvent`, `PubSteps`, `PubRun`, `PubRun_det`) and public-state coupling `PubStateAgrees`. |
 | [`CtIselProof.lean`](CtIselProof.lean) | `CT-3A` Zkt constant-time instruction-selection lemmas across RV32IM ALU, branchless select, heap load/store, and stack moves (`emitOp_ct`). |
-| [`CtCompileBase.lean`](CtCompileBase.lean) | `CT-3A` directive-level CT compiler simulation (`compileTFlat_ct`, `compileTBlocks_ct`, `compileTFlat{Fn,Module}_ctSpec{,_aligned}`). |
+| [`CtCompileBase.lean`](CtCompileBase.lean) | `CT-3A` `Rv32ExecSem` Zkt instantiation (`ctExecSem`) deriving directive-level CT compiler simulation (`compileTFlat_ct`, `compileTBlocks_ct`, `compileTFlat{Fn,Module}_ctSpec{,_aligned}`). |
 | [`CtCompileProof.lean`](CtCompileProof.lean) | `CT-3A` deterministic `rv32ByteLeakTransform`, Host-to-ByteSem CT bridge, framed CT compiler soundness, SmoothCT preservation, operational noninterference, and `ByteIsConstantTimeAt` benchmark certs. |
 | [`Examples/CtMemEqual32Spec.lean`](Examples/CtMemEqual32Spec.lean) | `ct_memequal32` SmoothCT constant-time memory-comparison source program and `Func.wp` / `IsSmoothCT` spec. |
 | [`Examples/CtMemEqual32BytesLiteral.lean`](Examples/CtMemEqual32BytesLiteral.lean) | Import-free RV32IM machine-code byte literal, entry offset, and stack bound for `ct_memequal32`. |

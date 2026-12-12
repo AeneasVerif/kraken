@@ -255,7 +255,8 @@ private theorem execDecoded_jal {img : ByteArray} {baseAddr : BitVec 32}
   simp only [Bool.false_eq_true, ↓reduceIte] at hexec
   rw [int64_ofBitVec_zeroExtend_setWidth, ← hrel.pcEq] at hexec
   by_cases hal : ((k.pc + rvImmJ word).toBitVec.setWidth 32).toNat % 4 = 0
-  · simp only [hal, ↓reduceIte, Kraken.Effects.All] at hexec
+  · simp only [hal, ↓reduceIte] at hexec
+    dsimp only [Kraken.Effects.All] at hexec
     have htgtEq : q.pc + immJ word = (k.pc + rvImmJ word).toBitVec.setWidth 32 := by
       rw [int64_add_setWidth32, ← hrel.pcEq, rvImmJ_setWidth32]
     have htgtNat : (q.pc + immJ word).toNat % 4 = 0 := by
@@ -286,7 +287,8 @@ private theorem execDecoded_jal {img : ByteArray} {baseAddr : BitVec 32}
         dmemEq := hrel.dmemEq
         codeEq := hrel.codeEq
         dmemDisjointCode := hrel.dmemDisjointCode }
-  · simp only [hal, ↓reduceIte, Kraken.Effects.All] at hexec
+  · simp only [hal, ↓reduceIte] at hexec
+    exact hexec.elim
 
 private theorem execDecoded_jalr {img : ByteArray} {baseAddr : BitVec 32}
     {word : BitVec 32} {q : Rv32FullState} {k : Kraken.RISCV.MachineState 32}
@@ -310,7 +312,8 @@ private theorem execDecoded_jalr {img : ByteArray} {baseAddr : BitVec 32}
   let tgt : BitVec 32 := (readReg q.regs (rvRs1 word) + immI word) &&& ~~~1#32
   by_cases hbit1 : tgt.getLsbD 1 = true
   · simp only [tgt] at hbit1
-    simp only [hbit1, ↓reduceIte, Kraken.Effects.All] at hexec
+    simp only [hbit1, ↓reduceIte] at hexec
+    exact hexec.elim
   · have hbit1' : ((readReg q.regs (rvRs1 word) + immI word) &&& ~~~1#32).getLsbD 1 = false :=
       Bool.eq_false_iff.mpr hbit1
     have hbit0 : tgt.toNat % 2 = 0 := by
@@ -325,7 +328,8 @@ private theorem execDecoded_jalr {img : ByteArray} {baseAddr : BitVec 32}
       exact h1
     have hal : tgt.toNat % 4 = 0 := by omega
     have hal' : ((readReg q.regs (rvRs1 word) + immI word) &&& ~~~1#32).toNat % 4 = 0 := hal
-    simp only [hbit1', hal', Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hexec
+    simp only [hbit1', hal', Bool.false_eq_true, ↓reduceIte] at hexec
+    dsimp only [Kraken.Effects.All] at hexec
     have hq := rv32imFullStep_jalr_red q word halign hal
       (by simp only [decodeRv32imStrict, decodeRv32iStrict, dec_isMulDiv_false_of_ne hop', hop',
             hf3', beq_self_eq_true, Bool.true_and, Bool.or_true, Bool.true_or, Bool.not_true,
@@ -396,7 +400,8 @@ private theorem execDecoded_branch_aux {img : ByteArray} {baseAddr : BitVec 32}
       h1, h2, h3, hne2, hne3, beq_self_eq_true, Bool.true_and, Bool.false_or,
       Bool.false_eq_true, ↓reduceIte]
   cases cond
-  · simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All] at hexec
+  · simp only [Bool.false_eq_true, ↓reduceIte] at hexec
+    dsimp only [Kraken.Effects.All] at hexec
     have hq := rv32imFullStep_branch_red q word false halign (fun h => by cases h)
       hIll (dec_isEcall_false hop') (dec_isEbreak_false hop')
       (dec_isLoad_false hop') (dec_isStore_false hop')
@@ -416,7 +421,8 @@ private theorem execDecoded_branch_aux {img : ByteArray} {baseAddr : BitVec 32}
         dmemDisjointCode := hrel.dmemDisjointCode }
   · simp only [↓reduceIte] at hexec
     by_cases hal : ((k.pc + rvImmB word).toBitVec.setWidth 32).toNat % 4 = 0
-    · simp only [hal, ↓reduceIte, Kraken.Effects.All] at hexec
+    · simp only [hal, ↓reduceIte] at hexec
+      dsimp only [Kraken.Effects.All] at hexec
       have htgtEq : q.pc + immB word = (k.pc + rvImmB word).toBitVec.setWidth 32 := by
         rw [int64_add_setWidth32, ← hrel.pcEq, rvImmB_setWidth32]
       have htgtNat : (q.pc + immB word).toNat % 4 = 0 := by
@@ -436,7 +442,8 @@ private theorem execDecoded_branch_aux {img : ByteArray} {baseAddr : BitVec 32}
           dmemEq := hrel.dmemEq
           codeEq := hrel.codeEq
           dmemDisjointCode := hrel.dmemDisjointCode }
-    · simp only [hal, ↓reduceIte, Kraken.Effects.All] at hexec
+    · simp only [hal, ↓reduceIte] at hexec
+      exact hexec.elim
 
 private theorem execDecoded_branch {img : ByteArray} {baseAddr : BitVec 32}
     {word : BitVec 32} {ins : Instr} {q : Rv32FullState} {k : Kraken.RISCV.MachineState 32}
@@ -580,7 +587,8 @@ private theorem execDecoded_load {img : ByteArray} {baseAddr : BitVec 32}
         MemWidth.bits] at hexec
       rw [haddrEval] at hexec
       by_cases hlsb : addr.getLsbD 0 = true
-      · simp [hlsb, Kraken.Effects.All] at hexec
+      · simp only [hlsb, Bool.not_true, Bool.not_false, ↓reduceIte] at hexec
+        exact hexec.elim
       · have hlsbF : addr.getLsbD 0 = false := Bool.eq_false_iff.mpr hlsb
         simp only [hlsbF, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           Kraken.Effects.All_require_read_access] at hexec
@@ -620,7 +628,8 @@ private theorem execDecoded_load {img : ByteArray} {baseAddr : BitVec 32}
             rw [hq, show rvFunct3 word = 2#3 from hf3]
             exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
         · have halF : (addr.extractLsb' 0 2 == 0#2) = false := Bool.eq_false_iff.mpr hal
-          simp [halF, Kraken.Effects.All] at hexec
+          simp only [halF, Bool.not_false, ↓reduceIte] at hexec
+          exact hexec.elim
       · rw [ite_eq_right hf2] at hdec
         by_cases hf3 : (rvFunct3 word == 3#3) = true
         · rw [ite_eq_left hf3] at hdec; cases hdec
@@ -652,7 +661,8 @@ private theorem execDecoded_load {img : ByteArray} {baseAddr : BitVec 32}
                 MemWidth.bytes, MemWidth.bits] at hexec
               rw [haddrEval] at hexec
               by_cases hlsb : addr.getLsbD 0 = true
-              · simp [hlsb, Kraken.Effects.All] at hexec
+              · simp only [hlsb, Bool.not_true, Bool.not_false, ↓reduceIte] at hexec
+                exact hexec.elim
               · have hlsbF : addr.getLsbD 0 = false := Bool.eq_false_iff.mpr hlsb
                 simp only [hlsbF, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
                   Kraken.Effects.All_require_read_access] at hexec
@@ -751,7 +761,8 @@ private theorem execDecoded_store {img : ByteArray} {baseAddr : BitVec 32}
         Kraken.Effects.All, Config.rv32im, Config.bits, MemWidth.bytes, MemWidth.bits] at hexec
       rw [haddrEval, ← hrel.readReg_eq (rvRs2 word)] at hexec
       by_cases hlsb : addr.getLsbD 0 = true
-      · simp [hlsb, Kraken.Effects.All] at hexec
+      · simp only [hlsb, Bool.not_true, Bool.not_false, ↓reduceIte] at hexec
+        exact hexec.elim
       · have hlsbF : addr.getLsbD 0 = false := Bool.eq_false_iff.mpr hlsb
         simp only [hlsbF, Bool.not_false, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
           Kraken.Effects.All_require_write_access] at hexec
@@ -812,7 +823,8 @@ private theorem execDecoded_store {img : ByteArray} {baseAddr : BitVec 32}
                 codeEq := hcode'
                 dmemDisjointCode := hdisj' }
         · have halF : (addr.extractLsb' 0 2 == 0#2) = false := Bool.eq_false_iff.mpr hal
-          simp [halF, Kraken.Effects.All] at hexec
+          simp only [halF, Bool.not_false, ↓reduceIte] at hexec
+          exact hexec.elim
       · rw [ite_eq_right hf2] at hdec
         by_cases hf3 : (rvFunct3 word == 3#3) = true
         · rw [ite_eq_left hf3] at hdec; cases hdec
@@ -874,7 +886,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
     dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg, ConstExpr.interp!,
       Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
     simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-    rw [hopImmRed (by simp [hf3]) .add _ (by simp [hf3, AluOp.ofBv]) rfl]
+    rw [hopImmRed (by simp [hf3]) .add _
+      (by rw [hf3, show (0#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
     exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
   · rw [ite_eq_right hf0] at hdec
     by_cases hf2 : (rvFunct3 word == 2#3) = true
@@ -883,7 +896,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
       dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
         ConstExpr.interp!, Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
       simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-      rw [hopImmRed (by simp [hf3]) .slt _ (by simp [hf3, AluOp.ofBv]) rfl]
+      rw [hopImmRed (by simp [hf3]) .slt _
+        (by rw [hf3, show (2#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
       exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
     · rw [ite_eq_right hf2] at hdec
       by_cases hf3 : (rvFunct3 word == 3#3) = true
@@ -892,7 +906,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
         dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
           ConstExpr.interp!, Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
         simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-        rw [hopImmRed (by simp [hf3e]) .sltu _ (by simp [hf3e, AluOp.ofBv]) rfl]
+        rw [hopImmRed (by simp [hf3e]) .sltu _
+          (by rw [hf3e, show (3#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
         exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
       · rw [ite_eq_right hf3] at hdec
         by_cases hf4 : (rvFunct3 word == 4#3) = true
@@ -901,7 +916,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
           dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
             ConstExpr.interp!, Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
           simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-          rw [hopImmRed (by simp [hf3e]) .xor _ (by simp [hf3e, AluOp.ofBv]) rfl]
+          rw [hopImmRed (by simp [hf3e]) .xor _
+            (by rw [hf3e, show (4#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
           exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
         · rw [ite_eq_right hf4] at hdec
           by_cases hf6 : (rvFunct3 word == 6#3) = true
@@ -911,7 +927,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
               ConstExpr.interp!, Kraken.Effects.All, Config.rv32im, Config.bits,
               Xlen.bits] at hexec
             simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-            rw [hopImmRed (by simp [hf3e]) .or _ (by simp [hf3e, AluOp.ofBv]) rfl]
+            rw [hopImmRed (by simp [hf3e]) .or _
+              (by rw [hf3e, show (6#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
             exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
           · rw [ite_eq_right hf6] at hdec
             by_cases hf7 : (rvFunct3 word == 7#3) = true
@@ -921,7 +938,8 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
                 ConstExpr.interp!, Kraken.Effects.All, Config.rv32im, Config.bits,
                 Xlen.bits] at hexec
               simp only [← hrel.readReg_eq (rvRs1 word), rvImmI_setWidth32, ← hrel.pcEq] at hexec
-              rw [hopImmRed (by simp [hf3e]) .and _ (by simp [hf3e, AluOp.ofBv]) rfl]
+              rw [hopImmRed (by simp [hf3e]) .and _
+                (by rw [hf3e, show (7#3 == 5#3) = false from rfl, Bool.false_and]; rfl) rfl]
               exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
             · rw [ite_eq_right hf7] at hdec
               by_cases hf1 : (rvFunct3 word == 1#3) = true
@@ -935,8 +953,10 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
                   dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
                     Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
                   simp only [decide_eq_true hlt32] at hexec
+                  dsimp only [Kraken.Effects.All] at hexec
                   rw [← hrel.readReg_eq (rvRs1 word), ← hrel.pcEq] at hexec
-                  rw [hopImmRed (by simp [hf3e, hf7e]) .sll _ (by simp [hf3e, AluOp.ofBv])
+                  rw [hopImmRed (by simp [hf3e, hf7e]) .sll _
+                    (by rw [hf3e, show (1#3 == 5#3) = false from rfl, Bool.false_and]; rfl)
                     (by simp only [AluOp.eval, shamt_immI]; rfl)]
                   exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
                 · rw [ite_eq_right hf7z] at hdec; cases hdec
@@ -952,8 +972,9 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
                     dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
                       Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
                     simp only [decide_eq_true hlt32] at hexec
+                    dsimp only [Kraken.Effects.All] at hexec
                     rw [← hrel.readReg_eq (rvRs1 word), ← hrel.pcEq] at hexec
-                    rw [hopImmRed (by simp [hf3e, hf7e]) .srl _ (by simp [hf3e, hf7e, AluOp.ofBv])
+                    rw [hopImmRed (by simp [hf3e, hf7e]) .srl _ (by rw [hf3e, hf7e]; rfl)
                       (by simp only [AluOp.eval, shamt_immI]; rfl)]
                     exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
                   · rw [ite_eq_right hf7z] at hdec
@@ -963,8 +984,9 @@ private theorem execDecoded_opImm {img : ByteArray} {baseAddr : BitVec 32}
                       dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
                         Kraken.Effects.All, Config.rv32im, Config.bits, Xlen.bits] at hexec
                       simp only [decide_eq_true hlt32] at hexec
+                      dsimp only [Kraken.Effects.All] at hexec
                       rw [← hrel.readReg_eq (rvRs1 word), ← hrel.pcEq] at hexec
-                      rw [hopImmRed (by simp [hf3e, hf7e]) .sra _ (by simp [hf3e, hf7e, AluOp.ofBv])
+                      rw [hopImmRed (by simp [hf3e, hf7e]) .sra _ (by rw [hf3e, hf7e]; rfl)
                         (by simp only [AluOp.eval, shamt_immI]; rfl)]
                       exact ⟨rfl, _, hexec, rel_nextPc_setReg hrel (rvRd word) _ _ _ _⟩
                     · rw [ite_eq_right hf7a] at hdec; cases hdec
@@ -1285,7 +1307,7 @@ private theorem decodeAmo_ne_fenceI {word : BitVec 32} {ins : Instr}
 /-- Core single-word agreement between `Kraken.RISCV.execDecoded .rv32im` and
 `Quartz.Rv32im.Isa.rv32imFullStep` across every RV32IM instruction
 (excluding Zifencei `FENCE.I`). -/
-theorem execDecoded_agrees_with_rv32imFullStep
+private theorem execDecoded_agrees_with_rv32imFullStep
     (img : ByteArray) (baseAddr : BitVec 32)
     (word : BitVec 32) (ins : Instr)
     (q : Rv32FullState) (k : Kraken.RISCV.MachineState 32)
@@ -1376,7 +1398,7 @@ private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
       · rw [ite_eq_right h3] at hdec
         by_cases h4 : (rvOpcode word == opJalr) = true
         · rw [ite_eq_left h4] at hdec
-          split at hdec <;> (cases hdec; try cases hfi)
+          rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩ <;> (cases hdec; try cases hfi)
         · rw [ite_eq_right h4] at hdec
           by_cases h5 : (rvOpcode word == opBranch) = true
           · rw [ite_eq_left h5] at hdec
@@ -1419,13 +1441,15 @@ private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
                             · rw [ite_eq_right hf7] at hdec
                               by_cases hf1 : (rvFunct3 word == 1#3) = true
                               · rw [ite_eq_left hf1] at hdec
-                                split at hdec <;> (cases hdec; try cases hfi)
+                                rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩ <;>
+                                  (cases hdec; try cases hfi)
                               · rw [ite_eq_right hf1] at hdec
                                 by_cases hf5 : (rvFunct3 word == 5#3) = true
                                 · rw [ite_eq_left hf5] at hdec
-                                  split at hdec
+                                  rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
                                   · cases hdec; cases hfi
-                                  · split at hdec <;> (cases hdec; try cases hfi)
+                                  · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩ <;>
+                                      (cases hdec; try cases hfi)
                                 · rw [ite_eq_right hf5] at hdec; cases hdec
                 · rw [ite_eq_right h8] at hdec
                   by_cases h9 : (rvOpcode word == opImm32) = true
@@ -1460,12 +1484,11 @@ private theorem decode32_ne_fenceI_of_word_ne {word : BitVec 32} {ins : Instr}
                         · rw [ite_eq_left h12] at hdec
                           unfold decodeMiscMem at hdec
                           dsimp only at hdec
-                          split at hdec
+                          rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
                           · cases hdec; cases hfi
-                          · split at hdec
-                            · next heq =>
-                              exact hne ⟨beq_iff_eq.mp h12, beq_iff_eq.mp heq⟩
-                            · split at hdec
+                          · rcases ite_eq_some_cases hdec with ⟨heq, _⟩ | ⟨_, hdec⟩
+                            · exact hne ⟨beq_iff_eq.mp h12, beq_iff_eq.mp heq⟩
+                            · rcases ite_eq_some_cases hdec with ⟨_, hdec⟩ | ⟨_, hdec⟩
                               · cases hdec; cases hfi
                               · cases hdec
                         · rw [ite_eq_right h12] at hdec
@@ -1547,7 +1570,7 @@ private theorem rv32imFullStep_trap_eq_trapped (s : Rv32FullState) (instr : BitV
 
 /-- Closed-loop hardware step wrapper equivalence to `rv32imFullStepFetch`
 (keeps `rv32imFullCore.stepFn` abstract during downstream rewrites). -/
-theorem rv32imFullCoreStepWithMem_equiv_spec (st : rv32imFullStateTy.interp) (mem : Mem32) :
+private theorem rv32imFullCoreStepWithMem_equiv_spec (st : rv32imFullStateTy.interp) (mem : Mem32) :
     fullStateToSpec (rv32imFullCoreStepWithMem st mem).1 (rv32imFullCoreStepWithMem st mem).2.1 =
       (rv32imFullStepFetch (fullStateToSpec st mem)).1 ∧
     (rv32imFullCoreStepWithMem st mem).2.2 =

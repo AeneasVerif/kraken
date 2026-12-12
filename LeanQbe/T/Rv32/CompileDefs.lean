@@ -130,7 +130,7 @@ theorem le_maxSlotsFlat {rs : List Ty} :
   | .hlt, _ => Nat.le_refl _
   | .group _ k, nv => Nat.le_trans (le_maxSlotsFlat k nv) (Nat.le_max_right _ _)
 
-theorem le_maxSlotsBlocks {rs : List Ty} :
+private theorem le_maxSlotsBlocks {rs : List Ty} :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → (nv : Nat) → nv ≤ maxSlotsBlocks bs nv
   | _, .nil, _ => Nat.le_refl _
   | _, .cons _ bs, nv => Nat.le_trans (le_maxSlotsBlocks bs nv) (Nat.le_max_right _ _)
@@ -148,7 +148,7 @@ theorem fnFrameBytes_mod_16 (f : TFlatFn) : fnFrameBytes f % 16 = 0 :=
 theorem fnFrameBytes_ge (f : TFlatFn) : 4 * fnNumSlots f + 4 ≤ fnFrameBytes f :=
   frameBytes_ge (fnNumSlots f)
 
-theorem fnFrameBytes_pos (f : TFlatFn) : 0 < fnFrameBytes f :=
+private theorem fnFrameBytes_pos (f : TFlatFn) : 0 < fnFrameBytes f :=
   frameBytes_pos (fnNumSlots f)
 
 end
@@ -218,21 +218,21 @@ theorem listMaxBy_le {α : Type} {val : α → Nat} {xs : List α} {x : α} (hx 
   induction xs with
   | nil => cases hx
   | cons y ys ih =>
-    simp only [listMaxBy]
+    dsimp only [listMaxBy]
     rcases List.mem_cons.mp hx with rfl | hmem
     · exact Nat.le_max_left _ _
     · exact Nat.le_trans (ih hmem) (Nat.le_max_right _ _)
 
-theorem listMaxBy_mod_16 {α : Type} {val : α → Nat} (h : ∀ x, val x % 16 = 0) :
+private theorem listMaxBy_mod_16 {α : Type} {val : α → Nat} (h : ∀ x, val x % 16 = 0) :
     ∀ xs : List α, listMaxBy val xs % 16 = 0
   | [] => rfl
   | x :: xs => by
-    simp only [listMaxBy, Nat.max_def]
-    split
-    · exact listMaxBy_mod_16 h xs
-    · exact h x
+    change (if val x ≤ listMaxBy val xs then listMaxBy val xs else val x) % 16 = 0
+    by_cases hle : val x ≤ listMaxBy val xs
+    · rw [ite_eq_left hle]; exact listMaxBy_mod_16 h xs
+    · rw [ite_eq_right hle]; exact h x
 
-theorem calleesBound_mod_16 (fns : List TFlatFn) :
+private theorem calleesBound_mod_16 (fns : List TFlatFn) :
     ∀ (fuel : Nat) (gs : List Sym), calleesBound fns fuel gs % 16 = 0
   | 0, _ => rfl
   | fuel + 1, gs => by
@@ -246,7 +246,7 @@ theorem calleesBound_mod_16 (fns : List TFlatFn) :
       have h2 := calleesBound_mod_16 fns fuel (flatCallees callee.body)
       omega
 
-theorem fnStackBound_mod_16 (fns : List TFlatFn) (f : TFlatFn) :
+private theorem fnStackBound_mod_16 (fns : List TFlatFn) (f : TFlatFn) :
     fnStackBound fns f % 16 = 0 := by
   unfold fnStackBound
   have h1 := fnFrameBytes_mod_16 f
@@ -262,22 +262,23 @@ theorem listMaxBy_congr {α : Type} {f g : α → Nat} {xs : List α}
   induction xs with
   | nil => rfl
   | cons y ys ih =>
-    simp only [listMaxBy]
+    dsimp only [listMaxBy]
     rw [h y (List.mem_cons_self ..), ih (fun x hx => h x (List.mem_cons_of_mem _ hx))]
 
 theorem findFlatFn_of_append_nodup {pre post : List TFlatFn} {f : TFlatFn}
     (hnd : ((pre ++ f :: post).map TFlatFn.name).Nodup) :
     findFlatFn (pre ++ f :: post) f.name = some f := by
   induction pre with
-  | nil => simp [findFlatFn]
+  | nil =>
+    dsimp only [List.nil_append, findFlatFn]
+    rw [ite_eq_left (beq_self_eq_true _)]
   | cons g rest ih =>
     simp only [List.cons_append, List.map_cons, List.nodup_cons, List.mem_map,
       not_exists, not_and] at hnd
-    have hne : (g.name == f.name) = false := by
-      rw [beq_eq_false_iff_ne]
-      intro heq
-      exact hnd.1 f (by simp) heq.symm
-    simp only [List.cons_append, findFlatFn, hne, Bool.false_eq_true, ↓reduceIte]
+    have hne : (g.name == f.name) = false :=
+      beq_eq_false_iff_ne.mpr fun heq => hnd.1 f (by simp) heq.symm
+    dsimp only [List.cons_append, findFlatFn]
+    rw [hne]
     exact ih hnd.2
 
 end
@@ -651,7 +652,7 @@ public section
 private theorem isStraightRv32im_nil : IsStraightRv32im [] :=
   ⟨fun _ h => False.elim (List.not_mem_nil h), rfl, rfl⟩
 
-theorem isStraightRv32im_of_all {ds : List Directive}
+private theorem isStraightRv32im_of_all {ds : List Directive}
     (hall : (ds.all fun d =>
       isRv32imDirective d && isWordOnlyStoreDirective d && isSimplePicDir d) = true)
     (hlbl : Kraken.Program.labels ds = [])
@@ -671,80 +672,99 @@ private theorem isStraightRv32im_append {a b : List Directive}
   · rcases List.mem_append.mp hd with h | h
     · exact ha.1 d h
     · exact hb.1 d h
-  · simp [Kraken.Program.labels, List.filterMap_append,
-      show List.filterMap _ a = [] from ha.2.1, show List.filterMap _ b = [] from hb.2.1]
-  · simp [Program.usedLabels, List.flatMap_append,
-      show a.flatMap Directive.usedLabels = [] from ha.2.2,
+  · dsimp only [Kraken.Program.labels]
+    rw [List.filterMap_append, show List.filterMap _ a = [] from ha.2.1,
+      show List.filterMap _ b = [] from hb.2.1]
+    rfl
+  · dsimp only [Program.usedLabels]
+    rw [List.flatMap_append, show a.flatMap Directive.usedLabels = [] from ha.2.2,
       show b.flatMap Directive.usedLabels = [] from hb.2.2]
+    rfl
 
 private theorem isStraightRv32im_emitLi32 (rd : Reg) (v : BitVec 32) :
     IsStraightRv32im (emitLi32 rd v) := by
   unfold emitLi32
-  split <;> solve_straight_rv32im
+  cases (decide (-2048 ≤ v.toInt) && decide (v.toInt ≤ 2047)) <;> solve_straight_rv32im
 
 theorem isStraightRv32im_emitAddSpImm (rd base : Reg) (off : Int) :
     IsStraightRv32im (emitAddSpImm rd base off) := by
   unfold emitAddSpImm
-  split
-  · solve_straight_rv32im
-  · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
+  cases (decide (-2048 ≤ off) && decide (off ≤ 2047)) with
+  | true => solve_straight_rv32im
+  | false =>
+    apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
     solve_straight_rv32im
 
 theorem isStraightRv32im_emitLoadSlot (rd : Reg) (slotIdx : Nat) :
     IsStraightRv32im (emitLoadSlot rd slotIdx) := by
   unfold emitLoadSlot
   dsimp only
-  split
-  · solve_straight_rv32im
-  · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]; solve_straight_rv32im
+  · rw [ite_eq_right hc]
+    apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
     solve_straight_rv32im
 
 theorem isStraightRv32im_emitStoreSlot (rs : Reg) (slotIdx : Nat) :
     IsStraightRv32im (emitStoreSlot rs slotIdx) := by
   unfold emitStoreSlot
   dsimp only
-  split
-  · solve_straight_rv32im
-  · apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]; solve_straight_rv32im
+  · rw [ite_eq_right hc]
+    apply isStraightRv32im_append (isStraightRv32im_emitLi32 _ _)
     solve_straight_rv32im
 
 theorem isStraightRv32im_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t}
     {slotOf : Nat → Nat} {ds : List Directive}
     (h : emitLoadArg rd t a slotOf = some ds) : IsStraightRv32im ds := by
   unfold emitLoadArg at h
-  split at h
-  · cases h
-  · cases a with
+  cases hleg : rv32LegalTy t with
+  | false => rw [hleg] at h; cases h
+  | true =>
+    rw [hleg, show (!true) = false from rfl, ite_eq_right Bool.false_ne_true] at h
+    cases a with
     | var idx =>
-      simp only [Option.some.injEq] at h
+      injection h with h
       subst h
       exact isStraightRv32im_emitLoadSlot rd (slotOf idx)
     | imm c =>
+      dsimp only at h
       cases hw : rv32ValToWord t c with
-      | none => simp [hw] at h
+      | none => rw [hw] at h; cases h
       | some w =>
-        simp only [hw, Option.map_some, Option.some.injEq] at h
+        rw [hw] at h
+        injection h with h
         subst h
         exact isStraightRv32im_emitLi32 rd w
 
 private theorem isStraightRv32im_emitMaskWidth (rd : Reg) (n : Nat) :
     IsStraightRv32im (emitMaskWidth rd n) := by
-  unfold emitMaskWidth
-  split <;> solve_straight_rv32im
+  match n with
+  | 8 | 16 => solve_straight_rv32im
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact isStraightRv32im_nil
 
 private theorem isStraightRv32im_emitSextFrom (rd : Reg) (n : Nat) :
     IsStraightRv32im (emitSextFrom rd n) := by
-  unfold emitSextFrom
-  split <;> solve_straight_rv32im
+  match n with
+  | 8 | 16 => solve_straight_rv32im
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact isStraightRv32im_nil
 
 private theorem isStraightRv32im_emitMaskShiftAmt (n : Nat) :
     IsStraightRv32im (emitMaskShiftAmt n) := by
-  unfold emitMaskShiftAmt
-  split <;> solve_straight_rv32im
+  match n with
+  | 8 | 16 => solve_straight_rv32im
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact isStraightRv32im_nil
 
 private theorem isStraightRv32im_emitCmp (o : CmpOp) (n : Nat) :
     IsStraightRv32im (emitCmp o n) := by
-  cases o <;> simp only [emitCmp]
+  cases o <;> dsimp only [emitCmp]
   all_goals
     repeat (apply isStraightRv32im_append)
     all_goals first
@@ -987,37 +1007,42 @@ theorem isStraightRv32im_emitStoreHeap {t : Ty} {v : Arg K t} {a : Arg K i64}
 theorem isStraightRv32im_emitStoreRegsToSlots :
     ∀ {regs : List Reg} {slot n : Nat} {ds : List Directive},
       emitStoreRegsToSlots regs slot n = some ds → IsStraightRv32im ds
-  | _, _, 0, _, h => by
-    simp only [emitStoreRegsToSlots, Option.some.injEq] at h
-    subst h; exact isStraightRv32im_nil
+  | regs, _, 0, ds, h => by
+    have heq : ds = [] := by
+      cases regs <;> (change some [] = some ds at h; exact (Option.some.inj h).symm)
+    subst heq; exact isStraightRv32im_nil
   | [], _, _ + 1, _, h => by cases h
   | r :: rs, slot, n + 1, ds, h => by
-    simp only [emitStoreRegsToSlots] at h
+    change (emitStoreRegsToSlots rs (slot + 1) n).map
+      (fun rest => emitStoreSlot r slot ++ rest) = some ds at h
     cases hr : emitStoreRegsToSlots rs (slot + 1) n with
-    | none => simp [hr] at h
+    | none => rw [hr] at h; cases h
     | some rest =>
-      simp only [hr, Option.map_some, Option.some.injEq] at h
-      subst h
+      rw [hr] at h
+      injection h with h; subst h
       exact isStraightRv32im_append (isStraightRv32im_emitStoreSlot r slot)
         (isStraightRv32im_emitStoreRegsToSlots hr)
 
 theorem isStraightRv32im_emitLoadArgsToRegs {slotOf : Nat → Nat} :
     ∀ {regs : List Reg} {ts : List Ty} {args : Tup (Arg K) ts} {ds : List Directive},
       emitLoadArgsToRegs slotOf regs args = some ds → IsStraightRv32im ds
-  | _, [], (), _, h => by
-    simp only [emitLoadArgsToRegs, Option.some.injEq] at h
-    subst h; exact isStraightRv32im_nil
+  | regs, [], (), ds, h => by
+    have heq : ds = [] := by
+      cases regs <;> (change some [] = some ds at h; exact (Option.some.inj h).symm)
+    subst heq; exact isStraightRv32im_nil
   | [], _ :: _, _, _, h => by cases h
   | r :: rs, t :: _, (a, as), ds, h => by
-    simp only [emitLoadArgsToRegs] at h
+    change (match emitLoadArg r t a slotOf, emitLoadArgsToRegs slotOf rs as with
+      | some cA, some cRest => some (cA ++ cRest)
+      | _, _ => none) = some ds at h
     cases ha : emitLoadArg r t a slotOf with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some cA =>
       cases hrest : emitLoadArgsToRegs slotOf rs as with
-      | none => simp [ha, hrest] at h
+      | none => rw [ha, hrest] at h; cases h
       | some cRest =>
-        simp only [ha, hrest, Option.some.injEq] at h
-        subst h
+        rw [ha, hrest] at h
+        injection h with h; subst h
         exact isStraightRv32im_append (isStraightRv32im_emitLoadArg ha)
           (isStraightRv32im_emitLoadArgsToRegs hrest)
 
@@ -1025,18 +1050,19 @@ private theorem isStraightRv32im_emitArgsToTmp {slotOf : Nat → Nat} :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {tmpSlot : Nat} {ds : List Directive},
       emitArgsToTmp slotOf args tmpSlot = some ds → IsStraightRv32im ds
   | [], (), _, _, h => by
-    simp only [emitArgsToTmp, Option.some.injEq] at h
-    subst h; exact isStraightRv32im_nil
+    injection h with h; subst h; exact isStraightRv32im_nil
   | t :: _, (a, as), tmpSlot, ds, h => by
-    simp only [emitArgsToTmp] at h
+    change (match emitLoadArg .t0 t a slotOf, emitArgsToTmp slotOf as (tmpSlot + 1) with
+      | some cA, some cRest => some (cA ++ emitStoreSlot .t0 tmpSlot ++ cRest)
+      | _, _ => none) = some ds at h
     cases ha : emitLoadArg .t0 t a slotOf with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some cA =>
       cases hrest : emitArgsToTmp slotOf as (tmpSlot + 1) with
-      | none => simp [ha, hrest] at h
+      | none => rw [ha, hrest] at h; cases h
       | some cRest =>
-        simp only [ha, hrest, Option.some.injEq] at h
-        subst h
+        rw [ha, hrest] at h
+        injection h with h; subst h
         exact isStraightRv32im_append
           (isStraightRv32im_append (isStraightRv32im_emitLoadArg ha)
             (isStraightRv32im_emitStoreSlot .t0 tmpSlot))
@@ -1075,14 +1101,14 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .let_ (ts := ts) op k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hop : emitOp op.code op.args (rangeFrom nv ts.length) (slotOfDepth nv) with
-    | none => simp [hop] at h
+    | none => rw [hop] at h; cases h
     | some cOp =>
+      rw [hop] at h
       cases hk : compileTFlat fnName tmpBase numSlots fb k (nv + ts.length) lblStack nextLbl with
-      | none => simp [hop, hk] at h
+      | none => rw [hk] at h; cases h
       | some res =>
         rcases res with ⟨cK, nl'⟩
-        simp only [hop, hk, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hk] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         rcases List.mem_append.mp hd with h1 | h2
         · exact (isStraightRv32im_emitOp hop).1 d h1
@@ -1090,14 +1116,14 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .load t a k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hl : emitLoadHeap t a nv (slotOfDepth nv) with
-    | none => simp [hl] at h
+    | none => rw [hl] at h; cases h
     | some cL =>
+      rw [hl] at h
       cases hk : compileTFlat fnName tmpBase numSlots fb k (nv + 1) lblStack nextLbl with
-      | none => simp [hl, hk] at h
+      | none => rw [hk] at h; cases h
       | some res =>
         rcases res with ⟨cK, nl'⟩
-        simp only [hl, hk, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hk] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         rcases List.mem_append.mp hd with h1 | h2
         · exact (isStraightRv32im_emitLoadHeap hl).1 d h1
@@ -1105,14 +1131,14 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .store v a k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hs : emitStoreHeap _ v a (slotOfDepth nv) with
-    | none => simp [hs] at h
+    | none => rw [hs] at h; cases h
     | some cS =>
+      rw [hs] at h
       cases hk : compileTFlat fnName tmpBase numSlots fb k nv lblStack nextLbl with
-      | none => simp [hs, hk] at h
+      | none => rw [hk] at h; cases h
       | some res =>
         rcases res with ⟨cK, nl'⟩
-        simp only [hs, hk, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hk] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         rcases List.mem_append.mp hd with h1 | h2
         · exact (isStraightRv32im_emitStoreHeap hs).1 d h1
@@ -1120,17 +1146,18 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .call g bs args k _, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases ha : emitLoadArgsToRegs (slotOfDepth nv) argRegs args with
-    | none => simp [ha] at h
+    | none => rw [ha] at h; cases h
     | some cA =>
+      rw [ha] at h
       cases hr : emitStoreRegsToSlots retRegs nv bs.length with
-      | none => simp [ha, hr] at h
+      | none => rw [hr] at h; cases h
       | some cR =>
+        rw [hr] at h
         cases hk : compileTFlat fnName tmpBase numSlots fb k (nv + bs.length) lblStack nextLbl with
-        | none => simp [ha, hr, hk] at h
+        | none => rw [hk] at h; cases h
         | some res =>
           rcases res with ⟨cK, nl'⟩
-          simp only [ha, hr, hk, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
+          rw [hk] at h; injection h with h; injection h with h1 _; subst h1
           intro d hd
           simp only [List.mem_append, List.mem_singleton] at hd
           rcases hd with ((h1 | rfl) | h2) | h3
@@ -1144,19 +1171,19 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .jnz c t e, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hc : emitLoadArg .t0 .bool c (slotOfDepth nv) with
-    | none => simp [hc] at h
+    | none => rw [hc] at h; cases h
     | some cC =>
+      rw [hc] at h
       cases he : compileTFlat fnName tmpBase numSlots fb e nv lblStack (nextLbl + 1) with
-      | none => simp [hc, he] at h
+      | none => rw [he] at h; cases h
       | some resE =>
         rcases resE with ⟨cE, nl1⟩
-        simp only [hc, he] at h
+        rw [he] at h; dsimp only at h
         cases ht : compileTFlat fnName tmpBase numSlots fb t nv lblStack nl1 with
-        | none => simp [ht] at h
+        | none => rw [ht] at h; cases h
         | some resT =>
           rcases resT with ⟨cT, nl2⟩
-          simp only [ht, Option.some.injEq, Prod.mk.injEq] at h
-          rcases h with ⟨rfl, rfl⟩
+          rw [ht] at h; injection h with h; injection h with h1 _; subst h1
           intro d hd
           simp only [List.mem_append, List.mem_singleton] at hd
           rcases hd with (((h1 | rfl) | h2) | rfl) | h3
@@ -1168,15 +1195,14 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .jump j args, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hl : listGet? lblStack j with
-    | none => simp [hl] at h
+    | none => rw [hl] at h; cases h
     | some entry =>
       rcases entry with ⟨lbl, dstBase⟩
-      simp only [hl] at h
+      rw [hl] at h; dsimp only at h
       cases hm : emitParallelArgMoves args (slotOfDepth nv) dstBase tmpBase with
-      | none => simp [hm] at h
+      | none => rw [hm] at h; cases h
       | some cM =>
-        simp only [hm, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hm] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         simp only [List.mem_append, List.mem_singleton] at hd
         rcases hd with h1 | rfl
@@ -1185,10 +1211,9 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .ret vs, nv, _, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
     cases hr : emitLoadArgsToRegs (slotOfDepth nv) retRegs vs with
-    | none => simp [hr] at h
+    | none => rw [hr] at h; cases h
     | some cR =>
-      simp only [hr, Option.map_some, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩
+      rw [hr] at h; injection h with h; injection h with h1 _; subst h1
       intro d hd
       simp only [List.mem_append, List.mem_singleton] at hd
       rcases hd with ((h1 | h2) | h3) | rfl
@@ -1199,28 +1224,29 @@ private theorem compileTFlat_instrs_ok {fnName : Sym} {tmpBase numSlots fb : Nat
   | .exit _ _, _, _, _, _, _, h => by cases h
   | .hlt, _, _, _, prog, _, h => by
     dsimp only [compileTFlat] at h
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
+    injection h with h; injection h with h1 _; subst h1
     intro d hd
     simp only [List.mem_singleton] at hd
     subst hd; exact ⟨rfl, rfl, rfl⟩
   | .group (sig := sig) bodies k, nv, lblStack, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTFlat] at h
-    cases hk : compileTFlat fnName tmpBase numSlots fb k nv
-        (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
-        (nextLbl + sig.length) with
-    | none => simp [hk] at h
+    let ents := allocBlockLabels fnName nv nextLbl sig.length
+    let ls' := pushTypes ents lblStack
+    change (match compileTFlat fnName tmpBase numSlots fb k nv ls' (nextLbl + sig.length) with
+      | some (cK, nl2) =>
+        match compileTBlocks fnName tmpBase numSlots fb bodies nv ls' ents nl2 with
+        | some (cB, nl3) => some (cK ++ cB, nl3) | none => none
+      | none => none) = some (prog, nextLbl') at h
+    cases hk : compileTFlat fnName tmpBase numSlots fb k nv ls' (nextLbl + sig.length) with
+    | none => rw [hk] at h; cases h
     | some resK =>
       rcases resK with ⟨cK, nl2⟩
-      simp only [hk] at h
-      cases hb : compileTBlocks fnName tmpBase numSlots fb bodies nv
-          (pushTypes (allocBlockLabels fnName nv nextLbl sig.length) lblStack)
-          (allocBlockLabels fnName nv nextLbl sig.length) nl2 with
-      | none => simp [hb] at h
+      rw [hk] at h; dsimp only at h
+      cases hb : compileTBlocks fnName tmpBase numSlots fb bodies nv ls' ents nl2 with
+      | none => rw [hb] at h; cases h
       | some resB =>
         rcases resB with ⟨cB, nl3⟩
-        simp only [hb, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hb] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         rcases List.mem_append.mp hd with h1 | h2
         · exact compileTFlat_instrs_ok k nv _ _ hk d h1
@@ -1237,24 +1263,22 @@ private theorem compileTBlocks_instrs_ok {fnName : Sym} {tmpBase numSlots fb : N
         isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true
   | _, .nil, _, _, [], _, _, _, h => by
     dsimp only [compileTBlocks] at h
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, _⟩
+    injection h with h; injection h with h1 _; subst h1
     intro d hd; cases hd
   | _, .nil, _, _, _ :: _, _, _, _, h => by cases h
   | _, .cons _ _, _, _, [], _, _, _, h => by cases h
   | _, .cons (ts := ts) b bs, nv, lblStack, (lbl, _) :: rest, nextLbl, prog, nextLbl', h => by
     dsimp only [compileTBlocks] at h
     cases hb : compileTFlat fnName tmpBase numSlots fb b (nv + ts.length) lblStack nextLbl with
-    | none => simp [hb] at h
+    | none => rw [hb] at h; cases h
     | some resB =>
       rcases resB with ⟨cB, nl1⟩
-      simp only [hb] at h
+      rw [hb] at h; dsimp only at h
       cases hbs : compileTBlocks fnName tmpBase numSlots fb bs nv lblStack rest nl1 with
-      | none => simp [hbs] at h
+      | none => rw [hbs] at h; cases h
       | some resBs =>
         rcases resBs with ⟨cBs, nl2⟩
-        simp only [hbs, Option.some.injEq, Prod.mk.injEq] at h
-        rcases h with ⟨rfl, rfl⟩
+        rw [hbs] at h; injection h with h; injection h with h1 _; subst h1
         intro d hd
         simp only [List.mem_cons, List.mem_append] at hd
         rcases hd with rfl | h1 | h2
@@ -1267,17 +1291,17 @@ private theorem compileTFlatFn_instrs_ok {f : TFlatFn} {prog : Program}
     (h : compileTFlatFn f = some prog) :
     ∀ d ∈ prog,
       isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true := by
-  unfold compileTFlatFn at h
+  unfold compileTFlatFn at h; dsimp only at h
   cases hs : emitStoreRegsToSlots argRegs 0 f.as.length with
-  | none => simp [hs] at h
+  | none => rw [hs] at h; cases h
   | some storeArgs =>
+    rw [hs] at h
     cases hb : compileTFlat f.name (fnVarSlots f) (fnNumSlots f) (fnFrameBytes f)
         f.body f.as.length [] 0 with
-    | none => simp [hs, hb] at h
+    | none => rw [hb] at h; cases h
     | some res =>
       rcases res with ⟨codeBody, nl'⟩
-      simp only [hs, hb, Option.some.injEq] at h
-      subst h
+      rw [hb] at h; injection h with h; subst h
       intro d hd
       simp only [List.mem_append] at hd
       rcases hd with ((h1 | h2) | h3) | h4
@@ -1292,18 +1316,18 @@ private theorem compileTFlatModule_instrs_ok :
       ∀ d ∈ prog,
         isRv32imDirective d = true ∧ isWordOnlyStoreDirective d = true ∧ isSimplePicDir d = true
   | [], _, h => by
-    simp only [compileTFlatModule, Option.some.injEq] at h
-    subst h; intro d hd; cases hd
+    dsimp only [compileTFlatModule] at h
+    injection h with h; subst h; intro d hd; cases hd
   | f :: rest, prog, h => by
-    simp only [compileTFlatModule] at h
+    dsimp only [compileTFlatModule] at h
     cases hf : compileTFlatFn f with
-    | none => simp [hf] at h
+    | none => rw [hf] at h; cases h
     | some cF =>
       cases hr : compileTFlatModule rest with
-      | none => simp [hf, hr] at h
+      | none => rw [hf, hr] at h; cases h
       | some cR =>
-        simp only [hf, hr, Option.some.injEq] at h
-        subst h
+        rw [hf, hr] at h
+        injection h with h; subst h
         intro d hd
         simp only [List.mem_cons, List.mem_append] at hd
         rcases hd with rfl | h1 | h2
@@ -1319,7 +1343,7 @@ theorem compileTFlatFn_all_instrs_rv32im {f : TFlatFn} {prog : Program}
   fun d hd => (compileTFlatFn_instrs_ok h d hd).1
 
 /-- Every directive emitted by `compileTFlatFn` is free of sub-word stores (`SB`, `SH`, `SD`). -/
-theorem compileTFlatFn_word_only_stores {f : TFlatFn} {prog : Program}
+private theorem compileTFlatFn_word_only_stores {f : TFlatFn} {prog : Program}
     (h : compileTFlatFn f = some prog) :
     ∀ d ∈ prog, isWordOnlyStoreDirective d = true :=
   fun d hd => (compileTFlatFn_instrs_ok h d hd).2.1
@@ -1331,7 +1355,7 @@ theorem compileTFlatModule_all_instrs_rv32im {fns : List TFlatFn} {prog : Progra
   fun d hd => (compileTFlatModule_instrs_ok h d hd).1
 
 /-- Every directive emitted by `compileTFlatModule` is free of sub-word stores (`SB`/`SH`/`SD`). -/
-theorem compileTFlatModule_word_only_stores {fns : List TFlatFn} {prog : Program}
+private theorem compileTFlatModule_word_only_stores {fns : List TFlatFn} {prog : Program}
     (h : compileTFlatModule fns = some prog) :
     ∀ d ∈ prog, isWordOnlyStoreDirective d = true :=
   fun d hd => (compileTFlatModule_instrs_ok h d hd).2.1

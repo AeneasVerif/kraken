@@ -296,7 +296,8 @@ public theorem sumArray32_isSmoothCT_gen (prof : DoitProfile) (Γ : WpEnvG LeakT
             sumArray32LoopLeak arrPtr (k + 1) (len - (k + 1)) =
           tr₀ ++ sumArray32PubLeak arrPtr len := by
         rw [hrem_eq] at htr
-        simpa [sumArray32LoopLeak, List.append_assoc] using htr
+        dsimp only [sumArray32LoopLeak] at htr
+        simpa [List.append_assoc] using htr
       have hfold' : (xs.drop (k + 1)).foldl (· + ·) (acc + xs[k]) = xs.foldl (· + ·) 0#32 := by
         rw [← List.foldl_cons, ← List.drop_eq_getElem_cons hk_xs]; exact hfold
       exact hJ (len - (k + 1)) (BitVec.ofNat 32 k + 1#32, acc + xs[k], ()) m _
@@ -310,7 +311,8 @@ public theorem sumArray32_isSmoothCT_gen (prof : DoitProfile) (Γ : WpEnvG LeakT
         ((tr ++ [.branch ((BitVec.ofNat 32 len).ult (BitVec.ofNat 32 len))]) ++ [.retFn]) =
           tr₀ ++ sumArray32PubLeak arrPtr len
       rw [hlt_false]
-      simp only [Nat.sub_self, sumArray32LoopLeak] at htr
+      rw [Nat.sub_self] at htr
+      dsimp only [sumArray32LoopLeak] at htr
       have hdrop : xs.drop len = [] := List.drop_eq_nil_of_le (by omega)
       rw [hdrop, List.foldl_nil] at hfold
       exact ⟨⟨hfold, rfl⟩, by simpa [List.append_assoc] using htr⟩

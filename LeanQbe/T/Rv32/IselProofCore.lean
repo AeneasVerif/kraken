@@ -49,18 +49,18 @@ private theorem wp_reg_instr {op : Operation} {r' : RegFile 32}
   rw [heval k hk]
   exact Or.inl ⟨rfl, hQ⟩
 
-theorem wp_addi {rd rs1 : Reg} {imm : Int64}
+private theorem wp_addi {rd rs1 : Reg} {imm : Int64}
     (hQ : Q { s with regs := s.regs.set rd (s.regs.get rs1 + imm.toBitVec.setWidth 32) }) :
     Program.wp .rv32im [.instr ⟨.ADDI rd rs1 (.int64 imm)⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
 
-theorem wp_lui {rd : Reg} {imm : Int64}
+private theorem wp_lui {rd : Reg} {imm : Int64}
     (hQ : Q { s with regs := s.regs.set rd ((imm.toBitVec.setWidth 32) <<< 12) }) :
     Program.wp .rv32im [.instr ⟨.LUI rd (.int64 imm)⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
     dsimp only [Operation.interp, ConstExpr.interp!, MachineData.setReg]; simp) hQ
 
-theorem wp_sltiu {rd rs1 : Reg} {imm : Int64}
+private theorem wp_sltiu {rd rs1 : Reg} {imm : Int64}
     (hQ : Q { s with
       regs := s.regs.set rd
         (if (s.regs.get rs1).ult (imm.toBitVec.setWidth 32) then 1#32 else 0#32) }) :
@@ -72,7 +72,7 @@ theorem wp_xori {rd rs1 : Reg} {imm : Int64}
     Program.wp .rv32im [.instr ⟨.XORI rd rs1 (.int64 imm)⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
 
-theorem wp_andi {rd rs1 : Reg} {imm : Int64}
+private theorem wp_andi {rd rs1 : Reg} {imm : Int64}
     (hQ : Q { s with regs := s.regs.set rd (s.regs.get rs1 &&& imm.toBitVec.setWidth 32) }) :
     Program.wp .rv32im [.instr ⟨.ANDI rd rs1 (.int64 imm)⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
@@ -84,14 +84,14 @@ theorem wp_slli {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     dsimp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg]
     simp only [decide_eq_true hsh]) hQ
 
-theorem wp_srli {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
+private theorem wp_srli {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     (hQ : Q { s with regs := s.regs.set rd ((s.regs.get rs1).ushiftRight shamt) }) :
     Program.wp .rv32im [.instr ⟨.SRLI rd rs1 shamt⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
     dsimp only [Operation.interp, Config.bits, Xlen.bits, MachineData.setReg]
     simp only [decide_eq_true hsh]) hQ
 
-theorem wp_srai {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
+private theorem wp_srai {rd rs1 : Reg} {shamt : Nat} (hsh : shamt < 32)
     (hQ : Q { s with regs := s.regs.set rd ((s.regs.get rs1).sshiftRight shamt) }) :
     Program.wp .rv32im [.instr ⟨.SRAI rd rs1 shamt⟩] Q E s :=
   wp_reg_instr (fun _ _ => by
@@ -147,14 +147,14 @@ theorem wp_sra {rd rs1 rs2 : Reg}
     Program.wp .rv32im [.instr ⟨.SRA rd rs1 rs2⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
 
-theorem wp_slt {rd rs1 rs2 : Reg}
+private theorem wp_slt {rd rs1 rs2 : Reg}
     (hQ : Q { s with
       regs := s.regs.set rd
         (if (s.regs.get rs1).slt (s.regs.get rs2) then 1#32 else 0#32) }) :
     Program.wp .rv32im [.instr ⟨.SLT rd rs1 rs2⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
 
-theorem wp_sltu {rd rs1 rs2 : Reg}
+private theorem wp_sltu {rd rs1 rs2 : Reg}
     (hQ : Q { s with
       regs := s.regs.set rd
         (if (s.regs.get rs1).ult (s.regs.get rs2) then 1#32 else 0#32) }) :
@@ -181,7 +181,7 @@ theorem wp_remu {rd rs1 rs2 : Reg}
     Program.wp .rv32im [.instr ⟨.REMU rd rs1 rs2⟩] Q E s :=
   wp_reg_instr (fun _ _ => rfl) hQ
 
-theorem wp_lw {rd base : Reg} {off : Int64} {z : Int}
+private theorem wp_lw {rd base : Reg} {off : Int64} {z : Int}
     (halign : isAligned .W32 (s.regs.get base + off.toBitVec.setWidth 32) = true)
     (hload : s.dmem.loadInt (s.regs.get base + off.toBitVec.setWidth 32) 4 = some z)
     (hQ : Q { s with regs := s.regs.set rd (BitVec.ofInt 32 z) }) :
@@ -285,7 +285,7 @@ private theorem lui_addi_split_eq (v : BitVec 32) :
     rw [hmul, Nat.mod_eq_of_lt hd_lt]
   rw [hhi_eq, BitVec.sub_add_cancel]
 
-theorem mask8_eq (v : BitVec 32) : v &&& 0xFF#32 = (v.setWidth 8).zeroExtend 32 := by
+private theorem mask8_eq (v : BitVec 32) : v &&& 0xFF#32 = (v.setWidth 8).zeroExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_and, BitVec.zeroExtend, BitVec.getLsbD_setWidth, hi,
@@ -302,7 +302,8 @@ theorem mask8_eq (v : BitVec 32) : v &&& 0xFF#32 = (v.setWidth 8).zeroExtend 32 
       omega
     simp [h8, hb]
 
-theorem mask16_eq (v : BitVec 32) : (v <<< 16).ushiftRight 16 = (v.setWidth 16).zeroExtend 32 := by
+private theorem mask16_eq (v : BitVec 32) :
+    (v <<< 16).ushiftRight 16 = (v.setWidth 16).zeroExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.zeroExtend, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and]
@@ -316,7 +317,8 @@ theorem mask16_eq (v : BitVec 32) : (v <<< 16).ushiftRight 16 = (v.setWidth 16).
   · have hsum : ¬ (16 + i < 32) := by omega
     simp [h16, hsum]
 
-theorem sext8_eq (v : BitVec 32) : (v <<< 24).sshiftRight 24 = (v.setWidth 8).signExtend 32 := by
+private theorem sext8_eq (v : BitVec 32) :
+    (v <<< 24).sshiftRight 24 = (v.setWidth 8).signExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend, hi,
@@ -330,7 +332,8 @@ theorem sext8_eq (v : BitVec 32) : (v <<< 24).sshiftRight 24 = (v.setWidth 8).si
   · have hlt : ¬ (24 + i < 32) := by omega
     simp [hnot, h8, hlt]
 
-theorem sext16_eq (v : BitVec 32) : (v <<< 16).sshiftRight 16 = (v.setWidth 16).signExtend 32 := by
+private theorem sext16_eq (v : BitVec 32) :
+    (v <<< 16).sshiftRight 16 = (v.setWidth 16).signExtend 32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_sshiftRight, BitVec.getLsbD_signExtend, hi,
@@ -356,11 +359,13 @@ theorem emitLi32_wp (rd : Reg) (v : BitVec 32)
     (hQ : Q { s with regs := s.regs.set rd v }) :
     Program.wp .rv32im (emitLi32 rd v) Q E s := by
   unfold emitLi32
-  split
-  · apply wp_addi
+  cases (decide (-2048 ≤ v.toInt) && decide (v.toInt ≤ 2047)) with
+  | true =>
+    apply wp_addi
     rw [RegFile.get_x0, int64_ofInt_setWidth32, BitVec.ofInt_toInt, BitVec.zero_add]
     exact hQ
-  · apply Program.wp_cons
+  | false =>
+    apply Program.wp_cons
     apply wp_lui
     apply wp_addi
     by_cases hrd : rd = .x0
@@ -379,11 +384,13 @@ theorem emitAddSpImm_wp (rd base : Reg) (off : Int) (hbase : base ≠ .t3)
       Q { s with regs := r' }) :
     Program.wp .rv32im (emitAddSpImm rd base off) Q E s := by
   unfold emitAddSpImm
-  split
-  · apply wp_addi
+  cases (decide (-2048 ≤ off) && decide (off ≤ 2047)) with
+  | true =>
+    apply wp_addi
     rw [int64_ofInt_setWidth32]
     exact hQ _ (regsEqOutside_set (regsEqOutside_refl _ _) (by simp)) rfl
-  · apply Program.wp_append
+  | false =>
+    apply Program.wp_append
     apply emitLi32_wp
     apply wp_add
     have hbase' : (s.regs.set .t3 (BitVec.ofInt 32 off)).get base = s.regs.get base :=
@@ -413,14 +420,16 @@ theorem emitLoadSlot_wp (rd : Reg) (slotIdx : Nat)
     isAligned_W32_add_mul4 hsp slotIdx
   unfold emitLoadSlot
   dsimp only
-  split
-  · apply wp_lw (z := z)
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]
+    apply wp_lw (z := z)
     · rw [int64_ofNat_setWidth32]; exact halign
     · rw [int64_ofNat_setWidth32]; exact hz
     · rw [hval]
       exact hQ _ (regsEqOutside_set (regsEqOutside_refl _ _) (by simp))
         (fun hrd => RegFile.get_set_same _ hrd _)
-  · apply Program.wp_append
+  · rw [ite_eq_right hc]
+    apply Program.wp_append
     apply emitLi32_wp
     apply Program.wp_cons
     apply wp_add
@@ -455,13 +464,15 @@ theorem emitStoreSlot_wp (rs : Reg) (slotIdx : Nat) (hrs : rs ≠ .t3)
     isAligned_W32_add_mul4 hsp slotIdx
   unfold emitStoreSlot
   dsimp only
-  split
-  · apply wp_sw
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]
+    apply wp_sw
     · rw [int64_ofNat_setWidth32]; exact halign
     · rw [int64_ofNat_setWidth32]; exact hload
     · rw [int64_ofNat_setWidth32]
       exact hQ s.regs _ (regsEqOutside_refl _ _) hst
-  · apply Program.wp_append
+  · rw [ite_eq_right hc]
+    apply Program.wp_append
     apply emitLi32_wp
     apply Program.wp_cons
     apply wp_add
@@ -496,22 +507,24 @@ theorem emitLoadArg_wp (rd : Reg) (hrd : rd ≠ .x0) (t : Ty) (a : Arg K t)
     Program.wp .rv32im code Q E s := by
   unfold emitLoadArg at hemit
   cases hleg : rv32LegalTy t with
-  | false => simp [hleg] at hemit
+  | false => rw [hleg] at hemit; cases hemit
   | true =>
-    simp only [hleg, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hemit
+    rw [hleg, show (!true) = false from rfl, ite_eq_right Bool.false_ne_true] at hemit
     cases a with
     | var idx =>
-      simp only [Option.some.injEq] at hemit
+      injection hemit with hemit
       subst hemit
       obtain ⟨hi, hholds⟩ := harg
       apply emitLoadSlot_wp rd (slotOf idx) hsp hmem hi
       intro r' heq hget
       exact hQ r' heq (by rw [hget hrd]; exact hholds)
     | imm c =>
+      dsimp only at hemit
       cases hw : rv32ValToWord t c with
-      | none => simp [hw] at hemit
+      | none => rw [hw] at hemit; cases hemit
       | some w =>
-        simp only [hw, Option.map_some, Option.some.injEq] at hemit
+        rw [hw] at hemit
+        injection hemit with hemit
         subst hemit
         subst harg
         apply emitLi32_wp
@@ -727,11 +740,11 @@ theorem ashr_subword {n : Nat} (hn : 0 < n) (hn32 : n ≤ 32) (a : BitVec n) (k 
   · by_cases hk32 : k + i < 32
     · simp [hk, hk32]
     · simp only [hk, hk32, ↓reduceIte, show (31 : Nat) < 32 by decide, decide_true, Bool.true_and]
-      split
-      · next h31 =>
+      by_cases h31 : 31 < n
+      · rw [ite_eq_left h31]
         have hnEq : n = 32 := by omega
         subst hnEq; rfl
-      · rfl
+      · rw [ite_eq_right h31]
 
 theorem udiv_zeroExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) (hb : b ≠ 0#n) :
     rvDivu (a.zeroExtend 32) (b.zeroExtend 32) = (a / b).zeroExtend 32 := by
@@ -779,7 +792,7 @@ theorem urem_zeroExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) (hb : b ≠ 0
       (Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) hn))
   exact (Nat.mod_eq_of_lt hremlt).symm
 
-theorem ofInt_setWidth_le {n : Nat} (hn : n ≤ 32) (z : Int) :
+private theorem ofInt_setWidth_le {n : Nat} (hn : n ≤ 32) (z : Int) :
     (BitVec.ofInt 32 z).setWidth n = BitVec.ofInt n z := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_setWidth, BitVec.toNat_ofInt]
@@ -883,18 +896,18 @@ theorem srem_subword {n : Nat} (hn : n = 8 ∨ n = 16) (a b : BitVec n)
     · exact (Int.bmod_eq_of_le (by omega) (by omega)).symm
   rw [h1, h2, ofInt_setWidth_le hn32]
 
-theorem ult_zeroExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
+private theorem ult_zeroExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
     (a.zeroExtend 32).ult (b.zeroExtend 32) = a.ult b := by
   simp only [BitVec.ult, BitVec.zeroExtend, BitVec.toNat_setWidth]
   have ha : a.toNat < 2 ^ 32 := Nat.lt_of_lt_of_le a.isLt (Nat.pow_le_pow_right (by decide) hn)
   have hb : b.toNat < 2 ^ 32 := Nat.lt_of_lt_of_le b.isLt (Nat.pow_le_pow_right (by decide) hn)
   rw [Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
-theorem slt_signExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
+private theorem slt_signExtend {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
     (a.signExtend 32).slt (b.signExtend 32) = a.slt b := by
   simp only [BitVec.slt, BitVec.toInt_signExtend_of_le hn]
 
-theorem zeroExtend_eq_iff {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
+private theorem zeroExtend_eq_iff {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
     a.zeroExtend 32 = b.zeroExtend 32 ↔ a = b := by
   constructor
   · intro h
@@ -902,20 +915,20 @@ theorem zeroExtend_eq_iff {n : Nat} (hn : n ≤ 32) (a b : BitVec n) :
     rwa [setWidth_zeroExtend_eq hn, setWidth_zeroExtend_eq hn] at h1
   · intro h; rw [h]
 
-theorem ite_bool_toBitVec (b : Bool) :
+private theorem ite_bool_toBitVec (b : Bool) :
     (if b then 1#32 else 0#32) = BitVec.ofNat 32 b.toNat := by
   cases b <;> rfl
 
-theorem xor1_bool_toBitVec (b : Bool) :
+private theorem xor1_bool_toBitVec (b : Bool) :
     ((if b then 1#32 else 0#32) ^^^ (1 : Int64).toBitVec.setWidth 32) =
       BitVec.ofNat 32 (!b).toNat := by
   cases b <;> decide
 
-theorem not_ult_eq_ule {n : Nat} (a b : BitVec n) : (!(b.ult a)) = a.ule b := by
+private theorem not_ult_eq_ule {n : Nat} (a b : BitVec n) : (!(b.ult a)) = a.ule b := by
   simp only [BitVec.ult, BitVec.ule]
   by_cases h : a.toNat ≤ b.toNat <;> simp [h, show b.toNat < a.toNat ↔ ¬ a.toNat ≤ b.toNat by omega]
 
-theorem not_slt_eq_sle {n : Nat} (a b : BitVec n) : (!(b.slt a)) = a.sle b := by
+private theorem not_slt_eq_sle {n : Nat} (a b : BitVec n) : (!(b.slt a)) = a.sle b := by
   simp only [BitVec.slt, BitVec.sle]
   by_cases h : a.toInt ≤ b.toInt <;> simp [h, show b.toInt < a.toInt ↔ ¬ a.toInt ≤ b.toInt by omega]
 
