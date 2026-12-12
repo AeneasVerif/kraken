@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.C0.Elab
 public meta import LeanQbe.T.Frontend.C0.Elab
 
 /-!
@@ -21,7 +20,7 @@ Shared command elaborators for thin 6-argument base-0 FastInterp C0 wrapper modu
 
 set_option autoImplicit false
 
-public section
+public meta section
 
 namespace LeanQbe.T.Examples.FastInterp
 

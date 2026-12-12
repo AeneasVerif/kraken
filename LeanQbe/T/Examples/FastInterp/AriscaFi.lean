@@ -8,7 +8,6 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.Arisca.Src.Module
 public import LeanQbe.T.Examples.Arisca.Spec.Sem
-public import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!

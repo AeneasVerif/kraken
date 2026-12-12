@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.FastInterp.Kit
 public import LeanQbe.T.Examples.Kissat.DetReloc.SolverSpec
 public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import Std.Sat.CNF.Basic
-public import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Examples.FastInterp.KitElab
 
 /-!

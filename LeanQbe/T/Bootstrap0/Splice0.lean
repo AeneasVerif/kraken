@@ -1,7 +1,6 @@
 module
 
 public import LeanQbe.T.LeanLCNF.Lower1Fast
-public import LeanQbe.T.Frontend.C0.Elab
 public import LeanQbe.T.Main
 public meta import Lean
 public meta import LeanQbe.T.LeanLCNF.Lower1Fast
