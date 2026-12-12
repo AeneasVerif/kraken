@@ -124,6 +124,33 @@ theorem phwInv_of_phwInvNext {cid : CoreId} {shared : BioSharedState} {pc32 : Bi
   rw [hsz]
   exact hphw.1
 
+theorem phw_live_of_phwInvNext {cid : CoreId} {shared : BioSharedState} {pc32 : BitVec 32}
+    {m : PicoMemState} {d : DecodedBioInstr}
+    (hphw : PhwInvNext cid shared pc32 m)
+    (hdec : bioDecode (bioFetchHalf cid shared pc32) (bioFetchWord32 cid shared pc32) = some d)
+    (h1 : (pc32 + BitVec.ofNat 32 d.size).getLsbD 1 = true) :
+    m.prefetched_high_word = 1#1 ∧ m.clear_prefetched_high_word_q = 0#1 ∧
+    m.mem_16bit_buffer = bioFetchHalf cid shared (pc32 + BitVec.ofNat 32 d.size) := by
+  have hsz : d.size = if (bioFetchHalf cid shared pc32).extractLsb' 0 2 == 3#2 then 4 else 2 := by
+    dsimp only [bioDecode] at hdec
+    cases h32 : ((bioFetchHalf cid shared pc32).extractLsb' 0 2 == 3#2) <;> rw [h32] at hdec
+    · simp only [Bool.false_eq_true, ↓reduceIte] at hdec ⊢
+      cases hd : decode16 .RV32 (bioFetchHalf cid shared pc32) with
+      | none => rw [hd] at hdec; cases hdec
+      | some ins =>
+        rw [hd] at hdec
+        cases hs : isBioSupportedOp ins.op <;> simp [hs] at hdec
+        subst hdec; rfl
+    · simp only [↓reduceIte] at hdec ⊢
+      cases hd : decode32 .RV32 (bioFetchWord32 cid shared pc32) with
+      | none => rw [hd] at hdec; cases hdec
+      | some ins =>
+        rw [hd] at hdec
+        cases hs : isBioSupportedOp ins.op <;> simp [hs] at hdec
+        subst hdec; rfl
+  rw [hsz] at h1 ⊢
+  exact hphw.2 h1
+
 theorem fetchNoQuantaRd_of_stage2 {cid : CoreId} {shared : BioSharedState} {pc32 : BitVec 32}
     {dec : PicoDecState} {d : DecodedBioInstr}
     (hs2 : DecStage2Agrees dec (picoLatchedWord cid shared pc32))
@@ -147,6 +174,12 @@ theorem bioFifoRdMask_zero_of_pure {d : DecodedBioInstr}
   have hne : (bioFifoRdMask d != 0#4) = false := by
     revert hpure; cases (bioFifoRdMask d != 0#4) <;> simp
   exact of_decide_eq_true (by simpa [bne] using hne)
+
+theorem bioEventRd_false_of_pure {d : DecodedBioInstr}
+    (hpure : hasSideEffectOrVolatileRead d = false) :
+    bioEventRd d = false := by
+  dsimp only [hasSideEffectOrVolatileRead] at hpure
+  revert hpure; cases bioEventRd d <;> simp
 
 theorem readBioReg_eq_of_nonVolatile (cid : CoreId) (core : BioCoreState)
     (sh1 sh2 : BioSharedState) (env1 env2 : BioCoreEnv) {r : Reg}
@@ -663,8 +696,8 @@ theorem mem_prefetch_step (cid : CoreId) (shared : BioSharedState) (nextPc : Bit
             simp [hi]
           have hne32 : ((bioReadWord32 cid shared nextPc).extractLsb' 0 2 != 3#2) = true := by
             rw [hlo2, bne, beq_false_of_ne h32]; rfl
-          exact phwInvNext_of_compressed_aligned cid shared heven hp1 h32 _ rfl
-            (by dsimp only; simp [hne32])
+          exact phwInvNext_of_compressed_aligned cid shared heven hp1 h32 _
+            (by dsimp only; simp [hne32]) rfl (by dsimp only; simp [hne32])
     | true =>
       have hp1' := bv32_getElem1_eq hp1
       have hph0 : m.prefetched_high_word = 0#1 := hnophw hp1

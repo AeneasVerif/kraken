@@ -472,6 +472,51 @@ theorem runPicoCore_one (cid : CoreId) (q : PicoRv32State) (shared : BioSharedSt
     (env : BioCoreEnv) :
     runPicoCore cid q shared env 1 = stepPicoCore cid q shared env true := rfl
 
+/-- Execute `k` consecutive `aclk` cycles starting at cycle index `t0`, driven by arbitrary
+per-cycle environments `envs` (e.g., incrementing `clkCount` and 1-cycle `quantum` pulses) and
+arbitrary per-cycle bus ready signals `readys` (`mem_ready` wait states). -/
+@[expose] def runPicoCoreStream (cid : CoreId) (q : PicoRv32State) (shared : BioSharedState)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat) :
+    Nat → PicoRv32State × BioSharedState
+  | 0 => (q, shared)
+  | n + 1 =>
+    let (q1, sh1) := stepPicoCore cid q shared (envs t0) (readys t0)
+    runPicoCoreStream cid q1 sh1 envs readys (t0 + 1) n
+
+/-- Bus liveness: from every cycle `t`, `readys` eventually asserts `true` (no permanently hung
+bus response). Satisfied by `REGISTER_RAM` (`1`-cycle wait) and finite-latency BDMA accesses. -/
+@[expose] def BusLive (readys : Nat → Bool) : Prop :=
+  ∀ t : Nat, ∃ d : Nat, readys (t + d) = true
+
+theorem runPicoCoreStream_add (cid : CoreId) (q : PicoRv32State) (shared : BioSharedState)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 a b : Nat) :
+    runPicoCoreStream cid q shared envs readys t0 (a + b) =
+      let (q1, sh1) := runPicoCoreStream cid q shared envs readys t0 a
+      runPicoCoreStream cid q1 sh1 envs readys (t0 + a) b := by
+  induction a generalizing q shared t0 with
+  | zero => simp [runPicoCoreStream]
+  | succ k ih =>
+    have hsucc : (k + 1) + b = (k + b) + 1 := by omega
+    have ht : t0 + 1 + k = t0 + (k + 1) := by omega
+    rw [hsucc]
+    simp only [runPicoCoreStream]
+    rw [ih _ _ (t0 + 1), ht]
+
+theorem runPicoCoreStream_one (cid : CoreId) (q : PicoRv32State) (shared : BioSharedState)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat) :
+    runPicoCoreStream cid q shared envs readys t0 1 =
+      stepPicoCore cid q shared (envs t0) (readys t0) := rfl
+
+theorem runPicoCoreStream_const_true (cid : CoreId) (q : PicoRv32State) (shared : BioSharedState)
+    (env : BioCoreEnv) (t0 k : Nat) :
+    runPicoCoreStream cid q shared (fun _ => env) (fun _ => true) t0 k =
+      runPicoCore cid q shared env k := by
+  induction k generalizing q shared t0 with
+  | zero => rfl
+  | succ n ih =>
+    simp only [runPicoCoreStream, runPicoCore]
+    exact ih _ _ (t0 + 1)
+
 theorem stepPicoCore_eq_eval (cid : CoreId) (q : PicoRv32State) (shared : BioSharedState)
     (env : BioCoreEnv) (memReady : Bool) :
     stepPicoCore cid q shared env memReady =
@@ -636,14 +681,16 @@ Vacuous whenever `pc32[1] = 0`. -/
   (pc32.getLsbD 1 = true → m.prefetched_high_word = 1#1 →
     m.mem_16bit_buffer = bioFetchHalf cid shared pc32)
 
-/-- Post-fetch `prefetched_high_word` invariant for the sequential successor of `pc32`. -/
+/-- Post-fetch `prefetched_high_word` invariant for the sequential successor of `pc32`: whenever
+`nextPc[1] = 1` (either aligned 16-bit or unaligned 32-bit at `pc32`), `s1SaveHi` latched the
+high halfword (`prefetched_high_word = 1#1, clear_prefetched_high_word_q = 0#1`). -/
 @[expose] def PhwInvNext (cid : CoreId) (shared : BioSharedState) (pc32 : BitVec 32)
     (m : PicoMemState) : Prop :=
   let lo16 := bioFetchHalf cid shared pc32
   let sz : Nat := if lo16.extractLsb' 0 2 == 3#2 then 4 else 2
   let nextPc := pc32 + BitVec.ofNat 32 sz
   PhwInv cid shared nextPc m ∧
-  (pc32.getLsbD 1 = true → lo16.extractLsb' 0 2 = 3#2 →
+  (nextPc.getLsbD 1 = true →
     m.prefetched_high_word = 1#1 ∧ m.clear_prefetched_high_word_q = 0#1 ∧
     m.mem_16bit_buffer = bioFetchHalf cid shared nextPc)
 
@@ -864,8 +911,14 @@ inductive CoreBoundaryRel (cid : CoreId) (q : PicoRv32State)
       (hwb : FetchWbState cid shared q wb.rd wb.wdata wb.nextPc)
   | trapped
       (htrap : core.trapped = true)
+      (hregs : absBioRegs q.cpuregs.regs = core.regs)
+      (hgm : q.cpuregs.gpio_mask = core.gpioMask)
+      (hem : q.cpuregs.event_mask = core.eventMask)
+      (htrapOut : q.core.exec.trap = 1#1)
       (hcs : q.core.exec.cpu_state = cpuStateTrap)
+      (hnqr : FetchNoQuantaRd q.core.dec)
       (hmws : q.core.mem.mem_wstrb = 0#4)
+      (hri : q.core.mem.mem_do_rinst = 0#1)
       (hmdw : q.core.mem.mem_do_wdata = 0#1)
 
 /-! ## 5. Single-Step Refinement Precondition (`StepPrecond`) -/
@@ -883,9 +936,7 @@ inductive CoreBoundaryRel (cid : CoreId) (q : PicoRv32State)
    - `NoQuantaRdAt` on `pc32 + sz` (E2: PicoRV32 prefetches `pc32 + sz` during `ld_rs1`/`exec`/
      `ldmem`/`stmem`, so `pc32 + sz` must not carry `raddr1/raddr2 = x20`);
    - for stores (`SB`/`SH`/`SW`): the store does not overwrite the immediately prefetched next
-     instruction word(s) at `pc32 + sz` (no self-modifying sequential prefetch);
-   - for pure-read instructions with phantom `x30` (`bioEventRd = true`): read phase is unblocked
-     (vacuous for all Tier-2 `bioWellFormedInstr`).
+     instruction word(s) at `pc32 + sz` (no self-modifying sequential prefetch).
 3. When fetching an illegal instruction (`bioDecode = none`): phantom operand fields
    `word[19:15]` / `word[24:20]` do not trigger read-phase stalls or pop non-empty FIFOs during
    the 1–17 cycle trap window (`BioMachine.lean` §4 item 2). -/
@@ -915,9 +966,7 @@ inductive CoreBoundaryRel (cid : CoreId) (q : PicoRv32State)
           let nextPc := pc32 + BitVec.ofNat 32 d.size
           bioReadWord32 cid sh2 nextPc = bioReadWord32 cid sh1 nextPc ∧
           bioReadWord32 cid sh2 (nextPc + 2#32) = bioReadWord32 cid sh1 (nextPc + 2#32) ∧
-          bioReadWord32 cid sh2 (nextPc + 4#32) = bioReadWord32 cid sh1 (nextPc + 4#32)) ∧
-        (hasSideEffectOrVolatileRead d = false → bioEventRd d = true →
-          checkReadBlock core shared env d = none)
+          bioReadWord32 cid sh2 (nextPc + 4#32) = bioReadWord32 cid sh1 (nextPc + 4#32))
       | none =>
         let dec := picoDecodeAll (picoLatchedWord cid shared pc32)
         let r1 := dec.decoded_rs1
@@ -1019,17 +1068,17 @@ theorem noQuantaRdAt_of_stepPrecond (cid : CoreId) (core : BioCoreState)
 theorem phwInvNext_of_compressed_aligned (cid : CoreId) (shared : BioSharedState)
     {pc32 : BitVec 32} (h0 : pc32.getLsbD 0 = false) (h1 : pc32.getLsbD 1 = false)
     (hcomp : (bioFetchHalf cid shared pc32).extractLsb' 0 2 ≠ 3#2)
-    (m : PicoMemState) (hclr : m.clear_prefetched_high_word_q = 0#1)
+    (m : PicoMemState) (hphw : m.prefetched_high_word = 1#1)
+    (hclr : m.clear_prefetched_high_word_q = 0#1)
     (hbuf : m.mem_16bit_buffer = (bioReadWord32 cid shared pc32).extractLsb' 16 16) :
     PhwInvNext cid shared pc32 m := by
   have hbeq : ((bioFetchHalf cid shared pc32).extractLsb' 0 2 == 3#2) = false :=
     beq_false_of_ne hcomp
   dsimp only [PhwInvNext]
   simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
-  refine ⟨⟨Or.inr hclr, ?_⟩, fun h1' _ => absurd h1' (by rw [h1]; decide)⟩
-  intro _ _
-  rw [hbuf]
-  exact (bioReadHalf_add2_same_word h0 h1).symm
+  have hbuf' : m.mem_16bit_buffer = bioFetchHalf cid shared (pc32 + 2#32) := by
+    rw [hbuf]; exact (bioReadHalf_add2_same_word h0 h1).symm
+  exact ⟨⟨Or.inr hclr, fun _ _ => hbuf'⟩, fun _ => ⟨hphw, hclr, hbuf'⟩⟩
 
 theorem phwInvNext_of_32_aligned (cid : CoreId) (shared : BioSharedState)
     {pc32 : BitVec 32} (h0 : pc32.getLsbD 0 = false) (h1 : pc32.getLsbD 1 = false)
@@ -1037,12 +1086,11 @@ theorem phwInvNext_of_32_aligned (cid : CoreId) (shared : BioSharedState)
     (m : PicoMemState) (hcl : PhwClean m) :
     PhwInvNext cid shared pc32 m := by
   have hbeq : ((bioFetchHalf cid shared pc32).extractLsb' 0 2 == 3#2) = true := by simp [h32]
+  have h4 : (pc32 + 4#32).getLsbD 1 = false := by rw [bv32_even_add4_lsb1 h0, h1]
   dsimp only [PhwInvNext]
   simp only [hbeq, ↓reduceIte]
-  refine ⟨⟨hcl, ?_⟩, fun h1' _ => absurd h1' (by rw [h1]; decide)⟩
-  intro h1'
-  have h4 : (pc32 + 4#32).getLsbD 1 = false := by rw [bv32_even_add4_lsb1 h0, h1]
-  exact absurd h1' (by rw [h4]; decide)
+  exact ⟨⟨hcl, fun h1' => absurd h1' (by rw [h4]; decide)⟩,
+    fun h1' => absurd h1' (by rw [h4]; decide)⟩
 
 theorem phwInvNext_of_compressed_unaligned (cid : CoreId) (shared : BioSharedState)
     {pc32 : BitVec 32} (h0 : pc32.getLsbD 0 = false) (h1 : pc32.getLsbD 1 = true)
@@ -1051,12 +1099,11 @@ theorem phwInvNext_of_compressed_unaligned (cid : CoreId) (shared : BioSharedSta
     PhwInvNext cid shared pc32 m := by
   have hbeq : ((bioFetchHalf cid shared pc32).extractLsb' 0 2 == 3#2) = false :=
     beq_false_of_ne hcomp
+  have h2 : (pc32 + 2#32).getLsbD 1 = false := by rw [bv32_even_add2_lsb1 h0, h1]; rfl
   dsimp only [PhwInvNext]
   simp only [hbeq, Bool.false_eq_true, ↓reduceIte]
-  refine ⟨⟨hcl, ?_⟩, fun _ h32 => absurd h32 hcomp⟩
-  intro h1'
-  have h2 : (pc32 + 2#32).getLsbD 1 = false := by rw [bv32_even_add2_lsb1 h0, h1]; rfl
-  exact absurd h1' (by rw [h2]; decide)
+  exact ⟨⟨hcl, fun h1' => absurd h1' (by rw [h2]; decide)⟩,
+    fun h1' => absurd h1' (by rw [h2]; decide)⟩
 
 theorem phwInvNext_of_32_unaligned (cid : CoreId) (shared : BioSharedState)
     {pc32 : BitVec 32} (h0 : pc32.getLsbD 0 = false) (h1 : pc32.getLsbD 1 = true)
@@ -1070,7 +1117,7 @@ theorem phwInvNext_of_32_unaligned (cid : CoreId) (shared : BioSharedState)
   simp only [hbeq, ↓reduceIte]
   have hbuf' : m.mem_16bit_buffer = bioFetchHalf cid shared (pc32 + 4#32) := by
     rw [hbuf]; exact (bioReadHalf_add4_of_unaligned h0 h1).symm
-  exact ⟨⟨Or.inr hclr, fun _ _ => hbuf'⟩, fun _ _ => ⟨hphw, hclr, hbuf'⟩⟩
+  exact ⟨⟨Or.inr hclr, fun _ _ => hbuf'⟩, fun _ => ⟨hphw, hclr, hbuf'⟩⟩
 
 theorem phwInv_of_zero (cid : CoreId) (shared : BioSharedState) (pc32 : BitVec 32)
     (m : PicoMemState) (h : m.prefetched_high_word = 0#1) :
