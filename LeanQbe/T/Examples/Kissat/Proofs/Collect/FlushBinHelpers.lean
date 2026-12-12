@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -137,14 +138,16 @@ public theorem flush_defrag_vs_eq (vs : ArrVals)
 
 /-! ## 1b. Shared Binary-Deletion + `FL_ELIM_C` Marking AST & WP Proof -/
 
-public abbrev fbOp1 {t u : Ty} (c : OpCode [t] [u]) (a : Arg Val t) : Op Val [u] :=
+public noncomputable abbrev fbOp1 {t u : Ty} (c : OpCode [t] [u]) (a : Arg Val t) : Op Val [u] :=
   { sig := [t], code := c, args := (a, ()) }
 
-public abbrev fbOp2 {t u : Ty} (c : OpCode [t, t] [u]) (a b : Arg Val t) : Op Val [u] :=
+public noncomputable abbrev fbOp2 {t u : Ty} (c : OpCode [t, t] [u])
+    (a b : Arg Val t) : Op Val [u] :=
   { sig := [t, t], code := c, args := (a, b, ()) }
 
 /-- AST for `if ((l >> 1) < cv && (vals[l] == (i8)0 || lvl[l >> 1] != 0u))` marking `FL_ELIM_C`. -/
-public abbrev fbMarkUnfixedLAst (l p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
+public noncomputable abbrev fbMarkUnfixedLAst
+    (l p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
     Expr Val Cont [] :=
   Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s1 =>
   Expr.let_ (fbOp2 (.lshr i64) (Arg.var l) (Arg.var p_s1.1)) fun p_v1 =>
@@ -182,7 +185,8 @@ public abbrev fbMarkUnfixedLAst (l p_vals p_fl p_lvl cv : Val i64) (J : Cont [])
 
 /-- AST for `if (((u64)ot >> 1) < cv && (vals[ot] == (i8)0 || lvl[ot >> 1] != 0u))`
 marking `FL_ELIM_C`. -/
-public abbrev fbMarkUnfixedOtAst (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
+public noncomputable abbrev fbMarkUnfixedOtAst
+    (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64) (J : Cont []) :
     Expr Val Cont [] :=
   Expr.let_ (fbOp1 (.zext 32 64) (Arg.var ot)) fun p_o64 =>
   Expr.let_ (fbOp1 (.sext 32 64) (Arg.imm 1)) fun p_s1 =>
@@ -221,7 +225,8 @@ public abbrev fbMarkUnfixedOtAst (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64)
     (Expr.jump J ())
 
 /-- AST for the binary-deletion body `if (l < (u64)ot) { dec num_binary; mark l; mark ot; }`. -/
-public abbrev fbDelBinAst (hp l : Val i64) (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64)
+public noncomputable abbrev fbDelBinAst
+    (hp l : Val i64) (ot : Val i32) (p_vals p_fl p_lvl cv : Val i64)
     (J : Cont []) : Expr Val Cont [] :=
   Expr.let_ (fbOp1 (.zext 32 64) (Arg.var ot)) fun p_o =>
   Expr.let_ (fbOp2 (.cmp .ult i64 .bool rfl) (Arg.var l) (Arg.var p_o.1)) fun p_lt =>
@@ -364,21 +369,21 @@ public theorem fb_watchSize_set_size_self {wvec : List (BitVec 32)} {l : Nat}
     watchSize (wvec.set (2 * l + 1) v) l = v.toNat := by
   unfold watchSize; rw [List.getElem?_set_self hl, Option.getD_some]
 
-public theorem fb_watchOff_set_off_self {wvec : List (BitVec 32)} {l : Nat}
+private theorem fb_watchOff_set_off_self {wvec : List (BitVec 32)} {l : Nat}
     (hl : 2 * l < wvec.length) (v : BitVec 32) :
     watchOff (wvec.set (2 * l) v) l = v.toNat := by
   unfold watchOff; rw [List.getElem?_set_self hl, Option.getD_some]
 
-public theorem fb_watchOff_set_off_other {wvec : List (BitVec 32)} {l j : Nat}
+private theorem fb_watchOff_set_off_other {wvec : List (BitVec 32)} {l j : Nat}
     (hne : j ≠ l) (v : BitVec 32) :
     watchOff (wvec.set (2 * l) v) j = watchOff wvec j := by
   unfold watchOff; rw [List.getElem?_set_ne (by omega)]
 
-public theorem fb_watchSize_set_off {wvec : List (BitVec 32)} {l j : Nat} (v : BitVec 32) :
+private theorem fb_watchSize_set_off {wvec : List (BitVec 32)} {l j : Nat} (v : BitVec 32) :
     watchSize (wvec.set (2 * l) v) j = watchSize wvec j := by
   unfold watchSize; rw [List.getElem?_set_ne (by omega)]
 
-public theorem fb_watchStackLayout_shrink_slice {cv wlen l nsz : Nat}
+private theorem fb_watchStackLayout_shrink_slice {cv wlen l nsz : Nat}
     {wvec wstk wstk' : List (BitVec 32)}
     (hlay : WatchStackLayout cv wlen wvec wstk)
     (hl : l < 2 * cv) (h2l1 : 2 * l + 1 < wvec.length)
@@ -429,7 +434,7 @@ public theorem fb_watchStackLayout_shrink_slice {cv wlen l nsz : Nat}
       · have := hlay.disjoint j l hj hl hjl (by omega) (by omega)
         rw [hout (watchOff wvec j + idx) (by omega)]; exact hlay.no_sentinel j hj idx hidx
 
-public theorem fb_watchStackLayout_zero_off {cv wlen l : Nat}
+private theorem fb_watchStackLayout_zero_off {cv wlen l : Nat}
     {wvec wstk : List (BitVec 32)} (hlay : WatchStackLayout cv wlen wvec wstk)
     (h2l : 2 * l < wvec.length) (hsz0 : watchSize wvec l = 0) :
     WatchStackLayout cv wlen (wvec.set (2 * l) 0#32) wstk := by
@@ -607,7 +612,7 @@ public theorem fb_watchSliceLtOk_append_large {keep : Nat} {F_cur : List (List N
         (ih (by simpa [Nat.add_assoc, Nat.add_comm 2 r] using hp0)
           (by simpa [Nat.add_assoc, Nat.add_comm 2 r] using hp1))
 
-public theorem fb_watchSliceLtOk_to_watchSliceOk {keep : Nat} {F_cur : List (List Nat)}
+private theorem fb_watchSliceLtOk_to_watchSliceOk {keep : Nat} {F_cur : List (List Nat)}
     {cv al : Nat} {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : WatchSliceLtOk keep F_cur cv al ar wstk lit p rem) :
     WatchSliceOk F_cur cv al ar wstk lit p rem := by
@@ -616,7 +621,7 @@ public theorem fb_watchSliceLtOk_to_watchSliceOk {keep : Nat} {F_cur : List (Lis
   | bin hp hf hne hlt hent _ ih => exact .bin hp hf hne hlt hent ih
   | large hp hp1 hf hlt _ href _ ih => exact .large hp hp1 hf hlt href ih
 
-public theorem fb_watchSliceLtOk_to_binOnly {F_cur : List (List Nat)} {cv al : Nat}
+private theorem fb_watchSliceLtOk_to_binOnly {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : WatchSliceLtOk 0 F_cur cv al ar wstk lit p rem) :
     BinOnlyWatchSliceOk F_cur cv wstk lit p rem := by
@@ -652,7 +657,7 @@ public theorem fb_binOnlyWatchSliceOk_append_bin {F_cur : List (List Nat)} {cv :
       BinOnlyWatchSliceOk.bin hq hf1 hne1 hlt1 hent1
         (ih (by simpa [Nat.add_assoc, Nat.add_comm 1 r] using hp))
 
-public theorem fb_binOnlyWatchSliceOk_to_watch {F_cur : List (List Nat)} {cv al : Nat}
+private theorem fb_binOnlyWatchSliceOk_to_watch {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : BinOnlyWatchSliceOk F_cur cv wstk lit p rem) :
     WatchSliceOk F_cur cv al ar wstk lit p rem := by
@@ -660,7 +665,7 @@ public theorem fb_binOnlyWatchSliceOk_to_watch {F_cur : List (List Nat)} {cv al 
   | empty => exact .empty
   | bin hp hf hne hlt hent _ ih => exact .bin hp hf hne hlt hent ih
 
-public theorem fb_binOnlyWatchSliceOk_to_dense {F_cur : List (List Nat)} {cv al : Nat}
+private theorem fb_binOnlyWatchSliceOk_to_dense {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : BinOnlyWatchSliceOk F_cur cv wstk lit p rem) :
     DenseWatchSliceOk F_cur cv al ar wstk lit p rem := by
@@ -668,7 +673,7 @@ public theorem fb_binOnlyWatchSliceOk_to_dense {F_cur : List (List Nat)} {cv al 
   | empty => exact .empty
   | bin hp hf hne hlt hent _ ih => exact .bin hp hf hne hlt hent ih
 
-public theorem fb_binOnlyWatchSliceOk_ne_sentinel {F_cur : List (List Nat)} {cv : Nat}
+private theorem fb_binOnlyWatchSliceOk_ne_sentinel {F_cur : List (List Nat)} {cv : Nat}
     {wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : BinOnlyWatchSliceOk F_cur cv wstk lit p rem) :
     ∀ idx < rem, wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
@@ -681,7 +686,7 @@ public theorem fb_binOnlyWatchSliceOk_ne_sentinel {F_cur : List (List Nat)} {cv 
       have := ih k (by omega)
       simpa [Nat.add_assoc, Nat.add_comm, Nat.add_left_comm] using this
 
-public theorem fb_watchSliceLtOk_ne_sentinel {keep : Nat} {F_cur : List (List Nat)} {cv al : Nat}
+private theorem fb_watchSliceLtOk_ne_sentinel {keep : Nat} {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (h : WatchSliceLtOk keep F_cur cv al ar wstk lit p rem) :
     ∀ idx < rem, wstk[p + idx]? ≠ some 0xFFFFFFFF#32 := by
@@ -705,7 +710,7 @@ public theorem fb_watchSliceLtOk_ne_sentinel {keep : Nat} {F_cur : List (List Na
 
 /-! ## 4. Outer-Loop Step & Exit Helpers (`range` & `impl`) -/
 
-public theorem fb_modeWatchesInv_shrink_slice {F_cur : List (List Nat)} {cv al wl : Nat}
+private theorem fb_modeWatchesInv_shrink_slice {F_cur : List (List Nat)} {cv al wl : Nat}
     {dm : BitVec 64} {ar wvec wstk wstk' : List (BitVec 32)}
     {l nsz : Nat}
     (hm : ModeWatchesInv F_cur cv al wl dm ar wvec wstk)

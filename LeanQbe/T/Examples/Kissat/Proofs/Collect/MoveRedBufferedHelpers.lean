@@ -31,10 +31,17 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 
 private theorem val_pair_of_div2 {vals : List (BitVec 8)} {lit v : Nat}
     (hdiv : lit / 2 = v) (hval : vals[lit]?.getD 0#8 = 1#8) :
-    vals[2 * v]?.getD 0#8 = 1#8 ∨ vals[2 * v + 1]?.getD 0#8 = 1#8 := by grind
+    vals[2 * v]?.getD 0#8 = 1#8 ∨ vals[2 * v + 1]?.getD 0#8 = 1#8 := by
+  rcases (by omega : lit = 2 * v ∨ lit = 2 * v + 1) with rfl | rfl
+  · exact Or.inl hval
+  · exact Or.inr hval
 
 private theorem bv32_ofNat_toNat_id {n : Nat} (hlt : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by grind
+    (BitVec.ofNat 32 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+
+private theorem bv32_eq_ofNat_toNat (x : BitVec 32) : x = BitVec.ofNat 32 x.toNat := by
+  apply BitVec.eq_of_toNat_eq; exact (bv32_ofNat_toNat_id x.isLt).symm
 
 @[expose] public def EndBufInv (h : FullHdr) (arPre : List (BitVec 32)) (vals : List (BitVec 8))
     (rsns : List (BitVec 32)) (hp bufPtr : BitVec 64)
@@ -262,9 +269,14 @@ public theorem end_buf_red_step_inv {h : FullHdr}
           (by rw [← hbuf'_pre (rp2 + 1) (by omega)]; exact hv2)
       · have hrp2_eq : rp2 = blen := refInChain_single (by rw [hbuf'_sz]) hrp2_new
         subst rp2; exfalso
-        obtain ⟨_, hv2_lt, hv2_1, hrs_v2, _⟩ := hbuf'_live hfl2
+        obtain ⟨v2, hv2_lt, hv2_1, hrs_v2, _⟩ := hbuf'_live hfl2
         rw [hv2_1, Option.getD_some] at hv2
-        grind (instances := 0)
+        have hv2_eq : v2 = v := by
+          have := congrArg BitVec.toNat hv2
+          rwa [bv32_ofNat_toNat_id (by omega), bv32_ofNat_toNat_id (by omega)] at this
+        rw [hv2_eq] at hrs_v2
+        rw [hrs_v2, bv32_ofNat_toNat_id (by omega)] at hr0_lt_r
+        omega
     · have hfl_blen : (buf'[blen]?.getD 0#32 &&& 0x00200000#32) ≠ 0#32 := fun hzero =>
         hbuf'_none hzero v hv hlive h_eq_r
       obtain ⟨v1, hv1, hv1_1, hrs_v1, hml_v1⟩ := hbuf'_live hfl_blen
@@ -292,7 +304,8 @@ public theorem end_buf_red_step_inv {h : FullHdr}
         have hv2_eq : (bufCurr[rp2 + 1]?.getD 0#32).toNat = v1 := by
           rw [← hbuf'_pre (rp2 + 1) (by omega), hv2, bv32_ofNat_toNat_id (by omega)]
         rw [hv2_eq] at hrs2
-        grind (instances := 0)
+        rw [hrs2, bv32_ofNat_toNat_id (by omega)] at h_eq_r
+        omega
       · exact refInChain_single (by rw [hbuf'_sz]) hrp2_new
 
 public theorem end_buf_irred_step_inv {h : FullHdr}
@@ -433,7 +446,10 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
         rw [ite_eq_left ⟨hcond.1, hr0_lt_r, hcond.2.2⟩] at h1
         have hrs_v_eq : rsns'[v]? = rsnsCurr[v]? := by
           rcases hrsns'_ok with ⟨v1, _, hrs1, _, rfl⟩ | ⟨rfl, _⟩
-          · have hne : v1 ≠ v := fun hEq => by grind
+          · have hne : v1 ≠ v := by
+              rintro rfl
+              rw [hrs1, bv32_ofNat_toNat_id (by omega)] at hr0_lt_r
+              omega
             exact List.getElem?_set_ne hne
           · rfl
         have h1' :
@@ -629,7 +645,8 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
             rw [hrp_v, bv32_ofNat_toNat_id (by omega)]
           rwa [hv_eq] at h1
         have hsc_lt : src_c < dst := by have := (refInChain_bounds hsrc_c).2; omega
-        have hr0_eq_src : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src_c := by grind
+        have hr0_eq_src : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src_c := by
+          rw [hrs_src, bv32_ofNat_toNat_id (by omega)]
         have hrp_b := refInChain_bounds hrp
         have hrp_fit := (refInChain_of_moveRangeChain hmv_buf hrp).2.2.2
         have hr'_nat : (rsnsOut[v]?.getD 0xFFFFFFFF#32).toNat = mid + rp := by
@@ -817,7 +834,7 @@ public theorem end_buf_red_hit_buf {h : FullHdr}
     {hp bufPtr : BitVec 64} {first_red r dst blen bufLen j : Nat} {hdr sz lit v32 r0 : BitVec 32}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hblen_le : blen + (3 + sz.toNat) ≤ bufLen) (hsz3 : 3 ≤ sz.toNat)
-    (hfit : r + 3 + sz.toNat ≤ dst) (hfr_r : first_red ≤ r) (hr_lt : r < dst) (hr_32 : r < 2 ^ 32)
+    (hfit : r + 3 + sz.toNat ≤ dst) (hfr_r : first_red ≤ r) (hr_lt : r < dst) (_hr_32 : r < 2 ^ 32)
     (hhdr_ar : arPre[r]? = some hdr) (hsz_ar : arPre[r + 2]? = some sz)
     (hclean : (hdr &&& 0x00880000#32) = 0#32) (hfl_ne : (hdr &&& 0x00200000#32) ≠ 0#32)
     (hj_lt : j < sz.toNat) (hlit_ar : arPre[r + 3 + j]? = some lit)
@@ -840,8 +857,9 @@ public theorem end_buf_red_hit_buf {h : FullHdr}
     by dsimp [bufF]; rw [List.getElem?_set_ne (by omega)]; exact hbufC_hdr,
     fun k _ hk2 => by dsimp [bufF]; rw [List.getElem?_set_ne (by omega)]; exact hbufC_cp k hk2,
     fun _ => ⟨v32.toNat, hv_lt,
-      by dsimp [bufF]; rw [List.getElem?_set_self (by rw [hbufC_len]; omega)]; grind,
-      by rw [hr0_eq, Option.getD_some]; grind, hml⟩,
+      by dsimp [bufF]; rw [List.getElem?_set_self (by rw [hbufC_len]; omega)]
+         exact congrArg some (bv32_eq_ofNat_toNat v32),
+      by rw [hr0_eq, Option.getD_some, ← hrs_r_n]; exact bv32_eq_ofNat_toNat r0, hml⟩,
     fun h01 => absurd h01 (by decide), hmF⟩
 
 public theorem scanLoopInv_succ {h : FullHdr} {arPre rsns : List (BitVec 32)}
@@ -863,7 +881,7 @@ public theorem end_buf_irred_hit_rsn {h : FullHdr}
     (hsz_ar : arPre[r + 2]? = some sz) (hclean : (hdr &&& 0x00880000#32) = 0#32)
     (hfl_ne : (hdr &&& 0x00200000#32) ≠ 0#32) (hsz3 : 3 ≤ sz.toNat)
     (hfit : r + 3 + sz.toNat ≤ dst) (hfr_r : first_red ≤ r) (hr_lt : r < dst)
-    (hr_32 : r < 2 ^ 32) (hj_lt2 : j2 < sz.toNat) (hlit_ar : arPre[r + 3 + j2]? = some lit)
+    (_hr_32 : r < 2 ^ 32) (hj_lt2 : j2 < sz.toNat) (hlit_ar : arPre[r + 3 + j2]? = some lit)
     (hv_nat : v32.toNat = lit.toNat / 2) (hv_lt : v32.toNat < h.cur_vars.toNat)
     (hb_1 : vals[lit.toNat]? = some 1#8) (hr0_eq : rsns[v32.toNat]? = some r0)
     (hrs_r_n : r0.toNat = r) (hrsns_len : rsnsCurr.length = rsns.length)
@@ -875,7 +893,8 @@ public theorem end_buf_irred_hit_rsn {h : FullHdr}
   have hml := litScan_hit_moveLiveRsn hmv_pre hhdr_ar hsz_ar hclean hfl_ne hsz3 hfit hfr_r
     hr_lt hj_lt2 hlit_ar hv_nat hb_1 (by rw [hr0_eq, Option.getD_some]; exact hrs_r_n)
   exact ⟨rsns', by simp [rsns', hrsns_len], Or.inl ⟨v32.toNat, hv_lt,
-    by have _ := hr_32; grind, hml, rfl⟩, hm_rsn⟩
+    by rw [hr0_eq, Option.getD_some, ← hrs_r_n]; exact bv32_eq_ofNat_toNat r0, hml, rfl⟩,
+    hm_rsn⟩
 
 public theorem end_buf_rsn_hit_curr_hc {arPre arCurr rsns rsnsCurr : List (BitVec 32)}
     {vals : List (BitVec 8)} {first_red r mid dst cv : Nat} {lit : BitVec 32}
@@ -899,7 +918,10 @@ public theorem end_buf_rsn_hit_curr_hc {arPre arCurr rsns rsnsCurr : List (BitVe
     rw [hrsns_len, ← lit_ushiftRight_one lit]; omega
   let r0c := rsnsCurr[lit.toNat / 2]'hlt_c
   have hr0c_eq : rsnsCurr[lit.toNat / 2]? = some r0c := List.getElem?_eq_getElem hlt_c
-  have hrs_r_n : r0c.toNat = r := by grind
+  have hrs_r_n : r0c.toNat = r := by
+    have h1 := congrArg BitVec.toNat hc
+    rwa [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans r0c.isLt (by decide)),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr_bd] at h1
   have hm_v := hrsn_map (lit >>> 1#32).toNat hv_lt
   rw [lit_ushiftRight_one] at hm_v; dsimp only at hm_v; split at hm_v
   · exact absurd (by rw [hr0c_eq, Option.getD_some, hrs_r_n] at hm_v; exact hm_v.2.1) (by omega)
@@ -937,10 +959,14 @@ public theorem end_buf_rsn_miss_curr_hc {arPre arCurr rsns rsnsCurr : List (BitV
   let r0 := rsns[lit.toNat / 2]'hrs_lt
   have hr0_eq : rsns[(lit >>> 1#32).toNat]? = some r0 := by
     rw [lit_ushiftRight_one]; exact List.getElem?_eq_getElem hrs_lt
-  rw [show r = (BitVec.ofNat 64 r).toNat by grind]
+  rw [show r = (BitVec.ofNat 64 r).toNat by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr_bd]]
   refine litNotHit_of_rsn_ne (r := BitVec.ofNat 64 r) hlit_ar (lit_ushiftRight_one lit) hr0_eq
     (fun heq => hc ?_)
-  have hr0_r : r0.toNat = r := by grind
+  have hr0_r : r0.toNat = r := by
+    have h1 := congrArg BitVec.toNat heq
+    rwa [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans r0.isLt (by decide)),
+      BitVec.toNat_ofNat, Nat.mod_eq_of_lt hr_bd] at h1
   have hm_v := hrsn_map (lit >>> 1#32).toNat hv_lt
   rw [lit_ushiftRight_one] at hm_v; dsimp only at hm_v
   rw [ite_eq_right (fun h => by

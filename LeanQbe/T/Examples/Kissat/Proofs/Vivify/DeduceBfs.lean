@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.ControlComb
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -63,7 +64,8 @@ public abbrev DedPost (F_cur : List (List Nat)) (hp : BitVec 64) (h : FullHdr) (
 /-! ## 2. BFS Loop -/
 
 /-- Phase-2 body: load `trail`/`trail_pos`, run the BFS loop `J31`, and clear at `J30`. -/
-public abbrev dedP2BodyExpr (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pVars : Val i64)
+@[expose] public noncomputable def dedP2BodyExpr
+    (hp pMark pLitMark pTmp pLevel pArena pRsns pWs1 pWs2 pVars : Val i64)
     (cref sz implied : Val i32) (qlen_init : Val i64) (olen_init : Val i32) :
     Expr Val Cont [i32] :=
   dfv (OpCode.add i64) (Arg.var hp, Arg.imm 96, ()) fun p =>

@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.ControlComb
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -39,7 +40,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 /-! ## 1. Binary-Reason Step -/
 
 /-- Binary subsumption check on `(lit0, ot)` via `lit_mark`; else queue `ot >> 1`. -/
-public abbrev dedP2BinCall (hp pLitMark pVars pMark pLevel pWs1 : Val i64) (lit0 ot olen : Val i32)
+public noncomputable abbrev dedP2BinCall
+    (hp pLitMark pVars pMark pLevel pWs1 : Val i64) (lit0 ot olen : Val i32)
     (qlen qi1 : Val i64) (taut : Val .bool) (J30 : Cont [i64, i64, i32, .bool])
     (J50 : Cont [i64]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun (_ : Tup Val []) =>
@@ -70,7 +72,8 @@ public abbrev dedP2BinCall (hp pLitMark pVars pMark pLevel pWs1 : Val i64) (lit0
     (Expr.jump Jelse.fst ())
 
 /-- Binary-reason step: load the trail literal of `v_bv` and run `dedP2BinCall`. -/
-public abbrev dedP2BinExpr (hp pLitMark pMark pLevel pWs1 pTrl pTpos pVars : Val i64)
+@[expose] public noncomputable def dedP2BinExpr
+    (hp pLitMark pMark pLevel pWs1 pTrl pTpos pVars : Val i64)
     (v_bv rsn_bv olen : Val i32) (qlen qi1 : Val i64) (taut : Val .bool)
     (J30 : Cont [i64, i64, i32, .bool]) (J50 : Cont [i64]) : Expr Val Cont [i32] :=
   dfv (OpCode.and i32) (Arg.var rsn_bv, Arg.imm 2147483647, ()) fun p53 =>
@@ -84,7 +87,7 @@ public abbrev dedP2BinExpr (hp pLitMark pMark pLevel pWs1 pTrl pTpos pVars : Val
   Expr.load i32 (Arg.var p.fst) fun ld_lit0 =>
   dedP2BinCall hp pLitMark pVars pMark pLevel pWs1 ld_lit0 p53.fst olen qlen qi1 taut J30 J50
 
-public theorem ded_p2_bin_wp (Γ : Env)
+private theorem ded_p2_bin_wp (Γ : Env)
     (_hSubBin : Γ.Has "kissat_vivify_subsumes_binary" vivSubsumesBinSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar mclr ws1 ws2 : List (BitVec 32)} {mrk lm : List (BitVec 8)} {rsz : BitVec 64}
@@ -196,7 +199,7 @@ public theorem ded_p2_bin_wp (Γ : Env)
 /-! ## 2. One BFS Step -/
 
 /-- One BFS step on queue entry `ws1[qi]`: decision literal, binary reason, or large reason. -/
-@[expose] public def dedP2StepExpr
+@[expose] public noncomputable def dedP2StepExpr
     (hp pLitMark pMark pLevel pArena pRsns pWs1 pWs2 pTrl pTpos pVars : Val i64)
     (cref sz implied : Val i32) (qlen qi : Val i64) (olen : Val i32) (taut : Val .bool)
     (J30 J31 : Cont [i64, i64, i32, .bool]) : Expr Val Cont [i32] :=

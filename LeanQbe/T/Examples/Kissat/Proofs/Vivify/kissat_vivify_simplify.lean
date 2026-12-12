@@ -32,6 +32,7 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -949,7 +950,8 @@ private theorem viv_simp_upd_flags {F0 : CNF Nat} {F_cur : List (List Nat)}
   · change (array (t := i32) h0.flags fl1 ⋆ ArrSet h0 vivSimpRemArrs.tail vs2) = _
     rfl
 
-private abbrev vivMarkLitAst (fl_s cv_s vals_ptr : Val i64) (v : Val i32) (Jn : Cont []) :
+private noncomputable def vivMarkLitAst
+    (fl_s cv_s vals_ptr : Val i64) (v : Val i32) (Jn : Cont []) :
     Expr Val Cont [i64] :=
   Expr.let_
     { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v, ()) } fun p_v64 =>
@@ -1082,7 +1084,8 @@ private theorem viv_simp_flag_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro J hJ
     exact hBody J (fun fl1 m_f hfl1 hm_f => hJ () m_f ⟨fl1, hfl1, hm_f⟩) hmf
 
-private abbrev vivSatMarkLoopAst (ar_ptr fl_ptr cv_s vals_ptr : Val i64)
+private noncomputable def vivSatMarkLoopAst
+    (ar_ptr fl_ptr cv_s vals_ptr : Val i64)
     (cref sz_bv : Val i32) (J : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]])
     (fun Jlp => Blocks.cons (fun ks =>

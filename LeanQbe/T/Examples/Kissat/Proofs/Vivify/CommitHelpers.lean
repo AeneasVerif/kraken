@@ -28,6 +28,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 /-!
 # Helpers and Sub-proofs for `kissat_vivify_commit` (`Proofs.Vivify.CommitHelpers`)
@@ -46,6 +47,7 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -73,14 +75,14 @@ public abbrev vivCommitArenaWs2Rem : List ArrayFieldTag :=
 public abbrev vivCommitArenaFlagsRem : List ArrayFieldTag :=
   vivCommitArrs.filter (· ∉ [.arena, .flags])
 
-public abbrev vivCommitFlagsWs2Rem : List ArrayFieldTag :=
+private abbrev vivCommitFlagsWs2Rem : List ArrayFieldTag :=
   vivCommitArrs.filter (· ∉ [.flags, .work_stk2])
 
-public theorem vivSimplifyArrs_sub_commit : vivSimplifyArrs ⊆ vivCommitArrs := by decide
+private theorem vivSimplifyArrs_sub_commit : vivSimplifyArrs ⊆ vivCommitArrs := by decide
 
-public theorem vivUnreasonArrs_sub_commit : vivUnreasonArrs ⊆ vivCommitArrs := by decide
+private theorem vivUnreasonArrs_sub_commit : vivUnreasonArrs ⊆ vivCommitArrs := by decide
 
-public theorem vivPropSearchArrs_sub_commit :
+private theorem vivPropSearchArrs_sub_commit :
     Proofs.Dense.propSearchArrs ⊆ vivCommitArrs := by decide
 
 public theorem viv_commit_capBounds_of_cfgEq {h h' : FullHdr}
@@ -133,7 +135,7 @@ public theorem viv_commit_merge_arena_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
     (by decide) vivCommitArrs_nodup (by decide)]
   simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
-public theorem viv_commit_carve_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+private theorem viv_commit_carve_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h vivCommitArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
@@ -143,7 +145,7 @@ public theorem viv_commit_carve_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : A
     (by decide) vivCommitArrs_nodup (by decide)] at hm
   simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm
 
-public theorem viv_commit_merge_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
+private theorem viv_commit_merge_flags_ws2 {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
       array (t := i32) h.work_stk2 vs.work_stk2 ⋆
@@ -272,7 +274,7 @@ public theorem viv_commit_succ_toNat (x : BitVec 32) (hx : x.toNat + 1 < 2 ^ 32)
   have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
   rw [h1, Nat.mod_eq_of_lt hx]
 
-public theorem viv_commit_sub2_toNat (x : BitVec 32) (hx : 3 ≤ x.toNat) :
+private theorem viv_commit_sub2_toNat (x : BitVec 32) (hx : 3 ≤ x.toNat) :
     (BitVec.setWidth 64 (x - 2#32)).toNat = x.toNat - 2 := by
   have hx_lt := x.isLt
   have hsub : (x - 2#32).toNat = x.toNat - 2 := by
@@ -325,7 +327,7 @@ public theorem viv_commit_perm_props {F_cur : List (List Nat)} {cv mv n : Nat}
 
 /-! ## 3. Callee Wrappers Over `vivCommitArrs` -/
 
-public theorem viv_commit_backtrack_call_wp {Γ : Env}
+private theorem viv_commit_backtrack_call_wp {Γ : Env}
     (hBt : Γ.Has "kissat_backtrack" Backtrack.backtrackSpec)
     {hp target_lvl : BitVec 64} {τs : List Ty}
     {K : Tup Val [] → Expr Val Cont τs}
@@ -846,7 +848,7 @@ public theorem viv_commit_best_watch_slice_call_wp {Γ : Env}
     all_goals first | rfl | exact hws2'_len.trans hws2_len.symm
   exact hK ws2' m' hws2'_len hperm' hlen' hm_m
 
-public theorem viv_commit_prop_ign_call_wp {Γ : Env}
+private theorem viv_commit_prop_ign_call_wp {Γ : Env}
     (hPropIgn : Γ.Has "kissat_propagate_ignore" vivPropIgnoreSpec)
     {hp ignore_ref : BitVec 64} {τs : List Ty}
     {K : Tup Val [i64] → Expr Val Cont τs}
@@ -877,11 +879,12 @@ public theorem viv_commit_prop_ign_call_wp {Γ : Env}
   exact hK r ext' h' vs' m' hpost hlen' hun' hm_m
 
 c0_subexpr! vivCommitNsz12Sub from kissat_vivify_commit_body at [to_jnz 3, jnzT]
-c0_subexpr! vivCommitDecrElimSub from vivCommitNsz12Sub at [body 0, body 0, to_group, entry]
-c0_subexpr! computable vivCommitElimCLoopSub from vivCommitDecrElimSub at
+private c0_subexpr! vivCommitDecrElimSub from vivCommitNsz12Sub at [body 0, body 0, to_group, entry]
+c0_subexpr! vivCommitElimCLoopSub from vivCommitDecrElimSub at
   [to_jnz, jnzF, body 0, to_group]
 
-public abbrev vivCommitElimCLoopExpr (fl_ptr ar_ptr : Val i64) (cref old_sz : Val i32)
+public noncomputable abbrev vivCommitElimCLoopExpr
+    (fl_ptr ar_ptr : Val i64) (cref old_sz : Val i32)
     (Js_out : Cont []) : Expr Val Cont [i64] :=
   vivCommitElimCLoopSub cref ar_ptr old_sz (Js_out, ()) fl_ptr
 
@@ -889,7 +892,7 @@ public theorem viv_commit_elim_c_loop_wp {Γ : Env}
     {fl_ptr ar_ptr : BitVec 64} {cref old_sz : BitVec 32} {Js_out : Cont []}
     {ar fl : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost} {mv : Nat}
-    (hfl_len : fl.length = mv) (hmv_lt : mv < 2 * dimacsBound)
+    (hfl_len : fl.length = mv) (_hmv_lt : mv < 2 * dimacsBound)
     (hbd_ar : cref.toNat + 3 + old_sz.toNat ≤ ar.length)
     (hbd_sz : cref.toNat + 3 + old_sz.toNat < 2 * dimacsBound)
     (hlits : ∀ k < old_sz.toNat, ∀ hk : cref.toNat + 3 + k < ar.length,
@@ -924,12 +927,13 @@ public theorem viv_commit_elim_c_loop_wp {Γ : Env}
           have hlit_lt : (ar[cref.toNat + k.toNat + 3]'hidx_ca).toNat < 2 * mv := by
             simpa only [Nat.add_right_comm] using hlits k.toNat hlt_n hidx_lt
           have hvar_lt : ((ar[cref.toNat + k.toNat + 3]'hidx_ca) >>> 1#32).toNat < fl_c.length := by
-            rw [hfl_c, hfl_len]
-            have : (ar[cref.toNat + k.toNat + 3]'hidx_ca).toNat < 2 * mv := hlit_lt
-            grind (instances := 0)
+            rw [hfl_c, hfl_len, Lib.BvIndex.bv32_lshr1_toNat]; omega
           have hidx_fl : (BitVec.setWidth 64 ((ar[cref.toNat + k.toNat + 3]'hidx_ca) >>> 1#32) *
               4#64).toNat / 4 = ((ar[cref.toNat + k.toNat + 3]'hidx_ca) >>> 1#32).toNat := by
-            unfold dimacsBound at *; grind (instances := 0)
+            rw [Lib.BvIndex.bv64_mul4_div4 (by
+              rw [Lib.BvIndex.bv32_zext64_toNat]
+              have := ((ar[cref.toNat + k.toNat + 3]'hidx_ca) >>> 1#32).isLt; omega),
+              Lib.BvIndex.bv32_zext64_toNat]
           have hsucc : (k + 1#32).toNat = k.toNat + 1 :=
             viv_commit_succ_toNat k (by have := old_sz.isLt; omega)
           sym =>
@@ -1182,11 +1186,11 @@ public theorem viv_commit_nsz0_wp {Γ : Env}
         exact hJs m2 ⟨h2, vs2, hcfg12, hb2, hlen2, hcw2, hcl2, hdm2, hcv2, hal2, hfr2, hpr2, hfl2,
           htl2, hmcl2, hext2, hdw2, har2, hgu2, hun2, hm2⟩
 
-public noncomputable abbrev vivCommitDecrElimExpr (hp ar_ptr : Val i64)
+private noncomputable abbrev vivCommitDecrElimExpr (hp ar_ptr : Val i64)
     (cref hdr0 old_sz_bv : Val i32) (Js_out : Cont []) : Expr Val Cont [i64] :=
   vivCommitDecrElimSub hp cref ar_ptr hdr0 old_sz_bv (Js_out, ())
 
-public theorem viv_commit_decr_elim_wp {Γ : Env}
+private theorem viv_commit_decr_elim_wp {Γ : Env}
     {hp ar_ptr : BitVec 64} {cref hdr0 old_sz_bv : BitVec 32} {Js_out : Cont []}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     {Q : Post [i64]} {X : XPost}
@@ -1288,7 +1292,7 @@ public theorem viv_commit_decr_elim_wp {Γ : Env}
             · ftactic =>
                 exact ⟨h.num_irred, by rw [hni_id]; simpa only [sep_assoc] using hms⟩
 
-public theorem viv_commit_nsz12_tail_wp {Γ : Env}
+private theorem viv_commit_nsz12_tail_wp {Γ : Env}
     (hPropIgn : Γ.Has "kissat_propagate_ignore" vivPropIgnoreSpec)
     {hp br : BitVec 64} {olen : BitVec 32}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {ext0 : List (BitVec 64)}

@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -30,6 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -47,12 +49,27 @@ private theorem denseHdr_self (h : FullHdr) :
       num_redundant := h.num_redundant } = h := by
   cases h; rfl
 
+private def DcHdrBox (hp : BitVec 64) (h : FullHdr) : Mem 64 → Prop := Eq (h.At hp)
+
+private theorem dcHdrBox_eq (hp : BitVec 64) (h : FullHdr) : DcHdrBox hp h = Eq (h.At hp) := rfl
+
+private def DenseHdrBox (hp : BitVec 64) (h : FullHdr)
+    (alen' garb' fred' ni' nr' : BitVec 64) : Mem 64 → Prop :=
+  Eq ({ h with
+    arena_len := alen', arena_garbage := garb', first_reducible := fred',
+    num_irred := ni', num_redundant := nr' }.At hp)
+
+private theorem denseHdrBox_eq (hp : BitVec 64) (h : FullHdr)
+    (alen' garb' fred' ni' nr' : BitVec 64) :
+    DenseHdrBox hp h alen' garb' fred' ni' nr' =
+      Eq ({ h with
+        arena_len := alen', arena_garbage := garb', first_reducible := fred',
+        num_irred := ni', num_redundant := nr' }.At hp) := rfl
+
 private abbrev DenseMem (hp : BitVec 64) (h : FullHdr)
     (alen' garb' fred' ni' nr' : BitVec 64)
     (ar ll : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  Eq ({ h with
-    arena_len := alen', arena_garbage := garb', first_reducible := fred',
-    num_irred := ni', num_redundant := nr' }.At hp) ⋆
+  DenseHdrBox hp h alen' garb' fred' ni' nr' ⋆
   array (t := i32) h.arena ar ⋆ array (t := i32) h.last_learned ll ⋆ R
 
 fc_unfold DenseMem
@@ -409,6 +426,7 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
         (BitVec.ofNat 64 ni)).set_num_redundant (BitVec.ofNat 64 nr))
         collectDenseArrs ((vs.set .arena ar).set .last_learned llL) ⋆ R) mL := by
     simp only [collectDenseArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
+    dsimp only [DenseMem] at hmL; rw [denseHdrBox_eq] at hmL
     framecalc using hmL
   exact hQ (BitVec.ofNat 64 dst) (BitVec.ofNat 64 fred)
     (BitVec.ofNat 64 ni) (BitVec.ofNat 64 nr) ar llL mL
@@ -418,6 +436,142 @@ private theorem dc_finish {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHd
     (by rw [hal']; exact hfr_ok)
     (fun hP => by rw [hal']; exact hcmp.srch hP)
     (by rw [hal']; exact hcmp.no_shrk_garb) hmL'
+
+private c0_subexpr! dcLoopSub from kissat_dense_collect_body at [to_group, entry]
+private c0_subexpr! dcCopySub from dcLoopSub at
+  [body 0, to_jnz, jnzT, to_jnz, jnzF, to_call, callSkip,
+   to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group, entry]
+
+private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {arPtr : BitVec 64} {alen acap src dst : Nat}
+    {ar ar0 : List (BitVec 32)} {szw nhdr w1 : BitVec 32}
+    {Rf : Mem 64 → Prop} {mL : Mem 64} {Jcp : Cont []}
+    (hac_b : acap < 2 ^ 30) (hal : alen ≤ acap)
+    (hds : dst ≤ src) (har_len : ar.length = acap)
+    (hsz3 : 3 ≤ szw.toNat) (hsz_al : src + 3 + szw.toNat ≤ alen)
+    (hw1 : w1 = ar[src + 1]'(by omega))
+    (hszw : ar[src + 2]' (by omega) = szw)
+    (hsuf : ∀ i, src ≤ i → i < alen → ar[i]? = ar0[i]?)
+    (hmL : (array (t := i32) arPtr ar ⋆ Rf) mL)
+    (hJcp : ∀ m1, (∃ ar1 : List (BitVec 32),
+      ar1.length = acap ∧
+      (∀ i < dst, ar1[i]? = ar[i]?) ∧
+      (∀ i, dst + 3 + szw.toNat ≤ i → i < alen → ar1[i]? = ar[i]?) ∧
+      ar1[dst]? = some nhdr ∧
+      ar1[dst + 1]? = ar0[src + 1]? ∧
+      ar1[dst + 2]? = some szw ∧
+      (∀ j < szw.toNat, ar1[dst + 3 + j]? = ar0[src + 3 + j]?) ∧
+      (array (t := i32) arPtr ar1 ⋆ Rf) m1) → Jcp () m1) :
+    wp Γ Q X (dcCopySub arPtr (BitVec.ofNat 64 src) (BitVec.ofNat 64 dst)
+      szw nhdr w1 (Jcp, ())) mL := by
+  unfold dcCopySub
+  let sz := szw.toNat
+  have hsz_b : sz < 2 ^ 32 := szw.isLt
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hds_lt : dst < src := by first | omega | bv_omega
+        refine wp_while_state1 (t := i32)
+          (α := Nat × List (BitVec 32))
+          (fun st => BitVec.ofNat 32 st.1) (fun st => sz - st.1)
+          (fun (k, arK) mK =>
+            k ≤ sz ∧ arK.length = acap ∧
+            (∀ i < dst, arK[i]? = ar[i]?) ∧
+            (∀ i, dst + 3 + k ≤ i → i < alen → arK[i]? = ar[i]?) ∧
+            (∀ i, src + 3 + k ≤ i → i < alen → arK[i]? = ar0[i]?) ∧
+            arK[dst]? = some nhdr ∧
+            arK[dst + 1]? = ar0[src + 1]? ∧
+            arK[dst + 2]? = some szw ∧
+            (∀ j < k, arK[dst + 3 + j]? = ar0[src + 3 + j]?) ∧
+            (array (t := i32) arPtr arK ⋆ Rf) mK)
+          ?_ ?_
+        · intro Jk hJk
+          sym =>
+            fsteps
+            ftactic =>
+              let arStart := ((ar.set dst nhdr).set (dst + 1) w1).set (dst + 2) szw
+              refine hJk (0, arStart) _
+                ⟨Nat.zero_le _, by simp [arStart, har_len], ?_, ?_, ?_, ?_, ?_, ?_,
+                  fun _ hj => by omega, ?_⟩
+              · intro i hi; dsimp only [arStart]
+                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                  List.getElem?_set_ne (by omega)]
+              · intro i hi1 hi2; dsimp only [arStart]
+                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                  List.getElem?_set_ne (by omega)]
+              · intro i hi1 hi2; dsimp only [arStart]
+                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                  List.getElem?_set_ne (by omega)]
+                exact hsuf i (by omega) hi2
+              · dsimp only [arStart]
+                rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega),
+                  List.getElem?_set_self (by simp [har_len]; omega)]
+              · dsimp only [arStart]
+                rw [List.getElem?_set_ne (by omega),
+                  List.getElem?_set_self (by simp [har_len]; omega), hw1,
+                  ← List.getElem?_eq_getElem]
+                exact hsuf (src + 1) (by omega) (by omega)
+              · dsimp only [arStart]
+                rw [List.getElem?_set_self (by simp [har_len]; omega)]
+              · dsimp only [arStart]; framecalc
+        · intro Jk ⟨k, arK⟩ mK
+            ⟨hk_le, harK_len, hpreK, houtK, hsufK, h0K, h1K, h2K, hlitsK, hmK⟩ ihk
+          dsimp only; rw [Blocks.get_here]; dsimp only
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+                have hk_lt : k < sz := by first | omega | bv_omega
+                have hsrc_lt' : src + 3 + k < arK.length := by omega
+                have hdst_lt' : dst + 3 + k < arK.length := by omega
+                have hl_eq : arK[src + 3 + k]? = ar0[src + 3 + k]? :=
+                  hsufK _ (by omega) (by omega)
+                sym =>
+                  fsteps
+                  ftactic =>
+                    rw [show BitVec.ofNat 32 k + 1 = BitVec.ofNat 32 (k + 1) from
+                      (BitVec.ofNat_add _ _).symm]
+                    refine ihk (k + 1, arK.set (dst + 3 + k) (arK[src + 3 + k]'hsrc_lt')) _
+                      (by omega) ⟨by omega, by simp [harK_len], ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+                    · intro i hi; rw [List.getElem?_set_ne (by omega)]; exact hpreK i hi
+                    · intro i hi1 hi2
+                      rw [List.getElem?_set_ne (by omega)]; exact houtK i (by omega) hi2
+                    · intro i hi1 hi2
+                      rw [List.getElem?_set_ne (by omega)]; exact hsufK i (by omega) hi2
+                    · rw [List.getElem?_set_ne (by omega)]; exact h0K
+                    · rw [List.getElem?_set_ne (by omega)]; exact h1K
+                    · rw [List.getElem?_set_ne (by omega)]; exact h2K
+                    · intro j hj
+                      by_cases hjk : j = k
+                      · subst hjk
+                        rw [List.getElem?_set_self hdst_lt', List.getElem?_eq_getElem hsrc_lt'] at *
+                        exact hl_eq
+                      · rw [List.getElem?_set_ne (by omega)]; exact hlitsK j (by omega)
+                    · framecalc
+            · ftactic =>
+                have hk_ge : sz ≤ k := by first | omega | bv_omega
+                have hksz : k = sz := by omega
+                subst hksz
+                sym =>
+                  fsteps
+                  ftactic =>
+                    exact ⟨arK, harK_len, hpreK, houtK, h0K, h1K, h2K, hlitsK, hmK⟩
+    · ftactic =>
+        have hds_eq : dst = src := by first | omega | bv_omega
+        sym =>
+          fsteps
+          ftactic =>
+            exact ⟨ar.set dst nhdr, by simp [har_len],
+              fun i hi => List.getElem?_set_ne (by omega),
+              fun i hi1 hi2 => List.getElem?_set_ne (by omega),
+              List.getElem?_set_self (by omega),
+              by rw [List.getElem?_set_ne (by omega), hds_eq]
+                 exact hsuf _ (by omega) (by omega),
+              by rw [List.getElem?_set_ne (by omega), hds_eq, ← hszw]
+                 exact List.getElem?_eq_getElem (by omega),
+              fun j hj => by
+                rw [List.getElem?_set_ne (by omega), hds_eq]
+                exact hsuf _ (by omega) (by omega),
+              by framecalc⟩
 
 public theorem kissat_dense_collect_wp (Γ : Env)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
@@ -451,10 +605,11 @@ public theorem kissat_dense_collect_wp (Γ : Env)
           fred < 2 ^ 64 ∧ FirstReducibleOk dst (BitVec.ofNat 64 fred) ar ∧
           ni < 2 ^ 64 ∧ nr < 2 ^ 64 ∧
           DenseCompPrefix P0 F_cur h.cur_vars.toNat dst ar ∧
-          (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
+          (DcHdrBox hp h ⋆ array (t := i32) h.arena ar ⋆
             array (t := i32) h.last_learned vs.last_learned ⋆ R) mE) ?_ ?_
       · intro _ ⟨_src, dst, fred, ni, nr, ar⟩ mE
           ⟨hdst_le, har_len, _hfr_b, hfr_ok, _hni_b, _hnr_b, hcmp, hmE⟩
+        rw [dcHdrBox_eq] at hmE
         dsimp only; rw [Blocks.get_here]; dsimp only
         sym =>
           fsteps_nogrp
@@ -471,13 +626,13 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                 ftactic =>
                   refine hJll (0, vs.last_learned) _
                     ⟨Nat.zero_le _, hll0_len, fun _ hi => by omega, ?_⟩
-                  framecalc
+                  rw [denseHdrBox_eq]; framecalc
             · intro Jll ⟨li, llL⟩ mL ⟨hli_le, hllL_len, hdone, hmL⟩ ihL
               dsimp only; rw [Blocks.get_here]; dsimp only
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hli_lt : li < 16 := by grind (instances := 0)
+                    have hli_lt : li < 16 := by first | omega | bv_omega
                     sym =>
                       fsteps
                       ftactic =>
@@ -490,7 +645,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                           · rw [List.getElem?_set_ne (by omega)]; exact hdone i (by omega)
                         · framecalc
                 · ftactic =>
-                    have hli_eq : li = 16 := by grind (instances := 0)
+                    have hli_eq : li = 16 := by first | omega | bv_omega
                     subst hli_eq
                     sym =>
                       fsteps
@@ -511,9 +666,10 @@ public theorem kissat_dense_collect_wp (Γ : Env)
             fred < 2 ^ 64 ∧ FirstReducibleOk dst (BitVec.ofNat 64 fred) ar ∧
             ni ≤ src ∧ nr ≤ src ∧
             DenseCompPrefix P0 F_cur h.cur_vars.toNat dst ar ∧
-            (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
+            (DcHdrBox hp h ⋆ array (t := i32) h.arena ar ⋆
               array (t := i32) h.last_learned vs.last_learned ⋆ R) mL) ?_ ?_
         · intro J0 hJ0
+          rw [← dcHdrBox_eq] at hm0_d
           sym =>
             fsteps
             ftactic =>
@@ -530,14 +686,14 @@ public theorem kissat_dense_collect_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 exfalso
-                have hsrc_lt : src < h.arena_len.toNat := by bv_omega
+                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_omega
                 have hsrc_mem : src ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
                   rcases hsrc_pos with rfl | hm; omega; exact hm
                 have hwf0 := ha0.refs_wf src hsrc_mem
-                have hgt : h.arena_len.toNat < src + 3 := by bv_omega
+                have hgt : h.arena_len.toNat < src + 3 := by first | omega | bv_omega
                 omega
             · ftactic =>
-                have hsrc_lt : src < h.arena_len.toNat := by bv_omega
+                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_omega
                 have hsrc_mem : src ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
                   rcases hsrc_pos with rfl | hm; omega; exact hm
                 have hwf0 := ha0.refs_wf src hsrc_mem
@@ -554,12 +710,14 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                 have hnext_pos := arenaClauseRefs_next_mem ha0 hsrc_mem
                 have hmL_carve : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
                     (array (t := i32) h.last_learned vs.last_learned ⋆ R)) mL := by
-                  framecalc using hmL
+                  rw [← dcHdrBox_eq]; framecalc using hmL
                 have hok_ar : ArenaOk h ar :=
                   { len_le := hal, cap := har_len, cap_lt := by omega }
                 have htr : (BitVec.setWidth 32 (BitVec.ofNat 64 src), ()).fst =
                     BitVec.ofNat 32 src := by
-                  apply BitVec.eq_of_toNat_eq; bv_omega
+                  apply BitVec.eq_of_toNat_eq
+                  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+                    Nat.mod_eq_of_lt (by omega : src < 2 ^ 64)]
                 rw [htr]
                 refine LeanQbe.T.wp_call_of_spec _ _
                   (hNext (hp, BitVec.ofNat 32 src, ()) mL _ X
@@ -574,7 +732,10 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                   have hnsrc_b : nsrc < 2 ^ 32 := by omega
                   have hnsrc_ext : BitVec.setWidth 64 (BitVec.ofNat 32 nsrc) =
                       BitVec.ofNat 64 nsrc := by
-                    apply BitVec.eq_of_toNat_eq; bv_omega
+                    apply BitVec.eq_of_toNat_eq
+                    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnsrc_b,
+                      Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt (by omega)]
                   have hnsrc_dec : h.arena_len.toNat - nsrc < h.arena_len.toNat - src := by
                     have := hwf0.2.2.1; unfold arenaClauseSize at this; omega
                   have hsz_nat : (ar[src + 2]?.getD 0#32).toNat =
@@ -598,14 +759,14 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                             hfr_b, hfr_ok, by omega, by omega, hcmp, hmL⟩
                     · ftactic =>
                         exfalso
-                        have hsz2 : (ar[src + 2]'har_src2).toNat ≤ 1 := by bv_omega
+                        have hsz2 : (ar[src + 2]'har_src2).toNat ≤ 1 := by first | omega | bv_omega
                         have h3' : 3 ≤ (ar[src + 2]'har_src2).toNat := by
                           simpa [List.getElem?_eq_getElem har_src2] using hsz3
                         omega
                     · ftactic =>
                         exfalso
                         have hgt : h.arena_len.toNat <
-                            src + 3 + (ar[src + 2]'har_src2).toNat := by bv_omega
+                            src + 3 + (ar[src + 2]'har_src2).toNat := by first | omega | bv_omega
                         have hle' : src + 3 + (ar[src + 2]'har_src2).toNat ≤
                             h.arena_len.toNat := by
                           simpa [List.getElem?_eq_getElem har_src2] using hsz_lt_al
@@ -613,7 +774,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                     · ftactic =>
                         have hgarb_eq :
                             (ar[src]'har_src &&& 0x00080000#32) = 0#32 := by
-                          grind (instances := 0)
+                          first | assumption | bv_omega
                         have hgarb0 : arenaClauseGarb vs.arena src = false := by
                           unfold arenaClauseGarb arenaHdr
                           rw [← hdr_eq]
@@ -642,7 +803,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                               ar1[dst + 1]? = vs.arena[src + 1]? ∧
                               ar1[dst + 2]? = some szw ∧
                               (∀ j < sz, ar1[dst + 3 + j]? = vs.arena[src + 3 + j]?) ∧
-                              (Eq (h.At hp) ⋆ array (t := i32) h.arena ar1 ⋆
+                              (DcHdrBox hp h ⋆ array (t := i32) h.arena ar1 ⋆
                                 array (t := i32) h.last_learned vs.last_learned ⋆ R) m1) ?_ ?_
                             · intro _ m1 ⟨ar1, har1_len, hpre1, hout1, h01, h11, h21, hlits1, hm1⟩
                               rw [Blocks.get_here]; dsimp only
@@ -672,7 +833,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                   fred' < 2 ^ 64 ∧
                                   FirstReducibleOk (dst + 3 + sz) (BitVec.ofNat 64 fred') ar1 ∧
                                   ni' ≤ nsrc ∧ nr' ≤ nsrc ∧
-                                  (Eq (h.At hp) ⋆ array (t := i32) h.arena ar1 ⋆
+                                  (DcHdrBox hp h ⋆ array (t := i32) h.arena ar1 ⋆
                                     array (t := i32) h.last_learned vs.last_learned ⋆ R) m2) ?_ ?_
                               · intro _ ⟨fred', ni', nr'⟩ m2 ⟨hfr', hfr_ok', hni', hnr', hm2⟩
                                 dsimp only; rw [Blocks.get_here]; dsimp only
@@ -682,7 +843,17 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                     have hdst_nxt :
                                         BitVec.ofNat 64 dst + 3 + BitVec.setWidth 64 szw =
                                           BitVec.ofNat 64 (dst + 3 + sz) := by
-                                      apply BitVec.eq_of_toNat_eq; bv_omega
+                                      have hszw64 :
+                                          BitVec.setWidth 64 szw = BitVec.ofNat 64 sz := by
+                                        apply BitVec.eq_of_toNat_eq
+                                        rw [BitVec.toNat_setWidth,
+                                          Nat.mod_eq_of_lt (by have := szw.isLt; omega),
+                                          BitVec.toNat_ofNat,
+                                          Nat.mod_eq_of_lt (by have := szw.isLt; omega)]
+                                      rw [hszw64]
+                                      change BitVec.ofNat 64 dst + BitVec.ofNat 64 3 +
+                                          BitVec.ofNat 64 sz = BitVec.ofNat 64 (dst + 3 + sz)
+                                      rw [← BitVec.ofNat_add, ← BitVec.ofNat_add]
                                     rw [hnsrc_ext, hdst_nxt]
                                     exact ih (nsrc, dst + 3 + sz, fred', ni', nr', ar1) m2
                                       hnsrc_dec
@@ -728,135 +899,18 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                       exact hJr (fred, ni + 1, nr) m1
                                         ⟨hfr_b, hfr_keep, by omega, by omega, hm1⟩
                             · intro Jcp hJcp
-                              sym =>
-                                fsteps_nogrp
-                                · ftactic =>
-                                    have hds_lt : dst < src := by bv_omega
-                                    refine wp_while_state1 (t := i32)
-                                      (α := Nat × List (BitVec 32))
-                                      (fun st => BitVec.ofNat 32 st.1) (fun st => sz - st.1)
-                                      (fun (k, arK) mK =>
-                                        k ≤ sz ∧ arK.length = h.arena_cap.toNat ∧
-                                        (∀ i < dst, arK[i]? = ar[i]?) ∧
-                                        (∀ i, dst + 3 + k ≤ i → i < h.arena_len.toNat →
-                                          arK[i]? = ar[i]?) ∧
-                                        (∀ i, src + 3 + k ≤ i → i < h.arena_len.toNat →
-                                          arK[i]? = vs.arena[i]?) ∧
-                                        arK[dst]? = some nhdr ∧
-                                        arK[dst + 1]? = vs.arena[src + 1]? ∧
-                                        arK[dst + 2]? = some szw ∧
-                                        (∀ j < k, arK[dst + 3 + j]? = vs.arena[src + 3 + j]?) ∧
-                                        (Eq (h.At hp) ⋆ array (t := i32) h.arena arK ⋆
-                                          array (t := i32) h.last_learned vs.last_learned ⋆ R) mK)
-                                      ?_ ?_
-                                    · intro Jk hJk
-                                      sym =>
-                                        fsteps
-                                        ftactic =>
-                                          let arStart :=
-                                            ((ar.set dst nhdr).set (dst + 1)
-                                              (ar[src + 1]'(by omega))).set (dst + 2) szw
-                                          refine hJk (0, arStart) _
-                                            ⟨Nat.zero_le _, by simp [arStart, har_len], ?_, ?_, ?_,
-                                              ?_, ?_, ?_, fun _ hj => by omega, ?_⟩
-                                          · intro i hi
-                                            dsimp only [arStart]
-                                            rw [List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega)]
-                                          · intro i hi1 hi2
-                                            dsimp only [arStart]
-                                            rw [List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega)]
-                                          · intro i hi1 hi2
-                                            dsimp only [arStart]
-                                            rw [List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega)]
-                                            exact hsuf i (by omega) hi2
-                                          · dsimp only [arStart]
-                                            rw [List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_self (by simp [har_len]; omega)]
-                                          · dsimp only [arStart]
-                                            rw [List.getElem?_set_ne (by omega),
-                                              List.getElem?_set_self (by simp [har_len]; omega),
-                                              ← List.getElem?_eq_getElem]
-                                            exact hsuf (src + 1) (by omega) (by omega)
-                                          · dsimp only [arStart]
-                                            rw [List.getElem?_set_self (by simp [har_len]; omega)]
-                                          · dsimp only [arStart]; framecalc
-                                    · intro Jk ⟨k, arK⟩ mK
-                                        ⟨hk_le, harK_len, hpreK, houtK, hsufK, h0K, h1K, h2K,
-                                          hlitsK, hmK⟩ ihk
-                                      dsimp only; rw [Blocks.get_here]; dsimp only
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            have hk_lt : k < sz := by bv_omega
-                                            have hsrc_lt' : src + 3 + k < arK.length := by omega
-                                            have hdst_lt' : dst + 3 + k < arK.length := by omega
-                                            have hl_eq :
-                                                arK[src + 3 + k]? = vs.arena[src + 3 + k]? :=
-                                              hsufK _ (by omega) (by omega)
-                                            sym =>
-                                              fsteps
-                                              ftactic =>
-                                                rw [show BitVec.ofNat 32 k + 1 =
-                                                    BitVec.ofNat 32 (k + 1) from
-                                                  (BitVec.ofNat_add _ _).symm]
-                                                refine ihk (k + 1, arK.set (dst + 3 + k)
-                                                    (arK[src + 3 + k]'hsrc_lt')) _ (by omega)
-                                                  ⟨by omega, by simp [harK_len], ?_, ?_, ?_, ?_, ?_,
-                                                    ?_, ?_, ?_⟩
-                                                · intro i hi
-                                                  rw [List.getElem?_set_ne (by omega)]
-                                                  exact hpreK i hi
-                                                · intro i hi1 hi2
-                                                  rw [List.getElem?_set_ne (by omega)]
-                                                  exact houtK i (by omega) hi2
-                                                · intro i hi1 hi2
-                                                  rw [List.getElem?_set_ne (by omega)]
-                                                  exact hsufK i (by omega) hi2
-                                                · rw [List.getElem?_set_ne (by omega)]; exact h0K
-                                                · rw [List.getElem?_set_ne (by omega)]; exact h1K
-                                                · rw [List.getElem?_set_ne (by omega)]; exact h2K
-                                                · intro j hj
-                                                  by_cases hjk : j = k
-                                                  · subst hjk
-                                                    rw [List.getElem?_set_self hdst_lt',
-                                                      List.getElem?_eq_getElem hsrc_lt'] at *
-                                                    exact hl_eq
-                                                  · rw [List.getElem?_set_ne (by omega)]
-                                                    exact hlitsK j (by omega)
-                                                · framecalc
-                                        · ftactic =>
-                                            have hk_ge : sz ≤ k := by bv_omega
-                                            have hksz : k = sz := by omega
-                                            subst hksz
-                                            sym =>
-                                              fsteps
-                                              ftactic =>
-                                                exact ⟨arK, harK_len, hpreK, houtK, h0K, h1K, h2K,
-                                                  hlitsK, hmK⟩
-                                · ftactic =>
-                                    have hds_eq : dst = src := by bv_omega
-                                    refine ⟨ar.set dst nhdr, by simp [har_len],
-                                      fun i hi => List.getElem?_set_ne (by omega),
-                                      fun i hi1 hi2 => List.getElem?_set_ne (by omega),
-                                      List.getElem?_set_self (by omega),
-                                      by rw [List.getElem?_set_ne (by omega), hds_eq]
-                                         exact hsuf _ (by omega) (by omega),
-                                      by rw [List.getElem?_set_ne (by omega), hds_eq]
-                                         exact List.getElem?_eq_getElem har_src2,
-                                      fun j hj => by
-                                        rw [List.getElem?_set_ne (by omega), hds_eq]
-                                        exact hsuf _ (by omega) (by omega),
-                                      ?_⟩
-                                    framecalc
+                              exact dc_copy_wp hac_b hal hds har_len
+                                (by simpa [szw, List.getElem?_eq_getElem har_src2] using hsz3)
+                                (by simpa [szw, List.getElem?_eq_getElem har_src2] using hsz_lt_al)
+                                rfl rfl hsuf
+                                (Rf := DcHdrBox hp h ⋆
+                                  array (t := i32) h.last_learned vs.last_learned ⋆ R)
+                                (by framecalc using hmL)
+                                fun m1 ⟨ar1, h1, h2, h3, h4, h5, h6, h7, hm1⟩ =>
+                                  hJcp m1 ⟨ar1, h1, h2, h3, h4, h5, h6, h7,
+                                    by framecalc using hm1⟩
             · ftactic =>
-                have hsrc_ge : h.arena_len.toNat ≤ src := by bv_omega
+                have hsrc_ge : h.arena_len.toNat ≤ src := by first | omega | bv_omega
                 have hsrc_eq : src = h.arena_len.toNat := by omega
                 subst hsrc_eq
                 exact hJexit (h.arena_len.toNat, dst, fred, ni, nr, ar) mL

@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SparseCollectHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -31,6 +32,7 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.rankHyps true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -49,11 +51,37 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
+private def PostCopyTailBox (hp : BitVec 64) (hC : FullHdr) (vsC : ArrVals)
+    (arH : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hC.At hp) ⋆
+    ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
+      (vsC.set .arena arH) ⋆ R
+
+private theorem postCopyTailBox_eq (hp : BitVec 64) (hC : FullHdr) (vsC : ArrVals)
+    (arH : List (BitVec 32)) (R : Mem 64 → Prop) :
+    PostCopyTailBox hp hC vsC arH R =
+      (Eq (hC.At hp) ⋆
+        ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
+          (vsC.set .arena arH) ⋆ R) := rfl
+
+private def PostCopyArTailBox (hp : BitVec 64) (hC : FullHdr) (vsC : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (hC.At hp) ⋆
+    ArrSet hC (sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag))) vsC ⋆ R
+
+private theorem postCopyArTailBox_eq (hp : BitVec 64) (hC : FullHdr) (vsC : ArrVals)
+    (R : Mem 64 → Prop) :
+    PostCopyArTailBox hp hC vsC R =
+      (Eq (hC.At hp) ⋆
+        ArrSet hC (sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag)))
+          vsC ⋆ R) := rfl
+
 /-! ## 1. Post-Copy QBE AST Shorthands -/
 
 export LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast.Tup (qTrunc8 qSext8)
 
-public abbrev postCopyRsnCheckAst (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
+@[expose] public noncomputable def postCopyRsnCheckAst
+    (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
     (hdr0 nhdr ld_8 p_v : Val i32) (at_root : Val Ty.bool) (p_46 : Val i32)
     (Js : Cont [i32]) (Js_3 : Cont []) : Expr Val Cont [i64] :=
   qZext p_v fun p_48 =>
@@ -104,7 +132,8 @@ public abbrev postCopyRsnCheckAst (arPtr valsPtr rsnsPtr cv src dst first_red : 
        (Expr.jump Js_3 ()))
     (Expr.jump Js_3 ())
 
-public abbrev postCopyRsnStepAst (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
+@[expose] public noncomputable def postCopyRsnStepAst
+    (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
     (hdr0 nhdr st32 : Val i32) (at_root : Val Ty.bool)
     (Js_b Js_2 : Cont [i32]) (p_46 : Val i32) : Expr Val Cont [i64] :=
   qCmp32 .ult (Arg.var p_46) (Arg.var st32) fun p_b =>
@@ -127,7 +156,8 @@ public abbrev postCopyRsnStepAst (arPtr valsPtr rsnsPtr cv src dst first_red : V
          ld_8 p_v.fst at_root p_46 Js_b Js_3.fst)
     (Expr.jump Js_b (Arg.var p_46, ()))
 
-public abbrev postCopyRsnAst (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
+@[expose] public noncomputable def postCopyRsnAst
+    (arPtr valsPtr rsnsPtr cv src dst first_red : Val i64)
     (hdr0 nhdr st32 : Val i32) (at_root : Val Ty.bool) (Js : Cont []) :
     Expr Val Cont [i64] :=
   qAnd32 (Arg.var hdr0) (Arg.imm 2097152) fun p_44 =>
@@ -147,7 +177,8 @@ public abbrev postCopyRsnAst (arPtr valsPtr rsnsPtr cv src dst first_red : Val i
         fun Js => Expr.jump Js.fst (Arg.imm 0, ()))
     (Expr.jump Js ())
 
-public abbrev postCopyPostHdrAst (arPtr valsPtr rsnsPtr cv src dst first_red irred redd : Val i64)
+@[expose] public noncomputable def postCopyPostHdrAst
+    (arPtr valsPtr rsnsPtr cv src dst first_red irred redd : Val i64)
     (hdr0 nhdr st32 : Val i32) (nsrc : Val i64) (has_iar at_root new_unit : Val Ty.bool)
     (Js_loop : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool]) :
     Expr Val Cont [i64] :=
@@ -200,7 +231,8 @@ public abbrev postCopyPostHdrAst (arPtr valsPtr rsnsPtr cv src dst first_red irr
     fun Js =>
       postCopyRsnAst arPtr valsPtr rsnsPtr cv src dst first_red hdr0 nhdr st32 at_root Js.fst
 
-public abbrev postCopyAst (arPtr valsPtr rsnsPtr cv src dst first_red irred redd st nsrc : Val i64)
+@[expose] public noncomputable def postCopyAst
+    (arPtr valsPtr rsnsPtr cv src dst first_red irred redd st nsrc : Val i64)
     (hdr0 : Val i32) (has_iar at_root new_unit : Val Ty.bool)
     (Js_loop : Cont [Ty.bool, i64, i64, i64, i64, i64, Ty.bool, Ty.bool]) :
     Expr Val Cont [i64] :=
@@ -279,7 +311,7 @@ private theorem postCopy_c_eq_src_of_rsn {F_cur : List (List Nat)} {h0 hPre : Fu
     ite_eq_right (fun hlt => by rw [bv32_ofNat_toNat (by omega)] at hlt; omega)] at hrm
   exact hrm
 
-public theorem postCopy_no_dst_of_ne {F_cur : List (List Nat)} {h0 hPre hC : FullHdr}
+private theorem postCopy_no_dst_of_ne {F_cur : List (List Nat)} {h0 hPre hC : FullHdr}
     {vsPre vsL vsC : ArrVals} {start : Nat} {src dst : BitVec 64}
     (hb0 : DenseHdrBounds h0) (_hpre_al : hPre.arena_len = h0.arena_len)
     (_hst_dst : start ≤ dst.toNat) (hdst_src : dst.toNat ≤ src.toNat)
@@ -611,10 +643,8 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
     (hredH : (arH[dst.toNat]?.getD 0#32 &&& 0x00400000#32) = (hdr0 &&& 0x00400000#32))
     (hi_lt : i < st.toNat) (hdi_lt : dst.toNat + 3 + i < arH.length)
     (hlit_def : lit = arH[dst.toNat + 3 + i]'hdi_lt)
-    (hmH : (Eq (hC.At hp) ⋆ array (t := i32) hC.arena arH ⋆ array (t := i8) hC.values vsC.values ⋆
-      array (t := i32) hC.reason vsC.reason ⋆
-      ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
-        (vsC.set .arena arH) ⋆ R) mH)
+    (hmH : (array (t := i32) hC.arena arH ⋆ array (t := i8) hC.values vsC.values ⋆
+      array (t := i32) hC.reason vsC.reason ⋆ PostCopyTailBox hp hC vsC arH R) mH)
     (hB : ∀ mR, PostRsnInv hp F_cur h0 hPre hC vsPre vsL vsC arH R start src dst first_red st
       hdr0 mR → B (BitVec.ofNat 32 i, ()) mR)
     (hJs3 : ∀ mJ, (mJ = mH ∧
@@ -626,6 +656,7 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
       (postCopyRsnCheckAst hC.arena hC.values hC.reason hC.cur_vars src dst first_red hdr0
         (hdr0 &&& ~~~(0x00800000#32 ||| 0x00200000#32)) lit (lit >>> 1#32)
         (decide (hC.cur_level = 0#64)) (BitVec.ofNat 32 i) B Js_3) mH := by
+  unfold postCopyRsnCheckAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt0 : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hmax29 : h0.max_vars.toNat < 2 ^ 29 := by have := hb0.max_vars_lt; omega
@@ -635,13 +666,12 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
   have hval_len0 : vsC.values.length = 2 * h0.max_vars.toNat := by
     rw [← hC_mv]; exact hlenC .values (by decide)
   have pack_avr : ∀ (ar' rsns' : List (BitVec 32)) (m' : Mem 64),
-      (Eq (hC.At hp) ⋆ array (t := i32) hC.arena ar' ⋆ array (t := i8) hC.values vsC.values ⋆
-        array (t := i32) hC.reason rsns' ⋆
-        ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
-          (vsC.set .arena arH) ⋆ R) m' →
+      (array (t := i32) hC.arena ar' ⋆ array (t := i8) hC.values vsC.values ⋆
+        array (t := i32) hC.reason rsns' ⋆ PostCopyTailBox hp hC vsC arH R) m' →
       (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs
         ((vsC.set .arena ar').set .reason rsns') ⋆ R) m' := by
     intro ar' rsns' m' hm'
+    rw [postCopyTailBox_eq] at hm'
     have hrest_eq : ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
           (vsC.set .arena arH) =
         ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
@@ -661,13 +691,16 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
     · ftactic =>
         have hv_lt : (lit >>> 1#32).toNat < h0.cur_vars.toNat := by
           have hc_lt : BitVec.setWidth 64 (lit >>> 1#32) < hC.cur_vars := by assumption
-          rw [hcvC] at hc_lt; bv_omega
+          rw [hcvC] at hc_lt
+          have h1 := BitVec.lt_def.mp hc_lt
+          rwa [Lib.BvIndex.bv32_zext64_toNat] at h1
         have hlit_lt2 : lit.toNat < 2 * h0.cur_vars.toNat := by
           rw [lit_ushiftRight_one] at hv_lt; omega
         have hlit_v : lit.toNat < vsC.values.length := by have := hb0.cur_vars_le; omega
         have hrs_v : (lit >>> 1#32).toNat < vsC.reason.length := by
           rw [hrs_len0]; have := hb0.cur_vars_le; omega
-        have hval_b : (BitVec.setWidth 64 lit).toNat < vsC.values.length := by bv_omega
+        have hval_b : (BitVec.setWidth 64 lit).toNat < vsC.values.length := by
+          rw [Lib.BvIndex.bv32_zext64_toNat]; exact hlit_v
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -677,8 +710,8 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
                 have hc_eq : BitVec.setWidth 64
                     (vsC.reason[lit.toNat / 2]'(by rw [← lit_ushiftRight_one]; exact hrs_v)) =
                     src := by assumption
-                have h1 : (vsC.reason[lit.toNat / 2]'(by
-                    rw [← lit_ushiftRight_one]; exact hrs_v)).toNat = src.toNat := by bv_omega
+                have h1 := congrArg BitVec.toNat hc_eq
+                rw [Lib.BvIndex.bv32_zext64_toNat] at h1
                 simpa only [lit_ushiftRight_one] using h1
               obtain ⟨hp0, harR_mk, hnohdr_mk⟩ := postCopy_rsn_hit_mk hp F_cur h0 hPre hC vs0 vsPre
                 vsL vsC arH R src dst first_red st hdr0 lit i hb0 hcapC hC_mv hcvC hwPre hpre_cv
@@ -687,8 +720,11 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
                 hlit_def hlit_lt2 hlit_v hsgt_t hrs_v hrs_eq
               have hcl0 : hC.cur_level ≠ 0#64 :=
                 fun hz => by rw [hz] at hp0; exact Nat.lt_irrefl 0 hp0
-              have hdst_tr : BitVec.setWidth 32 dst = BitVec.ofNat 32 dst.toNat := by bv_omega
-              have hidx0 : (dst * 4#64).toNat / 4 = dst.toNat := by bv_omega
+              have hdst_tr : BitVec.setWidth 32 dst = BitVec.ofNat 32 dst.toNat := by
+                apply BitVec.eq_of_toNat_eq
+                rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+              have hidx0 : (dst * 4#64).toNat / 4 = dst.toNat :=
+                Lib.BvIndex.bv64_mul4_div4 (by omega)
               let rsnsR := vsC.reason.set (lit >>> 1#32).toNat (BitVec.ofNat 32 dst.toNat)
               refine wp_join0
                 (fun mR => PostRsnInv hp F_cur h0 hPre hC vsPre vsL vsC arH R start src dst
@@ -698,10 +734,9 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
               · apply wp_jnz_false (c := Arg.var (decide (hC.cur_level = 0#64)))
                   (decide_eq_false hcl0)
                 refine wp_join0
-                  (fun m4 => (Eq (hC.At hp) ⋆ array (t := i32) hC.arena arH ⋆
+                  (fun m4 => (array (t := i32) hC.arena arH ⋆
                     array (t := i8) hC.values vsC.values ⋆ array (t := i32) hC.reason rsnsR ⋆
-                    ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
-                      (vsC.set .arena arH) ⋆ R) m4)
+                    PostCopyTailBox hp hC vsC arH R) m4)
                   (fun _ _ _ => by
                     sym => fsteps_nogrp; ftactic =>
                       refine harR_mk _ (pack_avr _ _ _ ?_)
@@ -722,8 +757,10 @@ private theorem postCopy_rsn_check_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
                 have hc_eq : BitVec.setWidth 64
                     (vsC.reason[lit.toNat / 2]'(by rw [← lit_ushiftRight_one]; exact hrs_v)) ≠
                     src := by assumption
-                have h1 : (vsC.reason[lit.toNat / 2]'(by
-                    rw [← lit_ushiftRight_one]; exact hrs_v)).toNat ≠ src.toNat := by bv_omega
+                intro h1
+                apply hc_eq
+                apply BitVec.eq_of_toNat_eq
+                rw [Lib.BvIndex.bv32_zext64_toNat]
                 simpa only [lit_ushiftRight_one] using h1
               refine ⟨rfl, fun idx hidx hp0 hEq heq => ?_⟩
               obtain ⟨_, _, hRm⟩ := hposL hp0
@@ -794,11 +831,8 @@ private theorem postCopy_rsn_step_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
           vsPre.values[l]?.getD 0#8 = 0xFF#8)))
     (hflH : (arH[dst.toNat]?.getD 0#32 &&& 0x00880000#32) = 0#32)
     (hredH : (arH[dst.toNat]?.getD 0#32 &&& 0x00400000#32) = (hdr0 &&& 0x00400000#32))
-    (hmH_orig : (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs (vsC.set .arena arH) ⋆ R) mH)
-    (hmH : (Eq (hC.At hp) ⋆ array (t := i32) hC.arena arH ⋆ array (t := i8) hC.values vsC.values ⋆
-      array (t := i32) hC.reason vsC.reason ⋆
-      ArrSet hC (sparseCollectArrs.filter (· ∉ [.arena, .values, .reason]))
-        (vsC.set .arena arH) ⋆ R) mH)
+    (hmH : (array (t := i32) hC.arena arH ⋆ array (t := i8) hC.values vsC.values ⋆
+      array (t := i32) hC.reason vsC.reason ⋆ PostCopyTailBox hp hC vsC arH R) mH)
     (hi_le : i ≤ st.toNat)
     (hmiss : ∀ j < i, ∀ idx < hPre.trail_end.toNat, 0 < hC.cur_level.toNat →
       vsPre.reason[(vsPre.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 =
@@ -812,11 +846,13 @@ private theorem postCopy_rsn_step_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
           vsPre.reason[(vsPre.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 =
             BitVec.ofNat 32 src.toNat →
           (vsPre.trail[idx]?.getD 0#32).toNat ≠ (arH[dst.toNat + 3 + j]?.getD 0#32).toNat) →
-      L (BitVec.ofNat 32 st', ()) m'') :
+      L (BitVec.ofNat 32 st', ()) m'')
+    (hmH_orig : (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs (vsC.set .arena arH) ⋆ R) mH) :
     wp Γ Q X
       (postCopyRsnStepAst hC.arena hC.values hC.reason hC.cur_vars src dst first_red hdr0
         (hdr0 &&& ~~~(0x00800000#32 ||| 0x00200000#32)) (BitVec.ofNat 32 st.toNat)
         (decide (hC.cur_level = 0#64)) B L (BitVec.ofNat 32 i)) mH := by
+  unfold postCopyRsnStepAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt0 : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hlen_lt0 : h0.arena_len.toNat ≤ h0.arena_cap.toNat := hb0.arena_len_le
@@ -826,11 +862,22 @@ private theorem postCopy_rsn_step_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hi_lt : i < st.toNat := by bv_omega
+        have hi_lt : i < st.toNat := by first | omega | bv_omega
         have hdi_lt : dst.toNat + 3 + i < arH.length := by rw [harH_l0]; omega
         let lit := arH[dst.toNat + 3 + i]
         have hid_ar : ((BitVec.ofNat 64 dst.toNat + 3#64 +
-            (BitVec.ofNat 32 i).setWidth 64) * 4#64).toNat / 4 = dst.toNat + 3 + i := by bv_omega
+            (BitVec.ofNat 32 i).setWidth 64) * 4#64).toNat / 4 = dst.toNat + 3 + i := by
+          have hz : (BitVec.ofNat 32 i).setWidth 64 = BitVec.ofNat 64 i := by
+            apply BitVec.eq_of_toNat_eq
+            rw [Lib.BvIndex.bv32_zext64_toNat, BitVec.toNat_ofNat,
+              Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [hz]
+          change ((BitVec.ofNat 64 dst.toNat + BitVec.ofNat 64 3 +
+            BitVec.ofNat 64 i) * 4#64).toNat / 4 = _
+          rw [← BitVec.ofNat_add, ← BitVec.ofNat_add]
+          have hsum : (BitVec.ofNat 64 (dst.toNat + 3 + i)).toNat = dst.toNat + 3 + i := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+          rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hsum]; omega), hsum]
         have hlit_get : arH[((BitVec.ofNat 64 dst.toNat + 3#64 +
             (BitVec.ofNat 32 i).setWidth 64) * 4#64).toNat / 4]'(by
             rw [hid_ar]; exact hdi_lt) = lit := by dsimp [lit]; congr 1
@@ -841,15 +888,12 @@ private theorem postCopy_rsn_step_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
               (vsPre.trail[idx]?.getD 0#32).toNat ≠ lit.toNat) ?_ ?_
         · rintro _ mJ ⟨hmJ_eq, hno⟩
           cases hmJ_eq
+          have hi1 : (BitVec.ofNat 32 i).toNat + BitVec.toNat (1 : BitVec 32) = i + 1 := by
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; rfl
           sym =>
             fsteps_nogrp
+            · ftactic => rw [hi1]; omega
             · ftactic =>
-                have hi1 : (BitVec.ofNat 32 i).toNat + BitVec.toNat (1 : BitVec 32) = i + 1 := by
-                  bv_omega
-                rw [hi1]; omega
-            · ftactic =>
-                have hi1 : (BitVec.ofNat 32 i).toNat + BitVec.toNat (1 : BitVec 32) = i + 1 := by
-                  bv_omega
                 rw [hi1]
                 refine ⟨rfl, by omega, fun j hj => ?_⟩
                 rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hj' | rfl
@@ -867,7 +911,7 @@ private theorem postCopy_rsn_step_wp (Γ : Env) (hp : BitVec 64) (mH : Mem 64)
             harH_len hpreH hbodyH harH_0 hszH hcmpH hdst_inH happH hflH hredH hi_lt hdi_lt
             rfl hmH (fun mR hP => hB i mR hP) hJs3
     · ftactic =>
-        have hi_eq : i = st.toNat := by bv_omega
+        have hi_eq : i = st.toNat := by first | omega | bv_omega
         subst hi_eq
         have hno_src : 0 < hC.cur_level.toNat → ∀ idx < hPre.trail_end.toNat,
             vsPre.reason[(vsPre.trail[idx]?.getD 0#32).toNat / 2]?.getD 0xFFFFFFFF#32 ≠
@@ -959,6 +1003,7 @@ private theorem postCopy_rsn_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64
       (postCopyRsnAst arPtr valsPtr rsnsPtr h0.cur_vars src dst first_red hdr0
         (hdr0 &&& ~~~(0x00800000#32 ||| 0x00200000#32)) (BitVec.ofNat 32 st.toNat)
         (decide (hC.cur_level = 0#64)) Js) mH := by
+  unfold postCopyRsnAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt0 : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hlen_lt0 : h0.arena_len.toNat ≤ h0.arena_cap.toNat := hb0.arena_len_le
@@ -979,10 +1024,14 @@ private theorem postCopy_rsn_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64
   have hrs_len0 : vsC.reason.length = h0.max_vars.toNat := by
     rw [← hC_mv]; exact hlenC .reason (by decide)
   have harH_l0 : arH.length = h0.arena_cap.toNat := by rw [← hcapC]; exact harH_len
-  have hmH_orig := hmH
-  let avr := ([.arena, .values, .reason] : List ArrayFieldTag)
-  rw [ArrSet.carve avr (by decide) (by decide) (by decide)] at hmH
-  simp only [avr, ArrSet.cons, ArrSet.nil, arrset_simp] at hmH
+  have hmH_box : (array (t := i32) hC.arena arH ⋆ array (t := i8) hC.values vsC.values ⋆
+      array (t := i32) hC.reason vsC.reason ⋆ PostCopyTailBox hp hC vsC arH R) mH := by
+    have hm0 := hmH
+    let avr := ([.arena, .values, .reason] : List ArrayFieldTag)
+    rw [ArrSet.carve avr (by decide) (by decide) (by decide)] at hm0
+    simp only [avr, ArrSet.cons, ArrSet.nil, arrset_simp] at hm0
+    rw [postCopyTailBox_eq]; framecalc using hm0
+  have hmH_orig := hmH; clear hmH
   rw [← harC_ptr, ← hvalC_ptr, ← hrsnC_ptr, ← hcvC]
   sym =>
     fsteps_nogrp
@@ -1002,12 +1051,12 @@ private theorem postCopy_rsn_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64
         · rintro _ _ mR hPost
           sym => fsteps_nogrp; ftactic => exact hPost
         · intro B L i mI hB hL ⟨hmI_eq, hi_le, hmiss⟩
-          cases hmI_eq; simp only [Blocks.get]
+          cases hmI_eq; rw [Blocks.get_here]
           exact postCopy_rsn_step_wp Γ hp mH Q X h0 hPre hC F0 F_cur vs0 vsPre vsL vsC arH R
             start src dst first_red st hdr0 i B L hb0 hcapC hC_mv hcvC hwPre hpre_cv hpre_al
             hpre_nd hst_dst hdst_src hsrc_lt hhdr_orig hng_src hlenC hrootC hposL hnew3 hst_lt_232
-            hfit harH_len hpreH hbodyH harH_0 hszH hcmpH hdst_inH happH hflH hredH hmH_orig
-            (by framecalc using hmH) hi_le hmiss hB hL
+            hfit harH_len hpreH hbodyH harH_0 hszH hcmpH hdst_inH happH hflH hredH
+            hmH_box hi_le hmiss hB hL hmH_orig
         · intro _ L _ hL
           exact hL 0 mH ⟨rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
     · ftactic =>
@@ -1193,6 +1242,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     wp Γ Q X
       (postCopyPostHdrAst arPtr valsPtr rsnsPtr h0.cur_vars src dst first_red irred redd hdr0
         nhdr st32 nsrc has_iar (decide (hC.cur_level = 0#64)) new_unit Js_loop) m_step := by
+  unfold postCopyPostHdrAst
   subst hnhdr_eq; subst hst32_eq
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt0 : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
@@ -1366,7 +1416,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
       hdr0) ?_ (fun Js hJs => ?_)
   · rintro _ mR ⟨arR, rsnsR, harR_l, hrsR_l, hpreR, hbodyR, hcmpR, hdst_inR, happR, hflR, hredR,
       hszR, hrs_lt, hrs_ff, hrs_src, hrs_r0, hmkR, hmR⟩
-    simp only [Blocks.get]
+    rw [Blocks.get_here]
     let fr' := if (hdr0 &&& 0x00400000#32) ≠ 0#32 then
       (if first_red = 0xFFFFFFFF#64 then dst else first_red) else first_red
     let irred' := if (hdr0 &&& 0x00400000#32) ≠ 0#32 then irred else irred + 1
@@ -1378,13 +1428,13 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
     · intro _ _ _
       have hdst_tn : BitVec.ofNat 64 (dst.toNat + 3 + st.toNat) =
           dst + 3 + (BitVec.ofNat 32 st.toNat).setWidth 64 := by bv_omega
-      simp only [Blocks.get]
+      rw [Blocks.get_here]
       sym =>
         fsteps_nogrp
         ftactic =>
           rw [← hdst_tn]
           refine ⟨?_, ArrSet hC sparseCollectArrs ((vsC.set .arena arR).set .reason rsnsR) ⋆ R,
-            by framecalc using hmR⟩
+            by rwa [sep_assoc] at hmR⟩
           exact sweep_keep_step (vsL := vsL) hwPre hpre_cv hpre_al hst_dst hdst_src (by omega)
             hsrc_mem hnsrc_eq hhas_iar hdm0 hbC hlenC hrelC hlayC hltC hwokL hst_inL hcmpD hcmpS
             htailL (hCL ▸ hfrL) hrootC (fun h => hCL ▸ hnu_root h) hposC
@@ -1405,7 +1455,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
             let frT := if first_red = 0xFFFFFFFF#64 then dst else first_red
             refine wp_join_state_pure (fun (_ : Unit) => (frT, PUnit.unit)) (fun _ => True) ?_ ?_
             · intro _ _ _
-              simp only [Blocks.get]
+              rw [Blocks.get_here]
               sym => fsteps_nogrp; ftactic =>
                 simpa [fr', irred', redd', has_iar', frT, hred_t] using hk
             · intro _ hJsin
@@ -1423,7 +1473,7 @@ private theorem postCopy_postHdr_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVe
             let iarF := if first_red ≠ 0xFFFFFFFF#64 then true else has_iar
             refine wp_join_state_pure (fun (_ : Unit) => (iarF, PUnit.unit)) (fun _ => True) ?_ ?_
             · intro _ _ _
-              simp only [Blocks.get]
+              rw [Blocks.get_here]
               sym => fsteps_nogrp; ftactic =>
                 simpa [fr', irred', redd', has_iar', iarF, hred_f] using hk
             · intro _ hJsin
@@ -1524,6 +1574,7 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
     wp Γ Q X
       (postCopyAst arPtr valsPtr rsnsPtr h0.cur_vars src dst first_red irred redd st nsrc
         hdr0 has_iar (decide (hC.cur_level = 0#64)) new_unit Js_loop) mC := by
+  unfold postCopyAst
   have hdb : dimacsBound = 2 ^ 28 := rfl
   have hcap_lt0 : h0.arena_cap.toNat < 2 ^ 29 := by have := hb0.arena_cap_lt; omega
   have hcapC : hC.arena_cap = h0.arena_cap := by
@@ -1533,20 +1584,30 @@ public theorem postCopy_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr : BitVec 64)
   have harC_0 : vsC.arena.length = h0.arena_cap.toNat := by rw [← hcapC]; exact harC_len
   have hdst_cap : dst.toNat + 3 ≤ h0.arena_cap.toNat := by have := hb0.arena_len_le; omega
   have hdst_fit : dst.toNat + 2 < vsC.arena.length := by rw [harC_0]; omega
-  have hidx0 : (dst * 4#64).toNat / 4 = dst.toNat := by bv_omega
-  have hidx1 : ((dst + 1#64) * 4#64).toNat / 4 = dst.toNat + 1 := by bv_omega
-  have hidx2 : ((dst + 2#64) * 4#64).toNat / 4 = dst.toNat + 2 := by bv_omega
-  have hd1_eq : (dst + 1#64).toNat = dst.toNat + 1 := by bv_omega
-  have hd2_eq : (dst + 2#64).toNat = dst.toNat + 2 := by bv_omega
+  have hd1_eq : (dst + 1#64).toNat = dst.toNat + 1 :=
+    Lib.BvIndex.bv64_add1_toNat (by omega)
+  have hd2_eq : (dst + 2#64).toNat = dst.toNat + 2 :=
+    Lib.BvIndex.bv64_add_toNat (b := 2#64) (by change dst.toNat + 2 < 2 ^ 64; omega)
+  have hidx0 : (dst * 4#64).toNat / 4 = dst.toNat :=
+    Lib.BvIndex.bv64_mul4_div4 (by omega)
+  have hidx1 : ((dst + 1#64) * 4#64).toNat / 4 = dst.toNat + 1 := by
+    rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hd1_eq]; omega), hd1_eq]
+  have hidx2 : ((dst + 2#64) * 4#64).toNat / 4 = dst.toNat + 2 := by
+    rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hd2_eq]; omega), hd2_eq]
   have hnot_or : ~~~(8388608#32 ||| 2097152#32) = ~~~(0x00800000#32 ||| 0x00200000#32) := rfl
-  have hst_ofNat32 : BitVec.setWidth 32 st = BitVec.ofNat 32 st.toNat := by bv_omega
+  have hst_ofNat32 : BitVec.setWidth 32 st = BitVec.ofNat 32 st.toNat := by
+    apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
   let arenaRest := sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag))
-  rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide)] at hmC
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmC
+  have hmC_box : (array (t := i32) hC.arena vsC.arena ⋆ PostCopyArTailBox hp hC vsC R) mC := by
+    rw [ArrSet.carve [.arena] (by decide) (by decide) (by decide)] at hmC
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmC
+    rw [postCopyArTailBox_eq]; framecalc using hmC
+  clear hmC
   have pack_arC : ∀ (ar' : List (BitVec 32)) (m' : Mem 64),
-      (Eq (hC.At hp) ⋆ array (t := i32) hC.arena ar' ⋆ ArrSet hC arenaRest vsC ⋆ R) m' →
+      (array (t := i32) hC.arena ar' ⋆ PostCopyArTailBox hp hC vsC R) m' →
       (Eq (hC.At hp) ⋆ ArrSet hC sparseCollectArrs (vsC.set .arena ar') ⋆ R) m' := by
     intro ar' m' hm'
+    rw [postCopyArTailBox_eq] at hm'
     have hrest_eq : ArrSet hC arenaRest vsC = ArrSet hC arenaRest (vsC.set .arena ar') :=
       ArrSet.congr_vals fun a ha => by
         have hne : a ≠ .arena := fun e => by have := (List.mem_filter.mp ha).2; simp [e] at this

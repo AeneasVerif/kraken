@@ -259,16 +259,11 @@ public theorem vivPropIgnoreSpec_xfree : Spec.XFree vivPropIgnoreSpec := by xfre
           ArrSet h' Proofs.Dense.propSearchArrs vs' ⋆ R) m' →
         Q (r, ()) m'
 
-public theorem vivSearchPropSpec_xfree : Spec.XFree vivSearchPropSpec := by xfree
-
 public theorem propSearchArrs_sub_full : Proofs.Dense.propSearchArrs ⊆ vivFullArrs := by decide
 public theorem collectFlushLargeDedupArrs_sub_full :
     collectFlushLargeDedupArrs ⊆ vivFullArrs := by decide
-public theorem flushTrailArrs_sub_full : flushTrailArrs ⊆ vivFullArrs := by decide
 public theorem vivBestWatchSliceArrs_sub_commit :
     vivBestWatchSliceArrs ⊆ vivCommitArrs := by decide
-public theorem vivBestWatchSliceArrs_sub_full :
-    vivBestWatchSliceArrs ⊆ vivFullArrs := by decide
 
 /-! ## 3. `ArrSet` Wrapper for `Spec.Backtrack.assignSpec` -/
 
@@ -360,11 +355,9 @@ public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
 @[expose] public def vivMarkAddedLitArrs : List ArrayFieldTag :=
   [.flags, .glue_used]
 
-public theorem vivMarkAddedLitArrs_nodup : vivMarkAddedLitArrs.Nodup := by decide
+private theorem vivMarkAddedLitArrs_nodup : vivMarkAddedLitArrs.Nodup := by decide
 public theorem vivMarkAddedLitArrs_sub_commit :
     vivMarkAddedLitArrs ⊆ vivCommitArrs := by decide
-public theorem vivMarkAddedLitArrs_sub_full :
-    vivMarkAddedLitArrs ⊆ vivFullArrs := by decide
 
 /-- `ArrSet`-indexed wrapper for `Spec.Limits.markAddedLiteralSpec` over any
 `as ⊇ vivMarkAddedLitArrs`. -/
@@ -429,72 +422,5 @@ public theorem vivMarkAddedLitArrSetSpec_of_spec {Γ : Env} {as : List ArrayFiel
 /-- Exact `6`-array footprint of `Spec.Collect.watchLargeClausesSpec`. -/
 @[expose] public def vivWatchLargeArrs : List ArrayFieldTag :=
   [.arena, .values, .level, .watch_vec, .watch_stk, .wsort]
-
-public theorem vivWatchLargeArrs_nodup : vivWatchLargeArrs.Nodup := by decide
-public theorem vivWatchLargeArrs_sub_full : vivWatchLargeArrs ⊆ vivFullArrs := by decide
-
-/-- `ArrSet`-indexed wrapper for `Spec.Collect.watchLargeClausesSpec` over any
-`as ⊇ vivWatchLargeArrs`. -/
-@[expose] public def vivWatchLargeArrSetSpec (as : List ArrayFieldTag) : Spec [i64] [] :=
-  fun (hp, ()) m Q _ =>
-    ∃ (h : FullHdr) (F_cur : List (List Nat)) (vs : ArrVals) (R : Mem 64 → Prop),
-      WatchLargeOk h vs.arena vs.values vs.level vs.watch_vec vs.watch_stk vs.wsort ∧
-      ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena ∧
-      ArenaVarsNodup h.arena_len.toNat vs.arena ∧
-      arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena ∧
-      WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-        vs.arena vs.watch_vec vs.watch_stk ∧
-      (∀ l < 2 * h.cur_vars.toNat,
-        arenaWatchLargePairs vs.watch_stk
-          (watchOff vs.watch_vec l) (watchSize vs.watch_vec l) = []) ∧
-      (Eq (h.At hp) ⋆ ArrSet h as vs ⋆ R) m ∧
-      ∀ (oom' wlen' wusable' : BitVec 64) (ar' wvec' wstk' wsort' : List (BitVec 32))
-        (m' : Mem 64),
-        let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wusable'
-        let vs' := { vs with
-          arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' }
-        WatchLargeOk h' ar' vs.values vs.level wvec' wstk' wsort' →
-        ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar' →
-        arenaLargeSrchOk (arenaClauseRefs ar' h.arena_len.toNat) ar' →
-        WatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat wlen'.toNat ar' wvec' wstk' →
-        (h'.dense_mode = 0#64 → ∀ l < 2 * h.cur_vars.toNat,
-          arenaWatchLargePairsOk (arenaClauseRefs ar' h.arena_len.toNat) ar' oom'
-            h.cur_vars.toNat l (arenaWatchLargePairs wstk' (watchOff wvec' l)
-              (watchSize wvec' l))) →
-        ArenaPermEq h.arena_len.toNat vs.arena ar' →
-        (Eq (h'.At hp) ⋆ ArrSet h' as vs' ⋆ R) m' →
-        Q () m'
-
-public theorem vivWatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
-    (hnd : as.Nodup) (hsub : vivWatchLargeArrs ⊆ as)
-    (h : Γ.Has "kissat_watch_large_clauses" Collect.watchLargeClausesSpec) :
-    Γ.Has "kissat_watch_large_clauses" (vivWatchLargeArrSetSpec as) := by
-  rintro ⟨hp, ⟨⟩⟩ m Q X ⟨hdr, F_cur, vs, R, hok, har, hndv, hsrch, hw, he, hm, hQ⟩
-  have hm1 := viv_carve hsub hnd vivWatchLargeArrs_nodup hm
-  have heq : ArrSet hdr vivWatchLargeArrs vs =
-      (array (t := i32) hdr.arena vs.arena ⋆ array (t := i8) hdr.values vs.values ⋆
-        array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec vs.watch_vec ⋆
-        array (t := i32) hdr.watch_stk vs.watch_stk ⋆ array (t := i32) hdr.wsort vs.wsort) := by
-    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
-  rw [heq] at hm1
-  refine h (hp, ()) m Q X
-    ⟨hdr, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort,
-      ArrSet hdr (as.filter (· ∉ vivWatchLargeArrs)) vs ⋆ R,
-      hok, har, hndv, hsrch, hw, he, by simpa only [sep_assoc] using hm1,
-      fun oom' wlen' wu' ar' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 hm' => ?_⟩
-  refine hQ oom' wlen' wu' ar' wvec' wstk' wsort' m' h1 h2 h3 h4 h5 h6 ?_
-  have hcfg : hdr.CfgEq (((hdr.set_oom oom').set_wlen wlen').set_wusable wu') := by
-    cases hdr; rfl
-  refine viv_merge hsub hnd vivWatchLargeArrs_nodup hcfg (vs := vs)
-    (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha) ?_
-  have heq' : ArrSet (((hdr.set_oom oom').set_wlen wlen').set_wusable wu') vivWatchLargeArrs
-        { vs with arena := ar', watch_vec := wvec', watch_stk := wstk', wsort := wsort' } =
-      (array (t := i32) hdr.arena ar' ⋆ array (t := i8) hdr.values vs.values ⋆
-        array (t := i32) hdr.level vs.level ⋆ array (t := i32) hdr.watch_vec wvec' ⋆
-        array (t := i32) hdr.watch_stk wstk' ⋆ array (t := i32) hdr.wsort wsort') := by
-    simp only [ArrSet, vivWatchLargeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
-    rfl
-  rw [heq']
-  simpa only [sep_assoc] using hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

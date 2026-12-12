@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 /-!
@@ -31,7 +32,9 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.canonAddr true set_option framecalc.normIdx true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -44,6 +47,36 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense open LeanQbe.T.Examples.Kissat.Spec.Li
 open LeanQbe.T.Examples.Kissat.Spec.Tiers open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Forward open LeanQbe.T.Examples.Kissat.Proofs.Common
+
+private def InstHdrBox (hp : BitVec 64) (h : FullHdr) : Mem 64 → Prop := Eq (h.At hp)
+
+private theorem instHdrBox_eq (hp : BitVec 64) (h : FullHdr) :
+    InstHdrBox hp h = Eq (h.At hp) := rfl
+
+private def InstArTailBox (hp : BitVec 64) (h : FullHdr) (e : List (BitVec 64))
+    (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)
+
+private theorem instArTail_box {hp ar_ptr : BitVec 64} {h : FullHdr} {ar : List (BitVec 32)}
+    {e : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) ar_ptr ar ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m) :
+    (array (t := i32) ar_ptr ar ⋆ InstArTailBox hp h e vs R) m := by
+  unfold InstArTailBox
+  rwa [sep_comm (Eq _), sep_assoc] at hm
+
+private theorem instArTail_unbox {hp ar_ptr : BitVec 64} {h : FullHdr} {ar : List (BitVec 32)}
+    {e : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) ar_ptr ar ⋆ InstArTailBox hp h e vs R) m) :
+    (Eq (h.At hp) ⋆ array (t := i32) ar_ptr ar ⋆
+      (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m := by
+  unfold InstArTailBox at hm
+  rwa [← sep_assoc, sep_comm (array _ _)] at hm
+
+private theorem inst_vs_watch3_unowned (vs : ArrVals) (wv ws wso : List (BitVec 32)) :
+    ∀ a, a ∉ vivFullArrs →
+      ({ vs with watch_vec := wv, watch_stk := ws, wsort := wso } : ArrVals) a = vs a :=
+  fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha
 
 private theorem inst_kp_false_lvl0 {vals : List (BitVec 8)} {lvl : List (BitVec 32)}
     {lit cl v : BitVec 32} (hdom : vals[cl.toNat]?.getD 0#8 = 0#8 ∨
@@ -136,6 +169,7 @@ private theorem inst_bin_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp ar_
       lvl lit cref.toNat old_sz.toNat = [x] → b0 = x ∧ b1 = 0xFFFFFFFF#32) → (∀ x y,
       instKeptBv ar vals lvl lit cref.toNat old_sz.toNat = [x, y] → b0 = x ∧ b1 = y) → wp Γ Q
       X (K b0 b1 ki) m) : wp Γ Q X (instBinLoopSub cref val_ptr lvl_ptr lit ar_ptr old_sz K) m := by
+  rw [← instHdrBox_eq] at hm
   have hx_ne : ∀ i ≤ old_sz.toNat, ∀ z ∈ instKeptBv ar vals lvl lit cref.toNat i,
       z ≠ 0xFFFFFFFF#32 := by
     intro i hi z hz
@@ -177,7 +211,8 @@ private theorem inst_bin_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp ar_
         have hcl_v : cl.toNat < vals.length := by omega
         have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [bv32_lshr1_toNat]; omega
         have hcl_l2 : cl.toNat / 2 < lvl.length := by omega
-        have hki1 : (ki + 1#32).toNat = ki.toNat + 1 := by bv_omega
+        have hki1 : (ki + 1#32).toNat = ki.toNat + 1 :=
+          Lib.BvIndex.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt_ki) old_sz.isLt)
         refine wp_join_group (ts := [i32, i32]) (fun (b0', b1', ()) mo => mo = m ∧
             (instKeptBv ar vals lvl lit cref.toNat (ki.toNat + 1) = [] →
               b0' = 0xFFFFFFFF#32 ∧ b1' = 0xFFFFFFFF#32) ∧
@@ -479,13 +514,14 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
         array (t := i32) lvl_ptr lvl ⋆ R) m' →
       wp Γ Q X (K new_sz ki) m') :
     wp Γ Q X (instFilterLoopSub cref val_ptr lvl_ptr lit ar_ptr old_sz K) m := by
+  rw [← instHdrBox_eq] at hm
   refine wp_loop_inv (ts := [i32, i32])
     (fun (nsz, ki, ()) mo => ∃ arC : List (BitVec 32), ki.toNat ≤ old_sz.toNat ∧
       nsz.toNat ≤ ki.toNat ∧ nsz.toNat = (instKeptBv ar vals lvl lit cref.toNat ki.toNat).length ∧
       arC.length = ar.length ∧ (∀ j < nsz.toNat, arC[cref.toNat + 3 + j]? =
         (instKeptBv ar vals lvl lit cref.toNat ki.toNat)[j]?) ∧
       (∀ i, i < cref.toNat + 3 ∨ cref.toNat + 3 + nsz.toNat ≤ i → arC[i]? = ar[i]?) ∧
-      (Eq (h.At hp) ⋆ array (t := i32) ar_ptr arC ⋆ array (t := i8) val_ptr vals ⋆
+      (InstHdrBox hp h ⋆ array (t := i32) ar_ptr arC ⋆ array (t := i8) val_ptr vals ⋆
         array (t := i32) lvl_ptr lvl ⋆ R) mo)
     (fun (_, ki, ()) _ => old_sz.toNat - ki.toNat) (fun J hJ => hJ (0#32, 0#32, ()) m
       ⟨ar, Nat.zero_le _, Nat.zero_le _, rfl, rfl,
@@ -513,14 +549,15 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
         have hcl_v : cl.toNat < vals.length := by omega
         have hcl_l : (cl >>> 1#32).toNat < lvl.length := by rw [bv32_lshr1_toNat]; omega
         have hcl_l2 : cl.toNat / 2 < lvl.length := by omega
-        have hki1 : (ki + 1#32).toNat = ki.toNat + 1 := by bv_omega
+        have hki1 : (ki + 1#32).toNat = ki.toNat + 1 :=
+          Lib.BvIndex.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt_ki) old_sz.isLt)
         refine wp_join_group (ts := [i32])
           (fun (nsz', ()) mo' => ∃ arC' : List (BitVec 32), nsz'.toNat ≤ ki.toNat + 1 ∧
             nsz'.toNat = (instKeptBv ar vals lvl lit cref.toNat (ki.toNat + 1)).length ∧
             arC'.length = ar.length ∧ (∀ j < nsz'.toNat, arC'[cref.toNat + 3 + j]? =
               (instKeptBv ar vals lvl lit cref.toNat (ki.toNat + 1))[j]?) ∧
             (∀ i, i < cref.toNat + 3 ∨ cref.toNat + 3 + nsz'.toNat ≤ i → arC'[i]? = ar[i]?) ∧
-            (Eq (h.At hp) ⋆ array (t := i32) ar_ptr arC' ⋆ array (t := i8) val_ptr vals ⋆
+            (InstHdrBox hp h ⋆ array (t := i32) ar_ptr arC' ⋆ array (t := i8) val_ptr vals ⋆
               array (t := i32) lvl_ptr lvl ⋆ R) mo')
           (fun _ (nsz', ()) mo' ⟨arC', hnk, hnlen, harC'_len, hin', hout', hmo'⟩ => by
             rw [Blocks.get_here]; dsimp only
@@ -540,12 +577,15 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
                 intro h; apply (by assumption : ¬arC[cref.toNat + ki.toNat + 3]'har_i' = lit)
                 rw [hcl_eq']; exact h
               refine wp_join0 (fun mo' =>
-                  (Eq (h.At hp) ⋆ array (t := i32) ar_ptr arC ⋆ array (t := i8) val_ptr vals ⋆
+                  (InstHdrBox hp h ⋆ array (t := i32) ar_ptr arC ⋆ array (t := i8) val_ptr vals ⋆
                     array (t := i32) lvl_ptr lvl ⋆ R) mo' ∧ instKeepPred vals lvl lit cl = true)
                 (fun _ mo' ⟨hmo', hkp⟩ => by
                   rw [Blocks.get_here]; dsimp only
                   have hidx_ar : cref.toNat + 3 + nsz.toNat < arC.length := by omega
-                  have hnsz1 : (nsz + 1 : BitVec 32).toNat = nsz.toNat + 1 := by bv_omega
+                  have hnsz1 : (nsz + 1 : BitVec 32).toNat = nsz.toNat + 1 :=
+                    Lib.BvIndex.bv32_add1_toNat
+                      (Nat.lt_of_le_of_lt (Nat.add_le_add_right hnsz_ki 1)
+                        (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hlt_ki) old_sz.isLt))
                   dsimp only at hsucc; simp only [hkp, ↓reduceIte] at hsucc
                   sym =>
                     fsteps_nogrp
@@ -601,6 +641,7 @@ private theorem inst_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {hp 
         have hge : ¬ki.toNat < old_sz.toNat := by assumption
         have hki_eq : ki.toNat = old_sz.toNat := by omega
         rw [hki_eq] at hnsz_len hin
+        rw [instHdrBox_eq] at hmo
         exact hK nsz ki arC mo hnsz_len harC_len hin hout hmo
 
 private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : CNF Nat} {F_cur
@@ -667,7 +708,8 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
     ftactic =>
       have hhm7' : (Eq (h5.At hp) ⋆ ArrSet h5 vivFullArrs vs7 ⋆
           (array64 (hp - 2304#64) e3 ⋆ R)) m7 := by
-        have := inst_fold_ar hhm7; framecalc using this
+        have htmp7 := inst_fold_ar hhm7
+        rw [← instHdrBox_eq] at htmp7 ⊢; framecalc using htmp7
       have hsub_pw : [.watch_vec, .watch_stk, .wsort] ⊆ vivFullArrs := by decide
       have hb_31 : l1.toNat < 2 ^ 31 := Nat.lt_of_lt_of_le hl1_lt (by
         have := hb5.cur_vars_le; have := hb5.max_vars_lt; unfold dimacsBound at *; omega)
@@ -702,7 +744,8 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
               let h8 := (h5.set_wlen wlen8).set_wusable wus8
               let vs8 := { vs7 with watch_vec := wv8, watch_stk := ws8, wsort := wso8 }
               have hm8' : (Eq (h8.At hp) ⋆ array64 (hp - 2304#64) e3 ⋆
-                  ArrSet h8 vivFullArrs vs8 ⋆ R) m8 := by framecalc using hm8
+                  ArrSet h8 vivFullArrs vs8 ⋆ R) m8 := by
+                rw [← instHdrBox_eq] at hm8 ⊢; framecalc using hm8
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -714,12 +757,13 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                     have hbits0 := inst_bv32_lt_2_31_bits hb0_31
                     have href8 : cref.toNat ∈ arenaClauseRefs vs8.arena h8.arena_len.toNat := href7
                     refine viv_push_watch_one_wp hPush vivFullArrs_nodup hsub_pw hb8 hlen8
-                      hbits0.2.2 hbits0.2.1 hcref_ne hcref_lt href8 hwat8 (by framecalc using hm8)
+                      hbits0.2.2 hbits0.2.1 hcref_ne hcref_lt href8 hwat8 hm8
                       fun ok2 wlen9 wus9 wv9 ws9 wso9 m9 hcfg89 hb9 hlen9 hwat9 hpw2 hm9 => ?_
                     let h9 := (h8.set_wlen wlen9).set_wusable wus9
                     let vs9 := { vs8 with watch_vec := wv9, watch_stk := ws9, wsort := wso9 }
                     have hm9' : (Eq (h9.At hp) ⋆ array64 (hp - 2304#64) e3 ⋆
-                        ArrSet h9 vivFullArrs vs9 ⋆ R) m9 := by framecalc using hm9
+                        ArrSet h9 vivFullArrs vs9 ⋆ R) m9 := by
+                      rw [← instHdrBox_eq] at hm9 ⊢; framecalc using hm9
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -758,9 +802,9 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                               viv_frameDecOk_congr r7.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl,
                               r7.nodup, by rw [hmv79]; exact r7.lm, by rw [hmv79]; exact r7.mrk,
                               hdm5', rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw9, rfl,
-                              rfl,
-                              fun a ha => by
-                                cases a <;> first | rfl | exact absurd (by decide) ha, rfl⟩
+                              rfl, fun a ha =>
+                                (inst_vs_watch3_unowned vs8 wv9 ws9 wso9 a ha).trans
+                                  (inst_vs_watch3_unowned vs7 wv8 ws8 wso8 a ha), rfl⟩
                           exact ⟨h9, vs9, r9, hcl5_le, hm9'⟩
                 · ftactic =>
                     have hnok1 : ok1 = false := by assumption
@@ -779,10 +823,10 @@ private theorem inst_push_two_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
                         viv_frameDecOk_congr r7.fdec (Nat.le_refl _) rfl rfl rfl rfl rfl,
                         r7.nodup, by rw [hmv78]; exact r7.lm, by rw [hmv78]; exact r7.mrk, hdm5',
                         rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, hdw8, rfl, rfl,
-                        fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha, rfl⟩
+                        inst_vs_watch3_unowned vs7 wv8 ws8 wso8, rfl⟩
                     exact ⟨h8, vs8, r8, hcl5_le, hm8'⟩)
 
-private noncomputable abbrev instShrinkTailExpr (hp ar_ptr : BitVec 64) (cref sz : BitVec 32) :
+private noncomputable def instShrinkTailExpr (hp ar_ptr : BitVec 64) (cref sz : BitVec 32) :
     Expr Val Cont [i64] :=
   instShrinkTailSub hp cref ar_ptr sz
 
@@ -833,6 +877,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
       ArrSet h_uw vivFullArrs { vs_uw with arena := ar_fin, flags := fl', glue_used := gu' } ⋆
       R) m) :
     wp Γ Q X (instShrinkTailExpr hp h_uw.arena cref new_sz) m := by
+  unfold instShrinkTailExpr
   let vs_in := { vs_uw with arena := ar_fin, flags := fl', glue_used := gu' }
   have hb_uw := r_uw.bounds
   have hlen_in : ArrLensOk h_uw vivFullArrs vs_in := by
@@ -1010,11 +1055,11 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
 
 /-! ## 5. Top-Level Proof `kissat_vivify_instantiate_wp` -/
 
-private noncomputable abbrev instBinTailExpr (hp ar_ptr : BitVec 64)
+private noncomputable def instBinTailExpr (hp ar_ptr : BitVec 64)
     (cref old_sz hdr0 b0 b1 ki : BitVec 32) : Expr Val Cont [i64] :=
   instBinTailSub hp cref ar_ptr hdr0 old_sz b0 b1 ki
 
-private noncomputable abbrev instBranchBinExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
+private noncomputable def instBranchBinExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
     (cref lit old_sz hdr0 : BitVec 32) : Expr Val Cont [i64] :=
   instBinLoopSub cref vals_ptr lvl_ptr lit ar_ptr old_sz (instBinTailExpr hp ar_ptr cref old_sz
     hdr0)
@@ -1056,6 +1101,7 @@ private theorem inst_branch_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
       hp) ⋆ array (t := i32) h3.arena vs3.arena ⋆ (array64 (hp - 2304#64) e3 ⋆ ArrSet h3
       instRestAr vs3 ⋆ R)) m3) : wp Γ Q X (instBranchBinExpr hp h3.arena h3.values h3.level
       cref lit old_sz hdr0) m3 := by
+  unfold instBranchBinExpr
   let h3c := h3.set_viv_cnt (h3.viv_cnt + 1#64)
   have r3c : VivRel F0 F_cur hp h0 vs0 e0 h3c vs3 e3 := viv_rel_viv_cnt r3
   have hb3c := r3c.bounds
@@ -1099,6 +1145,7 @@ private theorem inst_branch_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 :
     ⟨h3c, rfl, by rw [show h3c.arena = h3.arena by cases h3; rfl]; exact hm_ar3⟩
   clear hm_ar3
   rw [← hhv]
+  unfold instBinTailExpr
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1436,11 +1483,11 @@ private theorem inst_shrink_unwatch_elim_wp {Γ : Env} {Q : Post [i64]} {X : XPo
           hcfg_full_uw (fun a ha => by cases a <;> first | rfl | exact absurd (by decide) ha)
           (by framecalc using hm4'))
 
-private noncomputable abbrev instShrinkCommitExpr (hp ar_ptr : BitVec 64)
+private noncomputable def instShrinkCommitExpr (hp ar_ptr : BitVec 64)
     (cref hdr0 old_sz new_sz ki : BitVec 32) : Expr Val Cont [i64] :=
   instShrinkCommitSub hp cref ar_ptr hdr0 old_sz new_sz ki
 
-private noncomputable abbrev instBranchShrinkExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
+private noncomputable def instBranchShrinkExpr (hp ar_ptr vals_ptr lvl_ptr : BitVec 64)
     (cref lit hdr0 old_sz l0 : BitVec 32) : Expr Val Cont [i64] :=
   instBranchShrinkSlice hp cref ar_ptr hdr0 old_sz l0
     (instFilterLoopSub cref vals_ptr lvl_ptr lit ar_ptr old_sz
@@ -1485,6 +1532,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
       1#64)).At hp) ⋆ array (t := i32) h3.arena vs3.arena ⋆ (array64 (hp - 2304#64) e3 ⋆
       ArrSet h3 instRestAr vs3 ⋆ R)) m3) : wp Γ Q X (instBranchShrinkExpr hp h3.arena
       h3.values h3.level cref lit hdr0 old_sz l0) m3 := by
+  unfold instBranchShrinkExpr
   let h3c := h3.set_viv_cnt (h3.viv_cnt + 1#64)
   have r3c : VivRel F0 F_cur hp h0 vs0 e0 h3c vs3 e3 := viv_rel_viv_cnt r3
   have hb3c := r3c.bounds
@@ -1522,14 +1570,19 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
     rw [hnsz_len]; dsimp only [keptBv]; rw [hold_sz_nat]
     exact Nat.le_trans (inst_nodup_div2_len_le hkept.2.1 hkept.2.2.1)
       (by rw [show h3.cur_vars = h_uw.cur_vars from by rfl]; exact hb_uw.cur_vars_le)
-  have hm_ar := inst_view_ar (inst_fold3 (by
+  have hm_ar0 := inst_view_ar (inst_fold3 (by
     change (Eq (h_uw.At hp) ⋆ array (t := i32) h_uw.arena arC ⋆
       array (t := i8) h_uw.values ({ vs_uw' with arena := arC }).values ⋆
       array (t := i32) h_uw.level ({ vs_uw' with arena := arC }).level ⋆
       (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRest3 { vs_uw' with arena := arC } ⋆ R)) mC
     exact hmC))
-  rw [show h_uw.arena = h3.arena from rfl] at hm_ar
-  clear hmC
+  have har_rest_eq :
+      ArrSet h_uw instRestAr { vs_uw' with arena := arC } = ArrSet h_uw instRestAr vs_uw' :=
+    ArrSet.congr_vals fun a ha => by
+      cases a <;> first | rfl | (exfalso; revert ha; decide)
+  rw [show h_uw.arena = h3.arena from rfl, har_rest_eq] at hm_ar0
+  have hm_ar := instArTail_box hm_ar0
+  clear hm_ar0 hmC
   unfold instShrinkCommitExpr
   sym =>
     fsteps_nogrp
@@ -1538,15 +1591,13 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
       rw [hpk2, hpk1] at hm2
       let ar2 := (arC.set (cref.toNat + 2) new_sz).set (cref.toNat + 1) 2#32
       have har2_len : ar2.length = vs3.arena.length := by simp [ar2, harC_len]
-      have hm_ar2 : (Eq (h_uw.At hp) ⋆ array (t := i32) h3.arena ar2 ⋆
-          (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRestAr vs_uw' ⋆ R)) m_ar2 := by
+      have hm_ar2 : (array (t := i32) h3.arena ar2 ⋆ InstArTailBox hp h_uw e3 vs_uw' R) m_ar2 := by
         dsimp only [ar2]; framecalc using hm2
       let nh0_ref : BitVec 32 :=
         if hdr0 &&& 4194304#32 ≠ 0#32 ∧ new_sz.toNat ≤ (hdr0 &&& 524287#32).toNat
         then (hdr0 &&& ~~~524287#32) ||| ((new_sz - 1#32) &&& 524287#32) else hdr0
       refine wp_join_group (ts := [i32]) (fun (nh0, ()) mo => nh0 = nh0_ref ∧
-          (Eq (h_uw.At hp) ⋆ array (t := i32) h3.arena ar2 ⋆
-            (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRestAr vs_uw' ⋆ R)) mo) ?_ ?_
+          (array (t := i32) h3.arena ar2 ⋆ InstArTailBox hp h_uw e3 vs_uw' R) mo) ?_ ?_
       · intro _ (nh0, ()) mo ⟨hnh0, hmo⟩
         subst hnh0
         rw [Blocks.get_here]; dsimp only [dfv]
@@ -1557,8 +1608,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
             ar_s.length = vs3.arena.length ∧ (nh0_ref &&& 8388608#32 = 0#32 →
               ar_s = ar2.set (cref.toNat + 3 + old_sz.toNat - 1) 4294967295#32) ∧
             (nh0_ref &&& 8388608#32 ≠ 0#32 → ar_s = ar2) ∧
-            (Eq (h_uw.At hp) ⋆ array (t := i32) h3.arena ar_s ⋆
-              (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRestAr vs_uw' ⋆ R)) mo) ?_ ?_
+            (array (t := i32) h3.arena ar_s ⋆ InstArTailBox hp h_uw e3 vs_uw' R) mo) ?_ ?_
         · intro _ (nh1, ()) mo ⟨ar_s, hnh1, hars_len, hs0, hs1, hmo⟩
           subst hnh1
           rw [Blocks.get_here]; dsimp only [dfv]
@@ -1576,7 +1626,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
               have hm_s' : (Eq (h_uw.At hp) ⋆
                   array (t := i32) h_uw.arena (ar_s.set cref.toNat nh1_ref) ⋆
                   (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRestAr vs_uw' ⋆ R)) m_s := by
-                rw [har_ptr_uw]; framecalc using hm_s
+                rw [har_ptr_uw]; exact instArTail_unbox (by framecalc using hm_s)
               have hm_fin := inst_fold_ar hm_s'
               have hnsz_lt : new_sz.toNat < old_sz.toNat := by
                 rw [hnsz_len]; dsimp only [keptBv]; rw [hold_sz_nat]; exact hkept.2.2.2.2
@@ -1627,8 +1677,7 @@ private theorem inst_branch_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F
               have hmod : (hdr0 &&& 524287#32).toNat = hdr0.toNat % 2 ^ 19 := by
                 simpa [BitVec.toNat_and] using Nat.and_two_pow_sub_one_eq_mod hdr0.toNat 19
               refine wp_join_group (ts := [i32]) (fun (x, ()) mo => x = nh0_ref ∧
-                  (Eq (h_uw.At hp) ⋆ array (t := i32) h3.arena ar2 ⋆
-                    (array64 (hp - 2304#64) e3 ⋆ ArrSet h_uw instRestAr vs_uw' ⋆ R)) mo)
+                  (array (t := i32) h3.arena ar2 ⋆ InstArTailBox hp h_uw e3 vs_uw' R) mo)
                 (fun _ (x, ()) mo ⟨hx, hmo⟩ => by
                   rw [Blocks.get_here]; exact hJg (x, ()) mo ⟨hx, hmo⟩)
                 (fun _ _hJi => by
@@ -1676,7 +1725,7 @@ private theorem inst_bd_c_of_cb {F_cur : List (List Nat)} {h3 : FullHdr} {vs3 : 
       have hlt : cref + 3 + k < vs3.arena.length := by have := Nat.le_trans hcb.1 hal; omega
       rw [List.getElem?_eq_getElem hlt, Option.getD_some] at h0 ⊢; exact h0⟩
 
-private noncomputable abbrev instPostPropExpr (hp ar_ptr vals_ptr lvl_ptr hdr_ptr : BitVec 64)
+private noncomputable def instPostPropExpr (hp ar_ptr vals_ptr lvl_ptr hdr_ptr : BitVec 64)
     (cref lit : BitVec 32) : Expr Val Cont [i64] :=
   instPostPropSlice hp cref ar_ptr hdr_ptr
     (fun hdr0 old_sz => instBranchBinExpr hp ar_ptr vals_ptr lvl_ptr cref lit old_sz hdr0)
@@ -1755,7 +1804,7 @@ private theorem inst_post_prop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           hcl3_ge4 r3.dm hcl3_le ?_
         unfold instRestAr; simp only [sep_assoc] at hm3 ⊢; exact hm3
 
-private noncomputable abbrev instPropTailExpr (hp vals_ptr lvl_ptr : BitVec 64)
+private noncomputable def instPropTailExpr (hp vals_ptr lvl_ptr : BitVec 64)
     (cref lit : BitVec 32) (cref64 : Val i64) : Expr Val Cont [i64] :=
   instPropTailSub hp cref vals_ptr lvl_ptr lit cref64
 
@@ -1787,7 +1836,8 @@ private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
       ⋆ ArrSet h2 vivFullArrs vs2 ⋆ R) m2) : wp Γ Q X (instPropTailExpr hp vals_ptr lvl_ptr
       cref lit (BitVec.setWidth 64 cref)) m2 := by
   unfold instPropTailExpr
-  refine viv_rel_prop_call hProp _ r2' hdw (by framecalc using hm2) _
+  refine viv_rel_prop_call hProp _ r2' hdw
+    (by rw [← instHdrBox_eq] at hm2 ⊢; framecalc using hm2) _
     fun pr e3 h3 vs3 m3 r3 hvp hign hm3 => ?_
   have hcl3 : h3.cur_level.toNat = sz.toNat := by
     rw [show h3.cur_level = h2.cur_level from hvp.cur_level]; exact hcl2
@@ -1886,7 +1936,7 @@ private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           r3 hdw hoom3 href3 hng3 hcref_lt3 hcref2_lt3 hcref3_lt3 hval3 hlvl3
           hbd_c hkept (by rw [hcl3]; exact htm0) (by omega) hcl3_le hm_ar3
 
-private noncomputable abbrev instPostAssignExpr (hp vals_ptr lvl_ptr : BitVec 64)
+private noncomputable def instPostAssignExpr (hp vals_ptr lvl_ptr : BitVec 64)
     (cref lit : BitVec 32) : Expr Val Cont [i64] :=
   instPostAssignSub hp cref vals_ptr lvl_ptr lit
 
@@ -2074,10 +2124,11 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
         have h1 : h.cur_level = BitVec.setWidth 64 sz := by assumption
         have hcur_eq : h.cur_level.toNat = sz.toNat := by
           rw [h1, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans sz.isLt (by decide))]
-        have hgt2 : 2 < h.cur_level.toNat := by bv_omega
+        have hgt2 : 2 < h.cur_level.toNat :=
+          Nat.lt_of_not_le fun hle => hcl_gt2 (BitVec.le_def.mpr hle)
         have hsz_ge : 3 ≤ sz.toNat := by omega
         have htmp_len : vs.tmp_lits.length = h.max_vars.toNat := hlen .tmp_lits (by decide)
-        have hsz1 : (sz - 1#32).toNat = sz.toNat - 1 := by bv_omega
+        have hsz1 : (sz - 1#32).toNat = sz.toNat - 1 := Lib.BvIndex.bv32_sub1_toNat (by omega)
         have hlast_lt : sz.toNat - 1 < vs.tmp_lits.length := by omega
         let lit : BitVec 32 := vs.tmp_lits[sz.toNat - 1]'hlast_lt
         have hlit_mem : lit.toNat ∈ arenaClauseLits vs.arena cref.toNat := by
@@ -2103,7 +2154,8 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hbv_target : (h.cur_level - 1#64).toNat = sz.toNat - 1 := by bv_omega
+              have hbv_target : (h.cur_level - 1#64).toNat = sz.toNat - 1 := by
+                rw [Lib.BvIndex.bv64_sub1_toNat (by omega), hcur_eq]
               refine inst_bt_rel_call_wp hBt _ r0 (inst_fold4 hm1) _
                 fun h1 vs1 m1 r1 hcl1 hoom1 hlvl0_1 hun1 hm1' => ?_
               have hoom1' : h1.oom = 0#64 := hoom1.trans hoom0
@@ -2140,8 +2192,8 @@ public theorem kissat_vivify_instantiate_wp (Γ : Env)
                     have hfd1_len : vs1.frame_dec.length = h1.max_vars.toNat + 1 :=
                       r1.lens .frame_dec (by decide)
                     have hf := inst_fold4 hm2; rw [ArrSet.congr_hdr r1.cfg] at hf; clear hm2
-                    have hidx : (h1.cur_level + 1#64).toNat = h1.cur_level.toNat + 1 := by
-                      have := hmx; rw [← hmv1] at this; bv_omega
+                    have hidx : (h1.cur_level + 1#64).toNat = h1.cur_level.toNat + 1 :=
+                      Lib.BvIndex.bv64_add1_toNat (by rw [hmv1] at hnl1; omega)
                     have hlit1 : lit.toNat < 2 * h1.cur_vars.toNat := by rw [hcv1]; exact hlit_lt
                     have hval0 : vs1.values[lit.toNat]?.getD 0#8 = 0#8 := by
                       rw [List.getElem?_eq_getElem hlit_v1, Option.getD_some]
