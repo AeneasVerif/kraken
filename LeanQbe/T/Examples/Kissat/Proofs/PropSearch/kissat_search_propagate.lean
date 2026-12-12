@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Float64 LeanQbe.T.Examples.Kissat.Spec.Limit
 open LeanQbe.T.Examples.Kissat.Spec.Backtrack LeanQbe.T.Examples.Kissat.Spec.PropSearch
 open LeanQbe.T.Examples.Kissat.Src.PropSearch LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-private def searchEntryNewExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
+private noncomputable def searchEntryNewExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
   outerLd i64 hp 152 fun prop => outerLd i64 hp 144 fun tend =>
   outerCmp64 CmpOp.uge (Arg.var prop) (Arg.var tend) fun c1 =>
   Expr.jnz (Arg.var c1) (searchRootFlushExpr true 0#64 hp) (

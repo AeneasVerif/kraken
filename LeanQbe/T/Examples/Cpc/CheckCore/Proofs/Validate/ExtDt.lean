@@ -1407,7 +1407,7 @@ public theorem extSortPack_inj {s1 s2 : SmtSort}
         by
     have h1 := congrArg (fun v : BitVec 64 => (BitVec.setWidth 32 v).toNat) h
     rw [bv64_tag_or_lo ha, bv64_tag_or_lo hb] at h1; exact h1
-  cases s1 <;> cases s2 <;> simp only [ExtSortOk] at h1 h2 <;> simp only [extSortPack] at heq
+  cases s1 <;> cases s2 <;> simp only [ExtSortOk] at h1 h2 <;> dsimp only [extSortPack] at heq
   all_goals first
     | rfl | exact False.elim h1 | exact False.elim h2 | exact absurd heq (by decide)
     | exact congrArg _ (hlo _ h1 h2 heq)
@@ -1419,7 +1419,7 @@ public theorem extSortPack_inj {s1 s2 : SmtSort}
 private theorem extSortPack_dt_of_hi {s : SmtSort} (hs : ExtSortOk s)
     (hhi : (extSortPack s >>> 32) = 9#64) :
     s = .dt (BitVec.setWidth 32 (extSortPack s)).toNat := by
-  cases s <;> simp only [ExtSortOk] at hs <;> simp only [extSortPack] at hhi ⊢
+  cases s <;> simp only [ExtSortOk] at hs <;> dsimp only [extSortPack] at hhi ⊢
   all_goals first
     | exact False.elim hs
     | (try rw [bv64_tag_or_hi (by decide) hs] at hhi
@@ -1499,7 +1499,8 @@ private theorem sortInhabitedWith_mono {decls inhab1 inhab2 : List Nat} {s : Smt
   induction s with
   | array _ _ _ ih => exact ih hs
   | dt d =>
-    simp only [sortInhabitedWith, Bool.and_eq_true] at hs ⊢
+    dsimp only [sortInhabitedWith] at hs ⊢
+    simp only [Bool.and_eq_true] at hs ⊢
     exact ⟨hs.1, hsub d hs.2⟩
   | _ => exact hs
 
@@ -1562,7 +1563,7 @@ private theorem validateDtCtorWire_of_rawDtCtorOk {in0 : List UInt8}
       have hkLt : k < cw.selSyms.size := by omega
       have hkLtA : k < fsig.args.length := by omega
       rw [List.drop_eq_getElem_cons (by simpa using hkLt), List.drop_eq_getElem_cons hkLtA]
-      unfold validateDtCtorWire?.checkSels
+      dsimp only [validateDtCtorWire?.checkSels]
       rcases hsels k hkLt with ⟨hssLt, _, hsk, hsar, hsargSp, hsretSp⟩
       have hssLt' : (cw.selSyms[k]'hkLt).toNat < syms.size := by omega
       have hys := hyM _ hssLt'
@@ -1614,7 +1615,7 @@ private theorem validateDtCtorWire_of_rawDtCtorOk {in0 : List UInt8}
         rw [hsretEqArg]; exact smtSort_beq_self _
       rw [hb1, hb2, hb3, htail]; rfl
   refine ⟨fsig.args, ?_, hlenEq, hargsAt⟩
-  unfold validateDtCtorWire?
+  dsimp only [validateDtCtorWire?]
   rw [Array.getElem?_eq_getElem hcsLt', hcsPair, Array.getElem?_eq_getElem hdwSid, hdwSort]
   dsimp only [bind, Option.bind]
   have hchk0 := hcheckSels 0 (Nat.zero_le _)
@@ -1782,11 +1783,11 @@ private theorem extractValidatedDtWires_of_rawDt {in0 : List UInt8}
       have hneEmpty : (dts[k]'hkLt).ctors.isEmpty = false := by
         simp [Array.isEmpty, show (dts[k]'hkLt).ctors.size ≠ 0 by omega]
       refine ⟨(declDtId k hkLt, ctorArgLists) :: tailSpecs, ?_, by simp [htailLen], fun j hj => ?_⟩
-      · unfold extractValidatedDtWires?
-        simp only [hneEmpty, Bool.false_eq_true, ↓reduceIte]
-        rw [Array.getElem?_eq_getElem hsid', hsortEq]
-        dsimp only
-        rw [hmapAll, htailDec']; rfl
+      · dsimp only [extractValidatedDtWires?]
+        rw [ite_eq_right (by rw [hneEmpty]; decide), Array.getElem?_eq_getElem hsid', hsortEq]
+        dsimp only [bind, Bind.bind, Option.bind]
+        rw [hmapAll]; dsimp only [bind, Bind.bind, Option.bind]
+        rw [htailDec']
       · cases j with
         | zero =>
           refine ⟨rfl, by simpa using hcalLen, fun c hc => ?_⟩
@@ -1820,7 +1821,7 @@ public theorem dtDeclsWfWithTablesB_of_rawDtTableOk {in0 : List UInt8}
       (dts[i]'hi).sortId.toNat)).toNat
   rcases extractValidatedDtWires_of_rawDt hmatch hallDecls with ⟨specs, hspecsDec, hspecsLen,
     hspecsAt⟩
-  unfold dtDeclsWfWithTablesB
+  dsimp only [dtDeclsWfWithTablesB]
   rw [hdec]
   dsimp only
   rw [hspecsDec]
@@ -2010,7 +2011,7 @@ public theorem dtDeclsWfWithTablesB_of_rawDtTableOk {in0 : List UInt8}
               have hmemDecl : d ∈ declaredDts := by
                 have hget : declaredDts[dk]'(by omega) = d := by rw [hdeclGet dk hdk']; exact hdkd
                 rw [← hget]; exact List.getElem_mem (by omega)
-              unfold sortInhabitedWith
+              dsimp only [sortInhabitedWith]
               rw [List.contains_iff_mem.mpr hmemDecl, hinInhab]; rfl
             | array _ _ => rw [hst] at h2; exact absurd h2 (by simp [ExtSortOk])
             | _ => rfl
@@ -2025,8 +2026,7 @@ public theorem dtDeclsWfWithTablesB_of_rawDtTableOk {in0 : List UInt8}
       | zero => intro r inhab _ hcov i hi hm; exact hcov i hi hm
       | succ k' ih =>
         intro r inhab hrk hcov
-        unfold computeInhabitedDtIds
-        dsimp only
+        dsimp only [computeInhabitedDtIds]
         let newly := specs.filterMap fun (dtId, ctorArgLists) =>
           if inhab.contains dtId then none
           else if ctorArgLists.any (fun args => args.all (sortInhabitedWith declaredDts inhab)) then

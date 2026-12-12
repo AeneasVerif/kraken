@@ -254,20 +254,20 @@ public abbrev CollectFit (h : FullHdr) (ncl tot : BitVec 64) (full : Bool) : Pro
     tot.toNat ≤ h.scratch_cap.toNat ∧
     2200 + 5 * ncl.toNat + tot.toNat ≤ h.scratch_cap.toNat
 
-public theorem collect_bv64_shl1_nat (x : BitVec 64) :
+private theorem collect_bv64_shl1_nat (x : BitVec 64) :
     (x <<< (1 : Nat)) = BitVec.ofNat 64 (2 * x.toNat) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat, Nat.pow_one]
   rw [Nat.mul_comm]
 
-public theorem collect_bv64_shl1_bv (x : BitVec 64) :
+private theorem collect_bv64_shl1_bv (x : BitVec 64) :
     (x <<< (1 : BitVec 64)) = BitVec.ofNat 64 (2 * x.toNat) := by
   apply BitVec.eq_of_toNat_eq
   change (x <<< (1 : BitVec 64).toNat).toNat = _
   simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, BitVec.toNat_ofNat]
   rw [show (1 : BitVec 64).toNat = 1 from rfl, Nat.pow_one, Nat.mul_comm]
 
-public theorem collect_bin_bounds {ncl tot scap : Nat}
+private theorem collect_bin_bounds {ncl tot scap : Nat}
     (hsc : scap < 2 ^ 28) (hn : ncl ≤ scap) (ht : tot ≤ scap)
     (hc1 : ¬ scap < (ncl + 1) % 2 ^ 64)
     (hc2 : ¬ scap < (tot + 2) % 2 ^ 64)
@@ -278,7 +278,7 @@ public theorem collect_bin_bounds {ncl tot scap : Nat}
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc3
   omega
 
-public theorem collect_arena_bounds {ncl tot csz scap : Nat}
+private theorem collect_arena_bounds {ncl tot csz scap : Nat}
     (hsc : scap < 2 ^ 28) (hn : ncl ≤ scap) (ht : tot ≤ scap) (hcsz : csz ≤ scap)
     (hc1 : ¬ scap < (ncl + 1) % 2 ^ 64)
     (hc2 : ¬ scap < (tot + csz) % 2 ^ 64)
@@ -289,25 +289,25 @@ public theorem collect_arena_bounds {ncl tot csz scap : Nat}
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc3
   omega
 
-public theorem collect_k1_lt {k endv : Nat}
+private theorem collect_k1_lt {k endv : Nat}
     (hk : k < endv) (hend : endv < 2 ^ 33)
     (hc : (k + 1) % 2 ^ 64 < endv) :
     k + 1 < endv := by
   rw [Nat.mod_eq_of_lt (by omega)] at hc; exact hc
 
-public theorem collect_bv64_2200_shl1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat < 2 ^ 64) :
+private theorem collect_bv64_2200_shl1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat < 2 ^ 64) :
     (2200#64 + (x <<< (1 : Nat))).toNat = 2200 + 2 * x.toNat := by
   have h1 : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
   wnf_omega
 
-public theorem collect_bv64_2200_shl1_1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat + 1 < 2 ^ 64) :
+private theorem collect_bv64_2200_shl1_1 {x : BitVec 64} (hx : 2200 + 2 * x.toNat + 1 < 2 ^ 64) :
     (2200#64 + (x <<< (1 : Nat)) + 1#64).toNat = 2200 + 2 * x.toNat + 1 := by
   have h1 : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
     rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
   wnf_omega
 
-public theorem collect_arenaSkipShrk_le (ar : List (BitVec 32)) (alen p k : Nat)
+private theorem collect_arenaSkipShrk_le (ar : List (BitVec 32)) (alen p k : Nat)
     (hp : p ≤ alen) :
     Spec.Arena.arenaSkipShrk ar alen p k ≤ alen := by
   induction k generalizing p with
@@ -320,7 +320,7 @@ public theorem collect_arenaSkipShrk_le (ar : List (BitVec 32)) (alen p k : Nat)
       · omega
     · exact Nat.le_refl _
 
-public theorem collect_arenaNextOff_le (ar : List (BitVec 32)) (alen cref : Nat) :
+private theorem collect_arenaNextOff_le (ar : List (BitVec 32)) (alen cref : Nat) :
     Spec.Arena.arenaNextOff ar alen cref ≤ alen := by
   unfold Spec.Arena.arenaNextOff
   dsimp only
@@ -334,7 +334,7 @@ public theorem collect_arenaNextOff_le (ar : List (BitVec 32)) (alen cref : Nat)
 
 c0_subexpr! collectArenaLoopSub from kissat_walk_collect_clauses_body at
   [to_jnz 3, jnzF, to_group, body 0, body 0]
-c0_subexpr! collectArenaJSub from collectArenaLoopSub at
+private c0_subexpr! collectArenaJSub from collectArenaLoopSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_jnz, jnzT,
    to_jnz, jnzT, to_jnz, jnzT, entry]
 c0_subexpr! collectWatchKSub from kissat_walk_collect_clauses_body at
@@ -342,7 +342,7 @@ c0_subexpr! collectWatchKSub from kissat_walk_collect_clauses_body at
    to_group, entry, to_jnz, jnzT, to_jnz, jnzT, to_group]
 
 /-- C0 AST of Loop 2's inner clause-literal scan (`while (j < csz)`). -/
-public noncomputable abbrev collectArenaJExpr (hp cref two_v vals arena : Val i64)
+private noncomputable abbrev collectArenaJExpr (hp cref two_v vals arena : Val i64)
     (hdr csz : Val i32) (Js_out : Cont [.bool, i64, i32]) : Expr Val Cont [i64] :=
   collectArenaJSub hp two_v vals arena cref hdr csz (Js_out, ())
 
@@ -896,6 +896,12 @@ public noncomputable abbrev collectWatchKExpr
     (Js_exit : Cont [i64, i64, .bool]) : Expr Val Cont [i64] :=
   collectWatchKSub scap two_v vals_p wstk_p scr_p ncl0 tot0 full0 lit0 offv (Js_exit, ()) we
 
+private def ColWkRest (h : FullHdr) (hp : BitVec 64) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (((h.set_arena_garbage h.arena_garbage).set_num_irred h.num_irred).At hp) ⋆
+    array (t := i32) h.watch_vec vs.watch_vec ⋆
+    array (t := i32) h.arena vs.arena ⋆ R
+
 /-- Soundness of inner watch-list `k < we` loop for `kissat_walk_collect_clauses`. -/
 public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {hp lit0 offv we ncl0 tot0 : BitVec 64} {full0 : Bool}
@@ -924,22 +930,34 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (collectWatchKExpr ncl0 tot0 full0 offv we h.scratch_cap (h.cur_vars <<< 1)
       h.values h.watch_stk h.scratch_buf lit0 Js_exit) mL := by
   have h2_lit0 : lit0.toNat < vs.values.length := by wnf_omega
+  have hmL_wk : (array (t := i8) h.values vs.values ⋆
+      array (t := i32) h.watch_stk vs.watch_stk ⋆
+      array (t := i32) h.scratch_buf scrL ⋆ ColWkRest h hp vs R) mL := by
+    unfold CollectMem at hmL; unfold ColWkRest; exact by framecalc using hmL
+  clear hmL
   refine wp_loop_inv
       (Inv := fun (nclK, totK, fullK, k, ()) mK =>
         ∃ scrK, scrK.length = vs.scratch_buf.length ∧
           k.toNat ≤ h.wcap.toNat ∧
           CollectFit h nclK totK fullK ∧
-          CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrK mK)
+          (array (t := i8) h.values vs.values ⋆
+            array (t := i32) h.watch_stk vs.watch_stk ⋆
+            array (t := i32) h.scratch_buf scrK ⋆ ColWkRest h hp vs R) mK)
       (μ := fun (_, _, fullK, k, ()) _ =>
         (if fullK then 0 else 1) + (h.wcap.toNat - k.toNat))
       (fun _ _ => by
         sym =>
           fsteps_nogrp
-          ftactic => exact ⟨scrL, hscrL, by wnf_omega, hokL, hmL⟩)
-      (fun _ ⟨nclK, totK, fullK, k, ⟨⟩⟩ mK ⟨scrK, hscrK, hk_le, hokK, hmK⟩ ihK => by
+          ftactic => exact ⟨scrL, hscrL, by wnf_omega, hokL, hmL_wk⟩)
+      (fun _ ⟨nclK, totK, fullK, k, ⟨⟩⟩ mK ⟨scrK, hscrK, hk_le, hokK, hmK⟩ _ihK => by
+        clear hmL_wk
         sym =>
           fsteps_nogrp
-          · ftactic => exact ⟨scrK, hscrK, hokK, hmK⟩
+          · ftactic =>
+              exact ⟨scrK, hscrK, hokK,
+                by
+                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢
+                  exact by framecalc using hmK⟩
           · ftactic =>
               have hk_lt : k.toNat < h.wcap.toNat := by
                 have hc_k : k.toNat < we.toNat := by assumption
@@ -955,8 +973,11 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   ∃ scr1, scr1.length = vs.scratch_buf.length ∧
                     k.toNat < k1.toNat ∧ k1.toNat ≤ h.wcap.toNat ∧
                     CollectFit h ncl1 tot1 full1 ∧
-                    CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scr1 m1)
+                    (array (t := i8) h.values vs.values ⋆
+                      array (t := i32) h.watch_stk vs.watch_stk ⋆
+                      array (t := i32) h.scratch_buf scr1 ⋆ ColWkRest h hp vs R) m1)
                 (fun _ ⟨ncl1, tot1, full1, k1, ⟨⟩⟩ m1 ⟨scr1, hscr1, hk1_gt, hk1_le, hok1, hm1⟩ => by
+                  clear hmK
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -971,8 +992,11 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                           (fun (nclB, totB, fullB, ()) mB =>
                             ∃ scrB, scrB.length = vs.scratch_buf.length ∧
                               CollectFit h nclB totB fullB ∧
-                              CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrB mB)
+                              (array (t := i8) h.values vs.values ⋆
+                                array (t := i32) h.watch_stk vs.watch_stk ⋆
+                                array (t := i32) h.scratch_buf scrB ⋆ ColWkRest h hp vs R) mB)
                           (fun _ ⟨nclB, totB, fullB, ⟨⟩⟩ mB ⟨scrB, hscrB, hokB, hmB⟩ => by
+                            clear hmK
                             sym =>
                               fsteps_nogrp
                               ftactic => exact ⟨scrB, hscrB, by wnf_omega, by wnf_omega, hokB, hmB⟩)
@@ -987,10 +1011,13 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                         (fun (nclB, totB, fullB, ()) mB =>
                                           ∃ scrB, scrB.length = vs.scratch_buf.length ∧
                                             CollectFit h nclB totB fullB ∧
-                                            CollectMem h hp vs R h.arena_garbage h.num_irred
-                                              vs.arena scrB mB)
+                                            (array (t := i8) h.values vs.values ⋆
+                                              array (t := i32) h.watch_stk vs.watch_stk ⋆
+                                              array (t := i32) h.scratch_buf scrB ⋆
+                                                ColWkRest h hp vs R) mB)
                                         (fun _ ⟨nclB, totB, fullB, ⟨⟩⟩ mB
                                             ⟨scrB, hscrB, hokB, hmB⟩ => by
+                                          clear hmK
                                           sym =>
                                             fsteps_nogrp
                                             ftactic => exact ⟨scrB, hscrB, hokB, hmB⟩)
@@ -1046,6 +1073,10 @@ public theorem collect_watch_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   have hc_lt : (k + 1#64).toNat < we.toNat := by assumption
                                   exact ⟨rfl, by wnf_omega, by wnf_omega⟩
                               · ftactic => exact ⟨rfl, by wnf_omega, by wnf_omega⟩))
-          · ftactic => exact ⟨scrK, hscrK, hokK, hmK⟩)
+          · ftactic =>
+              exact ⟨scrK, hscrK, hokK,
+                by
+                  dsimp only [ColWkRest, CollectMem, FullHdr.At] at hmK ⊢
+                  exact by framecalc using hmK⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

@@ -544,19 +544,32 @@ mutual
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys p).bind fun pt =>
         match pt.stripRef.ty with
         | .ptr inner =>
-          (classNameOfQualType? sym inner).bind fun cls =>
-            (sym.classes.get? cls).bind fun ci =>
-              (ci.fields.find? (·.name == fld)).map fun fi =>
-                let f := stripRValRefKeepConst fi.ty
-                { f with isConst := inner.isConst || f.isConst }
+          match inner.ty with
+          | .anonAggregate _ flds =>
+            (flds.find? (·.name == some fld)).map fun fi =>
+              let f := stripRValRefKeepConst fi.ty
+              { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
+          | _ =>
+            (classNameOfQualType? sym inner).bind fun cls =>
+              (sym.classes.get? cls).bind fun ci =>
+                (ci.fields.find? (·.name == fld)).map fun fi =>
+                  let f := stripRValRefKeepConst fi.ty
+                  { f with isConst := (if fi.isMutable then false else inner.isConst) || f.isConst }
         | _ => none
     | .field b fld =>
       (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys b).bind fun bt =>
-        (classNameOfQualType? sym bt.stripRef).bind fun cls =>
-          (sym.classes.get? cls).bind fun ci =>
-            (ci.fields.find? (·.name == fld)).map fun fi =>
-              let f := stripRValRefKeepConst fi.ty
-              { f with isConst := bt.stripRef.isConst || f.isConst }
+        match bt.stripRef.ty with
+        | .anonAggregate _ flds =>
+          (flds.find? (·.name == some fld)).map fun fi =>
+            let f := stripRValRefKeepConst fi.ty
+            { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) || f.isConst }
+        | _ =>
+          (classNameOfQualType? sym bt.stripRef).bind fun cls =>
+            (sym.classes.get? cls).bind fun ci =>
+              (ci.fields.find? (·.name == fld)).map fun fi =>
+                let f := stripRValRefKeepConst fi.ty
+                { f with isConst := (if fi.isMutable then false else bt.stripRef.isConst) ||
+                    f.isConst }
     | .call [fn] _ args =>
       if fn.startsWith fnRefSentinelPfx then
         let rest := (fn.drop fnRefSentinelPfx.length).toString
@@ -1659,13 +1672,16 @@ mutual
         | h :: tl =>
           if reach then mergeMoveEnvs env (restrictMoveEnv env (tl.foldl mergeMoveEnvs h))
           else restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
+      let hasBack := !backEnvs.isEmpty
+      let headerReach := reach || hasBack
       modify fun s0 => {
         s0 with
         breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
       }
-      let (b', _, _) ← pruneScopedDtorStmt headerEnv reach b
+      let (b', _, _) ← pruneScopedDtorStmt headerEnv headerReach b
       let st2 ← get
-      let exitEnvs := (if reach && !isConstTrueCpp c then [headerEnv] else []) ++ st2.breakEnvs
+      let exitEnvs :=
+        (if headerReach && !isConstTrueCpp c then [headerEnv] else []) ++ st2.breakEnvs
       let outEnv := match exitEnvs with
         | [] => env
         | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
@@ -1686,11 +1702,12 @@ mutual
         | h :: tl =>
           if reach then mergeMoveEnvs env (restrictMoveEnv env (tl.foldl mergeMoveEnvs h))
           else restrictMoveEnv env (tl.foldl mergeMoveEnvs h)
+      let headerReach := reach || !backEnvs.isEmpty
       modify fun s0 => {
         s0 with
         breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
       }
-      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv reach b
+      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv headerReach b
       let st2 ← get
       let condExits :=
         if isConstTrueCpp c then [] else (if ftB2 then [envB2] else []) ++ st2.contEnvs
@@ -1728,13 +1745,17 @@ mutual
           let (_, es, _) ← pruneScopedDtorStmt (tl.foldl mergeMoveEnvs h) true stS
           pure es
         | h :: tl, none => pure (tl.foldl mergeMoveEnvs h)
+      let hasBack := !preStep1.isEmpty
+      let headerReach := ftI || hasBack
       let headerEnv :=
-        if ftI then mergeMoveEnvs envInit (restrictMoveEnv envInit back1) else envInit
+        if !hasBack then envInit
+        else if ftI then mergeMoveEnvs envInit (restrictMoveEnv envInit back1)
+        else restrictMoveEnv envInit back1
       modify fun s0 => {
         s0 with
         breakEnvs := [], contEnvs := [], outGotoEnvs := savedGotos, needsAliveVar := savedAlive
       }
-      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv ftI b
+      let (b', envB2, ftB2) ← pruneScopedDtorStmt headerEnv headerReach b
       let st2 ← get
       let st'? ← match st? with
         | none => pure none
@@ -1746,7 +1767,8 @@ mutual
           let (stp, _, _) ← pruneScopedDtorStmt stepEnv stepReach stS
           pure (some stp)
       let exitEnvs :=
-        (if ftI && c?.isSome && !(c?.any isConstTrueCpp) then [headerEnv] else []) ++ st2.breakEnvs
+        (if headerReach && c?.isSome && !(c?.any isConstTrueCpp) then [headerEnv] else []) ++
+          st2.breakEnvs
       let outEnv := match exitEnvs with
         | [] => env
         | h :: tl => restrictMoveEnv env (tl.foldl mergeMoveEnvs h) forSnap

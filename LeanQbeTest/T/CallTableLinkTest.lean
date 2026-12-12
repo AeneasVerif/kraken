@@ -22,7 +22,6 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Notation
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Native.Std3Guard
-import LeanQbeTest.T.MainTest
 meta import Lean
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainSplice
@@ -76,25 +75,25 @@ private meta def addSplicedHintsTables (nm : Name) (isaExpr : Lean.Expr) (isa : 
   let hints : List isa.Hints := fns.map (Fn.computeHintsTables isa lt)
   let hExpr := Lean.toExpr hints
   let hTy := mkApp (mkConst ``List [0]) (mkApp (mkConst ``LeanQbe.T.Isa.Hints) isaExpr)
+  let decl := Declaration.defnDecl {
+    name := declNm, levelParams := [], type := hTy, value := hExpr,
+    hints := .abbrev, safety := .safe }
   liftCoreM do
-    let hDecl := Declaration.defnDecl {
-      name := declNm, levelParams := [], type := hTy, value := hExpr,
-      hints := .abbrev, safety := .safe }
-    addDecl hDecl (forceExpose := true)
-    compileDecl hDecl
+    addDecl decl
+    compileDecl decl
 end
 
 /-! ## 1. Self-Contained Executable Mock `Target` with `.text` Jump Trampolines -/
 
-inductive MockAlu where
+private inductive MockAlu where
   | add | sub | cmpEq
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving DecidableEq, Lean.ToExpr
 
-inductive MockSrc where
+private inductive MockSrc where
   | reg (r : Nat) | imm (c : BitVec 64)
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving DecidableEq, Lean.ToExpr
 
-inductive MockDir where
+private inductive MockDir where
   | label (l : Sym)
   | nop
   | clearF
@@ -112,9 +111,9 @@ inductive MockDir where
   | call (l : Sym)
   | callTable (tbl : Sym) (r : Nat)
   | ret
-  deriving DecidableEq, Repr, Lean.ToExpr
+  deriving DecidableEq, Lean.ToExpr
 
-structure MockState where
+private structure MockState where
   gpr : Nat → BitVec 64
   zf : Bool
   mem : Mem 64
@@ -348,6 +347,30 @@ private theorem mockAluIns_unpack {op : MockAlu} {w d : Nat}
   cases ha : mockSrcOf pa <;> cases hb : mockSrcOf pb <;> simp [ha, hb] at h
   exact ⟨hwle, _, _, rfl, rfl, h.1.symm, h.2.symm⟩
 
+private theorem mockAlu_spec_aux {h : MockHost} {k w rd : Nat}
+    {op : MockAlu} {evalFn : BitVec w → BitVec w → BitVec w}
+    (heval : ∀ {x y : BitVec 64}, w ≤ 64 →
+      (mockAluEval op w x y).setWidth w = evalFn (x.setWidth w) (y.setWidth w))
+    {pa pb : PArg Nat Empty Bool (.bits w)} {va vb : BitVec w}
+    {c : List MockDir} {clob : FlagMask} {P : Tup Val [.bits w] → Prop}
+    {s : MockState} {post : mockMach.State → Prop}
+    (hop : mockAluIns op w rd pa pb = some (c, clob))
+    (hva : mockMach.PArgHolds s (.bits w) pa va)
+    (hvb : mockMach.PArgHolds s (.bits w) pb vb)
+    (hwp : P (evalFn va vb, ())) :
+    mockMach.FallsTo mockGpr.condReads h k c
+      (@tupDstGprs Nat Empty Bool [.bits w] (.gpr rd, ()) ++ [11]) [] clob s
+      (fun s' => (∃ rvs, P rvs ∧ TRel (mockMach.PDstHolds s') (.gpr rd, ()) rvs) ∧
+        s'.mem = s.mem)
+      post := by
+  obtain ⟨hwle, sa, sb, hsa, hsb, rfl, rfl⟩ := mockAluIns_unpack hop
+  have ea := mockSrcOf_eval hwle hsa hva; have eb := mockSrcOf_eval hwle hsb hvb
+  refine mockFallsTo_one rfl ⟨⟨(evalFn va vb, ()), hwp, .cons ⟨hwle, ?_⟩ .nil⟩, rfl⟩
+    (mockFrame_setGpr _ _ _ _ (by simp [tupDstGprs]) _)
+  change ((s.setGpr rd _).gpr rd).setWidth w = evalFn va vb
+  simp only [MockState.setGpr, ↓reduceIte]
+  rw [heval hwle, ea, eb]
+
 private theorem mockOp_spec_aux {h : MockHost} {k : Nat} {sig rs : List Ty}
     {code : OpCode sig rs} {pas : Tup (PArg Nat Empty Bool) sig}
     {dsts : Tup (PDst Nat Empty Bool) rs} {vh : VariantHint}
@@ -358,55 +381,60 @@ private theorem mockOp_spec_aux {h : MockHost} {k : Nat} {sig rs : List Ty}
     mockMach.FallsTo mockGpr.condReads h k c (tupDstGprs dsts ++ [11]) [] clob s
       (fun s' => (∃ rvs, P rvs ∧ TRel (mockMach.PDstHolds s') dsts rvs) ∧ s'.mem = s.mem)
       post := by
-  rcases code with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
-  all_goals try (simp [mockOp] at hop; done)
-  · rename_i t
-    cases t <;> try (simp [mockOp] at hop; done)
-    rename_i w
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with
-    | vec v => exact v.elim
-    | gpr rd =>
-      obtain ⟨hwle, sa, sb, hsa, hsb, rfl, rfl⟩ := mockAluIns_unpack hop
-      rcases vs with ⟨va, vb, ⟨⟩⟩
-      cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
-      have ea := mockSrcOf_eval hwle hsa hva; have eb := mockSrcOf_eval hwle hsb hvb
-      refine mockFallsTo_one rfl ⟨⟨(va + vb, ()), hwp, .cons ⟨hwle, ?_⟩ .nil⟩, rfl⟩
-        (mockFrame_setGpr _ _ _ _ (by simp [tupDstGprs, tupFlatMap]) _)
-      simp [MockState.setGpr, mockAluEval, ea, eb, BitVec.setWidth_setWidth_of_le _ hwle]
-  · rename_i t
-    cases t <;> try (simp [mockOp] at hop; done)
-    rename_i w
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with
-    | vec v => exact v.elim
-    | gpr rd =>
-      obtain ⟨hwle, sa, sb, hsa, hsb, rfl, rfl⟩ := mockAluIns_unpack hop
-      rcases vs with ⟨va, vb, ⟨⟩⟩
-      cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
-      have ea := mockSrcOf_eval hwle hsa hva; have eb := mockSrcOf_eval hwle hsb hvb
-      refine mockFallsTo_one rfl ⟨⟨(va - vb, ()), hwp, .cons ⟨hwle, ?_⟩ .nil⟩, rfl⟩
-        (mockFrame_setGpr _ _ _ _ (by simp [tupDstGprs, tupFlatMap]) _)
-      simp [MockState.setGpr, mockAluEval, ea, eb, BitVec.setWidth_setWidth_of_le _ hwle]
-  · rename_i co t u _
-    cases co <;> cases t <;> cases u <;> try (simp [mockOp] at hop; done)
-    rename_i w
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with
-    | vec v => exact v.elim
-    | flag _ => simp [mockOp] at hop
-    | gpr rd =>
-      obtain ⟨hwle, sa, sb, hsa, hsb, rfl, rfl⟩ := mockAluIns_unpack hop
-      rcases vs with ⟨va, vb, ⟨⟩⟩
-      cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
-      have ea := mockSrcOf_eval hwle hsa hva; have eb := mockSrcOf_eval hwle hsb hvb
-      refine mockFallsTo_one rfl ⟨⟨(va == vb, ()), hwp, .cons ?_ .nil⟩, rfl⟩
-        (mockFrame_setGpr _ _ _ _ (by simp [tupDstGprs, tupFlatMap]) _)
-      change ((s.setGpr rd _).gpr rd).setWidth 8 = BitVec.ofNat 8 (va == vb).toNat
-      simp only [MockState.setGpr, ↓reduceIte, mockAluEval, ea, eb]
-      cases (va == vb) <;> rfl
+  cases code with
+  | add t =>
+    cases t with
+    | bits w =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | vec v => exact v.elim
+      | gpr rd =>
+        rcases vs with ⟨va, vb, ⟨⟩⟩
+        cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
+        dsimp only [OpCode.wp, lift2] at hwp
+        exact mockAlu_spec_aux (op := .add) (evalFn := (· + ·))
+          (fun hw => by simp [mockAluEval, BitVec.setWidth_setWidth_of_le _ hw])
+          hop hva hvb hwp
+    | _ => cases hop
+  | sub t =>
+    cases t with
+    | bits w =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with
+      | vec v => exact v.elim
+      | gpr rd =>
+        rcases vs with ⟨va, vb, ⟨⟩⟩
+        cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
+        dsimp only [OpCode.wp, lift2] at hwp
+        exact mockAlu_spec_aux (op := .sub) (evalFn := (· - ·))
+          (fun hw => by simp [mockAluEval, BitVec.setWidth_setWidth_of_le _ hw])
+          hop hva hvb hwp
+    | _ => cases hop
+  | cmp co t u _ =>
+    cases co with
+    | eq =>
+      cases t with
+      | bits w =>
+        cases u with
+        | bool =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+          cases pd with
+          | vec v => exact v.elim
+          | flag _ => dsimp only [mockOp] at hop; cases hop
+          | gpr rd =>
+            obtain ⟨hwle, sa, sb, hsa, hsb, rfl, rfl⟩ := mockAluIns_unpack hop
+            rcases vs with ⟨va, vb, ⟨⟩⟩
+            cases hrel with | cons hva hr2 => cases hr2 with | cons hvb _ =>
+            have ea := mockSrcOf_eval hwle hsa hva; have eb := mockSrcOf_eval hwle hsb hvb
+            refine mockFallsTo_one rfl ⟨⟨(va == vb, ()), hwp, .cons ?_ .nil⟩, rfl⟩
+              (mockFrame_setGpr _ _ _ _ (by simp [tupDstGprs]) _)
+            change ((s.setGpr rd _).gpr rd).setWidth 8 = BitVec.ofNat 8 (va == vb).toNat
+            simp only [MockState.setGpr, ↓reduceIte, mockAluEval, ea, eb]
+            cases (va == vb) <;> rfl
+        | _ => cases hop
+      | _ => cases hop
+    | _ => cases hop
+  | _ => cases hop
 
 theorem mockGprSpec : GprTarget mockMach mockGpr mockFrame.scratch where
   negCond_reads _ := rfl
@@ -512,16 +540,13 @@ theorem mockFrameSpec_spec : FrameSpec mockMach mockFrame mockGpr.condReads mock
       rw [hg]; cases v <;> rfl
     · have hn' : n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by simpa using hn
       have hgv : (s.gpr r).setWidth n = v := hg.2
-      rcases hn' with rfl | rfl | rfl | rfl
-      · refine mockFallsTo_one rfl ⟨⟨by decide, ?_⟩, rfl⟩ (mockFrame_setGpr _ _ _ _ (by simp) _)
-        simp [MockState.setGpr, hgv]
-      · refine mockFallsTo_one rfl ⟨⟨by decide, ?_⟩, rfl⟩ (mockFrame_setGpr _ _ _ _ (by simp) _)
-        simp [MockState.setGpr, hgv]
-      · refine mockFallsTo_one rfl ⟨⟨by decide, ?_⟩, rfl⟩ (mockFrame_setGpr _ _ _ _ (by simp) _)
-        simp [MockState.setGpr, hgv]
-      · refine Machine.FallsTo.nil ⟨⟨by decide, ?_⟩, rfl⟩
-        show s.gpr r = v.setWidth 64
-        rw [← hgv, BitVec.setWidth_eq, BitVec.setWidth_eq]
+      rcases hn' with rfl | rfl | rfl | rfl <;>
+        first
+        | exact mockFallsTo_one rfl ⟨⟨by decide, by simp [MockState.setGpr, hgv]⟩, rfl⟩
+            (mockFrame_setGpr _ _ _ _ (by simp) _)
+        | refine Machine.FallsTo.nil ⟨⟨by decide, ?_⟩, rfl⟩
+      show s.gpr r = v.setWidth 64
+      rw [← hgv, BitVec.setWidth_eq, BitVec.setWidth_eq]
   call_spec {h k sym s G post} hc hm hk := by
     have hi := List.isInfixAt_singleton.mp hc
     have hk' : k < h.prog.length := by
@@ -595,28 +620,41 @@ private theorem noLab_mockOp {sig rs : List Ty} {code : OpCode sig rs}
     {pas : Tup (PArg Nat Empty Bool) sig} {dsts : Tup (PDst Nat Empty Bool) rs}
     {vh : VariantHint} {c : List MockDir} {cl : FlagMask}
     (hop : mockOp code pas dsts vh = some (c, cl)) : Rega.NoLab mockIsa c := by
-  rcases code with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-    _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _
-  all_goals try (simp [mockOp] at hop; done)
-  · rename_i t; cases t <;> try (simp [mockOp] at hop; done)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with | vec v => exact v.elim | gpr _ =>
-    obtain ⟨_, _, _, _, _, rfl, _⟩ := mockAluIns_unpack hop
-    exact noLab_single fun _ h => by cases h
-  · rename_i t; cases t <;> try (simp [mockOp] at hop; done)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with | vec v => exact v.elim | gpr _ =>
-    obtain ⟨_, _, _, _, _, rfl, _⟩ := mockAluIns_unpack hop
-    exact noLab_single fun _ h => by cases h
-  · rename_i co t u _; cases co <;> cases t <;> cases u <;> try (simp [mockOp] at hop; done)
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pd with
-    | vec v => exact v.elim
-    | flag _ => simp [mockOp] at hop
-    | gpr _ =>
+  cases code with
+  | add t =>
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with | vec v => exact v.elim | gpr _ =>
       obtain ⟨_, _, _, _, _, rfl, _⟩ := mockAluIns_unpack hop
       exact noLab_single fun _ h => by cases h
+    | _ => cases hop
+  | sub t =>
+    cases t with
+    | bits _ =>
+      rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+      cases pd with | vec v => exact v.elim | gpr _ =>
+      obtain ⟨_, _, _, _, _, rfl, _⟩ := mockAluIns_unpack hop
+      exact noLab_single fun _ h => by cases h
+    | _ => cases hop
+  | cmp co t u _ =>
+    cases co with
+    | eq =>
+      cases t with
+      | bits _ =>
+        cases u with
+        | bool =>
+          rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+          cases pd with
+          | vec v => exact v.elim
+          | flag _ => dsimp only [mockOp] at hop; cases hop
+          | gpr _ =>
+            obtain ⟨_, _, _, _, _, rfl, _⟩ := mockAluIns_unpack hop
+            exact noLab_single fun _ h => by cases h
+        | _ => cases hop
+      | _ => cases hop
+    | _ => cases hop
+  | _ => cases hop
 
 theorem mockLabelClean : Rega.LabelClean mockTarget.toIsa where
   label_inj _ _ h := by cases h; rfl
@@ -871,14 +909,23 @@ theorem mockTablesOk_of_infix {h : MockHost} {tables : List CallTable} {k_t : Na
     refine step_cps _ _ _ ⟨(s, mockLabelAddr h f), by simp [mockExec, hstep2, mockExecI], ?_⟩
     exact .done _ ⟨rfl, Machine.Frame.refl _ _ _ _ _, rfl⟩
 
-/-! ### `mockInit : TargetInit mockTarget` (reusing `MainTest.litmusInitMem`) -/
+/-! ### `mockInit : TargetInit mockTarget` -/
 
-def mockSetAbiRegs (sp0 : BitVec 64) :
+private def mockValToGpr : (t : Ty) → Val t → BitVec 64
+  | .bool, b => BitVec.ofNat 64 b.toNat
+  | .bits _, v => v.setWidth 64
+  | _, _ => 0
+
+private def mockInitMem (n : Nat) (bs : List UInt8) : Mem 64 :=
+  ((stackZeros n ++ Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt) ++ bs).At
+    (0x0ff8#64 - BitVec.ofNat 64 n)
+
+private def mockSetAbiRegs (sp0 : BitVec 64) :
     {ts : List Ty} → Tup (AbiReg Nat Empty) ts → Tup Val ts → (Nat → BitVec 64)
   | [], (), () => fun r => if r = 4 then sp0 else 0
   | t :: _, (.gpr rd, locs), (v, vs) =>
       let g := mockSetAbiRegs sp0 locs vs
-      fun r => if r = rd then RegaLitmus.valToGpr t v else g r
+      fun r => if r = rd then mockValToGpr t v else g r
   | _ :: _, (.vec v, _), _ => v.elim
 
 private theorem mockAssignSig_cons :
@@ -891,14 +938,15 @@ private theorem mockAssignSig_cons :
   cases t with
   | bool =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r gs' =>
-      simp only [Isa.assignSig, Option.map_eq_some_iff] at h
+      dsimp only [Isa.assignSig] at h
+      simp only [Option.map_eq_some_iff] at h
       obtain ⟨locs', h', rfl⟩ := h
       exact ⟨r, gs', locs', rfl, rfl, h', Or.inl rfl⟩
   | bits n =>
     cases gs with
-    | nil => simp [Isa.assignSig] at h
+    | nil => dsimp only [Isa.assignSig] at h; cases h
     | cons r gs' =>
       dsimp only [Isa.assignSig] at h
       split at h <;> try cases h
@@ -910,8 +958,8 @@ private theorem mockAssignSig_cons :
           List.not_mem_nil, or_false, decide_eq_true_eq] at hbw
         rcases hbw with rfl | rfl | rfl | rfl <;> decide
       exact ⟨r, gs', locs', rfl, rfl, h', Or.inr ⟨n, hle, rfl⟩⟩
-  | float _ => simp [Isa.assignSig] at h
-  | pair _ _ => simp [Isa.assignSig] at h
+  | float _ => dsimp only [Isa.assignSig] at h; cases h
+  | pair _ _ => dsimp only [Isa.assignSig] at h; cases h
 
 private theorem mockSetAbiRegs_sp {sp0 : BitVec 64} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg Nat Empty) ts} {args : Tup Val ts} {gs : List Nat},
@@ -950,8 +998,8 @@ private theorem mockSetAbiRegs_holds (sp0 : BitVec 64) :
     have hhead :
         AbiGprHolds (mockSetAbiRegs (ts := t :: ts) sp0 (AbiReg.gpr r, locs') (v, vs) r) t v := by
       rcases hty with rfl | ⟨n, hn, rfl⟩
-      · simp [mockSetAbiRegs, RegaLitmus.valToGpr, AbiGprHolds]
-      · simp [mockSetAbiRegs, RegaLitmus.valToGpr, AbiGprHolds, hn]
+      · simp [mockSetAbiRegs, mockValToGpr, AbiGprHolds]
+      · simp [mockSetAbiRegs, mockValToGpr, AbiGprHolds, hn]
     exact .cons hhead (mockAbi_frame
       (fun x hx => by simp [mockSetAbiRegs, show x ≠ r from fun e => hnmem (e ▸ hx)])
       h' (mockSetAbiRegs_holds sp0 hgs' h'))
@@ -963,14 +1011,52 @@ private theorem mockTrel_imp {P Q : ∀ t, AbiReg Nat Empty t → Val t → Prop
   | [], _, _, .nil => .nil
   | _ :: _, _, _, .cons hx hxs => .cons (h _ _ _ hx) (mockTrel_imp h hxs)
 
-def mockInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
+private def mockInitState (n : Nat) (bs : List UInt8) {as : List Ty} (args : Tup Val as) :
     MockState :=
   let g := match mockIsa.assignArgs as with
     | some locs => mockSetAbiRegs 0x0ff8#64 locs args
     | none => fun r => if r = 4 then 0x0ff8#64 else 0
-  ⟨g, false, MainTest.litmusInitMem n bs⟩
+  ⟨g, false, mockInitMem n bs⟩
 
-def mockInit : TargetInit mockTarget where
+private theorem mockInitMem_entry (n : Nat) (bs : List UInt8)
+    (hn : n ≤ 2048) (hbs : bs.length ≤ 8192) :
+    (Eq (bs.At 0x1000#64) ⋆ mockTarget.Entry 0x0ff8#64 (0x1234 : Nat) n ⋆ emp)
+      (mockInitMem n bs) := by
+  let ra : List UInt8 := Int.toBytes 8 (BitVec.ofNat 64 0x1234).toInt
+  have hra : ra.length = 8 := Int.toBytes_length 8 _
+  have hzs : (stackZeros n).length = n := stackZeros_length n
+  have hsp : (0x0ff8#64 - BitVec.ofNat 64 n) + BitVec.ofNat 64 n = 0x0ff8#64 :=
+    BitVec.sub_add_cancel _ _
+  have h1000 : (0x0ff8#64 : BitVec 64) + BitVec.ofNat 64 8 = 0x1000#64 := by decide
+  have hlen1 : (stackZeros n).length + (ra ++ bs).length ≤ 2 ^ 64 := by
+    rw [hzs, List.length_append, hra]
+    exact Nat.le_trans (Nat.add_le_add hn (Nat.add_le_add_left hbs 8)) (by decide)
+  have hlen2 : ra.length + bs.length ≤ 2 ^ 64 := by
+    rw [hra]
+    exact Nat.le_trans (Nat.add_le_add_left hbs 8) (by decide)
+  have h1 : Eq ((stackZeros n ++ (ra ++ bs)).At (0x0ff8#64 - BitVec.ofNat 64 n)) =
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆
+        Eq ((ra ++ bs).At 0x0ff8#64)) := by
+    have e := eq_append_At (0x0ff8#64 - BitVec.ofNat 64 n) (stackZeros n) (ra ++ bs) hlen1
+    rwa [hzs, hsp] at e
+  have h2 : Eq ((ra ++ bs).At 0x0ff8#64) =
+      (Eq (ra.At 0x0ff8#64) ⋆ Eq (bs.At 0x1000#64)) := by
+    have e := eq_append_At 0x0ff8#64 ra bs hlen2
+    rwa [hra, h1000] at e
+  have hmem : (Eq (bs.At 0x1000#64) ⋆
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) ⋆
+      emp) (mockInitMem n bs) := by
+    refine sep_cast (show Eq (mockInitMem n bs) (mockInitMem n bs) from rfl) ?_
+    change Eq ((stackZeros n ++ ra ++ bs).At (0x0ff8#64 - BitVec.ofNat 64 n)) = _
+    rw [List.append_assoc, h1, h2]
+    ac_rfl
+  have hsub : ∀ m,
+      (Eq ((stackZeros n).At (0x0ff8#64 - BitVec.ofNat 64 n)) ⋆ Eq (ra.At 0x0ff8#64)) m →
+      mockTarget.Entry 0x0ff8#64 (0x1234 : Nat) n m :=
+    sep_mono2 (fun _ hf1 => ⟨stackZeros n, hzs, hf1.symm⟩) (fun _ hf2 => ⟨by decide, hf2⟩)
+  exact sep_mono_mid hsub hmem
+
+private def mockInit : TargetInit mockTarget where
   sp0 := 0x0ff8#64
   ra0 := (0x1234 : Nat)
   ret0 := 0
@@ -990,16 +1076,16 @@ def mockInit : TargetInit mockTarget where
       (mockSetAbiRegs_holds 0x0ff8#64 (args := args) (by decide) hlocs)
   raReg _ _ {_} _ := trivial
   spEntry := trivial
-  mem_entry n bs {_} _ hn hbs := MainTest.litmusInit.mem_entry n bs (as := []) () hn hbs
+  mem_entry n bs {_} _ hn hbs := mockInitMem_entry n bs hn hbs
   retsIn_singleton v s hr := by
     rcases hr with ⟨locs, hlocs, hrel⟩
-    simp only [Isa.assignRets, Isa.assignSig] at hlocs
+    dsimp only [Isa.assignRets, Isa.assignSig] at hlocs
     cases hlocs
     cases hrel with | cons h1 _ =>
     exact h1.2.trans (BitVec.setWidth_eq v)
   argsIn_singleton v s ha := by
     rcases ha with ⟨locs, hlocs, hrel⟩
-    simp only [Isa.assignArgs, Isa.assignSig] at hlocs
+    dsimp only [Isa.assignArgs, Isa.assignSig] at hlocs
     cases hlocs
     cases hrel with | cons h1 _ =>
     exact h1.2.trans (BitVec.setWidth_eq v)
@@ -1098,27 +1184,35 @@ theorem pitfall5_bounds_check :
       [("fn_inc", 0), ("empty_tbl_caller", 16)]) = true :=
   by t_kernel_rfl
 
-def arithEnv : Env := fun nm as bs xs m Q _ =>
-  match nm, as, bs with
-  | "fn_inc", [.bits 64], [.bits 64] =>
-      let (x, ()) := xs; Q (x + 1#64, ()) m
-  | "fn_dec", [.bits 64], [.bits 64] =>
-      let (x, ()) := xs; Q (x - 1#64, ()) m
-  | "dispatch_arith", [.bits 32, .bits 64], [.bits 64] =>
-      let (tag, x, ()) := xs
-      (tag = 0#32 ∧ Q (x + 11#64, ()) m) ∨ (tag = 1#32 ∧ Q (x + 9#64, ()) m)
-  | _, _, _ => False
+private def arithEnv : Env := fun nm as bs xs m Q _ =>
+  match as, bs with
+  | [.bits 64], [.bits 64] =>
+      let (x, ()) := xs
+      if nm = "fn_inc" then Q (x + 1#64, ()) m
+      else if nm = "fn_dec" then Q (x - 1#64, ()) m
+      else False
+  | [.bits 32, .bits 64], [.bits 64] =>
+      if nm = "dispatch_arith" then
+        let (tag, x, ()) := xs
+        (tag = 0#32 ∧ Q (x + 11#64, ()) m) ∨ (tag = 1#32 ∧ Q (x + 9#64, ()) m)
+      else False
+  | _, _ => False
 
-theorem arithCompiled_tablesOk : mockTarget.TablesOk arithCompiled.host [arithTbl] := by
+private theorem mockTablesOk_of_split {h : MockHost} {code fnCode : List MockDir}
+    {tables : List CallTable} (hinf : code.IsInfixAt h.prog 0)
+    (hsplit : code = fnCode ++ emitTables mockTarget.toIsa tables)
+    (hu : mockTarget.LabelsUnique h) : mockTarget.TablesOk h tables := by
+  rw [hsplit] at hinf
+  exact mockTablesOk_of_infix (List.IsInfixAt.append hinf).2 hu
+
+private theorem arithCompiled_tablesOk :
+    mockTarget.TablesOk arithCompiled.host [arithTbl] := by
   have hcm := arithCompiled.compileModuleTables_eq
   dsimp only [compileModuleTables] at hcm
   split at hcm <;> try cases hcm
-  rename_i fnCode bs _
   simp only [Except.ok.injEq, Prod.mk.injEq] at hcm
-  have hcode : arithCompiled.code = fnCode ++ emitTables mockTarget.toIsa [arithTbl] := hcm.1.symm
-  have hinf0 := arithCompiled.code_infix_host
-  rw [hcode] at hinf0
-  exact mockTablesOk_of_infix (List.IsInfixAt.append hinf0).2 arithCompiled.labelsUnique
+  exact mockTablesOk_of_split arithCompiled.code_infix_host hcm.1.symm
+    arithCompiled.labelsUnique
 
 /-! ## 4. First-Order `MainFlat` Parity (`compileFlatFnTables` & `compileModuleFlatTables_eq`) -/
 
@@ -1299,28 +1393,28 @@ def parityRecCompiled :
   compileRecCheckedTables mockTarget mockCleanLayout ltScalar mockLabelClean mockEmitTableClean
     [] [] 0 8 [parityTbl] parityRecMod.fns parityRecHints 256 parityRec_check
 
-theorem parityRecCompiled_tablesOk :
+private theorem parityRecCompiled_tablesOk :
     mockTarget.TablesOk parityRecCompiled.host [parityTbl] := by
   have hcm := parityRecCompiled.compileModuleRecTables_eq
   dsimp only [LinkRec.compileModuleRecTables] at hcm
   split at hcm <;> try simp at hcm
   split at hcm <;> try simp at hcm
   split at hcm <;> try cases hcm
-  rename_i fnCode _
   simp only [Except.ok.injEq, Prod.mk.injEq] at hcm
-  have hinf0 := parityRecCompiled.code_infix_host
-  rw [← hcm.1] at hinf0
-  exact mockTablesOk_of_infix (List.IsInfixAt.append hinf0).2 parityRecCompiled.labelsUnique
+  exact mockTablesOk_of_split parityRecCompiled.code_infix_host hcm.1.symm
+    parityRecCompiled.labelsUnique
 
-def paritySpec (isEven : Bool) (fuel : Nat) : Spec [i64] [i64] :=
+private def paritySpec (isEven : Bool) (fuel : Nat) : Spec [i64] [i64] :=
   fun (n, ()) m Q _ =>
     n.toNat ≤ fuel ∧ Q ((if n.toNat % 2 == (if isEven then 0 else 1) then 1#64 else 0#64), ()) m
 
-def parityEnv (fuel : Nat) : Env := fun nm as bs xs m Q X =>
-  match nm, as, bs with
-  | "even_tbl", [.bits 64], [.bits 64] => paritySpec true fuel xs m Q X
-  | "odd_tbl", [.bits 64], [.bits 64] => paritySpec false fuel xs m Q X
-  | _, _, _ => False
+private def parityEnv (fuel : Nat) : Env := fun nm as bs xs m Q X =>
+  match as, bs with
+  | [.bits 64], [.bits 64] =>
+      if nm = "even_tbl" then paritySpec true fuel xs m Q X
+      else if nm = "odd_tbl" then paritySpec false fuel xs m Q X
+      else False
+  | _, _ => False
 
 theorem parityRec_step_sound :
     ∀ k ≤ 8, ∀ f ∈ parityRecMod.fns, ∀ xs m Q X,
@@ -1413,12 +1507,9 @@ theorem arithSegCert_single_trampoline_emission :
     (arithSegCert.code.filter (· == MockDir.label "arith_tbl")).length = 1 :=
   ⟨rfl, rfl⟩
 
-theorem arithSegCert_tablesOk : mockTarget.TablesOk arithSegCert.host arithSegCert.tables := by
-  have hinf0 := arithSegCert.code_infix_host
-  have hsplit : arithSegCert.code =
-      arithSegCert.fnCode ++ emitTables mockTarget.toIsa arithSegCert.tables := rfl
-  rw [hsplit] at hinf0
-  exact mockTablesOk_of_infix (List.IsInfixAt.append hinf0).2 arithSegCert.labelsUnique
+private theorem arithSegCert_tablesOk :
+    mockTarget.TablesOk arithSegCert.host arithSegCert.tables :=
+  mockTablesOk_of_split arithSegCert.code_infix_host rfl arithSegCert.labelsUnique
 
 theorem arithMod_wp_clean :
     ∀ f ∈ arithMod.fns, ∀ xs m Q X,
@@ -1603,12 +1694,9 @@ noncomputable def legacyPlusTablesLinked :
     (fun _ h => nomatch h) (by t_kernel_rfl) (by t_kernel_rfl)
   wk.appendOfNodup tailSccCert rfl (by t_kernel_rfl) (by t_kernel_rfl) (by t_kernel_rfl)
 
-theorem mixedSccCert_tablesOk : mockTarget.TablesOk mixedSccCert.host mixedSccCert.tables := by
-  have hinf0 := mixedSccCert.code_infix_host
-  have hsplit : mixedSccCert.code =
-      mixedSccCert.fnCode ++ emitTables mockTarget.toIsa mixedSccCert.tables := rfl
-  rw [hsplit] at hinf0
-  exact mockTablesOk_of_infix (List.IsInfixAt.append hinf0).2 mixedSccCert.labelsUnique
+private theorem mixedSccCert_tablesOk :
+    mockTarget.TablesOk mixedSccCert.host mixedSccCert.tables :=
+  mockTablesOk_of_split mixedSccCert.code_infix_host rfl mixedSccCert.labelsUnique
 
 theorem mixedSccCert_binaryHost_check :
     mockTarget.LabelsUnique ⟨mixedSccCert.code,

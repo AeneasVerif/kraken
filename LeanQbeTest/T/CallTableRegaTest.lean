@@ -146,7 +146,7 @@ theorem dispatchScalarFlat_legalTables_eq :
 
 private inductive ToyReg
   | sp | ra | scr | arg0 | arg1 | ret0 | rIdx | cs0
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 private inductive ToyDir
   | label (s : Sym)
@@ -165,9 +165,9 @@ private inductive ToyDir
   | jmp (l : Sym)
   | jcc (l : Sym)
   | nop
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
-private def toyGpr : GprIsa ToyReg Empty Unit ToyDir where
+@[reducible] private def toyGpr : GprIsa ToyReg Empty Unit ToyDir where
   condReads _ := FlagMask.none
   negCond _ := ()
   zeroFlags := []
@@ -187,7 +187,7 @@ private def toyGpr : GprIsa ToyReg Empty Unit ToyDir where
   store _ _ _ := none
   supportsScalarOp _ _ := false
 
-private def toyFrame (idxReg? : Option ToyReg) : FrameIsa ToyReg ToyDir where
+@[reducible] private def toyFrame (idxReg? : Option ToyReg) : FrameIsa ToyReg ToyDir where
   label := .label
   sp := .sp
   scratch := [.scr]
@@ -212,7 +212,7 @@ private def toyFrame (idxReg? : Option ToyReg) : FrameIsa ToyReg ToyDir where
   callTable tbl r := [.callTable tbl r]
   emitTable tbl := .label tbl.name :: tbl.targets.map .jmp
 
-private def toyIsa (idxReg? : Option ToyReg := some .rIdx) : Isa where
+@[reducible] private def toyIsa (idxReg? : Option ToyReg := some .rIdx) : Isa where
   Reg := ToyReg
   VReg := Empty
   Cond := Unit
@@ -221,48 +221,55 @@ private def toyIsa (idxReg? : Option ToyReg := some .rIdx) : Isa where
   vec := VecIsa.empty ToyReg Unit ToyDir
   frame := toyFrame idxReg?
 
+private theorem toyNoLab_single (idxReg? : Option ToyReg) {d : ToyDir}
+    (h : ∀ l, d ≠ .label l) : Rega.NoLab (toyIsa idxReg?) [d] := fun l hm => by
+  cases hm with
+  | head => exact h l rfl
+  | tail _ hm => cases hm
+
 private theorem toyLabelClean (idxReg? : Option ToyReg) : Rega.LabelClean (toyIsa idxReg?) where
   label_inj _ _ h := by cases h; rfl
-  mov _ _ _ h := by dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
-  movi _ _ _ h := by dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
-  setcc _ _ _ h := by dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
-  jmp _ _ h := by dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
-  jcc _ _ _ h := by dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
-  jnzGpr _ _ _ h := by
-    dsimp only [toyIsa, toyGpr, toyFrame] at h; cases h with | tail _ h => cases h
+  mov _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  movi _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  setcc _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  jmp _ := toyNoLab_single idxReg? fun _ h => by cases h
+  jcc _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  jnzGpr _ _ := toyNoLab_single idxReg? fun _ h => by cases h
   op code pas dsts _ c cl hop := by
-    cases code <;> simp only [toyIsa, toyGpr] at hop <;> try cases hop
-    rename_i t
-    cases t <;> try cases hop
-    rename_i n
-    rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
-    cases pa <;> try cases hop
-    cases pb <;> try cases hop
-    cases pd <;> try cases hop
-    dsimp only at hop
-    split at hop
-    · cases hop; intro l h; dsimp only [toyIsa, toyFrame] at h
-      cases h with | tail _ h => cases h
-    · cases hop
-  load _ _ _ _ _ h := by simp [toyIsa, toyGpr] at h
-  store _ _ _ _ _ h := by simp [toyIsa, toyGpr] at h
-  clearFlags _ h := by dsimp only [toyIsa, toyGpr] at h; cases h
+    dsimp only [toyIsa, toyGpr] at hop
+    cases code with
+    | add t =>
+      cases t with
+      | bits n =>
+        rcases pas with ⟨pa, pb, ⟨⟩⟩; rcases dsts with ⟨pd, ⟨⟩⟩
+        cases pa <;> try cases hop
+        cases pb <;> try cases hop
+        cases pd <;> try cases hop
+        cases hn : (n == 64 || n == 32)
+        · simp only [hn, Bool.false_eq_true, ↓reduceIte] at hop; cases hop
+        · simp only [hn, ↓reduceIte] at hop; cases hop
+          exact toyNoLab_single idxReg? fun _ h => by cases h
+      | bool | float _ | pair _ _ => cases hop
+    | _ => cases hop
+  load _ _ _ _ _ h := by cases h
+  store _ _ _ _ _ h := by cases h
+  clearFlags _ h := by cases h
   vmov _ d _ := d.elim
   vmovi _ d _ _ _ := d.elim
   vslotSt _ _ s := s.elim
   vslotLd _ d _ := d.elim
-  vop _ _ _ _ _ _ h := by simp [toyIsa, VecIsa.empty] at h
+  vop _ _ _ _ _ _ h := by dsimp only [toyIsa, VecIsa.empty] at h; cases h
   vload _ d _ _ _ _ := d.elim
   vstore _ s _ _ _ _ := s.elim
-  prologue _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  epilogue _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  slotSt _ _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  slotLd _ _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  canonAbi _ _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  call _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  callTable _ _ _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  exitJmp _ _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
-  ret _ h := by dsimp only [toyIsa, toyFrame] at h; cases h with | tail _ h => cases h
+  prologue _ := toyNoLab_single idxReg? fun _ h => by cases h
+  epilogue _ := toyNoLab_single idxReg? fun _ h => by cases h
+  slotSt _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  slotLd _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  canonAbi _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  call _ := toyNoLab_single idxReg? fun _ h => by cases h
+  callTable _ _ _ := toyNoLab_single idxReg? fun _ h => by cases h
+  exitJmp _ := toyNoLab_single idxReg? fun _ h => by cases h
+  ret := toyNoLab_single idxReg? fun _ h => by cases h
 
 /-! ## 3. Pitfall 5 Regression: `Rega.isZeroLeaf` & `effFrame` on Empty-Target Table -/
 
@@ -372,7 +379,7 @@ meta section
 
 private inductive SpillReg
   | sp | ra | scr | arg0 | arg1 | arg2 | ret0 | rIdx | cs0
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 private def spillIsa : Isa where
   Reg := SpillReg

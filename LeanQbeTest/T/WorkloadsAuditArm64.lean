@@ -5,6 +5,7 @@ import LeanQbe.T.Arm64.Bignum
 import LeanQbe.T.Arm64.UnionFind
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.WorkloadsAuditCommon
 meta import Kraken.Mem
 meta import LeanQbe.T.CopyWiden
 
@@ -56,6 +57,11 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Arm64
 open Kraken (Labels)
 open LeanQbe.T.Examples
+open WorkloadsAuditCommon
+
+private abbrev armCalleeSavedOk (st s : MachineData) : Prop :=
+  ∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
+    st.regs.getXReg r = s.regs.getXReg r
 
 /-! ## 1. ChaCha20 Block (Scalarized) on AArch64 -/
 
@@ -66,22 +72,12 @@ theorem audit_chacha [hh : Host] (k₀ : Nat)
     (hout : (s.regs.getXReg .X0).toBitVec = out)
     (hinp : (s.regs.getXReg .X1).toBitVec = inp)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆
-      (array (t := v4i32) out old ⋆ array (t := v4i32) inp init.toRows) ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.ChaCha.compiled.bound "chacha20Block"))
-        (Arm64.ChaCha.compiled.bound "chacha20Block") ⋆ R) :
+    (hmem : s.dmem =⋆ chachaInMem out inp old init ⋆
+      stackRegion s.regs.SP.toBitVec (Arm64.ChaCha.compiled.bound "chacha20Block") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (st.data.dmem =⋆
-          (array (t := v4i32) out (ChaCha.rfcChaCha20Core init).toRows ⋆
-            array (t := v4i32) inp init.toRows) ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.ChaCha.compiled.bound "chacha20Block"))
-            (Arm64.ChaCha.compiled.bound "chacha20Block") ⋆ R))
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
+        (st.data.dmem =⋆ chachaOutMem out inp init ⋆
+          stackRegion s.regs.SP.toBitVec (Arm64.ChaCha.compiled.bound "chacha20Block") 0 ⋆ R))
       ⟨s, Labels.label! "chacha20Block"⟩ :=
   Arm64.ChaCha.chacha20Block_arm64_correct (hh := hh) k₀ hc hu out inp init old hold s ra R
     hout hinp hra hsp hmem
@@ -90,16 +86,8 @@ attribute [local instance] Arm64.ChaCha.chachaHost in
 theorem audit_chacha_rfc :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
-        st.data.dmem.loadBytes 0x1000#64 64 = some ChaCha.rfc8439_expected_bytes ∧
-        ∃ res : ChaCha.State,
-          res.toWords = ChaCha.rfc8439_expected_words ∧
-          res.toBytes = ChaCha.rfc8439_expected_bytes ∧
-          (st.data.dmem =⋆
-            (array (t := v4i32) 0x1000#64 res.toRows ⋆
-              array (t := v4i32) 0x1040#64 ChaCha.rfc8439_test_init.toRows) ⋆
-            region (0x1000#64 -
-                BitVec.ofNat 64 (Arm64.ChaCha.compiled.bound "chacha20Block"))
-              (Arm64.ChaCha.compiled.bound "chacha20Block") ⋆ emp))
+        chachaRfcMemPost st.data.dmem
+          (stackRegion 0x1000#64 (Arm64.ChaCha.compiled.bound "chacha20Block") 0))
       ⟨Arm64.ChaCha.chachaState0, Labels.label! "chacha20Block"⟩ :=
   Arm64.ChaCha.rfc8439_vector_arm64_nonvacuous
 
@@ -114,22 +102,12 @@ theorem audit_mul4x4 [hh : Host] (k₀ : Nat)
     (hpa : (s.regs.getXReg .X1).toBitVec = pa)
     (hpb : (s.regs.getXReg .X2).toBitVec = pb)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ (array64 out out0 ⋆ array64 pa as ⋆ array64 pb bs) ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4"))
-        (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") ⋆ R) :
+    (hmem : s.dmem =⋆ bignumBufs out pa pb out0 as bs ⋆
+      stackRegion s.regs.SP.toBitVec (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 8 ∧
-            limbsVal rs = limbsVal as * limbsVal bs ∧
-            (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4"))
-            (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") ⋆ R))
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
+        (st.data.dmem =⋆ mul4x4OutMem out pa pb as bs ⋆
+          stackRegion s.regs.SP.toBitVec (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") 0 ⋆ R))
       ⟨s, Labels.label! "mul4x4"⟩ :=
   Arm64.Bignum.mul4x4_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     s ra R hout_reg hpa hpb hra hsp hmem
@@ -144,23 +122,14 @@ theorem audit_add25519 [hh : Host] (k₀ : Nat)
     (hpa : (s.regs.getXReg .X1).toBitVec = pa)
     (hpb : (s.regs.getXReg .X2).toBitVec = pb)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ (array64 out out0 ⋆ array64 pa as ⋆ array64 pb bs) ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519"))
-        (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") ⋆ R) :
+    (hmem : s.dmem =⋆ bignumBufs out pa pb out0 as bs ⋆
+      stackRegion s.regs.SP.toBitVec
+        (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧
-            limbsVal rs = (limbsVal as + limbsVal bs) % Bignum.p25519 ∧
-            limbsVal rs < Bignum.p25519 ∧
-            (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519"))
-            (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") ⋆ R))
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
+        (st.data.dmem =⋆ add25519OutMem out pa pb as bs ⋆
+          stackRegion s.regs.SP.toBitVec
+            (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") 0 ⋆ R))
       ⟨s, Labels.label! "addMod25519"⟩ :=
   Arm64.Bignum.addMod25519_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     ha_lt hb_lt s ra R hout_reg hpa hpb hra hsp hmem
@@ -175,24 +144,14 @@ theorem audit_sub25519 [hh : Host] (k₀ : Nat)
     (hpa : (s.regs.getXReg .X1).toBitVec = pa)
     (hpb : (s.regs.getXReg .X2).toBitVec = pb)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
-    (hmem : s.dmem =⋆ (array64 out out0 ⋆ array64 pa as ⋆ array64 pb bs) ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519"))
-        (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") ⋆ R) :
+    (hmem : s.dmem =⋆ bignumBufs out pa pb out0 as bs ⋆
+      stackRegion s.regs.SP.toBitVec
+        (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
-        (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧
-            limbsVal rs = (if limbsVal bs ≤ limbsVal as then limbsVal as - limbsVal bs
-                           else limbsVal as + Bignum.p25519 - limbsVal bs) ∧
-            limbsVal rs < Bignum.p25519 ∧
-            (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m') ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519"))
-            (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") ⋆ R))
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
+        (st.data.dmem =⋆ sub25519OutMem out pa pb as bs ⋆
+          stackRegion s.regs.SP.toBitVec
+            (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") 0 ⋆ R))
       ⟨s, Labels.label! "subMod25519"⟩ :=
   Arm64.Bignum.subMod25519_arm64_correct (hh := hh) k₀ hc hu out pa pb as bs out0 has hbs hout
     ha_lt hb_lt s ra R hout_reg hpa hpb hra hsp hmem
@@ -202,13 +161,8 @@ theorem audit_mul4x4_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
         (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 8 ∧
-            limbsVal rs = limbsVal Arm64.Bignum.nvMulA * limbsVal Arm64.Bignum.nvMulB ∧
-            (array64 0x1000#64 rs ⋆ array64 0x1040#64 Arm64.Bignum.nvMulA ⋆
-              array64 0x1060#64 Arm64.Bignum.nvMulB) m') ⋆
-          region (0x1000#64 -
-              BitVec.ofNat 64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4"))
-            (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") ⋆ emp))
+          mul4x4OutMem 0x1000#64 0x1040#64 0x1060#64 Arm64.Bignum.nvMulA Arm64.Bignum.nvMulB ⋆
+          stackRegion 0x1000#64 (Arm64.Bignum.mul4x4Compiled.bound "mul4x4") 0 ⋆ emp))
       ⟨Arm64.Bignum.mul4x4State0, Labels.label! "mul4x4"⟩ :=
   Arm64.Bignum.mul4x4_arm64_nonvacuous
 
@@ -216,13 +170,8 @@ attribute [local instance] Arm64.Bignum.addMod25519Host in
 theorem audit_add_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
-        (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧ limbsVal rs = 19 ∧
-            (array64 0x1000#64 rs ⋆ array64 0x1020#64 Arm64.Bignum.nvAddA ⋆
-              array64 0x1040#64 Arm64.Bignum.nvAddB) m') ⋆
-          region (0x1000#64 -
-              BitVec.ofNat 64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519"))
-            (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") ⋆ emp))
+        (st.data.dmem =⋆ mod25519NvOutMem 19 Arm64.Bignum.nvAddA Arm64.Bignum.nvAddB ⋆
+          stackRegion 0x1000#64 (Arm64.Bignum.addMod25519Compiled.bound "addMod25519") 0 ⋆ emp))
       ⟨Arm64.Bignum.addMod25519State0, Labels.label! "addMod25519"⟩ :=
   Arm64.Bignum.addMod25519_arm64_nonvacuous
 
@@ -231,13 +180,8 @@ theorem audit_sub_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
         (st.data.dmem =⋆
-          (fun m' => ∃ rs : List (BitVec 64), rs.length = 4 ∧
-            limbsVal rs = Bignum.p25519 - 20 ∧
-            (array64 0x1000#64 rs ⋆ array64 0x1020#64 Arm64.Bignum.nvSubA ⋆
-              array64 0x1040#64 Arm64.Bignum.nvSubB) m') ⋆
-          region (0x1000#64 -
-              BitVec.ofNat 64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519"))
-            (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") ⋆ emp))
+          mod25519NvOutMem (Bignum.p25519 - 20) Arm64.Bignum.nvSubA Arm64.Bignum.nvSubB ⋆
+          stackRegion 0x1000#64 (Arm64.Bignum.subMod25519Compiled.bound "subMod25519") 0 ⋆ emp))
       ⟨Arm64.Bignum.subMod25519State0, Labels.label! "subMod25519"⟩ :=
   Arm64.Bignum.subMod25519_arm64_nonvacuous
 
@@ -250,18 +194,12 @@ theorem audit_uf_find [hh : Host] (k₀ : Nat)
     (hp : (s.regs.getXReg .X0).toBitVec = p) (hxx : (s.regs.getXReg .X1).toBitVec = x)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
     (hmem : s.dmem =⋆ UnionFind.uf p n rep ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "find"))
-        (Arm64.UnionFind.compiled.bound "find") ⋆ R) :
+      stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "find") 0 ⋆ R) :
     Eventually (step1 Host.exe)
       (fun st => st.pc = ra ∧ (st.data.regs.getXReg .X0).toBitVec = rep x ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
+        armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
         (st.data.dmem =⋆ UnionFind.uf p n rep ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "find"))
-            (Arm64.UnionFind.compiled.bound "find") ⋆ R))
+          stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "find") 0 ⋆ R))
       ⟨s, Labels.label! "find"⟩ :=
   Arm64.UnionFind.find_arm64_correct (hh := hh) k₀ hc hu p x n rep hx s ra R hp hxx hra hsp hmem
 
@@ -273,18 +211,11 @@ theorem audit_uf_union [hh : Host] (k₀ : Nat)
     (hyy : (s.regs.getXReg .X2).toBitVec = y)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
     (hmem : s.dmem =⋆ UnionFind.uf p n rep ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "union"))
-        (Arm64.UnionFind.compiled.bound "union") ⋆ R) :
+      stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "union") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
         (st.data.dmem =⋆ UnionFind.uf p n (UnionFind.merge rep x y) ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "union"))
-            (Arm64.UnionFind.compiled.bound "union") ⋆ R))
+          stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "union") 0 ⋆ R))
       ⟨s, Labels.label! "union"⟩ :=
   Arm64.UnionFind.union_arm64_correct (hh := hh) k₀ hc hu p x y n rep hx hy s ra R
     hp hxx hyy hra hsp hmem
@@ -297,18 +228,11 @@ theorem audit_union_in [hh : Host] (k₀ : Nat)
     (hyy : (s.regs.getXReg .X2).toBitVec = y)
     (hra : s.regs.X30 = ra.toUInt64) (hsp : s.regs.SP.toNat % 16 = 0)
     (hmem : s.dmem =⋆ UnionFind.uf p n rep ⋆
-      region (s.regs.SP.toBitVec -
-          BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "unionInline"))
-        (Arm64.UnionFind.compiled.bound "unionInline") ⋆ R) :
+      stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "unionInline") 0 ⋆ R) :
     Eventually (step1 Host.exe)
-      (fun st => st.pc = ra ∧
-        (∀ r ∈ [XReg.X19, .X20, .X21, .X22, .X23, .X24, .X25, .X26, .X27, .X28, .X29],
-          st.data.regs.getXReg r = s.regs.getXReg r) ∧
-        st.data.regs.SP = s.regs.SP ∧
+      (fun st => st.pc = ra ∧ armCalleeSavedOk st.data s ∧ st.data.regs.SP = s.regs.SP ∧
         (st.data.dmem =⋆ UnionFind.uf p n (UnionFind.merge rep x y) ⋆
-          region (s.regs.SP.toBitVec -
-              BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "unionInline"))
-            (Arm64.UnionFind.compiled.bound "unionInline") ⋆ R))
+          stackRegion s.regs.SP.toBitVec (Arm64.UnionFind.compiled.bound "unionInline") 0 ⋆ R))
       ⟨s, Labels.label! "unionInline"⟩ :=
   Arm64.UnionFind.unionInline_arm64_correct (hh := hh) k₀ hc hu p x y n rep hx hy s ra R
     hp hxx hyy hra hsp hmem
@@ -318,24 +242,17 @@ theorem audit_uf_nv :
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧ (st.data.regs.getXReg .X0).toBitVec = 3#64 ∧
         (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 id ⋆
-          region (0x1000#64 - BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "find"))
-            (Arm64.UnionFind.compiled.bound "find") ⋆ emp))
+          stackRegion 0x1000#64 (Arm64.UnionFind.compiled.bound "find") 0 ⋆ emp))
       ⟨Arm64.UnionFind.findState0, Labels.label! "find"⟩ ∧
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
-        (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 (UnionFind.merge id 1 2) ⋆
-          region (0x1000#64 - BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "union"))
-            (Arm64.UnionFind.compiled.bound "union") ⋆ emp) ∧
-        UnionFind.merge id 1 2 1 = UnionFind.merge id 1 2 2 ∧
-        UnionFind.merge id 1 2 0 ≠ UnionFind.merge id 1 2 1)
+        ufUnionNvPost st.data.dmem
+          (stackRegion 0x1000#64 (Arm64.UnionFind.compiled.bound "union") 0))
       ⟨Arm64.UnionFind.unionState0, Labels.label! "union"⟩ ∧
     Eventually (step1 Host.exe)
       (fun st => st.pc = 0x1234 ∧
-        (st.data.dmem =⋆ UnionFind.uf 0x1000#64 4 (UnionFind.merge id 1 2) ⋆
-          region (0x1000#64 - BitVec.ofNat 64 (Arm64.UnionFind.compiled.bound "unionInline"))
-            (Arm64.UnionFind.compiled.bound "unionInline") ⋆ emp) ∧
-        UnionFind.merge id 1 2 1 = UnionFind.merge id 1 2 2 ∧
-        UnionFind.merge id 1 2 0 ≠ UnionFind.merge id 1 2 1)
+        ufUnionNvPost st.data.dmem
+          (stackRegion 0x1000#64 (Arm64.UnionFind.compiled.bound "unionInline") 0))
       ⟨Arm64.UnionFind.unionInlineState0, Labels.label! "unionInline"⟩ :=
   ⟨Arm64.UnionFind.find_arm64_nonvacuous,
    Arm64.UnionFind.union_arm64_nonvacuous,

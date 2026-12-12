@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0ProofKit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1MemProof
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519UnalignedMemcpyBase
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519DecompressHelpers
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyRawPrepMath
 
 /-!
@@ -64,6 +64,54 @@ theorem isAligned_w32_of_mod4 {a : BitVec 32} (h : a.toNat % 4 = 0) :
 theorem isAligned_w16_of_mod2 {a : BitVec 32} (h : a.toNat % 2 = 0) :
     isAligned .W16 a = true := by
   unfold isAligned; dsimp only; rw [BitVec.getLsbD, Nat.testBit_zero]; simp [h]
+
+theorem aligned4_neg_and3 {b : BitVec 32} (h4 : b.toNat % 4 = 0) :
+    (0#32 - b) &&& 3#32 = 0#32 := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_and, BitVec.toNat_sub,
+      show (0#32 : BitVec 32).toNat = 0 from rfl, show (3#32 : BitVec 32).toNat = 3 from rfl,
+      show (3 : Nat) = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+  have hb := b.isLt; omega
+
+theorem aligned4_or_lt4 {b c : BitVec 32}
+    (h4 : b.toNat % 4 = 0) (hc : c.toNat < 4) : (b ||| c) = b + c := by
+  have hAnd : b &&& c = 0#32 := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_and, BitVec.getLsbD_zero]
+    by_cases h2 : i < 2
+    · have hB : b.getLsbD i = false := by
+        rw [BitVec.getLsbD]
+        have : i = 0 ∨ i = 1 := by omega
+        rcases this with rfl | rfl
+        · rw [Nat.testBit_zero]; simp [show b.toNat % 2 = 0 by omega]
+        · rw [Nat.testBit, Nat.shiftRight_eq_div_pow]; simp [show b.toNat / 2 % 2 = 0 by omega]
+      simp [hB]
+    · have hC : c.getLsbD i = false := by
+        rw [BitVec.getLsbD]
+        have hPow : 2 ^ 2 ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) (by omega)
+        exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hc hPow)
+      simp [hC]
+  exact (BitVec.add_eq_or_of_and_eq_zero b c hAnd).symm
+
+theorem toBytes2_signExt_ofBytes (b0 b1 : UInt8) :
+    Int.toBytes 2 ((((BitVec.ofInt 16 (Int.ofBytes [b0, b1])).signExtend 32).setWidth 16).toInt) =
+      [b0, b1] := by
+  have hW : ((BitVec.ofInt 16 (Int.ofBytes [b0, b1])).signExtend 32).setWidth 16 =
+      BitVec.ofInt 16 (Int.ofBytes [b0, b1]) := by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_signExtend]
+    simp [hi, show i < 32 by omega]
+  rw [hW, BitVec.toInt_ofInt]
+  exact Int.toBytes_bmod_ofBytes 2 [b0, b1] rfl
+
+theorem byte4_split_2_2 (base : BitVec 32) (bs : Nat → UInt8) :
+    (CryptoRegionV2.byte base 4 bs).asSep =
+      (Eq ([bs 0, bs 1].At base)) ⋆ (Eq ([bs 2, bs 3].At (base + 2#32))) := by
+  unfold CryptoRegionV2.asSep CryptoRegionV2.toBytes CryptoRegionV2.base; dsimp only
+  rw [show List.range 4 = [0, 1, 2, 3] from rfl]
+  simp only [List.map_cons, List.map_nil]
+  have hLen : [bs 0, bs 1].length + [bs 2, bs 3].length ≤ 2 ^ 32 := by simp
+  exact Mem.At_append_sep [bs 0, bs 1] [bs 2, bs 3] base hLen
 
 /-- `rfl`-identical to `Boot0ValidateSound.bytesU32LEAt` / `CombohashDriver.bytesU32LEAt`. -/
 @[expose] def vrBytesU32LEAt (bs : List UInt8) (off : Nat) : BitVec 32 :=
@@ -758,8 +806,64 @@ theorem boot0Step_m0_sw {env : MmioEnv 32} {st : MmioState 32} {pc : BitVec 32} 
   have hZ : val.zeroExtend 32 = val := BitVec.setWidth_eq _
   rw [pc64_add_nat, BitVec.setWidth_eq, hZ]
 
+private theorem dec_mc_lh_3f6c_vr :
+    boot0FetchDecode 0x60013f6c#32 = some (4, ⟨.LH .a5 ⟨.a5, .int64 0⟩⟩) := by decide
+
 private theorem dec_mc_sh_3f72_vr :
     boot0FetchDecode 0x60013f72#32 = some (4, ⟨.SH .a5 ⟨.a6, .int64 0⟩⟩) := by decide
+
+/-- Pure-M2 single-step `.LH a5, 0(a5)` at `0x6001_3f6c`. -/
+theorem boot0Step_lh_3f6c (env : MmioEnv 32) {st : MmioState 32}
+    {addr : BitVec 32} {b0 b1 : UInt8} {rest : Mem 32 → Prop}
+    (hPc : st.mach.pc = pc64 0x60013f6c#32)
+    (hA5 : st.mach.data.regs.get .a5 = addr) (hAl : addr.toNat % 2 = 0)
+    (hMem : st.mach.data.dmem =⋆ (Eq ([b0, b1].At addr)) ⋆ rest) :
+    ∃ st', Boot0Step env st st' ∧ st'.mmioLog = st.mmioLog ∧
+      st'.mach.pc = pc64 0x60013f70#32 ∧ st'.mach.data.dmem = st.mach.data.dmem ∧
+      st'.mach.data.regs = st.mach.data.regs.set .a5
+        ((BitVec.ofInt 16 (Int.ofBytes [b0, b1])).signExtend 32) := by
+  let v32 : BitVec 32 := (BitVec.ofInt 16 (Int.ofBytes [b0, b1])).signExtend 32
+  have hLoad := Mem.loadInt_sep [b0, b1] addr 2 rest st.mach.data.dmem hMem rfl (by decide)
+  have hStep : Boot0Step env st (mkNextState env st (st.mach.data.regs.set .a5 v32)
+      st.mach.data.dmem 0x60013f70#32 st.mmioLog) := by
+    apply boot0Step_of_eval hPc dec_mc_lh_3f6c_vr; intro uCause
+    unfold execDecoded Instr.interp Operation.interp MemExpr.eval
+      MachineData.load MachineData.setReg
+    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits,
+      MemWidth.bytes, MemWidth.bits, bao1xCfg]
+    have hAd : st.mach.data.regs.get .a5 + (0 : Int64).toBitVec.setWidth 32 = addr := by
+      rw [hA5]; exact BitVec.add_zero addr
+    simp only [hAd, isAligned_w16_of_mod2 hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [require_access_evalMmio _ _ _ _ _ .require_read_access (fun _ _ => rfl), hLoad]
+    dsimp only [evalEffectsMmio]; rw [pc64_add_nat]; rfl
+  exact ⟨_, hStep, rfl, rfl, rfl, rfl⟩
+
+/-- Pure-M2 single-step `.SH a5, 0(a6)` at `0x6001_3f72`. -/
+theorem boot0Step_sh_3f72 (env : MmioEnv 32) {st : MmioState 32}
+    {addr val : BitVec 32} {o0 o1 : UInt8} {rest : Mem 32 → Prop}
+    (hPc : st.mach.pc = pc64 0x60013f72#32)
+    (hA6 : st.mach.data.regs.get .a6 = addr) (hA5 : st.mach.data.regs.get .a5 = val)
+    (hAl : addr.toNat % 2 = 0)
+    (hMem : st.mach.data.dmem =⋆ (Eq ([o0, o1].At addr)) ⋆ rest) :
+    ∃ st', Boot0Step env st st' ∧ st'.mmioLog = st.mmioLog ∧
+      st'.mach.pc = pc64 0x60013f76#32 ∧ st'.mach.data.regs = st.mach.data.regs ∧
+      (st'.mach.data.dmem =⋆ (Eq ((Int.toBytes 2 (val.setWidth 16).toInt).At addr)) ⋆ rest) := by
+  have hLoad := Mem.loadInt_sep [o0, o1] addr 2 rest st.mach.data.dmem hMem rfl (by decide)
+  have hSt := Mem.storeInt_sep addr 2 [o0, o1] rest st.mach.data.dmem ⟨hMem, rfl⟩
+    (val.setWidth 16).toInt
+  have hStep : Boot0Step env st (mkNextState env st st.mach.data.regs
+      (Mem.storeInt st.mach.data.dmem addr 2 (val.setWidth 16).toInt)
+      0x60013f76#32 st.mmioLog) := by
+    apply boot0Step_of_eval hPc dec_mc_sh_3f72_vr; intro uCause
+    unfold execDecoded Instr.interp Operation.interp MachineData.store MemExpr.eval
+    dsimp only [evalEffectsMmio, ConstExpr.interp!, Config.bits, Xlen.bits,
+      bao1xCfg, MemWidth.bytes]
+    have hAd : st.mach.data.regs.get .a6 + (0 : Int64).toBitVec.setWidth 32 = addr := by
+      rw [hA6]; exact BitVec.add_zero addr
+    simp only [hAd, isAligned_w16_of_mod2 hAl, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [require_access_evalMmio _ _ _ _ _ .require_write_access (fun _ _ => rfl), hLoad, hA5]
+    dsimp only [evalEffectsMmio]; rw [pc64_add_nat]; rfl
+  exact ⟨_, hStep, rfl, rfl, rfl, hSt⟩
 
 /-- Single-step `.SH a5, 0(a6)` at `0x6001_3f72` preserving `Bao1xMmioMemLayout`. -/
 theorem boot0Step_sh_3f72_layout (env : MmioEnv 32) {st : MmioState 32}

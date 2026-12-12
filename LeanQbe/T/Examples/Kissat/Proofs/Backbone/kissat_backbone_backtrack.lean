@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_backtrack
 public import LeanQbe.T.Examples.Kissat.Src.Backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
@@ -121,9 +120,15 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
           fsteps_nogrp
           · ftactic =>
               have hgt : saved.toNat < te_cur.toNat := by assumption
-              have hte1_nat : (te_cur - 1#64).toNat = te_cur.toNat - 1 := by bv_omega
+              have hte1_nat : (te_cur - 1#64).toNat = te_cur.toNat - 1 := by
+                rw [BitVec.toNat_sub_of_le
+                  (BitVec.le_def.mpr (by change 1 ≤ te_cur.toNat; omega))]; rfl
               have hte1_idx : (te_cur - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-                  te_cur.toNat - 1 := by grind
+                  te_cur.toNat - 1 := by
+                rw [hte1_nat]
+                change (te_cur.toNat - 1) * 4 % 2 ^ 64 / 4 = te_cur.toNat - 1
+                rw [Nat.mul_comm, Nat.mod_eq_of_lt (by omega),
+                  Nat.mul_div_right _ (by decide : 0 < 4)]
               have hul_in := hlits_in (te_cur.toNat - 1) (by omega) (by omega)
               have hul_l := hul_in.1
               have hulx_l := hul_in.2
@@ -131,11 +136,14 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hte1_mul : ((te_cur - 1#64) * 4#64).toNat / 4 = te_cur.toNat - 1 := by grind
+                  have hte1_mul : ((te_cur - 1#64) * 4#64).toNat / 4 = te_cur.toNat - 1 := by
+                    rw [BitVec.toNat_mul]; exact hte1_idx
                   let ul := trl[((te_cur - 1#64) * 4#64).toNat / 4]'(by rw [hte1_mul]; omega)
-                  have hul_zext : (BitVec.setWidth 64 ul).toNat / 1 = ul.toNat := by grind
+                  have hul_zext : (BitVec.setWidth 64 ul).toNat / 1 = ul.toNat := by
+                    rw [Nat.div_one, bv32_setWidth64_toNat]
                   have hulx_zext :
-                      (BitVec.setWidth 64 (ul ^^^ 1#32)).toNat / 1 = ul.toNat ^^^ 1 := by grind
+                      (BitVec.setWidth 64 (ul ^^^ 1#32)).toNat / 1 = ul.toNat ^^^ 1 := by
+                    rw [Nat.div_one, bv32_setWidth64_toNat, BitVec.toNat_xor]; rfl
                   have hul_eq : ul.toNat = (trl[te_cur.toNat - 1]?.getD 0#32).toNat := by
                     simp only [ul, hte1_mul]
                     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
@@ -147,8 +155,9 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
                     fsteps_nogrp
                     ftactic =>
                       refine hLoop (te_cur - 1#64,
-                          (vals'.set ul.toNat 0#8).set (ul.toNat ^^^ 1) 0#8) _ (by bv_omega)
-                        ⟨by omega, by omega,
+                          (vals'.set ul.toNat 0#8).set (ul.toNat ^^^ 1) 0#8) _
+                          (by dsimp only; rw [hte1_nat]; omega)
+                        ⟨by rw [hte1_nat]; omega, by rw [hte1_nat]; omega,
                          by
                            rw [hte1_nat]
                            exact bb_unwind_valsEq_step hgt hte_cur_le hveq hul_eq
@@ -160,7 +169,10 @@ public theorem kissat_backbone_backtrack_wp (Γ : Env) :
                            rw [← hste]
                            have hne_pk :
                                (vals'.set ul.toNat 0#8).set (ul.toNat ^^^ 1) 0#8 =
-                                 (vals'.set ul.toNat 0#8).set (ul ^^^ 1#32).toNat 0#8 := by grind
+                                 (vals'.set ul.toNat 0#8).set (ul ^^^ 1#32).toNat 0#8 := by
+                             have hx : (ul ^^^ 1#32).toNat = ul.toNat ^^^ 1 := by
+                               rw [BitVec.toNat_xor]; rfl
+                             rw [hx]
                            rw [hne_pk]
                            framecalc⟩
           · ftactic =>

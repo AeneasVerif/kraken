@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
@@ -131,6 +132,10 @@ private theorem restore_bump_clear_wp {Γ : Env} {F : BitVec 64 → FullHdr → 
       probing_zero := fun _ => rfl
       probing_nz := fun hne => absurd hprob0 hne } hm3)
 
+private def RbTail (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
+    (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h restoreRestTags vs ⋆ F hp h ⋆ R
+
 public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop)
     {ExtRel : List (BitVec 64) → List (BitVec 64) → Prop}
@@ -152,10 +157,9 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
     ∃ (mrk1 : List (BitVec 8)) (ws1_1 : List (BitVec 32)),
       mrk1.length = h.max_vars.toNat ∧ ws1_1.length = 2 * h.max_vars.toNat ∧
       AnaMarksCov (h.set_min_clr_len w) mrk1 ws1_1 ∧
-      (Eq (h.At hp) ⋆ (array64 (hp - 2304#64) ext ⋆
-        (array (t := i8) h.mark mrk1 ⋆ (array (t := i32) h.level vs.level ⋆
-          (array (t := i32) h.tmp_lits vs.tmp_lits ⋆ (array (t := i32) h.work_stk1 ws1_1 ⋆
-            (ArrSet h restoreRestTags vs ⋆ (F hp h ⋆ R)))))))) ml
+      (array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.level vs.level ⋆
+        array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.work_stk1 ws1_1 ⋆
+        RbTail hp h ext vs F R) ml
   unfold Func.wp kissat_restore_bump_analyzed_mode_body
   rw [restoreBumpMem_carve_focus] at hm
   sym =>
@@ -186,8 +190,10 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
                   fsteps_nogrp
                   ftactic =>
                     exact ⟨Nat.zero_le _, vs.mark, vs.work_stk1, hmrk_len0, hws1_len0,
-                      anaMarksCov_empty hpre.mrk_zero rfl, by framecalc⟩
+                      anaMarksCov_empty hpre.mrk_zero rfl,
+                      by unfold RbTail; framecalc⟩
               · rintro _ ⟨w, k, ⟨⟩⟩ ml ⟨hk_le, mrk1, ws1_1, hml1, hwl1, hcov1, hm1⟩ hL1
+                clear hm
                 rw [Blocks.get_here]; dsimp only
                 sym =>
                   fsteps_nogrp
@@ -270,9 +276,16 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
                           · ftactic =>
                               exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, by framecalc⟩
                   · ftactic =>
+                      have hm1_u := hm1; unfold RbTail at hm1_u
+                      sym =>
+                        fsteps_nogrp
+                        ftactic => {
+                      clear hm1_u
                       refine wp_join_group (ts := [i64])
                         (fun (w2, ()) m2 => LoopState w2 m2) ?_ ?_
                       · rintro _ ⟨w2, ⟨⟩⟩ m2 ⟨mrk2, ws1_2, hml2, hwl2, hcov2, hm2⟩
+                        clear hm1
+                        unfold RbTail at hm2
                         rw [Blocks.get_here]; dsimp only
                         sym =>
                           fsteps_nogrp
@@ -437,7 +450,7 @@ public theorem kissat_restore_bump_analyzed_mode_wp_framed (Γ : Env)
                                   · ftactic =>
                                       exact ⟨mrk2, ws1_2, hml2, hwl2, hcov2, by framecalc⟩
                           · ftactic =>
-                              exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, by framecalc⟩
+                              exact ⟨mrk1, ws1_1, hml1, hwl1, hcov1, by framecalc⟩ }
         · intro _ hAnaJ
           sym =>
             fsteps_nogrp

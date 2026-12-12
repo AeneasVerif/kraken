@@ -1,0 +1,56 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO top-level composition (W2-A: qBioBdma 11,849 FF, closed-loop RAM, silicon quirks) <= std3 theorems.
+# Concrete top-level theorems transitively audit their parametric `*Of_*` counterparts and
+# `qBioBdma_and_siliconWrap_wf` transitively audits `qBioBdma_wf`, `qBioBdmaSiliconWrap_wf`,
+# `qBioBdmaOf_wf`, `qBioBdmaSiliconWrapOf_wf`, `bioBdmaStepFnOf_wf`, `stepCoreSliceFn_wf`,
+# `stepCoresAndGlue4Fn_wf`, and all 14 child subsystems in a single pass.
+
+# Exact 11,849-FF state bijection & I/O schemas
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes.bioBdmaState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes.bioBdmaState_noPadding
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes.bioBdmaState_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes.bioBdma_exact_11849_flops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes.bioBdma_io_schemas_wf_noPadding
+
+# Modular QFns wiring kernels & async-reset overlays
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.coreAsyncRstFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.crossbarAsyncRstFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.sharedAclkAsyncRstFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.pclkGlueAsyncRstFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.crossbarMooreOutFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.bioDmareqStatFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.stepDividers4Fn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.stepFifos4Fn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaWiring.stepHostAxilTailFn_wf
+
+# Top-level QSeqModule composition, silicon wrapper & zero-gap S6a boundary consistency
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdma_and_siliconWrap_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrapOf_test_se_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrapOf_test_se_one
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrap_test_se_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrap_test_se_one
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qCrossbar_out_eq_moore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qPicoAxilAdapter_mem_out_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.crossbarAsyncRstFn_eq_crossbarAsyncRst
+
+# SFR bank structural properties (2,278 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps.bioSfrBank_cfginfo_readback
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps.bioSfrBank_disableFilterMem
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaSfrProps.bioSfrBank_ignore_bit6
+
+# Concrete top-level architectural & silicon-quirk theorems (11,849 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_idle_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_idle_frame_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_sfr_cfginfo_readback
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_host_imem_access
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_peri_filter_uses_disable_filter_mem
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_ahbm_hsize_bit2_zero
+
+# Disconnected sfr_config[6] (disable_filter_peri, bio_bdma.sv:1478)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps.stepBioBdma_disable_filter_peri_ignored
+
+# Closed-loop 4 x bioram1kx32 RAM composition (peri_axi2ahb bridge cut explicit)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_idle_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_sfr_cfginfo_readback
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_host_imem_write
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_dft_gates_rams

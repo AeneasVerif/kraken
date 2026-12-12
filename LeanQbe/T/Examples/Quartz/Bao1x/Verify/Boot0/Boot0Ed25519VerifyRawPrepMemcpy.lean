@@ -2288,6 +2288,60 @@ theorem bao1xBoot0_memcpy_unaligned_64_to1 (env : MmioEnv 32) (st : MmioState 32
   rw [hGlue, stfWordRegionV2_eq_byteRegionV2 srcBase 16 srcW]
   exact sep_rw (by dsimp only [fr1]; ac_rfl) hM
 
+/-- **Unaligned `memcpy(dstBase, srcBase + 1, 64)` (`0x6001_3df4`) on `bao1x-boot0.img`:**
+Direct corollary of `bao1xBoot0_memcpy_any_pure`. Copies bytes `1..65` of a 68-byte buffer `srcB`
+at `srcBase` into a 64-byte buffer at `dstBase`, preserving `sp`, ALL 12 `rvCalleeSaved`, `srcB`,
+and exact `frame`, with ZERO MMIO events. -/
+theorem bao1xBoot0_memcpy_unaligned_64_from1 (env : MmioEnv 32)
+    (st : MmioState 32) (frame : Mem 32 → Prop)
+    (spBase dstBase srcBase ra : BitVec 32) (stackW : Nat → BitVec 32)
+    (dstInitB srcB : Nat → UInt8)
+    (hPc : st.mach.pc = pc64 PC_MEMCPY)
+    (hSp : st.mach.data.regs.get .sp = spBase + 16#32)
+    (hA0 : st.mach.data.regs.get .a0 = dstBase)
+    (hA1 : st.mach.data.regs.get .a1 = srcBase + 1#32) (hA2 : st.mach.data.regs.get .a2 = 64#32)
+    (hRa : st.mach.data.regs.get .ra = ra) (hRaAl : ra.toNat % 2 = 0)
+    (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 16 < 2 ^ 32)
+    (_hDstAl : dstBase.toNat % 4 = 0) (hDstWrap : dstBase.toNat + 64 < 2 ^ 32)
+    (_hSrcAl : srcBase.toNat % 4 = 0) (hSrcWrap : srcBase.toNat + 68 < 2 ^ 32)
+    (hMem : st.mach.data.dmem =⋆
+      (CryptoRegionV2.word spBase 4 stackW).asSep ⋆
+      (CryptoRegionV2.byte dstBase 64 dstInitB).asSep ⋆
+      (CryptoRegionV2.byte srcBase 68 srcB).asSep ⋆ frame) :
+    ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32),
+      Boot0Steps env k st st' ∧ st'.mmioLog = st.mmioLog ∧ st'.mach.pc = pc64 ra ∧
+      st'.mach.data.regs.get .sp = spBase + 16#32 ∧
+      (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+      (st'.mach.data.dmem =⋆
+        (CryptoRegionV2.word spBase 4 stackW').asSep ⋆
+        (CryptoRegionV2.byte dstBase 64 (fun j => srcB (j + 1))).asSep ⋆
+        (CryptoRegionV2.byte srcBase 68 srcB).asSep ⋆ frame) := by
+  have hSrcSp : (CryptoRegionV2.byte srcBase 68 srcB).asSep =
+      (CryptoRegionV2.byte srcBase 1 srcB).asSep ⋆
+      (CryptoRegionV2.byte (srcBase + 1#32) 64 (fun j => srcB (j + 1))).asSep ⋆
+      (CryptoRegionV2.byte (srcBase + 65#32) 3 (fun j => srcB (65 + j))).asSep := by
+    rw [byteRegionV2_split_at srcBase 1 67 srcB (by decide),
+        byteRegionV2_split_at (srcBase + BitVec.ofNat 32 1) 64 3 _ (by decide),
+        show BitVec.ofNat 32 1 = 1#32 from rfl,
+        show srcBase + 1#32 + BitVec.ofNat 32 64 = srcBase + 65#32 by rw [BitVec.add_assoc]; rfl,
+        byteRegionV2_congr (srcBase + 1#32) 64 _ (fun j => srcB (j + 1))
+          (fun j _ => by congr 1; omega),
+        byteRegionV2_congr (srcBase + 65#32) 3 _ (fun j => srcB (65 + j))
+          (fun j _ => by congr 1; omega)]
+    ac_rfl
+  rw [hSrcSp] at hMem
+  let fr1 := (CryptoRegionV2.byte srcBase 1 srcB).asSep ⋆
+    (CryptoRegionV2.byte (srcBase + 65#32) 3 (fun j => srcB (65 + j))).asSep ⋆ frame
+  have hSrc1NW : (srcBase + 1#32).toNat + 64 < 2 ^ 32 := by
+    rw [bv32_add_ofNat_toNat_vr (k := 1) (by omega)]; omega
+  obtain ⟨k, st', sw', hB, hL, hP, hSp', hC, hM⟩ :=
+    bao1xBoot0_memcpy_any_pure env st fr1 spBase dstBase (srcBase + 1#32) ra 64 stackW
+      dstInitB (fun j => srcB (j + 1)) hPc hSp hA0 hA1 hA2 hRa hRaAl hSpAl
+      hSpWrap hDstWrap hSrc1NW (sep_rw (by dsimp only [fr1]; ac_rfl) hMem)
+  refine ⟨k, st', sw', hB, hL, hP, hSp', hC, ?_⟩
+  rw [hSrcSp]
+  exact sep_rw (by dsimp only [fr1]; ac_rfl) hM
+
 end -- public section
 
 /--
@@ -2324,5 +2378,12 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms bao1xBoot0_memcpy_unaligned_64_to1
+
+/--
+info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_memcpy_unaligned_64_from1'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms bao1xBoot0_memcpy_unaligned_64_from1
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0

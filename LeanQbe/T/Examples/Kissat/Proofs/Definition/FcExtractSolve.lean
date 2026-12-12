@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 
 /-!
 # FrameCalc Watch/Solve/Core Helpers for `kissat_def_kitten_extract_and_solve`
@@ -39,12 +40,14 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. C0 Expression Abbreviations -/
 
-public abbrev fcCoreBitmapExpr (scrPtr : BitVec 64) (o_cl_meta o_cl_aux : BitVec 32) :
+@[expose] public noncomputable def fcCoreBitmapExpr (scrPtr : BitVec 64)
+    (o_cl_meta o_cl_aux : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.group (fun Js_1 : Tup Cont [[i32]] => Blocks.cons (fun pz : Tup Val [i32] =>
     Expr.let_ (Op.mk (OpCode.cmp .ult i32 .bool rfl) (Arg.var pz.fst, Arg.imm 128, ())) fun p_3 =>
@@ -137,7 +140,7 @@ public abbrev fcCoreBitmapExpr (scrPtr : BitVec 64) (o_cl_meta o_cl_aux : BitVec
         fun Js_2 => Expr.jump Js_2.fst (Arg.imm 0, Arg.imm false, ()))) Blocks.nil)
   fun Js_1 => Expr.jump Js_1.fst (Arg.imm 0, ())
 
-public abbrev fcWatchSolveExpr (hp scrPtr : BitVec 64)
+@[expose] public noncomputable def fcWatchSolveExpr (hp scrPtr : BitVec 64)
     (nc tick_lim o_cl_off o_cl_meta o_cl_aux o_arena : BitVec 32) :
     Expr Val Cont [i64] :=
   Expr.group (fun Js : Tup Cont [[i32]] => Blocks.cons (fun p : Tup Val [i32] =>
@@ -191,13 +194,6 @@ private theorem fc_mask_or_bit_ne0 (cur : BitVec 32) (b : Nat) (hb : b < 32) :
   intro h
   have h1 := congrArg (fun x : BitVec 32 => x.getLsbD b) h
   simp [hb] at h1
-
-private theorem fc_mask_or_pres_ne0 (cur bit : BitVec 32) (h : cur ≠ 0#32) :
-    (cur ||| bit) ≠ 0#32 := by
-  intro h0; apply h
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  have h1 := congrArg (fun x : BitVec 32 => x.getLsbD i) h0
-  simp at h1; simp [h1.1]
 
 private theorem fc_dk6_wchain_congr {scr scr' : List (BitVec 32)} {mv : Nat}
     (hge : ∀ i, 4132 ≤ i → scr'[i]? = scr[i]?)
@@ -448,7 +444,7 @@ private theorem fc_core_bitmap_set_cov {scr2 : List (BitVec 32)} {mv_s pc rawv b
     rw [← hw_nat, List.getElem?_set_self hw_len, Option.getD_some]
     exact hbit _
 
-public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {scrPtr : BitVec 64} {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
     {mv_s nc o_cl_meta o_cl_aux : BitVec 32}
     (hcap : m8MinCap ≤ scr.length) (hok : FidK6BufOk scr)
@@ -467,6 +463,7 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       DefK6MaskCoversCore scr' →
       (array (t := i32) scrPtr scr' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (fcCoreBitmapExpr scrPtr o_cl_meta o_cl_aux) m := by
+  unfold fcCoreBitmapExpr
   have hmv_lo : 256 ≤ mv_s.toNat := by have := hok.1; rw [hmv] at this; exact this
   have hmv_hi : mv_s.toNat ≤ 8192 := by have := hok.2.1; rw [hmv] at this; exact this
   have hfit : 4224 + 47 * mv_s.toNat ≤ scr.length := by
@@ -785,7 +782,7 @@ public theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                   exact hnz
                             · ftactic => exact ⟨scr2, hlen2, hlo2, hhi2, hcov2_all, hm2⟩)
 
-public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem fc_watch_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hOps : DefExtractFrameOps F)
     (hWatch : Γ.Has "kissat_def_kitten_watch" (defKittenWatchCallSpecWith F))
@@ -831,6 +828,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (Eq (h'.At hp) ⋆ ArrSet h' defExtractArrs vs' ⋆ F hp h' vs' ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (fcWatchSolveExpr hp h.scratch_buf nc tick_lim o_cl_off o_cl_meta o_cl_aux o_arena)
       m := by
+  unfold fcWatchSolveExpr
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
   have hscr_lt : vs.scratch_buf.length < 2 ^ 30 := hok.2.2.2.1
   have h29 : o_cl_off.toNat = 4224 + 29 * mv_s.toNat := by
@@ -1138,9 +1136,7 @@ public theorem fc_watch_solve_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hsp2 : h2.scratch_buf = h.scratch_buf := rfl
                   rw [hsp2]
                   have h_arr_eq : ArrSet h2 extractNonScrArrs vs4 =
-                      ArrSet h2 extractNonScrArrs vs3 := by
-                    refine ArrSet.congr_vals fun a ha => ?_
-                    cases a <;> first | rfl | exact absurd ha (by decide)
+                      ArrSet h2 extractNonScrArrs vs3 := by arr_congr
                   rw [h_arr_eq]
                   have hm4'' : (F hp h2 vs4 ⋆ (Eq (h2.At hp) ⋆ array (t := i32) h.scratch_buf scr4 ⋆
                       ArrSet h2 extractNonScrArrs vs3 ⋆ R)) m4 := sep_mono hF4 (by framecalc)

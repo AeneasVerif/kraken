@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 
 /-!
 # FrameCalc WP Proof of `kissat_find_definition_dir`
@@ -46,6 +47,7 @@ open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Gates
@@ -237,8 +239,7 @@ private theorem fd_clear4130_exit {Fg : List (List Nat)}
     fun i hlo hup => by
       dsimp only [scr2]
       rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-  have hrest2 : ArrSet h1 unitNonScrArrs vs2 = ArrSet h1 unitNonScrArrs vs1 :=
-    ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+  have hrest2 : ArrSet h1 unitNonScrArrs vs2 = ArrSet h1 unitNonScrArrs vs1 := by arr_congr
   refine fd_exit hnp hnn
     (DefUnitExt.tail hext1 (defUnitStep_scr_only hlen1 hscr2_len))
     htmk1 (fun i hi => (hpres12 i hi).trans (hpres1 i hi))
@@ -247,7 +248,8 @@ private theorem fd_clear4130_exit {Fg : List (List Nat)}
 
 /-! ## 3. Direct Unit Commit & Core Mask Scan Tail -/
 
-private abbrev fdUnitCommitExpr (hp valsPtr : BitVec 64) (unit : BitVec 32) (Jout : Cont []) :
+private noncomputable def fdUnitCommitExpr (hp valsPtr : BitVec 64) (unit : BitVec 32)
+    (Jout : Cont []) :
     Expr Val Cont [] :=
   Expr.let_ (Op.mk (OpCode.zext 32 64) (Arg.var unit, ())) fun p_1 =>
   Expr.let_ (Op.mk (OpCode.add i64) (Arg.var valsPtr, Arg.var p_1.fst, ())) fun p_2 =>
@@ -704,8 +706,7 @@ public theorem kissat_find_definition_dir_wp (Γ : Env)
       DefEntryOk Fg vs.arena h.cur_vars.toNat (2 * v.toNat + 1)
         (scr0[m8NegOff + j]?.getD 0#32) := fun j hj => by
     rw [hpres0_lo (m8NegOff + j) (by unfold m8PosMask m8NegOff at *; omega)]; exact hneg j hj
-  have hrest0 : ArrSet h unitNonScrArrs vs0 = ArrSet h unitNonScrArrs vs :=
-    ArrSet.congr_vals fun a ha => by cases a <;> first | rfl | exact absurd ha (by decide)
+  have hrest0 : ArrSet h unitNonScrArrs vs0 = ArrSet h unitNonScrArrs vs := by arr_congr
   have h4188_get : vs.scratch_buf[4188]'h4188_lt = ld1 := by
     dsimp only [ld1]; rw [List.getElem?_eq_getElem h4188_lt, Option.getD_some]
   have hscr0_eq : scr0 = ((vs.scratch_buf.set (16752 / 4)

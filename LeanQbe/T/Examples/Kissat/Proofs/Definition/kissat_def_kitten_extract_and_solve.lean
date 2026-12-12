@@ -39,6 +39,7 @@ Zero `FullMem`, zero `Proof.*` imports, zero `public section`, `set_option frame
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 
@@ -53,7 +54,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 
 /-! ## 1. Continuation-Abstracted Prologue & Side-Switch Helpers -/
 
-private abbrev fcExtractPrologueExpr (hp : BitVec 64) (mode : BitVec 32)
+private noncomputable def fcExtractPrologueExpr (hp : BitVec 64) (mode : BitVec 32)
     (K : BitVec 32 → BitVec 32 → BitVec 32 →
       BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
       BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 →
@@ -130,7 +131,7 @@ private abbrev fcExtractPrologueExpr (hp : BitVec 64) (mode : BitVec 32)
       Expr.jump Js.fst (Arg.var p_43.fst, ()))
       (Expr.jump Js.fst (Arg.imm 65535, ())))
 
-private abbrev fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (flip_sides : Bool)
+private noncomputable def fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (flip_sides : Bool)
     (K : BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → BitVec 32 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.group (fun _ : Tup Cont [[i32]] =>
@@ -178,7 +179,7 @@ private abbrev fcSideSwitchExpr (np nn pl nl v_st : BitVec 32) (flip_sides : Boo
     Expr.jump Js_s.fst (Arg.var p_1.fst, ()))
     (Expr.jump Js_s.fst (Arg.var v_st, ()))
 
-private abbrev fcExtractOuterExpr
+private noncomputable def fcExtractOuterExpr
     (hp scrPtr arPtr tmkPtr expPtr tmpPtr : BitVec 64)
     (mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
       o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
@@ -285,6 +286,7 @@ private theorem fc_extract_prologue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         h.scratch_buf h.arena h.tarjan_mark h.wsort h.tmp_lits
         acap_s max_csz flip_sides second_pass) m) :
     wp Γ Q X (fcExtractPrologueExpr hp mode K) m := by
+  unfold fcExtractPrologueExpr
   have hmv_lt := hb.max_vars_lt
   have hsc_lt := hb.scratch_cap_lt
   have hdb : Ref.dimacsBound = 2 ^ 28 := rfl
@@ -361,6 +363,7 @@ private theorem fc_side_switch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       ((side = 0#32 → lit_c = pl) ∧ (side ≠ 0#32 → lit_c = nl)) →
       wp Γ Q X (K side cnt off_s mb lit_c) m) :
     wp Γ Q X (fcSideSwitchExpr np nn pl nl v_st flip_sides K) m := by
+  unfold fcSideSwitchExpr
   refine wp_join_group (ts := [i32])
     (fun p m_a => (p.fst = 0#32 ∨ p.fst = 1#32) ∧ m_a = m) ?_ ?_
   · intro _ p_sd m_a ⟨hside, hma⟩
@@ -474,6 +477,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       mv_s mv4 mv2 o_rsn o_qprev o_qnext o_qst o_flags o_vals o_whead
       o_cl_off o_cl_meta o_cl_aux o_cl_units o_wtail o_arena acap_s max_csz
       v np nn tick_lim flip_sides second_pass) m0 := by
+  unfold fcExtractOuterExpr
   have hcur_le := hb.cur_vars_le
   have hmv_lt := hb.max_vars_lt
   have hdb : Ref.dimacsBound = 2 ^ 28 := rfl
@@ -620,7 +624,7 @@ private theorem fc_extract_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 /-! ## 3. Framed & Canonical WP Theorems for `kissat_def_kitten_extract_and_solve` -/
 
 /-- Framed FrameCalc WP proof for `kissat_def_kitten_extract_and_solve`. -/
-public theorem kissat_def_kitten_extract_and_solve_wp_framed (Γ : Env)
+private theorem kissat_def_kitten_extract_and_solve_wp_framed (Γ : Env)
     {F : BitVec 64 → FullHdr → ArrVals → Mem 64 → Prop}
     (hOps : DefExtractFrameOps F)
     (hMv : Γ.Has "kissat_def_kitten_max_vars" defKittenMaxVarsSpec)

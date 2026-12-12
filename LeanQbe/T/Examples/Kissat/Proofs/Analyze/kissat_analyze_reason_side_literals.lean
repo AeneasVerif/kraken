@@ -281,7 +281,7 @@ private def ReasonsPostInv (exactHdr : Bool) (F : BitVec 64 → FullHdr → Mem 
 
 /-! ## 2. Factored Phase Sub-WP Lemmas -/
 
-private def arPushOvExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arPushOvExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna pLvl cv : V i64) (ov : V i32) (Jout : C []) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .let_ (Op.mk (.zext 32 64) (.var ov, ())) fun p1 =>
@@ -368,7 +368,7 @@ private theorem reasons_push_ov_wp {Γ : Env} {Q : Post []} {X : XPost}
     · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
     · ftactic => exact ⟨mcl_a, tk_a, mrk_a, ws1_a, hml_a, hwl_a, hh_a ▸ hcov_a, hh_a ▸ hm0⟩
 
-private def arClearExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arClearExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna cv : V i64) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[i64]]) (fun Jc => .cons (fun (xs : Tup V [i64]) =>
@@ -493,7 +493,7 @@ private theorem reasons_clear_wp {Γ : Env} {Q : Post []} {X : XPost} {exactHdr 
           rw [hp_p.mark, hp_p.level, hp_p.reason, hp_p.tmp_lits, hp_p.arena, hp_p.work_stk1]
           framecalc
 
-private def arRollbackExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arRollbackExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna cv saved lim : V i64) (Jpost : C []) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[]]) (fun _ => .cons (fun _ => .jump Jpost ()) .nil)
@@ -707,7 +707,7 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
         exact callDelay "kissat_reduce_delay" hReduceDelay mcl_a tk_a mrk_a ws1_a mr J24
           hml_a hwl_a (hh_a ▸ hcov_a) (hh_a ▸ hmr) (fun mp hpp => hJ24 () mp hpp)
 
-private def arRsnBodyExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arRsnBodyExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna pLvl pAr cv lim : V i64) (rsn : V i32) (Jrs : C []) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[]]) (fun _ => .cons (fun _ =>
@@ -953,7 +953,7 @@ private theorem reasons_rsn_body_wp {Γ : Env} {Q : Post []} {X : XPost}
     hpre.lvl_len hfr1 (allowInv_to_rsnInv hF hfr1 hinv_i)
     (fun m' hst => hJrs m' (rsnInv_to_allowInv hF hfr1 hst))
 
-private def arMarkStepExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arMarkStepExpr {V : Ty → Type} {C : List Ty → Type}
     (pMrk pAna cv w : V i64) (av : V i32) (J : C [i64]) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .let_ (Op.mk (.zext 32 64) (.var av, ())) fun p1 =>
@@ -1026,7 +1026,7 @@ private theorem reasons_mark_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     · ftactic => exact hJ w mrk1 ws1_1 ml hml1 hwl1 hcov1 hm
     · ftactic => exact hJ w mrk1 ws1_1 ml hml1 hwl1 hcov1 hm
 
-private def arTmpStepExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arTmpStepExpr {V : Ty → Type} {C : List Ty → Type}
     (pMrk pLvl pAna cv w : V i64) (tv : V i32) (J : C [i64]) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .let_ (Op.mk (.zext 32 64) (.var tv, ())) fun p1 =>
@@ -1107,7 +1107,7 @@ private theorem reasons_tmp_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
     · ftactic => exact hJ w2 mrk2 ws1_2 m2 hml2 hwl2 hcov2 hm
 
-private def arAllowLoopExpr {V : Ty → Type} {C : List Ty → Type}
+private noncomputable def arAllowLoopExpr {V : Ty → Type} {C : List Ty → Type}
     (hp pMrk pAna pLvl pTmp pRsn pAr cv tlen_r w2 lim : V i64) (Jpost : C []) : Expr V C [] :=
   let op64 (c : OpCode [i64, i64] [i64]) (a b : Arg V i64) := Op.mk c (a, b, ())
   .group (sig := [[i64]]) (fun Jloop => .cons (fun (xs : Tup V [i64]) =>

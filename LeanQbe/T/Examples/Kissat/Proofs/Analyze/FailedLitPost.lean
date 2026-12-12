@@ -242,7 +242,8 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
 
 /-! ## 2. Post-Loop Block (`flPostLoopBlock`, `fl_post_loop_wp`) -/
 
-@[expose] public def flPostAssignStepExpr (hp pVals pTmp k : BitVec 64) (Jlp : Cont [i64]) :
+@[expose] public noncomputable def flPostAssignStepExpr (hp pVals pTmp k : BitVec 64) (Jlp
+    : Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (.mul i64) (Arg.var k, Arg.imm 4, ())) fun p_m =>
   Expr.let_ (Op.mk (.add i64) (Arg.var pTmp, Arg.var p_m.fst, ())) fun p_a =>
@@ -287,7 +288,7 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
         fun _ => Expr.jump Js_nxt.fst ())
       (Expr.jump Js_nxt.fst ()))
 
-@[expose] public def flPostExitExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
+@[expose] public noncomputable def flPostExitExpr (hp : BitVec 64) : Expr Val Cont [i64] :=
   @Expr.group Val Cont [i64] [[]] (fun _ =>
     Blocks.cons (fun _ =>
       @Expr.group Val Cont [i64] [[]] (fun _ =>
@@ -325,7 +326,7 @@ private theorem fl_lengths_set_stats {h : FullHdr} {vs : ArrVals} (hl : FailedLi
          Expr.jump Js_bm.fst ())
       (Expr.jump Js_bm.fst ())
 
-@[expose] public def flPostLoopBlock (hp pVals pTmp cv : BitVec 64) (nf : BitVec 32) :
+@[expose] public noncomputable def flPostLoopBlock (hp pVals pTmp cv : BitVec 64) (nf : BitVec 32) :
     Blocks Val Cont [i64] [[i64, i64, .bool, i64, i32, .bool]] :=
   Blocks.cons (fun (p : Tup Val [i64, i64, .bool, i64, i32, .bool]) =>
     Expr.jnz (Arg.var p.snd.snd.snd.snd.snd.fst)

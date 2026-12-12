@@ -738,12 +738,24 @@ private def compilePreprocessedCpp0StageB (st : PreFnTableTu)
   let c0Tu ← lowerRefsAndEmitC0 sym5 unit5b
   pure { tu := c0Tu, attrs := fnAttrs, staticConstTables, addrTakenInlineFns := addrTakenInl }
 
+private def insertCppCallIdent (fn : String) (acc : Std.HashSet String) : Std.HashSet String :=
+  let acc1 := acc.insert fn
+  if fn.startsWith fnRefSentinelPfx then
+    match ((fn.drop fnRefSentinelPfx.length).toString).splitOn ":" with
+    | [_, tgt] => acc1.insert tgt
+    | _ => acc1
+  else if fn.startsWith fnRefBindStaticPfx then
+    match ((fn.drop fnRefBindStaticPfx.length).toString).splitOn ":" with
+    | [_, tgt] => acc1.insert tgt
+    | _ => acc1
+  else acc1
+
 mutual
   private partial def collectCppIdentsExpr (e : CppExpr) (acc : Std.HashSet String) :
       Std.HashSet String :=
     let acc1 := match e with
       | .var nm => acc.insert nm
-      | .call [fn] _ _ => acc.insert fn
+      | .call [fn] _ _ => insertCppCallIdent fn acc
       | _ => acc
     AstMap.foldExprChildren (fun a sub => collectCppIdentsExpr sub a) acc1 e
 
@@ -757,7 +769,7 @@ mutual
   private partial def collectCppIdentsStmt (s : CppStmt) (acc : Std.HashSet String) :
       Std.HashSet String :=
     let acc1 := match s with
-      | .callStmt _ [fn] _ _ => acc.insert fn
+      | .callStmt _ [fn] _ _ => insertCppCallIdent fn acc
       | _ => acc
     AstMap.foldStmtChildren
       (fun a sub => collectCppIdentsExpr sub a)
@@ -789,6 +801,7 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
     let mut conflictConsts : Std.HashSet String := {}
     let mut priv : Std.HashSet String := {}
     let mut conflictInl : Std.HashSet String := {}
+    let mut staticConsts : Array (String × Std.HashSet String) := #[]
     let mut staticInlFns : Array (String × Std.HashSet String) := #[]
     for d in decls do
       match d with
@@ -798,6 +811,9 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
             j != i && { otherTd with isStatic := false } != { td with isStatic := false }
           if conflicts then
             conflictConsts := conflictConsts.insert td.name
+          else
+            let idents := td.init.foldl (fun a e => collectCppIdentsExpr e a) {}
+            staticConsts := staticConsts.push (td.name, idents)
       | .fnDecl fd =>
         if let some body := fd.body then
           if fd.isStatic && !fd.isInline then
@@ -807,18 +823,29 @@ private def computePreMultiTuPrivStatics (stageAs : Array PreFnTableTu) :
               j != i &&
                 (!otherFd.isInline || otherFd.retTy != fd.retTy ||
                   otherFd.params != fd.params || otherFd.body != fd.body)
-            let idents := body.foldl (fun a s => collectCppIdentsStmt s a) {}
+            let paramIdents := fd.params.foldl (fun a p =>
+              match p.defaultVal with
+              | some de => collectCppIdentsExpr de a
+              | none => a) {}
+            let idents := body.foldl (fun a s => collectCppIdentsStmt s a) paramIdents
             if directConflict then
               conflictInl := conflictInl.insert fd.name
               priv := priv.insert fd.name
             else
               staticInlFns := staticInlFns.push (fd.name, idents)
       | _ => pure ()
-    -- Transitive fixpoint: any `static inline` referencing a conflicting `static const` table
-    -- or TU-private `static` function must also be isolated consistently in Pass 3.5 & Pass 6
+    -- Transitive fixpoint: any `static inline` or `static const` table referencing a conflicting
+    -- `static const` table or TU-private `static` function must also be isolated consistently
     let mut changed := true
     while changed do
       changed := false
+      for (nm, idents) in staticConsts do
+        if !conflictConsts.contains nm then
+          let tainted := idents.toList.any fun id =>
+            conflictConsts.contains id || priv.contains id || conflictInl.contains id
+          if tainted then
+            conflictConsts := conflictConsts.insert nm
+            changed := true
       for (nm, idents) in staticInlFns do
         if !conflictInl.contains nm then
           let tainted := idents.toList.any fun id =>

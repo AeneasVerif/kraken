@@ -32,10 +32,9 @@ suites on `BioMachine` and `KrakenBridge`:
    isolation.
 
 Every program passes Tier-1 `checkBioRefinableWords = true` and Tier-2 `checkBioWords = true`
-(zero E1–E9 errata), so all four suites compose directly with Wave-2 L3 (`qPicoRv32 ⊑ BioMachine`)
-and Wave-3 L2 silicon CEC. All headlines depend solely on `propext`, `Classical.choice`, and
-`Quot.sound` (`<= std3`).
--/
+(zero static E1–E5 / E9.2 errata), so all four suites compose directly with Wave-2 L3
+(`qPicoRv32 ⊑ BioMachine`) and Wave-3 L2 silicon CEC. All headlines depend solely on `propext`,
+`Classical.choice`, and `Quot.sound` (`<= std3`). -/
 
 set_option autoImplicit false
 
@@ -47,9 +46,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa
 
 /-- **Unified Static Errata-Freedom & Refinement Readiness (`bio_l5_programs_all_wellFormed`):**
 Every firmware image in the Layer L5 BIO program suite (all 6 core programs across 4 suites)
-assembles cleanly via `BioIsa.Asm`, satisfies Tier-2 `checkBioWords = true` (zero E1–E9 silicon
-errata), and satisfies Tier-1 `checkBioRefinableWords = true` (Wave-2 L3 refinement precondition);
-the pure compute kernels additionally satisfy Tier-3 `checkBioPureRv32eWords = true`. -/
+assembles cleanly via `BioIsa.Asm`, satisfies Tier-2 `checkBioWords = true` (zero static
+E1–E5 / E9.2 errata), and satisfies Tier-1 `checkBioRefinableWords = true` (Wave-2 L3 refinement
+precondition); the pure compute kernels additionally satisfy Tier-3
+`checkBioPureRv32eWords = true`. -/
 theorem bio_l5_programs_all_wellFormed :
     -- 1. GpioPulseProg
     (bioAssembleWords gpioPulseProg).isSome = true ∧
@@ -90,19 +90,10 @@ theorem bio_l5_programs_all_wellFormed :
 Jointly witnesses concrete, non-vacuous executions across all four verified BIO firmware
 programs (`GpioPulseProg`, `FifoPipelineProg`, `EventSyncProg`, `BdmaFilterProg`). -/
 theorem bio_l5_programs_nonvacuous :
-    -- 1. GPIO 4-quantum square-wave witness (`0xF5 -> 0xF0 -> 0xF5 -> 0xF0`)
-    (let sInit := runTrace BioSystem.init
-       [ .host (.loadImem 0 0#10 gpioPulseWords)
-       , .host (.setCoreCtrl 0b0001#4 0b0001#4)
-       , .host (.configGpio 0#32 0#32 0#32 true 0 false 0) ]
-     let c0 := { sInit.cores.get 0 with regs := (sInit.cores.get 0).regs.set .a0 0x0000_0005#32 }
-     let s0 : BioSystem :=
-       { sInit with
-         cores := sInit.cores.set 0 c0
-         shared := { sInit.shared with
-           gpio := { sInit.shared.gpio with
-             out := 0x0000_00F0#32, outSnapped := 0x0000_00F0#32 } } }
-     let sQ (k : Nat) := runTrace s0 (gpioPulseEvents 0 (k + 1))
+    -- 1. GPIO `x20` blocking + 4-quantum square-wave witness (`0xF5 -> 0xF0 -> 0xF5 -> 0xF0`)
+    (let sPreQ0 := runTrace gpioPulseWitnessS0 [.coreStep 0, .coreStep 0, .coreStep 0]
+     let sQ (k : Nat) := runTrace gpioPulseWitnessS0 (gpioPulseEvents 0 (k + 1))
+     stepSystem sPreQ0 (.coreStep 0) = (sPreQ0, some (.blocked .quantum)) ∧
      (sQ 0).shared.gpio.padOut = 0x0000_00F5#32 ∧
      (sQ 1).shared.gpio.padOut = 0x0000_00F0#32 ∧
      (sQ 2).shared.gpio.padOut = 0x0000_00F5#32 ∧

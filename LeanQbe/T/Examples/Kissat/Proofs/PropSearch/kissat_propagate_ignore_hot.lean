@@ -73,6 +73,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common LeanQbe.T.Examples.Kissat.Proofs.De
 
 /-! ## 1. Prefetch + `clits` C0 AST Builders -/
 
+noncomputable section
+
 public abbrev nLd32 (b idx : Arg Val i64) (k : Val i32 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   cLet (OpCode.mul i64) (idx, Arg.imm 4, ()) fun o =>
@@ -609,6 +611,8 @@ public abbrev PostOvfLoopBuilder :=
   outerCmp64 CmpOp.ne (Arg.var oom0) (Arg.imm 0) fun hoom =>
   Expr.jnz (Arg.var hoom) (Expr.ret (Arg.imm 2, ())) <|
   outerLoopBodyNewExpr mode ignoreArg mkLoop hp prop0 tend0
+
+end
 
 /-! ## 2. Same-Memory `wp` Transport Helpers (`clits`, Prefetches) -/
 
@@ -1402,7 +1406,7 @@ private theorem tailMem_ld_wvec {idx : BitVec 64}
 end
 
 /-- Prefetch-aware `J1` tail bridge (`postOvfTailNewExpr`) reusing `ovf_tail_bridge`. -/
-public theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem ovf_tail_bridge_new {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {mode : PropSearchMode} {F0 : CNF Nat} {F_cur : List (List Nat)} {ctx : PropStaticCtx}
     {hOuter : FullHdr} {vsOuter : ArrVals} {notLit32 : BitVec 32}
     {wstkPtr nl64 te ua uf tk off p q ed di brk : BitVec 64}
@@ -2265,15 +2269,14 @@ public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
                     have hwv_h : h0.watch_vec = h.watch_vec :=
                       (congrArg FullHdrCfg.watch_vec inv.cfg_eq).symm
                     have hlv_h : h0.level = h.level := (congrArg FullHdrCfg.level inv.cfg_eq).symm
-                    have hm_carve : (array (t := i32) h.trail vs.trail ⋆
-                        array (t := i32) h.watch_vec vs.watch_vec ⋆
-                        array (t := i32) h.level vs.level ⋆
-                        (Eq (hMem.At ctx.hp) ⋆ ArrSet h (propSearchArrs.filter
-                          (· ∉ [.trail, .watch_vec, .level])) vs ⋆
-                          (array64 (ctx.hp - 2304#64) ext ⋆ R))) m' := by
+                    obtain ⟨R_carve, hm_carve⟩ : ∃ R_carve : Mem 64 → Prop,
+                        (array (t := i32) h.trail vs.trail ⋆
+                          array (t := i32) h.watch_vec vs.watch_vec ⋆
+                          array (t := i32) h.level vs.level ⋆ R_carve) m' := by
                       rw [ArrSet.carve [.trail, .watch_vec, .level] (by decide)
                         propSearchArrs_nodup (by decide)] at hmem_m'
-                      simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmem_m'; framecalc
+                      simp only [ArrSet.cons, ArrSet.nil, arrset_simp] at hmem_m'
+                      exact ⟨_, by framecalc using hmem_m'⟩
                     clear hmem_m'; rw [← htr_h, ← hwv_h] at hm_carve
                     sym =>
                       fsteps_nogrp
@@ -2313,7 +2316,7 @@ public theorem outerLoopBodyNewExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                clear hm_carve
+                                clear hm_carve R_carve
                                 let off32' := vs.watch_vec[2 * nlit.toNat]
                                 let sz32' := vs.watch_vec[2 * nlit.toNat + 1]
                                 have hnl_lvl_get : vs.level[nlit.toNat / 2] =

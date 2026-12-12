@@ -223,7 +223,7 @@ private abbrev RedDropLoopInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : Bit
     ReasonsMarked hL vsL ∧ RedRefsOk hL vsL rc.toNat ∧
     hL.cur_level = hS.cur_level ∧ hL.oom = hS.oom ∧ hL.unflushed = hS.unflushed
 
-public abbrev redDecrNumRedundantExpr {rs : List Ty} (hp : BitVec 64)
+public noncomputable abbrev redDecrNumRedundantExpr {rs : List Ty} (hp : BitVec 64)
     (hdr : BitVec 32) (J : Cont []) : Expr Val Cont rs :=
   Expr.let_ {
       sig := [i32, i32], code := OpCode.and i32,
@@ -268,7 +268,7 @@ private theorem red_decr_num_redundant_wp {Γ : Env} {rs : List Ty} {Q : Post rs
     · ftactic => exact hJ h.num_redundant m (by rwa [hnr_id])
 
 /-- Inner mark-garbage loop (`while (i < target && i < rc)`). -/
-@[expose] public def redMarkGarbExpr (hp pArena pRedRefs rc target : BitVec 64)
+@[expose] public noncomputable def redMarkGarbExpr (hp pArena pRedRefs rc target : BitVec 64)
     (J4 : Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group
     (fun Js_5 => Blocks.cons (fun (p_33 : Tup Val [i64, i64]) =>
@@ -524,7 +524,7 @@ private theorem red_mark_garb_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
           exact hJ4 mk hL vsL mL hstL hrmL hclL hoomL hufL
 
 /-- Phase AST for `if (rc > 0) { kissat_sort_reducibles; f64u target; mark garbage; }`. -/
-@[expose] public def redSortDropExpr (hp pArena pRedRefs : BitVec 64)
+@[expose] public noncomputable def redSortDropExpr (hp pArena pRedRefs : BitVec 64)
     (J4 : Cont [i64]) (rc : BitVec 64) :
     Expr Val Cont [i64] :=
   Expr.let_ {
@@ -654,7 +654,7 @@ private abbrev RedSweepInv (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec
     (0 < hL.cur_level.toNat → ReasonsMarked hL vsL)
 
 /-- Phase AST for `if (force || do_compact || rc > 0) { sweep loop } else { unmark }`. -/
-@[expose] public def redSweepTailExpr (hp : BitVec 64)
+@[expose] public noncomputable def redSweepTailExpr (hp : BitVec 64)
     (Js_ret : Cont [i64]) (force do_compact : Bool)
     (rc r_unfl : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group
@@ -840,7 +840,7 @@ public theorem red_sweep_tail_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List N
 /-! ## 5. Optional Root-Level Compaction (`if (ret == 1 && do_compact)`) -/
 
 /-- Phase AST for `if (ret == 1 && do_compact) { cr = kissat_compact(h); ... }`. -/
-@[expose] public def redCompactExpr (hp : BitVec 64)
+@[expose] public noncomputable def redCompactExpr (hp : BitVec 64)
     (Js_exit : Cont [i64, Ty.bool]) (do_compact : Bool)
     (r_u : BitVec 64) : Expr Val Cont [i64] :=
   Expr.group (fun _Js_5 => Blocks.cons (fun (p : Tup Val [i64]) =>

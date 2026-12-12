@@ -30,7 +30,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Reduce
 open LeanQbe.T.Examples.Kissat.Spec.Deduce
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-@[expose] public def otfsBin_push_bin_pair_expr (hp : BitVec 64) (f0 f1 b0 b1 : BitVec 32)
+@[expose] public noncomputable def otfsBin_push_bin_pair_expr (hp : BitVec 64) (f0 f1 b0 b1
+    : BitVec 32)
     (Jw : Cont []) : Expr Val Cont [.bool] :=
   Expr.group (sig := [[]])
     (fun _ =>
@@ -249,7 +250,7 @@ public theorem otfsBin_push_bin_pair_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         rw [h1_a.1, h1_a.2.1, h1_a.2.2.1, h1_a.2.2.2]
         framecalc
 
-@[expose] public def otfsBin_scan_watch_expr (wstk_ptr : BitVec 64) (tgt : BitVec 32)
+@[expose] public noncomputable def otfsBin_scan_watch_expr (wstk_ptr : BitVec 64) (tgt : BitVec 32)
     (p0 pend0 : BitVec 64) (J : Cont [.bool, i64]) : Expr Val Cont [.bool] :=
   Expr.group (sig := [[i64]])
     (fun Js =>

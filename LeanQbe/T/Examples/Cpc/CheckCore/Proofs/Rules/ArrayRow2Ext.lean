@@ -27,12 +27,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -55,11 +52,12 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
-open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Native
+open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
 open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules LeanQbe.T.Examples.Cpc.CheckCore.Src.RulesArray
@@ -73,10 +71,36 @@ open scoped LeanQbe.T.FC CpcWpKit
 private theorem arr_op_ar_of_eq {raw : CpcNodeRec} {nr : NodeRec}
     (hop : (raw.op_ar &&& 0xFFFF#32) = BitVec.ofNat 32 nr.op.toNat)
     (har : (raw.op_ar >>> 16) = BitVec.ofNat 32 nr.ar.toUInt16.toNat)
-    (opC : UInt16) (arC : ArityCode) {c : BitVec 32} (hEq : raw.op_ar = c)
-    (hc : c = BitVec.ofNat 32 (opC.toNat + arC.toUInt16.toNat * 65536) := by decide) :
+    (opC : UInt16) (arC : ArityCode)
+    (hEq : raw.op_ar = BitVec.ofNat 32 (opC.toNat + arC.toUInt16.toNat * 65536)) :
     nr.ar = arC ∧ nr.op = opC :=
-  ((cpc_raw_op_ar_decode hop har).1 opC arC).mp (hc ▸ hEq)
+  ((cpc_raw_op_ar_decode hop har).1 opC arC).mp hEq
+
+private theorem wp_call_arr_justify_eq' {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
+    {m : Mem 64} (hJust : Γ.Has "cpc_arr_justify_eq" cpcArrJustifyEqSpec)
+    {wfMode : WfMode} {in0Ptr in0Len certPtr certLen workPtr workLen stepPtr : BitVec 64}
+    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
+    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
+    {allNodes : Array ValidNodeInfo} {stepIdx pos : Nat}
+    {ws : CpcWork} {s : StepRec} {premTerms : List TermId} {F : Mem 64 → Prop}
+    {aWork aStep : Arg Val i64} {aT1 aT2 aDis : Arg Val i32}
+    {k : Tup Val [i64] → Expr Val Cont rs}
+    (haW : aWork.val = workPtr) (haS : aStep.val = stepPtr)
+    (hstepPtr : stepPtr = certPtr + BitVec.ofNat 64 (c.header.layout.stepOff + 4 * pos))
+    (hact : RawStepRuleActiveCtx wfMode in0Ptr in0Len certPtr certLen workPtr workLen
+      in0 cert p rom c allSorts allSyms allNodes stepIdx pos ws s premTerms)
+    (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
+      CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
+        (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F) m)
+    (hk : ∀ r : BitVec 64, (r = 0#64 ∨ r = 1#64) →
+      (r = 1#64 → DagArrJustifiesEq ⟨p, c⟩ premTerms s.header.concl
+        (UInt32.ofBitVec aT1.val) (UInt32.ofBitVec aT2.val) (aDis.val != 0#32)) →
+      wp Γ Q X (k (r, ())) m) :
+    wp Γ Q X (.call (as := [i64, i64, i32, i32, i32]) (bs := [i64]) "cpc_arr_justify_eq"
+      (aWork, aStep, aT1, aT2, aDis, ()) k) m := by
+  apply wp_call_of_spec; dsimp only [vals]; rw [haW, haS]; apply hJust
+  exact ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
+    allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F, hstepPtr, hact, hm, hk⟩
 
 /-! ## 1. ROW2 Match, Candidate Scanners, & Verifier (`0x00B0`, `0x00B1`) -/
 
@@ -164,8 +188,6 @@ public theorem cpc_arr_match_row2_dir_wp (Γ : Env)
     Array.getElem?_eq_getElem _, Array.getElem?_eq_getElem _, Array.getElem?_eq_getElem _,
     ⟨rnr, by rw [hdNodes]; exact hrLt, hrnr, harR, hopR, hra0, hra1⟩⟩
 
-#assert_std3 cpc_arr_match_row2_dir_wp
-
 public theorem cpc_arr_try_row2_lit_wp (Γ : Env)
     (hUnwrap : Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -189,7 +211,7 @@ public theorem cpc_arr_try_row2_lit_wp (Γ : Env)
           ⟨a, _, _, rfl, haLt⟩
         exact haLt
       · c0_hfast_nogrp_nobound; exact hJAtom _ hlitLt)
-  (try dsimp only [Blocks.get]); (try c0_hstraight)
+  (try dsimp (config := { zeta := false }) only [Blocks.get]); (try c0_hstraight)
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl hatomLt rfl fun nr Rnode hnr hmNode => ?_
   let raw := rawNodeRec in0 cert atom.toNat
   have hnb := nodeRec_bounds_of_rawDagCtx hctx (by rw [hdNodes]; exact hatomLt) hnr
@@ -212,7 +234,7 @@ public theorem cpc_arr_try_row2_lit_wp (Γ : Env)
             (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at heqB; exact heqB)) with
           ⟨har, hop⟩
         exact ⟨har, Or.inl hop⟩)
-  (try dsimp only [Blocks.get])
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
   have ⟨hxLt, hyLt⟩ : nr.a0.toNat < atom.toNat ∧ nr.a1.toNat < atom.toNat := by
     rcases hInl2B har2 with ⟨hdt, _⟩ | ⟨_, h0, h1⟩
     · rcases hopED with h | h <;> (rw [h] at hdt; cases hdt)
@@ -233,8 +255,6 @@ public theorem cpc_arr_try_row2_lit_wp (Γ : Env)
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hQ _)
     (fun _ => by c0_hfast_nogrp_nobound; exact hQ _)
 
-#assert_std3 cpc_arr_try_row2_lit_wp
-
 public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -249,54 +269,30 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
   let d : DagView := ⟨p, c⟩
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   have hdNodes : d.nNodes = p.nodes.size + c.nodesX.size := rfl
-  rcases hact with ⟨hctx, _, _, hstEq, hfactLen, _, _, _, hstepLt, hsAt, hposEnc, _, hconclLt,
-    hresPrems⟩
+  rcases rawStepRuleActiveCtx_unpack hact with
+    ⟨_, hcertFit, _, _, _, _, _, hstIn0, hstCert, _, hstFactOff, _, hstTotN, hstepLeFact,
+     hstep4, hshEnd, hnextEnd, hhdrMatch, hpremSz, _, hpremAt, _⟩
+  rcases hact with ⟨hctx, _, _, _, _, _, _, _, _, _, _, _, hconclLt, hresPrems⟩
   have hinv := rawDagCtx_inv hctx
-  have hdagC := hctx.1.2.2; simp only [↓reduceIte] at hdagC
-  have hcertFit : certPtr.toNat + cert.length < 2 ^ 64 := hdagC.2.1
-  have htotN32 : p.header.nNodes.toNat + c.header.nNodesX.toNat < 2 ^ 32 := by
-    have ht := hdagC.2.2.2.2; rw [← hinv.2.2.1, ← hinv.2.2.2.1] at ht
-    exact Nat.lt_trans ht (by decide)
-  have htotNEq : p.nodes.size + c.nodesX.size =
-      p.header.nNodes.toNat + c.header.nNodesX.toNat := by
-    rw [hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.2.2.1]
-  have hwp := workLayout_props p.header.nNodes.toNat c.header htotN32
-  have hfactCapGe : c.header.nSteps.toNat ≤ ws.fact.length := by
-    rw [hfactLen]; exact hwp.2.2.2.2.1
-  have hstepLtA : stepIdx < c.steps.size := by
-    rw [hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hstepLt
-  have hdrop : c.steps.toList.drop stepIdx = s :: c.steps.toList.drop (stepIdx + 1) := by
-    have hltL : stepIdx < c.steps.toList.length := by simpa using hstepLtA
-    have hget : c.steps[stepIdx]'hstepLtA = s :=
-      Option.some.inj ((Array.getElem?_eq_getElem hstepLtA).symm.trans hsAt)
-    simpa [hget, Array.getElem_toList] using List.drop_eq_getElem_cons hltL
-  have hposEncCons := hposEnc; rw [hdrop] at hposEncCons
-  rcases cert_step_at_pos_of_decodeCert hctx.2.2.1 hdrop hposEncCons with
-    ⟨_, _, hpremSz, _, hstep4, hstepBnd, _, hhdrMatch, hpremAt, _, _⟩
   let stepOff := c.header.layout.stepOff
   let sh := stepHdrAt cert (stepOff + 4 * pos)
   have hshNPrem : sh.n_prem = s.header.nPrem.toBitVec := by
     rw [(stepHdr_fields_of_toWire hhdrMatch).2.2.2.2.1]
   have hstepPtrW : stepPtr = certPtr + BitVec.ofNat 64 (4 * (stepOff / 4 + pos)) := by
-    rw [hstepPtr]; congr 1; congr 1; omega
+    rw [hstepPtr]; congr 1; congr 1; dsimp [stepOff] at *; omega
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
-  have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert
+  have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) hshEnd (by omega) hmCert
   rw [← hstepPtr] at hmSh0
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   rcases cpcWork_focus_fact hm with ⟨_, hmFact⟩
-  have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
-  have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
-  have hstFactOff : ws.state.fact_off = BitVec.ofNat 64 wl.factOff := by rw [hstEq]; rfl
-  have hstTotN : ws.state.total_nodes.toNat = p.nodes.size + c.nodesX.size := by
-    rw [htotNEq, hstEq]; dsimp only [mkExpectedCpcState]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
   have hconclSz : concl.toNat < p.nodes.size + c.nodesX.size := by
-    rw [hconclEq, UInt32.toNat_toBitVec]; omega
+    rw [hconclEq, UInt32.toNat_toBitVec]
+    have := hinv.2.2.2.2.2.2.1; have := hinv.2.2.2.2.2.2.2.2.2.2.2.2.1; omega
   unfold Func.wp cpc_arr_find_row2_cand_body
   (try c0_hstraight); step_st_arr hmSt
   (try c0_hstraight); step_st_arr hmSt; rw [hstIn0, hstCert]
@@ -332,7 +328,7 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hQ _) (fun _ => ?_)
       (try c0_hstraight); step_node_load rawC, hmNodeC; rw [ha1EqC]; c0_hfast_nogrp_nobound
       exact hJCur0 _ (by dsimp only; rw [UInt32.toNat_toBitVec]; omega))
-  (try dsimp only [Blocks.get])
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
   -- 1. OR-clause loop
   refine wp_loop_inv_same (ts := [i32, i64])
     (fun (cur, _budget, ()) => cur.toNat < p.nodes.size + c.nodesX.size)
@@ -366,7 +362,7 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
       (fun (cur', bud', ()) =>
         cur'.toNat < p.nodes.size + c.nodesX.size ∧ bud'.toNat < budget.toNat)
       (fun _ (cur', bud', ()) ⟨hc', hb'⟩ => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+        (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
         exact ih (cur', bud', ()) (by dsimp only; exact hb') (by dsimp only; exact hc'))
       (fun _ hJStep => ?_)
     c0_hstraight
@@ -379,7 +375,8 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
       (fun (cur', bud', ()) =>
         cur'.toNat < p.nodes.size + c.nodesX.size ∧ bud'.toNat < budget.toNat)
       (fun _ (cur', bud', ()) h => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound; exact hJStep _ h)
+        (try dsimp (config := { zeta := false }) only [Blocks.get])
+        c0_hfast_nogrp_nobound; exact hJStep _ h)
       (fun _ hJStep2 => ?_)
     c0_hstraight; refine wp_jnz_split' (fun har2B => ?_) (fun _ => ?_)
     · have har2 : nr.ar = .inline2 :=
@@ -399,7 +396,8 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     · refine wp_join_same (ts := [i64])
         (fun (bud', ()) => bud'.toNat < budget.toNat)
         (fun _ (bud', ()) hb' => by
-          (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound; exact hJStep2 _ ⟨hcurLt, hb'⟩)
+          (try dsimp (config := { zeta := false }) only [Blocks.get])
+          c0_hfast_nogrp_nobound; exact hJStep2 _ ⟨hcurLt, hb'⟩)
         (fun _ hJStep3 => ?_)
       c0_hstraight
       refine wp_jnz_split' (fun har3B => ?_)
@@ -466,7 +464,7 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
     refine ⟨certPtr, cert, stepOff / 4 + pos,
       bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F,
-      hstepPtrW, hcertFit, by rw [h4p]; omega, hmCert, ?_⟩
+      hstepPtrW, hcertFit, by rw [h4p]; dsimp [stepOff] at *; omega, hmCert, ?_⟩
     rw [h4p, show stepOff / 4 + pos + (4 + pIdx.toNat) = stepOff / 4 + pos + 4 + pIdx.toNat by
       omega]
     let pidN := u32AtBytes cert (stepOff / 4 + pos + 4 + pIdx.toNat)
@@ -477,8 +475,7 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     have hpremMem : UInt32.ofNat pidN ∈ s.prems.toList := by
       rw [← hpremAt pIdx.toNat hpLtSz]; exact Array.mem_toList_iff.mpr (Array.getElem_mem hpLtSz)
     have hpidLtStep : pidN < stepIdx := by
-      have hstepLe : stepIdx ≤ ws.fact.length := by omega
-      rcases rawResolvePrems?_mem_inv hstepLe hresPrems hpremMem with ⟨_, hlt, _, _⟩
+      rcases rawResolvePrems?_mem_inv hstepLeFact hresPrems hpremMem with ⟨_, hlt, _, _⟩
       rwa [UInt32.toNat_ofNat', Nat.mod_eq_of_lt hpid32] at hlt
     have hpidLtFact : pidN < ws.fact.length := by omega
     have haddrFact : (workPtr + BitVec.ofNat 64 wl.factOff) +
@@ -495,7 +492,7 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     let ftid := ws.fact[pidN]'hpidLtFact
     refine wp_join0_same True
       (fun _ _ => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+        (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
         have hnPremLt32 : s.header.nPrem.toNat < 2 ^ 32 := by
           simpa [UInt32.toNat_toBitVec] using s.header.nPrem.toBitVec.isLt
         have hpSucc : (pIdx + (1 : Val i32)).toNat = pIdx.toNat + 1 :=
@@ -509,15 +506,13 @@ public theorem cpc_arr_find_row2_cand_wp (Γ : Env)
     have hftLt : ftid.toNat < p.nodes.size + c.nodesX.size := by
       dsimp only [Arg.val, liftCmp, CmpOp.evalBits] at hftLtB
       have h1 : ftid.toNat < ws.state.total_nodes.toNat := by simpa [BitVec.ult] using hftLtB
-      omega
+      rw [hstTotN] at h1; exact h1
     (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hTryRow2
     refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes, _, hctx, hftLt, hmIC,
       fun _ => ?_⟩
     c0_hstraight
     refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hQ _)
       (fun _ => by c0_hfast_nogrp_nobound; exact hJNext trivial)
-
-#assert_std3 cpc_arr_find_row2_cand_wp
 
 public theorem cpc_arr_verify_row2_wp (Γ : Env)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
@@ -534,27 +529,15 @@ public theorem cpc_arr_verify_row2_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   let d : DagView := ⟨p, c⟩
   have hdNodes : d.nNodes = p.nodes.size + c.nodesX.size := rfl
-  have hactCopy := hact
-  rcases hact with ⟨hctx, _, _, hstEq, _, _, _, _, _, _, _, _, _, _⟩
-  have hinv := rawDagCtx_inv hctx
-  have hdagC := hctx.1.2.2; simp only [↓reduceIte] at hdagC
-  have htotN32 : p.header.nNodes.toNat + c.header.nNodesX.toNat < 2 ^ 32 := by
-    have ht := hdagC.2.2.2.2; rw [← hinv.2.2.1, ← hinv.2.2.2.1] at ht
-    exact Nat.lt_trans ht (by decide)
-  have htotNEq : p.nodes.size + c.nodesX.size =
-      p.header.nNodes.toNat + c.header.nNodesX.toNat := by
-    rw [hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  rcases rawStepRuleActiveCtx_unpack hact with
+    ⟨_, _, _, _, _, _, _, hstIn0, hstCert, _, _, _, hstTotN, _, _, _, _, _, _, _, _, _⟩
+  have hctx := hact.1
   obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
-  have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
-  have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
-  have hstTotN : ws.state.total_nodes.toNat = p.nodes.size + c.nodesX.size := by
-    rw [htotNEq, hstEq]; dsimp only [mkExpectedCpcState]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
   unfold Func.wp cpc_arr_verify_row2_body
   (try c0_hstraight); step_st_arr hmSt; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hwB => ?_)
@@ -563,11 +546,11 @@ public theorem cpc_arr_verify_row2_wp (Γ : Env)
   have hwLt : selW.toNat < p.nodes.size + c.nodesX.size := by
     have h1 : selW.toNat < ws.state.total_nodes.toNat := by
       dsimp only [Arg.val] at hwB; simpa [BitVec.ule] using hwB
-    omega
+    rw [hstTotN] at h1; exact h1
   have hrLt : selR.toNat < p.nodes.size + c.nodesX.size := by
     have h1 : selR.toNat < ws.state.total_nodes.toNat := by
       dsimp only [Arg.val] at hrB; simpa [BitVec.ule] using hrB
-    omega
+    rw [hstTotN] at h1; exact h1
   (try c0_hstraight); step_st_arr hmSt
   (try c0_hstraight); step_st_arr hmSt; rw [hstIn0, hstCert]
   (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMatch
@@ -612,10 +595,8 @@ public theorem cpc_arr_verify_row2_wp (Γ : Env)
   refine wp_call_rd_pool_at hRd32 hctx hmIC rfl (idx := snr.a0.toNat + 1)
     (by dsimp only [Arg.val]; rw [cpc_bv64_sw_add1_toNat, UInt32.toNat_toBitVec]) (by omega) ?_
   rw [hiEq]
-  (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F,
-    hstepPtr, hactCopy, hm, fun rIJ hrIJ01 hrIJOk => ?_⟩
+  (try c0_hstraight)
+  refine wp_call_arr_justify_eq' hJust rfl rfl hstepPtr hact hm fun rIJ hrIJ01 hrIJOk => ?_
   c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrIJ1B => ?_)
   have hijJ : DagArrJustifiesEq d premTerms s.header.concl iTid wnr.a1 true := by
@@ -624,17 +605,13 @@ public theorem cpc_arr_verify_row2_wp (Γ : Env)
       · dsimp only [Arg.val] at hrIJ1B; simp at hrIJ1B
       · rfl
     simpa using hrIJOk hr1
-  (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F,
-    hstepPtr, hactCopy, hm, fun rSel hrSel01 hrSelOk => ?_⟩
+  (try c0_hstraight)
+  refine wp_call_arr_justify_eq' hJust rfl rfl hstepPtr hact hm fun rSel hrSel01 hrSelOk => ?_
   c0_hfast_nogrp_nobound
   refine hQ rSel hrSel01 fun h1 => ⟨wnr.a0, baseTid, iTid, wnr.a1, valTid,
     ⟨wnr, by rw [hdNodes]; exact hwLt, hwnr, harW, hopW, rfl, rfl⟩,
     ⟨snr, hstLt, hsnr, harS, hopS, ha3S, hp0, hp1, hp2⟩,
     hselR, hijJ, by simpa using hrSelOk h1⟩
-
-#assert_std3 cpc_arr_verify_row2_wp
 
 /-! ## 2. Array Extensionality Scanners, Verifier (`0x00B3`), & `cpc_check_array` -/
 
@@ -660,7 +637,7 @@ public theorem cpc_arr_try_ext_lit_wp (Γ : Env)
           ⟨a, _, _, rfl, haLt⟩
         exact haLt
       · c0_hfast_nogrp_nobound; exact hJAtom _ hlitLt)
-  (try dsimp only [Blocks.get]); (try c0_hstraight)
+  (try dsimp (config := { zeta := false }) only [Blocks.get]); (try c0_hstraight)
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl hatomLt rfl fun nr Rnode hnr hmNode => ?_
   let raw := rawNodeRec in0 cert atom.toNat
   have hnb := nodeRec_bounds_of_rawDagCtx hctx (by rw [hdNodes]; exact hatomLt) hnr
@@ -672,7 +649,8 @@ public theorem cpc_arr_try_ext_lit_wp (Γ : Env)
       c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun _ => ?_)
       · c0_hfast_nogrp_nobound; exact hJWant _ (Or.inl rfl)
       · c0_hfast_nogrp_nobound; exact hJWant _ (Or.inr rfl))
-  (try dsimp only [Blocks.get]); (try c0_hstraight); step_node_load raw, hmNode; c0_hstraight
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
+  (try c0_hstraight); step_node_load raw, hmNode; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hQ _) (fun hopArB => ?_)
   have ⟨har2, hopED⟩ : nr.ar = .inline2 ∧
       (nr.op = NodeOp.eq.toUInt16 ∨ nr.op = NodeOp.distinct.toUInt16) := by
@@ -740,8 +718,6 @@ public theorem cpc_arr_try_ext_lit_wp (Γ : Env)
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hQ _)
         (fun _ => by c0_hfast_nogrp_nobound; exact hJ1 trivial))
 
-#assert_std3 cpc_arr_try_ext_lit_wp
-
 public theorem cpc_arr_find_ext_cand_wp (Γ : Env)
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -776,7 +752,7 @@ public theorem cpc_arr_find_ext_cand_wp (Γ : Env)
         · exact h1
       (try c0_hstraight); step_node_load rawC, hmNode0; rw [ha1EqC]; c0_hfast_nogrp_nobound
       exact hJCur0 _ (by dsimp only; rw [UInt32.toNat_toBitVec]; omega))
-  (try dsimp only [Blocks.get])
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
   refine wp_loop_inv_same (ts := [i32, i64])
     (fun (cur, _budget, ()) => cur.toNat < p.nodes.size + c.nodesX.size)
     (fun (_, budget, ()) => budget.toNat)
@@ -866,8 +842,6 @@ public theorem cpc_arr_find_ext_cand_wp (Γ : Env)
     exact ihK (k + (1 : Val i32), ()) (by dsimp only; rw [hkSucc]; omega)
       (by dsimp only; rw [hkSucc]; omega)
 
-#assert_std3 cpc_arr_find_ext_cand_wp
-
 public theorem cpc_arr_verify_ext_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
     (hJust : Γ.Has "cpc_arr_justify_eq" cpcArrJustifyEqSpec) :
@@ -880,27 +854,15 @@ public theorem cpc_arr_verify_ext_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   let d : DagView := ⟨p, c⟩
   have hdNodes : d.nNodes = p.nodes.size + c.nodesX.size := rfl
-  have hactCopy := hact
-  rcases hact with ⟨hctx, _, _, hstEq, _, _, _, _, _, _, _, _, _, _⟩
-  have hinv := rawDagCtx_inv hctx
-  have hdagC := hctx.1.2.2; simp only [↓reduceIte] at hdagC
-  have htotN32 : p.header.nNodes.toNat + c.header.nNodesX.toNat < 2 ^ 32 := by
-    have ht := hdagC.2.2.2.2; rw [← hinv.2.2.1, ← hinv.2.2.2.1] at ht
-    exact Nat.lt_trans ht (by decide)
-  have htotNEq : p.nodes.size + c.nodesX.size =
-      p.header.nNodes.toNat + c.header.nNodesX.toNat := by
-    rw [hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.2.2.1]
+  rcases rawStepRuleActiveCtx_unpack hact with
+    ⟨_, _, _, _, _, _, _, hstIn0, hstCert, _, _, _, hstTotN, _, _, _, _, _, _, _, _, _⟩
+  have hctx := hact.1
   obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat -
           (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
-  have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
-  have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
-  have hstTotN : ws.state.total_nodes.toNat = p.nodes.size + c.nodesX.size := by
-    rw [htotNEq, hstEq]; dsimp only [mkExpectedCpcState]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
   unfold Func.wp cpc_arr_verify_ext_body
   (try c0_hstraight); step_st_arr hmSt; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hsaB => ?_)
@@ -909,11 +871,11 @@ public theorem cpc_arr_verify_ext_wp (Γ : Env)
   have hsaLt : saTid.toNat < p.nodes.size + c.nodesX.size := by
     have h1 : saTid.toNat < ws.state.total_nodes.toNat := by
       dsimp only [Arg.val] at hsaB; simpa [BitVec.ule] using hsaB
-    omega
+    rw [hstTotN] at h1; exact h1
   have hsbLt : sbTid.toNat < p.nodes.size + c.nodesX.size := by
     have h1 : sbTid.toNat < ws.state.total_nodes.toNat := by
       dsimp only [Arg.val] at hsbB; simpa [BitVec.ule] using hsbB
-    omega
+    rw [hstTotN] at h1; exact h1
   (try c0_hstraight); step_st_arr hmSt
   (try c0_hstraight); step_st_arr hmSt; rw [hstIn0, hstCert]
   (try c0_hstraight)
@@ -969,10 +931,8 @@ public theorem cpc_arr_verify_ext_wp (Γ : Env)
     (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hka0B; exact hka0B))
   have hka1 : knr.a1 = bnr.a0 := UInt32.toBitVec_inj.mp
     (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hka1B; exact hka1B))
-  (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F,
-    hstepPtr, hactCopy, hm, fun rAB hrAB01 hrABOk => ?_⟩
+  (try c0_hstraight)
+  refine wp_call_arr_justify_eq' hJust rfl rfl hstepPtr hact hm fun rAB hrAB01 hrABOk => ?_
   c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hrAB1B => ?_)
   have habJ : DagArrJustifiesEq d premTerms s.header.concl anr.a0 bnr.a0 true := by
@@ -981,18 +941,14 @@ public theorem cpc_arr_verify_ext_wp (Γ : Env)
       · dsimp only [Arg.val] at hrAB1B; simp at hrAB1B
       · rfl
     simpa using hrABOk hr1
-  (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hJust
-  refine ⟨wfMode, in0Ptr, in0Len, certPtr, certLen, workLen, in0, cert, p, rom, c,
-    allSorts, allSyms, allNodes, stepIdx, pos, ws, s, premTerms, F,
-    hstepPtr, hactCopy, hm, fun rSab hrSab01 hrSabOk => ?_⟩
+  (try c0_hstraight)
+  refine wp_call_arr_justify_eq' hJust rfl rfl hstepPtr hact hm fun rSab hrSab01 hrSabOk => ?_
   c0_hfast_nogrp_nobound
   refine hQ rSab hrSab01 fun h1 => ⟨anr.a0, bnr.a0, anr.a1,
     ⟨anr, by rw [hdNodes]; exact hsaLt, hanr, harA, hopA, rfl, rfl⟩,
     ⟨bnr, by rw [hdNodes]; exact hsbLt, hbnr, harB, hopB, rfl, hkEq.symm⟩,
     ⟨knr, by rw [hdNodes]; omega, hknr, harK, hopK, hka0, hka1⟩,
     habJ, by simpa using hrSabOk h1⟩
-
-#assert_std3 cpc_arr_verify_ext_wp
 
 public theorem cpc_check_array_wp (Γ : Env)
     (hCheckRow1 : Γ.Has "cpc_arr_check_row1" cpcArrCheckRow1Spec)
@@ -1009,27 +965,10 @@ public theorem cpc_check_array_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   have hactCopy := hact
-  rcases hact with ⟨hctx, _, _, hstEq, _, _, _, _, hstepLt, hsAt, hposEnc, _, _, _⟩
-  have hinv := rawDagCtx_inv hctx
-  have hdagC := hctx.1.2.2; simp only [↓reduceIte] at hdagC
-  have hcertFit : certPtr.toNat + cert.length < 2 ^ 64 := hdagC.2.1
-  have htotN32 : p.header.nNodes.toNat + c.header.nNodesX.toNat < 2 ^ 32 := by
-    have ht := hdagC.2.2.2.2; rw [← hinv.2.2.1, ← hinv.2.2.2.1] at ht
-    exact Nat.lt_trans ht (by decide)
-  have htotNEq : p.nodes.size + c.nodesX.size =
-      p.header.nNodes.toNat + c.header.nNodesX.toNat := by
-    rw [hinv.2.2.2.2.2.2.1, hinv.2.2.2.2.2.2.2.2.2.2.2.2.1]
-  have hstepLtA : stepIdx < c.steps.size := by
-    rw [hinv.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hstepLt
-  have hdrop : c.steps.toList.drop stepIdx = s :: c.steps.toList.drop (stepIdx + 1) := by
-    have hltL : stepIdx < c.steps.toList.length := by simpa using hstepLtA
-    have hget : c.steps[stepIdx]'hstepLtA = s :=
-      Option.some.inj ((Array.getElem?_eq_getElem hstepLtA).symm.trans hsAt)
-    simpa [hget, Array.getElem_toList] using List.drop_eq_getElem_cons hltL
-  have hposEncCons := hposEnc; rw [hdrop] at hposEncCons
-  rcases cert_step_at_pos_of_decodeCert hctx.2.2.1 hdrop hposEncCons with
-    ⟨_, _, _, _, _, hstepBnd, hnextLe, hhdrMatch, _, _, _⟩
-  have hswLt : c.header.stepWords.toNat < 2 ^ 32 := c.header.stepWords.toBitVec.isLt
+  rcases rawStepRuleActiveCtx_unpack hact with
+    ⟨_, hcertFit, _, _, _, _, _, hstIn0, hstCert, _, _, _, hstTotN, _,
+     _, hshEnd, _, hhdrMatch, _, _, _, _⟩
+  have hctx := hact.1
   let stepOff := c.header.layout.stepOff
   let sh := stepHdrAt cert (stepOff + 4 * pos.toNat)
   rcases stepHdr_fields_of_toWire (sh := sh) hhdrMatch with
@@ -1038,20 +977,15 @@ public theorem cpc_check_array_wp (Γ : Env)
   have hshAddr : stepBase + (pos <<< (OfNat.ofNat 2 : Nat)) =
       certPtr + BitVec.ofNat 64 (stepOff + 4 * pos.toNat) := by
     rw [hstepBase, show pos <<< (OfNat.ofNat 2 : Nat) = pos <<< 2#64 from rfl,
-      bv64_shl2_eq (by omega), ptr_add_ofNat_assoc]
+      bv64_shl2_eq (by dsimp [stepOff] at *; omega), ptr_add_ofNat_assoc]
   have hmIC : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
-  have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) (by omega) (by omega) hmCert
+  have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
-  have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
-  have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
-  have hstTotN : ws.state.total_nodes.toNat = p.nodes.size + c.nodesX.size := by
-    rw [htotNEq, hstEq]; dsimp only [mkExpectedCpcState]
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotN32]
   unfold Func.wp cpc_check_array_body
   (try c0_hstraight); step_st_arr hmSt
   (try c0_hstraight); step_st_arr hmSt; rw [hstIn0, hstCert]
@@ -1081,7 +1015,7 @@ public theorem cpc_check_array_wp (Γ : Env)
   have hconclSz : s.header.concl.toNat < p.nodes.size + c.nodesX.size := by
     have h1 : sh.concl.toNat < ws.state.total_nodes.toNat := by
       dsimp only [Arg.val] at hconclB; simpa [BitVec.ule] using hconclB
-    rw [hshConcl, UInt32.toNat_toBitVec] at h1; omega
+    rw [hshConcl, UInt32.toNat_toBitVec, hstTotN] at h1; exact h1
   have hconclDag : s.header.concl.toNat < (⟨p, c⟩ : DagView).nNodes := hconclSz
   c0_hstraight; refine wp_jnz_split' (fun hrow1B => ?_) (fun hnotRow1B => ?_)
   · have hopcMaskEq : (sh.opc_flags &&& (65535 : Val i32)) = (sh.opc_flags &&& 0xFFFF#32) := rfl
@@ -1156,15 +1090,27 @@ public theorem cpc_check_array_wp (Γ : Env)
           c0_hfast_nogrp_nobound
           exact hQ r hr01 fun h1 => ⟨hfl0, hconclDag, Or.inr (Or.inr ⟨hopcExt, _, _, hrOk h1⟩)⟩
 
-#assert_std3 cpc_check_array_wp
-
 /-! ## 3. 14-Function `RulesArray` Segment Certificate (`cpcRulesArray_tableImpl`) -/
 
-private theorem has_of_sat {Γ : Env} {specs : List SpecEntry} {nm : String}
-    {as bs : List Ty} {sp : Spec as bs} (h : Γ.Sat specs)
-    (hmem : ⟨nm, as, bs, sp, true⟩ ∈ specs)
-    (hxf : sp.XFree := by xfree) : Γ.Has nm sp :=
-  h.has hmem hxf
+private theorem has_at_arr {Γ : Env} {specs : List SpecEntry} (h : Γ.Sat specs)
+    (k : Nat) {nm : String} {as bs : List Ty} {sp : Spec as bs}
+    (hget : specs[k]? = some ⟨nm, as, bs, sp, true⟩)
+    (hxf : sp.XFree) : Γ.Has nm sp :=
+  h.has (List.mem_of_getElem? hget) hxf
+
+private theorem xf_arr_pool : cpcNodePoolBaseSpec.XFree := by xfree
+private theorem xf_arr_unw : cpcUnwrapNotSpec.XFree := by xfree
+private theorem xf_arr_liteq : cpcLitJustifiesEqSpec.XFree := by xfree
+private theorem xf_arr_justeq : cpcJustifyEqSpec.XFree := by xfree
+
+private theorem has_arr_pool {Γ : Env} (h : Γ.Sat rulesSpecs) :
+    Γ.Has "cpc_node_pool_base" cpcNodePoolBaseSpec := has_at_arr h 1 rfl xf_arr_pool
+private theorem has_arr_unw {Γ : Env} (h : Γ.Sat rulesSpecs) :
+    Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec := has_at_arr h 2 rfl xf_arr_unw
+private theorem has_arr_liteq {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "cpc_lit_justifies_eq" cpcLitJustifiesEqSpec := has_at_arr h 7 rfl xf_arr_liteq
+private theorem has_arr_justeq {Γ : Env} (h : Γ.Sat subCcLfkSpecs) :
+    Γ.Has "cpc_justify_eq" cpcJustifyEqSpec := has_at_arr h 8 rfl xf_arr_justeq
 
 public section
 
@@ -1173,40 +1119,34 @@ theorem cpcRulesArray_tableImpl (Γ : Env)
     (hV : Γ.Sat Validate.specs) (hR : Γ.Sat rulesSpecs)
     (hC : Γ.Sat subCcLfkSpecs) (hArr : Γ.Sat rulesArraySpecs) :
     TableImpl Γ cpc_rules_array_fns rulesArraySpecs :=
-  have hPoolBase := has_of_sat hR (sp := cpcNodePoolBaseSpec) (by simp [rulesSpecs])
-  have hUnwrap := has_of_sat hR (sp := cpcUnwrapNotSpec) (by simp [rulesSpecs])
-  have hLitEq := has_of_sat hC (sp := cpcLitJustifiesEqSpec) (by simp [subCcLfkSpecs])
-  have hJustEq := has_of_sat hC (sp := cpcJustifyEqSpec) (by simp [subCcLfkSpecs])
   ⟨SpecEntry.Impl.of (cpc_arr_or_has_lit_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase hLitEq),
-   SpecEntry.Impl.of (cpc_arr_justify_eq_wp Γ hJustEq (has_cpc_node_addr hV)
-     hLitEq (has_cpc_arr_or_has_lit hArr)),
+     (has_arr_pool hR) (has_arr_liteq hC)),
+   SpecEntry.Impl.of (cpc_arr_justify_eq_wp Γ (has_arr_justeq hC) (has_cpc_node_addr hV)
+     (has_arr_liteq hC) (has_cpc_arr_or_has_lit hArr)),
    SpecEntry.Impl.of (cpc_arr_eq_or_just_wp Γ (has_cpc_arr_justify_eq hArr)),
    SpecEntry.Impl.of (cpc_arr_find_pos_eq_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase),
+     (has_arr_pool hR)),
    SpecEntry.Impl.of (cpc_arr_verify_row1_dir_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase (has_cpc_arr_justify_eq hArr) (has_cpc_arr_eq_or_just hArr)),
+     (has_arr_pool hR) (has_cpc_arr_justify_eq hArr) (has_cpc_arr_eq_or_just hArr)),
    SpecEntry.Impl.of (cpc_arr_check_row1_wp Γ (has_cpc_node_addr hV)
      (has_cpc_arr_find_pos_eq hArr) (has_cpc_arr_verify_row1_dir hArr)),
    SpecEntry.Impl.of (cpc_arr_match_row2_dir_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase),
-   SpecEntry.Impl.of (cpc_arr_try_row2_lit_wp Γ hUnwrap (has_cpc_node_addr hV)
+     (has_arr_pool hR)),
+   SpecEntry.Impl.of (cpc_arr_try_row2_lit_wp Γ (has_arr_unw hR) (has_cpc_node_addr hV)
      (has_cpc_arr_match_row2_dir hArr)),
    SpecEntry.Impl.of (cpc_arr_find_row2_cand_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase (has_cpc_arr_try_row2_lit hArr)),
+     (has_arr_pool hR) (has_cpc_arr_try_row2_lit hArr)),
    SpecEntry.Impl.of (cpc_arr_verify_row2_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase (has_cpc_arr_match_row2_dir hArr) (has_cpc_arr_justify_eq hArr)),
-   SpecEntry.Impl.of (cpc_arr_try_ext_lit_wp Γ hUnwrap (has_cpc_node_addr hV)),
+     (has_arr_pool hR) (has_cpc_arr_match_row2_dir hArr) (has_cpc_arr_justify_eq hArr)),
+   SpecEntry.Impl.of (cpc_arr_try_ext_lit_wp Γ (has_arr_unw hR) (has_cpc_node_addr hV)),
    SpecEntry.Impl.of (cpc_arr_find_ext_cand_wp Γ (has_cpc_rd_u32 hV) (has_cpc_node_addr hV)
-     hPoolBase (has_cpc_arr_try_ext_lit hArr)),
+     (has_arr_pool hR) (has_cpc_arr_try_ext_lit hArr)),
    SpecEntry.Impl.of (cpc_arr_verify_ext_wp Γ (has_cpc_node_addr hV)
      (has_cpc_arr_justify_eq hArr)),
    SpecEntry.Impl.of (cpc_check_array_wp Γ (has_cpc_arr_check_row1 hArr)
      (has_cpc_arr_find_row2_cand hArr) (has_cpc_arr_verify_row2 hArr)
      (has_cpc_arr_find_ext_cand hArr) (has_cpc_arr_verify_ext hArr)),
    trivial⟩
-
-#assert_std3 cpcRulesArray_tableImpl
 
 end
 

@@ -72,8 +72,13 @@ private def mkHintsExpr (pfx : Name) (h : x64Isa.Hints) : CoreM Lean.Expr := do
   let base := Lean.toExpr ({ h with crossData := [] } : x64Isa.Hints)
   if h.crossData.isEmpty then return base
   let cdE ← mkChunkedNatListExpr pfx h.crossData.toArray
+  let some sInfo := Lean.getStructureInfo? (← getEnv) ``LeanQbe.T.Hints
+    | throwError "mkHintsExpr: missing Hints structure info"
+  let some fieldIdx := sInfo.fieldNames.idxOf? `crossData
+    | throwError "mkHintsExpr: missing Hints.crossData field"
   let args := base.getAppArgs
-  return mkAppN base.getAppFn (args.set! (args.size - 2) cdE)
+  let argIdx := args.size - sInfo.fieldNames.size + fieldIdx
+  return mkAppN base.getAppFn (args.set! argIdx cdE)
 
 private def mkHintsListExpr (pfx : Name) (hs : List x64Isa.Hints) : CoreM Lean.Expr := do
   let hTy := Lean.toTypeExpr x64Isa.Hints

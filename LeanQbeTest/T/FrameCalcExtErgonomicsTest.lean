@@ -161,6 +161,20 @@ private theorem fsplit_func_wpRo_test (ro : RoState) (Γ : Env) (Q : Post [i64])
   fsplit_wp heq
   exact h
 
+/-- `fsplit_wp` inside `sym =>` on an already-unfolded `Expr` head whose `*_eq` theorem has
+extra unused binders must restore `MetaM` state and fall back cleanly to `apply`. -/
+private theorem fsplit_wp_sym_unfolded_fallback_test (ro : RoState) (Γ : Env) (Q : Post [i64])
+    (X : XPost) (idx : Val i32) (c1 : Val i64) (m : Mem 64)
+    (h : wpRo ro Γ Q X (comboTblB idx c1) m) :
+    wpRo ro Γ Q X
+      (.callTable tblB (as := [i64]) (bs := [i64]) (.var idx) (.var c1, ()) fun c2 =>
+        .group (sig := [[i64]])
+          (fun _Js => .cons (fun b => .ret (.var b.1, ())) .nil)
+          (fun Js => .jump Js.1 (.var c2.1, ()))) m := by
+  sym =>
+    ftactic =>
+      fsplit_wp combo_tbl_b_wpRo_stub ro Γ Q X idx c1 m h
+
 /-- `wpRo_blocks_get_here` projection bridge on SLRO `group` blocks. -/
 private theorem wpRo_blocks_get_here_test (ro : RoState) (Γ : Env) (Q : Post [i64]) (X : XPost)
     (b : Val i64) (m : Mem 64) (h : Q (b, ()) m) :
@@ -408,6 +422,68 @@ private theorem spatial_reassemble_slice_test (a b : BitVec 64)
     (bytes b (bs.take lo ++ zs ++ bs.drop (lo + len)) ⋆ R) m2 :=
   ⟨array64_reassemble_slice hlo1 hy1 hm1, bytes_reassemble_slice hlo2 hy2 hfit hm2⟩
 
+private inductive StructTag | f0 | f1 deriving DecidableEq
+
+private structure StructSt where
+  f0 : List (BitVec 64)
+  f1 : List (BitVec 64)
+
+private def StructSt.get (s : StructSt) : (t : StructTag) → List (BitVec 64)
+  | .f0 => s.f0
+  | .f1 => s.f1
+
+private def StructSt.set (s : StructSt) (t : StructTag) (v : List (BitVec 64)) : StructSt :=
+  match t with
+  | .f0 => { s with f0 := v }
+  | .f1 => { s with f1 := v }
+
+private def structLens (p0 p1 : BitVec 64) : SetLens StructTag StructSt where
+  tags := [.f0, .f1]
+  nodup := by decide
+  Val := fun _ => List (BitVec 64)
+  get := StructSt.get
+  set := StructSt.set
+  pred := fun
+    | .f0, v => array64 p0 v
+    | .f1, v => array64 p1 v
+  get_set_self := fun _ t _ => by cases t <;> rfl
+  get_set_ne := fun _ t1 t2 _ h => by
+    cases t1 <;> cases t2 <;> simp_all [StructSt.get, StructSt.set]
+
+/-- `focus_slice` on a custom `structure`-backed `SetLens` wrapped in `.set` (including `let`-bound
+`.set` chains) reduces `StructSt.get` to the underlying field projection so `fsteps_nogrp`
+discharges bounds checks against `s.f0.length`. -/
+private theorem focus_slice_struct_set_reduce_test (Γ : Env) (X : XPost) (p0 p1 : BitVec 64)
+    (s : StructSt) (v1 v1' : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (h0 : 0 < s.f0.length)
+    (hm : (Ws.At (structLens p0 p1).toStateLens ((s.set .f1 v1).set .f1 v1') ⋆ R) m) :
+    wp Γ (rs := [i64]) (fun r m' => r.1 = s.f0[0] ∧
+      (Ws.At (structLens p0 p1).toStateLens ((s.set .f1 v1).set .f1 v1') ⋆ R) m') X
+      (.load i64 (.var p0) fun v => .ret (Arg.var v, ())) m := by
+  let s1 := s.set .f1 v1
+  have hm' : (Ws.At (structLens p0 p1).toStateLens (s1.set .f1 v1') ⋆ R) m := hm
+  clear hm
+  focus_slice [.f0, .f1] at hm'
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      unfocus_slice at hm'
+      exact ⟨rfl, hm'⟩
+
+private def UnrelatedWrap.set (_a _b : Nat) (s : StructSt) : StructSt := s
+
+/-- Audit R97 `P1-8`: `extractSetLensSet?` must return `none` cleanly (no uncaught `mkAppOptM`
+type-mismatch crash) when encountering an unrelated `*.set` term with `≥ 3` arguments. -/
+private theorem focus_slice_unrelated_dot_set_no_crash_test (Γ : Env) (X : XPost)
+    (p0 p1 : BitVec 64) (s : StructSt) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m) :
+    wp Γ (rs := [i64]) (fun r m' => r.1 = 0#64 ∧
+      (Ws.At (structLens p0 p1).toStateLens (UnrelatedWrap.set 1 2 s) ⋆ R) m') X
+      (.ret (Arg.imm (0#64 : Val i64), ())) m := by
+  focus_slice [.f0] at hm
+  unfocus_slice at hm
+  exact ⟨rfl, hm⟩
+
 /-- SLRO `SetLens.updateSlice1_wpRo` combinator on `ErgoWs`. -/
 private theorem setlens_updateSlice1_wpRo_test (ro : RoState) (Γ : Env) (X : XPost)
     (p0 p1 p2 p3 : BitVec 64) (s : ErgoWs) (R : Mem 64 → Prop) (m : Mem 64)
@@ -568,12 +644,14 @@ end ScopedGrindPack
   -- Suite theorems
   ``combo_ro_lut_head, ``combo_stack1_body_head, ``combo_stack2_head, ``combo_tbl_b_head,
   ``combo_slice_eq_check, ``fsplit_wpRo_auto_eq_test, ``fsplit_wpRo_direct_eq_test,
-  ``fsplit_func_wpRo_test, ``wpRo_blocks_get_here_test, ``c0_ast_eq_slro_stackalloc_test,
-  ``rw_two_helper_spec, ``mut_two_helper_spec, ``fcall_multislice_rw_repack_test,
-  ``fcall_multislice_mut2_repack_test, ``fcall_pure_closer_hook_test,
-  ``ws_congr_agree_multihop_test, ``slice_congr_rest_from_pointwise_test,
-  ``ws_congr_sub_untouched_test, ``slice_congr_list_array_spatial_test,
-  ``slice_congr_in_sym_test, ``spatial_reassemble_slice_test,
+  ``fsplit_func_wpRo_test, ``fsplit_wp_sym_unfolded_fallback_test, ``wpRo_blocks_get_here_test,
+  ``c0_ast_eq_slro_stackalloc_test, ``rw_two_helper_spec, ``mut_two_helper_spec,
+  ``fcall_multislice_rw_repack_test, ``fcall_multislice_mut2_repack_test,
+  ``fcall_pure_closer_hook_test, ``ws_congr_agree_multihop_test,
+  ``slice_congr_rest_from_pointwise_test, ``ws_congr_sub_untouched_test,
+  ``slice_congr_list_array_spatial_test, ``slice_congr_in_sym_test,
+  ``spatial_reassemble_slice_test, ``focus_slice_struct_set_reduce_test,
+  ``focus_slice_unrelated_dot_set_no_crash_test,
   ``setlens_updateSlice1_wpRo_test, ``grind_list_set_getD_pack_test,
   ``grind_list_take_drop_append_replicate_pack_test,
   ``grind_list_getElem?_some_implications_test, ``grind_array_extract_toList_pack_test,

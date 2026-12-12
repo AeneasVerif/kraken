@@ -66,32 +66,46 @@ private partial def isLocalNonMemRef (ctx : CheckCtx) : CppExpr → Option Strin
     | _ => isLocalNonMemRef ctx arr
   | _ => none
 
-private partial def isConstTableRootedExpr (sym : SymbolTable) : CppExpr → Bool
-  | .var nm => sym.constTables.contains nm
+private partial def isConstTableRootedExpr (ctx : CheckCtx) : CppExpr → Bool
+  | .var nm =>
+    ctx.sym.constTables.contains nm ||
+    (ctx.lookupLocal nm).map (·.pointsToConstTable) == some true
   | .cast _ s | .staticCast _ s | .reinterpretCast _ s
   | .unary .addrOf s | .unary .deref s | .field s _ | .arrow s _ =>
-    isConstTableRootedExpr sym s
-  | .index a _ => isConstTableRootedExpr sym a
+    isConstTableRootedExpr ctx s
+  | .index a _ => isConstTableRootedExpr ctx a
   | .binary .add l r | .binary .sub l r =>
-    isConstTableRootedExpr sym l || isConstTableRootedExpr sym r
-  | .ternary _ t f => isConstTableRootedExpr sym t || isConstTableRootedExpr sym f
+    isConstTableRootedExpr ctx l || isConstTableRootedExpr ctx r
+  | .ternary _ t f => isConstTableRootedExpr ctx t || isConstTableRootedExpr ctx f
   | _ => false
 
-private partial def isConstTableRootedLVal (sym : SymbolTable) : CppLVal → Bool
-  | .var nm => sym.constTables.contains nm
-  | .deref p | .arrow p _ | .exprDot p _ => isConstTableRootedExpr sym p
-  | .index a _ => isConstTableRootedExpr sym a
-  | .dot b _ => isConstTableRootedLVal sym b
+private partial def isConstTableRootedLVal (ctx : CheckCtx) : CppLVal → Bool
+  | .var nm =>
+    ctx.sym.constTables.contains nm ||
+    (ctx.lookupLocal nm).map (·.pointsToConstTable) == some true
+  | .deref p | .arrow p _ | .exprDot p _ => isConstTableRootedExpr ctx p
+  | .index a _ => isConstTableRootedExpr ctx a
+  | .dot b _ => isConstTableRootedLVal ctx b
 
-private def checkNoMutableConstTableCast (sym : SymbolTable) (rty : QualType)
+private def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
     (src : CppExpr) : Except String Unit := do
-  if isConstTableRootedExpr sym src then
+  if isConstTableRootedExpr ctx src then
     match rty.ty with
     | .ptr inner | .ref inner =>
-      if qualTypeHasMutableField sym inner then
+      if qualTypeHasMutableField ctx.sym inner then
         throw (s!"cannot cast read-only constant table to pointer/reference to " ++
           s!"{repr inner} containing a 'mutable' field")
     | _ => pure ()
+
+private def canCarryConstTablePtr (qt : QualType) : Bool :=
+  match qt.ty with
+  | .ptr _ | .ref _ | .rvalRef _ | .int _ 64 => true
+  | _ => false
+
+private def markLocalConstTable (ctx : CheckCtx) (nm : String) : CheckCtx :=
+  { ctx with
+    locals := ctx.locals.map fun lv =>
+      if lv.name == nm then { lv with pointsToConstTable := true } else lv }
 
 private def resolveFnOrTableRef? (ctx : CheckCtx) (canon label : String) :
     Except String (Option TypedExpr) := do
@@ -222,7 +236,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "C-style cast" false rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx.sym rty ts.expr
+      checkNoMutableConstTableCast ctx rty ts.expr
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "C-style cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
@@ -231,7 +245,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "static_cast" false rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx.sym rty ts.expr
+      checkNoMutableConstTableCast ctx rty ts.expr
       if let .fnPtr retTy paramTys := rty.ty then
         let ce ← tryCoerceToFnPtr ctx.sym retTy paramTys ts "static_cast" ctx.enclosingClass
         return { expr := ce, ty := rty }
@@ -240,7 +254,7 @@ mutual
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
       let ts ← checkExpr hooks ctx sub
       checkCastCompat ctx.sym "reinterpret_cast" true rty ts ctx.enclosingClass
-      checkNoMutableConstTableCast ctx.sym rty ts.expr
+      checkNoMutableConstTableCast ctx rty ts.expr
       pure { expr := .cast rty ts.expr, ty := rty }
     | .sizeofTy ty =>
       let rty ← resolveTypeInScope ctx.sym ctx.curNs ctx.curUsings ty
@@ -641,7 +655,7 @@ mutual
       match tp.ty.stripRef.ty with
       | .ptr inner =>
         let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass inner.ty fld
-        let isRo := isConstTableRootedExpr ctx.sym tp.expr
+        let isRo := isConstTableRootedExpr ctx tp.expr
         let err? :=
           if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
           else if isRo then
@@ -693,7 +707,7 @@ mutual
         ctx.checkNotFrozenVar rootNm
       let (base', baseTy, baseErr?) ← checkLValPath hooks ctx base
       let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass baseTy.ty fld
-      let isRo := isConstTableRootedLVal ctx.sym base'
+      let isRo := isConstTableRootedLVal ctx base'
       let err? :=
         if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
         else if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
@@ -705,7 +719,7 @@ mutual
       if !tb.isLVal then
         throw s!"cannot modify field '{fld}' of non-lvalue expression"
       let (fi, depth) ← lookupClassFieldChain ctx.sym ctx.enclosingClass tb.ty.stripRef.ty fld
-      let isRo := isConstTableRootedExpr ctx.sym tb.expr
+      let isRo := isConstTableRootedExpr ctx tb.expr
       let err? :=
         if fi.ty.isConst then some s!"cannot modify const field '{fld}'"
         else if isRo then some s!"cannot modify field '{fld}' of read-only constant table"
@@ -863,9 +877,10 @@ mutual
             (normalizeIntConstForTy ctx.sym deduced)
         else none
       let ptsLoc := deduced.isRef && (isLocalNonMemRef ctx ti.expr).isSome
+      let ptsRo := canCarryConstTablePtr deduced && isConstTableRootedExpr ctx ti.expr
       let lv : LocalVarInfo := {
         name := nm, ty := deduced, isLVal := true, isMemBacked := isMem
-        pointsToLocal := ptsLoc, constexprVal := cval?
+        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo, constexprVal := cval?
       }
       let mut nextCtx := ctx.pushLocal lv
       if let .ref inner := deduced.ty then
@@ -959,9 +974,11 @@ mutual
             else (cppClassOfType? ctx.sym rty.ty).isSome
           isMemOnlyStackQualTy ctx.sym rty || (canProm && ctx.addrTakenLocals.contains nm)
       let ptsLoc := rty.isRef && (teOpt.bind fun te => isLocalNonMemRef ctx te.expr).isSome
+      let ptsRo := canCarryConstTablePtr rty &&
+        (teOpt.map (fun te => isConstTableRootedExpr ctx te.expr) == some true)
       let lv : LocalVarInfo := {
         name := nm, ty := rty, isLVal := true, isMemBacked := isMem
-        pointsToLocal := ptsLoc, constexprVal := cval?
+        pointsToLocal := ptsLoc, pointsToConstTable := ptsRo, constexprVal := cval?
       }
       let mut nextCtx := ctx.pushLocal lv
       if let (.ref inner, some te) := (rty.ty, teOpt) then
@@ -988,7 +1005,13 @@ mutual
       let ce ← coerceAssignCompat ctx.sym lvTy tr "assignment" none ctx.enclosingClass
       checkValueAssignMoveCopy ctx.sym lvTy op? tr "assignment"
       hooks.checkCopyable ctx lvTy
-      pure (.assign lv' op? ce, ctx)
+      let nextCtx := match lv' with
+        | .var nm =>
+          if canCarryConstTablePtr lvTy && isConstTableRootedExpr ctx ce then
+            markLocalConstTable ctx nm
+          else ctx
+        | _ => ctx
+      pure (.assign lv' op? ce, nextCtx)
     | .incDec lv isInc =>
       let (lv', lvTy) ← checkLValMutable hooks ctx lv
       if (scopedEnumInfo? ctx.sym lvTy.ty).isSome then
