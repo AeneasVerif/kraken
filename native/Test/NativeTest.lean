@@ -2,6 +2,7 @@ module
 
 public import LeanQbeNative
 public import Test.VerifiedKernelTest
+public import Test.WorkBufTest
 
 /-!
 # Runnable Tests & Overhead Benchmarks for `LeanQbe.Native` (`Test.NativeTest`)
@@ -326,9 +327,24 @@ private def runOverheadBench (cAdd cXor : Code) : IO Unit := do
   assertTrue "64KiB arena bench exact sum" (sum64K == (n64K * sz64K * (0x12 ^^^ 0x0f)).toUInt64)
   let ns64K := (t5 - t4) / n64K
 
+  -- 4. Zero-mmap RoBuf + WorkBuf 64 KiB call (no per-call mmap/munmap/copy)
+  let nsRoWork64K ← RoBuf.withLoaded in64K fun ro64K =>
+    WorkBuf.withAlloc sz64K fun w64K => do
+      let argsRoWork : Array WorkArg := #[.roPtr 0, .roLen 0, .workPtr 0, .imm 0x0f]
+      let t6 ← IO.monoNanosNow
+      let mut sumRW : UInt64 := 0
+      for _ in [:n64K] do
+        let r ← cXor.runWithRoAndWork 0 #[ro64K] #[w64K] #[] argsRoWork
+        sumRW := sumRW + r.rc
+      let t7 ← IO.monoNanosNow
+      assertTrue "64KiB ro+work bench exact sum"
+        (sumRW == (n64K * sz64K * (0x12 ^^^ 0x0f)).toUInt64)
+      return (t7 - t6) / n64K
+
   IO.println (s!"[bench] direct 0-buf ({nDirect}x): {nsDirect} ns/call ({fmtUs nsDirect}) | " ++
     s!"arena 64B ({nSmall}x): {fmtUs nsSmall}/call | " ++
-    s!"arena 64KiB ({n64K}x): {fmtUs ns64K}/call")
+    s!"arena 64KiB ({n64K}x): {fmtUs ns64K}/call | " ++
+    s!"ro+work 64KiB ({n64K}x): {fmtUs nsRoWork64K}/call")
 
 /-- Verify `Code.load` returns a clean `IO.userError` when W^X denies `mprotect(RX)`. -/
 def runWxDenyCheck : IO Unit := do
@@ -351,6 +367,7 @@ def runAll : IO Unit := do
   reportHostPageSize
   let (cAdd, cXor) ← testKernelsAndLayout arch
   testLoadAndCallErrors arch cAdd
+  Test.WorkBufTest.runAll
   runOverheadBench cAdd cXor
   IO.println s!"[NativeTest] arch={repr arch}: ALL PASSED"
 

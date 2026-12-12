@@ -389,6 +389,219 @@ def Code.runWithRo (c : Code) (entry : Nat) (roBufs : Array RoBuf) (bufs : Array
     for b in ← pinnedRef.get do
       b.release
 
+/-! ## 5. Reusable Mutable Buffers (`WorkBuf`) -/
+
+/-- Reusable, page-aligned, `PROT_READ | PROT_WRITE` mapping for zero-`mmap` repeated native calls.
+Constructor is `private`: a `WorkBuf` exists only if `WorkBuf.alloc` succeeded.
+State `(alive, busy)` is updated atomically via `IO.Ref.modifyGet` to enforce an exclusive lease:
+concurrent or aliased uses are rejected cleanly, and `free` defers `munmap` until an active lease
+exits without double-unmapping. -/
+structure WorkBuf where
+  private mk ::
+  private base : USize
+  private len : USize
+  private state : IO.Ref (Bool × Bool)
+
+/-- Logical byte length of `b`. -/
+def WorkBuf.size (b : WorkBuf) : Nat := b.len.toNat
+
+/-- Whether `b` is currently leased by an active `WorkBuf.read`, `WorkBuf.write`, or native call. -/
+def WorkBuf.isBusy (b : WorkBuf) : IO Bool := do
+  let (_, busy) ← b.state.get
+  return busy
+
+/-- Atomically acquire the exclusive lease on `b`; returns an error reason if freed or busy. -/
+private def WorkBuf.acquire (b : WorkBuf) : IO (Option String) :=
+  b.state.modifyGet fun (alive, busy) =>
+    if !alive then (some "workbuf already freed", (false, busy))
+    else if busy then (some "workbuf already busy (aliased or concurrent use)", (true, true))
+    else (none, (true, true))
+
+/-- Release the exclusive lease acquired via `WorkBuf.acquire`, unmapping if `free` was deferred. -/
+private def WorkBuf.release (b : WorkBuf) : IO Unit := do
+  let shouldUnmap ← b.state.modifyGet fun (alive, busy) =>
+    if busy then (!alive, (alive, false)) else (false, (alive, false))
+  if shouldUnmap then
+    sysMunmap b.base b.len
+
+/-- Allocate a zero-filled `PROT_READ | PROT_WRITE` page-aligned anonymous private buffer of `size`
+bytes (`0 < size < 2^40`). Unmaps cleanly on any error. -/
+def WorkBuf.alloc (size : Nat) : IO WorkBuf := do
+  if System.Platform.isWindows then
+    fail "Windows host is unsupported"
+  unless hostArch?.isSome do
+    fail "unsupported host architecture"
+  if size == 0 || size ≥ 2 ^ 40 then
+    fail "empty or oversized work buffer"
+  let n := size.toUSize
+  let base ← sysMmap n 3 anonFlags
+  if base == 0 then fail "workbuf mmap failed"
+  if base.toNat + size ≥ 2 ^ 63 then
+    sysMunmap base n
+    fail "workbuf address range exceeds 2^63"
+  let state ← IO.mkRef (true, false)
+  return ⟨base, n, state⟩
+
+/-- Allocate a `WorkBuf` of `init.size + extraZeros` bytes initialized with `init` followed by
+zero bytes. -/
+def WorkBuf.load (init : ByteArray) (extraZeros : Nat := 0) : IO WorkBuf := do
+  let b ← WorkBuf.alloc (init.size + extraZeros)
+  if !init.isEmpty then
+    poke b.base init 0
+  return b
+
+/-- Unmap `b`. Idempotent and concurrency-safe: transitions `alive := false` atomically, cannot
+double-`munmap`, and defers `munmap` until any active lease exits. -/
+def WorkBuf.free (b : WorkBuf) : IO Unit := do
+  let shouldUnmap ← b.state.modifyGet fun (alive, busy) =>
+    if alive then (!busy, (false, busy)) else (false, (false, busy))
+  if shouldUnmap then
+    sysMunmap b.base b.len
+
+/-- Scoped RAII helper: allocates a zero-filled `WorkBuf` of `size` bytes, runs `k`, and unmaps
+in `finally`. -/
+def WorkBuf.withAlloc {α : Type} (size : Nat) (k : WorkBuf → IO α) : IO α := do
+  let b ← WorkBuf.alloc size
+  try k b finally b.free
+
+/-- Scoped RAII helper: allocates and initializes a `WorkBuf`, runs `k`, and unmaps in `finally`. -/
+def WorkBuf.withLoaded {α : Type} (init : ByteArray) (extraZeros : Nat := 0)
+    (k : WorkBuf → IO α) : IO α := do
+  let b ← WorkBuf.load init extraZeros
+  try k b finally b.free
+
+/-- Bounds-, lifetime-, and exclusive-lease-checked write of `src` at `[off, off + src.size)`. -/
+def WorkBuf.write (b : WorkBuf) (off : Nat) (src : ByteArray) : IO Unit := do
+  if let some err ← b.acquire then fail err
+  try
+    unless off + src.size ≤ b.len.toNat do fail "workbuf write out of bounds"
+    if !src.isEmpty then
+      poke (b.base + off.toUSize) src 0
+  finally
+    b.release
+
+/-- Bounds-, lifetime-, and exclusive-lease-checked readback of `[off, off + len)` from `b`. -/
+def WorkBuf.read (b : WorkBuf) (off len : Nat) : IO ByteArray := do
+  if let some err ← b.acquire then fail err
+  try
+    unless off + len ≤ b.len.toNat do fail "workbuf read out of bounds"
+    if len == 0 then return ByteArray.empty
+    peek (b.base + off.toUSize) len.toUSize
+  finally
+    b.release
+
+/-- Register argument (`a0..a5`) for `Code.runWithRoAndWork`, supporting per-call mutable `Buf`s,
+pre-mapped immutable `RoBuf`s, and reusable mutable `WorkBuf`s. -/
+inductive WorkArg where
+  | imm (v : UInt64)
+  | ptr (buf : Nat)
+  | len (buf : Nat)
+  | roPtr (ro : Nat)
+  | roLen (ro : Nat)
+  | workPtr (w : Nat)
+  | workLen (w : Nat)
+  deriving Repr, BEq, DecidableEq, Inhabited
+
+/-- Execute `c` at `entry` with zero-copy `PROT_READ` buffers `roBufs`, reusable exclusive-lease
+`PROT_READ | PROT_WRITE` buffers `workBufs`, and optional per-call scratch buffers `bufs`.
+When `bufs.isEmpty`, performs zero `sysMmap` and zero `sysMunmap` calls.
+Each referenced `roBufs[i]` is pinned and each referenced `workBufs[i]` index is exclusively leased
+once across the call (so `.workPtr i` + `.workLen i` works, while aliasing the same `WorkBuf` at
+two distinct indices fails cleanly); all acquired leases and pins are released in `finally`. -/
+def Code.runWithRoAndWork (c : Code) (entry : Nat) (roBufs : Array RoBuf)
+    (workBufs : Array WorkBuf) (bufs : Array Buf := #[]) (args : Array WorkArg)
+    (reads : Array (Nat × Nat × Nat) := #[]) : IO RunResult := do
+  unless entry < c.size.toNat && args.size ≤ 6 do
+    fail "bad entry offset or more than 6 arguments"
+  let pinnedRoRef ← IO.mkRef (Array.mkEmpty args.size : Array RoBuf)
+  let pinnedWorkRef ← IO.mkRef (Array.mkEmpty args.size : Array WorkBuf)
+  try
+    let mut seenRo : Array Nat := Array.mkEmpty args.size
+    let mut seenWork : Array Nat := Array.mkEmpty args.size
+    for x in args do
+      match x with
+      | .imm _ => pure ()
+      | .ptr i | .len i =>
+        unless i < bufs.size do fail "bad buffer index"
+      | .roPtr i | .roLen i =>
+        if h : i < roBufs.size then
+          unless seenRo.contains i do
+            let b := roBufs[i]
+            unless ← b.acquire do fail "robuf already freed"
+            pinnedRoRef.modify (·.push b)
+            seenRo := seenRo.push i
+        else
+          fail "bad robuf index"
+      | .workPtr i | .workLen i =>
+        if h : i < workBufs.size then
+          unless seenWork.contains i do
+            let w := workBufs[i]
+            if let some err ← w.acquire then fail err
+            pinnedWorkRef.modify (·.push w)
+            seenWork := seenWork.push i
+        else
+          fail "bad workbuf index"
+    if bufs.isEmpty then
+      unless reads.isEmpty do fail "read out of bounds"
+      let mut a : Array UInt64 := Array.mkEmpty args.size
+      for x in args do
+        match x with
+        | .imm v => a := a.push v
+        | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
+        | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
+        | .workPtr i =>
+          a := a.push (if h : i < workBufs.size then workBufs[i].base.toUInt64 else 0)
+        | .workLen i =>
+          a := a.push (if h : i < workBufs.size then workBufs[i].len.toUInt64 else 0)
+        | .ptr _ | .len _ => a := a.push 0
+      let g (i : Nat) : UInt64 := a.getD i 0
+      let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+      return { rc, outputs := #[] }
+    let mut offs : Array Nat := Array.mkEmpty bufs.size
+    let mut total := 0
+    for b in bufs do
+      offs := offs.push total
+      total := total + (b.size / 4096 + 1) * 4096
+    unless 0 < total && total < 2 ^ 40 do fail "arena size"
+    let base ← sysMmap total.toUSize 3 anonFlags
+    if base == 0 then fail "arena mmap failed"
+    if base.toNat + total ≥ 2 ^ 63 then
+      sysMunmap base total.toUSize
+      fail "arena address range exceeds 2^63"
+    try
+      let addr (i : Nat) : Nat := if h : i < offs.size then base.toNat + offs[i] else 0
+      for i in [:bufs.size] do
+        if !bufs[i]!.init.isEmpty then
+          poke (addr i).toUSize bufs[i]!.init 0
+      let mut a : Array UInt64 := Array.mkEmpty args.size
+      for x in args do
+        match x with
+        | .imm v => a := a.push v
+        | .ptr i => a := a.push (addr i).toUInt64
+        | .len i => a := a.push bufs[i]!.size.toUInt64
+        | .roPtr i => a := a.push (if h : i < roBufs.size then roBufs[i].base.toUInt64 else 0)
+        | .roLen i => a := a.push (if h : i < roBufs.size then roBufs[i].len.toUInt64 else 0)
+        | .workPtr i =>
+          a := a.push (if h : i < workBufs.size then workBufs[i].base.toUInt64 else 0)
+        | .workLen i =>
+          a := a.push (if h : i < workBufs.size then workBufs[i].len.toUInt64 else 0)
+      let g (i : Nat) : UInt64 := a.getD i 0
+      let rc ← call6 (c.base + entry.toUSize) (g 0) (g 1) (g 2) (g 3) (g 4) (g 5)
+      let mut outs := Array.mkEmpty reads.size
+      for (i, off, len) in reads do
+        unless i < bufs.size && off + len ≤ bufs[i]!.size do fail "read out of bounds"
+        let chunk ← if len == 0 then pure ByteArray.empty
+          else peek (addr i + off).toUSize len.toUSize
+        outs := outs.push chunk
+      return { rc, outputs := outs }
+    finally
+      sysMunmap base total.toUSize
+  finally
+    for w in ← pinnedWorkRef.get do
+      w.release
+    for b in ← pinnedRoRef.get do
+      b.release
+
 end
 
 end LeanQbe.Native
