@@ -216,6 +216,9 @@ def vmovName (n : Width) : String := if n == .W32 then "vmovd" else "vmovq"
 /-- The mnemonic suffix of packed `n`-bit lanes. -/
 def laneSuffix : Width → String | .W8 => "b" | .W16 => "w" | .W32 => "d" | .W64 => "q"
 
+/-- The mnemonic suffix of an unpack of `n`-bit lanes: the lane width, then that of a pair of lanes. -/
+def unpackSuffix : Width → String | .W8 => "bw" | .W16 => "wd" | .W32 => "dq" | .W64 => "qdq"
+
 def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : String := match op with
   | .movups dst src => s!"movups {dst.toStr addr_w}, {src.toStr addr_w}"
   | .vmovups dst src => s!"vmovups {dst.toStr addr_w}, {src.toStr addr_w}"
@@ -234,6 +237,8 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .pxor dst src => s!"pxor {dst.toStr addr_w}, {src.toStr addr_w}"
   | .psll n dst count => s!"psll{laneSuffix n} {dst.toStr addr_w}, {count.toStr addr_w}"
   | .psrl n dst count => s!"psrl{laneSuffix n} {dst.toStr addr_w}, {count.toStr addr_w}"
+  | .punpckl n dst src => s!"punpckl{unpackSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .punpckh n dst src => s!"punpckh{unpackSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}"
   | .pshufd dst src imm => s!"pshufd {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .palignr dst src imm => s!"palignr {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .pblendw dst src imm => s!"pblendw {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
@@ -265,6 +270,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vpandn dst a b => s!"vpandn {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpor dst a b => s!"vpor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vpxor dst a b => s!"vpxor {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckl n dst a b =>
+    s!"vpunpckl{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vpunpckh n dst a b =>
+    s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vperm2i128 dst a b imm =>
+    s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

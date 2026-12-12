@@ -903,6 +903,14 @@ match i with
     count.interp s p (checkAlign := true) (fun c s =>
     dst.interp s p (fun a s =>
       s.setAvxLegacy dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+  | .punpckl n dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (BitVec.unpack n.bits (high := false) b a) p next))
+  | .punpckh n dst src =>
+    src.interp s p (checkAlign := true) (fun a s =>
+    dst.interp s p (fun b s =>
+      s.setAvxLegacy dst (BitVec.unpack n.bits (high := true) b a) p next))
   | .pshufd dst src imm =>
     src.interp s p (checkAlign := true) (fun a s =>
       s.setAvxLegacy dst (a.shuffleDwords ((imm.interp! p).toBitVec.take 8)) p next)
@@ -994,6 +1002,18 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a ^^^ b) p next))
+  | .vpunpckl n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.unpack n.bits (high := false) a b) p next))
+  | .vpunpckh n dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.unpack n.bits (high := true) a b) p next))
+  | .vperm2i128 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
 
 @[kstep]
 def Instr.interp [Labels]

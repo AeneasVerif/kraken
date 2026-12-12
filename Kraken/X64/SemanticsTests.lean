@@ -233,3 +233,34 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpsll .W32 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.regOrMem at0x1008)) with
   | .require_read_access .. => true
   | _ => false
+
+/-! An unpack interleaves the lanes of the low or the high half of each 16-byte block. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  BitVec.unpack 8 (high := false) a b == 0x17_07_16_06_15_05_14_04_13_03_12_02_11_01_10_00#128
+#guard
+  let a := 0x33333333_22222222_11111111_00000000_77777777_66666666_55555555_44444444#256
+  let b := 0xbbbbbbbb_aaaaaaaa_99999999_88888888_ffffffff_eeeeeeee_dddddddd_cccccccc#256
+  BitVec.unpack 32 (high := true) a b ==
+    0xbbbbbbbb_33333333_aaaaaaaa_22222222_ffffffff_77777777_eeeeeeee_66666666#256
+
+/-! `vperm2i128` picks each half of its result by two bits of the immediate, and zeroes it by a third. -/
+
+#guard
+  let a := 0x11111111111111111111111111111111_00000000000000000000000000000000#256
+  let b := 0x33333333333333333333333333333333_22222222222222222222222222222222#256
+  a.permute2Halves b 0x21#8 ==
+    0x22222222222222222222222222222222_11111111111111111111111111111111#256 &&
+  a.permute2Halves b 0x83#8 ==
+    0x00000000000000000000000000000000_33333333333333333333333333333333#256
+
+/-! A legacy SSE unpack faults on a memory operand that is not 16-byte aligned, and the VEX form does not. -/
+
+#guard match runAvx (w := .W128) (.punpckl .W8 (.avx (.xmm .mm0)) at0x1008) with
+  | .gp_unaligned addr bytes => addr == 0x1008 && bytes == 16
+  | _ => false
+#guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
+  | .require_read_access .. => true
+  | _ => false
