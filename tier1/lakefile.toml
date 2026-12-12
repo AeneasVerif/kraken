@@ -358,3 +358,7 @@ root = "Bao1xBioNetlist.BioLiveLeafCec"
 [[lean_lib]]
 name = "Bao1xBioLiveLeafThm"
 roots = ["Bao1xBioNetlist.BioLivePioDividerThm"]
+
+[[lean_exe]]
+name = "bio_live_batch2_cec"
+root = "Bao1xBioNetlist.BioLiveBatch2Cec"

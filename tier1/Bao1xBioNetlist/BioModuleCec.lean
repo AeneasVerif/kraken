@@ -25,17 +25,20 @@ meta import LeanQbe.T.Examples.Native.CecProc
 # Baochip-1x BIO Per-Module Verified JIT CEC Engine & `MetaM` Theorem Builder (`BioModuleCec`)
 
 Reusable Tier-1 Layer L2 equivalence checking driver connecting S1's `BioElab` netlist lowering,
-Tier-0 `BioAlign` specifications, and LeanQbe's kernel-verified x86-64 `cec_check_bytes` JIT image
-(`LeanQbe.T.Amd64.Examples.NativeCec.cecRealX64` / `Tier1.Host.CecX64`):
+Tier-0 `BioAlign` specifications, and LeanQbe's kernel-verified `cec_check_bytes` (`cecUnit`):
 
-1. **In-Process Verified x86-64 JIT Runner (`JitCecX64Session`):**
-   Loads the kernel-verified `cecRealX64.image` once into W^X `PROT_READ | PROT_EXEC` memory via
-   `LeanQbe.Native.Code.load .x86_64` and dispatches `CEC2`/`CEH2` step miters to
-   `cec_check_bytes` (`rc = 20` UNSAT, `rc = 10` SAT).
+1. **In-Process Verified CEC Runner (`VerifiedCecSession`):**
+   - `.interp` (active default under `Tier1.Host.None`, `<= std3`): executes LeanQbe's
+     kernel-verified `520`-function QBE-IR `FlatModule` (`cecInterpRealization`) via
+     `interpFlatCallBA`.
+   - `.nativeX64` (opt-in when `Tier1.Host.CecX64` is imported): loads a kernel-verified x86-64
+     `CodeImage` (`cecRealX64.image`) into W^X `PROT_READ | PROT_EXEC` memory via
+     `LeanQbe.Native.Code.load .x86_64`.
+   Both dispatch `CEC2`/`CEH2` step miters to `cec_check_bytes` (`rc = 20` UNSAT, `rc = 10` SAT).
 2. **64-Way Bit-Parallel Simulation, Polarity Inference & Counterexample Diagnostics:**
    - `inferFlopPolarities`: untrusted fixed-point polarity detector using transition-sample
      correlation (`nextGold ≠ Q_gold`) so hold-loop registers with QN-only flops (`pio_divider`,
-     `regfifo3`, `picorv32_regs_bio3`) are resolved automatically before verified JIT CEC.
+     `regfifo3`, `picorv32_regs_bio3`) are resolved automatically before verified CEC.
    - `diagnoseMiterMismatch`: when a miter fails (`rc ≠ 20`), pinpoints the exact failing PO or
      flop bit (Gold Quartz path + Netlist regKey/port), Gold vs Impl values, and the exact PI +
      State counterexample assignment.
@@ -44,13 +47,19 @@ Tier-0 `BioAlign` specifications, and LeanQbe's kernel-verified x86-64 `cec_chec
 3. **End-to-End Per-Module Driver (`checkBioModuleEquiv`):**
    Lowers any named module from a parsed/classified BIO design, aligns PIs/POs/Flops (strict 1-to-1
    bijection), infers flop polarities, remaps Impl AIGER to Gold I/O, constructs the 1-step
-   `CEC2` miter, and certifies `rc = 20` (or `rc = 10` on negative-control mutants) via
-   `cecRealX64`.
+   `CEC2` miter, and certifies `rc = 20` (or `rc = 10` on negative-control mutants).
 4. **Zero-Gap `MetaM` Live Theorem Builder (`declareElabTraceEquivLive`):**
-   Quotes a Gold-I/O-aligned `ElabNetlist` into the Lean environment, discharges `fastCheckElabWf`,
-   `PackedPerm16k.checkPermBijective`, and `fastBuildStepMiterProb` in Lean's kernel, runs
-   `LeanQbe.Attest.runExec` on `cecProc` (`Tier1.Host.CecX64`), and declares a closed
-   `Quartz.Backend.TraceEquiv.TraceEquiv` theorem audited strictly `<= std3` + `_native_obs`!
+   Quotes a Gold-I/O-aligned `ElabNetlist` (requiring `blackboxes = []`) into the Lean environment,
+   discharges `fastCheckElabWf`, `PackedPerm16k.checkPermBijective`, and `fastBuildStepMiterProb`
+   in Lean's kernel, always declares the conditional `*_bv_traceEquiv_of_cecPost` (`<= std3`,
+   `0` custom axioms), and closes it via:
+   - `.nativeObs` (`Tier1.Host.CecX64` loaded): executes `LeanQbe.Attest.runExec` on `cecProc` and
+     declares the unconditional `*_bv_traceEquiv` (`<= std3 + 1 _native_obs`).
+   - `.std3VerifiedInterp` (`Tier1.Host.None`, `runInterpCheck = true`): validates `cecProc` and
+     `cecInterpRealization` via `Std3Guard` and runs `cecInterpRealization` (`rc = 20`) at compile
+     time.
+   - `.std3CondNoCec` (`Tier1.Host.None`, `runInterpCheck = false`): validates `Std3Guard` only and
+     reports conditional-only status without claiming compile-time CEC execution.
 -/
 
 set_option autoImplicit false
@@ -166,14 +175,60 @@ def checkProbSharded (sess : VerifiedCecSession) (prob : CecProb)
       let ba := shardBytes[k]!
       let t ← IO.asTask (sess.checkCec2 ba .empty workCap) Task.Priority.dedicated
       tasks := tasks.push t
-    for t in tasks do
-      let rc ← IO.ofExcept t.get
+    for idx in [0:tasks.size] do
+      let rc ← IO.ofExcept tasks[idx]!.get
       if rc != 20 then
-        return (rc, nShards)
+        return (rc, i + idx)
     i := hi
   return (20, nShards)
 
 end VerifiedCecSession
+
+private def bytesStartsWithAt (bytes : ByteArray) (pos : Nat) (pfx : ByteArray) : Bool := Id.run do
+  if pos + pfx.size > bytes.size then return false
+  for k in [0:pfx.size] do
+    if bytes[pos + k]! != pfx[k]! then return false
+  return true
+
+private def isIdentByte (b : UInt8) : Bool :=
+  (48 ≤ b && b ≤ 57) || (65 ≤ b && b ≤ 90) || (97 ≤ b && b ≤ 122) || b == 95
+
+/-- Compiled single-pass `ByteArray` extractor isolating named `module <name> ... endmodule` blocks
+directly from an already-loaded, SHA-256-verified `bytes` buffer (zero TOCTOU file re-open, zero
+full-file line-list allocation, compiled native speed when invoked from `run_meta`). -/
+def extractWantedModulesFromBytes (bytes : ByteArray) (wanted : List String) : String :=
+  Id.run do
+    let modPfx := "module ".toUTF8
+    let endPfx := "endmodule".toUTF8
+    let n := bytes.size
+    let mut pos := 0
+    let mut copying := false
+    let mut blockStart := 0
+    let mut chunks : Array String := #[]
+    while pos < n do
+      let lineStart := pos
+      let mut lineEnd := pos
+      while lineEnd < n && bytes[lineEnd]! != 10 do
+        lineEnd := lineEnd + 1
+      let nextPos := if lineEnd < n then lineEnd + 1 else n
+      if !copying then
+        if bytesStartsWithAt bytes lineStart modPfx then
+          let nameStart := lineStart + modPfx.size
+          let mut nameEnd := nameStart
+          while nameEnd < lineEnd && isIdentByte bytes[nameEnd]! do
+            nameEnd := nameEnd + 1
+          let modNm := String.fromUTF8! (bytes.extract nameStart nameEnd)
+          if wanted.contains modNm then
+            copying := true
+            blockStart := lineStart
+      else
+        if bytesStartsWithAt bytes lineStart endPfx then
+          chunks := chunks.push (String.fromUTF8! (bytes.extract blockStart nextPos))
+          copying := false
+      pos := nextPos
+    if copying then
+      chunks := chunks.push (String.fromUTF8! (bytes.extract blockStart n))
+    return String.join chunks.toList
 
 /-! ## 2. 64-Way Bit-Parallel Simulation, Polarity Inference & CEX Diagnostics -/
 
@@ -610,9 +665,12 @@ private def mkElabFlopExpr (f : ElabFlop) : Lean.Expr :=
      , mkNetSigExpr f.rootClock
      , mkClockPolExpr f.clkPol ]
 
-/-- Quote a concrete `ElabNetlist` into a closed `Lean.Expr` (assumes `blackboxes = []`). -/
-public def mkElabNetlistExpr (nl : ElabNetlist) : Lean.Expr :=
-  mkAppN (mkConst ``ElabNetlist.mk)
+/-- Quote a concrete `ElabNetlist` into a closed `Lean.Expr`, failing closed if any un-cut
+`blackboxes` remain. -/
+public def mkElabNetlistExpr (nl : ElabNetlist) : Except String Lean.Expr := do
+  if !nl.blackboxes.isEmpty then
+    .error s!"mkElabNetlistExpr: expected empty blackboxes, found {nl.blackboxes.length}"
+  .ok <| mkAppN (mkConst ``ElabNetlist.mk)
     #[ mkNatRaw nl.numNets
      , mkArrayExpr (mkConst ``Nat) (nl.piIds.map mkNatRaw)
      , mkArrayExpr (mkConst ``NetSig) (nl.poSigs.map mkNetSigExpr)
@@ -695,20 +753,38 @@ public def auditStrictStd3 (thmName : Name) : MetaM Unit := do
     unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
       throwError "auditStrictStd3: {thmName} has non-std3 axiom {ax}"
 
+/-- Honest outcome mode reported by `declareElabTraceEquivLive`. -/
+public inductive CecThmMode where
+  /-- Unconditional `*_bv_traceEquiv` closed via `runExec cecProc` (`<= std3 + 1 _native_obs`). -/
+  | nativeObs
+  /-- Conditional `*_bv_traceEquiv_of_cecPost` (`<= std3`) + compile-time verified
+  `cecInterpRealization` (`rc = 20`). -/
+  | std3VerifiedInterp
+  /-- Conditional `*_bv_traceEquiv_of_cecPost` (`<= std3`) only (`runInterpCheck = false`, no
+  compile-time CEC executed). -/
+  | std3CondNoCec
+  deriving Repr, DecidableEq, Inhabited
+
+/-- Human-readable label for `CecThmMode` (never overclaims compile-time CEC execution). -/
+public def CecThmMode.describe : CecThmMode → String
+  | .nativeObs          => "native_obs"
+  | .std3VerifiedInterp => "std3_cond+verified_interp"
+  | .std3CondNoCec      => "std3_cond_no_cec"
+
 /-- **Zero-Gap Live `MetaM` Theorem Builder (`declareElabTraceEquivLive`):**
-Quotes a Gold-I/O-aligned `ElabNetlist` `nl` into the Lean environment, discharges all five
-structural kernel proofs (`hg0`, `hnlWf`, `hg1`, `hPerm : checkPermBijective`, `hp`) in Lean's
-kernel, and declares:
+Quotes a Gold-I/O-aligned `ElabNetlist` `nl` (failing closed if `!nl.blackboxes.isEmpty`) into the
+Lean environment, discharges all five structural kernel proofs (`hg0`, `hnlWf`, `hg1`,
+`hPerm : checkPermBijective`, `hp`) in Lean's kernel, and declares:
 - Always: `<ns>.<pfx>_bv_traceEquiv_of_cecPost` (audited strictly `<= std3`, `0` custom axioms),
   equating `qMod` to `elabNetStep nl` under `PackedPerm16k.permFn hPerm` given `cecPost` at
   `rc = 20#64`.
-- When a native realization (`Tier1.Host.CecX64`) is loaded: executes `LeanQbe.Attest.runExec`
-  on `cecProc` (`rc = 20#64`) and closes the unconditional `<ns>.<pfx>_bv_traceEquiv` theorem
-  (audited strictly `<= std3` + `1` `_native_obs`).
-- When `Tier1.Host.None` is loaded: validates `cecProc` and `cecInterpRealization` via
-  `Std3Guard.ensureStd3ClosedOfType`, executes the kernel-verified `520`-function
-  `cecInterpRealization` (`interpFlatCallBA`, sharded across `6` workers) to confirm `rc = 20`
-  UNSAT at compile time, and returns `<ns>.<pfx>_bv_traceEquiv_of_cecPost`. -/
+- `.nativeObs` (when `Tier1.Host.CecX64` is loaded): executes `LeanQbe.Attest.runExec` on `cecProc`
+  (`rc = 20#64`) and closes unconditional `<ns>.<pfx>_bv_traceEquiv` (`<= std3 + 1 _native_obs`).
+- `.std3VerifiedInterp` (`Tier1.Host.None`, `runInterpCheck = true`): validates `cecProc` and
+  `cecInterpRealization` via `Std3Guard`, verifies `rc = 20` at compile time via sharded
+  `cecInterpRealization`, and returns `<ns>.<pfx>_bv_traceEquiv_of_cecPost`.
+- `.std3CondNoCec` (`Tier1.Host.None`, `runInterpCheck = false`): validates `Std3Guard` only and
+  returns `<ns>.<pfx>_bv_traceEquiv_of_cecPost` without claiming compile-time CEC execution. -/
 public def declareElabTraceEquivLive {In State Out : QType}
     (ns : Name) (pfx : String)
     (inTyName stateTyName outTyName qModName qModWfName : Name)
@@ -716,7 +792,8 @@ public def declareElabTraceEquivLive {In State Out : QType}
     (nl : ElabNetlist) (rm : RMap)
     (workCap : Nat := cecWorkCapKitten)
     (shardSize : Nat := 4)
-    (runInterpCheck : Bool := true) : MetaM (Name × Bool) := do
+    (runInterpCheck : Bool := true) : MetaM (Name × CecThmMode) := do
+  let nlExpr ← IO.ofExcept <| mkElabNetlistExpr nl
   let some g0 := fastCompileQSeqToAigSeq qMod
     | throwError "declareElabTraceEquivLive: fastCompileQSeqToAigSeq failed"
   let some g1 := fastElabToAigerSeq nl
@@ -729,7 +806,7 @@ public def declareElabTraceEquivLive {In State Out : QType}
   let probBA := encodeCecProbBA prob
   -- 1. Declare concrete circuit / permutation / miter definitions in the environment
   let nlC ← addDefChecked (ns ++ Name.mkSimple s!"{pfx}_elab")
-    (mkConst ``ElabNetlist) (mkElabNetlistExpr nl)
+    (mkConst ``ElabNetlist) nlExpr
   let g0C ← addDefChecked (ns ++ Name.mkSimple s!"{pfx}_gold")
     (mkConst ``AigerSeq) (mkAigerSeqExpr g0)
   let g1C ← addDefChecked (ns ++ Name.mkSimple s!"{pfx}_impl")
@@ -825,7 +902,7 @@ public def declareElabTraceEquivLive {In State Out : QType}
     let thmName := ns ++ Name.mkSimple s!"{pfx}_bv_traceEquiv"
     let _ ← addThmChecked thmName thmTy prf
     JitCecCore.auditStd3PlusNativeObs [thmName] 1
-    return (thmName, true)
+    return (thmName, .nativeObs)
   else
     LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfType procE (mkConst ``NativeProc)
     LeanQbe.T.Native.Std3Guard.ensureStd3ClosedOfType (mkConst ``cecInterpRealization)
@@ -864,7 +941,9 @@ public def declareElabTraceEquivLive {In State Out : QType}
               "declareElabTraceEquivLive `{pfx}`: verified cecInterpRealization returned rc={rc} \
 (expected 20)"
         i := hi
-    return (condThmName, false)
+      return (condThmName, .std3VerifiedInterp)
+    else
+      return (condThmName, .std3CondNoCec)
 
 end
 
