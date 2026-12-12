@@ -1767,14 +1767,16 @@ def lowerClassesAndSroaWithSym (sym : SymbolTable) (unit : CppUnit)
             if !dt.isDefaulted && !dt.isPureVirtual &&
                 (dt.body.isNone || sym.outOfLineDtors.contains ci.canonName) then
               requestHelper (.dtorMem ci.canonName)
-          let allInfos : List MethodInfo :=
-            ci.methods.toList.foldl (fun acc (_, xs) => acc ++ xs) []
+          let mut usedMethMangled : Std.HashSet String := {}
           for md in cd.methods do
             let sameParamTys (ps1 ps2 : List ParamDecl) : Bool :=
               ps1.length == ps2.length && (ps1.zip ps2).all fun (a, b) => a.ty == b.ty
-            if let some mi := allInfos.find? fun m =>
+            let mis := ci.methods.getD md.name []
+            if let some mi := mis.find? fun m =>
+                !usedMethMangled.contains m.mangledName &&
                 m.methodName == md.name && m.isConst == md.isConst &&
                 m.isStatic == md.isStatic && sameParamTys m.params md.params then
+              usedMethMangled := usedMethMangled.insert mi.mangledName
               if !mi.isPureVirtual && !md.isDeleted then
                 let loweredFn ← lowerRegularMethod sym ci mi md
                 bodyDecls := bodyDecls ++ [.fnDecl loweredFn]

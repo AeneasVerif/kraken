@@ -259,7 +259,11 @@ def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
         | .structTag p _ | .unionTag p _ | .named p _ =>
           let nm := manglePath p
           match sym.classes.get? nm with
-          | some ci => ci.fields.any (fun fi => contain d fi.ty.ty needle)
+          | some ci =>
+            ci.fields.any (fun fi => contain d fi.ty.ty needle) ||
+            (ci.isPolymorphic && sym.classes.toList.any fun (_, subCi) =>
+              subCi.ancestors.contains nm &&
+              subCi.fields.any (fun fi => contain d fi.ty.ty needle))
           | none =>
             match sym.typedefs.get? nm with
             | some tgt => contain d tgt.ty needle
@@ -301,12 +305,25 @@ def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
           | some ci =>
             let isBoringHeapCls :=
               nm.startsWith "bssl_UniquePtr_" || nm.startsWith "bssl_Array_"
-            ci.fields.foldl (fun acc fi =>
+            let ownCaps := ci.fields.foldl (fun acc fi =>
               if isBoringHeapCls && fi.name == "m_heap" then acc
               else
                 let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
                 let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
                 acc ++ mutCap ++ go d (nm :: seen) { fi.ty with isConst := effConst }) []
+            let polyCaps :=
+              if !ci.isPolymorphic then []
+              else sym.classes.toList.foldl (fun acc (subNm, subCi) =>
+                if subCi.ancestors.contains nm && !seen.contains subNm then
+                  let subSelf := if !t.isConst then [CppType.structTag [subNm] false] else []
+                  let subFlds := subCi.fields.foldl (fun a fi =>
+                    let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+                    let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+                    a ++ mutCap ++
+                      go d (subNm :: nm :: seen) { fi.ty with isConst := effConst }) []
+                  acc ++ subSelf ++ subFlds
+                else acc) []
+            ownCaps ++ polyCaps
           | none =>
             match sym.typedefs.get? nm with
             | some tgt =>
@@ -314,6 +331,14 @@ def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
             | none => []
       | _ => []
   go 10 [] qt
+
+/-- True iff any lowered variant (`bare`, `__mem`, `__val`, `__sroa`) of constructor `ctorMangled`
+is marked `hasMutableReinterpret` in `sym.fnByMangled`. -/
+def ctorHasMutableReinterpret (sym : SymbolTable) (ctorMangled : String) : Bool :=
+  (sym.fnByMangled.get? ctorMangled).any (·.hasMutableReinterpret) ||
+  (sym.fnByMangled.get? s!"{ctorMangled}__mem").any (·.hasMutableReinterpret) ||
+  (sym.fnByMangled.get? s!"{ctorMangled}__val").any (·.hasMutableReinterpret) ||
+  (sym.fnByMangled.get? s!"{ctorMangled}__sroa").any (·.hasMutableReinterpret)
 
 private partial def hasMutableCarryField (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 8) (seen : List String := []) : Bool :=
@@ -329,9 +354,15 @@ private partial def hasMutableCarryField (sym : SymbolTable) (qt : QualType)
       if seen.contains nm then false
       else match sym.classes.get? nm with
         | some ci =>
-          ci.fields.any fun fi =>
+          let ownHas := ci.fields.any fun fi =>
             (fi.isMutable && !fi.ty.isConst && tyCanCarryPtrOrAddr sym fi.ty) ||
             hasMutableCarryField sym fi.ty (fuel - 1) (nm :: seen)
+          ownHas ||
+          (ci.isPolymorphic && sym.classes.toList.any fun (subNm, subCi) =>
+            subCi.ancestors.contains nm && !seen.contains subNm &&
+            subCi.fields.any fun fi =>
+              (fi.isMutable && !fi.ty.isConst && tyCanCarryPtrOrAddr sym fi.ty) ||
+              hasMutableCarryField sym fi.ty (fuel - 1) (subNm :: nm :: seen))
         | none =>
           match sym.typedefs.get? nm with
           | some tgt => hasMutableCarryField sym tgt (fuel - 1) (nm :: seen)
@@ -963,17 +994,31 @@ mutual
     match e with
     | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _
     | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr => ([], [])
-    | .thisExpr => ([0], [])
+    | .thisExpr => (dedupNat (0 :: c.varDirect.getD "this" []), c.varDeref.getD "this" [])
     | .var nm =>
       let (bd, bdr) :=
         if c.varDirect.contains nm || c.varDeref.contains nm then
           (c.varDirect.getD nm [], c.varDeref.getD nm [])
-        else if !c.localVars.contains nm && c.classFields.contains nm then ([], [0])
+        else if !c.localVars.contains nm && c.classFields.contains nm then
+          let fk := s!"this->{nm}"
+          if c.varDirect.contains fk || c.varDeref.contains fk then
+            let (ld, ldr) := sumLocalPtsFlow c (c.localPts.getD fk []) (c.localPtsUnk.contains fk)
+            (dedupNat (c.varDirect.getD fk [] ++ ld),
+             dedupNat (0 :: c.varDeref.getD fk [] ++ ldr))
+          else ([], dedupNat (0 :: c.varDeref.getD "this" []))
         else ([], [])
       if (c.varTys.get? nm).any (·.isAnyRef) && !c.paramRefs.contains nm then
         let (ld, ldr) := sumLocalPtsFlow c (c.localPts.getD nm []) (c.localPtsUnk.contains nm)
         (dedupNat (bd ++ ld), dedupNat (bdr ++ ldr))
       else (bd, bdr)
+    | .arrow .thisExpr fld =>
+      let fk := s!"this->{fld}"
+      if c.varDirect.contains fk || c.varDeref.contains fk then
+        let (ld, ldr) := sumLocalPtsFlow c (c.localPts.getD fk []) (c.localPtsUnk.contains fk)
+        (dedupNat (c.varDirect.getD fk [] ++ ld),
+         dedupNat (0 :: c.varDeref.getD fk [] ++ ldr))
+      else
+        ([], dedupNat (0 :: c.varDeref.getD "this" []))
     | .unary .deref p | .arrow p _ =>
       let (pd, pdr) := sumExprFlow c p
       let (tgts, unk) := sumExprLocalTargets c p
@@ -1312,6 +1357,21 @@ private def applyDstExprAssignToCtx (c0 : SumCtx) (dstE : CppExpr) (canCarry : B
   for tgt in tgts do
     c := c.addDirect tgt rd |>.addDeref tgt rdr |>.addLocalPts tgt rhsLocTgts
     if rhsLocUnk then c := c.markLocalPtsUnk tgt
+  if canCarry then
+    let allR := dedupNat (rd ++ rdr)
+    match dstE with
+    | .arrow .thisExpr fld =>
+      let fk := s!"this->{fld}"
+      c := c.addDeref "this" allR |>.addDeref "c0_this" allR
+        |>.addDirect fk rd |>.addDeref fk rdr |>.addLocalPts fk rhsLocTgts
+      if rhsLocUnk then c := c.markLocalPtsUnk fk
+    | .var fld =>
+      if !c.localVars.contains fld && c.classFields.contains fld then
+        let fk := s!"this->{fld}"
+        c := c.addDeref "this" allR |>.addDeref "c0_this" allR
+          |>.addDirect fk rd |>.addDeref fk rdr |>.addLocalPts fk rhsLocTgts
+        if rhsLocUnk then c := c.markLocalPtsUnk fk
+    | _ => pure ()
   if isUnk && (!rd.isEmpty || !rdr.isEmpty) then
     for nm in c.addrTakenLocals.toList do
       c := c.addDirect nm rd |>.addDeref nm rdr
@@ -1530,9 +1590,16 @@ private def summarizeBody (sym : SymbolTable) (effs : FnEscapeEffects)
         ctx := scanSumCallsExpr ctx a
         if fldCanCarry then
           let (ad, adr) := sumExprFlow ctx a
+          let (aloc, aunk) := sumExprLocalTargets ctx a
           let p2p := ad.map fun s => (s, 0)
           let pd2p := adr.map fun s => (s, 0)
           ctx := ctx.addSummary { paramToParam := p2p, paramDerefToParam := pd2p }
+          let allA := dedupNat (ad ++ adr)
+          let fk := s!"this->{mi.fieldName}"
+          ctx := ctx.addDirect fk ad |>.addDeref fk adr
+            |>.addLocalPts fk aloc
+            |>.addDeref "this" allA |>.addDeref "c0_this" allA
+          if aunk then ctx := ctx.markLocalPtsUnk fk
   if body.any sumStmtHasGotoOrLabel then
     let totalStmts := body.foldl (fun a s => a + countSumStmts s) 0
     let maxIter := totalStmts + params.length + 16
@@ -1553,6 +1620,27 @@ private def summarizeBody (sym : SymbolTable) (effs : FnEscapeEffects)
       ctx ← scanSumStmt ctx st
   if tyCanCarryPtrOrAddr sym retTy then return ctx.summary
   else return { ctx.summary with paramToRet := [], paramDerefToRet := [] }
+
+private partial def sumExprHasAnyCall : CppExpr → Bool
+  | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ | .callExpr _ _ => true
+  | e => AstMap.anyExprChildren sumExprHasAnyCall e
+
+private partial def sumStmtMayInjectNonParamThisPtr (paramNms flds : Std.HashSet String) :
+    CppStmt → Bool
+  | .callStmt _ _ _ _ => true
+  | .assign lv _ rhs =>
+    let isThisFld : Bool := match lv with
+      | .arrow .thisExpr _ => true
+      | .var nm => !paramNms.contains nm && flds.contains nm
+      | _ => false
+    let rhsPureParamOrLit : Bool := match rhs with
+      | .var p => paramNms.contains p
+      | .nullptr | .intLit _ _ _ | .boolLit _ | .floatLit _ => true
+      | _ => false
+    (isThisFld && !rhsPureParamOrLit) || sumExprHasAnyCall rhs
+  | s =>
+    AstMap.anyStmtChildren sumExprHasAnyCall (fun _ => false)
+      (sumStmtMayInjectNonParamThisPtr paramNms flds) s
 
 /-- Compute whole-TU interprocedural stack-pointer escape summaries via fixpoint iteration. -/
 def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
@@ -1642,8 +1730,42 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
                   nextByFn := mf; nextByMeth := mm3; changed := c3
         for c in cd.ctors do
           if c.body.isSome || !c.inits.isEmpty then
-            let s ← summarizeBody sym effs (some cd.name) flds true (QualType.plain .void)
+            let s0 ← summarizeBody sym effs (some cd.name) flds true (QualType.plain .void)
               c.params c.inits (c.body.getD [])
+            let paramIntoThis := dedupNat (
+              (s0.paramToParam.filterMap fun (si, di) =>
+                if si > 0 && di == 0 then some si else none) ++
+              (s0.paramDerefToParam.filterMap fun (si, di) =>
+                if si > 0 && di == 0 then some si else none))
+            let deepOnThis := dedupNat (s0.paramDeepStore.filterMap fun (si, di) =>
+              if si > 0 && di == 0 then some si else none)
+            let derefDeepOnThis := dedupNat (s0.paramDerefDeepStore.filterMap fun (si, di) =>
+              if si > 0 && di == 0 then some si else none)
+            let paramNms : Std.HashSet String :=
+              c.params.foldl (fun a p => match p.name with | some n => a.insert n | none => a) {}
+            let thisMayHaveNonParamPtr : Bool :=
+              !cd.fieldDefaults.isEmpty || paramIntoThis.isEmpty ||
+              c.inits.any (fun mi => mi.args.any fun a =>
+                match a with
+                | .var nm => !paramNms.contains nm
+                | .nullptr | .intLit _ _ _ | .boolLit _ | .floatLit _ => false
+                | _ => true) ||
+              (c.body.getD []).any (sumStmtMayInjectNonParamThisPtr paramNms flds)
+            let unresDeepOnThis := deepOnThis.filter fun si =>
+              !s0.paramToParam.any (fun (s', d') => s' == si && d' > 0) &&
+              !s0.paramDeepStore.any (fun (s', d') => s' == si && d' > 0)
+            let unresDerefDeepOnThis := derefDeepOnThis.filter fun si =>
+              !s0.paramDerefToParam.any (fun (s', d') => s' == si && d' > 0) &&
+              !s0.paramDerefDeepStore.any (fun (s', d') => s' == si && d' > 0)
+            let s : FnEscapeSummary := {
+              s0 with
+              paramDeepStore := dedupPair (s0.paramDeepStore ++
+                unresDeepOnThis.flatMap fun si => paramIntoThis.map fun di => (si, di))
+              paramDerefDeepStore := dedupPair (s0.paramDerefDeepStore ++
+                unresDerefDeepOnThis.flatMap fun si => paramIntoThis.map fun di => (si, di))
+              paramEscapesGlobal := dedupNat (s0.paramEscapesGlobal ++
+                if thisMayHaveNonParamPtr then deepOnThis ++ derefDeepOnThis else [])
+            }
             let sNoThis : FnEscapeSummary := {
               paramToParam := s.paramToParam.filterMap fun (si, di) =>
                 if si > 0 && di > 0 then some (si - 1, di - 1) else none
@@ -1657,8 +1779,8 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
                 if si > 0 && di == 0 then some (si - 1) else none)
               paramDerefToRet := dedupNat (s.paramDerefToParam.filterMap fun (si, di) =>
                 if si > 0 && di == 0 then some (si - 1) else none)
-              paramEscapesGlobal := s.paramEscapesGlobal.filterMap fun si =>
-                if si > 0 then some (si - 1) else none
+              paramEscapesGlobal := dedupNat (s.paramEscapesGlobal.filterMap fun si =>
+                if si > 0 then some (si - 1) else none)
             }
             let (mm1, c1) := updFn s!"{cd.name}::__ctor" s nextByMeth changed
             nextByMeth := mm1; changed := c1
@@ -1695,11 +1817,11 @@ def keyMatchesPathPrep (p : List String) (isG : Bool) (k : String) : Bool :=
   else if isG then k == full
   else k == full || k.endsWith s!"__{full}"
 
-private def matchingClassesPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+def matchingClassesPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
     List (String × ClassInfo) :=
   sym.classes.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
 
-private def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
     List (String × QualType) :=
   let top := sym.typedefs.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
   let clsAliases := match p with
@@ -1718,7 +1840,7 @@ private def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bo
       else []
   top ++ clsAliases
 
-private def hasMatchingEnumPrep (sym : SymbolTable) (p : List String) (isG : Bool) : Bool :=
+def hasMatchingEnumPrep (sym : SymbolTable) (p : List String) (isG : Bool) : Bool :=
   sym.enums.toList.any fun (k, _) => keyMatchesPathPrep p isG k
 
 mutual
@@ -1729,10 +1851,15 @@ mutual
     else
       let isBoringHeapCls :=
         k.startsWith "bssl_UniquePtr_" || k.startsWith "bssl_Array_"
-      ci.fields.any fun fi =>
+      let ownWrite := ci.fields.any fun fi =>
         if isBoringHeapCls && fi.name == "m_heap" then false
         else if fi.isMutable then true
         else qualTypeHasWritableCapPrep sym (fuel - 1) (k :: seen) { fi.ty with isConst := true }
+      ownWrite ||
+      (ci.isPolymorphic &&
+        sym.classes.toList.any fun (subK, subCi) =>
+          subCi.ancestors.contains k &&
+          classMayWritePrep sym (fuel - 1) (k :: seen) subK subCi)
 
   /-- True iff a `const` object of type `qt` can still reach a writable location via a `mutable`
   field, nested non-const pointer/ref/span/unique_ptr, or nested aggregate (fail-closed on fuel
@@ -1817,6 +1944,9 @@ aggregate fields. -/
 partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
   | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
     isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
+  | .stdCall "cpp0::dyn_cast" tyArgs args =>
+    tyArgs.any (fun tgt => pointeeMayWritePrep sym 16 [] { tgt with isConst := true }) ||
+      args.any (exprHasMutablePtrCast sym)
   | e => AstMap.anyExprChildren (exprHasMutablePtrCast sym) e
 
 private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=

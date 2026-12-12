@@ -12,6 +12,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.EmitC0
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
+public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import Std.Data.HashMap
@@ -275,51 +276,6 @@ def collectClasses (unit : CppUnit) (sym : SymbolTable) : Except String SymbolTa
 
 /-! ## Overload & Default-Argument Resolution for Methods & Constructors -/
 
-private def unwrapUnscopedEnumCR (sym : SymbolTable) (t : CppType) : CppType :=
-  match t with
-  | .enumTag [nm] _ =>
-    match sym.enums.get? nm with
-    | some ei => if ei.isScoped then t else ei.baseTy.ty
-    | none => t
-  | _ => t
-
-/-- Score how well argument `arg` matches parameter type `paramTy`:
-`some 0` = exact match, `some 1` = valid standard C0 conversion, `none` = incompatible. -/
-private def matchParamRank (sym : SymbolTable) (paramTy : QualType) (arg : TypedExpr) :
-    Option Nat :=
-  match checkAssignCompat sym paramTy arg "overload check" with
-  | .error _ => none
-  | .ok () =>
-    let sVal := arg.ty.stripRef
-    let sTy := unwrapUnscopedEnumCR sym sVal.ty
-    let pTy := unwrapUnscopedEnumCR sym paramTy.ty
-    let isExact := match pTy with
-      | .ref inner =>
-        let iTy := unwrapUnscopedEnumCR sym inner.ty
-        sTy == iTy && (inner.isConst || !sVal.isConst)
-      | .rvalRef inner =>
-        let iTy := unwrapUnscopedEnumCR sym inner.ty
-        !arg.isLVal && sTy == iTy && (inner.isConst || !sVal.isConst)
-      | .ptr pIn =>
-        match sTy with
-        | .ptr sIn => pIn.ty == sIn.ty && pIn.isConst == sIn.isConst
-        | _ => false
-      | _ => sTy == pTy
-    some (if isExact then 0 else 1)
-
-/-- Score a candidate parameter list against `targs` (allowing trailing default arguments). -/
-private def scoreCandidateParams (sym : SymbolTable) (params : List ParamDecl)
-    (targs : List TypedExpr) : Option Nat := Id.run do
-  if targs.length > params.length then return none
-  for p in params.drop targs.length do
-    if p.defaultVal.isNone then return none
-  let mut maxRank : Nat := 0
-  for (p, a) in params.zip targs do
-    match matchParamRank sym p.ty a with
-    | none => return none
-    | some r => if r > maxRank then maxRank := r
-  return some maxRank
-
 private def checkClassDtorAccessible (ctx : CheckCtx) (clsCanon : String) : Except String Unit := do
   if let some ci := ctx.sym.classes.get? clsCanon then
     for anc in clsCanon :: ci.ancestors do
@@ -339,13 +295,15 @@ private def checkClassCopyableImpl (ctx : CheckCtx) (qt : QualType) : Except Str
       if ci.ctors.any fun c => c.isDeleted && isCopyCtorSig clsCanon c.params then
         throw s!"class '{clsCanon}' has a deleted copy constructor and cannot be copied"
 
-private def ctorDominatesRVal (psA psB : List ParamDecl) (targs : List TypedExpr) : Bool :=
-  let pairs := (psA.take targs.length).zip ((psB.take targs.length).zip targs)
-  let noWorse := pairs.all fun (pa, (pb, a)) =>
-    if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
-  let better := pairs.any fun (pa, (pb, a)) =>
-    !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
-  noWorse && better
+private def ctorFullParams (ci : ClassInfo) (isMemInit : Bool) (params : List ParamDecl) :
+    List ParamDecl :=
+  if isMemInit then
+    let thisP : ParamDecl := {
+      ty := QualType.plain (.ptr (QualType.plain (.structTag [ci.canonName] false)))
+      name := some "c0_this"
+    }
+    thisP :: params
+  else params
 
 /-- Resolve the unique best-matching constructor in `ci` for `targs` (supporting default args,
 overloaded ctors, implicit default ctor, visibility, and `= delete`). -/
@@ -358,24 +316,28 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
       return (s!"{ci.canonName}__ctor", [])
     throw (s!"class '{ci.canonName}' has no matching constructor for " ++
       s!"{targs.length} argument(s)")
-  let mut ranked : List (Nat × CtorInfo) := []
-  for c in ci.ctors do
-    if let some r := scoreCandidateParams ctx.sym c.params targs then
-      ranked := ranked ++ [(r, c)]
-  if ranked.isEmpty then
+  let abiAt (c : CtorInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
+    match pty.ty with
+    | .ref inner =>
+      let ctorMut := ctorHasMutableReinterpret ctx.sym c.mangledName
+      let fullPs := ctorFullParams ci isMemInit c.params
+      let fullIdx := if isMemInit then idx + 1 else idx
+      some (fnParamRefAbiForSig ctx.sym ctorMut (QualType.plain .void) fullPs fullIdx inner)
+    | _ => none
+  let (viable, winners, _) :=
+    selectOverloadCandidates ctx.sym ci.ctors (·.params) abiAt targs ctx.enclosingClass
+  if viable.isEmpty then
     if ci.ctors.length == 1 then
       let c0 := ci.ctors.head!
       if targs.length != c0.params.length then
         throw (s!"constructor '{ci.canonName}::{ci.canonName}' expects " ++
           s!"{c0.params.length} argument(s), got {targs.length}")
-      for (p, a) in c0.params.zip targs do
-        checkAssignCompat ctx.sym p.ty a s!"constructor '{ci.canonName}'"
+      for idx in [:c0.params.length] do
+        let p := c0.params[idx]!
+        let a := targs[idx]!
+        checkAssignCompat ctx.sym p.ty a s!"constructor '{ci.canonName}'" (abiAt c0 idx p.ty)
     throw (s!"no matching constructor for class '{ci.canonName}' with " ++
       s!"{targs.length} argument(s)")
-  let bestRank := ranked.foldl (fun acc (r, _) => Nat.min acc r) 99
-  let rawWinners := ranked.filter (·.1 == bestRank) |>.map (·.2)
-  let winners := rawWinners.filter fun c =>
-    !rawWinners.any fun other => ctorDominatesRVal other.params c.params targs
   let ctor ← match winners with
     | [w] => pure w
     | _ => throw s!"ambiguous constructor call for class '{ci.canonName}'"
@@ -389,14 +351,8 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     let defCtx := { ctx with curNs := ci.nsPath, curUsings := clsScopeUsings ctx.sym ci }
     let td ← chk defCtx defE
     finalArgs := finalArgs ++ [td]
-  let fullCtorParams :=
-    if isMemInit then
-      let thisP : ParamDecl := {
-        ty := QualType.plain (.ptr (QualType.plain (.structTag [ci.canonName] false)))
-        name := some "c0_this"
-      }
-      thisP :: ctor.params
-    else ctor.params
+  let ctorMut := ctorHasMutableReinterpret ctx.sym ctor.mangledName
+  let fullCtorParams := ctorFullParams ci isMemInit ctor.params
   let mut outExprs : List CppExpr := []
   for idx in [:ctor.params.length] do
     let p := ctor.params[idx]!
@@ -404,7 +360,8 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
     let fullIdx := if isMemInit then idx + 1 else idx
     let abi? := match p.ty.ty with
       | .ref inner =>
-        some (fnParamRefAbiForSig ctx.sym false (QualType.plain .void) fullCtorParams fullIdx inner)
+        some (fnParamRefAbiForSig ctx.sym ctorMut (QualType.plain .void)
+          fullCtorParams fullIdx inner)
       | _ => none
     let ce ← coerceAssignCompat ctx.sym p.ty a s!"argument to constructor '{ci.canonName}'" abi?
     if !p.ty.isAnyRef then
@@ -412,6 +369,17 @@ private def resolveCtorCall (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo
       checkClassCopyableImpl ctx p.ty
     outExprs := outExprs ++ [ce]
   pure (ctor.mangledName, outExprs)
+
+private def methodFullParams (sym : SymbolTable) (ci : ClassInfo) (m : MethodInfo) :
+    List ParamDecl :=
+  if m.isStatic then m.params
+  else
+    let useMem := methodUsesMemThis sym ci m
+    let inner : QualType := { ty := .structTag [ci.canonName] false, isConst := m.isConst }
+    let thisP : ParamDecl :=
+      if useMem then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
+      else { ty := inner, name := some "c0_this" }
+    thisP :: m.params
 
 /-- Resolve the unique best-matching method in `cands` for receiver constness & `targs`. -/
 private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : ClassInfo)
@@ -426,31 +394,36 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
       throw s!"cannot call non-static member function '{ci.canonName}::{methNm}' without an object"
     else
       throw s!"cannot call non-const method '{ci.canonName}::{methNm}' on const object"
-  let mut ranked : List (Nat × MethodInfo) := []
-  for m in filtered do
-    if let some r := scoreCandidateParams ctx.sym m.params targs then
-      ranked := ranked ++ [(r, m)]
-  if ranked.isEmpty then
+  let abiAt (m : MethodInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
+    match pty.ty with
+    | .ref inner =>
+      let fullPs := methodFullParams ctx.sym ci m
+      let fullIdx := if m.isStatic then idx else idx + 1
+      some (fnParamRefAbiForSig ctx.sym m.hasMutableReinterpret m.retTy fullPs fullIdx inner)
+    | _ => none
+  let thisCmp (mA mB : MethodInfo) : ParamCmp :=
+    if !recvIsConst && !mA.isStatic && !mB.isStatic then
+      if !mA.isConst && mB.isConst then .better
+      else if mA.isConst && !mB.isConst then .worse
+      else .equal
+    else .equal
+  let (viable, winners, _) :=
+    selectOverloadCandidates ctx.sym filtered (·.params) abiAt targs ctx.enclosingClass thisCmp
+  if viable.isEmpty then
     if filtered.length == 1 then
       let m0 := filtered.head!
       if targs.length > m0.params.length then
         throw (s!"too many arguments to method '{ci.canonName}::{methNm}': " ++
           s!"expected {m0.params.length}, got {targs.length}")
-      for (p, a) in m0.params.zip targs do
+      for idx in [:targs.length] do
+        let p := m0.params[idx]!
+        let a := targs[idx]!
         checkAssignCompat ctx.sym p.ty a s!"argument to '{ci.canonName}::{methNm}'"
+          (abiAt m0 idx p.ty)
     throw (s!"no matching overload for method '{ci.canonName}::{methNm}' with " ++
       s!"{targs.length} argument(s)")
-  let bestRank := ranked.foldl (fun acc (r, _) => Nat.min acc r) 99
-  let rawWinners := ranked.filter (·.1 == bestRank) |>.map (·.2)
-  let winners := rawWinners.filter fun m =>
-    !rawWinners.any fun other => ctorDominatesRVal other.params m.params targs
   let winner ← match winners with
     | [w] => pure w
-    | [w1, w2] =>
-      if !recvIsConst && w1.isConst != w2.isConst && paramTypesEq w1.params w2.params then
-        pure (if !w1.isConst then w1 else w2)
-      else
-        throw s!"ambiguous call to overloaded method '{ci.canonName}::{methNm}'"
     | _ => throw s!"ambiguous call to overloaded method '{ci.canonName}::{methNm}'"
   checkMemberAccess ctx.sym ctx.enclosingClass ci.canonName winner.access
     s!"method '{ci.canonName}::{methNm}'"
@@ -460,15 +433,7 @@ private def resolveMethodOverload (chk : CheckExprFn) (ctx : CheckCtx) (ci : Cla
     let defCtx := { ctx with curNs := ci.nsPath, curUsings := clsScopeUsings ctx.sym ci }
     let td ← chk defCtx defE
     finalArgs := finalArgs ++ [td]
-  let fullSigParams : List ParamDecl :=
-    if winner.isStatic then winner.params
-    else
-      let useMem := methodUsesMemThis ctx.sym ci winner
-      let inner : QualType := { ty := .structTag [ci.canonName] false, isConst := winner.isConst }
-      let thisP : ParamDecl :=
-        if useMem then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
-        else { ty := inner, name := some "c0_this" }
-      thisP :: winner.params
+  let fullSigParams := methodFullParams ctx.sym ci winner
   let mut outExprs : List CppExpr := []
   for idx in [:winner.params.length] do
     let p := winner.params[idx]!
@@ -1076,7 +1041,7 @@ private def checkSigNoDtorByVal (sym : SymbolTable) (fnDesc : String) (params : 
 
 private def mkMethodInitLocals (sym : SymbolTable) (fnDesc : String) (params : List ParamDecl)
     (isStatic : Bool) (methInfo? : Option (ClassInfo × MethodInfo) := none)
-    (addrTaken : Std.HashSet String := {}) :
+    (addrTaken : Std.HashSet String := {}) (ctorInfo? : Option (ClassInfo × CtorInfo) := none) :
     Except String (List LocalVarInfo) := do
   let mut locs : List LocalVarInfo := []
   if isStatic then
@@ -1090,11 +1055,17 @@ private def mkMethodInitLocals (sym : SymbolTable) (fnDesc : String) (params : L
       | throw s!"definition of '{fnDesc}' requires named parameters"
     let isMem := match p.ty.ty with
       | .ref inner =>
-        match methInfo? with
-        | some (_, mi) =>
+        match methInfo?, ctorInfo? with
+        | some (_, mi), _ =>
           let fullIdx := if isStatic then idx else idx + 1
           fnParamRefAbiAt sym mi.mangledName fullIdx inner == .memPtr
-        | none => refAbiOf sym inner.isConst false inner.ty == .memPtr
+        | none, some (ci, ciCtor) =>
+          let ctorMut := ctorHasMutableReinterpret sym ciCtor.mangledName
+          let useMemSig := ci.kind == .memOnly
+          let fullPs := ctorFullParams ci useMemSig ciCtor.params
+          let fullIdx := if useMemSig then idx + 1 else idx
+          fnParamRefAbiForSig sym ctorMut (QualType.plain .void) fullPs fullIdx inner == .memPtr
+        | none, none => refAbiOf sym inner.isConst false inner.ty == .memPtr
       | _ => isPromotableLocalQualTy sym p.ty && addrTaken.contains pnm
     let lv : LocalVarInfo := {
       name := pnm, ty := p.ty, isLVal := true, isMemBacked := isMem, isParam := true
@@ -1168,9 +1139,10 @@ def checkClassBodies (hooks : ResolveHooks) (sym : SymbolTable) (unit : CppUnit)
         match c.body with
         | none => pure c
         | some body =>
+          let ciCtor? := ci.ctors.find? fun ciC => paramTypesEq ciC.params c.params
           let addrTaken := collectAddrTakenInStmts sym body
           let initLocs ← mkMethodInitLocals sym s!"{cd.name}::{cd.name}" c.params false
-            none addrTaken
+            none addrTaken (ciCtor?.map (ci, ·))
           let ctx : CheckCtx := {
             sym, curNs := ci.nsPath, curUsings := us
             enclosingClass := some ci.canonName, thisIsConst := false, inCtorOrDtor := true

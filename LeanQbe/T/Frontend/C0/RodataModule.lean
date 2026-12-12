@@ -1758,6 +1758,8 @@ public theorem RodataDef.ofCStr_alignOk (name : Sym) (s : String)
 @[expose] public def RodataItem.isPic : RodataItem → Bool
   | .bytes _ => true
   | .zero _ => true
+  | .fnPtr _ => false
+  | .roPtr _ _ => false
 
 /-- True iff every item in `d` is PIC-clean (zero relocations inside `.rodata`). -/
 @[expose] public def RodataDef.isPic (d : RodataDef) : Bool :=
@@ -1767,16 +1769,19 @@ public theorem RodataDef.ofCStr_alignOk (name : Sym) (s : String)
 @[expose] public def Module.rodataIsPic (M : Module) : Bool :=
   M.rodata.all RodataDef.isPic
 
-public theorem RodataDef.isPic_true (d : RodataDef) : d.isPic = true := by
-  unfold RodataDef.isPic
-  rw [List.all_eq_true]
-  intro it _
-  cases it <;> rfl
+public theorem RodataDef.isPic_eq_not_hasRelocs (d : RodataDef) :
+    d.isPic = !d.hasRelocs := by
+  unfold RodataDef.isPic RodataDef.hasRelocs
+  induction d.items with
+  | nil => rfl
+  | cons it rest ih =>
+    cases it <;> simp [RodataItem.isPic, RodataItem.hasReloc, ih]
 
-public theorem Module.rodataIsPic_true (M : Module) : M.rodataIsPic = true := by
-  unfold Module.rodataIsPic
-  rw [List.all_eq_true]
-  intro d _
-  exact RodataDef.isPic_true d
+public theorem RodataDef.ofBytes_isPic (name : Sym) (bs : ByteArray) (align : Nat := 1)
+    (isGlobal : Bool := false) :
+    (RodataDef.ofBytes name bs align isGlobal).isPic = true := rfl
+
+public theorem RodataDef.ofCStr_isPic (name : Sym) (s : String) (isGlobal : Bool := false) :
+    (RodataDef.ofCStr name s isGlobal).isPic = true := rfl
 
 end LeanQbe.T

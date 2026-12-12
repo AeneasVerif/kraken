@@ -747,7 +747,8 @@ mutual
       if let some (_, mi) := mi? then
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           mi.params args
-      let params? := mi?.map fun (_, mi) => { ty := QualType.plain .void } :: mi.params
+      let params? := mi?.map fun (cls, mi) =>
+        { ty := QualType.plain (.ref (QualType.plain (.structTag [cls] false))) } :: mi.params
       let outAm :=
         updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm params? (obj :: args)
       pure (cur, outAm)
@@ -768,7 +769,8 @@ mutual
       if let some (_, mi) := mi? then
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           mi.params args
-      let params? := mi?.map fun (_, mi) => { ty := QualType.plain .void } :: mi.params
+      let params? := mi?.map fun (cls, mi) =>
+        { ty := QualType.plain (.ptr (QualType.plain (.structTag [cls] false))) } :: mi.params
       let outAm :=
         updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm params? (ptr :: args)
       pure (cur, outAm)
@@ -1057,7 +1059,8 @@ mutual
       let (env1, am1) ← checkMoveExpr ctx env true rhs
       if isRef then
         let am' := match ctx.localTys.get? nm with
-          | some lty => updateRefPointeeAliasMap ctx.localTys am1 lty nm rhs
+          | some lty =>
+            updateRefPointeeAliasMap ctx.localTys ctx.addrTakenLocals am1 lty nm rhs
           | none => am1
         let env2 := reviveMustTarget (env1.insert nm .live)
           (mustRefTargetWholeVar? am1 nm)
@@ -1102,10 +1105,8 @@ mutual
       let ctx2 := { ctx with aliasMap := am2 }
       let env3 := if op?.isNone then reviveLValDerefTarget ctx2 env2 lv else env2
       let am' :=
-        if op?.isNone then
-          updateIndirectAliasMapForAssign ctx.sym ctx.enclosingClass? ctx.thisIsConst
-            ctx.localTys ctx.addrTakenLocals am2 lv (some rhs)
-        else am2
+        updateIndirectAliasMapForAssign ctx.sym ctx.enclosingClass? ctx.thisIsConst
+          ctx.localTys ctx.addrTakenLocals am2 lv (if op?.isNone then some rhs else none)
       pure ({ ctx with aliasMap := am' }, env3, true)
     | .incDec lv isInc =>
       requireLValDerefTargetsLive ctx env lv
@@ -1120,7 +1121,9 @@ mutual
                 (.binary op (.var nm) (.intLit 1 .ll true))
             | none => am1
           else am1
-        | _ => am1
+        | _ =>
+          updateIndirectAliasMapForAssign ctx.sym ctx.enclosingClass? ctx.thisIsConst
+            ctx.localTys ctx.addrTakenLocals am1 lv none
       pure ({ ctx with aliasMap := am' }, env1, true)
     | .exprStmt e | .assumeStmt e | .checkStmt e _ | .assertStmt e _ =>
       let (env1, am1) ← checkMoveExpr ctx env false e
@@ -1179,7 +1182,9 @@ mutual
                     throw (s!"cannot read and std::move '{prettyConflictKey ck}' in the same " ++
                       "call statement (evaluate read before move in a separate statement)")
             let amUpd := match ctx'.localTys.get? nm with
-              | some lty => updateRefPointeeAliasMap ctx'.localTys ctx'.aliasMap lty nm callExprRep
+              | some lty =>
+                updateRefPointeeAliasMap ctx'.localTys ctx'.addrTakenLocals ctx'.aliasMap
+                  lty nm callExprRep
               | none => ctx'.aliasMap
             cur := reviveMustTarget (cur.insert nm .live)
               (mustRefTargetWholeVar? ctx'.aliasMap nm)

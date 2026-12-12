@@ -42,6 +42,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.Hierarchy
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.MethodStruct
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.ObjLower
 public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
+public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser

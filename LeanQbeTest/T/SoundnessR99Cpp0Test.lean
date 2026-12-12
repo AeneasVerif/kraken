@@ -332,7 +332,7 @@ extern \"C\" u32 test_r99_p0_1_nested_writable_casts(void) {
   MutCache c4;
   c4.hits = 4u;
   c4.val = 1u;
-  const MutCache * cp4 = &c4;
+  MutCache * cp4 = &c4;
   u32 r4 = p01_cache_const_ptr(reinterpret_cast<u64>(&cp4), c4.hits);
 
   u32 x5 = 3u;
@@ -343,8 +343,7 @@ extern \"C\" u32 test_r99_p0_1_nested_writable_casts(void) {
   u32 x6 = 2u;
   PtrBox b6;
   b6.p = &x6;
-  NestedPtrBox nb6;
-  nb6.b = &b6;
+  PtrBox * nb6 = &b6;
   u32 r6 = p01_nested_box(reinterpret_cast<u64>(&nb6), x6);
 
   PureImm pi;

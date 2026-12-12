@@ -1761,8 +1761,7 @@ private meta def elabRodataModuleExtras (pfx : Name) (lmod : LModule)
     s!"theorem {pfxStr}_rodata_wf : {pfxStr}_module.rodataWf :=\n" ++
     "  LeanQbe.T.Module.rodataWf_of_checkRodataWf (by decide)"
   elabRodataCppCmd <|
-    s!"theorem {pfxStr}_rodata_pic : {pfxStr}_module.rodataIsPic = true :=\n" ++
-    s!"  LeanQbe.T.Module.rodataIsPic_true {pfxStr}_module"
+    s!"theorem {pfxStr}_rodata_pic : {pfxStr}_module.rodataIsPic = true := by decide"
   for rd in lmod.rodata do
     elabRodataCppCmd <|
       s!"theorem {rd.name}_rodata_alignOk : {rd.name}_rodata.alignOk = true := by decide"

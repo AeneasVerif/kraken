@@ -115,14 +115,15 @@ mutual
     | _ => false
 end
 
-/-- Recursively check whether `qt` contains a `mutable` field directly or reachable through
-nested pointers, references, spans, or smart-pointer wrappers (failing closed on fuel
-exhaustion, with cycle guarding on visited classes). -/
+/-- Recursively check whether `qt` contains a `mutable` field or a non-const pointer/ref/span/
+smart-pointer capability directly or reachable through nested aggregates and polymorphic
+subclasses (failing closed on fuel exhaustion, with cycle guarding on visited classes). -/
 partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
-  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e
+  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e =>
+    !e.isConst || qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
   | .array e _ | .arrayExpr e _ | .optional e
   | .inplaceVector e _ | .inplaceVectorExpr e _ =>
     qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
@@ -136,8 +137,15 @@ partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
     if seen.contains subNm then false
     else match sym.classes.get? subNm with
       | some subCi =>
-        subCi.fields.any fun f =>
+        let ownHas := subCi.fields.any fun f =>
           f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) (subNm :: seen)
+        ownHas ||
+        (subCi.isPolymorphic &&
+          sym.classes.toList.any fun (derNm, derCi) =>
+            derCi.ancestors.contains subNm && !seen.contains derNm &&
+            derCi.fields.any fun f =>
+              f.isMutable ||
+              qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) (derNm :: subNm :: seen))
       | none =>
         match sym.typedefs.get? subNm with
         | some tgt => qualTypeHasMutableOrPtrToMutable sym tgt (fuel - 1) (subNm :: seen)
@@ -145,6 +153,86 @@ partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
   | .anonAggregate _ flds =>
     flds.any fun f =>
       f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) seen
+  | _ => false
+
+/-- Recursively check whether `qt` contains any pointer/reference/span/smart-pointer whose
+pointee is `const` (including inside nested structs, unions, arrays, wrappers, and polymorphic
+subclasses; fail-closed on fuel exhaustion). -/
+partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) (seen : List String := []) : Bool :=
+  if fuel == 0 then true
+  else match qt.ty with
+  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e =>
+    e.isConst || qualTypeHasConstPointee sym e (fuel - 1) seen
+  | .array e _ | .arrayExpr e _ | .optional e
+  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+    qualTypeHasConstPointee sym e (fuel - 1) seen
+  | .expected ok err =>
+    qualTypeHasConstPointee sym ok (fuel - 1) seen ||
+    qualTypeHasConstPointee sym err (fuel - 1) seen
+  | .tuple ts =>
+    ts.any fun t => qualTypeHasConstPointee sym t (fuel - 1) seen
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let subNm := manglePath p
+    if seen.contains subNm then false
+    else match sym.classes.get? subNm with
+      | some subCi =>
+        let ownHas := subCi.fields.any fun f =>
+          qualTypeHasConstPointee sym f.ty (fuel - 1) (subNm :: seen)
+        ownHas ||
+        (subCi.isPolymorphic &&
+          sym.classes.toList.any fun (derNm, derCi) =>
+            derCi.ancestors.contains subNm && !seen.contains derNm &&
+            derCi.fields.any fun f =>
+              qualTypeHasConstPointee sym f.ty (fuel - 1) (derNm :: subNm :: seen))
+      | none =>
+        match sym.typedefs.get? subNm with
+        | some tgt => qualTypeHasConstPointee sym tgt (fuel - 1) (subNm :: seen)
+        | none => false
+  | .anonAggregate _ flds =>
+    flds.any fun f => qualTypeHasConstPointee sym f.ty (fuel - 1) seen
+  | _ => false
+
+/-- Recursively check whether a value of type `qt` can write through a non-const pointer/ref/span
+or `mutable` field, or read raw pointer bits as an integer/scalar/enum (fail-closed on fuel
+exhaustion). Used to block `ConstHolder -> MutHolder/IntHolder` casts and `const`-punning
+unions. -/
+partial def qualTypeHasWritableOrInt (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) (seen : List String := []) : Bool :=
+  if fuel == 0 then true
+  else match qt.ty with
+  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e =>
+    !e.isConst || qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
+  | .bool | .int _ _ | .f64 | .enumTag _ _ | .fnPtr _ _ | .void => true
+  | .array e _ | .arrayExpr e _ | .optional e
+  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+    qualTypeHasWritableOrInt sym e (fuel - 1) seen
+  | .expected ok err =>
+    qualTypeHasWritableOrInt sym ok (fuel - 1) seen ||
+    qualTypeHasWritableOrInt sym err (fuel - 1) seen
+  | .tuple ts =>
+    ts.any fun t => qualTypeHasWritableOrInt sym t (fuel - 1) seen
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let subNm := manglePath p
+    if seen.contains subNm then false
+    else match sym.classes.get? subNm with
+      | some subCi =>
+        let ownHas := subCi.fields.any fun f =>
+          f.isMutable || qualTypeHasWritableOrInt sym f.ty (fuel - 1) (subNm :: seen)
+        ownHas ||
+        (subCi.isPolymorphic &&
+          sym.classes.toList.any fun (derNm, derCi) =>
+            derCi.ancestors.contains subNm && !seen.contains derNm &&
+            derCi.fields.any fun f =>
+              f.isMutable ||
+              qualTypeHasWritableOrInt sym f.ty (fuel - 1) (derNm :: subNm :: seen))
+      | none =>
+        match sym.typedefs.get? subNm with
+        | some tgt => qualTypeHasWritableOrInt sym tgt (fuel - 1) (subNm :: seen)
+        | none => false
+  | .anonAggregate _ flds =>
+    flds.any fun f =>
+      f.isMutable || qualTypeHasWritableOrInt sym f.ty (fuel - 1) seen
   | _ => false
 
 /-- Check whether any field is a nested struct/union whose size is strictly smaller than `parentSz`,
