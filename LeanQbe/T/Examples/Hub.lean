@@ -1923,6 +1923,8 @@ public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.Driver
+public import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
+public import LeanQbe.T.Examples.Sundance.Src.DriverRouter
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
 public import LeanQbe.T.Examples.Sundance.Src.Egraph
 public import LeanQbe.T.Examples.Sundance.Src.Ematch

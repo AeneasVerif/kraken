@@ -117,7 +117,7 @@ private theorem array_prefix_of_listPrefixB {α : Type} [DecidableEq α] {a b : 
 private theorem array_extract_append_le {α : Type} {a b : Array α} {i j : Nat} (h : j ≤ a.size) :
     (a ++ b).extract i j = a.extract i j := by
   rw [Array.extract_append]
-  have h0 : j - a.size = 0 := by omega
+  have h0 : j - a.size = 0 := Nat.sub_eq_zero_of_le h
   rw [h0, Array.extract_empty_of_stop_le_start (Nat.zero_le _), Array.append_empty]
 
 private theorem poolIdsLtB_get {pool : Array UInt32} {bound : Nat} :
@@ -143,9 +143,10 @@ private theorem poolIdsLtB_of_all {pool : Array UInt32} {bound : Nat}
   | _, 0, _ => rfl
   | off, k + 1, h => by
     dsimp only [poolIdsLtB]
-    rw [Bool.and_eq_true, Array.getElem?_eq_getElem (show off < pool.size by omega)]
+    rw [Bool.and_eq_true, Array.getElem?_eq_getElem
+      (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos _)) h)]
     exact ⟨decide_eq_true (hall _ (Array.getElem_mem_toList _)),
-      poolIdsLtB_of_all hall (by omega)⟩
+      poolIdsLtB_of_all hall (Nat.add_right_comm off 1 k ▸ h)⟩
 
 private theorem nodeOkB_of_range {pool : Array UInt32} {nLits nNodes : Nat}
     (hall : ∀ w ∈ pool.toList, w.toNat < nNodes) {n : NodeRec}
@@ -176,16 +177,20 @@ private theorem poolIdsLtB_extract {pool : Array UInt32} {bound off k : Nat}
   rw [Array.mem_toList_iff, Array.mem_iff_getElem] at hc
   obtain ⟨j, hj, rfl⟩ := hc
   rw [Array.size_extract] at hj
-  obtain ⟨w, hw, hlt⟩ := poolIdsLtB_get h (off + j) (by omega) (by omega)
+  obtain ⟨w, hw, hlt⟩ := poolIdsLtB_get h (off + j) (Nat.le_add_right off j)
+    (Nat.lt_of_lt_of_le (Nat.add_comm j off ▸ Nat.add_lt_of_lt_sub hj) (Nat.min_le_left _ _))
   rw [Array.getElem_extract]
-  rw [Array.getElem?_eq_getElem (by omega), Option.some.injEq] at hw
-  rw [hw]
-  exact hlt
+  rcases Nat.lt_or_ge (off + j) pool.size with hoff | hoff
+  · rw [Array.getElem?_eq_getElem hoff, Option.some.injEq] at hw
+    rw [hw]
+    exact hlt
+  · rw [Array.getElem?_eq_none hoff] at hw
+    exact nomatch hw
 
 /-! ## Evaluation in an extended table -/
 
 /-- The reads of every node of `d` stay inside `d`. -/
-@[expose] public def NodesOk (d : DagTable) : Prop :=
+public def NodesOk (d : DagTable) : Prop :=
   ∀ i (h : i < d.nodes.size), nodeOkB d.pool d.lits.size d.nodes.size d.nodes[i] = true
 
 section Eval
@@ -204,14 +209,14 @@ private theorem decodeLimbsNat_append {l x : Array UInt64} :
   | off, k + 1, h => by
     dsimp only [decodeLimbsNat]
     rw [Array.getD_eq_getD_getElem?, Array.getD_eq_getD_getElem?,
-      Array.getElem?_append_left (show off < l.size by omega),
-      decodeLimbsNat_append (show off + 1 + k ≤ l.size by omega)]
+      Array.getElem?_append_left (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos _)) h),
+      decodeLimbsNat_append (Nat.add_right_comm off 1 k ▸ h)]
 
 private theorem decodeRealLit?_append {R : Type} [RealField R] {l x : Array UInt64} {off k : Nat}
     (h : off + k ≤ l.size) :
     (decodeRealLit? (l ++ x) off k : Option R) = decodeRealLit? l off k := by
   dsimp only [decodeRealLit?]
-  rw [Array.size_append, ite_eq_left (show off + k ≤ l.size + x.size by omega), ite_eq_left h,
+  rw [Array.size_append, ite_eq_left (Nat.le_trans h (Nat.le_add_right _ _)), ite_eq_left h,
     array_extract_append_le h]
 
 private theorem dagNatLitAt?_extDag (hok : NodesOk d) {c : Nat} (hc : c < d.nodes.size) :
@@ -226,7 +231,8 @@ private theorem dagNatLitAt?_extDag (hok : NodesOk d) {c : Nat} (hc : c < d.node
     dsimp only [nodeOkB] at hk
     rw [har] at hk
     have hk' : d.nodes[c].a0.toNat + d.nodes[c].a1.toNat ≤ d.lits.size := of_decide_eq_true hk
-    have hk'' : d.nodes[c].a0.toNat + d.nodes[c].a1.toNat ≤ d.lits.size + xl.size := by omega
+    have hk'' : d.nodes[c].a0.toNat + d.nodes[c].a1.toNat ≤ d.lits.size + xl.size :=
+      Nat.le_trans hk' (Nat.le_add_right _ _)
     rw [Array.size_append, ite_eq_right (Nat.not_lt.mpr hk''), ite_eq_right (Nat.not_lt.mpr hk'),
       array_extract_append_le hk']
   | inline0 | inline1 | inline2 | pooled | symApp | symRef => rfl
@@ -236,7 +242,8 @@ private theorem decodeBinderVars_extDag :
       decodeBinderVars (extDag d xn xp xl) off k = decodeBinderVars d off k
   | _, 0, _ => rfl
   | off, k + 1, h => by
-    obtain ⟨w, hw, hlt⟩ := poolIdsLtB_get h off (by omega) (by omega)
+    obtain ⟨w, hw, hlt⟩ :=
+      poolIdsLtB_get h off (Nat.le_refl _) (Nat.lt_add_of_pos_right (Nat.succ_pos _))
     have hoff : off < d.pool.size := by
       rcases Nat.lt_or_ge off d.pool.size with h' | h'
       · exact h'
@@ -286,6 +293,27 @@ private theorem evalIndexedInline2Op_extDag (hok : NodesOk d) {sig : Sig} (M : M
   dsimp only [evalIndexedInline2Op]
   rw [dagNatLitAt?_extDag d xn xp xl hok hc]
 
+private theorem evalBvExtract_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig)
+    (rawIds : List Nat) (hids : ∀ c ∈ rawIds, c < d.nodes.size)
+    (k : Nat → Nat → Option (Σ σ : SmtSort, M.Val σ)) :
+    (match (generalizing := false) rawIds with
+     | [cHi, cLo, _] => do
+       let hi ← dagNatLitAt? (extDag d xn xp xl) cHi
+       let lo ← dagNatLitAt? (extDag d xn xp xl) cLo
+       k hi lo
+     | _ => none) =
+    (match (generalizing := false) rawIds with
+     | [cHi, cLo, _] => do
+       let hi ← dagNatLitAt? d cHi
+       let lo ← dagNatLitAt? d cLo
+       k hi lo
+     | _ => none) := by
+  rcases rawIds with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨cX, _ | ⟨_, _⟩⟩⟩⟩ <;> try rfl
+  dsimp only [Bind.bind, Option.bind]
+  rw [dagNatLitAt?_extDag d xn xp xl hok (hids cHi (List.mem_cons_self ..)),
+    dagNatLitAt?_extDag d xn xp xl hok
+      (hids cLo (List.mem_cons_of_mem _ (List.mem_cons_self ..)))]
+
 private theorem evalPooledOp_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig) (op : NodeOp)
     (rs : SmtSort) (rawIds : List Nat) (hids : ∀ c ∈ rawIds, c < d.nodes.size)
     (vals : List (Option (Σ σ : SmtSort, M.Val σ))) :
@@ -293,22 +321,11 @@ private theorem evalPooledOp_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig
   dsimp only [evalPooledOp]
   congr 1
   funext _ _ w x
-  cases rawIds with
-  | nil => rfl
-  | cons cHi r1 =>
-    cases r1 with
-    | nil => rfl
-    | cons cLo r2 =>
-      cases r2 with
-      | nil => rfl
-      | cons cX r3 =>
-        cases r3 with
-        | cons _ _ => rfl
-        | nil =>
-          dsimp only [Bind.bind, Option.bind]
-          rw [dagNatLitAt?_extDag d xn xp xl hok (hids cHi (List.mem_cons_self ..)),
-            dagNatLitAt?_extDag d xn xp xl hok
-              (hids cLo (List.mem_cons_of_mem _ (List.mem_cons_self ..)))]
+  exact evalBvExtract_extDag d xn xp xl hok M rawIds hids
+    (fun hi lo =>
+      if lo ≤ hi && hi < w && rs == SmtSort.bv (hi - lo + 1) then
+        some ⟨SmtSort.bv (hi - lo + 1), Ops.Bv.bvextract hi lo x⟩
+      else none)
 
 private theorem nat_fix_eq_of_eq {α : Type} {β : α → Sort _} {f : α → Nat}
     {F : (x : α) → ((y : α) → InvImage (· < ·) f y x → β y) → β x}
@@ -316,6 +333,79 @@ private theorem nat_fix_eq_of_eq {α : Type} {β : α → Sort _} {f : α → Na
     g x = F x (fun y _ => g y) := by
   subst hg
   exact WellFounded.Nat.fix_eq f F x
+
+private theorem evalBinder_extDag {sig : Sig} (M : Model sig)
+    (ρ : VarEnv M) (i : Nat) (n : NodeRec) (resSort : SmtSort)
+    (hk1 : n.a0.toNat + n.a1.toNat ≤ d.pool.size)
+    (hk2 : poolIdsLtB d.pool d.nodes.size n.a0.toNat n.a1.toNat = true)
+    (qEval : List (Nat × SmtSort) → (VarEnv M → Prop) → VarEnv M → Prop)
+    (ih : ∀ c, c < i → ∀ ρ' : VarEnv M,
+      evalDagNode._unary (extDag d xn xp xl) M ⟨ρ', c⟩ = evalDagNode._unary d M ⟨ρ', c⟩) :
+    (if _ : 2 ≤ n.a1.toNat then
+      let bodyId := ((extDag d xn xp xl).pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat
+      if _ : bodyId < i then
+        match decodeBinderVars (extDag d xn xp xl) n.a0.toNat (n.a1.toNat - 1) with
+        | some vs =>
+          if resSort == .bool then
+            (some ⟨.bool, qEval vs (fun ρ' =>
+              match evalDagNode._unary (extDag d xn xp xl) M ⟨ρ', bodyId⟩ with
+              | some ⟨.bool, p⟩ => p
+              | _ => False) ρ⟩ : Option (Σ σ : SmtSort, M.Val σ))
+          else none
+        | none => none
+      else none
+    else none) =
+    (if _ : 2 ≤ n.a1.toNat then
+      let bodyId := (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat
+      if _ : bodyId < i then
+        match decodeBinderVars d n.a0.toNat (n.a1.toNat - 1) with
+        | some vs =>
+          if resSort == .bool then
+            (some ⟨.bool, qEval vs (fun ρ' =>
+              match evalDagNode._unary d M ⟨ρ', bodyId⟩ with
+              | some ⟨.bool, p⟩ => p
+              | _ => False) ρ⟩ : Option (Σ σ : SmtSort, M.Val σ))
+          else none
+        | none => none
+      else none
+    else none) := by
+  have hbv := decodeBinderVars_extDag d xn xp xl
+    (poolIdsLtB_of_le hk2 (k' := n.a1.toNat - 1) (by omega))
+  by_cases h2 : 2 ≤ n.a1.toNat
+  · have hj : n.a0.toNat + (n.a1.toNat - 1) < d.pool.size := by omega
+    rw [dite_eq_left h2, dite_eq_left h2]
+    have hbody : ((extDag d xn xp xl).pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat =
+        (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat := by
+      rw [extDag_pool, Array.getElem?_append_left hj]
+    dsimp only
+    rw [hbody, hbv]
+    by_cases hlt : (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat < i
+    · rw [dite_eq_left hlt, dite_eq_left hlt]
+      cases decodeBinderVars d n.a0.toNat (n.a1.toNat - 1) with
+      | none => rfl
+      | some vs =>
+        dsimp only
+        cases resSort == .bool
+        · rfl
+        · rw [ite_eq_left rfl, ite_eq_left rfl]
+          congr 1; congr 1; congr 1; funext ρ'; congr 1; exact ih _ hlt ρ'
+    · rw [dite_eq_right hlt, dite_eq_right hlt]
+  · rw [dite_eq_right h2, dite_eq_right h2]
+
+private theorem map_evalChild_extDag {sig : Sig} (M : Model sig) (ρ : VarEnv M) (i : Nat)
+    (ih : ∀ c, c < i → ∀ ρ' : VarEnv M,
+      evalDagNode._unary (extDag d xn xp xl) M ⟨ρ', c⟩ = evalDagNode._unary d M ⟨ρ', c⟩)
+    (l : List UInt32) :
+    (l.map fun cid : UInt32 =>
+      if _ : cid.toNat < i then evalDagNode._unary (extDag d xn xp xl) M ⟨ρ, cid.toNat⟩
+      else none) =
+    (l.map fun cid : UInt32 =>
+      if _ : cid.toNat < i then evalDagNode._unary d M ⟨ρ, cid.toNat⟩ else none) := by
+  apply List.map_congr_left
+  intro cid _
+  by_cases hlt : cid.toNat < i
+  · rw [dite_eq_left hlt, dite_eq_left hlt]; exact ih _ hlt ρ
+  · rw [dite_eq_right hlt, dite_eq_right hlt]
 
 private theorem evalDagNode_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig) :
     ∀ i, i < d.nodes.size → ∀ ρ : VarEnv M,
@@ -393,7 +483,7 @@ private theorem evalDagNode_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig)
     rw [har, Bool.and_eq_true, decide_eq_true_eq] at hk
     obtain ⟨hk1, hk2⟩ := hk
     have hk1' : n.a0.toNat + n.a1.toNat ≤ (extDag d xn xp xl).pool.size := by
-      rw [extDag_pool, Array.size_append]; omega
+      rw [extDag_pool, Array.size_append]; exact Nat.le_trans hk1 (Nat.le_add_right _ _)
     rw [dite_eq_left hk1', dite_eq_left hk1]
     have hids : ∀ c ∈ List.map UInt32.toNat (d.pool.extract n.a0.toNat
         (n.a0.toNat + n.a1.toNat)).toList, c < d.nodes.size := by
@@ -401,68 +491,18 @@ private theorem evalDagNode_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig)
       rw [List.mem_map] at hc
       obtain ⟨w, hw, rfl⟩ := hc
       exact poolIdsLtB_extract hk2 w hw
-    have hbv : decodeBinderVars (extDag d xn xp xl) n.a0.toNat (n.a1.toNat - 1) =
-        decodeBinderVars d n.a0.toNat (n.a1.toNat - 1) :=
-      decodeBinderVars_extDag d xn xp xl (poolIdsLtB_of_le hk2 (by omega))
     congr 1
     · funext _
-      by_cases h2 : 2 ≤ n.a1.toNat
-      · have hj : n.a0.toNat + (n.a1.toNat - 1) < d.pool.size := by omega
-        rw [dite_eq_left h2, dite_eq_left h2]
-        have hbody : ((extDag d xn xp xl).pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat =
-            (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat := by
-          rw [extDag_pool, Array.getElem?_append_left hj]
-        rw [hbody, hbv]
-        by_cases hlt : (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat < i
-        · rw [dite_eq_left hlt, dite_eq_left hlt]
-          cases decodeBinderVars d n.a0.toNat (n.a1.toNat - 1) with
-          | none => rfl
-          | some vs =>
-            dsimp only
-            cases resSort == .bool
-            · rfl
-            · rw [dite_eq_left rfl, dite_eq_left rfl]
-              congr 1; congr 1; congr 1; funext ρ'; congr 1; exact ih' _ hlt ρ'
-        · rw [dite_eq_right hlt, dite_eq_right hlt]
-      · rw [dite_eq_right h2, dite_eq_right h2]
+      exact evalBinder_extDag d xn xp xl M ρ i n resSort hk1 hk2 (evalForall M) ih'
     · funext _
-      by_cases h2 : 2 ≤ n.a1.toNat
-      · have hj : n.a0.toNat + (n.a1.toNat - 1) < d.pool.size := by omega
-        rw [dite_eq_left h2, dite_eq_left h2]
-        have hbody : ((extDag d xn xp xl).pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat =
-            (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat := by
-          rw [extDag_pool, Array.getElem?_append_left hj]
-        rw [hbody, hbv]
-        by_cases hlt : (d.pool[n.a0.toNat + (n.a1.toNat - 1)]?.getD 0).toNat < i
-        · rw [dite_eq_left hlt, dite_eq_left hlt]
-          cases decodeBinderVars d n.a0.toNat (n.a1.toNat - 1) with
-          | none => rfl
-          | some vs =>
-            dsimp only
-            cases resSort == .bool
-            · rfl
-            · rw [dite_eq_left rfl, dite_eq_left rfl]
-              congr 1; congr 1; congr 1; funext ρ'; congr 1; exact ih' _ hlt ρ'
-        · rw [dite_eq_right hlt, dite_eq_right hlt]
-      · rw [dite_eq_right h2, dite_eq_right h2]
+      exact evalBinder_extDag d xn xp xl M ρ i n resSort hk1 hk2 (evalExists M) ih'
     · funext _
       have hextr : (extDag d xn xp xl).pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) =
           d.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat) := by
         rw [extDag_pool, array_extract_append_le hk1]
       rw [hextr]
-      have hvals :
-          (List.map (fun cid : UInt32 =>
-              if _ : cid.toNat < i then evalDagNode._unary (extDag d xn xp xl) M ⟨ρ, cid.toNat⟩
-              else none)
-            (d.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList) =
-          (List.map (fun cid : UInt32 =>
-              if _ : cid.toNat < i then evalDagNode._unary d M ⟨ρ, cid.toNat⟩ else none)
-            (d.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList) := by
-        apply List.map_congr_left
-        intro cid _
-        by_cases hlt : cid.toNat < i
-        · rw [dite_eq_left hlt, dite_eq_left hlt, ih' _ hlt]
-        · rw [dite_eq_right hlt, dite_eq_right hlt]
+      have hvals := map_evalChild_extDag d xn xp xl M ρ i ih'
+        (d.pool.extract n.a0.toNat (n.a0.toNat + n.a1.toNat)).toList
       rw [hvals]
       exact evalPooledOp_extDag d xn xp xl hok M op resSort _ hids _
   | symApp =>
@@ -471,7 +511,7 @@ private theorem evalDagNode_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig)
     rw [har] at hk
     have hk' : n.a0.toNat + n.a1.toNat ≤ d.pool.size := of_decide_eq_true hk
     have hk'' : n.a0.toNat + n.a1.toNat ≤ (extDag d xn xp xl).pool.size := by
-      rw [extDag_pool, Array.size_append]; omega
+      rw [extDag_pool, Array.size_append]; exact Nat.le_trans hk' (Nat.le_add_right _ _)
     by_cases h1 : 1 ≤ n.a1.toNat
     · have hc1 : (decide (1 ≤ n.a1.toNat) &&
           decide (n.a0.toNat + n.a1.toNat ≤ (extDag d xn xp xl).pool.size)) = true :=
@@ -488,12 +528,7 @@ private theorem evalDagNode_extDag (hok : NodesOk d) {sig : Sig} (M : Model sig)
         rw [extDag_pool, array_extract_append_le hk']
       rw [hget, hextr]
       congr 1
-      apply List.map_congr_left
-      intro cid _
-      by_cases hlt : cid.toNat < i
-      · rw [dite_eq_left hlt, dite_eq_left hlt]
-        exact ih' _ hlt ρ
-      · rw [dite_eq_right hlt, dite_eq_right hlt]
+      exact map_evalChild_extDag d xn xp xl M ρ i ih' _
     · have hc1 : (decide (1 ≤ n.a1.toNat) &&
           decide (n.a0.toNat + n.a1.toNat ≤ (extDag d xn xp xl).pool.size)) = false := by
         rw [decide_eq_false h1]; rfl
@@ -512,7 +547,8 @@ private theorem resolveSortList_append {sorts : Array SortRec} {pool x : Array U
   | _, 0, _ => rfl
   | off, k + 1, h => by
     dsimp only [resolveSortList]
-    rw [Array.getElem?_append_left (show off < pool.size by omega)]
+    rw [Array.getElem?_append_left
+      (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (Nat.succ_pos _)) h)]
     cases pool[off]? with
     | none => rfl
     | some sid =>
