@@ -356,8 +356,14 @@ void CBB_discard_child(CBB *cbb) {
   if (base != NULL) {
     base->len = cbb->child->u.child.offset;
   }
-  cbb->child->u.child.base = NULL;
+  CBB *cur = cbb->child;
   cbb->child = NULL;
+  while (cur != NULL) {
+    CBB *next = cur->child;
+    cur->child = NULL;
+    cur->u.child.base = NULL;
+    cur = next;
+  }
 }
 
 i32 CBB_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
@@ -380,19 +386,41 @@ i32 CBB_finish(CBB *cbb, u8 **out_data, size_t *out_len) {
 
 u8 *CBB_data(const CBB *cbb) {
   if (cbb->is_child != 0) {
-    size_t off = cbb->u.child.offset + (size_t)cbb->u.child.pending_len_len;
-    if (off != 0ULL) {
-      return cbb->u.child.base->buf + off;
+    struct cbb_buffer_st *base = cbb->u.child.base;
+    if (base == NULL || base->error != 0) {
+      return NULL;
     }
-    return cbb->u.child.base->buf;
+    size_t offset = cbb->u.child.offset;
+    size_t off = offset + (size_t)cbb->u.child.pending_len_len;
+    if (off < offset || base->len < off) {
+      return NULL;
+    }
+    if (off != 0ULL) {
+      return base->buf + off;
+    }
+    return base->buf;
+  }
+  if (cbb->u.base.error != 0) {
+    return NULL;
   }
   return cbb->u.base.buf;
 }
 
 size_t CBB_len(const CBB *cbb) {
   if (cbb->is_child != 0) {
-    return cbb->u.child.base->len - cbb->u.child.offset -
-           (size_t)cbb->u.child.pending_len_len;
+    struct cbb_buffer_st *base = cbb->u.child.base;
+    if (base == NULL || base->error != 0) {
+      return 0ULL;
+    }
+    size_t offset = cbb->u.child.offset;
+    size_t start = offset + (size_t)cbb->u.child.pending_len_len;
+    if (start < offset || base->len < start) {
+      return 0ULL;
+    }
+    return base->len - start;
+  }
+  if (cbb->u.base.error != 0) {
+    return 0ULL;
   }
   return cbb->u.base.len;
 }
@@ -419,11 +447,16 @@ i32 CBB_reserve(CBB *cbb, u8 **out_data, size_t len) {
 
 i32 CBB_did_write(CBB *cbb, size_t len) {
   struct cbb_buffer_st *base = cbb_get_base(cbb);
-  if (base == NULL || base->error != 0 || cbb->child != NULL) {
+  if (base == NULL || base->error != 0) {
+    return 0;
+  }
+  if (cbb->child != NULL) {
+    base->error = 1u;
     return 0;
   }
   size_t newlen = base->len + len;
   if (newlen < base->len || newlen > base->cap) {
+    base->error = 1u;
     return 0;
   }
   base->len = newlen;

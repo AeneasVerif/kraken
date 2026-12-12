@@ -1356,6 +1356,10 @@ public theorem realization_hkdf_extract_expand512 {sem₁ sem₂ : NativeSem}
 
 #assert_std3 sha512Mod_ok
 #assert_std3 sha512Mod_ct_ok
+#assert_std3 sha512FiExec_ct
+#assert_std3 sha512FiExec_isCT
+#assert_std3 sha512FiExec_noninterference
+#assert_std3 sha512FiExecCtSpec_nonvacuous
 #assert_std3 sha512_doitSafe
 #assert_std3 sha512CompressW_wp_and_ct
 #assert_std3 sha512Hash_wp_and_ct

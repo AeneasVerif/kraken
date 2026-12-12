@@ -79,57 +79,64 @@ open LeanQbe.T.Examples.Crypto.Sha384.Spec
     ret 1
   }
 
-/-- `bssl_sha384_update(ctx208, data, len, kptr, wptr128) -> 1`: BoringSSL streaming SHA-384
-update with `NULL+0` UB guard and branch-free 96-bit byte counter `(high, low)`. -/
+/-- `bssl_sha384_update(ctx208, data, len, kptr, wptr128) -> rc`: BoringSSL streaming SHA-384
+update with fail-closed `num < 128` guard, `NULL+0` UB guard, and branch-free 96-bit byte counter
+`(high, low)` with wraparound rejection. -/
 @[expose] public def bsslSha384UpdateFn : Fn :=
   tqbe $bssl_sha384_update(%ctx:l, %data:l, %len:l, %kptr:l, %wptr:l) -> l {
-    %is_z:b = ceql %len, 0
-    jnz %is_z, { ret 1 }, {
-      %p64:l = add %ctx, 64
-      %p72:l = add %ctx, 72
-      %buf:l = add %ctx, 80
-      %mhdr:l = load %p64
-      %low:l = load %p72
-      %num:l = and %mhdr, 65535
-      %md_hi:l = and %mhdr, imm ⟨0x00000000ffff0000#64⟩
-      %high:l = lshr %mhdr, 32
-      %nlow:l = add %low, %len
-      %carry_b:b = cultl %nlow, %len
-      %carry:l = select %carry_b, 1, 0
-      %nhigh:l = add %high, %carry
-      %nhigh_sh:l = shl %nhigh, 32
-      store %nlow, %p72
-      @aligned(%datA:l, %lenA:l) {
-        %nblk:l = lshr %lenA, 7
-        %rem:l = and %lenA, 127
-        %off:l = shl %nblk, 7
-        call $sha512_compress_blocks(%ctx, %datA, %nblk, %kptr, %wptr)
-        %tail:l = add %datA, %off
-        call $sha384_copy_bytes(%buf, %tail, %rem)
-        %m1:l = or %rem, %md_hi
-        %m2:l = or %m1, %nhigh_sh
-        store %m2, %p64
-        ret 1
-      }
-      %is_al:b = ceql %num, 0
-      jnz %is_al, @aligned(%data, %len), {
-        %need:l = sub 128, %num
-        %can_fill:b = cugel %len, %need
-        jnz %can_fill, {
-          %bdst:l = add %buf, %num
-          call $sha384_copy_bytes(%bdst, %data, %need)
-          call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
-          %dat1:l = add %data, %need
-          %len1:l = sub %len, %need
-          jmp @aligned(%dat1, %len1)
-        }, {
-          %bdst2:l = add %buf, %num
-          call $sha384_copy_bytes(%bdst2, %data, %len)
-          %nnum:l = add %num, %len
-          %m3:l = or %nnum, %md_hi
-          %m4:l = or %m3, %nhigh_sh
-          store %m4, %p64
-          ret 1
+    %p64:l = add %ctx, 64
+    %mhdr:l = load %p64
+    %num:l = and %mhdr, 65535
+    %bad_num:b = cugel %num, 128
+    jnz %bad_num, { ret 0 }, {
+      %is_z:b = ceql %len, 0
+      jnz %is_z, { ret 1 }, {
+        %p72:l = add %ctx, 72
+        %buf:l = add %ctx, 80
+        %low:l = load %p72
+        %md_hi:l = and %mhdr, imm ⟨0x00000000ffff0000#64⟩
+        %high:l = lshr %mhdr, 32
+        %nlow:l = add %low, %len
+        %carry_b:b = cultl %nlow, %len
+        %carry:l = select %carry_b, 1, 0
+        %nhigh:l = add %high, %carry
+        %ovf:b = cugel %nhigh, imm ⟨0x100000000#64⟩
+        jnz %ovf, { ret 0 }, {
+          %nhigh_sh:l = shl %nhigh, 32
+          store %nlow, %p72
+          @aligned(%datA:l, %lenA:l) {
+            %nblk:l = lshr %lenA, 7
+            %rem:l = and %lenA, 127
+            %off:l = shl %nblk, 7
+            call $sha512_compress_blocks(%ctx, %datA, %nblk, %kptr, %wptr)
+            %tail:l = add %datA, %off
+            call $sha384_copy_bytes(%buf, %tail, %rem)
+            %m1:l = or %rem, %md_hi
+            %m2:l = or %m1, %nhigh_sh
+            store %m2, %p64
+            ret 1
+          }
+          %is_al:b = ceql %num, 0
+          jnz %is_al, @aligned(%data, %len), {
+            %need:l = sub 128, %num
+            %can_fill:b = cugel %len, %need
+            jnz %can_fill, {
+              %bdst:l = add %buf, %num
+              call $sha384_copy_bytes(%bdst, %data, %need)
+              call $sha512_compress_w(%ctx, %buf, %kptr, %wptr)
+              %dat1:l = add %data, %need
+              %len1:l = sub %len, %need
+              jmp @aligned(%dat1, %len1)
+            }, {
+              %bdst2:l = add %buf, %num
+              call $sha384_copy_bytes(%bdst2, %data, %len)
+              %nnum:l = add %num, %len
+              %m3:l = or %nnum, %md_hi
+              %m4:l = or %m3, %nhigh_sh
+              store %m4, %p64
+              ret 1
+            }
+          }
         }
       }
     }
@@ -211,7 +218,8 @@ update with `NULL+0` UB guard and branch-free 96-bit byte counter `(high, low)`.
 
 /-- `bssl_hkdf_extract_sha384(out_ws, out_len, secret, secret_len, salt, salt_len) -> rc`:
 exact BoringSSL `HKDF_extract` parameter order (`secret` IKM BEFORE `salt`, matching
-`include/openssl/hkdf.h:45-51`), writing `*out_len = 48` on success and cleansing 1152B scratch. -/
+`include/openssl/hkdf.h:45-51`), writing `*out_len = 48` when `out_len != NULL` on success and
+cleansing 1152B scratch. -/
 @[expose] public def bsslHkdfExtractSha384Fn : Fn :=
   tqbe $bssl_hkdf_extract_sha384(
       %out_ws:l, %out_len:l, %secret:l, %slen:l, %salt:l, %salt_len:l) -> l {
@@ -219,8 +227,13 @@ exact BoringSSL `HKDF_extract` parameter order (`secret` IKM BEFORE `salt`, matc
     %r:l = call $hmac_sha384(%out_ws, %salt, %salt_len, %secret, %slen, %wk)
     %ok:b = ceql %r, 1
     jnz %ok, {
-      store l 48, %out_len
-      ret 1
+      %has_len:b = cnel %out_len, 0
+      jnz %has_len, {
+        store l 48, %out_len
+        ret 1
+      }, {
+        ret 1
+      }
     }, {
       ret 0
     }
