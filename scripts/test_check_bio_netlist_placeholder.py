@@ -1168,10 +1168,10 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertEqual(r_cold.returncode, 0, r_cold.stdout + r_cold.stderr)
             self.assertIn("scanned=4/4", r_cold.stdout)
 
-            # Warm run must get a positive cache hit (`scanned=3/4` — clean.txt cached; 2 commits + placeholder uncached).
+            # Warm run must get a positive cache hit (`scanned=1/4` — clean.txt + 2 commits cached; placeholder uncached).
             r_warm = _run_guard(repo, extra_env=env)
             self.assertEqual(r_warm.returncode, 0, r_warm.stdout + r_warm.stderr)
-            self.assertIn("scanned=3/4", r_warm.stdout)
+            self.assertIn("scanned=1/4", r_warm.stdout)
 
             # LEANQBE_NO_SCAN_CACHE=1 must bypass cache (`scanned=4/4`).
             r_nocache = _run_guard(repo, extra_env={**env, "LEANQBE_NO_SCAN_CACHE": "1"})

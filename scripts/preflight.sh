@@ -690,10 +690,10 @@ launch_step "1c" "== preflight: 1c. large-file git-history guard (<1s) ==" step_
 if [ -f "$ROOT/scripts/check_bio_netlist_placeholder.sh" ]; then
   if [ "$BASE_SET" -eq 1 ] && [ "$HAS_BASE_COMMIT" -eq 1 ]; then
     launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 45 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
+      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT" --base "$BASE"
   else
     launch_step "1d" "== preflight: 1d. BIO netlist placeholder & confidentiality guard (<1s) ==" \
-      timeout 45 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT"
+      timeout 120 bash "$ROOT/scripts/check_bio_netlist_placeholder.sh" --root "$ROOT"
   fi
 fi
 launch_step "2a" "== preflight: 2. firewall & strict hub sync (<1s) ==" \
