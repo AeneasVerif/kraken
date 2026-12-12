@@ -11,12 +11,12 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservati
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-!
-# Baochip-1x BIO Closed-Loop `/prv_axil ↔ /axil_demux` Bridge (`P1-6`)
-(`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.AdapterCrossbarBridge`)
+# Baochip-1x BIO Closed-Loop `/prv_axil ↔ /axil_demux` Bridge Step Lemmas (`P1-6`)
+(`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.AdapterCrossbarBridgeStep`)
 
-Closes Hourly Audit R97 `P1-6` by formally composing `qPicoAxilAdapter` (`/prv_axil`, `5` FF)
-with `qCrossbar` (`/axil_demux`, `619` FF) in closed loop — matching the exact silicon wiring in
-`bio_bdma.sv` and `Bio.Verify.Datasheet.BdmaIsolation`:
+Core definitions, 5-phase closed-loop invariant, and single-step transition lemmas supporting
+`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.AdapterCrossbarBridge` (which re-exports this
+module and proves the multi-cycle headline theorems):
 
 1. **`qPicoAxilAdapter_satisfies_noEco13Backpressure`**: proves that over ANY multi-cycle trace
    of idle, read, and write transactions (even though `/prv_axil` drives `s.rready = 0#1` on
@@ -232,10 +232,21 @@ theorem adapterCrossbar_xbarOut_eq (tr : Nat → AdapterCrossbarIn) (k : Nat) :
 
 /-- Standard closed-loop environment contract for `/prv_axil ↔ /axil_demux`:
 1. `resetn = 1` (active run after reset release).
-2. PicoRV32 native bus hold-until-ready (`mem_valid = 1 ∧ mem_ready = 0 → mem' = mem`, enforced
-   by `DmaArbGlue.dmaArb_hold_until_ready`).
-3. 1-cycle bus release after completion (`mem_ready = 1 → mem_valid' = 0`, enforced by
-   `DmaArbGlue.dmaArb_hold_until_ready` dropping `dma_active := 0`).
+2. PicoRV32 native bus hold-until-ready (`mem_valid = 1 ∧ mem_ready = 0 → mem' = mem`).
+   **Full-chip `a_restart[dma_owner]` hazard (Audit R100 `P1-12`):** while
+   `DmaArbGlue.dmaArb_hold_until_ready` holds `dma_active = 1` and `dma_owner` constant until
+   `dma_ready = 1`, `DmaArbGlue.lean:126` gates `adapter_mem_valid := selValid && st.dma_active`
+   combinationally from the owning core's `mem_valid[dma_owner]`. Asserting per-core
+   `sfr_ctrl.restart[dma_owner]` (`a_restart[j] = 1`) while global `reset_n = 1` and a DMA
+   transfer is active (`dma_active = 1`) drops `core_resetn[j] = 0` → `mem_valid[j] = 0`
+   mid-transaction — violating Conjunct 2, dropping `s.rready = 0` (re-exposing ECO 13), and
+   clearing `ack_arvalid`/`ack_awvalid`/`ack_wvalid` (`Adapter.lean:86`, permitting a second
+   overlapping AXI transaction that re-exposes R95 P0-10/P0-11). Full-chip integration into
+   `bio_bdma.sv` / `BdmaIsolation.stepBdmaSys` therefore requires the explicit host/firmware
+   precondition `a_restart[dma_owner] = 0` while `dma_active = 1`.
+3. 1-cycle bus release after completion (`mem_ready = 1 → mem_valid' = 0`), enforced by
+   `DmaArbGlue.dmaArb_hold_until_ready` clearing `dma_active := 0` on `dma_ready = 1` (which
+   forces `adapter_mem_valid = 0` on the following cycle).
 4. Masters `m0`/`m1` do not assert unsolicited `r.valid` when their read FIFO is empty.
 5. Masters `m0`/`m1` obey AXI4-Lite §A3.3.1 write-response dependency (no `b.valid = 1` while
    their write FIFO is empty or the `W` beat has not yet entered the crossbar master slice). -/
