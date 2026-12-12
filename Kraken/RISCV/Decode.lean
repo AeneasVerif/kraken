@@ -326,6 +326,209 @@ def decode32 (x : Xlen) (word : BitVec 32) : Option Instr :=
   else if op == opSystem then decodeSystem word
   else none
 
+/-! ## Zbb 32-Bit Instruction Decoder (RISC-V Bitmanip Spec v1.0) -/
+
+/-- Decode a 32-bit `Zbb` bit-manipulation instruction under integer width `x`.
+Disjoint from all encodings accepted by `decode32 x`. -/
+def decode32Zbb (x : Xlen) (word : BitVec 32) : Option Instr :=
+  let op  := rvOpcode word
+  let rd  := Reg.ofBitVec5 (rvRd word)
+  let rs1 := Reg.ofBitVec5 (rvRs1 word)
+  let rs2 := Reg.ofBitVec5 (rvRs2 word)
+  let f3  := rvFunct3 word
+  let f7  := rvFunct7 word
+  let imm12 := word.extractLsb' 20 12
+  if op == opReg then
+    if f7 == 0b0100000#7 then
+      if f3 == 4#3 then some ⟨.XNOR rd rs1 rs2⟩
+      else if f3 == 6#3 then some ⟨.ORN rd rs1 rs2⟩
+      else if f3 == 7#3 then some ⟨.ANDN rd rs1 rs2⟩
+      else none
+    else if f7 == 0b0000101#7 then
+      if f3 == 4#3 then some ⟨.MIN rd rs1 rs2⟩
+      else if f3 == 5#3 then some ⟨.MINU rd rs1 rs2⟩
+      else if f3 == 6#3 then some ⟨.MAX rd rs1 rs2⟩
+      else if f3 == 7#3 then some ⟨.MAXU rd rs1 rs2⟩
+      else none
+    else if f7 == 0b0110000#7 then
+      if f3 == 1#3 then some ⟨.ROL rd rs1 rs2⟩
+      else if f3 == 5#3 then some ⟨.ROR rd rs1 rs2⟩
+      else none
+    else if f7 == 0b0000100#7 && f3 == 4#3 && rvRs2 word == 0#5 then
+      match x with
+      | .RV32 => some ⟨.ZEXT_H rd rs1⟩
+      | .RV64 => none
+    else none
+  else if op == opReg32 then
+    match x with
+    | .RV32 => none
+    | .RV64 =>
+      if f7 == 0b0000100#7 && f3 == 4#3 && rvRs2 word == 0#5 then
+        some ⟨.ZEXT_H rd rs1⟩
+      else none
+  else if op == opImm then
+    if f3 == 1#3 then
+      if imm12 == 0x600#12 then some ⟨.CLZ rd rs1⟩
+      else if imm12 == 0x601#12 then some ⟨.CTZ rd rs1⟩
+      else if imm12 == 0x602#12 then some ⟨.CPOP rd rs1⟩
+      else if imm12 == 0x604#12 then some ⟨.SEXT_B rd rs1⟩
+      else if imm12 == 0x605#12 then some ⟨.SEXT_H rd rs1⟩
+      else none
+    else if f3 == 5#3 then
+      if imm12 == 0x287#12 then some ⟨.ORC_B rd rs1⟩
+      else match x with
+      | .RV32 =>
+        if imm12 == 0x698#12 then some ⟨.REV8 rd rs1⟩
+        else if f7 == 0b0110000#7 then some ⟨.RORI rd rs1 (word.extractLsb' 20 5).toNat⟩
+        else none
+      | .RV64 =>
+        if imm12 == 0x6B8#12 then some ⟨.REV8 rd rs1⟩
+        else if word.extractLsb' 26 6 == 0b011000#6 then
+          some ⟨.RORI rd rs1 (word.extractLsb' 20 6).toNat⟩
+        else none
+    else none
+  else none
+
+/-- Decode ratified `Zba` 32-bit instructions (`SH1ADD`, `SH2ADD`, `SH3ADD`). -/
+def decode32Zba (word : BitVec 32) : Option Instr :=
+  let op  := rvOpcode word
+  let rd  := Reg.ofBitVec5 (rvRd word)
+  let rs1 := Reg.ofBitVec5 (rvRs1 word)
+  let rs2 := Reg.ofBitVec5 (rvRs2 word)
+  let f3  := rvFunct3 word
+  let f7  := rvFunct7 word
+  if op == opReg && f7 == 0b0010000#7 then
+    if f3 == 2#3 then some ⟨.SH1ADD rd rs1 rs2⟩
+    else if f3 == 4#3 then some ⟨.SH2ADD rd rs1 rs2⟩
+    else if f3 == 6#3 then some ⟨.SH3ADD rd rs1 rs2⟩
+    else none
+  else none
+
+/-- Decode ratified `Zbs` 32-bit instructions (`BCLR`/`BEXT`/`BINV`/`BSET` and `I` forms). -/
+def decode32Zbs (x : Xlen) (word : BitVec 32) : Option Instr :=
+  let op  := rvOpcode word
+  let rd  := Reg.ofBitVec5 (rvRd word)
+  let rs1 := Reg.ofBitVec5 (rvRs1 word)
+  let rs2 := Reg.ofBitVec5 (rvRs2 word)
+  let f3  := rvFunct3 word
+  let f7  := rvFunct7 word
+  if op == opReg then
+    if f3 == 1#3 then
+      if f7 == 0b0010100#7 then some ⟨.BSET rd rs1 rs2⟩
+      else if f7 == 0b0100100#7 then some ⟨.BCLR rd rs1 rs2⟩
+      else if f7 == 0b0110100#7 then some ⟨.BINV rd rs1 rs2⟩
+      else none
+    else if f3 == 5#3 && f7 == 0b0100100#7 then
+      some ⟨.BEXT rd rs1 rs2⟩
+    else none
+  else if op == opImm then
+    match x with
+    | .RV32 =>
+      let sh := (word.extractLsb' 20 5).toNat
+      if f3 == 1#3 then
+        if f7 == 0b0010100#7 then some ⟨.BSETI rd rs1 sh⟩
+        else if f7 == 0b0100100#7 then some ⟨.BCLRI rd rs1 sh⟩
+        else if f7 == 0b0110100#7 then some ⟨.BINVI rd rs1 sh⟩
+        else none
+      else if f3 == 5#3 && f7 == 0b0100100#7 then
+        some ⟨.BEXTI rd rs1 sh⟩
+      else none
+    | .RV64 =>
+      let sh := (word.extractLsb' 20 6).toNat
+      let f6 := word.extractLsb' 26 6
+      if f3 == 1#3 then
+        if f6 == 0b001010#6 then some ⟨.BSETI rd rs1 sh⟩
+        else if f6 == 0b010010#6 then some ⟨.BCLRI rd rs1 sh⟩
+        else if f6 == 0b011010#6 then some ⟨.BINVI rd rs1 sh⟩
+        else none
+      else if f3 == 5#3 && f6 == 0b010010#6 then
+        some ⟨.BEXTI rd rs1 sh⟩
+      else none
+  else none
+
+/-- Decode ratified `Zbkb` 32-bit completion instructions (`BREV8`, `ZIP`, `UNZIP`, `PACK`, `PACKH`).
+Note: `f7=0x04, f3=4, rs2=0` canonically decodes to `ZEXT_H` (exact RISC-V `pack rd, rs1, x0`
+alias) so `decode32With` is strictly monotonic across `hasZbb` and `hasZbkb`. -/
+def decode32Zbkb (x : Xlen) (word : BitVec 32) : Option Instr :=
+  let op    := rvOpcode word
+  let rd    := Reg.ofBitVec5 (rvRd word)
+  let rs1   := Reg.ofBitVec5 (rvRs1 word)
+  let rs2   := Reg.ofBitVec5 (rvRs2 word)
+  let f3    := rvFunct3 word
+  let f7    := rvFunct7 word
+  let imm12 := word.extractLsb' 20 12
+  if op == opReg && f7 == 0b0000100#7 then
+    if f3 == 4#3 then
+      match x with
+      | .RV32 => if rvRs2 word == 0#5 then some ⟨.ZEXT_H rd rs1⟩ else some ⟨.PACK rd rs1 rs2⟩
+      | .RV64 => some ⟨.PACK rd rs1 rs2⟩
+    else if f3 == 7#3 then some ⟨.PACKH rd rs1 rs2⟩
+    else none
+  else if op == opImm then
+    if f3 == 5#3 && imm12 == 0x687#12 then some ⟨.BREV8 rd rs1⟩
+    else match x with
+    | .RV32 =>
+      if f3 == 1#3 && imm12 == 0x08F#12 then some ⟨.ZIP rd rs1⟩
+      else if f3 == 5#3 && imm12 == 0x08F#12 then some ⟨.UNZIP rd rs1⟩
+      else none
+    | .RV64 => none
+  else none
+
+/-- Decode ratified `Zbkc` 32-bit carryless multiply instructions (`CLMUL`, `CLMULH`). -/
+def decode32Zbkc (word : BitVec 32) : Option Instr :=
+  let op  := rvOpcode word
+  let rd  := Reg.ofBitVec5 (rvRd word)
+  let rs1 := Reg.ofBitVec5 (rvRs1 word)
+  let rs2 := Reg.ofBitVec5 (rvRs2 word)
+  let f3  := rvFunct3 word
+  let f7  := rvFunct7 word
+  if op == opReg && f7 == 0b0000101#7 then
+    if f3 == 1#3 then some ⟨.CLMUL rd rs1 rs2⟩
+    else if f3 == 3#3 then some ⟨.CLMULH rd rs1 rs2⟩
+    else none
+  else none
+
+/-- Decode ratified `Zicond` 32-bit conditional zero instructions (`CZERO.EQZ`, `CZERO.NEZ`). -/
+def decode32Zicond (word : BitVec 32) : Option Instr :=
+  let op  := rvOpcode word
+  let rd  := Reg.ofBitVec5 (rvRd word)
+  let rs1 := Reg.ofBitVec5 (rvRs1 word)
+  let rs2 := Reg.ofBitVec5 (rvRs2 word)
+  let f3  := rvFunct3 word
+  let f7  := rvFunct7 word
+  if op == opReg && f7 == 0b0000111#7 then
+    if f3 == 5#3 then some ⟨.CZERO_EQZ rd rs1 rs2⟩
+    else if f3 == 7#3 then some ⟨.CZERO_NEZ rd rs1 rs2⟩
+    else none
+  else none
+
+/-- Configuration-aware 32-bit RISC-V decoder.
+When all extension flags (`hasZbb`/`hasZba`/`hasZbs`/`hasZbkb`/`hasZbkc`/`hasZicond`) are `false`,
+equals `decode32 cfg.xlen word` identically. -/
+def decode32With (cfg : Config) (word : BitVec 32) : Option Instr :=
+  (decode32 cfg.xlen word) <|>
+  (if cfg.hasZbb then decode32Zbb cfg.xlen word else none) <|>
+  (if cfg.hasZba then decode32Zba word else none) <|>
+  (if cfg.hasZbs then decode32Zbs cfg.xlen word else none) <|>
+  (if cfg.hasZbkb then decode32Zbkb cfg.xlen word else none) <|>
+  (if cfg.hasZbkc then decode32Zbkc word else none) <|>
+  (if cfg.hasZicond then decode32Zicond word else none)
+
+theorem decode32With_of_decode32 (cfg : Config) (word : BitVec 32) (ins : Instr)
+    (h : decode32 cfg.xlen word = some ins) : decode32With cfg word = some ins := by
+  unfold decode32With
+  rw [h]
+  rfl
+
+theorem decode32With_eq_decode32_of_false {cfg : Config} (h : cfg.hasExt32 = false)
+    (word : BitVec 32) : decode32With cfg word = decode32 cfg.xlen word := by
+  rcases cfg with ⟨x, m, c, zbb, zba, zbs, zbkb, zbkc, zic⟩
+  simp only [Config.hasExt32, Bool.or_eq_false_iff] at h
+  rcases h with ⟨⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩, h6⟩
+  subst h1; subst h2; subst h3; subst h4; subst h5; subst h6
+  unfold decode32With
+  cases decode32 x word <;> rfl
+
 /-! ## RV32C 16-Bit Compressed Instruction Expansion (RISC-V Unprivileged Spec Ch. 16) -/
 
 /-- Legality predicate for 16-bit RV32C compressed instructions (all 27 RV32C integer forms). -/

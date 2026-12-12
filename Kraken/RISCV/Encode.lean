@@ -288,6 +288,18 @@ def encode32 (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
     match x with
     | .RV32 => none
     | .RV64 => some (encR 1#7 rs2.toBitVec5 rs1.toBitVec5 7#3 rd.toBitVec5 opReg32)
+  -- Zbb / Zba / Zbs / Zbkb / Zbkc / Zicond extensions (encoded via `encode32With`)
+  | .ANDN _ _ _ | .ORN _ _ _ | .XNOR _ _ _
+  | .CLZ _ _ | .CTZ _ _ | .CPOP _ _
+  | .MAX _ _ _ | .MAXU _ _ _ | .MIN _ _ _ | .MINU _ _ _
+  | .SEXT_B _ _ | .SEXT_H _ _ | .ZEXT_H _ _
+  | .ROL _ _ _ | .ROR _ _ _ | .RORI _ _ _ | .ORC_B _ _ | .REV8 _ _
+  | .SH1ADD _ _ _ | .SH2ADD _ _ _ | .SH3ADD _ _ _
+  | .BCLR _ _ _ | .BEXT _ _ _ | .BINV _ _ _ | .BSET _ _ _
+  | .BCLRI _ _ _ | .BEXTI _ _ _ | .BINVI _ _ _ | .BSETI _ _ _
+  | .BREV8 _ _ | .ZIP _ _ | .UNZIP _ _ | .PACK _ _ _ | .PACKH _ _ _
+  | .CLMUL _ _ _ | .CLMULH _ _ _
+  | .CZERO_EQZ _ _ _ | .CZERO_NEZ _ _ _ => none
   -- Memory ordering and environment
   | .FENCE pred succ => some (encI (0#4 ++ (pred ++ succ)) 0#5 0#3 0#5 opMiscMem)
   | .FENCE_I         => some 0x0000100f#32
@@ -316,6 +328,144 @@ def encode32 (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
   | .MRET        => some 0x30200073#32
   | .WFI         => some 0x10500073#32
   | .CFLUSH_D_L1 => some 0x0000500f#32
+
+/-- Encode a 32-bit `Zbb` bit-manipulation instruction under integer width `x`
+(RISC-V Bitmanip Spec v1.0). -/
+def encode32Zbb (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .XNOR rd rs1 rs2 => some (encR 0b0100000#7 rs2.toBitVec5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+  | .ORN  rd rs1 rs2 => some (encR 0b0100000#7 rs2.toBitVec5 rs1.toBitVec5 6#3 rd.toBitVec5 opReg)
+  | .ANDN rd rs1 rs2 => some (encR 0b0100000#7 rs2.toBitVec5 rs1.toBitVec5 7#3 rd.toBitVec5 opReg)
+  | .MIN  rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+  | .MINU rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 5#3 rd.toBitVec5 opReg)
+  | .MAX  rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 6#3 rd.toBitVec5 opReg)
+  | .MAXU rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 7#3 rd.toBitVec5 opReg)
+  | .ROL  rd rs1 rs2 => some (encR 0b0110000#7 rs2.toBitVec5 rs1.toBitVec5 1#3 rd.toBitVec5 opReg)
+  | .ROR  rd rs1 rs2 => some (encR 0b0110000#7 rs2.toBitVec5 rs1.toBitVec5 5#3 rd.toBitVec5 opReg)
+  | .ZEXT_H rd rs1 =>
+    match x with
+    | .RV32 => some (encR 0b0000100#7 0#5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+    | .RV64 => some (encR 0b0000100#7 0#5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg32)
+  | .CLZ    rd rs1 => some (encI 0x600#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+  | .CTZ    rd rs1 => some (encI 0x601#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+  | .CPOP   rd rs1 => some (encI 0x602#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+  | .SEXT_B rd rs1 => some (encI 0x604#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+  | .SEXT_H rd rs1 => some (encI 0x605#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+  | .ORC_B  rd rs1 => some (encI 0x287#12 rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+  | .REV8   rd rs1 =>
+    match x with
+    | .RV32 => some (encI 0x698#12 rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+    | .RV64 => some (encI 0x6B8#12 rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+  | .RORI rd rs1 shamt =>
+    match x with
+    | .RV32 =>
+      if shamt < 32 then
+        some (encI (0b0110000#7 ++ BitVec.ofNat 5 shamt) rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+      else none
+    | .RV64 =>
+      if shamt < 64 then
+        some (encI (0b011000#6 ++ BitVec.ofNat 6 shamt) rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+      else none
+  | _ => none
+
+/-- Encode a 32-bit `Zba` address-generation instruction (`SH1ADD`, `SH2ADD`, `SH3ADD`). -/
+def encode32Zba (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .SH1ADD rd rs1 rs2 => some (encR 0b0010000#7 rs2.toBitVec5 rs1.toBitVec5 2#3 rd.toBitVec5 opReg)
+  | .SH2ADD rd rs1 rs2 => some (encR 0b0010000#7 rs2.toBitVec5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+  | .SH3ADD rd rs1 rs2 => some (encR 0b0010000#7 rs2.toBitVec5 rs1.toBitVec5 6#3 rd.toBitVec5 opReg)
+  | _ => none
+
+/-- Encode a 32-bit `Zbs` single-bit instruction under integer width `x`. -/
+def encode32Zbs (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .BSET rd rs1 rs2 => some (encR 0b0010100#7 rs2.toBitVec5 rs1.toBitVec5 1#3 rd.toBitVec5 opReg)
+  | .BCLR rd rs1 rs2 => some (encR 0b0100100#7 rs2.toBitVec5 rs1.toBitVec5 1#3 rd.toBitVec5 opReg)
+  | .BINV rd rs1 rs2 => some (encR 0b0110100#7 rs2.toBitVec5 rs1.toBitVec5 1#3 rd.toBitVec5 opReg)
+  | .BEXT rd rs1 rs2 => some (encR 0b0100100#7 rs2.toBitVec5 rs1.toBitVec5 5#3 rd.toBitVec5 opReg)
+  | .BSETI rd rs1 shamt =>
+    match x with
+    | .RV32 =>
+      if shamt < 32 then some (encI (0b0010100#7 ++ BitVec.ofNat 5 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+    | .RV64 =>
+      if shamt < 64 then some (encI (0b001010#6 ++ BitVec.ofNat 6 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+  | .BCLRI rd rs1 shamt =>
+    match x with
+    | .RV32 =>
+      if shamt < 32 then some (encI (0b0100100#7 ++ BitVec.ofNat 5 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+    | .RV64 =>
+      if shamt < 64 then some (encI (0b010010#6 ++ BitVec.ofNat 6 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+  | .BINVI rd rs1 shamt =>
+    match x with
+    | .RV32 =>
+      if shamt < 32 then some (encI (0b0110100#7 ++ BitVec.ofNat 5 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+    | .RV64 =>
+      if shamt < 64 then some (encI (0b011010#6 ++ BitVec.ofNat 6 shamt) rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+      else none
+  | .BEXTI rd rs1 shamt =>
+    match x with
+    | .RV32 =>
+      if shamt < 32 then some (encI (0b0100100#7 ++ BitVec.ofNat 5 shamt) rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+      else none
+    | .RV64 =>
+      if shamt < 64 then some (encI (0b010010#6 ++ BitVec.ofNat 6 shamt) rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+      else none
+  | _ => none
+
+/-- Encode a 32-bit `Zbkb` bitmanip-for-crypto instruction under integer width `x`.
+Note: on RV32, `PACK rd rs1 x0` canonically encodes/decodes as `ZEXT_H rd rs1`. -/
+def encode32Zbkb (x : Xlen) (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .ZEXT_H rd rs1 =>
+    match x with
+    | .RV32 => some (encR 0b0000100#7 0#5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+    | .RV64 => none
+  | .PACK rd rs1 rs2 =>
+    match x with
+    | .RV32 =>
+      if rs2 == .x0 then none
+      else some (encR 0b0000100#7 rs2.toBitVec5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+    | .RV64 => some (encR 0b0000100#7 rs2.toBitVec5 rs1.toBitVec5 4#3 rd.toBitVec5 opReg)
+  | .PACKH rd rs1 rs2 => some (encR 0b0000100#7 rs2.toBitVec5 rs1.toBitVec5 7#3 rd.toBitVec5 opReg)
+  | .BREV8 rd rs1     => some (encI 0x687#12 rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+  | .ZIP rd rs1 =>
+    match x with
+    | .RV32 => some (encI 0x08F#12 rs1.toBitVec5 1#3 rd.toBitVec5 opImm)
+    | .RV64 => none
+  | .UNZIP rd rs1 =>
+    match x with
+    | .RV32 => some (encI 0x08F#12 rs1.toBitVec5 5#3 rd.toBitVec5 opImm)
+    | .RV64 => none
+  | _ => none
+
+/-- Encode a 32-bit `Zbkc` carryless-multiply instruction (`CLMUL`, `CLMULH`). -/
+def encode32Zbkc (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .CLMUL  rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 1#3 rd.toBitVec5 opReg)
+  | .CLMULH rd rs1 rs2 => some (encR 0b0000101#7 rs2.toBitVec5 rs1.toBitVec5 3#3 rd.toBitVec5 opReg)
+  | _ => none
+
+/-- Encode a 32-bit `Zicond` conditional-zero instruction (`CZERO.EQZ`, `CZERO.NEZ`). -/
+def encode32Zicond (ins : Instr) : Option (BitVec 32) :=
+  match ins.op with
+  | .CZERO_EQZ rd rs1 rs2 => some (encR 0b0000111#7 rs2.toBitVec5 rs1.toBitVec5 5#3 rd.toBitVec5 opReg)
+  | .CZERO_NEZ rd rs1 rs2 => some (encR 0b0000111#7 rs2.toBitVec5 rs1.toBitVec5 7#3 rd.toBitVec5 opReg)
+  | _ => none
+
+/-- Configuration-aware 32-bit RISC-V encoder paired with `decode32With`. -/
+def encode32With (cfg : Config) (ins : Instr) : Option (BitVec 32) :=
+  (encode32 cfg.xlen ins) <|>
+  (if cfg.hasZbb then encode32Zbb cfg.xlen ins else none) <|>
+  (if cfg.hasZba then encode32Zba ins else none) <|>
+  (if cfg.hasZbs then encode32Zbs cfg.xlen ins else none) <|>
+  (if cfg.hasZbkb then encode32Zbkb cfg.xlen ins else none) <|>
+  (if cfg.hasZbkc then encode32Zbkc ins else none) <|>
+  (if cfg.hasZicond then encode32Zicond ins else none)
 
 /-! ## Pure BitVec Field-Extraction Lemmas (`<= std3`, Zero `bv_decide`) -/
 
@@ -1039,6 +1189,18 @@ theorem decode32_encode32 (x : Xlen) (ins : Instr) (w : BitVec 32)
       rw [rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
         Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
       rfl
+  | ANDN _ _ _ | ORN _ _ _ | XNOR _ _ _
+  | CLZ _ _ | CTZ _ _ | CPOP _ _
+  | MAX _ _ _ | MAXU _ _ _ | MIN _ _ _ | MINU _ _ _
+  | SEXT_B _ _ | SEXT_H _ _ | ZEXT_H _ _
+  | ROL _ _ _ | ROR _ _ _ | RORI _ _ _ | ORC_B _ _ | REV8 _ _
+  | SH1ADD _ _ _ | SH2ADD _ _ _ | SH3ADD _ _ _
+  | BCLR _ _ _ | BEXT _ _ _ | BINV _ _ _ | BSET _ _ _
+  | BCLRI _ _ _ | BEXTI _ _ _ | BINVI _ _ _ | BSETI _ _ _
+  | BREV8 _ _ | ZIP _ _ | UNZIP _ _ | PACK _ _ _ | PACKH _ _ _
+  | CLMUL _ _ _ | CLMULH _ _ _
+  | CZERO_EQZ _ _ _ | CZERO_NEZ _ _ _ =>
+    cases h
   | FENCE pred succ =>
     cases h
     obtain ⟨hpred, hsucc⟩ := extract_fence_fields pred succ
@@ -1103,8 +1265,552 @@ theorem decode32_encode32 (x : Xlen) (ins : Instr) (w : BitVec 32)
   | CFLUSH_D_L1 =>
     cases h; cases x <;> rfl
 
+private theorem extract_imm12_encI (imm12 : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3)
+    (rd : BitVec 5) (op : BitVec 7) :
+    (encI imm12 rs1 f3 rd op).extractLsb' 20 12 = imm12 := by
+  unfold encI
+  exact extract_append_hi imm12 (rs1 ++ (f3 ++ (rd ++ op)))
+
+private theorem extract_f7_imm12_encI (imm12 : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3)
+    (rd : BitVec 5) (op : BitVec 7) :
+    rvFunct7 (encI imm12 rs1 f3 rd op) = imm12.extractLsb' 5 7 := by
+  unfold rvFunct7 encI
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and,
+    show ¬(25 + i < 20) by omega, show 25 + i - 20 = 5 + i by omega, ↓reduceIte]
+
+private theorem extract_f6_imm12_encI (imm12 : BitVec 12) (rs1 : BitVec 5) (f3 : BitVec 3)
+    (rd : BitVec 5) (op : BitVec 7) :
+    (encI imm12 rs1 f3 rd op).extractLsb' 26 6 = imm12.extractLsb' 6 6 := by
+  unfold encI
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and,
+    show ¬(26 + i < 20) by omega, show 26 + i - 20 = 6 + i by omega, ↓reduceIte]
+
+private theorem decode32_none_of_encode32Zbb (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zbb x ins = some w) : decode32 x w = none := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | XNOR rd rs1 rs2 | ORN rd rs1 rs2 | ANDN rd rs1 rs2
+  | MIN rd rs1 rs2 | MINU rd rs1 rs2 | MAX rd rs1 rs2 | MAXU rd rs1 rs2
+  | ROL rd rs1 rs2 | ROR rd rs1 rs2 =>
+    cases h
+    rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+    unfold decodeOpReg
+    rw [rvFunct7_encR, rvFunct3_encR]; rfl
+  | ZEXT_H rd rs1 =>
+    cases x with
+    | RV32 =>
+      cases h
+      rw [decode32_of_opReg .RV32 _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg
+      rw [rvFunct7_encR]; rfl
+    | RV64 =>
+      cases h
+      rw [decode32_of_opReg32 .RV64 _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg32
+      rw [rvFunct7_encR]; rfl
+  | CLZ rd rs1 | CTZ rd rs1 | CPOP rd rs1 | SEXT_B rd rs1 | SEXT_H rd rs1 | ORC_B rd rs1 =>
+    cases h
+    rw [decode32_of_opImm x _ (rvOpcode_encI _ _ _ _ _)]
+    unfold decodeOpImm
+    cases x <;> rw [rvFunct3_encI]
+    all_goals first
+      | (rw [extract_f7_imm12_encI]; rfl)
+      | (rw [extract_f6_imm12_encI]; rfl)
+  | REV8 rd rs1 =>
+    cases x with
+    | RV32 =>
+      cases h
+      rw [decode32_of_opImm .RV32 _ (rvOpcode_encI _ _ _ _ _)]
+      unfold decodeOpImm
+      rw [rvFunct3_encI, extract_f7_imm12_encI]; rfl
+    | RV64 =>
+      cases h
+      rw [decode32_of_opImm .RV64 _ (rvOpcode_encI _ _ _ _ _)]
+      unfold decodeOpImm
+      rw [rvFunct3_encI, extract_f6_imm12_encI]; rfl
+  | RORI rd rs1 shamt =>
+    cases x with
+    | RV32 =>
+      unfold encode32Zbb at h; dsimp only at h
+      split at h
+      · cases h
+        rw [decode32_of_opImm .RV32 _ (rvOpcode_encI _ _ _ _ _)]
+        unfold decodeOpImm
+        rw [rvFunct3_encI, rvFunct7_encI_shift5]; rfl
+      · cases h
+    | RV64 =>
+      unfold encode32Zbb at h; dsimp only at h
+      split at h
+      · cases h
+        rw [decode32_of_opImm .RV64 _ (rvOpcode_encI _ _ _ _ _)]
+        unfold decodeOpImm
+        rw [rvFunct3_encI, extract_f6_encI_shift6]; rfl
+      · cases h
+  | _ => cases h
+
+theorem decode32Zbb_encode32Zbb (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zbb x ins = some w) : decode32Zbb x w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | XNOR rd rs1 rs2 | ORN rd rs1 rs2 | ANDN rd rs1 rs2
+  | MIN rd rs1 rs2 | MINU rd rs1 rs2 | MAX rd rs1 rs2 | MAXU rd rs1 rs2
+  | ROL rd rs1 rs2 | ROR rd rs1 rs2 =>
+    cases h
+    unfold decode32Zbb
+    rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+      Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    rfl
+  | ZEXT_H rd rs1 =>
+    cases x with
+    | RV32 =>
+      cases h
+      unfold decode32Zbb
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+      rfl
+    | RV64 =>
+      cases h
+      unfold decode32Zbb
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+      rfl
+  | CLZ rd rs1 | CTZ rd rs1 | CPOP rd rs1 | SEXT_B rd rs1 | SEXT_H rd rs1 | ORC_B rd rs1 =>
+    cases h
+    unfold decode32Zbb
+    rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvRd_encI, rvRs1_encI,
+      Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+    rfl
+  | REV8 rd rs1 =>
+    cases x with
+    | RV32 =>
+      cases h
+      unfold decode32Zbb
+      rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvRd_encI, rvRs1_encI,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+      rfl
+    | RV64 =>
+      cases h
+      unfold decode32Zbb
+      rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvRd_encI, rvRs1_encI,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]
+      rfl
+  | RORI rd rs1 shamt =>
+    cases x with
+    | RV32 =>
+      unfold encode32Zbb at h; dsimp only at h
+      split at h
+      · next hlt =>
+        cases h
+        unfold decode32Zbb
+        rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvFunct7_encI_shift5,
+          extract_sh5_encI, rvRd_encI, rvRs1_encI,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hlt]
+        have h1 : (0b0110000#7 ++ BitVec.ofNat 5 shamt == 0x287#12) = false := by
+          cases heq : (0b0110000#7 ++ BitVec.ofNat 5 shamt == 0x287#12)
+          · rfl
+          · have hv := congrArg (·.extractLsb' 5 7) (beq_iff_eq.mp heq)
+            rw [extract_append_hi] at hv; cases hv
+        have h2 : (0b0110000#7 ++ BitVec.ofNat 5 shamt == 0x698#12) = false := by
+          cases heq : (0b0110000#7 ++ BitVec.ofNat 5 shamt == 0x698#12)
+          · rfl
+          · have hv := congrArg (·.extractLsb' 5 7) (beq_iff_eq.mp heq)
+            rw [extract_append_hi] at hv; cases hv
+        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]; rfl
+      · cases h
+    | RV64 =>
+      unfold encode32Zbb at h; dsimp only at h
+      split at h
+      · next hlt =>
+        cases h
+        unfold decode32Zbb
+        rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, extract_f6_encI_shift6,
+          extract_sh6_encI, rvRd_encI, rvRs1_encI,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hlt]
+        have h1 : (0b011000#6 ++ BitVec.ofNat 6 shamt == 0x287#12) = false := by
+          cases heq : (0b011000#6 ++ BitVec.ofNat 6 shamt == 0x287#12)
+          · rfl
+          · have hv := congrArg (·.extractLsb' 6 6) (beq_iff_eq.mp heq)
+            rw [extract_append_hi] at hv; cases hv
+        have h2 : (0b011000#6 ++ BitVec.ofNat 6 shamt == 0x6B8#12) = false := by
+          cases heq : (0b011000#6 ++ BitVec.ofNat 6 shamt == 0x6B8#12)
+          · rfl
+          · have hv := congrArg (·.extractLsb' 6 6) (beq_iff_eq.mp heq)
+            rw [extract_append_hi] at hv; cases hv
+        simp only [h1, h2, Bool.false_eq_true, ↓reduceIte]; rfl
+      · cases h
+  | _ => cases h
+
+private theorem append_ne_const12_hi7 (f7 : BitVec 7) (sh5 : BitVec 5) (c : BitVec 12)
+    (h : f7 ≠ c.extractLsb' 5 7) : (f7 ++ sh5 == c) = false := by
+  cases heq : (f7 ++ sh5 == c)
+  · rfl
+  · exfalso; apply h
+    have hv := congrArg (·.extractLsb' 5 7) (beq_iff_eq.mp heq)
+    rwa [extract_append_hi] at hv
+
+private theorem append_ne_const12_hi6 (f6 : BitVec 6) (sh6 : BitVec 6) (c : BitVec 12)
+    (h : f6 ≠ c.extractLsb' 6 6) : (f6 ++ sh6 == c) = false := by
+  cases heq : (f6 ++ sh6 == c)
+  · rfl
+  · exfalso; apply h
+    have hv := congrArg (·.extractLsb' 6 6) (beq_iff_eq.mp heq)
+    rwa [extract_append_hi] at hv
+
+private theorem reg_toBitVec5_ne_zero {r : Reg} (h : (r == .x0) = false) :
+    (r.toBitVec5 == 0#5) = false := by
+  cases heq : (r.toBitVec5 == 0#5)
+  · rfl
+  · exfalso
+    have h0 : Reg.ofBitVec5 0#5 = .x0 := rfl
+    have h1 := congrArg Reg.ofBitVec5 (beq_iff_eq.mp heq)
+    rw [Reg.ofBitVec5_toBitVec5, h0] at h1
+    subst h1; cases h
+
+private theorem decode32Zbb_none_of_zbs_imm32 (f7 : BitVec 7) (f3 : BitVec 3)
+    (sh5 rs1 rd : BitVec 5)
+    (hf : (f3 = 1#3 ∧ (f7 = 0b0010100#7 ∨ f7 = 0b0100100#7 ∨ f7 = 0b0110100#7)) ∨
+          (f3 = 5#3 ∧ f7 = 0b0100100#7)) :
+    decode32Zbb .RV32 (encI (f7 ++ sh5) rs1 f3 rd opImm) = none := by
+  unfold decode32Zbb
+  rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvFunct7_encI_shift5]
+  rcases hf with ⟨rfl, rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩
+  · simp only [append_ne_const12_hi7 0b0010100#7 sh5 0x600#12 (by decide),
+      append_ne_const12_hi7 0b0010100#7 sh5 0x601#12 (by decide),
+      append_ne_const12_hi7 0b0010100#7 sh5 0x602#12 (by decide),
+      append_ne_const12_hi7 0b0010100#7 sh5 0x604#12 (by decide),
+      append_ne_const12_hi7 0b0010100#7 sh5 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi7 0b0100100#7 sh5 0x600#12 (by decide),
+      append_ne_const12_hi7 0b0100100#7 sh5 0x601#12 (by decide),
+      append_ne_const12_hi7 0b0100100#7 sh5 0x602#12 (by decide),
+      append_ne_const12_hi7 0b0100100#7 sh5 0x604#12 (by decide),
+      append_ne_const12_hi7 0b0100100#7 sh5 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi7 0b0110100#7 sh5 0x600#12 (by decide),
+      append_ne_const12_hi7 0b0110100#7 sh5 0x601#12 (by decide),
+      append_ne_const12_hi7 0b0110100#7 sh5 0x602#12 (by decide),
+      append_ne_const12_hi7 0b0110100#7 sh5 0x604#12 (by decide),
+      append_ne_const12_hi7 0b0110100#7 sh5 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi7 0b0100100#7 sh5 0x287#12 (by decide),
+      append_ne_const12_hi7 0b0100100#7 sh5 0x698#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+
+private theorem decode32Zbb_none_of_zbs_imm64 (f6 : BitVec 6) (f3 : BitVec 3)
+    (sh6 : BitVec 6) (rs1 rd : BitVec 5)
+    (hf : (f3 = 1#3 ∧ (f6 = 0b001010#6 ∨ f6 = 0b010010#6 ∨ f6 = 0b011010#6)) ∨
+          (f3 = 5#3 ∧ f6 = 0b010010#6)) :
+    decode32Zbb .RV64 (encI (f6 ++ sh6) rs1 f3 rd opImm) = none := by
+  unfold decode32Zbb
+  rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, extract_f6_encI_shift6]
+  rcases hf with ⟨rfl, rfl | rfl | rfl⟩ | ⟨rfl, rfl⟩
+  · simp only [append_ne_const12_hi6 0b001010#6 sh6 0x600#12 (by decide),
+      append_ne_const12_hi6 0b001010#6 sh6 0x601#12 (by decide),
+      append_ne_const12_hi6 0b001010#6 sh6 0x602#12 (by decide),
+      append_ne_const12_hi6 0b001010#6 sh6 0x604#12 (by decide),
+      append_ne_const12_hi6 0b001010#6 sh6 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi6 0b010010#6 sh6 0x600#12 (by decide),
+      append_ne_const12_hi6 0b010010#6 sh6 0x601#12 (by decide),
+      append_ne_const12_hi6 0b010010#6 sh6 0x602#12 (by decide),
+      append_ne_const12_hi6 0b010010#6 sh6 0x604#12 (by decide),
+      append_ne_const12_hi6 0b010010#6 sh6 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi6 0b011010#6 sh6 0x600#12 (by decide),
+      append_ne_const12_hi6 0b011010#6 sh6 0x601#12 (by decide),
+      append_ne_const12_hi6 0b011010#6 sh6 0x602#12 (by decide),
+      append_ne_const12_hi6 0b011010#6 sh6 0x604#12 (by decide),
+      append_ne_const12_hi6 0b011010#6 sh6 0x605#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+  · simp only [append_ne_const12_hi6 0b010010#6 sh6 0x287#12 (by decide),
+      append_ne_const12_hi6 0b010010#6 sh6 0x6B8#12 (by decide),
+      Bool.false_eq_true, ↓reduceIte]; rfl
+
+private theorem opt_orElse_eq_some {α : Type} {a b : Option α} {x : α}
+    (h : (a <|> b) = some x) : a = some x ∨ (a = none ∧ b = some x) := by
+  cases a with
+  | some y => left; simpa using h
+  | none => right; exact ⟨rfl, by simpa using h⟩
+
+private theorem decode32Zba_encode32Zba (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zba ins = some w) :
+    decode32 x w = none ∧ decode32Zbb x w = none ∧ decode32Zba w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | SH1ADD rd rs1 rs2 | SH2ADD rd rs1 rs2 | SH3ADD rd rs1 rs2 =>
+    cases h
+    refine ⟨?_, ?_, ?_⟩
+    · rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+    · unfold decode32Zbb; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zba
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | _ => cases h
+
+private theorem decode32Zbs_encode32Zbs (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zbs x ins = some w) :
+    decode32 x w = none ∧ decode32Zbb x w = none ∧ decode32Zba w = none ∧
+      decode32Zbs x w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | BSET rd rs1 rs2 | BCLR rd rs1 rs2 | BINV rd rs1 rs2 | BEXT rd rs1 rs2 =>
+    cases h
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+    · unfold decode32Zbb; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbs
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | BSETI rd rs1 shamt | BCLRI rd rs1 shamt | BINVI rd rs1 shamt | BEXTI rd rs1 shamt =>
+    cases x with
+    | RV32 =>
+      unfold encode32Zbs at h; dsimp only at h
+      split at h
+      · next hlt =>
+        cases h
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · rw [decode32_of_opImm .RV32 _ (rvOpcode_encI _ _ _ _ _)]
+          unfold decodeOpImm; rw [rvFunct3_encI, rvFunct7_encI_shift5]; rfl
+        · exact decode32Zbb_none_of_zbs_imm32 _ _ _ _ _ (by decide)
+        · unfold decode32Zba; rw [rvOpcode_encI]; rfl
+        · unfold decode32Zbs
+          rw [rvOpcode_encI, rvFunct3_encI, rvFunct7_encI_shift5, extract_sh5_encI,
+            rvRd_encI, rvRs1_encI, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]; rfl
+      · cases h
+    | RV64 =>
+      unfold encode32Zbs at h; dsimp only at h
+      split at h
+      · next hlt =>
+        cases h
+        refine ⟨?_, ?_, ?_, ?_⟩
+        · rw [decode32_of_opImm .RV64 _ (rvOpcode_encI _ _ _ _ _)]
+          unfold decodeOpImm; rw [rvFunct3_encI, extract_f6_encI_shift6]; rfl
+        · exact decode32Zbb_none_of_zbs_imm64 _ _ _ _ _ (by decide)
+        · unfold decode32Zba; rw [rvOpcode_encI]; rfl
+        · unfold decode32Zbs
+          rw [rvOpcode_encI, rvFunct3_encI, extract_f6_encI_shift6, extract_sh6_encI,
+            rvRd_encI, rvRs1_encI, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5,
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]; rfl
+      · cases h
+  | _ => cases h
+
+private theorem decode32Zbkb_encode32Zbkb (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zbkb x ins = some w) :
+    decode32 x w = none ∧
+    (decode32Zbb x w = none ∨ decode32Zbb x w = some ins) ∧
+    decode32Zba w = none ∧ decode32Zbs x w = none ∧ decode32Zbkb x w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | ZEXT_H rd rs1 =>
+    cases x with
+    | RV64 => cases h
+    | RV32 =>
+      cases h
+      refine ⟨?_, .inr ?_, ?_, ?_, ?_⟩
+      · rw [decode32_of_opReg .RV32 _ (rvOpcode_encR _ _ _ _ _ _)]
+        unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+      · unfold decode32Zbb
+        rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRs2_encR, rvRd_encR, rvRs1_encR,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+      · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+      · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+      · unfold decode32Zbkb
+        rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRs2_encR, rvRd_encR, rvRs1_encR,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | PACK rd rs1 rs2 =>
+    cases x with
+    | RV32 =>
+      unfold encode32Zbkb at h; dsimp only at h
+      cases hrs : (rs2 == .x0)
+      · simp only [hrs, Bool.false_eq_true, ↓reduceIte, Option.some.injEq] at h; subst h
+        have hnz := reg_toBitVec5_ne_zero hrs
+        refine ⟨?_, .inl ?_, ?_, ?_, ?_⟩
+        · rw [decode32_of_opReg .RV32 _ (rvOpcode_encR _ _ _ _ _ _)]
+          unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+        · unfold decode32Zbb
+          rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRs2_encR, hnz]; rfl
+        · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+        · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+        · unfold decode32Zbkb
+          rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRs2_encR, hnz, rvRd_encR, rvRs1_encR,
+            Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+      · simp only [hrs, ↓reduceIte] at h; cases h
+    | RV64 =>
+      cases h
+      refine ⟨?_, .inl ?_, ?_, ?_, ?_⟩
+      · rw [decode32_of_opReg .RV64 _ (rvOpcode_encR _ _ _ _ _ _)]
+        unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+      · unfold decode32Zbb
+        rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRs2_encR]
+        cases (rs2.toBitVec5 == 0#5) <;> rfl
+      · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+      · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+      · unfold decode32Zbkb
+        rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | PACKH rd rs1 rs2 =>
+    cases h
+    refine ⟨?_, .inl ?_, ?_, ?_, ?_⟩
+    · rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+    · unfold decode32Zbb; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+    · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+    · unfold decode32Zbkb
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | BREV8 rd rs1 =>
+    cases h
+    refine ⟨?_, .inl ?_, ?_, ?_, ?_⟩
+    · rw [decode32_of_opImm x _ (rvOpcode_encI _ _ _ _ _)]
+      unfold decodeOpImm
+      cases x <;> rw [rvFunct3_encI]
+      · rw [extract_f7_imm12_encI]; rfl
+      · rw [extract_f6_imm12_encI]; rfl
+    · unfold decode32Zbb
+      cases x <;> rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI]
+      · rw [extract_f7_imm12_encI]; rfl
+      · rw [extract_f6_imm12_encI]; rfl
+    · unfold decode32Zba; rw [rvOpcode_encI]; rfl
+    · unfold decode32Zbs
+      cases x <;> rw [rvOpcode_encI, rvFunct3_encI]
+      · rw [extract_f7_imm12_encI]; rfl
+      · rw [extract_f6_imm12_encI]; rfl
+    · unfold decode32Zbkb
+      rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvRd_encI, rvRs1_encI,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | ZIP rd rs1 | UNZIP rd rs1 =>
+    cases x with
+    | RV64 => cases h
+    | RV32 =>
+      cases h
+      refine ⟨?_, .inl ?_, ?_, ?_, ?_⟩
+      · rw [decode32_of_opImm .RV32 _ (rvOpcode_encI _ _ _ _ _)]
+        unfold decodeOpImm; rw [rvFunct3_encI, extract_f7_imm12_encI]; rfl
+      · unfold decode32Zbb
+        rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, extract_f7_imm12_encI]; rfl
+      · unfold decode32Zba; rw [rvOpcode_encI]; rfl
+      · unfold decode32Zbs; rw [rvOpcode_encI, rvFunct3_encI, extract_f7_imm12_encI]; rfl
+      · unfold decode32Zbkb
+        rw [rvOpcode_encI, rvFunct3_encI, extract_imm12_encI, rvRd_encI, rvRs1_encI,
+          Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | _ => cases h
+
+private theorem decode32Zbkc_encode32Zbkc (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zbkc ins = some w) :
+    decode32 x w = none ∧ decode32Zbb x w = none ∧ decode32Zba w = none ∧
+    decode32Zbs x w = none ∧ decode32Zbkb x w = none ∧ decode32Zbkc w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | CLMUL rd rs1 rs2 | CLMULH rd rs1 rs2 =>
+    cases h
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+    · unfold decode32Zbb; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+    · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+    · unfold decode32Zbkb; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbkc
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | _ => cases h
+
+private theorem decode32Zicond_encode32Zicond (x : Xlen) (ins : Instr) (w : BitVec 32)
+    (h : encode32Zicond ins = some w) :
+    decode32 x w = none ∧ decode32Zbb x w = none ∧ decode32Zba w = none ∧
+    decode32Zbs x w = none ∧ decode32Zbkb x w = none ∧ decode32Zbkc w = none ∧
+    decode32Zicond w = some ins := by
+  rcases ins with ⟨op⟩
+  cases op with
+  | CZERO_EQZ rd rs1 rs2 | CZERO_NEZ rd rs1 rs2 =>
+    cases h
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    · rw [decode32_of_opReg x _ (rvOpcode_encR _ _ _ _ _ _)]
+      unfold decodeOpReg; rw [rvFunct7_encR]; rfl
+    · unfold decode32Zbb; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zba; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbs; rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR]; rfl
+    · unfold decode32Zbkb; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zbkc; rw [rvOpcode_encR, rvFunct7_encR]; rfl
+    · unfold decode32Zicond
+      rw [rvOpcode_encR, rvFunct7_encR, rvFunct3_encR, rvRd_encR, rvRs1_encR, rvRs2_encR,
+        Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5, Reg.ofBitVec5_toBitVec5]; rfl
+  | _ => cases h
+
+private theorem ite_none_of_eq_none {α : Type} (b : Bool) {o : Option α} (h : o = none) :
+    (if b then o else none) = none := by
+  cases b <;> simp [h]
+
+/-- Full configuration-aware 32-bit encode/decode round-trip theorem (covering RV32IM, RV64IM,
+Zifencei, Zbb, Zba, Zbs, Zbkb, Zbkc, and Zicond when enabled in `cfg`, strictly `<= std3`). -/
+theorem decode32With_encode32With (cfg : Config) (ins : Instr) (w : BitVec 32)
+    (h : encode32With cfg ins = some w) : decode32With cfg w = some ins := by
+  unfold encode32With at h
+  rcases opt_orElse_eq_some h with h0 | ⟨_, h⟩
+  · exact decode32With_of_decode32 cfg w ins (decode32_encode32 cfg.xlen ins w h0)
+  rcases opt_orElse_eq_some h with h1 | ⟨_, h⟩
+  · cases hz : cfg.hasZbb <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h1
+    · cases h1
+    · unfold decode32With
+      rw [decode32_none_of_encode32Zbb cfg.xlen ins w h1, hz,
+        decode32Zbb_encode32Zbb cfg.xlen ins w h1]; rfl
+  rcases opt_orElse_eq_some h with h2 | ⟨_, h⟩
+  · cases hz : cfg.hasZba <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h2
+    · cases h2
+    · obtain ⟨hd, hzbb, hzba⟩ := decode32Zba_encode32Zba cfg.xlen ins w h2
+      unfold decode32With
+      rw [hd, ite_none_of_eq_none cfg.hasZbb hzbb, hz, hzba]; rfl
+  rcases opt_orElse_eq_some h with h3 | ⟨_, h⟩
+  · cases hz : cfg.hasZbs <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h3
+    · cases h3
+    · obtain ⟨hd, hzbb, hzba, hzbs⟩ := decode32Zbs_encode32Zbs cfg.xlen ins w h3
+      unfold decode32With
+      rw [hd, ite_none_of_eq_none cfg.hasZbb hzbb, ite_none_of_eq_none cfg.hasZba hzba,
+        hz, hzbs]; rfl
+  rcases opt_orElse_eq_some h with h4 | ⟨_, h⟩
+  · cases hz : cfg.hasZbkb <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h4
+    · cases h4
+    · obtain ⟨hd, hzbb, hzba, hzbs, hzbkb⟩ := decode32Zbkb_encode32Zbkb cfg.xlen ins w h4
+      unfold decode32With
+      rcases hzbb with hzbb | hzbb
+      · rw [hd, ite_none_of_eq_none cfg.hasZbb hzbb, ite_none_of_eq_none cfg.hasZba hzba,
+          ite_none_of_eq_none cfg.hasZbs hzbs, hz, hzbkb]; rfl
+      · cases hbb : cfg.hasZbb
+        · rw [hd, ite_none_of_eq_none cfg.hasZba hzba,
+            ite_none_of_eq_none cfg.hasZbs hzbs, hz, hzbkb]; rfl
+        · rw [hd, hzbb]; rfl
+  rcases opt_orElse_eq_some h with h5 | ⟨_, h⟩
+  · cases hz : cfg.hasZbkc <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h5
+    · cases h5
+    · obtain ⟨hd, hzbb, hzba, hzbs, hzbkb, hzbkc⟩ := decode32Zbkc_encode32Zbkc cfg.xlen ins w h5
+      unfold decode32With
+      rw [hd, ite_none_of_eq_none cfg.hasZbb hzbb, ite_none_of_eq_none cfg.hasZba hzba,
+        ite_none_of_eq_none cfg.hasZbs hzbs, ite_none_of_eq_none cfg.hasZbkb hzbkb,
+        hz, hzbkc]; rfl
+  · cases hz : cfg.hasZicond <;> simp only [hz, Bool.false_eq_true, ↓reduceIte] at h
+    · cases h
+    · obtain ⟨hd, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ :=
+        decode32Zicond_encode32Zicond cfg.xlen ins w h
+      unfold decode32With
+      rw [hd, ite_none_of_eq_none cfg.hasZbb hzbb, ite_none_of_eq_none cfg.hasZba hzba,
+        ite_none_of_eq_none cfg.hasZbs hzbs, ite_none_of_eq_none cfg.hasZbkb hzbkb,
+        ite_none_of_eq_none cfg.hasZbkc hzbkc, hz, hzic]; rfl
+
 /-- info: 'Kraken.RISCV.decode32_encode32' depends on axioms: [propext, Classical.choice, Quot.sound] -/
 #guard_msgs in
 #print axioms Kraken.RISCV.decode32_encode32
+
+/-- info: 'Kraken.RISCV.decode32With_encode32With' depends on axioms: [propext, Classical.choice, Quot.sound] -/
+#guard_msgs in
+#print axioms Kraken.RISCV.decode32With_encode32With
 
 end Kraken.RISCV

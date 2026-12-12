@@ -224,6 +224,17 @@ constructors (individual constructor arms, zero multi-arity `|` grouping). -/
   | .CSRRW _ _ csr => .csr csr | .CSRRS _ _ csr => .csr csr | .CSRRC _ _ csr => .csr csr
   | .CSRRWI _ _ csr => .csr csr | .CSRRSI _ _ csr => .csr csr | .CSRRCI _ _ csr => .csr csr
   | .MRET => .mret | .WFI => .wfi | .CFLUSH_D_L1 => .cflush
+  | .ANDN _ _ _ | .ORN _ _ _ | .XNOR _ _ _
+  | .CLZ _ _ | .CTZ _ _ | .CPOP _ _
+  | .MAX _ _ _ | .MAXU _ _ _ | .MIN _ _ _ | .MINU _ _ _
+  | .SEXT_B _ _ | .SEXT_H _ _ | .ZEXT_H _ _
+  | .ROL _ _ _ | .ROR _ _ _ | .RORI _ _ _ | .ORC_B _ _ | .REV8 _ _
+  | .SH1ADD _ _ _ | .SH2ADD _ _ _ | .SH3ADD _ _ _
+  | .BCLR _ _ _ | .BEXT _ _ _ | .BINV _ _ _ | .BSET _ _ _
+  | .BCLRI _ _ _ | .BEXTI _ _ _ | .BINVI _ _ _ | .BSETI _ _ _
+  | .BREV8 _ _ | .ZIP _ _ | .UNZIP _ _ | .PACK _ _ _ | .PACKH _ _ _
+  | .CLMUL _ _ _ | .CLMULH _ _ _
+  | .CZERO_EQZ _ _ _ | .CZERO_NEZ _ _ _ => .baseAlu
 
 /-- `true` iff `op` is silent (emits zero non-fetch leakage events and is not a trap) under
 timing profile `prof`. Structural non-data-dependent ops (`JAL`, `FENCE`, `FENCE_I`) emit their
@@ -287,6 +298,21 @@ Matches the configuration and shift-range checks of `Operation.interp`. -/
   | .CSRRSI _ uimm csr => cfg.hasZicsr && csrAccessible cfg.priv csr (uimm % 32 != 0)
   | .CSRRCI _ uimm csr => cfg.hasZicsr && csrAccessible cfg.priv csr (uimm % 32 != 0)
   | .MRET => cfg.priv == .M | .WFI => cfg.priv == .M | .CFLUSH_D_L1 => cfg.hasCflush
+  | .ANDN _ _ _ | .ORN _ _ _ | .XNOR _ _ _
+  | .CLZ _ _ | .CTZ _ _ | .CPOP _ _
+  | .MAX _ _ _ | .MAXU _ _ _ | .MIN _ _ _ | .MINU _ _ _
+  | .SEXT_B _ _ | .SEXT_H _ _
+  | .ROL _ _ _ | .ROR _ _ _ | .ORC_B _ _ | .REV8 _ _ => cfg.hasZbb
+  | .ZEXT_H _ _ => cfg.hasZbb || cfg.hasZbkb
+  | .RORI _ _ sh => cfg.hasZbb && decide (sh < cfg.bits)
+  | .SH1ADD _ _ _ | .SH2ADD _ _ _ | .SH3ADD _ _ _ => cfg.hasZba
+  | .BCLR _ _ _ | .BEXT _ _ _ | .BINV _ _ _ | .BSET _ _ _ => cfg.hasZbs
+  | .BCLRI _ _ sh | .BEXTI _ _ sh | .BINVI _ _ sh | .BSETI _ _ sh =>
+    cfg.hasZbs && decide (sh < cfg.bits)
+  | .BREV8 _ _ | .PACK _ _ _ | .PACKH _ _ _ => cfg.hasZbkb
+  | .ZIP _ _ | .UNZIP _ _ => cfg.hasZbkb && (cfg.xlen == .RV32)
+  | .CLMUL _ _ _ | .CLMULH _ _ _ => cfg.hasZbkc
+  | .CZERO_EQZ _ _ _ | .CZERO_NEZ _ _ _ => cfg.hasZicond
 
 /-- Exact Boolean control-flow predicate matching `Operation.interp`: `true` iff `op` transfers
 control through the `jmp` continuation (`JAL`, `JALR`, or taken conditional branch). -/
@@ -321,6 +347,17 @@ control through the `jmp` continuation (`JAL`, `JALR`, or taken conditional bran
   | .CSRRW _ _ _ => false | .CSRRS _ _ _ => false | .CSRRC _ _ _ => false
   | .CSRRWI _ _ _ => false | .CSRRSI _ _ _ => false | .CSRRCI _ _ _ => false
   | .MRET => true        | .WFI => false        | .CFLUSH_D_L1 => false
+  | .ANDN _ _ _ | .ORN _ _ _ | .XNOR _ _ _
+  | .CLZ _ _ | .CTZ _ _ | .CPOP _ _
+  | .MAX _ _ _ | .MAXU _ _ _ | .MIN _ _ _ | .MINU _ _ _
+  | .SEXT_B _ _ | .SEXT_H _ _ | .ZEXT_H _ _
+  | .ROL _ _ _ | .ROR _ _ _ | .RORI _ _ _ | .ORC_B _ _ | .REV8 _ _
+  | .SH1ADD _ _ _ | .SH2ADD _ _ _ | .SH3ADD _ _ _
+  | .BCLR _ _ _ | .BEXT _ _ _ | .BINV _ _ _ | .BSET _ _ _
+  | .BCLRI _ _ _ | .BEXTI _ _ _ | .BINVI _ _ _ | .BSETI _ _ _
+  | .BREV8 _ _ | .ZIP _ _ | .UNZIP _ _ | .PACK _ _ _ | .PACKH _ _ _
+  | .CLMUL _ _ _ | .CLMULH _ _ _
+  | .CZERO_EQZ _ _ _ | .CZERO_NEZ _ _ _ => false
 
 /-- Branch target expression of a conditional branch instruction (`none` for non-branches). -/
 @[expose] def _root_.Kraken.RISCV.Operation.branchTarget? (op : Operation) : Option ConstExpr :=
@@ -680,9 +717,9 @@ theorem _root_.Kraken.RISCV.Operation.leakEvents_mono_config [Labels] {cfg₁ cf
     (p : Std.Rco Int64) (s : MachineData cfg₁.bits) :
     hcfg.bits_eq ▸ op.leakEvents cfg₁ prof p s =
       op.leakEvents cfg₂ prof p (hcfg.bits_eq ▸ s) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, _, _, _, _, _, _⟩ := hcfg; dsimp only at hx; cases hx
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩ := hcfg; dsimp only at hx; cases hx
   rfl
 
 /-- Label monotonicity for `Operation.leakEvents` (zero `Operation` `congr_eq`). -/
@@ -750,7 +787,7 @@ theorem _root_.Kraken.RISCV.Operation.interp_all_implies_isEnabled [Labels] (cfg
     {post : MachineState cfg.bits → Prop}
     (h : (op.interp cfg p s next jmp).All post) :
     op.isEnabled cfg = true := by
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | LUI _ _ | AUIPC _ _ | JAL _ _ | JALR _ _ _
   | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _
@@ -758,6 +795,46 @@ theorem _root_.Kraken.RISCV.Operation.interp_all_implies_isEnabled [Labels] (cfg
   | ADDI _ _ _ | SLTI _ _ _ | SLTIU _ _ _ | XORI _ _ _ | ORI _ _ _ | ANDI _ _ _
   | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _
   | XOR _ _ _ | SRL _ _ _ | SRA _ _ _ | OR _ _ _ | AND _ _ _ | FENCE _ _ | FENCE_I => rfl
+  | ANDN _ _ _ | ORN _ _ _ | XNOR _ _ _ | CLZ _ _ | CTZ _ _ | CPOP _ _
+  | MAX _ _ _ | MAXU _ _ _ | MIN _ _ _ | MINU _ _ _ | SEXT_B _ _ | SEXT_H _ _
+  | ROL _ _ _ | ROR _ _ _ | ORC_B _ _ | REV8 _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbb with | false => exact h.elim | true => rfl
+  | ZEXT_H _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases hok : (zbb || zbkb) with | false => rw [hok] at h; exact h.elim | true => rfl
+  | RORI _ _ shamt =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbb with
+    | false => exact h.elim
+    | true =>
+      dsimp only at h
+      cases hd : decide (shamt < x.bits) with | false => rw [hd] at h; exact h.elim | true => rfl
+  | SH1ADD _ _ _ | SH2ADD _ _ _ | SH3ADD _ _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zba with | false => exact h.elim | true => rfl
+  | BCLR _ _ _ | BEXT _ _ _ | BINV _ _ _ | BSET _ _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbs with | false => exact h.elim | true => rfl
+  | BCLRI _ _ shamt | BEXTI _ _ shamt | BINVI _ _ shamt | BSETI _ _ shamt =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbs with
+    | false => exact h.elim
+    | true =>
+      dsimp only at h
+      cases hd : decide (shamt < x.bits) with | false => rw [hd] at h; exact h.elim | true => rfl
+  | BREV8 _ _ | PACK _ _ _ | PACKH _ _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbkb with | false => exact h.elim | true => rfl
+  | ZIP _ _ | UNZIP _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbkb with | false => exact h.elim | true => cases x with | RV32 => rfl | RV64 => exact h.elim
+  | CLMUL _ _ _ | CLMULH _ _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zbkc with | false => exact h.elim | true => rfl
+  | CZERO_EQZ _ _ _ | CZERO_NEZ _ _ _ =>
+    dsimp only [Operation.interp] at h; dsimp only [Operation.isEnabled]
+    cases zic with | false => exact h.elim | true => rfl
   | LD _ _ | LWU _ _ | SD _ _ | ADDIW _ _ _
   | ADDW _ _ _ | SUBW _ _ _ | SLLW _ _ _ | SRLW _ _ _ | SRAW _ _ _ =>
     dsimp only [Operation.interp, evalWordOp] at h
@@ -869,7 +946,7 @@ theorem zkt_op_leak_spec [Labels] (cfg : Config) (op : Operation)
     | indirectJump rs1 off =>
       refine ⟨?_, ?_⟩
       · have hgt : 0 < cfg.bits := by
-          rcases cfg with ⟨x, _, _, _, _, _, _⟩
+          rcases cfg with ⟨x, _, _, _, _, _, _, _, _, _, _, _, _⟩
           cases x <;> dsimp only [Config.bits, Xlen.bits] <;> decide
         simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hgt, decide_true, Bool.true_and,
           BitVec.getLsbD_one, Bool.not_true, Bool.and_false]
@@ -948,7 +1025,7 @@ theorem _root_.Kraken.RISCV.Operation.interp_load_agrees_with_leakEvents [Labels
     ∃ (addr : BitVec cfg.bits) (ret : mw.type → MachineData cfg.bits → Effects cfg.bits),
       op.leakEvents cfg prof p s = [.load addr mw] ∧
       op.interp cfg p s next jmp = s.load addr mw ret := by
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | LB rd _ | LH rd _ | LW rd _ =>
     cases hcls
@@ -982,7 +1059,7 @@ theorem _root_.Kraken.RISCV.Operation.interp_store_agrees_with_leakEvents [Label
     ∃ (addr : BitVec cfg.bits) (val : mw.type),
       op.leakEvents cfg prof p s = [.store addr mw] ∧
       op.interp cfg p s next jmp = s.store addr val next := by
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | SB _ _ | SH _ _ | SW _ _ => cases hcls; exact ⟨_, _, rfl, rfl⟩
   | SD _ _ =>
@@ -1008,7 +1085,7 @@ theorem _root_.Kraken.RISCV.Operation.interp_jalr_agrees_with_leakEvents [Labels
         s.setReg rd (p.upper.toBitVec.setWidth cfg.bits)
           (fun s' => jmp (Int64.ofBitVec (tgt.zeroExtend 64)) s') := by
   refine ⟨rfl, ?_⟩
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases c with
   | true => rfl
   | false => dsimp only [Operation.interp, Bool.not_false, Bool.true_and]; rfl
@@ -1128,13 +1205,49 @@ theorem _root_.Kraken.RISCV.Operation.interp_deterministic [Labels] (cfg : Confi
     (hnext : ∀ s', (next s').deterministic = true)
     (hjmp : ∀ a s', (jmp a s').deterministic = true) :
     (op.interp cfg p s next jmp).deterministic = true := by
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | LUI _ _ | AUIPC _ _
   | ADDI _ _ _ | SLTI _ _ _ | SLTIU _ _ _ | XORI _ _ _ | ORI _ _ _ | ANDI _ _ _
   | ADD _ _ _ | SUB _ _ _ | SLL _ _ _ | SLT _ _ _ | SLTU _ _ _
   | XOR _ _ _ | SRL _ _ _ | SRA _ _ _ | OR _ _ _ | AND _ _ _
   | FENCE _ _ | FENCE_I => exact hnext _
+  | ANDN _ _ _ | ORN _ _ _ | XNOR _ _ _ | CLZ _ _ | CTZ _ _ | CPOP _ _
+  | MAX _ _ _ | MAXU _ _ _ | MIN _ _ _ | MINU _ _ _ | SEXT_B _ _ | SEXT_H _ _
+  | ROL _ _ _ | ROR _ _ _ | ORC_B _ _ | REV8 _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbb with | false => rfl | true => exact hnext _
+  | ZEXT_H _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases (zbb || zbkb) with | false => rfl | true => exact hnext _
+  | RORI _ _ shamt =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbb with
+    | false => rfl
+    | true => dsimp only; cases decide (shamt < x.bits) with | false => rfl | true => exact hnext _
+  | SH1ADD _ _ _ | SH2ADD _ _ _ | SH3ADD _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zba with | false => rfl | true => exact hnext _
+  | BCLR _ _ _ | BEXT _ _ _ | BINV _ _ _ | BSET _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbs with | false => rfl | true => exact hnext _
+  | BCLRI _ _ shamt | BEXTI _ _ shamt | BINVI _ _ shamt | BSETI _ _ shamt =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbs with
+    | false => rfl
+    | true => dsimp only; cases decide (shamt < x.bits) with | false => rfl | true => exact hnext _
+  | BREV8 _ _ | PACK _ _ _ | PACKH _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbkb with | false => rfl | true => exact hnext _
+  | ZIP _ _ | UNZIP _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbkb with | false => rfl | true => cases x with | RV32 => exact hnext _ | RV64 => rfl
+  | CLMUL _ _ _ | CLMULH _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zbkc with | false => rfl | true => exact hnext _
+  | CZERO_EQZ _ _ _ | CZERO_NEZ _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg]
+    cases zic with | false => rfl | true => exact hnext _
   | JAL _ _ => exact hjmp _ _
   | JALR _ _ _ =>
     dsimp only [Operation.interp, MachineData.setReg]
@@ -1317,9 +1430,52 @@ theorem _root_.Kraken.RISCV.Operation.leakEvents_determines_nextPc [Labels] (cfg
             (fun a d' => .done ⟨d', a⟩)) = some ms₂') :
     ms₁'.pc = ms₂'.pc := by
   have htaken := Operation.leakEvents_determines_isTaken cfg prof op p s₁ s₂ hleak
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | JAL _ _ => exact done_eval_eq_pc h₁ h₂ rfl
+  | ANDN _ _ _ | ORN _ _ _ | XNOR _ _ _ | CLZ _ _ | CTZ _ _ | CPOP _ _
+  | MAX _ _ _ | MAXU _ _ _ | MIN _ _ _ | MINU _ _ _ | SEXT_B _ _ | SEXT_H _ _
+  | ROL _ _ _ | ROR _ _ _ | ORC_B _ _ | REV8 _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbb with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | ZEXT_H _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    generalize (zbb || zbkb) = ok at h₁ h₂
+    cases ok with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | RORI _ _ shamt =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbb with
+    | false => cases h₁
+    | true =>
+      dsimp only at h₁ h₂; generalize decide (shamt < x.bits) = ok at h₁ h₂
+      cases ok with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | SH1ADD _ _ _ | SH2ADD _ _ _ | SH3ADD _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zba with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | BCLR _ _ _ | BEXT _ _ _ | BINV _ _ _ | BSET _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbs with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | BCLRI _ _ shamt | BEXTI _ _ shamt | BINVI _ _ shamt | BSETI _ _ shamt =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbs with
+    | false => cases h₁
+    | true =>
+      dsimp only at h₁ h₂; generalize decide (shamt < x.bits) = ok at h₁ h₂
+      cases ok with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | BREV8 _ _ | PACK _ _ _ | PACKH _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbkb with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | ZIP _ _ | UNZIP _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbkb with
+    | false => cases h₁
+    | true => cases x with | RV32 => exact done_eval_eq_pc h₁ h₂ rfl | RV64 => cases h₁
+  | CLMUL _ _ _ | CLMULH _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zbkc with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
+  | CZERO_EQZ _ _ _ | CZERO_NEZ _ _ _ =>
+    dsimp only [Operation.interp, MachineData.setReg] at h₁ h₂
+    cases zic with | false => cases h₁ | true => exact done_eval_eq_pc h₁ h₂ rfl
   | JALR _ rs1 offset =>
     dsimp only [Operation.leakEvents, Operation.ctClass] at hleak
     injection hleak with hev; injection hev with htgt
@@ -1751,9 +1907,50 @@ private theorem operation_interp_not_taken_ok [Labels] (cfg : Config) (op : Oper
       (fun a s' => .done ⟨s', a⟩)).deterministic = true :=
     Operation.interp_deterministic cfg op p s (fun _ => rfl) (fun _ _ => rfl)
   rw [← effects_all_iff_eval_of_deterministic _ hdet (fun ms' => (next ms'.data).All P)]
-  rcases cfg with ⟨x, m, c, a, z, priv, cf⟩
+  rcases cfg with ⟨x, m, c, a, z, priv, cf, zbb, zba, zbs, zbkb, zbkc, zic⟩
   cases op with
   | JAL _ _ | JALR _ _ _ | MRET => cases hf
+  | ANDN _ _ _ | ORN _ _ _ | XNOR _ _ _ | CLZ _ _ | CTZ _ _ | CPOP _ _
+  | MAX _ _ _ | MAXU _ _ _ | MIN _ _ _ | MINU _ _ _ | SEXT_B _ _ | SEXT_H _ _
+  | ROL _ _ _ | ROR _ _ _ | ORC_B _ _ | REV8 _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbb with | false => exact hall | true => exact hall
+  | ZEXT_H _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    generalize (zbb || zbkb) = ok at hall ⊢
+    cases ok with | false => exact hall | true => exact hall
+  | RORI _ _ sh =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbb with
+    | false => exact hall
+    | true =>
+      dsimp only at hall ⊢; generalize decide (sh < x.bits) = ok at hall ⊢
+      cases ok with | false => exact hall | true => exact hall
+  | SH1ADD _ _ _ | SH2ADD _ _ _ | SH3ADD _ _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zba with | false => exact hall | true => exact hall
+  | BCLR _ _ _ | BEXT _ _ _ | BINV _ _ _ | BSET _ _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbs with | false => exact hall | true => exact hall
+  | BCLRI _ _ sh | BEXTI _ _ sh | BINVI _ _ sh | BSETI _ _ sh =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbs with
+    | false => exact hall
+    | true =>
+      dsimp only at hall ⊢; generalize decide (sh < x.bits) = ok at hall ⊢
+      cases ok with | false => exact hall | true => exact hall
+  | BREV8 _ _ | PACK _ _ _ | PACKH _ _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbkb with | false => exact hall | true => exact hall
+  | ZIP _ _ | UNZIP _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbkb with | false => exact hall | true => cases x with | RV32 => exact hall | RV64 => exact hall
+  | CLMUL _ _ _ | CLMULH _ _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zbkc with | false => exact hall | true => exact hall
+  | CZERO_EQZ _ _ _ | CZERO_NEZ _ _ _ =>
+    dsimp only [Operation.interp] at hall ⊢
+    cases zic with | false => exact hall | true => exact hall
   | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _ =>
     dsimp only [Operation.isTaken] at hf
     dsimp only [Operation.interp] at hall ⊢
@@ -1889,14 +2086,27 @@ private theorem operation_interp_not_taken_ok [Labels] (cfg : Config) (op : Oper
     cases cf with | false => exact hall | true => exact hall
 
 private theorem directives_stepCTDelta_mono_config [Labels] {x : Xlen}
-    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
-    (hsub : Config.SubConfig ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
+    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ zbb₁ zbb₂ zba₁ zba₂ zbs₁ zbs₂ zbkb₁ zbkb₂ zbkc₁ zbkc₂ zic₁ zic₂ : Bool}
+    {p₁ p₂ : PrivMode}
+    (hsub : Config.SubConfig
+      ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+      ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩)
     (prof : CtProfile)
     (ds : List (Kraken.Sized Directive)) (s : MachineData x.bits) (pc : Int64)
     {P : MachineState x.bits → Prop}
-    (hsafe : (Directives.interp ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ds s pc (fun pc' s' => .done ⟨s', pc'⟩)).All P) :
-    Directives.stepCTDelta ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof ds s pc =
-      Directives.stepCTDelta ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ prof ds s pc := by
+    (hsafe : (Directives.interp ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+      ds s pc (fun pc' s' => .done ⟨s', pc'⟩)).All P) :
+    Directives.stepCTDelta ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+      prof ds s pc =
+      Directives.stepCTDelta ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+      prof ds s pc := by
+  let cfg₁ : Config :=
+    ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  let cfg₂ : Config :=
+    ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  change (Directives.interp cfg₁ ds s pc (fun pc' s' => .done ⟨s', pc'⟩)).All P at hsafe
+  change Directives.stepCTDelta cfg₁ prof ds s pc = Directives.stepCTDelta cfg₂ prof ds s pc
+  have hsubCopy : cfg₁.SubConfig cfg₂ := hsub
   induction ds generalizing s pc with
   | nil => rfl
   | cons c ds ih =>
@@ -1916,8 +2126,8 @@ private theorem directives_stepCTDelta_mono_config [Labels] {x : Xlen}
     | instr i =>
       dsimp only [Directives.stepCTDelta]
       have hleak :
-          i.leakEvents ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof ⟨pc, pc + Int64.ofNat sz⟩ s =
-            i.leakEvents ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ prof ⟨pc, pc + Int64.ofNat sz⟩ s := rfl
+          i.leakEvents cfg₁ prof ⟨pc, pc + Int64.ofNat sz⟩ s =
+            i.leakEvents cfg₂ prof ⟨pc, pc + Int64.ofNat sz⟩ s := rfl
       cases ds with
       | nil => exact hleak
       | cons d₂ ds' =>
@@ -1927,26 +2137,26 @@ private theorem directives_stepCTDelta_mono_config [Labels] {x : Xlen}
         | false =>
           simp only [Bool.false_eq_true, ↓reduceIte]
           dsimp only [Directives.interp, Directive.interp, Instr.interp, Kraken.Effects.All] at hsafe
-          obtain ⟨ms', hrun₁, hnext⟩ := operation_interp_not_taken_ok ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ i.op
+          obtain ⟨ms', hrun₁, hnext⟩ := operation_interp_not_taken_ok cfg₁ i.op
             ⟨pc, pc + Int64.ofNat sz⟩ s ht hsafe
-          have hdet₁ := Instr.interp_deterministic ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ i s ⟨pc, pc + Int64.ofNat sz⟩
+          have hdet₁ := Instr.interp_deterministic cfg₁ i s ⟨pc, pc + Int64.ofNat sz⟩
             (next := fun s' => .done ⟨s', pc + Int64.ofNat sz⟩)
             (jmp := fun a s' => .done ⟨s', a⟩) (fun _ => rfl) (fun _ _ => rfl)
-          have hdet₂ := Instr.interp_deterministic ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ i s ⟨pc, pc + Int64.ofNat sz⟩
+          have hdet₂ := Instr.interp_deterministic cfg₂ i s ⟨pc, pc + Int64.ofNat sz⟩
             (next := fun s' => .done ⟨s', pc + Int64.ofNat sz⟩)
             (jmp := fun a s' => .done ⟨s', a⟩) (fun _ => rfl) (fun _ _ => rfl)
-          have hall₁ : (i.interp ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ s ⟨pc, pc + Int64.ofNat sz⟩
+          have hall₁ : (i.interp cfg₁ s ⟨pc, pc + Int64.ofNat sz⟩
               (fun s' => .done ⟨s', pc + Int64.ofNat sz⟩) (fun a s' => .done ⟨s', a⟩)).All
               (· = ms') :=
             (effects_all_iff_eval_of_deterministic _ hdet₁ _).mpr ⟨ms', hrun₁, rfl⟩
-          have hall₂ := Instr.interp_mono_config (cfg₁ := ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-            (cfg₂ := ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩) hsub i s ⟨pc, pc + Int64.ofNat sz⟩ _ _ _ hall₁
+          have hall₂ := Instr.interp_mono_config (cfg₁ := cfg₁) (cfg₂ := cfg₂)
+            hsubCopy i s ⟨pc, pc + Int64.ofNat sz⟩ _ _ _ hall₁
           obtain ⟨ms₂, hrun₂, rfl⟩ := (effects_all_iff_eval_of_deterministic _ hdet₂ _).mp hall₂
-          have hrun₁' : effectsEval? (i.interp ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ s ⟨pc, pc + Int64.ofNat sz⟩
+          have hrun₁' : effectsEval? (i.interp cfg₁ s ⟨pc, pc + Int64.ofNat sz⟩
               (fun s' => .done ⟨s', pc + Int64.ofNat sz⟩) (fun a s' => .done ⟨s', a⟩)) =
               some ms₂ := hrun₁
           rw [hrun₁', hrun₂]
-          exact congrArg (i.leakEvents ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof ⟨pc, pc + Int64.ofNat sz⟩ s ++ ·)
+          exact congrArg (i.leakEvents cfg₁ prof ⟨pc, pc + Int64.ofNat sz⟩ s ++ ·)
             (ih ms₂.data (pc + Int64.ofNat sz) hnext)
 
 /-- **One-Step Config Monotonicity (`stepCT_mono_config`, `<= std3`).** -/
@@ -1955,19 +2165,21 @@ theorem stepCT_mono_config {cfg₁ cfg₂ : Config} (hcfg : cfg₁.SubConfig cfg
     (st : MachineStateCT cfg₁.bits) (Q : MachineStateCT cfg₁.bits → Prop)
     (h : stepCT cfg₁ prof exe st Q) :
     stepCT cfg₂ prof exe (hcfg.bits_eq ▸ st) (hcfg.bits_eq ▸ Q) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg; dsimp only at hx hm hc ha hz hp hcf; cases hx
+  have hsubCopy := hcfg
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hcfg with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   unfold stepCT at h ⊢
-  have hsub' : Config.SubConfig ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ :=
-    ⟨rfl, hm, hc, ha, hz, hp, hcf⟩
-  have hdelta : stepCTDelta ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩ prof exe st.ms =
-      stepCTDelta ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ prof exe st.ms :=
-    @directives_stepCTDelta_mono_config exe.labels x₁ m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ p₁ p₂ hsub' prof
-      (exe.directivesAtAddress st.ms.pc) st.ms.data st.ms.pc _ h
+  dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
+  have hdelta :
+      stepCTDelta ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩ prof exe st.ms =
+      stepCTDelta ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩ prof exe st.ms :=
+    @directives_stepCTDelta_mono_config exe.labels x₁
+      m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ zbb₁ zbb₂ zba₁ zba₂ zbs₁ zbs₂ zbkb₁ zbkb₂ zbkc₁ zbkc₂ zic₁ zic₂
+      p₁ p₂ hsubCopy prof (exe.directivesAtAddress st.ms.pc) st.ms.data st.ms.pc _ h
   rw [← hdelta]
-  exact @Directives.interp_mono_config exe.labels ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-    ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ hsub'
+  exact @Directives.interp_mono_config exe.labels _ _ hsubCopy
     (exe.directivesAtAddress st.ms.pc) st.ms.data st.ms.pc _ _ h
 
 /-- **Multi-Step Config Monotonicity (`eventually_stepCT_mono_config`, `<= std3`).** -/
@@ -1976,16 +2188,16 @@ theorem eventually_stepCT_mono_config {cfg₁ cfg₂ : Config} (hcfg : cfg₁.Su
     (st : MachineStateCT cfg₁.bits) (Q : MachineStateCT cfg₁.bits → Prop)
     (h : Eventually (stepCT cfg₁ prof exe) Q st) :
     Eventually (stepCT cfg₂ prof exe) (hcfg.bits_eq ▸ Q) (hcfg.bits_eq ▸ st) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg; dsimp only at hx hm hc ha hz hp hcf; cases hx
+  have hsubCopy := hcfg
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hcfg with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   induction h with
   | done s hp => exact .done s hp
   | step s mid_p hstep _ ih =>
     refine .step s mid_p ?_ ih
-    exact stepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-      ⟨rfl, hm, hc, ha, hz, hp, hcf⟩ prof exe s mid_p hstep
+    exact stepCT_mono_config hsubCopy prof exe s mid_p hstep
 
 /-! ### 4.5 Symbolic Stepping, Label Monotonicity, and `WellFormedLayout` Helpers -/
 
@@ -2510,13 +2722,14 @@ theorem IsConstantTimeAt.mono_config {Pub Sec : Type} {cfg₁ cfg₂ : Config}
     {valid : Pub → Sec → Prop} {funcPost : Pub → Sec → MachineState cfg₁.bits → Prop}
     (hct : IsConstantTimeAt cfg₁ prof exe exit mkInit valid funcPost) :
     IsConstantTimeAt cfg₂ prof exe exit (hcfg.bits_eq ▸ mkInit) valid (hcfg.bits_eq ▸ funcPost) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩; rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg; dsimp only at hx hm hc ha hz hp hcf; cases hx
+  have hsubCopy := hcfg
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hcfg with ⟨hx, _, _, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx; cases hx
   obtain ⟨pubLeak, hexit, hpub⟩ := hct
   exact ⟨pubLeak, hexit, fun pub sec k₀ hv =>
-    eventually_stepCT_mono_config (cfg₁ := ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩)
-      (cfg₂ := ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩)
-      ⟨rfl, hm, hc, ha, hz, hp, hcf⟩ prof exe _ _ (hpub pub sec k₀ hv)⟩
+    eventually_stepCT_mono_config hsubCopy prof exe _ _ (hpub pub sec k₀ hv)⟩
 
 /-- Instantiation of generalized `AdmitsLeakTransformRel` (`ct.pdf` Def. 6.2) for ANY RISC-V
 profile refinement `p₁.Refines p₂` with `γ := fun _ => LeakTrace.project p₂`. -/

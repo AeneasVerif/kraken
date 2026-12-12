@@ -330,6 +330,43 @@ private def delabRrr (op : TSyntax `riscv_rrr_op) : DelabM (TSyntax `riscv_instr
   let rs2 ← withNaryArg 2 delabReg
   `(riscv_instr| $op:riscv_rrr_op $rd:riscv_reg, $rs1:riscv_reg, $rs2:riscv_reg)
 
+/-- Delaborate `Zba`, `Zbs`, `Zbkb`, `Zbkc`, `Zicond` extension operations (factored to keep
+`match_expr` depth shallow). -/
+private def delabExtOperation : DelabM (TSyntax `riscv_instr) := do
+  match_expr ← getExpr with
+  | Kraken.RISCV.Operation.BCLRI _ _ _  => delabShiftImm (← `(riscv_shift_imm_op| bclri))
+  | Kraken.RISCV.Operation.BEXTI _ _ _  => delabShiftImm (← `(riscv_shift_imm_op| bexti))
+  | Kraken.RISCV.Operation.BINVI _ _ _  => delabShiftImm (← `(riscv_shift_imm_op| binvi))
+  | Kraken.RISCV.Operation.BSETI _ _ _  => delabShiftImm (← `(riscv_shift_imm_op| bseti))
+  | Kraken.RISCV.Operation.SH1ADD _ _ _ => delabRrr (← `(riscv_rrr_op| sh1add))
+  | Kraken.RISCV.Operation.SH2ADD _ _ _ => delabRrr (← `(riscv_rrr_op| sh2add))
+  | Kraken.RISCV.Operation.SH3ADD _ _ _ => delabRrr (← `(riscv_rrr_op| sh3add))
+  | Kraken.RISCV.Operation.BCLR _ _ _   => delabRrr (← `(riscv_rrr_op| bclr))
+  | Kraken.RISCV.Operation.BEXT _ _ _   => delabRrr (← `(riscv_rrr_op| bext))
+  | Kraken.RISCV.Operation.BINV _ _ _   => delabRrr (← `(riscv_rrr_op| binv))
+  | Kraken.RISCV.Operation.BSET _ _ _   => delabRrr (← `(riscv_rrr_op| bset))
+  | Kraken.RISCV.Operation.PACK _ _ _   => delabRrr (← `(riscv_rrr_op| pack))
+  | Kraken.RISCV.Operation.PACKH _ _ _  => delabRrr (← `(riscv_rrr_op| packh))
+  | Kraken.RISCV.Operation.CLMUL _ _ _  => delabRrr (← `(riscv_rrr_op| clmul))
+  | Kraken.RISCV.Operation.CLMULH _ _ _ => delabRrr (← `(riscv_rrr_op| clmulh))
+  | Kraken.RISCV.Operation.CZERO_EQZ _ _ _ =>
+    delabRrr (mkAffixed `riscv_rrr_op "" "czero.eqz" "")
+  | Kraken.RISCV.Operation.CZERO_NEZ _ _ _ =>
+    delabRrr (mkAffixed `riscv_rrr_op "" "czero.nez" "")
+  | Kraken.RISCV.Operation.BREV8 _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| brev8 $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.ZIP _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| zip $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.UNZIP _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| unzip $rd:riscv_reg, $rs:riscv_reg)
+  | _ => failure
+
 /-- Delaborate a `Kraken.RISCV.Operation` inside `Instr.mk op` into a `riscv_instr`. -/
 private def delabOperation : DelabM (TSyntax `riscv_instr) := do
   match_expr ← getExpr with
@@ -388,6 +425,7 @@ private def delabOperation : DelabM (TSyntax `riscv_instr) := do
   | Kraken.RISCV.Operation.SLLIW _ _ _ => delabShiftImm (← `(riscv_shift_imm_op| slliw))
   | Kraken.RISCV.Operation.SRLIW _ _ _ => delabShiftImm (← `(riscv_shift_imm_op| srliw))
   | Kraken.RISCV.Operation.SRAIW _ _ _ => delabShiftImm (← `(riscv_shift_imm_op| sraiw))
+  | Kraken.RISCV.Operation.RORI _ _ _  => delabShiftImm (← `(riscv_shift_imm_op| rori))
   -- ALU register & M extension
   | Kraken.RISCV.Operation.ADD _ _ _    => delabRrr (← `(riscv_rrr_op| add))
   | Kraken.RISCV.Operation.SUB _ _ _    => delabRrr (← `(riscv_rrr_op| sub))
@@ -417,6 +455,52 @@ private def delabOperation : DelabM (TSyntax `riscv_instr) := do
   | Kraken.RISCV.Operation.DIVUW _ _ _  => delabRrr (← `(riscv_rrr_op| divuw))
   | Kraken.RISCV.Operation.REMW _ _ _   => delabRrr (← `(riscv_rrr_op| remw))
   | Kraken.RISCV.Operation.REMUW _ _ _  => delabRrr (← `(riscv_rrr_op| remuw))
+  -- Zbb extension
+  | Kraken.RISCV.Operation.ANDN _ _ _   => delabRrr (← `(riscv_rrr_op| andn))
+  | Kraken.RISCV.Operation.ORN _ _ _    => delabRrr (← `(riscv_rrr_op| orn))
+  | Kraken.RISCV.Operation.XNOR _ _ _   => delabRrr (← `(riscv_rrr_op| xnor))
+  | Kraken.RISCV.Operation.MAX _ _ _    => delabRrr (← `(riscv_rrr_op| max))
+  | Kraken.RISCV.Operation.MAXU _ _ _   => delabRrr (← `(riscv_rrr_op| maxu))
+  | Kraken.RISCV.Operation.MIN _ _ _    => delabRrr (← `(riscv_rrr_op| min))
+  | Kraken.RISCV.Operation.MINU _ _ _   => delabRrr (← `(riscv_rrr_op| minu))
+  | Kraken.RISCV.Operation.ROL _ _ _    => delabRrr (← `(riscv_rrr_op| rol))
+  | Kraken.RISCV.Operation.ROR _ _ _    => delabRrr (← `(riscv_rrr_op| ror))
+  | Kraken.RISCV.Operation.CLZ _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| clz $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.CTZ _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| ctz $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.CPOP _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| cpop $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.REV8 _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    `(riscv_instr| rev8 $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.SEXT_B _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    let op := mkAffixed `riscv_rr_pseudo_op "" "sext.b" ""
+    `(riscv_instr| $op:riscv_rr_pseudo_op $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.SEXT_H _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    let op := mkAffixed `riscv_rr_pseudo_op "" "sext.h" ""
+    `(riscv_instr| $op:riscv_rr_pseudo_op $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.ZEXT_H _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    let op := mkAffixed `riscv_rr_pseudo_op "" "zext.h" ""
+    `(riscv_instr| $op:riscv_rr_pseudo_op $rd:riscv_reg, $rs:riscv_reg)
+  | Kraken.RISCV.Operation.ORC_B _ _ =>
+    let rd ← withNaryArg 0 delabReg
+    let rs ← withNaryArg 1 delabReg
+    let op := mkAffixed `riscv_rr_pseudo_op "" "orc.b" ""
+    `(riscv_instr| $op:riscv_rr_pseudo_op $rd:riscv_reg, $rs:riscv_reg)
   -- Memory ordering & environment
   | Kraken.RISCV.Operation.FENCE predExpr succExpr =>
     if evalBitVec4? predExpr == some 0xF#4 && evalBitVec4? succExpr == some 0xF#4 then
@@ -430,7 +514,7 @@ private def delabOperation : DelabM (TSyntax `riscv_instr) := do
     `(riscv_instr| $op:riscv_fence_i_op)
   | Kraken.RISCV.Operation.ECALL  => `(riscv_instr| ecall)
   | Kraken.RISCV.Operation.EBREAK => `(riscv_instr| ebreak)
-  | _ => failure
+  | _ => delabExtOperation
 
 /-- Delaborate a `Kraken.RISCV.Instr` into a `riscv_instr`. Fails for open or non-canonical
     instructions so the enclosing `delabDirective` falls back to `❰t❱`. -/

@@ -333,6 +333,11 @@ private def elabShiftImmOp (op : TSyntax `riscv_shift_imm_op) : TermElabM (Expr 
   | `(riscv_shift_imm_op| slliw) => pure (mkConst ``Kraken.RISCV.Operation.SLLIW, "slliw", 31)
   | `(riscv_shift_imm_op| srliw) => pure (mkConst ``Kraken.RISCV.Operation.SRLIW, "srliw", 31)
   | `(riscv_shift_imm_op| sraiw) => pure (mkConst ``Kraken.RISCV.Operation.SRAIW, "sraiw", 31)
+  | `(riscv_shift_imm_op| rori)  => pure (mkConst ``Kraken.RISCV.Operation.RORI,  "rori",  63)
+  | `(riscv_shift_imm_op| bclri) => pure (mkConst ``Kraken.RISCV.Operation.BCLRI, "bclri", 63)
+  | `(riscv_shift_imm_op| bexti) => pure (mkConst ``Kraken.RISCV.Operation.BEXTI, "bexti", 63)
+  | `(riscv_shift_imm_op| binvi) => pure (mkConst ``Kraken.RISCV.Operation.BINVI, "binvi", 63)
+  | `(riscv_shift_imm_op| bseti) => pure (mkConst ``Kraken.RISCV.Operation.BSETI, "bseti", 63)
   | _ => throwError "unknown shift-immediate instruction"
 
 private def elabRrrOp (op : TSyntax `riscv_rrr_op) : TermElabM Expr := withRef op do
@@ -365,7 +370,31 @@ private def elabRrrOp (op : TSyntax `riscv_rrr_op) : TermElabM Expr := withRef o
   | `(riscv_rrr_op| divuw)  => pure (mkConst ``Kraken.RISCV.Operation.DIVUW)
   | `(riscv_rrr_op| remw)   => pure (mkConst ``Kraken.RISCV.Operation.REMW)
   | `(riscv_rrr_op| remuw)  => pure (mkConst ``Kraken.RISCV.Operation.REMUW)
-  | _ => throwError "unknown three-register instruction"
+  | `(riscv_rrr_op| andn)   => pure (mkConst ``Kraken.RISCV.Operation.ANDN)
+  | `(riscv_rrr_op| orn)    => pure (mkConst ``Kraken.RISCV.Operation.ORN)
+  | `(riscv_rrr_op| xnor)   => pure (mkConst ``Kraken.RISCV.Operation.XNOR)
+  | `(riscv_rrr_op| max)    => pure (mkConst ``Kraken.RISCV.Operation.MAX)
+  | `(riscv_rrr_op| maxu)   => pure (mkConst ``Kraken.RISCV.Operation.MAXU)
+  | `(riscv_rrr_op| min)    => pure (mkConst ``Kraken.RISCV.Operation.MIN)
+  | `(riscv_rrr_op| minu)   => pure (mkConst ``Kraken.RISCV.Operation.MINU)
+  | `(riscv_rrr_op| rol)    => pure (mkConst ``Kraken.RISCV.Operation.ROL)
+  | `(riscv_rrr_op| ror)    => pure (mkConst ``Kraken.RISCV.Operation.ROR)
+  | `(riscv_rrr_op| sh1add) => pure (mkConst ``Kraken.RISCV.Operation.SH1ADD)
+  | `(riscv_rrr_op| sh2add) => pure (mkConst ``Kraken.RISCV.Operation.SH2ADD)
+  | `(riscv_rrr_op| sh3add) => pure (mkConst ``Kraken.RISCV.Operation.SH3ADD)
+  | `(riscv_rrr_op| bclr)   => pure (mkConst ``Kraken.RISCV.Operation.BCLR)
+  | `(riscv_rrr_op| bext)   => pure (mkConst ``Kraken.RISCV.Operation.BEXT)
+  | `(riscv_rrr_op| binv)   => pure (mkConst ``Kraken.RISCV.Operation.BINV)
+  | `(riscv_rrr_op| bset)   => pure (mkConst ``Kraken.RISCV.Operation.BSET)
+  | `(riscv_rrr_op| pack)   => pure (mkConst ``Kraken.RISCV.Operation.PACK)
+  | `(riscv_rrr_op| packh)  => pure (mkConst ``Kraken.RISCV.Operation.PACKH)
+  | `(riscv_rrr_op| clmul)  => pure (mkConst ``Kraken.RISCV.Operation.CLMUL)
+  | `(riscv_rrr_op| clmulh) => pure (mkConst ``Kraken.RISCV.Operation.CLMULH)
+  | _ =>
+    match ← getAffixedStem op with
+    | "czero.eqz" => pure (mkConst ``Kraken.RISCV.Operation.CZERO_EQZ)
+    | "czero.nez" => pure (mkConst ``Kraken.RISCV.Operation.CZERO_NEZ)
+    | _ => throwError "unknown three-register instruction"
 
 private def elabRrPseudoOp (op : TSyntax `riscv_rr_pseudo_op) (rd rs : Expr) : TermElabM Expr :=
   withRef op do
@@ -387,11 +416,21 @@ private def elabRrPseudoOp (op : TSyntax `riscv_rr_pseudo_op) (rd rs : Expr) : T
     pure (mkApp3 (mkConst ``Kraken.RISCV.Operation.SLT) rd rs x0)
   | `(riscv_rr_pseudo_op| sgtz) =>
     pure (mkApp3 (mkConst ``Kraken.RISCV.Operation.SLT) rd x0 rs)
+  | `(riscv_rr_pseudo_op| clz)  => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.CLZ) rd rs)
+  | `(riscv_rr_pseudo_op| ctz)  => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.CTZ) rd rs)
+  | `(riscv_rr_pseudo_op| cpop) => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.CPOP) rd rs)
+  | `(riscv_rr_pseudo_op| rev8)  => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.REV8) rd rs)
+  | `(riscv_rr_pseudo_op| brev8) => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.BREV8) rd rs)
+  | `(riscv_rr_pseudo_op| zip)   => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.ZIP) rd rs)
+  | `(riscv_rr_pseudo_op| unzip) => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.UNZIP) rd rs)
   | _ =>
-    if (← getAffixedStem op) == "sext.w" then
-      pure (mkApp3 (mkConst ``Kraken.RISCV.Operation.ADDIW) rd rs zeroOffset)
-    else
-      throwError "unknown two-register pseudo-instruction"
+    match ← getAffixedStem op with
+    | "sext.w" => pure (mkApp3 (mkConst ``Kraken.RISCV.Operation.ADDIW) rd rs zeroOffset)
+    | "sext.b" => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.SEXT_B) rd rs)
+    | "sext.h" => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.SEXT_H) rd rs)
+    | "zext.h" => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.ZEXT_H) rd rs)
+    | "orc.b"  => pure (mkApp2 (mkConst ``Kraken.RISCV.Operation.ORC_B) rd rs)
+    | _ => throwError "unknown two-register instruction"
 
 private def elabAmoWOp (op : TSyntax `riscv_amo_w_op) : TermElabM Expr := withRef op do
   match (← getAffixedStem op) with

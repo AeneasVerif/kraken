@@ -153,17 +153,19 @@ theorem Eventually.mono_config {cfg₁ cfg₂ : Config} (hcfg : cfg₁.SubConfig
     {e : Executable} {post : MachineState cfg₁.bits → Prop} {init : MachineState cfg₁.bits}
     (h : Eventually (step1 cfg₁ e) post init) :
     Eventually (step1 cfg₂ e) (hcfg.bits_eq ▸ post) (hcfg.bits_eq ▸ init) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  obtain ⟨hx, hm, hc, ha, hz, hp, hcf⟩ := hcfg
-  dsimp only at hx hm hc ha hz hp hcf
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, hm, hc, ha, hz, hp, hcf, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ := hcfg
+  dsimp only at hx hm hc ha hz hp hcf hzbb hzba hzbs hzbkb hzbkc hzic
   cases hx
   induction h with
   | done s hp => exact .done s hp
   | step s mid_p hstep _ ih =>
     refine .step s mid_p ?_ ih
-    exact @Directives.interp_mono_config e.labels ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-      ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂⟩ ⟨rfl, hm, hc, ha, hz, hp, hcf⟩
+    exact @Directives.interp_mono_config e.labels
+      ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+      ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+      ⟨rfl, hm, hc, ha, hz, hp, hcf, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩
       (e.directivesAtAddress s.pc) s.data s.pc (fun pc data => .done ⟨data, pc⟩) mid_p hstep
 
 /-- info: 'Kraken.RISCV.eventually_of_interp' depends on axioms: [propext, Classical.choice, Quot.sound] -/

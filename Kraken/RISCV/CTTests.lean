@@ -278,6 +278,7 @@ private def zktOnlyOps64W : List Operation := [
     some [.execPc 0x10000, .jalr 0x2002#32]
 
 -- `FENCE`, `FENCE_I`, and traps `ECALL`, `EBREAK`
+set_option maxHeartbeats 800000 in
 #guard
   let s1 := state32 1#32 2#32
   let s2 := state32 3#32 4#32
@@ -294,6 +295,7 @@ private def zktOnlyOps64W : List Operation := [
   runSingleOp .rv64im .zkt .EBREAK s64 == none
 
 -- `rd = x0` MUST STILL LEAK operands/addresses/targets (`DIV x0`, `MUL x0`, `LW x0`, `JALR x0`)
+set_option maxHeartbeats 2400000 in
 #guard
   let s1 := state32 100#32 7#32 0x1111 0x2000#32
   let s2 := state32 100#32 9#32 0x2222 0x2004#32
@@ -433,7 +435,7 @@ private theorem test_byte_profile_refines_and_ct_combinators :
   have h1 := hbase.of_refines CtProfile.serialShiftEarlyOutMul_refines_zkt
   have h2 := h1.of_refines CtProfile.zkt_refines_bao1x
   have hsub : Config.rv32im.SubConfig .rv32imc :=
-    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id⟩
+    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id, id, id, id, id, id, id⟩
   have h3 := ByteIsConstantTimeAt.mono_config hsub h2
   have _hfn := h3.to_functional (pub := ()) (sec := ({} : MachineData 32)) trivial
   have _hni := h3.noninterference (pub := ())
@@ -707,7 +709,7 @@ private theorem test_ct_combinators_and_adequacy [WellFormedLayout mulProg] :
     (sec₁ := (2#32, 3#32)) (sec₂ := (4#32, 5#32)) trivial trivial
   have hbao := mul_constant_time_zkt.of_refines CtProfile.zkt_refines_bao1x
   have hsub : Config.rv32im.SubConfig .rv32imc :=
-    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id⟩
+    ⟨rfl, id, fun hc => Bool.noConfusion hc, id, id, id, id, id, id, id, id, id, id⟩
   exact IsConstantTimeAt.mono_config hsub hbao
 
 /-! ## 8. Generic `ct.pdf` Theory Tests: `AdmitsLeakTransformRel.preserves_ct` & `corollary_5_4` -/

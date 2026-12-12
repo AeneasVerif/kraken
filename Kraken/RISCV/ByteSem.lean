@@ -101,7 +101,9 @@ def stepB (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
         if lo16.extractLsb' 0 2 == 3#2 then
           if off + 4 ≤ img.size then
             let word := readU32LE img off
-            match decode32 cfg.xlen word with
+            match (match cfg.hasExt32 with
+              | false => decode32 cfg.xlen word
+              | true  => decode32With cfg word) with
             | none     => .unimplemented s!"stepB: illegal 32-bit word {word.toNat} at offset {off}"
             | some ins => execDecoded cfg st 4 ins ret
           else
@@ -137,7 +139,9 @@ def fetchDecode (cfg : Config) (img : ByteArray) (baseAddr : BitVec cfg.bits)
         let lo16 := readU16LE img off
         if lo16.extractLsb' 0 2 == 3#2 then
           if off + 4 ≤ img.size then
-            match decode32 cfg.xlen (readU32LE img off) with
+            match (match cfg.hasExt32 with
+              | false => decode32 cfg.xlen (readU32LE img off)
+              | true  => decode32With cfg (readU32LE img off)) with
             | none => none
             | some ins => some (4, ins)
           else none
@@ -188,6 +192,497 @@ theorem extractLsb'_0_2_of_decode32_some {x : Xlen} {w : BitVec 32} {ins : Instr
       hfalse opAmo rfl, hfalse opSystem rfl, Bool.false_eq_true, ↓reduceIte] at h
     cases h
 
+private theorem extractLsb'_0_2_of_decode32Zbb_some {x : Xlen} {w : BitVec 32} {ins : Instr}
+    (h : decode32Zbb x w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have hfalse : ∀ op : BitVec 7, op.extractLsb' 0 2 = 3#2 → (rvOpcode w == op) = false :=
+      fun op hop => beq_false_of_extractLsb'_ne (hop ▸ h3)
+    unfold decode32Zbb at h
+    simp only [
+      hfalse opReg rfl, hfalse opReg32 rfl, hfalse opImm rfl, Bool.false_eq_true, ↓reduceIte] at h
+    cases h
+
+private theorem extractLsb'_0_2_of_decode32Zba_some {w : BitVec 32} {ins : Instr}
+    (h : decode32Zba w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have hfalse : (rvOpcode w == opReg) = false := beq_false_of_extractLsb'_ne h3
+    unfold decode32Zba at h; simp [hfalse] at h
+
+private theorem extractLsb'_0_2_of_decode32Zbs_some {x : Xlen} {w : BitVec 32} {ins : Instr}
+    (h : decode32Zbs x w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have h1 : (rvOpcode w == opReg) = false := beq_false_of_extractLsb'_ne h3
+    have h2 : (rvOpcode w == opImm) = false := beq_false_of_extractLsb'_ne h3
+    unfold decode32Zbs at h; simp [h1, h2] at h
+
+private theorem extractLsb'_0_2_of_decode32Zbkb_some {x : Xlen} {w : BitVec 32} {ins : Instr}
+    (h : decode32Zbkb x w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have h1 : (rvOpcode w == opReg) = false := beq_false_of_extractLsb'_ne h3
+    have h2 : (rvOpcode w == opImm) = false := beq_false_of_extractLsb'_ne h3
+    unfold decode32Zbkb at h; simp [h1, h2] at h
+
+private theorem extractLsb'_0_2_of_decode32Zbkc_some {w : BitVec 32} {ins : Instr}
+    (h : decode32Zbkc w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have h1 : (rvOpcode w == opReg) = false := beq_false_of_extractLsb'_ne h3
+    unfold decode32Zbkc at h; simp [h1] at h
+
+private theorem extractLsb'_0_2_of_decode32Zicond_some {w : BitVec 32} {ins : Instr}
+    (h : decode32Zicond w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  by_cases h3 : w.extractLsb' 0 2 = 3#2
+  · exact h3
+  · exfalso
+    rw [extractLsb'_0_2_eq_rvOpcode] at h3
+    have h1 : (rvOpcode w == opReg) = false := beq_false_of_extractLsb'_ne h3
+    unfold decode32Zicond at h; simp [h1] at h
+
+private theorem orElse_eq_some_iff {α : Type} {a b : Option α} {v : α} :
+    (a <|> b) = some v ↔ a = some v ∨ (a = none ∧ b = some v) := by
+  cases a <;> simp
+
+private theorem extractLsb'_0_2_of_decode32With_some {cfg : Config} {w : BitVec 32} {ins : Instr}
+    (h : decode32With cfg w = some ins) : w.extractLsb' 0 2 = 3#2 := by
+  unfold decode32With at h
+  simp only [orElse_eq_some_iff] at h
+  rcases h with h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h⟩⟩⟩⟩⟩⟩
+  · exact extractLsb'_0_2_of_decode32_some h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zbb_some h
+    · cases h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zba_some h
+    · cases h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zbs_some h
+    · cases h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zbkb_some h
+    · cases h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zbkc_some h
+    · cases h
+  · split at h; · exact extractLsb'_0_2_of_decode32Zicond_some h
+    · cases h
+
+private theorem decode32_ext_agree {x : Xlen} {w : BitVec 32} {ins₁ ins₂ : Instr}
+    (h1 : decode32Zbb x w = some ins₁ ∨ decode32Zba w = some ins₁ ∨ decode32Zbs x w = some ins₁ ∨
+          decode32Zbkb x w = some ins₁ ∨ decode32Zbkc w = some ins₁ ∨ decode32Zicond w = some ins₁)
+    (h2 : decode32Zbb x w = some ins₂ ∨ decode32Zba w = some ins₂ ∨ decode32Zbs x w = some ins₂ ∨
+          decode32Zbkb x w = some ins₂ ∨ decode32Zbkc w = some ins₂ ∨ decode32Zicond w = some ins₂) :
+    ins₁ = ins₂ := by
+  -- Every pair of decoders either checks disjoint (op, f7, f3, imm12) or agrees on ZEXT_H!
+  have hDisj : ∀ {a b : Option Instr},
+      (∀ i₁ i₂, a = some i₁ → b = some i₂ → i₁ = i₂) →
+      (a = some ins₁ → b = some ins₂ → ins₁ = ins₂) := fun f ha hb => f ins₁ ins₂ ha hb
+  have hRefl : ∀ {a : Option Instr}, a = some ins₁ → a = some ins₂ → ins₁ = ins₂ := by
+    intro a h1' h2'; rw [h1'] at h2'; exact Option.some.inj h2'
+  -- Helper: check disjointness by opcode/funct7/funct3/imm12
+  have hhi7 : (w.extractLsb' 20 12).extractLsb' 5 7 = rvFunct7 w := by
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    simp [rvFunct7, hk, show 5 + k < 12 by omega, show 20 + (5 + k) = 25 + k by omega]
+  have hhi6 : (w.extractLsb' 20 12).extractLsb' 6 6 = w.extractLsb' 26 6 := by
+    apply BitVec.eq_of_getLsbD_eq; intro k hk
+    simp [hk, show 6 + k < 12 by omega, show 20 + (6 + k) = 26 + k by omega]
+  have hbb_ba : ∀ i₁ i₂, decode32Zbb x w = some i₁ → decode32Zba w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zba at hb; dsimp only at hb
+    split at hb
+    · rename_i hba; simp only [Bool.and_eq_true, beq_iff_eq] at hba
+      unfold decode32Zbb at ha; simp [hba.1, hba.2] at ha
+    · cases hb
+  have hbb_bs : ∀ i₁ i₂, decode32Zbb x w = some i₁ → decode32Zbs x w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbs at hb
+    by_cases hop : (rvOpcode w == opReg) = true
+    · simp only [hop, ↓reduceIte] at hb
+      unfold decode32Zbb at ha; simp only [hop, ↓reduceIte] at ha
+      by_cases hf1 : (rvFunct3 w == 1#3) = true
+      · simp only [hf1, ↓reduceIte] at hb
+        split at hb
+        · rename_i hf; simp [beq_iff_eq.mp hf] at ha
+        · split at hb
+          · rename_i _ hf; simp [beq_iff_eq.mp hf] at ha
+          · split at hb
+            · rename_i _ _ hf; simp [beq_iff_eq.mp hf] at ha
+            · cases hb
+      · simp only [hf1, Bool.false_eq_true, ↓reduceIte] at hb
+        split at hb
+        · rename_i hf; simp only [Bool.and_eq_true, beq_iff_eq] at hf
+          simp [hf.1, hf.2] at ha
+        · cases hb
+    · simp only [hop, Bool.false_eq_true, ↓reduceIte] at hb
+      by_cases hopI : (rvOpcode w == opImm) = true
+      · simp only [hopI, ↓reduceIte] at hb
+        have hNR : (rvOpcode w == opReg32) = false := by rw [beq_iff_eq.mp hopI]; rfl
+        unfold decode32Zbb at ha; simp only [hop, hNR, hopI, Bool.false_eq_true, ↓reduceIte] at ha
+        cases x
+        · dsimp only at hb ha
+          by_cases hf1 : (rvFunct3 w == 1#3) = true
+          · simp only [hf1, ↓reduceIte] at hb ha
+            have hne : ∀ c : BitVec 12, c.extractLsb' 5 7 = 0x30#7 →
+                rvFunct7 w ≠ 0x30#7 → (w.extractLsb' 20 12 == c) = false := by
+              intro c hc hne; cases heq : (w.extractLsb' 20 12 == c)
+              · rfl
+              · exfalso; apply hne; rw [← hhi7, beq_iff_eq.mp heq, hc]
+            split at hb
+            · rename_i hf
+              have hne30 : rvFunct7 w ≠ 0x30#7 := by rw [beq_iff_eq.mp hf]; decide
+              simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+            · split at hb
+              · rename_i _ hf
+                have hne30 : rvFunct7 w ≠ 0x30#7 := by rw [beq_iff_eq.mp hf]; decide
+                simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                  hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+              · split at hb
+                · rename_i _ _ hf
+                  have hne30 : rvFunct7 w ≠ 0x30#7 := by rw [beq_iff_eq.mp hf]; decide
+                  simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                    hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+                · cases hb
+          · simp only [hf1, Bool.false_eq_true, ↓reduceIte] at hb ha
+            split at hb
+            · rename_i hf; simp only [Bool.and_eq_true, beq_iff_eq] at hf
+              have h287 : (w.extractLsb' 20 12 == 0x287#12) = false := by
+                cases heq : (w.extractLsb' 20 12 == 0x287#12); · rfl
+                have := congrArg (·.extractLsb' 5 7) (beq_iff_eq.mp heq); rw [hhi7, hf.2] at this; cases this
+              have h698 : (w.extractLsb' 20 12 == 0x698#12) = false := by
+                cases heq : (w.extractLsb' 20 12 == 0x698#12); · rfl
+                have := congrArg (·.extractLsb' 5 7) (beq_iff_eq.mp heq); rw [hhi7, hf.2] at this; cases this
+              simp [hf.1, hf.2, h287, h698] at ha
+            · cases hb
+        · dsimp only at hb ha
+          by_cases hf1 : (rvFunct3 w == 1#3) = true
+          · simp only [hf1, ↓reduceIte] at hb ha
+            have hne : ∀ c : BitVec 12, c.extractLsb' 6 6 = 0b011000#6 →
+                w.extractLsb' 26 6 ≠ 0b011000#6 → (w.extractLsb' 20 12 == c) = false := by
+              intro c hc hne; cases heq : (w.extractLsb' 20 12 == c)
+              · rfl
+              · exfalso; apply hne; rw [← hhi6, beq_iff_eq.mp heq, hc]
+            split at hb
+            · rename_i hf
+              have hne30 : w.extractLsb' 26 6 ≠ 0b011000#6 := by rw [beq_iff_eq.mp hf]; decide
+              simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+            · split at hb
+              · rename_i _ hf
+                have hne30 : w.extractLsb' 26 6 ≠ 0b011000#6 := by rw [beq_iff_eq.mp hf]; decide
+                simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                  hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+              · split at hb
+                · rename_i _ _ hf
+                  have hne30 : w.extractLsb' 26 6 ≠ 0b011000#6 := by rw [beq_iff_eq.mp hf]; decide
+                  simp [hne 0x600#12 rfl hne30, hne 0x601#12 rfl hne30, hne 0x602#12 rfl hne30,
+                    hne 0x604#12 rfl hne30, hne 0x605#12 rfl hne30] at ha
+                · cases hb
+          · simp only [hf1, Bool.false_eq_true, ↓reduceIte] at hb ha
+            split at hb
+            · rename_i hf; simp only [Bool.and_eq_true, beq_iff_eq] at hf
+              have h287 : (w.extractLsb' 20 12 == 0x287#12) = false := by
+                cases heq : (w.extractLsb' 20 12 == 0x287#12); · rfl
+                have := congrArg (·.extractLsb' 6 6) (beq_iff_eq.mp heq); rw [hhi6, hf.2] at this; cases this
+              have h6B8 : (w.extractLsb' 20 12 == 0x6B8#12) = false := by
+                cases heq : (w.extractLsb' 20 12 == 0x6B8#12); · rfl
+                have := congrArg (·.extractLsb' 6 6) (beq_iff_eq.mp heq); rw [hhi6, hf.2] at this; cases this
+              simp [hf.1, hf.2, h287, h6B8] at ha
+            · cases hb
+      · simp [hopI] at hb
+  have hbb_bkb : ∀ i₁ i₂, decode32Zbb x w = some i₁ → decode32Zbkb x w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbkb at hb; unfold decode32Zbb at ha
+    by_cases hop : (rvOpcode w == opReg && rvFunct7 w == 0b0000100#7) = true
+    · simp only [hop, ↓reduceIte] at hb
+      simp only [Bool.and_eq_true, beq_iff_eq] at hop
+      simp only [hop.1, hop.2, beq_self_eq_true, show (0b0000100#7 == 0b0100000#7) = false from rfl,
+        show (0b0000100#7 == 0b0000101#7) = false from rfl,
+        show (0b0000100#7 == 0b0110000#7) = false from rfl,
+        Bool.false_eq_true, Bool.true_and, ↓reduceIte] at ha
+      split at hb
+      · rename_i hf4; simp only [hf4, Bool.true_and] at ha
+        cases x
+        · dsimp only at hb ha
+          split at hb
+          · rename_i hr2; simp only [hr2, ↓reduceIte] at ha
+            rw [ha] at hb; exact Option.some.inj hb
+          · rename_i hr2; simp only [hr2] at ha; simp at ha
+        · dsimp only at hb ha; simp at ha
+      · split at hb
+        · rename_i hf4 hf7; have : (rvFunct3 w == 4#3) = false := by rw [beq_iff_eq.mp hf7]; rfl
+          simp [this] at ha
+        · cases hb
+    · simp only [hop, Bool.false_eq_true, ↓reduceIte] at hb
+      by_cases hopI : (rvOpcode w == opImm) = true
+      · simp only [hopI, ↓reduceIte] at hb
+        have hNR : (rvOpcode w == opReg) = false := by rw [beq_iff_eq.mp hopI]; rfl
+        have hNR32 : (rvOpcode w == opReg32) = false := by rw [beq_iff_eq.mp hopI]; rfl
+        simp only [hNR, hNR32, hopI, Bool.false_eq_true, ↓reduceIte] at ha
+        split at hb
+        · rename_i hbr; simp only [Bool.and_eq_true, beq_iff_eq] at hbr
+          have hf7 : rvFunct7 w = 0x34#7 := by rw [← hhi7, hbr.2]; rfl
+          have hf6 : w.extractLsb' 26 6 = 0b011010#6 := by rw [← hhi6, hbr.2]; rfl
+          cases x <;> simp [hbr.1, hbr.2, hf7, hf6] at ha
+        · cases x
+          · dsimp only at hb ha
+            split at hb
+            · rename_i _ hz; simp only [Bool.and_eq_true, beq_iff_eq] at hz
+              simp [hz.1, hz.2] at ha
+            · split at hb
+              · rename_i _ _ hu; simp only [Bool.and_eq_true, beq_iff_eq] at hu
+                have hf7 : rvFunct7 w = 0x04#7 := by rw [← hhi7, hu.2]; rfl
+                simp [hu.1, hu.2, hf7] at ha
+              · cases hb
+          · dsimp only at hb; cases hb
+      · simp [hopI] at hb
+  have hbb_bkc : ∀ i₁ i₂, decode32Zbb x w = some i₁ → decode32Zbkc w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbkc at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbb at ha; simp only [hc.1, hc.2, beq_self_eq_true,
+        show (0b0000101#7 == 0b0100000#7) = false from rfl, Bool.false_eq_true, ↓reduceIte] at ha
+      split at hb
+      · rename_i hf; simp [beq_iff_eq.mp hf] at ha
+      · split at hb
+        · rename_i _ hf; simp [beq_iff_eq.mp hf] at ha
+        · cases hb
+    · cases hb
+  have hbb_ic : ∀ i₁ i₂, decode32Zbb x w = some i₁ → decode32Zicond w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zicond at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbb at ha; simp [hc.1, hc.2] at ha
+    · cases hb
+  have hba_bs : ∀ i₁ i₂, decode32Zba w = some i₁ → decode32Zbs x w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zba at ha; dsimp only at ha
+    split at ha
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbs at hb; simp [hc.1, hc.2] at hb
+    · cases ha
+  have hba_bkb : ∀ i₁ i₂, decode32Zba w = some i₁ → decode32Zbkb x w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zba at ha; dsimp only at ha
+    split at ha
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbkb at hb; simp [hc.1, hc.2, opReg, opImm] at hb
+    · cases ha
+  have hba_bkc : ∀ i₁ i₂, decode32Zba w = some i₁ → decode32Zbkc w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zba at ha; dsimp only at ha
+    split at ha
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbkc at hb; simp [hc.1, hc.2] at hb
+    · cases ha
+  have hba_ic : ∀ i₁ i₂, decode32Zba w = some i₁ → decode32Zicond w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zba at ha; dsimp only at ha
+    split at ha
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zicond at hb; simp [hc.1, hc.2] at hb
+    · cases ha
+  have hbs_bkb : ∀ i₁ i₂, decode32Zbs x w = some i₁ → decode32Zbkb x w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbkb at hb; unfold decode32Zbs at ha
+    by_cases hop : (rvOpcode w == opReg && rvFunct7 w == 0b0000100#7) = true
+    · simp only [Bool.and_eq_true, beq_iff_eq] at hop; simp [hop.1, hop.2] at ha
+    · simp only [hop, Bool.false_eq_true, ↓reduceIte] at hb
+      by_cases hopI : (rvOpcode w == opImm) = true
+      · simp only [hopI, ↓reduceIte] at hb
+        have hNR : (rvOpcode w == opReg) = false := by rw [beq_iff_eq.mp hopI]; rfl
+        simp only [hNR, hopI, Bool.false_eq_true, ↓reduceIte] at ha
+        split at hb
+        · rename_i hbr; simp only [Bool.and_eq_true, beq_iff_eq] at hbr
+          have hf7 : rvFunct7 w = 0x34#7 := by rw [← hhi7, hbr.2]; rfl
+          have hf6 : w.extractLsb' 26 6 = 0b011010#6 := by rw [← hhi6, hbr.2]; rfl
+          cases x <;> simp [hbr.1, hf7, hf6] at ha
+        · cases x
+          · dsimp only at hb ha
+            split at hb
+            · rename_i _ hz; simp only [Bool.and_eq_true, beq_iff_eq] at hz
+              have hf7 : rvFunct7 w = 0x04#7 := by rw [← hhi7, hz.2]; rfl
+              simp [hz.1, hf7] at ha
+            · split at hb
+              · rename_i _ _ hu; simp only [Bool.and_eq_true, beq_iff_eq] at hu
+                have hf7 : rvFunct7 w = 0x04#7 := by rw [← hhi7, hu.2]; rfl
+                simp [hu.1, hf7] at ha
+              · cases hb
+          · dsimp only at hb; cases hb
+      · simp [hopI] at hb
+  have hbs_bkc : ∀ i₁ i₂, decode32Zbs x w = some i₁ → decode32Zbkc w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbkc at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbs at ha; simp [hc.1, hc.2] at ha
+    · cases hb
+  have hbs_ic : ∀ i₁ i₂, decode32Zbs x w = some i₁ → decode32Zicond w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zicond at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbs at ha; simp [hc.1, hc.2] at ha
+    · cases hb
+  have hbkb_bkc : ∀ i₁ i₂, decode32Zbkb x w = some i₁ → decode32Zbkc w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zbkc at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbkb at ha; simp [hc.1, hc.2, opReg, opImm] at ha
+    · cases hb
+  have hbkb_ic : ∀ i₁ i₂, decode32Zbkb x w = some i₁ → decode32Zicond w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zicond at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbkb at ha; simp [hc.1, hc.2, opReg, opImm] at ha
+    · cases hb
+  have hbkc_ic : ∀ i₁ i₂, decode32Zbkc w = some i₁ → decode32Zicond w = some i₂ → i₁ = i₂ := by
+    intro i₁ i₂ ha hb
+    unfold decode32Zicond at hb; dsimp only at hb
+    split at hb
+    · rename_i hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      unfold decode32Zbkc at ha; simp [hc.1, hc.2] at ha
+    · cases hb
+  rcases h1 with h1 | h1 | h1 | h1 | h1 | h1 <;>
+    rcases h2 with h2 | h2 | h2 | h2 | h2 | h2
+  · exact hRefl h1 h2
+  · exact hbb_ba _ _ h1 h2
+  · exact hbb_bs _ _ h1 h2
+  · exact hbb_bkb _ _ h1 h2
+  · exact hbb_bkc _ _ h1 h2
+  · exact hbb_ic _ _ h1 h2
+  · exact (hbb_ba _ _ h2 h1).symm
+  · exact hRefl h1 h2
+  · exact hba_bs _ _ h1 h2
+  · exact hba_bkb _ _ h1 h2
+  · exact hba_bkc _ _ h1 h2
+  · exact hba_ic _ _ h1 h2
+  · exact (hbb_bs _ _ h2 h1).symm
+  · exact (hba_bs _ _ h2 h1).symm
+  · exact hRefl h1 h2
+  · exact hbs_bkb _ _ h1 h2
+  · exact hbs_bkc _ _ h1 h2
+  · exact hbs_ic _ _ h1 h2
+  · exact (hbb_bkb _ _ h2 h1).symm
+  · exact (hba_bkb _ _ h2 h1).symm
+  · exact (hbs_bkb _ _ h2 h1).symm
+  · exact hRefl h1 h2
+  · exact hbkb_bkc _ _ h1 h2
+  · exact hbkb_ic _ _ h1 h2
+  · exact (hbb_bkc _ _ h2 h1).symm
+  · exact (hba_bkc _ _ h2 h1).symm
+  · exact (hbs_bkc _ _ h2 h1).symm
+  · exact (hbkb_bkc _ _ h2 h1).symm
+  · exact hRefl h1 h2
+  · exact hbkc_ic _ _ h1 h2
+  · exact (hbb_ic _ _ h2 h1).symm
+  · exact (hba_ic _ _ h2 h1).symm
+  · exact (hbs_ic _ _ h2 h1).symm
+  · exact (hbkb_ic _ _ h2 h1).symm
+  · exact (hbkc_ic _ _ h2 h1).symm
+  · exact hRefl h1 h2
+
+private theorem decode32With_mono {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig cfg₂)
+    {w : BitVec 32} {ins : Instr}
+    (h : decode32With cfg₁ w = some ins) :
+    decode32With cfg₂ w = some ins := by
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, _, _, _, _, _, _, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ := hsub
+  dsimp only at hx hzbb hzba hzbs hzbkb hzbkc hzic
+  cases hx
+  unfold decode32With at h ⊢
+  cases hd : decode32 x₁ w with
+  | some ins' => rw [hd] at h; exact h
+  | none =>
+    rw [hd] at h
+    change ((if zbb₁ then decode32Zbb x₁ w else none) <|>
+            (if zba₁ then decode32Zba w else none) <|>
+            (if zbs₁ then decode32Zbs x₁ w else none) <|>
+            (if zbkb₁ then decode32Zbkb x₁ w else none) <|>
+            (if zbkc₁ then decode32Zbkc w else none) <|>
+            (if zic₁ then decode32Zicond w else none)) = some ins at h
+    change ((if zbb₂ then decode32Zbb x₁ w else none) <|>
+            (if zba₂ then decode32Zba w else none) <|>
+            (if zbs₂ then decode32Zbs x₁ w else none) <|>
+            (if zbkb₂ then decode32Zbkb x₁ w else none) <|>
+            (if zbkc₂ then decode32Zbkc w else none) <|>
+            (if zic₂ then decode32Zicond w else none)) = some ins
+    have h1 : decode32Zbb x₁ w = some ins ∨ decode32Zba w = some ins ∨ decode32Zbs x₁ w = some ins ∨
+        decode32Zbkb x₁ w = some ins ∨ decode32Zbkc w = some ins ∨ decode32Zicond w = some ins := by
+      simp only [orElse_eq_some_iff] at h
+      rcases h with h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h⟩⟩⟩⟩⟩
+      · split at h; · exact Or.inl h
+        · cases h
+      · split at h; · exact Or.inr (Or.inl h)
+        · cases h
+      · split at h; · exact Or.inr (Or.inr (Or.inl h))
+        · cases h
+      · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+        · cases h
+      · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
+        · cases h
+      · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))
+        · cases h
+    have hNonNone :
+        ((if zbb₂ then decode32Zbb x₁ w else none) <|>
+         (if zba₂ then decode32Zba w else none) <|>
+         (if zbs₂ then decode32Zbs x₁ w else none) <|>
+         (if zbkb₂ then decode32Zbkb x₁ w else none) <|>
+         (if zbkc₂ then decode32Zbkc w else none) <|>
+         (if zic₂ then decode32Zicond w else none)).isSome = true := by
+      simp only [orElse_eq_some_iff] at h
+      rcases h with h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h⟩⟩⟩⟩⟩
+      · split at h; · rename_i hf; simp [hzbb hf, h]
+        · cases h
+      · split at h; · rename_i hf; simp [hzba hf, h]
+        · cases h
+      · split at h; · rename_i hf; simp [hzbs hf, h]
+        · cases h
+      · split at h; · rename_i hf; simp [hzbkb hf, h]
+        · cases h
+      · split at h; · rename_i hf; simp [hzbkc hf, h]
+        · cases h
+      · split at h; · rename_i hf; simp [hzic hf, h]
+        · cases h
+    cases hres : ((if zbb₂ then decode32Zbb x₁ w else none) <|>
+         (if zba₂ then decode32Zba w else none) <|>
+         (if zbs₂ then decode32Zbs x₁ w else none) <|>
+         (if zbkb₂ then decode32Zbkb x₁ w else none) <|>
+         (if zbkc₂ then decode32Zbkc w else none) <|>
+         (if zic₂ then decode32Zicond w else none)) with
+    | none => rw [hres] at hNonNone; cases hNonNone
+    | some ins₂ =>
+      have h2 : decode32Zbb x₁ w = some ins₂ ∨ decode32Zba w = some ins₂ ∨ decode32Zbs x₁ w = some ins₂ ∨
+          decode32Zbkb x₁ w = some ins₂ ∨ decode32Zbkc w = some ins₂ ∨ decode32Zicond w = some ins₂ := by
+        simp only [orElse_eq_some_iff] at hres
+        rcases hres with h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h | ⟨_, h⟩⟩⟩⟩⟩
+        · split at h; · exact Or.inl h
+          · cases h
+        · split at h; · exact Or.inr (Or.inl h)
+          · cases h
+        · split at h; · exact Or.inr (Or.inr (Or.inl h))
+          · cases h
+        · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inl h)))
+          · cases h
+        · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inl h))))
+          · cases h
+        · split at h; · exact Or.inr (Or.inr (Or.inr (Or.inr (Or.inr h))))
+          · cases h
+      rw [decode32_ext_agree h1 h2]
+
 theorem extractLsb'_0_2_ne_three_of_decode16_some {x : Xlen} {c : BitVec 16} {ins : Instr}
     (h : decode16 x c = some ins) : (c.extractLsb' 0 2 == 3#2) = false := by
   unfold decode16 expandRvc at h
@@ -211,19 +706,34 @@ theorem fetchDecode_of_outside {cfg : Config} {img : ByteArray} {baseAddr : BitV
   unfold fetchDecode
   simp only [hout, ↓reduceIte]
 
+theorem fetchDecode_of_fetch32With {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
+    {pc : Int64} {ins : Instr}
+    (hin : pcInImage baseAddr img.size pc)
+    (hal : pc.toUInt64.toNat % cfg.ialign = 0)
+    (h4 : pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size)
+    (hdec : decode32With cfg (readU32LE img (pc.toUInt64.toNat - baseAddr.toNat)) = some ins) :
+    fetchDecode cfg img baseAddr pc = some (4, ins) := by
+  unfold fetchDecode
+  have h2 : pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
+  have hlo : (readU16LE img (pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 = 3#2 := by
+    rw [readU16LE_extractLsb'_0_2_eq_readU32LE]
+    exact extractLsb'_0_2_of_decode32With_some hdec
+  have hdec' : (match cfg.hasExt32 with
+      | false => decode32 cfg.xlen (readU32LE img (pc.toUInt64.toNat - baseAddr.toNat))
+      | true  => decode32With cfg (readU32LE img (pc.toUInt64.toNat - baseAddr.toNat))) = some ins := by
+    cases hz : cfg.hasExt32 with
+    | true => exact hdec
+    | false => rwa [decode32With_eq_decode32_of_false hz] at hdec
+  simp only [hin, hal, h2, h4, hlo, beq_self_eq_true, ↓reduceIte, hdec']
+
 theorem fetchDecode_of_fetch32 {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
     {pc : Int64} {ins : Instr}
     (hin : pcInImage baseAddr img.size pc)
     (hal : pc.toUInt64.toNat % cfg.ialign = 0)
     (h4 : pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size)
     (hdec : decode32 cfg.xlen (readU32LE img (pc.toUInt64.toNat - baseAddr.toNat)) = some ins) :
-    fetchDecode cfg img baseAddr pc = some (4, ins) := by
-  unfold fetchDecode
-  have h2 : pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
-  have hlo : (readU16LE img (pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 = 3#2 := by
-    rw [readU16LE_extractLsb'_0_2_eq_readU32LE]
-    exact extractLsb'_0_2_of_decode32_some hdec
-  simp only [hin, hal, h2, h4, hlo, beq_self_eq_true, ↓reduceIte, hdec]
+    fetchDecode cfg img baseAddr pc = some (4, ins) :=
+  fetchDecode_of_fetch32With hin hal h4 (decode32With_of_decode32 cfg _ _ hdec)
 
 theorem fetchDecode_of_fetch16 {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
     {pc : Int64} {ins : Instr}
@@ -238,6 +748,30 @@ theorem fetchDecode_of_fetch16 {cfg : Config} {img : ByteArray} {baseAddr : BitV
     extractLsb'_0_2_ne_three_of_decode16_some hdec
   simp only [hin, hal, h2, hlo, Bool.false_eq_true, hC, ↓reduceIte, hdec]
 
+/-- Symbolic 1-step fetch lemma for 32-bit instructions (including `Zbb` when `cfg.hasZbb = true`):
+reduces `byteStep1` directly to `execDecoded` without manually unfolding `stepB`. -/
+theorem byteStep1_of_fetch32With {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
+    {st : MachineState cfg.bits} {ins : Instr} {Q : MachineState cfg.bits → Prop}
+    (hin : pcInImage baseAddr img.size st.pc)
+    (hal : st.pc.toUInt64.toNat % cfg.ialign = 0)
+    (h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size)
+    (hdec : decode32With cfg (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) = some ins)
+    (hexec : (execDecoded cfg st 4 ins .done).All Q) :
+    byteStep1 cfg img baseAddr st Q := by
+  unfold byteStep1 stepB
+  have h2 : st.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
+  have hlo : (readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 = 3#2 := by
+    rw [readU16LE_extractLsb'_0_2_eq_readU32LE]
+    exact extractLsb'_0_2_of_decode32With_some hdec
+  have hdec' : (match cfg.hasExt32 with
+      | false => decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))
+      | true  => decode32With cfg (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))) = some ins := by
+    cases hz : cfg.hasExt32 with
+    | true => exact hdec
+    | false => rwa [decode32With_eq_decode32_of_false hz] at hdec
+  simp only [hin, hal, h2, h4, hlo, beq_self_eq_true, ↓reduceIte, hdec']
+  exact hexec
+
 /-- Symbolic 1-step fetch lemma for 32-bit instructions: reduces `byteStep1` directly to
 `execDecoded` without manually unfolding `stepB`. -/
 theorem byteStep1_of_fetch32 {cfg : Config} {img : ByteArray} {baseAddr : BitVec cfg.bits}
@@ -247,14 +781,8 @@ theorem byteStep1_of_fetch32 {cfg : Config} {img : ByteArray} {baseAddr : BitVec
     (h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size)
     (hdec : decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) = some ins)
     (hexec : (execDecoded cfg st 4 ins .done).All Q) :
-    byteStep1 cfg img baseAddr st Q := by
-  unfold byteStep1 stepB
-  have h2 : st.pc.toUInt64.toNat - baseAddr.toNat + 2 ≤ img.size := by omega
-  have hlo : (readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 = 3#2 := by
-    rw [readU16LE_extractLsb'_0_2_eq_readU32LE]
-    exact extractLsb'_0_2_of_decode32_some hdec
-  simp only [hin, hal, h2, h4, hlo, beq_self_eq_true, ↓reduceIte, hdec]
-  exact hexec
+    byteStep1 cfg img baseAddr st Q :=
+  byteStep1_of_fetch32With hin hal h4 (decode32With_of_decode32 cfg _ _ hdec) hexec
 
 /-- Symbolic 1-step fetch lemma for 16-bit compressed instructions: reduces `byteStep1` directly
 to `execDecoded` without manually unfolding `stepB`. -/
@@ -342,8 +870,9 @@ theorem fetchDecode_some_of_byteStepRel_inImage {cfg : Config} {img : ByteArray}
       · rw [ite_eq_left h32] at hr ⊢
         by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
         · simp only [h4, ↓reduceIte] at hr ⊢
-          cases hdec : decode32 cfg.xlen
-              (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+          cases hdec : (match cfg.hasExt32 with
+              | false => decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))
+              | true  => decode32With cfg (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))) with
           | none => rw [hdec] at hr; exact hr.elim
           | some ins =>
             rw [hdec] at hr
@@ -502,7 +1031,8 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
     (hop : (Operation.interp cfg op p s next₁ jmp₁).All Q) :
     (Operation.interp cfg op p { s with dmem := s.dmem.union h } next₂ jmp₂).All
       (FramePost h Q) := by
-  rcases cfg with ⟨xlen, hasM, hasC, hasA, hasZicsr, priv, hasCflush⟩
+  rcases cfg with ⟨xlen, hasM, hasC, hasA, hasZicsr, priv, hasCflush,
+    hasZbb, hasZba, hasZbs, hasZbkb, hasZbkc, hasZicond⟩
   rcases s with ⟨regs, dmem, csrs⟩
   cases op with
   | LUI rd imm | AUIPC rd imm
@@ -590,6 +1120,72 @@ private theorem operation_interp_frame_mem [Kraken.Labels] {cfg : Config} (op : 
       cases xlen with
       | RV32 => exact hop.elim
       | RV64 => dsimp only at hop ⊢; exact hnext _ dmem csrs hdisj hop
+  | ANDN rd rs1 rs2 | ORN rd rs1 rs2 | XNOR rd rs1 rs2
+  | CLZ rd rs1 | CTZ rd rs1 | CPOP rd rs1
+  | MAX rd rs1 rs2 | MAXU rd rs1 rs2 | MIN rd rs1 rs2 | MINU rd rs1 rs2
+  | SEXT_B rd rs1 | SEXT_H rd rs1
+  | ROL rd rs1 rs2 | ROR rd rs1 rs2 | ORC_B rd rs1 | REV8 rd rs1 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbb with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | ZEXT_H rd rs1 =>
+    dsimp only [Operation.interp] at hop ⊢
+    generalize (hasZbb || hasZbkb) = ok at hop ⊢
+    cases ok with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | RORI rd rs1 shamt =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbb with
+    | false => exact hop.elim
+    | true =>
+      generalize decide (shamt < xlen.bits) = ok at hop ⊢
+      cases ok with
+      | false => exact hop.elim
+      | true => exact hnext _ dmem csrs hdisj hop
+  | SH1ADD rd rs1 rs2 | SH2ADD rd rs1 rs2 | SH3ADD rd rs1 rs2 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZba with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | BCLR rd rs1 rs2 | BEXT rd rs1 rs2 | BINV rd rs1 rs2 | BSET rd rs1 rs2 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbs with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | BCLRI rd rs1 shamt | BEXTI rd rs1 shamt | BINVI rd rs1 shamt | BSETI rd rs1 shamt =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbs with
+    | false => exact hop.elim
+    | true =>
+      generalize decide (shamt < xlen.bits) = ok at hop ⊢
+      cases ok with
+      | false => exact hop.elim
+      | true => exact hnext _ dmem csrs hdisj hop
+  | BREV8 rd rs1 | PACK rd rs1 rs2 | PACKH rd rs1 rs2 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbkb with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | ZIP rd rs1 | UNZIP rd rs1 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbkb with
+    | false => exact hop.elim
+    | true =>
+      cases xlen with
+      | RV32 => exact hnext _ dmem csrs hdisj hop
+      | RV64 => exact hop.elim
+  | CLMUL rd rs1 rs2 | CLMULH rd rs1 rs2 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZbkc with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
+  | CZERO_EQZ rd rs1 rs2 | CZERO_NEZ rd rs1 rs2 =>
+    dsimp only [Operation.interp] at hop ⊢
+    cases hasZicond with
+    | false => exact hop.elim
+    | true => exact hnext _ dmem csrs hdisj hop
   | ECALL | EBREAK =>
     exact hop.elim
   | LR_W rd rs1 =>
@@ -727,7 +1323,9 @@ theorem byteStep1_frame_mem {cfg : Config} {img : ByteArray} {baseAddr : BitVec 
         · rw [ite_eq_left h32] at hstep ⊢
           by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
           · simp only [h4, ↓reduceIte] at hstep ⊢
-            cases hdec : decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+            cases hdec : (match cfg.hasExt32 with
+                | false => decode32 cfg.xlen (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))
+                | true  => decode32With cfg (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat))) with
             | none => rw [hdec] at hstep; exact hstep.elim
             | some ins =>
               rw [hdec] at hstep
@@ -761,13 +1359,24 @@ theorem ialign_mono {c₁ c₂ : Bool} (hC : c₁ = true → c₂ = true) (n : N
   · exact absurd (hC rfl) Bool.false_ne_true
   · exact h
 
-theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen}
-    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
-    (hC : c₁ = true → c₂ = true) (img : ByteArray) (baseAddr : BitVec x.bits)
-    (st : MachineState x.bits) {P : MachineState x.bits → Prop}
-    (hsafe : byteStep1 ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr st P) :
-    fetchDecode ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ img baseAddr st.pc =
-      fetchDecode ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ img baseAddr st.pc := by
+theorem fetchDecode_subConfig_of_byteStep1 {cfg₁ cfg₂ : Config}
+    (hsub : cfg₁.SubConfig cfg₂)
+    (img : ByteArray) (baseAddr : BitVec cfg₁.bits)
+    (st : MachineState cfg₁.bits) {P : MachineState cfg₁.bits → Prop}
+    (hsafe : byteStep1 cfg₁ img baseAddr st P) :
+    fetchDecode cfg₁ img baseAddr st.pc =
+      fetchDecode cfg₂ img (hsub.bits_eq ▸ baseAddr) st.pc := by
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, _, hC, _, _, _, _, _, _, _, _, _, _⟩
+  dsimp only at hx hC
+  cases hx
+  dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
+  let cfg₁ : Config :=
+    ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  let cfg₂ : Config :=
+    ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
   unfold byteStep1 stepB at hsafe
   unfold fetchDecode
   dsimp only [Config.bits, Config.ialign] at hsafe ⊢
@@ -780,7 +1389,22 @@ theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen}
       · simp only [h2, ↓reduceIte] at hsafe ⊢
         by_cases h32 :
             ((readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) = true
-        · simp only [h32, ↓reduceIte]
+        · simp only [h32, ↓reduceIte] at hsafe ⊢
+          by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
+          · simp only [h4, ↓reduceIte] at hsafe ⊢
+            have hDecEq : ∀ (c : Config) (w : BitVec 32),
+                (match c.hasExt32 with
+                  | false => decode32 c.xlen w
+                  | true  => decode32With c w) = decode32With c w := by
+              intro c w; cases he : c.hasExt32
+              · exact (decode32With_eq_decode32_of_false he w).symm
+              · rfl
+            rw [hDecEq cfg₁] at hsafe ⊢
+            rw [hDecEq cfg₂]
+            cases hdec : decode32With cfg₁ (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+            | none => rw [hdec] at hsafe; exact hsafe.elim
+            | some ins => rw [decode32With_mono hsubCopy hdec]
+          · simp only [h4, ↓reduceIte] at hsafe; exact hsafe.elim
         · have h32f :
               ((readU16LE img (st.pc.toUInt64.toNat - baseAddr.toNat)).extractLsb' 0 2 == 3#2) =
                 false := Bool.eq_false_iff.mpr h32
@@ -795,47 +1419,57 @@ theorem fetchDecode_subConfig_of_byteStep1 {x : Xlen}
     · simp only [hal, ↓reduceIte] at hsafe; exact hsafe.elim
   · simp only [hin, ↓reduceIte]
 
-private theorem execDecoded_mono_config {x : Xlen}
-    {m₁ m₂ c₁ c₂ a₁ a₂ z₁ z₂ cf₁ cf₂ : Bool} {p₁ p₂ : PrivMode}
-    (hM : m₁ = true → m₂ = true) (hC : c₁ = true → c₂ = true)
-    (hA : a₁ = true → a₂ = true) (hZ : z₁ = true → z₂ = true)
-    (hP : p₁ = .M → p₂ = .M) (hCf : cf₁ = true → cf₂ = true)
-    {st : MachineState x.bits} {sz : Nat} {ins : Instr} {Q : MachineState x.bits → Prop}
-    (hexec : (execDecoded ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ st sz ins .done).All Q) :
-    (execDecoded ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ st sz ins .done).All Q := by
+private theorem execDecoded_mono_config {cfg₁ cfg₂ : Config} (hsub : cfg₁.SubConfig cfg₂)
+    {st : MachineState cfg₁.bits} {sz : Nat} {ins : Instr} {Q : MachineState cfg₁.bits → Prop}
+    (hexec : (execDecoded cfg₁ st sz ins .done).All Q) :
+    (execDecoded cfg₂ (hsub.bits_eq ▸ st) sz ins .done).All (hsub.bits_eq ▸ Q) := by
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, hM, hC, hA, hZ, hP, hCf, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩ := hsub
+  dsimp only at hx hM hC hA hZ hP hCf hzbb hzba hzbs hzbkb hzbkc hzic
+  cases hx
+  dsimp only [Config.SubConfig.bits_eq]
   unfold execDecoded Instr.interp at hexec ⊢
   dsimp only [Kraken.Effects.All] at hexec ⊢
   letI : Kraken.Labels := ⟨fun _ => none⟩
-  have hcfg : Config.SubConfig ⟨x, m₁, c₁, a₁, z₁, p₁, cf₁⟩ ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ :=
-    ⟨rfl, hM, hC, hA, hZ, hP, hCf⟩
+  have hcfg : Config.SubConfig
+      ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+      ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩ :=
+    ⟨rfl, hM, hC, hA, hZ, hP, hCf, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩
   have h1 := Operation.interp_mono_config hcfg ins.op _ st.data _ _ Q hexec
-  refine Operation.interp_all_mono ⟨x, m₂, c₂, a₂, z₂, p₂, cf₂⟩ ins.op _ st.data
-    (fun _ => id) ?_ h1
+  refine Operation.interp_all_mono
+    ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+    ins.op _ st.data (fun _ => id) ?_ h1
   intro tgt d' hj
   dsimp only [Config.bits, Config.ialign] at hj ⊢
-  by_cases hal : (tgt.toBitVec.setWidth x.bits).toNat % (if c₁ = true then 2 else 4) = 0
+  by_cases hal : (tgt.toBitVec.setWidth x₁.bits).toNat % (if c₁ = true then 2 else 4) = 0
   · simp only [hal, ↓reduceIte] at hj
-    have hal₂ := ialign_mono hC (tgt.toBitVec.setWidth x.bits).toNat hal
+    have hal₂ := ialign_mono hC (tgt.toBitVec.setWidth x₁.bits).toNat hal
     simp only [hal₂, ↓reduceIte]
     exact hj
   · simp only [hal, ↓reduceIte] at hj
     exact hj.elim
 
 /-- **Configuration Monotonicity (`byteStep1_mono_config`, `<= std3`):**
-enabling additional extensions (`M`, `C`, `A`, `Zicsr`, `M`-mode, `Cflush`) at the same `XLEN`
-preserves every safe `byteStep1` transition and postcondition. -/
+enabling additional extensions (`M`, `C`, `A`, `Zicsr`, `M`-mode, `Cflush`, `Zbb`, `Zba`, `Zbs`,
+`Zbkb`, `Zbkc`, `Zicond`) at the same `XLEN` preserves every safe `byteStep1` transition. -/
 theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
     (hsub : cfg₁.SubConfig cfg₂)
     {img : ByteArray} {baseAddr : BitVec cfg₁.bits}
     {st : MachineState cfg₁.bits} {Q : MachineState cfg₁.bits → Prop}
     (hstep : byteStep1 cfg₁ img baseAddr st Q) :
     byteStep1 cfg₂ img (hsub.bits_eq ▸ baseAddr) (hsub.bits_eq ▸ st) (hsub.bits_eq ▸ Q) := by
-  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁⟩
-  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂⟩
-  rcases hsub with ⟨hx, hM, hC, hA, hZ, hP, hCf⟩
-  dsimp only at hx hM hC hA hZ hP hCf
+  have hsubCopy := hsub
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  rcases hsub with ⟨hx, hM, hC, hA, hZ, hP, hCf, hzbb, hzba, hzbs, hzbkb, hzbkc, hzic⟩
+  dsimp only at hx hM hC hA hZ hP hCf hzbb hzba hzbs hzbkb hzbkc hzic
   cases hx
-  dsimp only [Config.SubConfig.bits_eq]
+  dsimp only [Config.SubConfig.bits_eq] at hsubCopy ⊢
+  let cfg₁ : Config :=
+    ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  let cfg₂ : Config :=
+    ⟨x₁, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
   unfold byteStep1 stepB at hstep ⊢
   dsimp only [Config.bits, Config.ialign] at hstep ⊢
   by_cases hin : pcInImage baseAddr img.size st.pc
@@ -850,12 +1484,21 @@ theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
         · rw [ite_eq_left h32] at hstep ⊢
           by_cases h4 : st.pc.toUInt64.toNat - baseAddr.toNat + 4 ≤ img.size
           · simp only [h4, ↓reduceIte] at hstep ⊢
-            cases hdec : decode32 x₁ (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
+            have hDecEq : ∀ (c : Config) (w : BitVec 32),
+                (match c.hasExt32 with
+                  | false => decode32 c.xlen w
+                  | true  => decode32With c w) = decode32With c w := by
+              intro c w; cases he : c.hasExt32
+              · exact (decode32With_eq_decode32_of_false he w).symm
+              · rfl
+            rw [hDecEq cfg₁] at hstep
+            rw [hDecEq cfg₂]
+            cases hdec : decode32With cfg₁ (readU32LE img (st.pc.toUInt64.toNat - baseAddr.toNat)) with
             | none => rw [hdec] at hstep; exact hstep.elim
             | some ins =>
               rw [hdec] at hstep
-              dsimp only at hstep ⊢
-              exact execDecoded_mono_config hM hC hA hZ hP hCf hstep
+              rw [decode32With_mono hsubCopy hdec]
+              exact execDecoded_mono_config hsubCopy hstep
           · simp only [h4, ↓reduceIte] at hstep; exact hstep.elim
         · rw [ite_eq_right h32] at hstep ⊢
           cases c₁ with
@@ -868,8 +1511,7 @@ theorem byteStep1_mono_config {cfg₁ cfg₂ : Config}
             | none => rw [hdec] at hstep; exact hstep.elim
             | some ins =>
               rw [hdec] at hstep
-              dsimp only at hstep ⊢
-              exact execDecoded_mono_config hM hC hA hZ hP hCf hstep
+              exact execDecoded_mono_config hsubCopy hstep
       · simp only [h2, ↓reduceIte] at hstep; exact hstep.elim
     · simp only [hal, ↓reduceIte] at hstep; exact hstep.elim
   · simp only [hin, ↓reduceIte] at hstep ⊢

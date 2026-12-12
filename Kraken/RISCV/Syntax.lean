@@ -71,19 +71,34 @@ structure Config where
   hasZicsr  : Bool := false
   priv      : PrivMode := .U
   hasCflush : Bool := false
+  hasZbb    : Bool := false
+  hasZba    : Bool := false
+  hasZbs    : Bool := false
+  hasZbkb   : Bool := false
+  hasZbkc   : Bool := false
+  hasZicond : Bool := false
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
 
 namespace Config
 @[kstep, simp, reducible] def bits (cfg : Config) : Nat := cfg.xlen.bits
 @[kstep, simp, reducible] def ialign (cfg : Config) : Nat := if cfg.hasC then 2 else 4
+@[kstep, simp, reducible] def hasExt32 (cfg : Config) : Bool :=
+  cfg.hasZbb || cfg.hasZba || cfg.hasZbs || cfg.hasZbkb || cfg.hasZbkc || cfg.hasZicond
 
-@[kstep, simp] abbrev rv32i     : Config := { xlen := .RV32, hasM := false, hasC := false }
-@[kstep, simp] abbrev rv32im    : Config := { xlen := .RV32, hasM := true,  hasC := false }
-@[kstep, simp] abbrev rv32imc   : Config := { xlen := .RV32, hasM := true,  hasC := true  }
-@[kstep, simp] abbrev rv32imacM : Config :=
+@[kstep, simp] abbrev rv32i      : Config := { xlen := .RV32, hasM := false, hasC := false }
+@[kstep, simp] abbrev rv32im     : Config := { xlen := .RV32, hasM := true,  hasC := false }
+@[kstep, simp] abbrev rv32imc    : Config := { xlen := .RV32, hasM := true,  hasC := true  }
+@[kstep, simp] abbrev rv32imacM  : Config :=
   { xlen := .RV32, hasM := true, hasC := true, hasA := true, hasZicsr := true,
     priv := .M, hasCflush := true }
-@[kstep, simp] abbrev rv64im    : Config := { xlen := .RV64, hasM := true,  hasC := false }
+@[kstep, simp] abbrev rv32imczbb : Config :=
+  { xlen := .RV32, hasM := true,  hasC := true,  hasZbb := true }
+@[kstep, simp] abbrev rv32imcbkc : Config :=
+  { xlen := .RV32, hasM := true, hasC := true, hasZbb := true, hasZba := true,
+    hasZbs := true, hasZbkb := true, hasZbkc := true, hasZicond := true }
+@[kstep, simp] abbrev rv64im     : Config := { xlen := .RV64, hasM := true,  hasC := false }
+@[kstep, simp] abbrev rv64imzbb  : Config :=
+  { xlen := .RV64, hasM := true,  hasC := false, hasZbb := true }
 
 /-- `cfg₁ ⊆ cfg₂`: same `xlen`, non-decreasing privilege (`U ≤ M`), and every extension enabled
 in `cfg₁` is enabled in `cfg₂`. -/
@@ -94,7 +109,13 @@ def SubConfig (cfg₁ cfg₂ : Config) : Prop :=
   (cfg₁.hasA = true → cfg₂.hasA = true) ∧
   (cfg₁.hasZicsr = true → cfg₂.hasZicsr = true) ∧
   (cfg₁.priv = .M → cfg₂.priv = .M) ∧
-  (cfg₁.hasCflush = true → cfg₂.hasCflush = true)
+  (cfg₁.hasCflush = true → cfg₂.hasCflush = true) ∧
+  (cfg₁.hasZbb = true → cfg₂.hasZbb = true) ∧
+  (cfg₁.hasZba = true → cfg₂.hasZba = true) ∧
+  (cfg₁.hasZbs = true → cfg₂.hasZbs = true) ∧
+  (cfg₁.hasZbkb = true → cfg₂.hasZbkb = true) ∧
+  (cfg₁.hasZbkc = true → cfg₂.hasZbkc = true) ∧
+  (cfg₁.hasZicond = true → cfg₂.hasZicond = true)
 
 theorem SubConfig.bits_eq {cfg₁ cfg₂ : Config} (h : cfg₁.SubConfig cfg₂) :
     cfg₁.bits = cfg₂.bits :=
@@ -312,6 +333,50 @@ inductive Operation
   | DIVUW  (rd rs1 rs2 : Reg)
   | REMW   (rd rs1 rs2 : Reg)
   | REMUW  (rd rs1 rs2 : Reg)
+  -- Zbb extension: basic bit manipulation (RISC-V Bitmanip Spec v1.0)
+  | ANDN   (rd rs1 rs2 : Reg)
+  | ORN    (rd rs1 rs2 : Reg)
+  | XNOR   (rd rs1 rs2 : Reg)
+  | CLZ    (rd rs1 : Reg)
+  | CTZ    (rd rs1 : Reg)
+  | CPOP   (rd rs1 : Reg)
+  | MAX    (rd rs1 rs2 : Reg)
+  | MAXU   (rd rs1 rs2 : Reg)
+  | MIN    (rd rs1 rs2 : Reg)
+  | MINU   (rd rs1 rs2 : Reg)
+  | SEXT_B (rd rs1 : Reg)
+  | SEXT_H (rd rs1 : Reg)
+  | ZEXT_H (rd rs1 : Reg)
+  | ROL    (rd rs1 rs2 : Reg)
+  | ROR    (rd rs1 rs2 : Reg)
+  | RORI   (rd rs1 : Reg) (shamt : Nat)
+  | ORC_B  (rd rs1 : Reg)
+  | REV8   (rd rs1 : Reg)
+  -- Zba extension: address generation (RISC-V Bitmanip Spec v1.0)
+  | SH1ADD (rd rs1 rs2 : Reg)
+  | SH2ADD (rd rs1 rs2 : Reg)
+  | SH3ADD (rd rs1 rs2 : Reg)
+  -- Zbs extension: single-bit instructions (RISC-V Bitmanip Spec v1.0)
+  | BCLR   (rd rs1 rs2 : Reg)
+  | BEXT   (rd rs1 rs2 : Reg)
+  | BINV   (rd rs1 rs2 : Reg)
+  | BSET   (rd rs1 rs2 : Reg)
+  | BCLRI  (rd rs1 : Reg) (shamt : Nat)
+  | BEXTI  (rd rs1 : Reg) (shamt : Nat)
+  | BINVI  (rd rs1 : Reg) (shamt : Nat)
+  | BSETI  (rd rs1 : Reg) (shamt : Nat)
+  -- Zbkb extension: scalar crypto bitmanip completion (RISC-V Crypto Spec v1.0)
+  | BREV8  (rd rs1 : Reg)
+  | ZIP    (rd rs1 : Reg)
+  | UNZIP  (rd rs1 : Reg)
+  | PACK   (rd rs1 rs2 : Reg)
+  | PACKH  (rd rs1 rs2 : Reg)
+  -- Zbkc extension: carryless multiply (RISC-V Crypto Spec v1.0)
+  | CLMUL  (rd rs1 rs2 : Reg)
+  | CLMULH (rd rs1 rs2 : Reg)
+  -- Zicond extension: integer conditional operations (RISC-V Zicond Spec v1.0)
+  | CZERO_EQZ (rd rs1 rs2 : Reg)
+  | CZERO_NEZ (rd rs1 rs2 : Reg)
   -- Memory ordering and environment
   | FENCE   (pred succ : BitVec 4 := 0xF#4)
   | FENCE_I

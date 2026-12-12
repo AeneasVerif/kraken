@@ -411,6 +411,17 @@ theorem evalClockEdge_icgOutput (edgePol pol : ClockPolarity) (prevClk currClk g
       (evalClockEdge pol prevClk currClk && gate) := by
   cases edgePol <;> cases pol <;> cases prevClk <;> cases currClk <;> cases gate <;> rfl
 
+theorem evalIcgGate_eq (env : NetBit → Bool) (enSrc : Signal) (enPol : ActivePol)
+    (teSrc? : Option Signal) :
+    evalIcgGate env enSrc enPol teSrc? =
+      (enPol.isActive (evalSignal env enSrc) ||
+        match teSrc? with | none => false | some ts => evalSignal env ts) := by
+  rfl
+
+theorem evalClockEdge_posedge (prevVal currVal : Bool) :
+    evalClockEdge .posedge prevVal currVal = (!prevVal && currVal) := by
+  rfl
+
 /-- Two-frame physical waveform soundness of `ClockNetActive`: whenever `(envPrev, envCurr)`
 satisfies `EnvRespectsClockTree drvMap envPrev envCurr` (honoring `BUF`, `INV`, and both
 `ICG_POS` AND-latch and `ICG_NEG` OR-latch `evalIcgOutput edgePol` equations), `ClockNetActive`
