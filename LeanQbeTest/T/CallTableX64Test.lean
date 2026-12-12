@@ -22,7 +22,9 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.Spill
 import LeanQbe.T.Native.Std3Guard
+import LeanQbeTest.T.CallTableDualCommon
 meta import Lean
+meta import LeanQbeTest.T.CallTableDualCommon
 meta import LeanQbe.T.Amd64.AsmV2.ElfLower
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Amd64.Targ
@@ -65,10 +67,9 @@ open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.AsmV2.NativeBridge
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 open LeanQbe.T.Amd64.Native
+open LeanQbeTest.T.CallTableDualCommon
 
 /-! ## 1. `x64Frame` Configuration & Trampoline Emission -/
-
-def arithTbl : CallTable := ⟨"arith_tbl", ["fn_inc", "fn_dec"]⟩
 
 theorem x64Frame_table_config :
     x64Frame.callIdxReg? = some .rax ∧ x64Frame.tableStride = 8 :=
@@ -85,18 +86,6 @@ theorem x64CallTable_three_instrs :
 
 /-! ## 2. Real x86-64 `Rega` + `x64LayoutDirs` Lowering & `x64UniformLayout` Soundness -/
 
-def incFlat : TFlatFn :=
-  { name := "fn_inc"
-    as := [i64]
-    rs := [i64]
-    body := .let_ ⟨.add i64, (.var 0, .imm 1#64, ())⟩ (.ret (.var 0, ())) }
-
-def decFlat : TFlatFn :=
-  { name := "fn_dec"
-    as := [i64]
-    rs := [i64]
-    body := .let_ ⟨.sub i64, (.var 0, .imm 1#64, ())⟩ (.ret (.var 0, ())) }
-
 def dispatchFlat : TFlatFn :=
   { name := "dispatch"
     as := [i32, i64]
@@ -111,14 +100,8 @@ def dispatchLiveFlat : TFlatFn :=
       .callTable arithTbl (as := [i64]) [i64] (.var 2) (.var 1, ())
         (.let_ ⟨.add i64, (.var 0, .var 1, ())⟩ (.ret (.var 0, ()))) }
 
-theorem incFlat_wf : incFlat.wfCheck = true := rfl
-theorem decFlat_wf : decFlat.wfCheck = true := rfl
 theorem dispatchFlat_wf : dispatchFlat.wfCheck = true := rfl
 theorem dispatchLiveFlat_wf : dispatchLiveFlat.wfCheck = true := rfl
-
-def emptyExt : Rega.Ext := { callees := [], exits := [] }
-def arithExt : Rega.Ext :=
-  { callees := [("fn_inc", [i64], [i64]), ("fn_dec", [i64], [i64])], exits := [] }
 
 def incHints : x64Isa.Hints :=
   { dest := .node none (.node (some (.gpr .rax)) .empty .empty) .empty }
@@ -202,26 +185,13 @@ def arithEnv : Env := fun sym as bs xs m Q _ =>
 
 private theorem inc_spec_eq (xs : Tup Val [i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : arithEnv "fn_inc" [i64] [i64] xs m Q X) :
-    Func.spec arithEnv incFlat.toFn.body xs m Q X := by
-  rcases xs with ⟨x, ⟨⟩⟩
-  exact h
+    Func.spec arithEnv incFlat.toFn.body xs m Q X :=
+  CallTableDualCommon.inc_spec_eq arithEnv (fun _ _ _ _ h => h) xs m Q X h
 
 private theorem dec_spec_eq (xs : Tup Val [i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost)
     (h : arithEnv "fn_dec" [i64] [i64] xs m Q X) :
-    Func.spec arithEnv decFlat.toFn.body xs m Q X := by
-  rcases xs with ⟨x, ⟨⟩⟩
-  exact h
-
-private theorem list_isInfixAt_append_left {α : Type} (xs ys : List α) :
-    xs.IsInfixAt (xs ++ ys) 0 := ⟨ys, by simp⟩
-
-private theorem list_isInfixAt_append_right {α : Type} {xs ys zs : List α} {k : Nat}
-    (h : xs.IsInfixAt zs k) : xs.IsInfixAt (ys ++ zs) (ys.length + k) := by
-  obtain ⟨t, ht⟩ := h
-  refine ⟨t, ?_⟩
-  rw [List.drop_append, List.drop_eq_nil_of_le (Nat.le_add_right _ _), List.nil_append,
-    Nat.add_sub_cancel_left]
-  exact ht
+    Func.spec arithEnv decFlat.toFn.body xs m Q X :=
+  CallTableDualCommon.dec_spec_eq arithEnv (fun _ _ _ _ h => h) xs m Q X h
 
 private theorem inc_infix_callTblProg : incCode.IsInfixAt callTblProg 0 := by
   unfold callTblProg

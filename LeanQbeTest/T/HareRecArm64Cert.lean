@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Native.Spec
 public import LeanQbeTest.T.HareRecFixture
+import LeanQbeTest.T.HareRecCertCommon
 import LeanQbe.T.MainCertScc
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
@@ -47,6 +48,7 @@ open LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
 open LeanQbe.T.Frontend.Hare
 open LeanQbeTest.T.HareRecFixture
+open LeanQbeTest.T.HareRecCertCommon
 
 -- Arch-isolation guard: zero X64 / Amd64 imports
 #eval show Lean.CoreM Unit from do
@@ -94,28 +96,8 @@ private theorem factArm64_cert_sem (n : BitVec 64) (hbound : 64 + n.toNat * 64 �
     factArm64Cert.sem (fun _ _ _ _ _ _ _ => False) "fact" [i64] [i64]
       (n, ()) m
       (fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = factBV n.toNat ∧ m' = m)
-      (abortToXPost (fun _ _ => False)) := by
-  have hcr : ∃ ext bfs hints maxB expB cbr,
-      factArm64Cert.chunks = [Chunk.recBudgetSCC ext bfs hints maxB expB cbr] ∧
-      bfs = surfFactBudgetMod.fns ∧ maxB = 2048 ∧ expB = [] :=
-    ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
-  rcases hcr with ⟨ext, bfs, hints, maxB, expB, cbr, hchunks, hbfs, hmaxB, hexpB⟩
-  dsimp only [LinkedCertScc.sem]
-  rw [hchunks]
-  change (Chunk.recBudgetSCC ext bfs hints maxB expB cbr).sem [] (fun _ _ _ _ _ _ _ => False)
-    "fact" [i64] [i64] (n, ()) m _ _
-  let bfFact : BudgetFn := surfFactBudgetMod.fns[0]'(by decide)
-  have hmem : bfFact ∈ bfs := by rw [hbfs]; exact List.getElem_mem _
-  have hsb : 64 + n.toNat * 64 ≤ budgetBound expB maxB bfFact.toFn.name := by
-    rw [hexpB, hmaxB]; exact hbound
-  refine LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc cbr hmem hsb ?_
-  rw [hbfs]
-  have hExps := surfFactMod_toT_budgetSemScc
-  rcases hExps with _ | ⟨hFactOk, _⟩
-  have hrel : ValRelList [.u64] (n, ()) (n, ()) := ⟨rfl, trivial⟩
-  exact hFactOk n.toNat (64 + n.toNat * 64) (by omega)
-    (n, ()) (n, ()) m (fun v m' => v = factBV n.toNat ∧ m' = m) (fun _ _ => False) hrel
-    ⟨Nat.le_refl _, rfl, rfl⟩
+      (abortToXPost (fun _ _ => False)) :=
+  fact_cert_sem_generic factArm64Cert ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩ n hbound m
 
 private theorem factArm64_pinned_spec (n : UInt64) (hbound : 64 + n.toNat * 64 ≤ 2048) :
     factArm64Img.image.Spec (pinnedSem (imageHostOf factArm64Img.core)) (u64Dom1 n)
@@ -129,33 +111,13 @@ private theorem factArm64_pinned_spec (n : UInt64) (hbound : 64 + n.toNat * 64 �
       (pinnedSem (imageHostOf factArm64Img.core)) "fact" (u64Abi1 n) :=
     ⟨(arm64LoadedOk ArmXmlKrakenDecodeRel).arch_eq (factArm64Img.hosts _ hfit0).2, hent,
       u64Abi1_scratchWellFormed n⟩
-  let fnFact : Fn := surfFactBudgetMod.toModule.fns[0]'(by decide)
-  have hfnMem : fnFact ∈ surfFactBudgetMod.toModule.fns := List.getElem_mem _
-  have hboundLe : factArm64Cert.bound fnFact.name ≤ maxNativeStack :=
-    Nat.le_trans (factArm64Cert.bound_le_max _) (by unfold maxNativeStack; omega)
-  refine arm64Machine.linkedCertScc_native_spec (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
-    factArm64Cert
+  exact u64Budget_pinned_spec (M := arm64Machine)
+    (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
+    factArm64Cert factArm64Img.image ["fact"] himg
     (fun base hfit => ⟨(factArm64Img.hosts base hfit).2, (factArm64Img.hosts base hfit).1⟩)
-    surfFactBudgetMod_fns_wf hfnMem hboundLe (by unfold maxNativeStack; omega)
-    hwfImg (fun _ hdom => u64Abi1_wellFormed_of_dom n hdom)
-    (fun _ hdom => conformingCall_of_dom arm64Machine himg.size_lt hent (Nat.zero_le _) hdom)
-    rfl ?_
-  intro baseAddr ins hdom inBufs scrBufs s ra R hconf m _
-  have hargs : armTarget.ArgsIn (as := [i64]) (n.toBitVec, ()) s := by
-    simpa [u64Abi1, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg] using
-      hconf.argsIn_nativeArgs (u64Abi1_scratchWellFormed n)
-  refine ⟨(n.toBitVec, ()), hargs, [i64], [i64], rfl, rfl, (n.toBitVec, ()),
-    fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = factBV n.toNat ∧ m' = m,
-    abortToXPost (fun _ _ => False),
-    rfl, ?_,
-    fun _ _ _ _ ⟨_, _, _, _, _, _, _, hF⟩ => hF.elim,
-    ⟨rfl, rfl, rfl, factArm64_cert_sem n.toBitVec (by simpa using hbound) m⟩⟩
-  rintro ⟨rv, ⟨⟩⟩ m' ⟨⟨v, ⟨⟩⟩, h1, w, hw, hwfv, _⟩
-  have hrv : rv = factBV n.toNat := by
-    have h1' : v = rv := (Prod.ext_iff.mp h1).1
-    have hw' : v = w := hw
-    exact h1'.symm.trans (hw'.trans hwfv)
-  exact ⟨rv, #[], rfl, ArenaReadsOuts.empty, hrv⟩
+    surfFactBudgetMod_fns_wf (surfFactBudgetMod.toModule.fns[0]'(by decide))
+    (List.getElem_mem _) List.mem_cons_self rfl rfl rfl n (factBV n.toNat) hwfImg
+    (factArm64_cert_sem n.toBitVec (by simpa using hbound))
 
 /-- **Closed Host-Free AAPCS64 AArch64 `byteSem` Spec for Recursive `.ha` `fact`**
 (`∀ n`, `64 + 64n ≤ 2048`). -/
@@ -203,57 +165,18 @@ private theorem evenOddArm64_cert_sem_even (n : BitVec 64) (hbound : 64 + n.toNa
     evenOddArm64Cert.sem (fun _ _ _ _ _ _ _ => False) "is_even" [i64] [i64]
       (n, ()) m
       (fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = evenU64 n.toNat ∧ m' = m)
-      (abortToXPost (fun _ _ => False)) := by
-  have hcr : ∃ ext bfs hints maxB expB cbr,
-      evenOddArm64Cert.chunks = [Chunk.recBudgetSCC ext bfs hints maxB expB cbr] ∧
-      bfs = surfEvenOddBudgetMod.fns ∧ maxB = 2048 ∧ expB = [] :=
-    ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
-  rcases hcr with ⟨ext, bfs, hints, maxB, expB, cbr, hchunks, hbfs, hmaxB, hexpB⟩
-  dsimp only [LinkedCertScc.sem]
-  rw [hchunks]
-  change (Chunk.recBudgetSCC ext bfs hints maxB expB cbr).sem [] (fun _ _ _ _ _ _ _ => False)
-    "is_even" [i64] [i64] (n, ()) m _ _
-  let bfEven : BudgetFn := surfEvenOddBudgetMod.fns[0]'(by decide)
-  have hmem : bfEven ∈ bfs := by rw [hbfs]; exact List.getElem_mem _
-  have hsb : 64 + n.toNat * 64 ≤ budgetBound expB maxB bfEven.toFn.name := by
-    rw [hexpB, hmaxB]; exact hbound
-  refine LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc cbr hmem hsb ?_
-  rw [hbfs]
-  have hExps := surfEvenOddMod_toT_budgetSemScc
-  rcases hExps with _ | ⟨hEvenOk, _⟩
-  have hrel : ValRelList [.u64] (n, ()) (n, ()) := ⟨rfl, trivial⟩
-  exact hEvenOk n.toNat (64 + n.toNat * 64) (by omega)
-    (n, ()) (n, ()) m (fun v m' => v = evenU64 n.toNat ∧ m' = m) (fun _ _ => False) hrel
-    ⟨Nat.le_refl _, rfl, rfl⟩
+      (abortToXPost (fun _ _ => False)) :=
+  evenOdd_cert_sem_even_generic evenOddArm64Cert ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
+    n hbound m
 
 private theorem evenOddArm64_cert_sem_odd (n : BitVec 64) (hbound : 64 + n.toNat * 64 ≤ 2048)
     (m : Mem 64) :
     evenOddArm64Cert.sem (fun _ _ _ _ _ _ _ => False) "is_odd" [i64] [i64]
       (n, ()) m
       (fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = oddU64 n.toNat ∧ m' = m)
-      (abortToXPost (fun _ _ => False)) := by
-  have hcr : ∃ ext bfs hints maxB expB cbr,
-      evenOddArm64Cert.chunks = [Chunk.recBudgetSCC ext bfs hints maxB expB cbr] ∧
-      bfs = surfEvenOddBudgetMod.fns ∧ maxB = 2048 ∧ expB = [] :=
-    ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
-  rcases hcr with ⟨ext, bfs, hints, maxB, expB, cbr, hchunks, hbfs, hmaxB, hexpB⟩
-  dsimp only [LinkedCertScc.sem]
-  rw [hchunks]
-  change (Chunk.recBudgetSCC ext bfs hints maxB expB cbr).sem [] (fun _ _ _ _ _ _ _ => False)
-    "is_odd" [i64] [i64] (n, ()) m _ _
-  let bfOdd : BudgetFn := surfEvenOddBudgetMod.fns[1]'(by decide)
-  have hmem : bfOdd ∈ bfs := by rw [hbfs]; exact List.getElem_mem _
-  have hsb : 64 + n.toNat * 64 ≤ budgetBound expB maxB bfOdd.toFn.name := by
-    rw [hexpB, hmaxB]; exact hbound
-  refine LinkedCertScc.recBudgetChunk_sem_of_budgetSemScc cbr hmem hsb ?_
-  rw [hbfs]
-  have hExps := surfEvenOddMod_toT_budgetSemScc
-  rcases hExps with _ | ⟨_, hRest⟩
-  rcases hRest with _ | ⟨hOddOk, _⟩
-  have hrel : ValRelList [.u64] (n, ()) (n, ()) := ⟨rfl, trivial⟩
-  exact hOddOk n.toNat (64 + n.toNat * 64) (by omega)
-    (n, ()) (n, ()) m (fun v m' => v = oddU64 n.toNat ∧ m' = m) (fun _ _ => False) hrel
-    ⟨Nat.le_refl _, rfl, rfl⟩
+      (abortToXPost (fun _ _ => False)) :=
+  evenOdd_cert_sem_odd_generic evenOddArm64Cert ⟨_, _, _, _, _, _, rfl, rfl, rfl, rfl⟩
+    n hbound m
 
 private theorem evenOddArm64_pinned_spec_aux (fnT : Fn)
     (hfnMem : fnT ∈ surfEvenOddBudgetMod.toModule.fns)
@@ -267,45 +190,22 @@ private theorem evenOddArm64_pinned_spec_aux (fnT : Fn)
         (abortToXPost (fun _ _ => False))) :
     evenOddArm64Img.image.Spec (pinnedSem (imageHostOf evenOddArm64Img.core)) (u64Dom1 n)
       fnT.name (u64Abi1 n) (fun _ obs => obs.rc = expected) := by
-  rcases fnT with ⟨nm, as, rs, body⟩
-  dsimp only at hmemExp has hrs hsem ⊢
-  subst has; subst hrs
   have himg : ImageOk evenOddArm64Img.image ["is_even", "is_odd"] :=
     ImageOk.of_checkValidNat (checkImageCore_validNat evenOddArm64Img.core)
-  have hent := himg.entry_ok nm hmemExp
+  have hent := himg.entry_ok fnT.name hmemExp
   have hfit0 :
       (0x400000 : Int64).toUInt64.toNat + evenOddArm64Img.image.text.size < 2 ^ 64 := by
     have hsz := himg.size_lt
     change 0x400000 + evenOddArm64Img.image.text.size < 2 ^ 64; omega
   have hwfImg : evenOddArm64Img.image.WellFormed
-      (pinnedSem (imageHostOf evenOddArm64Img.core)) nm (u64Abi1 n) :=
+      (pinnedSem (imageHostOf evenOddArm64Img.core)) fnT.name (u64Abi1 n) :=
     ⟨(arm64LoadedOk ArmXmlKrakenDecodeRel).arch_eq (evenOddArm64Img.hosts _ hfit0).2, hent,
       u64Abi1_scratchWellFormed n⟩
-  have hboundLe : evenOddArm64Cert.bound nm ≤ maxNativeStack :=
-    Nat.le_trans (evenOddArm64Cert.bound_le_max _) (by unfold maxNativeStack; omega)
-  refine arm64Machine.linkedCertScc_native_spec (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
-    evenOddArm64Cert
+  exact u64Budget_pinned_spec (M := arm64Machine)
+    (hLoaded := arm64LoadedOk ArmXmlKrakenDecodeRel)
+    evenOddArm64Cert evenOddArm64Img.image ["is_even", "is_odd"] himg
     (fun base hfit => ⟨(evenOddArm64Img.hosts base hfit).2, (evenOddArm64Img.hosts base hfit).1⟩)
-    surfEvenOddBudgetMod_fns_wf hfnMem hboundLe (by unfold maxNativeStack; omega)
-    hwfImg (fun _ hdom => u64Abi1_wellFormed_of_dom n hdom)
-    (fun _ hdom => conformingCall_of_dom arm64Machine himg.size_lt hent (Nat.zero_le _) hdom)
-    rfl ?_
-  intro baseAddr ins hdom inBufs scrBufs s ra R hconf m _
-  have hargs : armTarget.ArgsIn (as := [i64]) (n.toBitVec, ()) s := by
-    simpa [u64Abi1, NativeAbi.ofArgs, nativeSig, nativeArgs, evalNativeArg] using
-      hconf.argsIn_nativeArgs (u64Abi1_scratchWellFormed n)
-  refine ⟨(n.toBitVec, ()), hargs, [i64], [i64], rfl, rfl, (n.toBitVec, ()),
-    fun rv m' => ∃ v : Val .u64, ValRel .u64 v rv ∧ v = expected ∧ m' = m,
-    abortToXPost (fun _ _ => False),
-    rfl, ?_,
-    fun _ _ _ _ ⟨_, _, _, _, _, _, _, hF⟩ => hF.elim,
-    ⟨rfl, rfl, rfl, hsem m⟩⟩
-  rintro ⟨rv, ⟨⟩⟩ m' ⟨⟨v, ⟨⟩⟩, h1, w, hw, hwfv, _⟩
-  have hrv : rv = expected := by
-    have h1' : v = rv := (Prod.ext_iff.mp h1).1
-    have hw' : v = w := hw
-    exact h1'.symm.trans (hw'.trans hwfv)
-  exact ⟨rv, #[], rfl, ArenaReadsOuts.empty, hrv⟩
+    surfEvenOddBudgetMod_fns_wf fnT hfnMem hmemExp has hrs rfl n expected hwfImg hsem
 
 /-- **Closed Host-Free AAPCS64 AArch64 `byteSem` Spec for Mutually Recursive `.ha` `is_even`**. -/
 public theorem even_arm64_byteSem_spec (n : UInt64) (hbound : 64 + n.toNat * 64 ≤ 2048) :
