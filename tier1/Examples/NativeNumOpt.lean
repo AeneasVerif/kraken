@@ -66,7 +66,7 @@ public theorem bwenCheckerFlatNat_eq :
     bwen_checker_flat_nat% = encodeModuleToNat bwenCheckerUnit.mod := by
   t_kernel_rfl
 
-/-- Pre-reduced `InterpRealization` for `bwenCheckerUnit` (`31` fns, checked once by kernel). -/
+/-- Pre-reduced `InterpRealization` for `bwenCheckerUnit` (`39` fns, checked once by kernel). -/
 @[expose, interp_realization] public noncomputable def bwenCheckerInterpRealLit :
     InterpRealization bwenCheckerUnit :=
   .ofEncodedNat bwenCheckerUnit bwen_checker_flat_nat% rfl bwenCheckerFlatNat_eq
@@ -80,7 +80,7 @@ public theorem bwenVerifiedSolverFlatNat_eq :
     bwen_vsolv_flat_nat% = encodeModuleToNat bwenVerifiedSolverUnit.mod := by
   t_kernel_rfl
 
-/-- Pre-reduced `InterpRealization` for `bwenVerifiedSolverUnit` (`47` fns, checked once). -/
+/-- Pre-reduced `InterpRealization` for `bwenVerifiedSolverUnit` (`55` fns, checked once). -/
 @[expose, interp_realization] public noncomputable def bwenVerifiedSolverInterpRealLit :
     InterpRealization bwenVerifiedSolverUnit :=
   .ofEncodedNat bwenVerifiedSolverUnit bwen_vsolv_flat_nat% rfl bwenVerifiedSolverFlatNat_eq
@@ -117,13 +117,19 @@ def BwenCheckerCertified (probSb certSb : SizedBytes) : Prop :=
           normSq (vecSub (B.res βstar) θ) ≤ 2 * ci.tol))
 
 /-- Certified global optimality gap + Tier-1 universal dual sphere for a `BWN1` wire problem
-`probSb` solved & certified by `bwenVerifiedSolverProc` under config/warm-start `auxSb`. -/
-def BwenVsolvCertified (probSb auxSb : SizedBytes) : Prop :=
-  ∃ (pws aws betaWs : List (BitVec 64)) (P : UnifiedProb) (hdr : OutHdr),
+`probSb` solved & certified by `bwenVerifiedSolverProc` under config/warm-start `auxSb`, tying
+the decoded output header `hdr` (`outSb[0..64)`) and finite solution vector `betaWs`
+(`outSb[64..64+8*P.p)`) directly to the concrete attested output bytes `outSb`. -/
+def BwenVsolvOutCertified (probSb auxSb outSb : SizedBytes) : Prop :=
+  ∃ (pws aws ows betaWs : List (BitVec 64)) (P : UnifiedProb) (hdr : OutHdr),
     bytes64 pws = probSb.toList ∧
     decodeProbWords pws = some P ∧
     bytes64 aws = auxSb.toList ∧
+    bytes64 ows = outSb.toList.take bwenOutHdrBytes ∧
+    decodeOutHdr ows = some hdr ∧
     betaWs.length = P.p ∧
+    bytes64 betaWs = (outSb.toList.drop bwenOutHdrBytes).take (8 * P.p) ∧
+    (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
     f64ValRat hdr.gap_hi ≤ f64ValRat (vsolvEffTolBits aws) ∧
     let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
     (∃ sβ : Fin P.effNg → Rat, P.BoxFeas β ∧ P.NormBounds β sβ ∧
@@ -139,6 +145,12 @@ def BwenVsolvCertified (probSb auxSb : SizedBytes) : Prop :=
         (∀ βstar : RVec P.p, B.BoxFeas βstar →
           (∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) →
           normSq (vecSub (B.res βstar) θ) ≤ 2 * f64ValRat hdr.gap_hi))
+
+/-- Certified global optimality gap + Tier-1 universal dual sphere for a `BWN1` wire problem
+`probSb` solved & certified by `bwenVerifiedSolverProc` under config/warm-start `auxSb`,
+witnessed by concrete attested output bytes `outSb` (`BwenVsolvOutCertified`). -/
+def BwenVsolvCertified (probSb auxSb : SizedBytes) : Prop :=
+  ∃ outSb : SizedBytes, BwenVsolvOutCertified probSb auxSb outSb
 
 /-- Certified global optimality existence for `BWN1` problem `probSb` at tolerance `tolBits`:
 `probSb` decodes to a valid `UnifiedProb` `P`, and there exists a box-feasible `β : RVec P.p`
@@ -169,24 +181,57 @@ public theorem bytes64_inj {xs ys : List (BitVec 64)} (h : bytes64 xs = bytes64 
     xs = ys :=
   bytesOf64_inj ((bytesOf_i64_eq_bytes64 xs).trans (h.trans (bytesOf_i64_eq_bytes64 ys).symm))
 
+/-- `O(1)` kernel extraction of word `k` from a `SizedBytes` literal without unfolding bytes. -/
+public theorem bytes64_word_toNat_eq_land {sb : SizedBytes} {ws : List (BitVec 64)}
+    (h : bytes64 ws = sb.toList) {k : Nat} (hk : k < ws.length) :
+    (ws.getD k 0#64).toNat = Nat.land (Nat.shiftRight sb.n (64 * k)) mask64 := by
+  have hmod : sb.n % 2 ^ (64 * ws.length) = streamOf ws := by
+    rw [sizedBytes_mod_limbsVal h, limbsVal_eq_streamOf]
+  have hshrMod : Nat.shiftRight (sb.n % 2 ^ (64 * ws.length)) (64 * k) =
+      Nat.shiftRight sb.n (64 * k) % 2 ^ (64 * (ws.length - k)) := by
+    change (sb.n % 2 ^ (64 * ws.length)) >>> (64 * k) =
+      (sb.n >>> (64 * k)) % 2 ^ (64 * (ws.length - k))
+    rw [Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow,
+      show 64 * ws.length = 64 * k + 64 * (ws.length - k) by omega, Nat.pow_add]
+    have hb : 0 < 2 ^ (64 * k) := Nat.two_pow_pos _
+    have hc : 0 < 2 ^ (64 * (ws.length - k)) := Nat.two_pow_pos _
+    have hlt : sb.n % (2 ^ (64 * k) * 2 ^ (64 * (ws.length - k))) / 2 ^ (64 * k) <
+        2 ^ (64 * (ws.length - k)) :=
+      Nat.div_lt_of_lt_mul (Nat.mod_lt _ (Nat.mul_pos hb hc))
+    have hdiv : sb.n / 2 ^ (64 * k) =
+        2 ^ (64 * (ws.length - k)) * (sb.n / (2 ^ (64 * k) * 2 ^ (64 * (ws.length - k)))) +
+        sb.n % (2 ^ (64 * k) * 2 ^ (64 * (ws.length - k))) / 2 ^ (64 * k) := by
+      have hsplit := Nat.div_add_mod sb.n (2 ^ (64 * k) * 2 ^ (64 * (ws.length - k)))
+      conv => lhs; rw [← hsplit]
+      rw [Nat.mul_assoc, Nat.mul_add_div hb]
+    rw [hdiv, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt]
+  have hland := nat_mod_land_mask64 (s := Nat.shiftRight sb.n (64 * k))
+    (rem := ws.length - k) (by omega)
+  have hget := streamOf_getD_eq ws k hk
+  have hgetD : ws.getD k 0#64 = ws[k]'hk := by
+    rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk]; rfl
+  rw [hgetD, ← hget, ← hmod, hshrMod]
+  exact hland
+
 /-- `O(1)` kernel extraction of word `0` from a `SizedBytes` literal without unfolding bytes. -/
 public theorem bytes64_word0_toNat_eq_land {sb : SizedBytes} {ws : List (BitVec 64)}
     (h : bytes64 ws = sb.toList) (hpos : 1 ≤ ws.length) :
     (ws.getD 0 0#64).toNat = Nat.land sb.n mask64 := by
-  have hmod : sb.n % 2 ^ (64 * ws.length) = streamOf ws := by
-    rw [sizedBytes_mod_limbsVal h, limbsVal_eq_streamOf]
-  have hland : Nat.land (sb.n % 2 ^ (64 * ws.length)) mask64 = Nat.land sb.n mask64 :=
-    nat_mod_land_mask64 (s := sb.n) (rem := ws.length) hpos
-  have hget := streamOf_getD_eq ws 0 (by omega)
-  have hshr : Nat.shiftRight (streamOf ws) (64 * 0) = streamOf ws := by
-    simp [Nat.shiftRight]
-  rw [hshr] at hget
-  have hgetD : ws.getD 0 0#64 = ws[0]'(by omega) := by
-    cases ws with
-    | nil => simp at hpos
-    | cons w rest => rfl
-  rw [hgetD, ← hget, ← hmod]
-  exact hland
+  simpa [Nat.shiftRight] using bytes64_word_toNat_eq_land h (k := 0) (by omega)
+
+private theorem decodeProbWords_p_eq {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hdec : decodeProbWords pws = some P) :
+    3 < pws.length ∧ (pws.getD 3 0#64).toNat = P.p := by
+  unfold decodeProbWords buildUnifiedProbFromValidated at hdec
+  split at hdec
+  · cases hdec
+  · dsimp only at hdec
+    split at hdec
+    · rename_i hge _
+      split at hdec
+      · cases hdec; exact ⟨by omega, rfl⟩
+      · cases hdec
+    · cases hdec
 
 public theorem bwenCheckerCertified_of_post {probSb certSb : SizedBytes}
     {outs : NativeOutputs}
@@ -258,30 +303,67 @@ public theorem bwenCheckerCertified_elim {probSb certSb : SizedBytes}
   subst hdecC'
   exact ⟨hU, hT1⟩
 
-public theorem bwenVsolvCertified_of_post {outLen : Nat} {probSb auxSb outSb : SizedBytes}
+public theorem bwenVsolvOutCertified_of_post {outLen pNat : Nat}
+    {probSb auxSb outSb : SizedBytes}
+    (hpWord : Nat.land (Nat.shiftRight probSb.n 192) mask64 = pNat)
+    (hfit : bwenOutHdrBytes + 8 * pNat ≤ outLen)
     (hpost : bwenVerifiedSolverPost outLen
       (sizedInputs #[probSb, auxSb]) ⟨1#64, sizedOutputs #[outSb]⟩) :
-    BwenVsolvCertified probSb auxSb := by
-  obtain ⟨_, outBs, wb', _, _, hCert, _⟩ := hpost
-  obtain ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, _, _, _, _, _, hbl, _, hw⟩ :=
-    hCert rfl (by simp [sizedInputs])
+    BwenVsolvOutCertified probSb auxSb outSb := by
+  obtain ⟨_, outBs, wb', houts, houtEq, hCert, _⟩ := hpost
+  obtain ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, hows, hdecO,
+    _, _, _, hbl, hbetaB, hw⟩ := hCert rfl (by simp [sizedInputs])
   simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
     List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hp ha
-  refine ⟨pws, aws, betaWs, P, hdr, hp, hdecP, ha, hbl, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
+  have houtBsEq : outBs = outSb.toList := by
+    have h1 := congrArg (fun a => a[0]?.getD []) houts
+    simpa [sizedOutputs] using h1.symm
+  have ⟨h3lt, hpEq⟩ := decodeProbWords_p_eq hdecP
+  have hpLand : P.p = pNat :=
+    hpEq.symm.trans ((bytes64_word_toNat_eq_land hp (k := 3) h3lt).trans hpWord)
+  have houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen := by rw [hpLand]; exact hfit
+  have htakeHdr : outSb.toList.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [← houtBsEq, houtEq, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeBeta : (outSb.toList.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [← houtBsEq, houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  refine ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, htakeHdr ▸ hows, hdecO, hbl,
+    htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
   · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
     exact ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => (hgap β' s' hβ' hs').1⟩
   · intro loVal hiVal hlo hhi hcurv hbwen
     obtain ⟨θ, hβ, hgap, hsph⟩ := hw.tier1_gap_and_sphere loVal hiVal hlo hhi hcurv hbwen
     exact ⟨θ, hβ, fun β' hβ' => (hgap β' hβ').1, hsph⟩
 
-public theorem bwenVsolvCertified_of_post_eq {outLen : Nat}
+public theorem bwenVsolvOutCertified_of_post_eq {outLen pNat : Nat}
     {in0 in1 probSb auxSb outSb : SizedBytes}
     (h0 : in0 = probSb) (h1 : in1 = auxSb)
+    (hpWord : Nat.land (Nat.shiftRight probSb.n 192) mask64 = pNat)
+    (hfit : bwenOutHdrBytes + 8 * pNat ≤ outLen)
+    (hpost : bwenVerifiedSolverPost outLen
+      (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
+    BwenVsolvOutCertified probSb auxSb outSb := by
+  subst h0; subst h1
+  exact bwenVsolvOutCertified_of_post hpWord hfit hpost
+
+public theorem bwenVsolvCertified_of_post {outLen pNat : Nat} {probSb auxSb outSb : SizedBytes}
+    (hpWord : Nat.land (Nat.shiftRight probSb.n 192) mask64 = pNat)
+    (hfit : bwenOutHdrBytes + 8 * pNat ≤ outLen)
+    (hpost : bwenVerifiedSolverPost outLen
+      (sizedInputs #[probSb, auxSb]) ⟨1#64, sizedOutputs #[outSb]⟩) :
+    BwenVsolvCertified probSb auxSb :=
+  ⟨outSb, bwenVsolvOutCertified_of_post hpWord hfit hpost⟩
+
+public theorem bwenVsolvCertified_of_post_eq {outLen pNat : Nat}
+    {in0 in1 probSb auxSb outSb : SizedBytes}
+    (h0 : in0 = probSb) (h1 : in1 = auxSb)
+    (hpWord : Nat.land (Nat.shiftRight probSb.n 192) mask64 = pNat)
+    (hfit : bwenOutHdrBytes + 8 * pNat ≤ outLen)
     (hpost : bwenVerifiedSolverPost outLen
       (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
     BwenVsolvCertified probSb auxSb := by
   subst h0; subst h1
-  exact bwenVsolvCertified_of_post hpost
+  exact bwenVsolvCertified_of_post hpWord hfit hpost
 
 /-- `O(1)` kernel lift from `bwenCheckerPost` + word-0 tolerance match to `BwenProbOptCertified`. -/
 public theorem bwenProbOptCertified_of_checker_post
@@ -324,8 +406,12 @@ public theorem bwenProbOptCertified_of_vsolv_post {outLen : Nat}
       (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[outSb]⟩) :
     BwenProbOptCertified probSb tolBits := by
   rcases h0.symm with rfl; rcases h1.symm with rfl
-  obtain ⟨pws, aws, betaWs, P, hdr, hp, hdecP, ha, _, hgapLe, hU, hT1⟩ :=
-    bwenVsolvCertified_of_post hpost
+  obtain ⟨_, outBs, wb', _, _, hCert, _⟩ := hpost
+  obtain ⟨pws, aws, ows, betaWs, P, hdr, hp, hdecP, ha, _, _, _, _, _, _, _, hw⟩ :=
+    hCert rfl (by simp [sizedInputs])
+  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
+    List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hp ha
+  have hgapLe : f64ValRat hdr.gap_hi ≤ f64ValRat (vsolvEffTolBits aws) := hw.2.2.2.2.2.2.2.1
   have hawsLen : 8 * aws.length = auxSb.len := by
     have hl := congrArg List.length ha
     rw [bytes64_length_eq, SizedBytes.toList_length] at hl
@@ -337,13 +423,13 @@ public theorem bwenProbOptCertified_of_vsolv_post {outLen : Nat}
     exact BitVec.eq_of_toNat_eq ((bytes64_word0_toNat_eq_land ha hawsPos).trans htol)
   rw [heff] at hgapLe
   refine ⟨pws, P, hp, hdecP, fun j => f64ValRat (betaWs.getD j.val 0#64), ?_, ?_⟩
-  · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hU
+  · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
     exact ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => by
-      have h1 := hgap β' s' hβ' hs'; grind⟩
+      have h1 := (hgap β' s' hβ' hs').1; grind⟩
   · intro loVal hiVal hlo hhi hcurv hbwen
-    obtain ⟨θ, hβ, hgap, hsph⟩ := hT1 loVal hiVal hlo hhi hcurv hbwen
+    obtain ⟨θ, hβ, hgap, hsph⟩ := hw.tier1_gap_and_sphere loVal hiVal hlo hhi hcurv hbwen
     refine ⟨θ, hβ, fun β' hβ' => ?_, fun βstar hstar hmin => ?_⟩
-    · have h1 := hgap β' hβ'; grind
+    · have h1 := (hgap β' hβ').1; grind
     · have h1 := hsph βstar hstar hmin; grind
 
 /-! ## 3. Deterministic Demo Problem Builders, Runners & Audit (`public meta`) -/
@@ -498,14 +584,22 @@ def closeVsolvGoal (probSbE auxSbE : Expr) : MetaM Expr := do
   let (_, auxBA) ← evalSizedBytes auxSbE
   let (n, p, ng) := parseProbDims probBA
   let workLen := max 368 (Cases.bwenVsolvWorkBytes n p ng)
-  let procE ← mkVsolvProcExpr workLen Cases.bwenOutHdrBytes
+  let outLen := Cases.bwenOutHdrBytes + 8 * p
+  let procE ← mkVsolvProcExpr workLen outLen
   let (res, hPost) ← withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[probBA, auxBA]
   unless res.rc == 1 && res.outputs.size == 1 do
     throwError "native_bwen_vsolv: solver failed to certify (rc={res.rc})"
   let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
   let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
   let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! auxSbE
-  mkAppM ``bwenVsolvCertified_of_post_eq #[h0, h1, hPost]
+  let pWord := mkApp2 (mkConst ``Nat.land)
+    (mkApp2 (mkConst ``Nat.shiftRight) (mkApp (mkConst ``SizedBytes.n) probSbE) (mkNatLit 192))
+    (mkConst ``mask64)
+  let hpWord := Tier1.PostKit.mkDefEqRefl (mkConst ``Nat) pWord (mkNatLit p)
+  let mul8 ← mkAppM ``HMul.hMul #[mkNatLit 8, mkNatLit p]
+  let lhsFit ← mkAppM ``HAdd.hAdd #[mkConst ``bwenOutHdrBytes, mul8]
+  let hfit ← mkDecideProof (← mkAppM ``LE.le #[lhsFit, mkNatLit outLen])
+  mkAppM ``bwenVsolvCertified_of_post_eq #[h0, h1, hpWord, hfit, hPost]
 
 def closeVsolvOptGoal (probSbE tolBitsE : Expr) : MetaM Expr := do
   let (_, probBA) ← evalSizedBytes probSbE
@@ -781,28 +875,33 @@ end
 
 public section
 
+set_option maxHeartbeats 800000 in
 /-- Tier-1 LASSO (`6×8`) certified via 2-stage solve + zero-copyback `bwenCheckerProc`. -/
 theorem bwen_lasso_certified :
     BwenProbOptCertified demoLassoProbSb tol1e10Bits := by
   native_bwen_solve_check
 
+set_option maxHeartbeats 600000 in
 /-- Tier-1 Box-Asymmetric Elastic Net (`6×8`, `[-0.5, 0.5]`, `λ⁺ ≠ λ⁻`, `ρ = 0.25`) solved &
 certified directly via `bwenVerifiedSolverProc`. -/
 theorem bwen_box_asym_enet_certified :
     BwenVsolvCertified demoBoxEnetProbSb demoStdAuxSb := by
   native_bwen_vsolv
 
+set_option maxHeartbeats 600000 in
 /-- Tier-2 Elitist `L_{1,2}` LASSO (`6×8`, `2` groups × `4`) certified via `bwenCheckerProc`. -/
 theorem bwen_elitist_certified :
     BwenProbOptCertified demoElitistProbSb tol1e10Bits := by
   native_bwen_solve_check
 
+set_option maxHeartbeats 600000 in
 /-- Tier-2 Sparse-Group LASSO (`6×8`, `2` groups × `4`) solved & certified via
 `bwenVerifiedSolverProc`. -/
 theorem bwen_group_sgl_certified :
     BwenProbOptCertified demoGroupSglProbSb tol1e10Bits := by
   native_bwen_vsolv_opt
 
+set_option maxHeartbeats 600000 in
 /-- **Adversarial Warm-Start Rollback (`warm_start = 1u`)**: feeds poisoned `NaN` / `±1e200` /
 box-violating `beta_prop` to `bwenVerifiedSolverProc`, proving safe rollback via `P_hi <= P_lo`
 and full convergence to certified `gap_hi ≤ 1e-10`. -/
@@ -810,6 +909,7 @@ theorem bwen_poisoned_warmstart_recovered :
     BwenVsolvCertified demoBoxEnetProbSb demoPoisonedNanAuxSb := by
   native_bwen_vsolv
 
+set_option maxHeartbeats 600000 in
 /-- **Adversarial Warm-Start Rollback (`warm_start = 2u`)**: feeds poisoned `(beta_prop,
 theta_prop)` to `bwenVerifiedSolverProc`, proving both 0-cycle fast-check rejection and
 `P_hi <= P_lo` rollback recovery to certified `gap_hi ≤ 1e-10`. -/
@@ -840,6 +940,7 @@ theorem bwen_hostile_corrupt_magic_rejected : True := by
 
 end
 
+set_option maxHeartbeats 3000000 in
 run_meta do
   auditNumOptDemo
     [``bwen_lasso_certified, ``bwen_box_asym_enet_certified,

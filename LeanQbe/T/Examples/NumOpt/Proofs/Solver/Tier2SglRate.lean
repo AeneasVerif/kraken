@@ -932,7 +932,7 @@ private c0_subexpr! sglMainSub from bwen_vsolv_update_group_sgl_body at
   [to_group, body 0, to_group, body 0, to_group, body 0, to_jnz, jnzF, to_jnz, jnzF]
 
 private c0_subexpr! sglLoop2Sub from sglMainSub at
-  [to_group, body 0, to_jnz, jnzF, to_group, body 0]
+  [to_jnz, jnzT, to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0]
 
 set_option maxHeartbeats 250000 in
 private theorem sgl_loop2_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
@@ -1427,6 +1427,32 @@ private theorem sgl_tStar_zero_pure {P : UnifiedProb} (R : Tier2BlockRegime P) (
     Or.inr (Or.inr ⟨0, by rw [h0v]; have := eta64_pos; grind, pow2Z_pos (-398),
       Or.inl ⟨by rw [htHi0]; exact pow2Z_pos (-398), by rw [htHi0]; exact Rat.le_refl⟩⟩)⟩
 
+private theorem sgl_guard_lt0_imp {P : UnifiedProb} {gF : Fin P.effNg} {g : BitVec 64}
+    {sb : VsolvBufs} (hgltEff : g.toNat < sb.gfrobWs.length)
+    (hLgG : sb.gfrobWs[g.toNat]'hgltEff = sb.gfrobWs.getD gF.val 0#64)
+    (hgwPos : 0 < P.gWeight gF)
+    (hLt : fcmpLeaf .lt .d (sb.gfrobWs[g.toNat]'hgltEff) 0#64 = true) :
+    P.gKind gF = .groupSgl →
+    Tier2GroupStepOk P gF sb.cn2Ws sb.gfrobWs sb.betaWs sb.rWs sb.betaWs sb.rWs := by
+  intro hkind
+  refine ⟨fun _ _ => rfl, fun Reg _ _ hgf _ _ _ _ => ?_⟩
+  have ⟨hLgF, hLgNN, _, _⟩ := sgl_lg_bounds (gF := gF) (hgf hkind hgwPos)
+  have hlt := (fcmpLeaf_eq_rat_lt (hLgG ▸ hLgF) f64IsFinite_zero).mp hLt
+  rw [hLgG, f64ValRat_zero] at hlt
+  exact False.elim (by grind)
+
+private theorem sgl_guard_nonfin_imp {P : UnifiedProb} {gF : Fin P.effNg} {g : BitVec 64}
+    {sb : VsolvBufs} (hgltEff : g.toNat < sb.gfrobWs.length)
+    (hLgG : sb.gfrobWs[g.toNat]'hgltEff = sb.gfrobWs.getD gF.val 0#64)
+    (hgwPos : 0 < P.gWeight gF)
+    (hNf : (sb.gfrobWs[g.toNat]'hgltEff &&& 9218868437227405312#64) = 9218868437227405312#64) :
+    P.gKind gF = .groupSgl →
+    Tier2GroupStepOk P gF sb.cn2Ws sb.gfrobWs sb.betaWs sb.rWs sb.betaWs sb.rWs := by
+  intro hkind
+  refine ⟨fun _ _ => rfl, fun Reg _ _ hgf _ _ _ _ => ?_⟩
+  have ⟨hLgF, _, _, _⟩ := sgl_lg_bounds (gF := gF) (hgf hkind hgwPos)
+  exact False.elim (((f64IsFinite_iff_expMask _).mp (hLgG ▸ hLgF)) hNf)
+
 set_option maxHeartbeats 300000 in
 private theorem sgl_main_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     {probPtr stPtr g g0 g1 gw : BitVec 64}
@@ -1450,33 +1476,30 @@ private theorem sgl_main_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       Q (md, ()) m') :
     wp Γ Q X (sglMainSub probPtr stPtr g ps.n g0 g1 gw) mem := by
   unfold sglMainSub
-  have hPp : ps.p.toNat = P.p := hVal.2.1
-  have hpM : P.p ≤ bwenMaxDim := P.hp.2
+  have hPp := hVal.2.1; have hpM := P.hp.2
   have hg0p : P.g0 gF < P.p := Nat.lt_of_lt_of_le (P.hgPtrMono gF) (P.g1_le_p gF)
   have hg0Le : g0.toNat ≤ P.p := Nat.le_of_lt (Nat.lt_of_lt_of_le hg01 hg1p)
-  have hlpL : pb.lpWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hlnL : pb.lnWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hrhoL : pb.rhoWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hloL : pb.loWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-  have hhiL : pb.hiWs.length = P.p := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hlpL := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.1; have hlnL := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hrhoL := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hloL := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+  have hhiL := hVal.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   rcases hWf with ⟨hbL, hthL, hscL, hcn2L, hcnhL, hgfL, hrL, hw2nL, hbpL, hbtL, hrtL⟩
-  have hWfMk : ∀ (b r bt : List (BitVec 64)),
-      b.length = P.p → r.length = P.n → bt.length = P.p →
+  have hWfMk : ∀ (b r bt : List (BitVec 64)), b.length = P.p → r.length = P.n → bt.length = P.p →
       VsolvBufsWf P.n P.p P.ng st { sb with betaWs := b, rWs := r, betaTmpWs := bt } :=
-    fun _ _ _ hb' hr' hbt' =>
-      ⟨hb', hthL, hscL, hcn2L, hcnhL, hgfL, hr', hw2nL, hbpL, hbt', hrtL⟩
+    fun _ _ _ hb' hr' hbt' => ⟨hb', hthL, hscL, hcn2L, hcnhL, hgfL, hr', hw2nL, hbpL, hbt', hrtL⟩
   have hG0 := sgl_view_grad g0 hm0 hbtL hg0Le hpM
   have hgltEff : g.toNat < sb.gfrobWs.length := hgfL.symm ▸ hg
-  have hLgG : sb.gfrobWs[g.toNat]'hgltEff = sb.gfrobWs.getD gF.val 0#64 := by
-    rw [hgEq]; exact getElem_eq_getD sb.gfrobWs 0#64 hgltEff rfl
+  have hLgG : sb.gfrobWs[g.toNat]'hgltEff = sb.gfrobWs.getD gF.val 0#64 :=
+    hgEq ▸ getElem_eq_getD sb.gfrobWs 0#64 hgltEff rfl
   have hrho0G :
       pb.rhoWs[g0.toNat]'(hrhoL.symm ▸ hg0Eq.symm ▸ hg0p) = pb.rhoWs.getD (P.g0 gF) 0#64 :=
     getElem_eq_getD pb.rhoWs 0#64 (hrhoL.symm ▸ hg0Eq.symm ▸ hg0p) hg0Eq
   sym =>
     fsteps_nogrp
-    ftactic =>
-      clear hgfL
-      let LgW := sb.gfrobWs.getD gF.val 0#64
+    · tactic => exact hQsgl 0#64 sb.betaWs sb.rWs sb.betaTmpWs mem hbL hrL hbtL hm0
+                  (sgl_guard_lt0_imp hgltEff hLgG hgwPos (by assumption))
+    · ftactic => {
+      clear hgfL; let LgW := sb.gfrobWs.getD gF.val 0#64
       -- Loop 1: `while (j < g1)` (mutates only `betaTmpWs`)
       refine wp_loop_inv (ts := [.bool, .bool, f64, f64, i64])
         (fun (unif, zbox, sSq, tHiSq, j, ()) ml =>
@@ -1875,6 +1898,10 @@ private theorem sgl_main_rate_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                         (sb.gfrobWs[g.toNat]'hgltEff) gw unif scale tStar := hLgG.symm ▸ hReady
                     fsplit_wp (sgl_loop2_rate_wp gF hAxpy hVal hbL hrL hbtLL hg0Eq hg1Eq hg01 hg1p
                       hsz2 hgwPos hgwEq hLgG hReady' hmL hQsgl)
+      }
+    · tactic =>
+        exact hQsgl 0#64 sb.betaWs sb.rWs sb.betaTmpWs mem hbL hrL hbtL hm0
+          (sgl_guard_nonfin_imp hgltEff hLgG hgwPos (by assumption))
 
 set_option maxHeartbeats 150000 in
 /-- `bwen_vsolv_update_group_sgl` satisfies `bwenVsolvUpdateGroupSglRateSpec` (`<= std3`). -/

@@ -575,13 +575,13 @@ guaranteeing that `bwen_vsolv_solve_core` returns `true` (`rc = 1#64`)! -/
         UnifiedCertWitness P sb'.betaWs cfg.tol st'.cert.D_lo st'.cert.P_hi st'.cert.gap_hi →
         Q (true, ()) m'
 
-/-- Byte-level guaranteed-certification witness: whenever the solver completed (`ows[6] ≠ 0`) with
-post-solve screening disabled (`flags & 0x100 ≠ 0`) and `DualGapBudgetOk`, `rc = 1#64` IS
-GUARANTEED together with `BwenVsolvBytesWitness`! -/
+/-- Byte-level guaranteed-certification witness: whenever the solver completed (`ows[6] ≠ 0`,
+witnessing 8-byte pointer alignment and `workLen ≥ bwenVsolvWorkBytes P.n P.p P.ng`) under
+`DualGapBudgetOk` (works for BOTH default `enable_screen = 1` AND `enable_screen = 0`, and ANY
+`aux` length `alen ≥ 0`), `rc = 1#64` IS GUARANTEED together with `BwenVsolvBytesWitness`! -/
 @[expose] public def BwenVsolvDualGapWitness (pb ab wb' : List UInt8) (rc : BitVec 64) : Prop :=
   ∀ (pws aws : List (BitVec 64)) (P : UnifiedProb),
     bytes64 pws = pb → decodeProbWords pws = some P → bytes64 aws = ab →
-    3 ≤ aws.length → (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64 →
     DualGapBudgetOk P (vsolvEffTolBits aws) (vsolvEffMaxIters aws) →
     rc = 1#64 ∧ BwenVsolvBytesWitness pb ab wb'
 

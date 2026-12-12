@@ -877,98 +877,105 @@ private theorem group_sgl_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hj1' := bv64_add1_toNat j (by omega)
           -- Join A: `if (rho[j] != 0 || lo[j] > 0 || hi[j] < 0) { all_zero_ok = false; }`
           fjoin_same
-          · -- Join B: merge `if (screen_out[j] == ACTIVE)` before `j = j + 1; jump J2a`
-            fjoin (fun (_az', _gsq', _) m3 =>
-              MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
-                screenPtr outPtr out0 R m3)
-            · rename_i az' gsq' m3 hSt3
-              sym =>
-                fsteps_nogrp
-                · ftactic => rw [hj1']; omega
-                · ftactic => exact ⟨by rw [hj1']; omega, by rw [hj1']; omega, hSt3⟩
-            · sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    -- Pass-through join for `if (!iv_dot_f64(...)) ... else ...`
-                    fjoin (fun (_az', _gsq', _) m3 =>
-                      MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
-                        screenPtr outPtr out0 R m3)
-                    · rename_i az' gsq' m3 hSt3
-                      sym => fsteps_nogrp; ftactic => exact hSt3
-                    · sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_call_iv_dot_col hDot hVal hthetaL hjLt hm2 rfl
-                            fun ok lo' hi' m3 hm3 _ => ?_
-                          let out3 := { out2 with tmp_lo := lo', tmp_hi := hi' }
-                          have hOut3 : OutPreserved out0 out3 := hOut2
-                          have hSt3 : MemSafeState probPtr ps pb P thetaPtr thetaWs
-                              colNormPtr colNormWs screenPtr outPtr out0 R m3 :=
-                            ⟨scr2, out3, hscrL2, hOut3, hm3⟩
-                          dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
-                            BwenCertOutMem, BwenCertOutStruct.toWords] at hm3
-                          have hjCn : j.toNat < colNormWs.length := by omega
-                          have hjLp : j.toNat < pb.lpWs.length := by omega
-                          have hjLn : j.toNat < pb.lnWs.length := by omega
-                          sym =>
+          · -- Join B: merge `if (scj == ACTIVE) ... else if (scj != ZERO)`
+            sym =>
+              fsteps_nogrp
+              ftactic =>
+                fjoin (fun (_az', _gsq', _) m3 =>
+                  MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+                    screenPtr outPtr out0 R m3)
+                · rename_i az' gsq' m3 hSt3
+                  sym =>
+                    fsteps_nogrp
+                    · ftactic => rw [hj1']; omega
+                    · ftactic => exact ⟨by rw [hj1']; omega, by rw [hj1']; omega, hSt3⟩
+                · sym =>
+                    fsteps_nogrp
+                    · ftactic =>
+                        -- Pass-through join for `if (!iv_dot_f64(...)) ... else ...`
+                        fjoin (fun (_az', _gsq', _) m3 =>
+                          MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
+                            screenPtr outPtr out0 R m3)
+                        · rename_i az' gsq' m3 hSt3
+                          sym => fsteps_nogrp; ftactic => exact hSt3
+                        · sym =>
                             fsteps_nogrp
-                            · fcall hMulHi
-                              fsteps_nogrp
-                              fcall hSubLo
-                              fsteps_nogrp
-                              fcall hAddHi
-                              fsteps_nogrp
-                              ftactic =>
-                                -- Join for `if (iv_is_finite(vlo_s) && iv_is_finite(vhi_s))`
-                                fjoin (fun (_az', _gsq', _) m4 =>
-                                  MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr colNormWs
-                                    screenPtr outPtr out0 R m4)
-                                · rename_i az' gsq' m4 hSt4
-                                  sym => fsteps_nogrp; ftactic => exact hSt4
-                                · sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        -- Join for optional `screen_out[j] = BWEN_SCREEN_ZERO`
-                                        fjoin0 (MemSafeState probPtr ps pb P thetaPtr thetaWs
-                                          colNormPtr colNormWs screenPtr outPtr out0 R)
-                                        · rename_i m4 hSt4
-                                          sym =>
-                                            fsteps_nogrp
-                                            fcall hSubHi
-                                            fsteps_nogrp
-                                            fcall hSubHi
-                                            fsteps_nogrp
-                                            ftactic =>
-                                              -- `iv_max(sp, sn)`
-                                              fjoin_same
-                                              · -- `iv_max(0.0, ...)`
-                                                fjoin_same
-                                                · sym =>
-                                                    fsteps_nogrp
-                                                    fcall hMulHi
-                                                    fsteps_nogrp
-                                                    fcall hAddHi
-                                                    fsteps_nogrp
-                                                    ftactic => exact hSt4
-                                                · sym => fsteps
-                                              · sym => fsteps
-                                        · sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                refine ⟨scr2.set j.toNat 1#8, out3,
-                                                  by rw [List.length_set]; exact hscrL2, hOut3, ?_⟩
-                                                dsimp only [ScreenMem, ProbMem, BwenProbMem,
-                                                  BwenProbStruct.toWords, BwenCertOutMem,
-                                                  BwenCertOutStruct.toWords]
-                                                framecalc
-                                            · ftactic => exact hSt3
-                                            · ftactic => exact hSt3
-                                            · ftactic => exact hSt3
-                                            · ftactic => exact hSt3
-                                    · ftactic => exact hSt3
-                                    · ftactic => exact hSt3
-                            · ftactic => exact hSt3
-                · ftactic => exact ⟨scr2, out2, hscrL2, hOut2, hm2⟩
+                            ftactic =>
+                              refine wp_call_iv_dot_col hDot hVal hthetaL hjLt hm2 rfl
+                                fun ok lo' hi' m3 hm3 _ => ?_
+                              let out3 := { out2 with tmp_lo := lo', tmp_hi := hi' }
+                              have hOut3 : OutPreserved out0 out3 := hOut2
+                              have hSt3 : MemSafeState probPtr ps pb P thetaPtr thetaWs
+                                  colNormPtr colNormWs screenPtr outPtr out0 R m3 :=
+                                ⟨scr2, out3, hscrL2, hOut3, hm3⟩
+                              dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
+                                BwenCertOutMem, BwenCertOutStruct.toWords] at hm3
+                              have hjCn : j.toNat < colNormWs.length := by omega
+                              have hjLp : j.toNat < pb.lpWs.length := by omega
+                              have hjLn : j.toNat < pb.lnWs.length := by omega
+                              sym =>
+                                fsteps_nogrp
+                                · fcall hMulHi
+                                  fsteps_nogrp
+                                  fcall hSubLo
+                                  fsteps_nogrp
+                                  fcall hAddHi
+                                  fsteps_nogrp
+                                  ftactic =>
+                                    -- Join for `if (iv_is_finite(vlo_s) && iv_is_finite(vhi_s))`
+                                    fjoin (fun (_az', _gsq', _) m4 =>
+                                      MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr
+                                        colNormWs screenPtr outPtr out0 R m4)
+                                    · rename_i az' gsq' m4 hSt4
+                                      sym => fsteps_nogrp; ftactic => exact hSt4
+                                    · sym =>
+                                        fsteps_nogrp
+                                        · ftactic =>
+                                            -- Join for optional `screen_out[j] = BWEN_SCREEN_ZERO`
+                                            fjoin0 (MemSafeState probPtr ps pb P thetaPtr thetaWs
+                                              colNormPtr colNormWs screenPtr outPtr out0 R)
+                                            · rename_i m4 hSt4
+                                              sym =>
+                                                fsteps_nogrp
+                                                fcall hSubHi
+                                                fsteps_nogrp
+                                                fcall hSubHi
+                                                fsteps_nogrp
+                                                ftactic =>
+                                                  -- `iv_max(sp, sn)`
+                                                  fjoin_same
+                                                  · -- `iv_max(0.0, ...)`
+                                                    fjoin_same
+                                                    · sym =>
+                                                        fsteps_nogrp
+                                                        fcall hMulHi
+                                                        fsteps_nogrp
+                                                        fcall hAddHi
+                                                        fsteps_nogrp
+                                                        ftactic => exact hSt4
+                                                    · sym => fsteps
+                                                  · sym => fsteps
+                                            · sym =>
+                                                fsteps_nogrp
+                                                · ftactic =>
+                                                    refine ⟨scr2.set j.toNat 1#8, out3,
+                                                      by rw [List.length_set]; exact hscrL2, hOut3,
+                                                      ?_⟩
+                                                    dsimp only [ScreenMem, ProbMem, BwenProbMem,
+                                                      BwenProbStruct.toWords, BwenCertOutMem,
+                                                      BwenCertOutStruct.toWords]
+                                                    framecalc
+                                                · ftactic => exact hSt3
+                                                · ftactic => exact hSt3
+                                                · ftactic => exact hSt3
+                                                · ftactic => exact hSt3
+                                        · ftactic => exact hSt3
+                                        · ftactic => exact hSt3
+                                · ftactic => exact hSt3
+                    · ftactic =>
+                        fjoin_same
+                        · sym => fsteps_nogrp; ftactic => exact ⟨scr2, out2, hscrL2, hOut2, hm2⟩
+                        · sym => fsteps
           · sym => fsteps_nogrp
       · -- Exit Loop 2a (`j = g1`): optional group-zero Loop 2b
         ftactic =>
@@ -997,16 +1004,27 @@ private theorem group_sgl_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
+                            have hj2Lt : j2.toNat < P.p := by omega
+                            have hj2S : j2.toNat < scr3.length := by omega
                             have hj21' := bv64_add1_toNat j2 (by omega)
-                            rw [hj21']; omega
-                        · ftactic =>
-                            have hj21' := bv64_add1_toNat j2 (by omega)
-                            refine ⟨by rw [hj21']; omega, by rw [hj21']; omega,
-                              scr3.set j2.toNat 1#8, out3,
-                              by rw [List.length_set]; exact hscrL3, hOut3, ?_⟩
-                            dsimp only [ScreenMem, ProbMem, BwenProbMem, BwenProbStruct.toWords,
-                              BwenCertOutMem, BwenCertOutStruct.toWords]
-                            framecalc
+                            fjoin0 (MemSafeState probPtr ps pb P thetaPtr thetaWs colNormPtr
+                              colNormWs screenPtr outPtr out0 R)
+                            · rename_i m4 hSt4
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic => rw [hj21']; omega
+                                · ftactic =>
+                                    exact ⟨by rw [hj21']; omega, by rw [hj21']; omega, hSt4⟩
+                            · sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    refine ⟨scr3.set j2.toNat 1#8, out3,
+                                      by rw [List.length_set]; exact hscrL3, hOut3, ?_⟩
+                                    dsimp only [ScreenMem, ProbMem, BwenProbMem,
+                                      BwenProbStruct.toWords, BwenCertOutMem,
+                                      BwenCertOutStruct.toWords]
+                                    framecalc
+                                · ftactic => exact ⟨scr3, out3, hscrL3, hOut3, hm3⟩
                         · ftactic => exact ⟨scr3, out3, hscrL3, hOut3, hm3⟩
                 · ftactic => exact ⟨scr2, out2, hscrL2, hOut2, hm2⟩
               · ftactic => exact ⟨scr2, out2, hscrL2, hOut2, hm2⟩

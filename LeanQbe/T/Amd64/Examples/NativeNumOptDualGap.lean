@@ -70,9 +70,11 @@ public theorem bwenVerifiedSolverX64_dual_gap_spec (workLen outLen : Nat)
 (`bwenVerifiedSolverX64_dual_gap_termination`, `<= std3`):**
 Directly on ANY conforming x86-64 `byteSem` execution of `bwenVerifiedSolverImg` at
 `"bwen_vsolv_solve_and_check_bytes"`, under `DualGapBudgetOk` (Regime A `0 < R.ρMin ≤ R.cMin` OR
-Regime B `ρ = 0`, finite box) with post-solve screening disabled (`flags & 0x100 ≠ 0`),
-**`obs.rc = 1#64` IS GUARANTEED** together with certified primal-dual optimality
-(`B.obj βOut - B.obj β' ≤ tol`) and the universal dual-sphere bound! -/
+Regime B `ρ = 0`, finite box) for BOTH default `enable_screen = 1` AND `enable_screen = 0` (and
+ANY `aux` length `alen ≥ 0`), whenever `hRun` (`work[48] = P.n ≠ 0`, witnessing 8-byte pointer
+alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`) holds,
+**`obs.rc = 1#64` IS GUARANTEED** together with finite `betaWs`, certified primal-dual optimality
+(`B.obj βOut - B.obj β' ≤ tol`), and the universal dual-sphere bound! -/
 public theorem bwenVerifiedSolverX64_dual_gap_termination
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -88,7 +90,6 @@ public theorem bwenVerifiedSolverX64_dual_gap_termination
     (hRun : ∀ outBs, obs.outs = #[outBs] →
       ∃ ows : List (BitVec 64),
         bytes64 ows = outBs.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64)
-    (haws3 : 3 ≤ aws.length) (hNoScr : (aws.getD 2 0#64 &&& 0x100#64) ≠ 0#64)
     (hng0 : P.ng = 0)
     (hlo : ∀ c, P.lo c = some (loVal c)) (hhi : ∀ c, P.hi c = some (hiVal c))
     (hcurv : ∀ c : Fin P.p, 0 < finSum (fun i => ratSq (P.X i c)) + P.rho c)
@@ -98,6 +99,7 @@ public theorem bwenVerifiedSolverX64_dual_gap_termination
       obs.outs = #[outBs] ∧
       betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ c : Fin P.p, f64IsFinite (betaWs.getD c.val 0#64) = true) ∧
       let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
       let βOut : RVec P.p := fun c => f64ValRat (betaWs.getD c.val 0#64)
       ∃ θ : RVec P.n,
@@ -109,7 +111,7 @@ public theorem bwenVerifiedSolverX64_dual_gap_termination
   bwen_vsolv_dual_gap_termination_sound
     (bwenDualGapX64Real.returns (P := bwenDualGapProc workLen outLen hout)
       List.mem_cons_self hdom hret)
-    hi hpBytes hdecP haBytes houtFit hRun haws3 hNoScr hng0 hlo hhi hcurv hBudget
+    hi hpBytes hdecP haBytes houtFit hRun hng0 hlo hhi hcurv hBudget
 
 #assert_std3 bwenDualGapX64Real
 #assert_std3 bwenVerifiedSolverX64_dual_gap_spec

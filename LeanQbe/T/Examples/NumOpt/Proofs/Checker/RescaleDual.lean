@@ -850,7 +850,17 @@ public theorem bwen_rescale_dual_for_beta_wp (Γ : Env)
               bv_inc1 i as h1
               exact ⟨by rw [h1]; omega, pk, outL, by omega,
                 rescale_of_r_theta (sep_cast hm' (by ac_rfl))⟩
-          · tactic => exact hQ false thL outL ml hthL hmL (fun h => nomatch h)
+          · tactic =>
+              have hOutL := rescale_view_out hmL
+              clear hRT
+              sym =>
+                fsteps
+                tactic =>
+                  refine hQ false thL { outL with errCode := bwenErrPrimalNonfin } _ hthL ?_
+                    (fun h => nomatch h)
+                  unfold RescaleMem BwenCertOutMem BwenCertOutStruct.toWords
+                    bwenErrPrimalNonfin Shield at *
+                  framecalc
           · -- Exit Loop 1: call `bwen_rescale_kaczmarz_project` & `bwen_rescale_compute_alpha`
             ftactic =>
               clear hRT J1 ih1 hiLe

@@ -385,7 +385,9 @@ public theorem bwen_vsolv_duality_sound {workLen outLen : Nat} {hout : outLen �
     ∃ (outBs : List UInt8) (ows betaWs : List (BitVec 64)) (hdr : OutHdr),
       obs.outs = #[outBs] ∧
       bytes64 ows = outBs.take bwenOutHdrBytes ∧ decodeOutHdr ows = some hdr ∧
+      betaWs.length = P.p ∧
       bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
       f64ValRat hdr.gap_hi ≤ f64ValRat (vsolvEffTolBits aws) ∧
       let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
       (∃ sβ : Fin P.effNg → Rat, P.BoxFeas β ∧ P.NormBounds β sβ ∧
@@ -415,7 +417,7 @@ public theorem bwen_vsolv_duality_sound {workLen outLen : Nat} {hout : outLen �
       (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
     rw [houtEq, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
   refine ⟨outBs, ows, betaWs, hdr, houts, htakeHdr ▸ hows, hdecO,
-    htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
+    hw.1, htakeBeta ▸ hbetaB, hw.2.2.2.2.2.2.2.2.2.1, hw.2.2.2.2.2.2.2.1, ?_, ?_⟩
   · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
     exact ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => (hgap β' s' hβ' hs').1⟩
   · intro loVal hiVal hlo hhi hcurv hbwen
@@ -428,9 +430,10 @@ Proved **directly on `(bwenVerifiedSolverProc workLen outLen hout).Returns ins o
 BOTH `InterpVM` and closed x86-64 `byteSem` JIT!) with ZERO opaque step functions and ZERO
 runtime overflow assumptions: for ANY Tier-1 strongly-convex finite-box problem `P` with static
 regime `R` and iteration budget `bwenCodeIterBound ... ≤ vsolvEffMaxIters aws`, whenever the
-solver completes (`ows.getD 6 0#64 ≠ 0#64`, whether `obs.rc = 1#64` early-certified OR
-`obs.rc = 0#64` max-iters exit!), the returned `betaWs` in `outBs[64..64+8*P.p)` satisfies
-`B.BoxFeas βOut ∧ B.obj βOut - B.obj βstar ≤ f64ValRat (vsolvEffTolBits aws)`! -/
+solver completes (`hRun`: `ows.getD 6 0#64 ≠ 0#64`, i.e., `work[48] = P.n ≠ 0`, witnessing
+8-byte pointer alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`,
+whether `obs.rc = 1#64` early-certified OR `obs.rc = 0#64` max-iters exit!), the returned `betaWs`
+in `outBs[64..64+8*P.p)` satisfies `B.BoxFeas βOut ∧ B.obj βOut - B.obj βstar ≤ tol`! -/
 public theorem bwen_vsolv_code_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
@@ -486,7 +489,8 @@ public theorem bwen_vsolv_code_convergence_sound
 /-- **End-to-End Code-Level Convex (`ρ = 0`, Finite Box) `O(1/K)` Convergence
 (`bwen_vsolv_rho0_convergence_sound`, `<= std3`):**
 Proved directly on `(bwenVerifiedSolverProc workLen outLen hout).Returns ins obs` for Box-LASSO /
-NNLS / BVLS at `ρ = 0`! -/
+NNLS / BVLS at `ρ = 0`, where `hRun` (`work[48] = P.n ≠ 0`) witnesses passing 8-byte pointer
+alignment and `bwenVsolvWorkBytes P.n P.p P.ng ≤ workLen ∧ workLen % 8 = 0`! -/
 public theorem bwen_vsolv_rho0_convergence_sound
     {workLen outLen : Nat} {hout : outLen ≤ workLen}
     {ins : NativeInputs} {obs : NativeObs}
