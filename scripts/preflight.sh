@@ -336,6 +336,12 @@ import sys
 
 root = Path(sys.argv[1]).resolve()
 sys.path.insert(0, str(root / "scripts"))
+from _lean_lexer import (  # noqa: E402
+    ATTR_OVERRIDE_PRE_RE as attr_override_pre_re,
+    AXIOM_BYPASS_RE as axiom_bypass_re,
+    AXIOM_DECL_CTOR_RE as axiom_decl_re,
+    REPO_P03_PRE_RE as p03_pre_re,
+)
 from lean_imports import (  # noqa: E402
     compute_import_closure,
     parse_imports,
@@ -548,19 +554,8 @@ if (
     sys.exit(run_full_static())
 
 # Pre-screen only dirty, untracked, or uncached `.lean` files using exact
-# repo-wide triggers from native/check.sh; any candidate hit delegates to
-# full `native/check.sh --static-only` for exact comment/string stripping & msgs.
-axiom_decl_re = re.compile(r"(?<![A-Za-z0-9_'])axiomDecl(?![A-Za-z0-9_'])")
-axiom_bypass_re = re.compile(
-    r"(?<![A-Za-z0-9_'])(?:axiomInfo|AxiomVal|addDeclWithoutChecking|elabAxiom)(?![A-Za-z0-9_'])"
-)
-p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|elabAxiom|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
-    r"|evalDecideCore|elabDecideConfig|DecideConfig|native|config|skipKernelTC|addDeclCore"
-    r"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp|externAttr"
-    r"|implementedByAttr|Attribute)\b|«decide»"
-)
-attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
+# repo-wide triggers imported from `_lean_lexer` (shared with `native/check.sh`);
+# any candidate hit delegates to full `native/check.sh --static-only`.
 
 
 def _is_protected_native_mod(mod: str) -> bool:
