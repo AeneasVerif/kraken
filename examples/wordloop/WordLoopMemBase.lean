@@ -430,4 +430,30 @@ theorem atBytes_append_base0 {bs₁ bs₂ : List UInt8} (hfit : bs₁.length + b
       rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [hnone1, Option.or_none, hidx]
 
+/-! ## 5. Axiom Audit (`<= std3`, `0` sorry, `0` custom axioms) -/
+
+/-- info:
+'WordLoopMem.ofBytes_toBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.ofBytes_toBytes
+
+/-- info:
+'WordLoopMem.ofInt_ofBytes_toBytes' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.ofInt_ofBytes_toBytes
+
+/-- info:
+'WordLoopMem.domBelow_adjoin' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.domBelow_adjoin
+
+/-- info:
+'WordLoopMem.atBytes_append_base0' depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.atBytes_append_base0
+
 end WordLoopMem

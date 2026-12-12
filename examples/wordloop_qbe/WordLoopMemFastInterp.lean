@@ -8,6 +8,10 @@ import LeanQbe.T.FastInterp.Pack64Lemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.FastInterp.Entry
+meta import LeanQbe.T.FastInterp.Pack64
+meta import WordLoopMemQbe
+meta import WordLoopMemDemo
 
 /-!
 # FastInterp Soundness & Reference-Interpreter Equality for WordLoop (`WordLoopMemFastInterp`)
@@ -15,10 +19,11 @@ meta import LeanQbe.T.Native.Std3Guard
 Delivers **Goal 3** and **Goal 4** (`0` sorry, `0` custom axioms):
 
 1. **Goal 3 (`FastInterp` Soundness for WordLoop):**
-   - Arbitrary-signature soundness (`fastInterp_sound_general`): for ANY `sig : List FnTy`,
+   - Arbitrary-signature soundness (`fastInterp_sound_general` for `VM.runSafe`, and
+     `fastInterp_pack64_sound_general` for checked `Pack64VM`): for ANY `sig : List FnTy`,
      ANY well-formed `WordLoopMem` module `mod`, and ANY `fn ∈ (toT mod).fns` with `ModuleOk` and
-     `Func.wp` on base-0 linear memory `mem0`, `FastInterp` (`VM.runSafe` & `Pack64VM`) terminates
-     and satisfies the postcondition.
+     `Func.wp` on base-0 linear memory `mem0`, `FastInterp` (`VM.runSafe` and checked `Pack64VM`)
+     terminates and satisfies the postcondition.
    - 3-ByteArray call runners:
      * `fastInterpCall`: fuel-free `VM.runSafe` (zero fallback).
      * `fastInterpPack64CallChecked`: fuel-free `Pack64VM` (`runPackedSafe`) with checked
@@ -92,12 +97,12 @@ private theorem encTup_ret1_i64 {rs : List Ty} (h : rs = [i64]) (r : Tup Val rs)
   apply BitVec.eq_of_toNat_eq
   simp
 
-/-- **Goal 3 (Arbitrary-Signature `FastInterp` Soundness for `WordLoopMem`):**
+/-- **Goal 3 (Arbitrary-Signature `FastInterp` `VM.runSafe` Soundness for `WordLoopMem`):**
 For ANY signature `sig : List FnTy`, ANY well-formed `WordLoopMem` module `mod : PModuleTy sig`
 compiled via `FastInterp.compile (toT mod) = .ok P`, ANY `fn ∈ (toT mod).fns` with `fn.rs = [i64]`
 and `ModuleOk Γ (toT mod)`, and ANY base-0 `Func.wp` contract on `mem0` (`mem0.size < USize.size`),
-`VM.runSafe` (and any `checkPacked`-validated `Pack64VM`) terminates safely and refines a post-state
-`(rc, m')` satisfying `Post`. -/
+`VM.runSafe` terminates safely and refines a post-state `(rc, m')` satisfying `PostFn`.
+See `fastInterp_pack64_sound_general` immediately below for the checked `Pack64VM` counterpart. -/
 theorem fastInterp_sound_general {sig : List FnTy} {mod : PModuleTy sig}
     {Γ : Env} (hModOk : ModuleOk Γ (toT mod))
     {P : FastInterp.Prog} (hc : FastInterp.compile (toT mod) = .ok P)
@@ -149,6 +154,36 @@ theorem fastInterp_sound_general {sig : List FnTy} {mod : PModuleTy sig}
       rw [VM.runSafe_eq_slow]; exact hrs
     rw [h1]
     exact hPost
+
+/-- **Goal 3 (Arbitrary-Signature Checked `Pack64VM` Soundness for `WordLoopMem`):**
+For ANY signature `sig : List FnTy`, ANY well-formed `WordLoopMem` module `mod : PModuleTy sig`
+compiled via `FastInterp.compile (toT mod) = .ok P` with `hchk : checkPacked P pp = true`, ANY
+`fn ∈ (toT mod).fns` with `fn.rs = [i64]` and `ModuleOk Γ (toT mod)`, and ANY base-0 `Func.wp`
+contract on `mem0` (`mem0.size < USize.size`), `runPackedSafe` terminates safely and refines a
+post-state `(rc, m')` satisfying `PostFn`. -/
+theorem fastInterp_pack64_sound_general {sig : List FnTy} {mod : PModuleTy sig}
+    {Γ : Env} (hModOk : ModuleOk Γ (toT mod))
+    {P : FastInterp.Prog} (hc : FastInterp.compile (toT mod) = .ok P)
+    (pp : PackedProg) (hchk : checkPacked P pp = true)
+    {fn : Fn} (hfn : fn ∈ (toT mod).fns) (hRs : fn.rs = [i64])
+    (args : Tup Val fn.as) (mem0 : ByteArray) (hFit : mem0.size < USize.size)
+    {PostFn : BitVec 64 → _root_.Mem 64 → Prop}
+    (hwp : Func.wp (Env.ofModule (toT mod) Γ) fn.body args (mem0.data.toList.At 0#64)
+      (fun r m' => PostFn (hRs ▸ r).1 m') (fun _ _ _ _ => False)) :
+    let entryIdx := (P.findFn fn.name).getD 0
+    let entryInfo := P.fns[entryIdx]?.getD default
+    let s0 := initVMState entryInfo (encTup args) mem0
+    ∃ (hs : VM.SafeHalts P s0) (m' : _root_.Mem 64),
+      let res := runPackedSafe P pp hchk s0.pc s0.lo s0.hi s0.mem s0.stk s0.retCount hs
+      res.2.size = mem0.size ∧
+      MemRefines res.2 m' ∧
+      PostFn (res.1.headD 0).toBitVec m' := by
+  obtain ⟨hs, m', hsz, href, hpost⟩ :=
+    fastInterp_sound_general hModOk hc hfn hRs args mem0 hFit hwp
+  refine ⟨hs, m', ?_, ?_, ?_⟩
+  · simpa only [Pack64VM.runPackedSafe_sound] using hsz
+  · simpa only [Pack64VM.runPackedSafe_sound] using href
+  · simpa only [Pack64VM.runPackedSafe_sound] using hpost
 
 private theorem encTup_cast_eq {ts : List Ty} (h : ts = [i64, i64, i64, i64, i64, i64])
     (xs : Tup Val [i64, i64, i64, i64, i64, i64]) :
@@ -568,6 +603,38 @@ theorem demoMod_fastInterp_eq_refInterp
   exact (fastInterpPack64CallChecked_sound Demo.demoMod_wf hsafe hc pp hchk hFitG
     hspec).symm
 
+/-- Checked `Pack64VM` `SoundCallInterp` corollary on `Demo.demoMod`: given only the
+`checkPacked` validation condition `hpack` (verified at build time by the `#guard` below;
+`Pack64.checkPacked` is intentionally non-exposed in Tier 0 for `.olean` size),
+`fastInterpPack64CallInterp` equals `refCallInterp` and `Demo.demoExpected`. -/
+theorem demoMod_fastInterpPack64_eq_refInterp_uncond (bs₁ bs₂ bs₃ : ByteArray)
+    (hpack : (match FastInterp.compile demoModT with
+      | .ok P => checkPacked P (packProg P)
+      | .error _ => false) = true)
+    (hFit : 16 + bs₁.size + bs₂.size + bs₃.size < USize.size) :
+    have hFit64 : 16 + bs₁.size + bs₂.size + bs₃.size < 2 ^ 64 :=
+      Nat.lt_of_lt_of_le hFit USize.size_le
+    have hspec := Demo.demoMod_callSpec bs₁ bs₂ bs₃ hFit64
+    have hsafe := hspec.toSafe Demo.demoMod_wf.toParametric
+    let hdom : FastInterpPack64Dom Demo.demoMod bs₁ bs₂ bs₃ :=
+      ⟨hpack, by rw [demoMod_globBytes_size]; exact hFit⟩
+    fastInterpPack64CallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom =
+      refCallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe trivial ∧
+    fastInterpPack64CallInterp.run Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe hdom =
+      Demo.demoExpected bs₁ bs₂ bs₃ := by
+  intro hFit64 hspec hsafe hdom
+  refine ⟨fastInterpPack64CallInterp_eq_refCallInterp Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe
+      hdom ⟨_, hspec⟩, ?_⟩
+  exact (fastInterpPack64CallInterp.sound Demo.demoMod Demo.demoMod_wf bs₁ bs₂ bs₃ hsafe
+    hdom _ hspec).symm
+
+-- Build-time witness that `FastInterpPack64Dom` is inhabited on `Demo.demoMod`
+-- (`FastInterp.compile demoModT = .ok P` with `checkPacked P (packProg P) = true`).
+#guard
+  match FastInterp.compile demoModT with
+  | .error _ => false
+  | .ok P => checkPacked P (packProg P)
+
 /-! ## 5. Purity & Axiom Audit (`#assert_std3` on QBE Lowering; `#print axioms` on FastInterp) -/
 
 #assert_std3 WordLoopMem.toT_wf
@@ -580,6 +647,20 @@ depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
 #print axioms WordLoopMem.FastInterpBridge.fastInterp_sound_general
+
+/-- info:
+'WordLoopMem.FastInterpBridge.fastInterp_pack64_sound_general'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.FastInterpBridge.fastInterp_pack64_sound_general
+
+/-- info:
+'WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_uncond'
+depends on axioms: [propext, Classical.choice, Quot.sound]
+-/
+#guard_msgs (whitespace := lax) in
+#print axioms WordLoopMem.FastInterpBridge.demoMod_fastInterpPack64_eq_refInterp_uncond
 
 /-- info:
 'WordLoopMem.FastInterpBridge.fastInterpCall_sound'
