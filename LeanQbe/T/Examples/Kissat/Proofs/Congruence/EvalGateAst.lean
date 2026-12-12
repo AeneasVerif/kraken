@@ -31,47 +31,47 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 
 /-! ## 1. Transparent AST Sub-Expressions (`evUnitExpr`..`evTag1Expr`) -/
 
-public abbrev evL2 {V : Ty → Type} {L : List Ty → Type} {a b r : Ty}
+public noncomputable abbrev evL2 {V : Ty → Type} {L : List Ty → Type} {a b r : Ty}
     (c : OpCode [a, b] [r]) (x : Arg V a) (y : Arg V b)
     (k : V r → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨c, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev evCmp32 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evCmp32 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i32) (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.cmp op i32 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev evCmp64 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evCmp64 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i64) (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.cmp op i64 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public abbrev evLd32 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evLd32 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.zext 32 64, (.var idx, ())⟩ fun (a, ()) =>
   .let_ ⟨.mul i64, (.var a, (.imm 4, ()))⟩ fun (b, ()) =>
   .let_ ⟨.add i64, (.var arr, (.var b, ()))⟩ fun (c, ()) =>
   .load i32 (.var c) k
 
-public abbrev evLdK32 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evLdK32 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (imm : BitVec 32) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.sext 32 64, (.imm imm, ())⟩ fun (a, ()) =>
   .let_ ⟨.mul i64, (.var a, (.imm 4, ()))⟩ fun (b, ()) =>
   .let_ ⟨.add i64, (.var arr, (.var b, ()))⟩ fun (c, ()) =>
   .load i32 (.var c) k
 
-public abbrev evLd8 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evLd8 {V : Ty → Type} {L : List Ty → Type}
     (arr : V i64) (idx : V i32) (k : V i8 → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.zext 32 64, (.var idx, ())⟩ fun (a, ()) =>
   .let_ ⟨.add i64, (.var arr, (.var a, ()))⟩ fun (b, ()) =>
   .load i8 (.var b) k
 
-public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
+public noncomputable abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x : V i8) (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .let_ ⟨.trunc 32 8, (.imm 0, ())⟩ fun (a, ()) =>
   .let_ ⟨.sext 8 32, (.var x, ())⟩ fun (b, ()) =>
   .let_ ⟨.sext 8 32, (.var a, ())⟩ fun (c, ()) =>
   .let_ ⟨.cmp op i32 .bool rfl, (.var b, (.var c, ()))⟩ fun (d, ()) => k d
 
-@[expose] public def evAddBinStepExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evAddBinStepExpr {V : Ty → Type} {L : List Ty → Type}
     (h ld3 : V i64) (lhs : V i32) (imm : BitVec 32) (ch_in : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   evL2 (.xor i32) (.var lhs) (.imm 1) fun vx =>
@@ -93,7 +93,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jnz (.var rp) (.jump Jg2 (.imm true, ())) (.ret (.imm 2, ())) ) (
   .jump Jg2 (ch_in, ()) ) ) )
 
-@[expose] public def evAddBinStepVoidExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evAddBinStepVoidExpr {V : Ty → Type} {L : List Ty → Type}
     (h ld3 : V i64) (lhs : V i32) (imm : BitVec 32)
     (k : Expr V L [i64]) : Expr V L [i64] :=
   evL2 (.xor i32) (.var lhs) (.imm 1) fun vx =>
@@ -113,7 +113,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jnz (.var rp) (.jump Jg1 ()) (.ret (.imm 2, ())) ) (
   .jump Jg1 () ) ) )
 
-@[expose] public def evUnitExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evUnitExpr {V : Ty → Type} {L : List Ty → Type}
     (h : V i64) (lit next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .call "kissat_congruence_unit_fold" (as := [i64, i32, i32]) (bs := [i64])
@@ -124,7 +124,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 1, ()))⟩ fun (v1, ()) =>
       .jnz (.var v1) (.jump J (.imm true, ())) (.jump J (chgVal, ())))
 
-@[expose] public def evEquivExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evEquivExpr {V : Ty → Type} {L : List Ty → Type}
     (h ctrl_off : V i64) (a b next_ep : V i32) (chgVal : Arg V .bool)
     (k : V .bool → Expr V L [i64]) : Expr V L [i64] :=
   .call "kissat_congruence_eval_equiv" (as := [i64, i32, i32, i32, i64]) (bs := [i64])
@@ -135,7 +135,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
       .let_ ⟨.cmp .eq i64 .bool rfl, (.var r, (.imm 1, ()))⟩ fun (v1, ()) =>
       .jnz (.var v1) (.jump J (.imm true, ())) (.jump J (chgVal, ())))
 
-@[expose] public def evFinishExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evFinishExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ld1 ld3 : V i64) (lhs : V i32) (v227 ite_rw_and chg keep : V .bool) :
     Expr V L [i64] :=
   .group (sig := [[.bool]]) (fun (_J537, ()) => .cons (fun (p537, ()) =>
@@ -168,7 +168,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     evL2 (.or i32) (.var ld544) (.imm 67108864) fun v545 =>
     .store (t := i32) (.var v545) (.var v540) ( .jump J537 (.var chg, ()) ) )
 
-@[expose] public def evHashExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evHashExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ht_off ht_sz ctrl_off ld1 ld3 v436 : V i64)
     (next_ep p334_0 p334_1 p334_2 : V i32)
     (p334_3 p334_4 _p334_5 : V .bool) (J437 : L [.bool, .bool]) : Expr V L [i64] :=
@@ -334,7 +334,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     (.jump J437 (.var p334_4, (.imm false, ()))) )
     (.jump J437 (.var p334_4, (.imm false, ())))
 
-@[expose] public def evSubstElseIfExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evSubstElseIfExpr {V : Ty → Type} {L : List Ty → Type}
     (r mode dst : V i32) (J : L [i32]) : Expr V L [i64] :=
   evCmp32 .eq (.var r) (.var mode) fun v1 =>
   .jnz (.var v1) (.jump J (.var dst, ())) (
@@ -346,14 +346,14 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
     (evL2 (.xor i32) (.var dst) (.imm 1) fun v4 => .jump J1 (.var v4, ()))
     (.jump J1 (.var r, ())) )
 
-@[expose] public def evSubstIsSimpExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evSubstIsSimpExpr {V : Ty → Type} {L : List Ty → Type}
     (is_simp : V .bool) (r mode dst : V i32) (J : L [i32]) : Expr V L [i64] :=
   .jnz (.var is_simp) (.jump J (.var r, ())) (
   .group (sig := [[i32]]) (fun (_J1, ()) => .cons (fun (p1, ()) =>
     .jump J (.var p1, ())) .nil) fun (J1, ()) =>
   evSubstElseIfExpr r mode dst J1 )
 
-@[expose] public def evTag0Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag0Expr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 ld5 : V i64)
     (next_ep p16_0 p116_0 p233_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
     (J541 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=
@@ -469,7 +469,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .jump J543 (.imm false, (.imm false, (.var p544_0, (.var p544_1, ())))) ) ) .nil)
     fun (J544, ()) => .jump J544 (.imm 0, (.imm 0, ()))
 
-@[expose] public def evTag1DedupExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag1DedupExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 : V i64) (next_ep p16_0 p116_0 p233_0 v649 p548_1 : V i32)
     (v228 : V .bool) (J543 : L [i32, i32, i32, .bool, .bool, .bool]) : Expr V L [i64] :=
   .group (sig := [[]]) (fun (_J652, ()) => .cons (fun () =>
@@ -537,7 +537,7 @@ public abbrev evSgn0 {V : Ty → Type} {L : List Ty → Type}
   .call "kissat_sort_u32" (as := [i64, i32]) (bs := []) (.var ld3, (.var p548_1, ())) fun () =>
   .jump J652 () ) (.jump J652 ()) )
 
-@[expose] public def evTag1Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def evTag1Expr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 ld5 : V i64)
     (next_ep p16_0 p116_0 p233_0 ld8 ld225 ld232 : V i32) (v228 : V .bool)
     (J543 : L [i32, i32, i32, .bool, .bool, .bool]) (J544 : L []) : Expr V L [i64] :=

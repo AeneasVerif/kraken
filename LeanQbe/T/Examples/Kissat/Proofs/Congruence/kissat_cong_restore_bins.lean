@@ -406,7 +406,7 @@ private theorem RbState.of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)}
       watches := hwt2
       inc_unsat := hs.inc_unsat }
 
-@[reducible] private def rb_dec_nb_body {rs : List Ty} (hp : BitVec 64)
+@[reducible] private noncomputable def rb_dec_nb_body {rs : List Ty} (hp : BitVec 64)
     (Js : Cont []) : Expr Val Cont rs :=
   .let_ { sig := [i64, i64], code := OpCode.add i64, args := (.var hp, .imm 504, ()) } fun pa =>
     .load i64 (.var pa.1) fun nb_v =>
@@ -423,7 +423,7 @@ private theorem RbState.of_pushWatch {F0 : CNF Nat} {F_cur : List (List Nat)}
                   .store (.var nb_d.1) (.var pa3.1) (.jump Js ()))
           (.jump Js ())
 
-@[reducible] private def rb_dec_nb_expr {rs : List Ty} (hp : BitVec 64)
+@[reducible] private noncomputable def rb_dec_nb_expr {rs : List Ty} (hp : BitVec 64)
     (next : Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ => next) .nil) fun Js =>
     rb_dec_nb_body hp Js.1
@@ -504,7 +504,7 @@ private theorem rb_bin_watch_props {h : FullHdr} {y : BitVec 32}
   · rw [hw_lo]; exact hy
   · rw [hw_lo]
 
-@[reducible] private def rb_assign_unit_step_expr (hp : BitVec 64) (lit : BitVec 32)
+@[reducible] private noncomputable def rb_assign_unit_step_expr (hp : BitVec 64) (lit : BitVec 32)
     (J_done : Cont []) : Expr Val Cont [] :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ =>
     .group (sig := [[]]) (fun _Js => .cons (fun _ => .jump J_done ()) .nil) fun Js_u =>
@@ -589,7 +589,7 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
     exact rb_dec_nb_body_wp (h := h1) (vs := vs1) (R' := R') hm1 fun nb' m2 hm2 =>
       hJs_d () m2 ⟨h1.set_num_binary nb', hs1.set_num_binary nb', hm2⟩
 
-@[reducible] private def rb_push_bins_expr (J_done : Cont []) (Js : Cont [i64])
+@[reducible] private noncomputable def rb_push_bins_expr (J_done : Cont []) (Js : Cont [i64])
     (hp bi2 : BitVec 64) (a b : BitVec 32) : Expr Val Cont [] :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ =>
     .let_ { sig := [i64, i64], code := OpCode.add i64,
@@ -726,7 +726,7 @@ private theorem rb_push_bins_wp {Γ : Env}
       | true =>
         exact wp_jnz_true rfl (hDone h3 vs3 m3 hs3 hm3')
 
-@[reducible] private def rb_else_expr (Js_3 : Cont []) (Js : Cont [i64])
+@[reducible] private noncomputable def rb_else_expr (Js_3 : Cont []) (Js : Cont [i64])
     (hp bi2 : BitVec 64) (a b : BitVec 32) (va vb : BitVec 8) : Expr Val Cont [] :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ => .jump Js_3 ()) .nil) fun Js_5 =>
     .let_ { sig := [i32], code := OpCode.trunc 32 8, args := (.imm 0, ()) } fun p =>
@@ -809,7 +809,7 @@ private theorem rb_else_wp {Γ : Env}
                 (fun h2 vs2 m2 hs2 hm2 => hJs_6 () m2 ⟨h2, vs2, hs2, hm2⟩) hOom
         }
 
-@[reducible] private def rb_step_expr (Jw Js : Cont [i64]) (hp bi2 : BitVec 64)
+@[reducible] private noncomputable def rb_step_expr (Jw Js : Cont [i64]) (hp bi2 : BitVec 64)
     (a b : BitVec 32) (va vb : BitVec 8) : Expr Val Cont [] :=
   .group (sig := [[]]) (fun _Js => .cons (fun _ => .jump Jw (.var bi2, ())) .nil) fun Js_1 =>
     .group (sig := [[]]) (fun _Js => .cons (fun _ =>

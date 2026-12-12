@@ -61,7 +61,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 /-! ## 1. Pass-1 Loop Body (`fs_pass1_body_expr`, `fs_pass1_body_wp`) -/
 
-@[expose] public def fs_pass1_post_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_pass1_post_expr {V : Ty → Type} {L : List Ty → Type}
     (hp pArena pLitMark pTmp pScr maxCand np ncand tk1 p : V i64) (hdr sz : V i32)
     (sat taut cMch ovf : V .bool) (msz : V i32)
     (Jp : L [i64, i64, i64]) : Expr V L [i64] :=
@@ -117,7 +117,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
                      (.jump Jnc.1 (.var ncand, ())))
                   jNext))))))
 
-@[expose] public def fs_pass1_step_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_pass1_step_expr {V : Ty → Type} {L : List Ty → Type}
     (hp cv64 pRepr pMinClr pArena pVals pLitMark pTmp pScr maxCand p np ncand tk1 : V i64)
     (hdr sz : V i32) (Jp : L [i64, i64, i64]) : Expr V L [i64] :=
   let jNext : Expr V L [i64] := .jump Jp (.var np, (.var ncand, (.var tk1, ())))
@@ -132,7 +132,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
                tk1 p hdr sz pk.1 pk.2.1 pk.2.2.1 pk.2.2.2.1 pk.2.2.2.2.1 Jp) .nil) fun Jk1 =>
         fs_pass1_k_expr pRepr pMinClr pArena pVals pLitMark pTmp p cv64 sz Jk1.1))
 
-@[expose] public def fs_pass1_body_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_pass1_body_expr {V : Ty → Type} {L : List Ty → Type}
     (hp cv64 tl pRepr pMinClr pArena pVals pLitMark pTmp pScr maxCand lastIrred
       p ncand ticks : V i64) (Jp : L [i64, i64, i64]) (JpEx : L []) :
     Expr V L [i64] :=
@@ -696,7 +696,7 @@ private theorem fs_carve_ar_vals (h : FullHdr) (vs : ArrVals) :
     [.arena, .values] (by decide) congFwdSubsumeArrs_nodup (by decide)
   simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
 
-private def fs_swap_slot_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_swap_slot_expr {V : Ty → Type} {L : List Ty → Type}
     (pArena pVals sp nlits : V i64) (ssz : V i32) (slot : Nat)
     (k : Expr V L [i64]) : Expr V L [i64] :=
   let sgn0 (op : CmpOp) (v : V i8) (kf : V .bool → Expr V L [i64]) : Expr V L [i64] :=
@@ -783,10 +783,11 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
   have hslot_off : (sp + BitVec.ofNat 64 (3 + slot)).toNat = sp.toNat + 3 + slot := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
       Nat.mod_eq_of_lt (by omega)]; omega
+  have hnoop_mem := hm
   rw [fs_carve_ar_vals] at hm
   let R' := ArrSet h0 (congFwdSubsumeArrs.filter (· ∉ [.arena, .values])) vs ⋆ R
   have hm' : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs.arena ⋆
-      array (t := i8) h0.values vs.values ⋆ R') m := by dsimp only [R']; framecalc
+      array (t := i8) h0.values vs.values ⋆ R') m := by dsimp only [R']; framecalc using hm
   have packMem : ∀ (ar' : List (BitVec 32)) (m' : Mem 64),
       (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar' ⋆
         array (t := i8) h0.values vs.values ⋆ R') m' →
@@ -801,6 +802,7 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
     have h2 : (vs.set .arena ar').values = vs.values := rfl
     rw [h1, h2]; dsimp only [R'] at hm1; framecalc
   clear hm
+  clear_value R'
   unfold fs_swap_slot_expr
   sym =>
     fsteps_nogrp
@@ -814,8 +816,8 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
         exact hk vs' md hst' htail' hne' hsz' hmd
     · ftactic =>
         rename_i Jd hJd
-        have hnoop : Jd () m := hJd m ⟨vs, hst, htail, fun _ _ => rfl, hsz_eq, by
-          rw [fs_carve_ar_vals]; dsimp only [R'] at hm'; framecalc⟩
+        have hnoop : Jd () m := hJd m ⟨vs, hst, htail, fun _ _ => rfl, hsz_eq, hnoop_mem⟩
+        clear hnoop_mem
       fsteps_nogrp
       · fjoin (fun _ mb => Jd () mb)
         · fsteps_nogrp
@@ -846,6 +848,10 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
                   obtain ⟨hst', htail'⟩ := fs_coreState_swapLits hst htail
                     hsp_ref hsz_eq (a := slot) (b := sk.toNat)
                     (by omega) hsk_lt hpa hpb
+                  have hpa_eq : sp.toNat + slot + 3 = sp.toNat + 3 + slot := by omega
+                  have hpb_eq : sp.toNat + sk.toNat + 3 = sp.toNat + 3 + sk.toNat := by omega
+                  have hne_sz0 : sp.toNat + 2 ≠ sp.toNat + 3 + slot := by omega
+                  have hne_sz1 : sp.toNat + 2 ≠ sp.toNat + 3 + sk.toNat := by omega
                   let ar' := (vs.arena.set (sp.toNat + 3 + slot)
                     (vs.arena[sp.toNat + 3 + sk.toNat]'hpb)).set
                     (sp.toNat + 3 + sk.toNat)
@@ -853,13 +859,11 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
                   have hsz' : arenaClauseSize ar' sp.toNat = ssz.toNat := by
                     unfold arenaClauseSize
                     dsimp only [ar']
-                    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
+                    rw [List.getElem?_set_ne hne_sz1.symm, List.getElem?_set_ne hne_sz0.symm]
                     exact hsz_eq
                   have hpk_eq : pk2 = ar' := by
                     subst hpk2 hpk1
                     dsimp only [ar']
-                    have hpa_eq : sp.toNat + slot + 3 = sp.toNat + 3 + slot := by omega
-                    have hpb_eq : sp.toNat + sk.toNat + 3 = sp.toNat + 3 + sk.toNat := by omega
                     simp only [hpa_eq, hpb_eq]
                   have hmar' : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar' ⋆
                       array (t := i8) h0.values vs.values ⋆ R') m_sw := by
@@ -870,7 +874,7 @@ private theorem fs_swap_slot_wp (Γ : Env) {F0 : CNF Nat} {F_cur : List (List Na
       · ftactic => exact hnoop
       · ftactic => exact hnoop
 
-private def fs_prepass_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_prepass_expr {V : Ty → Type} {L : List Ty → Type}
     (hp pArena pVals nlits : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i64]]) (fun Jsp => .cons (fun sp =>
     .let_ ⟨.add i64, (.var hp, (.imm 48, ()))⟩ fun p1 =>
@@ -1071,36 +1075,312 @@ private theorem fs_pairs_cpFromTmp {P : BitVec 32 → BitVec 32 → Prop} {scr :
       List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
     exact ht i hsi hi
 
-private def fs_mergesort_expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def fs_shl1_expr {V : Ty → Type} {L : List Ty → Type}
+    (x : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
+  .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun s =>
+  .let_ ⟨.shl i64, (.var x, (.var s.1, ()))⟩ fun y => kf y.1
+
+private noncomputable def fs_addr0_expr {V : Ty → Type} {L : List Ty → Type}
+    (pScr idx : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
+  fs_shl1_expr idx fun a =>
+  .let_ ⟨.mul i64, (.var a, (.imm 4, ()))⟩ fun b =>
+  .let_ ⟨.add i64, (.var pScr, (.var b.1, ()))⟩ fun c => kf c.1
+
+private noncomputable def fs_addr1_expr {V : Ty → Type} {L : List Ty → Type}
+    (pScr idx : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
+  fs_shl1_expr idx fun a =>
+  .let_ ⟨.add i64, (.var a, (.imm 1, ()))⟩ fun a1 =>
+  .let_ ⟨.mul i64, (.var a1.1, (.imm 4, ()))⟩ fun b =>
+  .let_ ⟨.add i64, (.var pScr, (.var b.1, ()))⟩ fun c => kf c.1
+
+private noncomputable def fs_cpToTmp_expr {V : Ty → Type} {L : List Ty → Type}
+    (pScr ncand o src : V i64) (kf : Expr V L [i64]) : Expr V L [i64] :=
+  .let_ ⟨.add i64, (.var ncand, (.var o, ()))⟩ fun d0 =>
+  fs_addr0_expr pScr d0.1 fun da0 => fs_addr0_expr pScr src fun sa0 =>
+  .load i32 (.var sa0) fun v0 =>
+  .store (t := i32) (.var v0) (.var da0)
+    (.let_ ⟨.add i64, (.var ncand, (.var o, ()))⟩ fun d1 =>
+     fs_addr1_expr pScr d1.1 fun da1 => fs_addr1_expr pScr src fun sa1 =>
+     .load i32 (.var sa1) fun v1 =>
+     .store (t := i32) (.var v1) (.var da1) kf)
+
+private noncomputable def fs_cpFromTmp_expr {V : Ty → Type} {L : List Ty → Type}
+    (pScr ncand cp : V i64) (kf : Expr V L [i64]) : Expr V L [i64] :=
+  fs_addr0_expr pScr cp fun da0 =>
+  .let_ ⟨.add i64, (.var ncand, (.var cp, ()))⟩ fun s0 =>
+  fs_addr0_expr pScr s0.1 fun sa0 => .load i32 (.var sa0) fun v0 =>
+  .store (t := i32) (.var v0) (.var da0)
+    (fs_addr1_expr pScr cp fun da1 =>
+     .let_ ⟨.add i64, (.var ncand, (.var cp, ()))⟩ fun s1 =>
+     fs_addr1_expr pScr s1.1 fun sa1 => .load i32 (.var sa1) fun v1 =>
+     .store (t := i32) (.var v1) (.var da1) kf)
+
+private theorem fs_shl1_toNat (x : BitVec 64) (hx : x.toNat < 2 ^ 30) :
+    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
+    Nat.mod_eq_of_lt (by omega)]
+
+private theorem fs_cpToTmp_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {pScr ncand o src : Val i64} {st scrLen : Nat} {scr : List (BitVec 32)}
+    {kf : Expr Val Cont [i64]}
+    (_hscr_lt : scrLen < 2 ^ 28) (hlen : scr.length = scrLen) (hcap : 4 * ncand.toNat ≤ scrLen)
+    (hsrc : src.toNat < ncand.toNat) (ho : o.toNat < ncand.toNat)
+    (hp : CongPairsOk P scr ncand.toNat) (ht : FsTmpPairsOk P scr ncand.toNat st o.toNat)
+    (hm : (array (t := i32) pScr scr ⋆ R) m)
+    (hk : ∀ scr' m', scr'.length = scrLen → CongPairsOk P scr' ncand.toNat →
+      FsTmpPairsOk P scr' ncand.toNat st (o.toNat + 1) →
+      (array (t := i32) pScr scr' ⋆ R) m' → wp Γ Q X kf m') :
+    wp Γ Q X (fs_cpToTmp_expr pScr ncand o src kf) m := by
+  unfold fs_cpToTmp_expr fs_addr0_expr fs_addr1_expr fs_shl1_expr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
+      obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpToTmp src.toNat
+        (hlen ▸ hcap) hsrc ho hp ht (by omega) (by omega)
+      subst hpk2 hpk1
+      rw [List.getElem_set_ne (by omega)] at hm_sw
+      exact hk _ m_sw (hl'.trans hlen) hp' ht' hm_sw
+
+private theorem fs_cpFromTmp_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {pScr ncand cp : Val i64} {st en scrLen : Nat} {scr : List (BitVec 32)}
+    {kf : Expr Val Cont [i64]}
+    (_hscr_lt : scrLen < 2 ^ 28) (hlen : scr.length = scrLen) (hcap : 4 * ncand.toNat ≤ scrLen)
+    (hen : en ≤ ncand.toNat) (hcp1 : st ≤ cp.toNat) (hcp2 : cp.toNat < en)
+    (hp : CongPairsOk P scr ncand.toNat) (ht : FsTmpPairsOk P scr ncand.toNat st en)
+    (hm : (array (t := i32) pScr scr ⋆ R) m)
+    (hk : ∀ scr' m', scr'.length = scrLen → CongPairsOk P scr' ncand.toNat →
+      FsTmpPairsOk P scr' ncand.toNat st en →
+      (array (t := i32) pScr scr' ⋆ R) m' → wp Γ Q X kf m') :
+    wp Γ Q X (fs_cpFromTmp_expr pScr ncand cp kf) m := by
+  unfold fs_cpFromTmp_expr fs_addr0_expr fs_addr1_expr fs_shl1_expr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
+      obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpFromTmp cp.toNat
+        (hlen ▸ hcap) hen hcp1 hcp2 hp ht (by omega) (by omega)
+      subst hpk2 hpk1
+      rw [List.getElem_set_ne (by omega)] at hm_sw
+      exact hk _ m_sw (hl'.trans hlen) hp' ht' hm_sw
+
+private noncomputable def fs_merge_run_expr {V : Ty → Type} {L : List Ty → Type}
+    (pScr ncand st md en : V i64) (Jst : L [i64]) : Expr V L [i64] :=
+  .group (sig := [[i64, i64, i64]]) (fun Jlro => .cons (fun lro =>
+    .group (sig := [[]]) (fun _Jex1 => .cons (fun _ =>
+      .group (sig := [[i64, i64]]) (fun Jl => .cons (fun lo =>
+        .let_ ⟨.cmp .ult i64 .bool rfl, (.var lo.1, (.var md, ()))⟩ fun cl2 =>
+        .jnz (.var cl2.1)
+          (fs_cpToTmp_expr pScr ncand lo.2.1 lo.1
+            (.let_ ⟨.add i64, (.var lo.1, (.imm 1, ()))⟩ fun l1 =>
+             .let_ ⟨.add i64, (.var lo.2.1, (.imm 1, ()))⟩ fun o1 =>
+             .jump Jl.1 (.var l1.1, (.var o1.1, ()))))
+          (.group (sig := [[i64, i64]]) (fun Jr => .cons (fun ro =>
+            .let_ ⟨.cmp .ult i64 .bool rfl, (.var ro.1, (.var en, ()))⟩ fun cr2 =>
+            .jnz (.var cr2.1)
+              (fs_cpToTmp_expr pScr ncand ro.2.1 ro.1
+                (.let_ ⟨.add i64, (.var ro.1, (.imm 1, ()))⟩ fun r1 =>
+                 .let_ ⟨.add i64, (.var ro.2.1, (.imm 1, ()))⟩ fun o1 =>
+                 .jump Jr.1 (.var r1.1, (.var o1.1, ()))))
+              (.group (sig := [[i64]]) (fun Jcp => .cons (fun cp =>
+                .let_ ⟨.cmp .ult i64 .bool rfl, (.var cp.1, (.var en, ()))⟩ fun ccp =>
+                .jnz (.var ccp.1)
+                  (fs_cpFromTmp_expr pScr ncand cp.1
+                    (.let_ ⟨.add i64, (.var cp.1, (.imm 1, ()))⟩ fun cp1 =>
+                     .jump Jcp.1 (.var cp1.1, ())))
+                  (.jump Jst (.var en, ()))) .nil)
+                fun Jcp => .jump Jcp.1 (.var st, ()))) .nil)
+            fun Jr => .jump Jr.1 (.var lro.2.1, (.var lo.2.1, ())))) .nil)
+        fun Jl => .jump Jl.1 (.var lro.1, (.var lro.2.2.1, ()))) .nil) fun Jex1 =>
+    .let_ ⟨.cmp .ult i64 .bool rfl, (.var lro.1, (.var md, ()))⟩ fun cl1 =>
+    .jnz (.var cl1.1)
+      (.let_ ⟨.cmp .ult i64 .bool rfl, (.var lro.2.1, (.var en, ()))⟩ fun cr1 =>
+       .jnz (.var cr1.1)
+         (.group (sig := [[i64, i64]]) (fun _Jif => .cons (fun lr =>
+           .let_ ⟨.add i64, (.var lro.2.2.1, (.imm 1, ()))⟩ fun o1 =>
+           .jump Jlro.1 (.var lr.1, (.var lr.2.1, (.var o1.1, ())))) .nil) fun Jif =>
+          fs_addr0_expr pScr lro.1 fun al => .load i32 (.var al) fun kl =>
+          fs_addr0_expr pScr lro.2.1 fun ar => .load i32 (.var ar) fun kr =>
+          .let_ ⟨.cmp .ule i32 .bool rfl, (.var kl, (.var kr, ()))⟩ fun cle =>
+          .jnz (.var cle.1)
+            (fs_cpToTmp_expr pScr ncand lro.2.2.1 lro.1
+              (.let_ ⟨.add i64, (.var lro.1, (.imm 1, ()))⟩ fun l1 =>
+               .jump Jif.1 (.var l1.1, (.var lro.2.1, ()))))
+            (fs_cpToTmp_expr pScr ncand lro.2.2.1 lro.2.1
+              (.let_ ⟨.add i64, (.var lro.2.1, (.imm 1, ()))⟩ fun r1 =>
+               .jump Jif.1 (.var lro.1, (.var r1.1, ())))))
+         (.jump Jex1.1 ()))
+      (.jump Jex1.1 ())) .nil)
+    fun Jlro => .jump Jlro.1 (.var st, (.var md, (.var st, ())))
+
+private theorem fs_merge_run_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop}
+    {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mst : Mem 64}
+    {pScr ncand st md en : Val i64} {scrLen : Nat} {scr_s : List (BitVec 32)}
+    {Jst : Cont [i64]}
+    (hscr_lt : scrLen < 2 ^ 28) (hlen_s : scr_s.length = scrLen) (hcap : 4 * ncand.toNat ≤ scrLen)
+    (hst_md : st.toNat < md.toNat) (hmd_en : md.toNat ≤ en.toNat) (hen_le : en.toNat ≤ ncand.toNat)
+    (hp_s : CongPairsOk P scr_s ncand.toNat)
+    (hm_s : (array (t := i32) pScr scr_s ⋆ R) mst)
+    (hJst : ∀ scr' m', scr'.length = scrLen → CongPairsOk P scr' ncand.toNat →
+      (array (t := i32) pScr scr' ⋆ R) m' → Jst (en, ()) m') :
+    wp Γ Q X (fs_merge_run_expr pScr ncand st md en Jst) mst := by
+  unfold fs_merge_run_expr
+  sym =>
+    floop_inv
+      (inv := fun (l, r, o, ()) mlro => ∃ scr, st.toNat ≤ l.toNat ∧
+        l.toNat ≤ md.toNat ∧ md.toNat ≤ r.toNat ∧ r.toNat ≤ en.toNat ∧
+        o.toNat = l.toNat + r.toNat - md.toNat ∧
+        scr.length = scrLen ∧ CongPairsOk P scr ncand.toNat ∧
+        FsTmpPairsOk P scr ncand.toNat st.toNat o.toNat ∧
+        (array (t := i32) pScr scr ⋆ R) mlro)
+      (μ := fun (l, r, _, ()) => (md.toNat - l.toNat) + (en.toNat - r.toNat))
+    · fsteps
+      ftactic =>
+        exact ⟨scr_s, Nat.le_refl _, Nat.le_of_lt hst_md, Nat.le_refl _,
+          hmd_en, by omega, hlen_s, hp_s, fun _ h1 h2 => by omega, hm_s⟩
+    · ftactic => rename_i mlro _ scr1 hsl hlm hmr hre ho_eq hlen1 hp1 ht1 hm1
+      fjoin0_same
+      · floop_inv
+          (inv := fun (l2, o2, ()) mlo => ∃ scr, st.toNat ≤ l2.toNat ∧
+            l2.toNat ≤ md.toNat ∧
+            o2.toNat = l2.toNat + r.toNat - md.toNat ∧
+            scr.length = scrLen ∧ CongPairsOk P scr ncand.toNat ∧
+            FsTmpPairsOk P scr ncand.toNat st.toNat o2.toNat ∧
+            (array (t := i32) pScr scr ⋆ R) mlo)
+          (μ := fun (l2, _, ()) => md.toNat - l2.toNat)
+        · fsteps
+          ftactic => exact ⟨scr1, hsl, hlm, ho_eq, hlen1, hp1, ht1, hm1⟩
+        · ftactic => rename_i mlo ihl2 scr2 hsl2 hlm2 ho2 hlen2 hp2 ht2 hm2
+          fsteps_nogrp
+          · ftactic =>
+              have hl2_lt : l2.toNat < md.toNat := by assumption
+              have hl21 : (l2 + 1).toNat = l2.toNat + 1 := by
+                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+              have ho21 : (o2 + 1).toNat = o2.toNat + 1 := by
+                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+              refine fs_cpToTmp_wp Γ hscr_lt hlen2 hcap (by dsimp only; omega)
+                (by dsimp only; omega) hp2 ht2 hm2
+                fun scr' m_sw hl' hp' ht' hm_sw => ?_
+              sym =>
+                fsteps
+                · tactic => rw [hl21]; omega
+                · ftactic =>
+                    exact ⟨scr', by rw [hl21]; omega, by rw [hl21]; omega,
+                      by rw [hl21, ho21]; omega, hl', hp', by rw [ho21]; exact ht', hm_sw⟩
+          · ftactic => have hlm2_eq : l2.toNat = md.toNat := by omega
+            floop_inv
+              (inv := fun (r2, o3, ()) mro => ∃ scr, md.toNat ≤ r2.toNat ∧
+                r2.toNat ≤ en.toNat ∧ o3.toNat = r2.toNat ∧
+                scr.length = scrLen ∧ CongPairsOk P scr ncand.toNat ∧
+                FsTmpPairsOk P scr ncand.toNat st.toNat o3.toNat ∧
+                (array (t := i32) pScr scr ⋆ R) mro)
+              (μ := fun (r2, _, ()) => en.toNat - r2.toNat)
+            · fsteps
+              ftactic => exact ⟨scr2, hmr, hre, by omega, hlen2, hp2, ht2, hm2⟩
+            · ftactic => rename_i mro _ scr3 hmr3 hre3 ho3 hlen3 hp3 ht3 hm3
+              fsteps_nogrp
+              · ftactic =>
+                  have hr2_lt : r2.toNat < en.toNat := by assumption
+                  have hr21 : (r2 + 1).toNat = r2.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega)]
+                  have ho31 : (o3 + 1).toNat = o3.toNat + 1 := by
+                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                      Nat.mod_eq_of_lt (by omega)]
+                  refine fs_cpToTmp_wp Γ hscr_lt hlen3 hcap (by dsimp only; omega)
+                    (by dsimp only; omega) hp3 ht3 hm3
+                    fun scr' m_sw hl' hp' ht' hm_sw => ?_
+                  sym =>
+                    fsteps
+                    · tactic => rw [hr21]; omega
+                    · ftactic =>
+                        exact ⟨scr', by rw [hr21]; omega, by rw [hr21]; omega,
+                          by rw [hr21, ho31]; omega, hl', hp', by rw [ho31]; exact ht', hm_sw⟩
+              · ftactic =>
+                  have hre3_eq : r2.toNat = en.toNat := by omega
+                  have ht_en : FsTmpPairsOk P scr3 ncand.toNat st.toNat en.toNat := by
+                    rwa [← hre3_eq, ← ho3]
+                floop_inv
+                  (inv := fun (cp, ()) mcp => ∃ scr, st.toNat ≤ cp.toNat ∧
+                    cp.toNat ≤ en.toNat ∧ scr.length = scrLen ∧
+                    CongPairsOk P scr ncand.toNat ∧
+                    FsTmpPairsOk P scr ncand.toNat st.toNat en.toNat ∧
+                    (array (t := i32) pScr scr ⋆ R) mcp)
+                  (μ := fun (cp, ()) => en.toNat - cp.toNat)
+                · fsteps
+                  ftactic =>
+                    exact ⟨scr3, Nat.le_refl _, by omega, hlen3, hp3, ht_en, hm3⟩
+                · ftactic => rename_i mcp _ scr4 hsc4 hce4 hlen4 hp4 ht4 hm4
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hcp_lt : cp.toNat < en.toNat := by assumption
+                      have hcp1 : (cp + 1).toNat = cp.toNat + 1 := by
+                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                          Nat.mod_eq_of_lt (by omega)]
+                      refine fs_cpFromTmp_wp Γ hscr_lt hlen4 hcap hen_le hsc4 hcp_lt hp4 ht4 hm4
+                        fun scr' m_sw hl' hp' ht' hm_sw => ?_
+                      sym =>
+                        fsteps
+                        · tactic => rw [hcp1]; omega
+                        · ftactic =>
+                            exact ⟨scr', by rw [hcp1]; omega, by rw [hcp1]; omega,
+                              hl', hp', ht', hm_sw⟩
+                  · ftactic => exact hJst scr4 mcp hlen4 hp4 hm4
+      · fsteps_nogrp
+        ftactic =>
+          have hl_lt : l.toNat < md.toNat := by assumption
+          have hr_lt : r.toNat < en.toNat := by assumption
+          have hl1 : (l + 1).toNat = l.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hr1 : (r + 1).toNat = r.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have ho1 : (o + 1).toNat = o.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+        fjoin!
+          (fun (l', r', ()) mif => ∃ scr, st.toNat ≤ l'.toNat ∧
+            l'.toNat ≤ md.toNat ∧ md.toNat ≤ r'.toNat ∧ r'.toNat ≤ en.toNat ∧
+            l'.toNat + r'.toNat = l.toNat + r.toNat + 1 ∧
+            scr.length = scrLen ∧ CongPairsOk P scr ncand.toNat ∧
+            FsTmpPairsOk P scr ncand.toNat st.toNat (o.toNat + 1) ∧
+            (array (t := i32) pScr scr ⋆ R) mif)
+        · fsteps
+          · tactic => omega
+          · ftactic =>
+              rename_i _ mif scr' hsl' hlm' hmr' hre' hsum' hlen' hp' ht' hm'
+              exact ⟨scr', hsl', hlm', hmr', hre', by rw [ho1]; omega, hlen', hp',
+                by rw [ho1]; exact ht', hm'⟩
+        · ftactic =>
+            rename_i Jif hJif
+            unfold fs_addr0_expr fs_shl1_expr
+          fsteps_nogrp
+          · ftactic =>
+              refine fs_cpToTmp_wp Γ hscr_lt hlen1 hcap (by dsimp only; omega)
+                (by dsimp only; omega) hp1 ht1 hm1
+                fun scr' m_sw hl' hp' ht' hm_sw => ?_
+              sym =>
+                fsteps
+                ftactic =>
+                  exact ⟨scr', by rw [hl1]; omega, by rw [hl1]; omega,
+                    hmr, hre, by rw [hl1]; omega, hl', hp', ht', hm_sw⟩
+          · ftactic =>
+              refine fs_cpToTmp_wp Γ hscr_lt hlen1 hcap (by dsimp only; omega)
+                (by dsimp only; omega) hp1 ht1 hm1
+                fun scr' m_sw hl' hp' ht' hm_sw => ?_
+              sym =>
+                fsteps
+                ftactic =>
+                  exact ⟨scr', hsl, hlm, by rw [hr1]; omega,
+                    by rw [hr1]; omega, by rw [hr1]; omega, hl', hp', ht', hm_sw⟩
+
+private noncomputable def fs_mergesort_expr {V : Ty → Type} {L : List Ty → Type}
     (pScr ncand : V i64) (k : Expr V L [i64]) : Expr V L [i64] :=
-  let shl1 (x : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
-    .let_ ⟨.sext 32 64, (.imm 1, ())⟩ fun s =>
-    .let_ ⟨.shl i64, (.var x, (.var s.1, ()))⟩ fun y => kf y.1
-  let addr0 (idx : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
-    shl1 idx fun a =>
-    .let_ ⟨.mul i64, (.var a, (.imm 4, ()))⟩ fun b =>
-    .let_ ⟨.add i64, (.var pScr, (.var b.1, ()))⟩ fun c => kf c.1
-  let addr1 (idx : V i64) (kf : V i64 → Expr V L [i64]) : Expr V L [i64] :=
-    shl1 idx fun a =>
-    .let_ ⟨.add i64, (.var a, (.imm 1, ()))⟩ fun a1 =>
-    .let_ ⟨.mul i64, (.var a1.1, (.imm 4, ()))⟩ fun b =>
-    .let_ ⟨.add i64, (.var pScr, (.var b.1, ()))⟩ fun c => kf c.1
-  let cpToTmp (o src : V i64) (kf : Expr V L [i64]) : Expr V L [i64] :=
-    .let_ ⟨.add i64, (.var ncand, (.var o, ()))⟩ fun d0 =>
-    addr0 d0.1 fun da0 => addr0 src fun sa0 => .load i32 (.var sa0) fun v0 =>
-    .store (t := i32) (.var v0) (.var da0)
-      (.let_ ⟨.add i64, (.var ncand, (.var o, ()))⟩ fun d1 =>
-       addr1 d1.1 fun da1 => addr1 src fun sa1 => .load i32 (.var sa1) fun v1 =>
-       .store (t := i32) (.var v1) (.var da1) kf)
-  let cpFromTmp (cp : V i64) (kf : Expr V L [i64]) : Expr V L [i64] :=
-    addr0 cp fun da0 =>
-    .let_ ⟨.add i64, (.var ncand, (.var cp, ()))⟩ fun s0 =>
-    addr0 s0.1 fun sa0 => .load i32 (.var sa0) fun v0 =>
-    .store (t := i32) (.var v0) (.var da0)
-      (addr1 cp fun da1 =>
-       .let_ ⟨.add i64, (.var ncand, (.var cp, ()))⟩ fun s1 =>
-       addr1 s1.1 fun sa1 => .load i32 (.var sa1) fun v1 =>
-       .store (t := i32) (.var v1) (.var da1) kf)
   .group (sig := [[i64]]) (fun Jw => .cons (fun w =>
     .let_ ⟨.cmp .ult i64 .bool rfl, (.var w.1, (.var ncand, ()))⟩ fun cw =>
     .jnz (.var cw.1)
@@ -1111,53 +1391,7 @@ private def fs_mergesort_expr {V : Ty → Type} {L : List Ty → Type}
            .group (sig := [[i64]]) (fun _Jmd => .cons (fun md =>
              .let_ ⟨.add i64, (.var md.1, (.var w.1, ()))⟩ fun en0 =>
              .group (sig := [[i64]]) (fun _Jen => .cons (fun en =>
-               .group (sig := [[i64, i64, i64]]) (fun Jlro => .cons (fun lro =>
-                 .group (sig := [[]]) (fun _Jex1 => .cons (fun _ =>
-                   .group (sig := [[i64, i64]]) (fun Jl => .cons (fun lo =>
-                     .let_ ⟨.cmp .ult i64 .bool rfl, (.var lo.1, (.var md.1, ()))⟩ fun cl2 =>
-                     .jnz (.var cl2.1)
-                       (cpToTmp lo.2.1 lo.1
-                         (.let_ ⟨.add i64, (.var lo.1, (.imm 1, ()))⟩ fun l1 =>
-                          .let_ ⟨.add i64, (.var lo.2.1, (.imm 1, ()))⟩ fun o1 =>
-                          .jump Jl.1 (.var l1.1, (.var o1.1, ()))))
-                       (.group (sig := [[i64, i64]]) (fun Jr => .cons (fun ro =>
-                         .let_ ⟨.cmp .ult i64 .bool rfl, (.var ro.1, (.var en.1, ()))⟩ fun cr2 =>
-                         .jnz (.var cr2.1)
-                           (cpToTmp ro.2.1 ro.1
-                             (.let_ ⟨.add i64, (.var ro.1, (.imm 1, ()))⟩ fun r1 =>
-                              .let_ ⟨.add i64, (.var ro.2.1, (.imm 1, ()))⟩ fun o1 =>
-                              .jump Jr.1 (.var r1.1, (.var o1.1, ()))))
-                           (.group (sig := [[i64]]) (fun Jcp => .cons (fun cp =>
-                             .let_ ⟨.cmp .ult i64 .bool rfl, (.var cp.1, (.var en.1, ()))⟩
-                               fun ccp =>
-                             .jnz (.var ccp.1)
-                               (cpFromTmp cp.1
-                                 (.let_ ⟨.add i64, (.var cp.1, (.imm 1, ()))⟩ fun cp1 =>
-                                  .jump Jcp.1 (.var cp1.1, ())))
-                               (.jump Jst.1 (.var en.1, ()))) .nil)
-                             fun Jcp => .jump Jcp.1 (.var st.1, ()))) .nil)
-                         fun Jr => .jump Jr.1 (.var lro.2.1, (.var lo.2.1, ())))) .nil)
-                     fun Jl => .jump Jl.1 (.var lro.1, (.var lro.2.2.1, ()))) .nil) fun Jex1 =>
-                 .let_ ⟨.cmp .ult i64 .bool rfl, (.var lro.1, (.var md.1, ()))⟩ fun cl1 =>
-                 .jnz (.var cl1.1)
-                   (.let_ ⟨.cmp .ult i64 .bool rfl, (.var lro.2.1, (.var en.1, ()))⟩ fun cr1 =>
-                    .jnz (.var cr1.1)
-                      (.group (sig := [[i64, i64]]) (fun _Jif => .cons (fun lr =>
-                        .let_ ⟨.add i64, (.var lro.2.2.1, (.imm 1, ()))⟩ fun o1 =>
-                        .jump Jlro.1 (.var lr.1, (.var lr.2.1, (.var o1.1, ())))) .nil) fun Jif =>
-                       addr0 lro.1 fun al => .load i32 (.var al) fun kl =>
-                       addr0 lro.2.1 fun ar => .load i32 (.var ar) fun kr =>
-                       .let_ ⟨.cmp .ule i32 .bool rfl, (.var kl, (.var kr, ()))⟩ fun cle =>
-                       .jnz (.var cle.1)
-                         (cpToTmp lro.2.2.1 lro.1
-                           (.let_ ⟨.add i64, (.var lro.1, (.imm 1, ()))⟩ fun l1 =>
-                            .jump Jif.1 (.var l1.1, (.var lro.2.1, ()))))
-                         (cpToTmp lro.2.2.1 lro.2.1
-                           (.let_ ⟨.add i64, (.var lro.2.1, (.imm 1, ()))⟩ fun r1 =>
-                            .jump Jif.1 (.var lro.1, (.var r1.1, ())))))
-                      (.jump Jex1.1 ()))
-                   (.jump Jex1.1 ())) .nil)
-                 fun Jlro => .jump Jlro.1 (.var st.1, (.var md.1, (.var st.1, ())))) .nil)
+               fs_merge_run_expr pScr ncand st.1 md.1 en.1 Jst.1) .nil)
                fun Jen =>
                .let_ ⟨.cmp .ugt i64 .bool rfl, (.var en0.1, (.var ncand, ()))⟩ fun cen =>
                .jnz (.var cen.1) (.jump Jen.1 (.var ncand, ()))
@@ -1165,7 +1399,7 @@ private def fs_mergesort_expr {V : Ty → Type} {L : List Ty → Type}
              fun Jmd =>
              .let_ ⟨.cmp .ugt i64 .bool rfl, (.var md0.1, (.var ncand, ()))⟩ fun cmd =>
              .jnz (.var cmd.1) (.jump Jmd.1 (.var ncand, ())) (.jump Jmd.1 (.var md0.1, ())))
-          (shl1 w.1 fun w2 => .jump Jw.1 (.var w2, ()))) .nil)
+          (fs_shl1_expr w.1 fun w2 => .jump Jw.1 (.var w2, ()))) .nil)
         fun Jst => .jump Jst.1 (.imm 0, ()))
       k) .nil) (fun Jw => .jump Jw.1 (.imm 1, ()))
 
@@ -1178,11 +1412,7 @@ private theorem fs_mergesort_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop
     (hk : ∀ scr' m', scr'.length = scr0.length → CongPairsOk P scr' ncand.toNat →
       (array (t := i32) pScr scr' ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (fs_mergesort_expr pScr ncand k) m0 := by
-  unfold fs_mergesort_expr
-  have shl1_eq : ∀ x : BitVec 64, x.toNat < 2 ^ 30 →
-      (x <<< (1 : Nat)).toNat = 2 * x.toNat := fun x hx => by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
+  unfold fs_mergesort_expr fs_shl1_expr
   sym =>
     floop_inv
       (inv := fun (w, ()) mw => ∃ scr, 1 ≤ w.toNat ∧ w.toNat < 2 ^ 28 ∧
@@ -1195,7 +1425,7 @@ private theorem fs_mergesort_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop
       fsteps_nogrp
       · ftactic =>
           have hw_lt : w.toNat < ncand.toNat := by assumption
-          have hw2 : (w <<< (1 : Nat)).toNat = 2 * w.toNat := shl1_eq w (by omega)
+          have hw2 : (w <<< (1 : Nat)).toNat = 2 * w.toNat := fs_shl1_toNat w (by omega)
         floop_inv
           (inv := fun (st, ()) mst => ∃ scr, st.toNat ≤ ncand.toNat ∧
             scr.length = scr0.length ∧ CongPairsOk P scr ncand.toNat ∧
@@ -1216,171 +1446,11 @@ private theorem fs_mergesort_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop
                   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
               fsteps_nogrp
               fjoin_same (fun (en, ()) => md.toNat ≤ en.toNat ∧ en.toNat ≤ ncand.toNat)
-              · ftactic => rename_i _ hmd_en hen_le
-                floop_inv
-                  (inv := fun (l, r, o, ()) mlro => ∃ scr, st.toNat ≤ l.toNat ∧
-                    l.toNat ≤ md.toNat ∧ md.toNat ≤ r.toNat ∧ r.toNat ≤ en.toNat ∧
-                    o.toNat = l.toNat + r.toNat - md.toNat ∧
-                    scr.length = scr0.length ∧ CongPairsOk P scr ncand.toNat ∧
-                    FsTmpPairsOk P scr ncand.toNat st.toNat o.toNat ∧
-                    (array (t := i32) pScr scr ⋆ R) mlro)
-                  (μ := fun (l, r, _, ()) => (md.toNat - l.toNat) + (en.toNat - r.toNat))
-                · fsteps
-                  ftactic =>
-                    exact ⟨scr_s, Nat.le_refl _, Nat.le_of_lt hst_md, Nat.le_refl _,
-                      hmd_en, by omega, hlen_s, hp_s, fun _ h1 h2 => by omega, hm_s⟩
-                · ftactic => rename_i mlro _ scr1 hsl hlm hmr hre ho_eq hlen1 hp1 ht1 hm1
-                  fjoin0_same
-                  · floop_inv
-                      (inv := fun (l2, o2, ()) mlo => ∃ scr, st.toNat ≤ l2.toNat ∧
-                        l2.toNat ≤ md.toNat ∧
-                        o2.toNat = l2.toNat + r.toNat - md.toNat ∧
-                        scr.length = scr0.length ∧ CongPairsOk P scr ncand.toNat ∧
-                        FsTmpPairsOk P scr ncand.toNat st.toNat o2.toNat ∧
-                        (array (t := i32) pScr scr ⋆ R) mlo)
-                      (μ := fun (l2, _, ()) => md.toNat - l2.toNat)
-                    · fsteps
-                      ftactic => exact ⟨scr1, hsl, hlm, ho_eq, hlen1, hp1, ht1, hm1⟩
-                    · ftactic => rename_i mlo _ scr2 hsl2 hlm2 ho2 hlen2 hp2 ht2 hm2
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hl2_lt : l2.toNat < md.toNat := by assumption
-                          have hl21 : (l2 + 1).toNat = l2.toNat + 1 := by
-                            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                          rw [hl21]; omega
-                      · ftactic =>
-                          rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
-                          have hl2_lt : l2.toNat < md.toNat := by assumption
-                          have hl21 : (l2 + 1).toNat = l2.toNat + 1 := by
-                            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                          have ho21 : (o2 + 1).toNat = o2.toNat + 1 := by
-                            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                              Nat.mod_eq_of_lt (by omega)]
-                          obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpToTmp l2.toNat
-                            (hlen2 ▸ hcap) (by omega) (by omega) hp2 ht2 (by omega) (by omega)
-                          subst hpk2 hpk1
-                          rw [List.getElem_set_ne (by omega)] at hm_sw
-                          exact ⟨_, by rw [hl21]; omega, by rw [hl21]; omega,
-                            by rw [hl21, ho21]; omega, hl'.trans hlen2,
-                            hp', by rw [ho21]; exact ht', hm_sw⟩
-                      · ftactic => have hlm2_eq : l2.toNat = md.toNat := by omega
-                        floop_inv
-                          (inv := fun (r2, o3, ()) mro => ∃ scr, md.toNat ≤ r2.toNat ∧
-                            r2.toNat ≤ en.toNat ∧ o3.toNat = r2.toNat ∧
-                            scr.length = scr0.length ∧ CongPairsOk P scr ncand.toNat ∧
-                            FsTmpPairsOk P scr ncand.toNat st.toNat o3.toNat ∧
-                            (array (t := i32) pScr scr ⋆ R) mro)
-                          (μ := fun (r2, _, ()) => en.toNat - r2.toNat)
-                        · fsteps
-                          ftactic => exact ⟨scr2, hmr, hre, by omega, hlen2, hp2, ht2, hm2⟩
-                        · ftactic => rename_i mro _ scr3 hmr3 hre3 ho3 hlen3 hp3 ht3 hm3
-                          fsteps_nogrp
-                          · ftactic =>
-                              have hr2_lt : r2.toNat < en.toNat := by assumption
-                              have hr21 : (r2 + 1).toNat = r2.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              rw [hr21]; omega
-                          · ftactic =>
-                              rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
-                              have hr2_lt : r2.toNat < en.toNat := by assumption
-                              have hr21 : (r2 + 1).toNat = r2.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              have ho31 : (o3 + 1).toNat = o3.toNat + 1 := by
-                                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                  Nat.mod_eq_of_lt (by omega)]
-                              obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpToTmp r2.toNat
-                                (hlen3 ▸ hcap) (by omega) (by omega) hp3 ht3 (by omega) (by omega)
-                              subst hpk2 hpk1
-                              rw [List.getElem_set_ne (by omega)] at hm_sw
-                              exact ⟨_, by rw [hr21]; omega, by rw [hr21]; omega,
-                                by rw [hr21, ho31]; omega, hl'.trans hlen3, hp',
-                                by rw [ho31]; exact ht', hm_sw⟩
-                          · ftactic =>
-                              have hre3_eq : r2.toNat = en.toNat := by omega
-                              have ht_en : FsTmpPairsOk P scr3 ncand.toNat st.toNat en.toNat := by
-                                rwa [← hre3_eq, ← ho3]
-                            floop_inv
-                              (inv := fun (cp, ()) mcp => ∃ scr, st.toNat ≤ cp.toNat ∧
-                                cp.toNat ≤ en.toNat ∧ scr.length = scr0.length ∧
-                                CongPairsOk P scr ncand.toNat ∧
-                                FsTmpPairsOk P scr ncand.toNat st.toNat en.toNat ∧
-                                (array (t := i32) pScr scr ⋆ R) mcp)
-                              (μ := fun (cp, ()) => en.toNat - cp.toNat)
-                            · fsteps
-                              ftactic =>
-                                exact ⟨scr3, Nat.le_refl _, by omega, hlen3, hp3, ht_en, hm3⟩
-                            · ftactic => rename_i mcp _ scr4 hsc4 hce4 hlen4 hp4 ht4 hm4
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hcp_lt : cp.toNat < en.toNat := by assumption
-                                  have hcp1 : (cp + 1).toNat = cp.toNat + 1 := by
-                                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                  rw [hcp1]; omega
-                              · ftactic =>
-                                  rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
-                                  have hcp_lt : cp.toNat < en.toNat := by assumption
-                                  have hcp1 : (cp + 1).toNat = cp.toNat + 1 := by
-                                    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                                      Nat.mod_eq_of_lt (by omega)]
-                                  obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpFromTmp
-                                    cp.toNat (hlen4 ▸ hcap) hen_le hsc4 hcp_lt hp4 ht4
-                                    (by omega) (by omega)
-                                  subst hpk2 hpk1
-                                  rw [List.getElem_set_ne (by omega)] at hm_sw
-                                  exact ⟨_, by rw [hcp1]; omega, by rw [hcp1]; omega,
-                                    hl'.trans hlen4, hp', ht', hm_sw⟩
-                              · tactic => omega
-                              · ftactic => exact ⟨scr4, hen_le, hlen4, hp4, hm4⟩
-                  · fsteps_nogrp
-                    ftactic =>
-                      have hl_lt : l.toNat < md.toNat := by assumption
-                      have hr_lt : r.toNat < en.toNat := by assumption
-                      have hl1 : (l + 1).toNat = l.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                      have hr1 : (r + 1).toNat = r.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                      have ho1 : (o + 1).toNat = o.toNat + 1 := by
-                        rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
-                          Nat.mod_eq_of_lt (by omega)]
-                    fjoin!
-                      (fun (l', r', ()) mif => ∃ scr, st.toNat ≤ l'.toNat ∧
-                        l'.toNat ≤ md.toNat ∧ md.toNat ≤ r'.toNat ∧ r'.toNat ≤ en.toNat ∧
-                        l'.toNat + r'.toNat = l.toNat + r.toNat + 1 ∧
-                        scr.length = scr0.length ∧ CongPairsOk P scr ncand.toNat ∧
-                        FsTmpPairsOk P scr ncand.toNat st.toNat (o.toNat + 1) ∧
-                        (array (t := i32) pScr scr ⋆ R) mif)
-                    · fsteps
-                      · tactic => omega
-                      · ftactic =>
-                          rename_i _ mif scr' hsl' hlm' hmr' hre' hsum' hlen' hp' ht' hm'
-                          exact ⟨scr', hsl', hlm', hmr', hre', by rw [ho1]; omega, hlen', hp',
-                            by rw [ho1]; exact ht', hm'⟩
-                    · ftactic => rename_i Jif hJif
-                      fsteps_nogrp
-                      · ftactic =>
-                          rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
-                          obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpToTmp l.toNat
-                            (hlen1 ▸ hcap) (by omega) (by omega) hp1 ht1 (by omega) (by omega)
-                          subst hpk2 hpk1
-                          rw [List.getElem_set_ne (by omega)] at hm_sw
-                          exact ⟨_, by rw [hl1]; omega, by rw [hl1]; omega,
-                            hmr, hre, by rw [hl1]; omega, hl'.trans hlen1, hp', ht', hm_sw⟩
-                      · ftactic =>
-                          rename_i pk1 hpk1 _ _ m_sw pk2 hpk2 _ hm_sw
-                          obtain ⟨hl', hp', ht'⟩ := fs_pairs_cpToTmp r.toNat
-                            (hlen1 ▸ hcap) (by omega) (by omega) hp1 ht1 (by omega) (by omega)
-                          subst hpk2 hpk1
-                          rw [List.getElem_set_ne (by omega)] at hm_sw
-                          exact ⟨_, hsl, hlm, by rw [hr1]; omega,
-                            by rw [hr1]; omega, by rw [hr1]; omega,
-                            hl'.trans hlen1, hp', ht', hm_sw⟩
+              · ftactic =>
+                  rename_i _ hmd_en hen_le
+                  exact fs_merge_run_wp Γ hscr_lt hlen_s hcap hst_md hmd_en hen_le hp_s hm_s
+                    fun scr' m' hl' hp' hm' =>
+                      ihst (en, ()) m' (by dsimp only; omega) ⟨scr', hen_le, hl', hp', hm'⟩
               · fsteps
                 · ftactic => exact ⟨hmd_le, Nat.le_refl _⟩
                 · ftactic => exact ⟨by omega, by omega⟩
@@ -1388,10 +1458,10 @@ private theorem fs_mergesort_wp (Γ : Env) {P : BitVec 32 → BitVec 32 → Prop
               · ftactic => exact ⟨hst_lt, Nat.le_refl _⟩
               · ftactic => exact ⟨by omega, by omega⟩
           · tactic =>
-              have hw2' : (w <<< OfNat.ofNat 1).toNat = 2 * w.toNat := shl1_eq w (by omega)
+              have hw2' : (w <<< OfNat.ofNat 1).toNat = 2 * w.toNat := fs_shl1_toNat w (by omega)
               rw [hw2']; omega
           · ftactic =>
-              have hw2' : (w <<< OfNat.ofNat 1).toNat = 2 * w.toNat := shl1_eq w (by omega)
+              have hw2' : (w <<< OfNat.ofNat 1).toNat = 2 * w.toNat := fs_shl1_toNat w (by omega)
               exact ⟨scr_s, by rw [hw2']; omega, by rw [hw2']; omega, hlen_s, hp_s, hm_s⟩
       · ftactic => exact hk scr_w mw hlen_w hp_w hm_w
 
@@ -1644,25 +1714,18 @@ public theorem kissat_congruence_forward_subsume_wp (Γ : Env)
                                                 have hm_p2 : (Eq (hp_s.At hp) ⋆
                                                     ArrSet hp_s congFwdSubsumeArrs vsio ⋆ R) mio :=
                                                   by rw [fs_carve_w2]; framecalc
-                                                refine (congrArg (fun e => wp Γ Q X e mio) ?_).mpr
-                                                  (fs_pass2_wp Γ hAddUnit hFind hWatchPush
-                                                    hDenseProp (iInit := io) hnc_gt1
-                                                    (hsc_p ▸ hnc_le) htk_le htl_le hstio htailio
-                                                    hlmio hpairsio hm_p2
-                                                    fun r h' vs' m' hst' htail' hlm' hr huns hm' =>
-                                                      fs_exit_eq hQ hst' htail' hlm' hr huns hm')
-                                                unfold fs_pass2_expr fs_pass2_body_expr
-                                                  fs_pass2_push_expr fs_flush_expr
-                                                  fs_finish_dense_prop_expr fs_subsumption_expr
-                                                  fs_sub_wp_expr fs_sub_occ_expr fs_sub_dj_expr
-                                                  fs_reduce_k_expr fs_clear_lm_expr
-                                                  fs_find_fast_expr fs_dec_red_irred_expr
-                                                  fs_dec_hdr_word_expr
-                                                dsimp only
+                                                have hbody2 := fs_pass2_wp Γ hAddUnit hFind
+                                                  hWatchPush hDenseProp (Q := Q) (X := X)
+                                                  (iInit := io) hnc_gt1
+                                                  (hsc_p ▸ hnc_le) htk_le htl_le hstio htailio
+                                                  hlmio hpairsio hm_p2
+                                                  fun r h' vs' m' hst' htail' hlm' hr huns hm' =>
+                                                    fs_exit_eq hQ hst' htail' hlm' hr huns hm'
                                                 rcases fs_cfg_fields hcfg_p with
                                                   ⟨h1, _, h3, h4, h5, h6, h7, h8, h9, h10⟩
-                                                rw [h1, h3, h4, h5, h6, h7, h8, h9, h10, hcv_e]
-                                                rfl
+                                                rw [← h1, ← h3, ← h4, ← h5, ← h6, ← h7, ← h8,
+                                                  ← h9, ← h10, hcv_e] at hbody2
+                                                exact hbody2
                                         · ftactic => rename_i Jsort hJsort; clear hm_p
                                           fsteps_nogrp
                                           · ftactic =>
@@ -1702,33 +1765,29 @@ public theorem kissat_congruence_forward_subsume_wp (Γ : Env)
                                               exact ⟨scr_s, hscrl_s, hpairs_s, by framecalc⟩
                                   · ftactic =>
                                       rename_i JpEx hJpEx
-                                      refine (congrArg (fun e => wp Γ Q X e mp) ?_).mpr
-                                        (fs_pass1_body_wp Γ hNext hAddUnit hFind (h := hp_s)
-                                          (maxCand := h0.scratch_cap >>> BitVec.signExtend 64 1#32)
-                                          (lastIrred := last_irred)
-                                          (hsc_p ▸ hmaxc_n) (hsc_p ▸ hnc_le) hp_le
-                                          (hal_p ▸ hp_mem) htk_le htl_le hst_p htail_p hlm_p
-                                          hpairs_p hm_p
-                                          (fun h' vs' np' nc' tk' m' hcfg' hal' _ hnp_le
-                                            hnp_mem hnc' htk' hst' htail' hlm' hpairs' hm' =>
-                                            ihp (np', nc', tk', ()) m'
-                                              (by dsimp only at *; rw [hal'] at hnp_le
-                                                  rw [← hal_p]; omega)
-                                              ⟨h', vs', hcfg'.trans hcfg_p, hal'.trans hal_p,
-                                                hnp_le, hal_p ▸ hnp_mem, hsc_p ▸ hnc', htk', hst',
-                                                htail', hlm', hpairs', hm'⟩)
-                                          hJpEx
-                                          fun r h' vs' m' hst' htail' hlm' hr huns hm' =>
-                                            fs_exit_eq hQ hst' htail' hlm' hr huns hm')
-                                      unfold fs_pass1_body_expr fs_pass1_step_expr
-                                        fs_pass1_post_expr fs_pass1_k_expr fs_find_fast_expr
-                                        fs_clear_lm_expr fs_dec_hdr_red_expr fs_dec_hdr_word_expr
-                                      dsimp only
+                                      have hbody1 := fs_pass1_body_wp Γ hNext hAddUnit hFind
+                                        (h := hp_s) (Q := Q) (X := X)
+                                        (maxCand := h0.scratch_cap >>> BitVec.signExtend 64 1#32)
+                                        (lastIrred := last_irred)
+                                        (hsc_p ▸ hmaxc_n) (hsc_p ▸ hnc_le) hp_le
+                                        (hal_p ▸ hp_mem) htk_le htl_le hst_p htail_p hlm_p
+                                        hpairs_p hm_p
+                                        (fun h' vs' np' nc' tk' m' hcfg' hal' _ hnp_le
+                                          hnp_mem hnc' htk' hst' htail' hlm' hpairs' hm' =>
+                                          ihp (np', nc', tk', ()) m'
+                                            (by dsimp only at *; rw [hal'] at hnp_le
+                                                rw [← hal_p]; omega)
+                                            ⟨h', vs', hcfg'.trans hcfg_p, hal'.trans hal_p,
+                                              hnp_le, hal_p ▸ hnp_mem, hsc_p ▸ hnc', htk', hst',
+                                              htail', hlm', hpairs', hm'⟩)
+                                        hJpEx
+                                        (fun r h' vs' m' hst' htail' hlm' hr huns hm' =>
+                                          fs_exit_eq hQ hst' htail' hlm' hr huns hm')
                                       rcases fs_cfg_fields hcfg_p with
                                         ⟨h1, h2, h3, h4, h5, h6, h7, _, _, _⟩
-                                      rw [show h0.cur_vars = hp_s.cur_vars from
-                                          hst_p.hdr.cur_vars.symm, h1, h2, h3, h4, h5, h6, h7]
-                                      rfl
+                                      rw [hst_p.hdr.cur_vars, ← h1, ← h2, ← h3, ← h4, ← h5,
+                                        ← h6, ← h7] at hbody1
+                                      exact hbody1
                   · ftactic =>
                       exact fs_exit_eq hQ hst2 htail2 hlm2 (Or.inl rfl)
                         (fun h => by cases h) hm2

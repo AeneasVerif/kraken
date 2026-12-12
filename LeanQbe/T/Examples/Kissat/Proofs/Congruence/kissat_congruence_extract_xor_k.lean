@@ -46,6 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
+
 local macro "step_exk" : tactic =>
   `(tactic| (
     repeat (first
@@ -961,7 +962,7 @@ private theorem exk_p5_sort_copy {Γ : Env} {Q : Post [i64]} {X : XPost}
         hws2l hws25 hws2_lt hodd hnp_par hi_ws2 hpres5 hpres5_hi hseq5 hpres_q
         hpres_q_hi hc hq_le hcov_q hperm_s hperm_j hm5c)
 
-private def exkSortCopyExpr (pTmp pScr cur_g : BitVec 64) (kArity i : BitVec 32)
+private noncomputable def exkSortCopyExpr (pTmp pScr cur_g : BitVec 64) (kArity i : BitVec 32)
     (J5 : Cont [i64, i32]) : Expr Val Cont [i64] :=
   .call (as := [i64, i32]) (bs := []) "kissat_sort_u32"
     (Arg.var pTmp, Arg.var kArity, ()) fun _ =>
@@ -1001,7 +1002,7 @@ private def exkSortCopyExpr (pTmp pScr cur_g : BitVec 64) (kArity i : BitVec 32)
                   .jump J5 (Arg.var p.fst, Arg.var p_3.fst, ())))
       .nil) fun Js => .jump Js.fst (Arg.imm 0, ())
 
-private def exkAfterPhase4Expr (pWs2 pTmp pScr g_len : BitVec 64)
+private noncomputable def exkAfterPhase4Expr (pWs2 pTmp pScr g_len : BitVec 64)
     (k neg_p : BitVec 32) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (.cmp .eq i32 .bool (by decide)) (Arg.var k, Arg.imm 4, ())) fun p =>
   Expr.jnz (Arg.var p.fst)

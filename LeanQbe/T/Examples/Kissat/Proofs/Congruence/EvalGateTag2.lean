@@ -289,7 +289,7 @@ private theorem ev_tag2_case7_wp (Γ : Env)
 
 /-! ## 2. Eight-Case ITE-to-AND2 Cascade WP (`ev_tag2_8cases_wp`) -/
 
-private def evTag2CasesExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def evTag2CasesExpr {V : Ty → Type} {L : List Ty → Type}
     (h g ctrl_off ld1 ld3 : V i64) (next_ep p233_0 p116_0 ld8 lc lt le : V i32)
     (ld764 ld767 : V i8) (J1179 : L [i32, i32, i32, .bool, .bool, .bool, i32, i32, i32]) :
     Expr V L [i64] :=

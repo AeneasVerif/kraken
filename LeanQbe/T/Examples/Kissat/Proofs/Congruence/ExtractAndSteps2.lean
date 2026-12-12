@@ -24,6 +24,7 @@ Small-footprint FrameCalc proof (`0` `FullMem`, `0` `Proof.*`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -41,7 +42,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
-@[expose] public def aeCinzScanKExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeCinzScanKExpr {V : Ty → Type} {L : List Ty → Type}
     (ticks off64 wend64 tick_lim nlits : V i64) (not_lhs : V i32)
     (wstk lm wsort : V i64) (J8 : L [i64, i64, i32]) : Expr V L [i64] :=
   .group (sig := [[i64, i64, i32]]) (fun (J9, ()) =>
@@ -81,7 +82,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
       (.jump J8 (.var tki, (.var wi, (.var sc, ()))))) .nil) fun (J9, ()) =>
   .jump J9 (.var ticks, (.var off64, (.imm (0 : BitVec 32), ())))
 
-@[expose] public def aeCinzStepExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def aeCinzStepExpr {V : Ty → Type} {L : List Ty → Type}
     (g_cur ticks : V i64) (sn lhs not_lhs : V i32) (nlits : V i64) (arity : V i32)
     (tick_lim : V i64) (usz : V i32) (scr base mclr wsort wvec wstk lm : V i64)
     (J6 : L [i64, i64, i32]) : Expr V L [i64] :=

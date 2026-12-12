@@ -54,50 +54,52 @@ open LeanQbe.T.Examples.Kissat.Proofs.Clause
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-private def fueUnLet64 (v : BitVec 64) :
+
+private noncomputable def fueUnLet64 (v : BitVec 64) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .let_ (ts := [Ty.bits 64]) _ k => k (v, ())
   | e => e
 
-private def fueUnLet32 (v : BitVec 32) :
+private noncomputable def fueUnLet32 (v : BitVec 32) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .let_ (ts := [Ty.bits 32]) _ k => k (v, ())
   | e => e
 
-private def fueUnLet8 (v : BitVec 8) :
+private noncomputable def fueUnLet8 (v : BitVec 8) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .let_ (ts := [Ty.bits 8]) _ k => k (v, ())
   | e => e
 
-private def fueUnLetBool (v : Bool) :
+private noncomputable def fueUnLetBool (v : Bool) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .let_ (ts := [.bool]) _ k => k (v, ())
   | e => e
 
-private def fueUnLoad64 (v : BitVec 64) :
+private noncomputable def fueUnLoad64 (v : BitVec 64) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .load (Ty.bits 64) _ k => k v
   | e => e
 
-private def fueUnLoad32 (v : BitVec 32) :
+private noncomputable def fueUnLoad32 (v : BitVec 32) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .load (Ty.bits 32) _ k => k v
   | e => e
 
-private def fueUnLoad8 (v : BitVec 8) :
+private noncomputable def fueUnLoad8 (v : BitVec 8) :
     Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .load (Ty.bits 8) _ k => k v
   | e => e
 
-private def fueJnzT : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
+private noncomputable def fueJnzT : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .jnz _ t _ => t
   | e => e
 
-private def fueJnzF : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
+private noncomputable def fueJnzF : Expr Val Cont [Ty.bits 64] → Expr Val Cont [Ty.bits 64]
   | .jnz _ _ f => f
   | e => e
 
-private def fueAfterPrologue (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
+private noncomputable def fueAfterPrologue
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
   fueUnLoad64 pFlags <| fueUnLet64 0#64 <|
   fueUnLoad64 pTmp <| fueUnLet64 0#64 <|
@@ -109,7 +111,8 @@ private def fueAfterPrologue (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlag
   fueUnLoad64 cv <| fueUnLet64 0#64 <|
   kissat_congruence_find_units_equivs_body Val Cont (hp, (ctrl_off, ()))
 
-private def fuePass2Expr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
+private noncomputable def fuePass2Expr
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
   match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
   | .group (sig := [[Ty.bits 64]]) blks _ =>
@@ -122,7 +125,8 @@ private def fuePass2Expr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : 
       | _ => .ret (.imm 0#64, ())
   | _ => .ret (.imm 0#64, ())
 
-private def fuePass2MarkExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private noncomputable def fuePass2MarkExpr
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32) (off0 end0 : BitVec 64) :
     Expr Val Cont [Ty.bits 64] :=
   let e_v := match fuePass2Expr hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
@@ -150,7 +154,8 @@ private def fuePass2MarkExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlag
     fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
     fueUnLet64 0#64 e_off
 
-private def fuePass2SceProj (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private noncomputable def fuePass2SceProj
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp2_l : Cont [Ty.bits 64]) (v2 : BitVec 64) (lit2 : BitVec 32)
     (off0 end0 off1 nend : BitVec 64) (Jc_p2 : Cont [Ty.bits 64, Ty.bits 64]) :
     Expr Val Cont [Ty.bits 64] :=
@@ -171,7 +176,8 @@ private def fuePass2SceProj (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags
     fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <| fueUnLet64 0#64 <|
     fueUnLet64 0#64 e_off1
 
-private def fuePass1BodyExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private noncomputable def fuePass1BodyExpr
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) : Expr Val Cont [Ty.bits 64] :=
   match fueAfterPrologue hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags with
   | .group (sig := [[Ty.bits 64]]) blks _ =>
@@ -182,7 +188,8 @@ private def fuePass1BodyExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlag
       | _ => .ret (.imm 0#64, ())
   | _ => .ret (.imm 0#64, ())
 
-private def fuePass1SgnExpr (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
+private noncomputable def fuePass1SgnExpr
+    (hp ctrl_off cv nl pWvec pWstk pLm pVals pTmp pFlags : BitVec 64)
     (Jp1 : Cont [Ty.bits 64]) (Jp2 : Cont []) (v1 : BitVec 64) (Jc1 : Cont []) :
     Expr Val Cont [Ty.bits 64] :=
   let e_v := fueJnzT <| fueUnLetBool true <|

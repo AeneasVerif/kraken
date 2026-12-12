@@ -1332,7 +1332,7 @@ private def mkWpCongrExpr (goalTy e1 e2 eqProof : Lean.Expr) : Option Lean.Expr 
   else
     none
 
-private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
+private def tryApplyWithSubexprEqCore (mvarId : MVarId) (hTerm : Lean.Expr) :
     MetaM (Option (List MVarId)) := do
   let goalTy := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
   let some (goalIsRo, _, goalE) := goalWpExprView? goalTy | return none
@@ -1352,6 +1352,7 @@ private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
   let some (hIsRo, _, hExpr) := wpExprView? concl | return none
   unless hIsRo == goalIsRo do return none
   let some headC := hExpr.getAppFn.consumeMData.constName? | return none
+  if goalE.consumeMData.getAppFn.consumeMData.constName? == some headC then return none
   let some eqNm ← findSubexprEqThm? headC | return none
   let eqInfo ← getConstInfo eqNm
   let eqConst ← mkConstWithFreshMVarLevels eqNm
@@ -1359,6 +1360,8 @@ private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
   unless eqConcl.isAppOfArity ``Eq 3 do return none
   let lhs := eqConcl.getArg! 1
   let rhs := eqConcl.getArg! 2
+  if isSubExprHead goalE.consumeMData && !isSubExprHead lhs.consumeMData then
+    return none
   if !(← isDefEq lhs goalE) then return none
   let eqProof ← instantiateMVars (mkAppN eqConst eqMvars)
   let some congrFn := mkWpCongrExpr goalTy (← instantiateMVars lhs) (← instantiateMVars rhs) eqProof
@@ -1370,6 +1373,18 @@ private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
     let gs2 ← gWp.apply hTerm
     return some (← gs2.filterM fun m => return !(← m.isAssigned))
   | _ => return none
+
+private def tryApplyWithSubexprEq (mvarId : MVarId) (hTerm : Lean.Expr) :
+    MetaM (Option (List MVarId)) := do
+  let saved ← saveState
+  try
+    let res? ← tryApplyWithSubexprEqCore mvarId hTerm
+    if res?.isNone then
+      restoreState saved
+    return res?
+  catch _ =>
+    restoreState saved
+    return none
 
 private def fsplitWpCore (mvarId : MVarId) (hStx : TSyntax `term) : TermElabM (List MVarId) := do
   mvarId.withContext do

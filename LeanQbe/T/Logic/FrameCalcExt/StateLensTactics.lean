@@ -146,13 +146,15 @@ private def unfoldProjStep? (h : Lean.Expr) : MetaM (Option Lean.Expr) := do
   let red := (← withDefault (whnfCore hUnf)).cleanupAnnotations.headBeta
   return if red != h then some red else none
 
-private def reduceSetGet? (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do
+private def reduceSetGet? (e : Lean.Expr) (forceDefault : Bool := false) :
+    MetaM (Lean.Expr × Option Lean.Expr) := do
   unless e.isAppOfArity ``SetLens.get 5 do return (e, none)
   let some e1 ← unfoldProjStep? e | return (e, none)
   if (e1.getAppFn.constName?.map (· == ``Ws.Store.get)).getD false then
     return (e1, some (← mkHintEq e e1))
   let sArg := (e.getArg! 3).consumeMData
-  let isSetSt := (sArg.getAppFn.constName?.map (·.toString.endsWith ".set")).getD false
+  let isSetSt := forceDefault ||
+    (sArg.getAppFn.constName?.map (·.toString.endsWith ".set")).getD false
   let e2 := ((← if isSetSt then withDefault (whnf e1) else withReducible (whnf e1))
     ).cleanupAnnotations.headBeta
   if e2 != e && !e2.isAppOfArity ``SetLens.get 5 then return (e2, some (← mkHintEq e e2))
@@ -164,7 +166,7 @@ private def normFocusedAtomExpr (e0 : Lean.Expr) : MetaM (Lean.Expr × Option Le
     let h := cur.consumeMData.headBeta
     if h.isAppOfArity ``SetLens.pred 5 then
       let (vC0, vPf0?) ← simpSetGetLoop (h.getArg! 4)
-      let (vC, vPf1?) ← reduceSetGet? vC0
+      let (vC, vPf1?) ← reduceSetGet? vC0 vPf0?.isSome
       if (← FC.pTrans vPf0? vPf1?).isSome then
         let pref := mkAppN h.getAppFn (h.getAppArgs.extract 0 4)
         cur := mkApp pref vC; continue
@@ -1562,6 +1564,20 @@ private def isEligibleStateLensGoal (prop : Lean.Expr) : MetaM Bool := do
           return true
   return false
 
+private def closeStateLensPureGoalMeta (prop : Lean.Expr) : MetaM (Option Lean.Expr) := do
+  let saved ← saveState
+  try
+    let m ← mkFreshExprMVar prop
+    let gs ← evalSliceCongrMeta m.mvarId!
+    if gs.isEmpty then
+      let pf ← instantiateMVars m
+      unless pf.hasExprMVar do return some pf
+    restoreState saved
+    return none
+  catch _ =>
+    restoreState saved
+    return none
+
 /-- Call-boundary pure-goal closer registered with `FC.registerFcallPureCloser`.
 Discharges `Ws.AgreeOutside`, `Ws.At`/`Ws.Rest`/`Ws.Sub`, pointwise lens congruence,
 and `List`/`Array` slice-preservation side-goals automatically inside `fcall!`. -/
@@ -1570,15 +1586,6 @@ public def closeStateLensPureGoalImpl (prop : Lean.Expr) :
   let prop ← FC.withCtx (instantiateMVars prop)
   if prop.hasExprMVar then return none
   unless ← FC.withCtx (isEligibleStateLensGoal prop) do return none
-  FC.withCtx do
-    try
-      let m ← mkFreshExprMVar prop
-      let gs ← evalSliceCongrMeta m.mvarId!
-      if gs.isEmpty then
-        let pf ← instantiateMVars m
-        unless pf.hasExprMVar do return some pf
-      return none
-    catch _ =>
-      return none
+  FC.withCtx (closeStateLensPureGoalMeta prop)
 end
 end LeanQbe.T.FC.Ext

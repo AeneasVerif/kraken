@@ -41,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 open LeanQbe.T.Examples.Kissat.Proofs.Congruence.ItePhase1
 
-public abbrev phase4FillAst (wstkPtr wend : BitVec 64)
+public noncomputable abbrev phase4FillAst (wstkPtr wend : BitVec 64)
     (Js_fd : Cont [i64]) (wq : BitVec 64) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]])
     (fun Js =>
@@ -58,7 +58,7 @@ public abbrev phase4FillAst (wstkPtr wend : BitVec 64)
         Blocks.nil)
     fun Js => Expr.jump Js.1 (.var wq, ())
 
-public abbrev phase4InnerAst (hp wvPtr wstkPtr li woff wend : BitVec 64)
+public noncomputable abbrev phase4InnerAst (hp wvPtr wstkPtr li woff wend : BitVec 64)
     (Js_next : Cont []) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i64]])
     (fun Js =>
@@ -106,7 +106,7 @@ public abbrev phase4InnerAst (hp wvPtr wstkPtr li woff wend : BitVec 64)
         Blocks.nil)
     fun Js => Expr.jump Js.1 (.var woff, .var woff, ())
 
-public abbrev phase4Ast (hp trPtr wvPtr lim : BitVec 64) (gl : BitVec 32) :
+public noncomputable abbrev phase4Ast (hp trPtr wvPtr lim : BitVec 64) (gl : BitVec 32) :
     Expr Val Cont [i32] :=
   qBin64 (.add i64) (.var hp) (.imm 120) fun p_ws =>
   Expr.load i64 p_ws fun wstkPtr =>
