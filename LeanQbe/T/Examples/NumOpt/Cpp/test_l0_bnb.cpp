@@ -898,6 +898,39 @@ void run_real_benchmarks() {
 
 } /* namespace */
 
+static bool test_rf1_l0_zero_col_prox() {
+  OwnedProb op;
+  op.n = 3ULL;
+  op.p = 3ULL;
+  op.X = {1.0, 0.0, 0.0,  0.0, 0.0, 0.0,  0.0, 1.0, 0.0};
+  op.y = {2.0, 1.0, 0.0};
+  op.lam_pos.assign(op.p, 0.0);
+  op.lam_neg.assign(op.p, 0.0);
+  op.rho.assign(op.p, 0.0);
+  op.lo.assign(op.p, iv_ninf());
+  op.hi.assign(op.p, iv_pinf());
+  op.lam0.assign(op.p, 0.01);
+
+  l0bnb::L0BnbConfig cfg;
+  cfg.tol = 1e-10;
+  cfg.max_nodes = 10000ULL;
+  l0bnb::L0BnbSolver solver;
+  l0bnb::L0BnbResult res = solver.solve(op.view(), op.lam0.data(), cfg);
+  if (!res.certified || !iv_is_finite(res.P_hi) || !iv_is_finite(res.D_lo)) {
+    std::printf("FAIL test_rf1_l0_zero_col_prox: cert=%d P=%.12g D=%.12g\n",
+                (int)res.certified, res.P_hi, res.D_lo);
+    return false;
+  }
+  for (f64 v : res.beta_best) {
+    if (!iv_is_finite(v)) {
+      std::printf("FAIL test_rf1_l0_zero_col_prox: non-finite beta\n");
+      return false;
+    }
+  }
+  std::printf("PASS test_rf1_l0_zero_col_prox\n");
+  return true;
+}
+
 int main(int argc, char **argv) {
   bool tests_only = (argc > 1 && std::strcmp(argv[1], "--tests-only") == 0);
   if (!test_brute_force_parity()) {
@@ -914,6 +947,10 @@ int main(int argc, char **argv) {
     return 1;
   }
 #endif
+  if (!test_rf1_l0_zero_col_prox()) {
+    std::printf("\nFAILED: RF1 zero-column prox regression!\n");
+    return 1;
+  }
   if (!tests_only) {
     run_real_benchmarks();
   }

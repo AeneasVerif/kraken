@@ -7,8 +7,8 @@
  *       -I../../../Frontend/C0 test_bwen_shard.cpp -o /tmp/test_bwen_shard && /tmp/test_bwen_shard
  *
  * Compile & run (benchmark):
- *   g++ -O3 -std=c++17 -Wall -Wextra -Werror -pthread \
- *       -I../../../Frontend/C0 test_bwen_shard.cpp -o /tmp/bench_bwen_shard && /tmp/bench_bwen_shard --bench
+ *   g++ -O3 -std=c++17 -Wall -Wextra -Werror -pthread -I../../../Frontend/C0 \
+ *       test_bwen_shard.cpp -o /tmp/bench_bwen_shard && /tmp/bench_bwen_shard --bench
  */
 
 #include <chrono>
@@ -352,7 +352,8 @@ static void test_groupsgl_exact_bit_parity() {
   EXPECT(c0_f64_to_bits(out1.D_lo) == c0_f64_to_bits(mono_D), "1-shard sgl D_lo bit-parity");
   EXPECT(c0_f64_to_bits(out1.gap_hi) == c0_f64_to_bits(mono_G), "1-shard sgl gap bit-parity");
   EXPECT(c0_f64_to_bits(out16.D_lo) == c0_f64_to_bits(out1.D_lo), "16-shard sgl D_lo bit-parity");
-  EXPECT(c0_f64_to_bits(out16.gap_hi) == c0_f64_to_bits(out1.gap_hi), "16-shard sgl gap bit-parity");
+  EXPECT(c0_f64_to_bits(out16.gap_hi) == c0_f64_to_bits(out1.gap_hi),
+         "16-shard sgl gap bit-parity");
 }
 
 static void test_elastic_net_and_elitist_sharded() {
@@ -431,7 +432,8 @@ static void test_batched_path_sharded() {
     pk.lam_pos.assign(pk.p, ratio * lmax);
     pk.lam_neg.assign(pk.p, ratio * lmax);
     pbufs[k] = pk.pack_bytes();
-    EXPECT(solve_problem(pbufs[k], pk.n, pk.p, pk.n_groups, tol, betas[k], thetas[k]), "path point solve");
+    EXPECT(solve_problem(pbufs[k], pk.n, pk.p, pk.n_groups, tol, betas[k], thetas[k]),
+           "path point solve");
   }
 
   for (u64 k = 0; k < K; ++k) {
@@ -476,6 +478,72 @@ static void test_adversarial_shard_rejection() {
   EXPECT(!bwen_combine_shards(1.0, 0.5, bad_shards, 2ULL, 1e-6, &comb),
          "combine rejects +Inf shard");
   EXPECT(comb.certified == 0ULL, "combine certified == 0");
+}
+
+static void test_rf1_shard_validation_regressions() {
+  /* 1. Corrupted group_ptr rejected by bwen_validate_prob (no OOB read) */
+  {
+    ShardProb sp;
+    sp.init_basic(16, 8, 811ULL);
+    sp.set_uniform_groups(2ULL, BWEN_KIND_GROUP_SGL, 0.2);
+    sp.group_ptr[1] = 99u; /* OOB group_ptr */
+    auto pbuf = sp.pack_bytes();
+    std::vector<f64> beta(sp.p, 0.0), theta(sp.n, 0.0);
+    auto req = pack_shard_req(0ULL, 2ULL, BWEN_SHARD_FLAG_GROUPS, beta, theta);
+    std::vector<u8> work(bwen_shard_work_bytes(), 0u);
+    u64 ok = bwen_check_dual_shard_bytes(pbuf.data(), pbuf.size(), req.data(),
+                                         req.size(), work.data(), work.size());
+    EXPECT(ok == 0ULL && bwen_rd_u64(work.data(), 16ULL) == BWEN_ERR_BAD_PROB,
+           "RF1 B2: corrupted group_ptr rejected");
+  }
+
+  /* 2. Empty (s_start == s_end) and inverted ranges rejected; non-finite theta rejected */
+  {
+    ShardProb sp;
+    sp.init_basic(16, 8, 812ULL);
+    sp.lam_pos.assign(sp.p, 1.0);
+    sp.lam_neg.assign(sp.p, 1.0);
+    auto pbuf = sp.pack_bytes();
+    std::vector<f64> beta(sp.p, 0.0), theta(sp.n, 0.0);
+    std::vector<u8> work(bwen_shard_work_bytes(), 0u);
+
+    auto emp = pack_shard_req(2ULL, 2ULL, BWEN_SHARD_FLAG_BWEN_COLS, beta, theta);
+    EXPECT(bwen_check_dual_shard_bytes(pbuf.data(), pbuf.size(), emp.data(),
+                                       emp.size(), work.data(), work.size()) == 0ULL,
+           "RF1 B2: s_start == s_end rejected");
+
+    theta[0] = iv_qnan();
+    auto nan_t = pack_shard_req(0ULL, 4ULL, BWEN_SHARD_FLAG_BWEN_COLS, beta, theta);
+    EXPECT(bwen_check_dual_shard_bytes(pbuf.data(), pbuf.size(), nan_t.data(),
+                                       nan_t.size(), work.data(), work.size()) == 0ULL &&
+               bwen_rd_u64(work.data(), 16ULL) == BWEN_ERR_DUAL_NONFIN,
+           "RF1 B2: NaN theta rejected unconditionally");
+  }
+
+  /* 3. Non-finite / box-infeasible beta rejected in GROUPS mode even if pure */
+  {
+    ShardProb sp;
+    sp.init_basic(16, 8, 813ULL);
+    sp.set_uniform_groups(2ULL, BWEN_KIND_GROUP_SGL, 10.0);
+    auto pbuf = sp.pack_bytes();
+    std::vector<f64> beta(sp.p, 0.0), theta(sp.n, 0.0);
+    beta[7] = iv_pinf();
+    auto req = pack_shard_req(0ULL, 1ULL, BWEN_SHARD_FLAG_GROUPS, beta, theta);
+    std::vector<u8> work(bwen_shard_work_bytes(), 0u);
+    EXPECT(bwen_check_dual_shard_bytes(pbuf.data(), pbuf.size(), req.data(),
+                                       req.size(), work.data(), work.size()) == 0ULL &&
+               bwen_rd_u64(work.data(), 16ULL) == BWEN_ERR_PRIMAL_NONFIN,
+           "RF1 B2: non-finite beta rejected in GROUPS mode");
+
+    sp.lo.assign(sp.p, 0.0);
+    sp.hi.assign(sp.p, 1.0);
+    auto pbuf_box = sp.pack_bytes();
+    beta[7] = -0.5;
+    auto req2 = pack_shard_req(0ULL, 1ULL, BWEN_SHARD_FLAG_GROUPS, beta, theta);
+    EXPECT(bwen_check_dual_shard_bytes(pbuf_box.data(), pbuf_box.size(), req2.data(),
+                                       req2.size(), work.data(), work.size()) == 0ULL,
+           "RF1 B2: box-infeasible beta rejected in GROUPS mode");
+  }
 }
 
 static void run_throughput_benchmark() {
@@ -540,6 +608,7 @@ int main(int argc, char **argv) {
   RUN_TEST(test_elastic_net_and_elitist_sharded);
   RUN_TEST(test_batched_path_sharded);
   RUN_TEST(test_adversarial_shard_rejection);
+  RUN_TEST(test_rf1_shard_validation_regressions);
 
   if (bench) {
     run_throughput_benchmark();

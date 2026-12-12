@@ -302,7 +302,8 @@ static inline bool bwen_build_x32_cache(const BwenProb *prob,
       cache->delta_hi[j] = f64_sqrt_hi(d2_hi);
       if (!iv_is_finite(cache->col_norm_hi[j]) ||
           !iv_is_finite(cache->cn32_hi[j]) ||
-          !iv_is_finite(cache->delta_hi[j])) {
+          !iv_is_finite(cache->delta_hi[j]) ||
+          !iv_is_finite(cache->col_norm2[j])) {
         return false;
       }
     } else {
@@ -343,7 +344,8 @@ static inline bool bwen_build_x32_cache(const BwenProb *prob,
       cache->col_norm2[j] = (sj * sj) * c2_s;
       if (!iv_is_finite(cache->col_norm_hi[j]) ||
           !iv_is_finite(cache->cn32_hi[j]) ||
-          !iv_is_finite(cache->delta_hi[j])) {
+          !iv_is_finite(cache->delta_hi[j]) ||
+          !iv_is_finite(cache->col_norm2[j])) {
         return false;
       }
     }
@@ -932,11 +934,15 @@ static inline bool bwen_check_cert_x32(const BwenProb *prob,
   out->certified = 0ULL;
   out->err_code = BWEN_OK;
 
-  if (!iv_is_finite(tol) || !(tol >= 0.0)) {
+  if (!bwen_validate_prob_meta(prob) || !iv_is_finite(tol) || !(tol >= 0.0)) {
     out->err_code = BWEN_ERR_BAD_PROB;
     return false;
   }
-  if (beta == NULL || theta == NULL || work_2n == NULL || cache == NULL) {
+  if (beta == NULL || theta == NULL || work_2n == NULL || cache == NULL ||
+      cache->n != prob->n || cache->p != prob->p || cache->X_f32 == NULL ||
+      cache->col_scale == NULL || cache->col_norm2 == NULL ||
+      cache->col_norm_hi == NULL || cache->cn32_hi == NULL ||
+      cache->delta_hi == NULL) {
     out->err_code = BWEN_ERR_BAD_BUF;
     return false;
   }
@@ -1557,8 +1563,11 @@ static inline bool bwen_solve_mixed_f32_cached(const BwenProb *prob,
     }
     return false;
   }
-  if (prob->n == 0ULL || prob->p == 0ULL ||
-      cache->n != prob->n || cache->p != prob->p ||
+  if (!bwen_validate_prob_meta(prob) ||
+      cache->n != prob->n || cache->p != prob->p || cache->X_f32 == NULL ||
+      cache->col_scale == NULL || cache->col_norm2 == NULL ||
+      cache->col_norm_hi == NULL || cache->cn32_hi == NULL ||
+      cache->delta_hi == NULL ||
       !iv_is_finite(cfg->tol) || !(cfg->tol >= 0.0)) {
     st->cert.err_code = BWEN_ERR_BAD_PROB;
     return false;
@@ -1598,7 +1607,10 @@ static inline bool bwen_solve_mixed_f32_cached(const BwenProb *prob,
   }
   bwen_mixed_init_group_norms(prob, st);
 
-  bool use_fast_tier = (cfg->anderson_m > 0u) && (st->extra_pool != NULL);
+  bool use_fast_tier = (cfg->anderson_m > 0u) && (st->extra_pool != NULL) &&
+                       (st->extra_bytes >= 35ULL * 8ULL + 3ULL * p * 8ULL) &&
+                       (st->aa_mat != NULL) && (st->ws_list != NULL) &&
+                       (st->v_r != NULL);
   if (!use_fast_tier) {
     /* Fall back cleanly to pure monotone f64 tier if m == 0 or core-only buf */
     return bwen_solve_core_ex(prob, cfg, st, 1u);

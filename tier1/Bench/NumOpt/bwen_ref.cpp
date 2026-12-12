@@ -126,7 +126,9 @@ void build_warm_aux_from_stage1(const AlignedBuf &in2, const AlignedBuf &s1_work
   s2_aux.alloc_zeros(aux_len);
   f64 tol = (in2.len >= 8ULL) ? bwen_rd_f64(in2.data(), 0ULL) : 1e-10;
   u64 max_iters = (in2.len >= 16ULL) ? bwen_rd_u64(in2.data(), 8ULL) : 5000ULL;
-  u64 flags = (in2.len >= 24ULL) ? (bwen_rd_u64(in2.data(), 16ULL) & ~0xFFULL) : 0ULL;
+  u64 flags = (in2.len >= 24ULL)
+                  ? (bwen_rd_u64(in2.data(), 16ULL) & ~(0xFFULL | BWEN_FLAG_PROPOSAL_ONLY))
+                  : 0ULL;
   bwen_wr_f64(s2_aux.data(), 0ULL, tol);
   bwen_wr_u64(s2_aux.data(), 8ULL, max_iters);
   bwen_wr_u64(s2_aux.data(), 16ULL, flags);

@@ -473,7 +473,7 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let mut ratioStr := "—"
     if let some refBin := opts.refBin? then
       let refMode := if opts.mode == "solve" then "solve" else "twostage"
-      let ref ← runRefBin refBin refMode opts.tmpDir pc.probBA pc.auxBA reps
+      let ref ← runRefBin refBin refMode opts.tmpDir pc.probBA s1Aux reps
       unless ref.rc == 1 do
         throw (IO.userError s!"Table 2 {c.id}: bwen_ref {refMode} returned rc={ref.rc}")
       let cmpMs := if opts.mode == "solve" then s1Ms else totMs
@@ -927,7 +927,7 @@ private def dumpStage1ImgFile (outPath : String) : IO Unit := do
     s1Img (s1Jit.initNs.toFloat / 1e6)
 
 private def stage1CscInlPlan : List (Sym × List Sym) :=
-  let nextLeaves := ["f64_nextup", "f64_nextdown"]
+  let nextLeaves := ["f64_next_up", "f64_next_dn"]
   [ ("f64_add_lo", nextLeaves)
   , ("f64_add_hi", nextLeaves)
   , ("f64_sub_lo", nextLeaves)

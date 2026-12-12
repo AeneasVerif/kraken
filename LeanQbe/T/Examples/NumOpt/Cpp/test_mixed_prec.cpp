@@ -454,6 +454,80 @@ void test_tier2_elitist_argmax_pruning() {
               "tier2_ELITIST_argmax_prune", st.cert.gap_hi, ind_gap, prune_pct);
 }
 
+void test_rf1_mixed_prec_regressions() {
+  /* 1. bwen_build_x32_cache rejects finite column whose col_norm2[j] overflows to +Inf */
+  {
+    u64 n = 4ULL, p = 2ULL;
+    std::vector<f64> X(n * p, 0.0), y(n, 1.0), lp(p, 1.0), ln(p, 1.0), rho(p, 0.0);
+    std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+    X[0] = 1e160;
+    X[1] = 1e160;
+    BwenProb prob = {n, p, 0ULL, X.data(), y.data(), lp.data(), ln.data(),
+                     rho.data(), lo.data(), hi.data(), NULL, NULL, NULL};
+    BwenX32Cache cache;
+    EXPECT_TRUE(bwen_x32_cache_alloc(n, p, &cache), "rf1 mp alloc");
+    EXPECT_TRUE(!bwen_build_x32_cache(&prob, &cache, NULL),
+                "rf1 mp col_norm2 overflow rejected");
+    bwen_x32_cache_free(&cache);
+  }
+
+  /* 2. bwen_check_cert_x32 validates prob metadata & cache dims/pointers */
+  {
+    u64 n = 4ULL, p = 2ULL;
+    std::vector<f64> X(n * p, 1.0), y(n, 1.0), lp(p, 0.5), ln(p, 0.5), rho(p, 0.0);
+    std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+    BwenProb prob = {n, p, 0ULL, X.data(), y.data(), lp.data(), ln.data(),
+                     rho.data(), lo.data(), hi.data(), NULL, NULL, NULL};
+    BwenX32Cache cache;
+    EXPECT_TRUE(bwen_x32_cache_alloc(n, p, &cache), "rf1 mp2 alloc");
+    EXPECT_TRUE(bwen_build_x32_cache(&prob, &cache, NULL), "rf1 mp2 build");
+    std::vector<f64> beta(p, 0.0), theta(n, 0.0), work2n(2ULL * n, 0.0);
+    BwenCertOut out;
+    BwenX32CertStats stats;
+    BwenProb bad_prob = prob;
+    bad_prob.n = 0ULL;
+    EXPECT_TRUE(!bwen_check_cert_x32(&bad_prob, &cache, beta.data(), theta.data(),
+                                     1e-6, work2n.data(), &out, &stats) &&
+                    out.err_code == BWEN_ERR_BAD_PROB,
+                "rf1 mp2 rejects invalid prob meta");
+    cache.p = 99ULL;
+    EXPECT_TRUE(!bwen_check_cert_x32(&prob, &cache, beta.data(), theta.data(),
+                                     1e-6, work2n.data(), &out, &stats) &&
+                    out.err_code == BWEN_ERR_BAD_BUF,
+                "rf1 mp2 rejects mismatched cache dims");
+    cache.p = p;
+    bwen_x32_cache_free(&cache);
+  }
+
+  /* 3. Small extra_bytes < 35*8 + 3*p*8 falls back cleanly without OOB v_ext write */
+  {
+    u64 n = 4ULL, p = 2ULL;
+    std::vector<f64> X = {1.0, 0.0, 0.0, 0.0,  0.0, 1.0, 0.0, 0.0};
+    std::vector<f64> y = {1.0, 1.0, 0.0, 0.0};
+    std::vector<f64> lp(p, 0.1), ln(p, 0.1), rho(p, 0.0);
+    std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+    BwenProb prob = {n, p, 0ULL, X.data(), y.data(), lp.data(), ln.data(),
+                     rho.data(), lo.data(), hi.data(), NULL, NULL, NULL};
+    BwenX32Cache cache;
+    EXPECT_TRUE(bwen_x32_cache_alloc(n, p, &cache), "rf1 mp3 alloc");
+    EXPECT_TRUE(bwen_build_x32_cache(&prob, &cache, NULL), "rf1 mp3 build");
+    u64 core_sz = bwen_solver_core_bytes(n, p, 0ULL);
+    std::vector<u8> work(core_sz + 64ULL, 0u);
+    BwenSolveState st;
+    EXPECT_TRUE(bwen_solve_init_state(&prob, work.data(), core_sz + 64ULL, 5u, &st),
+                "rf1 mp3 init");
+    std::vector<u8> tiny_pool(64ULL, 0u);
+    st.extra_pool = tiny_pool.data();
+    st.extra_bytes = 64ULL;
+    BwenSolveCfg cfg = {1e-10, 5000ULL, 5u, 1u, 10u, 0u};
+    BwenX32CertStats stats;
+    EXPECT_TRUE(bwen_solve_mixed_f32_cached(&prob, &cache, &cfg, &st, false, &stats),
+                "rf1 mp3 small extra_bytes falls back safely");
+    bwen_x32_cache_free(&cache);
+  }
+  std::printf("[PASS] %-28s\n", "rf1_mixed_prec_regressions");
+}
+
 /* ============================================================================
  * Real .bwn1 Dataset Benchmark
  * ============================================================================ */
@@ -618,6 +692,7 @@ int main(int argc, char **argv) {
   test_tight_box();
   test_tier2_group_sgl();
   test_tier2_elitist_argmax_pruning();
+  test_rf1_mixed_prec_regressions();
 
   std::printf("\n=== Real .bwn1 Dataset Benchmark (tol=1e-10, reps=%d) ===\n",
               reps);

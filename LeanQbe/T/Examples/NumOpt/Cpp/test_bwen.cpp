@@ -1625,7 +1625,7 @@ void test_r100_p1_7_pzc_alpha_th_bounds() {
   EXPECT(an > 0.49 && an < 0.5 && an * 2.0000001 <= 1.0,
          "R100 P1-7: trig_n a_best < 1 shrinks below lam/(-dot_lo)");
 
-  /* 2. Avoid catastrophic over-shrink when a_best > 1 (a_best=100, dot=0.02, lam=1.0 -> ~50, not 0.5) */
+  /* 2. Avoid catastrophic over-shrink when a_best > 1 (100, dot=0.02 -> ~50, not 0.5) */
   tp.X[0] = 0.02;
   st->col_norm_hi[0] = 0.021;
   f64 v2[1] = {0.02};
@@ -1653,6 +1653,116 @@ void test_r100_p1_7_pzc_alpha_th_bounds() {
          bwen_pzc_safe_ratio(iv_qnan(), 1.0, 1.0) == 0.0 &&
          bwen_pzc_safe_ratio(2.0, 1.0, iv_pinf()) == 0.0,
          "R100 P1-7: bwen_pzc_safe_ratio fails closed to 0.0 on non-finite inputs");
+}
+
+static void test_rf1_stage1_b1_regressions() {
+  /* 1. Intercept path (base_lp[0]==0 && base_ln[0]==0, rest=1.0) + signed Strong Rule + lo > 0 */
+  {
+    TestProb tp;
+    tp.init_basic(12, 4, 9101ULL);
+    tp.lam_pos = {0.0, 1.0, 1.0, 1.0};
+    tp.lam_neg = {0.0, 2.5, 2.5, 2.5};
+    tp.lo[0] = 0.25; /* forces all_zero_init == false at t == 0 */
+    std::vector<f64> scales = {0.6, 0.2, 0.05};
+    std::vector<u8> pbuf = tp.pack_bytes();
+    u64 nl = scales.size();
+    std::vector<u8> path_buf(32ULL + nl * 8ULL, 0u);
+    bwen_wr_f64(path_buf.data(), 0ULL, 1e-10);
+    bwen_wr_u64(path_buf.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(path_buf.data(), 16ULL, 5ULL);
+    bwen_wr_u64(path_buf.data(), 24ULL, nl);
+    for (u64 t = 0; t < nl; ++t) {
+      bwen_wr_f64(path_buf.data(), 32ULL + t * 8ULL, scales[t]);
+    }
+    u64 pw = bwen_path_work_bytes(tp.n, tp.p, 0ULL, 5u, nl);
+    std::vector<u8> work(pw, 0u);
+    u64 n_cert = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                       path_buf.data(), path_buf.size(),
+                                       work.data(), work.size());
+    EXPECT(n_cert == nl, "RF1 B1: intercept + asymmetric + lo>0 path certifies all points");
+    /* Verify t=2 matches single-point solve (intercept remained unpenalized!) */
+    TestProb tp2 = tp;
+    for (u64 j = 0; j < tp.p; ++j) {
+      tp2.lam_pos[j] *= scales[2];
+      tp2.lam_neg[j] *= scales[2];
+    }
+    std::vector<u8> pb2 = tp2.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(bwen_solver_work_bytes(tp.n, tp.p, 0ULL, 5u), 0u);
+    EXPECT(bwen_solve_and_check_bytes(pb2.data(), pb2.size(), aux.data(), aux.size(),
+                                      sw.data(), sw.size()) == 1ULL,
+           "RF1 B1: single-point intercept solve ok");
+    u64 rec_off = 2ULL * (BWEN_OUT_HDR_BYTES + tp.p * 8ULL);
+    f64 p_path = bwen_rd_f64(work.data(), rec_off + 16ULL);
+    f64 p_sing = bwen_rd_f64(sw.data(), 16ULL);
+    EXPECT(std::fabs(p_path - p_sing) < 1e-9,
+           "RF1 B1: intercept path P_hi matches unpenalized-intercept single solve");
+  }
+
+  /* 2. GROUP_SGL spectral-norm [u, -u, 0.1 v] cancellation (dg=3 and dg=20) */
+  for (u64 dg : {3ULL, 20ULL}) {
+    u64 n = 32ULL, p = dg;
+    TestProb tp;
+    tp.init_basic(n, p, 9202ULL + dg);
+    for (u64 i = 0; i < n; ++i) {
+      f64 ui = (i % 2 == 0) ? 1.0 : -1.0;
+      f64 vi = (i % 4 < 2) ? 0.1 : -0.1;
+      tp.X[0 * n + i] = ui;
+      tp.X[1 * n + i] = -ui;
+      for (u64 k = 2; k < dg; ++k) { tp.X[k * n + i] = vi; }
+      tp.y[i] = 2.0 * ui + 0.05 * vi;
+    }
+    tp.lam_pos.assign(p, 0.1);
+    tp.lam_neg.assign(p, 0.1);
+    tp.n_groups = 1ULL;
+    tp.group_ptr = {0u, (u32)p};
+    tp.group_kind = {BWEN_KIND_GROUP_SGL};
+    tp.group_w = {0.5};
+    BwenProb prob = {n, p, 1ULL, tp.X.data(), tp.y.data(),
+                     tp.lam_pos.data(), tp.lam_neg.data(),
+                     tp.rho.data(), tp.lo.data(), tp.hi.data(),
+                     tp.group_ptr.data(), tp.group_kind.data(), tp.group_w.data()};
+    u64 wlen = bwen_solver_work_bytes(n, p, 1ULL, 5u);
+    std::vector<u8> work(wlen, 0u);
+    BwenSolveState st;
+    EXPECT(bwen_solve_init_state(&prob, work.data(), wlen, 5u, &st), "RF1 B1: sgl init");
+    EXPECT(bwen_precompute_norms_fused(&prob, &st, NULL), "RF1 B1: sgl norms");
+    f64 lg = bwen_compute_grp_lip(&prob, &st, 0ULL);
+    /* True ||X_g||_2^2 >= 2 * n = 64; [1,...,1] alone gives ~0.04*n = 1.28 */
+    EXPECT(lg >= 1.9 * (f64)n, "RF1 B1: GROUP_SGL lip detects [u, -u] dominant mode");
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(wlen, 0u);
+    EXPECT(bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                      sw.data(), sw.size()) == 1ULL,
+           "RF1 B1: [u, -u] GROUP_SGL solves and certifies");
+  }
+
+  /* 3. Post-solve apply_screen_pins rollback keeps certified rc=1 */
+  {
+    TestProb tp;
+    tp.init_basic(8, 4, 9303ULL);
+    tp.lo.assign(4, 0.0);
+    tp.hi.assign(4, 1.0);
+    tp.lam_pos.assign(4, 0.05);
+    tp.lam_neg.assign(4, 0.05);
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-12);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(bwen_solver_work_bytes(8, 4, 0ULL, 5u), 0u);
+    u64 ok = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                        sw.data(), sw.size());
+    EXPECT(ok == 1ULL && bwen_rd_u64(sw.data(), 0ULL) == 1ULL,
+           "RF1 B1: box-pinned tight tol preserves certified rc=1");
+  }
 }
 
 }  // namespace
@@ -1686,6 +1796,7 @@ int main() {
   RUN_TEST(test_r93_p2_16_19_pzc_and_sgl_norm);
   RUN_TEST(test_r95_p2_22_path_gw_and_neg_sc_recovery);
   RUN_TEST(test_r100_p1_7_pzc_alpha_th_bounds);
+  RUN_TEST(test_rf1_stage1_b1_regressions);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

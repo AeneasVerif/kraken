@@ -702,37 +702,56 @@ BWEN_FN f64 bwen_build_grp_gram_and_lip(const BwenProb *prob,
     }
     a = a + 1ULL;
   }
-  f64 inv_s = 1.0 / c0_f64_sqrt((f64)dg);
+  f64 eig = 0.0;
+  f64 max_diag = 0.0;
   a = 0ULL;
   while (a < dg) {
-    v[a] = inv_s;
+    if (Gg[a * dg + a] > max_diag) {
+      max_diag = Gg[a * dg + a];
+    }
     a = a + 1ULL;
   }
-  f64 eig = frob;
-  u32 it = 0u;
-  while (it < 24u) {
-    f64 w2 = 0.0;
-    f64 vw = 0.0;
+  f64 inv_s = 1.0 / c0_f64_sqrt((f64)dg);
+  u32 probe = 0u;
+  while (probe < 2u) {
     a = 0ULL;
     while (a < dg) {
-      f64 s = bwen_fast_dot(Gg + a * dg, v, dg);
-      w[a] = s;
-      w2 = w2 + s * s;
-      vw = vw + v[a] * s;
+      v[a] = (probe == 1u && (a & 1ULL) != 0ULL) ? -inv_s : inv_s;
       a = a + 1ULL;
     }
-    if (!(w2 > 0.0)) {
-      eig = 0.0;
-      break;
+    f64 p_eig = frob;
+    u32 it = 0u;
+    while (it < 24u) {
+      f64 w2 = 0.0;
+      f64 vw = 0.0;
+      a = 0ULL;
+      while (a < dg) {
+        f64 s = bwen_fast_dot(Gg + a * dg, v, dg);
+        w[a] = s;
+        w2 = w2 + s * s;
+        vw = vw + v[a] * s;
+        a = a + 1ULL;
+      }
+      if (!(w2 > 0.0)) {
+        p_eig = 0.0;
+        break;
+      }
+      p_eig = (vw > 0.0) ? vw : c0_f64_sqrt(w2);
+      f64 inv_w = 1.0 / c0_f64_sqrt(w2);
+      a = 0ULL;
+      while (a < dg) {
+        v[a] = w[a] * inv_w;
+        a = a + 1ULL;
+      }
+      it = it + 1u;
     }
-    eig = (vw > 0.0) ? vw : c0_f64_sqrt(w2);
-    f64 inv_w = 1.0 / c0_f64_sqrt(w2);
-    a = 0ULL;
-    while (a < dg) {
-      v[a] = w[a] * inv_w;
-      a = a + 1ULL;
+    if (p_eig > eig) {
+      eig = p_eig;
     }
-    it = it + 1u;
+    probe = probe + 1u;
+  }
+  if (max_diag > eig) {
+    eig = max_diag;
   }
   f64 est = 1.02 * eig;
   if (est < 1e-12 * frob) {
@@ -757,51 +776,70 @@ BWEN_FN f64 bwen_compute_grp_lip(const BwenProb *prob,
   }
   f64 *v = st->beta_tmp + g0;
   f64 *u = st->r_tmp;
-  f64 inv_s = 1.0 / c0_f64_sqrt((f64)dg);
+  f64 eig = 0.0;
+  f64 max_diag = 0.0;
   u64 k = 0ULL;
   while (k < dg) {
-    v[k] = inv_s;
+    if (st->col_norm2[g0 + k] > max_diag) {
+      max_diag = st->col_norm2[g0 + k];
+    }
     k = k + 1ULL;
   }
-  f64 eig = frob;
-  u32 it = 0u;
-  while (it < 16u) {
-    u64 i = 0ULL;
-    while (i < n) {
-      u[i] = 0.0;
-      i = i + 1ULL;
-    }
+  f64 inv_s = 1.0 / c0_f64_sqrt((f64)dg);
+  u32 probe = 0u;
+  while (probe < 2u) {
     k = 0ULL;
     while (k < dg) {
-      if (v[k] != 0.0) {
-        bwen_fast_axpy(u, prob->X + (g0 + k) * n, v[k], n);
+      v[k] = (probe == 1u && (k & 1ULL) != 0ULL) ? -inv_s : inv_s;
+      k = k + 1ULL;
+    }
+    f64 p_eig = frob;
+    u32 it = 0u;
+    while (it < 16u) {
+      u64 i = 0ULL;
+      while (i < n) {
+        u[i] = 0.0;
+        i = i + 1ULL;
       }
-      k = k + 1ULL;
+      k = 0ULL;
+      while (k < dg) {
+        if (v[k] != 0.0) {
+          bwen_fast_axpy(u, prob->X + (g0 + k) * n, v[k], n);
+        }
+        k = k + 1ULL;
+      }
+      f64 u2 = bwen_fast_dot(u, u, n);
+      if (!(u2 > 0.0)) {
+        p_eig = 0.0;
+        break;
+      }
+      p_eig = u2;
+      f64 w2 = 0.0;
+      k = 0ULL;
+      while (k < dg) {
+        f64 wk = bwen_fast_dot(prob->X + (g0 + k) * n, u, n);
+        v[k] = wk;
+        w2 = w2 + wk * wk;
+        k = k + 1ULL;
+      }
+      if (!(w2 > 0.0)) {
+        break;
+      }
+      f64 inv_w = 1.0 / c0_f64_sqrt(w2);
+      k = 0ULL;
+      while (k < dg) {
+        v[k] = v[k] * inv_w;
+        k = k + 1ULL;
+      }
+      it = it + 1u;
     }
-    f64 u2 = bwen_fast_dot(u, u, n);
-    if (!(u2 > 0.0)) {
-      eig = 0.0;
-      break;
+    if (p_eig > eig) {
+      eig = p_eig;
     }
-    eig = u2;
-    f64 w2 = 0.0;
-    k = 0ULL;
-    while (k < dg) {
-      f64 wk = bwen_fast_dot(prob->X + (g0 + k) * n, u, n);
-      v[k] = wk;
-      w2 = w2 + wk * wk;
-      k = k + 1ULL;
-    }
-    if (!(w2 > 0.0)) {
-      break;
-    }
-    f64 inv_w = 1.0 / c0_f64_sqrt(w2);
-    k = 0ULL;
-    while (k < dg) {
-      v[k] = v[k] * inv_w;
-      k = k + 1ULL;
-    }
-    it = it + 1u;
+    probe = probe + 1u;
+  }
+  if (max_diag > eig) {
+    eig = max_diag;
   }
   f64 est = 1.02 * eig;
   if (est < 1e-12 * frob) {
@@ -1380,8 +1418,11 @@ BWEN_FN f64 bwen_update_group_sgl(const BwenProb *prob,
     return max_diff;
   }
 
+  if (!iv_is_finite(frob)) {
+    return 0.0;
+  }
   u32 retry = 0u;
-  while (retry < 6u) {
+  while (retry < 7u) {
     f64 s_sq = s_sq0;
     if (retry > 0u) {
       s_sq = 0.0;
@@ -1461,7 +1502,7 @@ BWEN_FN f64 bwen_update_group_sgl(const BwenProb *prob,
       }
       f64 needed = 1.05 * (u_sq / d_sq);
       Lg = (2.0 * Lg > needed) ? (2.0 * Lg) : needed;
-      if (Lg > frob) {
+      if (Lg > frob || retry >= 5u) {
         Lg = frob;
       }
     } else {
@@ -1563,7 +1604,7 @@ BWEN_FN f64 bwen_update_group_sgl(const BwenProb *prob,
       }
       f64 needed = 1.05 * (u_sq / d_sq);
       Lg = (2.0 * Lg > needed) ? (2.0 * Lg) : needed;
-      if (Lg > frob) {
+      if (Lg > frob || retry >= 5u) {
         Lg = frob;
       }
     }
@@ -1834,7 +1875,8 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
     g = g + 1ULL;
   }
 
-  bool use_fast_tier = (cfg->anderson_m > 0u) && (st->extra_pool != NULL);
+  bool use_fast_tier = (cfg->anderson_m > 0u) && (st->extra_pool != NULL) &&
+                       (st->extra_bytes >= 35ULL * 8ULL + 3ULL * p * 8ULL);
   bool vr_ready_outer0 = (cfg->warm_start == 2u);
   if (norms_ready == 0u) {
     f64 *xy_dst = NULL;
@@ -2566,6 +2608,10 @@ BWEN_FN bool bwen_solve_core(const BwenProb *prob,
  *                [64+8*p..64+8*(p+n)) : certified theta[n]
  *                [64+8*(p+n)..+align8(p)) : certified screen[p]
  *   Returns 1ULL iff independently certified gap_hi <= tol, else 0ULL.
+ *   NOTE (BWEN_FLAG_PROPOSAL_ONLY = 0x200): when set in aux_buf flags (word 2),
+ *   skips full X validation and interval certification (rad_hi = +Inf) and
+ *   returns an UNTRUSTED Stage-1 RN-even proposal (work[0] = 1 indicates fast-tier
+ *   convergence only, NOT certification). Callers MUST clear 0x200 before Stage-2.
  */
 BWEN_FN u64 bwen_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
                                        const u8 *aux_buf, u64 alen,
@@ -2665,24 +2711,56 @@ BWEN_FN u64 bwen_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bool proposal_only = ((cfg->enable_screen & 2u) != 0u);
   if (final_cert && !proposal_only && ((cfg->enable_screen & 1u) != 0u) &&
       iv_is_finite(st->cert.rad_hi)) {
+    f64 saved_d_lo = st->cert.D_lo;
+    f64 saved_p_hi = st->cert.P_hi;
+    f64 saved_gap_hi = st->cert.gap_hi;
+    f64 saved_rad_hi = st->cert.rad_hi;
+    u64 saved_cert = st->cert.certified;
+    u64 saved_err = st->cert.err_code;
     u64 j = 0ULL;
     while (j < p) {
+      st->beta_prev[j] = st->beta[j];
       st->screen[j] = BWEN_SCREEN_ACTIVE;
       j = j + 1ULL;
     }
+    u64 i = 0ULL;
+    while (i < n) {
+      st->r_tmp[i] = st->theta[i];
+      i = i + 1ULL;
+    }
     bwen_cert_screen(prob, st->theta, st->col_norm_hi, st->screen, &st->cert);
+    u64 post_screen_cnt = st->cert.screened_count;
     if (bwen_apply_screen_pins(prob, st)) {
       /* Re-certify if snapping a certified boundary pin adjusted beta by ~1e-16 */
-      if (!bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                     st->work_2n, &st->cert)) {
+      bool pin_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                              st->work_2n, &st->cert);
+      if (!pin_ok) {
         bwen_refresh_residual(prob, st->beta, st->r);
         if (bwen_rescale_dual_for_beta(prob, st->beta, st->r, st->theta, &st->cert)) {
-          final_cert = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
-                                                 st->work_2n, &st->cert);
-        } else {
-          final_cert = false;
+          pin_ok = bwen_check_cert_validated(prob, st->beta, st->theta, cfg->tol,
+                                             st->work_2n, &st->cert);
         }
       }
+      if (!pin_ok) {
+        j = 0ULL;
+        while (j < p) {
+          st->beta[j] = st->beta_prev[j];
+          j = j + 1ULL;
+        }
+        i = 0ULL;
+        while (i < n) {
+          st->theta[i] = st->r_tmp[i];
+          i = i + 1ULL;
+        }
+        st->cert.D_lo = saved_d_lo;
+        st->cert.P_hi = saved_p_hi;
+        st->cert.gap_hi = saved_gap_hi;
+        st->cert.rad_hi = saved_rad_hi;
+        st->cert.certified = saved_cert;
+        st->cert.screened_count = post_screen_cnt;
+        st->cert.err_code = saved_err;
+      }
+      final_cert = true;
     }
   }
 
@@ -2805,7 +2883,17 @@ BWEN_FN u64 bwen_solve_path_bytes(const u8 *prob_buf, u64 plen,
   const f64 *base_lp = prob->lam_pos;
   const f64 *base_ln = prob->lam_neg;
   const f64 *base_gw = prob->group_w;
-  bool use_direct_lam = (ng == 0ULL && base_lp[0ULL] == 0.0 && base_ln[0ULL] == 0.0);
+  bool use_direct_lam = (ng == 0ULL);
+  if (use_direct_lam) {
+    u64 jz = 0ULL;
+    while (jz < p) {
+      if (base_lp[jz] != 0.0 || base_ln[jz] != 0.0) {
+        use_direct_lam = false;
+        break;
+      }
+      jz = jz + 1ULL;
+    }
+  }
 
   /* Precompute norms + xy = X^T y ONCE for the entire path! */
   u64 i = 0ULL;
@@ -2817,9 +2905,13 @@ BWEN_FN u64 bwen_solve_path_bytes(const u8 *prob_buf, u64 plen,
   if (!bwen_precompute_norms_fused(prob, st, xy_init)) {
     return 0ULL;
   }
+  bool all_zero_init = true;
   u64 j = 0ULL;
   while (j < p) {
     st->beta[j] = iv_clamp(0.0, prob->lo[j], prob->hi[j]);
+    if (st->beta[j] != 0.0) {
+      all_zero_init = false;
+    }
     j = j + 1ULL;
   }
 
@@ -2879,22 +2971,36 @@ BWEN_FN u64 bwen_solve_path_bytes(const u8 *prob_buf, u64 plen,
     bool ok = false;
     if (scale_ok) {
       if (t == 0ULL) {
-        cfg->warm_start = (xy_init != NULL) ? 2u : 0u;
+        cfg->warm_start = (xy_init != NULL && all_zero_init) ? 2u : 0u;
         j = 0ULL;
         while (j < p) {
           st->ws_coord[j] = 0u;
           j = j + 1ULL;
         }
       } else if (!prev_any_screened && st->extra_pool != NULL) {
-        /* All v_r[j] are exact from t-1: carry beta, r, v_r + Strong-Rule seeding */
+        /* Refresh r and v_r = X^T r on warm-start before Strong-Rule seeding */
+        bwen_refresh_residual(prob, st->beta, st->r);
+        j = 0ULL;
+        while (j + 4ULL <= p) {
+          bwen_fast_dot4(prob->X + j * n, n, st->r, st->v_r + j);
+          j = j + 4ULL;
+        }
+        while (j < p) {
+          st->v_r[j] = bwen_fast_dot(prob->X + j * n, st->r, n);
+          j = j + 1ULL;
+        }
         cfg->warm_start = 2u;
         if (ng == 0ULL) {
           j = 0ULL;
           while (j < p) {
-            f64 l_now = lam_pos_t[j];
-            f64 l_prev = use_direct_lam ? prev_scale : (base_lp[j] * prev_scale);
-            f64 sr_thr = 2.0 * l_now - l_prev;
-            if (st->beta[j] != 0.0 || iv_abs(st->v_r[j]) >= sr_thr) {
+            f64 lp_now = lam_pos_t[j];
+            f64 ln_now = lam_neg_t[j];
+            f64 lp_prev = use_direct_lam ? prev_scale : (base_lp[j] * prev_scale);
+            f64 ln_prev = use_direct_lam ? prev_scale : (base_ln[j] * prev_scale);
+            f64 sr_pos = 2.0 * lp_now - lp_prev;
+            f64 sr_neg = 2.0 * ln_now - ln_prev;
+            if (st->beta[j] != 0.0 || st->v_r[j] >= sr_pos ||
+                -st->v_r[j] >= sr_neg) {
               st->ws_coord[j] = 1u;
             } else {
               st->ws_coord[j] = 0u;
