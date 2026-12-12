@@ -337,6 +337,10 @@ def utf8DfaRun (state : Nat) (bs : List UInt8) : Nat :=
 def validUtf8Dfa (bs : List UInt8) : Bool :=
   utf8DfaRun 0 bs == 0
 
+/-- Extract byte subslice `bs[lo .. hi)`. -/
+def sliceRange (bs : List UInt8) (lo hi : Nat) : List UInt8 :=
+  (bs.drop lo).take (hi - lo)
+
 /-- Branchless 64-bit register-packed byte classifier matching `utf8_byte_class` in C0. -/
 def c0Utf8ByteClass (b : BitVec 64) : BitVec 64 :=
   let hi := b >>> 4
@@ -1710,6 +1714,42 @@ private theorem c0Utf8DfaStep_fin (s : Fin 9) (c : Fin 12) :
 theorem c0Utf8DfaStep_eq {s c : Nat} (hs : s < 9) (hc : c < 12) :
     c0Utf8DfaStep (BitVec.ofNat 64 s) (BitVec.ofNat 64 c) = BitVec.ofNat 64 (utf8DfaStep s c) :=
   c0Utf8DfaStep_fin ⟨s, hs⟩ ⟨c, hc⟩
+
+theorem sliceRange_len (src : List UInt8) (lo hi : Nat) (h1 : lo ≤ hi) (h2 : hi ≤ src.length) :
+    (sliceRange src lo hi).length = hi - lo := by
+  unfold sliceRange; rw [List.length_take, List.length_drop]; omega
+
+theorem sliceRange_len_add (src : List UInt8) (lo len : Nat) (h : lo + len ≤ src.length) :
+    (sliceRange src lo (lo + len)).length = len := by
+  rw [sliceRange_len src lo (lo + len) (by omega) h]; omega
+
+theorem sliceRange_succ (src : List UInt8) (lo j : Nat) (h : lo + j < src.length) :
+    sliceRange src lo (lo + (j + 1)) = sliceRange src lo (lo + j) ++ [src[lo + j]'h] := by
+  unfold sliceRange
+  have hd : src[lo + j]'h = (src.drop lo)[j]'(by simp; omega) := by simp
+  rw [show lo + (j + 1) - lo = j + 1 by omega, show lo + j - lo = j by omega,
+    hd, List.take_add_one]
+  simp
+
+theorem sliceRange_self_empty (src : List UInt8) (lo : Nat) : sliceRange src lo lo = [] := by
+  simp [sliceRange]
+
+theorem sliceRange_take_prefix (src : List UInt8) (n lo hi : Nat) (h : hi ≤ n) :
+    sliceRange (src.take n) lo hi = sliceRange src lo hi := by
+  unfold sliceRange
+  rw [List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+
+theorem sliceRange_1_drop (src : List UInt8) (n k : Nat) (_h1 : n ≤ src.length)
+    (h2 : k ≤ n - 1) :
+    sliceRange src 1 (1 + k) = ((src.take n).drop 1).take k := by
+  unfold sliceRange
+  rw [List.drop_take, Nat.add_sub_cancel_left, List.take_take, Nat.min_eq_left (by omega)]
+
+theorem sliceRange_split (xs : List UInt8) (a b c : Nat) (hab : a ≤ b) (hbc : b ≤ c) :
+    sliceRange xs a c = sliceRange xs a b ++ sliceRange xs b c := by
+  unfold sliceRange
+  rw [show c - a = (b - a) + (c - b) by omega, List.take_add, List.drop_drop,
+    show a + (b - a) = b by omega]
 
 end
 

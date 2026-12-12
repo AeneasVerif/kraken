@@ -326,8 +326,10 @@ u64 lz4_decompress_block(u8 *src, u64 src_len, u8 *dst, u64 dst_cap) {
 }
 
 /* 3. RFC 3629 Branch-Light DFA + SWAR UTF-8 Validator */
-static inline u64 utf8_byte_class(u8 byte_val) {
-  u64 b = (u64)byte_val;
+"
+
+private meta def utf8SharedSrc : String := "
+static inline u64 utf8_step_inl(u64 state, u64 b) {
   u64 hi = b >> 4ULL;
   u64 base = (0xB644332100000000ULL >> (hi << 2ULL)) & 15ULL;
   u64 dC0 = (u64)((b >> 1ULL) == 96ULL) * 7ULL;
@@ -336,30 +338,30 @@ static inline u64 utf8_byte_class(u8 byte_val) {
   u64 dF0 = (u64)(b == 240ULL) * 3ULL;
   u64 dF1 = (u64)((b - 241ULL) < 3ULL) * 2ULL;
   u64 dF4 = (u64)(b == 244ULL);
-  return base + dC0 - dE0 + dED - dF0 - dF1 - dF4;
-}
-
-static inline u64 utf8_dfa_step(u64 state, u64 cls) {
+  u64 cls = base + dC0 - dE0 + dED - dF0 - dF1 - dF4;
   u64 s0_next = (0x187653421110ULL >> (cls << 2ULL)) & 15ULL;
   u64 isc = (u64)((cls - 1ULL) < 3ULL);
   u64 cmask = ((1ULL << (cls & 3ULL)) >> 1ULL) * isc;
-  u64 allow_bits = 0x01F9CFC0ULL;
-  u64 ok = (u64)(((allow_bits >> (state * 3ULL)) & cmask) != 0ULL);
+  u64 ok = (u64)(((0x01F9CFC0ULL >> (state * 3ULL)) & cmask) != 0ULL);
   u64 valid_next = (0x333222010ULL >> (state << 2ULL)) & 3ULL;
   u64 non0_next = 1ULL ^ (ok * (valid_next ^ 1ULL));
   u64 is0 = (u64)(state == 0ULL);
   return (is0 * s0_next) + ((1ULL - is0) * non0_next);
 }
 
-u64 utf8_validate_bytes(u8 *buf, u64 len) {
+u64 utf8_step(u64 state, u64 b) {
+  return utf8_step_inl(state, b);
+}
+
+u64 utf8_range(u8 *buf, u64 off, u64 len) {
   u64 state = 0ULL;
   u64 i = 0ULL;
   while (i < len) {
     if (state == 0ULL) {
       u64 go16 = (u64)(len - i >= 16ULL);
       while (go16 != 0ULL) {
-        u64 w0 = *((u64 *)(buf + i));
-        u64 w1 = *((u64 *)(buf + i + 8ULL));
+        u64 w0 = *((u64 *)(buf + (off + i)));
+        u64 w1 = *((u64 *)(buf + (off + i + 8ULL)));
         if (((w0 | w1) & 0x8080808080808080ULL) == 0ULL) {
           i = i + 16ULL;
           go16 = (u64)(len - i >= 16ULL);
@@ -369,7 +371,7 @@ u64 utf8_validate_bytes(u8 *buf, u64 len) {
       }
       u64 go8 = (u64)(len - i >= 8ULL);
       while (go8 != 0ULL) {
-        u64 w = *((u64 *)(buf + i));
+        u64 w = *((u64 *)(buf + (off + i)));
         if ((w & 0x8080808080808080ULL) == 0ULL) {
           i = i + 8ULL;
           go8 = (u64)(len - i >= 8ULL);
@@ -379,8 +381,7 @@ u64 utf8_validate_bytes(u8 *buf, u64 len) {
       }
     }
     if (i < len) {
-      u64 cls = utf8_byte_class(buf[i]);
-      state = utf8_dfa_step(state, cls);
+      state = utf8_step_inl(state, (u64)buf[off + i]);
       if (state == 1ULL) {
         return 0ULL;
       }
@@ -398,8 +399,26 @@ end
 @[expose] public section
 
 run_cmd
-  LeanQbe.T.Frontend.C0.elabC0Module (some `codecs) codecsSrc
-    (forceExpose := true) (emitWf := false) (pruneInline := true)
+  LeanQbe.T.Frontend.C0.elabC0Module none utf8SharedSrc
+    (forceExpose := true) (emitModule := false) (emitWf := false) (pruneInline := true)
+
+run_cmd
+  LeanQbe.T.Frontend.C0.elabC0Module none codecsSrc
+    (forceExpose := true) (emitModule := false) (emitWf := false) (pruneInline := true)
+
+/-- Zero-offset PHOAS specialization of `utf8_range_body` for `utf8_validate_bytes(buf, len)`. -/
+def utf8_validate_bytes_body : Func [i64, i64] [i64] :=
+  fun V L (buf, len, ()) =>
+    .let_ ⟨.copy i64, (.imm 0#64, ())⟩ fun (zero, ()) =>
+      utf8_range_body V L (buf, zero, len, ())
+
+def utf8_validate_bytes : Fn :=
+  ⟨"utf8_validate_bytes", [i64, i64], [i64], utf8_validate_bytes_body⟩
+
+def codecs_fns : List Fn :=
+  [ crc32c_bit_byte, crc32c_init_slice8, crc32c_update_slice8, crc32c_bytes
+  , lz4_write_ext, lz4_emit_final, lz4_compress_block, lz4_copy_match, lz4_decompress_block
+  , utf8_validate_bytes ]
 
 /-- Pure zero-exit, zero-extern, acyclic module for verified systems codecs. -/
 def codecsModule : LeanQbe.T.Module :=

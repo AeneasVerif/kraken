@@ -218,7 +218,8 @@ private def spliceLowerOn (iNm : Name) (hName cName : Name) (extNm : Option Name
       | none => `({})
       | some nm => pure (mkIdent (ns ++ nm))
     let extE ← elabTerm extStx (some (mkConst ``Rega.Ext))
-    let lowerTerm := mkApp4 (mkConst ``Rega.lowerFn) isaE hLit extE fnE
+    let emptyTbls := mkApp (mkConst ``List.nil [0]) (mkConst ``CallTable)
+    let lowerTerm := mkApp5 (mkConst ``Rega.lowerFn) isaE hLit extE fnE emptyTbls
     let resVal ← unsafe evalExpr (Except String (List Instr)) resTy lowerTerm
     match resVal with
     | .error err => throwError "splice_lower: Rega.lowerFn failed: {err}"

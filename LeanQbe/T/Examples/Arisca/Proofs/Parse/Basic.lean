@@ -9,7 +9,6 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.SlabChain
-import LeanQbe.T.Logic.SlabLayout
 import Kraken.Separation
 
 /-!

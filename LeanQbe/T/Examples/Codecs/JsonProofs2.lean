@@ -34,6 +34,7 @@ String, literal, and atom WP proofs (`json_scan_string`, `json_match_{true,false
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -42,24 +43,6 @@ open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 
 public section
-
-private theorem utf8ByteClass_lt12_fin (hi lo : Fin 16) :
-    utf8ByteClass (UInt8.ofNat (16 * hi.val + lo.val)) < 12 := by decide +revert
-
-private theorem utf8ByteClass_lt12 (b : UInt8) : utf8ByteClass b < 12 := by
-  have hb := b.toNat_lt
-  let hi : Fin 16 := ⟨b.toNat / 16, by omega⟩
-  let lo : Fin 16 := ⟨b.toNat % 16, by omega⟩
-  have h : b = UInt8.ofNat (16 * hi.val + lo.val) :=
-    UInt8.toNat_inj.mp (by simp [hi, lo]; omega)
-  rw [h]; exact utf8ByteClass_lt12_fin hi lo
-
-private theorem utf8DfaStep_lt9_fin (s : Fin 9) (c : Fin 12) :
-    utf8DfaStep s.val c.val < 9 := by decide +revert
-
-private theorem utf8DfaStep_lt9 {s c : Nat} (hs : s < 9) (hc : c < 12) :
-    utf8DfaStep s c < 9 :=
-  utf8DfaStep_lt9_fin ⟨s, hs⟩ ⟨c, hc⟩
 
 theorem jsonU8_eq_of_bv {bs src : List UInt8} {p : Nat} {k : UInt8}
     {hpB : p < bs.length} {hpS : p < src.length}
@@ -207,7 +190,7 @@ private theorem jsonScanString_utf8_res {bs src : List UInt8} {len pCur stArg : 
     dsimp only [zextB]; rw [u8_of_ofInt src pCur.toNat hsCur, hbEq]
   have hstep := jsonScanStr_step_utf8 hbCur hstCond
   dsimp only at hstep; rw [hstep] at hinv
-  have hlt9 := utf8DfaStep_lt9 hstArg (utf8ByteClass_lt12 (bs[pCur.toNat]'hbCur))
+  have hlt9 := utf8DfaStep_lt hstArg (utf8ByteClass_lt (bs[pCur.toNat]'hbCur))
   have hlt64 : utf8DfaStep stArg.toNat (utf8ByteClass (bs[pCur.toNat]'hbCur)) < 2 ^ 64 :=
     Nat.lt_trans hlt9 (by decide)
   have hp1 : (pCur + 1).toNat = pCur.toNat + 1 := (ProofKit.bv64_step1_bv hpLt).1
@@ -355,19 +338,19 @@ theorem jsonScanString_wp (Γ : Env)
                 rwa [← hinv] at hQ
 
 private theorem jsonSliceRange_take4 {bs : List UInt8} {p : Nat} (hp : p + 4 ≤ bs.length) :
-    jsonSliceRange bs p (p + 4) =
+    sliceRange bs p (p + 4) =
       [bs[p]'(by omega), bs[p + 1]'(by omega), bs[p + 2]'(by omega), bs[p + 3]'(by omega)] := by
-  unfold jsonSliceRange
+  unfold sliceRange
   rw [Nat.add_sub_cancel_left, List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
     List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
     List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
     List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
 
 private theorem jsonSliceRange_take5 {bs : List UInt8} {p : Nat} (hp : p + 5 ≤ bs.length) :
-    jsonSliceRange bs p (p + 5) =
+    sliceRange bs p (p + 5) =
       [bs[p]'(by omega), bs[p + 1]'(by omega), bs[p + 2]'(by omega),
        bs[p + 3]'(by omega), bs[p + 4]'(by omega)] := by
-  unfold jsonSliceRange
+  unfold sliceRange
   rw [Nat.add_sub_cancel_left, List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
     List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
     List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
