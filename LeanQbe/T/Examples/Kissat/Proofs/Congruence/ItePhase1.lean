@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 export LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
   (qC32 qC64 qBin32 qBin64 qZ32 qTr64 qTr8 qSext8 qLd32 qLd64 qLd8)
 
-public abbrev phase1ScanAst (Jdone : Cont [i32, i32, i32, i32, .bool, i32])
+public noncomputable abbrev phase1ScanAst (Jdone : Cont [i32, i32, i32, i32, .bool, i32])
     (cr64 arPtr valPtr : BitVec 64) (sz : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32, i32, i32, i32]])
     (fun Js => Blocks.cons (fun p =>
@@ -274,7 +274,7 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
           exact ⟨fun h => hu0 h.2, fun h => hu1 h.2, fun h => hu2 h.2⟩
 
 /-- Canonical WP soundness proof for `kissat_congruence_extract_ites`. -/
-public abbrev phase1IncTrAst (trPtr : Arg Val i64) (u : Arg Val i32)
+public noncomputable abbrev phase1IncTrAst (trPtr : Arg Val i64) (u : Arg Val i32)
     (k : Expr Val Cont [i32]) : Expr Val Cont [i32] :=
   qZ32 u fun p => qBin64 (.mul i64) p (.imm 4) fun p =>
   qBin64 (.add i64) trPtr p fun ptr =>
@@ -284,7 +284,7 @@ public abbrev phase1IncTrAst (trPtr : Arg Val i64) (u : Arg Val i32)
   qBin32 (.add i32) (.var ld) (.imm 1) fun p7 =>
   Expr.store p7 ptr k
 
-public abbrev phase1WriteCandAst (Jnc : Cont [i64])
+public noncomputable abbrev phase1WriteCandAst (Jnc : Cont [i64])
     (scrPtr cr64 gCap64 remCap nc : BitVec 64) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]])
     (fun _Js => Blocks.cons (fun p => Expr.jump Jnc (.var p.1, ())) Blocks.nil)
@@ -351,7 +351,7 @@ private theorem phase1WriteCand_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jnc 
         simp [List.length_set, hscr_len]
     · ftactic => exact hJs (nc, scr1) m ⟨hscr_len, hnc_le, hcand, hpref, hseq, hm⟩
 
-public abbrev phase1DoneAst (Jstep : Cont [i64])
+public noncomputable abbrev phase1DoneAst (Jstep : Cont [i64])
     (trPtr scrPtr cr64 gCap64 remCap nc : BitVec 64)
     (u0 u1 u2 uc : BitVec 32) (sk : Bool) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i64]])
@@ -437,7 +437,7 @@ private theorem phase1Done_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jstep : C
     · ftactic => exact hJs (nc, tr1, scr1) m ⟨htr_len, hscr_len, hnc_le, hcand, hpref, hseq, hm⟩
     · ftactic => exact hJs (nc, tr1, scr1) m ⟨htr_len, hscr_len, hnc_le, hcand, hpref, hseq, hm⟩
 
-public abbrev phase1PostAst (Jp : Cont [i64, i64, i64])
+public noncomputable abbrev phase1PostAst (Jp : Cont [i64, i64, i64])
     (arPtr valPtr trPtr scrPtr cr64 gCap64 remCap nc tk : BitVec 64)
     (hdrWord sz crNext : BitVec 32) : Expr Val Cont [i32] :=
   qZ32 (.var crNext) fun crNext64 =>
@@ -554,7 +554,7 @@ private theorem phase1Post_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             exact hJstep (nc, tr1, scr1) m
               ⟨htr_len, hscr_len, hnc_le, hcand, hpref, hseq, hm⟩
 
-public abbrev phase1Ast
+public noncomputable abbrev phase1Ast
     (cont1 : Tup Val [i64, i64, i64] → Expr Val Cont [i32])
     (hp arPtr valPtr trPtr scrPtr tick_lim gCap64 remCap : BitVec 64) :
     Expr Val Cont [i32] :=

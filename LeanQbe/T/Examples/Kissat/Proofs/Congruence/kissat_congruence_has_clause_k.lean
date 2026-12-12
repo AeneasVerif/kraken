@@ -165,12 +165,14 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
                         refine hck_cas_step fun g0 g2 _ hg0 hg2 => ?_
                         refine hck_cas_step fun h1 h3 _ hh1 hh3 => ?_
                         refine hck_cas_step fun i1 i2 _ hi1 hi2 => ?_
-                        subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3
+                        have hs_mem : ∀ z, (z = g0 ∨ z = i1 ∨ z = i2 ∨ z = h3 ∨ z = e4) →
+                            z = 0xFFFFFFFF#32 ∨ z.toNat ∈ hckUnass vs.tmp_lits k.toNat := by
+                          subst ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3
+                            he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
+                          exact hck_cas_mem_of_unass hk3 (by omega) rfl rfl rfl rfl rfl
+                            htmp_mem hs3_mem hs4_mem
+                        clear ha0 ha1 hb3 hb4 hc2 hc4 hd2 hd3
                           he1 he4 hf0 hf3 hg0 hg2 hh1 hh3 hi1 hi2
-                        dsimp only
-                        have hs_mem := hck_cas_mem_of_unass hk3
-                          (by omega) rfl rfl rfl rfl rfl
-                          htmp_mem hs3_mem hs4_mem
                         sym =>
                           fsteps_nogrp
                           · ftactic =>

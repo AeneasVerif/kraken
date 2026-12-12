@@ -35,6 +35,7 @@ Small-footprint FrameCalc proofs (`0` `FullMem`, `0` `Proof.*`) for Pass 3:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -76,7 +77,7 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
 
 /-! ## 2. Pass-3 Literal Collection (`eg_pass3_collect_wp`) -/
 
-@[expose] public def egPass3CollectExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass3CollectExpr {V : Ty → Type} {L : List Ty → Type}
     (ar base vals cv : V i64) (p : V i64) (sz : V i32)
     (k : Tup V [i32, i32, .bool, i32] → Expr V L [i64]) : Expr V L [i64] :=
   .group (sig := [[i32, i32, .bool, i32]]) (fun (_B3, ()) => .cons k .nil)
@@ -116,7 +117,7 @@ private theorem eg_scan_set_ws2_3 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitV
     fun (L3, ()) =>
   .jump L3 (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), (.imm (0 : BitVec 32), ())))
 
-public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {hp rsz p : BitVec 64} {sz_bv : BitVec 32}
     {R : Mem 64 → Prop} {mp : Mem 64} {Q : Post [i64]} {X : XPost}
     {k : Tup Val [i32, i32, .bool, i32] → Expr Val Cont [i64]}
@@ -324,7 +325,7 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
 
 /-! ## 3. Pass-3 Narrow Helper & Full Pass-3 Loop (`eg_pass3_narrow_wp`, `eg_pass3_wp`) -/
 
-@[expose] public def egPass3NarrowExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass3NarrowExpr {V : Ty → Type} {L : List Ty → Type}
     (hp base g_cap ht_off ht_sz gl3 tk' : V i64)
     (usz neg_p : V i32) (sat : V .bool) (J3s : L [i64, i64]) : Expr V L [i64] :=
   .group (sig := [[i64, i64]]) (fun (_Jcond, ()) => .cons (fun (gl', (tk'', ())) =>
@@ -382,7 +383,7 @@ public theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List
       (.jump Jek ()))
     (.jump Jek ()))
 
-public theorem eg_pass3_narrow_wp {Γ : Env}
+private theorem eg_pass3_narrow_wp {Γ : Env}
     (hTryXorIte : Γ.Has "kissat_congruence_try_xor_ite" congTryXorIteSpec)
     (hExtractXorK : Γ.Has "kissat_congruence_extract_xor_k" congExtractXorKSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
@@ -565,7 +566,7 @@ private def egPass3Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     CongGateSeqOk congAndArityMax F_cur h.cur_vars.toNat vp.scratch_buf gl.toNat 0 ∧
     (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vp ⋆ R) mp
 
-@[expose] public def egPass3Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def egPass3Expr {V : Ty → Type} {L : List Ty → Type}
     (hp g_cap tick_lim ht_sz ar base vals cv gl2 tk2 : V i64) : Expr V L [i64] :=
   .group (sig := [[i64, i64, i64]]) (fun (L3, ()) => .cons (fun (p, (gl, (tk, ()))) =>
     egL2 (.add i64) (.var hp) (.imm (48 : BitVec 64)) fun pal =>
@@ -648,7 +649,7 @@ public theorem eg_pass3_wp {Γ : Env}
     have hq_done : Q (gl3, ()) mp3 := by
       have hcfg : h.CfgEq (h.set_res_sz rsz2) := rfl
       have hlen' : ArrLensOk (h.set_res_sz rsz2) congExtractGatesArrs vp :=
-        arrLensOk_congr_hdr hcfg.symm invp.arr_lens
+        fun a ha => (invp.arr_lens a ha).trans (expectedArrLen_congr_hdr hcfg a).symm
       have hm3' : (Eq ((h.set_res_sz rsz2).At hp) ⋆
           ArrSet (h.set_res_sz rsz2) congExtractGatesArrs vp ⋆ R) mp3 := by
         rwa [← ArrSet.congr_hdr hcfg]

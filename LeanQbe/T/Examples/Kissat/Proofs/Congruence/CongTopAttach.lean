@@ -53,7 +53,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. `cg_attach_loop_expr` and `cg_attach_loop_wp` -/
 
-@[expose] public def cg_attach_loop_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_attach_loop_expr {V : Ty → Type} {L : List Ty → Type}
     (h pArena pVals nlits : V i64) (init_att_ok : V .bool)
     (k_after : Expr V L [i64]) : Expr V L [i64] :=
   let ld32 (b idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
@@ -194,7 +194,8 @@ private theorem cg_attPres_pushWatch {vsb : ArrVals} {wvec' wstk' wsort' : List 
   ⟨cgOverlay_not_mem (sub := watchPushArrs) (a := .lit_mark) (by decide),
    cgOverlay_not_mem (sub := watchPushArrs) (a := .scratch_buf) (by decide)⟩
 
-private def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64) (att_ok : Bool)
+private noncomputable def cg_attach_step_expr (hp pArena pVals ap nlits : Val i64)
+    (att_ok : Bool)
     (hAtt : Bool → BitVec 64 → Cont [i64, .bool]) : Expr Val Cont [i64] :=
   let ld32 (b idx : Val i64) (k : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
     .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>
@@ -743,7 +744,7 @@ public theorem cg_attach_loop_wp (Γ : Env)
 
 /-! ## 2. `cg_flush_defrag_expr` and `cg_flush_defrag_wp` -/
 
-@[expose] public def cg_flush_defrag_expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def cg_flush_defrag_expr {V : Ty → Type} {L : List Ty → Type}
     (h nlits pWvec pWstk : V i64) (k_after : Expr V L [i64]) : Expr V L [i64] :=
   let ld32 (b idx : V i64) (k : V i32 → Expr V L [i64]) : Expr V L [i64] :=
     .let_ ⟨.mul i64, (.var idx, (.imm 4, ()))⟩ fun a =>

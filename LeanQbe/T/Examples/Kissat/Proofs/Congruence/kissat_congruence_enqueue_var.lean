@@ -442,11 +442,19 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                 rw [List.getElem?_eq_getElem hidx3] at this
                 simp only [Option.getD_some] at this
                 rw [ev_idx_eq h ctrl_off 3 (by omega) hsc_bd, List.getElem?_eq_getElem hidx3, this]
+              have hvw_scr : inq_off + ((lit >>> (1 : Nat)) >>> (5 : Nat)).toNat <
+                  vs.scratch_buf.length := by omega
+              have hvw_28 : inq_off + ((lit >>> (1 : Nat)) >>> (5 : Nat)).toNat < 2 ^ 28 :=
+                Nat.lt_trans (hscr_len ▸ hvw_scr) hsc_bd
+              have hc5_sc : ctrl_off.toNat + 5 < h.scratch_cap.toNat := hscr_len ▸ hidx5
+              have hc5_28 : ctrl_off.toNat + 5 < 2 ^ 28 := Nat.lt_trans hc5_sc hsc_bd
+              have hc0_28 : ctrl_off.toNat < 2 ^ 28 := Nat.lt_trans hlt_cap hsc_bd
+              have hob_32 : occ_bkt < 2 ^ 32 := by omega
               have hinq_vlen :
                   ((BitVec.setWidth 64 vs.scratch_buf[((ctrl_off + 2#64) * 4#64).toNat / 4] +
                     BitVec.setWidth 64 ((lit >>> (1 : Nat)) >>> (5 : Nat))) * 4#64).toNat / 4 <
                     vs.scratch_buf.length := by
-                rw [h2_val, ev_add_mul_div4 _ _ (by omega)]; omega
+                rw [h2_val, ev_add_mul_div4 _ _ hvw_28]; exact hvw_scr
               sym =>
                 fsteps_nogrp
                 · ftactic =>
@@ -471,29 +479,29 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                                   BitVec.setWidth 64
                                     ((lit >>> (1 : Nat)) >>> (5 : Nat))) * 4#64).toNat / 4 =
                                 inq_off + ((lit >>> (1 : Nat)) >>> (5 : Nat)).toNat := by
-                              rw [h2_val, ev_add_mul_div4 _ _ (by omega)]
+                              rw [h2_val, ev_add_mul_div4 _ _ hvw_28]
                             have h5_raw_lt :
                                 (ctrl_off.toNat + 5) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
                                   vs.scratch_buf.length := by
-                              rw [ev_idx_raw_eq ctrl_off.toNat 5 (by omega)]; exact hidx5
+                              rw [ev_idx_raw_eq ctrl_off.toNat 5 hc5_28]; exact hidx5
                             have h0_raw_lt :
                                 ctrl_off.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
                                   vs.scratch_buf.length := by
-                              rw [ev_idx0_raw_eq ctrl_off.toNat (by omega)]; exact hidx0
+                              rw [ev_idx0_raw_eq ctrl_off.toNat hc0_28]; exact hidx0
                             have h5_eq :
                                 vs.scratch_buf[(ctrl_off.toNat + 5) % 2 ^ 64 * (4 % 2 ^ 64) %
                                   2 ^ 64 / 4] =
                                 vs.scratch_buf[((ctrl_off + 5#64) * 4#64).toNat / 4] := by
                               rw [← Option.some_inj, ← List.getElem?_eq_getElem h5_raw_lt,
                                 ← List.getElem?_eq_getElem h5_lt,
-                                ev_idx_raw_eq ctrl_off.toNat 5 (by omega),
-                                ev_idx_eq h ctrl_off 5 (by omega) hsc_bd]
+                                ev_idx_raw_eq ctrl_off.toNat 5 hc5_28,
+                                ev_idx_eq h ctrl_off 5 hc5_sc hsc_bd]
                             have h0_eq :
                                 vs.scratch_buf[ctrl_off.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4] =
                                 vs.scratch_buf[(ctrl_off * 4#64).toNat / 4] := by
                               rw [← Option.some_inj, ← List.getElem?_eq_getElem h0_raw_lt,
                                 ← List.getElem?_eq_getElem h0_lt,
-                                ev_idx0_raw_eq ctrl_off.toNat (by omega),
+                                ev_idx0_raw_eq ctrl_off.toNat hc0_28,
                                 ev_idx0_eq h ctrl_off hlt_cap hsc_bd]
                             have hcnt_lt :
                                 (vs.scratch_buf[((ctrl_off + 5#64) * 4#64).toNat / 4]).toNat <
@@ -503,11 +511,13 @@ public theorem kissat_congruence_enqueue_var_wp (Γ : Env) :
                                     2 ^ 64 / 4].toNat <
                                   vs.scratch_buf[ctrl_off.toNat * (4 % 2 ^ 64) %
                                     2 ^ 64 / 4].toNat := by assumption
-                              rw [h5_eq, h0_eq, h0_val, BitVec.toNat_ofNat] at hc'
-                              omega
+                              rw [h5_eq, h0_eq, h0_val, BitVec.toNat_ofNat,
+                                Nat.mod_eq_of_lt hob_32] at hc'
+                              exact hc'
                             exact ev_stores_step Γ Q X hp ctrl_off lit _ hsc_bd hscr_len hlay0
                               h0_lt h3_lt h4_lt h5_lt h0_val h3_val hlit_lt
-                              (by rw [hi1_eq]; omega) (by rw [hi1_eq]; omega)
+                              (hi1_eq ▸ Nat.le_add_right _ _)
+                              (hi1_eq ▸ Nat.add_lt_add_left hvw_lt _)
                               hscr1_eq hscr1_len hcnt_lt hm1 J_2 hJ2
                         · ftactic => exact henq_same
                 · ftactic => exact henq_same

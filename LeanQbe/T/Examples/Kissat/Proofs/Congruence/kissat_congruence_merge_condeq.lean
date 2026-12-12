@@ -58,7 +58,7 @@ private theorem iteGateDef_negAll {F_cur : List (List Nat)} {cv cond g t e : Nat
   · rw [litNeg_invol]; exact entails_perm_213 hp1
   · rw [litNeg_invol]; exact entails_perm_213 hn1
 
-private abbrev mergeInnerAst (Jc : Cont [i32, i64]) (neg_n : BitVec 64)
+private noncomputable abbrev mergeInnerAst (Jc : Cont [i32, i64]) (neg_n : BitVec 64)
     (cond g_cap : BitVec 32) (wk2Ptr scrPtr w1 : BitVec 64) (a1 : BitVec 32)
     (g : BitVec 32) (i2 : BitVec 64) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i64]])

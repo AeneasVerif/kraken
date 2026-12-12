@@ -93,7 +93,7 @@ private theorem copy_condbin_pack_mem {h : FullHdr} {hp out : BitVec 64}
   simp only [congCopyCondbinArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   framecalc
 
-private abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
+private noncomputable abbrev condbinDedupAst (out cnt : BitVec 64) : Expr Val Cont [i64] :=
   qC64 .ule (.var cnt) (.imm 1) fun p0 =>
   Expr.jnz p0 (Expr.ret (.var cnt, ()))
     (@Expr.call Val Cont [i64] "kissat_congruence_u64_sort" [i64, i64] []
@@ -328,7 +328,7 @@ private theorem condbin_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         have hi_ge : ¬ i.toNat < cnt.toNat := by assumption
                         exact hQ q outd md hld (by omega) hsd helmd (copy_condbin_pack_mem hmd)⟩)
 
-private abbrev condbinEmitAst (Jcr2 : Cont [i64]) (out cnt cap : BitVec 64)
+private noncomputable abbrev condbinEmitAst (Jcr2 : Cont [i64]) (out cnt cap : BitVec 64)
     (lit a b k : BitVec 32) (found ok : Bool) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun _Js => Blocks.cons (fun p => Expr.jump Jcr2 (.var p.1, ())) Blocks.nil)
@@ -535,7 +535,7 @@ private theorem condbin_emit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jcr2 : 
       · ftactic => exact hJcr3 (cnt, out1) m2 ⟨hlen1, hcnt1, helms1, hm1⟩
       · ftactic => exact hJcr3 (cnt, out1) m2 ⟨hlen1, hcnt1, helms1, hm1⟩
 
-private abbrev condbinLitsAst (Jl : Cont [i32, i32, i32, .bool, .bool, i32])
+private noncomputable abbrev condbinLitsAst (Jl : Cont [i32, i32, i32, .bool, .bool, i32])
     (arenaPtr valuesPtr : BitVec 64) (crLit lit cszLit : BitVec 32) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32, i32, i32, .bool, i32]])
     (fun Js3 => Blocks.cons (fun p47 =>
@@ -977,6 +977,8 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
                   by framecalc⟩
         · rintro Jw ⟨p, cnt, out1⟩ m1
             ⟨hpo, hpe, hslice, hlen1, hcnt1, helms1, hm1⟩ ihw
+          clear_value ofs0 end0
+          clear hwoff_eq hwsz_eq h1_w h2_w hwsl hwb hwlay hmws hcap_len hm0
           rw [Blocks.get_here]; dsimp only
           sym =>
             fsteps_nogrp
@@ -1111,6 +1113,17 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
                                             unfold arenaClauseSize
                                             rw [List.getElem?_eq_getElem (by omega),
                                               Option.getD_some]
+                                          have hcsz_w : ∀ (hbd_w :
+                                              (vs.watch_stk[p.toNat + 1]'(by omega)).toNat + 2 <
+                                                vs.arena.length),
+                                              vs.arena[
+                                                (vs.watch_stk[p.toNat + 1]'(by omega)).toNat + 2]'
+                                                hbd_w = csz32 := fun hbd_w => by
+                                            apply Option.some.inj
+                                            rw [← List.getElem?_eq_getElem hbd_w]
+                                            dsimp only [csz32]
+                                            rw [← List.getElem?_eq_getElem (by omega), hcr_val]
+                                          clear_value hdr32 csz32
                                           have hrefs := har.refs_wf cr.toNat hcr_mem
                                           have hcbnd :
                                               cr.toNat + 3 + csz32.toNat ≤ h.arena_len.toNat := by
@@ -1146,8 +1159,7 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
                                             exact condbin_lits_wp
                                               (by unfold dimacsBound; omega) hal hcv
                                               har_len hval_len har hvs hcr_mem hng hcsz_eq hcbnd
-                                              hm1 hcr_val
-                                              (by simp only [hcr_val]; rfl) hJl
+                                              hm1 hcr_val (hcsz_w _) hJl
                                       · ftactic =>
                                           exact hJcr2 (cnt, out1) m1 ⟨hlen1, hcnt1, helms1, hm1⟩
                                       · ftactic =>

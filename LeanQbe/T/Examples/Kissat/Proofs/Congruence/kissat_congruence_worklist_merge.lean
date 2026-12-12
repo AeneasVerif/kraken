@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 
 /-- QBE IR subexpression for the `for (u32 flip = 0; flip < 2; flip++)` loop (`G06`) plus
 post-flip grow/rehash check inside `kissat_congruence_worklist_merge_body`. -/
-@[expose] public def wl_mrg_flipLoopExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def wl_mrg_flipLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr gLen ctrlOff tlim htOffBv htSzIn rcntIn tkIn bktOff64 tailOff64 : V i64)
     (occBkt32 lit32 rep32 ep : V i32) (isUnit : V .bool)
     (kDone : Tup V [i64, i64, i64] → Expr V L [i64]) : Expr V L [i64] :=

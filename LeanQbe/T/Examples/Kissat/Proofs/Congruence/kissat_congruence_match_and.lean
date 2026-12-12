@@ -184,7 +184,7 @@ private theorem ma_loop1_nomark_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
         exact h1
     · exact htmp1 p (by bv_omega)
 
-private abbrev maRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev maRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
     (scr_p tmp_p : V i64) (ent ua ea_bv : V i32) : Expr V L [.bool] :=
   .group (sig := [[]]) (fun (_Js, ()) => .cons (fun () =>
   .group (sig := [[i32]]) (fun (Jl, ()) => .cons (fun (j, ()) =>
@@ -321,7 +321,7 @@ private theorem ma_raw_true_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               exact congrArg some (BitVec.eq_of_toNat_eq (by rw [hc]; rfl))
           · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_omega)⟩
 
-private abbrev maLoop2Expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev maLoop2Expr {V : Ty → Type} {L : List Ty → Type}
     (scr_p repr_p vals_p lm_p : V i64) (ent ea_bv : V i32)
     (J2 : L [.bool, i32, i32]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32]]) (fun Jw => .cons (fun p =>
@@ -575,7 +575,7 @@ private theorem ma_loop2_wp {Γ : Env}
               exact ⟨repr2, lm2, hrl2, hlml2, hrepr2, hnz2,
                 fun _ => ⟨hcnt_m, hclosed2, h2_rev, htmp2⟩, hmc⟩
 
-private abbrev maLoop1Expr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev maLoop1Expr {V : Ty → Type} {L : List Ty → Type}
     (scr_p repr_p vals_p tmp_p lm_p cv2 : V i64) (ent ua ea_bv : V i32) : Expr V L [.bool] :=
   .group (sig := [[i32, i32]]) (fun Js => .cons (fun p =>
     .let_ ⟨.cmp .ult i32 .bool rfl, (.var p.snd.fst, (.var ua, ()))⟩ fun c_lt =>
