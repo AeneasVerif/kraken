@@ -41,10 +41,11 @@ implementation. Code that writes it a slice at a time (`Byte_Reverse`) needs the
 translated code reads a bit before writing it.
 
 Scope exclusions in `generate.py` (`in_scope`), each a form the encoder never emits: forms not
-valid in 64-bit mode, forms with a `LOCK` prefix (GAP-3), the MMX, VEX and EVEX forms of the SSE
-files (`SSE_FILES`), forms with a
-leading `F2`/`F3` that is not a mandatory prefix (MOV's `XRELEASE` variants), segment-register moves
-(Kraken has no segment registers), far `call`/`jmp`/`ret` (segments again),
+valid in 64-bit mode, forms with a `LOCK` prefix (GAP-3), the MMX forms of the SSE files (`SSE_FILES`),
+every VEX and EVEX form except those of Kraken's VEX and EVEX instructions (`VEX_FORMS`,
+`EVEX_FORMS`), the legacy forms of the files used only for their VEX forms (`VEX_ONLY_FILES`),
+forms with a leading `F2`/`F3` that is not a mandatory prefix (MOV's `XRELEASE` variants),
+segment-register moves (Kraken has no segment registers), far `call`/`jmp`/`ret` (segments again),
 `ret imm16` (Kraken's `ret` takes no operand), `push`/`pop` of `FS`/`GS`, and the `movs`/`stos`
 forms other than the byte forms and the word, doubleword and quadword forms valid only in 64-bit
 mode (`STRING_FORMS`; the others are for 16- and 32-bit modes, or are `rep` as `F2`, which the
@@ -85,6 +86,7 @@ transcription notes.
 | `NOP.xml` (`NOP_90`, `NOP_GPRv_0F1F`, `NOP_MEMv_0F1F`) | Vol. 2B 4-160 (NOP), and the note on Vol. 2D 6-32 that `90` is NOP whatever the data-size prefix | yes | The Operation section is prose ("performs no operation", no register or memory access, only the instruction pointer changes), so the forms only set `Next_IP`; the memory form computes the end of the instruction with `Effective_Address`, as LEA's form does. #UD on `LOCK`, as the page's Exceptions say. The PDF's "NP" is dropped from the encoding strings, since the same page lists `66 90` and `NOP r/m16` as NOPs; bytes the page does not describe as NOP (`90` with REX.B, which is `xchg` with `r8`; `F3 90`, which is `pause`; `F2`/`F3` before `90` or `0F 1F`) fail closed with a spec failure (`Unimplemented_Feature`), not #UD. Form names are XED's (`libxed` in the pinned SDE kit). The differential run, `check-encodings.py`, and `hw-diff.py` (natively and under SDE) on the encodings `nopRows` emits. |
 | `VZEROUPPER.xml` | Vol. 2C 5-776; Vol. 2A 2-32, Table 2-25 (Type 8 exceptions) | yes | Read against the page; parsed by `sdm_data.load`. |
 | `VPRORD.xml` (12 forms: 128/256/512 bits, register or memory source, merging or zeroing) | Vol. 2C 5-614 | yes, the 6 merging-masking forms (`generate.EVEX_FORMS`) | Read against the page; parsed by `sdm_data.load`. |
+| `VPRORQ.xml` (12 forms, as `VPRORD.xml`) | Vol. 2C 5-614 and 5-615 (the same page: RIGHT_ROTATE_QWORDS, "VPRORQ (EVEX encoded versions)") | yes, the 6 merging-masking forms (`generate.EVEX_FORMS`) | Written as `VPRORD.xml` with 64-bit elements, `EVEX.W1` and the `EVEX.W = 0` #UD (`VEX_W_0`), as the spec writes the `VPERMI2D`/`VPERMI2Q` pair; the differences from `VPRORD.xml` are only those (checked by a diff); parsed by `sdm_data.load`; the differential run, `check-encodings.py` and `hw-diff.py --sde`. |
 
 ## `Isa.lean`: the language
 
@@ -107,7 +109,8 @@ transcription notes.
   power of two, where all three agree; checked mode rejects any other argument. The spec calls it on
   the literal element counts 4 and 16 only. `Isa.Align_Down` (`Std::Integer::Align_Down`): the
   greatest multiple of `alignment` not above `x`, as the language reference defines it; checked mode
-  rejects `alignment < 1`.
+  rejects `alignment < 1`. `VPERMI2*` (`Instr_PERMI2`) also calls `Log2` on its element counts, the
+  powers of two 2 to 64.
 - `Isa.Shift_Left_Logical`, `Isa.Shift_Right_Logical`, `Isa.Shift_Right_Arithmetic`,
   `Isa.Rotate_Left`, `Isa.Rotate_Right`: the language reference's `Std::Bits::Shift_Left` (which
   the spec's code calls `Shift_Left_Logical`), `Shift_Right_Logical`, `Shift_Right_Arithmetic`,
@@ -116,6 +119,10 @@ transcription notes.
   arithmetic shift), and a rotate is by the amount modulo the width, as the reference says. A
   negative amount (outside the reference's `{0..}`) is a checked-mode violation. The SHA helpers
   (`Sigma0`, `Sigma1`, `SHA::S0`, `SHA::S1`) also use `Rotate_Right` and `Shift_Right_Logical`.
+  Compiled code (the differential test) runs `Shift_Left_Logical` and `Shift_Right_Logical` as
+  `Shift_Left_Logical_fast` and `Shift_Right_Logical_fast` (`@[csimp]`, proved equal), which give
+  zeros for an amount of the width or more without computing it: the packed shifts' 64-bit counts
+  (`PSLLW` ...) otherwise overflow the runtime's shift. The theorems use the definitions.
 - `Isa.Count_Trailing_Zero_Bits`, `Isa.Count_Leading_Zero_Bits`, `Isa.Repeat` (EVEX, used by
   `Masked_Vector_Mem_Read`/`Write`; the counts also by `TZCNT`, `LZCNT`, `BSR` and `BSF`): the language
   reference's `Std::Bits` functions. The zero-bit
@@ -155,7 +162,7 @@ transcription notes.
 | `Check_UC_Lock`, `Check_Split_Lock`, `Check_Bus_Lock_Trap`, `Unimplemented_Feature` | Locked accesses; the spec's own "not specified here" | Fail. The spec reaches the lock checks only for a `lock` prefix, which the encoder never emits |
 | `Mem_Fetch` | Spec definition | 15-byte limit and canonicality as in the spec; bytes from `St.code` |
 | `inMode64`, `isCanonical` | `Is_64Bit_Code_Segment(CS)`, `Is_Canonical_Wrt_Paging_Mode(ignore_LAM)` | Restated for `Mem_Fetch` because the environment precedes the generated code |
-| `decodeForm` (`Statement.lean`) | The unpublished opcode tables | The prefix decoder is the spec's own (`Decode_Prefixes`, translated). The opcode and ModRM bytes are checked against the encoder's chosen form's encoding string (`FormName.encoding`, generated from the form's `<encoding>` metadata), and a mismatch fails. The string does not distinguish a register `r/m` from a memory one (`ADD_GPRv_GPRv_01` and `ADD_MEMv_GPRv` are both `01 /r`), so `mod` is checked against whether the form computes an effective address (`<callee>Effective_Address</callee>`). Across the whole spec that callee matches the memory forms except five out of scope (three AMX tile loads and stores without it, two `PREFETCHW` register forms with it). For a `+r` opcode (`B8+r`, `0F C8+r`; `plusR`) only the opcode's top five bits are checked, since the low three name the register the form reads from `opcode`; `FormName.valid` checks that all eight bytes are opcodes of the form's map (no prefix, no escape). The form's operand size, where its metadata fixes one, overrides the prefix decoder's; otherwise a d64/f64 form (`default64`, above) turns the prefix decoder's 32 into 64. `Stack_Address_Size` is 64, as in any 64-bit mode. The mandatory prefix is checked as a `66`, `F2` or `F3` prefix byte for a legacy form and as `VEX.pp`/`EVEX.pp` (`ppOf`) for a VEX or EVEX form; the decoder does not report a legacy `66`/`F2`/`F3` under VEX or EVEX (it raises #UD on one), so checking those instead would reject every VEX or EVEX form with a mandatory prefix. For VEX and EVEX forms `decodeForm` also checks `L` (`VEX.L`/`EVEX.L'L`), `W` and `EVEX.z` against `FormEncoding.vex` where the form fixes them, since some forms' code does not check `L` itself (`VPADDD_YMMqq_YMMqq_MEMqq`), and a 128-bit form must not run on the bytes of the 256-bit instruction. `vex` is `none` for legacy forms. For VEX forms the translator fills it from the encoding string's first token (`VEX.L0.F3.0F.WIG`: `L`, `pp` as the mandatory prefix, the map `0F`/`0F38`/`0F3A` as `Map_VEX_1`/`_2`/`_3`, `W`; `LIG` and `WIG` give `none`), with `z := none`. For EVEX forms the translator reads the first token the same way (`EVEX.L2.66.0F.W0`; `L2`/`512` give 2, the maps are `Map_EVEX_1`/`_2`/`_3`) and `z` from the form name, which the encoding string leaves out (`_ZERO` gives `some true`, `_MASK` `some false`, neither `none`). `EVEX.b` is not checked by `decodeForm`, and need not be for the forms in scope (`generate.EVEX_FORMS`): each either raises #UD itself unless `EVEX.b = 0` (every register form, and the memory forms without embedded broadcast: the moves, `vmovd`/`vmovq`, `vpshufb`, `vinserti64x4`), or reads `EVEX.b` as embedded broadcast in its own code (`vpaddd`, `vpternlogd`, `vprord`, `vpsrld`, `vshufps`, `vpermi2d`, `vpermi2q`'s memory forms); no two forms in scope differ only in `EVEX.b`. A form whose `_0`/`_1` variants differ in it (embedded rounding), or whose `L` is the rounding control when `EVEX.b` is set, would need a `b` field in `VexForm` |
+| `decodeForm` (`Statement.lean`) | The unpublished opcode tables | The prefix decoder is the spec's own (`Decode_Prefixes`, translated). The opcode and ModRM bytes are checked against the encoder's chosen form's encoding string (`FormName.encoding`, generated from the form's `<encoding>` metadata), and a mismatch fails. The string does not distinguish a register `r/m` from a memory one (`ADD_GPRv_GPRv_01` and `ADD_MEMv_GPRv` are both `01 /r`), so `mod` is checked against whether the form computes an effective address (`<callee>Effective_Address</callee>`). Across the whole spec that callee matches the memory forms except five out of scope (three AMX tile loads and stores without it, two `PREFETCHW` register forms with it). For a `+r` opcode (`B8+r`, `0F C8+r`; `plusR`) only the opcode's top five bits are checked, since the low three name the register the form reads from `opcode`; `FormName.valid` checks that all eight bytes are opcodes of the form's map (no prefix, no escape). The form's operand size, where its metadata fixes one, overrides the prefix decoder's; otherwise a d64/f64 form (`default64`, above) turns the prefix decoder's 32 into 64. `Stack_Address_Size` is 64, as in any 64-bit mode. The mandatory prefix is checked as a `66`, `F2` or `F3` prefix byte for a legacy form and as `VEX.pp`/`EVEX.pp` (`ppOf`) for a VEX or EVEX form; the decoder does not report a legacy `66`/`F2`/`F3` under VEX or EVEX (it raises #UD on one), so checking those instead would reject every VEX or EVEX form with a mandatory prefix. For VEX and EVEX forms `decodeForm` also checks `L` (`VEX.L`/`EVEX.L'L`), `W` and `EVEX.z` against `FormEncoding.vex` where the form fixes them, since some forms' code does not check `L` itself (`VPADDD_YMMqq_YMMqq_MEMqq`), and a 128-bit form must not run on the bytes of the 256-bit instruction. `vex` is `none` for legacy forms. For VEX forms the translator fills it from the encoding string's first token (`VEX.L0.F3.0F.WIG`: `L`, `pp` as the mandatory prefix, the map `0F`/`0F38`/`0F3A` as `Map_VEX_1`/`_2`/`_3`, `W`; `LIG` and `WIG` give `none`), with `z := none`. For EVEX forms the translator reads the first token the same way (`EVEX.L2.66.0F.W0`; `L2`/`512` give 2, the maps are `Map_EVEX_1`/`_2`/`_3`) and `z` from the form name, which the encoding string leaves out (`_ZERO` gives `some true`, `_MASK` `some false`, neither `none`). `EVEX.b` is not checked by `decodeForm`, and need not be for the forms in scope (`generate.EVEX_FORMS`): each either raises #UD itself unless `EVEX.b = 0` (every register form, and the memory forms without embedded broadcast: the moves, `vmovd`/`vmovq`, `vpshufb`, `vinserti64x4`), or reads `EVEX.b` as embedded broadcast in its own code (`vpaddd`, `vpternlogd`, `vprord`, `vprorq`, the packed shifts by an immediate (`vpsllw` ... `vpsrlq`), `vshufps`, `vpermi2d`, `vpermi2q`'s memory forms; the packed shifts by an xmm or m128 count check `EVEX.b = 0` themselves); no two forms in scope differ only in `EVEX.b`. A form whose `_0`/`_1` variants differ in it (embedded rounding), or whose `L` is the rounding control when `EVEX.b` is set, would need a `b` field in `VexForm` |
 | `CPUID_SHA` (`St.cpuidSha`) | Unpublished state: `CPUID.(EAX=07H,ECX=0):EBX.SHA` | For the `CPUID(SHA)` exception condition of the `sha256*` forms; `Inv.sha` makes it true when the instruction needs SHA |
 | `CPUID_ADX` (`St.cpuidAdx`), `cond_CPUID(ADX)` | Unpublished state: `CPUID.(EAX=07H,ECX=0):EBX.ADX`; the `CPUID(ADX)` exception condition | #UD when the bit is clear, for the `adcx` and `adox` forms; `Inv.adx` makes it true when the instruction needs ADX (`Instr.features`) |
 | `CPUID_BMI2` (`St.cpuidBmi2`), `cond_CPUID(BMI2)` | Unpublished state: `CPUID.(EAX=07H,ECX=0):EBX.BMI2`; the `CPUID(BMI2)` exception condition | #UD when the bit is clear, for the `mulx`, `rorx`, `shlx`, `shrx` and `sarx` forms; `Inv.bmi2` makes it true when the instruction needs BMI2 (`Instr.features`) |
@@ -335,12 +342,12 @@ bits 3 and 4 (an `r/m` register's bit 4 goes in `EVEX.X`, as the SDM's `Calculat
 `vvvv`/`V'` inverted, and always `U = 1`, `z = 0`, `b = 0`, `aaa = 0` (no masking, broadcast or
 rounding). Their memory operands use the compressed displacement (`Place.rmMemN`, `memFieldsN`):
 an 8-bit displacement is scaled by the form's `FormEncoding.disp8n`. EVEX rows exist for the
-instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`, `vpternlogd`, `vprord`,
-`vpermi2d`, `vpermi2q`, `vinserti64x4`; the spec's VEX forms of `vpermi2d`/`vpermi2q` are AVX10's,
+instructions Kraken can only encode with EVEX (`vmovdqu32`, `vmovdqa32`, `vpternlogd`, `vprord`, `vprorq`,
+`vpermi2b`, `vpermi2w`, `vpermi2d`, `vpermi2q`, `vinserti64x4`; the spec's VEX forms of `vpermi2*` are AVX10's,
 which assemblers do not emit) and, for `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`, `vmovd`, `vmovq`, `vpaddd`,
-`vpsrld`, `vpshufb` and `vshufps`, only for the shapes VEX does not reach (zmm, a register from 16
-to 31, or `vpsrld`'s memory source: `vmovupsRows`, `vmovapsRows`, `vmovdqaRows`, `vmovInRows`,
-`vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `avx3Rows`), so every VEX-encodable shape
+`vpsrld`, `vpsll`, `vpsrl`, `vpshufb` and `vshufps`, only for the shapes VEX does not reach (zmm, a register from 16
+to 31, or a shift's memory source: `vmovupsRows`, `vmovapsRows`, `vmovdqaRows`, `vmovInRows`,
+`vmovOutRows`, `vmovqRows`, `vpadddRows`, `vpsrldRows`, `vshiftRows`, `avx3Rows`), so every VEX-encodable shape
 keeps its single VEX encoding, the one assemblers emit.
 `vmovdqa` and `vmovdqu` there are encoded as `vmovdqa32` and `vmovdqu32` (Kraken's printers print
 `vmovdqa`/`vmovdqu`, which GNU as rejects there: GAP-16). As with the other rows,
@@ -381,7 +388,7 @@ What the check does not show:
   its number instead, and counts the case.
 - GNU as checks an immediate's range when it parses the instruction only if the value is known
   then. For the count of `shl`, `shr`, `sar`, `rcl` and `rcr` at 16 bits and wider, `shld`,
-  `shrd`, `vpsrld` and `palignr` it then takes 0 to 255 only: it rejects a negative literal
+  `shrd`, the packed shifts (`vpsll`, `vpsrl`) and `palignr` it then takes 0 to 255 only: it rejects a negative literal
   (`shrq $-1, %rax`, "operand type mismatch"), and a symbol defined before the instruction with a
   negative value. A symbol defined after it, as for any constant derived from a later label, it
   accepts with any value and truncates to the low byte without a warning (`shrq $C, %rax` with

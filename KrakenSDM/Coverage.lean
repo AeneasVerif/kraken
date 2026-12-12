@@ -106,15 +106,23 @@ def opCoverage : List (Name × Coverage) :=
 def avxCoverage : List (Name × Coverage) :=
   [(`movups, .proved), (`vmovups, .proved), (`movaps, .proved),
    (`vmovaps, .proved), (`vmovdqa, .proved), (`subps, .proved),
-   (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved), (`paddd, .proved),
+   -- `padd`, `vpadd`, `vpror`, the shifts and `vpermi2` (kraken#349) take the lane width. `padd`,
+   -- `vpadd` and `vpermi2` are encoded and proved at every lane width; the shifts (`vpsll`, `vpsrl`)
+   -- at word, doubleword and quadword lanes, by an immediate, an xmm register or memory
+   -- (`pshiftForms`), and `vpror` at doubleword and quadword lanes. Byte lanes have no encoding the
+   -- toolchain emits.
+   (`addps, .proved), (`movdqu, .proved), (`movdqa, .proved), (`padd, .proved),
    (`pshufb, .proved), (`pshufd, .proved), (`palignr, .proved), (`pblendw, .proved),
    (`vmovdqu, .proved), (`vmovIn, .proved), (`vmovOut, .proved), (`vmovq, .proved),
-   -- No `VZEROUPPER` or `VPRORD` form at the pin (intel/SDM#11); both have interim specs in
+   -- No `VZEROUPPER`, `VPRORD` or `VPRORQ` form at the pin (intel/SDM#11); all have interim specs in
    -- `KrakenSDM/interim/`.
    (`vzeroupper, .proved), (`sha256rnds2, .proved), (`sha256msg1, .proved), (`sha256msg2, .proved),
-   (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpaddd, .proved), (`vprord, .proved),
-   (`vpsrld, .proved), (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
-   (`vpermi2q, .proved), (`vpermi2d, .proved), (`vinserti64x4, .proved)]
+   (`vmovdqu32, .proved), (`vmovdqa32, .proved), (`vpadd, .proved), (`vpror, .proved),
+   (`vpternlogd, .proved), (`vpshufb, .proved), (`vshufps, .proved),
+   (`vpermi2, .proved), (`vinserti64x4, .proved),
+   (`vpsll, .proved), (`vpsrl, .proved),
+   -- AVX2 bitwise operations (kraken#349): VEX only, proved.
+   (`vpand, .proved), (`vpandn, .proved), (`vpor, .proved), (`vpxor, .proved)]
 
 check_coverage opCoverage for Operation
 check_coverage avxCoverage for AvxOperation
@@ -223,7 +231,7 @@ def ternProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w
   | _, .avx _, .avx _, .mem m => m.inScope
   | _, _, _, _ => false
 
-/-- `Instr.proved` for AVX-512 `vprord` (EVEX): the destination one of the 32 vector registers,
+/-- `Instr.proved` for AVX-512 `vprord` and `vprorq` (EVEX): the destination one of the 32 vector registers,
 the source a register or a memory operand in scope, at every vector length. -/
 def prordProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → Bool
   | _, .avx _, .avx _ => true
@@ -251,6 +259,15 @@ def vpadddProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem
   | _, .avx _, .avx _, .mem m => m.inScope
   | _, _, _, _ => false
 
+/-- `Instr.proved` for AVX2 `vpand`, `vpandn`, `vpor`, `vpxor` (VEX only): xmm or ymm registers 0 to 15,
+the last source also memory. -/
+def vex3Proved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem w → Bool
+  | .W128, .avx (.xmm d), .avx (.xmm a), .avx (.xmm b) | .W256, .avx (.ymm d), .avx (.ymm a), .avx (.ymm b) =>
+    d.num < 16 && a.num < 16 && b.num < 16
+  | .W128, .avx (.xmm d), .avx (.xmm a), .mem m | .W256, .avx (.ymm d), .avx (.ymm a), .mem m =>
+    d.num < 16 && a.num < 16 && m.inScope
+  | _, _, _, _ => false
+
 /-- `Instr.proved` for AVX `vpsrld` by an immediate, on any of the 32 registers at every vector length
 (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), the source also memory (EVEX). -/
 def vpsrldProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → ConstExpr → Bool
@@ -265,10 +282,20 @@ def insProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxRegOrMem .W
   | .W512, .avx _, .avx _, .mem m => m.inScope
   | _, _, _, _ => false
 
+/-- `Instr.proved` for AVX `vpsll n`/`vpsrl n` (`vshiftRows`) on any of the 32 registers at every
+vector length (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere): by an immediate from a
+register or a memory operand in scope (EVEX), or by an xmm register or a memory operand in scope. -/
+def vshiftProved : (w : AvxWidth) → AvxDst w → AvxRegOrMem w → AvxShiftCount → Bool
+  | _, .avx _, .avx _, .imm8 _ => true
+  | _, .avx _, .mem m, .imm8 _ => m.inScope
+  | _, .avx _, .avx _, .regOrMem (.avx _) => true
+  | _, .avx _, .avx _, .regOrMem (.mem m) => m.inScope
+  | _, _, _, _ => false
+
 /-- `Instr.proved` for an SSE or AVX operation at 64-bit address size. -/
 def avxProved : (w : AvxWidth) → AvxOperation w → Bool
-  | .W128, .paddd (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
-  | .W128, .paddd (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
+  | .W128, .padd _ (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
+  | .W128, .padd _ (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
   | .W128, .movdqa (.avx (.xmm d)) (.avx (.xmm s)) => d.num < 16 && s.num < 16
   | .W128, .movdqa (.avx (.xmm d)) (.mem m) => d.num < 16 && m.inScope
   | .W128, .movdqa (.mem m) (.avx (.xmm s)) => s.num < 16 && m.inScope
@@ -298,13 +325,15 @@ def avxProved : (w : AvxWidth) → AvxOperation w → Bool
   | w, .vmovaps dst src | w, .vmovdqa dst src => evexMovProved w dst src
   | w, .vpternlogd dst a b _ => ternProved w dst a b
   | w, .vshufps dst a b _ => ternProved w dst a b
-  | w, .vpshufb dst a b | w, .vpermi2q dst a b | w, .vpermi2d dst a b => vpadddProved w dst a b
+  | w, .vpshufb dst a b | w, .vpermi2 _ dst a b => vpadddProved w dst a b
   | w, .vinserti64x4 dst a b _ => insProved w dst a b
-  | w, .vprord dst src _ => prordProved w dst src
+  | w, .vpror .W32 dst src _ | w, .vpror .W64 dst src _ => prordProved w dst src
   | .W128, .vmovIn n d src => vmovInProved n d src
   | .W128, .vmovOut n dst s => vmovOutProved n dst s
-  | w, .vpaddd dst a b => vpadddProved w dst a b
-  | w, .vpsrld dst src c => vpsrldProved w dst src c
+  | w, .vpadd _ dst a b => vpadddProved w dst a b
+  | w, .vpand dst a b | w, .vpandn dst a b | w, .vpor dst a b | w, .vpxor dst a b => vex3Proved w dst a b
+  | w, .vpsrl .W32 dst src (.imm8 c) => vpsrldProved w dst src c
+  | w, .vpsrl n dst src c | w, .vpsll n dst src c => shiftLane n && vshiftProved w dst src c
   | _, .vzeroupper => true
   | .W128, .vmovq (.xmm _) (.xmm _) => true
   | .W128, .sha256msg1 dst src | .W128, .sha256msg2 dst src
@@ -384,7 +413,9 @@ none (an absolute address, or an index alone), with or without an index, or `rip
 - `shld` and `shrd` at 16, 32 and 64 bits, of a register or any memory operand, with bits from a
   register, by `cl` or any constant (`0F A5`/`0F AD /r`, `0F A4`/`0F AC /r ib`); of memory also at a
   32-bit address size (`67`), every operand `AddrExpr.inScope32` admits;
-- SSE2 `paddd` into `xmm0` to `xmm15`, from one of those registers or a memory operand in scope;
+- SSE2 `paddb`, `paddw`, `paddd` and `paddq` into `xmm0` to `xmm15`,
+  from one of those registers or a memory operand in scope; from memory also at a 32-bit address size
+  (`67`), every operand `AddrExpr.inScope32` admits;
 - SSE2 `movdqa` between `xmm0` to `xmm15`, and between one of them and a memory operand in scope;
 - SSE `movaps` and `movups`, and SSE2 `movdqu`, likewise;
 - SSE `addps` and `subps` into `xmm0` to `xmm15`, from one of those registers or a memory operand
@@ -411,10 +442,12 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   or 64-bit register or a memory operand in scope, and `vmovq` between two xmm registers, likewise;
   to and from memory also at a 32-bit address size (`67` before the VEX or EVEX prefix), every
   operand `AddrExpr.inScope32` admits;
-- AVX `vpaddd` on any of the 32 registers at every vector length (VEX for xmm and ymm registers 0 to
-  15, EVEX elsewhere), the last source a register or a memory operand in scope, likewise; from memory
-  also at a 32-bit address size (`67` before the VEX/EVEX prefix), every operand `AddrExpr.inScope32`
-  admits;
+- AVX `vpaddb`, `vpaddw`, `vpaddd` and `vpaddq` on any of the 32 registers at every vector length
+  (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), the last source a register or a memory
+  operand in scope, likewise; from memory also at a 32-bit address size (`67` before the VEX/EVEX
+  prefix), every operand `AddrExpr.inScope32` admits;
+- AVX2 `vpand`, `vpandn`, `vpor` and `vpxor` (VEX) on xmm and ymm registers 0 to 15, the last source a
+  register or a memory operand in scope, likewise; from memory also at a 32-bit address size;
 - AVX `vpsrld` by an immediate, on any of the 32 registers at every vector length (VEX for xmm and
   ymm registers 0 to 15, EVEX elsewhere), from a register or a memory operand in scope (EVEX),
   likewise; from memory also at a 32-bit address size (`67` before the EVEX prefix), every operand
@@ -427,12 +460,19 @@ none (an absolute address, or an index alone), with or without an index, or `rip
   register or a memory operand in scope, with any constant as the immediate, likewise; from memory
   also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
   admits;
-- AVX-512 `vprord` (EVEX) at every vector length on the 32 vector registers, the source a register
-  or a memory operand in scope, with any constant as the immediate, likewise; from memory also at a
-  32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32` admits;
-- AVX `vpshufb` and `vshufps` (any constant as the immediate) on any of the 32 registers at every
-  vector length (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), and AVX-512 `vpermi2q` and
-  `vpermi2d` (EVEX) at every vector length, the last source a register or a memory operand in
+- AVX-512 `vprord` and `vprorq` (EVEX) at every vector length on the 32 vector registers, the source
+  a register or a memory operand in scope, with any constant as the immediate, likewise; from memory
+  also at a 32-bit address size (`67` before the EVEX prefix), every operand `AddrExpr.inScope32`
+  admits;
+- AVX `vpsll` and `vpsrl` at word, doubleword and quadword lanes on any of the 32 registers at every
+  vector length (VEX for xmm and ymm registers 0 to 15, EVEX elsewhere), shifting a register or a
+  memory operand in scope by any constant that fits a byte, or by an xmm register or a 128-bit
+  memory operand in scope; from memory also at a 32-bit address size (`67` before the VEX/EVEX
+  prefix), every operand `AddrExpr.inScope32` admits;
+- AVX `vpshufb` and `vshufps` (any constant as the
+  immediate) on any of the 32 registers at every vector length (VEX for xmm and ymm registers 0 to
+  15, EVEX elsewhere), and AVX-512 `vpermi2b`, `vpermi2w`, `vpermi2d` and `vpermi2q` (EVEX) at every
+  vector length, the last source a register or a memory operand in
   scope, and AVX-512 `vinserti64x4` (EVEX, zmm) with a ymm register or 256-bit memory operand in
   scope as the inserted half, any constant as the immediate; from memory also at a 32-bit address size (`67` before the VEX/EVEX prefix), every operand
   `AddrExpr.inScope32` admits. -/
@@ -465,7 +505,8 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.vmovIn _ _ src) => memInScope32 src.mem?
   | .avx .W32 _ (.vmovOut _ dst _) => memInScope32 dst.mem?
   | .regular .W32 _ (.shld dst _ _) | .regular .W32 _ (.shrd dst _ _) => memInScope32 dst.mem?
-  | .avx .W32 _ (.paddd dst src) | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
+  | .avx .W32 _ (.padd _ dst src) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.movdqa dst src) | .avx .W32 _ (.movups dst src)
   | .avx .W32 _ (.movaps dst src) | .avx .W32 _ (.movdqu dst src) => memInScope32 (avxMem? dst src)
   | .regular .W32 _ (.mulx _ _ src) => memInScope32 src.mem?
   | .regular .W32 _ (.tzcnt _ src) | .regular .W32 _ (.lzcnt _ src) | .regular .W32 _ (.popcnt _ src)
@@ -481,12 +522,18 @@ def _root_.Instr.proved : Instr → Bool
   | .avx .W32 _ (.sha256rnds2 dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.pshufb dst src) | .avx .W32 _ (.palignr dst src _) | .avx .W32 _ (.pblendw dst src _)
   | .avx .W32 _ (.pshufd dst src _) => memInScope32 (avxMem? dst src)
-  | .avx .W32 _ (.vpaddd dst a b) | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
-  | .avx .W32 _ (.vpshufb dst a b) | .avx .W32 _ (.vpermi2q dst a b) | .avx .W32 _ (.vpermi2d dst a b)
+  | .avx .W32 _ (.vpadd _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpternlogd dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpand dst a b) | .avx .W32 _ (.vpandn dst a b) | .avx .W32 _ (.vpor dst a b)
+  | .avx .W32 _ (.vpxor dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpshufb dst a b)
   | .avx .W32 _ (.vshufps dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
-  | .avx .W32 _ (.vprord dst src _) => memInScope32 (avxMem? dst src)
-  | .avx .W32 _ (.vpsrld dst src _) => memInScope32 (avxMem? dst src)
+  | .avx .W32 _ (.vpror n dst src _) =>
+    match n with | .W32 | .W64 => memInScope32 (avxMem? dst src) | _ => false
+  | .avx .W32 _ (.vpsrl n dst src c) | .avx .W32 _ (.vpsll n dst src c) =>
+    shiftLane n && memInScope32 (vshiftMem? dst src c)
   | _ => false
 
 end KrakenSDM.Spec

@@ -48,7 +48,7 @@ theorem Instr_PADD_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x y : BitVec aw.
 
 /-- The EVEX `vpaddd` shapes are those without a VEX row. -/
 theorem vpaddd_rows_evex (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val)
-    (h : vpadddVexRows aw dst a b = []) : rows (.avx .W64 aw (.vpaddd dst a b)) val = vpadddEvexRows aw dst a b := by
+    (h : vpadddVexRows aw dst a b = []) : rows (.avx .W64 aw (.vpadd .W32 dst a b)) val = vpadddEvexRows aw dst a b := by
   show vpadddRows aw dst a b = _
   rw [vpadddRows, h]
   try rfl
@@ -56,10 +56,10 @@ theorem vpaddd_rows_evex (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw
 /-- The EVEX `vpaddd` memory shapes at address size `ad`: the EVEX row, with a `67` at 32 bits. -/
 theorem vpaddd_rows_evexA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr) (val : Val)
     (h : vpadddVexRows aw (.avx d) (.avx a) (.mem m) = []) (q : Row)
-    (hq : q ∈ rows (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) val) :
+    (hq : q ∈ rows (.avx ad aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) val) :
     q ∈ (vpadddEvexRows aw (.avx d) (.avx a) (.mem m)).map (·.withAsz (ad == .W32)) := by
   rcases had with rfl | rfl
-  · have hr : rows (.avx .W32 aw (.vpaddd (.avx d) (.avx a) (.mem m))) val =
+  · have hr : rows (.avx .W32 aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) val =
         rows32 (some m) (vpadddEvexRows aw (.avx d) (.avx a) (.mem m)) := by
       show rows32 (some m) (vpadddRows aw _ _ _) = _
       rw [vpadddRows, h]
@@ -147,7 +147,7 @@ theorem padddFormRR_run (aw : AvxWidth) (dc : Decode) : FormName.run (padddFormR
 /-- What `encode` gives for an EVEX `vpaddd` on registers: `src1` in `EVEX.vvvv`. -/
 theorem encode_paddd_rrE (aw : AvxWidth) (d a b : AvxReg aw)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.avx b) = []) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.avx b))) choice val = some e) :
+    (he : encode (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.avx b))) choice val = some e) :
     e.form = padddFormRR aw ∧ EvexLayout e ∧ e.bytes.length = e.ipOffset ∧ e.evexF.vvvv = a.base.num ∧
       e.fields.rexW = false ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, d.base.num % 8, b.base.num % 8) ∧
       e.fields.rexR = d.base.num / 8 ∧ e.fields.rexB = b.base.num / 8 ∧ e.evexF.pp = 1 := by
@@ -171,14 +171,14 @@ theorem encode_paddd_rrE (aw : AvxWidth) (d a b : AvxReg aw)
 /-- Kraken's `vpaddd` on registers. -/
 theorem interp_vpaddd_rrE [Labels] {aw : AvxWidth} (d a b : AvxReg aw) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.avx b))) st p).All post ↔
+    (Kraken.run (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.avx b))) st p).All post ↔
       post ⟨st.setAvxReg d (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get a) (st.zmms.get b)), p.upper⟩ := by
   rw [lanesBinOp_eq_packedBinOp32]; exact Iff.rfl
 
 /-- Kraken's `vpaddd` on registers matches Intel's spec in the shapes it encodes with EVEX (zmm, or a
 register from 16 to 31): both add the dword lanes and clear the destination above the vector length. -/
 theorem paddd_rr_matchesE (aw : AvxWidth) (d a b : AvxReg aw) (hE : vpadddVexRows aw (.avx d) (.avx a) (.avx b) = []) :
-    MatchesSDM (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.avx b))) := by
+    MatchesSDM (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.avx b))) := by
   refine matches_of_stepEvex _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_paddd_rrE aw d a b hE choice _ e he).2.1)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -299,7 +299,7 @@ theorem padddFormM_run (aw : AvxWidth) (dc : Decode) : FormName.run (padddFormM 
 bits). -/
 theorem encode_paddd_memEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.mem m) = []) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) choice val = some e) :
+    (he : encode (.avx ad aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) choice val = some e) :
     e.form = padddFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (ad == .W32) ∧ e.evexF.vvvv = a.base.num ∧
     e.evexF.pp = 1 ∧ e.fields.rexW = false ∧
     ∃ wide md rm b x tail, memFieldsN val wide aw.bytes m = some (md, rm, b, x, tail) ∧
@@ -338,7 +338,7 @@ theorem encode_paddd_memEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : 
 /-- Kraken's `vpaddd` with a memory source: the load must succeed. -/
 theorem interp_vpaddd_memE [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg aw) (m : AddrExpr) (st : MachineData)
     (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
-    (Kraken.run (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) st p).All post ↔
+    (Kraken.run (.avx ad aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA ad st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get a) (BitVec.ofInt aw.bits i)), p.upper⟩ := by
   simp only [lanesBinOp_eq_packedBinOp32]
@@ -355,7 +355,7 @@ theorem interp_vpaddd_memE [Labels] (ad : Width) {aw : AvxWidth} (d a : AvxReg a
 not mapped, with no alignment check; otherwise both add the dword lanes. -/
 theorem paddd_mem_matchesEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.mem m) = []) :
-    MatchesSDM (.avx ad aw (.vpaddd (.avx d) (.avx a) (.mem m))) := by
+    MatchesSDM (.avx ad aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) := by
   refine matches_of_faultEvexA _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_paddd_memEA had aw d a m hE choice _ e he).2.1)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -418,20 +418,20 @@ theorem paddd_mem_matchesEA {ad : Width} (had : AddrW ad) (aw : AvxWidth) (d a :
 
 theorem paddd_mem_matchesE (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.mem m) = []) :
-    MatchesSDM (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.mem m))) :=
+    MatchesSDM (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) :=
   paddd_mem_matchesEA (.inr rfl) aw d a m hE
 
 /-! ## Placement -/
 
 theorem paddd_rr_placeableE (aw : AvxWidth) (d a b : AvxReg aw)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.avx b) = []) :
-    Placeable (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.avx b))) :=
+    Placeable (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.avx b))) :=
   placeable_of_one_row _ (evexRow (padddFormRR aw) a.base.num [.reg d.base.num false false, .rmReg b.base.num false false])
     fun val => vpaddd_rows_evex _ _ _ _ val hE
 
 theorem paddd_mem_placeableE (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
     (hE : vpadddVexRows aw (.avx d) (.avx a) (.mem m) = []) :
-    Placeable (.avx .W64 aw (.vpaddd (.avx d) (.avx a) (.mem m))) :=
+    Placeable (.avx .W64 aw (.vpadd .W32 (.avx d) (.avx a) (.mem m))) :=
   placeable_of_one_row _ (evexRow (padddFormM aw) a.base.num [.reg d.base.num false false, .evexMem (padddFormM aw) m])
     fun val => vpaddd_rows_evex _ _ _ _ val hE
 

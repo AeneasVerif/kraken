@@ -74,13 +74,13 @@ theorem vpsrld_imm_bits (x : BitVec 8) : Isa.Sign_Extend (⟨8, x⟩ : Bits) 8 =
   simp [Isa.Sign_Extend]
 
 theorem encode_vpsrld128 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) choice val = some e) :
+    (he : encode (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) choice val = some e) :
     ∃ v, val c = v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
       e.form = .VPSRLD_XMMdq_XMMdq_IMMb ∧ e.fields.modrm = some (3, 2, s.num % 8) ∧ e.fields.rexB = s.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
   obtain ⟨row, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
-  rw [show rows (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) val =
+  rw [show rows (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) val =
     vpsrldVexRows val .W128 (.avx (.xmm d)) (.avx (.xmm s)) c by
       show vpsrldRows _ _ _ _ _ = _
       simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
@@ -129,7 +129,7 @@ theorem vpsrld128_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
 /-- Kraken's `vpsrld xmm, xmm, imm8`. -/
 theorem interp_vpsrld128 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) st p).All post ↔
+    (Kraken.run (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
         ((st.zmms.get (.xmm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv]; exact Iff.rfl
@@ -138,7 +138,7 @@ theorem interp_vpsrld128 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear
 bits 128 and up of the destination. -/
 theorem vpsrld128_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) :
-    MatchesSDM (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) := by
+    MatchesSDM (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) := by
   refine matches_of_stepVex _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨_, _, _, _, hl, _⟩ := encode_vpsrld128 d s hd16 hs16 c choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -163,13 +163,13 @@ theorem vpsrld128_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) 
   · rw [interp_vpsrld128 (hv := hvc), hw] <;> exact Iff.rfl
 
 theorem encode_vpsrld256 (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) choice val = some e) :
+    (he : encode (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) choice val = some e) :
     ∃ v, val c = v ∧ d.num < 16 ∧ s.num < 16 ∧ VexLayout e ∧ e.vexF.vvvv = d.num ∧ e.vexF.pp = 1 ∧
       e.form = .VPSRLD_YMMqq_YMMqq_IMMb ∧ e.fields.modrm = some (3, 2, s.num % 8) ∧ e.fields.rexB = s.num / 8 ∧
       e.bytes.drop e.ipOffset = leBytes 1 (v.toInt % 256).toNat ∧ e.bytes.length ≤ 15 ∧
       e.ipOffset ≤ e.bytes.length := by
   obtain ⟨row, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
-  rw [show rows (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) val =
+  rw [show rows (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) val =
     vpsrldVexRows val .W256 (.avx (.ymm d)) (.avx (.ymm s)) c by
       show vpsrldRows _ _ _ _ _ = _
       simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
@@ -218,7 +218,7 @@ theorem vpsrld256_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St
 /-- Kraken's `vpsrld ymm, ymm, imm8`. -/
 theorem interp_vpsrld256 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineData) (p : Std.Rco Int64)
     {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) st p).All post ↔
+    (Kraken.run (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
         ((st.zmms.get (.ymm s)).lanesMap 32 (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv]; exact Iff.rfl
@@ -227,7 +227,7 @@ theorem interp_vpsrld256 [Labels] (d s : RegMm) (c : ConstExpr) (st : MachineDat
 fits a byte: both shift each dword right by the immediate's low byte (to zero from 32 up), and clear
 bits 256 and up of the destination. -/
 theorem vpsrld256_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) :
-    MatchesSDM (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) := by
+    MatchesSDM (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) := by
   refine matches_of_stepVex _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨_, _, _, _, hl, _⟩ := encode_vpsrld256 d s hd16 hs16 c choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -255,12 +255,12 @@ theorem vpsrld256_matches (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) 
 /-! ## Placement -/
 
 theorem vpsrld128_placeable (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) :
-    Placeable (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) :=
+    Placeable (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) :=
   placeable_of_row _ (vexRow .VPSRLD_XMMdq_XMMdq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 0)])
     fun val hp => by
       obtain ⟨r, hr, hs⟩ := exists_row _ val hp
       refine ⟨r, hr, ?_, hs⟩
-      rw [show rows (.avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) c)) val =
+      rw [show rows (.avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 c))) val =
         vpsrldVexRows val .W128 (.avx (.xmm d)) (.avx (.xmm s)) c by
           show vpsrldRows _ _ _ _ _ = _
           simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr
@@ -274,12 +274,12 @@ theorem vpsrld128_placeable (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16
 
 
 theorem vpsrld256_placeable (d s : RegMm) (hd16 : d.num < 16) (hs16 : s.num < 16) (c : ConstExpr) :
-    Placeable (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) :=
+    Placeable (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) :=
   placeable_of_row _ (vexRow .VPSRLD_YMMqq_YMMqq_IMMb d.num [.rmReg s.num false false, .imm (leBytes 1 0)])
     fun val hp => by
       obtain ⟨r, hr, hs⟩ := exists_row _ val hp
       refine ⟨r, hr, ?_, hs⟩
-      rw [show rows (.avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) c)) val =
+      rw [show rows (.avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 c))) val =
         vpsrldVexRows val .W256 (.avx (.ymm d)) (.avx (.ymm s)) c by
           show vpsrldRows _ _ _ _ _ = _
           simp only [vpsrldRows, vpsrldVexShape, hd16, hs16, decide_true, Bool.and_self, ite_true]] at hr

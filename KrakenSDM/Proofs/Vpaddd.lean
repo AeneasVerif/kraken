@@ -70,12 +70,12 @@ theorem vpaddd_pp : Logic.not (IsaEq.eq (Isa.bv 2 1) (Isa.bv 2 0x1)) = false := 
 /-! ## `vpaddd xmm, xmm, xmm` -/
 
 theorem encode_vpaddd_rr128 (d a b : RegMm) (h16 : d.num < 16 ∧ a.num < 16 ∧ b.num < 16) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) choice val = some e) :
+    (he : encode (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) choice val = some e) :
     d.num < 16 ∧ a.num < 16 ∧ b.num < 16 ∧ e.bytes.length = e.ipOffset ∧ VexLayout e ∧ e.vexF.vvvv = a.num ∧
       e.vexF.pp = 1 ∧ e.form = .VPADDD_XMMdq_XMMdq_XMMdq ∧ e.fields.modrm = some (3, d.num % 8, b.num % 8) ∧
       e.fields.rexR = d.num / 8 ∧ e.fields.rexB = b.num / 8 := by
   obtain ⟨row, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
-  rw [show rows (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) val =
+  rw [show rows (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) val =
     vpadddVexRows .W128 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)) by
       show vpadddRows _ _ _ _ = _; simp only [vpadddRows, vpadddVexRows, h16, and_self, ite_true]] at hr
   by_cases hd : d.num < 16 <;> by_cases ha : a.num < 16 <;> by_cases hb : b.num < 16 <;>
@@ -115,7 +115,7 @@ theorem vpaddd_rr128_run (d a b : RegMm) (hd : d.num < 16) (ha : a.num < 16) (hb
 
 theorem interp_vpaddd_rr128 [Labels] (d a b : RegMm) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) st p).All post ↔
+    (Kraken.run (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) st p).All post ↔
       post ⟨st.setAvxReg (.xmm d)
         (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (st.zmms.get (.xmm b))), p.upper⟩ :=
   Iff.rfl
@@ -123,7 +123,7 @@ theorem interp_vpaddd_rr128 [Labels] (d a b : RegMm) (st : MachineData) (p : Std
 /-- Kraken's `vpaddd xmm, xmm, xmm` matches Intel's spec, for `xmm0` to `xmm15`: both add the four
 dword lanes, and clear bits 128 and up of the destination. -/
 theorem vpaddd_rr128_matches (d a b : RegMm) (h16 : d.num < 16 ∧ a.num < 16 ∧ b.num < 16) :
-    MatchesSDM (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) := by
+    MatchesSDM (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) := by
   refine matches_of_stepVex _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_vpaddd_rr128 d a b h16 choice _ e he).2.2.2.2.1)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -152,12 +152,12 @@ theorem vpaddd_rr128_matches (d a b : RegMm) (h16 : d.num < 16 ∧ a.num < 16 �
 /-! ## `vpaddd ymm, ymm, ymm` -/
 
 theorem encode_vpaddd_rr256 (d a b : RegMm) (h16 : d.num < 16 ∧ a.num < 16 ∧ b.num < 16) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) choice val = some e) :
+    (he : encode (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) choice val = some e) :
     d.num < 16 ∧ a.num < 16 ∧ b.num < 16 ∧ e.bytes.length = e.ipOffset ∧ VexLayout e ∧ e.vexF.vvvv = a.num ∧
       e.vexF.pp = 1 ∧ e.form = .VPADDD_YMMqq_YMMqq_YMMqq ∧ e.fields.modrm = some (3, d.num % 8, b.num % 8) ∧
       e.fields.rexR = d.num / 8 ∧ e.fields.rexB = b.num / 8 := by
   obtain ⟨row, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
-  rw [show rows (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) val =
+  rw [show rows (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) val =
     vpadddVexRows .W256 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)) by
       show vpadddRows _ _ _ _ = _; simp only [vpadddRows, vpadddVexRows, h16, and_self, ite_true]] at hr
   by_cases hd : d.num < 16 <;> by_cases ha : a.num < 16 <;> by_cases hb : b.num < 16 <;>
@@ -199,7 +199,7 @@ theorem vpaddd_rr256_run (d a b : RegMm) (hd : d.num < 16) (ha : a.num < 16) (hb
 
 theorem interp_vpaddd_rr256 [Labels] (d a b : RegMm) (st : MachineData) (p : Std.Rco Int64)
     (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) st p).All post ↔
+    (Kraken.run (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) st p).All post ↔
       post ⟨st.setAvxReg (.ymm d)
         (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (st.zmms.get (.ymm b))), p.upper⟩ :=
   Iff.rfl
@@ -207,7 +207,7 @@ theorem interp_vpaddd_rr256 [Labels] (d a b : RegMm) (st : MachineData) (p : Std
 /-- Kraken's `vpaddd ymm, ymm, ymm` matches Intel's spec, for `ymm0` to `ymm15`: both add the eight
 dword lanes, and clear bits 256 and up of the destination. -/
 theorem vpaddd_rr256_matches (d a b : RegMm) (h16 : d.num < 16 ∧ a.num < 16 ∧ b.num < 16) :
-    MatchesSDM (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) := by
+    MatchesSDM (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) := by
   refine matches_of_stepVex _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_vpaddd_rr256 d a b h16 choice _ e he).2.2.2.2.1)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -256,7 +256,7 @@ theorem Logical_Mem_Read_faultN (n : Nat) (hn0 : 0 < n) (st : MachineState) (σ 
   | none => exact Logical_Mem_Read_fault σ h seg hseg a n hn0 _ (hr.mem ▸ hl) P
 
 theorem rows_vpaddd_m128 (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) (val : Val) :
-    rows (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val =
+    rows (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val =
       if d.num < 16 ∧ a.num < 16 then [vexRow .VPADDD_XMMdq_XMMdq_MEMdq a.num [.reg d.num false false, .rmMem m]]
       else [] := by
   rw [if_pos ⟨hd, ha⟩]; show vpadddRows _ _ _ _ = _; simp only [vpadddRows, vpadddVexRows, hd, ha, and_self, ite_true]
@@ -370,7 +370,7 @@ theorem VPADDD_M128_step (d a : RegMm) (ha : a.num < 16) (σ : St) (h : Inv σ) 
 /-- Kraken's `vpaddd xmm, xmm, m128`: the load must succeed, at any alignment. -/
 theorem interp_vpaddd_m128 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
     (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
-    (Kraken.run (.avx aw .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) st p).All post ↔
+    (Kraken.run (.avx aw .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxReg (.xmm d) (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm a)) (BitVec.ofInt 128 i)),
           p.upper⟩ := by
@@ -384,11 +384,11 @@ theorem interp_vpaddd_m128 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
 
 /-- The rows of `vpaddd xmm, xmm, m` at address size `aw`: its VEX row, with a `67` at 32 bits. -/
 theorem vpaddd_m128_rowsA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr)
-    (val : Val) : ∀ q ∈ rows (.avx aw .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val,
+    (val : Val) : ∀ q ∈ rows (.avx aw .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val,
       q = (vexRow .VPADDD_XMMdq_XMMdq_MEMdq a.num [.reg d.num false false, .rmMem m]).withAsz (aw == .W32) := by
   intro q hq
   rcases haw with rfl | rfl
-  · have hr : rows (.avx .W32 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val =
+  · have hr : rows (.avx .W32 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) val =
         rows32 (some m) [vexRow .VPADDD_XMMdq_XMMdq_MEMdq a.num [.reg d.num false false, .rmMem m]] := by
       show rows32 (some m) (vpadddRows _ _ _ _) = _
       simp only [vpadddRows, vpadddVexRows, hd, ha, and_self, ite_true]
@@ -403,7 +403,7 @@ theorem vpaddd_m128_rowsA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.nu
 in scope: neither checks alignment, both fault when the address is unmapped, and both add the four
 dword lanes and clear bits 128 and up of the destination. -/
 theorem vpaddd_m128_matchesA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16)
-    (m : AddrExpr) : MatchesSDM (.avx aw .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) := by
+    (m : AddrExpr) : MatchesSDM (.avx aw .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) := by
   refine matches_of_faultVexA _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_vpaddd_mA _ _ d a hd ha m choice _ e _ (vpaddd_m128_rowsA haw d a hd ha m _) rfl rfl rfl
       rfl rfl he).2.1)
@@ -462,11 +462,11 @@ theorem vpaddd_m128_matchesA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d
       exact hdet.all P
 
 theorem vpaddd_m128_matches (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) :
-    MatchesSDM (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) :=
+    MatchesSDM (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) :=
   vpaddd_m128_matchesA (.inr rfl) d a hd ha m
 
 theorem rows_vpaddd_m256 (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) (val : Val) :
-    rows (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val =
+    rows (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val =
       if d.num < 16 ∧ a.num < 16 then [vexRow .VPADDD_YMMqq_YMMqq_MEMqq a.num [.reg d.num false false, .rmMem m]]
       else [] := by
   rw [if_pos ⟨hd, ha⟩]; show vpadddRows _ _ _ _ = _; simp only [vpadddRows, vpadddVexRows, hd, ha, and_self, ite_true]
@@ -519,7 +519,7 @@ theorem VPADDD_M256_step (d a : RegMm) (ha : a.num < 16) (σ : St) (h : Inv σ) 
 /-- Kraken's `vpaddd xmm, xmm, m256`: the load must succeed, at any alignment. -/
 theorem interp_vpaddd_m256 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
     (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
-    (Kraken.run (.avx aw .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) st p).All post ↔
+    (Kraken.run (.avx aw .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 32 = some i ∧
         post ⟨st.setAvxReg (.ymm d) (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.ymm a)) (BitVec.ofInt 256 i)),
           p.upper⟩ := by
@@ -533,11 +533,11 @@ theorem interp_vpaddd_m256 [Labels] (aw : Width) (d a : RegMm) (m : AddrExpr) (s
 
 /-- The rows of `vpaddd ymm, ymm, m` at address size `aw`: its VEX row, with a `67` at 32 bits. -/
 theorem vpaddd_m256_rowsA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr)
-    (val : Val) : ∀ q ∈ rows (.avx aw .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val,
+    (val : Val) : ∀ q ∈ rows (.avx aw .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val,
       q = (vexRow .VPADDD_YMMqq_YMMqq_MEMqq a.num [.reg d.num false false, .rmMem m]).withAsz (aw == .W32) := by
   intro q hq
   rcases haw with rfl | rfl
-  · have hr : rows (.avx .W32 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val =
+  · have hr : rows (.avx .W32 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) val =
         rows32 (some m) [vexRow .VPADDD_YMMqq_YMMqq_MEMqq a.num [.reg d.num false false, .rmMem m]] := by
       show rows32 (some m) (vpadddRows _ _ _ _) = _
       simp only [vpadddRows, vpadddVexRows, hd, ha, and_self, ite_true]
@@ -552,7 +552,7 @@ theorem vpaddd_m256_rowsA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.nu
 in scope: neither checks alignment, both fault when the address is unmapped, and both add the eight
 dword lanes and clear bits 256 and up of the destination. -/
 theorem vpaddd_m256_matchesA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16)
-    (m : AddrExpr) : MatchesSDM (.avx aw .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) := by
+    (m : AddrExpr) : MatchesSDM (.avx aw .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) := by
   refine matches_of_faultVexA _ _ (vex_feature _ rfl)
     (fun p choice e he => (encode_vpaddd_mA _ _ d a hd ha m choice _ e _ (vpaddd_m256_rowsA haw d a hd ha m _) rfl rfl rfl
       rfl rfl he).2.1)
@@ -611,32 +611,32 @@ theorem vpaddd_m256_matchesA {aw : Width} (haw : AddrW aw) (d a : RegMm) (hd : d
       exact hdet.all P
 
 theorem vpaddd_m256_matches (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) :
-    MatchesSDM (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) :=
+    MatchesSDM (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) :=
   vpaddd_m256_matchesA (.inr rfl) d a hd ha m
 
 /-! ## Placement -/
 
 theorem vpaddd_rr128_placeable (d a b : RegMm) (hd : d.num < 16) (ha : a.num < 16) (hb : b.num < 16) :
-    Placeable (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) :=
+    Placeable (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)))) :=
   placeable_of_one_row _ (vexRow .VPADDD_XMMdq_XMMdq_XMMdq a.num [.reg d.num false false, .rmReg b.num false false])
     fun _ => by
       show vpadddRows .W128 (.avx (.xmm d)) (.avx (.xmm a)) (.avx (.xmm b)) = _
       simp [vpadddRows, vpadddVexRows, hd, ha, hb]
 
 theorem vpaddd_rr256_placeable (d a b : RegMm) (hd : d.num < 16) (ha : a.num < 16) (hb : b.num < 16) :
-    Placeable (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) :=
+    Placeable (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)))) :=
   placeable_of_one_row _ (vexRow .VPADDD_YMMqq_YMMqq_YMMqq a.num [.reg d.num false false, .rmReg b.num false false])
     fun _ => by
       show vpadddRows .W256 (.avx (.ymm d)) (.avx (.ymm a)) (.avx (.ymm b)) = _
       simp [vpadddRows, vpadddVexRows, hd, ha, hb]
 
 theorem vpaddd_m128_placeable (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) :
-    Placeable (.avx .W64 .W128 (.vpaddd (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) :=
+    Placeable (.avx .W64 .W128 (.vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) (.mem m))) :=
   placeable_of_one_row _ (vexRow .VPADDD_XMMdq_XMMdq_MEMdq a.num [.reg d.num false false, .rmMem m]) fun _ => by
     simp [rows_vpaddd_m128 d a hd ha, hd, ha]
 
 theorem vpaddd_m256_placeable (d a : RegMm) (hd : d.num < 16) (ha : a.num < 16) (m : AddrExpr) :
-    Placeable (.avx .W64 .W256 (.vpaddd (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) :=
+    Placeable (.avx .W64 .W256 (.vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) (.mem m))) :=
   placeable_of_one_row _ (vexRow .VPADDD_YMMqq_YMMqq_MEMqq a.num [.reg d.num false false, .rmMem m]) fun _ => by
     simp [rows_vpaddd_m256 d a hd ha, hd, ha]
 

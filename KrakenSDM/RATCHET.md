@@ -177,6 +177,9 @@ be deterministic, Kraken keeps the value undefined. It promises no more than the
     (`Proofs/String.lean`) proves that case wherever `ECX` is nonzero, as a standalone theorem.
   - `nopalign` (`.directive`): the assembler's `.align`, not an instruction; its padding depends on
     the address and the assembler, so there is no SDM form to match (GAP-13, GAP-15).
+  - The packed shifts `vpsll`, `vpsrl` (`.proved`, kraken#349) at byte lanes, and
+    `vpror` at byte and word lanes: no encoding (outside `Instr.inScope`; GAPS.md, "Not mapped").
+    Every other lane width is proved.
 - Scope of operands. Every memory operand with a ModRM encoding is in scope (`AddrExpr.inScope`,
   `Encodable.lean`): a base register with or without an index, no base (an absolute address, or an
   index alone, such as `jmp *table(,%rax,8)`), or `rip` (which takes no index), with a

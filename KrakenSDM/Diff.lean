@@ -400,7 +400,7 @@ def aluParts {w : Width} : Operation w → Option ((Dst w → Operand w → Oper
   | _ => none
 
 instance {w : Width} : Inhabited (Dst w → Operand w → Operation w) := ⟨.add⟩
-instance {w : AvxWidth} : Inhabited (AvxDst w → AvxRegOrMem w → AvxOperation w) := ⟨.paddd⟩
+instance {w : AvxWidth} : Inhabited (AvxDst w → AvxRegOrMem w → AvxOperation w) := ⟨.padd .W32⟩
 
 def rndCond : R CondCode :=
   pickR #[.o, .no, .c, .nc, .z, .nz, .be, .a, .s, .ns, .p, .np, .l, .ge, .le, .g]
@@ -491,11 +491,13 @@ where
       | _ => return .regular (← rndAw dst) w (.rcr dst count)
     | 3 =>
       if (← (rnd 5 : R Nat)) == 0 then return ← rndEvex
+      if (← (rnd 5 : R Nat)) == 0 then return ← rndLogic
+      if (← (rnd 3 : R Nat)) == 0 then return ← rndShift
       let d ← pickR (RegMm.all.extract 0 16)
       let src : AvxRegOrMem .W128 ← if (← rndBool) then pure (.mem (← rndAddr))
         else pure (.avx (.xmm (← pickR (RegMm.all.extract 0 16))))
       if (← rndBool) then
-        let op ← pickR (#[.paddd, .addps, .subps, .pshufb, .sha256msg1, .sha256msg2, .sha256rnds2] : Array (AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128))
+        let op ← pickR (#[.padd .W32, .addps, .subps, .pshufb, .sha256msg1, .sha256msg2, .sha256rnds2] : Array (AvxDst .W128 → AvxRegOrMem .W128 → AvxOperation .W128))
         let op := op (.avx (.xmm d)) src
         return .avx (← rndAwSse op) .W128 op
       if (← rndBool) then
@@ -528,19 +530,19 @@ where
           -- AVX `vpsrld` by an immediate, from a register, on xmm or ymm.
           let s ← pickR (RegMm.all.extract 0 16)
           let imm ← rndConst (Int64.ofNat (← rnd 40))
-          if (← rndBool) then return .avx .W64 .W128 (.vpsrld (.avx (.xmm d)) (.avx (.xmm s)) imm)
-          return .avx .W64 .W256 (.vpsrld (.avx (.ymm d)) (.avx (.ymm s)) imm)
+          if (← rndBool) then return .avx .W64 .W128 (.vpsrl .W32 (.avx (.xmm d)) (.avx (.xmm s)) (.imm8 imm))
+          return .avx .W64 .W256 (.vpsrl .W32 (.avx (.ymm d)) (.avx (.ymm s)) (.imm8 imm))
         if (← rndBool) then
           -- AVX `vpaddd` on xmm: the first source in `VEX.vvvv`.
           let a ← pickR (RegMm.all.extract 0 16)
-          let op : AvxOperation .W128 := .vpaddd (.avx (.xmm d)) (.avx (.xmm a)) src
+          let op : AvxOperation .W128 := .vpadd .W32 (.avx (.xmm d)) (.avx (.xmm a)) src
           return .avx (← rndAwSse op) .W128 op
         else
           -- AVX `vpaddd` on ymm.
           let a ← pickR (RegMm.all.extract 0 16)
           let b : AvxRegOrMem .W256 ← if (← rndBool) then pure (.mem (← rndAddr))
             else pure (.avx (.ymm (← pickR (RegMm.all.extract 0 16))))
-          let op : AvxOperation .W256 := .vpaddd (.avx (.ymm d)) (.avx (.ymm a)) b
+          let op : AvxOperation .W256 := .vpadd .W32 (.avx (.ymm d)) (.avx (.ymm a)) b
           return .avx (← rndAwSse op) .W256 op
       | 0 => return .avx (← rndAwSse (.movdqa dst src)) .W128 (.movdqa dst src)
       | 1 => return .avx (← rndAwSse (.movups dst src)) .W128 (.movups dst src)
@@ -702,16 +704,74 @@ where
     | 2 =>
       let a := avxRegOf aw (← pickR RegMm.all)
       if (← rndBool) then
-        let op := AvxOperation.vpaddd (.avx d) (.avx a) src
+        let op := AvxOperation.vpadd .W32 (.avx d) (.avx a) src
         return .avx (← rndAwSse op) aw op
       let op := AvxOperation.vpternlogd (.avx d) (.avx a) src (← rndConst (Int64.ofNat (← rnd 256)))
       return .avx (← rndAwSse op) aw op
     | _ =>
       if (← rndBool) then
-        let op : AvxOperation aw := .vpsrld (.avx d) src (← rndConst (Int64.ofNat (← rnd 40)))
+        let op : AvxOperation aw := .vpsrl .W32 (.avx d) src (.imm8 (← rndConst (Int64.ofNat (← rnd 40))))
         return .avx (← rndAwSse op) aw op
-      let op := AvxOperation.vprord (.avx d) src (← rndConst (Int64.ofNat (← rnd 256)))
+      let op := AvxOperation.vpror .W32 (.avx d) src (← rndConst (Int64.ofNat (← rnd 256)))
       return .avx (← rndAwSse op) aw op
+  /-- An immediate shift or rotate count for lane width `n`: around the lane width, any byte, a
+  negative byte, or out of range by more than an instruction's length (`encodingLines`). -/
+  rndShiftImm (n : Width) : R Int := do
+    match ← (rnd 6 : R Nat) with
+    | 0 => pure (← rnd 256 : Nat)
+    | 1 => pure ((← rnd 128 : Nat) - 128)
+    | 2 => if (← rndBool) then pure (272 + (← rnd 64 : Nat)) else pure (-144 - (← rnd 64 : Nat))
+    | _ => pure ((n.bits : Int) - 2 + (← rnd 5 : Nat))
+  /-- A packed logical shift (`vpsll`, `vpsrl`) or rotate (`vpror`) at every lane width (bytes, and
+  words for `vpror`, have no encoding), by an immediate (`rndShiftImm`), an xmm register or memory
+  (`placeShiftCount` chooses those counts). Registers 0 to 15 half the time (VEX where it reaches),
+  any of the 32 else, with a memory source a quarter of the time (EVEX by an immediate; no encoding
+  by a register or memory count). -/
+  rndShift : StateT Slots R Instr := do
+    let n ← pickR #[Width.W8, .W16, .W16, .W32, .W32, .W64, .W64]
+    let k : Nat ← (· + 2) <$> (rnd 6 : R Nat)
+    let low ← rndBool
+    let reg : R RegMm := if low then pickR (RegMm.all.extract 0 16) else pickR RegMm.all
+    let count : AvxShiftCount ← match ← (rnd 3 : R Nat) with
+      | 0 => pure (.imm8 (← rndConst (Int64.ofInt (← rndShiftImm n))))
+      | 1 => pure (.regOrMem (.avx (.xmm (← reg))))
+      | _ => pure (.regOrMem (.mem (← rndAddr)))
+    let aw ← pickR #[AvxWidth.W128, .W256, .W512]
+    let d : AvxDst aw := .avx (avxRegOf aw (← reg))
+    let src : AvxRegOrMem aw ← if (← (rnd 4 : R Nat)) == 0 then pure (.mem (← rndAddr))
+      else pure (.avx (avxRegOf aw (← reg)))
+    let op : AvxOperation aw ← match k with
+      | 2 | 3 => pure (.vpsll n d src count)
+      | 4 | 5 => pure (.vpsrl n d src count)
+      | _ =>
+        let n ← pickR #[Width.W16, .W32, .W64, .W64]
+        pure (.vpror n d src (← rndConst (Int64.ofInt (← rndShiftImm n))))
+    return .avx (← rndAwSse op) aw op
+  /-- `padd` (legacy SSE2) and `vpadd`, `vpand`, `vpandn`, `vpor`, `vpxor` (VEX and EVEX), at every
+  lane width. Registers 0 to 15 (where the legacy
+  and VEX forms reach) half the time, any of the 32 otherwise (EVEX `vpadd`); the VEX-only `vpand`
+  family also at zmm, which no assembler encodes. -/
+  rndLogic : StateT Slots R Instr := do
+    let low ← rndBool
+    let reg : R RegMm := if low then pickR (RegMm.all.extract 0 16) else pickR RegMm.all
+    let n ← pickR #[Width.W8, .W16, .W32, .W64]
+    let mem ← rndBool
+    if (← rndBool) then
+      let d ← reg
+      let src : AvxRegOrMem .W128 ← if mem then pure (.mem (← rndAddr)) else pure (.avx (.xmm (← reg)))
+      let op : AvxOperation .W128 := .padd n (.avx (.xmm d)) src
+      return .avx (← rndAwSse op) .W128 op
+    let aw ← pickR #[AvxWidth.W128, .W256, .W512]
+    let d := avxRegOf aw (← reg)
+    let a := avxRegOf aw (← reg)
+    let src : AvxRegOrMem aw ← if mem then pure (.mem (← rndAddr)) else pure (.avx (avxRegOf aw (← reg)))
+    let op : AvxOperation aw := match ← (rnd 6 : R Nat) with
+      | 0 => .vpand (.avx d) (.avx a) src
+      | 1 => .vpandn (.avx d) (.avx a) src
+      | 2 => .vpor (.avx d) (.avx a) src
+      | 3 => .vpxor (.avx d) (.avx a) src
+      | _ => .vpadd n (.avx d) (.avx a) src
+    return .avx (← rndAwSse op) aw op
   /-- `vpshufb`, `vshufps`, `vpermi2q`, `vpermi2d` at vector length `aw` (registers 0 to 15 half
   the time, where `vpshufb` and `vshufps` have VEX encodings), or `vinserti64x4` (zmm, with a ymm or
   256-bit memory source). -/
@@ -723,7 +783,8 @@ where
     let mem ← rndBool
     let b ← reg
     let imm ← rndConst (Int64.ofNat (← rnd 256))
-    match ← (rnd 5 : R Nat) with
+    let n ← pickR #[Width.W8, .W16, .W32, .W64]
+    match ← (rnd 11 : R Nat) with
     | 4 =>
       let src : AvxRegOrMem .W256 ← if mem then pure (.mem (← rndAddr)) else pure (.avx (.ymm b))
       let op := AvxOperation.vinserti64x4 (.avx (.zmm d)) (.avx (.zmm a)) src imm
@@ -734,8 +795,8 @@ where
       let op : AvxOperation aw := match k with
         | 0 => .vpshufb dst x src
         | 1 => .vshufps dst x src imm
-        | 2 => .vpermi2q dst x src
-        | _ => .vpermi2d dst x src
+        | 2 | 5 => .vpermi2 n dst x src
+        | _ => .vpermi2 .W32 dst x src
       return .avx (← rndAwSse op) aw op
   /-- A branch offset: in range, at either end of it, or out of range by more than any
   instruction's length. -/
@@ -773,7 +834,7 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .regular _ _ (.imul _ _ (.regOrMem (.mem m)))
   | .regular _ _ (.inc (.mem m)) | .regular _ _ (.dec (.mem m)) | .regular _ _ (.neg (.mem m))
   | .regular _ _ (.not (.mem m)) | .regular _ _ (.test (.mem m) _) | .regular _ _ (.test _ (.regOrMem (.mem m)))
-  | .avx _ _ (.paddd _ (.mem m)) | .avx _ _ (.movdqa _ (.mem m)) | .avx _ _ (.movdqa (.mem m) _)
+  | .avx _ _ (.padd _ _ (.mem m)) | .avx _ _ (.movdqa _ (.mem m)) | .avx _ _ (.movdqa (.mem m) _)
   | .avx _ _ (.movups _ (.mem m)) | .avx _ _ (.movups (.mem m) _)
   | .avx _ _ (.movaps _ (.mem m)) | .avx _ _ (.movaps (.mem m) _)
   | .avx _ _ (.movdqu _ (.mem m)) | .avx _ _ (.movdqu (.mem m) _)
@@ -782,14 +843,18 @@ def AddrExpr.ofInstr : Instr → Option AddrExpr
   | .avx _ _ (.vmovaps _ (.mem m)) | .avx _ _ (.vmovaps (.mem m) _)
   | .avx _ _ (.vmovdqa _ (.mem m)) | .avx _ _ (.vmovdqa (.mem m) _)
   | .avx _ _ (.vmovIn _ _ (.mem m)) | .avx _ _ (.vmovOut _ (.mem m) _)
-  | .avx _ _ (.vpaddd _ _ (.mem m))
+  | .avx _ _ (.vpadd _ _ _ (.mem m))
+  | .avx _ _ (.vpand _ _ (.mem m)) | .avx _ _ (.vpandn _ _ (.mem m))
+  | .avx _ _ (.vpor _ _ (.mem m)) | .avx _ _ (.vpxor _ _ (.mem m))
   | .avx _ _ (.vmovdqu32 _ (.mem m)) | .avx _ _ (.vmovdqu32 (.mem m) _)
   | .avx _ _ (.vmovdqa32 _ (.mem m)) | .avx _ _ (.vmovdqa32 (.mem m) _)
-  | .avx _ _ (.vpternlogd _ _ (.mem m) _) | .avx _ _ (.vprord _ (.mem m) _) | .avx _ _ (.vpsrld _ (.mem m) _)
+  | .avx _ _ (.vpternlogd _ _ (.mem m) _) | .avx _ _ (.vpror _ _ (.mem m) _) | .avx _ _ (.vpsrl _ _ (.mem m) _)
+  | .avx _ _ (.vpsll _ _ (.mem m) _)
+  | .avx _ _ (.vpsrl _ _ _ (.regOrMem (.mem m))) | .avx _ _ (.vpsll _ _ _ (.regOrMem (.mem m)))
   | .avx _ _ (.palignr _ (.mem m) _) | .avx _ _ (.pblendw _ (.mem m) _)
   | .avx _ _ (.addps _ (.mem m)) | .avx _ _ (.subps _ (.mem m)) => some m
-  | .avx _ _ (.vpshufb _ _ (.mem m)) | .avx _ _ (.vshufps _ _ (.mem m) _) | .avx _ _ (.vpermi2q _ _ (.mem m))
-  | .avx _ _ (.vpermi2d _ _ (.mem m)) | .avx _ _ (.vinserti64x4 _ _ (.mem m) _) => some m
+  | .avx _ _ (.vpshufb _ _ (.mem m)) | .avx _ _ (.vshufps _ _ (.mem m) _) | .avx _ _ (.vpermi2 _ _ _ (.mem m))
+  | .avx _ _ (.vinserti64x4 _ _ (.mem m) _) => some m
   | .avx _ _ (.pshufd _ (.mem m) _) | .avx _ _ (.pshufb _ (.mem m)) => some m
   | .avx _ _ (.sha256msg1 _ (.mem m)) | .avx _ _ (.sha256msg2 _ (.mem m))
   | .avx _ _ (.sha256rnds2 _ (.mem m)) => some m
@@ -995,10 +1060,34 @@ def placeDivide (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : 
   if w == Width.W8 then return setLow s .rax 16 v
   return setLow (setLow s .rax n (v % 2 ^ n)) .rdx n (v / 2 ^ n)
 
+/-- For a packed shift by an xmm register or memory, most of the time: a count below, at or above
+the lane width, any byte, or any 64-bit value, and upper 64 bits (which the shifts ignore) zero or
+random. A memory count is written where `placeMemory` aimed it, if that is in the data memory. -/
+def placeShiftCount (i : Instr) (val : Val) (upper : BitVec 64) (s : MachineData) : R MachineData := do
+  let some (aw, n, c) := (match i with
+    | .avx aw _ (.vpsll n _ _ (.regOrMem c)) | .avx aw _ (.vpsrl n _ _ (.regOrMem c)) => some (aw, n, c)
+    | _ => none : Option (Width × Width × AvxRegOrMem .W128)) | return s
+  if (← rnd 8) == 0 then return s
+  let lo : BitVec 64 ← match ← rnd 4 with
+    | 0 => pure (BitVec.ofNat 64 (n.bits - 2 + (← rnd 5)))
+    | 1 => pure (BitVec.ofNat 64 (← rnd n.bits))
+    | 2 => pure (BitVec.ofNat 64 (← rnd 256))
+    | _ => rnd64
+  let hi : BitVec 64 ← if (← rndBool) then pure 0 else rnd64
+  match c with
+  | .avx (.xmm r) =>
+    let old := s.zmms.get512 r
+    return { s with zmms := s.zmms.set512 r ((old >>> 128 <<< 128) ||| ((hi ++ lo : BitVec 128).zeroExtend 512)) }
+  | .mem m =>
+    match eaOf aw val s upper m with
+    | some a => return store8 (store8 s a lo) (a + 8) hi
+    | none => return s
+
 /-- A random starting state for `i` placed at `pc` with `len` bytes. -/
 def rndStateFor (i : Instr) (val : Val) (pc : BitVec 64) (len : Nat) : R MachineData := do
   let s ← placeJrcxz i (← placeString i (← placeStack i (← rndState)))
   let s ← placeMemory i val s
+  let s ← placeShiftCount i val (pc + BitVec.ofNat 64 len) s
   let s ← placeBitOffset i val (pc + BitVec.ofNat 64 len) s
   let s ← placeDivide i val (pc + BitVec.ofNat 64 len) s
   placeTarget i val (pc + BitVec.ofNat 64 len) s
@@ -1078,10 +1167,22 @@ def place (i : Instr) (sl : Slots) (choice : Nat) :
     return .error s!"labels give different bytes: {hexBytes e.bytes} vs {hexBytes e₁.bytes}"
   return .ok (some (e, pc, labels, sl.val p))
 
+/-- An instruction of one of Kraken's generalized vector operations (kraken#349, #350, #352) at a
+lane width or shift count the encoder does not know yet: not mapped to the spec, like the
+constructors `avxCoverage` lists as `.unmapped`. The encoder knows every lane width of them now
+(bytes of the shifts and bytes and words of `vpror` have no encoding, so are not in scope). -/
+def _root_.Instr.laneUnmapped : Instr → Bool
+  | _ => false
+
+/-- Not mapped to the spec: its constructor (`.unmapped`, `.noSpec`, `.directive`), or its lane width
+(`Instr.laneUnmapped`). -/
+def _root_.Instr.notMapped (i : Instr) : Bool :=
+  i.coverage == .unmapped || i.coverage == .noSpec || i.coverage == .directive || i.laneUnmapped
+
 def oneTest (st : Stats) (maxNotes : Nat) (src : Source := ownSource) (k : Nat := 0) : R Stats := do
   let (i, sl) ← src.gen k
   let choice ← rnd 6
-  let unmapped := i.coverage == .unmapped || i.coverage == .noSpec || i.coverage == .directive
+  let unmapped := i.notMapped
   if unmapped && src.allCtors then return { st with unmapped := st.unmapped + 1 }
   let mut st := { st with tried := st.tried + 1 }
   if unmapped then
@@ -1192,6 +1293,7 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   let rm {w} : RegOrMem w → RegOrMem w | .mem a => .mem (addr a) | r => r
   let cnt : ShiftCountExpr → ShiftCountExpr | .imm8 c => .imm8 (f c) | c => c
   let avxRm {w} : AvxRegOrMem w → AvxRegOrMem w | .mem a => .mem (addr a) | r => r
+  let scnt : AvxShiftCount → AvxShiftCount | .imm8 c => .imm8 (f c) | .regOrMem r => .regOrMem (avxRm r)
   match i with
   | .regular aw w (.mul s) => .regular aw w (.mul (rm s))
   | .regular aw w (.imul1 s) => .regular aw w (.imul1 (rm s))
@@ -1222,7 +1324,11 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .regular aw w (.ror d c) => .regular aw w (.ror (rm d) (cnt c))
   | .regular aw w (.rcl d c) => .regular aw w (.rcl (rm d) (cnt c))
   | .regular aw w (.rcr d c) => .regular aw w (.rcr (rm d) (cnt c))
-  | .avx aw w (.paddd d (.mem a)) => .avx aw w (.paddd d (.mem (addr a)))
+  | .avx aw w (.padd n d (.mem a)) => .avx aw w (.padd n d (.mem (addr a)))
+  | .avx aw w (.vpand d a b) => .avx aw w (.vpand d a (avxRm b))
+  | .avx aw w (.vpandn d a b) => .avx aw w (.vpandn d a (avxRm b))
+  | .avx aw w (.vpor d a b) => .avx aw w (.vpor d a (avxRm b))
+  | .avx aw w (.vpxor d a b) => .avx aw w (.vpxor d a (avxRm b))
   | .avx aw w (.movdqa d s) => .avx aw w (.movdqa (avxRm d) (avxRm s))
   | .avx aw w (.movups d s) => .avx aw w (.movups (avxRm d) (avxRm s))
   | .avx aw w (.movaps d s) => .avx aw w (.movaps (avxRm d) (avxRm s))
@@ -1233,16 +1339,16 @@ def withSymbols (sl : Slots) (i : Instr) : Instr :=
   | .avx aw w (.vmovdqa d s) => .avx aw w (.vmovdqa (avxRm d) (avxRm s))
   | .avx aw w (.vmovIn n d s) => .avx aw w (.vmovIn n d (rm s))
   | .avx aw w (.vmovOut n d s) => .avx aw w (.vmovOut n (rm d) s)
-  | .avx aw w (.vpaddd d a b) => .avx aw w (.vpaddd d a (avxRm b))
-  | .avx aw w (.vpsrld d s c) => .avx aw w (.vpsrld d (avxRm s) (f c))
+  | .avx aw w (.vpadd n d a b) => .avx aw w (.vpadd n d a (avxRm b))
+  | .avx aw w (.vpsrl n d s c) => .avx aw w (.vpsrl n d (avxRm s) (scnt c))
+  | .avx aw w (.vpsll n d s c) => .avx aw w (.vpsll n d (avxRm s) (scnt c))
   | .avx aw w (.vmovdqu32 d s) => .avx aw w (.vmovdqu32 (avxRm d) (avxRm s))
   | .avx aw w (.vmovdqa32 d s) => .avx aw w (.vmovdqa32 (avxRm d) (avxRm s))
   | .avx aw w (.vpternlogd d a b c) => .avx aw w (.vpternlogd d a (avxRm b) (f c))
-  | .avx aw w (.vprord d s c) => .avx aw w (.vprord d (avxRm s) (f c))
+  | .avx aw w (.vpror n d s c) => .avx aw w (.vpror n d (avxRm s) (f c))
   | .avx aw w (.vpshufb d a b) => .avx aw w (.vpshufb d a (avxRm b))
   | .avx aw w (.vshufps d a b c) => .avx aw w (.vshufps d a (avxRm b) (f c))
-  | .avx aw w (.vpermi2q d a b) => .avx aw w (.vpermi2q d a (avxRm b))
-  | .avx aw w (.vpermi2d d a b) => .avx aw w (.vpermi2d d a (avxRm b))
+  | .avx aw w (.vpermi2 n d a b) => .avx aw w (.vpermi2 n d a (avxRm b))
   | .avx aw w (.vinserti64x4 d a b c) => .avx aw w (.vinserti64x4 d a (avxRm b) (f c))
   | .avx aw w (.palignr d s c) => .avx aw w (.palignr d (avxRm s) (f c))
   | .avx aw w (.pblendw d s c) => .avx aw w (.pblendw d (avxRm s) (f c))
@@ -1309,7 +1415,7 @@ def encodingLines (seed n : Nat) (src : Source := ownSource) : List String := Id
   for k in [0:n] do
     let ((i, sl), g') := (src.gen k).run g
     g := g'
-    if src.allCtors && (i.coverage == .unmapped || i.coverage == .noSpec || i.coverage == .directive) then
+    if src.allCtors && i.notMapped then
       unmapped := unmapped + 1
       continue
     let text := s!"{k}\t{Kraken.X64.ATT.instr (withSymbols sl i)}\t{codeBase.toNat}"

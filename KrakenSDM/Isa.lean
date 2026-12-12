@@ -226,6 +226,31 @@ from `amount ≥` its width (language reference, "Bitvector functions"). -/
 def Shift_Right_Logical (a : Bits) (n : Int) : Bits :=
   checked (0 ≤ n) s!"Shift_Right_Logical by {n}" ⟨a.w, a.v >>> n.toNat⟩
 
+/-- `Shift_Left_Logical` for compiled code: the same function (`Shift_Left_Logical_eq_fast`), without
+computing `2 ^ amount` for an amount of the operand's size or more, which overflows the runtime's
+shift for the 64-bit counts of the packed shifts (`PSLLW`, ...). -/
+def Shift_Left_Logical_fast (x : Bits) (amount : Int) : Bits :=
+  checked (0 ≤ amount) s!"negative shift amount {amount}"
+    ⟨x.w, if amount.toNat < x.w then x.v <<< amount.toNat else 0#x.w⟩
+
+/-- `Shift_Right_Logical` for compiled code, as `Shift_Left_Logical_fast`. -/
+def Shift_Right_Logical_fast (a : Bits) (n : Int) : Bits :=
+  checked (0 ≤ n) s!"Shift_Right_Logical by {n}" ⟨a.w, if n.toNat < a.w then a.v >>> n.toNat else 0#a.w⟩
+
+@[csimp] theorem Shift_Left_Logical_eq_fast : @Shift_Left_Logical = @Shift_Left_Logical_fast := by
+  funext x amount
+  simp only [Shift_Left_Logical, Shift_Left_Logical_fast, checked_eq]
+  split
+  · rfl
+  · rw [BitVec.shiftLeft_eq_zero (by omega)]
+
+@[csimp] theorem Shift_Right_Logical_eq_fast : @Shift_Right_Logical = @Shift_Right_Logical_fast := by
+  funext a n
+  simp only [Shift_Right_Logical, Shift_Right_Logical_fast, checked_eq]
+  split
+  · rfl
+  · rw [BitVec.ushiftRight_eq_zero (by omega)]
+
 -- EVEX: used by the masked vector memory accesses (`Masked_Vector_Mem_Read`/`Write`).
 
 /-- `Std::Bits::Count_Trailing_Zero_Bits(a)`: the number of trailing zero bits of `a`, its width if

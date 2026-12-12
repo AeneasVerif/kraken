@@ -43,7 +43,7 @@ namespace KrakenSDM.Spec
 
 /-- Kraken's `paddd xmm, xmm`. -/
 theorem interp_paddd_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco Int64) (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
+    (Kraken.run (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.avx (.xmm s)))) st p).All post ↔
       post ⟨st.setAvxLegacyReg (.xmm d)
         (BitVec.lanesBinOp 32 (· + ·) (st.zmms.get (.xmm d)) (st.zmms.get (.xmm s))), p.upper⟩ :=
   Iff.rfl
@@ -51,7 +51,7 @@ theorem interp_paddd_rr [Labels] (d s : RegMm) (st : MachineData) (p : Std.Rco I
 /-- Kraken's `paddd xmm, m128`: the address must be 16-byte aligned and the load must succeed. -/
 theorem interp_paddd_rm [Labels] (aw : Width) (d : RegMm) (m : AddrExpr) (st : MachineData) (p : Std.Rco Int64)
     (dp : Int64) (hd : m.disp.interp! p = dp) (post : MachineState → Prop) :
-    (Kraken.run (.avx aw .W128 (.paddd (.avx (.xmm d)) (.mem m))) st p).All post ↔
+    (Kraken.run (.avx aw .W128 (.padd .W32 (.avx (.xmm d)) (.mem m))) st p).All post ↔
       (memAddrA aw st.regs.get64 p.upper.toBitVec m dp).toNat % 16 = 0 ∧
       ∃ i, Mem.loadInt st.dmem (memAddrA aw st.regs.get64 p.upper.toBitVec m dp) 16 = some i ∧
         post ⟨st.setAvxLegacyReg (.xmm d)
@@ -129,7 +129,7 @@ theorem PADDD_RR_run (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) (σ : St)
 
 /-- What `encode` gives for `paddd xmm, xmm`: `66 0F FE /r`. -/
 theorem encode_paddd_rr (d s : RegMm) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.avx (.xmm s)))) choice val = some e) :
+    (he : encode (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.avx (.xmm s)))) choice val = some e) :
     d.num < 16 ∧ s.num < 16 ∧ e.form = .PADDD_XMMdq_XMMdq ∧ e.bytes.length = e.ipOffset ∧
       e.fields.modrm = some (3, d.num % 8, s.num % 8) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = s.num / 8 := by
   obtain ⟨r, hr, wide, hm⟩ := mem_encodings (mem_of_encode he)
@@ -147,7 +147,7 @@ theorem encode_paddd_rr (d s : RegMm) (choice : Nat) (val : Val) (e : Enc)
 /-- Kraken's `paddd xmm, xmm` matches Intel's spec, for `xmm0` to `xmm15` (the registers the legacy
 encoding reaches): both add the four dword lanes and keep bits 128 and up of the destination. -/
 theorem paddd_rr_matches (d s : RegMm) :
-    MatchesSDM (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.avx (.xmm s)))) := by
+    MatchesSDM (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.avx (.xmm s)))) := by
   refine matches_of_step _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ⟨?_⟩
   obtain ⟨hd, hs, hf, hlen, hrm, hR, hB⟩ := encode_paddd_rr d s choice _ e he
   have hrep0 : e.fields.rep = none := by
@@ -165,7 +165,7 @@ theorem paddd_rr_matches (d s : RegMm) :
 
 /-- What `encode` gives for `paddd xmm, m128`: `66 0F FE /r` with a memory operand. -/
 theorem encode_paddd_m {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrExpr) (choice : Nat) (val : Val)
-    (e : Enc) (he : encode (.avx aw .W128 (.paddd (.avx (.xmm d)) (.mem m))) choice val = some e) :
+    (e : Enc) (he : encode (.avx aw .W128 (.padd .W32 (.avx (.xmm d)) (.mem m))) choice val = some e) :
     d.num < 16 ∧ e.form = .PADDD_XMMdq_MEMdq ∧ e.fields.asz = (aw == .W32) ∧
     ∃ wide md rm b x tail, memFields val wide m = some (md, rm, b, x, tail) ∧
       e.fields.modrm = some (md, d.num % 8, rm) ∧ e.fields.rexR = d.num / 8 ∧ e.fields.rexB = b ∧
@@ -239,7 +239,7 @@ theorem padddMemTail_run (d : RegMm) (hd : d.num < 16) (σ : St) (h : Inv σ) (n
 /-- Kraken's `paddd xmm, m128` matches Intel's spec, for `xmm0` to `xmm15` and every memory operand in
 scope: both fault (#GP) when the address is not 16-byte aligned, and when it is unmapped. -/
 theorem paddd_m_matches {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrExpr) :
-    MatchesSDM (.avx aw .W128 (.paddd (.avx (.xmm d)) (.mem m))) := by
+    MatchesSDM (.avx aw .W128 (.padd .W32 (.avx (.xmm d)) (.mem m))) := by
   refine matches_of_faultA _ fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ => ⟨?_⟩
   obtain ⟨hd, hform, hasz, wide, md, rm, b, x, tail, hm, hrm, hR, hB, hX, pre, hpre, hbytes, h15⟩ :=
     encode_paddd_m haw d m choice _ e he
@@ -286,20 +286,20 @@ theorem paddd_m_matches {aw : Width} (haw : AddrW aw) (d : RegMm) (m : AddrExpr)
       exact hdet.all P
 
 theorem paddd_rr_placeable (d s : RegMm) (hd : d.num < 16) (hs : s.num < 16) :
-    Placeable (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.avx (.xmm s)))) :=
+    Placeable (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.avx (.xmm s)))) :=
   placeable_of_one_row _ (row0 .PADDD_XMMdq_XMMdq [.reg d.num false false, .rmReg s.num false false]) fun _ => by
     simp [instr_eqns, padddRows, hd, hs]
 
 theorem paddd_m_placeable (d : RegMm) (hd : d.num < 16) (m : AddrExpr) :
-    Placeable (.avx .W64 .W128 (.paddd (.avx (.xmm d)) (.mem m))) :=
+    Placeable (.avx .W64 .W128 (.padd .W32 (.avx (.xmm d)) (.mem m))) :=
   placeable_of_one_row _ (row0 .PADDD_XMMdq_MEMdq [.reg d.num false false, .rmMem m]) fun _ => by
     simp [instr_eqns, padddRows, hd]
 
 /-- Every `paddd` at a 32-bit address size: from a memory operand in scope there
 (`AddrExpr.inScope32`) into `xmm0`..`xmm15`, the 64-bit row with a `67`; otherwise no rows. -/
 theorem paddd32_proved {v : AvxWidth} (dst : AvxDst v) (src : AvxRegOrMem v) :
-    MatchesSDM (.avx .W32 v (.paddd dst src)) ∧ Placeable (.avx .W32 v (.paddd dst src)) :=
-  sse32_proved (fun dst src => .paddd dst src) (fun _ _ _ => rfl)
+    MatchesSDM (.avx .W32 v (.padd .W32 dst src)) ∧ Placeable (.avx .W32 v (.padd .W32 dst src)) :=
+  sse32_proved (fun dst src => .padd .W32 dst src) (fun _ _ _ => rfl)
     (fun {v'} dst src _ hv => by cases v' <;> first | exact absurd rfl hv | rfl)
     (fun d m hs => sse32_of_row _ m hs (fun _ => rfl) (d.num < 16) (row0 .PADDD_XMMdq_MEMdq [.reg d.num false false, .rmMem m])
       (fun _ => by simp [instr_eqns, padddRows]) fun _ => paddd_m_matches (.inl rfl) d m)

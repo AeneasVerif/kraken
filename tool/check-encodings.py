@@ -45,7 +45,7 @@ Usage (from the repository root, after `lake build kraken_sdm_diff`, and `kraken
 `--literal-imms` (with `--source fuzz`) writes the fuzzer's immediates as literals rather than as
 symbols defined after the instruction, and counts apart the instructions GNU as rejects only as a
 literal (a negative count of `shl`, `shr`, `sar`, `rcl`, `rcr` at 16 bits and wider, `shld`, `shrd`,
-a negative bit offset of `btc`, `vpsrld`, `palignr`: TRUST.md, the encoder check).
+a negative bit offset of `btc`, the packed shifts `vpsll`, `vpsrl`, `palignr`: TRUST.md, the encoder check).
 """
 
 from __future__ import annotations
@@ -108,11 +108,12 @@ def evex_vmovdqa(text: str) -> str:
 def count_as_byte(text: str, nums: str) -> tuple[str, str]:
     """`text` and `nums` with an immediate from -128 to -1 given as its byte value, for the
     instructions whose 8-bit immediate GNU as takes only as 0 to 255 when it knows the value at
-    parse time (shifts and rotates, `shld`/`shrd`, `btc`, `vpsrld`, `palignr`). The assembler takes
+    parse time (shifts and rotates, `shld`/`shrd`, `btc`, the packed shifts `vpsll`/`vpsrl`, `palignr`).
+    The assembler takes
     such a value when it resolves it from symbols defined later (the same byte), but rejects it as a
     known negative number (TRUST.md). The immediate is renamed to a symbol of its own, so that the
     same symbol elsewhere in the instruction (a displacement) keeps its value."""
-    m = re.match(r"(?:(?:sh[lr]|sa[lr]|ro[lr]|rc[lr])[bwlq]?d?|btc[wlq]?|v?psrld|v?palignr) \$(C\d+),", text)
+    m = re.match(r"(?:(?:sh[lr]|sa[lr]|ro[lr]|rc[lr])[bwlq]?d?|btc[wlq]?|v?ps[lr]l[wdq]|v?palignr) \$(C\d+),", text)
     if not m:
         return text, nums
     v = next((d.partition("=")[2] for d in nums.split(";") if d.partition("=")[0] == m.group(1)), "")

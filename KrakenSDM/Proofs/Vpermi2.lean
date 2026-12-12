@@ -139,8 +139,8 @@ def permC (q : Bool) : Nat := if q then 64 else 32
 /-- Kraken's `vpermi2q` (`q`) or `vpermi2d`. -/
 def permOp (q : Bool) {aw : AvxWidth} (d : AvxDst aw) (a b : AvxRegOrMem aw) : AvxOperation aw :=
   match q with
-  | true => .vpermi2q d a b
-  | false => .vpermi2d d a b
+  | true => .vpermi2 .W64 d a b
+  | false => .vpermi2 .W32 d a b
 
 /-- The encoder's forms of `vpermi2q` (`q`) or `vpermi2d`. -/
 def permForms (q : Bool) : Avx3Forms := if q then .vpermi2q else .vpermi2d
@@ -253,14 +253,14 @@ theorem rows_perm_rr (q : Bool) (aw : AvxWidth) (d a b : AvxReg aw) (val : Val) 
     rows (.avx .W64 aw (permOp q (.avx d) (.avx a) (.avx b))) val =
       [evexRow (permFormRR q aw) a.base.num [.reg d.base.num false false, .rmReg b.base.num false false]] := by
   cases q
-  · exact (show rows (.avx .W64 aw (.vpermi2d (.avx d) (.avx a) (.avx b))) val = _ from rfl)
-  · exact (show rows (.avx .W64 aw (.vpermi2q (.avx d) (.avx a) (.avx b))) val = _ from rfl)
+  · exact (show rows (.avx .W64 aw (.vpermi2 .W32 (.avx d) (.avx a) (.avx b))) val = _ from rfl)
+  · exact (show rows (.avx .W64 aw (.vpermi2 .W64 (.avx d) (.avx a) (.avx b))) val = _ from rfl)
 
 theorem perm_feature (q : Bool) {ad : Width} {aw : AvxWidth} (d : AvxDst aw) (a b : AvxRegOrMem aw) :
     ∀ F : Features, (Instr.avx ad aw (permOp q d a b)).features ≤ F → ∀ σ, Inv σ F → VexOn σ := by
   cases q
-  · exact vex_feature (.vpermi2d d a b) rfl
-  · exact vex_feature (.vpermi2q d a b) rfl
+  · exact vex_feature (.vpermi2 .W32 d a b) rfl
+  · exact vex_feature (.vpermi2 .W64 d a b) rfl
 
 /-- What `encode` gives for an EVEX `vpermi2d`/`vpermi2q` on registers: `src1` in `EVEX.vvvv`. -/
 theorem encode_perm_rr (q : Bool) (aw : AvxWidth) (d a b : AvxReg aw) (choice : Nat) (val : Val) (e : Enc)
@@ -457,14 +457,14 @@ theorem rows_perm_mem (q : Bool) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr
     rows (.avx .W64 aw (permOp q (.avx d) (.avx a) (.mem m))) val =
       [evexRow (permFormM q aw) a.base.num [.reg d.base.num false false, .evexMem (permFormM q aw) m]] := by
   cases q
-  · exact (show rows (.avx .W64 aw (.vpermi2d (.avx d) (.avx a) (.mem m))) val = _ from rfl)
-  · exact (show rows (.avx .W64 aw (.vpermi2q (.avx d) (.avx a) (.mem m))) val = _ from rfl)
+  · exact (show rows (.avx .W64 aw (.vpermi2 .W32 (.avx d) (.avx a) (.mem m))) val = _ from rfl)
+  · exact (show rows (.avx .W64 aw (.vpermi2 .W64 (.avx d) (.avx a) (.mem m))) val = _ from rfl)
 
 theorem rows_perm32 (q : Bool) (aw : AvxWidth) (dst : AvxDst aw) (a b : AvxRegOrMem aw) (val : Val) :
     rows (.avx .W32 aw (permOp q dst a b)) val = rows32 (avxMem3? dst a b) (rows (.avx .W64 aw (permOp q dst a b)) val) := by
   cases q
-  · exact (show rows (.avx .W32 aw (.vpermi2d dst a b)) val = _ from rfl)
-  · exact (show rows (.avx .W32 aw (.vpermi2q dst a b)) val = _ from rfl)
+  · exact (show rows (.avx .W32 aw (.vpermi2 .W32 dst a b)) val = _ from rfl)
+  · exact (show rows (.avx .W32 aw (.vpermi2 .W64 dst a b)) val = _ from rfl)
 
 /-- The memory shapes at address size `ad`: the EVEX row, with a `67` at 32 bits. -/
 theorem perm_rows_memA {ad : Width} (had : AddrW ad) (q : Bool) (aw : AvxWidth) (d a : AvxReg aw) (m : AddrExpr)
@@ -619,19 +619,19 @@ theorem perm32_proved (q : Bool) (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOr
     placeable32_of_one_row _ m hs _ (rows_perm32 q w _ _ _) (rows_perm_mem q w d x m)⟩
 
 theorem vpermi2q_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (h : vpadddProved w dst a b = true) :
-    MatchesSDM (.avx .W64 w (.vpermi2q dst a b)) ∧ Placeable (.avx .W64 w (.vpermi2q dst a b)) :=
+    MatchesSDM (.avx .W64 w (.vpermi2 .W64 dst a b)) ∧ Placeable (.avx .W64 w (.vpermi2 .W64 dst a b)) :=
   perm_proved true w dst a b h
 
 theorem vpermi2d_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (h : vpadddProved w dst a b = true) :
-    MatchesSDM (.avx .W64 w (.vpermi2d dst a b)) ∧ Placeable (.avx .W64 w (.vpermi2d dst a b)) :=
+    MatchesSDM (.avx .W64 w (.vpermi2 .W32 dst a b)) ∧ Placeable (.avx .W64 w (.vpermi2 .W32 dst a b)) :=
   perm_proved false w dst a b h
 
 theorem vpermi2q32_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) :
-    MatchesSDM (.avx .W32 w (.vpermi2q dst a b)) ∧ Placeable (.avx .W32 w (.vpermi2q dst a b)) :=
+    MatchesSDM (.avx .W32 w (.vpermi2 .W64 dst a b)) ∧ Placeable (.avx .W32 w (.vpermi2 .W64 dst a b)) :=
   perm32_proved true w dst a b
 
 theorem vpermi2d32_proved (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) :
-    MatchesSDM (.avx .W32 w (.vpermi2d dst a b)) ∧ Placeable (.avx .W32 w (.vpermi2d dst a b)) :=
+    MatchesSDM (.avx .W32 w (.vpermi2 .W32 dst a b)) ∧ Placeable (.avx .W32 w (.vpermi2 .W32 dst a b)) :=
   perm32_proved false w dst a b
 
 end KrakenSDM.Spec

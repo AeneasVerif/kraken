@@ -32,38 +32,47 @@ SPIKE_FILES = ("ADD.xml", "SUB.xml", "SHLD.xml", "MUL.xml", "MULX.xml", "IMUL.xm
                "MOVS-MOVSB-MOVSW-MOVSD-MOVSQ.xml", "STOS-STOSB-STOSW-STOSD-STOSQ.xml",
                "MOVDQU-VMOVDQU8-16-32-64.xml", "PSHUFD.xml", "PSHUFB.xml",
                "SHA256MSG1.xml", "SHA256MSG2.xml", "SHA256RNDS2.xml",
-               "MOVD-MOVQ.xml", "PSRLW-PSRLD-PSRLQ.xml", "VPTERNLOGD-VPTERNLOGQ.xml",
+               "MOVD-MOVQ.xml", "PSRLW-PSRLD-PSRLQ.xml", "PSLLW-PSLLD-PSLLQ.xml", "VPTERNLOGD-VPTERNLOGQ.xml",
                "RORX.xml", "SARX-SHLX-SHRX.xml",
                "SHUFPS.xml", "VPERMI2W-D-Q-PS-PD.xml",
                "VINSERTI128-VINSERTI32x4-VINSERTI64x2-VINSERTI32x8-VINSERTI64x4.xml",
-               "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BTC.xml", "XCHG.xml")
+               "TZCNT.xml", "LZCNT.xml", "POPCNT.xml", "BSR.xml", "BSF.xml", "BTC.xml", "XCHG.xml",
+               "PAND.xml", "PANDN.xml", "POR.xml", "PXOR.xml", "VPERMI2B.xml")
 
 # Interim specs in the spec's format, hand-written from the SDM PDF for instructions the pinned spec
 # has no form for (https://github.com/intel/SDM/issues/11), in `KrakenSDM/interim`. Each is trusted
 # base (`TRUST.md`). Generation fails once the spec publishes a form of any file there, translated or
 # not, so that the interim file is deleted and Intel's is used instead.
 INTERIM_DIR = Path(__file__).resolve().parent.parent / "interim"
-INTERIM_FILES = ("NOP.xml", "VZEROUPPER.xml", "VPRORD.xml")
+INTERIM_FILES = ("NOP.xml", "VZEROUPPER.xml", "VPRORD.xml", "VPRORQ.xml")
 
 
-# Files whose VEX, EVEX and MMX forms are out of scope (`in_scope`).
+# Files whose MMX forms are out of scope (`in_scope`); their VEX and EVEX forms are in scope only if
+# `VEX_FORMS` or `EVEX_FORMS` lists them, as for every file.
 SSE_FILES = ("PADD", "MOVUPS", "MOVDQA", "PALIGNR", "PBLENDW", "MOVAPS", "ADDPS", "SUBPS", "MOVDQU", "PSHUFD", "PSHUFB")
-# Files of which only VEX forms are in scope (`VEX_FORMS`).
-VEX_ONLY_FILES = ("MOVD-MOVQ", "PSRLW-", "SHUFPS")
+# Files of which only VEX and EVEX forms are in scope (`VEX_FORMS`, `EVEX_FORMS`).
+VEX_ONLY_FILES = ("MOVD-MOVQ", "SHUFPS", "PSRLW-", "PSLLW-", "PAND", "POR", "PXOR")
 # The VEX forms in scope: those of Kraken's `vmovdqu`, `vmovups`, `vmovaps`, `vmovdqa`,
-# `vmovIn`/`vmovOut`/`vmovq`, `vpaddd`, `vpsrld` (immediate count), `vzeroupper`, `vpshufb` and
-# `vshufps`. (`VPERMI2D`/`VPERMI2Q` also have VEX forms, AVX10's; assemblers emit EVEX for Kraken's
+# `vmovIn`/`vmovOut`/`vmovq`, `vpadd` (`VPADDB`/`W`/`D`/`Q`), `vpsrld` (immediate count),
+# `vzeroupper`, `vpshufb`, `vshufps`, `vpand`, `vpandn`, `vpor`, `vpxor` (VEX only: AVX-512 has
+# `VPANDD`/`VPANDQ` and so on instead, which Kraken does not have), and the packed shifts
+# `vpsll`/`vpsrl` (immediate, xmm or m128 count).
+# (`VPERMI2B`/`W`/`D`/`Q` also have VEX forms, AVX10's; assemblers emit EVEX for Kraken's
 # `vpermi2*`.)
-VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD|VPSHUFB|VSHUFPS)_.*"
-                       r"|VPSRLD_(XMMdq_XMMdq|YMMqq_YMMqq)_IMMb|VZEROUPPER")
-# The EVEX forms in scope: those of Kraken's `vmovdqu32`, `vmovdqa32`, `vpaddd`, `vpternlogd`, `vprord`,
-# `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`), `vpshufb`, `vshufps`, `vpermi2d`, `vpermi2q`,
-# `vinserti64x4`, `vpsrld` (immediate count) with merging masking (`_MASK`; Kraken never masks, and its
-# encodings name `k0` with `EVEX.z` clear), and of `vmovIn`/`vmovOut`/`vmovq` (`VMOVD`, `VMOVQ`, which
-# have no masking; not the AVX10.2 `_MOVZXC` forms of `vmovd xmm, xmm`).
-EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPRORD|VPSHUFB|VSHUFPS|VPERMI2D"
-                        r"|VPERMI2Q|VINSERTI64X4)_.*_AVX512_MASK(_[01])?"
-                        r"|VPSRLD_.*_IMM8_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?")
+VEX_FORMS = re.compile(r"(VMOVDQU|VMOVUPS|VMOVAPS|VMOVDQA|VMOVD|VMOVQ|VPADDD|VPSHUFB|VSHUFPS"
+                       r"|VPADDB|VPADDW|VPADDQ|VPAND|VPANDN|VPOR|VPXOR)_.*"
+                       r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq|YMMqq_YMMqq)_IMMb"
+                       r"|VPS(LL|RL)[WDQ]_(XMMdq_XMMdq_(XMMdq|MEMdq)|YMMqq_YMMqq_(XMMq|MEMdq))|VZEROUPPER")
+# The EVEX forms in scope: those of Kraken's `vmovdqu32`, `vmovdqa32`, `vpadd` (`VPADDB`/`W`/`D`/`Q`),
+# `vpternlogd`, `vprord`, `vmovups`, `vmovaps`, `vmovdqa` (as `VMOVDQA32`), `vpshufb`, `vshufps`,
+# `vpermi2b`/`w`/`d`/`q`, `vinserti64x4`, `vprorq`, and
+# the packed shifts `vpsll`/`vpsrl` (word, doubleword and quadword lanes) with merging masking
+# (`_MASK`; Kraken never masks, and its encodings name `k0` with `EVEX.z` clear), and of
+# `vmovIn`/`vmovOut`/`vmovq` (`VMOVD`, `VMOVQ`, which have no masking; not the AVX10.2 `_MOVZXC`
+# forms of `vmovd xmm, xmm`).
+EVEX_FORMS = re.compile(r"(VMOVDQU32|VMOVDQA32|VMOVUPS|VMOVAPS|VPADDD|VPTERNLOGD|VPRORD|VPRORQ|VPSHUFB|VSHUFPS"
+                        r"|VPERMI2[BWDQ]|VINSERTI64X4|VPADDB|VPADDW|VPADDQ)_.*_AVX512_MASK(_[01])?"
+                        r"|VPS(LL|RL)[WDQ]_.*_AVX512_MASK|(VMOVD|VMOVQ)_(?!.*MOVZXC).*_AVX512(_[01])?")
 STRING_FORMS = frozenset(f"{rep}{op}{sz}" for rep in ("", "REP_") for op in ("MOVS", "STOS")
                          for sz in (("B_0", "W_2", "D_2", "Q_0") if rep else ("B", "W_2", "D_2", "Q")))
 

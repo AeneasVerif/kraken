@@ -111,3 +111,62 @@ theorem lanesMap_eq_mapLanes32 {aw : AvxWidth} (f : BitVec 32 → BitVec 32) (x 
   (mapLanes_eq_lanesMap .W32 f x _).symm
 
 end KrakenSDM.Spec
+
+namespace KrakenSDM.Spec
+
+/-! Kraken's vector operations at any lane width `n : Width` name the lanes `n.toLaneWidth`, whose
+width is `n.bits` only lane width by lane width; these restate them with `n.bits`. -/
+
+theorem packedBinOp_add_toLaneWidth (n : Width) {aw : AvxWidth} (a b : BitVec aw.bits)
+    (h : n.toLaneWidth.bits < aw.bits) :
+    BitVec.packedBinOp n.toLaneWidth (· + ·) a b h = BitVec.lanesBinOp n.bits (· + ·) a b := by
+  cases n <;> exact packedBinOp_eq_lanesBinOp _ _ _ _ _
+
+theorem mapLanes_shl_toLaneWidth (n : Width) (c : Nat) {aw : AvxWidth} (a : BitVec aw.bits)
+    (h : n.toLaneWidth.bits < aw.bits) :
+    BitVec.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0) a h =
+      BitVec.lanesMap n.bits (fun x => if c < n.bits then x <<< c else 0) a := by
+  cases n <;> exact mapLanes_eq_lanesMap _ _ _ _
+
+theorem mapLanes_shr_toLaneWidth (n : Width) (c : Nat) {aw : AvxWidth} (a : BitVec aw.bits)
+    (h : n.toLaneWidth.bits < aw.bits) :
+    BitVec.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0) a h =
+      BitVec.lanesMap n.bits (fun x => if c < n.bits then x >>> c else 0) a := by
+  cases n <;> exact mapLanes_eq_lanesMap _ _ _ _
+
+theorem mapLanes_ror_toLaneWidth (n : Width) (c : Nat) {aw : AvxWidth} (a : BitVec aw.bits)
+    (h : n.toLaneWidth.bits < aw.bits) :
+    BitVec.mapLanes n.toLaneWidth (·.rotateRight c) a h = BitVec.lanesMap n.bits (·.rotateRight c) a := by
+  cases n <;> exact mapLanes_eq_lanesMap _ _ _ _
+
+end KrakenSDM.Spec
+
+namespace KrakenSDM.Spec
+
+/-- `mapLanes_eq_lanesMap` backwards, for any lane width narrower than the vector. -/
+theorem lanesMap_eq_mapLanes (laneW : LaneWidth) {aw : AvxWidth} (f : BitVec laneW.bits → BitVec laneW.bits)
+    (x : BitVec aw.bits) (h : laneW.bits < aw.bits) :
+    BitVec.lanesMap laneW.bits f x = BitVec.mapLanes (simdW := aw) laneW f x h :=
+  (mapLanes_eq_lanesMap laneW f x h).symm
+
+end KrakenSDM.Spec
+
+namespace KrakenSDM.Spec
+
+/-- `mapLanes_eq_lanesMap` backwards at qword lanes, for any vector width. -/
+theorem lanesMap_eq_mapLanes64 {aw : AvxWidth} (f : BitVec 64 → BitVec 64) (x : BitVec aw.bits) :
+    BitVec.lanesMap 64 f x = BitVec.mapLanes (simdW := aw) .W64 f x (by cases aw <;> decide) :=
+  (mapLanes_eq_lanesMap .W64 f x _).symm
+
+end KrakenSDM.Spec
+
+namespace KrakenSDM.Spec
+
+/-- `packedBinOp_add_toLaneWidth` backwards: the proofs' lane-wise sum as the term Kraken's `vpadd n`
+computes. -/
+theorem lanesBinOp_add_eq (n : Width) {aw : AvxWidth} (a b : BitVec aw.bits) :
+    BitVec.lanesBinOp n.bits (· + ·) a b =
+      BitVec.packedBinOp n.toLaneWidth (· + ·) a b (Width.toLaneWidth_bits_lt n aw) :=
+  (packedBinOp_add_toLaneWidth n a b _).symm
+
+end KrakenSDM.Spec

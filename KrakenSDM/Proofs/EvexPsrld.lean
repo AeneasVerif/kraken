@@ -49,7 +49,7 @@ theorem Instr_PSRL_m_aw (aw : AvxWidth) (σ : St) (old : Bits) (x : BitVec aw.bi
 /-- The shapes `vpsrld` encodes with EVEX are those VEX does not reach. -/
 theorem rows_psrld_evex (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) (c : ConstExpr) (val : Val)
     (h : vpsrldVexShape aw dst src = false) :
-    rows (.avx .W64 aw (.vpsrld dst src c)) val = vpsrldEvexRows val aw dst src c := by
+    rows (.avx .W64 aw (.vpsrl .W32 dst src (.imm8 c))) val = vpsrldEvexRows val aw dst src c := by
   show vpsrldRows val aw dst src c = _
   simp only [vpsrldRows, h, Bool.false_eq_true, ite_false]
 
@@ -140,7 +140,7 @@ theorem psrldFormRR_ok (aw : AvxWidth) : PsrlForm (psrldFormRR aw) false := by
 immediate byte last. -/
 theorem encode_psrld_rrE (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr)
     (hE : vpsrldVexShape aw (.avx d) (.avx s) = false) (choice : Nat) (val : Val) (e : Enc)
-    (he : encode (.avx .W64 aw (.vpsrld (.avx d) (.avx s) c)) choice val = some e) :
+    (he : encode (.avx .W64 aw (.vpsrl .W32 (.avx d) (.avx s) (.imm8 c))) choice val = some e) :
     ∃ v, val c = v ∧ e.form = psrldFormRR aw ∧ EvexLayout e ∧ e.evexF.vvvv = d.base.num ∧
       e.fields.rexW = false ∧ e.fields.rexX = 0 ∧ e.fields.modrm = some (3, 2, s.base.num % 8) ∧
       e.fields.rexB = s.base.num / 8 ∧
@@ -171,7 +171,7 @@ theorem encode_psrld_rrE (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr)
 /-- Kraken's `vpsrld` on registers. -/
 theorem interp_psrld_rrE [Labels] {aw : AvxWidth} (d s : AvxReg aw) (c : ConstExpr) (st : MachineData)
     (p : Std.Rco Int64) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx .W64 aw (.vpsrld (.avx d) (.avx s) c)) st p).All post ↔
+    (Kraken.run (.avx .W64 aw (.vpsrl .W32 (.avx d) (.avx s) (.imm8 c))) st p).All post ↔
       post ⟨st.setAvxReg d ((st.zmms.get s).lanesMap 32
         (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv, lanesMap_eq_mapLanes32]; exact Iff.rfl
@@ -181,7 +181,7 @@ register from 16 to 31), for any constant that fits a byte: each dword shifts ri
 immediate's low byte (to zero from 32 up), and both clear the destination above the vector length. -/
 theorem psrld_rr_matchesE (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr)
     (hE : vpsrldVexShape aw (.avx d) (.avx s) = false) :
-    MatchesSDM (.avx .W64 aw (.vpsrld (.avx d) (.avx s) c)) := by
+    MatchesSDM (.avx .W64 aw (.vpsrl .W32 (.avx d) (.avx s) (.imm8 c))) := by
   refine matches_of_stepEvex _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨-, -, -, hl, -⟩ := encode_psrld_rrE aw d s c hE choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -211,7 +211,7 @@ theorem psrld_rr_matchesE (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr)
 
 theorem psrld_rr_placeableE (aw : AvxWidth) (d s : AvxReg aw) (c : ConstExpr)
     (hE : vpsrldVexShape aw (.avx d) (.avx s) = false) :
-    Placeable (.avx .W64 aw (.vpsrld (.avx d) (.avx s) c)) :=
+    Placeable (.avx .W64 aw (.vpsrl .W32 (.avx d) (.avx s) (.imm8 c))) :=
   evexImm_placeable _ c (psrldFormRR aw) d.base.num [.rmReg s.base.num false false] fun val =>
     (rows_psrld_evex _ _ _ _ val hE).trans rfl
 
@@ -310,13 +310,13 @@ theorem psrldFormM_run (aw : AvxWidth) (dc : Decode) : FormName.run (psrldFormM 
 
 /-- The rows of `vpsrld` with a memory source at address size `a`: its EVEX row, with a `67` at 32. -/
 theorem rows_psrld_memA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr)
-    (val : Val) (q : Row) (hq : q ∈ rows (.avx a aw (.vpsrld (.avx d) (.mem m) c)) val) :
+    (val : Val) (q : Row) (hq : q ∈ rows (.avx a aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) val) :
     ∃ i, imm8Place val c = some i ∧
       q = (evexRow (psrldFormM aw) d.base.num [.evexMem (psrldFormM aw) m, i]).withAsz (a == .W32) := by
   have h64 := rows_psrld_evex _ _ _ c val (psrld_mem_shape aw d m)
   rcases haw with rfl | rfl
-  · rw [show rows (.avx .W32 aw (.vpsrld (.avx d) (.mem m) c)) val =
-      rows32 (some m) (rows (.avx .W64 aw (.vpsrld (.avx d) (.mem m) c)) val) from rfl, h64] at hq
+  · rw [show rows (.avx .W32 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) val =
+      rows32 (some m) (rows (.avx .W64 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) val) from rfl, h64] at hq
     unfold rows32 at hq
     split at hq
     · simp only [vpsrldEvexRows] at hq
@@ -336,7 +336,7 @@ theorem rows_psrld_memA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : AvxReg 
 
 /-- What `encode` gives for `vpsrld` with a memory source, at address size `a`. -/
 theorem encode_psrld_memEA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr)
-    (choice : Nat) (val : Val) (e : Enc) (he : encode (.avx a aw (.vpsrld (.avx d) (.mem m) c)) choice val = some e) :
+    (choice : Nat) (val : Val) (e : Enc) (he : encode (.avx a aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) choice val = some e) :
     ∃ v, val c = v ∧ e.form = psrldFormM aw ∧ EvexLayoutA e ∧ e.fields.asz = (a == .W32) ∧
       e.evexF.vvvv = d.base.num ∧ e.evexF.pp = 1 ∧ e.fields.rexW = false ∧
     ∃ wide md rm b x tail, memFieldsN val wide aw.bytes m = some (md, rm, b, x, tail) ∧
@@ -371,13 +371,14 @@ theorem encode_psrld_memEA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : AvxR
 /-- Kraken's `vpsrld` with a memory source: the load must succeed. -/
 theorem interp_psrld_memE [Labels] (a : Width) {aw : AvxWidth} (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (st : MachineData)
     (p : Std.Rco Int64) (dp : Int64) (hd : m.disp.interp! p = dp) {v : Int64} (hv : c.interp! p = v) (post : MachineState → Prop) :
-    (Kraken.run (.avx a aw (.vpsrld (.avx d) (.mem m) c)) st p).All post ↔
+    (Kraken.run (.avx a aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) st p).All post ↔
       ∃ i, Mem.loadInt st.dmem (memAddrA a st.regs.get64 p.upper.toBitVec m dp) aw.bytes = some i ∧
         post ⟨st.setAvxReg d ((BitVec.ofInt aw.bits i).lanesMap 32
           (psrlLane (v.toBitVec.take 8).toNat)), p.upper⟩ := by
   rw [← hv]
   simp only [lanesMap_eq_mapLanes32]
-  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxRegOrMem.interp, MachineData.setAvx, Kraken.Effects.All]
+  simp only [Kraken.run, Instr.interp, AvxOperation.interp, AvxShiftCount.interp, AvxRegOrMem.interp,
+    MachineData.setAvx, Kraken.Effects.All]
   simp only [interp_addrA hd, zeroExtend_memAddr, MachineData.loadAvx, Bool.false_and,
     Bool.false_eq_true, ite_false]
   rw [Kraken.Effects.All_require_read_access]
@@ -389,7 +390,7 @@ theorem interp_psrld_memE [Labels] (a : Width) {aw : AvxWidth} (d : AvxReg aw) (
 length, every memory operand in scope and any constant that fits a byte: both fault when the vector
 is not mapped, with no alignment check; otherwise both shift each dword right. -/
 theorem psrld_mem_matchesEA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    MatchesSDM (.avx a aw (.vpsrld (.avx d) (.mem m) c)) := by
+    MatchesSDM (.avx a aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) := by
   refine matches_of_faultEvexA _ _ (vex_feature _ rfl)
     (fun p choice e he => by obtain ⟨-, -, -, hl, -⟩ := encode_psrld_memEA haw aw d m c choice _ e he; exact hl)
     fun p choice e he s₀ σ ⟨hinv, hrel, hplaced⟩ hv => ⟨?_⟩
@@ -455,11 +456,11 @@ theorem psrld_mem_matchesEA {a : Width} (haw : AddrW a) (aw : AvxWidth) (d : Avx
       exact (hm'.bind_det (Outcome.det_of_eq ht)).all P
 
 theorem psrld_mem_matchesE (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    MatchesSDM (.avx .W64 aw (.vpsrld (.avx d) (.mem m) c)) :=
+    MatchesSDM (.avx .W64 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) :=
   psrld_mem_matchesEA (.inr rfl) aw d m c
 
 theorem psrld_mem_placeableE (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) :
-    Placeable (.avx .W64 aw (.vpsrld (.avx d) (.mem m) c)) :=
+    Placeable (.avx .W64 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) :=
   evexImm_placeable _ c (psrldFormM aw) d.base.num [.evexMem (psrldFormM aw) m] fun val =>
     (rows_psrld_evex _ _ _ _ val (psrld_mem_shape aw d m)).trans rfl
 
@@ -483,10 +484,10 @@ theorem evexImm_placeableA (i : Instr) (c : ConstExpr) (F : FormName) (n : Nat) 
 /-- `vpsrld` with a memory operand in scope at a 32-bit address size is placeable: its EVEX row
 with a `67`. -/
 theorem psrld_mem_placeable32 (aw : AvxWidth) (d : AvxReg aw) (m : AddrExpr) (c : ConstExpr) (hm : m.inScope32 = true) :
-    Placeable (.avx .W32 aw (.vpsrld (.avx d) (.mem m) c)) :=
+    Placeable (.avx .W32 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) :=
   evexImm_placeableA _ c (psrldFormM aw) d.base.num [.evexMem (psrldFormM aw) m] true fun val => by
-    rw [show rows (.avx .W32 aw (.vpsrld (.avx d) (.mem m) c)) val =
-      rows32 (some m) (rows (.avx .W64 aw (.vpsrld (.avx d) (.mem m) c)) val) from rfl,
+    rw [show rows (.avx .W32 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) val =
+      rows32 (some m) (rows (.avx .W64 aw (.vpsrl .W32 (.avx d) (.mem m) (.imm8 c))) val) from rfl,
       rows_psrld_evex _ _ _ _ val (psrld_mem_shape aw d m)]
     unfold rows32
     rw [if_pos (by simpa [memInScope32] using hm)]
