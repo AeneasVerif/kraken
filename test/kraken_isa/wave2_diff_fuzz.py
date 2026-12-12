@@ -67,17 +67,59 @@ BOUNDARY_64: List[int] = [
 # ---------------------------------------------------------------------------
 
 
-def _run_lean_run(rel_lean: str, args: Sequence[str], stdin_text: Optional[str] = None) -> str:
+def _run_checked(
+    cmd: Sequence[str],
+    *,
+    timeout: int = 120,
+    cwd: Optional[Path] = None,
+    stdin_text: Optional[str] = None,
+) -> str:
     res = subprocess.run(
-        ["lake", "env", "lean", "--run", rel_lean, *args],
+        list(cmd),
         input=stdin_text,
         text=True,
         capture_output=True,
         check=True,
-        timeout=300,
-        cwd=ROOT,
+        timeout=timeout,
+        cwd=cwd,
     )
     return res.stdout
+
+
+def _run_lean_run(rel_lean: str, args: Sequence[str], stdin_text: Optional[str] = None) -> str:
+    return _run_checked(
+        ["lake", "env", "lean", "--run", rel_lean, *args],
+        timeout=300,
+        cwd=ROOT,
+        stdin_text=stdin_text,
+    )
+
+
+def _pick_val(rng: random.Random, i: int) -> int:
+    return (
+        BOUNDARY_64[i % len(BOUNDARY_64)]
+        if i < len(BOUNDARY_64) or rng.random() < 0.55
+        else rng.getrandbits(64)
+    )
+
+
+def _hex_to_dot_byte(bs_hex: str) -> str:
+    return ".byte " + ", ".join(f"0x{bs_hex[j : j + 2]}" for j in range(0, len(bs_hex), 2))
+
+
+def _assemble_to_text_bytes(
+    seq_text: str, asm_cmd: Sequence[str], objcopy_bin: str, out_dir: Path, stem: str
+) -> Tuple[Path, bytes]:
+    s_path = out_dir / f"{stem}.S"
+    o_path = out_dir / f"{stem}.o"
+    bin_path = out_dir / f"{stem}.bin"
+    s_path.write_text(seq_text)
+    _run_checked([*asm_cmd, "-o", str(o_path), str(s_path)], timeout=120)
+    _run_checked(
+        [objcopy_bin, "-O", "binary", "--only-section=.text", str(o_path), str(bin_path)],
+        timeout=120,
+    )
+    return o_path, bin_path.read_bytes()
 
 
 def _assemble_single_lines_x64(
@@ -91,46 +133,30 @@ def _assemble_single_lines_x64(
         s_lines.append(f"kisa_i_{i}:")
         s_lines.append(f"  {ln}")
     s_lines.append(f"kisa_i_{len(lines)}:")
-    s_path = out_dir / f"x64_{tag}.S"
-    o_path = out_dir / f"x64_{tag}.o"
-    bin_path = out_dir / f"x64_{tag}.bin"
-    s_path.write_text("\n".join(s_lines) + "\n")
-    subprocess.run([*asm_cmd, "-o", str(o_path), str(s_path)], check=True, capture_output=True, timeout=120)
-    subprocess.run(
-        [objcopy_bin, "-O", "binary", "--only-section=.text", str(o_path), str(bin_path)],
-        check=True, capture_output=True, timeout=120,
+    o_path, raw = _assemble_to_text_bytes(
+        "\n".join(s_lines) + "\n", asm_cmd, objcopy_bin, out_dir, f"x64_{tag}"
     )
-    nm_out = subprocess.check_output(["nm", "-n", str(o_path)], text=True, timeout=60)
+    nm_out = _run_checked(["nm", "-n", str(o_path)], timeout=60)
     offsets: Dict[int, int] = {}
     for row in nm_out.splitlines():
         parts = row.split()
         if len(parts) >= 3 and parts[2].startswith("kisa_i_"):
             idx = int(parts[2][7:])
             offsets[idx] = int(parts[0], 16)
-    raw = bin_path.read_bytes()
-    out: List[bytes] = []
-    for i in range(len(lines)):
-        out.append(raw[offsets[i] : offsets[i + 1]])
-    return out
+    return [raw[offsets[i] : offsets[i + 1]] for i in range(len(lines))]
 
 
 def _assemble_arm64_seq_words(
     seq: str, clang_bin: str, objcopy_bin: str, out_dir: Path, tag: str
 ) -> List[int]:
     """Assemble an arbitrary AArch64 sequence (possibly with labels) to 32-bit LE words."""
-    s_path = out_dir / f"a64_{tag}.S"
-    o_path = out_dir / f"a64_{tag}.o"
-    bin_path = out_dir / f"a64_{tag}.bin"
-    s_path.write_text(".text\n" + seq.rstrip() + "\n")
-    subprocess.run(
-        [clang_bin, "--target=aarch64-linux-gnu", "-c", "-x", "assembler", "-o", str(o_path), str(s_path)],
-        check=True, capture_output=True, timeout=120,
+    _, raw = _assemble_to_text_bytes(
+        ".text\n" + seq.rstrip() + "\n",
+        [clang_bin, "--target=aarch64-linux-gnu", "-c", "-x", "assembler"],
+        objcopy_bin,
+        out_dir,
+        f"a64_{tag}",
     )
-    subprocess.run(
-        [objcopy_bin, "-O", "binary", "--only-section=.text", str(o_path), str(bin_path)],
-        check=True, capture_output=True, timeout=120,
-    )
-    raw = bin_path.read_bytes()
     assert len(raw) % 4 == 0, f"unaligned ARM64 binary size {len(raw)}"
     return [struct.unpack_from("<I", raw, 4 * i)[0] for i in range(len(raw) // 4)]
 
@@ -142,26 +168,18 @@ def _assemble_arm64_words(
     """Assemble straight-line AArch64 instructions via LLVM clang and return (words, disasm)."""
     if not lines:
         return [], []
-    s_path = out_dir / f"a64_{tag}.S"
-    o_path = out_dir / f"a64_{tag}.o"
-    bin_path = out_dir / f"a64_{tag}.bin"
-    s_path.write_text(".text\n" + "\n".join(lines) + "\n")
-    subprocess.run(
-        [clang_bin, "--target=aarch64-linux-gnu", "-c", "-x", "assembler", "-o", str(o_path), str(s_path)],
-        check=True, capture_output=True, timeout=120,
+    o_path, raw = _assemble_to_text_bytes(
+        ".text\n" + "\n".join(lines) + "\n",
+        [clang_bin, "--target=aarch64-linux-gnu", "-c", "-x", "assembler"],
+        objcopy_bin,
+        out_dir,
+        f"a64_{tag}",
     )
-    subprocess.run(
-        [objcopy_bin, "-O", "binary", "--only-section=.text", str(o_path), str(bin_path)],
-        check=True, capture_output=True, timeout=120,
-    )
-    raw = bin_path.read_bytes()
     assert len(raw) == 4 * len(lines), f"expected {4 * len(lines)} bytes, got {len(raw)}"
     words = [struct.unpack_from("<I", raw, 4 * i)[0] for i in range(len(lines))]
     dis_lines: List[str] = []
     if objdump_bin:
-        dis = subprocess.check_output(
-            [objdump_bin, "-d", "--no-show-raw-insn", str(o_path)], text=True, timeout=60
-        )
+        dis = _run_checked([objdump_bin, "-d", "--no-show-raw-insn", str(o_path)], timeout=60)
         for ln in dis.splitlines():
             m = re.match(r"^\s*[0-9a-fA-F]+:\s+(.+)$", ln)
             if m:
@@ -304,7 +322,7 @@ def generate_x64_wave2_cases(seed: int, asm_tests: Any) -> Tuple[List[X64TestCas
     gprs = [r for r in x64_tier1.ALL_GPRS_NO_RSP]
 
     def pick_val(i: int) -> int:
-        return BOUNDARY_64[i % len(BOUNDARY_64)] if i < len(BOUNDARY_64) or rng.random() < 0.55 else rng.getrandbits(64)
+        return _pick_val(rng, i)
 
     # 1. MULX (32 & 64, reg/mem/SIB, hi==lo, src==rdx, hi/lo==rdx, r8..r15)
     mulx_lines = [
@@ -437,7 +455,6 @@ def generate_x64_wave2_cases(seed: int, asm_tests: Any) -> Tuple[List[X64TestCas
             signed_off = [-64, -17, -1, 0, 1, 31, 63, 64, 95][vi % 9]
             elem_idx = signed_off // w
             bit_in_elem = signed_off % w
-            word_map = {-1: (mem_qm1 >> (64 - w)) if w < 64 else mem_qm1, 0: mem_q0, 1: mem_q0 >> w if w < 64 else mem_q1}
             if w == 64:
                 sel_word = {-1: mem_qm1, 0: mem_q0, 1: mem_q1}.get(elem_idx, 0)
             elif w == 32:
@@ -962,7 +979,7 @@ def generate_arm64_wave2_cases(seed: int) -> List[Arm64TestCase]:
     cases: List[Arm64TestCase] = []
 
     def pick_val(i: int) -> int:
-        return BOUNDARY_64[i % len(BOUNDARY_64)] if i < len(BOUNDARY_64) or rng.random() < 0.55 else rng.getrandbits(64)
+        return _pick_val(rng, i)
 
     # 1. A3-BF: ubfx / sbfx / bfxil (+ ubfiz / bfi)
     bf_params_32 = [(0, 1), (0, 8), (4, 8), (15, 1), (16, 16), (31, 1), (0, 32)]
@@ -1350,8 +1367,7 @@ def verify_x64(
         if c.supports_asmv2 and not c.requires_avx512 and c.line in asmv2_map and asmv2_map[c.line].get("ok"):
             if c.line in alt_lines or per_fam_cnt[c.family] < 120:
                 per_fam_cnt[c.family] += 1
-                bs_hex = asmv2_map[c.line]["insns"][0]["hex"]
-                byte_dir = ".byte " + ", ".join(f"0x{bs_hex[j:j+2]}" for j in range(0, len(bs_hex), 2))
+                byte_dir = _hex_to_dot_byte(asmv2_map[c.line]["insns"][0]["hex"])
                 lines = c.seq.splitlines()
                 pos = len(lines) - 1 - lines[::-1].index(c.line)
                 mod_seq = "\n".join(lines[:pos] + [byte_dir] + lines[pos + 1 :])
@@ -1415,8 +1431,7 @@ def verify_x64(
     for item, res in zip(idx_only_cases, idx_only_out):
         idx_r = item["idx"]
         val = item["val"]
-        bs_hex = res["hex"]
-        byte_dir = ".byte " + ", ".join(f"0x{bs_hex[j:j+2]}" for j in range(0, len(bs_hex), 2))
+        byte_dir = _hex_to_dot_byte(res["hex"])
         idx_hw_seqs.append(f"movabsq ${val}, %{idx_r}\n{byte_dir}")
     idx_hw_states = common.run_hardware_batch(asm_tests, fuzz, idx_hw_seqs, ["as", "--64"], ["ld"], [], chunk_size=400, workers=2)
     for item, res, hw in zip(idx_only_cases, idx_only_out, idx_hw_states):
@@ -1432,9 +1447,7 @@ def verify_x64(
 
     # Check disasm cleanliness via llvm-objdump on AVX-512 & AsmV2 lines
     if llvm_od:
-        dis = subprocess.check_output(
-            [llvm_od, "-d", "--no-show-raw-insn", str(out_dir / "x64_gas.o")], text=True, timeout=60
-        )
+        dis = _run_checked([llvm_od, "-d", "--no-show-raw-insn", str(out_dir / "x64_gas.o")], timeout=60)
         if "<unknown>" in dis or "(bad)" in dis:
             failures.append("[x64 llvm-objdump] encountered <unknown>/(bad) disassembly")
 
@@ -1572,6 +1585,29 @@ def verify_arm64(
     return dict(stats), failures
 
 
+def _print_arch_summary(
+    label: str, stats: Dict[str, Dict[str, int]], fails: Sequence[str], *, is_x64: bool
+) -> None:
+    tot = sum(s["total"] for s in stats.values())
+    ok = sum(s["agree"] for s in stats.values())
+    print(f"\n=== Wave-2 {label} Differential Fuzzing Summary ===")
+    for fam, st in sorted(stats.items()):
+        extra = (
+            f"hw_ran={st['hw_ran']:4d} asmv2_hw={st['asmv2_hw_ran']:4d}"
+            if is_x64
+            else f"qemu={st.get('qemu_ran', 0):4d}"
+        )
+        print(
+            f"  {fam:16s}: total={st['total']:4d} agree={st['agree']:4d} "
+            f"{extra} div={st['diverge']} rej={st['kraken_rej']}"
+        )
+    if is_x64:
+        hw = sum(s["hw_ran"] for s in stats.values())
+        print(f"  TOTAL {label}: {ok}/{tot} agree (live_cpu={hw}, failures={len(fails)})")
+    else:
+        print(f"  TOTAL {label}: {ok}/{tot} agree (failures={len(fails)})")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description="Wave-2 Differential ISA Fuzzer (x86-64 + AArch64)")
     ap.add_argument("--seed", type=int, default=2026)
@@ -1613,28 +1649,8 @@ def main() -> int:
         arm64_stats, arm64_fails = verify_arm64(arm64_cases, out_dir)
 
         dt = time.perf_counter() - t0
-        x64_tot = sum(s["total"] for s in x64_stats.values())
-        x64_ok = sum(s["agree"] for s in x64_stats.values())
-        x64_hw = sum(s["hw_ran"] for s in x64_stats.values())
-        arm_tot = sum(s["total"] for s in arm64_stats.values())
-        arm_ok = sum(s["agree"] for s in arm64_stats.values())
-
-        print("\n=== Wave-2 x86-64 Differential Fuzzing Summary ===")
-        for fam, st in sorted(x64_stats.items()):
-            print(
-                f"  {fam:16s}: total={st['total']:4d} agree={st['agree']:4d} "
-                f"hw_ran={st['hw_ran']:4d} asmv2_hw={st['asmv2_hw_ran']:4d} "
-                f"div={st['diverge']} rej={st['kraken_rej']}"
-            )
-        print(f"  TOTAL x86-64: {x64_ok}/{x64_tot} agree (live_cpu={x64_hw}, failures={len(x64_fails)})")
-
-        print("\n=== Wave-2 AArch64 Differential Fuzzing Summary ===")
-        for fam, st in sorted(arm64_stats.items()):
-            print(
-                f"  {fam:16s}: total={st['total']:4d} agree={st['agree']:4d} "
-                f"qemu={st.get('qemu_ran', 0):4d} div={st['diverge']} rej={st['kraken_rej']}"
-            )
-        print(f"  TOTAL AArch64: {arm_ok}/{arm_tot} agree (failures={len(arm64_fails)})")
+        _print_arch_summary("x86-64", x64_stats, x64_fails, is_x64=True)
+        _print_arch_summary("AArch64", arm64_stats, arm64_fails, is_x64=False)
         print(f"[wave2-diff-fuzz] wall={dt:.1f}s")
 
         if x64_fails or arm64_fails:

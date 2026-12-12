@@ -4,6 +4,7 @@ public import LeanQbe.T.Main
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.LegalLemmas
 import LeanQbe.T.RegaLemmas
+import LeanQbe.T.RegaStackLemmas
 import LeanQbe.T.TargetLemmas
 import LeanQbe.T.Logic.MemLemmas
 
@@ -2036,6 +2037,423 @@ theorem compileTables_sound (T : Target) [PostPairOkTables T] (host : T.mach.Hos
       (fun f hf => let ⟨pre, post, hs⟩ := List.mem_iff_append.mp hf
         ⟨hf, hwf f hf, hsupp f hf, (hMod.fnsOk pre f post hs).2.2⟩)
       hext hext_uniq.1 hext_uniq.2
+  · cases hcm
+
+/-! ## Stack-Argument + CallTable (`compileModuleTablesStack`) Soundness (`IC-5`) -/
+
+theorem fnSpecRoStack_of_spec {T : Target} {h : T.mach.Host} {ro : RoState} {sym : Sym}
+    {as bs : List Ty} {spec₁ spec₂ : Spec as bs} {n nX : Nat}
+    (him : ∀ args m Q X, spec₂ args m Q X → spec₁ args m Q X)
+    (hf : T.FnSpecRoStack h ro sym spec₁ n nX) : T.FnSpecRoStack h ro sym spec₂ n nX :=
+  fun args m Q X hs => hf args m Q X (him args m Q X hs)
+
+theorem fnSpecRoStack_of_empty_ro {T : Target} {h : T.mach.Host} {ro : RoState} {sym : Sym}
+    {as bs : List Ty} {spec : Spec as bs} {n nX : Nat}
+    (hf : T.FnSpecRoStack h RoState.empty sym spec n nX) : T.FnSpecRoStack h ro sym spec n nX := by
+  intro args m Q X hspec locs s ra R hargs hra hsp hmem
+  have hmem0 : T.mach.mem s =⋆ Eq m ⋆
+      T.EntryStack (T.mach.getGpr s T.frame.sp) ra n locs args ⋆
+      (Eq RoState.empty.mem ⋆ (Eq ro.mem ⋆ R)) := by
+    rw [show RoState.empty.mem = ∅ from rfl, eq_empty_eq_emp, emp_sep]; exact hmem
+  have hev := hf args m Q X hspec locs s ra (Eq ro.mem ⋆ R) hargs hra hsp hmem0
+  simpa only [show RoState.empty.mem = ∅ from rfl, eq_empty_eq_emp, emp_sep] using hev
+
+theorem fnSpecRoStack_of_legalEnv_legalSig_eq_noExit {T : Target} {host : T.mach.Host}
+    {ro : RoState} {lt : LegalTarget} {M : Module} {Γ : Env} {sym : Sym}
+    {as bs : List Ty} {n nX : Nat}
+    (has : lt.legalSig as = as) (hbs : lt.legalSig bs = bs)
+    (hmem : (sym, as, bs) ∈ M.sigs)
+    (hnoex : ∀ args m Q X X', Γ sym as bs args m Q X → Γ sym as bs args m Q X')
+    (hf : T.FnSpecRoStack host ro sym
+      (legalEnv lt (Env.ofModule M Γ) sym (lt.legalSig as) (lt.legalSig bs)) n nX) :
+    T.FnSpecRoStack host ro sym (Γ sym as bs) n nX := by
+  intro args m Q X hΓ locs s ra R hargs hra hspE hmemS
+  let args' : Tup Val (lt.legalSig as) := cast (congrArg (Tup Val) has.symm) args
+  let Q' : Post (lt.legalSig bs) := fun r m₁ => Q (cast (congrArg (Tup Val) hbs) r) m₁
+  have hleg : legalEnv lt (Env.ofModule M Γ) sym (lt.legalSig as) (lt.legalSig bs)
+      args' m Q' (fun _ _ _ _ => False) := by
+    refine ⟨as, bs, rfl, rfl, args, Q, (fun _ _ _ _ => False), ?_, ?_, ?_,
+      ⟨hmem, hnoex args m Q X (fun _ _ _ _ => False) hΓ⟩⟩
+    · rw [cast_eq]; exact encodeTup_eq_cast_of_legalSig_eq has args
+    · rintro r m₁ ⟨xs, rfl, hq⟩
+      dsimp only [Q']; rw [cast_eq, encodeTup_eq_cast_of_legalSig_eq hbs xs, cast_cast_eq]; exact hq
+    · rintro _ _ _ _ ⟨_, _, _, _, hx⟩; exact hx.elim
+  have hEq : ∀ {as₁ as₂ : List Ty} (he : as₁ = as₂) (a : Tup Val as₁)
+      (ls : Tup (AbiLoc T.Reg T.VReg) as₁),
+      let a' : Tup Val as₂ := cast (congrArg (Tup Val) he) a
+      let ls' : Tup (AbiLoc T.Reg T.VReg) as₂ := cast (congrArg (Tup (AbiLoc T.Reg T.VReg)) he) ls
+      (T.ArgsInStack a s ls ↔ T.ArgsInStack a' s ls') ∧
+      T.EntryStack (T.mach.getGpr s T.frame.sp) ra n ls a =
+        T.EntryStack (T.mach.getGpr s T.frame.sp) ra n ls' a' ∧
+      T.toIsa.stackArgCount as₁ = T.toIsa.stackArgCount as₂ := by
+    intro as₁ as₂ he a ls; subst he; exact ⟨Iff.rfl, rfl, rfl⟩
+  let locs' : Tup (AbiLoc T.Reg T.VReg) (lt.legalSig as) :=
+    cast (congrArg (Tup (AbiLoc T.Reg T.VReg)) has.symm) locs
+  obtain ⟨hAIff, hEEq, hCEq⟩ := hEq has.symm args locs
+  have hev := hf args' m Q' (fun _ _ _ _ => False) hleg locs' s ra R
+    (hAIff.mp hargs) hra hspE (hEEq ▸ hmemS)
+  refine eventually_weaken _ _ _ _ ?_ hev
+  rintro st (⟨hpc, rets', m', hQ', hrets', hrest, hm'⟩ | ⟨_, _, _, _, hF, _⟩)
+  · exact Or.inl ⟨hpc, cast (congrArg (Tup Val) hbs) rets', m', hQ',
+      (T.retsIn_cast hbs rets' (T.mach.data st)).mpr hrets', hrest, by rwa [hCEq]⟩
+  · exact hF.elim
+
+theorem checkAndBoundExtStack_spec {I : Isa} {raBytes : Nat} {exits : List Sym} {nX : Nat}
+    {bounds : List (SigEntry × Nat)} {h : I.Hints} {ext : Rega.Ext}
+    {fnTables : List CallTable} {k_in n : Nat}
+    (hc : checkAndBoundExtStack I raBytes exits nX bounds h ext fnTables k_in = some n) :
+    Rega.effFrameStack I h ext fnTables k_in ≤ n ∧ n + raBytes + 8 * k_in ≤ 2 ^ 64 ∧
+      (∀ g ∈ ext.callees, ∃ bg, lookupBound bounds g = some bg ∧
+        Rega.effFrameStack I h ext fnTables k_in + raBytes + bg ≤ n) ∧
+      (∀ g ∈ ext.exits, g ∈ exits ∧ nX ≤ n) := by
+  dsimp only [checkAndBoundExtStack] at hc
+  cases hcb :
+      calleesBound (Rega.effFrameStack I h ext fnTables k_in) raBytes bounds ext.callees with
+  | none => rw [hcb] at hc; cases hc
+  | some n₁ =>
+    rw [hcb] at hc
+    cases hex : ext.exits.all (fun g => exits.contains g) with
+    | false => rw [hex] at hc; cases hc
+    | true =>
+      rw [hex] at hc; simp only [↓reduceIte] at hc
+      let n₁' := if ext.exits.isEmpty then n₁ else Nat.max n₁ nX
+      change (if Nat.ble (n₁' + raBytes + 8 * k_in) (2 ^ 64) = true then some n₁' else none) =
+        some n at hc
+      cases hble : Nat.ble (n₁' + raBytes + 8 * k_in) (2 ^ 64) with
+      | false => rw [hble] at hc; cases hc
+      | true =>
+        rw [hble] at hc; simp only [↓reduceIte, Option.some.injEq] at hc; subst hc
+        have hle_n : n₁ ≤ n₁' := by
+          dsimp only [n₁']; cases ext.exits.isEmpty <;> simp [Nat.le_max_left]
+        refine ⟨Nat.le_trans (calleesBound_ge hcb) hle_n, Nat.le_of_ble_eq_true hble,
+          fun g hg => let ⟨bg, hbg, hbd⟩ := calleesBound_mem hcb g hg
+            ⟨bg, hbg, Nat.le_trans hbd hle_n⟩,
+          fun g hg => ⟨by simpa using List.all_eq_true.mp hex g hg, ?_⟩⟩
+        have hne : ext.exits.isEmpty = false := by
+          cases he : ext.exits with | nil => simp [he] at hg | cons _ _ => rfl
+        dsimp only [n₁']; simp [hne, Nat.le_max_right]
+
+private theorem defined_of_lowerFnStack {T : Target} {host : T.mach.Host}
+    {hints : T.toIsa.Hints} {E : Rega.Ext} {f : Fn} {tables : List CallTable}
+    {code : List T.Directive} {k₀ : Nat}
+    (hl : Rega.lowerFnStack T.toIsa hints E f tables = .ok code)
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) : T.Defined host f.name := by
+  have hhd := Rega.lowerFnStack_head_label hl
+  cases code with
+  | nil => cases hhd
+  | cons d rest =>
+    simp only [List.head?_cons, Option.some.injEq] at hhd; subst hhd
+    exact ⟨k₀, (List.IsInfixAt.cons hc).1⟩
+
+private theorem compileFnWithTablesStack_correct_iso (T : Target) (hfs : FrameStackOk T)
+    (host : T.mach.Host) (lt : LegalTarget) (hints : T.toIsa.Hints) (E : Rega.Ext)
+    (fnTables : List CallTable) (f : Fn) (Γ_src : Env) (n nX : Nat) (bound : Sym → Nat)
+    {code : List T.Directive} {k₀ : Nat}
+    (hwf : f.Wf) (hsupp : (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hl : Rega.lowerFnStack T.toIsa hints E (Fn.midWithTables lt hints.crossData f) fnTables =
+      .ok code)
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hfr : Rega.effFrameStack T.toIsa hints E fnTables
+      (T.toIsa.stackArgCount (Fn.midWithTables lt hints.crossData f).as) ≤ n)
+    (hn : n + T.frame.raBytes +
+      8 * T.toIsa.stackArgCount (Fn.midWithTables lt hints.crossData f).as ≤ 2 ^ 64)
+    (hiso : ∀ as bs xs m P E', Γ_src f.name as bs xs m P E' → as = f.as ∧ bs = f.rs)
+    (hsound : ∀ xs m P E', Γ_src f.name f.as f.rs xs m P E' → Func.spec Γ_src f.body xs m P E')
+    (hcal : ∀ g as bs, (g, as, bs) ∈ E.callees →
+      T.FnSpecRoStack host RoState.empty g (legalEnv lt Γ_src g as bs) (bound g) nX ∧
+      Rega.effFrameStack T.toIsa hints E fnTables
+        (T.toIsa.stackArgCount (Fn.midWithTables lt hints.crossData f).as) +
+        T.frame.raBytes + bound g ≤ n)
+    (hex : ∀ g, g ∈ E.exits → T.Defined host g ∧ nX ≤ n)
+    (htables : T.TablesOk host fnTables) :
+    T.FnSpecRoStack host RoState.empty f.name
+      (legalEnv lt Γ_src f.name (lt.legalSig f.as) (lt.legalSig f.rs)) n nX := by
+  have hlow := Rega.lowerFnStack_tables_ro_correct T host hints E fnTables RoState.empty
+    (Fn.midWithTables lt hints.crossData f) (legalEnv lt Γ_src) n nX bound hfs
+    (fn_midWithTables_wf hwf) hl hc hu hfr hn hcal hex htables (T.RoAddrOk_empty host)
+  have hspecEq : Func.specRo RoState.empty (legalEnv lt Γ_src)
+      (Fn.midWithTables lt hints.crossData f).body =
+      Func.spec (legalEnv lt Γ_src) (Fn.midWithTables lt hints.crossData f).body := by
+    funext args m Q X
+    exact propext (Func.wp_iff_wpRo_empty _ _ args m Q X).symm
+  rw [hspecEq] at hlow
+  exact fnSpecRoStack_of_spec
+    (midBody_iso_spec (fn_midWithTables_spec hwf hsupp Γ_src) hiso hsound) hlow
+
+private theorem compileTablesStackAux_sound_aux (T : Target) (hfs : FrameStackOk T)
+    (host : T.mach.Host) (lt : LegalTarget) (M : Module) (Γ : Env) (hnd : M.namesNodup)
+    (exits : List Sym) (nX : Nat) (tables : List CallTable)
+    (hexits : ∀ g ∈ exits, T.Defined host g) (htables : T.TablesOk host tables) :
+    ∀ {fs : List Fn} {hints : List T.toIsa.Hints} {extCallees : List (SigEntry × Nat)}
+      {code : List T.Directive} {bounds : List (Sym × Nat)} {k₀ : Nat},
+      compileModuleTablesStackAux T.toIsa lt T.frame.raBytes extCallees exits nX tables fs hints =
+        .ok (code, bounds) →
+      code.IsInfixAt (T.mach.prog host) k₀ → T.LabelsUnique host → (fs.map Fn.name).Nodup →
+      (∀ f ∈ fs, f ∈ M.fns ∧ f.Wf ∧ (f.earlyOpt).body.supportsSourceTables lt = true ∧
+        ∀ xs m P E, Env.ofModule M Γ f.name f.as f.rs xs m P E →
+          Func.wp (Env.ofModule M Γ) f.body xs m P E) →
+      (∀ p ∈ extCallees,
+        T.FnSpecRoStack host RoState.empty p.1.1
+          (legalEnv lt (Env.ofModule M Γ) p.1.1 p.1.2.1 p.1.2.2) p.2 nX) →
+      (∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2) →
+      (∀ p ∈ extCallees, p.1.1 ∉ fs.map Fn.name) →
+      ∀ p ∈ bounds, ∃ f ∈ fs, p.1 = f.name ∧ T.Defined host p.1 ∧
+        T.FnSpecRoStack host RoState.empty p.1
+          (legalEnv lt (Env.ofModule M Γ) p.1 (lt.legalSig f.as) (lt.legalSig f.rs)) p.2 nX
+  | [], [], _, _, _, _, hcm, _, _, _, _, _, _, _, _, hp => by
+    dsimp only [compileModuleTablesStackAux] at hcm; cases hcm; cases hp
+  | [], _ :: _, _, _, _, _, hcm, _, _, _, _, _, _, _, _, _
+  | _ :: _, [], _, _, _, _, hcm, _, _, _, _, _, _, _, _, _ => by
+    dsimp only [compileModuleTablesStackAux] at hcm; cases hcm
+  | f :: fs, hint :: hints, extCallees, _, _, _, hcm, hc, hu, hfsnd, hfns,
+      hext, hext_eq, hext_disj, p, hp => by
+    have hfsnd' := List.nodup_cons.mp hfsnd
+    obtain ⟨hfM, hfwf, hfsupp, hfwp⟩ := hfns f List.mem_cons_self
+    dsimp only [compileModuleTablesStackAux] at hcm; simp only [hfsupp, ↓reduceIte] at hcm
+    cases htin : checkTablesIn
+        (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).tables tables
+    · simp only [htin, Bool.false_eq_true, ↓reduceIte] at hcm; cases hcm
+    · simp only [htin, ↓reduceIte] at hcm
+      cases hl : Rega.lowerFnStack T.toIsa hint
+          (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).ext
+          (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt)
+          (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).tables with
+      | error _ => simp [hl] at hcm
+      | ok c =>
+        cases hchk : checkAndBoundExtStack T.toIsa T.frame.raBytes exits nX extCallees hint
+            (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).ext
+            (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).tables
+            (T.toIsa.stackArgCount
+              (Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).as) with
+        | none => simp [hl, hchk] at hcm
+        | some b =>
+          simp only [hl, hchk] at hcm
+          cases hrest : compileModuleTablesStackAux T.toIsa lt T.frame.raBytes
+              (((Fn.midFromEarlyWithTables lt hint.crossData f.earlyOpt).sig, b) :: extCallees)
+              exits nX tables fs hints with
+          | error _ => simp [hrest] at hcm
+          | ok res =>
+            rcases res with ⟨cs, bs⟩
+            simp only [hrest, Except.ok.injEq, Prod.mk.injEq] at hcm; rcases hcm with ⟨rfl, rfl⟩
+            obtain ⟨hc_inf, hcs_inf⟩ := List.IsInfixAt.append hc
+            obtain ⟨hfr, hn, hcal_b, hex_b⟩ := checkAndBoundExtStack_spec hchk
+            let mf := Fn.midWithTables lt hint.crossData f
+            let bound : Sym → Nat := fun g =>
+              match extCallees.find? (fun q => q.1.1 == g) with | some q => q.2 | none => 0
+            have hcal : ∀ g as bs', (g, as, bs') ∈ mf.ext.callees →
+                T.FnSpecRoStack host RoState.empty g (legalEnv lt (Env.ofModule M Γ) g as bs')
+                  (bound g) nX ∧
+                Rega.effFrameStack T.toIsa hint mf.ext mf.tables (T.toIsa.stackArgCount mf.as) +
+                  T.frame.raBytes + bound g ≤ b := by
+              intro g as bs' hg; obtain ⟨bg, hlk, hle⟩ := hcal_b (g, as, bs') hg
+              have hmem := lookupBound_mem hlk
+              have hbd_eq : bound g = bg := by
+                dsimp only [bound]
+                cases hfnd : extCallees.find? (fun q => q.1.1 == g) with
+                | none => have hnot := List.find?_eq_none.mp hfnd _ hmem; simp at hnot
+                | some q =>
+                  exact hext_eq q (List.mem_of_find?_eq_some hfnd) _ hmem
+                    (beq_iff_eq.mp (find?_pred (p := fun q : SigEntry × Nat => q.1.1 == g) hfnd))
+              rw [hbd_eq]; exact ⟨hext _ hmem, hle⟩
+            have hex : ∀ g ∈ mf.ext.exits, T.Defined host g ∧ nX ≤ b :=
+              fun g hg => ⟨hexits g (hex_b g hg).1, (hex_b g hg).2⟩
+            have hfdef : T.Defined host f.name := defined_of_lowerFnStack (f := mf) hl hc_inf
+            have hfspec := compileFnWithTablesStack_correct_iso T hfs host lt hint mf.ext mf.tables
+              f (Env.ofModule M Γ) b nX bound hfwf hfsupp hl hc_inf hu hfr hn
+              (ofModule_sig_iso hnd hfM Γ) hfwp hcal hex (htables.mono (checkTablesIn_sub htin))
+            rcases List.mem_cons.mp hp with rfl | hp'
+            · exact ⟨f, List.mem_cons_self, rfl, hfdef, hfspec⟩
+            · have hext' : ∀ q ∈ (mf.sig, b) :: extCallees,
+                  T.FnSpecRoStack host RoState.empty q.1.1
+                    (legalEnv lt (Env.ofModule M Γ) q.1.1 q.1.2.1 q.1.2.2) q.2 nX := fun q hq =>
+                (List.mem_cons.mp hq).elim (· ▸ hfspec) (hext q)
+              have hext_disj' : ∀ q ∈ (mf.sig, b) :: extCallees, q.1.1 ∉ fs.map Fn.name := by
+                intro q hq hm; rcases List.mem_cons.mp hq with rfl | hq'
+                · exact hfsnd'.1 hm
+                · exact hext_disj q hq' (List.mem_cons_of_mem f.name hm)
+              have hext_eq' : ∀ q₁ ∈ (mf.sig, b) :: extCallees, ∀ q₂ ∈ (mf.sig, b) :: extCallees,
+                  q₁.1.1 = q₂.1.1 → q₁.2 = q₂.2 := by
+                intro q₁ hq₁ q₂ hq₂ hsym
+                rcases List.mem_cons.mp hq₁ with rfl | hq₁' <;>
+                  rcases List.mem_cons.mp hq₂ with rfl | hq₂'
+                · rfl
+                · exact absurd (hsym.symm ▸ List.mem_cons_self) (hext_disj q₂ hq₂')
+                · exact absurd (hsym ▸ List.mem_cons_self) (hext_disj q₁ hq₁')
+                · exact hext_eq q₁ hq₁' q₂ hq₂' hsym
+              obtain ⟨g, hg, heqn, hgdef, hgspec⟩ :=
+                compileTablesStackAux_sound_aux T hfs host lt M Γ hnd exits nX tables hexits
+                  htables hrest hcs_inf hu hfsnd'.2
+                  (fun g hg => hfns g (List.mem_cons_of_mem f hg)) hext' hext_eq' hext_disj' p hp'
+              exact ⟨g, List.mem_cons_of_mem f hg, heqn, hgdef, hgspec⟩
+
+/-- Whole-module soundness for `compileModuleTablesStack` (`<= std3`, `0` `Claims/*` diff):
+produces `T.FnSpecRoStack` for arbitrary `ro : RoState`, arbitrary stack-passed argument counts
+(`>6` x64 / `>8` Arm64), and `.callTable` indirect dispatch. -/
+theorem compileModuleTablesStack_sound (T : Target) (hfs : FrameStackOk T) (host : T.mach.Host)
+    (ro : RoState) (lt : LegalTarget) (M : Module) (Γ : Env) (extCallees : List (SigEntry × Nat))
+    (exits : List Sym) (nX : Nat) (tables : List CallTable)
+    (hints : List T.toIsa.Hints) (code : List T.Directive) (bounds : List (Sym × Nat)) (k₀ : Nat)
+    (hcm : compileModuleTablesStack T.toIsa lt T.frame.raBytes extCallees exits nX tables
+      M.fns hints = .ok (code, bounds))
+    (hc : code.IsInfixAt (T.mach.prog host) k₀) (hu : T.LabelsUnique host)
+    (hacyc : M.checkAcyclic = true) (hwf : ∀ f ∈ M.fns, f.Wf)
+    (hsupp : ∀ f ∈ M.fns, (f.earlyOpt).body.supportsSourceTables lt = true)
+    (hwp : ∀ f ∈ M.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X)
+    (hext : ∀ p ∈ extCallees,
+      T.FnSpecRoStack host RoState.empty p.1.1
+        (legalEnv lt (Env.ofModule M Γ) p.1.1 p.1.2.1 p.1.2.2) p.2 nX)
+    (hext_uniq : (∀ p ∈ extCallees, ∀ q ∈ extCallees, p.1.1 = q.1.1 → p.2 = q.2) ∧
+      (∀ p ∈ extCallees, p.1.1 ∉ M.fns.map Fn.name))
+    (hexits : ∀ g ∈ exits, T.Defined host g)
+    (htables : T.TablesOk host tables) :
+    ∀ p ∈ bounds, ∃ f ∈ M.fns, p.1 = f.name ∧ T.Defined host p.1 ∧
+      T.FnSpecRoStack host ro p.1
+        (legalEnv lt (Env.ofModule M Γ) p.1 (lt.legalSig f.as) (lt.legalSig f.rs)) p.2 nX := by
+  dsimp only [compileModuleTablesStack] at hcm
+  split at hcm
+  · rename_i fnCode bs haux
+    simp only [Except.ok.injEq, Prod.mk.injEq] at hcm; rcases hcm with ⟨rfl, rfl⟩
+    have hMod := (Module.moduleOk_of_checkAcyclic hacyc hwf hwp).ofModule
+    intro p hp
+    obtain ⟨f, hf, hnm, hdef, hspec0⟩ :=
+      compileTablesStackAux_sound_aux T hfs host lt M Γ hMod.nodup exits nX tables hexits htables
+        haux (List.IsInfixAt.append hc).1 hu (List.nodup_append.mp hMod.nodup).1
+        (fun f hf => let ⟨pre, post, hs⟩ := List.mem_iff_append.mp hf
+          ⟨hf, hwf f hf, hsupp f hf, (hMod.fnsOk pre f post hs).2.2⟩)
+        hext hext_uniq.1 hext_uniq.2 p hp
+    exact ⟨f, hf, hnm, hdef, fnSpecRoStack_of_empty_ro hspec0⟩
+  · cases hcm
+
+theorem compileModuleTablesStackAux_bounds_names {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} {tables : List CallTable} :
+    ∀ {extCallees : List (SigEntry × Nat)} {fs : List Fn} {hints : List I.Hints}
+      {code : List I.Directive} {bounds : List (Sym × Nat)},
+      compileModuleTablesStackAux I lt raBytes extCallees exits nX tables fs hints =
+        .ok (code, bounds) → bounds.map Prod.fst = fs.map Fn.name
+  | _, [], [], _, _, h => by dsimp only [compileModuleTablesStackAux] at h; cases h; rfl
+  | _, [], _ :: _, _, _, h | _, _ :: _, [], _, _, h => by
+    dsimp only [compileModuleTablesStackAux] at h; cases h
+  | _, f :: fs, hint :: _, _, _, h => by
+    dsimp only [compileModuleTablesStackAux] at h
+    split at h
+    · split at h
+      · split at h <;> try (simp at h; done)
+        split at h <;> try (simp at h; done)
+        rename_i hrest
+        simp only [Except.ok.injEq, Prod.mk.injEq] at h; rcases h with ⟨rfl, rfl⟩
+        exact congrArg (f.name :: ·) (compileModuleTablesStackAux_bounds_names hrest)
+      · cases h
+    · cases h
+
+theorem compileModuleTablesStack_bounds_names {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat} {tables : List CallTable}
+    {fs : List Fn} {hints : List I.Hints} {code : List I.Directive} {bounds : List (Sym × Nat)}
+    (h : compileModuleTablesStack I lt raBytes extCallees exits nX tables fs hints =
+      .ok (code, bounds)) : bounds.map Prod.fst = fs.map Fn.name := by
+  dsimp only [compileModuleTablesStack] at h
+  split at h
+  · rename_i haux; simp only [Except.ok.injEq, Prod.mk.injEq] at h
+    exact h.2 ▸ compileModuleTablesStackAux_bounds_names haux
+  · cases h
+
+theorem compileModuleTablesStackAux_supportsSourceTables {I : Isa} {lt : LegalTarget}
+    {raBytes : Nat} {exits : List Sym} {nX : Nat} {tables : List CallTable} :
+    ∀ {extCallees : List (SigEntry × Nat)} {fs : List Fn} {hints : List I.Hints}
+      {code : List I.Directive} {bounds : List (Sym × Nat)},
+      compileModuleTablesStackAux I lt raBytes extCallees exits nX tables fs hints =
+        .ok (code, bounds) → ∀ f ∈ fs, (f.earlyOpt).body.supportsSourceTables lt = true
+  | _, [], [], _, _, _, _, hf => nomatch hf
+  | _, [], _ :: _, _, _, h, _, _ | _, _ :: _, [], _, _, h, _, _ => by
+    dsimp only [compileModuleTablesStackAux] at h; cases h
+  | _, f :: fs, hint :: _, _, _, h, g, hg => by
+    dsimp only [compileModuleTablesStackAux] at h
+    cases hs : (f.earlyOpt).body.supportsSourceTables lt
+    · simp only [hs, Bool.false_eq_true, ↓reduceIte] at h; cases h
+    · simp only [hs, ↓reduceIte] at h
+      split at h
+      · split at h <;> try (simp at h; done)
+        split at h <;> try (simp at h; done)
+        rename_i hrest
+        exact (List.mem_cons.mp hg).elim (· ▸ hs)
+          (compileModuleTablesStackAux_supportsSourceTables hrest g)
+      · cases h
+
+theorem compileModuleTablesStack_supportsSourceTables {I : Isa} {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat} {tables : List CallTable}
+    {fs : List Fn} {hints : List I.Hints} {code : List I.Directive} {bounds : List (Sym × Nat)}
+    (h : compileModuleTablesStack I lt raBytes extCallees exits nX tables fs hints =
+      .ok (code, bounds)) : ∀ f ∈ fs, (f.earlyOpt).body.supportsSourceTables lt = true := by
+  dsimp only [compileModuleTablesStack] at h
+  split at h
+  · rename_i haux; exact compileModuleTablesStackAux_supportsSourceTables haux
+  · cases h
+
+theorem compileModuleTablesStackAux_code_labels {T : Target} (hcl : Rega.LabelClean T.toIsa)
+    (lt : LegalTarget) (raBytes : Nat) (exits : List Sym) (nX : Nat) (tables : List CallTable) :
+    ∀ {extCallees : List (SigEntry × Nat)} {fs : List Fn} {hints : List T.toIsa.Hints}
+      {code : List T.Directive} {bounds : List (Sym × Nat)},
+      compileModuleTablesStackAux T.toIsa lt raBytes extCallees exits nX tables fs hints =
+        .ok (code, bounds) →
+      (fs.map Fn.name).Nodup → fs.all (fun f => fnNameOk f.name) = true →
+      (∀ (i : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+        ∃ f ∈ fs, l = f.name ∨ ∃ a, l = Rega.lname f.name a) ∧
+      (∀ (i j : Nat) (l : Sym), code[i]? = some (T.frame.label l) →
+        code[j]? = some (T.frame.label l) → i = j)
+  | _, [], [], _, _, hcm, _, _ => by
+    dsimp only [compileModuleTablesStackAux] at hcm; cases hcm; exact ⟨by simp, by simp⟩
+  | _, [], _ :: _, _, _, hcm, _, _ | _, _ :: _, [], _, _, hcm, _, _ => by
+    dsimp only [compileModuleTablesStackAux] at hcm; cases hcm
+  | _, f :: fs, _ :: _, _, _, hcm, hnd, hok => by
+    simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
+    simp only [List.all_cons, Bool.and_eq_true] at hok
+    dsimp only [compileModuleTablesStackAux] at hcm
+    split at hcm
+    · split at hcm
+      · split at hcm <;> try (simp at hcm; done)
+        rename_i c b hl _
+        split at hcm <;> try (simp at hcm; done)
+        rename_i cs bs hrest
+        simp only [Except.ok.injEq, Prod.mk.injEq] at hcm; rcases hcm with ⟨rfl, rfl⟩
+        obtain ⟨ih_mem, ih_uniq⟩ := compileModuleTablesStackAux_code_labels hcl lt raBytes exits nX
+          tables hrest hnd.2 hok.2
+        have hc_mem : ∀ (i : Nat) (l : Sym), c[i]? = some (T.frame.label l) →
+            l = f.name ∨ ∃ a, l = Rega.lname f.name a := fun i l hi =>
+          Rega.lowerFnStack_label_mem hcl hl (List.mem_of_getElem? hi)
+        refine ⟨fun i l hi => (append_label_mem T.frame.label hc_mem ih_mem i l hi).elim
+          (⟨f, List.mem_cons_self, ·⟩) (fun ⟨g, hg, hl'⟩ => ⟨g, List.mem_cons_of_mem f hg, hl'⟩),
+          append_label_unique T.frame.label (Rega.lowerFnStack_labelsUnique hcl hl) ih_uniq
+            fun i₁ j₁ l hi₁ hj₁ => ?_⟩
+        obtain ⟨g, hg, hlg⟩ := ih_mem j₁ l hj₁; have hgok := List.all_eq_true.mp hok.2 g hg
+        rcases hc_mem i₁ l hi₁ with rfl | ⟨a, rfl⟩ <;> rcases hlg with hgl | ⟨b, hgl⟩
+        · exact hnd.1 g hg hgl.symm
+        · exact lname_ne_cross hok.1 hgl.symm
+        · exact lname_ne_cross hgok hgl
+        · exact hnd.1 g hg (lname_inj_cross hok.1 hgok hgl).1.symm
+      · cases hcm
+    · cases hcm
+
+theorem compileModuleTablesStack_labelsUnique {T : Target} (hcl : Rega.LabelClean T.toIsa)
+    (htcl : EmitTableClean T.toIsa) {lt : LegalTarget} {raBytes : Nat}
+    {extCallees : List (SigEntry × Nat)} {exits : List Sym} {nX : Nat} {tables : List CallTable}
+    {fs : List Fn} {hints : List T.toIsa.Hints} {code : List T.Directive}
+    {bounds : List (Sym × Nat)}
+    (hcm : compileModuleTablesStack T.toIsa lt raBytes extCallees exits nX tables fs hints =
+      .ok (code, bounds))
+    (hnd : (fs.map Fn.name ++ tables.map CallTable.name ++ exits).Nodup)
+    (hok : (fs.map Fn.name ++ tables.map CallTable.name ++ exits).all fnNameOk = true) :
+    ∀ (i j : Nat) (l : Sym),
+      (code ++ exits.map T.frame.label)[i]? = some (T.frame.label l) →
+      (code ++ exits.map T.frame.label)[j]? = some (T.frame.label l) → i = j := by
+  dsimp only [compileModuleTablesStack] at hcm
+  split at hcm
+  · rename_i fnCode bs haux
+    simp only [Except.ok.injEq, Prod.mk.injEq] at hcm; rcases hcm with ⟨rfl, rfl⟩
+    have hnd1 := (List.nodup_append.mp (List.nodup_append.mp hnd).1).1
+    have hok1 : fs.all (fun f => fnNameOk f.name) = true := by
+      simp only [List.all_append, Bool.and_eq_true, List.all_map] at hok; exact hok.1.1
+    obtain ⟨hmem, huniq⟩ := compileModuleTablesStackAux_code_labels hcl lt raBytes exits nX tables
+      haux hnd1 hok1
+    exact append_tables_exits_labelsUnique hcl htcl hmem huniq hnd hok
   · cases hcm
 
 end LeanQbe.T

@@ -444,4 +444,390 @@ def jsonArr (xs : List String) : String :=
 def jsonObj (kvs : List (String × String)) : String :=
   "{" ++ ", ".intercalate (kvs.map fun (k, v) => jsonStr k ++ ": " ++ v) ++ "}"
 
+/-! ## Shared Lazy Flag Tracking, Basic Blocks, Liveness, ABI, & CFG Lifter Core -/
+
+/-- Symbolic boolean flag expression tracked lazily until a consumer reads it. -/
+inductive FlagVal where
+  | const (b : Bool)
+  | var (lvl : Nat)
+  | not (f : FlagVal)
+  | cmp {w : Nat} (o : CmpOp) (a b : SsaVal w)
+  | addOf {w : Nat} (a b res : SsaVal w)
+  | subOf {w : Nat} (a b res : SsaVal w)
+
+/-- Negate a symbolic `FlagVal` without double-negation bloat. -/
+def FlagVal.neg : FlagVal → FlagVal
+  | .const b => .const (!b)
+  | .not f => f
+  | .cmp o a b => .cmp o.neg a b
+  | f => .not f
+
+/-- Convert an `SsaBool` into a `FlagVal`. -/
+def FlagVal.ofSsaBool : SsaBool → FlagVal
+  | .var l => .var l
+  | .imm v => .const v
+
+/-- Convert a negated `SsaBool` into a `FlagVal`. -/
+def FlagVal.ofNegSsaBool : SsaBool → FlagVal
+  | .var l => .not (.var l)
+  | .imm v => .const (!v)
+
+/-- Last arithmetic / comparison flag producer for direct relational condition fusion. -/
+inductive CmpInfo where
+  | none
+  | sub {w : Nat} (a b : SsaVal w)
+  | test {w : Nat} (a b : SsaVal w)
+  | val {w : Nat} (v : SsaVal w)
+
+/-- Materialize a `FlagVal` into an SSA `SsaBool` (`Arg K .bool`). -/
+def evalFlagVal (b : BlockBuilder) : FlagVal → BlockBuilder × SsaBool
+  | .const v => (b, .imm v)
+  | .var lvl => (b, .var lvl)
+  | .not f =>
+    let (b, v) := evalFlagVal b f
+    b.mkBoolNot v
+  | .cmp o a bArg => b.mkCmp o a bArg
+  | .addOf (w := w) x y res =>
+    let (b, xr) := b.mkXor x res
+    let (b, yr) := b.mkXor y res
+    let (b, both) := b.mkAnd xr yr
+    b.mkCmp .slt both (.imm 0#w)
+  | .subOf (w := w) x y res =>
+    let (b, xy) := b.mkXor x y
+    let (b, xr) := b.mkXor x res
+    let (b, both) := b.mkAnd xy xr
+    b.mkCmp .slt both (.imm 0#w)
+
+/-- Evaluate zero/non-zero condition (`EQ`/`NE` or `z`/`nz`) with `cmpInfo` fusion. -/
+def evalCondZero (b : BlockBuilder) (ci : CmpInfo) (zf : FlagVal) (neg : Bool) :
+    BlockBuilder × SsaBool :=
+  match ci with
+  | .sub x y => b.mkCmp (if neg then .ne else .eq) x y
+  | .test (w := w) x y =>
+    let op := if neg then CmpOp.ne else .eq
+    if x == y then b.mkCmp op x (.imm 0#w)
+    else
+      let (b, t) := b.mkAnd x y
+      b.mkCmp op t (.imm 0#w)
+  | .val (w := w) v => b.mkCmp (if neg then .ne else .eq) v (.imm 0#w)
+  | .none => evalFlagVal b (if neg then zf.neg else zf)
+
+/-- Evaluate sign condition (`MI`/`PL` or `s`/`ns`) with `cmpInfo` fusion. -/
+def evalCondSign (b : BlockBuilder) (ci : CmpInfo) (sf : FlagVal) (neg : Bool) :
+    BlockBuilder × SsaBool :=
+  let op := if neg then CmpOp.sge else .slt
+  match ci with
+  | .test (w := w) x y =>
+    if x == y then b.mkCmp op x (.imm 0#w)
+    else
+      let (b, t) := b.mkAnd x y
+      b.mkCmp op t (.imm 0#w)
+  | .val (w := w) v => b.mkCmp op v (.imm 0#w)
+  | _ => evalFlagVal b (if neg then sf.neg else sf)
+
+/-- Evaluate signed comparison (`slt`/`sge`/`sle`/`sgt`) from `(cmpInfo, zf, sf, of)`. -/
+def evalCondSigned (b : BlockBuilder) (ci : CmpInfo) (zf sf of : FlagVal) (op : CmpOp) :
+    BlockBuilder × SsaBool :=
+  match ci with
+  | .sub x y => b.mkCmp op x y
+  | _ =>
+    match op with
+    | .slt =>
+      let (b, s) := evalFlagVal b sf
+      let (b, o) := evalFlagVal b of
+      b.mkBoolXor s o
+    | .sge =>
+      let (b, s) := evalFlagVal b sf
+      let (b, o) := evalFlagVal b of
+      let (b, x) := b.mkBoolXor s o
+      b.mkBoolNot x
+    | .sle =>
+      let (b, z) := evalFlagVal b zf
+      let (b, s) := evalFlagVal b sf
+      let (b, o) := evalFlagVal b of
+      let (b, x) := b.mkBoolXor s o
+      b.mkBoolOr z x
+    | _ =>
+      let (b, z) := evalFlagVal b zf
+      let (b, s) := evalFlagVal b sf
+      let (b, o) := evalFlagVal b of
+      let (b, x) := b.mkBoolXor s o
+      let (b, zo) := b.mkBoolOr z x
+      b.mkBoolNot zo
+
+/-- Evaluate unsigned `<=` or `>` from `cmpInfo.sub` or a fallback borrow/zero combination. -/
+def evalCondUnsignedOrder (b : BlockBuilder) (ci : CmpInfo) (op : CmpOp)
+    (fallback : BlockBuilder → BlockBuilder × SsaBool) : BlockBuilder × SsaBool :=
+  match ci with
+  | .sub x y => b.mkCmp op x y
+  | _ => fallback b
+
+/-- Architecture-neutral basic block extracted from a parsed assembly program. -/
+structure BasicBlock (Insn Term : Type) where
+  label : String
+  body : Array Insn := #[]
+  term? : Option Term := none
+  fallthrough? : Option Nat := none
+  deriving Inhabited
+
+/-- Split a linear instruction/directive list into `BasicBlock`s with wired fallthroughs. -/
+def splitBasicBlocks {Item Insn Term : Type} (fnName : String)
+    (asLabel? : Item → Option String) (asTerm? : Item → Option Term)
+    (asInsn? : Item → Option Insn) (isUncondExit : Term → Bool)
+    (items : List Item) : List (BasicBlock Insn Term) :=
+  Id.run do
+    let mut blocks : Array (BasicBlock Insn Term) := #[]
+    let mut curLbl : String := fnName
+    let mut curBody : Array Insn := #[]
+    let mut started : Bool := false
+    for it in items do
+      if let some lbl := asLabel? it then
+        if !started && curBody.isEmpty then
+          curLbl := lbl
+          started := true
+        else
+          blocks := blocks.push { label := curLbl, body := curBody, term? := none }
+          curLbl := lbl
+          curBody := #[]
+          started := true
+      else
+        started := true
+        if let some t := asTerm? it then
+          blocks := blocks.push { label := curLbl, body := curBody, term? := some t }
+          curLbl := s!"__fall_{blocks.size}"
+          curBody := #[]
+        else if let some insn := asInsn? it then
+          curBody := curBody.push insn
+    if !curBody.isEmpty || blocks.isEmpty then
+      blocks := blocks.push { label := curLbl, body := curBody, term? := none }
+    let n := blocks.size
+    let mut wired : Array (BasicBlock Insn Term) := #[]
+    for i in [0:n] do
+      let blk := blocks[i]!
+      let ft :=
+        match blk.term? with
+        | some t => if isUncondExit t then none else if i + 1 < n then some (i + 1) else none
+        | none => if i + 1 < n then some (i + 1) else none
+      wired := wired.push { blk with fallthrough? := ft }
+    return wired.toList
+
+/-- Backward single-bit liveness scan (`liveAfter[i]` from `(reads, writes)` transfer). -/
+def computeLiveAfter {Item : Type} [Inhabited Item] (info : Item → Bool × Bool)
+    (items : Array Item) (liveOut : Bool := false) : Array Bool :=
+  Id.run do
+    let n := items.size
+    let mut out := Array.replicate n false
+    let mut live := liveOut
+    for k in [0:n] do
+      let idx := n - 1 - k
+      out := out.set! idx live
+      let (rd, wr) := info items[idx]!
+      live := rd || (live && !wr)
+    return out
+
+/-- Build a positional `AbiSpec` from an ABI argument register index list and return register. -/
+def mkPositionalAbi (fnName : String) (abiArgRegIdxs : List Nat) (retRegIdx : Nat)
+    (nArgs : Nat) (hasRet : Bool) : AbiSpec :=
+  let usedArgs := abiArgRegIdxs.take nArgs
+  { fnName := fnName
+    argRegs := usedArgs
+    argTys := usedArgs.map (fun _ => i64)
+    retReg? := if hasRet then some retRegIdx else none
+    retTys := if hasRet then [i64] else [] }
+
+/-- Infer a positional `AbiSpec` from `liveIn` flags over an ABI argument register list. -/
+def inferPositionalAbi (fnName : String) (abiArgRegIdxs : List Nat) (retRegIdx : Nat)
+    (liveIn : Array Bool) (hasRet : Bool) : AbiSpec :=
+  Id.run do
+    let mut argCount : Nat := 0
+    for (rIdx, pos) in abiArgRegIdxs.zipIdx do
+      if liveIn[rIdx]! then argCount := pos + 1
+    return mkPositionalAbi fnName abiArgRegIdxs retRegIdx argCount hasRet
+
+/-- Initialize entry `BlockBuilder` + register slot array with `argRegs` bound at `nv0..`. -/
+def initEntryRegSlots {Slot : Type} (numRegs : Nat) (emptySlot : Slot)
+    (mkArgSlot : SsaVal 64 → Slot) (regName : Nat → String)
+    (argRegs : List Nat) (nv0 : Nat := 0) : BlockBuilder × Array Slot :=
+  Id.run do
+    let mut regs : Array Slot := Array.replicate numRegs emptySlot
+    let mut lvl := nv0
+    let mut regHints : Array (Nat × String) := #[]
+    for rIdx in argRegs do
+      regs := regs.set! rIdx (mkArgSlot (.var lvl))
+      regHints := regHints.push (lvl, regName rIdx)
+      lvl := lvl + 1
+    return ({ nv := lvl, origRegs := regHints }, regs)
+
+/-- Build return terminator for `rs` (`[]` or `[i64]` read via `readRet`). -/
+def mkI64RetTerm {σ : Type} (readRet : σ → σ × SsaVal 64) (st : σ) (rs : List Ty) :
+    σ × LvlTerm rs :=
+  match rs with
+  | [] => (st, .ret ())
+  | [t] =>
+    if h : t = i64 then
+      let (st, rv) := readRet st
+      (st, h ▸ LvlTerm.ret (rv, ()))
+    else (st, .hlt)
+  | _ => (st, .hlt)
+
+/-- Materialize an ordered list of registers as `List (SsaVal 64)` for a `TFlat.jump` edge. -/
+def snapshotRegList {σ Reg : Type} (readReg : σ → Reg → σ × SsaVal 64)
+    (st : σ) (regs : List Reg) : σ × List (SsaVal 64) :=
+  regs.foldr (fun r (st, acc) =>
+    let (st, v) := readReg st r
+    (st, v :: acc)) (st, [])
+
+/-- Backward fixed-point dataflow computing live-in register index lists per basic block. -/
+def computeCfgLiveIn {Blk : Type} [Inhabited Blk] (numRegs : Nat) (carriedRegIdxs : List Nat)
+    (blkInfo : Blk → Array Bool × Array Bool × List Nat) (blocks : List Blk) :
+    Array (List Nat) :=
+  Id.run do
+    let blkArr := blocks.toArray
+    let n := blkArr.size
+    let mut uses : Array (Array Bool) := Array.replicate n (Array.replicate numRegs false)
+    let mut defs : Array (Array Bool) := Array.replicate n (Array.replicate numRegs false)
+    let mut succs : Array (List Nat) := Array.replicate n []
+    for i in [0:n] do
+      let (u, d, sc) := blkInfo blkArr[i]!
+      uses := uses.set! i u
+      defs := defs.set! i d
+      succs := succs.set! i sc
+    let mut liveIn : Array (Array Bool) := uses
+    for _ in [0 : n + 1] do
+      for k in [0:n] do
+        let i := n - 1 - k
+        let mut cur := uses[i]!
+        let d := defs[i]!
+        for sIdx in succs[i]! do
+          let sLive := liveIn[sIdx]!
+          for ri in carriedRegIdxs do
+            if sLive[ri]! && !d[ri]! then
+              cur := cur.set! ri true
+        liveIn := liveIn.set! i cur
+    let mut out : Array (List Nat) := #[]
+    for i in [0:n] do
+      let li := liveIn[i]!
+      out := out.push (carriedRegIdxs.filter fun ri => li[ri]!)
+    return out
+
+/-- Lift a single straight-line `BasicBlock` into a validated `LiftResult`. -/
+def liftStraightLineCommon {σ Insn Term : Type}
+    (initEntry : List Nat → Nat → σ)
+    (liftBody : σ → Array Insn → Except String σ)
+    (mkRet : σ → (rs : List Ty) → σ × LvlTerm rs)
+    (getBuilder : σ → BlockBuilder)
+    (getLiftedCount : σ → Nat)
+    (getTouchedRegs : σ → Array Bool)
+    (getStackPromoted : σ → Nat)
+    (getWarnings : σ → List String)
+    (abi : AbiSpec) (blk : BasicBlock Insn Term) (inInsns : Nat) (errTag : String) :
+    Except String LiftResult := do
+  let st0 := initEntry abi.argRegs 0
+  let st1 ← liftBody st0 blk.body
+  let (stEnd, term) := mkRet st1 abi.retTys
+  let b := getBuilder stEnd
+  let body := stmtsToTFlat abi.argTys.length 0 b.stmts.toList term
+  let peakRegs := (getTouchedRegs stEnd).foldl (fun acc v => if v then acc + 1 else acc) 0
+  let liftedCnt := getLiftedCount stEnd
+  let hints : LiftHintsRaw :=
+    { origRegs := b.origRegs.toList
+      origFlags := b.origFlags.toList
+      origOrder := List.range liftedCnt
+      origBlockOrder := [blk.label]
+      peakLiveRegs := peakRegs
+      stackSlotsPromoted := getStackPromoted stEnd }
+  let res := mkStraightLineResult abi.fnName abi.argTys abi.retTys body hints inInsns
+    (liftedCnt + if blk.term?.isSome then 1 else 0) (getWarnings stEnd)
+  if !res.wfOk then .error s!"{abi.fnName}: lifted {errTag}TFlat failed wfCheck"
+  else if !res.noHltOk then .error s!"{abi.fnName}: lifted {errTag}TFlat contains .hlt"
+  else .ok res
+
+/-- Lift a multi-block `BasicBlock` CFG into a validated `TFlat.group` `LiftResult`. -/
+def liftCfgCommon {σ Insn Term : Type}
+    (abi : AbiSpec)
+    (initEntry : List Nat → Nat → σ)
+    (readReg64ByIdx : σ → Nat → σ × SsaVal 64)
+    (liftBody : σ → Array Insn → Except String σ)
+    (liftTerm : BasicBlock Insn Term → σ → Except String (σ × LvlTerm abi.retTys))
+    (getBuilder : σ → BlockBuilder)
+    (getLiftedCount : σ → Nat)
+    (getStackPromoted : σ → Nat)
+    (liveRegsPerBlk : Array (List Nat))
+    (blocks : List (BasicBlock Insn Term)) (inInsns : Nat)
+    (errTag : String) : Except String LiftResult := do
+  let nBlocks := blocks.length
+  let liftOneBlock (blk : BasicBlock Insn Term) (initRegs : List Nat) (nvBase : Nat) :
+      Except String (TFlat abi.retTys × Nat × Nat × List (Nat × String) × List (Nat × String)) :=
+    do
+      let st0 := initEntry initRegs nvBase
+      let st1 ← liftBody st0 blk.body
+      let (stEnd, term) ← liftTerm blk st1
+      let b := getBuilder stEnd
+      let tf := stmtsToTFlat (nvBase + initRegs.length) nBlocks b.stmts.toList term
+      .ok (tf, getLiftedCount stEnd + if blk.term?.isSome then 1 else 0, getStackPromoted stEnd,
+        b.origRegs.toList, b.origFlags.toList)
+  let initEntrySt := initEntry abi.argRegs 0
+  let (initEntrySt, entrySnap) := snapshotRegList readReg64ByIdx initEntrySt liveRegsPerBlk[0]!
+  let entryTerm : LvlTerm abi.retTys := LvlTerm.jump 0 (mkI64Tup entrySnap)
+  let entryBody :=
+    stmtsToTFlat abi.argTys.length nBlocks (getBuilder initEntrySt).stmts.toList entryTerm
+  let mut blockDefs : List (Nat × TFlat abi.retTys) := []
+  let mut totalLifted : Nat := 0
+  let mut totalStack : Nat := 0
+  let mut maxLive : Nat := abi.argRegs.length
+  let mut allRegs : List (Nat × String) := []
+  let mut allFlags : List (Nat × String) := []
+  for (blk, bIdx) in blocks.zipIdx do
+    let blkLive := liveRegsPerBlk[bIdx]!
+    if blkLive.length > maxLive then maxLive := blkLive.length
+    let (tf, cnt, sp, rh, fh) ← liftOneBlock blk blkLive abi.argTys.length
+    blockDefs := blockDefs ++ [(blkLive.length, tf)]
+    totalLifted := totalLifted + cnt
+    totalStack := totalStack + sp
+    allRegs := allRegs ++ rh
+    allFlags := allFlags ++ fh
+  let hints : LiftHintsRaw :=
+    { origRegs := allRegs
+      origFlags := allFlags
+      origOrder := List.range totalLifted
+      origBlockOrder := blocks.map (·.label)
+      peakLiveRegs := maxLive
+      stackSlotsPromoted := totalStack }
+  let res := mkCfgResult abi.fnName abi.argTys abi.retTys blockDefs entryBody hints
+    inInsns totalLifted
+  if !res.wfOk then .error s!"{abi.fnName}: lifted {errTag}CFG TFlat failed wfCheck"
+  else if !res.noHltOk then .error s!"{abi.fnName}: lifted {errTag}CFG TFlat contains .hlt"
+  else .ok res
+
+/-- Build a conditional `jnz` jump terminator between resolved target `tIdx` and fallthrough. -/
+def mkCondJumpTerm {σ : Type} {rs : List Ty}
+    (readReg64ByIdx : σ → Nat → σ × SsaVal 64)
+    (mkRet : σ → (rs : List Ty) → σ × LvlTerm rs)
+    (liveRegsPerBlk : Array (List Nat))
+    (st : σ) (cond : SsaBool) (tIdx : Nat) (ft? : Option Nat) :
+    σ × LvlTerm rs :=
+  let (st1, takenSnap) := snapshotRegList readReg64ByIdx st liveRegsPerBlk[tIdx]!
+  let takenTerm : LvlTerm rs := LvlTerm.jump tIdx (mkI64Tup takenSnap)
+  let (stSnap, fallTerm) := match ft? with
+    | some fIdx =>
+      let (st2, fallSnap) := snapshotRegList readReg64ByIdx st1 liveRegsPerBlk[fIdx]!
+      (st2, LvlTerm.jump fIdx (mkI64Tup fallSnap))
+    | none => mkRet st1 rs
+  (stSnap, LvlTerm.jnz cond takenTerm fallTerm)
+
+/-- Dispatch single-block straight-line vs multi-block CFG lifting. -/
+def dispatchLiftBlocks {Insn Term : Type}
+    (blocks : List (BasicBlock Insn Term))
+    (isStraightTerm : Term → Bool)
+    (liftStraight : BasicBlock Insn Term → Except String LiftResult)
+    (liftCfg : List (BasicBlock Insn Term) → Except String LiftResult)
+    (emptyErr : String) : Except String LiftResult :=
+  match blocks with
+  | [] => .error emptyErr
+  | [blk] =>
+    match blk.term? with
+    | none => liftStraight blk
+    | some t => if isStraightTerm t then liftStraight blk else liftCfg blocks
+  | _ => liftCfg blocks
+
 end LeanQbeTest.T.AsmLift

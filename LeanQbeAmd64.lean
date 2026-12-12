@@ -188,6 +188,7 @@ public import LeanQbe.T.Amd64.AriscaCertWasmGuestS22
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS23
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS24
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS25
+public import LeanQbe.T.Amd64.AsmV2.CodeBlobCertBridge
 public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.DecodeEnv
@@ -984,6 +985,7 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 public import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1ImgData
 public import LeanQbe.T.Amd64.Examples.NativeNumOptChecker
 public import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
+public import LeanQbe.T.Amd64.Examples.NativeNumOptCoercive
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Cert
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Chk0
@@ -1098,6 +1100,7 @@ public import LeanQbe.T.Amd64.Native.ByteSemInterp
 public import LeanQbe.T.Amd64.Native.ByteSemInterpCore
 public import LeanQbe.T.Amd64.Native.ByteSemInterpVec
 public import LeanQbe.T.Amd64.Native.ByteSemRo
+public import LeanQbe.T.Amd64.Native.ByteSemStack
 public import LeanQbe.T.Amd64.Native.CtCheck
 public import LeanQbe.T.Amd64.Native.CtEnv
 public import LeanQbe.T.Amd64.Native.CtInstrSound

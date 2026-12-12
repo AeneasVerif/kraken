@@ -500,7 +500,7 @@ public theorem dagHolds_false_elim {p : Prob} {c : Cert} {M : Model (dagSig p c)
     unfold evalDagStep evalDagStep?
     rw [hr]; dsimp only [bind, Option.bind]
     rw [hop, NodeOp.ofUInt16?_toUInt16, har]; dsimp only
-    unfold evalDagPureOp? evalTheoryOp?
+    unfold evalDagPureOp? evalPureOpWith? evalTheoryOp?
     dsimp only [Option.getD, dynHolds]
     exact False.elim
 

@@ -188,6 +188,486 @@ uses `filter_base`, `filter_bounds`, `peri_gutter`, and (matching the silicon RT
       gutter         := $periGutter,
       disable_filter := $disableFilterMem : AxilFilterCfg })
 
+/-! ## 5. Exact Mathematical Specification & Isolation / Gutter-Redirect Theorems (`<= std3`) -/
+
+/-- Typed wrapper around `qAxilFilter.eval` returning the structured `AxilFilterOut` record. -/
+@[expose] def evalFilter (inp : AxilFilterIn) : AxilFilterOut :=
+  AxilFilterOut.ofQ (qAxilFilter.eval inp.toQ)
+
+/-- 4 KiB page index `addr[31:12]` used by `axil_filter`. -/
+@[expose] def pageOf (addr : BitVec 32) : BitVec 20 :=
+  addr.extractLsb' 12 20
+
+/-- Exact 20-bit saturated upper page bound `min(base + length, 0xFFFFF)` from
+`bio_bdma.sv:2547-2549`. -/
+@[expose] def satBoundNat (base len : BitVec 20) : Nat :=
+  min (base.toNat + len.toNat) 0xFFFFF
+
+/-- Exact single-range membership predicate implemented by `axil_filter`:
+half-open 4 KiB page interval `base ≤ addr[31:12] < min(base + length, 0xFFFFF)`. -/
+@[expose] def InRange (addr : BitVec 32) (base len : BitVec 20) : Prop :=
+  base.toNat ≤ (pageOf addr).toNat ∧ (pageOf addr).toNat < satBoundNat base len
+
+/-- Decidable Boolean form of `InRange`. -/
+@[expose] def inRangeBool (addr : BitVec 32) (base len : BitVec 20) : Bool :=
+  decide (base.toNat ≤ (pageOf addr).toNat) &&
+  decide ((pageOf addr).toNat < satBoundNat base len)
+
+/-- Read `base[k]` from an `AxilFilterCfg`. -/
+@[expose] def cfgBase (cfg : AxilFilterCfg) (k : Fin 4) : BitVec 20 :=
+  cfg.base.getD 0#20 k.val
+
+/-- Read `length[k]` from an `AxilFilterCfg`. -/
+@[expose] def cfgLength (cfg : AxilFilterCfg) (k : Fin 4) : BitVec 20 :=
+  cfg.length.getD 0#20 k.val
+
+/-- An address lies in at least one of the 4 configured ranges (`k ∈ {0, 1, 2, 3}`). -/
+@[expose] def InAnyRange (addr : BitVec 32) (cfg : AxilFilterCfg) : Prop :=
+  ∃ k : Fin 4, InRange addr (cfgBase cfg k) (cfgLength cfg k)
+
+/-- Decidable Boolean form of `InAnyRange`. -/
+@[expose] def inAnyRangeBool (addr : BitVec 32) (cfg : AxilFilterCfg) : Bool :=
+  inRangeBool addr (cfgBase cfg 0) (cfgLength cfg 0) ||
+  inRangeBool addr (cfgBase cfg 1) (cfgLength cfg 1) ||
+  inRangeBool addr (cfgBase cfg 2) (cfgLength cfg 2) ||
+  inRangeBool addr (cfgBase cfg 3) (cfgLength cfg 3)
+
+/-- Exact allowance predicate implemented by `axil_filter`: either `InAnyRange` or
+`disable_filter = 1`. -/
+@[expose] def FilterAllowed (addr : BitVec 32) (cfg : AxilFilterCfg) : Prop :=
+  InAnyRange addr cfg ∨ cfg.disable_filter = 1#1
+
+/-- Decidable Boolean form of `FilterAllowed`. -/
+@[expose] def filterAllowedBool (addr : BitVec 32) (cfg : AxilFilterCfg) : Bool :=
+  inAnyRangeBool addr cfg || (cfg.disable_filter == 1#1)
+
+/-- Closed-form address filtering function: pass through when `filterAllowedBool`, else `gutter`. -/
+@[expose] def filterAddr (addr : BitVec 32) (cfg : AxilFilterCfg) : BitVec 32 :=
+  if filterAllowedBool addr cfg then addr else cfg.gutter
+
+private theorem bv1_or_eq_ofBool (a b : Bool) :
+    (BitVec.ofBool a ||| BitVec.ofBool b) = BitVec.ofBool (a || b) := by
+  cases a <;> cases b <;> rfl
+
+private theorem bv1_and_eq_ofBool (a b : Bool) :
+    (BitVec.ofBool a &&& BitVec.ofBool b) = BitVec.ofBool (a && b) := by
+  cases a <;> cases b <;> rfl
+
+private theorem bv1_eq_ofBool_eq1 (x : BitVec 1) :
+    x = BitVec.ofBool (x == 1#1) := by
+  have hlt := x.isLt
+  have : x.toNat = 0 ∨ x.toNat = 1 := by omega
+  rcases this with h0 | h1
+  · have hx : x = 0#1 := BitVec.eq_of_toNat_eq h0
+    subst hx; rfl
+  · have hx : x = 1#1 := BitVec.eq_of_toNat_eq h1
+    subst hx; rfl
+
+private theorem bv1_ne_zero_iff_ofBool (b : Bool) :
+    (BitVec.ofBool b != 0#1) = b := by
+  cases b <;> rfl
+
+private theorem zext21_toNat (x : BitVec 20) :
+    ((0#1 ++ x).cast (Nat.add_comm 1 20) : BitVec 21).toNat = x.toNat := by
+  rw [BitVec.toNat_cast, BitVec.toNat_append]
+  simp
+
+private theorem zext21_add_toNat (b l : BitVec 20) :
+    (((0#1 ++ b).cast (Nat.add_comm 1 20) : BitVec 21) +
+      ((0#1 ++ l).cast (Nat.add_comm 1 20) : BitVec 21)).toNat = b.toNat + l.toNat := by
+  rw [BitVec.toNat_add, zext21_toNat, zext21_toNat]
+  have hb := b.isLt
+  have hl := l.isLt
+  exact Nat.mod_eq_of_lt (by omega)
+
+private theorem extractLsb'_toNat_eq {n : Nat} (x : BitVec n) (s l : Nat) :
+    (x.extractLsb' s l).toNat = (x.toNat >>> s) % 2 ^ l := by
+  simp [BitVec.extractLsb']
+
+private theorem satBound_eq (b l : BitVec 20) :
+    let bu : BitVec 21 :=
+      ((0#1 ++ b).cast (Nat.add_comm 1 20)) + ((0#1 ++ l).cast (Nat.add_comm 1 20))
+    let bnd : BitVec 20 :=
+      if BitVec.ofBool ((0x0FFFFF#21).ult bu) != 0#1 then 0xFFFFF#20
+      else bu.extractLsb' 0 20
+    bnd.toNat = satBoundNat b l := by
+  dsimp only [satBoundNat]
+  have hbu :
+      (((0#1 ++ b).cast (Nat.add_comm 1 20) : BitVec 21) +
+        ((0#1 ++ l).cast (Nat.add_comm 1 20) : BitVec 21)).toNat = b.toNat + l.toNat :=
+    zext21_add_toNat b l
+  rw [bv1_ne_zero_iff_ofBool, BitVec.ult_eq_decide]
+  have h0f : (0x0FFFFF#21).toNat = 0xFFFFF := rfl
+  rw [h0f, hbu]
+  by_cases hgt : 0xFFFFF < b.toNat + l.toNat
+  · simp [hgt, Nat.min_eq_right (Nat.le_of_lt hgt)]
+  · simp only [hgt, decide_false, Bool.false_eq_true, ↓reduceIte]
+    rw [extractLsb'_toNat_eq, Nat.shiftRight_zero, hbu]
+    have hle : b.toNat + l.toNat ≤ 0xFFFFF := Nat.le_of_not_lt hgt
+    have hlt : b.toNat + l.toNat < 2 ^ 20 := by omega
+    rw [Nat.mod_eq_of_lt hlt, Nat.min_eq_left hle]
+
+/-- Exact arithmetic interpretation of `rangeMatchExpr`: equals
+`BitVec.ofBool (inRangeBool ...)`. -/
+theorem rangeMatchExpr_interp_eq (addr : BitVec 32)
+    (eB eL : QExpr QType.interp QType.interpFn (.bits 20)) :
+    (rangeMatchExpr (var := QType.interp) (fn := QType.interpFn)
+      (.var (BitVec.extractLsb' 12 20 addr)) eB eL).interp =
+      BitVec.ofBool (inRangeBool addr eB.interp eL.interp) := by
+  dsimp only [rangeMatchExpr, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+  rw [bv1_and_eq_ofBool]
+  congr 1
+  dsimp only [inRangeBool, pageOf]
+  rw [BitVec.ule_eq_decide, BitVec.ult_eq_decide]
+  have hbnd := satBound_eq eB.interp eL.interp
+  dsimp only at hbnd
+  exact congrArg (fun x => decide (eB.interp.toNat ≤ (BitVec.extractLsb' 12 20 addr).toNat) &&
+    decide ((BitVec.extractLsb' 12 20 addr).toNat < x)) hbnd
+
+theorem inRangeBool_eq_true_iff (addr : BitVec 32) (base len : BitVec 20) :
+    inRangeBool addr base len = true ↔ InRange addr base len := by
+  simp [inRangeBool, InRange]
+
+theorem inAnyRangeBool_eq_true_iff (addr : BitVec 32) (cfg : AxilFilterCfg) :
+    inAnyRangeBool addr cfg = true ↔ InAnyRange addr cfg := by
+  constructor
+  · intro h
+    simp only [inAnyRangeBool, Bool.or_eq_true, inRangeBool_eq_true_iff] at h
+    rcases h with ((h0 | h1) | h2) | h3
+    · exact ⟨0, h0⟩
+    · exact ⟨1, h1⟩
+    · exact ⟨2, h2⟩
+    · exact ⟨3, h3⟩
+  · rintro ⟨⟨k, hk⟩, hmem⟩
+    simp only [inAnyRangeBool, Bool.or_eq_true, inRangeBool_eq_true_iff]
+    match k, hk, hmem with
+    | 0, _, h => exact Or.inl (Or.inl (Or.inl h))
+    | 1, _, h => exact Or.inl (Or.inl (Or.inr h))
+    | 2, _, h => exact Or.inl (Or.inr h)
+    | 3, _, h => exact Or.inr h
+
+theorem filterAllowedBool_eq_true_iff (addr : BitVec 32) (cfg : AxilFilterCfg) :
+    filterAllowedBool addr cfg = true ↔ FilterAllowed addr cfg := by
+  simp [filterAllowedBool, FilterAllowed, inAnyRangeBool_eq_true_iff]
+
+/-- Exact interpretation of `axilFilterAllowExpr`: equals
+`BitVec.ofBool (filterAllowedBool ...)`. -/
+theorem axilFilterAllowExpr_interp_eq (addr : BitVec 32) (cfg : AxilFilterCfg) :
+    (axilFilterAllowExpr (var := QType.interp) (fn := QType.interpFn)
+      (.var addr) (.var cfg.toQ)).interp =
+      BitVec.ofBool (filterAllowedBool addr cfg) := by
+  rcases cfg with ⟨b, l, g, d⟩
+  dsimp only [axilFilterAllowExpr, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp]
+  rw [rangeMatchExpr_interp_eq, rangeMatchExpr_interp_eq,
+      rangeMatchExpr_interp_eq, rangeMatchExpr_interp_eq]
+  dsimp only [QExpr.interp, QBinop.interp, QPath.get, QType.structGetAt, QPath.plug,
+    QType.default, AxilFilterCfg.toQ]
+  rw [bv1_eq_ofBool_eq1 d]
+  rw [bv1_or_eq_ofBool, bv1_or_eq_ofBool, bv1_or_eq_ofBool, bv1_or_eq_ofBool]
+  congr 1
+  dsimp only [filterAllowedBool, inAnyRangeBool, cfgBase, cfgLength]
+  simp only [Bool.or_assoc]
+  cases (d == 1#1) <;> rfl
+
+/-- Exact closed-form specification of `evalFilter`:
+replaces `aw.addr` / `ar.addr` with `filterAddr` (`addr` if allowed, else `gutter`) and passes
+all other AXI4-Lite request and response signals (`valid`, `ready`, `prot`, `w`, `b`, `r`)
+straight through unchanged. -/
+theorem evalFilter_spec (inp : AxilFilterIn) :
+    evalFilter inp =
+      { m := { aw     := { addr  := filterAddr inp.s.aw.addr inp.cfg,
+                           prot  := inp.s.aw.prot,
+                           valid := inp.s.aw.valid },
+               w      := inp.s.w,
+               bready := inp.s.bready,
+               ar     := { addr  := filterAddr inp.s.ar.addr inp.cfg,
+                           prot  := inp.s.ar.prot,
+                           valid := inp.s.ar.valid },
+               rready := inp.s.rready },
+        s := inp.m } := by
+  dsimp only [evalFilter, QCombModule.eval, qAxilFilter, mkCombE, QFns.interp,
+    axilFilterBody, QEExpr.interp, QExpr.interp, QBinop.interp, QUnop.interp,
+    QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
+    AxilFilterOut.qtype, AxilReq.qtype, AxilAddr.qtype, AxilW.qtype, AxilRsp.qtype,
+    AxilB.qtype, AxilR.qtype,
+    AxilFilterIn.toQ, AxilReq.toQ, AxilAddr.toQ, AxilW.toQ, AxilRsp.toQ, AxilB.toQ, AxilR.toQ,
+    AxilFilterOut.ofQ, AxilReq.ofQ, AxilAddr.ofQ, AxilW.ofQ, AxilRsp.ofQ, AxilB.ofQ, AxilR.ofQ]
+  change
+    ({ m :=
+         { aw :=
+             { addr :=
+                 if (axilFilterAllowExpr (var := QType.interp) (fn := QType.interpFn)
+                       (.var inp.s.aw.addr) (.var inp.cfg.toQ)).interp != 0#1
+                 then inp.s.aw.addr else inp.cfg.gutter,
+               prot := inp.s.aw.prot,
+               valid := inp.s.aw.valid },
+           w := inp.s.w,
+           bready := inp.s.bready,
+           ar :=
+             { addr :=
+                 if (axilFilterAllowExpr (var := QType.interp) (fn := QType.interpFn)
+                       (.var inp.s.ar.addr) (.var inp.cfg.toQ)).interp != 0#1
+                 then inp.s.ar.addr else inp.cfg.gutter,
+               prot := inp.s.ar.prot,
+               valid := inp.s.ar.valid },
+           rready := inp.s.rready },
+       s := inp.m } : AxilFilterOut) = _
+  rw [axilFilterAllowExpr_interp_eq, axilFilterAllowExpr_interp_eq]
+  rw [bv1_ne_zero_iff_ofBool, bv1_ne_zero_iff_ofBool]
+  rfl
+
+/-- **Disallowed write isolation (gutter redirect, NOT drop/error):**
+when `disable_filter = 0` and `s.aw.addr` lies outside all 4 ranges, `axil_filter` replaces
+`m.aw.addr` with `cfg.gutter` while forwarding `aw.valid`, `aw.prot`, `w`, `bready`, and passing
+the downstream slave's `awready`, `wready`, and `b` response straight through unchanged. -/
+theorem evalFilter_disallowed_write (inp : AxilFilterIn)
+    (hEn : inp.cfg.disable_filter = 0#1)
+    (hOut : ¬ InAnyRange inp.s.aw.addr inp.cfg) :
+    (evalFilter inp).m.aw.addr = inp.cfg.gutter ∧
+    (evalFilter inp).m.aw.valid = inp.s.aw.valid ∧
+    (evalFilter inp).m.aw.prot = inp.s.aw.prot ∧
+    (evalFilter inp).m.w = inp.s.w ∧
+    (evalFilter inp).m.bready = inp.s.bready ∧
+    (evalFilter inp).s.awready = inp.m.awready ∧
+    (evalFilter inp).s.wready = inp.m.wready ∧
+    (evalFilter inp).s.b = inp.m.b := by
+  have hAllow : filterAllowedBool inp.s.aw.addr inp.cfg = false := by
+    cases h : filterAllowedBool inp.s.aw.addr inp.cfg with
+    | false => rfl
+    | true =>
+      have hf := (filterAllowedBool_eq_true_iff _ _).mp h
+      rcases hf with hIn | hDis
+      · exact absurd hIn hOut
+      · rw [hEn] at hDis; exact absurd hDis (by decide)
+  rw [evalFilter_spec]
+  simp [filterAddr, hAllow]
+
+/-- **Disallowed read isolation (gutter redirect, NOT drop/error):**
+when `disable_filter = 0` and `s.ar.addr` lies outside all 4 ranges, `axil_filter` replaces
+`m.ar.addr` with `cfg.gutter` while forwarding `ar.valid`, `ar.prot`, `rready`, and passing the
+downstream slave's `arready` and `r` response straight through unchanged. -/
+theorem evalFilter_disallowed_read (inp : AxilFilterIn)
+    (hEn : inp.cfg.disable_filter = 0#1)
+    (hOut : ¬ InAnyRange inp.s.ar.addr inp.cfg) :
+    (evalFilter inp).m.ar.addr = inp.cfg.gutter ∧
+    (evalFilter inp).m.ar.valid = inp.s.ar.valid ∧
+    (evalFilter inp).m.ar.prot = inp.s.ar.prot ∧
+    (evalFilter inp).m.rready = inp.s.rready ∧
+    (evalFilter inp).s.arready = inp.m.arready ∧
+    (evalFilter inp).s.r = inp.m.r := by
+  have hAllow : filterAllowedBool inp.s.ar.addr inp.cfg = false := by
+    cases h : filterAllowedBool inp.s.ar.addr inp.cfg with
+    | false => rfl
+    | true =>
+      have hf := (filterAllowedBool_eq_true_iff _ _).mp h
+      rcases hf with hIn | hDis
+      · exact absurd hIn hOut
+      · rw [hEn] at hDis; exact absurd hDis (by decide)
+  rw [evalFilter_spec]
+  simp [filterAddr, hAllow]
+
+/-- **Allowed write forwarding:** when `s.aw.addr` is in an enabled range
+(or `disable_filter = 1`), the write request and response channels pass through unchanged. -/
+theorem evalFilter_allowed_write (inp : AxilFilterIn)
+    (hIn : FilterAllowed inp.s.aw.addr inp.cfg) :
+    (evalFilter inp).m.aw = inp.s.aw ∧
+    (evalFilter inp).m.w = inp.s.w ∧
+    (evalFilter inp).m.bready = inp.s.bready ∧
+    (evalFilter inp).s.awready = inp.m.awready ∧
+    (evalFilter inp).s.wready = inp.m.wready ∧
+    (evalFilter inp).s.b = inp.m.b := by
+  have hAllow : filterAllowedBool inp.s.aw.addr inp.cfg = true :=
+    (filterAllowedBool_eq_true_iff _ _).mpr hIn
+  rw [evalFilter_spec]
+  simp [filterAddr, hAllow]
+
+/-- **Allowed read forwarding:** when `s.ar.addr` is in an enabled range (or `disable_filter = 1`),
+the read request and response channels pass through completely unchanged. -/
+theorem evalFilter_allowed_read (inp : AxilFilterIn)
+    (hIn : FilterAllowed inp.s.ar.addr inp.cfg) :
+    (evalFilter inp).m.ar = inp.s.ar ∧
+    (evalFilter inp).m.rready = inp.s.rready ∧
+    (evalFilter inp).s.arready = inp.m.arready ∧
+    (evalFilter inp).s.r = inp.m.r := by
+  have hAllow : filterAllowedBool inp.s.ar.addr inp.cfg = true :=
+    (filterAllowedBool_eq_true_iff _ _).mpr hIn
+  rw [evalFilter_spec]
+  simp [filterAddr, hAllow]
+
+/-- **Trace-level BDMA isolation over arbitrary input sequences `tr : Nat → AxilFilterIn`:**
+at every cycle `t`, if `disable_filter = 0`:
+1. Every downstream write address `out.m.aw.addr` either lies in an enabled range of `(tr t).cfg`
+   (and equals `(tr t).s.aw.addr`) or equals `(tr t).cfg.gutter` (when `(tr t).s.aw.addr` is
+   outside all 4 ranges).
+2. Every downstream read address `out.m.ar.addr` likewise either lies in an enabled range or
+   equals `(tr t).cfg.gutter`.
+3. Consequently, for any protected address set `Protected : BitVec 32 → Prop` disjoint from all
+   4 configured ranges and not containing `gutter`, **no cycle `t` ever emits a downstream read or
+   write address in `Protected`**. -/
+theorem evalFilter_trace_isolation (tr : Nat → AxilFilterIn) (t : Nat)
+    (hEn : (tr t).cfg.disable_filter = 0#1) :
+    (InAnyRange (evalFilter (tr t)).m.aw.addr (tr t).cfg ∨
+      (evalFilter (tr t)).m.aw.addr = (tr t).cfg.gutter) ∧
+    (InAnyRange (evalFilter (tr t)).m.ar.addr (tr t).cfg ∨
+      (evalFilter (tr t)).m.ar.addr = (tr t).cfg.gutter) := by
+  constructor
+  · by_cases hw : InAnyRange (tr t).s.aw.addr (tr t).cfg
+    · have h := (evalFilter_allowed_write (tr t) (Or.inl hw)).1
+      exact Or.inl (by rw [h]; exact hw)
+    · exact Or.inr (evalFilter_disallowed_write (tr t) hEn hw).1
+  · by_cases hr : InAnyRange (tr t).s.ar.addr (tr t).cfg
+    · have h := (evalFilter_allowed_read (tr t) (Or.inl hr)).1
+      exact Or.inl (by rw [h]; exact hr)
+    · exact Or.inr (evalFilter_disallowed_read (tr t) hEn hr).1
+
+/-- **Protected-region exclusion over arbitrary traces:**
+if `Protected` contains neither any whitelisted address nor `gutter` at cycle `t` (with
+`disable_filter = 0`), then neither `m.aw.addr` nor `m.ar.addr` can lie in `Protected`. -/
+theorem evalFilter_trace_excludes_protected
+    (tr : Nat → AxilFilterIn) (Protected : BitVec 32 → Prop) (t : Nat)
+    (hEn : (tr t).cfg.disable_filter = 0#1)
+    (hDisj : ∀ a, InAnyRange a (tr t).cfg → ¬ Protected a)
+    (hGutter : ¬ Protected (tr t).cfg.gutter) :
+    ¬ Protected (evalFilter (tr t)).m.aw.addr ∧
+    ¬ Protected (evalFilter (tr t)).m.ar.addr := by
+  have ⟨hw, hr⟩ := evalFilter_trace_isolation tr t hEn
+  constructor
+  · rcases hw with hIn | hG
+    · exact hDisj _ hIn
+    · rw [hG]; exact hGutter
+  · rcases hr with hIn | hG
+    · exact hDisj _ hIn
+    · rw [hG]; exact hGutter
+
+/-! ## 6. Exact Alignment, Empty-Range, Top-Page Saturation & Reprogramming Theorems (`<= std3`) -/
+
+/-- **4 KiB page alignment:** `InRange` depends solely on `addr[31:12]`, ignoring the 12-bit
+in-page byte offset `addr[11:0]`. -/
+theorem inRange_page_aligned (a1 a2 : BitVec 32) (b l : BitVec 20)
+    (hSamePage : pageOf a1 = pageOf a2) :
+    InRange a1 b l ↔ InRange a2 b l := by
+  simp [InRange, hSamePage]
+
+/-- **Exact empty-range characterization:** a `(base, length)` range matches no address iff
+`length = 0` or `base = 0xFFFFF`. -/
+theorem inRange_empty_iff (b l : BitVec 20) :
+    (∀ addr : BitVec 32, ¬ InRange addr b l) ↔ l = 0#20 ∨ b = 0xFFFFF#20 := by
+  constructor
+  · intro hAll
+    by_cases hl : l = 0#20
+    · exact Or.inl hl
+    · by_cases hb : b = 0xFFFFF#20
+      · exact Or.inr hb
+      · exfalso
+        have h0n : (0#20 : BitVec 20).toNat = 0 := rfl
+        have hfn : (0xFFFFF#20 : BitVec 20).toNat = 0xFFFFF := rfl
+        have hlPos : 0 < l.toNat :=
+          Classical.byContradiction fun h0 =>
+            hl (BitVec.eq_of_toNat_eq (by omega))
+        have hbLt : b.toNat < 0xFFFFF := by
+          have := b.isLt
+          exact Classical.byContradiction fun hge =>
+            hb (BitVec.eq_of_toNat_eq (by omega))
+        let addr : BitVec 32 := b ++ 0#12
+        have hpg : pageOf addr = b := by
+          apply BitVec.eq_of_toNat_eq
+          dsimp only [pageOf, addr]
+          rw [extractLsb'_toNat_eq, BitVec.toNat_append]
+          simp only [BitVec.toNat_ofNat, Nat.zero_mod, Nat.or_zero, Nat.shiftRight_eq_div_pow,
+            Nat.shiftLeft_eq]
+          have hpow : b.toNat * 2 ^ 12 / 2 ^ 12 = b.toNat :=
+            Nat.mul_div_cancel b.toNat (by decide)
+          rw [hpow]
+          exact Nat.mod_eq_of_lt b.isLt
+        apply hAll addr
+        refine ⟨by rw [hpg]; exact Nat.le_refl _, ?_⟩
+        rw [hpg]
+        dsimp only [satBoundNat]
+        omega
+  · intro hEmpty addr hIn
+    rcases hIn with ⟨hlo, hhi⟩
+    dsimp only [satBoundNat] at hhi
+    rcases hEmpty with rfl | rfl
+    · simp at hhi; omega
+    · have : (0xFFFFF#20 : BitVec 20).toNat = 0xFFFFF := rfl
+      rw [this] at hlo hhi
+      omega
+
+/-- **Top-page unmatchability (RTL saturation quirk):** because `bounds[k]` saturates at
+`20'hFFFFF` and the upper check is strict `<`, no address in the top 4 KiB page
+(`0xFFFF_F000 .. 0xFFFF_FFFF`) can ever satisfy `InRange`, regardless of `base` and `length`. -/
+theorem inRange_top_page_unmatchable (addr : BitVec 32) (b l : BitVec 20)
+    (hTop : pageOf addr = 0xFFFFF#20) : ¬ InRange addr b l := by
+  intro ⟨_, hhi⟩
+  rw [hTop] at hhi
+  dsimp only [satBoundNat] at hhi
+  have : (0xFFFFF#20 : BitVec 20).toNat = 0xFFFFF := rfl
+  rw [this] at hhi
+  omega
+
+/-- **Top-page always redirects to gutter when filter is enabled:** for any configuration with
+`disable_filter = 0`, any address with `addr[31:12] = 0xFFFFF` is redirected to `cfg.gutter`. -/
+theorem evalFilter_top_page_always_gutter (inp : AxilFilterIn)
+    (hEn : inp.cfg.disable_filter = 0#1)
+    (hTop : pageOf inp.s.aw.addr = 0xFFFFF#20) :
+    (evalFilter inp).m.aw.addr = inp.cfg.gutter := by
+  refine (evalFilter_disallowed_write inp hEn ?_).1
+  rintro ⟨k, hk⟩
+  exact inRange_top_page_unmatchable _ _ _ hTop hk
+
+/-- **Post-reset default configuration (`base = 0`, `length = 0`, `disable_filter = 0`):**
+blocks all addresses and redirects every read and write to `gutter` (which resets to `0x0000_0000`
+in `bio_bdma`). -/
+theorem evalFilter_all_zero_blocks_all (inp : AxilFilterIn)
+    (hBase : ∀ k : Fin 4, cfgBase inp.cfg k = 0#20)
+    (hLen : ∀ k : Fin 4, cfgLength inp.cfg k = 0#20)
+    (hEn : inp.cfg.disable_filter = 0#1) :
+    (evalFilter inp).m.aw.addr = inp.cfg.gutter ∧
+    (evalFilter inp).m.ar.addr = inp.cfg.gutter := by
+  have hNone : ∀ a, ¬ InAnyRange a inp.cfg := by
+    intro a ⟨k, hk⟩
+    rw [hBase k, hLen k] at hk
+    exact (inRange_empty_iff 0#20 0#20).mpr (Or.inl rfl) a hk
+  exact ⟨(evalFilter_disallowed_write inp hEn (hNone _)).1,
+         (evalFilter_disallowed_read inp hEn (hNone _)).1⟩
+
+/-- **Mid-transaction reprogramming instability witness (`bio_bdma.sv:2528-2529`):**
+because `axil_filter` is purely combinational, holding `s.aw.valid = 1` (with `m.awready = 0`)
+while reprogramming `cfg` from allowing `addr` to disallowing `addr` (with `gutter ≠ addr`)
+immediately mutates `m.aw.addr` from `addr` to `gutter` while `m.aw.valid` stays `1`, violating
+AXI4-Lite payload stability. -/
+theorem evalFilter_reprogram_mid_transaction
+    (req : AxilReq) (rsp : AxilRsp) (cfg1 cfg2 : AxilFilterCfg)
+    (hValid : req.aw.valid = 1#1)
+    (hAllow1 : FilterAllowed req.aw.addr cfg1)
+    (hEn2 : cfg2.disable_filter = 0#1)
+    (hDeny2 : ¬ InAnyRange req.aw.addr cfg2)
+    (hNeq : cfg2.gutter ≠ req.aw.addr) :
+    (evalFilter { s := req, m := rsp, cfg := cfg1 }).m.aw.valid = 1#1 ∧
+    (evalFilter { s := req, m := rsp, cfg := cfg2 }).m.aw.valid = 1#1 ∧
+    (evalFilter { s := req, m := rsp, cfg := cfg1 }).m.aw.addr = req.aw.addr ∧
+    (evalFilter { s := req, m := rsp, cfg := cfg2 }).m.aw.addr = cfg2.gutter ∧
+    (evalFilter { s := req, m := rsp, cfg := cfg1 }).m.aw.addr ≠
+      (evalFilter { s := req, m := rsp, cfg := cfg2 }).m.aw.addr := by
+  have h1 := evalFilter_allowed_write { s := req, m := rsp, cfg := cfg1 } hAllow1
+  have h2 := evalFilter_disallowed_write { s := req, m := rsp, cfg := cfg2 } hEn2 hDeny2
+  refine ⟨by rw [h1.1, hValid], by rw [h2.2.1, hValid], by rw [h1.1], h2.1, ?_⟩
+  rw [h1.1, h2.1]
+  exact hNeq.symm
+
+/-- Non-vacuity witness showing both allowed forwarding and disallowed gutter-redirect occur on
+concrete Baochip-1x memory addresses (`0x6000_0000` range vs `0x6001_0000` redirected to gutter
+`0x7FFF_FFFC`). -/
+theorem evalFilter_nonvacuous_witness :
+    let base : QVec (BitVec 20) 4 := .cons 0x60000#20 (.cons 0#20 (.cons 0#20 (.cons 0#20 .nil)))
+    let len  : QVec (BitVec 20) 4 := .cons 0x00010#20 (.cons 0#20 (.cons 0#20 (.cons 0#20 .nil)))
+    let cfg  : AxilFilterCfg :=
+      { base := base, length := len, gutter := 0x7FFFFFFC#32, disable_filter := 0#1 }
+    filterAddr 0x60000004#32 cfg = 0x60000004#32 ∧
+    filterAddr 0x60010000#32 cfg = 0x7FFFFFFC#32 ∧
+    filterAddr 0xFFFFF000#32 cfg = 0x7FFFFFFC#32 := by
+  decide
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter

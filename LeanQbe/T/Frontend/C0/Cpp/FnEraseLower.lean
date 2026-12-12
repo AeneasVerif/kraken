@@ -1113,6 +1113,14 @@ private partial def preHasRaiiDtor (sym : SymbolTable) (ss : List CppStmt) : Boo
     | .block sub => preHasRaiiDtor sym sub
     | _ => false
 
+private def preHasUnscopedTempClosure (ss : List CppStmt) : Bool :=
+  ss.any fun
+    | .decl _ nm _ | .ctorDecl _ nm _ => nm.startsWith "__fnref_tmp_"
+    | _ => false
+
+private def preMustStayScoped (sym : SymbolTable) (ss : List CppStmt) : Bool :=
+  preHasRaiiDtor sym ss || preHasUnscopedTempClosure ss
+
 private def lookupFieldTyFnRef? (sym : SymbolTable) (clsNm fld : String) : Option QualType :=
   (sym.classes.get? clsNm).bind fun ci =>
     (clsNm :: ci.ancestors).findSome? fun anc =>
@@ -1385,6 +1393,9 @@ mutual
         let (pre, e') ← withIsolatedFnRefPre (rwFnRefExpr rc e)
         if pre.isEmpty then pure ([.decl ty nm (.expr e')], nextRc)
         else if !ty.isRef && !tyHasRaiiOrNonCopy rc.sym ty then
+          if (lookupFnRefSig? rc.sym ty).isSome && preHasUnscopedTempClosure pre then
+            throw ("cannot bind reference/object to temporary capturing callable " ++
+              s!"in declaration '{nm}' (bind callable to a local variable first)")
           if !ty.isConst then
             pure ([.decl ty nm .zeroInit, .block (pre ++ [.assign (.var nm) none e'])], nextRc)
           else
@@ -1395,12 +1406,13 @@ mutual
               .block (pre ++ [.assign (.var res) none e']),
               .decl ty nm (.expr (.var res))
             ], nextRc)
-        else if !preHasRaiiDtor rc.sym pre then
+        else if !preMustStayScoped rc.sym pre then
           pure (pre ++ [.decl ty nm (.expr e')], nextRc)
         else if ty.isRef then
           let initIsRef := (inferFnRefExprTy? rc e).map (·.isRef) |>.getD true
           let innerTy := ty.stripRef
-          if !initIsRef && innerTy.isConst && !tyHasRaiiOrNonCopy rc.sym innerTy then
+          if !initIsRef && innerTy.isConst && !tyHasRaiiOrNonCopy rc.sym innerTy &&
+              (lookupFnRefSig? rc.sym innerTy).isNone then
             let res ← freshFnRefTmp "fr_res"
             let resTy := { innerTy with isConst := false }
             pure ([
@@ -1409,10 +1421,10 @@ mutual
               .decl ty nm (.expr (.var res))
             ], nextRc)
           else
-            throw ("cannot hoist RAII temporary callable across reference declaration " ++
-              s!"'{nm}' (bind callable to a local variable first)")
+            throw ("cannot bind reference/object to temporary capturing callable " ++
+              s!"in declaration '{nm}' (bind callable to a local variable first)")
         else
-          throw ("cannot hoist RAII temporary callable across non-copyable declaration " ++
+          throw ("cannot hoist temporary capturing callable across non-copyable declaration " ++
             s!"'{nm}' (bind callable to a local variable first)")
       | .ctorArgs [.call [ctorFn] isG cargs] =>
         let mut preOut : List CppStmt := []
@@ -1424,33 +1436,35 @@ mutual
           else
             match inferFnRefExprTy? rc a with
             | some aTy =>
-              if !aTy.isRef && !tyHasRaiiOrNonCopy rc.sym aTy then
+              if !aTy.isRef && !tyHasRaiiOrNonCopy rc.sym aTy &&
+                  (lookupFnRefSig? rc.sym aTy).isNone then
                 let aTmp ← freshFnRefTmp "fr_arg"
                 preOut := preOut ++ [
                   .decl { aTy with isConst := false } aTmp .zeroInit,
                   .block (aPre ++ [.assign (.var aTmp) none a'])
                 ]
                 cargs' := cargs' ++ [.var aTmp]
-              else if !preHasRaiiDtor rc.sym aPre then
+              else if !preMustStayScoped rc.sym aPre then
                 preOut := preOut ++ aPre
                 cargs' := cargs' ++ [a']
               else
-                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                throw ("cannot hoist temporary capturing callable inside constructor argument " ++
                   s!"for '{nm}' (bind callable to a local variable first)")
             | none =>
-              if !preHasRaiiDtor rc.sym aPre then
+              if !preMustStayScoped rc.sym aPre then
                 preOut := preOut ++ aPre
                 cargs' := cargs' ++ [a']
               else
-                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                throw ("cannot hoist temporary capturing callable inside constructor argument " ++
                   s!"for '{nm}' (bind callable to a local variable first)")
         pure (preOut ++ [.decl ty nm (.ctorArgs [.call [ctorFn] isG cargs'])], nextRc)
       | .ctorArgs es =>
         let (pre, es') ← withIsolatedFnRefPre (es.mapM (rwFnRefExpr rc))
         if pre.isEmpty then pure ([.decl ty nm (.ctorArgs es')], nextRc)
-        else if !preHasRaiiDtor rc.sym pre then pure (pre ++ [.decl ty nm (.ctorArgs es')], nextRc)
+        else if !preMustStayScoped rc.sym pre then
+          pure (pre ++ [.decl ty nm (.ctorArgs es')], nextRc)
         else
-          throw ("cannot hoist RAII temporary callable inside constructor arguments " ++
+          throw ("cannot hoist temporary capturing callable inside constructor arguments " ++
             s!"for '{nm}' (bind callable to a local variable first)")
     | .ifStmt c t e? =>
       let (cPre, c') ← withIsolatedFnRefPre (rwFnRefExpr rc c)
@@ -1582,10 +1596,10 @@ mutual
             | other => innerTgts := innerTgts ++ [other]
           let innerCall := CppStmt.callStmt innerTgts fn' isG' args'
           pure (preDecls ++ [.block (pre ++ [innerCall])] ++ postDecls, nextRc)
-        else if !preHasRaiiDtor rc.sym pre then
+        else if !preMustStayScoped rc.sym pre then
           pure (pre ++ [stmt'], nextRc)
         else
-          throw ("cannot hoist RAII temporary callable across non-copyable multi-return " ++
+          throw ("cannot hoist temporary capturing callable across non-copyable multi-return " ++
             "declaration (bind callable to a local variable first)")
     | other =>
       let (pre, other') ← withIsolatedFnRefPre
@@ -1593,9 +1607,9 @@ mutual
           (fun sub => rwFnRefSingleAsBlock rc sub) other)
       if pre.isEmpty then pure ([other'], rc)
       else if stmtDeclaresVar other' then
-        if !preHasRaiiDtor rc.sym pre then pure (pre ++ [other'], rc)
+        if !preMustStayScoped rc.sym pre then pure (pre ++ [other'], rc)
         else
-          throw ("cannot hoist RAII temporary callable across declaration " ++
+          throw ("cannot hoist temporary capturing callable across declaration " ++
             "(bind callable to a local variable first)")
       else pure ([.block (pre ++ [other'])], rc)
 end

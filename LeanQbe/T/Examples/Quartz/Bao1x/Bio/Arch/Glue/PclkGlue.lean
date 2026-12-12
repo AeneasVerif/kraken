@@ -258,6 +258,87 @@ theorem qIrqGlue_wf : qIrqGlue.Wf :=
 theorem qPclkGlue_wf : qPclkGlue.Wf :=
   QSeqModule.wf_of_roundtrip _ rfl (fun _ _ => rfl)
 
+/-! ## 5. Functional Theorems (`<= std3`) -/
+
+/-- Asynchronous active-low reset clears all 4 `irq` flops to `0#4` (`irq_agg_q` has no reset). -/
+theorem qIrqGlue_reset (st : IrqGlueState) (inp : IrqGlueIn) (hrst : inp.reset_n = 0#1) :
+    (IrqGlueState.ofQ
+      (qIrqGlue.stepFn (IrqGlueState.toQ st) (IrqGlueIn.toQ inp)).1).irq = 0#4 := by
+  cases inp with
+  | mk reset_n ev m0 m1 m2 m3 edge =>
+    dsimp only at hrst; subst hrst; rfl
+
+/-- Exact per-channel IRQ update (`reset_n = 1`), documenting the silicon quirk on
+`bio_bdma.sv:1067` where edge-triggered mode on every channel `i ∈ 0..3` gates against
+`~st.irq_agg_q` (channel 0's previous aggregate) rather than channel `i`'s own history. -/
+theorem qIrqGlue_step_spec (st : IrqGlueState) (inp : IrqGlueIn) (hrst : inp.reset_n = 1#1) :
+    let next := IrqGlueState.ofQ
+      (qIrqGlue.stepFn (IrqGlueState.toQ st) (IrqGlueIn.toQ inp)).1
+    let a0 := (inp.irqmask0 &&& inp.aggregated_events) != 0#32
+    let a1 := (inp.irqmask1 &&& inp.aggregated_events) != 0#32
+    let a2 := (inp.irqmask2 &&& inp.aggregated_events) != 0#32
+    let a3 := (inp.irqmask3 &&& inp.aggregated_events) != 0#32
+    let prev0 := st.irq_agg_q.getLsbD 0
+    next.irq_agg_q = BitVec.ofBool a0 ∧
+    next.irq.getLsbD 0 = (if inp.irq_edge.getLsbD 0 then a0 && !prev0 else a0) ∧
+    next.irq.getLsbD 1 = (if inp.irq_edge.getLsbD 1 then a1 && !prev0 else a1) ∧
+    next.irq.getLsbD 2 = (if inp.irq_edge.getLsbD 2 then a2 && !prev0 else a2) ∧
+    next.irq.getLsbD 3 = (if inp.irq_edge.getLsbD 3 then a3 && !prev0 else a3) := by
+  cases st with
+  | mk prev irq =>
+    cases inp with
+    | mk reset_n ev m0 m1 m2 m3 edge =>
+      dsimp only at hrst; subst hrst
+      let a0 := BitVec.ofBool (BitVec.ofBool ((m0 &&& ev) == 0#32) == 0#1)
+      let a1 := BitVec.ofBool (BitVec.ofBool ((m1 &&& ev) == 0#32) == 0#1)
+      let a2 := BitVec.ofBool (BitVec.ofBool ((m2 &&& ev) == 0#32) == 0#1)
+      let a3 := BitVec.ofBool (BitVec.ofBool ((m3 &&& ev) == 0#32) == 0#1)
+      let i0 := if (edge.extractLsb' 0 1 != 0#1) = true then
+        a0 &&& BitVec.ofBool (prev == 0#1) else a0
+      let i1 := if (edge.extractLsb' 1 1 != 0#1) = true then
+        a1 &&& BitVec.ofBool (prev == 0#1) else a1
+      let i2 := if (edge.extractLsb' 2 1 != 0#1) = true then
+        a2 &&& BitVec.ofBool (prev == 0#1) else a2
+      let i3 := if (edge.extractLsb' 3 1 != 0#1) = true then
+        a3 &&& BitVec.ofBool (prev == 0#1) else a3
+      let st0 := IrqGlueState.mk prev irq
+      let inp0 := IrqGlueIn.mk 1#1 ev m0 m1 m2 m3 edge
+      have hqEq :
+          (IrqGlueState.ofQ (qIrqGlue.stepFn (IrqGlueState.toQ st0)
+            (IrqGlueIn.toQ inp0)).1).irq_agg_q = a0 := rfl
+      have hirqEq :
+          (IrqGlueState.ofQ (qIrqGlue.stepFn (IrqGlueState.toQ st0)
+            (IrqGlueIn.toQ inp0)).1).irq =
+          (i3 ++ (i2 ++ (i1 ++ i0).cast (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast
+            (Nat.add_comm 1 3) := rfl
+      dsimp only [st0, inp0] at hqEq hirqEq
+      dsimp only
+      rw [hqEq, hirqEq]
+      dsimp only [i0, i1, i2, i3, a0, a1, a2, a3, bne]
+      have h : ∀ (p : BitVec 1) (ed : BitVec 4) (z0 z1 z2 z3 : Bool),
+          let b0 := BitVec.ofBool (BitVec.ofBool z0 == 0#1)
+          let b1 := BitVec.ofBool (BitVec.ofBool z1 == 0#1)
+          let b2 := BitVec.ofBool (BitVec.ofBool z2 == 0#1)
+          let b3 := BitVec.ofBool (BitVec.ofBool z3 == 0#1)
+          let j0 :=
+            if (ed.extractLsb' 0 1 != 0#1) = true then b0 &&& BitVec.ofBool (p == 0#1) else b0
+          let j1 :=
+            if (ed.extractLsb' 1 1 != 0#1) = true then b1 &&& BitVec.ofBool (p == 0#1) else b1
+          let j2 :=
+            if (ed.extractLsb' 2 1 != 0#1) = true then b2 &&& BitVec.ofBool (p == 0#1) else b2
+          let j3 :=
+            if (ed.extractLsb' 3 1 != 0#1) = true then b3 &&& BitVec.ofBool (p == 0#1) else b3
+          let r := (j3 ++ (j2 ++ (j1 ++ j0).cast (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast
+            (Nat.add_comm 1 3)
+          b0 = BitVec.ofBool !z0 ∧
+          r.getLsbD 0 = (if ed.getLsbD 0 = true then !z0 && !p.getLsbD 0 else !z0) ∧
+          r.getLsbD 1 = (if ed.getLsbD 1 = true then !z1 && !p.getLsbD 0 else !z1) ∧
+          r.getLsbD 2 = (if ed.getLsbD 2 = true then !z2 && !p.getLsbD 0 else !z2) ∧
+          r.getLsbD 3 = (if ed.getLsbD 3 = true then !z3 && !p.getLsbD 0 else !z3) := by
+        decide
+      exact h prev edge ((m0 &&& ev) == 0#32) ((m1 &&& ev) == 0#32)
+        ((m2 &&& ev) == 0#32) ((m3 &&& ev) == 0#32)
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue

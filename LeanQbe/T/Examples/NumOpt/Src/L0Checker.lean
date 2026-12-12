@@ -21,6 +21,8 @@ Note: `Spec/L0BnbDuality.lean` proves the mathematical soundness of the `L0B1` p
 whereas `bwenL0CheckerMod` itself has only C0 IR elaboration and `fns_wf` (no Lean WP / `ModuleOk`
 code proofs). For the directly `ModuleOk`-verified x86-64 solver, see `bwen_l0_verified_solver.h`,
 `NumOpt.L0Proc`, and `NativeNumOptL0Solver`.
+Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@db815b33e565`,
+`bwen_l0_checker.h@22b7c7121f26`.
 -/
 
 set_option autoImplicit false

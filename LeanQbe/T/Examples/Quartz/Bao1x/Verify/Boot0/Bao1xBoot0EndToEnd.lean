@@ -26,7 +26,7 @@ import LeanQbe.T.OpsLemmas
 # Baochip-1x `boot0` End-to-End Formal Verification — Public Auditor Entrypoint
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Bao1xBoot0EndToEnd`)
 
-Single top-level public entrypoint composing all `80` verified `Boot0` modules (`79` core +
+Single top-level public entrypoint composing all `93` verified `Boot0` modules (`92` core +
 `Bao1xBoot0EndToEnd`) directly over the exact `93,296`-byte official `v0.10.0` `bao1x-boot0.img`
 binary (commit `5397e1b48`, `baobit` `441559d7e1984623ec0a52f60f90240c740b6c41`, load address
 `0x6000_0000`, SHA-256 `c16498abcbbdd4d5eadc9cfb9bc2db4087b54bdc98bb3d10a29bd1b30f6ab97f`,
@@ -49,8 +49,8 @@ zero-`native_decide`, zero-`bv_decide`, and zero-custom-axiom:
    `IrqArray13` W1C & IRQ, `CramsocTimer`, `BothAdaptersHwInv`, `CsrBridgeHwInv` & AW/AR mutex) +
    all 5 M0 `p_axi_*` channels & BOTH write + read handshakes
    (`Boot0SiliconInNetlistAndM0Verified`), 3-aperture AXI4 routing & `Kraken ↔ VexRiscv` decoder
-   agreement, `AuditCaveats` discharge, full `EarlyInitComplete`, and all `20` `die_no_std` traps
-   (`TrappedInBoot0`).
+   agreement, `AuditCaveats` discharge, full `EarlyInitComplete`, and `abort` / `_resume_context` /
+   all `20` `die_no_std` traps (`TrappedInBoot0`).
 2. **`bao1xBoot0_noncrypto_boot_security_endToEnd`** — Whole-binary CFG non-escape
    (`0x6000_6a68: c.jr t0` sole ROM exit), policy dichotomy, `validate_image` soundness,
    `erase_secrets` soundness (`SecretsWipedStrongSpec`), developer-key wipe forcing, and end-to-end
@@ -65,14 +65,18 @@ zero-`native_decide`, zero-`bv_decide`, and zero-custom-axiom:
    self-sig + all 5 Ed25519 machine-code gate theorems (`Boot0Ed25519RodataAndGatesVerified`), and
    the Phase-2B Ed25519 machine-code + pure-algebraic RFC 8032 Straus finale bundle
    (`Phase2BEd25519Verified`, incl. `decompress`, `strausCompress`, `scalarMontMul`, `sigTryFrom`,
-   and `strausVerifyPrehashedStrict`).
+   `strausVerifyPrehashedStrict`, hardware `COMBOHASH` SHA-256/SHA-512/`Sha512::finalize` drivers,
+   full 837-insn `verify_raw`, zero-cryptographic-assumption `SigCheckRunContract`, and crown-jewel
+   `rust_entry` RFC 8032 end-to-end boot security).
 4. **`bao1xBoot0_endToEnd_nonvacuity_witness`** — Concrete `MmioEnv 32`, concrete `Mem 32`
    (`bao1xBoot0Bytes` at `0x6000_0000` + mapped 2 MiB SRAM, M0/M1 unmapped), live concrete
    `Boot0Steps` executions (`0x6000_0000 → PC_START / PC_RUST_ENTRY → CoreUser`,
    `jump_to → JumpedToBoot1`, `die_no_std → TrappedInBoot0`), `Boot0PolicyExecution.trapped`
    inhabitation, prefix-faithful `Sha512HasherHolds` / `CombohashDigestSegment`, full 192-byte
-   `MemHasVerifyingKey` for all 4 root keys, real strict RFC 8032 Ed25519ph signature witness, and
-   parametric `∀ hRun, SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun`.
+   `MemHasVerifyingKey` for all 4 root keys, real strict RFC 8032 Ed25519ph signature witness,
+   parametric `∀ hRun, SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun`, concrete
+   `COMBOHASH` SHA-256/SHA-512/`Sha512::finalize` driver witnesses, and zero-hypothesis concrete
+   inhabitation of full `OuterWrapperContracts env` (`outerWrapperContracts_concrete_nonvacuous`).
 -/
 
 set_option autoImplicit false
@@ -506,7 +510,7 @@ structure Boot0SiliconInNetlistAndM0Verified : Prop where
     Kraken.RISCV.decode16 .RV32 c = some ins →
     DecodeSpecs.rv32LegalEval (DecodeSpecs.rvcDecompEval c) = 1#1) ∧
   boot0AuditCaveats.holds ∧
-  -- 4. Full `EarlyInitComplete` (from `0x6000_0000`) + `20` `die_no_std` traps (`TrappedInBoot0`)
+  -- 4. Full `EarlyInitComplete` (from `0x6000_0000`) + `abort`/`_resume_context`/`20` `die_no_std`
   (∀ st0 (hD : DuartReadyLiveness env) (hT : Timer0PendingLiveness env)
     (hP : ∀ t, env.mmioRead t (HW_SYSCTRL_BASE + 0x010#32) 32 &&& 1#32 = 1#32)
     (hH : CombohashDoneLiveness env) (hPc : st0.mach.pc = pc64 BOOT0_START)
@@ -515,8 +519,17 @@ structure Boot0SiliconInNetlistAndM0Verified : Prop where
     ∃ nEnd stEnd, Boot0Steps env nEnd st0 stEnd ∧ stEnd.mach.pc = pc64 0x6000_44b4#32 ∧
       Bao1xMmioMemLayout stEnd.mach.data.dmem ∧ SramMapped stEnd.mach.data.dmem ∧
       EarlyInitComplete stEnd.mach.data.csrs stEnd.mmioLog) ∧
-  (∀ base ∈ dieNoStdSelfLoopBases, ∀ (k : Fin 17) (st : MmioState 32),
-    st.mach.pc = pc64 (base + BitVec.ofNat 32 (2 * k.val)) → TrappedInBoot0 env st)
+  ((∀ st : MmioState 32, st.mach.pc = pc64 PC_ABORT_HALT → TrappedInBoot0 env st) ∧
+   (∀ st : MmioState 32, st.mach.pc = pc64 PC_ABORT → Bao1xMmioMemLayout st.mach.data.dmem →
+     TrappedInBoot0 env st) ∧
+   (DuartReadyLiveness env →
+     ∀ st : MmioState 32, st.mach.pc = pc64 PC_ABORT → Bao1xMmioMemLayout st.mach.data.dmem →
+       ∃ n stHalt, Boot0Steps env n st stHalt ∧ stHalt.mach.pc = pc64 PC_ABORT_HALT ∧
+         HasMmioEvent stHalt.mmioLog (.write HW_DUART_BASE 0x75#32 32) ∧
+         TrappedInBoot0 env stHalt) ∧
+   (∀ st : MmioState 32, st.mach.pc = pc64 PC_RESUME_CONTEXT_HALT → TrappedInBoot0 env st) ∧
+   (∀ base ∈ dieNoStdSelfLoopBases, ∀ (k : Fin 17) (st : MmioState 32),
+     st.mach.pc = pc64 (base + BitVec.ofNat 32 (2 * k.val)) → TrappedInBoot0 env st))
 
 /-- **HEADLINE THEOREM 1 — Silicon POR Reset, In-Netlist Peripherals, M0 Pins, Aperture/Decoder
 Bridge, `AuditCaveats` Discharge, & Full `EarlyInitComplete`
@@ -544,7 +557,7 @@ theorem bao1xBoot0_silicon_reset_caveats_and_earlyInit (env : MmioEnv 32) :
   refine ⟨?_, ⟨?_, ?_⟩, ?_, bao1xBoot0_decode_agrees_with_vexRiscv.1,
     bao1xBoot0_decode_agrees_with_vexRiscv.2.2,
     (bao1xBoot0_discharges_auditCaveats env).1, ?_,
-    (bao1xBoot0_abort_and_die_trapped env).2.2.2.2⟩
+    bao1xBoot0_abort_and_die_trapped env⟩
   · intro _ _ _ _ hCert a0 inputs ramTrace hP0 hA0 hR0 hT0
     have h := baochip1xSilicon_reset_to_boot0_entry hCert a0 inputs ramTrace hP0 hA0 hR0 hT0
     exact ⟨h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.1,
@@ -826,15 +839,207 @@ structure Phase2BEd25519ExtendedVerified (env : MmioEnv 32) : Prop where
        R'.Equiv (edPointAdd (edScalarmult S edPointBase) (edScalarmult h (edPointNeg A)))) →
       edPointEncode R' = sigBytes.take 32 → ed25519phVerifyStrictSpec pkBytes sigBytes ctx msg
 
-/-- **Phase-2B Ed25519 Machine-Code & Pure-Algebraic RFC 8032 Finale Bundle:**
+/-- **Phase-2B Grand Finale Bundle — Hardware `COMBOHASH` Drivers, Full 837-Insn `verify_raw`,
+& Zero-Cryptographic-Assumption RFC 8032 `validate_image` / `rust_entry` Closure:**
+Packages the complete machine-code proofs of all 3 hardware `COMBOHASH` drivers
+(`bao1xBoot0_combohash_sha256_compress_block_correct`,
+`bao1xBoot0_combohash_sha512_compress_blocks_correct`, `bao1xBoot0_sha512_finalize_correct`),
+full 837-insn `VerifyingKey::verify_raw` (`bao1xBoot0_verify_raw_correct`, zero unproved callees),
+zero-cryptographic-assumption `bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`, and crown-jewel
+`bao1xBoot0_rustEntry_rfc8032_endToEnd` (parameterized only over external `CombohashDoneLiveness`,
+caller SRAM frame `InSramSpan spVal 1352`, strict-arm `hMsgNoWrap`, and the 3 multi-call-safe
+`mmioLog`/`sp`-scoped `FirstReturnSteps` return-uniqueness premises). -/
+structure Phase2BEd25519FinaleVerified (env : MmioEnv 32) : Prop where
+  combohashSha256 : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase blkPtr ra : BitVec 32) (stackW : Nat → BitVec 32) (blk : List UInt8),
+      Bao1xMmioMemLayout st.mach.data.dmem → CombohashDriver.CombohashDoneLiveness env →
+      st.mach.pc = pc64 CombohashDriver.PC_SHA256_COMPRESS_BLOCK →
+      st.mach.data.regs.get .sp = spBase + 32#32 →
+      st.mach.data.regs.get .a0 = HW_COMBOHASH_BASE → st.mach.data.regs.get .a1 = blkPtr →
+      st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      spBase.toNat % 4 = 0 → InSramSpan spBase 32 →
+      blkPtr.toNat % 4 = 0 → blkPtr.toNat + 64 < 2 ^ 32 → blk.length = 64 →
+      ((CryptoRegionV2.word spBase 8 stackW).asSep ⋆ Eq (blk.At blkPtr) ⋆ frame)
+        st.mach.data.dmem →
+      ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32)
+        (pfx : List (MmioEvent 32)) (vDone : BitVec 32),
+        Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+        HasOrderedMmio pfx (CombohashDriver.combohashSha256BlockWrites blk) ∧
+        vDone &&& 1#32 = 1#32 ∧ HasMmioEvent pfx (.read CombohashDriver.COMBOHASH_SFR_FR vDone 32) ∧
+        HasMmioEvent pfx (.write CombohashDriver.COMBOHASH_SFR_OPT2 0#32 32) ∧
+        st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 32#32 ∧
+        (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        Bao1xMmioMemLayout st'.mach.data.dmem ∧
+        ((CryptoRegionV2.word spBase 8 stackW').asSep ⋆ Eq (blk.At blkPtr) ⋆ frame)
+          st'.mach.data.dmem
+  combohashSha512 : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase srcPtr ra : BitVec 32) (nBlocks : Nat)
+      (stackW : Nat → BitVec 32) (srcBytes : List UInt8),
+      Bao1xMmioMemLayout st.mach.data.dmem → CombohashDriver.CombohashDoneLiveness env →
+      st.mach.pc = pc64 CombohashDriver.PC_SHA512_COMPRESS_BLOCKS →
+      st.mach.data.regs.get .sp = spBase + 64#32 →
+      st.mach.data.regs.get .a0 = HW_COMBOHASH_BASE → st.mach.data.regs.get .a1 = srcPtr →
+      st.mach.data.regs.get .a2 = BitVec.ofNat 32 nBlocks →
+      st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 → 0 < nBlocks →
+      spBase.toNat % 4 = 0 → InSramSpan spBase 64 →
+      srcPtr.toNat % 4 = 0 → srcPtr.toNat + 128 * nBlocks < 2 ^ 32 →
+      srcBytes.length = 128 * nBlocks →
+      ((CryptoRegionV2.word spBase 16 stackW).asSep ⋆ Eq (srcBytes.At srcPtr) ⋆ frame)
+        st.mach.data.dmem →
+      ∃ (k : Nat) (st' : MmioState 32) (stackW' : Nat → BitVec 32) (pfx : List (MmioEvent 32)),
+        Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+        HasOrderedMmio pfx (CombohashDriver.combohashPrefixWrites srcBytes) ∧
+        st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 64#32 ∧
+        (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        Bao1xMmioMemLayout st'.mach.data.dmem ∧
+        ((CryptoRegionV2.word spBase 16 stackW').asSep ⋆ Eq (srcBytes.At srcPtr) ⋆ frame)
+          st'.mach.data.dmem
+  sha512Finalize : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+      (spBase hasherPtr outPtr ra : BitVec 32) (stackW outW : Nat → BitVec 32)
+      (payload : List UInt8),
+      Bao1xMmioMemLayout st.mach.data.dmem → CombohashDriver.CombohashDoneLiveness env →
+      st.mach.pc = pc64 CombohashDriver.PC_SHA512_FINALIZE →
+      st.mach.data.regs.get .sp = spBase + 304#32 →
+      st.mach.data.regs.get .a0 = outPtr → st.mach.data.regs.get .a1 = hasherPtr →
+      st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+      spBase.toNat % 4 = 0 → InSramSpan spBase 304 →
+      hasherPtr.toNat % 4 = 0 → InSramSpan hasherPtr 168 →
+      outPtr.toNat % 4 = 0 → InSramSpan outPtr 64 →
+      ((CryptoRegionV2.word spBase 76 stackW).asSep ⋆
+        Eq ((CombohashDriver.sha512HasherStateBytes payload).At hasherPtr) ⋆
+        (CryptoRegionV2.word outPtr 16 outW).asSep ⋆ frame) st.mach.data.dmem →
+      ∃ (k : Nat) (st' : MmioState 32) (pfx : List (MmioEvent 32)),
+        Boot0Steps env k st st' ∧ st'.mmioLog = pfx ++ st.mmioLog ∧
+        HasOrderedMmio pfx (CombohashDriver.combohashBlockStreamWrites
+          ((sha512Pad payload).drop (128 * (payload.length / 128)))) ∧
+        ((∀ j < 16, ∀ v,
+            HasMmioEvent pfx (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
+            v = CombohashDriver.bytesU32LEAt (sha512 payload) (4 * j)) →
+          HasOrderedMmio pfx (CombohashDriver.combohashDigestReadEvents (sha512 payload)) ∧
+          CombohashDriver.MemBytesAt st'.mach.data.dmem outPtr (sha512 payload)) ∧
+        st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
+        (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+        Bao1xMmioMemLayout st'.mach.data.dmem
+  verifyRaw : CombohashDriver.CombohashDoneLiveness env →
+      ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
+        (spBase pOut vkPtr sigPtr msgPtr ra : BitVec 32) (prehashed : Bool)
+        (stackW outInit axW ayW azW atW : Nat → BitVec 32) (pkB sigB : Nat → UInt8)
+        (msg : List UInt8) (A : ExtPoint),
+        Bao1xMmioMemLayout st.mach.data.dmem → MemReadsBytes st.mach.data.dmem msgPtr msg →
+        st.mach.pc = pc64 PC_VERIFY_RAW →
+        st.mach.data.regs.get .sp = spBase + BitVec.ofNat 32 (4 * 1856) →
+        st.mach.data.regs.get .a0 = pOut → st.mach.data.regs.get .a1 = vkPtr →
+        st.mach.data.regs.get .a2 = sigPtr →
+        st.mach.data.regs.get .a3 = (if prehashed then 1#32 else 0#32) →
+        st.mach.data.regs.get .a4 = msgPtr →
+        st.mach.data.regs.get .a5 = BitVec.ofNat 32 msg.length →
+        st.mach.data.regs.get .ra = ra → ra.toNat % 2 = 0 →
+        spBase.toNat % 4 = 0 → InSramSpan spBase (4 * 1856) →
+        pOut.toNat % 4 = 0 → InSramSpan pOut 32 → vkPtr.toNat + 192 < 2 ^ 32 →
+        (vkPtr.toNat + 192 ≤ (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat ∨
+         (BOOT0_START + BitVec.ofNat 32 RODATA_ED25519PH_DOM_OFF).toNat + 32 ≤ vkPtr.toNat) →
+        InSramSpan sigPtr 64 → msg.length < 2 ^ 32 → msgPtr.toNat + msg.length < 2 ^ 32 →
+        (msg.length = 0 ∨ spBase.toNat + 4 * 1856 ≤ msgPtr.toNat ∨
+         msgPtr.toNat + msg.length ≤ spBase.toNat) →
+        (128 ≤ msg.length - (if prehashed then 30 else 64) →
+          (msgPtr + BitVec.ofNat 32 (if prehashed then 30 else 64)).toNat % 4 = 0) →
+        Fe2625Bnd (2 ^ 26) axW → Fe2625Bnd (2 ^ 26) ayW →
+        Fe2625Bnd (2 ^ 26) azW → Fe2625Bnd (2 ^ 26) atW →
+        feVal axW % p25519 = A.X % p25519 → feVal ayW % p25519 = A.Y % p25519 →
+        feVal azW % p25519 = A.Z % p25519 → feVal atW % p25519 = A.T % p25519 →
+        leBytesToNat ((List.range 32).map (fun i => sigB (32 + i))) < edL →
+        (st.mach.data.dmem =⋆
+          (CryptoRegionV2.word spBase 1856 stackW).asSep ⋆
+          (CryptoRegionV2.word pOut 8 outInit).asSep ⋆
+          VerifyingKeyRegion vkPtr pkB axW ayW azW atW ⋆
+          (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame) →
+        let pkL : List UInt8 := (List.range 32).map pkB
+        let rL : List UInt8 := (List.range 32).map sigB
+        let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
+        let domPrefix : List UInt8 := if prehashed then ed25519phDom2 1 [] else []
+        let hMsg : List UInt8 := domPrefix ++ rL ++ pkL ++ msg
+        ∃ (k : Nat) (st' : MmioState 32) (pfxRd pfxWr : List (MmioEvent 32))
+          (rWords stackW' : Nat → BitVec 32) (rCalcB : Nat → UInt8),
+          Boot0Steps env k st st' ∧ st'.mmioLog = (pfxRd ++ pfxWr) ++ st.mmioLog ∧
+          pfxRd = ((List.range 16).map fun j =>
+            MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
+              (rWords j) 32).reverse ∧
+          (∀ a v w, MmioEvent.read a v w ∈ pfxWr → a = CombohashDriver.COMBOHASH_SFR_FR) ∧
+          HasOrderedMmio (pfxRd ++ pfxWr)
+            (vrSha512StreamWrites prehashed rL pkL msg ++
+             (List.range 16).map fun j =>
+               MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
+                 (rWords j) 32) ∧
+          st'.mach.pc = pc64 ra ∧
+          st'.mach.data.regs.get .sp = spBase + BitVec.ofNat 32 (4 * 1856) ∧
+          (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
+          Bao1xMmioMemLayout st'.mach.data.dmem ∧
+          (st'.mach.data.dmem =⋆
+            (CryptoRegionV2.word spBase 1856 stackW').asSep ⋆
+            (CryptoRegionV2.byte pOut 32 rCalcB).asSep ⋆
+            VerifyingKeyRegion vkPtr pkB axW ayW azW atW ⋆
+            (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame) ∧
+          (CombohashReadsMatch (pfxRd ++ pfxWr) hMsg →
+            VerifyRawRCalcSpec prehashed pkL rL sL msg A ((List.range 32).map rCalcB))
+  sigCheckRunContractRfc8032 : CombohashDriver.CombohashDoneLiveness env →
+      ∀ {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spVal sretPtr retPc : BitVec 32}
+        {dmem0 : Mem 32} {st0 stRet : MmioState 32}
+        (hRun : ValidateImageRun env cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
+        InSramSpan spVal 1352 →
+        (hdr.aadLen ≠ 0#32 →
+          (hRun.stSigCall.mach.data.regs.get .a1).toNat +
+          (hRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32) →
+        (∀ n st', Boot0Steps env n hRun.stFromCall st' →
+          st'.mach.pc = pc64 0x6000_ad70#32 → st'.mmioLog = hRun.stFromCall.mmioLog →
+          st'.mach.data.regs.get .sp = spVal →
+          FirstReturnSteps env n 0x6000_ad70#32 hRun.stFromCall st') →
+        (hdr.aadLen = 0#32 → ∀ k st', Boot0Steps env k hRun.stSigCall st' →
+          st'.mach.pc = pc64 0x6000_b66a#32 → st'.mach.data.regs.get .sp = spVal →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st') →
+        (hdr.aadLen ≠ 0#32 → ∀ k st', Boot0Steps env k hRun.stSigCall st' →
+          st'.mach.pc = pc64 0x6000_b5c4#32 → st'.mach.data.regs.get .sp = spVal →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') →
+        SigCheckRunContract env rfc8032Ed25519phOracle hRun
+  rustEntryRfc8032EndToEnd : CombohashDriver.CombohashDoneLiveness env →
+      ∀ {cfg : Boot0SecConfig} {hdr : SigBlockHeader} {spMain spVal : BitVec 32}
+        {dmem0 : Mem 32} {st0 stEnd : MmioState 32}
+        (hRun : RustEntryBootRun env cfg hdr spMain spVal dmem0 st0 stEnd),
+        InSramSpan spVal 1352 →
+        (hdr.aadLen ≠ 0#32 →
+          (hRun.valRun.stSigCall.mach.data.regs.get .a1).toNat +
+          (hRun.valRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32) →
+        (∀ n st', Boot0Steps env n hRun.valRun.stFromCall st' →
+          st'.mach.pc = pc64 0x6000_ad70#32 → st'.mmioLog = hRun.valRun.stFromCall.mmioLog →
+          st'.mach.data.regs.get .sp = spVal →
+          FirstReturnSteps env n 0x6000_ad70#32 hRun.valRun.stFromCall st') →
+        (hdr.aadLen = 0#32 → ∀ k st', Boot0Steps env k hRun.valRun.stSigCall st' →
+          st'.mach.pc = pc64 0x6000_b66a#32 → st'.mach.data.regs.get .sp = spVal →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          FirstReturnSteps env k 0x6000_b66a#32 hRun.valRun.stSigCall st') →
+        (hdr.aadLen ≠ 0#32 → ∀ k st', Boot0Steps env k hRun.valRun.stSigCall st' →
+          st'.mach.pc = pc64 0x6000_b5c4#32 → st'.mach.data.regs.get .sp = spVal →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          FirstReturnSteps env k 0x6000_b5c4#32 hRun.valRun.stSigCall st') →
+        (∃ N : Nat, Boot0Steps env N st0 stEnd) ∧ JumpedToBoot1 stEnd cfg.imgBase ∧
+        ∃ k : Fin 4,
+          ImageAcceptedUnderKey rfc8032Ed25519phOracle dmem0 cfg.imgBase hdr k ∧
+          (k.val = DEVELOPER_KEY_SLOT →
+            SecretsWipedStrongSpec stEnd.mmioLog ∧ SecretsWipedSpec stEnd.mmioLog)
+
+/-- **Phase-2B Ed25519 Machine-Code & Zero-Cryptographic-Assumption RFC 8032 Finale Bundle:**
 Packages the headline RV32IMAC machine-code theorems on `bao1x-boot0.img` — zero-assumption
 `FieldElement2625::{mul, pow22501}`, `EdwardsPoint::is_small_order`,
-`Scalar::non_adjacent_form(5)`, `NafLookupTable5::<ProjectiveNielsPoint>::from`, plus
-caller-bridged `FieldElement2625::square` (`square_internal` → `reduce`), AND `ext`
+`Scalar::non_adjacent_form(5)`, `NafLookupTable5::<ProjectiveNielsPoint>::from`, caller-bridged
+`FieldElement2625::square` (`square_internal` → `reduce`), `ext`
 (`Phase2BEd25519ExtendedVerified`: zero-assumption `decompress`, 256-iteration Straus +
 `compress`, `Scalar29::montgomery_mul` mod `edL`, `InternalSignature::try_from`, and
-`ed25519_straus_implies_verify_prehashed_strict`) — together with kernel-verified primality of
-`p25519`, Twisted-Edwards associativity, and the RFC 8032 Straus finale theorems. -/
+`ed25519_straus_implies_verify_prehashed_strict`), AND `finale` (`Phase2BEd25519FinaleVerified`:
+hardware `COMBOHASH` SHA-256/SHA-512/`Sha512::finalize` drivers, full 837-insn `verify_raw`,
+zero-cryptographic-assumption `SigCheckRunContract`, and `rust_entry` RFC 8032 end-to-end boot
+security) — together with kernel-verified `p25519_prime`, Twisted-Edwards associativity, and the
+RFC 8032 Straus finale theorems. -/
 structure Phase2BEd25519Verified (env : MmioEnv 32) : Prop where
   fe2625Mul : ∀ (st : MmioState 32) (frame : Mem 32 → Prop)
       (spBase pOut pA pB : BitVec 32) (stackW outInit aW bW : Nat → BitVec 32) (ra : BitVec 32),
@@ -1034,6 +1239,7 @@ structure Phase2BEd25519Verified (env : MmioEnv 32) : Prop where
        R'.Equiv (edPointAdd (edScalarmult S edPointBase) (edScalarmult h (edPointNeg A)))) →
       edPointEncode R' = sigBytes.take 32 → ed25519VerifyStrictSpec pkBytes sigBytes msg
   ext : Phase2BEd25519ExtendedVerified env
+  finale : Phase2BEd25519FinaleVerified env
 
 /-- **Full FIPS 180-4 SHA-256/SHA-512 Constants, KAT, 13 `COMBOHASH` Tables, MMIO Driver, &
 Poll-Loop Execution Bundle (`Boot0CryptoKatAndCombohashVerified`):**
@@ -1559,11 +1765,14 @@ Oracle & Conditional Modular Composition Constructor, `curve25519-dalek` Primiti
    self-sig header/point validity, `is_small_order` 3-doubling call-graph cert, and all 4 Ed25519
    machine-code gate theorems (`scalar_highbit_check_exact`, `verify_prehashed_gates`,
    `verify_strict_gates`, `verify_raw_domain_and_combohash`) (`Boot0Ed25519RodataAndGatesVerified`),
-6. Phase-2B Ed25519 machine-code proofs & pure-algebraic RFC 8032 Straus finale bundle
+6. Phase-2B Ed25519 machine-code proofs & zero-cryptographic-assumption RFC 8032 finale bundle
    (`Phase2BEd25519Verified env`: zero-assumption `mul`, `pow22501`, `is_small_order`,
    `scalar_naf5`, `naf_table5_from`, `decompress`, 256-iter Straus + `compress`,
-   `scalar29_montgomery_mul` mod `edL`, `InternalSignature::try_from`; caller-bridged `square`;
-   and `p25519_prime`, `edPointAdd_assoc`, `strausVerifyPrehashed/PrehashedStrict/Strict`). -/
+   `scalar29_montgomery_mul` mod `edL`, `InternalSignature::try_from`, hardware `COMBOHASH`
+   SHA-256/SHA-512/`Sha512::finalize` drivers, full 837-insn `verify_raw`,
+   zero-cryptographic-assumption `SigCheckRunContract`, and `rust_entry` RFC 8032 end-to-end boot
+   security; caller-bridged `square`; and `p25519_prime`, `edPointAdd_assoc`,
+   `strausVerifyPrehashed/PrehashedStrict/Strict`). -/
 theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
     Boot0CryptoKatEd25519AndBoot1Abi env := by
   refine ⟨⟨bao1xBoot0_sha256_constants_match_fips180_4,
@@ -1614,7 +1823,13 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
             bao1xBoot0_verify_raw_straus_compress_zeroAssump env,
             bao1xBoot0_scalar29_montgomery_mul_mod_L env,
             bao1xBoot0_internalSignature_tryFrom_correct env,
-            ed25519_straus_implies_verify_prehashed_strict⟩⟩⟩
+            ed25519_straus_implies_verify_prehashed_strict⟩,
+           ⟨bao1xBoot0_combohash_sha256_compress_block_correct env,
+            bao1xBoot0_combohash_sha512_compress_blocks_correct env,
+            bao1xBoot0_sha512_finalize_correct env,
+            bao1xBoot0_verify_raw_correct env,
+            fun hLive => bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump hLive,
+            fun hLive => bao1xBoot0_rustEntry_rfc8032_endToEnd hLive⟩⟩⟩
 
 /-- Full statement of Headline Theorem 4 (`bao1xBoot0_endToEnd_nonvacuity_witness`). -/
 @[expose] def Boot0EndToEndNonVacuityWitness : Prop :=
@@ -1664,7 +1879,35 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
   (∀ (cfg : Boot0SecConfig) (hdr : SigBlockHeader) (spVal sretPtr retPc : BitVec 32)
      (dmem0 : Mem 32) (st0 stRet : MmioState 32)
      (hRun : ValidateImageRun boot0ConcreteEnv cfg hdr spVal sretPtr retPc dmem0 st0 stRet),
-     SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun)
+     SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun) ∧
+  (let blk256 := List.replicate 64 (0x61 : UInt8)
+   let msg512 := List.replicate 640 (0x42 : UInt8)
+   let pay1 : List UInt8 := [0x61, 0x62, 0x63]
+   let pay2 : List UInt8 := List.replicate 115 (0x42 : UInt8)
+   (∃ env st k st' pfx, CombohashDriver.CombohashDoneLiveness env ∧ Boot0Steps env k st st' ∧
+     st'.mmioLog = pfx ++ st.mmioLog ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashSha256BlockWrites blk256) ∧
+     Bao1xMmioMemLayout st'.mach.data.dmem) ∧
+   (∃ env st k st' pfx, CombohashDriver.CombohashDoneLiveness env ∧ Boot0Steps env k st st' ∧
+     st'.mmioLog = pfx ++ st.mmioLog ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashPrefixWrites msg512) ∧
+     Bao1xMmioMemLayout st'.mach.data.dmem) ∧
+   (∃ env st k st' pfx, CombohashDriver.CombohashDoneLiveness env ∧ Boot0Steps env k st st' ∧
+     st'.mmioLog = pfx ++ st.mmioLog ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashBlockStreamWrites ((sha512Pad pay1).drop 0)) ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashDigestReadEvents (sha512 pay1)) ∧
+     CombohashDriver.MemBytesAt st'.mach.data.dmem (SRAM_BASE + 472#32) (sha512 pay1) ∧
+     Bao1xMmioMemLayout st'.mach.data.dmem) ∧
+   (∃ env st k st' pfx, CombohashDriver.CombohashDoneLiveness env ∧ Boot0Steps env k st st' ∧
+     st'.mmioLog = pfx ++ st.mmioLog ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashBlockStreamWrites ((sha512Pad pay2).drop 0)) ∧
+     HasOrderedMmio pfx (CombohashDriver.combohashDigestReadEvents (sha512 pay2)) ∧
+     CombohashDriver.MemBytesAt st'.mach.data.dmem (SRAM_BASE + 472#32) (sha512 pay2) ∧
+     Bao1xMmioMemLayout st'.mach.data.dmem)) ∧
+  (∃ env : MmioEnv 32,
+    CombohashDriver.CombohashDoneLiveness env ∧
+    Nonempty (VerifyRawContract env) ∧
+    Nonempty (OuterWrapperContracts env))
 
 /-- **HEADLINE THEOREM 4 — Concrete Non-Vacuity Witness
 (`bao1xBoot0_endToEnd_nonvacuity_witness`, `<= std3`):**
@@ -1691,9 +1934,12 @@ burned-in root keys, and a real valid strict RFC 8032 Ed25519ph signature:
    individual entry, early-init-to-`CoreUser`, `jump_to`, and trap segments above are concretely
    executed), prefix-faithful `Sha512HasherHolds` (`[]` & `128` B + prefix sensitivity
    `0x61 ≠ 0x62` + `CombohashDigestSegment`), real strict RFC 8032 Ed25519ph valid signature
-   (`rfc8032_strict_sig_nonvacuous`), and the parametric implication
+   (`rfc8032_strict_sig_nonvacuous`), the parametric implication
    `∀ hRun, SigCheckRunContract boot0ConcreteEnv acceptAllSigOracle hRun` (using
-   `acceptAllSigOracle`, distinct from `rfc8032Ed25519phOracle`). -/
+   `acceptAllSigOracle`, distinct from `rfc8032Ed25519phOracle`), concrete `COMBOHASH` SHA-256 /
+   SHA-512 / `Sha512::finalize` driver witnesses (`bao1xBoot0_combohash_drivers_nonvacuous`), and
+   concrete inhabitation of full `OuterWrapperContracts env`
+   (`outerWrapperContracts_concrete_nonvacuous`). -/
 theorem bao1xBoot0_endToEnd_nonvacuity_witness :
     Boot0EndToEndNonVacuityWitness := by
   have hDuart : DuartReadyLiveness boot0ConcreteEnv := fun _ =>
@@ -1733,7 +1979,9 @@ theorem bao1xBoot0_endToEnd_nonvacuity_witness :
       boot0ConcreteDmem 0#32 boot0ConcreteTrapState hPolExec⟩,
     sha512HasherHolds_nonvacuous_prefix,
     rfc8032_strict_sig_nonvacuous boot0ConcreteDmem,
-    fun _ _ _ _ _ _ _ _ hRun => sigCheckCallContract_nonvacuous_acceptAll boot0ConcreteEnv hRun⟩
+    fun _ _ _ _ _ _ _ _ hRun => sigCheckCallContract_nonvacuous_acceptAll boot0ConcreteEnv hRun,
+    bao1xBoot0_combohash_drivers_nonvacuous,
+    outerWrapperContracts_concrete_nonvacuous⟩
 
 /-! ## 4. Unified Official `v0.10.0` Top-Level Verification Theorem (`<= std3`) -/
 
@@ -1757,7 +2005,7 @@ conjunct with zero dropped sub-theorems):
    `0x6000_0000`, full in-netlist M1 peripherals (`CoreUser`, `IrqArray13`, `CramsocTimer`,
    `BothAdaptersHwInv`, `CsrBridgeHwInv`) + 5-channel M0 `p_axi_*` pins & write+read handshakes,
    3-aperture AXI4 routing & `Kraken ↔ VexRiscv` decoder agreement, `AuditCaveats` discharge,
-   7-block `EarlyInitComplete`, and all `20` `die_no_std` traps,
+   7-block `EarlyInitComplete`, and `abort` / `_resume_context` / all `20` `die_no_std` traps,
 3. **`Boot0NonCryptoSecurityEndToEnd env oracle`** — Full Headline 2: whole-binary CFG non-escape
    (`PC_JUMP_TO_JR = 0x6000_6a68` sole exit), policy dichotomy, standalone `validate_image` &
    `erase_secrets` soundness (`SecretsWipedStrongSpec`), and end-to-end `rust_entry` boot handoff /
@@ -1769,13 +2017,15 @@ conjunct with zero dropped sub-theorems):
    `sigCheckCallContract_mk_rfc8032`, full `.rodata` + self-sig + all 5 Ed25519 machine-code gates,
    and `Phase2BEd25519Verified env` (incl. zero-assumption `mul`, `pow22501`, `is_small_order`,
    `scalar_naf5`, `naf_table5_from`, `decompress`, Straus + `compress`, `scalar29_montgomery_mul`
-   mod `edL`, `InternalSignature::try_from`, caller-bridged `square`, and RFC 8032 Straus finale),
+   mod `edL`, `InternalSignature::try_from`, hardware `COMBOHASH` drivers, full 837-insn
+   `verify_raw`, zero-cryptographic-assumption `SigCheckRunContract`, `rust_entry` RFC 8032
+   end-to-end boot security, caller-bridged `square`, and RFC 8032 Straus finale),
 5. **`Boot0EndToEndNonVacuityWitness`** — Full Headline 4: unconditional concrete `Boot0Steps`
    executions (`0x6000_0000 → PC_START / PC_RUST_ENTRY → CoreUser`, `jump_to → JumpedToBoot1`,
    `die_no_std → TrappedInBoot0`), `Boot0PolicyExecution.trapped`, prefix-faithful
    `Sha512HasherHolds`, 192-byte `MemHasVerifyingKey` for all 4 root keys, real strict RFC 8032
-   Ed25519ph signature witness, and parametric
-   `∀ hRun, SigCheckRunContract ... acceptAllSigOracle`. -/
+   Ed25519ph signature witness, parametric `∀ hRun, SigCheckRunContract ... acceptAllSigOracle`,
+   concrete `COMBOHASH` driver witnesses, and full `OuterWrapperContracts env` non-vacuity. -/
 theorem bao1xBoot0_v0100_verified_endToEnd
     (env : MmioEnv 32) (oracle : SigCheckOracle) :
     Boot0V0100Sha512Certified ∧

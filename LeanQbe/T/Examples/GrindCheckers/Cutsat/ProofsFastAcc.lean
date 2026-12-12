@@ -22,6 +22,7 @@ Proves (`set_option framecalc.check true`, `<= std3`):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -313,23 +314,23 @@ public theorem lia_acc128_finish_wp (Γ : Env) :
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; bv_omega)
             (by bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_pos_int a0 a1 a2 a3 (by bv_omega) (by bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_neg_int a0 a1 a2 a3 (by bv_omega) (by bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; bv_omega)
             (by bv_omega) (by bv_omega))
 
@@ -443,30 +444,30 @@ public theorem lia_acc128_finish_mod_wp (Γ : Env) :
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_pos a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_pos a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_neg_zero a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by bv_omega) (by bv_omega) (by bv_omega))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_neg_nz a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by bv_omega) (by bv_omega) (by bv_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_neg_zero a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega) (by bv_omega))
     · tactic =>
-        exact hQ 1#64 _ _ (Or.inr rfl) (by framecalc) (fun _ =>
+        exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
           finish_mod_neg_nz a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
             (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega) (by bv_omega))
 

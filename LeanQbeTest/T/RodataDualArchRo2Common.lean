@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Rodata
 public import LeanQbe.T.RodataLemmas
 public import LeanQbe.T.FlatLemmas
+public import LeanQbe.T.Asm.Elf64
+public import LeanQbe.T.AsmV2.Elf64Sound
 public import LeanQbe.T.Notation
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Native.Spec
@@ -332,5 +334,48 @@ public theorem lookupAndMix_spec_of_roImg {img : RoCodeImage} {baseAddr : Int64}
             (fun rets m' ⟨hrc, _⟩ =>
               ⟨#[], ArenaReadsOuts.empty, by simp [lookupPost, hget0, hbs, hrc]⟩)
             (fun _ _ _ _ h => False.elim h) _ _ hwp
+
+@[expose] public def lookupAndMixFlatFn : TFlatFn :=
+  ⟨lookupAndMixFn.name, lookupAndMixFn.as, lookupAndMixFn.rs, reifyFunc lookupAndMixFn.body⟩
+
+public theorem roImg_nx_bounds {img : RoCodeImage} (hbytes : img.rodataList = roPackedBytes)
+    (hcodeLe : img.codeSize ≤ img.rodataOff)
+    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) :
+    baseAddr.toUInt64.toNat + img.codeSize ≤
+      (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat ∧
+    (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat <
+      baseAddr.toUInt64.toNat + img.text.size := by
+  have hroLt : img.rodataOff < img.text.size := by
+    have hlen : img.rodataList.length = 32 := by rw [hbytes]; decide
+    simp only [RoCodeImage.rodataList, RoCodeImage.rodataBytes, Array.length_toList] at hlen
+    change (img.text.extract img.rodataOff img.text.size).size = 32 at hlen
+    rw [ByteArray.size_extract] at hlen
+    omega
+  have h1 : (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat =
+      baseAddr.toUInt64.toNat + img.rodataOff := by
+    have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
+    rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hb]
+    omega
+  have hge : baseAddr.toUInt64.toNat + img.codeSize ≤
+      (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat := by
+    change baseAddr.toUInt64.toNat + img.codeSize ≤
+      (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat
+    rw [h1]; omega
+  have hlt : (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat <
+      baseAddr.toUInt64.toNat + img.text.size := by
+    change (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat <
+      baseAddr.toUInt64.toNat + img.text.size
+    rw [h1]; omega
+  exact ⟨hge, hlt⟩
+
+@[expose] public def roElfBytesOf (inp : Asm.Elf64Input) : ByteArray :=
+  match Asm.serializeElf64 inp with
+  | .ok bs => bs
+  | .error _ => ByteArray.empty
+
+public theorem roElf_sound_of (inp : Asm.Elf64Input) {bs : ByteArray}
+    (hser : Asm.serializeElf64 inp = .ok bs) :
+    Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness inp bs) :=
+  AsmV2.Elf64Sound.serializeElf64_sound inp bs hser
 
 end LeanQbeTest.T.RodataDualArchRo2

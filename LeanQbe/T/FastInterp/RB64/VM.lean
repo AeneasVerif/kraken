@@ -23,10 +23,10 @@ total 1-to-1 lowering (`Prog.toFI`) into the 8-byte packed VM image (`Pack64`):
 RB64.Prog ──▶ RB64.slotAlloc ──▶ RB64.optProg (checkProgOpt) ──▶ Prog.toFI ──▶ Pack64 (checkPacked)
 ```
 
-This module is M1-clean (zero proof imports) and A7-bridge-allowlisted. Refinement of
-`CompiledProg` execution against `RB64.Sem` is stated in `RB64.Statements` (`VMBackendSound`) and
-proved in `RB64.E2ELemmas` via `RB64.SlotAllocLemmas` + `RB64.BlockOptLemmas` + `RB64.ToFILemmas` +
-`Pack64Lemmas`.
+This module is M1-clean (zero proof imports) and A7-bridge-allowlisted. Backend refinement of
+`CompiledProg` execution against `RB64.Sem` (`compileVM_runLIR_sound` unconditionally, and
+`compileVM_runPackedSafe_sound` gated on `cp.packedValid = true`) is proved in `RB64.E2ELemmas` via
+`RB64.SlotAllocLemmas` + `RB64.BlockOptLemmas` + `RB64.ToFILemmas` + `Pack64Lemmas`.
 -/
 
 set_option autoImplicit false

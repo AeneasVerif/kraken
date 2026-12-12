@@ -911,6 +911,26 @@ public theorem m0WriteEvent_full (addr data : BitVec 32) :
   strb = 0x1#4 ∨ strb = 0x2#4 ∨ strb = 0x4#4 ∨ strb = 0x8#4 ∨
   strb = 0x3#4 ∨ strb = 0xc#4 ∨ strb = 0xF#4
 
+/-- Valid RISC-V `SB`/`SH`/`SW` byte-strobe mask AND address-to-lane alignment matching VexRiscv
+LSU `lsuByteMask` (`Arch/VexRiscv/Lsu.lean:94-130`), ruling out mismatched `(addr, strb)` pairs
+where `applyStrb32` and `m0WriteEvent` would address different byte lanes:
+- `SB`: `(0x1, 0)`, `(0x2, 1)`, `(0x4, 2)`, `(0x8, 3)`
+- `SH`: `(0x3, 0)`, `(0xc, 2)`
+- `SW`: `(0xF, 0)`. -/
+@[expose] public def ValidRiscvWriteLane (addr : BitVec 32) (strb : BitVec 4) : Prop :=
+  (strb = 0x1#4 ∧ addr &&& 3#32 = 0#32) ∨
+  (strb = 0x2#4 ∧ addr &&& 3#32 = 1#32) ∨
+  (strb = 0x4#4 ∧ addr &&& 3#32 = 2#32) ∨
+  (strb = 0x8#4 ∧ addr &&& 3#32 = 3#32) ∨
+  (strb = 0x3#4 ∧ addr &&& 3#32 = 0#32) ∨
+  (strb = 0xc#4 ∧ addr &&& 3#32 = 2#32) ∨
+  (strb = 0xF#4 ∧ addr &&& 3#32 = 0#32)
+
+public theorem ValidRiscvWriteLane.validStrb {addr : BitVec 32} {strb : BitVec 4}
+    (h : ValidRiscvWriteLane addr strb) : ValidRiscvStrb strb := by
+  rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+    simp [ValidRiscvStrb]
+
 public theorem m0WriteEvent_bits32_iff {addr data : BitVec 32} {strb : BitVec 4}
     (hV : ValidRiscvStrb strb) :
     (∃ a v, m0WriteEvent addr data strb = .write a v 32) ↔ strb = 0xF#4 := by
@@ -922,6 +942,107 @@ public theorem m0WriteEvent_bits32_iff {addr data : BitVec 32} {strb : BitVec 4}
   · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
   · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
   · exact ⟨fun _ => rfl, fun _ => ⟨addr, data, rfl⟩⟩
+
+public theorem m0WriteEvent_bits32_lane_iff {addr data : BitVec 32} {strb : BitVec 4}
+    (hV : ValidRiscvWriteLane addr strb) :
+    (∃ a v, m0WriteEvent addr data strb = .write a v 32) ↔
+      strb = 0xF#4 ∧ addr &&& 3#32 = 0#32 := by
+  rcases hV with ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ |
+    ⟨rfl, hAl⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun _ => ⟨rfl, hAl⟩, fun _ => ⟨addr, data, rfl⟩⟩
+
+/-- Exact byte/halfword/word lane coherence between `applyStrb32` (in `ExtSocPeriphsState.regs`)
+and `m0WriteEvent` (in `ExtSocPeriphsState.m0Log`) for every lane-aligned `SB`/`SH`/`SW` write. -/
+public theorem m0WriteEvent_lane_matches_applyStrb32 (oldVal data addr : BitVec 32)
+    (strb : BitVec 4) (hLane : ValidRiscvWriteLane addr strb) :
+    ∃ v w, m0WriteEvent addr data strb = .write addr v w ∧
+      extractLaneBits (applyStrb32 oldVal data strb) addr w = v.setWidth w := by
+  have hBit8 : ∀ (x y : BitVec 8), (∀ i < 8, x.getLsbD i = y.getLsbD i) → x = y := fun x y h =>
+    BitVec.eq_of_getLsbD_eq h
+  have hBit16 : ∀ (x y : BitVec 16), (∀ i < 16, x.getLsbD i = y.getLsbD i) → x = y := fun x y h =>
+    BitVec.eq_of_getLsbD_eq h
+  rcases hLane with ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ |
+    ⟨rfl, hAl⟩
+  · refine ⟨data &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.mul_zero,
+      show (0x1#4 : BitVec 4).getLsbD 0 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      Nat.zero_add, show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 8) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (1#32 : BitVec 32).toNat = 1 from rfl,
+      show (0x2#4 : BitVec 4).getLsbD 1 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 1 + i < 8) by omega, show 8 * 1 + i - 8 < 8 by omega,
+      show 8 + (8 * 1 + i - 8) = 8 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 16) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (2#32 : BitVec 32).toNat = 2 from rfl,
+      show (0x4#4 : BitVec 4).getLsbD 2 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 2 + i < 8) by omega, show ¬(8 * 2 + i - 8 < 8) by omega,
+      show 8 * 2 + i - 8 - 8 < 8 by omega, show 16 + (8 * 2 + i - 8 - 8) = 16 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 24) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (3#32 : BitVec 32).toNat = 3 from rfl,
+      show (0x8#4 : BitVec 4).getLsbD 3 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 3 + i < 8) by omega, show ¬(8 * 3 + i - 8 < 8) by omega,
+      show ¬(8 * 3 + i - 8 - 8 < 8) by omega,
+      show 8 * 3 + i - 8 - 8 - 8 < 8 by omega,
+      show 24 + (8 * 3 + i - 8 - 8 - 8) = 24 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨data &&& 0xffff#32, 16, rfl, hBit16 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.mul_zero, Nat.zero_add,
+      show (0x3#4 : BitVec 4).getLsbD 0 = true by decide,
+      show (0x3#4 : BitVec 4).getLsbD 1 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show (0xffff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 16, (0xffff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+    by_cases h8 : i < 8
+    · simp [h8]
+    · simp [h8, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+  · refine ⟨(data >>> 16) &&& 0xffff#32, 16, rfl, hBit16 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (2#32 : BitVec 32).toNat = 2 from rfl,
+      show (0xc#4 : BitVec 4).getLsbD 2 = true by decide,
+      show (0xc#4 : BitVec 4).getLsbD 3 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 2 + i < 8) by omega, show ¬(8 * 2 + i - 8 < 8) by omega,
+      show (0xffff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 16, (0xffff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+    by_cases h8 : i < 8
+    · simp [show 8 * 2 + i - 8 - 8 < 8 by omega, show 16 + (8 * 2 + i - 8 - 8) = 16 + i by omega]
+    · simp [show ¬(8 * 2 + i - 8 - 8 < 8) by omega, show 8 * 2 + i - 8 - 8 - 8 < 8 by omega,
+        show 24 + (8 * 2 + i - 8 - 8 - 8) = 16 + i by omega]
+  · refine ⟨data, 32, rfl, ?_⟩
+    rw [applyStrb32_full, extractLaneBits_aligned32 _ _ hAl]; rfl
 
 public theorem m0WriteEvent_is_write (addr data : BitVec 32) (strb : BitVec 4) :
     ∃ v w, m0WriteEvent addr data strb = .write addr v w := by
