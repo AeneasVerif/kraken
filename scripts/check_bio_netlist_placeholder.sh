@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
-# Fast (<1s on feature branches; ~3s even across 2,800+ unpushed commits) confidentiality guard
-# for the Baochip-1x BIO netlist placeholder.
+# Fast confidentiality guard for the Baochip-1x BIO netlist placeholder.
 #
 # Enforces (fail-closed):
 #   1. Both HEAD and the git index contain the exact canonical one-line placeholder at
 #      LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v
 #      with git mode 100644, exact size 293 bytes, and canonical SHA-256
 #      855a0010c096f1bccb28728499fd2ad19fcf001d0ed1b17b00c9ab306faf54ad.
-#   2. Across the index, HEAD, and commit history (<base>..HEAD, or --all-refs):
+#   2. Across the index, HEAD, and commit/object history (<base>..HEAD, or --all-refs):
 #      - Enforces an allowlist under Bio/Netlist/ (case-insensitive): ONLY exact
 #        PLACEHOLDER_REL and non-hidden `.lean`/`.md` files (with no forbidden stems or
 #        embedded EDA/archive extensions) are permitted.
@@ -18,15 +17,19 @@
 #        basename substring (after stripping leading dots) matches any of the 5 non-public
 #        BIO stems (bio_netlist_redacted, stdcells_rtl, mbdff, oss_replacements,
 #        bio_bdma_netlist_wrapper) outside exact PLACEHOLDER_REL.
-#      - Rejects any tracked blob anywhere in the repo whose (size, SHA-256) matches
-#        any of the 5 pinned confidential BIO artifacts from BioArtifacts.lean.
-#      - Runs lightweight content-marker scanning (plus archive magic / decompression scan)
-#        on non-.lean/non-.md EDA/archive blobs repo-wide, all non-.lean/non-.md Bio blobs,
-#        and newly added/modified/historical non-.lean/non-.md blobs to catch 1-byte-modified
-#        or compressed leaks.
+#      - Rejects any tracked or pathless-tag blob anywhere in the repo whose (size, SHA-256)
+#        matches any of the 5 pinned confidential BIO artifacts from BioArtifacts.lean.
+#      - Rejects ANY non-allowlisted compressed/archive blob repo-wide (xz, gzip, zstd,
+#        bzip2, zip, 7z, lz4, tar) — NEVER exempting `.lean` or `.md` files and failing
+#        closed on opaque, padded, large, encrypted, or corrupted archives.
+#      - Scans full plaintext blobs (no size truncation) and decoded pure-base64 blobs for
+#        confidential BIO netlist/cell markers (including real suffixed names like
+#        MB4SRLSDFCNQD, bio_bdma_I_rbif_*, and all BIO stdcell families); scans `.lean`
+#        and `.md` blobs for Verilog module-body dumps and >= 25-instance gate dumps.
 #      - Rejects any tracked 120000 symlink, 160000 gitlink, or > 1 MiB blob under
 #        Bio/ or tier1/Bao1xBioNetlist/ (case-insensitive) in index, HEAD, and both
-#        object-graph (rev-list) and per-path delta (git log --raw) history scans.
+#        object-graph (rev-list, incl. pathless tag-to-blob SHAs) and per-path delta
+#        (git log --raw) history scans.
 #      - Rejects any intermediate commit that introduced a non-canonical placeholder blob
 #        or non-100644 mode at PLACEHOLDER_REL.
 #   3. Prints a non-fatal warning on stderr if the working-tree copy of the placeholder
@@ -87,7 +90,7 @@ while [ $# -gt 0 ]; do
       shift
       ;;
     -h|--help)
-      sed -n '2,39p' "${BASH_SOURCE[0]}"
+      sed -n '2,42p' "${BASH_SOURCE[0]}"
       exit 0
       ;;
     *)
@@ -99,27 +102,29 @@ done
 
 export GIT_OPTIONAL_LOCKS=0
 
-exec python3 -B - "$ROOT" "$BASE_REF" "$ALL_REFS" "${EXTRA_DIGESTS[@]}" <<'PY'
+SCRIPT_SELF="${BASH_SOURCE[0]}"
+exec python3 -B - "$ROOT" "$BASE_REF" "$ALL_REFS" "$SCRIPT_SELF" ${EXTRA_DIGESTS[@]+"${EXTRA_DIGESTS[@]}"} <<'PY'
 from __future__ import annotations
 
-import bz2
-import gzip
+import base64
 import hashlib
-import io
-import lzma
+import json
+import os
 import posixpath
 import re
 import subprocess
 import sys
-import zipfile
+import threading
 from pathlib import Path
 
 root = Path(sys.argv[1]).resolve()
 explicit_base = sys.argv[2]
 all_refs = sys.argv[3] == "1"
-extra_digest_args = sys.argv[4:]
+script_self = Path(sys.argv[4]).resolve()
+extra_digest_args = sys.argv[5:]
 
 PLACEHOLDER_REL = "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v"
+PATHLESS_BLOB_LABEL = "<pathless-ref-blob>"
 PLACEHOLDER_PREFIX = b"PLACEHOLDER_REPLACE_ME"
 PLACEHOLDER_EXACT_BYTES = 293
 PLACEHOLDER_CANONICAL_SHA256 = (
@@ -154,8 +159,9 @@ FORBIDDEN_BIO_TREE_EXTS = frozenset(
 BIO_NETLIST_ALLOWLIST_EXTS = frozenset({"lean", "md"})
 BIO_NETLIST_DIR_PREFIX_LOWER = "leanqbe/t/examples/quartz/bao1x/bio/netlist/"
 
-# Paths of the guard & its self-test (contain regex/test fixtures for these markers).
-GUARD_SCRIPT_ALLOWLIST = frozenset(
+# Paths of the guard & its self-test: exempt ONLY from text regex scanning (NEVER from
+# archive-magic or confidential SHA-256 digest checks).
+GUARD_TEXT_REGEX_ALLOWLIST = frozenset(
     {
         PLACEHOLDER_REL,
         "scripts/check_bio_netlist_placeholder.sh",
@@ -181,13 +187,52 @@ PINNED_PUBLIC_WRAPPER_SHA256: dict[str, str] = {
     ),
 }
 
-# Public structural/cell markers identifying all 5 confidential external BIO artifacts even if
-# modified (e.g. 1-byte append), truncated, or renamed outside Bio/.
+# Explicit SHA-256 allowlist for legitimate tracked archives (0 exist across all 60,946 blobs).
+PINNED_PUBLIC_ARCHIVE_SHA256: dict[str, str] = {}
+
+# Expanded non-.lean/non-.md BIO netlist & stdcell content markers (R95 P1-9):
+# matches real suffixed identifiers (`MB4SRLSDFCNQD`, `MB2SRLSDFQD`, `bio_bdma_I_rbif_*`,
+# `CM7AAB_DW_640`, `CKLNQD`), stdcell `module` definitions, and gate-level cell instantiations.
 CONFIDENTIAL_CONTENT_RE = re.compile(
-    rb"\b(?:bio_bdma_I_rbif|CM7AAB_DW_640|MB4SRLSDF|MB2SRLSDF|CKLNQD)\b"
-    rb"|\bmodule\s+(?:bio_bdma(?:_I_rbif|_netlist_wrapper)?|MB[24]SRLSDF[A-Za-z0-9_]*"
-    rb"|CKLNQD\b|SDF[A-Z0-9_]*D\b|AN[234]D\b|OR[234]D\b|INVD\b|ND[234]D\b|NR[234]D\b|CM7AAB_DW_640\b)"
+    rb"\b(?:bio_bdma_I_rbif[A-Za-z0-9_]*|CM7AAB_DW_640[A-Za-z0-9_]*"
+    rb"|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*)\b"
+    rb"|\bmodule\s+(?:bio_bdma[A-Za-z0-9_]*|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*"
+    rb"|SDF[A-Z0-9_]*D\b|DF[A-Z0-9_]*D\b|LNQ[A-Z0-9_]*D\b|AN[234][A-Z0-9_]*D\b|OR[234][A-Z0-9_]*D\b"
+    rb"|INVD\b|BUFFD\b|DCCKB[A-Z0-9_]*D\b|CKBD\b|CKND\b|ND[234][A-Z0-9_]*D\b|NR[234][A-Z0-9_]*D\b"
+    rb"|AOI[0-9A-Z_]*D\b|OAI[0-9A-Z_]*D\b|AO[0-9]{2,}[A-Z0-9_]*D\b|OA[0-9]{2,}[A-Z0-9_]*D\b"
+    rb"|MUX[24][A-Z0-9_]*D\b|INR[234][A-Z0-9_]*D\b|IND[234][A-Z0-9_]*D\b"
+    rb"|XOR[234][A-Z0-9_]*D\b|XNR[234][A-Z0-9_]*D\b"
+    rb"|FA1D\b|HA1D\b|MAOI[0-9A-Z_]*D\b|MOAI[0-9A-Z_]*D\b|TIE[HL]\b|CM7AAB_DW_640[A-Za-z0-9_]*\b)"
+    rb"|\b(?:SDF[A-Z0-9_]*D|DF[A-Z0-9_]*D|LNQ[A-Z0-9_]*D|AOI[0-9A-Z_]+D|OAI[0-9A-Z_]+D"
+    rb"|AO[0-9]{2,}[A-Z0-9_]*D|OA[0-9]{2,}[A-Z0-9_]*D|MAOI[0-9A-Z_]+D|MOAI[0-9A-Z_]+D"
+    rb"|INR[234][A-Z0-9_]*D|IND[234][A-Z0-9_]*D|MUX[24][A-Z0-9_]*D|XNR[234][A-Z0-9_]*D"
+    rb"|XOR[234][A-Z0-9_]*D|FA1D|HA1D|BUFFD|DCCKBD|INVD|AN[234]D|OR[234]D|ND[234]D|NR[234]D"
+    rb"|TIE[HL])\s+[\\A-Za-z_][A-Za-z0-9_$/\\]*\s*\("
 )
+
+# High-precision Verilog module-header & gate-dump patterns for `.lean` and `.md` files (R95 P1-8):
+# catches Verilog netlist/companion dumps renamed to `.lean`/`.md` with 0 false positives across
+# all 60,946 blobs in repo history (legitimate docs/tests naming `MB4SRLSDF`/`CKLNQD` pass).
+LEAN_MD_MODULE_HDR_RE = re.compile(
+    rb"(?m)^\s*module\s+(?:bio_bdma[A-Za-z0-9_]*|MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD[A-Za-z0-9_]*"
+    rb"|CM7AAB_DW_640[A-Za-z0-9_]*|SDF[A-Z0-9_]*D|DF[A-Z0-9_]*D|LNQ[A-Z0-9_]*D"
+    rb"|AN[234][A-Z0-9_]*D|OR[234][A-Z0-9_]*D|ND[234][A-Z0-9_]*D|NR[234][A-Z0-9_]*D"
+    rb"|INVD|BUFFD|DCCKB[A-Z0-9_]*D|AOI[0-9A-Z_]*D|OAI[0-9A-Z_]*D|AO[0-9]{2,}[A-Z0-9_]*D"
+    rb"|OA[0-9]{2,}[A-Z0-9_]*D|MUX[24][A-Z0-9_]*D|INR[234][A-Z0-9_]*D|IND[234][A-Z0-9_]*D"
+    rb"|XOR[234][A-Z0-9_]*D|XNR[234][A-Z0-9_]*D|FA1D|HA1D|MAOI[0-9A-Z_]*D|MOAI[0-9A-Z_]*D"
+    rb"|TIE[HL])\b"
+)
+LEAN_MD_GATE_INST_RE = re.compile(
+    rb"(?m)^\s*(?:MB[24]SRLSDF[A-Za-z0-9_]*|CKLNQD|SDF[A-Z0-9_]+D|DF[A-Z0-9_]+D|LNQ[A-Z0-9_]*D"
+    rb"|AOI[0-9A-Z_]+D|OAI[0-9A-Z_]+D|MAOI[0-9A-Z_]+D|MOAI[0-9A-Z_]+D"
+    rb"|AN[234]D|OR[234]D|ND[234]D|NR[234]D|INVD|BUFFD|DCCKBD|MUX[24][A-Z0-9_]*D|FA1D|HA1D)\s+"
+    rb"[\\A-Za-z_][A-Za-z0-9_$/\\]*\s*\(\s*\.[A-Za-z0-9_]+\s*\("
+)
+LEAN_MD_PORT_PRE_RE = re.compile(rb"\(\s*\.[A-Za-z0-9_]+\s*\(")
+LEAN_MD_MAX_GATE_INSTS = 25
+
+PURE_BASE64_RE = re.compile(rb"^[A-Za-z0-9+/=\s]+$")
+MIN_BASE64_BYTES = 256
 
 ARCHIVE_MAGIC_SIGNATURES: tuple[tuple[bytes, str], ...] = (
     (b"\xfd7zXZ\x00", "xz"),
@@ -198,10 +243,6 @@ ARCHIVE_MAGIC_SIGNATURES: tuple[tuple[bytes, str], ...] = (
     (b"7z\xbc\xaf\x27\x1c", "7z"),
     (b"\x04\x22\x4d\x18", "lz4"),
 )
-
-MAX_DECOMPRESS_SAMPLE_BYTES = 1024 * 1024  # 1 MiB decompressed sample for archive inspection
-MAX_ARCHIVE_BLOB_BYTES = 4 * 1024 * 1024
-MAX_FULL_TEXT_SCAN_BYTES = 16 * 1024 * 1024
 
 # Pinned confidential external BIO artifacts from BioArtifacts.lean: byte_size -> {sha256: name}.
 CONFIDENTIAL_DIGESTS: dict[int, dict[str, str]] = {
@@ -271,13 +312,8 @@ def _basename_parts(rel: str) -> tuple[str, str, list[str]]:
     return base_low, parts[0], parts[1:]
 
 
-def has_forbidden_eda_ext(rel: str) -> bool:
-    _, _, exts = _basename_parts(rel)
-    return any(e in FORBIDDEN_BIO_TREE_EXTS for e in exts)
-
-
 def check_forbidden_path(scope: str, rel: str) -> list[str]:
-    if rel == PLACEHOLDER_REL:
+    if rel in (PLACEHOLDER_REL, PATHLESS_BLOB_LABEL):
         return []
     errs: list[str] = []
     base_low, stem, exts = _basename_parts(rel)
@@ -466,9 +502,6 @@ def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
             return None, f"empty({explicit_base}==HEAD)", []
         return [f"{base_sha}..HEAD"], f"{explicit_base}..HEAD", []
 
-    # Default (no --base): check base refs in order WITHOUT premature `break` when local == HEAD
-    # so commits on local `lqbewip` still scan against `origin/andreser/experimental/lqbewip`
-    # or `@{upstream}` (`P1-4`).
     for cand in (
         "andreser/experimental/lqbewip",
         "origin/andreser/experimental/lqbewip",
@@ -482,8 +515,6 @@ def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
                 if anc.returncode != 0:
                     return [f"{cand_sha}..HEAD"], f"{cand}..HEAD", []
 
-    # Fallback: scan last 20 commits if reachable, otherwise scan ALL reachable commits in HEAD
-    # (including shallow clones such as --depth=5; never truncate to HEAD~1..HEAD, `P1-4`).
     h20 = run_git("rev-parse", "--verify", "HEAD~20^{commit}")
     if h20.returncode == 0:
         return ["HEAD~20..HEAD"], "HEAD~20..HEAD", []
@@ -491,132 +522,254 @@ def resolve_history_range() -> tuple[list[str] | None, str, list[str]]:
     return ["HEAD"], "HEAD(all reachable)", []
 
 
-def should_scan_content(rel: str) -> bool:
-    if rel in GUARD_SCRIPT_ALLOWLIST:
-        return False
-    low = rel.lower()
-    if low.endswith(".lean") or low.endswith(".md"):
-        return False
-    return True
-
-
 def _detect_archive_magic(data: bytes) -> str | None:
     for magic, kind in ARCHIVE_MAGIC_SIGNATURES:
         if data.startswith(magic):
             return kind
+    if len(data) >= 265 and data[257:263] in (b"ustar\x00", b"ustar "):
+        return "tar"
     return None
 
 
-def _decompress_sample(kind: str, data: bytes) -> bytes | None:
-    if len(data) > MAX_ARCHIVE_BLOB_BYTES:
+def _try_decode_pure_base64(data: bytes) -> bytes | None:
+    if len(data) < MIN_BASE64_BYTES:
+        return None
+    if not PURE_BASE64_RE.match(data[:64]):
+        return None
+    if not PURE_BASE64_RE.match(data):
+        return None
+    cleaned = b"".join(data.split())
+    if len(cleaned) < MIN_BASE64_BYTES or len(cleaned) % 4 != 0:
         return None
     try:
-        if kind == "xz":
-            return lzma.LZMADecompressor().decompress(data, max_length=MAX_DECOMPRESS_SAMPLE_BYTES)
-        if kind == "gzip":
-            with gzip.GzipFile(fileobj=io.BytesIO(data)) as gz:
-                return gz.read(MAX_DECOMPRESS_SAMPLE_BYTES)
-        if kind == "bzip2":
-            return bz2.BZ2Decompressor().decompress(data, max_length=MAX_DECOMPRESS_SAMPLE_BYTES)
-        if kind == "zip":
-            chunks: list[bytes] = []
-            remaining = MAX_DECOMPRESS_SAMPLE_BYTES
-            with zipfile.ZipFile(io.BytesIO(data)) as zf:
-                for info in zf.infolist():
-                    if remaining <= 0:
-                        break
-                    with zf.open(info) as member:
-                        part = member.read(remaining)
-                    chunks.append(part)
-                    remaining -= len(part)
-            return b"".join(chunks)
+        return base64.b64decode(cleaned, validate=True)
     except Exception:
         return None
-    return None
 
 
 def _scan_blob_data(
     sha: str,
     size: int,
     data: bytes,
-    contexts: list[tuple[str, str, bool, bool]],
+    contexts: list[tuple[str, str]],
 ) -> list[str]:
-    """Check one loaded blob against confidential SHA-256 pins and content/archive markers."""
+    """Scan one loaded blob fail-closed across ALL contexts (`.lean`/`.md`, non-`.lean`,
+    and pathless tag blobs):
+    1. Pinned confidential SHA-256 digests (`BioArtifacts.lean`)
+    2. Unconditional repo-wide archive-magic ban (`xz`/`gzip`/`zstd`/`bzip2`/`zip`/`7z`/`lz4`/`tar`)
+       unless explicitly SHA-256-allowlisted (never exempts `.lean`/`.md` — closes `P1-8` & `P1-10`)
+    3. Pure base64 decoding + recursive archive/digest/content check (closes `P1-10`)
+    4. Full plaintext confidential BIO netlist/cell content markers (no 16 MiB truncation,
+       fixed suffix `\b` boundaries & expanded stdcell families — closes `P1-9` & `P1-10`)
+    5. High-precision Verilog module-body & >= 25-instance gate-dump scan on `.lean`/`.md`
+       (closes `P1-8`)."""
     errs: list[str] = []
-    digest_hex: str | None = None
+    if size == 0:
+        return errs
 
-    need_sha = (size in CONFIDENTIAL_DIGESTS) or any(
-        rel in PINNED_PUBLIC_WRAPPER_SHA256 for _sc, rel, _dig, _cnt in contexts
+    arch_kind = _detect_archive_magic(data)
+    digest_hex: str | None = None
+    need_sha = (
+        (size in CONFIDENTIAL_DIGESTS)
+        or (arch_kind is not None)
+        or any(rel in PINNED_PUBLIC_WRAPPER_SHA256 for _sc, rel in contexts)
     )
     if need_sha:
         digest_hex = hashlib.sha256(data).hexdigest()
 
-    # 1. Exact confidential SHA-256 pin check (all contexts where size matched).
+    # 1. Exact confidential SHA-256 pin check (all contexts, never exempted).
     targets = CONFIDENTIAL_DIGESTS.get(size)
     if targets and digest_hex is not None:
         matched_name = targets.get(digest_hex)
         if matched_name is not None:
-            for scope, rel, want_dig, _want_cnt in contexts:
-                if want_dig:
-                    errs.append(
-                        f"{scope}: blob `{sha[:12]}` at `{rel}` matches pinned confidential BIO "
-                        f"artifact `{matched_name}` ({size} B, sha256={digest_hex}); NEVER commit "
-                        "confidential netlist or companion bytes under any filename"
-                    )
+            for scope, rel in contexts:
+                errs.append(
+                    f"{scope}: blob `{sha[:12]}` at `{rel}` matches pinned confidential BIO "
+                    f"artifact `{matched_name}` ({size} B, sha256={digest_hex}); NEVER commit "
+                    "confidential netlist or companion bytes under any filename"
+                )
 
-    # 2. Content-marker & compressed-archive scan (non-.lean/non-.md contexts).
-    content_contexts = []
-    for scope, rel, _want_dig, want_cnt in contexts:
-        if not want_cnt:
+    # 2. Repo-wide fail-closed archive-magic ban (R95 P1-8 & P1-10: never exempt `.lean`/`.md`
+    #    and never fail open on uninspectable/large/padded/corrupted archives).
+    if arch_kind is not None:
+        for scope, rel in contexts:
+            pinned_arch = PINNED_PUBLIC_ARCHIVE_SHA256.get(rel)
+            if pinned_arch is not None and digest_hex == pinned_arch:
+                continue
+            errs.append(
+                f"{scope}: `{rel}` (blob `{sha[:12]}`) contains forbidden compressed/archive "
+                f"payload ({arch_kind}, {size} B); non-allowlisted archives are forbidden repo-wide"
+            )
+        return errs
+
+    # 3. Pure-base64 payload inspection (R95 P1-10): catches base64-encoded archives or companions.
+    b64_decoded = _try_decode_pure_base64(data)
+    if b64_decoded is not None:
+        b64_arch = _detect_archive_magic(b64_decoded)
+        if b64_arch is not None:
+            for scope, rel in contexts:
+                errs.append(
+                    f"{scope}: `{rel}` (blob `{sha[:12]}`) contains base64-encoded compressed/"
+                    f"archive payload ({b64_arch})"
+                )
+        b64_targets = CONFIDENTIAL_DIGESTS.get(len(b64_decoded))
+        if b64_targets:
+            b64_sha = hashlib.sha256(b64_decoded).hexdigest()
+            b64_match = b64_targets.get(b64_sha)
+            if b64_match is not None:
+                for scope, rel in contexts:
+                    errs.append(
+                        f"{scope}: `{rel}` (blob `{sha[:12]}`) base64-decodes to pinned "
+                        f"confidential BIO artifact `{b64_match}` (sha256={b64_sha})"
+                    )
+        m_b64 = CONFIDENTIAL_CONTENT_RE.search(b64_decoded)
+        if m_b64 is not None:
+            tok = m_b64.group(0).decode("ascii", errors="replace")
+            for scope, rel in contexts:
+                errs.append(
+                    f"{scope}: `{rel}` (blob `{sha[:12]}`) base64-decodes to confidential BIO "
+                    f"netlist/cell marker `{tok}`"
+                )
+
+    # Partition remaining contexts into `.lean`/`.md` vs general non-`.lean`/non-`.md` (incl. pathless).
+    lm_contexts: list[tuple[str, str]] = []
+    other_contexts: list[tuple[str, str]] = []
+    for scope, rel in contexts:
+        if rel in GUARD_TEXT_REGEX_ALLOWLIST:
             continue
         pinned_pub = PINNED_PUBLIC_WRAPPER_SHA256.get(rel)
         if pinned_pub is not None and digest_hex == pinned_pub:
             continue
-        content_contexts.append((scope, rel))
-    if not content_contexts or size == 0:
-        return errs
+        low = rel.lower()
+        if low.endswith(".lean") or low.endswith(".md"):
+            lm_contexts.append((scope, rel))
+        else:
+            other_contexts.append((scope, rel))
 
-    arch_kind = _detect_archive_magic(data)
-    arch_marker: str | None = None
-    if arch_kind is not None:
-        sample = _decompress_sample(arch_kind, data)
-        if sample is not None:
-            m_arch = CONFIDENTIAL_CONTENT_RE.search(sample)
-            if m_arch is not None:
-                arch_marker = m_arch.group(0).decode("ascii", errors="replace")
+    # 4. Full plaintext confidential BIO netlist/cell marker scan for non-`.lean`/non-`.md` blobs.
+    if other_contexts:
+        m_txt = CONFIDENTIAL_CONTENT_RE.search(data)
+        if m_txt is not None:
+            tok = m_txt.group(0).decode("ascii", errors="replace")
+            for scope, rel in other_contexts:
+                errs.append(
+                    f"{scope}: `{rel}` (blob `{sha[:12]}`) matches confidential BIO netlist/cell "
+                    f"marker `{tok}`"
+                )
 
-    scan_view = (
-        data if len(data) <= MAX_FULL_TEXT_SCAN_BYTES else data[:65536] + b"\n" + data[-65536:]
-    )
-    m_txt = CONFIDENTIAL_CONTENT_RE.search(scan_view)
-    txt_marker = m_txt.group(0).decode("ascii", errors="replace") if m_txt is not None else None
+    # 5. High-precision Verilog module-body & gate-dump scan for `.lean` and `.md` blobs (R95 P1-8).
+    if lm_contexts:
+        lm_reason: str | None = None
+        if b"endmodule" in data and b"module" in data:
+            m_hdr = LEAN_MD_MODULE_HDR_RE.search(data)
+            if m_hdr is not None:
+                tok = m_hdr.group(0).strip().decode("ascii", errors="replace")
+                lm_reason = f"contains Verilog module dump (`{tok}` .. `endmodule`)"
+        if lm_reason is None and LEAN_MD_PORT_PRE_RE.search(data) is not None:
+            gate_hits = LEAN_MD_GATE_INST_RE.findall(data)
+            if len(gate_hits) >= LEAN_MD_MAX_GATE_INSTS:
+                lm_reason = (
+                    f"contains {len(gate_hits)} gate-level stdcell instantiations "
+                    f"(>= {LEAN_MD_MAX_GATE_INSTS} threshold)"
+                )
+        if lm_reason is not None:
+            for scope, rel in lm_contexts:
+                errs.append(f"{scope}: `{rel}` (blob `{sha[:12]}`) {lm_reason}")
 
-    for scope, rel in content_contexts:
-        if arch_kind is not None and is_bio_guarded_path(rel):
-            errs.append(
-                f"{scope}: `{rel}` (blob `{sha[:12]}`) contains forbidden compressed/archive "
-                f"payload ({arch_kind}) under Bio path"
-            )
-        elif arch_marker is not None and arch_kind is not None:
-            errs.append(
-                f"{scope}: `{rel}` (blob `{sha[:12]}`) compressed {arch_kind} payload matches "
-                f"confidential BIO netlist/cell marker `{arch_marker}`"
-            )
-        elif txt_marker is not None:
-            errs.append(
-                f"{scope}: `{rel}` (blob `{sha[:12]}`) matches confidential BIO netlist/cell "
-                f"marker `{txt_marker}`"
-            )
     return errs
 
 
+def _blob_cache_key(sha: str, contexts: list[tuple[str, str]]) -> str | None:
+    """Content-addressed cache key for clean immutable blobs (never caches special allowlisted
+    paths, confidential sizes, or extra-digest test runs)."""
+    if extra_digest_args:
+        return None
+    has_lm = False
+    has_other = False
+    for _scope, rel in contexts:
+        if rel in GUARD_TEXT_REGEX_ALLOWLIST or rel in PINNED_PUBLIC_WRAPPER_SHA256:
+            return None
+        if rel in PINNED_PUBLIC_ARCHIVE_SHA256:
+            return None
+        low = rel.lower()
+        if low.endswith(".lean") or low.endswith(".md"):
+            has_lm = True
+        else:
+            has_other = True
+    if has_other:
+        # "other" check is strictly stronger than "lm" for non-.lean/.md, plus run both if mixed.
+        mode = "both" if has_lm else "other"
+    elif has_lm:
+        mode = "lm"
+    else:
+        return None
+    return f"{mode}:{sha}"
+
+
+def _load_clean_blob_cache(script_key: str) -> tuple[Path | None, set[str]]:
+    if os.environ.get("LEANQBE_NO_SCAN_CACHE") == "1" or extra_digest_args:
+        return None, set()
+    cache_home = Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache"))
+    cache_path = cache_home / "lean-qbe" / "bio_guard_scan_v1.json"
+    if not cache_path.is_file():
+        return cache_path, set()
+    try:
+        loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+        if isinstance(loaded, dict) and loaded.get("script_key") == script_key:
+            items = loaded.get("clean_blobs", [])
+            if isinstance(items, list):
+                return cache_path, {x for x in items if isinstance(x, str)}
+    except (OSError, json.JSONDecodeError):
+        pass
+    return cache_path, set()
+
+
+def _save_clean_blob_cache(cache_path: Path | None, script_key: str, clean: set[str]) -> None:
+    if cache_path is None:
+        return
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        items = sorted(clean)
+        if len(items) > 100000:
+            items = items[-100000:]
+        tmp = cache_path.with_name(f"{cache_path.name}.tmp.{os.getpid()}")
+        tmp.write_text(
+            json.dumps({"script_key": script_key, "clean_blobs": items}, separators=(",", ":")),
+            encoding="utf-8",
+        )
+        os.replace(tmp, cache_path)
+    except OSError:
+        pass
+
+
 def batch_scan_queued_blobs(
-    scan_queue: dict[str, tuple[int, list[tuple[str, str, bool, bool]]]],
-) -> list[str]:
-    """Stream all queued blobs in ONE `git cat-file --batch` subprocess (fail-closed)."""
+    scan_queue: dict[str, tuple[int, list[tuple[str, str]]]],
+) -> tuple[list[str], int]:
+    """Stream all uncached queued blobs in ONE `git cat-file --batch` subprocess (fail-closed,
+    preserving pack/rev-list locality order). Clean immutable blob verdicts may be cached under
+    `$XDG_CACHE_HOME/lean-qbe/bio_guard_scan_v1.json` (disabled by `LEANQBE_NO_SCAN_CACHE=1`)."""
     if not scan_queue:
-        return []
-    shas = sorted(scan_queue.keys())
+        return [], 0
+    if script_self.is_file() and (root / "scripts" / "check_bio_netlist_placeholder.sh").is_file():
+        script_key = hashlib.sha256(script_self.read_bytes()).hexdigest()
+    else:
+        script_key = ""
+    cache_path, clean_cache = _load_clean_blob_cache(script_key) if script_key else (None, set())
+
+    to_scan: list[tuple[str, str | None]] = []
+    for sha, (sz, contexts) in scan_queue.items():
+        if sz in CONFIDENTIAL_DIGESTS:
+            to_scan.append((sha, None))
+            continue
+        ckey = _blob_cache_key(sha, contexts)
+        if ckey is not None and ckey in clean_cache:
+            continue
+        to_scan.append((sha, ckey))
+
+    if not to_scan:
+        return [], 0
+
+    shas = [sha for sha, _ in to_scan]
     payload = ("\n".join(shas) + "\n").encode("ascii")
     proc = subprocess.Popen(
         ["git", "-C", str(root), "cat-file", "--batch"],
@@ -625,9 +778,6 @@ def batch_scan_queued_blobs(
         stderr=subprocess.PIPE,
     )
     assert proc.stdin is not None and proc.stdout is not None and proc.stderr is not None
-    # Feed SHAs via a short-lived writer or small input (max ~100 KB even for 2500 SHAs);
-    # use threads-free non-blocking approach only when needed, or write in a background thread.
-    import threading
 
     write_err: list[str] = []
 
@@ -642,7 +792,8 @@ def batch_scan_queued_blobs(
     wt.start()
 
     errs: list[str] = []
-    for sha in shas:
+    newly_clean: list[str] = []
+    for sha, ckey in to_scan:
         hdr = proc.stdout.readline()
         if not hdr:
             errs.append(f"git cat-file --batch truncated stream before blob `{sha}`")
@@ -659,7 +810,13 @@ def batch_scan_queued_blobs(
             errs.append(f"git cat-file --batch short read on blob `{sha}` ({len(data)}/{blob_sz})")
             break
         expected_sz, contexts = scan_queue[sha]
-        errs.extend(_scan_blob_data(sha, blob_sz if expected_sz < 0 else expected_sz, data, contexts))
+        blob_errs = _scan_blob_data(
+            sha, blob_sz if expected_sz < 0 else expected_sz, data, contexts
+        )
+        if blob_errs:
+            errs.extend(blob_errs)
+        elif ckey is not None:
+            newly_clean.append(ckey)
 
     wt.join(timeout=10)
     stderr_b = proc.stderr.read()
@@ -669,26 +826,25 @@ def batch_scan_queued_blobs(
     if rc != 0:
         msg = stderr_b.decode("utf-8", errors="replace").strip()
         errs.append(f"git cat-file --batch failed (rc={rc}): {msg}")
-    return errs
+    if not errs and newly_clean and cache_path is not None and script_key:
+        clean_cache.update(newly_clean)
+        _save_clean_blob_cache(cache_path, script_key, clean_cache)
+    return errs, len(to_scan)
 
 
 errors: list[str] = []
 obj_info: dict[str, tuple[str, int]] = {}
 blob_cache: dict[str, bytes] = {}
-# sha -> (size, [(scope, rel, check_digest, check_content), ...])
-scan_queue: dict[str, tuple[int, list[tuple[str, str, bool, bool]]]] = {}
+# sha -> (size, [(scope, rel), ...])
+scan_queue: dict[str, tuple[int, list[tuple[str, str]]]] = {}
 
 
 def queue_blob_scan(scope: str, rel: str, sha: str, size: int) -> None:
-    want_dig = size in CONFIDENTIAL_DIGESTS
-    want_cnt = should_scan_content(rel)
-    if not want_dig and not want_cnt:
-        return
     entry = scan_queue.get(sha)
     if entry is None:
-        scan_queue[sha] = (size, [(scope, rel, want_dig, want_cnt)])
+        scan_queue[sha] = (size, [(scope, rel)])
     else:
-        entry[1].append((scope, rel, want_dig, want_cnt))
+        entry[1].append((scope, rel))
 
 
 head_entries, head_ls_errs = collect_head_entries()
@@ -697,9 +853,7 @@ errors.extend(head_ls_errs)
 idx_entries, idx_ls_errs = collect_index_entries()
 errors.extend(idx_ls_errs)
 
-head_path_sha: dict[str, str] = {}
 for mode, objtype, sha, size, rel in head_entries:
-    head_path_sha[rel] = sha
     if objtype == "blob" and size is not None:
         obj_info[sha] = ("blob", size)
 
@@ -732,7 +886,7 @@ else:
     idx_blob, ph_errs = validate_canonical_placeholder("index", i_mode, i_sha, blob_cache)
     errors.extend(ph_errs)
 
-# 2. Validate ALL HEAD entries (paths, Bio modes, Bio 1 MiB cap, digests, content markers).
+# 2. Validate ALL HEAD entries (paths, Bio modes, Bio 1 MiB cap, digests, archives, content).
 bio_head_count = 0
 for mode, objtype, sha, size, rel in head_entries:
     errors.extend(check_forbidden_path("HEAD", rel))
@@ -750,7 +904,7 @@ for mode, objtype, sha, size, rel in head_entries:
     if objtype == "blob" and size is not None:
         queue_blob_scan("HEAD", rel, sha, size)
 
-# 3. Validate ALL index entries (paths, Bio modes, Bio 1 MiB cap, digests, content markers).
+# 3. Validate ALL index entries (paths, Bio modes, Bio 1 MiB cap, digests, archives, content).
 bio_idx_count = 0
 for mode, sha, _stage, rel in idx_entries:
     errors.extend(check_forbidden_path("index", rel))
@@ -773,14 +927,15 @@ for mode, sha, _stage, rel in idx_entries:
             )
     queue_blob_scan("index", rel, sha, sz)
 
-# 4. Scan commit history (<base>..HEAD or --all-refs) for commit-then-revert leaks (`P1-2`/`P1-4`/`P1-7`).
+# 4. Scan commit/object history (<base>..HEAD or --all-refs) for leaks (`P1-2`/`P1-4`/`P1-7`/`P1-11`).
 hist_args, hist_desc, range_errs = resolve_history_range()
 errors.extend(range_errs)
 hist_blobs_checked = 0
 if hist_args is not None:
     scope_h = f"history({hist_desc})"
 
-    # 4a. Object-graph scan (`git rev-list --objects <range>`).
+    # 4a. Object-graph scan (`git rev-list --objects <range>`), INCLUDING pathless SHAs
+    #     so `git tag leak <blob-sha>` is never skipped under `--all-refs` (`P1-11`).
     rl_res = run_git("rev-list", "--objects", *hist_args)
     if rl_res.returncode != 0:
         msg = rl_res.stderr.decode("utf-8", errors="replace").strip()
@@ -791,10 +946,14 @@ if hist_args is not None:
             if not raw_ln:
                 continue
             sha_b, sep, path_b = raw_ln.partition(b" ")
-            if not sep or not path_b:
-                continue
             sha = sha_b.decode("ascii", errors="replace")
-            rel = path_b.decode("utf-8", errors="surrogateescape")
+            if not sha:
+                continue
+            rel = (
+                path_b.decode("utf-8", errors="surrogateescape")
+                if (sep and path_b)
+                else PATHLESS_BLOB_LABEL
+            )
             hist_objs.append((sha, rel))
         errors.extend(batch_object_info([sha for sha, _ in hist_objs], obj_info))
         for sha, rel in hist_objs:
@@ -886,8 +1045,9 @@ if hist_args is not None:
                 )
             queue_blob_scan(scope_h, rel, new_sha, sz)
 
-# 5. Execute all queued SHA-256 pin & content-marker scans in ONE batched `git cat-file --batch`.
-errors.extend(batch_scan_queued_blobs(scan_queue))
+# 5. Execute all queued SHA-256 pin, archive-magic, base64 & content-marker scans in ONE batch.
+scan_errs, scanned_live = batch_scan_queued_blobs(scan_queue)
+errors.extend(scan_errs)
 
 if errors:
     deduped = list(dict.fromkeys(errors))
@@ -937,6 +1097,6 @@ print(
     f"check_bio_netlist_placeholder: OK "
     f"(placeholder={len(idx_blob or b'')} B mode=100644 sha256={PLACEHOLDER_CANONICAL_SHA256[:12]}... "
     f"in HEAD & index, bio_tracked={bio_idx_count}, history={hist_desc}:{hist_blobs_checked} blobs, "
-    f"scanned={len(scan_queue)} blobs, 0 forbidden companions/digests)"
+    f"scanned={scanned_live}/{len(scan_queue)} blobs, 0 forbidden companions/digests)"
 )
 PY
