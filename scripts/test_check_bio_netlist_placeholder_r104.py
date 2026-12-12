@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Audit R104, R106, R107, R108, R109, R110 & R111 PoC regression tests for `scripts/_bio_guard.py`.
+"""Audit R104–R112 PoC regression tests for `scripts/_bio_guard.py`.
 
 Covers ALL R104 (`P0-3..5`, `P1-6..7`), R106 (`P0-1`), R107 (`P0-2`), R108 (`P1`),
-R109 (`P1-1`), R110 (`P1-1`), AND ALL 18 Audit R111 (`P1-2..5`, `P2-4`) reproducers + siblings.
+R109 (`P1-1`), R110 (`P1-1`), R111 (`P1-2..5`, `P2-4`), AND ALL Audit R112 (`P1-2`) reproducers.
 """
 from __future__ import annotations
 
@@ -484,6 +484,51 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r111=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r112_p1_2_fenced_ml_backslash_csharp_and_middle_columns(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        b64_xz = base64.b64encode(xz_net)
+        b85_xz = base64.b85encode(xz_net)
+        a85_xz = base64.a85encode(xz_net)
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        # C/Python `\`-continued multi-line `"..."` and `'...'` (incl. C-escaped Ascii85)
+        c_bs_b85 = b'const char *s = "' + b"\\\n".join(b85_xz[i : i + 20] for i in range(0, len(b85_xz), 20)) + b'";\n'
+        py_bs_sq = b"s = '" + b"\\\n".join(b85_xz[i : i + 20] for i in range(0, len(b85_xz), 20)) + b"'\n"
+        c_bs_a85_esc = (
+            b'const char *s = "'
+            + b"\\\n".join(
+                a85_xz[i : i + 20].replace(b"\\", b"\\\\").replace(b'"', b'\\"') for i in range(0, len(a85_xz), 20)
+            )
+            + b'";\n'
+        )
+        # C# multi-line verbatim `@"..."` (incl. `""`-escaped Ascii85)
+        cs_ml_b85 = b'string s = @"' + _wrap(b"", b85_xz, 20) + b'";\n'
+        cs_ml_a85 = b'string s = @"' + _wrap(b"", a85_xz.replace(b'"', b'""'), 20) + b'";\n'
+
+        cases: list[tuple[str, bytes, str]] = [
+            # 1. Markdown fenced code blocks hiding multi-line literals (3- & 4-backtick fences):
+            ("docs/r112_fenced_py_triple_b85.md", b'```python\ns = """' + _wrap(b"", b85_xz, 20) + b'"""\n```\n', "forbidden compressed/archive"),
+            ("docs/r112_fenced_rs_raw_b64.md", b'```rust\nlet s = r#"' + _wrap(b"", b64_xz, 20) + b'"#;\n```\n', "forbidden compressed/archive"),
+            ("docs/r112_fenced4_js_bt_b85.md", b"````js\nconst s = `" + _wrap(b"", b85_xz, 20) + b"`;\n````\n", "forbidden compressed/archive"),
+            # 2. C/Python `\`-continued multi-line `"..."` / `'...'` strings (Base85 & C-escaped Ascii85):
+            ("docs/r112_c_bs_ml_dq_b85.c", c_bs_b85, "forbidden compressed/archive"),
+            ("docs/r112_py_bs_ml_sq_b85.py", py_bs_sq, "forbidden compressed/archive"),
+            ("docs/r112_c_bs_ml_a85_esc.c", c_bs_a85_esc, "forbidden compressed/archive"),
+            # 3. C# multi-line verbatim `@"..."` strings (Base85 & `""`-escaped Ascii85):
+            ("docs/r112_cs_ml_verbatim_b85.cs", cs_ml_b85, "forbidden compressed/archive"),
+            ("docs/r112_cs_ml_verbatim_a85.cs", cs_ml_a85, "forbidden compressed/archive"),
+            # 4. 3+-literal lines where payload is neither first, last, nor longest (middle columns):
+            ("docs/r112_3lit_middle_b85.c", _wrap(b'emit("very_long_constant_tag_name_here", "', b85_xz, 20, b'", "x");'), "forbidden compressed/archive"),
+            ("docs/r112_5lit_col3_b64.c", _wrap(b'emit("very_long_tag_col0_here", "t1", "', b64_xz, 20, b'", "t3", "very_long_tail_col4_here");'), "forbidden compressed/archive"),
+            ("docs/r112_lean_ml_dq_b85.lean", b'def s := "' + _wrap(b"", b85_xz, 20) + b'"\n', "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r112=rel):
                 self._assert_rejected(rel, body, expect)
 
 
