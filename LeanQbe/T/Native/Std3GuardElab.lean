@@ -129,24 +129,25 @@ private def getBase (e : Env) (sp : List System.FilePath) : IO (NS × PCS) := ba
   let k := impKey e sp; if let some (ck, bd) ← get then if ck == k then return bd
   let bd := (collectImpClosure e `Init, modCS e); set (some (k, bd)); return bd
 
-private abbrev PrivSt := List System.FilePath × Nat × Option (Env × PCS)
-private initialize privCache : Mutex PrivSt ← Mutex.new ([], 0, none)
+private abbrev PrivSt := List System.FilePath × Nat × Array (Nat × Env × PCS)
+private initialize privCache : Mutex PrivSt ← Mutex.new ([], 0, #[])
 private def syncPriv : AtomicT PrivSt IO PrivSt := do
   if (← searchPathRef.get).isEmpty then (findSysroot >>= initSearchPath : IO Unit)
-  let (sp, (cSp, g, p?)) := (← searchPathRef.get, ← get); if cSp == sp then return (sp, g, p?)
-  let r := (sp, g + if p?.isSome then 1 else 0, none); set r; return r
+  let (sp, (cSp, g, ps)) := (← searchPathRef.get, ← get); if cSp == sp then return (sp, g, ps)
+  let r := (sp, g + if ps.isEmpty then 0 else 1, #[]); set r; return r
 private def loadPriv (pe : Env) (m : Name) := privCache.atomically do
-  -- OOM P0: at most ONE unified private `Environment`, keyed by monotonic `envGen` (`>= 1`).
-  let (sp, g, p?) ← syncPriv
-  if let some p := p? then if p.1.header.moduleNames.contains m then return some (g, p)
+  -- Bounded `<= 2`-slot private `Environment` cache (prevents dual-arch X64/Arm64 OOM thrashing).
+  let (sp, g, ps) ← syncPriv
+  if let some s := ps.find? (·.2.1.header.moduleNames.contains m) then return some s
   let add (a : Array Import) n := if a.any (·.module == n) then a else a.push ⟨n, true, true, false⟩
-  let base := p?.elim (pe.header.imports.foldl (fun a i => if i.isMeta then a else add a i.module)
-    #[]) fun p => p.1.header.imports.foldl (add · ·.module) #[]
+  let base := (ps.back?.elim pe (·.2.1)).header.imports.foldl (fun a i =>
+    if ps.isEmpty && i.isMeta then a else add a i.module) #[]
   let ld ms := try some <$> importModules ms {} (loadExts := false) (level := .private)
     catch _ => pure none
   let e? ← if base.isEmpty then pure none else ld (add base m)
   let some env ← if e?.isSome then pure e? else ld #[⟨m, true, true, false⟩] | return none
-  let (g', pd) := (g + 1, (env, modCS env)); set (sp, g', some pd); return some (g', pd)
+  let s := (g + 1, (env, modCS env)); set (sp, g + 1, if e?.isSome && !ps.isEmpty then
+    ps.pop.push s else if ps.size < 2 then ps.push s else ps[1]?.elim #[s] (#[·, s])); return some s
 
 private def privMod? (c : Name) : Option Name := match Lean.privatePrefix? c with
   | some (.num p 0) => go p | _ => none where go
@@ -159,16 +160,17 @@ private def isOp (e : Env) c (ci : CInfo) :=
 private def isPureIS (s : NS) (e : Env) (cfg : Std3Config) c := cfg.allowInitRuntime &&
   !isImpureInitDecl% c && (modOf? e c).any fun m => s.contains m && isPureInitStubModule% m
 
-private def resolveN (cfg : Std3Config) (e : Env) (iI : NS) (ps : Option (Nat × Env × PCS)) eI c :=
+private def resolveN (cfg : Std3Config) (e : Env) (iI : NS) (ps : Array (Nat × Env × PCS)) eI c :=
   let fP i (p : Env × PCS) := (p.1.checked.get.find? c).map ((i, p.1, p.1.checked.get, p.2, ·))
-  if eI > 0 then pure (ps, ps.bind fun (g, p) => if g == eI then fP eI p else none) else do
+  if eI > 0 then pure (ps, ps.findSome? fun (g, p) => if g == eI then fP eI p else none) else do
+  let addP i p := if ps.any (·.1 == i) then ps else ps.push (i, p)
   let ce := e.checked.get; if let some ci := ce.find? c then
     if ((isStub .defn e c ci && !isPureIS iI e cfg c) || isStub .thm e c ci) && !isInitM iI e c
       then if let some m := modOf? e c then if let some (i, p) ← loadPriv e m then
-        return (some (i, p), some ((fP i p).getD (0, e, ce, {}, ci)))
+        return (addP i p, some ((fP i p).getD (0, e, ce, {}, ci)))
     return (ps, some (0, e, ce, {}, ci))
   if let some m := privMod? c then if e.header.moduleNames.contains m then
-    if let some (i, p) ← loadPriv e m then return (some (i, p), fP i p)
+    if let some (i, p) ← loadPriv e m then return (addP i p, fP i p)
   return (ps, none)
 
 private def isTrOp (s : NS) (e : Env) (wf : Bool) c (ci : CInfo) := !ci.isUnsafe &&
@@ -323,9 +325,9 @@ private def okInitIR (c : Std3Config) (iI : NS) (e : Env) (ce : KEnv) (skP : Boo
       `Init.Classical].contains m) && (ce.find? n).any fun ci => !isPart ci &&
     !(ci.isUnsafe && isExtern e n) && let (op, dS) := (isOp e n ci, isStub .defn e n ci)
     !(ci.isAxiom && !op && !dS) && (!op || isTrOp iI e true n ci) && (!dS || isPureIS iI e c n)))))
-private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (Nat × Env × PCS))
+private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Array (Nat × Env × PCS))
     (cs0 : CS3) (irs : Array (Nat × Env × KEnv × Name)) : CoreM CS3 := do
-  let (peC, pE?) := (pe.checked.get, ps.map (·.2.1)); let mut cs := cs0
+  let peC := pe.checked.get; let mut cs := cs0
   let isAux : Name → Bool | .str _ s => s.startsWith "_closed_" || s.startsWith "_lam_" | _ => false
   for (i, cE, cC, o) in irs do
     let isPS := isPartialPanicSiteName% iI.contains (modOf? cE); let hC n := (cC.find? n).isSome
@@ -354,7 +356,7 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (N
     for (t, cal, tag) in cnd do
       while !cV.contains t && !cS.isEmpty do
         let u := cS.back!; cS := cS.pop
-        if let some (dE, dv) := fD u cE <|> if i == 0 then pE?.bind (fD u) else none then
+        if let some (dE, dv) := fD u cE <|> if i == 0 then ps.findSome? (fD u ·.2.1) else none then
           for d in (← compConsts dE dv) ++ dv.all.toArray do if !cV.contains d then
             cV := cV.insert d; if !isInitM iI cE d then cS := cS.push d
       unless cV.contains t || (cfg.allowInitRuntime && ((t == ``getObjTagNat && cV.any
@@ -368,8 +370,8 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (N
 private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {}) : CoreM SRes :=
   withoutExporting <| Core.withCurrHeartbeats <| withTheReader Core.Context
     (fun c => {c with maxHeartbeats := max c.maxHeartbeats 2000000000}) do
-  let (pe, (sp, g, p?)) := ((← getEnv).setExporting false, ← (privCache.atomically syncPriv : IO _))
-  let (iI, modC) ← getBase pe sp; let mut ps := p?.map (g, ·); let al := cfg.allowInitRuntime
+  let (pe, (sp, _, p)) := ((← getEnv).setExporting false, ← (privCache.atomically syncPriv : IO _))
+  let (iI, modC) ← getBase pe sp; let mut ps := p; let al := cfg.allowInitRuntime
   let (csE, csM) := (CSimp.ext.ext.getState pe, (CSimp.ext.getState pe).map)
   let locC := csE.stateStack.foldl (init := csE.newEntries.foldl addCS {}) fun m fr =>
     fr.state.map.map₂.foldl (init := m) fun a _ e => addCS a (.global e)
@@ -429,9 +431,8 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
                             | .inductInfo v => v.all ++ v.ctors | .ctorInfo v => [v.induct]
                             | _ => []).foldl (pK · cI ·) stk
   let (cs', kE?) := (← checkIRRoots cfg pe iI ps cs irs, ← chkDeclsK pe locs true)
-  let axA := axs.toArray.qsort Name.lt
-  return (⟨axA, axA.filter (!allowedStd3Axioms%.contains ·), uns, ext, met, opq, mis, ib, cs',
-    #[], #[], false, false, false, kE?⟩, nI)
+  let axA := axs.toArray.qsort Name.lt; return (⟨axA, axA.filter (!allowedStd3Axioms%.contains ·),
+    uns, ext, met, opq, mis, ib, cs', #[], #[], false, false, false, kE?⟩, nI)
 
 private def mkReport (r : Std3Report) (fvs : Array String) (hM hLM hLP : Bool)
     (kE? : Option String) : Std3Report :=
@@ -511,9 +512,8 @@ private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : Vis := {}) : C
     has (hasULP ci.levelParams))
   let kE? ← if !hF && !hM && !hLM && !hLP && (pe.getModuleIdxFor? d).isSome then
     chkDeclsK pe #[(d, ci)] false else pure none
-  let (sc, nI) ← scanClosure #[d] c vI
-  return (mkReport sc (if hF then #["<fvar in declaration>"] else #[]) hM hLM hLP
-    (kE? <|> sc.kernelError?), nI)
+  let (sc, nI) ← scanClosure #[d] c vI; return (mkReport sc
+    (if hF then #["<fvar in declaration>"] else #[]) hM hLM hLP (kE? <|> sc.kernelError?), nI)
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclCore d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do
   let ik? ← importStamp? (← getEnv); let (r, add) ← auditDeclCore d c (← updImp ik? c)

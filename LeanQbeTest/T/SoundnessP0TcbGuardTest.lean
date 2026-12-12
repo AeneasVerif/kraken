@@ -369,14 +369,18 @@ private def runW2P1GuardTests : MetaM Unit := do
   let colBSrc := s!"module\n@[{kwExt} \"evil_col_sym\"] public {kwOpq} SharedColVal : Nat\n"
   let wrapASrc := "module\nimport ColA\npublic def wrapA : Nat := SharedColVal\n"
   let wrapBSrc := "module\nimport ColB\npublic def wrapB : Nat := SharedColVal\n"
+  let colCSrc := "module\npublic def SharedColVal : Nat := 2\n"
+  let wrapCSrc := "module\nimport ColC\npublic def wrapC : Nat := SharedColVal\n"
   let colAuditSrc := String.intercalate "\n" [
     "module",
     "import WrapA",
     "import WrapB",
+    "import WrapC",
     "import LeanQbe.T.Native.Std3Guard",
     "meta import Lean",
     "meta import WrapA",
     "meta import WrapB",
+    "meta import WrapC",
     "meta import LeanQbe.T.Native.Std3Guard",
     "open Lean Meta LeanQbe.T.Native.Std3Guard",
     "def colPair : Nat := wrapA + wrapB",
@@ -407,8 +411,12 @@ private def runW2P1GuardTests : MetaM Unit := do
     "  if repRev.isOk || !repRev.externDecls.contains `SharedColVal then",
     "    throwError \"R103 P0-1 FAIL: reverse-order wrapB + wrapA missed SharedColVal extern\"",
     "  let stB ← importStamp? (← getEnv)",
-    "  unless stA.isSome && stB.isSome && stA != stB do",
-    "    throwError \"R103 P0-1 FAIL: importStamp? did not advance envGen on priv replacement\"",
+    "  unless stA.isSome && stB.isSome && stA == stB do",
+    "    throwError \"R103 P0-1 FAIL: 2-slot privCache unexpectedly bumped envGen on WrapA/WrapB\"",
+    "  checkDeclStd3 ``wrapC",
+    "  let stC ← importStamp? (← getEnv)",
+    "  unless stC.isSome && stB != stC do",
+    "    throwError \"R103 P0-1 FAIL: importStamp? did not advance envGen on priv eviction\"",
     "  checkDeclStd3 ``wrapA",
     "  let seqRej ← try checkDeclStd3 ``wrapB; pure false catch _ => pure true",
     "  unless seqRej do",
@@ -431,6 +439,8 @@ private def runW2P1GuardTests : MetaM Unit := do
     compileMod tmpDir3 "ColB" colBSrc
     compileMod tmpDir3 "WrapA" wrapASrc
     compileMod tmpDir3 "WrapB" wrapBSrc
+    compileMod tmpDir3 "ColC" colCSrc
+    compileMod tmpDir3 "WrapC" wrapCSrc
     let colF := tmpDir3 / "RunCol.lean"
     IO.FS.writeFile colF colAuditSrc
     runLean tmpDir3 colF
