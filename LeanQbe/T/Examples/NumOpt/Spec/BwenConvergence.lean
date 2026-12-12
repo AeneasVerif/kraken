@@ -306,28 +306,12 @@ theorem normSq_final_sub_hat_le {steps : List (ApproxStep n)}
     grind
   grind
 
-/-- **MAIN THEOREM 1 — Virtual-Target Perturbed Covering-Cycle CCD Contraction (`<= std3`):**
-Directly closes the open actual-path `hgain` gap on ANY literal rounded/guarded binary64
-duplicate-free covering cycle `steps` for `BWEN` with `ρMin > 0`!
-
-Given:
-- `ρMin > 0` with `∀ j, ρMin ≤ P.rho j`,
-- `P.CorrelationLipschitz L`,
-- A duplicate-free covering list `steps` (`Nodup` + every `j : Fin n` has `pre ++ st :: suf`),
-- Virtual target vector `w j := P.coordTarget (approxCycle (pre j) β0) j` with per-cycle
-  target discrepancy `Δ² := normSq (vecSub final w)` (bounded by `n * eT²` for cycle-guarded
-  CCD or `n * max(eT², 2 * eRej / ρMin)` for per-step guarded CCD!),
-- Objective transfer slack `P.obj final - P.obj w ≤ E_w`, and
-- Path descent relation `actualStepSq steps β0 ≤ (4 / ρMin) * (P.obj β0 - P.obj final) + E_path`
-  (directly proved below from per-step accepted target error `eT` and rejected no-op `0`!),
-
-then the literal actual-path final state `final = approxCycle steps β0` satisfies the
-**non-accumulating geometric contraction with constant floor**:
-$$P.\mathrm{obj}\;\mathrm{final} - P.\mathrm{obj}\;\beta^* \le
-  \frac{4 n L^2}{\rho_{\min}^2 + 4 n L^2} (P.\mathrm{obj}\;\beta_0 - P.\mathrm{obj}\;\beta^*)
-  + E_{\mathrm{cycle}}!$$ -/
-public theorem perturbed_ccd_cycle_contraction
-    {ρMin L E_w E_path : Rat} (hρ : 0 < ρMin) (hρLe : ∀ j, ρMin ≤ P.rho j)
+/-- **Generalized Virtual-Target Perturbed Covering-Cycle CCD Contraction (`<= std3`):**
+Generalizes `perturbed_ccd_cycle_contraction` to any positive uniform coordinate curvature lower
+bound `cMin > 0` (`∀ j, cMin ≤ P.curv j`, typically `R.ρMin ≤ R.cMin`), giving the tighter
+contraction ratio `c = 4 n L² / (ρMin * cMin)` and `q = c / (1 + c)`. -/
+public theorem perturbed_ccd_cycle_contraction_curv
+    {ρMin cMin L E_w E_path : Rat} (hρ : 0 < ρMin) (hcMin : 0 < cMin) (hρLe : ∀ j, ρMin ≤ P.rho j)
     (hLip : P.CorrelationLipschitz L)
     {steps : List (ApproxStep n)} (hnodup : (steps.map ApproxStep.coord).Nodup)
     (_hcover : ∀ j : Fin n, ∃ pre suf st, steps = pre ++ st :: suf ∧ st.coord = j)
@@ -337,11 +321,11 @@ public theorem perturbed_ccd_cycle_contraction
       before j = approxCycle pre β0)
     (hEw : P.obj (approxCycle steps β0) - P.obj (fun j => P.coordTarget (before j) j) ≤ E_w)
     (hPath : actualStepSq steps β0 ≤
-      (4 / ρMin) * (P.obj β0 - P.obj (approxCycle steps β0)) + E_path) :
+      (4 / cMin) * (P.obj β0 - P.obj (approxCycle steps β0)) + E_path) :
     let final := approxCycle steps β0
     let w : RVec n := fun j => P.coordTarget (before j) j
     let Δ2 := normSq (vecSub final w)
-    let c := (4 * (n : Rat) * ratSq L) / ratSq ρMin
+    let c := (4 * (n : Rat) * ratSq L) / (ρMin * cMin)
     let q := c / (1 + c)
     let E_cyc := (E_w + ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2)) / (1 + c)
     P.obj final - P.obj βstar ≤ q * (P.obj β0 - P.obj βstar) + E_cyc := by
@@ -399,25 +383,26 @@ public theorem perturbed_ccd_cycle_contraction
     exact rat_div_nonneg (Rat.mul_nonneg hn0 (ratSq_nonneg L)) hρ
   have hpath_mul : ((n : Rat) * ratSq L / ρMin) * (actualStepSq steps β0 + 2 * Δ2) ≤
       ((n : Rat) * ratSq L / ρMin) *
-        ((4 / ρMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) := by
+        ((4 / cMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) := by
     have hΔnn : 0 ≤ Δ2 := normSq_nonneg _
     exact Rat.mul_le_mul_of_nonneg_left
       (by grind : actualStepSq steps β0 + 2 * Δ2 ≤
-        (4 / ρMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) hcoef_nn
+        (4 / cMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) hcoef_nn
   have h_raw : P.obj final - P.obj βstar ≤
       c * ((P.obj β0 - P.obj βstar) - (P.obj final - P.obj βstar)) +
       (E_w + ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2)) := by
-    have hce : ((n : Rat) * ratSq L / ρMin) * (4 / ρMin) = c := by
-      dsimp only [c]; unfold ratSq
-      have hne : ρMin ≠ 0 := by grind
+    have hce : ((n : Rat) * ratSq L / ρMin) * (4 / cMin) = c := by
+      dsimp only [c]
+      have hne1 : ρMin ≠ 0 := by grind
+      have hne2 : cMin ≠ 0 := by grind
       grind
     have hdist : ((n : Rat) * ratSq L / ρMin) *
-        ((4 / ρMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) =
+        ((4 / cMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2)) =
         c * ((P.obj β0 - P.obj βstar) - (P.obj final - P.obj βstar)) +
         ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2) := by
       calc ((n : Rat) * ratSq L / ρMin) *
-            ((4 / ρMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2))
-          = (((n : Rat) * ratSq L / ρMin) * (4 / ρMin)) * (P.obj β0 - P.obj final) +
+            ((4 / cMin) * (P.obj β0 - P.obj final) + (E_path + 4 * Δ2))
+          = (((n : Rat) * ratSq L / ρMin) * (4 / cMin)) * (P.obj β0 - P.obj final) +
               ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2) := by grind
         _ = c * (P.obj β0 - P.obj final) +
               ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2) := by rw [hce]
@@ -428,7 +413,7 @@ public theorem perturbed_ccd_cycle_contraction
   have hc_nn : 0 ≤ c := by
     dsimp only [c]
     have hn0 : (0 : Rat) ≤ (n : Rat) := (Rat.natCast_le_natCast).mpr (Nat.zero_le n)
-    exact rat_div_nonneg (Rat.mul_nonneg (by grind) (ratSq_nonneg L)) (rat_mul_pos hρ hρ)
+    exact rat_div_nonneg (Rat.mul_nonneg (by grind) (ratSq_nonneg L)) (rat_mul_pos hρ hcMin)
   have h1c : 0 < 1 + c := by grind
   have hrearr : (1 + c) * (P.obj final - P.obj βstar) ≤
       c * (P.obj β0 - P.obj βstar) + (E_w + ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2)) := by
@@ -444,6 +429,30 @@ public theorem perturbed_ccd_cycle_contraction
     have hne : 1 + c ≠ 0 := by grind
     grind
   rw [hl, hr] at hdiv; exact hdiv
+
+/-- **MAIN THEOREM 1 — Virtual-Target Perturbed Covering-Cycle CCD Contraction (`<= std3`):**
+Directly closes the open actual-path `hgain` gap on ANY literal rounded/guarded binary64
+duplicate-free covering cycle `steps` for `BWEN` with `ρMin > 0`! -/
+public theorem perturbed_ccd_cycle_contraction
+    {ρMin L E_w E_path : Rat} (hρ : 0 < ρMin) (hρLe : ∀ j, ρMin ≤ P.rho j)
+    (hLip : P.CorrelationLipschitz L)
+    {steps : List (ApproxStep n)} (hnodup : (steps.map ApproxStep.coord).Nodup)
+    (hcover : ∀ j : Fin n, ∃ pre suf st, steps = pre ++ st :: suf ∧ st.coord = j)
+    {β0 βstar : RVec n} (hstar : P.BoxFeas βstar)
+    (before : Fin n → RVec n)
+    (hbefore : ∀ j : Fin n, ∃ pre suf st, steps = pre ++ st :: suf ∧ st.coord = j ∧
+      before j = approxCycle pre β0)
+    (hEw : P.obj (approxCycle steps β0) - P.obj (fun j => P.coordTarget (before j) j) ≤ E_w)
+    (hPath : actualStepSq steps β0 ≤
+      (4 / ρMin) * (P.obj β0 - P.obj (approxCycle steps β0)) + E_path) :
+    let final := approxCycle steps β0
+    let w : RVec n := fun j => P.coordTarget (before j) j
+    let Δ2 := normSq (vecSub final w)
+    let c := (4 * (n : Rat) * ratSq L) / ratSq ρMin
+    let q := c / (1 + c)
+    let E_cyc := (E_w + ((n : Rat) * ratSq L / ρMin) * (E_path + 4 * Δ2)) / (1 + c)
+    P.obj final - P.obj βstar ≤ q * (P.obj β0 - P.obj βstar) + E_cyc :=
+  P.perturbed_ccd_cycle_contraction_curv hρ hρ hρLe hLip hnodup hcover hstar before hbefore hEw hPath
 
 /-- **Generalized Path Descent Lemma (`<= std3`, valid at box boundaries, `0`-kink, and `ρ = 0`):**
 Discharges `hPath` for BOTH `perturbed_ccd_cycle_contraction` (`cMin = ρMin`) AND
@@ -1165,6 +1174,15 @@ public theorem rat_le_ratCeilNat (r : Rat) : r ≤ (ratCeilNat r : Rat) := by
   let c := bwenCycleRatioC p ρMin L
   c / (1 + c)
 
+/-- Curvature-aware cycle contraction ratio `c' = 4 p L² / (ρMin * cMin)` and `q' = c' / (1 + c')`
+valid whenever `0 < ρMin ≤ cMin` (`q' ≤ q` with the same asymptotic floor `E_cyc / (1 - q)`). -/
+@[expose] public def bwenCycleRatioCCurv (p : Nat) (ρMin cMin L : Rat) : Rat :=
+  (4 * (p : Rat) * ratSq L) / (ρMin * cMin)
+
+@[expose] public def bwenCycleFactorQCurv (p : Nat) (ρMin cMin L : Rat) : Rat :=
+  let c := bwenCycleRatioCCurv p ρMin cMin L
+  c / (1 + c)
+
 /-- **Computable A Priori Iteration Bound `K(tol) : Nat` (`ρMin > 0`, `<= std3`):**
 For any Tier-1 `BwenProblem` with `ρMin > 0`, `CorrelationLipschitz L`, per-cycle rounding floor
 `E_cyc`, initial suboptimality `H0`, and target `tol > E_cyc / (1 - q)`, guarantees
@@ -1264,6 +1282,10 @@ variable {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
 @[expose] public def E_cyc : Rat :=
   (R.E_w + ((p : Rat) * ratSq R.L / R.ρMin) * (R.E_path + 4 * R.Δ2_bd)) /
     (1 + bwenCycleRatioC p R.ρMin R.L)
+
+@[expose] public def E_cyc_curv : Rat :=
+  (R.E_w + ((p : Rat) * ratSq R.L / R.ρMin) * (R.E_path + 4 * R.Δ2_bd)) /
+    (1 + bwenCycleRatioCCurv p R.ρMin R.cMin R.L)
 
 @[expose] public def D_box2 {n p : Nat} {B : BwenProblem n p} (_R : BwenBoxRegime B) : Rat :=
   finSum (fun j : Fin p => ratSq (B.hi j - B.lo j))
@@ -1426,7 +1448,94 @@ public theorem a_ccd_pos (hDboxPos : 0 < R.D_box2) (hLpos : 0 < R.L) : 0 < R.a_c
     (rat_mul_pos hLpos hLpos)) hDboxPos
   exact rat_div_pos R.hcMinPos hden
 
+public theorem bwenCycleFactorQCurv_le {ρMin cMin L : Rat} (p : Nat)
+    (hρ : 0 < ρMin) (hρLe : ρMin ≤ cMin) :
+    0 ≤ bwenCycleFactorQCurv p ρMin cMin L ∧
+    bwenCycleFactorQCurv p ρMin cMin L ≤ bwenCycleFactorQ p ρMin L ∧
+    bwenCycleFactorQ p ρMin L < 1 := by
+  have hcMin : 0 < cMin := by grind
+  let c' := bwenCycleRatioCCurv p ρMin cMin L
+  let c := bwenCycleRatioC p ρMin L
+  have hnumNN : 0 ≤ 4 * (p : Rat) * ratSq L :=
+    Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind) (ratSq_nonneg L)
+  have hden1 : 0 < ratSq ρMin := rat_mul_pos hρ hρ
+  have hden2 : 0 < ρMin * cMin := rat_mul_pos hρ hcMin
+  have hdenLe : ratSq ρMin ≤ ρMin * cMin := by
+    unfold ratSq; exact Rat.mul_le_mul_of_nonneg_left hρLe (Rat.le_of_lt hρ)
+  have hc'NN : 0 ≤ c' := rat_div_nonneg hnumNN hden2
+  have hcNN : 0 ≤ c := rat_div_nonneg hnumNN hden1
+  have hc'Le : c' ≤ c := by
+    dsimp only [c', c, bwenCycleRatioCCurv, bwenCycleRatioC]
+    have hinv := rat_one_div_le_one_div hden1 hdenLe
+    have hm := Rat.mul_le_mul_of_nonneg_left hinv hnumNN
+    have hne1 : ratSq ρMin ≠ 0 := by grind
+    have hne2 : ρMin * cMin ≠ 0 := by grind
+    grind
+  have h1c' : 0 < 1 + c' := by grind
+  have h1c : 0 < 1 + c := by grind
+  refine ⟨rat_div_nonneg hc'NN h1c', ?_, ?_⟩
+  · change c' / (1 + c') ≤ c / (1 + c)
+    rw [rat_div_le_iff h1c']
+    have h1 : c' * (1 + c) ≤ c * (1 + c') := by grind
+    have hdiv := rat_div_le_div_of_nonneg_right h1 h1c
+    have hl : (c' * (1 + c)) / (1 + c) = c' := by
+      have : 1 + c ≠ 0 := by grind
+      grind
+    have hr : c * (1 + c') / (1 + c) = c / (1 + c) * (1 + c') := by
+      have : 1 + c ≠ 0 := by grind
+      grind
+    rwa [hl, hr] at hdiv
+  · change c / (1 + c) < 1
+    have hdiv := rat_div_le_div_of_nonneg_right (show c ≤ 1 + c by grind) h1c
+    have hne : c / (1 + c) ≠ 1 := fun h => by
+      have := congrArg (· * (1 + c)) h; grind
+    have h1 : (1 + c) / (1 + c) = 1 := by grind
+    rw [h1] at hdiv; grind
+
+public theorem E_cyc_curv_floor_eq (hρPos : 0 < R.ρMin) :
+    R.E_cyc_curv / (1 - bwenCycleFactorQCurv p R.ρMin R.cMin R.L) =
+      R.E_cyc / (1 - bwenCycleFactorQ p R.ρMin R.L) := by
+  let c' := bwenCycleRatioCCurv p R.ρMin R.cMin R.L
+  let c := bwenCycleRatioC p R.ρMin R.L
+  let num := R.E_w + ((p : Rat) * ratSq R.L / R.ρMin) * (R.E_path + 4 * R.Δ2_bd)
+  have hc'NN : 0 ≤ c' := by
+    dsimp only [c', bwenCycleRatioCCurv]
+    exact rat_div_nonneg
+      (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind) (ratSq_nonneg R.L))
+      (rat_mul_pos hρPos R.hcMinPos)
+  have hcNN : 0 ≤ c := by
+    dsimp only [c, bwenCycleRatioC]
+    exact rat_div_nonneg
+      (Rat.mul_nonneg (by have := Rat.natCast_nonneg (a := p); grind) (ratSq_nonneg R.L))
+      (rat_mul_pos hρPos hρPos)
+  have h1c' : 1 + c' ≠ 0 := by grind
+  have h1c : 1 + c ≠ 0 := by grind
+  have hq' : 1 - bwenCycleFactorQCurv p R.ρMin R.cMin R.L = 1 / (1 + c') := by
+    change 1 - c' / (1 + c') = 1 / (1 + c'); grind
+  have hq : 1 - bwenCycleFactorQ p R.ρMin R.L = 1 / (1 + c) := by
+    change 1 - c / (1 + c) = 1 / (1 + c); grind
+  rw [hq', hq]
+  change (num / (1 + c')) / (1 / (1 + c')) = (num / (1 + c)) / (1 / (1 + c))
+  grind
+
 end BwenBoxRegime
+
+/-- Single-step induction helper for a tighter contraction factor `0 ≤ q' ≤ q < 1` sharing the
+same asymptotic floor `E' / (1 - q') = F` (used to relax `R.cMin = R.ρMin` to `R.ρMin ≤ R.cMin`). -/
+public theorem contractive_floor_step_of_le_q {q' q E' F H0 x y : Rat} {k : Nat}
+    (hq'0 : 0 ≤ q') (hq'Le : q' ≤ q) (hq1 : q < 1) (hH0nn : 0 ≤ H0)
+    (hFloor : E' / (1 - q') = F)
+    (hx : x ≤ ratPow q k * H0 + F) (hstep : y ≤ q' * x + E') :
+    y ≤ ratPow q (k + 1) * H0 + F := by
+  have hq0 : 0 ≤ q := by grind
+  have h1q' : 1 - q' ≠ 0 := by grind
+  have hE' : E' = (1 - q') * F := by
+    have := congrArg (· * (1 - q')) hFloor; grind
+  have hpowNN : 0 ≤ ratPow q k * H0 := Rat.mul_nonneg (ratPow_nonneg hq0 k) hH0nn
+  have hmul1 := Rat.mul_le_mul_of_nonneg_left hx hq'0
+  have hmul2 := Rat.mul_le_mul_of_nonneg_right hq'Le hpowNN
+  rw [ratPow_succ]
+  grind
 
 /-- **Computable A Priori Reciprocal Iteration Bound `K(tol) : Nat` (`ρ = 0`, `<= std3`):**
 For any finite-box `BwenProblem` with static regime `R` (`cMin > 0`, even when `ρ = 0`!),
