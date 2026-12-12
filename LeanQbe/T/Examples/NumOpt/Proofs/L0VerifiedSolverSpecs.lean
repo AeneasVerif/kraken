@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.L0BnbDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0Completeness
 public import LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 import LeanQbe.T.FlatLemmas
@@ -41,12 +42,49 @@ open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 def l0VsolvMaxP : Nat := 4096
 def l0VsolvCfgHdrBytes : Nat := 24
 def l0VsolvDefNodes : Nat := 65536
+def l0VsolvDefLeafIters : Nat := 256
+
+/-- Effective node budget decoded from `cfg` word 1 (`0 => l0VsolvDefNodes`). -/
+def l0VsolvEffMaxNodes (w : BitVec 64) : Nat :=
+  if w = 0#64 then l0VsolvDefNodes else w.toNat
+
+/-- Effective leaf CCD sweep cap decoded from `flags >> 16` (`0 => l0VsolvDefLeafIters`). -/
+def l0VsolvEffLeafIters (flags : BitVec 64) : Nat :=
+  if (flags >>> 16) = 0#64 then l0VsolvDefLeafIters else (flags >>> 16).toNat
+
+/-- Strongly-convex `L0L2` completeness regime predicate on `UnifiedProb` + `lam0`. -/
+def L0CompleteRegime (P : UnifiedProb) (lam0 : RVec P.p) (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat) : Prop :=
+  0 < R.ρMin ∧ R.cMin = R.ρMin ∧ 0 ≤ M_lam0 ∧ M_lam0 ≤ pow2Z 200 ∧
+  ∀ j : Fin P.p, lam0 j ≤ M_lam0
+
+/-- Exact 1D half-line Fenchel conjugate on `[0, b]` for `rho > 0`. -/
+def l0HalfConjExact (c rho b : Rat) : Rat :=
+  if c ≤ 0 ∨ b = 0 then 0
+  else if rho * b ≤ c then c * b - (rho / 2) * ratSq b
+  else ratSq c / (2 * rho)
 
 /-- Valid `ℓ₀`-BWEN problem predicate on `UnifiedProb` (`ng = 0`, all blocks `.bwen`, `p ≤ 4096`,
 `0 ∈ [lo, hi]`, `lam0 ≥ 0`). -/
 def L0ValidProb (P : UnifiedProb) (lam0 : RVec P.p) : Prop :=
   P.ng = 0 ∧ (∀ g : Fin P.effNg, P.gKind g = .bwen) ∧ P.p ≤ l0VsolvMaxP ∧
   ∀ j : Fin P.p, loSat (P.lo j) 0 ∧ hiSat (P.hi j) 0 ∧ 0 ≤ lam0 j
+
+/-- Convert a finite-box `L0ValidProb` `UnifiedProb` into an exact `L0BwenProb`. -/
+def toL0BwenProb (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0)
+    (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j) :
+    L0BwenProb P.n P.p where
+  toBwenProblem := P.toBwenProblem loVal hiVal hlo hhi hcurv
+  lam0 := lam0
+  hlam0 := fun j => (hl0.2.2.2 j).2.2
+  hzero := fun j => by
+    have ⟨h1, h2, _⟩ := hl0.2.2.2 j
+    rw [hlo j] at h1; rw [hhi j] at h2
+    exact ⟨h1, h2⟩
 
 /-- `ℓ₀ + BWEN` primal objective on `UnifiedProb` (when `P.ng = 0`). -/
 def unifiedL0Obj (P : UnifiedProb) (lam0 : RVec P.p) (β : RVec P.p) : Rat :=
@@ -196,7 +234,31 @@ def BwenL0VsolvBytesWitness (probBytes cfgBytes workOut : List UInt8) : Prop :=
     ∀ β : RVec P.p, P.BoxFeas β →
       unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit
 
-/-! ## 3. Canonical Contracts for All 8 `bwen_l0_verified_solver.h` Functions -/
+/-- Sufficient byte-level completeness precondition for `bwen_l0_vsolv_solve_and_check_bytes`:
+valid strongly-convex `L0L2` problem under `L0CompleteRegime`, sufficient work slab, node budget
+`≥ 2^(p+1) - 1`, tolerance `> l0LeafFpFloor`, and leaf sweeps `≥ l0LeafIterBound`. -/
+def BwenL0VsolvCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : Prop :=
+  ∃ (pws cws : List (BitVec 64)) (P : UnifiedProb) (lam0 loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+    bytes64 pws = probBytes ∧
+    bytes64 cws = cfgBytes ∧
+    decodeProbWords pws = some P ∧
+    L0ValidProb P lam0 ∧
+    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0 ∧
+    cws.length = 3 + P.p ∧
+    f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64) ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+    bwenL0VsolvWorkBytes P.n P.p ≤ workLen ∧ workLen % 8 = 0 ∧
+    2 ^ (P.p + 1) - 1 ≤ l0VsolvEffMaxNodes (cws.getD 1 0#64) ∧
+    l0LeafFpFloor R M_lam0 < f64ValRat (cws.getD 0 0#64) ∧
+    l0LeafIterBound R M_lam0 (f64ValRat (cws.getD 0 0#64)) ≤
+      l0VsolvEffLeafIters (cws.getD 2 0#64)
+
+/-! ## 3. Canonical Contracts for All 14 `bwen_l0_verified_solver.h` Functions -/
 
 def bwenL0VsolvWorkBytesSpec : Spec [i64, i64] [i64] :=
   fun (n, p, ()) m Q _ =>
@@ -217,6 +279,13 @@ def bwenL0VsolvValidateProbSpec : Spec [i64, i64] [.bool] :=
           pb.gKindWs.length = ps.nGroups.toNat ∧
           pb.gWws.length = ps.nGroups.toNat)) ∧
       ∀ ok : Bool,
+        (probPtr ≠ 0#64 → lam0Ptr ≠ 0#64 →
+          (∃ (P : UnifiedProb) (lam0 : RVec P.p),
+            ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+            ∀ j : Fin P.p,
+              f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+              f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) →
+          ok = true) →
         (ok = true →
           ∃ (P : UnifiedProb) (lam0 : RVec P.p),
             ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
@@ -325,8 +394,208 @@ def bwenL0VsolvNodeProposeSpec : Spec [i64, i64, i64, i64, i64, i64] [] :=
           array64 betaPtr betaWs' ⋆ array64 thetaPtr thetaWs' ⋆ array64 rPtr rWs' ⋆ R) m' →
         Q () m'
 
+def bwenL0VsolvHalfConjHiSpec : Spec [f64, f64, f64] [f64] :=
+  fun (barC, rhoJ, b, ()) m Q _ =>
+    ∀ r : BitVec 64,
+      (f64IsFinite r = true →
+        f64IsFinite barC = true ∧ f64IsFinite rhoJ = true ∧ 0 < f64ValRat rhoJ ∧
+        f64IsFinite b = true ∧ 0 ≤ f64ValRat b ∧
+        ∀ c x : Rat, c ≤ f64ValRat barC → 0 ≤ x → x ≤ f64ValRat b →
+          c * x - (f64ValRat rhoJ / 2) * ratSq x ≤ f64ValRat r) →
+      (∀ (ρMin M_ρ M_β M_bar : Rat),
+        f64IsFinite barC = true → f64IsFinite rhoJ = true → f64IsFinite b = true →
+        0 < ρMin → pow2Z (-200) ≤ ρMin → ρMin ≤ f64ValRat rhoJ →
+        f64ValRat rhoJ ≤ M_ρ → M_ρ ≤ pow2Z 200 →
+        0 ≤ f64ValRat b → f64ValRat b ≤ M_β → M_β ≤ pow2Z 200 →
+        (f64ValRat barC).abs ≤ M_bar → M_bar ≤ pow2Z 645 →
+        let M_rb := M_ρ * M_β
+        let bdyErr := ratSq (4 * u64 * M_rb + 4 * eta64) / (2 * ρMin)
+        let M_lin := M_bar * M_β + (1 / 2) * M_ρ * ratSq M_β
+        let endErr := 32 * u64 * M_lin + (32 + 4 * M_ρ) * eta64
+        let M_int := ratSq (M_rb + 4 * u64 * M_rb + 4 * eta64) / ρMin
+        let intErr := 32 * u64 * M_int + (32 + 4 / ρMin) * eta64
+        f64IsFinite r = true ∧ 0 ≤ f64ValRat r ∧
+        f64ValRat r ≤
+          l0HalfConjExact (f64ValRat barC) (f64ValRat rhoJ) (f64ValRat b) +
+            bdyErr + endErr + intErr) →
+      Q (r, ()) m
+
+def bwenL0VsolvLeafPrimalUpperSpec : Spec [i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, betaPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
+      (lam0Ws betaWs : List (BitVec 64)) (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ array64 betaPtr betaWs ⋆
+        BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+      lam0Ws.length = P.p ∧ betaWs.length = P.p ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+        f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) ∧
+      ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
+        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ array64 betaPtr betaWs ⋆
+          BwenCertOutMem outPtr out' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite out'.P_hi = true ∧
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+          let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+          P.BoxFeas β ∧
+          unifiedL0Obj P lam0 β ≤ f64ValRat out'.P_hi) →
+        (∀ (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) →
+          let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+          P.BoxFeas β →
+          ok = true ∧
+          f64ValRat out'.P_hi ≤ unifiedL0Obj P lam0 β + l0LeafPrimalFpErr Rg M_lam0) →
+        Q (ok, ()) m'
+
+def bwenL0VsolvLeafDualLowerSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, assignPtr, thetaPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
+      (lam0Ws thetaWs : List (BitVec 64)) (assignBs : List (BitVec 8))
+      (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        array (t := i8) assignPtr assignBs ⋆ array64 thetaPtr thetaWs ⋆
+        BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+      lam0Ws.length = P.p ∧ P.p ≤ assignBs.length ∧ assignBs.length < 2 ^ 58 ∧
+      thetaWs.length = P.n ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+        f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) ∧
+      ∀ (ok : Bool) (out' : BwenCertOutStruct) (m' : Mem 64),
+        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+          array (t := i8) assignPtr assignBs ⋆ array64 thetaPtr thetaWs ⋆
+          BwenCertOutMem outPtr out' ⋆ R) m' →
+        (ok = true →
+          f64IsFinite out'.D_lo = true ∧
+          (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
+          let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+          L0NodeDualCert P lam0 (decodeAssign P.p assignBs) θ (f64ValRat out'.D_lo)) →
+        (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
+          (∀ i : Fin P.n,
+            f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
+            (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
+          let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+          let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+          ok = true ∧
+          (f64ValRat out'.D_lo).abs ≤ pow2Z 1018 ∧
+          Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤
+            f64ValRat out'.D_lo) →
+        Q (ok, ()) m'
+
+def bwenL0VsolvRefreshResSpec : Spec [i64, i64, i64] [] :=
+  fun (probPtr, betaPtr, rPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb)
+      (betaWs rWs : List (BitVec 64)) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 rPtr rWs ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ P.p ≤ l0VsolvMaxP ∧
+      betaWs.length = P.p ∧ rWs.length = P.n ∧
+      ∀ (rWs' : List (BitVec 64)) (m' : Mem 64),
+        rWs'.length = P.n →
+        (ProbMem probPtr ps pb ⋆ array64 betaPtr betaWs ⋆ array64 rPtr rWs' ⋆ R) m' →
+        (∀ (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)),
+          let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+          let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+          (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) →
+          B.BoxFeas β →
+          ∀ i : Fin P.n,
+            f64IsFinite (rWs'.getD i.val 0#64) = true ∧
+            (f64ValRat (rWs'.getD i.val 0#64) - B.res β i).abs ≤ l0LeafDeltaR0 Rg) →
+        Q () m'
+
+def bwenL0VsolvLeafCcdSpec : Spec [i64, i64, i64, i64, i64, i64] [] :=
+  fun (probPtr, assignPtr, betaPtr, thetaPtr, rPtr, maxIters, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
+      (betaWs thetaWs rWs : List (BitVec 64)) (assignBs : List (BitVec 8))
+      (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array (t := i8) assignPtr assignBs ⋆
+        array64 betaPtr betaWs ⋆ array64 thetaPtr thetaWs ⋆ array64 rPtr rWs ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+      P.p ≤ assignBs.length ∧ assignBs.length < 2 ^ 58 ∧
+      betaWs.length = P.p ∧ thetaWs.length = P.n ∧ rWs.length = P.n ∧
+      ∀ (betaWs' thetaWs' rWs' : List (BitVec 64)) (m' : Mem 64),
+        betaWs'.length = P.p → thetaWs'.length = P.n → rWs'.length = P.n →
+        (ProbMem probPtr ps pb ⋆ array (t := i8) assignPtr assignBs ⋆
+          array64 betaPtr betaWs' ⋆ array64 thetaPtr thetaWs' ⋆ array64 rPtr rWs' ⋆ R) m' →
+        (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
+          let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+          let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
+          let β' : RVec P.p := fun j => f64ValRat (betaWs'.getD j.val 0#64)
+          (∀ j : Fin P.p, f64IsFinite (betaWs'.getD j.val 0#64) = true) ∧
+          B_a.BoxFeas β' ∧
+          (∀ γ : RVec P.p, B_a.BoxFeas γ →
+            B_a.obj β' - B_a.obj γ ≤
+              ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) maxIters.toNat * l0LeafH0 Rg +
+                l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+          (∀ i : Fin P.n,
+            f64IsFinite (thetaWs'.getD i.val 0#64) = true ∧
+            (f64ValRat (thetaWs'.getD i.val 0#64) - B_a.res β' i).abs ≤ l0LeafDeltaR0 Rg)) →
+        Q () m'
+
+def bwenL0VsolvLeafCertifySpec : Spec [i64, i64, i64, f64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, stPtr, tol, leafIters, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
+      (lam0Ws : List (BitVec 64)) (st0 : BwenL0VsolvStateStruct) (sb0 : L0VsolvBufs)
+      (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ L0VsolvStateMem stPtr st0 sb0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧ L0ValidProb P lam0 ∧
+      L0VsolvBufsWf P.n P.p sb0 ∧
+      lam0Ws.length = P.p ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+        f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) ∧
+      f64IsFinite tol = true ∧ 0 ≤ f64ValRat tol ∧
+      f64IsFinite st0.bestPHi = true ∧
+      (∀ j : Fin P.p, f64IsFinite (sb0.betaBestWs.getD j.val 0#64) = true) ∧
+      let β0 : RVec P.p := fun j => f64ValRat (sb0.betaBestWs.getD j.val 0#64)
+      P.BoxFeas β0 ∧ unifiedL0Obj P lam0 β0 ≤ f64ValRat st0.bestPHi ∧
+      ∀ (ok : Bool) (st' : BwenL0VsolvStateStruct) (sb' : L0VsolvBufs) (m' : Mem 64),
+        L0VsolvBufsWf P.n P.p sb' →
+        st'.pBetaBest = st0.pBetaBest ∧ st'.pBetaCand = st0.pBetaCand ∧
+        st'.pThetaCand = st0.pThetaCand ∧ st'.pRCand = st0.pRCand ∧
+        st'.pWork2n = st0.pWork2n ∧ st'.pCurAssign = st0.pCurAssign ∧
+        st'.pStackBuf = st0.pStackBuf ∧ st'.nodesExplored = st0.nodesExplored →
+        sb'.curAssignBs = sb0.curAssignBs ∧ sb'.stackBs = sb0.stackBs →
+        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆ L0VsolvStateMem stPtr st' sb' ⋆ R) m' →
+        f64IsFinite st'.bestPHi = true →
+        f64ValRat st'.bestPHi ≤ f64ValRat st0.bestPHi →
+        (∀ j : Fin P.p, f64IsFinite (sb'.betaBestWs.getD j.val 0#64) = true) →
+        (let β' : RVec P.p := fun j => f64ValRat (sb'.betaBestWs.getD j.val 0#64)
+         P.BoxFeas β' ∧ unifiedL0Obj P lam0 β' ≤ f64ValRat st'.bestPHi) →
+        (ok = true →
+          ∃ (θ : RVec P.n) (D_lo : Rat),
+            L0NodeDualCert P lam0 (decodeAssign P.p sb0.curAssignBs) θ D_lo ∧
+            f64ValRat st'.bestPHi - D_lo ≤ f64ValRat tol) →
+        (∀ (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
+          l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
+          l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat →
+          ok = true) →
+        Q (ok, ()) m'
+
 def bwenL0VsolvDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
-  fun (probPtr, lam0Ptr, stPtr, tol, _maxNodes, _flags, ()) m Q _ =>
+  fun (probPtr, lam0Ptr, stPtr, tol, maxNodes, flags, ()) m Q _ =>
     ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
       (lam0Ws : List (BitVec 64)) (st0 : BwenL0VsolvStateStruct) (sb0 : L0VsolvBufs)
       (R : Mem 64 → Prop),
@@ -353,6 +622,15 @@ def bwenL0VsolvDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
           unifiedL0Obj P lam0 β_best ≤ f64ValRat st'.bestPHi ∧
           ∀ β : RVec P.p, P.BoxFeas β →
             unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
+        (∀ (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat →
+          l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
+          l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ l0VsolvEffLeafIters flags →
+          ok = true) →
         Q (ok, ()) m'
 
 def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -361,11 +639,22 @@ def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64
       (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs ⋆ R) m ∧
       plen.toNat = pBs.length ∧ clen.toNat = cBs.length ∧ wlen.toNat = wBs.length ∧
       pBs.length < 2 ^ 60 ∧ cBs.length < 2 ^ 60 ∧ wBs.length < 2 ^ 60 ∧
+      workPtr.toNat + wBs.length < 2 ^ 64 ∧
+      cfgPtr.toNat + cBs.length < 2 ^ 64 ∧
       ∀ (rc : BitVec 64) (wBs' : List UInt8) (m' : Mem 64),
         wBs'.length = wBs.length →
         (rc = 0#64 ∨ rc = 1#64) →
         (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs' ⋆ R) m' →
         (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wBs') →
+        (probPtr ≠ 0#64 → cfgPtr ≠ 0#64 → workPtr ≠ 0#64 →
+          ((probPtr ||| plen) &&& 7#64) = 0#64 →
+          ((cfgPtr ||| clen) &&& 7#64) = 0#64 →
+          ((workPtr ||| wlen) &&& 7#64) = 0#64 →
+          BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+        ((∃ ows : List (BitVec 64),
+            bytes64 ows = wBs'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
+          (∀ j : Nat, 48 ≤ j → j < 56 → wBs.getD j 0 = 0) →
+          BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
         Q (rc, ()) m'
 
 /-! ## 4. Segment & Module Table Assembly -/
@@ -374,6 +663,9 @@ def l0VerifiedSolverFns : List Fn :=
   [bwen_l0_vsolv_work_bytes, bwen_l0_vsolv_validate_prob,
    bwen_l0_vsolv_primal_upper, bwen_l0_vsolv_node_dual_lower,
    bwen_l0_vsolv_screen_node, bwen_l0_vsolv_node_propose,
+   bwen_l0_vsolv_half_conj_hi, bwen_l0_vsolv_leaf_primal_upper,
+   bwen_l0_vsolv_leaf_dual_lower, bwen_l0_vsolv_refresh_res,
+   bwen_l0_vsolv_leaf_ccd, bwen_l0_vsolv_leaf_certify,
    bwen_l0_vsolv_dfs_core, bwen_l0_vsolv_solve_and_check_bytes]
 
 def l0VerifiedSolverSpecs : List SpecEntry :=
@@ -387,6 +679,18 @@ def l0VerifiedSolverSpecs : List SpecEntry :=
      bwenL0VsolvScreenNodeSpec, true⟩,
    ⟨"bwen_l0_vsolv_node_propose", [i64, i64, i64, i64, i64, i64], [],
      bwenL0VsolvNodeProposeSpec, true⟩,
+   ⟨"bwen_l0_vsolv_half_conj_hi", [f64, f64, f64], [f64],
+     bwenL0VsolvHalfConjHiSpec, true⟩,
+   ⟨"bwen_l0_vsolv_leaf_primal_upper", [i64, i64, i64, i64], [.bool],
+     bwenL0VsolvLeafPrimalUpperSpec, true⟩,
+   ⟨"bwen_l0_vsolv_leaf_dual_lower", [i64, i64, i64, i64, i64], [.bool],
+     bwenL0VsolvLeafDualLowerSpec, true⟩,
+   ⟨"bwen_l0_vsolv_refresh_res", [i64, i64, i64], [],
+     bwenL0VsolvRefreshResSpec, true⟩,
+   ⟨"bwen_l0_vsolv_leaf_ccd", [i64, i64, i64, i64, i64, i64], [],
+     bwenL0VsolvLeafCcdSpec, true⟩,
+   ⟨"bwen_l0_vsolv_leaf_certify", [i64, i64, i64, f64, i64], [.bool],
+     bwenL0VsolvLeafCertifySpec, true⟩,
    ⟨"bwen_l0_vsolv_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
      bwenL0VsolvDfsCoreSpec, true⟩,
    ⟨"bwen_l0_vsolv_solve_and_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
