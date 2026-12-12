@@ -1631,7 +1631,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarAddr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.PriorityEncoder
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Register
