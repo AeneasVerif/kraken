@@ -28,6 +28,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -507,11 +508,13 @@ private theorem CollectInv.set_oom_post {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 3. Factored Loop Helpers (`count_loop` and `mark_viv`) -/
 
-private abbrev cLet {ts qs rs : List Ty} (op : OpCode ts qs) (args : Tup (Arg Val) ts)
+private noncomputable abbrev cLet
+    {ts qs rs : List Ty} (op : OpCode ts qs) (args : Tup (Arg Val) ts)
     (k : Tup Val qs → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := ts, code := op, args := args } k
 
-private abbrev collectCountLoopExpr (pAr pTr p nlits : Val i64) (sz_c : Val i32)
+private noncomputable abbrev collectCountLoopExpr
+    (pAr pTr p nlits : Val i64) (sz_c : Val i32)
     (Jret : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]])
     (fun Ju => Blocks.cons (fun u =>
@@ -602,7 +605,8 @@ private theorem collect_count_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · ftactic => exact ⟨tr, htr_l, hmk⟩
       · ftactic => exact hJret tr mk htr_l hmk
 
-private abbrev collectMarkVivExpr (pAr pRr bn : Val i64) (any_prio : Val .bool) :
+private noncomputable abbrev collectMarkVivExpr
+    (pAr pRr bn : Val i64) (any_prio : Val .bool) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[]])
     (fun _ => Blocks.cons (fun _ => Expr.ret (Arg.var bn, ())) Blocks.nil)

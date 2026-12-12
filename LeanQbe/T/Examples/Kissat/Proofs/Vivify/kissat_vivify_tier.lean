@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 /-!
 # WP Soundness Proof for `kissat_vivify_tier`
@@ -52,7 +53,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify
 
-private abbrev tLet {ts qs rs : List Ty} (op : OpCode ts qs) (args : Tup (Arg Val) ts)
+private noncomputable abbrev tLet
+    {ts qs rs : List Ty} (op : OpCode ts qs) (args : Tup (Arg Val) ts)
     (k : Tup Val qs → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := ts, code := op, args := args } k
 
@@ -176,7 +178,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hbi_nat : bi.toNat < bn.toNat := by grind (instances := 0)
+          have hbi_nat : bi.toNat < bn.toNat := by assumption
           have hrc_lt : h1.red_cap.toNat < 2 * dimacsBound := hinv1.cap.red_cap_lt
           unfold dimacsBound at hrc_lt
           have hbn_le : bn.toNat ≤ h1.red_cap.toNat := hinv1.bn_le
@@ -193,7 +195,8 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                   dsimp only [ArrVals.get, expectedArrLen] at this
                   exact this
                 have hidx_lt : (bn - 1#64 - bi).toNat < vs1.red_refs.length := by
-                  grind (instances := 0)
+                  have hb1 := Lib.BvIndex.bv64_sub1_toNat (a := bn) (by omega)
+                  rw [Lib.BvIndex.bv64_sub_toNat (by rw [hb1]; omega), hb1]; omega
                 have hm2_rr := viv_carve_x (sub := [.red_refs]) (by decide)
                   vivFullArrs_nodup (by decide) hm2
                 simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm2_rr
@@ -210,14 +213,14 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                       have hmem := hinv2.rr_in (bn.toNat - (bi.toNat + 1)) hcr_idx
                       rwa [List.getElem?_eq_getElem hidx2, Option.getD_some] at hmem
                     refine viv_tier_clause_call hClause hinv2
-                      (by grind (instances := 0) : h1.oom = 0#64) hcr_mem hm2 _ ?_
+                      (by assumption : h1.oom = 0#64) hcr_mem hm2 _ ?_
                     intro vc ext3 h3 vs3 m3 hinv3 hvc huns3 hm3
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
                           exact hJret (rem - 1#64) 20#64 bi ext3 h3 vs3 m3 hinv3
                             (Or.inr (Or.inr rfl))
-                            (fun _ => huns3 (by grind (instances := 0))) hm3
+                            (fun _ => huns3 (by assumption)) hm3
                       · ftactic =>
                           exact hJret (rem - 1#64) 1#64 bi ext3 h3 vs3 m3 hinv3
                             (Or.inl rfl) (fun h => by cases h) hm3
@@ -235,19 +238,20 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                               fsteps_nogrp
                               ftactic =>
                                 refine hL (rem - 1#64, bi + 1#64, ext4, h4, vs4) m4
-                                  (by grind (instances := 0)) ⟨hinv4, hm4⟩
+                                  (by dsimp only; rw [Lib.BvIndex.bv64_add1_toNat hbi1_lt]; omega)
+                                  ⟨hinv4, hm4⟩
                           · intro _ hJ7
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hl3 : h3.cur_level = 0#64 := by grind (instances := 0)
+                                  have hl3 : h3.cur_level = 0#64 := by assumption
                                   refine viv_tier_prop_call hProp hinv3 hl3 hm3 _ ?_
                                   intro pr ext4 h4 vs4 m4 hinv4 hpr_u hm4
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
                                         rename_i m4i hm4i
-                                        obtain ⟨hinv4i, huns4⟩ := hpr_u (by grind (instances := 0))
+                                        obtain ⟨hinv4i, huns4⟩ := hpr_u (by assumption)
                                         have hcfg4i : h4.CfgEq (h4.set_inconsistent 1#64) := by
                                           cases h4; rfl
                                         rw [ArrSet.congr_hdr hcfg4i] at hm4i
@@ -373,8 +377,8 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                               exact viv_tier_restore_probing_ret hinv5 hcl5 (Or.inr (Or.inl rfl))
                                 (fun h => by cases h) hQ_post (by framecalc using hm5p)
                       · ftactic =>
-                          have hinc0 : h4.inconsistent = 0#64 := by grind (instances := 0)
-                          have hoom0 : h4.oom = 0#64 := by grind (instances := 0)
+                          have hinc0 : h4.inconsistent = 0#64 := by assumption
+                          have hoom0 : h4.oom = 0#64 := by assumption
                           refine wp_join_state1 (t := .bool) (α := Bool) id
                             (fun _ mt => mt = m4) ?_ (fun _ _ => by
                               sym =>
@@ -461,7 +465,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                                       fsteps_nogrp
                                       · ftactic =>
                                           have hne_f : hf.cur_level ≠ 0#64 := by
-                                            grind (instances := 0)
+                                            assumption
                                           obtain ⟨F_cf, hwf⟩ := hinvf.core
                                           refine viv_tier_bt0_call hBt hinvf.bounds hinvf.cap
                                             hinvf.lens hwf hinvf.nodup hinvf.lm hinvf.mrk
@@ -479,7 +483,7 @@ public theorem kissat_vivify_tier_wp (Γ : Env)
                                                   hcl7, hm7⟩
                                       · ftactic =>
                                           exact hJbt (hf, vsf) mf
-                                            ⟨hinvf, by grind (instances := 0), hmf⟩
+                                            ⟨hinvf, by assumption, hmf⟩
                                 · intro _ hJ5
                                   exact tier_clauseLoop_wp hGetWm hClause hPropIgn
                                     (pRR := h3.red_refs) (congrArg FullHdrCfg.red_refs hpre3.cfg)

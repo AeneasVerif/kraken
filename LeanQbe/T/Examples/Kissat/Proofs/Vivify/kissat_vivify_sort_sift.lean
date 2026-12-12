@@ -89,7 +89,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
             ⟨rfl, fun _ _ => ⟨rfl, rfl, .refl _⟩⟩ (fun hs => hs) hmem0
             (fun _ => ⟨rfl, rfl⟩) (by rw [sift_set4_self]; exact hm)
       · ftactic =>
-          have hbn_gt1 : 1 < bn.toNat := by grind (instances := 0)
+          have hbn_gt1 : 1 < bn.toNat := by first | omega | bv_omega
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -104,7 +104,8 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
                   fstep
                   · ftactic =>
                       have hbn_sc : bn.toNat ≤ h.scratch_cap.toNat := by assumption
-                      refine sift_red_merge_wp hdb hcb (by grind (instances := 0))
+                      refine sift_red_merge_wp hdb hcb
+                        (by dsimp only; rw [BitVec.ofNat_toNat]; exact BitVec.eq_of_toNat_eq rfl)
                         hlen1 ha1 hbn_le hbn_sc hmem1 hm1
                         fun rr2 scr2 m2 hrr2_len hscr2_len hmem2 hm2 => ?_
                       have hvs2_eq :
@@ -123,7 +124,7 @@ public theorem kissat_vivify_sort_sift_wp (Γ : Env)
                         ha1 hnd1 hpe1 hsrch1 hmem2 (fun hm10 => absurd h10 hm10) hm2
                   · ftactic =>
                       refine sift_red_shell_wp hdb hcb
-                        (by grind (instances := 0))
+                        (by dsimp only; rw [BitVec.ofNat_toNat]; exact BitVec.eq_of_toNat_eq rfl)
                         hlen1 ha1 hbn_le hbn_gt1 hmem1 hm1
                         fun rr2 m2 hrr2_len hmem2 hm2 => ?_
                       have hvs2_eq :

@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -30,6 +31,7 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 set_option framecalc.rankHyps true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
@@ -41,6 +43,30 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect LeanQbe.T.Examples.Kissat.Src.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Common LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Lib LeanQbe.T.Examples.Kissat.Proofs.Watch
+
+private def ScHdrBox (hp : BitVec 64) (h : FullHdr) : Mem 64 → Prop := Eq (h.At hp)
+
+private theorem scHdrBox_eq (hp : BitVec 64) (h : FullHdr) : ScHdrBox hp h = Eq (h.At hp) := rfl
+
+private theorem sc_lshr1_mul4_div4 (l : BitVec 32) :
+    (BitVec.setWidth 64 (l >>> 1#32) * 4#64).toNat / 4 = l.toNat / 2 := by
+  rw [Lib.BvIndex.bv64_mul4_div4 (by
+      rw [Lib.BvIndex.bv32_zext64_toNat]; have := (l >>> 1#32).isLt; omega),
+    Lib.BvIndex.bv32_zext64_toNat, lit_ushiftRight_one]
+
+private theorem sc_dst_add3_mul4_div4 {dst : BitVec 64} {new_sz : Nat}
+    (hnz32 : new_sz < 2 ^ 32) (hbd : dst.toNat + 3 + new_sz < 2 ^ 30) :
+    ((dst + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)) * 4).toNat / 4 =
+      dst.toNat + 3 + new_sz := by
+  have hsum : (dst + 3#64 + BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)).toNat =
+      dst.toNat + 3 + new_sz := by
+    have hz : (BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)).toNat = new_sz := by
+      rw [Lib.BvIndex.bv32_zext64_toNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnz32]
+    have hd3 : (dst + 3#64).toNat = dst.toNat + 3 :=
+      Lib.BvIndex.bv64_add_toNat (b := 3#64) (by change dst.toNat + 3 < 2 ^ 64; omega)
+    rw [Lib.BvIndex.bv64_add_toNat (by rw [hd3, hz]; omega), hd3, hz]
+  change ((dst + 3#64 + BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)) * 4#64).toNat / 4 = _
+  rw [Lib.BvIndex.bv64_mul4_div4 (by rw [hsum]; omega), hsum]
 
 private theorem sc_step_drop_gen {P : Nat → Prop} {h : FullHdr} {vs : ArrVals}
     {src dst old_sz new_sz i : Nat} {arL : List (BitVec 32)}
@@ -532,8 +558,10 @@ private theorem sc_unit_of_bt0 {hp src dst : BitVec 64} {old_sz : BitVec 32}
     have hcl' : h'.cur_level = 0#64 := by cases hBt; exact hcl0_ok
     have hoom' : h'.oom = h.oom := (by cases hBt; rfl : h'.oom = hBt.oom).trans hoom_eq
     have hte_inc : hBt.trail_end.toNat < h'.trail_end.toNat := by
-      have hmv := hb_ok.max_vars_lt; unfold dimacsBound at hmv
-      change hBt.trail_end.toNat < (hBt.trail_end + 1#64).toNat; bv_omega
+      have hmv := hb_ok.max_vars_lt; have hte_le := hb_ok.trail_end_le
+      unfold dimacsBound at hmv
+      change hBt.trail_end.toNat < (hBt.trail_end + 1#64).toNat
+      rw [Lib.BvIndex.bv64_add1_toNat (by omega)]; omega
     have hcl_le : h'.cur_level.toNat ≤ h.cur_level.toNat := by
       rw [hcl', show (0#64 : BitVec 64).toNat = 0 from rfl]; exact Nat.zero_le _
     have hm_vm := sc_assign0_vals_mono hcore_ok.trail_inv hval_bd hulit_lt_bt hval0
@@ -1126,7 +1154,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
     rw [ArrSet.extract_filter (a := .reason) (by decide) collectSweepClauseArrs_nodup] at hm_ar
     simp only [arrset_simp] at hm_ar; framecalc using hm_ar
   have hpackR : ∀ (rsns' : List (BitVec 32)) (mX : Mem 64),
-      (Eq (h.At hp) ⋆ array (t := i32) h.reason rsns' ⋆
+      (ScHdrBox hp h ⋆ array (t := i32) h.reason rsns' ⋆
         (ArrSet h (collectSweepClauseArrs.filter (· ≠ .reason)) (vs.set .arena arL) ⋆ R)) mX →
       (Eq (h.At hp) ⋆ ArrSet h collectSweepClauseArrs
         ((vs.set .arena arL).set .reason rsns') ⋆ R) mX := fun rsns' mX hmX => by
@@ -1138,7 +1166,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
           simpa only [List.mem_filter, decide_eq_true_eq] using (List.mem_filter.mp ha).2
         exact (ArrVals.get_set_ne _ hne _).symm
     rw [ArrSet.extract_filter (a := .reason) (by decide) collectSweepClauseArrs_nodup, ← hre]
-    simp only [arrset_simp]; framecalc using hmX
+    simp only [arrset_simp]; rw [scHdrBox_eq] at hmX; framecalc using hmX
   clear hm_ar
   have hrs0_lt' : l0.toNat / 2 < vs.reason.length := by rw [← lit_ushiftRight_one]; exact hrs0_lt
   have hrs1_lt' : l1.toNat / 2 < vs.reason.length := by rw [← lit_ushiftRight_one]; exact hrs1_lt
@@ -1160,6 +1188,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
   sym =>
     fsteps_nogrp
     ftactic =>
+      rw [← scHdrBox_eq] at hmemR
       refine wp_join0 (fun mR => (Eq (h.At hp) ⋆ ArrSet h collectSweepClauseArrs
           ((vs.set .arena arL).set .reason rsnsBin) ⋆ R) mR) ?_ ?_
       · intro _ mR hmR; rw [Blocks.get_here]; sym => fsteps; ftactic => exact hmR
@@ -1182,7 +1211,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
                     dsimp only [rsnsBin, scBinRsn]
                     rw [ite_eq_right h_rsn, ite_eq_right hcond0, ite_eq_left hcond1]
                   have hidx1 : (BitVec.setWidth 64 (l1 >>> 1#32) * 4#64).toNat / 4 =
-                      l1.toNat / 2 := by rw [← lit_ushiftRight_one]; bv_omega
+                      l1.toNat / 2 := sc_lshr1_mul4_div4 l1
                   rw [hbin_eq]; refine hpackR _ _ ?_; rw [← hidx1]; framecalc
               · ftactic =>
                   have hcond1 : ¬ (l1.toNat / 2 < h.cur_vars.toNat ∧
@@ -1201,7 +1230,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
                     ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32) := by
                   dsimp only [rsnsBin, scBinRsn]; rw [ite_eq_right h_rsn, ite_eq_left hcond0]
                 have hidx0 : (BitVec.setWidth 64 (l0 >>> 1#32) * 4#64).toNat / 4 =
-                    l0.toNat / 2 := by rw [← lit_ushiftRight_one]; bv_omega
+                    l0.toNat / 2 := sc_lshr1_mul4_div4 l0
                 rw [hbin_eq]; refine hpackR _ _ ?_; rw [← hidx0]; framecalc
             · ftactic => exact ⟨rfl, fun h => absurd (hc0_iff.mp h).2 (by assumption)⟩
 
@@ -1265,13 +1294,14 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
   let SweepInv : (Nat × Nat) → Mem 64 → Prop := fun (new_sz, i) mL =>
     new_sz ≤ i ∧ i ≤ old_sz.toNat ∧
     ∃ arL : List (BitVec 32), ScLoopRel h vs src.toNat dst.toNat arL new_sz i ∧
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆ array (t := i32) h.flags vs.flags ⋆
+      (ScHdrBox hp h ⋆ array (t := i32) h.arena arL ⋆ array (t := i32) h.flags vs.flags ⋆
         array (t := i32) h.level vs.level ⋆ array (t := i8) h.values vs.values ⋆
         (ArrSet h sweepRootRest vs ⋆ R)) mL
   have hsrc_lt : src.toNat < vs.arena.length := by omega
   sym =>
     fsteps_nogrp
     ftactic =>
+      rw [← scHdrBox_eq] at hm_carve
       refine wp_while_state (ts := [i32, i32])
         (fun (new_sz, i) => (BitVec.ofNat 32 new_sz, BitVec.ofNat 32 i, ()))
         (fun (_, i) => old_sz.toNat - i) SweepInv ?_ ?_
@@ -1341,7 +1371,8 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
                 sym =>
                   fsteps
                   ftactic =>
-                    rw [show BitVec.ofNat 32 i + 1 = BitVec.ofNat 32 (i + 1) by bv_omega]
+                    rw [show BitVec.ofNat 32 i + 1 = BitVec.ofNat 32 (i + 1) from
+                      (BitVec.ofNat_add _ _).symm]
                     exact hJ (nsz, i + 1) m2 (Nat.sub_lt_sub_left hi_lt (Nat.lt_succ_self i)) hInv2
               · intro Js_next _
                 refine wp_join0 (fun m1 => m1 = mL) ?_ ?_
@@ -1358,7 +1389,8 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
                         let ar' := arL.set (dst.toNat + 3 + new_sz) lit
                         have h_idx :
                             ((dst + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)) * 4).toNat /
-                              4 = dst.toNat + 3 + new_sz := by bv_omega
+                              4 = dst.toNat + 3 + new_sz :=
+                          sc_dst_add3_mul4_div4 hnz32 (by omega)
                         have har'_eq :
                             arL.set (((dst + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 new_sz)) *
                               4).toNat / 4) (arL[src.toNat + i + 3]'(by omega)) = ar' := by
@@ -1457,7 +1489,6 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
                 dsimp only [l1]; rw [List.getElem?_eq_getElem har_bd1, Option.getD_some]
               let rsnsBin := scBinRsn vs.arena src h.cur_vars.toNat vs.reason l0 l1
               let vs0 := (vs.set .arena arL).set .reason rsnsBin
-              have hm_ar := pack4 arL mL hmL
               refine wp_join0
                 (fun mR => (Eq (h.At hp) ⋆ ArrSet h collectSweepClauseArrs vs0 ⋆ R) mR) ?_ ?_
               · intro Js mR hmR; rw [Blocks.get_here]
@@ -1475,7 +1506,7 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
                         have hc : ¬ vs.arena[src.toNat] &&& 2097152#32 = 0#32 := by assumption
                         rw [List.getElem?_eq_getElem hsrc_lt, Option.getD_some]; exact hc
                       have hcall := sc_bin_rsn_wp Γ hp src h vs R Q X hb hlen arL l0 l1 hl0_lt
-                        hl1_lt h_rsn mL hm_ar Js hJs
+                        hl1_lt h_rsn mL (pack4 arL mL hmL) Js hJs
                       rw [hl0_eq_g, hl1_eq_g] at hcall; exact hcall
                   · ftactic =>
                       have hn_rsn : (vs.arena[src.toNat]?.getD 0#32 &&& 0x00200000#32) = 0#32 := by
@@ -1483,16 +1514,18 @@ public theorem kissat_sparse_sweep_clause_wp (Γ : Env)
                         rw [List.getElem?_eq_getElem hsrc_lt, Option.getD_some]; exact hc
                       have hbin_eq : rsnsBin = vs.reason := by
                         dsimp only [rsnsBin, scBinRsn]; rw [ite_eq_left hn_rsn]
-                      dsimp only [vs0]; rw [hbin_eq]; exact hm_ar
+                      dsimp only [vs0]; rw [hbin_eq]; exact pack4 arL mL hmL
           · ftactic =>
               have hi_eq := sc_loop_end_eq hi_le (by assumption); subst hi_eq
               have hnz3 : 3 ≤ new_sz := by
                 have h0 : BitVec.ofNat 32 new_sz ≠ 0#32 := by assumption
                 have h1 : BitVec.ofNat 32 new_sz ≠ 1#32 := by assumption
                 have h2 : BitVec.ofNat 32 new_sz ≠ 2#32 := by assumption
-                have : new_sz ≠ 0 ∧ new_sz ≠ 1 ∧ new_sz ≠ 2 :=
-                  ⟨fun e => h0 (e ▸ rfl), fun e => h1 (e ▸ rfl), fun e => h2 (e ▸ rfl)⟩
-                omega
+                match new_sz, h0, h1, h2 with
+                | 0, h, _, _ => exact absurd rfl h
+                | 1, _, h, _ => exact absurd rfl h
+                | 2, _, _, h => exact absurd rfl h
+                | n + 3, _, _, _ => exact Nat.le_add_left 3 n
               exact sc_q_keep hctx hnz3 hnz_i hrel (pack4 arL mL hmL)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Collect

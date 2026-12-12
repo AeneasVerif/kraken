@@ -36,6 +36,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -53,6 +54,28 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 open LeanQbe.T.Examples.Kissat.Src.Vivify
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+private def VcHdrBox (hp : BitVec 64) (h : FullHdr) : Mem 64 → Prop := Eq (h.At hp)
+
+private theorem vcHdrBox_eq (hp : BitVec 64) (h : FullHdr) : VcHdrBox hp h = Eq (h.At hp) := rfl
+
+private def VcTailBox (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (tags : List ArrayFieldTag) (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array64 (hp - 2304#64) ext ⋆ ArrSet h (vivFullArrs.filter (· ∉ tags)) vs ⋆ R
+
+private theorem vcTailBox_eq (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (tags : List ArrayFieldTag) (vs : ArrVals) (R : Mem 64 → Prop) :
+    VcTailBox hp h ext tags vs R =
+      (array64 (hp - 2304#64) ext ⋆ ArrSet h (vivFullArrs.filter (· ∉ tags)) vs ⋆ R) := rfl
+
+private def VcFullBox (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R
+
+private theorem vcFullBox_eq (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (vs : ArrVals) (R : Mem 64 → Prop) :
+    VcFullBox hp h ext vs R =
+      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) := rfl
 
 /-! ## 1. Loop & Break Invariants -/
 
@@ -206,22 +229,22 @@ private theorem viv_clause_after_loop_wp {Γ : Env}
             have hcref_f_lt : cref.toNat < vsf.arena.length := by
               have := rf.bounds.arena_len_le; omega
             replace hmf := viv_arena_carve hmf
-            rw [har_f] at hmf
+            rw [← vcTailBox_eq, har_f] at hmf
             sym =>
               fsteps_nogrp
               · ftactic =>
                   refine hJf () _ (viv_rel_ret_done (viv_rel_clear_viv rf hcr_f hcref_f_lt)
                     hretf hunsf Q hQ (viv_arena_merge ?_))
-                  rw [har_f]; framecalc
+                  rw [← vcTailBox_eq, har_f]; framecalc
               · ftactic =>
-                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ
-                    (viv_arena_uncarve (by rw [← har_f] at hmf; framecalc using hmf)))
+                  rw [vcTailBox_eq, ← har_f] at hmf
+                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ (viv_arena_uncarve hmf))
               · ftactic =>
-                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ
-                    (viv_arena_uncarve (by rw [← har_f] at hmf; framecalc using hmf)))
+                  rw [vcTailBox_eq, ← har_f] at hmf
+                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ (viv_arena_uncarve hmf))
               · ftactic =>
-                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ
-                    (viv_arena_uncarve (by rw [← har_f] at hmf; framecalc using hmf)))
+                  rw [vcTailBox_eq, ← har_f] at hmf
+                  exact hJf () _ (viv_rel_ret_done rf hretf hunsf Q hQ (viv_arena_uncarve hmf))
   · intro J_imp hJ
     sym =>
       fsteps_nogrp
@@ -413,13 +436,13 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
               have hcref_bt_lt : cref.toNat < vsbt.arena.length := by
                 have := rbt.bounds.arena_len_le; omega
               replace hmbt := viv_arena_carve hmbt
-              rw [har_bt] at hmbt
+              rw [← vcHdrBox_eq, ← vcTailBox_eq, har_bt] at hmbt
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     refine viv_rel_ret_done (viv_rel_clear_viv rbt hcr_bt hcref_bt_lt)
                       (Or.inr (Or.inl rfl)) (fun h => by cases h) Q hQ (viv_arena_merge ?_)
-                    rw [har_bt]; framecalc
+                    rw [← vcHdrBox_eq, ← vcTailBox_eq, har_bt]; framecalc
           · ftactic =>
               have hpr1 : pr = 1#64 := by assumption
               exact hB (i, true, 0xFFFFFFFF#32, rlvl_n) m_p
@@ -452,6 +475,9 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
               have hval_pt : hp_r.values = h0.values := congrArg FullHdrCfg.values r_p.cfg
               have h132 : (1 : BitVec 32).toNat = 1 := rfl
               have hmx_p := r_p.bounds.max_vars_lt; unfold dimacsBound at hmx_p
+              have hm_c := viv_mi_carve hm_p
+              rw [← vcHdrBox_eq, ← vcTailBox_eq, htmp_pt, hval_pt] at hm_c
+              rw [← vcFullBox_eq] at hm_p
               refine wp_while_break_state
                 (fun b : BitVec 32 × BitVec 32 => (b.1, b.2, ()))
                 (fun b m_e =>
@@ -509,8 +535,6 @@ private theorem viv_clause_assign_prop_wp {Γ : Env}
               · intro B_mi L_mi mi m_i hB_mi hRec_mi ⟨hm_eq, hmi_le⟩
                 subst m_i
                 dsimp only at hRec_mi ⊢
-                have hm_c := viv_mi_carve hm_p
-                rw [htmp_pt, hval_pt] at hm_c
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
@@ -645,7 +669,7 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
           have h164' : (1#64 : BitVec 64).toNat = 1 := rfl
           have hmx_b := rb.bounds.max_vars_lt; unfold dimacsBound at hmx_b
           replace hmi := viv_loop_carve hmi
-          rw [htmp_pt, hval_pt, hfd_pt] at hmi
+          rw [← vcTailBox_eq, htmp_pt, hval_pt, hfd_pt] at hmi
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -708,7 +732,8 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
                   have hft_pt_j : hj.frame_trail = h2.frame_trail :=
                     (congrArg FullHdrCfg.frame_trail (rj.cfg.symm.trans r2.cfg)).symm
                   have hmj_c := viv_loop_carve hmj
-                  rw [htmp_pt_j, hval_pt_j, hfd_pt_j] at hmj_c
+                  rw [← vcHdrBox_eq, ← vcTailBox_eq, htmp_pt_j, hval_pt_j, hfd_pt_j] at hmj_c
+                  rw [← vcFullBox_eq] at hmj
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -759,8 +784,9 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
                         have hnlvl_fd : (hj.cur_level + 1#64).toNat < vsj.frame_dec.length := by
                           omega
                         clear hmj_c
+                        rw [vcFullBox_eq] at hmj
                         have hmj_f := viv_frame_carve hmj
-                        rw [hft_pt_j, hfd_pt_j] at hmj_f
+                        rw [← vcTailBox_eq, hft_pt_j, hfd_pt_j] at hmj_f
                         clear hmj
                         dsimp only [Prod.fst]
                         sym =>
@@ -780,7 +806,7 @@ private theorem viv_clause_main_phase_wp {Γ : Env}
                                   (fd := vsj.frame_dec.set (hj.cur_level + 1#64).toNat
                                     (lit ^^^ 1#32))
                                   ?_)
-                              rw [hft_pt_j, hfd_pt_j, hnlvl_add]; framecalc
+                              rw [← vcTailBox_eq, hft_pt_j, hfd_pt_j, hnlvl_add]; framecalc
                 · intro J_re hJ_re
                   sym =>
                     fsteps_nogrp
@@ -992,6 +1018,8 @@ private theorem viv_clause_unit_phase_wp {Γ : Env}
               rw [bv32_shr1_toNat]; have := hdb.cur_vars_le; omega
             have hm1_uc := viv_unit_chk_carve hm1
             dsimp only [vs1] at hm1_uc
+            rw [← vcHdrBox_eq, ← vcTailBox_eq] at hm1_uc
+            rw [← vcFullBox_eq] at hm1
             refine wp_join_state (fun _ : Unit => ())
               (fun _ m2 =>
                 ∃ (h2 : FullHdr) (vs2 : ArrVals),
@@ -1046,6 +1074,7 @@ private theorem viv_clause_unit_phase_wp {Γ : Env}
     dsimp only at hiu_le hunit_lt hRec_u ⊢
     have hm1_uc := viv_unit_chk_carve hm1
     dsimp only [vs1] at hm1_uc
+    rw [← vcHdrBox_eq, ← vcTailBox_eq] at hm1_uc
     clear hm1
     sym =>
       fsteps_nogrp
@@ -1120,6 +1149,7 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
   have hcref_lt0 : cref.toNat < vs0.arena.length := by have := hdb.arena_len_le; omega
   have hcref_lt2 : cref.toNat + 2 < vs0.arena.length := by have := hdb.arena_len_le; omega
   replace hm := viv_arena_carve hm
+  rw [← vcTailBox_eq] at hm
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -1134,15 +1164,15 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
           unfold arenaClauseSize
           rw [List.getElem?_eq_getElem hcref_lt2, Option.getD_some]
         refine wp_join_state (fun _ : Unit => ()) (fun _ m_clr =>
-          (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-            (array64 (hp - 2304#64) ext0 ⋆
-              ArrSet h0 (vivFullArrs.filter (· ∉ [ArrayFieldTag.arena])) vs0 ⋆ R)) m_clr) ?_ ?_
+          (VcHdrBox hp h0 ⋆ array (t := i32) h0.arena vs0.arena ⋆
+            VcTailBox hp h0 ext0 [ArrayFieldTag.arena] vs0 R) m_clr) ?_ ?_
         · intro _ _ m_clr hm_clr
           sym =>
             fsteps_nogrp
             · ftactic =>
-                exact viv_rel_ret_done (viv_rel_clear_viv r0 hcr0 hcref_lt0) (Or.inl rfl)
-                  (fun h => by cases h) Q hQ (viv_arena_merge (by framecalc))
+                refine viv_rel_ret_done (viv_rel_clear_viv r0 hcr0 hcref_lt0) (Or.inl rfl)
+                  (fun h => by cases h) Q hQ (viv_arena_merge ?_)
+                rw [← vcHdrBox_eq, ← vcTailBox_eq]; framecalc
         · intro J_clr hJ_clr
           sym =>
             fsteps_nogrp
@@ -1179,12 +1209,11 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                             0xFF#8 ∧
                          (vs0.level[(vs0.arena[cref.toNat + 3 + j]?.getD 0#32).toNat / 2]?.getD
                             0#32).toNat = 0)) ∧
-                      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+                      (VcHdrBox hp h0 ⋆ array (t := i32) h0.arena vs0.arena ⋆
                         array (t := i32) h0.tmp_lits tmp ⋆ array (t := i8) h0.values vs0.values ⋆
                         array (t := i32) h0.level vs0.level ⋆
-                        (array64 (hp - 2304#64) ext0 ⋆
-                          ArrSet h0 (vivFullArrs.filter
-                            (· ∉ [ArrayFieldTag.arena, .tmp_lits, .values, .level])) vs0 ⋆ R)) mi)
+                        VcTailBox hp h0 ext0
+                          [ArrayFieldTag.arena, .tmp_lits, .values, .level] vs0 R) mi)
                   ?_ ?_
                 · intro _ hL
                   exact hL (0#32, 0#32) m ⟨vs0.tmp_lits, htmp_len0, Nat.zero_le _, Nat.zero_le _,
@@ -1238,14 +1267,12 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                     0#8 = 0xFF#8 ∧
                                  (vs0.level[(vs0.arena[cref.toNat + 3 + j]?.getD 0#32).toNat /
                                     2]?.getD 0#32).toNat = 0)) ∧
-                              (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
+                              (VcHdrBox hp h0 ⋆ array (t := i32) h0.arena vs0.arena ⋆
                                 array (t := i32) h0.tmp_lits tmp' ⋆
                                 array (t := i8) h0.values vs0.values ⋆
                                 array (t := i32) h0.level vs0.level ⋆
-                                (array64 (hp - 2304#64) ext0 ⋆
-                                  ArrSet h0 (vivFullArrs.filter
-                                    (· ∉ [ArrayFieldTag.arena, .tmp_lits, .values, .level]))
-                                    vs0 ⋆ R)) m_n) ?_ ?_
+                                VcTailBox hp h0 ext0 [ArrayFieldTag.arena, .tmp_lits, .values,
+                                  .level] vs0 R) m_n) ?_ ?_
                         · intro _ nsz' m_n ⟨tmp', htl', hnsz', hnd', hsrc', hcov', hm_n⟩
                           have hi_add : (i + 1#32).toNat = i.toNat + 1 := by
                             rw [BitVec.toNat_add, h132']; omega
@@ -1433,12 +1460,14 @@ public theorem kissat_vivify_clause_wp (Γ : Env)
                                 (array (t := i8) h0.values vs0.values ⋆
                                   array (t := i32) h0.level vs0.level))) := by
                           simp only [ArrSet, List.map, ArrSet.sepL, sep_emp, arrset_simp]
-                        change (Eq (h0.At hp) ⋆
+                        change (VcHdrBox hp h0 ⋆
                           ArrSet h0 [ArrayFieldTag.arena, .tmp_lits, .values, .level]
                             { vs0 with
                               arena := vs0.arena.set cref.toNat
                                 (vs0.arena[cref.toNat] &&& ~~~1048576#32)
-                              tmp_lits := tmp } ⋆ _) _
+                              tmp_lits := tmp } ⋆
+                          VcTailBox hp h0 ext0
+                            [ArrayFieldTag.arena, .tmp_lits, .values, .level] vs0 R) _
                         rw [h4]
                         framecalc
                     · ftactic =>

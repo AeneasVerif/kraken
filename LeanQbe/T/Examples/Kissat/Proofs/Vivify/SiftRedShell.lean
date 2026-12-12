@@ -180,7 +180,7 @@ private theorem red_tie_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
 
 /-! ## 2. Inner Lexicographic Guard Comparison (`redKCmpAst` + `red_k_cmp_wp`) -/
 
-public abbrev shTarjan (h : FullHdr) (nlits : BitVec 64) (x : Arg Val i32)
+public noncomputable abbrev shTarjan (h : FullHdr) (nlits : BitVec 64) (x : Arg Val i32)
     (k : Val i32 → Expr Val Cont []) : Expr Val Cont [] :=
   Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p => k p.1) Blocks.nil) fun J =>
   qZ32 x fun p1 =>
@@ -191,7 +191,7 @@ public abbrev shTarjan (h : FullHdr) (nlits : BitVec 64) (x : Arg Val i32)
     Expr.load i32 (.var p5.1) fun ld => Expr.jump J.1 (.var ld, ()))
     (Expr.jump J.1 (.imm 0, ()))
 
-public abbrev shAnd1048576 (a : Arg Val i32)
+public noncomputable abbrev shAnd1048576 (a : Arg Val i32)
     (k : Val .bool → Expr Val Cont []) : Expr Val Cont [] :=
   qL (OpCode.and i32) (a, .imm 1048576, ()) fun p =>
   qC32 .ne (.var p.1) (.imm 0) fun p1 => k p1.1
@@ -253,7 +253,7 @@ private theorem red_k_scan_wp {Γ : Env} {Q : Post []} {X : XPost}
   exact hLk (_, _, k + 1#32) m (by dsimp only; rw [hk1]; pruned_omega)
     ⟨rfl, by rw [hk1]; pruned_omega⟩
 
-public abbrev redKCmpAst (h : FullHdr) (nlits : BitVec 64)
+@[expose] public noncomputable def redKCmpAst (h : FullHdr) (nlits : BitVec 64)
     (B L : Cont [i64]) (pv0 v0 : Bool) (psz sz pcr cr : BitVec 32)
     (sj pj : BitVec 64) : Expr Val Cont [] :=
   Expr.group (sig := [[.bool]]) (fun _ => Blocks.cons (fun ppw =>
@@ -360,7 +360,8 @@ private theorem red_k_cmp_wp {Γ : Env} {Q : Post []} {X : XPost}
 
 /-! ## 3. Knuth Shell Sort Outer Loops (`redShellAst` + `sift_red_shell_wp`) -/
 
-public abbrev redShellAst (h : FullHdr) (bn nlits : BitVec 64) : Expr Val Cont [] :=
+@[expose] public noncomputable def redShellAst
+    (h : FullHdr) (bn nlits : BitVec 64) : Expr Val Cont [] :=
   qL (OpCode.udiv 64) (.var bn, .imm 3, ()) fun pbn3 =>
   Expr.group (sig := [[i64]]) (fun Jg => Blocks.cons (fun pg =>
     qC64 .ult (.var pg.1) (.var pbn3.1) fun pq => Expr.jnz (.var pq.1)

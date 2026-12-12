@@ -7,8 +7,10 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_pass2
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -18,17 +20,90 @@ import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open Std.ExtHashMap
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+
+private def Pass2HdrFrame (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ R
+
+private def Pass2CopyFrame (h : FullHdr) (hp : BitVec 64) (rsnsL : List (BitVec 32))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  array (t := i32) h.reason rsnsL ⋆ Pass2HdrFrame h hp R
+
+private theorem pass2_box_hdr {h : FullHdr} {hp bufPtr : BitVec 64}
+    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
+      array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) m) :
+    (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m := by
+  unfold Pass2HdrFrame; framecalc using hm
+
+private theorem pass2_unbox_hdr {h : FullHdr} {hp bufPtr : BitVec 64}
+    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m) :
+    (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
+      array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) m := by
+  unfold Pass2HdrFrame at hm; framecalc using hm
+
+private theorem pass2_box_copy {h : FullHdr} {hp bufPtr : BitVec 64}
+    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m) :
+    (array (t := i32) h.arena arL ⋆ array (t := i32) bufPtr buf ⋆
+      Pass2CopyFrame h hp rsnsL R) m := by
+  unfold Pass2CopyFrame; framecalc using hm
+
+private theorem pass2_unbox_copy {h : FullHdr} {hp bufPtr : BitVec 64}
+    {arK rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i32) h.arena arK ⋆ array (t := i32) bufPtr buf ⋆
+      Pass2CopyFrame h hp rsnsL R) m) :
+    (array (t := i32) h.arena arK ⋆ array (t := i32) h.reason rsnsL ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m := by
+  unfold Pass2CopyFrame at hm; framecalc using hm
+
+private c0_subexpr_slice! pass2CopyLoopSlice from kissat_move_redundant_pass2_body at
+  [to_group, body 0, to_jnz, jnzT, to_group]
+  cut [K at [body 0, to_jnz, jnzF]]
+
+private theorem pass2_ofNat64 {n : Nat} (h : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+private theorem pass2_m4_ofNat {n : Nat} (h : n < 2 ^ 29) :
+    (BitVec.ofNat 64 n * 4#64).toNat / 4 = n := by
+  have hn : (BitVec.ofNat 64 n).toNat = n := pass2_ofNat64 (Nat.lt_trans h (by decide))
+  rw [bv64_mul4_div4 (by
+    rw [hn]
+    exact Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)), hn]
+
+private theorem pass2_add_ofNat {a b : Nat} :
+    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
+  (BitVec.ofNat_add (n := 64) a b).symm
+
+private theorem pass2_add_m4 {a b : Nat} (h : a + b < 2 ^ 29) :
+    ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
+  rw [pass2_add_ofNat, pass2_m4_ofNat h]
+
+private theorem pass2_bv_add_ofNat {x : BitVec 64} {b : Nat} (h : x.toNat + b < 2 ^ 29) :
+    x + BitVec.ofNat 64 b = BitVec.ofNat 64 (x.toNat + b) := by
+  apply BitVec.eq_of_toNat_eq
+  have hb : (BitVec.ofNat 64 b).toNat = b :=
+    pass2_ofNat64 (Nat.lt_of_le_of_lt (Nat.le_add_left b x.toNat) (Nat.lt_trans h (by decide)))
+  rw [bv64_add_toNat (by rw [hb]; exact Nat.lt_trans h (by decide)), hb,
+    pass2_ofNat64 (Nat.lt_trans h (by decide))]
 
 private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' arC :
     List (BitVec 32)} {mid rlen dst rpos : Nat} {hdr sz : BitVec 32}
@@ -117,10 +192,9 @@ private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' 
     dsimp only [ar']
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_self hod0]
   have har'_1 : ar'[mid + rpos + 1]? = some 2#32 := by
-    dsimp only [ar']
-    rw [List.getElem?_set_self hod1]
+    dsimp only [ar']; rw [List.getElem?_set_self hod1]
   have har'_tail : ∀ j, 2 ≤ j → j < 3 + sz.toNat → ar'[mid + rpos + j]? = buf[rpos + j]? := by
-    intro j hj1 hj2
+    intro j _ hj2
     dsimp only [ar']
     rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
     exact harC_cp j hj2
@@ -161,9 +235,7 @@ private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' 
     · have hr_eq : r = mid + rpos := by
         refine refInChain_single ?_ hr_cur
         rw [har'_2, Option.getD_some]; omega
-      subst r
-      dsimp only
-      rw [har'_2, Option.getD_some]
+      subst r; dsimp only; rw [har'_2, Option.getD_some]
       refine ⟨by rw [har'_0, Option.getD_some]; exact hcl.2.2, har'_1, rpos, hrc, rfl,
         by rw [hhdr, Option.getD_some]; exact har'_0, by rw [hsz, Option.getD_some],
         fun j hj => by
@@ -177,8 +249,7 @@ private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' 
         rcases Nat.eq_or_lt_of_le hge with rfl | hgt
         · exact Or.inr rfl
         · have hdj := refInChain_disjoint hrc hrc_rp hgt
-          rw [hsz, Option.getD_some] at hdj
-          omega
+          rw [hsz, Option.getD_some] at hdj; omega
     have hv_mod : (BitVec.ofNat 32 v).toNat = v := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold dimacsBound at hrsn_bd; omega)]
     constructor
@@ -191,10 +262,8 @@ private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' 
         rcases hrsns'_ok.1 hfl with ⟨hset, hnoop⟩
         by_cases hvc : (buf[rpos + 1]?.getD 0#32).toNat < h.cur_vars.toNat
         · rw [hset hvc]
-          have hne_idx : (buf[rpos + 1]?.getD 0#32).toNat ≠ v := fun heq => by
-            apply hne_rpos
-            apply BitVec.eq_of_toNat_eq
-            rw [heq, hv_mod]
+          have hne_idx : (buf[rpos + 1]?.getD 0#32).toNat ≠ v := fun heq =>
+            hne_rpos (BitVec.eq_of_toNat_eq (by rw [heq, hv_mod]))
           rw [List.getElem?_set_ne hne_idx]
           exact hr_prev.1 fun rp hrp hrc_rp => hno rp (by omega) hrc_rp
         · rw [hnoop hvc]
@@ -214,13 +283,11 @@ private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' 
               have hr_eq := huniq rpos (by omega) hrc
                 (by rw [hhdr, Option.getD_some]; exact hfl) hveq
               omega
-            rw [List.getElem?_set_ne hne_idx]
-            exact hprev_val
+            rw [List.getElem?_set_ne hne_idx]; exact hprev_val
           · rw [hnoop hvc]; exact hprev_val
       · have hfl : (hdr &&& 0x00200000#32) ≠ 0#32 := by
           simpa [hhdr, Option.getD_some] using hfl_rp
-        have hv_nat : (buf[rp + 1]?.getD 0#32).toNat = v := by
-          rw [hv_rp, hv_mod]
+        have hv_nat : (buf[rp + 1]?.getD 0#32).toNat = v := by rw [hv_rp, hv_mod]
         have hvc : (buf[rp + 1]?.getD 0#32).toNat < h.cur_vars.toNat := by omega
         rw [(hrsns'_ok.1 hfl).1 hvc, hv_nat,
           List.getElem?_set_self (by omega : v < rsnsL.length)]
@@ -252,8 +319,8 @@ private def pass2Inv (h : FullHdr) (arIn buf rsnsIn : List (BitVec 32))
           (buf[rp2]?.getD 0#32 &&& 0x00200000#32) ≠ 0#32 →
           buf[rp2 + 1]?.getD 0#32 = BitVec.ofNat 32 v → rp2 = rp) →
         rsnsL[v]? = some (BitVec.ofNat 32 (mid + rp)))) ∧
-    (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
-      array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) mL
+    (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) mL
 
 private theorem pass2_exit_post {h : FullHdr} {arIn buf rsnsIn arL rsnsL : List (BitVec 32)}
     {mid rlen dst : Nat} (hmid : mid + rlen = dst)
@@ -331,8 +398,8 @@ private theorem pass2_hcl_next {h : FullHdr}
         (v.toNat < h.cur_vars.toNat → rsns' = rsnsL.set v.toNat (BitVec.ofNat 32 (mid + rpos))) ∧
         (¬ v.toNat < h.cur_vars.toNat → rsns' = rsnsL)) ∧
       ((hdr &&& 0x00200000#32) = 0#32 → rsns' = rsnsL))
-    (hm' : (Eq (h.At hp) ⋆ array (t := i32) h.arena ar' ⋆
-      array (t := i32) h.reason rsns' ⋆ array (t := i32) bufPtr buf ⋆ R) m') :
+    (hm' : (array (t := i32) h.arena ar' ⋆ array (t := i32) h.reason rsns' ⋆
+      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m') :
     pass2Inv h arIn buf rsnsIn hp bufPtr mid rlen dst R (rpos + (3 + sz.toNat)) m' := by
   have hstp := pass2_step_lemma hmv_buf hrc hhdr hsz hrpos_clen hmid_rlen hpre_ar hmvL hblkL
     hrsnL harK_len hK_pre hK_cp hcv_rsn hrsn_bd hrsnsL_len hrsns'_len hrsns'_ok
@@ -344,30 +411,86 @@ private theorem pass2_hcl_next {h : FullHdr}
   · exact hstp.2.2.2.2
 
 private theorem mk_buf1_lt {buf : List (BitVec 32)} {cv rpos idx : Nat} {hlt : idx < buf.length}
-    (h1 : (buf[idx]'hlt).toNat % 2 ^ 64 < cv)
-    (hidx : idx = rpos + 1) : (buf[rpos + 1]?.getD 0#32).toNat < cv := by grind
+    (h1 : (buf[idx]'hlt).toNat % 2 ^ 64 < cv) (hidx : idx = rpos + 1) :
+    (buf[rpos + 1]?.getD 0#32).toNat < cv := by
+  have hislt := (buf[idx]'hlt).isLt
+  subst hidx
+  rw [List.getElem?_eq_getElem hlt, Option.getD_some]
+  rwa [Nat.mod_eq_of_lt (Nat.lt_trans hislt (by decide))] at h1
 
 private theorem mk_buf1_nlt {buf : List (BitVec 32)} {cv rpos idx : Nat} {hlt : idx < buf.length}
-    (h1 : ¬ ((buf[idx]'hlt).toNat % 2 ^ 64 < cv))
-    (hidx : idx = rpos + 1) :
-    ¬ ((buf[rpos + 1]?.getD 0#32).toNat < cv) := by grind
+    (h1 : ¬ ((buf[idx]'hlt).toNat % 2 ^ 64 < cv)) (hidx : idx = rpos + 1) :
+    ¬ ((buf[rpos + 1]?.getD 0#32).toNat < cv) := by
+  have hislt := (buf[idx]'hlt).isLt
+  subst hidx
+  rw [List.getElem?_eq_getElem hlt, Option.getD_some]
+  rwa [Nat.mod_eq_of_lt (Nat.lt_trans hislt (by decide))] at h1
 
-private theorem pass2_ar_set2_eq {arK pk1 pk2 : List (BitVec 32)} {mid : BitVec 64}
-    {rpos od dst : Nat} {hdr : BitVec 32}
-    (hpk1 : pk1 = arK.set (((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4) (hdr &&& ~~~2097152#32))
-    (hpk2 : pk2 = pk1.set (((mid + BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4) 2#32)
-    (hod_eq : od = mid.toNat + rpos) (hod1_lt : od + 1 ≤ dst) (hdst_lt : dst < 2 ^ 29) :
-    pk2 = (arK.set od (hdr &&& ~~~0x00200000#32)).set (od + 1) 2#32 := by grind
-
-private theorem pass2_rsn_set_eq {rsnsL pkR buf : List (BitVec 32)} {mid : BitVec 64}
-    {rpos od : Nat} (hrpos1 : rpos + 1 < buf.length) (hrpos_bd : rpos < 2 ^ 29)
-    (hod_eq : od = mid.toNat + rpos) (_hod_bd : od < 2 ^ 29)
-    (hpkR : pkR = rsnsL.set (buf[((BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4]'(by
-        have : ((BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4 = rpos + 1 := by bv_omega
-        omega)).toNat
-      (BitVec.setWidth 32 (mid + BitVec.ofNat 64 rpos))) :
-    pkR = rsnsL.set (buf[rpos + 1]?.getD 0#32).toNat (BitVec.ofNat 32 od) := by
-  rw [hpkR, List.getElem?_eq_getElem hrpos1, Option.getD_some]; congr 2 <;> grind
+private theorem pass2_copy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {ar_ptr bufPtr : BitVec 64} {rpos od dst : Nat} {clen_bv od_bv : BitVec 64}
+    {sz : BitVec 32} {arL buf : List (BitVec 32)} {R_c : Mem 64 → Prop} {mL : Mem 64}
+    {K : Expr Val Cont []}
+    (harL_len : arL.length = dst) (hdst_lt29 : dst < 2 ^ 29)
+    (hod_fit : od + (3 + sz.toNat) ≤ dst)
+    (hbuf_fit : rpos + (3 + sz.toNat) ≤ buf.length) (hbuf_lt29 : buf.length < 2 ^ 29)
+    (hclen_eq : clen_bv = BitVec.ofNat 64 (3 + sz.toNat))
+    (hod_eq : od_bv = BitVec.ofNat 64 od)
+    (hmC : (array (t := i32) ar_ptr arL ⋆ array (t := i32) bufPtr buf ⋆ R_c) mL)
+    (hK : ∀ (arK : List (BitVec 32)) (mK : Mem 64),
+      arK.length = dst →
+      (∀ i < od, arK[i]? = arL[i]?) →
+      (∀ j < 3 + sz.toNat, arK[od + j]? = buf[rpos + j]?) →
+      (array (t := i32) ar_ptr arK ⋆ array (t := i32) bufPtr buf ⋆ R_c) mK →
+      wp Γ Q X K mK) :
+    wp Γ Q X (pass2CopyLoopSlice bufPtr ar_ptr (BitVec.ofNat 64 rpos) clen_bv od_bv K) mL := by
+  subst hclen_eq hod_eq
+  let CopyInv : Nat → Mem 64 → Prop := fun k mK =>
+    ∃ arK : List (BitVec 32),
+      k ≤ 3 + sz.toNat ∧ arK.length = dst ∧
+      (∀ i < od, arK[i]? = arL[i]?) ∧
+      (∀ j < k, arK[od + j]? = buf[rpos + j]?) ∧
+      (array (t := i32) ar_ptr arK ⋆ array (t := i32) bufPtr buf ⋆ R_c) mK
+  refine wp_while_state1 (fun k => BitVec.ofNat 64 k)
+    (fun k => (3 + sz.toNat) - k) CopyInv ?_ ?_
+  · intro Jc hJc
+    exact hJc 0 mL ⟨arL, Nat.zero_le _, harL_len, fun _ _ => rfl,
+      fun _ hj => absurd hj (Nat.not_lt_zero _), hmC⟩
+  · intro Jc k mK ⟨arK, hk_le, harK_len, hK_pre, hK_cp, hmK⟩ ihC
+    rw [Blocks.get_here]; dsimp only
+    have hk64 : (BitVec.ofNat 64 k).toNat = k := pass2_ofNat64 (by pruned_omega)
+    have hcl64 : (BitVec.ofNat 64 (3 + sz.toNat)).toNat = 3 + sz.toNat :=
+      pass2_ofNat64 (by pruned_omega)
+    sym =>
+      fsteps_nogrp
+      · ftactic => bv_arith
+      · ftactic =>
+          have hk_lt : k < 3 + sz.toNat := by bv_arith
+          have hbuf_idx : rpos + k < buf.length := by pruned_omega
+          have har_idx : od + k < arK.length := by pruned_omega
+          let arK' := arK.set (od + k) (buf[rpos + k]'hbuf_idx)
+          have hinc : (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by
+            rw [hk64]; rfl
+          rw [hinc]
+          refine ⟨arK', by pruned_omega, by simp [arK', harK_len], ?_, ?_, ?_⟩
+          · intro i hi; dsimp only [arK']
+            rw [List.getElem?_set_ne (by pruned_omega)]; exact hK_pre i hi
+          · intro j hj; dsimp only [arK']
+            by_cases hjk : j = k
+            · subst hjk
+              rw [List.getElem?_set_self har_idx, List.getElem?_eq_getElem hbuf_idx]
+            · rw [List.getElem?_set_ne (by pruned_omega)]; exact hK_cp j (by pruned_omega)
+          · have h1 := pass2_add_m4 (a := od) (b := k) (by pruned_omega)
+            have h2 := pass2_add_m4 (a := rpos) (b := k) (by pruned_omega)
+            have hset_eq : arK.set (((BitVec.ofNat 64 od + BitVec.ofNat 64 k) * 4#64).toNat / 4)
+                (buf[((BitVec.ofNat 64 rpos + BitVec.ofNat 64 k) * 4#64).toNat / 4]'(by
+                  rw [h2]; exact hbuf_idx)) = arK' := by
+              dsimp only [arK']; congr 1; congr 1
+            rw [← hset_eq]; framecalc
+      · ftactic =>
+          have hk_ge : 3 + sz.toNat ≤ k := by bv_arith
+          have hk_eq : k = 3 + sz.toNat := by pruned_omega
+          subst hk_eq
+          exact hK arK mK harK_len hK_pre hK_cp hmK
 
 public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
     ∀ xs m Q X, movePass2Spec xs m Q X →
@@ -377,6 +500,7 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
   have hm_bd : mid.toNat < 2 ^ 29 := by unfold dimacsBound at hdst_bd; omega
   have hr_bd : rlen.toNat < 2 ^ 29 := by unfold dimacsBound at hdst_bd; omega
   have hdst_lt29 : dst.toNat < 2 ^ 29 := by unfold dimacsBound at hdst_bd; omega
+  have hbuf_lt29 : buf.length < 2 ^ 29 := by unfold dimacsBound at hbuf_bd; omega
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -386,165 +510,146 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
       · intro J hJ
         refine hJ 0 m ⟨arIn, rsnsIn, Nat.zero_le _, har_len, rfl, ?_, fun _ _ => rfl, .empty,
           fun r hr => absurd (refInChain_bounds hr) (by omega), fun v _ => ⟨fun _ => rfl,
-          fun _ hrp => absurd hrp (Nat.not_lt_zero _)⟩, hm⟩
+          fun _ hrp => absurd hrp (Nat.not_lt_zero _)⟩, pass2_box_hdr hm⟩
         by_cases hr0 : 0 = rlen.toNat
         · exact Or.inl hr0
         · exact Or.inr (moveRangeChain_head_of_lt hmv_buf (by omega))
       · intro J rpos mL ⟨arL, rsnsL, hrpos_le, harL_len, hrsnsL_len, hr_chain, hpre_ar,
             hmvL, hblkL, hrsnL, hmL⟩ ih
         dsimp only
+        have hrp64 : (BitVec.ofNat 64 rpos).toNat = rpos := pass2_ofNat64 (by pruned_omega)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hrpos_lt : rpos < rlen.toNat := by grind
+              have hrpos_lt : rpos < rlen.toNat := by bv_arith
               have hrc : RefInChain buf 0 rlen.toNat rpos := by
                 rcases hr_chain with rfl | hrc
                 · exact absurd hrpos_lt (Nat.lt_irrefl _)
                 · exact hrc
               have hinfo := refInChain_of_moveRangeChain hmv_buf hrc
-              have hrpos_2_lt : rpos + 2 < buf.length := by omega
-              have hrpos_lt_buf : rpos < buf.length := by omega
+              have hrpos_2_lt : rpos + 2 < buf.length := by pruned_omega
+              have hrpos_lt_buf : rpos < buf.length := by pruned_omega
               let hdr := buf[rpos]
               let sz := buf[rpos + 2]
               have hhdr : buf[rpos]? = some hdr := List.getElem?_eq_getElem hrpos_lt_buf
               have hsz : buf[rpos + 2]? = some sz := List.getElem?_eq_getElem hrpos_2_lt
               have hrpos_clen : rpos + (3 + sz.toNat) ≤ rlen.toNat := by
-                have hfit := hinfo.2.2.2; rw [hsz, Option.getD_some] at hfit; omega
+                have hfit := hinfo.2.2.2; rw [hsz, Option.getD_some] at hfit; pruned_omega
               have hnext_chain : rpos + (3 + sz.toNat) = rlen.toNat ∨
                   RefInChain buf 0 rlen.toNat (rpos + (3 + sz.toNat)) := by
                 by_cases heq : rpos + (3 + sz.toNat) = rlen.toNat
                 · exact Or.inl heq
                 · exact Or.inr (by
                     have := refInChain_next_of_range hmv_buf hrc (by
-                      rw [hsz, Option.getD_some]; omega)
+                      rw [hsz, Option.getD_some]; pruned_omega)
                     simpa [hsz, Option.getD_some, Nat.add_assoc] using this)
               let od := mid.toNat + rpos
-              have hod_64 : mid + BitVec.ofNat 64 rpos = BitVec.ofNat 64 od := by
-                dsimp only [od]; bv_omega
+              have hod_64 : mid + BitVec.ofNat 64 rpos = BitVec.ofNat 64 od :=
+                pass2_bv_add_ofNat (by pruned_omega)
+              have hcl_sz : (3#64 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat :=
+                bv64_add3_zext_toNat sz
               have hclen_64 : 3#64 + BitVec.setWidth 64 sz = BitVec.ofNat 64 (3 + sz.toNat) := by
-                bv_omega
+                apply BitVec.eq_of_toNat_eq
+                rw [hcl_sz, pass2_ofNat64 (by have := sz.isLt; pruned_omega)]
+              have hrp2_m4 := pass2_add_m4 (a := rpos) (b := 2) (by pruned_omega)
+              have hrp0_m4 := pass2_m4_ofNat (n := rpos) (by pruned_omega)
+              have hb2 : buf[((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4]'(by
+                  rw [hrp2_m4]; exact hrpos_2_lt) = sz := by
+                dsimp only [sz]; congr 1
+              have hb0 : buf[(BitVec.ofNat 64 rpos * 4#64).toNat / 4]'(by
+                  rw [hrp0_m4]; exact hrpos_lt_buf) = hdr := by
+                dsimp only [hdr]; congr 1
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  let CopyInv : Nat → Mem 64 → Prop := fun k mK =>
-                    ∃ arK : List (BitVec 32),
-                      k ≤ 3 + sz.toNat ∧ arK.length = dst.toNat ∧
-                      (∀ i < od, arK[i]? = arL[i]?) ∧
-                      (∀ j < k, arK[od + j]? = buf[rpos + j]?) ∧
-                      (Eq (h.At hp) ⋆ array (t := i32) h.arena arK ⋆
-                        array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) mK
-                  refine wp_while_state1 (fun k => BitVec.ofNat 64 k)
-                    (fun k => (3 + sz.toNat) - k) CopyInv ?_ ?_
-                  · intro Jc hJc
-                    exact hJc 0 mL ⟨arL, Nat.zero_le _, harL_len, fun _ _ => rfl,
-                      fun _ hj => absurd hj (Nat.not_lt_zero _), hmL⟩
-                  · intro Jc k mK ⟨arK, hk_le, harK_len, hK_pre, hK_cp, hmK⟩ ihC
-                    dsimp only
-                    have hcl_sz : (3 + BitVec.setWidth 64 sz).toNat = 3 + sz.toNat :=
-                      bv64_add3_zext_toNat sz
-                    have hb2 : buf[((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4]'(by grind) =
-                        sz := by
-                      dsimp only [sz]; congr 1; grind
-                    have hb0 : buf[(BitVec.ofNat 64 rpos * 4#64).toNat / 4]'(by grind) = hdr := by
-                      dsimp only [hdr]; congr 1; grind
-                    rw [hb2, hb0]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => grind
-                      · ftactic =>
-                          have hk_lt : k < 3 + sz.toNat := by grind
-                          have hbuf_idx : rpos + k < buf.length := by omega
-                          have har_idx : od + k < arK.length := by omega
-                          let arK' := arK.set (od + k) buf[rpos + k]
-                          have hinc :
-                              (BitVec.ofNat 64 k).toNat + (1 : BitVec 64).toNat = k + 1 := by
-                            bv_omega
-                          rw [hinc]
-                          refine ⟨arK', by omega, by simp [arK', harK_len], ?_, ?_, ?_⟩
-                          · intro i hi
-                            dsimp only [arK']
-                            rw [List.getElem?_set_ne (by omega)]
-                            exact hK_pre i hi
-                          · intro j hj
-                            dsimp only [arK']
-                            by_cases hjk : j = k
-                            · subst hjk
-                              rw [List.getElem?_set_self har_idx,
-                                List.getElem?_eq_getElem hbuf_idx]
-                            · rw [List.getElem?_set_ne (by omega)]
-                              exact hK_cp j (by omega)
-                          · rename_i pk hpk _ hmem
-                            have hset : pk = arK' := by grind
-                            rw [hset] at hmem
-                            framecalc
-                      · ftactic =>
-                          have hk_eq : k = 3 + sz.toNat := by grind
-                          subst k
-                          have hid_next : (BitVec.ofNat 64 rpos).toNat +
-                              (3 + BitVec.setWidth 64 sz).toNat = rpos + (3 + sz.toNat) := by grind
-                          sym =>
-                            fsteps
-                            · ftactic => rw [hid_next]; omega
-                            · ftactic =>
-                                rw [hid_next]
-                                have hvc : (buf[rpos + 1]?.getD 0#32).toNat < h.cur_vars.toNat :=
-                                  mk_buf1_lt (by assumption) (by bv_omega)
-                                have hfl : (hdr &&& 0x00200000#32) ≠ 0#32 := by bv_omega
-                                rename_i pkR hpkR _ _ _ pk1 hpk1 _ _ _ pk2 hpk2 _ hmem
-                                have har'_eq := pass2_ar_set2_eq hpk1 hpk2 rfl (by omega) hdst_lt29
-                                have hrs'_eq :=
-                                  pass2_rsn_set_eq (by omega) (by omega) rfl (by omega) hpkR
-                                rw [har'_eq, hrs'_eq] at hmem
-                                refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
-                                  hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
-                                  hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
-                                  (by simp [hrsnsL_len])
-                                  ⟨fun _ => ⟨fun _ => rfl, fun hno => absurd hvc hno⟩,
-                                    fun h0 => absurd h0 hfl⟩ ?_
-                                framecalc
-                            · ftactic => rw [hid_next]; omega
-                            · ftactic =>
-                                rw [hid_next]
-                                have hnvc : ¬ ((buf[rpos + 1]?.getD 0#32).toNat <
-                                    h.cur_vars.toNat) :=
-                                  mk_buf1_nlt (by assumption) (by bv_omega)
-                                have hfl : (hdr &&& 0x00200000#32) ≠ 0#32 := by bv_omega
-                                rename_i pk1 hpk1 _ _ _ pk2 hpk2 _ hmem
-                                have har'_eq := pass2_ar_set2_eq hpk1 hpk2 rfl (by omega) hdst_lt29
-                                rw [har'_eq] at hmem
-                                refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
-                                  hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
-                                  hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
-                                  hrsnsL_len
-                                  ⟨fun _ => ⟨fun hvc => absurd hvc hnvc, fun _ => rfl⟩,
-                                    fun h0 => absurd h0 hfl⟩ ?_
-                                framecalc
-                            · ftactic => rw [hid_next]; omega
-                            · ftactic =>
-                                rw [hid_next]
-                                have hfl0 : (hdr &&& 0x00200000#32) = 0#32 := by bv_omega
-                                rename_i pk1 hpk1 _ _ _ pk2 hpk2 _ hmem
-                                have har'_eq := pass2_ar_set2_eq hpk1 hpk2 rfl (by omega) hdst_lt29
-                                rw [har'_eq] at hmem
-                                refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
-                                  hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
-                                  hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
-                                  hrsnsL_len ⟨fun hne => absurd hfl0 hne, fun _ => rfl⟩ ?_
-                                framecalc
+                  rw [hb2, hb0]
+                  fsplit_wp (pass2_copy_loop_wp harL_len hdst_lt29 (by pruned_omega)
+                    (by pruned_omega) hbuf_lt29 hclen_64 hod_64 (pass2_box_copy hmL))
+                  intro arK mK harK_len hK_pre hK_cp hmK
+                  have hmK_u := pass2_unbox_copy hmK; clear hmK
+                  have hid_next : (BitVec.ofNat 64 rpos).toNat +
+                      (3 + BitVec.setWidth 64 sz).toNat = rpos + (3 + sz.toNat) := by
+                    rw [hrp64, show (3 : BitVec 64) = 3#64 from rfl, hcl_sz]
+                  have hod0_m4 : ((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4 =
+                      mid.toNat + rpos := by
+                    rw [hod_64]; exact pass2_m4_ofNat (by pruned_omega)
+                  have hod1_m4 : ((mid + BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4 =
+                      mid.toNat + rpos + 1 := by
+                    rw [hod_64]; exact pass2_add_m4 (a := od) (b := 1) (by pruned_omega)
+                  have har'_eq :
+                      (arK.set (((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4)
+                        (hdr &&& ~~~2097152#32)).set
+                        (((mid + BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4) 2#32 =
+                      (arK.set (mid.toNat + rpos) (hdr &&& ~~~0x00200000#32)).set
+                        (mid.toNat + rpos + 1) 2#32 := by
+                    rw [hod0_m4, hod1_m4]
+                  have hrpos1_lt : rpos + 1 < buf.length := by pruned_omega
+                  have hrp1_m4 := pass2_add_m4 (a := rpos) (b := 1) (by pruned_omega)
+                  have hrs'_eq :
+                      rsnsL.set (buf[((BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4]'(by
+                          rw [hrp1_m4]; exact hrpos1_lt)).toNat
+                        (BitVec.setWidth 32 (mid + BitVec.ofNat 64 rpos)) =
+                      rsnsL.set (buf[rpos + 1]?.getD 0#32).toNat
+                        (BitVec.ofNat 32 (mid.toNat + rpos)) := by
+                    rw [List.getElem?_eq_getElem hrpos1_lt, Option.getD_some]
+                    congr 1
+                    · congr 2
+                    · rw [hod_64]; apply BitVec.eq_of_toNat_eq
+                      rw [BitVec.toNat_setWidth, pass2_ofNat64 (by pruned_omega),
+                        BitVec.toNat_ofNat]
+                  have hrp1_mod : (rpos + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = rpos + 1 := by
+                    pruned_omega
+                  sym =>
+                    fsteps
+                    · ftactic => rw [hid_next]; pruned_omega
+                    · ftactic =>
+                        rw [hid_next]
+                        have hvc : (buf[rpos + 1]?.getD 0#32).toNat < h.cur_vars.toNat :=
+                          mk_buf1_lt (by assumption) hrp1_mod
+                        have hfl : (hdr &&& 0x00200000#32) ≠ 0#32 := by assumption
+                        refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
+                          hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
+                          hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
+                          (by simp [hrsnsL_len])
+                          ⟨fun _ => ⟨fun _ => rfl, fun hno => absurd hvc hno⟩,
+                            fun h0 => absurd h0 hfl⟩ ?_
+                        rw [← har'_eq, ← hrs'_eq]; framecalc
+                    · ftactic => rw [hid_next]; pruned_omega
+                    · ftactic =>
+                        rw [hid_next]
+                        have hnvc : ¬ ((buf[rpos + 1]?.getD 0#32).toNat < h.cur_vars.toNat) :=
+                          mk_buf1_nlt (by assumption) hrp1_mod
+                        have hfl : (hdr &&& 0x00200000#32) ≠ 0#32 := by assumption
+                        refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
+                          hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
+                          hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
+                          hrsnsL_len
+                          ⟨fun _ => ⟨fun hvc => absurd hvc hnvc, fun _ => rfl⟩,
+                            fun h0 => absurd h0 hfl⟩ ?_
+                        rw [← har'_eq]; framecalc
+                    · ftactic => rw [hid_next]; pruned_omega
+                    · ftactic =>
+                        rw [hid_next]
+                        have hfl0 : (hdr &&& 0x00200000#32) = 0#32 := by assumption
+                        refine pass2_hcl_next (hp := hp) (bufPtr := bufPtr) hmid_rlen
+                          hcv_rsn hrsn_bd hmv_buf hrc hhdr hsz hrpos_clen hnext_chain
+                          hpre_ar hmvL hblkL hrsnL harK_len hK_pre hK_cp hrsnsL_len rfl
+                          hrsnsL_len ⟨fun hne => absurd hfl0 hne, fun _ => rfl⟩ ?_
+                        rw [← har'_eq]; framecalc
           · ftactic =>
-              have hrpos_eq : rpos = rlen.toNat := by grind
+              have hrpos_ge : rlen.toNat ≤ rpos := by bv_arith
+              have hrpos_eq : rpos = rlen.toNat := by pruned_omega
               subst hrpos_eq
               have hpost := pass2_exit_post hmid_rlen harL_len hrsnsL_len hpre_ar hmv_buf hmvL
                 hblkL hrsnL
+              have hmL_u := pass2_unbox_hdr hmL; clear hmL
               sym =>
                 fsteps
                 · ftactic =>
                     have hm_lt : mid.toNat < dst.toNat := by assumption
-                    exact hQ arL rsnsL _ hpost (by
-                      rw [ite_eq_left hm_lt]
-                      framecalc)
+                    exact hQ arL rsnsL _ hpost (by rw [ite_eq_left hm_lt]; framecalc)
                 · ftactic =>
                     have hm_nlt : ¬ (mid.toNat < dst.toNat) := by assumption
-                    exact hQ arL rsnsL _ hpost (by
-                      rw [ite_eq_right hm_nlt]
-                      framecalc)
+                    exact hQ arL rsnsL _ hpost (by rw [ite_eq_right hm_nlt]; framecalc)
+
+end LeanQbe.T.Examples.Kissat.Proofs.Collect

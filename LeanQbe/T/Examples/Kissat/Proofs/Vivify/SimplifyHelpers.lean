@@ -37,6 +37,7 @@ Zero `Proof.*` imports, zero `FullMem`, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -983,7 +984,8 @@ public theorem viv_modeWatchesInv_with_refs {F_cur : List (List Nat)} {cv al wl 
   simp only [ModeWatchesInv, hdm, ↓reduceIte] at hmw ⊢
   exact Clause.watchesInv_of_refs_subset hmw (fun r hr => by rw [hrefs]; exact hr)
 
-@[expose] public def vivDecrFieldExpr {rs : List Ty} (hp : BitVec 64) (off : BitVec 64)
+@[expose] public noncomputable def vivDecrFieldExpr
+    {rs : List Ty} (hp : BitVec 64) (off : BitVec 64)
     (J : Cont []) : Expr Val Cont rs :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => Expr.jump J PUnit.unit) Blocks.nil)
     fun Js =>
@@ -1008,7 +1010,8 @@ public theorem viv_modeWatchesInv_with_refs {F_cur : List (List Nat)} {cv al wl 
        Expr.store (Arg.var p.fst) (Arg.var p_1.fst) (Expr.jump Js.fst PUnit.unit))
       (Expr.jump Js.fst PUnit.unit)
 
-@[expose] public def vivDecrRedIrredExpr {rs : List Ty} (hp : BitVec 64) (hdr : BitVec 32)
+@[expose] public noncomputable def vivDecrRedIrredExpr
+    {rs : List Ty} (hp : BitVec 64) (hdr : BitVec 32)
     (J : Cont []) : Expr Val Cont rs :=
   Expr.let_
     { sig := [i32, i32], code := OpCode.and i32

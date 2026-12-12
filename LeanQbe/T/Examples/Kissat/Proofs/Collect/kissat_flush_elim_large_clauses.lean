@@ -46,6 +46,21 @@ private theorem fe_hdr_self (h : FullHdr) :
       h.num_irred = h := by
   cases h; rfl
 
+private def FeHdrBox (hp : BitVec 64) (h : FullHdr) (ag' nr' ni' : BitVec 64) : Mem 64 → Prop :=
+  Eq (((h.set_arena_garbage ag').set_num_redundant nr').set_num_irred ni' |>.At hp)
+
+private theorem feHdrBox_eq (hp : BitVec 64) (h : FullHdr) (ag' nr' ni' : BitVec 64) :
+    FeHdrBox hp h ag' nr' ni' =
+      Eq (((h.set_arena_garbage ag').set_num_redundant nr').set_num_irred ni' |>.At hp) := rfl
+
+private abbrev FlushElimBoxMem (hp : BitVec 64) (h : FullHdr)
+    (ag' nr' ni' : BitVec 64) (ar : List (BitVec 32))
+    (vals : List (BitVec 8)) (fl : List (BitVec 32))
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  FeHdrBox hp h ag' nr' ni' ⋆
+  array (t := i32) h.arena ar ⋆ array (t := i8) h.values vals ⋆
+  array (t := i32) h.flags fl ⋆ R
+
 private abbrev FlushElimMem (hp : BitVec 64) (h : FullHdr)
     (ag' nr' ni' : BitVec 64) (ar : List (BitVec 32))
     (vals : List (BitVec 8)) (fl : List (BitVec 32))
@@ -55,6 +70,14 @@ private abbrev FlushElimMem (hp : BitVec 64) (h : FullHdr)
   array (t := i32) h.flags fl ⋆ R
 
 fc_unfold FlushElimMem
+fc_unfold FlushElimBoxMem
+
+private theorem flushElimBox_eq (hp : BitVec 64) (h : FullHdr)
+    (ag' nr' ni' : BitVec 64) (ar : List (BitVec 32))
+    (vals : List (BitVec 8)) (fl : List (BitVec 32))
+    (R : Mem 64 → Prop) :
+    FlushElimBoxMem hp h ag' nr' ni' ar vals fl R =
+      FlushElimMem hp h ag' nr' ni' ar vals fl R := rfl
 
 private theorem fe_mark_garb_pres {F_cur : List (List Nat)} {cv alen p : Nat}
     {ar : List (BitVec 32)}
@@ -318,7 +341,9 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                           rw [hc]; exact Nat.lt_trans hac_b (by decide) }
                     have htr : (BitVec.setWidth 32 (BitVec.ofNat 64 p), ()).fst =
                         BitVec.ofNat 32 p := by
-                      apply BitVec.eq_of_toNat_eq; bv_omega
+                      apply BitVec.eq_of_toNat_eq
+                      rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+                        Nat.mod_eq_of_lt (by omega : p < 2 ^ 64)]
                     rw [htr]
                     refine LeanQbe.T.wp_call_of_spec _ _
                       (hNext (hp, BitVec.ofNat 32 p, ()) mL _ X
@@ -333,7 +358,10 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                       have hnp_b : np < 2 ^ 32 := by omega
                       have hnp_ext : BitVec.setWidth 64 (BitVec.ofNat 32 np) =
                           BitVec.ofNat 64 np := by
-                        apply BitVec.eq_of_toNat_eq; bv_omega
+                        apply BitVec.eq_of_toNat_eq
+                        rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnp_b,
+                          Nat.mod_eq_of_lt (by omega), BitVec.toNat_ofNat,
+                          Nat.mod_eq_of_lt (by omega)]
                       have hnp_pos : np = h.arena_len.toNat ∨
                           np ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
                         rw [← hrefsL]; exact arenaClauseRefs_next_mem haL hp_memL
@@ -387,12 +415,13 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                         rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
                                     omega
                                   have hgarb_eq : (ar[p]'(by omega) &&& 0x00080000#32) = 0#32 := by
-                                    grind (instances := 0)
+                                    first | assumption | bv_omega
                                   refine wp_join_state (ts := [.bool, i32]) (α := Bool × BitVec 32)
                                     (fun (b, kv) => (b, kv, ())) (fun _ mD => mD = mL) ?_ ?_
                                   · intro _ ⟨drop, kv⟩ mD hmD
-                                    have hmD_fe : FlushElimMem hp h ag nr ni ar vs.values vs.flags
-                                        R mD := hmD ▸ hmL
+                                    have hmD_fe : FlushElimMem hp h ag nr ni ar vs.values
+                                        vs.flags R mD := hmD ▸ hmL
+                                    clear hmL
                                     dsimp only; rw [Blocks.get_here]; dsimp only
                                     sym =>
                                       fsteps_nogrp
@@ -508,6 +537,7 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                                 exact ⟨ar, ag, nr, ni, har_len, haL, hndL, hrefsL,
                                                   hsrchL, hmetaL, hmD_fe⟩
                                   · intro Jdrop hJdrop
+                                    rw [← feHdrBox_eq] at hmL
                                     sym =>
                                       fsteps_nogrp
                                       ftactic =>
@@ -541,11 +571,12 @@ public theorem kissat_flush_elim_large_clauses_wp (Γ : Env)
                                                         · ftactic =>
                                                             have hk_to : (BitVec.ofNat 32 k).toNat =
                                                                 k := bv32_ofNat_toNat (by omega)
-                                                            bv_omega
+                                                            first | omega | bv_omega
                                                         · ftactic =>
                                                             have hk_to : (BitVec.ofNat 32 k).toNat =
                                                                 k := bv32_ofNat_toNat (by omega)
-                                                            exact ⟨by bv_omega, hm2.trans hmK⟩
+                                                            exact ⟨by first | omega | bv_omega,
+                                                              hm2.trans hmK⟩
                                                     · intro Js2 hJs2
                                                       sym =>
                                                         fsteps_nogrp
