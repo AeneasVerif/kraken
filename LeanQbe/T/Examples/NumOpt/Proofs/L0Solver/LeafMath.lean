@@ -1486,4 +1486,3 @@ end
 #assert_std3 iv_nonneg_sum_dn_step
 
 end LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
-
