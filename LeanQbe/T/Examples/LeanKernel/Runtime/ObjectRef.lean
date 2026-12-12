@@ -23,12 +23,16 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 
 Registers `cpp0_header! "lk_object_ref.hpp"` and compiles verified C++0 lifecycle helpers over
 `LeanObj` (`lk_lean_obj.h`):
-- `lean::object_ref` (`sizeof == 8`, `.regHandle` copyable RAII using `C0PP-M4b` `CopySem`):
-  default `lk_box(0) = 1ULL`, inc-before-dec self-assign-safe copy assignment, move steal,
-  `raw`, `steal`, `release`, RC/tag predicates, and `operator==` / `operator!=`.
-- `lean::scoped_obj_ref` (`sizeof == 16`, move-only `.sroa` RAII owning `{ LkRuntime *, u64 }`):
-  deleted copy ctor/assign, move ctor/assign, `~scoped_obj_ref()` invoking full iterative
-  `lk_dec(m_rt, m_obj)` with zero leaks across all control-flow exit paths, plus `share`/`reset`.
+- `lean::object_ref` (`sizeof == 8`, `.regHandle` copyable anchored view using `C0PP-M4b`
+  `CopySem`): default `lk_box(0) = 1ULL`, inc-before-dec self-assign-safe copy assignment, move
+  steal, `raw`, `steal`, `release(rt)`, RC/tag predicates, and `operator==` / `operator!=`.
+  Requires an outer `scoped_obj_ref` / persistent / scalar anchor (no raw 1-arg adoption ctor;
+  `~object_ref()` calls `lk_dec_ref_inline`, whose spec forbids dropping the last ref `1` or `-1`).
+- `lean::scoped_obj_ref` (`sizeof == 16`, move-only `.sroa` owning RAII holding
+  `{ LkRuntime *, u64 }`): deleted copy ctor/assign, move ctor/assign, `~scoped_obj_ref()`
+  invoking full iterative `lk_dec(m_rt, m_obj)` with zero leaks across all control-flow exit
+  paths, `share()` returning an independent owning `scoped_obj_ref` (safe to outlive its source!),
+  `borrow_view()` returning a lexical `object_ref`, and `reset`.
 -/
 
 set_option autoImplicit false
@@ -66,12 +70,14 @@ extern \"C\" {
 
 namespace lean {
 
+/* 8-byte anchored RC view (.regHandle): requires scalar/persistent/sticky or an enclosing
+   `scoped_obj_ref` anchor so `~object_ref()` never drops the final heap ref (`rc == 1` or `-1`).
+   Use `scoped_obj_ref` for standalone owning handles that may drop the final reference. */
 class object_ref {
 private:
   u64 m_obj;
 public:
   inline object_ref() : m_obj(1ULL) {}
-  inline object_ref(u64 o) : m_obj(o) {}
   inline object_ref(u64 o, bool inc_flag) : m_obj(o) {
     if (inc_flag) {
       lk_inc(m_obj);
@@ -151,9 +157,13 @@ public:
     m_obj = 1ULL;
     return r;
   }
-  inline object_ref share(void) const {
+  inline scoped_obj_ref share(void) const {
     lk_inc(m_obj);
-    object_ref r(m_obj);
+    scoped_obj_ref r(m_rt, m_obj);
+    return r;
+  }
+  inline object_ref borrow_view(void) const {
+    object_ref r(m_obj, true);
     return r;
   }
   inline void reset(u64 o) {
@@ -208,17 +218,26 @@ extern \"C\" u64 lk_objref_nrvo_make(u64 o) {
   return r.steal();
 }
 
+extern \"C\" u64 lk_scoped_objref_outlive(LkRuntime * rt, u64 o) {
+  lean::scoped_obj_ref outer(rt, 1ULL);
+  {
+    lean::scoped_obj_ref owner(rt, o);
+    outer = owner.share();
+  }
+  return outer.raw();
+}
+
 extern \"C\" u64 lk_objref_exit_paths(LkRuntime * rt, u64 o, u32 mode) {
   lean::scoped_obj_ref owner(rt, o);
   if (mode == 0u) {
-    lean::object_ref c = owner.share();
+    lean::object_ref c = owner.borrow_view();
     return c.raw();
   }
   u64 acc = 0ULL;
   if (mode == 1u) {
     u32 i = 0u;
     while (i < 4u) {
-      lean::object_ref lp = owner.share();
+      lean::object_ref lp = owner.borrow_view();
       acc = acc + (lp.raw() != 0ULL ? 1ULL : 0ULL);
       if (i == 1u) {
         break;
@@ -229,7 +248,7 @@ extern \"C\" u64 lk_objref_exit_paths(LkRuntime * rt, u64 o, u32 mode) {
   }
   if (mode == 2u) {
     for (u32 i = 0u; i < 3u; i = i + 1u) {
-      lean::object_ref lp = owner.share();
+      lean::object_ref lp = owner.borrow_view();
       if (i == 1u) {
         continue;
       }
@@ -238,7 +257,7 @@ extern \"C\" u64 lk_objref_exit_paths(LkRuntime * rt, u64 o, u32 mode) {
     return acc;
   }
   {
-    lean::object_ref g = owner.share();
+    lean::object_ref g = owner.borrow_view();
     acc = g.raw();
     goto done_exit;
   }
@@ -278,7 +297,7 @@ extern \"C\" u64 lk_objref_full_lifecycle(LkRuntime * rt, u64 persist_obj) {
       if (def_r.raw() != 1ULL || !def_r.is_scalar() || def_r.tag() != 0u) {
         return 3ULL;
       }
-      lean::object_ref rA = ownA2.share();
+      lean::object_ref rA = ownA2.borrow_view();
       if (!rA.is_shared() || rA.is_exclusive() || rA.tag() != 7u) {
         return 4ULL;
       }
@@ -287,7 +306,7 @@ extern \"C\" u64 lk_objref_full_lifecycle(LkRuntime * rt, u64 persist_obj) {
       if ((*reinterpret_cast<u64 *>(rawA) & 0xFFFFFFFFULL) != 4ULL) {
         return 5ULL;
       }
-      lean::object_ref rB = ownC.share();
+      lean::object_ref rB = ownC.borrow_view();
       rA3 = rB;
       if ((*reinterpret_cast<u64 *>(rawA) & 0xFFFFFFFFULL) != 3ULL ||
           (*reinterpret_cast<u64 *>(rawB) & 0xFFFFFFFFULL) != 3ULL) {

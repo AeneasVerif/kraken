@@ -21,19 +21,28 @@ meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 /-!
 # Byte-Faithful `lean.h` (v4.37.0) `LeanObj` Runtime (`Examples/LeanKernel/Runtime/LeanObj`)
 
-100% LP64 byte-for-byte faithful `lean.h` (Lean 4.37.0-nightly-2026-11-08) runtime over
-`C0MultiHeap` (`0` externs, `0` exits, `0` syscalls, acyclic, `0` stackalloc):
+Sequential (single-threaded, non-atomic) LP64 byte-for-byte faithful `lean.h`
+(Lean 4.37.0-nightly-2026-11-08) runtime over `C0MultiHeap` (`0` externs, `0` exits,
+`0` syscalls, acyclic, `0` stackalloc):
 - Exact 8-byte `LkObj` header (`i32 m_rc; u16 m_cs_sz; u8 m_other; u8 m_tag;`), tagged scalars
   `(o & 1ULL) == 1ULL`, and all `12` upstream tag bands (`LK_MAX_CTOR_TAG = 243` through
   `LK_TAG_RESERVED = 255`).
-- Exact LP64 layouts for `LkCtor`, `LkClosure` (24B + explicit 4B `_pad` at `+20`), `LkArray`
-  (24B + linear mark bit `0x80`), `LkSArray` (24B + `elem_size = m_other & 0x7Fu`), `LkString`
-  (32B + `m_size` incl. NUL + UTF-8 `m_length`), `LkMpz` (24B matching live `libleanrt.a`),
-  `LkThunk` (24B), `LkTask` (24B), `LkRef` (16B), `LkExternal` (24B), and `LkPromise` (16B).
-- Exact upstream RC band semantics (`LK_RC_STUCK_ST = 0x80010000u` freeze on ST overflow,
-  never wrapping to `0`, no-op on scalars / persistent `m_rc == 0` / sticky-MT `>= 0x80000000u`),
-  distinct `lk_is_exclusive` vs `lk_is_exclusive_obj`, and acyclic iterative `del_stack` child
-  drop in `lk_dec` (including `LkMpz::mp_d` buffer reclamation).
+- Exact LP64 layouts for `LkCtor`, `LkClosure` (24B + explicit 4B `_pad` at `+20`, `m_cs_sz = 0`),
+  `LkArray` (24B + linear mark bit `0x80`, `m_cs_sz = 0`), `LkSArray` (24B +
+  `elem_size = m_other & 0x7Fu`, `m_cs_sz = 0`), `LkString` (32B + `m_size` incl. NUL + UTF-8
+  `m_length`, `m_cs_sz = 0`), `LkMpz` (24B matching live `libleanrt.a`), `LkThunk` (24B),
+  `LkTask` (24B), `LkRef` (16B), `LkExternal` (24B), and `LkPromise` (16B).
+- Exact upstream 5-band RC state machine (sequential/non-atomic; caller guarantees single-thread
+  exclusive access during RC updates): persistent `m_rc == 0`, ST `[1, 0x7FFFFFFF]` (overflow
+  freezes at `LK_RC_STUCK_ST = 0x80010000u`, never wrapping to `0`), sticky-frozen
+  `[0x80000000, LK_RC_STICKY]` (both `inc`/`dec` no-op), sticky-drop `(LK_RC_STICKY,
+  LK_RC_STICKY_DROP]` (`inc` clamps to `LK_RC_STICKY`, `dec` no-op), and active MT
+  `(LK_RC_STICKY_DROP, 0xFFFFFFFF]` (`inc` decrements toward `LK_RC_STICKY`, `dec` increments
+  toward `0` and frees at `0xFFFFFFFF = -1`).
+- Distinct `lk_is_exclusive` vs `lk_is_exclusive_obj`, pre-reservable `lk_rt_reserve_del_stack`,
+  and fail-closed iterative `del_stack` child drop in `lk_dec` (covering `LkTask::m_value` and
+  `LkMpz::mp_d`, clearing dropped child slots to `1ULL` and returning `2u` without freeing `cur`
+  on `del_stack` OOM).
 - `lk_alloc_ctor` enforces `tag <= 243`, `num_objs <= 255`, `scalar_sz <= 1023`, `align8(m_cs_sz)`,
   and tail-word zeroing (`lean.h:554-566`), plus full `lk_ctor_*` accessors and `lk_ctor_release`.
 -/
@@ -261,6 +270,24 @@ u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len) {
   return c0_mheap_add_region(&rt->mh, base, len);
 }
 
+u64 lk_rt_reserve_del_stack(LkRuntime *rt, u64 min_cap) {
+  u64 cap = rt->del_cap;
+  if (min_cap <= cap) {
+    return 1ULL;
+  }
+  if (min_cap > 0x10000000ULL) {
+    return 0ULL;
+  }
+  u64 new_cap = (min_cap < 16ULL) ? 16ULL : min_cap;
+  u64 np = c0_mheap_realloc(&rt->mh, (u64)rt->del_stack, new_cap << 3ULL);
+  if (np == 0ULL) {
+    return 0ULL;
+  }
+  rt->del_stack = (u64 *)np;
+  rt->del_cap = new_cap;
+  return 1ULL;
+}
+
 void lk_rt_destroy(LkRuntime *rt) {
   u64 ds = (u64)rt->del_stack;
   if (ds != 0ULL) {
@@ -350,12 +377,23 @@ void lk_inc_n(u64 o, u64 n) {
   }
   u64 hdr = *(u64 *)o;
   u64 rc = hdr & 0xFFFFFFFFULL;
-  if (rc == 0ULL || rc >= 0x80000000ULL) {
+  if (rc == 0ULL) {
     return;
   }
-  u64 new_rc = (u64)LK_RC_STUCK_ST;
-  if (n <= 0x7FFFFFFFULL - rc) {
-    new_rc = rc + n;
+  if (rc <= (u64)LK_RC_ST_MAX) {
+    u64 new_rc = (u64)LK_RC_STUCK_ST;
+    if (n <= (u64)LK_RC_ST_MAX - rc) {
+      new_rc = rc + n;
+    }
+    *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | new_rc;
+    return;
+  }
+  if (rc <= (u64)LK_RC_STICKY) {
+    return;
+  }
+  u64 new_rc = (u64)LK_RC_STICKY;
+  if (n < rc - (u64)LK_RC_STICKY) {
+    new_rc = rc - n;
   }
   *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | new_rc;
 }
@@ -370,10 +408,13 @@ void lk_dec_ref_inline(u64 o) {
   }
   u64 hdr = *(u64 *)o;
   u64 rc = hdr & 0xFFFFFFFFULL;
-  if (rc <= 1ULL || rc >= 0x80000000ULL) {
+  if (rc > 1ULL && rc <= (u64)LK_RC_ST_MAX) {
+    *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);
     return;
   }
-  *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);
+  if (rc > (u64)LK_RC_STICKY_DROP && rc < 0xFFFFFFFFULL) {
+    *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc + 1ULL);
+  }
 }
 
 u64 lk_del_push(LkRuntime *rt, u64 o) {
@@ -405,31 +446,38 @@ u64 lk_dec_child(LkRuntime *rt, u64 c) {
   }
   u64 hdr = *(u64 *)c;
   u64 rc = hdr & 0xFFFFFFFFULL;
-  if (rc == 0ULL || rc >= 0x80000000ULL) {
+  if (rc == 0ULL) {
     return 1ULL;
   }
-  if (rc > 1ULL) {
+  if (rc == 1ULL || rc == 0xFFFFFFFFULL) {
+    return lk_del_push(rt, c);
+  }
+  if (rc <= (u64)LK_RC_ST_MAX) {
     *(u64 *)c = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);
     return 1ULL;
   }
-  return lk_del_push(rt, c);
+  if (rc <= (u64)LK_RC_STICKY_DROP) {
+    return 1ULL;
+  }
+  *(u64 *)c = (hdr & 0xFFFFFFFF00000000ULL) | (rc + 1ULL);
+  return 1ULL;
 }
 
 u64 lk_drop_children(LkRuntime *rt, u64 cur) {
   u64 hdr = *(u64 *)cur;
   u64 tag = (hdr >> 56ULL) & 255ULL;
-  u64 ok = 1ULL;
   if (tag <= (u64)LK_MAX_CTOR_TAG) {
     u64 n = (hdr >> 48ULL) & 255ULL;
     u64 *objs = (u64 *)(cur + 8ULL);
     u64 i = 0ULL;
     while (i < n) {
       if (lk_dec_child(rt, objs[i]) == 0ULL) {
-        ok = 0ULL;
+        return 0ULL;
       }
+      objs[i] = 1ULL;
       i = i + 1ULL;
     }
-    return ok;
+    return 1ULL;
   }
   if (tag == (u64)LK_TAG_ARRAY) {
     u64 n = *(u64 *)(cur + 8ULL);
@@ -437,11 +485,12 @@ u64 lk_drop_children(LkRuntime *rt, u64 cur) {
     u64 i = 0ULL;
     while (i < n) {
       if (lk_dec_child(rt, data[i]) == 0ULL) {
-        ok = 0ULL;
+        return 0ULL;
       }
+      data[i] = 1ULL;
       i = i + 1ULL;
     }
-    return ok;
+    return 1ULL;
   }
   if (tag == (u64)LK_TAG_CLOSURE) {
     u64 n = (u64)(*(u16 *)(cur + 18ULL));
@@ -449,32 +498,42 @@ u64 lk_drop_children(LkRuntime *rt, u64 cur) {
     u64 i = 0ULL;
     while (i < n) {
       if (lk_dec_child(rt, objs[i]) == 0ULL) {
-        ok = 0ULL;
+        return 0ULL;
       }
+      objs[i] = 1ULL;
       i = i + 1ULL;
     }
-    return ok;
+    return 1ULL;
   }
   if (tag == (u64)LK_TAG_THUNK) {
     if (lk_dec_child(rt, *(u64 *)(cur + 8ULL)) == 0ULL) {
-      ok = 0ULL;
+      return 0ULL;
     }
+    *(u64 *)(cur + 8ULL) = 1ULL;
     if (lk_dec_child(rt, *(u64 *)(cur + 16ULL)) == 0ULL) {
-      ok = 0ULL;
+      return 0ULL;
     }
-    return ok;
+    *(u64 *)(cur + 16ULL) = 1ULL;
+    return 1ULL;
   }
-  if (tag == (u64)LK_TAG_REF || tag == (u64)LK_TAG_PROMISE) {
-    return lk_dec_child(rt, *(u64 *)(cur + 8ULL));
+  if (tag == (u64)LK_TAG_TASK || tag == (u64)LK_TAG_REF ||
+      tag == (u64)LK_TAG_PROMISE) {
+    if (lk_dec_child(rt, *(u64 *)(cur + 8ULL)) == 0ULL) {
+      return 0ULL;
+    }
+    *(u64 *)(cur + 8ULL) = 1ULL;
+    return 1ULL;
   }
   if (tag == (u64)LK_TAG_MPZ) {
     u64 limbs = *(u64 *)(cur + 16ULL);
     if (limbs != 0ULL) {
       c0_mheap_free(&rt->mh, limbs);
+      *(u64 *)(cur + 16ULL) = 0ULL;
       rt->live_mpz_limbs = rt->live_mpz_limbs - 1ULL;
     }
     return 1ULL;
   }
+  /* ScalarArray, String, StructArray (inline unboxed), External (no C0 finalizer). */
   return 1ULL;
 }
 
@@ -484,16 +543,22 @@ u32 lk_dec(LkRuntime *rt, u64 o) {
   }
   u64 hdr = *(u64 *)o;
   u64 rc = hdr & 0xFFFFFFFFULL;
-  if (rc == 0ULL || rc >= 0x80000000ULL) {
+  if (rc == 0ULL) {
     return 0u;
   }
-  if (rc > 1ULL) {
-    *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);
+  if (rc != 1ULL && rc != 0xFFFFFFFFULL) {
+    if (rc <= (u64)LK_RC_ST_MAX) {
+      *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc - 1ULL);
+    } else if (rc > (u64)LK_RC_STICKY_DROP) {
+      *(u64 *)o = (hdr & 0xFFFFFFFF00000000ULL) | (rc + 1ULL);
+    }
     return 0u;
   }
   u64 cur = o;
   while (1) {
-    (void)lk_drop_children(rt, cur);
+    if (lk_drop_children(rt, cur) == 0ULL) {
+      return 2u;
+    }
     *(u64 *)cur = 0ULL;
     c0_mheap_free(&rt->mh, cur);
     rt->live_objs = rt->live_objs - 1ULL;
@@ -633,8 +698,7 @@ u64 lk_alloc_closure(LkRuntime *rt, u64 fun, u32 arity, u32 num_fixed) {
   if (p == 0ULL) {
     return 0ULL;
   }
-  u64 cs = (total < 65536ULL) ? total : 0ULL;
-  *(u64 *)p = 1ULL | (cs << 32ULL) | (((u64)LK_TAG_CLOSURE) << 56ULL);
+  *(u64 *)p = 1ULL | (((u64)LK_TAG_CLOSURE) << 56ULL);
   LkClosure *c = (LkClosure *)p;
   c->m_fun = fun;
   c->m_arity = (u16)arity;
@@ -668,8 +732,7 @@ u64 lk_alloc_array(LkRuntime *rt, u64 sz, u64 cap) {
   if (p == 0ULL) {
     return 0ULL;
   }
-  u64 cs = (total < 65536ULL) ? total : 0ULL;
-  *(u64 *)p = 1ULL | (cs << 32ULL) | (((u64)LK_TAG_ARRAY) << 56ULL);
+  *(u64 *)p = 1ULL | (((u64)LK_TAG_ARRAY) << 56ULL);
   LkArray *a = (LkArray *)p;
   a->m_size = sz;
   a->m_capacity = cap;
@@ -719,8 +782,7 @@ u64 lk_alloc_sarray(LkRuntime *rt, u32 elem_sz, u64 sz, u64 cap) {
   if (p == 0ULL) {
     return 0ULL;
   }
-  u64 cs = (total < 65536ULL) ? total : 0ULL;
-  *(u64 *)p = 1ULL | (cs << 32ULL) | (((u64)elem_sz) << 48ULL) |
+  *(u64 *)p = 1ULL | (((u64)elem_sz) << 48ULL) |
               (((u64)LK_TAG_SCALAR_ARRAY) << 56ULL);
   LkSArray *sa = (LkSArray *)p;
   sa->m_size = sz;
@@ -752,6 +814,8 @@ u32 lk_sarray_is_marked_linear(u64 o) {
   return ((oth & (u64)LK_LINEAR_MARK_MASK) != 0ULL) ? 1u : 0u;
 }
 
+/* Valid UTF-8 scalar-value count (counts non-continuation bytes `!= 0x80..0xBF`;
+   matches upstream `lean_utf8_n_strlen` on well-formed UTF-8 inputs). */
 u64 lk_utf8_strlen(u8 *s, u64 byte_len) {
   u64 i = 0ULL;
   u64 count = 0ULL;
@@ -774,8 +838,7 @@ u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len) {
   if (p == 0ULL) {
     return 0ULL;
   }
-  u64 cs = (total < 65536ULL) ? total : 0ULL;
-  *(u64 *)p = 1ULL | (cs << 32ULL) | (((u64)LK_TAG_STRING) << 56ULL);
+  *(u64 *)p = 1ULL | (((u64)LK_TAG_STRING) << 56ULL);
   LkString *st = (LkString *)p;
   st->m_size = sz;
   st->m_capacity = cap;
@@ -885,22 +948,22 @@ u64 lk_alloc_promise(LkRuntime *rt, u64 res) {
 }
 "
 
-/-- All `LkObj` runtime functions (`20` core + `17` ctor + `27` non-ctor = `64` functions). -/
+/-- All `LkObj` runtime functions (`21` core + `17` ctor + `28` non-ctor = `66` functions). -/
 @[expose] def lkObj_fns : List Fn :=
   lkObjCore_fns ++ lkObjCtor_fns ++ lkObjNonCtor_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining `C0MultiHeap` (`35` fns) + `LeanObj` (`64` fns). -/
+/-- Closed acyclic `LeanQbe.T.Module` combining `C0MultiHeap` (`35` fns) + `LeanObj` (`66` fns). -/
 @[expose] def lkLeanObjMod : LeanQbe.T.Module :=
   { fns := c0MultiHeapMod.fns ++ lkObj_fns, externs := [], exits := [] }
 
 end
 
-#guard lkObjCore_fns.length == 20
+#guard lkObjCore_fns.length == 21
 #guard lkObjCtor_fns.length == 17
 #guard lkObjNonCtor_fns.length == 28
-#guard lkObj_fns.length == 65
-#guard lkLeanObjMod.fns.length == 100
-#guard (lkLeanObjMod.fns.map Fn.name).eraseDups.length == 100
+#guard lkObj_fns.length == 66
+#guard lkLeanObjMod.fns.length == 101
+#guard (lkLeanObjMod.fns.map Fn.name).eraseDups.length == 101
 #guard lkLeanObjMod.checkAcyclic == true
 #guard lkLeanObjMod.fns.all (fun f => f.as.length <= 4)
 
@@ -912,9 +975,10 @@ theorem lkObjCore_fns_wf : ∀ f ∈ lkObjCore_fns, f.Wf := by
   intro f hf
   simp only [lkObjCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_rt_init_wf
   · exact lk_rt_add_region_wf
+  · exact lk_rt_reserve_del_stack_wf
   · exact lk_rt_destroy_wf
   · exact lk_box_wf
   · exact lk_unbox_wf
