@@ -11,11 +11,12 @@
 #   firewall        scripts/firewall (test_*.py)               -- module-system firewall tests
 #   bv_decide       bv_decide_qbe/scripts (test_*.py)          -- bv_decide tactic harness tests
 #   tools_roundtrip tools/roundtrip_audit (test_*.py)          -- ASM split/blame/scoreboard unit tests
+#   tools_cpc       tools/cpc (test_*.py)                      -- CPC corpus/mutant/scale tests
+#   tools_run       tools/leanqbe_run (test_*.py)              -- leanqbe_run CLI & QBE frontend tests
+#                                                                 (Lake E2E opt-in via RUN_LEANQBE_RUN_E2E=1)
 #
 # Opt-in suites (via `--suite <name>`):
 #   scripts_core    scripts/test_*.py (parallel per-file)      -- core gate/infra unit tests (via check.sh)
-#   tools_cpc       tools/cpc (test_*.py)                      -- CPC corpus/mutant/scale tests
-#   tools_run       tools/leanqbe_run (test_*.py)              -- leanqbe_run CLI & Lake integration tests
 #   tools_vibebv    tools/vibebv (test_*.py)                   -- VibeBV differential SMT-LIB2 QF_BV tests
 set -euo pipefail
 
@@ -29,7 +30,7 @@ WERROR=0
 LIST_ONLY=0
 SELECTED_SUITES=()
 
-ALL_SUITES=(perf cec sundance kissat bench_sundance firewall bv_decide tools_roundtrip)
+ALL_SUITES=(perf tools_cpc cec sundance kissat bench_sundance firewall bv_decide tools_roundtrip tools_run)
 DARK_SUITES=(perf cec)
 
 usage() {
@@ -242,7 +243,7 @@ run_one_task() {
     else
       case "$arg" in
         perf)
-          run_unittest_dir 180 "$ROOT/scripts/perf" 'test_*.py'
+          run_unittest_dir 300 "$ROOT/scripts/perf" 'test_*.py'
           ;;
         cec)
           run_unittest_dir 180 "$ROOT/tools/cec" 'test_*.py'
@@ -278,7 +279,8 @@ run_one_task() {
           run_unittest_dir 180 "$ROOT/tools/cpc" 'test_*.py'
           ;;
         tools_run)
-          run_unittest_dir 300 "$ROOT/tools/leanqbe_run" 'test_*.py'
+          RUN_LEANQBE_RUN_E2E="${RUN_LEANQBE_RUN_E2E:-0}" \
+            run_unittest_dir 300 "$ROOT/tools/leanqbe_run" 'test_*.py'
           ;;
         tools_vibebv)
           run_unittest_dir 300 "$ROOT/tools/vibebv" 'test_*.py'

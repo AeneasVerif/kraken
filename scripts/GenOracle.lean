@@ -13,7 +13,8 @@ Usage:
   `lake env lean --run scripts/GenOracle.lean <arch> <target> [<out-path> ...]`
   `<arch>`   : `x64` | `arm64` | `both` | `common`
   `<target>` : `all-downstream` | `arisca` | `bitblast` | `cec` | `cec-art` | `cec-frontdoor` |
-               `kissat` | `kissat-plain` | `vibesat` | `lcnf-c0`
+               `cec-frontdoor19` | `cec-bmc` | `cec-witness` | `kissat` | `kissat-plain` |
+               `vibesat` | `lcnf-c0`
                (for `common`: `kissat` | `kissat-detreloc`)
 -/
 
@@ -23,13 +24,14 @@ private def usageText : String := String.intercalate "\n"
   [ "Usage: gen_oracle [--interpreted] <arch> <target> [<out-path> ...]"
   , "  <arch>   : x64 | arm64 | both | common"
   , "  <target> : all-downstream | arisca | bitblast | cec | cec-art | cec-frontdoor |"
-  , "             kissat | kissat-plain | vibesat | lcnf-c0"
+  , "             cec-frontdoor19 | cec-bmc | cec-witness | kissat | kissat-plain |"
+  , "             vibesat | lcnf-c0"
   , "             (for common: kissat | kissat-finalize | kissat-detreloc)"
   , "  Options  : -h, --help, --interpreted, --out-root <dir>" ]
 
 private def validTargets : List String :=
   [ "all-downstream", "arisca", "bitblast", "cec", "cec-art", "cec-frontdoor"
-  , "kissat", "kissat-plain", "vibesat", "lcnf-c0" ]
+  , "cec-frontdoor19", "cec-bmc", "cec-witness", "kissat", "kissat-plain", "vibesat", "lcnf-c0" ]
 
 private structure BackendSpec where
   script : String

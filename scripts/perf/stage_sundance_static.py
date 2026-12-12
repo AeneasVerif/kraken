@@ -917,6 +917,7 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
     "LeanQbe/T/Examples/Sundance/Src/LiraSmt2.lean",
     "LeanQbe/T/Examples/Sundance/Src/NopCombineBase.lean",
     "LeanQbe/T/Examples/Sundance/Src/NopCombine.lean",
+    "LeanQbe/T/Examples/Sundance/Src/DriverModelEval.lean",
     "LeanQbe/T/Examples/Sundance/Src/DriverRouter.lean",
     "LeanQbe/T/Examples/Sundance/Src/Driver.lean",
 ]

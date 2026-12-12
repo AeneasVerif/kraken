@@ -29,6 +29,23 @@ inductive ArmBrCond where
   | tbnz (w : RegWidth) (r : RegOrZr w) (bit : Nat)
   deriving Repr, DecidableEq
 
+/-- `Lean.ToExpr` instance enabling staged `BlockLayout` elaboration (`MainCertLayoutStaged`)
+on all AAPCS64 Arm64 certificates. -/
+instance : Lean.ToExpr ArmBrCond where
+  toTypeExpr := Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond
+  toExpr
+    | .cond c => Lean.mkApp (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cond) (Lean.toExpr c)
+    | .cbz w r =>
+      Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbz) (Lean.toExpr w) (Lean.toExpr r)
+    | .cbnz w r =>
+      Lean.mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbnz) (Lean.toExpr w) (Lean.toExpr r)
+    | .tbz w r b =>
+      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbz)
+        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
+    | .tbnz w r b =>
+      Lean.mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbnz)
+        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
+
 /-- Logical negation of an `ArmBrCond`. -/
 def ArmBrCond.neg : ArmBrCond → ArmBrCond
   | .cond c => .cond (armNegCond c)

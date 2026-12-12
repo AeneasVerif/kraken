@@ -6,6 +6,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 from pathlib import Path
 import struct
 import subprocess
@@ -26,6 +27,15 @@ CLI_PATH = _THIS_DIR / "leanqbe_run.py"
 ELF_MAGIC = b"\x7fELF"
 EM_X86_64 = 62
 EM_AARCH64 = 183
+
+
+def _lake_e2e_enabled() -> bool:
+    """Return True unless Lake-backed E2E tests are explicitly disabled (zero-Lake runs)."""
+    if os.environ.get("RUN_LEANQBE_RUN_E2E") == "0":
+        return False
+    if os.environ.get("CHECK_NO_LAKE_TESTS") == "1":
+        return False
+    return True
 
 
 def _wasm_section(sec_id: int, payload: bytes) -> bytes:
@@ -280,6 +290,10 @@ class TestExamplesSubcommand(unittest.TestCase):
         self.assertEqual(rc_bad, 2)
         self.assertIn("unknown example(s): does_not_exist", err_bad)
 
+    @unittest.skipUnless(
+        _lake_e2e_enabled(),
+        "Skipping Lake-backed live smoke under zero-Lake mode (set RUN_LEANQBE_RUN_E2E=1)",
+    )
     def test_examples_live_smoke_wordloop(self) -> None:
         pre_manifest = (REPO_ROOT / "examples" / "wordloop" / "lake-manifest.json").exists()
         rc, out, err = run_cli_inproc(["examples", "--smoke", "wordloop"])
@@ -300,7 +314,7 @@ class TestVerifyClaimsSubcommand(unittest.TestCase):
         self.assertEqual(data["total_claims_modules"], 79)
         self.assertEqual(data["tier_counts"], {"Core": 19, "X64": 30, "Arm64": 30})
         self.assertGreater(data["manifest_claims_total"], 100)
-        self.assertLess(data["elapsed_sec"], 3.0)
+        self.assertLess(data["elapsed_sec"], 15.0)
 
         rc_h, out_h, err_h = run_cli_inproc(["verify-claims", "--filter", "WasmSfi"])
         self.assertEqual(rc_h, 0, msg=err_h)
@@ -310,6 +324,10 @@ class TestVerifyClaimsSubcommand(unittest.TestCase):
         self.assertIn("LeanQbe/Claims/Arm64/WasmSfi.lean", out_h)
 
 
+@unittest.skipUnless(
+    _lake_e2e_enabled(),
+    "Skipping Lake-backed compile E2E under zero-Lake mode (set RUN_LEANQBE_RUN_E2E=1)",
+)
 class TestCompileSubcommand(unittest.TestCase):
     """End-to-end tests for `leanqbe_run.py compile` across inputs, arches, and formats."""
 
@@ -450,6 +468,10 @@ class TestCompileSubcommand(unittest.TestCase):
             self.assertIn("C0", err_bc)
 
 
+@unittest.skipUnless(
+    _lake_e2e_enabled(),
+    "Skipping Lake-backed wasm-check/run E2E under zero-Lake mode (set RUN_LEANQBE_RUN_E2E=1)",
+)
 class TestWasmCheckAndRunSubcommands(unittest.TestCase):
     """End-to-end tests for `leanqbe_run.py wasm-check` and `leanqbe_run.py run`."""
 

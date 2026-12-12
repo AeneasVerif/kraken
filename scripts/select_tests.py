@@ -50,6 +50,9 @@ SUITE_ORDER: tuple[str, ...] = (
     "./tools/cec/test_cec_tools.sh",
     "./tools/cec/test_cec_pair_tools.sh",
     "./tools/cec/test_cec_hybrid_tools.sh",
+    "python3 -B ./tools/cpc/test_cpc_tools.py",
+    "python3 -B ./tools/leanqbe_run/test_leanqbe_run.py",
+    "python3 -B ./tools/roundtrip_audit/test_roundtrip_audit.py",
     "python3 -B ./tools/vibebv/test_vibebv.py",
     "./scripts/native_ci.sh",
 )
@@ -231,6 +234,12 @@ def select_suites(
             selected.add("./scripts/tier1_check.sh")
         elif f.startswith("bv_decide_qbe/"):
             selected.add("./bv_decide_qbe/scripts/check.sh")
+        elif f.startswith("tools/cpc/"):
+            selected.add("python3 -B ./tools/cpc/test_cpc_tools.py")
+        elif f.startswith("tools/leanqbe_run/"):
+            selected.add("python3 -B ./tools/leanqbe_run/test_leanqbe_run.py")
+        elif f.startswith("tools/roundtrip_audit/"):
+            selected.add("python3 -B ./tools/roundtrip_audit/test_roundtrip_audit.py")
         elif f.startswith("tools/vibebv/"):
             selected.add("python3 -B ./tools/vibebv/test_vibebv.py")
         elif f.startswith("examples/"):

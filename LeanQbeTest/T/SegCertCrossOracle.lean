@@ -231,7 +231,7 @@ def packCrossOracleShards (entries : List (String × Sym × List Nat)) :
 
 /-! ## 2. TSV Staging, Existing-Set Discovery & Dual-Arch Finalization -/
 
-private def parseExistingCrossFns (repoOracleDir : System.FilePath) : IO (List Sym) := do
+def parseExistingCrossFns (repoOracleDir : System.FilePath) : IO (List Sym) := do
   if !(← repoOracleDir.pathExists) then return []
   let entries ← repoOracleDir.readDir
   let mut out : Array Sym := #[]
@@ -463,23 +463,42 @@ def runKissatOracleWithCross (cfg : ArchOracleCfg) (args : List String)
 
 /-! ## 3. Additional Dual-Arch Solver & Runtime Oracle Drivers (`P0-07`) -/
 
-/-- Generate `Cec/Build/Oracle/<ArchDir>/FrontDoor.lean` (`20` fns, `maxBound = 4096`). -/
-def runCecFrontDoorOracle (cfg : ArchOracleCfg) (buildDir : String)
-    (cecFdFns : List Fn) (chkPair : SigEntry × Nat) : IO Unit := do
+private def runCecSubOracle (cfg : ArchOracleCfg) (buildDir : String) (subName : String)
+    (fns : List Fn) (ext0 : List (SigEntry × Nat)) : IO Unit := do
   let outDir := s!"{buildDir}/Oracle/{cfg.archDir}"
   IO.FS.createDirAll outDir
-  let ext0 := [chkPair]
-  let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.FrontDoor"
+  let modNs := s!"LeanQbe.T.Examples.Cec.Build.Oracle.{cfg.archDir}.{subName}"
   let preFns ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
-      (cecFdFns.map toTFlatFn) with
+      (fns.map toTFlatFn) with
     | .ok xs => pure xs
     | .error e => throw (IO.userError e)
   let (src, _, rows) ← renderPreEvalOracleLean
     cfg.isa cfg.fmtReg cfg.fmtVReg cfg.fmtCond
     cfg.isaMod cfg.archNs cfg.isaExpr modNs ext0 [] 0 4096 preFns
-  writeIfChanged s!"{outDir}/FrontDoor.lean" src
+  writeIfChanged s!"{outDir}/{subName}.lean" src
   let maxB := rows.foldl (fun m r => max m r.2.1) 0
-  IO.println s!"{cfg.archTag} Cec FrontDoor: {rows.length} fns, maxBound={maxB}"
+  IO.println s!"{cfg.archTag} Cec {subName}: {rows.length} fns, maxBound={maxB}"
+
+/-- Generate `Cec/Build/Oracle/<ArchDir>/FrontDoor.lean` (`20` fns, `maxBound = 4096`). -/
+def runCecFrontDoorOracle (cfg : ArchOracleCfg) (buildDir : String)
+    (cecFdFns : List Fn) (chkPair : SigEntry × Nat) : IO Unit :=
+  runCecSubOracle cfg buildDir "FrontDoor" cecFdFns [chkPair]
+
+/-- Generate `Cec/Build/Oracle/<ArchDir>/FrontDoor19.lean` (`28` fns, `maxBound = 4096`). -/
+def runCecFrontDoor19Oracle (cfg : ArchOracleCfg) (buildDir : String)
+    (cecFd19Fns : List Fn) (chkPair : SigEntry × Nat) : IO Unit :=
+  runCecSubOracle cfg buildDir "FrontDoor19" cecFd19Fns [chkPair]
+
+/-- Generate `Cec/Build/Oracle/<ArchDir>/Bmc.lean` (`24` fns, `maxBound = 4096`). -/
+def runCecBmcOracle (cfg : ArchOracleCfg) (buildDir : String)
+    (bmcFns : List Fn) (chkPair : SigEntry × Nat) : IO Unit :=
+  runCecSubOracle cfg buildDir "Bmc" bmcFns [chkPair]
+
+/-- Generate `Cec/Build/Oracle/<ArchDir>/Witness.lean` (`23` fns, `0` externs,
+`maxBound = 4096`). -/
+def runCecWitnessOracle (cfg : ArchOracleCfg) (buildDir : String)
+    (witFns : List Fn) : IO Unit :=
+  runCecSubOracle cfg buildDir "Witness" witFns []
 
 private def fmtExtDefNamed (defName : String) (doc : String)
     (entries : List (SigEntry × Nat)) : String :=

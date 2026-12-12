@@ -34,6 +34,7 @@ class RunPyTestsTest(unittest.TestCase):
             suites,
             [
                 "perf",
+                "tools_cpc",
                 "cec",
                 "sundance",
                 "kissat",
@@ -41,6 +42,7 @@ class RunPyTestsTest(unittest.TestCase):
                 "firewall",
                 "bv_decide",
                 "tools_roundtrip",
+                "tools_run",
             ],
         )
 
@@ -78,6 +80,8 @@ class RunPyTestsTest(unittest.TestCase):
         self.assertIn("unittest discover", check_txt)
         self.assertIn("sundance:^scripts/sundance/", check_txt)
         self.assertIn("bench_sundance:^(scripts|bench)/sundance/", check_txt)
+        self.assertIn("tools_cpc:^tools/cpc/", check_txt)
+        self.assertIn("tools_run:^tools/leanqbe_run/", check_txt)
 
         self.assertTrue((REPO_ROOT / "scripts" / "sundance" / "test_sundance_fuzzers.py").is_file())
         self.assertTrue((REPO_ROOT / "scripts" / "sundance" / "test_sundance_oracles.py").is_file())
@@ -271,6 +275,25 @@ class RunPyTestsTest(unittest.TestCase):
             self.assertEqual(ks.returncode, 0, ks.stdout + ks.stderr)
             self.assertIn("[PASS] kissat", ks.stdout)
             self.assertIn("total=2 tests across 1 suites, failed=0", ks.stdout)
+
+    def test_tools_run_zero_lake_unit_suite_passes_fast(self) -> None:
+        base_env = {
+            k: v
+            for k, v in os.environ.items()
+            if k not in ("RUN_LEANQBE_RUN_E2E", "CHECK_NO_LAKE_TESTS")
+        }
+        res = subprocess.run(
+            ["bash", str(RUN_PY_TESTS), "--suite", "tools_run"],
+            cwd=str(REPO_ROOT),
+            env=base_env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[PASS] tools_run", res.stdout)
+        self.assertIn("across 1 suites, failed=0", res.stdout)
 
 
 if __name__ == "__main__":

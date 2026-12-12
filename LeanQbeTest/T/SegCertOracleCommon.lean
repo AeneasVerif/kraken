@@ -371,15 +371,6 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
   | .fnAddr sym k =>
     let ind := mkIndent depth
     [s!"{ind}TFlat.fnAddr {fmtStr sym} <|"] ++ fmtTFlatLines depth sfx k
-  | .callInd fn (as := as) bs args k =>
-    let ind := mkIndent depth
-    let subInd := mkIndent (depth + 2)
-    let asS := fmtTyListStr as
-    let bsS := fmtTyListStr bs
-    let fnS := fmtArgKAtom i64 fn
-    [s!"{ind}TFlat.callInd {fnS} (as := {asS}) {bsS}"] ++
-      fmtTupArgKLines subInd " <|" (subInd ++ "  ") as args ++
-      fmtTFlatLines depth sfx k
   | .callTable tbl (as := as) bs idx args k =>
     let ind := mkIndent depth
     let subInd := mkIndent (depth + 2)
@@ -392,6 +383,20 @@ private def fmtTFlatLines (depth : Nat) (sfx : String) {rs : List Ty} :
      s!"{subInd}(as := {asS}) {bsS} {idxS}"] ++
       fmtTupArgKLines subInd " <|" (subInd ++ "  ") as args ++
       fmtTFlatLines depth sfx k
+  | .callInd fn (as := as) bs args k =>
+    let ind := mkIndent depth
+    let subInd := mkIndent (depth + 2)
+    let fnS := fmtArgKAtom i64 fn
+    let asS := fmtTyListStr as
+    let bsS := fmtTyListStr bs
+    let argsS := fmtTupArgKInline as args
+    let one := s!"{ind}TFlat.callInd {fnS} (as := {asS}) {bsS} {argsS} <|"
+    let hd :=
+      if one.length <= maxCol then [one]
+      else
+        [s!"{ind}TFlat.callInd {fnS} (as := {asS}) {bsS}"] ++
+          fmtTupArgKLines subInd " <|" (subInd ++ "  ") as args
+    hd ++ fmtTFlatLines depth sfx k
   | .stackalloc size align ts body k =>
     let ind := mkIndent depth
     let subInd := mkIndent (depth + 2)

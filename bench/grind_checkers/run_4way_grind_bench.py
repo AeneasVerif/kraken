@@ -37,6 +37,11 @@ TIER1_GRIND_DIR = TIER1_DIR / "Bench" / "GrindCheckers"
 ATTEST_DIR = ROOT / "attest"
 LRAT_C_SRC = ROOT / "bench" / "fastinterp" / "lrat_bytes_c.c"
 
+_PERF_SCRIPTS_DIR = str(ROOT / "scripts" / "perf")
+if _PERF_SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _PERF_SCRIPTS_DIR)
+from bench_util import pick_idle_cpu as _bu_pick_idle_cpu  # noqa: E402
+
 
 @dataclass
 class SuiteSpec:
@@ -93,27 +98,7 @@ class RowResult:
 
 def pick_idle_cpu() -> Optional[int]:
     try:
-        allowed = sorted(os.sched_getaffinity(0))
-        if len(allowed) <= 1:
-            return allowed[0] if allowed else None
-
-        def read_times() -> Dict[int, Tuple[int, int]]:
-            res: Dict[int, Tuple[int, int]] = {}
-            for line in pathlib.Path("/proc/stat").read_text().splitlines():
-                if re.match(r"^cpu[0-9]+\s", line):
-                    ps = line.split()
-                    vals = [int(x) for x in ps[1:]]
-                    res[int(ps[0][3:])] = (sum(vals), vals[3] + (vals[4] if len(vals) > 4 else 0))
-            return res
-
-        t0 = read_times()
-        time.sleep(0.03)
-        t1 = read_times()
-        return max(
-            allowed,
-            key=lambda c: ((t1[c][1] - t0[c][1]) / max(1, t1[c][0] - t0[c][0])) + (0.001 if c > 0 else 0.0)
-            if c in t0 and c in t1 else -1.0,
-        )
+        return _bu_pick_idle_cpu(0.03)[0]
     except Exception:
         return None
 

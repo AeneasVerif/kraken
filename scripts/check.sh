@@ -575,6 +575,9 @@ else
     'bench_sundance:^(scripts|bench)/sundance/'
     'sundance:^scripts/sundance/'
     'firewall:^scripts/firewall/'
+    'tools_roundtrip:^tools/roundtrip_audit/'
+    'tools_cpc:^tools/cpc/'
+    'tools_run:^tools/leanqbe_run/'
   )
   for rule in "${py_suite_rules[@]}"; do
     suite="${rule%%:*}"

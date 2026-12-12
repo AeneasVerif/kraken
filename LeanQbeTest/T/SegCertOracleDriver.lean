@@ -14,6 +14,9 @@ import LeanQbe.T.Examples.Bitblast.Src.Split
 import LeanQbe.T.Examples.Cec.Src.Module
 import LeanQbe.T.Examples.Cec.Src.ArtBridge
 import LeanQbe.T.Examples.Cec.FrontDoor.Src.Module
+import LeanQbe.T.Examples.Cec.FrontDoor19.Src.Module
+import LeanQbe.T.Examples.Cec.Bmc.Src.Module
+import LeanQbe.T.Examples.Cec.Witness.Src.Module
 import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Kissat.Src.InlPolicy
 import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
@@ -82,9 +85,13 @@ private def extractOutRoot (args : List String) : System.FilePath × List String
 private def underRoot (outRoot : System.FilePath) (rel : String) : System.FilePath :=
   if outRoot == "." then System.FilePath.mk rel else outRoot / rel
 
-/-- Evaluate plan-inlined Kissat segments in parallel, returning `(kissatLeafExt, kissatAllExt)`. -/
+/-- Evaluate plan-inlined Kissat segments in parallel, returning `(kissatLeafExt, kissatAllExt)`.
+Uses the same `CrossPlan` predicate (`existingCross` + `crossMinM4Size := 180`) as
+`runKissatOracleWithCross` so computed Kissat stack bounds match `Kissat/Build/Oracle/*`
+exactly. -/
 private def computeKissatBounds (cfg : ArchOracleCfg) (includeSearch : Bool := true) :
     IO (List (SigEntry × Nat) × List (SigEntry × Nat)) := do
+  let existingCross ← parseExistingCrossFns "LeanQbe/T/Examples/Kissat/Build/Oracle/Amd64"
   let (_, infos) := computeSegPlans
     LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy kissatSegInputs
   let leafFlats := (infos.dropLast).flatMap (·.inlinedFlats)
@@ -94,7 +101,8 @@ private def computeKissatBounds (cfg : ArchOracleCfg) (includeSearch : Bool := t
       | some s => s.inlinedFlats
       | none => []
     else []
-  let preAll ← match preEvalOracleFlats cfg.isa cfg.lt (fun _ => false) 0
+  let preAll ← match preEvalOracleFlats cfg.isa cfg.lt
+      (fun nm => existingCross.contains nm) 180
       (leafFlats ++ searchFlats) with
     | .ok xs => pure xs
     | .error e => throw (IO.userError e)
@@ -175,6 +183,12 @@ def runAllDownstreamOracles (cfg : ArchOracleCfg) (outRoot : System.FilePath := 
   let chkPair ← lookupBoundByName cecCoreBounds "cec_check_bytes"
   runCecFrontDoorOracle cfg cecBuildDir
     LeanQbe.T.Examples.Cec.FrontDoor.Src.Module.cecFrontDoorPairModule.fns chkPair
+  runCecFrontDoor19Oracle cfg cecBuildDir
+    LeanQbe.T.Examples.Cec.FrontDoor19.Src.Module.cecFd19PairModule.fns chkPair
+  runCecBmcOracle cfg cecBuildDir
+    LeanQbe.T.Examples.Cec.Bmc.Src.Module.aigBmcModule.fns chkPair
+  runCecWitnessOracle cfg cecBuildDir
+    LeanQbe.T.Examples.Cec.Witness.Src.Module.aigWitnessModule.fns
   let vibesatOut :=
     underRoot outRoot s!"LeanQbe/T/Examples/Vibesat/Link/{cfg.archDir}/Oracle.lean"
   let hostExt :=
@@ -237,6 +251,22 @@ def runArchOracleMain (cfg : ArchOracleCfg) (scriptRel : String) (args : List St
     let buildDir := rest.headD (underRoot outRoot "LeanQbe/T/Examples/Cec/Build").toString
     runCecFrontDoorOracle cfg buildDir
       LeanQbe.T.Examples.Cec.FrontDoor.Src.Module.cecFrontDoorPairModule.fns chkPair
+  | "cec-frontdoor19" =>
+    let cecCoreBounds ← computeCecCoreBounds cfg
+    let chkPair ← lookupBoundByName cecCoreBounds "cec_check_bytes"
+    let buildDir := rest.headD (underRoot outRoot "LeanQbe/T/Examples/Cec/Build").toString
+    runCecFrontDoor19Oracle cfg buildDir
+      LeanQbe.T.Examples.Cec.FrontDoor19.Src.Module.cecFd19PairModule.fns chkPair
+  | "cec-bmc" =>
+    let cecCoreBounds ← computeCecCoreBounds cfg
+    let chkPair ← lookupBoundByName cecCoreBounds "cec_check_bytes"
+    let buildDir := rest.headD (underRoot outRoot "LeanQbe/T/Examples/Cec/Build").toString
+    runCecBmcOracle cfg buildDir
+      LeanQbe.T.Examples.Cec.Bmc.Src.Module.aigBmcModule.fns chkPair
+  | "cec-witness" =>
+    let buildDir := rest.headD (underRoot outRoot "LeanQbe/T/Examples/Cec/Build").toString
+    runCecWitnessOracle cfg buildDir
+      LeanQbe.T.Examples.Cec.Witness.Src.Module.aigWitnessModule.fns
   | "kissat" =>
     let effArgs :=
       if rest.any (!·.startsWith "--") || outRoot == "." then rest
