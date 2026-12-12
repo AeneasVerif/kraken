@@ -219,7 +219,9 @@ _ML6_PRE_RE = re.compile(rb"\n(?:" + _ML_LINE4 + rb"\n){5}" + _ML_LINE4 + rb"(?:
 _YAML_LINE_PAT = rb"[ \t]*(?:-[ \t]+)?[A-Za-z0-9_.-]{1,32}[ \t]*:[ \t]*[\"'`]?(?![A-Z_]+[\"'`, \t\r]*(?:\n|$))[\x21-\x7e]{4,}[ \t\r]*(?:(?:#|//|--)[^\n]*)?"
 _YAML_ML_PRE_RE = re.compile(rb"\n" + _YAML_LINE_PAT + rb"\n" + _YAML_LINE_PAT + rb"\n" + _YAML_LINE_PAT + rb"(?:\n|$)")
 _SPACED_B64_PRE_RE = re.compile(rb"\n[ \t]*(?:[A-Za-z0-9+/_-]{4}[ \t]+){3,}[A-Za-z0-9+/_-]{2,4}={0,2}[ \t\r]*(?:\n|$)")
-_SPACED_HEX_PRE_RE = re.compile(rb"[ \t][0-9A-Fa-f]{2}[ \t][0-9A-Fa-f]{2}[ \t][0-9A-Fa-f]{2}(?:[ \t\r\n\"'`\]\)]|$)")
+_SPACED_HEX_PRE_RE = re.compile(
+    rb"\n[ \t]*(?:(?:[>#]|//|--)[ \t]*)?(?:[^ \t\r\n:]{1,32}:[ \t]*)?[\"'`\[\(]?[0-9A-Fa-f]{2}(?:[ \t]+[0-9A-Fa-f]{2}){3,}[\"'`\]\), \t\r]*(?:\n|$)"
+)
 _SPACED_HEX2_PRE_RE = re.compile(
     rb"\n(?:[ \t]*[0-9A-Fa-f]{2}[ \t]+[0-9A-Fa-f]{2}(?:[ \t]+[0-9A-Fa-f]{2})*[ \t\r]*\n){3}"
     rb"[ \t]*[0-9A-Fa-f]{2}[ \t]+[0-9A-Fa-f]{2}[ \t\r]*(?:\n|$)"
@@ -953,6 +955,8 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
 
         def _flush(which: str = "all") -> None:
             nonlocal blank_hex_gap
+            if which == "all" and not (cur_b64 or cur_hex or cur_b32 or cur_b85 or cur_a85 or cur_shex):
+                return
             if which in ("all", "b64") and cur_b64:
                 j64 = b"".join(cur_b64)
                 if len(j64) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64):
@@ -989,14 +993,19 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         for ln in data.splitlines():
             s_raw = ln.strip()
             if not s_raw:
-                _flush("b64"); _flush("b32"); _flush("b85"); _flush("a85"); _flush("shex")
-                if cur_hex and blank_hex_gap == 0:
-                    blank_hex_gap = 1
-                else:
-                    _flush("hex")
+                if cur_b64: _flush("b64")
+                if cur_b32: _flush("b32")
+                if cur_b85: _flush("b85")
+                if cur_a85: _flush("a85")
+                if cur_shex: _flush("shex")
+                if cur_hex:
+                    if blank_hex_gap == 0:
+                        blank_hex_gap = 1
+                    else:
+                        _flush("hex")
                 continue
-            cand = _strip_comment_prefix(s_raw)
-            if cand.startswith((b"-----", b"```")):
+            cand = _strip_comment_prefix(s_raw) if s_raw[0] in (35, 45, 47, 62) else s_raw
+            if not cand or (cand[0] in (45, 96) and cand.startswith((b"-----", b"```"))):
                 _flush(); continue
             if b":" in cand or b"=" in cand:
                 cand = _YAML_KEY_PREFIX_RE.sub(b"", cand)
@@ -1004,48 +1013,62 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 cand = _EOL_CMT_RE.sub(b"", cand)
             cand_s = cand.strip()
             sc = cand_s.strip(_LINE_TRIM)
-            if sc in covered_toks:
+            if not sc or (covered_toks and sc in covered_toks):
                 _flush(); continue
-            if _SPACED_HEX_LINE_RE.match(sc):
-                cur_shex.append(b"".join(sc.split()))
-                _flush("b64"); _flush("hex"); _flush("b32"); _flush("b85"); _flush("a85")
-                continue
-            _flush("shex")
-
-            # Multi-line bare Base85 / Ascii85 accumulator (`-w 32` etc.; keeps `()[]{};` intact — `P0-1`).
-            sc85 = cand_s.rstrip(b",").strip(b"\"'")
-            if len(sc85) >= 4 and b" " not in sc85 and b"\t" not in sc85:
-                if not sc85.translate(None, _B85_CHARS):
-                    cur_b85.append(sc85)
-                else:
-                    _flush("b85")
-                if not sc85.translate(None, _A85_CHARS):
-                    cur_a85.append(sc85)
-                else:
-                    _flush("a85")
-            else:
-                _flush("b85"); _flush("a85")
-
-            if b" " in sc or b"\t" in sc:
-                if _SPACED_B64_LINE_RE.match(sc):
+            has_sp = b" " in sc or b"\t" in sc
+            if has_sp:
+                if len(sc) >= 5 and sc[2:3] in (b" ", b"\t") and _SPACED_HEX_LINE_RE.match(sc):
+                    cur_shex.append(b"".join(sc.split()))
+                    if cur_b64: _flush("b64")
+                    if cur_hex: _flush("hex")
+                    if cur_b32: _flush("b32")
+                    if cur_b85: _flush("b85")
+                    if cur_a85: _flush("a85")
+                    continue
+                if cur_shex: _flush("shex")
+                if cur_b85: _flush("b85")
+                if cur_a85: _flush("a85")
+                if len(sc) >= 11 and _SPACED_B64_LINE_RE.match(sc):
                     sc = b"".join(sc.split())
                 else:
-                    _flush("b64"); _flush("hex"); _flush("b32"); continue
-            if not sc or sc.translate(None, _B64_CHARS):
-                _flush("b64"); _flush("hex"); _flush("b32"); continue
+                    if cur_b64: _flush("b64")
+                    if cur_hex: _flush("hex")
+                    if cur_b32: _flush("b32")
+                    continue
+            else:
+                if cur_shex: _flush("shex")
+                # Multi-line bare Base85 / Ascii85 accumulator (`-w 32` etc.; keeps `()[]{};` intact — `P0-1`).
+                sc85 = cand_s.rstrip(b",").strip(b"\"'")
+                if len(sc85) >= 4 and b" " not in sc85 and b"\t" not in sc85:
+                    if not sc85.translate(None, _B85_CHARS):
+                        cur_b85.append(sc85)
+                    elif cur_b85:
+                        _flush("b85")
+                    if not sc85.translate(None, _A85_CHARS):
+                        cur_a85.append(sc85)
+                    elif cur_a85:
+                        _flush("a85")
+                else:
+                    if cur_b85: _flush("b85")
+                    if cur_a85: _flush("a85")
+            if sc.translate(None, _B64_CHARS):
+                if cur_b64: _flush("b64")
+                if cur_hex: _flush("hex")
+                if cur_b32: _flush("b32")
+                continue
             if len(sc) >= MIN_B64_LINE_LEN or cur_b64:
                 cur_b64.append(sc)
                 if sc.endswith(b"="):
                     _flush("b64")
             if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _HEX_CHARS):
                 cur_hex.append(sc); blank_hex_gap = 0
-            else:
+            elif cur_hex:
                 _flush("hex")
             if len(sc) >= MIN_B64_LINE_LEN and not sc.translate(None, _B32_CHARS):
                 cur_b32.append(sc)
                 if sc.endswith(b"="):
                     _flush("b32")
-            else:
+            elif cur_b32:
                 _flush("b32")
         _flush()
 
@@ -1425,8 +1448,12 @@ def _scan_blob_data(sha: str, size: int, data: bytes, contexts: list[Context]) -
     return errs
 
 
-def _blob_cache_key(sha: str, size: int, contexts: list[Context]) -> str | None:
+def _blob_cache_key(sha: str, otype: str, size: int, contexts: list[Context]) -> str | None:
     if extra_digest_args or size in ALLOWED_BINARY_SIZES:
+        return None
+    if otype == "commit":
+        return "commit:" + sha if all(k == "commit" for k, _sc, _r in contexts) else None
+    if otype != "blob":
         return None
     modes: set[str] = set()
     for kind, _sc, rel in contexts:
@@ -1602,10 +1629,10 @@ def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context
     cache_path, clean_cache = _load_clean_blob_cache(script_key) if script_key else (None, set())
     to_scan: list[tuple[str, str | None, str, int, list[Context]]] = []
     for sha, (otype, sz, contexts) in scan_queue.items():
-        if otype != "blob" or sz in CONFIDENTIAL_DIGESTS:
+        if otype not in ("blob", "commit") or sz in CONFIDENTIAL_DIGESTS:
             to_scan.append((sha, None, otype, sz, contexts))
             continue
-        ckey = _blob_cache_key(sha, sz, contexts)
+        ckey = _blob_cache_key(sha, otype, sz, contexts)
         if ckey is not None and ckey in clean_cache:
             continue
         to_scan.append((sha, ckey, otype, sz, contexts))
@@ -1614,7 +1641,8 @@ def batch_scan_queued_objects(scan_queue: dict[str, tuple[str, int, list[Context
 
     errs: list[str] = []
     newly_clean: list[str] = []
-    n_workers = min(12, os.cpu_count() or 1) if (len(to_scan) >= 2000 and hasattr(os, "fork")) else 1
+    max_w = 16 if len(to_scan) >= 15000 else 12
+    n_workers = min(max_w, os.cpu_count() or 1) if (len(to_scan) >= 2000 and hasattr(os, "fork")) else 1
     if n_workers > 1:
         # Greedy LPT byte-weight bin-packing so multi-MB files (xed) never stack onto one shard.
         to_scan.sort(key=lambda x: -x[3])
