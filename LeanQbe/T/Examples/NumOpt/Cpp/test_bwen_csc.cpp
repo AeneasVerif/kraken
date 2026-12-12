@@ -733,6 +733,56 @@ static void test_rf1_csc_regressions() {
     EXPECT(scr[0] == BWEN_SCREEN_HI,
            "RF1 B3: GROUP_SGL screen preserves pre-pinned BWEN_SCREEN_HI");
   }
+
+  /* 4. [R111-P1-1] GROUP_SGL frob2 overflow (+Inf * 0.0 = NaN) and L == 0 && rho == 0 box corner */
+  {
+    /* (a) Two finite columns whose col_norm2 sum to +Inf with beta == 0.0 */
+    u64 n = 1ULL, p = 2ULL, ng = 1ULL;
+    std::vector<u64> col_ptr = {0ULL, 1ULL, 2ULL};
+    std::vector<u32> row_idx = {0u, 0u};
+    std::vector<f64> vals = {1e155, 1e155};
+    std::vector<f64> y = {1.0};
+    std::vector<f64> lp(p, 0.1), ln(p, 0.1), rho(p, 0.0), lo(p, -1.0), hi(p, 1.0);
+    std::vector<u32> gp = {0u, 2u}, gk = {BWEN_KIND_GROUP_SGL};
+    std::vector<f64> gw = {0.2};
+    Bwen2Prob prob = {n, p, ng, 2ULL, col_ptr.data(), row_idx.data(), vals.data(), y.data(),
+                      lp.data(), ln.data(), rho.data(), lo.data(), hi.data(),
+                      gp.data(), gk.data(), gw.data()};
+    std::vector<f64> col_norm2(p, 1e308);
+    std::vector<f64> beta(p, 0.0), r(n, 1.0), theta(n, 0.0);
+    std::vector<f64> col_hi(p, 1e155), pcg(5ULL * p, 0.0), w2n(2ULL * n, 0.0);
+    std::vector<u8> scr(p, BWEN_SCREEN_ACTIVE);
+    Bwen2SolveState st;
+    std::memset(&st, 0, sizeof(st));
+    st.beta = beta.data();
+    st.r = r.data();
+    st.theta = theta.data();
+    st.col_norm2 = col_norm2.data();
+    st.col_norm_hi = col_hi.data();
+    st.pcg_buf = pcg.data();
+    st.work_2n = w2n.data();
+    st.screen = scr.data();
+    f64 md = bwen2_monotone_sweep(&prob, &st);
+    EXPECT(md == 0.0 && !std::isnan(beta[0]) && !std::isnan(beta[1]) && !std::isnan(r[0]),
+           "R111 P1-1: frob2=+Inf with beta=0 produces no NaN in monotone sweep");
+
+    /* (b) Zero columns (L == 0.0, rho == 0.0) with zero_in_box == false (lo > 0) */
+    std::vector<f64> z_X(n * p, 0.0), z_y = {1.0};
+    std::vector<f64> z_lo = {1.0, 2.0}, z_hi = {5.0, 5.0};
+    std::vector<f64> z_lp(p, 0.1), z_ln(p, 0.1), z_rho(p, 0.0), z_gw = {0.5};
+    auto b1 = pack_bwn1(n, p, ng, z_X, z_y, z_lp, z_ln, z_rho, z_lo, z_hi, gp, gk, z_gw);
+    auto b2 = bwn1_to_bwn2(b1);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 1000ULL);
+    std::vector<u8> work(bwen2_solver_work_bytes(n, p, ng), 0u);
+    u64 ok = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(), aux.size(),
+                                         work.data(), work.size());
+    f64 b0 = bwen_rd_f64(work.data(), 64ULL);
+    f64 b1v = bwen_rd_f64(work.data(), 72ULL);
+    EXPECT(ok == 1ULL && b0 == 1.0 && b1v == 2.0,
+           "R111 P1-1: L==0 && rho==0 zero_in_box=false clamps cleanly to lo");
+  }
 }
 
 }  // namespace

@@ -447,24 +447,44 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let s1Aux :=
       if opts.mode == "solve" then pc.auxBA
       else encodeBwenAuxBytes c.tol c.maxIters c.andersonM (proposalOnly := true)
-    let (s1Ms, s2Hdr, s2Ms, chkMs) ← LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
-      let (s1Rc, s1Work, _, _) ← runJitRoOnce s1Jit s1Abi probRo s1Aux
-      unless s1Rc == 1 do
-        throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={s1Rc})")
-      let warm2Aux :=
-        if opts.mode == "solve" then pc.warm2AuxBA
-        else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p s1Work
-      let s1Ms ← measureJitRoBestMs s1Jit s1Abi probRo s1Aux reps 1 1
-      let (s2Rc, _, s2Hdr, _) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-      unless s2Rc == 1 && s2Hdr.status == 1 do
-        throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={s2Rc})")
-      unless s2Hdr.itersOrErr == 0 do
-        throw (IO.userError
-          s!"Table 2 {c.id}: expected 0-cycle Stage-2 warm_start=2u, got iters={s2Hdr.itersOrErr}")
-      let s2Ms ← measureJitRoBestMs vsolvJit s2Abi probRo warm2Aux (max 3 reps) 1 1
-      let chkMs ← measureJitRoBestMs chkJit chkAbi probRo pc.certBA (max 3 reps) 1 1
-      return (s1Ms, s2Hdr, s2Ms, chkMs)
-    let totMs := s1Ms + s2Ms
+    let (s1Hdr, s1Ms, s2Hdr, s2Ms, totMs, chkMs) ←
+      LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
+        let (s1Rc, s1Work, s1Hdr, _) ← runJitRoOnce s1Jit s1Abi probRo s1Aux
+        unless s1Rc == 1 do
+          throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={s1Rc})")
+        let warm2Aux :=
+          if opts.mode == "solve" then pc.warm2AuxBA
+          else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p s1Work
+        let (s2Rc, _, s2Hdr, _) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
+        unless s2Rc == 1 && s2Hdr.status == 1 do
+          throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={s2Rc})")
+        unless s2Hdr.itersOrErr == 0 do
+          throw (IO.userError
+            (s!"Table 2 {c.id}: expected 0-cycle Stage-2 warm_start=2u, " ++
+             s!"got iters={s2Hdr.itersOrErr}"))
+        let nReps := max 1 reps
+        let mut bestTotMs : Float := 1e30
+        let mut bestS1Ms : Float := 0.0
+        let mut bestS2Ms : Float := 0.0
+        for _ in [0 : nReps] do
+          let t0 ← IO.monoNanosNow
+          let (r1Rc, r1Work, _, r1Ms) ← runJitRoOnce s1Jit s1Abi probRo s1Aux
+          unless r1Rc == 1 do
+            throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={r1Rc})")
+          let rWarm2 :=
+            if opts.mode == "solve" then pc.warm2AuxBA
+            else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p r1Work
+          let (r2Rc, _, r2Hdr, r2Ms) ← runJitRoOnce vsolvJit s2Abi probRo rWarm2
+          unless r2Rc == 1 && r2Hdr.status == 1 do
+            throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={r2Rc})")
+          let t1 ← IO.monoNanosNow
+          let curTotMs := (t1 - t0).toFloat / 1e6
+          if curTotMs < bestTotMs then
+            bestTotMs := curTotMs
+            bestS1Ms := r1Ms
+            bestS2Ms := r2Ms
+        let chkMs ← measureJitRoBestMs chkJit chkAbi probRo pc.certBA (max 3 reps) 1 1
+        return (s1Hdr, bestS1Ms, s2Hdr, bestS2Ms, bestTotMs, chkMs)
     if c.id == "lasso_c80_aa" then c80AaMs := some totMs
     if c.id == "lasso_c80_mono" then c80MonoMs := some totMs
     if c.id == "lasso_c70_aa" then c70AaMs := some totMs
@@ -487,7 +507,7 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let scrPct := fmtPct1 s2Hdr.screened.toNat c.p
     IO.println (
       s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs s1Ms} | {fmtMs s2Ms} | {fmtMs chkMs} | " ++
-      s!"{fmtMs totMs} | {refMsStr} | {ratioStr} | {pc.solHdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
+      s!"{fmtMs totMs} | {refMsStr} | {ratioStr} | {s1Hdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
       s!"`{fmtSci2 s2Hdr.gapHi}` | {scrPct} |")
   if ratioCount > 0 then
     let geo := Float.exp (logRatioSum / ratioCount.toFloat)

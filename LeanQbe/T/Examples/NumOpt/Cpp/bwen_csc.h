@@ -1921,50 +1921,53 @@ BWEN_FN f64 bwen2_monotone_sweep(const Bwen2Prob *prob, Bwen2SolveState *st) {
         }
         j = j + 1ULL;
       }
-      f64 L = (frob2 > 0.0) ? frob2 : 0.0;
-      j = g0;
-      while (j < g1) {
-        f64 xi = st->beta[j];
-        if (st->screen[j] == BWEN_SCREEN_ACTIVE) {
-          u64 c0 = prob->col_ptr[j];
-          u64 c1 = prob->col_ptr[j + 1ULL];
-          f64 gn = bwen2_fast_dot_csc(prob->row_idx + c0, prob->vals + c0, c1 - c0, st->r);
-          f64 zj = L * st->beta[j] + gn;
-          f64 sj = 0.0;
-          gbuf[j] = zj;
-          if (zj > prob->lam_pos[j]) { sj = zj - prob->lam_pos[j]; }
-          else if (zj < -prob->lam_neg[j]) { sj = zj + prob->lam_neg[j]; }
-          s_sq = s_sq + sj * sj;
-          xi = bwen2_scalar_prox_step(zj, L + prob->rho[j], prob->lam_pos[j],
-                                      prob->lam_neg[j], prob->lo[j], prob->hi[j]);
-        }
-        t_hi = t_hi + xi * xi;
-        j = j + 1ULL;
-      }
-      f64 s_norm = c0_f64_sqrt(s_sq);
-      t_hi = c0_f64_sqrt(t_hi);
-      if (!(zero_in_box && s_norm <= gw) && t_hi > 0.0) {
-        f64 t_lo = 0.0;
-        u32 bi = 0u;
-        while (bi < 52u) {
-          f64 tm = 0.5 * (t_lo + t_hi);
-          f64 x2 = 0.0;
-          if (tm <= t_lo || tm >= t_hi) { break; }
-          j = g0;
-          while (j < g1) {
-            f64 xi = st->beta[j];
-            if (st->screen[j] == BWEN_SCREEN_ACTIVE) {
-              xi = bwen2_scalar_prox_step(gbuf[j], L + prob->rho[j] + gw / tm,
-                                          prob->lam_pos[j], prob->lam_neg[j],
-                                          prob->lo[j], prob->hi[j]);
-            }
-            x2 = x2 + xi * xi;
-            j = j + 1ULL;
-          }
-          if (c0_f64_sqrt(x2) > tm) { t_lo = tm; } else { t_hi = tm; }
-          bi = bi + 1u;
-        }
-        t_star = 0.5 * (t_lo + t_hi);
+      if (!iv_is_finite(frob2)) { return 0.0; }
+      f64 L = frob2;
+      if (L > 0.0) {
+       j = g0;
+       while (j < g1) {
+         f64 xi = st->beta[j];
+         if (st->screen[j] == BWEN_SCREEN_ACTIVE) {
+           u64 c0 = prob->col_ptr[j];
+           u64 c1 = prob->col_ptr[j + 1ULL];
+           f64 gn = bwen2_fast_dot_csc(prob->row_idx + c0, prob->vals + c0, c1 - c0, st->r);
+           f64 zj = L * st->beta[j] + gn;
+           f64 sj = 0.0;
+           gbuf[j] = zj;
+           if (zj > prob->lam_pos[j]) { sj = zj - prob->lam_pos[j]; }
+           else if (zj < -prob->lam_neg[j]) { sj = zj + prob->lam_neg[j]; }
+           s_sq = s_sq + sj * sj;
+           xi = bwen2_scalar_prox_step(zj, L + prob->rho[j], prob->lam_pos[j],
+                                       prob->lam_neg[j], prob->lo[j], prob->hi[j]);
+         }
+         t_hi = t_hi + xi * xi;
+         j = j + 1ULL;
+       }
+       f64 s_norm = c0_f64_sqrt(s_sq);
+       t_hi = c0_f64_sqrt(t_hi);
+       if (!(zero_in_box && s_norm <= gw) && t_hi > 0.0) {
+         f64 t_lo = 0.0;
+         u32 bi = 0u;
+         while (bi < 52u) {
+           f64 tm = 0.5 * (t_lo + t_hi);
+           f64 x2 = 0.0;
+           if (tm <= t_lo || tm >= t_hi) { break; }
+           j = g0;
+           while (j < g1) {
+             f64 xi = st->beta[j];
+             if (st->screen[j] == BWEN_SCREEN_ACTIVE) {
+               xi = bwen2_scalar_prox_step(gbuf[j], L + prob->rho[j] + gw / tm,
+                                           prob->lam_pos[j], prob->lam_neg[j],
+                                           prob->lo[j], prob->hi[j]);
+             }
+             x2 = x2 + xi * xi;
+             j = j + 1ULL;
+           }
+           if (c0_f64_sqrt(x2) > tm) { t_lo = tm; } else { t_hi = tm; }
+           bi = bi + 1u;
+         }
+         t_star = 0.5 * (t_lo + t_hi);
+       }
       }
       j = g0;
       while (j < g1) {

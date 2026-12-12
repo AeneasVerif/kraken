@@ -1744,6 +1744,55 @@ static void test_rf1_stage1_b1_regressions() {
            "RF1 B1: [u, -u] GROUP_SGL solves and certifies");
   }
 
+  /* 2b. [R111-P2-2] GROUP_SGL [u, 0, -u] (dg=3), [0, u, 0, -u] (dg=4), and dg=20 blind spot */
+  for (u64 dg : {3ULL, 4ULL, 20ULL}) {
+    u64 n = 32ULL, p = dg;
+    TestProb tp;
+    tp.init_basic(n, p, 9400ULL + dg);
+    for (u64 i = 0; i < n; ++i) {
+      f64 ui = (i % 2 == 0) ? 1.0 : -1.0;
+      f64 vi = (i % 4 < 2) ? 0.05 : -0.05;
+      for (u64 k = 0; k < dg; ++k) { tp.X[k * n + i] = vi; }
+      if (dg == 3ULL) {
+        tp.X[0 * n + i] = ui;
+        tp.X[1 * n + i] = 0.0;
+        tp.X[2 * n + i] = -ui;
+      } else {
+        tp.X[0 * n + i] = 0.0;
+        tp.X[1 * n + i] = ui;
+        tp.X[2 * n + i] = 0.0;
+        tp.X[3 * n + i] = -ui;
+      }
+      tp.y[i] = 2.0 * ui + 0.02 * vi;
+    }
+    tp.lam_pos.assign(p, 0.1);
+    tp.lam_neg.assign(p, 0.1);
+    tp.n_groups = 1ULL;
+    tp.group_ptr = {0u, (u32)p};
+    tp.group_kind = {BWEN_KIND_GROUP_SGL};
+    tp.group_w = {0.5};
+    BwenProb prob = {n, p, 1ULL, tp.X.data(), tp.y.data(),
+                     tp.lam_pos.data(), tp.lam_neg.data(),
+                     tp.rho.data(), tp.lo.data(), tp.hi.data(),
+                     tp.group_ptr.data(), tp.group_kind.data(), tp.group_w.data()};
+    u64 wlen = bwen_solver_work_bytes(n, p, 1ULL, 5u);
+    std::vector<u8> work(wlen, 0u);
+    BwenSolveState st;
+    EXPECT(bwen_solve_init_state(&prob, work.data(), wlen, 5u, &st), "R111 P2-2: sgl init");
+    EXPECT(bwen_precompute_norms_fused(&prob, &st, NULL), "R111 P2-2: sgl norms");
+    f64 lg = bwen_compute_grp_lip(&prob, &st, 0ULL);
+    EXPECT(lg >= 1.9 * (f64)n, "R111 P2-2: GROUP_SGL lip detects [u, 0, -u] dominant mode");
+    std::vector<u8> pb = tp.pack_bytes();
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> sw(wlen, 0u);
+    EXPECT(bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                      sw.data(), sw.size()) == 1ULL,
+           "R111 P2-2: [u, 0, -u] GROUP_SGL solves and certifies");
+  }
+
   /* 3. Post-solve apply_screen_pins rollback keeps certified rc=1 */
   {
     TestProb tp;
