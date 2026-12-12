@@ -209,7 +209,9 @@ behavioral `bioram1kx32` macros (`BioRams4`) via any `imemCmdOfPo` output decode
 Whenever `imem_cmd` factors through `projOut` (`imemCmdOfPo (projOut out) = qget(out.imem_cmd)`),
 running `(siliconStep ⊗ BioRams4)` for `k` cycles maintains bit-exact `StatesRelated` on all
 `11,849` flip-flops, identical `BioRams4` states across all 4 `bioram1kx32` macros, and identical
-`projOut` outputs at every cycle. -/
+`projOut` outputs at every cycle. Note that `hPins` quantifies `∀ r : BioRams4` because silicon
+wrapper pin predicates (`test_se = 0#1`, `cmatpg = 0#1`, `cmbist = 0#1`) inspect only external
+wrapper/DFT pins and are completely independent of `bioram1kx32` readback data `r`. -/
 theorem bioSiliconClosedLoop_trace {nConnPo : Nat}
     {pinPred : BioBdmaSiliconWrapIn.qtype.interp → Prop}
     {projOut : BioBdmaOut.qtype.interp → BitVec nConnPo}
@@ -276,7 +278,8 @@ theorem bioSiliconClosedLoop_trace {nConnPo : Nat}
 (`bioSilicon_transfer_hyperproperty`, `<= std3`):**
 For ANY index type `I` (`Unit` for 1-trace safety/liveness; `Bool` for 2-trace non-interference),
 ANY property `P` proved over `k`-cycle closed-loop `(qBioBdma ⊗ BioRams4)` traces transfers
-automatically to `(siliconStep ⊗ BioRams4)`. -/
+automatically to `(siliconStep ⊗ BioRams4)` (with RAM-independent wrapper pin predicate `pinPred`
+quantified over `∀ r : BioRams4`, matching DFT/BIST tie constraints like `test_se = 0#1`). -/
 theorem bioSilicon_transfer_hyperproperty {nConnPo : Nat}
     {pinPred : BioBdmaSiliconWrapIn.qtype.interp → Prop}
     {projOut : BioBdmaOut.qtype.interp → BitVec nConnPo}
@@ -554,24 +557,74 @@ theorem siliconStep_inherits_top_props
 
 /-! ## 4. Constructive Non-Vacuity Witness (`<= std3`) -/
 
-/-- **Non-Vacuity Witness for `BioSiliconStepEquiv` & `siliconStep_inherits_top_props`
-(`<= std3`):**
-Instantiates `BioSiliconStepEquiv` and `siliconStep_inherits_top_props` with the bit-packed
-`qBioBdmaSiliconWrap` transition function under `BijectiveRMap.id`, proving the silicon transfer
-contract is constructively satisfiable with zero vacuity. -/
+/-- **Non-Vacuity Witness for `BioSiliconStepEquiv`, `siliconStep_inherits_top_props`, &
+`bioSilicon_transfer_hyperproperty` (`<= std3`):**
+Instantiates `BioSiliconStepEquiv` with the bit-packed `qBioBdmaSiliconWrap` transition function
+under `BijectiveRMap.id` and concretely exercises ALL SIX clauses of
+`siliconStep_inherits_top_props` (1. BDMA protected exclusion, 2. 2-cycle closed-loop enabled-core
+IMEM non-interference, 3. `sfr_cfginfo` readback, 4. alias-page `FLEVEL` equivalence, 5. silicon
+IRQ semantics, 6. disabled-core FIFO isolation) PLUS `bioSilicon_transfer_hyperproperty`! -/
 theorem bioSiliconStepEquiv_self_nonvacuous :
     let selfStep : BitVec BioBdmaState.qtype.size → BioBdmaSiliconWrapIn.qtype.interp →
         BitVec BioBdmaState.qtype.size × BitVec BioBdmaOut.qtype.size :=
       fun a wInp =>
         let r := qBioBdmaSiliconWrap.stepFn (BioBdmaState.qtype.unpack a) wInp
         (BioBdmaState.qtype.pack r.1, BioBdmaOut.qtype.pack r.2)
+    let imemDec : BitVec BioBdmaOut.qtype.size → (QType.array Bioram1kx32Cmd.qtype 4).interp :=
+      fun po => bioOutImemCmd (BioBdmaOut.qtype.unpack po)
+    let Protected : BitVec 32 → Prop := fun a => pageOf a = 0x60020#20
+    let sEn := mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
+    let sDis := mkTopWitnessChip 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
+    let aEn := BioBdmaState.qtype.pack sEn
+    let aDis := BioBdmaState.qtype.pack sDis
+    let iIdle := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec
+    let iWrImem := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
+      (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec
+    let iFlev := mkTopWitnessClosedIn 0#1 0#1 (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
+      apbIdleRec (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
+    -- 0. `BioSiliconStepEquiv` self-satisfaction
     BioSiliconStepEquiv (fun w => bioWrapTestSe w = 0#1) BioBdmaOut.qtype.pack selfStep
       (fun i => i) (fun _ => false) ∧
+    -- 1. Clause #1: BDMA protected-region exclusion on `selfStep`
+    (let out := BioBdmaOut.qtype.unpack
+       (bioSiliconOutAt selfStep aEn (fun _ => (0#1, feedBioRams4 BioRams4.zero iIdle, ())) 0)
+     ¬ Protected (bioOutAximAxil out).aw.addr ∧
+     ¬ Protected (bioOutAximAxil out).ar.addr ∧
+     ¬ Protected (bioOutBridgeCutRec out).awaddr ∧
+     ¬ Protected (bioOutBridgeCutRec out).araddr) ∧
+    -- 2. Clause #2: 2-cycle closed-loop enabled-core IMEM non-interference on `selfStep`
+    ((∀ t ≤ 2,
+        (runBioSiliconClosedLoop selfStep imemDec (aEn, BioRams4.zero) (fun _ => iWrImem) t).2 =
+          (runBioSiliconClosedLoop selfStep imemDec (aEn, BioRams4.zero) (fun _ => iIdle) t).2) ∧
+     (∀ t < 2,
+        BioBdmaOutEqExceptImemPrdata
+          (BioBdmaOut.qtype.unpack
+            (outBioSiliconClosedLoop selfStep imemDec (aEn, BioRams4.zero) (fun _ => iWrImem) t))
+          (BioBdmaOut.qtype.unpack
+            (outBioSiliconClosedLoop selfStep imemDec (aEn, BioRams4.zero) (fun _ => iIdle) t)))) ∧
+    -- 3. Clause #3: Universal `sfr_cfginfo` (`0x10000408`) readback on `selfStep`
     (∀ (a : BitVec BioBdmaState.qtype.size) (inp : BioBdmaIn.qtype.interp),
       qget(inp.func.apbs.psel) = 1#1 → qget(inp.func.apbs.paddr) = 0x004#12 →
       qget(inp.func.apbs.penable) = 1#1 → qget(inp.func.apbs.pwrite) = 0#1 →
       bioOutApbx (BioBdmaOut.qtype.unpack (selfStep a (0#1, inp, ())).2) =
-        (0x10000408#32, 1#1, 0#1, ())) := by
+        (0x10000408#32, 1#1, 0#1, ())) ∧
+    -- 4. Clause #4: Alias-page 0 `FLEVEL` readback equivalence on `selfStep`
+    (let out := BioBdmaOut.qtype.unpack
+       (selfStep aEn (0#1, feedBioRams4 BioRams4.zero iFlev, ())).2
+     bioOutApbxFifo out 0 = ApbSlaveOut.ofQ (bioOutApbx out)) ∧
+    -- 5. Clause #5: Silicon IRQ Moore output on `selfStep`
+    (bioOutIrq (BioBdmaOut.qtype.unpack
+       (selfStep aEn (0#1, feedBioRams4 BioRams4.zero iIdle, ())).2) =
+       (bioStateIrqGlue sEn).irq) ∧
+    -- 6. Clause #6: Disabled-core FIFO 0 isolation on `selfStep`
+    (let next := BioBdmaState.qtype.unpack
+       (selfStep aDis (0#1, feedBioRams4 BioRams4.zero iIdle, ())).1
+     RegFifoInv (bioStateFifo next 0) ∧
+     absQueue (bioStateFifo next 0) = absQueue (bioStateFifo sDis 0)) ∧
+    -- 7. `bioSilicon_transfer_hyperproperty` instantiation (`I := Unit, k := 1`, Moore IRQ)
+    (bioOutIrq (BioBdmaOut.qtype.unpack
+       (outBioSiliconClosedLoop selfStep imemDec (aEn, BioRams4.zero) (fun _ => iIdle) 0)) =
+       (bioStateIrqGlue sEn).irq) := by
   let selfStep : BitVec BioBdmaState.qtype.size → BioBdmaSiliconWrapIn.qtype.interp →
       BitVec BioBdmaState.qtype.size × BitVec BioBdmaOut.qtype.size :=
     fun a wInp =>
@@ -582,6 +635,10 @@ theorem bioSiliconStepEquiv_self_nonvacuous :
     intro v
     apply BitVec.eq_of_getLsbD_eq; intro i hi
     simp only [applyRMap, getLsbD_bvOfFn _ _ hi, Bool.bne_false]
+  have hBij := BijectiveRMap.id BioBdmaState.qtype.size
+  have hUnpackPack : ∀ s : BioBdmaState.qtype.interp,
+      unpackBioSiliconState hBij (fun _ => false) (BioBdmaState.qtype.pack s) = s := fun s =>
+    unpackBioSiliconState_of_statesRelated hBij (fun _ => false) (hIdApply _).symm
   have hSelf : BioSiliconStepEquiv (fun w => bioWrapTestSe w = 0#1) BioBdmaOut.qtype.pack
       selfStep (fun i => i) (fun _ => false) := by
     intro q a wInp _ hRel
@@ -590,8 +647,145 @@ theorem bioSiliconStepEquiv_self_nonvacuous :
     dsimp only [selfStep]
     rw [hEq]
     exact ⟨(hIdApply _).symm, rfl⟩
-  have hProps := siliconStep_inherits_top_props (BijectiveRMap.id BioBdmaState.qtype.size) hSelf
-  exact ⟨hSelf, fun a inp hp ha he hw => hProps.2.2.1 a inp rfl hp ha he hw⟩
+  have hProps := siliconStep_inherits_top_props hBij hSelf
+  let sEn := mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
+  let sDis := mkTopWitnessChip 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
+  have hEnF := mkTopWitnessChip_fields 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
+  have hDisF := mkTopWitnessChip_fields 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
+  have hUnpEn : unpackBioSiliconState hBij (fun _ => false) (BioBdmaState.qtype.pack sEn) = sEn :=
+    hUnpackPack sEn
+  have hUnpDis : unpackBioSiliconState hBij (fun _ => false) (BioBdmaState.qtype.pack sDis) =
+      sDis := hUnpackPack sDis
+  have hEnStep : ∀ (t : Nat),
+      unpackBioSiliconState hBij (fun _ => false)
+        (runBioSiliconClosedLoop selfStep
+          (fun po => bioOutImemCmd (BioBdmaOut.qtype.unpack po))
+          (BioBdmaState.qtype.pack sEn, BioRams4.zero)
+          (fun _ => mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
+            (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec) t).1 =
+      (runBioBdmaClosedLoop { chip := sEn, rams := BioRams4.zero }
+        (fun _ => mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
+          (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec) t).chip := by
+    intro t
+    have hTr := bioSiliconClosedLoop_trace hSelf
+      (fun po => bioOutImemCmd (BioBdmaOut.qtype.unpack po))
+      (fun out => by rw [QType.unpack_pack])
+      (exists_related_bioQuartzInit hBij (fun _ => false) (BioBdmaState.qtype.pack sEn))
+      BioRams4.zero
+      (fun _ => mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
+        (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec)
+      t (fun _ _ _ => rfl)
+    have hEq := unpackBioSiliconState_of_statesRelated hBij (fun _ => false)
+      (hTr.1 t (Nat.le_refl t)).1
+    rw [hUnpEn] at hEq
+    exact hEq
+  refine ⟨hSelf, ?_, ?_, fun a inp hp ha he hw => hProps.2.2.1 a inp rfl hp ha he hw,
+    ?_, ?_, ?_, ?_⟩
+  · -- Clause #1: BDMA protected-region exclusion
+    have hP1 := hProps.1 (BioBdmaState.qtype.pack sEn)
+      (fun _ => feedBioRams4 BioRams4.zero
+        (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec))
+      (fun a => pageOf a = 0x60020#20) 0 (fun _ _ => rfl)
+    dsimp only [bioSiliconStateAt] at hP1
+    rw [hUnpEn] at hP1
+    apply hP1
+    · rw [hEnF.2.2.2.2.1]; rfl
+    · intro a ⟨k, hk⟩ hTop
+      dsimp only [InRange, memFilterCfgOfState] at hk
+      rw [hEnF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+        hEnF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hTop] at hk
+      rcases k with ⟨nk, hnk⟩
+      match nk, hnk with
+      | 0, _ | 1, _ | 2, _ | 3, _ => simp [cfgBase, cfgLength, satBoundNat] at hk
+    · rw [hEnF.2.2.2.2.2.2.2.2.2.1]; decide
+    · intro a hw hTop
+      rw [hEnF.2.2.2.2.2.2.2.2.2.2.1] at hw
+      have hp : pageOf (a &&& 0xfffffffc#32) = pageOf a := by
+        have hMask : ∀ i : Fin 20, (0xfffffffc#32 : BitVec 32).getLsbD (12 + i.val) = true := by
+          decide
+        apply BitVec.eq_of_getLsbD_eq; intro i hi
+        simp [pageOf, hi, hMask ⟨i, hi⟩]
+      have hp' := congrArg pageOf hw
+      rw [hp, hTop] at hp'
+      exact absurd hp' (by decide)
+  · -- Clause #2: 2-cycle closed-loop enabled-core IMEM non-interference
+    let fEn : BioBdmaFullState := { chip := sEn, rams := BioRams4.zero }
+    let iWr := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
+      (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec
+    let iId := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec
+    have hEn0 : (bioStatePerCoreGlue (runBioBdmaClosedLoop fEn (fun _ => iWr) 0).chip 0).en_sync =
+        1#1 := hEnF.1
+    have hEn1 : (bioStatePerCoreGlue (runBioBdmaClosedLoop fEn (fun _ => iWr) 1).chip 0).en_sync =
+        1#1 := stepBioBdmaClosedLoop_enSync_preserved fEn iWr 0 hEn0 rfl (Or.inl rfl)
+    exact hProps.2.1 0 (BioBdmaState.qtype.pack sEn) (BioBdmaState.qtype.pack sEn) BioRams4.zero
+      (fun _ => iWr) (fun _ => iId) 2 (fun _ _ _ => rfl) (fun _ _ _ => rfl)
+      (bioBdmaChipEqExceptHostImemApb_refl 0 _)
+      (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun k hk => by
+          rcases k with ⟨nk, hnk⟩; match nk, hnk with
+          | 0, _ => exact absurd rfl hk | 1, _ | 2, _ | 3, _ => rfl,
+        rfl, rfl, rfl, rfl⟩)
+      (fun t ht => by
+        rw [hEnStep t]
+        match t, ht with | 0, _ => exact hEn0 | 1, _ => exact hEn1)
+  · -- Clause #4: Alias-page 0 `FLEVEL` readback equivalence
+    exact hProps.2.2.2.1 (BioBdmaState.qtype.pack sEn)
+      (feedBioRams4 BioRams4.zero
+        (mkTopWitnessClosedIn 0#1 0#1 (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
+          apbIdleRec (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))))
+      0 (BitVec.ofNat 12 addrFlevel) rfl (Or.inl rfl)
+      (ApbSlaveIn.ofQ_toQ _) (ApbSlaveIn.ofQ_toQ _)
+  · -- Clause #5: Silicon IRQ Moore output
+    have h5 := (hProps.2.2.2.2.1 (BioBdmaState.qtype.pack sEn)
+      (feedBioRams4 BioRams4.zero
+        (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec)) rfl).1
+    rw [hUnpEn] at h5; exact h5
+  · -- Clause #6: Disabled-core FIFO 0 isolation
+    have h6 := hProps.2.2.2.2.2 (BioBdmaState.qtype.pack sDis)
+      (feedBioRams4 BioRams4.zero
+        (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec)) 0 rfl
+    rw [hUnpDis] at h6
+    have hAllDis : ∀ j : Fin 4, (bioStatePerCoreGlue sDis j).en_sync = 0#1 := fun j => by
+      rcases j with ⟨nj, hnj⟩; match nj, hnj with
+      | 0, _ => exact hDisF.1 | 1, _ => exact hDisF.2.1
+      | 2, _ => exact hDisF.2.2.1 | 3, _ => exact hDisF.2.2.2.1
+    have hCdcQ : BioHostFifoCdcQuiescent (bioStateCdcL2pBank sDis) := by
+      rw [hDisF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact cdcL2pBank_default_quiescent
+    have hInv0 : RegFifoInv (bioStateFifo sDis 0) := by
+      rw [hDisF.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact ⟨by decide, by decide⟩
+    have hRes := h6 hAllDis hCdcQ rfl hDisF.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hInv0
+    dsimp only [selfStep] at hRes ⊢
+    rw [hUnpackPack] at hRes
+    have hOut : BioBdmaState.qtype.unpack
+        (BioBdmaState.qtype.pack
+          (qBioBdmaSiliconWrap.stepFn
+            (BioBdmaState.qtype.unpack (BioBdmaState.qtype.pack sDis))
+            (0#1, feedBioRams4 BioRams4.zero
+              (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec), ())).1) =
+        (qBioBdmaSiliconWrap.stepFn
+          (BioBdmaState.qtype.unpack (BioBdmaState.qtype.pack sDis))
+          (0#1, feedBioRams4 BioRams4.zero
+            (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec), ())).1 :=
+      QType.unpack_pack _ _
+    rw [hOut]
+    exact hRes
+  · -- 7. `bioSilicon_transfer_hyperproperty` instantiation (`I := Unit, k := 1`, Moore IRQ)
+    let iIdle := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec
+    have hHyp := bioSilicon_transfer_hyperproperty hBij hSelf
+      (fun po => bioOutImemCmd (BioBdmaOut.qtype.unpack po))
+      (fun out => by rw [QType.unpack_pack]) (I := Unit) (k := 1)
+      (fun tr _ =>
+        bioOutIrq (BioBdmaOut.qtype.unpack (tr () ⟨0, by decide⟩).2.2) =
+          (bioStateIrqGlue (tr () ⟨0, by decide⟩).1).irq)
+      (fun q0 rams0 inputs _ => by
+        dsimp only [runBioBdmaClosedLoop, runBioBdmaClosedLoopOf, stepBioBdmaClosedLoop,
+          stepBioBdmaClosedLoopOf]
+        rw [QType.unpack_pack]
+        exact (qBioBdma_irq_silicon_spec (q0 ()) (feedBioRams4 (rams0 ()) (inputs () 0))).1)
+      (fun _ => BioBdmaState.qtype.pack sEn) (fun _ => BioRams4.zero) (fun _ _ => iIdle)
+      (fun _ _ _ _ => rfl)
+    dsimp only [runBioSiliconClosedLoop] at hHyp
+    rw [hUnpEn] at hHyp
+    exact hHyp
 
 /-! ## 5. Axiom Hygiene Guards (`<= std3`) -/
 

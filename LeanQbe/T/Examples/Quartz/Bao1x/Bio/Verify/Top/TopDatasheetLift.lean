@@ -32,6 +32,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemData
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopBdmaProj
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiLeaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiProj
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopIrqTrace
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
@@ -600,7 +601,7 @@ theorem stepBioBdmaClosedLoop_imem_enabled_noninterference_step
   have hImemCmd :
       bioOutImemCmd (qBioBdma.stepFn f1.chip (feedBioRams4 f1.rams i1)).2 =
       bioOutImemCmd (qBioBdma.stepFn f2.chip (feedBioRams4 f2.rams i2)).2 :=
-    hStep.2.2.2.2.2.2.2.2.2.1
+    hStep.2.2.2.2.2.2.2.2.2.2.1
   dsimp only [stepBioBdmaClosedLoop, stepBioBdmaClosedLoopOf]
   refine ⟨⟨hStep.1, ?_⟩, hStep.2⟩
   dsimp only [stepBioRams4]
@@ -743,62 +744,33 @@ theorem qBioBdma_irq_silicon_spec
   rw [hProj.2.1 hTkP]
   exact qIrqGlue_step_spec (bioStateIrqGlue st) _ hRstN
 
-/-- **Top-Level Silicon IRQ Bug Witness (`bio_bdma.sv:1067` `irq_agg_q[0]` truncation) Directly on
-`11,849`-FF `qBioBdma` (`<= std3`):**
-For ANY `11,849`-FF `qBioBdma` state configured with `irqmask0 = 0x1`, `irqmask1 = 0x2`,
-`irq_edge = 0b0010` (ch1 edge-triggered), `irq_agg_q = 0#1`:
-- **Trace A (buggy suppression):** stepping `qBioBdma.stepFn` on `tick_pclk = 1#1, reset_n = 1#1`
-  with `aggEvents = 0x1#32` latches `irq_agg_q = 1#1` and `irq[1] = false`; then on a subsequent
-  state with `aggEvents = 0x3#32` (ch1 rising `0 → 1` while ch0 stays active!), stepping
-  `qBioBdma.stepFn` keeps **`irq[1] = false`** (observed directly on top-level `bioOutIrq`!).
-- **Trace B (contrast with ch0 inactive):** stepping `qBioBdma.stepFn` with `aggEvents = 0x0#32`
-  keeps `irq_agg_q = 0#1`; then with `aggEvents = 0x3#32`, stepping `qBioBdma.stepFn` fires
-  **`irq[1] = true`** (observed directly on top-level `bioOutIrq`!). -/
+/-- **Top-Level Silicon IRQ Bug Witness (`bio_bdma.sv:1067` `irq_agg_q[0]` truncation) via
+Genuine Clocked From-Reset Execution of `11,849`-FF `qBioBdma` (`<= std3`):**
+Starting from ANY `11,849`-FF `qBioBdma` state `s0` with non-event-writing cores
+(`∀ j, CoreNoEventWr (bioStateCore s0 j)`, e.g. `QType.default BioBdmaState.qtype`), executing
+18 genuine clocked `qBioBdma.stepFn` cycles along `irqBugTraceA` vs `irqBugTraceB` from hardware
+reset (`reset_n = 0#1`) — programming `irqmask0 = 0x1`, `irqmask1 = 0x2`, `irq_edge = 0b0010`,
+`dmareq_map[5] = 0x0000_0101` over host APB and driving external `dmareq` pins across `aclk`
+cycles with **zero state splicing (`qupd`)** — proves:
+- **Trace A (buggy suppression):** `aggEvents` reaches `0x1#32` at cycle `12`, latches
+  `irq_agg_q = 1#1` (`irq[1] = false`) at cycle `13`, reaches `aggEvents = 0x3#32` at cycle `17`,
+  and suppresses top-level **`(bioOutIrq (qBioBdma.outAt s0 irqBugTraceA 18)).getLsbD 1 = false`**!
+- **Trace B (contrast with ch0 inactive):** `aggEvents = 0x0#32` at cycle `12`, keeps
+  `irq_agg_q = 0#1` at cycle `13`, reaches `aggEvents = 0x3#32` at cycle `17`, and fires
+  top-level **`(bioOutIrq (qBioBdma.outAt s0 irqBugTraceB 18)).getLsbD 1 = true`**! -/
 theorem qBioBdma_irq_silicon_bug_witness
-    (sA0 sA1' sB0 sB1' : BioBdmaState.qtype.interp)
-    (inp0 inp1 inpObs : BioBdmaIn.qtype.interp)
-    (hTk0 : qget(inp0.ticks.tick_pclk) = 1#1) (hRn0 : qget(inp0.func.reset_n) = 1#1)
-    (hTk1 : qget(inp1.ticks.tick_pclk) = 1#1) (hRn1 : qget(inp1.func.reset_n) = 1#1)
-    (hCfg : ∀ s ∈ [sA0, sA1', sB0, sB1'],
-      (bioStateMainSfr s).qdivIoIrq.irqmask.getD 0#32 0 = 0x1#32 ∧
-      (bioStateMainSfr s).qdivIoIrq.irqmask.getD 0#32 1 = 0x2#32 ∧
-      (bioStateMainSfr s).qdivIoIrq.irqEdge = 0b0010#4)
-    (hIrqA0 : (bioStateIrqGlue sA0).irq_agg_q = 0#1)
-    (hEvA0 : bioStateAggEvents sA0 = 0x1#32)
-    (hEvB0 : bioStateAggEvents sB0 = 0x0#32)
-    (hLinkA : bioStateIrqGlue sA1' = bioStateIrqGlue (qBioBdma.stepFn sA0 inp0).1)
-    (hLinkB : bioStateIrqGlue sB1' = bioStateIrqGlue (qBioBdma.stepFn sB0 inp0).1)
-    (hEvA1 : bioStateAggEvents sA1' = 0x3#32)
-    (hEvB1 : bioStateAggEvents sB1' = 0x3#32) :
-    let sA1 := (qBioBdma.stepFn sA0 inp0).1
-    let sA2 := (qBioBdma.stepFn sA1' inp1).1
-    let sB1 := (qBioBdma.stepFn sB0 inp0).1
-    let sB2 := (qBioBdma.stepFn sB1' inp1).1
-    (bioStateIrqGlue sA1).irq_agg_q = 1#1 ∧
-    (bioStateIrqGlue sA1).irq.getLsbD 1 = false ∧
-    (bioOutIrq (qBioBdma.stepFn sA2 inpObs).2).getLsbD 1 = false ∧
-    (bioStateIrqGlue sB1).irq_agg_q = 0#1 ∧
-    (bioOutIrq (qBioBdma.stepFn sB2 inpObs).2).getLsbD 1 = true := by
-  have cA0 := hCfg sA0 (by simp); have cA1 := hCfg sA1' (by simp)
-  have cB0 := hCfg sB0 (by simp); have cB1 := hCfg sB1' (by simp)
-  have spA0 := (qBioBdma_irq_silicon_spec sA0 inp0).2.1 hTk0 hRn0
-  have spA1 := (qBioBdma_irq_silicon_spec sA1' inp1).2.1 hTk1 hRn1
-  have spB0 := (qBioBdma_irq_silicon_spec sB0 inp0).2.1 hTk0 hRn0
-  have spB1 := (qBioBdma_irq_silicon_spec sB1' inp1).2.1 hTk1 hRn1
-  have obsA2 := (qBioBdma_irq_silicon_spec (qBioBdma.stepFn sA1' inp1).1 inpObs).1
-  have obsB2 := (qBioBdma_irq_silicon_spec (qBioBdma.stepFn sB1' inp1).1 inpObs).1
-  dsimp only at spA0 spA1 spB0 spB1 obsA2 obsB2 ⊢
-  have hQ_A1 : (bioStateIrqGlue (qBioBdma.stepFn sA0 inp0).1).irq_agg_q = 1#1 := by
-    rw [spA0.1, cA0.1, hEvA0]; decide
-  have hI_A1 : (bioStateIrqGlue (qBioBdma.stepFn sA0 inp0).1).irq.getLsbD 1 = false := by
-    rw [spA0.2.2.1, cA0.2.1, cA0.2.2, hEvA0, hIrqA0]; decide
-  have hI_A2 : (bioStateIrqGlue (qBioBdma.stepFn sA1' inp1).1).irq.getLsbD 1 = false := by
-    rw [spA1.2.2.1, cA1.2.1, cA1.2.2, hEvA1, hLinkA, hQ_A1]; decide
-  have hQ_B1 : (bioStateIrqGlue (qBioBdma.stepFn sB0 inp0).1).irq_agg_q = 0#1 := by
-    rw [spB0.1, cB0.1, hEvB0]; decide
-  have hI_B2 : (bioStateIrqGlue (qBioBdma.stepFn sB1' inp1).1).irq.getLsbD 1 = true := by
-    rw [spB1.2.2.1, cB1.2.1, cB1.2.2, hEvB1, hLinkB, hQ_B1]; decide
-  exact ⟨hQ_A1, hI_A1, by rw [obsA2]; exact hI_A2, hQ_B1, by rw [obsB2]; exact hI_B2⟩
+    (s0 : BioBdmaState.qtype.interp)
+    (hCores0 : ∀ j : Fin 4, CoreNoEventWr (bioStateCore s0 j)) :
+    bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 12) = 0x1#32 ∧
+    (bioStateIrqGlue (qBioBdma.stateAt s0 irqBugTraceA 13)).irq_agg_q = 1#1 ∧
+    (bioStateIrqGlue (qBioBdma.stateAt s0 irqBugTraceA 13)).irq.getLsbD 1 = false ∧
+    bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 17) = 0x3#32 ∧
+    (bioOutIrq (qBioBdma.outAt s0 irqBugTraceA 18)).getLsbD 1 = false ∧
+    bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceB 12) = 0x0#32 ∧
+    (bioStateIrqGlue (qBioBdma.stateAt s0 irqBugTraceB 13)).irq_agg_q = 0#1 ∧
+    bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceB 17) = 0x3#32 ∧
+    (bioOutIrq (qBioBdma.outAt s0 irqBugTraceB 18)).getLsbD 1 = true :=
+  qBioBdma_irq_bug_from_reset s0 hCores0
 
 /-- **Top-Level Disabled-Core FIFO Isolation on `11,849`-FF `qBioBdma` (`<= std3`):**
 Lifts `SubsystemDatasheet.bio_disabled_cores_cannot_op_fifo` directly onto `qBioBdma`:
@@ -878,7 +850,7 @@ theorem qBioBdma_disabled_cores_cannot_op_fifo
    QType.default PclkGlueState.qtype,
    QType.default CdcL2pBankState.qtype, ())
 
-private theorem mkTopWitnessChip_fields (en0 : BitVec 1) (enCtrl : BitVec 4)
+theorem mkTopWitnessChip_fields (en0 : BitVec 1) (enCtrl : BitVec 4)
     (irqM0 irqM1 : BitVec 32) (irqEd : BitVec 4) (evLo : BitVec 24) :
     let s := mkTopWitnessChip en0 enCtrl irqM0 irqM1 irqEd evLo
     (bioStatePerCoreGlue s 0).en_sync = en0 ∧
@@ -932,44 +904,6 @@ private theorem mkTopWitnessChip_fields (en0 : BitVec 1) (enCtrl : BitVec 4)
   · change (MainSfrState.ofQ (MainSfrState.toQ _)).dmaFilter.filterBase = _; rw [hSfr]
   · change (MainSfrState.ofQ (MainSfrState.toQ _)).dmaFilter.filterBounds = _; rw [hSfr]
 
-private theorem bioSfrBank_pclk_idle_keeps_irq_cfg (stSfr : BioSfrBankState.qtype.interp)
-    (bIn : BioSfrBankIn.qtype.interp)
-    (hrn : qget(bIn.resetn) = 1#1) (hid : ApbSlaveIn.ofQ qget(bIn.apbs) = apbIdleRec) :
-    let nxt := MainSfrState.ofQ (qBioSfrBank.stepFn stSfr bIn).1.1
-    let cur := MainSfrState.ofQ stSfr.1
-    nxt.qdivIoIrq.irqmask = cur.qdivIoIrq.irqmask ∧
-    nxt.qdivIoIrq.irqEdge = cur.qdivIoIrq.irqEdge := by
-  rw [bioSfrBank_stepFn_raw]
-  have hM : MainSfrState.ofQ (BioSfrBankState.toQ _).1 =
-      (pureBioSfrBankStep (BioSfrBankState.ofQ stSfr) (BioSfrBankIn.ofQ bIn)).1.main :=
-    MainSfrState.ofQ_toQ _
-  dsimp only; rw [hM]
-  dsimp only [pureBioSfrBankStep, pureMainSfrStep, pureMainQdivIoIrqStep]
-  have hrn' : (BioSfrBankIn.ofQ bIn).resetn = 1#1 := hrn
-  have hid' : (BioSfrBankIn.ofQ bIn).apbs = apbIdleRec := hid
-  rw [hrn', hid']
-  have hIdleF : ∀ lk : BitVec 1, isApbWr apbIdleRec lk = false := fun lk => by
-    rcases bv1_cases lk with rfl | rfl <;> decide
-  have hRnF : ((1#1 : BitVec 1) == 0#1) = false := by decide
-  dsimp only [updReg]
-  simp only [hIdleF, hRnF, Bool.false_eq_true, ↓reduceIte, BioSfrBankState.ofQ]
-  refine ⟨?_, rfl⟩
-  generalize (MainSfrState.ofQ stSfr.1).qdivIoIrq.irqmask = v
-  cases v with
-  | cons a0 t1 => cases t1 with | cons a1 t2 => cases t2 with
-    | cons a2 t3 => cases t3 with | cons a3 t4 => cases t4 with | nil => rfl
-
-private theorem bioBdma_set_evAgg_keeps (s : BioBdmaState.qtype.interp) :
-    let s' := qupd(s with sharedAclkGlue :=
-      qupd(qget(s.sharedAclkGlue) with event :=
-        qupd(qget(s.sharedAclkGlue.event) with event_aggregator := (0x3#24, ()))))
-    bioStateMainSfr s' = bioStateMainSfr s ∧
-    bioStateIrqGlue s' = bioStateIrqGlue s ∧
-    (bioStateEvHi s = 0#8 → bioStateAggEvents s' = 0x3#32) := by
-  refine ⟨rfl, rfl, fun h0 => ?_⟩
-  change qCat (bioStateEvHi s) 0x3#24 = 0x3#32
-  rw [h0]; decide
-
 private theorem stepCdcL2p_default_out
     (stE : QExpr QType.interp QType.interpFn CdcL2pState.qtype)
     (hDef : stE.interp = QType.default CdcL2pState.qtype)
@@ -1005,7 +939,7 @@ private theorem stepCdcL2pVec4_default_out
   rw [hOb]; change qCat a3.2.1 (qCat a2.2.1 (qCat a1.2.1 a0.2.1)) = 0#4
   rw [e0, e1, e2, e3]; rfl
 
-private theorem cdcL2pBank_default_quiescent :
+theorem cdcL2pBank_default_quiescent :
     BioHostFifoCdcQuiescent (QType.default CdcL2pBankState.qtype) := by
   dsimp only [BioHostFifoCdcQuiescent, QSeqModule.stepFn, qCdcL2pBank, mkSeq, cdcL2pBankStepFn,
     QFns.interp]
@@ -1031,96 +965,6 @@ private theorem cdcL2pBank_default_quiescent :
   generalize CdcL2pBankOut.qtype.default = dO
   rcases dO with ⟨_, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
   exact ⟨ePsh, ePsA, ePul, ePlA, congrArg Prod.fst eFcl⟩
-
-private theorem bioBdma_pclk_idle_sfr_next (s : BioBdmaState.qtype.interp)
-    (inp : BioBdmaIn.qtype.interp)
-    (hTkP : qget(inp.ticks.tick_pclk) = 1#1) (hRstN : qget(inp.func.reset_n) = 1#1)
-    (hApb : ApbSlaveIn.ofQ qget(inp.func.apbs) = apbIdleRec) :
-    ∃ bIn : BioSfrBankIn.qtype.interp,
-      qget(bIn.resetn) = 1#1 ∧ ApbSlaveIn.ofQ qget(bIn.apbs) = apbIdleRec ∧
-      bioStateSfrBank (qBioBdma.stepFn s inp).1 =
-        (qBioSfrBank.stepFn (bioStateSfrBank s) bIn).1 := by
-  dsimp only [QSeqModule.stepFn, qBioBdma, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
-  repeat rw [FastWf.bindQFns_interp]
-  dsimp only [QFns.interp]
-  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
-    ∃ bIn : BioSfrBankIn.qtype.interp, qget(bIn.resetn) = 1#1 ∧
-      ApbSlaveIn.ofQ qget(bIn.apbs) = apbIdleRec ∧
-      bioStateSfrBank res.1 = (qBioSfrBank.stepFn (bioStateSfrBank s) bIn).1)
-  intro Q hQ
-  refine qFst fun st_ hSt => qSnd fun inp_ hInp =>
-    qLet fun tks hTks => qLet fun f hF =>
-    qSL fun _ => qLet fun tkP hTkP' => qSL fun _ => qSL fun _ =>
-    qLet fun rstN hRstN' => qSL fun _ =>
-    qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSB fun _ =>
-    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qBind fun sfrIn hSfrIn => qLet fun sfrTup hSfrTup =>
-    qFst fun sfrRun hSfrRun => qSL fun _ => qLet fun sfrN hSfrN => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qBind fun stNext hStNext => qSB fun _ => qSB fun _ => ?_
-  apply hQ
-  have eSt : st_ = s := hSt; clear hSt; subst st_
-  have eInp : inp_ = inp := hInp; clear hInp; subst inp_
-  have eTks : tks = qget(inp.ticks) := hTks; clear hTks; subst tks
-  have eF : f = qget(inp.func) := hF; clear hF; subst f
-  have eTkP : tkP = 1#1 := hTkP'.trans hTkP; clear hTkP'; subst tkP
-  have eRstN : rstN = 1#1 := hRstN'.trans hRstN; clear hRstN'; subst rstN
-  refine ⟨sfrIn, by rw [hSfrIn]; rfl, by rw [hSfrIn]; exact hApb, ?_⟩
-  dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp]
-  rw [hStNext]
-  generalize BioBdmaState.qtype.default = dSt
-  rcases dSt with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
-  change sfrN = (qBioSfrBank.stepFn (bioStateSfrBank s) sfrIn).1
-  rw [hSfrN, hSfrRun, hSfrTup]; rfl
-
-private theorem bioBdma_no_aclk_evHi_keep (s : BioBdmaState.qtype.interp)
-    (inp : BioBdmaIn.qtype.interp)
-    (hTkA : qget(inp.ticks.tick_aclk) = 0#1) (hRstN : qget(inp.func.reset_n) = 1#1)
-    (h0 : bioStateEvHi s = 0#8) :
-    bioStateEvHi (qBioBdma.stepFn s inp).1 = 0#8 := by
-  dsimp only [QSeqModule.stepFn, qBioBdma, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
-  repeat rw [FastWf.bindQFns_interp]
-  dsimp only [QFns.interp]
-  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
-    bioStateEvHi res.1 = 0#8)
-  intro Q hQ
-  refine qFst fun st_ hSt => qSnd fun inp_ hInp =>
-    qLet fun tks hTks => qLet fun f hF =>
-    qLet fun tkA hTkA' => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qLet fun rstN hRstN' => qSL fun _ =>
-    qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSB fun _ =>
-    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qLet fun shN hShN => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSL fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
-    qSL fun _ => qSB fun _ => qBind fun stNext hStNext => qSB fun _ => qSB fun _ => ?_
-  apply hQ
-  have eSt : st_ = s := hSt; clear hSt; subst st_
-  have eInp : inp_ = inp := hInp; clear hInp; subst inp_
-  have eTks : tks = qget(inp.ticks) := hTks; clear hTks; subst tks
-  have eF : f = qget(inp.func) := hF; clear hF; subst f
-  have eTkA : tkA = 0#1 := hTkA'.trans hTkA; clear hTkA'; subst tkA
-  have eRstN : rstN = 1#1 := hRstN'.trans hRstN; clear hRstN'; subst rstN
-  dsimp only [QEExpr.interp, QExpr.interp, QBinop.interp]
-  rw [hStNext]
-  generalize BioBdmaState.qtype.default = dSt
-  rcases dSt with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
-  change qget(shN.event.aggregated_events_hi) = 0#8
-  have hShEq : shN = qget(s.sharedAclkGlue) := hShN
-  rw [hShEq]; exact h0
 
 @[expose] def mkTopWitnessClosedIn (tkA tkP : BitVec 1) (apbMain apbImem0 apbFifo0 : ApbSlaveIn) :
     BioBdmaClosedLoopIn where
@@ -1175,31 +1019,21 @@ theorem qBioBdma_top_datasheet_nonvacuous :
     (bioOutApbx (stepBioBdmaClosedLoop fEn iCfg).2 = (0x10000408#32, 1#1, 0#1, ()) ∧
      bioOutApbxFifo (qBioBdma.stepFn sEn (feedBioRams4 BioRams4.zero iFlev)).2 0 =
        ApbSlaveOut.ofQ (bioOutApbx (qBioBdma.stepFn sEn (feedBioRams4 BioRams4.zero iFlev)).2)) ∧
-    -- 4. Silicon `bio_bdma.sv:1067` `irq_agg_q[0]` bug witness on `11,849`-FF `qBioBdma`
-    (let sA0 := mkTopWitnessChip 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x1#24
-     let sB0 := mkTopWitnessChip 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x0#24
-     let inpP := feedBioRams4 BioRams4.zero
-       (mkTopWitnessClosedIn 0#1 1#1 apbIdleRec apbIdleRec apbIdleRec)
-     let sA1 := (qBioBdma.stepFn sA0 inpP).1
-     let sB1 := (qBioBdma.stepFn sB0 inpP).1
-     let sA1' := qupd(sA1 with sharedAclkGlue :=
-       qupd(qget(sA1.sharedAclkGlue) with event :=
-         qupd(qget(sA1.sharedAclkGlue.event) with event_aggregator := (0x3#24, ()))))
-     let sB1' := qupd(sB1 with sharedAclkGlue :=
-       qupd(qget(sB1.sharedAclkGlue) with event :=
-         qupd(qget(sB1.sharedAclkGlue.event) with event_aggregator := (0x3#24, ()))))
-     (bioStateIrqGlue sA1).irq_agg_q = 1#1 ∧
-     (bioOutIrq (qBioBdma.stepFn (qBioBdma.stepFn sA1' inpP).1 inpP).2).getLsbD 1 = false ∧
-     (bioOutIrq (qBioBdma.stepFn (qBioBdma.stepFn sB1' inpP).1 inpP).2).getLsbD 1 = true) ∧
+    -- 4. Genuine clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `11,849`-FF
+    --    `qBioBdma` (zero `qupd` splicing; reaches `event_aggregator = 0x1, 0x3` via `aclk`)
+    (let s0 := QType.default BioBdmaState.qtype
+     bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 12) = 0x1#32 ∧
+     (bioStateIrqGlue (qBioBdma.stateAt s0 irqBugTraceA 13)).irq_agg_q = 1#1 ∧
+     bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 17) = 0x3#32 ∧
+     (bioOutIrq (qBioBdma.outAt s0 irqBugTraceA 18)).getLsbD 1 = false ∧
+     (bioOutIrq (qBioBdma.outAt s0 irqBugTraceB 18)).getLsbD 1 = true) ∧
     -- 5. Disabled-core FIFO isolation on `qBioBdma`
     (let sDisNext := (qBioBdma.stepFn sDis (feedBioRams4 BioRams4.zero iIdle)).1
      RegFifoInv (bioStateFifo sDisNext 0) ∧
      absQueue (bioStateFifo sDisNext 0) = absQueue (bioStateFifo sDis 0)) := by
   have hEnF := mkTopWitnessChip_fields 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
   have hDisF := mkTopWitnessChip_fields 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
-  have hA0F := mkTopWitnessChip_fields 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x1#24
-  have hB0F := mkTopWitnessChip_fields 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x0#24
-  dsimp only at hEnF hDisF hA0F hB0F
+  dsimp only at hEnF hDisF
   refine ⟨?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
   · -- 1. BDMA protected exclusion
     have hDisj : ∀ a, InAnyRange a
@@ -1261,70 +1095,10 @@ theorem qBioBdma_top_datasheet_nonvacuous :
   · -- 3b. Alias-page 0 `FLEVEL` readback equality
     exact qBioBdma_alias_page_eq _ _ 0 (BitVec.ofNat 12 addrFlevel) (Or.inl rfl)
       (ApbSlaveIn.ofQ_toQ _) (ApbSlaveIn.ofQ_toQ _)
-  · -- 4. Silicon `bio_bdma.sv:1067` IRQ bug witness on `qBioBdma`
-    let sA0 := mkTopWitnessChip 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x1#24
-    let sB0 := mkTopWitnessChip 0#1 0#4 0x1#32 0x2#32 0b0010#4 0x0#24
-    let inpP := feedBioRams4 BioRams4.zero
-      (mkTopWitnessClosedIn 0#1 1#1 apbIdleRec apbIdleRec apbIdleRec)
-    let sA1 := (qBioBdma.stepFn sA0 inpP).1
-    let sB1 := (qBioBdma.stepFn sB0 inpP).1
-    let sA1' := qupd(sA1 with sharedAclkGlue :=
-      qupd(qget(sA1.sharedAclkGlue) with event :=
-        qupd(qget(sA1.sharedAclkGlue.event) with event_aggregator := (0x3#24, ()))))
-    let sB1' := qupd(sB1 with sharedAclkGlue :=
-      qupd(qget(sB1.sharedAclkGlue) with event :=
-        qupd(qget(sB1.sharedAclkGlue.event) with event_aggregator := (0x3#24, ()))))
-    have hSfrKeep : ∀ s : BioBdmaState.qtype.interp,
-        (bioStateMainSfr s).qdivIoIrq.irqmask.getD 0#32 0 = 0x1#32 →
-        (bioStateMainSfr s).qdivIoIrq.irqmask.getD 0#32 1 = 0x2#32 →
-        (bioStateMainSfr s).qdivIoIrq.irqEdge = 0b0010#4 →
-        let s1 := (qBioBdma.stepFn s inpP).1
-        (bioStateMainSfr s1).qdivIoIrq.irqmask.getD 0#32 0 = 0x1#32 ∧
-        (bioStateMainSfr s1).qdivIoIrq.irqmask.getD 0#32 1 = 0x2#32 ∧
-        (bioStateMainSfr s1).qdivIoIrq.irqEdge = 0b0010#4 := by
-      intro s hm0 hm1 hed
-      obtain ⟨bIn, hrn, hid, hEq⟩ :=
-        bioBdma_pclk_idle_sfr_next s inpP rfl rfl (ApbSlaveIn.ofQ_toQ _)
-      have hK := bioSfrBank_pclk_idle_keeps_irq_cfg (bioStateSfrBank s) bIn hrn hid
-      dsimp only at hK
-      have hm0' :
-          (MainSfrState.ofQ (bioStateSfrBank s).1).qdivIoIrq.irqmask.getD 0#32 0 = 0x1#32 := hm0
-      have hm1' :
-          (MainSfrState.ofQ (bioStateSfrBank s).1).qdivIoIrq.irqmask.getD 0#32 1 = 0x2#32 := hm1
-      have hed' : (MainSfrState.ofQ (bioStateSfrBank s).1).qdivIoIrq.irqEdge = 0b0010#4 := hed
-      change (MainSfrState.ofQ
-          (bioStateSfrBank (qBioBdma.stepFn s inpP).1).1).qdivIoIrq.irqmask.getD
-          0#32 0 = 0x1#32 ∧
-        (MainSfrState.ofQ (bioStateSfrBank (qBioBdma.stepFn s inpP).1).1).qdivIoIrq.irqmask.getD
-          0#32 1 = 0x2#32 ∧
-        (MainSfrState.ofQ (bioStateSfrBank (qBioBdma.stepFn s inpP).1).1).qdivIoIrq.irqEdge =
-          0b0010#4
-      rw [hEq, hK.1, hK.2]
-      exact ⟨hm0', hm1', hed'⟩
-    have hA1K := hSfrKeep sA0 hA0F.2.2.2.2.2.2.1 hA0F.2.2.2.2.2.2.2.1 hA0F.2.2.2.2.2.2.2.2.1
-    have hB1K := hSfrKeep sB0 hB0F.2.2.2.2.2.2.1 hB0F.2.2.2.2.2.2.2.1 hB0F.2.2.2.2.2.2.2.2.1
-    have hUpA := bioBdma_set_evAgg_keeps sA1
-    have hUpB := bioBdma_set_evAgg_keeps sB1
-    have hWit := qBioBdma_irq_silicon_bug_witness sA0 sA1' sB0 sB1' inpP inpP inpP
-      rfl rfl rfl rfl
-      (by intro s hs
-          rcases List.mem_cons.mp hs with rfl | hs1
-          · exact ⟨hA0F.2.2.2.2.2.2.1, hA0F.2.2.2.2.2.2.2.1, hA0F.2.2.2.2.2.2.2.2.1⟩
-          rcases List.mem_cons.mp hs1 with rfl | hs2
-          · rw [hUpA.1]; exact hA1K
-          rcases List.mem_cons.mp hs2 with rfl | hs3
-          · exact ⟨hB0F.2.2.2.2.2.2.1, hB0F.2.2.2.2.2.2.2.1, hB0F.2.2.2.2.2.2.2.2.1⟩
-          rcases List.mem_cons.mp hs3 with rfl | hs4
-          · rw [hUpB.1]; exact hB1K
-          cases hs4)
-      hA0F.2.2.2.2.2.2.2.2.2.2.2.1
-      hA0F.2.2.2.2.2.2.2.2.2.2.2.2.1 hB0F.2.2.2.2.2.2.2.2.2.2.2.2.1
-      hUpA.2.1 hUpB.2.1
-      (hUpA.2.2
-        (bioBdma_no_aclk_evHi_keep sA0 inpP rfl rfl hA0F.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
-      (hUpB.2.2
-        (bioBdma_no_aclk_evHi_keep sB0 inpP rfl rfl hB0F.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2))
-    exact ⟨hWit.1, hWit.2.2.1, hWit.2.2.2.2⟩
+  · -- 4. Genuine clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `qBioBdma`
+    have hWit := qBioBdma_irq_silicon_bug_witness (QType.default BioBdmaState.qtype)
+      default_bioBdma_coreNoEventWr
+    exact ⟨hWit.1, hWit.2.1, hWit.2.2.2.1, hWit.2.2.2.2.1, hWit.2.2.2.2.2.2.2.2⟩
   · -- 5. Disabled-core FIFO isolation on `qBioBdma`
     have hAllDis : ∀ j : Fin 4,
         (bioStatePerCoreGlue (mkTopWitnessChip 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24)
