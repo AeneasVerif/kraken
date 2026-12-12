@@ -148,6 +148,7 @@ class TestCheckBioNetlistPlaceholderR103(unittest.TestCase):
             sc.mkdir(parents=True, exist_ok=True)
             shutil.copy2(GUARD_SCRIPT, sc / "check_bio_netlist_placeholder.sh")
             shutil.copy2(SCRIPTS_DIR / "_bio_guard.py", sc / "_bio_guard.py")
+            shutil.copy2(SCRIPTS_DIR / "_bio_guard_decoders.py", sc / "_bio_guard_decoders.py")
             (repo / "docs").mkdir(parents=True, exist_ok=True)
             (repo / "docs" / "clean.txt").write_text("clean\n", encoding="utf-8")
             _git(repo, "add", "docs/clean.txt")
@@ -165,6 +166,7 @@ class TestCheckBioNetlistPlaceholderR103(unittest.TestCase):
             alt_dir = tmp_path / "alt_scripts"
             alt_dir.mkdir()
             shutil.copy2(GUARD_SCRIPT, alt_dir / "check_bio_netlist_placeholder.sh")
+            shutil.copy2(SCRIPTS_DIR / "_bio_guard_decoders.py", alt_dir / "_bio_guard_decoders.py")
             (alt_dir / "_bio_guard.py").write_bytes((SCRIPTS_DIR / "_bio_guard.py").read_bytes() + b"\n# bump py\n")
             r3 = subprocess.run(
                 ["bash", str(alt_dir / "check_bio_netlist_placeholder.sh"), "--root", str(repo)],
