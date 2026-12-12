@@ -186,7 +186,7 @@ end
 
 public section
 
-theorem checkUsedLabels_sound {p : Program} (h : checkUsedLabels p = true) :
+private theorem checkUsedLabels_sound {p : Program} (h : checkUsedLabels p = true) :
     p.usedLabels ⊆ Kraken.Program.labels p := by
   intro l hl
   unfold checkUsedLabels at h
@@ -372,7 +372,7 @@ private theorem readU16LE_low2_eq_readU32LE_low2 (img : ByteArray) (off : Nat) :
     Nat.zero_add, show i < 8 by omega, show i < 16 by omega, show i < 24 by omega, ↓reduceIte]
 
 /-- Every 32-bit word accepted by `decode32` has low 2 bits equal to `0b11` (`3#2`). -/
-theorem decode32_low2_eq_three {x : Xlen} {w : BitVec 32} {ins : Instr}
+private theorem decode32_low2_eq_three {x : Xlen} {w : BitVec 32} {ins : Instr}
     (h : decode32 x w = some ins) : w.extractLsb' 0 2 = 3#2 := by
   have h2 : w.extractLsb' 0 2 = (rvOpcode w).extractLsb' 0 2 := by
     apply BitVec.eq_of_getLsbD_eq
@@ -454,7 +454,8 @@ private theorem assembleDirs_props {tbl : List (String × Nat)} :
         | zero => simp at hk
         | succ k' =>
           simp only [List.getElem?_cons_succ] at hk
-          simpa [List.take_succ_cons, progByteSize, dirByteSize] using hinstr k' ins hk
+          dsimp only [List.take_succ_cons, progByteSize, dirByteSize]
+          simpa using hinstr k' ins hk
     | instr ins₀ =>
       unfold assembleDirs at h
       cases henc : encodeInstrAt tbl off ins₀ with
@@ -469,7 +470,7 @@ private theorem assembleDirs_props {tbl : List (String × Nat)} :
           obtain ⟨hlen, hmod, hcode, hinstr⟩ := ih hrest
           have hlenEq : (encodeWordLE w₀ ++ rest).length = progByteSize (.instr ins₀ :: ds) := by
             rw [List.length_append, encodeWordLE_length, hlen]; rfl
-          refine ⟨hlenEq, by simp [progByteSize, dirByteSize]; omega, ?_, ?_⟩
+          refine ⟨hlenEq, by dsimp only [progByteSize, dirByteSize]; omega, ?_, ?_⟩
           · intro d' hd
             rcases List.mem_cons.mp hd with rfl | hd'
             · exact Or.inl ⟨ins₀, rfl⟩
@@ -479,8 +480,9 @@ private theorem assembleDirs_props {tbl : List (String × Nat)} :
             | zero =>
               simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
               cases hk
-              refine ⟨w₀, by simpa [progByteSize] using henc, rfl,
-                ⟨by rw [List.length_append, encodeWordLE_length]; simp [progByteSize],
+              refine ⟨w₀, by dsimp only [List.take_zero, progByteSize]; simpa using henc, rfl,
+                ⟨by rw [List.length_append, encodeWordLE_length]
+                    dsimp only [List.take_zero, progByteSize]; omega,
                  rfl, rfl, rfl, rfl⟩⟩
             | succ k' =>
               simp only [List.getElem?_cons_succ] at hk
@@ -631,7 +633,7 @@ private theorem assembleDirs_of_checkRv32Dirs {tbl : List (String × Nat)} {img 
     | byteArray _ => unfold checkRv32Dirs at h; cases h
     | word _ _ => unfold checkRv32Dirs at h; cases h
 
-theorem checkRv32Image_of_assembleProg {p : Program} {img : ByteArray}
+private theorem checkRv32Image_of_assembleProg {p : Program} {img : ByteArray}
     {entries : List (String × Nat)} (h : assembleProg p = some (img, entries)) :
     checkRv32Image p img entries = true := by
   unfold assembleProg at h
@@ -690,14 +692,20 @@ theorem checkRv32Image_iff_assembleProg (p : Program) (img : ByteArray)
 
 /-! ## 4. Label-Table Lemmas & Concrete `Host` Construction (`hostOfProg`) -/
 
-theorem progLabelOffsetsAux_map_fst (off : Nat) (p : Program) :
+private theorem progLabelOffsetsAux_map_fst (off : Nat) (p : Program) :
     (progLabelOffsetsAux off p).map Prod.fst = Kraken.Program.labels p := by
   induction p generalizing off with
   | nil => rfl
   | cons d ds ih =>
-    cases d <;> simp [progLabelOffsetsAux, Kraken.Program.labels, ih]
+    cases d with
+    | label _ =>
+      dsimp only [progLabelOffsetsAux, Kraken.Program.labels]
+      rw [List.map_cons, List.filterMap_cons, ih]; rfl
+    | instr _ | byteArray _ | word _ _ =>
+      dsimp only [progLabelOffsetsAux, Kraken.Program.labels]
+      rw [List.filterMap_cons, ih]; rfl
 
-theorem progLabelOffsets_map_fst (p : Program) :
+private theorem progLabelOffsets_map_fst (p : Program) :
     (progLabelOffsets p).map Prod.fst = Kraken.Program.labels p :=
   progLabelOffsetsAux_map_fst 0 p
 
@@ -714,44 +722,50 @@ private theorem lookupOffset_progLabelOffsetsAux_of_getElem? :
       | zero =>
         simp only [List.getElem?_cons_zero, Option.some.injEq] at hk
         cases hk
-        simp [progLabelOffsetsAux, lookupOffset, progByteSize]
+        dsimp only [progLabelOffsetsAux, lookupOffset, List.take_zero, progByteSize]
+        rw [beq_self_eq_true, ite_eq_left rfl, Nat.add_zero]
       | succ k' =>
         simp only [List.getElem?_cons_succ] at hk
-        simp only [Kraken.Program.labels, List.filterMap_cons, List.nodup_cons] at hnd
+        dsimp only [Kraken.Program.labels] at hnd
+        simp only [List.filterMap_cons, List.nodup_cons] at hnd
         have hmem : l ∈ Kraken.Program.labels ds :=
           List.mem_filterMap.mpr ⟨.label l, List.mem_of_getElem? hk, rfl⟩
         have hne : l' ≠ l := fun heq => hnd.1 (heq ▸ hmem)
         have hbeq : (l' == l) = false := beq_false_of_ne hne
-        simp only [progLabelOffsetsAux, lookupOffset, hbeq, Bool.false_eq_true, ↓reduceIte]
-        simpa [List.take_succ_cons, progByteSize, dirByteSize] using
-          lookupOffset_progLabelOffsetsAux_of_getElem? hnd.2 hk
+        dsimp only [progLabelOffsetsAux, lookupOffset, List.take_succ_cons, progByteSize,
+          dirByteSize]
+        rw [hbeq, ite_eq_right Bool.false_ne_true, Nat.zero_add]
+        exact lookupOffset_progLabelOffsetsAux_of_getElem? hnd.2 hk
     | instr ins =>
       cases k with
       | zero => simp at hk
       | succ k' =>
         simp only [List.getElem?_cons_succ] at hk
-        simp only [Kraken.Program.labels, List.filterMap_cons] at hnd
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
         have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + 4) hnd hk
-        simpa [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize,
-          Nat.add_assoc] using ih
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
     | byteArray bs =>
       cases k with
       | zero => simp at hk
       | succ k' =>
         simp only [List.getElem?_cons_succ] at hk
-        simp only [Kraken.Program.labels, List.filterMap_cons] at hnd
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
         have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + bs.size) hnd hk
-        simpa [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize,
-          Nat.add_assoc] using ih
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
     | word n e =>
       cases k with
       | zero => simp at hk
       | succ k' =>
         simp only [List.getElem?_cons_succ] at hk
-        simp only [Kraken.Program.labels, List.filterMap_cons] at hnd
+        dsimp only [Kraken.Program.labels] at hnd
+        rw [List.filterMap_cons] at hnd
         have ih := lookupOffset_progLabelOffsetsAux_of_getElem? (off := off + n) hnd hk
-        simpa [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize,
-          Nat.add_assoc] using ih
+        dsimp only [progLabelOffsetsAux, List.take_succ_cons, progByteSize, dirByteSize]
+        rwa [Nat.add_assoc] at ih
 
 theorem lookupOffset_progLabelOffsets_of_getElem? {p : Program} {k : Nat} {l : String}
     (hnd : (Kraken.Program.labels p).Nodup) (hk : p[k]? = some (.label l)) :
@@ -762,25 +776,25 @@ private theorem exists_getElem?_of_lookupOffset_progLabelOffsetsAux :
     ∀ {p : Program} {off v : Nat} {l : String},
       lookupOffset (progLabelOffsetsAux off p) l = some v →
       ∃ k, p[k]? = some (.label l) ∧ v = off + progByteSize (p.take k)
-  | [], _, _, _, h => by simp [progLabelOffsetsAux, lookupOffset] at h
+  | [], _, _, _, h => by cases h
   | d :: ds, off, v, l, h => by
     cases d with
     | label l' =>
-      simp only [progLabelOffsetsAux, lookupOffset] at h
+      dsimp only [progLabelOffsetsAux, lookupOffset] at h
       by_cases heq : l' = l
       · subst heq
-        simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at h
-        exact ⟨0, rfl, by simpa [progByteSize] using h.symm⟩
-      · rw [beq_false_of_ne heq] at h
-        simp only [Bool.false_eq_true, ↓reduceIte] at h
+        rw [beq_self_eq_true, ite_eq_left rfl] at h
+        injection h with h
+        exact ⟨0, rfl, by dsimp only [List.take_zero, progByteSize]; omega⟩
+      · rw [beq_false_of_ne heq, ite_eq_right Bool.false_ne_true] at h
         obtain ⟨k', hk', hv⟩ := exists_getElem?_of_lookupOffset_progLabelOffsetsAux h
-        exact ⟨k' + 1, by simpa using hk',
-          by simpa [List.take_succ_cons, progByteSize, dirByteSize] using hv⟩
+        exact ⟨k' + 1, hk',
+          by dsimp only [List.take_succ_cons, progByteSize, dirByteSize]; omega⟩
     | instr _ | byteArray _ | word _ _ =>
-      simp only [progLabelOffsetsAux] at h
+      dsimp only [progLabelOffsetsAux] at h
       obtain ⟨k', hk', hv⟩ := exists_getElem?_of_lookupOffset_progLabelOffsetsAux h
-      exact ⟨k' + 1, by simpa using hk',
-        by simp [List.take_succ_cons, progByteSize, dirByteSize, hv, Nat.add_assoc]⟩
+      exact ⟨k' + 1, hk',
+        by dsimp only [List.take_succ_cons, progByteSize, dirByteSize] at hv ⊢; omega⟩
 
 theorem exists_getElem?_of_lookupOffset_progLabelOffsets {p : Program} {v : Nat} {l : String}
     (h : lookupOffset (progLabelOffsets p) l = some v) :
@@ -869,9 +883,9 @@ private theorem list_sum_map_dirByteSize (p : Program) :
     (p.map dirByteSize).sum = progByteSize p := by
   induction p with
   | nil => rfl
-  | cons d ds ih => simp [progByteSize, ih]
+  | cons d ds ih => rw [List.map_cons, List.sum_cons, ih]; rfl
 
-theorem layoutOfProg_size_eq (p : Program) (baseAddr : BitVec 32) :
+private theorem layoutOfProg_size_eq (p : Program) (baseAddr : BitVec 32) :
     @Kraken.Program.size Instr ConstExpr p (layoutOfProg p baseAddr) = progByteSize p := by
   unfold Kraken.Program.size
   have hmap : p.mapIdx (fun idx _ => (layoutOfProg p baseAddr).size idx) = p.map dirByteSize := by
@@ -901,7 +915,7 @@ def hostOfProg (p : Program) (baseAddr : BitVec 32)
   prog := p
   layout := wfLayoutOfProg p baseAddr hsize hnodup
 
-theorem hostOfProg_sizeBefore {p : Program} {baseAddr : BitVec 32}
+private theorem hostOfProg_sizeBefore {p : Program} {baseAddr : BitVec 32}
     {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
     {hnodup : (Kraken.Program.labels p).Nodup} (k : Nat) :
     (@Host.exe (hostOfProg p baseAddr hsize hnodup)).sizeBefore k = progByteSize (p.take k) := by
@@ -932,7 +946,7 @@ theorem hostOfProg_addrOf {p : Program} {baseAddr : BitVec 32}
   rw [hostOfProg_sizeBefore]
   rfl
 
-private theorem hostOfProg_label!_eq {p : Program} {baseAddr : BitVec 32}
+theorem hostOfProg_label!_eq {p : Program} {baseAddr : BitVec 32}
     {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
     {hnodup : (Kraken.Program.labels p).Nodup} {l : String}
     (hl : l ∈ Kraken.Program.labels p) :
@@ -1024,25 +1038,25 @@ private theorem constExpr_interp_shift {Lhost L0 : Kraken.Labels} {base64 : Int6
       @ConstExpr.interp! Lhost e spanBase =
         @ConstExpr.interp! L0 e span0 + Int64.ofInt w * base64
   | .int64 i, w, hw, _ => by
-    simp only [constExprRelocWeight, Option.some.injEq] at hw
-    subst hw
+    dsimp only [constExprRelocWeight] at hw
+    injection hw with hw; subst hw
     simp [ConstExpr.interp!]
   | .label l, w, hw, hlbls => by
-    simp only [constExprRelocWeight, Option.some.injEq] at hw
-    subst hw
+    dsimp only [constExprRelocWeight] at hw
+    injection hw with hw; subst hw
     have hl := hlbls l List.mem_cons_self
     simp only [ConstExpr.interp!, hl, int64_one_mul]
     apply int64_eq_of_toBitVec
     simp [Int64.toBitVec_add, BitVec.add_comm]
   | .before_current_instruction, w, hw, _ => by
-    simp only [constExprRelocWeight, Option.some.injEq] at hw
-    subst hw
+    dsimp only [constExprRelocWeight] at hw
+    injection hw with hw; subst hw
     simp only [ConstExpr.interp!, hlo, int64_one_mul]
     apply int64_eq_of_toBitVec
     simp [Int64.toBitVec_add, BitVec.add_comm]
   | .after_current_instruction, w, hw, _ => by
-    simp only [constExprRelocWeight, Option.some.injEq] at hw
-    subst hw
+    dsimp only [constExprRelocWeight] at hw
+    injection hw with hw; subst hw
     simp only [ConstExpr.interp!, hhi, int64_one_mul]
     apply int64_eq_of_toBitVec
     simp [Int64.toBitVec_add, BitVec.add_comm]
@@ -1245,7 +1259,7 @@ private theorem ite_all_mono {w : Nat} {c : Prop} [Decidable c]
   · simp only [hc, ↓reduceIte] at h ⊢; exact ha hc h
   · simp only [hc, ↓reduceIte] at h ⊢; exact hb hc h
 
-private theorem operation_interp_all_mono [Kraken.Labels] (op : Operation)
+theorem operation_interp_all_mono [Kraken.Labels] (op : Operation)
     (p : Std.Rco Int64) (s : MachineData 32)
     {next : MachineData 32 → Effects 32}
     {jmp₁ jmp₂ : Int64 → MachineData 32 → Effects 32}
@@ -1295,7 +1309,7 @@ private theorem step_done_implies_pc_eq_ra {cfg : Config} {e : Executable} {ra64
     rw [hstutter] at hstep
     exact ih s hstep hstutter
 
-private theorem executable_step_stutter_of_no_instr_at {p : Program} {baseAddr : BitVec 32}
+theorem executable_step_stutter_of_no_instr_at {p : Program} {baseAddr : BitVec 32}
     {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
     {hnodup : (Kraken.Program.labels p).Nodup}
     (hcode : ∀ d ∈ p, (∃ ins, d = .instr ins) ∨ (∃ lbl, d = .label lbl))
@@ -1345,7 +1359,7 @@ private theorem validPc_of_eventually {p : Program} {baseAddr : BitVec 32}
     exact step_done_implies_pc_eq_ra hev
       (executable_step_stutter_of_no_instr_at hcode hno)
 
-private theorem base_add_off_toUInt64_toNat (baseAddr : BitVec 32) {off : Nat}
+theorem base_add_off_toUInt64_toNat (baseAddr : BitVec 32) {off : Nat}
     (hlt : baseAddr.toNat + off < 2 ^ 32) :
     (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toUInt64.toNat =
       baseAddr.toNat + off := by
@@ -1357,7 +1371,7 @@ private theorem base_add_off_toUInt64_toNat (baseAddr : BitVec 32) {off : Nat}
     Nat.mod_eq_of_lt (by omega : off < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off < 2 ^ 64)]
 
-private theorem nextPc_eq_addr_add4 (baseAddr : BitVec 32) {off : Nat}
+theorem nextPc_eq_addr_add4 (baseAddr : BitVec 32) {off : Nat}
     (hlt : baseAddr.toNat + (off + 4) < 2 ^ 32) :
     let pc := Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off
     Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 4).zeroExtend 64) =
@@ -1378,7 +1392,7 @@ private theorem nextPc_eq_addr_add4 (baseAddr : BitVec 32) {off : Nat}
     Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off + 4 < 2 ^ 64)]
   omega
 
-private theorem base_add_off_eq_ofBitVec32 (baseAddr : BitVec 32) {off : Nat}
+theorem base_add_off_eq_ofBitVec32 (baseAddr : BitVec 32) {off : Nat}
     (hlt : baseAddr.toNat + off < 2 ^ 32) :
     Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off =
       Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 off).zeroExtend 64) := by
@@ -1394,17 +1408,16 @@ private theorem base_add_off_eq_ofBitVec32 (baseAddr : BitVec 32) {off : Nat}
     Nat.mod_eq_of_lt (by omega : off < 2 ^ 32),
     Nat.mod_eq_of_lt hlt]
 
-private theorem progByteSize_take_le (p : Program) (k : Nat) :
+theorem progByteSize_take_le (p : Program) (k : Nat) :
     progByteSize (p.take k) ≤ progByteSize p := by
   induction p generalizing k with
-  | nil => simp [progByteSize]
+  | nil => rw [List.take_nil]; exact Nat.le_refl _
   | cons d ds ih =>
     cases k with
-    | zero => simp [progByteSize]
+    | zero => exact Nat.zero_le _
     | succ k' =>
-      simp only [List.take_succ_cons, progByteSize]
-      have := ih k'
-      omega
+      dsimp only [List.take_succ_cons, progByteSize]
+      exact Nat.add_le_add_left (ih k') _
 
 /-- **Directive-Step to Byte-Step Coupling (`step1_implies_byteStep1`, `<= std3`):**
 For any RV32IM program `p` assembled into `(img, tbl)` mapped at a 4-byte-aligned non-wrapping

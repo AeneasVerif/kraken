@@ -122,10 +122,10 @@ private theorem noFenceIBoolAux_iff (img : ByteArray) (baseAddr : BitVec 32) :
     ∀ k : Nat, noFenceIBoolAux img baseAddr k = true ↔
       ∀ off < k, (baseAddr.toNat + off) % 4 = 0 →
         ¬ (rvOpcode (readU32LE img off) = opMiscMem ∧ rvFunct3 (readU32LE img off) = 1#3)
-  | 0 => by
-    simp [noFenceIBoolAux]
+  | 0 => ⟨(fun _ _ hoff => nomatch hoff), fun _ => rfl⟩
   | k + 1 => by
-    simp only [noFenceIBoolAux, Bool.and_eq_true, noFenceIBoolAux_iff img baseAddr k]
+    dsimp only [noFenceIBoolAux]
+    rw [Bool.and_eq_true, noFenceIBoolAux_iff img baseAddr k]
     constructor
     · rintro ⟨hk, hrest⟩ off hoff hmod
       by_cases heq : off = k

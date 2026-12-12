@@ -137,13 +137,15 @@ theorem memEmb_get?_lt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
   rw [hemb a, ite_eq_left_iff]
   exact fun h => absurd hlt h
 
-theorem memEmb_lt_of_get?_eq_some {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_lt_of_get?_eq_some {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {b : UInt8} (h : m64[a]? = some b) :
     a.toNat < 2 ^ 32 ∧ m32[a.setWidth 32]? = some b := by
   rw [hemb a] at h
-  split at h
-  · exact ⟨‹_›, h⟩
-  · cases h
+  by_cases hlt : a.toNat < 2 ^ 32
+  · rw [ite_eq_left hlt] at h
+    exact ⟨hlt, h⟩
+  · rw [ite_eq_right hlt] at h
+    cases h
 
 theorem memEmb_loadBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {n : Nat} (hbound : a.toNat + n ≤ 2 ^ 32) :
@@ -159,14 +161,14 @@ theorem memEmb_loadBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     rw [add_ofNat64_toNat_of_lt hlt64]; omega
   rw [memEmb_get?_lt hemb hlt32, setWidth32_add_ofNat]
 
-theorem memEmb_loadInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_loadInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {n : Nat} (hbound : a.toNat + n ≤ 2 ^ 32) :
     m64.loadInt a n = m32.loadInt (a.setWidth 32) n := by
   simp only [mem_loadInt_def, memEmb_loadBytes hemb hbound]
 
 /-- A non-empty `loadBytes` succeeding in `m64` automatically implies `a.toNat + n ≤ 2^32`
 and that the exact same bytes are present in `m32` at `a.setWidth 32`. -/
-theorem memEmb_bound_of_loadBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_bound_of_loadBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {n : Nat} {bs : List UInt8}
     (hn : 0 < n) (hn32 : n ≤ 2 ^ 32)
     (hload : m64.loadBytes a n = some bs) :
@@ -184,7 +186,7 @@ theorem memEmb_bound_of_loadBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m
   have hbound : a.toNat + n ≤ 2 ^ 32 := by omega
   exact ⟨hbound, (memEmb_loadBytes hemb hbound).symm.trans hload⟩
 
-theorem memEmb_bound_of_loadInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_bound_of_loadInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {n : Nat} {i : Int}
     (hn : 0 < n) (hn32 : n ≤ 2 ^ 32)
     (hload : m64.loadInt a n = some i) :
@@ -233,13 +235,14 @@ theorem memEmb_loadVal_of_bits {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 
         have hlen := (loadBytes_eq_some_iff.mp hlb).1
         refine ⟨hbound, bs, rfl, hlen, ?_⟩
         dsimp only [BytesDecodeVal]
-        split at hload
-        · next hcond =>
-          simp only [Option.some.injEq] at hload
+        cases hcond : (z == 0 || z == 1) with
+        | false => rw [hcond] at hload; cases hload
+        | true =>
+          rw [hcond] at hload
+          simp only [↓reduceIte, Option.some.injEq] at hload
           subst hload
           simp only [Bool.or_eq_true, beq_iff_eq] at hcond
           rcases hcond with rfl | rfl <;> simpa using hm32_int
-        · cases hload
   · unfold loadVal at hload
     cases hli : m64.loadInt a (Ty.bits 8).bytes with
     | none => rw [hli] at hload; cases hload
@@ -254,7 +257,7 @@ theorem memEmb_loadVal_of_bits {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 
         rw [hlb] at hm32_int
         simp only [Option.map_some, Option.some.injEq] at hm32_int
         exact ⟨hbound, bs, rfl, (loadBytes_eq_some_iff.mp hlb).1,
-          by simp [BytesDecodeVal, hm32_int, hload]⟩
+          by dsimp only [BytesDecodeVal]; rw [hm32_int, hload]⟩
   · unfold loadVal at hload
     cases hli : m64.loadInt a (Ty.bits 16).bytes with
     | none => rw [hli] at hload; cases hload
@@ -269,7 +272,7 @@ theorem memEmb_loadVal_of_bits {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 
         rw [hlb] at hm32_int
         simp only [Option.map_some, Option.some.injEq] at hm32_int
         exact ⟨hbound, bs, rfl, (loadBytes_eq_some_iff.mp hlb).1,
-          by simp [BytesDecodeVal, hm32_int, hload]⟩
+          by dsimp only [BytesDecodeVal]; rw [hm32_int, hload]⟩
   · unfold loadVal at hload
     cases hli : m64.loadInt a (Ty.bits 32).bytes with
     | none => rw [hli] at hload; cases hload
@@ -284,9 +287,9 @@ theorem memEmb_loadVal_of_bits {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 
         rw [hlb] at hm32_int
         simp only [Option.map_some, Option.some.injEq] at hm32_int
         exact ⟨hbound, bs, rfl, (loadBytes_eq_some_iff.mp hlb).1,
-          by simp [BytesDecodeVal, hm32_int, hload]⟩
+          by dsimp only [BytesDecodeVal]; rw [hm32_int, hload]⟩
 
-theorem memEmb_storeBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_storeBytes {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {bs : List UInt8} (hbound : a.toNat + bs.length ≤ 2 ^ 32) :
     MemEmb (m32.storeBytes (a.setWidth 32) bs) (m64.storeBytes a bs) := by
   cases bs with
@@ -345,7 +348,7 @@ theorem memEmb_storeInt {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
   rw [mem_storeInt_def, mem_storeInt_def]
   exact memEmb_storeBytes hemb (by rw [Int.toBytes_length]; exact hbound)
 
-theorem memEmb_storeMem_word32 {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
+private theorem memEmb_storeMem_word32 {m32 : Mem 32} {m64 : Mem 64} (hemb : MemEmb m32 m64)
     {a : BitVec 64} {v : BitVec 32} (hbound : a.toNat + 4 ≤ 2 ^ 32) :
     MemEmb (m32.storeInt (a.setWidth 32) 4 v.toInt) (storeMem m64 (.bits 32) a v) := by
   unfold storeMem
@@ -460,30 +463,39 @@ theorem rv32ValToWord_eq_some_iff {t : Ty} {v : Val t} {w : BitVec 32} :
     rv32ValToWord t v = some w ↔ Rv32ValHolds w t v := by
   cases t with
   | bool =>
-    simp [rv32ValToWord, Rv32ValHolds, eq_comm]
+    change some (BitVec.ofNat 32 v.toNat) = some w ↔ w = BitVec.ofNat 32 v.toNat
+    rw [Option.some.injEq, eq_comm]
   | bits n =>
     match n with
-    | 8 => simp [rv32ValToWord, Rv32ValHolds, eq_comm]
-    | 16 => simp [rv32ValToWord, Rv32ValHolds, eq_comm]
-    | 32 => simp [rv32ValToWord, Rv32ValHolds, eq_comm]
+    | 8 =>
+      change some (v.zeroExtend 32) = some w ↔ w = v.zeroExtend 32
+      rw [Option.some.injEq, eq_comm]
+    | 16 =>
+      change some (v.zeroExtend 32) = some w ↔ w = v.zeroExtend 32
+      rw [Option.some.injEq, eq_comm]
+    | 32 =>
+      change some v = some w ↔ w = v
+      rw [Option.some.injEq, eq_comm]
     | 64 =>
-      simp only [rv32ValToWord, Rv32ValHolds]
+      change (if v.toNat < 2 ^ 32 then some (v.setWidth 32) else none) = some w ↔
+        v = w.zeroExtend 64
       constructor
       · intro h
-        split at h
-        · next hlt =>
-          simp only [Option.some.injEq] at h
+        by_cases hlt : v.toNat < 2 ^ 32
+        · rw [ite_eq_left hlt] at h
+          injection h with h
           subst h
           apply BitVec.eq_of_toNat_eq
           simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
           rw [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (by omega)]
-        · cases h
+        · rw [ite_eq_right hlt] at h
+          cases h
       · intro h
         subst h
         have hlt : (w.zeroExtend 64).toNat < 2 ^ 32 := by
           simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
           exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) w.isLt
-        rw [ite_eq_left_iff.mpr (fun h => absurd hlt h)]
+        rw [ite_eq_left hlt]
         congr 1
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.zeroExtend, BitVec.toNat_setWidth]
@@ -495,9 +507,11 @@ theorem rv32ValToWord_eq_some_iff {t : Ty} {v : Val t} {w : BitVec 32} :
     | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 40 | 41 | 42 | 43 | 44 | 45 | 46 | 47
     | 48 | 49 | 50 | 51 | 52 | 53 | 54 | 55 | 56 | 57 | 58 | 59 | 60 | 61 | 62 | 63
     | _ + 65 =>
-      simp [rv32ValToWord, Rv32ValHolds]
-  | float _ => simp [rv32ValToWord, Rv32ValHolds]
-  | pair _ _ => simp [rv32ValToWord, Rv32ValHolds]
+      exact ⟨(fun h => by cases h), False.elim⟩
+  | float _ =>
+    exact ⟨(fun h => by cases h), False.elim⟩
+  | pair _ _ =>
+    exact ⟨(fun h => by cases h), False.elim⟩
 
 /-! ## 5. Explicit RV32 Type and Opcode Whitelists -/
 
@@ -519,7 +533,7 @@ theorem rv32ValToWord_eq_some_iff {t : Ty} {v : Val t} {w : BitVec 32} :
   | .bits n => n == 32
   | _ => false
 
-theorem rv32ValHolds_legalTy {w : BitVec 32} {t : Ty} {v : Val t}
+private theorem rv32ValHolds_legalTy {w : BitVec 32} {t : Ty} {v : Val t}
     (h : Rv32ValHolds w t v) : rv32LegalTy t = true := by
   cases t with
   | bool => rfl
@@ -600,7 +614,7 @@ comparisons, and `sext _ 64` are intentionally rejected. -/
 @[expose] def Rv32Restored (init final : RegFile 32) : Prop :=
   final.get .sp = init.get .sp ∧ ∀ r ∈ calleeSaved, final.get r = init.get r
 
-theorem rv32Restored_iff_savedRegs (t s : MachineData 32) :
+private theorem rv32Restored_iff_savedRegs (t s : MachineData 32) :
     Rv32Restored t.regs s.regs ↔ s.regs.get .sp = t.regs.get .sp ∧ RVABI.SavedRegs t s := by
   dsimp only [Rv32Restored, calleeSaved, RVABI.SavedRegs]
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq]
@@ -634,14 +648,14 @@ theorem regsEqOutside_set {S : List Reg} {r₁ r₂ : RegFile 32} {rd : Reg} {v 
   have hne : rd ≠ r := fun e => hr (e ▸ hrd)
   rw [RegFile.get_set_of_ne _ hne, h r hr]
 
-theorem scratchOnly_restored {r₁ r₂ : RegFile 32} (h : ScratchOnly r₁ r₂) :
+private theorem scratchOnly_restored {r₁ r₂ : RegFile 32} (h : ScratchOnly r₁ r₂) :
     Rv32Restored r₁ r₂ := by
   refine ⟨h .sp (by simp [scratchRegs]), fun r hr => h r ?_⟩
   simp only [calleeSaved, List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [scratchRegs]
 
-theorem scratchOnly_ra {r₁ r₂ : RegFile 32} (h : ScratchOnly r₁ r₂) :
+private theorem scratchOnly_ra {r₁ r₂ : RegFile 32} (h : ScratchOnly r₁ r₂) :
     r₂.get .ra = r₁.get .ra :=
   h .ra (by simp [scratchRegs])
 
@@ -688,14 +702,13 @@ theorem isAligned_W32_add_mul4 {sp : BitVec 32} (hsp : sp.toNat % 4 = 0) (idx : 
   rw [Nat.mod_mod_of_dvd _ hdvd, Nat.add_mod, Nat.mod_mod_of_dvd (4 * idx) hdvd]
   omega
 
-/-- Little-endian 4-byte representation of a 32-bit stack slot word. -/
-@[expose] def slotBytes (v : BitVec 32) : List UInt8 :=
+private def slotBytes (v : BitVec 32) : List UInt8 :=
   Int.toBytes 4 v.toInt
 
-theorem slotBytes_length (v : BitVec 32) : (slotBytes v).length = 4 :=
+private theorem slotBytes_length (v : BitVec 32) : (slotBytes v).length = 4 :=
   Int.toBytes_length 4 v.toInt
 
-theorem ofInt_ofBytes_slotBytes (v : BitVec 32) :
+private theorem ofInt_ofBytes_slotBytes (v : BitVec 32) :
     BitVec.ofInt 32 (Int.ofBytes (slotBytes v)) = v :=
   BitVec.ofInt_ofBytes_toBytes 32 4 rfl v
 
@@ -705,11 +718,12 @@ abbrev slotAddr (sp : BitVec 32) (idx : Nat) : BitVec 32 :=
 
 /-- Separation-logic predicate for a contiguous array of 4-byte little-endian 32-bit stack
 slots `[sp + 4*0, sp + 4*1, ...]` holding `vals`. -/
-@[expose] def SlotMem : BitVec 32 → List (BitVec 32) → Mem 32 → Prop
+def SlotMem : BitVec 32 → List (BitVec 32) → Mem 32 → Prop
   | _, [] => emp
   | sp, v :: vs => Eq ((slotBytes v).At sp) ⋆ SlotMem (sp + 4#32) vs
 
-theorem slotMem_split (sp : BitVec 32) (vals : List (BitVec 32)) (i : Nat) (hi : i < vals.length) :
+private theorem slotMem_split (sp : BitVec 32) (vals : List (BitVec 32)) (i : Nat)
+    (hi : i < vals.length) :
     SlotMem sp vals =
       Eq ((slotBytes vals[i]).At (slotAddr sp i)) ⋆
         (SlotMem sp (vals.take i) ⋆ SlotMem (slotAddr sp (i + 1)) (vals.drop (i + 1))) := by
@@ -718,8 +732,11 @@ theorem slotMem_split (sp : BitVec 32) (vals : List (BitVec 32)) (i : Nat) (hi :
   | cons v vs ih =>
     cases i with
     | zero =>
-      simp only [SlotMem, List.getElem_cons_zero, slotAddr, Nat.mul_zero,
-        BitVec.add_zero, List.take_zero, emp_sep, List.drop_succ_cons, List.drop_zero]
+      simp only [List.getElem_cons_zero, slotAddr, Nat.mul_zero,
+        BitVec.add_zero, List.take_zero, List.drop_succ_cons, List.drop_zero]
+      change Eq ((slotBytes v).At sp) ⋆ SlotMem (sp + 4#32) vs =
+        Eq ((slotBytes v).At sp) ⋆ (emp ⋆ SlotMem (sp + 4#32) vs)
+      rw [emp_sep]
     | succ i =>
       have hi' : i < vs.length := Nat.lt_of_succ_lt_succ hi
       have hsub := ih (sp + 4#32) i hi'
@@ -730,7 +747,11 @@ theorem slotMem_split (sp : BitVec 32) (vals : List (BitVec 32)) (i : Nat) (hi :
         simp only [slotAddr, BitVec.add_assoc, ← BitVec.ofNat_add]
         congr 2; omega
       rw [haddr, haddr2] at hsub
-      simp only [SlotMem, List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
+      simp only [List.getElem_cons_succ, List.take_succ_cons, List.drop_succ_cons]
+      change Eq ((slotBytes v).At sp) ⋆ SlotMem (sp + 4#32) vs =
+        Eq ((slotBytes vs[i]).At (slotAddr sp (i + 1))) ⋆
+          ((Eq ((slotBytes v).At sp) ⋆ SlotMem (sp + 4#32) (List.take i vs)) ⋆
+            SlotMem (slotAddr sp (i + 1 + 1)) (List.drop (i + 1) vs))
       rw [hsub]
       rw [sep_comm_l (Eq ((slotBytes v).At sp)) (Eq ((slotBytes vs[i]).At (slotAddr sp (i + 1))))]
       rw [sep_assoc]
@@ -776,7 +797,7 @@ theorem owned_of_slotMem {sp : BitVec 32} {vals : List (BitVec 32)}
     (hbound : 4 * vals.length ≤ 2 ^ 32) {m : Mem 32} (h : SlotMem sp vals m) :
     Owned (4 * vals.length) sp m := by
   induction vals generalizing sp m with
-  | nil => simpa [SlotMem, Owned.zero] using h
+  | nil => change emp m at h; simpa [Owned.zero] using h
   | cons v vs ih =>
     simp only [List.length_cons] at hbound ⊢
     have hmul : 4 * (vs.length + 1) = 4 + 4 * vs.length := by omega
@@ -789,7 +810,7 @@ theorem slotMem_of_owned {sp : BitVec 32} {n : Nat}
     ∃ vals : List (BitVec 32), vals.length = n ∧ SlotMem sp vals m := by
   induction n generalizing sp m with
   | zero =>
-    exact ⟨[], rfl, by simpa [SlotMem, Owned.zero] using h⟩
+    exact ⟨[], rfl, by change emp m; simpa [Owned.zero] using h⟩
   | succ n ih =>
     have hmul : 4 * (n + 1) = 4 + 4 * n := by omega
     rw [hmul, Owned.split 4 (4 * n) sp (by omega)] at h

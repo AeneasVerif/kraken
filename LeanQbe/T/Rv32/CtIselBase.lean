@@ -49,132 +49,22 @@ public section
 /-! ## 1. Aligned-Store CT Observation Semantics (`ctAlignedObs`) -/
 
 /-- CT-by-default observation semantics strengthened at `.store` nodes with 4-byte alignment
-(`a.toNat % 4 = 0`), matching RV32IM full-word `SW`. Equivalent to `ObsSem.ctDefault` on all
-store-free `TFlat` programs (`noStoresFlat tf = true`). -/
-@[expose] def ctAlignedObs (prof : LeanQbe.T.CT.DoitProfile := .portable) :
+(`a.toNat % 4 = 0`), matching RV32IM full-word `SW`. Unified with `alignedObs`. -/
+abbrev ctAlignedObs (prof : LeanQbe.T.CT.DoitProfile := .portable) :
     ObsSem LeanQbe.T.CT.LeakTrace :=
-  { ObsSem.ctDefault prof with
-    onStore := fun {t} a _ tr k => a.toNat % 4 = 0 ∧ k (tr ++ [.store t a]) }
+  alignedObs (ObsSem.ctDefault prof)
 
-mutual
-/-- For any store-free `TFlat` term, `wpGen (ctAlignedObs prof)` is equivalent to
-`wpGen (ObsSem.ctDefault prof)`. -/
-theorem wpGen_ctAligned_iff_ctDefault_of_noStores (prof : LeanQbe.T.CT.DoitProfile)
+private theorem wpGen_ctAligned_iff_ctDefault_of_noStores (prof : LeanQbe.T.CT.DoitProfile)
     {Γ : WpEnvG LeanQbe.T.CT.LeakTrace} {rs : List Ty}
-    {Q : PostG LeanQbe.T.CT.LeakTrace rs} {X : XPostG LeanQbe.T.CT.LeakTrace} :
-    ∀ (tf : TFlat rs) (vs : List ((t : Ty) × Val t))
-      (ls : List ((ts : List Ty) × ContG LeanQbe.T.CT.LeakTrace ts))
-      (m : Mem 64) (tr : LeanQbe.T.CT.LeakTrace),
-      noStoresFlat tf = true →
-      (wpGen (ctAlignedObs prof) Γ Q X (denote Val (ContG LeanQbe.T.CT.LeakTrace) tf vs ls) m tr ↔
-       wpGen (ObsSem.ctDefault prof) Γ Q X
-         (denote Val (ContG LeanQbe.T.CT.LeakTrace) tf vs ls) m tr)
-  | .let_ op k, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns
-    dsimp only [denote]
-    cases hda : denoteArgs vs op.args with
-    | none => rfl
-    | some args' =>
-      dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault]
-      refine ⟨fun h => Op.wp_mono
-                (fun r hr => (wpGen_ctAligned_iff_ctDefault_of_noStores prof k
-                  (pushTup r vs) ls m _ hns).mp hr) h,
-              fun h => Op.wp_mono
-                (fun r hr => (wpGen_ctAligned_iff_ctDefault_of_noStores prof k
-                  (pushTup r vs) ls m _ hns).mpr hr) h⟩
-  | .load t a k, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns
-    dsimp only [denote]
-    cases hda : denoteArg vs a with
-    | none => rfl
-    | some a' =>
-      dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault]
-      exact exists_congr fun v => and_congr_right fun _ =>
-        wpGen_ctAligned_iff_ctDefault_of_noStores prof k (⟨t, v⟩ :: vs) ls m _ hns
-  | .store _ _ _, _, _, _, _, hns => by cases hns
-  | .call g bs args k _, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns
-    dsimp only [denote]
-    cases hda : denoteArgs vs args with
-    | none => rfl
-    | some args' =>
-      dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault]
-      exact exists_congr fun P => exists_congr fun E =>
-        and_congr_right fun _ => and_congr_left fun _ =>
-          forall_congr' fun r => forall_congr' fun m' => forall_congr' fun tr' =>
-            imp_congr_right fun _ =>
-              wpGen_ctAligned_iff_ctDefault_of_noStores prof k (pushTup r vs) ls m' tr' hns
-  | .callTable tbl bs idx args k, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns
-    dsimp only [denote]
-    cases hdi : denoteArg vs idx with
-    | none => rfl
-    | some idx' =>
-      cases hda : denoteArgs vs args with
-      | none => rfl
-      | some args' =>
-        dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault]
-        exact exists_congr fun f => and_congr_right fun _ =>
-          exists_congr fun P => exists_congr fun E =>
-            and_congr_right fun _ => and_congr_left fun _ =>
-              forall_congr' fun r => forall_congr' fun m' => forall_congr' fun tr' =>
-                imp_congr_right fun _ =>
-                  wpGen_ctAligned_iff_ctDefault_of_noStores prof k (pushTup r vs) ls m' tr' hns
-  | .roAddr _ _, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _ => by rfl
-  | .callInd fn _ args _, vs, _, _, _, _ => by
-    dsimp only [denote]
-    cases denoteArg vs fn <;> try rfl
-    cases denoteArgs vs args <;> rfl
-  | .jnz c t e, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns; simp only [Bool.and_eq_true] at hns
-    dsimp only [denote]
-    cases hdc : denoteArg vs c with
-    | none => rfl
-    | some c' =>
-      dsimp only [wpGen, ctAlignedObs, ObsSem.ctDefault]
-      exact and_congr
-        (imp_congr_right fun _ =>
-          wpGen_ctAligned_iff_ctDefault_of_noStores prof t vs ls m _ hns.1)
-        (imp_congr_right fun _ =>
-          wpGen_ctAligned_iff_ctDefault_of_noStores prof e vs ls m _ hns.2)
-  | .jump (ts := ts) j args, vs, ls, _, _, _ => by
-    dsimp only [denote]
-    cases lookupL ls ts j <;> cases denoteArgs vs args <;> rfl
-  | .ret vs', vs, _, _, _, _ => by
-    dsimp only [denote]
-    cases denoteArgs vs vs' <;> rfl
-  | .exit f args, vs, _, _, _, _ => by
-    dsimp only [denote]
-    cases denoteArgs vs args <;> rfl
-  | .hlt, _, _, _, _, _ => Iff.rfl
-  | .group bodies k, vs, ls, m, tr, hns => by
-    dsimp only [noStoresFlat] at hns; simp only [Bool.and_eq_true] at hns
-    dsimp only [denote, wpGen]
-    refine forall_congr' fun Js => imp_congr ?_ ?_
-    · exact closedG_ctAligned_iff_ctDefault_of_noStores prof bodies vs (pushTup Js ls) Js hns.1
-    · exact wpGen_ctAligned_iff_ctDefault_of_noStores prof k vs (pushTup Js ls) m tr hns.2
-
-theorem closedG_ctAligned_iff_ctDefault_of_noStores (prof : LeanQbe.T.CT.DoitProfile)
-    {Γ : WpEnvG LeanQbe.T.CT.LeakTrace} {rs : List Ty}
-    {Q : PostG LeanQbe.T.CT.LeakTrace rs} {X : XPostG LeanQbe.T.CT.LeakTrace} :
-    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (vs : List ((t : Ty) × Val t))
-      (ls : List ((ts : List Ty) × ContG LeanQbe.T.CT.LeakTrace ts))
-      (Js : Tup (ContG LeanQbe.T.CT.LeakTrace) sig),
-      noStoresBlocks bs = true →
-      (ClosedG (ctAlignedObs prof) Γ Q X
-          (denoteB Val (ContG LeanQbe.T.CT.LeakTrace) bs vs ls) Js ↔
-       ClosedG (ObsSem.ctDefault prof) Γ Q X
-          (denoteB Val (ContG LeanQbe.T.CT.LeakTrace) bs vs ls) Js)
-  | [], .nil, _, _, (), _ => Iff.rfl
-  | _ :: _, .cons b bs, vs, ls, (J, Js), hns => by
-    simp only [noStoresBlocks, Bool.and_eq_true] at hns
-    dsimp only [denoteB, ClosedG]
-    exact and_congr
-      (forall_congr' fun xs => forall_congr' fun m => forall_congr' fun tr =>
-        imp_congr_left
-          (wpGen_ctAligned_iff_ctDefault_of_noStores prof b (pushTup xs vs) ls m tr hns.1))
-      (closedG_ctAligned_iff_ctDefault_of_noStores prof bs vs ls Js hns.2)
-end
+    {Q : PostG LeanQbe.T.CT.LeakTrace rs} {X : XPostG LeanQbe.T.CT.LeakTrace}
+    (tf : TFlat rs) (vs : List ((t : Ty) × Val t))
+    (ls : List ((ts : List Ty) × ContG LeanQbe.T.CT.LeakTrace ts))
+    (m : Mem 64) (tr : LeanQbe.T.CT.LeakTrace)
+    (hns : noStoresFlat tf = true) :
+    wpGen (ctAlignedObs prof) Γ Q X (denote Val (ContG LeanQbe.T.CT.LeakTrace) tf vs ls) m tr ↔
+      wpGen (ObsSem.ctDefault prof) Γ Q X
+        (denote Val (ContG LeanQbe.T.CT.LeakTrace) tf vs ls) m tr :=
+  wpGen_alignedObs_iff_of_noStores (ObsSem.ctDefault_mono prof) tf vs ls m tr hns
 
 theorem func_wpCtAligned_of_noStores (prof : LeanQbe.T.CT.DoitProfile)
     {as rs : List Ty} {Γ : WpEnvG LeanQbe.T.CT.LeakTrace} {tf : TFlat rs}
@@ -203,21 +93,21 @@ private theorem findLabelIdxAux_spec (lbl : Label) :
       idx ≤ k ∧ p[k - idx]? = some (.label lbl)
   | [], _, _, h => by cases h
   | .label l :: rest, idx, k, h => by
-    unfold findLabelIdxAux at h
-    split at h
-    · next heq =>
-      simp only [Option.some.injEq] at h
-      subst h
+    dsimp only [findLabelIdxAux] at h
+    by_cases heq : (l == lbl) = true
+    · rw [ite_eq_left heq] at h
+      injection h with h; subst h
       have hl : l = lbl := beq_iff_eq.mp heq
       subst hl
       exact ⟨Nat.le_refl _, by simp⟩
-    · obtain ⟨hle, hget⟩ := findLabelIdxAux_spec lbl rest (idx + 1) k h
+    · rw [ite_eq_right heq] at h
+      obtain ⟨hle, hget⟩ := findLabelIdxAux_spec lbl rest (idx + 1) k h
       have hpos : k - idx = (k - (idx + 1)) + 1 := by omega
       exact ⟨by omega, by rw [hpos]; simpa using hget⟩
   | .instr _ :: rest, idx, k, h
   | .byteArray _ :: rest, idx, k, h
   | .word _ _ :: rest, idx, k, h => by
-    unfold findLabelIdxAux at h
+    dsimp only [findLabelIdxAux] at h
     obtain ⟨hle, hget⟩ := findLabelIdxAux_spec lbl rest (idx + 1) k h
     have hpos : k - idx = (k - (idx + 1)) + 1 := by omega
     exact ⟨by omega, by rw [hpos]; simpa using hget⟩
@@ -233,7 +123,8 @@ private theorem findLabelIdxAux_of_getElem? (lbl : Label) :
     | zero =>
       simp only [List.getElem?_cons_zero, Option.some.injEq] at hj
       subst hj
-      simp [findLabelIdxAux]
+      dsimp only [findLabelIdxAux]
+      rw [beq_self_eq_true, ite_eq_left rfl, Nat.add_zero]
     | succ j' =>
       simp only [List.getElem?_cons_succ] at hj
       have hne : d ≠ .label lbl := fun heq =>
@@ -246,11 +137,13 @@ private theorem findLabelIdxAux_of_getElem? (lbl : Label) :
       cases d with
       | label l =>
         have hne' : (l == lbl) = false := beq_eq_false_iff_ne.mpr (fun he => hne (by rw [he]))
-        simp [findLabelIdxAux, hne', hrec]
+        dsimp only [findLabelIdxAux]
+        rw [hne']
+        exact hrec
       | instr _ | byteArray _ | word _ _ =>
-        simpa [findLabelIdxAux] using hrec
+        exact hrec
 
-theorem findLabelIdx_getElem? {p : Program} {lbl : Label} {k : Nat}
+private theorem findLabelIdx_getElem? {p : Program} {lbl : Label} {k : Nat}
     (h : findLabelIdx p lbl = some k) : p[k]? = some (.label lbl) := by
   have ⟨_, hget⟩ := findLabelIdxAux_spec lbl p 0 k h
   simpa using hget
@@ -260,7 +153,9 @@ theorem findLabelIdx_of_getElem? [Host] {lbl : Label} {k : Nat}
     findLabelIdx Host.prog lbl = some k := by
   have hfirst : ∀ i < k, Host.prog[i]? ≠ some (.label lbl) := fun i hi heq =>
     Nat.ne_of_lt hi (Host.labelsUnique i k lbl heq hk)
-  simpa [findLabelIdx] using findLabelIdxAux_of_getElem? lbl Host.prog 0 k hk hfirst
+  have h0 := findLabelIdxAux_of_getElem? lbl Host.prog 0 k hk hfirst
+  rw [Nat.zero_add] at h0
+  exact h0
 
 /-- Public abstract state tracked by the compiler's leakage transformer `γ`: contains strictly
 secret-independent metadata (`k, sp, t3, raReg, raStack, retIdxStack, heapAddr, halted`). -/
@@ -273,7 +168,6 @@ structure PubState where
   retIdxStack : List Nat
   heapAddr    : Option (BitVec 32)
   halted      : Bool
-  deriving DecidableEq
 
 /-- Initial public abstract state at entry directive index `kEntry` with stack pointer `sp0`
 and return address `ra`. -/
@@ -415,14 +309,14 @@ heap `LBU`, heap `SW`, RV32M `DIV`/`DIVU`/`REM`/`REMU`, `BNE`, `JAL .ra`, and re
       | _, _ => none
     | _ => none
 
-/-- `pubStepSilent` and `pubStepEvent` are mutually exclusive at every `PubState`. -/
-theorem pubStepSilent_pubStepEvent_disj [Host] {ps : PubState} {ev : LeanQbe.T.CT.LeakEvent}
+private theorem pubStepSilent_pubStepEvent_disj [Host] {ps : PubState}
+    {ev : LeanQbe.T.CT.LeakEvent}
     {r₁ r₂ : PubState × Kraken.RISCV.CT.LeakTrace 32}
     (h₁ : pubStepSilent ps = some r₁) (h₂ : pubStepEvent ps ev = some r₂) : False := by
   unfold pubStepSilent at h₁
   unfold pubStepEvent at h₂
   cases hh : ps.halted with
-  | true => rw [hh] at h₁; simp at h₁
+  | true => rw [hh, ite_eq_left rfl] at h₁; cases h₁
   | false =>
     rw [hh] at h₁ h₂
     dsimp only [Bool.false_eq_true, ↓reduceIte] at h₁ h₂
@@ -552,7 +446,7 @@ theorem host_size_pos_of_instr [Host] {k : Nat} {ins : Instr}
   rw [hd]
   exact Host.layout.instrSize_pos k
 
-theorem host_addrOf_ne_of_lt_instr [Host] {k kEnd : Nat} {ins : Instr}
+private theorem host_addrOf_ne_of_lt_instr [Host] {k kEnd : Nat} {ins : Instr}
     (hd : Host.prog[k]? = some (.instr ins)) (hlt : k < kEnd) :
     Host.addrOf k ≠ Host.addrOf kEnd := by
   intro heq
@@ -567,7 +461,7 @@ theorem host_addrOf_ne_of_lt_instr [Host] {k kEnd : Nat} {ins : Instr}
   rw [Nat.succ_eq_add_one] at hmono
   omega
 
-theorem effects_all_and {w : Nat} {eff : Effects w} (hdet : eff.deterministic = true)
+private theorem effects_all_and {w : Nat} {eff : Effects w} (hdet : eff.deterministic = true)
     {P Q : MachineState w → Prop} (hP : eff.All P) (hQ : eff.All Q) :
     eff.All (fun st => P st ∧ Q st) := by
   rw [effects_all_iff_eval_of_deterministic eff hdet] at hP hQ ⊢
@@ -578,7 +472,7 @@ theorem effects_all_and {w : Nat} {eff : Effects w} (hdet : eff.deterministic = 
   subst heq
   exact ⟨st₁, h1, hp, hq⟩
 
-theorem step1_and {cfg : Config} {exe : Executable} {ms : MachineState cfg.bits}
+private theorem step1_and {cfg : Config} {exe : Executable} {ms : MachineState cfg.bits}
     {P Q : MachineState cfg.bits → Prop}
     (hP : step1 cfg exe ms P) (hQ : step1 cfg exe ms Q) :
     step1 cfg exe ms (fun ms' => P ms' ∧ Q ms') :=
@@ -607,8 +501,7 @@ theorem eventually_step1_of_stutter {cfg : Config} {exe : Executable}
     rw [hstut] at hs
     exact ih _ hs hstut
 
-/-- Invert a `step1` `Eventually` derivation at an instruction strictly before `kEnd`. -/
-theorem eventually_step1_inv_instr [Host] {k kEnd : Nat} {ins : Instr}
+private theorem eventually_step1_inv_instr [Host] {k kEnd : Nat} {ins : Instr}
     (hd : Host.prog[k]? = some (.instr ins)) (hlt : k < kEnd)
     {Q : MachineData 32 → Prop} {s : MachineData 32}
     (hev : Eventually (step1 .rv32im Host.exe)
@@ -688,7 +581,7 @@ def subHost [Host] (p : Program) (k0 : Nat) (hk0 : WP.IsInfixAt p Host.prog k0)
         omega
       unique_labels := by rw [hnoLbl]; exact List.nodup_nil }
 
-theorem subHost_addrOf [hHost : Host] {p : Program} {k0 : Nat}
+private theorem subHost_addrOf [hHost : Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p (@Host.prog hHost) k0) (hnoLbl : Kraken.Program.labels p = [])
     {i : Nat} (hi : i ≤ p.length) :
     @Host.addrOf (@subHost hHost p k0 hk0 hnoLbl) i = @Host.addrOf hHost (k0 + i) := by
@@ -709,7 +602,7 @@ theorem subHost_addrOf [hHost : Host] {p : Program} {k0 : Nat}
     simp [Int64.toBitVec_add, Int64.toBitVec_ofNat']
   rw [hofNat, Int64.add_comm (Int64.ofNat _) (Int64.ofNat _), ← Int64.add_assoc]
 
-theorem subHost_labels_subset [hHost : Host] {p : Program} {k0 : Nat}
+private theorem subHost_labels_subset [hHost : Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p (@Host.prog hHost) k0) (hnoLbl : Kraken.Program.labels p = []) :
     (@Host.exe (@subHost hHost p k0 hk0 hnoLbl)).labels ⊆ (@Host.exe hHost).labels := by
   intro l a hl
@@ -724,7 +617,7 @@ theorem subHost_labels_subset [hHost : Host] {p : Program} {k0 : Nat}
   rw [hnone] at hl
   cases hl
 
-theorem subHost_step1_iff [hHost : Host] {p : Program} {k0 : Nat}
+private theorem subHost_step1_iff [hHost : Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p (@Host.prog hHost) k0) (hnoLbl : Kraken.Program.labels p = [])
     {i : Nat} {ins : Instr} (hi : i < p.length) (hpi : p[i]? = some (.instr ins))
     (hused : ins.op.usedLabels = [])
@@ -754,7 +647,7 @@ theorem subHost_step1_iff [hHost : Host] {p : Program} {k0 : Nat}
   rw [Instr.interp_mono (@subHost_labels_subset hHost p k0 hk0 hnoLbl) .rv32im ins
     (fun l hl => by simp [Instr.usedLabels, hused] at hl)]
 
-theorem subHost_stutter_end [hHost : Host] {p : Program} {k0 : Nat}
+private theorem subHost_stutter_end [hHost : Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p (@Host.prog hHost) k0) (hnoLbl : Kraken.Program.labels p = [])
     (hallInstr : ∀ d ∈ p, ∃ ins, d = .instr ins) (s : MachineData 32) :
     Executable.step .rv32im (@Host.exe (@subHost hHost p k0 hk0 hnoLbl))
@@ -892,7 +785,7 @@ private theorem pubPlainStep_is_instr {d : Directive} {b₁ b₂ : Bool} (h : Pu
     ∃ ins, d = .instr ins := by
   cases h <;> exact ⟨_, rfl⟩
 
-theorem pubPlainSeq_all_instr {p : Program} {b₁ b₂ : Bool} (hp : PubPlainSeq p b₁ b₂) :
+private theorem pubPlainSeq_all_instr {p : Program} {b₁ b₂ : Bool} (hp : PubPlainSeq p b₁ b₂) :
     ∀ d ∈ p, ∃ ins, d = .instr ins := by
   induction hp with
   | nil _ => intro _ hm; cases hm
@@ -902,7 +795,7 @@ theorem pubPlainSeq_all_instr {p : Program} {b₁ b₂ : Bool} (hp : PubPlainSeq
     · exact pubPlainStep_is_instr hd
     · exact ih d hrest
 
-theorem labels_nil_of_all_instr {p : Program} (h : ∀ d ∈ p, ∃ ins, d = .instr ins) :
+private theorem labels_nil_of_all_instr {p : Program} (h : ∀ d ∈ p, ∃ ins, d = .instr ins) :
     Kraken.Program.labels p = [] := by
   induction p with
   | nil => rfl
@@ -917,14 +810,13 @@ theorem load_all_preserves_regs {w : Nat} {s : MachineData w} {addr : BitVec w}
     (s.load addr mw (fun val s' => s'.setReg rd (f val) (fun d' => .done ⟨d', pc'⟩))).All
       (fun ms' => ms'.pc = pc' ∧ ∀ r, r ≠ rd → ms'.data.regs.get r = s.regs.get r) := by
   unfold MachineData.load at h ⊢
-  split at h
-  · exact h.elim
-  · rename_i hc
-    rw [ite_eq_right hc]
+  by_cases hc : (!isAligned mw addr) = true
+  · rw [ite_eq_left hc] at h; exact h.elim
+  · rw [ite_eq_right hc] at h ⊢
     simp only [Kraken.Effects.All_require_read_access] at h ⊢
     cases hm : Mem.loadInt s.dmem addr mw.bytes with
     | none => rw [hm] at h; exact h.elim
-    | some z =>
+    | some _ =>
       dsimp only [MachineData.setReg, Kraken.Effects.All]
       exact ⟨rfl, fun r hne => RegFile.get_set_of_ne s.regs hne.symm _⟩
 
@@ -934,10 +826,9 @@ theorem store_all_preserves_regs {w : Nat} {s : MachineData w} {addr : BitVec w}
     (s.store addr v (fun d' => .done ⟨d', pc'⟩)).All
       (fun ms' => ms'.pc = pc' ∧ ms'.data.regs = s.regs) := by
   unfold MachineData.store at h ⊢
-  split at h
-  · exact h.elim
-  · rename_i hc
-    rw [ite_eq_right hc]
+  by_cases hc : (!isAligned mw addr) = true
+  · rw [ite_eq_left hc] at h; exact h.elim
+  · rw [ite_eq_right hc] at h ⊢
     simp only [Kraken.Effects.All_require_write_access] at h ⊢
     cases hm : Mem.loadInt s.dmem addr mw.bytes with
     | none => rw [hm] at h; exact h.elim
@@ -1037,6 +928,34 @@ private theorem plainZktOp_step [Host] {op : Operation} (hp : isPlainZktOp op = 
   subst hpc
   exact hcont d' h1 hag'
 
+private theorem stepCT_instr_of_pres [Host] {ins : Instr} {pk : Nat}
+    (hd : Host.prog[pk]? = some (.instr ins))
+    {s : MachineData 32} {ps' : PubState} {Δ : Kraken.RISCV.CT.LeakTrace 32}
+    {P : MachineState 32 → Prop}
+    (hstep : step1 .rv32im Host.exe ⟨s, Host.addrOf pk⟩ P)
+    (hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
+      ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s = Δ)
+    (hpres : (@Instr.interp Host.exe.labels .rv32im ins s
+      ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
+      (fun s' => .done ⟨s', Host.addrOf (pk + 1)⟩)
+      (fun a s' => .done ⟨s', a⟩)).All
+        (fun ms' => ms'.pc = Host.addrOf (pk + 1) ∧ PubStateAgrees ps' ms'.data))
+    {tr : Kraken.RISCV.CT.LeakTrace 32} {post : MachineStateCT 32 → Prop}
+    (hcont : ∀ s', P ⟨s', Host.addrOf (pk + 1)⟩ → PubStateAgrees ps' s' →
+      Eventually (stepCT .rv32im .zkt Host.exe) post ⟨⟨s', Host.addrOf (pk + 1)⟩, tr ++ Δ⟩) :
+    Eventually (stepCT .rv32im .zkt Host.exe) post ⟨⟨s, Host.addrOf pk⟩, tr⟩ := by
+  apply stepCT_at_instr .rv32im .zkt hd
+  rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
+  dsimp only
+  change (@Instr.interp Host.exe.labels .rv32im ins s ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
+    _ _).All (fun ms' => Eventually (stepCT .rv32im .zkt Host.exe) post
+      ⟨ms', tr ++ @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
+        ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s⟩)
+  rw [hleak]
+  refine effects_all_mono (fun ms' ⟨h1, hpc, hag'⟩ => ?_) _ (instr_interp_all_and hstep hpres)
+  rcases ms' with ⟨d', pc'⟩; dsimp only at hpc hag' h1 ⊢; subst hpc
+  exact hcont d' h1 hag'
+
 private theorem pubPlainStep_exec [Host] {d : Directive} {b₁ b₂ : Bool}
     (hp : PubPlainStep d b₁ b₂) {k : Nat} (hd : Host.prog[k]? = some d)
     {s : MachineData 32} {ps : PubState} (hk : ps.k = k)
@@ -1061,232 +980,152 @@ private theorem pubPlainStep_exec [Host] {d : Directive} {b₁ b₂ : Bool}
   | plainZkt hpl _ =>
     obtain ⟨hpub, hct⟩ := plainZktOp_step (ps := ⟨pk, psp, pt3, pra, pras, prets, pha, false⟩)
       hpl hd rfl ⟨rfl, hsp, hra, ht3⟩ hstep
-    exact ⟨_, [.execPc (Host.addrOf pk)],
-      hpub, rfl, rfl, rfl, rfl, rfl, ht3b, hct⟩
+    exact ⟨_, [.execPc (Host.addrOf pk)], hpub, rfl, rfl, rfl, rfl, rfl, ht3b, hct⟩
   | addiT3X0 imm _ =>
     let ps' : PubState :=
       ⟨pk + 1, psp, some (imm.toBitVec.setWidth 32), pra, pras, prets, pha, false⟩
-    have hpub : pubStepSilent ⟨pk, psp, pt3, pra, pras, prets, pha, false⟩ =
-        some (ps', [.execPc (Host.addrOf pk)]) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl
-    refine ⟨ps', [.execPc (Host.addrOf pk)], hpub, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-      MachineData.setReg, Kraken.Effects.All, Instr.leakEvents, Operation.leakEvents,
-      Operation.ctClass] at hstep ⊢
-    refine hcont _ hstep ⟨rfl, ?_, ?_, ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), hsp]
-    · rw [RegFile.get_set_of_ne _ (by decide), hra]
-    · intro v hv; injection hv with hv; subst hv
-      rw [RegFile.get_set_same _ (by decide), RegFile.get_x0, BitVec.zero_add]
+    refine ⟨ps', [.execPc (Host.addrOf pk)],
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl,
+      rfl, rfl, rfl, rfl, rfl, fun _ => rfl,
+      fun hcont => stepCT_instr_of_pres hd hstep rfl ?_ hcont⟩
+    dsimp only [Instr.interp, Operation.interp, ConstExpr.interp!, MachineData.setReg,
+      Kraken.Effects.All]
+    refine ⟨rfl, rfl, by rw [RegFile.get_set_of_ne _ (by decide), hsp],
+      by rw [RegFile.get_set_of_ne _ (by decide), hra], fun v hv => ?_⟩
+    injection hv with hv; subst hv
+    rw [RegFile.get_set_same _ (by decide), RegFile.get_x0, BitVec.zero_add]
   | luiT3 imm _ =>
     let ps' : PubState :=
       ⟨pk + 1, psp, some ((imm.toBitVec.setWidth 32) <<< 12), pra, pras, prets, pha, false⟩
-    have hpub : pubStepSilent ⟨pk, psp, pt3, pra, pras, prets, pha, false⟩ =
-        some (ps', [.execPc (Host.addrOf pk)]) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl
-    refine ⟨ps', [.execPc (Host.addrOf pk)], hpub, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-      MachineData.setReg, Kraken.Effects.All, Instr.leakEvents, Operation.leakEvents,
-      Operation.ctClass] at hstep ⊢
-    refine hcont _ hstep ⟨rfl, ?_, ?_, ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), hsp]
-    · rw [RegFile.get_set_of_ne _ (by decide), hra]
-    · intro v hv; injection hv with hv; subst hv
-      rw [RegFile.get_set_same _ (by decide)]
-      exact BitVec.signExtend_eq _
+    refine ⟨ps', [.execPc (Host.addrOf pk)],
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl,
+      rfl, rfl, rfl, rfl, rfl, fun _ => rfl,
+      fun hcont => stepCT_instr_of_pres hd hstep rfl ?_ hcont⟩
+    dsimp only [Instr.interp, Operation.interp, ConstExpr.interp!, MachineData.setReg,
+      Kraken.Effects.All]
+    refine ⟨rfl, rfl, by rw [RegFile.get_set_of_ne _ (by decide), hsp],
+      by rw [RegFile.get_set_of_ne _ (by decide), hra], fun v hv => ?_⟩
+    injection hv with hv; subst hv
+    rw [RegFile.get_set_same _ (by decide)]; exact BitVec.signExtend_eq _
   | addiT3T3 imm =>
-    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl)
-    subst hv0
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl); subst hv0
     let ps' : PubState :=
       ⟨pk + 1, psp, some (v0 + imm.toBitVec.setWidth 32), pra, pras, prets, pha, false⟩
-    have hpub : pubStepSilent ⟨pk, psp, some v0, pra, pras, prets, pha, false⟩ =
-        some (ps', [.execPc (Host.addrOf pk)]) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl
-    refine ⟨ps', [.execPc (Host.addrOf pk)], hpub, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    dsimp only [Directive.interp, Instr.interp, Operation.interp, ConstExpr.interp!,
-      MachineData.setReg, Kraken.Effects.All, Instr.leakEvents, Operation.leakEvents,
-      Operation.ctClass] at hstep ⊢
-    refine hcont _ hstep ⟨rfl, ?_, ?_, ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), hsp]
-    · rw [RegFile.get_set_of_ne _ (by decide), hra]
-    · intro v hv; injection hv with hv; subst hv
-      rw [RegFile.get_set_same _ (by decide), ht3 v0 rfl]
+    refine ⟨ps', [.execPc (Host.addrOf pk)],
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl,
+      rfl, rfl, rfl, rfl, rfl, fun _ => rfl,
+      fun hcont => stepCT_instr_of_pres hd hstep rfl ?_ hcont⟩
+    dsimp only [Instr.interp, Operation.interp, ConstExpr.interp!, MachineData.setReg,
+      Kraken.Effects.All]
+    refine ⟨rfl, rfl, by rw [RegFile.get_set_of_ne _ (by decide), hsp],
+      by rw [RegFile.get_set_of_ne _ (by decide), hra], fun v hv => ?_⟩
+    injection hv with hv; subst hv
+    rw [RegFile.get_set_same _ (by decide), ht3 v0 rfl]
   | addT3SpT3 =>
-    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl)
-    subst hv0
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl); subst hv0
     let ps' : PubState := ⟨pk + 1, psp, some (psp + v0), pra, pras, prets, pha, false⟩
-    have hpub : pubStepSilent ⟨pk, psp, some v0, pra, pras, prets, pha, false⟩ =
-        some (ps', [.execPc (Host.addrOf pk)]) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl
-    refine ⟨ps', [.execPc (Host.addrOf pk)], hpub, rfl, rfl, rfl, rfl, rfl, fun _ => rfl, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    dsimp only [Directive.interp, Instr.interp, Operation.interp,
-      MachineData.setReg, Kraken.Effects.All, Instr.leakEvents, Operation.leakEvents,
-      Operation.ctClass] at hstep ⊢
-    refine hcont _ hstep ⟨rfl, ?_, ?_, ?_⟩
-    · rw [RegFile.get_set_of_ne _ (by decide), hsp]
-    · rw [RegFile.get_set_of_ne _ (by decide), hra]
-    · intro v hv; injection hv with hv; subst hv
-      rw [RegFile.get_set_same _ (by decide), hsp, ht3 v0 rfl]
+    refine ⟨ps', [.execPc (Host.addrOf pk)],
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]; rfl,
+      rfl, rfl, rfl, rfl, rfl, fun _ => rfl,
+      fun hcont => stepCT_instr_of_pres hd hstep rfl ?_ hcont⟩
+    dsimp only [Instr.interp, Operation.interp, MachineData.setReg, Kraken.Effects.All]
+    refine ⟨rfl, rfl, by rw [RegFile.get_set_of_ne _ (by decide), hsp],
+      by rw [RegFile.get_set_of_ne _ (by decide), hra], fun v hv => ?_⟩
+    injection hv with hv; subst hv
+    rw [RegFile.get_set_same _ (by decide), hsp, ht3 v0 rfl]
   | lwSp off hnsp hnra hnt3 _ =>
-    rename_i rd
-    let ins : Instr := ⟨.LW rd { base := .sp, offset := .int64 off }⟩
     let ps' : PubState := ⟨pk + 1, psp, pt3, pra, pras, prets, pha, false⟩
     let Δ : Kraken.RISCV.CT.LeakTrace 32 :=
       [.execPc (Host.addrOf pk), .load (psp + off.toBitVec.setWidth 32) .W32]
-    have hpub : pubStepSilent ⟨pk, psp, pt3, pra, pras, prets, pha, false⟩ = some (ps', Δ) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
-      dsimp only [Reg.sp]; rw [reg_beq_false_of_ne hnra]; rfl
-    refine ⟨ps', Δ, hpub, rfl, rfl, rfl, rfl, rfl, ht3b, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-        ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s = Δ := by
-      dsimp only [ins, Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-        ConstExpr.interp!, Δ]
-      rw [hsp]
-    dsimp only
-    change (@Instr.interp Host.exe.labels .rv32im ins s ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
-      _ _).All (fun ms' => Eventually (stepCT .rv32im .zkt Host.exe) post
-        ⟨ms', tr ++ @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-          ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s⟩)
-    rw [hleak]
-    have hpres := load_all_preserves_regs hstep
-    refine effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ?_) _ (instr_interp_all_and hstep hpres)
-    rcases ms' with ⟨d', pc'⟩; dsimp only at hpc hregs h1 ⊢; subst hpc
-    exact hcont d' h1 ⟨rfl, by rw [hregs .sp hnsp.symm, hsp], by rw [hregs .ra hnra.symm, hra],
-      fun v hv => by rw [hregs .t3 hnt3.symm, ht3 v hv]⟩
+    refine ⟨ps', Δ,
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]
+         rw [hd]; dsimp only [Reg.sp]; rw [reg_beq_false_of_ne hnra]; rfl,
+      rfl, rfl, rfl, rfl, rfl, ht3b, fun hcont => stepCT_instr_of_pres hd hstep (by
+        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+          ConstExpr.interp!, Δ]; rw [hsp]) ?_ hcont⟩
+    have hstepI := (Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)).mp hstep
+    exact effects_all_mono (fun _ ⟨hpc, hr⟩ =>
+      ⟨hpc, rfl, by rw [hr .sp hnsp.symm, hsp], by rw [hr .ra hnra.symm, hra],
+        fun v hv => by rw [hr .t3 hnt3.symm, ht3 v hv]⟩) _ (load_all_preserves_regs hstepI)
   | lwT3 hnsp hnra hnt3 =>
-    rename_i rd
-    let ins : Instr := ⟨.LW rd { base := .t3, offset := .int64 0 }⟩
-    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl)
-    subst hv0
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl); subst hv0
     let ps' : PubState := ⟨pk + 1, psp, some v0, pra, pras, prets, pha, false⟩
     let Δ : Kraken.RISCV.CT.LeakTrace 32 := [.execPc (Host.addrOf pk), .load v0 .W32]
-    have hpub : pubStepSilent ⟨pk, psp, some v0, pra, pras, prets, pha, false⟩ =
-        some (ps', Δ) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
-      have h0eq : ((0 : Int64) == 0) = true := rfl
-      dsimp only [Reg.t3, Option.bind]
-      simp only [h0eq, Bool.false_eq_true, ↓reduceIte, reg_beq_false_of_ne hnra]
-      rfl
-    refine ⟨ps', Δ, hpub, rfl, rfl, rfl, rfl, rfl, ht3b, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-        ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s = Δ := by
-      dsimp only [ins, Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-        ConstExpr.interp!, Δ]
-      rw [ht3 v0 rfl, show BitVec.setWidth Config.rv32im.bits (Int64.toBitVec 0) = 0#32 from rfl,
-        BitVec.add_zero]
-    dsimp only
-    change (@Instr.interp Host.exe.labels .rv32im ins s ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
-      _ _).All (fun ms' => Eventually (stepCT .rv32im .zkt Host.exe) post
-        ⟨ms', tr ++ @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-          ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s⟩)
-    rw [hleak]
-    have hpres := load_all_preserves_regs hstep
-    refine effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ?_) _ (instr_interp_all_and hstep hpres)
-    rcases ms' with ⟨d', pc'⟩; dsimp only at hpc hregs h1 ⊢; subst hpc
-    exact hcont d' h1 ⟨rfl, by rw [hregs .sp hnsp.symm, hsp], by rw [hregs .ra hnra.symm, hra],
-      fun v hv => by rw [hregs .t3 hnt3.symm, ht3 v hv]⟩
+    refine ⟨ps', Δ,
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
+         have h0eq : ((0 : Int64) == 0) = true := rfl
+         dsimp only [Reg.t3, Option.bind]
+         simp only [h0eq, Bool.false_eq_true, ↓reduceIte, reg_beq_false_of_ne hnra]; rfl,
+      rfl, rfl, rfl, rfl, rfl, ht3b, fun hcont => stepCT_instr_of_pres hd hstep (by
+        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+          ConstExpr.interp!, Δ]
+        rw [ht3 v0 rfl, show BitVec.setWidth Config.rv32im.bits (Int64.toBitVec 0) = 0#32 from rfl,
+          BitVec.add_zero]) ?_ hcont⟩
+    have hstepI := (Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)).mp hstep
+    exact effects_all_mono (fun _ ⟨hpc, hr⟩ =>
+      ⟨hpc, rfl, by rw [hr .sp hnsp.symm, hsp], by rw [hr .ra hnra.symm, hra],
+        fun v hv => by rw [hr .t3 hnt3.symm, ht3 v hv]⟩) _ (load_all_preserves_regs hstepI)
   | swSp off hnra _ =>
-    rename_i rs
-    let ins : Instr := ⟨.SW rs { base := .sp, offset := .int64 off }⟩
     let ps' : PubState := ⟨pk + 1, psp, pt3, pra, pras, prets, pha, false⟩
     let Δ : Kraken.RISCV.CT.LeakTrace 32 :=
       [.execPc (Host.addrOf pk), .store (psp + off.toBitVec.setWidth 32) .W32]
-    have hpub : pubStepSilent ⟨pk, psp, pt3, pra, pras, prets, pha, false⟩ = some (ps', Δ) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
-      dsimp only [Reg.sp]; rw [reg_beq_false_of_ne hnra]; rfl
-    refine ⟨ps', Δ, hpub, rfl, rfl, rfl, rfl, rfl, ht3b, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-        ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s = Δ := by
-      dsimp only [ins, Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-        ConstExpr.interp!, Δ]
-      rw [hsp]
-    dsimp only
-    change (@Instr.interp Host.exe.labels .rv32im ins s ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
-      _ _).All (fun ms' => Eventually (stepCT .rv32im .zkt Host.exe) post
-        ⟨ms', tr ++ @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-          ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s⟩)
-    rw [hleak]
-    have hpres := store_all_preserves_regs hstep
-    refine effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ?_) _ (instr_interp_all_and hstep hpres)
-    rcases ms' with ⟨d', pc'⟩; dsimp only at hpc hregs h1 ⊢; subst hpc
-    exact hcont d' h1 ⟨rfl, by rw [hregs, hsp], by rw [hregs, hra],
-      fun v hv => by rw [hregs, ht3 v hv]⟩
+    refine ⟨ps', Δ,
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]
+         rw [hd]; dsimp only [Reg.sp]; rw [reg_beq_false_of_ne hnra]; rfl,
+      rfl, rfl, rfl, rfl, rfl, ht3b, fun hcont => stepCT_instr_of_pres hd hstep (by
+        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+          ConstExpr.interp!, Δ]; rw [hsp]) ?_ hcont⟩
+    have hstepI := (Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)).mp hstep
+    exact effects_all_mono (fun _ ⟨hpc, hr⟩ =>
+      ⟨hpc, rfl, by rw [hr, hsp], by rw [hr, hra], fun v hv => by rw [hr, ht3 v hv]⟩) _
+      (store_all_preserves_regs hstepI)
   | swT3 hnra =>
-    rename_i rs
-    let ins : Instr := ⟨.SW rs { base := .t3, offset := .int64 0 }⟩
-    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl)
-    subst hv0
+    obtain ⟨v0, hv0⟩ := Option.isSome_iff_exists.mp (ht3b rfl); subst hv0
     let ps' : PubState := ⟨pk + 1, psp, some v0, pra, pras, prets, pha, false⟩
     let Δ : Kraken.RISCV.CT.LeakTrace 32 := [.execPc (Host.addrOf pk), .store v0 .W32]
-    have hpub : pubStepSilent ⟨pk, psp, some v0, pra, pras, prets, pha, false⟩ =
-        some (ps', Δ) := by
-      unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
-      have h0eq : ((0 : Int64) == 0) = true := rfl
-      dsimp only [Reg.t3, Option.map]
-      simp only [h0eq, Bool.false_eq_true, ↓reduceIte, reg_beq_false_of_ne hnra]
-      rfl
-    refine ⟨ps', Δ, hpub, rfl, rfl, rfl, rfl, rfl, ht3b, ?_⟩
-    intro tr post hcont
-    apply stepCT_at_instr .rv32im .zkt hd
-    rw [Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)] at hstep
-    have hleak : @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-        ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s = Δ := by
-      dsimp only [ins, Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
-        ConstExpr.interp!, Δ]
-      rw [ht3 v0 rfl, show BitVec.setWidth Config.rv32im.bits (Int64.toBitVec 0) = 0#32 from rfl,
-        BitVec.add_zero]
-    dsimp only
-    change (@Instr.interp Host.exe.labels .rv32im ins s ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩
-      _ _).All (fun ms' => Eventually (stepCT .rv32im .zkt Host.exe) post
-        ⟨ms', tr ++ @Instr.leakEvents Host.exe.labels .rv32im .zkt ins
-          ⟨Host.addrOf pk, Host.addrOf (pk + 1)⟩ s⟩)
-    rw [hleak]
-    have hpres := store_all_preserves_regs hstep
-    refine effects_all_mono (fun ms' ⟨h1, hpc, hregs⟩ => ?_) _ (instr_interp_all_and hstep hpres)
-    rcases ms' with ⟨d', pc'⟩; dsimp only at hpc hregs h1 ⊢; subst hpc
-    exact hcont d' h1 ⟨rfl, by rw [hregs, hsp], by rw [hregs, hra],
-      fun v hv => by rw [hregs, ht3 v hv]⟩
+    refine ⟨ps', Δ,
+      by unfold pubStepSilent; dsimp only [Bool.false_eq_true, ↓reduceIte]; rw [hd]
+         have h0eq : ((0 : Int64) == 0) = true := rfl
+         dsimp only [Reg.t3, Option.map]
+         simp only [h0eq, Bool.false_eq_true, ↓reduceIte, reg_beq_false_of_ne hnra]; rfl,
+      rfl, rfl, rfl, rfl, rfl, ht3b, fun hcont => stepCT_instr_of_pres hd hstep (by
+        dsimp only [Instr.leakEvents, Operation.leakEvents, Operation.ctClass, MemExpr.eval,
+          ConstExpr.interp!, Δ]
+        rw [ht3 v0 rfl, show BitVec.setWidth Config.rv32im.bits (Int64.toBitVec 0) = 0#32 from rfl,
+          BitVec.add_zero]) ?_ hcont⟩
+    have hstepI := (Host.step1_iff_interp .rv32im hd (host_size_pos_of_instr hd)).mp hstep
+    exact effects_all_mono (fun _ ⟨hpc, hr⟩ =>
+      ⟨hpc, rfl, by rw [hr, hsp], by rw [hr, hra], fun v hv => by rw [hr, ht3 v hv]⟩) _
+      (store_all_preserves_regs hstepI)
 
-/-- Lockstep lifting of a `PubPlainSeq` sub-slice `subP` at offset `i0` inside a straight-line
-`subHost pFull k0` derivation, emitting `PubSteps` and preserving the remaining `subHost`
-derivation for the tail `[i0 + subP.length, pFull.length)`. -/
-theorem stepCT_lockstep_subHost_pubPlainSeq [hHost : Host]
+/-- Simultaneous lockstep induction on `PubPlainSeq subP`: advances a `subHost pMid` derivation
+(`hevMid`, producing `P`) and an enclosing `subHost pFull` derivation (`hevFull`, continuing to `Q`)
+together in one pass using `step1_and`. -/
+private theorem stepCT_lockstep_pair_aux [hHost : Host]
     {pFull : Program} {k0 : Nat} (hk0 : WP.IsInfixAt pFull (@Host.prog hHost) k0)
-    (hnoLbl : Kraken.Program.labels pFull = [])
-    (husedFull : Program.usedLabels pFull = [])
+    (hnoLbl : Kraken.Program.labels pFull = []) (husedFull : Program.usedLabels pFull = [])
+    {pMid : Program} {kMid : Nat} (hkMid : WP.IsInfixAt pMid (@Host.prog hHost) kMid)
+    (hnoLblMid : Kraken.Program.labels pMid = [])
     {subP : Program} {b₁ b₂ : Bool} (hsub : PubPlainSeq subP b₁ b₂) :
-    ∀ {i0 : Nat} {Q : MachineData 32 → Prop} {s : MachineData 32}
+    ∀ {i0 j0 : Nat} {P Q : MachineData 32 → Prop} {s : MachineData 32}
       {ps : PubState} {tr : Kraken.RISCV.CT.LeakTrace 32},
+      k0 + i0 = kMid + j0 →
       WP.IsInfixAt subP pFull i0 →
+      WP.IsInfixAt subP pMid j0 →
       ps.k = k0 + i0 →
       PubStateAgrees ps s →
       (b₁ = true → ps.t3.isSome = true) →
+      Eventually (step1 .rv32im (@Host.exe (@subHost hHost pMid kMid hkMid hnoLblMid)))
+        (fun st => (st.pc = @Host.addrOf hHost (kMid + pMid.length) ∧ P st.data) ∨ False)
+        ⟨s, @Host.addrOf hHost (kMid + j0)⟩ →
       Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
         (fun st => (st.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st.data) ∨ False)
         ⟨s, @Host.addrOf hHost (k0 + i0)⟩ →
       Eventually (stepCT .rv32im .zkt (@Host.exe hHost))
         (fun st => st.ms.pc = @Host.addrOf hHost (k0 + i0 + subP.length) ∧
+          Eventually (step1 .rv32im (@Host.exe (@subHost hHost pMid kMid hkMid hnoLblMid)))
+            (fun st' => (st'.pc = @Host.addrOf hHost (kMid + pMid.length) ∧ P st'.data) ∨ False)
+            st.ms ∧
           Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
             (fun st' => (st'.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st'.data) ∨ False)
             st.ms ∧
@@ -1300,44 +1139,87 @@ theorem stepCT_lockstep_subHost_pubPlainSeq [hHost : Host]
         ⟨⟨s, @Host.addrOf hHost (k0 + i0)⟩, tr⟩ := by
   induction hsub with
   | nil b =>
-    intro i0 Q s ps tr _ hk hag ht3b hev
-    exact .done _ ⟨rfl, hev, ps, [], hag, hk, rfl, rfl, rfl, rfl, ht3b, .refl ps, by simp⟩
+    intro i0 j0 P Q s ps tr hEq _ _ hk hag ht3b hevMid hevFull
+    rw [← hEq] at hevMid
+    exact .done _
+      ⟨rfl, hevMid, hevFull, ps, [], hag, hk, rfl, rfl, rfl, rfl, ht3b, .refl ps, by simp⟩
   | @cons d ds b₁ b₂ b₃ hdStep hds ih =>
-    intro i0 Q s ps tr hinf hk hag ht3b hev
-    obtain ⟨hdSub, hdsSub⟩ := hinf.cons
+    intro i0 j0 P Q s ps tr hEq hinfF hinfM hk hag ht3b hevMid hevFull
+    obtain ⟨hdF, hdsF⟩ := hinfF.cons
+    obtain ⟨hdM, hdsM⟩ := hinfM.cons
     obtain ⟨ins, rfl⟩ := pubPlainStep_is_instr hdStep
-    have hi0 : i0 < pFull.length := (List.getElem?_eq_some_iff.mp hdSub).1
+    have hi0 : i0 < pFull.length := (List.getElem?_eq_some_iff.mp hdF).1
+    have hj0 : j0 < pMid.length := (List.getElem?_eq_some_iff.mp hdM).1
     have husedIns : ins.op.usedLabels = [] := by
-      have hmem : Kraken.Directive.instr ins ∈ pFull := List.mem_of_getElem? hdSub
+      have hmem : Kraken.Directive.instr ins ∈ pFull := List.mem_of_getElem? hdF
       cases h : ins.op.usedLabels with
       | nil => rfl
       | cons l ls =>
         have hlin : l ∈ Program.usedLabels pFull :=
           List.mem_flatMap.mpr
-            ⟨.instr ins, hmem, by simp [Directive.usedLabels, Instr.usedLabels, h]⟩
-        rw [husedFull] at hlin
-        cases hlin
+            ⟨.instr ins, hmem, by change l ∈ ins.op.usedLabels; rw [h]; exact List.mem_cons_self⟩
+        rw [husedFull] at hlin; cases hlin
     have hdHost : (@Host.prog hHost)[k0 + i0]? = some (.instr ins) := by
       have h := (WP.isInfixAt_iff_getElem?.mp hk0) i0 hi0
-      rw [List.getElem?_eq_getElem hi0] at hdSub
-      injection hdSub with heq
+      rw [List.getElem?_eq_getElem hi0] at hdF
+      injection hdF with heq
       rwa [heq] at h
-    have hstep1 := @subHost_inv_step1 hHost pFull k0 hk0 hnoLbl i0 ins hi0 hdSub husedIns Q s hev
+    have hstepF := @subHost_inv_step1 hHost pFull k0 hk0 hnoLbl i0 ins hi0 hdF husedIns Q s hevFull
+    have hstepM :=
+      @subHost_inv_step1 hHost pMid kMid hkMid hnoLblMid j0 ins hj0 hdM husedIns P s hevMid
+    rw [← hEq] at hstepM
+    have hstepBoth := step1_and hstepM hstepF
     obtain ⟨ps₁, Δ₁, hpub₁, hk₁, hsp₁, hra₁, hras₁, hret₁, ht3₁, hct₁⟩ :=
-      @pubPlainStep_exec hHost _ b₁ b₂ hdStep (k0 + i0) hdHost s ps hk hag ht3b _ hstep1
+      @pubPlainStep_exec hHost _ b₁ b₂ hdStep (k0 + i0) hdHost s ps hk hag ht3b _ hstepBoth
     apply hct₁
-    intro s₁ hev₁ hag₁
-    have hrec := ih (i0 := i0 + 1) (Q := Q) (s := s₁) (ps := ps₁) (tr := tr ++ Δ₁)
-      hdsSub (by omega) hag₁ ht3₁ (by simpa [Nat.add_assoc] using hev₁)
+    intro s₁ ⟨hevM₁, hevF₁⟩ hag₁
+    have hEq' : k0 + (i0 + 1) = kMid + (j0 + 1) := by omega
+    have hrec := ih (i0 := i0 + 1) (j0 := j0 + 1) (P := P) (Q := Q) (s := s₁) (ps := ps₁)
+      (tr := tr ++ Δ₁) hEq' hdsF hdsM (by omega) hag₁ ht3₁
+      (by simpa [hEq', Nat.add_assoc] using hevM₁) (by simpa [Nat.add_assoc] using hevF₁)
     refine eventually_weaken _ _ _ _ ?_ hrec
-    rintro st ⟨hpc', hev', ps₂, Δ₂, hag₂, hk₂, hsp₂, hra₂, hras₂, hret₂, ht3₂, hsteps₂, hleak₂⟩
+    rintro st
+      ⟨hpc', hevM', hevF', ps₂, Δ₂, hag₂, hk₂, hsp₂, hra₂, hras₂, hret₂, ht3₂, hsteps₂, hleak₂⟩
     have hlen :
         k0 + (i0 + 1) + ds.length = k0 + i0 + (Kraken.Directive.instr ins :: ds).length := by
       simp; omega
     rw [hlen] at hpc' hk₂
-    refine ⟨hpc', hev', ps₂, Δ₁ ++ Δ₂, hag₂, hk₂, hsp₂.trans hsp₁, hra₂.trans hra₁,
+    refine ⟨hpc', hevM', hevF', ps₂, Δ₁ ++ Δ₂, hag₂, hk₂, hsp₂.trans hsp₁, hra₂.trans hra₁,
       hras₂.trans hras₁, hret₂.trans hret₁, ht3₂,
       PubSteps.silent hag.1 hpub₁ hsteps₂, by simpa [List.append_assoc] using hleak₂⟩
+
+/-- Lockstep lifting of a `PubPlainSeq` sub-slice `subP` at offset `i0` inside a straight-line
+`subHost pFull k0` derivation, derived directly as the diagonal specialization of
+`stepCT_lockstep_pair_aux`. -/
+private theorem stepCT_lockstep_subHost_pubPlainSeq [hHost : Host]
+    {pFull : Program} {k0 : Nat} (hk0 : WP.IsInfixAt pFull (@Host.prog hHost) k0)
+    (hnoLbl : Kraken.Program.labels pFull = [])
+    (husedFull : Program.usedLabels pFull = [])
+    {subP : Program} {b₁ b₂ : Bool} (hsub : PubPlainSeq subP b₁ b₂)
+    {i0 : Nat} {Q : MachineData 32 → Prop} {s : MachineData 32}
+    {ps : PubState} {tr : Kraken.RISCV.CT.LeakTrace 32}
+    (hinf : WP.IsInfixAt subP pFull i0)
+    (hk : ps.k = k0 + i0) (hag : PubStateAgrees ps s)
+    (ht3b : b₁ = true → ps.t3.isSome = true)
+    (hev : Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
+      (fun st => (st.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st.data) ∨ False)
+      ⟨s, @Host.addrOf hHost (k0 + i0)⟩) :
+    Eventually (stepCT .rv32im .zkt (@Host.exe hHost))
+      (fun st => st.ms.pc = @Host.addrOf hHost (k0 + i0 + subP.length) ∧
+        Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
+          (fun st' => (st'.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st'.data) ∨ False)
+          st.ms ∧
+        ∃ ps' Δ,
+          PubStateAgrees ps' st.ms.data ∧
+          ps'.k = k0 + i0 + subP.length ∧ ps'.sp = ps.sp ∧ ps'.raReg = ps.raReg ∧
+          ps'.raStack = ps.raStack ∧ ps'.retIdxStack = ps.retIdxStack ∧
+          (b₂ = true → ps'.t3.isSome = true) ∧
+          PubSteps ps [] Δ ps' ∧
+          st.leak = tr ++ Δ)
+      ⟨⟨s, @Host.addrOf hHost (k0 + i0)⟩, tr⟩ :=
+  eventually_weaken _ _ _ _ (fun _ ⟨hpc, _, hevF, hrest⟩ => ⟨hpc, hevF, hrest⟩)
+    (@stepCT_lockstep_pair_aux hHost pFull k0 hk0 hnoLbl husedFull
+      pFull k0 hk0 hnoLbl subP b₁ b₂ hsub i0 i0 Q Q s ps tr rfl hinf hinf hk hag ht3b hev hev)
 
 /-- **Master Straight-Line Lifting Theorem (`stepCT_of_wp_pubPlainSeq`):**
 lifts ANY `[Host]`-polymorphic `Program.wp .rv32im p Q (fun _ _ => False) s` on a `PubPlainSeq p`
@@ -1384,40 +1266,48 @@ theorem stepCT_of_wp_pubPlainSeq [hHost : Host] {p : Program} {b₁ b₂ : Bool}
 
 /-! ## 5. `PubPlainSeq` Certificates for `Isel` & `CompileDefs` Builders -/
 
-theorem pubPlainSeq_emitLi32 (rd : Reg) (v : BitVec 32) (b : Bool)
+private theorem pubPlainSeq_emitLi32 (rd : Reg) (v : BitVec 32) (b : Bool)
     (hsp : rd ≠ .sp) (hra : rd ≠ .ra) (ht3 : rd ≠ .t3) :
     PubPlainSeq (emitLi32 rd v) b b := by
   have hdec : (decide (rd ≠ .sp) && decide (rd ≠ .ra) && decide (rd ≠ .t3)) = true := by
     simp only [hsp, hra, ht3, ne_eq, not_false_eq_true, decide_true, Bool.and_self]
   unfold emitLi32
-  split
-  · exact .cons (.plainZkt (by exact hdec) b) (.nil b)
-  · exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
+  by_cases hc : (decide (-2048 ≤ v.toInt) && decide (v.toInt ≤ 2047)) = true
+  · rw [ite_eq_left hc]
+    exact .cons (.plainZkt (by exact hdec) b) (.nil b)
+  · rw [ite_eq_right hc]
+    exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
 
 theorem pubPlainSeq_emitLi32_t3 (v : BitVec 32) (b : Bool) :
     PubPlainSeq (emitLi32 .t3 v) b true := by
   unfold emitLi32
-  split
-  · exact .cons (.addiT3X0 _ b) (.nil true)
-  · exact .cons (.luiT3 _ b) (.cons (.addiT3T3 _) (.nil true))
+  by_cases hc : (decide (-2048 ≤ v.toInt) && decide (v.toInt ≤ 2047)) = true
+  · rw [ite_eq_left hc]
+    exact .cons (.addiT3X0 _ b) (.nil true)
+  · rw [ite_eq_right hc]
+    exact .cons (.luiT3 _ b) (.cons (.addiT3T3 _) (.nil true))
 
-theorem pubPlainSeq_emitLoadSlot (rd : Reg) (slotIdx : Nat) (b : Bool)
+private theorem pubPlainSeq_emitLoadSlot (rd : Reg) (slotIdx : Nat) (b : Bool)
     (hsp : rd ≠ .sp) (hra : rd ≠ .ra) (ht3 : rd ≠ .t3) :
     ∃ b', PubPlainSeq (emitLoadSlot rd slotIdx) b b' := by
   unfold emitLoadSlot
   dsimp only
-  split
-  · exact ⟨b, .cons (.lwSp _ hsp hra ht3 b) (.nil b)⟩
-  · exact ⟨true, (pubPlainSeq_emitLi32_t3 _ b).append
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]
+    exact ⟨b, .cons (.lwSp _ hsp hra ht3 b) (.nil b)⟩
+  · rw [ite_eq_right hc]
+    exact ⟨true, (pubPlainSeq_emitLi32_t3 _ b).append
       (.cons .addT3SpT3 (.cons (.lwT3 hsp hra ht3) (.nil true)))⟩
 
 theorem pubPlainSeq_emitStoreSlot (rs : Reg) (slotIdx : Nat) (b : Bool) (hra : rs ≠ .ra) :
     ∃ b', PubPlainSeq (emitStoreSlot rs slotIdx) b b' := by
   unfold emitStoreSlot
   dsimp only
-  split
-  · exact ⟨b, .cons (.swSp _ hra b) (.nil b)⟩
-  · exact ⟨true, (pubPlainSeq_emitLi32_t3 _ b).append
+  by_cases hc : 4 * slotIdx < 2048
+  · rw [ite_eq_left hc]
+    exact ⟨b, .cons (.swSp _ hra b) (.nil b)⟩
+  · rw [ite_eq_right hc]
+    exact ⟨true, (pubPlainSeq_emitLi32_t3 _ b).append
       (.cons .addT3SpT3 (.cons (.swT3 hra) (.nil true)))⟩
 
 theorem pubPlainSeq_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t} {slotOf : Nat → Nat}
@@ -1425,17 +1315,20 @@ theorem pubPlainSeq_emitLoadArg {rd : Reg} {t : Ty} {a : Arg K t} {slotOf : Nat 
     (hsp : rd ≠ .sp) (hra : rd ≠ .ra) (ht3 : rd ≠ .t3) (b : Bool) :
     ∃ b', PubPlainSeq ds b b' := by
   unfold emitLoadArg at h
-  split at h
-  · cases h
-  · cases a with
+  cases hleg : rv32LegalTy t with
+  | false => rw [hleg] at h; cases h
+  | true =>
+    rw [hleg, show (!true) = false from rfl, ite_eq_right Bool.false_ne_true] at h
+    cases a with
     | var idx =>
-      simp only [Option.some.injEq] at h; subst h
+      injection h with h; subst h
       exact pubPlainSeq_emitLoadSlot rd (slotOf idx) b hsp hra ht3
     | imm c =>
+      dsimp only at h
       cases hw : rv32ValToWord t c with
-      | none => simp [hw] at h
+      | none => rw [hw] at h; cases h
       | some w =>
-        simp only [hw, Option.map_some, Option.some.injEq] at h; subst h
+        rw [hw] at h; injection h with h; subst h
         exact ⟨b, pubPlainSeq_emitLi32 rd w b hsp hra ht3⟩
 
 theorem pubPlainSeq_emitMaskWidth (rd : Reg) (n : Nat) (b : Bool)
@@ -1443,34 +1336,42 @@ theorem pubPlainSeq_emitMaskWidth (rd : Reg) (n : Nat) (b : Bool)
     PubPlainSeq (emitMaskWidth rd n) b b := by
   have hdec : (decide (rd ≠ .sp) && decide (rd ≠ .ra) && decide (rd ≠ .t3)) = true := by
     simp only [hsp, hra, ht3, ne_eq, not_false_eq_true, decide_true, Bool.and_self]
-  unfold emitMaskWidth
-  split
-  · exact .cons (.plainZkt (by exact hdec) b) (.nil b)
-  · exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
-  · exact .nil b
+  match n with
+  | 8 => unfold emitMaskWidth; exact .cons (.plainZkt (by exact hdec) b) (.nil b)
+  | 16 =>
+    unfold emitMaskWidth
+    exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact .nil b
 
 theorem pubPlainSeq_emitSextFrom (rd : Reg) (n : Nat) (b : Bool)
     (hsp : rd ≠ .sp) (hra : rd ≠ .ra) (ht3 : rd ≠ .t3) :
     PubPlainSeq (emitSextFrom rd n) b b := by
   have hdec : (decide (rd ≠ .sp) && decide (rd ≠ .ra) && decide (rd ≠ .t3)) = true := by
     simp only [hsp, hra, ht3, ne_eq, not_false_eq_true, decide_true, Bool.and_self]
-  unfold emitSextFrom
-  split
-  · exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
-  · exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
-  · exact .nil b
+  match n with
+  | 8 =>
+    unfold emitSextFrom
+    exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
+  | 16 =>
+    unfold emitSextFrom
+    exact .cons (.plainZkt (by exact hdec) b) (.cons (.plainZkt (by exact hdec) b) (.nil b))
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact .nil b
 
-theorem pubPlainSeq_emitMaskShiftAmt (n : Nat) (b : Bool) :
+private theorem pubPlainSeq_emitMaskShiftAmt (n : Nat) (b : Bool) :
     PubPlainSeq (emitMaskShiftAmt n) b b := by
-  unfold emitMaskShiftAmt
-  split
-  · exact .cons (.plainZkt (by decide) b) (.nil b)
-  · exact .cons (.plainZkt (by decide) b) (.nil b)
-  · exact .nil b
+  match n with
+  | 8 | 16 => exact .cons (.plainZkt (by decide) b) (.nil b)
+  | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7
+  | 9 | 10 | 11 | 12 | 13 | 14 | 15
+  | _ + 17 => exact .nil b
 
-theorem pubPlainSeq_emitCmp (o : CmpOp) (n : Nat) (b : Bool) :
+private theorem pubPlainSeq_emitCmp (o : CmpOp) (n : Nat) (b : Bool) :
     PubPlainSeq (emitCmp o n) b b := by
-  cases o <;> simp only [emitCmp]
+  cases o <;> dsimp only [emitCmp]
   all_goals
     repeat (apply PubPlainSeq.append)
     all_goals first
@@ -1647,16 +1548,19 @@ theorem pubPlainSeq_emitStoreRegsToSlots :
       emitStoreRegsToSlots regs slot n = some ds →
       (∀ r ∈ regs, r ≠ .ra) →
       ∀ b0, ∃ b', PubPlainSeq ds b0 b'
-  | _, _, 0, ds, h, _, b0 => by
-    simp only [emitStoreRegsToSlots, Option.some.injEq] at h; subst h
+  | regs, _, 0, ds, h, _, b0 => by
+    have heq : ds = [] := by
+      cases regs <;> (change some [] = some ds at h; exact (Option.some.inj h).symm)
+    subst heq
     exact ⟨b0, .nil b0⟩
   | [], _, _ + 1, _, h, _, _ => by cases h
   | r :: rs, slot, n + 1, ds, h, hra, b0 => by
-    simp only [emitStoreRegsToSlots] at h
+    change (emitStoreRegsToSlots rs (slot + 1) n).map
+      (fun rest => emitStoreSlot r slot ++ rest) = some ds at h
     cases hrest : emitStoreRegsToSlots rs (slot + 1) n with
-    | none => simp [hrest] at h
+    | none => rw [hrest] at h; cases h
     | some cRest =>
-      simp only [hrest, Option.map_some, Option.some.injEq] at h; subst h
+      rw [hrest] at h; injection h with h; subst h
       obtain ⟨b1, hst⟩ := pubPlainSeq_emitStoreSlot r slot b0 (hra r List.mem_cons_self)
       obtain ⟨b2, hrec⟩ := pubPlainSeq_emitStoreRegsToSlots hrest
         (fun r' hr' => hra r' (List.mem_cons_of_mem _ hr')) b1
@@ -1667,47 +1571,53 @@ theorem pubPlainSeq_emitLoadArgsToRegs (slotOf : Nat → Nat) :
       emitLoadArgsToRegs slotOf regs args = some ds →
       (∀ r ∈ regs, r ≠ .sp ∧ r ≠ .ra ∧ r ≠ .t3) →
       ∀ b0, ∃ b', PubPlainSeq ds b0 b'
-  | _, [], (), ds, h, _, b0 => by
-    simp only [emitLoadArgsToRegs, Option.some.injEq] at h; subst h
+  | regs, [], (), ds, h, _, b0 => by
+    have heq : ds = [] := by
+      cases regs <;> (change some [] = some ds at h; exact (Option.some.inj h).symm)
+    subst heq
     exact ⟨b0, .nil b0⟩
   | [], _ :: _, _, _, h, _, _ => by cases h
-  | r :: rs, _ :: _, (a, as), ds, h, hok, b0 => by
-    simp only [emitLoadArgsToRegs] at h
+  | r :: rs, t :: _, (a, as), ds, h, hok, b0 => by
+    change (match emitLoadArg r t a slotOf, emitLoadArgsToRegs slotOf rs as with
+      | some cA, some cRest => some (cA ++ cRest)
+      | _, _ => none) = some ds at h
     cases hA : emitLoadArg r _ a slotOf with
-    | none => simp [hA] at h
+    | none => rw [hA] at h; cases h
     | some cA =>
       cases hRest : emitLoadArgsToRegs slotOf rs as with
-      | none => simp [hA, hRest] at h
+      | none => rw [hA, hRest] at h; cases h
       | some cRest =>
-        simp only [hA, hRest, Option.some.injEq] at h; subst h
+        rw [hA, hRest] at h; injection h with h; subst h
         have hr := hok r List.mem_cons_self
         obtain ⟨b1, hpA⟩ := pubPlainSeq_emitLoadArg hA hr.1 hr.2.1 hr.2.2 b0
         obtain ⟨b2, hpRest⟩ := pubPlainSeq_emitLoadArgsToRegs slotOf hRest
           (fun r' hr' => hok r' (List.mem_cons_of_mem _ hr')) b1
         exact ⟨b2, hpA.append hpRest⟩
 
-theorem pubPlainSeq_emitArgsToTmp (slotOf : Nat → Nat) :
+private theorem pubPlainSeq_emitArgsToTmp (slotOf : Nat → Nat) :
     ∀ {ts : List Ty} {args : Tup (Arg K) ts} {tmpSlot : Nat} {ds : List Directive},
       emitArgsToTmp slotOf args tmpSlot = some ds →
       ∀ b0, ∃ b', PubPlainSeq ds b0 b'
   | [], (), _, ds, h, b0 => by
-    simp only [emitArgsToTmp, Option.some.injEq] at h; subst h
+    change some [] = some ds at h; injection h with h; subst h
     exact ⟨b0, .nil b0⟩
-  | _ :: _, (a, as), tmpSlot, ds, h, b0 => by
-    simp only [emitArgsToTmp] at h
+  | t :: _, (a, as), tmpSlot, ds, h, b0 => by
+    change (match emitLoadArg .t0 t a slotOf, emitArgsToTmp slotOf as (tmpSlot + 1) with
+      | some cA, some cRest => some (cA ++ emitStoreSlot .t0 tmpSlot ++ cRest)
+      | _, _ => none) = some ds at h
     cases hA : emitLoadArg .t0 _ a slotOf with
-    | none => simp [hA] at h
+    | none => rw [hA] at h; cases h
     | some cA =>
       cases hRest : emitArgsToTmp slotOf as (tmpSlot + 1) with
-      | none => simp [hA, hRest] at h
+      | none => rw [hA, hRest] at h; cases h
       | some cRest =>
-        simp only [hA, hRest, Option.some.injEq] at h; subst h
+        rw [hA, hRest] at h; injection h with h; subst h
         obtain ⟨b1, hpA⟩ := pubPlainSeq_emitLoadArg hA (by decide) (by decide) (by decide) b0
         obtain ⟨b2, hst⟩ := pubPlainSeq_emitStoreSlot .t0 tmpSlot b1 (by decide)
         obtain ⟨b3, hpRest⟩ := pubPlainSeq_emitArgsToTmp slotOf hRest b2
         exact ⟨b3, (hpA.append hst).append hpRest⟩
 
-theorem pubPlainSeq_emitCopyFromTmp :
+private theorem pubPlainSeq_emitCopyFromTmp :
     ∀ (moves : List (Nat × Nat)) (tmpSlot : Nat) (b0 : Bool),
       ∃ b', PubPlainSeq (emitCopyFromTmp moves tmpSlot) b0 b'
   | [], _, b0 => ⟨b0, .nil b0⟩
@@ -1724,108 +1634,17 @@ theorem pubPlainSeq_emitParallelArgMoves {ts : List Ty} {args : Tup (Arg K) ts}
     ∃ b', PubPlainSeq ds b0 b' := by
   unfold emitParallelArgMoves at h
   cases hp1 : emitArgsToTmp slotOf args tmpBase with
-  | none => simp [hp1] at h
+  | none => rw [hp1] at h; cases h
   | some c1 =>
-    simp only [hp1, Option.map_some, Option.some.injEq] at h; subst h
+    rw [hp1] at h; injection h with h; subst h
     obtain ⟨b1, h1⟩ := pubPlainSeq_emitArgsToTmp slotOf hp1 b0
     obtain ⟨b2, h2⟩ := pubPlainSeq_emitCopyFromTmp (dstSlotPairs dstBase ts.length) tmpBase b1
     exact ⟨b2, h1.append h2⟩
 
-
-/-- Simultaneous lockstep induction on `PubPlainSeq subP`: advances a `subHost subP` derivation
-(`hevMid`, producing `P`) and an enclosing `subHost pFull` derivation (`hevFull`, continuing to `Q`)
-together in one pass using `step1_and`. -/
-private theorem stepCT_lockstep_pair_aux [hHost : Host]
-    {pFull : Program} {k0 : Nat} (hk0 : WP.IsInfixAt pFull (@Host.prog hHost) k0)
-    (hnoLbl : Kraken.Program.labels pFull = []) (husedFull : Program.usedLabels pFull = [])
-    {pMid : Program} {kMid : Nat} (hkMid : WP.IsInfixAt pMid (@Host.prog hHost) kMid)
-    (hnoLblMid : Kraken.Program.labels pMid = [])
-    {subP : Program} {b₁ b₂ : Bool} (hsub : PubPlainSeq subP b₁ b₂) :
-    ∀ {i0 j0 : Nat} {P Q : MachineData 32 → Prop} {s : MachineData 32}
-      {ps : PubState} {tr : Kraken.RISCV.CT.LeakTrace 32},
-      k0 + i0 = kMid + j0 →
-      WP.IsInfixAt subP pFull i0 →
-      WP.IsInfixAt subP pMid j0 →
-      ps.k = k0 + i0 →
-      PubStateAgrees ps s →
-      (b₁ = true → ps.t3.isSome = true) →
-      Eventually (step1 .rv32im (@Host.exe (@subHost hHost pMid kMid hkMid hnoLblMid)))
-        (fun st => (st.pc = @Host.addrOf hHost (kMid + pMid.length) ∧ P st.data) ∨ False)
-        ⟨s, @Host.addrOf hHost (kMid + j0)⟩ →
-      Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
-        (fun st => (st.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st.data) ∨ False)
-        ⟨s, @Host.addrOf hHost (k0 + i0)⟩ →
-      Eventually (stepCT .rv32im .zkt (@Host.exe hHost))
-        (fun st => st.ms.pc = @Host.addrOf hHost (k0 + i0 + subP.length) ∧
-          Eventually (step1 .rv32im (@Host.exe (@subHost hHost pMid kMid hkMid hnoLblMid)))
-            (fun st' => (st'.pc = @Host.addrOf hHost (kMid + pMid.length) ∧ P st'.data) ∨ False)
-            st.ms ∧
-          Eventually (step1 .rv32im (@Host.exe (@subHost hHost pFull k0 hk0 hnoLbl)))
-            (fun st' => (st'.pc = @Host.addrOf hHost (k0 + pFull.length) ∧ Q st'.data) ∨ False)
-            st.ms ∧
-          ∃ ps' Δ,
-            PubStateAgrees ps' st.ms.data ∧
-            ps'.k = k0 + i0 + subP.length ∧ ps'.sp = ps.sp ∧ ps'.raReg = ps.raReg ∧
-            ps'.raStack = ps.raStack ∧ ps'.retIdxStack = ps.retIdxStack ∧
-            (b₂ = true → ps'.t3.isSome = true) ∧
-            PubSteps ps [] Δ ps' ∧
-            st.leak = tr ++ Δ)
-        ⟨⟨s, @Host.addrOf hHost (k0 + i0)⟩, tr⟩ := by
-  induction hsub with
-  | nil b =>
-    intro i0 j0 P Q s ps tr hEq _ _ hk hag ht3b hevMid hevFull
-    rw [← hEq] at hevMid
-    exact .done _
-      ⟨rfl, hevMid, hevFull, ps, [], hag, hk, rfl, rfl, rfl, rfl, ht3b, .refl ps, by simp⟩
-  | @cons d ds b₁ b₂ b₃ hdStep hds ih =>
-    intro i0 j0 P Q s ps tr hEq hinfF hinfM hk hag ht3b hevMid hevFull
-    obtain ⟨hdF, hdsF⟩ := hinfF.cons
-    obtain ⟨hdM, hdsM⟩ := hinfM.cons
-    obtain ⟨ins, rfl⟩ := pubPlainStep_is_instr hdStep
-    have hi0 : i0 < pFull.length := (List.getElem?_eq_some_iff.mp hdF).1
-    have hj0 : j0 < pMid.length := (List.getElem?_eq_some_iff.mp hdM).1
-    have husedIns : ins.op.usedLabels = [] := by
-      have hmem : Kraken.Directive.instr ins ∈ pFull := List.mem_of_getElem? hdF
-      cases h : ins.op.usedLabels with
-      | nil => rfl
-      | cons l ls =>
-        have hlin : l ∈ Program.usedLabels pFull :=
-          List.mem_flatMap.mpr
-            ⟨.instr ins, hmem, by simp [Directive.usedLabels, Instr.usedLabels, h]⟩
-        rw [husedFull] at hlin; cases hlin
-    have hdHost : (@Host.prog hHost)[k0 + i0]? = some (.instr ins) := by
-      have h := (WP.isInfixAt_iff_getElem?.mp hk0) i0 hi0
-      rw [List.getElem?_eq_getElem hi0] at hdF
-      injection hdF with heq
-      rwa [heq] at h
-    have hstepF := @subHost_inv_step1 hHost pFull k0 hk0 hnoLbl i0 ins hi0 hdF husedIns Q s hevFull
-    have hstepM :=
-      @subHost_inv_step1 hHost pMid kMid hkMid hnoLblMid j0 ins hj0 hdM husedIns P s hevMid
-    rw [← hEq] at hstepM
-    have hstepBoth := step1_and hstepM hstepF
-    obtain ⟨ps₁, Δ₁, hpub₁, hk₁, hsp₁, hra₁, hras₁, hret₁, ht3₁, hct₁⟩ :=
-      @pubPlainStep_exec hHost _ b₁ b₂ hdStep (k0 + i0) hdHost s ps hk hag ht3b _ hstepBoth
-    apply hct₁
-    intro s₁ ⟨hevM₁, hevF₁⟩ hag₁
-    have hEq' : k0 + (i0 + 1) = kMid + (j0 + 1) := by omega
-    have hrec := ih (i0 := i0 + 1) (j0 := j0 + 1) (P := P) (Q := Q) (s := s₁) (ps := ps₁)
-      (tr := tr ++ Δ₁) hEq' hdsF hdsM (by omega) hag₁ ht3₁
-      (by simpa [hEq', Nat.add_assoc] using hevM₁) (by simpa [Nat.add_assoc] using hevF₁)
-    refine eventually_weaken _ _ _ _ ?_ hrec
-    rintro st
-      ⟨hpc', hevM', hevF', ps₂, Δ₂, hag₂, hk₂, hsp₂, hra₂, hras₂, hret₂, ht3₂, hsteps₂, hleak₂⟩
-    have hlen :
-        k0 + (i0 + 1) + ds.length = k0 + i0 + (Kraken.Directive.instr ins :: ds).length := by
-      simp; omega
-    rw [hlen] at hpc' hk₂
-    refine ⟨hpc', hevM', hevF', ps₂, Δ₁ ++ Δ₂, hag₂, hk₂, hsp₂.trans hsp₁, hra₂.trans hra₁,
-      hras₂.trans hras₁, hret₂.trans hret₁, ht3₂,
-      PubSteps.silent hag.1 hpub₁ hsteps₂, by simpa [List.append_assoc] using hleak₂⟩
-
 /-- Execute a `PubPlainSeq` sub-slice `subP` at offset `i0` in lockstep with BOTH a prefix
 `Program.wp` (establishing `P` at `k0 + i0 + subP.length`) AND an outer `subHost` derivation
 (continuing to `Q` at `k0 + pFull.length`). -/
-theorem stepCT_lockstep_subHost_with_mid [hHost : Host]
+private theorem stepCT_lockstep_subHost_with_mid [hHost : Host]
     {pFull : Program} {k0 : Nat} (hk0 : WP.IsInfixAt pFull (@Host.prog hHost) k0)
     (hnoLbl : Kraken.Program.labels pFull = []) (husedFull : Program.usedLabels pFull = [])
     {subP : Program} {b₁ b₂ : Bool} (hsub : PubPlainSeq subP b₁ b₂)
@@ -1921,7 +1740,7 @@ theorem Host.stepCT_iff_interp_zkt [Host] {k : Nat} {i : Instr}
 
 /-- Initialize an exact-length `subHost p k0` derivation from a `[Host]`-polymorphic
 `Program.wp .rv32im p Q (fun _ _ => False) s`. -/
-theorem subHost_init_ev [hHost : Host] {p : Program} {k0 : Nat}
+private theorem subHost_init_ev [hHost : Host] {p : Program} {k0 : Nat}
     (hk0 : WP.IsInfixAt p (@Host.prog hHost) k0) (hnoLbl : Kraken.Program.labels p = [])
     {Q : MachineData 32 → Prop} {s : MachineData 32}
     (hwp : ∀ [h : Kraken.RISCV.Host], @Program.wp .rv32im h p Q (fun _ _ => False) s) :

@@ -62,14 +62,14 @@ preserving all operand, memory, branch, and indirect-jump leakage events verbati
 @[expose] def hostTraceToByte (tr : Kraken.RISCV.CT.LeakTrace 32) : Kraken.RISCV.CT.LeakTrace 32 :=
   tr.map hostEventToByte
 
-theorem hostTraceToByte_nil : hostTraceToByte [] = [] := rfl
+private theorem hostTraceToByte_nil : hostTraceToByte [] = [] := rfl
 
-theorem hostTraceToByte_append (a b : Kraken.RISCV.CT.LeakTrace 32) :
+private theorem hostTraceToByte_append (a b : Kraken.RISCV.CT.LeakTrace 32) :
     hostTraceToByte (a ++ b) = hostTraceToByte a ++ hostTraceToByte b := by
   simp [hostTraceToByte]
 
 /-- `Operation.leakEvents` never emits `.execPc`, so `hostTraceToByte` is the identity on it. -/
-theorem hostTraceToByte_operation_leakEvents [Kraken.Labels] (prof : CtProfile)
+private theorem hostTraceToByte_operation_leakEvents [Kraken.Labels] (prof : CtProfile)
     (op : Operation) (p : Std.Rco Int64) (s : MachineData 32) :
     hostTraceToByte (op.leakEvents .rv32im prof p s) = op.leakEvents .rv32im prof p s := by
   unfold hostTraceToByte Operation.leakEvents
@@ -87,7 +87,7 @@ theorem hostTraceToByte_operation_leakEvents [Kraken.Labels] (prof : CtProfile)
   open Classical in
   if h : ∃ tgt, PubRun ps₀ src tgt then Classical.choose h else []
 
-theorem pubRunTrace_eq [Host] {ps₀ : PubState} {src : LeanQbe.T.CT.LeakTrace}
+private theorem pubRunTrace_eq [Host] {ps₀ : PubState} {src : LeanQbe.T.CT.LeakTrace}
     {tgt : Kraken.RISCV.CT.LeakTrace 32} (h : PubRun ps₀ src tgt) :
     pubRunTrace ps₀ src = tgt := by
   unfold pubRunTrace
@@ -110,7 +110,7 @@ using strictly public layout and ABI parameters (zero secret dependence). -/
     | none => []
   else []
 
-theorem rv32ByteLeakTransform_eq_of_pubRun {p : Program} {fnName : String}
+private theorem rv32ByteLeakTransform_eq_of_pubRun {p : Program} {fnName : String}
     {baseAddr sp0 ra : BitVec 32}
     (hsize : baseAddr.toNat + progByteSize p < 2 ^ 32)
     (hnodup : (Kraken.Program.labels p).Nodup)
@@ -219,125 +219,14 @@ private theorem operation_interp_resolve_simple
     | _ => cases hsim
   | _ => rfl
 
-private theorem hostOfProg_label!_eq_ct {p : Program} {baseAddr : BitVec 32}
-    {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
-    {hnodup : (Kraken.Program.labels p).Nodup} {l : String}
-    (hl : l ∈ Kraken.Program.labels p) :
-    @Kraken.label! (Kraken.Executable.labels (@Host.exe (hostOfProg p baseAddr hsize hnodup))) l =
-      Int64.ofBitVec (baseAddr.zeroExtend 64) +
-        @Kraken.label! (labelsOfTable (progLabelOffsets p)) l := by
-  letI : Kraken.RISCV.Host := hostOfProg p baseAddr hsize hnodup
-  rw [Kraken.Program.labels, List.mem_filterMap] at hl
-  obtain ⟨d, hdMem, hdLbl⟩ := hl
-  cases d with
-  | label l' =>
-    simp only [Option.some.injEq] at hdLbl; cases hdLbl
-    obtain ⟨k, hk, hget⟩ := List.getElem_of_mem hdMem
-    have hpk : Host.prog[k]? = some (.label l) := by
-      change p[k]? = some (.label l); rw [List.getElem?_eq_getElem hk, hget]
-    have hhost := Host.label!_eq_addrOf hpk
-    have hlook := lookupOffset_progLabelOffsets_of_getElem? hnodup hpk
-    have hL0 : @Kraken.label! (labelsOfTable (progLabelOffsets p)) l =
-        Int64.ofNat (progByteSize (p.take k)) := by
-      apply Kraken.Labels.label!_of_label?
-      change (lookupOffset (progLabelOffsets p) l).map Int64.ofNat = _
-      rw [hlook]; rfl
-    rw [hhost, hL0, hostOfProg_addrOf]
-  | instr _ | byteArray _ | word _ _ => cases hdLbl
-
-private theorem base_add_off_toUInt64_ct (baseAddr : BitVec 32) {off : Nat}
-    (hlt : baseAddr.toNat + off < 2 ^ 32) :
-    (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toUInt64.toNat =
-      baseAddr.toNat + off := by
-  change (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toBitVec.toNat = _
-  rw [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, Int64.toBitVec_ofNat',
-    BitVec.toNat_add, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  have hbase : baseAddr.toNat < 2 ^ 32 := baseAddr.isLt
-  rw [Nat.mod_eq_of_lt (by omega : baseAddr.toNat < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : off < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off < 2 ^ 64)]
-
-private theorem nextPc_eq_addr_add4_ct (baseAddr : BitVec 32) {off : Nat}
-    (hlt : baseAddr.toNat + (off + 4) < 2 ^ 32) :
-    let pc := Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off
-    Int64.ofBitVec (((pc.toBitVec.setWidth 32) + BitVec.ofNat 32 4).zeroExtend 64) =
-      Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat (off + 4) := by
-  intro pc
-  apply Int64.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  have hpcNat : pc.toBitVec.toNat = baseAddr.toNat + off :=
-    base_add_off_toUInt64_ct baseAddr (by omega)
-  have hrhsNat : (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat (off + 4)).toBitVec.toNat =
-      baseAddr.toNat + (off + 4) :=
-    base_add_off_toUInt64_ct baseAddr hlt
-  rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth,
-    BitVec.toNat_add, BitVec.toNat_setWidth, BitVec.toNat_ofNat, hpcNat, hrhsNat]
-  rw [Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off < 2 ^ 32),
-    Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off + 4 < 2 ^ 32),
-    Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off + 4 < 2 ^ 64)]
-  omega
-
-private theorem base_add_off_eq_ofBitVec32_ct (baseAddr : BitVec 32) {off : Nat}
-    (hlt : baseAddr.toNat + off < 2 ^ 32) :
-    Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off =
-      Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 off).zeroExtend 64) := by
-  apply Int64.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  have hlhs := base_add_off_toUInt64_ct baseAddr hlt
-  have hrhs : (Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 off).zeroExtend 64)).toBitVec.toNat =
-      (baseAddr + BitVec.ofNat 32 off).toNat := by
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
-    exact Nat.mod_eq_of_lt (Nat.lt_trans (baseAddr + BitVec.ofNat 32 off).isLt (by decide))
-  change (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toBitVec.toNat = _ at hlhs
-  rw [hlhs, hrhs, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : off < 2 ^ 32), Nat.mod_eq_of_lt hlt]
-
-private theorem progByteSize_take_le_ct :
-    ∀ (p : Program) (k : Nat), progByteSize (p.take k) ≤ progByteSize p
-  | [], _ => by simp [progByteSize]
-  | _ :: _, 0 => Nat.zero_le _
-  | d :: ds, k + 1 => by
-    simp only [List.take_succ_cons, progByteSize]
-    exact Nat.add_le_add_left (progByteSize_take_le_ct ds k) _
-
-private theorem ite_all_mono_ct {w : Nat} {c : Prop} [Decidable c]
-    {a₁ a₂ b₁ b₂ : Effects w} {post : MachineState w → Prop}
-    (h : (if c then a₁ else b₁).All post)
-    (ha : c → a₁.All post → a₂.All post) (hb : ¬ c → b₁.All post → b₂.All post) :
-    (if c then a₂ else b₂).All post := by
-  by_cases hc : c
-  · simp only [hc, ↓reduceIte] at h ⊢; exact ha hc h
-  · simp only [hc, ↓reduceIte] at h ⊢; exact hb hc h
-
-private theorem operation_interp_all_mono_ct [Kraken.Labels] (op : Operation)
-    (p : Std.Rco Int64) (s : MachineData 32)
-    {next : MachineData 32 → Effects 32}
-    {jmp₁ jmp₂ : Int64 → MachineData 32 → Effects 32}
-    {post : MachineState 32 → Prop}
-    (hjmp : ∀ a s', (jmp₁ a s').All post → (jmp₂ a s').All post)
-    (h : (op.interp .rv32im p s next jmp₁).All post) :
-    (op.interp .rv32im p s next jmp₂).All post := by
-  cases op with
-  | JAL _ _ => exact hjmp _ _ h
-  | JALR _ _ _ =>
-    dsimp only [Operation.interp] at h ⊢
-    exact ite_all_mono_ct h (fun _ => id) (fun _ => hjmp _ _)
-  | BEQ _ _ _ | BNE _ _ _ | BLT _ _ _ | BGE _ _ _ | BLTU _ _ _ | BGEU _ _ _ =>
-    dsimp only [Operation.interp] at h ⊢
-    exact ite_all_mono_ct h (fun _ => hjmp _ _) (fun _ => id)
-  | _ => exact h
-
-private theorem executable_stutter_ct {p : Program} {baseAddr : BitVec 32}
+private theorem stepCTDelta_stutter_ct {p : Program} {baseAddr : BitVec 32}
     {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
     {hnodup : (Kraken.Program.labels p).Nodup}
     (hcode : ∀ d ∈ p, (∃ ins, d = .instr ins) ∨ (∃ lbl, d = .label lbl))
     {st : MachineState 32}
     (hno : ∀ k ins, p[k]? = some (.instr ins) →
       st.pc ≠ @Host.addrOf (hostOfProg p baseAddr hsize hnodup) k) :
-    Executable.step .rv32im (@Host.exe (hostOfProg p baseAddr hsize hnodup)) st .done =
-        .done st ∧
-      stepCTDelta .rv32im .zkt (@Host.exe (hostOfProg p baseAddr hsize hnodup)) st = [] := by
+    stepCTDelta .rv32im .zkt (@Host.exe (hostOfProg p baseAddr hsize hnodup)) st = [] := by
   letI h : Kraken.RISCV.Host := hostOfProg p baseAddr hsize hnodup
   letI : Kraken.Layout p := h.layout.toLayout
   have hall0 : Kraken.ZeroSizePrefix ((@Host.exe h).directivesAtAddress st.pc) [] := by
@@ -352,19 +241,12 @@ private theorem executable_stutter_ct {p : Program} {baseAddr : BitVec 32}
       unfold Kraken.Layout.size layoutOfProg
       rw [List.getElem?_eq_getElem i.isLt, hlbl']
   letI := (@Host.exe h).labels
-  constructor
-  · unfold Executable.step; dsimp only
-    change Directives.interp .rv32im ((p.toExecutable).directivesAtAddress st.pc) st.data st.pc _ =
-      _
-    rw [Directives.interp_directivesAtAddress_of_zeroSizePrefix (p := p) (l := h.layout.toLayout)
-      .rv32im hall0]
-    rfl
-  · unfold stepCTDelta
-    change Directives.stepCTDelta .rv32im .zkt
-      ((p.toExecutable).directivesAtAddress st.pc) st.data st.pc = []
-    rw [Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix
-      (p := p) (l := h.layout.toLayout) .rv32im .zkt hall0]
-    rfl
+  unfold stepCTDelta
+  change Directives.stepCTDelta .rv32im .zkt
+    ((p.toExecutable).directivesAtAddress st.pc) st.data st.pc = []
+  rw [Directives.stepCTDelta_directivesAtAddress_of_zeroSizePrefix
+    (p := p) (l := h.layout.toLayout) .rv32im .zkt hall0]
+  rfl
 
 private theorem validPc_of_eventually_ct {p : Program} {baseAddr : BitVec 32}
     {hsize : baseAddr.toNat + progByteSize p < 2 ^ 32}
@@ -388,7 +270,7 @@ private theorem validPc_of_eventually_ct {p : Program} {baseAddr : BitVec 32}
       rw [← eventually_stepCT_erasure_iff .rv32im .zkt _ st.ms st.leak]
       rcases st with ⟨ms, lk⟩
       exact eventually_weaken _ _ _ _ hQra hev
-    exact (eventually_step1_of_stutter (executable_stutter_ct hcode hno).1 hev1)
+    exact eventually_step1_of_stutter (executable_step_stutter_of_no_instr_at hcode hno) hev1
 
 /-- **Directive-to-ByteSem Constant-Time Soundness Bridge (`stepCT_implies_byteStepCT`):**
 lifts any terminating `Eventually (stepCT .rv32im .zkt Host.exe)` derivation on an assembled
@@ -431,7 +313,7 @@ theorem stepCT_implies_byteStepCT
       rw [hraNat]
       exact ⟨ra.isLt, hraAlign⟩
     · obtain ⟨_, _, hjmod, hjle, _⟩ := hinstr j ins' hpj
-      rw [hostOfProg_addrOf, base_add_off_toUInt64_ct baseAddr (by omega)]
+      rw [hostOfProg_addrOf, base_add_off_toUInt64_toNat baseAddr (by omega)]
       exact ⟨by omega, by omega⟩
   suffices ∀ st₀,
       Eventually (stepCT .rv32im .zkt (@Host.exe h))
@@ -466,7 +348,7 @@ theorem stepCT_implies_byteStepCT
         have hpcBase : s.ms.pc = base64 + Int64.ofNat off := by
           rw [hpcK, hostOfProg_addrOf]
         have hpcNat : s.ms.pc.toUInt64.toNat = baseAddr.toNat + off := by
-          rw [hpcBase]; exact base_add_off_toUInt64_ct baseAddr (by omega)
+          rw [hpcBase]; exact base_add_off_toUInt64_toNat baseAddr (by omega)
         have hinImg : pcInImage baseAddr img.size s.ms.pc := by
           unfold pcInImage; dsimp only; rw [hpcNat]
           exact ⟨Nat.le_of_lt hfit, by omega, by omega⟩
@@ -488,14 +370,14 @@ theorem stepCT_implies_byteStepCT
         have hnextPc :
             Int64.ofBitVec (((s.ms.pc.toBitVec.setWidth 32) + BitVec.ofNat 32 4).zeroExtend 64) =
               @Host.addrOf h (k + 1) := by
-          rw [hpcBase, haddrSucc]; exact nextPc_eq_addr_add4_ct baseAddr (by omega)
+          rw [hpcBase, haddrSucc]; exact nextPc_eq_addr_add4 baseAddr (by omega)
         have hlbls : ∀ l ∈ ins.op.usedLabels,
             @Kraken.label! (Kraken.Executable.labels (@Host.exe h)) l =
               base64 + @Kraken.label! (labelsOfTable (progLabelOffsets p)) l := by
           intro l hl
           have hmem : l ∈ p.usedLabels :=
             List.mem_flatMap.mpr ⟨.instr ins, List.mem_of_getElem? hpk, hl⟩
-          exact hostOfProg_label!_eq_ct (hbound hmem)
+          exact hostOfProg_label!_eq (hbound hmem)
         have hstepHost :
             (@Operation.interp (Kraken.Executable.labels (@Host.exe h)) .rv32im ins.op
               spanBase s.ms.data
@@ -554,7 +436,7 @@ theorem stepCT_implies_byteStepCT
                 @Instr.leakEvents (Kraken.Executable.labels (@Host.exe h)) .rv32im .zkt ins
                   spanBase s.ms.data⟩,
                hmid, rfl, by dsimp only; rw [hleakEq, hpcBase]⟩) _ ?_
-          refine @operation_interp_all_mono_ct ⟨fun _ => none⟩ ins'.op spanBase s.ms.data _ _ _ _
+          refine @operation_interp_all_mono ⟨fun _ => none⟩ ins'.op spanBase s.ms.data _ _ _ _
             ?_ hstepHost
           intro tgt d' hmid
           have hvt := validPc_of_eventually_ct hcode (fun _ hq => hq.1) (hcont ⟨⟨d', tgt⟩, _⟩ hmid)
@@ -577,13 +459,14 @@ theorem stepCT_implies_byteStepCT
           rwa [← hmsEq, ← hlkEq] at hrec
     · have hno : ∀ k ins, p[k]? = some (.instr ins) → s.ms.pc ≠ @Host.addrOf h k :=
         fun k ins hk heq => hpc ⟨k, ins, hk, heq⟩
-      obtain ⟨hstut1, hstutD⟩ := executable_stutter_ct hcode hno
+      have hstut1 := executable_step_stutter_of_no_instr_at hcode hno
+      have hstutD := stepCTDelta_stutter_ct hcode hno
       unfold stepCT step1 at hstep
       rw [hstut1, hstutD, List.append_nil] at hstep
       exact ih s hstep
 
 /-- Entry-label Host-to-ByteSem Constant-Time Soundness Bridge (`host_to_byteSemCT_of_assemble`). -/
-theorem host_to_byteSemCT_of_assemble
+private theorem host_to_byteSemCT_of_assemble
     {p : Program} {img : ByteArray} {tbl : List (String × Nat)}
     {entryLbl : String} {entryOff : Nat}
     {baseAddr ra : BitVec 32} {P : MachineState 32 → Kraken.RISCV.CT.LeakTrace 32 → Prop}
@@ -615,12 +498,12 @@ theorem host_to_byteSemCT_of_assemble
   have hentry' : lookupOffset (progLabelOffsets p) entryLbl = some entryOff := htbl ▸ hentry
   obtain ⟨kEntry, hpk, hoffEq⟩ := exists_getElem?_of_lookupOffset_progLabelOffsets hentry'
   have hoffLe : entryOff ≤ progByteSize p := by
-    rw [hoffEq]; exact progByteSize_take_le_ct p kEntry
+    rw [hoffEq]; exact progByteSize_take_le p kEntry
   have hpcEq : @Kraken.label! (Kraken.Executable.labels (@Host.exe h)) entryLbl =
       Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 entryOff).zeroExtend 64) := by
     have hl := @Host.label!_eq_addrOf h entryLbl kEntry hpk
     rw [hl, hostOfProg_addrOf, ← hoffEq]
-    exact base_add_off_eq_ofBitVec32_ct baseAddr (by omega)
+    exact base_add_off_eq_ofBitVec32 baseAddr (by omega)
   have hev0 := hhost kEntry hpk
   rw [hpcEq] at hev0
   have hevB0 := stepCT_implies_byteStepCT hasm hsim halign hfit hraAlign hraOut hbound hev0
@@ -791,15 +674,21 @@ theorem compileRv32_byteSemCT_sound_framed
   obtain ⟨_, hnodup, hszEq, _, _, _⟩ := assembleProg_props hasm
   have hsize : baseAddr.toNat + progByteSize prog < 2 ^ 32 := by omega
   have hcomp' := hcomp
-  simp only [compileTFlatModule] at hcomp'
+  change (match compileTFlatFn f, (some [] : Option Program) with
+    | some codeF, some codeTail => some (.label f.name :: (codeF ++ codeTail))
+    | _, _ => none) = some prog at hcomp'
   cases hfComp : compileTFlatFn f with
-  | none => simp [hfComp] at hcomp'
+  | none => rw [hfComp] at hcomp'; cases hcomp'
   | some codeF =>
-    simp only [hfComp, Option.some.injEq, List.append_nil] at hcomp'
+    rw [hfComp] at hcomp'
+    dsimp only at hcomp'
+    rw [List.append_nil] at hcomp'
+    injection hcomp' with hcomp'
     have hprogEq : prog = .label f.name :: codeF := hcomp'.symm
     have hchkF : checkTFlatFn [] f = true := by
       have h := hchk
-      simp only [checkTFlatModule, checkTFlatFnsAcyclic, Bool.and_eq_true] at h
+      dsimp only [checkTFlatModule, checkTFlatFnsAcyclic] at h
+      simp only [Bool.and_eq_true] at h
       exact h.2.1
     have hboundGe : fnFrameBytes f ≤ bound := by
       rw [hboundEq]; exact fnFrameBytes_le_fnStackBound [f] f

@@ -161,14 +161,14 @@ theorem ctMemEqual32_toTFlat :
       ctMemEqual32Fn.as.length 0 = ctMemEqual32Flat := by
   rfl
 
-theorem ctMemEqual32Flat_wfCheck :
+private theorem ctMemEqual32Flat_wfCheck :
     ctMemEqual32Flat.wfCheck (pushTypes ctMemEqual32Fn.as []) [] = true := by
   rfl
 
-theorem ctMemEqual32Flat_noHlt : ctMemEqual32Flat.noHlt = true := by
+private theorem ctMemEqual32Flat_noHlt : ctMemEqual32Flat.noHlt = true := by
   rfl
 
-theorem ctMemEqual32_denoteFunc :
+private theorem ctMemEqual32_denoteFunc :
     denoteFunc (as := ctMemEqual32Fn.as) ctMemEqual32Flat = ctMemEqual32Fn.body := by
   rfl
 
@@ -345,7 +345,8 @@ theorem ctMemEqual32_isSmoothCT_gen (prof : DoitProfile) (Γ : WpEnvG LeakTrace)
             ctMemEqual32LoopLeak xPtr yPtr (k + 1) (n - (k + 1)) =
           tr₀ ++ ctMemEqual32PubLeak xPtr yPtr n := by
         rw [hrem_eq] at htr
-        simpa [ctMemEqual32LoopLeak, List.append_assoc] using htr
+        dsimp only [ctMemEqual32LoopLeak] at htr
+        simpa [List.append_assoc] using htr
       have hinv' :
           ((acc ||| (xs[k] ^^^ ys[k])) = 0#32 ∧ xs.drop (k + 1) = ys.drop (k + 1)) ↔ xs = ys := by
         rw [bv32_or_eq_zero_iff, bv32_xor_eq_zero_iff, ← hinv,
@@ -368,7 +369,9 @@ theorem ctMemEqual32_isSmoothCT_gen (prof : DoitProfile) (Γ : WpEnvG LeakTrace)
           [.retFn]) =
           tr₀ ++ ctMemEqual32PubLeak xPtr yPtr n
       rw [hlt_false]
-      simp only [List.append_nil, Nat.sub_self, ctMemEqual32LoopLeak] at htr ⊢
+      rw [Nat.sub_self] at htr
+      dsimp only [ctMemEqual32LoopLeak] at htr
+      simp only [List.append_nil] at htr ⊢
       have hdrop_x : xs.drop n = [] := List.drop_eq_nil_of_le (by omega)
       have hdrop_y : ys.drop n = [] := List.drop_eq_nil_of_le (by omega)
       rw [hdrop_x, hdrop_y] at hinv

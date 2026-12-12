@@ -166,7 +166,7 @@ private theorem wp_rv32im_preserves_csrs {p : Program}
   · exact Or.inr he
 
 /-- Reusable framing combinator for unary `OpCode` lowering (`emitUnOp`). -/
-theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
+private theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
     {dstSlot : Nat} {slotOf : Nat → Nat} {code : List Directive}
     (hemit : emitUnOp t a body dstSlot slotOf = some code)
     {slots : List (BitVec 32)} {R : Mem 32 → Prop} {va : Val t} {vr : Val u}
@@ -214,7 +214,7 @@ theorem emitUnOp_wp {t u : Ty} {a : Arg K t} {body : List Directive}
     · exact wp_rv32im_preserves_csrs (hbody r1 hscr1 hv0)
 
 /-- Reusable framing combinator for binary `OpCode` lowering (`emitBinOp`). -/
-theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
+private theorem emitBinOp_wp {t u : Ty} {a b : Arg K t} {body : List Directive}
     {dstSlot : Nat} {slotOf : Nat → Nat} {code : List Directive}
     (hemit : emitBinOp t a b body dstSlot slotOf = some code)
     {slots : List (BitVec 32)} {R : Mem 32 → Prop} {va vb : Val t} {vr : Val u}
@@ -280,7 +280,11 @@ end OpCombinators
 
 private theorem rv32ValHolds_bits_iff {w : BitVec 32} {n : Nat} (hn : n = 8 ∨ n = 16 ∨ n = 32)
     {v : BitVec n} : Rv32ValHolds w (.bits n) v ↔ w = v.zeroExtend 32 := by
-  rcases hn with rfl | rfl | rfl <;> simp [Rv32ValHolds, BitVec.zeroExtend]
+  rcases hn with rfl | rfl | rfl
+  · exact Iff.rfl
+  · exact Iff.rfl
+  · dsimp only [Rv32ValHolds]
+    simp only [BitVec.zeroExtend, BitVec.setWidth_eq]
 
 private theorem scratchOnly_set_t0 {r1 r2 : RegFile 32} (h : ScratchOnly r1 r2) (v : BitVec 32) :
     ScratchOnly r1 (r2.set .t0 v) :=
@@ -388,8 +392,8 @@ private theorem body_bit_bool_wp {op : Operation}
     s' = { s with regs := r2.set .t0 (f32 (r2.get .t0) (r2.get .t1)), dmem := s.dmem }) (E₁ := E)
   · rintro _ rfl
     refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-    simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)]
-    rw [ha, hb, hf]
+    dsimp only [Rv32ValHolds]
+    rw [RegFile.get_set_same _ (by decide), ha, hb, hf]
   · exact fun _ _ h => h
   · exact hop r2
 
@@ -505,15 +509,20 @@ private theorem body_ashr_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
   exact ⟨trivial, scratchOnly_set_t0 (scratchOnly_set_t1 (scratchOnly_set_t0 hscr _) _) _,
     (rv32ValHolds_bits_iff hn').mpr rfl⟩
 
-private theorem body_sdiv_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
-    {r2 : RegFile 32} {a b : BitVec n} (hdef : sdivDefined a b = true)
+private theorem body_sdiv_srem_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
+    {op : Operation} {f32 : BitVec 32 → BitVec 32 → BitVec 32} {res : BitVec n}
+    {r2 : RegFile 32} {a b : BitVec n}
+    (hop : ∀ {s0 : MachineData 32} {P : MachineData 32 → Prop},
+      P { s0 with regs := s0.regs.set .t0 (f32 (s0.regs.get .t0) (s0.regs.get .t1)) } →
+      Program.wp .rv32im [.instr ⟨op⟩] P E s0)
+    (heq : (f32 (a.signExtend 32) (b.signExtend 32)).setWidth n = res)
     (hscr : ScratchOnly s.regs r2)
     (ha : Rv32ValHolds (r2.get .t0) (.bits n) a)
     (hb : Rv32ValHolds (r2.get .t1) (.bits n) b) :
-    Program.wp .rv32im (emitSextFrom .t0 n ++ emitSextFrom .t1 n ++ [.instr ⟨.DIV .t0 .t0 .t1⟩] ++
+    Program.wp .rv32im (emitSextFrom .t0 n ++ emitSextFrom .t1 n ++ [.instr ⟨op⟩] ++
         emitMaskWidth .t0 n)
       (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
-        Rv32ValHolds (s3.regs.get .t0) (.bits n) (a.sdiv b))
+        Rv32ValHolds (s3.regs.get .t0) (.bits n) res)
       E { s with regs := r2, dmem := s.dmem } := by
   have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
   have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
@@ -522,40 +531,13 @@ private theorem body_sdiv_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
   apply Program.wp_append; apply Program.wp_append; apply Program.wp_append
   apply emitSextFrom_wp .t0 (by decide) hn'
   apply emitSextFrom_wp .t1 (by decide) hn'
-  apply wp_div
+  apply hop
   apply emitMaskWidth_wp .t0 (by decide) hn'
   simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
     RegFile.get_set_same _ (show Reg.t1 ≠ .x0 by decide),
     RegFile.get_set_of_ne _ (show Reg.t0 ≠ .t1 by decide),
     RegFile.get_set_of_ne _ (show Reg.t1 ≠ .t0 by decide),
-    RegFile.set_set_same, ht0, ht1, setWidth_zeroExtend_eq hn32, sdiv_subword hn a b hdef]
-  exact ⟨trivial, scratchOnly_set_t0 (scratchOnly_set_t1 (scratchOnly_set_t0 hscr _) _) _,
-    (rv32ValHolds_bits_iff hn').mpr rfl⟩
-
-private theorem body_srem_sub_wp {n : Nat} (hn : n = 8 ∨ n = 16)
-    {r2 : RegFile 32} {a b : BitVec n} (hdef : sdivDefined a b = true)
-    (hscr : ScratchOnly s.regs r2)
-    (ha : Rv32ValHolds (r2.get .t0) (.bits n) a)
-    (hb : Rv32ValHolds (r2.get .t1) (.bits n) b) :
-    Program.wp .rv32im (emitSextFrom .t0 n ++ emitSextFrom .t1 n ++ [.instr ⟨.REM .t0 .t0 .t1⟩] ++
-        emitMaskWidth .t0 n)
-      (fun s3 => s3.dmem = s.dmem ∧ ScratchOnly s.regs s3.regs ∧
-        Rv32ValHolds (s3.regs.get .t0) (.bits n) (a.srem b))
-      E { s with regs := r2, dmem := s.dmem } := by
-  have hn32 : n ≤ 32 := by rcases hn with rfl | rfl <;> decide
-  have hn' : n = 8 ∨ n = 16 ∨ n = 32 := hn.imp id Or.inl
-  have ht0 := (rv32ValHolds_bits_iff hn').mp ha
-  have ht1 := (rv32ValHolds_bits_iff hn').mp hb
-  apply Program.wp_append; apply Program.wp_append; apply Program.wp_append
-  apply emitSextFrom_wp .t0 (by decide) hn'
-  apply emitSextFrom_wp .t1 (by decide) hn'
-  apply wp_rem
-  apply emitMaskWidth_wp .t0 (by decide) hn'
-  simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
-    RegFile.get_set_same _ (show Reg.t1 ≠ .x0 by decide),
-    RegFile.get_set_of_ne _ (show Reg.t0 ≠ .t1 by decide),
-    RegFile.get_set_of_ne _ (show Reg.t1 ≠ .t0 by decide),
-    RegFile.set_set_same, ht0, ht1, setWidth_zeroExtend_eq hn32, srem_subword hn a b hdef]
+    RegFile.set_set_same, ht0, ht1, setWidth_zeroExtend_eq hn32, heq]
   exact ⟨trivial, scratchOnly_set_t0 (scratchOnly_set_t1 (scratchOnly_set_t0 hscr _) _) _,
     (rv32ValHolds_bits_iff hn').mpr rfl⟩
 
@@ -790,8 +772,8 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
           exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
             apply wp_xori
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)]
-            rw [ha]
+            dsimp only [Rv32ValHolds] at ha ⊢
+            rw [RegFile.get_set_same _ (by decide), ha]
             cases va <;> decide) hwp
         | bits n =>
           obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
@@ -816,9 +798,9 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
               apply wp_sll
               refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds,
-                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-              rw [ha, hb]; rfl) hwp
+              change _ = va <<< (vb.toNat % 32)
+              rw [RegFile.get_set_same _ (by decide), show r2.get .t0 = va from ha,
+                show r2.get .t1 = vb from hb]) hwp
         | bool | float _ | pair _ _ => cases hemit
       | lshr t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -832,9 +814,10 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
               apply wp_srl
               refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds,
-                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-              rw [ha, hb]; rfl) hwp
+              change _ = va >>> (vb.toNat % 32)
+              rw [RegFile.get_set_same _ (by decide), show r2.get .t0 = va from ha,
+                show r2.get .t1 = vb from hb]
+              rfl) hwp
         | bool | float _ | pair _ _ => cases hemit
       | ashr t =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -848,9 +831,9 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
             exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst' (fun r2 hscr ha hb => by
               apply wp_sra
               refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-              simp only [Rv32ValHolds,
-                RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)] at ha hb ⊢
-              rw [ha, hb]; rfl) hwp
+              change _ = va.sshiftRight (vb.toNat % 32)
+              rw [RegFile.get_set_same _ (by decide), show r2.get .t0 = va from ha,
+                show r2.get .t1 = vb from hb]) hwp
         | bool | float _ | pair _ _ => cases hemit
       | udiv n =>
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
@@ -872,8 +855,10 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hdef, hpost⟩ := hwp
         rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
-        · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-            (fun _ hscr ha hb => body_sdiv_sub_wp (w8_16_of_beq hw) hdef hscr ha hb) hpost
+        · have hn := w8_16_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb =>
+              body_sdiv_srem_sub_wp hn wp_div (sdiv_subword hn va vb hdef) hscr ha hb) hpost
         · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
           subst hEq
           exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
@@ -883,8 +868,10 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         rcases args with ⟨a, b, ⟨⟩⟩; rcases xs with ⟨va, vb, ⟨⟩⟩
         obtain ⟨hdef, hpost⟩ := hwp
         rcases ite2_none_eq_some hemit with ⟨hw, hemit⟩ | ⟨_, h32, hemit⟩
-        · exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
-            (fun _ hscr ha hb => body_srem_sub_wp (w8_16_of_beq hw) hdef hscr ha hb) hpost
+        · have hn := w8_16_of_beq hw
+          exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
+            (fun _ hscr ha hb =>
+              body_sdiv_srem_sub_wp hn wp_rem (srem_subword hn va vb hdef) hscr ha hb) hpost
         · have hEq : n = 32 := Nat.eq_of_beq_eq_true h32
           subst hEq
           exact emitBinOp_wp hemit hsp hmem hargs.1 hargs.2.1 hdst'
@@ -915,40 +902,28 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         rcases args with ⟨c, ⟨⟩⟩; rcases xs with ⟨vc, ⟨⟩⟩
         obtain ⟨hw, hemit⟩ := ite_none_eq_some hemit
         have hn := w8_16_32_of_beq hw
-        rcases hn with rfl | rfl | rfl
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds] at hc ⊢; rw [hc]; cases vc <;> decide⟩) hwp
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
-            Program.wp_nil ⟨rfl, hscr, by exact hc⟩) hwp
+        exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr hc =>
+          Program.wp_nil ⟨rfl, hscr, by
+            have hc' : r1.get .t0 = BitVec.ofNat 32 vc.toNat := hc
+            rcases hn with rfl | rfl | rfl
+            · change r1.get .t0 = (BitVec.ofNat 8 vc.toNat).zeroExtend 32
+              rw [hc']; cases vc <;> decide
+            · change r1.get .t0 = (BitVec.ofNat 16 vc.toNat).zeroExtend 32
+              rw [hc']; cases vc <;> decide
+            · exact hc'⟩) hwp
       | zext m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
         obtain ⟨hcond, hemit⟩ := ite_none_eq_some hemit
         simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
-        rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by simpa [Rv32ValHolds, BitVec.zeroExtend] using ha⟩) hpost
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢
-              rw [ha, setWidth_setWidth_grow (by decide)]⟩) hpost
-        · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
-            Program.wp_nil ⟨rfl, hscr, by
-              simp only [Rv32ValHolds, BitVec.zeroExtend] at ha ⊢; rw [ha]⟩) hpost
+        exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha =>
+          Program.wp_nil ⟨rfl, hscr, by
+            rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
+            all_goals
+              dsimp only [Rv32ValHolds] at ha ⊢
+              simp only [BitVec.zeroExtend] at ha ⊢
+              try rw [ha]
+              try rw [setWidth_setWidth_grow (by decide)]⟩) hpost
       | sext m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
@@ -956,32 +931,35 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
         rcases hcond with (⟨rfl, rfl⟩ | ⟨rfl, rfl⟩) | ⟨rfl, rfl⟩
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-            simp only [Rv32ValHolds] at ha
+            have ha' : r1.get .t0 = va.zeroExtend 32 := ha
             apply Program.wp_append
             apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            change _ = (va.signExtend 16).zeroExtend 32
             simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-              ha, setWidth_zeroExtend_eq (n := 8) (by decide),
-              signExtend_setWidth_le (n := 16) (by decide)]
-            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
+              ha', setWidth_zeroExtend_eq (n := 8) (by decide),
+              signExtend_setWidth_le (n := 16) (by decide)]) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-            simp only [Rv32ValHolds] at ha
+            have ha' : r1.get .t0 = va.zeroExtend 32 := ha
             apply Program.wp_append
             apply emitSextFrom_wp .t0 (by decide) (Or.inl rfl)
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            change _ = va.signExtend 32
             simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-              ha, setWidth_zeroExtend_eq (n := 8) (by decide),
-              BitVec.zeroExtend, BitVec.setWidth_eq]
-            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
+              ha', setWidth_zeroExtend_eq (n := 8) (by decide),
+              BitVec.zeroExtend, BitVec.setWidth_eq]) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
-            simp only [Rv32ValHolds] at ha
+            have ha' : r1.get .t0 = va.zeroExtend 32 := ha
             apply Program.wp_append
             apply emitSextFrom_wp .t0 (by decide) (Or.inr (Or.inl rfl))
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
+            refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
+            change _ = va.signExtend 32
             simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide), RegFile.set_set_same,
-              ha, setWidth_zeroExtend_eq (n := 16) (by decide),
-              BitVec.zeroExtend, BitVec.setWidth_eq]
-            exact ⟨trivial, scratchOnly_set_t0 hscr _, rfl⟩) hpost
+              ha', setWidth_zeroExtend_eq (n := 16) (by decide),
+              BitVec.zeroExtend, BitVec.setWidth_eq]) hpost
       | trunc m n =>
         rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩
         have hpost := hwp
@@ -989,38 +967,44 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
         simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at hcond
         rcases hcond with (⟨rfl, (rfl | rfl) | rfl⟩ | ⟨rfl, rfl | rfl⟩) | ⟨rfl, rfl⟩
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : va = (r1.get .t0).zeroExtend 64 := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inr rfl))
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds, BitVec.zeroExtend, BitVec.setWidth_eq] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha, zeroExtend64_setWidth_le (by decide),
-                BitVec.setWidth_eq]) hpost
+            change _ = va.setWidth 32
+            rw [RegFile.get_set_same _ (by decide), ha', zeroExtend64_setWidth_le (by decide),
+                BitVec.zeroExtend, BitVec.setWidth_eq, BitVec.setWidth_eq]) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : va = (r1.get .t0).zeroExtend 64 := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha,
+            change _ = (va.setWidth 16).zeroExtend 32
+            rw [RegFile.get_set_same _ (by decide), ha',
               zeroExtend64_setWidth_le (by decide)]) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : va = (r1.get .t0).zeroExtend 64 := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha,
+            change _ = (va.setWidth 8).zeroExtend 32
+            rw [RegFile.get_set_same _ (by decide), ha',
               zeroExtend64_setWidth_le (by decide)]) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : r1.get .t0 = va := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inr (Or.inl rfl))
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha]) hpost
+            change _ = (va.setWidth 16).zeroExtend 32
+            rw [RegFile.get_set_same _ (by decide), ha']) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : r1.get .t0 = va := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha]) hpost
+            change _ = (va.setWidth 8).zeroExtend 32
+            rw [RegFile.get_set_same _ (by decide), ha']) hpost
         · exact emitUnOp_wp hemit hsp hmem hargs.1 hdst' (fun r1 hscr ha => by
+            have ha' : r1.get .t0 = va.zeroExtend 32 := ha
             apply emitMaskWidth_wp .t0 (by decide) (Or.inl rfl)
             refine ⟨rfl, scratchOnly_set_t0 hscr _, ?_⟩
-            simp only [Rv32ValHolds] at ha ⊢
-            rw [RegFile.get_set_same _ (by decide), ha,
+            change _ = (va.setWidth 8).zeroExtend 32
+            rw [RegFile.get_set_same _ (by decide), ha',
               zeroExtend_setWidth_trans (by decide) (by decide)]) hpost
       | ternlog _ _ | rotl _ | rotr _ | fshl _ | fshr _ | bswap _ | clz _ | cls _
       | rbit _ | ctz _ | popcnt _ | blend _ _ _ | addc _ | subb _ | umulw _ | smulw _
@@ -1040,8 +1024,8 @@ end EmitOpProof
 private theorem testBit_add_mul_two_pow (x y k i : Nat) (hx : x < 2 ^ k) :
     (y * 2 ^ k + x).testBit i = if i < k then x.testBit i else y.testBit (i - k) := by
   simp only [Nat.testBit_eq_decide_div_mod_eq]
-  split
-  · next hik =>
+  by_cases hik : i < k
+  · rw [ite_eq_left hik]
     have hpow : 2 ^ k = 2 ^ i * (2 * 2 ^ (k - i - 1)) := by
       have : k = i + (1 + (k - i - 1)) := by omega
       conv => lhs; rw [this, Nat.pow_add, Nat.pow_add, Nat.pow_one]
@@ -1050,10 +1034,10 @@ private theorem testBit_add_mul_two_pow (x y k i : Nat) (hx : x < 2 ^ k) :
       rw [hpow]; ac_rfl
     rw [hmul, Nat.add_mul_div_right _ _ hpos]
     have hmod : (x / 2 ^ i + y * (2 * 2 ^ (k - i - 1))) % 2 = (x / 2 ^ i) % 2 := by
-      have : y * (2 * 2 ^ (k - i - 1)) = 2 * (y * 2 ^ (k - i - 1)) := by ac_rfl
+      have : y * (2 * 2 ^ (k - i - 1)) = 2 * (y * (2 ^ (k - i - 1))) := by ac_rfl
       rw [this, Nat.add_mul_mod_self_left]
     rw [hmod]
-  · next hge =>
+  · rw [ite_eq_right hik]
     have hpow : 2 ^ i = 2 ^ k * 2 ^ (i - k) := by
       have : i = k + (i - k) := by omega
       conv => lhs; rw [this, Nat.pow_add]
@@ -1184,98 +1168,67 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
   have haddr_w : ∀ r1 : RegFile 32, Rv32ValHolds (r1.get .t0) i64 addr64 →
       r1.get .t0 = addr64.setWidth 32 := by
     intro r1 h1
-    simp only [Rv32ValHolds] at h1
+    dsimp only [Rv32ValHolds] at h1
     rw [h1, zeroExtend64_setWidth_le (by decide), BitVec.setWidth_eq]
-  cases t with
-  | bool =>
-    dsimp only [emitLoadHeap] at hemit
+  have runLoadHeap1Byte :
+      (t = .bool ∨ t = .bits 8 ∨ t = .bits 16 ∨ t = .bits 32) →
+      Ty.bytes t = 1 →
+      (emitLoadArg .t0 i64 addrArg slotOf).map
+        (fun cAddr => cAddr ++ [.instr ⟨.LBU .t0 { base := .t0, offset := .int64 0 }⟩] ++
+          emitStoreSlot .t0 dstSlot) = some prog →
+      (∀ b0 : UInt8, BytesDecodeVal t v [b0] →
+        Rv32ValHolds ((BitVec.ofInt 8 (b0.toNat : Int)).zeroExtend 32) t v) →
+      Program.wp .rv32im prog Q E s := by
+    intro hty hbytes hm hvalHolds
     cases hc : emitLoadArg .t0 i64 addrArg slotOf with
-    | none => simp [hc] at hemit
+    | none => simp [hc] at hm
     | some cAddr =>
-      simp only [hc, Option.map_some, Option.some.injEq] at hemit
-      subst hemit
-      obtain ⟨_, bs, hlb, hlen, hdec⟩ := memEmb_loadVal_of_bits hemb (Or.inl rfl) hload
+      simp only [hc, Option.map_some, Option.some.injEq] at hm
+      subst hm
+      obtain ⟨_, bs, hlb, hlen, hdec⟩ := memEmb_loadVal_of_bits hemb hty hload
+      rw [hbytes] at hlen
       cases bs with
-      | nil => simp [Ty.bytes, Ty.size] at hlen
+      | nil => cases hlen
       | cons b0 rest =>
         cases rest with
-        | cons _ _ => simp [Ty.bytes, Ty.size] at hlen
+        | cons _ _ => cases hlen
         | nil =>
           have hget0 : m32[addr64.setWidth 32]? = some b0 := by
-            have h := (loadBytes_eq_some_iff.mp hlb).2 0 (by decide)
+            have h := (loadBytes_eq_some_iff.mp hlb).2 0 (by rw [hbytes]; exact Nat.zero_lt_one)
             simpa using h
           have hd0 : s.dmem.loadInt (addr64.setWidth 32) 1 = some (b0.toNat : Int) :=
             loadInt1_of_get? (mem32_get?_of_union hget0 hmem_heap)
           apply Program.wp_append; apply Program.wp_append
           apply emitLoadArg_wp .t0 (by decide) i64 addrArg slotOf hc hsp hmem_slots harg
           intro r1 h1 haddr1
-          have hscr1 : ScratchOnly s.regs r1 :=
-            scratchOnly_of_pair (by simp) (by simp) h1
+          have hscr1 : ScratchOnly s.regs r1 := scratchOnly_of_pair (by simp) (by simp) h1
           have ht0 := haddr_w r1 haddr1
-          apply wp_lbu (z := (b0.toNat : Int))
-          · simpa [ht0] using hd0
-          · have hscr2 := scratchOnly_set_t0 hscr1 ((BitVec.ofInt 8 (b0.toNat : Int)).zeroExtend 32)
-            have hsp2 := scratchOnly_sp hscr2
-            apply emitStoreSlot_wp .t0 dstSlot (by decide) (by rwa [hsp2])
-              (by rw [hsp2]; exact hmem_slots) hdst
-            intro r3 dmem3 h3 hmem3
-            have hscr3 : ScratchOnly s.regs r3 :=
-              regsEqOutside_trans hscr2
-                (scratchOnly_of_t3 h3)
-            rw [hsp2, ← sep_assoc] at hmem3
-            apply hQ r3 dmem3 _ hscr3 hmem3
-            simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)]
-            have hdec' : (b0.toNat : Int) = (v.toNat : Int) := by
-              simpa [BytesDecodeVal, Int.ofBytes] using hdec
-            rw [hdec']
-            cases v <;> decide
+          apply wp_lbu (z := (b0.toNat : Int)) (by simpa [ht0] using hd0)
+          have hscr2 := scratchOnly_set_t0 hscr1 ((BitVec.ofInt 8 (b0.toNat : Int)).zeroExtend 32)
+          have hsp2 := scratchOnly_sp hscr2
+          apply emitStoreSlot_wp .t0 dstSlot (by decide) (by rwa [hsp2])
+            (by rw [hsp2]; exact hmem_slots) hdst
+          intro r3 dmem3 h3 hmem3
+          have hscr3 : ScratchOnly s.regs r3 := regsEqOutside_trans hscr2 (scratchOnly_of_t3 h3)
+          rw [hsp2, ← sep_assoc] at hmem3
+          apply hQ r3 dmem3 _ hscr3 hmem3
+          rw [RegFile.get_set_same _ (by decide)]
+          exact hvalHolds b0 hdec
+  cases t with
+  | bool =>
+    exact runLoadHeap1Byte (Or.inl rfl) rfl hemit fun b0 hdec => by
+      change _ = BitVec.ofNat 32 v.toNat
+      have hdec0 : Int.ofBytes [b0] = v.toNat := hdec
+      have hdec' : (b0.toNat : Int) = (v.toNat : Int) := by simpa [Int.ofBytes] using hdec0
+      rw [hdec']; cases v <;> decide
   | bits n =>
     by_cases h8 : n = 8
     · subst h8
-      change (emitLoadArg .t0 i64 addrArg slotOf).map
-        (fun cAddr =>
-          cAddr ++ [.instr ⟨.LBU .t0 { base := .t0, offset := .int64 0 }⟩] ++
-            emitStoreSlot .t0 dstSlot) = some prog at hemit
-      cases hc : emitLoadArg .t0 i64 addrArg slotOf with
-      | none => simp [hc] at hemit
-      | some cAddr =>
-        simp only [hc, Option.map_some, Option.some.injEq] at hemit
-        subst hemit
-        obtain ⟨_, bs, hlb, hlen, hdec⟩ := memEmb_loadVal_of_bits hemb (Or.inr (Or.inl rfl)) hload
-        cases bs with
-        | nil => simp [Ty.bytes, Ty.size] at hlen
-        | cons b0 rest =>
-          cases rest with
-          | cons _ _ => simp [Ty.bytes, Ty.size] at hlen
-          | nil =>
-            have hget0 : m32[addr64.setWidth 32]? = some b0 := by
-              have h := (loadBytes_eq_some_iff.mp hlb).2 0 (by decide)
-              simpa using h
-            have hd0 : s.dmem.loadInt (addr64.setWidth 32) 1 = some (b0.toNat : Int) :=
-              loadInt1_of_get? (mem32_get?_of_union hget0 hmem_heap)
-            apply Program.wp_append; apply Program.wp_append
-            apply emitLoadArg_wp .t0 (by decide) i64 addrArg slotOf hc hsp hmem_slots harg
-            intro r1 h1 haddr1
-            have hscr1 : ScratchOnly s.regs r1 :=
-              scratchOnly_of_pair (by simp) (by simp) h1
-            have ht0 := haddr_w r1 haddr1
-            apply wp_lbu (z := (b0.toNat : Int))
-            · simpa [ht0] using hd0
-            · have hscr2 :=
-                scratchOnly_set_t0 hscr1 ((BitVec.ofInt 8 (b0.toNat : Int)).zeroExtend 32)
-              have hsp2 := scratchOnly_sp hscr2
-              apply emitStoreSlot_wp .t0 dstSlot (by decide) (by rwa [hsp2])
-                (by rw [hsp2]; exact hmem_slots) hdst
-              intro r3 dmem3 h3 hmem3
-              have hscr3 : ScratchOnly s.regs r3 :=
-                regsEqOutside_trans hscr2
-                  (scratchOnly_of_t3 h3)
-              rw [hsp2, ← sep_assoc] at hmem3
-              apply hQ r3 dmem3 _ hscr3 hmem3
-              simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide)]
-              have hdec' : BitVec.ofInt 8 (b0.toNat : Int) = v := by
-                simpa [BytesDecodeVal, Int.ofBytes] using hdec
-              rw [hdec']
+      exact runLoadHeap1Byte (Or.inr (Or.inl rfl)) rfl hemit fun b0 hdec => by
+        change _ = v.zeroExtend 32
+        have hdec0 : BitVec.ofInt 8 (Int.ofBytes [b0]) = v := hdec
+        have hdec' : BitVec.ofInt 8 (b0.toNat : Int) = v := by simpa [Int.ofBytes] using hdec0
+        rw [hdec']
     · by_cases h16 : n = 16
       · subst h16
         change (emitLoadArg .t0 i64 addrArg slotOf).map
@@ -1348,9 +1301,10 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                       (scratchOnly_of_t3 h3)
                   rw [hsp2, ← sep_assoc] at hmem3
                   apply hQ r3 dmem3 _ hscr3 hmem3
-                  simp only [Rv32ValHolds, RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
+                  dsimp only [Rv32ValHolds]
+                  simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
                     w0, w1, assemble2_eq]
-                  simp only [BytesDecodeVal] at hdec
+                  dsimp only [BytesDecodeVal] at hdec
                   rw [hdec]
                 apply hreg_eq
                 simp only [w0, w1, RegFile.get_set_same, RegFile.get_set_of_ne, ne_eq,
@@ -1479,8 +1433,8 @@ theorem emitLoadHeap_wp (t : Ty) (addrArg : Arg K i64) (dstSlot : Nat) (slotOf :
                             (scratchOnly_of_t3 h3)
                         rw [hsp2, ← sep_assoc] at hmem3
                         apply hQ r3 dmem3 _ hscr3 hmem3
-                        simp only [Rv32ValHolds,
-                          RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
+                        dsimp only [Rv32ValHolds]
+                        simp only [RegFile.get_set_same _ (show Reg.t0 ≠ .x0 by decide),
                           w0, w1, w2, w3, assemble4_eq]
                         exact hdec
                       apply hreg_eq
@@ -1542,7 +1496,7 @@ theorem emitStoreHeap_wp (t : Ty) (valArg : Arg K t) (addrArg : Arg K i64) (slot
             scratchOnly_of_pair (by simp) (by simp) h1
           have hsp1 := scratchOnly_sp hscr1
           have ht0_1 : r1.get .t0 = addr64.setWidth 32 := by
-            simp only [Rv32ValHolds] at haddr1
+            dsimp only [Rv32ValHolds] at haddr1
             rw [haddr1, zeroExtend64_setWidth_le (by decide), BitVec.setWidth_eq]
           apply emitLoadArg_wp .t1 (by decide) (.bits 32) valArg slotOf hcV
             (by rwa [hsp1]) (by rw [hsp1]; exact hmem_slots) hval
@@ -1576,13 +1530,15 @@ end HeapProofs
 /-! ## 4. Parallel Slot-to-Slot Moves Proof (`emitParallelMoves_wp`) -/
 
 /-- Pure specification of Phase 1 (`emitCopyToTmp`): writes `orig[src]` into `tmp + k`. -/
-def writeTmpSlots (orig slots : List (BitVec 32)) : List (Nat × Nat) → Nat → List (BitVec 32)
+private def writeTmpSlots (orig slots : List (BitVec 32)) :
+    List (Nat × Nat) → Nat → List (BitVec 32)
   | [], _ => slots
   | (src, _) :: rest, tmp =>
     writeTmpSlots orig (slots.set tmp (orig.getD src 0#32)) rest (tmp + 1)
 
 /-- Pure specification of Phase 2 (`emitCopyFromTmp`): writes `orig[src]` into `dst`. -/
-def writeDstSlots (orig slots : List (BitVec 32)) : List (Nat × Nat) → List (BitVec 32)
+private def writeDstSlots (orig slots : List (BitVec 32)) :
+    List (Nat × Nat) → List (BitVec 32)
   | [] => slots
   | (src, dst) :: rest =>
     writeDstSlots orig (slots.set dst (orig.getD src 0#32)) rest
@@ -1593,7 +1549,8 @@ private theorem writeTmpSlots_length (orig slots : List (BitVec 32)) (moves : Li
   | nil => rfl
   | cons m rest ih =>
     rcases m with ⟨src, dst⟩
-    simp [writeTmpSlots, ih]
+    dsimp only [writeTmpSlots]
+    rw [ih, List.length_set]
 
 private theorem writeDstSlots_length (orig slots : List (BitVec 32)) (moves : List (Nat × Nat)) :
     (writeDstSlots orig slots moves).length = slots.length := by
@@ -1601,7 +1558,8 @@ private theorem writeDstSlots_length (orig slots : List (BitVec 32)) (moves : Li
   | nil => rfl
   | cons m rest ih =>
     rcases m with ⟨src, dst⟩
-    simp [writeDstSlots, ih]
+    dsimp only [writeDstSlots]
+    rw [ih, List.length_set]
 
 private theorem writeTmpSlots_getElem?_lt (orig slots : List (BitVec 32))
     (moves : List (Nat × Nat)) (tmp i : Nat) (hi : i < tmp) :
@@ -1610,7 +1568,7 @@ private theorem writeTmpSlots_getElem?_lt (orig slots : List (BitVec 32))
   | nil => rfl
   | cons m rest ih =>
     rcases m with ⟨src, dst⟩
-    simp only [writeTmpSlots]
+    dsimp only [writeTmpSlots]
     rw [ih _ (tmp + 1) (by omega), List.getElem?_set_ne (by omega)]
 
 private theorem writeTmpSlots_getElem?_tmp (orig slots : List (BitVec 32))
@@ -1621,7 +1579,7 @@ private theorem writeTmpSlots_getElem?_tmp (orig slots : List (BitVec 32))
   | nil => simp at hk
   | cons m rest ih =>
     rcases m with ⟨src, dst⟩
-    simp only [writeTmpSlots]
+    dsimp only [writeTmpSlots]
     cases k with
     | zero =>
       simp only [Nat.add_zero]
@@ -1641,7 +1599,7 @@ private theorem writeDstSlots_getElem?_not_mem (orig slots : List (BitVec 32))
   | cons m rest ih =>
     rcases m with ⟨src, dst⟩
     simp only [List.map_cons, List.mem_cons, not_or] at hnot
-    simp only [writeDstSlots]
+    dsimp only [writeDstSlots]
     rw [ih _ hnot.2, List.getElem?_set_ne (Ne.symm hnot.1)]
 
 private theorem writeDstSlots_getElem?_mem (orig slots : List (BitVec 32))
@@ -1654,7 +1612,7 @@ private theorem writeDstSlots_getElem?_mem (orig slots : List (BitVec 32))
     rcases m with ⟨s0, d0⟩
     simp only [List.map_cons, List.nodup_cons] at hnodup
     simp only [List.mem_cons, Prod.mk.injEq] at hmem
-    simp only [writeDstSlots]
+    dsimp only [writeDstSlots]
     rcases hmem with ⟨rfl, rfl⟩ | hrest
     · rw [writeDstSlots_getElem?_not_mem _ _ _ _ hnodup.1, List.getElem?_set_self hdst]
     · exact ih _ hnodup.2 hrest (by simpa using hdst)

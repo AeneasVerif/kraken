@@ -10,6 +10,7 @@ public import LeanQbe.T.Rv32.IselProof
 public import LeanQbe.T.Rv32.Compile
 public import LeanQbe.T.FlatLemmas
 public import LeanQbe.T.WPLemmas
+public import LeanQbe.T.WPGen
 public import LeanQbe.T.Rv32.Wp
 public import Kraken.RISCV.OmniSemantics
 import LeanQbe.T.Logic.MemLemmas
@@ -20,8 +21,8 @@ import LeanQbe.T.Logic.MemLemmas
 Foundational definitions and helper lemmas for the RV32IM compiler soundness proof
 (`LeanQbe.T.Rv32.CompileProof`, which publicly re-exports this module):
 
-1. **Aligned-Store Weakest Precondition (`wpAligned`, `noStoresFlat`)** and store-free equivalence
-   `wpAligned_iff_wp_of_noStores`.
+1. **Aligned-Store Weakest Precondition (`wpAligned`, `alignedObs`, `noStoresFlat`)** and parametric
+   store-free equivalence `wpGen_alignedObs_iff_of_noStores` / `func_wpAligned_of_noStores`.
 2. **Core Relations & Contracts** (`Rv32HostOk`, `Rv32FnPost`, `Rv32FnSpec`, `SlotEnvRel`,
    `SlotPrefixHolds`, `TupSlotsHold`, `BodyStateOk`, `LabelEnvRel`, `CallEnvRel`) plus slot,
    continuation, bitvector, stack-frame, and register-framing lemmas.
@@ -111,8 +112,7 @@ mutual
 end
 
 mutual
-/-- For any store-free `TFlat` term, `wpAligned` and `LeanQbe.T.wp` are logically equivalent. -/
-theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+private theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
     ∀ (tf : TFlat rs) (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts))
       (m : Mem 64),
       noStoresFlat tf = true →
@@ -197,8 +197,8 @@ theorem wpAligned_iff_wp_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     · exact closedAligned_iff_closed_of_noStores bodies vs (pushTup Js ls) Js hns.1
     · exact wpAligned_iff_wp_of_noStores k vs (pushTup Js ls) m hns.2
 
-/-- Block-list companion to `wpAligned_iff_wp_of_noStores`. -/
-theorem closedAligned_iff_closed_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+private theorem closedAligned_iff_closed_of_noStores {Γ : Env} {rs : List Ty} {Q : Post rs}
+    {X : XPost} :
     ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (vs : List ((t : Ty) × Val t))
       (ls : List ((ts : List Ty) × Cont ts)) (Js : Tup Cont sig),
       noStoresBlocks bs = true →
@@ -206,7 +206,8 @@ theorem closedAligned_iff_closed_of_noStores {Γ : Env} {rs : List Ty} {Q : Post
        Closed Γ Q X (denoteB Val Cont bs vs ls) Js)
   | [], .nil, _, _, (), _ => Iff.rfl
   | _ :: _, .cons b bs, vs, ls, (J, Js), hns => by
-    simp only [noStoresBlocks, Bool.and_eq_true] at hns
+    dsimp only [noStoresBlocks] at hns
+    rw [Bool.and_eq_true] at hns
     dsimp only [denoteB, ClosedAligned, Closed]
     exact and_congr
       (forall_congr' fun xs => forall_congr' fun m =>
@@ -220,6 +221,422 @@ theorem func_wpAligned_of_noStores {as rs : List Ty} {Γ : Env} {tf : TFlat rs}
     (h : Func.wp Γ (denoteFunc tf) xs m Q X) :
     Func.wpAligned Γ (denoteFunc tf) xs m Q X :=
   (wpAligned_iff_wp_of_noStores tf (pushTup xs []) [] m hns).mpr h
+
+/-- Strengthen any `ObsSem W` at `.store` nodes with 4-byte address alignment
+(`a.toNat % 4 = 0`), matching RV32IM full-word `SW`. Unifies `wpAligned` (`ObsSem.plain`) and
+`ctAlignedObs` (`ObsSem.ctDefault prof`). -/
+@[expose] def alignedObs {W : Type} (S : ObsSem W) : ObsSem W :=
+  { S with onStore := fun a v w k => a.toNat % 4 = 0 ∧ S.onStore a v w k }
+
+theorem alignedObs_mono {W : Type} {S : ObsSem W} (hS : S.Mono) : (alignedObs S).Mono where
+  let_mono := hS.let_mono
+  load_mono := hS.load_mono
+  store_mono a v w _ _ h hs := ⟨hs.1, hS.store_mono a v w _ _ h hs.2⟩
+  jnz_mono := hS.jnz_mono
+  jump_mono := hS.jump_mono
+  call_mono := hS.call_mono
+  callTable_mono := hS.callTable_mono
+  fnAddr_mono := hS.fnAddr_mono
+  callInd_mono := hS.callInd_mono
+  stackalloc_mono := hS.stackalloc_mono
+  ret_mono := hS.ret_mono
+  exit_mono := hS.exit_mono
+
+mutual
+/-- Parametric store-free equivalence: for any monotonic `S : ObsSem W` and store-free `TFlat`
+term, `wpGen (alignedObs S)` and `wpGen S` are logically equivalent. -/
+theorem wpGen_alignedObs_iff_of_noStores {W : Type} {S : ObsSem W} (hS : S.Mono)
+    {Γ : WpEnvG W} {rs : List Ty} {Q : PostG W rs} {X : XPostG W} :
+    ∀ (tf : TFlat rs) (vs : List ((t : Ty) × Val t))
+      (ls : List ((ts : List Ty) × ContG W ts)) (m : Mem 64) (w : W),
+      noStoresFlat tf = true →
+      (wpGen (alignedObs S) Γ Q X (denote Val (ContG W) tf vs ls) m w ↔
+       wpGen S Γ Q X (denote Val (ContG W) tf vs ls) m w)
+  | .let_ op k, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns
+    dsimp only [denote]
+    cases hda : denoteArgs vs op.args with
+    | none => exact Iff.rfl
+    | some args' =>
+      dsimp only [wpGen, alignedObs]
+      refine ⟨fun h => Op.wp_mono (fun r hr => hS.let_mono op.code (vals args') w _ _
+                (fun w' hw => (wpGen_alignedObs_iff_of_noStores hS k
+                  (pushTup r vs) ls m w' hns).mp hw) hr) h,
+              fun h => Op.wp_mono (fun r hr => hS.let_mono op.code (vals args') w _ _
+                (fun w' hw => (wpGen_alignedObs_iff_of_noStores hS k
+                  (pushTup r vs) ls m w' hns).mpr hw) hr) h⟩
+  | .roAddr _ _, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _ => Iff.rfl
+  | .callInd fn _ args _, vs, _, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArg vs fn <;> try exact Iff.rfl
+    cases denoteArgs vs args <;> exact Iff.rfl
+  | .stackalloc _ _ _ _ _, _, _, _, _, hns => by cases hns
+  | .load t a k, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns
+    dsimp only [denote]
+    cases hda : denoteArg vs a with
+    | none => exact Iff.rfl
+    | some a' =>
+      dsimp only [wpGen, alignedObs]
+      refine exists_congr fun v => and_congr_right fun _ =>
+        ⟨hS.load_mono t a'.val w _ _ fun w' =>
+          (wpGen_alignedObs_iff_of_noStores hS k (⟨t, v⟩ :: vs) ls m w' hns).mp,
+         hS.load_mono t a'.val w _ _ fun w' =>
+          (wpGen_alignedObs_iff_of_noStores hS k (⟨t, v⟩ :: vs) ls m w' hns).mpr⟩
+  | .store _ _ _, _, _, _, _, hns => by cases hns
+  | .call g bs args k _, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns
+    dsimp only [denote]
+    cases hda : denoteArgs vs args with
+    | none => exact Iff.rfl
+    | some args' =>
+      dsimp only [wpGen, alignedObs]
+      have hbody : ∀ w',
+          (∃ (P : PostG W bs) (E : XPostG W), Γ.call g _ bs (vals args') m w' P E ∧
+            (∀ r m' w'', P r m' w'' →
+              wpGen (alignedObs S) Γ Q X (denote Val (ContG W) k (pushTup r vs) ls) m' w'') ∧
+            (∀ h cs xs m' w'', E h cs xs m' w'' → X h cs xs m' w'')) ↔
+          (∃ (P : PostG W bs) (E : XPostG W), Γ.call g _ bs (vals args') m w' P E ∧
+            (∀ r m' w'', P r m' w'' →
+              wpGen S Γ Q X (denote Val (ContG W) k (pushTup r vs) ls) m' w'') ∧
+            (∀ h cs xs m' w'', E h cs xs m' w'' → X h cs xs m' w'')) := fun _ =>
+        exists_congr fun _ => exists_congr fun _ =>
+          and_congr_right fun _ => and_congr_left fun _ =>
+            forall_congr' fun r => forall_congr' fun m' => forall_congr' fun w'' =>
+              imp_congr_right fun _ =>
+                wpGen_alignedObs_iff_of_noStores hS k (pushTup r vs) ls m' w'' hns
+      exact ⟨hS.call_mono g w _ _ fun w' => (hbody w').mp,
+             hS.call_mono g w _ _ fun w' => (hbody w').mpr⟩
+  | .callTable tbl bs idx args k, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns
+    dsimp only [denote]
+    cases hdi : denoteArg vs idx with
+    | none => exact Iff.rfl
+    | some idx' =>
+      cases hda : denoteArgs vs args with
+      | none => exact Iff.rfl
+      | some args' =>
+        dsimp only [wpGen, alignedObs]
+        refine exists_congr fun f => and_congr_right fun _ => ?_
+        have hbody : ∀ w',
+            (∃ (P : PostG W bs) (E : XPostG W), Γ.call f _ bs (vals args') m w' P E ∧
+              (∀ r m' w'', P r m' w'' →
+                wpGen (alignedObs S) Γ Q X (denote Val (ContG W) k (pushTup r vs) ls) m' w'') ∧
+              (∀ h cs xs m' w'', E h cs xs m' w'' → X h cs xs m' w'')) ↔
+            (∃ (P : PostG W bs) (E : XPostG W), Γ.call f _ bs (vals args') m w' P E ∧
+              (∀ r m' w'', P r m' w'' →
+                wpGen S Γ Q X (denote Val (ContG W) k (pushTup r vs) ls) m' w'') ∧
+              (∀ h cs xs m' w'', E h cs xs m' w'' → X h cs xs m' w'')) := fun _ =>
+          exists_congr fun _ => exists_congr fun _ =>
+            and_congr_right fun _ => and_congr_left fun _ =>
+              forall_congr' fun r => forall_congr' fun m' => forall_congr' fun w'' =>
+                imp_congr_right fun _ =>
+                  wpGen_alignedObs_iff_of_noStores hS k (pushTup r vs) ls m' w'' hns
+        exact ⟨hS.callTable_mono tbl idx'.val f w _ _ fun w' => (hbody w').mp,
+               hS.callTable_mono tbl idx'.val f w _ _ fun w' => (hbody w').mpr⟩
+  | .jnz c t e, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns; rw [Bool.and_eq_true] at hns
+    dsimp only [denote]
+    cases hdc : denoteArg vs c with
+    | none => exact Iff.rfl
+    | some c' =>
+      dsimp only [wpGen, alignedObs]
+      have hbody : ∀ w',
+          ((c'.val = true → wpGen (alignedObs S) Γ Q X (denote Val (ContG W) t vs ls) m w') ∧
+           (c'.val = false → wpGen (alignedObs S) Γ Q X (denote Val (ContG W) e vs ls) m w')) ↔
+          ((c'.val = true → wpGen S Γ Q X (denote Val (ContG W) t vs ls) m w') ∧
+           (c'.val = false → wpGen S Γ Q X (denote Val (ContG W) e vs ls) m w')) := fun w' =>
+        and_congr
+          (imp_congr_right fun _ => wpGen_alignedObs_iff_of_noStores hS t vs ls m w' hns.1)
+          (imp_congr_right fun _ => wpGen_alignedObs_iff_of_noStores hS e vs ls m w' hns.2)
+      exact ⟨hS.jnz_mono c'.val w _ _ fun w' => (hbody w').mp,
+             hS.jnz_mono c'.val w _ _ fun w' => (hbody w').mpr⟩
+  | .jump (ts := ts) j args, vs, ls, _, _, _ => by
+    dsimp only [denote]
+    cases lookupL ls ts j <;> cases denoteArgs vs args <;> exact Iff.rfl
+  | .ret vs', vs, _, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArgs vs vs' <;> exact Iff.rfl
+  | .exit _ args, vs, _, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArgs vs args <;> exact Iff.rfl
+  | .hlt, _, _, _, _, _ => Iff.rfl
+  | .group bodies k, vs, ls, m, w, hns => by
+    dsimp only [noStoresFlat] at hns; rw [Bool.and_eq_true] at hns
+    dsimp only [denote, wpGen]
+    refine forall_congr' fun Js => imp_congr ?_ ?_
+    · exact closedG_alignedObs_iff_of_noStores hS bodies vs (pushTup Js ls) Js hns.1
+    · exact wpGen_alignedObs_iff_of_noStores hS k vs (pushTup Js ls) m w hns.2
+
+/-- Block-list companion to `wpGen_alignedObs_iff_of_noStores`. -/
+theorem closedG_alignedObs_iff_of_noStores {W : Type} {S : ObsSem W} (hS : S.Mono)
+    {Γ : WpEnvG W} {rs : List Ty} {Q : PostG W rs} {X : XPostG W} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (vs : List ((t : Ty) × Val t))
+      (ls : List ((ts : List Ty) × ContG W ts)) (Js : Tup (ContG W) sig),
+      noStoresBlocks bs = true →
+      (ClosedG (alignedObs S) Γ Q X (denoteB Val (ContG W) bs vs ls) Js ↔
+       ClosedG S Γ Q X (denoteB Val (ContG W) bs vs ls) Js)
+  | [], .nil, _, _, (), _ => Iff.rfl
+  | _ :: _, .cons b bs, vs, ls, (_, Js), hns => by
+    dsimp only [noStoresBlocks] at hns; rw [Bool.and_eq_true] at hns
+    dsimp only [denoteB, ClosedG]
+    exact and_congr
+      (forall_congr' fun xs => forall_congr' fun m => forall_congr' fun w =>
+        imp_congr_left (wpGen_alignedObs_iff_of_noStores hS b (pushTup xs vs) ls m w hns.1))
+      (closedG_alignedObs_iff_of_noStores hS bs vs ls Js hns.2)
+end
+
+/-- Lift a `Cont` environment into `ContG Unit`. -/
+@[expose] def mapContsToG (ls : List ((ts : List Ty) × Cont ts)) :
+    List ((ts : List Ty) × ContG Unit ts) :=
+  ls.map fun ⟨ts, J⟩ => ⟨ts, Cont.toG J⟩
+
+theorem postG_toPlain_toG {rs : List Ty} (P : PostG Unit rs) : P.toPlain.toG = P := by
+  funext r m u; cases u; rfl
+
+theorem xpostG_toPlain_toG (E : XPostG Unit) : E.toPlain.toG = E := by
+  funext g cs xs m u; cases u; rfl
+
+private theorem cont_toG_toPlain {ts : List Ty} (J : ContG Unit ts) :
+    Cont.toG (ContG.toPlain J) = J := by
+  funext xs m u; cases u; rfl
+
+/-- Lift a tuple of `Cont`s into `ContG Unit` (exposed for `Rv32` bridge proofs). -/
+@[expose] def contTupToG : {sig : List (List Ty)} → Tup Cont sig → Tup (ContG Unit) sig
+  | [], () => ()
+  | _ :: _, (j, js) => (Cont.toG j, contTupToG js)
+
+/-- Project a tuple of `ContG Unit`s back to `Cont`. -/
+private def contTupToPlain : {sig : List (List Ty)} → Tup (ContG Unit) sig → Tup Cont sig
+  | [], () => ()
+  | _ :: _, (j, js) => (ContG.toPlain j, contTupToPlain js)
+
+private theorem contTupToG_toPlain : {sig : List (List Ty)} → (Js : Tup (ContG Unit) sig) →
+    contTupToG (contTupToPlain Js) = Js
+  | [], () => rfl
+  | _ :: _, (J, Js) => Prod.ext (cont_toG_toPlain J) (contTupToG_toPlain Js)
+
+private theorem mapContsToG_pushTup :
+    ∀ {sig : List (List Ty)} (Js : Tup Cont sig) (ls : List ((ts : List Ty) × Cont ts)),
+      mapContsToG (pushTup Js ls) = pushTup (contTupToG Js) (mapContsToG ls)
+  | [], (), _ => rfl
+  | _ :: _, (_, Js), ls => mapContsToG_pushTup Js (_ :: ls)
+
+private theorem listGet?_map {α β : Type} (f : α → β) :
+    ∀ (xs : List α) (i : Nat), listGet? (xs.map f) i = (listGet? xs i).map f
+  | [], _ => rfl
+  | _ :: _, 0 => rfl
+  | _ :: xs, i + 1 => listGet?_map f xs i
+
+private theorem lookupL_mapContsToG (ls : List ((ts : List Ty) × Cont ts)) (ts : List Ty)
+    (j : Nat) : lookupL (mapContsToG ls) ts j = (lookupL ls ts j).map Cont.toG := by
+  unfold lookupL mapContsToG
+  rw [listGet?_map]
+  cases listGet? ls j with
+  | none => rfl
+  | some p =>
+    rcases p with ⟨ts', J⟩
+    dsimp only [Option.map, castListTy]
+    cases listTyDecEq ts' ts with
+    | isFalse _ => rfl
+    | isTrue h => subst h; rfl
+
+mutual
+/-- Check that `tf` contains no `.stackalloc` nodes (satisfied by every compiled `TFlat`). -/
+@[expose] def noStackAllocFlat {rs : List Ty} : TFlat rs → Bool
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k => noStackAllocFlat k
+  | .stackalloc _ _ _ _ _ => false
+  | .jnz _ t e => noStackAllocFlat t && noStackAllocFlat e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
+  | .group bodies k => noStackAllocBlocks bodies && noStackAllocFlat k
+
+/-- Block-list companion to `noStackAllocFlat`. -/
+@[expose] def noStackAllocBlocks {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs => noStackAllocFlat b && noStackAllocBlocks bs
+end
+
+mutual
+theorem noStackAllocFlat_of_checkTFlat {allowed : List SigEntry} {rs : List Ty} :
+    ∀ (tf : TFlat rs), checkTFlat allowed tf = true → noStackAllocFlat tf = true
+  | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h => by
+    dsimp only [checkTFlat] at h; simp only [Bool.and_eq_true] at h
+    exact noStackAllocFlat_of_checkTFlat k h.2
+  | .jnz _ t e, h => by
+    dsimp only [checkTFlat] at h; simp only [Bool.and_eq_true] at h
+    dsimp only [noStackAllocFlat]; rw [Bool.and_eq_true]
+    exact ⟨noStackAllocFlat_of_checkTFlat t h.1.2, noStackAllocFlat_of_checkTFlat e h.2⟩
+  | .jump _ _, _ | .ret _, _ | .hlt, _ => rfl
+  | .group bodies k, h => by
+    dsimp only [checkTFlat] at h; simp only [Bool.and_eq_true] at h
+    dsimp only [noStackAllocFlat]; rw [Bool.and_eq_true]
+    exact ⟨noStackAllocBlocks_of_checkTBlocks bodies h.1.2, noStackAllocFlat_of_checkTFlat k h.2⟩
+  | .roAddr _ _, h | .fnAddr _ _, h | .callTable _ _ _ _ _, h | .callInd _ _ _ _, h
+  | .stackalloc _ _ _ _ _, h | .exit _ _, h => by cases h
+
+theorem noStackAllocBlocks_of_checkTBlocks {allowed : List SigEntry} {rs : List Ty} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig),
+      checkTBlocks allowed bs = true → noStackAllocBlocks bs = true
+  | _, .nil, _ => rfl
+  | _, .cons b bs, h => by
+    dsimp only [checkTBlocks] at h; rw [Bool.and_eq_true] at h
+    dsimp only [noStackAllocBlocks]; rw [Bool.and_eq_true]
+    exact ⟨noStackAllocFlat_of_checkTFlat b h.1, noStackAllocBlocks_of_checkTBlocks bs h.2⟩
+end
+
+mutual
+/-- Equivalence between `wpAligned` on `denote Val Cont` and `wpGen (alignedObs ObsSem.plain)`
+on `denote Val (ContG Unit)` for any `stackalloc`-free `TFlat` term. -/
+theorem wpAligned_denote_iff_wpGen {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    ∀ (tf : TFlat rs) (vs : List ((t : Ty) × Val t)) (ls : List ((ts : List Ty) × Cont ts))
+      (m : Mem 64),
+      noStackAllocFlat tf = true →
+      (wpAligned Γ Q X (denote Val Cont tf vs ls) m ↔
+       wpGen (alignedObs ObsSem.plain) (WpEnvG.ofEnv Γ) Q.toG X.toG
+         (denote Val (ContG Unit) tf vs (mapContsToG ls)) m ())
+  | .let_ op k, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna
+    dsimp only [denote]
+    cases denoteArgs vs op.args with
+    | none => exact Iff.rfl
+    | some _ =>
+      dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain]
+      exact ⟨Op.wp_mono fun r => (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m hna).mp,
+             Op.wp_mono fun r => (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m hna).mpr⟩
+  | .roAddr _ _, _, _, _, _ | .fnAddr _ _, _, _, _, _ => Iff.rfl
+  | .callInd fn _ args _, vs, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArg vs fn <;> try exact Iff.rfl
+    cases denoteArgs vs args <;> exact Iff.rfl
+  | .stackalloc _ _ _ _ _, _, _, _, hna => by cases hna
+  | .load t a k, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna
+    dsimp only [denote]
+    cases denoteArg vs a with
+    | none => exact Iff.rfl
+    | some _ =>
+      dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain]
+      exact exists_congr fun v => and_congr_right fun _ =>
+        wpAligned_denote_iff_wpGen k (⟨t, v⟩ :: vs) ls m hna
+  | .store (t := t) v a k, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna
+    dsimp only [denote]
+    cases denoteArg vs v with
+    | none => exact Iff.rfl
+    | some v' =>
+      cases denoteArg vs a with
+      | none => exact Iff.rfl
+      | some a' =>
+        dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain]
+        exact and_congr_right fun _ => and_congr_right fun _ =>
+          wpAligned_denote_iff_wpGen k vs ls (storeMem m t a'.val v'.val) hna
+  | .call _ bs args k _, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna
+    dsimp only [denote]
+    cases denoteArgs vs args with
+    | none => exact Iff.rfl
+    | some _ =>
+      dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
+      constructor
+      · rintro ⟨P, E, hcall, hk, hex⟩
+        exact ⟨P.toG, E.toG, hcall,
+          fun r m' u hp => by
+            cases u; exact (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m' hna).mp (hk r m' hp),
+          fun g cs xs m' u he => by cases u; exact hex g cs xs m' he⟩
+      · rintro ⟨P, E, hcall, hk, hex⟩
+        exact ⟨P.toPlain, E.toPlain, hcall,
+          fun r m' hp =>
+            (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m' hna).mpr (hk r m' () hp),
+          fun g cs xs m' he => hex g cs xs m' () he⟩
+  | .callTable tbl bs idx args k, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna
+    dsimp only [denote]
+    cases denoteArg vs idx with
+    | none => exact Iff.rfl
+    | some _ =>
+      cases denoteArgs vs args with
+      | none => exact Iff.rfl
+      | some _ =>
+        dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain, WpEnvG.ofEnv, Spec.toG]
+        refine exists_congr fun _ => and_congr_right fun _ => ?_
+        constructor
+        · rintro ⟨P, E, hcall, hk, hex⟩
+          exact ⟨P.toG, E.toG, hcall,
+            fun r m' u hp => by
+              cases u
+              exact (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m' hna).mp (hk r m' hp),
+            fun g cs xs m' u he => by cases u; exact hex g cs xs m' he⟩
+        · rintro ⟨P, E, hcall, hk, hex⟩
+          exact ⟨P.toPlain, E.toPlain, hcall,
+            fun r m' hp =>
+              (wpAligned_denote_iff_wpGen k (pushTup r vs) ls m' hna).mpr (hk r m' () hp),
+            fun g cs xs m' he => hex g cs xs m' () he⟩
+  | .jnz c t e, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna; rw [Bool.and_eq_true] at hna
+    dsimp only [denote]
+    cases denoteArg vs c with
+    | none => exact Iff.rfl
+    | some _ =>
+      dsimp only [wpAligned, wpGen, alignedObs, ObsSem.plain]
+      exact and_congr
+        (imp_congr_right fun _ => wpAligned_denote_iff_wpGen t vs ls m hna.1)
+        (imp_congr_right fun _ => wpAligned_denote_iff_wpGen e vs ls m hna.2)
+  | .jump (ts := ts) j args, vs, ls, _, _ => by
+    dsimp only [denote]
+    rw [lookupL_mapContsToG]
+    cases lookupL ls ts j <;> cases denoteArgs vs args <;> exact Iff.rfl
+  | .ret vs', vs, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArgs vs vs' <;> exact Iff.rfl
+  | .exit _ args, vs, _, _, _ => by
+    dsimp only [denote]
+    cases denoteArgs vs args <;> exact Iff.rfl
+  | .hlt, _, _, _, _ => Iff.rfl
+  | .group bodies k, vs, ls, m, hna => by
+    dsimp only [noStackAllocFlat] at hna; rw [Bool.and_eq_true] at hna
+    dsimp only [denote, wpAligned, wpGen]
+    constructor
+    · intro h JsG hclG
+      have hcl : ClosedAligned Γ Q X (denoteB Val Cont bodies vs (pushTup (contTupToPlain JsG) ls))
+          (contTupToPlain JsG) := by
+        rw [closedAligned_denoteB_iff_closedG bodies vs (pushTup (contTupToPlain JsG) ls)
+            (contTupToPlain JsG) hna.1,
+          mapContsToG_pushTup, contTupToG_toPlain]
+        exact hclG
+      have hk := (wpAligned_denote_iff_wpGen k vs (pushTup (contTupToPlain JsG) ls) m hna.2).mp
+        (h (contTupToPlain JsG) hcl)
+      rwa [mapContsToG_pushTup, contTupToG_toPlain] at hk
+    · intro h Js hcl
+      have hclG : ClosedG (alignedObs ObsSem.plain) (WpEnvG.ofEnv Γ) Q.toG X.toG
+          (denoteB Val (ContG Unit) bodies vs (pushTup (contTupToG Js) (mapContsToG ls)))
+          (contTupToG Js) := by
+        rw [← mapContsToG_pushTup]
+        exact (closedAligned_denoteB_iff_closedG bodies vs (pushTup Js ls) Js hna.1).mp hcl
+      have hk := h (contTupToG Js) hclG
+      rw [← mapContsToG_pushTup] at hk
+      exact (wpAligned_denote_iff_wpGen k vs (pushTup Js ls) m hna.2).mpr hk
+
+/-- Block-list companion to `wpAligned_denote_iff_wpGen`. -/
+theorem closedAligned_denoteB_iff_closedG {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
+    ∀ {sig : List (List Ty)} (bs : TBlocks rs sig) (vs : List ((t : Ty) × Val t))
+      (ls : List ((ts : List Ty) × Cont ts)) (Js : Tup Cont sig),
+      noStackAllocBlocks bs = true →
+      (ClosedAligned Γ Q X (denoteB Val Cont bs vs ls) Js ↔
+       ClosedG (alignedObs ObsSem.plain) (WpEnvG.ofEnv Γ) Q.toG X.toG
+         (denoteB Val (ContG Unit) bs vs (mapContsToG ls)) (contTupToG Js))
+  | [], .nil, _, _, (), _ => Iff.rfl
+  | _ :: _, .cons b bs, vs, ls, (J, Js), hna => by
+    dsimp only [noStackAllocBlocks] at hna; rw [Bool.and_eq_true] at hna
+    dsimp only [denoteB, ClosedAligned, ClosedG, contTupToG, Cont.toG]
+    refine and_congr ?_ (closedAligned_denoteB_iff_closedG bs vs ls Js hna.2)
+    constructor
+    · intro hb xs m u hw
+      cases u
+      exact hb xs m ((wpAligned_denote_iff_wpGen b (pushTup xs vs) ls m hna.1).mpr hw)
+    · intro hb xs m hw
+      exact hb xs m () ((wpAligned_denote_iff_wpGen b (pushTup xs vs) ls m hna.1).mp hw)
+end
 
 /-! ## 2. Core Relations, Calling-Convention Contract, and Stack-Frame Lemmas -/
 
@@ -376,7 +793,7 @@ theorem slotPrefixHolds_cons {t : Ty} {v : Val t} {vs : List ((t : Ty) × Val t)
       simp only [hidx, List.getElem_cons_succ]
     exact rv32ValHolds_sigma_eq heq h
 
-theorem slotPrefixHolds_pushTup {vs : List ((t : Ty) × Val t)} {slots : List (BitVec 32)}
+private theorem slotPrefixHolds_pushTup {vs : List ((t : Ty) × Val t)} {slots : List (BitVec 32)}
     {k : Nat} (hk : k ≤ vs.length) :
     ∀ {ts : List Ty} (xs : Tup Val ts),
       SlotPrefixHolds (pushTup xs vs) slots k ↔ SlotPrefixHolds vs slots k
@@ -409,7 +826,7 @@ theorem slotEnvRel_of_agree {vs : List ((t : Ty) × Val t)}
   (slotEnvRel_iff_prefix vs slots').mpr
     (slotPrefixHolds_of_agree ((slotEnvRel_iff_prefix vs slots).mp h) hlen hagree)
 
-theorem slotEnvRel_cons {t : Ty} {v : Val t} {vs : List ((t : Ty) × Val t)}
+private theorem slotEnvRel_cons {t : Ty} {v : Val t} {vs : List ((t : Ty) × Val t)}
     {slots : List (BitVec 32)}
     (hvs : SlotEnvRel vs slots) (hlt : vs.length < slots.length)
     (hv : Rv32ValHolds (slots[vs.length]) t v) :
@@ -442,7 +859,7 @@ theorem slotEnvRel_pushTup {vs : List ((t : Ty) × Val t)} {slots : List (BitVec
     exact slotEnvRel_pushTup (vs := ⟨t, v⟩ :: vs) (slotEnvRel_cons hvs hlt hv)
       (by simpa [List.length_cons] using hxs)
 
-theorem tupSlotsHold_of_agree {slots slots' : List (BitVec 32)} :
+private theorem tupSlotsHold_of_agree {slots slots' : List (BitVec 32)} :
     ∀ {ts : List Ty} {base : Nat} {xs : Tup Val ts},
       TupSlotsHold slots base xs →
       base + ts.length ≤ slots'.length →
@@ -463,61 +880,70 @@ theorem tupSlotsHold_of_agree {slots slots' : List (BitVec 32)} :
 theorem listGet?_eq_some_iff {α : Type} :
     ∀ {xs : List α} {i : Nat} {x : α},
       listGet? xs i = some x ↔ ∃ h : i < xs.length, xs[i] = x
-  | [], _, _ => by simp [listGet?]
-  | a :: _, 0, x => by simp [listGet?]
+  | [], _, x => by
+    change none = some x ↔ _
+    exact ⟨(fun h => by cases h), fun h => nomatch h.1⟩
+  | a :: _, 0, x => by
+    change some a = some x ↔ _
+    exact ⟨fun h => ⟨Nat.zero_lt_succ _, Option.some.inj h⟩, fun ⟨_, h⟩ => congrArg some h⟩
   | _ :: xs, i + 1, x => by
-    simp only [listGet?, List.length_cons, listGet?_eq_some_iff]
-    constructor
-    · rintro ⟨h, rfl⟩; exact ⟨Nat.succ_lt_succ h, rfl⟩
-    · rintro ⟨h, rfl⟩; exact ⟨Nat.lt_of_succ_lt_succ h, rfl⟩
+    change listGet? xs i = some x ↔ _
+    rw [listGet?_eq_some_iff]
+    exact ⟨fun ⟨h, heq⟩ => ⟨Nat.succ_lt_succ h, heq⟩,
+           fun ⟨h, heq⟩ => ⟨Nat.lt_of_succ_lt_succ h, heq⟩⟩
 
 private theorem castTy_eq_some {V : Ty → Type} {a b : Ty} {x : V a} {y : V b}
     (h : castTy a b x = some y) : ∃ hab : a = b, hab ▸ x = y := by
   cases a with
   | bool =>
-    cases b <;> simp only [castTy, Option.some.injEq, reduceCtorEq] at h
-    exact ⟨rfl, h⟩
+    cases b with
+    | bool => injection h with h; exact ⟨rfl, h⟩
+    | bits _ | float _ | pair _ _ => cases h
   | bits m =>
     cases b with
     | bits n =>
       dsimp only [castTy] at h
-      split at h
-      · next hmn => subst hmn; exact ⟨rfl, Option.some.inj h⟩
-      · cases h
-    | _ => cases h
+      by_cases hmn : m = n
+      · subst hmn
+        rw [dite_eq_left_of_eq_true (eq_true rfl)] at h
+        injection h with h; exact ⟨rfl, h⟩
+      · rw [dite_eq_right_of_eq_false (eq_false hmn)] at h; cases h
+    | bool | float _ | pair _ _ => cases h
   | float f =>
     cases b with
     | float g =>
       dsimp only [castTy] at h
-      split at h
-      · next hfg => subst hfg; exact ⟨rfl, Option.some.inj h⟩
-      · cases h
-    | _ => cases h
+      by_cases hfg : f = g
+      · subst hfg
+        rw [dite_eq_left_of_eq_true (eq_true rfl)] at h
+        injection h with h; exact ⟨rfl, h⟩
+      · rw [dite_eq_right_of_eq_false (eq_false hfg)] at h; cases h
+    | bool | bits _ | pair _ _ => cases h
   | pair a1 b1 =>
     cases b with
     | pair a2 b2 =>
       dsimp only [castTy] at h
       cases h1 : tyDecEq a1 a2 with
-      | isFalse _ => simp [h1] at h
+      | isFalse _ => rw [h1] at h; cases h
       | isTrue ha =>
         subst ha
         cases h2 : tyDecEq b1 b2 with
-        | isFalse _ => simp [h1, h2] at h
+        | isFalse _ => rw [h1, h2] at h; cases h
         | isTrue hb =>
           subst hb
-          simp only [h1, h2, Option.some.injEq] at h
-          exact ⟨rfl, h⟩
-    | _ => cases h
+          rw [h1, h2] at h
+          injection h with h; exact ⟨rfl, h⟩
+    | bool | bits _ | float _ => cases h
 
 theorem castListTy_eq_some {L : List Ty → Type} {a b : List Ty} {x : L a} {y : L b}
     (h : castListTy a b x = some y) : ∃ hab : a = b, hab ▸ x = y := by
   unfold castListTy at h
   cases hd : listTyDecEq a b with
-  | isFalse _ => simp [hd] at h
+  | isFalse _ => rw [hd] at h; cases h
   | isTrue hab =>
     subst hab
-    simp only [hd, Option.some.injEq] at h
-    exact ⟨rfl, h⟩
+    rw [hd] at h
+    injection h with h; exact ⟨rfl, h⟩
 
 theorem argHolds_of_denoteArg {vs : List ((t : Ty) × Val t)} {slots : List (BitVec 32)}
     (hvs : SlotEnvRel vs slots) {t : Ty} {a : Arg K t} {a' : Arg Val t}
@@ -525,19 +951,20 @@ theorem argHolds_of_denoteArg {vs : List ((t : Ty) × Val t)} {slots : List (Bit
     ArgHolds slots (slotOfDepth vs.length) a a'.val := by
   cases a with
   | imm c =>
-    simp only [denoteArg, Option.some.injEq] at hda
+    dsimp only [denoteArg] at hda
+    injection hda with hda
     subst hda; rfl
   | var idx =>
     dsimp only [denoteArg, lookupV] at hda
     cases hg : listGet? vs idx with
-    | none => simp [hg] at hda
+    | none => rw [hg] at hda; cases hda
     | some p =>
       rcases p with ⟨t', v'⟩
-      simp only [hg] at hda
+      rw [hg] at hda; dsimp only at hda
       cases hc : castTy t' t v' with
-      | none => simp [hc] at hda
+      | none => rw [hc] at hda; cases hda
       | some v =>
-        simp only [hc, Option.some.injEq] at hda
+        rw [hc] at hda; injection hda with hda
         subst hda
         obtain ⟨hidx, hp⟩ := listGet?_eq_some_iff.mp hg
         obtain ⟨hteq, hveq⟩ := castTy_eq_some hc
@@ -567,35 +994,9 @@ theorem argsHolds_of_denoteArgs {vs : List ((t : Ty) × Val t)} {slots : List (B
         subst hda
         exact ⟨argHolds_of_denoteArg hvs ha, argsHolds_of_denoteArgs hvs has⟩
 
-theorem labelEnvRel_cons_var [Host] {finalPost : MachineState 32 → Prop}
-    {initRegs : RegFile 32} {ra sp1 : BitVec 32}
-    {tmpBase numSlots : Nat} {R_body : Mem 32 → Prop}
-    {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
-    {lblStack : List (Label × Nat)}
-    (h : LabelEnvRel finalPost initRegs ra sp1 tmpBase numSlots R_body vs ls lblStack)
-    {t : Ty} (v : Val t) :
-    LabelEnvRel finalPost initRegs ra sp1 tmpBase numSlots R_body (⟨t, v⟩ :: vs) ls lblStack := by
-  obtain ⟨hlen, hget⟩ := h
-  refine ⟨hlen, fun idx hidx => ?_⟩
-  obtain ⟨hle, htmp, hcont⟩ := hget idx hidx
-  refine ⟨by simp; omega, htmp, fun xs m64 hJ s slots m32 hbody hpref htup => ?_⟩
-  exact hcont xs m64 hJ s slots m32 hbody ((slotPrefixHolds_cons hle).mp hpref) htup
-
-theorem labelEnvRel_pushTup [Host] {finalPost : MachineState 32 → Prop}
-    {initRegs : RegFile 32} {ra sp1 : BitVec 32}
-    {tmpBase numSlots : Nat} {R_body : Mem 32 → Prop}
-    {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
-    {lblStack : List (Label × Nat)}
-    (h : LabelEnvRel finalPost initRegs ra sp1 tmpBase numSlots R_body vs ls lblStack) :
-    ∀ {ts : List Ty} (xs : Tup Val ts),
-      LabelEnvRel finalPost initRegs ra sp1 tmpBase numSlots R_body (pushTup xs vs) ls lblStack
-  | [], () => h
-  | _ :: _, (v, xs) =>
-    labelEnvRel_pushTup (labelEnvRel_cons_var h v) xs
-
 /-! ### BitVec, Stack-Frame, and Register Framing Helpers -/
 
-theorem reserve_split (d1 d2 : Nat) (sp : BitVec 32) (h : d1 + d2 ≤ 2 ^ 32) :
+private theorem reserve_split (d1 d2 : Nat) (sp : BitVec 32) (h : d1 + d2 ≤ 2 ^ 32) :
     Reserve (d1 + d2) sp =
       Reserve d1 (sp - BitVec.ofNat 32 d2) ⋆ Owned d2 (sp - BitVec.ofNat 32 d2) := by
   unfold Reserve
@@ -699,6 +1100,38 @@ theorem scratch_not_mem_calleeSaved : ∀ r ∈ calleeSaved, r ∉ scratchRegs :
     simp [scratchRegs]
 theorem t3_not_mem_calleeSaved : ∀ r ∈ calleeSaved, r ≠ .t3 := by decide
 theorem sp_not_mem_calleeSaved : ∀ r ∈ calleeSaved, r ≠ .sp := by decide
+theorem isAligned_W32_setWidth32_of_mod4 {a : BitVec 64} (h : a.toNat % 4 = 0) :
+    isAligned .W32 (a.setWidth 32) = true := by
+  rw [isAligned_W32_iff, BitVec.toNat_setWidth]
+  have hdvd : 4 ∣ 2 ^ 32 := ⟨2 ^ 30, by decide⟩
+  rw [Nat.mod_mod_of_dvd _ hdvd]
+  exact h
+
+/-- Update `BodyStateOk` and `SlotEnvRel` after writing canonical value `w` for `v : Val rTy`
+into slot `vs.length` while modifying only scratch registers. -/
+theorem bodyStateOk_set_slot
+    {initRegs r' : RegFile 32} {ra sp1 : BitVec 32} {numSlots : Nat} {R_body : Mem 32 → Prop}
+    {s : MachineData 32} {dmem' : Mem 32} {slots : List (BitVec 32)} {m32 : Mem 32} {m64 : Mem 64}
+    {vs : List ((t : Ty) × Val t)} {rTy : Ty} {v : Val rTy} {w : BitVec 32}
+    (hbody : BodyStateOk initRegs ra sp1 numSlots R_body s slots m32 m64)
+    (hvs : SlotEnvRel vs slots)
+    (hnv_lt : vs.length < numSlots)
+    (hscr : ScratchOnly s.regs r')
+    (hdmem' : dmem' =⋆ SlotMem (s.regs.get .sp) (slots.set vs.length w) ⋆ Eq m32 ⋆ R_body)
+    (hv : Rv32ValHolds w rTy v) :
+    BodyStateOk initRegs ra sp1 numSlots R_body { s with regs := r', dmem := dmem' }
+        (slots.set vs.length w) m32 m64 ∧
+      SlotEnvRel (⟨rTy, v⟩ :: vs) (slots.set vs.length w) := by
+  obtain ⟨hspEq, hcs, hslen, ⟨hraLt, hraVal⟩, hemb, _⟩ := hbody
+  have hnv_slots : vs.length < slots.length := by omega
+  refine ⟨⟨(scratchOnly_sp hscr).trans hspEq,
+    fun r hr => (hscr r (scratch_not_mem_calleeSaved r hr)).trans (hcs r hr),
+    by simpa using hslen,
+    ⟨by simpa using hraLt, by rw [List.getElem_set_ne (by omega)]; exact hraVal⟩,
+    hemb, by rwa [hspEq] at hdmem'⟩, ?_⟩
+  refine slotEnvRel_cons ?_ (by simpa using hnv_slots) (by simpa using hv)
+  exact slotEnvRel_of_agree hvs (by simp [hvs.1]) fun _ _ => List.getElem?_set_ne (by omega)
+
 theorem ra_not_mem_calleeSaved : ∀ r ∈ calleeSaved, r ≠ .ra := by decide
 
 /-! ## 3. Helper Sequence WP Lemmas -/
@@ -728,20 +1161,22 @@ theorem emitStoreRegsToSlots_wp :
           TupSlotsHold slots' slot xs →
           Q { s with regs := r', dmem := dmem' }) →
         Program.wp .rv32im code Q E s
-  | _, [], slot, code, hemit, _, s, slots, R, (), _, hmem, _, _, hQ => by
-    simp only [List.length_nil, emitStoreRegsToSlots, Option.some.injEq] at hemit
-    subst hemit
+  | regs, [], slot, code, hemit, _, s, slots, R, (), _, hmem, _, _, hQ => by
+    have heq : code = [] := by
+      cases regs <;> (change some [] = some code at hemit; exact (Option.some.inj hemit).symm)
+    subst heq
     exact Program.wp_nil
       (hQ s.regs s.dmem slots (regsEqOutside_refl _ _) hmem rfl
         (fun _ _ => rfl) (fun _ _ => rfl) trivial)
   | [], _ :: _, _, _, hemit, _, _, _, _, _, _, _, _, _, _ => by cases hemit
   | r :: rs, t :: ts, slot, code, hemit, hne, s, slots, R, (v, vs), hsp, hmem, ⟨hv, hvs⟩,
       hlen, hQ => by
-    simp only [List.length_cons, emitStoreRegsToSlots] at hemit
+    change (emitStoreRegsToSlots rs (slot + 1) ts.length).map
+      (fun rest => emitStoreSlot r slot ++ rest) = some code at hemit
     cases hrest : emitStoreRegsToSlots rs (slot + 1) ts.length with
-    | none => simp [hrest] at hemit
+    | none => rw [hrest] at hemit; cases hemit
     | some cRest =>
-      simp only [hrest, Option.map_some, Option.some.injEq] at hemit
+      rw [hrest] at hemit; injection hemit with hemit
       subst hemit
       have hr_ne : r ≠ .t3 := hne r List.mem_cons_self
       have hslot_lt : slot < slots.length := by simp at hlen; omega
@@ -792,20 +1227,23 @@ theorem emitLoadArgsToRegs_wp (slotOf : Nat → Nat) :
           Q { s with regs := r' }) →
         Program.wp .rv32im code Q E s
   | regs, [], (), code, hemit, _, _, s, _, _, (), _, _, _, hQ => by
-    simp only [emitLoadArgsToRegs, Option.some.injEq] at hemit
-    subst hemit
+    have heq : code = [] := by
+      cases regs <;> (change some [] = some code at hemit; exact (Option.some.inj hemit).symm)
+    subst heq
     exact Program.wp_nil (hQ s.regs (regsEqOutside_refl _ _) (by cases regs <;> trivial))
   | [], _ :: _, _, _, hemit, _, _, _, _, _, _, _, _, _, _ => by cases hemit
   | r :: rs, t :: ts, (a, as), code, hemit, hnd, hok, s, slots, R, (v, vs), hsp, hmem,
       ⟨ha, has⟩, hQ => by
-    simp only [emitLoadArgsToRegs] at hemit
+    change (match emitLoadArg r t a slotOf, emitLoadArgsToRegs slotOf rs as with
+      | some cA, some cRest => some (cA ++ cRest)
+      | _, _ => none) = some code at hemit
     cases hA : emitLoadArg r t a slotOf with
-    | none => simp [hA] at hemit
+    | none => rw [hA] at hemit; cases hemit
     | some cA =>
       cases hRest : emitLoadArgsToRegs slotOf rs as with
-      | none => simp [hA, hRest] at hemit
+      | none => rw [hA, hRest] at hemit; cases hemit
       | some cRest =>
-        simp only [hA, hRest, Option.some.injEq] at hemit
+        rw [hA, hRest] at hemit; injection hemit with hemit
         subst hemit
         rw [List.nodup_cons] at hnd
         have hr_ok := hok r List.mem_cons_self
@@ -833,9 +1271,7 @@ theorem emitLoadArgsToRegs_wp (slotOf : Nat → Nat) :
           · exact Or.inl (List.mem_cons_of_mem _ hx)
           · exact Or.inr rfl
 
-/-- Phase 1 of `emitParallelArgMoves`: evaluates `args` into `[tmpSlot, tmpSlot + ts.length)`,
-preserving slots outside `[tmpSlot, tmpSlot + ts.length)` and modifying only scratch registers. -/
-theorem emitArgsToTmp_wp (slotOf : Nat → Nat) :
+private theorem emitArgsToTmp_wp (slotOf : Nat → Nat) :
     ∀ {ts : List Ty} (args : Tup (Arg K) ts) (tmpSlot : Nat) {code : List Directive},
       emitArgsToTmp slotOf args tmpSlot = some code →
       ∀ {s : MachineData 32} {slots : List (BitVec 32)} {R : Mem 32 → Prop} {xs : Tup Val ts},
@@ -857,21 +1293,23 @@ theorem emitArgsToTmp_wp (slotOf : Nat → Nat) :
           Q { s with regs := r', dmem := dmem' }) →
         Program.wp .rv32im code Q E s
   | [], (), tmpSlot, code, hemit, s, slots, R, (), _, hmem, _, _, _, hQ => by
-    simp only [emitArgsToTmp, Option.some.injEq] at hemit
-    subst hemit
+    change some [] = some code at hemit
+    injection hemit with hemit; subst hemit
     exact Program.wp_nil
       (hQ s.regs s.dmem slots (regsEqOutside_refl _ _) hmem rfl
         (fun _ _ => rfl) (fun _ _ => rfl) trivial)
   | t :: ts, (a, as), tmpSlot, code, hemit, s, slots, R, (v, vs), hsp, hmem, ⟨ha, has⟩,
       hpres, hlen, hQ => by
-    simp only [emitArgsToTmp] at hemit
+    change (match emitLoadArg .t0 t a slotOf, emitArgsToTmp slotOf as (tmpSlot + 1) with
+      | some cA, some cRest => some (cA ++ emitStoreSlot .t0 tmpSlot ++ cRest)
+      | _, _ => none) = some code at hemit
     cases hA : emitLoadArg .t0 t a slotOf with
-    | none => simp [hA] at hemit
+    | none => rw [hA] at hemit; cases hemit
     | some cA =>
       cases hRest : emitArgsToTmp slotOf as (tmpSlot + 1) with
-      | none => simp [hA, hRest] at hemit
+      | none => rw [hA, hRest] at hemit; cases hemit
       | some cRest =>
-        simp only [hA, hRest, Option.some.injEq] at hemit
+        rw [hA, hRest] at hemit; injection hemit with hemit
         subst hemit
         have htmp_lt : tmpSlot < slots.length := by simp at hlen; omega
         apply Program.wp_append; apply Program.wp_append
@@ -921,9 +1359,7 @@ theorem emitArgsToTmp_wp (slotOf : Nat → Nat) :
             exact Option.some.inj hq
           exact ⟨⟨htmp_lt3, by rw [hget]; exact hv1⟩, htup⟩
 
-/-- Phase 2 of `emitParallelArgMoves`: copies `[tmpBase, tmpBase + ts.length)` into
-`[dstBase, dstBase + ts.length)`, preserving all slots `< dstBase` and `≥ dstBase + ts.length`. -/
-theorem emitCopyFromTmp_dstSlotPairs_wp :
+private theorem emitCopyFromTmp_dstSlotPairs_wp :
     ∀ {ts : List Ty} (dstBase tmpBase : Nat)
       {s : MachineData 32} {slots : List (BitVec 32)} {R : Mem 32 → Prop} {xs : Tup Val ts},
       (s.regs.get .sp).toNat % 4 = 0 →
@@ -946,7 +1382,9 @@ theorem emitCopyFromTmp_dstSlotPairs_wp :
         (fun _ _ => rfl) (fun _ _ => rfl) trivial)
   | t :: ts, dstBase, tmpBase, s, slots, R, (v, vs), hsp, hmem, hdisj, hlen,
       ⟨⟨htmp_lt, hv⟩, hrest⟩, hQ => by
-    simp only [List.length_cons, dstSlotPairs, emitCopyFromTmp]
+    change Program.wp .rv32im
+      (emitLoadSlot .t0 tmpBase ++ emitStoreSlot .t0 dstBase ++
+        emitCopyFromTmp (dstSlotPairs (dstBase + 1) ts.length) (tmpBase + 1)) Q E s
     have hdst_lt : dstBase < slots.length := by simp at hdisj hlen; omega
     apply Program.wp_append; apply Program.wp_append
     apply emitLoadSlot_wp .t0 tmpBase hsp hmem htmp_lt

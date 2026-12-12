@@ -63,7 +63,7 @@ table. Pure structural recursion (no `HashMap`, no well-founded recursion). -/
 
 /-- Unpack `compileTFlatModuleToBytes fns = some (img, entries, stackBounds)` into its
 checked, compiled, assembled, and stack-bound components. -/
-theorem compileTFlatModuleToBytes_props {fns : List TFlatFn} {img : ByteArray}
+private theorem compileTFlatModuleToBytes_props {fns : List TFlatFn} {img : ByteArray}
     {entries stackBounds : List (String × Nat)}
     (h : compileTFlatModuleToBytes fns = some (img, entries, stackBounds)) :
     checkTFlatModule fns = true ∧
@@ -99,9 +99,10 @@ private theorem lookupOffset_map_fn {fns : List TFlatFn} (val : TFlatFn → Nat)
   | cons g rest ih =>
     simp only [List.map_cons, List.nodup_cons, List.mem_map, not_exists, not_and] at hnd
     intro f hf
-    simp only [List.map_cons, lookupOffset]
+    rw [List.map_cons]
+    unfold lookupOffset
     rcases List.mem_cons.mp hf with rfl | hrest
-    · simp
+    · rw [beq_self_eq_true, ite_eq_left rfl]
     · have hne : g.name ≠ f.name := fun heq => hnd.1 f hrest heq.symm
       rw [beq_false_of_ne hne]
       simp only [Bool.false_eq_true, ↓reduceIte]
@@ -109,7 +110,8 @@ private theorem lookupOffset_map_fn {fns : List TFlatFn} (val : TFlatFn → Nat)
 
 /-- Looking up `f.name` in `moduleStackBounds fns` returns `some (fnStackBound fns f)` whenever
 `checkTFlatModule fns = true` and `f ∈ fns`. -/
-theorem lookupOffset_moduleStackBounds {fns : List TFlatFn} (hchk : checkTFlatModule fns = true)
+private theorem lookupOffset_moduleStackBounds {fns : List TFlatFn}
+    (hchk : checkTFlatModule fns = true)
     {f : TFlatFn} (hf : f ∈ fns) :
     lookupOffset (moduleStackBounds fns) f.name = some (fnStackBound fns f) := by
   simp only [checkTFlatModule, Bool.and_eq_true] at hchk
@@ -142,35 +144,6 @@ private theorem progByteSize_take_props :
       · exact ⟨by simp [dirByteSize]; omega, by simp [dirByteSize]; omega⟩
       · exact ⟨by simp [dirByteSize]; omega, by simp [dirByteSize]; omega⟩
 
-private theorem base_add_off_toUInt64_eq (baseAddr : BitVec 32) {off : Nat}
-    (hlt : baseAddr.toNat + off < 2 ^ 32) :
-    (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toUInt64.toNat =
-      baseAddr.toNat + off := by
-  change (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toBitVec.toNat = _
-  rw [Int64.toBitVec_add, Int64.toBitVec_ofBitVec, Int64.toBitVec_ofNat',
-    BitVec.toNat_add, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  have hbase : baseAddr.toNat < 2 ^ 32 := baseAddr.isLt
-  rw [Nat.mod_eq_of_lt (by omega : baseAddr.toNat < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : off < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : baseAddr.toNat + off < 2 ^ 64)]
-
-private theorem base_add_off_eq_ofBitVec32' (baseAddr : BitVec 32) {off : Nat}
-    (hlt : baseAddr.toNat + off < 2 ^ 32) :
-    Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off =
-      Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 off).zeroExtend 64) := by
-  apply Int64.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  have hlhs : (Int64.ofBitVec (baseAddr.zeroExtend 64) + Int64.ofNat off).toBitVec.toNat =
-      baseAddr.toNat + off :=
-    base_add_off_toUInt64_eq baseAddr hlt
-  have hrhs : (Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 off).zeroExtend 64)).toBitVec.toNat =
-      (baseAddr + BitVec.ofNat 32 off).toNat := by
-    rw [Int64.toBitVec_ofBitVec, BitVec.zeroExtend_eq_setWidth, BitVec.toNat_setWidth]
-    exact Nat.mod_eq_of_lt (Nat.lt_trans (baseAddr + BitVec.ofNat 32 off).isLt (by decide))
-  rw [hlhs, hrhs, BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : off < 2 ^ 32),
-    Nat.mod_eq_of_lt hlt]
-
 /-- Any assembled RV32IM code-only image mapped at a 4-byte-aligned non-wrapping `baseAddr`
 satisfies `Rv32HostOk` under `hostOfProg`. -/
 theorem rv32HostOk_hostOfProg {p : Program} {img : ByteArray} {tbl : List (String × Nat)}
@@ -184,12 +157,12 @@ theorem rv32HostOk_hostOfProg {p : Program} {img : ByteArray} {tbl : List (Strin
   intro k _
   rw [hostOfProg_addrOf k]
   obtain ⟨hle, hmod⟩ := progByteSize_take_props hcode k
-  rw [base_add_off_toUInt64_eq baseAddr (by omega)]
+  rw [base_add_off_toUInt64_toNat baseAddr (by omega)]
   exact ⟨by omega, by omega⟩
 
 /-- Host-to-ByteSem bridge for `Rv32HostOk`-dependent proofs (supporting arbitrary internal
 RV32 `JAL`/`JALR` function calls via `step1_implies_byteStep1`). -/
-theorem host_to_byteSem_of_assemble_rv32
+private theorem host_to_byteSem_of_assemble_rv32
     {p : Program} {img : ByteArray} {tbl : List (String × Nat)}
     {entryLbl : String} {entryOff : Nat}
     {baseAddr ra : BitVec 32} {P : MachineState 32 → Prop}
@@ -219,7 +192,7 @@ theorem host_to_byteSem_of_assemble_rv32
       Int64.ofBitVec ((baseAddr + BitVec.ofNat 32 entryOff).zeroExtend 64) := by
     have hl := @Host.label!_eq_addrOf h entryLbl k hpk
     rw [hl, hostOfProg_addrOf, ← hoffEq]
-    exact base_add_off_eq_ofBitVec32' baseAddr (by omega)
+    exact base_add_off_eq_ofBitVec32 baseAddr (by omega)
   have hHostOk : @Rv32HostOk h := rv32HostOk_hostOfProg hasm halign
   have hev := @hhost h rfl hHostOk
   rw [hpcEq] at hev
@@ -509,14 +482,20 @@ theorem compileRv32_byteSem_sound_single_phoas_of_check
     have hr := Func.renorm_spec hwf hspec
     simpa [Func.renorm, f, hreify] using hr
   have hcomp' := hcomp
-  simp only [compileTFlatModule] at hcomp'
+  change (match compileTFlatFn f, (some [] : Option Program) with
+    | some codeF, some codeTail => some (.label f.name :: (codeF ++ codeTail))
+    | _, _ => none) = some prog at hcomp'
   cases hfComp : compileTFlatFn f with
-  | none => simp [f, hfComp] at hcomp'
+  | none => rw [hfComp] at hcomp'; cases hcomp'
   | some codeF =>
-    simp only [f, hfComp, Option.some.injEq, List.append_nil] at hcomp'
+    rw [hfComp] at hcomp'
+    dsimp only at hcomp'
+    rw [List.append_nil] at hcomp'
+    injection hcomp' with hcomp'
     subst hcomp'
     have hchkF : checkTFlatFn [] f = true := by
-      simp only [checkTFlatModule, checkTFlatFnsAcyclic, Bool.and_eq_true] at hchk
+      dsimp only [checkTFlatModule, checkTFlatFnsAcyclic] at hchk
+      simp only [Bool.and_eq_true] at hchk
       exact hchk.2.1
     have hused : Program.usedLabels (.label f.name :: codeF) ⊆
         Kraken.Program.labels (.label f.name :: codeF) :=
