@@ -1374,4 +1374,71 @@ info: ⸨prog|
 
 end unpack
 
+section avx_scalar_f64
+
+#guard ⸨instr| vaddsd %xmm2, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vaddsd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| vsubsd 8(%rsp), %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vsubsd (.xmm .mm0) (.xmm .mm1)
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
+#guard ⸨instr| vmulsd %xmm2, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vmulsd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| vdivsd %xmm2, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vdivsd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| vsqrtsd (%rax), %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vsqrtsd (.xmm .mm0) (.xmm .mm1)
+    (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vfmadd231sd %xmm2, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) (.avx (.xmm .mm2)))
+#guard ⸨instr| vucomisd (%rax), %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vucomisd (.xmm .mm0)
+    (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vcvtsi2sd %eax, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vcvtsi2sd .W32 (.xmm .mm0) (.xmm .mm1) (.reg (.low .rax .W32)))
+#guard ⸨instr| vcvtsi2sdq 8(%rsp), %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vcvtsi2sd .W64 (.xmm .mm0) (.xmm .mm1)
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 8 }))
+#guard ⸨instr| vcvttsd2si %xmm0, %eax ⸩ =
+  Instr.avx .W64 .W128 (.vcvttsd2si .W32 (.low .rax .W32) (.avx (.xmm .mm0)))
+#guard ⸨instr| vcvttsd2siq (%rax), %rbx ⸩ =
+  Instr.avx .W64 .W128 (.vcvttsd2si .W64 (.low .rbx .W64)
+    (.mem { base := some (.reg .rax), idx := none }))
+
+/--
+info: ⸨prog|
+  vaddsd 8(%rsp), %xmm1, %xmm0
+  vfmadd231sd %xmm2, %xmm1, %xmm0
+  vucomisd (%rax), %xmm0
+  vcvtsi2sdl (%rax), %xmm1, %xmm0
+  vcvtsi2sd %rcx, %xmm1, %xmm2
+  vcvttsd2si (%rax), %rbx⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vaddsd 8(%rsp), %xmm1, %xmm0
+  vfmadd231sd %xmm2, %xmm1, %xmm0
+  vucomisd (%rax), %xmm0
+  vcvtsi2sdl (%rax), %xmm1, %xmm0
+  vcvtsi2sdq %rcx, %xmm1, %xmm2
+  vcvttsd2si (%rax), %rbx
+⸩
+
+/-- error: could not infer operand width -/
+#guard_msgs in
+#check ⸨instr| vcvtsi2sd (%rax), %xmm1, %xmm0 ⸩
+
+/-- error: type error: w128 != w256 -/
+#guard_msgs in
+#check ⸨instr| vaddsd %ymm2, %ymm1, %ymm0 ⸩
+
+/-- error: type error: w32 != w64 -/
+#guard_msgs in
+#check ⸨instr| vcvtsi2sdl %rax, %xmm1, %xmm0 ⸩
+
+/-- error: type error: w64 != w32 -/
+#guard_msgs in
+#check ⸨instr| vcvttsd2siq %xmm0, %eax ⸩
+
+end avx_scalar_f64
+
 end Tests

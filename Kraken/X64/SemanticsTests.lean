@@ -264,3 +264,21 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+/-! Scalar `sd` memory operands load 8 unaligned bytes (`m64`), not 16. -/
+
+#guard accessChecks (runAvx (w := .W128)
+    (.vaddsd (.xmm .mm0) (.xmm .mm1) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W128)
+    (.vfmadd231sd (.xmm .mm0) (.xmm .mm1) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W128)
+    (.vucomisd (.xmm .mm0) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W128)
+    (.vcvttsd2si .W64 (.low .rax .W64) at0x1010)) ==
+  some ([(0x1010, 0x1018)], [])
+#guard accessChecks (runAvx (w := .W128)
+    (.vcvtsi2sd .W32 (.xmm .mm0) (.xmm .mm1) (.mem { base := none, idx := none, disp := .int64 0x1010 }))) ==
+  some ([(0x1010, 0x1014)], [])

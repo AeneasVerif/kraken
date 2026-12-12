@@ -208,6 +208,58 @@ def sseBinOp (op : Float32 → Float32 → Float32) (a b : BitVec 32) : BitVec 3
   else if b.toFloat32.isNaN then b ||| 0x400000#32
   else let r := op a.toFloat32 b.toFloat32; if r.isNaN then 0xffc00000#32 else r.toBitVec
 
+def BitVec.toFloat64 (v : BitVec 64) : Float :=
+  Float.ofBits (UInt64.ofBitVec v)
+
+def Float.toBitVec (f : Float) : BitVec 64 :=
+  UInt64.toBitVec (Float.toBits f)
+
+/-- Binary64 counterpart to `sseBinOp`: the first NaN operand wins (quieted with bit 51), and an
+invalid operation yields QNaN indefinite `0xfff8000000000000`. -/
+def sseBinOp64 (op : Float → Float → Float) (a b : BitVec 64) : BitVec 64 :=
+  if a.toFloat64.isNaN then a ||| 0x0008000000000000#64
+  else if b.toFloat64.isNaN then b ||| 0x0008000000000000#64
+  else let r := op a.toFloat64 b.toFloat64
+       if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
+
+/-- Binary64 square root (`vsqrtsd`): NaN propagates quieted; negative yields QNaN indefinite. -/
+def sseSqrt64 (a : BitVec 64) : BitVec 64 :=
+  if a.toFloat64.isNaN then a ||| 0x0008000000000000#64
+  else let r := a.toFloat64.sqrt
+       if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
+
+/-- FMA3 binary64 fused multiply-add `a * b + c` (Intel SDM Vol. 1 §14.5.2: NaNs select in
+order `a`, `b`, `c`, with `c` NaN overriding `0 * ∞`; other invalid ops yield QNaN indefinite). -/
+def sseFma64 (a b c : BitVec 64) : BitVec 64 :=
+  if a.toFloat64.isNaN then a ||| 0x0008000000000000#64
+  else if b.toFloat64.isNaN then b ||| 0x0008000000000000#64
+  else if c.toFloat64.isNaN then c ||| 0x0008000000000000#64
+  else let r := Float.fma a.toFloat64 b.toFloat64 c.toFloat64
+       if r.isNaN then 0xfff8000000000000#64 else r.toBitVec
+
+/-- `vcvtsi2sd`: signed integer to IEEE-754 `binary64` (round to nearest, ties to even). -/
+def sseCvtSi2Sd {n : Width} (v : n.type) : BitVec 64 :=
+  Float.Model.UnpackedFloat.pack .binary64
+    (Float.Model.UnpackedFloat.ofInt .binary64 v.toInt)
+
+/-- Truncate a finite `UnpackedFloat` toward zero to an exact integer. -/
+def sseTruncToInt : Float.Model.UnpackedFloat → Option Int
+  | .zero _ => some 0
+  | .finite s m e _ =>
+    let mag : Nat := if 0 ≤ e then m * 2 ^ e.toNat else m / 2 ^ (-e).toNat
+    some (match s with | .positive => (mag : Int) | .negative => -(mag : Int))
+  | .infinity _ | .notANumber => none
+
+/-- `vcvttsd2si`: IEEE-754 `binary64` to signed integer truncating toward zero;
+out-of-range, infinity, or NaN yields integer indefinite (`intMin`). -/
+def sseCvtTsd2Si (n : Width) (a : BitVec 64) : n.type :=
+  match sseTruncToInt (Float.Model.UnpackedFloat.unpack .binary64 a) with
+  | some z =>
+    if -(2 ^ (n.bits - 1) : Int) ≤ z ∧ z < (2 ^ (n.bits - 1) : Int) then
+      BitVec.ofInt n.bits z
+    else BitVec.intMin n.bits
+  | none => BitVec.intMin n.bits
+
 structure StatusFlags where
   cf : Bool
   pf : Bool
@@ -216,6 +268,16 @@ structure StatusFlags where
   sf : Bool
   of : Bool
   deriving Repr, BEq, DecidableEq, Hashable, Lean.ToExpr
+
+/-- `vucomisd` status flags (`cf, pf, af, zf, sf, of`). -/
+def sseUcomisdFlags (a b : BitVec 64) : StatusFlags :=
+  match Float.Model.UnpackedFloat.compare
+      (Float.Model.UnpackedFloat.unpack .binary64 a)
+      (Float.Model.UnpackedFloat.unpack .binary64 b) with
+  | none     => ⟨true,  true,  false, true,  false, false⟩
+  | some .lt => ⟨true,  false, false, false, false, false⟩
+  | some .eq => ⟨false, false, false, true,  false, false⟩
+  | some .gt => ⟨false, false, false, false, false, false⟩
 
 structure MachineData where -- does not include code or program position
   regs : Reg64s := {}
@@ -330,6 +392,14 @@ def AvxRegOrMem.interp {w} [Labels] [AddressSize]
 match o with
   | .avx r => ret (s.zmms.get r) s
   | .mem a => s.loadAvx ((a.interp s.regs p).zeroExtend _) w ret checkAlign
+
+/-- Read the low 64 bits of an `AvxReg` or an unaligned 8-byte memory operand. -/
+def AvxRegOrMem.interp64 {w} [Labels] [AddressSize]
+  (o : AvxRegOrMem w) (s : MachineData) (p : Std.Rco Int64)
+  (ret : BitVec 64 → MachineData → Effects) :=
+match o with
+  | .avx r => ret ((s.zmms.get r).take 64) s
+  | .mem a => s.load ((a.interp s.regs p).zeroExtend _) .W64 ret
 
 @[kstep]
 def MachineData.setReg (s : MachineData) {w} (r : Reg w) (v : w.type) : MachineData :=
@@ -1014,6 +1084,40 @@ match i with
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       s.setAvx dst (a.permute2Halves b ((imm.interp! p).toBitVec.take 8)) p next))
+  | .vaddsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· + ·) a b))))
+  | .vsubsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· - ·) a b))))
+  | .vmulsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· * ·) a b))))
+  | .vdivsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseBinOp64 (· / ·) a b))))
+  | .vsqrtsd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseSqrt64 b))))
+  | .vfmadd231sd dst src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      let c := (s.zmms.get dst).take 64
+      next (s.setAvxReg dst ((s.zmms.get dst).replaceLow (sseFma64 a b c))))
+  | .vucomisd src1 src2 =>
+    src2.interp64 s p (fun b s =>
+      let a := (s.zmms.get src1).take 64
+      next { s with status := sseUcomisdFlags a b })
+  | .vcvtsi2sd _ dst src1 src2 =>
+    src2.interp s p (fun v s =>
+      next (s.setAvxReg dst ((s.zmms.get src1).replaceLow (sseCvtSi2Sd v))))
+  | .vcvttsd2si n dst src =>
+    src.interp64 s p (fun a s =>
+      next (s.setReg dst (sseCvtTsd2Si n a)))
 
 @[kstep]
 def Instr.interp [Labels]

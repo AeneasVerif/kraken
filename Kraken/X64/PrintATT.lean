@@ -194,6 +194,16 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vpunpckl n d a b => s!"vpunpckl{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vpunpckh n d a b => s!"vpunpckh{unpackSuffix n} {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
   | .vperm2i128 d a b i => s!"vperm2i128 ${const i}, {avxRm aw b}, {avxRm aw a}, {avxRm aw d}"
+  | .vaddsd d a b => s!"vaddsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsubsd d a b => s!"vsubsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vmulsd d a b => s!"vmulsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vdivsd d a b => s!"vdivsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vsqrtsd d a b => s!"vsqrtsd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vfmadd231sd d a b => s!"vfmadd231sd {avxRm aw b}, {avxReg a}, {avxReg d}"
+  | .vucomisd a b => s!"vucomisd {avxRm aw b}, {avxReg a}"
+  | .vcvtsi2sd _ d a (.reg r) => s!"vcvtsi2sd {reg r}, {avxReg a}, {avxReg d}"
+  | .vcvtsi2sd n d a (.mem m) => s!"vcvtsi2sd{suffix n} {addr aw m}, {avxReg a}, {avxReg d}"
+  | .vcvttsd2si _ d a => s!"vcvttsd2si {avxRm aw a}, {reg d}"
 
 def instr : Instr → String
   | .regular aw _ op => operation aw op

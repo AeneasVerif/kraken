@@ -319,6 +319,16 @@ inductive AvxOperation (w : AvxWidth)
   | vpunpckl (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vpunpckh (n : Width) (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   | vperm2i128 (_ : AvxDst .W256) (src1 src2 : AvxRegOrMem .W256) (imm : ConstExpr)
+  -- AVX / FMA3 scalar binary64 (f64) operations
+  | vaddsd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vsubsd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vmulsd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vdivsd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vsqrtsd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vfmadd231sd (_ : AvxReg w) (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vucomisd (src1 : AvxReg w) (src2 : AvxRegOrMem w)
+  | vcvtsi2sd (n : Width) (_ : AvxReg w) (src1 : AvxReg w) (src2 : RegOrMem n)
+  | vcvttsd2si (n : Width) (_ : Reg n) (src : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

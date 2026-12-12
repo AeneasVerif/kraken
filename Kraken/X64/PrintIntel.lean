@@ -103,6 +103,11 @@ def AvxRegOrMem.toStr {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String
     | .W128 => "XMMWORD PTR " ++ a.toStr addr_w
 instance {w} : ToString (AvxRegOrMem w) where toString rm := rm.toStr
 
+/-- Intel syntax for an `AvxRegOrMem` whose memory form is a 64-bit scalar (`m64`). -/
+def AvxRegOrMem.toStr64 {w} (rm : AvxRegOrMem w) (addr_w : Width := .W64) : String := match rm with
+  | .avx r => ToString.toString r
+  | .mem a => "QWORD PTR " ++ a.toStr addr_w
+
 def Operand.toStr {w} (op : Operand w) (addr_w : Width := .W64) : String := match op with
   | .regOrMem rm => rm.toStr addr_w
   | .imm (.int64 i) => toString i
@@ -276,6 +281,15 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
     s!"vpunpckh{unpackSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vperm2i128 dst a b imm =>
     s!"vperm2i128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vaddsd dst a b => s!"vaddsd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vsubsd dst a b => s!"vsubsd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vmulsd dst a b => s!"vmulsd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vdivsd dst a b => s!"vdivsd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vsqrtsd dst a b => s!"vsqrtsd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vfmadd231sd dst a b => s!"vfmadd231sd {dst}, {a}, {b.toStr64 addr_w}"
+  | .vucomisd a b => s!"vucomisd {a}, {b.toStr64 addr_w}"
+  | .vcvtsi2sd _ dst a b => s!"vcvtsi2sd {dst}, {a}, {b.toStr addr_w}"
+  | .vcvttsd2si _ dst a => s!"vcvttsd2si {dst}, {a.toStr64 addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

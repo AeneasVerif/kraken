@@ -466,6 +466,31 @@ syntax &"vmovd" : x64_vmov_gp_op
 /-- Move quadword between XMM and 64-bit GPR/memory or XMM (zeroing upper bits). -/
 syntax &"vmovq" : x64_vmov_gp_op
 
+/-- AVX / FMA3 scalar binary64 3-operand mnemonics (`src2, src1, dst`). -/
+declare_syntax_cat x64_avx_sd3_op (behavior := both)
+/-- Add scalar binary64 values. -/
+syntax &"vaddsd" : x64_avx_sd3_op
+/-- Subtract scalar binary64 values. -/
+syntax &"vsubsd" : x64_avx_sd3_op
+/-- Multiply scalar binary64 values. -/
+syntax &"vmulsd" : x64_avx_sd3_op
+/-- Divide scalar binary64 values. -/
+syntax &"vdivsd" : x64_avx_sd3_op
+/-- Square root of scalar binary64 value. -/
+syntax &"vsqrtsd" : x64_avx_sd3_op
+/-- Fused multiply-add of scalar binary64 values (`dst ← src1 * src2 + dst`). -/
+syntax &"vfmadd231sd" : x64_avx_sd3_op
+
+/-- Convert signed 32/64-bit integer to scalar binary64 (`vcvtsi2sd{,l,q}`). -/
+declare_syntax_cat x64_vcvtsi2sd_op (behavior := both)
+/-- Convert signed 32/64-bit integer to scalar binary64. -/
+syntax_affixed (suffixes := lq) "vcvtsi2sd" : x64_vcvtsi2sd_op
+
+/-- Convert scalar binary64 to signed 32/64-bit integer with truncation (`vcvttsd2si{,l,q}`). -/
+declare_syntax_cat x64_vcvttsd2si_op (behavior := both)
+/-- Convert scalar binary64 to signed 32/64-bit integer with truncation. -/
+syntax_affixed (suffixes := lq) "vcvttsd2si" : x64_vcvttsd2si_op
+
 /-- Exchange register/memory with register (`xchg*`) mnemonics. -/
 declare_syntax_cat x64_xchg_op (behavior := both)
 /-- Exchange register/memory with register. -/
@@ -584,6 +609,10 @@ syntax withPosition(x64_avx3_imm_op ppSpace lineEq x64_imm ", " lineEq x64_avx_o
 syntax (priority := low) withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_avx_sd3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(&"vucomisd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_vcvtsi2sd_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(x64_vcvttsd2si_op ppSpace lineEq x64_avx_operand ", " lineEq x64_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr
 syntax withPosition(x64_xchg_op ppSpace lineEq x64_operand ", " lineEq x64_operand) : x64_instr
 syntax withPosition(x64_rorx_op ppSpace lineEq x64_operand ", " lineEq x64_operand ", " lineEq x64_reg) : x64_instr
