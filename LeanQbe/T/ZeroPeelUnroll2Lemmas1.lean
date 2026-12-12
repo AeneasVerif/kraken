@@ -156,7 +156,7 @@ public theorem denoteArg_pairAccIdx {w : Nat} {tAcc : Ty} {ivIsSecond : Bool}
     rw [List.getElem?_append_right (by omega),
       show vsLocal.length + 1 - vsLocal.length = 1 by omega]; rfl
 
-public theorem isTotalPureOp_eq : ∀ {as rs : List Ty} (c : OpCode as rs),
+private theorem isTotalPureOp_eq : ∀ {as rs : List Ty} (c : OpCode as rs),
     ZeroPeelUnroll2.isTotalPureOp c = ZeroPeel.isTotalPureOp c
   | _, _, .copy _ | _, _, .add _ | _, _, .sub _ | _, _, .mul _ | _, _, .neg _
   | _, _, .shl _ | _, _, .lshr _ | _, _, .ashr _ | _, _, .rotl _ | _, _, .rotr _
@@ -178,7 +178,7 @@ public theorem isTotalPureOp_eq : ∀ {as rs : List Ty} (c : OpCode as rs),
   | _, _, .extractLane _ _ _ | _, _, .perm128 _ _ | _, _, .permd _ _
   | _, _, .declassify _ => rfl
 
-public theorem opCode_wp_totalPure2_det {as rs : List Ty} (code : OpCode as rs)
+private theorem opCode_wp_totalPure2_det {as rs : List Ty} (code : OpCode as rs)
     (htot : ZeroPeelUnroll2.isTotalPureOp code = true) (xs : Tup Val as) (P : Tup Val rs → Prop)
     (h : code.wp xs P) : ∃ v : Tup Val rs, ∀ Q : Tup Val rs → Prop, Q v ↔ code.wp xs Q := by
   obtain ⟨v, hv⟩ := opCode_wp_totalPure_det code (by rw [← isTotalPureOp_eq]; exact htot) xs P h
@@ -311,7 +311,7 @@ public theorem sym2EnvMatch_push1 {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem
     have hOld := hm.2 k' hk'
     rwa [getElem!_pos env (env.size - 1 - k') hLt] at hOld
 
-public theorem sym2EnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem sym2EnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 : Bool} {tAcc : Ty} {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc} :
     ∀ {ts : List Ty} {vsLocal : List ((t : Ty) × Val t)} {env : Array Sym2},
       Sym2EnvMatch vsOuter m0 is32 tAcc iVal accVal vsLocal env →
@@ -434,7 +434,7 @@ public theorem argToSym2_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 
               else rw [ite_eq_right (by simp [beq_false_of_ne ht32])]; trivial
           else rw [ite_eq_right h4]; trivial
 
-public theorem sym2ToOuter64_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem sym2ToOuter64_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 : Bool} {tAcc : Ty} {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
     {s : Sym2} {v : BitVec 64} {a : Arg K i64}
     (hs : Sym2Rel vsOuter m0 is32 tAcc iVal accVal s ⟨i64, v⟩)
@@ -444,7 +444,7 @@ public theorem sym2ToOuter64_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : 
   · obtain ⟨aV, hda, heq⟩ := hs; exact ⟨aV, hda, (sigma_val_eq heq).symm⟩
   · exact ⟨.imm c, rfl, (sigma_val_eq hs).symm⟩
 
-public theorem sym2ToOuter32_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem sym2ToOuter32_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 : Bool} {tAcc : Ty} {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
     {s : Sym2} {v : BitVec 32} {a : Arg K i32}
     (hs : Sym2Rel vsOuter m0 is32 tAcc iVal accVal s ⟨i32, v⟩)
@@ -454,7 +454,7 @@ public theorem sym2ToOuter32_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : 
   · obtain ⟨aV, hda, heq⟩ := hs; exact ⟨aV, hda, (sigma_val_eq heq).symm⟩
   · exact ⟨.imm c, rfl, (sigma_val_eq hs).symm⟩
 
-public theorem sym2ToBaseDisp_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem sym2ToBaseDisp_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 : Bool} {tAcc : Ty} {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
     {s : Sym2} {v : BitVec 64} {bArg : Arg K i64} {disp : BitVec 64}
     (hs : Sym2Rel vsOuter m0 is32 tAcc iVal accVal s ⟨i64, v⟩)
@@ -471,7 +471,7 @@ public theorem sym2ToBaseDisp_correct {vsOuter : List ((t : Ty) × Val t)} {m0 :
     exact ⟨aV, hda,
       by rw [← sigma_val_eq hye, ← sigma_val_eq hx, BitVec.add_comm, ← sigma_val_eq heq]⟩
 
-public theorem matchIdxOff_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem matchIdxOff_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 : Bool} {tAcc : Ty} {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
     {s : Sym2} {v : BitVec 64} {o? : Option (Arg K i64)}
     (hs : Sym2Rel vsOuter m0 is32 tAcc iVal accVal s ⟨i64, v⟩)
@@ -536,7 +536,7 @@ public theorem matchInc1Sym2_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : 
   · rw [sigma_val_eq heq, sigma_val_eq ha, sigma_val_eq hb]; rfl
   · rw [sigma_val_eq heq, sigma_val_eq ha, sigma_val_eq hb, BitVec.add_comm]; rfl
 
-public theorem evalSym2Op1_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
+private theorem evalSym2Op1_correct {vsOuter : List ((t : Ty) × Val t)} {m0 : Mem 64}
     {is32 ivIsSecond : Bool} {tAcc : Ty}
     {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
     {vsLocal : List ((t : Ty) × Val t)} {env : Array Sym2}
@@ -710,7 +710,7 @@ public theorem denote_letBindTup_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
         denote_letBindTup_wp as (⟨t, va.val⟩ :: vsPre) vs ls body m has
           (by simpa [pushTup_cons_eq, vals] using hwp)
 
-public theorem checkTrueArm2_inline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem checkTrueArm2_inline_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter : List ((ts : List Ty) × Cont ts)}
     {m0 : Mem 64} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
@@ -867,7 +867,7 @@ private theorem evalBits_cmpOp_false_iff {w : Nat} (isLt : Bool) (iv bnd : BitVe
       ¬ cmpBoundOk2 w isLt iv bnd := by
   rw [← Bool.not_eq_true]; exact not_congr (evalBits_cmpOp_iff isLt iv bnd)
 
-public theorem stripJnzTrue_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem stripJnzTrue_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {m0 : Mem 64} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
@@ -913,7 +913,7 @@ public theorem stripJnzTrue_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
-public theorem stripJnzFalse_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem stripJnzFalse_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {m0 : Mem 64} {is32 ivIsSecond : Bool} {tAcc : Ty}
     {iVal : BitVec (if is32 then 32 else 64)} {accVal : Val tAcc}
@@ -961,7 +961,7 @@ public theorem stripJnzFalse_of_matchCounted2 {Γ : Env} {rs : List Ty} {Q : Pos
   | .ret _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, hm, _
   | .hlt, _, _, _, _, hm, _ | .group _ _, _, _, _, _, hm, _ => by cases hm
 
-public theorem denote_stripJnzFalse_irrel {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem denote_stripJnzFalse_irrel {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {ts0 : List Ty} {J1 J2 : Cont ts0} (tf : TFlat rs) (hNo : zpJumps 0 tf = 0) (m : Mem 64) :
     wp Γ Q X (denote Val Cont tf vs (⟨ts0, J1⟩ :: ls)) m →
@@ -1001,7 +1001,7 @@ private theorem checkTrueArm2_shiftLabels {rs : List Ty} (is32 ivIsSecond : Bool
   | .jump (_ + 1) _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
   | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 
-public theorem mkDoWhileTail2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkDoWhileTail2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {is32 ivIsSecond isLt : Bool} {tAcc : Ty}
     {initArgs : Tup (Arg K) (pairSig (if is32 then 32 else 64) tAcc ivIsSecond)}
@@ -1189,7 +1189,7 @@ public theorem mkDoWhileTail2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
 
 /-! ## Section 4: Shared Counted Wrapper Entry, `mkUnrollChain2`, & `mkUnrollWrapper2_wp` -/
 
-public theorem mkUnrollChain2_succ_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkUnrollChain2_succ_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {lsOuter lsAny : List ((ts : List Ty) × Cont ts)}
     {is32 ivIsSecond isLt : Bool} {tAcc : Ty}
     {bnd : Arg K (.bits (if is32 then 32 else 64))}

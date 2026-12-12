@@ -500,7 +500,7 @@ private theorem mkPrefixSum4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     (hGet (vs := ⟨i64, iv + 4#64⟩ :: (vs11 ++ (vsCore ++ vsW))) (idx := 1) rfl)
   rw [hda]; dsimp only; rw [wp_jump, hvEq]; exact hDone
 
-public theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {ivIsSecond : Bool}
     {initArgs : Tup (Arg K) (pairSig 64 i32 ivIsSecond)}
@@ -654,7 +654,7 @@ public theorem mkPrefixSum4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       rw [pushTup_singleton (t := i64)]
       exact hWithIdx 2 (.var 0) [⟨i64, iv + offA.val⟩, ⟨.bool, cCan4⟩] rfl (denoteArg_var0 _ _)
 
-public theorem unrollPrefixSum4Single_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem unrollPrefixSum4Single_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : List Ty} {D : List (List Ty)}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     (hCtxV : CtxTypes G vs)

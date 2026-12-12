@@ -1010,15 +1010,16 @@ private theorem wfCheck_mkCopyWideBody {rs : List Ty} {GPre GOuter : List Ty}
         (hsts st (List.mem_cons_self ..))
     | cons _ _ => exact hMulti _ hsts
 
-private theorem dedupIntervalPairs_mem {xs : List ((Nat × Nat) × (Nat × Nat))}
+public theorem dedupIntervalPairs_mem {xs : List ((Nat × Nat) × (Nat × Nat))}
     {p : (Nat × Nat) × (Nat × Nat)} (h : p ∈ dedupIntervalPairs xs) : p ∈ xs := by
   induction xs with
   | nil => cases h
-  | cons _ rest ih =>
+  | cons x rest ih =>
     dsimp only [dedupIntervalPairs] at h
-    split at h
-    · exact List.mem_cons_of_mem _ (ih h)
-    · rcases List.mem_cons.mp h with rfl | h'
+    by_cases hc : ((dedupIntervalPairs rest).any fun q => normPairKey q == normPairKey x) = true
+    · rw [ite_eq_left hc] at h; exact List.mem_cons_of_mem _ (ih h)
+    · rw [ite_eq_right hc] at h
+      rcases List.mem_cons.mp h with rfl | h'
       · exact List.mem_cons_self ..
       · exact List.mem_cons_of_mem _ (ih h')
 
@@ -1161,7 +1162,7 @@ private theorem wfCheck_emitGuardInterval {rs : List Ty} {GLocal GOuter : List T
       hwith (i64 :: GLocal) (d + 1) (.var 0) (by simp [hd])
         (fun _ _ h => rev_getElem?_cons h) (by simp [t_step_simp])⟩
 
-private theorem lookupGuardInterval_mem {addr : AddrSpec} {sh : Nat}
+public theorem lookupGuardInterval_mem {addr : AddrSpec} {sh : Nat}
     {seen : List ((AddrSpec × Nat) × (Nat × Nat))} {lo hi : Nat}
     (h : lookupGuardInterval addr sh seen = some (lo, hi)) :
     ((addr, sh), (lo, hi)) ∈ seen := by
@@ -1170,9 +1171,10 @@ private theorem lookupGuardInterval_mem {addr : AddrSpec} {sh : Nat}
   | cons e rest ih =>
     rcases e with ⟨k, v⟩
     dsimp only [lookupGuardInterval] at h
-    split at h
-    · next hk => cases h; obtain rfl := beq_iff_eq.mp hk; exact List.mem_cons_self ..
-    · exact List.mem_cons_of_mem _ (ih h)
+    by_cases hk : (k == (addr, sh)) = true
+    · rw [ite_eq_left hk] at h; cases h
+      obtain rfl := beq_iff_eq.mp hk; exact List.mem_cons_self ..
+    · rw [ite_eq_right hk] at h; exact List.mem_cons_of_mem _ (ih h)
 
 private theorem wfCheck_emitGuardIntervalCached {rs : List Ty} {GLocal GOuter : List Ty}
     {DOuter : List (List Ty)} {w : Nat} {isTwo : Bool}
@@ -1322,9 +1324,8 @@ private theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
     ?_,
     checkArgs_shiftTupAbove_len (GLocal := [Ty.bool, .bits w, Ty.bool]) initArgs 3 rfl hinit,
     checkArgs_shiftTupAbove_len (GLocal := [Ty.bool]) initArgs 1 rfl hinit⟩
-  split
-  · next hw32 =>
-    subst hw32; simp only [t_step_simp, eq_self, true_and]
+  by_cases hw32 : w = 32
+  · subst hw32; rw [dite_eq_left rfl]; simp only [t_step_simp, eq_self, true_and]
     refine ⟨checkArg_tArgShift_len (GLocal := [i64, Ty.bool, i32, Ty.bool]) _ 4 rfl
         (checkArg_getIVArg 32 isTwo hinit 0), ?_⟩
     cases isTwo with
@@ -1332,7 +1333,10 @@ private theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
       simp only [↓reduceIte, t_step_simp, eq_self, true_and, and_true]
       exact ⟨checkArg_tArgShift_len (GLocal := [i64, i64, Ty.bool, i32, Ty.bool]) _ 5 rfl
           (checkArg_getIVArg 32 true hinit 1),
-        by split <;> exact PassFlatKit.checkArg_var_of_listGet? rfl,
+        by
+          by_cases hiv0 : (ivIdx == 0) = true
+          · rw [ite_eq_left hiv0]; exact PassFlatKit.checkArg_var_of_listGet? rfl
+          · rw [ite_eq_right hiv0]; exact PassFlatKit.checkArg_var_of_listGet? rfl,
         wfCheck_mkCopyBounds (GLocal := [Ty.bool, i64, i64, i64, i64, Ty.bool, i32, Ty.bool])
           32 true 3 4 5 streams 8 rfl hinit rfl rfl (fun _ => rfl) hsts hpass,
         checkArgs_shiftTupAbove_len
@@ -1341,9 +1345,9 @@ private theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
       simp only [Bool.false_eq_true, ↓reduceIte]
       exact wfCheck_mkCopyBounds (GLocal := [i64, i64, Ty.bool, i32, Ty.bool])
         32 false 3 4 4 streams 5 rfl hinit rfl rfl (fun h => by cases h) hsts hpass
-  · split
-    · next hw64 =>
-      subst hw64; simp only [t_step_simp, eq_self, true_and, and_true]
+  · rw [dite_eq_right hw32]
+    by_cases hw64 : w = 64
+    · subst hw64; rw [dite_eq_left rfl]; simp only [t_step_simp, eq_self, true_and, and_true]
       refine ⟨⟨checkArg_tArgShift_len (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool]) _ 4 rfl
           (checkArg_getIVArg 64 isTwo hinit 0), ?_⟩,
         checkArgs_shiftTupAbove_len (GLocal := [Ty.bool, Ty.bool, i64, Ty.bool]) initArgs 4 rfl
@@ -1359,10 +1363,9 @@ private theorem wfCheck_mkCopyWideWrapper {rs : List Ty} {GOuter : List Ty}
         simp only [Bool.false_eq_true, ↓reduceIte]
         exact wfCheck_mkCopyBounds (GLocal := [i64, Ty.bool, Ty.bool, i64, Ty.bool])
           64 false 1 4 4 streams 5 rfl hinit rfl rfl (fun h => by cases h) hsts hpass
-    · simp only [t_step_simp, eq_self, true_and]
-      exact checkArgs_shiftTupAbove_len (GLocal := [Ty.bool, .bits w, Ty.bool]) initArgs 3 rfl hinit
+    · exact hw.elim (fun h => absurd h hw32) (fun h => absurd h hw64)
 
-public theorem wfCheck_widenCopySingle {cfg : CopyWidenConfig} {rs : List Ty}
+private theorem wfCheck_widenCopySingle {cfg : CopyWidenConfig} {rs : List Ty}
     {G : List Ty} {D : List (List Ty)} {ts0 : List Ty} {body k g : TFlat rs}
     {cenv : ZeroPeel.ConstEnv} {benv : BaseOffEnv}
     (hBenv : BaseOffEnvWf G benv)
@@ -1544,16 +1547,18 @@ private theorem noCallsBool_mkCopyWideWrapper {rs : List Ty} (cfg : CopyWidenCon
       | cons _ _ => exact hMulti r i0 i1 _ d [] [] []
   dsimp only [mkCopyWideWrapper, noCallsBool]
   simp only [Bool.and_true]
-  split
-  · by_cases h2 : isTwo = true
+  by_cases hw32 : w = 32
+  · subst hw32; rw [dite_eq_left rfl]
+    by_cases h2 : isTwo = true
     · rw [ite_eq_left h2]; dsimp only [noCallsBool]; rw [Bool.and_true]; exact hBounds 3 4 5 8
     · rw [ite_eq_right h2]; exact hBounds 3 4 4 5
-  · split
-    · dsimp only [noCallsBool]; rw [Bool.and_true]
+  · rw [dite_eq_right hw32]
+    by_cases hw64 : w = 64
+    · subst hw64; rw [dite_eq_left rfl]; dsimp only [noCallsBool]; rw [Bool.and_true]
       by_cases h2 : isTwo = true
       · rw [ite_eq_left h2]; exact hBounds 1 4 5 6
       · rw [ite_eq_right h2]; exact hBounds 1 4 4 5
-    · rfl
+    · rw [dite_eq_right hw64]; rfl
 
 private theorem callsOkTF_widenCopySingle {allowed : List SigEntry} {exits : List Sym}
     {cfg : CopyWidenConfig} {rs : List Ty} {ts0 : List Ty} {body k g : TFlat rs}
@@ -1741,7 +1746,7 @@ public theorem wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : List Ty} :
     exact wfCheck_copyWidenTFAux cfg _ _ k _ D
       (baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
   | _, _, .fnAddr _ k, _, D, hBenv, h => by
-    dsimp only [copyWidenTFAux]; simp only [TFlat.wfCheck] at h ⊢
+    dsimp only [copyWidenTFAux, TFlat.wfCheck] at h ⊢
     exact wfCheck_copyWidenTFAux cfg _ _ k _ D
       (baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
   | cenv, benv, .store _ _ k, G, D, hBenv, h => by
@@ -1755,7 +1760,8 @@ public theorem wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : List Ty} :
     exact ⟨h.1, h.2.1, wfCheck_copyWidenTFAux cfg _ _ k _ D
       (baseOffEnvWf_push_nones hBenv bs) h.2.2⟩
   | _, _, .callInd _ bs _ k, _, D, hBenv, h => by
-    dsimp only [copyWidenTFAux]; simp only [TFlat.wfCheck, Bool.and_eq_true] at h ⊢
+    dsimp only [copyWidenTFAux, TFlat.wfCheck] at h ⊢
+    rw [Bool.and_eq_true, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, wfCheck_copyWidenTFAux cfg _ _ k _ D (baseOffEnvWf_push_nones hBenv bs) h.2⟩
   | _, _, .stackalloc _ _ ts body k, _, D, hBenv, h => by
     dsimp only [copyWidenTFAux]; simp only [t_step_simp] at h ⊢
@@ -1848,10 +1854,11 @@ public theorem Func.copyWidenWith_callsOk (cfg : CopyWidenConfig := {})
     ((f.copyWidenWith cfg) (fun _ => Unit) (fun _ => Unit) (Tup.units as)).callsOk
       allowed exits := by
   dsimp only [Func.copyWidenWith]
-  split
-  · dsimp only [denoteFunc]
+  by_cases he : ((reifyFunc f).wfCheck (pushTypes as []) [] &&
+      decide (ZeroPeel.zpSize (reifyFunc f) < cfg.maxFnSize)) = true
+  · rw [ite_eq_left he]; dsimp only [denoteFunc]
     have hSyn := (PassFlatKit.callsOkTF_reify_iff (allowed := allowed) (exits := exits) hf).2 hc
     exact PassFlatKit.callsOkTF_denote _ (CopyWiden.callsOkTF_copyWidenTF cfg _ hSyn) _ _
-  · exact hc
+  · rw [ite_eq_right he]; exact hc
 
 end LeanQbe.T

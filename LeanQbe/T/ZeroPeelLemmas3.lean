@@ -62,29 +62,29 @@ public theorem ScalarStream.bytes_pos (s : ScalarStream) : 0 < s.tAtom.bytes := 
   offVal vsOuter sp.off? = some s.oVal ∧
   s.sh = sp.shift ∧ s.fill64 = sp.fill64
 
-public theorem streamMatchesSpec_shift {vsOuter vsPre : List ((t : Ty) × Val t)}
+private theorem streamMatchesSpec_shift {vsOuter vsPre : List ((t : Ty) × Val t)}
     {s : ScalarStream} {sp : StoreSpec} (hm : StreamMatchesSpec vsOuter s sp) :
     StreamMatchesSpec (vsPre ++ vsOuter) s
       { sp with base := tArgShift vsPre.length sp.base,
                 off? := sp.off?.map (tArgShift vsPre.length) } := by
   refine ⟨?_, ?_, hm.2.2.1, hm.2.2.2⟩
-  · simpa [tArgShift] using
-      (denoteArg_shiftArgAbove (vsPre := []) vsPre vsOuter sp.base).trans hm.1
+  · exact (denoteArg_shiftArgAbove [] vsPre vsOuter sp.base).trans hm.1
   · cases hoff : sp.off? with
-    | none => simpa [offVal, hoff] using hm.2.1
+    | none =>
+      have hm2 := hm.2.1; rw [hoff] at hm2; exact hm2
     | some off =>
       have hm2 := hm.2.1; dsimp only [offVal] at hm2; rw [hoff] at hm2
       obtain ⟨offA, hdO, hoEq⟩ := Option.map_eq_some_iff.mp hm2
       dsimp only [Option.map, offVal]
-      have hdSh : denoteArg (vsPre ++ vsOuter) (tArgShift vsPre.length off) = some offA := by
-        simpa [tArgShift] using (denoteArg_shiftArgAbove (vsPre := []) vsPre vsOuter off).trans hdO
+      have hdSh : denoteArg (vsPre ++ vsOuter) (tArgShift vsPre.length off) = some offA :=
+        (denoteArg_shiftArgAbove [] vsPre vsOuter off).trans hdO
       rw [hdSh]; exact congrArg some hoEq
 public inductive PairForall {α β : Type} (R : α → β → Prop) :
     List α → List β → Prop
   | nil : PairForall R [] []
   | cons {a b xs ys} : R a b → PairForall R xs ys → PairForall R (a :: xs) (b :: ys)
 
-public theorem pairForall_streamMatchesSpec_shift {vsOuter vsPre : List ((t : Ty) × Val t)} :
+private theorem pairForall_streamMatchesSpec_shift {vsOuter vsPre : List ((t : Ty) × Val t)} :
     {ss : List ScalarStream} → {stores : List StoreSpec} →
     PairForall (StreamMatchesSpec vsOuter) ss stores →
     PairForall (StreamMatchesSpec (vsPre ++ vsOuter)) ss

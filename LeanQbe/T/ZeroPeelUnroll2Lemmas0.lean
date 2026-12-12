@@ -167,7 +167,7 @@ private theorem tArgShift_add (a b : Nat) {t : Ty} (x : Arg K t) :
   | var idx => dsimp only [K] at idx; delta tArgShift shiftArgAbove; dsimp only
                exact congrArg Arg.var (by ac_rfl)
 
-public theorem wfCheck_mkScan4Wrapper {rs : List Ty} {GOuter : List Ty}
+private theorem wfCheck_mkScan4Wrapper {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {ivIsSecond : Bool}
     {initArgs : Tup (Arg K) (pairSig 32 .bool ivIsSecond)} {sp : Scan4Spec} {body : TFlat rs}
     (hBody : body.wfCheck (pushTypes (pairSig 32 .bool ivIsSecond) GOuter)
@@ -280,7 +280,7 @@ public theorem wfCheck_mkScan4Wrapper {rs : List Ty} {GOuter : List Ty}
       ⟨by cases ivIsSecond <;> exact checkArg_var_of_listGet? rfl, checkArg_var0 _ _⟩,
       wfCheck_load4Contig (hCore [i64, i64, i64, .bool])⟩
 
-public theorem wfCheck_mkPrefixSum4Wrapper {rs : List Ty} {GOuter : List Ty}
+private theorem wfCheck_mkPrefixSum4Wrapper {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {ivIsSecond : Bool}
     {initArgs : Tup (Arg K) (pairSig 64 i32 ivIsSecond)} {sp : PrefixSum4Spec} {body : TFlat rs}
     (hBody : body.wfCheck (pushTypes (pairSig 64 i32 ivIsSecond) GOuter)
@@ -354,7 +354,7 @@ public theorem wfCheck_mkPrefixSum4Wrapper {rs : List Ty} {GOuter : List Ty}
       ⟨by cases ivIsSecond <;> exact checkArg_var_of_listGet? rfl, checkArg_var0 _ _⟩,
       wfCheck_load4Contig (hCore [i64, i64, .bool])⟩
 
-public theorem wfCheck_mkUnrollWrapper2 {rs : List Ty} {GOuter : List Ty}
+private theorem wfCheck_mkUnrollWrapper2 {rs : List Ty} {GOuter : List Ty}
     {DOuter : List (List Ty)} {w : Nat} {tAcc : Ty} {ivIsSecond isLt : Bool}
     {initArgs : Tup (Arg K) (pairSig w tAcc ivIsSecond)} {bnd : Arg K (.bits w)}
     {body : TFlat rs} {u : Nat}
@@ -773,7 +773,7 @@ public theorem unrollCounted2Single_elim {unrollN sz loops jnz flsJ0 : Nat}
     · exact Or.inr (Or.inl hP)
   · cases hu
 
-public theorem unrollScan4Single_wf {unrollN flsJ0 : Nat} {rs ts0 : List Ty}
+private theorem unrollScan4Single_wf {unrollN flsJ0 : Nat} {rs ts0 : List Ty}
     {GOuter : List Ty} {DOuter : List (List Ty)} {body k res : TFlat rs}
     (hwf : TFlat.wfCheck GOuter DOuter (.group (@TBlocks.cons rs ts0 [] body .nil) k) = true)
     (hu : unrollScan4Single unrollN flsJ0 ts0 body k = some res) :
@@ -784,7 +784,7 @@ public theorem unrollScan4Single_wf {unrollN flsJ0 : Nat} {rs ts0 : List Ty}
   have ⟨hBnd, hBase, hOff, hTgt⟩ := matchScan4Body_wf body (sym2EnvWf_empty GOuter) hwf.1 hm
   exact wfCheck_mkScan4Wrapper hwf.1 hwf.2.2 hBnd hBase hOff hTgt
 
-public theorem unrollPrefixSum4Single_wf {unrollN flsJ0 : Nat} {rs ts0 : List Ty}
+private theorem unrollPrefixSum4Single_wf {unrollN flsJ0 : Nat} {rs ts0 : List Ty}
     {GOuter : List Ty} {DOuter : List (List Ty)} {body k res : TFlat rs}
     (hwf : TFlat.wfCheck GOuter DOuter (.group (@TBlocks.cons rs ts0 [] body .nil) k) = true)
     (hu : unrollPrefixSum4Single unrollN flsJ0 ts0 body k = some res) :
@@ -874,7 +874,7 @@ public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym
   | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
 mutual
-public theorem callsOk_inlineJumpTarget2 {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOk_inlineJumpTarget2 {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty) (hNext : PassFlatKit.callsOkTF allowed exits nb) :
     ∀ (tl d : Nat) (tf : TFlat rs), PassFlatKit.callsOkTF allowed exits tf →
       PassFlatKit.callsOkTF allowed exits (inlineJumpTarget2 nb t0 t1 tl d tf)
@@ -928,7 +928,7 @@ public theorem callsOk_inlineJumpTarget2 {allowed : List SigEntry} {exits : List
     exact ⟨callsOk_inlineJumpTarget2B nb t0 t1 hNext (tl + sig.length) d bs h.1,
       callsOk_inlineJumpTarget2 nb t0 t1 hNext (tl + sig.length) d k h.2⟩
 
-public theorem callsOk_inlineJumpTarget2B {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOk_inlineJumpTarget2B {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (nb : TFlat rs) (t0 t1 : Ty) (hNext : PassFlatKit.callsOkTF allowed exits nb) :
     ∀ {sig : List (List Ty)} (tl d : Nat) (bs : TBlocks rs sig),
       PassFlatKit.callsOkBs allowed exits bs →
@@ -940,7 +940,7 @@ public theorem callsOk_inlineJumpTarget2B {allowed : List SigEntry} {exits : Lis
       callsOk_inlineJumpTarget2B nb t0 t1 hNext tl d bs h.2⟩
 end
 
-public theorem callsOk_mkUnrollChain2 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_mkUnrollChain2 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     (stepBody : TFlat rs) (t0 t1 : Ty) (hStep : PassFlatKit.callsOkTF allowed exits stepBody) :
     ∀ u : Nat, PassFlatKit.callsOkTF allowed exits (mkUnrollChain2 stepBody t0 t1 u)
   | 0 => by rw [mkUnrollChain2_zero, PassFlatKit.callsOkTF_jump]; trivial
@@ -949,7 +949,7 @@ public theorem callsOk_mkUnrollChain2 {allowed : List SigEntry} {exits : List Sy
     exact callsOk_inlineJumpTarget2 _ t0 t1 (callsOk_mkUnrollChain2 stepBody t0 t1 hStep u) 0 0
       stepBody hStep
 
-public theorem callsOk_mkDoWhileTail2 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
+private theorem callsOk_mkDoWhileTail2 {allowed : List SigEntry} {exits : List Sym} {rs : List Ty}
     {w : Nat} {tAcc : Ty} {ivIsSecond isLt : Bool} {bound : Arg K (.bits w)}
     {body innerK : TFlat rs}
     (hb : PassFlatKit.callsOkTF allowed exits body)

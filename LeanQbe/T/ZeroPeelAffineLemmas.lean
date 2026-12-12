@@ -1125,7 +1125,10 @@ private theorem mkAffineWideWrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
 private theorem computeAffUnroll_bounds (unrollN nStreams : Nat)
     (hu1 : 1 ≤ unrollN) :
     1 ≤ computeAffUnroll unrollN nStreams ∧ computeAffUnroll unrollN nStreams ≤ 4 := by
-  dsimp only [computeAffUnroll]; split <;> omega
+  dsimp only [computeAffUnroll]
+  by_cases h : nStreams ≤ 1
+  · rw [ite_eq_left h]; omega
+  · rw [ite_eq_right h]; omega
 
 private theorem widenAffine_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {GOuter : List Ty} {DOuter : List (List Ty)}
@@ -1182,7 +1185,7 @@ private theorem widenAffine_wp_case {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   have hJInit : JLoop (initA.val, ()) m := by
     rw [hPushJs, ZeroPeel.denote_jump_eq, ZeroPeel.denoteArgs_singleton_eq,
       lookupL_0, hdInit] at hwp
-    simpa [wp_jump, vals, Arg.val] using hwp
+    dsimp only at hwp; rw [wp_jump] at hwp; dsimp only [vals] at hwp; exact hwp
   obtain ⟨bndA, ss, hdBnd, hF2, hBodyMatched⟩ :=
     matchAffineBody_spec (Γ := Γ) (Q := Q) (X := X) (vsOuter := vs) (ls := ls)
       (JLoop := JLoop) hCtxV body hEmpty hBodyWf hm

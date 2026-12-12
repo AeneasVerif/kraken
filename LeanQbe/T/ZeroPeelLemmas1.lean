@@ -32,6 +32,13 @@ namespace ZeroPeel
 
 /-! ## Stack, `pushTup`, `wfCheck`, and `shiftTFlat` helpers -/
 
+local macro "peel_w64" w:ident : tactic =>
+  `(tactic|
+    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
+
 export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
   wfCheck_let_eq wfCheck_roAddr_eq wfCheck_fnAddr_eq wfCheck_load_eq wfCheck_store_eq
   wfCheck_call_eq wfCheck_callTable_eq wfCheck_callInd_eq wfCheck_stackalloc_eq wfCheck_jnz_eq
@@ -619,68 +626,57 @@ public theorem splatVal64_spec {t : Ty} (v : Val t) {shift : Nat} {fill64 : BitV
     Int.toBytes 8 fill64.toInt =
       List.flatten (List.replicate (8 >>> shift)
         (Int.toBytes t.bytes ((toBits t v).setWidth (8 * t.bytes)).toInt)) := by
-  dsimp only [splatVal64] at h
-  split at h
-  · next v =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hx1 : (v.setWidth 64).toNat < 2 ^ 8 := setWidth64_toNat_lt (by decide) v
-    have h8 := dupHalf_toBytes 1 (v.setWidth 64) (by decide) hx1
-    have hx2_lt : ((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)).toNat < 2 ^ 16 :=
-      dupHalf_toNat_lt 1 (v.setWidth 64) (by decide) hx1
-    have h16 := dupHalf_toBytes 2 ((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) (by decide) hx2_lt
-    have hx4_lt : (((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) |||
-        (((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) <<< 16)).toNat < 2 ^ 32 :=
-      dupHalf_toNat_lt 2 _ (by decide) hx2_lt
-    have h32 := dupHalf_toBytes 4 _ (by decide) hx4_lt
-    have hb1 : Int.toBytes 1 (v.setWidth 64).toInt = Int.toBytes 1 v.toInt :=
-      toBytes_setWidth64_eq (n := 8) (k := 1) (by decide) rfl v
-    have hb1' : Int.toBytes (Ty.bits 8).bytes ((toBits (.bits 8) v).setWidth
-        (8 * (Ty.bits 8).bytes)).toInt = Int.toBytes 1 v.toInt := rfl
-    refine ⟨by decide, rfl, by decide, ?_⟩
-    change Int.toBytes (2 * 4) _ = _
-    rw [h32, h16, h8, hb1, ← hb1']
-    simp only [show (8 >>> 0 : Nat) = 8 by decide, List.replicate, List.flatten, list_append_eq,
-      List.append_assoc, List.append_nil]
-  · next v =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hx2 : (v.setWidth 64).toNat < 2 ^ 16 := setWidth64_toNat_lt (by decide) v
-    have h16 := dupHalf_toBytes 2 (v.setWidth 64) (by decide) hx2
-    have hx4_lt : ((v.setWidth 64) ||| ((v.setWidth 64) <<< 16)).toNat < 2 ^ 32 :=
-      dupHalf_toNat_lt 2 (v.setWidth 64) (by decide) hx2
-    have h32 := dupHalf_toBytes 4 _ (by decide) hx4_lt
-    have hb2 : Int.toBytes 2 (v.setWidth 64).toInt = Int.toBytes 2 v.toInt :=
-      toBytes_setWidth64_eq (n := 16) (k := 2) (by decide) rfl v
-    have hb2' : Int.toBytes (Ty.bits 16).bytes ((toBits (.bits 16) v).setWidth
-        (8 * (Ty.bits 16).bytes)).toInt = Int.toBytes 2 v.toInt := rfl
-    refine ⟨by decide, rfl, by decide, ?_⟩
-    change Int.toBytes (2 * 4) _ = _
-    rw [h32, h16, hb2, ← hb2']
-    simp only [show (8 >>> 1 : Nat) = 4 by decide, List.replicate, List.flatten, list_append_eq,
-      List.append_assoc, List.append_nil]
-  · next v =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    have hx4 : (v.setWidth 64).toNat < 2 ^ 32 := setWidth64_toNat_lt (by decide) v
-    have h32 := dupHalf_toBytes 4 (v.setWidth 64) (by decide) hx4
-    have hb4 : Int.toBytes 4 (v.setWidth 64).toInt = Int.toBytes 4 v.toInt :=
-      toBytes_setWidth64_eq (n := 32) (k := 4) (by decide) rfl v
-    have hb4' : Int.toBytes (Ty.bits 32).bytes ((toBits (.bits 32) v).setWidth
-        (8 * (Ty.bits 32).bytes)).toInt = Int.toBytes 4 v.toInt := rfl
-    refine ⟨by decide, rfl, by decide, ?_⟩
-    change Int.toBytes (2 * 4) _ = _
-    rw [h32, hb4, ← hb4']
-    simp only [show (8 >>> 2 : Nat) = 2 by decide, List.replicate, List.flatten, list_append_eq,
-      List.append_nil]
-  · next v =>
-    simp only [Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨rfl, rfl⟩
-    refine ⟨by decide, rfl, by decide, ?_⟩
-    simp only [show (8 >>> 3 : Nat) = 1 by decide, List.replicate, List.flatten, list_append_eq,
-      List.append_nil, Ty.bytes, toBits]
-    rfl
-  · cases h
+  cases t with
+  | bool | float _ | pair _ _ => cases h
+  | bits w =>
+    peel_w64 w <;> try cases h
+    · have hx1 : (v.setWidth 64).toNat < 2 ^ 8 := setWidth64_toNat_lt (by decide) v
+      have h8 := dupHalf_toBytes 1 (v.setWidth 64) (by decide) hx1
+      have hx2_lt : ((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)).toNat < 2 ^ 16 :=
+        dupHalf_toNat_lt 1 (v.setWidth 64) (by decide) hx1
+      have h16 := dupHalf_toBytes 2 ((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) (by decide) hx2_lt
+      have hx4_lt : (((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) |||
+          (((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)) <<< 16)).toNat < 2 ^ 32 :=
+        dupHalf_toNat_lt 2 _ (by decide) hx2_lt
+      have h32 := dupHalf_toBytes 4 _ (by decide) hx4_lt
+      have hb1 : Int.toBytes 1 (v.setWidth 64).toInt = Int.toBytes 1 v.toInt :=
+        toBytes_setWidth64_eq (n := 8) (k := 1) (by decide) rfl v
+      have hb1' : Int.toBytes (Ty.bits 8).bytes ((toBits (.bits 8) v).setWidth
+          (8 * (Ty.bits 8).bytes)).toInt = Int.toBytes 1 v.toInt := rfl
+      refine ⟨by decide, rfl, by decide, ?_⟩
+      change Int.toBytes (2 * 4) _ = _
+      rw [h32, h16, h8, hb1, ← hb1']
+      simp only [show (8 >>> 0 : Nat) = 8 by decide, List.replicate, List.flatten, list_append_eq,
+        List.append_assoc, List.append_nil]
+    · have hx2 : (v.setWidth 64).toNat < 2 ^ 16 := setWidth64_toNat_lt (by decide) v
+      have h16 := dupHalf_toBytes 2 (v.setWidth 64) (by decide) hx2
+      have hx4_lt : ((v.setWidth 64) ||| ((v.setWidth 64) <<< 16)).toNat < 2 ^ 32 :=
+        dupHalf_toNat_lt 2 (v.setWidth 64) (by decide) hx2
+      have h32 := dupHalf_toBytes 4 _ (by decide) hx4_lt
+      have hb2 : Int.toBytes 2 (v.setWidth 64).toInt = Int.toBytes 2 v.toInt :=
+        toBytes_setWidth64_eq (n := 16) (k := 2) (by decide) rfl v
+      have hb2' : Int.toBytes (Ty.bits 16).bytes ((toBits (.bits 16) v).setWidth
+          (8 * (Ty.bits 16).bytes)).toInt = Int.toBytes 2 v.toInt := rfl
+      refine ⟨by decide, rfl, by decide, ?_⟩
+      change Int.toBytes (2 * 4) _ = _
+      rw [h32, h16, hb2, ← hb2']
+      simp only [show (8 >>> 1 : Nat) = 4 by decide, List.replicate, List.flatten, list_append_eq,
+        List.append_assoc, List.append_nil]
+    · have hx4 : (v.setWidth 64).toNat < 2 ^ 32 := setWidth64_toNat_lt (by decide) v
+      have h32 := dupHalf_toBytes 4 (v.setWidth 64) (by decide) hx4
+      have hb4 : Int.toBytes 4 (v.setWidth 64).toInt = Int.toBytes 4 v.toInt :=
+        toBytes_setWidth64_eq (n := 32) (k := 4) (by decide) rfl v
+      have hb4' : Int.toBytes (Ty.bits 32).bytes ((toBits (.bits 32) v).setWidth
+          (8 * (Ty.bits 32).bytes)).toInt = Int.toBytes 4 v.toInt := rfl
+      refine ⟨by decide, rfl, by decide, ?_⟩
+      change Int.toBytes (2 * 4) _ = _
+      rw [h32, hb4, ← hb4']
+      simp only [show (8 >>> 2 : Nat) = 2 by decide, List.replicate, List.flatten, list_append_eq,
+        List.append_nil]
+    · refine ⟨by decide, rfl, by decide, ?_⟩
+      simp only [show (8 >>> 3 : Nat) = 1 by decide, List.replicate, List.flatten, list_append_eq,
+        List.append_nil, Ty.bytes, toBits]
+      rfl
 
 private theorem union_assoc (m₁ m₂ m₃ : Mem 64) :
     (m₁.union m₂).union m₃ = m₁.union (m₂.union m₃) := by
@@ -880,7 +876,7 @@ public theorem wfCheck_tArgShift (GLocal GOuter : List Ty) {t : Ty} (a : Arg K t
     checkArg (GLocal ++ GOuter) t (tArgShift GLocal.length a) = checkArg GOuter t a := by
   simpa [tArgShift] using checkArg_shiftArgAbove [] GLocal GOuter t a
 
-public theorem wfCheck_mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64)
+private theorem wfCheck_mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64)
     (stepK : Nat) (DOuter : List (List Ty)) :
     (remStores m curIDepth : Nat) → (GLocal : List Ty) →
     1 ≤ m →
@@ -917,7 +913,7 @@ public theorem wfCheck_mkStoreChainGoRest {rs : List Ty} (fill64 : BitVec 64)
     exact wfCheck_mkStoreChainGoRest fill64 stepK DOuter r (m + 1) (curIDepth + 1)
       (i64 :: GLocal) hm1 hp1 hi1
 
-public theorem wfCheck_mkStoreChain {rs : List Ty} (fill64 : BitVec 64)
+private theorem wfCheck_mkStoreChain {rs : List Ty} (fill64 : BitVec 64)
     (stepK unrollN iDepth : Nat) (DOuter : List (List Ty)) (GLocal : List Ty)
     (hunroll : 0 < unrollN)
     (hp : listGet? GLocal 0 = some i64) (hi : listGet? GLocal iDepth = some i64) :
@@ -943,7 +939,7 @@ public theorem wfCheck_mkStoreChain {rs : List Ty} (fill64 : BitVec 64)
       exact wfCheck_mkStoreChainGoRest fill64 stepK DOuter (r + 1) 1 iDepth GLocal
         (Nat.le_refl _) hp hi
 
-public theorem wfCheck_mkWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
+private theorem wfCheck_mkWideBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
     {spec : FillSpec} {unrollN : Nat} (hunroll : 0 < unrollN)
     (hLim : listGet? GOuter 0 = some i64)
     (hBound : checkArg GOuter i64 spec.bound = true)
@@ -1140,7 +1136,7 @@ public theorem wfCheck_inlineJumpTarget {rs : List Ty} (nextBody : TFlat rs) (iv
     rw [← pushTypes_append] at hb hk
     exact ⟨hb, hk⟩
 
-public theorem wfCheckB_inlineJumpTargetB {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
+private theorem wfCheckB_inlineJumpTargetB {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
     {GOuter : List Ty} {DOuter : List (List Ty)}
     (hNext : nextBody.wfCheck (ivTy :: GOuter) ([ivTy] :: DOuter) = true) :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → (GLocal : List Ty) → (DPre : List (List Ty)) →
@@ -1186,7 +1182,7 @@ public theorem wfCheck_stripJnzFalse {rs : List Ty} :
   | .jump _ _, _, _, h | .ret _, _, _, h | .exit _ _, _, _, h
   | .hlt, _, _, h | .group _ _, _, _, h => h
 
-public theorem wfCheck_mkDoWhileBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
+private theorem wfCheck_mkDoWhileBody {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
     {w : Nat} {isLt : Bool} {bound : Arg K (.bits w)} {body : TFlat rs}
     (hBody : body.wfCheck (pushTypes [.bits w] GOuter) ([.bits w] :: DOuter) = true)
     (hBnd : checkArg GOuter (.bits w) bound = true) :
@@ -1353,29 +1349,23 @@ public theorem callsOk_inlineJumpTarget {allowed : List SigEntry} {exits : List 
     dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
     exact ⟨callsOk_inlineJumpTarget nextBody ivTy hNext targetL d t h.1,
       callsOk_inlineJumpTarget nextBody ivTy hNext targetL d e h.2⟩
-  | targetL, d, .jump _ _, h => by
-    dsimp only [inlineJumpTarget]; split
-    · split
-      · have hLb : ∀ (ts' : List Ty) (a' : Tup (Arg K) ts') (c' : TFlat rs),
-            PassFlatKit.callsOkTF allowed exits c' →
-            ∀ (n' : Nat), PassFlatKit.callsOkTF allowed exits (letBindTup a' n' c') := by
-          intro ts' a' c' hc' n'
-          induction ts' generalizing n' with
-          | nil => exact hc'
-          | cons _ _ ih =>
-            rcases a' with ⟨_, rest⟩; dsimp only [letBindTup]
-            simp only [PassFlatKit.callsOkTF_let]; exact ih rest _
-        exact hLb _ _ _
-          (callsOk_shiftTFlat 1 (d + 1) _ (callsOk_shiftLabelsTFlat 0 targetL nextBody hNext)) 0
-      · exact h
-    · exact h
+  | targetL, d, .jump (ts := ts) j _, h => by
+    dsimp only [inlineJumpTarget]
+    by_cases hj : (j == targetL) = true
+    · rw [ite_eq_left hj]
+      by_cases hts : ts = [ivTy]
+      · rw [dite_eq_left hts]
+        exact letBindTup_callsOk _ 0
+          (callsOk_shiftTFlat 1 (d + 1) _ (callsOk_shiftLabelsTFlat 0 targetL nextBody hNext))
+      · rw [dite_eq_right hts]; exact h
+    · rw [ite_eq_right hj]; exact h
   | _, _, .ret _, h | _, _, .exit _ _, h | _, _, .hlt, h => h
   | targetL, d, .group (sig := sig) bs k, h => by
-    dsimp only [inlineJumpTarget]; simp only [PassFlatKit.callsOkTF_group] at h ⊢
-    exact callsOkB_inlineJumpTargetB nextBody ivTy hNext (targetL + sig.length) d bs h.1 |>
-      fun h1 => ⟨h1, callsOk_inlineJumpTarget nextBody ivTy hNext (targetL + sig.length) d k h.2⟩
+    dsimp only [inlineJumpTarget]
+    exact ⟨callsOkB_inlineJumpTargetB nextBody ivTy hNext (targetL + sig.length) d bs h.1,
+      callsOk_inlineJumpTarget nextBody ivTy hNext (targetL + sig.length) d k h.2⟩
 
-public theorem callsOkB_inlineJumpTargetB {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOkB_inlineJumpTargetB {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (nextBody : TFlat rs) (ivTy : Ty)
     (hNext : PassFlatKit.callsOkTF allowed exits nextBody) :
     (targetL d : Nat) → {sig : List (List Ty)} → (bs : TBlocks rs sig) →
@@ -1412,13 +1402,14 @@ public theorem callsOk_stripJnzFalse {allowed : List SigEntry} {exits : List Sym
   | .callTable _ _ _ _ _, h | .callInd _ _ _ _, h | .stackalloc _ _ _ _ _, h
   | .jump _ _, h | .ret _, h | .exit _ _, h | .hlt, h | .group _ _, h => h
 
-public theorem callsOk_mkDoWhileBody {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOk_mkDoWhileBody {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (w : Nat) (isLt : Bool) (bound : Arg K (.bits w)) {body : TFlat rs}
     (hb : PassFlatKit.callsOkTF allowed exits body) :
     PassFlatKit.callsOkTF allowed exits (mkDoWhileBody w isLt bound body) := by
   dsimp only [mkDoWhileBody]
-  exact callsOk_inlineJumpTarget _ (.bits w) (by simp) 0 0 _
+  refine callsOk_inlineJumpTarget _ (.bits w) ?_ 0 0 _
     (callsOk_shiftLabelsTFlat 1 1 _ (callsOk_stripJnzTrue body hb))
+  exact ⟨trivial, trivial⟩
 
 public theorem callsOk_mkDoWhileTail {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (w : Nat) (isLt : Bool) (bound : Arg K (.bits w)) {body innerK : TFlat rs}
@@ -1437,33 +1428,9 @@ public theorem listGet?_eq_getElem? {α : Type} (l : List α) (i : Nat) :
     listGet? l i = l[i]? :=
   PassFlatKit.listGet?_eq_getElem? l i
 
-public theorem castTy_some_eq {f : Ty → Type} :
-    {a b : Ty} → {v : f a} → {w : f b} →
-    castTy a b v = some w → (⟨a, v⟩ : (t : Ty) × f t) = ⟨b, w⟩
-  | .bool, .bool, _, _, h => by cases h; rfl
-  | .bits m, .bits n, _, _, h => by
-    dsimp only [castTy] at h
-    by_cases hmn : m = n
-    · subst hmn; rw [dite_eq_left rfl] at h; cases h; rfl
-    · rw [dite_eq_right hmn] at h; cases h
-  | .float f, .float g, _, _, h => by
-    dsimp only [castTy] at h
-    by_cases hfg : f = g
-    · subst hfg; rw [dite_eq_left rfl] at h; cases h; rfl
-    · rw [dite_eq_right hfg] at h; cases h
-  | .pair a1 a2, .pair b1 b2, _, _, h => by
-    dsimp only [castTy] at h
-    cases h1 : tyDecEq a1 b1 with
-    | isFalse _ => rw [h1] at h; cases h
-    | isTrue ha =>
-      cases h2 : tyDecEq a2 b2 with
-      | isFalse _ => rw [h1, h2] at h; cases h
-      | isTrue hb => subst ha; subst hb; rw [h1, h2] at h; cases h; rfl
-  | .bool, .bits _, _, _, h | .bool, .float _, _, _, h | .bool, .pair _ _, _, _, h
-  | .bits _, .bool, _, _, h | .bits _, .float _, _, _, h | .bits _, .pair _ _, _, _, h
-  | .float _, .bool, _, _, h | .float _, .bits _, _, _, h | .float _, .pair _ _, _, _, h
-  | .pair _ _, .bool, _, _, h | .pair _ _, .bits _, _, _, h | .pair _ _, .float _, _, _, h => by
-    cases h
+public theorem castTy_some_eq {f : Ty → Type} {a b : Ty} {v : f a} {w : f b}
+    (h : castTy a b v = some w) : (⟨a, v⟩ : (t : Ty) × f t) = ⟨b, w⟩ := by
+  obtain ⟨rfl, rfl⟩ := PassFlatKit.castTy_some_eq h; rfl
 
 public theorem sigma_val_eq {t : Ty} {a b : Val t}
     (h : (⟨t, a⟩ : (t : Ty) × Val t) = ⟨t, b⟩) : a = b := by
@@ -1479,18 +1446,13 @@ public theorem pushTup_append_assoc {α : Type} {f : α → Type} {ts : List α}
     pushTup xs (vs1 ++ vs2) = pushTup xs vs1 ++ vs2 := by
   rw [pushTup_eq_append, pushTup_eq_append xs vs1, List.append_assoc]
 
-public theorem pushTup_length {α : Type} {f : α → Type} :
-    ∀ (ts : List α) (xs : Tup f ts) (acc : List ((x : α) × f x)),
-      (pushTup xs acc).length = acc.length + ts.length
-  | [], _, acc => by cases ‹Tup f []›; rfl
-  | _ :: ts, (_, xs), acc => by
-    rw [pushTup_cons_eq, pushTup_length ts xs, List.length_cons, List.length_cons]
-    omega
+public theorem pushTup_length {α : Type} {f : α → Type}
+    (ts : List α) (xs : Tup f ts) (acc : List ((x : α) × f x)) :
+    (pushTup xs acc).length = acc.length + ts.length :=
+  PassFlatKit.pushTup_length xs acc
 
-public theorem toBytes_length (n : Nat) (z : Int) : (Int.toBytes n z).length = n := by
-  induction n generalizing z with
-  | zero => rfl
-  | succ k ih => dsimp only [Int.toBytes]; rw [List.length_cons, ih]
+public theorem toBytes_length (n : Nat) (z : Int) : (Int.toBytes n z).length = n :=
+  Int.toBytes_length n z
 
 public theorem length_flatten_replicate {α : Type} (k : Nat) (xs : List α) :
     (List.replicate k xs).flatten.length = k * xs.length := by
@@ -1615,7 +1577,7 @@ public theorem storeMem_i64_prepend_bytes (mem : Mem 64) (p fill64 : BitVec 64) 
   rw [storeMem_i64_prepend_bytes_rest mem p fill64 _ (by rw [hRLen]; omega),
     List.replicate_succ, List.flatten_cons]
 
-public theorem mkStoreChainGoRest_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkStoreChainGoRest_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 : BitVec 64} {stepK : Nat} {JWide : Cont [i64]} {ptr0 iVal : BitVec 64} :
     ∀ (remStores m curIDepth : Nat) (vs : List ((t : Ty) × Val t))
       (ls : List ((ts : List Ty) × Cont ts)) (mem : Mem 64),
@@ -1690,7 +1652,7 @@ public theorem mkStoreChainGoRest_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     exact mkStoreChainGoRest_wp r (m + 1) (curIDepth + 1) _ ls mem₁
       (by omega) (by omega) hPtr' hI hL hOk' hPost'
 
-public theorem mkStoreChain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkStoreChain_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {fill64 : BitVec 64} {stepK unrollN iDepth : Nat} {JWide : Cont [i64]}
     {ptr0 iVal : BitVec 64} {vs : List ((t : Ty) × Val t)}
     {ls : List ((ts : List Ty) × Cont ts)} {mem : Mem 64}
@@ -1811,31 +1773,31 @@ public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : Li
     (unshiftLabelsTFlat DPre.length tf).wfCheck G (DPre ++ DPost) =
       tf.wfCheck G (DPre ++ ts0 :: DPost)
   | .let_ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_let_eq, wfCheck_let_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_let_eq, wfCheck_let_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .roAddr _ k, hz | .fnAddr _ k, hz => by
-    unfold unshiftLabelsTFlat; dsimp only [TFlat.wfCheck]
+    dsimp only [unshiftLabelsTFlat, TFlat.wfCheck]
     exact wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz
   | .load _ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_load_eq, wfCheck_load_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_load_eq, wfCheck_load_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .store _ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_store_eq, wfCheck_store_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_store_eq, wfCheck_store_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .call _ _ _ k _, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_call_eq, wfCheck_call_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_call_eq, wfCheck_call_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .callTable _ _ _ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_callTable_eq, wfCheck_callTable_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_callTable_eq, wfCheck_callTable_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .callInd _ _ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_callInd_eq, wfCheck_callInd_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_callInd_eq, wfCheck_callInd_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .stackalloc _ _ _ _ k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_stackalloc_eq, wfCheck_stackalloc_eq]
     exact congrArg _ (wfCheck_unshiftLabelsTFlat _ ts0 DPre DPost k hz)
   | .jnz _ t e, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_jnz_eq, wfCheck_jnz_eq]
     have hzt : zpJumps DPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
     have hze : zpJumps DPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
     rw [wfCheck_unshiftLabelsTFlat G ts0 DPre DPost t hzt,
@@ -1843,21 +1805,21 @@ public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : Li
   | .jump j _, hz => by
     have hjNe : j ≠ DPre.length := by
       dsimp only [zpJumps] at hz
-      intro hEq; simp [hEq] at hz
-    unfold unshiftLabelsTFlat
-    by_cases hj : DPre.length < j
-    · simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      intro hEq; subst hEq; rw [ite_eq_left (beq_self_eq_true _)] at hz; cases hz
+    dsimp only [unshiftLabelsTFlat]
+    by_cases hj : j > DPre.length
+    · rw [ite_eq_left hj, wfCheck_jump_eq, wfCheck_jump_eq]
       have hGe := listGet?_append_mid_ge DPre [ts0] DPost (j - 1) (by omega)
-      rw [show (j - 1) + [ts0].length = j by simp; omega, List.singleton_append] at hGe
+      rw [List.length_singleton, show (j - 1) + 1 = j by omega, List.singleton_append] at hGe
       rw [hGe]
     · have hlt : j < DPre.length := by omega
-      simp only [gt_iff_lt, hj, ↓reduceIte, wfCheck_jump_eq]
+      rw [ite_eq_right hj, wfCheck_jump_eq, wfCheck_jump_eq]
       have hLt := listGet?_append_mid_lt DPre [ts0] DPost j hlt
       rw [List.singleton_append] at hLt
       rw [hLt]
-  | .ret _, _ | .exit _ _, _ | .hlt, _ => by unfold unshiftLabelsTFlat; rfl
+  | .ret _, _ | .exit _ _, _ | .hlt, _ => rfl
   | .group (sig := sig) bs k, hz => by
-    unfold unshiftLabelsTFlat; rw [wfCheck_group_eq, wfCheck_group_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [wfCheck_group_eq, wfCheck_group_eq]
     have hzb : zpJumpsB (DPre.length + sig.length) bs = 0 := by
       rw [zpJumps_group] at hz; omega
     have hzk : zpJumps (DPre.length + sig.length) k = 0 := by
@@ -1869,15 +1831,15 @@ public theorem wfCheck_unshiftLabelsTFlat {rs : List Ty} (G : List Ty) (ts0 : Li
     rw [pushTypes_length] at hb hk
     rw [pushTypes_append, pushTypes_append, hb, hk]
 
-public theorem wfCheckB_unshiftLabelsTBlocks {rs : List Ty} (G : List Ty) (ts0 : List Ty)
+private theorem wfCheckB_unshiftLabelsTBlocks {rs : List Ty} (G : List Ty) (ts0 : List Ty)
     (DPre DPost : List (List Ty)) :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     zpJumpsB DPre.length bs = 0 →
     (unshiftLabelsTBlocks DPre.length bs).wfCheck G (DPre ++ DPost) =
       bs.wfCheck G (DPre ++ ts0 :: DPost)
-  | _, .nil, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .nil, _ => rfl
   | _, .cons b bs, hz => by
-    unfold unshiftLabelsTBlocks
+    dsimp only [unshiftLabelsTBlocks]
     have hzb : zpJumps DPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
     have hzbs : zpJumpsB DPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
     rw [wfCheckB_cons_eq, wfCheckB_cons_eq,
@@ -1894,35 +1856,35 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
     denote V L (unshiftLabelsTFlat lsPre.length tf) vs (lsPre ++ lsPost) =
       denote V L tf vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
   | .let_ op k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_let_eq, denote_let_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_let_eq, denote_let_eq]
     cases denoteArgs vs op.args with
     | none => rfl
     | some _ =>
       dsimp only; congr 1; funext res
       exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .roAddr _ k, vs, lsPre, lsPost, hz | .fnAddr _ k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; dsimp only [denote]
+    dsimp only [unshiftLabelsTFlat, denote]
     congr 1; funext v
     exact denote_unshiftLabelsTFlat V L J0 k (⟨i64, v⟩ :: vs) lsPre lsPost hz
   | .load t a k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_load_eq, denote_load_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_load_eq, denote_load_eq]
     cases denoteArg vs a with
     | none => rfl
     | some _ =>
       dsimp only; congr 1; funext v
       exact denote_unshiftLabelsTFlat V L J0 k (⟨t, v⟩ :: vs) lsPre lsPost hz
   | .store v a k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_store_eq, denote_store_eq,
+    dsimp only [unshiftLabelsTFlat]; rw [denote_store_eq, denote_store_eq,
       denote_unshiftLabelsTFlat V L J0 k vs lsPre lsPost hz]
   | .call f bs args k _, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_call_eq, denote_call_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_call_eq, denote_call_eq]
     cases denoteArgs vs args with
     | none => rfl
     | some _ =>
       dsimp only; congr 1; funext res
       exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .callTable tbl bs idx args k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_callTable_eq, denote_callTable_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_callTable_eq, denote_callTable_eq]
     cases denoteArg vs idx with
     | none => rfl
     | some _ =>
@@ -1932,7 +1894,7 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
         dsimp only; congr 1; funext res
         exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .callInd fn bs args k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_callInd_eq, denote_callInd_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_callInd_eq, denote_callInd_eq]
     cases denoteArg vs fn with
     | none => rfl
     | some _ =>
@@ -1942,11 +1904,11 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
         dsimp only; congr 1; funext res
         exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .stackalloc size align ts b k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_stackalloc_eq, denote_stackalloc_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_stackalloc_eq, denote_stackalloc_eq]
     congr 1; funext res
     exact denote_unshiftLabelsTFlat V L J0 k (pushTup res vs) lsPre lsPost hz
   | .jnz c t e, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_jnz_eq, denote_jnz_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_jnz_eq, denote_jnz_eq]
     have hzt : zpJumps lsPre.length t = 0 := by dsimp only [zpJumps] at hz; omega
     have hze : zpJumps lsPre.length e = 0 := by dsimp only [zpJumps] at hz; omega
     rw [denote_unshiftLabelsTFlat V L J0 t vs lsPre lsPost hzt,
@@ -1954,23 +1916,21 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
   | .jump (ts := ts) j args, vs, lsPre, lsPost, hz => by
     have hjNe : j ≠ lsPre.length := by
       dsimp only [zpJumps] at hz
-      intro hEq; simp [hEq] at hz
-    unfold unshiftLabelsTFlat
-    by_cases hj : lsPre.length < j
-    · simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      intro hEq; subst hEq; rw [ite_eq_left (beq_self_eq_true _)] at hz; cases hz
+    dsimp only [unshiftLabelsTFlat]
+    by_cases hj : j > lsPre.length
+    · rw [ite_eq_left hj, denote_jump_eq, denote_jump_eq]
       have hGe := lookupL_append_mid_ge lsPre [⟨ts0, J0⟩] lsPost ts (i := j - 1) (by omega)
-      rw [show (j - 1) + ([⟨ts0, J0⟩] : List ((ts : List Ty) × L ts)).length = j by simp; omega,
-        List.singleton_append] at hGe
+      rw [List.length_singleton, show (j - 1) + 1 = j by omega, List.singleton_append] at hGe
       rw [hGe]
     · have hlt : j < lsPre.length := by omega
-      simp only [gt_iff_lt, hj, ↓reduceIte, denote_jump_eq]
+      rw [ite_eq_right hj, denote_jump_eq, denote_jump_eq]
       have hLt := lookupL_append_mid_lt lsPre [⟨ts0, J0⟩] lsPost ts hlt
       rw [List.singleton_append] at hLt
       rw [hLt]
-  | .ret _, _, _, _, _ | .exit _ _, _, _, _, _ | .hlt, _, _, _, _ => by
-    unfold unshiftLabelsTFlat; rfl
+  | .ret _, _, _, _, _ | .exit _ _, _, _, _, _ | .hlt, _, _, _, _ => rfl
   | .group (sig := sig) bs k, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTFlat; rw [denote_group_eq, denote_group_eq]
+    dsimp only [unshiftLabelsTFlat]; rw [denote_group_eq, denote_group_eq]
     have hzb : zpJumpsB (lsPre.length + sig.length) bs = 0 := by
       rw [zpJumps_group] at hz; omega
     have hzk : zpJumps (lsPre.length + sig.length) k = 0 := by
@@ -1987,16 +1947,16 @@ public theorem denote_unshiftLabelsTFlat (V : Ty → Type) (L : List Ty → Type
       rw [pushTup_length] at hk
       rw [pushTup_append, pushTup_append]; exact hk
 
-public theorem denoteB_unshiftLabelsTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
+private theorem denoteB_unshiftLabelsTBlocks (V : Ty → Type) (L : List Ty → Type) {rs : List Ty}
     {ts0 : List Ty} (J0 : L ts0) :
     {sig : List (List Ty)} → (bs : TBlocks rs sig) → (vs : List ((t : Ty) × V t)) →
     (lsPre lsPost : List ((ts : List Ty) × L ts)) →
     zpJumpsB lsPre.length bs = 0 →
     denoteB V L (unshiftLabelsTBlocks lsPre.length bs) vs (lsPre ++ lsPost) =
       denoteB V L bs vs (lsPre ++ ⟨ts0, J0⟩ :: lsPost)
-  | _, .nil, _, _, _, _ => by unfold unshiftLabelsTBlocks; rfl
+  | _, .nil, _, _, _, _ => rfl
   | _, .cons b bs, vs, lsPre, lsPost, hz => by
-    unfold unshiftLabelsTBlocks; rw [denoteB_cons_eq, denoteB_cons_eq]
+    dsimp only [unshiftLabelsTBlocks]; rw [denoteB_cons_eq, denoteB_cons_eq]
     have hzb : zpJumps lsPre.length b = 0 := by rw [zpJumpsB_cons] at hz; omega
     have hzbs : zpJumpsB lsPre.length bs = 0 := by rw [zpJumpsB_cons] at hz; omega
     congr 1
@@ -2029,51 +1989,24 @@ public theorem callsOk_unshiftLabelsTFlat {allowed : List SigEntry} {exits : Lis
     {rs : List Ty} (dl : Nat) : (tf : TFlat rs) →
     PassFlatKit.callsOkTF allowed exits tf →
     PassFlatKit.callsOkTF allowed exits (unshiftLabelsTFlat dl tf)
-  | .let_ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_let] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .roAddr _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_roAddr] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .fnAddr _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_fnAddr] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .load _ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_load] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .store _ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_store] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .call _ _ _ k _, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_call] at h ⊢
-    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
-  | .callTable _ _ _ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_callTable] at h ⊢
-    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
-  | .callInd _ _ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_callInd] at h ⊢
-    exact callsOk_unshiftLabelsTFlat dl k h
-  | .stackalloc _ _ _ _ k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_stackalloc] at h ⊢
-    exact ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
-  | .jnz _ t e, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_jnz] at h ⊢
-    exact ⟨callsOk_unshiftLabelsTFlat dl t h.1, callsOk_unshiftLabelsTFlat dl e h.2⟩
-  | .jump _ _, _ | .ret _, _ | .hlt, _ => by unfold unshiftLabelsTFlat; trivial
-  | .exit _ _, h => by unfold unshiftLabelsTFlat; exact h
-  | .group (sig := sig) bs k, h => by
-    unfold unshiftLabelsTFlat; simp only [PassFlatKit.callsOkTF_group] at h ⊢
-    exact ⟨callsOkB_unshiftLabelsTBlocks (dl + sig.length) bs h.1,
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h
+  | .callInd _ _ _ k, h => callsOk_unshiftLabelsTFlat dl k h
+  | .call _ _ _ k _, h | .callTable _ _ _ _ k, h => ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
+  | .stackalloc _ _ _ _ k, h => ⟨h.1, callsOk_unshiftLabelsTFlat dl k h.2⟩
+  | .jnz _ t e, h => ⟨callsOk_unshiftLabelsTFlat dl t h.1, callsOk_unshiftLabelsTFlat dl e h.2⟩
+  | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
+  | .exit _ _, h => h
+  | .group (sig := sig) bs k, h =>
+    ⟨callsOkB_unshiftLabelsTBlocks (dl + sig.length) bs h.1,
       callsOk_unshiftLabelsTFlat (dl + sig.length) k h.2⟩
 
-public theorem callsOkB_unshiftLabelsTBlocks {allowed : List SigEntry} {exits : List Sym}
+private theorem callsOkB_unshiftLabelsTBlocks {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (dl : Nat) : {sig : List (List Ty)} → (bs : TBlocks rs sig) →
     PassFlatKit.callsOkBs allowed exits bs →
     PassFlatKit.callsOkBs allowed exits (unshiftLabelsTBlocks dl bs)
-  | _, .nil, _ => by unfold unshiftLabelsTBlocks; simp [PassFlatKit.callsOkBs_nil]
-  | _, .cons b bs, h => by
-    unfold unshiftLabelsTBlocks; simp only [PassFlatKit.callsOkBs_cons] at h ⊢
-    exact ⟨callsOk_unshiftLabelsTFlat dl b h.1, callsOkB_unshiftLabelsTBlocks dl bs h.2⟩
+  | _, .nil, _ => trivial
+  | _, .cons b bs, h =>
+    ⟨callsOk_unshiftLabelsTFlat dl b h.1, callsOkB_unshiftLabelsTBlocks dl bs h.2⟩
 end
 
 public theorem wfCheck_mkConstStoreRun {rs : List Ty} (t : Ty) (v : Val t)
@@ -2117,10 +2050,10 @@ public theorem callsOk_mkConstStoreRun {allowed : List SigEntry} {exits : List S
   | 0, ptrDepth, byteOff => hCont ptrDepth byteOff
   | r + 1, ptrDepth, byteOff => by
     dsimp only [mkConstStoreRun]
-    split
-    · simp only [PassFlatKit.callsOkTF_store]
+    by_cases hb0 : (byteOff == 0) = true
+    · rw [ite_eq_left hb0]
       exact callsOk_mkConstStoreRun t v stride cont hCont r ptrDepth (byteOff + stride)
-    · simp only [PassFlatKit.callsOkTF_let, PassFlatKit.callsOkTF_store]
+    · rw [ite_eq_right hb0]
       exact callsOk_mkConstStoreRun t v stride cont hCont r (ptrDepth + 1) (byteOff + stride)
 
 public theorem wfCheck_mkSmallFill {rs : List Ty} {GOuter : List Ty} {DOuter : List (List Ty)}
@@ -2257,14 +2190,14 @@ public theorem callsOk_mkSmallFill {allowed : List SigEntry} {exits : List Sym} 
             TFlat.let_ (op1 (.copy (.bits w)) (.imm (initVal + BitVec.ofNat w trip)))
               (shiftTFlat 1 (b + p2) (unshiftLabelsTFlat 0 fls))) := fun b =>
     callsOk_mkConstStoreRun i64 st.fill64 8 _ (fun _ _ => by
-      split <;> exact callsOk_mkConstStoreRun _ _ _ _ (fun p2 _ => hEnd (b + p2)) _ _ _) _ _ _
+      rcases st.shift with _ | _ | _ | _ <;>
+        exact callsOk_mkConstStoreRun _ _ _ _ (fun p2 _ => hEnd (b + p2)) _ _ _) _ _ _
   cases st.off? with
-  | none => simp only [PassFlatKit.callsOkTF_let]; exact hStores 1
+  | none => exact hStores 1
   | some _ =>
-    simp only [PassFlatKit.callsOkTF_let]
-    split
-    · simp only [PassFlatKit.callsOkTF_let]; exact hStores 2
-    · simp only [PassFlatKit.callsOkTF_let]; exact hStores 3
+    by_cases hs : (st.shift == 0) = true
+    · rw [ite_eq_left hs]; exact hStores 2
+    · rw [ite_eq_right hs]; exact hStores 3
 
 public theorem mkConstStoreRun_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (t : Ty) (v : Val t) (stride : Nat) (hStride : stride = t.bytes) (hBytesPos : 0 < t.bytes) :
@@ -2319,7 +2252,8 @@ public theorem mkConstStoreRun_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       rw [hR]
       exact hOk (j + 1) (Nat.succ_lt_succ hj)
     by_cases hb0 : byteOff = 0
-    · subst hb0; simp only [beq_self_eq_true, ite_true, denote_store_eq]
+    · subst hb0
+      rw [ite_eq_left (beq_self_eq_true _), denote_store_eq]
       have hVP : denoteArg vs (.var ptrDepth : Arg K i64) = some (.var ptr0) := by
         dsimp only [denoteArg]; rw [hPtr]
       have hImmV : denoteArg vs (.imm v : Arg K t) = some (.imm v) := rfl
@@ -2375,31 +2309,17 @@ public theorem splatVal64_shift_bytes :
     (sh = 1 → (⟨t, v⟩ : (u : Ty) × Val u) = ⟨.bits 16, f64.setWidth 16⟩) ∧
     (sh = 2 → (⟨t, v⟩ : (u : Ty) × Val u) = ⟨.bits 32, f64.setWidth 32⟩) ∧
     (sh ≥ 3 → sh = 3 ∧ (⟨t, v⟩ : (u : Ty) × Val u) = ⟨i64, f64⟩)
-  | .bits w, v, sh, f64, hs => by
-    by_cases hw8 : w = 8
-    · subst hw8; dsimp only [splatVal64] at hs; injection hs with hP; injection hP with h1 h2
-      subst h1 h2
-      refine ⟨fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 8)) (bv64_setWidth_splat8 v).symm,
-        fun h => absurd h (by omega), fun h => absurd h (by omega), fun h => by omega⟩
-    · by_cases hw16 : w = 16
-      · subst hw16; dsimp only [splatVal64] at hs; injection hs with hP; injection hP with h1 h2
-        subst h1 h2
-        refine ⟨fun h => absurd h (by omega),
-          fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 16)) (bv64_setWidth_splat16 v).symm,
-          fun h => absurd h (by omega), fun h => by omega⟩
-      · by_cases hw32 : w = 32
-        · subst hw32; dsimp only [splatVal64] at hs; injection hs with hP; injection hP with h1 h2
-          subst h1 h2
-          refine ⟨fun h => absurd h (by omega), fun h => absurd h (by omega),
-            fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 32)) (bv64_setWidth_splat32 v).symm,
-            fun h => by omega⟩
-        · by_cases hw64 : w = 64
-          · subst hw64; dsimp only [splatVal64] at hs; injection hs with hP; injection hP with h1 h2
-            subst h1 h2
-            exact ⟨fun h => absurd h (by omega), fun h => absurd h (by omega),
-              fun h => absurd h (by omega), fun _ => ⟨rfl, rfl⟩⟩
-          · dsimp only [splatVal64] at hs
-            split at hs <;> simp_all
+  | .bits w, v, _, _, hs => by
+    peel_w64 w <;> try cases hs
+    · exact ⟨fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 8)) (bv64_setWidth_splat8 v).symm,
+        by omega, by omega, by omega⟩
+    · exact ⟨by omega,
+        fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 16)) (bv64_setWidth_splat16 v).symm,
+        by omega, by omega⟩
+    · exact ⟨by omega, by omega,
+        fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 32)) (bv64_setWidth_splat32 v).symm,
+        by omega⟩
+    · exact ⟨by omega, by omega, by omega, fun _ => ⟨rfl, rfl⟩⟩
   | .bool, _, _, _, hs | .float _, _, _, _, hs | .pair _ _, _, _, _, hs => by cases hs
 
 end ZeroPeel

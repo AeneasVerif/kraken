@@ -1122,40 +1122,40 @@ def countTrues (ms : List (List Bool)) : Nat :=
 
 mutual
 /-- Whether `tf` contains at least one `.jump` targeting label index `tgt`. -/
-def hasBackJump (tgt : Nat) : {rs : List Ty} → TFlat rs → Bool
-  | _, .let_ _ k | _, .roAddr _ k | _, .fnAddr _ k | _, .load _ _ k | _, .store _ _ k
-  | _, .call _ _ _ k _ | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k
-  | _, .stackalloc _ _ _ _ k =>
+def hasBackJump {rs : List Ty} : Nat → TFlat rs → Bool
+  | tgt, .let_ _ k | tgt, .roAddr _ k | tgt, .fnAddr _ k | tgt, .load _ _ k | tgt, .store _ _ k
+  | tgt, .call _ _ _ k _ | tgt, .callTable _ _ _ _ k | tgt, .callInd _ _ _ k
+  | tgt, .stackalloc _ _ _ _ k =>
     hasBackJump tgt k
-  | _, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
-  | _, .jump j _ => j == tgt
+  | tgt, .jnz _ t e => hasBackJump tgt t || hasBackJump tgt e
+  | tgt, .jump j _ => j == tgt
   | _, .ret _ | _, .exit _ _ | _, .hlt => false
-  | _, .group (sig := sig) bs k =>
+  | tgt, .group (sig := sig) bs k =>
     hasBackJumpB (tgt + sig.length) bs || hasBackJump (tgt + sig.length) k
 
 /-- Block-list companion for `hasBackJump`. -/
-def hasBackJumpB (tgt : Nat) : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Bool
+def hasBackJumpB {rs : List Ty} : {sig : List (List Ty)} → Nat → TBlocks rs sig → Bool
   | _, _, .nil => false
-  | _, _, .cons b bs => hasBackJump tgt b || hasBackJumpB tgt bs
+  | _, tgt, .cons b bs => hasBackJump tgt b || hasBackJumpB tgt bs
 end
 
 mutual
 /-- Count `.jump` occurrences targeting label `tgt` inside `tf`. -/
-def countBackJumps (tgt : Nat) : {rs : List Ty} → TFlat rs → Nat
-  | _, .let_ _ k | _, .roAddr _ k | _, .fnAddr _ k | _, .load _ _ k | _, .store _ _ k
-  | _, .call _ _ _ k _ | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k
-  | _, .stackalloc _ _ _ _ k =>
+def countBackJumps {rs : List Ty} : Nat → TFlat rs → Nat
+  | tgt, .let_ _ k | tgt, .roAddr _ k | tgt, .fnAddr _ k | tgt, .load _ _ k | tgt, .store _ _ k
+  | tgt, .call _ _ _ k _ | tgt, .callTable _ _ _ _ k | tgt, .callInd _ _ _ k
+  | tgt, .stackalloc _ _ _ _ k =>
     countBackJumps tgt k
-  | _, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
-  | _, .jump j _ => if j == tgt then 1 else 0
+  | tgt, .jnz _ t e => countBackJumps tgt t + countBackJumps tgt e
+  | tgt, .jump j _ => if j == tgt then 1 else 0
   | _, .ret _ | _, .exit _ _ | _, .hlt => 0
-  | _, .group (sig := sig) bs k =>
+  | tgt, .group (sig := sig) bs k =>
     countBackJumpsB (tgt + sig.length) bs + countBackJumps (tgt + sig.length) k
 
 /-- Block-list companion for `countBackJumps`. -/
-def countBackJumpsB (tgt : Nat) : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
+def countBackJumpsB {rs : List Ty} : {sig : List (List Ty)} → Nat → TBlocks rs sig → Nat
   | _, _, .nil => 0
-  | _, _, .cons b bs => countBackJumps tgt b + countBackJumpsB tgt bs
+  | _, tgt, .cons b bs => countBackJumps tgt b + countBackJumpsB tgt bs
 end
 
 /-- Peel `hdr` down a `TFlat` loop body and extract the `contArm` subtree (`dir = true` -> `t`,

@@ -26,6 +26,13 @@ namespace LeanQbe.T
 open Std Std.ExtHashMap
 namespace ZeroPeelAffine
 open PassFlatKit (pushTup_singleton)
+
+local macro "peel_w64" w:ident : tactic =>
+  `(tactic|
+    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 open ZeroPeel (denoteArgs_singleton_some denoteArgs_pair_some offVal_exists_of_wf
   toBytes_add toBytes_add_mul nat_lor_two_mul nat_lor_shiftLeft toBytes_bv_mod
   ByteDisj byteDisj_symm byteDisj_sub byteDisj_of_intervals
@@ -135,7 +142,7 @@ private theorem symAffEnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {
 private theorem argToSymAff_imm_other (is32 : Bool) (env : Array SymAff) {w : Nat}
     (h64 : w ≠ 64) (h32 : w ≠ 32) (c : BitVec w) :
     argToSymAff is32 env (.imm (t := .bits w) c) = .other := by
-  dsimp only [argToSymAff]; split <;> simp_all [Ty.bits.injEq]
+  peel_w64 w <;> first | rfl | exact absurd rfl h32 | exact absurd rfl h64
 
 private theorem argToSymAff_correct {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
     {iVal : Val (affIvTy is32)} {vsLocal : List ((t : Ty) × Val t)}
@@ -287,11 +294,19 @@ private theorem evalSymAff1_mul32 (is32 : Bool) (env : Array SymAff) (a b : Arg 
       else if k1 = 0#32 then some (.aff32 (c1 * k2) none (c1 * c2))
       else none := by
   dsimp only [evalSymAff1]; rw [dite_eq_left rfl, h1, h2]
-  by_cases hk2 : k2 = 0#32
-  · subst hk2; simp
-  · by_cases hk1 : k1 = 0#32
-    · subst hk1; simp [hk2]
-    · simp [hk2, hk1]
+  rcases k2 with ⟨⟨_ | k2', hk2Lt⟩⟩
+  · have h0 : (⟨⟨0, hk2Lt⟩⟩ : BitVec 32) = 0#32 := rfl
+    rw [ite_eq_left h0]
+    rcases k1 with ⟨⟨_ | _, _⟩⟩ <;> rfl
+  · have hk2Ne : (⟨⟨k2' + 1, hk2Lt⟩⟩ : BitVec 32) ≠ 0#32 := fun h =>
+      Nat.succ_ne_zero k2' (congrArg BitVec.toNat h)
+    rw [ite_eq_right hk2Ne]
+    rcases k1 with ⟨⟨_ | k1', hk1Lt⟩⟩
+    · have h0 : (⟨⟨0, hk1Lt⟩⟩ : BitVec 32) = 0#32 := rfl
+      rw [ite_eq_left h0]; rfl
+    · have hk1Ne : (⟨⟨k1' + 1, hk1Lt⟩⟩ : BitVec 32) ≠ 0#32 := fun h =>
+        Nat.succ_ne_zero k1' (congrArg BitVec.toNat h)
+      rw [ite_eq_right hk1Ne]; rfl
 
 private theorem bv32_shl_aff (k1 c1 x : BitVec 32) (sh : Nat) :
     (k1 * x + c1) <<< sh = (k1 <<< sh) * x + (c1 <<< sh) := by
@@ -647,10 +662,7 @@ private theorem evalSymAff_wp {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
             | some _ =>
               exact hNone hwp (by
                 dsimp only [evalSymAff1]; rw [dite_eq_left rfl, h1, h2]
-                split
-                · next hEq => simp at hEq
-                · next hEq => simp at hEq
-                · rfl)
+                rcases k1 with ⟨⟨_ | _, _⟩⟩ <;> rcases k2 with ⟨⟨_ | _, _⟩⟩ <;> rfl)
             | none =>
               dsimp only [varBiasVal] at hvb1 hvb2; cases hvb1; cases hvb2
               have hMul1 := evalSymAff1_mul32 is32 env a b h1 h2
@@ -786,17 +798,19 @@ private theorem matchOffLoop_correct {vsOuter : List ((t : Ty) × Val t)} {is32 
     rcases Option.map_eq_some_iff.mp hmap with ⟨off, hoff, rfl⟩
     obtain ⟨offA, hd, rfl⟩ := symToOuterArg64_correct hb hoff
     have hva : va = ZeroPeel.loopVal64 is32 iVal := by
-      cases sa <;> cases is32 <;> simp [isLoopIdx64] at hloop
+      cases sa <;> cases is32 <;> dsimp only [isLoopIdx64] at hloop <;> try cases hloop
       · exact ZeroPeel.sigma_val_eq ha
       · exact ZeroPeel.sigma_val_eq ha.2
     subst hva; exact ⟨offA.val, by dsimp only [ZeroPeel.offVal]; rw [hd]; rfl, rfl⟩
   cases s with
   | loopI =>
-    dsimp only [matchOffLoop] at hm; cases is32 <;> simp [isLoopIdx64] at hm
-    subst hm; exact ⟨0#64, rfl, by rw [BitVec.add_zero]; exact ZeroPeel.sigma_val_eq hrel⟩
+    dsimp only [matchOffLoop] at hm
+    cases is32 <;> dsimp only [isLoopIdx64] at hm <;> cases hm
+    exact ⟨0#64, rfl, by rw [BitVec.add_zero]; exact ZeroPeel.sigma_val_eq hrel⟩
   | loopZext64 =>
-    dsimp only [matchOffLoop] at hm; cases is32 <;> simp [isLoopIdx64] at hm
-    subst hm; exact ⟨0#64, rfl, by rw [BitVec.add_zero]; exact ZeroPeel.sigma_val_eq hrel.2⟩
+    dsimp only [matchOffLoop] at hm
+    cases is32 <;> dsimp only [isLoopIdx64] at hm <;> cases hm
+    exact ⟨0#64, rfl, by rw [BitVec.add_zero]; exact ZeroPeel.sigma_val_eq hrel.2⟩
   | add64 a b =>
     rcases hrel with ⟨va, vb, ha, hb, hEq⟩
     have hv := ZeroPeel.sigma_val_eq hEq; subst hv
@@ -870,14 +884,14 @@ private theorem matchInc1_correct {vsOuter : List ((t : Ty) × Val t)} {is32 : B
   dsimp only [matchInc1] at hm
   cases is32 with
   | true =>
+    rw [ite_eq_left rfl] at hm
     cases has : asAff32 true s with
-    | none => simp [has] at hm
+    | none => rw [has] at hm; cases hm
     | some p =>
-      rcases p with ⟨k, v?, c⟩
+      rcases p with ⟨k, v?, c⟩; rw [has] at hm
       cases v? with
-      | some _ => simp [has] at hm
+      | some _ => cases hm
       | none =>
-        rw [has] at hm; rw [ite_eq_left rfl] at hm
         rw [Bool.and_eq_true, beq_iff_eq, beq_iff_eq] at hm
         rcases hm with ⟨hk, hc⟩; subst hk hc
         obtain ⟨vb, hvb, heq⟩ := asAff32_correct hrel has
@@ -885,13 +899,25 @@ private theorem matchInc1_correct {vsOuter : List ((t : Ty) × Val t)} {is32 : B
         rw [heq, BitVec.one_mul, BitVec.add_zero]; rfl
   | false =>
     rw [ite_eq_right (by decide)] at hm
-    split at hm
-    · rcases hrel with ⟨va, vb, ha, hb, hEq⟩
-      rw [ZeroPeel.sigma_val_eq hEq, ZeroPeel.sigma_val_eq ha, ZeroPeel.sigma_val_eq hb]; rfl
-    · rcases hrel with ⟨va, vb, ha, hb, hEq⟩
-      rw [ZeroPeel.sigma_val_eq hEq, ZeroPeel.sigma_val_eq ha, ZeroPeel.sigma_val_eq hb,
-        BitVec.add_comm]; rfl
-    · cases hm
+    cases s with
+    | add64 a b =>
+      rcases hrel with ⟨va, vb, ha, hb, hEq⟩
+      cases a with
+      | loopI =>
+        cases b with
+        | const64 c =>
+          rcases c with ⟨⟨_ | _ | _, _⟩⟩ <;> try cases hm
+          rw [ZeroPeel.sigma_val_eq hEq, ZeroPeel.sigma_val_eq ha, ZeroPeel.sigma_val_eq hb]; rfl
+        | _ => cases hm
+      | const64 c =>
+        rcases c with ⟨⟨_ | _ | _, _⟩⟩ <;> try cases hm
+        cases b with
+        | loopI =>
+          rw [ZeroPeel.sigma_val_eq hEq, ZeroPeel.sigma_val_eq ha, ZeroPeel.sigma_val_eq hb,
+            BitVec.add_comm]; rfl
+        | _ => cases hm
+      | _ => cases hm
+    | _ => cases hm
 
 private theorem checkJump0Inc1Aff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vsOuter : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
@@ -913,18 +939,18 @@ private theorem checkJump0Inc1Aff_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
       rw [ZeroPeel.pushTup_append_assoc] at hP
       exact checkJump0Inc1Aff_wp k hc.2 hm' hP
   | .jump (ts := ts) j args, iVal, vsLocal, env, m, hc, hm, hwp => by
-    cases j with
-    | succ _ => simp [checkJump0Inc1Aff] at hc
-    | zero =>
-      cases ts with
-      | nil => simp [checkJump0Inc1Aff] at hc
-      | cons t tl =>
+    cases ts with
+    | nil => cases hc
+    | cons t tl =>
+      cases t with
+      | bool | float _ | pair _ _ => cases hc
+      | bits w =>
         cases tl with
-        | cons _ _ => simp [checkJump0Inc1Aff] at hc
+        | cons _ _ => cases hc
         | nil =>
-          cases t with
-          | bool | float _ | pair _ _ => simp [checkJump0Inc1Aff] at hc
-          | bits w =>
+          cases j with
+          | succ _ => cases hc
+          | zero =>
             rcases args with ⟨nextArg, ⟨⟩⟩
             change ((w == (if is32 then 32 else 64)) &&
               matchInc1 is32 (argToSymAff is32 env nextArg)) = true at hc
@@ -1026,28 +1052,29 @@ private theorem matchAffineBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
   | .let_ op k, GLocal, env, acc, stores, hwf, htf, hm, hkNz => by
     rw [ZeroPeel.wfCheck_let_eq, Bool.and_eq_true] at htf
     dsimp only [matchAffineBodyTail] at hm
-    split at hm
-    · have hk := htf.2; rw [ZeroPeel.pushTypes_append] at hk
+    by_cases hp : isTotalPureOp op.code = true
+    · rw [ite_eq_left hp] at hm
+      have hk := htf.2; rw [ZeroPeel.pushTypes_append] at hk
       obtain ⟨tail, streams, hEq, hF2, hBody⟩ :=
         matchAffineBodyTail_spec hCtxV k (evalSymAff_wf hwf op htf.1) hk hm hkNz
       refine ⟨tail, streams, hEq, hF2, fun vsLocal iVal m hEnv hwp => ?_⟩
       rw [ZeroPeel.denote_let_eq] at hwp
-      split at hwp
-      · next valArgs hda =>
-        rw [wp_let] at hwp
+      cases hda : denoteArgs _ op.args with
+      | none => rw [hda] at hwp; exact False.elim (ZeroPeel.wp_hlt_false hwp)
+      | some valArgs =>
+        rw [hda] at hwp; rw [wp_let] at hwp
         obtain ⟨res, hP, hm'⟩ := evalSymAff_wp hEnv op hda hwp
         rw [ZeroPeel.pushTup_append_assoc] at hP
         exact hBody (pushTup res vsLocal) iVal m hm' hP
-      · exact False.elim (ZeroPeel.wp_hlt_false hwp)
-    · cases hm
+    · rw [ite_eq_right hp] at hm; cases hm
   | .store (t := t_atom) valArg addrArg cont, GLocal, env, acc, stores, hwf, htf, hm, hkNz => by
     rw [ZeroPeel.wfCheck_store_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     dsimp only [matchAffineBodyTail] at hm
-    split at hm
-    · cases hm
-    · split at hm
-      · next ht =>
-        subst ht
+    by_cases hge : acc.length ≥ 8
+    · rw [ite_eq_left hge] at hm; cases hm
+    · rw [ite_eq_right hge] at hm
+      by_cases ht : t_atom = i32
+      · subst ht; rw [dite_eq_left rfl] at hm
         cases hv : asAff32 is32 (argToSymAff is32 env valArg) with
         | none => rw [hv] at hm; cases hm
         | some kv =>
@@ -1064,10 +1091,11 @@ private theorem matchAffineBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
             obtain ⟨oVal, hdOff⟩ := offVal_exists_of_wf hCtxV haWf.2
             obtain ⟨varBias, hdVar⟩ := varBiasVal_exists_of_wf hCtxV hvWf
             have hKNe : kStep ≠ 0#32 := by
-              split at hm
-              · cases hm
+              by_cases hChk0 : checkJump0Inc1Aff is32 env cont = true
+              · rw [ite_eq_left hChk0] at hm; cases hm
                 exact hkNz st (by simp [st])
-              · obtain ⟨tail, _, hEq, _, _⟩ :=
+              · rw [ite_eq_right hChk0] at hm
+                obtain ⟨tail, _, hEq, _, _⟩ :=
                   matchAffineBodyTail_spec (Γ := Γ) (Q := Q) (X := X) (ls := ls) (JLoop := JLoop)
                     hCtxV cont hwf htf.2 hm hkNz
                 have hMem : st ∈ stores := by rw [hEq]; simp [st]
@@ -1102,21 +1130,21 @@ private theorem matchAffineBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs}
                   have hAEq : addrA.val = sc.ptr (ZeroPeel.loopVal64 is32 iVal) := hAddrEq
                   have hVEq : vVal.val = sc.valAt (ZeroPeel.loopVal32 is32 iVal) := hValEq
                   exact ⟨hAEq ▸ hwp.1, hAEq ▸ hVEq ▸ hwp.2⟩
-            split at hm
-            · next hChk =>
-              cases hm
+            by_cases hChk : checkJump0Inc1Aff is32 env cont = true
+            · rw [ite_eq_left hChk] at hm; cases hm
               refine ⟨[st], [sc], by simp [st], .cons hMatch .nil, ?_⟩
               intro vsLocal iVal m hEnv hwp
               obtain ⟨hOk1, hNext⟩ := stepOne vsLocal iVal m hEnv hwp
               exact ⟨⟨hOk1, trivial⟩, checkJump0Inc1Aff_wp cont hChk hEnv hNext⟩
-            · obtain ⟨tail, streams, hEq, hF2, hCont⟩ :=
+            · rw [ite_eq_right hChk] at hm
+              obtain ⟨tail, streams, hEq, hF2, hCont⟩ :=
                 matchAffineBodyTail_spec hCtxV cont hwf htf.2 hm hkNz
               refine ⟨st :: tail, sc :: streams, by simpa [st] using hEq, .cons hMatch hF2, ?_⟩
               intro vsLocal iVal m hEnv hwp
               obtain ⟨hOk1, hNext⟩ := stepOne vsLocal iVal m hEnv hwp
               obtain ⟨hOkRest, hJ⟩ := hCont vsLocal iVal _ hEnv hNext
               exact ⟨⟨hOk1, hOkRest⟩, hJ⟩
-      · cases hm
+      · rw [dite_eq_right ht] at hm; cases hm
   | .load _ _ _, _, _, _, _, _, _, hm, _ | .call _ _ _ _ _, _, _, _, _, _, _, hm, _
   | .jnz _ _ _, _, _, _, _, _, _, hm, _ | .jump _ _, _, _, _, _, _, _, hm, _
   | .ret _, _, _, _, _, _, _, hm, _ | .exit _ _, _, _, _, _, _, _, hm, _
@@ -1147,20 +1175,21 @@ public theorem matchAffineBody_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   | .let_ op k, GLocal, env, stores, hwf, htf, hm => by
     rw [ZeroPeel.wfCheck_let_eq, Bool.and_eq_true] at htf
     dsimp only [matchAffineBody] at hm
-    split at hm
-    · have hk := htf.2; rw [ZeroPeel.pushTypes_append] at hk
+    by_cases hp : isTotalPureOp op.code = true
+    · rw [ite_eq_left hp] at hm
+      have hk := htf.2; rw [ZeroPeel.pushTypes_append] at hk
       obtain ⟨bndA, streams, hdBnd, hF2, hBody⟩ :=
         matchAffineBody_spec hCtxV k (evalSymAff_wf hwf op htf.1) hk hm
       refine ⟨bndA, streams, hdBnd, hF2, fun vsLocal iVal m hEnv hcmp hwp => ?_⟩
       rw [ZeroPeel.denote_let_eq] at hwp
-      split at hwp
-      · next valArgs hda =>
-        rw [wp_let] at hwp
+      cases hda : denoteArgs _ op.args with
+      | none => rw [hda] at hwp; exact False.elim (ZeroPeel.wp_hlt_false hwp)
+      | some valArgs =>
+        rw [hda] at hwp; rw [wp_let] at hwp
         obtain ⟨res, hP, hm'⟩ := evalSymAff_wp hEnv op hda hwp
         rw [ZeroPeel.pushTup_append_assoc] at hP
         exact hBody (pushTup res vsLocal) iVal m hm' hcmp hP
-      · exact False.elim (ZeroPeel.wp_hlt_false hwp)
-    · cases hm
+    · rw [ite_eq_right hp] at hm; cases hm
   | .jnz c t e, GLocal, env, stores, hwf, htf, hm => by
     rw [ZeroPeel.wfCheck_jnz_eq, Bool.and_eq_true, Bool.and_eq_true] at htf
     dsimp only [matchAffineBody] at hm
@@ -1344,7 +1373,7 @@ private theorem affStream_valAt_succ (s : AffStream) (x : BitVec 32) :
     s.valAt (x + 1#32) = s.valAt x + s.k := by
   simpa using affStream_valAt_add s x 1#32
 
-public theorem affScalarChainOk_preserves_dom (i64Val : BitVec 64) (i32Val : BitVec 32) :
+private theorem affScalarChainOk_preserves_dom (i64Val : BitVec 64) (i32Val : BitVec 32) :
     (ss : List AffStream) → (m : Mem 64) → AffScalarChainOk m i64Val i32Val ss →
     (∀ q, ((applyAffScalarChain m i64Val i32Val ss).get? q).isSome = (m.get? q).isSome) ∧
     (∀ s ∈ ss, storeOk m i32 (s.ptr i64Val))
@@ -1378,7 +1407,7 @@ private theorem AffStream.wideBytes_add (s : AffStream) (i32Init : BitVec 32) (a
     (b : Nat) →
       s.wideBytes i32Init (a + b) =
         s.wideBytes i32Init a ++ s.wideBytes (i32Init + BitVec.ofNat 32 a) b
-  | 0 => by simp [AffStream.wideBytes]
+  | 0 => by dsimp only [AffStream.wideBytes]; rw [List.append_nil]; rfl
   | b + 1 => by
     rw [Nat.add_succ]; dsimp only [AffStream.wideBytes]
     rw [s.wideBytes_add i32Init a b, List.append_assoc,

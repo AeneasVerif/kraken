@@ -209,7 +209,7 @@ public theorem denoteArg_ivVarIdx {vsLocal vsInner : List ((t : Ty) × Val t)}
     vsLocal.reverse[1]? = some ⟨i64, ivTupVal64 w isTwo ivs 0⟩ ∧
     (isTwo = true → vsLocal.reverse[2]? = some ⟨i64, ivTupVal64 w isTwo ivs 1⟩))
 
-public theorem bodyVal64Ok_cons {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
+private theorem bodyVal64Ok_cons {w : Nat} {isTwo : Bool} {ivs : Tup Val (ivSig w isTwo)}
     {vsLocal : List ((t : Ty) × Val t)} {x : (t : Ty) × Val t}
     (h : BodyVal64Ok w isTwo ivs vsLocal) : BodyVal64Ok w isTwo ivs (x :: vsLocal) :=
   ⟨h.1, fun hw => ⟨rev_getElem?_cons (h.2 hw).1, fun ht => rev_getElem?_cons ((h.2 hw).2 ht)⟩⟩

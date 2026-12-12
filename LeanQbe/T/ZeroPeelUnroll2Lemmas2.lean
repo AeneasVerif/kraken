@@ -39,7 +39,7 @@ namespace ZeroPeelUnroll2
 
 /-! ## Section 1: Disjoint 4-Slot Memory & `EnvIvSub` Helpers -/
 
-public theorem scanElemAddr_step32 (b d o : BitVec 64) {iv : BitVec 32} {k : Nat}
+private theorem scanElemAddr_step32 (b d o : BitVec 64) {iv : BitVec 32} {k : Nat}
     (hk : iv.toNat + k < 2 ^ 32) :
     scanElemAddr b d o ((iv + BitVec.ofNat 32 k).setWidth 64) =
       scanElemAddr b d o (iv.setWidth 64) + BitVec.ofNat 64 (4 * k) := by
@@ -75,7 +75,7 @@ public theorem scanElemAddr_step64 (b d o iv : BitVec 64) (k : Nat) (hk : k < 4)
   rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.shiftLeft_eq,
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 64), Nat.mul_comm 4 k]
 
-public theorem loadBytes_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
+private theorem loadBytes_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
     {d1 d2 : Nat} (hd1 : d1 < 4) (hd2 : d2 < 4) (hne : d1 ≠ d2) (v : BitVec 32) :
     (storeMem m i32 (ptr + BitVec.ofNat 64 (4 * d2)) v).loadBytes
       (ptr + BitVec.ofNat 64 (4 * d1)) 4 =
@@ -103,7 +103,7 @@ public theorem loadVal_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
   simp only [loadVal, mem_loadInt_def, hB]
   rw [loadBytes_storeMem_u32_disjoint m ptr hd1 hd2 hne v]
 
-public theorem storeOk_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
+private theorem storeOk_storeMem_u32_disjoint (m : Mem 64) (ptr : BitVec 64)
     {d1 d2 : Nat} (hd1 : d1 < 4) (hd2 : d2 < 4) (hne : d1 ≠ d2) (v : BitVec 32) :
     storeOk (storeMem m i32 (ptr + BitVec.ofNat 64 (4 * d2)) v) i32
       (ptr + BitVec.ofNat 64 (4 * d1)) ↔
@@ -1078,7 +1078,7 @@ private theorem mkScan4Core_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   obtain ⟨vArgs, hda, hvEq⟩ := denoteArgs_mkPairTup 32 .bool ivIsSecond (denoteArg_var0 _ _) hdAccM
   rw [hda]; dsimp only; rw [wp_jump, hvEq]; exact hMiss hNe0 hNe1 hNe2 hNe3
 
-public theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem mkScan4Wrapper_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {vs : List ((t : Ty) × Val t)} {ls : List ((ts : List Ty) × Cont ts)}
     {ivIsSecond : Bool}
     {initArgs : Tup (Arg K) (pairSig 32 .bool ivIsSecond)}

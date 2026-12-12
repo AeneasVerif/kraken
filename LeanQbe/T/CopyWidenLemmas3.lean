@@ -930,7 +930,7 @@ public theorem resolveBaseOff_correct {vs : List ((t : Ty) × Val t)} {benv : Ba
     ∃ (bA : Arg Val i64),
       denoteArg vs (baseKeyToArg benv.size key) = some bA ∧ aVal.val = bA.val + off := by
   cases a with
-  | imm _ => simp [resolveBaseOff] at hr
+  | imm _ => cases hr
   | var idx =>
     dsimp only [K] at idx
     dsimp only [resolveBaseOff] at hr
@@ -1003,7 +1003,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
           · intro a hr valArgs P Q hda hStep hwp
             rw [denoteArgs_singleton_eq] at hda
             cases ha : denoteArg vs a with
-            | none => simp [ha] at hda
+            | none => rw [ha] at hda; cases hda
             | some aVal =>
               rw [ha] at hda; cases hda
               obtain ⟨hKLt, bA, hBA, hvEq⟩ := resolveBaseOff_correct hm ha hr
@@ -1016,7 +1016,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
             subst hOff
             rw [denoteArgs_pair_eq] at hda
             cases ha : denoteArg vs a with
-            | none => simp [ha] at hda
+            | none => rw [ha] at hda; cases hda
             | some aVal =>
               rw [ha] at hda; dsimp only at hda
               injection hda with hda; cases hda
@@ -1031,7 +1031,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
             subst hOff
             rw [denoteArgs_pair_eq] at hda
             cases hb : denoteArg vs b with
-            | none => simp [hb] at hda
+            | none => rw [hb] at hda; cases hda
             | some bVal =>
               rw [hb] at hda; dsimp only at hda
               injection hda with hda; cases hda
@@ -1048,7 +1048,7 @@ public theorem evalBaseOffOp_wp {vs : List ((t : Ty) × Val t)} {benv : BaseOffE
             subst hOff
             rw [denoteArgs_pair_eq] at hda
             cases ha : denoteArg vs a with
-            | none => simp [ha] at hda
+            | none => rw [ha] at hda; cases hda
             | some aVal =>
               rw [ha] at hda; dsimp only at hda
               injection hda with hda; cases hda

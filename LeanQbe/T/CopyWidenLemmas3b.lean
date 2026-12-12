@@ -1241,11 +1241,12 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
       evalAddrSpec vsOuter a = some (ba.val, o) := by
     intro a ba o hba ho
     cases hOpt : a.off? with
-    | none => rw [hOpt] at ho; cases ho; simp [evalAddrSpec, hba, hOpt]
+    | none => rw [hOpt] at ho; cases ho; dsimp only [evalAddrSpec]; rw [hba, hOpt]; rfl
     | some oa =>
       rw [hOpt] at ho
       obtain ⟨oaV, hdaO, hvo⟩ := ZeroPeel.resolveConstVal_correct hC oa o ho
-      simp [evalAddrSpec, hba, hOpt, hdaO, hvo]
+      dsimp only [evalAddrSpec]; rw [hba, hOpt]; dsimp only [Bind.bind, Option.bind]
+      rw [hdaO]; dsimp only [Bind.bind, Option.bind, Option.map]; rw [hvo]
   have hEvSrc := hEvalO st.src srcBaseA o1 hdSrcBase hO1
   have hEvDst := hEvalO st.dst dstBaseA o2 hdDstBase hO2
   let cs : ConcCopyStream :=
@@ -1299,7 +1300,8 @@ public theorem trySmallDisjointCopy_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
       hdBnd (by rw [hiv i', hBV]; exact hCmp) hDisj1Step symEnvMatch_empty hEvSts hm
       (by simpa [pushTup, ivSig, w] using hBodyStep i' m' hJi)
     rw [applyCopyPoisonBytes_none] at hRes
-    exact ⟨hRes.1, by simpa [ivTupAdd] using hRes.2⟩
+    dsimp only [ivTupAdd] at hRes
+    exact ⟨hRes.1, hRes.2⟩
   have hExit : ∀ (i' : BitVec w) (m' : Mem 64),
       ¬ ((if isLt then decide (i' < bv) else decide (i' ≤ bv)) = true) →
       JLoop (i', ()) m' →

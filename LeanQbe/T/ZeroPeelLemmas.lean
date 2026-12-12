@@ -38,6 +38,13 @@ namespace ZeroPeel
 
 open PassFlatKit (pushTup_singleton)
 
+local macro "peel_w64" w:ident : tactic =>
+  `(tactic|
+    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
+      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
+
 /-! ## Section 4B: Semantics of Wide-Zero Idiom (`widenFillSingle_wp`) -/
 
 private def SymRel (vsOuter : List ((t : Ty) × Val t)) (iVal : Val i64) :
@@ -120,14 +127,8 @@ private theorem argToSym64_correct {vsOuter : List ((t : Ty) × Val t)} {iVal : 
   | imm c =>
     dsimp only [denoteArg] at hd; cases hd
     cases t with
-    | bool | float _ | pair _ _ => exact trivial
-    | bits n =>
-      cases n with
-      | zero => exact trivial
-      | succ n' =>
-        by_cases hn : n' = 63
-        · subst hn; exact rfl
-        · cases n' <;> simp_all [argToSym64, SymRel]
+    | bool | float _ | pair _ _ => trivial
+    | bits w => peel_w64 w <;> first | rfl | trivial
   | var idx =>
     rw [argToSym64_var]
     by_cases hLt : idx < env.size
@@ -329,14 +330,20 @@ private theorem matchInc1_correct {vsOuter : List ((t : Ty) × Val t)} {iVal : V
   cases s with
   | add a b =>
     rcases hrel with ⟨va, vb, ha, hb, htv⟩
-    dsimp only [matchInc1] at hm
-    split at hm
-    · rename_i heq; cases heq; rw [sigma_val_eq ha, sigma_val_eq hb] at htv; exact htv
-    · rename_i heq; cases heq
-      rw [sigma_val_eq ha, sigma_val_eq hb, BitVec.add_comm] at htv; exact htv
-    · cases hm
-  | loopI | outer _ | const _ | shlConst _ _ | cmpU _ _ | other =>
-    dsimp only [matchInc1] at hm; cases hm
+    cases a with
+    | loopI =>
+      cases b with
+      | const c =>
+        rcases c with ⟨⟨_ | _ | _, _⟩⟩ <;> try cases hm
+        rw [sigma_val_eq ha, sigma_val_eq hb] at htv; exact htv
+      | _ => cases hm
+    | const c =>
+      rcases c with ⟨⟨_ | _ | _, _⟩⟩ <;> try cases hm
+      cases b with
+      | loopI => rw [sigma_val_eq ha, sigma_val_eq hb, BitVec.add_comm] at htv; exact htv
+      | _ => cases hm
+    | _ => cases hm
+  | loopI | outer _ | const _ | shlConst _ _ | cmpU _ _ | other => cases hm
 
 private theorem evalSymOp_push_other {vsOuter : List ((t : Ty) × Val t)} {iVal : Val i64}
     {vsLocal : List ((t : Ty) × Val t)} {env : Array Sym64}
@@ -484,24 +491,33 @@ private theorem checkJump0Inc1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       rw [pushTup_append_assoc] at hP
       exact checkJump0Inc1_wp k hChk.2 hm' hP
   | jump j args =>
+    rename_i tsJ
     intro vsLocal env iVal m hChk hm hwp
-    unfold checkJump0Inc1 at hChk
-    split at hChk
-    · rename_i heq; cases heq
-    · rename_i nextArg heq
-      cases heq
-      rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
-      have hL : lookupL (⟨[i64], JLoop⟩ :: ls) [i64] 0 = some JLoop := by
-        dsimp only [lookupL]; rw [listGet?_cons_zero_eq]; dsimp only; rw [castListTy_self]
-      cases hda : denoteArg (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) nextArg with
-      | none => rw [hL, hda] at hwp; dsimp only at hwp; exact False.elim (wp_hlt_false hwp)
-      | some nextA =>
-        rw [hL, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
-        dsimp only [vals] at hwp
-        have hNext := matchInc1_correct (argToSym64_correct hm nextArg hda) hChk
-        have hv : nextA.val = iVal + 1#64 := sigma_val_eq hNext
-        rw [hv] at hwp; exact hwp
+    rcases tsJ with _ | ⟨t0, tsRest⟩
     · cases hChk
+    · cases t0 with
+      | bool | float _ | pair _ _ => cases hChk
+      | bits w =>
+        peel_w64 w <;> try cases hChk
+        cases tsRest with
+        | cons _ _ => cases hChk
+        | nil =>
+          cases j with
+          | succ _ => cases hChk
+          | zero =>
+            rcases args with ⟨nextArg, ⟨⟩⟩
+            change matchInc1 (argToSym64 env nextArg) = true at hChk
+            rw [denote_jump_eq, denoteArgs_singleton_eq] at hwp
+            have hL : lookupL (⟨[i64], JLoop⟩ :: ls) [i64] 0 = some JLoop := by
+              dsimp only [lookupL]; rw [listGet?_cons_zero_eq]; dsimp only; rw [castListTy_self]
+            cases hda : denoteArg (vsLocal ++ ⟨i64, iVal⟩ :: vsOuter) nextArg with
+            | none => rw [hL, hda] at hwp; dsimp only at hwp; exact False.elim (wp_hlt_false hwp)
+            | some nextA =>
+              rw [hL, hda] at hwp; dsimp only at hwp; rw [wp_jump] at hwp
+              dsimp only [vals] at hwp
+              have hNext := matchInc1_correct (argToSym64_correct hm nextArg hda) hChk
+              have hv : nextA.val = iVal + 1#64 := sigma_val_eq hNext
+              rw [hv] at hwp; exact hwp
   | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
   | callInd _ _ _ _ | stackalloc _ _ _ _ _ | jnz _ _ _ | ret _ | exit _ _ | hlt | group _ _ =>
     intro _ _ _ _ hChk _ _; cases hChk
@@ -519,15 +535,18 @@ private theorem matchBodyTail_bound_eq {rs : List Ty} {isLt : Bool} {bound : Arg
     cases valArg with
     | var _ => cases hm
     | imm v =>
+      dsimp only at hm
       cases hSp : splatVal64 v with
-      | none => simp [hSp] at hm
+      | none => rw [hSp] at hm; cases hm
       | some sf =>
+        rw [hSp] at hm; dsimp only at hm
         cases hA : matchAddr sf.1 (argToSym64 env addrArg) with
-        | none => simp [hSp, hA] at hm
+        | none => rw [hA] at hm; cases hm
         | some bo =>
-          simp only [hSp, hA] at hm; split at hm
-          · cases hm; exact ⟨rfl, rfl⟩
-          · cases hm
+          rw [hA] at hm; dsimp only at hm
+          by_cases hchk : checkJump0Inc1 env cont = true
+          · rw [ite_eq_left hchk] at hm; cases hm; exact ⟨rfl, rfl⟩
+          · rw [ite_eq_right hchk] at hm; cases hm
   | .roAddr _ _, _, _, hm | .fnAddr _ _, _, _, hm | .load _ _ _, _, _, hm
   | .call _ _ _ _ _, _, _, hm | .callInd _ _ _ _, _, _, hm
   | .jnz _ _ _, _, _, hm | .jump _ _, _, _, hm | .ret _, _, _, hm | .exit _ _, _, _, hm
@@ -573,13 +592,13 @@ private theorem matchBodyTail_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     | imm fillAtom =>
       dsimp only at hm
       cases hSp : splatVal64 fillAtom with
-      | none => simp [hSp] at hm
+      | none => rw [hSp] at hm; cases hm
       | some sf =>
-        rcases sf with ⟨sh, f64⟩
+        rcases sf with ⟨sh, f64⟩; rw [hSp] at hm; dsimp only at hm
         cases hAddr : matchAddr sh (argToSym64 env addrArg) with
-        | none => simp [hSp, hAddr] at hm
+        | none => rw [hAddr] at hm; cases hm
         | some bo =>
-          rcases bo with ⟨base, off?⟩; simp only [hSp, hAddr] at hm
+          rcases bo with ⟨base, off?⟩; rw [hAddr] at hm; dsimp only at hm
           by_cases hChk : checkJump0Inc1 env cont = true
           · rw [ite_eq_left hChk] at hm; cases hm
             refine ⟨t_atom, fillAtom, hSp, fun vsLocal iVal m hEnv hwp baseA oVal hdB hdO => ?_⟩
@@ -1143,7 +1162,8 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
   have hBodyWf : TFlat.wfCheck ([] ++ i64 :: GOuter) ([i64] :: DOuter) body = true := hwf.1
   have hSpec := matchFillBody_wf_empty body hBodyWf hmFill
   obtain ⟨initA, hdInit⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV
-    (by simpa [pushTypes, checkArgs] using hwf.2.2 : checkArg GOuter i64 initArg = true))
+    (by have h22 := hwf.2.2; dsimp only [pushTypes, checkArgs] at h22
+        rw [Bool.and_true] at h22; exact h22 : checkArg GOuter i64 initArg = true))
   obtain ⟨bndA, hdBnd⟩ := Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.1)
   obtain ⟨baseA, hdBase⟩ :=
     Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hSpec.2.1)
@@ -1154,7 +1174,7 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
       have hOffWf := hSpec.2.2.1; rw [hOff, Option.all_some] at hOffWf
       obtain ⟨offA, hdOffA⟩ :=
         Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hOffWf)
-      exact ⟨offA.val, by simp [offVal0, hdOffA]⟩
+      exact ⟨offA.val, by dsimp only [offVal0]; rw [hdOffA]; rfl⟩
   have hG := ctx_diagV_of_vs (vs := vs); have hD := ctx_monoD_of_ls (ls := ls)
   have hRelV := ctxRel_refl_vs (vs := vs); have hRelL := ctxRel_refl_ls (ls := ls)
   let bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]] := fun Js =>
@@ -1172,7 +1192,7 @@ private theorem widenFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Post rs} {
     | mk jl u => cases u; dsimp only [JLoopOrig]; rw [hEq]; rfl
   have hJInit : JLoopOrig (initA.val, ()) m := by
     rw [hPushJs, denote_jump_eq, denoteArgs_singleton_eq, lookupL_0, hdInit] at hwp
-    simpa [wp_jump, vals, Arg.val] using hwp
+    dsimp only [vals, Arg.val] at hwp; rw [wp_jump] at hwp; exact hwp
   rcases hSub with hts | ⟨hzp0, rfl⟩
   · let st : StoreSpec :=
       { base := spec.base, off? := spec.off?, shift := spec.shift, fill64 := spec.fill64 }
@@ -1521,7 +1541,7 @@ public theorem constEnvMatch_push {vs : List ((t : Ty) × Val t)} {env : ConstEn
 public theorem constEnvMatch_push_nones {vs : List ((t : Ty) × Val t)} {env : ConstEnv}
     (hm : ConstEnvMatch vs env) : {ts : List Ty} → (xs : Tup Val ts) →
     ConstEnvMatch (pushTup xs vs) (env ++ (ts.map fun _ => none).toArray)
-  | [], () => by simp [pushTup]; exact hm
+  | [], () => hm
   | _ :: _, (x, xs) => by
     dsimp only [pushTup, List.map]
     rw [List.toArray_cons, ← Array.append_assoc]
@@ -1535,21 +1555,21 @@ public theorem resolveConstVal_correct {vs : List ((t : Ty) × Val t)} {env : Co
   | imm v' => dsimp only [resolveConstVal] at hr; cases hr; exact ⟨.imm v, rfl, rfl⟩
   | var idx =>
     dsimp only [resolveConstVal] at hr
-    split at hr
-    · rename_i hlt
+    by_cases hlt : idx < env.size
+    · rw [ite_eq_left hlt] at hr
       have hmIdx := hm.2 idx hlt
       cases hE : env[env.size - 1 - idx]! with
-      | none => simp [hE] at hr
+      | none => rw [hE] at hr; cases hr
       | some entry =>
         rw [hE] at hmIdx hr; rcases entry with ⟨u, val⟩; dsimp only at hr
-        split at hr
-        · rename_i heq; subst heq; cases hr
+        by_cases heq : u = t
+        · subst heq; rw [dite_eq_left rfl] at hr; cases hr
           have hLk : lookupV vs u idx = some val := by
             dsimp only [lookupV]; rw [listGet?_eq_getElem?, hmIdx]
             dsimp only; rw [PassFlatKit.castTy_self]
-          exact ⟨.var val, by simp [denoteArg, hLk], rfl⟩
-        · cases hr
-    · cases hr
+          exact ⟨.var val, by dsimp only [denoteArg]; rw [hLk], rfl⟩
+        · rw [dite_eq_right heq] at hr; cases hr
+    · rw [ite_eq_right hlt] at hr; cases hr
 
 private theorem denoteArgs_pair_const {vs : List ((t : Ty) × Val t)} {env : ConstEnv}
     (hm : ConstEnvMatch vs env) {t : Ty} {a b : Arg K t} {va vb : Val t}
@@ -1560,6 +1580,61 @@ private theorem denoteArgs_pair_const {vs : List ((t : Ty) × Val t)} {env : Con
   obtain ⟨b', hdaB, hvb⟩ := resolveConstVal_correct hm b vb hb
   rw [denoteArgs_pair_eq, hdaA, hdaB] at hda; cases hda
   dsimp only [vals]; rw [hva, hvb]
+
+private inductive EvalConst1Spec (env : ConstEnv) :
+    {t : Ty} → Op K [t] → ((u : Ty) × Val u) → Prop
+  | copy {t : Ty} (a : Arg K t) (v : Val t) :
+      resolveConstVal env a = some v → EvalConst1Spec env ⟨.copy t, (a, ())⟩ ⟨t, v⟩
+  | add32 (a b : Arg K i32) (va vb : BitVec 32) :
+      resolveConstVal env a = some va → resolveConstVal env b = some vb →
+      EvalConst1Spec env ⟨.add i32, (a, b, ())⟩ ⟨i32, va + vb⟩
+  | add64 (a b : Arg K i64) (va vb : BitVec 64) :
+      resolveConstVal env a = some va → resolveConstVal env b = some vb →
+      EvalConst1Spec env ⟨.add i64, (a, b, ())⟩ ⟨i64, va + vb⟩
+  | sub32 (a b : Arg K i32) (va vb : BitVec 32) :
+      resolveConstVal env a = some va → resolveConstVal env b = some vb →
+      EvalConst1Spec env ⟨.sub i32, (a, b, ())⟩ ⟨i32, va - vb⟩
+  | sub64 (a b : Arg K i64) (va vb : BitVec 64) :
+      resolveConstVal env a = some va → resolveConstVal env b = some vb →
+      EvalConst1Spec env ⟨.sub i64, (a, b, ())⟩ ⟨i64, va - vb⟩
+
+private theorem evalConstOp1_eq_some {env : ConstEnv} {t : Ty} {op : Op K [t]}
+    {entry : (u : Ty) × Val u} (he : evalConstOp1 env op = some entry) :
+    EvalConst1Spec env op entry := by
+  rcases op with ⟨code, args⟩
+  cases code with
+  | copy _ =>
+    rcases args with ⟨a, ⟨⟩⟩; dsimp only [evalConstOp1] at he
+    cases ha : resolveConstVal env a with
+    | none => rw [ha] at he; cases he
+    | some v => rw [ha] at he; cases he; exact .copy a v ha
+  | add _ =>
+    dsimp only [evalConstOp1, evalConstBitsBin] at he
+    by_cases h32 : t = i32
+    · subst h32; rw [dite_eq_left rfl] at he; rcases args with ⟨a, b, ⟨⟩⟩
+      cases ha : resolveConstVal env a <;> cases hb : resolveConstVal env b <;>
+        rw [ha, hb] at he <;> cases he
+      exact .add32 a b _ _ ha hb
+    · rw [dite_eq_right h32] at he; by_cases h64 : t = i64
+      · subst h64; rw [dite_eq_left rfl] at he; rcases args with ⟨a, b, ⟨⟩⟩
+        cases ha : resolveConstVal env a <;> cases hb : resolveConstVal env b <;>
+          rw [ha, hb] at he <;> cases he
+        exact .add64 a b _ _ ha hb
+      · rw [dite_eq_right h64] at he; cases he
+  | sub _ =>
+    dsimp only [evalConstOp1, evalConstBitsBin] at he
+    by_cases h32 : t = i32
+    · subst h32; rw [dite_eq_left rfl] at he; rcases args with ⟨a, b, ⟨⟩⟩
+      cases ha : resolveConstVal env a <;> cases hb : resolveConstVal env b <;>
+        rw [ha, hb] at he <;> cases he
+      exact .sub32 a b _ _ ha hb
+    · rw [dite_eq_right h32] at he; by_cases h64 : t = i64
+      · subst h64; rw [dite_eq_left rfl] at he; rcases args with ⟨a, b, ⟨⟩⟩
+        cases ha : resolveConstVal env a <;> cases hb : resolveConstVal env b <;>
+          rw [ha, hb] at he <;> cases he
+        exact .sub64 a b _ _ ha hb
+      · rw [dite_eq_right h64] at he; cases he
+  | _ => cases he
 
 public theorem evalConstOp_wp {vs : List ((t : Ty) × Val t)} {env : ConstEnv}
     (hm : ConstEnvMatch vs env) {ts : List Ty} (op : Op K ts)
@@ -1580,90 +1655,38 @@ public theorem evalConstOp_wp {vs : List ((t : Ty) × Val t)} {env : ConstEnv}
         exact Op.wp_mono (fun r hr => hStep r (constEnvMatch_push_nones hm r) hr) hwp
       | some entry =>
         rw [he] at hStep
-        rcases op with ⟨code, args⟩
-        dsimp only at hda hwp
-        cases code with
-        | copy _ =>
-          dsimp only [evalConstOp1] at he
-          rcases args with ⟨a, ⟨⟩⟩
-          cases ha : resolveConstVal env a with
-          | none => simp [ha] at he
-          | some v =>
-            simp only [ha, Option.map_some, Option.some.injEq] at he; subst he
-            obtain ⟨a', hdaA, hva⟩ := resolveConstVal_correct hm a v ha
-            rw [denoteArgs_singleton_eq, hdaA] at hda; cases hda
-            dsimp only [Op.wp, OpCode.wp, vals] at hwp ⊢; rw [hva] at hwp ⊢
-            exact hStep (v, ()) (constEnvMatch_push hm v (some ⟨t, v⟩) (fun _ _ h => by
-              cases h; rfl)) hwp
-        | add _ =>
-          dsimp only [evalConstOp1, evalConstBitsBin] at he
-          by_cases h32 : t = i32
-          · subst h32; simp only [↓reduceDIte] at he
-            rcases args with ⟨a, b, ⟨⟩⟩
-            cases ha : resolveConstVal env a with
-            | none => simp [ha] at he
-            | some va =>
-              cases hb : resolveConstVal env b with
-              | none => simp [ha, hb] at he
-              | some vb =>
-                simp only [ha, hb] at he; cases he
-                have hv := denoteArgs_pair_const hm ha hb hda
-                dsimp only [Op.wp, OpCode.wp, lift2, i32, Ty.hasFloat] at hwp ⊢
-                rw [hv] at hwp ⊢
-                exact hStep (va + vb, ()) (constEnvMatch_push hm (va + vb) (some ⟨i32, va + vb⟩)
-                  (fun _ _ h => by cases h; rfl)) hwp
-          · rw [dite_eq_right h32] at he
-            by_cases h64 : t = i64
-            · subst h64; simp only [↓reduceDIte] at he
-              rcases args with ⟨a, b, ⟨⟩⟩
-              cases ha : resolveConstVal env a with
-              | none => simp [ha] at he
-              | some va =>
-                cases hb : resolveConstVal env b with
-                | none => simp [ha, hb] at he
-                | some vb =>
-                  simp only [ha, hb] at he; cases he
-                  have hv := denoteArgs_pair_const hm ha hb hda
-                  dsimp only [Op.wp, OpCode.wp, lift2, i64, Ty.hasFloat] at hwp ⊢
-                  rw [hv] at hwp ⊢
-                  exact hStep (va + vb, ()) (constEnvMatch_push hm (va + vb)
-                    (some ⟨i64, va + vb⟩) (fun _ _ h => by cases h; rfl)) hwp
-            · rw [dite_eq_right h64] at he; cases he
-        | sub _ =>
-          dsimp only [evalConstOp1, evalConstBitsBin] at he
-          by_cases h32 : t = i32
-          · subst h32; simp only [↓reduceDIte] at he
-            rcases args with ⟨a, b, ⟨⟩⟩
-            cases ha : resolveConstVal env a with
-            | none => simp [ha] at he
-            | some va =>
-              cases hb : resolveConstVal env b with
-              | none => simp [ha, hb] at he
-              | some vb =>
-                simp only [ha, hb] at he; cases he
-                have hv := denoteArgs_pair_const hm ha hb hda
-                dsimp only [Op.wp, OpCode.wp, lift2, i32, Ty.hasFloat] at hwp ⊢
-                rw [hv] at hwp ⊢
-                exact hStep (va - vb, ()) (constEnvMatch_push hm (va - vb) (some ⟨i32, va - vb⟩)
-                  (fun _ _ h => by cases h; rfl)) hwp
-          · rw [dite_eq_right h32] at he
-            by_cases h64 : t = i64
-            · subst h64; simp only [↓reduceDIte] at he
-              rcases args with ⟨a, b, ⟨⟩⟩
-              cases ha : resolveConstVal env a with
-              | none => simp [ha] at he
-              | some va =>
-                cases hb : resolveConstVal env b with
-                | none => simp [ha, hb] at he
-                | some vb =>
-                  simp only [ha, hb] at he; cases he
-                  have hv := denoteArgs_pair_const hm ha hb hda
-                  dsimp only [Op.wp, OpCode.wp, lift2, i64, Ty.hasFloat] at hwp ⊢
-                  rw [hv] at hwp ⊢
-                  exact hStep (va - vb, ()) (constEnvMatch_push hm (va - vb)
-                    (some ⟨i64, va - vb⟩) (fun _ _ h => by cases h; rfl)) hwp
-            · rw [dite_eq_right h64] at he; cases he
-        | _ => dsimp only [evalConstOp1] at he; cases he
+        cases evalConstOp1_eq_some he with
+        | copy a v ha =>
+          obtain ⟨a', hdaA, hva⟩ := resolveConstVal_correct hm a v ha
+          dsimp only at hda hwp
+          rw [denoteArgs_singleton_eq, hdaA] at hda; cases hda
+          dsimp only [Op.wp, OpCode.wp, vals] at hwp ⊢; rw [hva] at hwp ⊢
+          exact hStep (v, ()) (constEnvMatch_push hm v (some ⟨t, v⟩) (fun _ _ h => by
+            cases h; rfl)) hwp
+        | add32 a b va vb ha hb =>
+          dsimp only [pushTup] at hda hwp hStep
+          have hv := denoteArgs_pair_const hm ha hb hda
+          dsimp only [Op.wp, OpCode.wp, lift2, i32] at hwp ⊢; rw [hv] at hwp ⊢
+          exact hStep (va + vb, ()) (constEnvMatch_push (t := i32) hm (va + vb)
+            (some ⟨i32, va + vb⟩) (fun _ _ h => by cases h; rfl)) hwp
+        | add64 a b va vb ha hb =>
+          dsimp only [pushTup] at hda hwp hStep
+          have hv := denoteArgs_pair_const hm ha hb hda
+          dsimp only [Op.wp, OpCode.wp, lift2, i64] at hwp ⊢; rw [hv] at hwp ⊢
+          exact hStep (va + vb, ()) (constEnvMatch_push (t := i64) hm (va + vb)
+            (some ⟨i64, va + vb⟩) (fun _ _ h => by cases h; rfl)) hwp
+        | sub32 a b va vb ha hb =>
+          dsimp only [pushTup] at hda hwp hStep
+          have hv := denoteArgs_pair_const hm ha hb hda
+          dsimp only [Op.wp, OpCode.wp, lift2, i32] at hwp ⊢; rw [hv] at hwp ⊢
+          exact hStep (va - vb, ()) (constEnvMatch_push (t := i32) hm (va - vb)
+            (some ⟨i32, va - vb⟩) (fun _ _ h => by cases h; rfl)) hwp
+        | sub64 a b va vb ha hb =>
+          dsimp only [pushTup] at hda hwp hStep
+          have hv := denoteArgs_pair_const hm ha hb hda
+          dsimp only [Op.wp, OpCode.wp, lift2, i64] at hwp ⊢; rw [hv] at hwp ⊢
+          exact hStep (va - vb, ()) (constEnvMatch_push (t := i64) hm (va - vb)
+            (some ⟨i64, va - vb⟩) (fun _ _ h => by cases h; rfl)) hwp
 
 /-- Extract concrete `ScalarStream`, single-step, and false-exit facts from
 `matchFillBody #[] body`. -/
@@ -1703,7 +1726,7 @@ public theorem matchFillBody_steps {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       have hOffWf := hSpec.2.2.1; rw [hOff, Option.all_some] at hOffWf
       obtain ⟨offA, hdOffA⟩ :=
         Option.isSome_iff_exists.mp (denoteArg_isSome_of_checkArg hCtxV hOffWf)
-      exact ⟨offA.val, by simp [offVal0, hdOffA]⟩
+      exact ⟨offA.val, by dsimp only [offVal0]; rw [hdOffA]; rfl⟩
   obtain ⟨t_atom, fillAtom, hSplat, hBodyMatched⟩ :=
     matchFillBody_spec (Γ := Γ) (Q := Q) (X := X) (vsOuter := vs) (ls := ls)
       (JLoop := JLoop) body hmFill
@@ -1736,12 +1759,12 @@ public theorem trySmallConstFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Pos
     (hwp : wp Γ Q X (denote Val Cont (.group (@TBlocks.cons rs ts0 [] body .nil) k) vs ls) m) :
     wp Γ Q X (denote Val Cont res vs ls) m := by
   dsimp only [trySmallConstFillSingle] at ht
-  split at ht
-  · cases ht
-  · next hUnr =>
-    split at ht
-    · next initArg =>
-      cases hm : matchMultiFillBody true #[] body with
+  by_cases hUnr : (unrollN == 0 || unrollN > 64) = true
+  · rw [ite_eq_left hUnr] at ht; cases ht
+  · rw [ite_eq_right hUnr] at ht
+    have ht0 := singleJump0_elim ht; clear ht
+    rcases ht0 with ⟨initArg, rfl, rfl, ht⟩ | ⟨initArg, rfl, rfl, ht⟩
+    · cases hm : matchMultiFillBody true #[] body with
       | none => rw [hm] at ht; cases ht
       | some p =>
         rw [hm] at ht; rcases p with ⟨fb, stores⟩
@@ -1752,22 +1775,40 @@ public theorem trySmallConstFillSingle_wp {Γ : Env} {rs ts0 : List Ty} {Q : Pos
           | cons st rest =>
             cases rest with
             | nil =>
+              dsimp only at ht
               have hW : widenFillExt unrollN [.bits 32] body
                   (.jump (ts := [.bits 32]) 0 (initArg, ())) cenv = some res := by
-                dsimp only [widenFillExt]; rw [ite_eq_right hUnr, hm]; simp [ht]
-              exact widenFillExt_wp hCtxV hCtxL (resolveConstVal_correct hC) hwf hW hwp
+                dsimp only [widenFillExt]; rw [ite_eq_right hUnr, hm]
+                change (match trySmallConstFill unrollN cenv 32 isLt initArg bnd st body with
+                  | some g => some g
+                  | none =>
+                    if zpJumps 0 (stripJnzFalse body) == 0 then
+                      some (mkMultiWideWrapper 32 isLt initArg bnd [st]
+                        (computeMultiStepK unrollN [st]) body)
+                    else none) = some res
+                rw [ht]
+              exact widenFillExt_wp hCtxV hCtxL (resolveConstVal_correct hC)
+                hwf hW hwp
             | cons _ _ => cases ht
         | b64 _ _ => cases ht
-    · next initArg =>
-      cases hm : matchFillBody #[] body with
+    · cases hm : matchFillBody #[] body with
       | none => rw [hm] at ht; cases ht
       | some spec =>
-        rw [hm] at ht
+        rw [hm] at ht; dsimp only at ht
         have hW : widenFillSingle unrollN [.bits 64] body
             (.jump (ts := [.bits 64]) 0 (initArg, ())) cenv = some res := by
-          dsimp only [widenFillSingle]; rw [ite_eq_right hUnr, hm]; simp [ht]
-        exact widenFillSingle_wp hCtxV hCtxL (resolveConstVal_correct hC) hwf hW hwp
-    · cases ht
+          dsimp only [widenFillSingle]; rw [ite_eq_right hUnr, hm]
+          change (match trySmallConstFill unrollN cenv 64 spec.isLt initArg spec.bound
+                { base := spec.base, off? := spec.off?, shift := spec.shift,
+                  fill64 := spec.fill64 } body with
+            | some g => some g
+            | none =>
+              if zpJumps 0 (stripJnzFalse body) == 0 then
+                some (mkWideWrapper spec unrollN initArg body)
+              else none) = some res
+          rw [ht]
+        exact widenFillSingle_wp hCtxV hCtxL (resolveConstVal_correct hC)
+          hwf hW hwp
 
 private theorem zpeelGroupWrap_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : List Ty} {D : List (List Ty)}
@@ -2037,18 +2078,16 @@ private theorem mkStoreChainGoRest_callsOk {allowed : List SigEntry}
     {exits : List Sym} {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
     ∀ (m remStores curIDepth : Nat),
       callsOkTF allowed exits (mkStoreChainGoRest (rs := rs) fill64 stepK m remStores curIDepth)
-  | _, 0, _ => by simp [mkStoreChainGoRest]
-  | m, r + 1, curIDepth => by
-    simpa [mkStoreChainGoRest] using
-      mkStoreChainGoRest_callsOk fill64 stepK (m + 1) r (curIDepth + 1)
+  | _, 0, _ => trivial
+  | m, r + 1, curIDepth =>
+    mkStoreChainGoRest_callsOk fill64 stepK (m + 1) r (curIDepth + 1)
 
 private theorem mkStoreChain_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (fill64 : BitVec 64) (stepK : Nat) :
     ∀ (unrollN iDepth : Nat),
       callsOkTF allowed exits (mkStoreChain (rs := rs) fill64 stepK unrollN iDepth)
-  | 0, _ | 1, _ => by simp [mkStoreChain]
-  | n + 2, iDepth => by
-    simpa [mkStoreChain] using mkStoreChainGoRest_callsOk fill64 stepK 1 (n + 1) iDepth
+  | 0, _ | 1, _ => trivial
+  | n + 2, iDepth => mkStoreChainGoRest_callsOk fill64 stepK 1 (n + 1) iDepth
 
 private theorem mkWideWrapper_callsOk {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} (spec : FillSpec) (unrollN : Nat) (initArg : Arg K i64)
@@ -2067,7 +2106,10 @@ private theorem mkWideWrapper_callsOk {allowed : List SigEntry} {exits : List Sy
           (TFlat.let_ (op2 (OpCode.add i64) (tArgShift (d + 1) spec4.base) (.var 0))
             (mkStoreChain (rs := rs) spec4.fill64
               (unrollN * (8 >>> spec4.shift)) unrollN (d + 1)))) := by
-    intro d _; split <;> simp [mkStoreChain_callsOk]
+    intro d _
+    by_cases hs : (spec4.shift == 0) = true
+    · rw [ite_eq_left hs]; exact mkStoreChain_callsOk _ _ _ _
+    · rw [ite_eq_right hs]; exact mkStoreChain_callsOk _ _ _ _
   dsimp only [mkWideWrapper]
   refine callsOk_mkDoWhileTail 64 spec.isLt spec.bound hb ?_
   dsimp only [mkWideBody]

@@ -521,7 +521,7 @@ private theorem emitAffineStreams_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
   | true => CmpOp.uge.evalBits
   | false => CmpOp.uge.evalBits
 
-public theorem affIv_liftOp_add {is32 : Bool}
+private theorem affIv_liftOp_add {is32 : Bool}
     {a b : Arg Val (affIvTy is32)} {K : Tup Val [affIvTy is32] → Prop}
     (hK : K (affAdd a.val b.val, ())) :
     OpCode.wp (OpCode.add (affIvTy is32)) (vals (a, b, ())) K := by
