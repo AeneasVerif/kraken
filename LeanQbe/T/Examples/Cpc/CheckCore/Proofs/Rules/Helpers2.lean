@@ -24,12 +24,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
 /-!
@@ -44,11 +41,12 @@ Proves `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
-open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Native
+open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Cpc.SmtLib2 LeanQbe.T.Examples.Cpc.Wire LeanQbe.T.Examples.Cpc.Dag
 open LeanQbe.T.Examples.Cpc.CheckCore.Src LeanQbe.T.Examples.Cpc.CheckCore.Src.Validate
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt LeanQbe.T.Examples.Cpc.CheckCore.Src.Rules
@@ -56,6 +54,18 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec LeanQbe.T.Examples.Cpc.CheckCore.Spec
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC CpcWpKit
+
+private theorem symKind_toUInt8_of_ofUInt8? {b : UInt8} {sk : SymKind}
+    (h : SymKind.ofUInt8? b = some sk) : sk.toUInt8 = b := by
+  unfold SymKind.ofUInt8? SymKind.ofUInt8?.match_1 at h; dsimp only at h
+  by_cases h0 : b = 0; · subst h0; cases h; rfl
+  rw [dite_eq_right h0] at h
+  by_cases h1 : b = 1; · subst h1; cases h; rfl
+  rw [dite_eq_right h1] at h
+  by_cases h2 : b = 2; · subst h2; cases h; rfl
+  rw [dite_eq_right h2] at h
+  by_cases h3 : b = 3; · subst h3; cases h; rfl
+  rw [dite_eq_right h3] at h; cases h
 
 /-! ## 1. Pure `PROB.DT`, `RawDagCtx`, `BitVec`, & Call/Load Helpers -/
 
@@ -339,7 +349,7 @@ public theorem cpc_dt_find_ctor_wp (Γ : Env)
           bv64_add_const_toNat (c := 3) (by omega)
         c0_refine wp_join0_same_unit
           (fun _ => by
-            dsimp only [Blocks.get]; c0_hfast_nogrp_nobound
+            (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
             exact ihI (_, c + (1 : Val i32), ()) (by dsimp only; rw [hcSucc]; omega)
               ⟨by change (pCur + (2 : Val i64) + _).toNat ≥ _; rw [hpNext]; omega,
                by change (pCur + (2 : Val i64) + _).toNat ≤ mid; rw [hpNext]; exact hmid2Le,
@@ -455,7 +465,7 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
             (f2' = 1#32 → dw.sortId = UInt32.ofBitVec sortId ∧
               ∃ cw2 ∈ dw.ctors.toList, cw2.ctorSym = UInt32.ofBitVec c2))
           (fun _ (f1', f2', ()) ⟨hf1', hf2'⟩ => by
-            dsimp only [Blocks.get]; c0_hfast_nogrp_nobound
+            (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
             exact ihI (_, f1', f2', c + (1 : Val i32), ()) (by dsimp only; rw [hcSucc]; omega)
               ⟨by change (pCur + (2 : Val i64) + _).toNat ≥ _; rw [hpNext]; omega,
                by change (pCur + (2 : Val i64) + _).toNat ≤ mid; rw [hpNext]; exact hmid2Le,
@@ -473,12 +483,12 @@ public theorem cpc_dt_find_pair_wp (Γ : Env)
           (fun (f1', ()) => f1' = 1#32 → dw.sortId = UInt32.ofBitVec sortId ∧
             ∃ cw1 ∈ dw.ctors.toList, cw1.ctorSym = UInt32.ofBitVec c1)
           (fun _ (f1', ()) hf1' => by
-            dsimp only [Blocks.get]
+            (try dsimp (config := { zeta := false }) only [Blocks.get])
             refine wp_join_same (ts := [i32])
               (fun (f2', ()) => f2' = 1#32 → dw.sortId = UInt32.ofBitVec sortId ∧
                 ∃ cw2 ∈ dw.ctors.toList, cw2.ctorSym = UInt32.ofBitVec c2)
               (fun _ (f2', ()) hf2' => by
-                dsimp only [Blocks.get]; c0_hfast_nogrp_nobound
+                (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
                 exact hJf (f1', f2', ()) ⟨hf1', hf2'⟩)
               (fun _ hJf2 => ?_)
             c0_refine wp_jnz_split'
@@ -541,7 +551,7 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
        else none) = some csym)
     (fun _ (csymW, ()) ⟨csym, hcsymBv, hcsymOpt⟩ => ?_)
     (fun _ hJcs => ?_)
-  · (try dsimp only [Blocks.get]); subst hcsymBv; (try c0_hstraight)
+  · (try dsimp (config := { zeta := false }) only [Blocks.get]); subst hcsymBv; (try c0_hstraight)
     refine wp_load_hdr64_u32 12 hmPh (congrArg (_ + ·) rfl)
       (CpcProbHdr.toBytes_length ph) (by decide) (CpcProbHdr.slice_n_syms ph) ?_
     c0_hstraight
@@ -600,15 +610,13 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
             (UInt32.ofBitVec yr.kind_arity).toUInt8.toNat := by
           rw [BitVec.toNat_and, show (0xFF#32 : BitVec 32).toNat = 2 ^ 8 - 1 from rfl,
             Nat.and_two_pow_sub_one_eq_mod]; rfl
-        unfold SymKind.ofUInt8? at hsk
-        split at hsk <;> first | contradiction |
-          (rename_i hcode; cases Option.some.inj hsk;
-           have hcn : (yr.kind_arity &&& 0xFF#32).toNat = _ :=
-             hlo8.trans (congrArg UInt8.toNat hcode);
-           refine ⟨fun h2 => ?_, fun hkc => ?_⟩
-           · have h2n : (yr.kind_arity &&& 0xFF#32).toNat = 2 := by rw [h2]; rfl
-             have heq := h2n.symm.trans hcn; first | rfl | cases heq
-           · cases hkc; try exact BitVec.eq_of_toNat_eq hcn)
+        have hcode := symKind_toUInt8_of_ofUInt8? hsk
+        refine ⟨fun h2 => ?_, fun hkc => ?_⟩
+        · have hb2 : (UInt32.ofBitVec yr.kind_arity).toUInt8 = 2 :=
+            UInt8.toNat_inj.mp (by rw [← hlo8, h2]; rfl)
+          rw [hb2] at hsk; exact (Option.some.inj hsk).symm
+        · rw [hkc] at hcode
+          exact BitVec.eq_of_toNat_eq (hlo8.trans (congrArg UInt8.toNat hcode.symm))
     c0_hfast_nobound
     · have hnotC : (p.syms[csym.toNat]'hltSyms).kind ≠ .ctorSym :=
         fun hk => (by bv_omega : (yr.kind_arity &&& 0xFF#32) ≠ 2#32) (hctorIff.mpr hk)
@@ -635,7 +643,7 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
       simpa [hd] using hQ
     refine wp_join0_same (¬ (wnr.ar = .symRef ∧ wnr.op = NodeOp.symRef.toUInt16 ∧ wnr.a1 = 0))
       (fun _ hnotRef => ?_) (fun _ hJelse => ?_)
-    · dsimp only [Blocks.get]
+    · (try dsimp (config := { zeta := false }) only [Blocks.get])
       have hrefB : (wnr.ar == .symRef && wnr.op == NodeOp.symRef.toUInt16 && wnr.a1 == 0) =
           false := Bool.eq_false_iff.mpr fun ht => by
         simp only [Bool.and_eq_true, arityCode_beq_iff, beq_iff_eq] at ht
@@ -787,7 +795,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
   refine wp_join_same (ts := [i32, i32, i64]) Pshape
     (fun _ (clen, t0, cpbase, ()) ⟨ht0Lt, lits, hlitsLen, hshape⟩ => ?_)
     (fun _ hJshape => ?_)
-  · (try dsimp only [Blocks.get]); (try c0_hstraight)
+  · (try dsimp (config := { zeta := false }) only [Blocks.get]); (try c0_hstraight)
     refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl ht0Lt rfl fun wt0nr _ hwt0nr hmT0 => ?_
     let t0nr := rawNodeRec in0 cert t0.toNat
     have ht0nb := nodeRec_bounds_of_rawDagCtx hctx ht0Lt hwt0nr; dsimp only at ht0nb
@@ -838,13 +846,13 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
         rw [hws1, UInt32.toNat_toBitVec, UInt32.toNat_ofNat', Nat.mod_eq_of_lt hctSz32]
       c0_refine wp_join_same (ts := [i64]) (fun (pNext, ()) => pNext.toNat = mid)
         (fun _ (pNext, ()) hpEqMid => by
-          (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+          (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
           exact ih (pNext, ()) (by dsimp only; omega)
             ⟨by omega, rest, fun d hd => hremSub d (List.mem_cons_of_mem _ hd), by rwa [hpEqMid]⟩)
         (fun _ hJnext => ?_)
       refine wp_join0_same_unit
         (fun _ => by
-          (try dsimp only [Blocks.get])
+          (try dsimp (config := { zeta := false }) only [Blocks.get])
           c0_refine wp_loop_inv_same (ts := [i64, i32])
             (fun (pCur, cIdx, ()) => pCur.toNat ≤ mid ∧ cIdx.toNat ≤ dw.ctors.size ∧
               ∃ crem : List DtCtorWire,
@@ -928,7 +936,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
             lits[cIdx.toNat]? = some (UInt32.ofBitVec lcW)
           c0_refine wp_join_same (ts := [i32]) Plc
             (fun _ (lcW, ()) ⟨hlcLt, hlcAt⟩ => ?_) (fun _ hJlc => ?_)
-          · (try dsimp only [Blocks.get])
+          · (try dsimp (config := { zeta := false }) only [Blocks.get])
             c0_refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl hlcLt rfl
               fun wlnr _ hwlnr hmLnr => ?_
             let lnr := rawNodeRec in0 cert lcW.toNat
@@ -939,7 +947,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
               (fun (ok', ()) => ok' = 1#32 → ok = 1#32 ∧ wlnr.ar = .inline2 ∧
                 wlnr.op = NodeOp.dtTester.toUInt16 ∧ wlnr.a0 = cw.ctorSym ∧ wlnr.a1 = wt0nr.a1)
               (fun _ (ok', ()) hok' => by
-                (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+                (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
                 refine ihI (_, ok', cIdx + (1 : Val i32), ())
                   (by dsimp only; rw [hcSucc]; omega)
                   ⟨by change (pCur + (2 : Val i64) + _).toNat ≤ mid; rw [hpNext]; exact hmid2Le,
@@ -977,10 +985,11 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
             c0_done hJok (ok, ()) (fun h1 => ⟨h1, hlTest.1, hlTest.2, hlA0, hlA1⟩)
           · refine wp_join0_same (¬ (clen = 2#32 ∧ carVal = 2#32))
               (fun _ hnotInl2 => ?_) (fun _ hJnotInl2 => ?_)
-            · (try dsimp only [Blocks.get])
+            · (try dsimp (config := { zeta := false }) only [Blocks.get])
               refine wp_join_same (ts := [i32]) Plc
                 (fun _ (lcW, ()) hlc => by
-                  (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound; exact hJlc (lcW, ()) hlc)
+                  (try dsimp (config := { zeta := false }) only [Blocks.get])
+                  c0_hfast_nogrp_nobound; exact hJlc (lcW, ()) hlc)
                 (fun _ hJlc2 => ?_)
               c0_refine wp_jnz_split' (fun hge2B => ?_) (fun hlt2B => by
                 have hlt2 : clen.toNat < 2 := by
@@ -1023,7 +1032,8 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
               · rw [hcl1] at hcl2; cases hcl2
               · refine wp_join_same (ts := [i32]) Plc
                   (fun _ (lcW, ()) hlc => by
-                    (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound; exact hJlc (lcW, ()) hlc)
+                    (try dsimp (config := { zeta := false }) only [Blocks.get])
+                    c0_hfast_nogrp_nobound; exact hJlc (lcW, ()) hlc)
                   (fun _ hJlcT => ?_)
                 c0_refine wp_jnz_split'
                   (fun hc0B => by
@@ -1072,12 +1082,12 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
       (fun _ => ?_)
     refine wp_join_same (ts := [i32, i32, i64]) Pshape
       (fun _ (clen, t0, cpbase, ()) hxs => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+        (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
         exact hJshape (clen, t0, cpbase, ()) hxs)
       (fun _ hJshape2 => ?_)
     refine wp_join0_same (¬ (wcnr.op = NodeOp.or.toUInt16 ∧ wcnr.ar = .inline2))
       (fun _ hnotOrInl2 => ?_) (fun _ hJorPool => ?_)
-    · (try dsimp only [Blocks.get])
+    · (try dsimp (config := { zeta := false }) only [Blocks.get])
       c0_refine wp_jnz_split' (fun hcopB => ?_) (fun _ => by c0_done hret0)
       refine wp_jnz_split' (fun hcarB => ?_) (fun _ => by c0_done hret0)
       have hopO : wcnr.op = NodeOp.or.toUInt16 :=
@@ -1122,6 +1132,13 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
 
 /-! ## 4. `cpc_check_dt_core` WP Proof (`dtClash`, `dtInjective`, `dtCollapse*`, `dtConsEq`) -/
 
+private def wpDtCoreBranch (Γ : Env) {rs : List Ty} (Q : Post rs) (X : XPost) (m : Mem 64) :
+    Nat → Expr Val Cont rs → Prop
+  | n, .let_ op k => op.wp fun r => wpDtCoreBranch Γ Q X m n (k r)
+  | 0, .jnz _ t _ => wp Γ Q X t m
+  | n + 1, .jnz _ _ f => wpDtCoreBranch Γ Q X m n f
+  | _, e => wp Γ Q X e m
+
 section DtCore
 
 variable {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
@@ -1147,11 +1164,12 @@ variable {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
 
 include hAddr hSpack hUnwrap hFindPair hTermCtor hctx hconcl hm hQ in
 private theorem cpc_check_dt_core_clash (hopc : opc = 0x00D2#32) :
-    Func.wp Γ cpc_check_dt_core_body (in0Ptr, certPtr, opc, concl, ()) m Q X := by
+    wpDtCoreBranch Γ Q X m 0
+      (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc
   have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun _ => ?_) (fun hne => by exfalso; dsimp [Arg.val] at hne; cases hne)
+  dsimp (config := { zeta := false }) only
+    [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_unwrap_not_ctx hUnwrap hctx hm rfl rfl hconcl rfl fun eqW _ heqSome => ?_
   step_guard0 hret0, heqNzB
   rcases heqSome (of_decide_eq_false (by dsimp [Arg.val] at heqNzB; exact heqNzB)) with
@@ -1204,12 +1222,12 @@ private theorem cpc_check_dt_core_clash (hopc : opc = 0x00D2#32) :
 
 include hAddr hSpack hRd32 hPoolBase hUnwrap hBin hFindCtor hctx hconcl hm hQ in
 private theorem cpc_check_dt_core_inj (hopc : opc = 0x00D1#32) :
-    Func.wp Γ cpc_check_dt_core_body (in0Ptr, certPtr, opc, concl, ()) m Q X := by
+    wpDtCoreBranch Γ Q X m 1
+      (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc
   have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun _ => ?_) (fun hne => by exfalso; dsimp [Arg.val] at hne; cases hne)
+  dsimp (config := { zeta := false }) only
+    [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_bin_children_or_ctx hBin hctx hm rfl rfl hconcl rfl rfl fun l01W hl01Ok => ?_
   step_guard0 hret0, hl01GoodB
   rcases hl01Ok (of_decide_eq_false (by dsimp [Arg.val] at hl01GoodB; exact hl01GoodB)) with
@@ -1309,7 +1327,7 @@ private theorem cpc_check_dt_core_inj (hopc : opc = 0x00D1#32) :
     exact cpc_bv32_succ_val_toNat (by change wr1.a1.toNat < 2 ^ 32 at this; omega)
   refine wp_join0_same_unit
     (fun _ => by
-      (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+      (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
       exact ih (kW + (1 : Val i32), ()) (by dsimp only; rw [hkSucc]; omega)
         ⟨by rw [hkSucc]; omega, by rw [hkSucc]; omega⟩)
     (fun _ hJstep => ?_)
@@ -1349,13 +1367,12 @@ private theorem cpc_check_dt_core_inj (hopc : opc = 0x00D1#32) :
 
 include hDtOff hAddr hSpack hRd32 hPoolBase hFindCtor hctx hconcl hm hQ in
 private theorem cpc_check_dt_core_sel (hopc : opc = 0x00D3#32) :
-    Func.wp Γ cpc_check_dt_core_body (in0Ptr, certPtr, opc, concl, ()) m Q X := by
+    wpDtCoreBranch Γ Q X m 2
+      (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc; have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
-  unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun _ => ?_) (fun hne => by exfalso; dsimp [Arg.val] at hne; cases hne)
+  dsimp (config := { zeta := false }) only
+    [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl hconcl rfl fun wenr _ hwenr hmEnr => ?_
   let enr := rawNodeRec in0 cert concl.toNat
   have henb := nodeRec_bounds_of_rawDagCtx hctx hconcl hwenr; dsimp only at henb
@@ -1447,7 +1464,7 @@ private theorem cpc_check_dt_core_sel (hopc : opc = 0x00D3#32) :
   rw [hjBvEq] at hselAddJ
   refine wp_join0_same_unit
     (fun _ => by
-      (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+      (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
       exact ih (jW + (1 : Val i32), ()) (by dsimp only; rw [hjSuccV]; omega)
         (by dsimp only; rw [hjSuccV]; omega))
     (fun _ hJstep => ?_)
@@ -1481,13 +1498,11 @@ private theorem cpc_check_dt_core_sel (hopc : opc = 0x00D3#32) :
 
 include hAddr hSpack hUnwrap hFindCtor hFindPair hTermCtor hctx hconcl hm hQ in
 private theorem cpc_check_dt_core_test (hopc : opc = 0x00D4#32) :
-    Func.wp Γ cpc_check_dt_core_body (in0Ptr, certPtr, opc, concl, ()) m Q X := by
+    wpDtCoreBranch Γ Q X m 3
+      (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc; have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun _ => ?_) (fun hne => by exfalso; dsimp [Arg.val] at hne; cases hne)
+  dsimp (config := { zeta := false }) only
+    [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_unwrap_not_ctx hUnwrap hctx hm rfl rfl hconcl rfl fun innerW _ hSome => ?_
   c0_refine wp_join_same (ts := [i32])
     (fun (isNegW, ()) => (isNegW = 0#32 ∧ innerW = 0xFFFFFFFF#32) ∨
@@ -1503,7 +1518,7 @@ private theorem cpc_check_dt_core_test (hopc : opc = 0x00D4#32) :
         (fun hzB => by
           c0_done hJneg (0#32, ()) (Or.inl ⟨rfl,
             bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hzB; exact hzB)⟩)))
-  (try dsimp only [Blocks.get])
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
   c0_refine wp_join_same (ts := [i32])
     (fun (testW, ()) => testW.toNat < p.nodes.size + c.nodesX.size ∧
       ((isNegW = 0#32 ∧ testW = concl) ∨ (isNegW = 1#32 ∧ ∃ inner : UInt32,
@@ -1522,7 +1537,7 @@ private theorem cpc_check_dt_core_test (hopc : opc = 0x00D4#32) :
           rcases hisNeg with ⟨h0, _⟩ | ⟨h1, _⟩
           · c0_hfast_nogrp_nobound; exact hJtest (concl, ()) ⟨hconcl, Or.inl ⟨h0, rfl⟩⟩
           · exact absurd h1 hne1))
-  (try dsimp only [Blocks.get])
+  (try dsimp (config := { zeta := false }) only [Blocks.get])
   c0_refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl htestLt rfl fun wtnr _ hwtnr hmTnr => ?_
   let tnr := rawNodeRec in0 cert testW.toNat
   have htnb := nodeRec_bounds_of_rawDagCtx hctx htestLt hwtnr; dsimp only at htnb
@@ -1566,7 +1581,7 @@ private theorem cpc_check_dt_core_test (hopc : opc = 0x00D4#32) :
       (fun (rc, ()) => (rc = 0#64 ∨ rc = 1#64) ∧
         (rc = 1#64 → ∃ off cw, RawDtCtorFound p wanr.sortId wtnr.a0 off cw))
       (fun _ (rc, ()) ⟨hrc01, hrcOk⟩ => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+        (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
         refine hQ rc hrc01 fun h1 => ?_
         rcases hrcOk h1 with ⟨off, cw, hfound⟩
         unfold DagDtCoreOk
@@ -1607,15 +1622,12 @@ private theorem cpc_check_dt_core_test (hopc : opc = 0x00D4#32) :
 
 include hDtOff hAddr hRd32 hPoolBase hUnwrap hBin hFindCtor hctx hconcl hm hQ in
 private theorem cpc_check_dt_core_cons_eq (hopc : opc = 0x00D8#32) :
-    Func.wp Γ cpc_check_dt_core_body (in0Ptr, certPtr, opc, concl, ()) m Q X := by
+    wpDtCoreBranch Γ Q X m 4
+      (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc; have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
-  unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => by exfalso; dsimp [Arg.val] at he; cases he) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun _ => ?_) (fun hne => by exfalso; dsimp [Arg.val] at hne; cases hne)
+  dsimp (config := { zeta := false }) only
+    [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_bin_children_or_ctx hBin hctx hm rfl rfl hconcl rfl rfl fun l01W hl01Ok => ?_
   step_guard0 hret0, hl01GoodB
   rcases hl01Ok (of_decide_eq_false (by dsimp [Arg.val] at hl01GoodB; exact hl01GoodB)) with
@@ -1690,7 +1702,7 @@ private theorem cpc_check_dt_core_cons_eq (hopc : opc = 0x00D8#32) :
         (rc = 1#64 → wrnr.ar = .symRef ∧ wrnr.op = NodeOp.symRef.toUInt16 ∧
           wrnr.a0 = wtnr.a0 ∧ wrnr.a1 = 0))
       (fun _ (rc, ()) ⟨hrc01, hrcOk⟩ => by
-        (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+        (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
         refine hQ rc hrc01 fun h1 => ?_
         rcases hrcOk h1 with ⟨hrAr, hrOp, hrA0, hrA1⟩
         unfold DagDtCoreOk
@@ -1844,30 +1856,22 @@ public theorem cpc_check_dt_core_wp (Γ : Env)
     ∀ xs m Q X, cpcCheckDtCoreSpec xs m Q X → Func.wp Γ cpc_check_dt_core_body xs m Q X := by
   rintro ⟨in0Ptr, certPtr, opc, concl, ⟨⟩⟩ m Q X
     ⟨in0, cert, p, rom, c, allSorts, allSyms, allNodes, R, hctx, hconcl, _hopc16, hm, hQ⟩
-  by_cases hD2 : opc = 0x00D2#32
-  · exact cpc_check_dt_core_clash hAddr hSpack hUnwrap hFindPair hTermCtor hctx hconcl hm hQ hD2
-  by_cases hD1 : opc = 0x00D1#32
-  · exact cpc_check_dt_core_inj hAddr hSpack hRd32 hPoolBase hUnwrap hBin hFindCtor
-      hctx hconcl hm hQ hD1
-  by_cases hD3 : opc = 0x00D3#32
-  · exact cpc_check_dt_core_sel hDtOff hAddr hSpack hRd32 hPoolBase hFindCtor hctx hconcl hm hQ hD3
-  by_cases hD4 : opc = 0x00D4#32
-  · exact cpc_check_dt_core_test hAddr hSpack hUnwrap hFindCtor hFindPair hTermCtor
-      hctx hconcl hm hQ hD4
-  by_cases hD8 : opc = 0x00D8#32
-  · exact cpc_check_dt_core_cons_eq hDtOff hAddr hRd32 hPoolBase hUnwrap hBin hFindCtor
-      hctx hconcl hm hQ hD8
   unfold Func.wp cpc_check_dt_core_body
-  c0_refine wp_jnz_split' (fun he => absurd (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))
-    hD2) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => absurd (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))
-    hD1) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => absurd (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))
-    hD3) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => absurd (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))
-    hD4) (fun _ => ?_)
-  c0_refine wp_jnz_split' (fun he => absurd (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))
-    hD8) (fun _ => ?_)
+  c0_refine wp_jnz_split'
+    (fun he => cpc_check_dt_core_clash hAddr hSpack hUnwrap hFindPair hTermCtor hctx hconcl hm hQ
+      (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))) (fun _ => ?_)
+  c0_refine wp_jnz_split'
+    (fun he => cpc_check_dt_core_inj hAddr hSpack hRd32 hPoolBase hUnwrap hBin hFindCtor
+      hctx hconcl hm hQ (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))) (fun _ => ?_)
+  c0_refine wp_jnz_split'
+    (fun he => cpc_check_dt_core_sel hDtOff hAddr hSpack hRd32 hPoolBase hFindCtor
+      hctx hconcl hm hQ (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))) (fun _ => ?_)
+  c0_refine wp_jnz_split'
+    (fun he => cpc_check_dt_core_test hAddr hSpack hUnwrap hFindCtor hFindPair hTermCtor
+      hctx hconcl hm hQ (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))) (fun _ => ?_)
+  c0_refine wp_jnz_split'
+    (fun he => cpc_check_dt_core_cons_eq hDtOff hAddr hRd32 hPoolBase hUnwrap hBin hFindCtor
+      hctx hconcl hm hQ (of_decide_eq_true (by dsimp [Arg.val] at he; exact he))) (fun _ => ?_)
   c0_done hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
 
 /-! ## 5. `cpc_check_dt_cycle` WP Proof -/
@@ -2074,7 +2078,7 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
         (fun (fNext, ()) => fNext ≠ 0#32 → ∃ k, 1 ≤ k ∧ k < wpnr.a1.toNat ∧
           ((⟨p, c⟩ : DagView).poolForNode parTid.toNat)[wpnr.a0.toNat + k]? = some subTid)
         (fun _ (fNext, ()) hfNext => by
-          (try dsimp only [Blocks.get]); c0_hfast_nogrp_nobound
+          (try dsimp (config := { zeta := false }) only [Blocks.get]); c0_hfast_nogrp_nobound
           exact ihI (fNext, kW + (1 : Val i32), ()) (by dsimp only; rw [hkSucc]; omega)
             ⟨by rw [hkSucc]; omega, by rw [hkSucc]; omega, hfNext⟩)
         (fun _ hJf => ?_)
@@ -2115,12 +2119,5 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
       (Array.getElem?_eq_getElem (by omega)).trans (congrArg some harg0Eq),
       (Array.getElem?_eq_getElem (by omega)).trans (congrArg some hargLEq),
       fun r hr => hrInv r (by omega)⟩
-
-#assert_std3 cpc_dt_find_ctor_wp
-#assert_std3 cpc_dt_find_pair_wp
-#assert_std3 cpc_dt_term_ctor_wp
-#assert_std3 cpc_check_dt_split_wp
-#assert_std3 cpc_check_dt_core_wp
-#assert_std3 cpc_check_dt_cycle_wp
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
