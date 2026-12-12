@@ -36,9 +36,15 @@ _NONWS_36_RE = re.compile(rb"[\x21-\x7e]{36,}")
 _INLINE_TOK_RE = re.compile(rb"[A-Za-z0-9+/_-]{36,}={0,6}")
 _DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{20,}={0,2})")
 _QUOTED_CHUNK_RE = re.compile(
-    rb'(?:(?<![A-Za-z0-9_])(?:[bBrRuUfFlL]|[bBfF][rR]|[rR][bBfF]|u8))?(["\'`])([A-Za-z0-9+/_=-]{1,})\1'
+    rb'(?:(?<![A-Za-z0-9_])(?:[bcBC]?[rR]#+|[bBrRuUfFlLcC]|[bBfF][rR]|[rR][bBfF]|u8))?(["\'`])([A-Za-z0-9+/_=-]{1,})\1#*'
 )
-_STR_PFX_RE = re.compile(rb"^(?:[bBrRuUfFlL]|[bBfF][rR]|[rR][bBfF]|u8)(?=[\"'])")
+_STR_PFX_RE = re.compile(rb"^(?:[bBrRuUfFlLcC]|[bBfF][rR]|[rR][bBfF]|u8)(?=[\"'`])")
+_STR_WRAP_L = b" \t\r([{+<>.|,"
+_STR_WRAP_R = b" \t\r)]}+<>.|,;\\"
+_STR_JOIN_DQ_RE = re.compile(rb'"[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBrRuUfFlLcC]|u8)?"')
+_STR_JOIN_SQ_RE = re.compile(rb"'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBrRuUfFlLcC]|u8)?'")
+_RUST_RAW_PFX_RE = re.compile(rb'^(?:[bcBC])?[rR](#+)"')
+_CPP_RAW_PFX_RE = re.compile(rb'^(?:u8|[LuU])?R"([^\s()\\]{0,16})\(')
 _QGAP_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[^\n]*")
 _QGAP_CHARS = b" \t\r\n,+\\[]().<>|"
 _ASSIGN_YAML_PREFIX_RE = re.compile(
@@ -398,21 +404,39 @@ def _strip_comment_prefix(ln: bytes) -> bytes:
 
 
 def _strip_str_lit_wrap(s: bytes, strip_bs: bool = False) -> bytes:
-    """Unwrap matched `"..."` / `'...'` (incl. `b"..."`/`r"..."`/`u8"..."` prefixes) safely."""
+    """Unwrap matched quoted/raw string literals (`"..."`, `'...'`, `` `...` ``, `b"..."`,
+    Rust `r#"..."#`, C++ `R"(...)"`, triple-quotes) plus expression wrappers `()`, `+`, `<>`, `.` (`R108 P1`)."""
     t = s.rstrip(b"\\") if strip_bs else s
     if not t:
         return t
-    m = _STR_PFX_RE.match(t)
-    if m:
-        q = t[m.end() : m.end() + 1]
-        u = t[m.end() :].rstrip(b";,.")
-        if len(u) >= 2 and u.endswith(q):
-            return u[1:-1]
-    if t[:1] in (b'"', b"'"):
-        q = t[:1]
-        u = t.rstrip(b";,.")
-        if len(u) >= 2 and u.endswith(q):
-            return u[1:-1]
+    w = t.lstrip(_STR_WRAP_L).rstrip(_STR_WRAP_R)
+    if not w:
+        return t.rstrip(b",")
+    if b"#" in w and b'"' in w:
+        mr = _RUST_RAW_PFX_RE.match(w)
+        if mr:
+            end_tok = b'"' + mr.group(1)
+            if len(w) >= mr.end() + len(end_tok) and w.endswith(end_tok):
+                return w[mr.end() : -len(end_tok)]
+    if b'R"' in w and w.endswith(b'"'):
+        mc = _CPP_RAW_PFX_RE.match(w)
+        if mc:
+            end_tok = b")" + mc.group(1) + b'"'
+            if len(w) >= mc.end() + len(end_tok) and w.endswith(end_tok):
+                return w[mc.end() : -len(end_tok)]
+    m = _STR_PFX_RE.match(w)
+    u = w[m.end() :] if m else w
+    if len(u) >= 6 and ((u.startswith(b'"""') and u.endswith(b'"""')) or (u.startswith(b"'''") and u.endswith(b"'''"))):
+        return u[3:-3]
+    if len(u) >= 2 and u[:1] in (b'"', b"'", b"`") and u.endswith(u[:1]):
+        q = u[:1]
+        inner = u[1:-1]
+        if b" " in inner or b"\t" in inner:
+            if q == b'"' and b'"' in inner:
+                inner = _STR_JOIN_DQ_RE.sub(b"", inner)
+            elif q == b"'" and b"'" in inner:
+                inner = _STR_JOIN_SQ_RE.sub(b"", inner)
+        return inner
     return t.rstrip(b",")
 
 
@@ -880,10 +904,10 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 b85_n = s_nocom
             b85_n_pre = b85_n
             if (b":" in b85_n or b"=" in b85_n or b"<<" in b85_n) and (
-                b" " in b85_n or b"\t" in b85_n or b'"' in b85_n or b"'" in b85_n
+                b" " in b85_n or b"\t" in b85_n or b'"' in b85_n or b"'" in b85_n or b"`" in b85_n
             ):
                 b85_n = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n).strip()
-            sc85_n = _strip_str_lit_wrap(b85_n, strip_bs=False) if (b'"' in b85_n or b"'" in b85_n) else b85_n.rstrip(b",")
+            sc85_n = _strip_str_lit_wrap(b85_n, strip_bs=False) if (b'"' in b85_n or b"'" in b85_n or b"`" in b85_n) else b85_n.rstrip(b",")
             sc85_b85 = sc85_n.rstrip(b"\\") if sc85_n.endswith(b"\\") else sc85_n
             if has_cmt_tok and b"//" in sc85_b85:
                 sc85_b85 = sc85_b85.split(b"//", 1)[0]
@@ -968,6 +992,8 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             ):
                 cand_norm = _ASSIGN_YAML_PREFIX_RE.sub(b"", cand_norm).strip()
             cand_t = cand_norm
+            if b'"' in cand_t or b"'" in cand_t or b"`" in cand_t:
+                cand_t = _strip_str_lit_wrap(cand_t, strip_bs=True)
             if has_cmt_tok:
                 if b"#" in cand_t:
                     cand_t = cand_t.split(b"#", 1)[0]
@@ -991,8 +1017,8 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             elif cur_hexw:
                 _flush("hexw")
 
-            if b'"' in cand_s or b"'" in cand_s:
-                cand_u = _strip_str_lit_wrap(cand_s.strip(b" \t\r()[]{}"), strip_bs=True)
+            if b'"' in cand_s or b"'" in cand_s or b"`" in cand_s:
+                cand_u = _strip_str_lit_wrap(cand_s, strip_bs=True)
             else:
                 cand_u = cand_s
             sc = cand_u.strip(_LINE_TRIM)
