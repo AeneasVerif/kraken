@@ -8,6 +8,8 @@ public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.InlineAttr
+import LeanQbe.T.Frontend.C0.Cpp.AstMap
+import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -303,12 +305,15 @@ Functions in `origInlineSet` are treated as originally-`inline` (skipped unless 
 `extraIsolate` due to a cross-TU conflict). -/
 def isolateTuPrivateStatics (tuIdx : Nat) (tu : TranslationUnit) (attrs : FnInlineAttrs)
     (origInlineSet : Std.HashSet String := {})
-    (extraIsolate : Std.HashSet String := {}) : TranslationUnit × FnInlineAttrs := Id.run do
+    (extraIsolate : Std.HashSet String := {})
+    (alreadyIsolated : Std.HashSet String := {}) : TranslationUnit × FnInlineAttrs := Id.run do
   let mut renMap : Std.HashMap String String := {}
   for d in tu.decls do
     if let .fnDef fd := d then
+      if alreadyIsolated.contains fd.name then continue
       let isOrigInl := fd.isInline || origInlineSet.contains fd.name
-      if fd.isStatic && (!isOrigInl || extraIsolate.contains fd.name) then
+      if (fd.isStatic && (!isOrigInl || extraIsolate.contains fd.name)) ||
+          (origInlineSet.contains fd.name && extraIsolate.contains fd.name) then
         renMap := renMap.insert fd.name s!"__tu{tuIdx}__{fd.name}"
   if renMap.isEmpty then
     return (tu, attrs)
@@ -478,35 +483,49 @@ private def renameConstTableVarsInTu (renMap : Std.HashMap String String)
       | other => other
     { tu with decls := decls' }
 
-/-- Isolate conflicting TU-private `static const` tables (`isStatic == true` whose definition
-differs in another TU) to `__tu{i}__{name}`, rewriting `.var` references across `FnDef`,
-`constTable`, and `staticAssert` while preserving lexical shadowing and byte-identical shared
-header `static const` table deduplication. -/
+/-- Transitively isolate conflicting TU-private `static const` tables (`isStatic == true` whose
+definition differs in another TU, including tables referencing already-isolated tables) to
+`__tu{i}__{name}`, rewriting `.var` references across `FnDef`, `constTable`, and `staticAssert`
+while preserving lexical shadowing and byte-identical shared header deduplication. -/
 def isolateConflictingStaticConstTables (tus : List TranslationUnit)
     (staticConstSets : List (Std.HashSet String)) : List TranslationUnit := Id.run do
-  let mut byName : Std.HashMap String (List (Nat × ConstTableDecl)) := {}
-  for (tu, i) in tus.zipIdx do
-    for d in tu.decls do
-      if let .constTable td := d then
-        byName := byName.insert td.name ((i, td) :: byName.getD td.name [])
-  let mut out : Array TranslationUnit := #[]
-  for (tu, i) in tus.zipIdx do
-    let statSet := staticConstSets[i]?.getD {}
-    let mut renMap : Std.HashMap String String := {}
-    for d in tu.decls do
-      if let .constTable td := d then
-        if statSet.contains td.name then
-          let conflicts := (byName.getD td.name []).any fun (j, otherTd) =>
-            j != i && otherTd != td
-          if conflicts then
-            renMap := renMap.insert td.name s!"__tu{i}__{td.name}"
-    out := out.push (renameConstTableVarsInTu renMap tu)
-  out.toList
+  let nTus := tus.length
+  let mut curTus : Array TranslationUnit := tus.toArray
+  let mut isolatedTables : Array (Std.HashSet String) := Array.replicate nTus {}
+  let mut changed := true
+  while changed do
+    changed := false
+    let mut byName : Std.HashMap String (List (Nat × ConstTableDecl)) := {}
+    for i in [:nTus] do
+      for d in curTus[i]!.decls do
+        if let .constTable td := d then
+          byName := byName.insert td.name ((i, td) :: byName.getD td.name [])
+    for i in [:nTus] do
+      let tu := curTus[i]!
+      let statSet := staticConstSets[i]?.getD {}
+      let already := isolatedTables[i]!
+      let mut renMap : Std.HashMap String String := {}
+      let mut newIso := already
+      for d in tu.decls do
+        if let .constTable td := d then
+          if statSet.contains td.name && !already.contains td.name then
+            let conflicts := (byName.getD td.name []).any fun (j, otherTd) =>
+              j != i && otherTd != td
+            if conflicts then
+              let renamed := s!"__tu{i}__{td.name}"
+              renMap := renMap.insert td.name renamed
+              newIso := newIso.insert renamed
+      if !renMap.isEmpty then
+        curTus := curTus.set! i (renameConstTableVarsInTu renMap tu)
+        isolatedTables := isolatedTables.set! i newIso
+        changed := true
+  curTus.toList
 
-/-- Cross-TU isolation of (1) conflicting TU-private `static const` tables and (2) TU-private
-non-inline `static` functions plus conflicting `static inline` functions across all TUs.
-Isolating `static const` tables first ensures `static inline` helpers reading distinct TU-private
-tables are detected as differing by `fnDefAlphaEq` and isolated automatically. -/
+/-- Cross-TU transitive isolation of (1) conflicting TU-private `static const` tables and (2)
+TU-private non-inline `static` functions plus conflicting `static inline` functions and inline
+class methods across all TUs. Re-running isolation to a fixpoint guarantees `static inline`
+helpers and class methods transitively referencing isolated tables or private helpers are
+consistently isolated and agree with Pass 3.5 global `call_table` targets. -/
 def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
     (staticConstSets : List (Std.HashSet String))
     (origInlineSets : List (Std.HashSet String))
@@ -515,30 +534,279 @@ def isolateMultiTuStatics (compiled : List (TranslationUnit × FnInlineAttrs))
   let tus0 := compiled.map (·.1)
   let attrs0 := compiled.map (·.2)
   let tus1 := isolateConflictingStaticConstTables tus0 staticConstSets
-  let mut defsByName : Std.HashMap String (List (Nat × FnDef)) := {}
-  for (tu, i) in tus1.zipIdx do
-    for d in tu.decls do
-      if let .fnDef fd := d then
-        defsByName := defsByName.insert fd.name ((i, fd) :: defsByName.getD fd.name [])
-  let mut out : Array (TranslationUnit × FnInlineAttrs) := #[]
-  for i in [:tus1.length] do
-    let tu := tus1[i]!
-    let attrs := attrs0[i]!
-    let origInl := origInlineSets[i]?.getD {}
-    let mut extra := preConflictStaticInlines[i]?.getD {}
-    for d in tu.decls do
-      if let .fnDef fd := d then
-        if fd.isStatic && (fd.isInline || origInl.contains fd.name) then
-          let conflicts := (defsByName.getD fd.name []).any fun (j, otherFd) =>
-            if j == i then false
-            else
-              let otherOrigInl := origInlineSets[j]?.getD {}
-              let otherInl := otherFd.isInline || otherOrigInl.contains otherFd.name
-              !otherInl || !fnDefAlphaEq fd otherFd
+  let nTus := tus1.length
+  let mut seedExtra : Array (Std.HashSet String) := Array.replicate nTus {}
+  for i in [:nTus] do
+    let mut ex := preConflictStaticInlines[i]?.getD {}
+    let tuPfx := s!"__tu{i}__"
+    for anyTu in tus1 do
+      for ct in anyTu.callTables do
+        for t in ct.targets do
+          if t.startsWith tuPfx then
+            ex := ex.insert (t.drop tuPfx.length).toString
+    seedExtra := seedExtra.set! i ex
+  let mut curTus : Array TranslationUnit := tus1.toArray
+  let mut curAttrs : Array FnInlineAttrs := attrs0.toArray
+  let mut isolatedNames : Array (Std.HashSet String) := Array.replicate nTus {}
+  let mut changed := true
+  while changed do
+    changed := false
+    let mut defsByName : Std.HashMap String (List (Nat × FnDef)) := {}
+    for i in [:nTus] do
+      for d in curTus[i]!.decls do
+        if let .fnDef fd := d then
+          defsByName := defsByName.insert fd.name ((i, fd) :: defsByName.getD fd.name [])
+    for i in [:nTus] do
+      let tu := curTus[i]!
+      let attrs := curAttrs[i]!
+      let origInl := origInlineSets[i]?.getD {}
+      let already := isolatedNames[i]!
+      let mut extra := seedExtra[i]!
+      for d in tu.decls do
+        if let .fnDef fd := d then
+          if already.contains fd.name then continue
+          if (fd.isStatic && fd.isInline) || origInl.contains fd.name then
+            let conflicts := (defsByName.getD fd.name []).any fun (j, otherFd) =>
+              if j == i then false
+              else
+                let otherOrigInl := origInlineSets[j]?.getD {}
+                let otherInl := otherFd.isInline || otherOrigInl.contains otherFd.name
+                !otherInl || !fnDefAlphaEq fd otherFd
+            if conflicts then
+              extra := extra.insert fd.name
+      let mut newIso := already
+      let mut willRename := false
+      for d in tu.decls do
+        if let .fnDef fd := d then
+          if already.contains fd.name then continue
+          let isOrigInl := fd.isInline || origInl.contains fd.name
+          if (fd.isStatic && (!isOrigInl || extra.contains fd.name)) ||
+              (origInl.contains fd.name && extra.contains fd.name) then
+            newIso := newIso.insert s!"__tu{i}__{fd.name}"
+            willRename := true
+      if willRename then
+        let (tu', attrs') := isolateTuPrivateStatics i tu attrs origInl extra already
+        curTus := curTus.set! i tu'
+        curAttrs := curAttrs.set! i attrs'
+        isolatedNames := isolatedNames.set! i newIso
+        changed := true
+  (List.range nTus).map fun i => (curTus[i]!, curAttrs[i]!)
+
+/-! ## Pre-Pass-3.5 Multi-TU Private/Conflicting Static & Class-Method Analysis -/
+
+private def insertPreCppCallIdent (fn : String) (acc : Std.HashSet String) : Std.HashSet String :=
+  let acc1 := acc.insert fn
+  if fn.startsWith fnRefSentinelPfx then
+    match ((fn.drop fnRefSentinelPfx.length).toString).splitOn ":" with
+    | [_, tgt] => acc1.insert tgt
+    | _ => acc1
+  else if fn.startsWith fnRefBindStaticPfx then
+    match ((fn.drop fnRefBindStaticPfx.length).toString).splitOn ":" with
+    | [_, tgt] => acc1.insert tgt
+    | _ => acc1
+  else if fn.startsWith fnRefBindObjPfx then
+    match ((fn.drop fnRefBindObjPfx.length).toString).splitOn ":" with
+    | [_, _, opCallMangled, _] => acc1.insert opCallMangled
+    | _ => acc1
+  else if fn.startsWith fnRefBindTempPfx then
+    match ((fn.drop fnRefBindTempPfx.length).toString).splitOn ":" with
+    | [_, _, opCallMangled] => acc1.insert opCallMangled
+    | _ => acc1
+  else acc1
+
+mutual
+  private partial def collectPreCppIdentsExpr (e : CppExpr) (acc : Std.HashSet String) :
+      Std.HashSet String :=
+    let acc1 := match e with
+      | .var nm => acc.insert nm
+      | .call [fn] _ _ => insertPreCppCallIdent fn acc
+      | .methodCall _ meth _ | .arrowMethodCall _ meth _ => acc.insert meth
+      | _ => acc
+    AstMap.foldExprChildren (fun a sub => collectPreCppIdentsExpr sub a) acc1 e
+
+  private partial def collectPreCppIdentsLVal (lv : CppLVal) (acc : Std.HashSet String) :
+      Std.HashSet String :=
+    let acc1 := match lv with
+      | .var nm => acc.insert nm
+      | _ => acc
+    AstMap.foldLValExprs (fun a sub => collectPreCppIdentsExpr sub a) acc1 lv
+
+  private partial def collectPreCppIdentsStmt (s : CppStmt) (acc : Std.HashSet String) :
+      Std.HashSet String :=
+    let acc1 := match s with
+      | .callStmt _ [fn] _ _ => insertPreCppCallIdent fn acc
+      | _ => acc
+    AstMap.foldStmtChildren
+      (fun a sub => collectPreCppIdentsExpr sub a)
+      (fun a lv => collectPreCppIdentsLVal lv a)
+      (fun a st => collectPreCppIdentsStmt st a) acc1 s
+end
+
+private def findMethodMangledPre? (sym : SymbolTable) (clsNm : String) (md : MethodDecl) :
+    Option String := do
+  let ci ← sym.classes.get? clsNm
+  let mis := ci.methods.getD md.name []
+  let mi ← mis.find? fun mi =>
+    mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
+      paramDeclsMatchPrep mi.params md.params
+  some mi.mangledName
+
+private def findCtorMangledPre? (sym : SymbolTable) (clsNm : String) (c : CtorDecl) :
+    Option String := do
+  let ci ← sym.classes.get? clsNm
+  let ciC ← ci.ctors.find? fun ciC => paramDeclsMatchPrep ciC.params c.params
+  some ciC.mangledName
+
+/-- Augment `basePriv` with transitive TU-private/conflicting `static inline` functions and
+inline `.classDecl` methods, constructors, destructors, and `function_ref` callable bindings so
+Pass 3.5 `buildGlobalFnPtrPlan` and `buildGlobalFnRefPlan` agree 100% with Pass 6
+`isolateMultiTuStatics`. -/
+def augmentPreMultiTuPrivStatics (tus : Array (SymbolTable × CppUnit))
+    (basePriv : Array (Std.HashSet String)) : Array (Std.HashSet String) := Id.run do
+  let mut constByName : Std.HashMap String (List (Nat × CppConstTableDecl)) := {}
+  let mut fnsByName : Std.HashMap String (List (Nat × FnDecl)) := {}
+  let mut methsByName : Std.HashMap String (List (Nat × MethodDecl)) := {}
+  let mut ctorsByName : Std.HashMap String (List (Nat × CtorDecl × List (String × CppExpr))) := {}
+  let mut dtorsByName : Std.HashMap String (List (Nat × DtorDecl)) := {}
+  for i in [:tus.size] do
+    let (sym_i, unit_i) := tus[i]!
+    for d in unit_i.decls do
+      match d with
+      | .constTable td =>
+        constByName := constByName.insert td.name ((i, td) :: constByName.getD td.name [])
+      | .fnDecl fd =>
+        if fd.body.isSome then
+          fnsByName := fnsByName.insert fd.name ((i, fd) :: fnsByName.getD fd.name [])
+      | .classDecl cd =>
+        if !cd.isForwardDecl then
+          for md in cd.methods do
+            if md.body.isSome then
+              if let some mn := findMethodMangledPre? sym_i cd.name md then
+                methsByName := methsByName.insert mn ((i, md) :: methsByName.getD mn [])
+          for c in cd.ctors do
+            if c.body.isSome then
+              if let some cn := findCtorMangledPre? sym_i cd.name c then
+                ctorsByName :=
+                  ctorsByName.insert cn ((i, c, cd.fieldDefaults) :: ctorsByName.getD cn [])
+          if let some dt := cd.dtor then
+            if dt.body.isSome then
+              if let some dm := (sym_i.classes.get? cd.name).bind (·.dtorMangledName) then
+                dtorsByName := dtorsByName.insert dm ((i, dt) :: dtorsByName.getD dm [])
+      | _ => pure ()
+  let mut privOut : Array (Std.HashSet String) := #[]
+  for i in [:tus.size] do
+    let (sym_i, unit_i) := tus[i]!
+    let mut conflictConsts : Std.HashSet String := {}
+    let mut priv : Std.HashSet String := basePriv[i]?.getD {}
+    let mut conflictInl : Std.HashSet String := {}
+    let mut staticConsts : Array (String × Std.HashSet String) := #[]
+    let mut staticInlFns : Array (String × Std.HashSet String) := #[]
+    for d in unit_i.decls do
+      match d with
+      | .constTable td =>
+        if td.isStatic then
+          let conflicts := (constByName.getD td.name []).any fun (j, otherTd) =>
+            j != i && { otherTd with isStatic := false } != { td with isStatic := false }
           if conflicts then
-            extra := extra.insert fd.name
-    out := out.push (isolateTuPrivateStatics i tu attrs origInl extra)
-  out.toList
+            conflictConsts := conflictConsts.insert td.name
+          else
+            let idents := td.init.foldl (fun a e => collectPreCppIdentsExpr e a) {}
+            staticConsts := staticConsts.push (td.name, idents)
+      | .fnDecl fd =>
+        if let some body := fd.body then
+          if fd.isStatic && !fd.isInline then
+            priv := priv.insert fd.name
+          else if fd.isStatic && fd.isInline then
+            let directConflict := (fnsByName.getD fd.name []).any fun (j, otherFd) =>
+              j != i &&
+                (!otherFd.isInline || otherFd.retTy != fd.retTy ||
+                  otherFd.params != fd.params || otherFd.body != fd.body)
+            let paramIdents := fd.params.foldl (fun a p =>
+              match p.defaultVal with
+              | some de => collectPreCppIdentsExpr de a
+              | none => a) {}
+            let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) paramIdents
+            if directConflict then
+              conflictInl := conflictInl.insert fd.name
+              priv := priv.insert fd.name
+            else
+              staticInlFns := staticInlFns.push (fd.name, idents)
+      | .classDecl cd =>
+        if !cd.isForwardDecl then
+          let fieldDefIdents := cd.fieldDefaults.foldl (fun a (_, e) =>
+            collectPreCppIdentsExpr e a) {}
+          for md in cd.methods do
+            if let some body := md.body then
+              if let some mn := findMethodMangledPre? sym_i cd.name md then
+                let directConflict := (methsByName.getD mn []).any fun (j, otherMd) =>
+                  j != i &&
+                    (!otherMd.isInline || otherMd.isStatic != md.isStatic ||
+                      otherMd.isConst != md.isConst || otherMd.retTy != md.retTy ||
+                      otherMd.params != md.params || otherMd.body != md.body)
+                let pIdents := md.params.foldl (fun a p =>
+                  match p.defaultVal with
+                  | some de => collectPreCppIdentsExpr de a
+                  | none => a) {}
+                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) pIdents
+                if md.isInline then
+                  if directConflict then
+                    conflictInl := conflictInl.insert mn
+                    priv := priv.insert mn
+                  else
+                    staticInlFns := staticInlFns.push (mn, idents)
+          for c in cd.ctors do
+            if let some body := c.body then
+              if let some cn := findCtorMangledPre? sym_i cd.name c then
+                let directConflict := (ctorsByName.getD cn []).any fun (j, otherC, otherFds) =>
+                  j != i &&
+                    (!otherC.isInline || otherC.params != c.params || otherC.inits != c.inits ||
+                      otherC.body != c.body || otherFds != cd.fieldDefaults)
+                let pIdents := c.params.foldl (fun a p =>
+                  match p.defaultVal with
+                  | some de => collectPreCppIdentsExpr de a
+                  | none => a) fieldDefIdents
+                let iIdents := c.inits.foldl (fun a mi =>
+                  mi.args.foldl (fun a2 e => collectPreCppIdentsExpr e a2) a) pIdents
+                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) iIdents
+                if c.isInline then
+                  if directConflict then
+                    conflictInl := conflictInl.insert cn
+                    priv := priv.insert cn
+                  else
+                    staticInlFns := staticInlFns.push (cn, idents)
+          if let some dt := cd.dtor then
+            if let some body := dt.body then
+              if let some dm := (sym_i.classes.get? cd.name).bind (·.dtorMangledName) then
+                let directConflict := (dtorsByName.getD dm []).any fun (j, otherDt) =>
+                  j != i && (!otherDt.isInline || otherDt.body != dt.body)
+                let idents := body.foldl (fun a s => collectPreCppIdentsStmt s a) {}
+                if dt.isInline then
+                  if directConflict then
+                    conflictInl := conflictInl.insert dm
+                    priv := priv.insert dm
+                  else
+                    staticInlFns := staticInlFns.push (dm, idents)
+      | _ => pure ()
+    let mut changed := true
+    while changed do
+      changed := false
+      for (nm, idents) in staticConsts do
+        if !conflictConsts.contains nm then
+          let tainted := idents.toList.any fun id =>
+            conflictConsts.contains id || priv.contains id || conflictInl.contains id
+          if tainted then
+            conflictConsts := conflictConsts.insert nm
+            changed := true
+      for (nm, idents) in staticInlFns do
+        if !conflictInl.contains nm then
+          let tainted := idents.toList.any fun id =>
+            conflictConsts.contains id || priv.contains id || conflictInl.contains id
+          if tainted then
+            conflictInl := conflictInl.insert nm
+            priv := priv.insert nm
+            changed := true
+    privOut := privOut.push priv
+  privOut
 
 /-! ## Cross-TU Overload Stem Collection (`collectMultiTuOverloadedStems`) -/
 

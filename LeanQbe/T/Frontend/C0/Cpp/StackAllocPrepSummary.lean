@@ -1486,4 +1486,150 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
     throw "interprocedural stack escape summary analysis did not converge"
   return effs
 
+/-! ## Namespace-Conservative Mutable-Cast Detection (Pass 2.5 Alias Safety) -/
+
+/-- Check whether canonical symbol key `k` can be named by unresolved Pass-2.5 path `(p, isG)`. -/
+def keyMatchesPathPrep (p : List String) (isG : Bool) (k : String) : Bool :=
+  let full := manglePath p
+  if full.isEmpty then false
+  else if isG then k == full
+  else k == full || k.endsWith s!"__{full}"
+
+private def matchingClassesPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+    List (String × ClassInfo) :=
+  sym.classes.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
+
+private def matchingTypedefsPrep (sym : SymbolTable) (p : List String) (isG : Bool) :
+    List (String × QualType) :=
+  let top := sym.typedefs.toList.filter fun (k, _) => keyMatchesPathPrep p isG k
+  let clsAliases := match p with
+    | [alias] =>
+      if isG then []
+      else sym.classes.toList.filterMap fun (cls, ci) =>
+        (ci.typeAliases.get? alias).map fun td => (s!"__ca__{cls}__{alias}", td)
+    | _ =>
+      if p.length >= 2 then
+        let clsPath := p.dropLast
+        let alias := p.getLast!
+        sym.classes.toList.filterMap fun (cls, ci) =>
+          if keyMatchesPathPrep clsPath isG cls then
+            (ci.typeAliases.get? alias).map fun td => (s!"__ca__{cls}__{alias}", td)
+          else none
+      else []
+  top ++ clsAliases
+
+private def hasMatchingEnumPrep (sym : SymbolTable) (p : List String) (isG : Bool) : Bool :=
+  sym.enums.toList.any fun (k, _) => keyMatchesPathPrep p isG k
+
+mutual
+  private partial def classMayWritePrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
+      (k : String) (ci : ClassInfo) : Bool :=
+    if fuel == 0 then true
+    else if seen.contains k then false
+    else
+      let isBoringHeapCls :=
+        k.startsWith "bssl_UniquePtr_" || k.startsWith "bssl_Array_"
+      ci.fields.any fun fi =>
+        if isBoringHeapCls && fi.name == "m_heap" then false
+        else if fi.isMutable then true
+        else qualTypeHasWritableCapPrep sym (fuel - 1) (k :: seen) { fi.ty with isConst := true }
+
+  /-- True iff a `const` object of type `qt` can still reach a writable location via a `mutable`
+  field, nested non-const pointer/ref/span/unique_ptr, or nested aggregate (fail-closed on fuel
+  exhaustion or unknown Pass-2.5 names). -/
+  partial def qualTypeHasWritableCapPrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
+      (qt : QualType) : Bool :=
+    if fuel == 0 then true
+    else match qt.ty with
+    | .ptr inner | .ref inner | .rvalRef inner | .span inner | .uniquePtr inner =>
+      pointeeMayWritePrep sym (fuel - 1) seen inner
+    | .boringArray elem | .array elem _ | .arrayExpr elem _ | .optional elem
+    | .inplaceVector elem _ | .inplaceVectorExpr elem _ =>
+      qualTypeHasWritableCapPrep sym (fuel - 1) seen { elem with isConst := true }
+    | .expected ok err =>
+      qualTypeHasWritableCapPrep sym (fuel - 1) seen { ok with isConst := true } ||
+      qualTypeHasWritableCapPrep sym (fuel - 1) seen { err with isConst := true }
+    | .tuple ts =>
+      ts.any fun x => qualTypeHasWritableCapPrep sym (fuel - 1) seen { x with isConst := true }
+    | .anonAggregate _ flds =>
+      flds.any fun f =>
+        f.isMutable || qualTypeHasWritableCapPrep sym (fuel - 1) seen { f.ty with isConst := true }
+    | .structTag p isG | .unionTag p isG | .named p isG =>
+      let clss := matchingClassesPrep sym p isG
+      let tds := matchingTypedefsPrep sym p isG
+      let isEnum := hasMatchingEnumPrep sym p isG
+      if clss.isEmpty && tds.isEmpty && !isEnum then true
+      else
+        clss.any (fun (k, ci) => classMayWritePrep sym (fuel - 1) seen k ci) ||
+        tds.any (fun (k, td) =>
+          seen.contains k ||
+          qualTypeHasWritableCapPrep sym (fuel - 1) (k :: seen) { td with isConst := true })
+    | .bool | .int _ _ | .f64 | .void | .enumTag _ _ | .fnPtr _ _ | .nullptrTy => false
+    | _ => true
+
+  /-- True iff dereferencing a pointer/ref/span/unique_ptr to `qt` permits writing directly
+  (`!qt.isConst`) or transitively through nested `mutable` fields / pointer capabilities. -/
+  partial def pointeeMayWritePrep (sym : SymbolTable) (fuel : Nat) (seen : List String)
+      (qt : QualType) : Bool :=
+    if fuel == 0 then true
+    else match qt.ty with
+    | .named p isG =>
+      let clss := matchingClassesPrep sym p isG
+      let tds := matchingTypedefsPrep sym p isG
+      let isEnum := hasMatchingEnumPrep sym p isG
+      if clss.isEmpty && tds.isEmpty && !isEnum then true
+      else if !qt.isConst && (!clss.isEmpty || isEnum) then true
+      else
+        clss.any (fun (k, ci) => classMayWritePrep sym (fuel - 1) seen k ci) ||
+        tds.any (fun (k, td) =>
+          seen.contains k ||
+          pointeeMayWritePrep sym (fuel - 1) (k :: seen)
+            { td with isConst := qt.isConst || td.isConst })
+    | _ =>
+      if !qt.isConst then true
+      else qualTypeHasWritableCapPrep sym (fuel - 1) seen qt
+
+  /-- True iff casting to target type `tgt` yields a pointer/reference/view capable of writing
+  memory (conservatively checking all namespace/typedef candidates and failing closed on fuel
+  exhaustion or unresolved names). -/
+  partial def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType)
+      (fuel : Nat := 16) (seen : List String := []) : Bool :=
+    if fuel == 0 then true
+    else match tgt.ty with
+    | .ptr inner | .ref inner | .rvalRef inner | .span inner | .uniquePtr inner =>
+      pointeeMayWritePrep sym (fuel - 1) seen inner
+    | .named p isG =>
+      let clss := matchingClassesPrep sym p isG
+      let tds := matchingTypedefsPrep sym p isG
+      let isEnum := hasMatchingEnumPrep sym p isG
+      if clss.isEmpty && tds.isEmpty && !isEnum then true
+      else
+        tds.any fun (k, td) =>
+          seen.contains k ||
+          isMutablePtrCastTarget sym { td with isConst := tgt.isConst || td.isConst }
+            (fuel - 1) (k :: seen)
+    | _ => false
+end
+
+/-- True iff `e` contains a `reinterpret_cast`, `static_cast`, or C-style cast to a pointer or
+reference type that can write memory directly, through nested pointers, or via `mutable`/pointer
+aggregate fields. -/
+partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
+  | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
+    isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
+  | e => AstMap.anyExprChildren (exprHasMutablePtrCast sym) e
+
+private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=
+  AstMap.anyLValExprs (exprHasMutablePtrCast sym) lv
+
+/-- True iff `s` contains any cast to a writable/mutable-bearing pointer/reference type (or a
+local `using` type alias introducing one). -/
+partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
+  match s with
+  | .usingStmt (.typeAlias _ tgt) =>
+    isMutablePtrCastTarget sym tgt || qualTypeHasWritableCapPrep sym 16 [] tgt
+  | _ =>
+    AstMap.anyStmtChildren (exprHasMutablePtrCast sym) (lvalHasMutablePtrCast sym)
+      (stmtHasMutablePtrCast sym) s
+
 end LeanQbe.T.Frontend.C0.Cpp

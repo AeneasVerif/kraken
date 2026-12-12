@@ -1687,7 +1687,8 @@ private def fnRefGlobalKey (tuIdx : Nat) (priv : Std.HashSet String) (tgt : FnRe
     Option Nat × FnRefTargetSpec :=
   match tgt with
   | .staticFn fn => if priv.contains fn then (some tuIdx, tgt) else (none, tgt)
-  | .objMethod _ _ _ => (none, tgt)
+  | .objMethod _ opCallMangled _ =>
+    if priv.contains opCallMangled then (some tuIdx, tgt) else (none, tgt)
 
 private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := Id.run do
   let mut scan : FnRefScan := {}
@@ -1734,13 +1735,14 @@ private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := 
 and global thunk lists across all TUs (isolating TU-private `static` targets per TU). -/
 def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
     (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnRefPlan := Id.run do
+  let effPriv := augmentPreMultiTuPrivStatics tus tuPrivStatics
   let mut thunkNamesByCls : Std.HashMap String (List String) := {}
   let mut tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
   let mut thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
   for i in [:tus.size] do
     let (sym_i, unit_i) := tus[i]!
     let scan := scanFnRefUnit sym_i unit_i
-    let priv := tuPrivStatics[i]?.getD {}
+    let priv := effPriv[i]?.getD {}
     for clsNm in scan.clsOrder do
       let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
       for tgt in scan.targetsByCls.getD clsNm [] do
@@ -1755,7 +1757,7 @@ def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
           thunkNamesByCls := thunkNamesByCls.insert clsNm (prev ++ [thNm])
           tagByClsKey := tagByClsKey.insert fullKey (gIdx + 1)
           thunkByClsKey := thunkByClsKey.insert fullKey thNm
-  { thunkNamesByCls, tagByClsKey, thunkByClsKey, tuPrivStatics }
+  { thunkNamesByCls, tagByClsKey, thunkByClsKey, tuPrivStatics := effPriv }
 
 /-- Pass 3.5b entry point: enforces `function_ref` 6-GPR / 7-ret ABI ceilings, synthesizes
 non-inline forwarding thunks and `PendingVTable` dispatch tables, hoists temporary callables into

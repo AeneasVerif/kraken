@@ -57,16 +57,26 @@ def isCopyCtorSig (clsCanon : String) (params : List ParamDecl) : Bool :=
     | _ => false
   | _ => false
 
-/-- Check whether `f` contains an `f64` type (incompatible with C0 multi-return/reg bitcast). -/
+/-- Check whether `qt` recursively contains an `f64` type (incompatible with C0 multi-return/reg
+bitcast), failing closed (`true`) on fuel exhaustion. -/
 partial def qualTypeHasF64 (sym : SymbolTable) (qt : QualType) (fuel : Nat := 16) : Bool :=
-  if fuel == 0 then false
+  if fuel == 0 then true
   else match qt.ty with
   | .f64 => true
-  | .array e _ => qualTypeHasF64 sym e (fuel - 1)
-  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-    match sym.classes.get? nm with
+  | .array e _ | .arrayExpr e _ | .optional e
+  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+    qualTypeHasF64 sym e (fuel - 1)
+  | .expected ok err =>
+    qualTypeHasF64 sym ok (fuel - 1) || qualTypeHasF64 sym err (fuel - 1)
+  | .tuple ts => ts.any fun t => qualTypeHasF64 sym t (fuel - 1)
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let subNm := manglePath p
+    match sym.classes.get? subNm with
     | some ci => ci.fields.any fun f => qualTypeHasF64 sym f.ty (fuel - 1)
-    | none => false
+    | none =>
+      match sym.typedefs.get? subNm with
+      | some tgt => qualTypeHasF64 sym tgt (fuel - 1)
+      | none => false
   | .anonAggregate _ flds => flds.any fun f => qualTypeHasF64 sym f.ty (fuel - 1)
   | _ => false
 
@@ -81,12 +91,17 @@ mutual
       f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
 
   /-- Recursively check whether `qt` contains any `mutable` data member across structs, unions,
-  arrays, and anonymous aggregates (failing closed on fuel exhaustion). -/
+  arrays, std wrappers, and anonymous aggregates (failing closed on fuel exhaustion). -/
   partial def qualTypeHasMutableField (sym : SymbolTable) (qt : QualType)
       (fuel : Nat := 16) : Bool :=
     if fuel == 0 then true
     else match qt.ty with
-    | .array e _ => qualTypeHasMutableField sym e (fuel - 1)
+    | .array e _ | .arrayExpr e _ | .optional e
+    | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+      qualTypeHasMutableField sym e (fuel - 1)
+    | .expected ok err =>
+      qualTypeHasMutableField sym ok (fuel - 1) || qualTypeHasMutableField sym err (fuel - 1)
+    | .tuple ts => ts.any fun t => qualTypeHasMutableField sym t (fuel - 1)
     | .structTag p _ | .unionTag p _ | .named p _ =>
       let subNm := manglePath p
       match sym.classes.get? subNm with
@@ -99,6 +114,38 @@ mutual
       flds.any fun f => f.isMutable || qualTypeHasMutableField sym f.ty (fuel - 1)
     | _ => false
 end
+
+/-- Recursively check whether `qt` contains a `mutable` field directly or reachable through
+nested pointers, references, spans, or smart-pointer wrappers (failing closed on fuel
+exhaustion, with cycle guarding on visited classes). -/
+partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) (seen : List String := []) : Bool :=
+  if fuel == 0 then true
+  else match qt.ty with
+  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e
+  | .array e _ | .arrayExpr e _ | .optional e
+  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
+    qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
+  | .expected ok err =>
+    qualTypeHasMutableOrPtrToMutable sym ok (fuel - 1) seen ||
+    qualTypeHasMutableOrPtrToMutable sym err (fuel - 1) seen
+  | .tuple ts =>
+    ts.any fun t => qualTypeHasMutableOrPtrToMutable sym t (fuel - 1) seen
+  | .structTag p _ | .unionTag p _ | .named p _ =>
+    let subNm := manglePath p
+    if seen.contains subNm then false
+    else match sym.classes.get? subNm with
+      | some subCi =>
+        subCi.fields.any fun f =>
+          f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) (subNm :: seen)
+      | none =>
+        match sym.typedefs.get? subNm with
+        | some tgt => qualTypeHasMutableOrPtrToMutable sym tgt (fuel - 1) (subNm :: seen)
+        | none => false
+  | .anonAggregate _ flds =>
+    flds.any fun f =>
+      f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) seen
+  | _ => false
 
 /-- Check whether any field is a nested struct/union whose size is strictly smaller than `parentSz`,
 which cannot be bit-extracted as a whole struct value in `C0.Lower`. A transparent single-field

@@ -518,6 +518,17 @@ private def isStrictUpcastCppTy (sym : SymbolTable) (srcTy tgtTy : CppType) : Bo
   | some sc, some tc => isStrictDerivedOf sym sc tc
   | _, _ => false
 
+private def isIntegralPromotion (src tgt : CppType) : Bool :=
+  match src, tgt with
+  | .bool, .int true 32 => true
+  | .int _ w, .int true 32 => w < 32
+  | _, _ => false
+
+private def rankArithConv (src tgt : CppType) : Nat :=
+  if isIntegralPromotion src tgt then 2 else 3
+
+/-- ISO C++ standard conversion sequence rank (`0` Exact < `1` Qualification < `2` Integral
+Promotion < `3` Standard/Derived-to-Base Conversion < `4` Pointer-to-`void*` / `nullptr`). -/
 partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedExpr)
     (abiOverride? : Option RefAbi := none) : Option Nat :=
   let srcVal := arg.ty.stripRef
@@ -527,7 +538,7 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       if isStdTemplateCppTy inner.ty then none
       else if !arg.isLVal || srcVal.isConst || !arg.isMemBacked then none
       else if canonTypeEq sym inner.ty srcVal.ty then some 0
-      else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
+      else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 3
       else none
     else if isStdTemplateCppTy inner.ty then
       match inner.ty with
@@ -546,13 +557,13 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
       | .valueReg =>
         if canonTypeEq sym inner.ty srcVal.ty then
           if arg.isLVal && !srcVal.isConst then some 1 else some 0
-        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
+        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 3
         else rankParamArg sym { inner with isConst := false } arg
       | .memPtr =>
         if !arg.isMemBacked then none
         else if canonTypeEq sym inner.ty srcVal.ty then
           if srcVal.isConst then some 0 else some 1
-        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 1
+        else if isStrictUpcastCppTy sym srcVal.ty inner.ty then some 3
         else none
   | .rvalRef inner =>
     if arg.isLVal then none
@@ -562,23 +573,27 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
     else
       let pU := unwrapUnscopedEnumTy sym inner.ty
       let sU := unwrapUnscopedEnumTy sym srcVal.ty
-      if isArithTy pU && isArithTy sU then some 1
+      if isArithTy pU && isArithTy sU then some (rankArithConv sU pU)
       else none
   | .ptr tgtInner =>
     match srcVal.ty with
-    | .nullptrTy => some 1
+    | .nullptrTy => some 4
     | .ptr srcInner =>
       if (checkPtrConstCompat srcInner tgtInner "").isOk then
         if canonTypeEq sym srcInner.ty tgtInner.ty then
           if srcInner.isConst == tgtInner.isConst then some 0 else some 1
-        else if tgtInner.ty == .void || isStrictUpcastCppTy sym srcInner.ty tgtInner.ty then
-          some 1
+        else if isStrictUpcastCppTy sym srcInner.ty tgtInner.ty then
+          some 3
+        else if tgtInner.ty == .void then
+          some 4
         else none
       else none
     | .array elemInner _ =>
       let effElem := qualTypePropagateConst srcVal.isConst elemInner
       if (checkPtrConstCompat effElem tgtInner "").isOk then
-        if canonTypeEq sym effElem.ty tgtInner.ty || tgtInner.ty == .void then some 1
+        if canonTypeEq sym effElem.ty tgtInner.ty then
+          if effElem.isConst == tgtInner.isConst then some 0 else some 1
+        else if tgtInner.ty == .void then some 4
         else none
       else none
     | _ => none
@@ -593,16 +608,16 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
   | .expected _ _ =>
     if canonTypeEq sym paramTy.ty srcVal.ty then some 0 else none
   | .fnPtr ret ps =>
-    if srcVal.ty == .nullptrTy then some 1
+    if srcVal.ty == .nullptrTy then some 4
     else match srcVal.ty with
       | .fnPtr sRet sPs =>
         if fnPtrSigsMatch sym ret ps sRet sPs then some 0 else none
       | _ =>
         if (tryCoerceToFnPtr sym ret ps arg "").isOk then
           match srcVal.ty with
-          | .named [tag, _] false => if tag == fnOvSetTag then some 0 else some 1
-          | .named [tag, _, _] false => if tag == methodOvSetTag then some 0 else some 1
-          | _ => some 1
+          | .named [tag, _] false => if tag == fnOvSetTag then some 0 else some 3
+          | .named [tag, _, _] false => if tag == methodOvSetTag then some 0 else some 3
+          | _ => some 3
         else none
   | _ =>
     if isNulloptExpr arg.expr || isNulloptTy srcVal || srcVal.ty == .nullptrTy then
@@ -614,7 +629,7 @@ partial def rankParamArg (sym : SymbolTable) (paramTy : QualType) (arg : TypedEx
     else
       let pU := unwrapUnscopedEnumTy sym paramTy.ty
       let sU := unwrapUnscopedEnumTy sym srcVal.ty
-      if isArithTy pU && isArithTy sU then some 1
+      if isArithTy pU && isArithTy sU then some (rankArithConv sU pU)
       else none
 
 private def minRequiredParams (params : List ParamDecl) : Nat :=
@@ -653,102 +668,98 @@ private def baseParamClass? (sym : SymbolTable) (qt : QualType) : Option String 
     | _ => none
   | _ => none
 
-private def dominatesRValOverConstRef (sym : SymbolTable) (fiA fiB : FnInfo)
+/-- Extract the source class of `a` for derived-to-base specificity checks (`none` for `nullptr`
+and non-class arguments so `f(nullptr)` never prefers `Derived *` over `Base *`). -/
+private def argClassForUpcast? (sym : SymbolTable) (a : TypedExpr) : Option String :=
+  let sTy := a.ty.stripRef.ty
+  match sTy with
+  | .nullptrTy => none
+  | .ptr inner =>
+    match inner.ty with
+    | .structTag [nm] _ | .named [nm] _ =>
+      if sym.classes.contains nm then some nm else none
+    | _ => none
+  | .structTag [nm] _ | .named [nm] _ =>
+    if sym.classes.contains nm then some nm else none
+  | _ => none
+
+private inductive ParamCmp : Type
+  | better | worse | equal
+  deriving BEq
+
+private def compareParamAt (sym : SymbolTable) (fiA fiB : FnInfo) (idx : Nat)
+    (a : TypedExpr) : ParamCmp :=
+  match fiA.params[idx]?, fiB.params[idx]?,
+      rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
+  | some pa, some pb, some ra, some rb =>
+    if ra < rb then .better
+    else if ra > rb then .worse
+    else
+      -- Same conversion rank: apply ISO C++ `[over.ics.rank]` sub-rules
+      if !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst then .better
+      else if !a.isLVal && pb.ty.isRValRef && pa.ty.isRef && pa.ty.stripRef.isConst then .worse
+      else
+        let sameCat := (pa.ty.ty matches .ptr _) == (pb.ty.ty matches .ptr _)
+        match argClassForUpcast? sym a, baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
+        | some srcCls, some ca, some cb =>
+          if sameCat && isDerivedFrom sym srcCls ca && isStrictDerivedOf sym ca cb then .better
+          else if sameCat && isDerivedFrom sym srcCls cb && isStrictDerivedOf sym cb ca then .worse
+          else if sameCat && ca == cb then
+            -- Same target base class: non-const ref/ptr beats const ref/ptr on non-const arg
+            let aConst := match a.ty.stripRef.ty with
+              | .ptr sIn => sIn.isConst
+              | _ => a.ty.stripRef.isConst
+            let paConst := match pa.ty.ty with
+              | .ptr pIn | .ref pIn => pIn.isConst
+              | _ => false
+            let pbConst := match pb.ty.ty with
+              | .ptr pIn | .ref pIn => pIn.isConst
+              | _ => false
+            if !aConst && !paConst && pbConst then .better
+            else if !aConst && paConst && !pbConst then .worse
+            else .equal
+          else .equal
+        | _, _, _ => .equal
+  | _, _, _, _ => .worse
+
+private def candDominates (sym : SymbolTable) (fiA fiB : FnInfo)
     (targs : List TypedExpr) : Bool :=
   let idxs := List.range targs.length
-  let noWorse := idxs.all fun idx =>
-    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
-    | some pa, some pb, some a =>
-      let baseOk := match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
-        | some ca, some cb => !isStrictDerivedOf sym cb ca
-        | _, _ => true
-      let rvalOk := if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
-      let rankOk := match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
-        | some ra, some rb => ra ≤ rb
-        | _, _ => false
-      baseOk && rvalOk && rankOk
-    | _, _, _ => false
-  let strictlyBetter := idxs.any fun idx =>
-    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
-    | some pa, some pb, some a =>
-      !a.isLVal && pa.ty.isRValRef && pb.ty.isRef && pb.ty.stripRef.isConst
-    | _, _, _ => false
-  noWorse && strictlyBetter
+  let cmps := idxs.map fun idx => compareParamAt sym fiA fiB idx targs[idx]!
+  cmps.all (· != .worse) && cmps.any (· == .better)
 
-private def dominatesMoreSpecificBase (sym : SymbolTable) (fiA fiB : FnInfo)
-    (targs : List TypedExpr) : Bool :=
-  let idxs := List.range targs.length
-  let noWorse := idxs.all fun idx =>
-    match fiA.params[idx]?, fiB.params[idx]?, targs[idx]? with
-    | some pa, some pb, some a =>
-      let rvalOk := if !a.isLVal then !(pb.ty.isRValRef && pa.ty.isRef) else true
-      let classOrRankOk := match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
-        | some ca, some cb =>
-          if isStrictDerivedOf sym ca cb then true
-          else if isStrictDerivedOf sym cb ca then false
-          else match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
-            | some ra, some rb => ra ≤ rb
-            | _, _ => false
-        | _, _ =>
-          match rankParamAt sym fiA idx a, rankParamAt sym fiB idx a with
-          | some ra, some rb => ra ≤ rb
-          | _, _ => false
-      rvalOk && classOrRankOk
-    | _, _, _ => false
-  let strictlyBetter := idxs.any fun idx =>
-    match fiA.params[idx]?, fiB.params[idx]? with
-    | some pa, some pb =>
-      match baseParamClass? sym pa.ty, baseParamClass? sym pb.ty with
-      | some ca, some cb => isStrictDerivedOf sym ca cb
-      | _, _ => false
-    | _, _ => false
-  noWorse && strictlyBetter
-
-/-- Deterministic 2-rank static overload selector (fail-closed on 0 matches or ties). -/
+/-- ISO C++ `[over.match.best]` static overload selector (fail-closed on 0 matches or
+ambiguities). -/
 def pickOverloadWinner (sym : SymbolTable) (callLabel : String) (cands : List FnInfo)
     (targs : List TypedExpr) : Except String FnInfo := do
-  let mut rank0 : List FnInfo := []
-  let mut rank1 : List FnInfo := []
-  for fi in cands do
-    match rankCandidate sym fi targs with
-    | some 0 => rank0 := rank0 ++ [fi]
-    | some _ => rank1 := rank1 ++ [fi]
-    | none => pure ()
-  let rank0' := rank0.filter fun cand =>
-    !rank0.any fun other => dominatesRValOverConstRef sym other cand targs
-  match rank0' with
-  | [winner] =>
+  let viable := cands.filter fun fi => (rankCandidate sym fi targs).isSome
+  if viable.isEmpty then
+    if let [fi0] := cands then
+      for (p, a) in fi0.params.zip targs do
+        if let .fnPtr ret ps := p.ty.stripRef.ty then
+          if let some cls := canonTagName? sym a.ty.stripRef.ty then
+            if let some ci := sym.classes.get? cls then
+              if ci.isLambdaClosure then
+                let _ ← tryCoerceToFnPtr sym ret ps a s!"argument to '{callLabel}'"
+    let argStr := String.intercalate ", " (targs.map fun a => ppQualType a.ty)
+    let cs := String.intercalate "; " (cands.map ppFnCandidate)
+    throw (s!"no matching overload for '{callLabel}({argStr})'; " ++
+      s!"candidates: [{cs}]")
+  let indexed := viable.zipIdx
+  let winners := indexed.filter fun (cand, i) =>
+    indexed.all fun (other, j) => i == j || candDominates sym cand other targs
+  match winners with
+  | [(winner, _)] =>
     if winner.isDeleted then
       throw s!"cannot call deleted function '{winner.mangledName}'"
     pure winner
-  | _ :: _ :: _ =>
-    let cs := String.intercalate "; " (rank0'.map ppFnCandidate)
-    throw s!"ambiguous overload for '{callLabel}' (multiple Rank-0 exact matches): [{cs}]"
-  | [] =>
-    let rank1' := rank1.filter fun cand =>
-      !rank1.any fun other =>
-        dominatesRValOverConstRef sym other cand targs ||
-        dominatesMoreSpecificBase sym other cand targs
-    match rank1' with
-    | [winner] =>
-      if winner.isDeleted then
-        throw s!"cannot call deleted function '{winner.mangledName}'"
-      pure winner
-    | _ :: _ :: _ =>
-      let cs := String.intercalate "; " (rank1'.map ppFnCandidate)
-      throw s!"ambiguous overload for '{callLabel}' (multiple Rank-1 conversion matches): [{cs}]"
-    | [] =>
-      if let [fi0] := cands then
-        for (p, a) in fi0.params.zip targs do
-          if let .fnPtr ret ps := p.ty.stripRef.ty then
-            if let some cls := canonTagName? sym a.ty.stripRef.ty then
-              if let some ci := sym.classes.get? cls then
-                if ci.isLambdaClosure then
-                  let _ ← tryCoerceToFnPtr sym ret ps a s!"argument to '{callLabel}'"
-      let argStr := String.intercalate ", " (targs.map fun a => ppQualType a.ty)
-      let cs := String.intercalate "; " (cands.map ppFnCandidate)
-      throw (s!"no matching overload for '{callLabel}({argStr})'; " ++
-        s!"candidates: [{cs}]")
+  | _ =>
+    let undom := indexed.filterMap fun (cand, i) =>
+      if indexed.any (fun (other, j) => i != j && candDominates sym other cand targs) then none
+      else some cand
+    let shown := if undom.isEmpty then viable else undom
+    let cs := String.intercalate "; " (shown.map ppFnCandidate)
+    throw s!"ambiguous overload for '{callLabel}': [{cs}]"
 
 /-! ## Operator Lookup & Builtin Method/Utility Resolution Helpers -/
 

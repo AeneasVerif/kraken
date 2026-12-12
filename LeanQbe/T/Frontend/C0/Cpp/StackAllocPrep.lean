@@ -160,62 +160,21 @@ private def shortSymNamePrep (nm : String) : String :=
   (nm.splitOn "__").getLastD nm
 
 private partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 8) : QualType :=
-  if fuel == 0 then qt
+    (fuel : Nat := 8) : Option QualType :=
+  if fuel == 0 then none
   else match qt.ty with
-  | .named p _ =>
+  | .named p isG =>
     let nm := manglePath p
     match sym.typedefs.get? nm with
     | some tgt => unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst }
         (fuel - 1)
     | none =>
-      match p with
-      | [short] =>
-        match sym.typedefs.toList.find? (fun (k, _) => shortSymNamePrep k == short) with
+      if isG then some qt
+      else match sym.typedefs.toList.find? (fun (k, _) => keyMatchesPathPrep p false k) with
         | some (_, tgt) =>
           unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst } (fuel - 1)
-        | none => qt
-      | _ => qt
-  | _ => qt
-
-private partial def qualTypeHasMutableFieldInCast (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 16) : Bool :=
-  if fuel == 0 then true
-  else if qualTypeHasMutableField sym qt fuel then true
-  else match qt.ty with
-  | .array e _ => qualTypeHasMutableFieldInCast sym e (fuel - 1)
-  | .anonAggregate _ flds =>
-    flds.any fun f => f.isMutable || qualTypeHasMutableFieldInCast sym f.ty (fuel - 1)
-  | .structTag [short] _ | .unionTag [short] _ | .named [short] _ =>
-    if sym.classes.contains short || sym.typedefs.contains short then false
-    else
-      sym.classes.toList.any (fun (k, ci) =>
-        shortSymNamePrep k == short && classHasMutableField sym ci.fields (fuel - 1)) ||
-      sym.typedefs.toList.any (fun (k, tgt) =>
-        shortSymNamePrep k == short && qualTypeHasMutableFieldInCast sym tgt (fuel - 1))
-  | _ => false
-
-private def isMutablePtrCastTarget (sym : SymbolTable) (tgt : QualType) : Bool :=
-  let qt := unwrapCastTypedefPrep sym tgt
-  match qt.ty with
-  | .ptr inner | .ref inner =>
-    !inner.isConst || qualTypeHasMutableFieldInCast sym inner
-  | _ => false
-
-/-- True iff `e` contains a `reinterpret_cast`, `static_cast`, or C-style cast to a non-const
-pointer/reference type or to a pointer/reference to a type with `mutable` fields. -/
-partial def exprHasMutablePtrCast (sym : SymbolTable) : CppExpr → Bool
-  | .reinterpretCast tgt sub | .staticCast tgt sub | .cast tgt sub =>
-    isMutablePtrCastTarget sym tgt || exprHasMutablePtrCast sym sub
-  | e => AstMap.anyExprChildren (exprHasMutablePtrCast sym) e
-
-private def lvalHasMutablePtrCast (sym : SymbolTable) (lv : CppLVal) : Bool :=
-  AstMap.anyLValExprs (exprHasMutablePtrCast sym) lv
-
-/-- True iff `s` contains any cast to a non-const or `mutable`-bearing pointer/reference type. -/
-partial def stmtHasMutablePtrCast (sym : SymbolTable) (s : CppStmt) : Bool :=
-  AstMap.anyStmtChildren (exprHasMutablePtrCast sym) (lvalHasMutablePtrCast sym)
-    (stmtHasMutablePtrCast sym) s
+        | none => some qt
+  | _ => some qt
 
 /-- True iff `e` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
 partial def exprHasBareThisEscape : CppExpr → Bool
@@ -321,21 +280,25 @@ private partial def inferSimpleExprTy? (sym : SymbolTable) (localTys : Std.HashM
         lookupFieldTyInClass? sym ci fld
   | .arrow p fld =>
     (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      match (unwrapCastTypedefPrep sym pt.stripRef).ty with
-      | .ptr inn | .uniquePtr inn =>
-        (lookupClassOfQualPrep? sym (unwrapCastTypedefPrep sym inn)).bind fun ci =>
-          lookupFieldTyInClass? sym ci fld
-      | _ => none
+      (unwrapCastTypedefPrep sym pt.stripRef).bind fun upt =>
+        match upt.ty with
+        | .ptr inn | .uniquePtr inn =>
+          (unwrapCastTypedefPrep sym inn).bind fun uinn =>
+            (lookupClassOfQualPrep? sym uinn).bind fun ci =>
+              lookupFieldTyInClass? sym ci fld
+        | _ => none
   | .index a _ =>
     (inferSimpleExprTy? sym localTys a).bind fun aty =>
-      match (unwrapCastTypedefPrep sym aty.stripRef).ty with
-      | .ptr el | .array el _ | .span el | .boringArray el | .inplaceVector el _ => some el
-      | _ => none
+      (unwrapCastTypedefPrep sym aty.stripRef).bind fun uaty =>
+        match uaty.ty with
+        | .ptr el | .array el _ | .span el | .boringArray el | .inplaceVector el _ => some el
+        | _ => none
   | .unary .deref p =>
     (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      match (unwrapCastTypedefPrep sym pt.stripRef).ty with
-      | .ptr inn | .uniquePtr inn => some inn
-      | _ => none
+      (unwrapCastTypedefPrep sym pt.stripRef).bind fun upt =>
+        match upt.ty with
+        | .ptr inn | .uniquePtr inn => some inn
+        | _ => none
   | .unary .addrOf sub =>
     (inferSimpleExprTy? sym localTys sub).map fun st => QualType.plain (.ptr st.stripRef)
   | .call fn _ _ =>
@@ -469,11 +432,13 @@ private partial def clsTagsOfQualPrep (sym : SymbolTable) (qt : QualType)
     | _ => []
 
 private def isSimpleScalarQualPrep (sym : SymbolTable) (qt : QualType) : Bool :=
-  let u := unwrapCastTypedefPrep sym qt.stripRef
-  match u.ty with
-  | .void | .bool | .int _ _ | .f64 | .ptr _ | .fnPtr _ _ | .enumTag _ _ | .nullptrTy => true
-  | .named [nm] _ => sym.enums.contains nm
-  | _ => false
+  match unwrapCastTypedefPrep sym qt.stripRef with
+  | none => false
+  | some u =>
+    match u.ty with
+    | .void | .bool | .int _ _ | .f64 | .ptr _ | .fnPtr _ _ | .enumTag _ _ | .nullptrTy => true
+    | .named [nm] _ => sym.enums.contains nm
+    | _ => false
 
 private def unaryOpTag? : UnaryOp → List String
   | .neg => ["#op:op_neg"]
@@ -519,9 +484,12 @@ partial def collectDirectCallStemsExpr (sym : SymbolTable)
         let tyTags := tyArgs.flatMap (clsTagsOfQualPrep sym)
         let argTags := match args.head?.bind (inferSimpleExprTy? sym localTys) with
           | some pt =>
-            match (unwrapCastTypedefPrep sym pt.stripRef).ty with
-            | .ptr inn | .uniquePtr inn => clsTagsOfQualPrep sym inn
-            | _ => clsTagsOfQualPrep sym pt
+            match unwrapCastTypedefPrep sym pt.stripRef with
+            | some upt =>
+              match upt.ty with
+              | .ptr inn | .uniquePtr inn => clsTagsOfQualPrep sym inn
+              | _ => clsTagsOfQualPrep sym pt
+            | none => []
           | none => []
         let tags := dedupStr (tyTags ++ argTags)
         if tags.isEmpty then ["#any_dtor"] else tags.map fun c => s!"#dtor:{c}"
