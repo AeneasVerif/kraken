@@ -285,10 +285,17 @@ private meta def runAbiOracle (cc : String) (stdFlag : String) (extraArgs : Arra
   runAbiOracle cc "-std=c11" #[] standaloneAbiC "c"
   if let some cxx ← findCompiler ["g++", "clang++"] then
     runAbiOracle cxx "-std=c++17" #[] standaloneAbiC "cc"
-    let bsslInc := "/google/src/head/depot/google3/third_party/openssl/boringssl/src/include"
-    let hdrPath : System.FilePath := s!"{bsslInc}/openssl/bytestring.h"
-    if (← hdrPath.pathExists) then
-      runAbiOracle cxx "-std=c++17" #[s!"-I{bsslInc}"] liveBsslHeaderCpp "cc"
+    match ← IO.getEnv "BORINGSSL_INCLUDE_DIR" with
+    | some bsslInc =>
+      if bsslInc.isEmpty then
+        IO.println "BsslM2FidHashCbsTest: BORINGSSL_INCLUDE_DIR empty; skipping live header oracle"
+      else
+        let hdrPath : System.FilePath := s!"{bsslInc}/openssl/bytestring.h"
+        if !(← hdrPath.pathExists) then
+          throw <| IO.userError s!"BORINGSSL_INCLUDE_DIR={bsslInc} missing {hdrPath}"
+        runAbiOracle cxx "-std=c++17" #[s!"-I{bsslInc}"] liveBsslHeaderCpp "cc"
+    | none =>
+      IO.println "BsslM2FidHashCbsTest: BORINGSSL_INCLUDE_DIR unset; skipping live header oracle"
 
 /-! ## 3. Dual-Arch Machine-Level `ctOpCleanProg` Parity (`<= std3`) -/
 
@@ -381,6 +388,78 @@ private meta def readBytes (m : Mem 64) (base : BitVec 64) (n : Nat) : List UInt
     throw <| IO.userError "hkdfExtractBssl unexpectedly symmetric"
   if hkdfExtractBssl sec slt != hmacSha256 slt sec then
     throw <| IO.userError "hkdfExtractBssl != hmacSha256 salt secret"
+
+  -- 4e. `Sha512.Ctx` fail-closed guards (`num >= 128`, `md_len`, 96-bit ovf, `out_len == NULL`)
+  let c512Ptr : BitVec 64 := 0x60000#64
+  let k512Ptr : BitVec 64 := 0x60200#64
+  let w512Ptr : BitVec 64 := 0x60600#64
+  let o512Ptr : BitVec 64 := 0x60800#64
+  let m512_0 := seedBytes (seedBytes (seedBytes (seedBytes ∅
+    c512Ptr (List.replicate 208 0)) k512Ptr (List.replicate 640 0))
+    w512Ptr (List.replicate 128 0)) o512Ptr (List.replicate 1216 0)
+  let m512BadNum := seedBytes m512_0 (c512Ptr + 64#64) [128, 0]
+  let .ok (0#32, ()) _ := interpModule sha512CtxMod 50000 "SHA512_Update"
+      [i64, i64, i64, i64, i64] [i32] (c512Ptr, 0#64, 0#64, k512Ptr, w512Ptr, ()) m512BadNum
+    | throw <| IO.userError "SHA512_Update failed to reject num=128"
+  let .ok (0#32, ()) _ := interpModule sha512CtxMod 50000 "SHA512_Final"
+      [i64, i64, i64, i64] [i32] (o512Ptr, c512Ptr, k512Ptr, w512Ptr, ()) m512BadNum
+    | throw <| IO.userError "SHA512_Final failed to reject num=128"
+  let .ok (0#32, ()) _ := interpModule sha512CtxMod 50000 "SHA384_Final"
+      [i64, i64, i64, i64] [i32] (o512Ptr, c512Ptr, k512Ptr, w512Ptr, ()) m512BadNum
+    | throw <| IO.userError "SHA384_Final failed to reject num=128"
+  let m512BadMd := seedBytes m512_0 (c512Ptr + 66#64) [32, 0]
+  let .ok (0#32, ()) _ := interpModule sha512CtxMod 50000 "SHA512_Final"
+      [i64, i64, i64, i64] [i32] (o512Ptr, c512Ptr, k512Ptr, w512Ptr, ()) m512BadMd
+    | throw <| IO.userError "SHA512_Final failed to reject md_len=32"
+  let m512Ovf := seedBytes (seedBytes m512_0 (c512Ptr + 68#64) [0xFF, 0xFF, 0xFF, 0xFF])
+    (c512Ptr + 72#64) (List.replicate 8 0xFF)
+  let .ok (0#32, ()) _ := interpModule sha512CtxMod 50000 "SHA512_Update"
+      [i64, i64, i64, i64, i64] [i32] (c512Ptr, o512Ptr, 1#64, k512Ptr, w512Ptr, ()) m512Ovf
+    | throw <| IO.userError "SHA512_Update failed to reject 96-bit overflow"
+  let secPtr : BitVec 64 := 0x61000#64
+  let sltPtr : BitVec 64 := 0x61100#64
+  let mHkdf := seedBytes (seedBytes m512_0 secPtr sec) sltPtr slt
+  let .ok (1#32, ()) _ := interpModule sha512CtxMod 500000 "HKDF_extract_sha512"
+      [i64, i64, i64, i64, i64, i64] [i32]
+      (o512Ptr, 0#64, secPtr, BitVec.ofNat 64 sec.length, sltPtr, BitVec.ofNat 64 slt.length, ())
+      mHkdf
+    | throw <| IO.userError "HKDF_extract_sha512(out_len=NULL) failed"
+
+  -- 4f. `CbsCbb` grandchild discard, `CBB_data`/`CBB_len` null/error guards, `CBB_did_write` error
+  let cbbR : BitVec 64 := 0x70000#64
+  let cbbC1 : BitVec 64 := 0x70040#64
+  let cbbC2 : BitVec 64 := 0x70080#64
+  let cbbBuf : BitVec 64 := 0x70100#64
+  let mc0 := seedBytes (seedBytes (seedBytes (seedBytes ∅
+    cbbR (List.replicate 48 0)) cbbC1 (List.replicate 48 0))
+    cbbC2 (List.replicate 48 0)) cbbBuf (List.replicate 64 0)
+  let .ok (1#32, ()) mc1 := interpModule cbsCbb_module 50000 "CBB_init_fixed"
+      [i64, i64, i64] [i32] (cbbR, cbbBuf, 64#64, ()) mc0
+    | throw <| IO.userError "CBB_init_fixed failed"
+  let .ok (1#32, ()) mc2 := interpModule cbsCbb_module 50000 "CBB_add_u8_length_prefixed"
+      [i64, i64] [i32] (cbbR, cbbC1, ()) mc1
+    | throw <| IO.userError "CBB_add_u8_length_prefixed child failed"
+  let .ok (1#32, ()) mc3 := interpModule cbsCbb_module 50000 "CBB_add_u8_length_prefixed"
+      [i64, i64] [i32] (cbbC1, cbbC2, ()) mc2
+    | throw <| IO.userError "CBB_add_u8_length_prefixed grandchild failed"
+  let .ok () mc4 := interpModule cbsCbb_module 50000 "CBB_discard_child"
+      [i64] [] (cbbR, ()) mc3
+    | throw <| IO.userError "CBB_discard_child failed"
+  let .ok (0#64, ()) _ := interpModule cbsCbb_module 50000 "CBB_data"
+      [i64] [i64] (cbbC2, ()) mc4
+    | throw <| IO.userError "CBB_data(discarded grandchild) did not return NULL"
+  let .ok (0#64, ()) _ := interpModule cbsCbb_module 50000 "CBB_len"
+      [i64] [i64] (cbbC2, ()) mc4
+    | throw <| IO.userError "CBB_len(discarded grandchild) did not return 0"
+  let .ok (0#32, ()) mc5 := interpModule cbsCbb_module 50000 "CBB_did_write"
+      [i64, i64] [i32] (cbbR, 100#64, ()) mc4
+    | throw <| IO.userError "CBB_did_write overflow not rejected"
+  let .ok (0#64, ()) _ := interpModule cbsCbb_module 50000 "CBB_data"
+      [i64] [i64] (cbbR, ()) mc5
+    | throw <| IO.userError "CBB_data(errored root) did not return NULL"
+  let .ok (0#64, ()) _ := interpModule cbsCbb_module 50000 "CBB_len"
+      [i64] [i64] (cbbR, ()) mc5
+    | throw <| IO.userError "CBB_len(errored root) did not return 0"
 
 #assert_std3 bssl_struct_sizeof_all
 #assert_std3 cbb_buffer_bitfield_bytes

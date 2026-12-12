@@ -203,11 +203,23 @@ public theorem bsslHkdfExtractSha384_callSpec :
         List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some,
         bsslHkdfExtractSha384Spec]
       rw [ite_eq_left ⟨hok1, hok0⟩]
-      refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hr2, fun m' hmOut => ?_⟩
-      have hlen : (hkdfExtractSha384 b1 b0).length = 48 := hkdfExtractSha384_length b1 b0
-      rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hmOut
-      exact ⟨#[hkdfExtractSha384 b1 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen,
-        fun _ => by simp [hb0, hb1]⟩
+      by_cases hpLen : pLen = 0#64
+      · simp only [hpLen, ↓reduceIte]
+        have hmEmp : (emp ⋆ (region pOut (48 + hmacSha384WorkBytes) ⋆ bytes p0 b0 ⋆
+            bytes p1 b1 ⋆ (region pLen 8 ⋆ arenaMem inRest))) m := by
+          rw [sep_comm, sep_emp]; exact sep_ac hr2
+        refine ⟨b0, b1, region pLen 8 ⋆ arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hmEmp,
+          fun m' hmOut => ?_⟩
+        have hlen : (hkdfExtractSha384 b1 b0).length = 48 := hkdfExtractSha384_length b1 b0
+        rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hmOut
+        exact ⟨#[hkdfExtractSha384 b1 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen,
+          fun _ => by simp [hb0, hb1]⟩
+      · simp only [hpLen, ↓reduceIte]
+        refine ⟨b0, b1, arenaMem inRest, hbv0.symm, hbv1.symm, sep_ac hr2, fun m' hmOut => ?_⟩
+        have hlen : (hkdfExtractSha384 b1 b0).length = 48 := hkdfExtractSha384_length b1 b0
+        rw [sep_assoc, sep_assoc, sep_assoc, sep_assoc] at hmOut
+        exact ⟨#[hkdfExtractSha384 b1 b0], barenaReads_first2 hlen hmOut, rfl, rfl, hlen,
+          fun _ => by simp [hb0, hb1]⟩
     · simp at hscrLen2
 
 /-- Arch-free `QbeCallSpec` for BoringSSL `bssl_hkdf_expand_sha384` (permits `prk_len < 48`). -/

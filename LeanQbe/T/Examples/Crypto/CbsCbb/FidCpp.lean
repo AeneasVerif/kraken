@@ -79,8 +79,16 @@ struct CBB {
 };
 
 static_assert(sizeof(CBS) == 16ULL, \"CBS must be 16 bytes\");
+static_assert(offsetof(CBS, data) == 0ULL, \"CBS.data offset\");
+static_assert(offsetof(CBS, len) == 8ULL, \"CBS.len offset\");
 static_assert(sizeof(cbb_buffer_st) == 32ULL, \"cbb_buffer_st must be 32 bytes\");
+static_assert(offsetof(cbb_buffer_st, buf) == 0ULL, \"cbb_buffer_st.buf offset\");
+static_assert(offsetof(cbb_buffer_st, len) == 8ULL, \"cbb_buffer_st.len offset\");
+static_assert(offsetof(cbb_buffer_st, cap) == 16ULL, \"cbb_buffer_st.cap offset\");
 static_assert(sizeof(cbb_child_st) == 24ULL, \"cbb_child_st must be 24 bytes\");
+static_assert(offsetof(cbb_child_st, base) == 0ULL, \"cbb_child_st.base offset\");
+static_assert(offsetof(cbb_child_st, offset) == 8ULL, \"cbb_child_st.offset offset\");
+static_assert(offsetof(cbb_child_st, pending_len_len) == 16ULL, \"cbb_child_st.pending_len_len\");
 static_assert(sizeof(cbb_u_st) == 32ULL, \"cbb_u_st must be 32 bytes\");
 static_assert(sizeof(CBB) == 48ULL, \"CBB must be 48 bytes\");
 static_assert(offsetof(CBB, child) == 0ULL, \"CBB.child offset\");
@@ -291,8 +299,16 @@ extern \"C\" void CBB_discard_child(CBB *cbb) {
   if (base != nullptr) {
     base->len = cbb_size_num(cbb->child->u.child.offset);
   }
-  cbb->child->u.child.base = nullptr;
-  cbb->child = nullptr;
+  while (cbb->child != nullptr) {
+    CBB *parent = cbb;
+    CBB *cur = cbb->child;
+    while (cur->child != nullptr) {
+      parent = cur;
+      cur = cur->child;
+    }
+    cur->u.child.base = nullptr;
+    parent->child = nullptr;
+  }
 }
 
 extern \"C\" i32 CBB_finish(CBB *cbb, u8 **out_data, size_t *out_len) {

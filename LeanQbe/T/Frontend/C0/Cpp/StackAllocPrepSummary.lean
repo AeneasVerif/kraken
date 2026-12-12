@@ -209,6 +209,7 @@ def isKnownSafeExternalCall (nm : String) : Bool :=
   nm == "c0_abort" || nm.startsWith "c0_slab_" || nm.startsWith "c0_page_" ||
   nm.startsWith "c0_buddy_" || nm.startsWith "c0_f64_" ||
   nm == "c0_malloc" || nm == "c0_calloc" || nm == "c0_realloc" || nm == "c0_free" ||
+  nm == "c0_mheap_malloc" || nm == "c0_mheap_realloc" || nm == "c0_mheap_free" ||
   nm == "bssl_make_span" || nm == "bssl_make_const_span" ||
   nm == "bssl_memzero" || nm == "bssl_cleanse" || nm == "bssl_crypto_memcmp" ||
   nm.startsWith "__cpp0_fnref_"

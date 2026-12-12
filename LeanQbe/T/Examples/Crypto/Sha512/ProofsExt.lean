@@ -4,6 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 public import LeanQbe.T.Examples.Crypto.Sha512.Proofs
+public import LeanQbe.T.Examples.Crypto.Sha512.ProofsFiCt
 public import LeanQbe.T.Examples.Crypto.CtKit
 public import LeanQbe.T.SemExt.CT
 import LeanQbe.T.WfLemmas
@@ -1542,7 +1543,7 @@ public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG 
       (region outWs (okmLen.toNat + hkdfExpandWorkBytes512) ⋆ region prk prkLen.toNat ⋆
         region info infoLen.toNat)
       (hkdfExpandSha512Leak outWs okmLen prk prkLen info infoLen) Q m tr
-/-- Complete `ObsSem.ct` environment covering all 22 cryptographic procedures of `sha512Mod`. -/
+/-- Complete `ObsSem.ct` environment covering all 23 cryptographic procedures of `sha512Mod`. -/
 @[expose] public def sha512CtEnvFull : WpEnvG LeakTrace where
   call f as bs := match f, as, bs with
     | "sha512_copy_bytes", [Ty.bits 64, Ty.bits 64, Ty.bits 64], [] => sha512CopyBytesCtSpec
@@ -1562,6 +1563,8 @@ public theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG 
         Ty.bits 64], [Ty.bits 64] => hkdfExtractSha512BsslCtSpec
     | "hkdf_expand_sha512", [Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 64,
         Ty.bits 64], [Ty.bits 64] => hkdfExpandSha512CtSpec
+    | "sha512_fi_exec", [Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 64,
+        Ty.bits 64], [Ty.bits 64] => sha512FiExecCtSpec
     | f', as', bs' => sha512CtEnv.call f' as' bs'
 public theorem sha512CtEnv_refines_full : sha512CtEnv.Refines sha512CtEnvFull := by
   intro f as bs xs m tr Q X h
@@ -2424,7 +2427,7 @@ public theorem sha512Mod_ct_ok : ModuleOkG ObsSem.ct sha512CtEnvFull sha512Mod :
     · exact lift (by t_wf_reify) (hkdfExtractSha512_ct xs m tr Q X hc)
     · exact hkdfExtractSha512Bssl_ct xs m tr Q X hc
     · exact hkdfExpandSha512_ct xs m tr Q X hc
-    · exact False.elim hc
+    · exact lift (by t_wf_reify) (sha512FiExec_ct xs m tr Q X hc)
 
 /-! ## 6. `Func.IsCT` & 2-Run Noninterference for Verify, Extract-BSSL, & Expand -/
 public abbrev hmacVerify512CtPre (tag key klen msg mlen work : BitVec 64) (m : Mem 64) : Prop :=
