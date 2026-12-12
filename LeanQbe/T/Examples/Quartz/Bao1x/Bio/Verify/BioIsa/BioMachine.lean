@@ -108,15 +108,26 @@ To obtain exact simulation without exposing PicoRV32's internal cycle counts or 
 `32'bx` synthesis values, the Wave-2 core refinement theorem should assume:
 1. **`bioRefinableInstr`** (Tier 1) on executed instructions — excludes multi-quantum
    `quanta_rd` stalls (`E2`/`E9.2c`), non-canonical `FENCE rd ≠ x0` (`E4`), `MUL*` 4-cycle
-   FIFO multi-pops (`E5`), dual-distinct-FIFO stall drains (`E9.2a`), and combined FIFO +
-   `x30` event-wait stall drains (`E9.2b`). (Tier 2 `bioWellFormedInstr` additionally
-   excludes `E1`/`E3`/`E4` phantom reads for clean Layer-B reasoning; Tier 3
-   `isPureRv32eBioInstr` restricts to `x0..x15` for `Kraken.RISCV.byteStep1` lifting.)
-2. **Illegal instructions** do not carry blocking phantom operands in `word[19:15]` or
-   `word[24:20]` (`E5` 17-cycle `pcpi_timeout` window).
-3. **Multi-core contention freedom** (for whole-block interleaving refinement): no two active
-   cores (nor host + core) write the same FIFO or conflicting set/clear bits of the same
-   GPIO/event bit on the exact same `aclk` edge (`E9`, `E10`).
+   FIFO (`x16..x19`) or event (`x30`) source operands (`E5`), dual-distinct-FIFO stall
+   drains (`E9.2a`), and combined FIFO + `x30` event-wait stall drains (`E9.2b`). (Tier 2
+   `bioWellFormedInstr` additionally excludes `E1`/`E3`/`E4` phantom reads for clean
+   Layer-B reasoning; Tier 3 `isPureRv32eBioInstr` restricts to `x0..x15` for
+   `Kraken.RISCV.byteStep1` lifting.)
+2. **Illegal / reserved encodings:** illegal instructions do not carry blocking phantom
+   operands in `word[19:15]` or `word[24:20]` (`E5` 17-cycle `pcpi_timeout` window), and
+   programs avoid RV32I/RV32C reserved encodings where `picorv32.v` omits strict legality
+   traps (`JALR` with `funct3 ≠ 0`, `C.LUI`/`C.ADDI16SP` with `nzimm = 0`, `C.LWSP x0`,
+   `C.JR x0`; `bioDecode` conservatively traps these via `Kraken.RISCV.decode32`/`decode16`).
+3. **Multi-core contention freedom** (for whole-block interleaving refinement): on any
+   single `aclk` edge,
+   - no two active writers among `{host, core 0..3}` write the same FIFO (`E9.1`),
+   - **at most one `event_set` writer (`x28` / host `SFR_EVENT_SET` / `dmareq`) and at
+     most one `event_clr` writer (`x29` / host `SFR_EVENT_CLR`) across `{host_p,
+     core 0..3}`** (`E10`: `qEventGlue` uses single 24-bit 5-way `priority_demux` blocks
+     that silently drop lower-priority writers even when targeting **disjoint** event bits,
+     `FifoEventGlue.lean:216-226`), and
+   - no simultaneous set and clear targeting the same GPIO or event bit (`E10` `scc_ff`
+     hold-on-tie).
 4. **Core enable stability** across in-flight BDMA reads (`E12` ECO #13) and host imem
    accesses only while `en_sync[j] = 0`.
 -/

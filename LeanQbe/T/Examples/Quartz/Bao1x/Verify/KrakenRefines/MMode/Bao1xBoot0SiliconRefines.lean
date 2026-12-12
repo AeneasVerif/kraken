@@ -31,24 +31,29 @@ Top-level Milestone 2B composition uniting:
   `SigCheckRunContract`, `erase_secrets`, `rust_entry`, SHA-512 KAT, 13 `COMBOHASH` tables,
   RFC 8032 Ed25519ph + burned-in root keys, and kernel-proved `v0.10.0` SHA-512 digests).
 
-Audit R86 hardened:
+Audit R86 & R92 hardened:
 - `Boot0ChipKrakenRel.m0LogRefines : M0LogRefines (m0EventsOf st.mmioLog) ext.m0Log` admits real
-  `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` M0 reads (`0x6000_340e`, `0x5000_0000..0x5000_00ff`)
-  over 32-bit AXI4-Lite M0 reads while preserving all `.write` events 1:1;
-- `Boot0QuartzTraceCoupled` requires `SiliconFunctionalPins`, `QuartzBoot0ClosedRun`, and
-  monotone per-cycle `Boot0ChipKrakenRel` coupling (`relAt t` for all `t ≤ k`, including `rel0`
-  at `(0, 0)` and `relEnd` at `(k, n)`);
-- Headline 1 genuinely consumes `hCoupled.run` via `quartzBoot0ClosedRun_regsMatchLatestM0`
-  (deriving `regsMatch` from `ValidRiscvM0Writes` rather than assuming it);
+  `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` / 16-bit aligned `LHU` M0 reads over 32-bit AXI4-Lite M0
+  reads while preserving all `.write` events 1:1; `SocStepView.M0LogBackedByPins` requires pin
+  backing for ALL M0 read/write widths (8/16/32-bit) with lane-aligned `ValidRiscvWriteLane`;
+- `Boot0QuartzTraceCoupled` requires `SiliconFunctionalPins`, `QuartzBoot0ClosedRun`, monotone
+  per-cycle `Boot0ChipKrakenRel` (`relAt t` for all `t ≤ k`), and commits bound to `tickToCycle`,
+  `extMipFn` (`extIrqPending`), and in-window (`stepOfCycle c = i`, `c ≤ t`) address-matched M1
+  `qCsrSubsys` / `adapter1` readback (`readRsp`, `arSel`, `mRready`, `mAr.addr`, `csrSubsysDatR`);
+- Headlines 1, 2, AND 3 ALL derive **`regsMatch`** from `QuartzBoot0ClosedRun` + empty initial
+  `m0Log` + lane-aligned `ValidRiscvM0Writes` / `ValidRiscvM0WritesSilicon` (NEVER assumed in
+  `Boot0EarlyInitPinWitness`!);
 - Headline 3 binds `env := extSocPeriphsMmioEnv extTrace tickToCycle extMipFn m1Read` across all
   silicon and Boot0 conjuncts (clearly distinguishing CEC-transferred silicon properties vs
   `Bao1xBoot0EndToEnd` properties on that hardware-backed `env`);
-- `boot0_trampoline_k2_n2_coupled` runs **2 genuinely active-clock (`aclkPos = 1#1`) cycles** of
-  the full `11,548`-FF `qBaochip1xSiliconWrap` advancing `CoreBridge.absPc` across `0x6000_0000 →
-  0x6000_0300 → 0x6000_0400` in lockstep with `Boot0Step` (`relAt 0/1/2`); and
+- `boot0_trampoline_k2_n2_coupled` starts from `boot0ConcreteTramp0Quartz` satisfying
+  `CoreBareMModeInv` (incl. `coreInvConcrete.holds`), POR CSRs (`mstatus = 0x1900`), and exact
+  `bao1x-boot0.img` `jal x0` slices in WB/MEM, draining those two pre-loaded stages across 2 live
+  `aclkPos = 1#1` cycles (`0x6000_0000 → 0x6000_0300 → 0x6000_0400`) in lockstep with `Boot0Step`
+  (honestly scoped: does NOT claim an unproved POR-to-trampoline ICache fetch/decode prefix); and
 - `baochip1xSilicon_boot0_closedRun_nonvacuity` explicitly labels `boot0EarlyInit_witness_bundle`
   as a standalone synthetic bus-model pin-replay witness while surfacing real active-clock
-  `qBaochip1xSiliconWrap` POR reset, active-clock `k = 2, n = 2` trampoline execution,
+  `qBaochip1xSiliconWrap` POR reset, active-clock `k = 2, n = 2` trampoline drain,
   `m0EventRefines_lbu_nonvacuous`, `coreMModeRefines_nonvacuous`, and `Bao1xBoot0EndToEnd`. -/
 
 set_option autoImplicit false
@@ -144,25 +149,60 @@ structure Boot0ChipKrakenRel
    tm.csr.load = 0#32 ∧ tm.csr.reload = BOOT0_TIMER0_RELOAD ∧
    tm.csr.en = 1#1 ∧ tm.csr.enable = 0#1)
 
-/-- Every committed M0 write during cycles `[0, k)` of a closed run uses a valid RISC-V
-`SB`/`SH`/`SW` byte strobe (`ValidRiscvStrb`), matching VexRiscv's `lsuByteMask` across all
-32-bit `SW` and 8-bit `SB` MMIO writes in `bao1x-boot0.img`. -/
+/-- Pure 32-bit on-chip M1 `qCsrSubsys` readback word (`CsrSubsys.lean:315-325`): OR-reduction
+of all 29 on-chip peripheral `readBank` registers (20 `irqBanks` + 9 peripherals). -/
+@[expose] def csrSubsysDatR (q : Baochip1xState.interp) : BitVec 32 :=
+  let irqOr16 : BitVec 16 := (List.finRange 20).foldl (fun acc (i : Fin 20) =>
+    acc ||| qget((qget(q.soc.csrSubsys.irqBanks).getD IrqBankState.default i.val)
+      .aclk.readBank.datR)) 0#16
+  irqOr16.zeroExtend 32 |||
+  qget(q.soc.csrSubsys.coreUser.readBank) ||| qget(q.soc.csrSubsys.csrWtest.readBank) |||
+  qget(q.soc.csrSubsys.d11cTime.readBank) |||
+  qget(q.soc.csrSubsys.mailbox.mailbox.readBank.datR) |||
+  qget(q.soc.csrSubsys.mailbox.mbClient.readBank.datR) |||
+  qget(q.soc.csrSubsys.resetStatus.readBank) |||
+  qget(q.soc.csrSubsys.ticktimerSusres.aclk.readBank26.datR) |||
+  qget(q.soc.csrSubsys.ticktimerSusres.aclk.readBank27.datR) |||
+  qget(q.soc.csrSubsys.cramsocTimer.readBank)
+
+/-- Single-cycle lane-aligned RISC-V M0 write predicate: whenever `ExtSocPeriphsState.step e cmd`
+commits a write (`wrCommit = true`), its effective `(effAwAddr, effWStrb)` pair satisfies
+`ValidRiscvWriteLane` (ruling out mismatched address/strobe lanes across simultaneous and
+decoupled `AW`/`W` commits). -/
+@[expose] def ValidRiscvM0WriteCmd (e : ExtSocPeriphsState) (cmd : ExtSocPeriphsCmd) : Prop :=
+  let awFire := (!e.awPending && e.bValid == 0#1) && (cmd.awValid == 1#1)
+  let wFire := (!e.wPending && e.bValid == 0#1) && (cmd.wValid == 1#1)
+  ((e.awPending || awFire) && (e.wPending || wFire) && (e.bValid == 0#1)) = true →
+    ValidRiscvWriteLane (if e.awPending then e.awAddr else cmd.awAddr)
+      (if e.wPending then e.wStrb else cmd.wStrb)
+
+/-- Every committed M0 write during cycles `[0, k)` of a closed Quartz run satisfies
+`ValidRiscvWriteLane` (`ValidRiscvM0WriteCmd`), matching VexRiscv's `lsuByteMask` across all
+32-bit `SW`, 16-bit `SH`, and 8-bit `SB` MMIO writes in `bao1x-boot0.img`. -/
 @[expose] def ValidRiscvM0Writes
-    (q0 : Baochip1xState.interp)
-    (inputs : Nat → Baochip1xSiliconWrapIn.interp)
+    (q0 : Baochip1xState.interp) (inputs : Nat → Baochip1xSiliconWrapIn.interp)
     (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState)
     (extTrace : Nat → ExtSocPeriphsState) (k : Nat) : Prop :=
   let effIn := boot0EffIn inputs ramTrace envTrace extTrace
-  ∀ t < k,
-    let cmd := pAxiCmdOfSiliconOut (projSiliconOut (qBaochip1xSiliconWrap.outAt q0 effIn t))
-    let e := extTrace t
-    ((!e.wPending && e.bValid == 0#1) && (cmd.wValid == 1#1)) = true → ValidRiscvStrb cmd.wStrb
+  ∀ t < k, ValidRiscvM0WriteCmd (extTrace t)
+    (pAxiCmdOfSiliconOut (projSiliconOut (qBaochip1xSiliconWrap.outAt q0 effIn t)))
+
+/-- Every committed M0 write during cycles `[0, k)` of a closed silicon netlist run satisfies
+`ValidRiscvWriteLane` (`ValidRiscvM0WriteCmd`). -/
+@[expose] def ValidRiscvM0WritesSilicon
+    (siliconStep : BitVec Baochip1xState.size → Baochip1xSiliconWrapIn.interp →
+                   BitVec Baochip1xState.size × BitVec 2319)
+    (a0 : BitVec Baochip1xState.size) (inputs : Nat → Baochip1xSiliconWrapIn.interp)
+    (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState)
+    (extTrace : Nat → ExtSocPeriphsState) (k : Nat) : Prop :=
+  let effIn := boot0EffIn inputs ramTrace envTrace extTrace
+  ∀ t < k, ValidRiscvM0WriteCmd (extTrace t)
+    (pAxiCmdOfSiliconOut (siliconOutAt siliconStep a0 effIn t))
 
 /-- Trace-specific early-init witness coupling an end-state `(qK, busEnd, extEnd)` and drained M0
 pin trace `(inps, outs, k)` to an ISA `Boot0.EarlyInitComplete` state `stEnd` (ZERO universal
-quantifiers!). Uses `SocStepView`'s `EarlyInitM0LogExt`, `M0LogBackedByPins`, `ExtPeriphsDrained`,
-and 17-register `M0NoClobberAfterInit` (with `udmaCtrl`, `428` `sceramTables`, and `combohashFunc`
-checked as append-only log history on `extEnd.m0Log`). -/
+quantifiers; `regsMatch` is NOT assumed here — Headlines 1–3 derive it directly from
+`QuartzBoot0ClosedRun` + `ValidRiscvM0Writes` via `quartzBoot0ClosedRun_regsMatchLatestM0`). -/
 structure Boot0EarlyInitPinWitness
     (qK : Baochip1xState.interp) (busEnd : Bao1xBusEnvState)
     (extEnd : ExtSocPeriphsState)
@@ -175,16 +215,14 @@ structure Boot0EarlyInitPinWitness
   extLog       : EarlyInitM0LogExt stEnd.mmioLog
   pinsBacked   : M0LogBackedByPins inps outs 0 k extEnd.m0Log
   extDrained   : ExtPeriphsDrained extEnd
-  regsMatch    : ∀ a v, InM0Addr a → LatestM0Write extEnd.m0Log a v →
-                   extEnd.regs (wordAlign32 a) = v
   noClobber    : M0NoClobberAfterInit extEnd.m0Log
 
 /-- Trace-specific stutter-and-commit coupling between a live `k`-cycle `QuartzBoot0ClosedRun`
 (with `SiliconFunctionalPins`) and a concrete `n`-step `Boot0Steps` ISA execution on the
-hardware-backed `extSocPeriphsMmioEnv`. Requires monotone cycle-to-ISA mapping `stepOfCycle`
-(`stepOfCycle 0 = 0`, `stepOfCycle k = n`, advancing by `0` or `1` per hardware cycle) and full
-`Boot0ChipKrakenRel` coupling at EVERY cycle `t ≤ k` (including `rel0` at `(0, 0)` and `relEnd`
-at `(k, n)`!). -/
+hardware-backed `extSocPeriphsMmioEnv`. Requires monotone `stepOfCycle`, full `Boot0ChipKrakenRel`
+at EVERY cycle `t ≤ k`, and on every committing cycle `t < k` binds `tickToCycle` to `t`,
+`extMipFn` to live `extIrqPending`, and every M1 read to an active non-reset (`aclkPos = 1`,
+`rst = 0`) in-window (`stepOfCycle c = i`, `c ≤ t`), address-matched `qCsrSubsys` `readRsp`! -/
 structure Boot0QuartzTraceCoupled
     (q0 : Baochip1xState.interp)
     (inputs : Nat → Baochip1xSiliconWrapIn.interp)
@@ -196,57 +234,61 @@ structure Boot0QuartzTraceCoupled
   pinsOk           : ∀ t < k, SiliconFunctionalPins (inputs t)
   run              : QuartzBoot0ClosedRun q0 inputs ramTrace envTrace extTrace k
   perCycleCoupling : ∃ stepOfCycle : Nat → Nat,
+                       let qAt := qBaochip1xSiliconWrap.stateAt q0
+                         (boot0EffIn inputs ramTrace envTrace extTrace)
                        stepOfCycle 0 = 0 ∧ stepOfCycle k = n ∧
                        (∀ t < k, stepOfCycle (t + 1) = stepOfCycle t ∨
                          stepOfCycle (t + 1) = stepOfCycle t + 1) ∧
-                       ∀ t ≤ k,
-                         Boot0ChipKrakenRel
-                           (qBaochip1xSiliconWrap.stateAt q0
-                             (boot0EffIn inputs ramTrace envTrace extTrace) t)
-                           (envTrace t) (extTrace t) (stTrace (stepOfCycle t))
+                       (∀ t ≤ k, Boot0ChipKrakenRel (qAt t) (envTrace t) (extTrace t)
+                         (stTrace (stepOfCycle t))) ∧
+                       (∀ t < k, stepOfCycle (t + 1) = stepOfCycle t + 1 →
+                         let i := stepOfCycle t
+                         tickToCycle (stTrace i).tick = t ∧
+                         extMipFn (stTrace i).tick =
+                           qget((qAt t) .vexCore.cpuAclk.csrTrap.file.irqCsrs.extIrqPending) ∧
+                         (∀ a v bits, isM1CsrAddr a = true →
+                           (stTrace (i + 1)).mmioLog = .read a v bits :: (stTrace i).mmioLog →
+                           ∃ c ≤ t, stepOfCycle c = i ∧
+                             qget((inputs c) .ticks.aclkPos) = 1#1 ∧
+                             qget((inputs c) .func.rst) = 0#1 ∧
+                             qget((qAt c) .soc.csrSubsys.bridge.axiliteState) =
+                               CsrBridgeFsm.readRsp.toQ ∧
+                             qget((qAt c) .soc.csrSubsys.bridge.arSel) = 1#1 ∧
+                             qget((qAt c) .soc.adapter1.rd.mRready) = 1#1 ∧
+                             wordAlign32 qget((qAt c) .soc.adapter1.rd.mAr.addr) = wordAlign32 a ∧
+                             m1Read (stTrace i).tick a bits =
+                               extractLaneBits (csrSubsysDatR (qAt c)) a bits))
   pcEntry0         : (stTrace 0).mach.pc = Boot0.pc64 Boot0.PC_ENTRY_TRAMP0
   mtvecInRom       : Boot0.inBoot0EntryPc (stTrace 0).mach.data.csrs.mtvec = true
   isaSteps         : ∀ i < n,
                        Boot0.Boot0Step (extSocPeriphsMmioEnv extTrace tickToCycle extMipFn m1Read)
                          (stTrace i) (stTrace (i + 1))
 
+section CoupledAccessors
+variable {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
+  {ramTrace : Nat → ChipRams18} {envTrace : Nat → Bao1xBusEnvState}
+  {extTrace : Nat → ExtSocPeriphsState} {k : Nat}
+  {tickToCycle : Nat → Nat} {extMipFn : Nat → BitVec 32}
+  {m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits}
+  {n : Nat} {stTrace : Nat → MmioState 32}
+
 theorem Boot0QuartzTraceCoupled.rel0
-    {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
-    {ramTrace : Nat → ChipRams18} {envTrace : Nat → Bao1xBusEnvState}
-    {extTrace : Nat → ExtSocPeriphsState} {k : Nat}
-    {tickToCycle : Nat → Nat} {extMipFn : Nat → BitVec 32}
-    {m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits}
-    {n : Nat} {stTrace : Nat → MmioState 32}
     (hC : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace) :
     Boot0ChipKrakenRel q0 (envTrace 0) (extTrace 0) (stTrace 0) := by
-  obtain ⟨f, h0, _, _, hRel⟩ := hC.perCycleCoupling
-  have h := hRel 0 (Nat.zero_le k)
-  rwa [h0] at h
+  obtain ⟨f, h0, _, _, hRel, _⟩ := hC.perCycleCoupling
+  have h := hRel 0 (Nat.zero_le k); rwa [h0] at h
 
 theorem Boot0QuartzTraceCoupled.relEnd
-    {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
-    {ramTrace : Nat → ChipRams18} {envTrace : Nat → Bao1xBusEnvState}
-    {extTrace : Nat → ExtSocPeriphsState} {k : Nat}
-    {tickToCycle : Nat → Nat} {extMipFn : Nat → BitVec 32}
-    {m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits}
-    {n : Nat} {stTrace : Nat → MmioState 32}
     (hC : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace) :
     Boot0ChipKrakenRel
       (qBaochip1xSiliconWrap.stateAt q0 (boot0EffIn inputs ramTrace envTrace extTrace) k)
       (envTrace k) (extTrace k) (stTrace n) := by
-  obtain ⟨f, _, hk, _, hRel⟩ := hC.perCycleCoupling
-  have h := hRel k (Nat.le_refl k)
-  rwa [hk] at h
+  obtain ⟨f, _, hk, _, hRel, _⟩ := hC.perCycleCoupling
+  have h := hRel k (Nat.le_refl k); rwa [hk] at h
 
 theorem Boot0QuartzTraceCoupled.to_boot0Steps
-    {q0 : Baochip1xState.interp} {inputs : Nat → Baochip1xSiliconWrapIn.interp}
-    {ramTrace : Nat → ChipRams18} {envTrace : Nat → Bao1xBusEnvState}
-    {extTrace : Nat → ExtSocPeriphsState} {k : Nat}
-    {tickToCycle : Nat → Nat} {extMipFn : Nat → BitVec 32}
-    {m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits}
-    {n : Nat} {stTrace : Nat → MmioState 32}
     (hC : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace) :
     Boot0.Boot0Steps (extSocPeriphsMmioEnv extTrace tickToCycle extMipFn m1Read) n
@@ -257,10 +299,11 @@ theorem Boot0QuartzTraceCoupled.to_boot0Steps
     induction m with
     | zero => exact .refl (cfg := Boot0.bao1xCfg) (stTrace 0)
     | succ j ih =>
-      have hStep := hC.isaSteps j (by omega)
       exact MmioByteSteps.trans (ih (by omega))
-        (.step hStep (.refl (cfg := Boot0.bao1xCfg) (stTrace (j + 1))))
+        (.step (hC.isaSteps j (by omega)) (.refl (cfg := Boot0.bao1xCfg) (stTrace (j + 1))))
   exact hGo n (Nat.le_refl n)
+
+end CoupledAccessors
 
 /-! ## 2. Core Bridge Lemmas (`EarlyInitComplete` → `Boot0QuartzInitState`, Pins, `ExtSoc`) -/
 
@@ -318,43 +361,26 @@ private theorem latestM0Write_of_cons_read {evAddr evVal : BitVec 32} {evW : Nat
 
 private theorem extSocStep_regsMatchLatestM0 (e : ExtSocPeriphsState) (cmd : ExtSocPeriphsCmd)
     (hRegs : ∀ a v, InM0Addr a → LatestM0Write e.m0Log a v → e.regs (wordAlign32 a) = v)
-    (hStrb : e.wPending = true → ValidRiscvStrb e.wStrb)
-    (hValid : ((!e.wPending && e.bValid == 0#1) && (cmd.wValid == 1#1)) = true →
-      ValidRiscvStrb cmd.wStrb) :
-    (∀ a v, InM0Addr a → LatestM0Write (e.step cmd).m0Log a v →
-      (e.step cmd).regs (wordAlign32 a) = v) ∧
-    ((e.step cmd).wPending = true → ValidRiscvStrb (e.step cmd).wStrb) := by
+    (hValid : ValidRiscvM0WriteCmd e cmd) :
+    ∀ a v, InM0Addr a → LatestM0Write (e.step cmd).m0Log a v →
+      (e.step cmd).regs (wordAlign32 a) = v := by
   rcases e with ⟨regs, rr, awP, awA, wP, wD, wS, bV, rV, rD, m0L⟩
-  dsimp only at hRegs hStrb hValid
+  dsimp only [ValidRiscvM0WriteCmd] at hRegs hValid
   unfold ExtSocPeriphsState.step; dsimp only
   let awFire : Bool := (!awP && bV == 0#1) && (cmd.awValid == 1#1)
   let wFire : Bool := (!wP && bV == 0#1) && (cmd.wValid == 1#1)
-  let hasAw : Bool := awP || awFire
-  let hasW : Bool := wP || wFire
   let effAwA : BitVec 32 := if awP = true then awA else cmd.awAddr
   let effWD : BitVec 32 := if wP = true then wD else cmd.wData
   let effWS : BitVec 4 := if wP = true then wS else cmd.wStrb
-  let wrCommit : Bool := hasAw && hasW && (bV == 0#1)
+  let wrCommit : Bool := (awP || awFire) && (wP || wFire) && (bV == 0#1)
   let arFire : Bool := (rV == 0#1) && (cmd.arValid == 1#1)
-  have hEffV : hasW = true → ValidRiscvStrb effWS := by
-    intro hHW; cases hWP : wP
-    · simp only [hasW, hWP, Bool.false_or] at hHW
-      dsimp only [effWS]; simp only [hWP, Bool.false_eq_true, ↓reduceIte]
-      exact hValid (by simpa [wFire, hWP] using hHW)
-    · dsimp only [effWS]; simp only [hWP, ↓reduceIte]; exact hStrb hWP
-  have hNextV : hasW = true → ValidRiscvStrb (if wFire = true then cmd.wStrb else wS) := by
-    intro hHW; cases hWF : wFire
-    · simp only [hasW, hWF, Bool.or_false] at hHW
-      simp only [Bool.false_eq_true, ↓reduceIte]; exact hStrb hHW
-    · simp only [↓reduceIte]; exact hValid hWF
   have hStepWr : wrCommit = true →
       ∀ a v, InM0Addr a → LatestM0Write (m0WriteEvent effAwA effWD effWS :: m0L) a v →
         (if wordAlign32 a == wordAlign32 effAwA then
           applyStrb32 (regs (wordAlign32 a)) effWD effWS
          else regs (wordAlign32 a)) = v := by
     intro hWr a v hM0 hLat
-    have hHW : hasW = true := by simp only [wrCommit, Bool.and_eq_true] at hWr; exact hWr.1.2
-    have hVS : ValidRiscvStrb effWS := hEffV hHW
+    have hVS : ValidRiscvStrb effWS := (hValid hWr).validStrb
     rcases hLat with ⟨pfx, sfx, hEq, hNoClob⟩
     cases pfx with
     | nil =>
@@ -382,7 +408,7 @@ private theorem extSocStep_regsMatchLatestM0 (e : ExtSocPeriphsState) (cmd : Ext
         simp only [↓reduceIte, applyStrb32_full]
       · simp only [beq_eq_false_iff_ne.mpr hWa, Bool.false_eq_true, ↓reduceIte, hOld]
   change
-    (∀ a v, InM0Addr a →
+    ∀ a v, InM0Addr a →
       LatestM0Write
         (if arFire = true then
           MmioEvent.read cmd.arAddr _ 32 ::
@@ -391,24 +417,21 @@ private theorem extSocStep_regsMatchLatestM0 (e : ExtSocPeriphsState) (cmd : Ext
           if wrCommit = true then m0WriteEvent effAwA effWD effWS :: m0L else m0L) a v →
       (if wrCommit = true then
         fun x => if x == wordAlign32 effAwA then applyStrb32 (regs x) effWD effWS else regs x
-       else regs) (wordAlign32 a) = v) ∧
-    ((if wrCommit = true then false else hasW) = true →
-      ValidRiscvStrb (if wFire = true then cmd.wStrb else wS))
+       else regs) (wordAlign32 a) = v
   cases hWr : wrCommit <;> cases hAr : arFire
-  · simp only [Bool.false_eq_true, ↓reduceIte]; exact ⟨hRegs, hNextV⟩
+  · simp only [Bool.false_eq_true, ↓reduceIte]; exact hRegs
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact ⟨fun a v hM0 hL => hRegs a v hM0 (latestM0Write_of_cons_read hL), hNextV⟩
+    exact fun a v hM0 hL => hRegs a v hM0 (latestM0Write_of_cons_read hL)
   · simp only [Bool.false_eq_true, ↓reduceIte]
-    exact ⟨fun a v hM0 hL => hStepWr hWr a v hM0 hL, fun h => by cases h⟩
+    exact fun a v hM0 hL => hStepWr hWr a v hM0 hL
   · simp only [↓reduceIte]
-    exact ⟨fun a v hM0 hL => hStepWr hWr a v hM0 (latestM0Write_of_cons_read hL),
-      fun h => by cases h⟩
+    exact fun a v hM0 hL => hStepWr hWr a v hM0 (latestM0Write_of_cons_read hL)
 
 /-- **Bridge Lemma 2 (`quartzBoot0ClosedRun_regsMatchLatestM0`, `<= std3`):**
-Proves that at cycle `k` of ANY `QuartzBoot0ClosedRun` starting from empty `m0Log` with valid
-RISC-V `SB`/`SH`/`SW` byte strobes (`ValidRiscvM0Writes`), every M0 register whose latest write
-in `(extTrace k).m0Log` is a 32-bit write (`LatestM0Write`) holds that exact value in
-`(extTrace k).regs` — cleanly supporting all `18` `SB` UART writes in `bao1x-boot0.img`! -/
+Proves that at cycle `k` of ANY `QuartzBoot0ClosedRun` starting from empty `m0Log` with
+lane-aligned RISC-V `SB`/`SH`/`SW` writes (`ValidRiscvM0Writes`), every M0 register whose latest
+write in `(extTrace k).m0Log` is a 32-bit write (`LatestM0Write`) holds that exact value in
+`(extTrace k).regs` — cleanly supporting all `SB`/`SH`/`SW` writes in `bao1x-boot0.img`! -/
 theorem quartzBoot0ClosedRun_regsMatchLatestM0
     {q0 : Baochip1xState.interp}
     {inputs : Nat → Baochip1xSiliconWrapIn.interp}
@@ -416,38 +439,33 @@ theorem quartzBoot0ClosedRun_regsMatchLatestM0
     {extTrace : Nat → ExtSocPeriphsState} {k : Nat}
     (hRun : QuartzBoot0ClosedRun q0 inputs ramTrace envTrace extTrace k)
     (hEmpty0 : (extTrace 0).m0Log = [])
-    (hWIdle0 : (extTrace 0).wPending = false)
     (hValid : ValidRiscvM0Writes q0 inputs ramTrace envTrace extTrace k) :
     ∀ a v, InM0Addr a → LatestM0Write (extTrace k).m0Log a v →
       (extTrace k).regs (wordAlign32 a) = v := by
-  have hGo : ∀ m ≤ k,
-      (∀ a v, InM0Addr a → LatestM0Write (extTrace m).m0Log a v →
-        (extTrace m).regs (wordAlign32 a) = v) ∧
-      ((extTrace m).wPending = true → ValidRiscvStrb (extTrace m).wStrb) := by
+  have hGo : ∀ m ≤ k, ∀ a v, InM0Addr a → LatestM0Write (extTrace m).m0Log a v →
+      (extTrace m).regs (wordAlign32 a) = v := by
     intro m hm
     induction m with
     | zero =>
-      refine ⟨fun a v _ hL => ?_, fun h => by rw [hWIdle0] at h; cases h⟩
-      rcases hL with ⟨pfx, sfx, hEq, _⟩
-      rw [hEmpty0] at hEq
-      cases pfx <;> cases hEq
+      intro a v _ hL; rcases hL with ⟨pfx, _, hEq, _⟩; rw [hEmpty0] at hEq; cases pfx <;> cases hEq
     | succ t ih =>
-      obtain ⟨hRegsT, hStrbT⟩ := ih (by omega)
       have hStep := (hRun t (by omega)).2.2
-      dsimp only [ExtSocPeriphsStep] at hStep
-      rw [hStep]
-      exact extSocStep_regsMatchLatestM0 (extTrace t) _ hRegsT hStrbT (hValid t (by omega))
-  exact (hGo k (Nat.le_refl k)).1
+      dsimp only [ExtSocPeriphsStep] at hStep; rw [hStep]
+      exact extSocStep_regsMatchLatestM0 (extTrace t) _ (ih (by omega)) (hValid t (by omega))
+  exact hGo k (Nat.le_refl k)
 
 /-- **Bridge Lemma 3 (`earlyInitPinWitness_to_init`, `<= std3`):**
-Lifts `Boot0EarlyInitPinWitness` via `SocStepView.extHwInit_and_periphs_of_earlyInit` and
-`earlyInit_to_boot0QuartzInitState` into all 4 hardware-init guarantees: `Boot0QuartzInitState`,
-`ExtHwInitOnPins`, `ExtSocPeriphsInitialized`, and `ExtPeriphsDrained`! -/
+Lifts `Boot0EarlyInitPinWitness` plus a derived `hRegsMatch` via
+`SocStepView.extHwInit_and_periphs_of_earlyInit` and `earlyInit_to_boot0QuartzInitState` into all
+4 hardware-init guarantees: `Boot0QuartzInitState`, `ExtHwInitOnPins`, `ExtSocPeriphsInitialized`,
+and `ExtPeriphsDrained`! -/
 theorem earlyInitPinWitness_to_init
     {qK : Baochip1xState.interp} {busEnd : Bao1xBusEnvState} {extEnd : ExtSocPeriphsState}
     {inps : Nat → Baochip1xSiliconWrapIn.interp} {outs : Nat → BitVec 2319}
     {k : Nat} {stEnd : MmioState 32}
-    (hW : Boot0EarlyInitPinWitness qK busEnd extEnd inps outs k stEnd) :
+    (hW : Boot0EarlyInitPinWitness qK busEnd extEnd inps outs k stEnd)
+    (hRegsMatch : ∀ a v, InM0Addr a → LatestM0Write extEnd.m0Log a v →
+      extEnd.regs (wordAlign32 a) = v) :
     Boot0QuartzInitState qK ∧
     ExtHwInitOnPins boot0SceramWord inps outs k ∧
     ExtSocPeriphsInitialized boot0SceramWord extEnd ∧
@@ -458,7 +476,7 @@ theorem earlyInitPinWitness_to_init
       (m0LogBackedByPins_of_refines hW.relEnd.m0LogRefines hW.pinsBacked)
   have hRegAt : ∀ a v, InM0Addr a → LatestM0Write stEnd.mmioLog a v →
       extEnd.regs (wordAlign32 a) = v := fun a v hM0 hLat =>
-    hW.regsMatch a v hM0
+    hRegsMatch a v hM0
       ((latestM0Write_iff_of_refines hW.relEnd.m0LogRefines a v).mp
         (latestM0Write_m0EventsOf hM0 hLat))
   have hLogMem : ∀ a v, InM0Addr a → MmioEvent.write a v 32 ∈ stEnd.mmioLog →
@@ -503,24 +521,15 @@ theorem earlyInitPinWitness_to_init
     have f {a v} (hm : inM0AddrBool a = true)
         (hl : LatestM0Write (m0EventsOf stEnd.mmioLog) a v) :=
       hLift a v ((inM0AddrBool_eq_true_iff a).mp hm) hl
-    exact
-      { rrcSecMode := f (by decide) hNoClobM0Kr.rrcSecMode
-      , sysctrlCguSel0 := f (by decide) hNoClobM0Kr.sysctrlCguSel0
-      , sysctrlPllMn := f (by decide) hNoClobM0Kr.sysctrlPllMn
-      , sysctrlPllF := f (by decide) hNoClobM0Kr.sysctrlPllF
-      , sysctrlPllQ := f (by decide) hNoClobM0Kr.sysctrlPllQ
-      , sysctrlPllCtl := f (by decide) hNoClobM0Kr.sysctrlPllCtl
-      , aoSysctrlPmu0 := f (by decide) hNoClobM0Kr.aoSysctrlPmu0
-      , aoSysctrlPmu1 := f (by decide) hNoClobM0Kr.aoSysctrlPmu1
-      , duartDiv := f (by decide) hNoClobM0Kr.duartDiv
-      , duartCtrl := f (by decide) hNoClobM0Kr.duartCtrl
-      , sram0Wait := f (by decide) hNoClobM0Kr.sram0Wait
-      , ramSecParity := f (by decide) hNoClobM0Kr.ramSecParity
-      , sensorcCtrl := f (by decide) hNoClobM0Kr.sensorcCtrl
-      , sensorcMask := f (by decide) hNoClobM0Kr.sensorcMask
-      , meshKey0 := f (by decide) hNoClobM0Kr.meshKey0
-      , meshKey1 := f (by decide) hNoClobM0Kr.meshKey1
-      , combohashAr := f (by decide) hNoClobM0Kr.combohashAr }
+    exact ⟨f (by decide) hNoClobM0Kr.rrcSecMode, f (by decide) hNoClobM0Kr.sysctrlCguSel0,
+      f (by decide) hNoClobM0Kr.sysctrlPllMn, f (by decide) hNoClobM0Kr.sysctrlPllF,
+      f (by decide) hNoClobM0Kr.sysctrlPllQ, f (by decide) hNoClobM0Kr.sysctrlPllCtl,
+      f (by decide) hNoClobM0Kr.aoSysctrlPmu0, f (by decide) hNoClobM0Kr.aoSysctrlPmu1,
+      f (by decide) hNoClobM0Kr.duartDiv, f (by decide) hNoClobM0Kr.duartCtrl,
+      f (by decide) hNoClobM0Kr.sram0Wait, f (by decide) hNoClobM0Kr.ramSecParity,
+      f (by decide) hNoClobM0Kr.sensorcCtrl, f (by decide) hNoClobM0Kr.sensorcMask,
+      f (by decide) hNoClobM0Kr.meshKey0, f (by decide) hNoClobM0Kr.meshKey1,
+      f (by decide) hNoClobM0Kr.combohashAr⟩
   obtain ⟨hPins, hExtInit⟩ :=
     extHwInit_and_periphs_of_earlyInit hW.earlyInit hW.extLog hBackAll hRegAt hLogMem hNoClobAll
   exact ⟨hQInit, hPins, hExtInit, hW.extDrained⟩
@@ -565,7 +574,6 @@ theorem baochip1xQuartz_boot0_earlyInit_and_security
     (hCoupled : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace)
     (hEmpty0 : (extTrace 0).m0Log = [])
-    (hWIdle0 : (extTrace 0).wPending = false)
     (hValidStrb : ValidRiscvM0Writes q0 inputs ramTrace envTrace extTrace k)
     (hMtvec : (stTrace n).mach.data.csrs.mtvec = BOOT0_MTVEC_ADDR)
     (hM1 : Boot0M1InitRegisters
@@ -622,10 +630,10 @@ theorem baochip1xQuartz_boot0_earlyInit_and_security
       (∃ N, Boot0.Boot0Steps env N st0 stTrap) ∧ Boot0.TrappedInBoot0 env stTrap) := by
   extract_lets effIn qK qOuts env
   have hRegsMatch :=
-    quartzBoot0ClosedRun_regsMatchLatestM0 hCoupled.run hEmpty0 hWIdle0 hValidStrb
+    quartzBoot0ClosedRun_regsMatchLatestM0 hCoupled.run hEmpty0 hValidStrb
   have hInitW : Boot0EarlyInitPinWitness qK (envTrace k) (extTrace k) effIn qOuts k (stTrace n) :=
-    ⟨hCoupled.relEnd, hMtvec, hM1, hEarly, hExtLog, hPinsBacked, hExtDrained, hRegsMatch, hNoClob⟩
-  obtain ⟨hQInit, hPinsInit, hExtInit, hDrained⟩ := earlyInitPinWitness_to_init hInitW
+    ⟨hCoupled.relEnd, hMtvec, hM1, hEarly, hExtLog, hPinsBacked, hExtDrained, hNoClob⟩
+  obtain ⟨hQInit, hPinsInit, hExtInit, hDrained⟩ := earlyInitPinWitness_to_init hInitW hRegsMatch
   have hPc0 : CoreBridge.absPc qget(q0.vexCore.cpuAclk) = Boot0.PC_ENTRY_TRAMP0 := by
     have hEq := congrArg (fun x : Int64 => x.toBitVec.setWidth 32)
       (hCoupled.rel0.pcEq.symm.trans hCoupled.pcEntry0)
@@ -673,6 +681,8 @@ theorem baochip1xSilicon_boot0_earlyInit_of_cert
     (stEnd : MmioState 32)
     (hPins : ∀ t < k, SiliconFunctionalPins (inputs t))
     (hSiRun : SiliconBoot0ClosedRun siliconStep a0 inputs ramTrace envTrace extTrace k)
+    (hEmpty0 : (extTrace 0).m0Log = [])
+    (hValidWr : ValidRiscvM0WritesSilicon siliconStep a0 inputs ramTrace envTrace extTrace k)
     (hInitW :
       let bij := Classical.choice hCert.bijection.2.2
       let q0 := unpackSiliconState bij invBit a0
@@ -711,13 +721,19 @@ theorem baochip1xSilicon_boot0_earlyInit_of_cert
     have hOt := hOutEqK t ht
     rw [← hEffEq] at hOt
     rwa [← hOt] at hs
+  have hValidQ : ValidRiscvM0Writes (unpackSiliconState bij invBit a0)
+      inputs ramTrace envTrace extTrace k := fun t ht => by
+    have hOt := hOutEqK t ht
+    rw [← hEffEq] at hOt
+    rw [hOt]; exact hValidWr t ht
   have hDrained : ExtPeriphsDrained (extTrace k) := (hInitW hQRun).extDrained
   have hBase : Boot0SiliconInitState bij invBit (siliconStateAt siliconStep a0 effIn k) ∧
       ExtHwInitOnPins boot0SceramWord effIn (fun t => siliconOutAt siliconStep a0 effIn t) k ∧
       ExtSocPeriphsInitialized boot0SceramWord (extTrace k) :=
     siliconBoot0ClosedRun_transfers_init_of_cert hCert boot0SceramWord a0 inputs
       ramTrace envTrace extTrace k hPins hSiRun fun hQR =>
-        let ⟨hQI, hPI, hEI, _⟩ := earlyInitPinWitness_to_init (hInitW hQR)
+        let hRegsM := quartzBoot0ClosedRun_regsMatchLatestM0 hQR hEmpty0 hValidQ
+        let ⟨hQI, hPI, hEI, _⟩ := earlyInitPinWitness_to_init (hInitW hQR) hRegsM
         ⟨hQI, hPI, hEI⟩
   refine ⟨hBase.1, hBase.2.1, hBase.2.2, hDrained, fun hPinK hRstK hAclkK => ?_⟩
   have hBasePinsSucc : ∀ t < k + 1, SiliconFunctionalPins (baseIn t) := by
@@ -761,8 +777,9 @@ run's external peripheral trace `extTrace` across all conjuncts:
   3. **Aperture Routing, `Kraken ↔ VexRiscv` Decoder Agreement, & `AuditCaveats` Discharge**,
   4. **Full Non-Cryptographic Boot Security** (`Boot0PolicyExecution`, `RustEntryBootRun` under
      `SigCheckRunContract`, `RustEntryRejectRun`, and whole-binary non-escape on `env`),
-  5. **Cryptographic KAT, 13 `COMBOHASH` Tables (`428` words), `bao1x-boot1.img` ABI, & Burned-In
-     Root Keys**, and
+  5. **Cryptographic KAT, 13 `COMBOHASH` Tables (`428` words), `bao1x-boot1.img` ABI, Burned-In
+     Root Keys, & Zero-Oracle RFC 8032 Finale (`Phase2BEd25519FinaleVerified` incl.
+     `bao1xBoot0_rustEntry_rfc8032_endToEnd` directly on hardware-backed `env`)**, and
   6. **Official `v0.10.0` (`5397e1b48`) `baobit` Kernel-Proved SHA-512 Identity** (128 KiB
      partition digest `a0680a73...` and `92,528`-byte code-only digest `563802e7...`). -/
 theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
@@ -799,6 +816,8 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
        (k n : Nat) (stTrace : Nat → MmioState 32),
        (∀ t < k, SiliconFunctionalPins (inputs t)) →
        SiliconBoot0ClosedRun siliconStep a0 inputs ramTrace envTrace extTrace k →
+       (extTrace 0).m0Log = [] →
+       ValidRiscvM0WritesSilicon siliconStep a0 inputs ramTrace envTrace extTrace k →
        (let bij := Classical.choice hCert.bijection.2.2
         let q0 := unpackSiliconState bij invBit a0
         let effIn := boot0EffIn inputs ramTrace envTrace extTrace
@@ -860,7 +879,7 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
      (∀ (spMain : BitVec 32) (st0 stTrap : MmioState 32),
         Boot0.RustEntryRejectRun env spMain st0 stTrap →
         (∃ N, Boot0.Boot0Steps env N st0 stTrap) ∧ Boot0.TrappedInBoot0 env stTrap)) ∧
-    -- 5. Crypto KAT, 13 `COMBOHASH` tables, `bao1x-boot1.img` ABI, & burned-in root keys
+    -- 5. Crypto KAT, 13 `COMBOHASH` tables, `bao1x-boot1.img` ABI, root keys, & RFC 8032 Finale
     ((Boot0.boot0ReadU32s 0x145c4 8 = LeanQbe.T.Examples.Crypto.HmacHkdf.H0.toWords ∧
       LeanQbe.T.Examples.Crypto.Sha512.Spec.sha512 Boot0.boot0Sha512KatInput =
         Boot0.boot0Sha512KatExpected ∧
@@ -871,7 +890,8 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
       Boot0.UNSIGNED_LEN + Boot0.bao1xBoot1Header.signedLen.toNat = Boot0.bao1xBoot1Size) ∧
      (∀ k : Fin 4,
        Boot0.rfc8032Ed25519phStrictOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk ∧
-       Boot0.rfc8032Ed25519phOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk)) ∧
+       Boot0.rfc8032Ed25519phOracle.validPubkey (Boot0.bao1xBoot0Pubkeys k).pk) ∧
+     Boot0.Phase2BEd25519FinaleVerified env) ∧
     -- 6. Official `v0.10.0` (`5397e1b48`) `baobit` kernel-proved SHA-512 digests
     (Boot0.bao1xBoot0Bytes.size = 93296 ∧
      LeanQbe.T.Examples.Crypto.Sha512.Spec.sha512 Boot0.bao1xBoot0PartitionBytes =
@@ -891,10 +911,10 @@ theorem baochip1xSilicon_boot0_security_and_crypto_of_cert
       hCry.1.combohashTables.1, hCry.1.combohashTables.2.2.2.1⟩,
      ⟨hCry.2.1.handoffAbi.1.2.2.2.1, hCry.2.1.handoffAbi.1.2.2.2.2.1,
       hCry.2.1.handoffAbi.1.2.2.2.2.2.1⟩,
-     hCry.2.2.1⟩, hV01⟩
-  intro a0 inputs ramTrace envTrace k n stTrace hPins hSiRun hCW
+     hCry.2.2.1, hCry.2.2.2.2.2.finale⟩, hV01⟩
+  intro a0 inputs ramTrace envTrace k n stTrace hPins hSiRun hEmpty0 hValidWr hCW
   have hInit := baochip1xSilicon_boot0_earlyInit_of_cert hCert a0 inputs ramTrace envTrace extTrace
-    k (stTrace n) hPins hSiRun (fun hQ => (hCW hQ).2)
+    k (stTrace n) hPins hSiRun hEmpty0 hValidWr (fun hQ => (hCW hQ).2)
   refine ⟨hInit.1, hInit.2.1, hInit.2.2.1, hInit.2.2.2.1, hInit.2.2.2.2, fun hDisc => ?_⟩
   let bij := Classical.choice hCert.bijection.2.2
   let effIn := boot0EffIn inputs ramTrace envTrace extTrace
@@ -1034,14 +1054,15 @@ private def boot0TrampCsrFile : CsrFileRec :=
   { (CsrFileRec.ofQ CsrFile.default) with
       privilege := Arch.VexRiscv.PrivMode.machine
       mstatus   := { (CsrFileRec.ofQ CsrFile.default).mstatus with
-                       mpp := Arch.VexRiscv.PrivMode.machine }
+                       mpp := Arch.VexRiscv.PrivMode.machine
+                       spp := 1#1 }
       satp      := { mode := 0#1, asid := 0#9, ppn := 0#22 }
       mTrap     := { (CsrFileRec.ofQ CsrFile.default).mTrap with
                        tvecBase := BOOT0_RESET_PC.extractLsb' 2 30
                        tvecMode := 0#2 } }
 
 private def boot0TrampKrakenCsrs : Kraken.RISCV.CsrFile 32 :=
-  { mstatus := 0x0000_1800#32, mtvec := BOOT0_RESET_PC }
+  { mstatus := 0x0000_1900#32, mtvec := BOOT0_RESET_PC }
 
 private def mkTrampMmioState (pc : BitVec 32) (tk : Nat) : MmioState 32 where
   mach := { data := { regs := ({} : RegFile 32), dmem := Boot0.boot0ConcreteDmem,
@@ -1050,11 +1071,15 @@ private def mkTrampMmioState (pc : BitVec 32) (tk : Nat) : MmioState 32 where
   mmioLog := []
   tick := tk
 
-/-- Concrete `11,548`-FF `Baochip1xState` at Boot0 entry `absPc = 0x6000_0000` with POR-reset
-CSRs (`mtvec = 0x6000_0000`, `mstatus = 0x1800`, M-mode, `satp = 0`), idle SoC crossbar/adapters,
-and the two entry-trampoline `jal x0` instructions in WB (`0x6000_0000`) and MEM (`0x6000_0300`)
-with `PC_START` (`0x6000_0400`) in decode — retired across 2 live `aclkPos = 1#1` cycles of
-`qBaochip1xSiliconWrap` in `boot0_trampoline_k2_n2_coupled`. -/
+/-- Concrete `11,548`-FF `Baochip1xState` at Boot0 entry `absPc = 0x6000_0000` satisfying
+`CoreBareMModeInv` (incl. `coreInvConcrete.holds`: post-flush ICache/DCache with `loaderWays = 1#4`
+and `flushCounter = 0x80#8`, `dbusAxi.forkAddrEn = forkDataEn = 1#1`), POR-reset CSRs
+(`mtvec = 0x6000_0000`, `mstatus = 0x1900` with `mpp = 3, spp = 1`, M-mode, `satp = 0`), idle SoC
+crossbar/adapters, and the exact `sliceWbInst`/`sliceMemInst` slices of `bao1x-boot0.img`'s two
+entry `jal x0` instructions (`0x3000_006f` in WB at `0x6000_0000`, `0x1000_006f` in MEM at
+`0x6000_0300`, `PC_START` in decode). Scope: `boot0_trampoline_k2_n2_coupled` drains these two
+pre-loaded WB/MEM stages across 2 live `aclkPos = 1#1` cycles of `qBaochip1xSiliconWrap` (does NOT
+prove a POR-to-trampoline ICache fetch/decode prefix from `bao1x-boot0.img`). -/
 def boot0ConcreteTramp0Quartz : Baochip1xState.interp :=
   let wbCtrl : StageRegs.WbCtrlRec := ⟨EnvCtrl.none.toQ, 0#1, 0#1, 0#1, 0#1, 0#1, 0#1⟩
   let ft : Fetch.FetchStateRec :=
@@ -1064,19 +1089,30 @@ def boot0ConcreteTramp0Quartz : Baochip1xState.interp :=
     { decodePc := Boot0.PC_START, bufData := 0#16, bufValid := 0#1, bufValidLatch := 0#1,
       throw2Latch := 0#1, throw2Reg := 0#1 }
   let mem : StageRegs.MemStageRec :=
-    { valid := 1#1, pc := Boot0.PC_ENTRY_TRAMP1, inst := ⟨0#2, 0#2, 0#2, 0#3, 0#5⟩,
+    { valid := 1#1, pc := Boot0.PC_ENTRY_TRAMP1, inst := ⟨0#2, 1#2, 0#2, 0#3, 0#5⟩,
       ctrl := ⟨wbCtrl, 0#1, 0#1, 0#1, ShiftCtrl.disable.toQ⟩, rs1 := 0#32, branchDo := 0#1,
       rfData := 0#32, storeData := 0#32, shiftRight := 0#32, branchCalcHi31 := 0#31 }
   let wb : StageRegs.WbStageRec :=
-    { valid := 1#1, pc := Boot0.PC_ENTRY_TRAMP0, inst := ⟨0#2, 0#3, 0#5⟩, ctrl := wbCtrl,
+    { valid := 1#1, pc := Boot0.PC_ENTRY_TRAMP0, inst := ⟨3#2, 0#3, 0#5⟩, ctrl := wbCtrl,
       rfData := 0#32, storeData := 0#32 }
   let stgs : StageRegs.PipeStagesStateRec :=
     ⟨StageRegs.ExStageRec.ofQ (QType.default _), mem, wb, ⟨0#1, 0#1⟩⟩
   let rf : RegFile.RegFileStateRec := ⟨0#1, ⟨0#1, 0#5, 0#32⟩, QVec.replicate 32 0#32⟩
+  let ic : ICache.ICacheStateRec :=
+    ⟨ICache.ICacheDecodeStateRec.ofQ (QType.default _),
+      ⟨0#1, 0#27, 0#1, 0#1, 0x80#8, 1#1, 0#1, 0#2, 0#2⟩⟩
+  let dc : DataCache.DataCacheStateRec :=
+    ⟨DataCache.DCacheStageARec.ofQ (QType.default _),
+      DataCache.DCacheMmuRspRec.ofQ (QType.default _),
+      DataCache.DCacheStageBRec.ofQ (QType.default _),
+      ⟨0#32, 0#1, 0#1, 0x80#8, 0#1, 0#1, 0#1, 0#1, 0#3, 1#4, 0#1, 0#1⟩⟩
+  let axi : DbusAxi.DbusAxiStateRec :=
+    ⟨DbusAxi.DbusCmdStageRec.ofQ (QType.default _), DbusAxi.DbusCmdStageRec.ofQ (QType.default _),
+      0#3, 0#1, 1#1, 1#1, DbusAxi.DbusRspRec.ofQ (QType.default _)⟩
   let cpu0 : CpuAclkState.interp :=
     (ft.toQ, dec.toQ, stgs.toQ, rf.toQ, QType.default _, QType.default _,
      (boot0TrampCsrFile.toQ, (CsrTrap.CsrMicroRec.ofQ (QType.default _)).toQ, ()),
-     QType.default _, QType.default _, QType.default _, QType.default _, ())
+     QType.default _, ic.toQ, dc.toQ, axi.toQ, ())
   qupd(Baochip1xState.default with
     vexCore.cpuAclk := cpu0,
     soc.crossbar := boot0ConcreteIdleCrossbar,
@@ -1997,26 +2033,75 @@ private theorem quartz_activeTramp_step
       , csrBridgeInv := hCsrF.2.1
       , rstVecBoot0  := hCsrF.2.2 }⟩
 
-private theorem boot0ConcreteActiveWrapIn_pins :
-    SiliconFunctionalPins boot0ConcreteActiveWrapIn :=
+private theorem siliconFunctionalPins_activeWithRst (r : BitVec 1) :
+    SiliconFunctionalPins (qupd(boot0ConcreteActiveWrapIn with func.rst := r)) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨w, hw⟩ =>
     match w, hw with
-    | 0, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    | 1, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    | 2, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-    | 3, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
+    | 0, _ | 1, _ | 2, _ | 3, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
 
-/-- **Genuine Active-Clock (`aclkPos = 1#1`) Live `k = 2, n = 2` Trampoline Witness
+private theorem boot0ConcreteActiveWrapIn_pins :
+    SiliconFunctionalPins boot0ConcreteActiveWrapIn :=
+  siliconFunctionalPins_activeWithRst 0#1
+
+private theorem boot0Tramp0_bareMModeInv (rams0 : CacheRams16)
+    (hZeroIc : ∀ w s, tagWordValid ((rams0.icacheTags w).mem s) = 0#1)
+    (hZeroDc : ∀ w s, tagWordValid ((rams0.dcacheTags w).mem s) = 0#1) :
+    CoreBareMModeInv (qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk), rams0) := by
+  let s : CoreBridge.CoreWithRams := (qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk), rams0)
+  have hEx0 : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex.valid = 0#1 := rfl
+  have hM2s0 : (DbusAxi.DbusAxiStateRec.ofQ (cpuDbusAxi s.1)).m2s.valid = 0#1 := rfl
+  have hS2m0 : (DbusAxi.DbusAxiStateRec.ofQ (cpuDbusAxi s.1)).s2m.valid = 0#1 := rfl
+  have hPrivArch : Specs.CoreStageSpecs.privBitsIsArch Arch.VexRiscv.PrivMode.machine.toQ := by
+    simp [Specs.CoreStageSpecs.privBitsIsArch, Arch.VexRiscv.PrivMode.toQ,
+      Arch.VexRiscv.PrivMode.ofQ, Arch.VexRiscv.PrivMode.isArch]
+  have hPcAl : Boot0.PC_START.extractLsb' 0 2 = 0#2 := by decide
+  exact
+    { coreInv := CoreInvBundle.holds_intro coreInvConcrete s
+        ⟨fun _ => (by change Boot0.PC_START.extractLsb' 0 1 = 0#1; decide),
+         fun ⟨h, _⟩ => (by cases h)⟩
+        ⟨fun h => (by rw [hEx0] at h; cases h), fun _ h => (by cases h), fun _ h => (by cases h),
+         fun h => (by cases h), fun h => (by cases h), fun h => (by cases h)⟩
+        ⟨fun _ => rfl, fun h => (by cases h)⟩
+        (by change (0#6 : BitVec 6).toNat ≤ 33; decide) (fun _ h => (by cases h))
+        ⟨hPrivArch, hPrivArch, fun h => (by cases h), Or.inl rfl⟩
+        ⟨(by change (0#3 : BitVec 3).ule 4#3 = true; decide), fun h => absurd rfl h⟩
+        ⟨fun h => (by cases h), fun _ => ⟨rfl, rfl⟩, Or.inl rfl, fun _ => ⟨rfl, rfl⟩,
+         fun h => (by cases h), fun set _ _ _ w1 _ h1 => (by rw [hZeroIc w1 set] at h1; cases h1),
+         fun set _ _ w1 _ h1 => (by rw [hZeroDc w1 set] at h1; cases h1)⟩
+        ⟨⟨fun h => (by rw [hM2s0] at h; cases h), Or.inl rfl,
+          (by change (0#3 : BitVec 3).toNat ≤ 7; decide)⟩,
+         ⟨rfl, fun h => (by rw [hS2m0] at h; cases h), fun h => (by rw [hM2s0] at h; cases h)⟩⟩
+        (fun h => by rw [hEx0] at h; cases h)
+    , aesMutex := ⟨fun h => (by rw [hEx0] at h; cases h), fun _ h => (by cases h),
+                   fun _ h => (by cases h)⟩
+    , bootX0ClrZero := rfl, fetchBooted := rfl
+    , privMachine := by change (boot0TrampCsrFile.toQ).1 = _; rfl
+    , satpBare := rfl, mieZero := rfl, sieZero := rfl
+    , hadExcZero := rfl, excValidsZero := rfl, pendingIrqZero := rfl
+    , decompBufZero := rfl, decompThrow2Zero := rfl
+    , pcRegAligned := hPcAl, s2PcAligned := hPcAl, decodePcAligned := hPcAl
+    , dcFlushWaitDoneZero := rfl, dcFlushStartZero := rfl
+    , dcFlushDone := by change (0x80#8 : BitVec 8).extractLsb' 7 1 = 1#1; decide
+    , icFlushPendZero := rfl
+    , icFlushDone := by change (0x80#8 : BitVec 8).extractLsb' 7 1 = 1#1; decide
+    , icFlushReadyPrevOne := rfl
+    , ptwIdle := rfl, ptwShareZero := ⟨rfl, rfl⟩, dbusForkEnOne := ⟨rfl, rfl⟩
+    , icDecTlbBypass := fun h => by cases h }
+
+/-- **Active-Clock (`aclkPos = 1#1`) Live `k = 2, n = 2` Pre-Loaded Trampoline Drain Witness
 (`boot0_trampoline_k2_n2_coupled`, `<= std3`):**
-Starts `q0 := boot0ConcreteTramp0Quartz` at `CoreBridge.absPc = Boot0.PC_ENTRY_TRAMP0 = 0x6000_0000`
-(with POR-reset CSRs and the two `jal x0` trampoline instructions in WB/MEM) and clocks the full
-`11,548`-FF `qBaochip1xSiliconWrap` for **2 genuinely active clock cycles (`aclkPos = 1#1`,
-`SiliconFunctionalPins`, `rst = 0#1`)**, proving per-cycle `Boot0ChipKrakenRel` (`relAt 0/1/2`)
-and live hardware PC progression `0x6000_0000 → 0x6000_0300 → 0x6000_0400` in lockstep with
-`Boot0.Boot0Step` on official `v0.10.0` `bao1x-boot0.img`! -/
+Starts from `boot0ConcreteTramp0Quartz` — which satisfies `CoreBareMModeInv` (incl.
+`coreInvConcrete.holds`), POR-reset CSRs (`mstatus = 0x1900`, `mtvec = 0x6000_0000`), and exact
+`sliceWbInst`/`sliceMemInst` slices of `bao1x-boot0.img`'s two entry `jal x0` instructions — and
+clocks the full `11,548`-FF `qBaochip1xSiliconWrap` for **2 genuinely active clock cycles
+(`aclkPos = 1#1`, `SiliconFunctionalPins`, `rst = 0#1`)**, proving per-cycle `Boot0ChipKrakenRel`
+(`relAt 0/1/2`), `tickToCycle`/`extMipFn`/`m1Read` coupling, and live hardware PC drain
+`0x6000_0000 → 0x6000_0300 → 0x6000_0400` in lockstep with `Boot0.Boot0Step` (scope: drains the
+two pre-loaded WB/MEM stages; does NOT prove a POR-to-trampoline ICache fetch/decode prefix). -/
 theorem boot0_trampoline_k2_n2_coupled :
     ∃ (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState)
       (extTrace : Nat → ExtSocPeriphsState) (stTrace : Nat → MmioState 32),
+      CoreBareMModeInv (qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk), (ramTrace 0).cache) ∧
       (∀ k, QuartzBoot0ClosedRun boot0ConcreteTramp0Quartz
         (fun _ => boot0ConcreteActiveWrapIn) ramTrace envTrace extTrace k) ∧
       Boot0QuartzTraceCoupled boot0ConcreteTramp0Quartz
@@ -2040,9 +2125,12 @@ theorem boot0_trampoline_k2_n2_coupled :
         , dcacheData  := fun _ => { mem := fun _ => 0#32, rdReg := 0#32 } }
     , mbox := fun _ => { mem := fun _ => 0#32, rdReg := 0#32 } }
   let ext0 : ExtSocPeriphsState := { regs := fun _ => 0#32, m0Log := [] }
-  obtain ⟨ramTr, envTr, extTr, _, hEnv0, hExt0, hQAll⟩ :=
+  obtain ⟨ramTr, envTr, extTr, hRam0, hEnv0, hExt0, hQAll⟩ :=
     QuartzBoot0ClosedRun.exists_run boot0ConcreteTramp0Quartz rams0 boot0ConcreteBusEnv ext0
       (fun _ => boot0ConcreteActiveWrapIn)
+  have hBare0 : CoreBareMModeInv
+      (qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk), (ramTr 0).cache) := by
+    rw [hRam0]; exact boot0Tramp0_bareMModeInv rams0.cache (fun _ _ => rfl) (fun _ _ => rfl)
   have hInv0 : ActiveTrampChipInv boot0ConcreteTramp0Quartz (envTr 0) (extTr 0)
       1#1 1#1 Boot0.PC_ENTRY_TRAMP0 Boot0.PC_ENTRY_TRAMP1 := by
     have hCsr : CsrFileRec.ofQ (cpuCsrTrap qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk)).1 =
@@ -2107,14 +2195,7 @@ theorem boot0_trampoline_k2_n2_coupled :
   have hInv1 : ActiveTrampChipInv
       (qBaochip1xSiliconWrap.stateAt boot0ConcreteTramp0Quartz effIn 1) (envTr 1) (extTr 1)
       1#1 0#1 Boot0.PC_ENTRY_TRAMP1 0#32 := by
-    have hE1 : envTr 1 = Bao1xBusEnvState.step
-        (busCmdOfSiliconOut (projSiliconOut
-          (qBaochip1xSiliconWrap.stepFn boot0ConcreteTramp0Quartz (effIn 0)).2)) (envTr 0) :=
-      hRun0.2.1
-    have hX1 : extTr 1 = (extTr 0).step
-        (pAxiCmdOfSiliconOut (projSiliconOut
-          (qBaochip1xSiliconWrap.stepFn boot0ConcreteTramp0Quartz (effIn 0)).2)) := hRun0.2.2
-    rw [hE1, hX1]; exact hStep0
+    rw [hRun0.2.1, hRun0.2.2]; exact hStep0
   have hStep1 := (quartz_activeTramp_step
     (qBaochip1xSiliconWrap.stateAt boot0ConcreteTramp0Quartz effIn 1) (ramTr 1) (envTr 1) (extTr 1)
     1#1 0#1 Boot0.PC_ENTRY_TRAMP1 0#32 hInv1 (Or.inr rfl)).2 rfl
@@ -2128,60 +2209,39 @@ theorem boot0_trampoline_k2_n2_coupled :
   have hRel2 : Boot0ChipKrakenRel
       (qBaochip1xSiliconWrap.stateAt boot0ConcreteTramp0Quartz effIn 2) (envTr 2) (extTr 2)
       (mkTrampMmioState Boot0.PC_START 2) := by
-    have hE2 : envTr 2 = Bao1xBusEnvState.step
-        (busCmdOfSiliconOut (projSiliconOut
-          (qBaochip1xSiliconWrap.stepFn
-            (qBaochip1xSiliconWrap.stateAt boot0ConcreteTramp0Quartz effIn 1) (effIn 1)).2))
-        (envTr 1) := hRun1.2.1
-    have hX2 : extTr 2 = (extTr 1).step
-        (pAxiCmdOfSiliconOut (projSiliconOut
-          (qBaochip1xSiliconWrap.stepFn
-            (qBaochip1xSiliconWrap.stateAt boot0ConcreteTramp0Quartz effIn 1) (effIn 1)).2)) :=
-      hRun1.2.2
-    rw [hE2, hX2]; exact hStep1.2
+    rw [hRun1.2.1, hRun1.2.2]; exact hStep1.2
   let st0 := mkTrampMmioState Boot0.PC_ENTRY_TRAMP0 0
   let st1 := mkTrampMmioState Boot0.PC_ENTRY_TRAMP1 1
   let st2 := mkTrampMmioState Boot0.PC_START 2
   let stTr : Nat → MmioState 32 := fun i => match i with | 0 => st0 | 1 => st1 | _ => st2
   let envM := extSocPeriphsMmioEnv extTr id (fun _ => 0#32) (fun _ _ bits => 0#bits)
-  have hDec0 : Boot0.boot0FetchDecode Boot0.PC_ENTRY_TRAMP0 =
-      some (4, ⟨.JAL .x0 (.int64 0x300)⟩) := by decide
-  have hDec1 : Boot0.boot0FetchDecode Boot0.PC_ENTRY_TRAMP1 =
-      some (4, ⟨.JAL .x0 (.int64 0x100)⟩) := by decide
-  have hJalGen : ∀ (env : MmioEnv 32) (dm : Mem 32) (pc tgt : BitVec 32) (imm : Int64) (tk : Nat),
-      env.extMip tk = 0#32 →
+  have hJalGen : ∀ (pc tgt : BitVec 32) (imm : Int64) (tk : Nat),
       Boot0.boot0FetchDecode pc = some (4, ⟨.JAL .x0 (.int64 imm)⟩) →
       pc + imm.toBitVec.setWidth 32 = tgt → tgt.toNat % 2 = 0 →
-      let mkS (p : BitVec 32) (t : Nat) : MmioState 32 :=
-        { mach := ⟨{ regs := ({} : RegFile 32), dmem := dm, csrs := boot0TrampKrakenCsrs },
-                   Boot0.pc64 p⟩
-        , mmioLog := [], tick := t }
-      Boot0.Boot0Step env (mkS pc tk) (mkS tgt (tk + 1)) := by
-    intro env dm pc tgt imm tk hMip hD hT hA
-    have hS := Boot0.boot0Step_jal (env := env)
-      (st := { mach := ⟨{ regs := ({} : RegFile 32), dmem := dm, csrs := boot0TrampKrakenCsrs },
-                        Boot0.pc64 pc⟩
-             , mmioLog := [], tick := tk }) rfl hD hT hA
-    have hR : ({} : RegFile 32).set .x0 (pc + BitVec.ofNat 32 4) = ({} : RegFile 32) :=
-      Boot0.regFile_set_x0 _ _
-    rw [hR, hMip] at hS
-    exact hS
+      Boot0.Boot0Step envM (mkTrampMmioState pc tk) (mkTrampMmioState tgt (tk + 1)) := by
+    intro pc tgt imm tk hD hT hA
+    have hS := Boot0.boot0Step_jal (env := envM) (st := mkTrampMmioState pc tk) rfl hD hT hA
+    rwa [Boot0.regFile_set_x0] at hS
   have hIsa0 : Boot0.Boot0Step envM st0 st1 :=
-    hJalGen envM Boot0.boot0ConcreteDmem Boot0.PC_ENTRY_TRAMP0 Boot0.PC_ENTRY_TRAMP1 0x300 0
-      rfl hDec0 (by decide) (by decide)
+    hJalGen Boot0.PC_ENTRY_TRAMP0 Boot0.PC_ENTRY_TRAMP1 0x300 0 (by decide) (by decide) (by decide)
   have hIsa1 : Boot0.Boot0Step envM st1 st2 :=
-    hJalGen envM Boot0.boot0ConcreteDmem Boot0.PC_ENTRY_TRAMP1 Boot0.PC_START 0x100 1
-      rfl hDec1 (by decide) (by decide)
-  refine ⟨ramTr, envTr, extTr, stTr, hQAll, ?_, ⟨hPc0, hPc1, hPc2⟩, rfl, rfl, rfl⟩
+    hJalGen Boot0.PC_ENTRY_TRAMP1 Boot0.PC_START 0x100 1 (by decide) (by decide) (by decide)
+  refine ⟨ramTr, envTr, extTr, stTr, hBare0, hQAll, ?_, ⟨hPc0, hPc1, hPc2⟩, rfl, rfl, rfl⟩
   exact
     { pinsOk           := fun _ _ => boot0ConcreteActiveWrapIn_pins
     , run              := hQAll 2
-    , perCycleCoupling := ⟨id, rfl, rfl, fun _ _ => Or.inr rfl, fun t ht => by
-        match t with
-        | 0 => exact hInv0.toRel hPc0
-        | 1 => exact hInv1.toRel hPc1
-        | 2 => exact hRel2
-        | m + 3 => omega⟩
+    , perCycleCoupling := ⟨id, rfl, rfl, fun _ _ => Or.inr rfl,
+        fun t ht => by
+          match t with
+          | 0 => exact hInv0.toRel hPc0
+          | 1 => exact hInv1.toRel hPc1
+          | 2 => exact hRel2
+          | m + 3 => omega,
+        fun t ht _ => by
+          match t with
+          | 0 => exact ⟨rfl, hInv0.cpu.extPrev0.symm, fun _ _ _ _ h => by cases h⟩
+          | 1 => exact ⟨rfl, hInv1.cpu.extPrev0.symm, fun _ _ _ _ h => by cases h⟩
+          | m + 2 => omega⟩
     , pcEntry0         := rfl
     , mtvecInRom       := by decide
     , isaSteps         := fun i hi => by
@@ -2216,7 +2276,6 @@ private theorem boot0EarlyInitPinWitness_nonvacuous :
     , extLog       := hExtLog
     , pinsBacked   := hBack
     , extDrained   := hDr
-    , regsMatch    := fun a v hM0 hLat => applyM0LogWrites_of_latest (fun _ => 0#32) hM0 hLat
     , noClobber    := hNoClob }
   exact ⟨ext, inps, outs, k, stEnd, hW, hPins, hExtInit, hDr⟩
 
@@ -2256,6 +2315,7 @@ theorem baochip1xSilicon_boot0_closedRun_nonvacuity :
      CoreResetState cpu1 ∧ BothAdaptersHwInv st1 ∧ CsrBridgeHwInv (csrBridgeOf st1)) ∧
     (∃ (ramTrace : Nat → ChipRams18) (envTrace : Nat → Bao1xBusEnvState)
        (extTrace : Nat → ExtSocPeriphsState) (stTrace : Nat → MmioState 32),
+       CoreBareMModeInv (qget(boot0ConcreteTramp0Quartz.vexCore.cpuAclk), (ramTrace 0).cache) ∧
        (∀ k, QuartzBoot0ClosedRun boot0ConcreteTramp0Quartz
          (fun _ => boot0ConcreteActiveWrapIn) ramTrace envTrace extTrace k) ∧
        Boot0QuartzTraceCoupled boot0ConcreteTramp0Quartz
@@ -2308,15 +2368,8 @@ theorem baochip1xSilicon_boot0_closedRun_nonvacuity :
       (CoreBridge.absCsrFile qget(cpu1.csrTrap.file)).mtvec = Boot0.BOOT0_START ∧
       CoreResetState cpu1 ∧ BothAdaptersHwInv st1 ∧ CsrBridgeHwInv (csrBridgeOf st1) := by
     let rstIn := qupd(boot0ConcreteActiveWrapIn with func.rst := 1#1)
-    have hRstPins : SiliconFunctionalPins rstIn :=
-      ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun ⟨w, hw⟩ =>
-        match w, hw with
-        | 0, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-        | 1, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-        | 2, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-        | 3, _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
     have hR := Boot0.qBaochip1xSiliconWrap_reset_to_boot0 Baochip1xState.default rstIn
-      hRstPins rfl rfl rfl
+      (siliconFunctionalPins_activeWithRst 1#1) rfl rfl rfl
     exact ⟨hR.2.2.1, hR.2.2.2.1, hR.2.2.2.2.1, hR.2.2.2.2.2.1,
       hR.2.2.2.2.2.2.1, hR.2.2.2.2.2.2.2.2.1, hR.2.2.2.2.2.2.2.2.2.1⟩
   have hE2e := Boot0.bao1xBoot0_endToEnd_nonvacuity_witness
@@ -2343,7 +2396,7 @@ theorem boot0Quartz_e2e_ax
     (n : Nat) (stTrace : Nat → MmioState 32) (oracle : Boot0.SigCheckOracle)
     (hCoupled : Boot0QuartzTraceCoupled q0 inputs ramTrace envTrace extTrace k
       tickToCycle extMipFn m1Read n stTrace)
-    (hEmpty0 : (extTrace 0).m0Log = []) (hWIdle0 : (extTrace 0).wPending = false)
+    (hEmpty0 : (extTrace 0).m0Log = [])
     (hValidStrb : ValidRiscvM0Writes q0 inputs ramTrace envTrace extTrace k)
     (hMtvec : (stTrace n).mach.data.csrs.mtvec = BOOT0_MTVEC_ADDR)
     (hM1 : Boot0M1InitRegisters
@@ -2360,7 +2413,7 @@ theorem boot0Quartz_e2e_ax
     Boot0QuartzInitState
       (qBaochip1xSiliconWrap.stateAt q0 (boot0EffIn inputs ramTrace envTrace extTrace) k) :=
   (baochip1xQuartz_boot0_earlyInit_and_security q0 inputs ramTrace envTrace extTrace k
-    tickToCycle extMipFn m1Read n stTrace oracle hCoupled hEmpty0 hWIdle0 hValidStrb
+    tickToCycle extMipFn m1Read n stTrace oracle hCoupled hEmpty0 hValidStrb
     hMtvec hM1 hEarly hExtLog hPinsBacked hExtDrained hNoClob).2.1
 
 theorem boot0Silicon_earlyInit_ax
@@ -2375,6 +2428,8 @@ theorem boot0Silicon_earlyInit_ax
     (extTrace : Nat → ExtSocPeriphsState) (k : Nat) (stEnd : MmioState 32)
     (hPins : ∀ t < k, SiliconFunctionalPins (inputs t))
     (hSiRun : SiliconBoot0ClosedRun siliconStep a0 inputs ramTrace envTrace extTrace k)
+    (hEmpty0 : (extTrace 0).m0Log = [])
+    (hValidWr : ValidRiscvM0WritesSilicon siliconStep a0 inputs ramTrace envTrace extTrace k)
     (hInitW :
       let bij := Classical.choice hCert.bijection.2.2
       let q0 := unpackSiliconState bij invBit a0
@@ -2385,7 +2440,7 @@ theorem boot0Silicon_earlyInit_ax
         effIn (fun t => projSiliconOut (qBaochip1xSiliconWrap.outAt q0 effIn t)) k stEnd) :
     ExtSocPeriphsInitialized boot0SceramWord (extTrace k) :=
   (baochip1xSilicon_boot0_earlyInit_of_cert hCert a0 inputs ramTrace envTrace extTrace k
-    stEnd hPins hSiRun hInitW).2.2.1
+    stEnd hPins hSiRun hEmpty0 hValidWr hInitW).2.2.1
 
 theorem boot0Silicon_secCrypto_ax
     {tcbProp : Prop}

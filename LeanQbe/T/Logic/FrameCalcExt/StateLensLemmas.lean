@@ -6,6 +6,8 @@ module
 
 public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.WPLemmas
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.RodataLemmas
 
 /-!
 # Pure Workspace `StateLens` / `SetLens` / `CtxBox` Lemmas (`FrameCalcExt.StateLensLemmas`)
@@ -148,10 +150,31 @@ theorem AgreeOutside.trans {L : StateLens ι σ} {sub : List ι} {s₁ s₂ s₃
 theorem AgreeOutside.mono {L : StateLens ι σ} {sub₁ sub₂ : List ι} {s s' : σ}
     (hsub : sub₁ ⊆ sub₂) (h : AgreeOutside L sub₁ s s') : AgreeOutside L sub₂ s s' :=
   fun k hk hnin => h k hk fun hm => hnin (hsub hm)
+theorem AgreeOutside.trans_append {L : StateLens ι σ} {sub₁ sub₂ : List ι} {s₁ s₂ s₃ : σ}
+    (h12 : AgreeOutside L sub₁ s₁ s₂) (h23 : AgreeOutside L sub₂ s₂ s₃) :
+    AgreeOutside L (sub₁ ++ sub₂) s₁ s₃ :=
+  AgreeOutside.trans
+    (AgreeOutside.mono (List.subset_append_left sub₁ sub₂) h12)
+    (AgreeOutside.mono (List.subset_append_right sub₁ sub₂) h23)
+theorem AgreeOutside.congr_atom {L : StateLens ι σ} {sub : List ι} {s s' : σ}
+    (h : AgreeOutside L sub s s') {k : ι} (hk : k ∈ L.tags) (hnin : k ∉ sub) :
+    L.atom k s' = L.atom k s :=
+  h k hk hnin
+theorem Sub_congr_of_agreeOutside (L : StateLens ι σ) {sub₁ sub₂ : List ι} {s s' : σ}
+    (hsub : sub₁ ⊆ L.tags) (hdisj : ∀ k ∈ sub₁, k ∉ sub₂) (ha : AgreeOutside L sub₂ s s') :
+    Sub L s' sub₁ = Sub L s sub₁ :=
+  Sub_congr L fun k hk => ha k (hsub hk) (hdisj k hk)
+theorem At_congr_of_agreeOutside (L : StateLens ι σ) {sub : List ι} {s s' : σ}
+    (ha : AgreeOutside L sub s s') (hsub : ∀ k ∈ sub, L.atom k s' = L.atom k s) :
+    At L s' = At L s :=
+  At_congr L fun k hk => if hm : k ∈ sub then hsub k hm else ha k hk hm
 theorem rest_congr (L : StateLens ι σ) {hidden : List ι} {s s' : σ}
     (h : AgreeOutside L hidden s s') : Rest L s hidden = Rest L s' hidden := by
   refine congrArg sepL (List.map_congr_left fun k hk => ?_)
   simp only [List.mem_filter, decide_eq_true_eq] at hk; exact (h k hk.1 hk.2).symm
+theorem rest_congr_of_subset (L : StateLens ι σ) {sub hidden : List ι} {s s' : σ}
+    (hsub : sub ⊆ hidden) (h : AgreeOutside L sub s s') : Rest L s hidden = Rest L s' hidden :=
+  rest_congr L (AgreeOutside.mono hsub h)
 theorem focusSub (L : StateLens ι σ) (s : σ) (sub : List ι)
     (hsub : sub ⊆ L.tags) (hnd : sub.Nodup) : At L s = (Sub L s sub ⋆ Rest L s sub) := by
   have hfilt : (L.tags.filter (fun a => decide (a ∈ sub))).Perm sub := by
@@ -301,6 +324,21 @@ theorem updateSlice3 {i j k : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags) (hk : 
     wp Γ (fun r m' => ∃ s', Pure r s' ∧ (At L s' ⋆ R) m') X e m :=
   wp_mono (fun _ _ ⟨s', a, p, h⟩ => ⟨s', p, unfocus3_mem hi hj hk hij hik hjk a h⟩)
     (fun _ _ _ _ x => x) e m (hwp _ (focus3_mem hi hj hk hij hik hjk hm))
+theorem updateSlice1_wpRo {ro : RoState} {i : ι} (hi : i ∈ L.tags)
+    {Pure : Tup LeanQbe.T.Val rs → σ → Prop} (hm : (At L s ⋆ R) m)
+    (hwp : ∀ F, (L.atom i s ⋆ F) m → wpRo ro Γ (fun r m' =>
+      ∃ s', AgreeOutside L [i] s s' ∧ Pure r s' ∧ (L.atom i s' ⋆ F) m') X e m) :
+    wpRo ro Γ (fun r m' => ∃ s', Pure r s' ∧ (At L s' ⋆ R) m') X e m :=
+  wpRo_mono (fun _ _ ⟨s', a, p, h⟩ => ⟨s', p, unfocus1_mem hi a h⟩) (fun _ _ _ _ x => x)
+    e m (hwp _ (focus1_mem hi hm))
+theorem updateSlice2_wpRo {ro : RoState} {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hij : i ≠ j) {Pure : Tup LeanQbe.T.Val rs → σ → Prop} (hm : (At L s ⋆ R) m)
+    (hwp : ∀ F, (L.atom i s ⋆ (L.atom j s ⋆ F)) m → wpRo ro Γ (fun r m' =>
+      ∃ s', AgreeOutside L [i, j] s s' ∧ Pure r s' ∧
+        (L.atom i s' ⋆ (L.atom j s' ⋆ F)) m') X e m) :
+    wpRo ro Γ (fun r m' => ∃ s', Pure r s' ∧ (At L s' ⋆ R) m') X e m :=
+  wpRo_mono (fun _ _ ⟨s', a, p, h⟩ => ⟨s', p, unfocus2_mem hi hj hij a h⟩)
+    (fun _ _ _ _ x => x) e m (hwp _ (focus2_mem hi hj hij hm))
 end ImplicitWs
 
 end BaseLaws
@@ -316,6 +354,18 @@ theorem At_set_get {ι σ : Type _} (L : SetLens ι σ) (s : σ) (i : ι) :
   by_cases hki : k = i
   · subst hki; exact congrArg (L.pred k) (L.get_set_self _ _ _)
   · exact congrArg (L.pred k) (L.get_set_ne _ _ _ _ hki)
+theorem At_congr_get {ι σ : Type _} (L : SetLens ι σ) {s s' : σ}
+    (h : ∀ k ∈ L.tags, L.get s' k = L.get s k) :
+    Ws.At L.toStateLens s' = Ws.At L.toStateLens s :=
+  Ws.At_congr _ fun k hk => congrArg (L.pred k) (h k hk)
+theorem Sub_congr_get {ι σ : Type _} (L : SetLens ι σ) {sub : List ι} {s s' : σ}
+    (h : ∀ k ∈ sub, L.get s' k = L.get s k) :
+    Ws.Sub L.toStateLens s' sub = Ws.Sub L.toStateLens s sub :=
+  Ws.Sub_congr _ fun k hk => congrArg (L.pred k) (h k hk)
+theorem get_set_of_not_mem {ι σ : Type _} (L : SetLens ι σ) (s : σ) {sub : List ι} {t : ι}
+    (ht : t ∉ sub) (v : L.Val t) :
+    ∀ k ∈ sub, L.get (L.set s t v) k = L.get s k :=
+  fun k hk => L.get_set_ne s t k v fun heq => ht (heq ▸ hk)
 section SetLaws
 variable {ι σ : Type _} [DecidableEq ι] {Γ : Env} {rs : List Ty}
   {e : Expr LeanQbe.T.Val Cont rs} {X : XPost} {m m' : Mem 64} {R : Mem 64 → Prop}
@@ -324,6 +374,14 @@ theorem agreeOutside_set_of_mem (L : SetLens ι σ) {sub : List ι} {s s' : σ} 
     (ht : t ∈ sub) (v : L.Val t) (h : AgreeOutside L.toStateLens sub s s') :
     AgreeOutside L.toStateLens sub s (L.set s' t v) := fun k hk hnin =>
   (pred_eq_atom L (L.get_set_ne s' t k v fun heq => hnin (heq ▸ ht))).trans (h k hk hnin)
+theorem agreeOutside_of_get_eq (L : SetLens ι σ) {sub : List ι} {s s' : σ}
+    (h : ∀ k ∈ L.tags, k ∉ sub → L.get s' k = L.get s k) :
+    AgreeOutside L.toStateLens sub s s' :=
+  fun k hk hnin => congrArg (L.pred k) (h k hk hnin)
+theorem Rest_congr_get (L : SetLens ι σ) {hidden : List ι} {s s' : σ}
+    (h : ∀ k ∈ L.tags, k ∉ hidden → L.get s' k = L.get s k) :
+    Ws.Rest L.toStateLens s hidden = Ws.Rest L.toStateLens s' hidden :=
+  Ws.rest_congr _ (agreeOutside_of_get_eq L h)
 theorem agreeOutside_set1 (L : SetLens ι σ) (s : σ) (i : ι) (v : L.Val i) :
     AgreeOutside L.toStateLens [i] s (L.set s i v) :=
   agreeOutside_set_of_mem L (List.mem_singleton_self i) v (AgreeOutside.refl _ [i] s)
@@ -481,9 +539,200 @@ theorem read2Write1Update3 {i j k : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags) 
     wp Γ (fun r m' => ∃ vk', Pure r vk' ∧ (Ws.At L.toStateLens (L.set s k vk') ⋆ R) m') X e m :=
   wp_mono (fun _ _ ⟨c, h, hm'⟩ => ⟨c, h, unfocus3_set_last_mem hi hj hk hij hik hjk c hm'⟩)
     (fun _ _ _ _ x => x) e m (hwp _ (Ws.focus3_mem hi hj hk hij hik hjk hm))
+theorem updateSlice1_wpRo {ro : RoState} {i : ι} (hi : i ∈ L.tags)
+    {Pure : Tup LeanQbe.T.Val rs → L.Val i → Prop} (hm : (Ws.At L.toStateLens s ⋆ R) m)
+    (hwp : ∀ F, (L.pred i (L.get s i) ⋆ F) m →
+      wpRo ro Γ (fun r m' => ∃ v', Pure r v' ∧ (L.pred i v' ⋆ F) m') X e m) :
+    wpRo ro Γ (fun r m' => ∃ v', Pure r v' ∧
+      (Ws.At L.toStateLens (L.set s i v') ⋆ R) m') X e m :=
+  wpRo_mono (fun _ _ ⟨v', h, hm'⟩ => ⟨v', h, unfocus1_set_mem hi v' hm'⟩) (fun _ _ _ _ x => x)
+    e m (hwp _ (Ws.focus1_mem hi hm))
+theorem updateSlice2_wpRo {ro : RoState} {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hij : i ≠ j) {Pure : Tup LeanQbe.T.Val rs → L.Val i → L.Val j → Prop}
+    (hm : (Ws.At L.toStateLens s ⋆ R) m)
+    (hwp : ∀ F, (L.pred i (L.get s i) ⋆ (L.pred j (L.get s j) ⋆ F)) m → wpRo ro Γ (fun r m' =>
+      ∃ a b, Pure r a b ∧ (L.pred i a ⋆ (L.pred j b ⋆ F)) m') X e m) :
+    wpRo ro Γ (fun r m' => ∃ a b, Pure r a b ∧
+      (Ws.At L.toStateLens (L.set (L.set s i a) j b) ⋆ R) m') X e m :=
+  wpRo_mono (fun _ _ ⟨a, b, h, hm'⟩ => ⟨a, b, h, unfocus2_set_mem hi hj hij a b hm'⟩)
+    (fun _ _ _ _ x => x) e m (hwp _ (Ws.focus2_mem hi hj hij hm))
+theorem readWriteUpdate2_wpRo {ro : RoState} {i j : ι} (hi : i ∈ L.tags) (hj : j ∈ L.tags)
+    (hij : i ≠ j) {Pure : Tup LeanQbe.T.Val rs → L.Val j → Prop}
+    (hm : (Ws.At L.toStateLens s ⋆ R) m)
+    (hwp : ∀ F, (L.pred i (L.get s i) ⋆ (L.pred j (L.get s j) ⋆ F)) m → wpRo ro Γ (fun r m' =>
+      ∃ vj', Pure r vj' ∧ (L.pred i (L.get s i) ⋆ (L.pred j vj' ⋆ F)) m') X e m) :
+    wpRo ro Γ (fun r m' => ∃ vj', Pure r vj' ∧
+      (Ws.At L.toStateLens (L.set s j vj') ⋆ R) m') X e m :=
+  wpRo_mono (fun _ _ ⟨b, h, hm'⟩ => ⟨b, h, unfocus2_set_right_mem hi hj hij b hm'⟩)
+    (fun _ _ _ _ x => x) e m (hwp _ (Ws.focus2_mem hi hj hij hm))
 end ImplicitSL
 end SetLaws
 end SetLens
+
+/-! ### 2.4 Call-Boundary Array, Prefix/Suffix, & `Array`-Backed Slice Congruence Hooks -/
+
+section ArraySliceCongr
+
+theorem array_congr_eq {t : Ty} {a a' : BitVec 64} {xs xs' : List (Val t)}
+    (ha : a = a') (hxs : xs = xs') : array (t := t) a xs = array (t := t) a' xs' := by
+  subst ha; subst hxs; rfl
+
+theorem array64_congr_eq {a a' : BitVec 64} {xs xs' : List (BitVec 64)}
+    (ha : a = a') (hxs : xs = xs') : array64 a xs = array64 a' xs' := by
+  subst ha; subst hxs; rfl
+
+theorem bytes_congr_eq {a a' : BitVec 64} {bs bs' : List UInt8}
+    (ha : a = a') (hbs : bs = bs') : bytes a bs = bytes a' bs' := by
+  subst ha; subst hbs; rfl
+
+theorem array_congr_take_drop {t : Ty} (a : BitVec 64) {xs xs' : List (Val t)} (k : Nat)
+    (ht : xs.take k = xs'.take k) (hd : xs.drop k = xs'.drop k) :
+    array (t := t) a xs = array (t := t) a xs' := by
+  rw [← List.take_append_drop k xs, ← List.take_append_drop k xs', ht, hd]
+
+theorem array64_congr_take_drop (a : BitVec 64) {xs xs' : List (BitVec 64)} (k : Nat)
+    (ht : xs.take k = xs'.take k) (hd : xs.drop k = xs'.drop k) :
+    array64 a xs = array64 a xs' := by
+  rw [← List.take_append_drop k xs, ← List.take_append_drop k xs', ht, hd]
+
+theorem bytes_congr_take_drop (a : BitVec 64) {bs bs' : List UInt8} (k : Nat)
+    (ht : bs.take k = bs'.take k) (hd : bs.drop k = bs'.drop k) :
+    bytes a bs = bytes a bs' := by
+  rw [← List.take_append_drop k bs, ← List.take_append_drop k bs', ht, hd]
+
+theorem array_congr_slice {t : Ty} (a : BitVec 64) {xs xs' : List (Val t)} (lo len : Nat)
+    (hpre : xs.take lo = xs'.take lo)
+    (hmid : (xs.drop lo).take len = (xs'.drop lo).take len)
+    (hsuf : xs.drop (lo + len) = xs'.drop (lo + len)) :
+    array (t := t) a xs = array (t := t) a xs' := by
+  refine array_congr_take_drop a lo hpre ?_
+  rw [← List.take_append_drop len (xs.drop lo), ← List.take_append_drop len (xs'.drop lo),
+    hmid, List.drop_drop, List.drop_drop, hsuf]
+
+theorem array64_congr_slice (a : BitVec 64) {xs xs' : List (BitVec 64)} (lo len : Nat)
+    (hpre : xs.take lo = xs'.take lo)
+    (hmid : (xs.drop lo).take len = (xs'.drop lo).take len)
+    (hsuf : xs.drop (lo + len) = xs'.drop (lo + len)) :
+    array64 a xs = array64 a xs' := by
+  refine array64_congr_take_drop a lo hpre ?_
+  rw [← List.take_append_drop len (xs.drop lo), ← List.take_append_drop len (xs'.drop lo),
+    hmid, List.drop_drop, List.drop_drop, hsuf]
+
+theorem bytes_congr_slice (a : BitVec 64) {bs bs' : List UInt8} (lo len : Nat)
+    (hpre : bs.take lo = bs'.take lo)
+    (hmid : (bs.drop lo).take len = (bs'.drop lo).take len)
+    (hsuf : bs.drop (lo + len) = bs'.drop (lo + len)) :
+    bytes a bs = bytes a bs' := by
+  refine bytes_congr_take_drop a lo hpre ?_
+  rw [← List.take_append_drop len (bs.drop lo), ← List.take_append_drop len (bs'.drop lo),
+    hmid, List.drop_drop, List.drop_drop, hsuf]
+
+theorem array_reassemble_slice {t : Ty} {a : BitVec 64} {xs ys : List (Val t)} {lo len : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hlo : lo + len ≤ xs.length) (hy : ys.length = len)
+    (hm : (array (t := t) (a + BitVec.ofNat 64 (t.bytes * lo)) ys ⋆
+      (array (t := t) a (xs.take lo) ⋆
+        (array (t := t) (a + BitVec.ofNat 64 (t.bytes * lo + t.bytes * len))
+          (xs.drop (lo + len)) ⋆ R))) m) :
+    (array (t := t) a (xs.take lo ++ ys ++ xs.drop (lo + len)) ⋆ R) m := by
+  have hlen1 : (xs.take lo).length = lo := List.length_take_of_le (by omega)
+  have heq : array (t := t) a (xs.take lo ++ ys ++ xs.drop (lo + len)) =
+      (array (t := t) (a + BitVec.ofNat 64 (t.bytes * lo)) ys ⋆
+        (array (t := t) a (xs.take lo) ⋆
+          array (t := t) (a + BitVec.ofNat 64 (t.bytes * lo + t.bytes * len))
+            (xs.drop (lo + len)))) := by
+    rw [List.append_assoc, array_append, array_append, hlen1, hy,
+      ← sep_assoc, sep_comm (array (t := t) a (xs.take lo)), sep_assoc,
+      BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [heq, sep_assoc, sep_assoc]
+  exact hm
+
+theorem array64_reassemble_slice {a : BitVec 64} {xs ys : List (BitVec 64)} {lo len : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hlo : lo + len ≤ xs.length) (hy : ys.length = len)
+    (hm : (array64 (a + BitVec.ofNat 64 (8 * lo)) ys ⋆
+      (array64 a (xs.take lo) ⋆
+        (array64 (a + BitVec.ofNat 64 (8 * lo + 8 * len)) (xs.drop (lo + len)) ⋆ R))) m) :
+    (array64 a (xs.take lo ++ ys ++ xs.drop (lo + len)) ⋆ R) m := by
+  have hlen1 : (xs.take lo).length = lo := List.length_take_of_le (by omega)
+  have heq : array64 a (xs.take lo ++ ys ++ xs.drop (lo + len)) =
+      (array64 (a + BitVec.ofNat 64 (8 * lo)) ys ⋆
+        (array64 a (xs.take lo) ⋆
+          array64 (a + BitVec.ofNat 64 (8 * lo + 8 * len)) (xs.drop (lo + len)))) := by
+    rw [List.append_assoc, array64_append, array64_append, hlen1, hy,
+      ← sep_assoc, sep_comm (array64 a (xs.take lo)), sep_assoc,
+      BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [heq, sep_assoc, sep_assoc]
+  exact hm
+
+theorem bytes_reassemble_slice {a : BitVec 64} {bs ys : List UInt8} {lo len : Nat}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hlo : lo + len ≤ bs.length) (hy : ys.length = len) (hfit : bs.length ≤ 2 ^ 64)
+    (hm : (bytes (a + BitVec.ofNat 64 lo) ys ⋆
+      (bytes a (bs.take lo) ⋆
+        (bytes (a + BitVec.ofNat 64 (lo + len)) (bs.drop (lo + len)) ⋆ R))) m) :
+    (bytes a (bs.take lo ++ ys ++ bs.drop (lo + len)) ⋆ R) m := by
+  have hlen1 : (bs.take lo).length = lo := List.length_take_of_le (by omega)
+  have hlen_tail : (ys ++ bs.drop (lo + len)).length = bs.length - lo := by
+    rw [List.length_append, List.length_drop, hy]; omega
+  have hsep1 := Mem.At_append_sep (bs.take lo) (ys ++ bs.drop (lo + len)) a
+    (by rw [hlen1, hlen_tail]; omega)
+  have hsep2 := Mem.At_append_sep ys (bs.drop (lo + len)) (a + BitVec.ofNat 64 lo)
+    (by rw [hy, List.length_drop]; omega)
+  have heq : bytes a (bs.take lo ++ ys ++ bs.drop (lo + len)) =
+      (bytes (a + BitVec.ofNat 64 lo) ys ⋆
+        (bytes a (bs.take lo) ⋆
+          bytes (a + BitVec.ofNat 64 (lo + len)) (bs.drop (lo + len)))) := by
+    unfold bytes
+    rw [List.append_assoc, hsep1, hlen1, hsep2, hy,
+      ← sep_assoc, sep_comm (Eq ((bs.take lo).At a)), sep_assoc,
+      BitVec.add_assoc, ← BitVec.ofNat_add]
+  rw [heq, sep_assoc, sep_assoc]
+  exact hm
+
+theorem array_toList_congr {t : Ty} (a : BitVec 64) {xs ys : Array (Val t)} (h : xs = ys) :
+    array (t := t) a xs.toList = array (t := t) a ys.toList :=
+  congrArg (fun arr => array (t := t) a arr.toList) h
+
+theorem array64_toList_congr (a : BitVec 64) {xs ys : Array (BitVec 64)} (h : xs = ys) :
+    array64 a xs.toList = array64 a ys.toList :=
+  congrArg (fun arr => array64 a arr.toList) h
+
+theorem bytes_toList_congr (a : BitVec 64) {xs ys : Array UInt8} (h : xs = ys) :
+    bytes a xs.toList = bytes a ys.toList :=
+  congrArg (fun arr => bytes a arr.toList) h
+
+theorem array_toList_set_eq {t : Ty} (a : BitVec 64) (xs : Array (Val t)) (i : Nat)
+    (v : Val t) (hi : i < xs.size) :
+    array (t := t) a (xs.set i v hi).toList = array (t := t) a (xs.toList.set i v) := by
+  rw [Array.toList_set]
+
+theorem array64_toList_set_eq (a : BitVec 64) (xs : Array (BitVec 64)) (i : Nat)
+    (v : BitVec 64) (hi : i < xs.size) :
+    array64 a (xs.set i v hi).toList = array64 a (xs.toList.set i v) := by
+  rw [Array.toList_set]
+
+theorem bytes_toList_set_eq (a : BitVec 64) (xs : Array UInt8) (i : Nat)
+    (v : UInt8) (hi : i < xs.size) :
+    bytes a (xs.set i v hi).toList = bytes a (xs.toList.set i v) := by
+  rw [Array.toList_set]
+
+theorem array_toList_extract_eq {t : Ty} (a : BitVec 64) (xs : Array (Val t)) (lo hi : Nat) :
+    array (t := t) a (xs.extract lo hi).toList =
+      array (t := t) a ((xs.toList.drop lo).take (hi - lo)) := by
+  rw [Array.toList_extract, List.extract_eq_take_drop]
+
+theorem array64_toList_extract_eq (a : BitVec 64) (xs : Array (BitVec 64)) (lo hi : Nat) :
+    array64 a (xs.extract lo hi).toList =
+      array64 a ((xs.toList.drop lo).take (hi - lo)) := by
+  rw [Array.toList_extract, List.extract_eq_take_drop]
+
+theorem bytes_toList_extract_eq (a : BitVec 64) (xs : Array UInt8) (lo hi : Nat) :
+    bytes a (xs.extract lo hi).toList =
+      bytes a ((xs.toList.drop lo).take (hi - lo)) := by
+  rw [Array.toList_extract, List.extract_eq_take_drop]
+
+end ArraySliceCongr
 
 /-! ## 3. Shared `c0_state_lens!` Syntax Categories -/
 

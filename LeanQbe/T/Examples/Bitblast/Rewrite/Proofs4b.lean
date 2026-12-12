@@ -1010,7 +1010,7 @@ private theorem wp_dce_hdr_vars {Γ : Env} {Q : Post [i64]} {X : XPost} {m3 : Me
             intro j hj; rw [hk1] at hj
             by_cases hjk : j = k.toNat
             · subst hjk
-              rw [hu']; dsimp only [Arg.val]
+              rw [hu']; dsimp (config := { zeta := false }) only [Arg.val]
               rw [BitVec.toNat_ofNat,
                 Nat.mod_eq_of_lt (show u32At cfg.inBs (8 + k.toNat) < 2 ^ 32 from
                   u32At_lt cfg.inBs (8 + k.toNat))]
@@ -1102,7 +1102,7 @@ private theorem wp_dce_cws_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {mV : Me
               ?_, hmC'⟩
             intro j hj; rw [hk2_1] at hj
             by_cases hjk : j = k2.toNat
-            · subst hjk; rw [hu']; dsimp only [Arg.val]
+            · subst hjk; rw [hu']; dsimp (config := { zeta := false }) only [Arg.val]
               simp only [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hk2_cw,
                 Option.getD_some]
             · rw [ho' (cwordsOff nv + j) (by wnf_omega)]; exact hCcp j (by wnf_omega)
@@ -1211,26 +1211,37 @@ private theorem wp_dce_emit_words {Γ : Env} {Q : Post [i64]} {X : XPost} {mR : 
     ftactic =>
       dsimp only
       refine wp_call_of_spec _ _ (dce_wr32_step hWr hOutFit bN mR _ op32 hbNLen
-        (by dsimp only [Arg.val]; erw [hdb]; rw [hbNLen]; wnf_omega) hmN0 _ ?_)
+        (by
+          dsimp (config := { zeta := false }) only [Arg.val]
+          erw [hdb]; rw [hbNLen]; wnf_omega) hmN0 _ ?_)
       intro w0 m_w0 hlw0 huw0 how0 hmw0; refine wp_let_add64 ?_
       have hlw0' := hlw0.trans hbNLen
       refine wp_call_of_spec _ _ (dce_wr32_step hWr hOutFit w0 m_w0 _ w32 hlw0'
-        (by dsimp only [Arg.val]; erw [hdbD 1 (by decide)]; rw [hlw0']; wnf_omega) hmw0 _ ?_)
+        (by
+          dsimp (config := { zeta := false }) only [Arg.val]
+          erw [hdbD 1 (by decide)]; rw [hlw0']; wnf_omega) hmw0 _ ?_)
       intro w1 m_w1 hlw1 huw1 how1 hmw1; refine wp_let_add64 ?_
       have hlw1' := hlw1.trans hlw0'
       refine wp_call_of_spec _ _ (dce_wr32_step hWr hOutFit w1 m_w1 _ a' hlw1'
-        (by dsimp only [Arg.val]; erw [hdbD 2 (by decide)]; rw [hlw1']; wnf_omega) hmw1 _ ?_)
+        (by
+          dsimp (config := { zeta := false }) only [Arg.val]
+          erw [hdbD 2 (by decide)]; rw [hlw1']; wnf_omega) hmw1 _ ?_)
       intro w2 m_w2 hlw2 huw2 how2 hmw2; refine wp_let_add64 ?_
       have hlw2' := hlw2.trans hlw1'
       refine wp_call_of_spec _ _ (dce_wr32_step hWr hOutFit w2 m_w2 _ b' hlw2'
-        (by dsimp only [Arg.val]; erw [hdbD 3 (by decide)]; rw [hlw2']; wnf_omega) hmw2 _ ?_)
+        (by
+          dsimp (config := { zeta := false }) only [Arg.val]
+          erw [hdbD 3 (by decide)]; rw [hlw2']; wnf_omega) hmw2 _ ?_)
       intro w3 m_w3 hlw3 huw3 how3 hmw3; refine wp_let_add64 ?_
       have hlw3' := hlw3.trans hlw2'
       refine wp_call_of_spec _ _ (dce_wr32_step hWr hOutFit w3 m_w3 _ c' hlw3'
-        (by dsimp only [Arg.val]; erw [hdbD 4 (by decide)]; rw [hlw3']; exact hdbBnd) hmw3 _ ?_)
+        (by
+          dsimp (config := { zeta := false }) only [Arg.val]
+          erw [hdbD 4 (by decide)]; rw [hlw3']; exact hdbBnd) hmw3 _ ?_)
       intro w4 m_w4 hlw4 huw4 how4 hmw4
       have hlw4' := hlw4.trans hlw3'
-      dsimp only [Arg.val] at huw0 how0 huw1 how1 huw2 how2 huw3 how3 huw4 how4
+      dsimp (config := { zeta := false }) only [Arg.val] at huw0 how0 huw1 how1
+      dsimp (config := { zeta := false }) only [Arg.val] at huw2 how2 huw3 how3 huw4 how4
       erw [hdb] at huw0 how0; erw [hdbD 1 (by decide)] at huw1 how1
       erw [hdbD 2 (by decide)] at huw2 how2; erw [hdbD 3 (by decide)] at huw3 how3
       erw [hdbD 4 (by decide)] at huw4 how4

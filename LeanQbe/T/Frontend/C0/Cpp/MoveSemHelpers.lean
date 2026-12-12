@@ -545,7 +545,16 @@ mutual
               let f := stripRValRefKeepConst fi.ty
               { f with isConst := bt.stripRef.isConst || f.isConst }
     | .call [fn] _ args =>
-      if fn.startsWith fnCallSentinelPfx then
+      if fn.startsWith fnRefSentinelPfx then
+        let rest := (fn.drop fnRefSentinelPfx.length).toString
+        match rest.splitOn ":" with
+        | [_, tgt] =>
+          match sym.fnByMangled.get? tgt with
+          | some fi => some (QualType.plain (.fnPtr fi.retTy (fi.params.map (·.ty))))
+          | none => (findMethodByMangled sym tgt).map fun (_, mi) =>
+              QualType.plain (.fnPtr mi.retTy (mi.params.map (·.ty)))
+        | _ => none
+      else if fn.startsWith fnCallSentinelPfx then
         args.head?.bind fun callee =>
           (inferMoveExprTyIn sym enclosingClass? thisIsConst localTys callee).bind fun ct =>
             match ct.stripRef.ty with
@@ -755,11 +764,7 @@ def methodArgConsumeFlags (sym : SymbolTable) (meth : String) (nArgs : Nat) : Li
 
 def isMoveSensitiveClass (sym : SymbolTable) (cls : String) : Bool :=
   match sym.classes.get? cls with
-  | some ci =>
-    let hasDelCopy := ci.ctors.any fun c =>
-      c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
-    ci.isMoveOnly || ci.needsDtor || ci.hasMoveCtor || ci.hasDeletedCopyAssign ||
-      hasDelCopy || hasDeletedMoveCtor sym cls ci
+  | some ci => ci.isMoveSensitive
   | none => false
 
 def checkMoveDtorAccessible (ctx : CheckCtx) (clsCanon : String) : Except String Unit := do
@@ -790,7 +795,9 @@ def checkTernaryMoveSafety (sym : SymbolTable) (enclosingClass? : Option String)
   for br in [thn, els] do
     if let some bTy := inferMoveExprTyIn sym enclosingClass? thisIsConst localTys br then
       if let some cls := classNameOfQualType? sym bTy then
-        if isMoveSensitiveClass sym cls then
+        let copyReg := (sym.classes.get? cls).any fun ci =>
+          (ci.kind matches .regHandle _) && ci.hasCopyCtor && !ci.isMoveOnly
+        if !copyReg && isMoveSensitiveClass sym cls then
           throw (s!"ternary '?:' on move-only/RAII class '{cls}' is unsupported " ++
             "(use an if/else statement)")
 
@@ -802,40 +809,127 @@ def checkClassCanMoveConstruct (sym : SymbolTable) (qt : QualType)
         throw (s!"{ctxDesc}: cannot move class '{cls}' " ++
           "(move constructor is deleted or unavailable)")
 
-def checkFnSigMoveRules (sym : SymbolTable) (fnDesc : String)
-    (retTy : QualType) (params : List ParamDecl := []) (allowMemOnlyRValParam : Bool := false) :
-    Except String Unit := do
-  if retTy.isRValRef then
-    checkClassCanMoveConstruct sym retTy s!"return type '{ppQualType retTy}' of '{fnDesc}'"
-    let inner := retTy.stripRef
-    if let some cls := classNameOfQualType? sym inner then
-      if let some ci := sym.classes.get? cls then
-        if ci.kind == .memOnly then
-          throw s!"function '{fnDesc}' cannot return non-SROA class '{cls}' as rvalue reference"
-        if inner.isConst && isMoveSensitiveClass sym cls then
-          throw s!"function '{fnDesc}' cannot return 'const {cls} &&' for move-only/RAII class"
-  for p in params do
-    if p.ty.isRValRef then
-      let inner := p.ty.stripRef
+mutual
+  partial def checkQualTypeMoveRules (sym : SymbolTable) (desc : String) (qt : QualType) :
+      Except String Unit := do
+    match qt.ty with
+    | .fnPtr ret ps =>
+      checkFnSigMoveRules sym s!"function pointer in {desc}" ret
+        (ps.map fun t => { ty := t }) false
+    | .ptr e | .ref e | .rvalRef e | .array e _ | .optional e | .span e
+    | .uniquePtr e | .boringArray e | .inplaceVector e _ =>
+      checkQualTypeMoveRules sym desc e
+    | .expected ok er =>
+      checkQualTypeMoveRules sym desc ok
+      checkQualTypeMoveRules sym desc er
+    | .tuple ts =>
+      for t in ts do checkQualTypeMoveRules sym desc t
+    | .anonAggregate _ fs =>
+      for f in fs do checkQualTypeMoveRules sym desc f.ty
+    | _ => pure ()
+
+  partial def checkFnSigMoveRules (sym : SymbolTable) (fnDesc : String)
+      (retTy : QualType) (params : List ParamDecl := []) (allowMemOnlyRValParam : Bool := false) :
+      Except String Unit := do
+    checkQualTypeMoveRules sym s!"return type of '{fnDesc}'" retTy
+    for p in params do
+      checkQualTypeMoveRules sym s!"parameter of '{fnDesc}'" p.ty
+    if retTy.isRValRef then
+      checkClassCanMoveConstruct sym retTy s!"return type '{ppQualType retTy}' of '{fnDesc}'"
+      let inner := retTy.stripRef
       if let some cls := classNameOfQualType? sym inner then
-        if inner.isConst && isMoveSensitiveClass sym cls then
-          throw (s!"parameter of '{fnDesc}' cannot have type 'const {cls} &&' " ++
-            "for move-only/RAII class")
-        if !allowMemOnlyRValParam then
-          if (sym.classes.get? cls).any (fun ci => ci.kind == .memOnly) then
-            throw (s!"parameter of '{fnDesc}' cannot pass non-SROA class '{cls}' " ++
-              "as rvalue reference")
-  if let .tuple ts := retTy.ty then
-    for t in ts do
-      if t.isRValRef then
-        throw (s!"function '{fnDesc}' multi-return tuple cannot contain rvalue reference " ++
-          s!"'{ppQualType t}'")
-      if !t.isAnyRef then
-        if let some cls := classNameOfQualType? sym t then
-          if let some ci := sym.classes.get? cls then
-            if isMoveSensitiveClass sym cls || ci.kind == .memOnly then
-              throw (s!"function '{fnDesc}' multi-return tuple cannot return move-only/RAII " ++
-                s!"class '{cls}' by value (return a struct or use output parameters)")
+        if let some ci := sym.classes.get? cls then
+          if ci.kind == .memOnly then
+            throw s!"function '{fnDesc}' cannot return non-SROA class '{cls}' as rvalue reference"
+          if inner.isConst && isMoveSensitiveClass sym cls then
+            throw s!"function '{fnDesc}' cannot return 'const {cls} &&' for move-only/RAII class"
+    for p in params do
+      if p.ty.isRValRef then
+        let inner := p.ty.stripRef
+        if let some cls := classNameOfQualType? sym inner then
+          if inner.isConst && isMoveSensitiveClass sym cls then
+            throw (s!"parameter of '{fnDesc}' cannot have type 'const {cls} &&' " ++
+              "for move-only/RAII class")
+          if !allowMemOnlyRValParam then
+            if (sym.classes.get? cls).any (fun ci => ci.kind == .memOnly) then
+              throw (s!"parameter of '{fnDesc}' cannot pass non-SROA class '{cls}' " ++
+                "as rvalue reference")
+    if let .tuple ts := retTy.ty then
+      for t in ts do
+        if t.isRValRef then
+          throw (s!"function '{fnDesc}' multi-return tuple cannot contain rvalue reference " ++
+            s!"'{ppQualType t}'")
+        if !t.isAnyRef then
+          if let some cls := classNameOfQualType? sym t then
+            if let some ci := sym.classes.get? cls then
+              if isMoveSensitiveClass sym cls || ci.kind == .memOnly then
+                throw (s!"function '{fnDesc}' multi-return tuple cannot return move-only/RAII " ++
+                  s!"class '{cls}' by value (return a struct or use output parameters)")
+end
+
+/-- Synchronize `__cpp0_fnref__:<sigKey>:<tgt>` and `__cpp0_fncall__:<sigKey>` sentinel names
+after `stripRValRefType` strips `.rvalRef` from function-pointer types. -/
+def rewriteFnPtrSentinelAfterStrip (sym : SymbolTable) (enclosingClass? : Option String)
+    (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
+    (fn : String) (args : List CppExpr) : String :=
+  if fn.startsWith fnRefSentinelPfx then
+    let rest := (fn.drop fnRefSentinelPfx.length).toString
+    match rest.splitOn ":" with
+    | [_, tgt] =>
+      let sig? : Option (QualType × List QualType) :=
+        match sym.fnByMangled.get? tgt with
+        | some fi => some (fi.retTy, fi.params.map (·.ty))
+        | none => (findMethodByMangled sym tgt).map fun (_, mi) =>
+            (mi.retTy, mi.params.map (·.ty))
+      match sig? with
+      | some (rt, ps) =>
+        let newKey := fnPtrSigKey (stripRValRefType rt) (ps.map stripRValRefType)
+        s!"{fnRefSentinelPfx}{newKey}:{tgt}"
+      | none => fn
+    | _ => fn
+  else if fn.startsWith fnCallSentinelPfx then
+    match args.head? with
+    | some callee =>
+      match inferMoveExprTyIn sym enclosingClass? thisIsConst localTys callee with
+      | some ct =>
+        match ct.stripRef.ty with
+        | .fnPtr rt ps =>
+          let newKey := fnPtrSigKey (stripRValRefType rt) (ps.map stripRValRefType)
+          s!"{fnCallSentinelPfx}{newKey}"
+        | _ => fn
+      | none => fn
+    | none => fn
+  else fn
+
+/-- Rewrite `__cpp0_fnref__:` sentinels in standalone initializer expressions (`fieldDefaults`,
+`constTable` initializers) after `stripRValRefType`. -/
+partial def rewriteFnRefSentinelsInExpr (sym : SymbolTable) (e : CppExpr) : CppExpr :=
+  let go := rewriteFnRefSentinelsInExpr sym
+  match e with
+  | .call [fn] isG args =>
+    let fn' := rewriteFnPtrSentinelAfterStrip sym none false {} fn args
+    .call [fn'] isG (args.map go)
+  | .call fn isG as => .call fn isG (as.map go)
+  | .callExpr c as => .callExpr (go c) (as.map go)
+  | .methodCall o m as => .methodCall (go o) m (as.map go)
+  | .arrowMethodCall p m as => .arrowMethodCall (go p) m (as.map go)
+  | .ctorCall t as => .ctorCall (stripRValRefType t) (as.map go)
+  | .stdCall fn ts as => .stdCall fn (ts.map stripRValRefType) (as.map go)
+  | .cast t s => .cast (stripRValRefType t) (go s)
+  | .staticCast t s => .staticCast (stripRValRefType t) (go s)
+  | .reinterpretCast t s => .reinterpretCast (stripRValRefType t) (go s)
+  | .unary op s => .unary op (go s)
+  | .binary op l r => .binary op (go l) (go r)
+  | .ternary c t f => .ternary (go c) (go t) (go f)
+  | .field b f => .field (go b) f
+  | .arrow p f => .arrow (go p) f
+  | .index a i => .index (go a) (go i)
+  | .optSome t? v => .optSome (t?.map stripRValRefType) (go v)
+  | .expOk o? e? v? => .expOk (o?.map stripRValRefType) (e?.map stripRValRefType) (v?.map go)
+  | .expErr o? e? v => .expErr (o?.map stripRValRefType) (e?.map stripRValRefType) (go v)
+  | .spanMake t? p n => .spanMake (t?.map stripRValRefType) (go p) (go n)
+  | .tupleLit es => .tupleLit (es.map go)
+  | other => other
 
 def checkCallByValMoveOnly (sym : SymbolTable) (enclosingClass? : Option String)
     (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
@@ -855,64 +949,6 @@ def checkCallByValMoveOnly (sym : SymbolTable) (enclosingClass? : Option String)
                 s!"'{ppQualType p.ty}' (move constructor is deleted or unavailable)")
     else if p.ty.isRValRef then
       checkClassCanMoveConstruct sym p.ty s!"rvalue-reference parameter '{ppQualType p.ty}'"
-
-inductive MoveConflictKey : Type
-  | wholeVar (nm : String)
-  | dotRoot (nm : String)
-  | fieldPath (root : String) (flds : List String)
-  | idxElem (root : String) (constIdx? : Option Int)
-  deriving BEq, Hashable, Repr
-
-private def listIsPrefixOf {α : Type} [BEq α] : List α → List α → Bool
-  | [], _ => true
-  | _ :: _, [] => false
-  | a :: as, b :: bs => a == b && listIsPrefixOf as bs
-
-def moveKeyConflict (rKey cKey : MoveConflictKey) : Bool :=
-  match rKey, cKey with
-  | .dotRoot r1, .wholeVar r2 => r1 == r2
-  | .dotRoot _, _ => false
-  | .wholeVar r1, .wholeVar r2 => r1 == r2
-  | .wholeVar r1, .fieldPath r2 _ => r1 == r2
-  | .wholeVar r1, .idxElem r2 _ => r1 == r2
-  | .fieldPath r1 _, .wholeVar r2 => r1 == r2
-  | .fieldPath r1 f1, .fieldPath r2 f2 =>
-    r1 == r2 && (listIsPrefixOf f1 f2 || listIsPrefixOf f2 f1)
-  | .idxElem r1 _, .wholeVar r2 => r1 == r2
-  | .idxElem r1 i1, .idxElem r2 i2 =>
-    r1 == r2 && match i1, i2 with | some a, some b => a == b | _, _ => true
-  | _, _ => false
-
-def prettyConflictKey : MoveConflictKey → String
-  | .wholeVar nm | .dotRoot nm => if nm == "__this__" then "this" else nm
-  | .fieldPath r fs =>
-    let base := if r == "__this__" then "this->" else s!"{r}."
-    s!"{base}{String.intercalate "." fs}"
-  | .idxElem r (some i) => s!"{r}[{i}]"
-  | .idxElem r none => s!"{r}[...]"
-
-private def constIntLitOf? : CppExpr → Option Int
-  | .intLit v _ _ => some v
-  | .cast _ sub | .staticCast _ sub => constIntLitOf? sub
-  | _ => none
-
-partial def exprAccessKey? : CppExpr → Option MoveConflictKey
-  | .var nm => some (.wholeVar nm)
-  | .thisExpr => some (.wholeVar "__this__")
-  | .unary .deref (.var nm) => some (.wholeVar s!"{nm}->")
-  | .arrow .thisExpr fld => some (.fieldPath "__this__" [fld])
-  | .arrow (.var nm) fld => some (.fieldPath s!"{nm}->" [fld])
-  | .field b fld =>
-    match exprAccessKey? b with
-    | some (.wholeVar r) => some (.fieldPath r [fld])
-    | some (.fieldPath r fs) => some (.fieldPath r (fs ++ [fld]))
-    | some (.idxElem r ci) => some (.idxElem r ci)
-    | _ => none
-  | .index (.var nm) idxE => some (.idxElem nm (constIntLitOf? idxE))
-  | .index (.stdCall "__cpp_span_data" _ [.var nm]) idxE => some (.idxElem nm (constIntLitOf? idxE))
-  | .stdCall "__cpp_span_idx" _ [.var nm, idxE] => some (.idxElem nm (constIntLitOf? idxE))
-  | .stdCall "__cpp_span_at" _ [.var nm, idxE] => some (.idxElem nm (constIntLitOf? idxE))
-  | _ => none
 
 partial def collectReadVarsInExpr (e : CppExpr) : Std.HashSet String :=
   match e with
@@ -937,136 +973,6 @@ partial def collectReadVarsInExpr (e : CppExpr) : Std.HashSet String :=
     let a := collectReadVarsInExpr c
     as.foldl (fun acc x => (collectReadVarsInExpr x).fold (·.insert ·) acc) a
   | _ => {}
-
-partial def collectReadKeysInExpr (e : CppExpr) : List MoveConflictKey :=
-  match e with
-  | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr
-  | .qualVar _ _ | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ => []
-  | .var nm => [.wholeVar nm]
-  | .thisExpr => [.wholeVar "__this__"]
-  | .unary .deref (.var nm) => [.wholeVar s!"{nm}->", .wholeVar nm]
-  | .unary _ s | .cast _ s | .staticCast _ s | .reinterpretCast _ s
-  | .stdMove s | .optSome _ s | .expErr _ _ s => collectReadKeysInExpr s
-  | .expOk _ _ (some s) => collectReadKeysInExpr s
-  | .expOk _ _ none | .optNone _ => []
-  | .arrow .thisExpr fld => [.fieldPath "__this__" [fld]]
-  | .arrow (.var nm) fld => [.fieldPath s!"{nm}->" [fld], .wholeVar nm]
-  | .arrow p _ => collectReadKeysInExpr p
-  | .field b fld =>
-    match exprAccessKey? (.field b fld) with
-    | some k =>
-      let extra := match b with
-        | .index _ idxE | .stdCall "__cpp_span_idx" _ [_, idxE]
-        | .stdCall "__cpp_span_at" _ [_, idxE] => collectReadKeysInExpr idxE
-        | _ => []
-      k :: extra
-    | none => collectReadKeysInExpr b
-  | .index a i =>
-    match exprAccessKey? (.index a i) with
-    | some k => k :: collectReadKeysInExpr i
-    | none => collectReadKeysInExpr a ++ collectReadKeysInExpr i
-  | .stdCall "__cpp_span_idx" _ [sp, i] | .stdCall "__cpp_span_at" _ [sp, i] =>
-    match exprAccessKey? e with
-    | some k => k :: collectReadKeysInExpr i
-    | none => collectReadKeysInExpr sp ++ collectReadKeysInExpr i
-  | .binary _ l r | .spanMake _ l r => collectReadKeysInExpr l ++ collectReadKeysInExpr r
-  | .ternary c t f =>
-    collectReadKeysInExpr c ++ collectReadKeysInExpr t ++ collectReadKeysInExpr f
-  | .call _ _ as | .stdCall _ _ as | .ctorCall _ as | .tupleLit as =>
-    as.flatMap collectReadKeysInExpr
-  | .callExpr c as | .methodCall c _ as =>
-    collectReadKeysInExpr c ++ as.flatMap collectReadKeysInExpr
-  | .arrowMethodCall (.var nm) _ as =>
-    .wholeVar s!"{nm}->" :: .wholeVar nm :: as.flatMap collectReadKeysInExpr
-  | .arrowMethodCall p _ as =>
-    collectReadKeysInExpr p ++ as.flatMap collectReadKeysInExpr
-  | _ => []
-
-partial def collectLValReadKeys (lv : CppLVal) : List MoveConflictKey :=
-  collectReadKeysInExpr (moveLValToExpr lv)
-
-partial def collectLValAddrReadKeys (lv : CppLVal) : List MoveConflictKey :=
-  match lv with
-  | .var _ => []
-  | .dot (.var nm) _ => [.dotRoot nm]
-  | .dot b _ => collectLValAddrReadKeys b
-  | .deref p | .arrow p _ | .exprDot p _ => collectReadKeysInExpr p
-  | .index a i => collectReadKeysInExpr a ++ collectReadKeysInExpr i
-
-partial def collectConsumedMoveKeysInExpr (sym : SymbolTable) (enclosingClass? : Option String)
-    (thisIsConst : Bool) (localTys : Std.HashMap String QualType) (consume : Bool)
-    (e : CppExpr) : List MoveConflictKey :=
-  let go := collectConsumedMoveKeysInExpr sym enclosingClass? thisIsConst localTys
-  match e with
-  | .stdMove sub0 =>
-    let inner := peelStdMove sub0
-    let own :=
-      if consume then
-        match exprAccessKey? inner with
-        | some k => [k]
-        | none => collectReadKeysInExpr inner
-      else []
-    own ++ go false inner
-  | .call [fn] _ [arg] =>
-    if (isMoveCtorHelper? sym fn).isSome then
-      match arg with
-      | .stdMove sub0 => go true (.stdMove sub0)
-      | prval => go true prval
-    else
-      let flags := callArgConsumeFlags sym enclosingClass? thisIsConst localTys fn [arg]
-      go (flags.headD false) arg
-  | .call [fn] _ args =>
-    let flags := callArgConsumeFlags sym enclosingClass? thisIsConst localTys fn args
-    (args.zip flags).flatMap fun (a, cFlag) => go cFlag a
-  | .call _ _ as | .stdCall _ _ as => as.flatMap (go false)
-  | .ctorCall _ as | .tupleLit as => as.flatMap (go true)
-  | .callExpr c as => go false c ++ as.flatMap (go true)
-  | .methodCall o m as =>
-    let flags := methodArgConsumeFlags sym m as.length
-    go false o ++ (as.zip flags).flatMap fun (a, cFlag) => go cFlag a
-  | .arrowMethodCall p m as =>
-    let flags := methodArgConsumeFlags sym m as.length
-    go false p ++ (as.zip flags).flatMap fun (a, cFlag) => go cFlag a
-  | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .unary _ s | .field s _ | .arrow s _ =>
-    go false s
-  | .optSome _ s | .expErr _ _ s => go true s
-  | .expOk _ _ (some s) => go true s
-  | .binary _ l r | .index l r | .spanMake _ l r => go false l ++ go false r
-  | .ternary c t f => go false c ++ go consume t ++ go consume f
-  | _ => []
-
-def checkMoveSeqConflict (sym : SymbolTable) (enclosingClass? : Option String)
-    (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
-    (items : List (Bool × CppExpr)) : Except String Unit := do
-  let mut prevReads : List MoveConflictKey := []
-  for (cFlag, expr) in items do
-    let consKeys :=
-      collectConsumedMoveKeysInExpr sym enclosingClass? thisIsConst localTys cFlag expr
-    for ck in consKeys do
-      if prevReads.any (fun rk => moveKeyConflict rk ck) then
-        throw (s!"cannot read and std::move '{prettyConflictKey ck}' in the same " ++
-          "expression (evaluate read before move in a separate statement)")
-    prevReads := prevReads ++ collectReadKeysInExpr expr
-
-def checkMoveLValAssignConflict (sym : SymbolTable) (enclosingClass? : Option String)
-    (thisIsConst : Bool) (localTys : Std.HashMap String QualType)
-    (lv : CppLVal) (isCompound : Bool) (rhs : CppExpr) : Except String Unit := do
-  let lhsKeys := if isCompound then collectLValReadKeys lv else collectLValAddrReadKeys lv
-  if lhsKeys.isEmpty then return ()
-  let rhsCons :=
-    if !isCompound then
-      match rhs with
-      | .stdMove sub0 =>
-        collectConsumedMoveKeysInExpr sym enclosingClass? thisIsConst localTys false
-          (peelStdMove sub0)
-      | _ =>
-        collectConsumedMoveKeysInExpr sym enclosingClass? thisIsConst localTys true rhs
-    else
-      collectConsumedMoveKeysInExpr sym enclosingClass? thisIsConst localTys false rhs
-  for ck in rhsCons do
-    if lhsKeys.any (fun rk => moveKeyConflict rk ck) then
-      throw (s!"cannot read and std::move '{prettyConflictKey ck}' in the same " ++
-        "assignment (evaluate read before move in a separate statement)")
 
 /-- Check if `expr` has any `.stdMove`, move-ctor call, or reference to a variable in `watch`. -/
 partial def exprNeedsCtorInitLowering (sym : SymbolTable)
@@ -1445,9 +1351,7 @@ def unwrapDeadOnlyMoveBlock (sym : SymbolTable) (ss : List CppStmt) : List CppSt
         | _ => acc) {}
       let hasLiveRaii := inner.any fun
         | .decl ty nm _ =>
-          !ty.isAnyRef && !(deadSet.contains nm) &&
-            (classNameOfQualType? sym ty).any fun cls =>
-              (sym.classes.get? cls).any (·.needsDtor)
+          !ty.isAnyRef && !(deadSet.contains nm) && qualTypeHasDtor sym ty
         | _ => false
       if hasLiveRaii then ss else inner
   | _ => ss
@@ -1600,7 +1504,7 @@ mutual
     match s with
     | .decl ty nm _ =>
       recordShadowPrune env nm
-      let isRaii := !ty.isAnyRef && !(nm.endsWith "__mvin") &&
+      let isRaii := !ty.isAnyRef && !(nm.endsWith "__mvin") && !(nm.endsWith "__cpin") &&
         (classNameOfQualType? st.sym ty).any fun cls =>
           (st.sym.classes.get? cls).any (·.needsDtor)
       let env' := if isRaii then env.insert nm .live else env.erase nm
@@ -1860,7 +1764,7 @@ def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
   let initEnv : MoveEnv := params.foldl (fun m p =>
     match p.name with
     | some pnm =>
-      let isRaii := !p.ty.isAnyRef && !(pnm.endsWith "__mvin") &&
+      let isRaii := !p.ty.isAnyRef && !(pnm.endsWith "__mvin") && !(pnm.endsWith "__cpin") &&
         (classNameOfQualType? sym p.ty).any fun cls =>
           (sym.classes.get? cls).any (·.needsDtor)
       if isRaii then m.insert pnm .live else m
@@ -1880,10 +1784,64 @@ def pruneBodyDtors (sym : SymbolTable) (params : List ParamDecl)
   let paramAliveDecls : List CppStmt := params.filterMap fun p =>
     match p.name with
     | some pnm =>
-      if !(pnm.endsWith "__mvin") && st.needsAliveVar.contains pnm then
+      if !(pnm.endsWith "__mvin") && !(pnm.endsWith "__cpin") && st.needsAliveVar.contains pnm then
         some (.decl (QualType.plain .bool) (aliveFlagName pnm) (.expr (.boolLit true)))
       else none
     | none => none
   return paramAliveDecls ++ finalizeAliveMarkers st.needsAliveVar body1
+
+/-- Resolve parameter/return types on in-class `operator=` declarations in `cd`. -/
+def resolveAssignOpsInCls (sym : SymbolTable) (cd : ClassDecl) :
+    Except String ClassDecl := do
+  let some ci := sym.classes.get? cd.name | return cd
+  let us := (sym.activeUsings ci.nsPath).merge { typeAliases := ci.typeAliases }
+  let aops' ← cd.assignOps.mapM fun aop => do
+    let rRet ← resolveTypeInScope sym ci.nsPath us aop.retTy
+    let rParamTy ← resolveTypeInScope sym ci.nsPath us aop.param.ty
+    pure { aop with retTy := rRet, param := { aop.param with ty := rParamTy } }
+  pure { cd with assignOps := aops' }
+
+/-- Emit polymorphic `__vtag` assignment for derived class `ci` after `__base` initialization. -/
+def emitDerivedVtagStmt (sym : SymbolTable) (ci : ClassInfo) (dstExpr : CppExpr)
+    (dstIsMem : Bool) : List CppStmt :=
+  if !ci.isPolymorphic || !dstIsMem then []
+  else match ci.vtag, ci.polyRoot with
+    | some vt, some root =>
+      let depth := (baseChainDepth sym ci.canonName root).getD 1
+      let rec mkVtagLv (d : Nat) : CppLVal :=
+        match dstExpr with
+        | .thisExpr =>
+          if d == 0 then .arrow .thisExpr "__vtag"
+          else
+            let b0 := CppLVal.arrow .thisExpr "__base"
+            let bk := (List.range (d - 1)).foldl (fun acc _ => .dot acc "__base") b0
+            .dot bk "__vtag"
+        | _ =>
+          match exprToMoveLVal? dstExpr with
+          | some baseLv =>
+            let bk := (List.range d).foldl (fun acc _ => .dot acc "__base") baseLv
+            .dot bk "__vtag"
+          | none => .arrow .thisExpr "__vtag"
+      [.assign (mkVtagLv depth) none (.intLit (Int.ofNat vt) .u true)]
+    | _, _ => []
+
+/-- Post-RAII pass: suppresses RAII destructor calls on statically moved-from locals (`0` overhead)
+and guards destructor calls on conditionally moved-from locals (`if (__cpp_alive_x)`). -/
+def pruneMovedDtors (sym : SymbolTable) (unit : CppUnit) : CppUnit :=
+  let decls' := unit.decls.map fun
+    | .fnDecl fd =>
+      .fnDecl { fd with body := fd.body.map (pruneBodyDtors sym fd.params) }
+    | .classDecl cd =>
+      if cd.isForwardDecl then .classDecl cd
+      else
+        let meths' := cd.methods.map fun m =>
+          { m with body := m.body.map (pruneBodyDtors sym m.params) }
+        let ctors' := cd.ctors.map fun c =>
+          { c with body := c.body.map (pruneBodyDtors sym c.params) }
+        let dtor' := cd.dtor.map fun dt =>
+          { dt with body := dt.body.map (pruneBodyDtors sym []) }
+        .classDecl { cd with methods := meths', ctors := ctors', dtor := dtor' }
+    | other => other
+  { decls := decls' }
 
 end LeanQbe.T.Frontend.C0.Cpp

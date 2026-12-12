@@ -19,6 +19,7 @@ unified onto `RuleSemantics` (`GrindScalarCoeff.i64`, `signedInt_*`, `ceildiv_ru
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
@@ -27,6 +28,21 @@ open Int.Internal.Linear (Context)
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
+
+private theorem fdv_sep_r3 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fdv_sep_cmf_fcm {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (C ⋆ (A ⋆ B ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fdv_sep_fcm_cmf {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (A ⋆ B ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fdv_sep_cmf_mfc {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ R) m) : (B ⋆ C ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fdv_sep_mfc_cmf {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ C ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
 
 /-! ## 1. Pure Signed-Division & Shared Neg-Join Combinator -/
 
@@ -446,7 +462,7 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                   fsteps
                   · tactic =>
                       rename_i m3 mp3 mp3Eq hmp3 hm3 m4 mp4 mp4Eq hmp4 hm4
-                      exact hOk mp4 fs' m4 (by omega) hfs'Len (by framecalc)
+                      exact hOk mp4 fs' m4 (by omega) hfs'Len (fdv_sep_r3 hm4)
                         (by rw [mp4Eq, mp3Eq, hnfBv]) hPres' hHolds'
               · intro Jend hJend
                 refine wp_eq_imm_jnz (fun hk0Eq => ?_) (fun hkNe0Eq => ?_)
@@ -463,7 +479,7 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                             rw [pkCEq, pkBEq, pkAEq, hd0, hd1, hd2]
                           have ⟨hfl, hp', hk', _, hco', hc'⟩ := hWrite3 0#64 0#64 oc pkC hpkCEq
                           exact hJend () mC (ceildiv_fast_sound_post hsrcLt hdPos hsrcKind
-                            hsrcDiv hsrcConst hfl (by framecalc) hp' (by rw [hk', hk0]; rfl) hc'
+                            hsrcDiv hsrcConst hfl (fdv_sep_r3 hmC) hp' (by rw [hk', hk0]; rfl) hc'
                             (Or.inl ⟨hk0, by rw [hco', hoc]⟩))
                   · intro Joc hJoc
                     refine wp_eq_imm_jnz (fun hcn0 => ?_)
@@ -505,7 +521,7 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                                 have ⟨hfl, hp', hk', _, hco', hc'⟩ :=
                                   hWrite3 1#64 0#64 ov pkC hpkCEq
                                 refine hJend1 () mC (ceildiv_fast_sound_post hsrcLt hdPos
-                                  hsrcKind hsrcDiv hsrcConst hfl (by framecalc) hp'
+                                  hsrcKind hsrcDiv hsrcConst hfl (fdv_sep_r3 hmC) hp'
                                   (by rw [hk', hk1]; rfl) hc' (Or.inr (Or.inl ⟨hk1, ?_⟩)))
                                 rw [hco']; exact bv64_sdiv_exact_toInt sc d hscNe hcr0
                   · have hk2 : skind.toNat = 2 := by
@@ -537,7 +553,7 @@ private theorem lia_ceildiv_fast_const_tail {Γ : Env} {Q : Post [i64]} {X : XPo
                                 have ⟨hfl, hp', hk', hd', hco', hc'⟩ :=
                                   hWrite3 2#64 (sdiv / d) ov pkC hpkCEq
                                 refine hJend1 () mC (ceildiv_fast_sound_post hsrcLt hdPos
-                                  hsrcKind hsrcDiv hsrcConst hfl (by framecalc) hp'
+                                  hsrcKind hsrcDiv hsrcConst hfl (fdv_sep_r3 hmC) hp'
                                   (by rw [hk', hk2]; rfl) hc'
                                   (Or.inr (Or.inr ⟨hk2, ?_, hd' ▸ hdivEq, hd' ▸ hndPos⟩)))
                                 rw [hco']; exact bv64_sdiv_exact_toInt sc d hscNe hcr0
@@ -682,12 +698,12 @@ public theorem lia_ceildiv_fast_wp (Γ : Env) :
                   (fsV := fsV) (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
                   hnvLe hstrEq hdPos hsbaseEq hdbaseEq (by rw [hfsVLen]; exact hsbaseBnd)
                   (by rw [hfsVLen]; exact hdbaseBnd) hsbLt58 hdbLt58 hvLt
-                  (by framecalc) (hFail0 fsV mV hfsVLen hmV) ?_
+                  (fdv_sep_cmf_fcm hmV) (hFail0 fsV mV hfsVLen hmV) ?_
                 intro qVal m' hm' hqDiv
                 have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat v (by omega)
                 refine hVRec (v + 1#64, ()) m' (by dsimp only; omega)
                   ⟨fsV.set (nFacts * stride + 3 + v.toNat) qVal,
-                    by simp [hfsVLen], by framecalc, by omega, ?_, ?_, ?_⟩
+                    by simp [hfsVLen], fdv_sep_fcm_cmf hm', by omega, ?_, ?_, ?_⟩
                 · intro idx hidx
                   rw [decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq
                     (by rw [Nat.add_assoc]; exact Nat.le_add_right _ _) idx hidx]
@@ -711,9 +727,10 @@ public theorem lia_ceildiv_fast_wp (Γ : Env) :
                   (by unfold decodeFastFact; dsimp only; rw [getD0_eq_getElem _ _ (by omega)])
                   (by unfold decodeFastFact; dsimp only; rw [getD0_eq_getElem _ _ (by omega)])
                   hVPres (fun u hu => hVdiv u (by omega))
-                  (by framecalc) (hFail0 fsV mV hfsVLen hmV) ?_
+                  (fdv_sep_cmf_mfc hmV) (hFail0 fsV mV hfsVLen hmV) ?_
                 intro ms' fs' m' hms'Len hfs'Len hm' hms'Eq hFPres hFholds
-                refine hQ 1#64 ms' fs' m' (Or.inr rfl) hms'Len (by omega) (by framecalc) fun _ => ?_
+                refine hQ 1#64 ms' fs' m' (Or.inr rfl) hms'Len (by omega) (fdv_sep_mfc_cmf hm')
+                  fun _ => ?_
                 have hoffN : (ms[48 / 8]'(by omega) + 2#64).toNat = off0 + 2 := by
                   rw [hms6]; exact bv64_add_k_toNat _ 2 (by omega)
                 have ⟨hCfg, h3, h1, h6Ge, h6Le⟩ := fast_meta_set16_post ms ms'

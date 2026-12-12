@@ -498,67 +498,670 @@ private def applyTextEdits (src : String) (edits : Array TextEdit) : String := I
     out := out ++ sliceChars cs cur cs.size
   return out
 
+private def isShadowed (scopes : Array (Std.HashSet String)) (nm : String) : Bool := Id.run do
+  for idx in [1:scopes.size] do
+    if scopes[idx]!.contains nm then return true
+  return false
+
+private def nonTypeKeywords : Std.HashSet String :=
+  Std.HashSet.ofList
+    [ "return", "case", "default", "else", "do", "break", "continue", "goto"
+    , "if", "while", "for", "switch", "try", "catch", "throw", "sizeof"
+    , "alignof", "offsetof", "delete", "new", "static_assert", "_Static_assert"
+    , "namespace", "using", "typedef", "public", "private", "protected"
+    , "friend", "template", "extern", "co_return"
+    ]
+
+private def declSpecKeywords : Std.HashSet String :=
+  Std.HashSet.ofList
+    [ "const", "volatile", "static", "inline", "constexpr", "mutable", "extern"
+    , "register", "virtual", "explicit", "unsigned", "signed", "short", "long"
+    , "struct", "class", "union", "enum", "typename", "auto"
+    ]
+
+private def stmtExprKeywords : Std.HashSet String :=
+  Std.HashSet.ofList
+    [ "return", "case", "else", "sizeof", "alignof", "delete", "new", "throw", "co_return" ]
+
+private def skipBalancedTok (toks : Array RawTok) (start : Nat)
+    (openCh closeCh : String) : Nat := Id.run do
+  let n := toks.size
+  if start >= n || toks[start]!.text != openCh then return start
+  let mut depth : Nat := 0
+  let mut j := start
+  while j < n do
+    let t := toks[j]!.text
+    if t == openCh then depth := depth + 1
+    else if t == closeCh then
+      depth := depth - 1
+      if depth == 0 then return j + 1
+    j := j + 1
+  return n
+
+private def skipAngleTok? (toks : Array RawTok) (start : Nat) : Option Nat := Id.run do
+  let n := toks.size
+  if start >= n || toks[start]!.text != "<" then return none
+  let mut depth : Nat := 0
+  let mut j := start
+  while j < n do
+    let t := toks[j]!.text
+    if t == "<" then depth := depth + 1
+    else if t == ">" then
+      depth := depth - 1
+      if depth == 0 then return some (j + 1)
+    else if t == ";" || t == "{" || t == "}" || t == ")" then
+      return none
+    j := j + 1
+  return none
+
+private def extractParamNames (toks : Array RawTok) (openIdx closeIdx : Nat) :
+    Array (Nat × String) := Id.run do
+  let mut out : Array (Nat × String) := #[]
+  let mut p := openIdx + 1
+  while p < closeIdx do
+    let mut segEnd := p
+    let mut dParen : Nat := 0
+    let mut dBrack : Nat := 0
+    let mut dBrace : Nat := 0
+    let mut dAngle : Nat := 0
+    while segEnd < closeIdx do
+      let t := toks[segEnd]!.text
+      if t == "(" then dParen := dParen + 1
+      else if t == ")" && dParen > 0 then dParen := dParen - 1
+      else if t == "[" then dBrack := dBrack + 1
+      else if t == "]" && dBrack > 0 then dBrack := dBrack - 1
+      else if t == "{" then dBrace := dBrace + 1
+      else if t == "}" && dBrace > 0 then dBrace := dBrace - 1
+      else if t == "<" && dParen == 0 && dBrack == 0 && dBrace == 0 then dAngle := dAngle + 1
+      else if t == ">" && dAngle > 0 then dAngle := dAngle - 1
+      else if t == "," && dParen == 0 && dBrack == 0 && dBrace == 0 && dAngle == 0 then break
+      segEnd := segEnd + 1
+    let mut k := p
+    let mut tokCount : Nat := 0
+    let mut lastIdent? : Option (Nat × String) := none
+    let mut fnPtrParam? : Option (Nat × String) := none
+    while k < segEnd do
+      let tk := toks[k]!
+      if tk.text == "=" then break
+      else if tk.text == "[" then
+        k := min segEnd (skipBalancedTok toks k "[" "]")
+      else if tk.text == "<" then
+        match skipAngleTok? toks k with
+        | some nxt => k := min segEnd nxt; tokCount := tokCount + 1
+        | none => k := k + 1
+      else if tk.text == "(" then
+        if k + 2 < segEnd && (toks[k + 1]!.text == "*" || toks[k + 1]!.text == "&") &&
+            toks[k + 2]!.kind == .ident then
+          fnPtrParam? := some (k + 2, toks[k + 2]!.text)
+        k := min segEnd (skipBalancedTok toks k "(" ")")
+      else if tk.kind == .ident then
+        tokCount := tokCount + 1
+        lastIdent? := some (k, tk.text)
+        k := k + 1
+      else
+        k := k + 1
+    if let some fp := fnPtrParam? then
+      out := out.push fp
+    else if tokCount >= 2 then
+      if let some (idx, nm) := lastIdent? then
+        if !declSpecKeywords.contains nm && !builtinScalarKeywords.contains nm then
+          out := out.push (idx, nm)
+    p := segEnd + 1
+  return out
+
+private def tryParseLocalDecls (toks : Array RawTok) (startIdx : Nat) :
+    Array (Nat × Nat × String) := Id.run do
+  let n := toks.size
+  if startIdx >= n then return #[]
+  let first := toks[startIdx]!
+  if (first.kind != .ident && first.text != "::") || nonTypeKeywords.contains first.text then
+    return #[]
+  let mut p := startIdx
+  let mut sawSpec := false
+  let mut sawAuto := false
+  let mut sawBuiltin := false
+  while p < n && toks[p]!.kind == .ident && declSpecKeywords.contains toks[p]!.text do
+    if toks[p]!.text == "auto" then sawAuto := true
+    sawSpec := true
+    p := p + 1
+  if sawAuto then
+    while p < n && (toks[p]!.text == "&" || toks[p]!.text == "const") do p := p + 1
+    if p < n && toks[p]!.text == "[" then
+      let closeB := skipBalancedTok toks p "[" "]"
+      let mut bindIdxs : Array (Nat × String) := #[]
+      let mut k := p + 1
+      while k + 1 < closeB do
+        if toks[k]!.kind == .ident then bindIdxs := bindIdxs.push (k, toks[k]!.text)
+        k := k + 1
+      if bindIdxs.isEmpty then return #[]
+      let mut endP := closeB
+      let mut dP : Nat := 0; let mut dB : Nat := 0; let mut dC : Nat := 0
+      while endP < n do
+        let t := toks[endP]!.text
+        if t == "(" then dP := dP + 1
+        else if t == ")" then if dP == 0 then break else dP := dP - 1
+        else if t == "[" then dB := dB + 1
+        else if t == "]" && dB > 0 then dB := dB - 1
+        else if t == "{" then dC := dC + 1
+        else if t == "}" then if dC == 0 then break else dC := dC - 1
+        else if t == ";" && dP == 0 && dB == 0 && dC == 0 then break
+        endP := endP + 1
+      return bindIdxs.map fun (idx, nm) => (idx, endP, nm)
+  if !sawAuto then
+    let hadLeadingGlobal := p < n && toks[p]!.text == "::"
+    if hadLeadingGlobal then p := p + 1
+    if p < n && toks[p]!.kind == .ident then
+      if !hadLeadingGlobal && builtinScalarKeywords.contains toks[p]!.text then
+        sawBuiltin := true
+        p := p + 1
+        while p < n && toks[p]!.kind == .ident &&
+            (builtinScalarKeywords.contains toks[p]!.text ||
+             declSpecKeywords.contains toks[p]!.text) do
+          p := p + 1
+      else
+        p := p + 1
+        while p + 1 < n && toks[p]!.text == "::" && toks[p + 1]!.kind == .ident do
+          p := p + 2
+        if p < n && toks[p]!.text == "<" then
+          match skipAngleTok? toks p with
+          | some nxt => p := nxt
+          | none => return #[]
+    else if !sawSpec || hadLeadingGlobal then
+      return #[]
+    while p < n && toks[p]!.kind == .ident &&
+        (toks[p]!.text == "const" || toks[p]!.text == "volatile") do
+      p := p + 1
+  let mut out : Array (Nat × Nat × String) := #[]
+  let mut firstDecl := true
+  while p < n do
+    let mut hadPtrRef := false
+    while p < n && (toks[p]!.text == "*" || toks[p]!.text == "&" ||
+        (toks[p]!.kind == .ident &&
+          (toks[p]!.text == "const" || toks[p]!.text == "volatile"))) do
+      if toks[p]!.text == "*" || toks[p]!.text == "&" then hadPtrRef := true
+      p := p + 1
+    if p < n && toks[p]!.text == "(" then
+      let closeP := skipBalancedTok toks p "(" ")"
+      let mut q := p + 1
+      let mut sawPtr := false
+      while q + 1 < closeP && (toks[q]!.text == "*" || toks[q]!.text == "&" ||
+          (toks[q]!.kind == .ident &&
+            (toks[q]!.text == "const" || toks[q]!.text == "volatile"))) do
+        if toks[q]!.text == "*" || toks[q]!.text == "&" then sawPtr := true
+        q := q + 1
+      if sawPtr && q + 1 < closeP && toks[q]!.kind == .ident &&
+          !nonTypeKeywords.contains toks[q]!.text then
+        firstDecl := false
+        out := out.push (q, q, toks[q]!.text)
+        p := closeP
+        while p < n && (toks[p]!.text == "(" || toks[p]!.text == "[") do
+          if toks[p]!.text == "(" then p := skipBalancedTok toks p "(" ")"
+          else p := skipBalancedTok toks p "[" "]"
+      else
+        break
+    else
+      if p >= n || toks[p]!.kind != .ident || nonTypeKeywords.contains toks[p]!.text then
+        break
+      let declIdx := p
+      let declNm := toks[p]!.text
+      p := p + 1
+      let nxt := toks[p]?.map (·.text) |>.getD ""
+      if firstDecl && hadPtrRef && !sawSpec && !sawBuiltin then
+        let okNext := nxt == ";" || nxt == "=" || nxt == "[" || nxt == "," ||
+          nxt == ":" || nxt == "{"
+        if !okNext then return #[]
+      if firstDecl && nxt == "(" && !sawSpec && !sawBuiltin && !hadPtrRef then
+        let afterCall := skipBalancedTok toks p "(" ")"
+        let afterTxt := toks[afterCall]?.map (·.text) |>.getD ""
+        if afterTxt != ";" && afterTxt != "," then return #[]
+      firstDecl := false
+      out := out.push (declIdx, declIdx, declNm)
+      while p < n && toks[p]!.text == "[" do
+        p := skipBalancedTok toks p "[" "]"
+    if p < n && toks[p]!.text == ":" then
+      break
+    if p < n && (toks[p]!.text == "=" || toks[p]!.text == "(" || toks[p]!.text == "{") then
+      if toks[p]!.text == "(" then p := skipBalancedTok toks p "(" ")"
+      else if toks[p]!.text == "{" then p := skipBalancedTok toks p "{" "}"
+      else
+        p := p + 1
+        let mut dP : Nat := 0; let mut dB : Nat := 0; let mut dC : Nat := 0
+        while p < n do
+          let t := toks[p]!.text
+          if t == "(" then dP := dP + 1
+          else if t == ")" then if dP == 0 then break else dP := dP - 1
+          else if t == "[" then dB := dB + 1
+          else if t == "]" && dB > 0 then dB := dB - 1
+          else if t == "{" then dC := dC + 1
+          else if t == "}" then if dC == 0 then break else dC := dC - 1
+          else if (t == "," || t == ";") && dP == 0 && dB == 0 && dC == 0 then break
+          p := p + 1
+    if p < n && toks[p]!.text == "," then
+      p := p + 1
+      continue
+    break
+  return out
+
+private def collectClassMembers (toks : Array RawTok) (openBraceIdx : Nat) :
+    Std.HashSet String := Id.run do
+  let closeIdx := skipBalancedTok toks openBraceIdx "{" "}"
+  let mut members : Std.HashSet String := {}
+  let mut p := openBraceIdx + 1
+  while p + 1 < closeIdx do
+    let tk := toks[p]!
+    if tk.text == ";" then
+      p := p + 1; continue
+    if tk.kind == .ident &&
+        (tk.text == "public" || tk.text == "private" || tk.text == "protected") &&
+        toks[p + 1]?.map (·.text) == some ":" then
+      p := p + 2; continue
+    if tk.kind == .ident &&
+        (tk.text == "static_assert" || tk.text == "_Static_assert") then
+      p := p + 1
+      if p < closeIdx && toks[p]!.text == "(" then p := skipBalancedTok toks p "(" ")"
+      if p < closeIdx && toks[p]!.text == ";" then p := p + 1
+      continue
+    if tk.kind == .ident &&
+        (tk.text == "using" || tk.text == "typedef" || tk.text == "friend") then
+      while p + 1 < closeIdx && toks[p]!.text != ";" do
+        if toks[p]!.text == "{" then p := skipBalancedTok toks p "{" "}"
+        else p := p + 1
+      if p + 1 < closeIdx && toks[p]!.text == ";" then p := p + 1
+      continue
+    if tk.kind == .ident && tk.text == "template" then
+      p := p + 1
+      if p < closeIdx && toks[p]!.text == "<" then
+        p := (skipAngleTok? toks p).getD (p + 1)
+      continue
+    if tk.kind == .ident &&
+        (tk.text == "struct" || tk.text == "class" || tk.text == "union" || tk.text == "enum") then
+      let isEnum := tk.text == "enum"
+      let mut q := p + 1
+      if isEnum && q < closeIdx &&
+          (toks[q]!.text == "class" || toks[q]!.text == "struct") then q := q + 1
+      if q < closeIdx && toks[q]!.kind == .ident then q := q + 1
+      if q < closeIdx && toks[q]!.text == ":" then
+        while q < closeIdx && toks[q]!.text != "{" && toks[q]!.text != ";" do q := q + 1
+      if q < closeIdx && toks[q]!.text == "{" then
+        let bodyEnd := skipBalancedTok toks q "{" "}"
+        if isEnum then
+          let mut e := q + 1
+          while e + 1 < bodyEnd do
+            if toks[e]!.kind == .ident then
+              members := members.insert toks[e]!.text
+              e := e + 1
+              while e + 1 < bodyEnd && toks[e]!.text != "," do e := e + 1
+              if e + 1 < bodyEnd && toks[e]!.text == "," then e := e + 1
+            else e := e + 1
+        p := bodyEnd
+        while p + 1 < closeIdx && toks[p]!.text != ";" do
+          if toks[p]!.kind == .ident then members := members.insert toks[p]!.text
+          else if toks[p]!.text == "[" then p := skipBalancedTok toks p "[" "]"; continue
+          else if toks[p]!.text == "{" then p := skipBalancedTok toks p "{" "}"; continue
+          p := p + 1
+        if p + 1 < closeIdx && toks[p]!.text == ";" then p := p + 1
+        continue
+    let decls := tryParseLocalDecls toks p
+    let mut scan := p
+    let mut isMethod := false
+    let mut methName? : Option String := none
+    while scan + 1 < closeIdx do
+      let st := toks[scan]!
+      if st.text == ";" then break
+      else if st.text == "=" || st.text == "{" then break
+      else if st.text == "(" then
+        isMethod := true
+        if scan > p && toks[scan - 1]!.kind == .ident then
+          let prevNm := toks[scan - 1]!.text
+          let beforePrev := if scan >= 2 then toks[scan - 2]!.text else ""
+          if prevNm != "operator" && beforePrev != "~" then
+            methName? := some prevNm
+        break
+      scan := scan + 1
+    if isMethod then
+      if let some m := methName? then members := members.insert m
+      p := skipBalancedTok toks scan "(" ")"
+      while p + 1 < closeIdx do
+        if toks[p]!.text == ";" then p := p + 1; break
+        else if toks[p]!.text == "{" then p := skipBalancedTok toks p "{" "}"; break
+        else p := p + 1
+    else
+      for (_, _, nm) in decls do
+        members := members.insert nm
+      while p + 1 < closeIdx && toks[p]!.text != ";" do
+        if toks[p]!.text == "{" then p := skipBalancedTok toks p "{" "}"
+        else if toks[p]!.text == "(" then p := skipBalancedTok toks p "(" ")"
+        else p := p + 1
+      if p + 1 < closeIdx && toks[p]!.text == ";" then p := p + 1
+  return members
+
+private def parseAggHeader? (toks : Array RawTok) (startIdx : Nat) :
+    Option (Option String × Array String × Nat) := Id.run do
+  let n := toks.size
+  let mut q := startIdx + 1
+  let mut clsName? : Option String := none
+  if q < n && toks[q]!.kind == .ident && toks[q]!.text != "final" then
+    clsName? := some toks[q]!.text
+    q := q + 1
+  if q < n && toks[q]!.kind == .ident && toks[q]!.text == "final" then
+    q := q + 1
+  let mut bases : Array String := #[]
+  if q < n && toks[q]!.text == ":" then
+    q := q + 1
+    while q < n do
+      let t := toks[q]!.text
+      if t == "{" then break
+      else if t == ";" || t == "=" || t == "(" || t == ")" then return none
+      else if toks[q]!.kind == .ident &&
+          (t == "public" || t == "protected" || t == "private" || t == "virtual") then
+        q := q + 1
+      else if t == "," || t == "::" then
+        q := q + 1
+      else if t == "<" then
+        q := (skipAngleTok? toks q).getD (q + 1)
+      else if toks[q]!.kind == .ident then
+        let mut lastNm := t
+        q := q + 1
+        while q + 1 < n && toks[q]!.text == "::" && toks[q + 1]!.kind == .ident do
+          lastNm := toks[q + 1]!.text
+          q := q + 2
+        bases := bases.push lastNm
+      else
+        q := q + 1
+  if q < n && toks[q]!.text == "{" then
+    return some (clsName?, bases, q)
+  return none
+
+private def findOutOfLineClassName? (toks : Array RawTok) (openParenIdx : Nat) :
+    Option String := Id.run do
+  let mut q := openParenIdx
+  if q >= 1 && toks[q - 1]!.kind == .ident then
+    q := q - 1
+    if q >= 1 && toks[q - 1]!.text == "~" then q := q - 1
+  else
+    let mut back := 0
+    while q >= 1 && back < 3 && toks[q - 1]!.text != "::" &&
+        toks[q - 1]!.text != ";" && toks[q - 1]!.text != "{" && toks[q - 1]!.text != "}" do
+      q := q - 1
+      back := back + 1
+      if toks[q]!.text == "operator" then break
+  if q >= 2 && toks[q - 1]!.text == "::" then
+    let mut c := q - 2
+    if toks[c]!.text == ">" then
+      let mut depth : Nat := 1
+      while c > 0 && depth > 0 do
+        c := c - 1
+        if toks[c]!.text == ">" then depth := depth + 1
+        else if toks[c]!.text == "<" then depth := depth - 1
+      if c == 0 then return none
+      c := c - 1
+    if toks[c]!.kind == .ident then return some toks[c]!.text
+  return none
+
+private def skipPostParamQuals (toks : Array RawTok) (startIdx : Nat) : Nat := Id.run do
+  let n := toks.size
+  let mut q := startIdx
+  while q < n do
+    let tk := toks[q]!
+    if tk.kind == .ident &&
+        (tk.text == "const" || tk.text == "noexcept" || tk.text == "override" ||
+         tk.text == "final" || tk.text == "mutable") then
+      q := q + 1
+      if tk.text == "noexcept" && q < n && toks[q]!.text == "(" then
+        q := skipBalancedTok toks q "(" ")"
+    else if tk.text == "->" then
+      q := q + 1
+      while q < n && toks[q]!.text != "{" && toks[q]!.text != ";" && toks[q]!.text != ":" do
+        if toks[q]!.text == "<" then
+          q := (skipAngleTok? toks q).getD (q + 1)
+        else q := q + 1
+    else break
+  return q
+
+private def extractLambdaInitCaps (toks : Array RawTok) (openB closeB : Nat) :
+    Array (Nat × String) := Id.run do
+  let mut out : Array (Nat × String) := #[]
+  let mut p := openB + 1
+  let mut dP : Nat := 0; let mut dB : Nat := 0; let mut dC : Nat := 0
+  while p < closeB do
+    let tk := toks[p]!
+    if tk.text == "(" then dP := dP + 1
+    else if tk.text == ")" && dP > 0 then dP := dP - 1
+    else if tk.text == "[" then dB := dB + 1
+    else if tk.text == "]" && dB > 0 then dB := dB - 1
+    else if tk.text == "{" then dC := dC + 1
+    else if tk.text == "}" && dC > 0 then dC := dC - 1
+    else if dP == 0 && dB == 0 && dC == 0 && tk.kind == .ident &&
+        toks[p + 1]?.map (·.text) == some "=" &&
+        toks[p + 2]?.map (·.text) != some "=" then
+      out := out.push (p, tk.text)
+    p := p + 1
+  return out
+
 private def collectCandRefEdits (toks : Array RawTok)
     (candMap : Std.HashMap String (StructConstCand × String × String)) (isProbe : Bool) :
     Array TextEdit := Id.run do
   let mut edits : Array TextEdit := #[]
   let n := toks.size
+  let mut scopes : Array (Std.HashSet String) := #[{}]
+  let mut classMembers : Std.HashMap String (Std.HashSet String) := {}
+  let mut pendingParams : Std.HashSet String := {}
+  let mut pendingClassMembers : Option (Std.HashSet String) := none
+  let mut classBraceIdx : Option Nat := none
+  let mut pendingHdrClose : Array (Nat × Bool) := #[]
+  let mut ifBlockScopes : Std.HashMap Nat (Std.HashSet String) := {}
+  let mut stmtScopeDepths : Array (Nat × Nat) := #[]
+  let mut ctorInitActive : Bool := false
+  let mut declSiteIdxs : Std.HashSet Nat := {}
+  let mut pendingActivations : Std.HashMap Nat (Array String) := {}
+  let mut atStmtStart : Bool := true
+  let mut braceDepth : Nat := 0
+  let mut parenDepth : Nat := 0
   let mut i : Nat := 0
   while i < n do
+    if let some nms := pendingActivations.get? i then
+      let topIdx := scopes.size - 1
+      let mut topS := scopes[topIdx]!
+      for nm in nms do topS := topS.insert nm
+      scopes := scopes.set! topIdx topS
     let tk := toks[i]!
     if isProbe && tk.kind == .ident &&
         (tk.text == "static_assert" || tk.text == "_Static_assert") &&
         (toks[i + 1]?.map (·.text) == some "(") then
       let sIdx := toks[i]!.startIdx
-      let mut pDepth : Nat := 0
-      let mut j := i + 1
-      let mut eIdx := toks[i + 1]!.endIdx
-      while j < n do
-        if toks[j]!.text == "(" then pDepth := pDepth + 1
-        else if toks[j]!.text == ")" then
-          pDepth := pDepth - 1
-          if pDepth == 0 then
-            eIdx := toks[j]!.endIdx
-            j := j + 1
-            break
-        j := j + 1
+      let endTok := skipBalancedTok toks (i + 1) "(" ")"
+      let eIdx := if endTok > 0 && endTok <= n then toks[endTok - 1]!.endIdx else tk.endIdx
       edits := edits.push {
         startIdx := sIdx, endIdx := eIdx, repl := "static_assert(1, \"probe\")"
       }
-      i := j
+      i := endTok
+      atStmtStart := false
       continue
+    if tk.kind == .ident &&
+        (tk.text == "struct" || tk.text == "class" || tk.text == "union") then
+      if let some (clsName?, baseNames, bIdx) := parseAggHeader? toks i then
+        let mut mems := collectClassMembers toks bIdx
+        for bNm in baseNames do
+          if let some bm := classMembers.get? bNm then
+            mems := bm.fold (fun acc m => acc.insert m) mems
+        if let some cNm := clsName? then
+          classMembers := classMembers.insert cNm mems
+        pendingClassMembers := some mems
+        classBraceIdx := some bIdx
+    if tk.kind == .ident &&
+        (tk.text == "for" || tk.text == "if" || tk.text == "while" || tk.text == "switch") &&
+        toks[i + 1]?.map (·.text) == some "(" then
+      let afterP := skipBalancedTok toks (i + 1) "(" ")"
+      scopes := scopes.push {}
+      pendingHdrClose := pendingHdrClose.push (afterP - 1, tk.text == "if")
+      parenDepth := parenDepth + 1
+      atStmtStart := true
+      i := i + 2
+      continue
+    if tk.text == "[" then
+      let afterB := skipBalancedTok toks i "[" "]"
+      let nxtT := toks[afterB]?.map (·.text) |>.getD ""
+      if nxtT == "(" || nxtT == "{" || nxtT == "mutable" then
+        for (cIdx, cNm) in extractLambdaInitCaps toks i (afterB - 1) do
+          declSiteIdxs := declSiteIdxs.insert cIdx
+          pendingParams := pendingParams.insert cNm
+      atStmtStart := false
+      i := i + 1
+      continue
+    if tk.text == "(" then
+      parenDepth := parenDepth + 1
+      let afterP := skipBalancedTok toks i "(" ")"
+      let q := skipPostParamQuals toks afterP
+      let postT := toks[q]?.map (·.text) |>.getD ""
+      let prevT := if i > 0 then toks[i - 1]!.text else ""
+      if (postT == "{" || postT == ":") && prevT != "sizeof" && prevT != "alignof" then
+        if let some clsNm := findOutOfLineClassName? toks i then
+          if let some mems := classMembers.get? clsNm then
+            pendingParams := mems.fold (fun acc m => acc.insert m) pendingParams
+        for (pIdx, pNm) in extractParamNames toks i (afterP - 1) do
+          declSiteIdxs := declSiteIdxs.insert pIdx
+          pendingParams := pendingParams.insert pNm
+      atStmtStart := false
+      i := i + 1
+      continue
+    if tk.text == ")" then
+      if parenDepth > 0 then parenDepth := parenDepth - 1
+      if pendingHdrClose.back?.map (·.1) == some i then
+        let isIfHdr := pendingHdrClose.back?.map (·.2) |>.getD false
+        pendingHdrClose := pendingHdrClose.pop
+        let nextT := toks[i + 1]?.map (·.text) |>.getD ""
+        if nextT == "{" then
+          if scopes.size > 1 then
+            let hdrS := scopes[scopes.size - 1]!
+            scopes := scopes.pop
+            pendingParams := hdrS.fold (fun acc nm => acc.insert nm) pendingParams
+            if isIfHdr && !hdrS.isEmpty then
+              ifBlockScopes := ifBlockScopes.insert braceDepth hdrS
+        else
+          stmtScopeDepths := stmtScopeDepths.push (braceDepth, parenDepth)
+        atStmtStart := true
+      else
+        atStmtStart := false
+      i := i + 1
+      continue
+    if tk.text == ":" then
+      if !pendingParams.isEmpty && parenDepth == 0 then
+        scopes := scopes.push pendingParams
+        pendingParams := {}
+        ctorInitActive := true
+      atStmtStart := true
+      i := i + 1
+      continue
+    if tk.text == "{" then
+      braceDepth := braceDepth + 1
+      if classBraceIdx == some i then
+        scopes := scopes.push (pendingClassMembers.getD {})
+        pendingClassMembers := none
+        classBraceIdx := none
+      else if ctorInitActive then
+        ctorInitActive := false
+      else
+        scopes := scopes.push pendingParams
+        pendingParams := {}
+      atStmtStart := true
+      i := i + 1
+      continue
+    if tk.text == "}" then
+      if braceDepth > 0 then braceDepth := braceDepth - 1
+      if scopes.size > 1 then scopes := scopes.pop
+      pendingParams := {}
+      let nextT := toks[i + 1]?.map (·.text) |>.getD ""
+      if let some ifS := ifBlockScopes.get? braceDepth then
+        ifBlockScopes := ifBlockScopes.erase braceDepth
+        if nextT == "else" then
+          if toks[i + 2]?.map (·.text) == some "{" then
+            pendingParams := ifS.fold (fun acc nm => acc.insert nm) pendingParams
+          else
+            scopes := scopes.push ifS
+            stmtScopeDepths := stmtScopeDepths.push (braceDepth, parenDepth)
+      if nextT != "else" then
+        while stmtScopeDepths.back? == some (braceDepth, parenDepth) do
+          stmtScopeDepths := stmtScopeDepths.pop
+          if scopes.size > 1 then scopes := scopes.pop
+      atStmtStart := true
+      i := i + 1
+      continue
+    if tk.text == ";" then
+      if parenDepth == 0 then
+        pendingParams := {}
+        let nextT := toks[i + 1]?.map (·.text) |>.getD ""
+        if nextT != "else" then
+          while stmtScopeDepths.back? == some (braceDepth, parenDepth) do
+            stmtScopeDepths := stmtScopeDepths.pop
+            if scopes.size > 1 then scopes := scopes.pop
+      atStmtStart := true
+      i := i + 1
+      continue
+    if atStmtStart && scopes.size >= 2 then
+      let localDecls := tryParseLocalDecls toks i
+      if !localDecls.isEmpty then
+        for (dIdx, actIdx, nm) in localDecls do
+          declSiteIdxs := declSiteIdxs.insert dIdx
+          if actIdx == i then
+            let topIdx := scopes.size - 1
+            scopes := scopes.set! topIdx (scopes[topIdx]!.insert nm)
+          else
+            let cur := pendingActivations.getD actIdx #[]
+            pendingActivations := pendingActivations.insert actIdx (cur.push nm)
+        atStmtStart := false
     if tk.kind == .ident && tk.text == "sizeof" then
-      if (toks[i + 1]?.map (·.text) == some "(") &&
-          (toks[i + 2]?.map (·.kind) == some .ident) &&
-          (toks[i + 3]?.map (·.text) == some ")") then
-        let nm := toks[i + 2]!.text
-        if let some (_, sizeofRepl, _) := candMap.get? nm then
-          edits := edits.push {
-            startIdx := tk.startIdx, endIdx := toks[i + 3]!.endIdx, repl := sizeofRepl
-          }
-          i := i + 4
+      let mut k : Nat := 0
+      while toks[i + 1 + k]?.map (·.text) == some "(" do k := k + 1
+      if k > 0 && toks[i + 1 + k]?.map (·.kind) == some .ident then
+        let mut allClose := true
+        for c in [:k] do
+          if toks[i + 1 + k + 1 + c]?.map (·.text) != some ")" then allClose := false
+        if allClose then
+          let nm := toks[i + 1 + k]!.text
+          let endTokIdx := i + 1 + k + 1 + k - 1
+          if !isShadowed scopes nm then
+            if let some (_, sizeofRepl, _) := candMap.get? nm then
+              edits := edits.push {
+                startIdx := tk.startIdx, endIdx := toks[endTokIdx]!.endIdx, repl := sizeofRepl
+              }
+          i := endTokIdx + 1
+          atStmtStart := false
           continue
       else if toks[i + 1]?.map (·.kind) == some .ident then
         let nm := toks[i + 1]!.text
         let nextTxt := toks[i + 2]?.map (·.text) |>.getD ""
         if nextTxt != "." && nextTxt != "->" && nextTxt != "::" &&
             nextTxt != "[" && nextTxt != "(" then
-          if let some (_, sizeofRepl, _) := candMap.get? nm then
-            edits := edits.push {
-              startIdx := tk.startIdx, endIdx := toks[i + 1]!.endIdx, repl := sizeofRepl
-            }
-            i := i + 2
-            continue
+          if !isShadowed scopes nm then
+            if let some (_, sizeofRepl, _) := candMap.get? nm then
+              edits := edits.push {
+                startIdx := tk.startIdx, endIdx := toks[i + 1]!.endIdx, repl := sizeofRepl
+              }
+          i := i + 2
+          atStmtStart := false
+          continue
     if tk.kind == .ident then
       if let some (_, _, refRepl) := candMap.get? tk.text then
         let prev := if i > 0 then toks[i - 1]!.text else ""
         let nextTxt := toks[i + 1]?.map (·.text) |>.getD ""
-        let prevIsDeclTy := i > 0 && toks[i - 1]!.kind == .ident &&
-          prev != "return" && prev != "case" && prev != "else" && prev != "sizeof"
-        if prev != "." && prev != "->" && prev != "::" && !prevIsDeclTy && nextTxt != "(" then
-          edits := edits.push {
-            startIdx := tk.startIdx, endIdx := tk.endIdx, repl := refRepl
-          }
+        if prev == "::" then
+          let isUnaryGlobal :=
+            i == 1 ||
+            (toks[i - 2]!.text != ">" &&
+              (toks[i - 2]!.kind != .ident || stmtExprKeywords.contains toks[i - 2]!.text))
+          if isUnaryGlobal && nextTxt != "(" then
+            edits := edits.push {
+              startIdx := toks[i - 1]!.startIdx, endIdx := tk.endIdx, repl := refRepl
+            }
+        else if prev != "." && prev != "->" && !declSiteIdxs.contains i &&
+            !isShadowed scopes tk.text then
+          let prevIsDeclTy := i > 0 && toks[i - 1]!.kind == .ident &&
+            prev != "return" && prev != "case" && prev != "else" && prev != "sizeof"
+          if !prevIsDeclTy && nextTxt != "(" then
+            edits := edits.push {
+              startIdx := tk.startIdx, endIdx := tk.endIdx, repl := refRepl
+            }
+    if tk.kind != .pp then atStmtStart := false
     i := i + 1
   return edits
 
@@ -697,8 +1300,9 @@ mutual
         match relem with
         | .int _ 8 =>
           let bytes ← parseAdjStringBytes trimmed
-          if bytes.length > len then
-            throw s!"string literal ({bytes.length} bytes) exceeds fixed array length {len}"
+          if bytes.length + 1 > len then
+            throw (s!"string literal ({bytes.length + 1} bytes incl. NUL) " ++
+              s!"exceeds fixed array length {len}")
           let mut out := buf
           for (b, idx) in bytes.zipIdx do
             out := out.set! (off + idx) b
@@ -933,11 +1537,12 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
         i := endI; atLineStart := false
       else if isStaticConstByteArrayInit stmtToks then
         let (rawBytes, curEnd) ← decodeAdjacentStringBytes cs i
-        let isUnsized := stmtToks[stmtToks.size - 3]? == some "["
-        let initBytes :=
-          if isUnsized then rawBytes ++ [0]
-          else if rawBytes.isEmpty then [0]
-          else rawBytes
+        let initBytes := rawBytes ++ [0]
+        if stmtToks.size >= 4 && stmtToks[stmtToks.size - 4]? == some "[" then
+          if let some capN := (stmtToks[stmtToks.size - 3]!).toNat? then
+            if initBytes.length > capN then
+              throw (s!"string literal ({initBytes.length} bytes incl. NUL) exceeds " ++
+                s!"fixed array length {capN}")
         out := out ++ formatByteListInit initBytes
         stmtToks := stmtToks.push "\""
         i := curEnd; atLineStart := false
@@ -952,10 +1557,18 @@ private def preprocessStringLiterals (src : String) (startIdx : Nat := 0)
             interned := interned.push (s, combined)
             pure s
         let afterWs := skipTriviaForAdjStr cs curEnd
-        let inParenSizeof := stmtToks.size >= 2 &&
-          stmtToks[stmtToks.size - 2]? == some "sizeof" &&
-          stmtToks[stmtToks.size - 1]? == some "(" &&
-          cs[afterWs]? == some ')'
+        let inParenSizeof : Bool := Id.run do
+          let mut k : Nat := 0
+          while k < stmtToks.size && stmtToks[stmtToks.size - 1 - k]? == some "(" do
+            k := k + 1
+          if k == 0 then return false
+          if stmtToks.size <= k || stmtToks[stmtToks.size - 1 - k]? != some "sizeof" then
+            return false
+          let mut pos := afterWs
+          for _ in [:k] do
+            if cs[pos]? != some ')' then return false
+            pos := skipTriviaForAdjStr cs (pos + 1)
+          return true
         let inBareSizeof := stmtToks.back? == some "sizeof" && cs[afterWs]? != some '['
         let isIndexed := cs[afterWs]? == some '['
         let afterSizeof := stmtToks.back? == some "sizeof"
@@ -1301,6 +1914,7 @@ meta def elabCpp0RodataAndRecordBytes (modPrefix? : Option Name)
   let (preRes, tu) ← compilePreprocessedCpp0 src modPrefix?
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
+  emitCpp0RecordF64Markers tu filter?
   elabCpp0RodataTU modPrefix? tu preRes exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic
 

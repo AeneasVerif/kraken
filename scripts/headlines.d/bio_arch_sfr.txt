@@ -1,0 +1,80 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO host-visible APB SFR primitives, 5-port 2,278-FF bank, and protocol theorems (<= std3).
+
+# APB SFR primitives (ApbSfr)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.apbSfr_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSfrop2_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSfr2Word_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSfr2FullWord_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbAr_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbAcr_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbAc2r_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbAsr_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbCr_wf_noRev
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSr_wf_noRev
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbFr_wf_noRev
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSfr2Multi6_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbCrMulti6_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSrMulti6_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ApbSfr.qApbSfr2FullWord_frmask_zero_equiv
+
+# BIO 5-port 2,278-FF SFR bank (SfrBank)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.bioSfrBank_state_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.bioSfrTable_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.mainGrpCoreFifoFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.mainGrpQdivIoIrqFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.mainGrpDmaFilterFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.aliasSfrBankStepFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.qBioMainSfrBank_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.qBioAliasSfrBank_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank.qBioSfrBank_wf
+
+# Primitive functional laws & Quartz-to-pure bridge (SfrBankProofs)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbSfrop2_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbCr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbCr_write_then_read
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbSr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbSr_write_does_not_affect_read
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbFr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbAr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbAcr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbAsr_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qApbAc2r_step_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.evalQFns_mainGrpCoreFifo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.evalQFns_mainGrpQdivIoIrq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.evalQFns_mainGrpDmaFilter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.evalQFns_aliasSfrBank
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qBioMainSfrBank_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qBioAliasSfrBank_stepFn_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs.qBioSfrBank_stepFn_eq
+
+# Register-map, aliasing, side-effect, & APB protocol theorems (SfrBankTheorems)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.mainAddrLists_partition_check
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_apb_pready_pslverr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioAliasSfrBank_apb_pready_pslverr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_reset_clears_all
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioSfrBank_reset_clears_all
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_cfginfo_const
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_setup_noop
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_unmapped_read_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_unmapped_write_noop
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_rw_write_then_read
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_ctrl_write_then_read
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_write_only_cr_effect
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_status_write_preserves_control_and_reads
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_status_reads
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_ctrl_ac2r_side_effects
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_txf_write_pulse
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_rxf_read_pulse
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_event_and_fifo_clr_pulses
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_write_no_alias
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioAliasSfrBank_unmapped_read_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioAliasSfrBank_unmapped_write_noop
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioAliasSfrBank_txf_rxf_effects
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioSfrBank_alias_exact_match
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioSfrBank_port_isolation
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_apb_protocol_write_then_read
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_apb_protocol_read_cfginfo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_apb_protocol_txf_write_pulse
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_apb_protocol_rxf_read_pulse
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems.qBioMainSfrBank_protocol_nonvacuity_witness

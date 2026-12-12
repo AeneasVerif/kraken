@@ -15,6 +15,7 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Arm64.FrameLemmas
 import LeanQbe.T.Arm64.IselPairLemmas5
 import LeanQbe.T.Arm64.BlockLayoutLemmas
+import LeanQbeTest.T.CallTableDualCommon
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -43,10 +44,10 @@ open LeanQbe.T LeanQbe.T.Notation LeanQbe.T.Native
 open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.NativeBridge
 open LeanQbe.T.Arm64.AsmV2.ImageCheck
 open LeanQbe.T.Arm64.Native
+open LeanQbeTest.T.CallTableDualCommon
 
 /-! ## 1. `armFrame`, `abiClean`, & Pitfall 5 Checks -/
 
-def arithTbl : CallTable := ⟨"arith_tbl", ["fn_inc", "fn_dec"]⟩
 def emptyTbl : CallTable := ⟨"empty_tbl", []⟩
 
 theorem armFrame_callTable_config :
@@ -72,29 +73,15 @@ theorem arm_pitfall5_empty_table_nonZeroLeaf :
 
 /-! ## 2. Closed Indirect-Call Module, `arm64_image_check`, & `Arm64.Native.byteSem` -/
 
-def incFlat : TFlatFn :=
-  { name := "fn_inc", as := [i64], rs := [i64]
-    body := .let_ ⟨.add i64, (.var 0, .imm 1#64, ())⟩ (.ret (.var 0, ())) }
-
-def decFlat : TFlatFn :=
-  { name := "fn_dec", as := [i64], rs := [i64]
-    body := .let_ ⟨.sub i64, (.var 0, .imm 1#64, ())⟩ (.ret (.var 0, ())) }
-
 def dispatchFlat : TFlatFn :=
   { name := "dispatch", as := [i64, i64], rs := [i64]
     body := .let_ ⟨.trunc 64 32, (.var 1, ())⟩
       (.callTable arithTbl (as := [i64]) [i64] (.var 0) (.var 1, ()) (.ret (.var 0, ()))) }
 
-abbrev incFn : Fn := incFlat.toFn
-abbrev decFn : Fn := decFlat.toFn
 abbrev dispatchFn : Fn := dispatchFlat.toFn
 
-theorem incFlat_wf : incFlat.body.wfCheck (pushTypes incFlat.as []) [] = true := rfl
-theorem decFlat_wf : decFlat.body.wfCheck (pushTypes decFlat.as []) [] = true := rfl
 theorem dispatchFlat_wf : dispatchFlat.body.wfCheck (pushTypes dispatchFlat.as []) [] = true := rfl
 
-theorem incFn_wf : incFn.Wf := by t_wf_reify
-theorem decFn_wf : decFn.Wf := by t_wf_reify
 theorem dispatchFn_wf : dispatchFn.Wf := by t_wf_reify
 
 def dispatchMod : Module :=
@@ -158,9 +145,8 @@ theorem dispatchModOk : ModuleOk dispatchEnv dispatchMod :=
 
 def dispatchUnit : QbeUnit := ⟨dispatchMod, dispatchEnv, dispatchModOk⟩
 
-def leafExt : Rega.Ext := { callees := [], exits := [] }
-def dispatchExt : Rega.Ext :=
-  { callees := [("fn_inc", [i64], [i64]), ("fn_dec", [i64], [i64])], exits := [] }
+abbrev leafExt : Rega.Ext := emptyExt
+abbrev dispatchExt : Rega.Ext := arithExt
 
 def incHints : armTarget.toIsa.Hints := { dest := .insert .empty 1 (.gpr (.reg .X0)) }
 def decHints : armTarget.toIsa.Hints := { dest := .insert .empty 1 (.gpr (.reg .X0)) }
@@ -205,13 +191,6 @@ theorem dispatchProg_noLitAddr : noLitAddrProg dispatchProg = true := rfl
 -- Kernel-validated `CodeImage` for `dispatchProg` (`arm64_image_check` scans `adr x16, arith_tbl`
 -- through the new `.ADR` arm in `ImageCheck.instrLabel?`).
 arm64_image_check dispatchImg := dispatchProg exports ["dispatch", "fn_inc", "fn_dec"]
-
-private theorem infix_of_sub_prefix {α : Type} {a b c : List α} {j k : Nat}
-    (h1 : a.IsInfixAt b j) (h2 : b.IsInfixAt c k) (hj : j ≤ b.length := by decide) :
-    a.IsInfixAt c (k + j) := by
-  rcases h1 with ⟨r1, hr1⟩; rcases h2 with ⟨r2, hr2⟩
-  refine ⟨r1 ++ r2, ?_⟩
-  rw [← List.drop_drop, ← hr2, List.drop_append_of_le_length hj, ← hr1, List.append_assoc]
 
 private theorem incDirs_infix_prog : incDirs.IsInfixAt dispatchProg 0 :=
   ⟨decDirs ++ dispatchDirs ++ tblDirs, by simp [dispatchProg, List.append_assoc]⟩

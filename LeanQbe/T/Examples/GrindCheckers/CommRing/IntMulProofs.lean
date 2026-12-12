@@ -17,6 +17,7 @@ Proves `crp_int_mul_slices_wp` (`<= std3`, `0` sorry).
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -106,7 +107,7 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
         (fun () ml => ml = mem ∧ (alen = 0#64 ∨ blen = 0#64))
         (fun _ () ml ⟨rfl, h0⟩ => ?_) (fun J0 hJ0 => ?_)
       · sym =>
-          fsteps_nogrp
+          fsteps
           tactic =>
             rename_i _ pk1 hpk1 _ _ m2 pk2 hpk2 _ hm2
             have httEq : hdr[1]'(by omega) = hdr.getD 1 0#64 :=
@@ -140,7 +141,7 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
                 (fun (i, ()) _ => alen.toNat - i.toNat)
                 (fun J hJ => ?_) (fun J ((i : BitVec 64), ()) ml hinv ih => ?_)
               · sym =>
-                  fsteps_nogrp
+                  fsteps
                   tactic =>
                     have hg0 : pk0.getD 0 0#64 = hdr.getD 0 0#64 := by
                       rw [hpk0', bv64_getD_set_ne _ _ _ _ (by omega)]
@@ -232,7 +233,7 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
                       clear hsepTC hreTC haiV httU
                     fcall hRow using hwm1'
                     rename_i r hdr2 pool2 tm2 tc2 bnPool2 bnA2 bnB2 bnOut2 m2 hrowPost
-                    fsteps_nogrp
+                    fsteps
                     · tactic =>
                         exact hctx.hQ 0#64 hdr2 pool2 tm2 tc2 tmpMon tmpCoef ix ix2
                           bnPool2 bnA2 bnB2 bnOut2 m2 hm (fun h => absurd rfl h)
@@ -291,7 +292,7 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
                     fcall hComb using hwm1'
                     rename_i kp1 hdr2 tm2 tc2 tmpMon2 tmpCoef2 ix2_1 ix2_2 bnPool2 bnA2 bnB2 bnOut2
                       m3 hh2Oth hbLe2 hbU2 hbp2Pref htm2Pref htc2Pref hcombP
-                    fsteps_nogrp
+                    fsteps
                     · tactic =>
                         exact hctx.hQ 0#64 hdr2 pool1 tm2 tc2 tmpMon2 tmpCoef2 ix2_1 ix2_2
                           bnPool2 bnA2 bnB2 bnOut2 m3 hm (fun h => absurd rfl h)
@@ -300,7 +301,7 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
                         obtain ⟨hh2L, _, htm2L, htc2L, hbp2L, _, _, Rhdr2, hsepH2, hreH2⟩ :=
                           intWorkMem_split_hdr hm
                         clear hm hwm1' hcombP hc
-                      fsteps_nogrp
+                      fsteps
                       tactic =>
                         rename_i _ pk1 hpk1 _ _ _ pk2 hpk2 _ _ m4 pk3 hpk3 _ hm4
                         have hkp1Sub : (kp1 - 1#64).toNat = kp1.toNat - 1 := by

@@ -1,0 +1,85 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO PicoRV32 core (1,202 FF exact: 525 local + 544 PicoRegsBio + 133 PicoFastMul):
+# state sizes, PHOAS/QSeqModule Wf, ALU, RV32I/M/C decoder & Kraken bridge, reset, SP init,
+# and worked 6-cycle OP-REG execution (all <= std3).
+
+# State sizes & layout checks (Types)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoMemState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoDecState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoExecState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoLocalState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoRv32State_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Types LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.picoRv32_layout_checks
+
+# Modular PHOAS & QSeqModule well-formedness (Alu, Decode, MemIf, Fsm, Core)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode.expandRvcMemFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode.decodeStage1Fn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode.decodeStage2Fn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode.instrTrapFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Decode.stepDecodeFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf.memCombFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.MemIf.stepMemIfFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm.wbCombFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm.fsmFetchFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm.fsmLdRs1Fn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm.fsmExecMemFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Fsm.stepCpuFsmFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core.picoRv32StepFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Core.qPicoRv32_wf
+
+# ALU functional specifications (Alu)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_add
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_sub
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_xor
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_or
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_and
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_sll
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_srl
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_sra
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_slt
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.Alu.picoAluEval_sltu
+
+# RV32I + RV32M (multiply) decoder, trapping encodings & Kraken.RISCV bridge (DecodeProofs)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.stepDecodeLive_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decodePipe2_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decodePipe2_word32
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_lui
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_auipc
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_jal
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_jalr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_branch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_load
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_store
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_opImm
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_shiftImm
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_opReg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_fence
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_rv32m_mul
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_ecall_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_ebreak_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_cebreak_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_rv32m_div_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.decode_unsupported_opcode_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.pico_imm_agrees_kraken
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.DecodeProofs.kraken_decode32_agrees_pico
+
+# Universal RV32C compressed expander agreement & illegal-compressed trapping (RvcProofs)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_expander_agrees_rv32
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_expander_agrees_rv32_pipe3
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.rvc_illegal_traps
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_illegal_cslli_clears_regs
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_legal_cslli_phantom_rs2
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.RvcProofs.decode_illegal_caddi4spn_sets_regs
+
+# Live 1,202-FF module-step bridge, reset, SP init & 6-cycle OP-REG execution (StepProofs)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.picoAluLive_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.picoRegsBioStepLive_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.picoFastMulStepLive_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.picoRv32Step_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_reset_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_post_reset_sp_init
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_exec_opReg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_exec_opReg_nonvacuous
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_pcpi_timeout_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRv32.StepProofs.qPicoRv32_regfifo_wdata_ungated

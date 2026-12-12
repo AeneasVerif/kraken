@@ -11,22 +11,11 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubLink
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Crp
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -39,6 +28,7 @@ overrides) for `cpc_check_sub_crp` in `Cpc.CheckCore.Src.SubAcCrpLia`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -53,7 +43,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia LeanQbe.T.Examples.Cpc.Che
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Validate LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 1. `cpc_check_sub_crp` Pure & Memory Helpers -/
 
@@ -64,43 +54,6 @@ private theorem bytesOf_i64_eq_bytes64 :
     change Int.toBytes 8 w.toInt ++ bytesOf (t := i64) ws =
       Int.toBytes 8 w.toInt ++ bytes64 ws
     rw [bytesOf_i64_eq_bytes64 ws]
-
-private theorem cpcWorkAt_eq_crp (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
-    (ws : CpcWork) :
-    CpcWork.At workPtr wl remScr ws =
-      (bytes workPtr ws.state.toBytes ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-        region (workPtr + BitVec.ofNat 64 wl.scratchOff) remScr) := by
-  funext m; apply propext
-  dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
-    cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
-    CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
-
-private theorem bytes_split_two_ordered_crp (a : BitVec 64) (bs : List UInt8)
-    (o1 l1 o2 l2 : Nat) (h12 : o1 + l1 ≤ o2) (h2 : o2 + l2 ≤ bs.length)
-    (hfit : bs.length ≤ 2 ^ 64) :
-    ∃ F : Mem 64 → Prop,
-      bytes a bs =
-        (bytes (a + BitVec.ofNat 64 o1) ((bs.drop o1).take l1) ⋆
-         bytes (a + BitVec.ofNat 64 o2) ((bs.drop o2).take l2) ⋆ F) := by
-  have hs1 := bytes_slice a bs o1 l1 (by omega) hfit
-  have hs2 := bytes_slice (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1))
-    (o2 - (o1 + l1)) l2 (by simp only [List.length_drop]; omega)
-    (by simp only [List.length_drop]; omega)
-  have hp2 : a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1)) =
-      a + BitVec.ofNat 64 o2 := by rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hd2 : ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1))).take l2 = (bs.drop o2).take l2 := by
-    rw [List.drop_drop, show o1 + l1 + (o2 - (o1 + l1)) = o2 by omega]
-  rw [hp2, hd2] at hs2
-  refine ⟨bytes a (bs.take o1) ⋆
-    bytes (a + BitVec.ofNat 64 (o1 + l1)) ((bs.drop (o1 + l1)).take (o2 - (o1 + l1))) ⋆
-    bytes (a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1) + l2))
-      ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1) + l2)), ?_⟩
-  rw [hs1, hs2]; funext m; apply propext
-  exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
 
 private theorem bytes_split_two_crp (a : BitVec 64) (bs : List UInt8)
     (o1 l1 o2 l2 : Nat) (he1 : o1 + l1 ≤ bs.length) (he2 : o2 + l2 ≤ bs.length)
@@ -114,8 +67,8 @@ private theorem bytes_split_two_crp (a : BitVec 64) (bs : List UInt8)
     refine ⟨bytes a (bs.take o1) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1)), ?_⟩
     simp only [List.take_zero, bytes_nil]; rw [hs1]; funext m; apply propext
     exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
-  · exact bytes_split_two_ordered_crp a bs o1 l1 o2 l2 h12 he2 hfit
-  · rcases bytes_split_two_ordered_crp a bs o2 l2 o1 l1 h21 he1 hfit with ⟨F, hF⟩
+  · exact cpc_bytes_split_two_ordered a bs o1 l1 o2 l2 h12 he2 hfit
+  · rcases cpc_bytes_split_two_ordered a bs o2 l2 o1 l1 h21 he1 hfit with ⟨F, hF⟩
     refine ⟨F, ?_⟩; rw [hF]; funext m; apply propext
     exact ⟨fun hm => by framecalc using hm, fun hm => by framecalc using hm⟩
 
@@ -157,7 +110,7 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
        bytes ccPtr ((cert.drop (auxOff + ccOff)).take ccLen) ⋆ Fc0 ⋆
        region (scrBase + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆
        bytes workPtr ws.state.toBytes ⋆ Rws ⋆ bytes in0Ptr in0 ⋆ F)) m1 := by
-    have h1 := hm1; rw [cpcWorkAt_eq_crp, hspSw, hcert2] at h1
+    have h1 := hm1; rw [cpcWork_at_eq, hspSw, hcert2] at h1
     dsimp only [Rws, scrBase]; framecalc using h1
   obtain ⟨wb, hwbL, hmWb0⟩ := region_to_byteArr_frame (by dsimp [scrBase] at *; omega) hmRegSw
   have hmWb := byteArr_to_bytes_frame (by dsimp [scrBase] at *; omega) hmWb0
@@ -183,7 +136,7 @@ private theorem crp_mem_pack {in0Ptr certPtr workPtr cpPtr ccPtr : BitVec 64}
         bytes ccPtr ((cert.drop (auxOff + ccOff)).take ccLen) ⋆ Fc0) ⋆
        Rws ⋆ bytes in0Ptr in0 ⋆ F)) mF := sep_cast hreg (by ac_rfl)
   dsimp only [pTail] at h1; rw [← hspSw, ← hcert2] at h1
-  rw [cpcWorkAt_eq_crp]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; ac_rfl)
+  rw [cpcWork_at_eq]; exact sep_cast h1 (by dsimp only [scrBase, Rws]; ac_rfl)
 
 private theorem crp_step_arg_bounds {auxBytesVal : BitVec 32}
     {cpOffBv cpLenBv ccOffBv ccLenBv certPtr : BitVec 64} {auxOff : Nat}
@@ -328,9 +281,6 @@ private theorem crp_goal_split {pwords : List (BitVec 64)}
   rw [← hall, show pwords.length - 2 = (posW - 2) + ((1 + len0) + (1 + len1)) by omega,
     list_take_add_crp, hpre, List.drop_drop, show 2 + (posW - 2) = posW by omega,
     hpair, ← List.append_assoc]
-
-local macro "guard_crp0" herr:term "," h:ident : tactic =>
-  `(tactic| (c0_hstraight; refine wp_jnz_err_crp $herr fun $h => ?_))
 
 /-! ## 2. Factored Engine & Hypotheses/Goal Continuation Lemmas -/
 
@@ -1825,9 +1775,7 @@ private theorem wp_sub_crp_vmap_and_tail {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 /-! ## 3. Top-Level `cpc_check_sub_crp_wp` -/
 
-public section
-
-theorem cpc_check_sub_crp_wp (Γ : Env)
+public theorem cpc_check_sub_crp_wp (Γ : Env)
     (hAgree : AgreesSharedSubs Γ)
     (hAuxOff : Γ.Has "cpc_cert_aux_off" cpcCertAuxOffSpec)
     (hSpack : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
@@ -2086,7 +2034,5 @@ theorem cpc_check_sub_crp_wp (Γ : Env)
     hnHypsMax hstTotN hm hmCert0 hmSt0 hmBufs0 herr0M hQ
 
 #assert_std3 cpc_check_sub_crp_wp
-
-end -- public section
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub

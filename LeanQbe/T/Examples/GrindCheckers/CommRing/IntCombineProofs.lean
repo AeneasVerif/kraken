@@ -22,6 +22,7 @@ Proves (`<= std3`, `0` sorry):
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -42,6 +43,66 @@ public theorem zsmul_neg_eq {α : Type} [CommRing α] (a : Int) (x : α) :
 
 public theorem zsmul_zero_eq {α : Type} [CommRing α] (x : α) : (0 : Int) • x = 0 := by
   rw [Ring.zsmul_eq_intCast_mul, Ring.intCast_zero, Semiring.zero_mul]
+
+private theorem ic_sep_scan {A B C D P1 E P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ P1 ⋆ E ⋆ P2) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (P1 ⋆ P2)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_scan_inv {A B C D P1 E P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (P1 ⋆ P2)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ P1 ⋆ E ⋆ P2) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_sort {A B C M G H P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ M ⋆ G ⋆ H ⋆ P2) m) : (B ⋆ C ⋆ G ⋆ H ⋆ (A ⋆ M ⋆ P2)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_sort_inv {A B C M G H P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ C ⋆ G ⋆ H ⋆ (A ⋆ M ⋆ P2)) m) : (A ⋆ B ⋆ C ⋆ M ⋆ G ⋆ H ⋆ P2) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_hdr_tmp {A P1 E F P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ P1 ⋆ E ⋆ F ⋆ P2) m) : (A ⋆ E ⋆ F ⋆ (P1 ⋆ P2)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_hdr_tmp_inv {A P1 E F P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ E ⋆ F ⋆ (P1 ⋆ P2)) m) : (A ⋆ P1 ⋆ E ⋆ F ⋆ P2) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_copy {P1 C D E F P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (P1 ⋆ C ⋆ D ⋆ E ⋆ F ⋆ P2) m) : (C ⋆ D ⋆ E ⋆ F ⋆ (P1 ⋆ P2)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_copy_inv {P1 C D E F P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ D ⋆ E ⋆ F ⋆ (P1 ⋆ P2)) m) : (P1 ⋆ C ⋆ D ⋆ E ⋆ F ⋆ P2) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_tmc {P1 C D P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (P1 ⋆ C ⋆ D ⋆ P2) m) : (C ⋆ D ⋆ (P1 ⋆ P2)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_tmc_inv {P1 C D P2 : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ D ⋆ (P1 ⋆ P2)) m) : (P1 ⋆ C ⋆ D ⋆ P2) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_cmp {A B C D E R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ R) m) : (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_combine_split {B C1 C2 G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (C1 ⋆ C2) ⋆ G ⋆ H ⋆ R) m) : (B ⋆ C2 ⋆ G ⋆ H ⋆ (C1 ⋆ R)) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_combine_unsplit {B C1 C2 G H R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (C2 ⋆ (G ⋆ (H ⋆ (C1 ⋆ R))))) m) : (B ⋆ (C1 ⋆ C2) ⋆ G ⋆ H ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_emit_ht {A E F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (E ⋆ (F ⋆ R))) m) : (A ⋆ E ⋆ F ⋆ R) m :=
+  sep_cast h (by ac_rfl)
+
+private theorem ic_sep_copy_ret {C D E F R : Mem 64 → Prop} {m : Mem 64}
+    (h : (C ⋆ (D ⋆ (E ⋆ (F ⋆ R)))) m) : (C ⋆ D ⋆ E ⋆ F ⋆ R) m :=
+  sep_cast h (by ac_rfl)
 
 private theorem intWorkMem_split_scan {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -77,12 +138,12 @@ private theorem intWorkMem_split_scan {work unit : BitVec 64}
         array64 (intPtrTmon work unit) tmon ⋆ array64 (intPtrTcoef work unit) tcoef ⋆
         tmpP ⋆ array64 (intPtrIx work unit) ix ⋆ endP) m := by
       simp only [tmpP, endP, sep_assoc] at hsep ⊢; exact hsep
-    dsimp only [Rrest]; framecalc using ha
+    dsimp only [Rrest]; exact ic_sep_scan ha
   refine ⟨h1, h2, h3, h4, h7, h9, h13, h14, Rrest, h0, fun hdr' m' hh' hm' => ?_⟩
   have ha' : (array64 work hdr' ⋆ array64 (intPtrPool work) pool ⋆
       array64 (intPtrTmon work unit) tmon ⋆ array64 (intPtrTcoef work unit) tcoef ⋆
       tmpP ⋆ array64 (intPtrIx work unit) ix ⋆ endP) m' := by
-    dsimp only [Rrest] at hm'; framecalc using hm'
+    dsimp only [Rrest] at hm'; exact ic_sep_scan_inv hm'
   refine intWorkMem_of_sep hh' h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 ?_
   simp only [tmpP, endP, sep_assoc] at ha' ⊢; exact ha'
 
@@ -117,12 +178,12 @@ private theorem intWorkMem_split_sort {work unit : BitVec 64}
         array64 (intPtrTmon work unit) tmon ⋆ midP ⋆
         array64 (intPtrIx work unit) ix ⋆ array64 (intPtrIx2 work unit) ix2 ⋆ endP) m := by
       simp only [midP, endP, sep_assoc] at hsep ⊢; exact hsep
-    dsimp only [Rrest]; framecalc using ha
+    dsimp only [Rrest]; exact ic_sep_sort ha
   refine ⟨h2, h3, h7, h8, h13, h14, Rrest, h0, fun ix' ix2' m' hi' hi2' hm' => ?_⟩
   have ha' : (array64 work hdr ⋆ array64 (intPtrPool work) pool ⋆
       array64 (intPtrTmon work unit) tmon ⋆ midP ⋆
       array64 (intPtrIx work unit) ix' ⋆ array64 (intPtrIx2 work unit) ix2' ⋆ endP) m' := by
-    dsimp only [Rrest] at hm'; framecalc using hm'
+    dsimp only [Rrest] at hm'; exact ic_sep_sort_inv hm'
   refine intWorkMem_of_sep h1 h2 h3 h4 h5 h6 hi' hi2' h9 h10 h11 h12 h13 h14 ?_
   simp only [midP, endP, sep_assoc] at ha' ⊢; exact ha'
 
@@ -156,11 +217,11 @@ private theorem intWorkMem_split_hdr_tmp {work unit : BitVec 64}
     have ha : (array64 work hdr ⋆ preP ⋆ array64 (intPtrTmpMon work unit) tmpMon ⋆
         array64 (intPtrTmpCoef work unit) tmpCoef ⋆ endP) m := by
       simp only [preP, endP, sep_assoc] at hsep ⊢; exact hsep
-    dsimp only [Rrest]; framecalc using ha
+    dsimp only [Rrest]; exact ic_sep_hdr_tmp ha
   refine ⟨h1, h5, h6, h13, h14, Rrest, h0, fun tmm' tmc' m' hm' hc' hsep' => ?_⟩
   have ha' : (array64 work hdr ⋆ preP ⋆ array64 (intPtrTmpMon work unit) tmm' ⋆
       array64 (intPtrTmpCoef work unit) tmc' ⋆ endP) m' := by
-    dsimp only [Rrest] at hsep'; framecalc using hsep'
+    dsimp only [Rrest] at hsep'; exact ic_sep_hdr_tmp_inv hsep'
   refine intWorkMem_of_sep h1 h2 h3 h4 hm' hc' h7 h8 h9 h10 h11 h12 h13 h14 ?_
   simp only [preP, endP, sep_assoc] at ha' ⊢; exact ha'
 
@@ -197,12 +258,12 @@ private theorem intWorkMem_split_copy {work unit : BitVec 64}
         array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
         endP) m := by
       simp only [preP, endP, sep_assoc] at hsep ⊢; exact hsep
-    dsimp only [Rrest]; framecalc using ha
+    dsimp only [Rrest]; exact ic_sep_copy ha
   refine ⟨h3, h4, h5, h6, h13, h14, Rrest, h0, fun tm' tc' m' htm' htc' hsep' => ?_⟩
   have ha' : (preP ⋆ array64 (intPtrTmon work unit) tm' ⋆ array64 (intPtrTcoef work unit) tc' ⋆
       array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
       endP) m' := by
-    dsimp only [Rrest] at hsep'; framecalc using hsep'
+    dsimp only [Rrest] at hsep'; exact ic_sep_copy_inv hsep'
   refine intWorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 ?_
   simp only [preP, endP, sep_assoc] at ha' ⊢; exact ha'
 
@@ -233,11 +294,11 @@ public theorem intWorkMem_split_tmc {work unit : BitVec 64}
     have ha : (preP ⋆ array64 (intPtrTmon work unit) tmon ⋆
         array64 (intPtrTcoef work unit) tcoef ⋆ endP) m := by
       simp only [preP, endP, sep_assoc] at hsep ⊢; exact hsep
-    dsimp only [Rrest]; framecalc using ha
+    dsimp only [Rrest]; exact ic_sep_tmc ha
   refine ⟨h3, h4, h13, h14, Rrest, h0, fun tm' tc' m' htm' htc' hsep' => ?_⟩
   have ha' : (preP ⋆ array64 (intPtrTmon work unit) tm' ⋆
       array64 (intPtrTcoef work unit) tc' ⋆ endP) m' := by
-    dsimp only [Rrest] at hsep'; framecalc using hsep'
+    dsimp only [Rrest] at hsep'; exact ic_sep_tmc_inv hsep'
   refine intWorkMem_of_sep h1 h2 htm' htc' h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 ?_
   simp only [preP, endP, sep_assoc] at ha' ⊢; exact ha'
 
@@ -367,7 +428,7 @@ public theorem crp_int_scan_group_wp (Γ : Env)
         obtain ⟨hhJL, _, _, _, _, _, _, Rj, hsepJ, hreJ⟩ := intWorkMem_split_hdr hwmJ
         clear hwmJ
         sym =>
-          fsteps_nogrp
+          fsteps
           tactic =>
             rename_i _ hdr1 hhdr1 _ _ m2 hdr2 hhdr2 _ hm2
             have hh2L : hdr2.length = 2048 := by rw [hhdr2, hhdr1]; simp [hhJL]
@@ -410,7 +471,7 @@ public theorem crp_int_scan_group_wp (Γ : Env)
           (fun (_, j, ()) _ => n.toNat - j.toNat)
           (fun _ _ => ?_) (fun _ ((sum : BitVec 64), (j : BitVec 64), ()) ml hinv ih => ?_)
         · sym =>
-            fsteps_nogrp
+            fsteps
             tactic =>
               have hi1 : (i + 1).toNat = i.toNat + 1 := bv64_add1_toNat i (by omega)
               refine ⟨hdr0, bnPool0, bnA0, bnB0, bnOut0, hwm0, fun _ _ _ _ _ _ => rfl,
@@ -442,10 +503,10 @@ public theorem crp_int_scan_group_wp (Γ : Env)
                       array64 (work + 16384#64 + 3#64 * unit * 8#64) tmon ⋆
                       array64 (work + 16384#64 + 3#64 * unit * 8#64 + unit * 8#64) tcoef ⋆
                       array64 (work + 16384#64 + 3#64 * unit * 8#64 + unit * 8#64 +
-                        3#64 * unit * 8#64) ix ⋆ Rl)) ml := by framecalc using hsepL
+                        3#64 * unit * 8#64) ix ⋆ Rl)) ml := ic_sep_cmp hsepL
               fcall hCmp using hcmpM
               rename_i cmp hcmpRes
-              fsteps_nogrp
+              fsteps
               · -- `cmp != 0`: break to join `J`
                 tactic =>
                   rw [← intPtrIx_eq_c0_scan, ← intPtrTcoef_eq_c0, ← intPtrTmon_eq_c0,
@@ -472,7 +533,7 @@ public theorem crp_int_scan_group_wp (Γ : Env)
                   clear hsepL
                 fcall hIntAdd using hwmAdd
                 rename_i sum' hdr1 bnPool1 bnA1 bnB1 bnOut1 m1 hhdr1Oth hb1_1 hb1_2 hb1Pref haddP
-                fsteps_nogrp
+                fsteps
                 · -- OOM (`sum' == 0`): return 0
                   tactic =>
                     have htake0 := take_prefix_trans hb1 hbPref hb1Pref
@@ -553,7 +614,7 @@ public theorem crp_int_combine_wp (Γ : Env)
             array64 (intPtrTmon work unit + base * 8#64) (tmon.drop base.toNat) ⋆
             array64 (intPtrIx work unit) ix0 ⋆ array64 (intPtrIx2 work unit) ix20 ⋆
             (array64 (intPtrTmon work unit) (tmon.take base.toNat) ⋆ Rsort)) mem := by
-          rw [hptrT]; rw [hspT] at hsepS; framecalc using hsepS
+          rw [hptrT]; rw [hspT] at hsepS; exact ic_sep_combine_split hsepS
         have hmSort : ∀ j < n.toNat, MonValid pool mtop ((tmon.drop base.toNat).getD j
             0#64).toNat := by
           intro j hj
@@ -570,7 +631,7 @@ public theorem crp_int_combine_wp (Γ : Env)
         have hwmS : (IntWorkMem work unit.toNat hdr0 pool tmon tcoef tmpMon0 tmpCoef0 ixS ix2S
             bnPool0 bnA0 bnB0 bnOut0 ⋆ R) mS := by
           refine hreS ixS ix2S mS (by omega) (by omega) ?_
-          rw [hspT]; rw [hptrT] at hm; framecalc using hm
+          rw [hspT]; rw [hptrT] at hm; exact ic_sep_combine_unsplit hm
         have hixBnd : ∀ u < n.toNat, (ixS.getD u 0#64).toNat < n.toNat :=
           perm_range_getD_lt (by omega) (by omega) hperm
         have htcL : tcoef.length = unit.toNat := (intWorkMem_to_sep hwmS).2.2.2.1
@@ -604,7 +665,7 @@ public theorem crp_int_combine_wp (Γ : Env)
           (fun (_, i, ()) _ => n.toNat - i.toNat)
           (fun _ _ => ?_) (fun _ ((k : BitVec 64), (i : BitVec 64), ()) ml hinv ih => ?_)
         · sym =>
-            fsteps_nogrp
+            fsteps
             tactic =>
               refine ⟨hdr0, tmpMon0, tmpCoef0, bnPool0, bnA0, bnB0, bnOut0, hwmS,
                 fun _ _ _ _ _ _ => rfl, Nat.le_refl _, hbtopLe, rfl, Nat.le_refl _, Nat.zero_le _,
@@ -630,7 +691,7 @@ public theorem crp_int_combine_wp (Γ : Env)
                       (hvAll u hu).2).1⟩
               fcall hScan using hwmL
               rename_i j hdr1 bnPool1 bnA1 bnB1 bnOut1 m1 hhdr1Oth hb1_1 hb1_2 hb1Pref hscanP
-              fsteps_nogrp
+              fsteps
               · -- OOM (`j == 0`): return 0
                 tactic =>
                   have htake0 := take_prefix_trans hb1 hbPref hb1Pref
@@ -670,7 +731,7 @@ public theorem crp_int_combine_wp (Γ : Env)
                     intWorkMem_split_hdr_tmp hm
                   clear hm hwmL
                   rw [intPtrTmpMon_eq_c0, intPtrTmpCoef_eq_c0] at hsepHT
-                fsteps_nogrp
+                fsteps
                 · -- `sum == 1`: zero coefficient -> skip
                   tactic => omega
                 · tactic =>
@@ -700,7 +761,7 @@ public theorem crp_int_combine_wp (Γ : Env)
                       rw [htmpC1, h15Eq]
                     rw [← intPtrTmpCoef_eq_c0, ← intPtrTmpMon_eq_c0] at hm3
                     have hwm3 := hreHT tmpM1 tmpC1 m3 (by rw [htmpM1Eq]; simp [htmpML])
-                      (by rw [htmpC1Eq]; simp [htmpCL]) (by framecalc using hm3)
+                      (by rw [htmpC1Eq]; simp [htmpCL]) (ic_sep_emit_ht hm3)
                     refine ⟨hdr1, tmpM1, tmpC1, bnPool1, bnA1, bnB1, bnOut1, hwm3,
                       fun u h7 h8 h9 h14 h15 => (hhdr1Oth u h7 h8 h9 h14 h15).trans
                         (hhdrOth u h7 h8 h9 h14 h15),
@@ -743,10 +804,9 @@ public theorem crp_int_combine_wp (Γ : Env)
                 clear hwmL
               fcall hCopy using hsepCp
               rename_i tmon' tcoef' mF htm'L htc'L htmPref htcPref htmCp htcCp
-              fsteps_nogrp
+              fsteps
               tactic =>
-                have hwmF := hreCp tmon' tcoef' mF (by omega) (by omega)
-                  (by simpa only [sep_assoc] using hm)
+                have hwmF := hreCp tmon' tcoef' mF (by omega) (by omega) (ic_sep_copy_ret hm)
                 have hk1 : (k + 1).toNat = k.toNat + 1 := bv64_add1_toNat k (by omega)
                 refine hQ (k + 1) hdrL tmon' tcoef' tmpML tmpCL ixS ix2S bnPoolL bnAL bnBL
                   bnOutL mF hwmF hhdrOth hb1 hb2 hbPref htmPref htcPref fun _ =>

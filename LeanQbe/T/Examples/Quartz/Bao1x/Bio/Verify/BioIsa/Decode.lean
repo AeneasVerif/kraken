@@ -324,22 +324,24 @@ Excludes:
 - E2 / E9.2c: ungated multi-quantum `quanta_rd` (`raddr1 == x20 ∨ raddr2 == x20`, including
   RV32C shifts with `shamt = 20`).
 - E4 (writeback): non-canonical `FENCE` with `rd ≠ x0` (writes `32'bx` `alu_out_q`).
-- E5 (`MUL*`): `MUL*` with FIFO source operand (`x16..x19`, 4-cycle `ld_rs1` multi-pop).
+- E5 (`MUL*`): `MUL*` with blocking FIFO (`x16..x19`) or event (`x30`) source operand
+  (4-cycle `ld_rs1` multi-pop / mid-multiply `stalling_for_event` re-stall).
 - E9.2a: dual distinct FIFO reads in one instruction (stall drains non-empty FIFO).
 - E9.2b: combined FIFO read + `x30` event read (event stall drains FIFO every `aclk`). -/
 @[expose] def bioRefinableInstr (d : DecodedBioInstr) : Bool :=
   let noQuantaRd := !bioQuantaRd d
   let noFenceWb  := !(isFenceOp d.instr.op && d.rd.isSome)
-  let noMulFifo  :=
+  let noMulBlocking :=
     if isMulOp d.instr.op then
-      !(regToFifo? d.raddr1).isSome && !(regToFifo? d.raddr2).isSome
+      !(regToFifo? d.raddr1).isSome && !(regToFifo? d.raddr2).isSome &&
+      d.raddr1 != .x30 && d.raddr2 != .x30
     else true
   let noDualDistinctFifo :=
     match regToFifo? d.raddr1, regToFifo? d.raddr2 with
     | some f1, some f2 => !(d.ren1 && d.ren2 && f1 != f2)
     | _, _ => true
   let noFifoAndEvent := !(bioFifoRdMask d != 0#4 && bioEventRd d)
-  noQuantaRd && noFenceWb && noMulFifo && noDualDistinctFifo && noFifoAndEvent
+  noQuantaRd && noFenceWb && noMulBlocking && noDualDistinctFifo && noFifoAndEvent
 
 /-- **Tier 2 (Layer-B Clean BIO ISA Well-Formedness):**
 `bioRefinableInstr` plus absence of all remaining PicoRV32/BIO phantom-register errata

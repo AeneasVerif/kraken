@@ -34,11 +34,6 @@ open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-local macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
-
-/-- Minimal slice-comparison spec for `ar_mcmp(a, b)` required by `ar_dcanon`
-(mode 2 of `arMcmpCombSpec`). -/
 @[expose] public def arMcmpSliceSpec : Spec [i64, i64] [i32] :=
   fun ⟨a, b, ⟨⟩⟩ m Q _ => arMcmpSlicePre a b m Q
 

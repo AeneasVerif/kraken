@@ -1,13 +1,16 @@
 # Baochip-1x BIO (`bio_bdma`) Subsystem Verification
 
-**Status: in progress.** Only the S0 scaffold — the non-public netlist placeholder, Tier-0
-artifact pins ([`Netlist/BioArtifacts.lean`](Netlist/BioArtifacts.lean)), Tier-1 fail-closed loader
-([`tier1/Bao1xBioNetlist/BioNetlistLocate.lean`](../../../../../../tier1/Bao1xBioNetlist/BioNetlistLocate.lean)),
-confidentiality commit guard
-([`scripts/check_bio_netlist_placeholder.sh`](../../../../../../scripts/check_bio_netlist_placeholder.sh)),
-and provenance documentation — is currently in place. No Quartz hardware models, netlist CEC
-theorems, ISA refinement theorems, datasheet theorems, or live silicon theorems are claimed here
-yet; subsequent workstreams will add them as they land.
+**Status: in progress.** Wave 1 workstreams **S0** (netlist placeholder, `BioArtifacts`, Tier-1
+`BioNetlistLocate`, confidentiality guard `scripts/check_bio_netlist_placeholder.sh`), **S1**
+(`BioCells` 130-cell library, `BioCellAudit`, Tier-1 `BioElab`/`BioCensus`/`BioCellLiveAudit`),
+**S2** (`RegFifo`, `PioDivider`, `CdcBlinded`, `ImemRam`), **S3** (`PicoRegsBio`, `PicoFastMul`),
+**S4** (`PicoRv32/*` 1,202-FF core), **S5** (`ApbSfr`, `SfrBank*`), **S6a** (core-side AXI-Lite
+adapter, register slices, and 1×2 crossbar), **S6b** (`Axil/Cdc*`, `Axil/Filter`), **S7**
+(`BioMachine` ISA specification on `Kraken.RISCV`), **S8** (`Prims` and the 8 `Glue/*` blocks),
+and Wave 2 **W2-D** (Layer-L4 compositional datasheet & security theorems) have merged on
+`andreser/experimental/lqbewip`. Remaining Wave 2–3 workstreams (top-level `qBioBdma` composition,
+module/whole-block CEC, core-to-ISA refinement, end-to-end BIO programs, and live silicon
+theorems) are in progress.
 
 ## 1. Subsystem overview
 
@@ -27,7 +30,10 @@ It consists of:
     divider (`pio_divider`) or a host-selected external GPIO pin.
   - `x21`–`x26`: 32-bit masked GPIO access (`x26` mask; `x21` masked r/w; `x22` set-on-1; `x23`
     **clear-on-0** for single-instruction bit-bang loops; `x24` set output direction; `x25` set
-    input direction), aggregated via `scc_ff` with fixed core priority (losing writes discarded).
+    input direction). In silicon (`bio_bdma.sv` / `Arch/Glue/GpioGlue.lean`), the per-bit
+    self-strobed 4-way `priority_demux` stages collapse to a 4-core OR per channel (`set`/`clr`)
+    feeding two 32-bit `scc_ff` aggregators (`gpio_aggregator`, `gpdir_aggregator`), where
+    simultaneous `set[g] = 1` and `clr[g] = 1` in the same cycle **holds** `q[g]`.
   - `x27`–`x30`: shared 32-bit event register (`[31:24]` hard-wired to host-configured FIFO level
     triggers; `[23:0]` free-form set/clear flags via `x28`/`x29`; `x27` sensitivity mask; `x30`
     blocking read that stalls until `(x27 & events) != 0`).

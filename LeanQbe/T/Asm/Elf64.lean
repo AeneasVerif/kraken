@@ -347,6 +347,14 @@ def buildSymTab (inp : Elf64Input) :
     throw "Elf64: .symtab or .strtab exceeds 32-bit ELF index space"
   pure (entries, shInfo, strtab, idxMap)
 
+/-- Validate `.text` section alignment: must be a positive power of two `≤ 64` so the fixed
+64-byte ELF64 header (`sh_offset = 64`) satisfies `sh_offset % sh_addralign = 0`. -/
+def validateTextAlign (textAlign : Nat) : Except String Unit :=
+  if !isPow2Nat textAlign || textAlign > 64 then
+    .error s!"Elf64: invalid .text alignment {textAlign} (must be power of 2 in 1..64)"
+  else
+    .ok ()
+
 /-- Validate `.rodata` section alignment when `.rodata` is non-empty. -/
 def validateRodataAlign (hasRodata : Bool) (rodataAlign : Nat) : Except String Unit :=
   if hasRodata && !isPow2Nat rodataAlign then
@@ -356,6 +364,7 @@ def validateRodataAlign (hasRodata : Bool) (rodataAlign : Nat) : Except String U
 
 /-- Serialize an `Elf64Input` into a valid little-endian ELF64 `ET_REL` byte array. -/
 def serializeElf64 (inp : Elf64Input) : Except String ByteArray := do
+  validateTextAlign inp.textAlign
   let hasRodata := !inp.rodata.isEmpty
   validateRodataAlign hasRodata inp.rodataAlign
   let effRodataAlign := max 8 inp.rodataAlign
@@ -491,7 +500,7 @@ def serializeCodeBlobElf64 (blob : CodeBlob) (symName : String)
   serializeElf64
     { mach := blob.arch.toElfMach
       text := blob.bytes
-      textAlign := max 1 textAlign
+      textAlign := textAlign
       syms :=
         [ { name := symName
             textOff := 0

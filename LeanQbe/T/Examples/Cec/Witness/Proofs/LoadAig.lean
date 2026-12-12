@@ -46,35 +46,12 @@ open LeanQbe.T.Examples.CircuitLib.ByteParse
 
 /-! ## 1. Pure Helpers for Latch, Literal, and AND Section Loading -/
 
-private theorem bv32_u8_eq_of_zext {b : UInt8} {k : Nat} (hk : k < 256)
-    (h : BitVec.setWidth 32 b.toBitVec = BitVec.ofNat 32 k) : b = UInt8.ofNat k :=
-  fd19_u8_eq_of_zext_nat hk h
-
-private theorem bv32_add1_lt {x lim : BitVec 32} (h : x.toNat < lim.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) lim.isLt)
-
-private theorem bv64_add1_lt {x lim : BitVec 64} (h : x.toNat < lim.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) lim.isLt)
-
 private theorem bv32_maxLit_toNat {m : BitVec 32} (hm : m.toNat ≤ 67108862) :
     (2#32 * m + 1#32).toNat = 2 * m.toNat + 1 := by
   have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
   have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
   rw [BitVec.toNat_add, BitVec.toNat_mul, h2, h1, Nat.mod_eq_of_lt (by omega),
     Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv32_two_mul_lt {j : BitVec 32} (h : 2 * j.toNat < 2 ^ 32) :
-    (2#32 * j).toNat = 2 * j.toNat := by
-  rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.mod_eq_of_lt h]
-
-private theorem bv32_two_mul_add1_lt {j : BitVec 32} (h : 2 * j.toNat + 1 < 2 ^ 32) :
-    (2#32 * j + 1#32).toNat = 2 * j.toNat + 1 := by
-  rw [BitVec.toNat_add, bv32_two_mul_lt (by omega), show (1#32 : BitVec 32).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt h]
 
 private theorem bv32_rst_undef_toNat {sI idx : BitVec 32} (h : sI.toNat + 1 + idx.toNat < 2 ^ 31) :
     (2 * (sI + 1 + idx)).toNat = 2 * (sI.toNat + 1 + idx.toNat) := by
@@ -105,8 +82,6 @@ private theorem bv32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).t
 private theorem maxLit_mod {m : Nat} (hm : m ≤ 67108862) : (2 * m + 1) % 2 ^ 32 = 2 * m + 1 :=
   Nat.mod_eq_of_lt (by omega)
 
-private theorem nat_sub_eq_succ {a b : Nat} (h : b < a) : a - b = (a - (b + 1)) + 1 := by omega
-
 private theorem ands_bound {i l a m j : Nat} (hm : m ≤ 67108862) (hs : m = i + l + a)
     (hj : j < a) : i + l + 1 + j ≤ 67108862 := by omega
 
@@ -120,9 +95,6 @@ private theorem ands_d1_mod {x y : Nat} (hx : x ≤ 67108862) (hy : y ≤ 2 * x)
 private theorem ands_2j1_lt {j : Nat} (hj : j ≤ 67108862) : 2 * j + 1 < 2 ^ 32 := by omega
 
 private theorem ands_r0_lt {x y : Nat} (hx : x ≤ 67108862) : 2 * x - y < 2 ^ 32 := by omega
-
-private theorem la_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private theorem la_rst_undef_sum {i l a m x : Nat}
     (h1 : m ≤ 67108862) (h2 : m = i + l + a) (h3 : x < l) :
@@ -243,7 +215,7 @@ public theorem wc_load_latches_wp (Γ : Env)
           let RL : Mem 64 → Prop :=
             Eq ((toWcCtx s).At cx) ⋆ array (t := i32) s.lnxt curLnxt ⋆ bytesMem s.lrst curLrst ⋆ R
           have hmB : (bytesMem s.aig_ptr aigBs ⋆ RL) _ :=
-            la_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
+            wc_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
           have hFailL : Q (false, ()) _ :=
             hQ false s curLnxt curLrst _ hLnLen hLrLen (fun h => by cases h) (fun _ => rfl) hm
           apply wp_call_of_spec; apply hPnum; dsimp only [vals, Arg.val]
@@ -326,7 +298,7 @@ public theorem wc_load_latches_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hCh32 : aigBs[p1.toNat] = 32 :=
-                          bv32_u8_eq_of_zext (by decide)
+                          u8_eq_of_zext_wc (by decide)
                             (by simpa +zetaDelta [hByteCh] using hc)
                         apply wp_call_of_spec; apply hPnum; dsimp only [vals, Arg.val]
                         refine ⟨aigBs, RL, hLenLe, hNw, hmB, fun ok2 p2 rst2 hN2T hN2F => ?_⟩
@@ -382,7 +354,7 @@ public theorem wc_load_latches_wp (Γ : Env)
                     · ftactic => exact hFailL
                     · ftactic =>
                         have hCh10 : aigBs[p1.toNat] = 10 :=
-                          bv32_u8_eq_of_zext (by decide)
+                          u8_eq_of_zext_wc (by decide)
                             (by simpa +zetaDelta [hByteCh] using hc)
                         refine ⟨hm, .zero, rfl, ?_⟩
                         rw [hParse, hp1Add]
@@ -403,7 +375,7 @@ public theorem wc_load_latches_wp (Γ : Env)
               hLrEq⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with aig_pos := pCur } = (toWcCtx s).set_aig_pos pCur := rfl
-          rw [hCtx]; exact la_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 3. `wc_load_lits_wp` -/
 
@@ -439,7 +411,7 @@ public theorem wc_load_lits_wp (Γ : Env)
       · ftactic =>
           let RL : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ array (t := i32) dstPtr curDst ⋆ R
           have hmB : (bytesMem s.aig_ptr aigBs ⋆ RL) _ :=
-            la_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
+            wc_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
           have hFailL : Q (false, ()) _ :=
             hQ false s curDst _ hDstLen (fun h => by cases h) (fun _ => rfl) hm
           apply wp_call_of_spec; apply hPnum; dsimp only [vals, Arg.val]
@@ -502,7 +474,7 @@ public theorem wc_load_lits_wp (Γ : Env)
             (fun _ => ⟨acc, pCur.toNat, hEnd, by simp [BitVec.ofNat_toNat], rfl, hArr⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with aig_pos := pCur } = (toWcCtx s).set_aig_pos pCur := rfl
-          rw [hCtx]; exact la_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 4. `wc_skip_jf_wp` -/
 
@@ -519,10 +491,10 @@ public theorem wc_skip_jf_wp (Γ : Env)
   have hMaxLit : (2#32 * s.M + 1#32).toNat = 2 * s.M.toNat + 1 := bv32_maxLit_toNat hMaxM
   simp only [wcCtxMem_eq_At] at hm hQ
   let R' : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ R
-  have hmB : (bytesMem s.aig_ptr aigBs ⋆ R') m := la_sep_of_eq hm (by dsimp only [R']; ac_rfl)
+  have hmB : (bytesMem s.aig_ptr aigBs ⋆ R') m := wc_sep_of_eq hm (by dsimp only [R']; ac_rfl)
   have hFail : ∀ m', (bytesMem s.aig_ptr aigBs ⋆ R') m' → Q (false, ()) m' :=
     fun m' hm' => hQ false s m' (fun h => by cases h) (fun _ => rfl)
-      (la_sep_of_eq hm' (by dsimp only [R']; ac_rfl))
+      (wc_sep_of_eq hm' (by dsimp only [R']; ac_rfl))
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -559,7 +531,7 @@ public theorem wc_skip_jf_wp (Γ : Env)
           hJSz, hJustice, hFair, by simp [BitVec.ofNat_toNat], rfl⟩)
         (fun h => by cases h)
       have hCtx : toWcCtx { s with aig_pos := p8 } = (toWcCtx s).set_aig_pos p8 := rfl
-      rw [hCtx]; exact la_sep_of_eq ‹_› (by ac_rfl)
+      rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 5. `wc_load_ands_wp` -/
 
@@ -597,7 +569,7 @@ public theorem wc_load_ands_wp (Γ : Env)
       · ftactic =>
           let RL : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ array (t := i32) s.ands curAnds ⋆ R
           have hmB : (bytesMem s.aig_ptr aigBs ⋆ RL) _ :=
-            la_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
+            wc_sep_of_eq hm (by dsimp only [RL]; ac_rfl)
           have hFailL : Q (false, ()) _ :=
             hQ false s curAnds _ hALen (fun h => by cases h) (fun _ => rfl) hm
           apply wp_call_of_spec; apply hPvar; dsimp only [vals, Arg.val]
@@ -715,7 +687,7 @@ public theorem wc_load_ands_wp (Γ : Env)
             (fun _ => ⟨acc, pCur.toNat, hEnd, by simp [BitVec.ofNat_toNat], rfl, hArr⟩)
             (fun h => by cases h)
           have hCtx : toWcCtx { s with aig_pos := pCur } = (toWcCtx s).set_aig_pos pCur := rfl
-          rw [hCtx]; exact la_sep_of_eq ‹_› (by ac_rfl)
+          rw [hCtx]; exact wc_sep_of_eq ‹_› (by ac_rfl)
 
 /-! ## 6. `wc_load_aiger_wp` -/
 
@@ -744,7 +716,7 @@ private theorem wcArenaMem_unpack {s : WcCtxState} {lnxt bad cons ands : List (B
   unfold wcArenaMem at hm
   unfold wcArenaUntouched
   dsimp only at hm ⊢
-  exact la_sep_of_eq hm (by ac_rfl)
+  exact wc_sep_of_eq hm (by ac_rfl)
 
 private theorem wcArenaMem_pack {s s' : WcCtxState} {p : BitVec 64} {aigBs : List UInt8}
     {lnxt bad cons ands : List (BitVec 32)} {lrst val0 st0 : List UInt8}
@@ -759,7 +731,7 @@ private theorem wcArenaMem_pack {s s' : WcCtxState} {p : BitVec 64} {aigBs : Lis
   unfold wcArenaMem
   unfold wcArenaUntouched at hm
   dsimp only [wcNeedBytes] at hm ⊢
-  exact la_sep_of_eq hm (by ac_rfl)
+  exact wc_sep_of_eq hm (by ac_rfl)
 
 /-- FrameCalc V2 WP soundness for `wc_load_aiger`. -/
 public theorem wc_load_aiger_wp (Γ : Env)
@@ -781,7 +753,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
   have hSumM' : s.M.toNat = s.I.toNat + s.L.toNat + s.A.toNat := by
     rw [hM, hI, hL, hA]; exact hSumM
   have hmU := wcArenaMem_unpack (m := m) (R := bytesMem s.aig_ptr aigBs ⋆ R)
-    (la_sep_of_eq hm (by ac_rfl))
+    (wc_sep_of_eq hm (by ac_rfl))
   clear hm
   sym =>
     fsteps_nogrp
@@ -790,7 +762,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
       refine ⟨s, aigBs, lnxt0, lrst0,
         array (t := i32) s.bad bad0 ⋆ array (t := i32) s.cons cons0 ⋆
           array (t := i32) s.ands ands0 ⋆ wcArenaUntouched s val0 st0 ⋆ R,
-        hLen, hNw, hMaxM', hSumM', hLn0, hLr0, la_sep_of_eq hmU (by ac_rfl),
+        hLen, hNw, hMaxM', hSumM', hLn0, hLr0, wc_sep_of_eq hmU (by ac_rfl),
         fun ok1 s1 lnxt1 lrst1 m1 hLn1 hLr1 hLatT hLatF hm1 => ?_⟩
       cases ok1
     · fsteps_nogrp
@@ -799,7 +771,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
         have hs1S : s1 = { s with aig_pos := s.aig_pos } := hs1Eq
         refine hQ false s1 lnxt1 lrst1 bad0 cons0 ands0 m1 hLn1 hLr1 hBad0 hCons0 hAnds0
           ⟨s.aig_pos, hs1S⟩ (fun h => by cases h)
-          (wcArenaMem_pack hs1S (la_sep_of_eq hm1 (by ac_rfl)))
+          (wcArenaMem_pack hs1S (wc_sep_of_eq hm1 (by ac_rfl)))
     ftactic =>
       obtain ⟨lnArr, lrArr, p2, hLatP, hs1Eq, hs1Pos, hLn1Eq, hLr1Eq⟩ := hLatT rfl
       clear hLatT hLatF
@@ -833,7 +805,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               array (t := i32) s.lnxt lnxt1 ⋆ bytesMem s.lrst lrst1 ⋆
                 array (t := i32) s.bad bad1 ⋆ array (t := i32) s.ands ands0 ⋆
                 wcArenaUntouched s val0 st0 ⋆ R,
-              hLen, hNw, hMaxM', hCons0, la_sep_of_eq hmB (by ac_rfl),
+              hLen, hNw, hMaxM', hCons0, wc_sep_of_eq hmB (by ac_rfl),
               fun ok3 s3 cons1 m3 hCons1 hConsT hConsF hm3 => ?_⟩
             cases ok3
           · fsteps_nogrp
@@ -842,7 +814,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               have hs3S : s3 = { s with aig_pos := BitVec.ofNat 64 p4 } := hs3Eq
               refine hQ false s3 lnxt1 lrst1 bad1 cons1 ands0 m3 hLn1 hLr1 hBad1
                 hCons1 hAnds0 ⟨BitVec.ofNat 64 p4, hs3S⟩ (fun h => by cases h)
-                (wcArenaMem_pack hs3S (la_sep_of_eq hm3 (by ac_rfl)))
+                (wcArenaMem_pack hs3S (wc_sep_of_eq hm3 (by ac_rfl)))
           ftactic =>
             obtain ⟨consArr, p5, hConsP, hs3Eq, hs3Pos, hCons1Eq⟩ := hConsT rfl
             clear hConsT hConsF
@@ -857,7 +829,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               array (t := i32) s.cons cons1 ⋆ array (t := i32) s.lnxt lnxt1 ⋆
                 bytesMem s.lrst lrst1 ⋆ array (t := i32) s.bad bad1 ⋆
                 array (t := i32) s.ands ands0 ⋆ wcArenaUntouched s val0 st0 ⋆ R,
-              hs3Len, hs3Nw, hs3M, by rw [hs3Ap]; exact la_sep_of_eq hm3 (by ac_rfl),
+              hs3Len, hs3Nw, hs3M, by rw [hs3Ap]; exact wc_sep_of_eq hm3 (by ac_rfl),
               fun ok4 s4 m4 hJfT hJfF hm4 => ?_⟩
             cases ok4
           · fsteps_nogrp
@@ -867,7 +839,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               rw [hs3Ap] at hm4
               refine hQ false s4 lnxt1 lrst1 bad1 cons1 ands0 m4 hLn1 hLr1 hBad1
                 hCons1 hAnds0 ⟨s3.aig_pos, hs4S⟩ (fun h => by cases h)
-                (wcArenaMem_pack hs4S (la_sep_of_eq hm4 (by ac_rfl)))
+                (wcArenaMem_pack hs4S (wc_sep_of_eq hm4 (by ac_rfl)))
           ftactic =>
             obtain ⟨jSizes, justice, fair, p6, p7, p8, hJSz, hJLits, hFair, hs4Eq, hs4Pos⟩ :=
               hJfT rfl
@@ -890,7 +862,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 bytesMem s.lrst lrst1 ⋆ array (t := i32) s.bad bad1 ⋆
                 wcArenaUntouched s val0 st0 ⋆ R,
               hs4Len, hs4Nw, hs4M, hs4Sum, hs4A,
-              by rw [hs4Ap, hs4Ands]; exact la_sep_of_eq hm4 (by ac_rfl),
+              by rw [hs4Ap, hs4Ands]; exact wc_sep_of_eq hm4 (by ac_rfl),
               fun ok5 s5 ands1 m5 hAnds1 hAndsT hAndsF hm5 => ?_⟩
             cases ok5
           · fsteps_nogrp
@@ -901,7 +873,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               refine hQ false s5 lnxt1 lrst1 bad1 cons1 ands1 m5 hLn1 hLr1 hBad1
                 hCons1 (by rw [hs4Eq, hs3Eq] at hAnds1; exact hAnds1)
                 ⟨s4.aig_pos, hs5S⟩ (fun h => by cases h)
-                (wcArenaMem_pack hs5S (la_sep_of_eq hm5 (by ac_rfl)))
+                (wcArenaMem_pack hs5S (wc_sep_of_eq hm5 (by ac_rfl)))
           fsteps_nogrp
           ftactic =>
             obtain ⟨andsArr, p9, hAndsP, hs5Eq, hs5Pos, hAnds1Eq⟩ := hAndsT rfl
@@ -948,7 +920,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
               (fun _ => ⟨_, hFull, hI.symm, hL.symm, hO.symm, hA.symm,
                 by change hdr.I + hdr.L + hdr.A = s.M.toNat; rw [hM]; exact hSumM.symm,
                 hBadSz, hConsSz, hLn1Eq, hLr1Eq, hBad1Eq, hCons1Eq, hAnds1Eq⟩)
-              (wcArenaMem_pack hs5S (la_sep_of_eq hm5 (by ac_rfl)))
+              (wcArenaMem_pack hs5S (wc_sep_of_eq hm5 (by ac_rfl)))
       · intro J hJ
         subst hs1Eq
         have hMaxLit1 : (2#32 * s.M + 1#32).toNat = 2 * s.M.toNat + 1 :=
@@ -966,7 +938,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 array (t := i32) s.lnxt lnxt1 ⋆ bytesMem s.lrst lrst1 ⋆
                   array (t := i32) s.cons cons0 ⋆ array (t := i32) s.ands ands0 ⋆
                   wcArenaUntouched s val0 st0 ⋆ R,
-                hLen, hNw, hMaxM', hBadO, la_sep_of_eq hm1 (by ac_rfl),
+                hLen, hNw, hMaxM', hBadO, wc_sep_of_eq hm1 (by ac_rfl),
                 fun okB sB bad1 mB hBad1 hBadT hBadF hmB => ?_⟩
               cases okB
             · fsteps_nogrp
@@ -977,7 +949,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 have hsBS : sB = { s with aig_pos := BitVec.ofNat 64 p2 } := hsBEq
                 refine hQ false sB lnxt1 lrst1 bad1 cons0 ands0 mB hLn1 hLr1 hBad1' hCons0
                   hAnds0 ⟨BitVec.ofNat 64 p2, hsBS⟩ (fun h => by cases h)
-                  (wcArenaMem_pack hsBS (la_sep_of_eq hmB (by ac_rfl)))
+                  (wcArenaMem_pack hsBS (wc_sep_of_eq hmB (by ac_rfl)))
             fsteps_nogrp
             ftactic =>
               obtain ⟨outsArr, p3, hOutP, hsBEq, hsBPos, hBad1Eq⟩ := hBadT rfl
@@ -989,7 +961,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 rw [hNb, hB0]; simp only [↓reduceIte]; rw [← hO]; exact hBad1
               refine ⟨sB, bad1, outsArr, #[], p3, p3, hBad1',
                 hsBEq, hsBPos, hOutP', hBadP', by simpa using hBad1Eq,
-                la_sep_of_eq hmB (by ac_rfl)⟩
+                wc_sep_of_eq hmB (by ac_rfl)⟩
           · ftactic =>
               apply wp_call_of_spec; apply hSkipLits; dsimp only [vals, Arg.val]
               refine ⟨aigBs, s.M.toNat,
@@ -997,7 +969,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                   array (t := i32) s.lnxt lnxt1 ⋆ bytesMem s.lrst lrst1 ⋆
                   array (t := i32) s.bad bad0 ⋆ array (t := i32) s.cons cons0 ⋆
                   array (t := i32) s.ands ands0 ⋆ wcArenaUntouched s val0 st0 ⋆ R,
-                hLenLe, hNw, hMaxMFd, hMaxLit1, la_sep_of_eq hm1 (by ac_rfl),
+                hLenLe, hNw, hMaxMFd, hMaxLit1, wc_sep_of_eq hm1 (by ac_rfl),
                 fun okO p3 mO hOutT hmO => ?_⟩
               cases okO
             · fsteps_nogrp
@@ -1006,7 +978,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 refine hQ false { s with aig_pos := BitVec.ofNat 64 p2 } lnxt1 lrst1 bad0 cons0
                   ands0 mO hLn1 hLr1 hBad0 hCons0 hAnds0
                   ⟨BitVec.ofNat 64 p2, rfl⟩ (fun h => by cases h)
-                  (wcArenaMem_pack rfl (la_sep_of_eq hmO (by ac_rfl)))
+                  (wcArenaMem_pack rfl (wc_sep_of_eq hmO (by ac_rfl)))
             ftactic => obtain ⟨outsArr, hOutP⟩ := hOutT rfl; clear hOutT
             fsteps_nogrp
             ftactic =>
@@ -1024,7 +996,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 array (t := i32) s.lnxt lnxt1 ⋆ bytesMem s.lrst lrst1 ⋆
                   array (t := i32) s.cons cons0 ⋆ array (t := i32) s.ands ands0 ⋆
                   wcArenaUntouched s val0 st0 ⋆ R,
-                hLen, hNw, hMaxM', hBadB, la_sep_of_eq hmStore (by ac_rfl),
+                hLen, hNw, hMaxM', hBadB, wc_sep_of_eq hmStore (by ac_rfl),
                 fun okB sB bad1 mB hBad1 hBadT hBadF hmB => ?_⟩
               cases okB
             · fsteps_nogrp
@@ -1035,7 +1007,7 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 have hsBS : sB = { s with aig_pos := p3 } := hsBEq
                 refine hQ false sB lnxt1 lrst1 bad1 cons0 ands0 mB hLn1 hLr1 hBad1' hCons0
                   hAnds0 ⟨p3, hsBS⟩ (fun h => by cases h)
-                  (wcArenaMem_pack hsBS (la_sep_of_eq hmB (by ac_rfl)))
+                  (wcArenaMem_pack hsBS (wc_sep_of_eq hmB (by ac_rfl)))
             fsteps_nogrp
             ftactic =>
               obtain ⟨badArr, p4, hBadP, hsBEq, hsBPos, hBad1Eq⟩ := hBadT rfl
@@ -1056,6 +1028,6 @@ public theorem wc_load_aiger_wp (Γ : Env)
                 rw [hBadSz]; simp only [hBNe0, ↓reduceIte]; exact hBad1Eq
               refine ⟨sB, bad1, outsArr, badArr, p3.toNat, p4, hBad1',
                 hsBEq, hsBPos, by rw [← hM]; exact hOutP, hBadP', hBadEq,
-                la_sep_of_eq hmB (by ac_rfl)⟩
+                wc_sep_of_eq hmB (by ac_rfl)⟩
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

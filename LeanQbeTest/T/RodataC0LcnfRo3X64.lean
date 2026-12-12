@@ -134,17 +134,14 @@ public def c0X64ElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Amd64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def c0X64ElfBytes : ByteArray :=
-  match Asm.serializeElf64 c0X64ElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def c0X64ElfBytes : ByteArray := ro3ElfBytes c0X64ElfInput
 
 #guard (Asm.serializeElf64 c0X64ElfInput).isOk
 
 public theorem c0_x64Elf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 c0X64ElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness c0X64ElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound c0X64ElfInput bs hser
+  ro3Elf_sound c0X64ElfInput hser
 
 /-! ## 2. LeanLCNF `Lower1.lowerModuleRo` Persistent `m_rc = 0` `.rodata` on x86-64 -/
 
@@ -235,10 +232,7 @@ public def lcnfX64ElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Amd64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def lcnfX64ElfBytes : ByteArray :=
-  match Asm.serializeElf64 lcnfX64ElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def lcnfX64ElfBytes : ByteArray := ro3ElfBytes lcnfX64ElfInput
 
 #guard (Amd64.AsmV2.lowerDirectives ["l_lcnf_ro_probe"] lcnfX64Code false).isOk
 #guard (Asm.serializeElf64 lcnfX64ElfInput).isOk
@@ -246,7 +240,7 @@ public def lcnfX64ElfBytes : ByteArray :=
 public theorem lcnf_x64Elf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 lcnfX64ElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness lcnfX64ElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound lcnfX64ElfInput bs hser
+  ro3Elf_sound lcnfX64ElfInput hser
 
 private def lcnfRcX64Hints : Amd64.x64Isa.Hints :=
   by_elab return Lean.toExpr (Spill.hints Amd64.x64Isa lcnfRoRcProbeFn [])
@@ -263,10 +257,7 @@ public def lcnfRcX64ElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Amd64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def lcnfRcX64ElfBytes : ByteArray :=
-  match Asm.serializeElf64 lcnfRcX64ElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def lcnfRcX64ElfBytes : ByteArray := ro3ElfBytes lcnfRcX64ElfInput
 
 #guard (Amd64.AsmV2.lowerDirectives ["l_lcnf_ro_rc_probe"] lcnfRcX64Code false).isOk
 #guard (Asm.serializeElf64 lcnfRcX64ElfInput).isOk
@@ -274,7 +265,7 @@ public def lcnfRcX64ElfBytes : ByteArray :=
 public theorem lcnfRc_x64Elf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 lcnfRcX64ElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness lcnfRcX64ElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound lcnfRcX64ElfInput bs hser
+  ro3Elf_sound lcnfRcX64ElfInput hser
 
 #assert_std3 LeanQbeTest.T.RodataC0LcnfRo3.X64.c0_x64RoImg_byteSemRo_spec
 #assert_std3 LeanQbeTest.T.RodataC0LcnfRo3.X64.c0_x64Elf_sound

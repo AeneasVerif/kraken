@@ -125,7 +125,10 @@ The `BioMachine` specification follows the RTL truth recorded here.
      cycle 3; `pcpi_ready` asserted on cycle 4). Because `ren1 = ren2 = 1` in every
      `cpu_state_ld_rs1` cycle, a `MUL*` whose `rs1` or `rs2` is a FIFO (`x16..x19`)
      asserts `regfifo_rd` for **4 cycles** (computing the product on entry 0 while
-     popping up to 3 additional entries, stalling if the FIFO runs empty).
+     popping up to 3 additional entries, stalling if the FIFO runs empty). Similarly,
+     a `MUL*` reading `x30` (`event_wait`) holds `ren1`/`ren2` high across all 4
+     `ld_rs1` cycles, so an event bit cleared mid-multiply re-asserts
+     `stalling_for_event` on cycles 2–4.
   2. Non-`ECALL`/`EBREAK` illegal instructions (including `DIV`/`DIVU`/`REM`/`REMU`,
      `CSR*`, `FENCE.I`, `AMO*`) wait **17 `core_clk` cycles** in `cpu_state_ld_rs1`
      for `pcpi_timeout` before entering `cpu_state_trap`, with `ren1 = 1` (and
@@ -133,9 +136,11 @@ The `BioMachine` specification follows the RTL truth recorded here.
      If `decoded_rs1` or `decoded_rs2` lands in `{16..20, 30}`, an illegal instruction
      can pop FIFOs repeatedly or hang in a stall before trapping.
 - **`BioMachine`:** Models `MUL*` with single-step operand reads and illegal
-  instructions as immediate traps; Wave-2 refinement excludes `MUL*` with FIFO source
-  operands and illegal instructions with blocking phantom operands via explicit
-  preconditions (see Design Note in `BioMachine.lean`).
+  instructions as immediate traps; Tier-1 `bioRefinableInstr` excludes `MUL*` with
+  blocking FIFO (`x16..x19`) or event (`x30`) source operands (in addition to `x20`
+  via `!bioQuantaRd`), and Wave-2 refinement excludes illegal instructions with
+  blocking phantom operands via explicit preconditions (see Design Note in
+  `BioMachine.lean`).
 
 ---
 
@@ -220,17 +225,35 @@ The `BioMachine` specification follows the RTL truth recorded here.
 
 ---
 
-## E10. Simultaneous GPIO / event set and clear cancel out in `scc_ff`
+## E10. Simultaneous GPIO / event set and clear cancel out in `scc_ff`; 5-way `priority_demux` drops concurrent `event_set`/`event_clr` writers even on disjoint bits
 
-- **RTL:** `bio_bdma.sv:834-863,894-964,2001-2032` (`scc_ff`).
+- **RTL:** `bio_bdma.sv:834-863,894-964,2001-2032` (`scc_ff`, `priority_demux`);
+  Quartz model `Bio/Arch/Glue/FifoEventGlue.lean:216-226,673-697`.
 - **Docs:** `ch02-00-bio-overview.md:133` claims a higher-priority core overrides a
-  lower-priority core on GPIO contention.
-- **Behaviour:** `gpio_set_aggregator` and `gpio_clr_aggregator` are separate per-bit
-  ORs across all 4 cores; in `scc_ff:2021-2027`, when `clobber == 0` and both
-  `set[i] == 1` and `clr[i] == 1` in the same `aclk` cycle, `q[i]` **holds** its
-  previous value (neither core wins). The same hold-on-tie rule applies in
-  `event_aggregator` (`bio_bdma.sv:852-863`) when a set and clear hit the same event
-  bit on the same `aclk`. (Confirmed independently by S8 netlist reconciliation.)
+  lower-priority core on GPIO contention, and does not warn about same-cycle
+  disjoint-bit drops on `x28`/`x29`.
+- **Behaviour:**
+  1. **GPIO & event hold-on-tie (`scc_ff`):** `gpio_set_aggregator` and
+     `gpio_clr_aggregator` are separate per-bit ORs across all 4 cores; in
+     `scc_ff:2021-2027`, when `clobber == 0` and both `set[i] == 1` and `clr[i] == 1`
+     in the same `aclk` cycle, `q[i]` **holds** its previous value (neither core wins).
+     The same hold-on-tie rule applies in `event_aggregator` (`bio_bdma.sv:852-863`)
+     when a set and clear hit the same event bit on the same `aclk`. (Confirmed
+     independently by S8 netlist reconciliation.)
+  2. **24-bit 5-way `priority_demux` drop hazard on `event_set`/`event_clr`:** Unlike
+     GPIO's 32 per-bit aggregators, `qEventGlue` routes `event_set` through a single
+     **24-bit 5-way `priority_demux`** (`host_p > core 0 > core 1 > core 2 > core 3`)
+     and `event_clr` through a second 24-bit 5-way `priority_demux` with the same
+     priority order (`bio_bdma.sv:834-851`, `FifoEventGlue.lean:216-226`). If two
+     writers among `{host_p, core 0..3}` assert `event_set` (or two assert `event_clr`)
+     on the same `aclk` edge — **even when targeting completely disjoint event bits**
+     (e.g. Core 0 sets bit 0 while Core 1 sets bit 1, or host `SFR_EVENT_SET`/`dmareq`
+     coincides with a core `x28` write) — silicon selects only the highest-priority
+     24-bit vector and **silently drops** all lower-priority writers' bits.
+- **`BioMachine`:** Models atomic sequential `x28`/`x29`/host event operations; Wave-2
+  whole-block refinement therefore requires at most one `event_set` writer and at most
+  one `event_clr` writer across `{host_p, core 0..3}` per `aclk` edge (see Design Note
+  in `BioMachine.lean`).
 
 ---
 
@@ -260,10 +283,10 @@ The `BioMachine` specification follows the RTL truth recorded here.
 
 ---
 
-## E12. Host SFR readback omissions, IRQ edge-detect bug, and `axil_register_rd` ECO #13
+## E12. Host SFR readback omissions, IRQ edge-detect bug, `axil_register_rd` ECO #13, and pipelined crossbar errata
 
 - **RTL:** `bio_bdma.sv:461-500` (`apbx.prdata`), `bio_bdma.sv:1067` (`irq[i]`),
-  `lib/axil_register_rd.v:312-338`.
+  `lib/axil_register_rd.v:312-338`, `lib/axil_crossbar_{rd,wr}.v:299,339,357`.
 - **Behaviour:**
   1. `sfr_dbg_padout`, `sfr_dbg_padoe`, `sfr_mem_gutter`, `sfr_peri_gutter`, and
      `sfr_filter_{base,bounds}_{0..3}` are omitted from the `apbx.prdata` OR chain
@@ -281,6 +304,14 @@ The `BioMachine` specification follows the RTL truth recorded here.
      `picorv32_axi_adapter` reads while the owning core stays enabled, `s_axil_rready =
      mem_valid && !mem_wstrb` stays `1` throughout the read, avoiding this backpressure
      state; disabling a core mid-BDMA-read could expose it.
+  4. `lib/axil_crossbar_{rd,wr}.v:299,339,357` (pipelined `DECERR` errata, confirmed
+     by S6a): `int_axil_{r,b}ready` omits `!{r,b}_decerr` gating (so a pipelined mapped +
+     unmapped `DECERR` pair can spuriously pop a mapped master's R/B response), and
+     `int_s_axil_wready` omits `w_select_valid_reg` gating (so an unmapped `AW1` +
+     pipelined mapped `AW2` can spuriously assert `s_axil_wready`). Because
+     `picorv32_axi_adapter` issues at most one outstanding AXI-Lite transaction at a time,
+     neither crossbar erratum is reachable in Baochip-1x BIO (single-outstanding immunity,
+     so `BioMachine`'s atomic BDMA memory semantics remain exact).
 
 ---
 

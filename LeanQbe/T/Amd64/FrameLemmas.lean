@@ -33,6 +33,10 @@ theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
   dsimp only [x64FrameSize]
   rcases Nat.mod_two_eq_zero_or_one ns with h | h <;> simp [h] <;> omega
 
+theorem x64FrameSize_add8_dvd8 (ns : Nat) : 8 ∣ (x64FrameSize ns + 8) := by
+  have h := x64FrameSize_mod ns
+  exact ⟨(x64FrameSize ns + 8) / 8, by omega⟩
+
 theorem x64SpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : x64FramePreds.spEntry sp) :
     (sp - BitVec.ofNat 64 (x64FrameSize ns)).toNat % 16 = 0 :=
   aligned16_add8_sub h (x64FrameSize_mod ns)

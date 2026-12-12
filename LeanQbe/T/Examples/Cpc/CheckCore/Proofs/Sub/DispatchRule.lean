@@ -12,21 +12,10 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
-import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.C0
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
-import LeanQbe.T.Logic.FrameCalc.Std.Index64
-import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
@@ -41,6 +30,7 @@ overrides).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -54,33 +44,7 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Replay LeanQbe.T.Examples.Cpc.CheckCo
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.RulesArray
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
-
-private theorem wp_jnz_err {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
-    {cond : Arg Val .bool} {rv : Arg Val i64} {eF : Expr Val Cont [i64]} (herr : Q (rv.val, ()) m)
-    (hf : cond.val = false → wp Γ Q X eF m) : wp Γ Q X (.jnz cond (.ret (rv, ())) eF) m :=
-  wp_jnz_split' (fun _ => by rw [wp_ret]; exact herr) hf
-
-private theorem cpcWorkAt_eq_loc (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
-    (ws : CpcWork) :
-    CpcWork.At workPtr wl remScr ws =
-      (bytes workPtr ws.state.toBytes ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-        region (workPtr + BitVec.ofNat 64 wl.scratchOff) remScr) := by
-  funext m; apply propext
-  dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
-    cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
-    CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
-
-private theorem cpcWork_state_sep {in0Ptr certPtr workPtr : BitVec 64}
-    {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
-    {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
-    ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m := by
-  rw [cpcWorkAt_eq_loc] at hm; exact ⟨_, by framecalc using hm⟩
+open scoped LeanQbe.T.FC CpcWpKit
 
 public theorem cpc_dispatch_rule_wp (Γ : Env)
     (hNodeSp : Γ.Has "cpc_node_spack" cpcNodeSpackSpec)
@@ -130,7 +94,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
     sep_cast hm (by ac_rfl)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) (by omega) (by omega) hmCertOnly
-  obtain ⟨Rst, hmSt⟩ := cpcWork_state_sep hm
+  obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
   have hstFact : ws.state.fact_off = BitVec.ofNat 64 wl.factOff := by rw [hstEq]; rfl
@@ -148,7 +112,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
   c0_hstraight
   refine wp_load_state_u32 108 hmSt (congrArg (_ + ·) rfl) (by decide)
     ws.state.slice_total_nodes ?_; c0_hstraight
-  refine wp_jnz_err herr0 fun hconclB => ?_
+  refine cpc_wp_jnz_err herr0 fun hconclB => ?_
   have hconclLt : sh.concl.toNat < p.header.nNodes.toNat + c.header.nNodesX.toNat := by
     rw [← hstTotN]; dsimp only [Arg.val] at hconclB; simpa [BitVec.ule] using hconclB
   have hconclRaw : sh.concl.toNat < rawNodeBound true in0 cert := by
@@ -169,7 +133,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m := by
     unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
   refine ⟨true, in0, cert, _, hdag, hconclRaw, hconclSid, hmBufs, ?_⟩
-  c0_hstraight; refine wp_jnz_err herr0 fun _ => ?_
+  c0_hstraight; refine cpc_wp_jnz_err herr0 fun _ => ?_
   refine wp_load_bytes_off 8 rfl (by decide) hmSh (congrArg (· + 8#64) hshAddr)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_prem ?_
   c0_hstraight
@@ -191,14 +155,14 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
         region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen.toNat - wl.scratchOff) ⋆ F)) m :=
-    sep_cast hm (by dsimp only [wl]; rw [cpcWorkAt_eq_loc]; ac_rfl)
+    sep_cast hm (by dsimp only [wl]; rw [cpcWork_at_eq]; ac_rfl)
   refine ⟨certPtr, cert, stepOff / 4, ws.fact, _,
     by rw [hstepBase]; have := (certLayout_bounds hdagC.1).2.2.2.2.2.2.2.2.1
        rw [← hinv.2.2.2.1] at this; congr 1; congr 1; omega,
     hcertFit, hfactBaseFit, hnPremMax, hstepLeFact,
     by rw [hnPremEq]; change 4 * (stepOff / 4 + pos.toNat + 4 + s.header.nPrem.toNat) ≤ _; omega,
     hmPrems, fun rPrem hrPrem01 hrPremOk => ?_⟩
-  c0_hstraight; refine wp_jnz_err herr0 fun hrPrem1 => ?_
+  c0_hstraight; refine cpc_wp_jnz_err herr0 fun hrPrem1 => ?_
   have hpremsRaw := hrPremOk (by
     rcases hrPrem01 with rfl | rfl
     · dsimp only [Arg.val] at hrPrem1; simp at hrPrem1
@@ -233,7 +197,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
         c0_hstraight
         refine wp_jnz_split' (fun _ => ?_)
           (fun _ => by c0_hfast_nogrp_nobound; exact hJno trivial)
-        c0_hstraight; refine wp_jnz_err herr0 fun hfl0B => ?_
+        c0_hstraight; refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
         have hfl0 : s.header.flags = stepFlagNone :=
           hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hArray
@@ -254,7 +218,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
         refine wp_join0_same True
           (fun _ _ => by
             dsimp only [Blocks.get_here]; c0_hstraight
-            refine wp_jnz_err herr0 fun hfl0B => ?_
+            refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
             have hfl0 : s.header.flags = stepFlagNone :=
               hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hDtQuant
@@ -304,7 +268,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
     c0_hstraight
     refine wp_jnz_split' (fun _ => ?_)
       (fun _ => by c0_hfast_nogrp_nobound; exact hJafterTs trivial)
-    c0_hstraight; refine wp_jnz_err herr0 fun hfl0B => ?_
+    c0_hstraight; refine cpc_wp_jnz_err herr0 fun hfl0B => ?_
     have hfl0 : s.header.flags = stepFlagNone :=
       hflagsIff.mp (bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfl0B; exact hfl0B))
     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hTseitin

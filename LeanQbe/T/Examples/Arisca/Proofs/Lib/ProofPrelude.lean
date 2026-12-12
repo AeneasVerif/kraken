@@ -128,7 +128,95 @@ def evalArCtxLengths : Tactic := fun _ =>
            List.length_set, List.length_replicate] at *
          repeat constructor <;> first | assumption | omega | decide)))
 
+private def isHeavyForOmega (ty : Lean.Expr) : Bool :=
+  let t := ty.consumeMData
+  (t.isForall && t.bindingBody!.hasLooseBVars) ||
+  Option.isSome (t.find? fun e =>
+    match e with
+    | .const nm _ =>
+      nm == ``Mem || nm == ``arCtxMem || nm == ``ArCtxState ||
+      nm == ``ArCtxLengthsOk || nm == ``array || nm == ``array64 ||
+      nm == ``SigOk || nm == ``LeanQbe.T.wp || nm == ``LeanQbe.T.Func.wp ||
+      nm.getString! == "MasksOk" || nm.getString! == "MergeProdInv" ||
+      nm.getString! == "strictIncBelow"
+    | _ => false)
+
+scoped elab "fast_omega" : tactic => withMainContext do
+  let mut g1 ← getMainGoal
+  let ty ← instantiateMVars (← g1.getType)
+  let lctx ← getLCtx
+  for d in lctx.decls.toList.reverse do
+    if let some d := d then
+      if !d.isImplementationDetail then
+        if (d.isLet && !ty.containsFVar d.fvarId) ||
+            ((← isProp d.type) && isHeavyForOmega d.type) then
+          if let some g2 ← observing? (g1.clear d.fvarId) then
+            g1 := g2
+  Lean.Elab.Tactic.replaceMainGoal [g1]
+  evalTactic (← `(tactic| omega))
+
+scoped elab "fast_ptr_omega" : tactic => withMainContext do
+  let g ← getMainGoal
+  let ty ← instantiateMVars (← g.getType)
+  let mut g1 := g
+  for d in (← getLCtx) do
+    if !d.isImplementationDetail && !ty.containsFVar d.fvarId then
+      if let some g2 ← observing? (g1.clear d.fvarId) then
+        g1 := g2
+  Lean.Elab.Tactic.replaceMainGoal [g1]
+  evalTactic (← `(tactic| ((try dsimp only); try omega)))
+
+scoped elab "subst_set_eqs" : tactic => do
+  let mut progress := true
+  while progress do
+    progress := ← (← getMainGoal).withContext do
+      for d in (← getLCtx) do
+        if !d.isImplementationDetail then
+          if let some (_, lhs, rhs) := (← instantiateMVars d.type).eq? then
+            if lhs.isFVar && rhs.isAppOf ``List.set then
+              if let some g' ← observing? (Lean.Meta.subst (← getMainGoal) d.fvarId) then
+                replaceMainGoal [g']
+                return true
+      return false
+
 end
+
+scoped macro "c0_omega" : tactic =>
+  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
+
+public theorem ar_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
+    (hc : c.val = true) (ht : wp Γ Q X t m) :
+    wp Γ Q X (.jnz c t f) m :=
+  ⟨fun _ => ht, fun hf => (by cases hc.symm.trans hf)⟩
+
+public theorem ar_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
+    (hc : c.val = false) (hf : wp Γ Q X f m) :
+    wp Γ Q X (.jnz c t f) m :=
+  ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
+
+public theorem ar_wp_jnz_bool {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {t f : Expr Val Cont rs} {m : Mem 64} (ok : Bool)
+    (hF : ok = false → wp Γ Q X f m) (hT : ok = true → wp Γ Q X t m) :
+    wp Γ Q X (.jnz (Arg.var ok) t f) m := by
+  cases ok
+  · exact ar_wp_jnz_false rfl (hF rfl)
+  · exact ar_wp_jnz_true rfl (hT rfl)
+
+public theorem ar_wp_ult_branch {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {a b : Arg Val i32} {va vb : BitVec 32} {t f : Expr Val Cont rs} {m : Mem 64}
+    (ha : a.val = va) (hb : b.val = vb)
+    (ht : va.toNat < vb.toNat → wp Γ Q X t m)
+    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult i32 .bool rfl) (a, b, ()))
+      fun p => .jnz (Arg.var p.1) t f) m := by
+  apply FC.Head.head_wp_cmp_bits ha hb
+  by_cases h : va.toNat < vb.toNat
+  · exact ar_wp_jnz_true (by
+      dsimp only [Arg.val]; rw [evalBits_ult_eq_decide]; exact decide_eq_true h) (ht h)
+  · exact ar_wp_jnz_false (by
+      dsimp only [Arg.val]; rw [evalBits_ult_eq_decide]; exact decide_eq_false h) (hf h)
 
 @[scoped grind →] public theorem arCtxLengthsOk_of_mem {cx : BitVec 64} {s : ArCtxState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=

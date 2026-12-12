@@ -21,6 +21,7 @@ builders: `rw_is_const`, `rw_emit_raw`, `rw_emit_const64`, `rw_emit_bconst`, `rw
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
@@ -820,7 +821,7 @@ public theorem rw_is_const_wp (Γ : Env) (hMask : Γ.Has "rw_mask64" rwMask64Spe
     · ftactic =>
         have hw64 : w.toNat ≤ 64 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         unfold RwMem rwStWords at hm
         sym =>
           fsteps_nogrp
@@ -1298,7 +1299,7 @@ public theorem rw_emit_const64_wp (Γ : Env)
     · ftactic =>
         have hw64 : w.toNat ≤ 64 := by wnf_omega
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         let m := mask64 w.toNat
         let v := val &&& m
         obtain ⟨hnw64, hnc64, hnc_add, hnc32, hcw1_eq⟩ :=
@@ -1577,7 +1578,7 @@ public theorem rw_finish_bv_wp (Γ : Env)
             · ftactic =>
                 have hw64 : w.toNat ≤ 64 := by wnf_omega
                 refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-                dsimp only [rwMask64Spec]
+                dsimp (config := { zeta := false }) only [rwMask64Spec]
                 have hok0Len : idx.toNat < s.ok0.length := by rw [hok0L]; wnf_omega
                 have hok1Len : idx.toNat < s.ok1.length := by rw [hok1L]; wnf_omega
                 have ⟨_, _, hkb_old⟩ := outDag_bv_info hBox.hInv hidx_lt he0_get
@@ -1685,6 +1686,60 @@ private theorem is_neg_of_sound_elem {cfg : RwCfg} {s : RwState} (hInv : OutDagI
   · exact ndW_eq_of_getElem hnot_arg
   · rw [← list_getElem_eq_getD s.ok1 hk1 0#64]; exact h1eq
 
+private theorem rw_is_neg_of_arm_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    {cfg : RwCfg} {s : RwState} {u cand other x w : BitVec 32}
+    {eu ecand eother ex : BVExpr w.toNat} {R : Mem 64 → Prop} {mem : Mem 64}
+    (hIsC : Γ.Has "rw_is_const" rwIsConstSpec)
+    (hBox : IsNegOfCtx cfg s u x w eu ex Q mem)
+    (hm : (array (t := i64) cfg.stPtr (rwStWords cfg s) ⋆
+      array (t := i32) cfg.outCwPtr s.outCw ⋆ array (t := i32) cfg.outNdPtr s.outNd ⋆
+      array (t := i64) cfg.ok0Ptr s.ok0 ⋆ array (t := i64) cfg.ok1Ptr s.ok1 ⋆
+      array (t := i32) cfg.htPtr s.ht ⋆ R) mem)
+    (hw64 : w.toNat ≤ 64) (hcand : cand.toNat < s.nn) (hother : other.toNat < s.nn)
+    (hgcand : s.ndMap.get? cand.toNat = some (.bv w.toNat ecand))
+    (hgother : s.ndMap.get? other.toNat = some (.bv w.toNat eother))
+    (hsum : ∀ env, eu.eval env = eother.eval env + ecand.eval env)
+    {hn0 : 5 * other.toNat < s.outNd.length} {hn2 : 5 * other.toNat + 2 < s.outNd.length}
+    (hop : s.outNd[5 * other.toNat]'hn0 = 10#32)
+    (harg : s.outNd[5 * other.toNat + 2]'hn2 = x)
+    (kFalse : _) (hFail : wp Γ Q X kFalse mem) :
+    wp Γ Q X
+      (Expr.call (as := [i64, i32, i32]) (bs := [Ty.bool]) "rw_is_const"
+        (.var cfg.stPtr, .var cand, .var w, ()) fun r =>
+      Expr.jnz (.var r.fst)
+        (Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (.var cand, ()) } fun x0 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (.var x0.fst, .imm 8, ()) }
+          fun x1 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.add i64,
+                    args := (.var cfg.ok1Ptr, .var x1.fst, ()) } fun x2 =>
+        Expr.load i64 (.var x2.fst) fun x3 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
+                    args := (.var x3, .var (mask64 w.toNat), ()) } fun x4 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.and i64,
+                    args := (.imm 1, .var (mask64 w.toNat), ()) } fun x5 =>
+        Expr.let_ { sig := [i64, i64], code := OpCode.cmp .eq i64 .bool rfl,
+                    args := (.var x4.fst, .var x5.fst, ()) } fun x6 =>
+        Expr.jnz (.var x6.fst) (Expr.ret (.imm true, ())) kFalse)
+        kFalse) mem := by
+  have hnnLe := hBox.hInv.nnLe
+  have hok1Len := hBox.hInv.ok1Len
+  refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, cand, w, ()) mem _ X ?_)
+  refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hcand, ?_⟩
+  intro isc hisc
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hisc_t : isc = true := by assumption
+        have hok1 : cand.toNat < s.ok1.length := by
+          rw [hok1Len]; exact Nat.lt_of_lt_of_le hcand hnnLe
+        have h1eq : (s.ok1[cand.toNat]'hok1 &&& mask64 w.toNat) = 1#64 &&& mask64 w.toNat := by
+          assumption
+        have ⟨_, hfull⟩ := hisc hisc_t
+        exact hBox.hQ true (fun _ => ⟨hw64,
+          is_neg_of_sound_elem hBox.hInv hw64 hother hcand hgother hgcand hBox.hgx
+            hsum hop harg hfull h1eq⟩)
+    all_goals exact hFail
+
 public theorem rw_is_neg_of_wp (Γ : Env)
     (hMask : Γ.Has "rw_mask64" rwMask64Spec)
     (hIsC : Γ.Has "rw_is_const" rwIsConstSpec) :
@@ -1720,14 +1775,12 @@ public theorem rw_is_neg_of_wp (Γ : Env)
           (ndW_eq_of_getElem hub_eq).symm
         have hua_lt' : ua.toNat < s.nn := by rw [hua_nat]; exact Nat.lt_trans hua_lt hu
         have hub_lt' : ubb.toNat < s.nn := by rw [hub_nat]; exact Nat.lt_trans hub_lt hu
-        have hSem : s.ndMap.get? ua.toNat = some (.bv w.toNat eua) ∧
-            s.ndMap.get? ubb.toNat = some (.bv w.toNat eub) ∧
-            (∀ env, eu.eval env = eua.eval env + eub.eval env) :=
-          ⟨by rwa [hua_nat], by rwa [hub_nat], hadd_ev⟩
-        clear hadd_eval hadd_ev hgua hgub hua_eq hub_eq hua_nat hub_nat hua_lt hub_lt hop_add
+        have hgua' : s.ndMap.get? ua.toNat = some (.bv w.toNat eua) := by rwa [hua_nat]
+        have hgub' : s.ndMap.get? ubb.toNat = some (.bv w.toNat eub) := by rwa [hub_nat]
+        clear hadd_eval hgua hgub hua_eq hub_eq hua_nat hub_nat hua_lt hub_lt hop_add
           hop_eq hc
         refine wp_call_of_spec _ _ (hMask (w, ()) mem _ X ?_)
-        dsimp only [rwMask64Spec]
+        dsimp (config := { zeta := false }) only [rwMask64Spec]
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -1736,53 +1789,18 @@ public theorem rw_is_neg_of_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    rename_i hnot_op
-                    have hnot_arg := hc
-                    refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, ua, w, ()) mJ _ X ?_)
-                    refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hua_lt', ?_⟩
-                    intro isc hisc
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hisc_t : isc = true := by assumption
-                          have huak1 : ua.toNat < s.ok1.length := by
-                            rw [hok1Len]; exact Nat.lt_of_lt_of_le hua_lt' hnnLe
-                          have h1eq : (s.ok1[ua.toNat]'huak1 &&& mask64 w.toNat) =
-                              1#64 &&& mask64 w.toNat := by assumption
-                          have ⟨_, hfull⟩ := hisc hisc_t
-                          have ⟨hgua, hgub, hadd⟩ := hSem
-                          exact hBox.hQ true (fun _ => ⟨hw64,
-                            is_neg_of_sound_elem hBox.hInv hw64 hub_lt' hua_lt' hgub hgua hBox.hgx
-                              (fun env => by rw [hadd env, BitVec.add_comm])
-                              hnot_op hnot_arg hfull h1eq⟩)
-                      · ftactic => exact hBox.hQ false (by intro h; cases h)
-                      · ftactic => exact hBox.hQ false (by intro h; cases h)
+                    exact rw_is_neg_of_arm_wp hIsC hBox hm hw64 hua_lt' hub_lt' hgua' hgub'
+                      (fun env => by rw [hadd_ev env, BitVec.add_comm])
+                      (by assumption) hc _ (by sym => fsteps; tactic =>
+                        exact hBox.hQ false (by intro h; cases h))
                 · ftactic => exact hBox.hQ false (by intro h; cases h)
                 · ftactic => exact hBox.hQ false (by intro h; cases h)
             · intro J hJ
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    rename_i hnot_op
-                    have hnot_arg := hc
-                    refine wp_call_of_spec _ _ (hIsC (cfg.stPtr, ubb, w, ()) mem _ X ?_)
-                    refine ⟨cfg, s, R, rfl, hBox.hCfg, hBox.hInv, hm, hub_lt', ?_⟩
-                    intro isc hisc
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hisc_t : isc = true := by assumption
-                          have hubk1 : ubb.toNat < s.ok1.length := by
-                            rw [hok1Len]; exact Nat.lt_of_lt_of_le hub_lt' hnnLe
-                          have h1eq : (s.ok1[ubb.toNat]'hubk1 &&& mask64 w.toNat) =
-                              1#64 &&& mask64 w.toNat := by assumption
-                          have ⟨_, hfull⟩ := hisc hisc_t
-                          have ⟨hgua, hgub, hadd⟩ := hSem
-                          exact hBox.hQ true (fun _ => ⟨hw64,
-                            is_neg_of_sound_elem hBox.hInv hw64 hua_lt' hub_lt' hgua hgub hBox.hgx
-                              hadd hnot_op hnot_arg hfull h1eq⟩)
-                      · ftactic => exact hJ () mem rfl
-                      · ftactic => exact hJ () mem rfl
+                    exact rw_is_neg_of_arm_wp hIsC hBox hm hw64 hub_lt' hua_lt' hgub' hgua'
+                      hadd_ev (by assumption) hc _ (by sym => fsteps; tactic => exact hJ () mem rfl)
                 · ftactic => exact hJ () mem rfl
                 · ftactic => exact hJ () mem rfl
 

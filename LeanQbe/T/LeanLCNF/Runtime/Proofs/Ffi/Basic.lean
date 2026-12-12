@@ -124,7 +124,7 @@ public theorem ffi_nat_sz_bv (len : BitVec 64) (hmax : len.toNat ≤ ffiNatMaxBy
     BitVec.ofNat 64 (16 + 8 * natSLimbCount len.toNat)
   bv_omega
 
-public theorem ffi_nat_sz_rhs_eq (len : BitVec 64)
+private theorem ffi_nat_sz_rhs_eq (len : BitVec 64)
     (hmax : len.toNat ≤ ffiNatMaxBytes) (hgt : 7 < len.toNat) :
     ((16 : BitVec 64).toNat + (8 : BitVec 64).toNat *
       ((len.toNat / 2 ^ (OfNat.ofNat 3 : Nat) + (1 : BitVec 64).toNat) % 2 ^ 64)) % 2 ^ 64 =

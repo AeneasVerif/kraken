@@ -227,6 +227,9 @@ Handles both 32-bit RV32I/M words (`m[1:0] == 2'b11`) and 16-bit RV32C halfwords
     let cAluReg   := q1 && (f3 == 4#3) && (m[12:10] == 3#3)
     let cJ        := q1 && (f3 == 5#3)
     let cBr       := q1 && ((f3 == 6#3) || (f3 == 7#3))
+    -- `picorv32.v:950-952,1042-1049`: `if (!mem_rdata_latched[12])` gates `is_alu_reg_imm` and
+    -- `decoded_{rd,rs1,rs2}` on `C.SLLI` (illegal `b12=1` keeps them `0`, matching silicon).
+    -- Contrast `C.ADDI4SPN` (`picorv32.v:960-964`), where `decoded_{rs1,rd}` are ungated.
     let cSlli     := q2 && (f3 == 0#3) && !b12
     let cLwsp     := q2 && (f3 == 2#3) && (rd5 != 0#5)
     let cJr       := q2 && (f3 == 4#3) && !b12 && (rd5 != 0#5) && (rs2_5 == 0#5)

@@ -34,6 +34,30 @@ open LeanQbe.T.Examples.GrindCheckers.Common
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
+private theorem fbr_sep_r4 {A B C R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ R))) m) : (A ⋆ B ⋆ C ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_r5 {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_mfb_c_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_cmfb_cf_mb {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_cf_mb_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_cf_mb_mfb_c {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ C ⋆ (B ⋆ D ⋆ R)) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_cmfb_mb_cr {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ (C ⋆ (D ⋆ R)))) m) : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m := sep_cast h (by ac_rfl)
+
+private theorem fbr_sep_mb_cr_cmfb {A B C D R : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ C ⋆ D ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ R) m := sep_cast h (by ac_rfl)
+
 /-! ## 1. Signed `BitVec 64` Contradiction Bridge via `RuleSemantics.signedInt` -/
 
 private theorem bv64_unsat_pos (c : BitVec 64) (hne0 : c ≠ 0#64) (hmsb : c >>> 63#64 = 0#64) :
@@ -144,8 +168,8 @@ private theorem lia_branch_fast_push_bstack {Γ : Env} {Q : Post [i64]} {X : XPo
             bs2.getD (L.sp * (L.stride + 1) + 3) 0#64 = 0#64 - cVal + 1#64 ∧
             ∀ u, u < v2.toNat → bs2.getD (L.sp * (L.stride + 1) + 4 + u) 0#64 =
               0#64 - fsJ.getD (L.nFacts * L.stride + 3 + u) 0#64
-        have hmb4' : (array64 mPtr ms ⋆ array64 facts fsJ ⋆ array64 bstack bs4 ⋆ R) mb4 := by
-          framecalc
+        have hmb4' : (array64 mPtr ms ⋆ array64 facts fsJ ⋆ array64 bstack bs4 ⋆ R) mb4 :=
+          fbr_sep_r4 hmb4
         clear hmJ hmb1 hmb2 hmb3 hmb4 hbs1 hbs2 hbs3 hbs4 bs1Eq bs2Eq bs3Eq bs4Eq hbs4Eq
         refine wp_while_record_mem id (fun p => L.nVars - p.1.toNat) I_v2
           (fun J2 hJ2 => hJ2 (0#64, ()) mb4
@@ -170,7 +194,7 @@ private theorem lia_branch_fast_push_bstack {Γ : Env} {Q : Post [i64]} {X : XPo
                 have hbs'Eq : bs' = bs2.set (L.sp * (L.stride + 1) + 4 + v2.toNat)
                     (0#64 - fsJ.getD (L.nFacts * L.stride + 3 + v2.toNat) 0#64) := by
                   rw [bs'Eq, hbd2, hget, getD0_eq_getElem fsJ _ (by wnf_omega)]
-                refine ⟨bs', hbs'.trans hbs2Len, by framecalc, hv21 ▸ hv2Lt, ?_, ?_, ?_, ?_, ?_⟩
+                refine ⟨bs', hbs'.trans hbs2Len, fbr_sep_r4 hm', hv21 ▸ hv2Lt, ?_, ?_, ?_, ?_, ?_⟩
                 · intro idx hidx
                   rw [hbs'Eq, decodeFastFrame_set_ge _ _ _ L.sp _ _ L.hstrEq (by omega) idx hidx]
                   exact hB2Pre idx hidx
@@ -189,7 +213,7 @@ private theorem lia_branch_fast_push_bstack {Γ : Env} {Q : Post [i64]} {X : XPo
             · tactic =>
                 rename_i mm1 mp1 mp1Eq hmp1 hmm1 mm2 mp2 mp2Eq hmp2 hmm2 mm3 mp3 mp3Eq hmp3 hmm3
                 exact hDone mp3 bs2 mm3 (hmp3.trans (hmp2.trans (hmp1.trans hmsLen))) hbs2Len
-                  (by framecalc) (by rw [mp3Eq, mp2Eq, mp1Eq, hnfBv, hspBv])
+                  (fbr_sep_r4 hmm3) (by rw [mp3Eq, mp2Eq, mp1Eq, hnfBv, hspBv])
                   hB2Pre hB2n hB2k hB2c (hv2Eq ▸ hB2neg)
 
 /-- WP soundness of `lia_branch_fast`. -/
@@ -283,8 +307,8 @@ public theorem lia_branch_fast_wp (Γ : Env) :
                 (offInit := ms[6]'hm6Lt + 2#64) (baseBv := dstBv)
                 (by rw [hms0]) L.hnvLe L.hstrEq hcsLt
                 (by rw [hms6]; exact bv64_add_k_toNat _ 2 (by omega))
-                hoffEnd hdstEq hdstBnd hfs3Len hfs3Pre (by framecalc)
-                (fun fs' m' hfl hm' => hFail0 fs' bs m' hfl rfl (by framecalc)) ?_
+                hoffEnd hdstEq hdstBnd hfs3Len hfs3Pre (fbr_sep_cmfb_cf_mb hm3)
+                (fun fs' m' hfl hm' => hFail0 fs' bs m' hfl rfl (fbr_sep_cf_mb_cmfb hm')) ?_
               intro offEnd _tEnd fsJ mJ hfsJLen hmJ hoffEndEq hJPre hJk _hJd hJc hJNe _ _
               rw [hfs3Hdr.1] at hJk; rw [hfs3Hdr.2] at hJc
               refine lia_branch_fast_push_bstack L
@@ -293,10 +317,10 @@ public theorem lia_branch_fast_wp (Γ : Env) :
                 (spBv := ms[3]'(by omega)) (strBv := ms[5]'(by omega))
                 (cVal := cVal) (dstBv := dstBv) (offEnd := offEnd)
                 hmsLen (by rw [hms0]) hnfLt hspLt hms1 hms3 hms5 rfl rfl hdstEq
-                hfsJLen hfsLen hbsLen (by framecalc) ?_
+                hfsJLen hfsLen hbsLen (fbr_sep_cf_mb_mfb_c hmJ) ?_
               intro mp3 bs2 mm3 hmp3Len hbs2Len hmm3 hmp3Eq hB2Pre hB2n hB2k hB2c hB2neg
               refine hQ 1#64 mp3 fsJ bs2 mm3 (Or.inr rfl) hmp3Len hfsJLen hbs2Len
-                (by framecalc) fun _ => ?_
+                (fbr_sep_mfb_c_cmfb hmm3) fun _ => ?_
               have hCfg : FastMetaSameCfg ms mp3 := by
                 rw [hmp3Eq]
                 refine ⟨by simp [hmsLen], ?_, ?_, ?_, ?_⟩ <;>
@@ -433,7 +457,7 @@ private theorem lia_unsat_fast_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hfs'Eq : fs' = fsC.set (savedNBv.toNat * L.stride + j.toNat)
                     (bs.getD ((L.sp - 1) * (L.stride + 1) + 1 + j.toNat) 0#64) := by
                   rw [fs'Eq, hdstEq, hbGet]
-                refine ⟨fs', hfs'.trans hfsCLen, by framecalc, hj1 ▸ hjLt, ?_, ?_⟩
+                refine ⟨fs', hfs'.trans hfsCLen, fbr_sep_r4 hm', hj1 ▸ hjLt, ?_, ?_⟩
                 · intro idx hidx
                   rw [hfs'Eq, decodeFastFact_set_ge _ _ _ savedNBv.toNat _ _ L.hstrEq
                     (Nat.le_add_right _ _) idx hidx]
@@ -450,7 +474,7 @@ private theorem lia_unsat_fast_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
             · tactic =>
                 rename_i mm2 mp2 mp2Eq hmp2 hmm2 mm3 mp3 mp3Eq hmp3 hmm3
                 refine hDone savedNBv mp3 fsC mm3 hsnLt (hmp3.trans (hmp2.trans hmp1Len)) hfsCLen
-                  (by framecalc) (by rw [mp3Eq, mp2Eq]) fun ctx hInv => ?_
+                  (fbr_sep_r4 hmm3) (by rw [mp3Eq, mp2Eq]) fun ctx hInv => ?_
                 refine L.coeff.unsat_pop_sem ctx fs fsC bs L.nFacts L.sp idN savedNBv.toNat
                   hspPos L.hspLe hidLt L.hnfLe hsnLt
                   (by unfold FastLayout.coeff GrindScalarCoeff.i64 decodeFastFrame; dsimp only
@@ -579,7 +603,7 @@ public theorem lia_unsat_fast_wp (Γ : Env) :
                           have h : ms[3]'(by omega) = 0#64 := by assumption
                           rw [hms3] at h; dsimp only [L]; rw [h]; rfl
                         refine hQ 2#64 mp1 fs m1 (Or.inr (Or.inr rfl)) (hmp1.trans hmsLen) rfl
-                          (by framecalc) (fun h => absurd h (by decide)) fun _ ctx hInv => ?_
+                          (fbr_sep_r5 hm1) (fun h => absurd h (by decide)) fun _ ctx hInv => ?_
                         rw [GrindScalarCoeff.fastSemInv_iff] at hInv
                         exact L.coeff.unsat_root_sem ctx fs bs L.nFacts idBv.toNat hidLt L.hnfLe
                           (hContra ctx) (hsp0 ▸ hInv)
@@ -592,13 +616,13 @@ public theorem lia_unsat_fast_wp (Γ : Env) :
                           (R := array64 cert cs ⋆ R) (ms := ms) (mp1 := mp1) (m1 := m1)
                           (spBv := ms[3]'(by omega)) (strBv := ms[5]'(by omega))
                           (hmp1.trans hmsLen) hspPos hidLt hms3 rfl hms5 rfl hfsLen hbsLen
-                          hBsBnd hContra (by framecalc) ?_
+                          hBsBnd hContra (fbr_sep_cmfb_mb_cr hm1) ?_
                         intro savedNBv mp3 fsC m3 hsnLt hmp3Len hfsCLen hm3 hmp3Eq hPopSem
                         have hmp3Eq' : mp3 = ((ms.set 6 (ms.getD 6 0#64 + 1#64)).set
                             1 (savedNBv + 1#64)).set 3 (ms.getD 3 0#64 - 1#64) := by
                           rw [hmp3Eq, mp1Eq, hms6, hms3]
                         refine hQ 1#64 mp3 fsC m3 (Or.inr (Or.inl rfl)) hmp3Len hfsCLen
-                          (by framecalc) (fun _ => ?_) (fun h => absurd h (by decide))
+                          (fbr_sep_mb_cr_cmfb hm3) (fun _ => ?_) (fun h => absurd h (by decide))
                         have hCfg : FastMetaSameCfg ms mp3 := by
                           rw [hmp3Eq']
                           refine ⟨by simp [hmsLen], ?_, ?_, ?_, ?_⟩ <;>

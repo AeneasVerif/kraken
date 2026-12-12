@@ -5,25 +5,19 @@ public import LeanQbe.T.Native.VerifiedImage
 public import LeanQbe.T.Asm.CodeBlob
 public import LeanQbe.T.Amd64.AsmV2.Sound
 public import LeanQbe.T.Amd64.Targ
-public import LeanQbe.T.Amd64.TargLemmas
-public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertScc
-public import LeanQbe.T.MainLinkScc
-public import LeanQbe.T.LinkRec
 import LeanQbe.T.Amd64.AsmV2.InstrSound6
 import Std.Data.HashMap.Lemmas
 
 /-!
-# SysV x86-64 `CodeImage` Builder, `CodeBlobRefinesProg` & `LinkedCert` Bridge (`CodeImageBridge`)
+# SysV x86-64 `CodeImage` Builder & `CodeBlobRefinesProg` Bridge (`CodeImageBridge`)
 
 Pure, arch-isolated (`0` Arm64, `0` legacy `Amd64/Asm/*`, `0` `@[extern]`/`unsafe`, `<= std3`)
-code-loading and certificate bridge from `LeanQbe.T.Amd64.AsmV2.Sound` (`CodeBlob`,
-`XedKrakenDecodeRel` over `292` Intel XED blocks, `CodeBlobRefinesProg`) to:
-1. Closed `LinkedCert` & `LinkedCertScc` end-to-end lifting onto `Host.ofLayout` (`FnSpec`) and
-   `CodeBlob` bytes (`linkedCert_codeBlob_sound`, `linkedCertScc_codeBlob_sound`).
-2. Non-ELF `CodeBlob` → `CodeImage` builders (`assembleX64CodeImage`, `codeImageOfX64CodeBlob`,
-   `assembleX64CodeImage_spec`) and `X64V2CodeLoaded` / `x64V2HostOfBuild` /
-   `x64V2HostOfBuild_loaded` (zero ELF parsing, mirroring `Arm64/AsmV2/CodeImageBridge`).
+code-loading bridge from `LeanQbe.T.Amd64.AsmV2.Sound` (`CodeBlob`, `XedKrakenDecodeRel` over
+`292` Intel XED blocks, `CodeBlobRefinesProg`) to non-ELF `CodeBlob` → `CodeImage` builders
+(`assembleX64CodeImage`, `codeImageOfX64CodeBlob`, `assembleX64CodeImage_spec`),
+`X64V2CodeLoaded` / `x64V2HostOfBuild` / `x64V2HostOfBuild_loaded`, and 8-byte trampoline-table
+stride verification (`x64_tablesOk_of_codeImage`), mirroring `Arm64/AsmV2/CodeImageBridge`.
+(`linkedCert_codeBlob_sound` and `linkedCertScc_codeBlob_sound` live in `CodeBlobCertBridge`.)
 -/
 
 set_option autoImplicit false
@@ -34,103 +28,9 @@ open Std
 open Kraken (Labels)
 open LeanQbe.T
 open LeanQbe.T.Asm
-open LeanQbe.T.LinkRec
 open LeanQbe.T.Amd64
 
-/-! ## 1. End-to-End `LinkedCert` & `LinkedCertScc` Composition -/
-
-private theorem mem_chunk_of_mem_scc_v2 {T : Target} {lt : LegalTarget}
-    {exits : List Sym} {nX : Nat} {f : Fn} :
-    ∀ {chunks : List (Chunk T lt exits nX)},
-      f ∈ sccChunksFns chunks → ∃ c ∈ chunks, f ∈ c.fns
-  | [], h => by simp [sccChunksFns] at h
-  | c₀ :: cs, h => by
-    dsimp only [sccChunksFns] at h
-    rcases List.mem_append.mp h with h0 | hcs
-    · exact ⟨c₀, List.mem_cons_self, h0⟩
-    · obtain ⟨c', hc', hfc'⟩ := mem_chunk_of_mem_scc_v2 hcs
-      exact ⟨c', List.mem_cons_of_mem _ hc', hfc'⟩
-
-/-- Zero-reproof composition upgrading any closed x64 `LinkedCert` onto `CodeBlob` +
-verbatim Intel XED `DecodeRel` + `Host.ofLayout` `FnSpec` for EVERY `baseAddr : Int64`
-(including `baseAddr = 0` for offset-0 `CodeBlob`). -/
-public theorem linkedCert_codeBlob_sound
-    {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound)
-    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
-    (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
-    (Γ : Env) (hacyc : mod.checkAcyclic = true) (hwf : ∀ f ∈ mod.fns, f.Wf)
-    (hwp : ∀ f ∈ mod.fns, ∀ xs m Q X, Γ f.name f.as f.rs xs m Q X → Func.wp Γ f.body xs m Q X) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧
-      h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
-      cert.code.IsInfixAt h.prog k₀ ∧
-      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
-      @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout.toSpec blob ∧
-      (∀ f ∈ mod.fns,
-        x64Target.Defined h f.name ∧
-        x64Target.FnSpec h f.name
-          (legalEnv x64LegalTarget (Env.ofModule mod Γ) f.name
-            (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
-          (cert.bound f.name) nX) := by
-  obtain ⟨effProg, k₀, _, hinf, har, hdig, ⟨hsz, hu⟩, href⟩ :=
-    assembleX64With_refines hasm baseAddr
-  let layout := mkX64V2Layout rc effProg baseAddr
-  let h : _root_.Host := mkX64V2Host effProg layout hsz
-  have huT : x64Target.LabelsUnique h := fun i j l hi hj => hu i j l hi hj
-  refine ⟨effProg, k₀, h, rfl, rfl, hinf, har, hdig, hu, href, fun f hf => ?_⟩
-  exact cert.fnSpec h Γ k₀ hinf huT hacyc hwf hwp
-    (fun _ hx => nomatch hx) ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
-    (fun _ hx => nomatch hx) hf
-
-/-- Zero-reproof composition upgrading any mixed acyclic + cyclic budget-SCC x64
-`LinkedCertScc` onto `CodeBlob` + verbatim Intel XED `DecodeRel` + `Host.ofLayout` `FnSpec`. -/
-public theorem linkedCertScc_codeBlob_sound
-    {mod : Module} {nX maxBound : Nat}
-    (cert : LinkedCertScc x64Target x64Layout x64LegalTarget x64LabelClean mod [] [] nX maxBound [])
-    {rc : RelaxChoices} {entry? : Option String} {blob : CodeBlob}
-    (hasm : assembleX64With rc cert.code entry? = .ok blob) (baseAddr : Int64)
-    (hwf : ∀ f ∈ mod.fns, f.Wf) :
-    ∃ (effProg : _root_.Program) (k₀ : Nat) (h : _root_.Host),
-      h.prog = effProg ∧
-      h.layout.toSpec = mkX64V2Layout rc effProg baseAddr ∧
-      cert.code.IsInfixAt h.prog k₀ ∧
-      blob.arch = .x86_64 ∧ blob.verifyDigest = true ∧
-      @_root_.Host.LabelsUnique h ∧
-      CodeBlobRefinesProg XedKrakenDecodeRel 15 evalWordBytesX64 x64LabelsOf
-        effProg h.layout.toSpec blob ∧
-      (∀ f ∈ mod.fns,
-        x64Target.Defined h f.name ∧
-        x64Target.FnSpec h f.name
-          (legalEnv x64LegalTarget
-            (Env.onlyFn f (cert.sem (fun _ _ _ _ _ _ _ => False)))
-            f.name (x64LegalTarget.legalSig f.as) (x64LegalTarget.legalSig f.rs))
-          (cert.bound f.name) nX) := by
-  obtain ⟨effProg, k₀, _, hinf, har, hdig, ⟨hsz, hu⟩, href⟩ :=
-    assembleX64With_refines hasm baseAddr
-  let layout := mkX64V2Layout rc effProg baseAddr
-  let h : _root_.Host := mkX64V2Host effProg layout hsz
-  have huT : x64Target.LabelsUnique h := fun i j l hi hj => hu i j l hi hj
-  refine ⟨effProg, k₀, h, rfl, rfl, hinf, har, hdig, hu, href, fun f hf => ?_⟩
-  have hp := checkLinkSccList_parts cert.linkCheck
-  have hnd_fns := (List.nodup_append.mp hp.2.2.2.2.1).1
-  have hnd :
-      ((sccChunksFns cert.chunks).map Fn.name ++ ([] : List SigEntry).map Prod.fst).Nodup := by
-    simpa using hnd_fns
-  have hc : (sccChunksCode cert.chunks).IsInfixAt (x64Target.mach.prog h) k₀ := hinf
-  obtain ⟨c, hcin, hfcin⟩ := mem_chunk_of_mem_scc_v2 (cert.fns_eq ▸ hf)
-  have hres := linkChunks_fnSpec h [] [] (fun _ _ _ _ _ _ _ => False)
-    cert.chunks k₀ hc huT hp.1 cert.callsCheck hnd
-    (fun g hg => hwf g (cert.fns_eq ▸ hg))
-    (fun g hg => cert.supportsAll g (cert.fns_eq ▸ hg))
-    (fun _ hx => nomatch hx) (fun _ hx => nomatch hx) hp.2.1
-    (fun _ hx => nomatch hx) c hcin f hfcin
-  rw [cert.bound_eq_chunk hcin (List.mem_map_of_mem hfcin)]
-  exact hres
-
-/-! ## 2. Non-ELF `CodeBlob` → `CodeImage` Builders & `X64V2CodeLoaded` -/
+/-! ## 1. Non-ELF `CodeBlob` → `CodeImage` Builders & `X64V2CodeLoaded` -/
 
 namespace NativeBridge
 
@@ -483,7 +383,77 @@ public theorem x64V2HostOfBuild_loaded (rc : RelaxChoices) (globals : List Strin
     exact ⟨k, hk, hoff, hlab.trans haddr⟩
   · cases hne
 
-/-! ## 3. 8-Byte Trampoline Table Stride Verification (`x64_tablesOk_of_codeImage`) -/
+/-! ## 2. 8-Byte Trampoline Table Stride Verification (`x64_tablesOk_of_codeImage`) -/
+
+private theorem int64_eq_of_toBitVec {a b : Int64} (h : a.toBitVec = b.toBitVec) : a = b := by
+  rw [← Int64.ofBitVec_toBitVec a, ← Int64.ofBitVec_toBitVec b, h]
+
+private theorem int64_ofNat_toBitVec (n : Nat) : (Int64.ofNat n).toBitVec = BitVec.ofNat 64 n :=
+  rfl
+
+private theorem x64_tablesOk_of_slot_step_v2 (h : _root_.Host) (tables : List CallTable)
+    (hu : @_root_.Host.LabelsUnique h)
+    (hslots : ∀ tbl ∈ tables, ∃ k : Nat,
+      h.prog[k]? = some (.label tbl.name) ∧
+      ∀ (j : Nat) (hj : j < tbl.targets.length),
+        let f := tbl.targets[j]
+        h.prog[k + 1 + 2 * j]? = some (x64JmpD f) ∧
+        h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) ∧
+        h.layout.size (k + 1 + 2 * j) +
+          h.layout.size (k + 1 + 2 * j + 1) = 8) :
+    x64Target.TablesOk h tables := by
+  letI : _root_.Host := h
+  intro tbl htbl i f hi
+  dsimp only
+  intro s
+  obtain ⟨hi_lt, rfl⟩ := List.getElem?_eq_some_iff.mp hi
+  obtain ⟨k, hk, hslot⟩ := hslots tbl htbl
+  have hlbl : Kraken.Labels.label! tbl.name = h.addrOf k :=
+    _root_.Host.label!_eq_addrOf_of_unique hu hk
+  have haddr : ∀ m, m ≤ tbl.targets.length →
+      h.addrOf (k + 1 + 2 * m) = h.addrOf k + Int64.ofNat (8 * m) := by
+    intro m hm
+    induction m with
+    | zero =>
+      simp only [Nat.mul_zero, Nat.add_zero]
+      have hs := _root_.Host.addrOf_succ hk
+      have hsz : h.layout.size k = 0 := by
+        rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hk]
+        rfl
+      simpa [hsz] using hs
+    | succ m' ih =>
+      have hm' : m' < tbl.targets.length := by omega
+      obtain ⟨hjmp, hnop, hsum⟩ := hslot m' hm'
+      have h1 := _root_.Host.addrOf_succ hjmp
+      have h2 := _root_.Host.addrOf_succ hnop
+      rw [show k + 1 + 2 * (m' + 1) = (k + 1 + 2 * m' + 1) + 1 by omega,
+        h2, h1, ih (Nat.le_of_lt hm')]
+      apply int64_eq_of_toBitVec
+      simp only [Int64.toBitVec_add, int64_ofNat_toBitVec]
+      have hadd : BitVec.ofNat 64 (h.layout.size (k + 1 + 2 * m')) +
+          BitVec.ofNat 64 (h.layout.size (k + 1 + 2 * m' + 1)) =
+          BitVec.ofNat 64 8 := by
+        rw [← BitVec.ofNat_add, hsum]
+      rw [BitVec.add_assoc, hadd, BitVec.add_assoc, ← BitVec.ofNat_add]
+      congr 1
+  have hslot_addr : h.addrOf (k + 1 + 2 * i) =
+      Int64.ofBitVec ((hostLabel h tbl.name).toBitVec + BitVec.ofNat 64 (8 * i)) := by
+    rw [haddr i (Nat.le_of_lt hi_lt), show hostLabel h tbl.name = h.addrOf k from hlbl]
+    apply int64_eq_of_toBitVec
+    simp [Int64.toBitVec_add]
+  have hjmp := (hslot i hi_lt).1
+  have hinf : (x64Frame.exitJmp tbl.targets[i]).IsInfixAt (x64Mach.prog h) (k + 1 + 2 * i) :=
+    List.isInfixAt_iff_getElem?.mpr fun idx hidx => by
+      cases idx with
+      | zero => simpa [x64Frame, emitClean, x64JmpD] using hjmp
+      | succ _ => simp [emitClean] at hidx
+  have hrun := x64_frameSpec.exitJmp_spec (h := h) (k := k + 1 + 2 * i) (sym := tbl.targets[i])
+    (s := s) (post := fun st => x64Target.mach.pc st = x64Target.mach.labelAddr h tbl.targets[i] ∧
+      x64Target.mach.Frame x64Target.gpr.condReads s (x64Target.mach.data st)
+        x64Target.frame.scratch [] FlagMask.none ∧
+      x64Target.mach.mem (x64Target.mach.data st) = x64Target.mach.mem s)
+    hinf (fun s' hfr hmem => Eventually.done _ ⟨rfl, hfr, hmem⟩)
+  simpa [Machine.Run, x64Target, x64Frame, hslot_addr] using hrun
 
 /-- Kernel-reducible check that `d` is the non-empty relative trampoline jump `x64JmpD f`. -/
 @[expose] public def isTableJmpDir (f : Sym) : _root_.Directive → Bool
@@ -552,19 +522,19 @@ private theorem isTableJmpDir_sound {f : Sym} {d : _root_.Directive}
                 | label l =>
                   cases c2 with
                   | after_current_instruction =>
-                    simp only [isTableJmpDir, Bool.and_eq_true, Bool.not_eq_true',
-                      beq_iff_eq] at h
+                    change (!f.isEmpty && (l == f)) = true at h
+                    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h
                     rcases h with ⟨hne, rfl⟩
                     exact ⟨hne, rfl⟩
-                  | _ => cases h
-                | _ => cases h
-              | _ => cases h
-            | _ => cases h
-          | _ => cases h
-        | _ => cases h
-      | _ => cases h
-    | avx _ _ _ => cases h
-  | _ => cases h
+                  | _ => exact False.elim (Bool.false_ne_true h)
+                | _ => exact False.elim (Bool.false_ne_true h)
+              | _ => exact False.elim (Bool.false_ne_true h)
+            | _ => exact False.elim (Bool.false_ne_true h)
+          | _ => exact False.elim (Bool.false_ne_true h)
+        | _ => exact False.elim (Bool.false_ne_true h)
+      | _ => exact False.elim (Bool.false_ne_true h)
+    | avx _ _ _ => exact False.elim (Bool.false_ne_true h)
+  | _ => exact False.elim (Bool.false_ne_true h)
 
 private theorem isTableNopDir_sound {d : _root_.Directive}
     (h : isTableNopDir d = true) : d = x64NopD 3 := by
@@ -580,21 +550,21 @@ private theorem isTableNopDir_sound {d : _root_.Directive}
           | nop n =>
             match n with
             | 3 => rfl
-            | 0 | 1 | 2 | _ + 4 => cases h
-          | _ => cases h
-        | _ => cases h
-      | _ => cases h
-    | avx _ _ _ => cases h
-  | _ => cases h
+            | 0 | 1 | 2 | _ + 4 => exact False.elim (Bool.false_ne_true h)
+          | _ => exact False.elim (Bool.false_ne_true h)
+        | _ => exact False.elim (Bool.false_ne_true h)
+      | _ => exact False.elim (Bool.false_ne_true h)
+    | avx _ _ _ => exact False.elim (Bool.false_ne_true h)
+  | _ => exact False.elim (Bool.false_ne_true h)
 
 private theorem v2InstrSize_x64JmpD {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
     {f : Sym} (hgi : prog[i]? = some (x64JmpD f)) (hne : f.isEmpty = false)
     (hns : rc.isShortBranch (brIdxAt prog i 0) = false) :
     v2InstrSize rc prog i = 5 := by
-  unfold v2InstrSize
-  rw [hgi]
-  dsimp only [x64JmpD, x64JmpI, insI, dirByteLen, isRelBranchInstr, extractRelLabel?]
-  simp [hne, hns, bind, Except.bind]
+  delta v2InstrSize; rw [hgi]
+  delta x64JmpD x64JmpI insI dirByteLen isRelBranchInstr extractRelLabel?
+  dsimp (config := { zeta := false }) only
+  rw [hne, hns]; rfl
 
 private theorem v2InstrSize_x64NopD3 {rc : RelaxChoices} {prog : _root_.Program} {i : Nat}
     (hgi : prog[i]? = some (x64NopD 3)) :
@@ -628,7 +598,8 @@ private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : _root_.Progr
   | f :: fs, [], _, _, _, _, hchk, _, _ => by cases hchk
   | f :: fs, [_], _, _, _, _, hchk, _, _ => by cases hchk
   | f :: fs, d0 :: d1 :: rest, k, br, hdrop, hbr, hchk, j, hj => by
-    simp only [checkTableSlotsAt, Bool.and_eq_true, Bool.not_eq_true'] at hchk
+    dsimp only [checkTableSlotsAt] at hchk
+    simp only [Bool.and_eq_true, Bool.not_eq_true'] at hchk
     obtain ⟨⟨⟨hjmp_b, hnop_b⟩, hns_b⟩, hrest_b⟩ := hchk
     obtain ⟨hne, rfl⟩ := isTableJmpDir_sound hjmp_b
     obtain rfl := isTableNopDir_sound hnop_b
@@ -647,7 +618,12 @@ private theorem checkTableSlotsAt_sound (rc : RelaxChoices) (prog : _root_.Progr
           rw [this] at hg0
           exact Option.some.inj hg0
         rw [heq0]
-        simp [brIdxStep, x64JmpD, x64JmpI, insI, isRelBranchInstr, extractRelLabel?, hne]
+        set_option smartUnfolding false in
+        change (if (if f.isEmpty = true then
+            some (false, CondCode.o, Except.error "jmp: empty label")
+          else some (false, CondCode.o, Except.ok (Sum.inl f))).isSome = true
+          then br + 1 else br) = br + 1
+        cases f.isEmpty <;> rfl
       have hbr2 : brIdxAt prog (k + 2) 0 = br + 1 := by
         rw [show k + 2 = (k + 1) + 1 by omega, brIdxAt_succ prog (k + 1) 0 hk1, hbr1]
         have heq1 : prog[k + 1] = x64NopD 3 := by
@@ -701,6 +677,24 @@ private theorem checkTableInProgAux_sound (rc : RelaxChoices) (prog : _root_.Pro
       exact checkTableInProgAux_sound rc prog tbl rest (k + 1) (brIdxStep _ br)
         hdrop' hbr_succ.symm hchk
 
+private theorem v2Layout_slot_info {rc : RelaxChoices} {prog : _root_.Program}
+    {baseAddr : Int64} {h : _root_.Host} {i : Nat} {f : Sym}
+    (hprog : h.prog = prog) (hlay : h.layout.toSpec = mkX64V2Layout rc prog baseAddr)
+    (hne : f.isEmpty = false) (hjmp : prog[i]? = some (x64JmpD f))
+    (hnop : prog[i + 1]? = some (x64NopD 3))
+    (hns : rc.isShortBranch (brIdxAt prog i 0) = false) :
+    h.prog[i]? = some (x64JmpD f) ∧ h.prog[i + 1]? = some (x64NopD 3) ∧
+      h.layout.size i + h.layout.size (i + 1) = 8 := by
+  have hjmp' : h.prog[i]? = some (x64JmpD f) := hprog ▸ hjmp
+  have hnop' : h.prog[i + 1]? = some (x64NopD 3) := hprog ▸ hnop
+  have hs1 : h.layout.size i = 5 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hjmp', hlay]
+    exact v2InstrSize_x64JmpD hjmp hne hns
+  have hs2 : h.layout.size (i + 1) = 3 := by
+    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hnop', hlay]
+    exact v2InstrSize_x64NopD3 hnop
+  exact ⟨hjmp', hnop', by rw [hs1, hs2]⟩
+
 /-- Soundness of `checkTableStrides` on any `mkX64V2Layout` host (`<= std3`):
 if `checkTableStrides rc prog tables = true`, every trampoline slot has size `5 + 3 = 8` bytes,
 yielding `x64Target.TablesOk h tables`. -/
@@ -710,23 +704,14 @@ public theorem x64_tablesOk_of_v2Layout {rc : RelaxChoices} {prog : _root_.Progr
     (hu : @_root_.Host.LabelsUnique h)
     (hchk : checkTableStrides rc prog tables = true) :
     x64Target.TablesOk h tables := by
-  refine x64_tablesOk_of_slot_step h tables hu fun tbl htbl => ?_
+  refine x64_tablesOk_of_slot_step_v2 h tables hu fun tbl htbl => ?_
   have htbl_chk : checkTableInProg rc prog tbl = true :=
     List.all_eq_true.mp hchk tbl htbl
   obtain ⟨k, hk, hslots⟩ := checkTableInProgAux_sound rc prog tbl prog 0 0
     (by simp) (by cases prog <;> rfl) htbl_chk
-  refine ⟨k, by rwa [hprog], fun j hj => ?_⟩
+  refine ⟨k, hprog ▸ hk, fun j hj => ?_⟩
   obtain ⟨hne, hjmp, hnop, hns⟩ := hslots j hj
-  have hjmp' : h.prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by rwa [hprog]
-  have hnop' : h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by rwa [hprog]
-  refine ⟨hjmp', hnop', ?_⟩
-  have hs1 : h.layout.size (k + 1 + 2 * j) = 5 := by
-    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hjmp', hlay]
-    exact v2InstrSize_x64JmpD hjmp hne hns
-  have hs2 : h.layout.size (k + 1 + 2 * j + 1) = 3 := by
-    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hnop', hlay]
-    exact v2InstrSize_x64NopD3 hnop
-  omega
+  exact v2Layout_slot_info hprog hlay hne hjmp hnop hns
 
 /-- Code-image trampoline-table soundness (`<= std3`, Pitfall 3):
 given `X64V2CodeLoaded DecodeRel img baseAddr h` (from `x64V2HostOfBuild_loaded` or
@@ -782,7 +767,7 @@ public theorem x64_tablesOk_of_pinned_v2Layout {rc : RelaxChoices} {prog : _root
       (∀ f ∈ tbl.targets, f.isEmpty = false) ∧
       ∃ k, (x64EmitTable tbl).IsInfixAt prog k) :
     x64Target.TablesOk h tables := by
-  refine x64_tablesOk_of_slot_step h tables hu fun tbl htbl => ?_
+  refine x64_tablesOk_of_slot_step_v2 h tables hu fun tbl htbl => ?_
   obtain ⟨hneAll, k, tail, htail⟩ := htbls tbl htbl
   have hget : ∀ m, m < (x64EmitTable tbl).length →
       prog[k + m]? = (x64EmitTable tbl)[m]? := fun m hm => by
@@ -811,16 +796,7 @@ public theorem x64_tablesOk_of_pinned_v2Layout {rc : RelaxChoices} {prog : _root
     simpa [x64EmitTable, show 1 + 2 * j + 1 = (2 * j + 1) + 1 by omega, hnop_t] using h2
   have hne : tbl.targets[j].isEmpty = false := hneAll _ (List.getElem_mem hj)
   have hns := hpin (k + 1 + 2 * j) tbl.targets[j] hjmp hnop
-  have hjmp' : h.prog[k + 1 + 2 * j]? = some (x64JmpD tbl.targets[j]) := by rwa [hprog]
-  have hnop' : h.prog[k + 1 + 2 * j + 1]? = some (x64NopD 3) := by rwa [hprog]
-  refine ⟨hjmp', hnop', ?_⟩
-  have hs1 : h.layout.size (k + 1 + 2 * j) = 5 := by
-    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hjmp', hlay]
-    exact v2InstrSize_x64JmpD hjmp hne hns
-  have hs2 : h.layout.size (k + 1 + 2 * j + 1) = 3 := by
-    rw [← Kraken.Layout.toLayout_toSpec h.layout, Kraken.LayoutSpec.toLayout_size _ hnop', hlay]
-    exact v2InstrSize_x64NopD3 hnop
-  omega
+  exact v2Layout_slot_info hprog hlay hne hjmp hnop hns
 
 end NativeBridge
 

@@ -1087,7 +1087,8 @@ public theorem rw_opt_ite_wp (Γ : Env)
                       refine hBox.hQ res s' m' hInv' hExt' hm' ?_
                       intro hne; obtain ⟨hlt, hgr'⟩ := hres hne
                       exact ⟨hlt, .ite ed el er, hgr', fun env => by
-                        rw [← hSem env]; dsimp only [BVLogicalExpr.eval]
+                        rw [← hSem env]
+                        dsimp (config := { zeta := false }) only [BVLogicalExpr.eval]
                         cases ed.eval env <;> rfl⟩
               · intro JE1 hJE1
                 exact opt_ite_both_const_wp hBNot hBox hm hd hl hr hgd hgl hgr hSem
@@ -1164,7 +1165,7 @@ public theorem rw_opt_ult_lsb_wp (Γ : Env)
             · ftactic =>
                 have haw64 : aw ≤ 64 := by wnf_omega
                 refine wp_call_of_spec _ _ (hMask (aw32, ()) mem _ X ?_)
-                dsimp only [rwMask64Spec]; rw [haw_nat]
+                dsimp (config := { zeta := false }) only [rwMask64Spec]; rw [haw_nat]
                 have ⟨_, _, hkba⟩ := outDag_bv_info hBox.hInv ha hga
                 have ⟨_, _, hkbb⟩ := outDag_bv_info hBox.hInv hb hgb
                 sym =>

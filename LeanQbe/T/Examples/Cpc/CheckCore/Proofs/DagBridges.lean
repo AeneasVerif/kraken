@@ -295,17 +295,7 @@ private theorem evalDagPureOp?_ext_sound {d : DagView} (M : Model d.sigExt)
     ∃ v : M.Val declSort, evalDagPureOp? d M op declSort children vals = some ⟨declSort, v⟩ := by
   rcases evalDagPureOp?_sound (carrierModelOfExt d M) hnb htype hsort hnat with ⟨v, hv⟩
   have heq : evalDagPureOp? d (carrierModelOfExt d M) op declSort children vals =
-      evalDagPureOp? d M op declSort children vals := by
-    cases op with
-    | bvextract =>
-      rcases children with _ | ⟨_, _ | ⟨_, _ | ⟨_, _ | _⟩⟩⟩ <;> try rfl
-      rcases vals with _ | ⟨_, _ | ⟨_, _ | ⟨⟨σ, _⟩, _ | _⟩⟩⟩ <;> try rfl
-      all_goals (cases σ <;> rfl)
-    | bvZeroExtend | bvSignExtend | bvRepeat | bvRotateLeft | bvRotateRight | intToBv =>
-      rcases children with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> try rfl
-      rcases vals with _ | ⟨_, _ | ⟨⟨σ, _⟩, _ | _⟩⟩ <;> try rfl
-      all_goals (cases σ <;> rfl)
-    | _ => rfl
+      evalDagPureOp? d M op declSort children vals := rfl
   exact ⟨v, heq ▸ hv⟩
 public theorem evalNodeExt?_eq (d : DagView) (M : Model d.sigExt) (i : Nat)
     (env : VarEnv M.R M.U M.D) : d.evalNodeExt? M i env =

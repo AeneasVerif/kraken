@@ -134,7 +134,9 @@ public theorem bv64_add_k_mul8_div8 (a : BitVec 64) (k : Nat) (h : a.toNat + k <
   rwa [hk] at h1
 
 public theorem nat_add_k_mul8_div8 (a k : Nat) (h : a + k < 2 ^ 60) :
-    (a + k) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = a + k := by omega
+    (a + k) % 2 ^ 64 * (8 % 2 ^ 64) % 2 ^ 64 / 8 = a + k := by
+  rw [Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))]
+  exact nat_mul8_div8 (a + k) h
 
 public theorem bv_mul8_div8 {x : BitVec 64} {n : Nat} (hx : x.toNat = n) (hlt : n < 2 ^ 58) :
     (x * 8#64).toNat / 8 = n ∧ x.toNat * (8 % 2 ^ 64) % 2 ^ 64 / 8 = n ∧
@@ -154,8 +156,8 @@ public theorem bv64_step_sub_lt {x n : BitVec 64} (hlt : x.toNat < n.toNat)
     (hn : n.toNat < 2 ^ 60) : n.toNat - (x + 1#64).toNat < n.toNat - x.toNat := by
   change n.toNat - (x + 1).toNat < n.toNat - x.toNat; rw [bv64_add1_toNat x (by omega)]; omega
 
-public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k := by
-  have := Nat.mul_le_mul_right k (show a + 1 ≤ b by omega); rwa [Nat.add_mul, Nat.one_mul] at this
+public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k :=
+  Nat.succ_mul a k ▸ Nat.mul_le_mul_right k h
 
 public theorem dvd_of_emod_zero {a g : Int} (h : a.emod g = 0) : g ∣ a :=
   Int.dvd_iff_emod_eq_zero.mpr h
@@ -204,8 +206,10 @@ public theorem list_set12_eq (xs : List (BitVec 64))
 
 private theorem evalTermsList_add_c (ctx : Context) :
     ∀ (c : Int) (ts : List (Nat × Int)), evalTermsList ctx c ts = c + evalTermsList ctx 0 ts
-  | _, [] => by simp [evalTermsList]
-  | c, (_, _) :: rest => by simp only [evalTermsList, evalTermsList_add_c ctx c rest]; omega
+  | c, [] => (Int.add_zero c).symm
+  | c, (_, _) :: rest => by
+    simp only [evalTermsList, evalTermsList_add_c ctx c rest]
+    exact Int.add_left_comm _ c _
 
 public theorem fact_holds_of_hyp (ctx : Context) (f : Fact) (h : LiaHyp)
     (hkind : f.kind = h.kind) (hkindLe : h.kind ≤ 2) (hdivPos : h.kind = 2 → 0 < h.div)
@@ -241,9 +245,9 @@ public theorem prob_magic_div (w0 : BitVec 64)
   have h1 : w0.toNat % 2 ^ 32 = LIA_PROB_MAGIC := by
     have ha := congrArg BitVec.toNat hlo
     rw [BitVec.toNat_and] at ha
-    have hmask : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
+    have hmask : (0xFFFFFFFF#64 : BitVec 64).toNat = 2 ^ 32 - 1 := rfl
     have hnat := Nat.and_two_pow_sub_one_eq_mod w0.toNat 32
-    rw [hmask, hnat] at ha; simpa [LIA_PROB_MAGIC] using ha
+    rwa [hmask, hnat] at ha
   have h2 : (w0 >>> 32#64).toNat = w0.toNat / 2 ^ 32 := by
     change (w0 >>> (32 : Nat)).toNat = w0.toNat / 2 ^ 32
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
@@ -257,7 +261,8 @@ public theorem fast_meta_idx (ms : List (BitVec 64)) (h : ms.length = 8) :
     ms[56 / 8]'(by omega) = ms.getD 7 0#64 :=
   have g : ∀ k (hk : k < 8), ms[k]'(by omega) = ms.getD k 0#64 := fun k hk =>
     (getD0_eq_getElem ms k (by omega)).symm
-  ⟨g 0 (by decide), g 0 (by decide), g 1 (by decide), g 2 (by decide), g 3 (by decide),
+  let g0 := g 0 (by decide)
+  ⟨g0, g0, g 1 (by decide), g 2 (by decide), g 3 (by decide),
    g 4 (by decide), g 5 (by decide), g 6 (by decide), g 7 (by decide)⟩
 
 public theorem fast_meta_set16_post (ms ms' : List (BitVec 64)) (offNew : BitVec 64)
@@ -274,13 +279,13 @@ public theorem fast_meta_set16_post (ms ms' : List (BitVec 64)) (offNew : BitVec
     (ms'.getD 6 0#64).toNat ≤ csLen := by
   have h1g : (ms.set 1 (ms[1]'(by omega) + 1#64)).length = 8 := by rw [List.length_set, hmsLen]
   have h1e : ms[1]'(by omega) = ms.getD 1 0#64 := (getD0_eq_getElem ms 1 (by omega)).symm
+  have hk : ∀ k, k ≠ 6 → k ≠ 1 →
+      ((ms.set 1 (ms[1]'(by omega) + 1#64)).set 6 offNew).getD k 0#64 = ms.getD k 0#64 :=
+    fun k h6 h1 => by rw [getD0_set_ne _ _ _ _ h6, getD0_set_ne _ _ _ _ h1]
   rw [hms'Eq]
-  refine ⟨⟨?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_⟩
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
-  · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_ne _ _ _ _ (by decide)]
+  refine ⟨⟨hk 0 (by decide) (by decide), hk 2 (by decide) (by decide),
+      hk 4 (by decide) (by decide), hk 5 (by decide) (by decide)⟩,
+    hk 3 (by decide) (by decide), ?_, ?_, ?_⟩
   · rw [getD0_set_ne _ _ _ _ (by decide), getD0_set_self _ _ _ (by omega), h1e]
     change (ms.getD 1 0#64 + 1).toNat = nFacts + 1
     rw [bv64_add1_toNat _ (by omega), hnf]
@@ -447,5 +452,23 @@ public theorem decodeFastFrame_set_ge (bs : List (BitVec 64))
   refine List.map_congr_left fun u hu => ?_
   have huN : u < nVars := List.mem_range.mp hu
   exact congrArg BitVec.toInt (Nat.add_assoc (j * (stride + 1)) 4 u ▸ hget (4 + u) (by omega))
+
+/-! ## 4. Shared `BitVec`, `List`, Slice & Separation-Logic Reassociation Helpers -/
+
+public theorem bv01_of_toNat {x : BitVec 64} (h : x.toNat = 0 ∨ x.toNat = 1) :
+    x = 0#64 ∨ x = 1#64 :=
+  h.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
+
+public theorem sep_rot2 {A B R : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ A ⋆ R) m := by
+  rwa [sep_comm A B] at h
+
+public theorem sep_assoc_l3 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
+
+public theorem sep_assoc_r3 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

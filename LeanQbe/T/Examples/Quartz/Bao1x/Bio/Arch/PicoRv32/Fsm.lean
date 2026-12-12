@@ -149,10 +149,11 @@ quartz_struct! FsmExecMemOut where
     let wrEnRaw := inFetch && (ex.latched_branch || ex.latched_store)
     let linkPc  := regPc + (if ex.latched_compr then 2#32 else 4#32)
     let stVal   := if ex.latched_stalu then ex.alu_out_q else ex.reg_out
+    -- `picorv32.v:1349` sets `cpuregs_write_data = 'bx` outside `cpu_state_fetch`; fabricated
+    -- silicon (`picorv32_..._120..123`) drops the outer `inFetch` gate so ungated `cpuregs`
+    -- outputs (`regfifo_wdata`, `gpio_*`, `event_*`) match silicon bit-for-bit unconditionally.
     let wrData  :=
-      if inFetch then
-        (if ex.latched_branch then linkPc else if ex.latched_store then stVal else 0#32)
-      else 0#32
+      if ex.latched_branch then linkPc else if ex.latched_store then stVal else 0#32
     let ren2Mask :=
       !cl.is_slli_srli_srai && !cl.is_jalr_addi_slti_sltiu_xori_ori_andi &&
       !cl.is_lui_auipc_jal && !cl.is_lb_lh_lw_lbu_lhu
@@ -217,7 +218,6 @@ theorem fsmFetchFn_wf : QFns.Wf fsmFetchFn :=
       let rs2 := if d.decoded_rs2 != 0#5 then inp.cpuregs_rdata2 else 0#32
       let pcpiReady := inp.pcpi_mul_ready
       let pcpiWr := if pcpiReady then inp.pcpi_mul_wr else false
-      let pcpiRd := if pcpiReady then inp.pcpi_mul_rd else 0#32
       let bTrap := inp.instr_trap
       let bLui  := !bTrap && cl.is_lui_auipc_jal
       let bLoad := !bTrap && !bLui && cl.is_lb_lh_lw_lbu_lhu
@@ -245,10 +245,12 @@ theorem fsmFetchFn_wf : QFns.Wf fsmFetchFn :=
         else $cpuStateExec
       { reg_op1       := op1
       , reg_op2       := op2
-      , reg_sh        := if bTrap || bDef then rs2[4:0] else 0#5
+      -- `reg_sh <= 'bx` (`picorv32.v:1491`); silicon drives `rs2[4:0]` unconditionally in `ld_rs1`.
+      , reg_sh        := rs2[4:0]
       , pcpi_valid    := if bTrap then !(pcpiReady || ex.pcpi_timeout || fl.instr_ecall_ebreak)
                          else ex.pcpi_valid
-      , reg_out       := if trapFin then pcpiRd else 0#32
+      -- `reg_out <= 'bx` (`picorv32.v:1492`); silicon drives `pcpi_mul_rd` in `ld_rs1`.
+      , reg_out       := inp.pcpi_mul_rd
       , latched_store := if trapFin then pcpiWr else ex.latched_store
       , do_rinst      := doRinst
       , cpu_state     := nxtState : FsmLdRs1Out })
@@ -286,11 +288,17 @@ L1893-2000). -/
         if dm.instr_lb || dm.instr_lbu then 2#2
         else if dm.instr_lh || dm.instr_lhu then 1#2
         else if dm.instr_lw then 0#2 else m.mem_wordsize
-      let lVal :=
-        if ex.latched_is_lu then inp.mem_rdata_word
-        else if ex.latched_is_lh then sext(32, inp.mem_rdata_word[15:0])
-        else if ex.latched_is_lb then sext(32, inp.mem_rdata_word[7:0])
-        else 0#32
+      -- Silicon byte-lane refinement of `picorv32.v:1492,2044` (`reg_out <= 'bx`, `parallel_case`).
+      let rword := inp.mem_rdata_word
+      let lLo8  := rword[7:0]
+      let lMid8 :=
+        if ex.latched_is_lu || ex.latched_is_lh then rword[15:8]
+        else if ex.latched_is_lb then sext(8, rword[7]) else 0#8
+      let lHi16 :=
+        if ex.latched_is_lu then rword[31:16]
+        else if ex.latched_is_lh then sext(16, rword[15])
+        else if ex.latched_is_lb then sext(16, rword[7]) else 0#16
+      let lVal  := lHi16 ++ lMid8 ++ lLo8
       let addrSum := ex.reg_op1 + d.decoded_imm
       { e_reg_out    := regPc + d.decoded_imm
       , e_lat_rd     := if eBr then 0#5 else ex.latched_rd
@@ -312,7 +320,7 @@ L1893-2000). -/
       , l_lat_lu     := if lLaunch then cl.is_lbu_lhu_lw else ex.latched_is_lu
       , l_lat_lh     := if lLaunch then dm.instr_lh else ex.latched_is_lh
       , l_lat_lb     := if lLaunch then dm.instr_lb else ex.latched_is_lb
-      , l_reg_out    := if lFin then lVal else 0#32
+      , l_reg_out    := lVal
       , l_cpu_state  := if lFin then $cpuStateFetch else ex.cpu_state
       , l_dec_trig   := if lFin then true else defTrig
       , l_dec_pseudo := lFin : FsmExecMemOut })
@@ -343,6 +351,8 @@ theorem fsmExecMemFn_wf : QFns.Wf fsmExecMemFn :=
       let tcDec := if ex.pcpi_timeout_counter != 0#4 then ex.pcpi_timeout_counter - 1#4
                    else ex.pcpi_timeout_counter
       let tcNext := if rstn && ex.pcpi_valid && !inp.pcpi_mul_wait then tcDec else 0xf#4
+      -- `picorv32.v:1517,1558`: `pcpi_timeout <= !pcpi_timeout_counter` is outside the
+      -- `pcpi_valid` branch (cleared only by `!resetn`), matching silicon `pcpi_timeout_reg`.
       let toNext := if !rstn then false else (ex.pcpi_timeout_counter == 0#4)
       let defTrig := m.mem_do_rinst && inp.mem_done
       let clrMemDo := !rstn || inp.mem_done
@@ -367,7 +377,8 @@ theorem fsmExecMemFn_wf : QFns.Wf fsmExecMemFn :=
             else if isLdRs1 then l1.reg_out
             else if isExec then em.e_reg_out
             else if isLdmem then em.l_reg_out else 0#32
-        , reg_sh := if !rstn then 0#5 else if isLdRs1 then l1.reg_sh else 0#5
+        -- `reg_sh` is unreset in `picorv32.v:1491,1545-1572` and silicon (`SDFQD`/`MB4SRLSDFQD`).
+        , reg_sh := if isLdRs1 then l1.reg_sh else 0#5
         , alu_out_q := inp.alu_out
         , dbg_pc_hi := ex.reg_pc_hi[10:0]
         , pcpi_insn := ex.pcpi_insn

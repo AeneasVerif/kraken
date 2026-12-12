@@ -1654,7 +1654,10 @@ structure Elf64SoundWitness (inp : Elf64Input) (elf : ByteArray) where
   ehdr_shentsize : readU16LE elf 58 = 64
   ehdr_shnum : readU16LE elf 60 = shnum
   ehdr_shstrndx : readU16LE elf 62 = shstrtabIdx
-  /-- Exact `.text` byte embedding at `[64, 64 + inp.text.size)`. -/
+  /-- Exact `.text` byte embedding at `[64, 64 + inp.text.size)` and validated `.text` alignment. -/
+  text_align_pow2 : isPow2Nat inp.textAlign = true
+  text_align_le_64 : inp.textAlign ≤ 64
+  text_off_align : 64 % inp.textAlign = 0
   text_bounds : 64 + inp.text.size ≤ shoff
   text_exact : elf.extract 64 (64 + inp.text.size) = inp.text
   /-- Optional `.rodata` (`shdrs[2]`): power-of-2 alignment, read-only `SHF_ALLOC`, verbatim. -/
@@ -1862,12 +1865,27 @@ private theorem forIn_zeros64_except :
 private theorem except_bind_ok {α β : Type} {a : α} {f : α → Except String β} :
     (Except.ok a >>= f) = f a := rfl
 
+private theorem mod64_eq_zero_of_isPow2_le64 {a : Nat}
+    (hp : isPow2Nat a = true) (hle : a ≤ 64) : 64 % a = 0 := by
+  have hdec : ∀ n ≤ 64, isPow2Nat n = true → 64 % n = 0 := by decide
+  exact hdec a hle hp
+
 /-- Master soundness theorem for `LeanQbe.T.Asm.serializeElf64` (`<= std3`, `0` `sorry`). -/
 theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
     (h : serializeElf64 inp = .ok elf) :
     Nonempty (Elf64SoundWitness inp elf) := by
   unfold serializeElf64 at h
   dsimp only at h
+  rcases htal : validateTextAlign inp.textAlign with e | _
+  · rw [htal] at h; cases h
+  rw [htal, except_bind_ok] at h
+  have hTextAlign : isPow2Nat inp.textAlign = true ∧ inp.textAlign ≤ 64 := by
+    unfold validateTextAlign at htal
+    by_cases hbad : (!isPow2Nat inp.textAlign || inp.textAlign > 64) = true
+    · simp [hbad] at htal
+    · simp only [Bool.or_eq_true, Bool.not_eq_true', decide_eq_true_eq, not_or] at hbad
+      exact ⟨by cases hp : isPow2Nat inp.textAlign <;> simp [hp] at hbad ⊢,
+        Nat.le_of_not_lt hbad.2⟩
   cases hral : validateRodataAlign (!inp.rodata.isEmpty) inp.rodataAlign with
   | error e => rw [hral] at h; cases h
   | ok u =>
@@ -2095,6 +2113,9 @@ theorem serializeElf64_sound (inp : Elf64Input) (elf : ByteArray)
           ehdr_shstrndx := by
             rw [hRead16Elf 62 (by decide), hHdrF.2.2.2.2.2.2.2.2.2.2.2.2.2.2]
             exact Nat.mod_eq_of_lt (by omega),
+          text_align_pow2 := hTextAlign.1,
+          text_align_le_64 := hTextAlign.2,
+          text_off_align := mod64_eq_zero_of_isPow2_le64 hTextAlign.1 hTextAlign.2,
           text_bounds := by omega,
           text_exact :=
             ba_extract_of_eq_mid (pre := hdr) (by rw [hElfEq]; simp only [ba_append_assoc]; rfl)

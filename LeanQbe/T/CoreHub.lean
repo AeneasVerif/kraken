@@ -362,6 +362,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 public import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
+public import LeanQbe.T.Logic.FrameCalcExt.GrindPacks
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas
@@ -482,6 +483,7 @@ public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.RoPortable
 public import LeanQbe.T.Native.RoSpec
 public import LeanQbe.T.Native.Spec
+public import LeanQbe.T.Native.StackAbi
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Native.Std3GuardElab
 public import LeanQbe.T.Native.Std3GuardSyntax
@@ -570,6 +572,8 @@ public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLemmasZero
 public import LeanQbe.T.RegaRemat
 public import LeanQbe.T.RegaShuffle
+public import LeanQbe.T.RegaStack
+public import LeanQbe.T.RegaStackLemmas
 public import LeanQbe.T.RegaW62
 public import LeanQbe.T.RegaW62Lemmas
 public import LeanQbe.T.RegaW62Lemmas2
@@ -695,6 +699,7 @@ public import LeanQbe.T.TailDupLemmas4
 public import LeanQbe.T.Target
 public import LeanQbe.T.TargetAlong
 public import LeanQbe.T.TargetLemmas
+public import LeanQbe.T.TargetStack
 public import LeanQbe.T.TopoSort
 public import LeanQbe.T.Trie
 public import LeanQbe.T.Ty

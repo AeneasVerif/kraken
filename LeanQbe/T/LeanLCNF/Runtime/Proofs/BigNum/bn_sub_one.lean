@@ -66,7 +66,7 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                   ⟨rfl, by rw [limbsVal_take_zero]; rfl, sep_pick2_3 hm⟩)
           ?_
         intro J i borrow outXs' mL hiLe hiLt64 hiToNat ⟨hlenOut', hDiffInv, hmL⟩ hRec
-        simp only [Blocks.get]
+        simp only [Blocks.get_here]
         sym =>
           fsteps
           · tactic =>
