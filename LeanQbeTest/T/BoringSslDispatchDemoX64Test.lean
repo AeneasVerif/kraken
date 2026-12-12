@@ -88,25 +88,25 @@ linked_seg_cert_tables! bsslX64Cert
 
 x64_native_image bsslX64Img := bsslX64Cert.code exports ["bssl_tls_checked_dispatch"]
 
-theorem bsslX64Img_ok : ImageOk bsslX64Img ["bssl_tls_checked_dispatch"] :=
+private theorem bsslX64Img_ok : ImageOk bsslX64Img ["bssl_tls_checked_dispatch"] :=
   ImageOk.of_checkValidNat bsslX64Img.valid
 
-theorem bsslX64_abiClean : abiClean bsslX64Cert.code = true := by t_kernel_rfl
+private theorem bsslX64_abiClean : abiClean bsslX64Cert.code = true := by t_kernel_rfl
 
-theorem bsslX64_noBareRelLabel (base : Int64)
+private theorem bsslX64_noBareRelLabel (base : Int64)
     (hfit : base.toUInt64.toNat + bsslX64Img.text.size < 2 ^ 64) :
     noBareRelLabelProg (bsslX64Img.hostOf base).prog = true := by
   change noBareRelLabelProg (x64V2HostOfCheck bsslX64Img.check base).prog = true
   rw [(checkImage_loaded bsslX64Img.check base hfit).1]
   t_kernel_rfl
 
-theorem bsslX64_strides_ok :
+private theorem bsslX64_strides_ok :
     checkTableStrides .allRel32 bsslX64Cert.code bsslX64Cert.tablesList = true := by
   t_kernel_rfl
 
 /-- Closed (`0` build hypotheses): `x64_tablesOk_of_codeImage` discharges `x64Target.TablesOk`
 across all emitted 8-byte `[jmp rel32 f; nop 3]` `.text` trampoline tables at every `base`. -/
-theorem bsslX64_tablesOk (base : Int64)
+private theorem bsslX64_tablesOk (base : Int64)
     (hfit : base.toUInt64.toNat + bsslX64Img.text.size < 2 ^ 64) :
     x64Target.TablesOk (bsslX64Img.hostOf base) bsslX64Cert.tablesList :=
   x64_tablesOk_of_codeImage (bsslX64Img.loaded base hfit).2
@@ -119,7 +119,7 @@ local instance : PostPairOkTables x64Target where
   lowerFn_tables_correct _ := x64_postPair_lowerFn_tables_correct
 
 /-- Direct whole-module `compileTables_sound` verification over `bsslX64Cert.compiled`. -/
-theorem bsslX64_compileTables_sound (base : Int64)
+private theorem bsslX64_compileTables_sound (base : Int64)
     (hfit : base.toUInt64.toNat + bsslX64Img.text.size < 2 ^ 64) :
     ∀ p ∈ bsslX64Cert.bounds, ∃ f ∈ bsslDemoMod_module.fns,
       p.1 = f.name ∧ x64Target.Defined (bsslX64Img.hostOf base) p.1 ∧
@@ -141,7 +141,7 @@ theorem bsslX64_compileTables_sound (base : Int64)
     (fun _ hx => nomatch hx) ⟨(fun _ hx => nomatch hx), (fun _ hx => nomatch hx)⟩
     (fun _ hx => nomatch hx) (bsslX64_tablesOk base hfit)
 
-theorem bsslX64_nativeFnSpec (base : Int64)
+private theorem bsslX64_nativeFnSpec (base : Int64)
     (hfit : base.toUInt64.toNat + bsslX64Img.text.size < 2 ^ 64)
     {fn : Sym} {l : List NativeArg} {body : Func (nativeSig l) [i64]}
     (hmem : (⟨fn, nativeSig l, [i64], body⟩ : Fn) ∈ bsslDemoUnit.mod.fns) :
@@ -165,7 +165,7 @@ theorem bsslX64_nativeFnSpec (base : Int64)
     (fun g cs ys m' => X g (x64LegalTarget.legalSig cs) (encodeTup x64LegalTarget cs ys) m')
   exact hΓ
 
-noncomputable def bsslX64RealPinned :
+private noncomputable def bsslX64RealPinned :
     Realization (pinnedSem bsslX64Img.hostOf) bsslDemoUnit :=
   ⟨bsslX64Img, ["bssl_tls_checked_dispatch"], fun {fn _ _ _} hfn hcall => by
     have ⟨_, hmem, _, _, _⟩ := hcall
@@ -175,37 +175,37 @@ noncomputable def bsslX64RealPinned :
         ⟨(bsslX64Img.loaded base hfit).2, bsslX64_nativeFnSpec base hfit hmem⟩⟩
 
 /-- Closed host-free SysV x86-64 `Realization byteSem` of `bsslDemoUnit` (`<= std3`). -/
-noncomputable def bsslX64Real : Realization byteSem bsslDemoUnit :=
+private noncomputable def bsslX64Real : Realization byteSem bsslDemoUnit :=
   let _ := bsslX64_abiClean
   realize_byteSem bsslX64RealPinned bsslX64Img_ok.size_lt bsslX64_noBareRelLabel
 
-theorem bsslX64_spec (mTag aTag dTag : UInt64) :
+private theorem bsslX64_spec (mTag aTag dTag : UInt64) :
     bsslX64Img.Spec byteSem (bsslDom mTag aTag dTag) "bssl_tls_checked_dispatch"
       (bsslAbi mTag aTag dTag) (bsslPost mTag aTag dTag) :=
   bsslX64Real.lift List.mem_cons_self (bssl_callSpec mTag aTag dTag)
 
 /-- Closed operational `Amd64.Native.byteSem` `Returns` witness for TLS 1.3 + AES-128-GCM + SHA-256
 + `MemBio` RAII (`0x000a01050070207a#64`). -/
-theorem bsslX64_tls13_returns_byteSem :
+private theorem bsslX64_tls13_returns_byteSem :
     ∃ obs, bsslX64Img.Returns byteSem "bssl_tls_checked_dispatch" (bsslAbi 0 0 0) #[] obs ∧
       (bsslProc 0 0 0).Returns #[] obs ∧ obs.rc = 0x000a01050070207a#64 :=
   bsslX64Real.exists_returns (P := bsslProc 0 0 0) List.mem_cons_self (bsslDom_empty 0 0 0)
 
 /-- Closed operational `Amd64.Native.byteSem` `Returns` witness for DTLS 1.3 + ChaCha20-Poly1305 +
 SHA-384 + `CountingSinkBio` RAII (`0x01140206007a6954#64`). -/
-theorem bsslX64_dtls13_returns_byteSem :
+private theorem bsslX64_dtls13_returns_byteSem :
     ∃ obs, bsslX64Img.Returns byteSem "bssl_tls_checked_dispatch" (bsslAbi 1 1 1) #[] obs ∧
       (bsslProc 1 1 1).Returns #[] obs ∧ obs.rc = 0x01140206007a6954#64 :=
   bsslX64Real.exists_returns (P := bsslProc 1 1 1) List.mem_cons_self (bsslDom_empty 1 1 1)
 
 /-- Closed operational `Amd64.Native.byteSem` `Returns` witness for C-ABI boundary rejection
 (`method_tag = 2 -> 0#64`). -/
-theorem bsslX64_reject_returns_byteSem :
+private theorem bsslX64_reject_returns_byteSem :
     ∃ obs, bsslX64Img.Returns byteSem "bssl_tls_checked_dispatch" (bsslAbi 2 0 0) #[] obs ∧
       (bsslProc 2 0 0).Returns #[] obs ∧ obs.rc = 0#64 :=
   bsslX64Real.exists_returns (P := bsslProc 2 0 0) List.mem_cons_self (bsslDom_empty 2 0 0)
 
-theorem bsslX64_consistent (mTag aTag dTag : UInt64) :
+private theorem bsslX64_consistent (mTag aTag dTag : UInt64) :
     ¬ QbeCallSpec bsslDemoUnit "bssl_tls_checked_dispatch"
         (bsslAbi mTag aTag dTag) (bsslDom mTag aTag dTag) (fun _ _ => False) :=
   bsslX64Real.consistent (P := bsslProc mTag aTag dTag) List.mem_cons_self
@@ -214,7 +214,7 @@ theorem bsslX64_consistent (mTag aTag dTag : UInt64) :
 /-- Intel XED decoding (`decodeXed?` → `decodeToKraken`) on a concrete 8-byte `.text` trampoline
 slot (`[0xE9 rel32 (5B); 0x0F 0x1F 0x00 (3B)]`), plus `>= 10` emitted `CallTable`s in
 `bsslX64Cert.tablesList`. -/
-theorem bsslX64_trampoline_xed_decode :
+private theorem bsslX64_trampoline_xed_decode :
     let sampleSlot : ByteArray := ⟨#[0xe9, 0xd0, 0xfb, 0xff, 0xff, 0x0f, 0x1f, 0x00]⟩
     let sampleNop : ByteArray := ⟨#[0x0f, 0x1f, 0x00]⟩
     decide (10 ≤ bsslX64Cert.tablesList.length) = true ∧
@@ -313,7 +313,7 @@ end X64Native
 
 /-! ## 3. Strict `<= std3` Axiom Audit & Public Headline Witness -/
 
-public theorem co3_boringssl_x64_suite_std3 : True := by
+private theorem co3_boringssl_x64_suite_std3 : True := by
   have _ := @bsslX64Img_ok
   have _ := @bsslX64_abiClean
   have _ := @bsslX64_noBareRelLabel
@@ -330,22 +330,10 @@ public theorem co3_boringssl_x64_suite_std3 : True := by
   have _ := @bsslX64_trampoline_xed_decode
   exact trivial
 
+-- `co3_boringssl_x64_suite_std3` transitively references all 14 `bsslX64*` declarations above,
+-- avoiding 14 duplicate local kernel/IR re-checks under `Std3GuardElab`.
 #assert_std3 bsslDemoMod_ok
 #assert_std3 bssl_callSpec
-#assert_std3 bsslX64Img_ok
-#assert_std3 bsslX64_abiClean
-#assert_std3 bsslX64_noBareRelLabel
-#assert_std3 bsslX64_strides_ok
-#assert_std3 bsslX64_tablesOk
-#assert_std3 bsslX64_compileTables_sound
-#assert_std3 bsslX64_nativeFnSpec
-#assert_std3 bsslX64Real
-#assert_std3 bsslX64_spec
-#assert_std3 bsslX64_tls13_returns_byteSem
-#assert_std3 bsslX64_dtls13_returns_byteSem
-#assert_std3 bsslX64_reject_returns_byteSem
-#assert_std3 bsslX64_consistent
-#assert_std3 bsslX64_trampoline_xed_decode
 #assert_std3 co3_boringssl_x64_suite_std3
 
 end LeanQbeTest.T.BoringSslDispatchDemoX64Test
