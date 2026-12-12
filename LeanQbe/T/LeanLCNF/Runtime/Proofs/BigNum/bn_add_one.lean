@@ -85,7 +85,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             ⟨rfl, by rw [limbsVal_take_zero]; rfl, sep_pick2_3 hm⟩)
     ?_
   intro J i carry outXs' mL hiLe hiLt64 hiToNat ⟨hlenOut', hSumInv, hmL⟩ hRec
-  simp only [Blocks.get]
+  simp only [Blocks.get_here]
   sym =>
     fsteps
     · tactic =>

@@ -203,7 +203,7 @@ private theorem alloc_nat_body (Γ : Env)
   have hszAlign : align8 (16#64 + 8#64 * capVal).toNat = 16 + 8 * capVal.toNat := by
     rw [hszNat]; exact align8_of_mul8_add16 capVal.toNat
   sym =>
-    ftactic => simp only [Blocks.get]
+    ftactic => simp only [Blocks.get_here]
     fcall hAlloc
     · ftactic =>
         rename_i p st' m' hpNz hpAlign hMeta hRem hRemLo
