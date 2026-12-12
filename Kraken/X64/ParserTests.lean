@@ -1441,4 +1441,60 @@ info: ⸨prog|
 
 end avx_scalar_f64
 
+section avx_packed_f64
+
+#guard ⸨instr| vmovupd (%rsp), %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vmovupd (.avx (.ymm .mm0))
+    (.mem { base := some (.reg .rsp), idx := none }))
+#guard ⸨instr| vmovupd %zmm1, 64(%rsp) ⸩ =
+  Instr.avx .W64 .W512 (.vmovupd
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 64 }) (.avx (.zmm .mm1)))
+#guard ⸨instr| vaddpd %ymm2, %ymm1, %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vaddpd (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)))
+#guard ⸨instr| vsubpd (%rax), %zmm1, %zmm0 ⸩ =
+  Instr.avx .W64 .W512 (.vsubpd (.avx (.zmm .mm0)) (.avx (.zmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vmulpd %xmm2, %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vmulpd (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) (.avx (.xmm .mm2)))
+#guard ⸨instr| vfmadd231pd 32(%rsp), %ymm1, %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vfmadd231pd (.avx (.ymm .mm0)) (.avx (.ymm .mm1))
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 32 }))
+#guard ⸨instr| vbroadcastsd (%rax), %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vbroadcastsd (.ymm .mm0)
+    (.mem { base := some (.reg .rax), idx := none }))
+#guard ⸨instr| vbroadcastsd %xmm1, %zmm2 ⸩ =
+  Instr.avx .W64 .W512 (.vbroadcastsd (.zmm .mm2) (.avx (.xmm .mm1)))
+#guard ⸨instr| vunpcklpd %ymm2, %ymm1, %ymm0 ⸩ =
+  Instr.avx .W64 .W256 (.vunpcklpd (.avx (.ymm .mm0)) (.avx (.ymm .mm1)) (.avx (.ymm .mm2)))
+#guard ⸨instr| vunpckhpd (%rax), %xmm1, %xmm0 ⸩ =
+  Instr.avx .W64 .W128 (.vunpckhpd (.avx (.xmm .mm0)) (.avx (.xmm .mm1))
+    (.mem { base := some (.reg .rax), idx := none }))
+
+/--
+info: ⸨prog|
+  vmovupd (%rsp), %ymm0
+  vaddpd %ymm2, %ymm1, %ymm0
+  vsubpd (%rax), %zmm1, %zmm0
+  vmulpd %xmm2, %xmm1, %xmm0
+  vfmadd231pd 32(%rsp), %ymm1, %ymm0
+  vbroadcastsd (%rax), %ymm3
+  vbroadcastsd %xmm1, %zmm4
+  vunpcklpd %ymm2, %ymm1, %ymm5
+  vunpckhpd (%rax), %xmm1, %xmm6⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vmovupd (%rsp), %ymm0
+  vaddpd %ymm2, %ymm1, %ymm0
+  vsubpd (%rax), %zmm1, %zmm0
+  vmulpd %xmm2, %xmm1, %xmm0
+  vfmadd231pd 32(%rsp), %ymm1, %ymm0
+  vbroadcastsd (%rax), %ymm3
+  vbroadcastsd %xmm1, %zmm4
+  vunpcklpd %ymm2, %ymm1, %ymm5
+  vunpckhpd (%rax), %xmm1, %xmm6
+⸩
+
+end avx_packed_f64
+
 end Tests

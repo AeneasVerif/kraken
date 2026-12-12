@@ -356,6 +356,8 @@ declare_syntax_cat x64_avx_op (behavior := both)
 syntax_affixed (suffixes := avx_ps) "movu" : x64_avx_op
 /-- AVX move unaligned packed values. -/
 syntax_affixed (suffixes := avx_ps) "vmovu" : x64_avx_op
+/-- AVX move unaligned packed binary64 values. -/
+syntax &"vmovupd" : x64_avx_op
 /-- Move aligned packed values. -/
 syntax_affixed (suffixes := avx_ps) "mova" : x64_avx_op
 /-- AVX move aligned packed values. -/
@@ -447,6 +449,18 @@ syntax &"vpandn" : x64_avx3_op
 syntax &"vpor" : x64_avx3_op
 /-- Bitwise XOR. -/
 syntax &"vpxor" : x64_avx3_op
+/-- Add packed binary64 values. -/
+syntax &"vaddpd" : x64_avx3_op
+/-- Subtract packed binary64 values. -/
+syntax &"vsubpd" : x64_avx3_op
+/-- Multiply packed binary64 values. -/
+syntax &"vmulpd" : x64_avx3_op
+/-- Fused multiply-add of packed binary64 values (`dst ← src1 * src2 + dst`). -/
+syntax &"vfmadd231pd" : x64_avx3_op
+/-- Unpack and interleave low packed binary64 values within each 128-bit lane. -/
+syntax &"vunpcklpd" : x64_avx3_op
+/-- Unpack and interleave high packed binary64 values within each 128-bit lane. -/
+syntax &"vunpckhpd" : x64_avx3_op
 
 /-- AVX 3-operand vector instruction mnemonics taking an 8-bit immediate (`$imm, src2, src1, dst`). -/
 declare_syntax_cat x64_avx3_imm_op (behavior := both)
@@ -611,6 +625,7 @@ syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_avx_reg ", " lineEq x64_op
 syntax withPosition(x64_vmov_gp_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_avx_sd3_op ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(&"vucomisd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
+syntax withPosition(&"vbroadcastsd" ppSpace lineEq x64_avx_operand ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vcvtsi2sd_op ppSpace lineEq x64_operand ", " lineEq x64_avx_reg ", " lineEq x64_avx_reg) : x64_instr
 syntax withPosition(x64_vcvttsd2si_op ppSpace lineEq x64_avx_operand ", " lineEq x64_reg) : x64_instr
 syntax &"vzeroupper" : x64_instr

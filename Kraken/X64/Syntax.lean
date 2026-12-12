@@ -329,6 +329,15 @@ inductive AvxOperation (w : AvxWidth)
   | vucomisd (src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vcvtsi2sd (n : Width) (_ : AvxReg w) (src1 : AvxReg w) (src2 : RegOrMem n)
   | vcvttsd2si (n : Width) (_ : Reg n) (src : AvxRegOrMem w)
+  -- AVX / AVX2 / FMA3 / AVX-512F packed binary64 (pd) operations
+  | vmovupd (_ : AvxDst w) (src : AvxRegOrMem w)
+  | vaddpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vsubpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vmulpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vfmadd231pd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vbroadcastsd (_ : AvxReg w) (src : AvxRegOrMem .W128)
+  | vunpcklpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
+  | vunpckhpd (_ : AvxDst w) (src1 src2 : AvxRegOrMem w)
   deriving Repr, DecidableEq, Hashable, Lean.ToExpr
 
 inductive Instr

@@ -290,6 +290,14 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
   | .vucomisd a b => s!"vucomisd {a}, {b.toStr64 addr_w}"
   | .vcvtsi2sd _ dst a b => s!"vcvtsi2sd {dst}, {a}, {b.toStr addr_w}"
   | .vcvttsd2si _ dst a => s!"vcvttsd2si {dst}, {a.toStr64 addr_w}"
+  | .vmovupd dst src => s!"vmovupd {dst.toStr addr_w}, {src.toStr addr_w}"
+  | .vaddpd dst a b => s!"vaddpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vsubpd dst a b => s!"vsubpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vmulpd dst a b => s!"vmulpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vfmadd231pd dst a b => s!"vfmadd231pd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vbroadcastsd dst src => s!"vbroadcastsd {dst}, {src.toStr64 addr_w}"
+  | .vunpcklpd dst a b => s!"vunpcklpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
+  | .vunpckhpd dst a b => s!"vunpckhpd {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
 instance {w} : ToString (Operation w) where toString op := op.toStr
 
 instance : ToString Instr where

@@ -1118,6 +1118,35 @@ match i with
   | .vcvttsd2si n dst src =>
     src.interp64 s p (fun a s =>
       next (s.setReg dst (sseCvtTsd2Si n a)))
+  | .vmovupd dst src => src.interp s p (fun val s => s.setAvx dst val p next)
+  | .vaddpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.packedBinOp .W64 (sseBinOp64 (· + ·)) a b) p next))
+  | .vsubpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.packedBinOp .W64 (sseBinOp64 (· - ·)) a b) p next))
+  | .vmulpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.packedBinOp .W64 (sseBinOp64 (· * ·)) a b) p next))
+  | .vfmadd231pd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+    dst.interp s p (fun c s =>
+      s.setAvx dst (BitVec.packedTerOp .W64 sseFma64 a b c) p next)))
+  | .vbroadcastsd dst src =>
+    src.interp64 s p (fun a s =>
+      next (s.setAvxReg dst (BitVec.ofLanes w.bits 64 (fun _ => a))))
+  | .vunpcklpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.unpack 64 (high := false) a b) p next))
+  | .vunpckhpd dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (BitVec.unpack 64 (high := true) a b) p next))
 
 @[kstep]
 def Instr.interp [Labels]

@@ -102,6 +102,12 @@ def Lanes.zipWith {laneW : LaneWidth} {simdW : AvxWidth}
     (l₁ l₂ : Lanes laneW simdW) : Lanes laneW simdW :=
   Lanes.ofFn laneW simdW (fun i => op (l₁.get i) (l₂.get i)) l₁.bits_lt
 
+/-- Each lane of `l₁`, `l₂`, and `l₃`, combined by `op`. -/
+def Lanes.zipWith3 {laneW : LaneWidth} {simdW : AvxWidth}
+    (op : BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits)
+    (l₁ l₂ l₃ : Lanes laneW simdW) : Lanes laneW simdW :=
+  Lanes.ofFn laneW simdW (fun i => op (l₁.get i) (l₂.get i) (l₃.get i)) l₁.bits_lt
+
 /-- The lanes of `laneW` bits of `x`. -/
 def BitVec.toLanes (laneW : LaneWidth) {simdW : AvxWidth} (x : BitVec simdW.bits)
     (h : laneW.bits < simdW.bits := by grind) : Lanes laneW simdW :=
@@ -174,6 +180,13 @@ def BitVec.packedBinOp {simdW : AvxWidth} (laneW : LaneWidth)
     (op : BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits) (a b : BitVec simdW.bits)
     (h : laneW.bits < simdW.bits := by grind) : BitVec simdW.bits :=
   (Lanes.zipWith op (a.toLanes laneW) (b.toLanes laneW)).toBitVec
+
+/-- Each lane of `laneW` bits of `a`, `b`, and `c`, combined by `op`. -/
+def BitVec.packedTerOp {simdW : AvxWidth} (laneW : LaneWidth)
+    (op : BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits → BitVec laneW.bits)
+    (a b c : BitVec simdW.bits) (h : laneW.bits < simdW.bits := by grind) : BitVec simdW.bits :=
+  (Lanes.zipWith3 op (a.toLanes laneW) (b.toLanes laneW) (c.toLanes laneW)).toBitVec
+
 
 /-- Any bitwise function of three vectors, given by its truth table.
 
