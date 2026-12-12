@@ -55,7 +55,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Cdc
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcRd
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
-open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCrossbarNoEco13
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
 
 public section

@@ -28,6 +28,14 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation LeanQbe.T.Exa
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness.bdma_unmapped_decerr_witness
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWitness.bdma_conservation_nonvacuous_witness
 
+# Coupled `AdapterCrossbarBridge -> stepBdmaSys` Contract Discharge (BdmaCoupledDischarge)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge.bdma_coupled_discharges_fabric_contract
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge.bdma_coupled_discharges_isolation_decerr_and_conservation
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge.bdma_coupled_bridge_nonvacuous
+
+# 9-Cycle End-to-End `stepBdmaSys` Mapped Read -> CDC -> Filter Witness (BdmaMappedFilterWitness)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaMappedFilterWitness LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaMappedFilterWitness.bdma_multicycle_mapped_filter_witness
+
 # Host-Core Instruction Memory Exclusion & Program Loading (ImemSecurity)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_subsystem_wf_and_flops
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity.imem_sfr_ctrl_enable_disable_sync
