@@ -472,6 +472,19 @@ def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Optio
           if (ci.isMoveOnly || needsDtor) && !ci.hasMoveAssign then
             throw s!"{ctxDesc}: move assignment is deleted or unavailable for '{cls}'"
 
+private def derivedAddedFieldsHaveWritableOrInt (sym : SymbolTable)
+    (subCls baseCls : String) : Bool :=
+  match sym.classes.get? subCls with
+  | none => true
+  | some ci =>
+    let addedClss := (subCls :: ci.ancestors).takeWhile (· != baseCls)
+    addedClss.any fun cNm =>
+      match sym.classes.get? cNm with
+      | none => true
+      | some aci =>
+        aci.fields.any fun f =>
+          f.name != "__base" && (f.isMutable || qualTypeHasWritableOrInt sym f.ty)
+
 private def sameOrUpcastConstCompat (sym : SymbolTable) (isReinterpret : Bool)
     (s t : QualType) : Bool :=
   let sTy := unwrapUnscopedEnum sym s.ty
@@ -481,7 +494,9 @@ private def sameOrUpcastConstCompat (sym : SymbolTable) (isReinterpret : Bool)
   else match cppClassOfType? sym sTy, cppClassOfType? sym tTy with
     | some sc, some tc =>
       isDerivedFrom sym sc tc ||
-      (isDerivedFrom sym tc sc && !qualTypeHasMutableField sym t)
+      (isDerivedFrom sym tc sc && !qualTypeHasMutableField sym t &&
+        !(qualTypeHasConstPointee sym s &&
+          derivedAddedFieldsHaveWritableOrInt sym tc sc))
     | _, _ => false
 
 private partial def checkConstToNestedPtr (sym : SymbolTable) (src : QualType) (tgtIn : QualType)
@@ -756,8 +771,20 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
   | .ptr _, .enumTag _ _ | .array _ _, .enumTag _ _ | .enumTag _ _, .ptr _ =>
     throw s!"{kind}: cannot convert between pointer/array and scoped enum type"
   | _, _ =>
-    if isReinterpret && !(isIntCppTy srcTy && isIntCppTy tgtTy) then
-      throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
-    pure ()
+    if isReinterpret then
+      if !(isIntCppTy srcTy && isIntCppTy tgtTy) then
+        throw s!"reinterpret_cast unsupported for {repr srcTy} -> {repr tgtTy}"
+    else if tgtTy == .void || srcTy == tgtTy then
+      pure ()
+    else if (srcTy matches .ptr _ | .array _ _) && tgtTy == .bool then
+      pure ()
+    else if (isArithCppTy srcTy || (srcTy matches .enumTag _ _)) &&
+            (isArithCppTy tgtTy || (tgtTy matches .enumTag _ _)) then
+      pure ()
+    else
+      if let some sc := cppClassOfType? sym srcTy then
+        if (sym.classes.get? sc).any (·.isMoveSensitive) then
+          throw s!"{kind}: cannot cast move-only/RAII class '{sc}' to {repr tgtTy}"
+      throw s!"{kind}: cannot convert {repr srcTy} to {repr tgtTy}"
 
 end LeanQbe.T.Frontend.C0.Cpp

@@ -16,6 +16,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ElabCore
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadRank
+public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -926,6 +927,9 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain .bool
       })
     | "at", [idx] =>
+      if idx.fromConstPtrInt then
+        throw ("cannot index span::at with integer derived from 'const' pointer " ++
+          "(breaks immutable safety)")
       let it := unwrapUnscopedEnumTy ctx.sym idx.ty.stripRef.ty
       if !isIntOnlyTy it then
         throw s!"span::at index must be an integer type, got '{ppQualType idx.ty}'"
@@ -934,6 +938,9 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := elem, isLVal := true, isMemBacked := true
       })
     | "subspan", [off] =>
+      if off.fromConstPtrInt then
+        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
+          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       if !isIntOnlyTy ot then
         throw s!"span::subspan offset must be an integer type, got '{ppQualType off.ty}'"
@@ -943,6 +950,9 @@ private def resolveStdMethodCall? (ctx : CheckCtx) (recv0 : TypedExpr) (meth : S
         ty := QualType.plain (.span elem)
       })
     | "subspan", [off, cnt] =>
+      if off.fromConstPtrInt || cnt.fromConstPtrInt then
+        throw ("cannot pass integer derived from 'const' pointer to span::subspan " ++
+          "(breaks immutable safety)")
       let ot := unwrapUnscopedEnumTy ctx.sym off.ty.stripRef.ty
       let ct := unwrapUnscopedEnumTy ctx.sym cnt.ty.stripRef.ty
       if !isIntOnlyTy ot || !isIntOnlyTy ct then
@@ -1301,6 +1311,9 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .assign (.index arr idx) op? rhs =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
+    if ta.fromConstPtrInt || ti.fromConstPtrInt then
+      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
+        "(breaks immutable safety)")
     -- `sp[i] = rhs` / `sp[i] += rhs` on mutable `span<T>`
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
@@ -1330,6 +1343,9 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
   | .incDec (.index arr idx) isInc =>
     let ta ← chk ctx arr
     let ti ← chk ctx idx
+    if ta.fromConstPtrInt || ti.fromConstPtrInt then
+      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
+        "(breaks immutable safety)")
     if let .span elem := ta.ty.stripRef.ty then
       if elem.isConst then
         throw s!"cannot modify element of read-only 'span<{ppQualType elem}>'"
@@ -1411,6 +1427,157 @@ private def resolveStdSpecialStmt? (hooks : ResolveHooks) (ctx : CheckCtx)
       return some (.retStmt [ve], [])
     pure none
   | _ => pure none
+
+/-! ## Ranked Std-Arg Class Method Overload Resolution (`P1-10`) -/
+
+private def methodFullParamsStd (sym : SymbolTable) (ci : ClassInfo) (m : MethodInfo) :
+    List ParamDecl :=
+  if m.isStatic then m.params
+  else
+    let useMem := methodUsesMemThis sym ci m
+    let inner : QualType := { ty := .structTag [ci.canonName] false, isConst := m.isConst }
+    let thisP : ParamDecl :=
+      if useMem then { ty := QualType.plain (.ptr inner), name := some "c0_this" }
+      else { ty := inner, name := some "c0_this" }
+    thisP :: m.params
+
+/-- Resolve a class method call whose overload set includes at least one `optional`/`expected`/
+`span` parameter using shared ISO C++ `[over.ics.rank]` / `[over.match.best]` ranking
+(`selectOverloadCandidates`). Intercepts before legacy `Lower.resolveStdArgClassMethod?`. -/
+private def resolveStdArgClassMethodRanked? (extra : ResolveHooks) (chk : CheckExprFn)
+    (ctx : CheckCtx) (recv : TypedExpr) (meth : String) (isArrow : Bool)
+    (targs : List TypedExpr) : Except String (Option TypedExpr) := do
+  let (clsCanon, recvIsConst) ←
+    if isArrow then
+      match recv.ty.stripRef.ty with
+      | .ptr inner =>
+        match classNameOfQualType? ctx.sym inner with
+        | some c => pure (c, inner.isConst)
+        | none => return none
+      | _ => return none
+    else
+      let bVal := recv.ty.stripRef
+      match classNameOfQualType? ctx.sym bVal with
+      | some c => pure (c, bVal.isConst)
+      | none => return none
+  let some recvCi := ctx.sym.classes.get? clsCanon | return none
+  if meth.startsWith "~" || (meth.splitOn "::").length > 1 then
+    return none
+  let some (declCls, declCi, cands) := lookupMethodsInHierarchyPrep ctx.sym clsCanon meth
+    | return none
+  if !cands.any (fun m => m.params.any fun p => isStdSroaQualTy p.ty) then
+    return none
+  let filtered := cands.filter fun m =>
+    if recvIsConst then m.isConst || m.isStatic else true
+  if filtered.isEmpty then
+    throw s!"cannot call non-const method '{declCls}::{meth}' on const object"
+  let abiAt (m : MethodInfo) (idx : Nat) (pty : QualType) : Option RefAbi :=
+    match pty.ty with
+    | .ref inner =>
+      let fullPs := methodFullParamsStd ctx.sym declCi m
+      let fullIdx := if m.isStatic then idx else idx + 1
+      some (fnParamRefAbiForSig ctx.sym m.hasMutableReinterpret m.retTy fullPs fullIdx inner)
+    | _ => none
+  let thisCmp (mA mB : MethodInfo) : ParamCmp :=
+    if !recvIsConst && !mA.isStatic && !mB.isStatic then
+      if !mA.isConst && mB.isConst then .better
+      else if mA.isConst && !mB.isConst then .worse
+      else .equal
+    else .equal
+  let (viable, winners, _) :=
+    selectOverloadCandidates ctx.sym filtered (·.params) abiAt targs ctx.enclosingClass thisCmp
+  if viable.isEmpty then
+    if filtered.length == 1 then
+      let m0 := filtered.head!
+      if targs.length > m0.params.length then
+        throw (s!"too many arguments to method '{declCls}::{meth}': " ++
+          s!"expected {m0.params.length}, got {targs.length}")
+      for idx in [:targs.length] do
+        let p := m0.params[idx]!
+        let a := targs[idx]!
+        let _ ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{declCls}::{meth}'"
+          (abiAt m0 idx p.ty)
+    throw (s!"no matching overload for method '{declCls}::{meth}' with " ++
+      s!"{targs.length} argument(s)")
+  let winner ← match winners with
+    | [w] => pure w
+    | _ => throw s!"ambiguous call to overloaded method '{declCls}::{meth}'"
+  if (ctx.sym.fnByMangled.get? winner.mangledName).map (·.isDeleted) == some true then
+    throw s!"cannot call deleted method '{declCls}::{meth}'"
+  checkMemberAccess ctx.sym ctx.enclosingClass declCls winner.access
+    s!"method '{declCls}::{meth}'"
+  if !isArrow && !winner.isConst && !winner.isStatic then
+    if !recv.isLVal then
+      throw s!"cannot call mutating method '{declCls}::{meth}' on rvalue"
+    ctx.checkNotFrozenExpr recv.expr
+  if isArrow && recv.expr == .thisExpr && !winner.isConst && !winner.isStatic then
+    ctx.checkNotFrozenVar "this"
+  let mut paddedArgs : List TypedExpr := targs
+  for p in winner.params.drop targs.length do
+    let some defE := p.defaultVal | throw "internal error: missing default method argument"
+    let defCtx := {
+      ctx with curNs := declCi.nsPath, curUsings := clsScopeUsingsPrep ctx.sym declCi
+    }
+    let td ← chk defCtx defE
+    paddedArgs := paddedArgs ++ [td]
+  let fullSigParams := methodFullParamsStd ctx.sym declCi winner
+  let mut finalExprs : List CppExpr := []
+  for idx in [:winner.params.length] do
+    let p := winner.params[idx]!
+    let a := paddedArgs[idx]!
+    let fullIdx := if winner.isStatic then idx else idx + 1
+    let abi? := match p.ty.ty with
+      | .ref inner =>
+        some (fnParamRefAbiForSig ctx.sym winner.hasMutableReinterpret winner.retTy
+          fullSigParams fullIdx inner)
+      | _ => none
+    let ce ← checkStdOrBaseCompat ctx.sym p.ty a s!"argument to '{declCls}::{meth}'" abi?
+    if !p.ty.isAnyRef then
+      checkValueInitMoveCopy ctx.sym p.ty a s!"argument to '{declCls}::{meth}'"
+      extra.checkCopyable ctx p.ty
+    finalExprs := finalExprs ++ [ce]
+  if winner.isStatic then
+    pure (some {
+      expr := .call [winner.mangledName] true finalExprs
+      ty := winner.retTy, isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
+    })
+  else
+    let isThisCtorDtor := isArrow && recv.expr == .thisExpr && ctx.inCtorOrDtor
+    let canDevirt :=
+      !winner.isVirtual || recvCi.isFinal || winner.isFinal || isThisCtorDtor ||
+        (!isArrow && !recv.ty.isRef)
+    if canDevirt then
+      if winner.isPureVirtual then
+        throw (s!"cannot call pure virtual method '{declCls}::{meth}' statically " ++
+          "(e.g. inside constructor or destructor)")
+      let projRecv : CppExpr :=
+        if clsCanon == declCls || recv.expr == .thisExpr then recv.expr
+        else
+          match baseChainDepth ctx.sym clsCanon declCls with
+          | some (d + 1) =>
+            if isArrow then
+              let b0 := CppExpr.arrow recv.expr "__base"
+              let bk := (List.range d).foldl (fun acc _ => .field acc "__base") b0
+              .unary .addrOf bk
+            else
+              (List.range (d + 1)).foldl (fun acc _ => .field acc "__base") recv.expr
+          | _ => recv.expr
+      let callExpr :=
+        if isArrow then CppExpr.arrowMethodCall projRecv winner.mangledName finalExprs
+        else CppExpr.methodCall projRecv winner.mangledName finalExprs
+      pure (some {
+        expr := callExpr, ty := winner.retTy
+        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
+      })
+    else
+      let vtag := mkVirtDispatchTag clsCanon winner.mangledName
+      let callExpr :=
+        if isArrow then CppExpr.arrowMethodCall recv.expr vtag finalExprs
+        else CppExpr.methodCall recv.expr vtag finalExprs
+      pure (some {
+        expr := callExpr, ty := winner.retTy
+        isLVal := winner.retTy.isRef, isMemBacked := winner.retTy.isRef
+      })
 
 /-! ## Public `overloadHooks : ResolveHooks` -/
 
@@ -1494,7 +1661,19 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
       return some v
     if isArrow && !(recv.ty.stripRef.ty matches .ptr _) then
       if let some ptrTe ← resolveArrowOpChain? ctx recv then
-        return ← (extra.compose (mkOverloadHooks extra)).resolveMethodCall ctx ptrTe meth true targs
+        let ovSelf := mkOverloadHooks extra
+        return ← (ovSelf.compose extra).resolveMethodCall ctx ptrTe meth true targs
+    let ovSelf := mkOverloadHooks extra
+    let defHooks : ResolveHooks := {
+      extra.compose ovSelf with
+      resolveMethodCall := fun c r m a ts => do
+        match ← ovSelf.resolveMethodCall c r m a ts with
+        | some v => pure (some v)
+        | none => extra.resolveMethodCall c r m a ts
+    }
+    if let some v ← resolveStdArgClassMethodRanked? extra (checkExpr defHooks)
+        ctx recv meth isArrow targs then
+      return some v
     pure none
 
   resolveBinaryOp := fun ctx op tl tr => do
@@ -1569,6 +1748,9 @@ partial def mkOverloadHooks (extra : ResolveHooks := {}) : ResolveHooks := {
     resolveUserOperator? ctx ovOp opStr [ts]
 
   resolveIndex := fun ctx ta ti => do
+    if ta.fromConstPtrInt || ti.fromConstPtrInt then
+      throw ("cannot index pointer/array/span with integer derived from 'const' pointer " ++
+        "(breaks immutable safety)")
     match ta.ty.stripRef.ty with
     | .span elem =>
       let it := unwrapUnscopedEnumTy ctx.sym ti.ty.stripRef.ty

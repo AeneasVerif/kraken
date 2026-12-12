@@ -8,6 +8,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepInfer
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -33,137 +34,6 @@ public section
 namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
-
-/-! ## 0. Shared `cpp0::function_ref`, Hierarchy & Alias-Scan Helpers -/
-
-def fnRefSigMethName : String := "__fnref_sig"
-def fnRefCtorSentinelPfx : String := "__cpp0_fnref_ctor__:"
-def fnRefCallSentinelPfx : String := "__cpp0_fnref_call__:"
-def fnRefBindNullPfx : String := "__cpp0_fnref_bind_null__:"
-def fnRefBindStaticPfx : String := "__cpp0_fnref_bind_static__:"
-def fnRefBindObjPfx : String := "__cpp0_fnref_bind_obj__:"
-def fnRefBindTempPfx : String := "__cpp0_fnref_bind_temp__:"
-
-def mkFnRefCtorSentinel (cls : String) : String := s!"{fnRefCtorSentinelPfx}{cls}"
-def mkFnRefCallSentinel (cls : String) : String := s!"{fnRefCallSentinelPfx}{cls}"
-def mkFnRefBindNullSentinel (cls : String) : String := s!"{fnRefBindNullPfx}{cls}"
-def mkFnRefBindStaticSentinel (cls tgt : String) : String := s!"{fnRefBindStaticPfx}{cls}:{tgt}"
-def mkFnRefBindObjSentinel (cls callableCls opCallMangled : String) (isConst : Bool) : String :=
-  s!"{fnRefBindObjPfx}{cls}:{callableCls}:{opCallMangled}:{if isConst then "1" else "0"}"
-def mkFnRefBindTempSentinel (cls callableCls opCallMangled : String) : String :=
-  s!"{fnRefBindTempPfx}{cls}:{callableCls}:{opCallMangled}"
-
-/-- Recognize whether `qt` names a synthesized `__cpp0_fnref_*` handle struct. -/
-def isFnRefStructQual (qt : QualType) : Bool :=
-  match qt.stripRef.ty with
-  | .structTag [cls] _ | .named [cls] _ => cls.startsWith fnRefClsPrefix
-  | _ => false
-
-/-- Recognize a synthesized `struct __cpp0_fnref_<sigKey>` type in `sym`, returning
-`(clsName, retTy, paramTys)` from its marker `__fnref_sig` method. -/
-def lookupFnRefSig? (sym : SymbolTable) (qt : QualType) :
-    Option (String × QualType × List QualType) :=
-  match qt.stripRef.ty with
-  | .structTag [cls] _ | .named [cls] _ =>
-    if cls.startsWith fnRefClsPrefix then
-      match sym.classes.get? cls with
-      | some ci =>
-        match ci.methods.get? fnRefSigMethName with
-        | some [mi] => some (cls, mi.retTy, mi.params.map (·.ty))
-        | _ => none
-      | none => none
-    else none
-  | _ => none
-
-/-- Walk `clsCanon` and its single-inheritance ancestors to find `(declCls, declCi, overloads)`
-for member function `meth`. -/
-def lookupMethodsInHierarchyPrep (sym : SymbolTable) (clsCanon meth : String) :
-    Option (String × ClassInfo × List MethodInfo) := do
-  let ci ← sym.classes.get? clsCanon
-  for anc in clsCanon :: ci.ancestors do
-    if let some ancCi := sym.classes.get? anc then
-      let cands := ancCi.methods.getD meth []
-      if !cands.isEmpty then
-        return (anc, ancCi, cands)
-  none
-
-/-- Select and validate the `operator()` (`__op_call`) overload on `callableCls` for binding to
-`cpp0::function_ref<retTy(paramTys...)>`, enforcing member access, `= delete`, pure-virtual
-devirtualization safety, and non-const preference over const twins on non-const objects. -/
-def selectFnRefOpCall (sym : SymbolTable) (enclosingCls? : Option String) (callableCls : String)
-    (srcIsConst srcIsLVal : Bool) (retTy : QualType) (paramTys : List QualType)
-    (ctxDesc : String) : Except String MethodInfo := do
-  let some ci := sym.classes.get? callableCls
-    | throw s!"{ctxDesc}: unknown callable class '{callableCls}' for cpp0::function_ref"
-  let some (declCls, _, callCands) := lookupMethodsInHierarchyPrep sym callableCls "__op_call"
-    | throw (s!"{ctxDesc}: callable '{callableCls}' has no matching 'operator()' " ++
-        "for cpp0::function_ref")
-  let sigHits := callCands.filter fun mi =>
-    fnPtrSigsMatch sym retTy paramTys mi.retTy (mi.params.map (·.ty))
-  let usable := if srcIsConst then sigHits.filter (·.isConst) else sigHits
-  let opMi ← match usable with
-    | [] =>
-      if !sigHits.isEmpty && srcIsConst then
-        throw (s!"{ctxDesc}: cannot bind const callable '{callableCls}' with non-const " ++
-          "'operator()' to cpp0::function_ref")
-      throw (s!"{ctxDesc}: callable '{callableCls}' has no matching 'operator()' " ++
-        "for cpp0::function_ref")
-    | [m] => pure m
-    | [m1, m2] =>
-      if !srcIsConst && m1.isConst != m2.isConst then
-        pure (if !m1.isConst then m1 else m2)
-      else
-        throw (s!"{ctxDesc}: ambiguous 'operator()' overload on '{callableCls}' " ++
-          "for cpp0::function_ref")
-    | _ =>
-      throw (s!"{ctxDesc}: ambiguous 'operator()' overload on '{callableCls}' " ++
-        "for cpp0::function_ref")
-  checkMemberAccess sym enclosingCls? declCls opMi.access s!"method '{declCls}::operator()'"
-  if (sym.fnByMangled.get? opMi.mangledName).map (·.isDeleted) == some true then
-    throw s!"{ctxDesc}: cannot bind deleted 'operator()' of '{declCls}' to cpp0::function_ref"
-  let canVirt :=
-    srcIsLVal && ci.isPolymorphic && opMi.isVirtual && !ci.isFinal && !opMi.isFinal &&
-      opMi.vtableName.isSome
-  if opMi.isPureVirtual && !canVirt then
-    throw s!"{ctxDesc}: cannot bind pure virtual '{declCls}::operator()' to cpp0::function_ref"
-  pure opMi
-
-/-- Compare two parameter lists modulo top-level `const` qualifiers. -/
-def paramDeclsMatchPrep (a b : List ParamDecl) : Bool :=
-  a.length == b.length &&
-  (a.zip b).all fun (pa, pb) =>
-    { pa.ty with isConst := false } == { pb.ty with isConst := false }
-
-def shortSymNamePrep (nm : String) : String :=
-  (nm.splitOn "__").getLastD nm
-
-partial def unwrapCastTypedefPrep (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 8) : Option QualType :=
-  if fuel == 0 then none
-  else match qt.ty with
-  | .named p isG =>
-    let nm := manglePath p
-    match sym.typedefs.get? nm with
-    | some tgt => unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst }
-        (fuel - 1)
-    | none =>
-      if isG then some qt
-      else match sym.typedefs.toList.find? (fun (k, _) => keyMatchesPathPrep p false k) with
-        | some (_, tgt) =>
-          unwrapCastTypedefPrep sym { tgt with isConst := qt.isConst || tgt.isConst } (fuel - 1)
-        | none => some qt
-  | _ => some qt
-
-/-- True iff `e` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def exprHasBareThisEscape : CppExpr → Bool
-  | .thisExpr => true
-  | .arrow .thisExpr _ => false
-  | .arrowMethodCall .thisExpr _ as => as.any exprHasBareThisEscape
-  | e => AstMap.anyExprChildren exprHasBareThisEscape e
-
-/-- True iff `s` lets bare `this` escape (beyond direct `this->field` / `this->meth(...)`). -/
-partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
-  AstMap.anyStmtChildren exprHasBareThisEscape (fun _ => false) stmtHasBareThisEscape s
 
 /-! ## 1. Address-Taken & Reference-Bound Local Scanner -/
 
@@ -215,103 +85,6 @@ private def constRefNeedsMemBacking (sym : SymbolTable) : Nat → QualType → B
               | none => true
       | _ => true
 
-def lookupClassInfoByPath? (sym : SymbolTable) (p : List String) : Option ClassInfo :=
-  let key := manglePath p
-  match sym.classes.get? key with
-  | some ci => some ci
-  | none =>
-    match p.getLast? with
-    | some raw =>
-      match sym.classes.toList.filterMap fun (_, ci) =>
-          if ci.rawName == raw then some ci else none with
-      | [ci] => some ci
-      | _ => none
-    | none => none
-
-def lookupClassOfQualPrep? (sym : SymbolTable) (qt : QualType) : Option ClassInfo :=
-  match qt.stripRef.ty with
-  | .structTag p _ | .unionTag p _ | .named p _ => lookupClassInfoByPath? sym p
-  | _ => none
-
-def lookupFieldTyInClass? (sym : SymbolTable) (ci : ClassInfo) (fld : String) :
-    Option QualType :=
-  (ci.canonName :: ci.ancestors).findSome? fun anc =>
-    (sym.classes.get? anc).bind fun aci =>
-      (aci.fields.find? fun f => f.name == fld && f.name != "__base").map (·.ty)
-
-partial def inferSimpleExprTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (e : CppExpr) : Option QualType :=
-  match e with
-  | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))
-  | .floatLit _ => some (QualType.plain .f64)
-  | .boolLit _ => some (QualType.plain .bool)
-  | .nullptr => some (QualType.plain .nullptrTy)
-  | .var nm => localTys.get? nm
-  | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some ty
-  | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ =>
-    some (QualType.plain CppType.u64)
-  | .stdMove sub => (inferSimpleExprTy? sym localTys sub).map (·.stripRef)
-  | .ctorCall ty _ => some { ty with isConst := false }
-  | .field b fld =>
-    (inferSimpleExprTy? sym localTys b).bind fun bt =>
-      (lookupClassOfQualPrep? sym bt).bind fun ci =>
-        lookupFieldTyInClass? sym ci fld
-  | .arrow p fld =>
-    (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      (unwrapCastTypedefPrep sym pt.stripRef).bind fun upt =>
-        match upt.ty with
-        | .ptr inn | .uniquePtr inn =>
-          (unwrapCastTypedefPrep sym inn).bind fun uinn =>
-            (lookupClassOfQualPrep? sym uinn).bind fun ci =>
-              lookupFieldTyInClass? sym ci fld
-        | _ => none
-  | .index a _ =>
-    (inferSimpleExprTy? sym localTys a).bind fun aty =>
-      (unwrapCastTypedefPrep sym aty.stripRef).bind fun uaty =>
-        match uaty.ty with
-        | .ptr el | .array el _ | .span el | .boringArray el | .inplaceVector el _ => some el
-        | _ => none
-  | .unary .deref p =>
-    (inferSimpleExprTy? sym localTys p).bind fun pt =>
-      (unwrapCastTypedefPrep sym pt.stripRef).bind fun upt =>
-        match upt.ty with
-        | .ptr inn | .uniquePtr inn => some inn
-        | _ => none
-  | .unary .addrOf sub =>
-    (inferSimpleExprTy? sym localTys sub).map fun st => QualType.plain (.ptr st.stripRef)
-  | .call fn _ _ =>
-    let stem := manglePath fn
-    if fn.length == 1 && fn.head!.startsWith fnRefCtorSentinelPfx then
-      let cls := (fn.head!.drop fnRefCtorSentinelPfx.length).toString
-      some (QualType.plain (.structTag [cls] false))
-    else if fn.length == 1 && fn.head!.startsWith fnRefCallSentinelPfx then
-      let cls := (fn.head!.drop fnRefCallSentinelPfx.length).toString
-      (lookupFnRefSig? sym (QualType.plain (.structTag [cls] false))).map (·.2.1)
-    else match sym.fnByMangled.get? stem with
-      | some fi => some fi.retTy
-      | none =>
-        match sym.fnOverloads.getD stem [] with
-        | [fi] => some fi.retTy
-        | _ =>
-          match fn.getLast? with
-          | some raw =>
-            match sym.fnOverloads.getD raw [] with
-            | [fi] => some fi.retTy
-            | _ => c0BuiltinRetTy? raw
-          | none => none
-  | .methodCall o meth _ | .arrowMethodCall o meth _ =>
-    let isArr := e matches .arrowMethodCall _ _ _
-    (inferSimpleExprTy? sym localTys o).bind fun ot =>
-      let recv? := if isArr then
-          match ot.stripRef.ty with | .ptr inn | .uniquePtr inn => some inn | _ => none
-        else some ot.stripRef
-      recv?.bind fun rt =>
-        (lookupClassOfQualPrep? sym rt).bind fun ci =>
-          match lookupMethodsInHierarchyPrep sym ci.canonName meth with
-          | some (_, _, [mi]) => some mi.retTy
-          | _ => none
-  | _ => none
-
 private partial def inferSimpleLValTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (lv : CppLVal) : Option QualType :=
   match lv with
@@ -336,42 +109,6 @@ private partial def inferSimpleLValTy? (sym : SymbolTable) (localTys : Std.HashM
   | .exprDot b fld =>
     (inferSimpleExprTy? sym localTys b).bind fun bt =>
       (lookupClassOfQualPrep? sym bt).bind fun ci => lookupFieldTyInClass? sym ci fld
-
-def deduceSimpleAutoTy? (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (declTy : QualType) (initE : CppExpr) : Option QualType :=
-  (inferSimpleExprTy? sym localTys initE).map fun ti =>
-    let iv := ti.stripRef
-    match declTy.ty with
-    | .auto => { ty := iv.ty, isConst := declTy.isConst }
-    | .ref inner =>
-      if inner.ty == .auto then
-        QualType.plain (.ref { ty := iv.ty, isConst := inner.isConst || iv.isConst })
-      else declTy
-    | .ptr inner =>
-      if inner.ty == .auto then
-        match iv.ty with
-        | .ptr pEl | .array pEl _ =>
-          { ty := .ptr { pEl with isConst := inner.isConst || pEl.isConst },
-            isConst := declTy.isConst }
-        | _ => declTy
-      else declTy
-    | _ => declTy
-
-/-- Update block-scoped `localTys` for a structured-binding declaration. -/
-def bindStructBindLocalTys (sym : SymbolTable) (localTys : Std.HashMap String QualType)
-    (vars : List StructBindVar) (initE : CppExpr) : Std.HashMap String QualType :=
-  let elemTys? : Option (List QualType) :=
-    (inferSimpleExprTy? sym localTys initE).bind fun dt =>
-      match dt.stripRef.ty with
-      | .tuple ts => some ts
-      | _ => (lookupClassOfQualPrep? sym dt).map fun ci =>
-          (ci.fields.filter fun f => f.name != "__base").map (·.ty)
-  (List.range vars.length).foldl (fun acc i =>
-    let v := vars[i]!
-    if v.isDiscard then acc
-    else match elemTys?.bind (·[i]?) with
-      | some et => acc.insert v.name et
-      | none => acc.erase v.name) localTys
 
 private def refDeclNeedsMemBacking (sym : SymbolTable) (localTys : Std.HashMap String QualType)
     (inner : QualType) (initE : CppExpr) : Bool :=
@@ -969,24 +706,6 @@ private def isInlineArrayExprEsc (ctx : EscapeCtx) (e : CppExpr) : Bool :=
     | .var nm => ctx.localArrays.contains nm || ctx.localInplaceVecs.contains nm
     | .field _ fld | .arrow _ fld => fldIsInlineArrInSym ctx.sym fld
     | _ => false
-
-private def lookupCtorParamsPrep? (sym : SymbolTable) (fnNm : String) :
-    Option (List ParamDecl) :=
-  match sym.fnByMangled.get? fnNm with
-  | some fi => some fi.params
-  | none =>
-    let (stem, isMem) : String × Bool :=
-      if fnNm.endsWith "__mem" then ((fnNm.dropEnd 5).toString, true)
-      else if fnNm.endsWith "__val" then ((fnNm.dropEnd 5).toString, false)
-      else if fnNm.endsWith "__sroa" then ((fnNm.dropEnd 6).toString, false)
-      else (fnNm, false)
-    sym.classes.toList.findSome? fun (clsNm, ci) =>
-      (ci.ctors.find? (·.mangledName == stem)).map fun c =>
-        if isMem then
-          let thisP : ParamDecl :=
-            { ty := QualType.plain (.ptr (QualType.plain (.structTag [clsNm] false))) }
-          thisP :: c.params
-        else c.params
 
 private def resolveMethodFnInfo? (sym : SymbolTable) (meth : String) : Option FnInfo :=
   let realM := stripVDispTag meth
@@ -1947,8 +1666,7 @@ private partial def checkEscapeCallsInExpr (ctx0 : EscapeCtx) (e : CppExpr) :
     let mut cur := ctx0
     for a in args do cur ← checkEscapeCallsInExpr cur a
     let fnNm := manglePath fn
-    let fi? := cur.sym.fnByMangled.get? fnNm
-    let pTys? := fi?.map fun fi => fi.params.map (·.ty)
+    let pTys? := (lookupCtorParamsPrep? cur.sym fnNm).map (·.map (·.ty))
     let sum? := lookupSummaryForCall? cur.sym cur.fnEffs fn
     checkCallEscapeEffects cur (some fnNm) sum? pTys? false args
   | .methodCall obj meth args | .arrowMethodCall obj meth args =>

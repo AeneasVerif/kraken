@@ -105,7 +105,7 @@ private def isConstPtrOrArrVal (sym : SymbolTable) (qt : QualType) : Bool :=
   match unwrapUnscopedEnum sym qt.ty with
   | .ptr inner => inner.isConst || qualTypeHasConstPointee sym inner
   | .array elem _ => qt.isConst || elem.isConst || qualTypeHasConstPointee sym elem
-  | _ => false
+  | _ => qualTypeHasConstPointee sym qt
 
 private partial def ptrTargetHasNonConstLevel (qt : QualType) : Bool :=
   if !qt.isConst then true
@@ -119,12 +119,18 @@ def checkNoMutableConstTableCast (ctx : CheckCtx) (rty : QualType)
   let srcTy := unwrapUnscopedEnum ctx.sym srcVal.ty
   let tgtTy := unwrapUnscopedEnum ctx.sym rty.ty
   if isConstTableRootedExpr ctx ts.expr then
-    match srcTy, tgtTy with
-    | .ptr _, .int _ _ | .array _ _, .int _ _
-    | .ptr _, .enumTag _ _ | .array _ _, .enumTag _ _ =>
-      throw ("cannot cast read-only constant table pointer to integer/enum " ++
-        "(breaks immutable rodata safety)")
-    | _, _ => pure ()
+    let srcHasConst := (srcTy matches .ptr _ | .array _ _) ||
+      qualTypeHasConstPointee ctx.sym srcVal
+    if srcHasConst then
+      match tgtTy with
+      | .int _ _ | .enumTag _ _ =>
+        throw ("cannot cast read-only constant table pointer/handle to integer/enum " ++
+          "(breaks immutable rodata safety)")
+      | _ =>
+        if srcTy != tgtTy && !(rty.ty matches .ptr _ | .ref _ | .rvalRef _) &&
+            qualTypeHasWritableOrInt ctx.sym rty then
+          throw ("cannot cast read-only constant table handle to writable/integer value " ++
+            "(breaks immutable rodata safety)")
     match rty.ty with
     | .ptr inner | .ref inner | .rvalRef inner =>
       if ptrTargetHasNonConstLevel inner then
@@ -590,11 +596,11 @@ mutual
     | .index arr idx =>
       let ta ← checkExpr hooks ctx arr
       let ti ← checkExpr hooks ctx idx
-      if let some hooked ← hooks.resolveIndex ctx ta ti then
-        return hooked
       if ta.fromConstPtrInt || ti.fromConstPtrInt then
         throw ("cannot index pointer/array with integer derived from 'const' pointer " ++
           "(breaks immutable safety)")
+      if let some hooked ← hooks.resolveIndex ctx ta ti then
+        return hooked
       let aVal := ta.ty.stripRef
       match aVal.ty with
       | .ptr elem =>

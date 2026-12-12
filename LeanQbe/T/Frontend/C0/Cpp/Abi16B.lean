@@ -180,11 +180,10 @@ partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
         let ownHas := subCi.fields.any fun f =>
           qualTypeHasConstPointee sym f.ty (fuel - 1) (subNm :: seen)
         ownHas ||
-        (subCi.isPolymorphic &&
-          sym.classes.toList.any fun (derNm, derCi) =>
-            derCi.ancestors.contains subNm && !seen.contains derNm &&
-            derCi.fields.any fun f =>
-              qualTypeHasConstPointee sym f.ty (fuel - 1) (derNm :: subNm :: seen))
+        sym.classes.toList.any fun (derNm, derCi) =>
+          derCi.ancestors.contains subNm && !seen.contains derNm &&
+          derCi.fields.any fun f =>
+            qualTypeHasConstPointee sym f.ty (fuel - 1) (derNm :: subNm :: seen)
       | none =>
         match sym.typedefs.get? subNm with
         | some tgt => qualTypeHasConstPointee sym tgt (fuel - 1) (subNm :: seen)

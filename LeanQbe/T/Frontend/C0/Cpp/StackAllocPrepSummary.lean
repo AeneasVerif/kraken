@@ -624,13 +624,31 @@ private def markCallArgsImplicitAddr (acc0 : Std.HashSet String)
   | none =>
     args.foldl (fun acc a => (sumRootVarsOfLValExpr a).foldl Std.HashSet.insert acc) acc0
 
+def lookupCtorParamsPrep? (sym : SymbolTable) (fnNm : String) :
+    Option (List ParamDecl) :=
+  match sym.fnByMangled.get? fnNm with
+  | some fi => some fi.params
+  | none =>
+    let (stem, isMem) : String × Bool :=
+      if fnNm.endsWith "__mem" then ((fnNm.dropEnd 5).toString, true)
+      else if fnNm.endsWith "__val" then ((fnNm.dropEnd 5).toString, false)
+      else if fnNm.endsWith "__sroa" then ((fnNm.dropEnd 6).toString, false)
+      else (fnNm, false)
+    sym.classes.toList.findSome? fun (clsNm, ci) =>
+      (ci.ctors.find? (·.mangledName == stem)).map fun c =>
+        if isMem then
+          let thisP : ParamDecl :=
+            { ty := QualType.plain (.ptr (QualType.plain (.structTag [clsNm] false))) }
+          thisP :: c.params
+        else c.params
+
 private def resolveCallParamsForAddr? (sym : SymbolTable) (fn : List String) :
     Option (List ParamDecl) :=
   match fn with
   | [s] =>
     if s.startsWith "__cpp0_fnref_bind" || s.startsWith "__cpp0_fnref_ctor" then none
-    else (sym.fnByMangled.get? s).map (·.params)
-  | _ => (sym.fnByMangled.get? (manglePath fn)).map (·.params)
+    else lookupCtorParamsPrep? sym s
+  | _ => lookupCtorParamsPrep? sym (manglePath fn)
 
 private def resolveMethodParamsForAddr? (sym : SymbolTable) (meth : String) :
     Option (List ParamDecl) :=
@@ -845,6 +863,28 @@ private partial def lvalToExprSum : CppLVal → CppExpr
   | .dot b fld => .field (lvalToExprSum b) fld
   | .exprDot b fld => .field b fld
 
+private partial def thisMemberFieldChain? (localVars classFields : Std.HashSet String) :
+    CppExpr → Option (List String)
+  | .arrow .thisExpr fld => some [fld]
+  | .var fld => if !localVars.contains fld && classFields.contains fld then some [fld] else none
+  | .field (.unary .deref .thisExpr) fld => some [fld]
+  | .field b fld => (thisMemberFieldChain? localVars classFields b).map (· ++ [fld])
+  | .index b _ => thisMemberFieldChain? localVars classFields b
+  | _ => none
+
+private def thisMemberFieldKeys (flds : List String) : List String :=
+  let rec go (pfx : List String) : List String → List String
+    | [] => []
+    | f :: rest =>
+      let cur := pfx ++ [f]
+      s!"this->{String.intercalate "." cur}" :: go cur rest
+  go [] flds
+
+private def lookupThisMemberKey? (c : SumCtx) (flds : List String) : Option String :=
+  (thisMemberFieldKeys flds).reverse.find? fun fk =>
+    c.varDirect.contains fk || c.varDeref.contains fk ||
+    c.localPts.contains fk || c.localPtsUnk.contains fk
+
 mutual
   private partial def sumAddrOfLValExprTargets (c : SumCtx) (e : CppExpr) :
       List String × Bool :=
@@ -883,7 +923,11 @@ mutual
     | _ => sumExprLocalTargets c e
 
   private partial def sumExprLocalTargets (c : SumCtx) (e : CppExpr) : List String × Bool :=
-    match e with
+    if let some flds := thisMemberFieldChain? c.localVars c.classFields e then
+      match lookupThisMemberKey? c flds with
+      | some fk => (c.localPts.getD fk [], c.localPtsUnk.contains fk)
+      | none => ([], false)
+    else match e with
     | .nullptr | .intLit _ _ _ | .floatLit _ | .boolLit _
     | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _ | .thisExpr => ([], false)
     | .var nm =>
@@ -991,7 +1035,15 @@ mutual
     | _ => ([], [])
 
   private partial def sumExprFlow (c : SumCtx) (e : CppExpr) : List Nat × List Nat :=
-    match e with
+    if let some flds := thisMemberFieldChain? c.localVars c.classFields e then
+      match lookupThisMemberKey? c flds with
+      | some fk =>
+        let (ld, ldr) := sumLocalPtsFlow c (c.localPts.getD fk []) (c.localPtsUnk.contains fk)
+        (dedupNat (c.varDirect.getD fk [] ++ ld),
+         dedupNat (0 :: c.varDeref.getD fk [] ++ ldr))
+      | none =>
+        ([], dedupNat (0 :: c.varDeref.getD "this" []))
+    else match e with
     | .sizeofExpr _ | .sizeofTy _ | .alignofTy _ | .offsetof _ _
     | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr => ([], [])
     | .thisExpr => (dedupNat (0 :: c.varDirect.getD "this" []), c.varDeref.getD "this" [])
@@ -1179,29 +1231,45 @@ private def collectDeepDstParams (c : SumCtx) (dd ddr : List Nat) (allVis : List
   return out
 
 private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
-    (allArgs : List CppExpr) (isMethodValRecv : Bool := false) : SumCtx := Id.run do
+    (allArgs : List CppExpr) (isMethodValRecv : Bool := false)
+    (paramTys? : Option (List QualType) := none) : SumCtx := Id.run do
   let mut c := c0
   let mut p2p : List (Nat × Nat) := []
   let mut pd2p : List (Nat × Nat) := []
   let mut pdeep : List (Nat × Nat) := []
   let mut pddeep : List (Nat × Nat) := []
   let mut esc : List Nat := []
+  let isRefAt (idx : Nat) : Bool :=
+    (idx == 0 && isMethodValRecv) ||
+    ((paramTys?.bind (·[idx]?)).map (·.isAnyRef) == some true)
+  let srcFlow (c : SumCtx) (si : Nat) (sArg : CppExpr) : List Nat × List Nat :=
+    if isRefAt si then
+      let (ad, adr) := sumExprFlow c (.unary .addrOf sArg)
+      let (vd, vdr) := sumExprFlow c sArg
+      (dedupNat (ad ++ vd), dedupNat (adr ++ vdr))
+    else sumExprFlow c sArg
   let dstTargets (c : SumCtx) (di : Nat) (dArg : CppExpr) : List String × Bool :=
     if di == 0 && isMethodValRecv then
       let rs := rootVarsOfFieldChain dArg
       (dedupStr rs, rs.isEmpty)
+    else if isRefAt di then
+      sumAddrOfLValExprTargets c dArg
     else sumExprLocalTargets c dArg
+  let dstFlow (c : SumCtx) (di : Nat) (dArg : CppExpr) : List Nat × List Nat :=
+    if isRefAt di then sumAddrOfLValExprFlow c dArg
+    else sumExprFlow c dArg
   for (si, di) in cs.paramToParam do
     if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
-      let (sd, sdr) := sumExprFlow c sArg
-      let (dd, ddr) := sumExprFlow c dArg
+      let (sd, sdr) := srcFlow c si sArg
+      let (dd, ddr) := dstFlow c di dArg
       for d in dd do
         for s in sd do p2p := (s, d) :: p2p
         for s in sdr do pd2p := (s, d) :: pd2p
       for d in ddr do
         for s in sd do pdeep := (s, d) :: pdeep
         for s in sdr do pddeep := (s, d) :: pddeep
-      let (sLocTgts, sLocUnk) := sumExprLocalTargets c sArg
+      let (sLocTgts, sLocUnk) :=
+        if isRefAt si then sumAddrOfLValExprTargets c sArg else sumExprLocalTargets c sArg
       let (dTgts, dUnk) := dstTargets c di dArg
       for tgt in dTgts do
         c := c.addDirect tgt sd |>.addDeref tgt sdr |>.addLocalPts tgt sLocTgts
@@ -1213,7 +1281,7 @@ private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
     if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
       let (sd, sdr) := sumExprFlow c sArg
       let allS := dedupNat (sd ++ sdr)
-      let (dd, ddr) := sumExprFlow c dArg
+      let (dd, ddr) := dstFlow c di dArg
       for d in dd do
         for s in allS do pd2p := (s, d) :: pd2p
       for d in ddr do
@@ -1226,10 +1294,11 @@ private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
           c := c.addDeref lnm allS
   for (si, di) in cs.paramDeepStore do
     if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
-      let (sd, sdr) := sumExprFlow c sArg
+      let (sd, sdr) := srcFlow c si sArg
       let allS := dedupNat (sd ++ sdr)
-      let (sLocTgts, sLocUnk) := sumExprLocalTargets c sArg
-      let (dd, ddr) := sumExprFlow c dArg
+      let (sLocTgts, sLocUnk) :=
+        if isRefAt si then sumAddrOfLValExprTargets c sArg else sumExprLocalTargets c sArg
+      let (dd, ddr) := dstFlow c di dArg
       let (dTgts, dUnk) := dstTargets c di dArg
       let (allVis, deepTgts, deepUnk) := transitiveLocalPts c dTgts dUnk
       for d in collectDeepDstParams c dd ddr allVis deepUnk do
@@ -1245,7 +1314,7 @@ private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
     if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
       let (sd, sdr) := sumExprFlow c sArg
       let allS := dedupNat (sd ++ sdr)
-      let (dd, ddr) := sumExprFlow c dArg
+      let (dd, ddr) := dstFlow c di dArg
       let (dTgts, dUnk) := dstTargets c di dArg
       let (allVis, deepTgts, deepUnk) := transitiveLocalPts c dTgts dUnk
       for d in collectDeepDstParams c dd ddr allVis deepUnk do
@@ -1257,8 +1326,8 @@ private def applyCallSummaryToCtx (c0 : SumCtx) (cs : FnEscapeSummary)
           c := c.addDeref anm allS
   for si in cs.paramEscapesGlobal do
     if let some sArg := allArgs[si]? then
-      let (sd, _) := sumExprFlow c sArg
-      esc := esc ++ sd
+      let (sd, sdr) := srcFlow c si sArg
+      esc := esc ++ dedupNat (sd ++ sdr)
   c.addSummary {
     paramToParam := p2p, paramDerefToParam := pd2p
     paramDeepStore := pdeep, paramDerefDeepStore := pddeep
@@ -1359,19 +1428,11 @@ private def applyDstExprAssignToCtx (c0 : SumCtx) (dstE : CppExpr) (canCarry : B
     if rhsLocUnk then c := c.markLocalPtsUnk tgt
   if canCarry then
     let allR := dedupNat (rd ++ rdr)
-    match dstE with
-    | .arrow .thisExpr fld =>
-      let fk := s!"this->{fld}"
+    if let some flds := thisMemberFieldChain? c.localVars c.classFields dstE then
       c := c.addDeref "this" allR |>.addDeref "c0_this" allR
-        |>.addDirect fk rd |>.addDeref fk rdr |>.addLocalPts fk rhsLocTgts
-      if rhsLocUnk then c := c.markLocalPtsUnk fk
-    | .var fld =>
-      if !c.localVars.contains fld && c.classFields.contains fld then
-        let fk := s!"this->{fld}"
-        c := c.addDeref "this" allR |>.addDeref "c0_this" allR
-          |>.addDirect fk rd |>.addDeref fk rdr |>.addLocalPts fk rhsLocTgts
+      for fk in thisMemberFieldKeys flds do
+        c := c.addDirect fk rd |>.addDeref fk rdr |>.addLocalPts fk rhsLocTgts
         if rhsLocUnk then c := c.markLocalPtsUnk fk
-    | _ => pure ()
   if isUnk && (!rd.isEmpty || !rdr.isEmpty) then
     for nm in c.addrTakenLocals.toList do
       c := c.addDirect nm rd |>.addDeref nm rdr
@@ -1381,14 +1442,13 @@ private partial def scanSumCallsExpr (c0 : SumCtx) (e : CppExpr) : SumCtx :=
   let c1 := AstMap.foldExprChildren scanSumCallsExpr c0 e
   match e with
   | .call fn _ args =>
+    let fnNm := manglePath fn
+    let pTys? := (lookupCtorParamsPrep? c1.sym fnNm).map (·.map (·.ty))
     match lookupSummaryForCall? c1.sym c1.effs fn with
-    | some cs => applyCallSummaryToCtx c1 cs args
+    | some cs => applyCallSummaryToCtx c1 cs args false pTys?
     | none =>
-      let fnNm := manglePath fn
       if isKnownSafeExternalCall fnNm then c1
-      else
-        let pTys? := (c1.sym.fnByMangled.get? fnNm).map fun fi => fi.params.map (·.ty)
-        applyUnknownCallToCtx c1 pTys? false args
+      else applyUnknownCallToCtx c1 pTys? false args
   | .methodCall obj meth args | .arrowMethodCall obj meth args =>
     let isVal := e matches .methodCall _ _ _
     match lookupSummaryForMethod? c1.sym c1.effs none meth with
@@ -1484,14 +1544,13 @@ private partial def scanSumStmt (c0 : SumCtx) (s : CppStmt) : Except String SumC
     pure acc
   | .callStmt tgts fn _ args =>
     let c1 := args.foldl scanSumCallsExpr c0
+    let fnNm := manglePath fn
+    let pTys? := (lookupCtorParamsPrep? c1.sym fnNm).map (·.map (·.ty))
     let c2 := match lookupSummaryForCall? c1.sym c1.effs fn with
-      | some cs => applyCallSummaryToCtx c1 cs args
+      | some cs => applyCallSummaryToCtx c1 cs args false pTys?
       | none =>
-        let fnNm := manglePath fn
         if isKnownSafeExternalCall fnNm then c1
-        else
-          let pTys? := (c1.sym.fnByMangled.get? fnNm).map fun fi => fi.params.map (·.ty)
-          applyUnknownCallToCtx c1 pTys? false args
+        else applyUnknownCallToCtx c1 pTys? false args
     let (rd, rdr) := sumExprFlow c2 (.call fn false args)
     pure (tgts.foldl (fun acc t =>
       match t with
@@ -1625,14 +1684,18 @@ private partial def sumExprHasAnyCall : CppExpr → Bool
   | .call _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ | .callExpr _ _ => true
   | e => AstMap.anyExprChildren sumExprHasAnyCall e
 
+private partial def lvalIsThisMember (paramNms flds : Std.HashSet String) : CppLVal → Bool
+  | .arrow .thisExpr _ | .deref .thisExpr => true
+  | .var nm => !paramNms.contains nm && flds.contains nm
+  | .dot b _ => lvalIsThisMember paramNms flds b
+  | .index b _ | .exprDot b _ => (thisMemberFieldChain? paramNms flds b).isSome
+  | _ => false
+
 private partial def sumStmtMayInjectNonParamThisPtr (paramNms flds : Std.HashSet String) :
     CppStmt → Bool
   | .callStmt _ _ _ _ => true
   | .assign lv _ rhs =>
-    let isThisFld : Bool := match lv with
-      | .arrow .thisExpr _ => true
-      | .var nm => !paramNms.contains nm && flds.contains nm
-      | _ => false
+    let isThisFld := lvalIsThisMember paramNms flds lv
     let rhsPureParamOrLit : Bool := match rhs with
       | .var p => paramNms.contains p
       | .nullptr | .intLit _ _ _ | .boolLit _ | .floatLit _ => true
@@ -1751,18 +1814,20 @@ def computeFnEscapeEffects (sym : SymbolTable) (unit : CppUnit) :
                 | .nullptr | .intLit _ _ _ | .boolLit _ | .floatLit _ => false
                 | _ => true) ||
               (c.body.getD []).any (sumStmtMayInjectNonParamThisPtr paramNms flds)
-            let unresDeepOnThis := deepOnThis.filter fun si =>
-              !s0.paramToParam.any (fun (s', d') => s' == si && d' > 0) &&
-              !s0.paramDeepStore.any (fun (s', d') => s' == si && d' > 0)
-            let unresDerefDeepOnThis := derefDeepOnThis.filter fun si =>
-              !s0.paramDerefToParam.any (fun (s', d') => s' == si && d' > 0) &&
-              !s0.paramDerefDeepStore.any (fun (s', d') => s' == si && d' > 0)
+            let extraDeepOnThis := deepOnThis.flatMap fun si =>
+              paramIntoThis.filterMap fun di =>
+                if s0.paramToParam.contains (si, di) || s0.paramDeepStore.contains (si, di) then
+                  none
+                else some (si, di)
+            let extraDerefDeepOnThis := derefDeepOnThis.flatMap fun si =>
+              paramIntoThis.filterMap fun di =>
+                if s0.paramDerefToParam.contains (si, di) ||
+                    s0.paramDerefDeepStore.contains (si, di) then none
+                else some (si, di)
             let s : FnEscapeSummary := {
               s0 with
-              paramDeepStore := dedupPair (s0.paramDeepStore ++
-                unresDeepOnThis.flatMap fun si => paramIntoThis.map fun di => (si, di))
-              paramDerefDeepStore := dedupPair (s0.paramDerefDeepStore ++
-                unresDerefDeepOnThis.flatMap fun si => paramIntoThis.map fun di => (si, di))
+              paramDeepStore := dedupPair (s0.paramDeepStore ++ extraDeepOnThis)
+              paramDerefDeepStore := dedupPair (s0.paramDerefDeepStore ++ extraDerefDeepOnThis)
               paramEscapesGlobal := dedupNat (s0.paramEscapesGlobal ++
                 if thisMayHaveNonParamPtr then deepOnThis ++ derefDeepOnThis else [])
             }

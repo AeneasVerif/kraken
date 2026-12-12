@@ -49,6 +49,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Parser
 public import LeanQbe.T.Frontend.C0.Cpp.ParserStmt
 public import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
+public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepInfer
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
