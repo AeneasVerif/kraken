@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 
@@ -86,6 +87,11 @@ private def RsnProbeInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64)) 
   (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
     RsnArrsMem h ar_g vs.level vs.frame_trail mclr_g vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) m_p
 
+private def RsnGlueTail (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ array (t := i8) h.mark vs.mark ⋆
+    array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆ R
+
 private def RsnGlueLpInv (h : FullHdr) (vs : ArrVals) (hp : BitVec 64) (ext : List (BitVec 64))
     (R : Mem 64 → Prop) (glue0 : BitVec 64) (szNat : Nat) (checkStrict : Bool)
     (st : BitVec 64 × BitVec 32 × List (BitVec 32) × List (BitVec 32))
@@ -93,18 +99,20 @@ private def RsnGlueLpInv (h : FullHdr) (vs : ArrVals) (hp : BitVec 64) (ext : Li
   let (ng, k, ftrl1, mclr1) := st
   (if checkStrict then k.toNat ≤ szNat ∧ ng.toNat < glue0.toNat else True) ∧
   RsnGlueLoopInv h vs glue0 ng ftrl1 mclr1 ∧
-  (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-    RsnArrsMem h vs.arena vs.level ftrl1 mclr1 vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) ml
+  (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+    array (t := i32) h.frame_trail ftrl1 ⋆ array (t := i32) h.min_clr mclr1 ⋆
+    RsnGlueTail hp h ext vs R) ml
 
 private def RsnUnmInv (h : FullHdr) (vs : ArrVals) (hp : BitVec 64) (ext : List (BitVec 64))
     (R : Mem 64 → Prop) (ng : BitVec 64) (mclr1 : List (BitVec 32))
     (st : BitVec 64 × List (BitVec 32)) (mu : Mem 64) : Prop :=
   let (ui, ftrl2) := st
   RsnUnmarkInv h vs ng.toNat mclr1 ui ftrl2 ∧
-  (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-    RsnArrsMem h vs.arena vs.level ftrl2 mclr1 vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) mu
+  (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+    array (t := i32) h.frame_trail ftrl2 ⋆ array (t := i32) h.min_clr mclr1 ⋆
+    RsnGlueTail hp h ext vs R) mu
 
-private def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable def rsnGlueLoopsAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   (pAr pLvl pFtrl pMclr pCv pClvl glue0 : V i64) (rsn hdr0 szv : V i32)
   (Js : Tup L [[i32, i64]]) : Expr V L rs :=
   Expr.group (sig := [[i64, i32]]) (fun _ => Blocks.cons (fun p_32 =>
@@ -199,8 +207,9 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (href : rsn.toNat ∈ arenaClauseRefs h vs.arena)
     (hgl : RsnGlueLoopInv h vs ((arenaHdr vs.arena rsn.toNat &&& phGlueMask).setWidth 64)
       ng ftrl1 mclr1)
-    (hmb : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      RsnArrsMem h vs.arena vs.level ftrl1 mclr1 vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) m)
+    (hmb : (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+      array (t := i32) h.frame_trail ftrl1 ⋆ array (t := i32) h.min_clr mclr1 ⋆
+      RsnGlueTail hp h ext vs R) m)
     (hJ : ∀ st m_g, RsnGlueInv F0 F_cur cut hp h ext vs rsn R st m_g →
       J (st.2.2.1, st.2.2.2, ()) m_g) :
     let hdr0 := arenaHdr vs.arena rsn.toNat
@@ -215,7 +224,6 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hgl_lt : glue0.toNat < 2 ^ 19 := by
     dsimp only [glue0]; rw [bv32_setWidth64_toNat]; exact bv32_and_glue19_lt hdr0
   let UnmSt := BitVec 64 × List (BitVec 32)
-  dsimp only [RsnArrsMem] at hmb
   unfold rsnUnmarkLoopsAst
   refine wp_while_state1 (α := UnmSt) (fun st => st.1)
     (fun st => ng.toNat - st.1.toNat) (RsnUnmInv h vs hp ext R ng mclr1)
@@ -223,7 +231,6 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       sym => fsteps_nogrp; ftactic => exact hJu (0#64, ftrl1) m ⟨rsn_unmark_init hgl, hmb⟩)
     (fun Ju ⟨ui, ftrl2⟩ m_u ⟨hunm, hm_u⟩ ihu => by
       clear hmb
-      dsimp only [RsnArrsMem] at hm_u
       rw [Blocks.get_here]
       by_cases hui : ui.toNat < ng.toNat
       · have hstep := rsn_unmark_step hok hw hgl hunm hui
@@ -247,7 +254,7 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             refine ihu (ui + 1#64, ftrl3) _ (by
               dsimp only; rw [bv64_add1_toNat hstep.2.2.1]; omega) ?_
             refine ⟨by simpa only [pwLitMask] using hstep.2.2.2, ?_⟩
-            dsimp only [RsnArrsMem]; rw [hft3_eq]; framecalc
+            rw [hft3_eq]; framecalc
       · have hui_eq : ui = ng :=
           BitVec.eq_of_toNat_eq (Nat.le_antisymm hunm.2.1 (Nat.not_lt.mp hui))
         have hunm' : RsnUnmarkInv h vs ng.toNat mclr1 ng ftrl2 := hui_eq ▸ hunm
@@ -289,7 +296,7 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         simp only [hng_upd]
                         refine ⟨hhdr_u, hng_19, hupd.1, hgl.2.1, rsn_cutCore_min_clr hupd.2.1,
                           hupd.2.2.1, hupd.2.2.2, ?_⟩
-                        dsimp only [RsnArrsMem]
+                        unfold RsnGlueTail at *; dsimp only [RsnArrsMem]
                         rw [show phGlueMask = 524287#32 from rfl, ← hhdr_eq0]
                         framecalc
                   · have hng_upd : ¬ (0 < ng.toNat ∧ ng.toNat < glue0.toNat) :=
@@ -300,7 +307,9 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         refine hJf (hdr0, glue0) m_u ?_
                         simp only [hng_upd, ↓reduceIte]
                         exact ⟨rfl, hgl_lt, hal_arr, hgl.2.1, rsn_cutCore_min_clr hw, rfl,
-                          fun _ _ => ⟨rfl, rfl, rfl⟩, hm_u⟩
+                          fun _ _ => ⟨rfl, rfl, rfl⟩,
+                          by unfold RsnGlueTail at hm_u; dsimp only [RsnArrsMem]
+                             exact by framecalc using hm_u⟩
                 · have hng_upd : ¬ (0 < ng.toNat ∧ ng.toNat < glue0.toNat) :=
                     fun hc => hng0 hc.1
                   sym =>
@@ -309,7 +318,9 @@ private theorem rsn_unmark_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       refine hJf (hdr0, glue0) m_u ?_
                       simp only [hng_upd, ↓reduceIte]
                       exact ⟨rfl, hgl_lt, hal_arr, hgl.2.1, rsn_cutCore_min_clr hw, rfl,
-                        fun _ _ => ⟨rfl, rfl, rfl⟩, hm_u⟩))
+                        fun _ _ => ⟨rfl, rfl, rfl⟩,
+                        by unfold RsnGlueTail at hm_u; dsimp only [RsnArrsMem]
+                           exact by framecalc using hm_u⟩))
 
 private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -353,7 +364,6 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     exact rsn_unmark_loops_wp hok hw href hgl hmb hJ
   · intro B L ⟨ng, k, ftrl1, mclr1⟩ ml hB hL ⟨⟨hk_le, hng_lt⟩, hgl, hml⟩
     clear hm
-    dsimp only [RsnArrsMem] at hml
     rw [Blocks.get_here]
     by_cases hk_lt : k.toNat < szNat
     · have hk_lt_sv : k.toNat < szv.toNat := by rwa [hszv_nat]
@@ -366,8 +376,9 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       let StK := BitVec 64 × List (BitVec 32) × List (BitVec 32)
       let ContK : StK → Mem 64 → Prop := fun (ng', ftrl', mclr') m' =>
         ng'.toNat < glue0.toNat ∧ RsnGlueLoopInv h vs glue0 ng' ftrl' mclr' ∧
-        (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-          RsnArrsMem h vs.arena vs.level ftrl' mclr' vs.mark vs.tmp_lits vs.work_stk1 ⋆ R) m'
+        (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
+          array (t := i32) h.frame_trail ftrl' ⋆ array (t := i32) h.min_clr mclr' ⋆
+          RsnGlueTail hp h ext vs R) m'
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -499,7 +510,7 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp
                             ftactic =>
                               refine hB (ng + 1#64, k, ftrl2, mclr2) _ ⟨trivial, hgl'_inv, ?_⟩
-                              dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
+                              rw [hfl2_step, hmcl2_step]; framecalc
                         · have hng1_lt : (ng + 1#64).toNat < glue0.toNat := by
                             have : (ng + 1#64).toNat = ng.toNat + 1 := bv64_add1_toNat hst.2.1
                             omega
@@ -509,7 +520,7 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             fsteps_nogrp
                             ftactic =>
                               refine hJs1 (ng + 1#64, ftrl2, mclr2) _ ⟨hng1_lt, hgl'_inv, ?_⟩
-                              dsimp only [RsnArrsMem]; rw [hfl2_step, hmcl2_step]; framecalc
+                              rw [hfl2_step, hmcl2_step]; framecalc
                       · have hfl_nz :
                             (ftrl1[(vs.level[(vs.arena[rsn.toNat + k.toNat + 3]'(by omega) >>>
                               (1 : BitVec 32)).toNat]'hkl_step_lt).toNat]'(by
@@ -545,9 +556,9 @@ private theorem rsn_glue_loops_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         refine hL (0#64, 0#32, vs.frame_trail, vs.min_clr) _
           ⟨⟨Nat.zero_le _, Nat.lt_trans Nat.zero_lt_one (by simpa [glue0] using hgl_gt1)⟩,
             rsn_glue_init h vs glue0 hok.frame_trail_len hok.min_clr_len_arr, ?_⟩
-        dsimp only [RsnArrsMem]; exact hm
+        dsimp only [RsnArrsMem] at hm; unfold RsnGlueTail; exact by framecalc using hm
 
-private def rsnRedBlockAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable def rsnRedBlockAst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
   (hp pAr : V i64) (rsn hdr0 szv : V i32) (Js : Tup L [[i32]]) : Expr V L rs :=
   Expr.let_ { sig := [i32, i32], code := OpCode.and i32,
               args := (Arg.var hdr0, Arg.imm 4194304, ()) } fun p_23 =>
@@ -727,7 +738,7 @@ private theorem rsn_red_block_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           ⟨hm6, M6ExtW2aRel.refl ext, hal_arr, hok.min_clr_len_arr, hw, rfl,
             fun _ _ => ⟨rfl, rfl, rfl⟩, hm⟩
 
-private def rsnLitLoopAst {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def rsnLitLoopAst {V : Ty → Type} {L : List Ty → Type}
   (hp pAr : V i64) (rsn skip_var szv : V i32) : Expr V L [.bool] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.add i64, args := (Arg.var hp, Arg.imm 72, ()) }
     fun p_24 => Expr.load i64 (Arg.var p_24.fst) fun ld_5 =>
@@ -865,13 +876,19 @@ private abbrev rsnLoopProj : RsnLoopSt → Tup Val [i64, i64, i64, i64, i64, i32
   fun (i, _, _, _, mcl, tc, tl, ant, res) =>
     (ant, res, BitVec.ofNat 64 mcl, BitVec.ofNat 64 tc, BitVec.ofNat 64 tl, BitVec.ofNat 32 i, ())
 
+private def RsnLitTail (hp : BitVec 64) (h : FullHdr) (ext1 : List (BitVec 64))
+    (vs : ArrVals) (mclr1 : List (BitVec 32)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+    array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr1 ⋆ R
+
 private abbrev RsnLitInv (h : FullHdr) (vs : ArrVals) (hp : BitVec 64) (ext1 : List (BitVec 64))
     (ar1 mclr1 : List (BitVec 32)) (R : Mem 64 → Prop) (rsn skip_var : BitVec 32)
     (szNat : Nat) (st : RsnLoopSt) (m : Mem 64) : Prop :=
   let (i, mrkF, tmpF, ws1F, mclF, tcF, tlF, antF, resF) := st
   RsnLitLoopInv h vs rsn skip_var szNat i mrkF tmpF ws1F mclF tcF tlF antF resF ∧
-  (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-    RsnArrsMem h ar1 vs.level vs.frame_trail mclr1 mrkF tmpF ws1F ⋆ R) m
+  (array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
+    array (t := i8) h.mark mrkF ⋆ array (t := i32) h.tmp_lits tmpF ⋆
+    array (t := i32) h.work_stk1 ws1F ⋆ RsnLitTail hp h ext1 vs mclr1 R) m
 
 private abbrev RsnContASt :=
   List (BitVec 8) × List (BitVec 32) × List (BitVec 32) × Nat × Nat × Nat × BitVec 64 × BitVec 64
@@ -911,11 +928,9 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hv_lvl : l_bv.toNat / 2 < vs.level.length)
     (hvl_eq : vs.level[l_bv.toNat / 2]'hv_lvl = vlvl)
     (hvl_pos : 0 < vlvl.toNat) (hvl_le : vlvl.toNat ≤ h.cur_level.toNat)
-    (hm2 : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-      array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
-      array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr1 ⋆
-      array (t := i8) h.mark mrk_new ⋆
-      array (t := i32) h.tmp_lits tmpF ⋆ array (t := i32) h.work_stk1 ws1F ⋆ R) mF)
+    (hm2 : (array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
+      array (t := i8) h.mark mrk_new ⋆ array (t := i32) h.tmp_lits tmpF ⋆
+      array (t := i32) h.work_stk1 ws1F ⋆ RsnLitTail hp h ext1 vs mclr1 R) mF)
     (hmrk_new : mrk_new = mrkF.set (l_bv.toNat / 2) 1#8)
     (hJ2 : ∀ (st : RsnContRSt) m',
       RsnLitInv h vs hp ext1 ar1 mclr1 R rsn skip_var szNat
@@ -963,12 +978,9 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       refine wp_join_state1 (t := i64) (α := List (BitVec 32))
         (fun _ => BitVec.ofNat 64 (mclF + 1))
         (fun w m' => w = ws1_2 ∧
-          (Eq (h.At hp) ⋆
-            array64 (hp - 2304#64) ext1 ⋆
-            array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
-            array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr1 ⋆
+          (array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
             array (t := i8) h.mark mrk2 ⋆ array (t := i32) h.tmp_lits tmpF ⋆
-            array (t := i32) h.work_stk1 w ⋆ R) m')
+            array (t := i32) h.work_stk1 w ⋆ RsnLitTail hp h ext1 vs mclr1 R) m')
         ?_ ?_
       · intro J3 ws_k mk ⟨hws_eq, hmk⟩
         subst hws_eq
@@ -1014,7 +1026,7 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     ftactic =>
                       rw [htc1]
                       refine hJ4 (tmpF, tcF + 1, tlF) _ ⟨hsc.2.2.2.2.2, ?_⟩
-                      dsimp only [RsnArrsMem]; framecalc
+                      framecalc
                 · have hcur_nbv : vlvl ≠ h.cur_level.truncate 32 := fun heq => hcur (by
                     have hto := congrArg BitVec.toNat heq
                     change vlvl.toNat = h.cur_level.toNat % 2 ^ 32 at hto
@@ -1041,10 +1053,11 @@ private theorem rsn_lit_unmarked_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         rw [htl1]
                         refine hJ4 (tmpF.set tlF l_bv, tcF, tlF + 1) _
                           ⟨hlow.2.2.2.2.2.2, ?_⟩
-                        dsimp only [RsnArrsMem]; framecalc
+                        framecalc
                   · have htl_ge_bv : h.cur_vars ≤ BitVec.ofNat 64 tlF := by
                       rw [BitVec.le_def, bv64_ofNat_toNat hinv.tl_lt64]
                       exact Nat.le_of_not_gt htl_lt
+                    unfold RsnLitTail at hmk
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -1118,11 +1131,9 @@ private theorem rsn_lit_skip_or_mark_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
     (hv_lvl : l_bv.toNat / 2 < vs.level.length)
     (hvl_eq : vs.level[l_bv.toNat / 2]'hv_lvl = vlvl)
     (hvl_pos : 0 < vlvl.toNat) (hvl_le : vlvl.toNat ≤ h.cur_level.toNat)
-    (hmF : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
-      array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
-      array (t := i32) h.frame_trail vs.frame_trail ⋆ array (t := i32) h.min_clr mclr1 ⋆
-      array (t := i8) h.mark mrkF ⋆
-      array (t := i32) h.tmp_lits tmpF ⋆ array (t := i32) h.work_stk1 ws1F ⋆ R) mF)
+    (hmF : (array (t := i32) h.arena ar1 ⋆ array (t := i32) h.level vs.level ⋆
+      array (t := i8) h.mark mrkF ⋆ array (t := i32) h.tmp_lits tmpF ⋆
+      array (t := i32) h.work_stk1 ws1F ⋆ RsnLitTail hp h ext1 vs mclr1 R) mF)
     (hJ2 : ∀ (st : RsnContRSt) m',
       RsnLitInv h vs hp ext1 ar1 mclr1 R rsn skip_var szNat
         (i + 1, st.1, st.2.1, st.2.2.1, st.2.2.2.1, st.2.2.2.2.1,
@@ -1156,8 +1167,7 @@ private theorem rsn_lit_skip_or_mark_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       ftactic =>
         exact hJ2 (mrkF, tmpF, ws1F, mclF, tcF, tlF, resF) _
           ⟨rsn_lit_loop_step_skip_or_marked hinv hi_lt hl_src hfl_len
-            har_bd0 hcv hvl_pos' hvl_le' (Or.inl hv_sk),
-            by dsimp only [RsnArrsMem]; framecalc⟩
+            har_bd0 hcv hvl_pos' hvl_le' (Or.inl hv_sk), hmF⟩
   · have hne_bv : pVar ≠ skip_var := fun heq => hv_sk (by rw [← hpVar_toNat, heq])
     by_cases hmrk0 : mrkF[l_bv.toNat / 2]?.getD 0#8 = 0#8
     · have hm_byte0 : (mrkF[(pVar.setWidth 64).toNat]'hm_idx_bv).setWidth 32 = (0 : BitVec 32) := by
@@ -1187,7 +1197,7 @@ private theorem rsn_lit_skip_or_mark_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
         ftactic =>
           exact hJ2 (mrkF, tmpF, ws1F, mclF, tcF, tlF, resF) _
             ⟨rsn_lit_loop_step_skip_or_marked hinv hi_lt hl_src hfl_len har_bd0 hcv
-              hvl_pos' hvl_le' (Or.inr hmrk0), by dsimp only [RsnArrsMem]; framecalc⟩
+              hvl_pos' hvl_le' (Or.inr hmrk0), hmF⟩
 
 private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
@@ -1250,10 +1260,11 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             rw [← hmcl_b, ← htc_b, ← htl_b]
             exact hL (0, vs.mark, vs.tmp_lits, vs.work_stk1,
               h.min_clr_len.toNat, h.tmp_cnt.toNat, h.tmp_len.toNat, h.ant_sz, h.res_sz) m1
-              ⟨rsn_lit_loop_init hok hcov0, hm1⟩
+              ⟨rsn_lit_loop_init hok hcov0,
+                by dsimp only [RsnArrsMem] at hm1; unfold RsnLitTail; exact by framecalc using hm1⟩
       · intro J ⟨i, mrkF, tmpF, ws1F, mclF, tcF, tlF, antF, resF⟩ mF ⟨hinv, hmF⟩ ih
         clear hm1
-        dsimp only [RsnLitLoopInv, rsnLoopProj, RsnArrsMem] at hinv hmF ⊢
+        dsimp only [RsnLitLoopInv, rsnLoopProj] at hinv hmF ⊢
         rw [Blocks.get_here]
         have hi_32 : (BitVec.ofNat 32 i).toNat = i := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt]
@@ -1338,6 +1349,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                           rw [hvl_step_eq, BitVec.lt_def]
                           change h.cur_level.toNat % 2 ^ 32 < vlvl.toNat
                           rw [Nat.mod_eq_of_lt hcl32]; exact hvl_gt
+                        unfold RsnLitTail at hmF
                         sym =>
                           fsteps_nogrp
                           ftactic =>
@@ -1389,12 +1401,12 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                 exact rsn_lit_skip_or_mark_wp hne hlarge hm6_1 hwb1 hok hcov0
                                   htc_fit href har1_len hmclr1_len hw1 hrefs1 hcl1 hinv rfl hi_lt
                                   har_bd0 hl_src hfl_len hcv hpVar_eq hv_lvl
-                                  (by congr 1) hvl_pos hvl_le
-                                  (by framecalc) hJ2 hQ))
+                                  (by congr 1) hvl_pos hvl_le hmF hJ2 hQ))
           · have hv_ge : h.cur_vars ≤ (ar1[rsn.toNat + i % 2 ^ 32 + 3]'hl_step_bd >>>
                 (1 : BitVec 32)).setWidth 64 := by
               rw [hsh_step, BitVec.le_def, bv32_setWidth64_toNat, bv32_ushr1_toNat]
               exact Nat.le_of_not_gt hcv
+            unfold RsnLitTail at hmF
             sym =>
               fsteps_nogrp
               ftactic =>
@@ -1405,6 +1417,7 @@ private theorem rsn_lit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             Nat.le_antisymm hinv.i_le (Nat.not_lt.mp hi_lt)
           have hi_nsv : ¬ BitVec.ofNat 32 i < szv := by
             rw [BitVec.lt_def, hi_32, hszv_nat]; exact hi_lt
+          unfold RsnLitTail at hmF
           sym =>
             fsteps_nogrp
             ftactic =>

@@ -22,6 +22,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
@@ -35,6 +36,24 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Src.Walk
+
+private def ColBox (h : FullHdr) (hp : BitVec 64) (vs : ArrVals)
+    (R : Mem 64 → Prop) (scr : List (BitVec 32)) (m : Mem 64) : Prop :=
+  CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scr m
+
+private def ColVwvRest (h : FullHdr) (hp : BitVec 64) (vs : ArrVals)
+    (R : Mem 64 → Prop) (scr : List (BitVec 32)) : Mem 64 → Prop :=
+  Eq (((h.set_arena_garbage h.arena_garbage).set_num_irred h.num_irred).At hp) ⋆
+    array (t := i32) h.watch_stk vs.watch_stk ⋆
+    array (t := i32) h.arena vs.arena ⋆
+    array (t := i32) h.scratch_buf scr ⋆ R
+
+private theorem colBox_to_vwv {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
+    {R : Mem 64 → Prop} {scr : List (BitVec 32)} {m : Mem 64}
+    (hm : ColBox h hp vs R scr m) :
+    (array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
+      ColVwvRest h hp vs R scr) m := by
+  unfold ColBox CollectMem at hm; unfold ColVwvRest; exact by framecalc using hm
 
 public theorem kissat_walk_collect_clauses_wp (Γ : Env)
     (hArenaNext : Γ.Has "kissat_arena_next" arenaNextSpec) :
@@ -56,23 +75,22 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
   have h_agn_eq : (h.set_arena_garbage h.arena_garbage).set_num_irred h.num_irred = h := by
     cases h; rfl
   simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
+  have hret0 : Q (0#64, ()) m := by
+    refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
+      arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs) ?_
+    rw [h_agn_eq]
+    simpa only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] using hm
+  have hm0_box : Unit → ColBox h hp vs R vs.scratch_buf m := fun () => by
+    unfold ColBox CollectMem; rw [h_agn_eq]; exact by framecalc using hm
+  obtain ⟨P_hdr, hm_hdr⟩ : ∃ P : Mem 64 → Prop, (Eq (h.At hp) ⋆ P) m :=
+    ⟨_, by framecalc using hm⟩
+  clear hm
   sym =>
     fsteps_nogrp
+    · ftactic => exact hret0
+    · ftactic => exact hret0
     · ftactic =>
-        refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
-          arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
-          ?_
-        rw [h_agn_eq]
-        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-        exact hm
-    · ftactic =>
-        refine hQ h.arena_garbage h.num_irred vs.arena vs.scratch_buf 0#64 m rfl rfl rfl
-          arenaRefsGarbPerm_refl (fun _ hh => hh) (fun _ hw => hw) (fun hn => hn) (fun hs => hs)
-          ?_
-        rw [h_agn_eq]
-        simp only [walkCollectArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-        exact hm
-    · ftactic =>
+        clear hm_hdr P_hdr hret0
         have hcv_pos : 0 < h.cur_vars.toNat := by
           have hne : h.cur_vars ≠ 0 := by assumption
           exact Nat.pos_of_ne_zero fun h0 => hne (BitVec.eq_of_toNat_eq (by simpa using h0))
@@ -86,24 +104,24 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
             ∃ scrL, scrL.length = vs.scratch_buf.length ∧
               lit0.toNat ≤ 2 * h.cur_vars.toNat ∧
               CollectFit h ncl tot full ∧
-              CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrL mL)
+              ColBox h hp vs R scrL mL)
           (μ := fun (_, _, full, lit0, ()) _ =>
             (if full then 0 else 1) + (2 * h.cur_vars.toNat - lit0.toNat))
           (fun _ _ => by
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine ⟨vs.scratch_buf, rfl, Nat.zero_le _,
-                  fun _ => ⟨by simp, by simp, by simp; omega⟩, ?_⟩
-                rw [h_agn_eq]; exact by framecalc using hm)
+                exact ⟨vs.scratch_buf, rfl, Nat.zero_le _,
+                  fun _ => ⟨by simp, by simp, by simp; omega⟩, hm0_box ()⟩)
           (fun _ ⟨ncl, tot, full, lit0, ⟨⟩⟩ mL ⟨scrL, hscrL, hlit_le, hok, hmL⟩ ih => by
+            clear hm0_box
             rw [Blocks.get_here]
             refine wp_join0
               (fun mE => ∃ scrE, scrE.length = vs.scratch_buf.length ∧
                 CollectFit h ncl tot full ∧
-                CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrE mE)
+                ColBox h hp vs R scrE mE)
               (fun _ mE ⟨scrE, hscrE, hokE, hmE⟩ => by
-                clear hm hlit_le ih hmL hscrL scrL
+                clear hlit_le ih hmL hscrL scrL
                 refine collect_arena_loop_wp Γ hArenaNext ?_ hac hsc hal_le hcv_le
                   hvals_len har_len hscr_len h2cv hscrE hokE hmE
                 intro ag' ni' ar' scr' r m' _h' har' hscr' hpres hm'
@@ -127,8 +145,9 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
                         (fun (ncl', tot', full', ()) mN =>
                           ∃ scrN, scrN.length = vs.scratch_buf.length ∧
                             CollectFit h ncl' tot' full' ∧
-                            CollectMem h hp vs R h.arena_garbage h.num_irred vs.arena scrN mN)
+                            ColBox h hp vs R scrN mN)
                         (fun _ ⟨ncl', tot', full', ⟨⟩⟩ mN ⟨scrN, hscrN, hokN, hmN⟩ => by
+                          clear hmL
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
@@ -143,19 +162,21 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
                         (fun _ _ => by
                           have h2l0 : 2 * lit0.toNat < vs.watch_vec.length := by omega
                           have h2l01 : 2 * lit0.toNat + 1 < vs.watch_vec.length := by omega
+                          have hmL_vw := colBox_to_vwv hmL
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
                                 sym =>
                                   fsteps_nogrp
                                   ftactic =>
+                                    clear hmL_vw
                                     refine wp_join_group
                                       (fun (ncl1, tot1, full1, ()) m1 =>
                                         ∃ scr1, scr1.length = vs.scratch_buf.length ∧
                                           CollectFit h ncl1 tot1 full1 ∧
-                                          CollectMem h hp vs R h.arena_garbage h.num_irred
-                                            vs.arena scr1 m1)
+                                          ColBox h hp vs R scr1 m1)
                                       (fun _ ⟨ncl1, tot1, full1, ⟨⟩⟩ m1 h1 => by
+                                        clear hmL
                                         sym => fsteps_nogrp; ftactic => exact h1)
                                       (fun _ hJs1 => by
                                         sym =>
@@ -211,7 +232,7 @@ public theorem kissat_walk_collect_clauses_wp (Γ : Env)
                                                   hJs1 (ncl', tot', full', ()) m' hh)
                                           · ftactic => exact ⟨scrL, hscrL, hok, hmL⟩
                                           · ftactic => exact ⟨scrL, hscrL, hok, hmL⟩)
-                            · ftactic => exact ⟨scrL, hscrL, hok, hmL⟩)
+                            · ftactic => clear hmL_vw; exact ⟨scrL, hscrL, hok, hmL⟩)
                   · ftactic => exact ⟨scrL, hscrL, hok, hmL⟩))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Walk

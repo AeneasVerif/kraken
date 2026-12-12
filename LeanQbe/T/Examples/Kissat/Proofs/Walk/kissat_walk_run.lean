@@ -534,7 +534,8 @@ private theorem walk_run_k2_ws_bounds {h0 hX1 : FullHdr} {vsS : ArrVals}
     omega
   exact ⟨hws1, hws2, bv64_add1_lt hk2_lt (by omega)⟩
 
-private abbrev walkRunRebuildBestBodyExpr {rs : List Ty} (h0 hW : FullHdr) (k : BitVec 64)
+private noncomputable abbrev walkRunRebuildBestBodyExpr {rs : List Ty} (h0 hW : FullHdr) (k
+    : BitVec 64)
     (Jloop : Cont [i64]) (Jdone : Cont [i64, i64, .bool]) : Expr Val Cont rs :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.cmp .ult i64 .bool rfl,
@@ -622,7 +623,8 @@ private theorem walk_run_rebuild_best_body_wp {Γ : Env} {rs : List Ty} {Q : Pos
       exact ihK ⟨k + 1#64, _⟩ _ (by dsimp only; rw [hk1]; omega)
         ⟨by dsimp only; rw [hk1]; omega, hunK, walk_run_loop_inv_wb invL hpk, hmK'⟩
 
-private abbrev walkRunFlushK2BodyExpr {rs : List Ty} (hW : FullHdr) (bp nlen k2 : BitVec 64)
+private noncomputable abbrev walkRunFlushK2BodyExpr {rs : List Ty} (hW : FullHdr) (bp nlen k2
+    : BitVec 64)
     (tok : Bool) (Jloop : Cont [i64]) (Jdone : Cont [i64, i64, .bool]) : Expr Val Cont rs :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.cmp .ult i64 .bool rfl,
@@ -706,7 +708,8 @@ private theorem walk_run_flush_k2_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
       exact ihS ⟨k2 + 1#64, _⟩ _ (by dsimp only; rw [hk2']; omega)
         ⟨by dsimp only; rw [hk2']; omega, hunS', walk_run_loop_inv_ws invS hpk, hmS''⟩
 
-private abbrev walkRunFlushK1BodyExpr {rs : List Ty} (h0 hW : FullHdr) (bp k : BitVec 64)
+private noncomputable abbrev walkRunFlushK1BodyExpr {rs : List Ty} (h0 hW : FullHdr) (bp k
+    : BitVec 64)
     (Jloop : Cont [i64]) (elseExpr : Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_
     { sig := [i64, i64], code := OpCode.cmp CmpOp.ult i64 .bool rfl,
@@ -820,7 +823,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
           (∀ a, a ∉ walkRunLoopArrs → vsN a = vs4 a) ∧
           WalkRunInv F_cur h0 hW hX1 vs0 vs4 vsN ∧ WalkRunLoopMem hX1 hp vs4 vsN R mN) ?_ ?_
       · intro _ ⟨⟩ mN ⟨vsN, hunN, invN, hmN⟩
-        simp only [Blocks.get]
+        rw [Blocks.get_here]
         sym =>
          fsteps_nogrp; ftactic =>
          have hk1 : (k + 1#64).toNat = k.toNat + 1 :=
@@ -840,7 +843,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
              hmx1 hcv_le0 hmx0 hbv_lt hk_lim invK.lens
            refine wp_join_group (ts := [i32]) (fun _ mM => mM = mK) ?_ ?_
            · intro _ ⟨w, ⟨⟩⟩ mM hmM
-             subst hmM; simp only [Blocks.get]
+             subst hmM; rw [Blocks.get_here]
              rw [hwb1] at hmK
              sym =>
               fsteps_nogrp; ftactic =>
@@ -864,7 +867,8 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
          · ftactic => exact ⟨vsK, hunK, invK, hmK⟩
    · ftactic => exact helse
 
-private abbrev walkRunIfTrailOkExpr {rs : List Ty} (h0 hW : FullHdr) (limit tl bp : BitVec 64)
+private noncomputable abbrev walkRunIfTrailOkExpr {rs : List Ty} (h0 hW : FullHdr) (limit tl bp
+    : BitVec 64)
     (fv : Val i32) (tok : Bool) (J : Cont [i64, i64, .bool]) : Expr Val Cont rs :=
   Expr.jnz (Arg.var tok)
     (Expr.group
@@ -969,11 +973,11 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
        (fun q2 m2 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R
          q2.fst q2.snd.fst q2.snd.snd.fst m2) ?_ ?_
      · intro _ ⟨tl2, bp2, tok2, ⟨⟩⟩ m2 ⟨htl2, hbp2, vs2, hun2, invG2, hmG2⟩
-       simp only [Blocks.get]
+       rw [Blocks.get_here]
        refine wp_join_group (ts := [i64])
          (fun q3 m3 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R q3.fst bp2 tok2 m3) ?_ ?_
        · intro _ ⟨tl3, ⟨⟩⟩ m3 ⟨htl3, hbp3, vs3, hun3, invG3, hmG3⟩
-         simp only [Blocks.get]
+         rw [Blocks.get_here]
          sym =>
           fsteps_nogrp; ftactic =>
           exact ⟨htl3, hbp3, vs3, hun3, invG3, hmG3⟩
@@ -1017,7 +1021,7 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             (fun q3 m3 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R
               q3.fst q3.snd.fst q3.snd.snd.fst m3) ?_ ?_
           · intro _ ⟨tl3, bp3, tok3, ⟨⟩⟩ m3 ⟨htl3, hbp3, vs3, hun3, invG3, hmG3⟩
-            simp only [Blocks.get]
+            rw [Blocks.get_here]
             sym =>
              fsteps_nogrp; ftactic =>
              exact ⟨htl3, hbp3, vs3, hun3, invG3, hmG3⟩
@@ -1036,7 +1040,7 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                   fsteps_nogrp; ftactic =>
                   exact hJK ⟨0#64, vsF⟩ _ ⟨Nat.zero_le _, hunF4, invF, hmF⟩
                · intro _ ⟨k, vsK⟩ mK ⟨hk_le, hunK, invK, hmK⟩ ihK
-                 simp only [Blocks.get]
+                 rw [Blocks.get_here]
                  refine walk_run_flush_k1_body_wp hcv1 hmx1 hwb1 hwso1
                    hcv_le0 hmx0 hwcap hbp_tl htl_lim hk_le hunK invK hmK ihK ?_
                  sym =>
@@ -1050,7 +1054,7 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
                      fsteps_nogrp; ftactic =>
                      exact hJS ⟨0#64, vsK⟩ _ ⟨Nat.zero_le _, hunK, invK, hmK⟩
                   · intro _ ⟨k2, vsS⟩ mS ⟨hk2_le, hunS, invS, hmS⟩ ihS
-                    simp only [Blocks.get]
+                    rw [Blocks.get_here]
                     have hsub : nlen.toNat = tl.toNat - bp.toNat :=
                       BitVec.toNat_sub_of_le (BitVec.le_def.mpr hbp_tl)
                     exact walk_run_flush_k2_body_wp hmx1 hwso1 hmx0 hwcap hbp_tl htl_lim
@@ -1127,12 +1131,12 @@ private theorem walk_run_post_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     (fun q1 m1 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R
       q1.fst q1.snd.fst q1.snd.snd.fst m1) ?_ ?_
   · intro _ ⟨tl1, bp1, tok1, ⟨⟩⟩ m1 ⟨htl1, hbp1, vs1, hun1, invG, hm1⟩
-    simp only [Blocks.get]
+    rw [Blocks.get_here]
     refine wp_join_group (ts := [i64, i64, i64, .bool])
       (fun q2 m2 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R
         q2.fst q2.snd.fst q2.snd.snd.snd.fst m2) ?_ ?_
     · intro _ ⟨tl2, bp2, bu2, tok2, ⟨⟩⟩ m2 h2
-      simp only [Blocks.get]
+      rw [Blocks.get_here]
       exact hL_ret tl2 bp2 bu2 tok2 m2 h2
     · intro _ _
       sym =>
@@ -1142,7 +1146,7 @@ private theorem walk_run_post_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
            (fun q3 m3 => WalkTlInv F_cur h0 hW hX1 vs0 vs4 limit hp R
              q3.fst q3.snd.fst q3.snd.snd.fst m3) ?_ ?_
          · intro _ ⟨tl3, bp3, tok3, ⟨⟩⟩ m3 h3
-           simp only [Blocks.get]
+           rw [Blocks.get_here]
            sym =>
             fsteps_nogrp; ftactic => exact h3
          · intro _ hJ3
@@ -1159,7 +1163,7 @@ private theorem walk_run_post_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
                  fsteps_nogrp; ftactic =>
                  exact hJK ⟨0#64, vs1⟩ _ ⟨Nat.zero_le _, hun1, invG, hm1⟩
               · intro _ ⟨k, vsL⟩ mL ⟨hk_le, hunL, invL, hmL⟩ ihK
-                simp only [Blocks.get]
+                rw [Blocks.get_here]
                 exact walk_run_rebuild_best_body_wp hcv1 hmx1 hwv1 hwb1 hcv_le0 hmx0
                   hk_le hunL invL hmL ihK
                   (hJ3 _ _ ⟨Nat.zero_le _, fun _ => Nat.le_refl _, vsL, hunL, invL, hmL⟩)
@@ -1237,6 +1241,11 @@ public theorem kissat_walk_run_wp (Γ : Env)
   have hmx0 := hbd0.dense.max_vars_lt; unfold dimacsBound at hmx0
   have hcv_le0 := hbd0.dense.cur_vars_le
   have hret0 := walk_run_ret0 hg0 hbd0 hlen0 hcw0 hwat0 hlm0 hnd0 hm0 hQ
+  have hm0_box : Unit → WalkRunMem h0 hp vs0 (array64 (hp - 2304#64) ext0 ⋆ R) m :=
+    fun () => by unfold WalkRunMem; exact by framecalc using hm0
+  obtain ⟨P_hdr0, hm_hdr0⟩ : ∃ P : Mem 64 → Prop, (Eq (h0.At hp) ⋆ P) m :=
+    ⟨_, by framecalc using hm0⟩
+  clear hm0
   unfold Func.wp kissat_walk_run_body
   sym =>
    fsteps_nogrp
@@ -1244,11 +1253,11 @@ public theorem kissat_walk_run_wp (Γ : Env)
    · ftactic => exact hret0
    · ftactic => exact hret0
    · ftactic =>
+     clear hm_hdr0 P_hdr0
+     have hm0' := hm0_box (); clear hm0_box
      have hcv_pos : 0 < h0.cur_vars.toNat := Nat.pos_of_ne_zero fun h => by
        have := congrArg (BitVec.ofNat 64) h
        simp only [BitVec.ofNat_toNat, BitVec.setWidth_eq] at this; contradiction
-     have hm0' : WalkRunMem h0 hp vs0 (array64 (hp - 2304#64) ext0 ⋆ R) m := by
-       unfold WalkRunMem; framecalc using hm0
      dsimp only [Prod.fst]
      refine walk_run_call_enter_dense (hp := hp) hEd rfl hbd0 hlen0 hdm0 hcw0.watches hlm0 hm0'
        fun wlen1 wu1 nb1 oom1 vsR1 mR1 hbdR1 hlenR1 hunR1 hvaR1 hlvR1 hlmR1 hwatR1 hnilR1 hmR1 => ?_
@@ -1287,7 +1296,7 @@ public theorem kissat_walk_run_wp (Γ : Env)
          sym =>
           fsteps_nogrp; ftactic =>
           refine wp_join_group (ts := [i64]) (fun _ mJ => mJ = m2) ?_ ?_
-          · intro _ ⟨_, ⟨⟩⟩ mJ hmJ; subst hmJ; simp only [Blocks.get]
+          · intro _ ⟨_, ⟨⟩⟩ mJ hmJ; subst hmJ; rw [Blocks.get_here]
             refine wp_join_group (ts := [])
               (fun _ mE => ∃ vsE, ArrLensOk hC walkRunArrs vsE ∧
                 (∀ a, a ∉ [.scratch_buf] → vsE a = vs2 a) ∧
@@ -1334,7 +1343,7 @@ public theorem kissat_walk_run_wp (Γ : Env)
                         hkeep4
                       have hwcap := bv64_shr2_add1_le hcv_pos hcv_le0 hmx0
                       have hmx_lt0 := hbd0.dense.max_vars_lt
-                      clear hEd hInit hCol hCb hConn hEff hret0 hlen0 hm0 hm0'
+                      clear hEd hInit hCol hCb hConn hEff hret0 hlen0 hm0'
                         hbdR1 hlenR1 hunR1 hvaR1 hlvR1 hlmR1 hwatR1 hnilR1 hmR1 hlen1 hun1 hm1
                         harR1 har1 hwv1 hws1 hcvR1 halR1 hwlR1 hoom1
                         hlenC hun2 hpm2 harC hwatC hndC hsrchC hm2 hncl_lt hrcb_ne hlen3 hexps3
@@ -1350,7 +1359,7 @@ public theorem kissat_walk_run_wp (Γ : Env)
                         WalkLoopSt.proj InvL WalkLoopSt.proj (fun st => st.hX.fuel.toNat) InvL
                         ?_ ?_ ?_
                       · intro _ st mX ⟨_, _, hun4X, invX, hmX⟩
-                        simp only [Blocks.get, WalkLoopSt.proj]
+                        rw [Blocks.get_here]; dsimp only [WalkLoopSt.proj]
                         have hmX0 := walk_run_exit_loop (FullHdr.CfgEq.refl st.hX) hun4X hmX
                         refine wp_join_group (ts := [])
                           (fun _ mS => ∃ vsS, WalkRunInv F_cur h0 hC st.hX vs0 vs4 vsS ∧
@@ -1375,7 +1384,7 @@ public theorem kissat_walk_run_wp (Γ : Env)
                         clear hWl hSp hSave hg1 hdel0 hcl0 hdm0 hcw0 hbd0 hbdC
                           hwat0 hlm0 hnd0 inv0 hm5L hQ
                         dsimp only at htl_le hbp_le hunX invX hmX
-                        simp only [Blocks.get]
+                        rw [Blocks.get_here]
                         sym =>
                          fsteps_nogrp
                          · ftactic =>
@@ -1500,22 +1509,10 @@ public theorem kissat_walk_run_wp (Γ : Env)
                                              change (hX.fuel - 1#64).toNat < hX.fuel.toNat
                                              omega)
                                            ⟨htl2, hbp2, hun2, invJ, hmJ⟩)
-                         · ftactic =>
-                           exact cont_of_eq (proj := WalkLoopSt.proj)
-                             ⟨hX, vsX, uc, tl, bp, bu, tok, fl, ws⟩ rfl
-                             (hB _ mL ⟨htl_le, hbp_le, hunX, invX, hmX⟩)
-                         · ftactic =>
-                           exact cont_of_eq (proj := WalkLoopSt.proj)
-                             ⟨hX, vsX, uc, tl, bp, bu, tok, fl, ws⟩ rfl
-                             (hB _ mL ⟨htl_le, hbp_le, hunX, invX, hmX⟩)
-                         · ftactic =>
-                           exact cont_of_eq (proj := WalkLoopSt.proj)
-                             ⟨hX, vsX, uc, tl, bp, bu, tok, fl, ws⟩ rfl
-                             (hB _ mL ⟨htl_le, hbp_le, hunX, invX, hmX⟩)
-                         · ftactic =>
-                           exact cont_of_eq (proj := WalkLoopSt.proj)
-                             ⟨hX, vsX, uc, tl, bp, bu, tok, fl, ws⟩ rfl
-                             (hB _ mL ⟨htl_le, hbp_le, hunX, invX, hmX⟩)
+                         · ftactic => exact ⟨htl_le, hbp_le, hunX, invX, hmX⟩
+                         · ftactic => exact ⟨htl_le, hbp_le, hunX, invX, hmX⟩
+                         · ftactic => exact ⟨htl_le, hbp_le, hunX, invX, hmX⟩
+                         · ftactic => exact ⟨htl_le, hbp_le, hunX, invX, hmX⟩
                       · intro _ L _ hL
                         sym =>
                          fsteps_nogrp; ftactic =>

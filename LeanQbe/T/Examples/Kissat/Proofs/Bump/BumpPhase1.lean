@@ -446,7 +446,7 @@ private theorem bump_analyzed_unwind_wp {Γ : Env} {Q : Post []} {X : XPost}
             hs.m6, hs.ext_w2a, hs.lengths, hs.values_eq, hs.flags_eq, hs.level_eq,
             hs.reason_eq, hs.tmp_lits_eq, hs.arena_eq, hcov2, hs.ok, hm'⟩
 
-public abbrev bumpClauseLoopStmt (hp lim : BitVec 64) (h : FullHdr)
+public noncomputable abbrev bumpClauseLoopStmt (hp lim : BitVec 64) (h : FullHdr)
     (rsn sz : BitVec 32) (Js_out : Cont []) : Expr Val Cont [] :=
   .group (sig := [[i32]]) (fun Js_4 => .cons (fun p_22 =>
     .let_ { sig := [i32, i32], code := .cmp .ult i32 .bool (by decide),

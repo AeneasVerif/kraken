@@ -47,7 +47,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch LeanQbe.T.Examples.Kissat.Spec.Backtra
 open LeanQbe.T.Examples.Kissat.Spec.PropSearch LeanQbe.T.Examples.Kissat.Src.PropSearch
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private def postOvfFlushLoopBeyondNewExpr (dynProb hasReplSelf hasIgnoreCheck : Bool)
+private noncomputable def postOvfFlushLoopBeyondNewExpr (dynProb hasReplSelf hasIgnoreCheck : Bool)
     (ignoreArg : Arg Val i64) (ctx : PropStaticCtx) (wstkPtr nl64 : BitVec 64)
     (notLit32 nl_lvl : BitVec 32) (te unass unfl ticks off ed : BitVec 64)
     (j1 : Cont [i64, i64, i64, i64, i64, i64, i64, i64, i64, i64, Ty.bool]) :

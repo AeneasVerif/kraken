@@ -23,6 +23,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Watch
 
@@ -681,6 +682,10 @@ private theorem unwatchLarge_tail_end_post {h : FullHdr} {vs : ArrVals}
   exact unwatchLarge_post_shift (m := m) hb hlen hlay hlit hq0_inv hq0_lt hinvF hpF
     hpk2_eq hpk3_eq hm_end hQ
 
+private def UnwShiftTail (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  Eq (h.toBytes.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆ R
+
 /-- WP soundness proof for `kissat_unwatch_large` against `Spec.Watch.unwatchLargeSpec`. -/
 public theorem kissat_unwatch_large_wp (Γ : Env) :
     ∀ a m Q X, unwatchLargeSpec a m Q X → Func.wp Γ kissat_unwatch_large_body a m Q X := by
@@ -767,9 +772,9 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                   (fun st : BitVec 64 × List (BitVec 32) => (st.1, st.1 + 2#64, ()))
                   (fun st mL =>
                     UnwatchShiftInv vs.watch_stk off sz q0.toNat st.1 (st.1 + 2#64) st.2 ∧
-                    (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-                      array (t := i32) h.watch_stk st.2 ⋆ R) mL) ?_ ?_
+                    (array (t := i32) h.watch_stk st.2 ⋆ UnwShiftTail hp h vs R) mL) ?_ ?_
                 · rintro Js₂ ⟨q₁, wstk₁⟩ m₁ ⟨hinv₁, hm₁⟩
+                  clear hm
                   dsimp only at hinv₁ hm₁
                   rw [Blocks.get_here]; dsimp only
                   refine wp_while_state
@@ -777,11 +782,11 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                     (fun st => off + sz - (st.1 + 2#64).toNat)
                     (fun st mL =>
                       UnwatchShiftInv vs.watch_stk off sz q0.toNat st.1 (st.1 + 2#64) st.2 ∧
-                      (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-                        array (t := i32) h.watch_stk st.2 ⋆ R) mL) ?_ ?_
+                      (array (t := i32) h.watch_stk st.2 ⋆ UnwShiftTail hp h vs R) mL) ?_ ?_
                   · intro L hL
                     exact hL (q₁, wstk₁) m₁ ⟨hinv₁, hm₁⟩
                   · rintro L ⟨qL, wstkL⟩ mL ⟨hinvL, hmL⟩ hL
+                    clear hm₁
                     dsimp only at hinvL hmL
                     have hqL_le : (qL + 2#64).toNat ≤ off + sz := hinvL.2.2.2.1
                     have hqL_p : (qL + 2#64).toNat = qL.toNat + 2 := hinvL.2.2.1
@@ -814,9 +819,8 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                           let wstkNext := (((wstkL.set qL.toNat (u64ToU32Lo v0)).set
                             (qL.toNat + 1) (u64ToU32Hi v0)).set (qL.toNat + 2)
                             (u64ToU32Lo v1)).set (qL.toNat + 3) (u64ToU32Hi v1)
-                          have hm'' : (Eq (h.toBytes.At hp) ⋆
-                              array (t := i32) h.watch_vec vs.watch_vec ⋆
-                              array (t := i32) h.watch_stk wstkNext ⋆ R) m' := by
+                          have hm'' : (array (t := i32) h.watch_stk wstkNext ⋆
+                              UnwShiftTail hp h vs R) m' := by
                             rw [wt_array32_set_2of3_pairs_u64 h.watch_stk wstkL hql_len v0 v1,
                               ha0, ha1, ha2]
                             simpa only [sep_assoc] using hm'
@@ -846,9 +850,10 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                 UnwatchShiftInv vs.watch_stk off sz q0.toNat st.1 (st.1 + 2#64)
                                   st.2 ∧
                                 off + sz < (st.1 + 2#64).toNat + 2 ∧
-                                (Eq (h.toBytes.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-                                  array (t := i32) h.watch_stk st.2 ⋆ R) mP2) ?_ ?_
+                                (array (t := i32) h.watch_stk st.2 ⋆
+                                  UnwShiftTail hp h vs R) mP2) ?_ ?_
                             · rintro Js₃ ⟨q₂, wstk₂⟩ m₂ ⟨hinv₂, hgt2, hm₂⟩
+                              clear hmL
                               dsimp only at hinv₂ hgt2 hm₂
                               have hq2_le : (q₂ + 2#64).toNat ≤ off + sz := hinv₂.2.2.2.1
                               have hq2_p : (q₂ + 2#64).toNat = q₂.toNat + 2 := hinv₂.2.2.1
@@ -859,10 +864,11 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                   UnwatchShiftInv vs.watch_stk off sz
                                     q0.toNat qF (qF + 2#64) wstkF ∧
                                   (qF + 2#64).toNat = off + sz ∧
-                                  (Eq (h.toBytes.At hp) ⋆
-                                    array (t := i32) h.watch_vec vs.watch_vec ⋆
-                                    array (t := i32) h.watch_stk wstkF ⋆ R) mF) ?_ ?_
+                                  (array (t := i32) h.watch_stk wstkF ⋆
+                                    UnwShiftTail hp h vs R) mF) ?_ ?_
                               · rintro Js₄ mF ⟨qF, wstkF, hinvF, hpF, hmF⟩
+                                clear hm₂
+                                unfold UnwShiftTail at hmF
                                 rw [Blocks.get_here]
                                 have hwsF : wstkF.length = h.wcap.toNat :=
                                   hinvF.2.2.2.2.1.trans hws_len
@@ -874,7 +880,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                     exact unwatchLarge_tail_end_post (m := m) hb hlen hlay hlit_lt
                                       h2l h2l1 rfl rfl hoff_eq hsz_eq (by omega)
                                       ⟨rfl, hq0_ge, hq0_le, hq0_fn, hq0_cr⟩ hq0_lt hinvF hpF
-                                      hpk1 hpk2 hpk3 (by simpa only [sep_assoc] using hm_end) hQ
+                                      hpk1 hpk2 hpk3 (by framecalc using hm_end) hQ
                               · intro Js₄ hJ₄
                                 sym =>
                                   fsteps_nogrp
@@ -925,9 +931,8 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                       (wstkL[qL.toNat + 3]'(by omega))
                                     let wstkNext := (wstkL.set qL.toNat (u64ToU32Lo v0)).set
                                       (qL.toNat + 1) (u64ToU32Hi v0)
-                                    have hm'' : (Eq (h.toBytes.At hp) ⋆
-                                        array (t := i32) h.watch_vec vs.watch_vec ⋆
-                                        array (t := i32) h.watch_stk wstkNext ⋆ R) m' := by
+                                    have hm'' : (array (t := i32) h.watch_stk wstkNext ⋆
+                                        UnwShiftTail hp h vs R) m' := by
                                       rw [wt_array32_set_1of2_pairs_u64
                                         h.watch_stk wstkL hql_len v0,
                                         ha0, ha1]
@@ -949,6 +954,10 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                       exact hJ₃ (qL, wstkL) mL
                                         (by dsimp only; exact ⟨hinvL, by bv_omega, hmL⟩)
                 · intro Js₂ hJ₂
+                  have hm_sh : (array (t := i32) h.watch_stk vs.watch_stk ⋆
+                      UnwShiftTail hp h vs R) m := by
+                    unfold UnwShiftTail; exact by framecalc using hm
+                  clear hm hQ
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -973,12 +982,14 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                         dsimp only
                         exact ⟨hpk ▸ hstep', by simpa only [sep_assoc] using hm'⟩
                     · ftactic =>
-                        exact hJ₂ (q0, vs.watch_stk) m
-                          (by dsimp only; exact ⟨hinv0, by simpa only [sep_assoc] using hm⟩)
+                        exact hJ₂ (q0, vs.watch_stk) m (by dsimp only; exact ⟨hinv0, hm_sh⟩)
                     · ftactic =>
-                        exact hJ₂ (q0, vs.watch_stk) m
-                          (by dsimp only; exact ⟨hinv0, by simpa only [sep_assoc] using hm⟩)
+                        exact hJ₂ (q0, vs.watch_stk) m (by dsimp only; exact ⟨hinv0, hm_sh⟩)
         · intro Js hJ
+          obtain ⟨R_stk, hm_stk⟩ : ∃ R_stk : Mem 64 → Prop,
+              (array (t := i32) h.watch_stk vs.watch_stk ⋆ R_stk) m :=
+            ⟨_, by framecalc using hm⟩
+          clear hm hQ
           sym =>
             fsteps_nogrp
             · ftactic =>
