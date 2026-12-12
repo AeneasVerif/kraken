@@ -16,10 +16,14 @@ meta import LeanQbe.T.Native.Std3Guard
 Lifts `CoerciveProc` directly through `NativeNumOptSolver.bwenVerifiedSolverX64_spec` and
 `NativeNumOptSolver.bwenVerifiedSolverReal` onto the linked x86-64 machine-code `CodeImage`
 `bwenVerifiedSolverImg` under `byteSem`:
-- `bwenVerifiedSolverX64_coercive_enet_convergence` (`#assert_std3`)
-- `bwenVerifiedSolverX64_coercive_lasso_convergence` (`#assert_std3`)
-- `bwenVerifiedSolverX64_unbounded_cert_enet` (`#assert_std3`)
-- `bwenVerifiedSolverX64_unbounded_cert_lasso` (`#assert_std3`)
+- `bwenVerifiedSolverX64_coercive_enet_convergence` (unconditional `obs.rc = 0 ∨ 1` on finite wide
+  boxes `|lo|, |hi| ≤ 2^200`, `#assert_std3`)
+- `bwenVerifiedSolverX64_coercive_lasso_convergence` (unconditional `obs.rc = 0 ∨ 1` on finite wide
+  boxes `|lo|, |hi| ≤ 2^200`, `#assert_std3`)
+- `bwenVerifiedSolverX64_unbounded_cert_enet` (literal `±∞` on certified exit `obs.rc = 1#64`,
+  `#assert_std3`)
+- `bwenVerifiedSolverX64_unbounded_cert_lasso` (literal `±∞` on certified exit `obs.rc = 1#64`,
+  `#assert_std3`)
 -/
 
 set_option autoImplicit false
@@ -34,11 +38,13 @@ open LeanQbe.T.Examples.NumOpt
 open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Proofs.SolverSpecs
 
-/-- **Closed x86-64 `byteSem` Coercive Elastic Net Convergence (`<= std3`):**
+/-- **Closed x86-64 `byteSem` Unconditional Finite-Wide-Box Coercive Elastic Net Convergence
+(`obs.rc = 0#64 ∨ 1#64`, `|lo|, |hi| ≤ 2^200`, `<= std3`):**
 Lifted directly through `bwenVerifiedSolverX64_spec` onto `bwenVerifiedSolverImg` under `byteSem`.
 Automatically discharges `BwenBoxRegime`, `hcurv`, `BoxFeas β*` for ANY unconstrained global
 minimizer `β*`, and `H0`, yielding unconstrained global `tol`-optimality over ALL `γ : RVec P.p`
-and L2 sublevel membership! -/
+and L2 sublevel membership. (For literal `±∞` wire inputs on `obs.rc = 1#64`, see
+`bwenVerifiedSolverX64_unbounded_cert_enet`.) -/
 public theorem bwenVerifiedSolverX64_coercive_enet_convergence
     (workLen outLen : Nat) (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} {obs : NativeObs}
@@ -102,11 +108,13 @@ public theorem bwenVerifiedSolverX64_coercive_enet_convergence
     hMbox hMlam hMρ hrhoPos hX hy hlam hrhoLo hrhoHi hSubSq hWideLo hWideHi hBoxBd hEnv hMin
     hFloor hBudget
 
-/-- **Closed x86-64 `byteSem` Coercive Pure LASSO Convergence (`ρ = 0, λ_min > 0`, `<= std3`):**
+/-- **Closed x86-64 `byteSem` Unconditional Finite-Wide-Box Coercive Pure LASSO Convergence
+(`obs.rc = 0#64 ∨ 1#64`, `|lo|, |hi| ≤ 2^200`, `ρ = 0, λ_min > 0`, `<= std3`):**
 Lifted directly through `bwenVerifiedSolverX64_spec` onto `bwenVerifiedSolverImg` under `byteSem`.
 Automatically discharges `BwenBoxRegime`, `hcurv`, `0 < D_box2`, `0 < L`, `BoxFeas β*` for ANY
 unconstrained global minimizer `β*`, and `0 < H0`, yielding unconstrained global `tol`-optimality
-over ALL `γ : RVec P.p` AND automatic L1 sublevel-box membership! -/
+over ALL `γ : RVec P.p` AND automatic L1 sublevel-box membership. (For literal `±∞` wire inputs on
+`obs.rc = 1#64`, see `bwenVerifiedSolverX64_unbounded_cert_lasso`.) -/
 public theorem bwenVerifiedSolverX64_coercive_lasso_convergence
     (workLen outLen : Nat) (hout : outLen ≤ workLen := by omega)
     {ins : NativeInputs} {obs : NativeObs}
@@ -139,7 +147,7 @@ public theorem bwenVerifiedSolverX64_coercive_lasso_convergence
     (hBoxBd : ∀ j, (loVal j).abs ≤ M_box ∧ (hiVal j).abs ≤ M_box)
     (hEnv :
       M_X ≤ pow2Z 200 ∧ M_y ≤ pow2Z 200 ∧ M_box ≤ pow2Z 200 ∧
-      M_lam ≤ pow2Z 200 ∧ (0 : Rat) ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
+      M_lam ≤ pow2Z 200 ∧ pow2Z (-200) ≤ cMin ∧
       2 * (P.n : Rat) * (P.n : Rat) * u64 * ratSq M_X + 2 * (P.n : Rat) * eta64 ≤ cMin / 2)
     {βstar : RVec P.p}
     (hMin : ∀ γ : RVec P.p,
@@ -147,15 +155,21 @@ public theorem bwenVerifiedSolverX64_coercive_lasso_convergence
         bwenUnconstrainedObj P.X P.y P.lamPos P.lamNeg P.rho γ)
     (hEwBudget :
       4 * (coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv).E_w ≤
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩).E_w ≤
         f64ValRat (vsolvEffTolBits aws))
     (hFloorBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       4 * R.E_floor_rho0 ≤ R.a_ccd * ratSq (f64ValRat (vsolvEffTolBits aws)))
     (hBudget :
       let R := coerciveLassoRegime P loVal hiVal hlo hhi hMX hMy hMbox hMlam (Rat.le_refl) hcMinPos
-        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo hEnv
+        hX hy hBoxBd hlamHi (fun j => by rw [hrho0 j]; exact Rat.le_refl) hcurvLo
+        ⟨hEnv.1, hEnv.2.1, hEnv.2.2.1, hEnv.2.2.2.1, Rat.le_of_lt (pow2Z_pos 200),
+          hEnv.2.2.2.2⟩
       bwenCodeIterBoundRho0 R ((1 / 2) * normSq P.y + 1) (f64ValRat (vsolvEffTolBits aws)) ≤
         vsolvEffMaxIters aws) :
     ∃ (outBs : List UInt8) (betaWs : List (BitVec 64)),

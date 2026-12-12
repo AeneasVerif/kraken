@@ -1467,6 +1467,23 @@ void test_r93_p2_16_19_pzc_and_sgl_norm() {
   f64 a_nan = bwen_safe_pzc_alpha(&prob, st, v_nan, 1.0, 1.0);
   EXPECT(a_nan == 0.0, "R93 P2-16: NaN v[j] fails closed to alpha=0");
 
+  /* R95 P2-20: -err_c < v[j] < err_c unbounded-box edge & negative tau */
+  f64 k_err = 3.0 * (f64)(n + 1ULL) * iv_u();
+  f64 half_err = 0.5 * k_err;
+  tp.lam_pos.assign(p, 0.0);
+  tp.lam_neg.assign(p, 0.0);
+  f64 v_neg_edge[2] = {-half_err, 0.0};
+  f64 a_neg_edge = bwen_safe_pzc_alpha(&prob, st, v_neg_edge, 1.0, 1.0);
+  EXPECT(a_neg_edge == 0.0,
+         "R95 P2-20: hi=+Inf lam_pos=0 with -err_c < v[0] < 0 caps alpha=0");
+  f64 v_pos_edge[2] = {half_err, 0.0};
+  f64 a_pos_edge = bwen_safe_pzc_alpha(&prob, st, v_pos_edge, 1.0, 1.0);
+  EXPECT(a_pos_edge == 0.0,
+         "R95 P2-20: lo=-Inf lam_neg=0 with 0 < v[0] < err_c caps alpha=0");
+  f64 v_neg_tau[2] = {0.0, 0.0};
+  f64 a_neg_tau = bwen_safe_pzc_alpha(&prob, st, v_neg_tau, 1.0, -1.0);
+  EXPECT(a_neg_tau == 0.0, "R95 P2-20: negative tau fails closed to alpha=0");
+
   /* R93 P2-19: bwen_sgl_cand_norm handles overflow & catastrophic cancellation */
   TestProb gp;
   gp.init_basic(n, p, 9319ULL);
@@ -1487,6 +1504,85 @@ void test_r93_p2_16_19_pzc_and_sgl_norm() {
   f64 n_cancel = bwen_sgl_cand_norm(&gprob, st, f_idx, cand_cancel, 0ULL, 1ULL);
   EXPECT(iv_is_finite(n_cancel) && iv_abs(n_cancel - 1e-10) <= 1e-24,
          "R93 P2-19: overflow/cancellation fallback recovers exact residual norm 1e-10");
+
+  /* R95 P2-21: subnormal s2_old (5e-162 -> s2_old ~ 2.5e-323) uses scaled fallback */
+  st->beta[0ULL] = 5e-162;
+  st->beta[1ULL] = 1e-162;
+  st->beta_tmp[0ULL] = bwen_group_l2_norm(&gprob, st->beta, 0ULL);
+  f64 cand_sub[1] = {3e-162};
+  f64 n_sub = bwen_sgl_cand_norm(&gprob, st, f_idx, cand_sub, 0ULL, 1ULL);
+  f64 want_sub = std::hypot(3e-162, 1e-162);
+  EXPECT(iv_is_finite(n_sub) && iv_abs(n_sub - want_sub) <= 1e-14 * want_sub,
+         "R95 P2-21: subnormal s2_old uses scaled fallback cleanly");
+}
+
+void test_r95_p2_22_path_gw_and_neg_sc_recovery() {
+  /* R95 P2-22: base_gw overflow & negative-sc fail closed at t=1 and recover at t=2 */
+  {
+    TestProb tp;
+    tp.init_basic(8, 4, 95222ULL);
+    tp.lam_pos.assign(tp.p, 0.1);
+    tp.lam_neg.assign(tp.p, 0.1);
+    tp.n_groups = 1ULL;
+    tp.group_ptr = {0u, 4u};
+    tp.group_kind = {BWEN_KIND_GROUP_SGL};
+    tp.group_w = {1e300};
+    std::vector<u8> pbuf = tp.pack_bytes();
+
+    std::vector<u8> path_buf(56ULL, 0u);
+    bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+    bwen_wr_u64(path_buf.data(), 8ULL, 200ULL);
+    bwen_wr_u64(path_buf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    bwen_wr_u64(path_buf.data(), 24ULL, 3ULL);
+    bwen_wr_f64(path_buf.data(), 32ULL, 1.0);
+    bwen_wr_f64(path_buf.data(), 40ULL, 1e100);
+    bwen_wr_f64(path_buf.data(), 48ULL, 0.5);
+
+    u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, 3ULL);
+    EXPECT(pwlen > 0ULL, "P2-22 gw: bwen_path_work_bytes > 0");
+    std::vector<u8> work(pwlen, 0u);
+    u64 rc = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                   path_buf.data(), path_buf.size(),
+                                   work.data(), work.size());
+    u64 rec_bytes = BWEN_OUT_HDR_BYTES + tp.p * 8ULL;
+    u64 st0 = bwen_rd_u64(work.data(), 0ULL);
+    u64 st1 = bwen_rd_u64(work.data(), rec_bytes);
+    f64 gap1 = bwen_rd_f64(work.data(), rec_bytes + 24ULL);
+    u64 st2 = bwen_rd_u64(work.data(), 2ULL * rec_bytes);
+    EXPECT(rc == 2ULL && st0 == 1ULL && st1 == 0ULL &&
+           !iv_is_finite(gap1) && gap1 > 0.0 && st2 == 1ULL,
+           "R95 P2-22: base_gw*sc overflow fails t=1 closed and recovers t=2");
+  }
+  {
+    TestProb tp;
+    tp.init_basic(8, 4, 95223ULL);
+    tp.lam_pos.assign(tp.p, 0.2);
+    tp.lam_neg.assign(tp.p, 0.2);
+    std::vector<u8> pbuf = tp.pack_bytes();
+
+    std::vector<u8> path_buf(56ULL, 0u);
+    bwen_wr_f64(path_buf.data(), 0ULL, 1e-8);
+    bwen_wr_u64(path_buf.data(), 8ULL, 200ULL);
+    bwen_wr_u64(path_buf.data(), 16ULL, 5ULL | BWEN_FLAG_PROPOSAL_ONLY);
+    bwen_wr_u64(path_buf.data(), 24ULL, 3ULL);
+    bwen_wr_f64(path_buf.data(), 32ULL, 1.0);
+    bwen_wr_f64(path_buf.data(), 40ULL, -1.0);
+    bwen_wr_f64(path_buf.data(), 48ULL, 0.5);
+
+    u64 pwlen = bwen_path_work_bytes(tp.n, tp.p, tp.n_groups, 5u, 3ULL);
+    std::vector<u8> work(pwlen, 0u);
+    u64 rc = bwen_solve_path_bytes(pbuf.data(), pbuf.size(),
+                                   path_buf.data(), path_buf.size(),
+                                   work.data(), work.size());
+    u64 rec_bytes = BWEN_OUT_HDR_BYTES + tp.p * 8ULL;
+    u64 st0 = bwen_rd_u64(work.data(), 0ULL);
+    u64 st1 = bwen_rd_u64(work.data(), rec_bytes);
+    f64 gap1 = bwen_rd_f64(work.data(), rec_bytes + 24ULL);
+    u64 st2 = bwen_rd_u64(work.data(), 2ULL * rec_bytes);
+    EXPECT(rc == 2ULL && st0 == 1ULL && st1 == 0ULL &&
+           !iv_is_finite(gap1) && gap1 > 0.0 && st2 == 1ULL,
+           "R95 P2-22: negative sc fails t=1 closed and recovers t=2");
+  }
 }
 
 }  // namespace
@@ -1518,6 +1614,7 @@ int main() {
   RUN_TEST(test_r88_p1_18_sgl_tiny_norm_hessian);
   RUN_TEST(test_r93_p1_17_path_scale_overflow);
   RUN_TEST(test_r93_p2_16_19_pzc_and_sgl_norm);
+  RUN_TEST(test_r95_p2_22_path_gw_and_neg_sc_recovery);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;
