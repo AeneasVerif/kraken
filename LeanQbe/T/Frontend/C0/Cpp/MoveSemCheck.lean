@@ -13,6 +13,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaii
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemAlias
+public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCapAlias
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -522,7 +523,8 @@ private def requireLValDerefTargetsLive (ctx : MoveCheckCtx) (env : MoveEnv) :
   | .arrow p fld => requirePtrDerefLive ctx env p [fld]
   | .index a i =>
     if exprIsInlineArrayField ctx a then
-      match exprAccessKey? ctx.localTys a (some ctx.aliasMap) with
+      match exprAccessKey? ctx.localTys a (some ctx.aliasMap)
+          (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst with
       | some k => requireAccessKeyLive ctx env k
       | none => pure ()
     else
@@ -533,7 +535,8 @@ private def requireLValDerefTargetsLive (ctx : MoveCheckCtx) (env : MoveEnv) :
         requireAccessKeyLive ctx env (.derefElem root off? []) effTy?
       | none => requirePtrDerefLive ctx env a [] effTy?
   | lv =>
-    match exprAccessKey? ctx.localTys (moveLValToExpr lv) (some ctx.aliasMap) with
+    match exprAccessKey? ctx.localTys (moveLValToExpr lv) (some ctx.aliasMap)
+        (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst with
     | some k => requireAccessKeyLive ctx env k
     | none => pure ()
 
@@ -551,7 +554,7 @@ private def isFnRefBindSentinel (fn : String) : Bool :=
 private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv) (e : CppExpr) :
     Except String Unit := do
   let isCapTy : Bool := (inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst
-    ctx.localTys e).any (isClosureOrFnRefType ctx.sym ·)
+    ctx.localTys e).any (qualTyHasClosureOrFnRefField ctx.sym ·)
   let checkKey (k : MoveConflictKey) : Except String Unit := do
     let (tgts, isUnk) := capTargetsAndUnkForAccessKey ctx.sym ctx.enclosingClass?
       ctx.thisIsConst ctx.localTys ctx.aliasMap k
@@ -561,7 +564,7 @@ private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv)
   match e with
   | .var nm =>
     requireTargetsLive env (expandCapAliasWholeVars ctx.aliasMap nm)
-    if isCapTy && derefRootExplicitlyUnknown ctx.aliasMap nm then
+    if isCapTy && capRootExplicitlyUnknown ctx.aliasMap nm then
       requireUnknownAliasTargetLive ctx env
   | .unary .deref p =>
     let (ks, isExpUnk) := resolvePtrDerefTargets ctx.sym ctx.enclosingClass? ctx.thisIsConst
@@ -576,7 +579,8 @@ private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv)
   | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .stdMove s =>
     checkCallCapExprAliases ctx env s
   | _ =>
-    if let some k := exprAccessKey? ctx.localTys e (some ctx.aliasMap) then
+    if let some k := exprAccessKey? ctx.localTys e (some ctx.aliasMap)
+        (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
       checkKey k
     else if isCapTy then
       match e with
@@ -598,7 +602,8 @@ private partial def checkCallCapExprAliases (ctx : MoveCheckCtx) (env : MoveEnv)
         if !fn.startsWith fnRefBindNullPfx && !fn.startsWith fnRefBindStaticPfx &&
             !fn.startsWith fnRefBindObjPfx && !fn.startsWith fnRefBindTempPfx then
           requireUnknownAliasTargetLive ctx env
-      | .call _ _ _ | .stdCall _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _ =>
+      | .call _ _ _ | .stdCall _ _ _ | .methodCall _ _ _ | .arrowMethodCall _ _ _
+      | .index _ _ =>
         requireUnknownAliasTargetLive ctx env
       | _ => pure ()
 
@@ -609,7 +614,8 @@ private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv
     requirePtrDerefLive ctx env p [] (checkSubobjs := false)
   | .exprDot p _ =>
     let aggTy? := inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys p
-    if let some k := exprAccessKey? ctx.localTys p (some ctx.aliasMap) then
+    if let some k := exprAccessKey? ctx.localTys p (some ctx.aliasMap)
+        (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
       requireAccessKeyLive ctx env k aggTy? (checkSubobjs := false)
     else match p with
       | .stdCall "__cpp_span_idx" _ [sp, _] | .stdCall "__cpp_span_at" _ [sp, _] =>
@@ -631,12 +637,14 @@ private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv
     | .deref p => requirePtrDerefLive ctx env p flds (checkSubobjs := false)
     | .arrow p fld0 => requirePtrDerefLive ctx env p (fld0 :: flds) (checkSubobjs := false)
     | .index a _ =>
-      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
+      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap)
+          (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
       else
         requirePtrDerefLive ctx env a flds (checkSubobjs := false)
     | .exprDot p fld0 =>
-      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
+      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap)
+          (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
       else if p matches .stdCall "__cpp_span_idx" _ [_, _] |
           .stdCall "__cpp_span_at" _ [_, _] then
@@ -644,7 +652,8 @@ private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv
           requirePtrDerefLive ctx env sp (fld0 :: flds) (inferPointeeTyOfPtrExpr? ctx sp)
             (checkSubobjs := false)
     | _ =>
-      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap) then
+      if let some k := exprAccessKey? ctx.localTys (moveLValToExpr b) (some ctx.aliasMap)
+          (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
 
 mutual
@@ -710,9 +719,15 @@ mutual
         let ctx1 := { ctx with aliasMap := am1 }
         let subKey? : Option MoveConflictKey := match sub with
           | .index a _ =>
-            if exprIsInlineArrayField ctx1 a then exprAccessKey? ctx1.localTys a (some am1)
-            else exprAccessKey? ctx1.localTys sub (some am1)
-          | _ => exprAccessKey? ctx1.localTys sub (some am1)
+            if exprIsInlineArrayField ctx1 a then
+              exprAccessKey? ctx1.localTys a (some am1)
+                (some ctx1.sym) ctx1.enclosingClass? ctx1.thisIsConst
+            else
+              exprAccessKey? ctx1.localTys sub (some am1)
+                (some ctx1.sym) ctx1.enclosingClass? ctx1.thisIsConst
+          | _ =>
+            exprAccessKey? ctx1.localTys sub (some am1)
+              (some ctx1.sym) ctx1.enclosingClass? ctx1.thisIsConst
         match subKey? with
         | some k =>
           let env2 := markAccessKeyConsumed ctx1.localTys env1 am1 k
@@ -754,7 +769,8 @@ mutual
       requirePtrDerefLive ctx env ptr [fld]
       checkMoveExpr ctx env false ptr
     | .field b fld =>
-      match exprAccessKey? ctx.localTys (.field b fld) (some ctx.aliasMap) with
+      match exprAccessKey? ctx.localTys (.field b fld) (some ctx.aliasMap)
+          (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst with
       | some k =>
         requireAccessKeyLive ctx env k
         checkAccessBaseSubexprs ctx env b
@@ -773,7 +789,8 @@ mutual
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         [(false, a), (false, i)] ctx.aliasMap
       if exprIsInlineArrayField ctx a then
-        match exprAccessKey? ctx.localTys a (some ctx.aliasMap) with
+        match exprAccessKey? ctx.localTys a (some ctx.aliasMap)
+            (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst with
         | some k => requireAccessKeyLive ctx env k
         | none => pure ()
       else
@@ -899,6 +916,8 @@ mutual
     | .call _ _ args =>
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         (args.map (false, ·)) ctx.aliasMap
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let mut cur := env
       let mut curAm := ctx.aliasMap
       for a in args do
@@ -964,7 +983,8 @@ mutual
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           mi.params args
       let params? := mi?.map fun (cls, mi) =>
-        { ty := QualType.plain (.ref (QualType.plain (.structTag [cls] false))) } :: mi.params
+        let thisInner : QualType := { ty := .structTag [cls] false, isConst := mi.isConst }
+        { ty := QualType.plain (.ref thisInner) } :: mi.params
       let outAm :=
         updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm params? (obj :: args)
       pure (cur, outAm)
@@ -988,7 +1008,8 @@ mutual
         checkCallByValMoveOnly ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
           mi.params args
       let params? := mi?.map fun (cls, mi) =>
-        { ty := QualType.plain (.ptr (QualType.plain (.structTag [cls] false))) } :: mi.params
+        let thisInner : QualType := { ty := .structTag [cls] false, isConst := mi.isConst }
+        { ty := QualType.plain (.ptr thisInner) } :: mi.params
       let outAm :=
         updateAliasMapForCallArgs ctx.localTys ctx.addrTakenLocals curAm params? (ptr :: args)
       pure (cur, outAm)
@@ -1449,6 +1470,8 @@ mutual
     | .callStmt _ _ _ args =>
       checkMoveSeqConflict ctx.sym ctx.enclosingClass? ctx.thisIsConst ctx.localTys
         (args.map (false, ·)) ctx.aliasMap
+      for a in args do
+        checkCallCapExprAliases ctx env a
       let mut cur := env
       let mut curAm := ctx.aliasMap
       for a in args do
