@@ -270,17 +270,41 @@ theorem dmaArb_arbitration_order (st : DmaArbState) (inp : DmaArbIn)
              else ow) := by decide
         exact h owner mv mr ea
 
-/-- **Adapter path muxing:** when idle (`dma_active = 0`), `adapter_mem_valid = 0`; when core
-`j` owns DMA (`ownsDma st j = true`), `prv_axil` receives core `j`'s memory signals. -/
+/-- **Mutual exclusion on `qDmaArbGlue.stepFn`:** after any `aclk` step from any state and input,
+at most one core owns the external DMA path (`ownsDma next j1 ∧ ownsDma next j2 → j1 = j2`). -/
+theorem dmaArb_step_at_most_one_owner (st : DmaArbState) (inp : DmaArbIn) (j1 j2 : BitVec 2) :
+    let next := DmaArbState.ofQ
+      (qDmaArbGlue.stepFn (DmaArbState.toQ st) (DmaArbIn.toQ inp)).1
+    ownsDma next j1 = true → ownsDma next j2 = true → j1 = j2 :=
+  fun h1 h2 => dmaArb_at_most_one_owner _ j1 j2 h1 h2
+
+/-- **Adapter path muxing (all 5 signals):** when idle (`dma_active = 0`), `adapter_mem_valid = 0`;
+when core `j` owns DMA (`ownsDma st j = true`), `prv_axil` receives core `j`'s `mem_valid`,
+`mem_instr`, `mem_addr`, `mem_wdata`, and `mem_wstrb`. -/
 theorem dmaArb_adapter_mux (st : DmaArbState) (inp : DmaArbIn) :
     let out := DmaArbOut.ofQ
       (qDmaArbGlue.stepFn (DmaArbState.toQ st) (DmaArbIn.toQ inp)).2
     (st.dma_active = 0#1 → out.adapter_mem_valid = 0#1) ∧
-    (∀ (v0 v1 v2 v3 : BitVec 32), inp.mem_addr = .cons v0 (.cons v1 (.cons v2 (.cons v3 .nil))) →
-      (ownsDma st 0#2 = true → out.adapter_mem_addr = v0) ∧
-      (ownsDma st 1#2 = true → out.adapter_mem_addr = v1) ∧
-      (ownsDma st 2#2 = true → out.adapter_mem_addr = v2) ∧
-      (ownsDma st 3#2 = true → out.adapter_mem_addr = v3)) := by
+    (∀ (a0 a1 a2 a3 w0 w1 w2 w3 : BitVec 32) (s0 s1 s2 s3 : BitVec 4),
+      inp.mem_addr = .cons a0 (.cons a1 (.cons a2 (.cons a3 .nil))) →
+      inp.mem_wdata = .cons w0 (.cons w1 (.cons w2 (.cons w3 .nil))) →
+      inp.mem_wstrb = .cons s0 (.cons s1 (.cons s2 (.cons s3 .nil))) →
+      (ownsDma st 0#2 = true →
+        out.adapter_mem_valid = BitVec.ofBool (inp.mem_valid.getLsbD 0) ∧
+        out.adapter_mem_instr = BitVec.ofBool (inp.mem_instr.getLsbD 0) ∧
+        out.adapter_mem_addr = a0 ∧ out.adapter_mem_wdata = w0 ∧ out.adapter_mem_wstrb = s0) ∧
+      (ownsDma st 1#2 = true →
+        out.adapter_mem_valid = BitVec.ofBool (inp.mem_valid.getLsbD 1) ∧
+        out.adapter_mem_instr = BitVec.ofBool (inp.mem_instr.getLsbD 1) ∧
+        out.adapter_mem_addr = a1 ∧ out.adapter_mem_wdata = w1 ∧ out.adapter_mem_wstrb = s1) ∧
+      (ownsDma st 2#2 = true →
+        out.adapter_mem_valid = BitVec.ofBool (inp.mem_valid.getLsbD 2) ∧
+        out.adapter_mem_instr = BitVec.ofBool (inp.mem_instr.getLsbD 2) ∧
+        out.adapter_mem_addr = a2 ∧ out.adapter_mem_wdata = w2 ∧ out.adapter_mem_wstrb = s2) ∧
+      (ownsDma st 3#2 = true →
+        out.adapter_mem_valid = BitVec.ofBool (inp.mem_valid.getLsbD 3) ∧
+        out.adapter_mem_instr = BitVec.ofBool (inp.mem_instr.getLsbD 3) ∧
+        out.adapter_mem_addr = a3 ∧ out.adapter_mem_wdata = w3 ∧ out.adapter_mem_wstrb = s3)) := by
   cases st with
   | mk owner active =>
     cases inp with
@@ -288,39 +312,79 @@ theorem dmaArb_adapter_mux (st : DmaArbState) (inp : DmaArbIn) :
       constructor
       · intro h0; dsimp only at h0; subst h0
         exact BitVec.and_zero
-      · intro v0 v1 v2 v3 hma
-        dsimp only at hma; subst hma
+      · intro a0 a1 a2 a3 w0 w1 w2 w3 s0 s1 s2 s3 hma hmw hms
+        dsimp only at hma hmw hms; subst hma; subst hmw; subst hms
         let st0 := DmaArbState.mk owner active
         let inp0 := DmaArbIn.mk reset_n mv mr ea mi
-          (.cons v0 (.cons v1 (.cons v2 (.cons v3 .nil)))) mw ms dr
+          (.cons a0 (.cons a1 (.cons a2 (.cons a3 .nil))))
+          (.cons w0 (.cons w1 (.cons w2 (.cons w3 .nil))))
+          (.cons s0 (.cons s1 (.cons s2 (.cons s3 .nil)))) dr
+        let mux4 {w : Nat} (v0 v1 v2 v3 : BitVec w) : BitVec w :=
+          if (owner.extractLsb' 1 1 != 0#1) = true then
+            (if (owner.extractLsb' 0 1 != 0#1) = true then v3 else v2)
+          else (if (owner.extractLsb' 0 1 != 0#1) = true then v1 else v0)
+        have hval :
+            (DmaArbOut.ofQ (qDmaArbGlue.stepFn (DmaArbState.toQ st0)
+              (DmaArbIn.toQ inp0)).2).adapter_mem_valid =
+            (mux4 (mv.extractLsb' 0 1) (mv.extractLsb' 1 1)
+              (mv.extractLsb' 2 1) (mv.extractLsb' 3 1) &&& active) := rfl
+        have hins :
+            (DmaArbOut.ofQ (qDmaArbGlue.stepFn (DmaArbState.toQ st0)
+              (DmaArbIn.toQ inp0)).2).adapter_mem_instr =
+            mux4 (mi.extractLsb' 0 1) (mi.extractLsb' 1 1)
+              (mi.extractLsb' 2 1) (mi.extractLsb' 3 1) := rfl
         have haddr :
             (DmaArbOut.ofQ (qDmaArbGlue.stepFn (DmaArbState.toQ st0)
-              (DmaArbIn.toQ inp0)).2).adapter_mem_addr =
-            (if (owner.extractLsb' 1 1 != 0#1) = true then
-              (if (owner.extractLsb' 0 1 != 0#1) = true then v3 else v2)
-             else
-              (if (owner.extractLsb' 0 1 != 0#1) = true then v1 else v0)) := rfl
+              (DmaArbIn.toQ inp0)).2).adapter_mem_addr = mux4 a0 a1 a2 a3 := rfl
+        have hwdat :
+            (DmaArbOut.ofQ (qDmaArbGlue.stepFn (DmaArbState.toQ st0)
+              (DmaArbIn.toQ inp0)).2).adapter_mem_wdata = mux4 w0 w1 w2 w3 := rfl
+        have hwstb :
+            (DmaArbOut.ofQ (qDmaArbGlue.stepFn (DmaArbState.toQ st0)
+              (DmaArbIn.toQ inp0)).2).adapter_mem_wstrb = mux4 s0 s1 s2 s3 := rfl
+        have hex (x : BitVec 4) (k : Nat) :
+            (x.extractLsb' k 1 &&& 1#1) = BitVec.ofBool (x.getLsbD k) ∧
+            x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
+          have h1 : x.extractLsb' k 1 = BitVec.ofBool (x.getLsbD k) := by
+            apply BitVec.eq_of_getLsbD_eq; intro j hj
+            have hj0 : j = 0 := by omega
+            subst hj0; simp
+          rw [h1]
+          exact ⟨by cases x.getLsbD k <;> decide, rfl⟩
+        dsimp only [st0, inp0] at hval hins haddr hwdat hwstb
         refine ⟨?_, ?_, ?_, ?_⟩
         · intro h; simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at h
-          rcases h with ⟨_, h2⟩; subst h2; rw [haddr]
-          have h1 : ((0#2).extractLsb' 1 1 != 0#1) = false := by decide
-          have h0 : ((0#2).extractLsb' 0 1 != 0#1) = false := by decide
-          rw [h1, h0]; rfl
+          rcases h with ⟨h1, h2⟩; subst h1; subst h2
+          dsimp only; rw [hval, hins, haddr, hwdat, hwstb]
+          dsimp only [mux4]
+          have b1 : ((0#2).extractLsb' 1 1 != 0#1) = false := by decide
+          have b0 : ((0#2).extractLsb' 0 1 != 0#1) = false := by decide
+          simp only [b1, b0, Bool.false_eq_true, ↓reduceIte, and_true]
+          exact ⟨(hex mv 0).1, (hex mi 0).2⟩
         · intro h; simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at h
-          rcases h with ⟨_, h2⟩; subst h2; rw [haddr]
-          have h1 : ((1#2).extractLsb' 1 1 != 0#1) = false := by decide
-          have h0 : ((1#2).extractLsb' 0 1 != 0#1) = true := by decide
-          rw [h1, h0]; rfl
+          rcases h with ⟨h1, h2⟩; subst h1; subst h2
+          dsimp only; rw [hval, hins, haddr, hwdat, hwstb]
+          dsimp only [mux4]
+          have b1 : ((1#2).extractLsb' 1 1 != 0#1) = false := by decide
+          have b0 : ((1#2).extractLsb' 0 1 != 0#1) = true := by decide
+          simp only [b1, b0, Bool.false_eq_true, ↓reduceIte, and_true]
+          exact ⟨(hex mv 1).1, (hex mi 1).2⟩
         · intro h; simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at h
-          rcases h with ⟨_, h2⟩; subst h2; rw [haddr]
-          have h1 : ((2#2).extractLsb' 1 1 != 0#1) = true := by decide
-          have h0 : ((2#2).extractLsb' 0 1 != 0#1) = false := by decide
-          rw [h1, h0]; rfl
+          rcases h with ⟨h1, h2⟩; subst h1; subst h2
+          dsimp only; rw [hval, hins, haddr, hwdat, hwstb]
+          dsimp only [mux4]
+          have b1 : ((2#2).extractLsb' 1 1 != 0#1) = true := by decide
+          have b0 : ((2#2).extractLsb' 0 1 != 0#1) = false := by decide
+          simp only [b1, b0, Bool.false_eq_true, ↓reduceIte, and_true]
+          exact ⟨(hex mv 2).1, (hex mi 2).2⟩
         · intro h; simp only [ownsDma, Bool.and_eq_true, beq_iff_eq] at h
-          rcases h with ⟨_, h2⟩; subst h2; rw [haddr]
-          have h1 : ((3#2).extractLsb' 1 1 != 0#1) = true := by decide
-          have h0 : ((3#2).extractLsb' 0 1 != 0#1) = true := by decide
-          rw [h1, h0]; rfl
+          rcases h with ⟨h1, h2⟩; subst h1; subst h2
+          dsimp only; rw [hval, hins, haddr, hwdat, hwstb]
+          dsimp only [mux4]
+          have b1 : ((3#2).extractLsb' 1 1 != 0#1) = true := by decide
+          have b0 : ((3#2).extractLsb' 0 1 != 0#1) = true := by decide
+          simp only [b1, b0, ↓reduceIte, and_true]
+          exact ⟨(hex mv 3).1, (hex mi 3).2⟩
 
 end
 
