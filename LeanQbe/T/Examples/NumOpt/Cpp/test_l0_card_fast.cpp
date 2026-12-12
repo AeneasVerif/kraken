@@ -1103,6 +1103,116 @@ static bool test_rf1_regressions(void) {
     }
   }
 
+  /* [R111-P2-1] Early-exit prune inside l0c_eval_node outer loop updates min_prune_D_lo */
+  {
+    u64 n = 3, p = 3, K = 2, M = 1;
+    f64 X[9] = {1.0, 0.0, 0.0,  0.0, 1.0, 0.0,  0.0, 0.0, 1.0};
+    f64 y[3] = {0.8, 0.0, 0.0};
+    f64 lo[3] = {0.0, 0.0, 0.0}, hi[3] = {iv_pinf(), iv_pinf(), iv_pinf()};
+    f64 lp[3] = {1.0, 1.0, 1.0}, ln[3] = {0.0, 0.0, 0.0};
+    f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.5, 0.5, 0.5};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-10, 5000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) { return false; }
+    st->k_cap = K;
+    st->pool_m = M;
+    st->pool_len = 0ULL;
+    st->best_P_hi = iv_pinf();
+    st->cutoff_P_hi = iv_pinf();
+    if (!l0c_pool_try_insert(st, st->cand_supp, st->cand_vals, 0ULL)) { return false; }
+    st->min_prune_D_lo = iv_pinf();
+    st->min_leaf_D_lo = iv_pinf();
+    u8 asg[3] = {L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
+    std::fill(st->beta_cand, st->beta_cand + p, 0.0);
+    l0c_eval_node(st, asg, 0ULL, 0.0, 5ULL, true);
+    if (st->ev_pruned != 1ULL || !iv_is_finite(st->min_prune_D_lo) ||
+        st->min_prune_D_lo > st->ev_D_lo) {
+      std::printf("FAIL r111_p2_1 early prune min_prune_D_lo=%.12g ev_D_lo=%.12g pruned=%llu\n",
+                  st->min_prune_D_lo, st->ev_D_lo, (unsigned long long)st->ev_pruned);
+      return false;
+    }
+  }
+
+  /* [R111-P0-1] mu2 rollback + l0c_screen_node never mixes Call-1 D_lo/mu with Call-2 theta_buf */
+  {
+    /* Correlated n=4, p=5 problem with K=2 where child nodes trigger adaptive mu2 re-eval,
+     * verify certified P_hi matches exact brute force across multiple mu/tol regimes. */
+    u64 n = 4, p = 5, K = 2, M = 1;
+    f64 X[20] = {
+      1.0,  0.2,  0.0,  0.0,
+      0.9,  0.3,  0.5,  0.0,
+      0.0,  1.0,  0.4,  0.1,
+      0.1,  0.0,  1.0,  0.6,
+      0.2, -0.3,  0.2,  1.0
+    };
+    f64 y[4] = {1.8, 1.4, 1.1, 0.7};
+    f64 lo[5] = {-10.0, -10.0, -10.0, -10.0, -10.0};
+    f64 hi[5] = { 10.0,  10.0,  10.0,  10.0,  10.0};
+    f64 lp[5] = {0.01, 0.01, 0.01, 0.01, 0.01};
+    f64 ln[5] = {0.01, 0.01, 0.01, 0.01, 0.01};
+    f64 rho[5] = {0.0, 0.0, 0.0, 0.0, 0.0};
+    f64 lam0[5] = {0.15, 0.15, 0.15, 0.15, 0.15};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_EXACT_K;
+    auto cbuf = make_cfg_buf(1e-10, 5000ULL, fl, K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                           cbuf.size(), work.data(), wb);
+    f64 d_lo = bwen_rd_f64(work.data(), 8);
+    f64 p_hi = bwen_rd_f64(work.data(), 16);
+    f64 bf = brute_force_all(n, p, K, true, X, y, lo, hi, lp, ln, rho, lam0)[0].obj;
+    if (ok != 1ULL || !(d_lo <= bf + 1e-10) || std::fabs(p_hi - bf) > 1e-8) {
+      std::printf("FAIL r111_p0_1 bnb exact match: ok=%llu d_lo=%.12g p_hi=%.12g bf=%.12g\n",
+                  (unsigned long long)ok, d_lo, p_hi, bf);
+      return false;
+    }
+    /* Direct state invariant check: after Call-1 (good D_lo) followed by Call-2 (mu2 -> worse
+     * D_lo), st->theta_buf must match the (screen_d_lo, screen_mu) passed to l0c_screen_node,
+     * i.e. Call-2's cert.D_lo/ev_mu_used must NOT be mixed with Call-1's values. */
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) { return false; }
+    st->k_cap = K;
+    st->pool_m = M;
+    st->pool_len = 0ULL;
+    st->best_P_hi = iv_pinf();
+    st->cutoff_P_hi = iv_pinf();
+    l0c_init_root(st);
+    u8 asg[5] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC,
+                 L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
+    std::fill(st->beta_cand, st->beta_cand + p, 0.0);
+    l0c_eval_node(st, asg, 1ULL, 1.0, 5ULL, true);
+    f64 d1_cert = st->cert.D_lo;
+    f64 mu1_used = st->ev_mu_used;
+    std::vector<f64> th1(st->theta_buf, st->theta_buf + n);
+    std::fill(st->beta_cand, st->beta_cand + p, 0.0);
+    l0c_eval_node(st, asg, 1ULL, 1e6, 5ULL, true);
+    /* Verify st->cert.D_lo equals exact dual lower bound of (st->theta_buf, st->ev_mu_used) */
+    f64 d2_cert = st->cert.D_lo;
+    f64 mu2_used = st->ev_mu_used;
+    if (iv_is_finite(d2_cert) && iv_is_finite(d1_cert)) {
+      if (!bwen_l0_card_fast_node_dual_lower(st, asg, st->theta_buf, 1ULL, mu2_used)) {
+        return false;
+      }
+      if (std::fabs(st->cert.D_lo - d2_cert) > 1e-12) {
+        std::printf("FAIL r111_p0_1 theta_buf/cert.D_lo mismatch: %.12g vs %.12g\n",
+                    st->cert.D_lo, d2_cert);
+        return false;
+      }
+      /* And confirm Call-1's theta_buf with Call-2's mu or vice versa would differ */
+      if (bwen_l0_card_fast_node_dual_lower(st, asg, th1.data(), 1ULL, mu1_used) &&
+          std::fabs(st->cert.D_lo - d1_cert) > 1e-12) {
+        return false;
+      }
+    }
+  }
+
   std::printf("PASS rf1_regressions\n");
   return true;
 }

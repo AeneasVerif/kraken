@@ -535,6 +535,7 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
  bool exact_k = (st->flags & L0_CARD_FAST_FLAG_EXACT_K) != 0ULL;
  st->ev_D_fast = iv_ninf();
  st->ev_D_lo = iv_ninf();
+ st->cert.D_lo = iv_ninf();
  st->ev_mu_used = mu_in;
  st->ev_alpha = 1.0;
  st->ev_z_sum = 0.0;
@@ -697,6 +698,9 @@ BWEN_FN void l0c_eval_node(L0CardState *st, const u8 *assign, u64 k1,
      iv_is_finite(st->ev_D_lo)) {
     if (st->ev_D_lo < st->min_leaf_D_lo) {
      st->min_leaf_D_lo = st->ev_D_lo;
+    }
+    if (st->ev_D_lo < st->min_prune_D_lo) {
+     st->min_prune_D_lo = st->ev_D_lo;
     }
     st->ev_pruned = 1ULL;
     st->ev_ws_len = nz_ws;
@@ -1405,6 +1409,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
     while (si < ps) { st->beta_cand[st->surv[si]] = 0.0; si = si + 1ULL; }
     l0c_eval_node(st, st->cur_assign, ck1, par_mu, 5ULL, true);
     f64 screen_d_lo = st->cert.D_lo;
+    f64 screen_mu = st->ev_mu_used;
     u64 r_rem = (k_cap > ck1) ? (k_cap - ck1) : 0ULL;
     f64 c_mu = par_mu;
     if (st->timed_out == 0ULL && st->ev_pruned == 0ULL && r_rem > 0ULL &&
@@ -1412,14 +1417,14 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
      f64 mu2 = (st->ev_z_sum > 1.45 * (f64)r_rem)
             ? ((par_mu > 0.0) ? (par_mu * 2.5) : 1e-4) : (par_mu * 0.4);
      f64 prev_d_lo = st->ev_D_lo; u64 prev_bv = st->ev_bvar;
-     f64 prev_screen_d_lo = screen_d_lo; f64 prev_mu = st->ev_mu_used;
+     f64 prev_mu = st->ev_mu_used;
      l0c_eval_node(st, st->cur_assign, ck1, mu2, 5ULL, true);
      screen_d_lo = st->cert.D_lo;
+     screen_mu = st->ev_mu_used;
      if (st->timed_out == 0ULL && st->ev_pruned == 0ULL) {
       if (iv_is_finite(prev_d_lo) &&
         (!iv_is_finite(st->ev_D_lo) || prev_d_lo > st->ev_D_lo)) {
        st->ev_D_lo = prev_d_lo;
-       screen_d_lo = prev_screen_d_lo;
        st->ev_bvar = prev_bv;
        st->ev_mu_used = prev_mu;
       } else { c_mu = mu2; }
@@ -1435,7 +1440,7 @@ BWEN_FN bool l0c_bnb_solve(L0CardState *st) {
        st->pool_len == st->pool_m && iv_is_finite(screen_d_lo)) {
       f64 gap_hi = f64_sub_hi(st->cutoff_P_hi, screen_d_lo);
       if (iv_is_finite(gap_hi) && gap_hi >= 0.0) {
-       fix_cnt = l0c_screen_node(st, st->cur_assign, gap_hi, st->ev_mu_used);
+       fix_cnt = l0c_screen_node(st, st->cur_assign, gap_hi, screen_mu);
       }
      }
      u64 tot_fix = pre_fix_cnt + fix_cnt;
