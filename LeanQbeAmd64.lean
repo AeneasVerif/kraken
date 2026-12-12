@@ -1021,6 +1021,8 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S01
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S02
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S03
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S04
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S05
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S06
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.SkL0
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0Solver
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0SolverImg

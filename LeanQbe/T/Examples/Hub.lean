@@ -1558,6 +1558,14 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64Norm
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DfsCore
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.DualAndScreen
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCcdWp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafCertify
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualWp
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
+public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalWp
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.NodePropose
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.SolveEntry
@@ -1610,6 +1618,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge3
 public import LeanQbe.T.Examples.NumOpt.Spec.Float64Rat
 public import LeanQbe.T.Examples.NumOpt.Spec.L0BnbDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.L0CardDuality
+public import LeanQbe.T.Examples.NumOpt.Spec.L0Completeness
 public import LeanQbe.T.Examples.NumOpt.Spec.L0Path
 public import LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool
 public import LeanQbe.T.Examples.NumOpt.Spec.MixedPrecCert

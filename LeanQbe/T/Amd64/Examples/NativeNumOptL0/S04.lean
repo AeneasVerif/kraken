@@ -14,7 +14,7 @@ meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.Examples.NativeNumOptL0.Bounds
 
 /-!
-# `NumOptL0` Amd64 Cert Shard `S04` (`[7..8)`: `solve_and_check_bytes`)
+# `NumOptL0` Amd64 Cert Shard `S04` (`[9..12)`: `refresh_res`, `leaf_ccd`, `leaf_certify`)
 -/
 
 set_option autoImplicit false

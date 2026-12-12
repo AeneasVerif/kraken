@@ -12,13 +12,15 @@ public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S01
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S02
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S03
 public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S04
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S05
+public import LeanQbe.T.Amd64.Examples.NativeNumOptL0.S06
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` & 5 Directive Slices (`NativeNumOptL0.Cert`)
 
-Assembles `bwenL0VerifiedSolverCert` (`47` fns: reuses the `39`-function `NativeNumOpt.chkSegs`
-prefix verbatim across `ds0..ds2` plus `5` L0 cert shards `certL0_0..certL0_4` grouped into `2`
+Assembles `bwenL0VerifiedSolverCert` (`53` fns: reuses the `39`-function `NativeNumOpt.chkSegs`
+prefix verbatim across `ds0..ds2` plus `7` L0 cert shards `certL0_0..certL0_6` grouped into `2`
 directive slices `dsL0_0..dsL0_1`).
 -/
 
@@ -31,11 +33,11 @@ open LeanQbe.T.Examples.NumOpt.Src
 
 @[expose] public noncomputable def gL0_0 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certL0_0, certL0_1, certL0_2]
+  [certL0_0, certL0_1, certL0_2, certL0_3]
 
 @[expose] public noncomputable def gL0_1 :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
-  [certL0_3, certL0_4]
+  [certL0_4, certL0_5, certL0_6]
 
 @[expose] public noncomputable def l0Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 4096) :=
