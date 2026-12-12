@@ -1242,7 +1242,8 @@ private structure ConstEvalCtx where
   structs : Std.HashSet String
   unions : Std.HashSet String
   fns : Std.HashMap String (C0Type × List C0Type) := {}
-  roSyms : Std.HashMap String (String × Nat) := {}
+  roSyms : Std.HashMap String (String × Nat × Option Nat) := {}
+  usingAliases : Std.HashMap String String := {}
   realFnPtr : Bool := true
   strSymPrefix : String := "__cpp0_ro"
 
@@ -1276,14 +1277,61 @@ private def stripOuterParensStr (s : String) : String := Id.run do
     cur := ((cur.drop 1).dropEnd 1).toString.trimAscii.toString
   return cur
 
-private def resolveCastPtrElemSize? (ctx : ConstEvalCtx) (castInner : String) : Option Nat :=
-  let t := castInner.trimAscii.toString
-  if !t.endsWith "*" then none
+private def normalizeSpaces (s : String) : String :=
+  String.ofList (s.toList.map fun c => if c.isWhitespace then ' ' else c)
+
+private def stripTrailingPtrQuals (s : String) : String := Id.run do
+  let mut cur := s.trimAscii.toString
+  for _ in [:4] do
+    let mut changed := false
+    for q in ["const", "volatile", "restrict", "__restrict__"] do
+      if cur.endsWith q then
+        let pfx := (cur.dropEnd q.length).toString
+        if pfx.isEmpty || pfx.endsWith " " || pfx.endsWith "*" || pfx.endsWith "\t" then
+          cur := pfx.trimAscii.toString
+          changed := true
+    if !changed then break
+  cur
+
+private def resolveCastPtrElemSize? (ctx : ConstEvalCtx) (castInner : String) :
+    Nat → Option Nat
+  | 0 => none
+  | fuel + 1 =>
+  let t0 := stripTrailingPtrQuals (normalizeSpaces castInner)
+  let resolveNamed (raw : String) : Option C0Type :=
+    let noLead := if raw.startsWith "::" then (raw.drop 2).toString.trimAscii.toString else raw
+    let nm := replaceScopeOp noLead
+    if ctx.structs.contains nm then some (C0Type.structRef nm)
+    else if ctx.unions.contains nm then some (C0Type.unionRef nm)
+    else if ctx.typedefs.contains nm then some (C0Type.typedefRef nm)
+    else none
+  if !t0.endsWith "*" then
+    let words := (t0.splitOn " ").filter fun w =>
+      !w.isEmpty && w != "const" && w != "volatile" && w != "struct" && w != "union" && w != "class"
+    let joined := String.intercalate " " words
+    let noLead :=
+      if joined.startsWith "::" then (joined.drop 2).toString.trimAscii.toString else joined
+    if let some rhs := ctx.usingAliases.get? (replaceScopeOp noLead) then
+      resolveCastPtrElemSize? ctx rhs fuel
+    else match resolveNamed joined with
+    | some cty =>
+      match resolveType ctx.layout cty with
+      | .ok (.ptr .void) => some 1
+      | .ok (.ptr el) =>
+        match typeSizeAlign ctx.layout el with
+        | .ok (sz, _) => if sz == 0 then none else some sz
+        | .error _ => none
+      | _ => none
+    | none => none
   else
-    let baseRaw := (t.dropEnd 1).toString.trimAscii.toString
+    let baseRaw := (t0.dropEnd 1).toString.trimAscii.toString
     let words := (baseRaw.splitOn " ").filter fun w =>
-      !w.isEmpty && w != "const" && w != "volatile" && w != "struct" && w != "union"
-    let base := replaceScopeOp (String.intercalate " " words)
+      !w.isEmpty && w != "const" && w != "volatile" && w != "struct" && w != "union" && w != "class"
+    let baseJoined := String.intercalate " " words
+    let baseNoLead :=
+      if baseJoined.startsWith "::" then (baseJoined.drop 2).toString.trimAscii.toString
+      else baseJoined
+    let base := replaceScopeOp baseNoLead
     if base.endsWith "*" then some 8
     else if base == "void" || base == "char" || base == "signed char" ||
         base == "unsigned char" || base == "uint8_t" || base == "int8_t" ||
@@ -1297,14 +1345,11 @@ private def resolveCastPtrElemSize? (ctx : ConstEvalCtx) (castInner : String) : 
         base == "intptr_t" || base == "ptrdiff_t" || base == "uint64_t" ||
         base == "int64_t" || base == "u64" || base == "i64" ||
         base == "double" || base == "f64" then some 8
+    else if let some rhs := ctx.usingAliases.get? base then
+      resolveCastPtrElemSize? ctx (rhs ++ "*") fuel
     else
-      let cand :=
-        if ctx.structs.contains base then some (C0Type.structRef base)
-        else if ctx.unions.contains base then some (C0Type.unionRef base)
-        else if ctx.typedefs.contains base then some (C0Type.typedefRef base)
-        else none
-      match cand.bind (fun cty => (typeSizeAlign ctx.layout cty).toOption) with
-      | some (sz, _) => some (max 1 sz)
+      match (resolveNamed baseNoLead).bind (fun cty => (typeSizeAlign ctx.layout cty).toOption) with
+      | some (sz, _) => if sz == 0 then none else some sz
       | none => none
 
 private def stripCxxCastHead? (kw : String) (t : String) : Option (String × String) :=
@@ -1347,14 +1392,14 @@ private def stripCxxCastHead? (kw : String) (t : String) : Option (String × Str
       | none => none
 
 private def extractLeadingCastPtrStep? (ctx : ConstEvalCtx) (s : String) :
-    Option Nat × String :=
+    Bool × Option Nat × String :=
   let t := s.trimAscii.toString
   if let some (inner, argStr) :=
       stripCxxCastHead? "reinterpret_cast" t <|>
       stripCxxCastHead? "static_cast" t <|>
       stripCxxCastHead? "const_cast" t then
-    (resolveCastPtrElemSize? ctx inner, argStr)
-  else if !t.startsWith "(" then (none, t)
+    (true, resolveCastPtrElemSize? ctx inner 4, argStr)
+  else if !t.startsWith "(" then (false, none, t)
   else Id.run do
     let cs := t.toList.toArray
     let mut depth : Nat := 0
@@ -1367,11 +1412,17 @@ private def extractLeadingCastPtrStep? (ctx : ConstEvalCtx) (s : String) :
     match closeIdx with
     | some ci =>
       let rest := (sliceChars cs (ci + 1) cs.size).trimAscii.toString
-      if rest.isEmpty then (none, t)
+      if rest.isEmpty then (false, none, t)
       else
         let inner := (sliceChars cs 1 ci).trimAscii.toString
-        (resolveCastPtrElemSize? ctx inner, rest)
-    | none => (none, t)
+        let st? := resolveCastPtrElemSize? ctx inner 4
+        -- Only treat `(...) rest` as a C-style pointer cast when `inner` resolves to a pointer
+        -- type or syntactically contains `*` (avoiding mis-parsing `(&k_s) + 1` as a cast).
+        if st?.isSome || inner.contains '*' then
+          (true, st?, rest)
+        else
+          (false, none, t)
+    | none => (false, none, t)
 
 private def stripLeadingSimpleCast (s : String) : String :=
   let t := s.trimAscii.toString
@@ -1544,46 +1595,47 @@ mutual
         modify fun s =>
           { s with relocs := s.relocs.push { off, sym := strSym, isCode := false } }
         return buf
-      let peelCasts (e0 : String) : Option Nat × String := Id.run do
-        let mut lastStep? : Option Nat := none
-        let mut cur := stripOuterParensStr e0
-        for _ in [:8] do
-          let (st?, nxt) := extractLeadingCastPtrStep? ctx cur
-          if st?.isSome || nxt != cur then
-            lastStep? := st? <|> lastStep?
-            cur := stripOuterParensStr nxt
-          else break
-        (lastStep?, cur)
-      let (_, topUnwrapped) := peelCasts trimmed
-      let (basePart0, addPart0?) := splitSymAddendStr (stripOuterParensStr topUnwrapped)
-      let (castStep?, basePart, addPart?) :=
-        if addPart0?.isSome then
-          let (cStep?, strippedBase) := peelCasts basePart0
-          (cStep?, stripOuterParensStr strippedBase, addPart0?)
-        else
-          let (outerStep?, innerNoCast) :=
-            extractLeadingCastPtrStep? ctx (stripOuterParensStr trimmed)
-          let (bp, ap?) := splitSymAddendStr (stripOuterParensStr innerNoCast)
-          let (innerStep?, strippedBp) := peelCasts bp
-          (innerStep? <|> outerStep?, stripOuterParensStr strippedBp, ap?)
-      let base1 :=
-        if basePart.startsWith "&" then stripOuterParensStr (basePart.drop 1).toString
-        else stripOuterParensStr basePart
-      let (baseRaw, idxPart?) := splitSymIndexStr base1
-      let baseSym := replaceScopeOp (stripOuterParensStr baseRaw)
-      let some (roSym, elemStep) := ctx.roSyms.get? baseSym
-        | throw s!"unsupported pointer initializer '{trimmed}' in static const struct"
-      let idxBytes : Int ← match idxPart? with
-        | none => pure 0
-        | some idxExpr =>
-          let n ← MonadExcept.ofExcept (evalCppConstExprStr ctx idxExpr)
-          pure (n * Int.ofNat elemStep)
-      let addBytes : Int ← match addPart? with
-        | none => pure idxBytes
+      -- Parse pointer-arithmetic expressions recursively, splitting top-level `+`/`-` BEFORE
+      -- peeling casts on the LHS (matching C++ precedence), keeping the outermost cast stride,
+      -- failing closed on unresolved cast types, and enforcing `[0, targetSz]` bounds.
+      let rec parsePtrOffsetStr (fuel : Nat) (e0 : String) :
+          Except String (String × Int × Nat × Option Nat) := do
+        if fuel == 0 then
+          throw s!"pointer initializer nesting too deep: '{trimmed}'"
+        let cur := stripOuterParensStr e0
+        let (basePart, addPart?) := splitSymAddendStr cur
+        match addPart? with
         | some (sgn, rhs) =>
-          let n ← MonadExcept.ofExcept (evalCppConstExprStr ctx rhs)
-          let step := castStep?.getD elemStep
-          pure (idxBytes + sgn * n * Int.ofNat step)
+          let (roSym, baseOff, step, totalSz?) ← parsePtrOffsetStr (fuel - 1) basePart
+          if step == 0 then
+            throw s!"cannot determine cast pointer element size in '{trimmed}'"
+          let n ← evalCppConstExprStr ctx rhs
+          pure (roSym, baseOff + sgn * n * Int.ofNat step, step, totalSz?)
+        | none =>
+          let (isCast, st?, nxt) := extractLeadingCastPtrStep? ctx cur
+          if isCast then
+            let (roSym, baseOff, _, totalSz?) ← parsePtrOffsetStr (fuel - 1) nxt
+            -- Mark unresolved cast targets with `step = 0` so any arithmetic on them fails closed,
+            -- while plain casts without outer arithmetic still preserve `baseOff`.
+            pure (roSym, baseOff, st?.getD 0, totalSz?)
+          else
+            let base1 :=
+              if cur.startsWith "&" then stripOuterParensStr (cur.drop 1).toString
+              else cur
+            let (baseRaw, idxPart?) := splitSymIndexStr base1
+            let baseSym := replaceScopeOp (stripOuterParensStr baseRaw)
+            let some (roSym, elemStep, totalSz?) := ctx.roSyms.get? baseSym
+              | throw s!"unsupported pointer initializer '{trimmed}' in static const struct"
+            let idxBytes : Int ← match idxPart? with
+              | none => pure 0
+              | some idxExpr =>
+                let n ← evalCppConstExprStr ctx idxExpr
+                pure (n * Int.ofNat elemStep)
+            pure (roSym, idxBytes, elemStep, totalSz?)
+      let (roSym, addBytes, _, totalSz?) ← MonadExcept.ofExcept (parsePtrOffsetStr 16 trimmed)
+      if let some totalSz := totalSz? then
+        if addBytes < 0 || addBytes > Int.ofNat totalSz then
+          throw s!"constant pointer offset {addBytes} out of bounds [0, {totalSz}] in '{trimmed}'"
       let rel : RoRelocEntry :=
         { off, sym := roSym, isCode := false, addend := Int64.ofInt addBytes }
       modify fun s => { s with relocs := s.relocs.push rel }
@@ -1666,14 +1718,15 @@ private def resolveStructCandType (layout : LayoutEnv) (cand : StructConstCand) 
 
 private def collectC0ConstsAndNames (layout : LayoutEnv) (tu : TranslationUnit) :
     Std.HashMap String Int × Std.HashSet String × Std.HashSet String × Std.HashSet String ×
-      Std.HashMap String (C0Type × List C0Type) × Std.HashMap String (String × Nat) :=
+      Std.HashMap String (C0Type × List C0Type) ×
+      Std.HashMap String (String × Nat × Option Nat) :=
   Id.run do
     let mut consts : Std.HashMap String Int := {}
     let mut typedefs : Std.HashSet String := {}
     let mut structs : Std.HashSet String := {}
     let mut unions : Std.HashSet String := {}
     let mut fns : Std.HashMap String (C0Type × List C0Type) := {}
-    let mut roSyms : Std.HashMap String (String × Nat) := {}
+    let mut roSyms : Std.HashMap String (String × Nat × Option Nat) := {}
     for d in tu.decls do
       match d with
       | .enumConsts items =>
@@ -1691,7 +1744,16 @@ private def collectC0ConstsAndNames (layout : LayoutEnv) (tu : TranslationUnit) 
         let elemStep := match typeSizeAlign layout td.elemTy with
           | .ok (sz, _) => max 1 sz
           | .error _ => 1
-        roSyms := roSyms.insert td.name (td.name, elemStep)
+        let nElems? : Option Nat := match td.lenExpr with
+          | some le =>
+            match evalConstIntExpr layout consts le with
+            | .ok n => if n ≥ 0 then some n.toNat else none
+            | .error _ => none
+          | none =>
+            match td.init with
+            | .exprs xs => some xs.length
+            | .strLit s => some (s.toUTF8.size + 1)
+        roSyms := roSyms.insert td.name (td.name, elemStep, nElems?.map (· * elemStep))
       | _ => pure ()
     return (consts, typedefs, structs, unions, fns, roSyms)
 
@@ -1701,6 +1763,27 @@ private structure StructPreprocessOut where
   relocOverrides : Std.HashMap String (List RodataItem) := {}
   extraStrRodata : List (String × List UInt8) := []
   addrTakenFns : Std.HashSet String := {}
+
+private def collectTopLevelUsingAliases (cs : Array Char) (toks : Array RawTok) :
+    Std.HashMap String String := Id.run do
+  let mut out : Std.HashMap String String := {}
+  let mut depth : Nat := 0
+  let mut i : Nat := 0
+  while i < toks.size do
+    let tk := toks[i]!
+    if tk.kind == .sym && tk.text == "{" then depth := depth + 1
+    else if tk.kind == .sym && tk.text == "}" && depth > 0 then depth := depth - 1
+    else if depth == 0 && tk.kind == .ident && tk.text == "using" && i + 3 < toks.size then
+      let nm := toks[i + 1]!; let eq := toks[i + 2]!
+      if nm.kind == .ident && eq.kind == .sym && eq.text == "=" then
+        let mut j := i + 3
+        while j < toks.size && !(toks[j]!.kind == .sym && toks[j]!.text == ";") do j := j + 1
+        if j < toks.size && i + 3 < j then
+          let rhs := (sliceChars cs toks[i + 3]!.startIdx toks[j]!.startIdx).trimAscii.toString
+          out := out.insert nm.text rhs
+        i := j
+    i := i + 1
+  out
 
 private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String String)
     (stripStrings : String → Except String String)
@@ -1741,11 +1824,25 @@ private def preprocessStructConsts (src : String) (hdrMap : Std.HashMap String S
       let sz := match getAggregateLayout probeLayout aggTy with
         | .ok lay => max 1 lay.size
         | .error _ => 1
-      roSyms := roSyms.insert c.varName (sym, sz)
+      let totalSz? : Option Nat :=
+        if !c.isArray then some sz
+        else match c.lenText? with
+          | some lt =>
+            match (lt.trimAscii.toString).toNat? with
+            | some n => some (n * sz)
+            | none => none
+          | none =>
+            let trimmedInit := c.initText.trimAscii.toString
+            if trimmedInit.startsWith "{" && trimmedInit.endsWith "}" then
+              let inner := ((trimmedInit.drop 1).dropEnd 1).toString.trimAscii.toString
+              if inner.isEmpty then some 0
+              else some ((splitTopLevelCsv inner).length * sz)
+            else none
+      roSyms := roSyms.insert c.varName (sym, sz, totalSz?)
   let ctx : ConstEvalCtx := {
     layout := probeLayout, consts, macros := lexOut.macros,
     funcMacros := lexOut.funcMacros, typedefs, structs, unions,
-    fns, roSyms, realFnPtr, strSymPrefix
+    fns, roSyms, usingAliases := collectTopLevelUsingAliases cs toks, realFnPtr, strSymPrefix
   }
   let mut finalDeclEdits : Array TextEdit := #[]
   let mut finalRefMap : Std.HashMap String (StructConstCand × String × String) := {}

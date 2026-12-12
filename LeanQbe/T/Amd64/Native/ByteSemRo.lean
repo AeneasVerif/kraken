@@ -177,7 +177,7 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
 /-! ## 3. Contiguous `[code | pad | .rodata]` Builder & Host-to-`byteSemRo` Bridge -/
 
 @[expose] public def packRodataDirsX64 (codeSize : Nat) (ds : List RodataDef) :
-    Except String (Nat × List Directive × List (String × Nat × Nat × Nat)) := do
+    Except String (Nat × List Directive × List (String × Nat × Nat × Nat) × List RoReloc) := do
   let packed ← packRodataImage ds
   let roStart := alignUp codeSize (max 8 packed.maxAlign)
   let leadPad := roStart - codeSize
@@ -194,7 +194,7 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
       let dataDir : List Directive := if bs.size == 0 then [] else [.byteArray bs]
       padDir ++ (.label d.name :: dataDir) ++ build (aligned + bs.size) rest
   let roEntries := packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align)
-  .ok (roStart, leadDir ++ build 0 ds, roEntries)
+  .ok (roStart, leadDir ++ build 0 ds, roEntries, packed.relocs)
 
 @[expose] public def isDataOnlyProg : _root_.Program → Bool := isDataOnlyProgGen
 @[expose] public def dataOnlySize : _root_.Program → Nat := dataOnlySizeGen
@@ -202,7 +202,7 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
 @[expose] public def assembleX64RoCodeImage (rc : RelaxChoices) (globals : List String)
     (code : _root_.Program) (ds : List RodataDef) : Except String RoCodeImage := do
   let (_, codeSize) ← pass1Layout rc code
-  let (roStart, roDirs, roEntries) ← packRodataDirsX64 codeSize ds
+  let (roStart, roDirs, roEntries, roRelocs) ← packRodataDirsX64 codeSize ds
   if !isDataOnlyProg roDirs then
     throw "assembleX64RoCodeImage: non-data directive in .rodata tail"
   let imgFull ← assembleX64CodeImage rc (globals ++ roEntries.map (·.1)) (code ++ roDirs)
@@ -214,7 +214,6 @@ public theorem x64_conformingCallRo_of_dom {img : RoCodeImage} {entry : String} 
     match imgFull.entry? g with
     | some off => Except.ok (g, off)
     | none => Except.error s!"assembleX64RoCodeImage: missing entry '{g}'"
-  let roRelocs := match packRodataImage ds with | .ok p => p.relocs | .error _ => []
   let roImg : RoCodeImage := {
     arch := .x86_64, text := imgFull.text, codeSize, rodataOff := roStart,
     entries := fnEntries, roEntries, roRelocs
@@ -392,7 +391,7 @@ public theorem assembleX64RoCodeImage_spec (rc : RelaxChoices) (globals : List S
       (∀ e ∈ img.roEntries, imgFull.entry? e.1 = some e.2.1) ∧
       img.nxValid globals = true := by
   obtain ⟨⟨_, codeSize⟩, _, hbuild⟩ := except_bind_ok hbuild
-  obtain ⟨⟨roStart, roDirs, roEntries⟩, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨⟨roStart, roDirs, roEntries, roRelocs⟩, _, hbuild⟩ := except_bind_ok hbuild
   obtain ⟨hdo, hbuild⟩ := except_guard_not_ok hbuild
   obtain ⟨imgFull, ha, hbuild⟩ := except_bind_ok hbuild
   obtain ⟨hszBne, hbuild⟩ := except_guard_ok hbuild
@@ -409,6 +408,25 @@ public theorem assembleX64RoCodeImage_spec (rc : RelaxChoices) (globals : List S
   exact ⟨roDirs, imgFull, hdo, ha, rfl, rfl, hok.code_le_ro, hok.ro_le_size, hok.size_lt, hsz,
     mapM_lookup_entries_mem globals fnEntries hfn,
     fun e he => beq_iff_eq.mp (List.all_eq_true.mp hroAll e he), hnx⟩
+
+public theorem assembleX64RoCodeImage_roRelocs (rc : RelaxChoices) (globals : List String)
+    (code : _root_.Program) (ds : List RodataDef) (img : RoCodeImage)
+    (hbuild : assembleX64RoCodeImage rc globals code ds = .ok img) :
+    (∃ packed, packRodataImage ds = .ok packed ∧ img.roRelocs = packed.relocs) ∧
+    img.relocsValid false = true := by
+  obtain ⟨⟨_, codeSize⟩, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨⟨roStart, roDirs, roEntries, roRelocs⟩, hpack, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_ok hbuild
+  obtain ⟨_, hbuild⟩ := except_guard_not_ok hbuild
+  obtain ⟨_, _, hbuild⟩ := except_bind_ok hbuild
+  obtain ⟨hnx, hroEq⟩ := except_ite_ok hbuild
+  subst hroEq
+  unfold packRodataDirsX64 at hpack
+  obtain ⟨packed, hp, hpack⟩ := except_bind_ok hpack
+  cases hpack
+  exact ⟨⟨packed, hp, rfl⟩, RoCodeImage.relocsValid_of_nxValid hnx⟩
 
 @[expose, instance_reducible] public noncomputable def x64RoHostOfBuild (rc : RelaxChoices)
     (globals : List String) (code : _root_.Program) (ds : List RodataDef)

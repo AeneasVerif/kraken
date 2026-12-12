@@ -8,6 +8,8 @@ import LeanQbe.T.MainCertGen
 import LeanQbe.T.Native.RoPortable
 import LeanQbe.T.Arm64.Native.RealizeRo
 import LeanQbe.T.Arm64.Native.CtCheck
+import LeanQbe.T.Arm64.AsmV2.ImageCheck
+import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Asm.Elf64
 import LeanQbe.T.Asm.EmitElf
@@ -23,6 +25,7 @@ meta import Lean
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.Native.ByteSemRo
+meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Asm.Elf64
 meta import LeanQbe.T.Asm.EmitElf
@@ -182,7 +185,9 @@ private def armFn3Built (img : RoCodeImage) : Prop :=
 
 private def armFn3BuildOk : Bool :=
   match assembleArm64RoCodeImage armExports armFn3Code fn3arm_module.rodata with
-  | .ok (img, _) => img.nxValid armExports && checkRoImgConformsAt img fn3arm_module.rodata
+  | .ok (img, _) =>
+    img.nxValid armExports && img.relocsValid true &&
+    checkRoImgConformsAt img fn3arm_module.rodata
   | .error _ => false
 
 #guard armFn3BuildOk
@@ -804,37 +809,58 @@ private noncomputable def armFn3CtCheckRes : Bool :=
 private noncomputable def armFn3CtSecRejectRes : Bool :=
   ctCheckProgInd [] [ctCalleeSpecArm64, ctCallerSecSpecArm64] armCtCode
 
+open LeanQbe.T.Arm64.AsmV2.ImageCheck in
+arm64_image_check armCtImg := armCtCode exports ["ct_callee", "ct_caller"]
+
+private theorem armCtCode_noLitAddr : noLitAddrProg armCtCode = true := by
+  t_kernel_rfl
+
+private theorem armCtImg_ok : ImageOk armCtImg.image ["ct_callee", "ct_caller"] :=
+  ImageOk.of_checkValidNat (LeanQbe.T.Arm64.AsmV2.ImageCheck.checkImageCore_validNat armCtImg.core)
+
+private theorem armCtImg_caller_entry :
+    ∃ off, armCtImg.image.entry? "ct_caller" = some off ∧ off < armCtImg.image.text.size :=
+  armCtImg_ok.entry_ok "ct_caller" (by decide)
+
 theorem arm64_fn3_ct_blr_accepted : armFn3CtCheckRes = true := by
   unfold armFn3CtCheckRes; t_kernel_rfl
 
 theorem arm64_fn3_ct_sec_blr_rejected : armFn3CtSecRejectRes = false := by
   unfold armFn3CtSecRejectRes; t_kernel_rfl
 
+/-- Concrete end-to-end AArch64 `byteSem` constant-time theorem directly on the kernel-verified
+`armCtImg.image` (`arm64_image_check` of compiled C++0 `ct_callee` + `ct_caller`): discharges
+`hpref`, `hload`, `hsz`, `noLitAddrProg`, and `img.entry?` constructively (`<= std3`), using
+trace-step indirect-target discipline `StepsCTInd` (non-vacuous). -/
 theorem arm64_fn3_ct_caller_byteSem_ct
-    {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
-    {sp₀ : BitVec 64} {off : Nat}
-    (hpref : armCtCode <+: h.prog)
-    (hload : Arm64V2CodeLoaded ArmXmlKrakenDecodeRel img baseAddr h)
-    (hsz : img.text.size < 2 ^ 63)
-    (hno : noLitAddrProg h.prog = true)
-    (hraOut : RaOutsideImage baseAddr img.text.size ra)
-    (hInd : IndTargetsValid arm64CtCheckCfg arm64CtCheckOps img baseAddr h armCtCode []
-      [ctCalleeSpecArm64, ctCallerSpecArm64])
-    (hent : img.entry? "ct_caller" = some off)
+    {baseAddr ra : Int64} (hfit : baseAddr.toUInt64.toNat + armCtImg.image.text.size < 2 ^ 64)
+    (hraOut : RaOutsideImage baseAddr armCtImg.image.text.size ra)
+    {sp₀ : BitVec 64} {off : Nat} (hent : armCtImg.image.entry? "ct_caller" = some off)
     {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hlow : CtLowEq sp₀ [] ra ctCallerSpecArm64.entryEnv s₁ s₂)
-    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
-    (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
-    tr₁ = tr₂ :=
-  arm64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
-    hpref hload hsz hno hraOut (fun _ hi => nomatch hi)
-    arm64_fn3_ct_blr_accepted hInd
+    (hsteps₁ : StepsCTInd arm64CtCheckCfg arm64CtCheckOps armCtImg.image baseAddr
+      (LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf armCtImg.core baseAddr) armCtCode []
+      [ctCalleeSpecArm64, ctCallerSpecArm64] ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₂ : ByteStepsCT armCtImg.image baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
+    tr₁ = tr₂ := by
+  have hprog := LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf_prog armCtImg.core baseAddr
+  have hload := armCtImg.loaded baseAddr hfit
+  have hpref : armCtCode <+:
+      (LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf armCtImg.core baseAddr).prog :=
+    ⟨armCtImg.poolTail, hprog.symm⟩
+  have hno : noLitAddrProg
+      (LeanQbe.T.Arm64.AsmV2.ImageCheck.imageHostOf armCtImg.core baseAddr).prog = true :=
+    noLitAddrProg_imageHostOf armCtImg.core armCtCode_noLitAddr baseAddr
+  exact arm64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
+    hpref hload armCtImg_ok.size_lt hno hraOut (fun _ hi => nomatch hi)
+    arm64_fn3_ct_blr_accepted
     (List.mem_cons_of_mem _ List.mem_cons_self) hent hlow hsteps₁ hsteps₂
 
 #assert_std3 arm64_fn3_cpp0_byteSemRoRel_spec
 #assert_std3 arm64_fn3_cpp0_returns_03
 #assert_std3 arm64_fn3_cpp0_returns_0a
 #assert_std3 arm64_fn3_elf64_dataRelRo_props
+#assert_std3 armCtImg_caller_entry
 #assert_std3 arm64_fn3_ct_blr_accepted
 #assert_std3 arm64_fn3_ct_sec_blr_rejected
 #assert_std3 arm64_fn3_ct_caller_byteSem_ct

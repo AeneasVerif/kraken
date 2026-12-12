@@ -177,16 +177,36 @@ end StepBRoLaws
 
 /-! ## 2. Generic Page-Aligned SLRO `ConformingCallRo*`, `HostConfExRo*`, & `mkByteSemRo*` -/
 
-/-- Parametric page-aligned conforming call over `M : NativeMachine` with read-only memory
-`Eq (roMemAt img baseAddr)` separated alongside caller frame `R`. -/
+/-- Parametric non-null page-aligned (`4096 ≤ baseAddr` and `baseAddr % 4096 = 0`) conforming
+call over `M : NativeMachine` with read-only memory `Eq (roMemAt img baseAddr)` separated
+alongside caller frame `R`. Ruling out page 0 guarantees no function or `.rodata` symbol aliases
+`nullptr` (`0#64`). -/
 @[expose] public def ConformingCallRoAt (M : NativeMachine)
     (roMemAt : RoCodeImage → Int64 → Mem 64) (img : RoCodeImage) (baseAddr : Int64)
     (abi : NativeAbi) (ins : NativeInputs)
     (inBufs scrBufs : List (BitVec 64 × List UInt8))
     (s : M.abi.T.mach.MData) (ra : Int64) (bound : Nat) (R : Mem 64 → Prop) : Prop :=
+  4096 ≤ baseAddr.toUInt64.toNat ∧
   baseAddr.toUInt64.toNat % 4096 = 0 ∧
   ConformingCall M img.toCodeImage baseAddr abi ins inBufs scrBufs s ra bound
     (Eq (roMemAt img baseAddr) ⋆ R)
+
+public theorem ConformingCallRoAt.addr_ne_zero {M : NativeMachine}
+    {roMemAt : RoCodeImage → Int64 → Mem 64} {img : RoCodeImage}
+    {baseAddr : Int64} {abi : NativeAbi} {ins : NativeInputs}
+    {inBufs scrBufs : List (BitVec 64 × List UInt8)} {s : M.abi.T.mach.MData} {ra : Int64}
+    {bound : Nat} {R : Mem 64 → Prop}
+    (hconf : ConformingCallRoAt M roMemAt img baseAddr abi ins inBufs scrBufs s ra bound R)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64) {off : Nat}
+    (hoff : off < img.text.size) :
+    baseAddr.toBitVec + BitVec.ofNat 64 off ≠ 0#64 := by
+  have hge : 4096 ≤ baseAddr.toUInt64.toNat := hconf.1
+  intro heq
+  have hnat := congrArg BitVec.toNat heq
+  change (baseAddr.toBitVec + BitVec.ofNat 64 off).toNat = 0 at hnat
+  have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
+  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hb] at hnat
+  omega
 
 public theorem ConformingCallRoAt.shrink_bound {M : NativeMachine}
     {roMemAt : RoCodeImage → Int64 → Mem 64} {img : RoCodeImage}
@@ -196,7 +216,7 @@ public theorem ConformingCallRoAt.shrink_bound {M : NativeMachine}
     (hconf : ConformingCallRoAt M roMemAt img baseAddr abi ins inBufs scrBufs s ra maxStack R)
     (hble : bound ≤ maxStack) (hM : maxStack < 2 ^ 64) :
     ∃ R', ConformingCallRoAt M roMemAt img baseAddr abi ins inBufs scrBufs s ra bound R' := by
-  rcases hconf with ⟨halign, hbase⟩
+  rcases hconf with ⟨hnonNull, halign, hbase⟩
   let P_arena := arenaMem inBufs ⋆ arenaMem scrBufs
   obtain ⟨mf, mR, hu1, hd1, hmf, hmR⟩ := sep_iff.mp hbase.mem_sep
   obtain ⟨ma, ms, hu2, hd2, hma, hms⟩ := sep_iff.mp hmf
@@ -210,7 +230,7 @@ public theorem ConformingCallRoAt.shrink_bound {M : NativeMachine}
   have h3 : (P_arena ⋆ M.abi.entryFrame s (M.toAddr ra) bound ⋆
       (Eq (roMemAt img baseAddr) ⋆ (P_lo ⋆ R))) (M.abi.T.mach.mem s) :=
     sep_cast h2 (by ac_rfl)
-  exact ⟨P_lo ⋆ R, halign, { hbase with mem_sep := h3 }⟩
+  exact ⟨P_lo ⋆ R, hnonNull, halign, { hbase with mem_sep := h3 }⟩
 
 @[expose] public def HostConfExRoAt (M : NativeMachine)
     (roMemAt : RoCodeImage → Int64 → Mem 64) (img : RoCodeImage) (entry : String)
@@ -299,7 +319,7 @@ public theorem mkByteSemRoAt_wp_sound
       (hcall baseAddr hfit off hent hoff ins hdom inBufs scrBufs s ra R' hconf)
   obtain ⟨outs', houts', hq⟩ := eventually_sound_at_ra (e := ())
     (step1 := fun _ => step1Ro img baseAddr) (stepRel := fun _ => stepRelRo img baseAddr)
-    (pc := M.abi.T.mach.pc) hsound (hstutter (Nat.le_trans hcr hrt) hconfMax.2.ra_outside)
+    (pc := M.abi.T.mach.pc) hsound (hstutter (Nat.le_trans hcr hrt) hconfMax.2.2.ra_outside)
     hev hsteps hpc
   have houtsEq : outs' = obs.outs := houts'.unique houtsObs
   rcases obs with ⟨rc, outs⟩
@@ -463,6 +483,7 @@ private theorem conformingCallRoAt_of_dom_list (M : NativeMachine)
   have hbaseNat : baseAddr.toUInt64.toNat = 2 ^ 63 := by
     change (Int64.ofNat (2 ^ 63)).toBitVec.toNat = 2 ^ 63
     rw [Int64.toBitVec_ofNat', BitVec.toNat_ofNat]
+  have hbaseNonNull : 4096 ≤ baseAddr.toUInt64.toNat := by omega
   have hbaseAlign : baseAddr.toUInt64.toNat % 4096 = 0 := by rw [hbaseNat]
   have hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64 := by omega
   let s0 := L.mkInit payload (argVal 0) (argVal 1) (argVal 2) (argVal 3) (argVal 4) (argVal 5)
@@ -504,7 +525,8 @@ private theorem conformingCallRoAt_of_dom_list (M : NativeMachine)
     unfold maxNativeArenaBytes at hmax hfitA; omega
   have hargs0 := hL.args_eq payload (argVal 0) (argVal 1) (argVal 2)
     (argVal 3) (argVal 4) (argVal 5)
-  refine ⟨baseAddr, off, inBufs, scrBufs, s, 0x1234, R0, hfit, hoffEq, hoffLt, hbaseAlign, {
+  refine ⟨baseAddr, off, inBufs, scrBufs, s, 0x1234, R0, hfit, hoffEq, hoffLt, hbaseNonNull,
+    hbaseAlign, {
     matches_inputs := ⟨by simp [inBufs, inList, layoutBufs_length], fun i hi => by
       have h := layoutBufs_getElem_snd M.arenaBase inList i (by simpa [inList] using hi)
       simpa [inBufs, inList] using h⟩
@@ -1444,7 +1466,7 @@ public theorem spec_byteSemRoAt_of_fnSpecGen (B : ByteSemRoBridge O)
     img.Spec semTarget domOk entry abi Q := by
   refine ⟨harch.trans hSemArch.symm, (hSemWp img entry abi domOk Q).mpr
     ⟨hcr, hrt, hsz63, bound, hbound, by unfold maxNativeStack; decide, hconfEx, ?_⟩⟩
-  intro baseAddr hfit off hent _hoff ins hdom inBufs scrBufs s ra R ⟨halign, hconf⟩
+  intro baseAddr hfit off hent _hoff ins hdom inBufs scrBufs s ra R ⟨_hnonNull, halign, hconf⟩
   obtain ⟨hprog, hextra, hcodeEnd, hload, spec, hfn, hcallSpec⟩ := hspecFn baseAddr halign hfit
   let ro := roStateOf img baseAddr
   obtain ⟨m, harena, hmEq0⟩ := BenchmarkCertKit.sep_extract_eq hconf.mem_sep

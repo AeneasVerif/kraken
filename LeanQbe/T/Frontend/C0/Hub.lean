@@ -68,6 +68,7 @@ public import LeanQbe.T.Frontend.C0.Parser
 public import LeanQbe.T.Frontend.C0.ProjectElab
 public import LeanQbe.T.Frontend.C0.RecordBytesElab
 public import LeanQbe.T.Frontend.C0.RecordBytesSpecElab
+public import LeanQbe.T.Frontend.C0.RoWritePass
 public import LeanQbe.T.Frontend.C0.RodataModule
 public import LeanQbe.T.Frontend.C0.RodataStructElab
 public import LeanQbe.T.Frontend.C0.Syntax

@@ -623,15 +623,15 @@ private def isolateConflictingStaticConstTablesStep (tus : List TranslationUnit)
   let mut changed := true
   while changed do
     changed := false
-    let mut byName : Std.HashMap String (List (Nat × ConstTableDecl)) := {}
-    let mut structsByName : Std.HashMap String (List (Nat × ConstStructDecl)) := {}
+    let mut byName :
+        Std.HashMap String (List (Nat × Sum ConstTableDecl ConstStructDecl)) := {}
     for i in [:nTus] do
       for d in curTus[i]!.decls do
         match d with
         | .constTable td =>
-          byName := byName.insert td.name ((i, td) :: byName.getD td.name [])
+          byName := byName.insert td.name ((i, .inl td) :: byName.getD td.name [])
         | .constStruct cs =>
-          structsByName := structsByName.insert cs.name ((i, cs) :: structsByName.getD cs.name [])
+          byName := byName.insert cs.name ((i, .inr cs) :: byName.getD cs.name [])
         | _ => pure ()
     for i in [:nTus] do
       let tu := curTus[i]!
@@ -643,16 +643,16 @@ private def isolateConflictingStaticConstTablesStep (tus : List TranslationUnit)
         match d with
         | .constTable td =>
           if statSet.contains td.name && !already.contains td.name then
-            let conflicts := (byName.getD td.name []).any fun (j, otherTd) =>
-              j != i && otherTd != td
+            let conflicts := (byName.getD td.name []).any fun (j, other) =>
+              j != i && other != .inl td
             if conflicts then
               let renamed := s!"__tu{i}__{td.name}"
               renMap := renMap.insert td.name renamed
               newIso := newIso.insert renamed
         | .constStruct cs =>
           if (!cs.isGlobal || statSet.contains cs.name) && !already.contains cs.name then
-            let conflicts := (structsByName.getD cs.name []).any fun (j, otherCs) =>
-              j != i && otherCs != cs
+            let conflicts := (byName.getD cs.name []).any fun (j, other) =>
+              j != i && other != .inr cs
             if conflicts then
               let renamed := s!"__tu{i}__{cs.name}"
               renMap := renMap.insert cs.name renamed

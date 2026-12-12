@@ -1638,11 +1638,18 @@ private def transitiveTaintedDepth (c : EscapeCtx) (seeds : Std.HashSet String)
   if !queue.isEmpty then sawUnk := true
   if sawUnk && srcHasStack then maxOpt maxD c.anyDerefStackStore else maxD
 
-private def exprReachableUnknown (c : EscapeCtx) (isRef : Bool) (a : CppExpr) : Bool := Id.run do
+private def exprReachablePointsTo (c : EscapeCtx) (isRef : Bool) (a : CppExpr) :
+    (Std.HashSet String × Bool) × Option Nat := Id.run do
+  let minOpt : Option Nat → Option Nat → Option Nat
+    | none, b => b
+    | a, none => a
+    | some x, some y => some (min x y)
   let (h1, u1) := if isRef then lvalPointsTo c a else exprPointsTo c a
-  if u1 then return true
   let mut visited : Std.HashSet String := {}
+  let mut reachPts : Std.HashSet String := {}
   let mut queue : List String := h1.toList
+  let mut sawUnk := u1
+  let mut minTgt? : Option Nat := none
   for s in queue do visited := visited.insert s
   let mut fuel := c.pointsTo.size + c.localDepth.size + c.localRefs.size + 16
   while !queue.isEmpty && fuel > 0 do
@@ -1651,12 +1658,18 @@ private def exprReachableUnknown (c : EscapeCtx) (isRef : Bool) (a : CppExpr) : 
     queue := queue.tail!
     if c.nonLocalPtrs.contains node || c.paramPtrs.contains node ||
         c.paramRefs.contains node || c.pointsToUnknown.contains node then
-      return true
+      sawUnk := true
+    if let some td := c.targetMinDepth.get? node then
+      minTgt? := minOpt minTgt? (some td)
     for nxt in (c.pointsTo.getD node {}).toList do
+      reachPts := reachPts.insert nxt
+      if let some nd := c.localDepth.get? nxt then
+        minTgt? := minOpt minTgt? (some nd)
       if !visited.contains nxt then
         visited := visited.insert nxt
         queue := nxt :: queue
-  return !queue.isEmpty
+  if !queue.isEmpty then sawUnk := true
+  ((reachPts, sawUnk), minTgt?)
 
 private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option String)
     (summary? : Option FnEscapeSummary) (paramTys? : Option (List QualType))
@@ -1707,9 +1720,9 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
             cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
               (exprMayCarryNonLocalPtr cur sArg) sPts sTgtMin?
         else if let some dSelf := argDerefDeepDepth cur si sArg then
-          let sUnk := exprReachableUnknown cur (isRefAt si) sArg
+          let (sReachPts, sReachMin?) := exprReachablePointsTo cur (isRefAt si) sArg
           cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSelf
-            (exprMayCarryNonLocalPtr cur sArg) ({}, sUnk)
+            (exprMayCarryNonLocalPtr cur sArg) sReachPts sReachMin?
         else if let some dSrc := argDirectDepth cur si sArg then
           let (hop1, unk1) :=
             if isRefAt di then lvalPointsTo cur dArg else exprPointsTo cur dArg
@@ -1723,9 +1736,9 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
     for (si, di) in cs.paramDerefDeepStore do
       if let (some sArg, some dArg) := (allArgs[si]?, allArgs[di]?) then
         if let some dSrc := argDerefDeepDepth cur si sArg then
-          let sUnk := exprReachableUnknown cur (isRefAt si) sArg
+          let (sReachPts, sReachMin?) := exprReachablePointsTo cur (isRefAt si) sArg
           cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt di) dSrc
-            (exprMayCarryNonLocalPtr cur sArg) ({}, sUnk)
+            (exprMayCarryNonLocalPtr cur sArg) sReachPts sReachMin?
     for si in cs.paramEscapesGlobal do
       if let some sArg := allArgs[si]? then
         if (argDeepDepth cur si sArg).isSome then
@@ -1775,7 +1788,9 @@ private def checkCallEscapeEffects (ctx0 : EscapeCtx) (calleeName? : Option Stri
               if j != i then
                 cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSrc sNonLoc sPts sTgtMin?
               else if let some dSelf := argDerefDeepDepth cur i sArg then
-                cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSelf sNonLoc ({}, false)
+                let (sReachPts, sReachMin?) := exprReachablePointsTo cur (isRefAt i) sArg
+                cur ← checkDeepStoreIntoCallArg cur dArg (isRefAt j) dSelf sNonLoc
+                  sReachPts sReachMin?
               else
                 let (hop1, unk1) :=
                   if isRefAt j then lvalPointsTo cur dArg else exprPointsTo cur dArg

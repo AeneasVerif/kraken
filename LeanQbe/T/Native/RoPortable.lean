@@ -657,12 +657,12 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
       intro j hj
       have hj' : j < d.size := hj
       have hpat := patchRelocsAt_getElem?_disj img.rodataBytes img.roRelocs
-        (img.codeMapAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
+        (img.resolveRelocAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
           have hd := hdisj r hr
           simp only [relocDisjoint, decide_eq_true_eq] at hd
           omega
       change (patchRelocsAt img.rodataBytes img.roRelocs
-        (img.codeMapAt (fun _ => none) baseAddr)).data.toList[pos + j]? = d.data.toList[j]?
+        (img.resolveRelocAt (fun _ => none) baseAddr)).data.toList[pos + j]? = d.data.toList[j]?
       rw [hpat]
       change img.rodataList[pos + j]? = d.data.toList[j]?
       rw [← hbytes, List.getElem?_take_of_lt hj', List.getElem?_drop]
@@ -682,12 +682,13 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
         (List.length_replicate)
       intro j hj
       have hpat := patchRelocsAt_getElem?_disj img.rodataBytes img.roRelocs
-        (img.codeMapAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
+        (img.resolveRelocAt (fun _ => none) baseAddr) (i := pos + j) fun r hr => by
           have hd := hdisj r hr
           simp only [relocDisjoint, decide_eq_true_eq] at hd
           omega
       change (patchRelocsAt img.rodataBytes img.roRelocs
-        (img.codeMapAt (fun _ => none) baseAddr)).data.toList[pos + j]? = (List.replicate n 0)[j]?
+        (img.resolveRelocAt (fun _ => none) baseAddr)).data.toList[pos + j]? =
+          (List.replicate n 0)[j]?
       rw [hpat]
       change img.rodataList[pos + j]? = (List.replicate n 0)[j]?
       rw [← hbytes, List.getElem?_take_of_lt hj, List.getElem?_drop]
@@ -714,13 +715,14 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
           decide_eq_true_eq] at hrelMatch
         obtain ⟨⟨r1, hr1Mem, hr1Eq⟩, hrelAll⟩ := hrelMatch
         have hmem : r0 ∈ img.roRelocs := by rwa [hr1Eq] at hr1Mem
-        have hres : img.codeMapAt (fun _ => none) baseAddr r0.target = some addr := by
-          simp [RoCodeImage.codeMapAt, r0, hent, addr]
+        have hres : img.resolveRelocAt (fun _ => none) baseAddr r0.isCode r0.target =
+            some addr := by
+          simp [RoCodeImage.resolveRelocAt, RoCodeImage.codeAddrAt, r0, hent, addr]
         apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
           (by dsimp only [u64ToLeBytes]; rfl)
         intro j hj
         have hhit := patchRelocsAt_getElem?_hit img.rodataBytes img.roRelocs
-          (img.codeMapAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
+          (img.resolveRelocAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
           hmem hfit hj hres
           fun r hr hne => by
             rcases hrelAll r hr with heq | hdisj
@@ -754,13 +756,14 @@ private theorem roItems_evalBytesAt_of_check (img : RoCodeImage) (baseAddr : Int
             decide_eq_true_eq] at hrelMatch
           obtain ⟨⟨r1, hr1Mem, hr1Eq⟩, hrelAll⟩ := hrelMatch
           have hmem : r0 ∈ img.roRelocs := by rwa [hr1Eq] at hr1Mem
-          have hres : img.codeMapAt (fun _ => none) baseAddr r0.target = some addr := by
-            simp [RoCodeImage.codeMapAt, r0, hent, hro, addr]
+          have hres : img.resolveRelocAt (fun _ => none) baseAddr r0.isCode r0.target =
+              some addr := by
+            simp [RoCodeImage.resolveRelocAt, r0, hro, addr]
           apply list_take_drop_eq_of_getElem? (by rw [img.roListAtWith_length]; exact hfit)
             (by dsimp only [u64ToLeBytes]; rfl)
           intro j hj
           have hhit := patchRelocsAt_getElem?_hit img.rodataBytes img.roRelocs
-            (img.codeMapAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
+            (img.resolveRelocAt (fun _ => none) baseAddr) (r0 := r0) (addr := addr) (j := j)
             hmem hfit hj hres
             fun r hr hne => by
               rcases hrelAll r hr with heq | hdisj

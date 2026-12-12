@@ -520,14 +520,11 @@ def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : Lis
   else if stem.startsWith fnRefClsPrefix && stem.endsWith "__ctor__sroa" then
     some { paramToRet := [0] }
   else if let some indTag := parseIndCallCallee? stem then
-    let thPfx? : Option String :=
-      if indTag.startsWith "fnref_tu" then
-        some s!"__cpp0_fnref_th_tu{(indTag.drop "fnref_tu".length).toString}_"
-      else if indTag.startsWith "fnref_" then
-        some s!"__cpp0_fnref_th_{(indTag.drop "fnref_".length).toString}_"
-      else none
-    match thPfx? with
-    | some thPfx =>
+    -- Single-TU closed-world `fnref_tu{i}_{sig}` merges all local thunks (failing closed to `none`
+    -- if none exist). Multi-TU `fnref_{sig}` is open across TUs so it conservatively returns `none`
+    -- (matching open function pointers) to prevent cross-TU stack-escape bypasses.
+    if indTag.startsWith "fnref_tu" then
+      let thPfx := s!"__cpp0_fnref_th_tu{(indTag.drop "fnref_tu".length).toString}_"
       let thNames := dedupStr (sym.fnByMangled.toList.filterMap fun (nm, _) =>
         if nm.startsWith thPfx then
           let suf := (nm.drop thPfx.length).toString
@@ -539,7 +536,7 @@ def lookupSummaryForCall? (sym : SymbolTable) (effs : FnEscapeEffects) (fn : Lis
           match effs.byFn.get? th with
           | some s => some (mergeSummary acc s)
           | none => none) {}).map fun s => shiftSummaryParams s 1
-    | none => none
+    else none
   else
     effs.byFn.get? stem <|> effs.byMethod.get? stem <|>
       (fn.getLast?.bind fun raw => effs.byFn.get? raw <|> effs.byMethod.get? raw)

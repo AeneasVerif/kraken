@@ -26,7 +26,8 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.Common.NativeCtCallIndArm64
 
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2.NativeBridge
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64
+open LeanQbe.T.Arm64.Native LeanQbe.T.Arm64.AsmV2.NativeBridge
 
 private noncomputable def entrySecX0PubX1 : CtEnv :=
   { gpr := fun | .X0 => .sec | .X1 => .pub | .X30 => .retAddr | _ => .pub
@@ -34,19 +35,19 @@ private noncomputable def entrySecX0PubX1 : CtEnv :=
     flags := .sec
     slots := [] }
 
-private noncomputable def xreg64 (r : XReg) : RegOrZr .W64 := .low (.reg r) .W64
-private noncomputable def xsp64 : RegOrSp .W64 := .low .SP .W64
-private noncomputable def xregSp64 (r : XReg) : RegOrSp .W64 := .low (.reg r) .W64
+private def xreg64 (r : XReg) : RegOrZr .W64 := .low (.reg r) .W64
+private def xsp64 : RegOrSp .W64 := .low .SP .W64
+private def xregSp64 (r : XReg) : RegOrSp .W64 := .low (.reg r) .W64
 
-private noncomputable def spZeroAddr : AddrExpr :=
+private def spZeroAddr : AddrExpr :=
   { base := xsp64, off := .imm { imm := .int64 0, index := none } }
 
-private noncomputable def retX30 : Arm64Dir :=
+private def retX30 : Arm64Dir :=
   .instr { operation_size := .W64, operation := .RET (xreg64 .X30) }
 
 /-- Clean AArch64 program with `callee` (`ADD X0, X0, #7; RET X30`) and `caller`
 (`SUB SP, SP, #16; STR X30, [SP]; ADD X9, X1, #0; BLR X9; LDR X30, [SP]; ADD SP, SP, #16; RET`). -/
-private noncomputable def posBlrProgArm64 : List Arm64Dir :=
+private def posBlrProgArm64 : List Arm64Dir :=
   [ .label "callee"
   , .instr { operation_size := .W64
              operation := .ADD_e (xregSp64 .X0) (xregSp64 .X0)
@@ -134,8 +135,9 @@ public theorem arm64_neg_ind_br_under_ind_rejected : arm64NegIndBrUnderIndRes = 
 #assert_std3 arm64_neg_ind_br_under_ind_rejected
 
 /-- End-to-end `byteSem` constant-time soundness witness for `posBlrProgArm64` on any loaded
-AArch64 `CodeImage` satisfying `IndTargetsValid`: any two low-equivalent executions (varying
-secret `X0`) emit the identical hardware `LeakTrace` (`tr₁ = tr₂`). -/
+AArch64 `CodeImage`: any two low-equivalent executions (varying secret `X0`) where the first trace
+respects `StepsCTInd` on declared indirect targets emit the identical hardware `LeakTrace`
+(`tr₁ = tr₂`). -/
 theorem arm64_pos_pub_blr_byteSem_ct
     {img : CodeImage} {baseAddr ra : Int64} {h : _root_.Host}
     {sp₀ : BitVec 64} {off : Nat}
@@ -144,17 +146,16 @@ theorem arm64_pos_pub_blr_byteSem_ct
     (hsz : img.text.size < 2 ^ 63)
     (hno : noLitAddrProg h.prog = true)
     (hraOut : RaOutsideImage baseAddr img.text.size ra)
-    (hInd : IndTargetsValid arm64CtCheckCfg arm64CtCheckOps img baseAddr h posBlrProgArm64 []
-      [calleeSpecArm64, callerSpecArm64])
     (hent : img.entry? "caller" = some off)
     {s₁ s₂ : MachineData} {tr₁ tr₂ : LeakTrace} {st₁' st₂' : MachineState}
     (hlow : CtLowEq sp₀ [] ra callerSpecArm64.entryEnv s₁ s₂)
-    (hsteps₁ : ByteStepsCT img baseAddr ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
+    (hsteps₁ : StepsCTInd arm64CtCheckCfg arm64CtCheckOps img baseAddr h posBlrProgArm64 []
+      [calleeSpecArm64, callerSpecArm64] ra ⟨s₁, baseAddr + Int64.ofNat off⟩ tr₁ st₁')
     (hsteps₂ : ByteStepsCT img baseAddr ra ⟨s₂, baseAddr + Int64.ofNat off⟩ tr₂ st₂') :
     tr₁ = tr₂ :=
   arm64_byteSem_constantTime_of_ctCheckInd_prefix (scrBufs := [])
     hpref hload hsz hno hraOut (fun _ hi => nomatch hi)
-    arm64_pos_pub_blr_accepted hInd
+    arm64_pos_pub_blr_accepted
     (List.mem_cons_of_mem _ List.mem_cons_self) hent hlow hsteps₁ hsteps₂
 #assert_std3 arm64_pos_pub_blr_byteSem_ct
 
@@ -170,8 +171,6 @@ private structure Arm64IndCallCtxData where
   hsz : img.text.size < 2 ^ 63
   hno : noLitAddrProg h.prog = true
   hraOut : RaOutsideImage baseAddr img.text.size ra
-  hInd : IndTargetsValid arm64CtCheckCfg arm64CtCheckOps img baseAddr h posBlrProgArm64 []
-    [calleeSpecArm64, callerSpecArm64]
   hent : img.entry? "caller" = some off
 
 /-- Arch-free opaque handle to a loaded AArch64 `posBlrProgArm64` image. -/
@@ -181,13 +180,14 @@ public def Arm64IndCallCtx : Type := Arm64IndCallCtxData
 public def Arm64IndCallPair (ctx : Arm64IndCallCtx) (tr₁ tr₂ : LeakTrace) : Prop :=
   ∃ (s₁ s₂ : MachineData) (st₁' st₂' : MachineState),
     CtLowEq ctx.sp₀ [] ctx.ra callerSpecArm64.entryEnv s₁ s₂ ∧
-    ByteStepsCT ctx.img ctx.baseAddr ctx.ra ⟨s₁, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₁ st₁' ∧
+    StepsCTInd arm64CtCheckCfg arm64CtCheckOps ctx.img ctx.baseAddr ctx.h posBlrProgArm64 []
+      [calleeSpecArm64, callerSpecArm64] ctx.ra ⟨s₁, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₁ st₁' ∧
     ByteStepsCT ctx.img ctx.baseAddr ctx.ra ⟨s₂, ctx.baseAddr + Int64.ofNat ctx.off⟩ tr₂ st₂'
 
 public theorem arm64_indCall_constantTime (ctx : Arm64IndCallCtx) {tr₁ tr₂ : LeakTrace}
     (hp : Arm64IndCallPair ctx tr₁ tr₂) : tr₁ = tr₂ := by
   rcases hp with ⟨_, _, _, _, hlow, hs1, hs2⟩
-  exact arm64_pos_pub_blr_byteSem_ct ctx.hpref ctx.hload ctx.hsz ctx.hno ctx.hraOut ctx.hInd
+  exact arm64_pos_pub_blr_byteSem_ct ctx.hpref ctx.hload ctx.hsz ctx.hno ctx.hraOut
     ctx.hent hlow hs1 hs2
 #assert_std3 arm64_indCall_constantTime
 

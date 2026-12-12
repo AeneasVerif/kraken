@@ -862,6 +862,7 @@ class Mem {
   }
 
   bool is_mapped(uint64_t) const { return true; }
+  bool is_writable(uint64_t) const { return true; }
 
   template <typename T>
   void init_val(uint64_t base, const T& val) {
@@ -947,13 +948,31 @@ class Mem {
 
   void map_rodata(uint64_t base, const void* src, size_t len) {
     if (len == 0) return;
+    if (base > UINT64_MAX - static_cast<uint64_t>(len)) {
+      TQBE_UB("rodata range overflows 64-bit address space");
+    }
+    uint64_t end = base + static_cast<uint64_t>(len);
     for (const auto& r : ro_ranges_) {
-      if (r.base == base) return;
+      if (r.base == base && r.len == len) return;
+      uint64_t rend = r.base + static_cast<uint64_t>(r.len);
+      if (base < rend && r.base < end) {
+        TQBE_UB("overlapping rodata ranges");
+      }
+    }
+    for (uint64_t a = base; a < end; ++a) {
+      if (is_writable(a)) {
+        TQBE_UB("rodata range overlaps writable memory");
+      }
     }
     ro_ranges_.push_back({base, static_cast<const uint8_t*>(src), len});
   }
 
   void map_byte(uint64_t addr, uint8_t v = 0) {
+    for (const auto& r : ro_ranges_) {
+      if (addr >= r.base && (addr - r.base) < r.len) {
+        TQBE_UB("writable map_byte overlaps rodata");
+      }
+    }
     Page& p = pages_[addr >> PAGE_SHIFT];
     uint64_t off = addr & PAGE_MASK;
     p.bytes[off] = v;

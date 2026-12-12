@@ -1808,16 +1808,12 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
   if scan.clsOrder.isEmpty && !unitHasFnRefClass unit0 then
     return (unit0, sym0, [])
 
-  -- 2. Validate ABI, build forwarding thunks & PendingVTables
+  -- 2. Validate ABI & build per-TU static forwarding thunks
   let mut sym := sym0
   let mut rc : FnRefRewriteCtx := { sym := sym0 }
-  let mut fnRefTables : List PendingVTable := []
+  let fnRefTables : List PendingVTable := []
   let mut thunkDecls : List CppDecl := []
-  let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
-  let tuPriv := match globalPlan? with
-    | some gp => gp.tuPrivStatics[tuIdx]?.getD {}
-    | none => {}
   for clsNm in scan.clsOrder do
     let clsQt := QualType.plain (.structTag [clsNm] false)
     let some (_, retTy, paramTys) := lookupFnRefSig? sym0 clsQt
@@ -1834,17 +1830,12 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
     let mut localThunkNames : List String := []
     for j in [:targets.length] do
       let tgt := targets[j]!
-      let (tag, thNm, isStat) ← match globalPlan? with
-        | some gp =>
-          let (owner?, tgtKey) := fnRefGlobalKey tuIdx tuPriv tgt
-          let fullKey := (clsNm, owner?, tgtKey)
-          let some t := gp.tagByClsKey.get? fullKey
-            | throw s!"internal error: missing global cpp0::function_ref tag for '{clsNm}'"
-          let some nm := gp.thunkByClsKey.get? fullKey
-            | throw s!"internal error: missing global cpp0::function_ref thunk for '{clsNm}'"
-          pure (t, nm, false)
-        | none =>
-          pure (j + 1, s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}", true)
+      -- Under real 8B fn-ptrs (`realFnPtr = true`), `f.__fn_idx` holds the direct `&thunk` pointer
+      -- and no global call_table is used; keep all synthesized thunks per-TU `static` to avoid
+      -- cross-TU ODR collisions when two TUs bind `cpp0::function_ref` to the same shared target.
+      let tag := j + 1
+      let thNm := s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}"
+      let isStat := true
       rc := {
         rc with
         tagByClsTarget := rc.tagByClsTarget.insert (clsNm, tgt) tag
@@ -1855,35 +1846,20 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
       localThunkNames := localThunkNames ++ [thFd.name]
       thunkDecls := thunkDecls ++ [.fnDecl thFd]
     if scan.calledCls.contains clsNm then
+      if !sym0.realFnPtr then
+        throw "legacy u32 function_ref call tables are retired; realFnPtr := true is required"
       let thParams := envParam :: namedArgs
-      if sym0.realFnPtr then
-        let calleeNm := match globalPlan? with
-          | some _ => mkIndCallCallee s!"fnref_{sigKey}"
-          | none => mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
-        rc := { rc with indCalleeByCls := rc.indCalleeByCls.insert clsNm calleeNm }
-        let fpParam : ParamDecl :=
-          { ty := QualType.plain (.fnPtr retTy (voidPtrQualTy :: paramTys)), name := some "__fp" }
-        let indFi : FnInfo := {
-          mangledName := calleeNm, stem := calleeNm, rawName := calleeNm
-          retTy, params := fpParam :: thParams, hasDef := true
-        }
-        sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm indFi }
-      else
-        let (tblNm, tblTargets) := match globalPlan? with
-          | some gp =>
-            (s!"__cpp0_fnreftbl_{sigKey}", gp.thunkNamesByCls.getD clsNm [])
-          | none =>
-            (s!"__cpp0_fnreftbl_tu{tuIdx}_{sigKey}", localThunkNames)
-        rc := { rc with tblByCls := rc.tblByCls.insert clsNm tblNm }
-        let calleeNm := mkCallTableCallee tblNm
-        let tblFi : FnInfo := {
-          mangledName := calleeNm, stem := calleeNm, rawName := tblNm
-          retTy, params := idxParam :: thParams, hasDef := true
-        }
-        sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm tblFi }
-        fnRefTables := fnRefTables ++ [{
-          name := tblNm, thisParam? := none, params := thParams, retTy, targets := tblTargets
-        }]
+      let calleeNm := match globalPlan? with
+        | some _ => mkIndCallCallee s!"fnref_{sigKey}"
+        | none => mkIndCallCallee s!"fnref_tu{tuIdx}_{sigKey}"
+      rc := { rc with indCalleeByCls := rc.indCalleeByCls.insert clsNm calleeNm }
+      let fpParam : ParamDecl :=
+        { ty := QualType.plain (.fnPtr retTy (voidPtrQualTy :: paramTys)), name := some "__fp" }
+      let indFi : FnInfo := {
+        mangledName := calleeNm, stem := calleeNm, rawName := calleeNm
+        retTy, params := fpParam :: thParams, hasDef := true
+      }
+      sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm indFi }
 
   -- 3. Rewrite sentinels, hoist temporary callables, and strip `__fnref_sig` markers
   let rcFinal := { rc with sym }

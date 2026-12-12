@@ -136,31 +136,61 @@ public theorem writeU64LEAt_getElem?_inside (bs : ByteArray) {off : Nat} (v : Bi
     simpa [u64ToLeBytes] using
       writeByteAt_getElem?_eq _ (by (try simp only [writeByteAt_size]); omega) _
 
-/-- Apply a list of 64-bit `RoReloc` patches to `.rodata` bytes `bs` using symbol resolver
-`resolve`. Reduces definitionally to `bs` when `relocs = []`. -/
+/-- Apply a list of 64-bit `RoReloc` patches to `.rodata` bytes `bs` using kind-aware symbol
+resolver `resolve isCode sym`. Reduces definitionally to `bs` when `relocs = []`. -/
 @[expose] public def patchRelocsAt (bs : ByteArray) :
-    List RoReloc → (Sym → Option (BitVec 64)) → ByteArray
+    List RoReloc → (Bool → Sym → Option (BitVec 64)) → ByteArray
   | [], _ => bs
   | r :: rs, resolve =>
-    let bs' := match resolve r.target with
+    let bs' := match resolve r.isCode r.target with
       | some addr => writeU64LEAt bs r.offset (addr + r.addend.toBitVec)
       | none => bs
     patchRelocsAt bs' rs resolve
 
+/-- Fail-closed relocation patcher: returns `none` if any relocation is out of bounds or its
+target symbol is unresolved for its relocation kind (`r.isCode`). -/
+@[expose] public def patchRelocsAt? (bs : ByteArray) :
+    List RoReloc → (Bool → Sym → Option (BitVec 64)) → Option ByteArray
+  | [], _ => some bs
+  | r :: rs, resolve =>
+    if r.offset + 8 ≤ bs.size then
+      match resolve r.isCode r.target with
+      | some addr => patchRelocsAt? (writeU64LEAt bs r.offset (addr + r.addend.toBitVec)) rs resolve
+      | none => none
+    else none
+
 public theorem patchRelocsAt_size (bs : ByteArray) (relocs : List RoReloc)
-    (resolve : Sym → Option (BitVec 64)) :
+    (resolve : Bool → Sym → Option (BitVec 64)) :
     (patchRelocsAt bs relocs resolve).size = bs.size := by
   induction relocs generalizing bs with
   | nil => rfl
   | cons r rs ih =>
     dsimp only [patchRelocsAt]
     rw [ih]
-    cases resolve r.target with
+    cases resolve r.isCode r.target with
     | none => rfl
     | some addr => exact writeU64LEAt_size bs r.offset _
 
+public theorem patchRelocsAt?_eq_some_of_all_ok (bs : ByteArray) (relocs : List RoReloc)
+    (resolve : Bool → Sym → Option (BitVec 64))
+    (hok : ∀ r ∈ relocs, r.offset + 8 ≤ bs.size ∧ (resolve r.isCode r.target).isSome = true) :
+    patchRelocsAt? bs relocs resolve = some (patchRelocsAt bs relocs resolve) := by
+  induction relocs generalizing bs with
+  | nil => rfl
+  | cons r rs ih =>
+    have hr := hok r List.mem_cons_self
+    dsimp only [patchRelocsAt?, patchRelocsAt]
+    simp only [hr.1, ↓reduceIte]
+    cases hres : resolve r.isCode r.target with
+    | none => rw [hres] at hr; cases hr.2
+    | some addr =>
+      dsimp only
+      exact ih _ fun r' hr' => by
+        have h' := hok r' (List.mem_cons_of_mem r hr')
+        exact ⟨by rw [writeU64LEAt_size]; exact h'.1, h'.2⟩
+
 public theorem patchRelocsAt_getElem?_disj (bs : ByteArray) (relocs : List RoReloc)
-    (resolve : Sym → Option (BitVec 64)) {i : Nat}
+    (resolve : Bool → Sym → Option (BitVec 64)) {i : Nat}
     (hdisj : ∀ r ∈ relocs, i < r.offset ∨ r.offset + 8 ≤ i) :
     (patchRelocsAt bs relocs resolve).data.toList[i]? = bs.data.toList[i]? := by
   induction relocs generalizing bs with
@@ -168,15 +198,15 @@ public theorem patchRelocsAt_getElem?_disj (bs : ByteArray) (relocs : List RoRel
   | cons r rs ih =>
     dsimp only [patchRelocsAt]
     rw [ih _ (fun r' hr' => hdisj r' (List.mem_cons_of_mem r hr'))]
-    cases resolve r.target with
+    cases resolve r.isCode r.target with
     | none => rfl
     | some addr =>
       exact writeU64LEAt_getElem?_outside bs r.offset _ (hdisj r List.mem_cons_self)
 
 public theorem patchRelocsAt_getElem?_hit (bs : ByteArray) (relocs : List RoReloc)
-    (resolve : Sym → Option (BitVec 64)) {r0 : RoReloc} {addr : BitVec 64} {j : Nat}
+    (resolve : Bool → Sym → Option (BitVec 64)) {r0 : RoReloc} {addr : BitVec 64} {j : Nat}
     (hmem : r0 ∈ relocs) (hfit : r0.offset + 8 ≤ bs.size) (hj : j < 8)
-    (hres : resolve r0.target = some addr)
+    (hres : resolve r0.isCode r0.target = some addr)
     (huniq : ∀ r ∈ relocs, r ≠ r0 → r0.offset + j < r.offset ∨ r.offset + 8 ≤ r0.offset + j) :
     (patchRelocsAt bs relocs resolve).data.toList[r0.offset + j]? =
       (u64ToLeBytes (addr + r0.addend.toBitVec))[j]? := by
@@ -188,10 +218,10 @@ public theorem patchRelocsAt_getElem?_hit (bs : ByteArray) (relocs : List RoRelo
     · subst heq
       by_cases hmemRs : r ∈ rs
       · have hsz' : r.offset + 8 ≤
-            (match resolve r.target with
+            (match resolve r.isCode r.target with
               | some a => writeU64LEAt bs r.offset (a + r.addend.toBitVec)
               | none => bs).size := by
-          cases resolve r.target with
+          cases resolve r.isCode r.target with
           | none => exact hfit
           | some _ => rw [writeU64LEAt_size]; exact hfit
         exact ih _ hmemRs hsz' (fun r' hr' hne => huniq r' (List.mem_cons_of_mem r hr') hne)
@@ -202,10 +232,10 @@ public theorem patchRelocsAt_getElem?_hit (bs : ByteArray) (relocs : List RoRelo
     · rcases List.mem_cons.mp hmem with h | hmem'
       · exact absurd h.symm heq
       · have hsz' : r0.offset + 8 ≤
-            (match resolve r.target with
+            (match resolve r.isCode r.target with
               | some a => writeU64LEAt bs r.offset (a + r.addend.toBitVec)
               | none => bs).size := by
-          cases resolve r.target with
+          cases resolve r.isCode r.target with
           | none => exact hfit
           | some _ => rw [writeU64LEAt_size]; exact hfit
         exact ih _ hmem' hsz' (fun r' hr' hne => huniq r' (List.mem_cons_of_mem r hr') hne)
@@ -218,21 +248,26 @@ public theorem patchRelocsAt_getElem?_hit (bs : ByteArray) (relocs : List RoRelo
     | some off => some (baseAddr.toBitVec + BitVec.ofNat 64 off)
     | none => extAddr sym
 
-/-- Combined symbol resolver for `.rodata`/`.data.rel.ro` relocations: internal `.text` entries,
-then internal `.rodata` entries, then external `extAddr`. -/
-@[expose] public def RoCodeImage.codeMapAt (img : RoCodeImage)
-    (extAddr : Sym → Option (BitVec 64)) (baseAddr : Int64) (sym : Sym) : Option (BitVec 64) :=
-  match img.entry? sym with
-  | some off => some (baseAddr.toBitVec + BitVec.ofNat 64 off)
-  | none =>
-    match img.roEntry? sym with
-    | some off => some (baseAddr.toBitVec + BitVec.ofNat 64 off)
-    | none => extAddr sym
+/-- Kind-aware relocation resolver for `.rodata`/`.data.rel.ro`:
+- `isCode = true` (`.fnPtr`): resolves strictly against `.text` (`img.entry?`) or `extAddr`.
+- `isCode = false` (`.roPtr`): resolves strictly against `.rodata` (`img.roEntry?`). -/
+@[expose] public def RoCodeImage.resolveRelocAt (img : RoCodeImage)
+    (extAddr : CodeAddrEnv) (baseAddr : Int64) (isCode : Bool) (sym : Sym) : Option (BitVec 64) :=
+  if isCode then
+    img.codeAddrAt extAddr baseAddr sym
+  else
+    (img.roEntry? sym).map fun off => baseAddr.toBitVec + BitVec.ofNat 64 off
 
 /-- Relocated `.rodata`/`.data.rel.ro` byte slice of `img` at `baseAddr` under `extAddr`. -/
 @[expose] public def RoCodeImage.roBytesAtWith (img : RoCodeImage) (baseAddr : Int64)
     (extAddr : Sym → Option (BitVec 64)) : ByteArray :=
-  patchRelocsAt img.rodataBytes img.roRelocs (img.codeMapAt extAddr baseAddr)
+  patchRelocsAt img.rodataBytes img.roRelocs (img.resolveRelocAt extAddr baseAddr)
+
+/-- Fail-closed relocated `.rodata`/`.data.rel.ro` byte slice (`none` if any relocation is
+out-of-bounds or unresolved). -/
+@[expose] public def RoCodeImage.roBytesAtWith? (img : RoCodeImage) (baseAddr : Int64)
+    (extAddr : Sym → Option (BitVec 64)) : Option ByteArray :=
+  patchRelocsAt? img.rodataBytes img.roRelocs (img.resolveRelocAt extAddr baseAddr)
 
 /-- Relocated `.rodata`/`.data.rel.ro` byte list of `img` at `baseAddr` under `extAddr`. -/
 @[expose] public def RoCodeImage.roListAtWith (img : RoCodeImage) (baseAddr : Int64)
@@ -242,7 +277,7 @@ then internal `.rodata` entries, then external `extAddr`. -/
 public theorem RoCodeImage.roListAtWith_length (img : RoCodeImage) (baseAddr : Int64)
     (extAddr : Sym → Option (BitVec 64)) :
     (img.roListAtWith baseAddr extAddr).length = img.rodataList.length := by
-  change (patchRelocsAt img.rodataBytes img.roRelocs (img.codeMapAt extAddr baseAddr)).size =
+  change (patchRelocsAt img.rodataBytes img.roRelocs (img.resolveRelocAt extAddr baseAddr)).size =
     img.rodataBytes.size
   exact patchRelocsAt_size _ _ _
 
@@ -266,11 +301,50 @@ public theorem RoCodeImage.roMemAtWith_nil (img : RoCodeImage) (baseAddr : Int64
   mem := img.roMemAtWith baseAddr extAddr
   codeAddr := img.codeAddrAt extAddr baseAddr
 
-/-- Decidable structural NX validity check for a `RoCodeImage`. -/
+/-- Pairwise non-overlap check on 8-byte `.data.rel.ro` relocation slots. -/
+@[expose] public def roRelocsPairwiseDisj : List RoReloc → Bool
+  | [] => true
+  | r :: rs =>
+    rs.all (fun r' => decide (r.offset + 8 ≤ r'.offset ∨ r'.offset + 8 ≤ r.offset)) &&
+    roRelocsPairwiseDisj rs
+
+/-- Decidable structural validity of `img.roRelocs`: every relocation is 8-byte aligned, fits in
+`[0, img.text.size - img.rodataOff]`, is pairwise disjoint, resolves `.roPtr` strictly inside
+`img.roEntries`, and (when `closedWorld = true`) resolves `.fnPtr` strictly inside `img.entries`. -/
+@[expose] public def RoCodeImage.relocsValid (img : RoCodeImage)
+    (closedWorld : Bool := false) : Bool :=
+  let roSz := img.text.size - img.rodataOff
+  img.roRelocs.all (fun r =>
+    decide (r.offset % 8 = 0 ∧ r.offset + 8 ≤ roSz) &&
+    if r.isCode then !closedWorld || (img.entry? r.target).isSome
+    else (img.roEntry? r.target).isSome) &&
+  roRelocsPairwiseDisj img.roRelocs
+
+public theorem RoCodeImage.roBytesAtWith?_eq_some_of_relocsValid (img : RoCodeImage)
+    (baseAddr : Int64) (hro : img.rodataOff ≤ img.text.size)
+    (hrel : img.relocsValid true = true) :
+    img.roBytesAtWith? baseAddr (fun _ => none) =
+      some (img.roBytesAtWith baseAddr (fun _ => none)) := by
+  apply patchRelocsAt?_eq_some_of_all_ok
+  unfold RoCodeImage.relocsValid at hrel
+  simp only [Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq] at hrel
+  intro r hr
+  have ⟨⟨_, hfit⟩, hres⟩ := hrel.1 r hr
+  have hsz : img.rodataBytes.size = img.text.size - img.rodataOff := by
+    simp only [RoCodeImage.rodataBytes, ByteArray.size_extract]; omega
+  refine ⟨hsz ▸ hfit, ?_⟩
+  unfold RoCodeImage.resolveRelocAt RoCodeImage.codeAddrAt
+  cases hc : r.isCode <;> simp only [hc, ↓reduceIte, Bool.false_eq_true, Bool.not_true,
+    Bool.false_or] at hres ⊢
+  · cases hre : img.roEntry? r.target <;> simp [hre] at hres ⊢
+  · cases hen : img.entry? r.target <;> simp [hen] at hres ⊢
+
+/-- Decidable structural NX + relocation validity check for a `RoCodeImage`. -/
 @[expose] public def RoCodeImage.nxValid (img : RoCodeImage) (exports : List String := []) : Bool :=
   decide (img.codeSize ≤ img.rodataOff ∧ img.rodataOff ≤ img.text.size ∧ img.text.size < 2 ^ 63) &&
     exports.all (fun e => match img.entry? e with
-      | some off => decide (off < img.codeSize) | none => false)
+      | some off => decide (off < img.codeSize) | none => false) &&
+    img.relocsValid false
 
 /-- Prop-level NX validity of `img` for exported entry symbols `exports`. -/
 public structure RoImageOk (img : RoCodeImage) (exports : List String) : Prop where
@@ -283,13 +357,18 @@ public theorem RoImageOk.of_nxValid {img : RoCodeImage} {exports : List String}
     (h : img.nxValid exports = true) : RoImageOk img exports := by
   unfold RoCodeImage.nxValid at h
   simp only [Bool.and_eq_true, decide_eq_true_eq, List.all_eq_true] at h
-  refine ⟨h.1.1, h.1.2.1, h.1.2.2, fun e he => ?_⟩
-  have h1 := h.2 e he
+  refine ⟨h.1.1.1, h.1.1.2.1, h.1.1.2.2, fun e he => ?_⟩
+  have h1 := h.1.2 e he
   cases heq : img.entry? e with
   | none => simp [heq] at h1
   | some off =>
     simp only [heq, decide_eq_true_eq] at h1
     exact ⟨off, rfl, h1⟩
+
+public theorem RoCodeImage.relocsValid_of_nxValid {img : RoCodeImage} {exports : List String}
+    (h : img.nxValid exports = true) : img.relocsValid false = true := by
+  unfold RoCodeImage.nxValid at h
+  exact (Bool.and_eq_true _ _ |>.mp h).2
 
 /-- Architecture-parameterized NX `.rodata` native semantics interface mirroring `NativeSem`. -/
 public structure RoNativeSem where
