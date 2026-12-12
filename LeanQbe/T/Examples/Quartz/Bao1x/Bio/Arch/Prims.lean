@@ -661,6 +661,18 @@ theorem icgCoreTickFunc_iff (aclkTick stall : BitVec 1) :
   revert aclkTick stall
   decide
 
+/-- Direct denotational bridge on Quartz combinator `qCoreClkTick`: in functional mode
+(`cmatpg = 0#1`), `qCoreClkTick` evaluates identically to `icgCoreTickFunc` and asserts `1#1`
+iff `aclkTick = 1#1 ∧ stall = 0#1`. -/
+theorem qCoreClkTick_eval_func_iff (aclkTick stall : BitVec 1) :
+    (qCoreClkTick (var := QType.interp) (fn := QType.interpFn)
+      (.const aclkTick) (.const stall) (.const 0#1)).interp = icgCoreTickFunc aclkTick stall ∧
+    ((qCoreClkTick (var := QType.interp) (fn := QType.interpFn)
+      (.const aclkTick) (.const stall) (.const 0#1)).interp = 1#1 ↔
+      aclkTick = 1#1 ∧ stall = 0#1) := by
+  revert aclkTick stall
+  decide
+
 end
 
 end LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims

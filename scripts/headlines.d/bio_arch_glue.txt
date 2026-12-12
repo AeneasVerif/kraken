@@ -21,6 +21,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.B
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.priorityDemux1x4_selfStrobe_eq_or
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qCdcLevelToPulse_rising_edge_pulse
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.icgCoreTickFunc_iff
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qCoreClkTick_eval_func_iff
 
 # pclk glue (HostReadbackSync 176 FF + IrqGlue 5 FF = 181 FF)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.pclkGlue_layout_checks
@@ -44,6 +45,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Q
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.qFifoHub_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.qEventGlue_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.fifoHub_disabled_no_ops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.fifoHub_channel_priority_order
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_reset_lo
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_host_retime
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_fifo_level_bits
@@ -65,6 +67,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArbGlue_layout_checks
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.qDmaArbGlue_wf
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_at_most_one_owner
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_step_at_most_one_owner
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_reset
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_hold_until_ready
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_arbitration_order
