@@ -283,22 +283,22 @@ end
 private def countFnPtrArgGprs (sym : SymbolTable) (qt : QualType) : Except String Nat := do
   if isStdSroaQualTy qt then
     let comps ← sroaComponents sym qt
-    pure ((comps.filter fun c => c.ty != .f64).length)
-  else if let some (_, flat) := sroaFieldsOfValueQual? sym qt then
-    pure ((flat.filter fun (_, c) => c.ty != .f64).length)
-  else if qt.ty == .f64 then
-    pure 0
+    pure (comps.foldl (fun acc c => acc + abi16BParamGprCount sym c) 0)
   else
-    pure 1
+    pure (abi16BParamGprCount sym qt)
 
 private def countFnPtrRetRegs (sym : SymbolTable) (retTy : QualType) : Except String Nat := do
   if retTy.ty == .void then pure 0
   else if isStdSroaQualTy retTy then
-    pure (← sroaComponents sym retTy).length
+    let comps ← sroaComponents sym retTy
+    pure (comps.foldl (fun acc c => acc + if isAbi16BValueQual sym c then 2 else 1) 0)
+  else if isAbi16BValueQual sym retTy then
+    pure 2
   else if let some (_, flat) := sroaFieldsOfValueQual? sym retTy then
     pure flat.length
   else match retTy.ty with
-    | .tuple ts => pure ts.length
+    | .tuple ts =>
+      pure (ts.foldl (fun acc t => acc + if isAbi16BValueQual sym t then 2 else 1) 0)
     | _ => pure 1
 
 private def checkFnPtrTableAbi (sym : SymbolTable) (retTy : QualType)
@@ -367,11 +367,16 @@ mutual
         (rewriteFnPtrStmt rm) other
 end
 
-/-- Pass 3.5 entry point: lowers function-pointer references, `nullptr` function pointers, and
-indirect function-pointer calls into 1-based `u32` tags + `PendingVTable` `call_table`s. -/
-def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
-    Except String (CppUnit × SymbolTable × List PendingVTable) := do
-  -- 1. Scan all function-pointer sentinels and collect `(retTy, paramTys)` per `sigKey`
+/-- Cross-TU unified function-pointer dispatch plan built across all TUs before Pass 3.5a when
+linking multiple translation units. -/
+structure GlobalFnPtrPlan : Type where
+  targetsBySig : Std.HashMap String (List String) := {}
+  tagBySigGlobalTarget : Std.HashMap (String × String) Nat := {}
+  tuPrivStatics : Array (Std.HashSet String) := #[]
+  deriving Inhabited
+
+private def scanFnPtrUnit (sym0 : SymbolTable) (unit0 : CppUnit) :
+    FnPtrScan × Std.HashMap String (QualType × List QualType) := Id.run do
   let mut scan : FnPtrScan := {}
   let mut sigMap : Std.HashMap String (QualType × List QualType) := {}
   for (_, t) in sym0.typedefs.toList do
@@ -435,7 +440,6 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
         sigMap := recordFnPtrSigsInExpr sigMap ie
         scan := scanSentinelsExpr ie scan
     | _ => pure ()
-  -- Also populate `sigMap` from any referenced target's `FnInfo`
   for sigKey in scan.sigOrder do
     if !sigMap.contains sigKey then
       if let some firstTgt := (scan.targetsBySig.getD sigKey []).head? then
@@ -443,20 +447,69 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
           let nRet := normFnPtrRetTy (stripRValRefInFnPtr fi.retTy)
           let nPs := fi.params.map fun p => normFnPtrParamTy (stripRValRefInFnPtr p.ty)
           sigMap := sigMap.insert sigKey (nRet, nPs)
+  (scan, sigMap)
+
+/-- Build a unified cross-TU function-pointer dispatch plan assigning consistent 1-based tags and
+global target lists across all TUs (prefixing TU-private `static` targets with `__tu{i}__`). -/
+def buildGlobalFnPtrPlan (tus : Array (SymbolTable × CppUnit))
+    (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnPtrPlan := Id.run do
+  let mut targetsBySig : Std.HashMap String (List String) := {}
+  let mut tagMap : Std.HashMap (String × String) Nat := {}
+  for i in [:tus.size] do
+    let (sym_i, unit_i) := tus[i]!
+    let (scan, _) := scanFnPtrUnit sym_i unit_i
+    let priv := tuPrivStatics[i]?.getD {}
+    for sigKey in scan.sigOrder do
+      for tgt in scan.targetsBySig.getD sigKey [] do
+        let gTgt := if priv.contains tgt then s!"__tu{i}__{tgt}" else tgt
+        let prev := targetsBySig.getD sigKey []
+        if !prev.contains gTgt then
+          let nextIdx := prev.length + 1
+          targetsBySig := targetsBySig.insert sigKey (prev ++ [gTgt])
+          tagMap := tagMap.insert (sigKey, gTgt) nextIdx
+  { targetsBySig, tagBySigGlobalTarget := tagMap, tuPrivStatics }
+
+/-- Pass 3.5 entry point: lowers function-pointer references, `nullptr` function pointers, and
+indirect function-pointer calls into 1-based `u32` tags + `PendingVTable` `call_table`s.
+Returns `(unit', sym', fnTables, addrTakenInlineFns)`. When `globalPlan?` is `some plan` (multi-TU
+mode), uses globally unified tags and `__cpp0_fntbl_{sigKey}` tables; when `none` (single-TU mode),
+preserves `__cpp0_fntbl_tu{tuIdx}_{sigKey}` naming. -/
+def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
+    (globalPlan? : Option GlobalFnPtrPlan := none) :
+    Except String (CppUnit × SymbolTable × List PendingVTable × Std.HashSet String) := do
+  -- 1. Scan all function-pointer sentinels and collect `(retTy, paramTys)` per `sigKey`
+  let (scan, sigMap) := scanFnPtrUnit sym0 unit0
   -- Fast path: still rewrite any standalone `__cpp0_fnnull__` even if `sigOrder` is empty
   let mut sym := sym0
   let mut rm : FnPtrRewriteMap := {}
   let mut fnTables : List PendingVTable := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
+  let tuPriv := match globalPlan? with
+    | some gp => gp.tuPrivStatics[tuIdx]?.getD {}
+    | none => {}
   for sigKey in scan.sigOrder do
     let some (retTy, paramTys) := sigMap.get? sigKey
       | throw s!"internal error: unknown function-pointer signature key '{sigKey}'"
     checkFnPtrTableAbi sym retTy paramTys
-    let targets := scan.targetsBySig.getD sigKey []
-    for j in [:targets.length] do
-      rm := { rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, targets[j]!) (j + 1) }
+    let localTargets := scan.targetsBySig.getD sigKey []
+    let tableTargets : List String ← match globalPlan? with
+      | some gp =>
+        for tgt in localTargets do
+          let gTgt := if tuPriv.contains tgt then s!"__tu{tuIdx}__{tgt}" else tgt
+          let some tag := gp.tagBySigGlobalTarget.get? (sigKey, gTgt)
+            | throw s!"internal error: missing global function-pointer tag for '{gTgt}'"
+          rm := { rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, tgt) tag }
+        pure (gp.targetsBySig.getD sigKey [])
+      | none =>
+        for j in [:localTargets.length] do
+          rm := {
+            rm with tagBySigTarget := rm.tagBySigTarget.insert (sigKey, localTargets[j]!) (j + 1)
+          }
+        pure localTargets
     if scan.calledSigs.contains sigKey then
-      let tblNm := s!"__cpp0_fntbl_tu{tuIdx}_{sigKey}"
+      let tblNm := match globalPlan? with
+        | some _ => s!"__cpp0_fntbl_{sigKey}"
+        | none => s!"__cpp0_fntbl_tu{tuIdx}_{sigKey}"
       rm := { rm with tblBySig := rm.tblBySig.insert sigKey tblNm }
       let namedPs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
         { ty := pt, name := some s!"__fp_{k}" }
@@ -467,63 +520,81 @@ def resolveFnPtrTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
       }
       sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm fi }
       fnTables := fnTables ++ [{
-        name := tblNm, thisParam? := none, params := namedPs, retTy, targets
+        name := tblNm, thisParam? := none, params := namedPs, retTy, targets := tableTargets
       }]
-  -- Clear `isInline` on any function or static class method whose address enters a dispatch table,
-  -- so `prune_inline := true` retains all indirect call targets!
+  -- Clear `isInline` on any `static inline` function or static class method whose address enters a
+  -- dispatch table so `prune_inline := true` retains all indirect call targets, while recording
+  -- originally-inline targets in `addrTakenInlineFns` so multi-TU linking can still deduplicate!
+  let mut addrTakenInlineFns : Std.HashSet String := {}
   if !scan.allTargets.isEmpty then
     let mut byM := sym.fnByMangled
     for tgt in scan.allTargets.toList do
       if let some fi := byM.get? tgt then
-        if fi.isInline then
+        if fi.isInline && fi.isStatic then
           byM := byM.insert tgt { fi with isInline := false }
+          addrTakenInlineFns := addrTakenInlineFns.insert tgt
     sym := { sym with fnByMangled := byM }
-  let decls' ← unit0.decls.mapM fun d => do
+  let mut declsOut : Array CppDecl := #[]
+  for d in unit0.decls do
     match d with
     | .fnDecl fd =>
-      let keepNonInline := scan.allTargets.contains fd.name
+      let keepNonInline := scan.allTargets.contains fd.name && fd.isStatic
+      if keepNonInline && fd.isInline then
+        addrTakenInlineFns := addrTakenInlineFns.insert fd.name
       let body' ← fd.body.mapM (·.mapM (rewriteFnPtrStmt rm))
       let params' ← fd.params.mapM fun p => do
         pure { p with defaultVal := ← p.defaultVal.mapM (rewriteFnPtrExpr rm) }
-      pure (.fnDecl {
+      declsOut := declsOut.push (.fnDecl {
         fd with
         isInline := if keepNonInline then false else fd.isInline
         params := params', body := body'
       })
     | .classDecl cd =>
-      if cd.isForwardDecl then return d
-      let ci? := sym.classes.get? cd.name
-      let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do
-        pure (nm, ← rewriteFnPtrExpr rm e)
-      let ctors' ← cd.ctors.mapM fun c => do
-        let ps' ← c.params.mapM fun p => do
-          pure { p with defaultVal := ← p.defaultVal.mapM (rewriteFnPtrExpr rm) }
-        let ins' ← c.inits.mapM fun mi => do
-          pure { mi with args := ← mi.args.mapM (rewriteFnPtrExpr rm) }
-        let b' ← c.body.mapM (·.mapM (rewriteFnPtrStmt rm))
-        pure { c with params := ps', inits := ins', body := b' }
-      let meths' ← cd.methods.mapM fun m => do
-        let ps' ← m.params.mapM fun p => do
-          pure { p with defaultVal := ← p.defaultVal.mapM (rewriteFnPtrExpr rm) }
-        let b' ← m.body.mapM (·.mapM (rewriteFnPtrStmt rm))
-        let isAddrTaken :=
-          if !m.isStatic then false
-          else match ci?.bind (·.methods.get? m.name) with
-            | some mis => mis.any fun mi => scan.allTargets.contains mi.mangledName
-            | none => false
-        pure {
-          m with
-          isInline := if isAddrTaken then false else m.isInline
-          params := ps', body := b'
-        }
-      let dtor' ← cd.dtor.mapM fun dt => do
-        pure { dt with body := ← dt.body.mapM (·.mapM (rewriteFnPtrStmt rm)) }
-      pure (.classDecl {
-        cd with fieldDefaults := fDefs', ctors := ctors', methods := meths', dtor := dtor'
-      })
+      if cd.isForwardDecl then
+        declsOut := declsOut.push d
+      else
+        let ci? := sym.classes.get? cd.name
+        let fDefs' ← cd.fieldDefaults.mapM fun (nm, e) => do
+          pure (nm, ← rewriteFnPtrExpr rm e)
+        let ctors' ← cd.ctors.mapM fun c => do
+          let ps' ← c.params.mapM fun p => do
+            pure { p with defaultVal := ← p.defaultVal.mapM (rewriteFnPtrExpr rm) }
+          let ins' ← c.inits.mapM fun mi => do
+            pure { mi with args := ← mi.args.mapM (rewriteFnPtrExpr rm) }
+          let b' ← c.body.mapM (·.mapM (rewriteFnPtrStmt rm))
+          pure { c with params := ps', inits := ins', body := b' }
+        let mut methsOut : Array MethodDecl := #[]
+        for m in cd.methods do
+          let ps' ← m.params.mapM fun p => do
+            pure { p with defaultVal := ← p.defaultVal.mapM (rewriteFnPtrExpr rm) }
+          let b' ← m.body.mapM (·.mapM (rewriteFnPtrStmt rm))
+          let matchedTargets : List String :=
+            if !m.isStatic then []
+            else match ci?.bind (·.methods.get? m.name) with
+              | some mis =>
+                mis.filterMap fun mi =>
+                  if scan.allTargets.contains mi.mangledName then some mi.mangledName else none
+              | none => []
+          let isAddrTaken := !matchedTargets.isEmpty
+          if isAddrTaken && m.isInline then
+            for mt in matchedTargets do
+              addrTakenInlineFns := addrTakenInlineFns.insert mt
+          methsOut := methsOut.push {
+            m with
+            isInline := if isAddrTaken then false else m.isInline
+            params := ps', body := b'
+          }
+        let dtor' ← cd.dtor.mapM fun dt => do
+          pure { dt with body := ← dt.body.mapM (·.mapM (rewriteFnPtrStmt rm)) }
+        declsOut := declsOut.push (.classDecl {
+          cd with
+          fieldDefaults := fDefs', ctors := ctors', methods := methsOut.toList, dtor := dtor'
+        })
     | .constTable td =>
-      pure (.constTable { td with init := ← td.init.mapM (rewriteFnPtrExpr rm) })
-    | other => pure other
-  pure ({ decls := decls' }, sym, fnTables)
+      declsOut := declsOut.push
+        (.constTable { td with init := ← td.init.mapM (rewriteFnPtrExpr rm) })
+    | other =>
+      declsOut := declsOut.push other
+  pure ({ decls := declsOut.toList }, sym, fnTables, addrTakenInlineFns)
 
 end LeanQbe.T.Frontend.C0.Cpp

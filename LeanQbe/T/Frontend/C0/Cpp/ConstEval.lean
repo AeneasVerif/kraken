@@ -183,6 +183,78 @@ partial def normalizeConstForTyCore (resolveAlias : QualType → QualType)
     | none => v
   | _ => v
 
+/-- Check that constant value `v` fits in NTTP type `qt` without narrowing or overflow
+(ISO C++17 `[temp.arg.nontype]/2` / `[expr.const]/4`, Audit R93 `P0-11`). -/
+partial def checkNttpRangeCore (resolveAlias : QualType → QualType)
+    (lookupEnumBase : List String → Option QualType) (qt : QualType) (v : Int)
+    (lookupEnumBaseG? : Option (List String → Bool → Option QualType) := none) :
+    Except String Int := do
+  let rqt := resolveAlias qt
+  let getEB (p : List String) (g : Bool) : Option QualType :=
+    match lookupEnumBaseG? with
+    | some f => f p g
+    | none => lookupEnumBase p
+  match rqt.ty with
+  | .bool =>
+    if v != 0 && v != 1 then
+      throw s!"non-type template argument {v} narrows to 'bool' (expected 0 or 1)"
+    pure v
+  | .int isSigned w =>
+    if w == 8 || w == 16 || w == 32 || w == 64 then
+      if isSigned then
+        let minV : Int := -(Int.ofNat (2 ^ (w - 1)))
+        let maxV : Int := Int.ofNat (2 ^ (w - 1)) - 1
+        if v < minV || v > maxV then
+          throw s!"non-type template argument {v} overflows signed i{w} [{minV}, {maxV}]"
+      else
+        let maxV : Int := Int.ofNat (2 ^ w) - 1
+        if v < 0 || v > maxV then
+          throw s!"non-type template argument {v} overflows unsigned u{w} [0, {maxV}]"
+    pure v
+  | .enumTag path isG | .named path isG =>
+    match getEB path isG with
+    | some bty => checkNttpRangeCore resolveAlias lookupEnumBase bty v lookupEnumBaseG?
+    | none => pure v
+  | _ => pure v
+
+/-- Extract `(canonicalEnumKey, isScoped)` if `qt` resolves to an enumeration type under `scope`. -/
+def enumIdentityOfQualType (scope : ConstEvalScope) (fnNs? : Option (List String))
+    (qt : QualType) : Option (String × Bool) :=
+  let rqt := scope.resolveAliasAt fnNs? ((scope.resolveType fnNs? qt).toOption.getD qt)
+  match rqt.ty with
+  | .enumTag p g =>
+    some (manglePath p, scope.isScopedEnumAt fnNs? p g)
+  | .named p g =>
+    if (scope.lookupEnumBaseAt fnNs? p g).isSome then
+      some (manglePath p, scope.isScopedEnumAt fnNs? p g)
+    else none
+  | _ => none
+
+/-- Verify enum-type compatibility between NTTP parameter `paramEnum?` and argument `argEnum?`
+(Audit R93 `P0-11`):
+- Scoped enum NTTP requires exact same canonical scoped enum type.
+- Unscoped enum NTTP rejects mismatched explicit enum types.
+- Integral/`bool` NTTP rejects scoped enums. -/
+def checkNttpEnumCompat (paramEnum? argEnum? : Option (String × Bool)) : Except String Unit :=
+  match paramEnum?, argEnum? with
+  | some (pCanon, true), some (aCanon, true) =>
+    if pCanon != aCanon then
+      throw s!"non-type template argument of enum '{aCanon}' does not match scoped enum '{pCanon}'"
+    else pure ()
+  | some (pCanon, true), some (aCanon, false) =>
+    throw s!"non-type template argument of enum '{aCanon}' does not match scoped enum '{pCanon}'"
+  | some (pCanon, true), none =>
+    throw (s!"cannot implicitly convert integer to scoped enum " ++
+      s!"non-type template parameter '{pCanon}'")
+  | some (pCanon, false), some (aCanon, _) =>
+    if pCanon != aCanon then
+      throw s!"non-type template argument of enum '{aCanon}' does not match enum '{pCanon}'"
+    else pure ()
+  | some (_, false), none => pure ()
+  | none, some (aCanon, true) =>
+    throw s!"cannot convert scoped enum '{aCanon}' to integral non-type template parameter"
+  | none, some (_, false) | none, none => pure ()
+
 /-- Normalize integer constant `v` to the width and signedness of `qt` under `env`. -/
 def normalizeConstForTy (env : ConstEvalEnv) (qt : QualType) (v : Int) : Int :=
   normalizeConstForTyCore (resolveConstAlias env) (lookupConstEnumBase? env) qt v
@@ -992,7 +1064,7 @@ mutual
           | none =>
             match p.defaultVal with
             | some defE =>
-              evalConstTypedWithScope scope initNs calleeNs? callLocs (fuel - 1) defE
+              evalConstTypedWithScope scope initNs calleeNs? {} (fuel - 1) defE
             | none => throw s!"too few arguments to constexpr function '{ent.name}'"
         let rty := (scope.resolveType calleeNs? p.ty).toOption.getD p.ty
         if let some pnm := p.name then
@@ -1076,18 +1148,24 @@ mutual
         pure (.next, locals.insert nm (recastLocal nm stepC.val))
     | .ifStmt c t e? | .ifConstexprStmt c t e? =>
       let vc ← evalConstTypedWithScope scope initNs fnNs? locals (fuel - 1) c
-      if vc.val != 0 then evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) t
+      if vc.val != 0 then
+        let (fl, after) ← evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) t
+        pure (fl, popScopedTypedLocals locals after (topDeclNamesOfStmts [t]))
       else match e? with
-        | some els => evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) els
+        | some els =>
+          let (fl, after) ← evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) els
+          pure (fl, popScopedTypedLocals locals after (topDeclNamesOfStmts [els]))
         | none => pure (.next, locals)
     | .whileStmt c b =>
       let mut cur := locals
       let mut bud := fuel
+      let bodyDecls := topDeclNamesOfStmts [b]
       while bud > 0 do
         bud := bud - 1
         let vc ← evalConstTypedWithScope scope initNs fnNs? cur bud c
         if vc.val == 0 then return (.next, cur)
-        let (fl, next) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let (fl, next0) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let next := popScopedTypedLocals cur next0 bodyDecls
         cur := next
         match fl with
         | .next | .cont => pure ()
@@ -1097,9 +1175,11 @@ mutual
     | .doWhileStmt b c =>
       let mut cur := locals
       let mut bud := fuel
+      let bodyDecls := topDeclNamesOfStmts [b]
       while bud > 0 do
         bud := bud - 1
-        let (fl, next) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let (fl, next0) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let next := popScopedTypedLocals cur next0 bodyDecls
         cur := next
         match fl with
         | .brk => return (.next, cur)
@@ -1113,6 +1193,7 @@ mutual
         | some (.block ss) => topDeclNamesOfStmts ss
         | some initS => topDeclNamesOfStmts [initS]
         | none => []
+      let bodyDecls := topDeclNamesOfStmts [b]
       let (_, cur0) ← match i? with
         | some initS => evalConstStmtWithScope scope initNs fnNs? locals (fuel - 1) initS
         | none => pure (.next, locals)
@@ -1123,7 +1204,8 @@ mutual
         if let some ce := c? then
           let vc ← evalConstTypedWithScope scope initNs fnNs? cur bud ce
           if vc.val == 0 then return (.next, popScopedTypedLocals locals cur initDecls)
-        let (fl, next1) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let (fl, next1Raw) ← evalConstStmtWithScope scope initNs fnNs? cur bud b
+        let next1 := popScopedTypedLocals cur next1Raw bodyDecls
         match fl with
         | .brk => return (.next, popScopedTypedLocals locals next1 initDecls)
         | .ret rv => return (.ret rv, popScopedTypedLocals locals next1 initDecls)
@@ -1182,9 +1264,55 @@ def evalConstTypedWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List S
     (typedLocals : Std.HashMap String (QualType × Int) := {})
     (fuel : Nat := 2048) (e : CppExpr) : Except String ConstInt := do
   let locs := typedLocals.toList.foldl (fun m (k, (qt, v)) =>
-    m.insert k (constIntOfQualTypeCore scope.resolveAlias scope.lookupEnumBase qt v))
+    m.insert k (constIntOfQualTypeCore scope.resolveAlias scope.lookupEnumBase qt v
+      (some (scope.lookupEnumBaseAt none))))
     ({} : Std.HashMap String ConstInt)
   evalConstTypedWithScope scope initNs none locs fuel e
+
+/-- Infer `(canonicalEnumKey, isScoped)` for a compile-time constant expression `e` if it has
+enumeration type (returns `none` for integral/boolean expressions). -/
+partial def inferConstExprEnumTag? (scope : ConstEvalScope) (initNs : List String := [])
+    (fnNs? : Option (List String) := none)
+    (typedLocals : Std.HashMap String (QualType × Int) := {})
+    (fuel : Nat := 64) (e : CppExpr) : Option (String × Bool) :=
+  if fuel == 0 then none
+  else
+    let fromTy (qt : QualType) : Option (String × Bool) :=
+      enumIdentityOfQualType scope fnNs? qt
+    match e with
+    | .var nm =>
+      if let some (qt, _) := typedLocals.get? nm then fromTy qt
+      else if fnNs?.isNone && scope.shadowedConsts.contains nm then none
+      else match scope.lookupConst fnNs? [nm] false false with
+        | .ok (some (some cty, _)) => fromTy cty
+        | _ => none
+    | .qualVar path isG =>
+      match scope.lookupConst fnNs? path isG true with
+        | .ok (some (some cty, _)) => fromTy cty
+        | _ => none
+    | .cast ty _ | .staticCast ty _ => fromTy ty
+    | .call path isG args =>
+      let cands := scope.lookupFnCandidates fnNs? path isG
+      match cands with
+      | [ent] => enumIdentityOfQualType scope (some ent.curNs) ent.retTy
+      | _ =>
+        let argVals? := args.mapM fun a =>
+          (evalConstTypedWithScopeTypedLocals scope initNs typedLocals (fuel * 16) a).toOption
+        match argVals? with
+        | some avs =>
+          let shs := avs.map fun c => (c.isBool, c.signed, c.bits)
+          match selectConstexprOverload scope cands shs (String.intercalate "::" path) with
+          | .ok ent => enumIdentityOfQualType scope (some ent.curNs) ent.retTy
+          | .error _ => none
+        | none => none
+    | .ternary c t f =>
+      match evalConstTypedWithScopeTypedLocals scope initNs typedLocals (fuel * 16) c with
+      | .ok vc =>
+        inferConstExprEnumTag? scope initNs fnNs? typedLocals (fuel - 1)
+          (if vc.val != 0 then t else f)
+      | .error _ =>
+        inferConstExprEnumTag? scope initNs fnNs? typedLocals (fuel - 1) t
+    | _ => none
 
 /-- Evaluate an integer/boolean constant expression under explicit `scope` with typed locals. -/
 def evalConstIntWithScopeTypedLocals (scope : ConstEvalScope) (initNs : List String := [])

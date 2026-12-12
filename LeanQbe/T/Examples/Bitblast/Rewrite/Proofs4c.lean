@@ -45,12 +45,8 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Validate
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Rewrite.Program
 
-public section
-
-/-! ## 1. Top-Level `bvp1_rewrite_bytes` Contract -/
-
 /-- End-to-end semantic equivalence specification for `bvp1_rewrite_bytes`. -/
-@[expose] def bvp1RewriteBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+public def bvp1RewriteBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun ⟨inPtr, inLen, outPtr, outCap, workPtr, workCap, ⟨⟩⟩ mem Q _ =>
     ∃ (inBs outBs workBs : List UInt8) (R : Mem 64 → Prop),
       (bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R) mem ∧
@@ -66,20 +62,18 @@ public section
             ∀ env, outProg.eval env = inProg.eval env) →
         Q (ret, ()) mem'
 
-end
-
 /-! ## 2. Workspace Partitioning & Merging Helpers -/
 
 private theorem region_sep_split {a : BitVec 64} {n1 n2 : Nat} (h : n1 + n2 ≤ 2 ^ 64)
     {F : Mem 64 → Prop} {m : Mem 64} (hm : (region a (n1 + n2) ⋆ F) m) :
     (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆ F) m := by
-  rw [region_split h] at hm; framecalc using hm
+  rw [region_split h] at hm; exact sep_cast hm (by ac_rfl)
 
 private theorem region_sep_merge {a : BitVec 64} {n1 n2 : Nat} (h : n1 + n2 ≤ 2 ^ 64)
     {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆ F) m) :
     (region a (n1 + n2) ⋆ F) m := by
-  have hm1 : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) ⋆ F) m := by framecalc using hm
+  have hm1 : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) ⋆ F) m := sep_cast hm (by ac_rfl)
   rw [← region_split h] at hm1; exact hm1
 
 private theorem region_sep_to_arr32 {a : BitVec 64} (k : Nat) (hk : 4 * k ≤ 2 ^ 64)
@@ -162,7 +156,7 @@ private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
   have h2 := region_sep_split (a := wb) (n1 := 128) (n2 := workBs.length - pad - 128) (by omega)
     (by have : (region wb (128 + (workBs.length - pad - 128)) ⋆ (region workPtr pad ⋆ F)) m := by
           rw [show 128 + (workBs.length - pad - 128) = workBs.length - pad by omega]
-          framecalc using h1
+          exact sep_cast h1 (by ac_rfl)
         exact this)
   have h3 := region_sep_split (a := pCw) (n1 := align8 (4 * cwCap))
     (n2 := workBs.length - pad - 128 - align8 (4 * cwCap)) (by omega)
@@ -170,7 +164,7 @@ private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
           (region wb 128 ⋆ region workPtr pad ⋆ F)) m := by
           rw [show align8 (4 * cwCap) + (workBs.length - pad - 128 - align8 (4 * cwCap)) =
             workBs.length - pad - 128 by omega]
-          framecalc using h2
+          exact sep_cast h2 (by ac_rfl)
         exact this)
   have h4 := region_sep_split (a := pNd) (n1 := align8 (20 * ndCap))
     (n2 := workBs.length - pad - 128 - align8 (4 * cwCap) - align8 (20 * ndCap)) (by omega)
@@ -238,7 +232,8 @@ private theorem work_partition {workPtr : BitVec 64} {workBs : List UInt8}
   obtain ⟨mp0, hmpL, hmA7⟩ := region_sep_to_arr32 (m := m) (a := pMp) nNodes (by omega)
     (by framecalc using hmA6)
   refine ⟨st0, cw0, nd0, ht0, mp0, ok0_0, ok1_0, WPad,
-    hstL, hcwL, hndL, hok0L, hok1L, hhtL, hmpL, by dsimp only [WPad]; framecalc using hmA7, ?_⟩
+    hstL, hcwL, hndL, hok0L, hok1L, hhtL, hmpL,
+    by dsimp only [WPad]; framecalc using hmA7, ?_⟩
   intro st' ok0' ok1' cw' nd' ht' mp' F' m' h1' h2' h3' h4' h5' h6' h7' hm'
   dsimp only [WPad] at hm'
   have r1 := arr64_sep_to_region (m := m') h1' (by omega) (by framecalc using hm')
@@ -640,7 +635,7 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               refine wp_call_of_spec _ _ (hStep (wb, i, ()) mS _ X ?_)
               refine ⟨cfg, inCw, inNodes, inProg, s, mp,
                 WPad ⋆ bytes outPtr outBs ⋆ R, rfl, hCfgWf, hInvS, hParsed,
-                hMapS, hi_lt, by framecalc using hmS, ?_⟩
+                hMapS, hi_lt, by dsimp only [cfg]; exact sep_cast hmS (by ac_rfl), ?_⟩
               intro res s1 m1 hInv1 hExt1 hm1 hres
               sym =>
                 fsteps_nogrp
@@ -650,7 +645,7 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       s1.outNd s1.ht mp (bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) m1 rfl
                       hInv1.outCwLen hInv1.outNdLen hInv1.ok0Len hInv1.ok1Len
                       hInv1.htLen hMpLen (by framecalc using hm1)
-                    exact hRet0 outBs wb' m1 rfl hwbL (by framecalc using hmR)
+                    exact hRet0 outBs wb' m1 rfl hwbL (sep_cast hmR (by ac_rfl))
                 · ftactic =>
                     have hne : res ≠ rwErr := by assumption
                     obtain ⟨hres_lt, ndIn, ndOut, hndIn, hndOut, heq⟩ := hres hne
@@ -720,7 +715,7 @@ private theorem bvp1_rewrite_loops_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             (bytes inPtr inBs ⋆ bytes outPtr outBs' ⋆ R) m'
                             rfl hInvS.outCwLen hInvS.outNdLen hok0' hok1'
                             hInvS.htLen hMpLen (by framecalc using hm')
-                        refine hQ ret outBs' wb' m' hob' hwbL (by framecalc using hmR) ?_
+                        refine hQ ret outBs' wb' m' hob' hwbL (sep_cast hmR (by ac_rfl)) ?_
                         intro hne
                         obtain ⟨hle, outProg, hparseOut, hevOut⟩ := hret hne
                         exact ⟨hle, inProg, outProg, hParsed.parse_eq, hparseOut,
@@ -812,7 +807,7 @@ private theorem bvp1_rewrite_st_init_wp {Γ : Env} {Q : Post [i64]} {X : XPost} 
     work_partition (m := mem) (workPtr := workPtr) (workBs := workBs)
       (pad := padBv.toNat) (cwCap := cwCap) (ndCap := ndCap) (nNodes := nn)
       (F := bytes inPtr inBs ⋆ bytes outPtr outBs ⋆ R) hWorkFit hNeedLe
-      (by framecalc using hm)
+      (sep_cast hm (by ac_rfl))
   clear hm
   let wb := workPtr + BitVec.ofNat 64 padBv.toNat
   let pCw := wb + 128#64
@@ -949,7 +944,7 @@ public theorem bvp1_rewrite_bytes_wp (Γ : Env)
     ftactic =>
       refine wp_call_of_spec _ _ (hVal (inPtr, inLen, ()) mem _ X
         ⟨inBs, bytes outPtr outBs ⋆ bytes workPtr workBs ⋆ R,
-          hInLen, by framecalc using hm, fun ok hok => ?_⟩)
+          hInLen, sep_cast hm (by ac_rfl), fun ok hok => ?_⟩)
       sym =>
         fsteps_nogrp
         · ftactic => exact hRet0 outBs workBs mem rfl rfl hm
@@ -1029,9 +1024,7 @@ public theorem bvp1_rewrite_bytes_wp (Γ : Env)
 
 /-! ## 4. Closed `rwModule_ok` (`0` Externs, `0` Exits, `<= std3`) & Top-Level Equivalence -/
 
-public section
-
-@[expose] def rwOnlySpecs : List SpecEntry :=
+private def rwOnlySpecs : List SpecEntry :=
   [ ⟨"rw_rd32", [i64, i64], [i32], rwRd32Spec, true⟩,
     ⟨"rw_wr32", [i64, i64, i32], [], rwWr32Spec, true⟩,
     ⟨"rw_mask64", [i32], [i64], rwMask64Spec, true⟩,
@@ -1070,13 +1063,11 @@ public section
     ⟨"rw_dce_pack", [i64, i64, i64, i32], [i64], rwDcePackSpec, true⟩,
     ⟨"bvp1_rewrite_bytes", [i64, i64, i64, i64, i64, i64], [i64], bvp1RewriteBytesSpec, true⟩ ]
 
-@[expose] def rwFullSpecs : List SpecEntry :=
+private def rwFullSpecs : List SpecEntry :=
   Spec.Validate.specs ++ rwOnlySpecs
 
-@[expose] def rwEnv : Env :=
+public def rwEnv : Env :=
   Env.ofTable rwFullSpecs
-
-end
 
 private theorem rwFullSpecs_nodup : (rwFullSpecs.map SpecEntry.name).Nodup := by
   show (["bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate",

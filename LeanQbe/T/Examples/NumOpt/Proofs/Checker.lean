@@ -71,7 +71,7 @@ public theorem checkerCoreCert : SegCert iv64Specs checkerCoreFns checkerCoreSpe
     SpecEntry.Impl.of (bwen_half_conj_hi_wp Γ hSubHi hMulLo hMulHi hDivHi),
     SpecEntry.Impl.of (bwen_coord_conj_hi_p_wp Γ hSubHi hHalf),
     SpecEntry.Impl.of (bwen_group_is_pure_wp Γ),
-    SpecEntry.Impl.of (bwen_primal_upper_wp Γ hAddHi hSubLo hMulHi hDivHi hSqrtHi),
+    SpecEntry.Impl.of (bwen_primal_upper_wp Γ hAddHi hSubLo hMulHi hDivHi hSqrtHi hDotNorm),
     SpecEntry.Impl.of (bwen_group_conj_hi_wp Γ hDn hAddHi hSubLo hSubHi hMulLo hMulHi
       hDivLo hDivHi hSqrtHi hDot hDotNorm hEncPair hCoord hPure),
     SpecEntry.Impl.of (bwen_dual_lower_wp Γ hAddHi hSubLo hMulHi hSqrtHi hDot hNorm hGrpConj),

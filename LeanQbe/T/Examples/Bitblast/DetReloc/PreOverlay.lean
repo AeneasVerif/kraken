@@ -27,6 +27,7 @@ Combines `bv_init_workspace_carve_reloc`, `bv_eval_program_reloc`, `bv_coi_mark_
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -82,7 +83,7 @@ private theorem bvBlastMemAt_to_region_parts {ρ : Placement} (hV : ValidPlaceme
     rw [hc_wb, show (ρ.base 1 + 128 : BitVec 64) = ρ.base 2 from hwb2] at hm_d
     have h_f : (bytes (ρ.base 0) progBytes ⋆ (bvHdrMem (ρ.base 1) hdr ⋆
         bytes (ρ.base 2) dataBs)) m := sep_iff.mpr ⟨m_p, m_b, hu, hd, hm_p, hm_d⟩
-    framecalc using h_f
+    exact sep_cast h_f (by ac_rfl)
   have hsp := regionPart_3way_eq hV hN
     (fun _ h p hp => bytes_subset_inRegion ⟨0, by simpa using hp_len, by simp⟩ h p hp)
     (fun _ h p hp => bvHdrMem_subset_inRegion (by omega) h p hp)
@@ -182,12 +183,12 @@ private theorem bvBlastMemAt_store_marksPtr_reloc {ρ₁ ρ₂ : Placement}
     simp only [Bool.false_eq_true, ↓reduceIte]
   have hm1_r : (Eq (regionPart ρ₁ 0 m_ev₁) ⋆ bvHdrMem (ρ₁.base 1) hdr₁' ⋆
       Eq (regionPart ρ₁ 2 m_ev₁)) (storeMem m_ev₁ i64 (ρ₁.base 1 + 64#64) marksPtr₁) := by
-    dsimp only [hdr₁']; framecalc using hm1'
+    dsimp only [hdr₁']; exact sep_cast hm1' (by ac_rfl)
   have hm2_r : (Eq (regionPart ρ₂ 0 m_ev₂) ⋆
       bvHdrMem (ρ₂.base 1) (relocateBVHdr hdr₁' (ρ₁.delta ρ₂ 0) (ρ₁.delta ρ₂ 1) (ρ₁.delta ρ₂ 2)) ⋆
       Eq (regionPart ρ₂ 2 m_ev₂)) (storeMem m_ev₂ i64 (ρ₂.base 1 + 64#64) marksPtr₂) := by
     rw [hrel_hdr]
-    framecalc using hm2'
+    exact sep_cast hm2' (by ac_rfl)
   exact memRel_bvHdr_replace (Or.inl rfl) (Or.inr rfl) hvp hsz1 hm_rel hptrs_mp hm1_p hm1_r hm2_r
 
 private theorem join_kissat_work_dbs {w p ds kcap : BitVec 64}
@@ -199,9 +200,9 @@ private theorem join_kissat_work_dbs {w p ds kcap : BitVec 64}
   have h1 : (bytes w kworkOut ⋆ bytes (w + BitVec.ofNat 64 kworkOut.length) dbs ⋆
       (bytes p progBytes ⋆ R)) m' := by
     rw [hkl, show BitVec.ofNat 64 kcap.toNat = kcap from BitVec.eq_of_toNat_eq (by simp), ← hds_w]
-    framecalc using hm'
+    exact sep_cast hm' (by ac_rfl)
   have hj := bytes_append_join (a := w) (xs := kworkOut) (ys := dbs) hfit h1
-  framecalc using hj
+  exact sep_cast hj (by ac_rfl)
 
 private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
     (hnd : M.namesNodup) (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)
@@ -357,10 +358,10 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
   let m_k_sub₂ := storeMem m_dim_sub₂ i64 (ρ₂.base 1) 0#64
   have hm_k_hdr1 : (bvHdrMem (ρ₁.base 1) hdr_dim₁ ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bytes (ρ₁.base 1 + 128#64) preData ⋆
-       bytes dstart₁ dbs)) m_dim_sub₁ := by framecalc using hm_dt1'
+       bytes dstart₁ dbs)) m_dim_sub₁ := sep_cast hm_dt1' (by ac_rfl)
   have hm_k_hdr2 : (bvHdrMem (ρ₂.base 1) hdr_dim₂ ⋆
       (bytes (ρ₂.base 0) progBytes ⋆ bytes (ρ₂.base 1 + 128#64) preData ⋆
-       bytes dstart₂ dbs)) m_dim_sub₂ := by framecalc using hm_dt2'
+       bytes dstart₂ dbs)) m_dim_sub₂ := sep_cast hm_dt2' (by ac_rfl)
   obtain ⟨_, hm_k1⟩ := store_hdr_work_base 0#64 hm_k_hdr1
   obtain ⟨_, hm_k2⟩ := store_hdr_work_base 0#64 hm_k_hdr2
   let hdr_k₁ := { hdr_dim₁ with work_base := 0#64 }
@@ -380,10 +381,10 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
       have h1 := sep_mono (fun _ h => (bvHdrMem_iff_bytes w hdr_k _).mp h) hmk
       change (bytes w (bvHdrBytes hdr_k) ⋆
         (bytes p progBytes ⋆ bytes (w + 128#64) preData ⋆ bytes ds dbs)) mk at h1
-      framecalc using h1
+      exact sep_cast h1 (by ac_rfl)
     have hj := bytes_append_join (a := w) (xs := bvHdrBytes hdr_k) (ys := preData)
       (by rw [bvHdrBytes_length]; omega) hmk'
-    framecalc using hj
+    exact sep_cast hj (by ac_rfl)
   have hm_kw_sub₁ := hjoin_kw hw_fit₁ hm_k1
   have hm_kw_sub₂ := hjoin_kw hw_fit₂ hm_k2
   have hmk_disj : ∀ {w p : BitVec 64} {kwork : List UInt8} {ds : BitVec 64}
@@ -400,9 +401,9 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
           bytes p progBytes) m_k_sub := by
         rw [hkl, show BitVec.ofNat 64 kcap.toNat = kcap from BitVec.eq_of_toNat_eq (by simp),
           ← hds_w]
-        framecalc using hm_ks
+        exact sep_cast hm_ks (by ac_rfl)
       exact bytes_append_join (a := w) (xs := kwork) (ys := dbs) (by omega) h1
-    have hm_s' : (bytes w workInit ⋆ bytes p progBytes) m_sub := by framecalc using hm_s
+    have hm_s' : (bytes w workInit ⋆ bytes p progBytes) m_sub := sep_cast hm_s (by ac_rfl)
     exact bytes2_disjoint_of_init (by rw [List.length_append, hkl, hkdl]) rfl hm_s' hks' hd
   obtain ⟨_, _, hmu1, hmd1, rfl, rfl⟩ := sep_iff.mp hF₁
   obtain ⟨_, _, hmu2, hmd2, rfl, rfl⟩ := sep_iff.mp hF₂
@@ -424,7 +425,7 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
       sep_iff.mpr ⟨m_k_sub₁, m_rest₁, rfl, hd_k1, rfl, rfl⟩
     have h1 := eq_frame_extract hm_kw_sub₁ hF_k1
     have h1' : (bytes dstart₁ dbs ⋆ bytes (ρ₁.base 1) kwork₁ ⋆
-        (bytes (ρ₁.base 0) progBytes ⋆ Eq m_rest₁)) m_k₁ := by framecalc using h1
+        (bytes (ρ₁.base 0) progBytes ⋆ Eq m_rest₁)) m_k₁ := sep_cast h1 (by ac_rfl)
     exact sep_mono_r (fun _ h => by
       obtain ⟨m_a, m_b, hu, hd, hma, hmb⟩ := sep_iff.mp h
       subst hmb; exact sep_iff.mpr ⟨m_a, m_rest₁, hu, hd, hma, hm_rest₁⟩) h1'
@@ -434,7 +435,7 @@ private theorem bv_solve_bytes_reloc_dimacs_true {M : Module}
       sep_iff.mpr ⟨m_k_sub₂, m_rest₂, rfl, hd_k2, rfl, rfl⟩
     have h2 := eq_frame_extract hm_kw_sub₂ hF_k2
     have h2' : (bytes dstart₂ dbs ⋆ bytes (ρ₂.base 1) kwork₂ ⋆
-        (bytes (ρ₂.base 0) progBytes ⋆ Eq m_rest₂)) m_k₂ := by framecalc using h2
+        (bytes (ρ₂.base 0) progBytes ⋆ Eq m_rest₂)) m_k₂ := sep_cast h2 (by ac_rfl)
     exact sep_mono_r (fun _ h => by
       obtain ⟨m_a, m_b, hu, hd, hma, hmb⟩ := sep_iff.mp h
       subst hmb; exact sep_iff.mpr ⟨m_a, m_rest₂, hu, hd, hma, hm_rest₂⟩) h2'
@@ -715,12 +716,12 @@ private theorem bv_solve_bytes_reloc_coi_dimacs {M : Module}
          array (t := i32) cfg₁.lits_ptr lp' ⋆
          region (cfg₁.lits_ptr + BitVec.ofNat 64 (4 * cfg₁.lits_cap))
            (cfg₁.lits_bytes - 4 * cfg₁.lits_cap))) m_ev_sub₁ := by
-      unfold bvBlastMemAt at hm_ev₁; framecalc using hm_ev₁
+      unfold bvBlastMemAt at hm_ev₁; exact sep_cast hm_ev₁ (by ac_rfl)
     obtain ⟨_, hm_mp_sub₁⟩ := store_hdr_marks_ptr marksPtr₁ hm_ev1_hdr
     let hdr_mp₁ : BVHdrState := { hdr_ev₁ with marks_ptr := marksPtr₁ }
     have hm_mp₁_b : (bytes (ρ₁.base 0) progBytes ⋆
         bvBlastMemAt (ρ₁.base 1) cfg₁ hdr_mp₁ ab so' aw' ht' lp') m_mp_sub₁ := by
-      dsimp only [m_mp_sub₁, hdr_mp₁]; unfold bvBlastMemAt; framecalc using hm_mp_sub₁
+      dsimp only [m_mp_sub₁, hdr_mp₁]; unfold bvBlastMemAt; exact sep_cast hm_mp_sub₁ (by ac_rfl)
     obtain ⟨m_p1, m_b1, hu1, hd1, hm_p1, hm_b1⟩ := sep_iff.mp hm_mp₁_b
     have hok_mp₁ : BVWorkspaceOkGen false cfg₁ hdr_mp₁ ab so' aw' ht' lp' := { hok_ev₁ with }
     have haig_le_cap : hdr_ev₁.aig_len.toNat ≤ cfg₁.aig_cap := by
@@ -877,10 +878,10 @@ theorem bv_solve_bytes_reloc_of_overlay {M : Module}
     have hinit_ok : bvInitFitsCond progBytes workInit.length := Classical.byContradiction fun hn =>
       hfail (Or.inr (Or.inr ⟨hval, hn⟩))
     obtain ⟨vars, cwords, nodes, prog, hp⟩ := validBVP1_parse hval
-    have hm1_re : ((bytes progPtr₁ progBytes ⋆ bytes workPtr₁ workInit) ⋆ R₁) m₁ := by
-      framecalc using hm₁
-    have hm2_re : ((bytes progPtr₂ progBytes ⋆ bytes workPtr₂ workInit) ⋆ R₂) m₂ := by
-      framecalc using hm₂
+    have hm1_re : ((bytes progPtr₁ progBytes ⋆ bytes workPtr₁ workInit) ⋆ R₁) m₁ :=
+      sep_cast hm₁ (by ac_rfl)
+    have hm2_re : ((bytes progPtr₂ progBytes ⋆ bytes workPtr₂ workInit) ⋆ R₂) m₂ :=
+      sep_cast hm₂ (by ac_rfl)
     obtain ⟨m_sub₁, m_rest₁, hF₁, hm_sub₁, hm_rest₁⟩ := sep_split_sub hm1_re
     obtain ⟨m_sub₂, m_rest₂, hF₂, hm_sub₂, hm_rest₂⟩ := sep_split_sub hm2_re
     let ρ₁ := mkBvPlacement progPtr₁ workPtr₁ progBytes.length workInit.length

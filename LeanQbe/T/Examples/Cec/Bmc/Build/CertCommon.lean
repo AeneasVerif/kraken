@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.ArchClaimBundle
+public import LeanQbe.T.Examples.ExampleCertCommonKit
 public import LeanQbe.T.Examples.Cec.BmcLinkedBridge
 
 /-!
@@ -21,6 +21,7 @@ namespace LeanQbe.T.Examples.Cec.Bmc.Build.CertCommon
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.BenchmarkCertKit
 open LeanQbe.T.Examples.ArchClaimBundle
+open LeanQbe.T.Examples.ExampleCertCommonKit
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Bmc.Spec
@@ -28,18 +29,16 @@ open LeanQbe.T.Examples.Cec.Bmc.Link
 open LeanQbe.T.Examples.Cec.BmcLinkedBridge
 open LeanQbe.T.Examples.Cec.Bmc.Proofs.FullNv
 
-public section
-
 /-- `compileModule` emission identity for any `aigBmcLinkedMod` `LinkedCert`. -/
-theorem bmc_emit_eq_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_emit_eq_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB) :
     compileModule τ.abi.T.toIsa τ.abi.lt τ.abi.T.frame.raBytes [] [] 0
         aigBmcLinkedMod.fns (chunksHints cert.chunks) =
       Except.ok (cert.code, cert.bounds) :=
-  emit_eq_of_linkedCert cert
+  target_emit_eq τ cert
 
 /-- Arch-parametric `aig_bmc` `Defined` + `FnSpec` over `ArchClaimTarget`. -/
-theorem bmc_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB)
     (hh : τ.abi.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (τ.abi.T.mach.prog hh) k₀)
@@ -52,7 +51,7 @@ theorem bmc_fnSpec_of_target (τ : ArchClaimTarget) {maxB : Nat}
   bmc_fnSpec_of_linked_cert τ.abi cert hh k₀ hc hu
 
 /-- Arch-parametric three-way soundness of `aig_bmc` over `ArchClaimTarget`. -/
-theorem bmc_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB)
     (hh : τ.abi.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (τ.abi.T.mach.prog hh) k₀)
@@ -88,7 +87,7 @@ theorem bmc_sound_of_target (τ : ArchClaimTarget) {maxB : Nat}
     aigBs hintsBs workBs R h0 h1 h2 hsp hnonzero hA hH hC hm
 
 /-- Arch-parametric `k`-induction base soundness of `aig_bmc` over `ArchClaimTarget`. -/
-theorem bmc_safe_kIndBase_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_safe_kIndBase_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB)
     (hh : τ.abi.T.mach.Host) (k₀ : Nat)
     (hc : cert.code.IsInfixAt (τ.abi.T.mach.prog hh) k₀)
@@ -116,7 +115,7 @@ theorem bmc_safe_kIndBase_of_target (τ : ArchClaimTarget) {maxB : Nat}
     aigBs hintsBs workBs R h0 h1 h2 hsp hnonzero hA hH hC hm
 
 /-- Arch-parametric `NV-1` safe counter run (`20#64` at `k = 2`). -/
-theorem bmc_nv_safe_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_nv_safe_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB)
     (hbound : cert.bound "aig_bmc" ≤ τ.abi.maxStack) :
     Eventually (τ.abi.T.mach.step cert.host)
@@ -134,7 +133,7 @@ theorem bmc_nv_safe_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
   bmc_nv_safe_run_of_linked_cert τ.abi cert hbound
 
 /-- Arch-parametric `NV-1` CEX counter run (`10#64` at `k = 3`). -/
-theorem bmc_nv_cex_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
+public theorem bmc_nv_cex_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
     (cert : LinkedCert τ.abi.T τ.abi.L τ.abi.lt τ.abi.hcl aigBmcLinkedMod [] [] 0 maxB)
     (hbound : cert.bound "aig_bmc" ≤ τ.abi.maxStack) :
     Eventually (τ.abi.T.mach.step cert.host)
@@ -150,7 +149,5 @@ theorem bmc_nv_cex_run_of_target (τ : ArchClaimTarget) {maxB : Nat}
         (τ.abi.T.mach.labelAddr cert.host "aig_bmc")) :=
   letI := τ.postPairOk
   bmc_nv_cex_run_of_linked_cert τ.abi cert hbound
-
-end
 
 end LeanQbe.T.Examples.Cec.Bmc.Build.CertCommon

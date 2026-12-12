@@ -362,6 +362,7 @@ public import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public import LeanQbe.T.Logic.FrameCalc.WnfTactics
 public import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore
 public import LeanQbe.T.Logic.FrameCalc.WpRoHeadRules
+public import LeanQbe.T.Logic.FrameCalcExt.GrindPacks
 public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticLemmas

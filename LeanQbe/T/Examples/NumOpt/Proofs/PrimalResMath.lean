@@ -499,4 +499,210 @@ public theorem primal_effNg_lt64 (P : UnifiedProb) : P.effNg < 2 ^ 64 := by
   unfold UnifiedProb.effNg; have := P.hng; have := P.hp.2; unfold bwenMaxDim at this
   split <;> omega
 
+/-! ## 3. Vectorized Primal Residual-Norm Helpers (`iv_dot_and_norm_f64`) -/
+
+@[expose] public def PuNormCtx (n : Nat) (etaN inv1mcHi : BitVec 64) : Prop :=
+  ∃ nuHi denomLo coeffHi oneMcLo : BitVec 64,
+    (n : Rat) * u64 ≤ f64ValRat nuHi ∧
+    f64ValRat denomLo ≤ 1 - f64ValRat nuHi ∧
+    0 < f64ValRat denomLo ∧
+    f64ValRat nuHi / f64ValRat denomLo ≤ f64ValRat coeffHi ∧
+    ((n : Rat) * eta64) / f64ValRat denomLo ≤ f64ValRat etaN ∧
+    f64ValRat oneMcLo ≤ 1 - f64ValRat coeffHi ∧
+    0 < f64ValRat oneMcLo ∧
+    1 / f64ValRat oneMcLo ≤ f64ValRat inv1mcHi ∧
+    0 ≤ f64ValRat inv1mcHi
+
+public theorem pu_normSq_le {n : Nat} {a : RVec n}
+    {a2 etaN inv1mcHi sumHi a2Hi : BitVec 64}
+    (hctx : PuNormCtx n etaN inv1mcHi)
+    (hX : ∃ d c_eta, d ≤ n ∧ c_eta ≤ (n : Rat) * ratPow (1 + u64) d ∧
+      (f64ValRat a2 - normSq a).abs ≤ (ratPow (1 + u64) d - 1) * normSq a + c_eta * eta64)
+    (hSum : f64ValRat a2 + f64ValRat etaN ≤ f64ValRat sumHi)
+    (hMul : f64ValRat inv1mcHi * f64ValRat sumHi ≤ f64ValRat a2Hi) :
+    normSq a ≤ f64ValRat a2Hi := by
+  obtain ⟨nuHi, denomLo, coeffHi, oneMcLo, hnu, hden, hdenPos, hcoeff, hetaN,
+    honeMc, honeMcPos, hinv, hinvNN⟩ := hctx
+  obtain ⟨hnu_lt1, hcf, heta_bd⟩ := norm_coeff_hi_bound hnu hden hdenPos hcoeff
+  obtain ⟨dX, cX, hdX, hcX, hbdX⟩ := hX
+  have hu0 : 0 ≤ u64 := Rat.le_of_lt u64_pos
+  have heta0 : 0 ≤ eta64 := Rat.le_of_lt eta64_pos
+  have hpowX : ratPow (1 + u64) dX ≤ ratPow (1 + u64) n :=
+    ratPow_mono_of_ge_one (by grind) hdX
+  have hgam := one_add_pow_sub_one_le_gamma hu0 n hnu_lt1
+  unfold highamGamma at hgam
+  have hpow_n : ratPow (1 + u64) n ≤ 1 / (1 - (n : Rat) * u64) := by
+    have hne : 1 - (n : Rat) * u64 ≠ 0 := by grind
+    have heq : ((n : Rat) * u64) / (1 - (n : Rat) * u64) + 1 = 1 / (1 - (n : Rat) * u64) := by
+      grind
+    grind
+  have hcx_le : cX * eta64 ≤ f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans hpowX hpow_n)
+      (Rat.natCast_nonneg (a := n))
+    have h2 := Rat.mul_le_mul_of_nonneg_right (Rat.le_trans hcX h1) heta0
+    have heq : (n : Rat) * (1 / (1 - (n : Rat) * u64)) * eta64 =
+        ((n : Rat) * eta64) / (1 - (n : Rat) * u64) := by grind
+    grind
+  have hna_nn : 0 ≤ normSq a := normSq_nonneg a
+  have hmul_na := Rat.mul_le_mul_of_nonneg_right
+    (show ratPow (1 + u64) dX - 1 ≤ f64ValRat coeffHi by grind) hna_nn
+  rw [rat_abs_le_iff] at hbdX
+  have h1mc_na : f64ValRat oneMcLo * normSq a ≤ f64ValRat a2 + f64ValRat etaN := by
+    have h1 := Rat.mul_le_mul_of_nonneg_right honeMc hna_nn
+    grind
+  have h1 := Rat.mul_le_mul_of_nonneg_left h1mc_na
+    (rat_div_nonneg (a := (1 : Rat)) (by decide) honeMcPos)
+  have h2 : (1 / f64ValRat oneMcLo) * (f64ValRat oneMcLo * normSq a) = normSq a := by
+    have hne : f64ValRat oneMcLo ≠ 0 := by grind
+    grind
+  have hsum_nn : 0 ≤ f64ValRat a2 + f64ValRat etaN := by
+    have := Rat.mul_nonneg (Rat.le_of_lt honeMcPos) hna_nn; grind
+  have h3 := Rat.mul_le_mul_of_nonneg_right hinv hsum_nn
+  have h4 := Rat.mul_le_mul_of_nonneg_left hSum hinvNN
+  grind
+
+public theorem primalResRowState_rump_vec_err {nnz : Nat} (hnnz1 : 1 ≤ nnz)
+    (hnnzMax : nnz + 1 < 2 ^ 51) {rBit aBit coeff_hi eta_term_hi : BitVec 64} {exactR : Rat}
+    (hRow : PrimalResRowState rBit aBit nnz exactR)
+    (hCoeffs : PrimalRumpCoeffs nnz coeff_hi eta_term_hi)
+    (hrF : f64IsFinite rBit = true) (haF : f64IsFinite aBit = true)
+    (hcF : f64IsFinite coeff_hi = true) (heF : f64IsFinite eta_term_hi = true) :
+    0 ≤ f64ValRat aBit ∧ 0 ≤ f64ValRat coeff_hi ∧ 0 ≤ f64ValRat eta_term_hi ∧
+    exactR.abs ≤ (f64ValRat rBit).abs +
+      (f64ValRat coeff_hi * f64ValRat aBit + f64ValRat eta_term_hi) := by
+  obtain ⟨ku_hi, two_ku_hi, denom_lo, hdenPos, hku, h2ku, hden, hcoeff, heta⟩ :=
+    hCoeffs (by omega)
+  have hcoeffLe := hcoeff hcF
+  have hetaLe := heta heF
+  rcases hRow with ⟨Sp, Pabs, hPnn, _, _, hfin⟩
+  obtain ⟨haNN, hsum, habsPow, hprod⟩ := hfin ⟨hrF, haF⟩
+  have hu0 : 0 ≤ u64 := Rat.le_of_lt u64_pos
+  have hu1 : u64 ≤ 1 := by
+    unfold u64; rw [← pow2Z_zero]; exact pow2Z_le_of_le (by omega)
+  have huHalf : u64 ≤ 1 / 2 := by
+    unfold u64; rw [← pow2Z_neg_one]; exact pow2Z_le_of_le (by omega)
+  have hBern := one_sub_mul_le_pow hu0 hu1 nnz
+  have habsLin : (1 - (nnz : Rat) * u64) * Pabs ≤ f64ValRat aBit :=
+    Rat.le_trans (Rat.mul_le_mul_of_nonneg_right hBern hPnn) habsPow
+  have h2ku_lt1 : 2 * (((nnz + 1 : Nat) : Rat) * u64) < 1 := by
+    have hlt51 := Rat.natCast_lt_natCast.mpr hnnzMax
+    have hmul := rat_mul_pos
+      (by grind : 0 < ((2 ^ 51 : Nat) : Rat) - ((nnz + 1 : Nat) : Rat)) u64_pos
+    have hpow : ((2 ^ 51 : Nat) : Rat) * u64 = pow2Z (-2) := by
+      unfold u64; rw [← pow2Z_ofNat_eq 51, ← pow2Z_add]; congr 1
+    have hp2 : pow2Z (-2) = (1 : Rat) / 4 := by
+      rw [show (-2 : Int) = -1 + -1 by omega, pow2Z_add, pow2Z_neg_one]; grind
+    grind
+  have hcf : (((nnz + 1 : Nat) : Rat) * u64) / (1 - 2 * (((nnz + 1 : Nat) : Rat) * u64)) ≤
+      f64ValRat coeff_hi := by
+    have hden_le : f64ValRat denom_lo ≤ 1 - 2 * (((nnz + 1 : Nat) : Rat) * u64) := by grind
+    have hku_nn : 0 ≤ ((nnz + 1 : Nat) : Rat) * u64 :=
+      Rat.mul_nonneg Rat.natCast_nonneg hu0
+    have h1 := rat_one_div_le_one_div hdenPos hden_le
+    have h2 := Rat.mul_le_mul_of_nonneg_left h1 hku_nn
+    have h3 := Rat.mul_le_mul_of_nonneg_right hku
+      (rat_div_nonneg (a := (1 : Rat)) (by decide) hdenPos)
+    have he1 : (((nnz + 1 : Nat) : Rat) * u64) * (1 / (1 - 2 * (((nnz + 1 : Nat) : Rat) * u64))) =
+        (((nnz + 1 : Nat) : Rat) * u64) / (1 - 2 * (((nnz + 1 : Nat) : Rat) * u64)) := by grind
+    have he2 : (((nnz + 1 : Nat) : Rat) * u64) * (1 / f64ValRat denom_lo) =
+        (((nnz + 1 : Nat) : Rat) * u64) / f64ValRat denom_lo := by grind
+    have he3 : f64ValRat ku_hi * (1 / f64ValRat denom_lo) =
+        f64ValRat ku_hi / f64ValRat denom_lo := by grind
+    grind
+  have hrump := rump_enclosure (k := nnz + 1) (m_prod := nnz)
+    hu0 huHalf (Rat.le_of_lt eta64_pos) (by omega) h2ku_lt1 hPnn haNN
+    (by simpa using hsum) (by simpa using habsLin) hprod
+  have hcfMul := Rat.mul_le_mul_of_nonneg_right hcf haNN
+  have htri := rat_abs_add_le (f64ValRat rBit) (exactR - f64ValRat rBit)
+  have hneg : (exactR - f64ValRat rBit).abs = (f64ValRat rBit - exactR).abs := by
+    rw [show exactR - f64ValRat rBit = -(f64ValRat rBit - exactR) by grind, rat_abs_neg]
+  rw [show f64ValRat rBit + (exactR - f64ValRat rBit) = exactR by grind, hneg] at htri
+  have hkuNN : 0 ≤ f64ValRat ku_hi := by
+    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := nnz + 1)) hu0; grind
+  have hcNN : 0 ≤ f64ValRat coeff_hi :=
+    Rat.le_trans (rat_div_nonneg hkuNN hdenPos) hcoeffLe
+  have heNN : 0 ≤ f64ValRat eta_term_hi := by
+    have := Rat.mul_nonneg (Rat.natCast_nonneg (a := nnz))
+      (show (0 : Rat) ≤ 2 * eta64 by have := eta64_pos; grind)
+    grind
+  exact ⟨haNN, hcNN, heNN, by grind⟩
+
+public theorem primalFit_vec_bound {n : Nat} {res rVec aVec : RVec n}
+    {c t r2Base a2Hi rNorm aNorm sqrtN errNorm cross err2 r2Hi : Rat}
+    (hr2Base : normSq rVec ≤ r2Base) (ha2Hi : normSq aVec ≤ a2Hi)
+    (hc0 : 0 ≤ c) (ht0 : 0 ≤ t)
+    (hRow : ∀ i : Fin n, 0 ≤ aVec i ∧ (res i).abs ≤ (rVec i).abs + (c * aVec i + t))
+    (hrNorm0 : 0 ≤ rNorm) (hrNorm : r2Base ≤ ratSq rNorm)
+    (haNorm0 : 0 ≤ aNorm) (haNorm : a2Hi ≤ ratSq aNorm)
+    (hSqrtN0 : 0 ≤ sqrtN) (hSqrtN : (n : Rat) ≤ ratSq sqrtN)
+    (hErrNorm : c * aNorm + sqrtN * t ≤ errNorm)
+    (hCross : 2 * (rNorm * errNorm) ≤ cross)
+    (hErr2 : ratSq errNorm ≤ err2)
+    (hTot : r2Base + (cross + err2) ≤ r2Hi) :
+    rangeSum 0 n (fun i => ratSq (res i)) ≤ r2Hi := by
+  rw [rangeSum_full]
+  let e : RVec n := fun i => c * aVec i + t
+  have he0 : ∀ i : Fin n, 0 ≤ e i := fun i => by
+    have := Rat.mul_nonneg hc0 (hRow i).1; dsimp only [e]; grind
+  have hOnesSq : normSq (fun _ : Fin n => (1 : Rat)) ≤ ratSq sqrtN := by
+    unfold normSq
+    rw [finSum_congr (g := fun _ => (1 : Rat)) (fun _ => by unfold ratSq; grind), finSum_const]
+    grind
+  have haOne := finSum_abs_mul_le haNorm0 hSqrtN0 (Rat.le_trans ha2Hi haNorm) hOnesSq
+  have hNormE_eq : normSq e =
+      ratSq c * normSq aVec + (2 * c * t) * finSum (fun i => (aVec i * (1 : Rat)).abs) +
+      (n : Rat) * ratSq t := by
+    unfold normSq
+    have hpt : ∀ i : Fin n, ratSq (e i) =
+        ratSq c * ratSq (aVec i) + (2 * c * t) * (aVec i * (1 : Rat)).abs + ratSq t := by
+      intro i
+      have haI := (hRow i).1
+      have habs1 : (aVec i * (1 : Rat)).abs = aVec i := by
+        rw [show aVec i * (1 : Rat) = aVec i by grind, rat_abs_eq, ite_eq_left haI]
+      rw [habs1]; dsimp only [e]; unfold ratSq; grind
+    rw [finSum_congr hpt, finSum_add, finSum_add, finSum_mul_left, finSum_mul_left, finSum_const]
+  have h2ctNN : 0 ≤ 2 * c * t := Rat.mul_nonneg (by grind) ht0
+  have hErrNN : 0 ≤ errNorm := by
+    have := Rat.mul_nonneg hc0 haNorm0; have := Rat.mul_nonneg hSqrtN0 ht0; grind
+  have hNormE : normSq e ≤ ratSq errNorm := by
+    have h1 := Rat.mul_le_mul_of_nonneg_left (Rat.le_trans ha2Hi haNorm) (ratSq_nonneg c)
+    have h2 := Rat.mul_le_mul_of_nonneg_left haOne h2ctNN
+    have h3 := Rat.mul_le_mul_of_nonneg_right hSqrtN (ratSq_nonneg t)
+    have hsq : ratSq (c * aNorm + sqrtN * t) ≤ ratSq errNorm := by
+      have h0 : 0 ≤ c * aNorm + sqrtN * t := by
+        have := Rat.mul_nonneg hc0 haNorm0; have := Rat.mul_nonneg hSqrtN0 ht0; grind
+      exact rat_sq_le_sq_of_abs_le (by rw [rat_abs_eq, rat_abs_eq]; simp [h0, hErrNN, hErrNorm])
+    have hexp : ratSq c * ratSq aNorm + 2 * c * t * (aNorm * sqrtN) + ratSq sqrtN * ratSq t =
+        ratSq (c * aNorm + sqrtN * t) := by unfold ratSq; grind
+    rw [hNormE_eq]; grind
+  have hCrossCS := finSum_abs_mul_le hrNorm0 hErrNN (Rat.le_trans hr2Base hrNorm) hNormE
+  have hResPt : ∀ i : Fin n,
+      ratSq (res i) ≤ ratSq (rVec i) + 2 * (rVec i * e i).abs + ratSq (e i) := by
+    intro i
+    have hri := rat_abs_nonneg (rVec i)
+    have hei := he0 i
+    have hsq := rat_sq_le_sq_of_abs_le (a := res i) (b := (rVec i).abs + e i)
+      (by rw [rat_abs_eq ((rVec i).abs + e i), ite_eq_left (by grind)]; exact (hRow i).2)
+    have hmulAbs : (rVec i * e i).abs = (rVec i).abs * e i := by
+      rw [rat_abs_mul, rat_abs_eq (e i), ite_eq_left hei]
+    have hrSq : ratSq ((rVec i).abs) = ratSq (rVec i) := rat_abs_sq (rVec i)
+    have hexp : ratSq ((rVec i).abs + e i) =
+        ratSq ((rVec i).abs) + 2 * ((rVec i).abs * e i) + ratSq (e i) := by unfold ratSq; grind
+    rw [hmulAbs, ← hrSq, ← hexp]; exact hsq
+  have hSumLe := finSum_le hResPt
+  rw [finSum_add, finSum_add, finSum_mul_left] at hSumLe
+  have hNormRes : normSq res ≤ normSq rVec + 2 * finSum (fun i => (rVec i * e i).abs) + normSq e :=
+    hSumLe
+  have hCross2 : 2 * finSum (fun i => (rVec i * e i).abs) ≤ cross := by grind
+  have hNormE2 : normSq e ≤ err2 := Rat.le_trans hNormE hErr2
+  exact Rat.le_trans hNormRes (by grind)
+
+public theorem primalFit_exactZero_bound {n : Nat} {res : RVec n}
+    (h0 : ∀ i : Fin n, res i = 0) :
+    rangeSum 0 n (fun i => ratSq (res i)) ≤ f64ValRat 0#64 := by
+  rw [rangeSum_full, f64ValRat_zero,
+    finSum_congr (g := fun _ => (0 : Rat)) (fun i => by rw [h0 i]; unfold ratSq; grind),
+    finSum_zero]
+  exact Rat.le_refl
+
 end LeanQbe.T.Examples.NumOpt.Proofs.PrimalResMath

@@ -122,14 +122,13 @@ public theorem noPageRelInstr_of_encodeInstr_none
     {ins : _root_.Instr} {w : BitVec 32}
     (h : encodeInstr resolveLabel resolvePool ins none = .ok w) :
     noPageRelInstr ins = true := by
-  rcases ins with ⟨width, op⟩
+  rcases ins with ⟨_, op⟩
   cases op with
-  | ADRP dst tgt =>
+  | ADRP _ tgt =>
     cases tgt with
-    | label l =>
-      simp [encodeInstr, selectEncoding, resolveAdrpTarget, bind, Except.bind] at h
+    | label _ => cases h
     | _ => rfl
-  | ADD_e rd rn rhs =>
+  | ADD_e _ _ rhs =>
     cases rhs with
     | ext _ => rfl
     | imm im =>
@@ -137,10 +136,7 @@ public theorem noPageRelInstr_of_encodeInstr_none
       cases imm with
       | lo12 inner =>
         cases inner with
-        | label l =>
-          cases sh <;>
-            simp [encodeInstr, selectEncoding, selectAddSubE, resolveAddSubImm12,
-              resolveUImm, evalConstInt, bind, Except.bind] at h
+        | label _ => cases sh <;> cases h
         | _ => rfl
       | _ => rfl
   | _ => rfl
@@ -152,7 +148,7 @@ public theorem noPageRelInstr_of_armMatchesKraken
     {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
     (h : ArmMatchesKraken dec ins pc labels poolAddr) :
     noPageRelInstr ins = true := by
-  rcases ins with ⟨w, op⟩
+  rcases ins with ⟨_, op⟩
   cases op with
   | ADRP _ tgt =>
     cases tgt with
@@ -162,13 +158,13 @@ public theorem noPageRelInstr_of_armMatchesKraken
     cases rhs with
     | ext _ => rfl
     | imm im =>
-      rcases im with ⟨imm, sh⟩
+      rcases im with ⟨imm, _⟩
       cases imm with
       | lo12 inner =>
         cases inner with
         | label _ =>
-          rcases h with ⟨_, _, _, _, _, v, hv, _⟩
-          simp [evalConstInt, bind, Except.bind] at hv
+          rcases h with ⟨_, _, _, _, _, _, hv, _⟩
+          cases hv
         | _ => rfl
       | _ => rfl
   | _ => rfl

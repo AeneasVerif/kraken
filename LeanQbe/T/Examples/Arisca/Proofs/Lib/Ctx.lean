@@ -114,6 +114,34 @@ public theorem arCtxLengthsOk_toArCtxState (r : ArCtx) : ArCtxLengthsOk (toArCtx
    r.pool.length_toList, r.g_outs.length_toList, r.g_innet.length_toList,
    r.g_inneg.length_toList, r.g_lnode.length_toList, r.g_vs.length_toList⟩
 
+public theorem arCtxLengthsOk_set_g_tto {s : ArCtxState} (i : Nat) (v : BitVec 64)
+    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_tto := s.g_tto.set i v } := by
+  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
+
+public theorem arCtxLengthsOk_set_g_vs {s : ArCtxState} {vs : List (BitVec 32)}
+    (h : ArCtxLengthsOk s) (hv : vs.length = s.g_vs.length) :
+    ArCtxLengthsOk { s with g_vs := vs } := by
+  simp only [arCtxLengthsOk_iff] at h ⊢; rw [hv]; exact h
+
+public theorem arCtxLengthsOk_set_g_tin {s : ArCtxState} (i : Nat) (v : BitVec 64)
+    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_tin := s.g_tin.set i v } := by
+  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
+
+public theorem arCtxLengthsOk_set_g_lnode {s : ArCtxState} (i : Nat) (v : BitVec 32)
+    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_lnode := s.g_lnode.set i v } := by
+  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
+
+public theorem arCtxLengthsOk_set_g_lmask {s : ArCtxState} (i : Nat) (v : BitVec 64)
+    (h : ArCtxLengthsOk s) : ArCtxLengthsOk { s with g_lmask := s.g_lmask.set i v } := by
+  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; exact h
+
+public theorem arCtxLengthsOk_set_g_in {s : ArCtxState} (h : ArCtxLengthsOk s)
+    (i : Nat) (v1 v2 : BitVec 32) {vs : List (BitVec 32)}
+    (hvs : vs.length = s.g_vs.length) :
+    ArCtxLengthsOk { s with
+      g_innet := s.g_innet.set i v1, g_inneg := s.g_inneg.set i v2, g_vs := vs } := by
+  simp only [arCtxLengthsOk_iff, List.length_set] at h ⊢; rw [hvs]; exact h
+
 @[simp] public theorem toArCtxState_toArCtx {s : ArCtxState} (hl : ArCtxLengthsOk s) :
     toArCtxState s.toArCtx = s := by
   cases s

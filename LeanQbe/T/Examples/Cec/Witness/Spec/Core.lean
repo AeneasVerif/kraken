@@ -47,7 +47,7 @@ structure WitDescState where
   wit_len : BitVec 64
   work_ptr : BitVec 64
   work_cap : BitVec 64
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Extract all `6` `u64` words of `WitDescState`. -/
 def WitDescState.u64s (d : WitDescState) : List (BitVec 64) :=
@@ -86,7 +86,7 @@ structure WcCtxState where
   n_bad : BitVec 32
   prop : BitVec 32
   _pad : BitVec 32
-  deriving DecidableEq, Repr
+  deriving DecidableEq
 
 /-- Extract the `15`-word `u64` prefix of `WcCtxState` (`[0, 120)` bytes). -/
 def WcCtxState.u64s (s : WcCtxState) : List (BitVec 64) :=
@@ -176,6 +176,42 @@ def WcHdrMatch (s : WcCtxState) (hdr : AigerHdr19) : Prop :=
   s.B.toNat = hdr.B ∧ s.C.toNat = hdr.C ∧ s.J.toNat = hdr.J ∧ s.F.toNat = hdr.F ∧
   s.n_bad.toNat = (if hdr.B = 0 then hdr.O else hdr.B) ∧
   hdr.M ≤ wcAigerMaxMNat ∧ hdr.M = hdr.I + hdr.L + hdr.A
+
+/-- Flatten gate/output pairs into `[a_0, b_0, a_1, b_1, ...]` 32-bit words. -/
+def wcPairsFlat (ps : List (UInt32 × UInt32)) : List (BitVec 32) :=
+  ps.flatMap fun (a, b) => [a.toBitVec, b.toBitVec]
+
+/-- The `5` `CEC2` header words `[magic, ver, n_pi, n_gates, n_out]`. -/
+def wcCec2HdrWords (nPi nG nO : Nat) : List (BitVec 32) :=
+  [ 0x32434543#32, 2#32, BitVec.ofNat 32 nPi, BitVec.ofNat 32 nG, BitVec.ofNat 32 nO ]
+
+/-- First byte after the reused witness-loader arena (`work_ptr + need`). -/
+def wcArenaTail (s : WcCtxState) : BitVec 64 :=
+  s.work_ptr + BitVec.ofNat 64 (wcNeedBytes s)
+
+/-- Alignment padding regions separating the witness-loader arena sections. -/
+def wcArenaPads (s : WcCtxState) : Mem 64 → Prop :=
+  region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (align8Nat (4 * s.L.toNat) - 4 * s.L.toNat) ⋆
+  region (s.lrst + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat) ⋆
+  region (s.bad + BitVec.ofNat 64 (4 * s.n_bad.toNat))
+    (align8Nat (4 * s.n_bad.toNat) - 4 * s.n_bad.toNat) ⋆
+  region (s.cons + BitVec.ofNat 64 (4 * s.C.toNat)) (align8Nat (4 * s.C.toNat) - 4 * s.C.toNat) ⋆
+  region (s.val + BitVec.ofNat 64 (s.M.toNat + 1)) (align8Nat (s.M.toNat + 1) - (s.M.toNat + 1)) ⋆
+  region (s.state + BitVec.ofNat 64 s.L.toNat) (align8Nat s.L.toNat - s.L.toNat)
+
+/-- Context fields match parsed model `g` (as established by `wc_load_aiger`). -/
+def WcModelMatch (s : WcCtxState) (g : Aiger19) : Prop :=
+  g.base.I = s.I.toNat ∧ g.base.L = s.L.toNat ∧ g.base.A = s.A.toNat ∧
+  g.base.M = s.M.toNat ∧ g.badLits.size = s.n_bad.toNat ∧ g.cons.size = s.C.toNat ∧
+  s.M.toNat ≤ wcAigerMaxMNat
+
+/-- Loaded model arrays (`lnxt`, `lrst`, `bad`, `cons`, `ands`) of `g` in the witness arena. -/
+def wcModelMem (s : WcCtxState) (g : Aiger19) : Mem 64 → Prop :=
+  array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
+  bytesMem s.lrst (wcRstBytes g.base.latchReset) ⋆
+  array (t := i32) s.bad (wcU32List g.badLits) ⋆
+  array (t := i32) s.cons (wcU32List g.cons) ⋆
+  array (t := i32) s.ands (wcAndsFlat g.base.ands)
 
 /-- Top-level contract for `aig_check_witness(desc_ptr)`. -/
 def aigCheckWitnessSpec : Spec [i64] [i64] :=

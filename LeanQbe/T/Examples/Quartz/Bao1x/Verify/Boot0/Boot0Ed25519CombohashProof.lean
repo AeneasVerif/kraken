@@ -519,6 +519,7 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
         (tail ++ [0x80] ++ List.replicate (111 - payload.length % 128) 0 ++
             u128ToBytesBE (8 * payload.length))) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxA → a = COMBOHASH_SFR_FR) ∧
+      MmioEvent.write COMBOHASH_SFR_OPT2 4#32 32 ∉ pfxA ∧
       blkOut.length = 128 ∧
       Bao1xMmioMemLayout a3.mach.data.dmem ∧ a3.mach.data.regs.get .sp = spBase + 64#32 ∧
       (∀ r ∈ rvCalleeSaved, a3.mach.data.regs.get r = sZ.mach.data.regs.get r) ∧
@@ -643,7 +644,7 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
       Mem.At_append_sep _ (u128ToBytesBE (8 * payload.length)) (hasherPtr + 32#32)
         (by rw [hLoLen, show (u128ToBytesBE (8 * payload.length)).length = 16 from rfl]; decide),
       hLoLen, BitVec.add_assoc]; rfl
-  obtain ⟨_, a3, stackW1, pfxA, hBComp, hL3, hOrdA, hRdsA, hP3, hSp3, hCal3, hLy3, hM3⟩ :=
+  obtain ⟨_, a3, stackW1, pfxA, hBComp, hL3, hOrdA, hRdsA, hNoOA, hP3, hSp3, hCal3, hLy3, hM3⟩ :=
     bao1xBoot0_combohash_sha512_compress_blocks_reads env a2
       ((CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
           (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
@@ -691,7 +692,8 @@ private theorem sha512_finalize_branchA (env : MmioEnv 32)
   let pad2HiW : Nat → BitVec 32 := fun j => bytesU32LEAt
     ((List.range 64).map fun i => pad2F0 (64 + i)) (4 * j)
   refine ⟨_, a3, pfxA, stackW1, (fun i => stackW1 (12 + i)), pad2HiW, blkA,
-    (hB1.trans hB2).trans hBComp, hP3, by rw [hL3, hL2, hL1], hOrdS, hRdsA, hBlkALen, hLy3, hSp3,
+    (hB1.trans hB2).trans hBComp, hP3, by rw [hL3, hL2, hL1], hOrdS, hRdsA, hNoOA, hBlkALen, hLy3,
+    hSp3,
     fun r hr => (hCal3 r hr).trans (calleeRegs_to_forall hCal2 r hr), ?_⟩
   rw [show (16 : Nat) = 12 + 4 from rfl, hStSp, show (128 : Nat) = 64 + 64 from rfl, hP2Sp,
       byte_eq_word_bytesU32LEAt (spBase + 196#32) 16 (fun i => pad2F0 (64 + i))] at hM3
@@ -736,6 +738,7 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
         ((tail ++ [0x80] ++ List.replicate (127 - payload.length % 128) 0) ++
          (List.replicate 112 0 ++ u128ToBytesBE (8 * payload.length)))) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxB → a = COMBOHASH_SFR_FR) ∧
+      MmioEvent.write COMBOHASH_SFR_OPT2 4#32 32 ∉ pfxB ∧
       blkOut.length = 128 ∧
       Bao1xMmioMemLayout b6.mach.data.dmem ∧ b6.mach.data.regs.get .sp = spBase + 64#32 ∧
       b6.mach.data.regs.get .s2 = sZ.mach.data.regs.get .s2 ∧
@@ -793,7 +796,8 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
           List.cons_append, show i - tail.length = (i - payload.length % 128 - 1) + 1
             by omega, List.getElem?_cons_succ]
         rw [List.nil_append, ← List.getD_eq_getElem?_getD, list_replicate_getD_zero]
-  obtain ⟨_, b2, stackW1, pfxB1, hBComp1, hL2, hOrdB1, hRdsB1, hP2, hSp2, hCal2, hLy2, hM2⟩ :=
+  obtain ⟨_, b2, stackW1, pfxB1, hBComp1, hL2, hOrdB1, hRdsB1, hNoOB1, hP2, hSp2, hCal2, hLy2,
+      hM2⟩ :=
     bao1xBoot0_combohash_sha512_compress_blocks_reads env b1
       ((CryptoRegionV2.byte (spBase + 132#32) 128 pad2F0).asSep ⋆
           (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
@@ -902,7 +906,8 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
       0x60006ed6#32 rfb5.X2 (rfCalleeRegs rfb5) rfl
   have hSp5' : b5.mach.data.regs.get .sp = spBase + 64#32 := by
     rw [(hR5 .sp).1, e5Sp, BitVec.add_assoc]; rfl
-  obtain ⟨_, b6, stackW2, pfxB2, hBComp2, hL6, hOrdB2, hRdsB2, hP6, hSp6, hCal6, hLy6, hM6⟩ :=
+  obtain ⟨_, b6, stackW2, pfxB2, hBComp2, hL6, hOrdB2, hRdsB2, hNoOB2, hP6, hSp6, hCal6, hLy6,
+      hM6⟩ :=
     bao1xBoot0_combohash_sha512_compress_blocks_reads env b5'
       (Eq (blkB1.At (hasherPtr + 32#32)) ⋆ (CryptoRegionV2.word hasherPtr 8 hdrW).asSep ⋆ restTail)
       spBase (spBase + 132#32) 0x60006ed6#32 1 stackW1 blkB2 (hD5' ▸ hLy5) hLive hP5'
@@ -950,6 +955,7 @@ private theorem sha512_finalize_branchB (env : MmioEnv 32)
     ((((hB1.trans hBComp1).trans (hB3.trans hBMs3)).trans hB5).trans hB5').trans hBComp2,
     hP6, by rw [hL6, hL5', hL5, hL4, hL3, hL2, hL1, List.append_assoc], hOrdS,
     (fun a v w hm => by rw [List.mem_append] at hm; exact hm.elim (hRdsB2 a v w) (hRdsB1 a v w)),
+    (fun hm => by rw [List.mem_append] at hm; exact hm.elim hNoOB2 hNoOB1),
     hBlkB1Len, hLy6, hSp6,
     by rw [hCal6 .s2 (by simp [rvCalleeSaved]), show b5'.mach.data.regs.get .s2 = rfb5.X18 from
          congrArg CalleeRegs.s2 h5C]; change b5.mach.data.regs.get .s2 = _
@@ -1604,6 +1610,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
          MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
            32]).flatten).reverse ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxPad → a = COMBOHASH_SFR_FR) ∧
+      MmioEvent.write COMBOHASH_SFR_OPT2 4#32 32 ∉ pfxPad ∧
       ((∀ j < 16, ∀ v,
           HasMmioEvent (pfxR ++ pfxPad)
             (.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) v 32) →
@@ -1649,6 +1656,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
         sC.mmioLog = pfxPad ++ sZ.mmioLog ∧
       HasOrderedMmio pfxPad (combohashBlockStreamWrites ((sha512Pad payload).drop (128 * blocks))) ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxPad → a = COMBOHASH_SFR_FR) ∧
+      MmioEvent.write COMBOHASH_SFR_OPT2 4#32 32 ∉ pfxPad ∧
       blkOut.length = 128 ∧
       Bao1xMmioMemLayout sC.mach.data.dmem ∧ sC.mach.data.regs.get .sp = spBase + 64#32 ∧
       sC.mach.data.regs.get .s2 = outPtr ∧ sC.mach.data.regs.get .s8 = hasherPtr ∧
@@ -1703,13 +1711,13 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
       rw [h2] at h1; simpa only [gCal, gPad, Std.ExtHashMap.sep_assoc] using h1
     by_cases hLt112 : payload.length % 128 < 112
     · simp only [hLt112, ↓reduceIte] at hPcZ hPadEq
-      obtain ⟨_, a3, pfxA, sw12, calW', pad2HiW', blkOut, hBA, hPa3, hLa3, hOrdA, hRdsA, hBlkL,
-        hLayA, hSpA, hCalA, hMa3⟩ :=
+      obtain ⟨_, a3, pfxA, sw12, calW', pad2HiW', blkOut, hBA, hPa3, hLa3, hOrdA, hRdsA, hNoOA,
+        hBlkL, hLayA, hSpA, hCalA, hMa3⟩ :=
         sha512_finalize_branchA env spBase hasherPtr stackW hdrW blkF1 pad2F0 tail payload
         w3 w2 w1 w0 restTail sZ hLayZ hLive hPcZ hSpZ hS3Z hS4Z hS6Z hS7Z hS8Z hS9Z rfl hSpAl
         hSpSram hHAl hHSram hLt112 hTailLen (fun _ _ => rfl) (u128ToBytesBE_eq_bswap32 payload) hMZ
       refine ⟨_, a3, pfxA, sw12, calW', pad2HiW', pad2F0, blkOut, hBA, hPa3, hLa3,
-        hPadEq.symm ▸ hOrdA, hRdsA, hBlkL, hLayA, hSpA,
+        hPadEq.symm ▸ hOrdA, hRdsA, hNoOA, hBlkL, hLayA, hSpA,
         (hCalA .s2 (by simp [rvCalleeSaved])).trans hS2Z,
         (hCalA .s8 (by simp [rvCalleeSaved])).trans hS8Z,
         (hCalA .s10 (by simp [rvCalleeSaved])).trans hS10Z,
@@ -1717,17 +1725,17 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
         hRe pad2F0 calW' pad2HiW' _ _ (chSep hMa3)⟩
     · simp only [hLt112, ↓reduceIte] at hPcZ hPadEq
       obtain ⟨_, b6, pfxB, sw12, calW', pad2HiW', pad2LoF', blkOut, hBB, hPb6, hLb6, hOrdB, hRdsB,
-        hBlkL, hLayB, hSpB, hS2B, hS8B, hS10B, hS11B, hMb6⟩ :=
+        hNoOB, hBlkL, hLayB, hSpB, hS2B, hS8B, hS10B, hS11B, hMb6⟩ :=
         sha512_finalize_branchB env spBase hasherPtr stackW hdrW
         blkF1 pad2F0 tail payload w3 w2 w1 w0 restTail sZ hLayZ hLive hPcZ hSpZ hS3Z hS4Z hS6Z hS7Z
         hS8Z hS9Z rfl hSpAl hSpSram hHAl hHSram hLt112 hTailLen (fun _ _ => rfl)
         (u128ToBytesBE_eq_bswap32 payload) hMZ
       refine ⟨_, b6, pfxB, sw12, calW', pad2HiW', pad2LoF', blkOut, hBB, hPb6, hLb6,
-        hPadEq.symm ▸ hOrdB, hRdsB, hBlkL, hLayB, hSpB,
+        hPadEq.symm ▸ hOrdB, hRdsB, hNoOB, hBlkL, hLayB, hSpB,
         hS2B.trans hS2Z, hS8B.trans hS8Z, hS10B.trans hS10Z, hS11B.trans hS11Z,
         hRe pad2LoF' calW' pad2HiW' _ _ (chSep hMb6)⟩
   obtain ⟨_, sC, pfxPad, sw12, calW', pad2HiW', pad2LoF', blkOut, hBComp, hPcC, hLC, hOrdPad,
-    hRdsPad, hBlkL, hLayC, hSpC, hS2C, hS8C, hS10C, hS11C, hMC⟩ := hCompress
+    hRdsPad, hNoOPad, hBlkL, hLayC, hSpC, hS2C, hS8C, hS10C, hS11C, hMC⟩ := hCompress
   obtain ⟨_, sF, pfxR, rHi, rLo, calW2, tailF', hBTail, hPcF, hLF, hLayF, hPfxREq,
     ⟨hOutF, hSepF⟩, hSpF, hCalF⟩ :=
     sha512_finalize_tail env spBase hasherPtr outPtr ra (st.mach.data.regs.get .s10)
@@ -1764,7 +1772,7 @@ theorem bao1xBoot0_sha512_finalize_framed (env : MmioEnv 32)
     by rw [hLF, hLC, hLZ, List.append_assoc], hDBytesLen,
     by rw [← hDByteEq]; exact hSepGlued,
     hasOrderedMmio_append_pfx (a := pfxR) hOrdPad,
-    hPfxREq, hRdsPad, ?_, hPcF, hSpF, calleeRegs_to_forall (hCalF.trans hOwCal), hLayF⟩
+    hPfxREq, hRdsPad, hNoOPad, ?_, hPcF, hSpF, calleeRegs_to_forall (hCalF.trans hOwCal), hLayF⟩
   intro hReadMatch
   have hDigLen : (sha512 payload).length = 64 := sha512_length payload
   have hReadCell : ∀ (w : Nat) (hw : w < 8) (j : Nat) (hj : j < 16) (val : BitVec 32),
@@ -1844,7 +1852,7 @@ theorem bao1xBoot0_sha512_finalize_correct (env : MmioEnv 32)
       st'.mach.pc = pc64 ra ∧ st'.mach.data.regs.get .sp = spBase + 304#32 ∧
       (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧
       Bao1xMmioMemLayout st'.mach.data.dmem := by
-  obtain ⟨k, st', pfxR, pfxPad, _, _, _, _, _, hB, hL, _, _, hOrd, _, _, hDig,
+  obtain ⟨k, st', pfxR, pfxPad, _, _, _, _, _, hB, hL, _, _, hOrd, _, _, _, hDig,
     hPc', hSp', hCal, hLay⟩ :=
     bao1xBoot0_sha512_finalize_framed env st frame spBase hasherPtr outPtr ra stackW outW payload
       hLayout hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem

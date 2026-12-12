@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 import Init.GrindInstances.Ring.Int
 import Init.Grind.Ordered.Int
 import Init.Omega
@@ -32,6 +33,7 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 
 /-!
 # Fractional `REAL_LIT` Scaling & Bounded LCM Pre-Pass WP Proofs (`Sub.LfkScale`)
@@ -42,6 +44,7 @@ FrameCalc `<= std3` WP proofs for `cpc_lin_scale_const` and `cpc_lin_expr_lcm`, 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -62,11 +65,11 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
-open scoped LeanQbe.T.FC
+open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 1. Pure `RealField` Scaling & Rational Literal Lemmas -/
 
-public theorem limbsToRat?_three_ofFrac_mul {R : Type} [RealField R]
+private theorem limbsToRat?_three_ofFrac_mul {R : Type} [RealField R]
     {hdr mag den : UInt64} {q : Rat} {sc qSc cv : Int}
     (hhdr : hdr = 2 ∨ hdr = 3) (hdP : 1 < den.toNat)
     (hqDec : limbsToRat? [hdr, mag, den] = some q)
@@ -287,6 +290,14 @@ private theorem wp_join_grp_mem {ts rs : List Ty} {Γ : Env} {Q : Post rs} {X : 
   wp_join_grp (fun x m' => m' = m ∧ P x) (fun x _m' ⟨hm', hp⟩ => hm' ▸ hbody x hp)
     (fun J hJ => hentry J (fun x hp => hJ x m ⟨rfl, hp⟩))
 
+private theorem sep_rot12 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rw [← sep_assoc]; exact h
+
+private theorem sep_swap12 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m :=
+  sep_cast h (by ac_rfl)
+
 private theorem wp_naddr_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) {aIn0 aCert : Arg Val i64} {aNid : Arg Val i32}
     {k : Tup Val [i64] → Expr Val Cont rs} {in0 cert : List UInt8} {R : Mem 64 → Prop}
@@ -343,7 +354,7 @@ private theorem wp_lit_u64_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     simp only [DagView.litsForNode, hlt, ↓reduceIte] at hidx hk
     rcases prob_lit_eq_u64AtByteOff hctx.2.1 hidx with ⟨hbnd, hlitEq⟩
     refine hRd64 _ m _ X ⟨p0, in0, p.header.layout.litOff, bytes pC cert ⋆ R,
-      by rw [hbase]; simp [hltH, hpHdr], hctx.1.2.1, by omega, by framecalc using hm, ?_⟩
+      by rw [hbase]; simp only [hltH, ↓reduceIte, hpHdr], hctx.1.2.1, by omega, sep_rot12 hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hlitEq]
       at hk
   · have hltH : ¬ nid < (probHdrAt in0).toWire.nNodes.toNat := by rwa [← hpHdr, ← hnP]
@@ -352,7 +363,8 @@ private theorem wp_lit_u64_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost
     have hcertFit : pC.toNat + cert.length < 2 ^ 64 := by
       have h1 := hctx.1.2.2; simp only [↓reduceIte] at h1; exact h1.2.1
     refine hRd64 _ m _ X ⟨pC, cert, c.header.layout.litXOff, bytes p0 in0 ⋆ R,
-      by rw [hbase]; simp [hltH, hcHdr], hcertFit, by omega, by framecalc using hm, ?_⟩
+      by rw [hbase]; simp only [hltH, ↓reduceIte, hcHdr],
+      hcertFit, by omega, sep_swap12 hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hlitEq]
       at hk
 
@@ -675,11 +687,10 @@ private theorem lcm_carve_stk {pS : BitVec 64} {scrLen : Nat} {R : Mem 64 → Pr
     ∃ sW : List (BitVec 64), sW.length = 2 * sCp ∧
       (array (t := i64) pS sW ⋆
         region (pS + BitVec.ofNat 64 (16 * sCp)) (scrLen - 16 * sCp) ⋆ R) m := by
-  dsimp only
   obtain ⟨sW, hlen, hm1⟩ := region_carve_array64_frame (cnt := 2 * (scrLen / 16))
     (by omega) (by omega) hm
-  rw [show 8 * (2 * (scrLen / 16)) = 16 * (scrLen / 16) by omega] at hm1
-  exact ⟨sW, hlen, by framecalc using hm1⟩
+  rw [show 8 * (2 * (scrLen / 16)) = 16 * (scrLen / 16) by omega, array64_eq_array] at hm1
+  exact ⟨sW, hlen, sep_cast hm1 (by ac_rfl)⟩
 
 private theorem lcm_uncarve_stk {pS : BitVec 64} {scrLen : Nat} {sW : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hfit : pS.toNat + scrLen < 2 ^ 64)
@@ -689,14 +700,15 @@ private theorem lcm_uncarve_stk {pS : BitVec 64} {scrLen : Nat} {sW : List (BitV
     (region pS scrLen ⋆ R) m := by
   let cap16 := 16 * (scrLen / 16)
   have hmA : (array64 pS sW ⋆ (region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16) ⋆ R)) m := by
-    rw [array64_eq_array]; framecalc using hm
+    rw [array64_eq_array]; exact sep_rot12 hm
   have hr1 : (region pS cap16 ⋆
       (region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16) ⋆ R)) m :=
     sep_mono (P := array64 pS sW) (P' := region pS cap16) (fun _ h => by
       have h1 := array64_to_region_len hsL (by omega) h
       rwa [show 8 * (2 * (scrLen / 16)) = cap16 by omega] at h1) hmA
   have hr2 : ((region pS cap16 ⋆
-      region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16)) ⋆ R) m := by framecalc using hr1
+      region (pS + BitVec.ofNat 64 cap16) (scrLen - cap16)) ⋆ R) m := by
+    rw [sep_assoc]; exact hr1
   rwa [region_merge_of_sum rfl (by omega : cap16 + (scrLen - cap16) = scrLen) (by omega)] at hr2
 
 private theorem wp_ld_u64_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -776,7 +788,7 @@ private theorem wp_pool_u32_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
       by rw [hbase]; unfold rawLocalPoolBase
          rw [decide_eq_false hge, ← hpHdr,
            show 4 * (p.header.layout.poolOff / 4) = p.header.layout.poolOff by omega]; rfl,
-      hctx.1.2.1, by omega, by framecalc using hm, ?_⟩
+      hctx.1.2.1, by omega, sep_rot12 hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hpEq] at hk
   · have hge : (probHdrAt in0).toWire.nNodes.toNat ≤ nid := by rw [← hpHdr, ← hnP]; omega
     simp only [DagView.poolForNode, hlt, ↓reduceIte] at hidx hk
@@ -784,10 +796,10 @@ private theorem wp_pool_u32_sc {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPos
     refine hRd32 _ m _ X ⟨pC, cert, c.header.layout.poolXOff / 4, bytes p0 in0 ⋆ R,
       by rw [hbase]; simp only [rawLocalPoolBase, hge, decide_true, ↓reduceIte, ← hcHdr]
          rw [show 4 * (c.header.layout.poolXOff / 4) = c.header.layout.poolXOff by omega],
-      hcertFit, by omega, by framecalc using hm, ?_⟩
+      hcertFit, by omega, sep_swap12 hm, ?_⟩
     rwa [Array.getD_eq_getD_getElem?, Array.getElem?_eq_getElem hidx, Option.getD_some, hpEq] at hk
 
-public theorem bv64_gcd_ne0 {a b : BitVec 64} (ha1 : 1 ≤ a.toNat) (haHi : a.toNat < 0x04000000) :
+private theorem bv64_gcd_ne0 {a b : BitVec 64} (ha1 : 1 ≤ a.toNat) (haHi : a.toNat < 0x04000000) :
     BitVec.ofNat 64 (Nat.gcd a.toNat b.toNat) ≠ 0#64 := by
   have h1 : 0 < Nat.gcd a.toNat b.toNat := Nat.gcd_pos_of_pos_left b.toNat (by omega)
   have h2 : Nat.gcd a.toNat b.toNat ≤ a.toNat := Nat.gcd_le_left b.toNat (by omega)
@@ -840,22 +852,61 @@ private theorem lcm_mem_views {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} 
     (bytes pC cert ⋆ (bytes p0 in0 ⋆ bytes pW st.toBytes ⋆ array (t := i64) pS sW ⋆
       region (pS + BitVec.ofNat 64 (16 * sCp)) (scrLen - 16 * sCp) ⋆ F)) m := by
   unfold LcmMem at hm
-  exact ⟨by framecalc using hm, by framecalc using hm, by framecalc using hm⟩
+  exact ⟨sep_cast hm (by ac_rfl), sep_cast hm (by ac_rfl), sep_cast hm (by ac_rfl)⟩
 
 private theorem lcm_mem_of_stk {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i64) pS sW ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
       region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m) :
     LcmMem p0 pC pW pS in0 cert st scrLen sW F m := by
-  unfold LcmMem; framecalc using hm
+  unfold LcmMem; exact sep_cast hm (by ac_rfl)
 
 private theorem lcm_stk_to_dag {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
     {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i64) pS sW ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
       region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m) :
     (bytes p0 in0 ⋆ bytes pC cert ⋆ (bytes pW st.toBytes ⋆ array (t := i64) pS sW ⋆
-      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m := by
-  framecalc using hm
+      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_to_st {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
+    {scrLen : Nat} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ F) m) :
+    (bytes pW st.toBytes ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ region pS scrLen ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_to_reg {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
+    {scrLen : Nat} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ F) m) :
+    (region pS scrLen ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_from_carved {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8}
+    {st : CpcState} {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i64) pS sW ⋆
+      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆
+      (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F)) m) :
+    (array (t := i64) pS sW ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
+      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_stk_to_st {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
+    {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i64) pS sW ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
+      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m) :
+    (bytes pW st.toBytes ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ array (t := i64) pS sW ⋆
+      region (pS + BitVec.ofNat 64 (16 * (scrLen / 16))) (scrLen - 16 * (scrLen / 16)) ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_mem_uncarve_out {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8}
+    {st : CpcState} {scrLen : Nat} {sW : List (BitVec 64)} {F : Mem 64 → Prop} {m : Mem 64}
+    (hfit : pS.toNat + scrLen < 2 ^ 64) (hsL : sW.length = 2 * (scrLen / 16))
+    (hm : LcmMem p0 pC pW pS in0 cert st scrLen sW F m) :
+    (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ F) m := by
+  unfold LcmMem at hm
+  have hr := lcm_uncarve_stk (R := bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ F)
+    (m := m) hfit hsL (sep_cast hm (by ac_rfl))
+  exact sep_cast hr (by ac_rfl)
 
 /-! ## 4. `cpc_lin_const_den_wp` -/
 
@@ -1182,7 +1233,7 @@ private theorem lcm_ne_dt_of_and16 {op_ar : BitVec 32} {op : UInt16} {k : BitVec
     (hne : k.toNat ≠ NodeOp.dtTester.toUInt16.toNat) : op ≠ NodeOp.dtTester.toUInt16 := by
   intro hdt; exact hne ((lcm_op_of_and16 hopEq hk).symm.trans (by rw [hdt]))
 
-public theorem lcm_step_of_ule {l d : BitVec 64}
+private theorem lcm_step_of_ule {l d : BitVec 64}
     (hl1 : 1 ≤ l.toNat) (hlHi : l.toNat < 0x04000000)
     (hd1 : 1 ≤ d.toNat) (hdHi : d.toNat < 0x04000000)
     (hqB : BitVec.ule 0x04000000#64 (d / BitVec.ofNat 64 (Nat.gcd l.toNat d.toNat)) = false)
@@ -1238,8 +1289,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
   have hstIn0 : st.in0_ptr = p0 := by rw [hstEq]; rfl
   have hstCert : st.cert_ptr = pC := by rw [hstEq]; rfl
   have hstWlen : st.work_len = workLen := by rw [hstEq]; rfl
-  have hmSt : (bytes pW st.toBytes ⋆
-      (bytes p0 in0 ⋆ bytes pC cert ⋆ region pS scrLen ⋆ F)) m := by framecalc using hm
+  have hmSt := lcm_to_st hm
   unfold Func.wp cpc_lin_expr_lcm_body
   refine wp_load_state_0 hmSt rfl ?_; c0_hstraight
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
@@ -1258,26 +1308,18 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
     have h1 : ¬ (((pW + workLen - pS) >>> (OfNat.ofNat 4 : Nat)).toNat < 4) := by
       simpa [Arg.val, BitVec.ult] using hcapGe4B
     rw [hcapEq] at h1; omega
-  obtain ⟨stkWs0, hs0L, hmCarved⟩ := lcm_carve_stk (m := m) hscrFit (by framecalc using hm)
+  obtain ⟨stkWs0, hs0L, hmCarved⟩ := lcm_carve_stk (m := m) hscrFit (lcm_to_reg hm)
   have hret0_mem : ∀ {sW : List (BitVec 64)} {mS : Mem 64}, sW.length = 2 * sCp →
-      LcmMem p0 pC pW pS in0 cert st scrLen sW F mS → Q (0#64, ()) mS := by
-    intro sW mS hsL hmS
-    unfold LcmMem at hmS
-    have hr := lcm_uncarve_stk (m := mS) hscrFit hsL (by framecalc using hmS)
-    exact hQ 0#64 mS (Or.inl rfl) (by framecalc using hr)
-  have hmStk0 : (array (t := i64) pS stkWs0 ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆
-      region (pS + BitVec.ofNat 64 (16 * sCp)) (scrLen - 16 * sCp) ⋆ F)) m := by
-    framecalc using hmCarved
+      LcmMem p0 pC pW pS in0 cert st scrLen sW F mS → Q (0#64, ()) mS :=
+    fun hsL hmS => hQ 0#64 _ (Or.inl rfl) (lcm_mem_uncarve_out hscrFit hsL hmS)
+  have hmStk0 := lcm_from_carved hmCarved
   c0_hstraight
   refine wp_st_u64_sc pS 0 (by omega) hmStk0 (by dsimp [Arg.val]; simp) fun m1 hmStk1 => ?_
   dsimp only [Arg.val] at hmStk1; c0_hstraight
   refine wp_st_u64_sc pS 1 (by rw [List.length_set]; omega) hmStk1 (by dsimp [Arg.val]; rfl)
     fun m2 hmStk2 => ?_
   dsimp only [Arg.val] at hmStk2
-  have hmSt2 : (bytes pW st.toBytes ⋆ (bytes p0 in0 ⋆ bytes pC cert ⋆
-      array (t := i64) pS ((stkWs0.set 0 (BitVec.setWidth 64 rT)).set 1 1#64) ⋆
-      region (pS + BitVec.ofNat 64 (16 * sCp)) (scrLen - 16 * sCp) ⋆ F)) m2 := by
-    framecalc using hmStk2
+  have hmSt2 := lcm_stk_to_st hmStk2
   refine wp_load_state_u32 108 hmSt2 (congrArg (_ + ·) rfl) (by decide) st.slice_total_nodes ?_
   c0_hstraight
   let LcmLoopInv (stL : Tup Val [i64, i64, i64]) (ml : Mem 64) : Prop :=
@@ -1290,7 +1332,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
       c0_hfast_nogrp_nobound
       refine hJ0 (1#64, 1#64, _, ()) m2 ⟨by change 1 ≤ sCp; omega, by decide, by decide,
         (stkWs0.set 0 (BitVec.setWidth 64 rT)).set 1 1#64, by simp [hs0L, sCp],
-        by unfold LcmMem; framecalc using hmStk2, fun i hi => ?_⟩
+        lcm_mem_of_stk hmStk2, fun i hi => ?_⟩
       have hi0 : i = 0 := by change i < 1 at hi; omega
       subst hi0
       simp only [Nat.mul_zero, Nat.zero_add]
@@ -1310,9 +1352,7 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
       (fun r m' => m' = ml ∧ (r = 0#64 ∨ (1 ≤ r.toNat ∧ r.toNat < 0x04000000)))
       (fun _ r m' ⟨hm', hr⟩ => by
         subst m'; c0_hfast_nogrp_nobound
-        unfold LcmMem at hmL
-        have hr' := lcm_uncarve_stk (m := ml) hscrFit hsL (by framecalc using hmL)
-        exact hQ r ml hr (by framecalc using hr'))
+        exact hQ r ml hr (lcm_mem_uncarve_out hscrFit hsL hmL))
       (fun _ hJr => by
         c0_hstraight; refine wp_jnz_split'
           (fun _ => by c0_hfast_nogrp_nobound; exact hJr lcmBv ml ⟨rfl, Or.inr ⟨hlcm1, hlcmHi⟩⟩)
@@ -1705,7 +1745,19 @@ public theorem lfk_div_elem_exact {g av : BitVec 64}
     refine ⟨by omega, by omega, ?_⟩
     rw [hqI, hqN, ← Int.natCast_mul, hmulN]; omega
 
-public theorem wp_call_lin_expr_lcm {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem lcm_call_rot {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
+    {scrLen : Nat} {R_hyp F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ R_hyp ⋆ region pS scrLen ⋆ F) m) :
+    (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ (R_hyp ⋆ F)) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem lcm_call_unrot {p0 pC pW pS : BitVec 64} {in0 cert : List UInt8} {st : CpcState}
+    {scrLen : Nat} {R_hyp F : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ region pS scrLen ⋆ (R_hyp ⋆ F)) m) :
+    (bytes p0 in0 ⋆ bytes pC cert ⋆ bytes pW st.toBytes ⋆ R_hyp ⋆ region pS scrLen ⋆ F) m :=
+  sep_cast hm (by ac_rfl)
+
+private theorem wp_call_lin_expr_lcm {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hLcm : Γ.Has "cpc_lin_expr_lcm" cpcLinExprLcmSpec)
     {wfMode : WfMode} {p0 in0Len pC certLen workLen pW vmapPtr pS : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
@@ -1735,7 +1787,7 @@ public theorem wp_call_lin_expr_lcm {Γ : Env} {Q : Post [i64]} {X : XPost} {m :
   refine ⟨wfMode, p0, in0Len, pC, certLen, workLen, in0, cert, p, rom, c,
     aSr, aSy, aNd, st, vmapOff, scrLen, R_hyp ⋆ F,
     hctx, hwFit, hstEq, hnvPos, hnvLe, hrootLt, hvmPtr, hvmBnd, hscrGe, hscrEnd,
-    by framecalc using hm, fun r m' hr hm' => hk r m' hr (by framecalc using hm')⟩
+    lcm_call_rot hm, fun r m' hr hm' => hk r m' hr (lcm_call_unrot hm')⟩
 
 public theorem lfkDirtyCovers_zero {accWs : List (BitVec 64)} {dirtyWs : List (BitVec 32)}
     (hz : ∀ v < accWs.length, accWs.getD v 0#64 = 0#64) :

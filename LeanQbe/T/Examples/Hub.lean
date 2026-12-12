@@ -1475,6 +1475,7 @@ public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
 public import LeanQbe.T.Examples.NumOpt.CoerciveProc
+public import LeanQbe.T.Examples.NumOpt.CscProc
 public import LeanQbe.T.Examples.NumOpt.L0Proc
 public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker
@@ -1492,6 +1493,16 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Checker.ValidateProb
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.DotCol
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.DualLower
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.GroupConjHi
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.ParseAndEntry
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.PrimalUpper
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.Rescale
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.Validate
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscChecker
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64Norm
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
@@ -1538,6 +1549,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
+public import LeanQbe.T.Examples.NumOpt.Src.CscChecker
 public import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0Checker
@@ -1619,7 +1631,9 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CdcWr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Crossbar
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarAddr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRd
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarRdConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWr
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.CrossbarWrConservation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Filter
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.PriorityEncoder
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Axil.Register
@@ -1658,6 +1672,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
@@ -1676,6 +1691,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaIsolation
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.DatasheetSummary
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.ImemSecurity
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemDatasheet
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.BdmaFilterProg
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.EventSyncProg
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.FifoPipelineProg
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgramSummary
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.AriscaBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CecCore
 public import LeanQbe.T.Examples.Quartz.Bao1x.Netlist.CellLibAudit
@@ -1734,7 +1754,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarPha
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarPhase2B
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519ScalarSubL
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromMemcpy
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromPhase1
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromPhase2A
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519SigTryFromPhase2B
@@ -1749,7 +1768,6 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1MemP
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1PointsProof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Tier1Proof
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519Unaligned64
-public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519UnalignedMemcpy
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519UnalignedMemcpyBase
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyMath
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519VerifyPrehashedProof
@@ -1918,6 +1936,8 @@ public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
 public import LeanQbe.T.Examples.Sundance.Src.Driver
+public import LeanQbe.T.Examples.Sundance.Src.DriverModelEval
+public import LeanQbe.T.Examples.Sundance.Src.DriverRouter
 public import LeanQbe.T.Examples.Sundance.Src.DtQuant
 public import LeanQbe.T.Examples.Sundance.Src.Egraph
 public import LeanQbe.T.Examples.Sundance.Src.Ematch

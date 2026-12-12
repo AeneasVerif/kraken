@@ -1433,9 +1433,10 @@ private theorem execDecoded_step_cases {env : MmioEnv 32} {dIn : MachineData 32}
           exact csrWrite_mtvec_ne _ _ (fun heq => hc (by simp [heq]))
   | MRET =>
     dsimp only [Operation.interp, Config.rv32imacM, Config.bits] at hRes
-    split at hRes
-    · simp only [evalEffectsMmio, beq_self_eq_true, ↓reduceIte] at hRes; cases hRes
-    · rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
+    by_cases hMpp : ((dIn.csrs.mstatus.ushiftRight 11 &&& 3#32) != 3#32) = true
+    · simp only [hMpp, ↓reduceIte, evalEffectsMmio, beq_self_eq_true] at hRes; cases hRes
+    · simp only [hMpp, Bool.false_eq_true, ↓reduceIte] at hRes
+      rcases evalEffectsMmio_jmp_elim hRes with ⟨ht1, ht2⟩ | ⟨hj1, hj2⟩
       · exact stepCasePost_of_trap ht1 ht2
       · refine ⟨by rw [hj1, pc32_pc64], Or.inr ?_⟩
         unfold OpStepPost; dsimp only [classifyOp]

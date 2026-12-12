@@ -111,55 +111,207 @@ alias read-only `vkPtr`, `sigPtr`, or `.rodata`. -/
   ∀ (w : Nat → BitVec 32) (d : Mem 32),
     ((CryptoRegionV2.word spCal totalWords w).asSep ⋆ F) d → MemReadsBytes d msgPtr msg
 
-/-- Every MMIO read in `pfx` targets exclusively `COMBOHASH` (`COMBOHASH_SFR_FR` poll register or
-the 64-byte digest window `[0x4002_0600, 0x4002_0640)`). Used to scope `FirstReturnSteps` safely
-across multi-call `boot0` executions (`self_check 1/2` + `boot1` + `paranoid_recheck`), since every
-`validate_image` call executes 10 OWC revocation reads at `0x4004_0xxx` (`[R94 P1-1]`). -/
-@[expose] def CombohashOnlyReads (pfx : List (MmioEvent 32)) : Prop :=
-  ∀ a v w, MmioEvent.read a v w ∈ pfx →
-    a = CombohashDriver.COMBOHASH_SFR_FR ∨ (0x4002_0600 ≤ a.toNat ∧ a.toNat < 0x4002_0640)
+/-- Count of `COMBOHASH_SFR_OPT2 := 4` (`IFSTART` hash-engine reset) 32-bit writes in `pfx`.
+Inside a single `verify_prehashed` or `verify_strict` call, the sole `OPT2 := 4` write occurs at
+`0x6001_2d3c` inside `verify_raw` (giving count `0` on reject and `1` on accept/compare), whereas
+every subsequent visit to `0x6000_b66a` / `0x6000_b5c4` (intra-`validate_image` 4-key loop,
+`boot_order` fallback, `self_check 1 → 2`, or `boot1 → paranoid_recheck`) must first execute
+`validate_image`'s `OPT2 := 4` write (`0x6000_af70` / `0x6000_b1d4`), strictly separating Visit #1
+from Visit #2 (`[R96 P0-1]`). -/
+@[expose] def countOpt2Ifstart (pfx : List (MmioEvent 32)) : Nat :=
+  pfx.countP fun e => match e with
+    | .write a v 32 => a == CombohashDriver.COMBOHASH_SFR_OPT2 && v == 4#32
+    | _ => false
 
-theorem combohashOnlyReads_nil : CombohashOnlyReads [] := fun _ _ _ h => nomatch h
+/-- Count of 32-bit reads from the 64-byte `COMBOHASH` digest window `[0x4002_0600, 0x4002_0640)`
+in `pfx`. A single `verify_prehashed` call emits `0` (reject) or `32` (`16` finalize + `16`
+`verify_raw`), while `verify_strict` emits `0` (reject) or `16` (`verify_raw`) (`[R96 P0-1]`). -/
+@[expose] def countDigestReads (pfx : List (MmioEvent 32)) : Nat :=
+  pfx.countP fun e => match e with
+    | .read a _ 32 => 0x4002_0600 ≤ a.toNat && a.toNat < 0x4002_0640
+    | _ => false
 
-theorem combohashOnlyReads_append {p1 p2 : List (MmioEvent 32)}
-    (h1 : CombohashOnlyReads p1) (h2 : CombohashOnlyReads p2) :
-    CombohashOnlyReads (p1 ++ p2) :=
-  fun a v w hm => (List.mem_append.mp hm).elim (h1 a v w) (h2 a v w)
+theorem countOpt2Ifstart_append (p1 p2 : List (MmioEvent 32)) :
+    countOpt2Ifstart (p1 ++ p2) = countOpt2Ifstart p1 + countOpt2Ifstart p2 :=
+  List.countP_append
 
-theorem combohashOnlyReads_of_sfr {p : List (MmioEvent 32)}
+theorem countDigestReads_append (p1 p2 : List (MmioEvent 32)) :
+    countDigestReads (p1 ++ p2) = countDigestReads p1 + countDigestReads p2 :=
+  List.countP_append
+
+theorem countOpt2Ifstart_eq_zero_of_not_mem {p : List (MmioEvent 32)}
+    (h : MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32 ∉ p) :
+    countOpt2Ifstart p = 0 := by
+  unfold countOpt2Ifstart; rw [List.countP_eq_zero]
+  intro e he; cases e with
+  | read _ _ _ => simp
+  | write a v w =>
+    match w with
+    | 32 =>
+      simp only [Bool.and_eq_true, beq_iff_eq, not_and]
+      intro ha hv; subst ha; subst hv; exact h he
+    | w =>
+      by_cases hw : w = 32
+      · subst hw; simp only [Bool.and_eq_true, beq_iff_eq, not_and]
+        intro ha hv; subst ha; subst hv; exact h he
+      · cases w with
+        | zero => simp
+        | succ n =>
+          have hne : n + 1 ≠ 32 := hw
+          match n, hne with
+          | 31, hne => exact absurd rfl hne
+          | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _
+          | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _
+          | 20, _ | 21, _ | 22, _ | 23, _ | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _
+          | 30, _ | _ + 32, _ => simp
+
+theorem countDigestReads_eq_zero_of_sfr {p : List (MmioEvent 32)}
     (h : ∀ a v w, MmioEvent.read a v w ∈ p → a = CombohashDriver.COMBOHASH_SFR_FR) :
-    CombohashOnlyReads p :=
-  fun a v w hm => Or.inl (h a v w hm)
+    countDigestReads p = 0 := by
+  unfold countDigestReads; rw [List.countP_eq_zero]
+  intro e he; cases e with
+  | write _ _ _ => simp
+  | read a v w =>
+    have ha := h a v w he
+    have hFr : CombohashDriver.COMBOHASH_SFR_FR.toNat = 0x4002_b00c := by decide
+    subst ha
+    by_cases hw : w = 32
+    · subst hw; simp [hFr]
+    · cases w with
+      | zero => simp
+      | succ n =>
+        match n, hw with
+        | 31, hne => exact absurd rfl hne
+        | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ | 9, _
+        | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ | 17, _ | 18, _ | 19, _
+        | 20, _ | 21, _ | 22, _ | 23, _ | 24, _ | 25, _ | 26, _ | 27, _ | 28, _ | 29, _
+        | 30, _ | _ + 32, _ => simp
 
-theorem combohashOnlyReads_finR {rHi rLo : Nat → BitVec 32} :
-    CombohashOnlyReads ((((List.range 8).map fun w =>
+theorem countOpt2Ifstart_finR {rHi rLo : Nat → BitVec 32} :
+    countOpt2Ifstart ((((List.range 8).map fun w =>
       [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
        MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
-         32]).flatten).reverse) := by
-  intro a v b hm
+         32]).flatten).reverse) = 0 := by
+  apply countOpt2Ifstart_eq_zero_of_not_mem; intro hm
   rw [List.mem_reverse, List.mem_flatten] at hm
-  rcases hm with ⟨l, hl, hal⟩
-  rcases List.mem_map.mp hl with ⟨j, hj, rfl⟩
-  rw [List.mem_range] at hj
-  have hB : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
+  rcases hm with ⟨l, hl, hal⟩; rcases List.mem_map.mp hl with ⟨_, _, rfl⟩
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hal
   rcases hal with h1 | h2
-  · cases h1; right
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
-  · cases h2; right
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+  · cases h1
+  · cases h2
 
-theorem combohashOnlyReads_vRd {rWords : Nat → BitVec 32} :
-    CombohashOnlyReads (((List.range 16).map fun j =>
+theorem countOpt2Ifstart_vRd {rWords : Nat → BitVec 32} :
+    countOpt2Ifstart (((List.range 16).map fun j =>
       MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
-        (rWords j) 32).reverse) := by
-  intro a v b hm
+        (rWords j) 32).reverse) = 0 := by
+  apply countOpt2Ifstart_eq_zero_of_not_mem; intro hm
   rw [List.mem_reverse, List.mem_map] at hm
-  rcases hm with ⟨j, hj, hEq⟩
-  rw [List.mem_range] at hj
-  cases hEq; right
+  rcases hm with ⟨_, _, hEq⟩; cases hEq
+
+theorem countDigestReads_finR {rHi rLo : Nat → BitVec 32} :
+    countDigestReads ((((List.range 8).map fun w =>
+      [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
+       MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
+         32]).flatten).reverse) = 16 := by
+  unfold countDigestReads
+  rw [List.countP_reverse]
   have hB : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+  have hAux : ∀ n ≤ 8,
+      ((((List.range n).map fun w =>
+        [MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w + 4)) (rHi w) 32,
+         MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * w)) (rLo w)
+           32]).flatten).countP fun e => match e with
+        | .read a _ 32 => 0x4002_0600 ≤ a.toNat && a.toNat < 0x4002_0640
+        | _ => false) = 2 * n := by
+    intro n; induction n with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro hk
+      rw [List.range_succ, List.map_append, List.map_singleton, List.flatten_append,
+          List.flatten_singleton, List.countP_append, ih (by omega)]
+      have h1 : 0x4002_0600 ≤ (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * k + 4)).toNat ∧
+          (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * k + 4)).toNat < 0x4002_0640 := by
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+      have h2 : 0x4002_0600 ≤ (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * k)).toNat ∧
+          (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (8 * k)).toNat < 0x4002_0640 := by
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+      simp only [List.countP_cons, List.countP_nil, h1.1, h1.2, h2.1, h2.2, decide_true,
+        Bool.and_self, ↓reduceIte]; omega
+  exact hAux 8 (Nat.le_refl 8)
+
+theorem countDigestReads_vRd {rWords : Nat → BitVec 32} :
+    countDigestReads (((List.range 16).map fun j =>
+      MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
+        (rWords j) 32).reverse) = 16 := by
+  unfold countDigestReads
+  rw [List.countP_reverse]
+  have hB : (HW_SEG_LKEY_MEM + 0x600#32).toNat = 0x4002_0600 := by decide
+  have hAux : ∀ n ≤ 16,
+      (((List.range n).map fun j =>
+        MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j)) (rWords j) 32).countP
+        fun e => match e with
+        | .read a _ 32 => 0x4002_0600 ≤ a.toNat && a.toNat < 0x4002_0640
+        | _ => false) = n := by
+    intro n; induction n with
+    | zero => intro _; rfl
+    | succ k ih =>
+      intro hk
+      rw [List.range_succ, List.map_append, List.map_singleton, List.countP_append, ih (by omega)]
+      have h1 : 0x4002_0600 ≤ (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * k)).toNat ∧
+          (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * k)).toNat < 0x4002_0640 := by
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hB]; omega
+      simp only [List.countP_cons, List.countP_nil, h1.1, h1.2, decide_true, Bool.and_self,
+        ↓reduceIte]
+  exact hAux 16 (Nat.le_refl 16)
+
+/-- **Multi-Call Event-Count Separation (`[R96 P0-1]` & `[R96 P2-2]`):**
+Whenever any later visit to `0x6000_b66a` or `0x6000_b5c4` passes through `validate_image`'s
+mandatory `OPT2 := 4` hash reset (`0x6000_af70` / `0x6000_b1d4`), the resulting log delta
+`pfx2 = pfxAfter ++ [.write COMBOHASH_SFR_OPT2 4#32 32] ++ pfx1` NEVER matches the single-call
+`verify_prehashed` (`pfx = [] ∨ (1, 32)`) or `verify_strict` (`pfx = [] ∨ (1, 16)`) count
+predicate across ALL 4 multi-call scenarios (paranoid recheck, `self_check 1 → 2`, `boot_order`
+fallback, and the intra-`validate_image` 4-key loop):
+- If Visit #1 or Visit #2 entered `verify_raw` (`countOpt2Ifstart ≥ 1`), then
+  `2 ≤ countOpt2Ifstart pfx2`, strictly excluding `countOpt2Ifstart = 1`;
+- If both visits rejected before `verify_raw` (`countOpt2Ifstart = 0`, `countDigestReads pfx1 = 0`,
+  and `countDigestReads pfxAfter ∈ {0, 8}`), then `countDigestReads pfx2 ∈ {0, 8}`, strictly
+  excluding `32` and `16`. -/
+theorem multiCall_countOpt2_separation (pfxAfter pfx1 : List (MmioEvent 32)) :
+    let pfx2 := pfxAfter ++ [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] ++ pfx1
+    pfx2 ≠ [] ∧
+    countOpt2Ifstart pfx2 = countOpt2Ifstart pfxAfter + 1 + countOpt2Ifstart pfx1 ∧
+    countDigestReads pfx2 = countDigestReads pfxAfter + countDigestReads pfx1 ∧
+    ((1 ≤ countOpt2Ifstart pfx1 ∨ 1 ≤ countOpt2Ifstart pfxAfter) →
+      2 ≤ countOpt2Ifstart pfx2 ∧
+      ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+      ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16))) ∧
+    ((countDigestReads pfx1 = 0 ∧
+      (countDigestReads pfxAfter = 0 ∨ countDigestReads pfxAfter = 8)) →
+      ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+      ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16))) := by
+  intro pfx2
+  have hNe : pfx2 ≠ [] := fun h => by
+    have hL := congrArg List.length h
+    simp only [pfx2, List.length_append, List.length_singleton, List.length_nil] at hL; omega
+  have hOpt : countOpt2Ifstart pfx2 = countOpt2Ifstart pfxAfter + 1 + countOpt2Ifstart pfx1 := by
+    dsimp only [pfx2]
+    rw [countOpt2Ifstart_append, countOpt2Ifstart_append]
+    have h1 : countOpt2Ifstart [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] = 1 :=
+      by unfold countOpt2Ifstart; simp
+    rw [h1]
+  have hDig : countDigestReads pfx2 = countDigestReads pfxAfter + countDigestReads pfx1 := by
+    dsimp only [pfx2]
+    rw [countDigestReads_append, countDigestReads_append]
+    have h0 : countDigestReads [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] = 0 :=
+      rfl
+    rw [h0, Nat.add_zero]
+  refine ⟨hNe, hOpt, hDig, fun hGe => ?_, fun hRej => ?_⟩
+  · refine ⟨by omega, ?_, ?_⟩
+    · rintro (hE | ⟨h1, _⟩); exact hNe hE; omega
+    · rintro (hE | ⟨h1, _⟩); exact hNe hE; omega
+  · refine ⟨?_, ?_⟩
+    · rintro (hE | ⟨_, h32⟩); exact hNe hE; omega
+    · rintro (hE | ⟨_, h16⟩); exact hNe hE; omega
 
 /-- M0 `COMBOHASH` digest-window read consistency over a single MMIO segment `pfx`: every 32-bit
 read of `HW_SEG_LKEY_MEM + 0x600 + 4 * j` (`j < 16`) in `pfx` returns
@@ -260,7 +412,7 @@ noncomputable def sha512FinalizeContract_concrete (env : MmioEnv 32)
       rw [wordRegionV2_congr hasherPtr 42 hasherW _ (fun j hj => hHW j hj)]
       exact wordRegionV2_bytesU32LEAt hasherPtr 42 _ hHLen
     rw [hHAt] at hMem
-    obtain ⟨k, st', pfxR, pfxPad, sw', hw', _, _, dBytes, hB, hL, hDL, hSep', _, _, _, hDig,
+    obtain ⟨k, st', pfxR, pfxPad, sw', hw', _, _, dBytes, hB, hL, hDL, hSep', _, _, _, _, hDig,
       hPc', hSp', hCal, hLay'⟩ :=
       bao1xBoot0_sha512_finalize_framed env st frame spBase hasherPtr outPtr ra stackW outW payload
         hLay hLive hPc hSp hA0 hA1 hRa hRaAl hSpAl hSpSram hHAl hHSram hOAl hOSram hMem
@@ -325,6 +477,7 @@ structure VerifyRawContract (env : MmioEnv 32) where
         MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
           (rWords j) 32).reverse ∧
       (∀ a v w, MmioEvent.read a v w ∈ pfxWr → a = CombohashDriver.COMBOHASH_SFR_FR) ∧
+      countOpt2Ifstart pfxWr = 1 ∧
       st'.mach.pc = pc64 ra ∧
       st'.mach.data.regs.get .sp = spBase + BitVec.ofNat 32 (4 * stackWords) ∧
       (∀ r ∈ rvCalleeSaved, st'.mach.data.regs.get r = st.mach.data.regs.get r) ∧

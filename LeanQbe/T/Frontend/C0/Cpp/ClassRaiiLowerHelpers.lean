@@ -11,6 +11,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.MultiTuMerge
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
+public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -259,6 +260,22 @@ def isManagedRaiiDecl (sym : SymbolTable) (ty : QualType) (nm : String) :
   if nm.startsWith "__cpp_rtmp_" || nm.startsWith "__cpp_rrv_" ||
      nm.endsWith "__mvin" || nm.endsWith "__cpin" then none
   else isRaiiDecl sym ty
+
+/-- Return `some plainTy` iff `(ty, nm)` is a managed local/parameter of an `optional`/`expected`
+carrying an 8-byte `.regHandle` RAII payload requiring Pass-4 `__cpp_std_dtor` insertion. -/
+def stdDtorTyOfDecl? (sym : SymbolTable) (ty : QualType) (nm : String) : Option QualType :=
+  if nm.startsWith "__cpp_rtmp_" || nm.startsWith "__cpp_rrv_" ||
+     nm.endsWith "__mvin" || nm.endsWith "__cpin" then none
+  else if stdTyNeedsRaiiDtor sym ty then some { ty with isConst := false }
+  else none
+
+/-- True iff `ty` requires Pass-4 RAII destruction (class, array of classes, or RAII std type). -/
+def isAnyRaiiDecl (sym : SymbolTable) (ty : QualType) : Bool :=
+  (isRaiiDecl sym ty).isSome || stdTyNeedsRaiiDtor sym ty
+
+/-- True iff `(ty, nm)` is a managed RAII declaration (class, array, or RAII std type). -/
+def isAnyManagedRaiiDecl (sym : SymbolTable) (ty : QualType) (nm : String) : Bool :=
+  (isManagedRaiiDecl sym ty nm).isSome || (stdDtorTyOfDecl? sym ty nm).isSome
 
 def isPrefixList (pfx xs : List Nat) : Bool :=
   pfx.length ≤ xs.length && xs.take pfx.length == pfx

@@ -125,4 +125,16 @@ public theorem coeff128_zero (n_out : Nat) : coeff128 n_out 0#64 0#64 = 0#n_out 
 public theorem coeff128_one (n_out : Nat) : coeff128 n_out 1#64 0#64 = 1#n_out := by
   apply BitVec.eq_of_toNat_eq; simp [coeff128]
 
+public theorem bv64_zext32_toNat (x : BitVec 32) :
+    (BitVec.setWidth 64 x).toNat = x.toNat := by
+  rw [BitVec.toNat_setWidth,
+    Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide : 2 ^ 32 < 2 ^ 64))]
+
+public theorem bv64_sw_mul4_eq (x : BitVec 32) :
+    BitVec.setWidth 64 x * 4 = BitVec.ofNat 64 (4 * x.toNat) := by
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_mul, bv64_zext32_toNat, BitVec.toNat_ofNat,
+    show (4 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
+    Nat.mod_eq_of_lt (by have := x.isLt; omega)]
+
 end LeanQbe.T.Examples.Arisca.Proofs.Lib

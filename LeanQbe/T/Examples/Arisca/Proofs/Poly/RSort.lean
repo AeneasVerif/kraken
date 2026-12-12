@@ -408,7 +408,7 @@ private theorem buildR_merge_phase (Γ : T.Env)
       (FC.Head.head_wp_jnz rfl (fun hc => ?_) (fun _ => ?_)))
     · have hw_lt : w.toNat < n.toNat := by
         have h1 : w.toNat < (n.setWidth 64).toNat := of_decide_eq_true hc
-        rw [bv64_zext32] at h1; exact h1
+        rw [bv64_zext32_toNat] at h1; exact h1
       have ⟨hw2_64, hw_w2, hw2_bd⟩ := merge_w_bounds_r hw_lo hw_lt (by omega)
       refine wp_loop_group (MergeLoInvR aPtr bPtr aArr bArr n.toNat w Rmerge) ?_ ?_
       · intro JL lorem ⟨lo, ⟨⟩⟩ mL hrecL ⟨bCur, hb_len, hlo_bd, hlorem, hprevL, hmL⟩
@@ -454,12 +454,12 @@ private theorem buildR_merge_phase (Γ : T.Env)
                     · ftactic =>
                         have hc' : (lo.toNat + 2 * w.toNat) % 2 ^ 64 < n.toNat % 2 ^ 64 := ‹_›
                         have hlt : lo + 2#64 * w < BitVec.setWidth 64 n := by
-                          rw [BitVec.lt_def, hadd2, bv64_zext32]; have := n.isLt; omega
+                          rw [BitVec.lt_def, hadd2, bv64_zext32_toNat]; have := n.isLt; omega
                         exact ⟨rfl, by rw [← hhi_eq]; simp only [hlt, ↓reduceIte]; rfl⟩
                     · ftactic =>
                         have hc' : ¬ (lo.toNat + 2 * w.toNat) % 2 ^ 64 < n.toNat % 2 ^ 64 := ‹_›
                         have hlt : ¬ (lo + 2#64 * w < BitVec.setWidth 64 n) := by
-                          rw [BitVec.lt_def, hadd2, bv64_zext32]; have := n.isLt; omega
+                          rw [BitVec.lt_def, hadd2, bv64_zext32_toNat]; have := n.isLt; omega
                         exact ⟨rfl, by rw [← hhi_eq]; simp only [hlt, ↓reduceIte]⟩
               · intro J1 hJ1
                 have hadd1 : (lo + w).toNat = lo.toNat + w.toNat := by
@@ -469,12 +469,12 @@ private theorem buildR_merge_phase (Γ : T.Env)
                   · ftactic =>
                       have hc' : (lo.toNat + w.toNat) % 2 ^ 64 < n.toNat % 2 ^ 64 := ‹_›
                       have hlt : lo + w < BitVec.setWidth 64 n := by
-                        rw [BitVec.lt_def, hadd1, bv64_zext32]; have := n.isLt; omega
+                        rw [BitVec.lt_def, hadd1, bv64_zext32_toNat]; have := n.isLt; omega
                       exact ⟨rfl, by rw [← hmid_eq]; simp only [hlt, ↓reduceIte]⟩
                   · ftactic =>
                       have hc' : ¬ (lo.toNat + w.toNat) % 2 ^ 64 < n.toNat % 2 ^ 64 := ‹_›
                       have hlt : ¬ (lo + w < BitVec.setWidth 64 n) := by
-                        rw [BitVec.lt_def, hadd1, bv64_zext32]; have := n.isLt; omega
+                        rw [BitVec.lt_def, hadd1, bv64_zext32_toNat]; have := n.isLt; omega
                       exact ⟨rfl, by rw [← hmid_eq]; simp only [hlt, ↓reduceIte]⟩
           · fsteps_nogrp
             ftactic =>
@@ -697,7 +697,7 @@ public theorem bt_pass1_bound {rsPool rsM : List (BitVec 32)} {flippedArr : List
 public theorem pass1_bv64_bt_step {bt : BitVec 64} {f : BitVec 32}
     (hf : f.toNat ≤ arRMaxF) (hbt : bt.toNat + 2 ^ f.toNat < 2 ^ 64) :
     (bt + (1#64 <<< (BitVec.setWidth 64 f))).toNat = bt.toNat + 2 ^ f.toNat := by
-  have hf64 : (BitVec.setWidth 64 f).toNat = f.toNat := bv64_zext32 f
+  have hf64 : (BitVec.setWidth 64 f).toNat = f.toNat := bv64_zext32_toNat f
   have hshl : (1#64 <<< (BitVec.setWidth 64 f)).toNat = 2 ^ f.toNat := by
     rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hf64,
       show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -709,8 +709,8 @@ public theorem pass1_bv64_bw_step {bw : BitVec 64} {f mlen : BitVec 32}
     (hf : f.toNat ≤ arRMaxF) (hbw : bw.toNat + 2 ^ f.toNat * (mlen.toNat + 1) < 2 ^ 64) :
     (bw + (1#64 <<< (BitVec.setWidth 64 f)) * (BitVec.setWidth 64 mlen + 1#64)).toNat =
       bw.toNat + 2 ^ f.toNat * (mlen.toNat + 1) := by
-  have hf64 : (BitVec.setWidth 64 f).toNat = f.toNat := bv64_zext32 f
-  have hm64 : (BitVec.setWidth 64 mlen).toNat = mlen.toNat := bv64_zext32 mlen
+  have hf64 : (BitVec.setWidth 64 f).toNat = f.toNat := bv64_zext32_toNat f
+  have hm64 : (BitVec.setWidth 64 mlen).toNat = mlen.toNat := bv64_zext32_toNat mlen
   have hshl : (1#64 <<< (BitVec.setWidth 64 f)).toNat = 2 ^ f.toNat := by
     rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, hf64,
       show (1#64 : BitVec 64).toNat = 1 from rfl,

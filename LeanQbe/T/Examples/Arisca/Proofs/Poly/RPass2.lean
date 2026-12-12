@@ -23,7 +23,7 @@ loops of `ar_build_R` from `buildRPass2EntryExpr` into `buildRPass2AfterExpr`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk false
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly

@@ -14,6 +14,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.ClassRaiiLowerHelpers
 public import LeanQbe.T.Frontend.C0.Cpp.ConstEval
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRefAlias
+public import LeanQbe.T.Frontend.C0.Cpp.ConstRefCompat
 public import LeanQbe.T.Frontend.C0.Cpp.CopySem
 public import LeanQbe.T.Frontend.C0.Cpp.CoreElab
 public import LeanQbe.T.Frontend.C0.Cpp.Cxx17Sugar
@@ -31,6 +32,7 @@ public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.MonoPhase1
 public import LeanQbe.T.Frontend.C0.Cpp.MonoState
 public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplates
+public import LeanQbe.T.Frontend.C0.Cpp.MonoTemplatesCore
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSem
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemCheck
 public import LeanQbe.T.Frontend.C0.Cpp.MoveSemHelpers
@@ -42,10 +44,12 @@ public import LeanQbe.T.Frontend.C0.Cpp.Obj.VTable
 public import LeanQbe.T.Frontend.C0.Cpp.OverloadStd
 public import LeanQbe.T.Frontend.C0.Cpp.ParseBase
 public import LeanQbe.T.Frontend.C0.Cpp.Parser
+public import LeanQbe.T.Frontend.C0.Cpp.ParserStmt
 public import LeanQbe.T.Frontend.C0.Cpp.RodataElab
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypes
+public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateDeduce
 public import LeanQbe.T.Frontend.C0.Cpp.TemplateMangle

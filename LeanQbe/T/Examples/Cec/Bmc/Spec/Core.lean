@@ -89,17 +89,14 @@ def bmcCtxMem (bxPtr : BitVec 64) (b : BmcCtxState) : Mem 64 → Prop :=
 /-! ## 3. Word Views & Layout -/
 
 /-- Flatten gate/output pairs into `[a_0, b_0, a_1, b_1, ...]` 32-bit words. -/
-def bmcPairsFlat (ps : List (UInt32 × UInt32)) : List (BitVec 32) :=
-  ps.flatMap fun (a, b) => [a.toBitVec, b.toBitVec]
+abbrev bmcPairsFlat := wcPairsFlat
 
 /-- The `5` `CEC2` header words `[magic, ver, n_pi, n_gates, n_out]`. -/
-def bmcHdrWords (nPi nG nO : Nat) : List (BitVec 32) :=
-  [ 0x32434543#32, 2#32, BitVec.ofNat 32 nPi, BitVec.ofNat 32 nG, BitVec.ofNat 32 nO ]
+abbrev bmcHdrWords := wcCec2HdrWords
 
 /-- First byte after the reused witness-loader arena (`work_ptr + need`; the C0 computes it as
 `state + align8 L`). -/
-def bmcTail (s : WcCtxState) : BitVec 64 :=
-  s.work_ptr + BitVec.ofNat 64 (wcNeedBytes s)
+abbrev bmcTail := wcArenaTail
 
 /-- Pointer equations and size facts established by `bmc_setup` (`nO = k + 1`). -/
 def BmcTailPtrs (s : WcCtxState) (b : BmcCtxState) : Prop :=
@@ -118,18 +115,10 @@ def BmcCtxMatch (b : BmcCtxState) (g : Aiger19) (i k : Nat) : Prop :=
   Bmc.ok g i k = true
 
 /-- Context fields match parsed model `g` (as established by `wc_load_aiger`). -/
-def WcModelMatch (s : WcCtxState) (g : Aiger19) : Prop :=
-  g.base.I = s.I.toNat ∧ g.base.L = s.L.toNat ∧ g.base.A = s.A.toNat ∧
-  g.base.M = s.M.toNat ∧ g.badLits.size = s.n_bad.toNat ∧ g.cons.size = s.C.toNat ∧
-  s.M.toNat ≤ wcAigerMaxMNat
+abbrev WcModelMatch := Witness.Spec.WcModelMatch
 
 /-- Loaded model arrays (`lnxt`, `lrst`, `bad`, `cons`, `ands`) of `g` in the witness arena. -/
-def bmcModelMem (s : WcCtxState) (g : Aiger19) : Mem 64 → Prop :=
-  array (t := i32) s.lnxt (wcU32List g.base.latchNext) ⋆
-  bytesMem s.lrst (wcRstBytes g.base.latchReset) ⋆
-  array (t := i32) s.bad (wcU32List g.badLits) ⋆
-  array (t := i32) s.cons (wcU32List g.cons) ⋆
-  array (t := i32) s.ands (wcAndsFlat g.base.ands)
+abbrev bmcModelMem := wcModelMem
 
 /-! ## 4. Top-Level Contracts -/
 

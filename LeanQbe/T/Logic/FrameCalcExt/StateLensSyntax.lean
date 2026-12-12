@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.FrameCalcExt.StateLensLemmas
+public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
 public meta import Lean.Elab.Command
 public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Tactic.Grind.Basic
@@ -51,6 +52,13 @@ syntax (name := grindFboxCtxAuto)
   "fbox_ctx" (ppSpace ident)? (ppSpace "(" &"keep" " := " "[" ident,* "]" ")")? : grind
 syntax (name := tacFunboxCtx) "funbox_ctx" (ppSpace ident)? (" => " "[" ident,+ "]")? : tactic
 syntax (name := grindFunboxCtx) "funbox_ctx" (ppSpace ident)? (" => " "[" ident,+ "]")? : grind
+syntax (name := tacSliceCongr) "slice_congr" : tactic
+syntax (name := grindSliceCongr) "slice_congr" : grind
+syntax "ws_congr" : tactic
+syntax "ws_congr" : grind
+macro_rules
+  | `(tactic| ws_congr) => `(tactic| slice_congr)
+  | `(grind| ws_congr) => `(grind| slice_congr)
 syntax (name := c0StateLensCmd)
   "c0_state_lens! " ident (ppSpace c0LensBinder)* (&" where")? " [" c0LensField,+ "]" : command
 syntax (name := c0StateLensPrivCmd) "private "
@@ -65,6 +73,7 @@ open Lean Elab Tactic Command
 open Lean.Elab.Tactic.Grind (GrindTactic)
 
 initialize FC.registerProtectedSpatialHead isWsProtectedName
+initialize FC.registerFcallPureCloser closeStateLensPureGoalImpl
 
 @[tactic tacFocusSlice] public def evalFocusSlice : Tactic := fun stx => do
   let `(tactic| focus_slice $t:term $[at $h?]?) := stx | throwUnsupportedSyntax
@@ -99,6 +108,11 @@ initialize FC.registerProtectedSpatialHead isWsProtectedName
 @[grind_tactic grindFunboxCtx] public def evalGrindFunboxCtx : GrindTactic := fun stx => do
   let `(grind| funbox_ctx $[$h?]? $[=> [$outs,*]]?) := stx | throwUnsupportedSyntax
   evalGrindFunboxCtxImpl h? (outs.map (·.getElems) |>.getD #[])
+
+@[tactic tacSliceCongr] public def evalSliceCongr : Tactic := fun _ =>
+  evalSliceCongrImpl
+@[grind_tactic grindSliceCongr] public def evalGrindSliceCongr : GrindTactic := fun _ =>
+  evalGrindSliceCongrImpl
 
 @[frameproc LeanQbe.T.FC.Ext.Ws.Sub] public def wsSubProc : FC.FrameProc := wsSubProcImpl
 @[frameproc LeanQbe.T.FC.Ext.Ws.Rest] public def wsRestProc : FC.FrameProc := wsRestProcImpl

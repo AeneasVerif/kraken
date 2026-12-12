@@ -760,6 +760,15 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
       throw (s!"cannot construct temporary value of non-SROA class '{clsCanon}' " ++
         s!"(use caller-owned '{clsCanon} *' with '{clsCanon}::init(ptr, ...)')")
     checkClassDtorAccessible ctx clsCanon
+    if let [arg] := targs then
+      if (ci.kind matches .regHandle _) && ci.hasCopyCtor &&
+          classNameOfQualType? ctx.sym arg.ty.stripRef == some clsCanon then
+        let hasExplicitCopy := ci.ctors.any fun c => isCopyCtorSig clsCanon c.params
+        if !hasExplicitCopy then
+          return {
+            expr := .call [s!"{clsCanon}__copy_ctor__val"] true [arg.expr]
+            ty := QualType.plain (.structTag [clsCanon] false)
+          }
     let (ctorMangled, finalArgs) ← resolveCtorCall chkDef ctx ci targs
     let helperNm :=
       if isTwoRegIntStruct16B ctx.sym ci then s!"{ctorMangled}__val"
@@ -786,7 +795,8 @@ private def buildClassHooksAux (fuel : Nat) : ResolveHooks :=
             if (ctx.lookupLocal "__cpp_static_method").isSome then
               throw s!"cannot access non-static member field '{anc}::{nm}' inside static method"
             checkMemberAccess ctx.sym ctx.enclosingClass anc fi.access s!"field '{anc}::{nm}'"
-            let fty := qualTypePropagateConst ctx.thisIsConst fi.ty
+            let fty :=
+              if fi.isMutable then fi.ty else qualTypePropagateConst ctx.thisIsConst fi.ty
             let thisIsMem :=
               if !ctx.thisIsConst then true
               else match ci.kind with
@@ -1274,7 +1284,19 @@ private structure LiveObj : Type where
   className : String
   dtorMangled : String
   arrayLen? : Option Nat := none
+  stdDtorTy? : Option QualType := none
   deriving Repr, BEq, Inhabited
+
+private def mkManagedLiveObj? (sym : SymbolTable) (ty : QualType)
+    (origNm varNm : String) : Option LiveObj :=
+  match isManagedRaiiDecl sym ty origNm with
+  | some (cls, dm, arrLen?) =>
+    some { origName := origNm, varName := varNm, className := cls,
+           dtorMangled := dm, arrayLen? := arrLen? }
+  | none =>
+    (stdDtorTyOfDecl? sym ty origNm).map fun stdTy =>
+      { origName := origNm, varName := varNm, className := "",
+        dtorMangled := "", stdDtorTy? := some stdTy }
 
 private inductive FrameKind : Type
   | fnBody
@@ -1320,12 +1342,12 @@ where
       Except String (Std.HashMap String LabelLoc × Nat) := do
     match s with
     | .decl ty nm _ =>
-      let delta := if (isManagedRaiiDecl sym ty nm).isSome then 1 else 0
+      let delta := if isAnyManagedRaiiDecl sym ty nm then 1 else 0
       pure (lbls, delta)
     | .callStmt tgts _ _ _ =>
       let delta := tgts.foldl (fun acc t =>
         match t with
-        | .decl dty nm => if (isManagedRaiiDecl sym dty nm).isSome then acc + 1 else acc
+        | .decl dty nm => if isAnyManagedRaiiDecl sym dty nm then acc + 1 else acc
         | _ => acc) 0
       pure (lbls, delta)
     | .block ss =>
@@ -1374,7 +1396,9 @@ private def freshRaiiId : RaiiM Nat := do
 
 private def emitDtorCalls (objs : List LiveObj) : List CppStmt :=
   objs.map fun o =>
-    match o.arrayLen? with
+    if let some stdTy := o.stdDtorTy? then
+      CppStmt.exprStmt (.stdCall "__cpp_std_dtor" [stdTy] [.var o.varName])
+    else match o.arrayLen? with
     | none => CppStmt.exprStmt (.methodCall (.var o.varName) o.dtorMangled [])
     | some n =>
       let idxNm := s!"__cpp_da_{o.varName}"
@@ -1443,14 +1467,14 @@ private def checkSwitchArmDirectRaii (sym : SymbolTable) (stmts : List CppStmt) 
   for s in stmts do
     let rec checkOne : CppStmt → Except String Unit
       | .decl ty nm _ =>
-        if (isRaiiDecl sym ty).isSome then
+        if isAnyRaiiDecl sym ty then
           throw (s!"RAII variable '{nm}' declared directly inside 'switch' case arm " ++
             "must be enclosed in a '{ ... }' block (jump would bypass initialization)")
         else pure ()
       | .callStmt tgts _ _ _ =>
         for t in tgts do
           if let .decl dty nm := t then
-            if (isRaiiDecl sym dty).isSome then
+            if isAnyRaiiDecl sym dty then
               throw (s!"RAII variable '{nm}' declared directly inside 'switch' case arm " ++
                 "must be enclosed in a '{ ... }' block (jump would bypass initialization)")
       | .labelStmt _ inner => checkOne inner
@@ -1519,13 +1543,8 @@ where
         else
           pure (nm, ren.erase nm)
       let nextActive := activeVars.insert nm
-      let nextStack := match isManagedRaiiDecl sym ty nm, stack with
-        | some (cls, dm, arrLen?), fr :: rest =>
-          let obj : LiveObj := {
-            origName := nm, varName := nm', className := cls
-            dtorMangled := dm, arrayLen? := arrLen?
-          }
-          { fr with objs := obj :: fr.objs } :: rest
+      let nextStack := match mkManagedLiveObj? sym ty nm nm', stack with
+        | some obj, fr :: rest => { fr with objs := obj :: fr.objs } :: rest
         | _, _ => stack
       pure (.decl ty nm' init', nextStack, nextRen, nextActive)
     | .assign lv op? rhs =>
@@ -1557,13 +1576,8 @@ where
               pure nm
           curActive := curActive.insert nm
           tgts' := tgts' ++ [.decl dty nm']
-          match isManagedRaiiDecl sym dty nm, curStack with
-          | some (cls, dm, arrLen?), fr :: rest =>
-            let obj : LiveObj := {
-              origName := nm, varName := nm', className := cls
-              dtorMangled := dm, arrayLen? := arrLen?
-            }
-            curStack := { fr with objs := obj :: fr.objs } :: rest
+          match mkManagedLiveObj? sym dty nm nm', curStack with
+          | some obj, fr :: rest => curStack := { fr with objs := obj :: fr.objs } :: rest
           | _, _ => pure ()
       pure (.callStmt tgts' fn isG args', curStack, nextRen, curActive)
     | .ifStmt c t e? =>
@@ -1676,13 +1690,17 @@ where
       pure (.staticAssertStmt (renameExpr ren c) msg, stack, ren, activeVars)
     | other => pure (other, stack, ren, activeVars)
 
-private def raiiRetClsOfQual? (sym : SymbolTable) (retTy : QualType) : Option (String × String) :=
+private def raiiRetInfoOfQual? (sym : SymbolTable) (retTy : QualType) :
+    Option (QualType × Option String) :=
   if retTy.isAnyRef then none
+  else if stdTyNeedsRaiiDtor sym retTy then some ({ retTy with isConst := false }, none)
   else match classNameOfQualType? sym retTy with
     | some cls =>
       match sym.classes.get? cls with
       | some ci =>
-        if ci.needsDtor then some (cls, ci.dtorMangledName.getD s!"{cls}__dtor")
+        if ci.needsDtor then
+          some (QualType.plain (.structTag [cls] false),
+            some (ci.dtorMangledName.getD s!"{cls}__dtor"))
         else none
       | none => none
     | none => none
@@ -1696,7 +1714,8 @@ private def lookupMethodCallSig? (sym : SymbolTable) (meth : String) :
   | some fi => some (fi.retTy, fi.params, if fi.hasThisParam then 1 else 0)
   | none => (findMethodByMangled sym realNm).map fun (_, mi) => (mi.retTy, mi.params, 0)
 
-private def tempRaiiCtorCls? (sym : SymbolTable) (e : CppExpr) : Option (String × String) :=
+private def tempRaiiInfo? (sym : SymbolTable) (e : CppExpr) :
+    Option (QualType × Option String) :=
   match e with
   | .call [fn] _ _ =>
     let stem? : Option String :=
@@ -1708,21 +1727,38 @@ private def tempRaiiCtorCls? (sym : SymbolTable) (e : CppExpr) : Option (String 
       let cls? : Option String :=
         match findCtorByMangled sym stem with
         | some (cls, _) => some cls
-        | none => if stem.endsWith "__ctor" then some ((stem.dropEnd 6).toString) else none
+        | none =>
+          if stem.endsWith "__copy_ctor" then some ((stem.dropEnd 11).toString)
+          else if stem.endsWith "__ctor" then some ((stem.dropEnd 6).toString)
+          else none
       cls?.bind fun cls =>
         match sym.classes.get? cls with
         | some ci =>
-          if ci.needsDtor then some (cls, ci.dtorMangledName.getD s!"{cls}__dtor") else none
+          if ci.needsDtor then
+            some (QualType.plain (.structTag [cls] false),
+              some (ci.dtorMangledName.getD s!"{cls}__dtor"))
+          else none
         | none => none
     | none =>
-      (sym.fnByMangled.get? fn).bind fun fi => raiiRetClsOfQual? sym fi.retTy
+      (sym.fnByMangled.get? fn).bind fun fi => raiiRetInfoOfQual? sym fi.retTy
   | .methodCall _ meth _ | .arrowMethodCall _ meth _ =>
-    (lookupMethodCallSig? sym meth).bind fun (retTy, _, _) => raiiRetClsOfQual? sym retTy
+    (lookupMethodCallSig? sym meth).bind fun (retTy, _, _) => raiiRetInfoOfQual? sym retTy
+  | .optSome (some elem) _ =>
+    raiiRetInfoOfQual? sym (QualType.plain (.optional elem))
+  | .expOk (some okTy) (some errTy) _ =>
+    raiiRetInfoOfQual? sym (QualType.plain (.expected okTy errTy))
+  | .stdCall "__cpp_std_copy" [qt] _ =>
+    raiiRetInfoOfQual? sym qt
+  | .stdCall fn ts _ =>
+    if fn == "__cpp_opt_take" || fn == "__cpp_opt_take_chk" ||
+       fn == "__cpp_exp_take" || fn == "__cpp_exp_take_chk" then
+      ts.head?.bind (raiiRetInfoOfQual? sym)
+    else none
   | _ => none
 
 private structure TempMatState where
   pre : List CppStmt := []
-  temps : List (String × String × String) := []
+  temps : List (String × QualType × Option String) := []
   nextId : Nat := 0
   deriving Inhabited
 
@@ -1733,13 +1769,32 @@ private def freshRaiiTmp (pfx : String) : TempMatM String := do
   set { st with nextId := st.nextId + 1 }
   pure s!"__cpp_{pfx}_{st.nextId}"
 
-private def emitTempDtors (ts : List (String × String × String)) : List CppStmt :=
-  ts.reverse.map fun (v, _, dm) => CppStmt.exprStmt (.methodCall (.var v) dm [])
+private def emitTempDtors (ts : List (String × QualType × Option String)) : List CppStmt :=
+  ts.reverse.map fun (v, ty, dm?) =>
+    match dm? with
+    | some dm => CppStmt.exprStmt (.methodCall (.var v) dm [])
+    | none => CppStmt.exprStmt (.stdCall "__cpp_std_dtor" [ty] [.var v])
+
+private def maybeMatTemp (sym : SymbolTable) (allowTopElide : Bool)
+    (res : CppExpr) : TempMatM CppExpr := do
+  if !allowTopElide then
+    if let some (ty, dm?) := tempRaiiInfo? sym res then
+      let tmp ← freshRaiiTmp "rtmp"
+      modify fun s => {
+        s with
+        pre := s.pre ++ [.decl ty tmp (.expr res)]
+        temps := s.temps ++ [(tmp, ty, dm?)]
+      }
+      return .var tmp
+  pure res
+
+private def paramTakesByValOwnership (p : ParamDecl) : Bool :=
+  !p.ty.isAnyRef && !(p.name.getD "").endsWith "__cpin"
 
 private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bool)
     (e : CppExpr) : TempMatM CppExpr := do
   let isolate {α : Type} (act : TempMatM α) :
-      TempMatM (List CppStmt × List (String × String × String) × α) := do
+      TempMatM (List CppStmt × List (String × QualType × Option String) × α) := do
     let st0 ← get
     set { st0 with pre := [], temps := [] }
     let r ← act
@@ -1754,60 +1809,28 @@ private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bo
       | none => (findCtorByMangled sym fn).map (·.2.params)
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match params?.bind (·[i]?) with
-        | some p => !p.ty.isAnyRef
+        | some p => paramTakesByValOwnership p
         | none => false
       materializeExprTemps sym isByVal args[i]!
-    if !allowTopElide then
-      if let some (cls, dm) := tempRaiiCtorCls? sym e then
-        let tmp ← freshRaiiTmp "rtmp"
-        let clsTy := QualType.plain (.structTag [cls] false)
-        modify fun s => {
-          s with
-          pre := s.pre ++ [.decl clsTy tmp (.expr (.call [fn] isG args'))]
-          temps := s.temps ++ [(tmp, cls, dm)]
-        }
-        return .var tmp
-    pure (.call [fn] isG args')
+    maybeMatTemp sym allowTopElide (.call [fn] isG args')
   | .methodCall obj meth args =>
     let obj' ← materializeExprTemps sym false obj
     let sig? := lookupMethodCallSig? sym meth
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match sig?.bind fun (_, ps, off) => ps[i + off]? with
-        | some p => !p.ty.isAnyRef
+        | some p => paramTakesByValOwnership p
         | none => false
       materializeExprTemps sym isByVal args[i]!
-    let res := CppExpr.methodCall obj' meth args'
-    if !allowTopElide then
-      if let some (cls, dm) := tempRaiiCtorCls? sym res then
-        let tmp ← freshRaiiTmp "rtmp"
-        let clsTy := QualType.plain (.structTag [cls] false)
-        modify fun s => {
-          s with
-          pre := s.pre ++ [.decl clsTy tmp (.expr res)]
-          temps := s.temps ++ [(tmp, cls, dm)]
-        }
-        return .var tmp
-    pure res
+    maybeMatTemp sym allowTopElide (.methodCall obj' meth args')
   | .arrowMethodCall ptr meth args =>
     let ptr' ← materializeExprTemps sym false ptr
     let sig? := lookupMethodCallSig? sym meth
     let args' ← (List.range args.length).mapM fun i =>
       let isByVal := match sig?.bind fun (_, ps, off) => ps[i + off]? with
-        | some p => !p.ty.isAnyRef
+        | some p => paramTakesByValOwnership p
         | none => false
       materializeExprTemps sym isByVal args[i]!
-    let res := CppExpr.arrowMethodCall ptr' meth args'
-    if !allowTopElide then
-      if let some (cls, dm) := tempRaiiCtorCls? sym res then
-        let tmp ← freshRaiiTmp "rtmp"
-        let clsTy := QualType.plain (.structTag [cls] false)
-        modify fun s => {
-          s with
-          pre := s.pre ++ [.decl clsTy tmp (.expr res)]
-          temps := s.temps ++ [(tmp, cls, dm)]
-        }
-        return .var tmp
-    pure res
+    maybeMatTemp sym allowTopElide (.arrowMethodCall ptr' meth args')
   | .binary .logand l r =>
     let l' ← materializeExprTemps sym false l
     let (rPre, rTemps, r') ← isolate (materializeExprTemps sym false r)
@@ -1866,9 +1889,16 @@ private partial def materializeExprTemps (sym : SymbolTable) (allowTopElide : Bo
     pure (.index (← materializeExprTemps sym false a) (← materializeExprTemps sym false i))
   | .stdMove s => pure (.stdMove (← materializeExprTemps sym allowTopElide s))
   | .stdCall fn ts as =>
-    pure (.stdCall fn ts (← as.mapM (materializeExprTemps sym false)))
-  | .optSome t? v => pure (.optSome t? (← materializeExprTemps sym false v))
-  | .expOk o? e? v? => pure (.expOk o? e? (← v?.mapM (materializeExprTemps sym false)))
+    let isTake := fn == "__cpp_opt_take" || fn == "__cpp_opt_take_chk" ||
+      fn == "__cpp_exp_take" || fn == "__cpp_exp_take_chk"
+    let as' ← as.mapM (materializeExprTemps sym isTake)
+    maybeMatTemp sym allowTopElide (.stdCall fn ts as')
+  | .optSome t? v =>
+    let v' ← materializeExprTemps sym true v
+    maybeMatTemp sym allowTopElide (.optSome t? v')
+  | .expOk o? e? v? =>
+    let v'? ← v?.mapM (materializeExprTemps sym true)
+    maybeMatTemp sym allowTopElide (.expOk o? e? v'?)
   | .expErr o? e? v => pure (.expErr o? e? (← materializeExprTemps sym false v))
   | .spanMake t? p n =>
     pure (.spanMake t? (← materializeExprTemps sym false p) (← materializeExprTemps sym false n))
@@ -1889,13 +1919,23 @@ private partial def materializeLValTemps (sym : SymbolTable) (lv : CppLVal) :
   | .exprDot b fld => pure (.exprDot (← materializeExprTemps sym false b) fld)
 
 private def runMatAction {α : Type} (stId : Nat) (act : TempMatM α) :
-    Except String (List CppStmt × List (String × String × String) × α × Nat) := do
+    Except String (List CppStmt × List (String × QualType × Option String) × α × Nat) := do
   let (r, st1) ← act.run { nextId := stId }
   pure (st1.pre, st1.temps, r, st1.nextId)
 
 private def runMatExpr (sym : SymbolTable) (stId : Nat) (allowTopElide : Bool) (e : CppExpr) :
-    Except String (List CppStmt × List (String × String × String) × CppExpr × Nat) :=
+    Except String (List CppStmt × List (String × QualType × Option String) × CppExpr × Nat) :=
   runMatAction stId (materializeExprTemps sym allowTopElide e)
+
+private def peelBaseProjChain : CppExpr → CppExpr × Nat
+  | .field inner "__base" =>
+    let (root, d) := peelBaseProjChain inner
+    (root, d + 1)
+  | e => (e, 0)
+
+private def rewrapBaseProjChain (e : CppExpr) : Nat → CppExpr
+  | 0 => e
+  | n + 1 => .field (rewrapBaseProjChain e n) "__base"
 
 private partial def materializeRaiiTempsList (sym : SymbolTable) (retTy : QualType)
     (stmts : List CppStmt) (stId : Nat := 0) : Except String (List CppStmt × Nat) := do
@@ -1916,18 +1956,19 @@ where
     | .exprStmt e =>
       let (pre, temps, e', id') ← runMatExpr sym id false e
       if pre.isEmpty && temps.isEmpty then pure ([.exprStmt e'], id')
-      else if (tempRaiiCtorCls? sym e).isSome then
+      else if (tempRaiiInfo? sym e).isSome then
         pure (pre ++ emitTempDtors temps, id')
       else
         pure (pre ++ [.exprStmt e'] ++ emitTempDtors temps, id')
     | .decl ty nm (.expr e) =>
       if ty.isAnyRef then
-        if let some (cls, _) := tempRaiiCtorCls? sym e then
-          let (pre, temps, e', id') ← runMatExpr sym id true e
-          let clsTy := QualType.plain (.structTag [cls] false)
+        let (innerE, baseDepth) := peelBaseProjChain e
+        if let some (matTy, _) := tempRaiiInfo? sym innerE then
+          let (pre, temps, e', id') ← runMatExpr sym id true innerE
           let lext := s!"__cpp_lext_{id'}"
-          pure (pre ++ [.decl clsTy lext (.expr e'),
-            .decl ty nm (.expr (.var lext))] ++ emitTempDtors temps, id' + 1)
+          let refInit := rewrapBaseProjChain (.var lext) baseDepth
+          pure (pre ++ [.decl matTy lext (.expr e'),
+            .decl ty nm (.expr refInit)] ++ emitTempDtors temps, id' + 1)
         else
           let (pre, temps, e', id') ← runMatExpr sym id false e
           if pre.isEmpty && temps.isEmpty then pure ([.decl ty nm (.expr e')], id')
@@ -1938,7 +1979,7 @@ where
         else pure (pre ++ [.decl ty nm (.expr e')] ++ emitTempDtors temps, id')
     | .decl ty nm (.ctorArgs args) =>
       let mut preAll : List CppStmt := []
-      let mut tempsAll : List (String × String × String) := []
+      let mut tempsAll : List (String × QualType × Option String) := []
       let mut args' : List CppExpr := []
       let mut curId := id
       for i in [:args.length] do
@@ -1956,7 +1997,7 @@ where
     | .assign lv op? rhs =>
       let (pre, temps, (lv', rhs'), id') ← runMatAction id do
         let lv' ← materializeLValTemps sym lv
-        let rhs' ← materializeExprTemps sym false rhs
+        let rhs' ← materializeExprTemps sym op?.isNone rhs
         pure (lv', rhs')
       if pre.isEmpty && temps.isEmpty then pure ([.assign lv' op? rhs'], id')
       else pure (pre ++ [.assign lv' op? rhs'] ++ emitTempDtors temps, id')
@@ -1967,7 +2008,7 @@ where
     | .callStmt tgts fn isG args =>
       if tgts.isEmpty then
         let callE := CppExpr.call fn isG args
-        if (tempRaiiCtorCls? sym callE).isSome then
+        if (tempRaiiInfo? sym callE).isSome then
           let (pre, temps, _, id') ← runMatExpr sym id false callE
           return (pre ++ emitTempDtors temps, id')
       let fi? := sym.fnByMangled.get? (manglePath fn)
@@ -1977,7 +2018,7 @@ where
           | other => pure other
         let args' ← (List.range args.length).mapM fun i =>
           let isByVal := match fi?.bind (·.params[i]?) with
-            | some p => !p.ty.isAnyRef
+            | some p => paramTakesByValOwnership p
             | none => false
           materializeExprTemps sym isByVal args[i]!
         pure (tgts', args')
@@ -2131,7 +2172,7 @@ where
 /-- Ensure every by-value RAII parameter has a concrete identifier so its destructor can run. -/
 private def ensureNamedRaiiParams (sym : SymbolTable) (params : List ParamDecl) : List ParamDecl :=
   ((List.range params.length).zip params).map fun (idx, p) =>
-    if p.name.isNone && (isRaiiDecl sym p.ty).isSome then
+    if p.name.isNone && isAnyRaiiDecl sym p.ty then
       { p with name := some s!"__cpp_unm_{idx}" }
     else p
 
@@ -2142,10 +2183,8 @@ private def insertRaiiInBody (sym : SymbolTable) (retTy : QualType) (params : Li
   let initObjs : List LiveObj := params.foldl (fun acc p =>
     match p.name with
     | some pnm =>
-      match isManagedRaiiDecl sym p.ty pnm with
-      | some (cls, dm, arrLen?) =>
-        { origName := pnm, varName := pnm, className := cls, dtorMangled := dm,
-          arrayLen? := arrLen? } :: acc
+      match mkManagedLiveObj? sym p.ty pnm pnm with
+      | some obj => obj :: acc
       | none => acc
     | none => acc) []
   let initActive : Std.HashSet String := params.foldl (fun acc p =>

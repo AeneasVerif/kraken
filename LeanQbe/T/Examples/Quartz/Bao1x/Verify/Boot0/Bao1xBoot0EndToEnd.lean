@@ -965,6 +965,7 @@ structure Phase2BEd25519FinaleVerified (env : MmioEnv 32) : Prop where
             MmioEvent.read (HW_SEG_LKEY_MEM + 0x600#32 + BitVec.ofNat 32 (4 * j))
               (rWords j) 32).reverse ∧
           (∀ a v w, MmioEvent.read a v w ∈ pfxWr → a = CombohashDriver.COMBOHASH_SFR_FR) ∧
+          countOpt2Ifstart pfxWr = 1 ∧
           HasOrderedMmio (pfxRd ++ pfxWr)
             (vrSha512StreamWrites prehashed rL pkL msg ++
              (List.range 16).map fun j =>
@@ -989,17 +990,19 @@ structure Phase2BEd25519FinaleVerified (env : MmioEnv 32) : Prop where
         (hdr.aadLen ≠ 0#32 →
           (hRun.stSigCall.mach.data.regs.get .a1).toNat +
           (hRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32) →
-        (∀ n st', Boot0Steps env n hRun.stFromCall st' →
+        (hRun.disc ≠ 0#32 → ∀ n st', Boot0Steps env n hRun.stFromCall st' →
           st'.mach.pc = pc64 0x6000_ad70#32 → st'.mmioLog = hRun.stFromCall.mmioLog →
           st'.mach.data.regs.get .sp = spVal →
           FirstReturnSteps env n 0x6000_ad70#32 hRun.stFromCall st') →
         (hdr.aadLen = 0#32 → ∀ k st', Boot0Steps env k hRun.stSigCall st' →
           st'.mach.pc = pc64 0x6000_b66a#32 → st'.mach.data.regs.get .sp = spVal →
-          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+            (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
           FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st') →
         (hdr.aadLen ≠ 0#32 → ∀ k st', Boot0Steps env k hRun.stSigCall st' →
           st'.mach.pc = pc64 0x6000_b5c4#32 → st'.mach.data.regs.get .sp = spVal →
-          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+            (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
           FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') →
         SigCheckRunContract env rfc8032Ed25519phOracle hRun
   rustEntryRfc8032EndToEnd : CombohashDriver.CombohashDoneLiveness env →
@@ -1010,17 +1013,19 @@ structure Phase2BEd25519FinaleVerified (env : MmioEnv 32) : Prop where
         (hdr.aadLen ≠ 0#32 →
           (hRun.valRun.stSigCall.mach.data.regs.get .a1).toNat +
           (hRun.valRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32) →
-        (∀ n st', Boot0Steps env n hRun.valRun.stFromCall st' →
+        (hRun.valRun.disc ≠ 0#32 → ∀ n st', Boot0Steps env n hRun.valRun.stFromCall st' →
           st'.mach.pc = pc64 0x6000_ad70#32 → st'.mmioLog = hRun.valRun.stFromCall.mmioLog →
           st'.mach.data.regs.get .sp = spVal →
           FirstReturnSteps env n 0x6000_ad70#32 hRun.valRun.stFromCall st') →
         (hdr.aadLen = 0#32 → ∀ k st', Boot0Steps env k hRun.valRun.stSigCall st' →
           st'.mach.pc = pc64 0x6000_b66a#32 → st'.mach.data.regs.get .sp = spVal →
-          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+            (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
           FirstReturnSteps env k 0x6000_b66a#32 hRun.valRun.stSigCall st') →
         (hdr.aadLen ≠ 0#32 → ∀ k st', Boot0Steps env k hRun.valRun.stSigCall st' →
           st'.mach.pc = pc64 0x6000_b5c4#32 → st'.mach.data.regs.get .sp = spVal →
-          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+          (∃ pfx, st'.mmioLog = pfx ++ hRun.valRun.stSigCall.mmioLog ∧
+            (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
           FirstReturnSteps env k 0x6000_b5c4#32 hRun.valRun.stSigCall st') →
         (∃ N : Nat, Boot0Steps env N st0 stEnd) ∧ JumpedToBoot1 stEnd cfg.imgBase ∧
         ∃ k : Fin 4,
@@ -1907,7 +1912,17 @@ theorem bao1xBoot0_crypto_kat_ed25519_and_boot1_abi (env : MmioEnv 32) :
   (∃ env : MmioEnv 32,
     CombohashDriver.CombohashDoneLiveness env ∧
     Nonempty (VerifyRawContract env) ∧
-    Nonempty (OuterWrapperContracts env))
+    Nonempty (OuterWrapperContracts env) ∧
+    (∀ pfxAfter pfx1 : List (MmioEvent 32),
+      let pfx2 := pfxAfter ++ [MmioEvent.write CombohashDriver.COMBOHASH_SFR_OPT2 4#32 32] ++ pfx1
+      ((1 ≤ countOpt2Ifstart pfx1 ∨ 1 ≤ countOpt2Ifstart pfxAfter) →
+        2 ≤ countOpt2Ifstart pfx2 ∧
+        ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+        ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16))) ∧
+      ((countDigestReads pfx1 = 0 ∧
+        (countDigestReads pfxAfter = 0 ∨ countDigestReads pfxAfter = 8)) →
+        ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 32)) ∧
+        ¬(pfx2 = [] ∨ (countOpt2Ifstart pfx2 = 1 ∧ countDigestReads pfx2 = 16)))))
 
 /-- **HEADLINE THEOREM 4 — Concrete Non-Vacuity Witness
 (`bao1xBoot0_endToEnd_nonvacuity_witness`, `<= std3`):**
@@ -2014,7 +2029,8 @@ conjunct with zero dropped sub-theorems):
 4. **`Boot0CryptoKatEd25519AndBoot1Abi env`** — Full Headline 3: full FIPS 180-4 SHA-256/512
    constants & KAT, all 13 `COMBOHASH` tables + MMIO driver + poll-loop exec, full `bao1x-boot1.img`
    handoff ABI + `jump_to`, all 4 burned-in Curve25519 root keys, conditional
-   `sigCheckCallContract_mk_rfc8032`, full `.rodata` + self-sig + all 5 Ed25519 machine-code gates,
+   `sigCheckCallContract_mk_rfc8032`, full `.rodata` + self-sig + all 4 Ed25519 machine-code gates
+   + `is_small_order` call-graph,
    and `Phase2BEd25519Verified env` (incl. zero-assumption `mul`, `pow22501`, `is_small_order`,
    `scalar_naf5`, `naf_table5_from`, `decompress`, Straus + `compress`, `scalar29_montgomery_mul`
    mod `edL`, `InternalSignature::try_from`, hardware `COMBOHASH` drivers, full 837-insn

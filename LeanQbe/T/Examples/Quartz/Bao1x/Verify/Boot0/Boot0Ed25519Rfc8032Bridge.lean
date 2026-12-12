@@ -34,7 +34,7 @@ to the verified RV32IMAC machine-code proofs on `bao1x-boot0.img`:
    `CombohashPrehashedConsistent` (`(+4, +0)` pair readout for `Sha512::finalize` + ascending
    `+0..+60` readout for `verify_raw`, closing Audit R92 `P1-8(c)`) directly into
    `bao1xBoot0_verify_prehashed_sound`, parameterized over trace-scoped `VerifyRawContract`,
-   `CombohashDoneLiveness`, and multi-call-safe `CombohashOnlyReads`-scoped `hFirstRet`
+   `CombohashDoneLiveness`, and multi-call-safe event-count-scoped `hFirstRet`
    (`R94 P1-1`).
 4. **Obligation 3 (`PC_VERIFY_STRICT` = `0x6001_3816`) & Finale Assembly:**
    `bao1xBoot0_rfc8032_obligation3_verifyStrict` and
@@ -1067,7 +1067,7 @@ theorem bao1xBoot0_rfc8032_obligation1_decompress {env : MmioEnv 32}
     {dmem0 : Mem 32} {st0 stRet : MmioState 32}
     (hRun : ValidateImageRun env cfg hdr spVal sretPtr retPc dmem0 st0 stRet)
     (hOutSram : InSramSpan (spVal + 1040#32) 164)
-    (hFirstRet : ∀ n st',
+    (hFirstRet : hRun.disc ≠ 0#32 → ∀ n st',
       Boot0Steps env n hRun.stFromCall st' →
       st'.mach.pc = pc64 0x6000_ad70#32 →
       st'.mmioLog = hRun.stFromCall.mmioLog →
@@ -1089,13 +1089,13 @@ theorem bao1xBoot0_rfc8032_obligation1_decompress {env : MmioEnv 32}
     ∃ A : ExtPoint,
       edPointDecode (bv256ToLEBytes (bao1xBoot0Pubkeys hRun.k).pk) = some A ∧
       MemHasExtPoint160 hRun.stFromRet.mach.data.dmem (spVal + 1040#32 + 4#32) A := by
-  intro hFrame _ _ hNorm hA0 hA1 hPk _ _
+  intro hFrame _ _ hNorm hA0 hA1 hPk _ hDiscNz
   obtain ⟨n, st', hB, hLog, hPc', hSp', _, hValPk, A, hDecA, hExt160⟩ :=
     bao1xBoot0_rfc8032_obligation1_decompress_exec env hRun.k spVal hRun.stFromCall
       hFrame hRun.hFromSp hOutSram hNorm.2.2.1 hNorm.2.2.2.1 hA0 hA1 hPk
   have hStEq : hRun.stFromRet = st' :=
     (firstReturnSteps_unique (normalReturnSteps_to_firstReturnSteps hNorm)
-      (hFirstRet n st' hB hPc' hLog hSp')).2
+      (hFirstRet hDiscNz n st' hB hPc' hLog hSp')).2
   rw [hStEq]; exact ⟨hValPk, A, hDecA, hExt160⟩
 
 /-! ## 4. MMIO Consistency Bridges & Obligations 2 & 3 (`verify_prehashed`, `verify_strict`) -/
@@ -1166,7 +1166,8 @@ theorem bao1xBoot0_rfc8032_obligation2_verifyPrehashed {env : MmioEnv 32}
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st') :
     ∀ (payload : List UInt8),
       ValidLeafCallFrame hRun.stSigCall 0x6000_b66a#32 LEAF_STACK_BYTES →
@@ -1353,7 +1354,8 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') :
     ∀ (msg : List UInt8),
       msg.length < 2 ^ 32 →
@@ -1575,10 +1577,15 @@ theorem bao1xBoot0_rfc8032_obligation3_verifyStrict {env : MmioEnv 32}
 Composes all Phase-2B machine-code proofs into `SigCheckRunContract env rfc8032Ed25519phOracle hRun`
 given `vr : VerifyRawContract env` (`vr.stackWords ≤ 3992`), `hLive : CombohashDoneLiveness env`,
 caller SRAM frame `InSramSpan spVal 1352`, strict-arm `hMsgNoWrap`, and the 3 multi-call-safe
-`mmioLog`/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet`, `hPhFirstRet`, `hStFirstRet`,
-safe across `self_check 1/2` + `boot1` + `paranoid_recheck` because every `validate_image` call
-emits 10 OWC reads at `0x4004_0xxx`). *(Instantiated with ZERO cryptographic assumptions in
-`Boot0Ed25519Finale.bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`!)* -/
+event-count/`sp`-scoped `FirstReturnSteps` premises (`hFromFirstRet` guarded by `hRun.disc ≠ 0#32`,
+`hPhFirstRet` scoped by `pfx = [] ∨ (countOpt2Ifstart = 1 ∧ countDigestReads = 32)`, and
+`hStFirstRet` scoped by `pfx = [] ∨ (countOpt2Ifstart = 1 ∧ countDigestReads = 16)` — strictly
+separating Visit #1 from Visit #2 across paranoid recheck, `self_check 1 → 2`, `boot_order`
+fallback, and the intra-`validate_image` 4-key loop via `validate_image`'s mandatory `OPT2 := 4`
+reset at `0x6000_af70` / `0x6000_b1d4`; see `multiCall_countOpt2_separation`). *(Instantiated with
+ZERO cryptographic assumptions in `Boot0Ed25519Finale` via
+`bao1xBoot0_sigCheckRunContract_rfc8032_zeroAssump`! A future Stage-2 `Boot0StepsInCrypto` upgrade
+can eliminate these 3 premises altogether.)* -/
 theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
     (vr : VerifyRawContract env) (hVrStack : vr.stackWords ≤ 3992)
     (hLive : CombohashDriver.CombohashDoneLiveness env)
@@ -1589,7 +1596,7 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
     (hMsgNoWrap : hdr.aadLen ≠ 0#32 →
       (hRun.stSigCall.mach.data.regs.get .a1).toNat +
       (hRun.stSigCall.mach.data.regs.get .a2).toNat < 2 ^ 32)
-    (hFromFirstRet : ∀ n st',
+    (hFromFirstRet : hRun.disc ≠ 0#32 → ∀ n st',
       Boot0Steps env n hRun.stFromCall st' →
       st'.mach.pc = pc64 0x6000_ad70#32 →
       st'.mmioLog = hRun.stFromCall.mmioLog →
@@ -1599,13 +1606,15 @@ theorem bao1xBoot0_sigCheckRunContract_rfc8032_of_verifyRaw {env : MmioEnv 32}
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b66a#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 32))) →
       FirstReturnSteps env k 0x6000_b66a#32 hRun.stSigCall st')
     (hStFirstRet : hdr.aadLen ≠ 0#32 → ∀ k st',
       Boot0Steps env k hRun.stSigCall st' →
       st'.mach.pc = pc64 0x6000_b5c4#32 →
       st'.mach.data.regs.get .sp = spVal →
-      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧ CombohashOnlyReads pfx) →
+      (∃ pfx, st'.mmioLog = pfx ++ hRun.stSigCall.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) →
       FirstReturnSteps env k 0x6000_b5c4#32 hRun.stSigCall st') :
     SigCheckRunContract env rfc8032Ed25519phOracle hRun := by
   have hOutSram : InSramSpan (spVal + 1040#32) 164 :=

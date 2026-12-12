@@ -721,7 +721,7 @@ private theorem step_const_le64_spec {cfg : RwCfg} {inCw : BinTree Nat}
   obtain ⟨e'', hgr', he''⟩ := bv_cast_map_eq hw.w_n hgr
   refine ⟨hlt, e'', hgr', fun env => by
     apply BitVec.eq_of_toNat_eq
-    dsimp only [BVExpr.eval]
+    dsimp (config := { zeta := false }) only [BVExpr.eval]
     rw [he'' env, hev env, BitVec.toNat_cast, BitVec.toNat_ofNat, BitVec.toNat_ofNat, hw.w_n]⟩
 
 private theorem rwStWords_mk (cfg : RwCfg) (s : RwState)
@@ -1656,8 +1656,10 @@ private theorem step_const_wp {Γ : Env} {cfg : RwCfg} {inCw : BinTree Nat}
               refine wp_call_of_spec _ _ (hRd (cfg.inPtr, _, ()) mL _ X
                 ⟨cfg.inBs, RwMem cfg { s with outCw := ocw } ⋆ array (t := i32) cfg.mpPtr mp ⋆ R,
                   by framecalc using hmL0,
-                  by dsimp only [Arg.val]; erw [hidx]; exact hbnd, hInFit, ?_⟩)
-              dsimp only [Arg.val]; erw [hidx]
+                  by
+                    dsimp (config := { zeta := false }) only [Arg.val]
+                    erw [hidx]; exact hbnd, hInFit, ?_⟩)
+              dsimp (config := { zeta := false }) only [Arg.val]; erw [hidx]
               sym =>
                 fsteps_nogrp
                 · ftactic => erw [hk1]; wnf_omega
@@ -1912,17 +1914,28 @@ public theorem rw_step_node_wp (Γ : Env)
   refine wp_call_of_spec _ _ (step_rd_in hRd hInFit hmR _ (by erw [hbase64]; wnf_omega) _ ?_)
   erw [hbase64]; refine wp_let_add64 ?_
   refine wp_call_of_spec _ _ (step_rd_in hRd hInFit hmR _
-    (by dsimp only [Arg.val]; erw [hbaseD 1 (by decide)]; wnf_omega) _ ?_)
-  dsimp only [Arg.val]; erw [hbaseD 1 (by decide)]; refine wp_let_add64 ?_
+    (by
+      dsimp (config := { zeta := false }) only [Arg.val]
+      erw [hbaseD 1 (by decide)]; wnf_omega) _ ?_)
+  dsimp (config := { zeta := false }) only [Arg.val]
+  erw [hbaseD 1 (by decide)]; refine wp_let_add64 ?_
   refine wp_call_of_spec _ _ (step_rd_in hRd hInFit hmR _
-    (by dsimp only [Arg.val]; erw [hbaseD 2 (by decide)]; wnf_omega) _ ?_)
-  dsimp only [Arg.val]; erw [hbaseD 2 (by decide)]; refine wp_let_add64 ?_
+    (by
+      dsimp (config := { zeta := false }) only [Arg.val]
+      erw [hbaseD 2 (by decide)]; wnf_omega) _ ?_)
+  dsimp (config := { zeta := false }) only [Arg.val]
+  erw [hbaseD 2 (by decide)]; refine wp_let_add64 ?_
   refine wp_call_of_spec _ _ (step_rd_in hRd hInFit hmR _
-    (by dsimp only [Arg.val]; erw [hbaseD 3 (by decide)]; wnf_omega) _ ?_)
-  dsimp only [Arg.val]; erw [hbaseD 3 (by decide)]; refine wp_let_add64 ?_
+    (by
+      dsimp (config := { zeta := false }) only [Arg.val]
+      erw [hbaseD 3 (by decide)]; wnf_omega) _ ?_)
+  dsimp (config := { zeta := false }) only [Arg.val]
+  erw [hbaseD 3 (by decide)]; refine wp_let_add64 ?_
   refine wp_call_of_spec _ _ (step_rd_in hRd hInFit hmR _
-    (by dsimp only [Arg.val]; erw [hbaseD 4 (by decide)]; exact hBaseBnd) _ ?_)
-  dsimp only [Arg.val]; erw [hbaseD 4 (by decide)]
+    (by
+      dsimp (config := { zeta := false }) only [Arg.val]
+      erw [hbaseD 4 (by decide)]; exact hBaseBnd) _ ?_)
+  dsimp (config := { zeta := false }) only [Arg.val]; erw [hbaseD 4 (by decide)]
   generalize ho : BitVec.ofNat 32 (stepOp cfg.inBs i) = op32
   generalize hwe : BitVec.ofNat 32 (stepW cfg.inBs i) = w32
   generalize ha : BitVec.ofNat 32 (stepA cfg.inBs i) = a32

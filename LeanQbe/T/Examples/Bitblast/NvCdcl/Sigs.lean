@@ -29,14 +29,11 @@ open LeanQbe.T.Examples.Kissat.NvCdcl
 open LeanQbe.T.Examples.Bitblast
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
-public section
-
-/-- Un-inlined linked `Kissat + Bitblast` module (`418 + 64 = 482` fns, `0` externs, `0` exits). -/
-@[expose] def kbRawMod : Module :=
+@[expose] public def kbRawMod : Module :=
   { fns := kissatModule.fns ++ bitblastModule.fns, externs := [], exits := [] }
 
 /-- Literal `64`-entry signature table matching `Bitblast.Src.Full.bitblastModule.fns` 1-to-1. -/
-@[expose] def bitblastSigs : List SigEntry :=
+@[expose] public def bitblastSigs : List SigEntry :=
   [("bv_read_u32", [i64, i64], [i32]), ("bv_count_atoms", [i64, i32], [i64]), ("bv_validate_node",
   [i64, i64, i32, i32, i32], [.bool]), ("bv_validate", [i64, i64], [.bool]), ("bv_hash_pair", [i32,
   i32], [i32]), ("bv_aig_init", [i64, i64, i32, i64, i32, i32], []), ("bv_mk_and", [i64, i32, i32],
@@ -71,7 +68,7 @@ public section
   ("bv_solve_bytes", [i64, i64, i64, i64, i64], [i64])]
 
 /-- Combined `482`-entry signature table matching `kbRawMod.fns` 1-to-1. -/
-@[expose] def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
+@[expose] public def kbSigs : List SigEntry := kissatSigs ++ bitblastSigs
 
 private abbrev bpfx_0 := Src.Validate.fns
 private abbrev bpfx_1 := bpfx_0 ++ Src.Aig.fns
@@ -84,32 +81,35 @@ private abbrev bpfx_6 := bpfx_5 ++ Src.Driver.fns
 private theorem bbFns_self : ∀ f ∈ bpfx_6, f ∈ bitblastModule.fns :=
   fun _ hf => hf
 
-theorem mem_of_Driver : ∀ f ∈ Src.Driver.fns, f ∈ bitblastModule.fns := NvKit.sub_r bbFns_self
+public theorem mem_of_Driver : ∀ f ∈ Src.Driver.fns, f ∈ bitblastModule.fns :=
+  NvKit.sub_r bbFns_self
 private theorem bprefix_5 : ∀ f ∈ bpfx_5, f ∈ bitblastModule.fns := NvKit.sub_l bbFns_self
-theorem mem_of_OpsDivCpop : ∀ f ∈ Src.OpsDivCpop.fns, f ∈ bitblastModule.fns :=
+private theorem mem_of_OpsDivCpop : ∀ f ∈ Src.OpsDivCpop.fns, f ∈ bitblastModule.fns :=
   NvKit.sub_r bprefix_5
 private theorem bprefix_4 : ∀ f ∈ bpfx_4, f ∈ bitblastModule.fns := NvKit.sub_l bprefix_5
-theorem mem_of_OpsShiftMul : ∀ f ∈ Src.OpsShiftMul.fns, f ∈ bitblastModule.fns :=
+public theorem mem_of_OpsShiftMul : ∀ f ∈ Src.OpsShiftMul.fns, f ∈ bitblastModule.fns :=
   NvKit.sub_r bprefix_4
 private theorem bprefix_3 : ∀ f ∈ bpfx_3, f ∈ bitblastModule.fns := NvKit.sub_l bprefix_4
-theorem mem_of_OpsCore : ∀ f ∈ Src.OpsCore.fns, f ∈ bitblastModule.fns :=
+public theorem mem_of_OpsCore : ∀ f ∈ Src.OpsCore.fns, f ∈ bitblastModule.fns :=
   NvKit.sub_r bprefix_3
 private theorem bprefix_2 : ∀ f ∈ bpfx_2, f ∈ bitblastModule.fns := NvKit.sub_l bprefix_3
-theorem mem_of_Tseitin : ∀ f ∈ Src.Tseitin.fns, f ∈ bitblastModule.fns := NvKit.sub_r bprefix_2
+public theorem mem_of_Tseitin : ∀ f ∈ Src.Tseitin.fns, f ∈ bitblastModule.fns :=
+  NvKit.sub_r bprefix_2
 private theorem bprefix_1 : ∀ f ∈ bpfx_1, f ∈ bitblastModule.fns := NvKit.sub_l bprefix_2
-theorem mem_of_Aig : ∀ f ∈ Src.Aig.fns, f ∈ bitblastModule.fns := NvKit.sub_r bprefix_1
-theorem mem_of_Validate : ∀ f ∈ Src.Validate.fns, f ∈ bitblastModule.fns := NvKit.sub_l bprefix_1
+public theorem mem_of_Aig : ∀ f ∈ Src.Aig.fns, f ∈ bitblastModule.fns := NvKit.sub_r bprefix_1
+public theorem mem_of_Validate : ∀ f ∈ Src.Validate.fns, f ∈ bitblastModule.fns :=
+  NvKit.sub_l bprefix_1
 
 /-- Lift any certified Kissat `UTblOkAt` leaf into `kbRawMod` (`kbSigs = kissatSigs ++
 bitblastSigs`) in O(1) without re-running `compileU`. -/
-theorem utblOkAt_lift_kissat {fnId : Nat} {uf : UFlat}
+public theorem utblOkAt_lift_kissat {fnId : Nat} {uf : UFlat}
     (hok : UTblOkAt kissatModule kissatSigs 0 fnId (.leaf uf)) :
     UTblOkAt kbRawMod kbSigs 0 fnId (.leaf uf) :=
   utblOkAt_lift_left (fun _ h => List.mem_append_left bitblastModule.fns h) hok
 
 /-- Certify one Bitblast `UTblOkAt` leaf for `kbRawMod` from `xs[localIdx]? = some fn` and a
 kernel `compileU` check. -/
-theorem utbl_leaf_of_bb_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UFlat}
+public theorem utbl_leaf_of_bb_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf : UFlat}
     (hsub : ∀ f ∈ xs, f ∈ bitblastModule.fns)
     (hget : xs[localIdx]? = some fn)
     (hsig : kbSigs[fnId]? = some fn.sig)
@@ -119,21 +119,19 @@ theorem utbl_leaf_of_bb_src {xs : List Fn} {localIdx fnId : Nat} {fn : Fn} {uf :
     bitblastModule_wf hsub hget hsig hcomp
 
 /-- Every Bitblast function name is disjoint from `kissatModule.fns`. -/
-theorem bb_names_disj_kissat :
+public theorem bb_names_disj_kissat :
     ∀ s ∈ bitblastModule.fns.map Fn.name, s ∉ kissatModule.fns.map Fn.name :=
   fn_names_disj_of_all (by t_kernel_rfl)
 
 /-- Canonical `Fn` entry for `"bv_solve_bytes"` in `Bitblast.Src.Full.bitblastModule`. -/
-@[expose] def bvCdclSolveBytesFn : Fn :=
+@[expose] public def bvCdclSolveBytesFn : Fn :=
   ⟨"bv_solve_bytes", [i64, i64, i64, i64, i64], [i64], Src.Driver.bv_solve_bytes_body⟩
 
-theorem bvCdclSolveBytesFn_mem_bb : bvCdclSolveBytesFn ∈ bitblastModule.fns :=
+public theorem bvCdclSolveBytesFn_mem_bb : bvCdclSolveBytesFn ∈ bitblastModule.fns :=
   mem_of_Driver bvCdclSolveBytesFn
     (List.mem_of_getElem? (rfl : Src.Driver.fns[6]? = some bvCdclSolveBytesFn))
 
-theorem bvCdclSolveBytesFn_mem_kbRaw : bvCdclSolveBytesFn ∈ kbRawMod.fns :=
+public theorem bvCdclSolveBytesFn_mem_kbRaw : bvCdclSolveBytesFn ∈ kbRawMod.fns :=
   List.mem_append_right kissatModule.fns bvCdclSolveBytesFn_mem_bb
-
-end
 
 end LeanQbe.T.Examples.Bitblast.NvCdcl

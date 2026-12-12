@@ -318,7 +318,8 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32) (rCalcB : Nat → UInt8),
       Boot0Steps env k st8 stF ∧
-      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) ∧
       stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
@@ -395,8 +396,8 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     exact sep_ac (by
       dsimp only [frVR, spVR, pPad0, pSigCopy, pScrHi33, pSv1, pSig, pRoL, pRoOne,
         pRoD, pRoI, spF]; ac_rfl) hM8
-  obtain ⟨_, st10, pfxVRd, pfxVWr, _, vrW', rCalcB, hBVR, hLVR, hVRdEq, hVWrRds, hPc10, hSp10, _,
-      _, hM10, hRCalcSpec⟩ :=
+  obtain ⟨_, st10, pfxVRd, pfxVWr, _, vrW', rCalcB, hBVR, hLVR, hVRdEq, hVWrRds, hVWrOpt2, hPc10,
+      hSp10, _, _, hM10, hRCalcSpec⟩ :=
     ow.verifyRaw.run st9 frVR spVR (spF + 236#32) vkPtr (spF + 12#32) msgPtr 0x600138b6#32
       false (fun i => calW7 (calWords - ow.verifyRaw.stackWords + i))
       scrW0 axW ayW azW atW pkB sigB msg A (by rw [hD9]; exact hLay8) (by rw [hD9]; exact hMsg8)
@@ -501,10 +502,12 @@ private theorem st_phase3_verify_raw_memcmp (env : MmioEnv 32) (ow : OuterWrappe
     have hPfxEq : pfxVRd ++ pfxVWr = pfxChal := list_cancel_right_ow (hLogAll.symm.trans hChLog)
     rw [← hPfxEq] at hMatch
     exact hRCalcSpec (by simpa [List.nil_append] using hMatch)
-  have hRdsAll : ∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx :=
-    ⟨pfxVRd ++ pfxVWr, hLogAll,
-      combohashOnlyReads_append (hVRdEq ▸ combohashOnlyReads_vRd)
-        (combohashOnlyReads_of_sfr hVWrRds)⟩
+  have hRdsAll : ∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧
+      (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16)) := by
+    refine ⟨pfxVRd ++ pfxVWr, hLogAll, Or.inr ⟨?_, ?_⟩⟩
+    · rw [countOpt2Ifstart_append, hVRdEq, countOpt2Ifstart_vRd, hVWrOpt2]
+    · rw [countDigestReads_append, hVRdEq, countDigestReads_vRd,
+          countDigestReads_eq_zero_of_sfr hVWrRds]
   refine ⟨_, stF, calW10, frmWF, rCalcB,
     ((hB9.trans hBVR).trans hB11).trans ((hBCmp.trans hB13).trans hBEpi),
     hRdsAll, hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_,
@@ -595,7 +598,8 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     let sL : List UInt8 := (List.range 32).map (fun i => sigB (32 + i))
     ∃ (k : Nat) (stF : MmioState 32) (calW' frmW' : Nat → BitVec 32),
       Boot0Steps env k st0 stF ∧
-      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧ CombohashOnlyReads pfx) ∧
+      (∃ pfx, stF.mmioLog = pfx ++ stEntry.mmioLog ∧
+        (pfx = [] ∨ (countOpt2Ifstart pfx = 1 ∧ countDigestReads pfx = 16))) ∧
       stF.mach.pc = pc64 ra ∧
       stF.mach.data.regs.get .sp = spCal + BitVec.ofNat 32 (4 * (calWords + 104)) ∧
       stF.mach.data.regs.get .s0 = s0Init ∧ stF.mach.data.regs.get .s1 = s1Init ∧
@@ -785,7 +789,7 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
     obtain ⟨frmWF, hFrmGF⟩ := st_glue104 spF frmW sigB rPackW scrW0 svW1
     refine ⟨_, stF, calW4, frmWF,
       (((hB1.trans hBM).trans hB3).trans hBSOR).trans ((boot0Steps_one hS5).trans hBRej),
-      ⟨[], by rw [hLRej, hL5, hLSOR, hL3, hLM, hL1, hLPre0]; rfl, combohashOnlyReads_nil⟩,
+      ⟨[], by rw [hLRej, hL5, hLSOR, hL3, hLM, hL1, hLPre0]; rfl, Or.inl rfl⟩,
       hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
       fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ h => absurd hSmR h⟩
     have hMF' : stF.mach.data.dmem =⋆
@@ -882,7 +886,7 @@ theorem st_phase2_smallOrder_and_raw (env : MmioEnv 32) (ow : OuterWrapperContra
         (((((hB1.trans hBM).trans hB3).trans hBSOR).trans (boot0Steps_one hS5)).trans
           ((hB6.trans hBSOA).trans (boot0Steps_one hS8))).trans hBRej,
         ⟨[], by rw [hLRej, hL8, hLSOA, hL6, hL5, hLSOR, hL3, hLM, hL1, hLPre0]; rfl,
-          combohashOnlyReads_nil⟩,
+          Or.inl rfl⟩,
         hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F, hS2F, ?_, Or.inr hA0F,
         fun _ h0 => absurd (hA0F.symm.trans h0) (by decide), fun _ _ h => absurd hSmA h⟩
       have hMF' : stF.mach.data.dmem =⋆

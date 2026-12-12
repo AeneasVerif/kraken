@@ -7,7 +7,7 @@ public import Std.Data.ExtHashMap
 
 Self-contained 64-bit partial byte memory (`Mem w := Std.ExtHashMap (BitVec w) UInt8`),
 little-endian integer/byte encoding (`ofBytes`/`toBytes`), separating conjunction (`⋆`),
-contiguous placement (`atBytes`), and domain-bound disjointness (`DomBelow`) — all scoped inside
+contiguous placement (`atBytes`), and domain-bound disjointness (`DomBelow`) — scoped inside
 `namespace WordLoopMem` so downstream packages can import both `WordLoopMem` and `LeanQbe`/`Kraken`
 with zero name collisions while sharing the exact same `Std.ExtHashMap (BitVec 64) UInt8` type.
 -/
@@ -66,48 +66,38 @@ theorem ofBytes_toBytes (n : Nat) (v : Int) : ofBytes (toBytes n v) = intTake v 
   | zero => simp [toBytes, ofBytes, intTake]
   | succ n ih =>
     simp only [toBytes, ofBytes_cons, ih, intTake]
-    have h_mod : (v % (2 : Int) ^ 8).toNat.toUInt8.toNat = (v % 256).toNat := by
-      have h1 : 0 ≤ v % 256 := Int.emod_nonneg v (by decide)
-      have h2 : v % 256 < 256 := Int.emod_lt_of_pos v (by decide)
-      change ((v % 256).toNat % 256) = (v % 256).toNat
-      exact Nat.mod_eq_of_lt (by omega)
-    rw [h_mod]
-    have h_nn : ((v % 256).toNat : Int) = v % 256 := by
-      have h1 : 0 ≤ v % 256 := Int.emod_nonneg v (by decide)
-      omega
-    rw [h_nn]
-    have h_pow : (2 : Int) ^ (8 * (n + 1)) = (2 : Int) ^ (8 * n) * 256 := by
-      rw [show 8 * (n + 1) = 8 * n + 8 by omega, Int.pow_add]; rfl
-    rw [h_pow]
+    have h1 : 0 ≤ v % 256 := Int.emod_nonneg v (by decide)
+    have h2 : v % 256 < 256 := Int.emod_lt_of_pos v (by decide)
+    have h_mod : ((v % (2 : Int) ^ 8).toNat.toUInt8.toNat : Int) = v % 256 := by
+      change (((v % 256).toNat % 256 : Nat) : Int) = v % 256
+      rw [Nat.mod_eq_of_lt (by omega)]; omega
+    rw [h_mod, show (2 : Int) ^ (8 * (n + 1)) = (2 : Int) ^ (8 * n) * 256 by
+      rw [show 8 * (n + 1) = 8 * n + 8 by omega, Int.pow_add]; rfl]
     exact emod_mul_add_div v ((2 : Int) ^ (8 * n)) 256 (Int.pow_pos (by decide)) (by decide)
 
 theorem ofInt_ofBytes_toBytes (w n : Nat) (h_wn : w = 8 * n) (val : BitVec w) :
     BitVec.ofInt w (ofBytes (toBytes n val.toInt)) = val := by
-  rw [ofBytes_toBytes, show 8 * n = w from h_wn.symm, intTake]
-  have h_emod : BitVec.ofInt w (val.toInt % (2 : Int) ^ w) = BitVec.ofInt w val.toInt := by
-    simp [BitVec.ofInt]
-  rw [h_emod, BitVec.ofInt_toInt]
+  rw [ofBytes_toBytes, ← h_wn, intTake]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofInt, show (2 : Int) ^ w = ((2 ^ w : Nat) : Int) by simp,
+    Int.emod_emod, ← BitVec.toNat_ofInt, BitVec.ofInt_toInt]
 
-theorem ofBytes_singleton (b : UInt8) : ofBytes [b] = b.toNat := by
-  simp [ofBytes]
-
-theorem toBytes_one (v : Int) : toBytes 1 v = [(v % 256).toNat.toUInt8] := rfl
+theorem ofBytes_singleton (b : UInt8) : ofBytes [b] = b.toNat := by simp [ofBytes]
 
 theorem toBytes_one_trunc (v : BitVec 64) :
     toBytes 1 (v.setWidth 8).toInt = toBytes 1 v.toInt := by
-  simp only [toBytes_one]
-  congr 1
+  simp only [toBytes, intTake]
+  congr 2
   have h1 : (v.setWidth 8).toInt % 256 = (v.toNat % 256 : Int) := by
     have hv := (v.setWidth 8).toInt_eq_toNat_bmod
     rw [BitVec.toNat_setWidth] at hv
     have hlt : v.toNat % 2 ^ 8 < 256 := Nat.mod_lt _ (by decide)
-    rw [hv, Int.bmod_def]
-    split <;> omega
+    rw [hv, Int.bmod_def]; split <;> omega
   have h2 : v.toInt % 256 = (v.toNat % 256 : Int) := by
     rw [BitVec.toInt_eq_toNat_bmod, Int.bmod_def]
     have hlt : v.toNat < 2 ^ 64 := v.isLt
     split <;> omega
-  rw [h1, h2]
+  exact congrArg Int.toNat (h1.trans h2.symm)
 
 /-! ## 2. Partial Byte Memory and Separation Logic -/
 
@@ -116,10 +106,7 @@ abbrev Mem (w : Nat) := Std.ExtHashMap (BitVec w) UInt8
 def sep {w : Nat} (p q : Mem w → Prop) (m : Mem w) : Prop :=
   ∃ a b, a.union b = m ∧ a.inter b = ∅ ∧ p a ∧ q b
 
-def emp {w : Nat} : Mem w → Prop := fun m => m = ∅
-
 scoped infixl:60 " ⋆ " => WordLoopMem.sep
-scoped notation:70 m " =⋆ " P => P m
 
 def atBytes {w : Nat} (bs : List UInt8) (a : BitVec w) : Mem w :=
   Std.ExtHashMap.ofList (bs.mapIdx fun i b => (a + BitVec.ofNat w i, b))
@@ -136,7 +123,26 @@ def storeBytes {w : Nat} (m : Mem w) (a : BitVec w) (bs : List UInt8) : Mem w :=
 def storeInt {w : Nat} (m : Mem w) (a : BitVec w) (n : Nat) (v : Int) : Mem w :=
   storeBytes m a (toBytes n v)
 
-/-! ## 3. Memory & Separation Lemmas -/
+/-! ## 3. Core Memory Lemmas -/
+
+theorem mem_union_assoc {w : Nat} (a b c : Mem w) :
+    (a.union b).union c = a.union (b.union c) := by
+  apply ExtHashMap.ext_getElem?; intro k
+  simpa only [union_eq, getElem?_union] using (Option.or_assoc).symm
+
+theorem mem_union_empty_left {w : Nat} (m : Mem w) : (∅ : Mem w).union m = m := by
+  apply ExtHashMap.ext_getElem?; intro k
+  simp [union_eq, getElem?_union]
+
+theorem mem_union_comm_of_disjoint {w : Nat} {a b : Mem w} (hd : a.inter b = ∅) :
+    a.union b = b.union a := by
+  apply ExtHashMap.ext_getElem?; intro k
+  simp only [union_eq, getElem?_union]
+  have hdk := eq_empty_iff_forall_not_mem.mp hd k
+  simp only [inter_eq, mem_inter_iff] at hdk
+  cases h1 : a[k]? <;> cases h2 : b[k]? <;> simp
+  exact absurd ⟨mem_iff_isSome_getElem?.mpr (by simp [h1]),
+    mem_iff_isSome_getElem?.mpr (by simp [h2])⟩ hdk
 
 theorem mem_atBytes_iff {w : Nat} (bs : List UInt8) (a k : BitVec w) :
     k ∈ atBytes bs a ↔ ∃ i < bs.length, k = a + BitVec.ofNat w i := by
@@ -170,14 +176,15 @@ theorem get?_atBytes {w : Nat} (bs : List UInt8) (a p : BitVec w) (hw : bs.lengt
     simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt hi_w, Nat.mod_eq_of_lt hj_w] at h_cancel
     omega
-  · rw [ExtHashMap.getElem?_eq_none, List.getElem?_eq_none (by omega)]
-    rw [mem_atBytes_iff]
-    rintro ⟨j, hj, rfl⟩
-    apply h
-    have hj_w : j < 2 ^ w := Nat.lt_of_lt_of_le hj hw
-    simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hj_w]
-    exact hj
+  · have hnot : p ∉ atBytes bs a := by
+      rw [mem_atBytes_iff]
+      rintro ⟨j, hj, rfl⟩
+      have hj_w : j < 2 ^ w := Nat.lt_of_lt_of_le hj hw
+      apply h
+      simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt hj_w]
+      exact hj
+    rw [ExtHashMap.getElem?_eq_none hnot, List.getElem?_eq_none (by omega)]
 
 theorem get?_atBytes_idx {w : Nat} (bs : List UInt8) (a : BitVec w) (i : Nat)
     (hi : i < 2 ^ w) (hw : bs.length ≤ 2 ^ w) :
@@ -185,166 +192,110 @@ theorem get?_atBytes_idx {w : Nat} (bs : List UInt8) (a : BitVec w) (i : Nat)
   simpa [get?_eq_getElem?, BitVec.add_comm a, BitVec.add_sub_cancel,
     BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi] using get?_atBytes bs a (a + BitVec.ofNat w i) hw
 
-theorem mapM_id_map_some {α : Type} (xs : List α) :
-    (xs.map some).mapM id = some xs := by
+theorem mapM_id_map_some {α : Type} (xs : List α) : (xs.map some).mapM id = some xs := by
   induction xs with
   | nil => rfl
-  | cons x xs ih => simp [List.mapM_cons, ih]
+  | cons _ _ ih => simp [List.mapM_cons, ih]
 
-theorem list_map_range_getElem {α : Type} (xs : List α) :
-    (List.range xs.length).map (fun i => xs[i]?) = xs.map some := by
-  apply List.ext_getElem
-  · simp
-  · intro i hi1 hi2
+theorem loadBytes_of_get? {w : Nat} {m : Mem w} {a : BitVec w} {bs : List UInt8}
+    (h : ∀ i (hi : i < bs.length), m.get? (a + BitVec.ofNat w i) = some bs[i]) :
+    loadBytes m a bs.length = some bs := by
+  unfold loadBytes
+  have hmap : (List.range bs.length).map (fun i => m.get? (a + BitVec.ofNat w i)) =
+      bs.map some := by
+    apply List.ext_getElem (by simp)
+    intro i hi1 _
+    have hi : i < bs.length := by simpa using hi1
     simp only [List.getElem_map, List.getElem_range]
-    have hi : i < xs.length := by simpa using hi1
-    simp [List.getElem?_eq_getElem hi]
+    exact h i hi
+  rw [hmap, mapM_id_map_some]
 
 theorem loadBytes_atBytes {w : Nat} (bs : List UInt8) (a : BitVec w) (hw : bs.length ≤ 2 ^ w) :
-    loadBytes (atBytes bs a) a bs.length = some bs := by
-  unfold loadBytes
-  have hmap : (List.range bs.length).map (fun i => (atBytes bs a).get? (a + BitVec.ofNat w i)) =
-      (List.range bs.length).map (fun i => bs[i]?) := by
-    apply List.map_congr_left
-    intro i hi
-    have hlt : i < bs.length := List.mem_range.mp hi
-    exact get?_atBytes_idx bs a i (Nat.lt_of_lt_of_le hlt hw) hw
-  rw [hmap, list_map_range_getElem, mapM_id_map_some]
+    loadBytes (atBytes bs a) a bs.length = some bs :=
+  loadBytes_of_get? fun i hi => by
+    rw [get?_atBytes_idx bs a i (Nat.lt_of_lt_of_le hi hw) hw, List.getElem?_eq_getElem hi]
+
+private theorem mapM_id_some_eq {α : Type} : ∀ {l : List (Option α)} {rs : List α},
+    l.mapM id = some rs → l = rs.map some
+  | [], _, h => by cases h; rfl
+  | none :: _, _, h => by simp [List.mapM_cons] at h
+  | some x :: xs, _, h => by
+      simp only [List.mapM_cons, id_eq, Option.pure_def, Option.bind_eq_bind, Option.bind_some] at h
+      cases hxs : xs.mapM id with
+      | none => rw [hxs] at h; cases h
+      | some tl => rw [hxs] at h; cases h; simp [mapM_id_some_eq hxs]
+
+theorem loadBytes_iff_get? {w : Nat} {m : Mem w} {a : BitVec w} {n : Nat} {bs : List UInt8} :
+    loadBytes m a n = some bs ↔
+      bs.length = n ∧ ∀ i (hi : i < bs.length), m.get? (a + BitVec.ofNat w i) = some bs[i] := by
+  constructor
+  · intro h
+    have hm := mapM_id_some_eq h
+    have hlen : bs.length = n := by
+      have := congrArg List.length hm; simp at this; exact this.symm
+    refine ⟨hlen, fun i hi => ?_⟩
+    have := congrArg (fun l => l[i]?) hm
+    simp only [List.getElem?_map, List.getElem?_range (hlen ▸ hi), Option.map_some,
+      List.getElem?_eq_getElem hi] at this
+    exact Option.some.inj this
+  · rintro ⟨rfl, hget⟩
+    exact loadBytes_of_get? hget
 
 theorem loadBytes_length {w : Nat} {m : Mem w} {a : BitVec w} {n : Nat} {bs : List UInt8}
-    (h : loadBytes m a n = some bs) : bs.length = n := by
-  unfold loadBytes at h
-  have haux : ∀ (l : List (Option UInt8)) (rs : List UInt8),
-      l.mapM id = some rs → rs.length = l.length := by
-    intro l
-    induction l with
-    | nil => intro rs hr; cases hr; rfl
-    | cons x xs ih =>
-      intro rs hr
-      cases x with
-      | none => simp [List.mapM_cons] at hr
-      | some b =>
-        simp only [List.mapM_cons, id_eq, Option.pure_def, Option.bind_eq_bind,
-          Option.bind_some] at hr
-        cases hxs : xs.mapM id with
-        | none => rw [hxs] at hr; cases hr
-        | some rest =>
-          rw [hxs] at hr
-          cases hr
-          simp [ih rest hxs]
-  simpa using haux _ bs h
+    (h : loadBytes m a n = some bs) : bs.length = n :=
+  (loadBytes_iff_get?.mp h).1
 
 theorem loadBytes_union_right {w : Nat} (m₁ m₂ : Mem w) (a : BitVec w) (n : Nat) {bs : List UInt8}
     (h : loadBytes m₂ a n = some bs) : loadBytes (m₁.union m₂) a n = some bs := by
-  unfold loadBytes at h ⊢
-  have haux : ∀ (ks : List (BitVec w)) (rs : List UInt8),
-      (ks.map fun k => m₂.get? k).mapM id = some rs →
-      (ks.map fun k => (m₁.union m₂).get? k).mapM id = some rs := by
-    intro ks
-    induction ks with
-    | nil => intro rs hr; exact hr
-    | cons k ks ih =>
-      intro rs hr
-      simp only [List.map_cons, List.mapM_cons, id_eq, Option.pure_def,
-        Option.bind_eq_bind] at hr ⊢
-      cases hk : m₂.get? k with
-      | none => rw [hk] at hr; cases hr
-      | some b =>
-        rw [hk] at hr
-        have hku : (m₁.union m₂).get? k = some b := by
-          rw [get?_eq_getElem?, union_eq, getElem?_union, ← get?_eq_getElem?, hk]
-          rfl
-        rw [hku]
-        exact hr |> fun h' => by
-          cases hrest : (ks.map fun k => m₂.get? k).mapM id with
-          | none => rw [hrest] at h'; cases h'
-          | some tl =>
-            rw [hrest] at h'
-            rw [ih tl hrest]
-            exact h'
-  have h1 : (List.range n).map (fun i => m₂.get? (a + BitVec.ofNat w i)) =
-      ((List.range n).map (fun i => a + BitVec.ofNat w i)).map (fun k => m₂.get? k) := by
-    rw [List.map_map]; rfl
-  have h2 : (List.range n).map (fun i => (m₁.union m₂).get? (a + BitVec.ofNat w i)) =
-      ((List.range n).map (fun i => a + BitVec.ofNat w i)).map
-        (fun k => (m₁.union m₂).get? k) := by
-    rw [List.map_map]; rfl
-  rw [h1] at h
-  rw [h2]
-  exact haux _ bs h
+  obtain ⟨rfl, hget⟩ := loadBytes_iff_get?.mp h
+  refine loadBytes_of_get? fun i hi => ?_
+  rw [get?_eq_getElem?, union_eq, getElem?_union, ← get?_eq_getElem?, hget i hi]; rfl
 
 theorem loadBytes_union_left {w : Nat} (m₁ m₂ : Mem w) (hdisj : m₁.inter m₂ = ∅)
     (a : BitVec w) (n : Nat) {bs : List UInt8}
     (h : loadBytes m₁ a n = some bs) : loadBytes (m₁.union m₂) a n = some bs := by
-  have hcomm : m₁.union m₂ = m₂.union m₁ := by
-    apply ExtHashMap.ext_getElem?; intro k
-    simp only [union_eq, getElem?_union]
-    have hd := eq_empty_iff_forall_not_mem.mp hdisj k
-    simp only [inter_eq, mem_inter_iff] at hd
-    cases h1 : m₁[k]? <;> cases h2 : m₂[k]? <;> simp
-    exact absurd ⟨mem_iff_isSome_getElem?.mpr (by simp [h1]),
-      mem_iff_isSome_getElem?.mpr (by simp [h2])⟩ hd
-  rw [hcomm]
+  rw [mem_union_comm_of_disjoint hdisj]
   exact loadBytes_union_right m₂ m₁ a n h
 
-theorem loadBytes_sep_left {w : Nat} {P R : Mem w → Prop} {m : Mem w}
-    {a : BitVec w} {bs : List UInt8} (hw : bs.length ≤ 2 ^ w)
-    (hP : ∀ m₁, P m₁ → m₁ = atBytes bs a)
-    (hsep : (P ⋆ R) m) : loadBytes m a bs.length = some bs := by
-  obtain ⟨m₁, m₂, rfl, hdisj, hm₁, _⟩ := hsep
-  rw [hP m₁ hm₁] at hdisj ⊢
-  exact loadBytes_union_left _ _ hdisj a bs.length (loadBytes_atBytes bs a hw)
-
-theorem sep_comm {w : Nat} (p q : Mem w → Prop) : p ⋆ q = q ⋆ p := by
-  have h : ∀ (p q : Mem w → Prop) m, (p ⋆ q) m → (q ⋆ p) m := by
-    rintro p q m ⟨a, b, hu, hd, hp, hq⟩
-    have hsym : b.inter a = ∅ := by
-      simpa only [eq_empty_iff_forall_not_mem, inter_eq, mem_inter_iff, and_comm] using hd
-    have hcomm : a.union b = b.union a := by
-      apply ExtHashMap.ext_getElem?; intro k
-      simp only [union_eq, getElem?_union]
-      have hdk := eq_empty_iff_forall_not_mem.mp hd k
-      simp only [inter_eq, mem_inter_iff] at hdk
-      cases h1 : a[k]? <;> cases h2 : b[k]? <;> simp
-      exact absurd ⟨mem_iff_isSome_getElem?.mpr (by simp [h1]),
-        mem_iff_isSome_getElem?.mpr (by simp [h2])⟩ hdk
-    exact ⟨b, a, hcomm.symm.trans hu, hsym, hq, hp⟩
-  funext m
-  exact propext ⟨h p q m, h q p m⟩
-
-theorem sep_assoc {w : Nat} (p q r : Mem w → Prop) : (p ⋆ q) ⋆ r = p ⋆ (q ⋆ r) := by
-  funext m
-  apply propext
-  have hunion_assoc : ∀ a b c : Mem w, (a.union b).union c = a.union (b.union c) := by
-    intro a b c; apply ExtHashMap.ext_getElem?; intro k
-    simpa only [union_eq, getElem?_union] using (Option.or_assoc).symm
-  have hdisj_l : ∀ a b c : Mem w,
-      (a.union b).inter c = ∅ ↔ a.inter c = ∅ ∧ b.inter c = ∅ := by
-    intro a b c
-    simp only [eq_empty_iff_forall_not_mem, inter_eq, mem_inter_iff, union_eq, mem_union_iff]
-    constructor
-    · intro h; exact ⟨fun k ⟨ha, hc⟩ => h k ⟨Or.inl ha, hc⟩, fun k ⟨hb, hc⟩ => h k ⟨Or.inr hb, hc⟩⟩
-    · rintro ⟨h1, h2⟩ k ⟨ha | hb, hc⟩
-      · exact h1 k ⟨ha, hc⟩
-      · exact h2 k ⟨hb, hc⟩
-  have hdisj_r : ∀ a b c : Mem w,
-      a.inter (b.union c) = ∅ ↔ a.inter b = ∅ ∧ a.inter c = ∅ := by
-    intro a b c
-    simp only [eq_empty_iff_forall_not_mem, inter_eq, mem_inter_iff, union_eq, mem_union_iff]
-    constructor
-    · intro h; exact ⟨fun k ⟨ha, hb⟩ => h k ⟨ha, Or.inl hb⟩, fun k ⟨ha, hc⟩ => h k ⟨ha, Or.inr hc⟩⟩
-    · rintro ⟨h1, h2⟩ k ⟨ha, hb | hc⟩
-      · exact h1 k ⟨ha, hb⟩
-      · exact h2 k ⟨ha, hc⟩
-  constructor
-  · rintro ⟨ab, c, hu, hd, ⟨a, b, rfl, hab, hp, hq⟩, hr⟩
-    obtain ⟨hac, hbc⟩ := (hdisj_l a b c).mp hd
-    exact ⟨a, b.union c, (hunion_assoc a b c).symm.trans hu,
-      (hdisj_r a b c).mpr ⟨hab, hac⟩, hp, ⟨b, c, rfl, hbc, hq, hr⟩⟩
-  · rintro ⟨a, bc, hu, hd, hp, ⟨b, c, rfl, hbc, hq, hr⟩⟩
-    obtain ⟨hab, hac⟩ := (hdisj_r a b c).mp hd
-    exact ⟨a.union b, c, (hunion_assoc a b c).trans hu,
-      (hdisj_l a b c).mpr ⟨hac, hbc⟩, ⟨a, b, rfl, hab, hp, hq⟩, hr⟩
+theorem atBytes_append {w : Nat} (bs₁ bs₂ : List UInt8) (a : BitVec w)
+    (hfit : bs₁.length + bs₂.length ≤ 2 ^ w) :
+    atBytes (bs₁ ++ bs₂) a =
+      (atBytes bs₁ a).union (atBytes bs₂ (a + BitVec.ofNat w bs₁.length)) := by
+  have hdisj : (atBytes bs₁ a).inter (atBytes bs₂ (a + BitVec.ofNat w bs₁.length)) = ∅ := by
+    rw [eq_empty_iff_forall_not_mem]; intro k hk
+    rw [inter_eq, mem_inter_iff] at hk
+    obtain ⟨i, hi, rfl⟩ := (mem_atBytes_iff bs₁ a k).mp hk.1
+    obtain ⟨j, hj, heq⟩ := (mem_atBytes_iff bs₂ _ _).mp hk.2
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add] at heq
+    have hc := congrArg (fun x => (x - a).toNat) heq
+    simp only [BitVec.add_comm a, BitVec.add_sub_cancel, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : i < 2 ^ w),
+      Nat.mod_eq_of_lt (by omega : bs₁.length + j < 2 ^ w)] at hc
+    omega
+  apply ExtHashMap.ext_getElem?; intro k
+  rw [get?_atBytes (bs₁ ++ bs₂) a k (by rw [List.length_append]; exact hfit),
+    union_eq, getElem?_union,
+    get?_atBytes bs₁ a k (by omega),
+    get?_atBytes bs₂ (a + BitVec.ofNat w bs₁.length) k (by omega),
+    List.getElem?_append]
+  split
+  · next hlt =>
+    have hnot2 : k ∉ atBytes bs₂ (a + BitVec.ofNat w bs₁.length) := fun h2 =>
+      eq_empty_iff_forall_not_mem.mp hdisj k (by
+        rw [inter_eq, mem_inter_iff, mem_atBytes_iff]
+        have hs : BitVec.ofNat w (k - a).toNat = k - a :=
+          BitVec.eq_of_toNat_eq (Nat.mod_eq_of_lt (BitVec.isLt _))
+        exact ⟨⟨(k - a).toNat, hlt, by rw [hs, BitVec.add_comm, BitVec.sub_add_cancel]⟩, h2⟩)
+    rw [(get?_atBytes bs₂ _ k (by omega)).symm.trans (ExtHashMap.getElem?_eq_none hnot2),
+      Option.none_or]
+  · next hge =>
+    have hle : BitVec.ofNat w bs₁.length ≤ k - a := by
+      rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+    have hidx : (k - (a + BitVec.ofNat w bs₁.length)).toNat = (k - a).toNat - bs₁.length := by
+      rw [← BitVec.sub_sub, BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega)]
+    have hnone1 : bs₁[(k - a).toNat]? = none := List.getElem?_eq_none (by omega)
+    rw [hnone1, Option.or_none, hidx]
 
 /-! ## 4. Contiguous Base-0 Allocation Invariant (`DomBelow`) -/
 
@@ -366,69 +317,47 @@ theorem domBelow_adjoin {used : Nat} {mem : Mem 64} (hdom : DomBelow used mem)
   intro a
   have ha : a.toNat = used := by
     dsimp only [a]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hwrap : a.toNat + bs.length < 2 ^ 64 := by omega
-  have hdisj : mem.inter (atBytes bs a) = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro k hk
+  have hki : ∀ {i}, i < bs.length → (a + BitVec.ofNat 64 i).toNat = used + i := fun hi => by
+    rw [BitVec.toNat_add, ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  refine ⟨by omega, ?_, ?_⟩
+  · rw [eq_empty_iff_forall_not_mem]; intro k hk
     rw [inter_eq, mem_inter_iff] at hk
     have hlt := hdom k hk.1
     obtain ⟨i, hi, rfl⟩ := (mem_atBytes_iff bs a k).mp hk.2
-    have hki : (a + BitVec.ofNat 64 i).toNat = used + i := by
-      rw [BitVec.toNat_add, ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-    omega
-  have hdom' : DomBelow (used + bs.length) (mem.union (atBytes bs a)) := by
-    intro k hk
+    have := hki hi; omega
+  · intro k hk
     rw [union_eq, mem_union_iff] at hk
     rcases hk with h1 | h2
     · exact Nat.lt_of_lt_of_le (hdom k h1) (Nat.le_add_right used bs.length)
     · obtain ⟨i, hi, rfl⟩ := (mem_atBytes_iff bs a k).mp h2
-      rw [BitVec.toNat_add, ha, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-        Nat.mod_eq_of_lt (by omega)]
-      omega
-  exact ⟨hwrap, hdisj, hdom'⟩
+      have := hki hi; omega
 
-theorem atBytes_append_base0 {bs₁ bs₂ : List UInt8} (hfit : bs₁.length + bs₂.length ≤ 2 ^ 64) :
-    atBytes (bs₁ ++ bs₂) 0#64 =
-      (atBytes bs₁ 0#64).union (atBytes bs₂ (BitVec.ofNat 64 bs₁.length)) := by
-  have hdisj : (atBytes bs₁ 0#64).inter (atBytes bs₂ (BitVec.ofNat 64 bs₁.length)) = ∅ := by
-    rw [eq_empty_iff_forall_not_mem]
-    intro k hk
-    rw [inter_eq, mem_inter_iff] at hk
-    obtain ⟨i, hi, rfl⟩ := (mem_atBytes_iff bs₁ 0#64 k).mp hk.1
-    obtain ⟨j, hj, heq⟩ := (mem_atBytes_iff bs₂ _ _).mp hk.2
-    have h1 : (0#64 + BitVec.ofNat 64 i).toNat = i := by
-      rw [BitVec.zero_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have h2 : (BitVec.ofNat 64 bs₁.length + BitVec.ofNat 64 j).toNat = bs₁.length + j := by
-      rw [BitVec.toNat_add, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-    have := congrArg BitVec.toNat heq
-    omega
-  apply ExtHashMap.ext_getElem?; intro k
-  rw [get?_atBytes (bs₁ ++ bs₂) 0#64 k (by rw [List.length_append]; exact hfit),
-    union_eq, getElem?_union,
-    get?_atBytes bs₁ 0#64 k (by omega),
-    get?_atBytes bs₂ (BitVec.ofNat 64 bs₁.length) k (by omega),
-    BitVec.sub_zero, List.getElem?_append]
-  split
-  · next hlt =>
-    have hnot2 : k ∉ atBytes bs₂ (BitVec.ofNat 64 bs₁.length) := by
-      intro h2
-      have h1 : k ∈ atBytes bs₁ 0#64 := by
-        rw [mem_atBytes_iff]
-        refine ⟨k.toNat, hlt, ?_⟩
-        rw [BitVec.zero_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-      exact eq_empty_iff_forall_not_mem.mp hdisj k (by rw [inter_eq, mem_inter_iff]; exact ⟨h1, h2⟩)
-    have hnone : bs₂[(k - BitVec.ofNat 64 bs₁.length).toNat]? = none :=
-      (get?_atBytes bs₂ _ k (by omega)).symm.trans (ExtHashMap.getElem?_eq_none hnot2)
-    rw [hnone, Option.none_or]
-  · next hge =>
-    have hnone1 : bs₁[k.toNat]? = none := List.getElem?_eq_none (by omega)
-    have hidx : (k - BitVec.ofNat 64 bs₁.length).toNat = k.toNat - bs₁.length := by
-      have hle : BitVec.ofNat 64 bs₁.length ≤ k := by
-        rw [BitVec.le_def, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
-      rw [BitVec.toNat_sub_of_le hle, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    rw [hnone1, Option.or_none, hidx]
+/-- `ByteArray` specialization of `domBelow_adjoin`. -/
+theorem domBelow_adjoin_ba {used : Nat} {mem : Mem 64} (hdom : DomBelow used mem)
+    (bs : ByteArray) (hfit : used + bs.size < 2 ^ 64) :
+    let a := BitVec.ofNat 64 used
+    a.toNat + bs.size < 2 ^ 64 ∧
+    mem.inter (atBytes bs.data.toList a) = ∅ ∧
+    DomBelow (used + bs.size) (mem.union (atBytes bs.data.toList a)) := by
+  have hl : bs.data.toList.length = bs.size := Array.length_toList
+  simpa only [hl] using domBelow_adjoin hdom bs.data.toList (by omega)
+
+/-- Adjoin three `ByteArray`s contiguously above a `DomBelow used mem` memory. -/
+theorem domBelow_adjoin3_ba {used : Nat} {mem : Mem 64} (hdom : DomBelow used mem)
+    (bs₁ bs₂ bs₃ : ByteArray) (hfit : used + bs₁.size + bs₂.size + bs₃.size < 2 ^ 64) :
+    let a₁ := BitVec.ofNat 64 used
+    let a₂ := BitVec.ofNat 64 (used + bs₁.size)
+    let a₃ := BitVec.ofNat 64 (used + bs₁.size + bs₂.size)
+    let m₁ := mem.union (atBytes bs₁.data.toList a₁)
+    let m₂ := m₁.union (atBytes bs₂.data.toList a₂)
+    (a₁.toNat + bs₁.size < 2 ^ 64 ∧ mem.inter (atBytes bs₁.data.toList a₁) = ∅) ∧
+    (a₂.toNat + bs₂.size < 2 ^ 64 ∧ m₁.inter (atBytes bs₂.data.toList a₂) = ∅) ∧
+    (a₃.toNat + bs₃.size < 2 ^ 64 ∧ m₂.inter (atBytes bs₃.data.toList a₃) = ∅) := by
+  obtain ⟨hw1, hd1, hdom1⟩ := domBelow_adjoin_ba hdom bs₁ (by omega)
+  obtain ⟨hw2, hd2, hdom2⟩ := domBelow_adjoin_ba hdom1 bs₂ (by omega)
+  obtain ⟨hw3, hd3, _⟩ := domBelow_adjoin_ba hdom2 bs₃ (by omega)
+  exact ⟨⟨hw1, hd1⟩, ⟨hw2, hd2⟩, ⟨hw3, hd3⟩⟩
 
 /-! ## 5. Axiom Audit (`<= std3`, `0` sorry, `0` custom axioms) -/
 
@@ -451,9 +380,9 @@ theorem atBytes_append_base0 {bs₁ bs₂ : List UInt8} (hfit : bs₁.length + b
 #print axioms WordLoopMem.domBelow_adjoin
 
 /-- info:
-'WordLoopMem.atBytes_append_base0' depends on axioms: [propext, Classical.choice, Quot.sound]
+'WordLoopMem.atBytes_append' depends on axioms: [propext, Classical.choice, Quot.sound]
 -/
 #guard_msgs (whitespace := lax) in
-#print axioms WordLoopMem.atBytes_append_base0
+#print axioms WordLoopMem.atBytes_append
 
 end WordLoopMem

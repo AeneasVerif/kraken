@@ -60,7 +60,7 @@ private theorem bmc_arena_unpack {s : WcCtxState}
       array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
       bmcPads s ⋆ region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
   unfold wcArenaMem at hm
-  unfold bmcPads bmcTail
+  unfold bmcPads wcArenaPads bmcTail wcArenaTail
   dsimp only at hm ⊢
   exact bb_sep_of_eq hm (by ac_rfl)
 
@@ -81,24 +81,11 @@ private theorem bmc_arena_collapse {s : WcCtxState}
       workBs'.length = s.work_cap.toNat ∧ (bytesMem s.work_ptr workBs' ⋆ R) m := by
   refine wcArenaMem_to_bytesMem hPtrs hLn hLr hBd hCn hAn hVl hSt ?_
   unfold wcArenaMem
-  unfold bmcPads bmcTail at hm
+  unfold bmcPads wcArenaPads bmcTail wcArenaTail at hm
   dsimp only at hm ⊢
   exact bb_sep_of_eq hm (by ac_rfl)
 
 /-! ## 2. Pure Unroller Facts -/
-
-private theorem bmcPairsFlat_length (ps : List (UInt32 × UInt32)) :
-    (bmcPairsFlat ps).length = 2 * ps.length := by
-  induction ps with
-  | nil => rfl
-  | cons p ps ih =>
-    simp only [bmcPairsFlat, List.flatMap_cons, List.length_append, List.length_cons,
-      List.length_nil] at ih ⊢
-    omega
-
-private theorem bmcPairsFlat_append (xs ys : List (UInt32 × UInt32)) :
-    bmcPairsFlat (xs ++ ys) = bmcPairsFlat xs ++ bmcPairsFlat ys := by
-  simp only [bmcPairsFlat, List.flatMap_append]
 
 private theorem bmc_frameGates_length {g : Aiger19} (hwf : g.Wf) (i k t : Nat) :
     (Bmc.frameGates g i k t).length = Bmc.blk g := by
@@ -131,10 +118,12 @@ private theorem bmc_gates_join {g : Aiger19} (hwf : g.Wf) (i k t : Nat) (a : Bit
     (array (t := i32) a
       (bmcPairsFlat ((List.range (t + 1)).flatMap (Bmc.frameGates g i k))) ⋆ R) m := by
   rw [array_i32_join (by
-    rw [bmcPairsFlat_length, bmc_gatesUpTo_length hwf, show 4 * (2 * (t * Bmc.blk g)) =
+    rw [wcPairsFlat_length, bmc_gatesUpTo_length hwf, show 4 * (2 * (t * Bmc.blk g)) =
       8 * (t * Bmc.blk g) by omega])] at hm
   rw [List.range_succ, List.flatMap_append, List.flatMap_cons, List.flatMap_nil,
-    List.append_nil, bmcPairsFlat_append]
+    List.append_nil]
+  unfold bmcPairsFlat at hm ⊢
+  rw [wcPairsFlat_append]
   exact hm
 
 /-- Output-prefix join after frame `t`. -/
@@ -148,9 +137,11 @@ private theorem bmc_outs_join (g : Aiger19) (k t : Nat) (a : BitVec 64)
       (bmcPairsFlat ((List.range (t + 1)).map fun u => (Bmc.outLit g k u, (0 : UInt32)))) ⋆
       R) m := by
   rw [array_i32_join (by
-    rw [bmcPairsFlat_length, List.length_map, List.length_range,
+    rw [wcPairsFlat_length, List.length_map, List.length_range,
       show 4 * (2 * t) = 8 * t by omega])] at hm
-  rw [List.range_succ, List.map_append, List.map_cons, List.map_nil, bmcPairsFlat_append]
+  rw [List.range_succ, List.map_append, List.map_cons, List.map_nil]
+  unfold bmcPairsFlat at hm ⊢
+  rw [wcPairsFlat_append]
   exact hm
 
 /-! ## 3. Unrolling Loop (`while (t <= k)`) & Exit -/
@@ -295,7 +286,7 @@ private theorem bmc_loop_wp (Γ : Env) (hFrame : Γ.Has "bmc_frame" bmcFrameSpec
     {lm1J gJ oJ : List (BitVec 32)} {RL : Mem 64 → Prop} {m : Mem 64}
     {Q : Tup Val [.bool, i64, i64] → Mem 64 → Prop}
     {X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop}
-    (hwf : g.Wf) (hWM : WcModelMatch s g) (hCM : BmcCtxMatch b g i k)
+    (hwf : g.Wf) (hWM : Bmc.Spec.WcModelMatch s g) (hCM : BmcCtxMatch b g i k)
     (hLm1L : lm1J.length = s.L.toNat) (hGJL : gJ.length = 2 * ((k + 1) * Bmc.blk g))
     (hOJL : oJ.length = 2 * (k + 1))
     (hm : (wcCtxMem cx s ⋆ bmcCtxMem bx b ⋆ bmcModelMem s g ⋆
@@ -448,7 +439,7 @@ private theorem bmc_build_finish {descPtr : BitVec 64} {d : BmcDescState}
     {aigBs : List UInt8} {R : Mem 64 → Prop} {s : WcCtxState} {b : BmcCtxState}
     {g : Aiger19} {vl st : List UInt8} {lmF lnF : BitVec 64} {xs ys : List (BitVec 32)}
     {pl : BitVec 64} {mF : Mem 64}
-    (hParse : parseAiger19 aigBs = some g) (hwf : g.Wf) (hWM : WcModelMatch s g)
+    (hParse : parseAiger19 aigBs = some g) (hwf : g.Wf) (hWM : Bmc.Spec.WcModelMatch s g)
     (hCM : BmcCtxMatch b g d.prop.toNat d.k.toNat) (hPtrs : WcArenaPtrs s)
     (hTail : BmcTailPtrs s b) (hWp : s.work_ptr = d.work_ptr) (hWc : s.work_cap = d.work_cap)
     (hFit : d.work_ptr.toNat + d.work_cap.toNat < 2 ^ 64)
@@ -718,7 +709,7 @@ public theorem bmc_build_wp (Γ : Env)
                                         have hCM : BmcCtxMatch b g d.prop.toNat d.k.toNat :=
                                           ⟨by rw [hNPi, Bmc.nPi, hGI3, hGL3], hBlkG,
                                             by rw [hbProp], by rw [hbK], hOk⟩
-                                        have hWM : WcModelMatch s3 g :=
+                                        have hWM : Bmc.Spec.WcModelMatch s3 g :=
                                           ⟨hGI3, hGL3, hGA3, hGM3, hGBad3, hGCons3, hMBd3⟩
                                         have hLm0Eq : wcU32List (Bmc.lmap0Of
                                             (b.n_pi.toNat + 1 - s3.L.toNat) g.base.latchReset) =
@@ -746,8 +737,9 @@ public theorem bmc_build_wp (Γ : Env)
                                             array (t := i32) b.lm1 lm1J ⋆
                                             array (t := i32) b.gate0 gJ ⋆
                                             array (t := i32) b.out0 oJ ⋆ RL) m5 := by
-                                          unfold bmcModelMem
-                                          dsimp only [RL, RTail, RArena] at hm5 ⊢
+                                          simp only [bmcModelMem, wcModelMem, bmcPads, wcArenaPads,
+                                            bmcTail, wcArenaTail, bmcHdrWords, wcCec2HdrWords,
+                                            RL, RTail, RArena] at hm5 ⊢
                                           exact bb_sep_of_eq hm5 (by ac_rfl)
                                         clear hm5
                                         refine bmc_loop_wp Γ hFrame hwfG hWM hCM hLm1L
