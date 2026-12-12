@@ -18,7 +18,9 @@ Constructive `WordLoopMem`-style fuel search over `2 ^ e` + proof irrelevance:
 - `evalFuelFree_irrel`: kernel-definitional proof irrelevance (`rfl`).
 - `evalFuelFree_eq_of_runSafe`: for ANY `e` and ANY proof `h` (even classical), if
   `runSafeLqb0 prog inBuf scrLen (2 ^ e) = .ok res`, then `evalFuelFree prog inBuf scrLen h = res`
-  (preserving `Kernel_0`'s conversion relation `Kernel_accel ⊆ Kernel_0`).
+  propositionally. Note: because `fuelAcc` is an opaque `theorem` (`thmInfo`), `evalFuelFree`
+  does NOT reduce by `rfl` in `Kernel_0`; only fuel-indexed `runSafeLqb0` is accelerated in the
+  kernel hook (`LK_TRIG_RUN_SAFE_LQB0`), preserving `Kernel_accel ⊆ Kernel_0` definitionally.
 -/
 
 set_option autoImplicit false

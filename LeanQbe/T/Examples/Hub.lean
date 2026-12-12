@@ -1399,7 +1399,14 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.HookElab
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Proofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsBase
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsDispatch
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsEnvCore
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsEnvExpr
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsEnvLookup
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsEnvVerify
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.SpecEnv
 public import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 public import LeanQbe.T.Examples.LeanKernel.Accel.Proofs

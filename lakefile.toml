@@ -600,6 +600,7 @@ globs = [
   "LeanQbe.T.PassFlatKit",
   "LeanQbe.T.Peel",
   "LeanQbe.T.Rega",
+  "LeanQbe.T.RegaCallInd",
   "LeanQbe.T.RegaCcmp",
   "LeanQbe.T.RegaCmpReuse",
   "LeanQbe.T.RegaDefs",

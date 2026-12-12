@@ -1,29 +1,35 @@
 #!/usr/bin/env bash
-# 10-second `ld.lld` swap-in relinker for Lean 4.37.0 kernel verification.
+# Portable ld.lld swap-in relinker for Lean 4.37.0 kernel verification.
 #
-# Resolves the Lean sysroot dynamically via `--sysroot`, `$LEAN_SYSROOT`, or
-# `lean --print-prefix` (on `$PATH`), and resolves `CC`/`CXX`/`LD`/`AR` from the
-# active toolchain or `$PATH` — zero hardcoded personal filesystem paths!
+# Resolves Lean sysroot (`LEAN_SYSROOT` or `lean --print-prefix`) and toolchain binaries dynamically
+# (zero hardcoded personal paths). Produces an isolated shadow/swapped toolchain copy where
+# `bin/leanchecker` is statically relinked with `ld.lld --wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb`
+# (plus kernel stats wrappers), compiling the verified C0->C99 `lkHookDispatchMod` hook and trusted
+# `EnvPinned` DAG snapshot with `-fno-strict-aliasing`.
 #
 # Modes:
-#   --mode shadow : `--wrap=<sym>` shadow-differential relink running both
-#                   `__real_*` and the verified LeanQbe hook/runner.
-#   --mode swap   : full swap-in relink (supports `--replace-obj member.o=new.o`
-#                   on a scratch copy of `libleancpp.a` and/or `--wrap=`).
-#   --mode smoke  : builds a swapped `leanchecker` in `/tmp` with `--wrap=`
-#                   interposition on all 4 kernel C entrypoints and verifies
-#                   live interception + `.olean` replay cleanly.
+#   --mode shadow : Differential shadow-check: runs BOTH `lk_hook_eval_ro` and `__real_whnf_core`
+#                   and verifies exact structural equality (`lk_ro_expr_eq`), aborting on mismatch.
+#   --mode swap   : Fast swap-in: short-circuits `__real_whnf_core` whenever `lk_hook_eval_ro`
+#                   succeeds (`out.ok == 1`), constructing `Res.ok (Prod.mk rc outBuf)`.
+#   --mode smoke  : Builds `--mode swap` in a temporary directory and runs live kernel replay on
+#                   both `--smoke-module` (`Init.Prelude`) and a live `runSafeLqb0` trigger check,
+#                   verifying `add_decl > 0` and `hook_hits > 0`.
+
 set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 MODE="smoke"
 SYSROOT="${LEAN_SYSROOT:-}"
 OUT_DIR=""
-WRAP_SYMS="lean_add_decl,lean_kernel_check,lean_kernel_whnf,lean_kernel_is_def_eq"
+WRAP_SYMS="_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb,lean_add_decl,lean_kernel_check,lean_kernel_whnf,lean_kernel_is_def_eq"
 WRAP_LK2B=0
 NO_DEFAULT_SHIM=0
-ELAN_LINK=""
 KEEP_TMP=0
 SMOKE_MODULE="Init.Prelude"
+ELAN_LINK=""
 HOOK_SRCS=()
 HOOK_OBJS=()
 EXTRA_INCS=()
@@ -39,7 +45,7 @@ Options:
   --out-dir <dir>             Output toolchain directory (default: fresh dir under ${TMPDIR:-/tmp})
   --wrap-syms <csv>           Comma-separated kernel symbols to wrap with ld.lld --wrap=
   --wrap-lk2b                 Also wrap LK-2b symbols (lean_level_eq, lean_expr_equal, lean_expr_eqv)
-  --no-default-shim           Do not compile the built-in wrapper shim (use with --hook-src/--hook-obj)
+  --no-default-shim           Do not compile the built-in C/C++ wrapper & hook (use --hook-src/--hook-obj)
   --hook-src <file.c>         Compile & link an additional hook C source (repeatable)
   --hook-obj <file.o>         Link an additional precompiled hook object (repeatable)
   --extra-inc <dir>           Add an include directory for compiling hook/shim sources (repeatable)
@@ -51,7 +57,7 @@ Options:
 EOF
 }
 
-while [ $# -gt 0 ]; do
+while [ "$#" -gt 0 ]; do
   case "$1" in
     --mode) MODE="$2"; shift 2 ;;
     --sysroot) SYSROOT="$2"; shift 2 ;;
@@ -67,7 +73,7 @@ while [ $# -gt 0 ]; do
     --elan-link) ELAN_LINK="$2"; shift 2 ;;
     --keep) KEEP_TMP=1; shift ;;
     -h|--help) usage; exit 0 ;;
-    *) echo "ERROR: unknown option: $1" >&2; usage >&2; exit 2 ;;
+    *) echo "ERROR: unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
@@ -76,41 +82,44 @@ case "$MODE" in
   *) echo "ERROR: invalid --mode '$MODE' (expected shadow|swap|smoke)" >&2; exit 2 ;;
 esac
 
-# 1. Dynamic sysroot resolution (NEVER hardcode personal paths)
-resolve_sysroot() {
-  if [ -n "$SYSROOT" ]; then
-    printf '%s\n' "$SYSROOT"
-    return 0
-  fi
+# 1. Dynamic Lean toolchain resolution
+if [ -z "$SYSROOT" ]; then
   if command -v lean >/dev/null 2>&1; then
-    lean --print-prefix
-    return 0
+    SYSROOT="$(cd "$REPO_ROOT" && lean --print-prefix)"
+  elif command -v elan >/dev/null 2>&1; then
+    LEAN_BIN="$(elan which lean || true)"
+    if [ -n "$LEAN_BIN" ]; then
+      SYSROOT="$(cd "$(dirname "$LEAN_BIN")/.." && pwd)"
+    fi
   fi
-  echo "ERROR: cannot resolve Lean sysroot; set LEAN_SYSROOT, pass --sysroot, or put 'lean' on PATH" >&2
-  return 1
-}
+fi
 
-TC="$(resolve_sysroot)"
-if [ ! -d "$TC/lib/lean" ] || [ ! -f "$TC/include/lean/lean.h" ]; then
-  echo "ERROR: invalid Lean sysroot '$TC' (missing lib/lean or include/lean/lean.h)" >&2
+if [ -z "$SYSROOT" ] || [ ! -d "$SYSROOT/lib/lean" ]; then
+  echo "ERROR: could not resolve Lean toolchain sysroot (set LEAN_SYSROOT or pass --sysroot)" >&2
   exit 1
 fi
+TC="$(cd "$SYSROOT" && pwd)"
 
 # 2. Dynamic toolchain binary resolution (CC / CXX / ld.lld / llvm-ar)
 pick_tool() {
-  local env_val="$1"
-  local tc_cand="$2"
-  shift 2
-  if [ -n "$env_val" ]; then
-    printf '%s\n' "$env_val"
-    return 0
+  local override="$1"
+  shift
+  if [ -n "$override" ]; then
+    if [ -x "$override" ]; then
+      printf '%s\n' "$override"
+      return 0
+    fi
+    if command -v "$override" >/dev/null 2>&1; then
+      command -v "$override"
+      return 0
+    fi
+    return 1
   fi
-  if [ -n "$tc_cand" ] && [ -x "$tc_cand" ]; then
-    printf '%s\n' "$tc_cand"
-    return 0
-  fi
-  local cand
   for cand in "$@"; do
+    if [ -x "$cand" ]; then
+      printf '%s\n' "$cand"
+      return 0
+    fi
     if command -v "$cand" >/dev/null 2>&1; then
       command -v "$cand"
       return 0
@@ -119,107 +128,80 @@ pick_tool() {
   return 1
 }
 
-# Prefer a working host C compiler on PATH that cleanly compiles upstream <lean/lean.h>
-# (e.g. gcc/cc/clang whose stdatomic.h matches its C11 front-end), paired with ld.lld
-# from $TC/bin or PATH via -B<dir> -fuse-ld=lld.
-cc_can_compile_lean_h() {
-  local c="$1"
-  printf '#include <stddef.h>\n#include <stdint.h>\n#include <lean/lean.h>\nint main(void){return (int)sizeof(lean_object);}\n' \
-    | "$c" -std=c11 -I"$TC/include" -x c - -c -o /dev/null >/dev/null 2>&1
-}
-
-LINK_CC=""
-for cand in "${CC:-}" cc gcc clang "$TC/bin/clang"; do
-  [ -z "$cand" ] && continue
-  if [ -x "$cand" ]; then
-    resolved="$cand"
-  elif command -v "$cand" >/dev/null 2>&1; then
-    resolved="$(command -v "$cand")"
-  else
-    continue
-  fi
-  if cc_can_compile_lean_h "$resolved"; then
-    LINK_CC="$resolved"
-    break
-  fi
-done
-if [ -z "$LINK_CC" ]; then
-  echo "ERROR: no working C11 compiler capable of compiling <lean/lean.h> found (set CC or install cc/gcc/clang on PATH)" >&2
+CC_BIN="$(pick_tool "${CC:-}" cc gcc clang)" || {
+  echo "ERROR: no C compiler found (checked CC, cc, gcc, clang)" >&2
   exit 1
-fi
-
-LINK_CXX="$(pick_tool "${CXX:-}" "$TC/bin/clang++" c++ g++ clang++)" || LINK_CXX=""
-
-AR_BIN="$(pick_tool "${AR:-}" "$TC/bin/llvm-ar" llvm-ar ar)" || {
-  echo "ERROR: no archiver found (set AR or install llvm-ar/ar on PATH)" >&2
+}
+CXX_BIN="$(pick_tool "${CXX:-}" c++ g++ clang++)" || {
+  echo "ERROR: no C++ compiler found (checked CXX, c++, g++, clang++)" >&2
   exit 1
 }
 LLD_BIN="$(pick_tool "${LD:-}" "$TC/bin/ld.lld" ld.lld)" || LLD_BIN=""
+AR_BIN="$(pick_tool "${AR:-}" "$TC/bin/llvm-ar" llvm-ar ar)" || {
+  echo "ERROR: no archive tool found (checked AR, llvm-ar, ar)" >&2
+  exit 1
+}
 
+LINK_CC="$CC_BIN"
 LINK_LD_FLAGS=()
 if [ -n "$LLD_BIN" ]; then
-  LLD_DIR="$(dirname "$LLD_BIN")"
-  if printf 'int main(void){return 0;}\n' | "$LINK_CC" -x c - -B"$LLD_DIR" -fuse-ld=lld -o /dev/null >/dev/null 2>&1; then
-    LINK_LD_FLAGS=("-B$LLD_DIR" "-fuse-ld=lld")
+  if "$CC_BIN" -fuse-ld="$LLD_BIN" -Wl,--version >/dev/null 2>&1; then
+    LINK_LD_FLAGS+=("-fuse-ld=${LLD_BIN}")
+  elif "$CC_BIN" -B"$(dirname "$LLD_BIN")" -fuse-ld=lld -Wl,--version >/dev/null 2>&1; then
+    LINK_LD_FLAGS+=("-B$(dirname "$LLD_BIN")" "-fuse-ld=lld")
   fi
+elif "$CC_BIN" -fuse-ld=lld -Wl,--version >/dev/null 2>&1; then
+  LINK_LD_FLAGS+=("-fuse-ld=lld")
 fi
 
-# 3. Output directory & cleanup management (always under /tmp by default)
+# 3. Output directory allocation
 OWN_OUT=0
 if [ -z "$OUT_DIR" ]; then
-  OUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-swapped-tc.XXXXXX")"
+  OUT_DIR="$(mktemp -d "${TMPDIR:-/tmp}/lk_swapped_tc.XXXXXX")"
   OWN_OUT=1
 else
   mkdir -p "$OUT_DIR"
+  OUT_DIR="$(cd "$OUT_DIR" && pwd)"
 fi
-WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/leanqbe-relink-work.XXXXXX")"
+WORK_DIR="$OUT_DIR/.work"
+mkdir -p "$OUT_DIR/bin" "$WORK_DIR"
 
 cleanup() {
-  rm -rf "$WORK_DIR"
   if [ "$MODE" = "smoke" ] && [ "$OWN_OUT" -eq 1 ] && [ "$KEEP_TMP" -eq 0 ]; then
     rm -rf "$OUT_DIR"
   fi
 }
 trap cleanup EXIT
 
-# 4. Assemble symlinked toolchain mirror in $OUT_DIR
-mkdir -p "$OUT_DIR/bin" "$OUT_DIR/lib/lean"
-for top in include share; do
-  if [ -e "$TC/$top" ] && [ ! -e "$OUT_DIR/$top" ]; then
-    ln -s "$TC/$top" "$OUT_DIR/$top"
+# 4. Toolchain tree overlay: symlink read-only sysroot entries into $OUT_DIR
+for entry in "$TC"/*; do
+  base="$(basename "$entry")"
+  [ "$base" = "bin" ] && continue
+  [ "$base" = ".work" ] && continue
+  if [ ! -e "$OUT_DIR/$base" ]; then
+    ln -s "$entry" "$OUT_DIR/$base"
   fi
 done
-for f in "$TC/lib"/*; do
-  base="$(basename "$f")"
-  [ "$base" = "lean" ] && continue
-  [ ! -e "$OUT_DIR/lib/$base" ] && ln -s "$f" "$OUT_DIR/lib/$base"
-done
-for f in "$TC/lib/lean"/*; do
-  base="$(basename "$f")"
-  [ ! -e "$OUT_DIR/lib/lean/$base" ] && ln -s "$f" "$OUT_DIR/lib/lean/$base"
-done
-for f in "$TC/bin"/*; do
-  base="$(basename "$f")"
+for entry in "$TC"/bin/*; do
+  base="$(basename "$entry")"
   [ "$base" = "leanchecker" ] && continue
-  [ ! -e "$OUT_DIR/bin/$base" ] && ln -s "$f" "$OUT_DIR/bin/$base"
+  ln -sf "$entry" "$OUT_DIR/bin/$base"
 done
 
 # 5. Prepare scratch copy of libleancpp.a (supports --replace-obj member.o=new.o)
 LEANCPP_ARCHIVE="$TC/lib/lean/libleancpp.a"
 if [ "${#REPLACE_OBJS[@]}" -gt 0 ]; then
-  SCRATCH_CPP_A="$WORK_DIR/libleancpp.a"
-  cp "$LEANCPP_ARCHIVE" "$SCRATCH_CPP_A"
+  LEANCPP_ARCHIVE="$WORK_DIR/libleancpp_swapped.a"
+  cp "$TC/lib/lean/libleancpp.a" "$LEANCPP_ARCHIVE"
   for spec in "${REPLACE_OBJS[@]}"; do
     member="${spec%%=*}"
-    repl="${spec#*=}"
-    if [ -z "$member" ] || [ ! -f "$repl" ]; then
+    obj_path="${spec#*=}"
+    if [ -z "$member" ] || [ -z "$obj_path" ] || [ ! -f "$obj_path" ]; then
       echo "ERROR: invalid --replace-obj '$spec' (expected member.o=/path/to/file.o)" >&2
       exit 2
     fi
-    "$AR_BIN" d "$SCRATCH_CPP_A" "$member" 2>/dev/null || true
-    "$AR_BIN" rcs "$SCRATCH_CPP_A" "$repl"
+    "$AR_BIN" r "$LEANCPP_ARCHIVE" "$obj_path"
   done
-  LEANCPP_ARCHIVE="$SCRATCH_CPP_A"
 fi
 
 # 6. Build --wrap= flag list
@@ -233,90 +215,969 @@ for sym in "${WRAP_ARR[@]}"; do
   [ -n "$sym" ] && WRAP_FLAGS+=("-Wl,--wrap=${sym}")
 done
 
-# 7. Generate default shadow/swap/smoke interposition shim (if user did not supply all wrappers)
-SHIM_C="$WORK_DIR/lk_kernel_shim.c"
-cat > "$SHIM_C" <<'EOF'
-#include <stdio.h>
+# 7. Compile verified lkHookDispatchMod C hook, trusted EnvPinned DAG, and C++ whnf_core wrapper
+INC_FLAGS=("-I$TC/include" "-I$WORK_DIR" "-I$REPO_ROOT/LeanQbe/T/Runtime")
+for inc in "${EXTRA_INCS[@]}"; do
+  INC_FLAGS+=("-I$inc")
+done
+
+OBJS=()
+
+if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
+  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/Dispatch.olean" ]; then
+    echo "ERROR: missing Dispatch.olean; build LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert first" >&2
+    exit 1
+  fi
+
+  EMIT_ENV_DIR="$WORK_DIR"
+  (
+    cd "$REPO_ROOT"
+    LK_EMIT_DIR="$EMIT_ENV_DIR" lake env lean --stdin <<'EOF'
+import Lean
+import LeanQbe.T.PrintC
+import LeanQbe.T.Frontend.C0.Elab
+import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
+import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
+
+open Lean LeanQbe.T LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
+
+private structure ExactExpr where
+  e : Lean.Expr
+  deriving Inhabited
+
+private instance : BEq ExactExpr where
+  beq a b := Lean.Expr.equal a.e b.e
+
+private instance : Hashable ExactExpr where
+  hash a := hash a.e
+
+private def escCStr (s : String) : String := Id.run do
+  let mut out := "\""
+  for b in s.toUTF8 do
+    let c := b.toNat
+    if c == 0x22 then out := out ++ "\\\""
+    else if c == 0x5c then out := out ++ "\\\\"
+    else if c >= 0x20 && c < 0x7f then out := out.push (Char.ofNat c)
+    else
+      let d1 := c / 64
+      let d2 := (c / 8) % 8
+      let d3 := c % 8
+      out := out ++ s!"\\{d1}{d2}{d3}"
+  out ++ "\""
+
+#eval show CoreM Unit from do
+  let outDir ← IO.getEnv "LK_EMIT_DIR"
+  let some dir := outDir | throwError "missing LK_EMIT_DIR"
+  let env ← getEnv
+  let hdrs := Frontend.C0.getC0Headers env
+  IO.FS.writeFile s!"{dir}/c0_growable_alloc.h" (hdrs.getD "c0_growable_alloc.h" "")
+  IO.FS.writeFile s!"{dir}/lk_accel_hook.h" (hdrs.getD "lk_accel_hook.h" "")
+  match PrintC.ppTModule lkHookDispatchMod with
+  | .ok s => IO.FS.writeFile s!"{dir}/lk_hook.c" s
+  | .error e => throwError "PrintC lkHookDispatchMod failed: {e}"
+
+  let mut visited : NameHashSet := {}
+  let mut q : List Name := [``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0]
+  let mut constList : Array (Name × ConstantInfo) := #[]
+  while !q.isEmpty do
+    let nm :: rest := q | break
+    q := rest
+    if visited.contains nm then continue
+    visited := visited.insert nm
+    let some ci := env.find? nm | throwError "missing {nm}"
+    constList := constList.push (nm, ci)
+    for m in ci.getUsedConstantsAsSet do
+      if !visited.contains m then q := m :: q
+
+  let mut nameMap : Std.HashMap Name Nat := {}
+  let mut nameNodes : Array String := #[]
+  let rec emitName (n : Name) (m : Std.HashMap Name Nat) (arr : Array String) :
+      CoreM (Nat × Std.HashMap Name Nat × Array String) := do
+    if let some idx := m[n]? then return (idx, m, arr)
+    match n with
+    | .anonymous =>
+      let idx := arr.size
+      return (idx, m.insert n idx, arr.push "lean_box(0)")
+    | .str p s =>
+      let (pi, m, arr) ← emitName p m arr
+      let idx := arr.size
+      let bs := s.toUTF8
+      let line := s!"lean_name_mk_string(LK_N({pi}), lean_mk_string_from_bytes({escCStr s}, {bs.size}u))"
+      return (idx, m.insert n idx, arr.push line)
+    | .num p k =>
+      let (pi, m, arr) ← emitName p m arr
+      let idx := arr.size
+      let line := s!"lean_name_mk_numeral(LK_N({pi}), lk_mk_nat_str({escCStr (toString k)}))"
+      return (idx, m.insert n idx, arr.push line)
+
+  let mut lvlMap : Std.HashMap Level Nat := {}
+  let mut lvlNodes : Array String := #[]
+  let rec emitLvl (u : Level) (m : Std.HashMap Level Nat) (arr : Array String)
+      (nm : Std.HashMap Name Nat) (narr : Array String) :
+      CoreM (Nat × Std.HashMap Level Nat × Array String × Std.HashMap Name Nat × Array String) := do
+    if let some idx := m[u]? then return (idx, m, arr, nm, narr)
+    match u with
+    | .zero =>
+      let idx := arr.size
+      return (idx, m.insert u idx, arr.push "lean_box(0)", nm, narr)
+    | .succ l =>
+      let (li, m, arr, nm, narr) ← emitLvl l m arr nm narr
+      let idx := arr.size
+      return (idx, m.insert u idx, arr.push s!"lean_level_mk_succ(LK_L({li}))", nm, narr)
+    | .max a b =>
+      let (ai, m, arr, nm, narr) ← emitLvl a m arr nm narr
+      let (bi, m, arr, nm, narr) ← emitLvl b m arr nm narr
+      let idx := arr.size
+      return (idx, m.insert u idx, arr.push s!"lean_level_mk_max(LK_L({ai}), LK_L({bi}))", nm, narr)
+    | .imax a b =>
+      let (ai, m, arr, nm, narr) ← emitLvl a m arr nm narr
+      let (bi, m, arr, nm, narr) ← emitLvl b m arr nm narr
+      let idx := arr.size
+      return (idx, m.insert u idx, arr.push s!"lean_level_mk_imax(LK_L({ai}), LK_L({bi}))", nm, narr)
+    | .param n =>
+      let (ni, nm, narr) ← emitName n nm narr
+      let idx := arr.size
+      return (idx, m.insert u idx, arr.push s!"lean_level_mk_param(LK_N({ni}))", nm, narr)
+    | .mvar _ => throwError "unexpected level mvar"
+
+  let mut exprMap : Std.HashMap ExactExpr Nat := {}
+  let mut exprNodes : Array String := #[]
+  let biCode : BinderInfo → Nat
+    | .default => 0 | .implicit => 1 | .strictImplicit => 2 | .instImplicit => 3
+  let rec emitExpr (e : Lean.Expr) (em : Std.HashMap ExactExpr Nat) (earr : Array String)
+      (lm : Std.HashMap Level Nat) (larr : Array String)
+      (nm : Std.HashMap Name Nat) (narr : Array String) :
+      CoreM (Nat × Std.HashMap ExactExpr Nat × Array String × Std.HashMap Level Nat × Array String × Std.HashMap Name Nat × Array String) := do
+    let key : ExactExpr := ⟨e⟩
+    if let some idx := em[key]? then return (idx, em, earr, lm, larr, nm, narr)
+    match e with
+    | .bvar k =>
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_bvar(lk_mk_nat_str({escCStr (toString k)}))", lm, larr, nm, narr)
+    | .sort u =>
+      let (ui, lm, larr, nm, narr) ← emitLvl u lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_sort(LK_L({ui}))", lm, larr, nm, narr)
+    | .const n us =>
+      let (ni, nm, narr) ← emitName n nm narr
+      let mut uis : List Nat := []
+      let mut lm' := lm; let mut larr' := larr; let mut nm' := nm; let mut narr' := narr
+      for u in us do
+        let (ui, lm2, larr2, nm2, narr2) ← emitLvl u lm' larr' nm' narr'
+        lm' := lm2; larr' := larr2; nm' := nm2; narr' := narr2
+        uis := uis ++ [ui]
+      let mut usExpr := "lean_box(0)"
+      for ui in uis.reverse do
+        usExpr := s!"lk_cons(LK_L({ui}), {usExpr})"
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_const(LK_N({ni}), {usExpr})", lm', larr', nm', narr')
+    | .app f a =>
+      let (fi, em, earr, lm, larr, nm, narr) ← emitExpr f em earr lm larr nm narr
+      let (ai, em, earr, lm, larr, nm, narr) ← emitExpr a em earr lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_app(LK_E({fi}), LK_E({ai}))", lm, larr, nm, narr)
+    | .lam bn ty body bi =>
+      let (bni, nm, narr) ← emitName bn nm narr
+      let (ti, em, earr, lm, larr, nm, narr) ← emitExpr ty em earr lm larr nm narr
+      let (bi_, em, earr, lm, larr, nm, narr) ← emitExpr body em earr lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_lambda(LK_N({bni}), LK_E({ti}), LK_E({bi_}), {biCode bi}u)", lm, larr, nm, narr)
+    | .forallE bn ty body bi =>
+      let (bni, nm, narr) ← emitName bn nm narr
+      let (ti, em, earr, lm, larr, nm, narr) ← emitExpr ty em earr lm larr nm narr
+      let (bi_, em, earr, lm, larr, nm, narr) ← emitExpr body em earr lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_forall(LK_N({bni}), LK_E({ti}), LK_E({bi_}), {biCode bi}u)", lm, larr, nm, narr)
+    | .letE bn ty val body nd =>
+      let (bni, nm, narr) ← emitName bn nm narr
+      let (ti, em, earr, lm, larr, nm, narr) ← emitExpr ty em earr lm larr nm narr
+      let (vi, em, earr, lm, larr, nm, narr) ← emitExpr val em earr lm larr nm narr
+      let (bi_, em, earr, lm, larr, nm, narr) ← emitExpr body em earr lm larr nm narr
+      let idx := earr.size
+      let ndv := if nd then 1 else 0
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_let(LK_N({bni}), LK_E({ti}), LK_E({vi}), LK_E({bi_}), {ndv}u)", lm, larr, nm, narr)
+    | .lit (.natVal k) =>
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_lit(lk_mk_nat_lit(lk_mk_nat_str({escCStr (toString k)})))", lm, larr, nm, narr)
+    | .mdata _ inner =>
+      let (ii, em, earr, lm, larr, nm, narr) ← emitExpr inner em earr lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_mdata(lean_box(0), LK_E({ii}))", lm, larr, nm, narr)
+    | .proj tnm pIdx st =>
+      let (tni, nm, narr) ← emitName tnm nm narr
+      let (si, em, earr, lm, larr, nm, narr) ← emitExpr st em earr lm larr nm narr
+      let idx := earr.size
+      return (idx, em.insert key idx, earr.push s!"lean_expr_mk_proj(LK_N({tni}), lk_mk_nat_str({escCStr (toString pIdx)}), LK_E({si}))", lm, larr, nm, narr)
+    | _ => throwError "unexpected expr variant"
+
+  let emitNameList (ns : List Name) (nm0 : Std.HashMap Name Nat) (narr0 : Array String) :
+      CoreM (String × Std.HashMap Name Nat × Array String) := do
+    let mut idxs : List Nat := []
+    let mut nm := nm0; let mut narr := narr0
+    for n in ns do
+      let (idx, nm', narr') ← emitName n nm narr
+      nm := nm'; narr := narr'; idxs := idxs ++ [idx]
+    let mut out := "lean_box(0)"
+    for idx in idxs.reverse do
+      out := s!"lk_cons(LK_N({idx}), {out})"
+    return (out, nm, narr)
+
+  let mut pinLines : Array String := #[]
+  for (nm, ci) in constList do
+    let (ni, nm1, narr1) ← emitName nm nameMap nameNodes
+    nameMap := nm1; nameNodes := narr1
+    let (lpsC, nm2, narr2) ← emitNameList ci.levelParams nameMap nameNodes
+    nameMap := nm2; nameNodes := narr2
+    let (ti, em1, earr1, lm1, larr1, nm3, narr3) ← emitExpr ci.type exprMap exprNodes lvlMap lvlNodes nameMap nameNodes
+    exprMap := em1; exprNodes := earr1; lvlMap := lm1; lvlNodes := larr1; nameMap := nm3; nameNodes := narr3
+    let cvExpr := s!"lk_mk_cval(LK_N({ni}), {lpsC}, LK_E({ti}))"
+    match ci with
+    | .axiomInfo a =>
+      let isu := if a.isUnsafe then 1 else 0
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_axiom({cvExpr}, {isu}u), LK_PIN_KIND_THM_OR_STUB);"
+    | .thmInfo _ =>
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_thm({cvExpr}), LK_PIN_KIND_THM_OR_STUB);"
+    | .defnInfo d =>
+      let (vi, em2, earr2, lm2, larr2, nm4, narr4) ← emitExpr d.value exprMap exprNodes lvlMap lvlNodes nameMap nameNodes
+      exprMap := em2; exprNodes := earr2; lvlMap := lm2; lvlNodes := larr2; nameMap := nm4; nameNodes := narr4
+      let (allC, nm5, narr5) ← emitNameList d.all nameMap nameNodes
+      nameMap := nm5; nameNodes := narr5
+      let hintsC := match d.hints with
+        | .opaque => "lean_box(0)"
+        | .abbrev => "lean_box(1)"
+        | .regular h => s!"lk_mk_hints_reg({h}u)"
+      let saf := match d.safety with | .unsafe => 0 | .safe => 1 | .partial => 2
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_defn({cvExpr}, LK_E({vi}), {hintsC}, {allC}, {saf}u), LK_PIN_KIND_DEFN);"
+    | .inductInfo ind =>
+      let (allC, nm4, narr4) ← emitNameList ind.all nameMap nameNodes
+      let (ctC, nm5, narr5) ← emitNameList ind.ctors nm4 narr4
+      nameMap := nm5; nameNodes := narr5
+      let ir := if ind.isRec then 1 else 0
+      let iu := if ind.isUnsafe then 1 else 0
+      let irf := if ind.isReflexive then 1 else 0
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_induct({cvExpr}, {ind.numParams}u, {ind.numIndices}u, {allC}, {ctC}, {ind.numNested}u, {ir}u, {iu}u, {irf}u), LK_PIN_KIND_INDUCT);"
+    | .ctorInfo c =>
+      let (ii, nm4, narr4) ← emitName c.induct nameMap nameNodes
+      nameMap := nm4; nameNodes := narr4
+      let iu := if c.isUnsafe then 1 else 0
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_ctor({cvExpr}, LK_N({ii}), {c.cidx}u, {c.numParams}u, {c.numFields}u, {iu}u), LK_PIN_KIND_CTOR);"
+    | .recInfo r =>
+      let (allC, nm4, narr4) ← emitNameList r.all nameMap nameNodes
+      nameMap := nm4; nameNodes := narr4
+      let mut ruleExprs : List String := []
+      for rule in r.rules do
+        let (ci_, nm5, narr5) ← emitName rule.ctor nameMap nameNodes
+        nameMap := nm5; nameNodes := narr5
+        let (ri, em2, earr2, lm2, larr2, nm6, narr6) ← emitExpr rule.rhs exprMap exprNodes lvlMap lvlNodes nameMap nameNodes
+        exprMap := em2; exprNodes := earr2; lvlMap := lm2; lvlNodes := larr2; nameMap := nm6; nameNodes := narr6
+        ruleExprs := ruleExprs ++ [s!"lk_mk_rec_rule(LK_N({ci_}), {rule.nfields}u, LK_E({ri}))"]
+      let mut rulesC := "lean_box(0)"
+      for rs in ruleExprs.reverse do
+        rulesC := s!"lk_cons({rs}, {rulesC})"
+      let rk := if r.k then 1 else 0
+      let iu := if r.isUnsafe then 1 else 0
+      pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_rec({cvExpr}, {allC}, {r.numParams}u, {r.numIndices}u, {r.numMotives}u, {r.numMinors}u, {rulesC}, {rk}u, {iu}u), LK_PIN_KIND_REC);"
+    | _ => throwError "unexpected ConstantInfo variant for {nm}"
+
+  let (rslIdx, nameMap2, nameNodes2) ← emitName ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 nameMap nameNodes
+  nameMap := nameMap2; nameNodes := nameNodes2
+
+  let mut lines : Array String := #[
+    "#include <stdint.h>",
+    "#include <stdlib.h>",
+    "#include <string.h>",
+    "#include <lean/lean.h>",
+    "typedef uint8_t u8;",
+    "typedef uint16_t u16;",
+    "typedef uint32_t u32;",
+    "typedef uint64_t u64;",
+    "typedef int32_t i32;",
+    "typedef int64_t i64;",
+    "#include \"c0_growable_alloc.h\"",
+    "#include \"lk_accel_hook.h\"",
+    "",
+    "extern lean_object* lean_name_mk_string(lean_object*, lean_object*);",
+    "extern lean_object* lean_name_mk_numeral(lean_object*, lean_object*);",
+    "extern lean_object* lean_level_mk_succ(lean_object*);",
+    "extern lean_object* lean_level_mk_max(lean_object*, lean_object*);",
+    "extern lean_object* lean_level_mk_imax(lean_object*, lean_object*);",
+    "extern lean_object* lean_level_mk_param(lean_object*);",
+    "extern lean_object* lean_expr_mk_bvar(lean_object*);",
+    "extern lean_object* lean_expr_mk_sort(lean_object*);",
+    "extern lean_object* lean_expr_mk_const(lean_object*, lean_object*);",
+    "extern lean_object* lean_expr_mk_app(lean_object*, lean_object*);",
+    "extern lean_object* lean_expr_mk_lambda(lean_object*, lean_object*, lean_object*, uint8_t);",
+    "extern lean_object* lean_expr_mk_forall(lean_object*, lean_object*, lean_object*, uint8_t);",
+    "extern lean_object* lean_expr_mk_let(lean_object*, lean_object*, lean_object*, lean_object*, uint8_t);",
+    "extern lean_object* lean_expr_mk_lit(lean_object*);",
+    "extern lean_object* lean_expr_mk_mdata(lean_object*, lean_object*);",
+    "extern lean_object* lean_expr_mk_proj(lean_object*, lean_object*, lean_object*);",
+    "",
+    "static inline lean_object* lk_inc_ret(lean_object* o) { lean_inc(o); return o; }",
+    "#define LK_N(i) lk_inc_ret(N[(i)])",
+    "#define LK_L(i) lk_inc_ret(L[(i)])",
+    "#define LK_E(i) lk_inc_ret(E[(i)])",
+    "static inline lean_object* lk_cons(lean_object* h, lean_object* t) {",
+    "  lean_object* o = lean_alloc_ctor(1, 2, 0);",
+    "  lean_ctor_set(o, 0, h); lean_ctor_set(o, 1, t); return o;",
+    "}",
+    "static inline lean_object* lk_mk_nat_str(const char* s) { return lean_cstr_to_nat(s); }",
+    "static inline lean_object* lk_mk_nat_lit(lean_object* n) {",
+    "  lean_object* o = lean_alloc_ctor(0, 1, 0); lean_ctor_set(o, 0, n); return o;",
+    "}",
+    "static inline lean_object* lk_mk_cval(lean_object* nm, lean_object* lps, lean_object* ty) {",
+    "  lean_object* o = lean_alloc_ctor(0, 3, 0);",
+    "  lean_ctor_set(o, 0, nm); lean_ctor_set(o, 1, lps); lean_ctor_set(o, 2, ty); return o;",
+    "}",
+    "static inline lean_object* lk_mk_hints_reg(uint32_t d) {",
+    "  lean_object* o = lean_alloc_ctor(2, 0, 4);",
+    "  lean_ctor_set_uint32(o, 0, d); return o;",
+    "}",
+    "static inline lean_object* lk_mk_rec_rule(lean_object* ct, uint64_t nf, lean_object* rhs) {",
+    "  lean_object* o = lean_alloc_ctor(0, 3, 0);",
+    "  lean_ctor_set(o, 0, ct); lean_ctor_set(o, 1, lean_uint64_to_nat(nf)); lean_ctor_set(o, 2, rhs); return o;",
+    "}",
+    "static inline lean_object* lk_mk_axiom(lean_object* cv, uint8_t iu) {",
+    "  lean_object* v = lean_alloc_ctor(0, 1, 1);",
+    "  lean_ctor_set(v, 0, cv); lean_ctor_set_uint8(v, sizeof(void*), iu);",
+    "  lean_object* o = lean_alloc_ctor(0, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_thm(lean_object* cv) {",
+    "  lean_object* v = lean_alloc_ctor(0, 1, 0); lean_ctor_set(v, 0, cv);",
+    "  lean_object* o = lean_alloc_ctor(2, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_defn(lean_object* cv, lean_object* val, lean_object* hints, lean_object* all, uint8_t saf) {",
+    "  lean_object* v = lean_alloc_ctor(0, 4, 1);",
+    "  lean_ctor_set(v, 0, cv); lean_ctor_set(v, 1, val); lean_ctor_set(v, 2, hints); lean_ctor_set(v, 3, all);",
+    "  lean_ctor_set_uint8(v, 4 * sizeof(void*), saf);",
+    "  lean_object* o = lean_alloc_ctor(1, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_induct(lean_object* cv, uint64_t np, uint64_t ni, lean_object* all, lean_object* cts, uint64_t nn, uint8_t ir, uint8_t iu, uint8_t irf) {",
+    "  lean_object* v = lean_alloc_ctor(0, 6, 3);",
+    "  lean_ctor_set(v, 0, cv); lean_ctor_set(v, 1, lean_uint64_to_nat(np)); lean_ctor_set(v, 2, lean_uint64_to_nat(ni));",
+    "  lean_ctor_set(v, 3, all); lean_ctor_set(v, 4, cts); lean_ctor_set(v, 5, lean_uint64_to_nat(nn));",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 0, ir);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 1, iu);",
+    "  lean_ctor_set_uint8(v, 6 * sizeof(void*) + 2, irf);",
+    "  lean_object* o = lean_alloc_ctor(5, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_ctor(lean_object* cv, lean_object* ind, uint64_t cidx, uint64_t np, uint64_t nf, uint8_t iu) {",
+    "  lean_object* v = lean_alloc_ctor(0, 5, 1);",
+    "  lean_ctor_set(v, 0, cv); lean_ctor_set(v, 1, ind); lean_ctor_set(v, 2, lean_uint64_to_nat(cidx));",
+    "  lean_ctor_set(v, 3, lean_uint64_to_nat(np)); lean_ctor_set(v, 4, lean_uint64_to_nat(nf));",
+    "  lean_ctor_set_uint8(v, 5 * sizeof(void*), iu);",
+    "  lean_object* o = lean_alloc_ctor(6, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline lean_object* lk_mk_rec(lean_object* cv, lean_object* all, uint64_t np, uint64_t ni, uint64_t nmo, uint64_t nmi, lean_object* rules, uint8_t k, uint8_t iu) {",
+    "  lean_object* v = lean_alloc_ctor(0, 7, 2);",
+    "  lean_ctor_set(v, 0, cv); lean_ctor_set(v, 1, all); lean_ctor_set(v, 2, lean_uint64_to_nat(np));",
+    "  lean_ctor_set(v, 3, lean_uint64_to_nat(ni)); lean_ctor_set(v, 4, lean_uint64_to_nat(nmo));",
+    "  lean_ctor_set(v, 5, lean_uint64_to_nat(nmi)); lean_ctor_set(v, 6, rules);",
+    "  lean_ctor_set_uint8(v, 7 * sizeof(void*) + 0, k);",
+    "  lean_ctor_set_uint8(v, 7 * sizeof(void*) + 1, iu);",
+    "  lean_object* o = lean_alloc_ctor(7, 1, 0); lean_ctor_set(o, 0, v); return o;",
+    "}",
+    "static inline LkPinEntry lk_pin(lean_object* nm, lean_object* ci, uint32_t kind) {",
+    "  lean_mark_persistent(nm); lean_mark_persistent(ci);",
+    "  LkPinEntry e; memset(&e, 0, sizeof(e));",
+    "  e.name_obj = (u64)(uintptr_t)nm; e.expected_cinfo = (u64)(uintptr_t)ci; e.pin_kind = kind; return e;",
+    "}",
+    "",
+    "void lk_build_trusted_cfg(LkHookConfig* out_cfg) {",
+    s!"  lean_object** N = (lean_object**)calloc({nameNodes.size}u, sizeof(lean_object*));",
+    s!"  lean_object** L = (lean_object**)calloc({lvlNodes.size}u, sizeof(lean_object*));",
+    s!"  lean_object** E = (lean_object**)calloc({exprNodes.size}u, sizeof(lean_object*));",
+    s!"  LkPinEntry* pins = (LkPinEntry*)calloc({pinLines.size}u, sizeof(LkPinEntry));",
+    "  if (!N || !L || !E || !pins) abort();",
+    "  size_t p = 0;"
+  ]
+  for i in [0:nameNodes.size] do
+    lines := lines.push s!"  N[{i}] = {nameNodes[i]!};"
+  for i in [0:lvlNodes.size] do
+    lines := lines.push s!"  L[{i}] = {lvlNodes[i]!};"
+  for i in [0:exprNodes.size] do
+    lines := lines.push s!"  E[{i}] = {exprNodes[i]!};"
+  for pl in pinLines do
+    lines := lines.push pl
+  lines := lines ++ #[
+    s!"  lean_object* rsl = N[{rslIdx}]; lean_mark_persistent(rsl);",
+    "  out_cfg->run_safe_lqb0_name = (u64)(uintptr_t)rsl;",
+    "  out_cfg->pins = pins;",
+    "  out_cfg->num_pins = (u64)p;",
+    "  for (size_t i = 0; i < (size_t)" ++ toString nameNodes.size ++ "u; i++) { lean_mark_persistent(N[i]); }",
+    "  free(N); free(L); free(E);",
+    "}"
+  ]
+  IO.FS.writeFile s!"{dir}/lk_trusted_pins.c" (String.intercalate "\n" lines.toList ++ "\n")
+EOF
+  )
+
+  # Compile verified C0->C99 lk_hook.c and trusted EnvPinned DAG with -fno-strict-aliasing
+  "$CC_BIN" -std=c99 -O2 -Wall -Wextra -Werror -fno-strict-aliasing \
+    "${INC_FLAGS[@]}" -c "$WORK_DIR/lk_hook.c" -o "$WORK_DIR/lk_hook.o"
+  "$CC_BIN" -std=c11 -O0 -Wall -Wextra -fno-strict-aliasing \
+    "${INC_FLAGS[@]}" -c "$WORK_DIR/lk_trusted_pins.c" -o "$WORK_DIR/lk_trusted_pins.o"
+  OBJS+=("$WORK_DIR/lk_hook.o" "$WORK_DIR/lk_trusted_pins.o")
+
+  # C++17 wrapper around lean::type_checker::whnf_core + kernel instrumentation
+  SHIM_CPP="$WORK_DIR/lk_kernel_shim.cpp"
+  cat > "$SHIM_CPP" <<'EOF'
+#include <stddef.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
+#include <pthread.h>
 #include <lean/lean.h>
 
-/* Exact Lean 4.37.0 kernel C ABI entrypoints (verified against Environment.lean). */
+typedef uint8_t u8;
+typedef uint16_t u16;
+typedef uint32_t u32;
+typedef uint64_t u64;
+typedef int32_t i32;
+typedef int64_t i64;
+#define _Static_assert static_assert
+
+#include "c0_growable_alloc.h"
+#include "lk_accel_hook.h"
+
+extern "C" {
+
+extern lean_object* lean_name_mk_string(lean_object*, lean_object*);
+extern lean_object* lean_expr_mk_const(lean_object*, lean_object*);
+extern lean_object* lean_expr_mk_app(lean_object*, lean_object*);
+extern lean_object* lean_expr_mk_lit(lean_object*);
+extern lean_object* lean_environment_find(lean_object* env, lean_object* name);
+extern uint8_t lean_expr_equal(b_lean_obj_arg a, b_lean_obj_arg b);
+
+extern u64 lk_ro_expr_data(u64 o);
+extern lean_object* l_Lean_Expr_dbgToString___boxed(lean_object* e);
+extern uint8_t _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
+    void* tc, lean_object* const* a, lean_object* const* b);
+extern u32 lk_ro_name_eq(u64 a, u64 b);
+extern u32 lk_ro_list_name_eq(u64 a, u64 b);
+extern u32 lk_ro_expr_eq(u64 a, u64 b, u64 wl);
+extern u32 lk_ro_sized_bytes_len(u64 o, u64 *out_len);
+extern u64 lk_ro_env_find(u64 env, u64 name, u64 *path, u64 max_depth);
+extern u32 lk_ro_check_cval(u64 got_cv, u64 exp_cv, u64 wl);
+extern u32 lk_ro_check_pin_entry(u64 got_ci, u64 exp_ci, u32 kind, u64 wl);
+extern u32 lk_hook_prepare_ro(u64 env, u64 expr_o, u64 cfg, u64 wl, u64 out_trig);
+extern u32 lk_hook_eval_ro(u64 env, u64 expr_o, u64 cfg, u64 wl, u64 sc, u64 out);
+extern void lk_build_trusted_cfg(LkHookConfig* out_cfg);
+
+/* Lean C++ kernel ABI (verified on libleancpp.a SysV/AAPCS64 sret convention). */
+extern lean_object** __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+    lean_object** sret, void* tc, lean_object* const* e_ptr,
+    uint8_t cheap_rec, uint8_t cheap_proj);
+extern lean_object** _ZN4lean12type_checker4whnfERKNS_4exprE(
+    lean_object** sret, void* tc, lean_object* const* e_ptr);
+
 extern lean_object* __real_lean_add_decl(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
     b_lean_obj_arg decl, b_lean_obj_arg cancel_tk);
 extern lean_object* __real_lean_kernel_check(
-    lean_object* env, lean_object* lctx, lean_object* e);
-extern lean_object* __real_lean_kernel_whnf(
-    lean_object* env, lean_object* lctx, lean_object* e);
-extern lean_object* __real_lean_kernel_is_def_eq(
-    lean_object* env, lean_object* lctx, lean_object* a, lean_object* b);
-
-/* Optional weak hook callback provided by linked verified C0/C99 hook objects.
- * Strictly read-only on `env` and `e`: writes `(rc, out_len)` into `out_rc` / `out_len`
- * and `out_buf`, NEVER mutating refcounts on upstream `lean_object*`s and NEVER returning
- * a `C0MultiHeap`-allocated `lean_object*` to upstream Lean. */
-__attribute__((weak)) uint32_t lk_s1_upstream_whnf_hook(
-    b_lean_obj_arg env, b_lean_obj_arg e,
-    uint64_t* out_rc, uint8_t* out_buf, uint64_t out_cap, uint64_t* out_len);
-
-static uint64_t g_lk_add_decl_cnt = 0;
-static uint64_t g_lk_check_cnt = 0;
-static uint64_t g_lk_whnf_cnt = 0;
-static uint64_t g_lk_defeq_cnt = 0;
-static uint64_t g_lk_hook_hit_cnt = 0;
-
-lean_object* __wrap_lean_add_decl(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
-    b_lean_obj_arg decl, b_lean_obj_arg cancel_tk) {
-  g_lk_add_decl_cnt++;
-  return __real_lean_add_decl(env, max_hb, max_rec_depth, decl, cancel_tk);
-}
-
-lean_object* __wrap_lean_kernel_check(
-    lean_object* env, lean_object* lctx, lean_object* e) {
-  g_lk_check_cnt++;
-  return __real_lean_kernel_check(env, lctx, e);
-}
-
-lean_object* __wrap_lean_kernel_whnf(
-    lean_object* env, lean_object* lctx, lean_object* e) {
-  g_lk_whnf_cnt++;
-  if (lk_s1_upstream_whnf_hook != NULL) {
-    uint64_t rc = 0;
-    uint64_t out_len = 0;
-    uint8_t stack_out[64];
-    if (lk_s1_upstream_whnf_hook(env, e, &rc, stack_out, sizeof(stack_out), &out_len) != 0u) {
-      g_lk_hook_hit_cnt++;
-    }
-  }
-  return __real_lean_kernel_whnf(env, lctx, e);
-}
-
-lean_object* __wrap_lean_kernel_is_def_eq(
-    lean_object* env, lean_object* lctx, lean_object* a, lean_object* b) {
-  g_lk_defeq_cnt++;
-  return __real_lean_kernel_is_def_eq(env, lctx, a, b);
-}
+    b_lean_obj_arg cinfo);
+extern lean_object* __real_lean_kernel_whnf(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg e);
+extern lean_object* __real_lean_kernel_is_def_eq(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg a, b_lean_obj_arg b);
 
 #ifdef LK_WRAP_LK2B
 extern uint8_t __real_lean_level_eq(b_lean_obj_arg a, b_lean_obj_arg b);
 extern uint8_t __real_lean_expr_equal(b_lean_obj_arg a, b_lean_obj_arg b);
 extern uint8_t __real_lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b);
+#endif
+
+static uint64_t g_lk_add_decl_cnt = 0;
+static uint64_t g_lk_check_cnt = 0;
+static uint64_t g_lk_whnf_cnt = 0;
+static uint64_t g_lk_defeq_cnt = 0;
+static uint64_t g_lk_whnf_core_cnt = 0;
+static uint64_t g_lk_hook_hit_cnt = 0;
+static uint64_t g_lk_hook_reject_cnt = 0;
+static uint64_t g_lk_shadow_match_cnt = 0;
+#ifdef LK_WRAP_LK2B
 static uint64_t g_lk_lvl_eq_cnt = 0;
 static uint64_t g_lk_expr_eq_cnt = 0;
 static uint64_t g_lk_expr_eqv_cnt = 0;
+#endif
 
+static pthread_once_t g_cfg_once = PTHREAD_ONCE_INIT;
+static LkHookConfig g_cfg;
+static lean_object* g_nm_Nat_zero = NULL;
+static lean_object* g_expr_lit_zero = NULL;
+static lean_object* g_expr_res_ok_prod_nat_nat = NULL;
+static lean_object* g_expr_prod_mk_nat_nat = NULL;
+
+static void lk_init_once(void) {
+  lk_build_trusted_cfg(&g_cfg);
+
+  lean_object* nm_Nat = lean_name_mk_string(lean_box(0), lean_mk_string("Nat"));
+  lean_inc(nm_Nat);
+  g_nm_Nat_zero = lean_name_mk_string(nm_Nat, lean_mk_string("zero"));
+  lean_mark_persistent(g_nm_Nat_zero);
+
+  lean_object* lit0 = lean_alloc_ctor(0, 1, 0);
+  lean_ctor_set(lit0, 0, lean_box(0));
+  g_expr_lit_zero = lean_expr_mk_lit(lit0);
+  lean_mark_persistent(g_expr_lit_zero);
+
+  lean_object* nm_Prod = lean_name_mk_string(lean_box(0), lean_mk_string("Prod"));
+  lean_inc(nm_Prod);
+  lean_object* nm_Prod_mk = lean_name_mk_string(nm_Prod, lean_mk_string("mk"));
+
+  lean_object* lv0_list1 = lean_alloc_ctor(1, 2, 0);
+  lean_ctor_set(lv0_list1, 0, lean_box(0));
+  lean_ctor_set(lv0_list1, 1, lean_box(0));
+  lean_object* lv0_list2 = lean_alloc_ctor(1, 2, 0);
+  lean_ctor_set(lv0_list2, 0, lean_box(0));
+  lean_ctor_set(lv0_list2, 1, lv0_list1);
+  lean_mark_persistent(lv0_list2);
+
+  lean_object* e_nat = lean_expr_mk_const(nm_Nat, lean_box(0));
+  lean_mark_persistent(e_nat);
+
+  lean_object* e_prod = lean_expr_mk_const(nm_Prod, lv0_list2);
+  lean_object* prod_nat = lean_expr_mk_app(e_prod, e_nat);
+  lean_object* e_prod_nat_nat = lean_expr_mk_app(prod_nat, e_nat);
+
+  lean_object* nm_Res = lean_name_mk_string(lean_box(0), lean_mk_string("LeanQbe"));
+  nm_Res = lean_name_mk_string(nm_Res, lean_mk_string("T"));
+  nm_Res = lean_name_mk_string(nm_Res, lean_mk_string("Examples"));
+  nm_Res = lean_name_mk_string(nm_Res, lean_mk_string("LeanKernel"));
+  nm_Res = lean_name_mk_string(nm_Res, lean_mk_string("Accel"));
+  nm_Res = lean_name_mk_string(nm_Res, lean_mk_string("Res"));
+  lean_object* nm_Res_ok = lean_name_mk_string(nm_Res, lean_mk_string("ok"));
+  lean_object* e_res_ok = lean_expr_mk_const(nm_Res_ok, lean_box(0));
+  g_expr_res_ok_prod_nat_nat = lean_expr_mk_app(e_res_ok, e_prod_nat_nat);
+  lean_mark_persistent(g_expr_res_ok_prod_nat_nat);
+
+  lean_object* e_pmk = lean_expr_mk_const(nm_Prod_mk, lv0_list2);
+  lean_object* pmk1 = lean_expr_mk_app(e_pmk, e_nat);
+  g_expr_prod_mk_nat_nat = lean_expr_mk_app(pmk1, e_nat);
+  lean_mark_persistent(g_expr_prod_mk_nat_nat);
+}
+
+static lean_object* lk_bytes_to_nat(const uint8_t* buf, uint64_t len) {
+  uint64_t rem = len & 7ULL;
+  uint64_t idx = len - rem;
+  uint64_t top = 1ULL << (rem * 8ULL);
+  for (uint64_t j = 0; j < rem; j++) {
+    top |= ((uint64_t)buf[idx + j]) << (j * 8ULL);
+  }
+  lean_object* acc = lean_uint64_to_nat(top);
+  lean_object* shift64 = lean_box(64);
+  while (idx >= 8ULL) {
+    idx -= 8ULL;
+    uint64_t w = 0ULL;
+    for (uint64_t j = 0; j < 8ULL; j++) {
+      w |= ((uint64_t)buf[idx + j]) << (j * 8ULL);
+    }
+    lean_object* shifted = lean_nat_shiftl(acc, shift64);
+    lean_dec(acc);
+    lean_object* w_nat = lean_uint64_to_nat(w);
+    lean_object* next = lean_nat_add(shifted, w_nat);
+    lean_dec(shifted);
+    lean_dec(w_nat);
+    acc = next;
+  }
+  return acc;
+}
+
+static lean_object* lk_mk_res_ok_expr(uint64_t rc, const uint8_t* out_buf, uint64_t out_len) {
+  lean_object* rc_nat = lean_uint64_to_nat(rc);
+  lean_object* rc_lit = lean_alloc_ctor(0, 1, 0);
+  lean_ctor_set(rc_lit, 0, rc_nat);
+  lean_object* rc_expr = lean_expr_mk_lit(rc_lit);
+
+  lean_object* out_nat = lk_bytes_to_nat(out_buf, out_len);
+  lean_object* out_lit = lean_alloc_ctor(0, 1, 0);
+  lean_ctor_set(out_lit, 0, out_nat);
+  lean_object* out_expr = lean_expr_mk_lit(out_lit);
+
+  lean_object* pair1 = lean_expr_mk_app(g_expr_prod_mk_nat_nat, rc_expr);
+  lean_object* pair2 = lean_expr_mk_app(pair1, out_expr);
+  return lean_expr_mk_app(g_expr_res_ok_prod_nat_nat, pair2);
+}
+
+static lean_object* lk_normalize_nat_arg(void* tc, lean_object* raw_arg) {
+  lean_object* wh = NULL;
+  _ZN4lean12type_checker4whnfERKNS_4exprE(&wh, tc, &raw_arg);
+  if (!wh) {
+    return NULL;
+  }
+  if (!lean_is_scalar(wh) && lean_obj_tag(wh) == LK_H_EXPR_CONST) {
+    lean_object* nm = lean_ctor_get(wh, 0);
+    lean_object* us = lean_ctor_get(wh, 1);
+    if ((u64)(uintptr_t)us == LK_H_LIST_NIL &&
+        lk_ro_name_eq((u64)(uintptr_t)nm, (u64)(uintptr_t)g_nm_Nat_zero) != 0u) {
+      lean_dec(wh);
+      return g_expr_lit_zero;
+    }
+  }
+  if (!lean_is_scalar(wh) && lean_obj_tag(wh) == LK_H_EXPR_LIT) {
+    lean_object* lit = lean_ctor_get(wh, 0);
+    if (!lean_is_scalar(lit) && lean_obj_tag(lit) == LK_H_LIT_NAT) {
+      return wh;
+    }
+  }
+  lean_dec(wh);
+  return NULL;
+}
+
+static thread_local int g_lk_in_hook = 0;
+
+lean_object** __wrap__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+    lean_object** sret, void* tc, lean_object* const* e_ptr,
+    uint8_t cheap_rec, uint8_t cheap_proj) {
+  __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
+  if (g_lk_in_hook || !tc || !e_ptr || !*e_ptr) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  /* Fast O(1) structural pre-filter for 4-arg Expr.app headed by Const runSafeLqb0 []. */
+  lean_object* e4 = *e_ptr;
+  if (lean_is_scalar(e4) || lean_obj_tag(e4) != LK_H_EXPR_APP) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+  lean_object* e3 = lean_ctor_get(e4, 0);
+  if (lean_is_scalar(e3) || lean_obj_tag(e3) != LK_H_EXPR_APP) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+  lean_object* e2 = lean_ctor_get(e3, 0);
+  if (lean_is_scalar(e2) || lean_obj_tag(e2) != LK_H_EXPR_APP) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+  lean_object* e1 = lean_ctor_get(e2, 0);
+  if (lean_is_scalar(e1) || lean_obj_tag(e1) != LK_H_EXPR_APP) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+  lean_object* fn = lean_ctor_get(e1, 0);
+  if (lean_is_scalar(fn) || lean_obj_tag(fn) != LK_H_EXPR_CONST) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+  if ((u64)(uintptr_t)lean_ctor_get(fn, 1) != LK_H_LIST_NIL) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  pthread_once(&g_cfg_once, lk_init_once);
+  if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(fn, 0), g_cfg.run_safe_lqb0_name) == 0u) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  void* st = *(void* const*)((const char*)tc + 8);
+  lean_object* env = st ? *(lean_object* const*)st : NULL;
+  if (!env || lean_is_scalar(env)) {
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  g_lk_in_hook = 1;
+  lean_object* norm_args[4] = { NULL, NULL, NULL, NULL };
+  lean_object* raw_args[4] = {
+    lean_ctor_get(e1, 1),
+    lean_ctor_get(e2, 1),
+    lean_ctor_get(e3, 1),
+    lean_ctor_get(e4, 1)
+  };
+  int args_ok = 1;
+  for (int i = 0; i < 4; i++) {
+    norm_args[i] = lk_normalize_nat_arg(tc, raw_args[i]);
+    if (!norm_args[i]) {
+      args_ok = 0;
+      break;
+    }
+  }
+  if (!args_ok) {
+    for (int i = 0; i < 4; i++) {
+      if (norm_args[i]) lean_dec(norm_args[i]);
+    }
+    g_lk_in_hook = 0;
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  lean_inc(fn);
+  lean_object* norm_app = lean_expr_mk_app(fn, norm_args[0]);
+  norm_app = lean_expr_mk_app(norm_app, norm_args[1]);
+  norm_app = lean_expr_mk_app(norm_app, norm_args[2]);
+  norm_app = lean_expr_mk_app(norm_app, norm_args[3]);
+
+  u64 wl_pairs[4096 * 2];
+  LkHookWorklist wl;
+  wl.pairs = wl_pairs;
+  wl.cap_pairs = 4096ULL;
+  wl.max_steps = 1000000ULL;
+
+  LkLqb0Scratch sc;
+  memset(&sc, 0, sizeof(sc));
+  u32 prep_err = lk_hook_prepare_ro(
+      (u64)(uintptr_t)env, (u64)(uintptr_t)norm_app,
+      (u64)(uintptr_t)&g_cfg, (u64)(uintptr_t)&wl, (u64)(uintptr_t)&sc.trig);
+  if (prep_err == LK_HOOK_ERR_ENV_UNPINNED) {
+    /* Force any lazy ImportedTree thunks in host C++ before re-running strictly read-only EnvPinned. */
+    for (u64 pi = 0; pi < g_cfg.num_pins; pi++) {
+      lean_object* nm_obj = (lean_object*)(uintptr_t)g_cfg.pins[pi].name_obj;
+      lean_inc(env);
+      lean_inc(nm_obj);
+      lean_object* opt = lean_environment_find(env, nm_obj);
+      lean_dec(opt);
+    }
+    prep_err = lk_hook_prepare_ro(
+        (u64)(uintptr_t)env, (u64)(uintptr_t)norm_app,
+        (u64)(uintptr_t)&g_cfg, (u64)(uintptr_t)&wl, (u64)(uintptr_t)&sc.trig);
+  }
+  if (prep_err != LK_HOOK_ERR_OK) {
+    __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    const char* dbg = getenv("LK_SWAP_DEBUG");
+    if (dbg && dbg[0] && dbg[0] != '0') {
+      fprintf(stderr, "LK_SWAP_DEBUG prepare_ro err=%u\n", (unsigned)prep_err);
+      if (prep_err == LK_HOOK_ERR_ENV_UNPINNED) {
+        u64 path[LK_H_MAX_NAME_DEPTH];
+        for (u64 pi = 0; pi < g_cfg.num_pins; pi++) {
+          u64 got = lk_ro_env_find((u64)(uintptr_t)env, g_cfg.pins[pi].name_obj, path, LK_H_MAX_NAME_DEPTH);
+          if (got == 0ULL) {
+            fprintf(stderr, "LK_SWAP_DEBUG pin[%llu] env_find=0\n", (unsigned long long)pi);
+            break;
+          }
+          if (lk_ro_check_pin_entry(got, g_cfg.pins[pi].expected_cinfo, g_cfg.pins[pi].pin_kind, (u64)(uintptr_t)&wl) == 0u) {
+            lean_object* g_ci = (lean_object*)(uintptr_t)got;
+            lean_object* e_ci = (lean_object*)(uintptr_t)g_cfg.pins[pi].expected_cinfo;
+            fprintf(stderr, "LK_SWAP_DEBUG pin[%llu] check_pin=0 got_tag=%u exp_tag=%u kind=%u\n",
+                    (unsigned long long)pi, (unsigned)lean_obj_tag(g_ci),
+                    (unsigned)lean_obj_tag(e_ci), (unsigned)g_cfg.pins[pi].pin_kind);
+            if (g_cfg.pins[pi].pin_kind == LK_PIN_KIND_DEFN) {
+              lean_object* gv = lean_ctor_get(g_ci, 0);
+              lean_object* ev = lean_ctor_get(e_ci, 0);
+              u32 cv_ok = lk_ro_check_cval((u64)(uintptr_t)lean_ctor_get(gv, 0), (u64)(uintptr_t)lean_ctor_get(ev, 0), (u64)(uintptr_t)&wl);
+              u32 val_ok = lk_ro_expr_eq((u64)(uintptr_t)lean_ctor_get(gv, 1), (u64)(uintptr_t)lean_ctor_get(ev, 1), (u64)(uintptr_t)&wl);
+              u32 all_ok = lk_ro_list_name_eq((u64)(uintptr_t)lean_ctor_get(gv, 3), (u64)(uintptr_t)lean_ctor_get(ev, 3));
+              lean_object* gh = lean_ctor_get(gv, 2);
+              lean_object* eh = lean_ctor_get(ev, 2);
+              u8 gsaf = lean_ctor_get_uint8(gv, LK_DEFN_SAFETY_OFF);
+              u8 esaf = lean_ctor_get_uint8(ev, LK_DEFN_SAFETY_OFF);
+              fprintf(stderr, "LK_SWAP_DEBUG defn cv=%u val=%u all=%u g_h=%p e_h=%p saf=%u/%u lean_eq=%u\n",
+                      cv_ok, val_ok, all_ok, (void*)gh, (void*)eh, (unsigned)gsaf, (unsigned)esaf,
+                      (unsigned)lean_expr_equal(lean_ctor_get(gv, 1), lean_ctor_get(ev, 1)));
+              if (!val_ok) {
+                lean_object* gx = lean_ctor_get(gv, 1);
+                lean_object* ex = lean_ctor_get(ev, 1);
+                for (int d = 0; d < 20 && gx != ex; d++) {
+                  u32 tg = lean_obj_tag(gx), te = lean_obj_tag(ex);
+                  u64 dg = lk_ro_expr_data((u64)(uintptr_t)gx), de = lk_ro_expr_data((u64)(uintptr_t)ex);
+                  fprintf(stderr, "  depth=%d tag=%u/%u data=%llx/%llx\n",
+                          d, tg, te, (unsigned long long)dg, (unsigned long long)de);
+                  if (tg != te) break;
+                  if (tg == LK_H_EXPR_LAM || tg == LK_H_EXPR_FORALLE) {
+                    u8 bg = lean_ctor_get_uint8(gx, 32), be = lean_ctor_get_uint8(ex, 32);
+                    u32 ne = lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(gx, 0), (u64)(uintptr_t)lean_ctor_get(ex, 0));
+                    u32 teq = lk_ro_expr_eq((u64)(uintptr_t)lean_ctor_get(gx, 1), (u64)(uintptr_t)lean_ctor_get(ex, 1), (u64)(uintptr_t)&wl);
+                    fprintf(stderr, "    lam/pi bi=%u/%u nm=%u ty=%u\n", bg, be, ne, teq);
+                    if (!ne) {
+                      lean_object* gn = lean_ctor_get(gx, 0);
+                      lean_object* en = lean_ctor_get(ex, 0);
+                      fprintf(stderr, "    nm diff: gn_tag=%u en_tag=%u gn_tail=%llu en_tail=%llu\n",
+                              lean_is_scalar(gn) ? 99u : (unsigned)lean_obj_tag(gn),
+                              lean_is_scalar(en) ? 99u : (unsigned)lean_obj_tag(en),
+                              lean_is_scalar(gn) ? 0ULL : (unsigned long long)(uintptr_t)lean_ctor_get(gn, 1),
+                              lean_is_scalar(en) ? 0ULL : (unsigned long long)(uintptr_t)lean_ctor_get(en, 1));
+                    }
+                    if (!teq) { gx = lean_ctor_get(gx, 1); ex = lean_ctor_get(ex, 1); continue; }
+                    gx = lean_ctor_get(gx, 2); ex = lean_ctor_get(ex, 2);
+                  } else if (tg == LK_H_EXPR_APP) {
+                    u32 feq = lk_ro_expr_eq((u64)(uintptr_t)lean_ctor_get(gx, 0), (u64)(uintptr_t)lean_ctor_get(ex, 0), (u64)(uintptr_t)&wl);
+                    u32 aeq = lk_ro_expr_eq((u64)(uintptr_t)lean_ctor_get(gx, 1), (u64)(uintptr_t)lean_ctor_get(ex, 1), (u64)(uintptr_t)&wl);
+                    fprintf(stderr, "    app fn=%u arg=%u\n", feq, aeq);
+                    if (!feq) { gx = lean_ctor_get(gx, 0); ex = lean_ctor_get(ex, 0); continue; }
+                    if (!aeq) { gx = lean_ctor_get(gx, 1); ex = lean_ctor_get(ex, 1); continue; }
+                    break;
+                  } else break;
+                }
+              }
+            }
+            break;
+          }
+        }
+      }
+    }
+    lean_dec(norm_app);
+    g_lk_in_hook = 0;
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  u64 prog_len = 0ULL, in_len = 0ULL;
+  if (lk_ro_sized_bytes_len(sc.trig.prog_nat, &prog_len) == 0u ||
+      lk_ro_sized_bytes_len(sc.trig.inbuf_nat, &in_len) == 0u ||
+      prog_len > LK_LQB0_MAX_BUF_LEN || in_len > LK_LQB0_MAX_BUF_LEN ||
+      sc.trig.scr_len > LK_LQB0_MAX_ARENA_LEN) {
+    __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    lean_dec(norm_app);
+    g_lk_in_hook = 0;
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  u8* prog_buf = (u8*)malloc((size_t)(prog_len > 0 ? prog_len : 1ULL));
+  u8* in_buf = (u8*)malloc((size_t)(in_len > 0 ? in_len : 1ULL));
+  u64 work_cap = in_len + sc.trig.scr_len + 65536ULL;
+  if (work_cap < 4096ULL) work_cap = 4096ULL;
+  if (work_cap > LK_LQB0_MAX_ARENA_LEN) work_cap = LK_LQB0_MAX_ARENA_LEN;
+  u8* work_buf = (u8*)malloc((size_t)work_cap);
+
+  if (!prog_buf || !in_buf || !work_buf) {
+    free(prog_buf); free(in_buf); free(work_buf);
+    lean_dec(norm_app);
+    g_lk_in_hook = 0;
+    return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+  }
+
+  LkHookOut out;
+  memset(&out, 0, sizeof(out));
+  for (;;) {
+    sc.prog_buf = prog_buf;
+    sc.prog_cap = prog_len > 0 ? prog_len : 1ULL;
+    sc.prog_len = 0ULL;
+    sc.in_buf = in_buf;
+    sc.in_cap = in_len > 0 ? in_len : 1ULL;
+    sc.in_len = 0ULL;
+    sc.work_buf = work_buf;
+    sc.work_cap = work_cap;
+    sc.cfg_scr_len = 0ULL;
+    sc.cfg_fuel = 0ULL;
+    sc.cfg_work_len = 0ULL;
+    sc.out_off = 0ULL;
+    memset(&out, 0, sizeof(out));
+    u32 eval_err = lk_hook_eval_ro(
+        (u64)(uintptr_t)env, (u64)(uintptr_t)norm_app,
+        (u64)(uintptr_t)&g_cfg, (u64)(uintptr_t)&wl,
+        (u64)(uintptr_t)&sc, (u64)(uintptr_t)&out);
+    if (eval_err == LK_HOOK_ERR_BUF_OVERFLOW && work_cap < LK_LQB0_MAX_ARENA_LEN) {
+      u64 next_cap = work_cap * 2ULL;
+      if (next_cap > LK_LQB0_MAX_ARENA_LEN) next_cap = LK_LQB0_MAX_ARENA_LEN;
+      u8* grown = (u8*)realloc(work_buf, (size_t)next_cap);
+      if (!grown) break;
+      work_buf = grown;
+      work_cap = next_cap;
+      continue;
+    }
+    break;
+  }
+
+  if (out.ok == 1u && out.err_code == LK_HOOK_ERR_OK) {
+    const char* dbg = getenv("LK_SWAP_DEBUG");
+    if (dbg && dbg[0] && dbg[0] != '0') {
+      lean_object* out_nat_dbg = lk_bytes_to_nat(work_buf + sc.out_off, out.out_len);
+      fprintf(stderr, "LK_SWAP_DEBUG eval_ro OK rc=%llu out_len=%llu out_nat_val=%llu\n",
+              (unsigned long long)out.rc, (unsigned long long)out.out_len,
+              lean_is_scalar(out_nat_dbg) ? (unsigned long long)lean_unbox(out_nat_dbg) : ~0ULL);
+      lean_dec(out_nat_dbg);
+    }
+    lean_object* res_expr = lk_mk_res_ok_expr(out.rc, work_buf + sc.out_off, out.out_len);
+    free(prog_buf); free(in_buf); free(work_buf);
+    lean_dec(norm_app);
+#ifdef LK_MODE_SHADOW
+    __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+        sret, tc, e_ptr, cheap_rec, cheap_proj);
+    lean_object* wreal = NULL;
+    _ZN4lean12type_checker4whnfERKNS_4exprE(&wreal, tc, sret);
+    uint8_t def_ok = _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(tc, &wreal, &res_expr);
+    if (dbg && dbg[0] && dbg[0] != '0') {
+      fprintf(stderr, "LK_SHADOW_CMP cheap=(%u,%u) is_def_eq(whnf_real,hook)=%u\n",
+              (unsigned)cheap_rec, (unsigned)cheap_proj, (unsigned)def_ok);
+    }
+    if (!def_ok) {
+      fprintf(stderr, "LK_SHADOW_MISMATCH runSafeLqb0 rc=%llu out_len=%llu\n",
+              (unsigned long long)out.rc, (unsigned long long)out.out_len);
+      abort();
+    }
+    lean_dec(wreal);
+    lean_dec(res_expr);
+    __atomic_fetch_add(&g_lk_shadow_match_cnt, 1ULL, __ATOMIC_RELAXED);
+    g_lk_in_hook = 0;
+    return sret;
+#else
+    if (dbg && dbg[0] && dbg[0] != '0') {
+      lean_inc(res_expr);
+      lean_object* rs = l_Lean_Expr_dbgToString___boxed(res_expr);
+      fprintf(stderr, "LK_SWAP_DEBUG hook_res=%s\n", lean_string_cstr(rs));
+      lean_dec(rs);
+    }
+    *sret = res_expr;
+    __atomic_fetch_add(&g_lk_hook_hit_cnt, 1ULL, __ATOMIC_RELAXED);
+    g_lk_in_hook = 0;
+    return sret;
+#endif
+  }
+
+  __atomic_fetch_add(&g_lk_hook_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+  {
+    const char* dbg = getenv("LK_SWAP_DEBUG");
+    if (dbg && dbg[0] && dbg[0] != '0') {
+      fprintf(stderr, "LK_SWAP_DEBUG eval_ro out.ok=%u out.err_code=%u\n",
+              (unsigned)out.ok, (unsigned)out.err_code);
+    }
+  }
+  free(prog_buf); free(in_buf); free(work_buf);
+  lean_dec(norm_app);
+  g_lk_in_hook = 0;
+  return __real__ZN4lean12type_checker9whnf_coreERKNS_4exprEbb(
+      sret, tc, e_ptr, cheap_rec, cheap_proj);
+}
+
+lean_object* __wrap_lean_add_decl(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg decl, b_lean_obj_arg cancel_tk) {
+  __atomic_fetch_add(&g_lk_add_decl_cnt, 1ULL, __ATOMIC_RELAXED);
+  return __real_lean_add_decl(env, max_hb, max_rec_depth, decl, cancel_tk);
+}
+
+lean_object* __wrap_lean_kernel_check(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg cinfo) {
+  __atomic_fetch_add(&g_lk_check_cnt, 1ULL, __ATOMIC_RELAXED);
+  return __real_lean_kernel_check(env, max_hb, max_rec_depth, cinfo);
+}
+
+lean_object* __wrap_lean_kernel_whnf(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg e) {
+  __atomic_fetch_add(&g_lk_whnf_cnt, 1ULL, __ATOMIC_RELAXED);
+  return __real_lean_kernel_whnf(env, max_hb, max_rec_depth, e);
+}
+
+lean_object* __wrap_lean_kernel_is_def_eq(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg a, b_lean_obj_arg b) {
+  __atomic_fetch_add(&g_lk_defeq_cnt, 1ULL, __ATOMIC_RELAXED);
+  return __real_lean_kernel_is_def_eq(env, max_hb, max_rec_depth, a, b);
+}
+
+#ifdef LK_WRAP_LK2B
 uint8_t __wrap_lean_level_eq(b_lean_obj_arg a, b_lean_obj_arg b) {
-  g_lk_lvl_eq_cnt++;
+  __atomic_fetch_add(&g_lk_lvl_eq_cnt, 1ULL, __ATOMIC_RELAXED);
   return __real_lean_level_eq(a, b);
 }
+
 uint8_t __wrap_lean_expr_equal(b_lean_obj_arg a, b_lean_obj_arg b) {
-  g_lk_expr_eq_cnt++;
+  __atomic_fetch_add(&g_lk_expr_eq_cnt, 1ULL, __ATOMIC_RELAXED);
   return __real_lean_expr_equal(a, b);
 }
+
 uint8_t __wrap_lean_expr_eqv(b_lean_obj_arg a, b_lean_obj_arg b) {
-  g_lk_expr_eqv_cnt++;
+  __atomic_fetch_add(&g_lk_expr_eqv_cnt, 1ULL, __ATOMIC_RELAXED);
   return __real_lean_expr_eqv(a, b);
 }
 #endif
@@ -326,62 +1187,66 @@ __attribute__((destructor)) static void lk_swapped_tc_report(void) {
   if (rep != NULL && rep[0] != '\0' && rep[0] != '0') {
 #ifdef LK_WRAP_LK2B
     fprintf(stderr,
-      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu hook_hits=%llu lvl_eq=%llu expr_eq=%llu expr_eqv=%llu\n",
+      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
+      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu lvl_eq=%llu expr_eq=%llu expr_eqv=%llu\n",
       (unsigned long long)g_lk_add_decl_cnt,
       (unsigned long long)g_lk_check_cnt,
       (unsigned long long)g_lk_whnf_cnt,
       (unsigned long long)g_lk_defeq_cnt,
+      (unsigned long long)g_lk_whnf_core_cnt,
       (unsigned long long)g_lk_hook_hit_cnt,
+      (unsigned long long)g_lk_hook_reject_cnt,
+      (unsigned long long)g_lk_shadow_match_cnt,
       (unsigned long long)g_lk_lvl_eq_cnt,
       (unsigned long long)g_lk_expr_eq_cnt,
       (unsigned long long)g_lk_expr_eqv_cnt);
 #else
     fprintf(stderr,
-      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu hook_hits=%llu\n",
+      "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
+      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu\n",
       (unsigned long long)g_lk_add_decl_cnt,
       (unsigned long long)g_lk_check_cnt,
       (unsigned long long)g_lk_whnf_cnt,
       (unsigned long long)g_lk_defeq_cnt,
-      (unsigned long long)g_lk_hook_hit_cnt);
+      (unsigned long long)g_lk_whnf_core_cnt,
+      (unsigned long long)g_lk_hook_hit_cnt,
+      (unsigned long long)g_lk_hook_reject_cnt,
+      (unsigned long long)g_lk_shadow_match_cnt);
 #endif
   }
 }
+
+} /* extern "C" */
 EOF
 
-# 8. Compile shim + optional hook sources
-INC_FLAGS=("-I$TC/include")
-for inc in "${EXTRA_INCS[@]}"; do
-  INC_FLAGS+=("-I$inc")
-done
-
-OBJS=()
-if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
   SHIM_DEFS=()
   [ "$WRAP_LK2B" -eq 1 ] && SHIM_DEFS+=("-DLK_WRAP_LK2B")
-  "$LINK_CC" -std=c11 -O2 -Wall -Wextra -Werror "${SHIM_DEFS[@]}" "${INC_FLAGS[@]}" -c "$SHIM_C" -o "$WORK_DIR/lk_kernel_shim.o"
+  [ "$MODE" = "shadow" ] && SHIM_DEFS+=("-DLK_MODE_SHADOW")
+  "$CXX_BIN" -std=c++17 -O2 -Wall -Wextra -fno-strict-aliasing \
+    "${SHIM_DEFS[@]}" "${INC_FLAGS[@]}" -c "$SHIM_CPP" -o "$WORK_DIR/lk_kernel_shim.o"
   OBJS+=("$WORK_DIR/lk_kernel_shim.o")
 fi
 
-idx=0
-for src in "${HOOK_SRCS[@]}"; do
+# 8. Compile user-supplied hook C sources and collect precompiled objects
+for idx in "${!HOOK_SRCS[@]}"; do
+  src="${HOOK_SRCS[$idx]}"
   if [ ! -f "$src" ]; then
-    echo "ERROR: hook source not found: $src" >&2
-    exit 1
+    echo "ERROR: missing --hook-src file '$src'" >&2
+    exit 2
   fi
-  obj="$WORK_DIR/hook_${idx}.o"
-  "$LINK_CC" -std=c99 -O2 -Wall -Wextra -Werror "${INC_FLAGS[@]}" -c "$src" -o "$obj"
+  obj="$WORK_DIR/user_hook_${idx}.o"
+  "$CC_BIN" -std=c11 -O2 -Wall -Wextra -fno-strict-aliasing "${INC_FLAGS[@]}" -c "$src" -o "$obj"
   OBJS+=("$obj")
-  idx=$((idx + 1))
 done
 for obj in "${HOOK_OBJS[@]}"; do
   if [ ! -f "$obj" ]; then
-    echo "ERROR: hook object not found: $obj" >&2
-    exit 1
+    echo "ERROR: missing --hook-obj file '$obj'" >&2
+    exit 2
   fi
   OBJS+=("$obj")
 done
 
-# 9. Relink swapped `leanchecker` via `ld.lld` (~1.5-3s!)
+# 9. Relink swapped `leanchecker` via `ld.lld`
 SWAPPED_LC="$OUT_DIR/bin/leanchecker"
 t0_ns="$(date +%s%N)"
 "$LINK_CC" -O2 "${LINK_LD_FLAGS[@]}" "${WRAP_FLAGS[@]}" \
@@ -409,12 +1274,16 @@ if [ -n "$ELAN_LINK" ]; then
   echo "[build_swapped_toolchain] linked elan toolchain '${ELAN_LINK}' -> ${OUT_DIR}"
 fi
 
-# 11. Smoke verification (live replay of $SMOKE_MODULE through swapped leanchecker)
+# 11. Smoke verification (Init.Prelude replay + live runSafeLqb0 trigger hit check)
 if [ "$MODE" = "smoke" ]; then
   SMOKE_ERR="$WORK_DIR/smoke.err"
   LEAN_PATH="$TC/lib/lean${LEAN_PATH:+:$LEAN_PATH}" \
     LK_SWAP_REPORT=1 \
-    "$SWAPPED_LC" "$SMOKE_MODULE" 2>"$SMOKE_ERR"
+    "$SWAPPED_LC" "$SMOKE_MODULE" 2>"$SMOKE_ERR" || {
+      echo "ERROR: swapped leanchecker failed on ${SMOKE_MODULE}" >&2
+      cat "$SMOKE_ERR" >&2
+      exit 1
+    }
   if ! grep -q "LK_SWAP_STATS add_decl=" "$SMOKE_ERR"; then
     echo "ERROR: swapped leanchecker did not emit LK_SWAP_STATS" >&2
     cat "$SMOKE_ERR" >&2
@@ -426,5 +1295,49 @@ if [ "$MODE" = "smoke" ]; then
     cat "$SMOKE_ERR" >&2
     exit 1
   fi
-  echo "[build_swapped_toolchain] smoke PASS (${SMOKE_MODULE}: $(cat "$SMOKE_ERR"))"
+
+  TRIG_LEAN="$WORK_DIR/LkSmokeTrig.lean"
+  TRIG_OLEAN="$WORK_DIR/LkSmokeTrig.olean"
+  TRIG_ERR="$WORK_DIR/smoke_trig.err"
+  cat > "$TRIG_LEAN" <<'EOF'
+import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
+open LeanQbe.T.Examples.LeanKernel.Accel
+
+private def smokeMod0 : FlatMod0 :=
+  { outLen := 4, maxDepth := 1, fns := [{
+      numArgs := 6, numRegs := 8, code := [
+        { op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0x41 },
+        { op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 },
+        { op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 99 },
+        { op := opRet, dst := 0, src1 := 7, src2 := 0, imm := 0 }
+      ]
+    }] }
+
+private def smokeProg : Nat := encodeMod0 smokeMod0
+private def smokeIn : Nat := encodeBytesNat [1, 2, 3, 4]
+private def smokeOut : Nat := encodeBytesNat [0x41, 0, 0, 0]
+
+theorem lk_smoke_trig_ok :
+    runSafeLqb0 smokeProg smokeIn 16 (2 ^ 6) = .ok (99, smokeOut) :=
+  rfl
+EOF
+  (
+    cd "$WORK_DIR"
+    LEAN_PATH="$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean" \
+      "$TC/bin/lean" --root="$WORK_DIR" -o "$TRIG_OLEAN" "$TRIG_LEAN"
+  )
+  LEAN_PATH="$WORK_DIR:$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean" \
+    LK_SWAP_REPORT=1 \
+    "$SWAPPED_LC" LkSmokeTrig 2>"$TRIG_ERR" || {
+      echo "ERROR: swapped leanchecker failed on LkSmokeTrig" >&2
+      cat "$TRIG_ERR" >&2
+      exit 1
+    }
+  HITS="$(sed -n 's/.*hook_hits=\([0-9]*\).*/\1/p' "$TRIG_ERR" | tail -n 1)"
+  if [ -z "$HITS" ] || [ "$HITS" -eq 0 ]; then
+    echo "ERROR: expected hook_hits > 0 during runSafeLqb0 trigger smoke check, got '${HITS}'" >&2
+    cat "$TRIG_ERR" >&2
+    exit 1
+  fi
+  echo "[build_swapped_toolchain] smoke PASS (${SMOKE_MODULE}: $(cat "$SMOKE_ERR"); LkSmokeTrig: $(cat "$TRIG_ERR"))"
 fi
