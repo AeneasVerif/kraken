@@ -95,23 +95,23 @@ open LeanQbe.T.Examples.Sundance.Src.LiraSmt2 LeanQbe.T.Examples.Sundance.Src.No
 
 /-- Functions elaborated in `Sundance.Src.Driver`. -/
 def sundanceDriverFns : List Fn :=
-  drv_prob_loader_fns ++ drv_ufdt_loader_fns ++ drv_bv_ops_fns ++ drv_bv_preds_fns ++
-  drv_arith_eval_fns ++ drv_arr_eval_fns ++ drv_dag_eval_fns ++ drv_router_gate_fns
+  sundanceModelEvalFns ++ drv_router_gate_fns
 
 /-- Deduplicated callee-first topological function list uniting `C0Alloc` (`27`), unified verified
 `CheckCoreExt` (`checkCoreExtMod` `398` fns, supplying `liaBnPrims` `10`, all 10 verified
 sub-checkers including `bbCoreFns` `63`, `Rules`/`RulesArray`/`SubArt`, and
 `cpc_check_sundance_core_bytes`), `Std.BigNum` (`biCore` + `brCore` `30`),
 `Sundance.Src` frontend (`Header` + `Arena` + `Parser` + `Cnf`), `Kissat` (`418`) +
-`bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge`, `CdclT` + `BvTheoryElim`,
-`LiraSmt2` + `NopCombine`, and `sundanceDriverFns`. -/
+`bv_solve_bytes` (`1`) + `BvLower` + `BvPolyEmit` + `KissatBridge` (including `CdclCore`),
+`CdclT` (`cdclTNoCoreFns`) + `DriverModelEval` (`sundanceModelEvalFns`) + `BvTheoryElim`,
+`LiraSmt2` + `NopCombine`, and `drv_router_gate_fns`. -/
 def sundanceSolverFns : List Fn :=
   Slab.c0AllocMod.fns ++ checkCoreExtMod.fns ++ BigInt.biCore_fns ++
   BigRat.brCore_fns ++ Header.sd_header_fns ++ Arena.sd_arena_fns ++ Parser.sd_parser_fns ++
   Cnf.sd_cnf_fns ++ kissatFns ++ [bvSolveBytesFn] ++ bvLowerFns ++ bvPolyEmitFns ++
-  kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTFullFns ++ bvTheoryElimFns ++
-  liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++ liraSmt2Fns ++
-  nopCombineFns ++ sundanceDriverFns
+  kissatBridgeFns ++ kissat_prop_driver_fns ++ cdclTNoCoreFns ++ sundanceModelEvalFns ++
+  bvTheoryElimFns ++ liraTableauFns ++ lraSimplexFns ++ liraBbFns ++ farkasEmitFns ++
+  liraSmt2Fns ++ nopCombineFns ++ drv_router_gate_fns
 
 /-- Closed, acyclic, `0`-extern, `0`-exit unified self-certifying Sundance SMT-LIB2 / `CPC1`
 solver + verified proof checker module. -/
@@ -234,10 +234,7 @@ private theorem bvSolveBytesFn_wf_local : ∀ f ∈ [bvSolveBytesFn], f.Wf :=
 /-- Every function elaborated in `Sundance.Src.Driver` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
 theorem sundanceDriverFns_wf : ∀ f ∈ sundanceDriverFns, f.Wf :=
-  let h := append_wf drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
-  let h := append_wf h drv_bv_ops_fns_wf; let h := append_wf h drv_bv_preds_fns_wf
-  let h := append_wf h drv_arith_eval_fns_wf; let h := append_wf h drv_arr_eval_fns_wf
-  let h := append_wf h drv_dag_eval_fns_wf; append_wf h drv_router_gate_fns_wf
+  append_wf sundanceModelEvalFns_wf drv_router_gate_fns_wf
 
 /-- Every function in the unified `sundanceSolverMod` is PHOAS well-formed (`Func.Wf`, `<= std3`).
 -/
@@ -253,11 +250,12 @@ theorem sundanceSolverMod_wf : ∀ f ∈ sundanceSolverMod.fns, f.Wf :=
   let h := append_wf h kissatModule_wf; let h := append_wf h bvSolveBytesFn_wf_local
   let h := append_wf h bvLowerModule_wf; let h := append_wf h bvPolyEmitModule_wf
   let h := append_wf h kissatBridgeModule_wf; let h := append_wf h kissat_prop_driver_fns_wf
-  let h := append_wf h cdclTFull_fns_wf; let h := append_wf h bvTheoryElimFns_wf
+  let h := append_wf h cdclTNoCore_fns_wf; let h := append_wf h sundanceModelEvalFns_wf
+  let h := append_wf h bvTheoryElimFns_wf
   let h := append_wf h liraTableauFns_wf; let h := append_wf h lraSimplexFns_wf
   let h := append_wf h liraBbFns_wf; let h := append_wf h farkasEmitFns_wf
   let h := append_wf h liraSmt2Fns_wf; let h := append_wf h nopCombineFns_wf
-  append_wf h sundanceDriverFns_wf
+  append_wf h drv_router_gate_fns_wf
 
 theorem sundanceSolverMod_externs : sundanceSolverMod.externs = [] := rfl
 

@@ -10,12 +10,10 @@ public import LeanQbe.T.Wf
 public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.Std.BigNum.Src.BigInt
 public import LeanQbe.T.Std.BigNum.Src.BigRat
-public import LeanQbe.T.Examples.Sundance.Src.Header
 import LeanQbe.T.Frontend.C0.Cpp.Elab
 meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Std.BigNum.Src.BigRat
-meta import LeanQbe.T.Examples.Sundance.Src.Header
 meta import LeanQbe.T.Frontend.C0.Cpp.Elab
 
 /-!
@@ -36,11 +34,10 @@ open LeanQbe.T LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.C0.Cpp
 
 /-! ## 1. `"SUND"` Output ABI & Model-Evaluator Workspace Header (`sundance_driver.hpp`) -/
 
-cpp0_header! "sundance_driver.hpp" "
-#ifndef SUNDANCE_DRIVER_HPP
-#define SUNDANCE_DRIVER_HPP
+cpp0_header! "sundance_model_eval.hpp" "
+#ifndef SUNDANCE_MODEL_EVAL_HPP
+#define SUNDANCE_MODEL_EVAL_HPP
 
-#include \"sundance_types.hpp\"
 #include \"c0_std_bignum.h\"
 
 extern \"C\" {
@@ -62,25 +59,19 @@ u64 br_mul(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 u64 br_div(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 i64 br_cmp(BiPool *pool, BigRat *a, BigRat *b);
 u64 br_floor(BiPool *pool, BigRat *a);
-
-u64 sundance_frontend_query_bytes(const u8 *in_ptr, u64 in_len_and_query,
-                                  u8 *out_ptr, u64 out_cap, u8 *heap_ptr, u64 heap_cap);
-u64 sundance_prop_close_frontend(const u8 *fe_ptr, u64 fe_len_and_fuel,
-                                 u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_bv_can_route_prob(const u8 *prob_ptr, u64 prob_len, u8 *work_ptr, u64 work_cap);
-u64 sundance_bv_solve_prob_fueled(const u8 *prob_ptr, u64 prob_len_and_fuel,
-                                  u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_cdclt_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_it,
-                                  u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 sundance_lira_solve_cpcp(u64 in_ptr, u64 in_len_and_query,
-                             u64 out_ptr, u64 out_cap, u64 heap_ptr, u64 heap_cap);
-u64 sundance_nop_solve_fe_bytes(const u8 *fe_ptr, u64 fe_len_and_fuel,
-                                u8 *out_ptr, u64 out_cap, u8 *work_ptr, u64 work_cap);
-u64 cpc_check_sundance_core_bytes(u64 prob_ptr, u64 prob_len, u64 cert_ptr, u64 cert_len,
-                                  u64 work_ptr, u64 work_len);
 }
 
 namespace sundance::drv {
+
+static constexpr u32 DRV_PROB_MAGIC   = 0x31435043u;
+static constexpr u32 DRV_CERT_MAGIC   = 0x50435043u;
+static constexpr u32 DRV_WIRE_VERSION = 1u;
+static constexpr u32 DRV_NONE_ID      = 0xFFFFFFFFu;
+static constexpr u32 DRV_MAX_BV_WIDTH = 0x10000000u;
+
+static inline u64 drv_align8(u64 x) {
+  return (x + 7ULL) & ~7ULL;
+}
 
 static constexpr u32 SUND_MAGIC_U32 = 0x444E5553u; // \"SUND\"
 static constexpr u32 SUND_VERSION   = 1u;
@@ -90,6 +81,8 @@ static constexpr u32 BVMD_MAGIC_U32 = 0x444D5642u; // \"BVMD\"
 static constexpr u32 LRMD_MAGIC_U32 = 0x444D524Cu; // \"LRMD\"
 static constexpr u32 UFMD_MAGIC_U32 = 0x444D4655u; // \"UFMD\"
 static constexpr u32 DTMD_MAGIC_U32 = 0x444D5444u; // \"DTMD\"
+static constexpr u32 ABVM_MAGIC_U32 = 0x4D564241u; // \"ABVM\"
+static constexpr u64 DRV_WS_ABVM_BIT = 1ULL << 62;
 
 static constexpr u32 SUND_UNKNOWN = 0u;
 static constexpr u32 SUND_SAT     = 10u;
@@ -150,6 +143,23 @@ struct DrvProbView {
   u64 sort_off, sym_off, node_off, pool_off, lit_off, assert_off, dt_off, total_bytes;
 };
 
+struct DrvAbvArrMap {
+  u32 arr_sid;
+  u32 idx_limbs;
+  u32 elem_limbs;
+  u32 def_off;
+  u32 pairs_off;
+  u32 n_pairs;
+};
+
+struct DrvAbvUfTab {
+  u32 arity;
+  u32 nrows;
+  u32 row_limbs;
+  u32 arg_limbs;
+  u32 data_off;
+};
+
 struct DrvEvalWs {
   DrvProbView pv;
   BiPool bi_pool;
@@ -163,9 +173,13 @@ struct DrvEvalWs {
   u32 *node_dom_eid, *dom_rat_eid, *q_dom_buf;
   u64 *dom_rat_num, *dom_rat_den;
   u64 *bv_pool, *limb_scr;
+  DrvAbvArrMap *abv_maps;
+  DrvAbvUfTab  *abv_uf;
+  u8  *reach;
   u32 n_fun_words, cap_fun_words;
   u32 n_dt_cls, cap_dt_cls, n_dt_args, cap_dt_args, next_fresh_eid;
   u32 n_arrs, cap_arrs, n_arr_pairs, cap_arr_pairs;
+  u32 n_abv_maps, cap_abv_maps;
   u32 n_dom_rats, cap_dom_rats, cap_q_dom, quant_closed_usort;
   u32 n_bv_words, cap_bv_words, cap_limb_scr, mdl_magic, oom;
 };
@@ -236,8 +250,29 @@ static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
   }
   if (ar == 3u) { return pv_pool(pv, pv_node_a0(pv, i) + k); }
   if (ar == 6u) { return pv_pool(pv, pv_node_a0(pv, i) + 1u + k); }
-  return CPC_NONE_ID;
+  return DRV_NONE_ID;
 }
+static inline u32 drv_limbs_for_sort(DrvProbView const &pv, u32 sid) {
+  u32 sk = pv_sort_kind(pv, sid);
+  if (sk == 0u) { return 1u; }
+  if (sk == 3u) { return (pv_sort_a(pv, sid) + 63u) >> 6; }
+  return 0u;
+}
+static inline bool drv_limbs_eq(const u64 *a, const u64 *b, u32 nl) {
+  for (u32 i = 0u; i < nl; i = i + 1u) { if (a[i] != b[i]) { return false; } }
+  return true;
+}
+
+bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv);
+bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_len_and_flags,
+                      u8 *wbase, u64 wcap);
+u32  drv_bv_alloc(DrvEvalWs &ws, u32 n_limbs);
+u32  drv_val_to_limb_off(DrvEvalWs &ws, DrvVal const &v);
+u32  drv_abvm_mk_arr(DrvEvalWs &ws, u32 asid, u32 def_off, u32 base_mid,
+                     u32 set_ioff, u32 set_voff);
+u32  drv_abvm_arr_lookup(DrvEvalWs const &ws, u32 mid, u32 ioff);
+bool drv_abvm_arr_eq(DrvEvalWs const &ws, u32 m1, u32 m2);
+void drv_eval_ground_node(DrvEvalWs &ws, u32 tid);
 
 } // namespace sundance::drv
 
@@ -247,13 +282,13 @@ static inline u32 pv_ch(DrvProbView const &pv, u32 i, u32 k) {
 /-! ## 2. `CPC1` `PROB` Validator, Workspace Partitioner & `SATM`/`BVMD`/`LRMD` Loaders -/
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_prob_loader "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
 bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
   if (p == nullptr || plen < 64ULL) { return false; }
-  if (drv_rd32(p, 0ULL) != CPC_PROB_MAGIC || drv_rd32(p, 4ULL) != CPC_WIRE_VERSION) {
+  if (drv_rd32(p, 0ULL) != DRV_PROB_MAGIC || drv_rd32(p, 4ULL) != DRV_WIRE_VERSION) {
     return false;
   }
   if (drv_rd32(p, 48ULL) != 0u || drv_rd32(p, 52ULL) != 0u ||
@@ -265,14 +300,14 @@ bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
   if (ns > 0x100000u || nsy > 0x100000u || nn > 0x100000u || np > 0x400000u ||
       nl > 0x400000u || na > 0x100000u || nlm > 0x100000u || ndt > 0x100000u) { return false; }
   u64 sort_off = 64ULL;
-  u64 sym_off  = align8_u64(sort_off + static_cast<u64>(ns) * 16ULL);
-  u64 node_off = align8_u64(sym_off + static_cast<u64>(nsy) * 16ULL);
-  u64 pool_off = align8_u64(node_off + static_cast<u64>(nn) * 16ULL);
-  u64 lit_off  = align8_u64(pool_off + static_cast<u64>(np) * 4ULL);
-  u64 asrt_off = align8_u64(lit_off + static_cast<u64>(nl) * 8ULL);
-  u64 lem_off  = align8_u64(asrt_off + static_cast<u64>(na) * 4ULL);
-  u64 dt_off   = align8_u64(lem_off + static_cast<u64>(nlm) * 4ULL);
-  u64 total    = align8_u64(dt_off + static_cast<u64>(ndt) * 4ULL);
+  u64 sym_off  = drv_align8(sort_off + static_cast<u64>(ns) * 16ULL);
+  u64 node_off = drv_align8(sym_off + static_cast<u64>(nsy) * 16ULL);
+  u64 pool_off = drv_align8(node_off + static_cast<u64>(nn) * 16ULL);
+  u64 lit_off  = drv_align8(pool_off + static_cast<u64>(np) * 4ULL);
+  u64 asrt_off = drv_align8(lit_off + static_cast<u64>(nl) * 8ULL);
+  u64 lem_off  = drv_align8(asrt_off + static_cast<u64>(na) * 4ULL);
+  u64 dt_off   = drv_align8(lem_off + static_cast<u64>(nlm) * 4ULL);
+  u64 total    = drv_align8(dt_off + static_cast<u64>(ndt) * 4ULL);
   if (total > plen || static_cast<u64>(drv_rd32(p, 40ULL)) != total) { return false; }
   pv.base = p; pv.len = plen; pv.n_sorts = ns; pv.n_syms = nsy; pv.n_nodes = nn;
   pv.n_pool = np; pv.n_lit = nl; pv.n_asserts = na; pv.n_lemmas = nlm; pv.n_dt = ndt;
@@ -281,7 +316,7 @@ bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
   for (u32 s = 0u; s < ns; s = s + 1u) {
     u32 sk = pv_sort_kind(pv, s); u32 sa = pv_sort_a(pv, s);
     if (drv_rd32(p, sort_off + static_cast<u64>(s) * 16ULL) != s || sk > 9u) { return false; }
-    if (sk == 3u && (sa == 0u || sa > CPC_MAX_BV_WIDTH)) { return false; }
+    if (sk == 3u && (sa == 0u || sa > DRV_MAX_BV_WIDTH)) { return false; }
   }
   for (u32 y = 0u; y < nsy; y = y + 1u) {
     if (drv_rd32(p, sym_off + static_cast<u64>(y) * 16ULL) != y || pv_sym_rsid(pv, y) >= ns) {
@@ -318,33 +353,44 @@ bool drv_parse_prob(const u8 *p, u64 plen, DrvProbView &pv) {
   return true;
 }
 
-bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_len,
+bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_len_and_flags,
                       u8 *wbase, u64 wcap) {
   if (!drv_parse_prob(prob_ptr, prob_len, ws.pv)) { return false; }
+  bool is_abvm = ((mdl_len_and_flags & DRV_WS_ABVM_BIT) != 0ULL);
+  u64 mdl_len = mdl_len_and_flags & ~DRV_WS_ABVM_BIT;
   u32 nn = ws.pv.n_nodes + 1u; u32 nsy = ws.pv.n_syms + 1u;
-  u32 c_cls = nn + nsy + 64u;  u32 c_dargs = c_cls * 4u + 64u;
-  u32 c_fwords = static_cast<u32>((mdl_len >> 2) + 64ULL);
-  u32 c_arrs = nn + nsy + 32u; u32 c_apairs = c_fwords + nn * 2u + 32u;
-  u32 c_drats = nn + nsy + 64u; u32 c_qdom = 256u;
-  u32 c_lscr = 256u;
+  u32 c_cls = is_abvm ? 4u : (nn + nsy + 64u);
+  u32 c_dargs = is_abvm ? 4u : (c_cls * 4u + 64u);
+  u32 c_fwords = is_abvm ? 4u : static_cast<u32>((mdl_len >> 2) + 64ULL);
+  u32 c_arrs = is_abvm ? 4u : (nn + nsy + 32u);
+  u32 c_amaps = is_abvm ? 0u : 4u;
+  u32 c_apairs = is_abvm ? 0u : (c_fwords + nn * 2u + 32u);
+  u32 c_drats = is_abvm ? 4u : (nn + nsy + 64u);
+  u32 c_qdom = is_abvm ? 4u : 256u;
+  u32 c_lscr = is_abvm ? 64u : 256u;
   u64 cur = 0ULL;
-  u64 b_vals = align8_u64(static_cast<u64>(nn) * sizeof(DrvVal));
-  u64 b_sval = align8_u64(static_cast<u64>(nsy) * sizeof(DrvVal));
-  u64 b_sy4  = align8_u64(static_cast<u64>(nsy) * 4ULL);
-  u64 b_nn4  = align8_u64(static_cast<u64>(nn) * 4ULL);
-  u64 b_fw   = align8_u64(static_cast<u64>(c_fwords) * 4ULL);
-  u64 b_cls4 = align8_u64(static_cast<u64>(c_cls) * 4ULL);
-  u64 b_da4  = align8_u64(static_cast<u64>(c_dargs) * 4ULL);
-  u64 b_ar4  = align8_u64(static_cast<u64>(c_arrs) * 4ULL);
-  u64 b_ap4  = align8_u64(static_cast<u64>(c_apairs) * 8ULL);
-  u64 b_dr4  = align8_u64(static_cast<u64>(c_drats) * 4ULL);
-  u64 b_dr8  = align8_u64(static_cast<u64>(c_drats) * 8ULL);
-  u64 b_qd4  = align8_u64(static_cast<u64>(c_qdom) * 4ULL);
+  u64 b_vals = drv_align8(static_cast<u64>(nn) * sizeof(DrvVal));
+  u64 b_sval = drv_align8(static_cast<u64>(nsy) * sizeof(DrvVal));
+  u64 b_sy4  = drv_align8(static_cast<u64>(nsy) * 4ULL);
+  u64 b_nn4  = drv_align8(static_cast<u64>(nn) * 4ULL);
+  u64 b_nn1  = drv_align8(static_cast<u64>(nn));
+  u64 b_fw   = drv_align8(static_cast<u64>(c_fwords) * 4ULL);
+  u64 b_cls4 = drv_align8(static_cast<u64>(c_cls) * 4ULL);
+  u64 b_da4  = drv_align8(static_cast<u64>(c_dargs) * 4ULL);
+  u64 b_ar4  = drv_align8(static_cast<u64>(c_arrs) * 4ULL);
+  u64 b_ap4  = is_abvm ? 0ULL : drv_align8(static_cast<u64>(c_apairs) * 8ULL);
+  u64 b_am   = is_abvm ? 0ULL : drv_align8(static_cast<u64>(c_amaps) * sizeof(DrvAbvArrMap));
+  u64 b_auf  = drv_align8(static_cast<u64>(is_abvm ? nsy : 2u) * sizeof(DrvAbvUfTab));
+  u64 b_dr4  = drv_align8(static_cast<u64>(c_drats) * 4ULL);
+  u64 b_dr8  = drv_align8(static_cast<u64>(c_drats) * 8ULL);
+  u64 b_qd4  = drv_align8(static_cast<u64>(c_qdom) * 4ULL);
   u64 b_cscr = 256ULL;
-  u64 b_lscr = align8_u64(static_cast<u64>(c_lscr) * 8ULL);
-  u64 fixed  = b_vals + b_sval + 5ULL * b_sy4 + b_nn4 + b_fw + 7ULL * b_cls4 + b_da4 +
-               5ULL * b_ar4 + b_ap4 + b_dr4 + 2ULL * b_dr8 + b_qd4 + b_cscr + b_lscr;
-  if (wcap <= fixed + 8192ULL) { return false; }
+  u64 b_lscr = drv_align8(static_cast<u64>(c_lscr) * 8ULL);
+  u64 fixed  = b_vals + b_sval + 5ULL * b_sy4 + b_nn4 + b_nn1 + b_fw + 7ULL * b_cls4 + b_da4 +
+               5ULL * b_ar4 + b_ap4 + b_am + b_auf + b_dr4 + 2ULL * b_dr8 + b_qd4 + b_cscr +
+               b_lscr;
+  u64 min_rem = is_abvm ? 2048ULL : 8192ULL;
+  if (wcap <= fixed + min_rem) { return false; }
   ws.vals      = reinterpret_cast<DrvVal *>(wbase + cur); cur = cur + b_vals;
   ws.sym_vals  = reinterpret_cast<DrvVal *>(wbase + cur); cur = cur + b_sval;
   ws.fun_arity = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
@@ -353,6 +399,7 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   ws.sel_csym  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
   ws.sel_fidx  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_sy4;
   ws.node_dom_eid = reinterpret_cast<u32 *>(wbase + cur); cur = cur + b_nn4;
+  ws.reach     = wbase + cur;                             cur = cur + b_nn1;
   ws.fun_words = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_fw;
   ws.dt_eid    = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
   ws.dt_sid    = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cls4;
@@ -367,7 +414,11 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   ws.arr_poff  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
   ws.arr_plen  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
   ws.arr_sid   = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ar4;
-  ws.arr_pairs = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_ap4;
+  if (!is_abvm) {
+    ws.arr_pairs = reinterpret_cast<u32 *>(wbase + cur);          cur = cur + b_ap4;
+    ws.abv_maps  = reinterpret_cast<DrvAbvArrMap *>(wbase + cur); cur = cur + b_am;
+  }
+  ws.abv_uf    = reinterpret_cast<DrvAbvUfTab *>(wbase + cur);  cur = cur + b_auf;
   ws.dom_rat_eid = reinterpret_cast<u32 *>(wbase + cur);  cur = cur + b_dr4;
   ws.dom_rat_num = reinterpret_cast<u64 *>(wbase + cur);  cur = cur + b_dr8;
   ws.dom_rat_den = reinterpret_cast<u64 *>(wbase + cur);  cur = cur + b_dr8;
@@ -375,9 +426,31 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   ws.ctor_scr  = reinterpret_cast<u32 *>(wbase + cur);    cur = cur + b_cscr;
   ws.limb_scr  = reinterpret_cast<u64 *>(wbase + cur);    cur = cur + b_lscr;
   u64 rem = wcap - cur;
-  u64 bv_bytes = (rem >> 1) & ~7ULL;
-  u64 bi_bytes = (rem - bv_bytes) & ~7ULL;
-  if (bv_bytes < 2048ULL || bi_bytes < 2048ULL) { return false; }
+  u64 bi_bytes = 0ULL;
+  u64 bv_bytes = 0ULL;
+  if (is_abvm) {
+    bi_bytes = (rem >> 4) & ~7ULL;
+    if (bi_bytes < 512ULL) { bi_bytes = 512ULL; }
+    if (bi_bytes > 65536ULL) { bi_bytes = 65536ULL; }
+    if (rem <= bi_bytes + 1536ULL) { return false; }
+    u64 pool_rem = rem - bi_bytes;
+    u64 am_bytes = (pool_rem >> 3) & ~7ULL;
+    u64 ap_bytes = (pool_rem >> 2) & ~7ULL;
+    c_amaps = static_cast<u32>(am_bytes / sizeof(DrvAbvArrMap));
+    c_apairs = static_cast<u32>(ap_bytes >> 3);
+    if (c_amaps < 4u || c_apairs < 8u || am_bytes + ap_bytes + 512ULL > pool_rem) {
+      return false;
+    }
+    ws.abv_maps  = reinterpret_cast<DrvAbvArrMap *>(wbase + cur); cur = cur + am_bytes;
+    ws.arr_pairs = reinterpret_cast<u32 *>(wbase + cur);          cur = cur + ap_bytes;
+    bv_bytes = (pool_rem - am_bytes - ap_bytes) & ~7ULL;
+    if (bv_bytes < 512ULL) { return false; }
+  } else {
+    bi_bytes = (rem >> 1) & ~7ULL;
+    if (rem <= bi_bytes + 512ULL) { return false; }
+    bv_bytes = (rem - bi_bytes) & ~7ULL;
+    if (bv_bytes < 2048ULL || bi_bytes < 2048ULL) { return false; }
+  }
   ws.bv_pool = reinterpret_cast<u64 *>(wbase + cur);
   ws.cap_bv_words = static_cast<u32>(bv_bytes >> 3); ws.n_bv_words = 0u;
   u64 *bi_buf = reinterpret_cast<u64 *>(wbase + cur + bv_bytes);
@@ -386,18 +459,36 @@ bool drv_init_eval_ws(DrvEvalWs &ws, const u8 *prob_ptr, u64 prob_len, u64 mdl_l
   ws.n_fun_words = 0u; ws.cap_fun_words = c_fwords;
   ws.n_dt_cls = 0u; ws.cap_dt_cls = c_cls; ws.n_dt_args = 0u; ws.cap_dt_args = c_dargs;
   ws.n_arrs = 0u; ws.cap_arrs = c_arrs; ws.n_arr_pairs = 0u; ws.cap_arr_pairs = c_apairs;
+  ws.n_abv_maps = 0u; ws.cap_abv_maps = c_amaps;
   ws.n_dom_rats = 0u; ws.cap_dom_rats = c_drats; ws.cap_q_dom = c_qdom;
-  ws.quant_closed_usort = 0u; ws.mdl_magic = 0u;
+  ws.quant_closed_usort = 0u; ws.mdl_magic = is_abvm ? ABVM_MAGIC_U32 : 0u;
   ws.next_fresh_eid = 0x40000000u; ws.cap_limb_scr = c_lscr; ws.oom = 0u;
   for (u32 i = 0u; i < nn; i = i + 1u) {
     ws.vals[i].kind = DVAL_UNKNOWN; ws.vals[i].aux = 0u; ws.vals[i].w0 = 0ULL; ws.vals[i].w1 = 0ULL;
-    ws.node_dom_eid[i] = CPC_NONE_ID;
+    ws.node_dom_eid[i] = DRV_NONE_ID; ws.reach[i] = 0u;
+  }
+  for (u32 a = 0u; a < ws.pv.n_asserts; a = a + 1u) {
+    ws.reach[drv_rd32(ws.pv.base, ws.pv.assert_off + static_cast<u64>(a) * 4ULL)] = 1u;
+  }
+  u32 r_i = ws.pv.n_nodes;
+  while (r_i > 0u) {
+    r_i = r_i - 1u;
+    if (ws.reach[r_i] == 0u) { continue; }
+    u32 nc = pv_nch(ws.pv, r_i);
+    for (u32 k = 0u; k < nc; k = k + 1u) {
+      u32 ch = pv_ch(ws.pv, r_i, k);
+      if (ch < r_i) { ws.reach[ch] = 1u; }
+    }
   }
   for (u32 y = 0u; y < nsy; y = y + 1u) {
     ws.sym_vals[y].kind = DVAL_UNKNOWN; ws.sym_vals[y].aux = 0u;
     ws.sym_vals[y].w0 = 0ULL; ws.sym_vals[y].w1 = 0ULL;
     ws.fun_arity[y] = 0u; ws.fun_nrows[y] = 0u; ws.fun_off[y] = 0u;
-    ws.sel_csym[y] = CPC_NONE_ID; ws.sel_fidx[y] = 0u;
+    ws.sel_csym[y] = DRV_NONE_ID; ws.sel_fidx[y] = 0u;
+    if (is_abvm) {
+      ws.abv_uf[y].arity = 0u; ws.abv_uf[y].nrows = 0u;
+      ws.abv_uf[y].row_limbs = 0u; ws.abv_uf[y].arg_limbs = 0u; ws.abv_uf[y].data_off = 0u;
+    }
   }
   u32 dpos = 0u;
   while (dpos < ws.pv.n_dt) {
@@ -540,7 +631,7 @@ bool drv_load_lrmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 /-! ## 3. `"UFMD"` / `"DTMD"` Loader, Congruence Consistency & Occurs-Check Validator -/
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_ufdt_loader "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -548,7 +639,7 @@ u32 drv_find_dt_cls(DrvEvalWs const &ws, u32 eid) {
   for (u32 i = 0u; i < ws.n_dt_cls; i = i + 1u) {
     if (ws.dt_eid[i] == eid) { return i; }
   }
-  return CPC_NONE_ID;
+  return DRV_NONE_ID;
 }
 
 u32 drv_alloc_arr(DrvEvalWs &ws, u32 base_arr, u32 def_val, u32 arr_sid, u32 np) {
@@ -572,7 +663,7 @@ u32 drv_intern_ctor_val(DrvEvalWs &ws, u32 csym, const u32 *args, u32 ar) {
     if (eq) { return ws.dt_eid[i]; }
   }
   if (ws.n_dt_cls >= ws.cap_dt_cls || ws.n_dt_args + ar > ws.cap_dt_args) {
-    ws.oom = 1u; return CPC_NONE_ID;
+    ws.oom = 1u; return DRV_NONE_ID;
   }
   u32 eid = ws.next_fresh_eid; ws.next_fresh_eid = eid + 1u;
   u32 ci = ws.n_dt_cls; u32 ao = ws.n_dt_args;
@@ -587,7 +678,7 @@ static bool drv_check_dt_wf(DrvEvalWs &ws) {
   for (u32 i = 0u; i < ws.n_dt_cls; i = i + 1u) {
     for (u32 j = i + 1u; j < ws.n_dt_cls; j = j + 1u) {
       if (ws.dt_eid[i] == ws.dt_eid[j]) { return false; }
-      if (ws.dt_csym[i] != CPC_NONE_ID && ws.dt_csym[i] == ws.dt_csym[j] &&
+      if (ws.dt_csym[i] != DRV_NONE_ID && ws.dt_csym[i] == ws.dt_csym[j] &&
           ws.dt_ar[i] == ws.dt_ar[j]) {
         bool same_args = true;
         for (u32 k = 0u; k < ws.dt_ar[i]; k = k + 1u) {
@@ -601,18 +692,18 @@ static bool drv_check_dt_wf(DrvEvalWs &ws) {
   }
   for (u32 i = 0u; i < ws.n_dt_cls; i = i + 1u) { ws.dfs_col[i] = 0u; }
   for (u32 root = 0u; root < ws.n_dt_cls; root = root + 1u) {
-    if (ws.dfs_col[root] != 0u || ws.dt_csym[root] == CPC_NONE_ID) { continue; }
+    if (ws.dfs_col[root] != 0u || ws.dt_csym[root] == DRV_NONE_ID) { continue; }
     u32 sp = 1u; ws.dfs_stk[0] = root << 1;
     while (sp > 0u) {
       u32 top = ws.dfs_stk[sp - 1u]; u32 u = top >> 1;
       if ((top & 1u) != 0u) { ws.dfs_col[u] = 2u; sp = sp - 1u; continue; }
       if (ws.dfs_col[u] == 2u) { sp = sp - 1u; continue; }
       ws.dfs_col[u] = 1u; ws.dfs_stk[sp - 1u] = (u << 1) | 1u;
-      if (ws.dt_csym[u] == CPC_NONE_ID) { continue; }
+      if (ws.dt_csym[u] == DRV_NONE_ID) { continue; }
       for (u32 k = 0u; k < ws.dt_ar[u]; k = k + 1u) {
         u32 ceid = ws.dt_args[ws.dt_aoff[u] + k];
         u32 ci = drv_find_dt_cls(ws, ceid);
-        if (ci == CPC_NONE_ID) { continue; }
+        if (ci == DRV_NONE_ID) { continue; }
         if (ws.dfs_col[ci] == 1u) { return false; }
         if (ws.dfs_col[ci] == 0u) {
           if (sp >= ws.cap_dt_cls) { return false; }
@@ -673,7 +764,7 @@ static bool drv_load_uf_sym_entries(DrvEvalWs &ws, const u8 *mdl, u64 tot, u64 p
     } else if (kind == 2u) {
       u32 ar = w2 & 0xFFFFu; u32 nrows = w2 >> 16;
       u64 rwords = static_cast<u64>(nrows) * static_cast<u64>(ar + 1u);
-      u64 abytes = align8_u64(rwords * 4ULL);
+      u64 abytes = drv_align8(rwords * 4ULL);
       if (ar == 0u || pos + abytes > tot || ws.n_fun_words + rwords > ws.cap_fun_words) {
         return false;
       }
@@ -698,7 +789,7 @@ static bool drv_load_uf_sym_entries(DrvEvalWs &ws, const u8 *mdl, u64 tot, u64 p
       pos = pos + abytes;
     } else if (kind == 3u) {
       if (rsk != 4u || pos + static_cast<u64>(w2) * 8ULL > tot) { return false; }
-      u32 ai = drv_alloc_arr(ws, CPC_NONE_ID, w3, pv_sym_rsid(ws.pv, sid), w2);
+      u32 ai = drv_alloc_arr(ws, DRV_NONE_ID, w3, pv_sym_rsid(ws.pv, sid), w2);
       if (ws.oom != 0u) { return false; }
       u32 po = ws.arr_poff[ai];
       for (u32 k = 0u; k < w2; k = k + 1u) {
@@ -749,7 +840,7 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
     }
     ws.n_dt_cls = n_cls;
     if (!drv_check_dt_wf(ws)) { return false; }
-    pos = align8_u64(pos);
+    pos = drv_align8(pos);
   }
   if (!drv_load_uf_sym_entries(ws, mdl, static_cast<u64>(tot), pos, n_ent)) { return false; }
   for (u32 s = 0u; s < ws.pv.n_syms; s = s + 1u) {
@@ -769,7 +860,7 @@ bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
 /-! ## 4. Independent 47-Op Arbitrary-Width `BitVec` Evaluator (`drv_bv_ops`, `drv_bv_preds`) -/
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_ops "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -914,7 +1005,7 @@ void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w) {
     ws.vals[tid].w0 = off; ws.vals[tid].w1 = nl; return;
   }
   if ((op == 0x0043u || op == 0x0044u || op == 0x0045u || op == 0x0049u || op == 0x004Bu) &&
-      nc >= 2u) {
+      nc >= 1u) {
     DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
     if (v0.kind != DVAL_BV || v0.aux != w) { return; }
     u32 acc = drv_bv_alloc(ws, nl); u32 tmp = drv_bv_alloc(ws, nl);
@@ -1092,7 +1183,7 @@ void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w) {
 "
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_bv_preds "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -1187,7 +1278,7 @@ void drv_eval_bv_pred(DrvEvalWs &ws, u32 tid, u32 op) {
 /-! ## 5. Arithmetic (`BigRat`), Core Bool, UF/DT & Full `PROB` DAG Model Validator -/
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arith_eval "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -1209,7 +1300,7 @@ static inline void set_rat_val(DrvEvalWs &ws, u32 tid, u64 num, u64 den) {
   if (num == BI_OOM || den == BI_OOM) { return; }
   if (ws.mdl_magic == UFMD_MAGIC_U32 || ws.mdl_magic == DTMD_MAGIC_U32) {
     ws.br0.num = num; ws.br0.den = den;
-    u32 matched_eid = CPC_NONE_ID;
+    u32 matched_eid = DRV_NONE_ID;
     for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
       ws.br1.num = ws.dom_rat_num[k]; ws.br1.den = ws.dom_rat_den[k];
       i64 c = br_cmp(&ws.bi_pool, &ws.br0, &ws.br1);
@@ -1217,12 +1308,12 @@ static inline void set_rat_val(DrvEvalWs &ws, u32 tid, u64 num, u64 den) {
       if (c == 0) { matched_eid = ws.dom_rat_eid[k]; break; }
     }
     u32 want_eid = ws.node_dom_eid[tid];
-    if (want_eid != CPC_NONE_ID) {
-      if (matched_eid != CPC_NONE_ID && matched_eid != want_eid) { ws.oom = 1u; return; }
+    if (want_eid != DRV_NONE_ID) {
+      if (matched_eid != DRV_NONE_ID && matched_eid != want_eid) { ws.oom = 1u; return; }
       for (u32 k = 0u; k < ws.n_dom_rats; k = k + 1u) {
         if (ws.dom_rat_eid[k] == want_eid && matched_eid != want_eid) { ws.oom = 1u; return; }
       }
-      if (matched_eid == CPC_NONE_ID) {
+      if (matched_eid == DRV_NONE_ID) {
         if (ws.n_dom_rats >= ws.cap_dom_rats) { ws.oom = 1u; return; }
         u32 idx = ws.n_dom_rats; ws.n_dom_rats = idx + 1u;
         ws.dom_rat_eid[idx] = want_eid; ws.dom_rat_num[idx] = num; ws.dom_rat_den[idx] = den;
@@ -1232,7 +1323,7 @@ static inline void set_rat_val(DrvEvalWs &ws, u32 tid, u64 num, u64 den) {
       return;
     }
     u32 use_eid = matched_eid;
-    if (use_eid == CPC_NONE_ID) {
+    if (use_eid == DRV_NONE_ID) {
       if (ws.n_dom_rats >= ws.cap_dom_rats) { ws.oom = 1u; return; }
       use_eid = ws.next_fresh_eid; ws.next_fresh_eid = use_eid + 1u;
       u32 idx = ws.n_dom_rats; ws.n_dom_rats = idx + 1u;
@@ -1401,7 +1492,7 @@ void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
 "
 
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_arr_eval "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -1417,7 +1508,7 @@ u32 drv_arr_eval_at(DrvEvalWs const &ws, u32 ai, u32 idx_raw) {
       k = k - 1u;
       if (ws.arr_pairs[(po + k) * 2u] == idx_raw) { return ws.arr_pairs[(po + k) * 2u + 1u]; }
     }
-    if (ws.arr_base[cur] == CPC_NONE_ID) { return ws.arr_def[cur]; }
+    if (ws.arr_base[cur] == DRV_NONE_ID) { return ws.arr_def[cur]; }
     cur = ws.arr_base[cur];
   }
   return 0u;
@@ -1427,7 +1518,7 @@ static u32 drv_arr_root_def(DrvEvalWs const &ws, u32 ai) {
   u32 cur = ai; u32 guard = 0u;
   while (cur < ws.n_arrs && guard <= ws.n_arrs) {
     guard = guard + 1u;
-    if (ws.arr_base[cur] == CPC_NONE_ID) { return ws.arr_def[cur]; }
+    if (ws.arr_base[cur] == DRV_NONE_ID) { return ws.arr_def[cur]; }
     cur = ws.arr_base[cur];
   }
   return 0u;
@@ -1447,7 +1538,7 @@ i32 drv_arr_equal(DrvEvalWs const &ws, u32 a_ai, u32 b_ai) {
         u32 idx = ws.arr_pairs[(po + k) * 2u];
         if (drv_arr_eval_at(ws, a_ai, idx) != drv_arr_eval_at(ws, b_ai, idx)) { return 0; }
       }
-      if (ws.arr_base[cur] == CPC_NONE_ID) { break; }
+      if (ws.arr_base[cur] == DRV_NONE_ID) { break; }
       cur = ws.arr_base[cur];
     }
   }
@@ -1461,7 +1552,7 @@ void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op) {
     u32 esk = pv_sort_kind(ws.pv, pv_sort_b(ws.pv, sid));
     DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
     if ((esk == 0u) ? (v0.kind != DVAL_BOOL) : (v0.kind != DVAL_DOM)) { return; }
-    u32 ai = drv_alloc_arr(ws, CPC_NONE_ID, v0.aux, sid, 0u);
+    u32 ai = drv_alloc_arr(ws, DRV_NONE_ID, v0.aux, sid, 0u);
     if (ws.oom == 0u) { ws.vals[tid].kind = DVAL_ARR; ws.vals[tid].aux = ai; }
     return;
   }
@@ -1501,8 +1592,342 @@ void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op) {
 } // namespace sundance::drv
 "
 
+cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_abvm_eval "
+#include \"sundance_model_eval.hpp\"
+
+namespace sundance::drv {
+
+u32 drv_val_to_limb_off(DrvEvalWs &ws, DrvVal const &v) {
+  if (v.kind == DVAL_BV) { return static_cast<u32>(v.w0); }
+  u32 o = drv_bv_alloc(ws, 1u);
+  if (ws.oom == 0u) { ws.bv_pool[o] = (v.aux != 0u) ? 1ULL : 0ULL; }
+  return o;
+}
+
+static void drv_copy_limbs_val(DrvEvalWs &ws, u32 tid, u32 sid, u32 src_off) {
+  if (pv_sort_kind(ws.pv, sid) == 0u) {
+    ws.vals[tid].kind = DVAL_BOOL;
+    ws.vals[tid].aux = static_cast<u32>(ws.bv_pool[src_off] & 1ULL);
+    return;
+  }
+  u32 w = pv_sort_a(ws.pv, sid); u32 rl = (w + 63u) >> 6;
+  u32 o = drv_bv_alloc(ws, rl);
+  if (ws.oom != 0u) { return; }
+  for (u32 l = 0u; l < rl; l = l + 1u) { ws.bv_pool[o + l] = ws.bv_pool[src_off + l]; }
+  ws.vals[tid].kind = DVAL_BV; ws.vals[tid].aux = w; ws.vals[tid].w0 = o; ws.vals[tid].w1 = rl;
+}
+
+static bool drv_abvm_check_limbs(DrvProbView const &pv, u32 sid, const u64 *p) {
+  u32 sk = pv_sort_kind(pv, sid);
+  if (sk == 0u) { return p[0] <= 1ULL; }
+  if (sk != 3u) { return false; }
+  u32 w = pv_sort_a(pv, sid); u32 nl = (w + 63u) >> 6; u32 r = w & 63u;
+  return (r == 0u) || ((p[nl - 1u] >> r) == 0ULL);
+}
+
+u32 drv_abvm_mk_arr(DrvEvalWs &ws, u32 asid, u32 def_off, u32 base_mid,
+                    u32 set_ioff, u32 set_voff) {
+  u32 il = drv_limbs_for_sort(ws.pv, pv_sort_a(ws.pv, asid));
+  u32 el = drv_limbs_for_sort(ws.pv, pv_sort_b(ws.pv, asid));
+  if (ws.oom != 0u || il == 0u || el == 0u || ws.n_abv_maps >= ws.cap_abv_maps) {
+    ws.oom = 1u; return DRV_NONE_ID;
+  }
+  u32 mid = ws.n_abv_maps; ws.n_abv_maps = mid + 1u;
+  u32 use_def = (base_mid != DRV_NONE_ID) ? ws.abv_maps[base_mid].def_off : def_off;
+  u32 poff = ws.n_arr_pairs; u32 np = 0u;
+  if (base_mid != DRV_NONE_ID) {
+    DrvAbvArrMap const &bm = ws.abv_maps[base_mid];
+    for (u32 p = 0u; p < bm.n_pairs; p = p + 1u) {
+      u32 bi = ws.arr_pairs[(bm.pairs_off + p) * 2u];
+      u32 bv = ws.arr_pairs[(bm.pairs_off + p) * 2u + 1u];
+      if (set_ioff != DRV_NONE_ID && drv_limbs_eq(ws.bv_pool + bi, ws.bv_pool + set_ioff, il)) {
+        continue;
+      }
+      if (ws.n_arr_pairs >= ws.cap_arr_pairs) { ws.oom = 1u; return DRV_NONE_ID; }
+      ws.arr_pairs[ws.n_arr_pairs * 2u] = bi;
+      ws.arr_pairs[ws.n_arr_pairs * 2u + 1u] = bv;
+      ws.n_arr_pairs = ws.n_arr_pairs + 1u; np = np + 1u;
+    }
+  }
+  if (set_ioff != DRV_NONE_ID && !drv_limbs_eq(ws.bv_pool + set_voff, ws.bv_pool + use_def, el)) {
+    if (ws.n_arr_pairs >= ws.cap_arr_pairs) { ws.oom = 1u; return DRV_NONE_ID; }
+    ws.arr_pairs[ws.n_arr_pairs * 2u] = set_ioff;
+    ws.arr_pairs[ws.n_arr_pairs * 2u + 1u] = set_voff;
+    ws.n_arr_pairs = ws.n_arr_pairs + 1u; np = np + 1u;
+  }
+  DrvAbvArrMap &m = ws.abv_maps[mid];
+  m.arr_sid = asid; m.idx_limbs = il; m.elem_limbs = el;
+  m.def_off = use_def; m.pairs_off = poff; m.n_pairs = np;
+  return mid;
+}
+
+u32 drv_abvm_arr_lookup(DrvEvalWs const &ws, u32 mid, u32 ioff) {
+  DrvAbvArrMap const &m = ws.abv_maps[mid];
+  for (u32 p = 0u; p < m.n_pairs; p = p + 1u) {
+    u32 pi = ws.arr_pairs[(m.pairs_off + p) * 2u];
+    if (drv_limbs_eq(ws.bv_pool + pi, ws.bv_pool + ioff, m.idx_limbs)) {
+      return ws.arr_pairs[(m.pairs_off + p) * 2u + 1u];
+    }
+  }
+  return m.def_off;
+}
+
+bool drv_abvm_arr_eq(DrvEvalWs const &ws, u32 m1, u32 m2) {
+  if (m1 >= ws.n_abv_maps || m2 >= ws.n_abv_maps) { return false; }
+  if (m1 == m2) { return true; }
+  DrvAbvArrMap const &a = ws.abv_maps[m1]; DrvAbvArrMap const &b = ws.abv_maps[m2];
+  if (a.arr_sid != b.arr_sid) { return false; }
+  u32 el = a.elem_limbs; u32 il = a.idx_limbs;
+  if (drv_limbs_eq(ws.bv_pool + a.def_off, ws.bv_pool + b.def_off, el)) {
+    if (a.n_pairs != b.n_pairs) { return false; }
+    for (u32 p = 0u; p < a.n_pairs; p = p + 1u) {
+      u32 ai = ws.arr_pairs[(a.pairs_off + p) * 2u];
+      u32 av = ws.arr_pairs[(a.pairs_off + p) * 2u + 1u];
+      if (!drv_limbs_eq(ws.bv_pool + av, ws.bv_pool + drv_abvm_arr_lookup(ws, m2, ai), el)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  u32 isid = pv_sort_a(ws.pv, a.arr_sid);
+  u64 dom = (pv_sort_kind(ws.pv, isid) == 0u) ? 2ULL
+          : ((pv_sort_a(ws.pv, isid) < 62u) ? (1ULL << pv_sort_a(ws.pv, isid))
+                                            : 0xFFFFFFFFFFFFFFFFULL);
+  if (static_cast<u64>(a.n_pairs) + static_cast<u64>(b.n_pairs) < dom) { return false; }
+  for (u32 p = 0u; p < a.n_pairs; p = p + 1u) {
+    u32 ai = ws.arr_pairs[(a.pairs_off + p) * 2u];
+    u32 av = ws.arr_pairs[(a.pairs_off + p) * 2u + 1u];
+    if (!drv_limbs_eq(ws.bv_pool + av, ws.bv_pool + drv_abvm_arr_lookup(ws, m2, ai), el)) {
+      return false;
+    }
+  }
+  u64 uniq = static_cast<u64>(a.n_pairs);
+  for (u32 q = 0u; q < b.n_pairs; q = q + 1u) {
+    u32 bi = ws.arr_pairs[(b.pairs_off + q) * 2u];
+    u32 bv = ws.arr_pairs[(b.pairs_off + q) * 2u + 1u];
+    if (!drv_limbs_eq(ws.bv_pool + bv, ws.bv_pool + drv_abvm_arr_lookup(ws, m1, bi), el)) {
+      return false;
+    }
+    bool in_a = false;
+    for (u32 p = 0u; p < a.n_pairs; p = p + 1u) {
+      if (drv_limbs_eq(ws.bv_pool + ws.arr_pairs[(a.pairs_off + p) * 2u], ws.bv_pool + bi, il)) {
+        in_a = true; break;
+      }
+    }
+    if (!in_a) { uniq = uniq + 1ULL; }
+  }
+  return uniq == dom;
+}
+
+void drv_eval_abvm_uf_or_arr(DrvEvalWs &ws, u32 tid, u32 op, u32 ar) {
+  u32 sid = pv_node_sid(ws.pv, tid); u32 nc = pv_nch(ws.pv, tid);
+  if (op == 0x0001u && ar == 6u) {
+    u32 sy = pv_pool(ws.pv, pv_node_a0(ws.pv, tid));
+    if ((pv_sym_ka(ws.pv, sy) & 0xFFu) != 0u) { return; }
+    for (u32 k = 0u; k < nc; k = k + 1u) {
+      u32 ck = ws.vals[pv_ch(ws.pv, tid, k)].kind;
+      if (ck != DVAL_BOOL && ck != DVAL_BV) { return; }
+    }
+    DrvAbvUfTab const &ut = ws.abv_uf[sy];
+    u32 rl = drv_limbs_for_sort(ws.pv, sid);
+    if (rl == 0u) { return; }
+    u32 roff = (ut.nrows > 0u) ? (ut.data_off + ut.arg_limbs) : drv_bv_alloc(ws, rl);
+    for (u32 r = 0u; r < ut.nrows; r = r + 1u) {
+      u32 base = ut.data_off + r * ut.row_limbs; u32 ao = base; bool m = true;
+      for (u32 k = 0u; k < nc && m; k = k + 1u) {
+        DrvVal const &vk = ws.vals[pv_ch(ws.pv, tid, k)];
+        u32 kl = (vk.kind == DVAL_BV) ? static_cast<u32>(vk.w1) : 1u;
+        u32 ko = drv_val_to_limb_off(ws, vk);
+        if (!drv_limbs_eq(ws.bv_pool + ao, ws.bv_pool + ko, kl)) { m = false; }
+        ao = ao + kl;
+      }
+      if (m) { roff = base + ut.arg_limbs; break; }
+    }
+    drv_copy_limbs_val(ws, tid, sid, roff);
+    return;
+  }
+  if (op == 0x0082u && nc == 1u) {
+    DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    if (v0.kind != DVAL_BOOL && v0.kind != DVAL_BV) { return; }
+    u32 mid = drv_abvm_mk_arr(ws, sid, drv_val_to_limb_off(ws, v0), DRV_NONE_ID,
+                              DRV_NONE_ID, DRV_NONE_ID);
+    if (ws.oom == 0u && mid != DRV_NONE_ID) {
+      ws.vals[tid].kind = DVAL_ARR; ws.vals[tid].aux = mid;
+    }
+  } else if (op == 0x0081u && nc == 3u) {
+    DrvVal const &va = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    DrvVal const &vi = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    DrvVal const &vv = ws.vals[pv_ch(ws.pv, tid, 2u)];
+    if (va.kind != DVAL_ARR || (vi.kind != DVAL_BOOL && vi.kind != DVAL_BV) ||
+        (vv.kind != DVAL_BOOL && vv.kind != DVAL_BV)) { return; }
+    u32 mid = drv_abvm_mk_arr(ws, sid, 0u, va.aux, drv_val_to_limb_off(ws, vi),
+                              drv_val_to_limb_off(ws, vv));
+    if (ws.oom == 0u && mid != DRV_NONE_ID) {
+      ws.vals[tid].kind = DVAL_ARR; ws.vals[tid].aux = mid;
+    }
+  } else if (op == 0x0080u && nc == 2u) {
+    DrvVal const &va = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    DrvVal const &vi = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    if (va.kind != DVAL_ARR || (vi.kind != DVAL_BOOL && vi.kind != DVAL_BV)) { return; }
+    u32 vo = drv_abvm_arr_lookup(ws, va.aux, drv_val_to_limb_off(ws, vi));
+    drv_copy_limbs_val(ws, tid, sid, vo);
+  } else if (op == 0x0095u && nc == 2u) {
+    DrvVal const &va = ws.vals[pv_ch(ws.pv, tid, 0u)];
+    DrvVal const &vb = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    if (va.kind != DVAL_ARR || vb.kind != DVAL_ARR) { return; }
+    DrvAbvArrMap const &ma = ws.abv_maps[va.aux]; DrvAbvArrMap const &mb = ws.abv_maps[vb.aux];
+    u32 rl = ma.idx_limbs; u32 el = ma.elem_limbs; u32 wo = drv_bv_alloc(ws, rl);
+    if (ws.oom != 0u) { return; }
+    for (u32 p = 0u; p < ma.n_pairs; p = p + 1u) {
+      u32 io = ws.arr_pairs[(ma.pairs_off + p) * 2u];
+      u32 vo = ws.arr_pairs[(ma.pairs_off + p) * 2u + 1u];
+      if (!drv_limbs_eq(ws.bv_pool + vo, ws.bv_pool + drv_abvm_arr_lookup(ws, vb.aux, io), el)) {
+        wo = io; break;
+      }
+    }
+    for (u32 p = 0u; p < mb.n_pairs; p = p + 1u) {
+      u32 io = ws.arr_pairs[(mb.pairs_off + p) * 2u];
+      u32 vo = ws.arr_pairs[(mb.pairs_off + p) * 2u + 1u];
+      if (!drv_limbs_eq(ws.bv_pool + vo, ws.bv_pool + drv_abvm_arr_lookup(ws, va.aux, io), el)) {
+        wo = io; break;
+      }
+    }
+    drv_copy_limbs_val(ws, tid, sid, wo);
+  }
+}
+
+bool drv_load_abvm(DrvEvalWs &ws, const u8 *mdl, u64 mlen) {
+  if (mlen < 16ULL || drv_rd32(mdl, 0ULL) != ABVM_MAGIC_U32 || drv_rd32(mdl, 4ULL) != 1u) {
+    return false;
+  }
+  u32 n_ent = drv_rd32(mdl, 8ULL);
+  u64 tot   = static_cast<u64>(drv_rd32(mdl, 12ULL));
+  if (tot < 16ULL || tot > mlen || (tot & 7ULL) != 0ULL) { return false; }
+  ws.mdl_magic = ABVM_MAGIC_U32;
+  u64 pos = 16ULL;
+  for (u32 e = 0u; e < n_ent; e = e + 1u) {
+    if (pos + 16ULL > tot) { return false; }
+    u32 sy = drv_rd32(mdl, pos); u32 kind = drv_rd32(mdl, pos + 4ULL);
+    u32 w2 = drv_rd32(mdl, pos + 8ULL); u32 w3 = drv_rd32(mdl, pos + 12ULL);
+    pos = pos + 16ULL;
+    if (sy >= ws.pv.n_syms) { return false; }
+    u32 ka = pv_sym_ka(ws.pv, sy); u32 rsid = pv_sym_rsid(ws.pv, sy);
+    u32 poff = pv_sym_poff(ws.pv, sy); u32 rsk = pv_sort_kind(ws.pv, rsid);
+    if (kind == 0u) {
+      if ((ka >> 8) != 0u || rsk != 0u || w2 > 1u || w3 != 0u) { return false; }
+      ws.sym_vals[sy].kind = DVAL_BOOL; ws.sym_vals[sy].aux = w2;
+    } else if (kind == 1u) {
+      u32 nl = (w2 + 63u) >> 6;
+      if ((ka >> 8) != 0u || rsk != 3u || pv_sort_a(ws.pv, rsid) != w2 ||
+          w3 != nl || pos + static_cast<u64>(nl) * 8ULL > tot) { return false; }
+      u32 off = drv_bv_alloc(ws, nl); if (ws.oom != 0u) { return false; }
+      for (u32 l = 0u; l < nl; l = l + 1u) {
+        ws.bv_pool[off + l] = drv_rd64(mdl, pos); pos = pos + 8ULL;
+      }
+      if (!drv_abvm_check_limbs(ws.pv, rsid, ws.bv_pool + off)) { return false; }
+      ws.sym_vals[sy].kind = DVAL_BV; ws.sym_vals[sy].aux = w2;
+      ws.sym_vals[sy].w0 = off; ws.sym_vals[sy].w1 = nl;
+    } else if (kind == 2u) {
+      u32 ar = w2 & 0xFFFFu; u32 nr = w2 >> 16;
+      if (ar == 0u || ar > 8u || (ka >> 8) != ar) { return false; }
+      u32 arg_l = 0u;
+      for (u32 k = 0u; k < ar; k = k + 1u) {
+        u32 al = drv_limbs_for_sort(ws.pv, pv_pool(ws.pv, poff + k));
+        if (al == 0u) { return false; }
+        arg_l = arg_l + al;
+      }
+      u32 ret_l = drv_limbs_for_sort(ws.pv, rsid);
+      if (ret_l == 0u || w3 != arg_l + ret_l || pos + static_cast<u64>(nr) * w3 * 8ULL > tot) {
+        return false;
+      }
+      u32 doff = drv_bv_alloc(ws, nr * w3 + 1u); if (ws.oom != 0u) { return false; }
+      for (u32 r = 0u; r < nr; r = r + 1u) {
+        u32 ro = doff + r * w3;
+        for (u32 l = 0u; l < w3; l = l + 1u) {
+          ws.bv_pool[ro + l] = drv_rd64(mdl, pos); pos = pos + 8ULL;
+        }
+        u32 ao = ro;
+        for (u32 k = 0u; k < ar; k = k + 1u) {
+          u32 asid = pv_pool(ws.pv, poff + k);
+          if (!drv_abvm_check_limbs(ws.pv, asid, ws.bv_pool + ao)) { return false; }
+          ao = ao + drv_limbs_for_sort(ws.pv, asid);
+        }
+        if (!drv_abvm_check_limbs(ws.pv, rsid, ws.bv_pool + ro + arg_l)) { return false; }
+        for (u32 pr = 0u; pr < r; pr = pr + 1u) {
+          u32 po = doff + pr * w3;
+          if (drv_limbs_eq(ws.bv_pool + po, ws.bv_pool + ro, arg_l) &&
+              !drv_limbs_eq(ws.bv_pool + po + arg_l, ws.bv_pool + ro + arg_l, ret_l)) {
+            return false;
+          }
+        }
+      }
+      DrvAbvUfTab &ut = ws.abv_uf[sy];
+      ut.arity = ar; ut.nrows = nr; ut.row_limbs = w3; ut.arg_limbs = arg_l; ut.data_off = doff;
+    } else if (kind == 3u) {
+      if ((ka >> 8) != 0u || rsk != 4u) { return false; }
+      u32 isid = pv_sort_a(ws.pv, rsid); u32 esid = pv_sort_b(ws.pv, rsid);
+      u32 il = drv_limbs_for_sort(ws.pv, isid); u32 el = drv_limbs_for_sort(ws.pv, esid);
+      if (il == 0u || el == 0u || w3 != el + w2 * (il + el) ||
+          pos + static_cast<u64>(w3) * 8ULL > tot) { return false; }
+      u32 doff = drv_bv_alloc(ws, el); if (ws.oom != 0u) { return false; }
+      for (u32 l = 0u; l < el; l = l + 1u) {
+        ws.bv_pool[doff + l] = drv_rd64(mdl, pos); pos = pos + 8ULL;
+      }
+      if (!drv_abvm_check_limbs(ws.pv, esid, ws.bv_pool + doff)) { return false; }
+      u32 mid = drv_abvm_mk_arr(ws, rsid, doff, DRV_NONE_ID, DRV_NONE_ID, DRV_NONE_ID);
+      if (ws.oom != 0u) { return false; }
+      u32 seen_p = ws.n_arr_pairs;
+      for (u32 p = 0u; p < w2; p = p + 1u) {
+        u32 io = drv_bv_alloc(ws, il); u32 vo = drv_bv_alloc(ws, el);
+        if (ws.oom != 0u) { return false; }
+        for (u32 l = 0u; l < il; l = l + 1u) {
+          ws.bv_pool[io + l] = drv_rd64(mdl, pos); pos = pos + 8ULL;
+        }
+        for (u32 l = 0u; l < el; l = l + 1u) {
+          ws.bv_pool[vo + l] = drv_rd64(mdl, pos); pos = pos + 8ULL;
+        }
+        if (!drv_abvm_check_limbs(ws.pv, isid, ws.bv_pool + io) ||
+            !drv_abvm_check_limbs(ws.pv, esid, ws.bv_pool + vo)) { return false; }
+        for (u32 q = seen_p; q < ws.n_arr_pairs; q = q + 1u) {
+          if (drv_limbs_eq(ws.bv_pool + ws.arr_pairs[q * 2u], ws.bv_pool + io, il) &&
+              !drv_limbs_eq(ws.bv_pool + ws.arr_pairs[q * 2u + 1u], ws.bv_pool + vo, el)) {
+            return false;
+          }
+        }
+        mid = drv_abvm_mk_arr(ws, rsid, 0u, mid, io, vo);
+        if (ws.oom != 0u) { return false; }
+      }
+      ws.sym_vals[sy].kind = DVAL_ARR; ws.sym_vals[sy].aux = mid;
+    } else { return false; }
+  }
+  if (pos != tot) { return false; }
+  for (u32 y = 0u; y < ws.pv.n_syms && ws.oom == 0u; y = y + 1u) {
+    u32 ka = pv_sym_ka(ws.pv, y); u32 rsid = pv_sym_rsid(ws.pv, y);
+    if ((ka & 0xFFu) != 0u || (ka >> 8) != 0u || ws.sym_vals[y].kind != DVAL_UNKNOWN) { continue; }
+    u32 rsk = pv_sort_kind(ws.pv, rsid);
+    if (rsk == 0u) { ws.sym_vals[y].kind = DVAL_BOOL; ws.sym_vals[y].aux = 0u; }
+    else if (rsk == 3u) {
+      u32 w = pv_sort_a(ws.pv, rsid); u32 nl = (w + 63u) >> 6;
+      u32 off = drv_bv_alloc(ws, nl);
+      ws.sym_vals[y].kind = DVAL_BV; ws.sym_vals[y].aux = w;
+      ws.sym_vals[y].w0 = off; ws.sym_vals[y].w1 = nl;
+    } else if (rsk == 4u) {
+      u32 el = drv_limbs_for_sort(ws.pv, pv_sort_b(ws.pv, rsid));
+      if (el > 0u) {
+        u32 mid = drv_abvm_mk_arr(ws, rsid, drv_bv_alloc(ws, el), DRV_NONE_ID,
+                                  DRV_NONE_ID, DRV_NONE_ID);
+        ws.sym_vals[y].kind = DVAL_ARR; ws.sym_vals[y].aux = mid;
+      }
+    }
+  }
+  return ws.oom == 0u;
+}
+
+} // namespace sundance::drv
+"
+
 cpp0_decl! (wf := true, prune_inline := true, compact := true) drv_dag_eval "
-#include \"sundance_driver.hpp\"
+#include \"sundance_model_eval.hpp\"
 
 namespace sundance::drv {
 
@@ -1512,6 +1937,7 @@ bool drv_load_satm(DrvEvalWs &ws, const u8 *mdl, u64 mlen);
 bool drv_load_bvmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen);
 bool drv_load_lrmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen);
 bool drv_load_ufmd_or_dtmd(DrvEvalWs &ws, const u8 *mdl, u64 mlen);
+bool drv_load_abvm(DrvEvalWs &ws, const u8 *mdl, u64 mlen);
 u32  drv_find_dt_cls(DrvEvalWs const &ws, u32 eid);
 u32  drv_intern_ctor_val(DrvEvalWs &ws, u32 csym, const u32 *args, u32 ar);
 void drv_eval_bv_node(DrvEvalWs &ws, u32 tid, u32 op, u32 w);
@@ -1519,11 +1945,15 @@ void drv_eval_bv_pred(DrvEvalWs &ws, u32 tid, u32 op);
 void drv_eval_arith_node(DrvEvalWs &ws, u32 tid, u32 op, u32 ar);
 i32  drv_arr_equal(DrvEvalWs const &ws, u32 a_ai, u32 b_ai);
 void drv_eval_array_node(DrvEvalWs &ws, u32 tid, u32 op);
+void drv_eval_abvm_uf_or_arr(DrvEvalWs &ws, u32 tid, u32 op, u32 ar);
 
 static i32 drv_vals_equal(DrvEvalWs &ws, DrvVal const &a, DrvVal const &b) {
   if (a.kind == DVAL_UNKNOWN || a.kind != b.kind) { return -1; }
   if (a.kind == DVAL_BOOL || a.kind == DVAL_DOM) { return (a.aux == b.aux) ? 1 : 0; }
-  if (a.kind == DVAL_ARR) { return drv_arr_equal(ws, a.aux, b.aux); }
+  if (a.kind == DVAL_ARR) {
+    if (ws.mdl_magic == ABVM_MAGIC_U32) { return drv_abvm_arr_eq(ws, a.aux, b.aux) ? 1 : 0; }
+    return drv_arr_equal(ws, a.aux, b.aux);
+  }
   if (a.kind == DVAL_BV) {
     if (a.aux != b.aux || a.w1 != b.w1) { return -1; }
     for (u32 i = 0u; i < static_cast<u32>(a.w1); i = i + 1u) {
@@ -1569,7 +1999,7 @@ static bool drv_lookup_fun_table(DrvEvalWs &ws, u32 sy, u32 tid, u32 nc, u32 sk)
   return true;
 }
 
-static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
+void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
   ws.vals[tid].kind = DVAL_UNKNOWN;
   u32 oa = pv_node_oa(ws.pv, tid); u32 op = oa & 0xFFFFu; u32 ar = oa >> 16;
   u32 sid = pv_node_sid(ws.pv, tid); u32 sk = pv_sort_kind(ws.pv, sid);
@@ -1584,6 +2014,11 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     if ((pv_sym_ka(ws.pv, sy) & 0xFFu) != 1u || ws.sym_vals[sy].kind != DVAL_UNKNOWN) {
       drv_copy_val(&ws.vals[tid], &ws.sym_vals[sy]);
     }
+    return;
+  }
+  if (ws.mdl_magic == ABVM_MAGIC_U32 &&
+      ((op == 0x0001u && ar == 6u) || (op >= 0x0080u && op <= 0x0082u) || op == 0x0095u)) {
+    drv_eval_abvm_uf_or_arr(ws, tid, op, ar);
     return;
   }
   if (op == 0x0001u && ar == 6u) {
@@ -1605,14 +2040,14 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
         ws.ctor_scr[k] = vk.aux;
       }
       u32 eid = drv_intern_ctor_val(ws, sy, ws.ctor_scr, nc);
-      if (ws.oom == 0u && eid != CPC_NONE_ID) {
+      if (ws.oom == 0u && eid != DRV_NONE_ID) {
         ws.vals[tid].kind = DVAL_DOM; ws.vals[tid].aux = eid;
       }
     } else if (syk == 3u && nc == 1u) {
       DrvVal const &v0 = ws.vals[pv_ch(ws.pv, tid, 0u)];
-      if (v0.kind != DVAL_DOM || ws.sel_csym[sy] == CPC_NONE_ID) { return; }
+      if (v0.kind != DVAL_DOM || ws.sel_csym[sy] == DRV_NONE_ID) { return; }
       u32 ci = drv_find_dt_cls(ws, v0.aux);
-      if (ci != CPC_NONE_ID && ws.dt_csym[ci] == ws.sel_csym[sy] &&
+      if (ci != DRV_NONE_ID && ws.dt_csym[ci] == ws.sel_csym[sy] &&
           ws.sel_fidx[sy] < ws.dt_ar[ci]) {
         u32 fv = ws.dt_args[ws.dt_aoff[ci] + ws.sel_fidx[sy]];
         ws.vals[tid].kind = (sk == 0u) ? DVAL_BOOL : DVAL_DOM;
@@ -1628,7 +2063,7 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     DrvVal const &v0 = ws.vals[pv_node_a1(ws.pv, tid)];
     if (v0.kind != DVAL_DOM) { return; }
     u32 ci = drv_find_dt_cls(ws, v0.aux);
-    if (ci != CPC_NONE_ID && ws.dt_csym[ci] != CPC_NONE_ID) {
+    if (ci != DRV_NONE_ID && ws.dt_csym[ci] != DRV_NONE_ID) {
       ws.vals[tid].kind = DVAL_BOOL;
       ws.vals[tid].aux = (ws.dt_csym[ci] == pv_node_a0(ws.pv, tid)) ? 1u : 0u;
     }
@@ -1641,15 +2076,14 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
     return;
   }
   if ((op == 0x0009u || op == 0x000Au) && nc >= 1u) {
-    u32 absorb = (op == 0x0009u) ? 0u : 1u; bool any_unk = false;
+    u32 absorb = (op == 0x0009u) ? 0u : 1u; bool any_unk = false; bool saw_abs = false;
     for (u32 k = 0u; k < nc; k = k + 1u) {
       DrvVal const &vk = ws.vals[pv_ch(ws.pv, tid, k)];
-      if (vk.kind != DVAL_BOOL) {
-        any_unk = true;
-      } else if (vk.aux == absorb) {
-        ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = absorb; return;
-      }
+      if (vk.kind != DVAL_BOOL) { any_unk = true; }
+      else if (vk.aux == absorb) { saw_abs = true; }
     }
+    if (ws.mdl_magic == ABVM_MAGIC_U32 && any_unk) { return; }
+    if (saw_abs) { ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = absorb; return; }
     if (!any_unk) { ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = 1u - absorb; }
     return;
   }
@@ -1665,6 +2099,7 @@ static void drv_eval_ground_node(DrvEvalWs &ws, u32 tid) {
   if (op == 0x000Cu && nc == 2u) {
     DrvVal const &a = ws.vals[pv_ch(ws.pv, tid, 0u)];
     DrvVal const &b = ws.vals[pv_ch(ws.pv, tid, 1u)];
+    if (ws.mdl_magic == ABVM_MAGIC_U32 && (a.kind != DVAL_BOOL || b.kind != DVAL_BOOL)) { return; }
     if ((a.kind == DVAL_BOOL && a.aux == 0u) || (b.kind == DVAL_BOOL && b.aux == 1u)) {
       ws.vals[tid].kind = DVAL_BOOL; ws.vals[tid].aux = 1u; return;
     }
@@ -1858,6 +2293,7 @@ static void drv_eval_one_node(DrvEvalWs &ws, u32 tid) {
 
 static bool drv_eval_all_asserts(DrvEvalWs &ws) {
   for (u32 i = 0u; i < ws.pv.n_nodes; i = i + 1u) {
+    if (ws.mdl_magic == ABVM_MAGIC_U32 && ws.reach[i] == 0u) { continue; }
     drv_eval_one_node(ws, i);
     if (ws.oom != 0u) { return false; }
   }
@@ -1874,23 +2310,28 @@ extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
   if (prob_ptr == nullptr || mdl_ptr == nullptr || work_ptr == nullptr || mdl_len < 8ULL) {
     return 0ULL;
   }
+  u32 magic = drv_rd32(mdl_ptr, 0ULL);
+  bool is_abvm = (magic == ABVM_MAGIC_U32);
   u64 waddr = reinterpret_cast<u64>(work_ptr);
   u64 pad = (8ULL - (waddr & 7ULL)) & 7ULL;
-  u64 ws_sz = align8_u64(static_cast<u64>(sizeof(DrvEvalWs)));
-  if (work_cap <= pad + ws_sz + 16384ULL) { return 0ULL; }
+  u64 ws_sz = drv_align8(static_cast<u64>(sizeof(DrvEvalWs)));
+  u64 min_pad = is_abvm ? 8192ULL : 16384ULL;
+  if (work_cap <= pad + ws_sz + min_pad) { return 0ULL; }
   u8 *wbase = work_ptr + pad;
   DrvEvalWs *ws = reinterpret_cast<DrvEvalWs *>(wbase);
-  if (!drv_init_eval_ws(*ws, prob_ptr, prob_len, mdl_len, wbase + ws_sz,
+  u64 mflags = mdl_len | (is_abvm ? DRV_WS_ABVM_BIT : 0ULL);
+  if (!drv_init_eval_ws(*ws, prob_ptr, prob_len, mflags, wbase + ws_sz,
                         work_cap - pad - ws_sz)) {
     return 0ULL;
   }
-  u32 magic = drv_rd32(mdl_ptr, 0ULL);
   bool loaded = false;
   if (magic == SATM_MAGIC_U32) { loaded = drv_load_satm(*ws, mdl_ptr, mdl_len); }
   else if (magic == BVMD_MAGIC_U32) { loaded = drv_load_bvmd(*ws, mdl_ptr, mdl_len); }
   else if (magic == LRMD_MAGIC_U32) { loaded = drv_load_lrmd(*ws, mdl_ptr, mdl_len); }
   else if (magic == UFMD_MAGIC_U32 || magic == DTMD_MAGIC_U32) {
     loaded = drv_load_ufmd_or_dtmd(*ws, mdl_ptr, mdl_len);
+  } else if (is_abvm) {
+    loaded = drv_load_abvm(*ws, mdl_ptr, mdl_len);
   }
   if (!loaded || ws->oom != 0u) { return 0ULL; }
   if (drv_eval_all_asserts(*ws)) { return 1ULL; }
@@ -1901,9 +2342,43 @@ extern \"C\" u64 sundance_validate_model_bytes(const u8 *prob_ptr, u64 prob_len,
   return 0ULL;
 }
 
+extern \"C\" u64 sundance_validate_abv_model(const u8 *prob_ptr, u64 prob_len,
+                                             const u8 *mdl_ptr, u64 mdl_len,
+                                             u8 *work_ptr, u64 work_cap) {
+  if (mdl_ptr == nullptr || mdl_len < 16ULL || drv_rd32(mdl_ptr, 0ULL) != ABVM_MAGIC_U32) {
+    return 0ULL;
+  }
+  return sundance_validate_model_bytes(prob_ptr, prob_len, mdl_ptr, mdl_len, work_ptr, work_cap);
+}
+
 } // namespace sundance::drv
 "
 
+/-- Callee-first topological function list of `Sundance.Src.DriverModelEval`. -/
+def sundanceModelEvalFns : List Fn :=
+  drv_prob_loader_fns ++ drv_ufdt_loader_fns ++ drv_bv_ops_fns ++ drv_bv_preds_fns ++
+  drv_arith_eval_fns ++ drv_arr_eval_fns ++ drv_abvm_eval_fns ++ drv_dag_eval_fns
+
 end -- @[expose] public section
+
+public section
+
+private theorem append_wf_eval {xs ys : List Fn}
+    (hx : ∀ f ∈ xs, f.Wf) (hy : ∀ f ∈ ys, f.Wf) :
+    ∀ f ∈ xs ++ ys, f.Wf := fun f hf =>
+  (List.mem_append.mp hf).elim (hx f) (hy f)
+
+/-- Every function elaborated in `Sundance.Src.DriverModelEval` is PHOAS well-formed (`<= std3`).
+-/
+theorem sundanceModelEvalFns_wf : ∀ f ∈ sundanceModelEvalFns, f.Wf :=
+  let h := append_wf_eval drv_prob_loader_fns_wf drv_ufdt_loader_fns_wf
+  let h := append_wf_eval h drv_bv_ops_fns_wf
+  let h := append_wf_eval h drv_bv_preds_fns_wf
+  let h := append_wf_eval h drv_arith_eval_fns_wf
+  let h := append_wf_eval h drv_arr_eval_fns_wf
+  let h := append_wf_eval h drv_abvm_eval_fns_wf
+  append_wf_eval h drv_dag_eval_fns_wf
+
+end -- public section
 
 end LeanQbe.T.Examples.Sundance.Src.Driver
