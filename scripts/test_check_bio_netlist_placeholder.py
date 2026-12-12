@@ -102,6 +102,35 @@ def _make_clean_repo(root: Path) -> Path:
     return root
 
 
+def _mk_v7_tar() -> bytes:
+    v7 = bytearray(512)
+    v7[0:6], v7[100:108], v7[124:136], v7[148:156] = b"a.txt\x00", b"0000644\x00", b"00000000005\x00", b"        "
+    v7[148:156] = f"{sum(v7):06o}\x00 ".encode("ascii")
+    return bytes(v7) + b"hello" + b"\x00" * 507
+
+
+def _mk_png_chunk(ct: bytes, cd: bytes) -> bytes:
+    return struct.pack(">I", len(cd)) + ct + cd + struct.pack(">I", zlib.crc32(ct + cd) & 0xFFFFFFFF)
+
+
+def _stage_mini_preflight(repo: Path) -> None:
+    sc = repo / "scripts"
+    sc.mkdir(parents=True, exist_ok=True)
+    for name in ("preflight.sh", "check_bio_netlist_placeholder.sh", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
+        shutil.copy2(SCRIPTS_DIR / name, sc / name)
+    for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
+        shutil.copytree(SCRIPTS_DIR / dname, sc / dname, dirs_exist_ok=True)
+    (sc / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+    (sc / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+
+
+def _run_preflight(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", str(repo / "scripts" / "preflight.sh"), *args],
+        cwd=str(repo), env={**os.environ, **_GIT_ENV}, capture_output=True, text=True, timeout=30, check=False,
+    )
+
+
 class TestCheckBioNetlistPlaceholder(unittest.TestCase):
     """Covers positive, warning, temp-index, history, rename/content, symlink/gitlink, and R94-R100 bypasses."""
 
@@ -275,15 +304,8 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             "LeanQbe/T/Examples/Quartz/Bao1x/BIO/netlist/upper.V",
         ]
         for rel in forbidden:
-            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
-                repo = _make_clean_repo(Path(tmp) / "repo")
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("// synthetic\n", encoding="utf-8")
-                _git(repo, "add", rel)
-                res = _run_guard(repo)
-                self.assertNotEqual(res.returncode, 0, f"expected rejection for `{rel}`")
-                self.assertIn(rel, res.stderr)
+            with self.subTest(rel=rel):
+                self._assert_staged_rejected(rel, "// synthetic\n", rel)
 
     def test_p1_3_rejects_exact_sha256_match_under_innocent_path(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -445,17 +467,10 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/trick.v.md",
         ]
         for rel in netlist_rejected:
-            with self.subTest(netlist_rejected=rel), tempfile.TemporaryDirectory() as tmp:
-                repo = _make_clean_repo(Path(tmp) / "repo")
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("benign text\n", encoding="utf-8")
-                _git(repo, "add", rel)
-                res = _run_guard(repo)
-                self.assertNotEqual(res.returncode, 0, f"expected allowlist rejection for `{rel}`")
-                self.assertIn("Bio/Netlist/ allowlist", res.stderr)
+            with self.subTest(netlist_rejected=rel):
+                self._assert_staged_rejected(rel, "benign text\n", "Bio/Netlist/ allowlist")
 
-        # 2. Expanded EDA/archive extensions rejected across Bio/ & tier1/Bao1xBioNetlist/.
+        # 2. Expanded EDA/archive extensions rejected across Bio/ & tier1/Bao1xBioNetlist/ (`P2-3` stderr checked).
         bio_ext_rejected = [
             "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Arch/cells.vg",
             "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Arch/cells.lib",
@@ -471,28 +486,19 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             "tier1/Bao1xBioNetlist/dump.b64",
         ]
         for rel in bio_ext_rejected:
-            with self.subTest(bio_ext_rejected=rel), tempfile.TemporaryDirectory() as tmp:
-                repo = _make_clean_repo(Path(tmp) / "repo")
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("benign\n", encoding="utf-8")
-                _git(repo, "add", rel)
-                res = _run_guard(repo)
-                self.assertNotEqual(res.returncode, 0, f"expected extension rejection for `{rel}`")
+            with self.subTest(bio_ext_rejected=rel):
+                self._assert_staged_rejected(rel, "benign\n", "forbidden Verilog/EDA/archive")
 
-        # 3. Content-marker + compressed-archive scanning catches 1-byte-modified leaks anywhere.
-        content_leaks: list[tuple[str, bytes]] = [
-            ("docs/bio_cells.v", b"module MB4SRLSDFCNQD (input CP); endmodule\n// +1\n"),
-            ("docs/gate.vg", b"module CKLNQD (input CP, input E, output Q); endmodule\n"),
-            ("docs/renamed.txt", b"// renamed excerpt\nmodule bio_bdma (input aclk); endmodule\n"),
-            ("docs/bridge.txt", b"CM7AAB_DW_640 u_bridge ();\n"),
-            ("docs/packed.xz", lzma.compress(b"module CKLNQD (input CP); endmodule\n")),
-            (
-                "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/opaque.txt",
-                lzma.compress(b"hello compressed payload"),
-            ),
+        # 3. Content-marker + compressed-archive scanning catches 1-byte-modified leaks anywhere (`P2-3` stderr checked).
+        content_leaks: list[tuple[str, bytes, str]] = [
+            ("docs/bio_cells.v", b"module MB4SRLSDFCNQD (input CP); endmodule\n// +1\n", "MB4SRLSDFCNQD"),
+            ("docs/gate.vg", b"module CKLNQD (input CP, input E, output Q); endmodule\n", "CKLNQD"),
+            ("docs/renamed.txt", b"// renamed excerpt\nmodule bio_bdma (input aclk); endmodule\n", "bio_bdma"),
+            ("docs/bridge.txt", b"CM7AAB_DW_640 u_bridge ();\n", "CM7AAB_DW_640"),
+            ("docs/packed.xz", lzma.compress(b"module CKLNQD (input CP); endmodule\n"), "forbidden compressed/archive"),
+            ("LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/opaque.txt", lzma.compress(b"hello compressed payload"), "forbidden compressed/archive"),
         ]
-        for rel, body in content_leaks:
+        for rel, body, expect in content_leaks:
             with self.subTest(content_leak=rel), tempfile.TemporaryDirectory() as tmp:
                 repo = _make_clean_repo(Path(tmp) / "repo")
                 p = repo / rel
@@ -501,9 +507,11 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                 _git(repo, "add", rel)
                 res_idx = _run_guard(repo)
                 self.assertNotEqual(res_idx.returncode, 0, f"expected content rejection for `{rel}`")
+                self.assertIn(expect, res_idx.stderr)
                 _git(repo, "commit", "-q", "-m", "commit content leak")
                 res_head = _run_guard(repo)
                 self.assertNotEqual(res_head.returncode, 0, f"expected HEAD content rejection for `{rel}`")
+                self.assertIn(expect, res_head.stderr)
 
         # 4. Legitimate .lean / .md files under Bio/Netlist/ naming MB4SRLSDF / CKLNQD pass cleanly.
         with tempfile.TemporaryDirectory() as tmp:
@@ -536,15 +544,8 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/my_mbdff_copy.lean",
         ]
         for rel in cases:
-            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
-                repo = _make_clean_repo(Path(tmp) / "repo")
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("benign\n", encoding="utf-8")
-                _git(repo, "add", rel)
-                res = _run_guard(repo)
-                self.assertNotEqual(res.returncode, 0, f"expected P1-6 rejection for `{rel}`")
-                self.assertIn("forbidden BIO netlist/companion stem", res.stderr)
+            with self.subTest(rel=rel):
+                self._assert_staged_rejected(rel, "benign\n", "forbidden BIO netlist/companion stem")
 
     def test_r94_p1_7_duplicate_decoy_and_pre_base_bio_history_leaks(self) -> None:
         big = b"x" * (1024 * 1024 + 64)
@@ -629,15 +630,8 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
         ]
         payload = "x" * (1024 * 1024 + 1)
         for rel in oversized_paths:
-            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
-                repo = _make_clean_repo(Path(tmp) / "repo")
-                p = repo / rel
-                p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text(payload, encoding="utf-8")
-                _git(repo, "add", rel)
-                res = _run_guard(repo)
-                self.assertNotEqual(res.returncode, 0, f"expected 1 MiB rejection for `{rel}`")
-                self.assertIn("1 MiB limit", res.stderr)
+            with self.subTest(rel=rel):
+                self._assert_staged_rejected(rel, payload, "1 MiB limit")
 
     def test_r94_p2_10_all_refs_and_p2_11_empty_equals_flags(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -851,10 +845,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             with zipfile.ZipFile(zpath, "w") as zf:
                 zf.writestr("a.txt", "hello")
             zip_bytes = zpath.read_bytes()
-        v7 = bytearray(512)
-        v7[0:6], v7[100:108], v7[124:136], v7[148:156] = b"a.txt\x00", b"0000644\x00", b"00000000005\x00", b"        "
-        v7[148:156] = f"{sum(v7):06o}\x00 ".encode("ascii")
-        v7_tar = bytes(v7) + b"hello" + b"\x00" * 507
+        v7_tar = _mk_v7_tar()
         cases: list[tuple[str, bytes]] = [
             ("docs/prefixed_xz.md", b"# note\n" + lzma.compress(b"payload")),
             ("docs/sfx_zip.sh", b"#!/bin/sh\necho hi\n" + zip_bytes),
@@ -929,16 +920,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertIn("MB4SRLSDFCNQD", res_sym.stderr)
 
     def test_r98_p0_3_preflight_end_to_end_and_base_widening(self) -> None:
-        def _stage_mini_preflight(repo: Path) -> None:
-            sc = repo / "scripts"
-            sc.mkdir(parents=True, exist_ok=True)
-            for name in ("preflight.sh", "check_bio_netlist_placeholder.sh", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
-                shutil.copy2(SCRIPTS_DIR / name, sc / name)
-            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
-                shutil.copytree(SCRIPTS_DIR / dname, sc / dname, dirs_exist_ok=True)
-            (sc / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            (sc / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             # 1. Clean 1-commit repo (`HAS_BASE_COMMIT=0`) must PASS `preflight.sh` (`P0-3`).
@@ -946,15 +927,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             _stage_mini_preflight(repo1)
             _git(repo1, "add", "scripts")
             _git(repo1, "commit", "--amend", "--no-edit", "-q")
-            res1 = subprocess.run(
-                ["bash", str(repo1 / "scripts" / "preflight.sh")],
-                cwd=str(repo1),
-                env={**os.environ, **_GIT_ENV},
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
+            res1 = _run_preflight(repo1)
             self.assertEqual(res1.returncode, 0, res1.stdout + res1.stderr)
             self.assertIn("== preflight: ALL PASSED ==", res1.stdout)
 
@@ -979,15 +952,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                 self.assertNotEqual(r_dir.returncode, 0, f"--base {base_arg} must still catch 2-commit revert")
                 self.assertIn("MB4SRLSDFCNQD", r_dir.stderr)
             for pf_args in ([], ["HEAD~1"], ["HEAD"]):
-                r_pf = subprocess.run(
-                    ["bash", str(repo2 / "scripts" / "preflight.sh"), *pf_args],
-                    cwd=str(repo2),
-                    env={**os.environ, **_GIT_ENV},
-                    capture_output=True,
-                    text=True,
-                    timeout=30,
-                    check=False,
-                )
+                r_pf = _run_preflight(repo2, *pf_args)
                 self.assertNotEqual(r_pf.returncode, 0, f"preflight.sh {pf_args} must catch 2-commit revert")
                 self.assertIn("MB4SRLSDFCNQD", r_pf.stdout + r_pf.stderr)
 
@@ -1009,41 +974,20 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
 
     def test_r98_p0_5_zlib_wbits_png_512b_deflate_lzma_and_6_embedded_formats(self) -> None:
         secret = b"module bio_bdma (input aclk); endmodule\n" * 6
-
-        def _mk_png_chunk(ctype: bytes, cdata: bytes) -> bytes:
-            crc = zlib.crc32(ctype + cdata) & 0xFFFFFFFF
-            return struct.pack(">I", len(cdata)) + ctype + cdata + struct.pack(">I", crc)
-
         ihdr = _mk_png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
         idat = _mk_png_chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
         iend = _mk_png_chunk(b"IEND", b"")
         png_sig = b"\x89P" + b"NG\r\n\x1a\n"
         valid_png = png_sig + ihdr + idat + iend
         ztxt_secret_png = png_sig + ihdr + _mk_png_chunk(b"zTXt", b"k\x00\x00" + zlib.compress(secret)) + idat + iend
-
-        # Build wbits=14 zlib, raw deflate, lzma-alone, valid cpio, and v7 tar fixtures.
         co14 = zlib.compressobj(level=9, wbits=14)
         z14 = co14.compress(secret) + co14.flush()
         co_raw = zlib.compressobj(level=9, wbits=-15)
         raw_def = co_raw.compress(secret) + co_raw.flush()
         lz_alone = lzma.compress(secret, format=lzma.FORMAT_ALONE)
-
         fname = b"a.v\x00"
-        cpio_hdr = (
-            b"070" + b"701"
-            + b"00000001" * 11
-            + f"{len(fname):08x}".encode("ascii")
-            + b"00000000"
-            + fname
-            + b"data"
-        )
-        v7 = bytearray(512)
-        v7[0:6] = b"a.txt\x00"
-        v7[100:108] = b"0000644\x00"
-        v7[124:136] = b"00000000005\x00"
-        v7[148:156] = b"        "
-        v7[148:156] = f"{sum(v7):06o}\x00 ".encode("ascii")
-        v7_tar = bytes(v7) + b"hello" + b"\x00" * 507
+        cpio_hdr = b"070" + b"701" + b"00000001" * 11 + f"{len(fname):08x}".encode("ascii") + b"00000000" + fname + b"data"
+        v7_tar = _mk_v7_tar()
 
         rejected_cases: list[tuple[str, bytes]] = [
             ("zlib_off_512", b"A" * 512 + zlib.compress(secret)),
@@ -1309,7 +1253,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             _git(repo, "add", "scripts/test_check_bio_netlist_placeholder.py")
             r_self = _run_guard(repo)
             self.assertNotEqual(r_self.returncode, 0, "behavioral companion inside guard test script must fail")
-            self.assertIn("multi-line behavioral Verilog block", r_self.stderr)
+            self.assertIn("behavioral Verilog block", r_self.stderr)
 
         # 4. >= 2,000-blob repo exercising ProcessPoolExecutor fork-sharded path (`P1-17`).
         with tempfile.TemporaryDirectory() as tmp:
@@ -1332,14 +1276,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             origin = _make_clean_repo(tmp_path / "origin")
-            sc = origin / "scripts"
-            sc.mkdir(parents=True, exist_ok=True)
-            for name in ("preflight.sh", "check_bio_netlist_placeholder.sh", "_common.py", "_lean_lexer.py", "lean_imports.py", "c0_layout.py"):
-                shutil.copy2(SCRIPTS_DIR / name, sc / name)
-            for dname in ("c0_scopes.d", "c0_legacy_baseline.d"):
-                shutil.copytree(SCRIPTS_DIR / dname, sc / dname, dirs_exist_ok=True)
-            (sc / "check_firewall.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
-            (sc / "sync_hubs.py").write_text("import sys\nsys.exit(0)\n", encoding="utf-8")
+            _stage_mini_preflight(origin)
             _git(origin, "add", "scripts")
             _git(origin, "commit", "-q", "-m", "add preflight")
             _git(origin, "branch", "-M", "andreser/experimental/lqbewip")
@@ -1348,7 +1285,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             _git(tmp_path, "clone", "-q", str(origin), str(clone))
             _git(clone, "config", "user.name", "Test")
             _git(clone, "config", "user.email", "t@example.com")
-            # HEAD~3 leaks real placeholder overwrite, HEAD~2 restores, HEAD~1 & HEAD clean!
             ph = clone / PLACEHOLDER_REL
             orig_ph = ph.read_bytes()
             ph.write_text("module bio_bdma (input aclk); endmodule\n", encoding="utf-8")
@@ -1367,53 +1303,37 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertIn("origin/andreser/experimental/lqbewip..HEAD", r_dir.stderr)
             self.assertIn("not the canonical placeholder", r_dir.stderr)
 
-            r_pf = subprocess.run(
-                ["bash", str(clone / "scripts" / "preflight.sh"), "HEAD~2"],
-                cwd=str(clone),
-                env={**os.environ, **_GIT_ENV},
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
+            r_pf = _run_preflight(clone, "HEAD~2")
             self.assertNotEqual(r_pf.returncode, 0, "preflight.sh HEAD~2 must catch HEAD~3 leak")
             self.assertIn("not the canonical placeholder", r_pf.stdout + r_pf.stderr)
 
     def test_r100_p0_5_p0_6_p1_13_binary_allowlist_and_layer2_archives(self) -> None:
         secret = b"module bio_bdma (input aclk); endmodule\n" * 8
-        def _png_c(ct: bytes, cd: bytes) -> bytes:
-            return struct.pack(">I", len(cd)) + ct + cd + struct.pack(">I", zlib.crc32(ct + cd) & 0xFFFFFFFF)
-        ihdr = _png_c(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
-        idat1 = _png_c(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
-        iend = _png_c(b"IEND", b"")
+        ihdr = _mk_png_chunk(b"IHDR", struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0))
+        idat1 = _mk_png_chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+        iend = _mk_png_chunk(b"IEND", b"")
         psig = b"\x89P" + b"NG\r\n\x1a\n"
         lz_alone = lzma.compress(secret, format=lzma.FORMAT_ALONE)
         lz_lc2 = lzma.compress(secret, format=lzma.FORMAT_ALONE, filters=[{"id": lzma.FILTER_LZMA1, "lc": 2, "dict_size": 4096}])
         co_raw = zlib.compressobj(level=9, wbits=-15)
         raw_def = co_raw.compress(secret) + co_raw.flush()
         stored_raw = b"\x00\x00\x00\xff\xff" + raw_def
-        # Non-trivial multi-line Verilog body so preset-dict zlib uses dynamic Huffman (`btype=4`)
-        # and LZW stream exceeds 36 B when base64-encoded.
         secret_rich = b"".join(
             f"module bio_bdma_{i} (input a{i}, output q{i}); wire w{i}; assign q{i} = a{i} ^ w{i}; endmodule\n".encode()
             for i in range(12)
         )
         co_fd = zlib.compressobj(level=9, zdict=b"module bio_bdma_0 (input a0, output q0);")
         z_fdict = co_fd.compress(secret_rich) + co_fd.flush()
-        v7 = bytearray(512)
-        v7[0:6] = b"a.txt\x00"; v7[100:108] = b"0000644\x00"; v7[124:136] = b"00000000005\x00"; v7[148:156] = b"        "
-        v7[148:156] = f"{sum(v7):06o}\x00 ".encode("ascii")
-        v7_tar = bytes(v7) + b"hello" + b"\x00" * 507
+        v7_tar = _mk_v7_tar()
         cpio_bin = b"\xc7" + b"\x71" + b"\x00" * 18 + struct.pack("<H", 4) + b"\x00" * 4 + b"a.v\x00" + b"data"
         codes = [ord(c) for c in "module bio_bdma_top (input aclk);"]
         val = sum(c << (9 * i) for i, c in enumerate(codes))
         lzw_z = b"\x1f" + b"\x9d\x90" + val.to_bytes((9 * len(codes) + 7) // 8, "little")
 
-        # Raw binary cases (caught at Layer 1 by default-deny binary allowlist) AND base64-wrapped (Layer 2!).
         raw_cases: list[tuple[str, bytes]] = [
-            ("png_bion", psig + ihdr + _png_c(b"biOn", lz_alone) + idat1 + iend),
-            ("png_idat", psig + ihdr + _png_c(b"IDAT", zlib.compress(secret)) + iend),
-            ("png_iccp", psig + ihdr + _png_c(b"iCCP", b"p\x00\x00" + zlib.compress(secret)) + idat1 + iend),
+            ("png_bion", psig + ihdr + _mk_png_chunk(b"biOn", lz_alone) + idat1 + iend),
+            ("png_idat", psig + ihdr + _mk_png_chunk(b"IDAT", zlib.compress(secret)) + iend),
+            ("png_iccp", psig + ihdr + _mk_png_chunk(b"iCCP", b"p\x00\x00" + zlib.compress(secret)) + idat1 + iend),
             ("lzma_64ascii", b"#" * 64 + lz_alone),
             ("lzma_trailer", lz_alone + b"\n"),
             ("lzma_decoy", b"\x80\x5d\x00\x00" + lz_alone),
@@ -1551,7 +1471,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                 f'    "{kws[0]} MB4SRLSDFCNQD ({kws[1]} CP, {kws[2]} Q1);",',
                 f'    "  {kws[1]} CP;",', f'    "  {kws[2]} Q1;",',
                 f'    "  {kws[3]} q;",', f'    "  {kws[4]} Q1 = q;",',
-            ]) + "\n", "multi-line behavioral Verilog"),
+            ]) + "\n", "behavioral Verilog block"),
         ]
         for lbl, body, expect in p010_cases:
             with self.subTest(p010=lbl):
@@ -1628,6 +1548,87 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             res = _run_guard(repo)
             self.assertNotEqual(res.returncode, 0, "trailing space under Bio/ must be rejected")
             self.assertIn("whitespace or control characters under Bio/", res.stderr)
+
+    def test_r102_p0_1_p0_2_p1_2_p2_3_closures(self) -> None:
+        secret = b"module MB4SRLSDFCNQD (input CP, output Q1); assign Q1 = 1'b0; endmodule\n"
+        xz_net = lzma.compress(secret * 12)
+        b64_s = base64.b64encode(secret)
+        b64_xz = base64.b64encode(xz_net)
+        b85_xz = base64.b85encode(xz_net)
+        hx_s = secret.hex().encode("ascii")
+
+        def _wrap(b: bytes, w: int) -> bytes:
+            return b"\n".join(b[i : i + w] for i in range(0, len(b), w)) + b"\n"
+
+        # 1. P0-1: wrapped <=7-char Base64, -w 32 Base85, <20ch YAML, 5-char quoted (+32ch hdr),
+        #    2B/line spaced hex, 2-line Base64/Hex, & >=4-line arbitrary headers before -w 20 Base64.
+        p01_cases: list[tuple[str, bytes, str]] = [
+            ("docs/b64_w7.txt", _wrap(b64_s, 7), "MB4SRLSDFCNQD"),
+            ("docs/xz_b64_wrap6.txt", _wrap(b64_xz, 6), "forbidden compressed/archive"),
+            ("docs/xz_b85_wrap32.txt", _wrap(b85_xz, 32), "forbidden compressed/archive"),
+            ("docs/xz_yaml_20.yml", b"\n".join(f"k{i}: ".encode() + b64_xz[i : i + 20] for i in range(0, len(b64_xz), 20)) + b"\n", "forbidden compressed/archive"),
+            ("docs/quoted_5char.json", b"[" + b", ".join(b'"' + b64_s[i : i + 5] + b'"' for i in range(0, len(b64_s), 5)) + b"]\n", "MB4SRLSDFCNQD"),
+            ("docs/quoted5_hdr32.json", b'["' + b"A" * 31 + b'X", ' + b", ".join(b'"' + b64_s[i : i + 5] + b'"' for i in range(0, len(b64_s), 5)) + b"]\n", "MB4SRLSDFCNQD"),
+            ("docs/spaced_hex_2B.txt", b"\n".join(f"{secret[i]:02x} {secret[i+1]:02x}".encode() for i in range(0, len(secret) - 1, 2)) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/b64_2lines_24.txt", base64.b64encode(b"module CKLNQD (input CP); endmodule\n")[:24] + b"\n" + base64.b64encode(b"module CKLNQD (input CP); endmodule\n")[24:] + b"\n", "CKLNQD"),
+            ("docs/hex_2lines_34.txt", b"module CKLNQD (input CP); endmod\n".hex().encode()[:34] + b"\n" + b"module CKLNQD (input CP); endmod\n".hex().encode()[34:] + b"\n", "CKLNQD"),
+            ("docs/b64_4hdr_w20.txt", b"HdrLine01\nHdrLine002\nHdrLine03\nHdrLine004\n" + _wrap(b64_s, 20), "MB4SRLSDFCNQD"),
+        ]
+        for rel, body, expect in p01_cases:
+            with self.subTest(p01=rel):
+                self._assert_staged_rejected(rel, body, expect)
+
+        # 2. P0-2: single-line semicolon-packed Verilog & module-less wire/assign inside test script.
+        m, inp, outp, wr, asg, em = "mod" + "ule", "in" + "put", "out" + "put", "wi" + "re", "ass" + "ign", "end" + "module"
+        p02_cases: list[tuple[str, str, str]] = [
+            ("guard_1line", f'x = "{m} foo({inp} a, {outp} b); {wr} w; {asg} b=a; {em}"\n', "behavioral Verilog block"),
+            ("guard_rb_1line", f'x = rb"{m} bar({inp} a, {outp} b); {wr} w; {asg} b=a; {em}"\n', "behavioral Verilog block"),
+            ("self_20_1line", "".join(f'x{i} = "{m} m{i}({inp} a, {outp} b); {asg} b=a; {em}"\n' for i in range(25)), "Verilog declaration/statement lines"),
+            ("self_nomod", "".join(f"AN2D u{i} (.A1(a), .A2(b), .Z(w{i}));\n" for i in range(30)) + "".join(f"{wr} w{i}; {asg} w{i} = a;\n" for i in range(25)), "Verilog declaration/statement lines"),
+        ]
+        for lbl, body, expect in p02_cases:
+            with self.subTest(p02=lbl):
+                self._assert_staged_rejected("scripts/test_check_bio_netlist_placeholder.py", body, expect, label=lbl)
+
+        # 3. P1-2: UTF-16 5-char \n / surrogate, b85/a85 URL prefix, 0x_ & 600'h, <16 dec array,
+        #    \u{...} braced escapes, split "\x6d" "\x6f", and btype=2 fixed-Huffman embedded raw-deflate.
+        u16_5nl = "AN2D\nu0 (\n.A1(\na),\n.A2(\nb),\n.Z(\ny));".encode("utf-16-le")
+        u16_surr5 = b"".join(c.encode("utf-16-le") + (b"\x00\xd8" if (i + 1) % 5 == 0 else b"") for i, c in enumerate("module MB4SRLSDFCNQD (input CP);"))
+        u_hx = b"_".join(hx_s[i : i + 8] for i in range(0, len(hx_s), 8))
+        short_dec = b"xs = [" + b", ".join(str(b).encode() for b in b"MB4SRLSDFCNQD") + b"]\n"
+        braced_u = b"".join(f"\\u{{{b:x}}}".encode() for b in b"MB4SRLSDFCNQD")
+        split_bsx = b" ".join(f'"\\x{b:02x}"'.encode() for b in b"MB4SRLSDFCNQD")
+        gen_txt = b"The quick brown fox jumps over the lazy dog 0123456789! " * 3
+        co_fix = zlib.compressobj(level=1, wbits=-15)
+        raw_fix = co_fix.compress(gen_txt) + co_fix.flush()
+        self.assertEqual(raw_fix[0] & 6, 2, "expected fixed-Huffman btype=2 fixture")
+
+        p12_cases: list[tuple[str, bytes, str]] = [
+            ("docs/u16_5nl.txt", base64.b64encode(u16_5nl) + b"\n", "AN2D"),
+            ("docs/u16_surr5.txt", base64.b64encode(u16_surr5) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/b85_url.txt", b"https://" + base64.b85encode(secret) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/a85_url.txt", b"http://" + base64.a85encode(secret) + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/hex_0x_us.py", b"x = 0x" + u_hx + b"\n", "MB4SRLSDFCNQD"),
+            ("docs/hex_ver_h.v", b"localparam P = 600'h" + u_hx + b";\n", "MB4SRLSDFCNQD"),
+            ("docs/dec_13.lean", short_dec, "MB4SRLSDFCNQD"),
+            ("docs/uni_braced.rs", b's = "' + braced_u + b'"\n', "MB4SRLSDFCNQD"),
+            ("docs/split_bsx.c", b"s = " + split_bsx + b";\n", "MB4SRLSDFCNQD"),
+            ("docs/rawdef_fix_off1.txt", base64.b64encode(b"X" + raw_fix) + b"\n", "raw-deflate"),
+        ]
+        for rel, body, expect in p12_cases:
+            with self.subTest(p12=rel):
+                self._assert_staged_rejected(rel, body, expect)
+
+        # 4. P2-3: SystemVerilog `interface` in .sv/.md/.lean and commit message.
+        for rel in ("docs/sv_if.sv", "docs/sv_if.md", "docs/sv_if.lean"):
+            with self.subTest(p23=rel):
+                self._assert_staged_rejected(rel, "interface bio_bdma (input aclk); endinterface\n", ("module", "marker"))
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo_sv_cmt")
+            _git(repo, "commit", "--allow-empty", "-q", "-m", "interface bio_bdma (input aclk); endinterface")
+            res = _run_guard(repo)
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("contains Verilog module header", res.stderr)
 
     def test_preflight_wiring_contains_step_1d(self) -> None:
         pf_txt = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
