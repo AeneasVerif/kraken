@@ -630,6 +630,122 @@ u32 bad(void) {
 }
 ") "moved-from"
 
+-- [R109-P0-3 (f)] Moved-into closure capturing `[&a]` after `std::move(a)` STILL REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  auto g = std::move(f);
+  Box s = std::move(a);
+  return g() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (g)] Moved-into closure with pointer init-capture `[p = &a]` after move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [p = &a]() -> u32 { return p->v; };
+  auto g = std::move(f);
+  Box s = std::move(a);
+  return g() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (h)] Moved-into closure capturing `PtrBox` by value after move of `a` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+struct PtrBox { Box * p; };
+u32 bad(void) {
+  Box a(11u);
+  PtrBox pb; pb.p = &a;
+  auto f = [pb]() -> u32 { return pb.p->v; };
+  auto g = std::move(f);
+  Box s = std::move(a);
+  return g() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 (i)] `cpp0::function_ref` called after source closure `f` is moved REJECTED
+#guard errHas (compileCpp0ToC0 "
+u32 bad(void) {
+  u32 x = 7u;
+  auto f = [x]() -> u32 { return x + 1u; };
+  cpp0::function_ref<u32(void)> fr(f);
+  auto g = std::move(f);
+  return fr() + g();
+}
+") "moved-from"
+
+-- [R109-P0-3 (j)] `cpp0::function_ref` wrapping moved-into closure `g` after `a` moved REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 bad(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  auto g = std::move(f);
+  cpp0::function_ref<u32(void)> fr(g);
+  Box s = std::move(a);
+  return fr() + s.v;
+}
+") "moved-from"
+
+-- [R109-P0-3 pos] Positive moved-into closure & function_ref cases (regression guards)
+#guard (compileCpp0ToC0 "
+struct Box {
+  u32 v;
+  inline Box(u32 x) : v(x) {}
+  Box(const Box &) = delete;
+  inline Box(Box && o) : v(o.v) { o.v = 0u; }
+  inline ~Box() {}
+};
+u32 ok_moved_by_val_init(void) {
+  Box b(37u);
+  auto h1 = [t = std::move(b)](u32 bonus) { return t.v + bonus; };
+  auto h2 = std::move(h1);
+  return h2(3u);
+}
+u32 ok_moved_by_ref_live(void) {
+  Box a(11u);
+  auto f = [&a]() -> u32 { return a.v; };
+  auto g = std::move(f);
+  return g() + a.v;
+}
+u32 ok_moved_fnref_copy(void) {
+  u32 x = 7u;
+  auto f = [x]() -> u32 { return x + 1u; };
+  cpp0::function_ref<u32(void)> fr1(f);
+  cpp0::function_ref<u32(void)> fr2 = std::move(fr1);
+  return fr2();
+}
+").isOk
+
 -- =========================================================================
 -- [R109-P0-4 neg] Direct store into external call return escapes REJECTED
 -- =========================================================================
