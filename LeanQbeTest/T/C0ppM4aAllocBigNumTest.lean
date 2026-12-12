@@ -15,13 +15,14 @@ import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Std.Alloc.Src.HeaderElab
 import LeanQbe.T.Std.Alloc.Growable.Src.Header
 import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 import LeanQbe.T.Std.BigNum.LeanNat.Spec
 import LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert
+import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+import LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 meta import Lean
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.PrintC
@@ -31,41 +32,45 @@ meta import LeanQbe.T.Native.NatBytes
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Std.Alloc.Growable.Src.Header
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-meta import LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 meta import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-meta import LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 meta import LeanQbe.T.Std.BigNum.LeanNat.Spec
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+meta import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 
 /-!
-# `C0PP-M4a` End-to-End 3-Way Parity & Cert Audit (`C0ppM4aAllocBigNumTest`)
+# `C0PP-M4a` + `LK-2a` End-to-End 3-Way Parity & Cert Audit (`C0ppM4aAllocBigNumTest`)
 
 Arch-free leaf test (`0` Amd64/Arm64/Kraken ISA imports, all private imports per M6, `<= std3`)
-verifying BOTH `C0PP-M4a` verified substrates across 3 independent execution backends plus formal
-certificates:
-1. **Structural, ABI, `PrintC`, & Multi-Target IL Legality** on `c0GrowableMod` (`40` fns) and
-   `leanNatMod` (`52` fns).
+verifying `C0MultiHeap`, `LK-2a` `LeanObj` (`lean.h` v4.37.0 faithful RC runtime), and `LeanNat`
+across 3 independent execution backends plus formal certificates:
+1. **Structural, ABI, `PrintC`, & Multi-Target IL Legality** on `c0MultiHeapMod` (`35` fns),
+   `lkLeanObjMod` (`100` fns), and `leanNatMod` (`52` fns).
 2. **Way 1 — `FlatInterp`**:
    - Base-0 `FastInterp` `pad = 16` safety (`c0_mheap_add_region(mh, 0, 33500)` -> `h = 16 ≠ 0`).
    - Multi-region growth past region 0 OOM, overlapping-region rejection, region 1 addition,
      cross-region `c0_mheap_realloc` prefix-byte preservation, hostile `c0_mheap_try_free`, and
      zero-leak page reclamation across both regions.
-   - `lean_object`-compatible RC header lifecycle: tagged-scalar no-op, persistent (`m_rc = 0`)
-     no-op, `c0_rc_alloc_ctor` -> `is_exclusive = 1` -> `inc` -> `is_exclusive = 0` -> `dec = 0`
-     -> `is_exclusive = 1` -> COW payload update -> `dec = 1` (zero-leak).
+   - `lean.h` v4.37.0 `LeanObj` RC lifecycle: tagged-scalar no-op, persistent (`m_rc = 0`) no-op,
+     `LK_MAX_CTOR_TAG = 243` enforcement (`tag = 244` rejected), `lk_alloc_ctor` with child ctor +
+     `is_exclusive = 1` -> `lk_inc` -> `is_exclusive = 0` -> `lk_dec = 0` -> `is_exclusive = 1` ->
+     COW scalar payload update -> `lk_dec = 1` (recursive iterative `del_stack` child drop +
+     `lk_rt_destroy` zero-leak).
    - All `23` `LeanNat` (`reduce_nat`) ops on inline, boundary (`2^62`, `2^64-1`), and multi-limb
      (`> 2^128`) values, `LeanMPZ` LE-limb interop (`ln_from_le_limbs` / `ln_to_le_limbs`), and
      `SizedBytes` round-trips (`0..127` bytes, full `0x00..0xFF` spectrum, invalid sentinels)
      bit-exact against `LeanQbe.T.Native.NatBytes`.
-3. **Way 2 — `Native.InterpVM` Base-0 `ByteArray` VM Parity**: compiles a self-contained 94-fn
+3. **Way 2 — `Native.InterpVM` Base-0 `ByteArray` VM Parity**: compiles a self-contained 154-fn
    C0 driver (`m4aFastCombinedMod`) running directly on base-0 `ByteArray` linear memory
    `[0, 0x5600)` (with region 0 starting at address `0`, `pad = 16 -> h0 = 16 != 0`), proves
    `arenaRefines_base0` (`<= std3`), and verifies bit-exact parity across `FlatInterp` (`Mem 64`)
    and `Native.InterpVM` (`interpFlatFast` on `ArenaMem ⟨#[(0, ByteArray)]⟩`).
-4. **Way 3 — `PrintC` C99 + UBSan/ASan**: compiles generated C99 for both `c0GrowableMod` and
+4. **Way 3 — `PrintC` C99 + UBSan/ASan**: compiles generated C99 for `lkLeanObjMod` and
    `leanNatMod` with `gcc -std=c99 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined` and
-   executes a 4-region / 500-block / 200-RC-object / 4096-byte `SizedBytes` stress suite.
-5. **Formal Certificates & `#assert_std3` Guards** on both Track A and Track B certificates.
+   executes a 6-region / 512-block / 200-parent+child-RC-object / 4096-byte `SizedBytes` stress
+   suite.
+5. **Formal Certificates & `#assert_std3` Guards** on `c0MultiHeapMod`, `lkRuntimeCertMod`, and
+   `leanNatMod`.
 -/
 
 set_option autoImplicit false
@@ -79,14 +84,16 @@ open LeanQbe.T.Std.Alloc.Src
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Growable.Src
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Src.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Spec.RcObj
 open LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
 open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.LeanNat
 open LeanQbe.T.Std.BigNum.LeanNat.Src
 open LeanQbe.T.Std.BigNum.LeanNat.Proofs
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
+open LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 
 /-! ## 0. Architecture-Isolation Guard (`0` X64/Arm64 Imports) -/
 
@@ -103,12 +110,19 @@ open LeanQbe.T.Std.BigNum.LeanNat.Proofs
 
 #guard mheapBytes == 1552
 #guard mheapMaxRegions == 64
-#guard c0GrowableMod.fns.length == 40
-#guard (c0GrowableMod.fns.map Fn.name).eraseDups.length == 40
-#guard c0GrowableMod.checkAcyclic == true
-#guard c0GrowableMod.externs.isEmpty
-#guard c0GrowableMod.exits.isEmpty
-#guard c0GrowableMod.fns.all fun f => f.as.length ≤ 4
+#guard c0MultiHeapMod.fns.length == 35
+#guard (c0MultiHeapMod.fns.map Fn.name).eraseDups.length == 35
+#guard c0MultiHeapMod.checkAcyclic == true
+#guard c0MultiHeapMod.externs.isEmpty
+#guard c0MultiHeapMod.exits.isEmpty
+#guard c0MultiHeapMod.fns.all fun f => f.as.length ≤ 4
+
+#guard lkLeanObjMod.fns.length == 100
+#guard (lkLeanObjMod.fns.map Fn.name).eraseDups.length == 100
+#guard lkLeanObjMod.checkAcyclic == true
+#guard lkLeanObjMod.externs.isEmpty
+#guard lkLeanObjMod.exits.isEmpty
+#guard lkLeanObjMod.fns.all fun f => f.as.length ≤ 4
 
 #guard leanNatMod.fns.length == 52
 #guard (leanNatMod.fns.map Fn.name).eraseDups.length == 52
@@ -118,18 +132,20 @@ open LeanQbe.T.Std.BigNum.LeanNat.Proofs
 #guard lnCore_fns.all fun f => f.as.length ≤ 4
 
 #guard [LegalTarget.aarch64, .scalar64, .x64, .x64SSE, .x64AVX2, .x64AVX512].all fun t =>
-  c0GrowableMod.fns.all fun f => f.body.isLegal t
+  lkLeanObjMod.fns.all fun f => f.body.isLegal t
 
 #guard [LegalTarget.aarch64, .scalar64, .x64, .x64SSE, .x64AVX2, .x64AVX512].all fun t =>
   leanNatMod.fns.all fun f => f.body.isLegal t
 
-#guard (PrintC.ppTModule c0GrowableMod).isOk
-#guard (PrintC.ppTHeader c0GrowableMod).isOk
+#guard (PrintC.ppTModule c0MultiHeapMod).isOk
+#guard (PrintC.ppTHeader c0MultiHeapMod).isOk
+#guard (PrintC.ppTModule lkLeanObjMod).isOk
+#guard (PrintC.ppTHeader lkLeanObjMod).isOk
 #guard (PrintC.ppTModule leanNatMod).isOk
 #guard (PrintC.ppTHeader leanNatMod).isOk
 
 #guard
-  match PrintC.ppTHeader c0GrowableMod with
+  match PrintC.ppTHeader lkLeanObjMod with
   | .ok hdr =>
     hdr.contains "c0_mheap_init(" &&
     hdr.contains "c0_mheap_add_region(" &&
@@ -139,11 +155,12 @@ open LeanQbe.T.Std.BigNum.LeanNat.Proofs
     hdr.contains "c0_mheap_free(" &&
     hdr.contains "c0_mheap_usable_size(" &&
     hdr.contains "c0_mheap_realloc(" &&
-    hdr.contains "c0_rc_alloc_ctor(" &&
-    hdr.contains "c0_rc_inc(" &&
-    hdr.contains "c0_rc_is_exclusive(" &&
-    hdr.contains "c0_rc_free_leaf(" &&
-    hdr.contains "c0_rc_dec("
+    hdr.contains "lk_rt_init(" &&
+    hdr.contains "lk_rt_destroy(" &&
+    hdr.contains "lk_alloc_ctor(" &&
+    hdr.contains "lk_inc(" &&
+    hdr.contains "lk_is_exclusive(" &&
+    hdr.contains "lk_dec("
   | .error _ => false
 
 #guard
@@ -229,7 +246,9 @@ private meta def decodeLn (m : Mem 64) (poolAddr h : BitVec 64) : IO Nat := do
 
 private meta def testFlatGrowableAndRc : IO Unit := do
   let m0 : Mem 64 := (List.replicate 0x26000 (0 : UInt8)).At 0#64
-  let mh : BitVec 64 := 0x9000#64
+  -- `LkRuntime` (`1600` B) embeds `C0MultiHeap mh` (`1552` B) at offset `0`.
+  let rt : BitVec 64 := 0x9000#64
+  let mh : BitVec 64 := rt
   let reg0 : BitVec 64 := 0#64
   let reg1 : BitVec 64 := 0x10000#64
   let persObj : BitVec 64 := 0x20000#64
@@ -237,28 +256,28 @@ private meta def testFlatGrowableAndRc : IO Unit := do
   let persWord : BitVec 64 := (8#64 <<< (32 : Nat)) ||| (9#64 <<< (56 : Nat))
   let m := storeMem m0 i64 persObj persWord
 
-  -- 1. Init multi-heap + base-0 `FastInterp` region 0 (`h = 16#64 ≠ 0`!).
-  let (_, m) ← runFlat c0GrowableMod "c0_mheap_init" [i64] [] (mh, ()) m
-  let ((ok0, ()), m) ← runFlat c0GrowableMod "c0_mheap_add_region" [i64, i64, i64] [i64]
+  -- 1. Init `LkRuntime` + base-0 `FastInterp` region 0 (`h = 16#64 ≠ 0`!).
+  let (_, m) ← runFlat lkLeanObjMod "lk_rt_init" [i64] [] (rt, ()) m
+  let ((ok0, ()), m) ← runFlat lkLeanObjMod "c0_mheap_add_region" [i64, i64, i64] [i64]
     (mh, reg0, 33500#64, ()) m
   assertEq ok0 1#64 "base-0 region 0 added"
   let h0 ← readU64 m (mh + 16#64)
   assertEq h0 16#64 "base-0 pad=16 -> h0 == 16"
 
   -- 2. Reject overlapping region (`[0x4000, 0x4000 + 33500)` overlaps `[0, 33500)`).
-  let ((okOv, ()), m) ← runFlat c0GrowableMod "c0_mheap_add_region" [i64, i64, i64] [i64]
+  let ((okOv, ()), m) ← runFlat lkLeanObjMod "c0_mheap_add_region" [i64, i64, i64] [i64]
     (mh, 0x4000#64, 33500#64, ()) m
   assertEq okOv 0#64 "overlapping region rejected"
 
   -- 3. Fill all 8 pages of region 0 (`2 × 16384 B`) -> force genuine region-0 OOM!
-  let ((b1, ()), m) ← runFlat c0GrowableMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 16384#64, ()) m
-  let ((b2, ()), m) ← runFlat c0GrowableMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 16384#64, ()) m
+  let ((b1, ()), m) ← runFlat lkLeanObjMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 16384#64, ()) m
+  let ((b2, ()), m) ← runFlat lkLeanObjMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 16384#64, ()) m
   assertEq (b1 != 0#64 && b2 != 0#64 && b1 != b2) true "filled 8 pages of region 0"
-  let ((oom0, ()), m) ← runFlat c0GrowableMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 64#64, ()) m
+  let ((oom0, ()), m) ← runFlat lkLeanObjMod "c0_mheap_malloc" [i64, i64] [i64] (mh, 64#64, ()) m
   assertEq oom0 0#64 "region 0 exhausted -> OOM"
 
   -- 4. Grow dynamically by adding disjoint region 1 (`0x10000`, `33500 B`)!
-  let ((ok1, ()), m) ← runFlat c0GrowableMod "c0_mheap_add_region" [i64, i64, i64] [i64]
+  let ((ok1, ()), m) ← runFlat lkLeanObjMod "c0_mheap_add_region" [i64, i64, i64] [i64]
     (mh, reg1, 33500#64, ()) m
   assertEq ok1 1#64 "region 1 added"
   let h1 ← readU64 m (mh + 24#64)
@@ -267,61 +286,78 @@ private meta def testFlatGrowableAndRc : IO Unit := do
   -- 5. Allocate in region 1 & cross-region `c0_mheap_realloc` (`b1` in region 0 -> grows into r1!).
   let m := storeMem m i64 b1 0xCAFEBABE11223344#64
   let m := storeMem m i64 (b1 + 8#64) 0x5566778899AABBCC#64
-  let ((b1g, ()), m) ← runFlat c0GrowableMod "c0_mheap_realloc" [i64, i64, i64] [i64]
+  let ((b1g, ()), m) ← runFlat lkLeanObjMod "c0_mheap_realloc" [i64, i64, i64] [i64]
     (mh, b1, 20000#64, ()) m
   assertEq (b1g != 0#64 && b1g.toNat >= reg1.toNat) true "cross-region realloc moved to region 1"
   assertEq (← readU64 m b1g) 0xCAFEBABE11223344#64 "cross-region realloc preserved qword 0"
   assertEq (← readU64 m (b1g + 8#64)) 0x5566778899AABBCC#64 "cross-region realloc preserved qword 1"
-  let ((us1, ()), m) ← runFlat c0GrowableMod "c0_mheap_usable_size" [i64, i64] [i64] (mh, b1g, ()) m
+  let ((us1, ()), m) ← runFlat lkLeanObjMod "c0_mheap_usable_size" [i64, i64] [i64]
+    (mh, b1g, ()) m
   assertEq us1 32768#64 "cross-region usable size == 32768"
 
   -- 6. Hostile `c0_mheap_try_free` rejection + free all blocks across both regions.
-  let ((rcOob, ()), m) ← runFlat c0GrowableMod "c0_mheap_try_free" [i64, i64] [i32]
+  let ((rcOob, ()), m) ← runFlat lkLeanObjMod "c0_mheap_try_free" [i64, i64] [i32]
     (mh, 0x22000#64, ()) m
   assertEq (rcOob != freeOk) true "OOB try_free rejected"
-  let ((rcInt, ()), m) ← runFlat c0GrowableMod "c0_mheap_try_free" [i64, i64] [i32]
+  let ((rcInt, ()), m) ← runFlat lkLeanObjMod "c0_mheap_try_free" [i64, i64] [i32]
     (mh, b1g + 1#64, ()) m
   assertEq (rcInt != freeOk) true "interior try_free rejected"
-  let ((rcF1, ()), m) ← runFlat c0GrowableMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b1g, ()) m
-  let ((rcF2, ()), m) ← runFlat c0GrowableMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b2, ()) m
+  let ((rcF1, ()), m) ← runFlat lkLeanObjMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b1g, ()) m
+  let ((rcF2, ()), m) ← runFlat lkLeanObjMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b2, ()) m
   assertEq (rcF1 == freeOk && rcF2 == freeOk) true "freed blocks across both regions"
-  let ((rcDbl, ()), m) ← runFlat c0GrowableMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b1g, ()) m
+  let ((rcDbl, ()), m) ← runFlat lkLeanObjMod "c0_mheap_try_free" [i64, i64] [i32] (mh, b1g, ()) m
   assertEq (rcDbl != freeOk) true "double free rejected"
   assertEq (← readU32 m (h0 + 76#64)) 8#32 "region 0 100% reclaimed"
   assertEq (← readU32 m (h1 + 76#64)) 8#32 "region 1 100% reclaimed"
 
-  -- 7. RC header layer: tagged scalar + persistent `m_rc = 0` + alloc/inc/dec/COW zero-leak.
+  -- 7. `LeanObj` RC runtime: scalar + persistent `m_rc = 0` + `LK_MAX_CTOR_TAG = 243` +
+  --    recursive child drop + COW zero-leak.
   let scalar : BitVec 64 := (42#64 <<< (1 : Nat)) ||| 1#64
-  let (_, m) ← runFlat c0GrowableMod "c0_rc_inc" [i64] [] (scalar, ()) m
-  let ((exSc, ()), m) ← runFlat c0GrowableMod "c0_rc_is_exclusive" [i64] [i32] (scalar, ()) m
-  let ((frSc, ()), m) ← runFlat c0GrowableMod "c0_rc_dec" [i64, i64] [i32] (mh, scalar, ()) m
+  let (_, m) ← runFlat lkLeanObjMod "lk_inc" [i64] [] (scalar, ()) m
+  let ((exSc, ()), m) ← runFlat lkLeanObjMod "lk_is_exclusive" [i64] [i32] (scalar, ()) m
+  let ((frSc, ()), m) ← runFlat lkLeanObjMod "lk_dec" [i64, i64] [i32] (rt, scalar, ()) m
   assertEq (exSc, frSc) (0#32, 0#32) "tagged scalar RC no-op"
 
-  let (_, m) ← runFlat c0GrowableMod "c0_rc_inc" [i64] [] (persObj, ()) m
-  let ((exPe, ()), m) ← runFlat c0GrowableMod "c0_rc_is_exclusive" [i64] [i32] (persObj, ()) m
-  let ((frPe, ()), m) ← runFlat c0GrowableMod "c0_rc_dec" [i64, i64] [i32] (mh, persObj, ()) m
+  let (_, m) ← runFlat lkLeanObjMod "lk_inc" [i64] [] (persObj, ()) m
+  let ((exPe, ()), m) ← runFlat lkLeanObjMod "lk_is_exclusive" [i64] [i32] (persObj, ()) m
+  let ((frPe, ()), m) ← runFlat lkLeanObjMod "lk_dec" [i64, i64] [i32] (rt, persObj, ()) m
   assertEq (exPe, frPe) (0#32, 0#32) "persistent m_rc=0 RC no-op"
   assertEq (← readU64 m persObj) persWord "persistent header untouched"
 
-  let ((obj, ()), m) ← runFlat c0GrowableMod "c0_rc_alloc_ctor" [i64, i32, i32, i32] [i64]
-    (mh, 7#32, 2#32, 8#32, ()) m
-  assertEq (obj != 0#64 && (obj &&& 15#64) == 0#64) true "rc_alloc_ctor aligned non-null"
+  let ((badTag, ()), m) ← runFlat lkLeanObjMod "lk_alloc_ctor" [i64, i32, i32, i32] [i64]
+    (rt, 244#32, 0#32, 8#32, ()) m
+  assertEq badTag 0#64 "tag 244 > LK_MAX_CTOR_TAG (243) rejected"
+
+  let ((child, ()), m) ← runFlat lkLeanObjMod "lk_alloc_ctor" [i64, i32, i32, i32] [i64]
+    (rt, 3#32, 0#32, 8#32, ()) m
+  let ((obj, ()), m) ← runFlat lkLeanObjMod "lk_alloc_ctor" [i64, i32, i32, i32] [i64]
+    (rt, 7#32, 2#32, 8#32, ()) m
+  assertEq (child != 0#64 && obj != 0#64 && (obj &&& 15#64) == 0#64) true
+    "lk_alloc_ctor aligned non-null"
   let expHdr : BitVec 64 :=
     1#64 ||| (32#64 <<< (32 : Nat)) ||| (2#64 <<< (48 : Nat)) ||| (7#64 <<< (56 : Nat))
   assertEq (← readU64 m obj) expHdr "exact lean_object header layout"
-  let ((ex1, ()), m) ← runFlat c0GrowableMod "c0_rc_is_exclusive" [i64] [i32] (obj, ()) m
+  assertEq (← readU64 m (obj + 8#64)) 1#64 "m_objs[0] initialized to lk_box(0)"
+  assertEq (← readU64 m (obj + 16#64)) 1#64 "m_objs[1] initialized to lk_box(0)"
+  let (_, m) ← runFlat lkLeanObjMod "lk_ctor_set" [i64, i32, i64] [] (obj, 0#32, child, ()) m
+  let ((ex1, ()), m) ← runFlat lkLeanObjMod "lk_is_exclusive" [i64] [i32] (obj, ()) m
   assertEq ex1 1#32 "fresh ctor is exclusive"
-  let (_, m) ← runFlat c0GrowableMod "c0_rc_inc" [i64] [] (obj, ()) m
-  let ((ex2, ()), m) ← runFlat c0GrowableMod "c0_rc_is_exclusive" [i64] [i32] (obj, ()) m
+  let (_, m) ← runFlat lkLeanObjMod "lk_inc" [i64] [] (obj, ()) m
+  let ((ex2, ()), m) ← runFlat lkLeanObjMod "lk_is_exclusive" [i64] [i32] (obj, ()) m
   assertEq ex2 0#32 "shared ctor is not exclusive"
-  let ((fr1, ()), m) ← runFlat c0GrowableMod "c0_rc_dec" [i64, i64] [i32] (mh, obj, ()) m
+  let ((fr1, ()), m) ← runFlat lkLeanObjMod "lk_dec" [i64, i64] [i32] (rt, obj, ()) m
   assertEq fr1 0#32 "first dec decrements to rc=1 without freeing"
-  let ((ex3, ()), m) ← runFlat c0GrowableMod "c0_rc_is_exclusive" [i64] [i32] (obj, ()) m
+  let ((ex3, ()), m) ← runFlat lkLeanObjMod "lk_is_exclusive" [i64] [i32] (obj, ()) m
   assertEq ex3 1#32 "unshared ctor is exclusive again (COW ready)"
-  let m := storeMem m i64 (obj + 8#64) 0xDEADBEEF12345678#64
-  assertEq (← readU64 m (obj + 8#64)) 0xDEADBEEF12345678#64 "COW in-place payload update"
-  let ((fr2, ()), m) ← runFlat c0GrowableMod "c0_rc_dec" [i64, i64] [i32] (mh, obj, ()) m
-  assertEq fr2 1#32 "final dec frees ctor"
+  let (_, m) ← runFlat lkLeanObjMod "lk_ctor_set_uint64" [i64, i32, i64] []
+    (obj, 16#32, 0xDEADBEEF12345678#64, ()) m
+  let ((gotPayload, ()), m) ← runFlat lkLeanObjMod "lk_ctor_get_uint64" [i64, i32] [i64]
+    (obj, 16#32, ()) m
+  assertEq gotPayload 0xDEADBEEF12345678#64 "COW in-place scalar payload update"
+  let ((fr2, ()), m) ← runFlat lkLeanObjMod "lk_dec" [i64, i64] [i32] (rt, obj, ()) m
+  assertEq fr2 1#32 "final dec frees parent and child ctors"
+  assertEq (← readU64 m (rt + 1576#64)) 0#64 "live_objs == 0 after recursive child drop"
+  let (_, m) ← runFlat lkLeanObjMod "lk_rt_destroy" [i64] [] (rt, ()) m
   assertEq (← readU32 m (h0 + 76#64)) 8#32 "rc zero-leak r0"
   assertEq (← readU32 m (h1 + 76#64)) 8#32 "rc zero-leak r1"
 
@@ -466,17 +502,21 @@ private meta def testFlatLeanNatAndSizedBytes : IO Unit := do
 c0_alloc_c0! m4aFastDrv "
 #include \"c0_alloc_internal.h\"
 #include \"c0_growable_alloc.h\"
+#include \"lk_lean_obj.h\"
 #include \"c0_std_bignum.h\"
 
-extern void c0_mheap_init(C0MultiHeap *mh);
+extern void lk_rt_init(LkRuntime *rt);
+extern void lk_rt_destroy(LkRuntime *rt);
 extern u64 c0_mheap_add_region(C0MultiHeap *mh, u64 base, u64 len);
 extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
 extern u32 c0_mheap_try_free(C0MultiHeap *mh, u64 p);
 extern u64 c0_mheap_realloc(C0MultiHeap *mh, u64 p, u64 new_sz);
-extern u64 c0_rc_alloc_ctor(C0MultiHeap *mh, u32 tag, u32 num_objs, u32 scalar_sz);
-extern void c0_rc_inc(u64 p);
-extern u32 c0_rc_is_exclusive(u64 p);
-extern u32 c0_rc_dec(C0MultiHeap *mh, u64 p);
+extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern void lk_ctor_set(u64 o, u32 i, u64 v);
+extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
+extern void lk_inc(u64 p);
+extern u32 lk_is_exclusive(u64 p);
+extern u32 lk_dec(LkRuntime *rt, u64 p);
 
 extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
 extern u64 ln_from_u64(BiPool *pool, u64 x);
@@ -497,8 +537,9 @@ extern u64 ln_decode_sized_bytes(BiPool *pool, u64 a, u8 *dst, u64 dst_cap);
 
 /* Runs directly on base-0 FastInterp ByteArray `[0, 0x5600)`! */
 u64 m4a_fast_growable_rc(void) {
-  C0MultiHeap *mh = (C0MultiHeap *)0x2800ULL;
-  c0_mheap_init(mh);
+  LkRuntime *rt = (LkRuntime *)0x2800ULL;
+  C0MultiHeap *mh = &rt->mh;
+  lk_rt_init(rt);
   /* Region 0 starts at address 0 (`pad = 16`, `2` pages = `9000` B). */
   if (c0_mheap_add_region(mh, 0ULL, 9000ULL) != 1ULL) {
     return 1ULL;
@@ -519,32 +560,35 @@ u64 m4a_fast_growable_rc(void) {
   if (c0_mheap_add_region(mh, 0x3000ULL, 9000ULL) != 1ULL) {
     return 5ULL;
   }
-  /* Allocate RC constructor in region 1, share, COW, drop! */
-  u64 obj = c0_rc_alloc_ctor(mh, 5u, 1u, 8u);
-  if (obj == 0ULL || c0_rc_is_exclusive(obj) != 1u) {
+  /* Allocate LeanObj parent + child constructors in region 1, share, COW, recursive drop! */
+  u64 child = lk_alloc_ctor(rt, 2u, 1u, 8u);
+  u64 obj = lk_alloc_ctor(rt, 5u, 1u, 8u);
+  if (child == 0ULL || obj == 0ULL || lk_is_exclusive(obj) != 1u) {
     return 6ULL;
   }
-  c0_rc_inc(obj);
-  if (c0_rc_is_exclusive(obj) != 0u) {
+  lk_ctor_set(obj, 0u, child);
+  lk_inc(obj);
+  if (lk_is_exclusive(obj) != 0u) {
     return 7ULL;
   }
-  if (c0_rc_dec(mh, obj) != 0u || c0_rc_is_exclusive(obj) != 1u) {
+  if (lk_dec(rt, obj) != 0u || lk_is_exclusive(obj) != 1u) {
     return 8ULL;
   }
-  *(u64 *)(obj + 8ULL) = 0xABCD0123456789EFULL;
-  if (c0_rc_dec(mh, obj) != 1u) {
+  lk_ctor_set_uint64(obj, 8u, 0xABCD0123456789EFULL);
+  if (lk_dec(rt, obj) != 1u || rt->live_objs != 0ULL) {
     return 9ULL;
   }
+  lk_rt_destroy(rt);
   /* Tagged scalar + persistent `m_rc = 0` no-ops. */
   u64 sc = (42ULL << 1ULL) | 1ULL;
-  c0_rc_inc(sc);
-  if (c0_rc_is_exclusive(sc) != 0u || c0_rc_dec(mh, sc) != 0u) {
+  lk_inc(sc);
+  if (lk_is_exclusive(sc) != 0u || lk_dec(rt, sc) != 0u) {
     return 10ULL;
   }
   u64 pers = 0x5400ULL;
   *(u64 *)pers = (8ULL << 32ULL) | (7ULL << 56ULL);
-  c0_rc_inc(pers);
-  if (c0_rc_is_exclusive(pers) != 0u || c0_rc_dec(mh, pers) != 0u) {
+  lk_inc(pers);
+  if (lk_is_exclusive(pers) != 0u || lk_dec(rt, pers) != 0u) {
     return 11ULL;
   }
   /* Cross-region shrink realloc of `big` preserves first qword. */
@@ -615,11 +659,11 @@ u64 m4a_fast_leannat_sb(void) {
 "
 
 private def m4aFastCombinedMod : LeanQbe.T.Module :=
-  { fns := c0GrowableMod.fns ++ leanNatMod.fns ++ m4aFastDrv_fns
+  { fns := lkLeanObjMod.fns ++ leanNatMod.fns ++ m4aFastDrv_fns
     externs := []
     exits := [] }
 
-#guard m4aFastCombinedMod.fns.length == 94
+#guard m4aFastCombinedMod.fns.length == 154
 #guard m4aFastCombinedMod.checkAcyclic == true
 
 private theorem arenaRefines_base0 (mem : ByteArray) (hsz : mem.size < 2 ^ 64) :
@@ -689,10 +733,11 @@ private meta def m4aUbsanHarnessC : String := "
 
 int main(void) {
   /* 1. Growable Multi-Region Stress (6 x 128 KiB regions, > 500 allocs, cross-region realloc) */
-  uint8_t mh_buf[1552];
-  memset(mh_buf, 0, sizeof(mh_buf));
-  uint64_t mh = (uint64_t)(uintptr_t)mh_buf;
-  c0_mheap_init(mh);
+  uint64_t rt_words[200];
+  memset(rt_words, 0, sizeof(rt_words));
+  uint64_t rt = (uint64_t)(uintptr_t)rt_words;
+  uint64_t mh = rt;
+  lk_rt_init(rt);
 
   const size_t reg_sz = 128u * 1024u;
   uint8_t *regs[6];
@@ -730,26 +775,31 @@ int main(void) {
   }
   ASSERT(c0_mheap_try_free(mh, ptrs[0]) != 0u);
 
-  /* 2. RC Stress (200 constructors share/unshare/COW/drop + scalars + persistent m_rc=0) */
+  /* 2. LeanObj RC Stress (200 parent+child ctors share/unshare/COW/drop + scalars + persistent) */
+  ASSERT(lk_alloc_ctor(rt, 244u, 0u, 8u) == 0ULL);
   uint64_t objs[200];
   for (uint32_t i = 0u; i < 200u; i++) {
-    uint64_t o = c0_rc_alloc_ctor(mh, i & 255u, 2u, 16u);
-    ASSERT(o != 0ULL && c0_rc_is_exclusive(o) == 1u);
-    c0_rc_inc(o);
-    ASSERT(c0_rc_is_exclusive(o) == 0u);
-    ASSERT(c0_rc_dec(mh, o) == 0u && c0_rc_is_exclusive(o) == 1u);
-    *(uint64_t *)(uintptr_t)(o + 8ULL) = (uint64_t)i * 0x10001ULL;
+    uint64_t c = lk_alloc_ctor(rt, i % 244u, 0u, 8u);
+    uint64_t o = lk_alloc_ctor(rt, i % 244u, 2u, 16u);
+    ASSERT(c != 0ULL && o != 0ULL && lk_is_exclusive(o) == 1u);
+    lk_ctor_set(o, 0u, c);
+    lk_inc(o);
+    ASSERT(lk_is_exclusive(o) == 0u);
+    ASSERT(lk_dec(rt, o) == 0u && lk_is_exclusive(o) == 1u);
+    lk_ctor_set_uint64(o, 16u, (uint64_t)i * 0x10001ULL);
     objs[i] = o;
   }
   uint64_t pers = (8ULL << 32ULL) | (5ULL << 56ULL);
-  c0_rc_inc((uint64_t)(uintptr_t)&pers);
-  ASSERT(c0_rc_is_exclusive((uint64_t)(uintptr_t)&pers) == 0u);
-  ASSERT(c0_rc_dec(mh, (uint64_t)(uintptr_t)&pers) == 0u);
+  lk_inc((uint64_t)(uintptr_t)&pers);
+  ASSERT(lk_is_exclusive((uint64_t)(uintptr_t)&pers) == 0u);
+  ASSERT(lk_dec(rt, (uint64_t)(uintptr_t)&pers) == 0u);
   ASSERT(pers == ((8ULL << 32ULL) | (5ULL << 56ULL)));
   for (uint32_t i = 0u; i < 200u; i++) {
-    ASSERT(*(uint64_t *)(uintptr_t)(objs[i] + 8ULL) == (uint64_t)i * 0x10001ULL);
-    ASSERT(c0_rc_dec(mh, objs[i]) == 1u);
+    ASSERT(lk_ctor_get_uint64(objs[i], 16u) == (uint64_t)i * 0x10001ULL);
+    ASSERT(lk_dec(rt, objs[i]) == 1u);
   }
+  ASSERT(rt_words[197] == 0ULL);
+  lk_rt_destroy(rt);
   for (int r = 0; r < 6; r++) {
     free(regs[r]);
   }
@@ -794,7 +844,7 @@ int main(void) {
 "
 
 private def combinedPrintCMod : LeanQbe.T.Module :=
-  { fns := c0GrowableMod.fns ++ leanNatMod.fns, externs := [], exits := [] }
+  { fns := lkLeanObjMod.fns ++ leanNatMod.fns, externs := [], exits := [] }
 
 #eval show IO Unit from do
   let cSrc ← expectOk (PrintC.ppTModule combinedPrintCMod)
@@ -824,14 +874,18 @@ private def combinedPrintCMod : LeanQbe.T.Module :=
 
 /-! ## 5. Formal Certificate & `#assert_std3` Guards (`Track A` + `Track B`) -/
 
-example : ModuleOk c0GrowableEnv c0GrowableMod := c0GrowableMod_moduleOk
+example : ModuleOk c0MultiHeapEnv c0MultiHeapMod := c0MultiHeapMod_moduleOk
+example : ModuleOk lkRuntimeCertEnv lkRuntimeCertMod := lkRuntimeCertMod_moduleOk
 example : ModuleOk leanNatEnv leanNatMod := leanNatMod_moduleOk
 
-#assert_std3 c0GrowableCert
-#assert_std3 c0GrowableMod_moduleOk
+#assert_std3 c0MultiHeapCert
+#assert_std3 c0MultiHeapMod_moduleOk
 #assert_std3 nv_mheap_multi_region_growth
 #assert_std3 nv_mheap_base0_safety
-#assert_std3 nv_rc_lifecycle_zero_leak
+#assert_std3 lkRuntimeCert
+#assert_std3 lkRuntimeCertMod_moduleOk
+#assert_std3 nv_lk_rc_bands_and_persist_noop
+#assert_std3 nv_lk_mpz_boundary_and_rb_empty
 #assert_std3 leanNatSegCert
 #assert_std3 leanNatMod_moduleOk
 #assert_std3 nv_leanNat_arith_and_sizedBytes
@@ -843,8 +897,10 @@ example : ModuleOk leanNatEnv leanNatMod := leanNatMod_moduleOk
   let targets : List Lean.Name :=
     [ ``c0_mheap_init_sound, ``c0_mheap_add_region_sound, ``c0_mheap_malloc_sound
     , ``c0_mheap_free_sound, ``c0_mheap_realloc_sound
-    , ``c0_rc_alloc_ctor_sound, ``c0_rc_inc_sound, ``c0_rc_is_exclusive_sound, ``c0_rc_dec_sound
-    , ``c0_rc_inc_ownedRep_sound, ``c0_rc_is_exclusive_ownedRep_sound, ``c0_rc_dec_ownedRep_sound
+    , ``lk_rt_init_sound, ``lk_alloc_ctor_sound, ``lk_inc_sound, ``lk_is_exclusive_sound
+    , ``lk_dec_sound
+    , ``lkTwoZoneOwnedRep_inc_dec_zero_leak, ``lkTwoZoneOwnedRep_scalar_noop
+    , ``lkTwoZoneOwnedRep_persist_noop
     , ``ln_from_u64_sound, ``ln_to_u64_sat_sound, ``ln_add_sound, ``ln_sub_sound
     , ``ln_mul_sound, ``ln_div_sound, ``ln_mod_sound, ``ln_gcd_sound, ``ln_pow_sound
     , ``ln_land_sound, ``ln_lor_sound, ``ln_lxor_sound
