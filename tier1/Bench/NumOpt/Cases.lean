@@ -68,6 +68,11 @@ def bwenProbBytesSize (n p nGroups : Nat) : Nat :=
 def bwenCheckWorkBytes (n : Nat) : Nat :=
   240 + 24 * n
 
+/-- Exact minimum scratch bytes for `bwen_csc_check_bytes`, matching `bwen_csc_check_work_bytes` in
+`bwen_csc_checker.h` (`64 + sizeof(BwenCscProb)=128 + sizeof(BwenCscCertOut)=72 + 24*n`). -/
+def bwenCscCheckWorkBytes (n : Nat) : Nat :=
+  264 + 24 * n
+
 /-- Exact minimum scratch bytes for `bwen_solve_and_check_bytes`, matching
 `bwen_solver_work_bytes` in `bwen_solver.h`
 (`64 + 104 + 32 + 264 = 464` fixed header + structs + aligned workspaces). -/
@@ -361,6 +366,14 @@ def encodeBwenCertPrimalOnlyFromWork (tol : Float) (p : Nat) (solverWork : ByteA
     ByteArray :=
   let payloadLen := p * 8
   let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + payloadLen)) tol) 0
+  hdr ++ solverWork.extract bwenOutHdrBytes (bwenOutHdrBytes + payloadLen)
+
+/-- Pack an explicit-dual (`flags = 1`) certificate (`tol || 1 || beta[p] || theta[n]`) directly
+from a Stage-1 solver `work` slice (`hdr64 ++ beta[p] ++ theta[n]`). -/
+def encodeBwenCertExplicitFromWork (tol : Float) (n p : Nat) (solverWork : ByteArray) :
+    ByteArray :=
+  let payloadLen := (p + n) * 8
+  let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + payloadLen)) tol) 1
   hdr ++ solverWork.extract bwenOutHdrBytes (bwenOutHdrBytes + payloadLen)
 
 /-- Pack a primal-only (`flags = 0`) certificate from raw little-endian `f64` `beta` bytes

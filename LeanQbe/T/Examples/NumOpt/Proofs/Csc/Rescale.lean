@@ -16,7 +16,7 @@ meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
-# `NumOpt.Proofs.Csc.Rescale`: WP Proofs for `bwen_csc_sgl_bisect_alpha` & `bwen_csc_rescale_dual` (`<= std3`)
+# `NumOpt.Proofs.Csc.Rescale`: WP Proofs for `bwen_csc_sgl_bisect_alpha` & `bwen_csc_rescale_dual`
 
 Verifies memory safety, termination, and duality soundness (via `bwen_csc_dual_lower`) for:
 1. `bwen_csc_sgl_bisect_alpha_wp` (`bwen_csc_checker.h:839-903`).
@@ -193,7 +193,8 @@ public theorem bwen_csc_sgl_bisect_alpha_wp (Γ : Env)
                         · ftactic =>
                             have hjLt : j.toNat < g1.toNat := by assumption
                             have hjp : j.toNat < P.p := by omega
-                            refine bisect_dot_wp hDot hmL rfl hVal hthetaL hjp fun ok out1 m1 hm1 => ?_
+                            refine bisect_dot_wp hDot hmL rfl hVal hthetaL hjp
+                              fun ok out1 m1 hm1 => ?_
                             cases ok
                             · sym => fsteps_nogrp; tactic => exact hRet _ out1 m1 hm1
                             have hU1 := bisect_view_hdr hm1
@@ -228,7 +229,8 @@ public theorem bwen_csc_sgl_bisect_alpha_wp (Γ : Env)
                               · tactic => exact hRet _ outL ml hmL
                               · ftactic =>
                                   fjoin (fun (_, _, _, _, ()) mB =>
-                                    ∃ outB, BisectMem probPtr thetaPtr outPtr ps pb thetaWs outB R mB)
+                                    ∃ outB,
+                                      BisectMem probPtr thetaPtr outPtr ps pb thetaWs outB R mB)
                                   · rename_i mB outB hmB
                                     sym =>
                                       fsteps_nogrp; fcall hDn; fsteps
@@ -242,7 +244,8 @@ public theorem bwen_csc_sgl_bisect_alpha_wp (Γ : Env)
                                         sym =>
                                           fsteps_nogrp
                                           tactic => exact ⟨outL, hmL⟩)
-                                      (fun Ji (jI, aLoI, aHiI, it, ()) mI ⟨hitLe, outI, hmI⟩ ihI => ?_)
+                                      (fun Ji (jI, aLoI, aHiI, it, ()) mI ⟨hitLe, outI, hmI⟩
+                                        ihI => ?_)
                                     sym =>
                                       fsteps_nogrp
                                       · tactic => exact ⟨outI, hmI⟩
@@ -266,7 +269,9 @@ public theorem bwen_csc_sgl_bisect_alpha_wp (Γ : Env)
                                                 refine bisect_dot_wp hDot hm2 rfl hVal hthetaL hjp
                                                   fun ok out3 m3 hm3 => ?_
                                                 cases ok
-                                                · sym => fsteps_nogrp; tactic => exact hRet _ out3 m3 hm3
+                                                · sym =>
+                                                    fsteps_nogrp
+                                                    tactic => exact hRet _ out3 m3 hm3
                                                 have hU3 := bisect_view_hdr hm3
                                                 sym =>
                                                   fsteps_nogrp; fcall hMulHi; fsteps_nogrp
@@ -487,7 +492,8 @@ private theorem csc_rescale_retry_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         CscRescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb
                           betaWs rWs thS out1 R mS)
                     (fun (i, ()) _ => P.n - i.toNat)
-                    (fun Js hJs => by sym => fsteps_nogrp; tactic => exact ⟨Nat.zero_le _, thR, hthRL, hm1⟩)
+                    (fun Js hJs => by
+                      sym => fsteps_nogrp; tactic => exact ⟨Nat.zero_le _, thR, hthRL, hm1⟩)
                     (fun Js (i, ()) mS ⟨hiLe, thS, hthSL, hmS⟩ ihS => ?_)
                   have hUS := rescale_view_hdr hmS
                   sym =>
@@ -743,7 +749,10 @@ private theorem csc_rescale_alpha_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                     fjoin (fun _ mG => ∃ outG,
                                         CscRescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb
                                           betaWs rWs thetaWs outG R mG)
-                                    · rename_i mG outG hmG; sym => fsteps; tactic => exact ⟨outG, hmG⟩
+                                    · rename_i mG outG hmG
+                                      sym =>
+                                        fsteps
+                                        tactic => exact ⟨outG, hmG⟩
                                     · sym =>
                                         fsteps_nogrp
                                         · ftactic =>
@@ -763,7 +772,8 @@ private theorem csc_rescale_alpha_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                                 fsteps_nogrp
                                                 ftactic =>
                                                   refine head_wp_call
-                                                    (vs := (probPtr, g, thetaOutPtr, alpha, outPtr, ()))
+                                                    (vs := (probPtr, g, thetaOutPtr, alpha,
+                                                      outPtr, ()))
                                                     rfl
                                                     (hBisect _ ml _ X ⟨ps, pb, M, P, thetaWs, outL,
                                                       (if betaPtr = 0#64 then emp
@@ -847,7 +857,8 @@ public theorem bwen_csc_rescale_dual_wp (Γ : Env)
             CscRescaleMem probPtr betaPtr rPtr thetaOutPtr outPtr ps pb
               betaWs rWs thL out0 R ml)
         (fun (i, ()) _ => P.n - i.toNat)
-        (fun J1 hJ1 => by sym => fsteps_nogrp; tactic => exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0⟩)
+        (fun J1 hJ1 => by
+          sym => fsteps_nogrp; tactic => exact ⟨Nat.zero_le _, thetaWs, hthetaL, hm0⟩)
         (fun J1 (i, ()) ml ⟨hiLe, thL, hthL, hmL⟩ ih1 => ?_)
       clear hm0 hU0
       have hUL := rescale_view_hdr hmL
@@ -912,7 +923,8 @@ public theorem bwen_csc_rescale_dual_wp (Γ : Env)
                       fsteps_nogrp
                       ftactic =>
                         fjoin0_same
-                        · fsplit_wp (csc_rescale_alpha_wp hDn hSubLo hMulHi hDivLo hDot hPure hBisect
+                        · fsplit_wp
+                            (csc_rescale_alpha_wp hDn hSubLo hMulHi hDivLo hDot hPure hBisect
                             hDual hVal hbetaL hthL hngEq hmL hQ)
                         · sym =>
                             fsteps_nogrp

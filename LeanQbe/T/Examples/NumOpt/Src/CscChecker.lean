@@ -15,7 +15,7 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 Elaborates the dual-compiled C0++/C++17 `BWN2` sparse CSC a posteriori Fenchel-duality checker
 (`bwen_csc_checker.h`, including `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn`
 definitions, `fns_wf`, and the exit-free module `bwenCscCheckerMod` (`<= std3`, zero `*Lemmas*`
-imports). Header digests: `iv64.h@4a867aa4ae84`, `bwen_csc_checker.h@9387778b52f4`.
+imports). Header digests: `iv64.h@4a867aa4ae84`, `bwen_csc_checker.h@a8cb7bd60760`.
 -/
 
 set_option autoImplicit false

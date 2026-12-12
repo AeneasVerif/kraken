@@ -1314,7 +1314,8 @@ private theorem csc_pu_fit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                               rw [show nnz = 0#64 from by assumption]; rfl
                             have hResEqR : ∀ i : Fin P.n, P.res β i = rVec i := fun i =>
                               (primalResRowState_zero_eq
-                                (by have h := primalResRowState_at_full hOutFull i; rwa [hnnz0] at h)
+                                (by have h := primalResRowState_at_full hOutFull i
+                                    rwa [hnnz0] at h)
                                 (hBothFin' i).1 (hBothFin' i).2).1.symm
                             refine wp_join_same_eb (ts := [.bool])
                               (fun xs => xs.1 = true → ∀ i : Fin P.n, rVec i = 0)
@@ -1335,7 +1336,8 @@ private theorem csc_pu_fit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                       (fun _ _ _ _ => by
                                         sym =>
                                           fsteps
-                                          tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
+                                          tactic =>
+                                            exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
                                     subst hmL
                                     sym =>
                                       fsteps_nogrp
@@ -1839,7 +1841,8 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
           ps.pGroupPtr, ps.pGroupKind, ps.pGroupW] ⋆
           array64 ps.pLo pb.loWs ⋆ array64 ps.pHi pb.hiWs ⋆ array64 betaPtr betaWs ⋆
           array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi,
-            out0.tmp_lo, out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆ R1) mem := by
+            out0.tmp_lo, out0.tmp_hi, out0.certified, out0.screenedCount, out0.errCode] ⋆
+            R1) mem := by
         rw [hR1Def]; unfold Shield
         unfold CscPuMem CscProbMem BwenCscProbMem BwenCscProbStruct.toWords
           BwenCertOutMem BwenCertOutStruct.toWords at hmSplit
@@ -1932,7 +1935,8 @@ public theorem bwen_csc_primal_upper_wp (Γ : Env)
                 sym =>
                   fsteps
                   tactic =>
-                    exact ⟨Nat.zero_le _, rWs0, aWs0, hrWs0L, haWs0L, hmL2, fun _ h => by simp at h⟩)
+                    exact ⟨Nat.zero_le _, rWs0, aWs0, hrWs0L, haWs0L, hmL2,
+                      fun _ h => by simp at h⟩)
               (fun J2 (i, ()) ml ⟨hiLe, rWs, aWs, hrL, haL, hml, hinit⟩ ih2 => ?_)
             clear hmL2
             sym =>

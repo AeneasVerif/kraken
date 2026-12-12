@@ -1217,7 +1217,7 @@ BWEN_FN bool bwen_rescale_dual_for_beta(const BwenProb *prob, const f64 *beta,
     if (out->err_code != BWEN_ERR_DUAL_INFEAS) {
       break;
     }
-    u64 sh = 6ULL + (u64)retry * 4ULL;
+    u64 sh = 6ULL + ((u64)retry >> 2ULL) * 6ULL;
     f64 nudge = f64_sub_lo(1.0, f64_mul_hi((f64)(1ULL << sh), iv_u()));
     i = 0ULL;
     while (i < n) {

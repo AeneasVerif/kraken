@@ -175,7 +175,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
               intro mR hmR
               refine ⟨?_, ⟨CscProbMem probPtr ps pb ⋆ Rbeta ⋆
                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
-                   array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
+                   array64 (outPtr + 48#64)
+                     [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
                 sep_cast hmR (by ac_rfl)⟩⟩
               unfold CscProbMem at hmR
               exact ⟨BwenCscProbMem probPtr ps ⋆ array64 ps.pColPtr pb.colPtrWs ⋆
@@ -188,7 +189,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                         array64 ps.pGroupW pb.gWws) ⋆
                   Rbeta ⋆ array64 thetaPtr thetaWs ⋆
                   (Shield (array64 outPtr [out0.D_lo, out0.P_hi, out0.gap_hi, out0.rad_hi] ⋆
-                   array64 (outPtr + 48#64) [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
+                   array64 (outPtr + 48#64)
+                     [out0.certified, out0.screenedCount, out0.errCode])) ⋆ R,
                 sep_cast hmR (by ac_rfl)⟩
             refine head_wp_call
               (vs := (ps.pY, thetaPtr, ps.n, outPtr + 32#64, outPtr + 40#64, ())) rfl
@@ -216,7 +218,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                      array64 thetaPtr thetaWs ⋆
                      (CscProbMem probPtr ps pb ⋆ Rbeta ⋆
                       (Shield (array64 outPtr [out1.D_lo, out1.P_hi, out1.gap_hi, out1.rad_hi] ⋆
-                       array64 (outPtr + 48#64) [out1.certified, out1.screenedCount, out1.errCode])) ⋆
+                       array64 (outPtr + 48#64)
+                         [out1.certified, out1.screenedCount, out1.errCode])) ⋆
                       R)) m1 := by
                   have hm1' := (hProbEq out1 m1).mpr hm1Exp
                   rw [bwenCertOutMem_split_tmp] at hm1'
@@ -284,7 +287,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                                   rfl, rfl, rfl, rfl, rfl, (hProbEq out2 m2).mpr hm2Exp,
                                   fun _ h => by simp at h, ?_⟩
                                 rw [f64ValRat_zero',
-                                  finSum_congr (g := fun _ => (0 : Rat)) (fun _ => by split <;> rfl),
+                                  finSum_congr (g := fun _ => (0 : Rat))
+                                    (fun _ => by split <;> rfl),
                                   finSum_zero]
                                 exact Rat.le_refl)
                           (fun Jg (omHi, g, ()) ml
@@ -336,7 +340,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                                       · have hstep : finSum (fun k : Fin P.effNg =>
                                             if k.val < g.toNat + 1 then C' k else 0) =
                                           finSum (fun k : Fin P.effNg =>
-                                            if k.val < g.toNat then C k else 0) + f64ValRat ogHi := by
+                                            if k.val < g.toNat then C k else 0) +
+                                            f64ValRat ogHi := by
                                           rw [← finSum_ite_eq ⟨g.toNat, hgLt⟩ (f64ValRat ogHi),
                                             ← finSum_add]
                                           refine finSum_congr fun k => ?_; dsimp only [C']
@@ -344,7 +349,8 @@ public theorem bwen_csc_dual_lower_wp (Γ : Env)
                                           · subst hkg; simp; grind
                                           · have hne : k.val ≠ g.toNat := fun h => hkg (Fin.ext h)
                                             by_cases hlt : k.val < g.toNat
-                                            · simp [hlt, show k.val < g.toNat + 1 by omega, hne, hkg]
+                                            · simp [hlt, show k.val < g.toNat + 1 by omega,
+                                                hne, hkg]
                                               grind
                                             · simp [hlt, show ¬(k.val < g.toNat + 1) by omega, hkg]
                                               grind

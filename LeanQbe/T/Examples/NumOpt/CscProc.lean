@@ -171,7 +171,8 @@ private theorem csc_bytes64_inj {xs ys : List (BitVec 64)} (h : bytes64 xs = byt
     xs = ys :=
   bytesOf64_inj ((bytesOf_i64_eq_bytes64 xs).trans (h.trans (bytesOf_i64_eq_bytes64 ys).symm))
 
-/-- **Top-Level Sparse CSC Checker Duality Soundness (`bwen_csc_checker_duality_sound`, `<= std3`):**
+/-- **Top-Level Sparse CSC Checker Duality Soundness (`bwen_csc_checker_duality_sound`,
+`<= std3`):**
 Whenever `bwen_csc_check_bytes` returns `1#64` on a `BWN2` sparse CSC problem buffer `ins[0]`
 decoding to `P` (`decodeBwn2ProbWords pws = some P`) and certificate buffer `ins[1]` decoding to
 `ci`, the certified primal vector `β` simultaneously satisfies:

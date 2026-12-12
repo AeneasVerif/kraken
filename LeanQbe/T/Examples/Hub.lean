@@ -1449,6 +1449,7 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.NumOpt.CscProc
 public import LeanQbe.T.Examples.NumOpt.L0Proc
 public import LeanQbe.T.Examples.NumOpt.Proc
 public import LeanQbe.T.Examples.NumOpt.Proofs.Checker
@@ -1466,6 +1467,16 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Checker.ValidateProb
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerHelpers
 public import LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Common
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.DotCol
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.DualLower
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.GroupConjHi
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.ParseAndEntry
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.PrimalUpper
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.Rescale
+public import LeanQbe.T.Examples.NumOpt.Proofs.Csc.Validate
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscChecker
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscHelpers
+public import LeanQbe.T.Examples.NumOpt.Proofs.CscSpecs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64
 public import LeanQbe.T.Examples.NumOpt.Proofs.Iv64Norm
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.CoreHelpers
@@ -1511,6 +1522,7 @@ public import LeanQbe.T.Examples.NumOpt.Spec.Wire
 public import LeanQbe.T.Examples.NumOpt.Spec.WireCsc
 public import LeanQbe.T.Examples.NumOpt.Spec.WireShard
 public import LeanQbe.T.Examples.NumOpt.Src.Checker
+public import LeanQbe.T.Examples.NumOpt.Src.CscChecker
 public import LeanQbe.T.Examples.NumOpt.Src.CscSolver
 public import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 public import LeanQbe.T.Examples.NumOpt.Src.L0Checker

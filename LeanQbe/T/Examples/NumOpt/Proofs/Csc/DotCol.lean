@@ -80,7 +80,8 @@ private theorem csc_rowIdx_slice_split {ps : BwenCscProbStruct} {pb : CscProbBuf
     {M : CscMat} {P : UnifiedProb} {c0 c1 : Nat}
     (hVal : ValidatedCscProb ps pb M P) (hc01 : c0 ≤ c1) (hc1N : c1 ≤ M.nnz) :
     array (t := i32) ps.pRowIdx pb.rowIdxWs =
-      (array (t := i32) (ps.pRowIdx + BitVec.ofNat 64 (4 * c0)) ((pb.rowIdxWs.drop c0).take (c1 - c0)) ⋆
+      (array (t := i32) (ps.pRowIdx + BitVec.ofNat 64 (4 * c0))
+        ((pb.rowIdxWs.drop c0).take (c1 - c0)) ⋆
        (array (t := i32) ps.pRowIdx (pb.rowIdxWs.take c0) ⋆
         array (t := i32) (ps.pRowIdx + BitVec.ofNat 64 (4 * c1)) (pb.rowIdxWs.drop c1))) := by
   have hL := hVal.hrowL
@@ -101,7 +102,23 @@ private theorem csc_vals_slice_split {ps : BwenCscProbStruct} {pb : CscProbBufs}
   rw [array64_slice_out ps.pVals pb.valsWs c0 (c1 - c0) (by omega),
     show c0 + (c1 - c0) = c1 by omega]
 
-set_option maxHeartbeats 400000 in
+private theorem f64ValRat_eq_zero_of_fcmp_ne_false {x : BitVec 64}
+    (hcf : fcmpLeaf .ne .d x 0#64 = false) : f64ValRat x = 0 := by
+  by_cases hfin : f64IsFinite x = true
+  · by_cases h0 : f64ValRat x = 0
+    · exact h0
+    · exfalso; have hne := (fcmpLeaf_ne_zero_iff hfin).mpr h0; rw [hcf] at hne; cases hne
+  · exfalso
+    have hnot : f64IsFinite x = false := Bool.eq_false_iff.mpr hfin
+    have hne : fcmpLeaf .ne .d x 0#64 = true := by
+      have hu := (f64IsFinite_iff_isFinite _).symm.trans hnot
+      unfold fcmpLeaf
+      cases hup : unpackFloat .d x with
+      | notANumber => rfl
+      | infinity sgn => cases sgn <;> rfl
+      | zero _ | finite _ _ _ _ => rw [hup] at hu; cases hu
+    rw [hcf] at hne; cases hne
+
 /-- `bwen_csc_dot_col` satisfies `bwenCscDotColSpec` with zero `sorry`. -/
 public theorem bwen_csc_dot_col_wp (Γ : Env)
     (hAddHi : Γ.Has "f64_add_hi" f64AddHiSpec)
@@ -301,8 +318,8 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                         (List.drop (M.colPtr jM.castSucc) pb.rowIdxWs))[
                         k.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
                         (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
-                          rw [Nat.add_sub_cancel]; change k.toNat < rSlice.length; omega)).toNat]'(by
-                        rw [hidxE]; have := hMv.rowLt kf; omega) =
+                          rw [Nat.add_sub_cancel]; change k.toNat < rSlice.length; omega)).toNat]'(
+                        by rw [hidxE]; have := hMv.rowLt kf; omega) =
                         vWs.getD (M.rowIdx kf) 0#64 :=
                       getElem_eq_getD vWs 0#64 (by rw [hidxE]; have := hMv.rowLt kf; omega) hidxE
                     rw [hvGet, hvElem] at hpk
@@ -310,7 +327,8 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                     refine ⟨by rw [hk1]; omega, ?_⟩
                     rw [hk1, foldl_range_step]
                     have htf : termFn k.toNat =
-                        f64ValRat (M.valsBits kf) * vVec ⟨M.rowIdx kf, by have := hMv.rowLt kf; omega⟩ := by
+                        f64ValRat (M.valsBits kf) *
+                          vVec ⟨M.rowIdx kf, by have := hMv.rowLt kf; omega⟩ := by
                       dsimp only [termFn]; simp [hkNNZ, kf]
                     rw [htf]; exact hstep
           · -- Exit Loop 1 (`k = m`): finiteness check + exact-zero + Rump enclosure
@@ -397,6 +415,11 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                     fsteps_nogrp
                     · -- Exact-zero branch (`abs_s == 0.0`)
                       ftactic =>
+                        have hmLoop2 : (array (t := i32) rOff rSlice ⋆ array64 vOff vSlice ⋆
+                            array64 vPtr vWs ⋆
+                            Shield (array64 probPtr ps.toWords ⋆ array64 ps.pColPtr pb.colPtrWs ⋆
+                              array64 outPtr out0.toWords ⋆ Rsh)) mem := by
+                          unfold Shield; exact sep_cast hmUnf (by ac_rfl)
                         refine wp_while_break_state (brkTs := [.bool, i64]) (lpTs := [i64])
                           (fun x => x)
                           (fun (ez, _, ()) mB => mB = mem ∧
@@ -406,13 +429,14 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                           (fun (t, ()) mL => mL = mem ∧ t.toNat ≤ c1 - c0 ∧
                             ∀ q : Nat, q < t.toNat → termFn q = 0)
                           (fun _ _ _ ⟨hmB, hEz⟩ => by
-                            subst hmB
+                            subst hmB; clear hmLoop2
                             sym =>
                               fsteps
                               tactic =>
                                 refine hRetOut true 0#64 0#64 _ (hmBack 0#64 0#64 _ (by
                                   dsimp only [BwenCscProbStruct.toWords, BwenCertOutStruct.toWords]
-                                  framecalc)) fun _ => ⟨f64IsFinite_zero, f64IsFinite_zero, fun _ => ?_⟩
+                                  framecalc)) fun _ =>
+                                  ⟨f64IsFinite_zero, f64IsFinite_zero, fun _ => ?_⟩
                                 rw [hXtEq, foldl_range_zero_of_all_zero termFn (c1 - c0)
                                   (hEz (by assumption)), f64ValRat_zero]
                                 exact ⟨Rat.le_refl, Rat.le_refl⟩)
@@ -421,7 +445,7 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                             sym =>
                               fsteps
                               tactic => exact ⟨rfl, Nat.zero_le _, fun _ h => by simp at h⟩)
-                        subst hmL
+                        subst hmL; clear hmUnf
                         sym =>
                           fstep; fstep
                           · ftactic =>
@@ -457,82 +481,72 @@ public theorem bwen_csc_dot_col_wp (Γ : Env)
                                     · tactic =>
                                         have htNNZ : c0 + t.toNat < M.nnz := by omega
                                         let tf : Fin M.nnz := ⟨c0 + t.toNat, htNNZ⟩
-                                        have hrGet : (rSlice[t.toNat]'(by omega)).toNat = M.rowIdx tf := by
+                                        have hrGet :
+                                            (rSlice[t.toNat]'(by omega)).toNat = M.rowIdx tf := by
                                           simp only [rSlice, List.getElem_take, List.getElem_drop]
                                           rw [getElem_eq_getD pb.rowIdxWs 0#32 (by omega) rfl]
                                           exact (hVal.hRowValEq tf).1
                                         let jM : Fin M.p := ⟨j.toNat, by omega⟩
-                                        have hidxE : ((List.take (M.colPtr jM.succ - M.colPtr jM.castSucc)
+                                        let c0G := (pb.colPtrWs[j.toNat]'(by omega)).toNat
+                                        have hidxE : ((List.take (M.colPtr jM.succ -
+                                            M.colPtr jM.castSucc)
                                             (List.drop (M.colPtr jM.castSucc) pb.rowIdxWs))[
-                                            t.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
-                                            (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
-                                              rw [Nat.add_sub_cancel]; change t.toNat < rSlice.length; omega)).toNat =
+                                            t.toNat + c0G - c0G]'(by
+                                              rw [Nat.add_sub_cancel]
+                                              change t.toNat < rSlice.length; omega)).toNat =
                                             M.rowIdx tf := by
                                           have h := congrArg (fun x => (rSlice.getD x 0#32).toNat)
-                                            (Nat.add_sub_cancel t.toNat (pb.colPtrWs[j.toNat]'(by omega)).toNat)
-                                          change (rSlice[t.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
-                                            (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
+                                            (Nat.add_sub_cancel t.toNat c0G)
+                                          change (rSlice[t.toNat + c0G - c0G]'(by
                                               rw [Nat.add_sub_cancel]; omega)).toNat = M.rowIdx tf
-                                          rw [getElem_eq_getD rSlice 0#32 (by rw [Nat.add_sub_cancel]; omega) rfl,
+                                          rw [getElem_eq_getD rSlice 0#32
+                                              (by rw [Nat.add_sub_cancel]; omega) rfl,
                                             h, ← getElem_eq_getD rSlice 0#32 (by omega) rfl, hrGet]
                                         have hcf0 : fcmpLeaf .ne .d
-                                            (vWs[((List.take (M.colPtr jM.succ - M.colPtr jM.castSucc)
+                                            (vWs[((List.take (M.colPtr jM.succ -
+                                              M.colPtr jM.castSucc)
                                               (List.drop (M.colPtr jM.castSucc) pb.rowIdxWs))[
-                                              t.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
-                                              (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
-                                                rw [Nat.add_sub_cancel]; change t.toNat < rSlice.length; omega)).toNat]'(by
+                                              t.toNat + c0G - c0G]'(by
+                                                rw [Nat.add_sub_cancel]
+                                                change t.toNat < rSlice.length; omega)).toNat]'(by
                                               rw [hidxE]; have := hMv.rowLt tf; omega))
                                             0#64 = false := by assumption
-                                        have hcf : fcmpLeaf .ne .d (vWs.getD (M.rowIdx tf) 0#64) 0#64 = false := by
-                                          rwa [getElem_eq_getD vWs 0#64 (by rw [hidxE]; have := hMv.rowLt tf; omega) hidxE] at hcf0
+                                        have hcf :
+                                            fcmpLeaf .ne .d (vWs.getD (M.rowIdx tf) 0#64) 0#64 =
+                                              false := by
+                                          rwa [getElem_eq_getD vWs 0#64
+                                            (by rw [hidxE]; have := hMv.rowLt tf; omega) hidxE]
+                                            at hcf0
                                         dsimp only [termFn]; simp only [htNNZ, ↓reduceDIte]
-                                        have hv0 : vVec ⟨M.rowIdx tf, by have := hMv.rowLt tf; omega⟩ = 0 := by
-                                          by_cases hfin : f64IsFinite (vWs.getD (M.rowIdx tf) 0#64) = true
-                                          · by_cases h0 : f64ValRat (vWs.getD (M.rowIdx tf) 0#64) = 0
-                                            · exact h0
-                                            · exfalso
-                                              have hne := (fcmpLeaf_ne_zero_iff hfin).mpr h0
-                                              rw [hcf] at hne; cases hne
-                                          · exfalso
-                                            have hnot : f64IsFinite (vWs.getD (M.rowIdx tf) 0#64) = false :=
-                                              Bool.eq_false_iff.mpr hfin
-                                            have hne : fcmpLeaf .ne .d (vWs.getD (M.rowIdx tf) 0#64) 0#64 = true := by
-                                              have hu := (f64IsFinite_iff_isFinite _).symm.trans hnot
-                                              unfold fcmpLeaf
-                                              cases hup : unpackFloat .d (vWs.getD (M.rowIdx tf) 0#64) with
-                                              | notANumber => rfl
-                                              | infinity sgn => cases sgn <;> rfl
-                                              | zero _ | finite _ _ _ _ => rw [hup] at hu; cases hu
-                                            rw [hcf] at hne; cases hne
-                                        rw [hv0]; grind
+                                        have hv0 :
+                                            vVec ⟨M.rowIdx tf, by have := hMv.rowLt tf; omega⟩ =
+                                              0 :=
+                                          f64ValRat_eq_zero_of_fcmp_ne_false hcf
+                                        rw [hv0, Rat.mul_zero]
                                     · tactic =>
                                         have htNNZ : c0 + t.toNat < M.nnz := by omega
                                         let tf : Fin M.nnz := ⟨c0 + t.toNat, htNNZ⟩
+                                        let c0G := (pb.colPtrWs[j.toNat]'(by omega)).toNat
                                         have hcf0 : fcmpLeaf .ne .d
-                                            (vSlice[t.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
-                                              (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
-                                                rw [Nat.add_sub_cancel]; omega))
+                                            (vSlice[t.toNat + c0G - c0G]'(by
+                                              rw [Nat.add_sub_cancel]; omega))
                                             0#64 = false := by assumption
-                                        have hvGet : vSlice[t.toNat + (pb.colPtrWs[j.toNat]'(by omega)).toNat -
-                                            (pb.colPtrWs[j.toNat]'(by omega)).toNat]'(by
+                                        have hvGet : vSlice[t.toNat + c0G - c0G]'(by
                                               rw [Nat.add_sub_cancel]; omega) = M.valsBits tf := by
                                           have h := congrArg (fun x => vSlice.getD x 0#64)
-                                            (Nat.add_sub_cancel t.toNat (pb.colPtrWs[j.toNat]'(by omega)).toNat)
-                                          rw [getElem_eq_getD vSlice 0#64 (by rw [Nat.add_sub_cancel]; omega) rfl,
+                                            (Nat.add_sub_cancel t.toNat c0G)
+                                          rw [getElem_eq_getD vSlice 0#64
+                                              (by rw [Nat.add_sub_cancel]; omega) rfl,
                                             h, ← getElem_eq_getD vSlice 0#64 (by omega) rfl]
                                           simp only [vSlice, List.getElem_take, List.getElem_drop]
                                           rw [getElem_eq_getD pb.valsWs 0#64 (by omega) rfl]
                                           exact (hVal.hRowValEq tf).2
                                         have hcf : fcmpLeaf .ne .d (M.valsBits tf) 0#64 = false :=
                                           hvGet ▸ hcf0
-                                        have hx0 : f64ValRat (M.valsBits tf) = 0 := by
-                                          by_cases h0 : f64ValRat (M.valsBits tf) = 0
-                                          · exact h0
-                                          · exfalso
-                                            have hne := (fcmpLeaf_ne_zero_iff (hMv.valsFinite tf)).mpr h0
-                                            rw [hcf] at hne; cases hne
+                                        have hx0 : f64ValRat (M.valsBits tf) = 0 :=
+                                          f64ValRat_eq_zero_of_fcmp_ne_false hcf
                                         dsimp only [termFn]; simp only [htNNZ, ↓reduceDIte]
-                                        rw [hx0]; grind
+                                        rw [hx0, Rat.zero_mul]
                           · fsteps
                             tactic =>
                               have htEq : t.toNat = c1 - c0 := by

@@ -16,7 +16,7 @@ Elaborates the dual-compiled C0++/C++17 sparse CSC (`BWN2`) solver (`bwen_csc.h`
 Cauchy-Schwarz/Rump interval certification, Celer working sets, and dual extrapolation,
 including `bwen_checker.h` and `iv64.h`) directly from disk into kernel `LeanQbe.T.Fn`
 definitions, `fns_wf`, and the exit-free module `bwenCscSolverMod` (`<= std3`).
-Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@a3d5a1ff653d`,
+Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`,
 `bwen_csc.h@84a9005f674c`.
 -/
 

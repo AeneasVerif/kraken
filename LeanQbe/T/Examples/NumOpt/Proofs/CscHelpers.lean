@@ -286,7 +286,95 @@ private theorem exists_of_dite_some {c : Prop} [Decidable c] {α : Type} {f : c 
     ∃ a, (if h : c then some (f h) else none) = some a ∧ Q a :=
   ⟨f hc, by simp [hc], hQ⟩
 
-set_option maxHeartbeats 400000 in
+private theorem extractCscMat_eq_of_parsed_validated {bufPtr : BitVec 64}
+    {pws : List (BitVec 64)} {ps : BwenCscProbStruct} {pb : CscProbBufs}
+    {M : CscMat} {P : UnifiedProb}
+    (hpars : ParsedCscProbLayout bufPtr pws ps pb) (hval : ValidatedCscProb ps pb M P) :
+    let M' := extractCscMat pws (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+      (pws.getD 5 0#64).toNat
+    M' = M ∧ checkCscMatValid M' = true := by
+  rcases hpars with ⟨_, _, _, _, hnE, hpE, _, hnnzE, hn1, hnM, hp1, hpM, hngP,
+    hnnzLe, hsz, _, _, _, _, _, _, _, _, _, _, hcolW, hrowW, hvalW, _, _, _, _, _, _, _, _⟩
+  have hnW : (pws.getD 2 0#64).toNat = ps.n.toNat := congrArg BitVec.toNat hnE.symm
+  have hpW : (pws.getD 3 0#64).toNat = ps.p.toNat := congrArg BitVec.toNat hpE.symm
+  have hnnzW : (pws.getD 5 0#64).toNat = ps.nnz.toNat := congrArg BitVec.toNat hnnzE.symm
+  have hPn := hval.hn; have hPp := hval.hp
+  have hMnnz := hval.hnnz; have hMn := hval.hMn; have hMp := hval.hMp
+  have hMval := hval.hMval; have hColEq := hval.hColEq; have hRowValEq := hval.hRowValEq
+  have hgetSlice : ∀ (off len k : Nat), k < len → off + len ≤ pws.length →
+      ((pws.drop off).take len).getD k 0#64 = pws.getD (off + k) 0#64 := by
+    intro off len k hk hfit
+    rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
+      getElem_eq_getD pws 0#64 (by omega) rfl]
+  have hrowA := bwenAlign8_div8_mul8 (ps.nnz.toNat * 4)
+  have hlenGe : 8 + (ps.p.toNat + 1) + bwenAlign8 (ps.nnz.toNat * 4) / 8 + ps.nnz.toNat ≤
+      pws.length := by
+    have hsz' := hsz
+    rw [bwen2ProbBytesSize_eq_of_valid hn1 hnM hp1 hpM hngP hnnzLe] at hsz'
+    dsimp only [bwen2WireHdrBytes] at hsz'
+    split at hsz'
+    · have h1 := bwenAlign8_div8_mul8 ((ps.nGroups.toNat + 1) * 4)
+      have h2 := bwenAlign8_div8_mul8 (ps.nGroups.toNat * 4); omega
+    · omega
+  let M' := extractCscMat pws (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+    (pws.getD 5 0#64).toNat
+  have hM'Eq : M' = M := by
+    have hMn' : M'.n = M.n := by dsimp only [M', extractCscMat]; omega
+    have hMp' : M'.p = M.p := by dsimp only [M', extractCscMat]; omega
+    have hMnnz' : M'.nnz = M.nnz := by dsimp only [M', extractCscMat]; omega
+    have hColM : ∀ j : Fin (M'.p + 1), M'.colPtr j = M.colPtr ⟨j.val, by omega⟩ := by
+      intro j; dsimp only [M', extractCscMat]
+      have hjLt : j.val < ps.p.toNat + 1 := by omega
+      rw [← hColEq ⟨j.val, by omega⟩, hcolW, hgetSlice 8 (ps.p.toNat + 1) j.val hjLt (by omega)]
+    have hRowM : ∀ k : Fin M'.nnz, M'.rowIdx k = M.rowIdx ⟨k.val, by omega⟩ := by
+      intro k
+      have hkLt : k.val < ps.nnz.toNat := by dsimp only [M', extractCscMat] at k; omega
+      have hoffR : 8 + ((pws.getD 3 0#64).toNat + 1) = 8 + (ps.p.toNat + 1) :=
+        congrArg (fun x => 8 + (x + 1)) hpW
+      change getU32Word pws (8 + ((pws.getD 3 0#64).toNat + 1)) k.val = M.rowIdx ⟨k.val, by omega⟩
+      refine (congrArg (fun off => getU32Word pws off k.val) hoffR).trans ?_
+      rw [← (hRowValEq ⟨k.val, by omega⟩).1, hrowW, List.getD_eq_getElem?_getD,
+        List.getElem?_take_of_lt hkLt, ← List.getD_eq_getElem?_getD]
+      exact (unpackU64ToU32_getD_eq_getU32Word pws _ _ k.val
+        (by unfold bwenAlign8 at hrowA ⊢; omega) (by omega)).symm
+    have hValM : ∀ k : Fin M'.nnz, M'.valsBits k = M.valsBits ⟨k.val, by omega⟩ := by
+      intro k; dsimp only [M', extractCscMat]
+      have hkLt : k.val < ps.nnz.toNat := by omega
+      have hoffV : 8 + ((pws.getD 3 0#64).toNat + 1) +
+          bwenAlign8 ((pws.getD 5 0#64).toNat * 4) / 8 + k.val =
+          8 + (ps.p.toNat + 1) + bwenAlign8 (ps.nnz.toNat * 4) / 8 + k.val := by
+        rw [hpW, hnnzW]
+      rw [hoffV, ← (hRowValEq ⟨k.val, by omega⟩).2, hvalW,
+        hgetSlice _ ps.nnz.toNat k.val hkLt (by omega)]
+    cases M with
+    | mk nM pM nnzM cpM riM vbM =>
+      dsimp only [M', extractCscMat] at hMn' hMp' hMnnz' hColM hRowM hValM ⊢
+      have h1 : (pws.getD 2 0#64).toNat = nM := hMn'
+      have h2 : (pws.getD 3 0#64).toNat = pM := hMp'
+      have h3 : (pws.getD 5 0#64).toNat = nnzM := hMnnz'
+      subst h1; subst h2; subst h3
+      congr 1
+      · funext j; exact hColM j
+      · funext k; exact hRowM k
+      · funext k; exact hValM k
+  have hfinAll : ∀ {m : Nat} (f : Fin m → Bool),
+      (∀ i, f i = true) → (List.finRange m).all f = true :=
+    fun f hf => List.all_eq_true.mpr (fun i _ => hf i)
+  refine ⟨hM'Eq, ?_⟩
+  change checkCscMatValid M' = true
+  rw [hM'Eq]; unfold checkCscMatValid
+  refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
+    ⟨Bool.and_eq_true_iff.mpr ⟨decide_eq_true hMval.ptr0, decide_eq_true hMval.ptrLast⟩,
+     hfinAll _ fun j => decide_eq_true (hMval.ptrMono j)⟩,
+     hfinAll _ fun k => Bool.and_eq_true_iff.mpr
+       ⟨decide_eq_true (hMval.rowLt k), hMval.valsFinite k⟩⟩,
+     hfinAll _ fun j => hfinAll _ fun k => ?_⟩
+  split
+  · rename_i hc
+    exact decide_eq_true
+      (hMval.rowStrict j k ⟨k.val + 1, hc.2.2⟩ hc.1 (Nat.lt_succ_self _) hc.2.1)
+  · rfl
+
 theorem decodeBwn2ProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List (BitVec 64)}
     {ps : BwenCscProbStruct} {pb : CscProbBufs} {M : CscMat} {P : UnifiedProb}
     (hpars : ParsedCscProbLayout bufPtr pws ps pb) (hval : ValidatedCscProb ps pb M P) :
@@ -318,9 +406,10 @@ theorem decodeBwn2ProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List
     exact ⟨P', hn, hp, hng, hdec, rest⟩
   unfold decodeBwn2ProbWords buildUnifiedProbFromValidated probYOk probNonnegVecOk probBoxOk
     probGrpOk probGPtrFn probGKindOpt probGWFn
+  have ⟨hM'Eq, hCscOk⟩ := extractCscMat_eq_of_parsed_validated hpars hval
   rcases hpars with ⟨h8, hmag, hver, hfl, hnE, hpE, hngE, hnnzE, hn1, hnM, hp1, hpM, hngP,
     hnnzLe, hsz, htot, _, _, _, _, _, _, _, _, _,
-    hcolW, hrowW, hvalW, hyW, hlpW, hlnW, hrhoW, hloW, hhiW, hgPos, _⟩
+    _, _, _, hyW, hlpW, hlnW, hrhoW, hloW, hhiW, hgPos, _⟩
   have hlen8 : ¬(pws.length < 8) := by omega
   have hszPos : bwen2ProbBytesSize ps.n.toNat ps.p.toNat ps.nGroups.toNat ps.nnz.toNat ≠ 0 := by
     rw [bwen2ProbBytesSize_eq_of_valid hn1 hnM hp1 hpM hngP hnnzLe]
@@ -348,16 +437,16 @@ theorem decodeBwn2ProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List
   simp only [eq_false hlen8, ↓reduceIte]
   simp only [eq_true hhdr, ↓reduceDIte]
   have hPn := hval.hn; have hPp := hval.hp; have hPng := hval.hng
-  have hMnnz := hval.hnnz; have hMn := hval.hMn; have hMp := hval.hMp
-  have hMval := hval.hMval; have hColEq := hval.hColEq; have hRowValEq := hval.hRowValEq
+  have hMn := hval.hMn; have hMp := hval.hMp
   have hPXeq := hval.hX; have hY := hval.hY; have hC := hval.hC
+  let M' := extractCscMat pws (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
+    (pws.getD 5 0#64).toNat
   have hGpos := hval.hGpos; have hGzero := hval.hGzero
   have hgetSlice : ∀ (off len k : Nat), k < len → off + len ≤ pws.length →
       ((pws.drop off).take len).getD k 0#64 = pws.getD (off + k) 0#64 := by
     intro off len k hk hfit
     rw [getD_eq_getElem _ _ _ (by simp; omega), List.getElem_take, List.getElem_drop,
       getElem_eq_getD pws 0#64 (by omega) rfl]
-  have hrowA := bwenAlign8_div8_mul8 (ps.nnz.toNat * 4)
   let offY0 := 8 + (ps.p.toNat + 1) + bwenAlign8 (ps.nnz.toNat * 4) / 8 + ps.nnz.toNat
   have hlenEq : pws.length =
       if ps.nGroups.toNat = 0 then offY0 + ps.n.toNat + 5 * ps.p.toNat
@@ -376,68 +465,9 @@ theorem decodeBwn2ProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List
       have h1 := bwenAlign8_div8_mul8 ((ps.nGroups.toNat + 1) * 4)
       have h2 := bwenAlign8_div8_mul8 (ps.nGroups.toNat * 4)
       dsimp only [offY0]; omega
-  let M' := extractCscMat pws (pws.getD 2 0#64).toNat (pws.getD 3 0#64).toNat
-    (pws.getD 5 0#64).toNat
-  have hM'Eq : M' = M := by
-    have hMn' : M'.n = M.n := by dsimp only [M', extractCscMat]; omega
-    have hMp' : M'.p = M.p := by dsimp only [M', extractCscMat]; omega
-    have hMnnz' : M'.nnz = M.nnz := by dsimp only [M', extractCscMat]; omega
-    have hColM : ∀ j : Fin (M'.p + 1), M'.colPtr j = M.colPtr ⟨j.val, by omega⟩ := by
-      intro j
-      dsimp only [M', extractCscMat]
-      have hjLt : j.val < ps.p.toNat + 1 := by omega
-      rw [← hColEq ⟨j.val, by omega⟩, hcolW, hgetSlice 8 (ps.p.toNat + 1) j.val hjLt
-        (by dsimp only [offY0] at hlenEq; split at hlenEq <;> omega)]
-    have hRowM : ∀ k : Fin M'.nnz, M'.rowIdx k = M.rowIdx ⟨k.val, by omega⟩ := by
-      intro k
-      have hkLt : k.val < ps.nnz.toNat := by dsimp only [M', extractCscMat] at k; omega
-      have hoffR : 8 + ((pws.getD 3 0#64).toNat + 1) = 8 + (ps.p.toNat + 1) :=
-        congrArg (fun x => 8 + (x + 1)) hpW
-      change getU32Word pws (8 + ((pws.getD 3 0#64).toNat + 1)) k.val = M.rowIdx ⟨k.val, by omega⟩
-      refine (congrArg (fun off => getU32Word pws off k.val) hoffR).trans ?_
-      rw [← (hRowValEq ⟨k.val, by omega⟩).1, hrowW, List.getD_eq_getElem?_getD,
-        List.getElem?_take_of_lt hkLt, ← List.getD_eq_getElem?_getD]
-      exact (unpackU64ToU32_getD_eq_getU32Word pws _ _ k.val
-        (by unfold bwenAlign8 at hrowA ⊢; omega)
-        (by dsimp only [offY0] at hlenEq; split at hlenEq <;> omega)).symm
-    have hValM : ∀ k : Fin M'.nnz, M'.valsBits k = M.valsBits ⟨k.val, by omega⟩ := by
-      intro k
-      dsimp only [M', extractCscMat]
-      have hkLt : k.val < ps.nnz.toNat := by omega
-      have hoffV : 8 + ((pws.getD 3 0#64).toNat + 1) +
-          bwenAlign8 ((pws.getD 5 0#64).toNat * 4) / 8 + k.val =
-          8 + (ps.p.toNat + 1) + bwenAlign8 (ps.nnz.toNat * 4) / 8 + k.val := by
-        rw [hpW, hnnzW]
-      rw [hoffV, ← (hRowValEq ⟨k.val, by omega⟩).2, hvalW,
-        hgetSlice _ ps.nnz.toNat k.val hkLt
-          (by dsimp only [offY0] at hlenEq; split at hlenEq <;> omega)]
-    cases M with
-    | mk nM pM nnzM cpM riM vbM =>
-      dsimp only [M', extractCscMat] at hMn' hMp' hMnnz' hColM hRowM hValM ⊢
-      have h1 : (pws.getD 2 0#64).toNat = nM := hMn'
-      have h2 : (pws.getD 3 0#64).toNat = pM := hMp'
-      have h3 : (pws.getD 5 0#64).toNat = nnzM := hMnnz'
-      subst h1; subst h2; subst h3
-      congr 1
-      · funext j; exact hColM j
-      · funext k; exact hRowM k
-      · funext k; exact hValM k
   have hfinAll : ∀ {m : Nat} (f : Fin m → Bool),
       (∀ i, f i = true) → (List.finRange m).all f = true :=
     fun f hf => List.all_eq_true.mpr (fun i _ => hf i)
-  have hCscOk : checkCscMatValid M' = true := by
-    rw [hM'Eq]
-    unfold checkCscMatValid
-    refine Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr ⟨Bool.and_eq_true_iff.mpr
-      ⟨Bool.and_eq_true_iff.mpr ⟨decide_eq_true hMval.ptr0, decide_eq_true hMval.ptrLast⟩,
-       hfinAll _ fun j => decide_eq_true (hMval.ptrMono j)⟩,
-       hfinAll _ fun k => Bool.and_eq_true_iff.mpr
-         ⟨decide_eq_true (hMval.rowLt k), hMval.valsFinite k⟩⟩,
-       hfinAll _ fun j => hfinAll _ fun k => ?_⟩
-    split
-    · rename_i hc
-      exact decide_eq_true (hMval.rowStrict j k ⟨k.val + 1, hc.2.2⟩ hc.1 (Nat.lt_succ_self _) hc.2.1)
-    · rfl
   have hoffYEq : 8 + ((pws.getD 3 0#64).toNat + 1) +
       bwenAlign8 ((pws.getD 5 0#64).toNat * 4) / 8 + (pws.getD 5 0#64).toNat = offY0 := by
     dsimp only [offY0]; rw [hpW, hnnzW]
@@ -632,7 +662,8 @@ theorem decodeBwn2ProbWords_of_parsed_validated {bufPtr : BitVec 64} {pws : List
     · intro i
       have hi : i.val < ps.n.toNat := by omega
       exact (congrArg (fun idx => f64ValRat (pws.getD idx 0#64))
-        (congrArg (· + i.val) hoffYEq)).trans (by rw [hYeq ⟨i.val, hi⟩]; exact (hY ⟨i.val, by omega⟩).2)
+        (congrArg (· + i.val) hoffYEq)).trans
+        (by rw [hYeq ⟨i.val, hi⟩]; exact (hY ⟨i.val, by omega⟩).2)
     · intro j
       have hj : j.val < ps.p.toNat := by omega
       have h1 : 8 + ((pws.getD 3 0#64).toNat + 1) +
@@ -920,7 +951,8 @@ theorem cscDotAccState_enclosure {n m : Nat} (hm1 : 1 ≤ m) (hmn : m ≤ n) (hn
       rw [he, hpow, hp2] at hmul; grind
     grind
   have hden_le : f64ValRat denomLo ≤ 1 - 2 * (((m + 1 : Nat) : Rat) * u64) := by
-    have hmnR : ((m + 1 : Nat) : Rat) ≤ ((n + 1 : Nat) : Rat) := Rat.natCast_le_natCast.mpr (by omega)
+    have hmnR : ((m + 1 : Nat) : Rat) ≤ ((n + 1 : Nat) : Rat) :=
+      Rat.natCast_le_natCast.mpr (by omega)
     have hmul := Rat.mul_le_mul_of_nonneg_right hmnR hu0
     grind
   have hcf : (((m + 1 : Nat) : Rat) * u64) / (1 - 2 * (((m + 1 : Nat) : Rat) * u64)) ≤
@@ -944,7 +976,8 @@ theorem cscDotAccState_enclosure {n m : Nat} (hm1 : 1 ≤ m) (hmn : m ≤ n) (hn
   have herrBd : (f64ValRat sBit - exactS).abs ≤ f64ValRat errHi := by grind
   rw [rat_abs_le_iff] at herrBd; grind
 
-/-- Exact bridge from `P.xtVec v j` to `cscColDotSlice M hV j' v` using `WireCsc.finSum_eq_csc_sum_slice`. -/
+/-- Exact bridge from `P.xtVec v j` to `cscColDotSlice M hV j' v` via
+`WireCsc.finSum_eq_csc_sum_slice`. -/
 theorem xtVec_eq_cscColDotSlice {ps : BwenCscProbStruct} {pb : CscProbBufs}
     {M : CscMat} {P : UnifiedProb} (hVal : ValidatedCscProb ps pb M P)
     (j : Fin P.p) (v : RVec P.n) :

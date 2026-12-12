@@ -333,7 +333,8 @@ private theorem csc_dot_grp_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
       OutPres out0 out' →
       CscGrpFlat probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs out' R m' →
       (ok = true → f64IsFinite out'.tmp_lo = true ∧ f64IsFinite out'.tmp_hi = true ∧
-        f64ValRat out'.tmp_lo ≤ P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjp⟩ ∧
+        f64ValRat out'.tmp_lo ≤
+          P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjp⟩ ∧
         P.xtVec (fun i => f64ValRat (thetaWs.getD i.val 0#64)) ⟨j.toNat, hjp⟩ ≤
           f64ValRat out'.tmp_hi) →
       wp Γ Q X (k (ok, ())) m') :
@@ -734,7 +735,8 @@ private theorem csc_case3_gen_elitist_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     wp Γ Q X (cscCase3GenElitistSub probPtr betaPtr thetaPtr outPtr g0 g1 gw uOverDenHi) mem := by
   unfold cscCase3GenElitistSub
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
-  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF; have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
+  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF
+  have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
   have hg01 : g0.toNat ≤ g1.toNat := by omega
   have hg1p : g1.toNat ≤ P.p := by omega
   refine wp_loop_inv_same (ts := [f64, i64])
@@ -836,12 +838,14 @@ private theorem csc_case3_gen_elitist_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
                                 obtain ⟨_, _, hwHiGe⟩ := hwHi hwHiF
                                 have hmSpec := huMax' hujF
                                 have habsBd : (f64ValRat uj).abs ≤ f64ValRat uMax' := by
-                                  have h := hmSpec.2.2; rw [ivAbsMask] at h; rwa [f64ValRat_fabs] at h
+                                  have h := hmSpec.2.2; rw [ivAbsMask] at h
+                                  rwa [f64ValRat_fabs] at h
                                 refine ⟨by rw [hj1]; omega, by rw [hj1]; omega, hmSpec.1,
                                   Rat.le_trans huNN hmSpec.2.1, out1, hPres1, hf1, ?_⟩
                                 rw [hj1]
                                 exact elitist_gen_step hjGe hjp hmSpec.2.1 habsBd hH2Inv
-                                  (fun z hlo hhi => hcjBd (P.xtVec θ ⟨j.toNat, hjp⟩ - f64ValRat uj) z
+                                  (fun z hlo hhi =>
+                                    hcjBd (P.xtVec θ ⟨j.toNat, hjp⟩ - f64ValRat uj) z
                                     (rat_sub_bracket_lo hwLoLe hloLe)
                                     (rat_sub_bracket_hi hwHiGe hhiGe) hlo hhi) hAdd
                           · tactic => exact hPinf out1 m1 hPres1 hf1
@@ -1025,7 +1029,8 @@ private theorem csc_case5_loop12_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
       scaleJ) mJ := by
   unfold cscCase5Loop12Sub
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
-  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF; have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
+  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF
+  have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
   have hg01 : g0.toNat ≤ g1.toNat := by omega
   have hg1p : g1.toNat ≤ P.p := by omega
   rcases hJoin with ⟨outJ, u, hPresJ, hfJ, huNorm, huFalse, huTrue⟩
@@ -1136,7 +1141,8 @@ private theorem csc_case5a_sgl_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
         betaWs thetaWs out0 R (fcmpLeaf .gt .d bnorm2 0#64) xs.2.1 mJ → J5 xs mJ) :
     wp Γ Q X (cscCase5aSglSub betaPtr g0 g1 gw bnorm2 j0 (J5, ())) mem := by
   unfold cscCase5aSglSub
-  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF; have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
+  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF
+  have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
   have hg01 : g0.toNat ≤ g1.toNat := by omega
   have hg1p : g1.toNat ≤ P.p := by omega
   have hU50 := hf0; unfold CscGrpFlat at hU50; simp only [hbetaNe, ↓reduceIte] at hU50
@@ -1444,7 +1450,8 @@ private theorem csc_case5_gen_sgl_wp {Γ : Env} {Q : Post [f64]} {X : XPost}
     (hPinf : CscGrpPInf Q probPtr betaPtr thetaPtr outPtr ps pb betaWs thetaWs out0 R) :
     wp Γ Q X (cscCase5GenSglSub probPtr betaPtr thetaPtr outPtr g0 g1 gw uOverDenHi) mem := by
   unfold cscCase5GenSglSub
-  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF; have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
+  have hpM := P.hp.2; have hg0Lt1 : P.g0 gF < P.g1 gF := P.hgPtrMono gF
+  have hg1LeP : P.g1 gF ≤ P.p := P.g1_le_p gF
   have hg01 : g0.toNat ≤ g1.toNat := by omega
   have hg1p : g1.toNat ≤ P.p := by omega
   refine wp_loop_inv_same (ts := [f64, i64])

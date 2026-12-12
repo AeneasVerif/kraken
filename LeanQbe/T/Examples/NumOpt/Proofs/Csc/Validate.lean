@@ -21,7 +21,8 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Verifies `7` functions of `bwen_csc_checker.h`:
 1. `bwen_csc_prob_bytes_size_wp`
-2. `bwen_csc_validate_prob_wp` (soundness producing `ValidatedCscProb ps pb M P` with `CscMatValid M`)
+2. `bwen_csc_validate_prob_wp` (soundness producing `ValidatedCscProb ps pb M P` with
+   `CscMatValid M`)
 3. `bwen_csc_half_conj_hi_wp` (`c0_kernel_rfl` reuse of `bwen_half_conj_hi_wp`)
 4. `bwen_csc_coord_conj_hi_wp`
 5. `bwen_csc_group_is_pure_wp`
@@ -828,7 +829,8 @@ private theorem validate_csc_loop2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           (fun Jk hJk => by
             sym =>
               fsteps
-              tactic => exact ⟨Nat.le_refl _, hc0Le1, fun _ h1 h2 => by dsimp only [c0W] at h1; omega⟩)
+              tactic =>
+                exact ⟨Nat.le_refl _, hc0Le1, fun _ h1 h2 => by dsimp only [c0W] at h1; omega⟩)
           (fun Jk (k, ()) ⟨hkGe, hkLe, hkInv⟩ ihk => ?_)
         sym =>
           fsteps
@@ -1231,10 +1233,12 @@ public theorem bwen_csc_coord_conj_hi_wp (Γ : Env)
                                 cases hopt : P.lo jF with
                                 | none => trivial
                                 | some l =>
-                                  rw [hopt] at hloS; dsimp only [loSat, hiSat, Option.map_some] at hloS ⊢; grind
+                                  rw [hopt] at hloS
+                                  dsimp only [loSat, hiSat, Option.map_some] at hloS ⊢; grind
                               have hcLe : -v - P.lamNeg jF ≤ f64ValRat barCn := by
                                 rw [hlnEq, hlnV, f64ValRat_neg] at hsubLe; grind
-                              have hres := hBound (-v - P.lamNeg jF) y hcLe (haNegBd y hy hhiS) hhiNeg
+                              have hres :=
+                                hBound (-v - P.lamNeg jF) y hcLe (haNegBd y hy hhiS) hhiNeg
                               rw [hrhoEq, hrhoV] at hres; exact hres
                           · tactic => exact hPinf
                       clear hJ
@@ -1253,7 +1257,8 @@ public theorem bwen_csc_coord_conj_hi_wp (Γ : Env)
                   · tactic =>
                       have hleF : fcmpLeaf .le .d (pb.loWs[j.toNat]'(by omega)) 0#64 = false :=
                         by assumption
-                      intro hleT; rw [hloEq] at hleF; dsimp only [lj] at hleT; rw [hleF] at hleT; cases hleT
+                      intro hleT; rw [hloEq] at hleF; dsimp only [lj] at hleT
+                      rw [hleF] at hleT; cases hleT
           clear hJ
           sym =>
             fsteps_nogrp
@@ -1299,7 +1304,8 @@ public theorem bwen_csc_coord_conj_hi_wp (Γ : Env)
             · tactic =>
                 have hgeF : fcmpLeaf .ge .d (pb.hiWs[j.toNat]'(by omega)) 0#64 = false :=
                   by assumption
-                intro hgeT; rw [hhiEq] at hgeF; dsimp only [hjW] at hgeT; rw [hgeF] at hgeT; cases hgeT
+                intro hgeT; rw [hhiEq] at hgeF; dsimp only [hjW] at hgeT
+                rw [hgeF] at hgeT; cases hgeT
 
 public theorem bwen_csc_group_is_pure_wp (Γ : Env) :
     ∀ xs m Q X, bwenCscGroupIsPureSpec xs m Q X →

@@ -101,7 +101,8 @@ public theorem bwenCscCheckerTableImpl (Γ : Env) (hSat : Γ.Sat bwenCscCheckerS
   rw [bwenCscCheckerFns_eq]
   exact TableImpl.append_sigs h1 iv64Specs_sigs h2
 
-/-- **Closed 33-Function `ModuleOk` for `Src.CscChecker.bwenCscCheckerMod` (`<= std3`, `0 sorry`):** -/
+/-- **Closed 33-Function `ModuleOk` for `Src.CscChecker.bwenCscCheckerMod` (`<= std3`,
+`0 sorry`):** -/
 public theorem bwenCscCheckerModule_ok :
     ModuleOk bwenCscCheckerEnv Src.CscChecker.bwenCscCheckerMod :=
   ModuleOk.ofCanonicalTrie bwenCscCheckerMod_checkAcyclicTrie bwenCscCheckerMod_allWf
