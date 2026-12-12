@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.LratBytes.Spec.Prog.Base
 /-!
 # Pure RUP Soundness (`LratBytes.Proofs.Lib.RupSound`)
 
-Proves `assignBytes_getD` and `rupCheckPure_sound` via Kraken's `LratTrimRupProof`.
+Proves `assignBytes_getD` and `rupCheckPure_sound` via Kraken's Bedrock2 RUP proof library.
 -/
 
 set_option autoImplicit false
@@ -27,8 +27,8 @@ public theorem assignBytes_getD {mv : Nat} (assign : Assignment) {lit : BitVec 6
   have hi' : (bvAbs lit).toNat < (assignBytes mv assign).length := by simpa using hi
   simp [List.getD, List.getElem?_eq_getElem hi', getElem_assignBytes mv assign hi, toLiteral]
 
-public def InnerSt (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignment) (i : Nat)
-    (unit : BitVec 64) (assign : Assignment) : Prop :=
+public noncomputable def InnerSt (mv : Nat) (clits : List (BitVec 64)) (curAssign : Assignment)
+    (i : Nat) (unit : BitVec 64) (assign : Assignment) : Prop :=
   (unit = 0 ∧ assign = curAssign ∧
       ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral → curAssign.get? x.1 = some !x.2) ∨
   (unit ≠ 0 ∧ IsValidLit mv unit ∧ assign.get? (toLiteral unit).1 = some (toLiteral unit).2 ∧
@@ -225,7 +225,7 @@ public theorem rupInnerPure_loop_sound {mv : Nat} {alits : List (BitVec 64)} {F 
           (innerSt_step_falsified hlt hlit hst (hcases.1 hneg) (beq_eq_false_iff_ne.mp heq)) hres
       · simp [heq] at hres
 
-public theorem rupPhase2Aux_sound {mv id : Nat} {table : List (Option (List (BitVec 64)))}
+private theorem rupPhase2Aux_sound {mv id : Nat} {table : List (Option (List (BitVec 64)))}
     {F : CNF Nat} {initAssign : Assignment}
     (htable : ∀ aid < id, ∀ alits, table[aid]? = some (some alits) →
       (∀ x ∈ alits, IsValidLit mv x) ∧ CNF.EntailsClause F (toClause alits)) :

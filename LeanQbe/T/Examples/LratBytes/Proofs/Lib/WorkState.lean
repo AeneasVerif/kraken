@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes
 
@@ -29,28 +30,35 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Bounds of the DIMACS number parser and literal validity -/
 
-public theorem parseDigitsAux_lt_bound {acc : Nat} {bs : List UInt8} {v : Nat}
-    {rest : List UInt8} (hacc : acc < dimacsBound)
-    (h : parseDigitsAux acc bs = some (v, rest)) : v < dimacsBound :=
-  Dimacs.parseDigitsAux_lt_bound hacc h
-
-public theorem parseNat_lt_bound {bs : List UInt8} {v : Nat} {rest : List UInt8}
-    (h : parseNat bs = some (v, rest)) : v < dimacsBound :=
-  Dimacs.parseNat_lt_bound h
+export LeanQbe.T.Examples.Dimacs (parseDigitsAux_lt_bound parseNat_lt_bound)
 
 private theorem bv64_ofNat_slt_zero {v : Nat} (hv : v < 2 ^ 28) :
     (BitVec.ofNat 64 v).slt 0#64 = false := by
+  have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 64)
+  have h2v64 : 2 * v < 2 ^ 64 :=
+    Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hv (by decide)) (by decide : 2 * 2 ^ 28 < 2 ^ 64)
   unfold BitVec.slt BitVec.toInt
-  grind
+  simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64, show (0#64).toNat = 0 from rfl,
+    h2v64, ↓reduceIte, decide_eq_false_iff_not]
+  omega
 
 public theorem isValidLit_ofNat {mv v : Nat} (hv1 : 1 ≤ v) (hvm : v ≤ mv) (hmv : mv < dimacsBound) :
     IsValidLit mv (BitVec.ofNat 64 v) := by
-  unfold dimacsBound at hmv
-  have hslt := bv64_ofNat_slt_zero (v := v) (by omega)
-  refine ⟨by unfold IsInt32; grind, ?_, ?_, by omega⟩
-  · grind
-  · unfold bvAbs
-    grind
+  have hv : v < 2 ^ 28 := Nat.lt_of_le_of_lt hvm hmv
+  have hv64 : v < 2 ^ 64 := Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 64)
+  have hslt : (BitVec.ofNat 64 v).slt 0 = false := bv64_ofNat_slt_zero hv
+  have habs : bvAbs (BitVec.ofNat 64 v) = BitVec.ofNat 64 v := by
+    unfold bvAbs; rw [hslt]; rfl
+  refine ⟨isInt32_of_toNat_lt (by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]
+      exact Nat.lt_trans hv (by decide : 2 ^ 28 < 2 ^ 31)),
+    fun h0 => by
+      have ht := congrArg BitVec.toNat h0
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64,
+        show (0 : BitVec 64).toNat = 0 from rfl] at ht
+      omega,
+    by rw [habs, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hv64]; exact hvm,
+    Nat.lt_trans hmv (by decide : dimacsBound < 2 ^ 31)⟩
 
 public theorem isValidLit_decodeZigZag {mv u : Nat} (_hu : u < 2 ^ 28)
     (hv1 : 1 ≤ u / 2) (hvm : u / 2 ≤ mv) (hmv : mv < dimacsBound) :
@@ -76,35 +84,44 @@ public theorem toNat_tb (c : WorkCfg) : c.tb.toNat = c.vb.toNat + c.vBytes := by
   have := c.fit_active; have := c.toNat_vb; unfold activeBytes at *
   exact bv_add_ofNat_toNat (n := c.vBytes) (by omega)
 
-public theorem toNat_tlim (c : WorkCfg) : c.tlim.toNat = c.tb.toNat + c.tRaw := by
+private theorem toNat_tlim (c : WorkCfg) : c.tlim.toNat = c.tb.toNat + c.tRaw := by
   have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
   have htb : c.tRaw ≤ c.tBytes := by unfold tBytes; omega
   unfold activeBytes at *; exact bv_add_ofNat_toNat (n := c.tRaw) (by omega)
 
-public theorem toNat_cb (c : WorkCfg) : c.cb.toNat = c.tb.toNat + c.tBytes := by
+private theorem toNat_cb (c : WorkCfg) : c.cb.toNat = c.tb.toNat + c.tBytes := by
   have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
   unfold activeBytes at *; exact bv_add_ofNat_toNat (n := c.tBytes) (by omega)
 
-public theorem toNat_pbase (c : WorkCfg) : c.pbase.toNat = c.cb.toNat + 8 * c.cap := by
+private theorem toNat_pbase (c : WorkCfg) : c.pbase.toNat = c.cb.toNat + 8 * c.cap := by
   have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb; have := c.toNat_cb
   unfold activeBytes at *; exact bv_add_ofNat_toNat (n := 8 * c.cap) (by omega)
 
-public theorem toNat_plim (c : WorkCfg) : c.plim.toNat = c.pbase.toNat + 4 * c.poolInts := by
+private theorem toNat_plim (c : WorkCfg) : c.plim.toNat = c.pbase.toNat + 4 * c.poolInts := by
   have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
   have := c.toNat_cb; have := c.toNat_pbase
   unfold activeBytes at *; exact bv_add_ofNat_toNat (n := 4 * c.poolInts) (by omega)
 
 public theorem pcur_ne_zero (c : WorkCfg) {off : Nat} (hoff : off ≤ 4 * c.poolInts) :
     c.pbase + BitVec.ofNat 64 off ≠ 0 := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  have := c.toNat_cb; have := c.toNat_pbase; unfold activeBytes at *
-  grind
+  have hfa := c.fit_active; have hvb := c.toNat_vb; have htb := c.toNat_tb
+  have hcb := c.toNat_cb; have hpb := c.toNat_pbase; unfold activeBytes at hfa
+  intro h0
+  have ht := congrArg BitVec.toNat h0
+  rw [bv_add_ofNat_toNat (by omega), show (0 : BitVec 64).toNat = 0 from rfl] at ht
+  omega
 
 public theorem pcur_eq_plim_iff (c : WorkCfg) {rem : Nat} (hrem : rem ≤ c.poolInts) :
     c.pbase + BitVec.ofNat 64 (4 * (c.poolInts - rem)) = c.plim ↔ rem = 0 := by
-  have := c.fit_active; have := c.toNat_vb; have := c.toNat_tb
-  have := c.toNat_cb; have := c.toNat_pbase; unfold activeBytes at *; unfold plim
-  grind
+  have hfa := c.fit_active; have hvb := c.toNat_vb; have htb := c.toNat_tb
+  have hcb := c.toNat_cb; have hpb := c.toNat_pbase; have hpl := c.toNat_plim
+  unfold activeBytes at hfa
+  constructor
+  · intro heq
+    have ht := congrArg BitVec.toNat heq
+    rw [bv_add_ofNat_toNat (by omega), hpl] at ht
+    omega
+  · rintro rfl; rw [Nat.sub_zero]; rfl
 
 end WorkCfg
 
@@ -193,7 +210,7 @@ public theorem workCfg_regions_to_activeBytes (c : WorkCfg) {poolUsedInts poolRe
   rw [← regionSeq_eq_region hcon hsum' (by omega)]
   dsimp only [rs, regionSeq]; framecalc [-FC.region_open]
 
-public theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
+private theorem wsFixed_to_region (c : WorkCfg) {pcur0 cur0 : BitVec 64}
     {poolUsed accLen rem : Nat} {ptrs lits : List (BitVec 64)} {PoolUsed : Mem 64 → Prop}
     {m : Mem 64}
     (hplen : ptrs.length = c.cap) (hll : lits.length = accLen)

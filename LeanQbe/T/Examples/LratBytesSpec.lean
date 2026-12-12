@@ -8,7 +8,6 @@ public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Logic.ZeroTerm
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.FlatLemmas
-public import LeanQbe.Bedrock2.Test.LratTrimCheckProof
 public import LeanQbe.T.Examples.LratBytes.Spec.Prog
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.Wf
 public import LeanQbe.T.Examples.LratBytes.Proofs.Lib.WorkState

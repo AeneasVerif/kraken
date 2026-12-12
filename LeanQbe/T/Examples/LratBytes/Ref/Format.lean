@@ -27,82 +27,14 @@ open Std.Sat
 
 /-! ## Pure specification of ASCII DIMACS CNF & encoder (`Dimacs.Format`) -/
 
-abbrev skipWsCommentsAux : Bool → List UInt8 → List UInt8 := Dimacs.skipWsCommentsAux
-
-abbrev skipWs : List UInt8 → List UInt8 := Dimacs.skipWs
-
-abbrev parseDigitsAux : Nat → List UInt8 → Option (Nat × List UInt8) := Dimacs.parseDigitsAux
-
-abbrev parseClauseAux : Nat → Nat → List (Literal Nat) → List UInt8 →
-    Option (CNF.Clause Nat × List UInt8) := Dimacs.parseClauseAux
-
-abbrev parseClauses : Nat → Nat → CNF Nat → List UInt8 → Option (CNF Nat) := Dimacs.parseClauses
-
-abbrev natToBytesAux : Nat → Nat → List UInt8 → List UInt8 := Dimacs.natToBytesAux
-
 export LeanQbe.T.Examples.Dimacs (
   isDimacsWs isDimacsDigit dimacsBound
+  skipWsCommentsAux skipWsComments skipWs skipWs1
+  parseDigitsAux parseNat parseHeader parseClauseAux parseClause parseClauses parseDimacs
   asciiSpace asciiNewline asciiMinus asciiZero asciiP asciiC asciiN asciiF
-  dimacsHeaderPrefix cnfMaxVar ValidDimacsCnf
+  dimacsHeaderPrefix natToBytesAux natToBytes encodeDimacsLit encodeDimacsClause
+  cnfMaxVar encodeDimacsWithMv encodeDimacs ValidDimacsCnf
 )
-
-/-- Skip ASCII whitespace and `'c'` (`99`) comment lines. -/
-def skipWsComments (bs : List UInt8) : List UInt8 :=
-  skipWsCommentsAux false bs
-
-/-- Require at least one whitespace byte and skip any following whitespace. -/
-def skipWs1 : List UInt8 → Option (List UInt8)
-  | [] => none
-  | b :: bs => if isDimacsWs b then some (skipWs bs) else none
-
-/-- Parse a non-empty unsigned decimal integer `< 2^28`, terminated by whitespace or EOF. -/
-def parseNat : List UInt8 → Option (Nat × List UInt8)
-  | [] => none
-  | b :: bs =>
-    if isDimacsDigit b then parseDigitsAux (b.toNat - 48) bs else none
-
-/-- Parse leading comments/whitespace and the `p cnf <max_var> <num_clauses>` header. -/
-def parseHeader (bs : List UInt8) : Option (Nat × Nat × List UInt8) := do
-  match skipWsComments bs with
-  | 112 :: bs1 =>
-    let bs2 ← skipWs1 bs1
-    match bs2 with
-    | 99 :: 110 :: 102 :: bs3 =>
-      let bs4 ← skipWs1 bs3
-      let (mv, bs5) ← parseNat bs4
-      let bs6 ← skipWs1 bs5
-      let (nc, bs7) ← parseNat bs6
-      some (mv, nc, bs7)
-    | _ => none
-  | _ => none
-
-/-- Parse one `0`-terminated clause of signed decimal literals with variables in `1..mv`. -/
-def parseClause (mv : Nat) (bs : List UInt8) : Option (CNF.Clause Nat × List UInt8) :=
-  parseClauseAux (bs.length + 1) mv [] bs
-
-/-- Total pure specification of standard ASCII DIMACS CNF. -/
-def parseDimacs (bs : List UInt8) : Option (CNF Nat) := do
-  let (mv, nc, rest) ← parseHeader bs
-  parseClauses mv nc CNF.empty rest
-
-/-- Decimal ASCII representation of `n : Nat`. -/
-def natToBytes (n : Nat) : List UInt8 :=
-  natToBytesAux (n + 1) n []
-
-/-- Encode a single `Std.Sat.Literal Nat = Nat × Bool` as DIMACS ASCII bytes with trailing space. -/
-def encodeDimacsLit (l : Literal Nat) : List UInt8 :=
-  (if l.2 then [] else [asciiMinus]) ++ natToBytes l.1 ++ [asciiSpace]
-
-/-- Encode a `CNF.Clause Nat` as DIMACS ASCII clause bytes terminated with `"0\n"`. -/
-def encodeDimacsClause (cl : CNF.Clause Nat) : List UInt8 :=
-  (cl.literals.flatMap encodeDimacsLit) ++ [asciiZero, asciiNewline]
-
-/-- Canonical ASCII DIMACS encoding of a `CNF Nat` into standard DIMACS CNF format bytes. -/
-def encodeDimacs (cnf : CNF Nat) : List UInt8 :=
-  dimacsHeaderPrefix ++
-    natToBytes (cnfMaxVar cnf) ++ [asciiSpace] ++
-    natToBytes cnf.clauses.size ++ [asciiNewline] ++
-    (cnf.clauses.toList.flatMap encodeDimacsClause)
 
 /-! ## Binary LRAT encoder -/
 
