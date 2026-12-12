@@ -1350,9 +1350,10 @@ def checkAndResolveBodies (hooks : ResolveHooks := {}) (sym : SymbolTable) (unit
       match fd.body with
       | none => pure d
       | some body =>
-        let curNs := sym.fnEnclosingNs.getD fd.name []
-        let curUsings := sym.fnScopeUsings.getD fd.name (sym.activeUsings curNs)
-        let addrTaken := collectAddrTakenInStmts sym body
+        let sc := prepScopeForFn sym fd.name
+        let curNs := sc.curNs
+        let curUsings := sc.curUsings
+        let addrTaken := collectAddrTakenInStmts sym body true sc (prepParamTysMap fd.params)
         let mut initLocals : List LocalVarInfo := []
         for idx in [:fd.params.length] do
           let p := fd.params[idx]!
@@ -1872,6 +1873,7 @@ def lowerRefsAndEmitC0 (sym : SymbolTable) (unit : CppUnit) : Except String Tran
           | some nm => pure (t, nm)
           | none => throw s!"function '{fd.name}' definition requires named parameters"
         let addrTaken := collectAddrTakenInStmts sym body false
+          (prepScopeForFn sym fd.name) (prepParamTysMap fd.params)
         let varMemLocals := fd.params.filterMap fun p =>
           p.name.map fun nm =>
             (nm, !p.ty.isAnyRef && isPromotableLocalQualTy sym p.ty && addrTaken.contains nm)

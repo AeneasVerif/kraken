@@ -1977,7 +1977,7 @@ private def prepareOwnedParamsAndBody (sym : SymbolTable) (mt : MoveTable)
     (params : List ParamDecl) (body? : Option (List CppStmt))
     (enclosingClass? : Option String := none) (retTy : QualType := QualType.plain .void)
     (ctorInitInfo? : Option (ClassDecl × ClassInfo × List MemberInit) := none)
-    (thisIsConst : Bool := false) :
+    (thisIsConst : Bool := false) (fnName? : Option String := none) :
     Except String (List ParamDecl × Option (List CppStmt) × List MemberInit) := do
   let mut newParams : List ParamDecl := []
   let mut initLocs : Std.HashMap String QualType := {}
@@ -2014,7 +2014,10 @@ private def prepareOwnedParamsAndBody (sym : SymbolTable) (mt : MoveTable)
       { mi with args := mi.args.map (rewriteFnRefSentinelsInExpr sym) }
     pure (newParams, none, origInits)
   | some body =>
-    let addrTaken := collectAddrTakenInStmts sym body
+    let sc : PrepScope := match enclosingClass?.bind sym.classes.get? with
+      | some ci => prepScopeForClass sym ci
+      | none => match fnName? with | some fn => prepScopeForFn sym fn | none => {}
+    let addrTaken := collectAddrTakenInStmts sym body true sc initLocs
     let st0 : MoveLowerState := {
       sym, mt, enclosingClass?, thisIsConst, retTy
       localTys := initLocs, addrTakenLocals := addrTaken
@@ -2065,7 +2068,7 @@ def checkAndLowerMoves (hooks : ResolveHooks) (sym0 : SymbolTable) (mt0 : MoveTa
     match d with
     | .fnDecl fd =>
       let (ps', body'?, _) ←
-        prepareOwnedParamsAndBody sym0 mt fd.params fd.body none fd.retTy none false
+        prepareOwnedParamsAndBody sym0 mt fd.params fd.body none fd.retTy none false (some fd.name)
       let ret' := stripRValRefType fd.retTy
       outDecls := outDecls ++ [.fnDecl { fd with retTy := ret', params := ps', body := body'? }]
     | .classDecl cd =>

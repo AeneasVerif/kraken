@@ -52,38 +52,6 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## Pretty-Printing Types & Candidates for Fail-Closed Diagnostics -/
 
-/-- Human-readable C++0 type description for overload/operator error messages. -/
-partial def ppQualType (qt : QualType) : String :=
-  let base : String := match qt.ty with
-    | .void => "void"
-    | .bool => "bool"
-    | .int false w => s!"u{w}"
-    | .int true w => s!"i{w}"
-    | .f64 => "f64"
-    | .ptr e => s!"{ppQualType e} *"
-    | .ref e => s!"{ppQualType e} &"
-    | .rvalRef e => s!"{ppQualType e} &&"
-    | .array e (some n) => s!"{ppQualType e}[{n}]"
-    | .array e none => s!"{ppQualType e}[]"
-    | .named p _ | .structTag p _ | .unionTag p _ | .enumTag p _ =>
-      String.intercalate "::" p
-    | .anonAggregate isU _ => if isU then "union {...}" else "struct {...}"
-    | .tuple ts => s!"({String.intercalate ", " (ts.map ppQualType)})"
-    | .optional e => s!"optional<{ppQualType e}>"
-    | .expected ok err => s!"expected<{ppQualType ok}, {ppQualType err}>"
-    | .span e => s!"span<{ppQualType e}>"
-    | .uniquePtr e => s!"UniquePtr<{ppQualType e}>"
-    | .boringArray e => s!"Array<{ppQualType e}>"
-    | .inplaceVector e cap => s!"InplaceVector<{ppQualType e}, {cap}>"
-    | .templateApp p _ _ _ => s!"{String.intercalate "::" p}<...>"
-    | .arrayExpr e _ => s!"{ppQualType e}[...]"
-    | .inplaceVectorExpr e _ => s!"InplaceVector<{ppQualType e}, ...>"
-    | .fnPtr ret ps =>
-      s!"{ppQualType ret} (*)({String.intercalate ", " (ps.map ppQualType)})"
-    | .auto => "auto"
-    | .nullptrTy => "nullptr_t"
-  if qt.isConst && !qt.isAnyRef then s!"const {base}" else base
-
 private def ppFnCandidate (fi : FnInfo) : String :=
   let ps := String.intercalate ", " (fi.params.map fun p =>
     let t := ppQualType p.ty
@@ -460,47 +428,6 @@ private def unwrapUnscopedEnumTy (sym : SymbolTable) (t : CppType) : CppType :=
     | some ei => if ei.isScoped then t else ei.baseTy.ty
     | none => t
   | _ => t
-
-/-- Coerce `arg` expression when matching `target` (concretizing `std::nullopt` to
-`optional<elem>::none()`). -/
-private def coerceArgForParam (target : QualType) (arg : TypedExpr) : CppExpr :=
-  match target.stripRef.ty with
-  | .optional elem =>
-    if isNulloptExpr arg.expr || isNulloptTy arg.ty then .optNone (some elem)
-    else arg.expr
-  | _ => arg.expr
-
-/-- Check std-aware assignment/initialization compatibility (`target := src`). -/
-partial def checkStdOrBaseCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
-    (ctxDesc : String) (abiOverride? : Option RefAbi := none) : Except String CppExpr := do
-  validateStdTypesInQual sym target
-  let srcVal := src.ty.stripRef
-  -- `const StdTmpl &` uses flattened value-tuple SROA ABI
-  if let .ref inner := target.ty then
-    if isStdTemplateCppTy inner.ty then
-      if !inner.isConst then
-        throw (s!"{ctxDesc}: mutable reference 'T &' to value template is unsupported " ++
-          "(use value or 'const T &')")
-      return ← checkStdOrBaseCompat sym { inner with isConst := false } src ctxDesc
-  match target.ty with
-  | .optional elem =>
-    if isNulloptExpr src.expr || isNulloptTy srcVal then
-      return .optNone (some elem)
-    if canonTypeEq sym target.ty srcVal.ty then
-      return src.expr
-    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
-  | .expected _ _ =>
-    if canonTypeEq sym target.ty srcVal.ty then
-      return src.expr
-    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
-  | .span _ =>
-    if canonTypeEq sym target.ty srcVal.ty || isSpanConstQualification sym srcVal.ty target.ty then
-      return src.expr
-    throw s!"{ctxDesc}: expected '{ppQualType target}', got '{ppQualType src.ty}'"
-  | _ =>
-    if isNulloptExpr src.expr || isNulloptTy srcVal then
-      throw s!"{ctxDesc}: cannot convert 'std::nullopt' to non-optional '{ppQualType target}'"
-    coerceAssignCompat sym target src ctxDesc abiOverride?
 
 /-- ISO C++ `[over.match.best]` static overload selector (fail-closed on 0 matches or
 ambiguities). -/
@@ -1443,7 +1370,7 @@ private def methodFullParamsStd (sym : SymbolTable) (ci : ClassInfo) (m : Method
 
 /-- Resolve a class method call whose overload set includes at least one `optional`/`expected`/
 `span` parameter using shared ISO C++ `[over.ics.rank]` / `[over.match.best]` ranking
-(`selectOverloadCandidates`). Intercepts before legacy `Lower.resolveStdArgClassMethod?`. -/
+(`selectOverloadCandidates`). -/
 private def resolveStdArgClassMethodRanked? (extra : ResolveHooks) (chk : CheckExprFn)
     (ctx : CheckCtx) (recv : TypedExpr) (meth : String) (isArrow : Bool)
     (targs : List TypedExpr) : Except String (Option TypedExpr) := do

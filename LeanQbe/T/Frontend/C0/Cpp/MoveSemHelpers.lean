@@ -1442,7 +1442,10 @@ def materializePrvalFieldSrc? (sub' : CppExpr) :
 
 def mergeAddrTakenForInlined (rawInlined : List CppStmt) : MoveLowerM Unit := do
   if !rawInlined.isEmpty then
-    let extra := collectAddrTakenInStmts (← get).sym rawInlined
+    let st ← get
+    let sc :=
+      (st.enclosingClass?.bind st.sym.classes.get?).map (prepScopeForClass st.sym) |>.getD {}
+    let extra := collectAddrTakenInStmts st.sym rawInlined true sc st.localTys
     modify fun s => { s with addrTakenLocals := extra.fold (·.insert ·) s.addrTakenLocals }
 
 /-- Unwrap a single outer `.block` produced by `inlineMoveBodyRaw` when it has no labels and every

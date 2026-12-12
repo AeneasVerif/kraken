@@ -115,49 +115,58 @@ mutual
     | _ => false
 end
 
-/-- Recursively check whether `qt` contains a `mutable` field or a non-const pointer/ref/span/
-smart-pointer capability directly or reachable through nested aggregates and polymorphic
-subclasses (failing closed on fuel exhaustion, with cycle guarding on visited classes). -/
-partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
-    (fuel : Nat := 16) (seen : List String := []) : Bool :=
+/-- Shared recursive scan across types, structs, wrappers, and subclasses (both polymorphic and
+non-polymorphic; fail-closed on fuel exhaustion, with cycle guarding on visited classes). When
+`checkPrimitives` is `false`, scans for non-const pointees or `mutable` fields
+(`qualTypeHasMutableOrPtrToMutable`); when `true`, also treats raw scalars/enums/function-pointers/
+`void` as readable writable-or-int bits (`qualTypeHasWritableOrInt`). -/
+private partial def qualTypeScanWritable (sym : SymbolTable) (checkPrimitives : Bool)
+    (qt : QualType) (fuel : Nat := 16) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
   | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e =>
-    !e.isConst || qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
+    !e.isConst || qualTypeScanWritable sym false e (fuel - 1) seen
+  | .bool | .int _ _ | .f64 | .enumTag _ _ | .fnPtr _ _ | .void => checkPrimitives
   | .array e _ | .arrayExpr e _ | .optional e
   | .inplaceVector e _ | .inplaceVectorExpr e _ =>
-    qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
+    qualTypeScanWritable sym checkPrimitives e (fuel - 1) seen
   | .expected ok err =>
-    qualTypeHasMutableOrPtrToMutable sym ok (fuel - 1) seen ||
-    qualTypeHasMutableOrPtrToMutable sym err (fuel - 1) seen
+    qualTypeScanWritable sym checkPrimitives ok (fuel - 1) seen ||
+    qualTypeScanWritable sym checkPrimitives err (fuel - 1) seen
   | .tuple ts =>
-    ts.any fun t => qualTypeHasMutableOrPtrToMutable sym t (fuel - 1) seen
+    ts.any fun t => qualTypeScanWritable sym checkPrimitives t (fuel - 1) seen
   | .structTag p _ | .unionTag p _ | .named p _ =>
     let subNm := manglePath p
     if seen.contains subNm then false
     else match sym.classes.get? subNm with
       | some subCi =>
         let ownHas := subCi.fields.any fun f =>
-          f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) (subNm :: seen)
+          f.isMutable || qualTypeScanWritable sym checkPrimitives f.ty (fuel - 1) (subNm :: seen)
         ownHas ||
-        (subCi.isPolymorphic &&
-          sym.classes.toList.any fun (derNm, derCi) =>
-            derCi.ancestors.contains subNm && !seen.contains derNm &&
-            derCi.fields.any fun f =>
-              f.isMutable ||
-              qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) (derNm :: subNm :: seen))
+        sym.classes.toList.any fun (derNm, derCi) =>
+          derCi.ancestors.contains subNm && !seen.contains derNm &&
+          derCi.fields.any fun f =>
+            f.isMutable ||
+            qualTypeScanWritable sym checkPrimitives f.ty (fuel - 1) (derNm :: subNm :: seen)
       | none =>
         match sym.typedefs.get? subNm with
-        | some tgt => qualTypeHasMutableOrPtrToMutable sym tgt (fuel - 1) (subNm :: seen)
+        | some tgt => qualTypeScanWritable sym checkPrimitives tgt (fuel - 1) (subNm :: seen)
         | none => false
   | .anonAggregate _ flds =>
     flds.any fun f =>
-      f.isMutable || qualTypeHasMutableOrPtrToMutable sym f.ty (fuel - 1) seen
+      f.isMutable || qualTypeScanWritable sym checkPrimitives f.ty (fuel - 1) seen
   | _ => false
 
+/-- Recursively check whether `qt` contains a `mutable` field or a non-const pointer/ref/span/
+smart-pointer capability directly or reachable through nested aggregates and subclasses (both
+polymorphic and non-polymorphic; failing closed on fuel exhaustion, with cycle guarding). -/
+partial def qualTypeHasMutableOrPtrToMutable (sym : SymbolTable) (qt : QualType)
+    (fuel : Nat := 16) (seen : List String := []) : Bool :=
+  qualTypeScanWritable sym false qt fuel seen
+
 /-- Recursively check whether `qt` contains any pointer/reference/span/smart-pointer whose
-pointee is `const` (including inside nested structs, unions, arrays, wrappers, and polymorphic
-subclasses; fail-closed on fuel exhaustion). -/
+pointee is `const` (including inside nested structs, unions, arrays, wrappers, and subclasses;
+fail-closed on fuel exhaustion). -/
 partial def qualTypeHasConstPointee (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
   if fuel == 0 then true
@@ -198,41 +207,7 @@ exhaustion). Used to block `ConstHolder -> MutHolder/IntHolder` casts and `const
 unions. -/
 partial def qualTypeHasWritableOrInt (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 16) (seen : List String := []) : Bool :=
-  if fuel == 0 then true
-  else match qt.ty with
-  | .ptr e | .ref e | .rvalRef e | .span e | .uniquePtr e | .boringArray e =>
-    !e.isConst || qualTypeHasMutableOrPtrToMutable sym e (fuel - 1) seen
-  | .bool | .int _ _ | .f64 | .enumTag _ _ | .fnPtr _ _ | .void => true
-  | .array e _ | .arrayExpr e _ | .optional e
-  | .inplaceVector e _ | .inplaceVectorExpr e _ =>
-    qualTypeHasWritableOrInt sym e (fuel - 1) seen
-  | .expected ok err =>
-    qualTypeHasWritableOrInt sym ok (fuel - 1) seen ||
-    qualTypeHasWritableOrInt sym err (fuel - 1) seen
-  | .tuple ts =>
-    ts.any fun t => qualTypeHasWritableOrInt sym t (fuel - 1) seen
-  | .structTag p _ | .unionTag p _ | .named p _ =>
-    let subNm := manglePath p
-    if seen.contains subNm then false
-    else match sym.classes.get? subNm with
-      | some subCi =>
-        let ownHas := subCi.fields.any fun f =>
-          f.isMutable || qualTypeHasWritableOrInt sym f.ty (fuel - 1) (subNm :: seen)
-        ownHas ||
-        (subCi.isPolymorphic &&
-          sym.classes.toList.any fun (derNm, derCi) =>
-            derCi.ancestors.contains subNm && !seen.contains derNm &&
-            derCi.fields.any fun f =>
-              f.isMutable ||
-              qualTypeHasWritableOrInt sym f.ty (fuel - 1) (derNm :: subNm :: seen))
-      | none =>
-        match sym.typedefs.get? subNm with
-        | some tgt => qualTypeHasWritableOrInt sym tgt (fuel - 1) (subNm :: seen)
-        | none => false
-  | .anonAggregate _ flds =>
-    flds.any fun f =>
-      f.isMutable || qualTypeHasWritableOrInt sym f.ty (fuel - 1) seen
-  | _ => false
+  qualTypeScanWritable sym true qt fuel seen
 
 /-- Check whether any field is a nested struct/union whose size is strictly smaller than `parentSz`,
 which cannot be bit-extracted as a whole struct value in `C0.Lower`. A transparent single-field
