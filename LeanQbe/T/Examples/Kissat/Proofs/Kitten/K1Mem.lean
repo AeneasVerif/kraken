@@ -49,7 +49,7 @@ public theorem kittenMaxVars_bounds {cap : Nat} (hge : kittenMinScr ≤ cap) :
     have h45 : (cap - 1312) / 45 * 45 ≤ cap - 1312 := Nat.div_mul_le_self (cap - 1312) 45
     omega
 
-public theorem kittenMaxVars_even {cap : Nat} (hge : kittenMinScr ≤ cap) :
+private theorem kittenMaxVars_even {cap : Nat} (hge : kittenMinScr ≤ cap) :
     kittenMaxVars cap % 2 = 0 := by
   have h1 : ¬ cap < kittenMinScr := Nat.not_lt.mpr hge
   unfold kittenMaxVars kittenMaxVCap; simp only [h1, ↓reduceIte]; split
@@ -101,10 +101,6 @@ public theorem kittenSub_acap_bounds {E : KittenSub} (h : E.Valid) :
   unfold KittenSub.acap KittenLayout.slabLen KittenLayout.k6Fixed dimacsBound at *
   omega
 
-public theorem kittenSub_oArena_eq_effFixed (E : KittenSub) : E.oArena = E.effFixed := by
-  unfold KittenSub.oArena KittenSub.oClSz KittenSub.oClOff KittenSub.oWLink KittenSub.effFixed
-  omega
-
 public theorem kittenSubOf_cap (L : KittenLayout) (mv : Nat) : (kittenSubOf L mv).cap = L := by
   unfold kittenSubOf; split <;> rfl
 
@@ -140,17 +136,10 @@ public theorem kittenLayout_mv32_toNat {L : KittenLayout} (h : L.Valid) :
 
 /-! ## 2. Pointer & `BitVec` Helpers -/
 
-public theorem k1_ptr_add (p : BitVec 64) (a b : Nat) :
-    (p + BitVec.ofNat 64 a) + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  grind
-
-public theorem k1_ptr_add4 (p : BitVec 64) (k1 k2 : Nat) :
+private theorem k1_ptr_add4 (p : BitVec 64) (k1 k2 : Nat) :
     (p + BitVec.ofNat 64 (4 * k1)) + BitVec.ofNat 64 (4 * k2) =
       p + BitVec.ofNat 64 (4 * (k1 + k2)) := by
-  grind
-
-public theorem k1_bv32_lshr_1 (l : BitVec 32) : (l >>> (1 : Nat)).toNat = l.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add, ← Nat.mul_add]
 
 public theorem k1_bv32_xor_1 (l : BitVec 32) : (l ^^^ 1#32).toNat = litNeg l.toNat := by
   simp only [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl, litNeg]
@@ -195,29 +184,40 @@ public theorem k1_bv32_cid_w1 {nc : Nat} {cid : BitVec 32} (hc : cid.toNat < nc)
 
 /-! ## 3. `u8`↔`u32` Packing & `wlink` Interleaving Lemmas -/
 
-@[expose] public def kittenPackWord (b0 b1 b2 b3 : BitVec 8) : BitVec 32 :=
+private noncomputable def kittenPackWord (b0 b1 b2 b3 : BitVec 8) : BitVec 32 :=
   BitVec.ofNat 32 (b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat)
 
-@[expose] public def kittenPackU8x4 : List (BitVec 8) → List (BitVec 32)
+private noncomputable def kittenPackU8x4 : List (BitVec 8) → List (BitVec 32)
   | b0 :: b1 :: b2 :: b3 :: rest => kittenPackWord b0 b1 b2 b3 :: kittenPackU8x4 rest
   | _ => []
 
-public theorem kittenPackWord_toNat (b0 b1 b2 b3 : BitVec 8) :
+private theorem kittenPackWord_toNat (b0 b1 b2 b3 : BitVec 8) :
     (kittenPackWord b0 b1 b2 b3).toNat =
       b0.toNat + 256 * b1.toNat + 65536 * b2.toNat + 16777216 * b3.toNat := by
-  unfold kittenPackWord; grind
+  unfold kittenPackWord
+  have := b0.isLt; have := b1.isLt; have := b2.isLt; have := b3.isLt
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
-public theorem kittenPackWord_unpack (w : BitVec 32) :
+private theorem kittenPackWord_unpack (w : BitVec 32) :
     kittenPackWord (w.setWidth 8) ((w >>> 8).setWidth 8) ((w >>> 16).setWidth 8)
       ((w >>> 24).setWidth 8) = w := by
-  grind [kittenPackWord_toNat]
+  apply BitVec.eq_of_toNat_eq
+  rw [kittenPackWord_toNat]
+  have hw := w.isLt
+  simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
+  omega
 
-public theorem kittenUnpackWord_pack (b0 b1 b2 b3 : BitVec 8) :
+private theorem kittenUnpackWord_pack (b0 b1 b2 b3 : BitVec 8) :
     kittenUnpackWord (kittenPackWord b0 b1 b2 b3) = [b0, b1, b2, b3] := by
   unfold kittenUnpackWord; simp only [List.cons.injEq, and_true]
-  refine ⟨?_, ?_, ?_, ?_⟩ <;> grind [kittenPackWord_toNat]
+  have := b0.isLt; have := b1.isLt; have := b2.isLt; have := b3.isLt
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+    (apply BitVec.eq_of_toNat_eq
+     simp only [BitVec.toNat_setWidth, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow,
+       kittenPackWord_toNat]
+     omega)
 
-public theorem kittenPackU8x4_length : ∀ (bs : List (BitVec 8)),
+private theorem kittenPackU8x4_length : ∀ (bs : List (BitVec 8)),
     (kittenPackU8x4 bs).length = bs.length / 4
   | [] => rfl
   | [_] => by simp [kittenPackU8x4]
@@ -226,21 +226,21 @@ public theorem kittenPackU8x4_length : ∀ (bs : List (BitVec 8)),
   | _ :: _ :: _ :: _ :: rest => by
     simp only [kittenPackU8x4, List.length_cons, kittenPackU8x4_length rest]; omega
 
-public theorem kittenUnpackU8x4_length : ∀ (ws : List (BitVec 32)),
+private theorem kittenUnpackU8x4_length : ∀ (ws : List (BitVec 32)),
     (kittenUnpackU8x4 ws).length = 4 * ws.length
   | [] => rfl
   | w :: ws => by
     simp only [kittenUnpackU8x4, kittenUnpackWord, List.length_append, List.length_cons,
       List.length_nil, kittenUnpackU8x4_length ws]; omega
 
-public theorem kittenPackU8x4_unpack : ∀ (ws : List (BitVec 32)),
+private theorem kittenPackU8x4_unpack : ∀ (ws : List (BitVec 32)),
     kittenPackU8x4 (kittenUnpackU8x4 ws) = ws
   | [] => rfl
   | w :: ws => by
     simp only [kittenUnpackU8x4, kittenUnpackWord, List.cons_append, List.nil_append,
       kittenPackU8x4, kittenPackWord_unpack, kittenPackU8x4_unpack ws]
 
-public theorem kittenUnpackU8x4_pack : ∀ (bs : List (BitVec 8)),
+private theorem kittenUnpackU8x4_pack : ∀ (bs : List (BitVec 8)),
     bs.length % 4 = 0 → kittenUnpackU8x4 (kittenPackU8x4 bs) = bs
   | [], _ => rfl
   | [_], h => by simp at h
@@ -258,35 +258,35 @@ public theorem kittenInterleave_length : ∀ {as bs : List (BitVec 32)},
     simp only [kittenInterleave, List.length_cons] at h ⊢
     rw [kittenInterleave_length (by omega)]; omega
 
-public theorem kittenDeinterleaveEven_length : ∀ (xs : List (BitVec 32)),
+private theorem kittenDeinterleaveEven_length : ∀ (xs : List (BitVec 32)),
     (kittenDeinterleaveEven xs).length = xs.length / 2
   | [] => rfl
   | [_] => by simp [kittenDeinterleaveEven]
   | _ :: _ :: rest => by
     simp only [kittenDeinterleaveEven, List.length_cons, kittenDeinterleaveEven_length rest]; omega
 
-public theorem kittenDeinterleaveOdd_length : ∀ (xs : List (BitVec 32)),
+private theorem kittenDeinterleaveOdd_length : ∀ (xs : List (BitVec 32)),
     (kittenDeinterleaveOdd xs).length = xs.length / 2
   | [] => rfl
   | [_] => by simp [kittenDeinterleaveOdd]
   | _ :: _ :: rest => by
     simp only [kittenDeinterleaveOdd, List.length_cons, kittenDeinterleaveOdd_length rest]; omega
 
-public theorem kittenDeinterleaveEven_interleave : ∀ {as bs : List (BitVec 32)},
+private theorem kittenDeinterleaveEven_interleave : ∀ {as bs : List (BitVec 32)},
     as.length = bs.length → kittenDeinterleaveEven (kittenInterleave as bs) = as
   | [], [], _ => rfl
   | _ :: as, _ :: bs, h => by
     simp only [kittenInterleave, kittenDeinterleaveEven]
     rw [kittenDeinterleaveEven_interleave (by simp at h; omega)]
 
-public theorem kittenDeinterleaveOdd_interleave : ∀ {as bs : List (BitVec 32)},
+private theorem kittenDeinterleaveOdd_interleave : ∀ {as bs : List (BitVec 32)},
     as.length = bs.length → kittenDeinterleaveOdd (kittenInterleave as bs) = bs
   | [], [], _ => rfl
   | _ :: as, _ :: bs, h => by
     simp only [kittenInterleave, kittenDeinterleaveOdd]
     rw [kittenDeinterleaveOdd_interleave (by simp at h; omega)]
 
-public theorem kittenInterleave_deinterleave : ∀ (xs : List (BitVec 32)),
+private theorem kittenInterleave_deinterleave : ∀ (xs : List (BitVec 32)),
     xs.length % 2 = 0 →
       kittenInterleave (kittenDeinterleaveEven xs) (kittenDeinterleaveOdd xs) = xs
   | [], _ => rfl
@@ -341,7 +341,7 @@ public theorem kittenHdrWords_length {ks : KittenState}
     (h : ks.hdrTail.length = 7) : (kittenHdrWords ks).length = 32 := by
   simp [kittenHdrWords, h]
 
-@[expose] public def kittenToSlab (ks : KittenState) : List (BitVec 32) :=
+public noncomputable def kittenToSlab (ks : KittenState) : List (BitVec 32) :=
   kittenHdrWords ks ++ (ks.lvlArr ++ (ks.rsn ++ (ks.qprev ++ (ks.qnext ++ (ks.qstampArr ++
   (ks.trl ++ (ks.flags ++ (ks.ana ++ (ks.kl ++ (ks.assump ++ (kittenPackU8x4 ks.vals ++
   (ks.whead ++ (kittenInterleave ks.wnext ks.wblit ++
@@ -400,32 +400,20 @@ private theorem k1_take_prefix {α : Type _} {xs p rest : List α} {k n : Nat}
     (xs.drop k).take n = p := by
   rw [hd, List.take_append_of_le_length (by omega), ← hp, List.take_length]
 
+private theorem k1_cons_drop_take (xs : List (BitVec 32)) {k m : Nat} (hk : k < xs.length) :
+    xs[k]?.getD 0#32 :: (xs.drop (k + 1)).take m = (xs.drop k).take (m + 1) := by
+  have hd : xs.drop k = xs[k]'hk :: xs.drop (k + 1) := List.drop_eq_getElem_cons hk
+  rw [hd, List.getElem?_eq_getElem hk, Option.getD_some, List.take_succ_cons]
+
 public theorem kittenToSlab_ofSlabAt {E : KittenSub} {xs : List (BitVec 32)}
     (hE : E.Valid) (h : E.effFixed ≤ xs.length) :
     kittenToSlab (KittenState.ofSlabAt E xs) = xs := by
   have hev := hE.2.2.2
   have hxs : 32 ≤ xs.length := by unfold KittenSub.effFixed at h; omega
-  have hht : (KittenState.ofSlabAt E xs).hdrTail.length = 7 := by
-    simp only [KittenState.ofSlabAt, List.length_take, List.length_drop]; omega
-  have hkh : (kittenHdrWords (KittenState.ofSlabAt E xs)).length = 32 :=
-    kittenHdrWords_length hht
   have h0 : kittenHdrWords (KittenState.ofSlabAt E xs) = xs.take 32 := by
-    apply List.ext_getElem
-    · rw [hkh, List.length_take_of_le hxs]
-    · intro i hi1 _hi2
-      have hi32 : i < 32 := by rw [hkh] at hi1; exact hi1
-      simp only [kittenHdrWords, KittenState.ofSlabAt]
-      by_cases h25 : i < 25
-      · have hix : i < xs.length := by omega
-        rw [List.getElem_take]
-        rcases (show i = 0 ∨ i = 1 ∨ i = 2 ∨ i = 3 ∨ i = 4 ∨ i = 5 ∨ i = 6 ∨ i = 7 ∨ i = 8 ∨
-          i = 9 ∨ i = 10 ∨ i = 11 ∨ i = 12 ∨ i = 13 ∨ i = 14 ∨ i = 15 ∨ i = 16 ∨ i = 17 ∨
-          i = 18 ∨ i = 19 ∨ i = 20 ∨ i = 21 ∨ i = 22 ∨ i = 23 ∨ i = 24 by omega) with
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-          rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          simp [List.getElem?_eq_getElem hix]
-      · rw [List.getElem_take, List.getElem_append_right (by simp; omega)]
-        simp [List.getElem_take, List.getElem_drop, show 25 + (i - 25) = i by omega]
+    dsimp only [kittenHdrWords, KittenState.ofSlabAt, List.cons_append, List.nil_append]
+    repeat rw [k1_cons_drop_take xs (by omega)]
+    rfl
   have hwl_len : ((xs.drop E.oWLink).take (4 * E.maxCl)).length = 4 * E.maxCl := by
     rw [List.length_take, List.length_drop]
     unfold KittenSub.oWLink KittenSub.effFixed at *; omega
@@ -475,7 +463,7 @@ public theorem kittenToSlab_ofSlabAt {E : KittenSub} {xs : List (BitVec 32)}
   unfold KittenSub.oLvl
   exact List.take_append_drop 32 xs
 
-public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.Valid)
+private theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.Valid)
     (h : ks.ShapesOk E) : KittenState.ofSlabAt E (kittenToSlab ks) = ks := by
   have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length h.hdrTail_len
   have hev := hE.2.2.2
@@ -508,10 +496,11 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
   have hd15 := k1_drop_step E.oClSz hd14 h15 (by unfold KittenSub.oClSz KittenSub.oClOff; omega)
   have hd16 := k1_drop_step E.oWTail hd15 h16 (by unfold KittenSub.oWTail KittenSub.oClSz; omega)
   have hd17 := k1_drop_step E.oUnits hd16 h17 (by unfold KittenSub.oUnits; omega)
-  have hpfx : (xs.drop 0).take 32 = kittenHdrWords ks := k1_take_prefix hd0 hkh
+  have hpfx : xs.take 32 = kittenHdrWords ks := by simpa using k1_take_prefix hd0 hkh
+  have hget32 : ∀ k, k < 32 → xs[k]?.getD 0#32 = (kittenHdrWords ks)[k]?.getD 0#32 := by
+    intro k hk; rw [← hpfx, List.getElem?_take_of_lt hk]
   have hht' : (xs.drop 25).take 7 = ks.hdrTail := by
-    have htk : xs.take 32 = kittenHdrWords ks := by simpa using hpfx
-    rw [List.take_drop, show 25 + 7 = 32 from rfl, htk, kittenHdrWords,
+    rw [List.take_drop, show 25 + 7 = 32 from rfl, hpfx, kittenHdrWords,
       List.drop_append_of_le_length (by simp)]
     simp
   have hvals' : kittenUnpackU8x4 ((xs.drop E.oVals).take (E.effV / 2)) = ks.vals := by
@@ -544,11 +533,9 @@ public theorem kittenOfSlabAt_toSlab {E : KittenSub} {ks : KittenState} (hE : E.
     | exact k1_take_prefix hd16 h17
     | exact k1_take_prefix hd17 h18
     | exact hd18
-    | (dsimp only [xs, kittenToSlab, kittenHdrWords]
-       simp only [List.append_assoc, List.cons_append, List.nil_append]
-       simp)
+    | (rw [hget32 _ (by decide)]; rfl)
 
-public theorem kittenSubOfSlab_toSlab {E : KittenSub} {ks : KittenState} (hE : E.Valid)
+private theorem kittenSubOfSlab_toSlab {E : KittenSub} {ks : KittenState} (hE : E.Valid)
     (hmv : ks.max_v = E.mv32) : kittenSubOfSlab E.cap (kittenToSlab ks) = E := by
   have h21 : (kittenToSlab ks)[21]?.getD 0#32 = ks.max_v := by
     unfold kittenToSlab kittenHdrWords
@@ -580,8 +567,8 @@ private theorem k1_int_toBytes_bv_toInt_eq {n b : Nat} (hn : n = 8 * b) (v : Bit
       Int.sub_emod_right]
 
 private theorem k1_uint8_ofNat_toNat_bv8 (b : BitVec 8) :
-    (UInt8.ofNat b.toNat).toNat = b.toNat := by
-  grind
+    (UInt8.ofNat b.toNat).toNat = b.toNat :=
+  Nat.mod_eq_of_lt b.isLt
 
 private theorem k1_int_toBytes_1_bv8 (b : BitVec 8) :
     Int.toBytes 1 b.toInt = [UInt8.ofNat b.toNat] := by
@@ -626,7 +613,7 @@ private theorem k1_bytesOf_packU8x4 : ∀ (bs : List (BitVec 8)), bs.length % 4 
       bytesOf (t := i8) [b0, b1, b2, b3] ++ bytesOf (t := i8) rest
     rw [hw, hrest]
 
-public theorem k1_array_i32_packU8x4_eq_array_i8 (a : BitVec 64) (bs : List (BitVec 8))
+private theorem k1_array_i32_packU8x4_eq_array_i8 (a : BitVec 64) (bs : List (BitVec 8))
     (h4 : bs.length % 4 = 0) (hb : bs.length ≤ 2 ^ 64) :
     array (t := i32) a (kittenPackU8x4 bs) = array (t := i8) a bs := by
   have hlen32 : (i32 : Ty).bytes * (kittenPackU8x4 bs).length ≤ 2 ^ 64 := by

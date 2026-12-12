@@ -20,6 +20,7 @@ Zero `Proof.*` imports, zero `public section`, `set_option framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -583,6 +584,7 @@ private theorem k1_asgn_tail_fold {E : KittenSub} {P : (Nat → Bool) → Prop} 
     hco_eq, hcs_eq, hun_eq, har_eq, hrest_eq]
   exact hm
 
+set_option framecalc.foldPk false in
 public theorem k1_asgn_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks ksB : KittenState} {lit rsn stored_rsn : BitVec 32}

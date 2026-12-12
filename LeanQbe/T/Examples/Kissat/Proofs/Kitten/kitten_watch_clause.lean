@@ -22,6 +22,7 @@ Zero `Proof.*` imports, zero `public section`, `set_option framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -222,6 +223,7 @@ private theorem k1_wc_tail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
             simp only [htl_ne, ↓reduceIte, ← hpwl_ev]
             exact hm1
 
+set_option framecalc.foldPk false in
 /-- FrameCalc `Func.wp` proof for `kitten_watch_clause`. -/
 public theorem kitten_watch_clause_wp (Γ : Env) :
     ∀ args m Q X, kittenWatchClauseSpec args m Q X →

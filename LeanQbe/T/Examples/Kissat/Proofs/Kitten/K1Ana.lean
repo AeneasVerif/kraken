@@ -59,7 +59,7 @@ public theorem k1a_setQueue_preserves_inv {E : KittenSub} {P : (Nat → Bool) �
     (kittenClausesOk_cast (kittenInv_clauses_at hE hinv hmv))
     hinv.watches (kittenBaseAssignOk_cast hinv.assign) hinv.reasons
 
-public theorem k1a_filter_length_flip_one {α : Type} [DecidableEq α]
+private theorem k1a_filter_length_flip_one {α : Type} [DecidableEq α]
     {l : List α} (hnd : l.Nodup) {a : α} (ha : a ∈ l) {P Q : α → Bool}
     (hP : P a = false) (hQ : Q a = true) (hother : ∀ x ∈ l, x ≠ a → Q x = P x) :
     (l.filter Q).length = (l.filter P).length + 1 := by
@@ -111,7 +111,7 @@ public theorem k1a_mem_resolvent_iff {ks : KittenState} {idx l : Nat} :
       rw [List.mem_iff_getElem]; refine ⟨i - 1, by simp [List.length_take]; omega, ?_⟩
       simp only [List.getElem_drop, List.getElem_take, show 1 + (i - 1) = i by omega]
 
-public theorem kittenAnaPreserved_refl (ks : KittenState) : KittenAnaPreserved ks ks :=
+private theorem kittenAnaPreserved_refl (ks : KittenState) : KittenAnaPreserved ks ks :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, Nat.le_refl _, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
    rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
 
@@ -271,7 +271,7 @@ public theorem k1a_inv_of_ana_clean {E : KittenSub} {P : (Nat → Bool) → Prop
 
 /-! ## 2. Pure `k1AnaLit` / `k1AnaPrefix` Transition & Invariant Preservation -/
 
-@[expose] public def k1AnaPrologue (E : KittenSub) (ks : KittenState)
+@[expose] public noncomputable def k1AnaPrologue (E : KittenSub) (ks : KittenState)
     (cid : BitVec 32) : KittenState :=
   let na := ks.hdrTail[3]?.getD 0#32
   if ks.alen.toNat + na.toNat < E.acap then
@@ -280,7 +280,7 @@ public theorem k1a_inv_of_ana_clean {E : KittenSub} {P : (Nat → Bool) → Prop
       hdrTail := ks.hdrTail.set 3 (na + 1#32) }
   else ks
 
-@[expose] public def k1AnaLit (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
+@[expose] public noncomputable def k1AnaLit (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
     (l : BitVec 32) : KittenState :=
   let v := (l >>> 1).toNat
   let vlvl := ks.lvlArr[v]?.getD 0#32
@@ -307,7 +307,8 @@ public theorem k1a_inv_of_ana_clean {E : KittenSub} {P : (Nat → Bool) → Prop
       else ks3
   else ks
 
-@[expose] public def k1AnaPrefix (E : KittenSub) (skip : BitVec 32) (ks0 : KittenState)
+@[expose] public noncomputable def k1AnaPrefix
+    (E : KittenSub) (skip : BitVec 32) (ks0 : KittenState)
     (off : Nat) : Nat → KittenState
   | 0 => ks0
   | n + 1 =>
@@ -435,11 +436,6 @@ public theorem k1AnaPrologue_frame (E : KittenSub) (ks : KittenState) (cid : Bit
   · exact ⟨_, _, rfl, fun i hi => List.getElem?_set_ne (by omega)⟩
   · exact ⟨ks.arena, ks.hdrTail, by cases ks; rfl, fun _ _ => rfl⟩
 
-public theorem k1AnaPrologue_tailEq (E : KittenSub) (ks : KittenState) (cid : BitVec 32) :
-    kittenTailEq E.cap ks (k1AnaPrologue E ks cid) := by
-  obtain ⟨ar, ht, heq, _⟩ := k1AnaPrologue_frame E ks cid
-  rw [heq]; exact ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-
 public theorem k1AnaPrologue_preserves {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {idx : Nat} {cid : BitVec 32} (hE : E.Valid)
     (hinv : KittenAnaInv E P ks idx) (hcid : cid.toNat < ks.nc.toNat) :
@@ -530,7 +526,7 @@ public theorem k1AnaPrologue_preserves {E : KittenSub} {P : (Nat → Bool) → P
     exact ⟨hinv, kittenAnaPreserved_refl ks, kittenTailEq_refl E.cap ks,
       fun _ _ h => h, fun _ h => h⟩
 
-public theorem k1AnaLit_frame (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
+private theorem k1AnaLit_frame (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
     (l : BitVec 32) :
     ∃ fl an na op kl nk ar ht, k1AnaLit E skip ks l =
       { ks with
@@ -540,7 +536,7 @@ public theorem k1AnaLit_frame (E : KittenSub) (skip : BitVec 32) (ks : KittenSta
   let ⟨fl, an, na, op, kl, nk, ar, ht, h, _, har, _⟩ := k1AnaLit_shape_diff E skip ks l
   ⟨fl, an, na, op, kl, nk, ar, ht, h, har⟩
 
-public theorem k1AnaLit_tailEq (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
+private theorem k1AnaLit_tailEq (E : KittenSub) (skip : BitVec 32) (ks : KittenState)
     (l : BitVec 32) (hl : l.toNat < 2 * ks.nv.toNat) :
     kittenTailEq E.cap ks (k1AnaLit E skip ks l) := by
   obtain ⟨fl, an, na, op, kl, nk, ar, ht, heq, hfl, _⟩ := k1AnaLit_shape_diff E skip ks l
@@ -688,7 +684,7 @@ private theorem k1AnaLit_inv_of_ks2 {E : KittenSub} {P : (Nat → Bool) → Prop
     · exact Or.inl hr
     · right; refine ⟨hlt, ?_⟩; rw [hcl_lits _ hlt]; exact hmem
 
-public theorem k1AnaLit_preserves_anaInv {E : KittenSub} {P : (Nat → Bool) → Prop}
+private theorem k1AnaLit_preserves_anaInv {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {idx : Nat} {skip l : BitVec 32} (hE : E.Valid)
     (hinv : KittenAnaInv E P ks idx)
     (hvdec : ∃ v_dec < ks.nv.toNat, ks.lvlArr[v_dec]?.getD 0#32 = ks.lvl)

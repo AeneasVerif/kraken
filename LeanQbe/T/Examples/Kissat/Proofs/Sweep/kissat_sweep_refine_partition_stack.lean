@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -80,27 +81,23 @@ private theorem refPart_perm10_post (a b c d e f g h1 i1 j1 : Mem 64 → Prop) :
 
 private theorem refPart_lit_toNat (a b : BitVec 32) (ha : a.toNat < 2 ^ 31) :
     ((a <<< (1 : Nat)) ||| (b &&& 1#32)).toNat = 2 * a.toNat + b.toNat % 2 := by
-  have heq : (a <<< (1 : Nat)) ||| (b &&& 1#32) = (a <<< (1 : Nat)) + (b &&& 1#32) := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    have hbit : b &&& 1#32 = 0#32 ∨ b &&& 1#32 = 1#32 := by grind
-    rcases hbit with h0 | h1
-    · simp [h0]
-    · rw [h1]
-      have hl : (a <<< (1 : Nat)).toNat = 2 * a.toNat := by grind
-      have ho : ((a <<< (1 : Nat)) ||| 1#32).toNat = (a <<< (1 : Nat)).toNat + 1 := by
-        rw [BitVec.toNat_or, hl]; change (2 * a.toNat ||| 1) = 2 * a.toNat + 1
-        apply Nat.eq_of_testBit_eq; intro k
-        rw [Nat.testBit_or]
-        cases k with
-        | zero => simp [Nat.testBit_zero]
-        | succ k' =>
-          simp only [Nat.testBit_succ]
-          rw [show (2 * a.toNat + 1) / 2 = a.toNat by omega,
-            show (2 * a.toNat) / 2 = a.toNat by omega]
-          simp
-      have hadd : ((a <<< (1 : Nat)) + 1#32).toNat = (a <<< (1 : Nat)).toNat + 1 := by grind
-      rw [BitVec.eq_of_toNat_eq (ho.trans hadd.symm)]
-  rw [heq]; grind
+  have hsh : (a <<< (1 : Nat)).toNat = 2 * a.toNat := by
+    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
+  have hand : (b &&& 1#32).toNat = b.toNat % 2 :=
+    LeanQbe.T.bv_toNat_and_two_pow_sub_one (k := 1) b
+  rw [BitVec.toNat_or, hsh, hand]
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.testBit_or]
+  cases k with
+  | zero =>
+    rcases Nat.mod_two_eq_zero_or_one b.toNat with h0 | h1
+    · simp [Nat.testBit_zero, h0]
+    · simp [Nat.testBit_zero, h1]
+  | succ k' =>
+    have h1 : (b.toNat % 2) / 2 = 0 := by omega
+    have h2 : (2 * a.toNat + b.toNat % 2) / 2 = a.toNat := by omega
+    have h3 : (2 * a.toNat) / 2 = a.toNat := by omega
+    simp [Nat.testBit_succ, h1, h2, h3]
 
 private theorem refPart_u32_eq_prefix {ks_nv max_vars out_n : Nat} {a b : List (BitVec 32)}
     (ha : SweepPartU32Ok ks_nv max_vars out_n a)
@@ -124,7 +121,7 @@ private theorem refPart_u32_zero (ks_nv max_vars : Nat) (part : List (BitVec 32)
    fun _ h => absurd h (Nat.not_lt_zero _)⟩
 
 /-- Count of entries `r ∈ [p, q)` with `kvals[part[r]] = tv`. -/
-private def refPartCountVal (part : List (BitVec 32)) (kvals : List (BitVec 8))
+private noncomputable def refPartCountVal (part : List (BitVec 32)) (kvals : List (BitVec 8))
     (tv : BitVec 8) (p q : Nat) : Nat :=
   (List.range (q - p)).countP fun d =>
     kvals[(part[p + d]?.getD 0#32).toNat]?.getD 0#8 == tv
@@ -310,7 +307,9 @@ private theorem refStage_finish_ge2 {ks_nv max_vars k_cap k_cap' part_n p end_c 
   have h0_bd := h0.1
   have hbd' : 2 * (out0.toNat + cnt + 1) ≤ 3 * k_cap' := by omega
   have hle2m : out0.toNat + cnt + 1 ≤ 2 * max_vars := by omega
-  have hop1 : (out_n + 1).toNat = out0.toNat + cnt + 1 := by grind
+  have hop1 : (out_n + 1).toNat = out0.toNat + cnt + 1 := by
+    change (out_n + 1#32).toNat = _
+    rw [Common.bv32_add1_bv_toNat (by omega), hout_eq]
   have hset_inb : out0.toNat + cnt < part2.length := by rw [hpass.1]; omega
   have hp2s' : p2_s = part2.set (out0.toNat + cnt) 0xFFFFFFFF#32 := by rw [hp2s, ← hout_eq]
   subst p2_s
@@ -430,19 +429,21 @@ private theorem refPart_iter_bounds {ks_nv max_vars cur_vars maxV part_n p ec q 
     rcases hp_ok.2.1 q (by omega) with hff | hlt
     · exact absurd hff hne
     · rw [List.getElem?_eq_getElem hq_inb] at hlt; exact hlt
+  have hshr : ((part[q]'hq_inb) >>> (1 : Nat)).toNat = (part[q]'hq_inb).toNat / 2 :=
+    Common.bv32_shr1_toNat _
   have hov_mcl : ((part[q]'hq_inb) >>> (1 : Nat)).toNat < mcl.length := by
-    rw [hmcl_len]; grind
+    rw [hmcl_len, hshr]; omega
   have hov_kext : ((part[q]'hq_inb) >>> (1 : Nat)).toNat < k_ext_sl.length := by
-    rw [hkext_len]; grind
+    rw [hkext_len, hshr]; omega
   have hgo : (((k_ext_sl[((part[q]'hq_inb) >>> (1 : Nat)).toNat]'hov_kext) <<< (1 : Nat)) |||
       ((part[q]'hq_inb) &&& 1#32)).toNat < vals.length := by
-    have hki_lt : ((part[q]'hq_inb) >>> (1 : Nat)).toNat < maxV := by grind
+    have hki_lt : ((part[q]'hq_inb) >>> (1 : Nat)).toNat < maxV := by rw [hshr]; omega
     have hkeq : k_ext_sl[((part[q]'hq_inb) >>> (1 : Nat)).toNat]'hov_kext =
         scr[1280 + maxV + ((part[q]'hq_inb) >>> (1 : Nat)).toNat]?.getD 0#32 := by
       have hg := hkext_get _ hki_lt
       rw [List.getElem?_eq_getElem hov_kext] at hg; exact hg
     rw [hkeq]
-    have hgv := hkext_lt ((part[q]'hq_inb) >>> (1 : Nat)).toNat (by grind)
+    have hgv := hkext_lt ((part[q]'hq_inb) >>> (1 : Nat)).toNat (by rw [hshr]; omega)
     rw [refPart_lit_toNat _ _ (by omega), hval_len]; omega
   exact ⟨hq_inb, hlt2k, hov_mcl, hov_kext, hgo, by omega⟩
 
@@ -461,8 +462,10 @@ private theorem refPart_push_step {ks_nv max_vars part_n p ec out0 q : Nat}
   have hkv' : kvals[(part[q]?.getD 0#32).toNat]?.getD 0#8 = tv := by
     rw [List.getElem?_eq_getElem hq_inb]; dsimp only [Option.getD_some]
     rw [List.getElem?_eq_getElem hkv_inb]; exact hkv
-  have ho_inc : (out_n + 1).toNat = out_n.toNat + 1 := by grind
-  have hc_inc : (cnt + 1).toNat = cnt.toNat + 1 := by have := hpass.2.1; grind
+  have ho_inc : (out_n + 1).toNat = out_n.toNat + 1 :=
+    Common.bv32_add1_bv_toNat (by omega)
+  have hc_inc : (cnt + 1).toNat = cnt.toNat + 1 :=
+    Common.bv32_add1_bv_toNat (by have := hpass.2.1; omega)
   have hp2n' : p2_n = part2.set out_n.toNat (part[q]?.getD 0#32) := by
     rw [hp2n, List.getElem?_eq_getElem hq_inb]; rfl
   rw [ho_inc, hc_inc, hp2n']
@@ -560,13 +563,19 @@ private theorem refPart_unpack_setup {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
       array_append, hkpre_len]
     have had : h.scratch_buf + BitVec.ofNat 64 ((i32 : Ty).bytes * (1280 + L.maxV)) =
         k_ext_ptr := by
-      have := hL.2.1; have := kittenLayout_mv32_toNat hL; dsimp only [k_ext_ptr]
-      change h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) = _; congr 1; grind
+      have h1 := hL.2.1; have hmv := kittenLayout_mv32_toNat hL; dsimp only [k_ext_ptr]
+      change h.scratch_buf + BitVec.ofNat 64 (4 * (1280 + L.maxV)) = _
+      congr 1; apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.toNat_ofNat, BitVec.toNat_mul, Common.bv32_setWidth64_toNat,
+        BitVec.toNat_add, hmv, show ((1280 : BitVec 32)).toNat = 1280 from rfl]
+      omega
     rw [had]
   have hfl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oFlags) =
-      BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf := by grind
+      BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf := by
+    rw [Nat.mul_comm 4 E.oFlags, BitVec.add_comm]
   have hvl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) =
-      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by grind
+      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by
+    rw [Nat.mul_comm 4 E.oVals, BitVec.add_comm]
   have hmv_lt := hk.1.dense.max_vars_lt
   have hknv_le_L : ks.nv.toNat ≤ L.maxV := by
     have h1 : ks.max_v.toNat ≤ L.maxV := heff.2.1
@@ -641,9 +650,11 @@ private theorem refPart_repack_post {h : FullHdr} {hp : BitVec 64} {vs : ArrVals
   have hscr_L : vs.scratch_buf.length = L.scrLen := hscr_len.trans hL_scr.symm
   have hE_eq : kittenSubOfSlab L (vs.scratch_buf.drop L.k6Base) = E := rfl
   have hfl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oFlags) =
-      BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf := by grind
+      BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf := by
+    rw [Nat.mul_comm 4 E.oFlags, BitVec.add_comm]
   have hvl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) =
-      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by grind
+      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by
+    rw [Nat.mul_comm 4 E.oVals, BitVec.add_comm]
   have hmv_lt := hk.1.dense.max_vars_lt
   have hpt_ev : pt.length % 2 = 0 := by rw [hpt_len]; omega
   rw [refPart_set_wsort_sim,
@@ -657,7 +668,7 @@ private theorem refPart_repack_post {h : FullHdr} {hp : BitVec 64} {vs : ArrVals
 
 /-! ## Modular Sub-WP Helpers -/
 
-private def refPartElseGt1Expr (pWsort : BitVec 64) (cnt out : BitVec 32)
+private noncomputable def refPartElseGt1Expr (pWsort : BitVec 64) (cnt out : BitVec 32)
     (Jf : Cont [i32]) : Expr Val Cont [i32] :=
   Expr.group
     (fun _ => Blocks.cons (fun p : Tup Val [i32] => Expr.jump Jf (Arg.var p.fst, ())) Blocks.nil)
@@ -703,7 +714,7 @@ private theorem refPart_else_gt1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             have h0 := refPart_bv32_zero_of_ne1_nlt1 hcnt_ne1 (by assumption)
             exact hJs (out, p2) m (hZero h0))
 
-private def refPartCopyExpr (pPart pWsort : BitVec 64) (out_n : BitVec 32) :
+private noncomputable def refPartCopyExpr (pPart pWsort : BitVec 64) (out_n : BitVec 32) :
     Expr Val Cont [i32] :=
   Expr.group
     (fun Js =>
@@ -757,14 +768,16 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hci_lt : ci.toNat < out_n.toNat := by assumption
-          have hci1 : (ci + 1).toNat = ci.toNat + 1 := by grind
+          have hci1 : (ci + 1).toNat = ci.toNat + 1 :=
+            Common.bv32_add1_bv_toNat (by omega)
           rw [hci1]; omega
       · ftactic =>
           rename_i _ pt' hpt' _ hmc'
           have hci_lt : ci.toNat < out_n.toNat := by assumption
           have hci_inb2 : ci.toNat < p2.length := by rw [hp2_len]; omega
           have hci_inbt : ci.toNat < pt.length := by rw [hpt_len]; omega
-          have hci1 : (ci + 1).toNat = ci.toNat + 1 := by grind
+          have hci1 : (ci + 1).toNat = ci.toNat + 1 :=
+            Common.bv32_add1_bv_toNat (by omega)
           refine ⟨by rw [hci1]; omega, pt', by rw [hpt', List.length_set, hpt_len],
             fun i hi => ?_, sep_cast hmc' (by ac_rfl)⟩
           rw [hci1] at hi; rw [hpt']
@@ -777,30 +790,6 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hci_eq : ci.toNat = out_n.toNat := by omega
           rw [hci_eq] at hpt_eq
           exact hDone pt mc hpt_len hpt_eq hmc
-
-private def refPartStorePushExpr (pWsort : BitVec 64) (other out cnt : BitVec 32)
-    (Jk : Cont [i32, i32]) : Expr Val Cont [i32] :=
-  Expr.store (t := i32) (Arg.var other) (Arg.var (pWsort + BitVec.setWidth 64 out * 4))
-    (Expr.let_ (Op.mk (.add i32) (Arg.var out, Arg.imm 1, ())) fun o1 =>
-     Expr.let_ (Op.mk (.add i32) (Arg.var cnt, Arg.imm 1, ())) fun c1 =>
-     Expr.jump Jk (Arg.var o1.fst, Arg.var c1.fst, ()))
-
-private theorem refPart_store_push_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
-    {pWsort : BitVec 64} {other out cnt : BitVec 32} {p2 : List (BitVec 32)}
-    {Rf1 Rf2 : Mem 64 → Prop} {m : Mem 64} {Jk : Cont [i32, i32]}
-    (hout_inb : out.toNat < p2.length)
-    (hm : (array (t := i32) pWsort p2 ⋆ Rf1 ⋆ Rf2) m)
-    (hNext : ∀ m', (array (t := i32) pWsort (p2.set out.toNat other) ⋆ Rf1 ⋆ Rf2) m' →
-      Jk (out + 1, cnt + 1, ()) m') :
-    wp Γ Q X (refPartStorePushExpr pWsort other out cnt Jk) m := by
-  unfold refPartStorePushExpr
-  have hout_inb64 : (out.setWidth 64).toNat < p2.length := by grind
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      rename_i _ p2' hp2' _ hm'
-      rw [hp2'] at hm'
-      exact sep_cast hm' (by simp only [sep_assoc])
 
 private theorem refPart_pass2_ge2 {part0 : List (BitVec 32)} {kvals : List (BitVec 8)}
     {nv mv pn p ec : Nat} {out_mid out2 nf : BitVec 32} {p2_mid p2_2 : List (BitVec 32)}
@@ -857,8 +846,44 @@ private theorem refPart_pass_le1_step {part0 : List (BitVec 32)} {kvals : List (
   have hp' := hp; rw [hp.2.1] at hp'
   exact refStage_finish_le1 hns ho hS hst hp'
 
-private def refPartPass2IterExpr (pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
-    (other qNext out2 nf : BitVec 32) (J2 : Cont [i32, i32, i32]) : Expr Val Cont [i32] :=
+private c0_subexpr_slice! refPartHeadSlice from kissat_sweep_refine_partition_stack_body at [] cut
+  [kSetup at [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_jnz, jnzF]]
+
+private c0_subexpr_slice! refPartSetupSlice from kissat_sweep_refine_partition_stack_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_jnz, jnzF] cut
+  [kOuter at [to_group]]
+
+private c0_subexpr_slice! refPartOuterSlice from kissat_sweep_refine_partition_stack_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_jnz, jnzF, to_group] cut
+  [kEndc at [to_group, body 0, to_jnz, jnzT, to_group],
+   kCopy at [to_group, body 0, to_jnz, jnzF]]
+
+private c0_subexpr_slice! refPartEndcSlice from kissat_sweep_refine_partition_stack_body at
+  [to_call "kitten_max_vars", callSkip, to_jnz, jnzF, to_jnz, jnzF,
+   to_group, to_group, body 0, to_jnz, jnzT, to_group] cut
+  [kPass1 at [to_group, body 0, to_jnz, jnzF]]
+
+private noncomputable def refPartFinishPassExpr (pWsort : BitVec 64) (cnt out : BitVec 32)
+    (kNext : Val i32 → Expr Val Cont [i32]) : Expr Val Cont [i32] :=
+  Expr.group
+    (fun _ => Blocks.cons (fun y : Tup Val [i32] => kNext y.fst) Blocks.nil)
+    fun Js_f =>
+      Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl) (Arg.var cnt, Arg.imm 1, ())) fun p_3 =>
+      Expr.jnz (Arg.var p_3.fst)
+        (Expr.let_ (Op.mk (.sub i32) (Arg.var out, Arg.imm 1, ())) fun y =>
+         Expr.jump Js_f.fst (Arg.var y.fst, ()))
+        (refPartElseGt1Expr pWsort cnt out Js_f.fst)
+
+private noncomputable def refPartFilterIterExpr
+    (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (tv32 q out cnt : BitVec 32)
+    (mkJump : Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont [i32]) :
+    Expr Val Cont [i32] :=
+  Expr.let_ (Op.mk (.zext 32 64) (Arg.var q, ())) fun p_3 =>
+  Expr.let_ (Op.mk (.mul i64) (Arg.var p_3.fst, Arg.imm 4, ())) fun p_4 =>
+  Expr.let_ (Op.mk (.add i64) (Arg.var pPart, Arg.var p_4.fst, ())) fun p_5 =>
+  Expr.load i32 (Arg.var p_5.fst) fun other =>
+  Expr.let_ (Op.mk (.add i32) (Arg.var q, Arg.imm 1, ())) fun qNext =>
   Expr.let_ (Op.mk (.lshr i32) (Arg.var other, Arg.imm 1, ())) fun p_7 =>
   Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_7.fst, ())) fun p_8 =>
   Expr.let_ (Op.mk (.mul i64) (Arg.var p_8.fst, Arg.imm 4, ())) fun p_9 =>
@@ -866,7 +891,7 @@ private def refPartPass2IterExpr (pValues pMclr pWsort kExtPtr kValsPtr : BitVec
   Expr.load i32 (Arg.var p_10.fst) fun ld_1 =>
   Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var ld_1, Arg.imm 0, ())) fun p_11 =>
   Expr.jnz (Arg.var p_11.fst)
-    (Expr.jump J2 (Arg.var out2, Arg.var qNext, Arg.var nf, ()))
+    (mkJump (Arg.var out) (Arg.var cnt) (Arg.var qNext.fst))
     (Expr.let_ (Op.mk (.lshr i32) (Arg.var other, Arg.imm 1, ())) fun p_12 =>
      Expr.let_ (Op.mk (.zext 32 64) (Arg.var p_12.fst, ())) fun p_13 =>
      Expr.let_ (Op.mk (.mul i64) (Arg.var p_13.fst, Arg.imm 4, ())) fun p_14 =>
@@ -883,29 +908,30 @@ private def refPartPass2IterExpr (pValues pMclr pWsort kExtPtr kValsPtr : BitVec
      Expr.let_ (Op.mk (.sext 8 32) (Arg.var p_21.fst, ())) fun p_23 =>
      Expr.let_ (Op.mk (.cmp .ne i32 .bool rfl) (Arg.var p_22.fst, Arg.var p_23.fst, ())) fun p_24 =>
      Expr.jnz (Arg.var p_24.fst)
-       (Expr.jump J2 (Arg.var out2, Arg.var qNext, Arg.var nf, ()))
+       (mkJump (Arg.var out) (Arg.var cnt) (Arg.var qNext.fst))
        (Expr.group
          (fun _ => Blocks.cons (fun p : Tup Val [i32, i32] =>
-           Expr.jump J2 (Arg.var p.fst, Arg.var qNext, Arg.var p.snd.fst, ())) Blocks.nil)
+           mkJump (Arg.var p.fst) (Arg.var p.snd.fst) (Arg.var qNext.fst)) Blocks.nil)
          fun Js =>
          Expr.let_ (Op.mk (.zext 32 64) (Arg.var other, ())) fun p =>
          Expr.let_ (Op.mk (.add i64) (Arg.var kValsPtr, Arg.var p.fst, ())) fun p =>
          Expr.load i8 (Arg.var p.fst) fun ld =>
-         Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm 2, ())) fun p =>
+         Expr.let_ (Op.mk (.trunc 32 8) (Arg.imm tv32, ())) fun p =>
          Expr.let_ (Op.mk (.zext 8 32) (Arg.var ld, ())) fun p_1 =>
          Expr.let_ (Op.mk (.zext 8 32) (Arg.var p.fst, ())) fun p =>
          Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl) (Arg.var p_1.fst, Arg.var p.fst, ())) fun p =>
          Expr.jnz (Arg.var p.fst)
-           (Expr.let_ (Op.mk (.zext 32 64) (Arg.var out2, ())) fun p =>
+           (Expr.let_ (Op.mk (.zext 32 64) (Arg.var out, ())) fun p =>
             Expr.let_ (Op.mk (.mul i64) (Arg.var p.fst, Arg.imm 4, ())) fun p =>
             Expr.let_ (Op.mk (.add i64) (Arg.var pWsort, Arg.var p.fst, ())) fun p =>
             Expr.store (t := i32) (Arg.var other) (Arg.var p.fst)
-              (Expr.let_ (Op.mk (.add i32) (Arg.var out2, Arg.imm 1, ())) fun p =>
-               Expr.let_ (Op.mk (.add i32) (Arg.var nf, Arg.imm 1, ())) fun p_2 =>
+              (Expr.let_ (Op.mk (.add i32) (Arg.var out, Arg.imm 1, ())) fun p =>
+               Expr.let_ (Op.mk (.add i32) (Arg.var cnt, Arg.imm 1, ())) fun p_2 =>
                Expr.jump Js.fst (Arg.var p.fst, Arg.var p_2.fst, ())))
-           (Expr.jump Js.fst (Arg.var out2, Arg.var nf, ()))))
+           (Expr.jump Js.fst (Arg.var out, Arg.var cnt, ()))))
 
-private def refPartPass2Expr (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+private noncomputable def refPartPass2Expr
+    (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
     (out_mid p ec : BitVec 32) (Jouter : Cont [i32, i32]) : Expr Val Cont [i32] :=
   Expr.group
     (fun Js =>
@@ -913,29 +939,200 @@ private def refPartPass2Expr (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitV
         (fun x : Tup Val [i32, i32, i32] =>
           Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl) (Arg.var x.snd.fst, Arg.var ec, ())) fun p_2 =>
           Expr.jnz (Arg.var p_2.fst)
-            (Expr.let_ (Op.mk (.zext 32 64) (Arg.var x.snd.fst, ())) fun p_3 =>
-             Expr.let_ (Op.mk (.mul i64) (Arg.var p_3.fst, Arg.imm 4, ())) fun p_4 =>
-             Expr.let_ (Op.mk (.add i64) (Arg.var pPart, Arg.var p_4.fst, ())) fun p_5 =>
-             Expr.load i32 (Arg.var p_5.fst) fun ld =>
-             Expr.let_ (Op.mk (.add i32) (Arg.var x.snd.fst, Arg.imm 1, ())) fun p_6 =>
-             refPartPass2IterExpr pValues pMclr pWsort kExtPtr kValsPtr ld p_6.fst x.fst
-               x.snd.snd.fst Js.fst)
-            (Expr.group
-              (fun _ =>
-                Blocks.cons
-                  (fun y : Tup Val [i32] =>
-                    Expr.let_ (Op.mk (.add i32) (Arg.var ec, Arg.imm 1, ())) fun p_3 =>
-                    Expr.jump Jouter (Arg.var y.fst, Arg.var p_3.fst, ()))
-                  Blocks.nil)
-              fun Js_f =>
-              Expr.let_ (Op.mk (.cmp .eq i32 .bool rfl)
-                (Arg.var x.snd.snd.fst, Arg.imm 1, ())) fun p_3 =>
-              Expr.jnz (Arg.var p_3.fst)
-                (Expr.let_ (Op.mk (.sub i32) (Arg.var x.fst, Arg.imm 1, ())) fun y =>
-                 Expr.jump Js_f.fst (Arg.var y.fst, ()))
-                (refPartElseGt1Expr pWsort x.snd.snd.fst x.fst Js_f.fst)))
+            (refPartFilterIterExpr pPart pValues pMclr pWsort kExtPtr kValsPtr
+              2 x.snd.fst x.fst x.snd.snd.fst
+              (fun o c qn => Expr.jump Js.fst (o, qn, c, ())))
+            (refPartFinishPassExpr pWsort x.snd.snd.fst x.fst fun y =>
+              Expr.let_ (Op.mk (.add i32) (Arg.var ec, Arg.imm 1, ())) fun p_3 =>
+              Expr.jump Jouter (Arg.var y, Arg.var p_3.fst, ())))
         Blocks.nil)
     (fun Js => Expr.jump Js.fst (Arg.var out_mid, Arg.var p, Arg.imm 0, ()))
+
+private noncomputable def refPartPass1Ast
+    (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (out_n p ec : BitVec 32) (Jouter : Cont [i32, i32]) : Expr Val Cont [i32] :=
+  Expr.group
+    (fun Js =>
+      Blocks.cons
+        (fun x : Tup Val [i32, i32, i32] =>
+          Expr.let_ (Op.mk (.cmp .ult i32 .bool rfl)
+            (Arg.var x.snd.snd.fst, Arg.var ec, ())) fun p_2 =>
+          Expr.jnz (Arg.var p_2.fst)
+            (refPartFilterIterExpr pPart pValues pMclr pWsort kExtPtr kValsPtr
+              1 x.snd.snd.fst x.fst x.snd.fst
+              (fun o c qn => Expr.jump Js.fst (o, c, qn, ())))
+            (refPartFinishPassExpr pWsort x.snd.fst x.fst fun out_mid =>
+              refPartPass2Expr pPart pValues pMclr pWsort kExtPtr kValsPtr out_mid p ec Jouter))
+        Blocks.nil)
+    (fun Js => Expr.jump Js.fst (Arg.var out_n, Arg.imm 0, Arg.var p, ()))
+
+private noncomputable def refPartEndcAst
+    (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (out_n p : BitVec 32) (Jouter : Cont [i32, i32]) : Expr Val Cont [i32] :=
+  refPartEndcSlice pPart p fun ec =>
+    refPartPass1Ast pPart pValues pMclr pWsort kExtPtr kValsPtr out_n p ec Jouter
+
+private noncomputable def refPartOuterAst
+    (pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64)
+    (part_n : BitVec 32) : Expr Val Cont [i32] :=
+  refPartOuterSlice part_n
+    (fun Jouter out_n p =>
+      refPartEndcAst pPart pValues pMclr pWsort kExtPtr kValsPtr out_n p Jouter.fst)
+    (fun out_n => refPartCopyExpr pPart pWsort out_n)
+
+private noncomputable def refPartSetupAst (hp : Val i64) (part_n mv : Val i32) :
+    Expr Val Cont [i32] :=
+  refPartSetupSlice hp mv fun pPart pWsort kExtPtr pValues pMclr kValsPtr =>
+    refPartOuterAst pPart pValues pMclr pWsort kExtPtr kValsPtr part_n
+
+private noncomputable def refPartTopAst (hp : Val i64) (nv part_n : Val i32) :
+    Expr Val Cont [i32] :=
+  refPartHeadSlice hp nv fun mv => refPartSetupAst hp part_n mv
+
+set_option maxRecDepth 8192 in
+private theorem refPartTopAst_eq (hp : Val i64) (nv part_n : Val i32) :
+    kissat_sweep_refine_partition_stack_body Val Cont (hp, nv, part_n, ()) =
+      refPartTopAst hp nv part_n :=
+  rfl
+
+attribute [irreducible] refPartElseGt1Expr refPartCopyExpr
+  refPartFinishPassExpr refPartFilterIterExpr refPartPass2Expr refPartPass1Ast
+  refPartEndcAst refPartOuterAst refPartSetupAst refPartTopAst
+
+private theorem refPart_kv_eq_of_zext {kv : BitVec 8} {tv32 : BitVec 32} {tv8 : BitVec 8}
+    (htv : tv8.toNat = tv32.toNat) (hc : BitVec.setWidth 32 kv = tv32) : kv = tv8 := by
+  apply BitVec.eq_of_toNat_eq
+  have h1 := congrArg BitVec.toNat hc
+  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans kv.isLt (by decide))] at h1
+  exact h1.trans htv.symm
+
+private theorem refPart_filter_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {pPart pValues pMclr pWsort kExtPtr kValsPtr : BitVec 64}
+    {tv32 : BitVec 32} {tv8 : BitVec 8}
+    {part0 k_ext_sl p2_0 p2 : List (BitVec 32)} {vals kvals : List (BitVec 8)}
+    {mcl : List (BitVec 32)} {scr : List (BitVec 32)}
+    {ks_nv max_vars cur_vars maxV part_n p out0 ec : Nat}
+    {q out cnt : BitVec 32} (Rrest : Mem 64 → Prop) {m : Mem 64}
+    {mkJump : Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont [i32]}
+    (htv32 : BitVec.setWidth 32 (BitVec.setWidth 8 tv32) = tv32)
+    (htv8 : tv8.toNat = tv32.toNat)
+    (hmv_30 : max_vars < 2 ^ 30) (hcv_le : cur_vars ≤ max_vars)
+    (hval_len : vals.length = 2 * max_vars) (hmcl_len : mcl.length = max_vars)
+    (hpart0_len : part0.length = 2 * max_vars)
+    (hpart0_ok : SweepPartU32Ok ks_nv max_vars part_n part0)
+    (hknv_mv : ks_nv ≤ max_vars) (hknv_L : ks_nv ≤ maxV)
+    (hkext_len : k_ext_sl.length = maxV) (hkvals_ge : 2 * ks_nv ≤ kvals.length)
+    (hkext_get : ∀ i < maxV, k_ext_sl[i]?.getD 0#32 = scr[1280 + maxV + i]?.getD 0#32)
+    (hkext_lt : ∀ kv < ks_nv, (scr[1280 + maxV + kv]?.getD 0#32).toNat < cur_vars)
+    (hpq : p ≤ q.toNat) (hq_lt : q.toNat < ec) (hec_lt : ec < part_n)
+    (hq_ne : part0[q.toNat]?.getD 0#32 ≠ 0xFFFFFFFF#32)
+    (hout_bd : 2 * out0 + 3 * refPartCountVal part0 kvals tv8 p ec ≤ 3 * ks_nv)
+    (hpass : RefPassInv part0 kvals tv8 max_vars p out0 q.toNat out.toNat cnt.toNat p2_0 p2)
+    (hm : (array (t := i32) pWsort p2 ⋆ array (t := i32) pPart part0 ⋆
+      ((array (t := i8) pValues vals ⋆ array (t := i32) pMclr mcl ⋆
+        array (t := i32) kExtPtr k_ext_sl ⋆ array (t := i8) kValsPtr kvals) ⋆ Rrest)) m)
+    (hNext : ∀ (o' c' : BitVec 32) (p2' : List (BitVec 32)) (m' : Mem 64),
+      RefPassInv part0 kvals tv8 max_vars p out0 (q + 1).toNat o'.toNat c'.toNat p2_0 p2' →
+      (array (t := i32) pWsort p2' ⋆ array (t := i32) pPart part0 ⋆
+        ((array (t := i8) pValues vals ⋆ array (t := i32) pMclr mcl ⋆
+          array (t := i32) kExtPtr k_ext_sl ⋆ array (t := i8) kValsPtr kvals) ⋆ Rrest)) m' →
+      wp Γ Q X (mkJump (Arg.var o') (Arg.var c') (Arg.var (q + 1))) m') :
+    wp Γ Q X
+      (refPartFilterIterExpr pPart pValues pMclr pWsort kExtPtr kValsPtr tv32 q out cnt mkJump)
+      m := by
+  unfold refPartFilterIterExpr
+  obtain ⟨hq_inb, _, _, _, _, hkv_inb⟩ :=
+    refPart_iter_bounds hpart0_ok hpart0_len hmcl_len hval_len hkext_len hkvals_ge
+      hknv_mv hknv_L hcv_le (by omega) hkext_get hkext_lt hpq hq_lt hec_lt hq_ne
+  have hq1 : (q + 1).toNat = q.toNat + 1 :=
+    Common.bv32_add1_bv_toNat (by have := hpart0_ok.1; omega)
+  have hskip := refPassInv_skip hpq hpass
+  let Rro := (array (t := i8) pValues vals ⋆ array (t := i32) pMclr mcl ⋆
+    array (t := i32) kExtPtr k_ext_sl ⋆ array (t := i8) kValsPtr kvals) ⋆ Rrest
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hNext out cnt p2 m (hq1.symm ▸ hskip) hm
+    · ftactic => exact hNext out cnt p2 m (hq1.symm ▸ hskip) hm
+    · ftactic =>
+        refine wp_join_state
+          (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) => (x.1, x.2.1, ()))
+          (fun (o', c', p2') m' =>
+            RefPassInv part0 kvals tv8 max_vars p out0 (q.toNat + 1) o'.toNat c'.toNat p2_0 p2' ∧
+            (array (t := i32) pWsort p2' ⋆ array (t := i32) pPart part0 ⋆ Rro) m')
+          (fun _ ⟨o', c', p2'⟩ m' ⟨hfin, hm'⟩ => by
+            rw [Blocks.get_here]
+            exact hNext o' c' p2' m' (hq1.symm ▸ hfin) hm')
+          (fun Jk hJk => by
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hc : BitVec.setWidth 32 (kvals[(part0[q.toNat]'hq_inb).toNat]'hkv_inb) =
+                      BitVec.setWidth 32 (BitVec.setWidth 8 tv32) := by assumption
+                  rw [htv32] at hc
+                  have hkv := refPart_kv_eq_of_zext htv8 hc
+                  have := refPart_cnt_push_lt hpq hq_lt hpass.2.2.1 hq_inb hkv_inb hkv
+                  have hout_lt : out.toNat < 2 * max_vars := by
+                    have := hpass.2.1; omega
+                  have hout_inb64 : (out.setWidth 64).toNat < p2.length := by
+                    rw [Common.bv32_setWidth64_toNat, hpass.1]; exact hout_lt
+                  sym =>
+                    fsteps_nogrp
+                    ftactic =>
+                      rename_i _ p2' hp2' _ hm'
+                      rw [hp2'] at hm'
+                      exact hJk (out + 1, cnt + 1, _) _
+                        ⟨refPart_push_step hpart0_ok hmv_30 hpq hq_lt hec_lt hq_inb hkv_inb hq_ne
+                          hkv hpass hout_lt rfl,
+                         sep_cast hm' (by dsimp only [Rro]; simp only [sep_assoc])⟩
+              · ftactic => exact hJk (out, cnt, p2) m ⟨hskip, hm⟩)
+
+private theorem refPart_finish_pass_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {pWsort pPart : BitVec 64} {tv8 : BitVec 8}
+    {part0 p2_0 p2_1 : List (BitVec 32)} {kvals : List (BitVec 8)}
+    {nv mv p ec ns1 ns2 : Nat} {S1 S2 : Nat → Prop}
+    {out0 out1 cnt : BitVec 32} (Rro : Mem 64 → Prop) {m1 : Mem 64}
+    {kNext : Val i32 → Expr Val Cont [i32]}
+    (hns : ns1 ≤ ns2) (hS : ∀ r, S1 r → S2 r)
+    (hst : RefStageInv part0 nv mv ns1 S1 out0 p2_0)
+    (hp : RefPassInv part0 kvals tv8 mv p out0.toNat ec out1.toNat cnt.toNat p2_0 p2_1)
+    (hge2 : 1 < cnt.toNat →
+      out1.toNat < p2_1.length ∧
+      RefStageInv part0 nv mv ns2 S2 (out1 + 1) (p2_1.set out1.toNat 0xFFFFFFFF#32))
+    (hm1 : (array (t := i32) pWsort p2_1 ⋆ array (t := i32) pPart part0 ⋆ Rro) m1)
+    (hk : ∀ out_f p2_f m_f,
+      RefStageInv part0 nv mv ns2 S2 out_f p2_f →
+      (array (t := i32) pWsort p2_f ⋆ array (t := i32) pPart part0 ⋆ Rro) m_f →
+      wp Γ Q X (kNext out_f) m_f) :
+    wp Γ Q X (refPartFinishPassExpr pWsort cnt out1 kNext) m1 := by
+  unfold refPartFinishPassExpr
+  refine wp_join_state (fun x : BitVec 32 × List (BitVec 32) => (x.1, ()))
+    (fun (out_f, p2_f) m_f =>
+      RefStageInv part0 nv mv ns2 S2 out_f p2_f ∧
+      (array (t := i32) pWsort p2_f ⋆ array (t := i32) pPart part0 ⋆ Rro) m_f)
+    (fun _ ⟨out_f, p2_f⟩ m_f ⟨hst_f, hm_f⟩ => by
+      rw [Blocks.get_here]; exact hk out_f p2_f m_f hst_f hm_f)
+    (fun Jf hJf => by
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            have hc1 : cnt = 1#32 := by assumption
+            have hc1n : cnt.toNat = 1 := by rw [hc1]; rfl
+            have ho_sub : (out1 - 1).toNat = out0.toNat := by
+              have hle : (1#32 : BitVec 32).toNat ≤ out1.toNat := by
+                have := hp.2.1; change 1 ≤ out1.toNat; omega
+              rw [show (out1 - 1 : BitVec 32) = out1 - 1#32 from rfl,
+                BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)]
+              have := hp.2.1; change out1.toNat - 1 = out0.toNat; omega
+            exact hJf (out1 - 1, p2_1) m1
+              ⟨refPart_pass_le1_step hns hS hst hp ho_sub, hm1⟩
+        · ftactic =>
+            exact refPart_else_gt1_wp (by assumption) hm1
+              (fun hgt => (hge2 hgt).1)
+              (fun hgt m' hm' =>
+                hJf (out1 + 1, p2_1.set out1.toNat 0xFFFFFFFF#32) m' ⟨(hge2 hgt).2, hm'⟩)
+              (fun h0 =>
+                hJf (out1, p2_1) m1
+                  ⟨refPart_pass_le1_step hns hS hst hp (by have := hp.2.1; omega), hm1⟩))
 
 private theorem refPart_pass2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {h : FullHdr} {vs : ArrVals} {L : KittenLayout} {ks : KittenState} {E : KittenSub}
@@ -1007,102 +1204,247 @@ private theorem refPart_pass2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hq2_lt : q2.toNat < ec.toNat := by assumption
-          have hq2_ne := hne_ec q2.toNat hpq2 hq2_lt
-          obtain ⟨hq2_inb, _, _, _, _, hkv2_inb⟩ :=
-            refPart_iter_bounds hpart0_ok hpart0_len hmcl_len hval_len hkext_len hkvals_ge
-              hknv_mv hknv_le_L hcv_le (by omega) hkext_get hkext_lt hpq2 hq2_lt hec_lt hq2_ne
-          have hq2_1 : (q2 + 1).toNat = q2.toNat + 1 := by have := hpart0_ok.1; grind
-          have hskip2 := refPassInv_skip hpq2 hp2
-          dsimp only [Rro, Rread] at hm2
-          unfold refPartPass2IterExpr
+          have hq2_1 : (q2 + 1).toNat = q2.toNat + 1 :=
+            Common.bv32_add1_bv_toNat (by have := hpart0_ok.1; omega)
+          refine refPart_filter_iter_wp (Rhdr ⋆ Ridle) rfl
+            (rfl : (2#8).toNat = (2 : BitVec 32).toNat)
+            hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok hknv_mv hknv_le_L
+            hkext_len hkvals_ge hkext_get hkext_lt hpq2 hq2_lt hec_lt
+            (hne_ec q2.toNat hpq2 hq2_lt) (by have := hstm.1; omega) hp2
+            (by dsimp only [Rro, Rread] at hm2; exact sep_cast hm2 (by simp only [sep_assoc])) ?_
+          intro o' nf' p2' m' hfin hm'
           sym =>
             fsteps_nogrp
             · ftactic => rw [hq2_1]; omega
             · ftactic =>
-                exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2_2,
-                  by rw [hq2_1]; exact hskip2, hm2⟩
-            · ftactic => rw [hq2_1]; omega
-            · ftactic =>
-                exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2_2,
-                  by rw [hq2_1]; exact hskip2, hm2⟩
-            · ftactic =>
-                refine wp_join_state
-                  (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) => (x.1, x.2.1, ()))
-                  (fun (o', nf', p2') m' =>
-                    RefPassInv part0 ks.vals 2#8 h.max_vars.toNat p.toNat out_mid.toNat
-                      (q2.toNat + 1) o'.toNat nf'.toNat p2_mid p2' ∧
-                    (array (t := i32) h.wsort p2' ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m')
-                  (fun _ _ _ hfin => by
-                    rw [Blocks.get_here]
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic => rw [hq2_1]; omega
-                      · ftactic =>
-                          exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, _,
-                            by rw [hq2_1]; exact hfin.1, hfin.2⟩)
-                  (fun Jk2 hJk2 => by
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          let idx := (part0[q2.toNat]'hq2_inb).toNat
-                          have hkv2 : ks.vals[idx]'hkv2_inb = 2#8 := by
-                            have hc : BitVec.setWidth 32 (ks.vals[idx]'hkv2_inb) = 2#32 := by
-                              assumption
-                            grind
-                          have := refPart_cnt_push_lt hpq2 hq2_lt hp2.2.2.1 hq2_inb hkv2_inb hkv2
-                          have hout2_lt : out2.toNat < 2 * h.max_vars.toNat := by
-                            have := hstm.1; have := hp2.2.1; omega
-                          exact refPart_store_push_wp (by rw [hp2.1]; exact hout2_lt) hm2
-                            fun m' hm' => hJk2 (out2 + 1, nf + 1, _) m'
-                              ⟨refPart_push_step hpart0_ok hmv_30 hpq2 hq2_lt hec_lt hq2_inb
-                                hkv2_inb hq2_ne hkv2 hp2 hout2_lt rfl, hm'⟩
-                      · ftactic => exact hJk2 (out2, nf, p2_2) m2 ⟨hskip2, hm2⟩)
+                exact ⟨by rw [hq2_1]; omega, by rw [hq2_1]; omega, p2', hfin,
+                  sep_cast hm' (by dsimp only [Rro, Rread]; simp only [sep_assoc])⟩
       · ftactic =>
           have hge : ¬(q2.toNat < ec.toNat) := by assumption
           have hq2_eq : q2.toNat = ec.toNat := by omega
           rw [hq2_eq] at hp2
-          have hec_p1 : (ec + 1).toNat = ec.toNat + 1 := by have := hpart0_ok.1; grind
+          have hec_p1 : (ec + 1).toNat = ec.toNat + 1 :=
+            Common.bv32_add1_bv_toNat (by have := hpart0_ok.1; omega)
           have hns_ec1 : swpPartNonSent part0 (ec + 1).toNat = swpPartNonSent part0 ec.toNat := by
             rw [hec_p1, swpPartNonSent_succ, List.getElem?_eq_getElem hec_inb]
             simp [hec_sent]
           have hS1_lt : ∀ r, S1 r → r < (ec + 1).toNat := fun r hr => by
             rw [hec_p1]; rcases hr with h1 | ⟨_, h2, _⟩ <;> omega
-          refine wp_join_state (fun x : BitVec 32 × List (BitVec 32) => (x.1, ()))
-            (fun (out_f, p2_f) m_f =>
-              (ec + 1).toNat ≤ part_n.toNat ∧
-              RefStageInv part0 ks.nv.toNat h.max_vars.toNat
-                (swpPartNonSent part0 (ec + 1).toNat) (fun r => r < (ec + 1).toNat) out_f p2_f ∧
-              (array (t := i32) h.wsort p2_f ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m_f)
-            (fun _ ⟨out_f, p2_f⟩ m_f ⟨hle_f, hst_f, hm_f⟩ => by
-              rw [Blocks.get_here]
-              sym =>
-                fsteps_nogrp
-                ftactic => exact hJ out_f p2_f m_f hle_f hst_f hm_f (by rw [hec_p1]; omega))
-            (fun Jf2 hJf2 => by
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have : nf = 1#32 := by assumption
-                    exact hJf2 (out2 - 1, p2_2) m2
-                      ⟨by rw [hec_p1]; omega,
-                       refPart_pass_le1_step (by rw [hns_ec1, hns_ec]; omega) hS1_lt hstm hp2
-                         (by have := hp2.2.1; grind), hm2⟩
-                · ftactic =>
-                    exact refPart_else_gt1_wp (by assumption) hm2
-                      (fun hgt => by
-                        rw [hp2.1]; have := hstm.1; have := hp2.2.1; have := hp2.2.2.1; omega)
-                      (fun hgt m' hm' =>
-                        hJf2 (out2 + 1, p2_2.set out2.toNat 0xFFFFFFFF#32) m'
-                          ⟨by rw [hec_p1]; omega,
-                           by rw [hec_p1]
-                              exact refPart_pass2_ge2 hpart0_ok hpec hec_lt hknv_mv
-                                (by rw [← hec_p1]; exact hns_ec1) hns_ec hns_ec_le hcnt_sum
-                                hstm hp2 hgt hmv_30, hm'⟩)
-                      (fun _ =>
-                        hJf2 (out2, p2_2) m2
-                          ⟨by rw [hec_p1]; omega,
-                           refPart_pass_le1_step (by rw [hns_ec1, hns_ec]; omega) hS1_lt hstm hp2
-                             (by have := hp2.2.1; grind), hm2⟩))
+          refine refPart_finish_pass_wp (ns2 := swpPartNonSent part0 (ec + 1).toNat)
+            (S2 := fun r => r < (ec + 1).toNat) Rro
+            (by rw [hns_ec1, hns_ec]; omega) hS1_lt hstm hp2
+            (fun hgt => ⟨by rw [hp2.1]; have := hstm.1; have := hp2.2.1; have := hp2.2.2.1; omega,
+              by rw [hec_p1]
+                 exact refPart_pass2_ge2 hpart0_ok hpec hec_lt hknv_mv
+                   (by rw [← hec_p1]; exact hns_ec1) hns_ec hns_ec_le hcnt_sum hstm hp2 hgt
+                   hmv_30⟩)
+            hm2 ?_
+          intro out_f p2_f m_f hst_f hm_f
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact hJ out_f p2_f m_f (by rw [hec_p1]; omega) hst_f hm_f (by rw [hec_p1]; omega)
+
+private theorem refPart_pass1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {h : FullHdr} {vs : ArrVals} {L : KittenLayout} {ks : KittenState} {E : KittenSub}
+    {part0 k_ext_sl p2 : List (BitVec 32)} {k_ext_ptr : BitVec 64}
+    {part_n p ec out_n : BitVec 32} {Rhdr Ridle : Mem 64 → Prop} {ml : Mem 64}
+    {Jouter : Cont [i32, i32]}
+    (hmv_30 : h.max_vars.toNat < 2 ^ 30) (hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat)
+    (hval_len : vs.values.length = 2 * h.max_vars.toNat)
+    (hmcl_len : vs.min_clr.length = h.max_vars.toNat)
+    (hpart0_len : part0.length = 2 * h.max_vars.toNat)
+    (hpart0_ok : SweepPartU32Ok ks.nv.toNat h.max_vars.toNat part_n.toNat part0)
+    (hpart_ns_le : swpPartNonSent part0 part_n.toNat ≤ ks.nv.toNat)
+    (hknv_mv : ks.nv.toNat ≤ h.max_vars.toNat) (hknv_le_L : ks.nv.toNat ≤ L.maxV)
+    (hkext_len : k_ext_sl.length = L.maxV) (hkvals_ge : 2 * ks.nv.toNat ≤ ks.vals.length)
+    (hkext_get : ∀ i < L.maxV,
+      k_ext_sl[i]?.getD 0#32 = vs.scratch_buf[1280 + L.maxV + i]?.getD 0#32)
+    (hkext_lt : ∀ kv < ks.nv.toNat,
+      (vs.scratch_buf[1280 + L.maxV + kv]?.getD 0#32).toNat < h.cur_vars.toNat)
+    (hpec : p.toNat ≤ ec.toNat) (hec_lt : ec.toNat < part_n.toNat)
+    (hec_inb : ec.toNat < part0.length) (hec_sent : part0[ec.toNat]'hec_inb = 0xFFFFFFFF#32)
+    (hne_ec : ∀ i, p.toNat ≤ i → i < ec.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32)
+    (hst0 : RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+      (swpPartNonSent part0 p.toNat) (fun r => r < p.toNat) out_n p2)
+    (hml : (array (t := i32) h.wsort p2 ⋆ array (t := i32) h.sim_sig part0 ⋆
+      ((array (t := i8) h.values vs.values ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
+        array (t := i32) k_ext_ptr k_ext_sl ⋆
+        array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals) ⋆
+        Rhdr ⋆ Ridle)) ml)
+    (hJ : ∀ (out_f : BitVec 32) (p2_f : List (BitVec 32)) (m_f : Mem 64),
+      (ec + 1).toNat ≤ part_n.toNat →
+      RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+        (swpPartNonSent part0 (ec + 1).toNat) (fun r => r < (ec + 1).toNat) out_f p2_f →
+      (array (t := i32) h.wsort p2_f ⋆ array (t := i32) h.sim_sig part0 ⋆
+        ((array (t := i8) h.values vs.values ⋆ array (t := i32) h.min_clr vs.min_clr ⋆
+          array (t := i32) k_ext_ptr k_ext_sl ⋆
+          array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals) ⋆
+          Rhdr ⋆ Ridle)) m_f →
+      part_n.toNat - (ec + 1).toNat < part_n.toNat - p.toNat →
+      Jouter (out_f, ec + 1, ()) m_f) :
+    wp Γ Q X
+      (refPartPass1Ast h.sim_sig h.values h.min_clr h.wsort k_ext_ptr
+        (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) out_n p ec Jouter) ml := by
+  have hns_ec := refPart_nonSent_class hpec hne_ec
+  have hns_ec_le : swpPartNonSent part0 ec.toNat ≤ ks.nv.toNat :=
+    Nat.le_trans (swpPartNonSent_mono (by omega)) hpart_ns_le
+  have hcnt_sum := refPartCountVal_sum_le part0 ks.vals hpec
+  let Rread : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
+    array (t := i32) h.min_clr vs.min_clr ⋆ array (t := i32) k_ext_ptr k_ext_sl ⋆
+    array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals
+  let Rro : Mem 64 → Prop := Rread ⋆ Rhdr ⋆ Ridle
+  unfold refPartPass1Ast
+  refine wp_loop_inv (ts := [i32, i32, i32])
+    (fun (out1, nt, q, ()) m1 =>
+      p.toNat ≤ q.toNat ∧ q.toNat ≤ ec.toNat ∧ ∃ p2_1,
+        RefPassInv part0 ks.vals 1#8 h.max_vars.toNat
+          p.toNat out_n.toNat q.toNat out1.toNat nt.toNat p2 p2_1 ∧
+        (array (t := i32) h.wsort p2_1 ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) m1)
+    (fun (_, _, q, ()) _ => ec.toNat - q.toNat) ?_ ?_
+  · intro _ hJ1
+    sym => fsteps_nogrp; ftactic =>
+      exact ⟨Nat.le_refl _, hpec, p2, refPassInv_init hst0.2.2.1, hml⟩
+  · rintro _ ⟨out1, nt, q, ⟨⟩⟩ m1 ⟨hpq, hqe, p2_1, hp1, hm1⟩ hJ1
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hq_lt : q.toNat < ec.toNat := by assumption
+          have hq1 : (q + 1).toNat = q.toNat + 1 :=
+            Common.bv32_add1_bv_toNat (by have := hpart0_ok.1; omega)
+          refine refPart_filter_iter_wp (Rhdr ⋆ Ridle) rfl
+            (rfl : (1#8).toNat = (1 : BitVec 32).toNat)
+            hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok hknv_mv hknv_le_L
+            hkext_len hkvals_ge hkext_get hkext_lt hpq hq_lt hec_lt
+            (hne_ec q.toNat hpq hq_lt) (by have := hst0.1; omega) hp1
+            (by dsimp only [Rro, Rread] at hm1; exact sep_cast hm1 (by simp only [sep_assoc])) ?_
+          intro o' nt' p2' m' hfin hm'
+          sym =>
+            fsteps_nogrp
+            · ftactic => rw [hq1]; omega
+            · ftactic =>
+                exact ⟨by rw [hq1]; omega, by rw [hq1]; omega, p2', hfin,
+                  sep_cast hm' (by dsimp only [Rro, Rread]; simp only [sep_assoc])⟩
+      · ftactic =>
+          have hq_eq : q.toNat = ec.toNat := by
+            have hge : ¬(q.toNat < ec.toNat) := by assumption
+            omega
+          rw [hq_eq] at hp1
+          let S1 : Nat → Prop := fun r =>
+            r < p.toNat ∨ (p.toNat ≤ r ∧ r < ec.toNat ∧
+              ks.vals[(part0[r]?.getD 0#32).toNat]?.getD 0#8 = 1#8)
+          refine refPart_finish_pass_wp
+            (ns2 :=
+              swpPartNonSent part0 p.toNat + refPartCountVal part0 ks.vals 1#8 p.toNat ec.toNat)
+            (S2 := S1) Rro (by omega)
+            (fun _ hr => Or.inl hr) hst0 hp1
+            (fun hgt => ⟨by rw [hp1.1]; have := hst0.1; have := hp1.2.1; have := hp1.2.2.1; omega,
+              refPart_pass1_ge2 hpart0_ok hpec hec_lt hknv_mv hns_ec hns_ec_le hcnt_sum hst0 hp1
+                hgt hmv_30⟩)
+            hm1 ?_
+          intro out_mid p2_mid m_mid hstm hm_mid
+          exact refPart_pass2_wp hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok hknv_mv
+            hknv_le_L hkext_len hkvals_ge hkext_get hkext_lt hpec hec_lt hec_inb hec_sent hne_ec
+            hns_ec hns_ec_le hcnt_sum hstm hm_mid hJ
+
+private theorem refPart_endc_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {pPart : BitVec 64} {part0 : List (BitVec 32)} {part_n p : BitVec 32}
+    (R1 : Mem 64 → Prop) {ml : Mem 64}
+    {kPass1 : Val i32 → Expr Val Cont [i32]}
+    (hp_lt : p.toNat < part_n.toNat)
+    (hpn_le : part_n.toNat ≤ part0.length)
+    (hpn_30 : part_n.toNat < 2 ^ 31)
+    (hpart_last : part0[part_n.toNat - 1]?.getD 0#32 = 0xFFFFFFFF#32)
+    (hml : (array (t := i32) pPart part0 ⋆ R1) ml)
+    (hk : ∀ (ec : BitVec 32) (hec_inb : ec.toNat < part0.length),
+      p.toNat ≤ ec.toNat → ec.toNat < part_n.toNat →
+      part0[ec.toNat]'hec_inb = 0xFFFFFFFF#32 →
+      (∀ i, p.toNat ≤ i → i < ec.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32) →
+      wp Γ Q X (kPass1 ec) ml) :
+    wp Γ Q X (refPartEndcSlice pPart p kPass1) ml := by
+  dsimp only [refPartEndcSlice]
+  refine wp_loop_inv (ts := [i32])
+    (fun (ec, ()) me =>
+      me = ml ∧ p.toNat ≤ ec.toNat ∧ ec.toNat < part_n.toNat ∧
+      ∀ i, p.toNat ≤ i → i < ec.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32)
+    (fun (ec, ()) _ => part_n.toNat - ec.toNat) ?_ ?_
+  · intro _ _; sym =>
+      fsteps_nogrp
+      ftactic => exact ⟨rfl, Nat.le_refl _, hp_lt, fun _ h1 h2 => by omega⟩
+  · rintro _ ⟨ec, ⟨⟩⟩ me ⟨hme, hpec, hec_lt, hne_ec⟩ _
+    rw [Blocks.get_here]; dsimp only; subst hme
+    have hec_inb : ec.toNat < part0.length := by omega
+    have hec_inb64 : (ec.setWidth 64).toNat < part0.length := by
+      rwa [Common.bv32_setWidth64_toNat]
+    have hec1 : (ec + 1).toNat = ec.toNat + 1 := Common.bv32_add1_bv_toNat (by omega)
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have _ := refPart_ec_ne_last hec_inb hpart_last (by assumption)
+          rw [hec1]; omega
+      · ftactic =>
+          have hne_v : part0[ec.toNat]'hec_inb ≠ 0xFFFFFFFF#32 := by assumption
+          have _ := refPart_ec_ne_last hec_inb hpart_last hne_v
+          refine ⟨rfl, by rw [hec1]; omega, by rw [hec1]; omega, fun i h1 h2 => ?_⟩
+          rw [hec1] at h2
+          by_cases hie : i = ec.toNat
+          · subst hie; rw [List.getElem?_eq_getElem hec_inb]; exact hne_v
+          · exact hne_ec i h1 (by omega)
+      · ftactic =>
+          exact hk ec hec_inb hpec hec_lt (by assumption) hne_ec
+
+private theorem refPart_head_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {hp : BitVec 64} {nv : BitVec 32} {h : FullHdr} {L : KittenLayout}
+    {R0 R1 : Mem 64 → Prop} {m : Mem 64}
+    {kSetup : Val i32 → Expr Val Cont [i32]}
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32)
+    (hmv_nat : L.mv32.toNat = L.maxV)
+    (hmv_nz : L.mv32 ≠ 0#32)
+    (hnv_L : nv.toNat ≤ L.maxV)
+    (hm : (Eq (h.At hp) ⋆ R0 ⋆ R1) m)
+    (hk : wp Γ Q X (kSetup L.mv32) m) :
+    wp Γ Q X (refPartHeadSlice hp nv kSetup) m := by
+  dsimp only [refPartHeadSlice]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
+      dsimp only [kittenMaxVarsSpec]
+      sym =>
+        fsteps_nogrp
+        ftactic => rw [hmv_eq]; exact hk
+
+private theorem refPart_perm_setup (A B C D E1 F G H1 I : Mem 64 → Prop) :
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I) = (A ⋆ B ⋆ (C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I)) := by
+  ac_rfl
+
+private theorem refPart_setup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
+    {hp pVals : BitVec 64} {mv kmv : BitVec 32} {h : FullHdr}
+    {khdr : List (BitVec 32)} (R1 : Mem 64 → Prop) {m : Mem 64}
+    {kOuter : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont [i32]}
+    (hkh_len : khdr.length = 32)
+    (h21 : ∀ hlt : 21 < khdr.length, khdr[21]'hlt = kmv)
+    (hpVals : (h.scratch_buf +
+        BitVec.setWidth 64 ((1280 : BitVec 32) + (mv <<< OfNat.ofNat 1)) * 4) +
+        BitVec.setWidth 64 ((32 : BitVec 32) + (10 : BitVec 32) * kmv) * 4 = pVals)
+    (hm : (Eq (h.At hp) ⋆
+      array (t := i32)
+        (h.scratch_buf + BitVec.setWidth 64 ((1280 : BitVec 32) + (mv <<< OfNat.ofNat 1)) * 4)
+        khdr ⋆ R1) m)
+    (hk : wp Γ Q X
+      (kOuter h.sim_sig h.wsort
+        (h.scratch_buf + BitVec.setWidth 64 ((1280 : BitVec 32) + mv) * 4#64)
+        h.values h.min_clr pVals) m) :
+    wp Γ Q X (refPartSetupSlice hp mv kOuter) m := by
+  dsimp only [refPartSetupSlice]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      simp only [Nat.add_sub_cancel_left]
+      rw [h21 (by omega), hpVals]
+      exact hk
 
 /-! ## WP Soundness Proof -/
 
@@ -1123,7 +1465,6 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
   have hmv_30 : h.max_vars.toNat < 2 ^ 30 := by
     have := hk.1.dense.max_vars_lt; unfold dimacsBound at this; omega
   have hcv_le : h.cur_vars.toNat ≤ h.max_vars.toNat := hk.1.dense.cur_vars_le
-  have hknv_mv' : ks.nv.toNat ≤ h.max_vars.toNat := hknv_mv
   have hmv_eq : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = L.mv32 :=
     sim_mv32_eq hk.2
   have hL : L.Valid := kittenLayoutOfCap_valid hk.2 hk.1.scratch_cap_lt
@@ -1131,252 +1472,87 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
   have hmv_nz : L.mv32 ≠ 0#32 := fun hz => by
     have : L.maxV = 0 := by rw [← hmv_nat, hz]; rfl
     have hge : 512 ≤ L.maxV := hL.1; omega
-  unfold Func.wp kissat_sweep_refine_partition_stack_body; sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hMaxV
-      dsimp only [kittenMaxVarsSpec]
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have hlt : kittenMaxVars h.scratch_cap.toNat % 2 ^ 64 % 2 ^ 32 < nv.toNat := by
-              assumption
-            have hmv_to : kittenMaxVars h.scratch_cap.toNat % 2 ^ 64 % 2 ^ 32 = L.maxV := by
-              have := congrArg BitVec.toNat hmv_eq; simpa [hmv_nat] using this
-            change nv.toNat ≤ L.maxV at hnv_L; omega
-        · ftactic =>
-            obtain ⟨_, hL_scr, hE, hkh_len, h21, hkext_len, hkext_get, hknv_le_L, hkvals_ge,
-              hk_split, hm_pre⟩ := refPart_unpack_setup hk hlen heff hknv_eff hm; clear hm
-            let part0 := swpUnpackU64List vs.sim_sig
-            have hpart0_len : part0.length = 2 * h.max_vars.toNat := by
-              rw [swpUnpackU64List_length, hsig_len]
-            have hpart0_ok := sweepPartStackOk_to_u32 hpart_ok
-            have hpart_ns_le := swpPartNonSent_le_ks_nv hpart0_ok
-            let k_pre := (vs.scratch_buf.take L.k6Base).take (1280 + L.maxV)
-            let k_ext_sl := (vs.scratch_buf.take L.k6Base).drop (1280 + L.maxV)
-            let k_ext_ptr := h.scratch_buf + BitVec.setWidth 64 ((1280 : BitVec 32) + L.mv32) * 4#64
-            let Ridle : Mem 64 → Prop := array (t := i32) h.scratch_buf k_pre ⋆
-              array (t := i32) (BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf) ks.flags ⋆
-              kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R
-            let Rread : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
-              array (t := i32) h.min_clr vs.min_clr ⋆ array (t := i32) k_ext_ptr k_ext_sl ⋆
-              array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals
-            let Rhdr : Mem 64 → Prop :=
-              Eq (h.At hp) ⋆ array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks)
-            let Rro : Mem 64 → Prop := Rread ⋆ Rhdr ⋆ Ridle
-            have hvl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) =
-                BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by grind
-            rw [hmv_eq, sim_kPtr_eq L hL h.scratch_buf]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                rw [h21 (by rw [hkh_len]; omega), swp_ptr_vals (L.kPtr h.scratch_buf) hE, hvl_addr]
-                have hm_loop0 : (array (t := i32) h.wsort vs.wsort ⋆
-                    array (t := i32) h.sim_sig part0 ⋆ Rro) m := refPart_pre_to_loop0 hm_pre
-                clear hm_pre
-                let OuterInv (out_n p : BitVec 32) (ml : Mem 64) : Prop :=
-                  p.toNat ≤ part_n.toNat ∧ ∃ p2 : List (BitVec 32),
-                    RefStageInv part0 ks.nv.toNat h.max_vars.toNat
-                      (swpPartNonSent part0 p.toNat) (fun r => r < p.toNat) out_n p2 ∧
-                    (array (t := i32) h.wsort p2 ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) ml
-                refine wp_loop_inv (ts := [i32, i32])
-                  (fun (out_n, p, ()) ml => OuterInv out_n p ml)
-                  (fun (_, p, ()) _ => part_n.toNat - p.toNat) ?_ ?_
-                · intro _ hJ; sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      exact ⟨Nat.zero_le _, vs.wsort,
-                        ⟨by simp [swpPartNonSent_zero], Or.inl rfl, hws_len,
-                          refPart_u32_zero _ _ _, fun _ h => absurd h (Nat.not_lt_zero _)⟩,
-                        hm_loop0⟩
-                · rintro _ ⟨out_n, p, ⟨⟩⟩ ml ⟨hp_le, p2, hst0, hml⟩ hJ
-                  rw [Blocks.get_here]; dsimp only
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hp_lt : p.toNat < part_n.toNat := by assumption
-                        have hpart_last := hpart0_ok.2.2.1 (by omega)
-                        refine wp_loop_inv (ts := [i32])
-                          (fun (ec, ()) me =>
-                            me = ml ∧ p.toNat ≤ ec.toNat ∧ ec.toNat < part_n.toNat ∧
-                            ∀ i, p.toNat ≤ i → i < ec.toNat → part0[i]?.getD 0#32 ≠ 0xFFFFFFFF#32)
-                          (fun (ec, ()) _ => part_n.toNat - ec.toNat) ?_ ?_
-                        · intro _ hJe; sym =>
-                            fsteps_nogrp
-                            ftactic => exact ⟨rfl, Nat.le_refl _, hp_lt, fun _ h1 h2 => by omega⟩
-                        · rintro _ ⟨ec, ⟨⟩⟩ me ⟨hme, hpec, hec_lt, hne_ec⟩ hJe
-                          rw [Blocks.get_here]; dsimp only; subst hme
-                          have hec_inb : ec.toNat < part0.length := by
-                            rw [hpart0_len]; have := hpart0_ok.1; omega
-                          have hec_inb64 : (ec.setWidth 64).toNat < part0.length := by grind
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                have hne_l := refPart_ec_ne_last hec_inb hpart_last (by assumption)
-                                have hec1 : (ec + 1).toNat = ec.toNat + 1 := by
-                                  have := hpart0_ok.1; grind
-                                rw [hec1]; omega
-                            · ftactic =>
-                                have hne_v : part0[ec.toNat]'hec_inb ≠ 0xFFFFFFFF#32 := by
-                                  assumption
-                                have hne_l := refPart_ec_ne_last hec_inb hpart_last hne_v
-                                have hec1 : (ec + 1).toNat = ec.toNat + 1 := by
-                                  have := hpart0_ok.1; grind
-                                refine ⟨rfl, by rw [hec1]; omega, by rw [hec1]; omega,
-                                  fun i h1 h2 => ?_⟩
-                                rw [hec1] at h2
-                                by_cases hie : i = ec.toNat
-                                · subst hie; rw [List.getElem?_eq_getElem hec_inb]; exact hne_v
-                                · exact hne_ec i h1 (by omega)
-                            · ftactic =>
-                                have hns_ec := refPart_nonSent_class hpec hne_ec
-                                have hns_ec_le : swpPartNonSent part0 ec.toNat ≤ ks.nv.toNat :=
-                                  Nat.le_trans (swpPartNonSent_mono (by omega)) hpart_ns_le
-                                have hcnt_sum := refPartCountVal_sum_le part0 ks.vals hpec
-                                refine wp_loop_inv (ts := [i32, i32, i32])
-                                  (fun (out1, nt, q, ()) m1 =>
-                                    p.toNat ≤ q.toNat ∧ q.toNat ≤ ec.toNat ∧ ∃ p2_1,
-                                      RefPassInv part0 ks.vals 1#8 h.max_vars.toNat
-                                        p.toNat out_n.toNat q.toNat out1.toNat nt.toNat p2 p2_1 ∧
-                                      (array (t := i32) h.wsort p2_1 ⋆
-                                        array (t := i32) h.sim_sig part0 ⋆ Rro) m1)
-                                  (fun (_, _, q, ()) _ => ec.toNat - q.toNat) ?_ ?_
-                                · intro _ hJ1
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      exact ⟨Nat.le_refl _, hpec, p2,
-                                        refPassInv_init hst0.2.2.1, hml⟩
-                                · rintro _ ⟨out1, nt, q, ⟨⟩⟩ m1 ⟨hpq, hqe, p2_1, hp1, hm1⟩ hJ1
-                                  rw [Blocks.get_here]; dsimp only
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hq_lt : q.toNat < ec.toNat := by assumption
-                                        have hq_ne := hne_ec q.toNat hpq hq_lt
-                                        obtain ⟨hq_inb, _, _, _, _, hkv_inb⟩ :=
-                                          refPart_iter_bounds hpart0_ok hpart0_len hmcl_len hval_len
-                                            hkext_len hkvals_ge hknv_mv hknv_le_L hcv_le (by omega)
-                                            hkext_get hkext_lt hpq hq_lt hec_lt hq_ne
-                                        have hq1 : (q + 1).toNat = q.toNat + 1 := by
-                                          have := hpart0_ok.1; grind
-                                        have hskip := refPassInv_skip hpq hp1
-                                        dsimp only [Rro, Rread] at hm1
-                                        sym =>
-                                          fsteps_nogrp
-                                          · ftactic => rw [hq1]; omega
-                                          · ftactic =>
-                                              exact ⟨by rw [hq1]; omega, by rw [hq1]; omega, p2_1,
-                                                by rw [hq1]; exact hskip, hm1⟩
-                                          · ftactic => rw [hq1]; omega
-                                          · ftactic =>
-                                              exact ⟨by rw [hq1]; omega, by rw [hq1]; omega, p2_1,
-                                                by rw [hq1]; exact hskip, hm1⟩
-                                          · ftactic =>
-                                              refine wp_join_state
-                                                (fun x : BitVec 32 × BitVec 32 × List (BitVec 32) =>
-                                                  (x.1, x.2.1, ()))
-                                                (fun (o', nt', p2') m' =>
-                                                  RefPassInv part0 ks.vals 1#8 h.max_vars.toNat
-                                                    p.toNat out_n.toNat (q.toNat + 1)
-                                                    o'.toNat nt'.toNat p2 p2' ∧
-                                                  (array (t := i32) h.wsort p2' ⋆
-                                                    array (t := i32) h.sim_sig part0 ⋆ Rro) m')
-                                                (fun _ _ _ hfin => by
-                                                  rw [Blocks.get_here]
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic => rw [hq1]; omega
-                                                    · ftactic =>
-                                                        exact ⟨by rw [hq1]; omega,
-                                                          by rw [hq1]; omega, _,
-                                                          by rw [hq1]; exact hfin.1, hfin.2⟩)
-                                                (fun Jk1 hJk1 => by
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        let idx := (part0[q.toNat]'hq_inb).toNat
-                                                        have hkv : ks.vals[idx]'hkv_inb = 1#8 := by
-                                                          have hc : BitVec.setWidth 32
-                                                              (ks.vals[idx]'hkv_inb) = 1#32 := by
-                                                            assumption
-                                                          grind
-                                                        have := refPart_cnt_push_lt hpq hq_lt
-                                                          hp1.2.2.1 hq_inb hkv_inb hkv
-                                                        have hout_lt :
-                                                            out1.toNat < 2 * h.max_vars.toNat := by
-                                                          have := hst0.1; have := hp1.2.1; omega
-                                                        exact refPart_store_push_wp
-                                                          (by rw [hp1.1]; exact hout_lt) hm1
-                                                          fun m' hm' =>
-                                                            hJk1 (out1 + 1, nt + 1, _) m'
-                                                              ⟨refPart_push_step hpart0_ok hmv_30
-                                                                hpq hq_lt hec_lt hq_inb hkv_inb
-                                                                hq_ne hkv hp1 hout_lt rfl, hm'⟩
-                                                    · ftactic =>
-                                                        exact hJk1 (out1, nt, p2_1) m1 ⟨hskip, hm1⟩)
-                                    · ftactic =>
-                                        have hq_eq : q.toNat = ec.toNat := by
-                                          have hge : ¬(q.toNat < ec.toNat) := by assumption
-                                          omega
-                                        rw [hq_eq] at hp1
-                                        let k_t :=
-                                          refPartCountVal part0 ks.vals 1#8 p.toNat ec.toNat
-                                        let S1 : Nat → Prop := fun r =>
-                                          r < p.toNat ∨ (p.toNat ≤ r ∧ r < ec.toNat ∧
-                                            ks.vals[(part0[r]?.getD 0#32).toNat]?.getD 0#8 = 1#8)
-                                        refine wp_join_state
-                                          (fun x : BitVec 32 × List (BitVec 32) => (x.1, ()))
-                                          (fun (out_mid, p2_mid) m_mid =>
-                                            RefStageInv part0 ks.nv.toNat h.max_vars.toNat
-                                              (swpPartNonSent part0 p.toNat + k_t) S1 out_mid
-                                              p2_mid ∧
-                                            (array (t := i32) h.wsort p2_mid ⋆
-                                              array (t := i32) h.sim_sig part0 ⋆ Rro) m_mid)
-                                          (fun _ (out_mid, p2_mid) m_mid ⟨hstm, hm_mid⟩ => by
-                                            rw [Blocks.get_here]
-                                            exact refPart_pass2_wp hmv_30 hcv_le hval_len hmcl_len
-                                              hpart0_len hpart0_ok hknv_mv hknv_le_L hkext_len
-                                              hkvals_ge hkext_get hkext_lt hpec hec_lt hec_inb
-                                              (by assumption) hne_ec hns_ec hns_ec_le hcnt_sum
-                                              hstm hm_mid fun out_f p2_f m_f hle_f hst_f hm_f hlt =>
-                                                hJ (out_f, ec + 1, ()) m_f hlt
-                                                  ⟨hle_f, p2_f, hst_f, hm_f⟩)
-                                          (fun Jf1 hJf1 => by
-                                            sym =>
-                                              fsteps_nogrp
-                                              · ftactic =>
-                                                  have : nt = 1#32 := by assumption
-                                                  exact hJf1 (out1 - 1, p2_1) m1
-                                                    ⟨refPart_pass_le1_step (by omega)
-                                                      (fun _ h => Or.inl h) hst0 hp1
-                                                      (by have := hp1.2.1; grind), hm1⟩
-                                              · ftactic =>
-                                                  exact refPart_else_gt1_wp (by assumption) hm1
-                                                    (fun hgt => by
-                                                      rw [hp1.1]; have := hst0.1; have := hp1.2.1
-                                                      have := hp1.2.2.1; omega)
-                                                    (fun hgt m' hm' =>
-                                                      hJf1 (out1 + 1, p2_1.set out1.toNat
-                                                        0xFFFFFFFF#32) m'
-                                                        ⟨refPart_pass1_ge2 hpart0_ok hpec hec_lt
-                                                          hknv_mv hns_ec hns_ec_le hcnt_sum hst0 hp1
-                                                          hgt hmv_30, hm'⟩)
-                                                    (fun hnt0 =>
-                                                      hJf1 (out1, p2_1) m1
-                                                        ⟨refPart_pass_le1_step (by omega)
-                                                          (fun _ h => Or.inl h) hst0 hp1
-                                                          (by have := hp1.2.1; grind), hm1⟩))
-                    · ftactic =>
-                        exact refPart_copy_loop_wp hmv_30 hst0.2.2.2.1.1 hpart0_len hst0.2.2.1 hml
-                          fun pt mc hpt_len hpt_eq hmc =>
-                            hQ out_n p2 (swpPackU32List pt) mc hst0.2.2.1
-                              (by rw [swpPackU32List_length, hpt_len]; omega)
-                              (sweepPartStackOk_of_u32 (by rw [hpt_len]; omega)
-                                (refPart_u32_eq_prefix hst0.2.2.2.1 hpt_eq))
-                              (refPart_repack_post hk hscr_len hpt_len hL hL_scr hk_split
-                                (by change (array _ _ ⋆ array _ _ ⋆ Rread ⋆ Rhdr ⋆ Ridle) mc
-                                    dsimp only [Rro] at hmc
-                                    exact sep_cast hmc (by simp only [sep_assoc])))
+  refine func_wp_eq (refPartTopAst_eq hp nv part_n) ?_
+  unfold refPartTopAst
+  refine refPart_head_wp hMaxV hmv_eq hmv_nat hmv_nz hnv_L hm ?_
+  obtain ⟨_, hL_scr, hE, hkh_len, h21, hkext_len, hkext_get, hknv_le_L, hkvals_ge,
+    hk_split, hm_pre⟩ := refPart_unpack_setup hk hlen heff hknv_eff hm; clear hm
+  let part0 := swpUnpackU64List vs.sim_sig
+  have hpart0_len : part0.length = 2 * h.max_vars.toNat := by
+    rw [swpUnpackU64List_length, hsig_len]
+  have hpart0_ok := sweepPartStackOk_to_u32 hpart_ok
+  have hpart_ns_le := swpPartNonSent_le_ks_nv hpart0_ok
+  let k_pre := (vs.scratch_buf.take L.k6Base).take (1280 + L.maxV)
+  let k_ext_sl := (vs.scratch_buf.take L.k6Base).drop (1280 + L.maxV)
+  let k_ext_ptr := h.scratch_buf + BitVec.setWidth 64 ((1280 : BitVec 32) + L.mv32) * 4#64
+  let Ridle : Mem 64 → Prop := array (t := i32) h.scratch_buf k_pre ⋆
+    array (t := i32) (BitVec.ofNat 64 (E.oFlags * 4) + L.kPtr h.scratch_buf) ks.flags ⋆
+    kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R
+  let Rread : Mem 64 → Prop := array (t := i8) h.values vs.values ⋆
+    array (t := i32) h.min_clr vs.min_clr ⋆ array (t := i32) k_ext_ptr k_ext_sl ⋆
+    array (t := i8) (BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf) ks.vals
+  let Rhdr : Mem 64 → Prop :=
+    Eq (h.At hp) ⋆ array (t := i32) (L.kPtr h.scratch_buf) (kittenHdrWords ks)
+  let Rro : Mem 64 → Prop := Rread ⋆ Rhdr ⋆ Ridle
+  have hvl_addr : L.kPtr h.scratch_buf + BitVec.ofNat 64 (4 * E.oVals) =
+      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by
+    rw [Nat.mul_comm 4 E.oVals, BitVec.add_comm]
+  have hkPtr : h.scratch_buf +
+      BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< OfNat.ofNat 1)) * 4 =
+      L.kPtr h.scratch_buf := sim_kPtr_eq L hL h.scratch_buf
+  have hpVals : (h.scratch_buf +
+      BitVec.setWidth 64 ((1280 : BitVec 32) + (L.mv32 <<< OfNat.ofNat 1)) * 4) +
+      BitVec.setWidth 64 ((32 : BitVec 32) + (10 : BitVec 32) * E.mv32) * 4 =
+      BitVec.ofNat 64 (E.oVals * 4) + L.kPtr h.scratch_buf := by
+    rw [hkPtr]; exact (swp_ptr_vals (L.kPtr h.scratch_buf) hE).trans hvl_addr
+  unfold refPartSetupAst
+  refine refPart_setup_wp _ hkh_len h21 hpVals
+    (by rw [hkPtr]; exact sep_cast hm_pre (refPart_perm_setup _ _ _ _ _ _ _ _ _)) ?_
+  have hm_loop0 : (array (t := i32) h.wsort vs.wsort ⋆
+      array (t := i32) h.sim_sig part0 ⋆ Rro) m := refPart_pre_to_loop0 hm_pre
+  clear hm_pre
+  unfold refPartOuterAst; dsimp only [refPartOuterSlice]
+  refine wp_loop_inv (ts := [i32, i32])
+    (fun (out_n, p, ()) ml =>
+      p.toNat ≤ part_n.toNat ∧ ∃ p2 : List (BitVec 32),
+        RefStageInv part0 ks.nv.toNat h.max_vars.toNat
+          (swpPartNonSent part0 p.toNat) (fun r => r < p.toNat) out_n p2 ∧
+        (array (t := i32) h.wsort p2 ⋆ array (t := i32) h.sim_sig part0 ⋆ Rro) ml)
+    (fun (_, p, ()) _ => part_n.toNat - p.toNat) ?_ ?_
+  · intro _ _; sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact ⟨Nat.zero_le _, vs.wsort,
+          ⟨by simp [swpPartNonSent_zero], Or.inl rfl, hws_len,
+            refPart_u32_zero _ _ _, fun _ h => absurd h (Nat.not_lt_zero _)⟩,
+          hm_loop0⟩
+  · rintro Jouter ⟨out_n, p, ⟨⟩⟩ ml ⟨hp_le, p2, hst0, hml⟩ hJ
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hp_lt : p.toNat < part_n.toNat := by assumption
+          unfold refPartEndcAst
+          refine refPart_endc_wp (array (t := i32) h.wsort p2 ⋆ Rro) hp_lt
+            (by rw [hpart0_len]; exact hpart0_ok.1)
+            (by have := hpart0_ok.1; omega) (hpart0_ok.2.2.1 (by omega))
+            (sep_cast hml (by ac_rfl)) ?_
+          intro ec hec_inb hpec hec_lt hec_sent hne_ec
+          exact refPart_pass1_wp hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok
+            hpart_ns_le hknv_mv hknv_le_L hkext_len hkvals_ge hkext_get hkext_lt
+            hpec hec_lt hec_inb hec_sent hne_ec hst0 hml
+            fun out_f p2_f m_f hle_f hst_f hm_f hlt =>
+              hJ (out_f, ec + 1, ()) m_f hlt ⟨hle_f, p2_f, hst_f, hm_f⟩
+      · ftactic =>
+          exact refPart_copy_loop_wp hmv_30 hst0.2.2.2.1.1 hpart0_len hst0.2.2.1 hml
+            fun pt mc hpt_len hpt_eq hmc =>
+              hQ out_n p2 (swpPackU32List pt) mc hst0.2.2.1
+                (by rw [swpPackU32List_length, hpt_len]; omega)
+                (sweepPartStackOk_of_u32 (by rw [hpt_len]; omega)
+                  (refPart_u32_eq_prefix hst0.2.2.2.1 hpt_eq))
+                (refPart_repack_post hk hscr_len hpt_len hL hL_scr hk_split
+                  (by change (array _ _ ⋆ array _ _ ⋆ Rread ⋆ Rhdr ⋆ Ridle) mc
+                      dsimp only [Rro] at hmc
+                      exact sep_cast hmc (by simp only [sep_assoc])))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

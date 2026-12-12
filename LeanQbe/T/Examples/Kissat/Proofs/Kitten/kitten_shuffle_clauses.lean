@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shrink
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K3Shuffle
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -25,12 +26,13 @@ Proves `Func.wp Γ kitten_shuffle_clauses_body` against `kittenShuffleClausesSpe
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
@@ -669,11 +671,39 @@ private theorem k3sh_queue_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           exact k3sh_qlink_next_wp hm0' hsh.hdrTail_len hsh.qnext_len hnv_eff
             (fun qf1 qn1 m1 hqn1 hm1 => hJ1 (qf1, qn1) m1 ⟨hqn1, hm1⟩)
 
-public theorem kitten_shuffle_clauses_wp (Γ : Env)
-    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec) :
-    ∀ args m Q X, kittenShuffleClausesSpec args m Q X →
-      Func.wp Γ kitten_shuffle_clauses_body args m Q X := by
-  rintro ⟨hp, seed, ⟨⟩⟩ m0 Q X ⟨P, h, scr, R, hpre, hm0, hQ⟩
+private c0_subexpr_slice! k3shEntrySub from kitten_shuffle_clauses_body at []
+  cut [k_main at [to_jnz, jnzF, to_jnz, jnzF, to_group]]
+
+private theorem k3sh_entry_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {P : (Nat → Bool) → Prop} {h : FullHdr} {hp : BitVec 64}
+    {scr : List (BitVec 32)} {R : Mem 64 → Prop} {m0 : Mem 64}
+    {k_main : Val i64 → Val i32 → Val i64 → Val i64 → Val i64 → Val i64 →
+      Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont []}
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
+    (hpre : KittenShufflePre P h scr)
+    (hm0 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R) m0)
+    (hQ : ∀ (scr' : List (BitVec 32)) (m' : Mem 64),
+      KittenShufflePost P h scr scr' →
+      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr' ⋆ R) m' →
+      Q () m')
+    (hMain :
+      let L := kittenLayoutOfCap h.scratch_cap.toNat
+      let ks0 := kittenStateOfScratch L scr
+      let E := kittenSubOf L ks0.max_v.toNat
+      let kPtr := L.kPtr h.scratch_buf
+      L.Valid → E.Valid → KittenInv E.cap P ks0 → ks0.max_v = E.mv32 →
+      K3ShuffleMem E kPtr ks0
+        (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)) m0 →
+      wp Γ Q X (k_main kPtr ks0.nv
+        (kPtr + BitVec.ofNat 64 (4 * E.oQPrev))
+        (kPtr + BitVec.ofNat 64 (4 * E.oQNext))
+        (kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
+        (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+        (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+        (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
+        (kPtr + BitVec.ofNat 64 (4 * E.oUnits))
+        (kPtr + BitVec.ofNat 64 (4 * E.oArena))) m0) :
+    wp Γ Q X (k3shEntrySub hp k_main) m0 := by
   let L := kittenLayoutOfCap h.scratch_cap.toNat
   let ks0 := kittenStateOfScratch L scr
   let E := kittenSubOf L ks0.max_v.toNat
@@ -689,7 +719,7 @@ public theorem kitten_shuffle_clauses_wp (Γ : Env)
       L.mv32 := kittenHdr_mv32_eq hpre.scr_ge
   let Rtail := Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)
   have hm1 : K3ShuffleMem E kPtr ks0 Rtail m0 := k3sh_mem_in hpre hm0
-  dsimp only [Func.wp, kitten_shuffle_clauses_body]
+  unfold k3shEntrySub
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -730,137 +760,141 @@ public theorem kitten_shuffle_clauses_wp (Γ : Env)
                         k1_ptr_cloff_step kPtr hE, k1_ptr_clsz_step kPtr hE,
                         k1_ptr_units_step kPtr hE, k1_ptr_arena_step kPtr hE]
                       simp only [k1_ptr_wtail_step kPtr hE]
-                      let restW : Val i64 → Expr Val Cont [] := fun rngW =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) }
-                          fun p_87 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_87.fst, Arg.imm 4, ()) } fun p_88 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var kPtr, Arg.var p_88.fst, ()) } fun p_89 =>
-                        Expr.load i32 (Arg.var p_89.fst) fun ld =>
-                        k3shUnitsLoopExpr (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ld rngW
-                      let restQ : Val i64 → Expr Val Cont [] := fun rngQ =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 9, ()) }
-                          fun p_2 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_2.fst, Arg.imm 4, ()) } fun p_3 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var kPtr, Arg.var p_3.fst, ()) } fun p_4 =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 8, ()) }
-                          fun p_5 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_5.fst, Arg.imm 4, ()) } fun p_6 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var kPtr, Arg.var p_6.fst, ()) } fun p_7 =>
-                        Expr.load i32 (Arg.var p_7.fst) fun ld =>
-                        Expr.store (Arg.var ld) (Arg.var p_4.fst) (
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 13, ()) }
-                          fun p_8 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_8.fst, Arg.imm 4, ()) } fun p_9 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var kPtr, Arg.var p_9.fst, ()) } fun p_10 =>
-                        Expr.load i32 (Arg.var p_10.fst) fun ld =>
-                        Expr.let_
-                          { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 14, ()) }
-                          fun p_11 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.mul i64,
-                            args := (Arg.var p_11.fst, Arg.imm 4, ()) } fun p_12 =>
-                        Expr.let_
-                          { sig := [i64, i64], code := OpCode.add i64,
-                            args := (Arg.var kPtr, Arg.var p_12.fst, ()) } fun p_13 =>
-                        Expr.load i32 (Arg.var p_13.fst) fun ld_1 =>
-                        Expr.let_
-                          { sig := [i32, i32], code := OpCode.sub i32,
-                            args := (Arg.var ld_1, Arg.var ld, ()) } fun p_14 =>
-                        Expr.let_
-                          { sig := [i32, i32], code := OpCode.shl i32,
-                            args := (Arg.var ks0.nv, Arg.imm 1, ()) } fun p_15 =>
-                        k3shWatchesLoopExpr
-                          (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
-                          (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
-                          (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
-                          (kPtr + BitVec.ofNat 64 (4 * E.oArena))
-                          ld p_14.fst p_15.fst rngQ restW)
-                      change wp Γ Q X
-                        (k3shQueueLoopExpr kPtr (kPtr + BitVec.ofNat 64 (4 * E.oQPrev))
-                          (kPtr + BitVec.ofNat 64 (4 * E.oQNext))
-                          (kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
-                          ks0.nv seed restQ) m0
-                      refine k3sh_queue_loop_wp hE hinv hmv rfl hm1 ?_
-                      intro rng1 ks1 m1 hinv1 hmv1 hna1 hnv1 hnc1 hac1 hal1 hht1 hm_q
-                      dsimp only [restQ]
-                      have hsh1 := kittenInv_shapes_at hE hinv1 hmv1
-                      have hkh1 : (kittenHdrWords ks1).length = 32 :=
-                        kittenHdrWords_length hsh1.hdrTail_len
-                      have h1_8 : (kittenHdrWords ks1)[8] = ks1.qlast := rfl
-                      have hinv1' : KittenInv E.cap P { ks1 with qsearch := ks1.qlast } :=
-                        k3_queue_preserves_inv hE hinv1 hmv1 hsh1.qprev_len hsh1.qnext_len
-                          hsh1.qstampArr_len
-                      unfold K3ShuffleMem at hm_q
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          rename_i pk_qs hpk_qs _ hm_qs
-                          have hkh2 :
-                              (kittenHdrWords { ks1 with qsearch := ks1.qlast }).length = 32 :=
-                            kittenHdrWords_length hsh1.hdrTail_len
-                          have h13 : pk_qs[52 / 4] = ks1.alen := by
-                            simp only [hpk_qs, show 52 / 4 = 13 from rfl, show 36 / 4 = 9 from rfl]
-                            rw [List.getElem_set_ne (by decide)]; rfl
-                          have h14 : pk_qs[56 / 4] = ks1.acap := by
-                            simp only [hpk_qs, show 56 / 4 = 14 from rfl, show 36 / 4 = 9 from rfl]
-                            rw [List.getElem_set_ne (by decide)]; rfl
-                          rw [hpk_qs, h1_8, k3sh_hdr_set_qsearch] at hm_qs
-                          simp only [h13, h14]
-                          have heff_b := kittenSub_effV_bounds hE
-                          have hcl1 := kittenInv_clauses_at hE hinv1 hmv1
-                          have hnv_le0 : ks0.nv.toNat ≤ E.effV := by rw [← hnv1]; exact hcl1.nv_le
-                          have hshl1 : (ks0.nv <<< (1 : Nat)) = 2#32 * ks0.nv := by
-                            apply BitVec.eq_of_toNat_eq
-                            rw [BitVec.toNat_shiftLeft, BitVec.toNat_mul,
-                              show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.shiftLeft_eq,
-                              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-                            omega
-                          rw [hshl1]
-                          refine k3sh_watches_loop_wp hE hinv1' hmv1 rfl rfl
-                            (congrArg (2#32 * ·) hnv1.symm) hm_qs
-                            (fun rng2 ks3 m3 hinv3 hmv3 hna3 hnv3 hnc3 hac3 hal3 hht3 hm_w => ?_)
-                          have hsh3 := kittenInv_shapes_at hE hinv3 hmv3
-                          have hkh3 : (kittenHdrWords ks3).length = 32 :=
-                            kittenHdrWords_length hsh3.hdrTail_len
-                          have h3_29 : (kittenHdrWords ks3)[29] = ks3.hdrTail[4]?.getD 0#32 :=
-                            Option.some.inj
-                              ((List.getElem?_eq_getElem (by rw [hkh3]; decide)).symm.trans
-                                (k3sh_hdr_29 ks3 hsh3.hdrTail_len))
-                          dsimp only [restW]
-                          unfold K3ShuffleMem at hm_w
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              have h116 :
-                                  (kittenHdrWords ks3)[116 / 4] = ks3.hdrTail[4]?.getD 0#32 :=
-                                h3_29
-                              rw [h116]
-                              refine k3sh_units_loop_wp hE hinv3 hmv3 hm_w
-                                (fun ks4 m4 hinv4 hmv4 hna4 hnv4 hnc4 hac4 _ hm_u => ?_)
-                              exact k3sh_post_finish hpre hQ ks4 _ hinv4 hmv4
-                                (by rw [hna4, hna3, hna1]; exact hpre.nassump_zero)
-                                (hnv4.trans (hnv3.trans hnv1))
-                                (hnc4.trans (hnc3.trans hnc1))
-                                (hac4.trans (hac3.trans hac1)) hm_u
+                      exact hMain hL hE hinv hmv hm1
+
+public theorem kitten_shuffle_clauses_wp (Γ : Env)
+    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec) :
+    ∀ args m Q X, kittenShuffleClausesSpec args m Q X →
+      Func.wp Γ kitten_shuffle_clauses_body args m Q X := by
+  rintro ⟨hp, seed, ⟨⟩⟩ m0 Q X ⟨P, h, scr, R, hpre, hm0, hQ⟩
+  rw [Func.wp, k3shEntrySub_eq]
+  refine k3sh_entry_wp hMaxV hpre hm0 hQ ?_
+  intro L ks0 E kPtr _hL hE hinv hmv hm1
+  let restW : Val i64 → Expr Val Cont [] := fun rngW =>
+    Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 29, ()) }
+      fun p_87 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_87.fst, Arg.imm 4, ()) } fun p_88 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var kPtr, Arg.var p_88.fst, ()) } fun p_89 =>
+    Expr.load i32 (Arg.var p_89.fst) fun ld =>
+    k3shUnitsLoopExpr (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ld rngW
+  let restQ : Val i64 → Expr Val Cont [] := fun rngQ =>
+    Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 9, ()) }
+      fun p_2 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_2.fst, Arg.imm 4, ()) } fun p_3 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var kPtr, Arg.var p_3.fst, ()) } fun p_4 =>
+    Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 8, ()) }
+      fun p_5 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_5.fst, Arg.imm 4, ()) } fun p_6 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var kPtr, Arg.var p_6.fst, ()) } fun p_7 =>
+    Expr.load i32 (Arg.var p_7.fst) fun ld =>
+    Expr.store (Arg.var ld) (Arg.var p_4.fst) (
+    Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 13, ()) }
+      fun p_8 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_8.fst, Arg.imm 4, ()) } fun p_9 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var kPtr, Arg.var p_9.fst, ()) } fun p_10 =>
+    Expr.load i32 (Arg.var p_10.fst) fun ld =>
+    Expr.let_
+      { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 14, ()) }
+      fun p_11 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.mul i64,
+        args := (Arg.var p_11.fst, Arg.imm 4, ()) } fun p_12 =>
+    Expr.let_
+      { sig := [i64, i64], code := OpCode.add i64,
+        args := (Arg.var kPtr, Arg.var p_12.fst, ()) } fun p_13 =>
+    Expr.load i32 (Arg.var p_13.fst) fun ld_1 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.sub i32,
+        args := (Arg.var ld_1, Arg.var ld, ()) } fun p_14 =>
+    Expr.let_
+      { sig := [i32, i32], code := OpCode.shl i32,
+        args := (Arg.var ks0.nv, Arg.imm 1, ()) } fun p_15 =>
+    k3shWatchesLoopExpr
+      (kPtr + BitVec.ofNat 64 (4 * E.oWHead))
+      (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+      (kPtr + BitVec.ofNat 64 (4 * E.oWTail))
+      (kPtr + BitVec.ofNat 64 (4 * E.oArena))
+      ld p_14.fst p_15.fst rngQ restW)
+  change wp Γ Q X
+    (k3shQueueLoopExpr kPtr (kPtr + BitVec.ofNat 64 (4 * E.oQPrev))
+      (kPtr + BitVec.ofNat 64 (4 * E.oQNext))
+      (kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
+      ks0.nv seed restQ) m0
+  refine k3sh_queue_loop_wp hE hinv hmv rfl hm1 ?_
+  intro rng1 ks1 m1 hinv1 hmv1 hna1 hnv1 hnc1 hac1 _hal1 _hht1 hm_q
+  dsimp only [restQ]
+  have hsh1 := kittenInv_shapes_at hE hinv1 hmv1
+  have hkh1 : (kittenHdrWords ks1).length = 32 :=
+    kittenHdrWords_length hsh1.hdrTail_len
+  have h1_8 : (kittenHdrWords ks1)[8] = ks1.qlast := rfl
+  have hinv1' : KittenInv E.cap P { ks1 with qsearch := ks1.qlast } :=
+    k3_queue_preserves_inv hE hinv1 hmv1 hsh1.qprev_len hsh1.qnext_len
+      hsh1.qstampArr_len
+  unfold K3ShuffleMem at hm_q
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i pk_qs hpk_qs _ hm_qs
+      have hkh2 :
+          (kittenHdrWords { ks1 with qsearch := ks1.qlast }).length = 32 :=
+        kittenHdrWords_length hsh1.hdrTail_len
+      rw [hpk_qs, h1_8, k3sh_hdr_set_qsearch] at hm_qs
+      have h13 : (kittenHdrWords { ks1 with qsearch := ks1.qlast })[52 / 4] = ks1.alen := rfl
+      have h14 : (kittenHdrWords { ks1 with qsearch := ks1.qlast })[56 / 4] = ks1.acap := rfl
+      try simp only [h1_8, k3sh_hdr_set_qsearch, h13, h14]
+      have heff_b := kittenSub_effV_bounds hE
+      have hcl1 := kittenInv_clauses_at hE hinv1 hmv1
+      have hnv_le0 : ks0.nv.toNat ≤ E.effV := by rw [← hnv1]; exact hcl1.nv_le
+      have hshl1 : (ks0.nv <<< (1 : Nat)) = 2#32 * ks0.nv := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_shiftLeft, BitVec.toNat_mul,
+          show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.shiftLeft_eq,
+          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+        omega
+      rw [hshl1]
+      refine k3sh_watches_loop_wp hE hinv1' hmv1 rfl rfl
+        (congrArg (2#32 * ·) hnv1.symm) hm_qs
+        (fun rng2 ks3 m3 hinv3 hmv3 hna3 hnv3 hnc3 hac3 _hal3 _hht3 hm_w => ?_)
+      have hsh3 := kittenInv_shapes_at hE hinv3 hmv3
+      have hkh3 : (kittenHdrWords ks3).length = 32 :=
+        kittenHdrWords_length hsh3.hdrTail_len
+      have h3_29 : (kittenHdrWords ks3)[29] = ks3.hdrTail[4]?.getD 0#32 :=
+        Option.some.inj
+          ((List.getElem?_eq_getElem (by rw [hkh3]; decide)).symm.trans
+            (k3sh_hdr_29 ks3 hsh3.hdrTail_len))
+      dsimp only [restW]
+      unfold K3ShuffleMem at hm_w
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          have h116 : (kittenHdrWords ks3)[116 / 4] = ks3.hdrTail[4]?.getD 0#32 := h3_29
+          rw [h116]
+          refine k3sh_units_loop_wp hE hinv3 hmv3 hm_w
+            (fun ks4 m4 hinv4 hmv4 hna4 hnv4 hnc4 hac4 _ hm_u => ?_)
+          exact k3sh_post_finish hpre hQ ks4 _ hinv4 hmv4
+            (by rw [hna4, hna3, hna1]; exact hpre.nassump_zero)
+            (hnv4.trans (hnv3.trans hnv1))
+            (hnc4.trans (hnc3.trans hnc1))
+            (hac4.trans (hac3.trans hac1)) hm_u
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

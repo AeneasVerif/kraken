@@ -66,20 +66,12 @@ public theorem ConeHdrState.refl (h0 : FullHdr) : ConeHdrState h0 h0 := by
   cases h0; rfl
 
 public theorem ConeHdrState.set_arena_garbage {h0 h : FullHdr} (hh : ConeHdrState h0 h)
-    (ag : BitVec 64) : ConeHdrState h0 (h.set_arena_garbage ag) := by
-  refine ⟨?_⟩
-  have he := hh.eq
-  cases h0; cases h
-  simp only [FullHdr.set_arena_garbage, FullHdr.set_num_irred, FullHdr.mk.injEq] at he ⊢
-  grind
+    (ag : BitVec 64) : ConeHdrState h0 (h.set_arena_garbage ag) :=
+  ⟨by rw [hh.eq]; rfl⟩
 
 public theorem ConeHdrState.set_num_irred {h0 h : FullHdr} (hh : ConeHdrState h0 h)
-    (ni : BitVec 64) : ConeHdrState h0 (h.set_num_irred ni) := by
-  refine ⟨?_⟩
-  have he := hh.eq
-  cases h0; cases h
-  simp only [FullHdr.set_arena_garbage, FullHdr.set_num_irred, FullHdr.mk.injEq] at he ⊢
-  grind
+    (ni : BitVec 64) : ConeHdrState h0 (h.set_num_irred ni) :=
+  ⟨by rw [hh.eq]; rfl⟩
 
 public theorem ConeHdrState.cfgEq {h0 h : FullHdr} (hh : ConeHdrState h0 h) : h0.CfgEq h := by
   rw [hh.eq]; rfl
@@ -162,9 +154,6 @@ public theorem ConeHdrState.ptrs {h0 h : FullHdr} (hh : ConeHdrState h0 h) :
   vs.watch_stk = vs0.watch_stk ∧ vs.repr = vs0.repr ∧
   ∀ a : ArrayFieldTag, a ∉ sweepConeArrs → vs a = vs0 a
 
-public theorem coneRoEq_refl (vs0 : ArrVals) : ConeRoEq vs0 vs0 :=
-  ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
-
 public theorem coneRoEq_set {vs0 vs : ArrVals} (h : ConeRoEq vs0 vs)
     (t : ArrayFieldTag) (ht : t ∈ sweepConeArrs)
     (hne : t ≠ .values ∧ t ≠ .watch_vec ∧ t ≠ .watch_stk ∧ t ≠ .repr)
@@ -239,33 +228,6 @@ public theorem cone_arrSet_carve_addImp (h : FullHdr) (vs : ArrVals) :
   simpa only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
     sep_assoc] using h1
 
-public theorem cone_arrSet_carve_init (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepConeArrs vs =
-      (array (t := i32) h.glue_used vs.glue_used ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
-       ArrSet h [.values, .flags, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk,
-         .shrink_stk, .work_stk1, .tarjan_mark] vs) := by
-  have h1 := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs)
-    [.glue_used, .scratch_buf] (by decide) sweepConeArrs_nodup (by decide)
-  have hf : sweepConeArrs.filter (· ∉ [.glue_used, .scratch_buf]) =
-      [.values, .flags, .tmp_lits, .watch_vec, .repr, .arena, .watch_stk,
-       .shrink_stk, .work_stk1, .tarjan_mark] := by decide
-  rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
-
-public theorem cone_arrSet_carve_fwdMark (h : FullHdr) (vs : ArrVals) :
-    ArrSet h sweepConeArrs vs =
-      (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
-       array (t := i32) h.flags vs.flags ⋆
-       ArrSet h [.tmp_lits, .watch_vec, .repr, .watch_stk, .shrink_stk,
-         .work_stk1, .tarjan_mark, .glue_used, .scratch_buf] vs) := by
-  have h1 := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs)
-    [.arena, .values, .flags] (by decide) sweepConeArrs_nodup (by decide)
-  have hf : sweepConeArrs.filter (· ∉ [.arena, .values, .flags]) =
-      [.tmp_lits, .watch_vec, .repr, .watch_stk, .shrink_stk,
-       .work_stk1, .tarjan_mark, .glue_used, .scratch_buf] := by decide
-  rw [hf] at h1
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using h1
-
 /-! ## 2. V2 Cone Invariants (`ConeSwRefsOk`, `ConeGuOk`, `ConeInv`, `ConeBase`, `ConeSavedBase`) -/
 
 /-- Every recorded `PH_SWEPT` clause ref in `shrink_stk[0 ..< sw_n)` is a valid arena ref. -/
@@ -274,7 +236,7 @@ public structure ConeSwRefsOk (h0 : FullHdr) (vs0 vs : ArrVals) (sw_n : BitVec 6
   mem_refs : ∀ i < sw_n.toNat,
     (vs.shrink_stk[i]?.getD 0#32).toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat
 
-public theorem coneSwRefsOk_zero (h0 : FullHdr) (vs0 vs : ArrVals) :
+private theorem coneSwRefsOk_zero (h0 : FullHdr) (vs0 vs : ArrVals) :
     ConeSwRefsOk h0 vs0 vs 0#64 :=
   ⟨Nat.zero_le _, fun _ hi => by simp at hi⟩
 
@@ -307,7 +269,7 @@ public structure ConeGuOk (h0 : FullHdr) (vs0 vs : ArrVals) : Prop where
     (vs.glue_used[swpGuImported]?.getD 0#32).toNat ≤ (vs.glue_used[swpGuHwm]?.getD 0#32).toNat
 
 /-- Pure power-of-2 doubling cap helper matching `kissat_sweep_add_cone`'s `mv_alloc` loop. -/
-@[expose] public def sweepConeNextPow2 (cap lim cur : Nat) : Nat :=
+@[expose] public noncomputable def sweepConeNextPow2 (cap lim cur : Nat) : Nat :=
   if h : 0 < cur ∧ cur < cap ∧ cur < lim then
     sweepConeNextPow2 cap lim (cur * 2)
   else if lim < cur then lim else cur
@@ -326,7 +288,7 @@ public theorem sweepConeNextPow2_stop (cap lim cur : Nat)
   unfold sweepConeNextPow2
   exact dite_eq_right h
 
-public theorem sweepConeNextPow2_bounds (cap lim cur : Nat) (hpos : 0 < cur) (hle : cur ≤ lim) :
+private theorem sweepConeNextPow2_bounds (cap lim cur : Nat) (hpos : 0 < cur) (hle : cur ≤ lim) :
     cur ≤ sweepConeNextPow2 cap lim cur ∧ sweepConeNextPow2 cap lim cur ≤ lim := by
   fun_induction sweepConeNextPow2 cap lim cur with
   | case1 cur h ih =>
@@ -341,7 +303,7 @@ public theorem sweepConeNextPow2_bounds (cap lim cur : Nat) (hpos : 0 < cur) (hl
   | case3 cur _ _ => exact ⟨Nat.le_refl _, hle⟩
 
 /-- Pure right-sized Kitten variable allocation `mv_alloc` computed by `kissat_sweep_add_cone`. -/
-@[expose] public def sweepConeMvAlloc (h0 : FullHdr) (vs0 : ArrVals) : Nat :=
+@[expose] public noncomputable def sweepConeMvAlloc (h0 : FullHdr) (vs0 : ArrVals) : Nat :=
   let mv := kittenMaxVars h0.scratch_cap.toNat
   let comp := min (vs0.glue_used[swpGuCompleted]?.getD 0#32).toNat 5
   let vlim := 256 * 2 ^ comp
@@ -505,7 +467,7 @@ public structure ConeScanBase (F0 : CNF Nat) (F_cur : List (List Nat)) (h0 : Ful
 
 /-! ## 3. Pure Field-Set Preservation & Scratchpad Prefix Lemmas -/
 
-public theorem cone_scr_set_kimp {L : KittenLayout} {scr : List (BitVec 32)}
+private theorem cone_scr_set_kimp {L : KittenLayout} {scr : List (BitVec 32)}
     (_hL : L.Valid) (hsl : scr.length = L.scrLen) {idx : Nat} (hi : idx < L.maxV) (v : BitVec 32) :
     let scr' := scr.set (1280 + idx) v
     1280 + idx < scr.length ∧
@@ -616,7 +578,7 @@ private theorem cone_srchOk_of_markGarb {F_cur : List (List Nat)} {cv al cr : Na
   have h2 : ar'[r + 2]? = ar[r + 2]? := List.getElem?_set_ne (by omega)
   rw [h0] at hng; rw [h1, h2]; exact hsrch r hr hng
 
-public theorem cone_mark_garb_dense {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h h' : FullHdr}
+private theorem cone_mark_garb_dense {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h h' : FullHdr}
     {vs0 vs : ArrVals} {cr : BitVec 32}
     (hb : SweepHdrBounds h0) (hh : ConeHdrState h0 h) (hh' : ConeHdrState h0 h')
     (hlen : ArrLensOk h0 sweepConeArrs vs) (hdense : SweepDenseInvW F0 F_cur h vs)
@@ -884,9 +846,17 @@ public theorem cone_init_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 : FullH
       .tarjan_mark _ ((List.length_set).trans htm0))
       .glue_used gu2 ((List.length_set).trans hinit.gu_len))
       .scratch_buf scr2 (hscr2_len.trans (hscr2a_len.trans hinit.scr_len))
-  have hro1 : ConeRoEq vs0 vs1 :=
-    ⟨rfl, rfl, rfl, rfl, fun a ha => by
-      cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl⟩
+  have hro1 : ConeRoEq vs0 vs1 := by
+    have heq : vs1 = (((vs0.set .work_stk1 (vs0.work_stk1.set 0 root_v)).set
+        .tarjan_mark (vs0.tarjan_mark.set root_v.toNat 1#32)).set .glue_used gu2).set
+        .scratch_buf scr2 := rfl
+    rw [heq]
+    have hro0 : ConeRoEq vs0 vs0 := ⟨rfl, rfl, rfl, rfl, fun _ _ => rfl⟩
+    exact coneRoEq_set (coneRoEq_set (coneRoEq_set (coneRoEq_set hro0
+      .work_stk1 (by decide) ⟨by decide, by decide, by decide, by decide⟩ _)
+      .tarjan_mark (by decide) ⟨by decide, by decide, by decide, by decide⟩ _)
+      .glue_used (by decide) ⟨by decide, by decide, by decide, by decide⟩ _)
+      .scratch_buf (by decide) ⟨by decide, by decide, by decide, by decide⟩ _
   have hdense1 : SweepDenseInvW F0 F_cur h0 vs1 :=
     sweepDenseInvW_congr hdense rfl rfl rfl rfl hdense.cur_level_zero rfl
       hdense.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
@@ -1004,11 +974,15 @@ public theorem cone_push_var_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h :
       .work_stk1 _ ((List.length_set).trans hwk_len))
       .tarjan_mark _ ((List.length_set).trans htm_len))
       .scratch_buf _ ((List.length_set).trans (cone_len_scr hsb.hlen))
-  have hro' : ConeRoEq vs0 vs' :=
-    ⟨hsb.hro.1, hsb.hro.2.1, hsb.hro.2.2.1, hsb.hro.2.2.2.1, fun a ha => by
-      have h1 : vs' a = vs a := by
-        cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-      rw [h1]; exact hsb.hro.2.2.2.2 a ha⟩
+  have hro' : ConeRoEq vs0 vs' := by
+    have heq : vs' = ((vs.set .work_stk1 (vs.work_stk1.set nv.toNat ov)).set
+        .tarjan_mark (vs.tarjan_mark.set ov.toNat (nv + 1#32))).set .scratch_buf
+        (vs.scratch_buf.set (1280 + nv.toNat) 0xFFFFFFFF#32) := rfl
+    rw [heq]
+    exact coneRoEq_set (coneRoEq_set (coneRoEq_set hsb.hro
+      .work_stk1 (by decide) ⟨by decide, by decide, by decide, by decide⟩ _)
+      .tarjan_mark (by decide) ⟨by decide, by decide, by decide, by decide⟩ _)
+      .scratch_buf (by decide) ⟨by decide, by decide, by decide, by decide⟩ _
   have hgu' : ConeGuOk h0 vs0 vs' :=
     ⟨hsb.hgu.gu_len, hsb.hgu.gu_other, by dsimp only [vs']; rw [hks_eq]; exact hsb.hgu.hwm_clean,
      hsb.hgu.hwm_ge⟩
@@ -1138,11 +1112,11 @@ public theorem cone_pop_var_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : 
     have heq : vs' = vs.set .tarjan_mark tmk' := rfl
     rw [heq]
     exact arrLensOk_set hsb.hlen .tarjan_mark tmk' ((List.length_set).trans htm_len)
-  have hro' : ConeRoEq vs0 vs' :=
-    ⟨hsb.hro.1, hsb.hro.2.1, hsb.hro.2.2.1, hsb.hro.2.2.2.1, fun a ha => by
-      have h1 : vs' a = vs a := by
-        cases a <;> first | exact absurd (by decide : _ ∈ sweepConeArrs) ha | rfl
-      rw [h1]; exact hsb.hro.2.2.2.2 a ha⟩
+  have hro' : ConeRoEq vs0 vs' := by
+    have heq : vs' = vs.set .tarjan_mark tmk' := rfl
+    rw [heq]
+    exact coneRoEq_set hsb.hro .tarjan_mark (by decide)
+      ⟨by decide, by decide, by decide, by decide⟩ tmk'
   have hdense' : SweepDenseInvW F0 F_cur h vs' :=
     sweepDenseInvW_congr hsb.hcone.hdense rfl rfl rfl rfl hsb.hcone.hdense.cur_level_zero rfl
       hsb.hcone.hdense.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl

@@ -27,6 +27,7 @@ unit-assign preservations, `k1_prop_commit`, `k1_prop_commit_dt`, `k1_prop_tail_
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -40,7 +41,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 /-! ## 1. `K1PropMem` View & Separation Pullers -/
 
-@[expose, reducible] public def k1PropHdrState (prop0 hdrTe : BitVec 32)
+@[expose, reducible] public noncomputable def k1PropHdrState (prop0 hdrTe : BitVec 32)
     (ks : KittenState) : KittenState :=
   { ks with prop := prop0, trl_end := hdrTe }
 
@@ -74,7 +75,7 @@ public theorem k1p_pull3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
   rw [k1p_pull2 (A0 := A1), k1p_pull1]
 
-public theorem k1p_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
+private theorem k1p_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
   rw [k1p_pull2 (A0 := A2), k1p_pull2]
 
@@ -294,7 +295,7 @@ public theorem K1PropStateInv.of_assign_post {E : KittenSub} {P : (Nat → Bool)
       rw [hti, hpost.lvl_old _ hv_lt hne', hpost.rsn_old _ hv_lt hne']
       exact h.new_trl i h1 hi_lt
 
-public theorem k1_prop_hdr_commit {ksW : KittenState}
+private theorem k1_prop_hdr_commit {ksW : KittenState}
     (prop0 hdrTe prop te tk' : BitVec 32)
     (hte : ksW.trl_end = te) :
     (((kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (12 / 4) prop).set
@@ -302,14 +303,14 @@ public theorem k1_prop_hdr_commit {ksW : KittenState}
       kittenHdrWords { ksW with prop := prop, ticks := tk' } := by
   cases ksW; simp_all [kittenHdrWords]
 
-public theorem k1_prop_hdr_sync_assign {ksW : KittenState}
+private theorem k1_prop_hdr_sync_assign {ksW : KittenState}
     (prop0 hdrTe te : BitVec 32)
     (hte : ksW.trl_end = te) :
     (kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (16 / 4) te =
       kittenHdrWords { ksW with prop := prop0 } := by
   cases ksW; simp_all [kittenHdrWords]
 
-public theorem k1_prop_hdr_unass_set {ksW : KittenState}
+private theorem k1_prop_hdr_unass_set {ksW : KittenState}
     (prop0 hdrTe un' : BitVec 32) :
     (kittenHdrWords (k1PropHdrState prop0 hdrTe ksW)).set (20 / 4) un' =
       kittenHdrWords (k1PropHdrState prop0 hdrTe { ksW with unass := un' }) := by
@@ -342,7 +343,7 @@ public theorem k1_prop_post_of {E : KittenSub} {P : (Nat → Bool) → Prop}
   · intro hc; change prop = ksW.trl_end; rw [hsi.te_eq]; exact hno hc
   · intro hc; exact hco hc
 
-public theorem k1_prop_cursor_of_assign {ks : KittenState} {l : Nat}
+private theorem k1_prop_cursor_of_assign {ks : KittenState} {l : Nat}
     {chains : List (List Nat)} {wslot : Nat → Nat} {done todo : List Nat}
     {prev w lit rsn : BitVec 32}
     (hwc : K1WChainCursor ks l chains wslot done todo prev w) :
@@ -350,7 +351,7 @@ public theorem k1_prop_cursor_of_assign {ks : KittenState} {l : Nat}
   ⟨hwc.len_eq, hwc.nodup, hwc.wslot_sum, hwc.chain_l, hwc.chains_wc, hwc.chains_bnd,
    hwc.tail_wc, hwc.prev_rel⟩
 
-public theorem k1_prop_cursor_of_assign_post {E : KittenSub} {P : (Nat → Bool) → Prop}
+private theorem k1_prop_cursor_of_assign_post {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks ks' : KittenState} {l : Nat} {chains : List (List Nat)} {wslot : Nat → Nat}
     {done todo : List Nat} {prev w lit rsn prop0 : BitVec 32}
     (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
@@ -432,7 +433,7 @@ public theorem k1_prop_cursor_of_assign_post {E : KittenSub} {P : (Nat → Bool)
     · exact Or.inr ⟨p', u', h1, h2, by rw [hpost.wnext_eq]; exact h3,
         by rw [hpost.wnext_eq]; exact h4⟩
 
-public theorem k1_prop_bin_lits {E : KittenSub} {P : (Nat → Bool) → Prop} {ksW : KittenState}
+private theorem k1_prop_bin_lits {E : KittenSub} {P : (Nat → Bool) → Prop} {ksW : KittenState}
     {nl : BitVec 32} {w0 ws : Nat}
     (hE : E.Valid) (hinvW : KittenInv E.cap P ksW) (hmvW : ksW.max_v = E.mv32)
     (hw0_nc : w0 < 2 * ksW.nc.toNat) (hws_lt : ws < 2)
@@ -516,7 +517,7 @@ public theorem k1_prop_bin_assign_hyps {E : KittenSub} {P : (Nat → Bool) → P
     · exact ⟨jnl, hjnl_lt, hjnl_eq⟩
     · exact absurd hxbv hne
 
-public theorem k1_prop_nonbin_lits {E : KittenSub} {P : (Nat → Bool) → Prop} {ksW : KittenState}
+private theorem k1_prop_nonbin_lits {E : KittenSub} {P : (Nat → Bool) → Prop} {ksW : KittenState}
     {nl : BitVec 32} {w0 ws : Nat}
     (hE : E.Valid) (hinvW : KittenInv E.cap P ksW) (hmvW : ksW.max_v = E.mv32)
     (hw0_nc : w0 < 2 * ksW.nc.toNat) (hws_lt : ws < 2)
@@ -620,7 +621,7 @@ public theorem k1_prop_nonbin_assign_hyps {E : KittenSub} {P : (Nat → Bool) �
 
 /-! ## 3. Commit & Tail-Walk Exit Block Helpers -/
 
-@[expose] public def k1PropPreDrainCommitExpr (kPtr : BitVec 64)
+@[expose] public noncomputable def k1PropPreDrainCommitExpr (kPtr : BitVec 64)
     (prop : BitVec 32) (dt : BitVec 64) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
   Expr.let_
@@ -704,7 +705,7 @@ public theorem k1_prop_predrain_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
       · intro Jtk hJtk
         sym => fsteps_nogrp <;> (ftactic => rfl)
 
-@[expose] public def k1PropCommitExpr (kPtr : BitVec 64)
+@[expose] public noncomputable def k1PropCommitExpr (kPtr : BitVec 64)
     (prop te : BitVec 32) (dt : BitVec 64) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
   Expr.let_
@@ -758,6 +759,7 @@ public theorem k1_prop_predrain_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
             fun p =>
           Expr.jump Js.fst (Arg.var p.fst, ()))))
 
+set_option framecalc.foldPk false in
 public theorem k1_prop_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks0 ksW : KittenState} {hdrTe prop te : BitVec 32} {dt : BitVec 64}
@@ -795,7 +797,7 @@ public theorem k1_prop_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
       · intro Jtk hJtk
         sym => fsteps_nogrp <;> (ftactic => rfl)
 
-@[expose, reducible] public def k1PropCommitDtExpr (kPtr : BitVec 64)
+@[expose, reducible] public noncomputable def k1PropCommitDtExpr (kPtr : BitVec 64)
     (prop te : BitVec 32) (tk vis : BitVec 64) (retVal : BitVec 32) :
     Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 3, ()) } fun p =>
@@ -858,7 +860,8 @@ public theorem k1_prop_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
             fun p =>
           Expr.jump Js.fst (Arg.var p.fst, ()))))
 
-public theorem k1_prop_commit_dt {Γ : Env} {Q : Post [i32]} {X : XPost}
+set_option framecalc.foldPk false in
+private theorem k1_prop_commit_dt {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks0 ksW : KittenState} {hdrTe prop te retVal : BitVec 32} {tk vis : BitVec 64}
     {Rtail : Mem 64 → Prop} {m : Mem 64}
@@ -897,7 +900,8 @@ public theorem k1_prop_commit_dt {Γ : Env} {Q : Post [i32]} {X : XPost}
       · intro Jtk hJtk
         sym => fsteps_nogrp <;> (ftactic => rfl)
 
-@[expose, reducible] public def k1PropTailCommitExpr (E : KittenSub) (kPtr : BitVec 64)
+@[expose, reducible] public noncomputable def k1PropTailCommitExpr
+    (E : KittenSub) (kPtr : BitVec 64)
     (prop te : BitVec 32) (tk vis : BitVec 64) (nxt retVal : BitVec 32) :
     Expr Val Cont [i32] :=
   Expr.group (sig := [[i64, i32]])
@@ -981,7 +985,8 @@ public theorem k1_prop_tail_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 4. Inline Unit Assignment & Level-0 `kitten_assign` Helpers -/
 
-@[expose] public def k1PropAssignFlagsExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+@[expose] public noncomputable def k1PropAssignFlagsExpr
+    (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
     (lit mv_u v te1 : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var mv_u, ()) } fun p =>
   Expr.let_
@@ -1025,7 +1030,8 @@ public theorem k1_prop_tail_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
           { sig := [i32, i32], code := OpCode.and i32, args := (Arg.var ld, Arg.var p.fst, ()) }
           fun p => Expr.jump Js_2.fst (Arg.var p.fst, ()))
 
-@[expose] public def k1PropAssignRsnTailExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+@[expose] public noncomputable def k1PropAssignRsnTailExpr
+    (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
     (mv_u v te cid lit : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32, i32], code := OpCode.add i32, args := (Arg.imm 32, Arg.var mv_u, ()) }
     fun p_14 =>
@@ -1086,7 +1092,8 @@ public theorem k1_prop_tail_commit {Γ : Env} {Q : Post [i32]} {X : XPost}
               (Expr.jump Js_1.fst ()))
             (Expr.jump Js_1.fst ())))
 
-@[expose] public def k1PropAssignExpr (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
+@[expose] public noncomputable def k1PropAssignExpr
+    (Js : Cont [i32]) (E : KittenSub) (kPtr : BitVec 64)
     (klvl te cid lit : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 21, ()) } fun p =>
   Expr.let_
@@ -1188,6 +1195,7 @@ private theorem k1_prop_assign_flags {Γ : Env} {Q : Post [i32]} {X : XPost}
           · intro _Js2 hJs2
             exact k1_prop_assign_flag _Js2 (hJs2 _ _ ⟨rfl, rfl⟩)
 
+set_option framecalc.foldPk false in
 private theorem k1_prop_assign_rsn_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {v te cid lit un0 : BitVec 32}
     {hdr0 lvls rsns trls fls : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
@@ -1254,6 +1262,7 @@ private theorem k1_prop_assign_rsn_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
                   dsimp only [hdr1]; rw [ite_eq_right_of_eq_false _ _ (eq_false hu)]
                   exact hm4
 
+set_option framecalc.foldPk false in
 public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks0 ks : KittenState} {hdrTe prop te cid lit : BitVec 32}
@@ -1395,7 +1404,8 @@ public theorem k1_prop_assign {Γ : Env} {Q : Post [i32]} {X : XPost}
               rw [hte_eq']
               exact hJs _ hsi' hm6
 
-@[expose, reducible] public def k1PropAssignOrCallExpr (Js : Cont [i32]) (E : KittenSub)
+@[expose, reducible] public noncomputable def k1PropAssignOrCallExpr
+    (Js : Cont [i32]) (E : KittenSub)
     (kPtr : BitVec 64) (te cid lit : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.imm 2, ()) } fun p =>
   Expr.let_
@@ -1593,7 +1603,8 @@ public theorem k1_prop_assign_or_call {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 5. Non-Binary Replacement Scan Loop Helper (`k1_prop_scan`) -/
 
-@[expose, reducible] public def k1PropScanExpr {ts : List Ty} (B2 : Cont [i32, i32, i32])
+@[expose, reducible] public noncomputable def k1PropScanExpr
+    {ts : List Ty} (B2 : Cont [i32, i32, i32])
     (E : KittenSub) (kPtr cl : BitVec 64) (sz : BitVec 32) :
     Expr Val Cont ts :=
   Expr.group (sig := [[i32]])

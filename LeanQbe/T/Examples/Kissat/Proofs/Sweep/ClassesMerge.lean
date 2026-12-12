@@ -30,6 +30,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -45,13 +46,15 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. C0 AST Shorthands -/
 
-@[expose] public def swClsMux32Ast (gl go a b : Val i32) (k : Val i32 → Expr Val Cont [i64]) :
+@[expose] public noncomputable def swClsMux32Ast
+    (gl go a b : Val i32) (k : Val i32 → Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
   Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun p => k p.1) Blocks.nil) fun J =>
   swC32 .ult (Arg.var gl) (Arg.var go) fun c => Expr.jnz (Arg.var c.1)
     (Expr.jump J.1 (Arg.var a, ())) (Expr.jump J.1 (Arg.var b, ()))
 
-@[expose] public def swClsValActiveAst (svals sfl : Val i64) (repr_lit elim_lit : Val i32)
+@[expose] public noncomputable def swClsValActiveAst
+    (svals sfl : Val i64) (repr_lit elim_lit : Val i32)
     (k_yes k_no : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   swZ32 (Arg.var repr_lit) fun p1 => swA64 (Arg.var svals) (Arg.var p1.1) fun p2 =>
   Expr.load i8 (Arg.var p2.1) fun v1 => swTr8 (Arg.imm 0) fun t1 =>
@@ -74,7 +77,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
         k_no)
     k_no
 
-@[expose] public def swClsMergeSubPartAst (hp k eqb svals sfl : Val i64)
+@[expose] public noncomputable def swClsMergeSubPartAst (hp k eqb svals sfl : Val i64)
     (part_n' neq repr_lit elim_lit : Val i32) (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
     Expr.group (sig := [[i32]]) (fun _ => Blocks.cons (fun pn =>
@@ -122,7 +125,8 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
           (Expr.ret (Arg.imm 20, ())))
       (Expr.jump Jeqb.1 ())
 
-@[expose] public def swClsMergePostPartAst (hp k eqb : Val i64) (part_n' neq : Val i32)
+@[expose] public noncomputable def swClsMergePostPartAst
+    (hp k eqb : Val i64) (part_n' neq : Val i32)
     (repr_lit elim_lit : Val i32) (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
   swA64 (Arg.var hp) (Arg.imm 816) fun pr => Expr.load i64 (Arg.var pr.1) fun srepr =>
   swA64 (Arg.var hp) (Arg.imm 64) fun pv => Expr.load i64 (Arg.var pv.1) fun svals =>
@@ -144,7 +148,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
           Expr.store (t := i32) (Arg.var nflv.1) (Arg.var fpa.1)
             (swClsMergeSubPartAst hp k eqb svals sfl part_n' neq repr_lit elim_lit J_after)))
 
-@[expose] public def swClsMergeAst (hp k part eqb cone_elim : Val i64)
+@[expose] public noncomputable def swClsMergeAst (hp k part eqb cone_elim : Val i64)
     (part_n neq _steps1 third lit other gl go : Val i32)
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
   swClsMux32Ast gl go gl go fun repr_lit =>
@@ -167,7 +171,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
                 (swS32 (Arg.var part_n) (Arg.imm 1) fun pn1 =>
                   Expr.jump Jp.1 (Arg.var pn1.1, ())))))
 
-@[expose] public def swClsApplyBinPairAst (hp k part eqb cone_elim : Val i64)
+@[expose] public noncomputable def swClsApplyBinPairAst (hp k part eqb cone_elim : Val i64)
     (part_n neq steps1 third lit other gl go c0_off c0_cnt c1_off c1_cnt : Val i32)
     (J_after : Cont [i32, i32]) : Expr Val Cont [i64] :=
   Expr.call (as := [i64, i32, i32]) (bs := [.bool]) "kissat_sweep_apply_core"
@@ -200,7 +204,7 @@ open scoped LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 2. Merge, Partition Update, & `apply_bin_pair` Proofs -/
 
-public theorem classes_mux32_wp {Γ Q X gl go a b m} (k : Val i32 → Expr Val Cont [i64])
+private theorem classes_mux32_wp {Γ Q X gl go a b m} (k : Val i32 → Expr Val Cont [i64])
     (hk : wp Γ Q X (k (if gl.toNat < go.toNat then a else b)) m) :
     wp Γ Q X (swClsMux32Ast gl go a b k) m := by
   unfold swClsMux32Ast
@@ -210,10 +214,10 @@ public theorem classes_mux32_wp {Γ Q X gl go a b m} (k : Val i32 → Expr Val C
   · intro J hJ; dsimp only [swC32]
     sym =>
       fsteps_nogrp
-      · ftactic => exact ⟨by simp [show gl.toNat < go.toNat by grind], rfl⟩
-      · ftactic => exact ⟨by simp [show ¬(gl.toNat < go.toNat) by grind], rfl⟩
+      · ftactic => exact ⟨by simp [show gl.toNat < go.toNat by assumption], rfl⟩
+      · ftactic => exact ⟨by simp [show ¬(gl.toNat < go.toNat) by assumption], rfl⟩
 
-public theorem classes_valActive_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : FullHdr}
+private theorem classes_valActive_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h : FullHdr}
     {vals : List (BitVec 8)} {fls : List (BitVec 32)} {rl el : BitVec 32}
     {R_rem : Mem 64 → Prop} {m : Mem 64}
     (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
@@ -223,8 +227,10 @@ public theorem classes_valActive_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h :
     (ky kn : Expr Val Cont [i64]) (hky : wp Γ Q X ky m) (hkn : wp Γ Q X kn m) :
     wp Γ Q X (swClsValActiveAst h.values h.flags rl el ky kn) m := by
   unfold swClsValActiveAst
-  have hrl_bd : (BitVec.setWidth 64 rl).toNat < vals.length := by grind
-  have hel_bd : (BitVec.setWidth 64 el).toNat < vals.length := by grind
+  have hrl_bd : (BitVec.setWidth 64 rl).toNat < vals.length := by
+    rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat]; omega
+  have hel_bd : (BitVec.setWidth 64 el).toNat < vals.length := by
+    rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat]; omega
   have hrv_bd : (BitVec.setWidth 64 (rl >>> 1#32)).toNat < fls.length := by
     rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat, classes_bv32_lshr1_toNat]; omega
   have hev_bd : (BitVec.setWidth 64 (el >>> 1#32)).toNat < fls.length := by
@@ -233,7 +239,8 @@ public theorem classes_valActive_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h :
   sym =>
     fsteps_nogrp <;> ftactic => first | exact hky | exact hkn
 
-public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+set_option framecalc.foldPk false in
+private theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp tlim k assump k_ext : BitVec 64}
     {nv part_n' neq rl el : BitVec 32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (E : ClassesEnv Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R)
@@ -306,7 +313,9 @@ public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hlt_cv : neq.toNat < h2.cur_vars.toNat := by grind
+            have hlt_cv : neq.toNat < h2.cur_vars.toNat := by
+              have hc : neq.toNat % 2 ^ 64 < h2.cur_vars.toNat := by assumption
+              rwa [Nat.mod_eq_of_lt (Nat.lt_trans neq.isLt (by decide : 2 ^ 32 < 2 ^ 64))] at hc
             have hshl2 : (neq <<< 1#32 : BitVec 32).toNat = 2 * neq.toNat :=
               bv32_shl1_0 (by unfold dimacsBound at hmv2; omega)
             have he2_bd : (BitVec.setWidth 64 (neq <<< 1#32)).toNat < vs2.work_stk2.length := by
@@ -325,7 +334,8 @@ public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (kittenLayoutOfCap h2.scratch_cap.toNat).k6Base + 24 := by
               have : (kittenLayoutOfCap h2.scratch_cap.toNat).k6Base + 24 < 2 ^ 32 :=
                 Nat.lt_trans (Nat.add_lt_add_left (by decide : 24 < 32) _) hkb32
-              grind
+              rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat, BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt this]
             have h24_bd : (BitVec.setWidth 64 (BitVec.ofNat 32
                 ((kittenLayoutOfCap h2.scratch_cap.toNat).k6Base + 24))).toNat <
                 vs2.scratch_buf.length := by
@@ -399,7 +409,9 @@ public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     eqb_ok := by
                       change SweepEqBufOk F_cur h2.cur_vars.toNat ws4 (neq + 1#32).toNat
                       have hnq1 : (neq + 1#32).toNat = neq.toNat + 1 := by
-                        unfold dimacsBound at hmv2; grind
+                        unfold dimacsBound at hmv2
+                        rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+                          Nat.mod_eq_of_lt (by omega)]
                       rw [hnq1]; exact hcv2_eq ▸ heqb4
                     part_ok := by
                       change SweepPartStackOk (kittenStateOfScratch
@@ -491,7 +503,8 @@ public theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (Eq.trans (hu3.fr.hdr.cfg : h3.cfg = h₀.cfg)
                     (hu2.fr.hdr.cfg : h2.cfg = h₀.cfg).symm), hm3⟩
 
-public theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+set_option framecalc.foldPk false in
+private theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp tlim k assump k_ext : BitVec 64}
     {nv part_n' neq rl el : BitVec 32} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (E : ClassesEnv Γ Q X F0 F_cur h₀ hp tlim nv vs₀ R)
@@ -513,7 +526,8 @@ public theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hrp_len : vs.repr.length = 2 * h.max_vars.toNat := hu.lens .repr (by decide)
   have hfl_len : vs.flags.length = h.max_vars.toNat := hu.lens .flags (by decide)
   have hval_len : vs.values.length = 2 * h.max_vars.toNat := hu.lens .values (by decide)
-  have hel_bd : (BitVec.setWidth 64 el).toNat < vs.repr.length := by grind
+  have hel_bd : (BitVec.setWidth 64 el).toNat < vs.repr.length := by
+    rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat]; omega
   have hx1_bd : (BitVec.setWidth 64 (el ^^^ 1#32)).toNat <
       (vs.repr.set el.toNat rl).length := by
     rw [List.length_set, hrp_len, FC.C0Stepper.normIdx_bv32_setWidth64_toNat]
@@ -585,7 +599,8 @@ public theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           clear hm1 hm2 hm3
           exact classes_merge_subPart_wp E hu1 hpt hrl_lt hel_lt hdiv heq hm1' J_after hJ_after
 
-public theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+set_option framecalc.foldPk false in
+private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr} {hp tlim k assump k_ext : BitVec 64}
     {nv part_n neq steps1 third lit other gl go : BitVec 32} {vs₀ vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -621,7 +636,7 @@ public theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     dsimp only [repr_lit, elim_lit]
     split
     · exact ‹_›
-    · exact Nat.lt_of_le_of_ne (by grind) (fun c => hne (BitVec.eq_of_toNat_eq c).symm)
+    · exact Nat.lt_of_le_of_ne (by omega) (fun c => hne (BitVec.eq_of_toNat_eq c).symm)
   have hrl_lt : repr_lit.toNat < 2 * h.cur_vars.toNat := by
     dsimp only [repr_lit]; split <;> assumption
   have hel_lt : elim_lit.toNat < 2 * h.cur_vars.toNat := by
@@ -707,7 +722,9 @@ public theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rw [this]; rfl
                 · right; rw [← hp0_eq] at hc; exact hc
               have hp' := sweepPartU32Ok_pop3 (hp0_eq ▸ hp_u32) hpart3 h3eq
-              have hpn' : (part_n - 3#32).toNat = part_n.toNat - 3 := by grind
+              have hpn' : (part_n - 3#32).toNat = part_n.toNat - 3 := by
+                rw [BitVec.toNat_sub_of_le (by
+                  simpa only [BitVec.le_def, BitVec.toNat_ofNat] using hpart3)]; rfl
               have hp_st : SweepPartStackOk (kittenStateOfScratch (kittenLayoutOfCap
                   h.scratch_cap.toNat) vs1.scratch_buf).nv.toNat h.max_vars.toNat
                   (part_n - 3#32).toNat vs1.sim_sig := by
@@ -729,7 +746,10 @@ public theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   keep_c = p0[part_n.toNat - 2]?.getD 0#32 := by
                 dsimp only [keep_c]; split; exact Or.inl hlit; exact Or.inr hoth
               have hbd3 : (BitVec.setWidth 64 (part_n - 3#32)).toNat < p0.length := by
-                rw [hp0_len, FC.C0Stepper.normIdx_bv32_setWidth64_toNat]; grind
+                rw [hp0_len, FC.C0Stepper.normIdx_bv32_setWidth64_toNat,
+                  BitVec.toNat_sub_of_le (by
+                    simpa only [BitVec.le_def, BitVec.toNat_ofNat] using hpart3)]
+                have : (3#32 : BitVec 32).toNat = 3 := rfl; omega
               have hm1_u32 : (Eq (h.At hp) ⋆ array (t := i32) h.sim_sig p0 ⋆
                   ArrSet h (sweepClassesArrs.filter (· ∉ [.sim_sig])) vs1 ⋆ R) m1 := by
                 rw [sweepClasses_carve_sig h vs1, ← array64_eq_array, array64_eq_array,
@@ -747,7 +767,10 @@ public theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hp2_eq : p2' = (p0.set (part_n.toNat - 3) keep_c).set
                       (part_n.toNat - 2) 0xFFFFFFFF#32 := by
                     rw [hp2', hp1]
-                  have hpn' : (part_n - 1#32).toNat = part_n.toNat - 1 := by grind
+                  have hpn' : (part_n - 1#32).toNat = part_n.toNat - 1 := by
+                    have hp1_le : 1 ≤ part_n.toNat := by omega
+                    rw [BitVec.toNat_sub_of_le (by
+                      simpa only [BitVec.le_def, BitVec.toNat_ofNat] using hp1_le)]; rfl
                   have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.sim_sig p2' ⋆
                       ArrSet h (sweepClassesArrs.filter (· ∉ [.sim_sig])) vs1 ⋆ R) m3 := by
                     dsimp only [FullHdr.At]; exact sep_cast hm3 (by ac_rfl)

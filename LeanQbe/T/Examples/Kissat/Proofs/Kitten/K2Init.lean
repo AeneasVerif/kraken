@@ -29,6 +29,7 @@ Zero `Proof.*` imports; zero `public section`; `set_option framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -552,113 +553,6 @@ public theorem k2i_fill_i32_loop {Γ : Env} {Q : Post []} {X : XPost}
                 (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals ⋆
                   (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) wh ⋆
                     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) wt ⋆ R)))))))))
-
-/-- Generic `while (i < lim) { a[i] = val; b[i] = val; i++; }` loop for `whead` + `wtail`. -/
-public theorem k2i_fill_pair_i32_loop {Γ : Env} {Q : Post []} {X : XPost}
-    {ptrA ptrB : BitVec 64} {xsA xsB : List (BitVec 32)} {lim val : BitVec 32}
-    {R : Mem 64 → Prop} {m : Mem 64} {cont : Tup Val [i32] → Expr Val Cont []}
-    (hlimA : lim.toNat ≤ xsA.length) (hlimB : lim.toNat ≤ xsB.length)
-    (hlim_b : lim.toNat < 2 ^ 31)
-    (hm : (array (t := i32) ptrA xsA ⋆ (array (t := i32) ptrB xsB ⋆ R)) m)
-    (hcont : ∀ (xsA' xsB' : List (BitVec 32)) (m' : Mem 64),
-      xsA'.length = xsA.length → xsB'.length = xsB.length →
-      (∀ j < lim.toNat, xsA'[j]? = some val) →
-      (∀ j, lim.toNat ≤ j → j < xsA.length → xsA'[j]? = xsA[j]?) →
-      (∀ j < lim.toNat, xsB'[j]? = some val) →
-      (∀ j, lim.toNat ≤ j → j < xsB.length → xsB'[j]? = xsB[j]?) →
-      (array (t := i32) ptrA xsA' ⋆ (array (t := i32) ptrB xsB' ⋆ R)) m' →
-      wp Γ Q X (cont (lim, ())) m') :
-    wp Γ Q X
-      (Expr.group (sig := [[i32]])
-        (fun Js =>
-          Blocks.cons
-            (fun p =>
-              Expr.let_
-                { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
-                  args := (Arg.var p.fst, Arg.var lim, ()) }
-                fun c =>
-                Expr.jnz (Arg.var c.fst)
-                  (Expr.let_
-                    { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-                    fun e =>
-                    Expr.let_
-                      { sig := [i64, i64], code := OpCode.mul i64,
-                        args := (Arg.var e.fst, Arg.imm 4, ()) }
-                      fun o =>
-                      Expr.let_
-                        { sig := [i64, i64], code := OpCode.add i64,
-                          args := (Arg.var ptrA, Arg.var o.fst, ()) }
-                        fun a =>
-                        Expr.store (t := i32) (Arg.imm val) (Arg.var a.fst)
-                          (Expr.let_
-                            { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var p.fst, ()) }
-                            fun e2 =>
-                            Expr.let_
-                              { sig := [i64, i64], code := OpCode.mul i64,
-                                args := (Arg.var e2.fst, Arg.imm 4, ()) }
-                              fun o2 =>
-                              Expr.let_
-                                { sig := [i64, i64], code := OpCode.add i64,
-                                  args := (Arg.var ptrB, Arg.var o2.fst, ()) }
-                                fun b =>
-                                Expr.store (t := i32) (Arg.imm val) (Arg.var b.fst)
-                                  (Expr.let_
-                                    { sig := [i32, i32], code := OpCode.add i32,
-                                      args := (Arg.var p.fst, Arg.imm 1, ()) }
-                                    fun n =>
-                                    Expr.jump Js.fst (Arg.var n.fst, ()))))
-                  (cont p))
-            Blocks.nil)
-        (fun Js => Expr.jump Js.fst (Arg.imm 0, ()))) m := by
-  refine wp_while_state (ts := [i32]) (α := Nat × List (BitVec 32) × List (BitVec 32))
-    (fun st => (BitVec.ofNat 32 st.1, ())) (fun st => lim.toNat - st.1)
-    (fun st m' => st.1 ≤ lim.toNat ∧ st.2.1.length = xsA.length ∧ st.2.2.length = xsB.length ∧
-      (∀ j < st.1, st.2.1[j]? = some val) ∧
-      (∀ j, st.1 ≤ j → j < xsA.length → st.2.1[j]? = xsA[j]?) ∧
-      (∀ j < st.1, st.2.2[j]? = some val) ∧
-      (∀ j, st.1 ≤ j → j < xsB.length → st.2.2[j]? = xsB[j]?) ∧
-      (array (t := i32) ptrA st.2.1 ⋆ (array (t := i32) ptrB st.2.2 ⋆ R)) m') ?_ ?_
-  · intro J hJ
-    exact wp_jump_state
-      (proj := fun st : Nat × List (BitVec 32) × List (BitVec 32) => (BitVec.ofNat 32 st.1, ()))
-      (0, xsA, xsB) rfl
-      (hJ (0, xsA, xsB) m ⟨Nat.zero_le _, rfl, rfl,
-        fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ => rfl,
-        fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ => rfl, hm⟩)
-  · rintro J ⟨i, a, b⟩ m' ⟨hi_le, hlenA, hlenB, hprefA, htailA, hprefB, htailB, hm'⟩ ih
-    dsimp only at hi_le hlenA hlenB hprefA htailA hprefB htailB hm' ih ⊢
-    rw [Blocks.get_here]
-    have hbi : (BitVec.ofNat 32 i).toNat = i := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hi_lt : i < lim.toNat := by
-            have hc : (BitVec.ofNat 32 i).toNat < lim.toNat := by assumption
-            rwa [hbi] at hc
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              rename_i _ pa pa_h _ _ _ pb pb_h _ hm2
-              rw [pb_h, pa_h, hbi] at hm2
-              rw [show (BitVec.ofNat 32 i + 1 : BitVec 32) = BitVec.ofNat 32 (i + 1) from
-                k2i_bv_succ i (by omega)]
-              exact ih (i + 1, a.set i val, b.set i val) _ (by omega)
-                ⟨by omega, by rw [List.length_set, hlenA], by rw [List.length_set, hlenB],
-                  k2i_arr_step a hlenA i (by omega) val hprefA,
-                  fun j hj1 hj2 => by
-                    rw [List.getElem?_set_ne (by omega)]; exact htailA j (by omega) hj2,
-                  k2i_arr_step b hlenB i (by omega) val hprefB,
-                  fun j hj1 hj2 => by
-                    rw [List.getElem?_set_ne (by omega)]; exact htailB j (by omega) hj2,
-                  hm2⟩
-      · ftactic =>
-          have hi_eq : i = lim.toNat := by
-            have hc : ¬ (BitVec.ofNat 32 i).toNat < lim.toNat := by assumption
-            rw [hbi] at hc; omega
-          subst hi_eq
-          rw [show BitVec.ofNat 32 lim.toNat = lim from BitVec.eq_of_toNat_eq (by simp)]
-          exact hcont a b m' hlenA hlenB hprefA htailA hprefB htailB hm'
 
 /-- Generic `while (i < lim) { arr[i] = (u8)0; i++; }` loop on `array (t := i8) ptr xs ⋆ R`. -/
 public theorem k2i_fill_i8_zero_loop {Γ : Env} {Q : Post []} {X : XPost}

@@ -34,6 +34,7 @@ V2 small-footprint `ArrSet h sweepConeArrs vs` WP helpers for `kissat_sweep_add_
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -51,10 +52,46 @@ open LeanQbe.T.Examples.Kissat.Spec.Sweep
 open LeanQbe.T.Examples.Kissat.Src.Sweep
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Kitten
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 /-! ## 1. Pure Address, `lim = true` Weakening, & `kissat_sweep_add_imported_clause` Call -/
 
-public theorem cone_kPtr_add24 {L : KittenLayout} (hL : L.Valid) (pScr : BitVec 64) :
+private theorem cone_arrSet_sub_addImp (h : FullHdr) (vs : ArrVals)
+    (gu' scr' xs' : List (BitVec 32)) :
+    ArrSet h sweepAddImportedArrs ((vs.set .glue_used gu').set .scratch_buf scr') =
+      ArrSet h sweepAddImportedArrs
+        (((vs.set .glue_used gu').set .scratch_buf scr').set .tmp_lits xs') := by
+  simp only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
+
+private theorem cone_arrSet_rest_addImp (h : FullHdr) (vs : ArrVals)
+    (gu' scr' xs' : List (BitVec 32)) :
+    ArrSet h [.values, .flags, .watch_vec, .repr, .arena, .watch_stk,
+        .shrink_stk, .tarjan_mark]
+      (((vs.set .glue_used gu').set .scratch_buf scr').set .tmp_lits xs') =
+    ArrSet h [.values, .flags, .watch_vec, .repr, .arena, .watch_stk,
+        .shrink_stk, .tarjan_mark] vs := by
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
+
+private theorem cone_arrSet_erase_set (h : FullHdr) (vs : ArrVals)
+    (t : ArrayFieldTag) (xs : List (Val t.elemTy)) :
+    ArrSet h (sweepConeArrs.erase t) (vs.set t xs) = ArrSet h (sweepConeArrs.erase t) vs :=
+  ArrSet.congr_vals fun a ha =>
+    have hne : a ≠ t := fun heq =>
+      (sweepConeArrs_nodup.not_mem_erase (a := t)) (heq ▸ ha)
+    ArrVals.get_set_ne vs hne xs
+
+private theorem cone_arrSet_filter_ws1_tmk (h : FullHdr) (vs : ArrVals)
+    (xs : List (BitVec 32)) :
+    ArrSet h (sweepConeArrs.filter (· ∉ [.work_stk1, .tarjan_mark]))
+      (vs.set .tarjan_mark xs) =
+    ArrSet h (sweepConeArrs.filter (· ∉ [.work_stk1, .tarjan_mark])) vs :=
+  ArrSet.congr_vals fun a ha => by
+    have hnot : a ∉ ([.work_stk1, .tarjan_mark] : List ArrayFieldTag) := by
+      simpa [List.mem_filter] using (List.mem_filter.mp ha).2
+    exact arrVals_get_set_ne_of_not_mem hnot
+      (by decide : .tarjan_mark ∈ ([.work_stk1, .tarjan_mark] : List ArrayFieldTag)) xs
+
+private theorem cone_kPtr_add24 {L : KittenLayout} (hL : L.Valid) (pScr : BitVec 64) :
     L.kPtr pScr + 24#64 = pScr + BitVec.ofNat 64 (4 * (L.k6Base + 6)) := by
   have := kittenLayout_scr_lt hL
   unfold KittenLayout.kPtr dimacsBound KittenLayout.scrLen KittenLayout.k6Base
@@ -75,7 +112,7 @@ public theorem ConeBase.toLimTrue {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h
     ConeBase F0 F_cur h0 vs0 h vs cv qi_l nv sw_n true :=
   { hb with hcone := hb.hcone.toLimTrue }
 
-public theorem cone_entails_fst_of_snd_false {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cone_entails_fst_of_snd_false {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {l1 l2 : Nat}
     (hl0 : Level0WitnessInv F0 F_cur h vs) (hl2 : l2 < 2 * h.cur_vars.toNat)
     (h255 : vs.values[l2]?.getD 0#8 = 0xFF#8)
@@ -87,7 +124,7 @@ public theorem cone_entails_fst_of_snd_false {F0 : CNF Nat} {F_cur : List (List 
   · subst h12; simpa only [↓reduceIte] using hr
   · simpa only [h12, ↓reduceIte] using hr
 
-public theorem cone_call_add_imp_wp {Γ : Env}
+private theorem cone_call_add_imp_wp {Γ : Env}
     (hAddImp : Γ.Has "kissat_sweep_add_imported_clause" sweepAddImportedSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {hp : BitVec 64}
     {nv : Nat} {sz : BitVec 32} {aSz : Arg Val i32} {vs0 vs : ArrVals}
@@ -114,8 +151,7 @@ public theorem cone_call_add_imp_wp {Γ : Env}
   have hsc_eq : h.scratch_cap = h0.scratch_cap := hh.scratch_cap
   have hcv_eq : h.cur_vars = h0.cur_vars := hh.cur_vars
   have hlen_h : ArrLensOk h sweepConeArrs vs := (hh.arrLens_iff _ _).mpr hlen
-  have hlen_sub : ArrLensOk h sweepAddImportedArrs vs := fun a ha =>
-    hlen_h a (by cases a <;> first | exact absurd ha (by decide) | decide)
+  have hlen_sub : ArrLensOk h sweepAddImportedArrs vs := arrLensOk_subset (by decide) hlen_h
   have htmp_lt61 : vs.tmp_lits.length < 2 ^ 61 := by
     rw [cone_len_tmp hlen]; have := hb.dense.max_vars_lt; unfold dimacsBound at *; omega
   obtain ⟨hcnt0, hsurj0⟩ := hcone.kimp_live rfl
@@ -152,17 +188,8 @@ public theorem cone_call_add_imp_wp {Γ : Env}
   intro ok gu' scr' xs' m'; dsimp only
   intro hgu_l hscr_l hxs_l hgu_o hcnt' hsurj' hknv' hkimp' hkext_lt' hkext_nd' hkpost hm'
   let vs' : ArrVals := ((vs.set .glue_used gu').set .scratch_buf scr').set .tmp_lits xs'
-  have hsub_eq : ArrSet h sweepAddImportedArrs ((vs.set .glue_used gu').set .scratch_buf scr') =
-      ArrSet h sweepAddImportedArrs vs' :=
-    ArrSet.congr_vals fun a ha => by
-      cases a <;> first | exact absurd ha (by decide) | rfl
-  have hrest_eq :
-      ArrSet h [.values, .flags, .watch_vec, .repr, .arena, .watch_stk,
-        .shrink_stk, .tarjan_mark] vs' =
-      ArrSet h [.values, .flags, .watch_vec, .repr, .arena, .watch_stk,
-        .shrink_stk, .tarjan_mark] vs :=
-    ArrSet.congr_vals fun a ha => by
-      cases a <;> first | exact absurd ha (by decide) | rfl
+  have hsub_eq := cone_arrSet_sub_addImp h vs gu' scr' xs'
+  have hrest_eq := cone_arrSet_rest_addImp h vs gu' scr' xs'
   have hm'' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs' ⋆ R) m' := by
     rw [cone_arrSet_carve_addImp h vs', hrest_eq, ← hsub_eq]
     exact sep_cast hm' (by dsimp only [vs', ArrVals.set]; simp only [sep_assoc])
@@ -174,7 +201,8 @@ public theorem cone_call_add_imp_wp {Γ : Env}
 
 /-! ## 2. Rollback Loop (`coneRollbackLoopExpr`) -/
 
-@[expose] public def coneRollbackLoopExpr (pWs pTmk : Val i64) (aSavedNv aNv : Arg Val i32)
+@[expose] public noncomputable def coneRollbackLoopExpr
+    (pWs pTmk : Val i64) (aSavedNv aNv : Arg Val i32)
     (k_done : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group
     (fun Js => Blocks.cons
@@ -267,8 +295,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
                   have hrest :
                       ArrSet h (sweepConeArrs.filter (· ∉ [.work_stk1, .tarjan_mark])) vs' =
                       ArrSet h (sweepConeArrs.filter (· ∉ [.work_stk1, .tarjan_mark])) vs_r :=
-                    ArrSet.congr_vals fun a ha => by
-                      cases a <;> first | exact absurd ha (by decide) | rfl
+                    cone_arrSet_filter_ws1_tmk h vs_r _
                   have hpk_eq : pk = vs'.tarjan_mark := by
                     rw [hpk]; dsimp only [vs']
                     rw [List.getElem?_eq_getElem hnv1_lt, Option.getD_some,
@@ -297,7 +324,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
 
 /-! ## 3. Binary Unit Call (`coneBinUnitCallExpr`) -/
 
-@[expose] public def coneBinUnitCallExpr (pHdr pTmp pK : Val i64)
+@[expose] public noncomputable def coneBinUnitCallExpr (pHdr pTmp pK : Val i64)
     (aMapC aPol aNc : Arg Val i32) (aLim : Arg Val .bool)
     (k_done : Val i32 → Val .bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ (Op.mk (.sext 32 64) (Arg.imm 0, ())) fun p0 =>
@@ -324,7 +351,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
             (Expr.jump Js2.fst (aLim, ())))
         (Expr.jump Js.fst (aNc, Arg.imm true, ())))
 
-public theorem cone_bin_unit_call_wp {Γ : Env}
+private theorem cone_bin_unit_call_wp {Γ : Env}
     (hAddImp : Γ.Has "kissat_sweep_add_imported_clause" sweepAddImportedSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {hp pK : BitVec 64}
     {vs0 vs : ArrVals} {cv qi_l nv nc mapC pol : BitVec 32} {sw_n : BitVec 64}
@@ -397,8 +424,7 @@ public theorem cone_bin_unit_call_wp {Γ : Env}
         have hrest :
             ArrSet h (sweepConeArrs.erase .tmp_lits) vs0_t =
             ArrSet h (sweepConeArrs.erase .tmp_lits) vs :=
-          ArrSet.congr_vals fun a ha => by
-            cases a <;> first | exact absurd ha (by decide) | rfl
+          cone_arrSet_erase_set h vs .tmp_lits _
         have hpk_eq : pk_t = vs0_t.tmp_lits := by rw [hpk_t, ham, hap]; rfl
         rw [ArrSet.extract (h := h) (a := .tmp_lits) (by decide : .tmp_lits ∈ sweepConeArrs),
           hrest]
@@ -454,7 +480,7 @@ public theorem cone_bin_unit_call_wp {Γ : Env}
 
 /-! ## 4. Binary & Occ Add-Clause Blocks (`coneAddClauseBlockExpr`, `coneOccAddClauseBlockExpr`) -/
 
-@[expose] public def coneAddClauseBlockExpr (pHdr pTmp pK pWs pTmk : Val i64)
+@[expose] public noncomputable def coneAddClauseBlockExpr (pHdr pTmp pK pWs pTmk : Val i64)
     (aSz aSavedNv aNv aNc aMvC : Arg Val i32) (aLim : Arg Val .bool)
     (k_done : Val i32 → Val i32 → Val .bool → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group
@@ -486,7 +512,7 @@ public theorem cone_bin_unit_call_wp {Γ : Env}
         (coneRollbackLoopExpr pWs pTmk aSavedNv aNv fun nvr =>
           Expr.jump Js.fst (Arg.var nvr, aNc, Arg.imm true, ()))
 
-public theorem cone_add_clause_block_wp {Γ : Env}
+private theorem cone_add_clause_block_wp {Γ : Env}
     (hAddImp : Γ.Has "kissat_sweep_add_imported_clause" sweepAddImportedSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {hp pK : BitVec 64}
     {cv qi_l savedNv nv nc sz : BitVec 32} {sw_n : BitVec 64}
@@ -581,7 +607,7 @@ public theorem cone_add_clause_block_wp {Γ : Env}
                   · ftactic => rfl
                   · ftactic => rfl
 
-@[expose] public def coneOccAddClauseBlockExpr
+@[expose] public noncomputable def coneOccAddClauseBlockExpr
     (pHdr pTmp pAr pSwRefs pK pWs pTmk : Val i64) (aSwMax : Arg Val i64)
     (aSwN : Arg Val i64) (aSwOvf : Arg Val .bool) (aCr aSz aSavedNv aNv aNc aMvC : Arg Val i32)
     (aLim : Arg Val .bool)
@@ -730,8 +756,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
             have hrest :
                 ArrSet h (sweepConeArrs.erase .arena) vs2 =
                 ArrSet h (sweepConeArrs.erase .arena) vs1 :=
-              ArrSet.congr_vals fun a ha => by
-                cases a <;> first | exact absurd ha (by decide) | rfl
+              cone_arrSet_erase_set h vs1 .arena _
             have hpk_eq : pk2 = ar2 := by
               rw [hpk2]; dsimp only [ar2, arenaHdr]
               rw [List.getElem?_eq_getElem hcr_lt, Option.getD_some]
@@ -815,8 +840,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
                         have hrest :
                             ArrSet h (sweepConeArrs.erase .shrink_stk) vs3 =
                             ArrSet h (sweepConeArrs.erase .shrink_stk) vs2 :=
-                          ArrSet.congr_vals fun a ha => by
-                            cases a <;> first | exact absurd ha (by decide) | rfl
+                          cone_arrSet_erase_set h vs2 .shrink_stk _
                         have hpk_eq : pk3 = vs3.shrink_stk := by
                           rw [hpk3]; dsimp only [vs3, ArrVals.set]; simp only [haswn]
                           change vs2.shrink_stk.set sw_n.toNat aCr.val = _; rw [hacr]
@@ -829,7 +853,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
 
 /-! ## 5. Binary Watch-Entry Body (`coneBinWatchBodyExpr`) -/
 
-@[expose] public def coneBinWatchAdd2Expr
+@[expose] public noncomputable def coneBinWatchAdd2Expr
     (pH pTmk pTmp pWs pKimp pK : Val i64) (ot ov : Val i32)
     (aPol aCurTmk aMvAlloc aMvC aLayerStart : Arg Val i32)
     (nvW ncW : Val i32) (limW : Val .bool)
@@ -905,7 +929,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
           (Expr.jump Ja.fst ()))
       (Expr.jump Ja.fst ())
 
-@[expose] public def coneBinWatchBodyExpr
+@[expose] public noncomputable def coneBinWatchBodyExpr
     (pH pVals pFl pRepr pTmk pTmp pWs pKimp pK : Val i64)
     (w0 : Val i32) (_p1 : Val i64)
     (aPol aLit aCv aCurTmk aMvAlloc aMvC aLayerStart : Arg Val i32)
@@ -975,6 +999,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
                           aPol aCurTmk aMvAlloc aMvC aLayerStart nvW ncW limW
                           k_cont k_add2 k_brk))))))
 
+set_option framecalc.foldPk false in
 private theorem cone_bin_watch_add2_wp {Γ : Env}
     (hAddImp : Γ.Has "kissat_sweep_add_imported_clause" sweepAddImportedSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {hp pKimp pK : BitVec 64}
@@ -1375,7 +1400,7 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
 
 /-! ## 6. Right-Sized `mv_alloc` Sizing Sub-Expression & WP Proof (`cone_mvAlloc_wp`) -/
 
-@[expose] public def coneMvAllocExpr (hp : Val i64) (mv vlim : Val i32)
+@[expose] public noncomputable def coneMvAllocExpr (hp : Val i64) (mv vlim : Val i32)
     (k : Val i32 → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   let c32 (op : CmpOp) (a b : Arg Val i32) := Op.mk (.cmp op i32 .bool rfl) (a, b, ())
   .let_ (Op.mk (.add i64) (.var hp, .imm 776, ())) fun pcv0 =>

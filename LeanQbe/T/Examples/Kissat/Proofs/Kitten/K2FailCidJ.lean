@@ -26,6 +26,7 @@ from `kitten_compute_failing_cid.lean` to keep both files well under the P0-5 fi
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -60,14 +61,14 @@ public theorem kcf_swap_flags_ana
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
-public theorem kcf_swap_lvl_rsn
+private theorem kcf_swap_lvl_rsn
     (A0 LV RS REST : Mem 64 → Prop) :
     (A0 ⋆ (LV ⋆ (RS ⋆ REST))) =
     (LV ⋆ (RS ⋆ (A0 ⋆ REST))) := by
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
-public theorem kcf_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
+private theorem kcf_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
   apply Nat.eq_of_testBit_eq
   intro k
   cases k with
@@ -80,7 +81,7 @@ public theorem kcf_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
     rw [hdiv0, hdiv1]
     simp
 
-public theorem kcf_kl_set_step {kl : List (BitVec 32)} {nkl v_lit lit_bv : BitVec 32}
+private theorem kcf_kl_set_step {kl : List (BitVec 32)} {nkl v_lit lit_bv : BitVec 32}
     {effV nv : Nat} (hnkl_kl : nkl.toNat < kl.length) (hkl_len : kl.length = effV)
     (hnkl_pos : 1 ≤ nkl.toNat) (hlit_lt : lit_bv.toNat < 2 * nv)
     (hdiv : lit_bv.toNat / 2 = v_lit.toNat) :
@@ -96,7 +97,7 @@ public theorem kcf_kl_set_step {kl : List (BitVec 32)} {nkl v_lit lit_bv : BitVe
   · simp only [kl', List.getElem?_set_self hnkl_kl, Option.getD_some]; exact hdiv
   · exact List.getElem?_set_self hnkl_kl
 
-@[reducible, expose] public def kcfAddLitExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfAddLitExpr (E : KittenSub) (kPtr : BitVec 64)
     (v_lit nkl : BitVec 32) (Js : Cont [i32]) : Expr Val Cont [i32] :=
   Expr.let_
     { sig := [i32, i32], code := OpCode.cmp CmpOp.ult i32 Ty.bool rfl,
@@ -280,7 +281,7 @@ public theorem kcf_j_step_add_lit {Γ : Env} {Q : Post [i32]} {X : XPost}
           simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult, hmv_nat] using hn_f
         exact hc hnkl_lt
 
-@[reducible, expose] public def kcfPushAntExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfPushAntExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen acap cid nant : BitVec 32) (Js : Cont [i32]) : Expr Val Cont [i32] :=
   Expr.let_
     { sig := [i32, i32], code := OpCode.add i32, args := (Arg.var alen, Arg.var nant, ()) }
@@ -373,7 +374,7 @@ public theorem kcf_push_ant_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 2. Inner Reason-Clause Loop (`kcf_j_step_lvl_wp`, `kcf_j_step_push`, `kcf_j_loop_wp`) -/
 
-public theorem kcf_ana_nodup_lt {E : KittenSub} {ks : KittenState}
+private theorem kcf_ana_nodup_lt {E : KittenSub} {ks : KittenState}
     {fls ana : List (BitVec 32)} {na : BitVec 32} {v : Nat}
     (hna_le : na.toNat ≤ E.effV) (hana_len : ana.length = E.effV)
     (hv_lt : v < ks.nv.toNat) (hfl0 : (fls[v]?.getD 0#32 &&& 2#32) = 0#32)
@@ -409,7 +410,7 @@ public theorem kcf_ana_nodup_lt {E : KittenSub} {ks : KittenState}
   simp only [List.length_cons, List.length_map, List.length_take, hana_len] at hlen
   exact ⟨by omega, hnot⟩
 
-public theorem kcf_kl_nodup_lt {E : KittenSub} {ks : KittenState}
+private theorem kcf_kl_nodup_lt {E : KittenSub} {ks : KittenState}
     {fls kl : List (BitVec 32)} {nkl : BitVec 32} {v : Nat}
     (hnk_le : nkl.toNat ≤ E.effV) (hkl_len : kl.length = E.effV)
     (hv_lt : v < ks.nv.toNat) (hfl0 : (fls[v]?.getD 0#32 &&& 2#32) = 0#32)
@@ -446,7 +447,7 @@ public theorem kcf_kl_nodup_lt {E : KittenSub} {ks : KittenState}
   simp only [List.length_cons, List.length_map, List.length_take, hkl_len] at hlen
   exact ⟨by omega, hnot⟩
 
-public theorem kcf_take_set_append {α : Type} {xs : List α} {n : Nat} {v : α}
+private theorem kcf_take_set_append {α : Type} {xs : List α} {n : Nat} {v : α}
     (hn : n < xs.length) :
     (xs.set n v).take (n + 1) = xs.take n ++ [v] := by
   apply List.ext_getElem
@@ -496,7 +497,7 @@ public structure KcfJInv (E : KittenSub) (ks : KittenState) (failed tidx' : BitV
     opn.toNat = (List.range tidx'.toNat).countP (KcfPos ks fls)
   hopn_zero : ks.lvlArr[failed.toNat / 2]?.getD 0#32 = 0#32 → opn = 0#32
 
-@[reducible, expose] public def kcfJStepLvlExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfJStepLvlExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen acap v_lit opn nkl nant : BitVec 32)
     (Js_282 : Cont [i32, i32, i32]) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v_lit, ()) } fun p_283 =>
@@ -759,7 +760,7 @@ private theorem kcf_j_step_lvl_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                simp only [Nat.lt_irrefl, ↓reduceIte, Nat.add_zero],
                              hji.hopn_zero⟩ hm3
 
-@[reducible, expose] public def kcfJStepPushExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfJStepPushExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen acap v_lit na opn nkl nant : BitVec 32)
     (Js : Cont [i32, i32, i32, i32]) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v_lit, ()) } fun p_264 =>
@@ -988,7 +989,7 @@ public theorem kcf_j_step_push {Γ : Env} {Q : Post [i32]} {X : XPost}
           ftactic =>
             exact hJs na opn nkl nant fls ana kl ar m0 hji (fun _ _ h => h) hfl_nz hm0
 
-@[reducible, expose] public def kcfJLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible, expose] public noncomputable def kcfJLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (alen acap c_off c_sz : BitVec 32)
     (na0 opn0 nkl0 nant0 : BitVec 32) (Js_exit : Cont [i32, i32, i32, i32]) :
     Expr Val Cont [i32] :=
@@ -1232,7 +1233,7 @@ private theorem kcf_swap_assump_vals (A0 A1 A2 A3 A4 A5 A6 AS VL REST : Mem 64 �
   funext m; apply propext
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 
-@[expose, reducible] public def kcfAssumpLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[expose, reducible] public noncomputable def kcfAssumpLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (nassump fail_lit : BitVec 32) (Js_exit : Cont [i32, i32, i32, i32]) :
     Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32, i32]])

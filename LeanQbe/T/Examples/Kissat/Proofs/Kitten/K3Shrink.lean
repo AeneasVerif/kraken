@@ -39,31 +39,6 @@ public theorem k3_or_core_and_mask (x : BitVec 32) :
   rw [BitVec.and_or_distrib_right, show (0x8000#32 &&& 0x3FFF#32 : BitVec 32) = 0#32 from rfl,
     BitVec.or_zero]
 
-public theorem k3_bv32_sz_and_mask {sz : BitVec 32} (h : sz.toNat ≤ 16383) :
-    (sz &&& 0x3FFF#32) = sz := by
-  grind
-
-public theorem k3_bv32_sz_and_8000 {sz : BitVec 32} (h : sz.toNat ≤ 16383) :
-    (sz &&& 0x8000#32) = 0#32 := by
-  grind
-
-public theorem k3_bv32_sz_and_4000 {sz : BitVec 32} (h : sz.toNat ≤ 16383) :
-    (sz &&& 0x4000#32) = 0#32 := by
-  grind
-
-public theorem k3_arena_slice_eq {ar1 ar2 : List (BitVec 32)} {off len : Nat}
-    (hlen1 : off + len ≤ ar1.length) (hlen2 : off + len ≤ ar2.length)
-    (heq : ∀ j < len, ar1[off + j]? = ar2[off + j]?) :
-    ((ar1.drop off).take len) = ((ar2.drop off).take len) := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_drop]; omega
-  · intro j hj1 _
-    have hj_lt : j < len := by simp [List.length_take] at hj1; omega
-    simp only [List.getElem_take, List.getElem_drop]
-    have hg := heq j hj_lt
-    rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at hg
-    exact Option.some.inj hg
-
 private theorem k3_clauseLits_eq_of_arena_eq {ks : KittenState} {ar : List (BitVec 32)}
     {cid : Nat} (har_len : ar.length = ks.arena.length)
     (hoff : kittenClauseOff ks cid + kittenClauseSize ks cid ≤ ks.alen.toNat)

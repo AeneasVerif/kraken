@@ -46,7 +46,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 /-! ## 1. `FullHdr` 140-Word Tail Split (`0` `FullCfg`) -/
 
-@[expose] public def fullHdrTailChunk0 (h : FullHdr) : List (BitVec 64) :=
+private noncomputable def fullHdrTailChunk0 (h : FullHdr) : List (BitVec 64) :=
   [ h.arena_cap, h.wcap, h.arena_len, h.wlen,
     h.values, h.mark, h.level, h.reason, h.trail,
     h.watch_vec, h.arena, h.watch_stk, h.delayed, h.tmp_lits,
@@ -57,7 +57,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
     h.rel_wait, h.rel_u, h.rel_v, h.rel_trigger, h.conflicts,
     h.learned_lits ]
 
-@[expose] public def fullHdrTailChunk1 (h : FullHdr) : List (BitVec 64) :=
+private noncomputable def fullHdrTailChunk1 (h : FullHdr) : List (BitVec 64) :=
   [ h.min_removed, h.trail_pos, h.q_prev, h.q_next,
     h.q_stamp, h.phases_target, h.phases_best, h.wsort, h.shrink_stk,
     h.red_refs, h.glue_used, h.red_cap, h.delayed_cap, h.delayed_len,
@@ -68,7 +68,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
     h.q_search_idx, h.q_search_stamp, h.q_cur_stamp, h.target_assigned, h.best_assigned,
     h.rephase_limit ]
 
-@[expose] public def fullHdrTailChunk2 (h : FullHdr) : List (BitVec 64) :=
+private noncomputable def fullHdrTailChunk2 (h : FullHdr) : List (BitVec 64) :=
   [ h.rephased, h.reduce_limit, h.reductions, h.tier1,
     h.tier2, h.restarts, h.restart_limit, h.ema_fast_biased, h.ema_fast_exp,
     h.ema_slow_biased, h.ema_slow_exp, h.oom,
@@ -81,7 +81,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
     h.rng_state, h.chrono_levels, h.otfs_cnt, h.eager_sub_cnt,
     h.probe_limit, h.probings ]
 
-@[expose] public def fullHdrTailChunk3 (h : FullHdr) : List (BitVec 64) :=
+private noncomputable def fullHdrTailChunk3 (h : FullHdr) : List (BitVec 64) :=
   [ h.elim_limit, h.eliminations,
     h.elim_bound, h.dense_mode, h.inconsistent, h.iterating,
     h.hbr_cnt, h.trans_cnt, h.viv_cnt, h.subst_cnt,
@@ -90,7 +90,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
     h.ant_sz, h.res_sz ]
 
 /-- The `140` `u64` words of `FullHdr` after the 32-byte `KissatDimacs` prefix `h.d`. -/
-@[expose] public def fullHdrTailWords (h : FullHdr) : List (BitVec 64) :=
+public noncomputable def fullHdrTailWords (h : FullHdr) : List (BitVec 64) :=
   fullHdrTailChunk0 h ++ fullHdrTailChunk1 h ++ fullHdrTailChunk2 h ++ fullHdrTailChunk3 h
 
 public theorem fullHdrTailWords_length (h : FullHdr) : (fullHdrTailWords h).length = 140 := by
@@ -131,7 +131,7 @@ public theorem fullHdrTailWords_scratch_cap (h : FullHdr) :
     List.getElem?_append_left (by omega)]
   rfl
 
-public theorem fullHdr_toBytes_eq_d_tail (h : FullHdr) :
+private theorem fullHdr_toBytes_eq_d_tail (h : FullHdr) :
     FullHdr.toBytes h =
       KissatDimacs.toBytes h.d ++ bytesOf (t := i64) (fullHdrTailWords h) := by
   unfold FullHdr.toBytes KissatDimacs.toBytes fullHdrTailWords fullHdrTailChunk0
@@ -178,7 +178,7 @@ public theorem kittenSetIncons_preserves_inv {L : KittenLayout} {P : (Nat → Bo
     KittenInv L P { ks with incons := 1#32 } :=
   kittenInv_cast hinv { hinv.shapes with } (h9 := Or.inr fun _ => hunsat)
 
-public theorem kittenLitsBounded_mono {M1 M2 : Nat} {ks : KittenState} (hle : M1 ≤ M2)
+private theorem kittenLitsBounded_mono {M1 M2 : Nat} {ks : KittenState} (hle : M1 ≤ M2)
     (h : KittenLitsBounded M1 ks) : KittenLitsBounded M2 ks :=
   ⟨fun cid hc l hl => Nat.lt_of_lt_of_le (h.1 cid hc l hl) (by omega),
    fun w hw hsz => Nat.lt_of_lt_of_le (h.2 w hw hsz) (by omega)⟩
@@ -203,7 +203,7 @@ public theorem kittenTailEq_of_watchStep {L : KittenLayout} {ks : KittenState}
   · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
   · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
 
-public theorem kitten_arena_take2 {ar : List (BitVec 32)} {off n : Nat} {a b : BitVec 32}
+private theorem kitten_arena_take2 {ar : List (BitVec 32)} {off n : Nat} {a b : BitVec 32}
     (hlen : ar.length = n) (hoff : off + 2 ≤ n) :
     ((((ar.set off a).set (off + 1) b).drop off).take 2).map BitVec.toNat =
       [a.toNat, b.toNat] := by
@@ -219,7 +219,7 @@ public theorem kitten_arena_take2 {ar : List (BitVec 32)} {off n : Nat} {a b : B
     · rw [List.getElem_set_self (by simp [hlen]; omega)]; rfl
   rw [h1]; rfl
 
-public theorem kitten_trailSynced_of_lvl0 {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kitten_trailSynced_of_lvl0 {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) (hl0 : ks.lvl = 0#32) :
     KittenTrailSynced ks := fun i hi => by
   have htrl_len : ks.trl_end.toNat ≤ ks.trl.length := by
@@ -248,7 +248,7 @@ public theorem kitten_mem_trailDecisions_iff {ks : KittenState} {d : Nat}
     refine ⟨ks.trl[i], List.mem_iff_getElem.mpr ⟨i, by simp [List.length_take]; omega, by simp⟩, ?_⟩
     rw [List.getElem?_eq_getElem h1, Option.getD_some] at hteq; rw [hteq]; simp [hpos, hrs]
 
-public theorem kitten_falsified_lvl0_entails {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kitten_falsified_lvl0_entails {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) (hlvl0 : ks.lvl = 0#32) {l : Nat}
     (hl : l < 2 * ks.nv.toNat) (hfals : ks.vals[l]? = some 2#8) :
     (∃ i < ks.trl_end.toNat, (ks.trl[i]?.getD 0#32).toNat = l ^^^ 1) ∧
@@ -275,7 +275,7 @@ public theorem kitten_conflict_unsat_lvl0 {L : KittenLayout} {P : (Nat → Bool)
   exact absurd ((sat_cnfClause_singleton β l).mpr hs)
     ((sat_cnfClause_litNeg_iff β l).mp hneg)
 
-public theorem kitten_trail_entails_assumps {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kitten_trail_entails_assumps {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks)
     (hdec : ∀ d ∈ kittenTrailDecisions ks, d ∈ kittenAssumpLits ks)
     {β : Nat → Bool} (hP : P β) (hA : (unitsCnf (kittenAssumpLits ks)).Sat β) :
@@ -306,7 +306,7 @@ public theorem kitten_trail_entails_assumps {L : KittenLayout} {P : (Nat → Boo
         exact absurd ((sat_cnfClause_singleton β x).mpr hxs)
           ((sat_cnfClause_litNeg_iff β x).mp hjs)
 
-public theorem kitten_conflict_unsat_assumps {L : KittenLayout} {P : (Nat → Bool) → Prop}
+private theorem kitten_conflict_unsat_assumps {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hinv : KittenInv L P ks) (hsync : KittenTrailSynced ks)
     (hdec : ∀ d ∈ kittenTrailDecisions ks, d ∈ kittenAssumpLits ks)
     {cid : Nat} (hcid : cid < ks.nc.toNat)

@@ -105,23 +105,7 @@ public theorem k1_nodup_mem_of_length_ge {n : Nat} {xs : List Nat} (hnd : xs.Nod
       · exact hlt x hx'
     simp at hle; omega
 
-public theorem k1_list_flatten_set_perm {α : Type} (xs : List (List α)) {i : Nat}
-    (hi : i < xs.length) (a : α) :
-    (xs.set i (a :: xs[i])).flatten.Perm (a :: xs.flatten) := by
-  induction xs generalizing i with
-  | nil => simp at hi
-  | cons x tl ih =>
-    cases i with
-    | zero => simp
-    | succ i' =>
-      simp only [List.set_cons_succ, List.flatten_cons, List.getElem_cons_succ]
-      exact (List.Perm.append_left x (ih (by simp at hi; omega))).trans List.perm_middle
-
 /-! ## 2. Semantic Entailment & `KittenInv` Field Helpers -/
-
-public theorem kittenSemEntails_mono {P P' : (Nat → Bool) → Prop} {cl : List Nat}
-    (himp : ∀ β, P' β → P β) (h : kittenSemEntails P cl) : kittenSemEntails P' cl :=
-  fun β hβ => h β (himp β hβ)
 
 public theorem kittenSemEntails_subset {P : (Nat → Bool) → Prop} {c1 c2 : List Nat}
     (hsub : ∀ l ∈ c1, l ∈ c2) (h : kittenSemEntails P c1) : kittenSemEntails P c2 := fun β hβ => by
@@ -153,23 +137,7 @@ public theorem kittenSemEntails_unsat_of_falsified {P : (Nat → Bool) → Prop}
   obtain ⟨x, hx, hxs⟩ := (clause_sat_cnfClause_iff β c).mp (hc β hβ)
   exact (sat_cnfClause_litNeg_iff β x).mp (hfals x hx β hβ) ((sat_cnfClause_singleton β x).mpr hxs)
 
-public theorem kittenSemEntails_resolve {P : (Nat → Bool) → Prop} {p : Nat}
-    {c1 c2 res : List Nat}
-    (h1 : kittenSemEntails P c1) (h2 : kittenSemEntails P c2)
-    (hr1 : ∀ l ∈ c1, l ≠ p → l ∈ res) (hr2 : ∀ l ∈ c2, l ≠ p ^^^ 1 → l ∈ res) :
-    kittenSemEntails P res := fun β hβ => by
-  obtain ⟨l1, hm1, hs1⟩ := (clause_sat_cnfClause_iff β c1).mp (h1 β hβ)
-  by_cases h1p : l1 = p
-  · subst h1p
-    obtain ⟨l2, hm2, hs2⟩ := (clause_sat_cnfClause_iff β c2).mp (h2 β hβ)
-    by_cases h2p : l2 = l1 ^^^ 1
-    · rw [h2p] at hs2
-      exact absurd ((sat_cnfClause_singleton β l1).mpr hs1)
-        ((sat_cnfClause_litNeg_iff β l1).mp ((sat_cnfClause_singleton β (litNeg l1)).mpr hs2))
-    · exact (clause_sat_cnfClause_iff β res).mpr ⟨l2, hr2 l2 hm2 h2p, hs2⟩
-  · exact (clause_sat_cnfClause_iff β res).mpr ⟨l1, hr1 l1 hm1 h1p, hs1⟩
-
-public theorem kittenInv_sub_eq_of_mv {E : KittenSub} {ks : KittenState}
+private theorem kittenInv_sub_eq_of_mv {E : KittenSub} {ks : KittenState}
     (hE : E.Valid) (hmv : ks.max_v = E.mv32) : kittenSubOf E.cap ks.max_v.toNat = E := by
   rw [hmv, kittenSub_mv32_toNat hE]; exact kittenSubOf_eq hE
 
@@ -408,7 +376,7 @@ public theorem kitten_falsified_to_trail {P : (Nat → Bool) → Prop} {ks : Kit
 
 /-! ## 4. Assignment Step & `kittenTailEq` Preservation -/
 
-public theorem kittenAssignStep_preserves_shapes {E : KittenSub} {ks : KittenState}
+private theorem kittenAssignStep_preserves_shapes {E : KittenSub} {ks : KittenState}
     (h : ks.ShapesOk E) (lit rsn : BitVec 32) : (kittenAssignStep ks lit rsn).ShapesOk E :=
   { h with lvlArr_len := by simp [kittenAssignStep, h.lvlArr_len]
            rsn_len := by simp [kittenAssignStep, h.rsn_len]
@@ -645,7 +613,7 @@ public theorem kittenTailEq_trans {L : KittenLayout} {ks1 ks2 ks3 : KittenState}
     b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
     b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩
 
-public theorem kittenTailEq_putVal {L : KittenLayout} {ks : KittenState} {i : Nat}
+private theorem kittenTailEq_putVal {L : KittenLayout} {ks : KittenState} {i : Nat}
     (hi : i < 2 * ks.nv.toNat) (b : BitVec 8) :
     kittenTailEq L ks { ks with vals := ks.vals.set i b } :=
   ⟨rfl, rfl, fun v hv _ => ⟨rfl, rfl, rfl, List.getElem?_set_ne (by omega),
@@ -654,12 +622,6 @@ public theorem kittenTailEq_putVal {L : KittenLayout} {ks : KittenState} {i : Na
 public theorem kittenTailEq_of_ticks {L : KittenLayout} (ks : KittenState) (tk : BitVec 32) :
     kittenTailEq L ks { ks with ticks := tk } :=
   ⟨rfl, rfl, fun _ _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-
-public theorem kittenTailEq_of_whead {L : KittenLayout} {ks : KittenState} {i : Nat}
-    (hi : i < 2 * ks.nv.toNat) (v : BitVec 32) :
-    kittenTailEq L ks { ks with whead := ks.whead.set i v } :=
-  ⟨rfl, rfl, fun w hw _ => ⟨rfl, rfl, rfl, rfl, rfl,
-    List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega), rfl, rfl⟩⟩
 
 public theorem kittenTailEq_of_assignStep {L : KittenLayout} {ks : KittenState}
     (lit rsn : BitVec 32) (hlit : lit.toNat < 2 * ks.nv.toNat) :

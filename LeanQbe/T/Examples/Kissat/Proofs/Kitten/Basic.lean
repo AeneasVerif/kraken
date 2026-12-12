@@ -38,7 +38,11 @@ private theorem region_to_array_i32_local {a : BitVec 64} (k : Nat) (hk : 4 * k 
 /-- Positive `kittenMaxVars cap` guarantees `24576 ≤ cap` and `512 ≤ kittenMaxVars cap ≤ 8192`. -/
 public theorem kittenMaxVars_pos_bounds {cap : Nat} (hpos : 0 < kittenMaxVars cap) :
     kittenMinScr ≤ cap ∧ 512 ≤ kittenMaxVars cap ∧ kittenMaxVars cap ≤ 8192 := by
-  unfold kittenMaxVars kittenMinScr kittenMaxVCap at *; grind
+  unfold kittenMaxVars kittenMinScr kittenMaxVCap at *
+  by_cases hlt : cap < 24576
+  · simp [hlt] at hpos
+  · simp only [hlt, ↓reduceIte] at hpos ⊢
+    split <;> omega
 
 /-- Upgrade `InitWorkspaceHdrOk` + `0 < kittenMaxVars h.scratch_cap.toNat` to `KittenHdrOk`. -/
 public theorem initWorkspaceHdrOk_to_kittenHdrOk {h : FullHdr} {hp cnf_ptr : BitVec 64}
@@ -112,8 +116,16 @@ public theorem kittenHdrOk_with_fuel {h : FullHdr} {hp : BitVec 64} {avail maxV 
     tmp_len_le := hk.tmp_len_le
     min_clr_len_le := hk.min_clr_len_le }
 
+private theorem bv64_add_ofNat_eq (p : BitVec 64) (a b : Nat) :
+    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
+
+private theorem bv64_add_ofNat_toNat {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64) :
+    (p + BitVec.ofNat 64 k).toNat = p.toNat + k := by
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+
 /-- Pointer-offset and bounds derived purely from `KittenHdrOk` (`0` `FullCfg`). -/
-public theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
+private theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
     h.glue_used = hp + BitVec.ofNat 64
       (fullFixedBytes h.max_vars.toNat - (320 + u32FullBytes h.max_vars.toNat)) ∧
@@ -125,10 +137,39 @@ public theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : N
     h.glue_used.toNat + 256 ≤ h.scratch_buf.toNat ∧
     h.scratch_buf.toNat + 4 * h.scratch_cap.toNat ≤ hp.toNat + avail ∧
     1152 ≤ fullFixedBytes h.max_vars.toNat - (320 + u32FullBytes h.max_vars.toNat) := by
-  have := hk.hsize; have := hk.hp_fit; have := hk.ptrs_eq
-  have := hk.watch_stk_eq; have := hk.delayed_eq; have := hk.red_refs_eq
-  have := hk.extend_stk_eq; have := hk.scratch_buf_eq
-  unfold initPtrsUpd fullFixedBytes at *; grind
+  have h1152 : (1152#64 : BitVec 64) = BitVec.ofNat 64 1152 := rfl
+  have h256 : (256#64 : BitVec 64) = BitVec.ofNat 64 256 := rfl
+  have h64 : (64#64 : BitVec 64) = BitVec.ofNat 64 64 := rfl
+  have hgu : h.glue_used = hp + BitVec.ofNat 64
+      (fullFixedBytes h.max_vars.toNat - (320 + u32FullBytes h.max_vars.toNat)) := by
+    have hp0 := (congrArg FullHdr.glue_used hk.ptrs_eq).symm
+    dsimp only [initPtrsUpd] at hp0
+    rw [h1152] at hp0
+    simp only [bv64_add_ofNat_eq] at hp0
+    rw [hp0]; congr 2; unfold fullFixedBytes; omega
+  have har : h.arena = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat) := by
+    have hp0 := (congrArg FullHdr.arena hk.ptrs_eq).symm
+    dsimp only [initPtrsUpd] at hp0
+    rw [h1152, h256, h64] at hp0
+    simp only [bv64_add_ofNat_eq] at hp0
+    rw [hp0]; congr 2; unfold fullFixedBytes; omega
+  have hscr : h.scratch_buf = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat +
+      4 * h.arena_cap.toNat + 4 * h.wcap.toNat + 12 * h.delayed_cap.toNat +
+      4 * h.red_cap.toNat + 4 * h.extend_cap.toNat) := by
+    rw [hk.scratch_buf_eq, hk.extend_stk_eq, hk.red_refs_eq, hk.delayed_eq, hk.watch_stk_eq, har]
+    simp only [bv64_add_ofNat_eq]
+  have hsz := hk.hsize
+  have hfit := hk.hp_fit
+  have hffb_ge : 1472 + u32FullBytes h.max_vars.toNat ≤ fullFixedBytes h.max_vars.toNat := by
+    unfold fullFixedBytes; omega
+  have hgu_nat : h.glue_used.toNat =
+      hp.toNat + (fullFixedBytes h.max_vars.toNat - (320 + u32FullBytes h.max_vars.toNat)) := by
+    rw [hgu]; exact bv64_add_ofNat_toNat (by omega)
+  have hscr_nat : h.scratch_buf.toNat = hp.toNat + (fullFixedBytes h.max_vars.toNat +
+      4 * h.arena_cap.toNat + 4 * h.wcap.toNat + 12 * h.delayed_cap.toNat +
+      4 * h.red_cap.toNat + 4 * h.extend_cap.toNat) := by
+    rw [hscr]; exact bv64_add_ofNat_toNat (by omega)
+  exact ⟨hgu, har, hscr, by omega, by omega, by omega, by omega⟩
 
 private theorem kittenWorkMem_geom {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
     (hk : KittenHdrOk h hp avail maxV) :
@@ -142,8 +183,23 @@ private theorem kittenWorkMem_geom {h : FullHdr} {hp : BitVec 64} {avail maxV : 
     h.glue_used.toNat + 256 ≤ h.scratch_buf.toNat ∧
     h.scratch_buf.toNat + d3 ≤ hp.toNat + avail ∧
     d3 ≤ 2 ^ 64 ∧ avail - 1152 ≤ 2 ^ 64 := by
-  have := kittenHdrOk_bounds hk; have := hk.hp_fit; have := hk.avail_ge
-  unfold fullFixedBytes at *; grind
+  obtain ⟨_, _, _, h1, h2, h3, _⟩ := kittenHdrOk_bounds hk
+  have hfit := hk.hp_fit
+  have hav := hk.avail_ge
+  dsimp only
+  have hp1 : (hp + 1152#64 + BitVec.ofNat 64 (h.glue_used.toNat - (hp.toNat + 1152))) =
+      h.glue_used := by
+    apply BitVec.eq_of_toNat_eq
+    have h1152 : (hp + 1152#64).toNat = hp.toNat + 1152 :=
+      bv64_add_ofNat_toNat (k := 1152) (by omega)
+    rw [bv64_add_ofNat_toNat (by rw [h1152]; omega), h1152]; omega
+  have hg2 : (h.glue_used + 256#64 +
+      BitVec.ofNat 64 (h.scratch_buf.toNat - (h.glue_used.toNat + 256))) = h.scratch_buf := by
+    apply BitVec.eq_of_toNat_eq
+    have h256 : (h.glue_used + 256#64).toNat = h.glue_used.toNat + 256 :=
+      bv64_add_ofNat_toNat (k := 256) (by omega)
+    rw [bv64_add_ofNat_toNat (by rw [h256]; omega), h256]; omega
+  exact ⟨by omega, hp1, hg2, h2, h3, by omega, by omega⟩
 
 /-- Split `region (hp + 1152#64) (avail - 1152)` into `kittenWorkMem h hp avail gu scr`. -/
 public theorem region_split_kittenWorkMem {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}

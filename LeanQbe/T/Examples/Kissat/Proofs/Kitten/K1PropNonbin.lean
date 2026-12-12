@@ -23,6 +23,7 @@ Contains `k1PropRelocExpr`/`k1_prop_reloc`, `k1PropNonbinTailExpr`/`k1_prop_nonb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -127,6 +128,7 @@ private theorem k1_prop_reloc_unlink_tail {Γ : Env} {Q : Post [i32]} {X : XPost
         have hne : nxt ≠ 0xFFFFFFFF#32 := by assumption
         simp only [hne, ↓reduceIte]; exact hm
 
+set_option framecalc.foldPk false in
 private theorem k1_prop_reloc_wsteps {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {w repl other : BitVec 32}
     {wh wl wt : List (BitVec 32)} {Rtail : Mem 64 → Prop} {m : Mem 64}
@@ -289,13 +291,13 @@ private theorem k1_prop_reloc_wsteps {Γ : Env} {Q : Post [i32]} {X : XPost}
 c0_subexpr! k1PropNonbinLoadSub from kitten_propagate_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT,
     to_group, body 0, to_jnz, jnzT, to_jnz 2, jnzF, to_load]
-c0_subexpr! k1PropNonbinValsSub from k1PropNonbinLoadSub at [to_load 4]
-c0_subexpr! k1PropRelocSub from k1PropNonbinValsSub at
+private c0_subexpr! k1PropNonbinValsSub from k1PropNonbinLoadSub at [to_load 4]
+private c0_subexpr! k1PropRelocSub from k1PropNonbinValsSub at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT]
-c0_subexpr! k1PropNonbinTailSub from k1PropNonbinValsSub at
+private c0_subexpr! k1PropNonbinTailSub from k1PropNonbinValsSub at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF]
 
-public noncomputable abbrev k1PropRelocExpr
+private noncomputable abbrev k1PropRelocExpr
     (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
     (te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (prev1 w1 nl ri repl other nxt : BitVec 32) : Expr Val Cont [i32] :=
@@ -329,7 +331,8 @@ private theorem k1p_flatten_nodup_disj {chains : List (List Nat)} (hnd : chains.
         exact ih hnd.2.1 i' j' (Nat.lt_of_succ_lt_succ hi)
           (Nat.lt_of_succ_lt_succ hj) (fun h => hne (congrArg Nat.succ h)) a ha
 
-public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
+set_option framecalc.foldPk false in
+private theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr cl : BitVec 64} {ks0 ks1 : KittenState}
     {hdrTe prop te1 prev1 w1 nl off ri repl other nxt : BitVec 32}
     {tk1 vis1 : BitVec 64}
@@ -609,7 +612,7 @@ public theorem k1_prop_reloc {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 2. Non-Binary Exhausted-Scan Conflict/Propagate Tail (`k1_prop_nonbin_tail`) -/
 
-public noncomputable abbrev k1PropNonbinTailExpr
+private noncomputable abbrev k1PropNonbinTailExpr
     (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr : BitVec 64)
     (prop te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (w1 nxt cid other : BitVec 32) (ov : BitVec 8) : Expr Val Cont [i32] :=
@@ -617,7 +620,7 @@ public noncomputable abbrev k1PropNonbinTailExpr
     (kPtr + BitVec.ofNat 64 (4 * E.oVals)) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
     (prop + 1#32) (L1, ()) te1 w1 nxt (vis1 + 1#64) cid other tk1 ov
 
-public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
+private theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64} {ks0 ks1 : KittenState}
     {hdrTe prop te1 prev1 w1 nl nxt cid other : BitVec 32} {tk1 vis1 : BitVec 64}
     {ov : BitVec 8} {chains : List (List Nat)} {wslot : Nat → Nat} {done todo' : List Nat}
@@ -742,7 +745,7 @@ public theorem k1_prop_nonbin_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 /-! ## 3. Non-Binary Watch Dispatcher (`k1_prop_nonbin_load`) -/
 
-public noncomputable abbrev k1PropNonbinValsExpr
+private noncomputable abbrev k1PropNonbinValsExpr
     (L1 : Cont [i32, i64, i64, i32, i32]) (E : KittenSub) (kPtr cl : BitVec 64)
     (prop te1 : BitVec 32) (tk1 vis1 : BitVec 64)
     (prev1 w1 nl nxt cid other : BitVec 32) : Expr Val Cont [i32] :=

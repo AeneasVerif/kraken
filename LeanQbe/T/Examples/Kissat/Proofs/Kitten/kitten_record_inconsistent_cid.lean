@@ -598,7 +598,7 @@ private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) �
 
 /-! ## 2. Cleanup & Inner Clause-Scan Helpers -/
 
-@[reducible] private def kricCleanupTailExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kricCleanupTailExpr (E : KittenSub) (kPtr : BitVec 64)
     (nc alen nant enc_na : BitVec 32) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var nc, ()) } fun p_62 =>
   Expr.let_
@@ -681,7 +681,7 @@ private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) �
                 (Expr.jump Js_t.fst ()))
               (Expr.jump Js_t.fst ()))))
 
-@[reducible] private def kricCleanupExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kricCleanupExpr (E : KittenSub) (kPtr : BitVec 64)
     (nc alen nana nant : BitVec 32) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32]])
     (fun Js =>
@@ -960,7 +960,7 @@ private theorem kric_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                         ftactic =>
                           exact hrunE nant (Nat.le_refl _) hle _ hmCoB)
 
-@[reducible] private def kricJStepPushExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kricJStepPushExpr (E : KittenSub) (kPtr : BitVec 64)
     (na v_lit : BitVec 32) (Js : Cont [i32]) : Expr Val Cont [i32] :=
   Expr.let_ { sig := [i32], code := OpCode.zext 32 64, args := (Arg.var v_lit, ()) } fun p_65 =>
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args := (Arg.var p_65.fst, Arg.imm 4, ()) }
@@ -1127,7 +1127,7 @@ private theorem kric_j_step_push {Γ : Env} {Q : Post [i32]} {X : XPost}
       · clear hm0P
         exact hJs na fls ana m0 hna_le hfl_len hana_len hseen hana_lt hnd hfl_tail hm0
 
-@[reducible] private def kricJLoopExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kricJLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (c_off c_sz nana head nant cid : BitVec 32)
     (B L : Cont [i32, i32, i32, i32]) : Expr Val Cont [i32] :=
   Expr.group (sig := [[i32, i32]])
@@ -1389,7 +1389,8 @@ private theorem kric_j_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32 ×
     List (BitVec 32) × List (BitVec 32) × List (BitVec 32)
 
-@[reducible] private def kricProj (st : KricBrkState) : Tup Val [i32, i32, i32, i32] :=
+@[reducible] private noncomputable def kricProj
+    (st : KricBrkState) : Tup Val [i32, i32, i32, i32] :=
   (st.1, st.2.1, st.2.2.1, st.2.2.2.1, ())
 
 private c0_subexpr_slice! kricEntrySub from kitten_record_inconsistent_cid_body at []

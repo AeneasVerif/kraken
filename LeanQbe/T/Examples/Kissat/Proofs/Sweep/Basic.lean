@@ -46,13 +46,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Forward
 
 /-! ## 1. `SweepHdrBounds`, `SweepDenseFrame`, & `ArrLensOk` Helpers -/
 
-public theorem sweepHdrBounds_set_tmp_len {h : FullHdr} (hb : SweepHdrBounds h) (v : BitVec 64)
-    (hv : v.toNat ≤ h.max_vars.toNat) : SweepHdrBounds (h.set_tmp_len v) :=
-  { dense := { hb.dense with max_vars_lt := hb.dense.max_vars_lt }
-    scratch_cap_lt := hb.scratch_cap_lt
-    tmp_len_le := hv
-    min_clr_len_le := hb.min_clr_len_le }
-
 public theorem sweepHdrBounds_set_fuel {h : FullHdr} (hb : SweepHdrBounds h) (v : BitVec 64) :
     SweepHdrBounds (h.set_fuel v) :=
   { dense := { hb.dense with max_vars_lt := hb.dense.max_vars_lt }
@@ -127,25 +120,6 @@ public theorem sweepHdrBounds_of_assignUnitHdr {h : FullHdr} (hb : SweepHdrBound
     tmp_len_le := hb.tmp_len_le
     min_clr_len_le := hb.min_clr_len_le }
 
-public theorem sweepHdrBounds_of_addBinHdr {h : FullHdr} (hb : SweepHdrBounds h)
-    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
-    (hte : te'.toNat ≤ h.cur_vars.toNat) (hwl : wlen'.toNat ≤ h.wcap.toNat)
-    (hpr : h.propagated.toNat ≤ te'.toNat) :
-    SweepHdrBounds
-      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
-  { dense :=
-      { max_vars_lt := hb.dense.max_vars_lt
-        arena_cap_lt := hb.dense.arena_cap_lt
-        wcap_lt := hb.dense.wcap_lt
-        cur_vars_le := hb.dense.cur_vars_le
-        arena_len_le := hb.dense.arena_len_le
-        wlen_le := hwl
-        trail_end_le := hte
-        propagated_le := hpr }
-    scratch_cap_lt := hb.scratch_cap_lt
-    tmp_len_le := hb.tmp_len_le
-    min_clr_len_le := hb.min_clr_len_le }
-
 public theorem sweepHdrBounds_of_denseProp {h h' : FullHdr} {vs vs' : ArrVals}
     (hb : SweepHdrBounds h) (hfr : DensePropFrame h h' vs vs') (hb' : DenseHdrBounds h') :
     SweepHdrBounds h' :=
@@ -194,13 +168,6 @@ public theorem sweepDenseFrame_of_assignUnitHdr {h : FullHdr}
     SweepDenseFrame h
       (assignUnitHdr h te' prop' cl' unass' unfl' inc' ta' ba' qsi' qss' qf' ql' hl') :=
   ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hcl0⟩
-
-public theorem sweepDenseFrame_of_addBinHdr {h : FullHdr}
-    (te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64)
-    (hl0 : h.cur_level = 0#64) :
-    SweepDenseFrame h
-      (addBinHdr h te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl') :=
-  ⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hl0⟩
 
 public theorem sweepDenseFrame_of_denseProp {h h' : FullHdr} {vs vs' : ArrVals}
     (hfr : DensePropFrame h h' vs vs') (hl0 : h'.cur_level = 0#64) :
@@ -326,24 +293,6 @@ public theorem sweepCoreInvW_unsat_of_inconsistent {F0 : CNF Nat} {F_cur : List 
     (hinc : h.inconsistent ≠ 0#64) : F0.Unsat :=
   hw.witness.ext_sound.2 (hw.witness.inconsistent_sound hinc)
 
-public theorem sweepDenseInvW_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h h' : FullHdr} {vs vs' : ArrVals} {lit : BitVec 32}
-    (hw : SweepDenseInvW F0 F_cur h vs) (ok : Bool)
-    (hfr : SweepDenseFrame h h') (hcv : h'.cur_vars = h.cur_vars) (hwl : h'.wlen = h.wlen)
-    (hau : AssignUnitPost F0 F_cur h h' vs vs' lit ok)
-    (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
-    (hws : vs'.watch_stk = vs.watch_stk)
-    (hlm : ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) :
-    SweepDenseInvW F0 F_cur h' vs' :=
-  { witness := coreWitnessInv_of_clauseTrailOk_lvl0 hau.ok_post.trail_ok hfr.cur_level_zero
-      (hcv ▸ hfr.arena_len ▸ har ▸ hw.witness.arena)
-      (hcv ▸ hfr.arena_len ▸ hwl ▸ hfr.dense_mode ▸ har ▸ hwv ▸ hws ▸ hw.witness.watches)
-      (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
-    cur_level_zero := hfr.cur_level_zero
-    lit_marks_clear := hlm
-    arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup
-    dense_nz := hfr.dense_mode ▸ hw.dense_nz }
-
 public theorem sweepCoreInvW_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} {lit : BitVec 32}
     (hw : SweepCoreInvW F0 F_cur h vs) (ok : Bool)
@@ -357,23 +306,6 @@ public theorem sweepCoreInvW_of_assignUnit {F0 : CNF Nat} {F_cur : List (List Na
       (hcv ▸ hfr.arena_len ▸ hwl ▸ hfr.dense_mode ▸ har ▸ hwv ▸ hws ▸ hw.witness.watches)
       (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
     cur_level_zero := hfr.cur_level_zero
-    arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup
-    dense_nz := hfr.dense_mode ▸ hw.dense_nz }
-
-public theorem sweepDenseInvW_of_addBin {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h h' : FullHdr} {vs vs' : ArrVals}
-    (hw : SweepDenseInvW F0 F_cur h vs) (ret : BitVec 64)
-    (hfr : SweepDenseFrame h h') (hcv : h'.cur_vars = h.cur_vars)
-    (hab : AddBinPost F0 F_cur h h' vs vs' ret) (har : vs'.arena = vs.arena)
-    (hlm : ∀ l < 2 * h'.max_vars.toNat, vs'.lit_mark[l]?.getD 0#8 = 0#8) :
-    SweepDenseInvW F0 F_cur h' vs' :=
-  { witness := coreWitnessInv_of_clauseTrailOk_lvl0 hab.ok.trail_ok hfr.cur_level_zero
-      (hcv ▸ hfr.arena_len ▸ har ▸ hw.witness.arena)
-      (hcv ▸ hfr.arena_len ▸ hfr.dense_mode ▸ har ▸
-        modeWatchesInv_of_bin_extend hw.witness.watches (hcv ▸ hab.ok.layout) hab.watch_ext)
-      (hfr.arena_len ▸ har ▸ hw.witness.srch_ok)
-    cur_level_zero := hfr.cur_level_zero
-    lit_marks_clear := hlm
     arena_nodup := hfr.arena_len ▸ har ▸ hw.arena_nodup
     dense_nz := hfr.dense_mode ▸ hw.dense_nz }
 
@@ -435,11 +367,6 @@ public theorem litEquiv_symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     LitEquiv f b a :=
   litEquiv_iff_eval.mpr fun α hα => (litEquiv_iff_eval.mp h α hα).symm
 
-public theorem litEquiv_trans {f : CNF Nat} {a b c : Nat}
-    (hab : LitEquiv f a b) (hbc : LitEquiv f b c) : LitEquiv f a c :=
-  litEquiv_iff_eval.mpr fun α hα =>
-    (litEquiv_iff_eval.mp hab α hα).trans (litEquiv_iff_eval.mp hbc α hα)
-
 public theorem litEquiv_neg {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     LitEquiv f (a ^^^ 1) (b ^^^ 1) :=
   litEquiv_iff_eval.mpr fun α hα => by
@@ -463,80 +390,6 @@ public theorem congReprInv_init_id (F_cur : List (List Nat)) (nlits : Nat)
   · rw [hid l hl, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hl hnl)]
     exact litEquiv_refl _ l
 
-public theorem congReprInv_bind_pair {F_cur : List (List Nat)} {nlits : Nat}
-    {repr : List (BitVec 32)} (hinv : CongReprInv F_cur nlits repr)
-    (heven : nlits % 2 = 0)
-    {ra rb : BitVec 32} (_ha : ra.toNat < nlits) (hb : rb.toNat < nlits)
-    (hlt : ra.toNat < rb.toNat) (hne : ra.toNat ≠ rb.toNat ^^^ 1)
-    (heq : LitEquiv (cnfOfClauses F_cur) rb.toNat ra.toNat) :
-    CongReprInv F_cur nlits
-      ((repr.set rb.toNat ra).set (rb.toNat ^^^ 1) (ra ^^^ 1#32)) := by
-  have hle : nlits ≤ ((repr.set rb.toNat ra).set (rb.toNat ^^^ 1) (ra ^^^ 1#32)).length := by
-    simpa [List.length_set] using hinv.1.1
-  have hxor_lt : ∀ x, x < nlits → x ^^^ 1 < nlits := fun x hx => by
-    change litNeg x < nlits
-    rw [litNeg_eq]; split <;> omega
-  have hb1 : rb.toNat ^^^ 1 < nlits := hxor_lt rb.toNat hb
-  have hx1 : (ra ^^^ 1#32).toNat = ra.toNat ^^^ 1 := by simp [BitVec.toNat_xor]
-  have hle_ra1 : (ra ^^^ 1#32).toNat ≤ rb.toNat ^^^ 1 := by
-    rw [hx1]
-    change litNeg ra.toNat ≤ litNeg rb.toNat
-    change ra.toNat ≠ litNeg rb.toNat at hne
-    rw [litNeg_eq rb.toNat] at hne
-    rw [litNeg_eq ra.toNat, litNeg_eq rb.toNat]
-    split at hne <;> split <;> omega
-  have hlen1 : (repr.set rb.toNat ra).length = repr.length := List.length_set
-  have hrb1_len : rb.toNat ^^^ 1 < (repr.set rb.toNat ra).length := by
-    rw [hlen1]; exact Nat.lt_of_lt_of_le hb1 hinv.1.1
-  have hrb_len : rb.toNat < repr.length := Nat.lt_of_lt_of_le hb hinv.1.1
-  refine ⟨⟨hle, fun l hl => ?_⟩, fun l hl => ?_⟩
-  · by_cases h1 : l = rb.toNat ^^^ 1
-    · subst h1
-      rw [List.getElem?_set_self hrb1_len, Option.getD_some]
-      exact hle_ra1
-    · rw [List.getElem?_set_ne (Ne.symm h1)]
-      by_cases h0 : l = rb.toNat
-      · subst h0
-        rw [List.getElem?_set_self hrb_len, Option.getD_some]
-        exact Nat.le_of_lt hlt
-      · rw [List.getElem?_set_ne (Ne.symm h0)]
-        exact hinv.1.2 l hl
-  · by_cases h1 : l = rb.toNat ^^^ 1
-    · subst h1
-      rw [List.getElem?_set_self hrb1_len, Option.getD_some, hx1]
-      exact litEquiv_neg heq
-    · rw [List.getElem?_set_ne (Ne.symm h1)]
-      by_cases h0 : l = rb.toNat
-      · subst h0
-        rw [List.getElem?_set_self hrb_len, Option.getD_some]
-        exact heq
-      · rw [List.getElem?_set_ne (Ne.symm h0)]
-        exact hinv.2 l hl
-
 /-! ## 4. `SweepTmkZero` & `SweepHwmOk` Helpers -/
-
-public theorem sweepTmkZero_set {cv : Nat} {tmk : List (BitVec 32)}
-    (ht : SweepTmkZero cv tmk) (v : Nat) : SweepTmkZero cv (tmk.set v 0#32) := by
-  intro w hw
-  by_cases heq : w = v
-  · subst heq
-    by_cases hlt : w < tmk.length
-    · rw [List.getElem?_set_self hlt, Option.getD_some]
-    · have hle : tmk.length ≤ w := Nat.le_of_not_lt hlt
-      simp [hle]
-  · rw [List.getElem?_set_ne (Ne.symm heq)]; exact ht w hw
-
-public theorem sweepHwmOk_ff {h : FullHdr} {gu scr : List (BitVec 32)}
-    (hff : gu[swpGuHwm]? = some 0xFFFFFFFF#32) : SweepHwmOk h gu scr := by
-  refine ⟨?_, Or.inl hff⟩
-  unfold KittenHwmClean; rw [hff]; exact Or.inl rfl
-
-public theorem sweepHwmOk_of_clean_ge {h : FullHdr} {gu scr : List (BitVec 32)}
-    (hc : KittenHwmClean (kittenLayoutOfCap h.scratch_cap.toNat) (gu[swpGuHwm]?.getD 0#32)
-      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr))
-    (hge : gu[swpGuHwm]? = some 0xFFFFFFFF#32 ∨
-      (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr).nv.toNat ≤
-        (gu[swpGuHwm]?.getD 0#32).toNat) : SweepHwmOk h gu scr :=
-  ⟨hc, hge⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

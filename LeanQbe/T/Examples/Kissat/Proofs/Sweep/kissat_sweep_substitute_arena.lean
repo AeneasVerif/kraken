@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 
 /-!
 # WP Soundness Proof for `kissat_sweep_substitute_arena`
@@ -22,6 +23,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -29,7 +31,9 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -108,17 +112,9 @@ private theorem bv64_pack_hi_lo {hi : BitVec 64} {lo : BitVec 32} (hhi : hi.toNa
     rw [Nat.and_two_pow_sub_one_eq_mod]
     have := lo.isLt; omega
 
-private theorem bv64_pack_hi_lo_bv {hi : BitVec 64} {lo : BitVec 32} (hhi : hi.toNat < 2 ^ 32) :
-    let r := (hi <<< (32 : BitVec 64)) ||| BitVec.setWidth 64 lo
-    r >>> 32 = hi ∧ (r &&& 0xFFFFFFFF#64).toNat = lo.toNat := by
-  have h32 : (hi <<< (32 : BitVec 64)) = hi <<< 32 := by
-    apply BitVec.eq_of_toNat_eq; simp
-  simpa only [h32, BitVec.zeroExtend] using bv64_pack_hi_lo (hi := hi) (lo := lo) hhi
-
 private theorem bv32_and_7fffffff_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x7FFFFFFF#32) = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and]
+  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_and]
   change (x.toNat &&& (2 ^ 31 - 1)) = x.toNat
   rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx]
 
@@ -697,6 +693,31 @@ private theorem elsScanInv_bin_ot {F_cur : List (List Nat)} {mv cv : Nat}
       · exact ⟨rl.toNat, by simp, litEquiv_refl _ _⟩
     · rw [hjrl_eq] at hent; exact hent
 
+private abbrev ElsArPostQ (F0 : CNF Nat) (F_cur : List (List Nat)) (hp : BitVec 64)
+    (h0 : FullHdr) (vs0 : ArrVals) (l rl : BitVec 32) (R : Mem 64 → Prop)
+    (Q : Post [i64]) : Prop :=
+  ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+    SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
+    SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
+    ArrLensOk h' sweepElsArArrs vs' →
+    (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
+    vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
+    vs'.scratch_buf = vs0.scratch_buf →
+    arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
+    watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
+    (∀ k < watchSize vs0.watch_vec l.toNat,
+      vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
+        vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
+    (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
+    (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
+      r >>> 32 = 4#64) →
+    (r >>> 32 = 2#64 →
+      (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
+      (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
+    (r >>> 32 = 3#64 →
+      3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
+    (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m'
+
 private theorem elsAr_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 hR : FullHdr} {vs0 vsR : ArrVals} {l rl : BitVec 32} {R : Mem 64 → Prop} {mR : Mem 64}
     {Q : Post [i64]} {r : BitVec 64}
@@ -714,27 +735,7 @@ private theorem elsAr_ret {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 
     (hst3 : r >>> 32 = 3#64 →
       3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000)
     (hmR : (Eq (hR.At hp) ⋆ ArrSet hR sweepElsArArrs vsR ⋆ R) mR)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
-      SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
-      ArrLensOk h' sweepElsArArrs vs' →
-      (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
-      vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
-      vs'.scratch_buf = vs0.scratch_buf →
-      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
-      (∀ k < watchSize vs0.watch_vec l.toNat,
-        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
-          vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
-      (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
-        r >>> 32 = 4#64) →
-      (r >>> 32 = 2#64 →
-        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
-      (r >>> 32 = 3#64 →
-        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m') :
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
     Q (r, ()) mR :=
   hQ r hR vsR mR st.frame st.cur_vars st.fuel st.bounds st.inv st.lens st.unowned st.repr_eq
     st.lm_eq hscr st.refs hszl hcpyl st.gu_other hst hst2 hst3 hmR
@@ -753,25 +754,25 @@ private theorem elsAr_carve_scan (h : FullHdr) (vs : ArrVals) :
   rw [hc]
   simp only [elsArScanArrs, elsArScanRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
 
+private abbrev ElsArScanMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
+    (tmp : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
+  (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
+    array (t := i32) h.tmp_lits tmp ⋆ ArrSet h elsArScanRest vs ⋆ R) m
+
 private theorem elsAr_unpack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
-      array (t := i32) h.tmp_lits vs.tmp_lits ⋆ ArrSet h elsArScanRest vs ⋆ R) m := by
-  rw [elsAr_carve_scan h vs] at hm; simpa only [sep_assoc] using hm
+    ElsArScanMem hp h vs vs.tmp_lits R m := by
+  rw [elsAr_carve_scan h vs] at hm; dsimp only [ElsArScanMem]; simpa only [sep_assoc] using hm
 
 private theorem elsAr_pack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {tmp : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
-      array (t := i32) h.tmp_lits tmp ⋆ ArrSet h elsArScanRest vs ⋆ R) m) :
+    (hm : ElsArScanMem hp h vs tmp R m) :
     (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs { vs with tmp_lits := tmp } ⋆ R) m := by
   rw [elsAr_carve_scan h { vs with tmp_lits := tmp }]
   have hrest : ArrSet h elsArScanRest { vs with tmp_lits := tmp } = ArrSet h elsArScanRest vs := by
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hnot : a ∉ elsArScanArrs := by
-      simpa [elsArScanRest, List.mem_filter] using (List.mem_filter.mp ha).2
-    cases a <;> first | exact absurd (by decide) hnot | rfl
-  rw [hrest]; simpa only [sep_assoc] using hm
+    arr_congr
+  dsimp only [ElsArScanMem] at hm; rw [hrest]; simpa only [sep_assoc] using hm
 
 private def elsArOneArr : List ArrayFieldTag := [.arena]
 private def elsArOneRest : List ArrayFieldTag := sweepElsArArrs.filter (· ∉ elsArOneArr)
@@ -796,11 +797,7 @@ private theorem elsAr_pack_one {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
   rw [elsAr_carve_one h' { vs with arena := ar }]
   have h1 : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
   have hrest : ArrSet h' elsArOneRest { vs with arena := ar } = ArrSet h elsArOneRest vs := by
-    rw [ArrSet.congr_hdr hcfg.symm]
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hnot : a ∉ elsArOneArr := by
-      simpa [elsArOneRest, List.mem_filter] using (List.mem_filter.mp ha).2
-    cases a <;> first | exact absurd (by decide) hnot | rfl
+    rw [ArrSet.congr_hdr hcfg.symm]; arr_congr
   rw [h1, hrest]; simpa only [sep_assoc] using hm
 
 private def elsArWatArrs : List ArrayFieldTag := [.watch_vec, .watch_stk]
@@ -833,11 +830,7 @@ private theorem elsAr_pack_wat {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
   have h2 : h'.watch_stk = h.watch_stk := congrArg FullHdrCfg.watch_stk hcfg
   have hrest : ArrSet h' elsArWatRest { vs with watch_vec := wvec, watch_stk := wstk } =
       ArrSet h elsArWatRest vs := by
-    rw [ArrSet.congr_hdr hcfg.symm]
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hnot : a ∉ elsArWatArrs := by
-      simpa [elsArWatRest, List.mem_filter] using (List.mem_filter.mp ha).2
-    cases a <;> first | exact absurd (by decide) hnot | rfl
+    rw [ArrSet.congr_hdr hcfg.symm]; arr_congr
   rw [h1, h2, hrest]; simpa only [sep_assoc] using hm
 
 private def elsArRwArrs : List ArrayFieldTag := [.arena, .tmp_lits]
@@ -866,10 +859,7 @@ private theorem elsAr_pack_rw {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs { vs with arena := ar } ⋆ R) m := by
   rw [elsAr_carve_rw h { vs with arena := ar }]
   have hrest : ArrSet h elsArRwRest { vs with arena := ar } = ArrSet h elsArRwRest vs := by
-    refine ArrSet.congr_vals fun a ha => ?_
-    have hnot : a ∉ elsArRwArrs := by
-      simpa [elsArRwRest, List.mem_filter] using (List.mem_filter.mp ha).2
-    cases a <;> first | exact absurd (by decide) hnot | rfl
+    arr_congr
   rw [hrest]; simpa only [sep_assoc] using hm
 
 private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -923,10 +913,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
     have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs' =
         ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs := by
-      refine ArrSet.congr_vals fun a ha => ?_
-      have hnot : a ∉ ([.flags, .glue_used] : List ArrayFieldTag) := by
-        simpa [List.mem_filter] using (List.mem_filter.mp ha).2
-      cases a <;> first | exact absurd (by decide) hnot | rfl
+      arr_congr
     refine hk fl' gu' m' hfl' hgu' hgu_oth ?_
     rw [hcarve', hrest_eq]
     have hsep : (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆ array (t := i32) h.glue_used gu' ⋆
@@ -935,42 +922,322 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
           ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs)) ⋆ R) := by ac_rfl
     exact hsep ▸ hm'
 
-private abbrev elA64 (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.add i64) (a, b, ())) k
-private abbrev elS64 (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.sub i64) (a, b, ())) k
-private abbrev elM64 (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.mul i64) (a, b, ())) k
-private abbrev elZ32 (a : Arg Val i32) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.zext 32 64) (a, ())) k
-private abbrev elSx (a : Arg Val i32) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.sext 32 64) (a, ())) k
-private abbrev elShl64 (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.shl i64) (a, b, ())) k
-private abbrev elOr64 (a b : Arg Val i64) (k : Tup Val [i64] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.or i64) (a, b, ())) k
-private abbrev elA32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.add i32) (a, b, ())) k
-private abbrev elO32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.or i32) (a, b, ())) k
-private abbrev elN32 (a b : Arg Val i32) (k : Tup Val [i32] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.and i32) (a, b, ())) k
-private abbrev elC32 (op : CmpOp) (a b : Arg Val i32)
-    (k : Tup Val [.bool] → Expr Val Cont [i64]) :=
-  Expr.let_ { sig := [i32, i32], code := OpCode.cmp op i32 .bool (by decide), args := (a, b, ()) } k
+/-! ## 4. Sub-AST Slices & `rfl` Decompositions -/
 
-private c0_subexpr! elsArRoot from kissat_sweep_substitute_arena_body at
-  [to_jnz, jnzF, to_group, entry, to_jnz 3, jnzF, to_group, body 0,
-   to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF]
-private c0_subexpr! elsArRewriteSub from elsArRoot at [to_jnz, jnzF]
-private c0_subexpr! elsArBinSub from elsArRoot at [to_jnz, jnzT, to_group]
+private c0_subexpr_slice! elsArPrologueSlice from kissat_sweep_substitute_arena_body at []
+  cut [k_scan at [to_jnz, jnzF, to_group, entry, to_jnz 3, jnzF, to_group]]
+
+private c0_subexpr! elsArScanGroupSub from kissat_sweep_substitute_arena_body at
+  [to_jnz, jnzF, to_group, entry, to_jnz 3, jnzF, to_group]
+private c0_subexpr_slice! elsArScanLoopSlice from elsArScanGroupSub at []
+  cut [k_post at [body 0],
+       k_iter at [entry, body 0, to_jnz, jnzT]]
+
+private c0_subexpr! elsArScanIterSub from elsArScanGroupSub at [entry, body 0, to_jnz, jnzT]
+private c0_subexpr_slice! elsArScanIterSlice from elsArScanIterSub at []
+  cut [k_l at [to_group, entry, to_jnz, jnzT],
+       k_else at [to_group, entry, to_jnz, jnzF]]
+private c0_subexpr! elsArScanLSub from elsArScanIterSub at [to_group, entry, to_jnz, jnzT]
+private c0_subexpr! elsArScanElseSub from elsArScanIterSub at [to_group, entry, to_jnz, jnzF]
+
+private c0_subexpr! elsArPostScanSub from elsArScanGroupSub at [body 0]
+private c0_subexpr_slice! elsArPostScanSlice from elsArPostScanSub at []
+  cut [k_sat at [to_jnz, jnzT],
+       k_unit at [to_jnz, jnzF, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzT],
+       k_bin at [to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF, to_jnz, jnzT],
+       k_rw at [to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF, to_jnz, jnzF]]
+
+private c0_subexpr! elsArSatSub from elsArPostScanSub at [to_jnz, jnzT]
+private c0_subexpr! elsArUnitSub from elsArPostScanSub at
+  [to_jnz, jnzF, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzT]
+private c0_subexpr! elsArBinPreSub from elsArPostScanSub at
+  [to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF, to_jnz, jnzT]
+private c0_subexpr_slice! elsArBinPreSlice from elsArBinPreSub at []
+  cut [k_bin_loop at [to_group]]
+
+private c0_subexpr! elsArBinSub from elsArBinPreSub at [to_group]
+private c0_subexpr_slice! elsArBinLoopSlice from elsArBinSub at []
+  cut [k_tail at [body 0],
+       k_op_iter at [entry, body 0, to_jnz, jnzT]]
 private c0_subexpr! elsArBinTailSub from elsArBinSub at [body 0]
-private c0_subexpr! elsArPostScanSub from kissat_sweep_substitute_arena_body at
-  [to_jnz, jnzF, to_group, entry, to_jnz 3, jnzF, to_group, body 0]
+private c0_subexpr! elsArBinOpIterSub from elsArBinSub at [entry, body 0, to_jnz, jnzT]
+private c0_subexpr_slice! elsArBinOpIterSlice from elsArBinOpIterSub at []
+  cut [k_shift at [to_group, entry, to_jnz, jnzF, to_jnz, jnzT, to_jnz, jnzT]]
+private c0_subexpr! elsArBinShiftSub from elsArBinOpIterSub at
+  [to_group, entry, to_jnz, jnzF, to_jnz, jnzT, to_jnz, jnzT]
 
-private noncomputable abbrev elsArRewriteAst (hp arPtr tmpPtr : BitVec 64)
-    (cr hdr sz32 nsz1 : BitVec 32) (repr1 : Bool) : Expr Val Cont [i64] :=
-  elsArRewriteSub hp cr arPtr hdr sz32 tmpPtr repr1 nsz1
+private c0_subexpr! elsArRewriteSub from elsArPostScanSub at
+  [to_jnz, jnzF, to_jnz, jnzT, to_jnz 2, jnzF, to_jnz, jnzF]
+private c0_subexpr_slice! elsArRewriteCopySlice from elsArRewriteSub at []
+  cut [k_post_cp at [body 0, to_jnz, jnzF]]
+private c0_subexpr! elsArRewritePostCpSub from elsArRewriteSub at [body 0, to_jnz, jnzF]
+private c0_subexpr_slice! elsArRewritePostCpSlice from elsArRewritePostCpSub at []
+  cut [k_shrink at [body 0],
+       k_mark_lp at [entry, to_jnz, jnzT]]
+private c0_subexpr! elsArMarkLoopSub from elsArRewritePostCpSub at [entry, to_jnz, jnzT]
+private c0_subexpr! elsArShrinkSub from elsArRewritePostCpSub at [body 0]
+
+set_option maxRecDepth 8192 in
+private theorem elsArRewritePostCpSub_decomp (hp : Val i64) (cr : Val i32) (pAr : Val i64)
+    (hdr sz32 : Val i32) (pTmp : Val i64) (repr1 : Val .bool) (nsz1 kL : Val i32) :
+    elsArRewritePostCpSub hp cr pAr hdr sz32 pTmp repr1 nsz1 kL =
+      elsArRewritePostCpSlice hdr kL (elsArShrinkSub cr pAr hdr sz32 repr1 nsz1)
+        (fun Jma => elsArMarkLoopSub hp pTmp nsz1 Jma) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArRewriteSub_decomp (hp : Val i64) (cr : Val i32) (pAr : Val i64)
+    (hdr sz32 : Val i32) (pTmp : Val i64) (repr1 : Val .bool) (nsz1 : Val i32) :
+    elsArRewriteSub hp cr pAr hdr sz32 pTmp repr1 nsz1 =
+      elsArRewriteCopySlice cr pAr pTmp nsz1
+        (fun kL => elsArRewritePostCpSub hp cr pAr hdr sz32 pTmp repr1 nsz1 kL) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArBinOpIterSub_decomp (hp : Val i64) (cr rl ot : Val i32)
+    (pWvec pWstk ooff osz : Val i64) (Jout : Tup Cont [[i64, .bool]]) (Jop : Tup Cont [[i64]])
+    (op : Val i64) :
+    elsArBinOpIterSub hp cr rl ot pWvec pWstk ooff osz Jout Jop op =
+      elsArBinOpIterSlice cr pWstk ooff osz Jout Jop op
+        (elsArBinShiftSub hp rl ot pWvec pWstk ooff osz Jout op) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArBinSub_decomp (hp : Val i64) (cr rl : Val i32) (pAr : Val i64)
+    (hdr sz32 ot : Val i32) (pWvec pWstk ooff osz : Val i64) :
+    elsArBinSub hp cr rl pAr hdr sz32 ot pWvec pWstk ooff osz =
+      elsArBinLoopSlice osz (fun repl => elsArBinTailSub hp cr rl pAr hdr sz32 ot repl)
+        (fun Jout Jop op =>
+          elsArBinOpIterSub hp cr rl ot pWvec pWstk ooff osz Jout Jop op) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArBinPreSub_decomp (hp : Val i64) (cr rl : Val i32) (pAr : Val i64)
+    (hdr sz32 : Val i32) (pTmp : Val i64) :
+    elsArBinPreSub hp cr rl pAr hdr sz32 pTmp =
+      elsArBinPreSlice hp rl pTmp
+        (fun ot pWvec pWstk ooff osz =>
+          elsArBinSub hp cr rl pAr hdr sz32 ot pWvec pWstk ooff osz) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArPostScanSub_decomp (hp : Val i64) (cr rl : Val i32) (pAr : Val i64)
+    (hdr sz32 : Val i32) (pTmp : Val i64) (sat1 repr1 found1 : Val .bool) (nsz1 : Val i32) :
+    elsArPostScanSub hp cr rl pAr hdr sz32 pTmp sat1 repr1 found1 nsz1 =
+      elsArPostScanSlice hp sat1 found1 nsz1
+        (elsArSatSub hp cr pAr hdr sz32)
+        (elsArUnitSub hp pTmp)
+        (elsArBinPreSub hp cr rl pAr hdr sz32 pTmp)
+        (elsArRewriteSub hp cr pAr hdr sz32 pTmp repr1 nsz1) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArScanIterSub_decomp (hp : Val i64) (cr l rl : Val i32)
+    (pAr pVals pTmp : Val i64) (Jout : Tup Cont [[.bool, .bool, .bool, i32, i32]])
+    (Jlp : Tup Cont [[.bool, .bool, i32, i32]]) (rwL fL : Val .bool) (nszL kL : Val i32) :
+    elsArScanIterSub hp cr l rl pAr pVals pTmp Jout Jlp rwL fL nszL kL =
+      elsArScanIterSlice cr l pAr Jlp kL
+        (fun Jstep => elsArScanLSub hp rl pTmp rwL nszL Jstep)
+        (fun other Jstep =>
+          elsArScanElseSub hp rl pVals pTmp Jout rwL fL nszL kL other Jstep) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsArScanGroupSub_decomp (hp : Val i64) (cr l rl : Val i32) (pAr : Val i64)
+    (hdr sz32 : Val i32) (pVals pTmp : Val i64) :
+    elsArScanGroupSub hp cr l rl pAr hdr sz32 pVals pTmp =
+      elsArScanLoopSlice sz32
+        (fun sat1 repr1 found1 nsz1 =>
+          elsArPostScanSub hp cr rl pAr hdr sz32 pTmp sat1 repr1 found1 nsz1)
+        (fun Jout Jlp rwL fL nszL kL =>
+          elsArScanIterSub hp cr l rl pAr pVals pTmp Jout Jlp rwL fL nszL kL) := rfl
+
+set_option maxRecDepth 8192 in
+private theorem elsAr_body_eq (hp : Val i64) (cr l rl : Val i32) :
+    kissat_sweep_substitute_arena_body Val Cont (hp, cr, l, rl, ()) =
+      elsArPrologueSlice hp cr
+        (fun pAr hdr sz32 pVals pTmp =>
+          elsArScanGroupSub hp cr l rl pAr hdr sz32 pVals pTmp) := rfl
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArRewritePostCpSub elsArRewriteSub elsArBinOpIterSub elsArBinSub
+  elsArBinPreSub elsArPostScanSub elsArScanIterSub elsArScanGroupSub
+
+private theorem elsAr_rw_perm {H A T R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (hm : (H ⋆ (A ⋆ (T ⋆ (R1 ⋆ R2)))) m) : (H ⋆ A ⋆ T ⋆ R1 ⋆ R2) m :=
+  sep_cast hm (by simp only [sep_assoc])
+
+private theorem elsAr_mark_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
+    {hp : BitVec 64} {h0 : FullHdr} {vs0 vs1 : ArrVals} {arL : List (BitVec 32)}
+    {nsz1 : BitVec 32} {R : Mem 64 → Prop} {mL : Mem 64} {Jma : Tup Cont [[i32]]}
+    (hcv32 : h0.cur_vars.toNat < 2 ^ 32) (hcv_le : h0.cur_vars.toNat ≤ h0.max_vars.toNat)
+    (hnsz_le_cv : nsz1.toNat ≤ h0.cur_vars.toNat)
+    (htl : vs1.tmp_lits.length = h0.max_vars.toNat)
+    (hfl_len : vs1.flags.length = h0.max_vars.toNat)
+    (hgu_len : vs1.glue_used.length = 64)
+    (hgu_oth : ∀ i < 64, i ≠ 24 → i ≠ 25 → vs1.glue_used[i]? = vs0.glue_used[i]?)
+    (hmL : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
+      array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆ ArrSet h0 elsArRwRest vs1 ⋆ R) mL)
+    (hJma : ∀ (km : BitVec 32) (flM guM : List (BitVec 32)) mM,
+      flM.length = h0.max_vars.toNat → guM.length = 64 →
+      (∀ i < 64, i ≠ 24 → i ≠ 25 → guM[i]? = vs0.glue_used[i]?) →
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
+        array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
+        ArrSet h0 elsArRwRest { vs1 with flags := flM, glue_used := guM } ⋆ R) mM →
+      Jma.1 (km, ()) mM) :
+    wp Γ Q X (elsArMarkLoopSub hp h0.tmp_lits nsz1 Jma) mL := by
+  unfold elsArMarkLoopSub
+  refine wp_while_state1 (t := i32)
+    (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
+    (fun s => s.1) (fun s => nsz1.toNat - s.1.toNat)
+    (fun (km, flM, guM) mM => km.toNat ≤ nsz1.toNat ∧
+      flM.length = h0.max_vars.toNat ∧ guM.length = 64 ∧
+      (∀ i < 64, i ≠ 24 → i ≠ 25 → guM[i]? = vs0.glue_used[i]?) ∧
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
+        array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
+        ArrSet h0 elsArRwRest { vs1 with flags := flM, glue_used := guM } ⋆ R) mM) ?_ ?_
+  · intro _ hJml
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact hJml (0#32, vs1.flags, vs1.glue_used) mL
+          ⟨Nat.zero_le _, hfl_len, hgu_len, hgu_oth, hmL⟩
+  · rintro _ ⟨km, flM, guM⟩ mM ⟨hkm_le, hflM, hguM, hguOthM, hmM⟩ hJml
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hkm_lt : km.toNat < nsz1.toNat := by assumption
+        have hkm1 : (km + 1).toNat = km.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        let vsM := { vs1 with flags := flM, glue_used := guM }
+        have hmM_pk := elsAr_pack_rw (vs := vsM) hmM
+        refine elsAr_call_mark_added_raw hMarkAdd (vs := { vsM with arena := arL })
+          hcv32 (by dsimp only [vsM]; omega) hguM hguOthM hmM_pk ?_
+        intro flM' guM' mM'; dsimp only; intro hflM' hguM' hguOthM' hmM'
+        have hmM'_u := elsAr_unpack_rw hmM'; clear hmM'
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            exact hJml (km + 1, flM', guM') mM' (by dsimp only; omega)
+              ⟨by omega, by rwa [hflM] at hflM', hguM', hguOthM', hmM'_u⟩
+      · ftactic => exact hJma km flM guM mM hflM hguM hguOthM hmM
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArMarkLoopSub
+
+private theorem elsAr_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr}
+    {vs0 vs1 vsM : ArrVals} {arL : List (BitVec 32)} {cr l rl sz32 nsz1 : BitVec 32}
+    {repr1 : Bool} {R : Mem 64 → Prop} {mM : Mem 64}
+    (stM : ElsState F0 F_cur l.toNat h0 vs0 h0 vsM)
+    (hvsM_ar : vsM.arena = vs1.arena) (hvsM_tmp : vsM.tmp_lits = vs1.tmp_lits)
+    (hvsM_wv : vsM.watch_vec = vs1.watch_vec) (hvsM_ws : vsM.watch_stk = vs1.watch_stk)
+    (hvsM_scr : vsM.scratch_buf = vs0.scratch_buf)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vsM.arena h0.arena_len.toNat)
+    (hng_cr : arenaClauseGarb vsM.arena cr.toNat = false)
+    (hcr_bd : cr.toNat < vs1.arena.length)
+    (harL : arL.length = h0.arena_cap.toNat)
+    (hsz_c : arenaClauseSize vsM.arena cr.toNat = sz32.toNat)
+    (hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs1.arena.length)
+    (h3n : 3 ≤ nsz1.toNat) (hnsz_le : nsz1.toNat ≤ sz32.toNat)
+    (houtL : ∀ i, i < cr.toNat + 3 ∨ cr.toNat + 3 + nsz1.toNat ≤ i → arL[i]? = vsM.arena[i]?)
+    (hcpL : ∀ j < nsz1.toNat, arL[cr.toNat + 3 + j]? = vs1.tmp_lits[j]?)
+    (hmap : ElsTmpOk h0.max_vars.toNat h0.cur_vars.toNat vs1.tmp_lits nsz1.toNat)
+    (hent : (cnfOfClauses F_cur).EntailsClause
+      (cnfClause ((vs1.tmp_lits.take nsz1.toNat).map BitVec.toNat)))
+    (hszl1 : watchSize vs1.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat)
+    (hcpyl1 : ∀ k < watchSize vs0.watch_vec l.toNat,
+      vs1.watch_stk[watchOff vs1.watch_vec l.toNat + k]? =
+        vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?)
+    (hmM : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
+      array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆ ArrSet h0 elsArRwRest vsM ⋆ R) mM)
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
+    wp Γ Q X (elsArShrinkSub cr h0.arena (vs1.arena[cr.toNat]'hcr_bd) sz32 repr1 nsz1) mM := by
+  have hmv := stM.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
+  have har_len : vs1.arena.length = h0.arena_cap.toNat := by
+    rw [← hvsM_ar]; exact stM.lens .arena (by decide)
+  have hnl := hmap.nsz_le; have hcl := hmap.cv_le
+  have hcr_bdM : cr.toNat < vsM.arena.length := hvsM_ar ▸ hcr_bd
+  unfold elsArShrinkSub
+  refine wp_join_state0
+    (fun (arF : List (BitVec 32)) (mF : Mem 64) =>
+      ElsState F0 F_cur l.toNat h0 vs0 h0 { vsM with arena := arF } ∧
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arF ⋆
+        array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆ ArrSet h0 elsArRwRest vsM ⋆ R) mF) ?_ ?_
+  · rintro _ arF mF ⟨stF, hmF⟩
+    rw [Blocks.get_here]
+    refine wp_join_state1 (fun hi : BitVec 64 => hi)
+      (fun hi mJ => (hi = 3#64 ∨ hi = 4#64) ∧ mJ = mF) ?_ ?_
+    · rintro _ hi mJ ⟨hhi_c, rfl⟩
+      rw [Blocks.get_here]; dsimp only
+      have hnsz31 : nsz1.toNat < 2 ^ 31 := by omega
+      have hhi32 : hi.toNat < 2 ^ 32 := by rcases hhi_c with rfl | rfl <;> decide
+      obtain ⟨hshr', hand'⟩ := bv64_pack_hi_lo (hi := hi) (lo := nsz1 &&& 2147483647#32) hhi32
+      have hshr_eq : ((hi <<< (OfNat.ofNat 32 : Nat)) |||
+          BitVec.setWidth 64 (nsz1 &&& 2147483647)) >>> 32 = hi := hshr'
+      have hand_eq : (((hi <<< (OfNat.ofNat 32 : Nat)) |||
+          BitVec.setWidth 64 (nsz1 &&& 2147483647)) &&& 0xFFFFFFFF#64).toNat = nsz1.toNat :=
+        hand'.trans (by
+          rw [show (2147483647#32 : BitVec 32) = 0x7FFFFFFF#32 from rfl,
+            bv32_and_7fffffff_of_lt hnsz31])
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rw [← hvsM_tmp] at hmF
+          have hmF_pk := elsAr_pack_rw (vs := vsM) hmF
+          exact elsAr_ret stF hvsM_scr (by dsimp only; rw [hvsM_wv]; exact hszl1)
+            (fun k hk => by dsimp only; rw [hvsM_wv, hvsM_ws]; exact hcpyl1 k hk)
+            (by rw [hshr_eq]; rcases hhi_c with rfl | rfl <;> simp)
+            (fun h => by rw [hshr_eq] at h; rcases hhi_c with rfl | rfl <;> cases h)
+            (fun _ => by rw [hand_eq]; omega) hmF_pk hQ
+    · intro _ _
+      sym =>
+        fsteps_nogrp
+        · ftactic => exact ⟨Or.inr rfl, rfl⟩
+        · ftactic => exact ⟨Or.inl rfl, rfl⟩
+  · intro _ hJsh
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hnsz_lt_sz : nsz1.toNat < sz32.toNat := by assumption
+        have hsh_pair := elsAr_shrink_ok stM hcr_ref hng_cr hcr_bdM harL hsz_c h3n
+          hnsz_lt_sz houtL hcpL hmap hent
+        have hhdr_m : arenaHdr vsM.arena cr.toNat = vs1.arena[cr.toNat]'hcr_bd := by
+          unfold arenaHdr; simp only [hvsM_ar, List.getElem?_eq_getElem hcr_bd, Option.getD_some]
+        have hhdr_elem : vsM.arena[cr.toNat]'hcr_bdM = vs1.arena[cr.toNat]'hcr_bd := by
+          simp [hvsM_ar]
+        sym =>
+          fsteps_nogrp; ftactic =>
+            rename_i _ arB harB_eq _ _ mB arB2 harB2_eq _ hmB
+            refine wp_join_state0
+              (fun (arF : List (BitVec 32)) (mF : Mem 64) =>
+                ElsState F0 F_cur l.toNat h0 vs0 h0 { vsM with arena := arF } ∧
+                (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arF ⋆
+                  array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
+                  ArrSet h0 elsArRwRest vsM ⋆ R) mF)
+              (fun _ arF mF ⟨stF, hmF⟩ => by rw [Blocks.get_here]; exact hJsh arF mF ⟨stF, hmF⟩) ?_
+            intro _ hJsh2
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                have hsh0 : (vs1.arena[cr.toNat]'hcr_bd &&& 0x00800000#32) = 0#32 := by assumption
+                rename_i _ arS1 harS1_eq _ _ mS arS2 harS2_eq _ hmS
+                refine hJsh2 arS2 mS ⟨?_, elsAr_rw_perm hmS⟩
+                have hst0 := (hsh_pair.1 (hhdr_elem.symm ▸ hsh0)).1
+                have heq_ar : arS2 =
+                    (((arL.set (cr.toNat + 2) nsz1).set (cr.toNat + 1) 2#32).set cr.toNat
+                      (arenaHdr vsM.arena cr.toNat ||| 0x00800000#32)).set
+                      (cr.toNat + 3 + sz32.toNat - 1) 0xFFFFFFFF#32 := by
+                  rw [harS2_eq, harS1_eq, harB2_eq, harB_eq, hhdr_m]; congr 1; omega
+                rwa [heq_ar]
+              · ftactic =>
+                have hsh1 : (vs1.arena[cr.toNat]'hcr_bd &&& 0x00800000#32) ≠ 0#32 := by assumption
+                refine hJsh2 arB2 mB ⟨?_, elsAr_rw_perm hmB⟩
+                have hst1 := (hsh_pair.2 (hhdr_elem.symm ▸ hsh1)).1
+                rwa [harB2_eq, harB_eq]
+      · ftactic =>
+        have hnsz_eq_sz : nsz1.toNat = sz32.toNat := by
+          have : ¬ (nsz1.toNat < sz32.toNat) := by assumption
+          omega
+        exact hJsh arL mM
+          ⟨(elsAr_same_ok stM hcr_ref harL hsz_c hnsz_eq_sz houtL hcpL hmap hent).1, hmM⟩
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArShrinkSub
 
 private theorem elsAr_rewrite_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
@@ -992,37 +1259,18 @@ private theorem elsAr_rewrite_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       vs1.watch_stk[watchOff vs1.watch_vec l.toNat + k]? =
         vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?)
     (hm1 : (Eq (h0.At hp) ⋆ ArrSet h0 sweepElsArArrs vs1 ⋆ R) m1)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
-      SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
-      ArrLensOk h' sweepElsArArrs vs' →
-      (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
-      vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
-      vs'.scratch_buf = vs0.scratch_buf →
-      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
-      (∀ k < watchSize vs0.watch_vec l.toNat,
-        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
-          vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
-      (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
-        r >>> 32 = 4#64) →
-      (r >>> 32 = 2#64 →
-        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
-      (r >>> 32 = 3#64 →
-        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m') :
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
     wp Γ Q X
-      (elsArRewriteAst hp h0.arena h0.tmp_lits cr (vs1.arena[cr.toNat]'hcr_bd) sz32 nsz1 repr1)
+      (elsArRewriteSub hp cr h0.arena (vs1.arena[cr.toNat]'hcr_bd) sz32 h0.tmp_lits repr1 nsz1)
       m1 := by
+  rw [elsArRewriteSub_decomp]
   have har_len : vs1.arena.length = h0.arena_cap.toNat := st1.lens .arena (by decide)
   have htl := hmap.tmp_len; have hcl := hmap.cv_le; have hnl := hmap.nsz_le
   have hmv := st1.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
   have hfl_len : vs1.flags.length = h0.max_vars.toNat := st1.lens .flags (by decide)
   have hgu_len : vs1.glue_used.length = 64 := st1.lens .glue_used (by decide)
-  have hm1_u := elsAr_unpack_rw hm1
-  clear hm1
+  have hm1_u := elsAr_unpack_rw hm1; clear hm1
+  unfold elsArRewriteCopySlice
   refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32))
     (fun s => s.1) (fun s => nsz1.toNat - s.1.toNat)
     (fun (k, arL) mL => k.toNat ≤ nsz1.toNat ∧ arL.length = h0.arena_cap.toNat ∧
@@ -1045,23 +1293,21 @@ private theorem elsAr_rewrite_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hk1 : (kL + 1).toNat = kL.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
         rename_i mS arS harS_eq harS_len hmS
         refine hJcp (kL + 1, arS) mS (by dsimp only; omega)
-          ⟨by omega, by rw [harS_len, harL], ?_, ?_, sep_cast hmS (by ac_rfl)⟩
-        · intro i hi
-          rw [harS_eq, List.getElem?_set_ne (by omega)]
-          exact houtL i (by omega)
+          ⟨by omega, by rw [harS_len, harL], ?_, ?_, elsAr_rw_perm hmS⟩
+        · intro i hi; rw [harS_eq, List.getElem?_set_ne (by omega)]; exact houtL i (by omega)
         · intro j hj
           by_cases hjk : j = kL.toNat
           · subst hjk
             rw [harS_eq, show cr.toNat + 3 + kL.toNat = cr.toNat + kL.toNat + 3 by omega,
               List.getElem?_set_self (by omega), List.getElem?_eq_getElem (by omega)]
-          · rw [harS_eq, List.getElem?_set_ne (by omega)]
-            exact hcpL j (by omega)
+          · rw [harS_eq, List.getElem?_set_ne (by omega)]; exact hcpL j (by omega)
       · ftactic =>
+        rw [elsArRewritePostCpSub_decomp]
         have hk_eq : kL.toNat = nsz1.toNat := by
           have : ¬ (kL.toNat < nsz1.toNat) := by assumption
           omega
         rw [hk_eq] at houtL hcpL
-        -- Join after optional `kissat_mark_added_literal` loop
+        unfold elsArRewritePostCpSlice
         refine wp_join_state1
           (fun (s : BitVec 32 × List (BitVec 32) × List (BitVec 32)) => s.1)
           (fun (_, flM, guM) mM =>
@@ -1072,163 +1318,31 @@ private theorem elsAr_rewrite_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               ArrSet h0 elsArRwRest { vs1 with flags := flM, glue_used := guM } ⋆ R) mM) ?_ ?_
         · rintro _ ⟨_, flM, guM⟩ mM ⟨hflM, hguM, hguOthM, hmM⟩
           rw [Blocks.get_here]
-          let vsM := { vs1 with flags := flM, glue_used := guM }
+          let vsM : ArrVals := (vs1.set .flags flM).set .glue_used guM
+          have hvsM_eq : ({ vs1 with flags := flM, glue_used := guM } : ArrVals) = vsM := rfl
+          rw [hvsM_eq] at hmM
           have stM : ElsState F0 F_cur l.toNat h0 vs0 h0 vsM :=
             { frame := st1.frame, cur_vars := st1.cur_vars, fuel := st1.fuel, bounds := st1.bounds,
               inv := els_exceptL_congr st1.inv rfl rfl rfl rfl st1.inv.cur_level_zero rfl
                 st1.inv.trail_ok.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
                 st1.inv.lit_marks_clear,
-              lens := fun a ha => by
-                cases a <;> first | exact hflM | exact hguM | exact st1.lens _ ha,
-              unowned := fun a ha => by
-                cases a <;> first | exact absurd (by decide) ha | exact st1.unowned _ ha,
+              lens := arrLensOk_set (arrLensOk_set st1.lens .flags flM hflM) .glue_used guM hguM,
+              unowned := fun a ha =>
+                (arrVals_get_set_ne_of_not_mem (b := .glue_used) ha (by decide) guM).trans
+                  ((arrVals_get_set_ne_of_not_mem (b := .flags) ha (by decide) flM).trans
+                    (st1.unowned a ha)),
               repr_eq := st1.repr_eq, lm_eq := st1.lm_eq, gu_other := hguOthM, refs := st1.refs }
-          -- Join after optional shrink
-          refine wp_join_state0
-            (fun (arF : List (BitVec 32)) (mF : Mem 64) =>
-              ElsState F0 F_cur l.toNat h0 vs0 h0 { vsM with arena := arF } ∧
-              (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arF ⋆
-                array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
-                ArrSet h0 elsArRwRest vsM ⋆ R) mF) ?_ ?_
-          · rintro _ arF mF ⟨stF, hmF⟩
-            rw [Blocks.get_here]
-            refine wp_join_state1 (fun hi : BitVec 64 => hi)
-              (fun hi mJ => (hi = 3#64 ∨ hi = 4#64) ∧ mJ = mF) ?_ ?_
-            · rintro _ hi mJ ⟨hhi_c, rfl⟩
-              rw [Blocks.get_here]; dsimp only
-              have hnsz31 : nsz1.toNat < 2 ^ 31 := by omega
-              have hhi32 : hi.toNat < 2 ^ 32 := by rcases hhi_c with rfl | rfl <;> decide
-              obtain ⟨hshr', hand'⟩ := bv64_pack_hi_lo (hi := hi)
-                (lo := nsz1 &&& 2147483647#32) hhi32
-              have hshr_eq : ((hi <<< (OfNat.ofNat 32 : Nat)) |||
-                  BitVec.setWidth 64 (nsz1 &&& 2147483647)) >>> 32 = hi := hshr'
-              have hand_eq : (((hi <<< (OfNat.ofNat 32 : Nat)) |||
-                  BitVec.setWidth 64 (nsz1 &&& 2147483647)) &&& 0xFFFFFFFF#64).toNat =
-                  nsz1.toNat := by
-                have h1 : (nsz1 &&& 2147483647#32).toNat = nsz1.toNat := by
-                  rw [show (2147483647#32 : BitVec 32) = 0x7FFFFFFF#32 from rfl,
-                    bv32_and_7fffffff_of_lt hnsz31]
-                exact hand'.trans h1
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  have hmF_pk := elsAr_pack_rw (vs := vsM) hmF
-                  exact elsAr_ret stF hscr1 hszl1 hcpyl1
-                    (by rw [hshr_eq]; rcases hhi_c with rfl | rfl <;> simp)
-                    (fun h => by rw [hshr_eq] at h; rcases hhi_c with rfl | rfl <;> cases h)
-                    (fun _ => by rw [hand_eq]; omega) hmF_pk hQ
-            · intro _ hJhi
-              sym =>
-                fsteps_nogrp
-                · ftactic => exact ⟨Or.inr rfl, rfl⟩
-                · ftactic => exact ⟨Or.inl rfl, rfl⟩
-          · intro _ hJsh
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                have hnsz_lt_sz : nsz1.toNat < sz32.toNat := by assumption
-                have hsh_pair := elsAr_shrink_ok stM hcr_ref hng_cr hcr_bd harL hsz_c h3n
-                  hnsz_lt_sz houtL hcpL hmap hent
-                have hhdr_m : arenaHdr vsM.arena cr.toNat = vs1.arena[cr.toNat]'hcr_bd := by
-                  unfold arenaHdr; dsimp only [vsM]
-                  rw [List.getElem?_eq_getElem hcr_bd, Option.getD_some]
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    rename_i arB harB_eq _ _ mB arB2 harB2_eq _ hmB
-                    refine wp_join_state0
-                      (fun (arF : List (BitVec 32)) (mF : Mem 64) =>
-                        ElsState F0 F_cur l.toNat h0 vs0 h0 { vsM with arena := arF } ∧
-                        (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arF ⋆
-                          array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
-                          ArrSet h0 elsArRwRest vsM ⋆ R) mF) ?_ ?_
-                    · rintro _ arF mF ⟨stF, hmF⟩
-                      rw [Blocks.get_here]
-                      exact hJsh arF mF ⟨stF, hmF⟩
-                    · intro _ hJsh2
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                          have hsh0 : (vs1.arena[cr.toNat]'hcr_bd &&& 0x00800000#32) = 0#32 := by
-                            assumption
-                          rename_i arS1 harS1_eq _ _ mS arS2 harS2_eq _ hmS
-                          refine hJsh2 arS2 mS ⟨?_, sep_cast hmS (by ac_rfl)⟩
-                          have hst0 := (hsh_pair.1 hsh0).1
-                          have heq_ar : arS2 =
-                              (((arL.set (cr.toNat + 2) nsz1).set (cr.toNat + 1) 2#32).set cr.toNat
-                                (arenaHdr vsM.arena cr.toNat ||| 0x00800000#32)).set
-                                (cr.toNat + 3 + sz32.toNat - 1) 0xFFFFFFFF#32 := by
-                            rw [harS2_eq, harS1_eq, harB2_eq, harB_eq, hhdr_m]
-                            congr 1; omega
-                          rwa [heq_ar]
-                        · ftactic =>
-                          have hsh1 : (vs1.arena[cr.toNat]'hcr_bd &&& 0x00800000#32) ≠ 0#32 := by
-                            assumption
-                          refine hJsh2 arB2 mB ⟨?_, sep_cast hmB (by ac_rfl)⟩
-                          have hst1 := (hsh_pair.2 hsh1).1
-                          have heq_ar :
-                              arB2 = (arL.set (cr.toNat + 2) nsz1).set (cr.toNat + 1) 2#32 := by
-                            rw [harB2_eq, harB_eq]
-                          rwa [heq_ar]
-              · ftactic =>
-                have hnsz_eq_sz : nsz1.toNat = sz32.toNat := by
-                  have : ¬ (nsz1.toNat < sz32.toNat) := by assumption
-                  omega
-                exact hJsh arL mM
-                  ⟨(elsAr_same_ok stM hcr_ref harL hsz_c hnsz_eq_sz houtL hcpL hmap hent).1, hmM⟩
-        · intro _ hJma
+          exact elsAr_shrink_wp stM rfl rfl rfl rfl hscr1 hcr_ref hng_cr hcr_bd harL hsz_c hsz_bd
+            h3n hnsz_le houtL hcpL hmap hent hszl1 hcpyl1 hmM hQ
+        · intro Jma hJma
           sym =>
             fsteps_nogrp
             · ftactic =>
-              refine wp_while_state1 (t := i32)
-                (α := BitVec 32 × List (BitVec 32) × List (BitVec 32))
-                (fun s => s.1) (fun s => nsz1.toNat - s.1.toNat)
-                (fun (km, flM, guM) mM => km.toNat ≤ nsz1.toNat ∧
-                  flM.length = h0.max_vars.toNat ∧ guM.length = 64 ∧
-                  (∀ i < 64, i ≠ 24 → i ≠ 25 → guM[i]? = vs0.glue_used[i]?) ∧
-                  (Eq (h0.At hp) ⋆ array (t := i32) h0.arena arL ⋆
-                    array (t := i32) h0.tmp_lits vs1.tmp_lits ⋆
-                    ArrSet h0 elsArRwRest { vs1 with flags := flM, glue_used := guM } ⋆ R) mM) ?_ ?_
-              · intro _ hJml
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    exact hJml (0#32, vs1.flags, vs1.glue_used) mL
-                      ⟨Nat.zero_le _, hfl_len, hgu_len, st1.gu_other, hmL⟩
-              · rintro _ ⟨km, flM, guM⟩ mM ⟨hkm_le, hflM, hguM, hguOthM, hmM⟩ hJml
-                rw [Blocks.get_here]; dsimp only
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    have hkm_lt : km.toNat < nsz1.toNat := by assumption
-                    have hkm1 : (km + 1).toNat = km.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
-                    let vsM := { vs1 with flags := flM, glue_used := guM }
-                    have hmM_pk := elsAr_pack_rw (vs := vsM) hmM
-                    refine elsAr_call_mark_added_raw hMarkAdd (vs := { vsM with arena := arL })
-                      (by omega) (by dsimp only [vsM]; omega) hguM hguOthM hmM_pk ?_
-                    intro flM' guM' mM'; dsimp only; intro hflM' hguM' hguOthM' hmM'
-                    have hmM'_u := elsAr_unpack_rw hmM'
-                    clear hmM'
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        exact hJml (km + 1, flM', guM') mM' (by dsimp only; omega)
-                          ⟨by omega, by rwa [hflM] at hflM', hguM', hguOthM', hmM'_u⟩
-                  · ftactic =>
-                    exact hJma (km, flM, guM) mM ⟨hflM, hguM, hguOthM, hmM⟩
+              exact elsAr_mark_loop_wp hMarkAdd (by omega) hcl hnl htl hfl_len hgu_len st1.gu_other
+                hmL (Jma := (Jma, ()))
+                (fun km flM guM mM h1 h2 h3 h4 => hJma (km, flM, guM) mM ⟨h1, h2, h3, h4⟩)
             · ftactic =>
               exact hJma (kL, vs1.flags, vs1.glue_used) mL ⟨hfl_len, hgu_len, st1.gu_other, hmL⟩
-
-private abbrev elC64 (op : CmpOp) (a b : Arg Val i64)
-    (k : Tup Val [.bool] → Expr Val Cont [i64]) :=
-  Expr.let_ { sig := [i64, i64], code := OpCode.cmp op i64 .bool (by decide), args := (a, b, ()) } k
-private abbrev elTr64 (a : Arg Val i64) (k : Tup Val [i32] → Expr Val Cont [i64]) :=
-  Expr.let_ (Op.mk (OpCode.trunc 64 32) (a, ())) k
-
-private noncomputable abbrev elsArBinAst (hp arPtr wvecPtr wstkPtr ooff osz : BitVec 64)
-    (cr rl ot hdr sz32 : BitVec 32) : Expr Val Cont [i64] :=
-  elsArBinSub hp cr rl arPtr hdr sz32 ot wvecPtr wstkPtr ooff osz
 
 private theorem denseWatchSliceOk_cast {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {l off1 off2 sz1 sz2 : Nat}
@@ -1260,27 +1374,7 @@ private theorem elsAr_bin_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hent_rl_ot : (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, ot.toNat]))
     (hent_ot_rl : (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat, rl.toNat]))
     (hbinA : ElsBinP F0 F_cur hp l h0 vs0 vs1 R hA vsA mA)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
-      SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
-      ArrLensOk h' sweepElsArArrs vs' →
-      (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
-      vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
-      vs'.scratch_buf = vs0.scratch_buf →
-      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
-      (∀ k < watchSize vs0.watch_vec l.toNat,
-        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
-          vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
-      (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
-        r >>> 32 = 4#64) →
-      (r >>> 32 = 2#64 →
-        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
-      (r >>> 32 = 3#64 →
-        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m') :
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
     wp Γ Q X (elsArBinTailSub hp cr rl h0.arena (vs1.arena[cr.toNat]'hcr_bd) sz32 ot repl) mA := by
   obtain ⟨stA, harA, hscrA, hszlA, hcpylA, hmA⟩ := hbinA
   have hrl30 : rl.toNat < 2 ^ 30 := by
@@ -1484,11 +1578,228 @@ private theorem elsAr_bin_shift_finish
       rw [hwvecF_eq']; exact (hcpylF hl_lt k (by omega)).trans (hcpyl1 k hk),
     hmF_pk⟩
 
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArBinTailSub
+
+private theorem elsAr_bin_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp ooff osz op : BitVec 64}
+    {h0 : FullHdr} {vs0 vs1 : ArrVals} {l rl ot : BitVec 32} {rem : Nat}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {Jout : Tup Cont [[i64, .bool]]}
+    (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs1)
+    (hl_lt : l.toNat < 2 * h0.cur_vars.toNat) (hrl_lt : rl.toNat < 2 * h0.cur_vars.toNat)
+    (hot_lt : ot.toNat < 2 * h0.cur_vars.toNat) (hot_ne_l : ot.toNat ≠ l.toNat)
+    (hent_ot_rl : (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat, rl.toNat]))
+    (hscr1 : vs1.scratch_buf = vs0.scratch_buf)
+    (hszl1 : watchSize vs1.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat)
+    (hcpyl1 : ∀ k < watchSize vs0.watch_vec l.toNat,
+      vs1.watch_stk[watchOff vs1.watch_vec l.toNat + k]? =
+        vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?)
+    (hooff_eq : ooff.toNat = watchOff vs1.watch_vec ot.toNat)
+    (hosz_eq : osz.toNat = watchSize vs1.watch_vec ot.toNat)
+    (hop1_lt : op.toNat + 1 < osz.toNat)
+    (hrem : osz.toNat - op.toNat = rem + 2)
+    (hsl_pre : DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+      ot.toNat ooff.toNat op.toNat)
+    (hrest2 : DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+      ot.toNat (ooff.toNat + op.toNat + 2) rem)
+    (hm1 : (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs1.watch_vec ⋆
+      array (t := i32) h0.watch_stk vs1.watch_stk ⋆ ArrSet h0 elsArWatRest vs1 ⋆ R) m1)
+    (hJout : ∀ (hA : FullHdr) (vsA : ArrVals) (mA : Mem 64),
+      ElsBinP F0 F_cur hp l h0 vs0 vs1 R hA vsA mA →
+      Jout.1 (op, true, ()) mA) :
+    wp Γ Q X (elsArBinShiftSub hp rl ot h0.watch_vec h0.watch_stk ooff osz Jout op) m1 := by
+  have hmv := st1.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hcv_le := st1.bounds.dense.cur_vars_le
+  have hwcap := st1.bounds.dense.wcap_lt; unfold dimacsBound at hwcap
+  have hwl_le := st1.bounds.dense.wlen_le
+  have hwv_len : vs1.watch_vec.length = 4 * h0.max_vars.toNat := st1.lens .watch_vec (by decide)
+  have hws_len : vs1.watch_stk.length = h0.wcap.toNat := st1.lens .watch_stk (by decide)
+  have hbd_ot := st1.inv.watches.layout.bounds ot.toNat hot_lt
+  have hidx_bd : ooff.toNat + op.toNat < vs1.watch_stk.length := by omega
+  have hop1_nat : (op + 1#64).toNat = op.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+  let newW := (rl &&& 0x7FFFFFFF#32) ||| 0x80000000#32
+  unfold elsArBinShiftSub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i mW wstk0 hwstk0_eq hwstk0_len hmW
+      refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32))
+        (fun s => s.1) (fun s => osz.toNat - s.1.toNat)
+        (fun (mvi, wstkM) mM => op.toNat + 1 ≤ mvi.toNat ∧ mvi.toNat < osz.toNat ∧
+          wstkM.length = h0.wcap.toNat ∧
+          (∀ i, i < ooff.toNat + op.toNat ∨ ooff.toNat + mvi.toNat ≤ i →
+            wstkM[i]? = vs1.watch_stk[i]?) ∧
+          wstkM[ooff.toNat + op.toNat]? = some newW ∧
+          (∀ j < mvi.toNat - (op.toNat + 1),
+            wstkM[ooff.toNat + op.toNat + 1 + j]? =
+              vs1.watch_stk[ooff.toNat + op.toNat + 2 + j]?) ∧
+          (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs1.watch_vec ⋆
+            array (t := i32) h0.watch_stk wstkM ⋆ ArrSet h0 elsArWatRest vs1 ⋆ R) mM) ?_ ?_
+      · intro _ hJmv
+        sym => fsteps_nogrp; ftactic =>
+          refine hJmv (op + 1#64, wstk0) mW
+            ⟨by omega, by omega, by rw [hwstk0_len, hws_len], ?_, ?_, ?_,
+             by simpa only [FullHdr.At, sep_assoc] using hmW⟩
+          · intro i hi; rw [hwstk0_eq, List.getElem?_set_ne (by omega)]
+          · rw [hwstk0_eq, List.getElem?_set_self (by omega)]
+          · intro _ hj; omega
+      · rintro _ ⟨mvi, wstkM⟩ mM ⟨hmv_lo, hmv_hi, hwsM_len, houtM, hnewM, hshM, hmM⟩ hJmv
+        rw [Blocks.get_here]; dsimp only
+        have hmvi1_nat : (mvi + 1#64).toNat = mvi.toNat + 1 := by
+          rw [BitVec.toNat_add]; simp; omega
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+            have hmv1_lt : mvi.toNat + 1 < osz.toNat := by
+              have : (mvi + 1#64).toNat < osz.toNat := by assumption
+              omega
+            rename_i mS wstkS hwstkS_eq hwstkS_len hmS
+            have hv_eq : wstkM[ooff.toNat + mvi.toNat + 1]'(by omega) =
+                vs1.watch_stk[ooff.toNat + mvi.toNat + 1]'(by omega) := by
+              have hq := houtM (ooff.toNat + mvi.toNat + 1) (Or.inr (by omega))
+              rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at hq
+              exact Option.some.inj hq
+            refine hJmv (mvi + 1#64, wstkS) mS (by dsimp only; omega)
+              ⟨by omega, by omega, by rw [hwstkS_len, hwsM_len], ?_, ?_, ?_,
+               by simpa only [FullHdr.At, sep_assoc] using hmS⟩
+            · intro i hi; rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact houtM i (by omega)
+            · rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact hnewM
+            · intro j hj
+              by_cases hje : j = mvi.toNat - (op.toNat + 1)
+              · subst hje
+                rw [hwstkS_eq,
+                  show ooff.toNat + op.toNat + 1 + (mvi.toNat - (op.toNat + 1)) =
+                    ooff.toNat + mvi.toNat by omega,
+                  List.getElem?_set_self (by omega),
+                  show ooff.toNat + op.toNat + 2 + (mvi.toNat - (op.toNat + 1)) =
+                    ooff.toNat + mvi.toNat + 1 by omega,
+                  List.getElem?_eq_getElem (by omega), hv_eq]
+              · rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact hshM j (by omega)
+          · ftactic =>
+            have hmv_eq : mvi.toNat + 1 = osz.toNat := by
+              have : ¬ ((mvi + 1#64).toNat < osz.toNat) := by assumption
+              omega
+            rename_i wstkF hwstkF_eq hwstkF_len _ _ wvecF hwvecF_eq _ _ mF hmF
+            exact hJout (h0.set_wusable (h0.wusable + 1#64))
+              { vs1 with watch_vec := wvecF, watch_stk := wstkF } mF
+              (elsAr_bin_shift_finish st1 hl_lt hrl_lt hot_lt hot_ne_l hent_ot_rl
+                hscr1 hszl1 hcpyl1 hooff_eq hosz_eq hbd_ot hwl_le hwcap hop1_lt
+                hrem hsl_pre hrest2 hmv_lo hmv_eq hwsM_len houtM hnewM hshM
+                (fun i hi => by rw [hwstkF_eq, List.getElem?_set_ne (by omega)])
+                hwstkF_len hwvecF_eq
+                (by simpa only [FullHdr.At, sep_assoc] using hmF))
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArBinShiftSub
+
+private theorem elsAr_bin_op_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp ooff osz op : BitVec 64}
+    {h0 : FullHdr} {vs0 vs1 : ArrVals} {cr l ot : BitVec 32}
+    {R : Mem 64 → Prop} {m1 : Mem 64}
+    {Jout : Tup Cont [[i64, .bool]]} {Jop : Tup Cont [[i64]]} {k_shift : Expr Val Cont [i64]}
+    (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs1)
+    (hot_lt : ot.toNat < 2 * h0.cur_vars.toNat)
+    (hscr1 : vs1.scratch_buf = vs0.scratch_buf)
+    (hszl1 : watchSize vs1.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat)
+    (hcpyl1 : ∀ k < watchSize vs0.watch_vec l.toNat,
+      vs1.watch_stk[watchOff vs1.watch_vec l.toNat + k]? =
+        vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?)
+    (hooff_eq : ooff.toNat = watchOff vs1.watch_vec ot.toNat)
+    (hosz_eq : osz.toNat = watchSize vs1.watch_vec ot.toNat)
+    (hop_lt : op.toNat < osz.toNat)
+    (hsl_pre : DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+      ot.toNat ooff.toNat op.toNat)
+    (hsl_suf : DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+      ot.toNat (ooff.toNat + op.toNat) (osz.toNat - op.toNat))
+    (hm1 : (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs1.watch_vec ⋆
+      array (t := i32) h0.watch_stk vs1.watch_stk ⋆ ArrSet h0 elsArWatRest vs1 ⋆ R) m1)
+    (hJop : ∀ op' : BitVec 64, op.toNat < op'.toNat → op'.toNat ≤ osz.toNat →
+      DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+        ot.toNat ooff.toNat op'.toNat →
+      DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+        ot.toNat (ooff.toNat + op'.toNat) (osz.toNat - op'.toNat) →
+      Jop.1 (op', ()) m1)
+    (hJout_f : ElsBinP F0 F_cur hp l h0 vs0 vs1 R h0 vs1 m1 → Jout.1 (op, false, ()) m1)
+    (hShift : ∀ rem : Nat, op.toNat + 1 < osz.toNat → osz.toNat - op.toNat = rem + 2 →
+      DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+        ot.toNat (ooff.toNat + op.toNat + 2) rem →
+      wp Γ Q X k_shift m1) :
+    wp Γ Q X (elsArBinOpIterSlice cr h0.watch_stk ooff osz Jout Jop op k_shift) m1 := by
+  have hwcap := st1.bounds.dense.wcap_lt; unfold dimacsBound at hwcap
+  have hwl_le := st1.bounds.dense.wlen_le
+  have hws_len : vs1.watch_stk.length = h0.wcap.toNat := st1.lens .watch_stk (by decide)
+  have hbd_ot := st1.inv.watches.layout.bounds ot.toNat hot_lt
+  have hidx_bd : ooff.toNat + op.toNat < vs1.watch_stk.length := by omega
+  have hop1_nat : (op + 1#64).toNat = op.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+  have hidx_eq : op.toNat + ooff.toNat = ooff.toNat + op.toNat := by omega
+  have hShB : True ∧ _ := ⟨trivial, hShift⟩; clear hShift
+  unfold elsArBinOpIterSlice
+  sym => fsteps_nogrp; ftactic =>
+    refine wp_join_state (ts := [i64, .bool])
+      (proj := fun s : BitVec 64 × Bool => (s.1, s.2, ()))
+      (fun (op', _) mN => m1 = mN ∧ op.toNat < op'.toNat ∧ op'.toNat ≤ osz.toNat ∧
+        DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+          ot.toNat ooff.toNat op'.toNat ∧
+        DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+          ot.toNat (ooff.toNat + op'.toNat) (osz.toNat - op'.toNat))
+      (fun _ ⟨op', _⟩ _ ⟨rfl, hlt', hle', hpre', hsuf'⟩ => by
+        rw [Blocks.get_here]; exact hJop op' hlt' hle' hpre' hsuf') ?_
+    intro _ hJstep
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hbin_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) ≠ 0#32 := by
+          assumption
+        generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
+        cases hsl_suf with
+        | empty => omega
+        | bin hget hb hne_s hpay hent_w hrest =>
+          have hpre' := denseWatchSliceOk_append_bin (fun _ _ => rfl) hsl_pre hget hb hne_s hpay
+            hent_w
+          exact hJstep (op + 1#64, false) m1 ⟨rfl, by omega, by omega,
+            by rw [hop1_nat]; exact hpre', denseWatchSliceOk_cast (by omega) (by omega) hrest⟩
+        | occ hget _ hnb _ _ _ _ =>
+          rw [List.getElem?_eq_getElem hidx_bd] at hget
+          rw [← Option.some.inj hget] at hnb; exact absurd hnb hbin_w
+      · ftactic =>
+        have hnb_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) = 0#32 := by
+          assumption
+        have hop1_lt : op.toNat + 1 < osz.toNat := by
+          have : (op + 1#64).toNat < osz.toNat := by assumption
+          omega
+        generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
+        cases hsl_suf with
+        | empty => omega
+        | bin hget hb _ _ _ _ =>
+          rw [List.getElem?_eq_getElem hidx_bd] at hget
+          rw [← Option.some.inj hget] at hb; exact absurd hnb_w hb
+        | occ _ _ _ _ _ _ hrest2 => exact hShB.2 _ hop1_lt hrem hrest2
+      · ftactic =>
+        have hnb_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) = 0#32 := by
+          assumption
+        have hop1_lt : op.toNat + 1 < osz.toNat := by
+          have : (op + 1#64).toNat < osz.toNat := by assumption
+          omega
+        have hop2_nat : (op + 2#64).toNat = op.toNat + 2 := by rw [BitVec.toNat_add]; simp; omega
+        generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
+        cases hsl_suf with
+        | empty => omega
+        | bin hget hb _ _ _ _ =>
+          rw [List.getElem?_eq_getElem hidx_bd] at hget
+          rw [← Option.some.inj hget] at hb; exact absurd hnb_w hb
+        | occ hget0 hget1 hnb0 hsz0 hcr1_lt hcr1_ref hrest2 =>
+          have hpre2 := denseWatchSliceOk_append_occ (fun _ _ => rfl) hsl_pre hget0 hget1
+            hnb0 hsz0 hcr1_lt hcr1_ref
+          exact hJstep (op + 2#64, false) m1 ⟨rfl, by omega, by omega,
+            by rw [hop2_nat]; exact hpre2, denseWatchSliceOk_cast (by omega) (by omega) hrest2⟩
+      · ftactic => exact hJout_f ⟨st1, rfl, hscr1, hszl1, hcpyl1, elsAr_pack_wat rfl hm1⟩
+
 private theorem elsAr_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 vs1 : ArrVals}
-    {cr l rl ot sz32 : BitVec 32} {R : Mem 64 → Prop} {m1 : Mem 64}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp ooff osz : BitVec 64}
+    {h0 : FullHdr} {vs0 vs1 : ArrVals} {cr l rl ot sz32 : BitVec 32}
+    {R : Mem 64 → Prop} {m1 : Mem 64}
     (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs1)
     (hcr_ref : cr.toNat ∈ arenaClauseRefs vs1.arena h0.arena_len.toNat)
     (hcr_bd : cr.toNat < vs1.arena.length)
@@ -1496,6 +1807,8 @@ private theorem elsAr_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hot_lt : ot.toNat < 2 * h0.cur_vars.toNat) (hot_ne_l : ot.toNat ≠ l.toNat)
     (hent_rl_ot : (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, ot.toNat]))
     (hent_ot_rl : (cnfOfClauses F_cur).EntailsClause (cnfClause [ot.toNat, rl.toNat]))
+    (hooff_eq : ooff.toNat = watchOff vs1.watch_vec ot.toNat)
+    (hosz_eq : osz.toNat = watchSize vs1.watch_vec ot.toNat)
     (hscr1 : vs1.scratch_buf = vs0.scratch_buf)
     (hszl1 : watchSize vs1.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat)
     (hcpyl1 : ∀ k < watchSize vs0.watch_vec l.toNat,
@@ -1503,263 +1816,203 @@ private theorem elsAr_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?)
     (hm1 : (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs1.watch_vec ⋆
       array (t := i32) h0.watch_stk vs1.watch_stk ⋆ ArrSet h0 elsArWatRest vs1 ⋆ R) m1)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
-      SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
-      ArrLensOk h' sweepElsArArrs vs' →
-      (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
-      vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
-      vs'.scratch_buf = vs0.scratch_buf →
-      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
-      (∀ k < watchSize vs0.watch_vec l.toNat,
-        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
-          vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
-      (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
-        r >>> 32 = 4#64) →
-      (r >>> 32 = 2#64 →
-        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
-      (r >>> 32 = 3#64 →
-        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m') :
-    have hwv_len : vs1.watch_vec.length = 4 * h0.max_vars.toNat := st1.lens .watch_vec (by decide)
-    have hcv_le := st1.bounds.dense.cur_vars_le
-    wp Γ Q X
-      (elsArBinAst hp h0.arena h0.watch_vec h0.watch_stk
-        (BitVec.setWidth 64 (vs1.watch_vec[2 * ot.toNat]'(by omega)))
-        (BitVec.setWidth 64 (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)))
-        cr rl ot (vs1.arena[cr.toNat]'hcr_bd) sz32) m1 := by
-  intro hwv_len hcv_le
-  have hmv := st1.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
-  have hwcap := st1.bounds.dense.wcap_lt; unfold dimacsBound at hwcap
-  have hwl_le := st1.bounds.dense.wlen_le
-  have hws_len : vs1.watch_stk.length = h0.wcap.toNat := st1.lens .watch_stk (by decide)
-  let ooff := BitVec.setWidth 64 (vs1.watch_vec[2 * ot.toNat]'(by omega))
-  let osz := BitVec.setWidth 64 (vs1.watch_vec[2 * ot.toNat + 1]'(by omega))
-  have hooff_eq : ooff.toNat = watchOff vs1.watch_vec ot.toNat := by
-    simp only [ooff, watchOff, BitVec.toNat_setWidth,
-      List.getElem?_eq_getElem (by omega : 2 * ot.toNat < vs1.watch_vec.length), Option.getD_some]
-    exact Nat.mod_eq_of_lt (by have := (vs1.watch_vec[2 * ot.toNat]'(by omega)).isLt; omega)
-  have hosz_eq : osz.toNat = watchSize vs1.watch_vec ot.toNat := by
-    simp only [osz, watchSize, BitVec.toNat_setWidth,
-      List.getElem?_eq_getElem (by omega : 2 * ot.toNat + 1 < vs1.watch_vec.length),
-      Option.getD_some]
-    exact Nat.mod_eq_of_lt (by have := (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).isLt; omega)
-  have hooff_v : ooff.toNat = (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat := by
-    rw [hooff_eq]; unfold watchOff; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-  have hosz_v : osz.toNat = (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat := by
-    rw [hosz_eq]; unfold watchSize; rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-  have hbd_ot := st1.inv.watches.layout.bounds ot.toNat hot_lt
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
+    wp Γ Q X (elsArBinSub hp cr rl h0.arena (vs1.arena[cr.toNat]'hcr_bd) sz32 ot
+      h0.watch_vec h0.watch_stk ooff osz) m1 := by
+  rw [elsArBinSub_decomp]
   have hsl_ot := st1.inv.watches.slices ot.toNat hot_lt hot_ne_l
-  let newW := (rl &&& 0x7FFFFFFF#32) ||| 0x80000000#32
-  -- Outer join after `op` loop: (op, replaced)
+  unfold elsArBinLoopSlice
   refine wp_join_state (ts := [i64, .bool])
     (proj := fun s : BitVec 64 × Bool × FullHdr × ArrVals => (s.1, s.2.1, ()))
-    (fun (_, _, hA, vsA) mA => ElsBinP F0 F_cur hp l h0 vs0 vs1 R hA vsA mA) ?_ ?_
-  · rintro _ ⟨_, repl, hA, vsA⟩ mA hbinA
+    (fun (_, _, hA, vsA) mA => ElsBinP F0 F_cur hp l h0 vs0 vs1 R hA vsA mA)
+    (fun _ ⟨_, _, hA, vsA⟩ mA hbinA => by
+      rw [Blocks.get_here]
+      exact elsAr_bin_tail_wp hPush hMarkAdd hcr_ref hcr_bd hl_lt hrl_lt hot_lt hot_ne_l
+        hent_rl_ot hent_ot_rl hbinA hQ) ?_
+  intro Jout hJout
+  refine wp_while_state1 (t := i64) (α := BitVec 64)
+    (fun op => op) (fun op => osz.toNat - op.toNat)
+    (fun op mL => m1 = mL ∧ op.toNat ≤ osz.toNat ∧
+      DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+        ot.toNat ooff.toNat op.toNat ∧
+      DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
+        ot.toNat (ooff.toNat + op.toNat) (osz.toNat - op.toNat)) ?_ ?_
+  · intro _ _
+    sym =>
+      fsteps_nogrp
+      ftactic =>
+        exact ⟨rfl, Nat.zero_le _, DenseWatchSliceOk.empty, by
+          rw [show (0 : BitVec 64).toNat = 0 from rfl, Nat.add_zero, Nat.sub_zero,
+            hooff_eq, hosz_eq]; exact hsl_ot⟩
+  · rintro Jop op mL ⟨rfl, hop_le, hsl_pre, hsl_suf⟩ hJop
     rw [Blocks.get_here]; dsimp only
-    change wp Γ Q X (elsArBinTailSub hp cr rl h0.arena (vs1.arena[cr.toNat]'hcr_bd) sz32 ot repl)
-      mA
-    exact elsAr_bin_tail_wp hPush hMarkAdd hcr_ref hcr_bd hl_lt hrl_lt hot_lt hot_ne_l
-      hent_rl_ot hent_ot_rl hbinA hQ
-  · intro _ hJout
-    refine wp_while_state1 (t := i64) (α := BitVec 64)
-      (fun op => op) (fun op => osz.toNat - op.toNat)
-      (fun op mL => m1 = mL ∧ op.toNat ≤ osz.toNat ∧
-        DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
-          ot.toNat ooff.toNat op.toNat ∧
-        DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
-          ot.toNat (ooff.toNat + op.toNat) (osz.toNat - op.toNat)) ?_ ?_
-    · intro _ hJop
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hop_lt : op.toNat < osz.toNat := by assumption
+        rw [elsArBinOpIterSub_decomp]
+        exact elsAr_bin_op_iter_wp st1 hot_lt hscr1 hszl1 hcpyl1 hooff_eq hosz_eq hop_lt
+          hsl_pre hsl_suf hm1
+          (fun op' hlt' hle' hpre' hsuf' => hJop op' m1 (by omega) ⟨rfl, hle', hpre', hsuf'⟩)
+          (fun hb => hJout (op, false, h0, vs1) m1 hb)
+          (fun rem hop1_lt hrem hrest2 =>
+            elsAr_bin_shift_wp st1 hl_lt hrl_lt hot_lt hot_ne_l hent_ot_rl hscr1 hszl1 hcpyl1
+              hooff_eq hosz_eq hop1_lt hrem hsl_pre hrest2 hm1
+              (fun hA vsA mA hb => hJout (op, true, hA, vsA) mA hb))
+      · ftactic =>
+        exact hJout (op, false, h0, vs1) m1
+          ⟨st1, rfl, hscr1, hszl1, hcpyl1, elsAr_pack_wat rfl hm1⟩
+
+private theorem elsAr_scan_perm {H A V T R1 R2 : Mem 64 → Prop} {m : Mem 64}
+    (hm : (H ⋆ (A ⋆ (V ⋆ (T ⋆ (R1 ⋆ R2))))) m) : (H ⋆ A ⋆ V ⋆ T ⋆ R1 ⋆ R2) m :=
+  sep_cast hm (by simp only [sep_assoc])
+
+private theorem elsAr_sat_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 vs1 : ArrVals}
+    {cr l rl sz32 : BitVec 32} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs1)
+    (hvs1_ar : vs1.arena = vs0.arena) (hvs1_wv : vs1.watch_vec = vs0.watch_vec)
+    (hvs1_ws : vs1.watch_stk = vs0.watch_stk) (hvs1_scr : vs1.scratch_buf = vs0.scratch_buf)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs1.arena h0.arena_len.toNat)
+    (hcr_bd : cr.toNat < vs0.arena.length)
+    (hm1_pk : (Eq (h0.At hp) ⋆ ArrSet h0 sweepElsArArrs vs1 ⋆ R) m1)
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
+    wp Γ Q X (elsArSatSub hp cr h0.arena (vs0.arena[cr.toNat]'hcr_bd) sz32) m1 := by
+  let hdr := vs0.arena[cr.toNat]'hcr_bd
+  unfold elsArSatSub
+  refine els_call_forward_mark_removed hMarkRem st1 hcr_ref hm1_pk ?_
+  intro fl2 m2; dsimp only; intro st2 hm2
+  let vs2 := { vs1 with flags := fl2 }
+  have hm2_u := elsAr_unpack_one hm2; clear hm2
+  have hcr_bd2 : cr.toNat < vs2.arena.length := by dsimp only [vs2]; rw [hvs1_ar]; exact hcr_bd
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i arG harG_eq _ _ mG hmG
+      let agG := h0.arena_garbage + 3#64 + BitVec.setWidth 64 sz32
+      let hG := h0.set_arena_garbage agG
+      have hhdr_eq : arenaHdr vs2.arena cr.toNat = hdr := by
+        unfold arenaHdr; dsimp only [vs2]; rw [hvs1_ar, List.getElem?_eq_getElem hcr_bd,
+          Option.getD_some]
+      have harG_eq' :
+          arG = vs2.arena.set cr.toNat (arenaHdr vs2.arena cr.toNat ||| 0x00080000#32) := by
+        rw [harG_eq, hhdr_eq]
+      have hcr_ref2 : cr.toNat ∈ arenaClauseRefs vs2.arena h0.arena_len.toNat := hcr_ref
+      have hmg_st : ElsState F0 F_cur l.toNat h0 vs0 hG { vs2 with arena := arG } := by
+        rw [harG_eq']; exact (elsState_markGarb st2 hcr_ref2 agG).1
+      let satP (hF : FullHdr) (mF : Mem 64) : Prop :=
+        ElsState F0 F_cur l.toNat h0 vs0 hF { vs2 with arena := arG } ∧
+        (Eq (hF.At hp) ⋆ array (t := i32) h0.arena arG ⋆ ArrSet h0 elsArOneRest vs2 ⋆ R) mF
+      refine wp_join_state0 satP ?_ ?_
+      · rintro _ hF mF ⟨stF, hmF⟩; rw [Blocks.get_here]
+        sym => fsteps_nogrp; ftactic =>
+          exact elsAr_ret stF hvs1_scr (by dsimp only [vs2]; rw [hvs1_wv])
+            (fun k _ => by dsimp only [vs2]; rw [hvs1_wv, hvs1_ws])
+            (Or.inr (Or.inl (by decide))) (fun h => by cases h)
+            (fun h => by cases h) (elsAr_pack_one stF.frame.hdr.cfg hmF) hQ
+      · intro _ hJsat
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+            refine wp_join_state0 satP
+              (fun _ hF mF h => by rw [Blocks.get_here]; exact hJsat hF mF h) fun _ hJr => by
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                    rename_i mR hmR
+                    exact hJr (hG.set_num_redundant (h0.num_redundant - 1#64)) mR
+                      ⟨elsState_set_num_redundant hmg_st _,
+                       by simpa only [FullHdr.At, sep_assoc] using hmR⟩
+                  · ftactic =>
+                    exact hJr hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩
+          · ftactic =>
+            refine wp_join_state0 satP
+              (fun _ hF mF h => by rw [Blocks.get_here]; exact hJsat hF mF h) fun _ hJi => by
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                    rename_i mI hmI
+                    exact hJi (hG.set_num_irred (h0.num_irred - 1#64)) mI
+                      ⟨elsState_set_num_irred hmg_st _,
+                       by simpa only [FullHdr.At, sep_assoc] using hmI⟩
+                  · ftactic =>
+                    exact hJi hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArSatSub
+
+private theorem elsAr_unit_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    (hUnit : Γ.Has "kissat_assign_unit" Clause.assignUnitSpec)
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {l rl : BitVec 32} {tmp1 : List (BitVec 32)} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 { vs0 with tmp_lits := tmp1 })
+    (h0_lt : 0 < tmp1.length)
+    (ht0_lt : (tmp1[0]'h0_lt).toNat < 2 * h0.cur_vars.toNat)
+    (ht0_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [(tmp1[0]'h0_lt).toNat]))
+    (hm1 : ElsArScanMem hp h0 vs0 tmp1 R m1)
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
+    wp Γ Q X (elsArUnitSub hp h0.tmp_lits) m1 := by
+  have hm1_pk := elsAr_pack_scan hm1; unfold elsArUnitSub
+  sym => fsteps_nogrp; ftactic =>
+    refine els_call_assign_unit hUnit st1 ht0_lt ht0_ent hm1_pk ?_
+    intro _ hU vsU mU stU _ hwvU hwsU _ hscrU _ hmU
+    sym => fsteps_nogrp; ftactic =>
+      exact elsAr_ret stU hscrU (by rw [hwvU]) (fun _ _ => by rw [hwvU, hwsU])
+        (Or.inl (by decide)) (fun h => by cases h) (fun h => by cases h) hmU hQ
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArUnitSub
+
+private theorem elsAr_bin_pre_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {l rl : BitVec 32} {tmp1 : List (BitVec 32)} {R : Mem 64 → Prop} {m1 : Mem 64}
+    {k_bin_loop : Val i32 → Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont [i64]}
+    (st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 { vs0 with tmp_lits := tmp1 })
+    (h0_lt : 0 < tmp1.length) (h1_lt : 1 < tmp1.length)
+    (hot_lt : ((tmp1[0]'h0_lt) ^^^ (tmp1[1]'h1_lt) ^^^ rl).toNat < 2 * h0.cur_vars.toNat)
+    (hm1 : ElsArScanMem hp h0 vs0 tmp1 R m1)
+    (hNext : ∀ (ooff osz : BitVec 64),
+      let ot := (tmp1[0]'h0_lt) ^^^ (tmp1[1]'h1_lt) ^^^ rl
+      ooff.toNat = watchOff vs0.watch_vec ot.toNat →
+      osz.toNat = watchSize vs0.watch_vec ot.toNat →
+      (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs0.watch_vec ⋆
+        array (t := i32) h0.watch_stk vs0.watch_stk ⋆
+        ArrSet h0 elsArWatRest { vs0 with tmp_lits := tmp1 } ⋆ R) m1 →
+      wp Γ Q X (k_bin_loop ot h0.watch_vec h0.watch_stk ooff osz) m1) :
+    wp Γ Q X (elsArBinPreSlice hp rl h0.tmp_lits k_bin_loop) m1 := by
+  let vs1 := { vs0 with tmp_lits := tmp1 }
+  have hcv_le := st1.bounds.dense.cur_vars_le
+  have hmv := st1.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hwv_len : vs1.watch_vec.length = 4 * h0.max_vars.toNat := st1.lens .watch_vec (by decide)
+  have hm1_pk := elsAr_pack_scan hm1
+  have hNB : True ∧ _ := ⟨trivial, hNext⟩; clear hNext
+  unfold elsArBinPreSlice
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      have hm1_w := elsAr_unpack_wat hm1_pk; clear hm1 hm1_pk
       sym =>
         fsteps_nogrp
         ftactic =>
-          exact ⟨rfl, Nat.zero_le _, DenseWatchSliceOk.empty, by
-            rw [show (0 : BitVec 64).toNat = 0 from rfl, Nat.add_zero, Nat.sub_zero,
-              hooff_eq, hosz_eq]; exact hsl_ot⟩
-    · rintro _ op mL ⟨rfl, hop_le, hsl_pre, hsl_suf⟩ hJop
-      rw [Blocks.get_here]; dsimp only
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-          have hop_lt : op.toNat < osz.toNat := by
-            have h : op.toNat < (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat % 2 ^ 64 := by
-              assumption
-            omega
-          have hidx_bd : ooff.toNat + op.toNat < vs1.watch_stk.length := by omega
-          have hop1_nat : (op + 1#64).toNat = op.toNat + 1 := by
-            rw [BitVec.toNat_add]; simp; omega
-          refine wp_join_state (ts := [i64, .bool])
-            (proj := fun s : BitVec 64 × Bool => (s.1, s.2, ()))
-            (fun (op', _) mN => m1 = mN ∧ op.toNat < op'.toNat ∧ op'.toNat ≤ osz.toNat ∧
-              DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
-                ot.toNat ooff.toNat op'.toNat ∧
-              DenseWatchSliceOk F_cur h0.cur_vars.toNat h0.arena_len.toNat vs1.arena vs1.watch_stk
-                ot.toNat (ooff.toNat + op'.toNat) (osz.toNat - op'.toNat)) ?_ ?_
-          · rintro _ ⟨op', _⟩ mN ⟨rfl, hlt', hle', hpre', hsuf'⟩
-            rw [Blocks.get_here]; dsimp only
-            exact hJop op' m1 (by omega) ⟨rfl, hle', hpre', hsuf'⟩
-          · intro _ hJstep
-            have hidx_eq : op.toNat + (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat =
-                ooff.toNat + op.toNat := by omega
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                -- binary watch: op += 1
-                have hbin_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) ≠
-                    0#32 := by
-                  have h : (vs1.watch_stk[op.toNat +
-                      (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat]'(by omega) &&&
-                      2147483648#32) ≠ 0#32 := by assumption
-                  simpa only [hidx_eq] using h
-                generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
-                cases hsl_suf with
-                | empty => omega
-                | bin hget hb hne_s hpay hent_w hrest =>
-                  have hpre' := denseWatchSliceOk_append_bin (fun _ _ => rfl) hsl_pre hget hb
-                    hne_s hpay hent_w
-                  exact hJstep (op + 1#64, false) m1 ⟨rfl, by omega, by omega,
-                    by rw [hop1_nat]; exact hpre',
-                    denseWatchSliceOk_cast (by omega) (by omega) hrest⟩
-                | occ hget _ hnb _ _ _ _ =>
-                  rw [List.getElem?_eq_getElem hidx_bd] at hget
-                  rw [← Option.some.inj hget] at hnb; exact absurd hnb hbin_w
-              · ftactic =>
-                -- occ watch AND wstk[ooff + op + 1] == cr: replace with newW and shift down!
-                rename_i mW wstk0 hwstk0_eq hwstk0_len hmW
-                have hnb_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) =
-                    0#32 := by
-                  have h : (vs1.watch_stk[op.toNat +
-                      (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat]'(by omega) &&&
-                      2147483648#32) = 0#32 := by assumption
-                  simpa only [hidx_eq] using h
-                have hop1_lt : op.toNat + 1 < osz.toNat := by
-                  have h : (op + 1#64).toNat <
-                      (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat % 2 ^ 64 := by assumption
-                  omega
-                generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
-                cases hsl_suf with
-                | empty => omega
-                | bin hget hb _ _ _ _ =>
-                  rw [List.getElem?_eq_getElem hidx_bd] at hget
-                  rw [← Option.some.inj hget] at hb; exact absurd hnb_w hb
-                | occ hget0 hget1 hnb0 hsz0 hcr1_lt hcr1_ref hrest2 =>
-                  refine wp_while_state1 (t := i64) (α := BitVec 64 × List (BitVec 32))
-                    (fun s => s.1) (fun s => osz.toNat - s.1.toNat)
-                    (fun (mvi, wstkM) mM => op.toNat + 1 ≤ mvi.toNat ∧ mvi.toNat < osz.toNat ∧
-                      wstkM.length = h0.wcap.toNat ∧
-                      (∀ i, i < ooff.toNat + op.toNat ∨ ooff.toNat + mvi.toNat ≤ i →
-                        wstkM[i]? = vs1.watch_stk[i]?) ∧
-                      wstkM[ooff.toNat + op.toNat]? = some newW ∧
-                      (∀ j < mvi.toNat - (op.toNat + 1),
-                        wstkM[ooff.toNat + op.toNat + 1 + j]? =
-                          vs1.watch_stk[ooff.toNat + op.toNat + 2 + j]?) ∧
-                      (Eq (h0.At hp) ⋆ array (t := i32) h0.watch_vec vs1.watch_vec ⋆
-                        array (t := i32) h0.watch_stk wstkM ⋆ ArrSet h0 elsArWatRest vs1 ⋆ R)
-                        mM) ?_ ?_
-                  · intro _ hJmv
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        refine hJmv (op + 1#64, wstk0) mW
-                          ⟨by omega, by omega, by rw [hwstk0_len, hws_len], ?_, ?_, ?_,
-                           by simpa only [FullHdr.At, sep_assoc] using hmW⟩
-                        · intro i hi; rw [hwstk0_eq, List.getElem?_set_ne (by omega)]
-                        · rw [hwstk0_eq, hidx_eq, List.getElem?_set_self (by omega)]
-                        · intro j hj; omega
-                  · rintro _ ⟨mvi, wstkM⟩ mM
-                      ⟨hmv_lo, hmv_hi, hwsM_len, houtM, hnewM, hshM, hmM⟩ hJmv
-                    rw [Blocks.get_here]; dsimp only
-                    have hmvi1_nat : (mvi + 1#64).toNat = mvi.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                        have hmv1_lt : mvi.toNat + 1 < osz.toNat := by
-                          have h : (mvi + 1#64).toNat <
-                              (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat % 2 ^ 64 := by
-                            assumption
-                          omega
-                        rename_i mS wstkS hwstkS_eq hwstkS_len hmS
-                        have hmv_idx : mvi.toNat + (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat =
-                            ooff.toNat + mvi.toNat := by omega
-                        have hv_eq : wstkM[mvi.toNat +
-                            (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat + 1]'(by omega) =
-                            vs1.watch_stk[ooff.toNat + mvi.toNat + 1]'(by omega) := by
-                          have hq := houtM (ooff.toNat + mvi.toNat + 1) (Or.inr (by omega))
-                          rw [List.getElem?_eq_getElem (by omega),
-                            List.getElem?_eq_getElem (by omega)] at hq
-                          simpa only [hmv_idx] using Option.some.inj hq
-                        refine hJmv (mvi + 1#64, wstkS) mS (by dsimp only; omega)
-                          ⟨by omega, by omega, by rw [hwstkS_len, hwsM_len], ?_, ?_, ?_,
-                           by simpa only [FullHdr.At, sep_assoc] using hmS⟩
-                        · intro i hi
-                          rw [hwstkS_eq, List.getElem?_set_ne (by omega)]
-                          exact houtM i (by omega)
-                        · rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact hnewM
-                        · intro j hj
-                          by_cases hje : j = mvi.toNat - (op.toNat + 1)
-                          · subst hje
-                            rw [hwstkS_eq,
-                              show ooff.toNat + op.toNat + 1 + (mvi.toNat - (op.toNat + 1)) =
-                                mvi.toNat + (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat by omega,
-                              List.getElem?_set_self (by omega),
-                              show ooff.toNat + op.toNat + 2 + (mvi.toNat - (op.toNat + 1)) =
-                                ooff.toNat + mvi.toNat + 1 by omega,
-                              List.getElem?_eq_getElem (by omega), hv_eq]
-                          · rw [hwstkS_eq, List.getElem?_set_ne (by omega)]
-                            exact hshM j (by omega)
-                      · ftactic =>
-                        have hmv_eq : mvi.toNat + 1 = osz.toNat := by
-                          have h : ¬ ((mvi + 1#64).toNat <
-                              (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat % 2 ^ 64) := by
-                            assumption
-                          omega
-                        rename_i wstkF hwstkF_eq hwstkF_len _ _ wvecF hwvecF_eq _ _ mF hmF
-                        exact hJout (op, true, h0.set_wusable (h0.wusable + 1#64),
-                          { vs1 with watch_vec := wvecF, watch_stk := wstkF }) mF
-                          (elsAr_bin_shift_finish st1 hl_lt hrl_lt hot_lt hot_ne_l hent_ot_rl
-                            hscr1 hszl1 hcpyl1 hooff_eq hosz_eq hbd_ot hwl_le hwcap hop1_lt
-                            hrem hsl_pre hrest2 hmv_lo hmv_eq hwsM_len houtM hnewM hshM
-                            (fun i hi => by rw [hwstkF_eq, List.getElem?_set_ne (by omega)])
-                            hwstkF_len hwvecF_eq
-                            (by simpa only [FullHdr.At, sep_assoc] using hmF))
-              · ftactic =>
-                -- occ watch AND wstk[ooff + op + 1] != cr: op += 2
-                have hnb_w : (vs1.watch_stk[ooff.toNat + op.toNat]'hidx_bd &&& 0x80000000#32) =
-                    0#32 := by
-                  have h : (vs1.watch_stk[op.toNat +
-                      (vs1.watch_vec[2 * ot.toNat]'(by omega)).toNat]'(by omega) &&&
-                      2147483648#32) = 0#32 := by assumption
-                  simpa only [hidx_eq] using h
-                have hop1_lt : op.toNat + 1 < osz.toNat := by
-                  have h : (op + 1#64).toNat <
-                      (vs1.watch_vec[2 * ot.toNat + 1]'(by omega)).toNat % 2 ^ 64 := by assumption
-                  omega
-                have hop2_nat : (op + 2#64).toNat = op.toNat + 2 := by
-                  rw [BitVec.toNat_add]; simp; omega
-                generalize hrem : osz.toNat - op.toNat = rem at hsl_suf
-                cases hsl_suf with
-                | empty => omega
-                | bin hget hb _ _ _ _ =>
-                  rw [List.getElem?_eq_getElem hidx_bd] at hget
-                  rw [← Option.some.inj hget] at hb; exact absurd hnb_w hb
-                | occ hget0 hget1 hnb0 hsz0 hcr1_lt hcr1_ref hrest2 =>
-                  have hpre2 := denseWatchSliceOk_append_occ (fun _ _ => rfl) hsl_pre hget0 hget1
-                    hnb0 hsz0 hcr1_lt hcr1_ref
-                  exact hJstep (op + 2#64, false) m1 ⟨rfl, by omega, by omega,
-                    by rw [hop2_nat]; exact hpre2,
-                    denseWatchSliceOk_cast (by omega) (by omega) hrest2⟩
-              · ftactic =>
-                -- op + 1 >= osz: break with replaced = false
-                exact hJout (op, false, h0, vs1) m1
-                  ⟨st1, rfl, hscr1, hszl1, hcpyl1, elsAr_pack_wat rfl hm1⟩
-        · ftactic =>
-          -- op >= osz: exit with replaced = false
-          exact hJout (op, false, h0, vs1) m1
-            ⟨st1, rfl, hscr1, hszl1, hcpyl1, elsAr_pack_wat rfl hm1⟩
+          let ot := (tmp1[0]'h0_lt) ^^^ (tmp1[1]'h1_lt) ^^^ rl
+          have hot2 : 2 * ot.toNat < vs0.watch_vec.length := by
+            change 2 * ot.toNat < vs1.watch_vec.length; dsimp only [ot]; omega
+          have hot21 : 2 * ot.toNat + 1 < vs0.watch_vec.length := by
+            change 2 * ot.toNat + 1 < vs1.watch_vec.length; dsimp only [ot]; omega
+          have hooff_eq :
+              (BitVec.setWidth 64 (vs0.watch_vec[2 * ot.toNat]'hot2)).toNat =
+                watchOff vs0.watch_vec ot.toNat := by
+            simp only [watchOff, BitVec.toNat_setWidth, List.getElem?_eq_getElem hot2,
+              Option.getD_some]
+            exact Nat.mod_eq_of_lt (by have := (vs0.watch_vec[2 * ot.toNat]'hot2).isLt; omega)
+          have hosz_eq :
+              (BitVec.setWidth 64 (vs0.watch_vec[2 * ot.toNat + 1]'hot21)).toNat =
+                watchSize vs0.watch_vec ot.toNat := by
+            simp only [watchSize, BitVec.toNat_setWidth, List.getElem?_eq_getElem hot21,
+              Option.getD_some]
+            exact Nat.mod_eq_of_lt (by have := (vs0.watch_vec[2 * ot.toNat + 1]'hot21).isLt; omega)
+          exact hNB.2 _ _ hooff_eq hosz_eq hm1_w
 
 private theorem elsAr_post_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
@@ -1782,100 +2035,19 @@ private theorem elsAr_post_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hsc1 : ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
       sz32 k1.toNat nsz1.toNat sat1 repr1 found1 tmp1)
     (hk1_eq : sat1 = false → k1.toNat = sz32.toNat)
-    (hm1 : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-      array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.tmp_lits tmp1 ⋆
-      ArrSet h0 elsArScanRest vs0 ⋆ R) m1)
-    (hQ : ∀ (r : BitVec 64) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
-      SweepDenseFrame h0 h' → h'.cur_vars = h0.cur_vars → h'.fuel = h0.fuel →
-      SweepHdrBounds h' → SweepDenseInvExceptL F0 F_cur h' vs' l.toNat →
-      ArrLensOk h' sweepElsArArrs vs' →
-      (∀ a : ArrayFieldTag, a ∉ sweepElsArArrs → vs' a = vs0 a) →
-      vs'.repr = vs0.repr → vs'.lit_mark = vs0.lit_mark →
-      vs'.scratch_buf = vs0.scratch_buf →
-      arenaClauseRefs vs'.arena h'.arena_len.toNat = arenaClauseRefs vs0.arena h0.arena_len.toNat →
-      watchSize vs'.watch_vec l.toNat = watchSize vs0.watch_vec l.toNat →
-      (∀ k < watchSize vs0.watch_vec l.toNat,
-        vs'.watch_stk[watchOff vs'.watch_vec l.toNat + k]? =
-          vs0.watch_stk[watchOff vs0.watch_vec l.toNat + k]?) →
-      (∀ i < 64, i ≠ 24 → i ≠ 25 → vs'.glue_used[i]? = vs0.glue_used[i]?) →
-      (r >>> 32 = 0#64 ∨ r >>> 32 = 1#64 ∨ r >>> 32 = 2#64 ∨ r >>> 32 = 3#64 ∨
-        r >>> 32 = 4#64) →
-      (r >>> 32 = 2#64 →
-        (r &&& 0xFFFFFFFF#64).toNat < 2 * h'.cur_vars.toNat ∧
-        (cnfOfClauses F_cur).EntailsClause (cnfClause [rl.toNat, (r &&& 0xFFFFFFFF#64).toNat])) →
-      (r >>> 32 = 3#64 →
-        3 ≤ (r &&& 0xFFFFFFFF#64).toNat ∧ (r &&& 0xFFFFFFFF#64).toNat < 0x80000000) →
-      (Eq (h'.At hp) ⋆ ArrSet h' sweepElsArArrs vs' ⋆ R) m' → Q (r, ()) m') :
+    (hm1 : ElsArScanMem hp h0 vs0 tmp1 R m1)
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q) :
     wp Γ Q X (elsArPostScanSub hp cr rl h0.arena (vs0.arena[cr.toNat]'hcr_bd) sz32 h0.tmp_lits
       sat1 repr1 found1 nsz1) m1 := by
-  have hmv := st0.bounds.dense.max_vars_lt; unfold dimacsBound at hmv
+  rw [elsArPostScanSub_decomp]
   have hcv_le := st0.bounds.dense.cur_vars_le
-  let hdr := vs0.arena[cr.toNat]'hcr_bd
   let vs1 := { vs0 with tmp_lits := tmp1 }
   have st1 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs1 := elsState_set_tmp st0 hsc1.tmp_len
-  have hm1_pk : (Eq (h0.At hp) ⋆ ArrSet h0 sweepElsArArrs vs1 ⋆ R) m1 := elsAr_pack_scan hm1
-  unfold elsArPostScanSub
+  unfold elsArPostScanSlice
   sym =>
     fsteps_nogrp
     · ftactic =>
-      refine els_call_forward_mark_removed hMarkRem st1 hcr_ref hm1_pk ?_
-      intro fl2 m2; dsimp only; intro st2 hm2
-      let vs2 := { vs1 with flags := fl2 }
-      have hm2_u := elsAr_unpack_one hm2; clear hm2
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rename_i arG harG_eq _ _ mG hmG
-          let agG := h0.arena_garbage + 3#64 + BitVec.setWidth 64 sz32
-          let hG := h0.set_arena_garbage agG
-          have hhdr_eq : arenaHdr vs2.arena cr.toNat = hdr := by
-            unfold arenaHdr; dsimp only [vs2, vs1]
-            rw [List.getElem?_eq_getElem hcr_bd, Option.getD_some]
-          have harG_eq' : arG = vs2.arena.set cr.toNat
-              (arenaHdr vs2.arena cr.toNat ||| 0x00080000#32) := by rw [harG_eq, hhdr_eq]
-          have hmg_st : ElsState F0 F_cur l.toNat h0 vs0 hG { vs2 with arena := arG } := by
-            rw [harG_eq']; exact (elsState_markGarb st2 hcr_ref agG).1
-          let satP (hF : FullHdr) (mF : Mem 64) : Prop :=
-            ElsState F0 F_cur l.toNat h0 vs0 hF { vs2 with arena := arG } ∧
-            (Eq (hF.At hp) ⋆ array (t := i32) h0.arena arG ⋆ ArrSet h0 elsArOneRest vs2 ⋆ R) mF
-          refine wp_join_state0 satP ?_ ?_
-          · rintro _ hF mF ⟨stF, hmF⟩
-            rw [Blocks.get_here]
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                exact elsAr_ret stF rfl rfl (fun _ _ => rfl)
-                  (Or.inr (Or.inl (by decide))) (fun h => by cases h)
-                  (fun h => by cases h) (elsAr_pack_one stF.frame.hdr.cfg hmF) hQ
-          · intro _ hJsat
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                refine wp_join_state0 satP
-                  (fun _ hF mF h => by rw [Blocks.get_here]; exact hJsat hF mF h)
-                  (fun _ hJr => by
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                        rename_i mR hmR
-                        exact hJr (hG.set_num_redundant (h0.num_redundant - 1#64)) mR
-                          ⟨elsState_set_num_redundant hmg_st _,
-                           by simpa only [FullHdr.At, sep_assoc] using hmR⟩
-                      · ftactic =>
-                        exact hJr hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩)
-              · ftactic =>
-                refine wp_join_state0 satP
-                  (fun _ hF mF h => by rw [Blocks.get_here]; exact hJsat hF mF h)
-                  (fun _ hJi => by
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                        rename_i mI hmI
-                        exact hJi (hG.set_num_irred (h0.num_irred - 1#64)) mI
-                          ⟨elsState_set_num_irred hmg_st _,
-                           by simpa only [FullHdr.At, sep_assoc] using hmI⟩
-                      · ftactic =>
-                        exact hJi hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩)
+      exact elsAr_sat_wp hMarkRem st1 rfl rfl rfl rfl hcr_ref hcr_bd (elsAr_pack_scan hm1) hQ
     · ftactic =>
       have hsat_f : sat1 = false := by assumption
       have hfound_t : found1 = true := by assumption
@@ -1902,18 +2074,9 @@ private theorem elsAr_post_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hm1' : (tmp1.take (1#32).toNat).map BitVec.toNat = [(tmp1[0]'h0_lt).toNat] := by
           cases tmp1 with | nil => cases h0_lt | cons => rfl
         rwa [hm1'] at hent_tmp
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          refine els_call_assign_unit hUnit st1 ht0_lt ht0_ent hm1_pk ?_
-          intro _ hU vsU mU stU _ hwvU hwsU _ hscrU _ hmU
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              exact elsAr_ret stU hscrU (by rw [hwvU])
-                (fun k _ => by rw [hwvU, hwsU]) (Or.inl (by decide))
-                (fun h => by cases h) (fun h => by cases h) hmU hQ
+      exact elsAr_unit_wp hUnit st1 h0_lt ht0_lt ht0_ent hm1 hQ
     · ftactic =>
+      rw [elsArBinPreSub_decomp]
       have hsat_f : sat1 = false := by assumption
       have hfound_t : found1 = true := by assumption
       have hnsz_eq2 : nsz1 = 2#32 := by assumption
@@ -1927,18 +2090,9 @@ private theorem elsAr_post_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hent_tmp := elsScanInv_entails_tmp hsc1' hcv_le hsz_le_cv hsz_c hsz_bd hent_cr
       obtain ⟨hot_lt, hot_ne_l, hent_rl_ot, hent_ot_rl⟩ :=
         elsScanInv_bin_ot hsc1' hcv_le hsz_le_cv hent_tmp
-      have hwv_len : vs1.watch_vec.length = 4 * h0.max_vars.toNat :=
-        st1.lens .watch_vec (by decide)
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          have hm1_w := elsAr_unpack_wat hm1_pk; clear hm1 hm1_pk
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              dsimp only
-              exact elsAr_bin_wp hPush hMarkAdd st1 hcr_ref hcr_bd hl_lt hrl_lt hot_lt
-                hot_ne_l hent_rl_ot hent_ot_rl rfl rfl (fun _ _ => rfl) hm1_w hQ
+      refine elsAr_bin_pre_wp st1 h0_lt h1_lt hot_lt hm1 fun ooff osz hooff_eq hosz_eq hm1_w => ?_
+      exact elsAr_bin_wp hPush hMarkAdd st1 hcr_ref hcr_bd hl_lt hrl_lt hot_lt
+        hot_ne_l hent_rl_ot hent_ot_rl hooff_eq hosz_eq rfl rfl (fun _ _ => rfl) hm1_w hQ
     · ftactic =>
       have hsat_f : sat1 = false := by assumption
       have hfound_t : found1 = true := by assumption
@@ -1957,37 +2111,336 @@ private theorem elsAr_post_scan_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ⟨hsc1'.tmp_len, hcv_le, by have := hsc1'.nsz_le; omega, hsc1'.tmp_lt, hsc1'.nodup⟩
       have hent_tmp := elsScanInv_entails_tmp hsc1' hcv_le hsz_le_cv hsz_c hsz_bd hent_cr
       exact elsAr_rewrite_wp hMarkAdd st1 hcr_ref hng_cr hcr_bd hsz_c hsz_bd h3n
-        hsc1'.nsz_le hmap1 hent_tmp rfl rfl (fun _ _ => rfl) hm1_pk hQ
+        hsc1'.nsz_le hmap1 hent_tmp rfl rfl (fun _ _ => rfl) (elsAr_pack_scan hm1) hQ
     · ftactic =>
       exact elsAr_ret st1 rfl rfl (fun _ _ => rfl) (Or.inr (Or.inl (by decide)))
-        (fun h => by cases h) (fun h => by cases h) hm1_pk hQ
+        (fun h => by cases h) (fun h => by cases h) (elsAr_pack_scan hm1) hQ
 
-public theorem kissat_sweep_substitute_arena_wp (Γ : Env)
-    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
-    (hUnit : Γ.Has "kissat_assign_unit" Clause.assignUnitSpec)
-    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
-    (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec) :
-    ∀ args m Q X, sweepElsArSpec args m Q X →
-      Func.wp Γ kissat_sweep_substitute_arena_body args m Q X := by
-  rintro ⟨hp, cr, l, rl, ⟨⟩⟩ m Q X
-    ⟨h0, F0, F_cur, vs0, R, hb0, hinv0, hlen0, hcr_ref, hl_lt, hrl_lt, hneq_var, heqv_l_rl,
-      hm0, hQ⟩
-  have st0 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs0 :=
-    ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hinv0.cur_level_zero⟩, rfl, rfl,
-     hb0, hinv0, hlen0, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
-  have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv; have hcv_le := hb0.dense.cur_vars_le
-  have har_len : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
+/-! ## 5. Literal Scan Loop & Prologue Sub-WP Proofs -/
+
+private theorem elsAr_scan_l_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {cr l rl sz32 nszL kL : BitVec 32} {rwL fL : Bool} {tmpL : List (BitVec 32)}
+    {R : Mem 64 → Prop} {mL : Mem 64}
+    {Jstep : Tup Cont [[.bool, .bool, .bool, i32]]}
+    (hb0 : SweepHdrBounds h0) (hinv0 : SweepDenseInvExceptL F0 F_cur h0 vs0 l.toNat)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hrl_lt : rl.toNat < 2 * h0.cur_vars.toNat)
+    (heqv_l_rl : LitEquiv (cnfOfClauses F_cur) l.toNat rl.toNat)
+    (hng_cr : arenaClauseGarb vs0.arena cr.toNat = false)
+    (hsz_c : arenaClauseSize vs0.arena cr.toNat = sz32.toNat)
+    (hsz_le_cv : sz32.toNat ≤ h0.cur_vars.toNat)
+    (hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs0.arena.length)
+    (hkL_lt : kL.toNat < sz32.toNat)
+    (hcur_l : vs0.arena[cr.toNat + 3 + kL.toNat]'(by omega) = l)
+    (hscL : ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
+      sz32 kL.toNat nszL.toNat false rwL fL tmpL)
+    (hmL : ElsArScanMem hp h0 vs0 tmpL R mL)
+    (hJstep : ∀ (nszB : BitVec 32) (tmpB : List (BitVec 32)) mB,
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+        (kL.toNat + 1) nszB.toNat false rwL true tmpB →
+      ElsArScanMem hp h0 vs0 tmpB R mB →
+      Jstep.1 (false, rwL, true, nszB, ()) mB) :
+    wp Γ Q X (elsArScanLSub hp rl h0.tmp_lits rwL nszL Jstep) mL := by
+  have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hcv_le := hb0.dense.cur_vars_le
+  have htlL := hscL.tmp_len; have hnszL_le := hscL.nsz_le
+  have hnsz1_nat : (nszL + 1).toNat = nszL.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+  unfold elsArScanLSub
+  refine wp_join_state1 (fun nszB : BitVec 32 => nszB)
+    (fun nszB mB => ∃ tmpB : List (BitVec 32),
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+        (kL.toNat + 1) nszB.toNat false rwL true tmpB ∧
+      ElsArScanMem hp h0 vs0 tmpB R mB) ?_ ?_
+  · rintro _ nszB mB ⟨tmpB, hscB, hmB⟩; rw [Blocks.get_here]; dsimp only
+    sym => fsteps_nogrp; ftactic => exact hJstep nszB tmpB mB hscB hmB
+  · intro _ _
+    sym => fsteps_nogrp; ftactic =>
+      rename_i mS tmpS htmpS_eq _ hmS
+      refine ⟨tmpS, ?_, elsAr_scan_perm hmS⟩
+      rw [htmpS_eq, hnsz1_nat]
+      exact elsScanInv_step_l hscL hinv0.arena_nodup hcr_ref hng_cr hsz_c hsz_bd hkL_lt
+        (by omega) hrl_lt heqv_l_rl hcur_l
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArScanLSub
+
+private theorem elsAr_scan_else_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {cr l rl sz32 nszL kL other : BitVec 32} {rwL fL : Bool} {tmpL : List (BitVec 32)}
+    {R : Mem 64 → Prop} {mL : Mem 64}
+    {Jout : Tup Cont [[.bool, .bool, .bool, i32, i32]]}
+    {Jstep : Tup Cont [[.bool, .bool, .bool, i32]]}
+    (hb0 : SweepHdrBounds h0) (hinv0 : SweepDenseInvExceptL F0 F_cur h0 vs0 l.toNat)
+    (hlen0 : ArrLensOk h0 sweepElsArArrs vs0)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hng_cr : arenaClauseGarb vs0.arena cr.toNat = false)
+    (hsz_c : arenaClauseSize vs0.arena cr.toNat = sz32.toNat)
+    (hsz_le_cv : sz32.toNat ≤ h0.cur_vars.toNat)
+    (hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs0.arena.length)
+    (hkL_lt : kL.toNat < sz32.toNat)
+    (hoth_eq : vs0.arena[cr.toNat + 3 + kL.toNat]'(by omega) = other)
+    (hoth_lt : other.toNat < 2 * h0.cur_vars.toNat) (hne_l : other ≠ l)
+    (hscL : ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
+      sz32 kL.toNat nszL.toNat false rwL fL tmpL)
+    (hmL : ElsArScanMem hp h0 vs0 tmpL R mL)
+    (hJout_sat : Jout.1 (true, rwL, fL, nszL, kL, ()) mL)
+    (hJstep : ∀ (rwB : Bool) (nszB : BitVec 32) (tmpB : List (BitVec 32)) mB,
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+        (kL.toNat + 1) nszB.toNat false rwB fL tmpB →
+      ElsArScanMem hp h0 vs0 tmpB R mB →
+      Jstep.1 (false, rwB, fL, nszB, ()) mB) :
+    wp Γ Q X
+      (elsArScanElseSub hp rl h0.values h0.tmp_lits Jout rwL fL nszL kL other Jstep) mL := by
+  have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hcv_le := hb0.dense.cur_vars_le
   have hva_len : vs0.values.length = 2 * h0.max_vars.toNat := hlen0 .values (by decide)
+  have htlL := hscL.tmp_len; have hnszL_le := hscL.nsz_le
+  have hnsz1_nat : (nszL + 1).toNat = nszL.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+  unfold elsArScanElseSub
+  refine wp_join_state (ts := [.bool, .bool, i32])
+    (proj := fun p : Bool × Bool × BitVec 32 => (p.1, p.2.1, p.2.2, ()))
+    (fun (satB, rwB, nszB) mB => satB = false ∧
+      ∃ tmpB : List (BitVec 32),
+        ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+          (kL.toNat + 1) nszB.toNat false rwB fL tmpB ∧
+        ElsArScanMem hp h0 vs0 tmpB R mB) ?_ ?_
+  · rintro _ ⟨satB, rwB, nszB⟩ mB ⟨rfl, tmpB, hscB, hmB⟩; rw [Blocks.get_here]; dsimp only
+    sym => fsteps_nogrp; ftactic => exact hJstep rwB nszB tmpB mB hscB hmB
+  · intro _ hJelse
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hoth_rl : other = rl := by assumption
+        exact hJelse (false, true, nszL) mL
+          ⟨rfl, tmpL, elsScanInv_step_rl hscL hsz_bd hkL_lt (hoth_eq.trans hoth_rl), hmL⟩
+      · ftactic => exact hJout_sat
+      · ftactic => exact hJout_sat
+      · ftactic =>
+        have hne_rl : other ≠ rl := by assumption
+        have hne_rl1 : other ≠ (rl ^^^ 1#32) := by assumption
+        have hnot_gt : (0#32).slt
+            (BitVec.signExtend 32 (vs0.values[other.toNat]'(by omega))) = false := by assumption
+        refine wp_join_state1 (fun nszB : BitVec 32 => nszB)
+          (fun nszB mB => ∃ tmpB : List (BitVec 32),
+            ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+              (kL.toNat + 1) nszB.toNat false rwL fL tmpB ∧
+            ElsArScanMem hp h0 vs0 tmpB R mB) ?_ ?_
+        · rintro _ nszB mB ⟨tmpB, hscB, hmB⟩; rw [Blocks.get_here]; dsimp only
+          sym => fsteps_nogrp; ftactic => exact hJelse (false, rwL, nszB) mB ⟨rfl, tmpB, hscB, hmB⟩
+        · intro _ _
+          sym =>
+            fsteps_nogrp
+            · ftactic =>
+              rename_i mS tmpS htmpS_eq _ hmS
+              refine ⟨tmpS, ?_, elsAr_scan_perm hmS⟩
+              rw [htmpS_eq, hnsz1_nat]
+              exact elsScanInv_step_push hscL hinv0.arena_nodup hcr_ref hng_cr hsz_c hsz_bd
+                hkL_lt (by omega) hoth_lt hoth_eq hne_l hne_rl hne_rl1
+            · ftactic =>
+              have hne0 : BitVec.signExtend 32 (vs0.values[other.toNat]'(by omega)) ≠
+                  BitVec.signExtend 32 0#8 := by assumption
+              have hdom := hinv0.trail_ok.vals_domain other.toNat hoth_lt
+              rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at hdom
+              have hff : vs0.values[other.toNat]?.getD 0#8 = 0xFF#8 := by
+                rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
+                rcases hdom with h | h | h
+                · rw [h] at hne0; exact absurd rfl hne0
+                · rw [h] at hnot_gt; cases hnot_gt
+                · exact h
+              exact ⟨tmpL, elsScanInv_step_false hscL hsz_bd hkL_lt hoth_eq
+                (els_exceptL_vals_false_entails hinv0 hoth_lt hff), hmL⟩
+
+set_option allowUnsafeReducibility true in
+attribute [irreducible] elsArScanElseSub
+
+private theorem elsAr_scan_iter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {cr l rl sz32 kL : BitVec 32} {rwL fL : Bool} {tmpL : List (BitVec 32)}
+    {R : Mem 64 → Prop} {mL : Mem 64}
+    {Jlp : Tup Cont [[.bool, .bool, i32, i32]]}
+    {k_l : Tup Cont [[.bool, .bool, .bool, i32]] → Expr Val Cont [i64]}
+    {k_else : Val i32 → Tup Cont [[.bool, .bool, .bool, i32]] → Expr Val Cont [i64]}
+    (hb0 : SweepHdrBounds h0)
+    (hsz_le_cv : sz32.toNat ≤ h0.cur_vars.toNat)
+    (hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs0.arena.length)
+    (hkL_lt : kL.toNat < sz32.toNat)
+    (hmL : ElsArScanMem hp h0 vs0 tmpL R mL)
+    (hJlp : ∀ (rwB fB : Bool) (nszB : BitVec 32) (tmpB : List (BitVec 32)) mB,
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+        (kL + 1#32).toNat nszB.toNat false rwB fB tmpB →
+      ElsArScanMem hp h0 vs0 tmpB R mB →
+      Jlp.1 (rwB, fB, nszB, kL + 1#32, ()) mB)
+    (hKL : vs0.arena[cr.toNat + 3 + kL.toNat]'(by omega) = l →
+      ∀ Jstep : Tup Cont [[.bool, .bool, .bool, i32]],
+        (∀ (nszB : BitVec 32) (tmpB : List (BitVec 32)) mB,
+          ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+            (kL.toNat + 1) nszB.toNat false rwL true tmpB →
+          ElsArScanMem hp h0 vs0 tmpB R mB →
+          Jstep.1 (false, rwL, true, nszB, ()) mB) →
+        wp Γ Q X (k_l Jstep) mL)
+    (hKElse : ∀ other : BitVec 32,
+      vs0.arena[cr.toNat + 3 + kL.toNat]'(by omega) = other → other ≠ l →
+      ∀ Jstep : Tup Cont [[.bool, .bool, .bool, i32]],
+        (∀ (rwB : Bool) (nszB : BitVec 32) (tmpB : List (BitVec 32)) mB,
+          ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl sz32
+            (kL.toNat + 1) nszB.toNat false rwB fL tmpB →
+          ElsArScanMem hp h0 vs0 tmpB R mB →
+          Jstep.1 (false, rwB, fL, nszB, ()) mB) →
+        wp Γ Q X (k_else other Jstep) mL) :
+    wp Γ Q X (elsArScanIterSlice cr l h0.arena Jlp kL k_l k_else) mL := by
+  have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv
+  have hcv_le := hb0.dense.cur_vars_le; have hac_lt := hb0.dense.arena_cap_lt
+  unfold dimacsBound at hac_lt
+  have hk1_nat : (kL + 1#32).toNat = kL.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+  have hidx_bd : cr.toNat + 3 + kL.toNat < vs0.arena.length := by omega
+  have hidx_bd' : cr.toNat + kL.toNat + 3 < vs0.arena.length := by omega
+  have hoth_eq : vs0.arena[cr.toNat + 3 + kL.toNat]'hidx_bd =
+      vs0.arena[cr.toNat + kL.toNat + 3]'hidx_bd' := by congr 1; omega
+  have hLB : True ∧ _ := ⟨trivial, hKL⟩; clear hKL
+  have hEB : True ∧ _ := ⟨trivial, hKElse⟩; clear hKElse
+  unfold elsArScanIterSlice
+  sym => fsteps_nogrp; ftactic =>
+    refine wp_join_state (ts := [.bool, .bool, .bool, i32])
+      (proj := fun p : Bool × Bool × Bool × BitVec 32 => (p.1, p.2.1, p.2.2.1, p.2.2.2, ()))
+      (fun (satB, rwB, fB, nszB) mB => satB = false ∧
+        ∃ tmpB : List (BitVec 32),
+          ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena
+            cr l rl sz32 (kL.toNat + 1) nszB.toNat false rwB fB tmpB ∧
+          ElsArScanMem hp h0 vs0 tmpB R mB)
+      (by
+        rintro _ ⟨satB, rwB, fB, nszB⟩ mB ⟨rfl, tmpB, hscB, hmB⟩
+        rw [Blocks.get_here]; dsimp only
+        sym => fsteps_nogrp; ftactic => exact hJlp rwB fB nszB tmpB mB (by rwa [hk1_nat]) hmB) ?_
+    intro Jstep hJstep
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hoth_l : vs0.arena[cr.toNat + kL.toNat + 3]'hidx_bd' = l := by assumption
+        exact hLB.2 (hoth_eq.trans hoth_l) (Jstep, ())
+          (fun nszB tmpB mB hscB hmB => hJstep (false, rwL, true, nszB) mB ⟨rfl, tmpB, hscB, hmB⟩)
+      · ftactic =>
+        have hne_l : vs0.arena[cr.toNat + kL.toNat + 3]'hidx_bd' ≠ l := by assumption
+        exact hEB.2 _ hoth_eq hne_l (Jstep, ())
+          (fun rwB nszB tmpB mB hscB hmB =>
+            hJstep (false, rwB, fL, nszB) mB ⟨rfl, tmpB, hscB, hmB⟩)
+
+private theorem elsAr_scan_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
+    {cr l rl hdr sz32 : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
+    (hb0 : SweepHdrBounds h0) (hinv0 : SweepDenseInvExceptL F0 F_cur h0 vs0 l.toNat)
+    (hlen0 : ArrLensOk h0 sweepElsArArrs vs0)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hrl_lt : rl.toNat < 2 * h0.cur_vars.toNat)
+    (heqv_l_rl : LitEquiv (cnfOfClauses F_cur) l.toNat rl.toNat)
+    (hng_cr : arenaClauseGarb vs0.arena cr.toNat = false)
+    (hsz_c : arenaClauseSize vs0.arena cr.toNat = sz32.toNat)
+    (hsz_le_cv : sz32.toNat ≤ h0.cur_vars.toNat)
+    (hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs0.arena.length)
+    (hm : ElsArScanMem hp h0 vs0 vs0.tmp_lits R m)
+    (hPost : ∀ (sat1 repr1 found1 : Bool) (nsz1 k1 : BitVec 32) (m1 : Mem 64)
+      (tmp1 : List (BitVec 32)),
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
+        sz32 k1.toNat nsz1.toNat sat1 repr1 found1 tmp1 →
+      (sat1 = false → k1.toNat = sz32.toNat) →
+      ElsArScanMem hp h0 vs0 tmp1 R m1 →
+      wp Γ Q X (elsArPostScanSub hp cr rl h0.arena hdr sz32 h0.tmp_lits sat1 repr1 found1 nsz1)
+        m1) :
+    wp Γ Q X (elsArScanGroupSub hp cr l rl h0.arena hdr sz32 h0.values h0.tmp_lits) m := by
+  rw [elsArScanGroupSub_decomp]
   have htmp_len : vs0.tmp_lits.length = h0.max_vars.toNat := hlen0 .tmp_lits (by decide)
+  unfold elsArScanLoopSlice
+  refine wp_join_state (ts := [.bool, .bool, .bool, i32, i32])
+    (proj := fun p : Bool × Bool × Bool × BitVec 32 × BitVec 32 =>
+      (p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2, ()))
+    (fun (sat1, repr1, found1, nsz1, k1) m1 => ∃ tmp1 : List (BitVec 32),
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
+        sz32 k1.toNat nsz1.toNat sat1 repr1 found1 tmp1 ∧
+      (sat1 = false → k1.toNat = sz32.toNat) ∧ ElsArScanMem hp h0 vs0 tmp1 R m1)
+    (fun _ ⟨sat1, repr1, found1, nsz1, k1⟩ m1 ⟨tmp1, hsc1, hk1_eq, hm1⟩ => by
+      rw [Blocks.get_here]; exact hPost sat1 repr1 found1 nsz1 k1 m1 tmp1 hsc1 hk1_eq hm1) ?_
+  intro Jout hJout
+  refine wp_while_state (ts := [.bool, .bool, i32, i32])
+    (fun s : Bool × Bool × BitVec 32 × BitVec 32 × List (BitVec 32) =>
+      (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()))
+    (fun s => sz32.toNat - s.2.2.2.1.toNat)
+    (fun (rwL, fL, nszL, kL, tmpL) mL =>
+      ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
+        sz32 kL.toNat nszL.toNat false rwL fL tmpL ∧
+      ElsArScanMem hp h0 vs0 tmpL R mL) ?_ ?_
+  · intro _ hJlp
+    sym => fsteps_nogrp; ftactic =>
+      exact hJlp (false, false, 0#32, 0#32, vs0.tmp_lits) m ⟨elsScanInv_init htmp_len, hm⟩
+  · rintro Jlp ⟨rwL, fL, nszL, kL, tmpL⟩ mL ⟨hscL, hmL⟩ hJlp
+    rw [Blocks.get_here]; dsimp only
+    have hkL_le := hscL.k_le
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+        have hkL_lt : kL.toNat < sz32.toNat := by assumption
+        have hmv := hb0.dense.max_vars_lt; unfold dimacsBound at hmv
+        have hcv_le := hb0.dense.cur_vars_le
+        have hk1_nat : (kL + 1#32).toNat = kL.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        rw [elsArScanIterSub_decomp]
+        refine elsAr_scan_iter_wp (fL := fL) hb0 hsz_le_cv hsz_bd hkL_lt hmL
+          (fun rwB fB nszB tmpB mB hscB hmB =>
+            hJlp (rwB, fB, nszB, kL + 1#32, tmpB) mB (by dsimp only; rw [hk1_nat]; omega)
+              ⟨hscB, hmB⟩)
+          (fun hcur_l Jstep hJstep =>
+            elsAr_scan_l_wp hb0 hinv0 hcr_ref hrl_lt heqv_l_rl hng_cr hsz_c hsz_le_cv hsz_bd
+              hkL_lt hcur_l hscL hmL hJstep)
+          (fun other hoth_eq hne_l Jstep hJstep => ?_)
+        have hidx_bd : cr.toNat + 3 + kL.toNat < vs0.arena.length := by omega
+        have hoth_lt : other.toNat < 2 * h0.cur_vars.toNat :=
+          hoth_eq ▸ hinv0.arena.lits_lt cr.toNat hcr_ref hng_cr _ (by
+            rw [arenaClauseLits_mem_iff (by rw [hsz_c]; exact hsz_bd)]
+            exact ⟨kL.toNat, by rw [hsz_c]; exact hkL_lt, by
+              rw [List.getElem?_eq_getElem hidx_bd, Option.getD_some]⟩)
+        exact elsAr_scan_else_wp hb0 hinv0 hlen0 hcr_ref hng_cr hsz_c hsz_le_cv hsz_bd hkL_lt
+          hoth_eq hoth_lt hne_l hscL hmL
+          (hJout (true, rwL, fL, nszL, kL) mL
+            ⟨tmpL, ⟨hscL.tmp_len, hscL.k_le, hscL.nsz_le, hscL.tmp_lt, hscL.nodup, hscL.src,
+              hscL.found_iff, hscL.found_src, (fun h => by cases h)⟩,
+             (fun h => by cases h), hmL⟩)
+          hJstep
+      · ftactic =>
+        have hk_eq : kL.toNat = sz32.toNat := by
+          have : ¬ (kL.toNat < sz32.toNat) := by assumption
+          omega
+        exact hJout (false, rwL, fL, nszL, kL) mL ⟨tmpL, hscL, fun _ => hk_eq, hmL⟩
+
+private theorem elsAr_prologue_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {hp : BitVec 64} {cr l rl : BitVec 32}
+    {h0 : FullHdr} {F0 : CNF Nat} {F_cur : List (List Nat)} {vs0 : ArrVals}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    {k_scan : Val i64 → Val i32 → Val i32 → Val i64 → Val i64 → Expr Val Cont [i64]}
+    (st0 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs0)
+    (hb0 : SweepHdrBounds h0) (hinv0 : SweepDenseInvExceptL F0 F_cur h0 vs0 l.toNat)
+    (hlen0 : ArrLensOk h0 sweepElsArArrs vs0)
+    (hcr_ref : cr.toNat ∈ arenaClauseRefs vs0.arena h0.arena_len.toNat)
+    (hm0 : (Eq (h0.At hp) ⋆ ArrSet h0 sweepElsArArrs vs0 ⋆ R) m)
+    (hQ : ElsArPostQ F0 F_cur hp h0 vs0 l rl R Q)
+    (hScan : ∀ (hcr_bd : cr.toNat < vs0.arena.length) (hcr2_bd : cr.toNat + 2 < vs0.arena.length),
+      arenaClauseGarb vs0.arena cr.toNat = false →
+      arenaClauseSize vs0.arena cr.toNat = (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat →
+      (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat ≤ h0.cur_vars.toNat →
+      cr.toNat + 3 + (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat ≤ vs0.arena.length →
+      (cnfOfClauses F_cur).EntailsClause (cnfClause (arenaClauseLits vs0.arena cr.toNat)) →
+      ElsArScanMem hp h0 vs0 vs0.tmp_lits R m →
+      wp Γ Q X (k_scan h0.arena (vs0.arena[cr.toNat]'hcr_bd) (vs0.arena[cr.toNat + 2]'hcr2_bd)
+        h0.values h0.tmp_lits) m) :
+    wp Γ Q X (elsArPrologueSlice hp cr k_scan) m := by
+  have har_len : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
   have hal_le := hb0.dense.arena_len_le; have hac_lt := hb0.dense.arena_cap_lt
   unfold dimacsBound at hac_lt; have hwf := hinv0.arena.refs_wf cr.toNat hcr_ref
   have hcr3_le : cr.toNat + 3 ≤ h0.arena_len.toNat := hwf.1
-  have hsz_ge3 : 3 ≤ arenaClauseSize vs0.arena cr.toNat := hwf.2.1
   have hcr_sz_le : cr.toNat + 3 + arenaClauseSize vs0.arena cr.toNat ≤ h0.arena_len.toNat := by
     have := hwf.2.2.1; have := hwf.2.2.2.1; omega
   have hcr_bd : cr.toNat < vs0.arena.length := by omega
   have hcr2_bd : cr.toNat + 2 < vs0.arena.length := by omega
-  have hm := elsAr_unpack_scan hm0; clear hm0; unfold Func.wp kissat_sweep_substitute_arena_body
+  have hm := elsAr_unpack_scan hm0; clear hm0
+  have hSB : True ∧ _ := ⟨trivial, hScan⟩; clear hScan
+  unfold elsArPrologueSlice
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -2006,219 +2459,41 @@ public theorem kissat_sweep_substitute_arena_wp (Γ : Env)
           · ftactic => exact hJret () m rfl
           · ftactic => exact hJret () m rfl
           · ftactic =>
-            let hdr := vs0.arena[cr.toNat]'hcr_bd
-            let sz32 := vs0.arena[cr.toNat + 2]'hcr2_bd
             have hng_cr : arenaClauseGarb vs0.arena cr.toNat = false := by
               unfold arenaClauseGarb arenaHdr
               rw [List.getElem?_eq_getElem hcr_bd, Option.getD_some]
-              have h0 : (hdr &&& 524288#32) = 0#32 := by assumption
-              simpa using h0
-            have hsz_c : arenaClauseSize vs0.arena cr.toNat = sz32.toNat := by
-              unfold arenaClauseSize
-              rw [List.getElem?_eq_getElem hcr2_bd, Option.getD_some]
-            have hsz_le_cv : sz32.toNat ≤ h0.cur_vars.toNat :=
-              hsz_c ▸ elsAr_clause_sz_le_cv hinv0.arena hinv0.arena_nodup hcr_ref
-                hng_cr (by omega)
-            have hsz_bd : cr.toNat + 3 + sz32.toNat ≤ vs0.arena.length := by omega
+              have h0' : ((vs0.arena[cr.toNat]'hcr_bd) &&& 524288#32) = 0#32 := by assumption
+              simpa using h0'
+            have hsz_c : arenaClauseSize vs0.arena cr.toNat =
+                (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat := by
+              unfold arenaClauseSize; rw [List.getElem?_eq_getElem hcr2_bd, Option.getD_some]
+            have hsz_le_cv : (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat ≤ h0.cur_vars.toNat :=
+              hsz_c ▸ elsAr_clause_sz_le_cv hinv0.arena hinv0.arena_nodup hcr_ref hng_cr (by omega)
+            have hsz_bd : cr.toNat + 3 + (vs0.arena[cr.toNat + 2]'hcr2_bd).toNat ≤
+                vs0.arena.length := by omega
             have hent_cr := hinv0.arena.entails cr.toNat hcr_ref hng_cr
-            refine wp_join_state (ts := [.bool, .bool, .bool, i32, i32])
-              (proj := fun p : Bool × Bool × Bool × BitVec 32 × BitVec 32 =>
-                (p.1, p.2.1, p.2.2.1, p.2.2.2.1, p.2.2.2.2, ()))
-              (fun (sat1, repr1, found1, nsz1, k1) m1 => ∃ tmp1 : List (BitVec 32),
-                ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
-                  sz32 k1.toNat nsz1.toNat sat1 repr1 found1 tmp1 ∧
-                (sat1 = false → k1.toNat = sz32.toNat) ∧
-                (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                  array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.tmp_lits tmp1 ⋆
-                  ArrSet h0 elsArScanRest vs0 ⋆ R) m1) ?_ ?_
-            · rintro _ ⟨sat1, repr1, found1, nsz1, k1⟩ m1 ⟨tmp1, hsc1, hk1_eq, hm1⟩
-              rw [Blocks.get_here]; dsimp only
-              fsplit_wp (elsAr_post_scan_wp hMarkRem hUnit hPush hMarkAdd st0 hcr_ref hcr_bd hl_lt
-                hrl_lt hng_cr hsz_c hsz_le_cv hsz_bd hent_cr hsc1 hk1_eq hm1 hQ)
-            · intro _ hJout
-              refine wp_while_state (ts := [.bool, .bool, i32, i32])
-                (fun s : Bool × Bool × BitVec 32 × BitVec 32 × List (BitVec 32) =>
-                  (s.1, s.2.1, s.2.2.1, s.2.2.2.1, ()))
-                (fun s => sz32.toNat - s.2.2.2.1.toNat)
-                (fun (rwL, fL, nszL, kL, tmpL) mL =>
-                  ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena cr l rl
-                    sz32 kL.toNat nszL.toNat false rwL fL tmpL ∧
-                  (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                    array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.tmp_lits tmpL ⋆
-                    ArrSet h0 elsArScanRest vs0 ⋆ R) mL) ?_ ?_
-              · intro _ hJlp
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    exact hJlp (false, false, 0#32, 0#32, vs0.tmp_lits) m
-                      ⟨elsScanInv_init htmp_len, hm⟩
-              · rintro _ ⟨rwL, fL, nszL, kL, tmpL⟩ mL ⟨hscL, hmL⟩ hJlp
-                rw [Blocks.get_here]; dsimp only
-                have htlL := hscL.tmp_len
-                have hkL_le := hscL.k_le
-                have hnszL_le := hscL.nsz_le
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                    have hkL_lt : kL.toNat < sz32.toNat := by assumption
-                    have hk1_nat : (kL + 1#32).toNat = kL.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
-                    have hnsz1_nat : (nszL + 1).toNat = nszL.toNat + 1 := by
-                      rw [BitVec.toNat_add]; simp; omega
-                    have hidx_bd : cr.toNat + 3 + kL.toNat < vs0.arena.length := by omega
-                    have hidx_bd' : cr.toNat + kL.toNat + 3 < vs0.arena.length := by omega
-                    let other := vs0.arena[cr.toNat + kL.toNat + 3]'hidx_bd'
-                    have hoth_eq : vs0.arena[cr.toNat + 3 + kL.toNat]'hidx_bd = other := by
-                      dsimp only [other]; congr 1; omega
-                    have hoth_lt : other.toNat < 2 * h0.cur_vars.toNat :=
-                      hoth_eq ▸ hinv0.arena.lits_lt cr.toNat hcr_ref hng_cr _ (by
-                        rw [arenaClauseLits_mem_iff (by rw [hsz_c]; exact hsz_bd)]
-                        exact ⟨kL.toNat, by rw [hsz_c]; exact hkL_lt, by
-                          rw [List.getElem?_eq_getElem hidx_bd, Option.getD_some]⟩)
-                    refine wp_join_state (ts := [.bool, .bool, .bool, i32])
-                      (proj := fun p : Bool × Bool × Bool × BitVec 32 =>
-                        (p.1, p.2.1, p.2.2.1, p.2.2.2, ()))
-                      (fun (satB, rwB, fB, nszB) mB => satB = false ∧
-                        ∃ tmpB : List (BitVec 32),
-                          ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat vs0.arena
-                            cr l rl sz32 (kL.toNat + 1) nszB.toNat false rwB fB tmpB ∧
-                          (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                            array (t := i8) h0.values vs0.values ⋆
-                            array (t := i32) h0.tmp_lits tmpB ⋆
-                            ArrSet h0 elsArScanRest vs0 ⋆ R) mB) ?_ ?_
-                    · rintro _ ⟨satB, rwB, fB, nszB⟩ mB ⟨rfl, tmpB, hscB, hmB⟩
-                      rw [Blocks.get_here]; dsimp only
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          exact hJlp (rwB, fB, nszB, kL + 1#32, tmpB) mB
-                            (by dsimp only; omega)
-                            ⟨by rwa [hk1_nat], hmB⟩
-                    · intro _ hJstep
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                          have hoth_l : other = l := by assumption
-                          refine wp_join_state1 (fun nszB : BitVec 32 => nszB)
-                            (fun nszB mB => ∃ tmpB : List (BitVec 32),
-                              ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat
-                                vs0.arena cr l rl sz32 (kL.toNat + 1) nszB.toNat false
-                                rwL true tmpB ∧
-                              (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                                array (t := i8) h0.values vs0.values ⋆
-                                array (t := i32) h0.tmp_lits tmpB ⋆
-                                ArrSet h0 elsArScanRest vs0 ⋆ R) mB) ?_ ?_
-                          · rintro _ nszB mB ⟨tmpB, hscB, hmB⟩
-                            rw [Blocks.get_here]; dsimp only
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                exact hJstep (false, rwL, true, nszB) mB
-                                  ⟨rfl, tmpB, hscB, hmB⟩
-                          · intro _ hJif
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                rename_i mS tmpS htmpS_eq _ hmS
-                                refine ⟨tmpS, ?_, sep_cast hmS (by ac_rfl)⟩
-                                rw [htmpS_eq, hnsz1_nat]
-                                exact elsScanInv_step_l hscL hinv0.arena_nodup hcr_ref
-                                  hng_cr hsz_c hsz_bd hkL_lt (by omega) hrl_lt heqv_l_rl
-                                  (hoth_eq.trans hoth_l)
-                        · ftactic =>
-                          have hne_l : other ≠ l := by assumption
-                          refine wp_join_state (ts := [.bool, .bool, i32])
-                            (proj := fun p : Bool × Bool × BitVec 32 => (p.1, p.2.1, p.2.2, ()))
-                            (fun (satB, rwB, nszB) mB => satB = false ∧
-                              ∃ tmpB : List (BitVec 32),
-                                ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat
-                                  vs0.arena cr l rl sz32 (kL.toNat + 1) nszB.toNat false
-                                  rwB fL tmpB ∧
-                                (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                                  array (t := i8) h0.values vs0.values ⋆
-                                  array (t := i32) h0.tmp_lits tmpB ⋆
-                                  ArrSet h0 elsArScanRest vs0 ⋆ R) mB) ?_ ?_
-                          · rintro _ ⟨satB, rwB, nszB⟩ mB ⟨rfl, tmpB, hscB, hmB⟩
-                            rw [Blocks.get_here]; dsimp only
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                exact hJstep (false, rwB, fL, nszB) mB
-                                  ⟨rfl, tmpB, hscB, hmB⟩
-                          · intro _ hJelse
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                have hoth_rl : other = rl := by assumption
-                                exact hJelse (false, true, nszL) mL
-                                  ⟨rfl, tmpL, elsScanInv_step_rl hscL hsz_bd hkL_lt
-                                    (hoth_eq.trans hoth_rl), hmL⟩
-                              · ftactic =>
-                                exact hJout (true, rwL, fL, nszL, kL) mL
-                                  ⟨tmpL, ⟨hscL.tmp_len, hscL.k_le, hscL.nsz_le,
-                                    hscL.tmp_lt, hscL.nodup, hscL.src,
-                                    hscL.found_iff, hscL.found_src,
-                                    (fun h => by cases h)⟩,
-                                   (fun h => by cases h), hmL⟩
-                              · ftactic =>
-                                exact hJout (true, rwL, fL, nszL, kL) mL
-                                  ⟨tmpL, ⟨hscL.tmp_len, hscL.k_le, hscL.nsz_le,
-                                    hscL.tmp_lt, hscL.nodup, hscL.src,
-                                    hscL.found_iff, hscL.found_src,
-                                    (fun h => by cases h)⟩,
-                                   (fun h => by cases h), hmL⟩
-                              · ftactic =>
-                                have hne_rl : other ≠ rl := by assumption
-                                have hne_rl1 : other ≠ (rl ^^^ 1#32) := by assumption
-                                have hnot_gt : (0#32).slt
-                                    (BitVec.signExtend 32 (vs0.values[other.toNat]'(by omega))) =
-                                    false := by assumption
-                                refine wp_join_state1 (fun nszB : BitVec 32 => nszB)
-                                  (fun nszB mB => ∃ tmpB : List (BitVec 32),
-                                    ElsScanInv F_cur h0.max_vars.toNat h0.cur_vars.toNat
-                                      vs0.arena cr l rl sz32 (kL.toNat + 1) nszB.toNat false
-                                      rwL fL tmpB ∧
-                                    (Eq (h0.At hp) ⋆ array (t := i32) h0.arena vs0.arena ⋆
-                                      array (t := i8) h0.values vs0.values ⋆
-                                      array (t := i32) h0.tmp_lits tmpB ⋆
-                                      ArrSet h0 elsArScanRest vs0 ⋆ R) mB) ?_ ?_
-                                · rintro _ nszB mB ⟨tmpB, hscB, hmB⟩
-                                  rw [Blocks.get_here]; dsimp only
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      exact hJelse (false, rwL, nszB) mB
-                                        ⟨rfl, tmpB, hscB, hmB⟩
-                                · intro _ hJov
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                      rename_i mS tmpS htmpS_eq _ hmS
-                                      refine ⟨tmpS, ?_, sep_cast hmS (by ac_rfl)⟩
-                                      rw [htmpS_eq, hnsz1_nat]
-                                      exact elsScanInv_step_push hscL hinv0.arena_nodup
-                                        hcr_ref hng_cr hsz_c hsz_bd hkL_lt (by omega)
-                                        hoth_lt hoth_eq hne_l hne_rl hne_rl1
-                                    · ftactic =>
-                                      have hne0 : BitVec.signExtend 32
-                                          (vs0.values[other.toNat]'(by omega)) ≠
-                                          BitVec.signExtend 32 0#8 := by assumption
-                                      have hdom := hinv0.trail_ok.vals_domain other.toNat hoth_lt
-                                      rw [List.getElem?_eq_getElem (by omega),
-                                        Option.getD_some] at hdom
-                                      have hff : vs0.values[other.toNat]?.getD 0#8 = 0xFF#8 := by
-                                        rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-                                        rcases hdom with h | h | h
-                                        · rw [h] at hne0; exact absurd rfl hne0
-                                        · rw [h] at hnot_gt; cases hnot_gt
-                                        · exact h
-                                      exact ⟨tmpL, elsScanInv_step_false hscL hsz_bd
-                                          hkL_lt hoth_eq (els_exceptL_vals_false_entails
-                                            hinv0 hoth_lt hff), hmL⟩
-                  · ftactic =>
-                    have hk_eq : kL.toNat = sz32.toNat := by
-                      have h1 : ¬ (kL.toNat < sz32.toNat) := by assumption
-                      omega
-                    exact hJout (false, rwL, fL, nszL, kL) mL ⟨tmpL, hscL, fun _ => hk_eq, hmL⟩
+            exact hSB.2 hcr_bd hcr2_bd hng_cr hsz_c hsz_le_cv hsz_bd hent_cr hm
+
+public theorem kissat_sweep_substitute_arena_wp (Γ : Env)
+    (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
+    (hUnit : Γ.Has "kissat_assign_unit" Clause.assignUnitSpec)
+    (hPush : Γ.Has "kissat_push_watch" pushWatchSpec)
+    (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec) :
+    ∀ args m Q X, sweepElsArSpec args m Q X →
+      Func.wp Γ kissat_sweep_substitute_arena_body args m Q X := by
+  rintro ⟨hp, cr, l, rl, ⟨⟩⟩ m Q X
+    ⟨h0, F0, F_cur, vs0, R, hb0, hinv0, hlen0, hcr_ref, hl_lt, hrl_lt, _hneq_var, heqv_l_rl,
+      hm0, hQ⟩
+  have st0 : ElsState F0 F_cur l.toNat h0 vs0 h0 vs0 :=
+    ⟨⟨⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, hinv0.cur_level_zero⟩, rfl, rfl,
+     hb0, hinv0, hlen0, fun _ _ => rfl, rfl, rfl, fun _ _ _ _ => rfl, rfl⟩
+  rw [Func.wp, elsAr_body_eq]
+  refine elsAr_prologue_wp st0 hb0 hinv0 hlen0 hcr_ref hm0 hQ ?_
+  intro hcr_bd _hcr2_bd hng_cr hsz_c hsz_le_cv hsz_bd hent_cr hm
+  refine elsAr_scan_loop_wp hb0 hinv0 hlen0 hcr_ref hrl_lt heqv_l_rl hng_cr hsz_c hsz_le_cv
+    hsz_bd hm ?_
+  intro sat1 repr1 found1 nsz1 k1 m1 tmp1 hsc1 hk1_eq hm1
+  exact elsAr_post_scan_wp hMarkRem hUnit hPush hMarkAdd st0 hcr_ref hcr_bd hl_lt
+    hrl_lt hng_cr hsz_c hsz_le_cv hsz_bd hent_cr hsc1 hk1_eq hm1 hQ
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep
