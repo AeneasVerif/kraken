@@ -107,6 +107,15 @@ LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_prune
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_branch
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_screen
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_screen_partial
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_collapse
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_exact_collapse_to1
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_infeasible_gt
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_exact_infeasible
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_infeasible_box
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_close_leaf
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_min_effect_leaf_complete
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_prune_signsplit
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_close_leaf_pool_signsplit
+LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_close_leaf_signsplit
 LeanQbe.T.Examples.NumOpt.Spec.L0TopMPool LeanQbe.T.Examples.NumOpt.Spec.l0_topm_min_effect_rashomon_opt
