@@ -104,12 +104,15 @@ export TFlatShiftKit (shiftArgAbove tArgShift shiftTupAbove shiftTFlat shiftTBlo
 def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat rs → TFlat rs
   | d, .let_ (ts := ts) op k => .let_ op (inlineJump0 body ts0 (d + ts.length) k)
   | d, .roAddr sym k => .roAddr sym (inlineJump0 body ts0 (d + 1) k)
+  | d, .fnAddr sym k => .fnAddr sym (inlineJump0 body ts0 (d + 1) k)
   | d, .load t a k => .load t a (inlineJump0 body ts0 (d + 1) k)
   | d, .store v a k => .store v a (inlineJump0 body ts0 d k)
   | d, .call f bs (hint := h) args k =>
     .call f bs (hint := h) args (inlineJump0 body ts0 (d + bs.length) k)
   | d, .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJump0 body ts0 (d + bs.length) k)
+  | d, .callInd fn bs args k =>
+    .callInd fn bs args (inlineJump0 body ts0 (d + bs.length) k)
   | d, .stackalloc size align ts b k =>
     .stackalloc size align ts b (inlineJump0 body ts0 (d + ts.length) k)
   | d, .jnz c t e => .jnz c (inlineJump0 body ts0 d t) (inlineJump0 body ts0 d e)
@@ -134,8 +137,8 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 
 /-- True iff some label-`0` jump in `tf` passes at least one `.imm` operand. -/
 @[expose] def kJump0HasImm {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k =>
     kJump0HasImm k
   | .jnz _ t e => kJump0HasImm t || kJump0HasImm e
   | .jump j args => j == 0 && tupHasImm args
@@ -143,16 +146,16 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 
 /-- True iff `tf` contains any nested `.group` node outside nested block bodies. -/
 @[expose] def hasGroup {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => hasGroup k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k => hasGroup k
   | .jnz _ t e => hasGroup t || hasGroup e
   | .group _ _ => true
   | _ => false
 
 /-- Count occurrences of `.jump 0` in `tf` (without entering nested `.group`s). -/
 @[expose] def countJump0 {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => countJump0 k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k => countJump0 k
   | .jnz _ t e => countJump0 t + countJump0 e
   | .jump 0 _ => 1
   | _ => 0
@@ -160,8 +163,8 @@ def inlineJump0 {rs : List Ty} (body : TFlat rs) (ts0 : List Ty) : Nat → TFlat
 mutual
 /-- Node count of a `TFlat` term. -/
 @[expose] def zpSize {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k => 1 + zpSize k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => 1 + zpSize k
   | .stackalloc _ _ _ b k => 1 + zpSize b + zpSize k
   | .jnz _ t e => 1 + zpSize t + zpSize e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 1
@@ -176,8 +179,8 @@ end
 mutual
 /-- Count `.jnz` branch nodes in a `TFlat` term (including nested `.group` blocks). -/
 @[expose] def zpJnz {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k => zpJnz k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => zpJnz k
   | .stackalloc _ _ _ b k => zpJnz b + zpJnz k
   | .jnz _ t e => 1 + zpJnz t + zpJnz e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -192,8 +195,8 @@ end
 mutual
 /-- Count explicit jumps to de Bruijn label `l` in a `TFlat` term. -/
 @[expose] def zpJumps (l : Nat) {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k => zpJumps l k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k => zpJumps l k
   | .jnz _ t e => zpJumps l t + zpJumps l e
   | .jump j _ => if j == l then 1 else 0
   | .ret _ | .exit _ _ | .hlt => 0
@@ -208,8 +211,8 @@ end
 mutual
 /-- Count single-block self-jumping loops inside a `TFlat` term. -/
 @[expose] def zpLoops {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k => zpLoops k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => zpLoops k
   | .stackalloc _ _ _ b k => zpLoops b + zpLoops k
   | .jnz _ t e => zpLoops t + zpLoops e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -471,7 +474,8 @@ are already shifted into `GOuter'`. -/
 mutual
 /-- True iff `tf` contains at least one `.store` instruction. -/
 @[expose] def hasStore {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k => hasStore k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k => hasStore k
   | .stackalloc _ _ _ b k => hasStore b || hasStore k
   | .store _ _ _ => true
   | .jnz _ t e => hasStore t || hasStore e
@@ -894,8 +898,8 @@ def checkTrueArmCounted (is32 : Bool) (env : Array SymExt) (targetL : Nat) {rs :
 mutual
 /-- Count jumps to `targetL` across `TFlat` (entering non-loop `.group`s). -/
 @[expose] def countJumpTarget (targetL : Nat) {rs : List Ty} : TFlat rs → Nat
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
-  | .callTable _ _ _ _ k | .stackalloc _ _ _ _ k =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k | .stackalloc _ _ _ _ k =>
     countJumpTarget targetL k
   | .jnz _ t e => countJumpTarget targetL t + countJumpTarget targetL e
   | .jump j _ => if j == targetL then 1 else 0
@@ -946,12 +950,15 @@ mutual
     (targetL d : Nat) : TFlat rs → TFlat rs
   | .let_ (ts := ts) op k => .let_ op (inlineJumpTarget nextBody ivTy targetL (d + ts.length) k)
   | .roAddr sym k => .roAddr sym (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
+  | .fnAddr sym k => .fnAddr sym (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
   | .load t a k => .load t a (inlineJumpTarget nextBody ivTy targetL (d + 1) k)
   | .store v a k => .store v a (inlineJumpTarget nextBody ivTy targetL d k)
   | .call f bs (hint := h) args k =>
     .call f bs (hint := h) args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
+  | .callInd fn bs args k =>
+    .callInd fn bs args (inlineJumpTarget nextBody ivTy targetL (d + bs.length) k)
   | .stackalloc size align ts b k =>
     .stackalloc size align ts b (inlineJumpTarget nextBody ivTy targetL (d + ts.length) k)
   | .jnz c t e =>
@@ -1204,11 +1211,13 @@ mutual
 @[expose] def unshiftLabelsTFlat (dl : Nat) {rs : List Ty} : TFlat rs → TFlat rs
   | .let_ op k => .let_ op (unshiftLabelsTFlat dl k)
   | .roAddr sym k => .roAddr sym (unshiftLabelsTFlat dl k)
+  | .fnAddr sym k => .fnAddr sym (unshiftLabelsTFlat dl k)
   | .load t a k => .load t a (unshiftLabelsTFlat dl k)
   | .store v a k => .store v a (unshiftLabelsTFlat dl k)
   | .call f bs (hint := h) args k =>
     .call f bs (hint := h) args (unshiftLabelsTFlat dl k)
   | .callTable tbl bs idx args k => .callTable tbl bs idx args (unshiftLabelsTFlat dl k)
+  | .callInd fn bs args k => .callInd fn bs args (unshiftLabelsTFlat dl k)
   | .stackalloc size align ts b k => .stackalloc size align ts b (unshiftLabelsTFlat dl k)
   | .jnz c t e => .jnz c (unshiftLabelsTFlat dl t) (unshiftLabelsTFlat dl e)
   | .jump j args => .jump (if j > dl then j - 1 else j) args
@@ -1374,12 +1383,15 @@ mutual
   | .let_ (ts := ts) op k =>
     .let_ (specCmpOp w lo d op) (specIvGeConst w lo (d + ts.length) k)
   | .roAddr sym k => .roAddr sym (specIvGeConst w lo (d + 1) k)
+  | .fnAddr sym k => .fnAddr sym (specIvGeConst w lo (d + 1) k)
   | .load t a k => .load t a (specIvGeConst w lo (d + 1) k)
   | .store v a k => .store v a (specIvGeConst w lo d k)
   | .call f bs (hint := h) args k =>
     .call f bs (hint := h) args (specIvGeConst w lo (d + bs.length) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (specIvGeConst w lo (d + bs.length) k)
+  | .callInd fn bs args k =>
+    .callInd fn bs args (specIvGeConst w lo (d + bs.length) k)
   | .stackalloc size align ts b k =>
     .stackalloc size align ts (specIvGeConst w lo (d + 1) b) (specIvGeConst w lo (d + ts.length) k)
   | .jnz c t e => .jnz c (specIvGeConst w lo d t) (specIvGeConst w lo d e)
@@ -1443,10 +1455,11 @@ constants `c ∈ [initNat, initNat + maxK)`, returning `(hitCount, maxRequiredLo
     match cur with
     | some lo => (hits + 1, max mx lo)
     | none => (hits, mx)
-  | .roAddr _ k => scanIvCmp w initNat maxK (d + 1) k
+  | .roAddr _ k | .fnAddr _ k => scanIvCmp w initNat maxK (d + 1) k
   | .load _ _ k => scanIvCmp w initNat maxK (d + 1) k
   | .store _ _ k => scanIvCmp w initNat maxK d k
-  | .call _ bs _ k _ | .callTable _ bs _ _ k => scanIvCmp w initNat maxK (d + bs.length) k
+  | .call _ bs _ k _ | .callTable _ bs _ _ k | .callInd _ bs _ k =>
+    scanIvCmp w initNat maxK (d + bs.length) k
   | .stackalloc _ _ ts b k =>
     let (h1, m1) := scanIvCmp w initNat maxK (d + 1) b
     let (h2, m2) := scanIvCmp w initNat maxK (d + ts.length) k
@@ -1642,6 +1655,7 @@ outlined join block. -/
     | some args', some k' => some (.let_ ⟨op.code, args'⟩ k')
     | _, _ => none
   | .roAddr sym k => (remapTFlat2 span i0 i1 (extra + 1) k).map (.roAddr sym)
+  | .fnAddr sym k => (remapTFlat2 span i0 i1 (extra + 1) k).map (.fnAddr sym)
   | .load t a k =>
     match remapArg2 span i0 i1 extra a, remapTFlat2 span i0 i1 (extra + 1) k with
     | some a', some k' => some (.load t a' k')
@@ -1659,6 +1673,11 @@ outlined join block. -/
     match remapArg2 span i0 i1 extra idx, remapTup2 span i0 i1 extra args,
         remapTFlat2 span i0 i1 (extra + bs.length) k with
     | some idx', some args', some k' => some (.callTable tbl bs idx' args' k')
+    | _, _, _ => none
+  | .callInd fn bs args k =>
+    match remapArg2 span i0 i1 extra fn, remapTup2 span i0 i1 extra args,
+        remapTFlat2 span i0 i1 (extra + bs.length) k with
+    | some fn', some args', some k' => some (.callInd fn' bs args' k')
     | _, _, _ => none
   | .stackalloc size align ts b k =>
     match remapTFlat2 span i0 i1 (extra + 1) b, remapTFlat2 span i0 i1 (extra + ts.length) k with
@@ -1712,7 +1731,7 @@ mutual
     TFlat rs → List (Nat × Ty) → List (Nat × Ty)
   | .let_ (ts := ts) op k, acc =>
     collectFreeLocal span (extra + ts.length) k (collectFreeTup extra span op.args acc)
-  | .roAddr _ k, acc => collectFreeLocal span (extra + 1) k acc
+  | .roAddr _ k, acc | .fnAddr _ k, acc => collectFreeLocal span (extra + 1) k acc
   | .load _ a k, acc =>
     collectFreeLocal span (extra + 1) k (collectFreeArg extra span a acc)
   | .store v a k, acc =>
@@ -1723,6 +1742,9 @@ mutual
   | .callTable _ bs idx args k, acc =>
     collectFreeLocal span (extra + bs.length) k
       (collectFreeArg extra span idx (collectFreeTup extra span args acc))
+  | .callInd fn bs args k, acc =>
+    collectFreeLocal span (extra + bs.length) k
+      (collectFreeArg extra span fn (collectFreeTup extra span args acc))
   | .stackalloc _ _ ts b k, acc =>
     collectFreeLocal span (extra + ts.length) k (collectFreeLocal span (extra + 1) b acc)
   | .jnz c t e, acc =>
@@ -2119,6 +2141,7 @@ mutual
     .let_ op (zpeelTFAux cfg (constEnv ++ (evalConstOp constEnv op).toArray)
       (hasOff ++ (evalHasConstOffOp hasOff op).toArray) k)
   | .roAddr sym k => .roAddr sym (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
+  | .fnAddr sym k => .fnAddr sym (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
   | .load t a k => .load t a (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) k)
   | .store v a k => .store v a (zpeelTFAux cfg constEnv hasOff k)
   | .call f bs (hint := h) args k =>
@@ -2126,6 +2149,9 @@ mutual
       (hasOff ++ (bs.map fun _ => false).toArray) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)
+      (hasOff ++ (bs.map fun _ => false).toArray) k)
+  | .callInd fn bs args k =>
+    .callInd fn bs args (zpeelTFAux cfg (constEnv ++ (bs.map fun _ => none).toArray)
       (hasOff ++ (bs.map fun _ => false).toArray) k)
   | .stackalloc size align ts b k =>
     .stackalloc size align ts (zpeelTFAux cfg (constEnv.push none) (hasOff.push false) b)

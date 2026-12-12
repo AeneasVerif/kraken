@@ -88,6 +88,7 @@ mutual
 def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
   | .let_ op k => opCodeFiSupported op.code && tflatFiSupported sigs k
   | .roAddr _ _ => false
+  | .fnAddr _ _ => false
   | .stackalloc _ _ _ _ _ => false
   | .load t _ k => tyFiMemSupported t && tflatFiSupported sigs k
   | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiSupported sigs k
@@ -97,6 +98,7 @@ def tflatFiSupported (sigs : List SigEntry) {rs : List Ty} : TFlat rs → Bool
     as.length < 65536 && bs.length < 65536 &&
     tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) &&
     tflatFiSupported sigs k
+  | .callInd _ _ _ _ => false
   | .jnz _ t e => tflatFiSupported sigs t && tflatFiSupported sigs e
   | .jump _ _ => true
   | .ret _ => true
@@ -279,7 +281,8 @@ mutual
 /-- Collect all `(tbl, as, bs)` call-table sites in `tf` (deduplicated, preserving order). -/
 def collectTFlatCallTables {rs : List Ty} (acc : List CallTableKey) :
     TFlat rs → List CallTableKey
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callInd _ _ _ k =>
     collectTFlatCallTables acc k
   | .callTable tbl (as := as) bs _ _ k =>
     let key : CallTableKey := (tbl, as, bs)
@@ -349,6 +352,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
     if opCodeFiSupported op.code then checkTFlatErr sigs fnName k
     else .error (.unsupportedConstruct fnName "unsupported OpCode")
   | .roAddr _ _ => .error (.unsupportedConstruct fnName "roAddr not supported")
+  | .fnAddr _ _ => .error (.unsupportedConstruct fnName "fnAddr not supported")
   | .stackalloc _ _ _ _ _ => .error (.unsupportedConstruct fnName "unsupported stackalloc")
   | .load t _ k =>
     if tyFiMemSupported t then checkTFlatErr sigs fnName k
@@ -366,6 +370,7 @@ def checkTFlatErr (sigs : List SigEntry) (fnName : String) {rs : List Ty} :
       match tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
       | some f => .error (.unknownCall fnName f)
       | none => checkTFlatErr sigs fnName k
+  | .callInd _ _ _ _ => .error (.unsupportedConstruct fnName "callInd not supported")
   | .jnz _ t e => do
     checkTFlatErr sigs fnName t
     checkTFlatErr sigs fnName e
@@ -447,7 +452,8 @@ def reifyCheckFns (sigs : List SigEntry) : List Fn → Except CompileError (List
 mutual
 /-- Check that `tf` contains no `.callTable` instructions (used by backends without `callTable`). -/
 def tflatNoCallTable {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ =>
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callInd _ _ _ k =>
     tflatNoCallTable k
   | .callTable _ _ _ _ _ => false
   | .stackalloc _ _ _ body k => tflatNoCallTable body && tflatNoCallTable k
@@ -477,6 +483,268 @@ def reifyCheckFnsNoCallTable (sigs : List SigEntry) : List Fn → Except Compile
     | .error e => .error e
     | .ok ff =>
       match reifyCheckFnsNoCallTable sigs rest with
+      | .error e => .error e
+      | .ok rest' => .ok (ff :: rest')
+
+/-! ## Unified SLRO + `fnAddr` + `callInd` + `stackalloc` Frontend Helpers -/
+
+/-- Packed `.rodata`/`.data.rel.ro` symbol table entry: `(symbolName, byteOffset)`. -/
+abbrev RoEntry := Sym × Nat
+
+/-- Default 16-byte-aligned linear-memory guest stack top (`64 KiB`). -/
+def defaultFastStackSp : UInt64 := 0x0000000000010000
+
+/-- Round stack byte offset `off` up to the next multiple of `align` (`align > 0`). -/
+def stackAlignUp (off align : Nat) : Nat :=
+  ((off + align - 1) / align) * align
+
+/-- Look up the byte offset of `.rodata` symbol `sym` in `roTable`. -/
+def lookupRoOff (roTable : List RoEntry) (sym : Sym) : Option Nat :=
+  match roTable.find? (fun (nm, _) => nm == sym) with
+  | some (_, off) => some off
+  | none => none
+
+/-- Look up the function index of symbol `sym` by name in `fnTable` (for `.fnAddr`). -/
+def lookupFnNameIdx (fnTable : List FnEntry) (sym : Sym) : Option Nat :=
+  match fnTable.find? (fun (nm, _, _, _) => nm == sym) with
+  | some (_, idx, _, _) => some idx
+  | none => none
+
+/-- Linearly assign aligned byte offsets (matching `packRodataImageAux`) to `RodataDef`s. -/
+def buildRoTableAux (cur : Nat) : List RodataDef → Except String (List RoEntry × Nat)
+  | [] => .ok ([], cur)
+  | d :: ds =>
+    if !d.alignOk then
+      .error s!"buildRoTable: invalid alignment {d.align} for {d.name}"
+    else
+      let aligned := alignUp cur d.align
+      let sz := d.byteSize
+      if !(aligned + sz < 2 ^ 32) then
+        .error s!"buildRoTable: offset overflow for {d.name}"
+      else
+        match buildRoTableAux (aligned + sz) ds with
+        | .error e => .error e
+        | .ok (rest, endCur) => .ok ((d.name, aligned) :: rest, endCur)
+
+/-- Build the position-independent `.rodata` symbol-offset table and total packed byte size. -/
+def buildRoTable (ds : List RodataDef) : Except String (List RoEntry × Nat) :=
+  if !listNodup (ds.map RodataDef.name) then
+    .error "buildRoTable: duplicate rodata symbol name"
+  else
+    buildRoTableAux 0 ds
+
+/-- Maximum alignment across a list of `RodataDef`s (always a power of two in `[1, 4096]`). -/
+def roMaxAlign (ds : List RodataDef) : Nat :=
+  ds.foldl (fun acc d => max acc d.align) 1
+
+mutual
+/-- Lexical high-water-mark stack byte offset required by `tf` starting from `spCur`. -/
+def tflatMaxStackBytes (spCur : Nat) {rs : List Ty} : TFlat rs → Nat
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k
+  | .call _ _ _ k _ | .callTable _ _ _ _ k | .callInd _ _ _ k =>
+    tflatMaxStackBytes spCur k
+  | .stackalloc size align _ body k =>
+    let relOff := stackAlignUp spCur align
+    let spNext := relOff + size
+    max (tflatMaxStackBytes spNext body) (tflatMaxStackBytes spCur k)
+  | .jnz _ t e => max (tflatMaxStackBytes spCur t) (tflatMaxStackBytes spCur e)
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => spCur
+  | .group bodies k => max (tblocksMaxStackBytes spCur bodies) (tflatMaxStackBytes spCur k)
+
+/-- Lexical high-water-mark stack byte offset across `TBlocks`. -/
+def tblocksMaxStackBytes (spCur : Nat) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Nat
+  | _, .nil => spCur
+  | _, .cons b bs => max (tflatMaxStackBytes spCur b) (tblocksMaxStackBytes spCur bs)
+end
+
+/-- 16-byte-aligned per-function static stack slab size for `tf`. -/
+def fnStackSlabBytes {rs : List Ty} (tf : TFlat rs) : Nat :=
+  stackAlignUp (tflatMaxStackBytes 0 tf) 16
+
+/-- Unified compiler context carrying value depth, label PCs, function table, call-table keys,
+position-independent `.rodata` symbol offsets, and lexical stack slab cursor `stackOff`. -/
+structure RoCtx where
+  depth : Nat
+  lbls : List LblInfo
+  fnTable : List FnEntry
+  ctTable : List CallTableKey := []
+  roTable : List RoEntry := []
+  stackOff : Nat := 0
+  deriving DecidableEq, Repr, Inhabited
+
+/-- Project a `RoCtx` to its PC-free `DepthCtx`. -/
+def RoCtx.toDepth (ctx : RoCtx) : DepthCtx :=
+  { depth := ctx.depth, lbls := ctx.lbls.map (·.savedDepth) }
+
+/-- Advance value depth in `RoCtx`. -/
+def RoCtx.pushDepth (ctx : RoCtx) (k : Nat) : RoCtx :=
+  { ctx with depth := ctx.depth + k }
+
+mutual
+/-- Unified supported `TFlat` predicate enabling `.roAddr`, `.fnAddr`, `.callInd`, `.callTable`,
+`.call`, and `.stackalloc` (`checkStackAllocOk`). -/
+def tflatFiRoSupported (sigs : List SigEntry) (fnNames roNames : List Sym)
+    {rs : List Ty} : TFlat rs → Bool
+  | .let_ op k => opCodeFiSupported op.code && tflatFiRoSupported sigs fnNames roNames k
+  | .roAddr sym k => roNames.contains sym && tflatFiRoSupported sigs fnNames roNames k
+  | .fnAddr sym k => fnNames.contains sym && tflatFiRoSupported sigs fnNames roNames k
+  | .load t _ k => tyFiMemSupported t && tflatFiRoSupported sigs fnNames roNames k
+  | .store (t := t) _ _ k => tyFiMemSupported t && tflatFiRoSupported sigs fnNames roNames k
+  | .call f (as := as) bs _ k _ =>
+    sigs.any (SigEntry.beq (f, as, bs)) && tflatFiRoSupported sigs fnNames roNames k
+  | .callTable tbl (as := as) bs _ _ k =>
+    as.length < 65536 && bs.length < 65536 &&
+    tbl.targets.all (fun f => sigs.any (SigEntry.beq (f, as, bs))) &&
+    tflatFiRoSupported sigs fnNames roNames k
+  | .callInd _ (as := as) bs _ k =>
+    as.length < 65536 && bs.length < 65536 &&
+    tflatFiRoSupported sigs fnNames roNames k
+  | .stackalloc size align ts body k =>
+    checkStackAllocOk size align &&
+    ts.all tyFiSupported &&
+    ts.length < 65536 &&
+    tflatFiRoSupported sigs fnNames roNames body &&
+    tflatFiRoSupported sigs fnNames roNames k
+  | .jnz _ t e =>
+    tflatFiRoSupported sigs fnNames roNames t && tflatFiRoSupported sigs fnNames roNames e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
+  | .group bodies k =>
+    tblocksFiRoSupported sigs fnNames roNames bodies && tflatFiRoSupported sigs fnNames roNames k
+
+/-- Unified supported `TBlocks` predicate for `.roAddr`/`.fnAddr`/`.callInd`/`.stackalloc`. -/
+def tblocksFiRoSupported (sigs : List SigEntry) (fnNames roNames : List Sym)
+    {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool
+  | _, .nil => true
+  | _, .cons b bs =>
+    tflatFiRoSupported sigs fnNames roNames b && tblocksFiRoSupported sigs fnNames roNames bs
+end
+
+/-- Unified supported `Fn` predicate for `compileModuleRo`. -/
+def fnFiRoSupported (sigs : List SigEntry) (fnNames roNames : List Sym) (fn : Fn) : Bool :=
+  let tf := reifyFunc fn.body
+  fn.as.all tyFiSupported &&
+  fn.rs.all tyFiSupported &&
+  tf.wfCheck (pushTypes fn.as []) [] &&
+  tflatFiRoSupported sigs fnNames roNames tf
+
+/-- Unified supported `Module` predicate for `compileModuleRo` (no `ModuleNoStackAlloc` gate!). -/
+def moduleFiRoSupported (M : Module) : Bool :=
+  let sigs := M.fns.map Fn.sig
+  let fnNames := M.fns.map Fn.name
+  let roNames := M.rodata.map RodataDef.name
+  M.externs.isEmpty &&
+  M.checkNamesNodup &&
+  listNodup roNames &&
+  M.rodata.all RodataDef.alignOk &&
+  M.fns.all (fnFiRoSupported sigs fnNames roNames)
+
+/-- Method alias `M.fiRoSupported` for the unified Ro + FnPtr + StackAlloc fragment. -/
+def _root_.LeanQbe.T.Module.fiRoSupported (M : Module) : Bool :=
+  moduleFiRoSupported M
+
+mutual
+/-- Diagnostic validator for `compileModuleRo` accepting `.roAddr`, `.fnAddr`, `.callInd`,
+`.callTable`, `.call`, and `.stackalloc`. -/
+def checkTFlatRoErr (sigs : List SigEntry) (fnNames roNames : List Sym)
+    (fnName : String) {rs : List Ty} : TFlat rs → Except CompileError Unit
+  | .let_ op k =>
+    if opCodeFiSupported op.code then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unsupportedConstruct fnName "unsupported OpCode")
+  | .roAddr sym k =>
+    if roNames.contains sym then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unsupportedConstruct fnName s!"unknown rodata symbol {sym}")
+  | .fnAddr sym k =>
+    if fnNames.contains sym then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unknownCall fnName sym)
+  | .load t _ k =>
+    if tyFiMemSupported t then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unsupportedConstruct fnName "unsupported load type")
+  | .store (t := t) _ _ k =>
+    if tyFiMemSupported t then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unsupportedConstruct fnName "unsupported store type")
+  | .call f (as := as) bs _ k _ =>
+    if sigs.any (SigEntry.beq (f, as, bs)) then checkTFlatRoErr sigs fnNames roNames fnName k
+    else .error (.unknownCall fnName f)
+  | .callTable tbl (as := as) bs _ _ k =>
+    if !(as.length < 65536 && bs.length < 65536) then
+      .error (.slotOverflow fnName)
+    else
+      match tbl.targets.find? (fun f => !sigs.any (SigEntry.beq (f, as, bs))) with
+      | some f => .error (.unknownCall fnName f)
+      | none => checkTFlatRoErr sigs fnNames roNames fnName k
+  | .callInd _ (as := as) bs _ k =>
+    if !(as.length < 65536 && bs.length < 65536) then
+      .error (.slotOverflow fnName)
+    else
+      checkTFlatRoErr sigs fnNames roNames fnName k
+  | .stackalloc size align ts body k =>
+    if !checkStackAllocOk size align then
+      .error (.unsupportedConstruct fnName "invalid stackalloc size/align")
+    else if !(ts.all tyFiSupported && ts.length < 65536) then
+      .error (.unsupportedSig fnName)
+    else do
+      checkTFlatRoErr sigs fnNames roNames fnName body
+      checkTFlatRoErr sigs fnNames roNames fnName k
+  | .jnz _ t e => do
+    checkTFlatRoErr sigs fnNames roNames fnName t
+    checkTFlatRoErr sigs fnNames roNames fnName e
+  | .jump _ _ | .ret _ | .exit _ _ | .hlt => .ok ()
+  | .group bodies k => do
+    checkTBlocksRoErr sigs fnNames roNames fnName bodies
+    checkTFlatRoErr sigs fnNames roNames fnName k
+
+/-- Block-list companion of `checkTFlatRoErr`. -/
+def checkTBlocksRoErr (sigs : List SigEntry) (fnNames roNames : List Sym)
+    (fnName : String) {rs : List Ty} :
+    {sig : List (List Ty)} → TBlocks rs sig → Except CompileError Unit
+  | _, .nil => .ok ()
+  | _, .cons b bs => do
+    checkTFlatRoErr sigs fnNames roNames fnName b
+    checkTBlocksRoErr sigs fnNames roNames fnName bs
+end
+
+/-- Validate a single `TFlatFn` for unified Ro + FnPtr + StackAlloc compilation. -/
+def checkTFlatRoFnErr (sigs : List SigEntry) (fnNames roNames : List Sym)
+    (fn : TFlatFn) : Except CompileError Unit :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
+    if !fn.wfCheck then .error (.illScoped fn.name)
+    else checkTFlatRoErr sigs fnNames roNames fn.name fn.body
+
+/-- Validate all `TFlatFn` definitions in `fns` for unified Ro + FnPtr + StackAlloc compilation. -/
+def checkTFlatRoFns (sigs : List SigEntry) (fnNames roNames : List Sym) :
+    List TFlatFn → Except CompileError Unit
+  | [] => .ok ()
+  | fn :: rest =>
+    match checkTFlatRoFnErr sigs fnNames roNames fn with
+    | .error e => .error e
+    | .ok () => checkTFlatRoFns sigs fnNames roNames rest
+
+/-- Reify and validate a single `Fn` in one pass for unified Ro + FnPtr + StackAlloc compilation. -/
+def reifyCheckFnRoErr (sigs : List SigEntry) (fnNames roNames : List Sym)
+    (fn : Fn) : Except CompileError TFlatFn :=
+  match checkFnSigAndSlots fn.name fn.as fn.rs with
+  | .error e => .error e
+  | .ok () =>
+    let tf := reifyFunc fn.body
+    if !(tf.wfCheck (pushTypes fn.as []) []) then
+      .error (.illScoped fn.name)
+    else
+      match checkTFlatRoErr sigs fnNames roNames fn.name tf with
+      | .error e => .error e
+      | .ok () => .ok ⟨fn.name, fn.as, fn.rs, tf⟩
+
+/-- Reify and validate all `fns` sequentially for unified Ro + FnPtr + StackAlloc compilation. -/
+def reifyCheckFnsRo (sigs : List SigEntry) (fnNames roNames : List Sym) :
+    List Fn → Except CompileError (List TFlatFn)
+  | [] => .ok []
+  | fn :: rest =>
+    match reifyCheckFnRoErr sigs fnNames roNames fn with
+    | .error e => .error e
+    | .ok ff =>
+      match reifyCheckFnsRo sigs fnNames roNames rest with
       | .error e => .error e
       | .ok rest' => .ok (ff :: rest')
 

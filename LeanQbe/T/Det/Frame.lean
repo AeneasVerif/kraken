@@ -43,7 +43,7 @@ public theorem interpFlat_frame {M : Module} :
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ hev
       exact interpFlat_frame hdj hrun
-    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢
       peel1 hrun => _ ha
@@ -197,7 +197,8 @@ private theorem interpCore_mono_mod {M₁ M₂ : Module}
       cases hop : evalOp vs op with
       | none => rw [hop] at h; exact absurd h.symm hnu
       | some v => rw [hop] at h; exact interpCore_mono_mod hsub hne hnu h
-    | roAddr _ _ => dsimp only [interpCore] at h; exact absurd h.symm hnu
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ =>
+      dsimp only [interpCore] at h; exact absurd h.symm hnu
     | load t a k =>
       dsimp only [interpCore] at h ⊢
       cases ha : evalArg vs a with
@@ -336,7 +337,7 @@ public theorem interpFlat_mono_mod {M₁ M₂ : Module}
     cases tf with
     | let_ op _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ hev; exact interpFlat_mono_mod hsub hrun
-    | roAddr _ _ => dsimp only [interpFlat] at hrun; cases hrun
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ => dsimp only [interpFlat] at hrun; cases hrun
     | load t a _ =>
       dsimp only [interpFlat] at hrun ⊢; peel1 hrun => _ ha; peel1 hrun => _ hl
       exact interpFlat_mono_mod hsub hrun

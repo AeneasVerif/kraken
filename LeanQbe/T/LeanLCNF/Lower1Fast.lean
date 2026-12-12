@@ -315,7 +315,7 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .let_ (ts := ts) op k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     checkArgsFast vd vm op.args && wfCheckFast vd' vm' Δ k
-  | .roAddr _ k =>
+  | .roAddr _ k | .fnAddr _ k =>
     wfCheckFast (vd + 1) (vm.insert vd i64) Δ k
   | .load t a k =>
     checkArgFast vd vm i64 a && wfCheckFast (vd + 1) (vm.insert vd t) Δ k
@@ -327,6 +327,9 @@ def wfCheckFast {rs : List Ty} (vd : Nat) (vm : NatMap Ty) (Δ : List (List Ty))
   | .callTable _ bs idx args k =>
     let (vd', vm') := pushTypesTrie bs (vd, vm)
     checkArgFast vd vm i32 idx && checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
+  | .callInd fn bs args k =>
+    let (vd', vm') := pushTypesTrie bs (vd, vm)
+    checkArgFast vd vm i64 fn && checkArgsFast vd vm args && wfCheckFast vd' vm' Δ k
   | .stackalloc _ _ ts body k =>
     let (vd', vm') := pushTypesTrie ts (vd, vm)
     wfCheckFast (vd + 1) (vm.insert vd i64) [ts] body && wfCheckFast vd' vm' Δ k
@@ -1169,7 +1172,7 @@ theorem wfCheckFast_eq {rs : List Ty} :
     rcases hp : pushTypesTrie ts (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'
     simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
-  | vd, vm, Γ, h, Δ, .roAddr _ k => by
+  | vd, vm, Γ, h, Δ, .roAddr _ k | vd, vm, Γ, h, Δ, .fnAddr _ k => by
     simp only [wfCheckFast, TFlat.wfCheck, wfCheckFast_eq (h.cons i64) Δ k]
   | vd, vm, Γ, h, Δ, .load t a k => by
     simp only [wfCheckFast, TFlat.wfCheck, checkArgFast_eq h, wfCheckFast_eq (h.cons t) Δ k]
@@ -1181,6 +1184,12 @@ theorem wfCheckFast_eq {rs : List Ty} :
     rw [hp] at h'
     simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgsFast_eq h, wfCheckFast_eq h' Δ k]
   | vd, vm, Γ, h, Δ, .callTable _ bs idx args k => by
+    have h' := VStackRel.pushTypes bs h
+    rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
+    rw [hp] at h'
+    simp only [wfCheckFast, TFlat.wfCheck, hp, checkArgFast_eq h, checkArgsFast_eq h,
+      wfCheckFast_eq h' Δ k]
+  | vd, vm, Γ, h, Δ, .callInd fn bs args k => by
     have h' := VStackRel.pushTypes bs h
     rcases hp : pushTypesTrie bs (vd, vm) with ⟨vd', vm'⟩
     rw [hp] at h'

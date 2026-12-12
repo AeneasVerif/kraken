@@ -773,6 +773,7 @@ mutual
         let rest ← ppE cfg symMap (k out)
         pure (s ++ rest)
       | none => pure cfg.hltStmt
+    | .fnAddr _ _ | .callInd _ _ _ => pure cfg.hltStmt
     | .load t a k => do
       let out ← freshVarWith cfg.noteUsed cfg.declVar t
       let s ← cfg.emitLoad t out (ppArgWith cfg.ppVal a)

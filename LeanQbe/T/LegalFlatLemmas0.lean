@@ -386,6 +386,16 @@ theorem expr_roAddr_heq {V : Ty → Type} {L : List Ty → Type}
   subst this
   exact HEq.rfl
 
+theorem expr_fnAddr_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) (sym : Sym)
+    {k₁ : V i64 → Expr V L rs₁} {k₂ : V i64 → Expr V L rs₂}
+    (hk : ∀ v₁ v₂, v₁ = v₂ → HEq (k₁ v₁) (k₂ v₂)) :
+    HEq (Expr.fnAddr sym k₁) (Expr.fnAddr sym k₂) := by
+  subst hrs
+  have : k₁ = k₂ := funext fun v => eq_of_heq (hk v v rfl)
+  subst this
+  exact HEq.rfl
+
 theorem expr_load_heq {V : Ty → Type} {L : List Ty → Type}
     {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂) {t₁ t₂ : Ty} (ht : t₁ = t₂)
     {a₁ a₂ : Arg V i64} (ha : a₁ = a₂)
@@ -430,6 +440,21 @@ theorem expr_callTable_heq {V : Ty → Type} {L : List Ty → Type}
     HEq (Expr.callTable tbl (as := as₁) (bs := bs₁) idx₁ args₁ k₁)
         (Expr.callTable tbl (as := as₂) (bs := bs₂) idx₂ args₂ k₂) := by
   subst hrs; subst has; subst hbs; subst hidx
+  cases eq_of_heq hargs
+  have : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
+  subst this
+  exact HEq.rfl
+
+theorem expr_callInd_heq {V : Ty → Type} {L : List Ty → Type}
+    {rs₁ rs₂ : List Ty} (hrs : rs₁ = rs₂)
+    {as₁ as₂ bs₁ bs₂ : List Ty} (has : as₁ = as₂) (hbs : bs₁ = bs₂)
+    {fn₁ fn₂ : Arg V i64} (hfn : fn₁ = fn₂)
+    {args₁ : Tup (Arg V) as₁} {args₂ : Tup (Arg V) as₂} (hargs : HEq args₁ args₂)
+    {k₁ : Tup V bs₁ → Expr V L rs₁} {k₂ : Tup V bs₂ → Expr V L rs₂}
+    (hk : ∀ xs₁ xs₂, HEq xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
+    HEq (Expr.callInd (as := as₁) (bs := bs₁) fn₁ args₁ k₁)
+        (Expr.callInd (as := as₂) (bs := bs₂) fn₂ args₂ k₂) := by
+  subst hrs; subst has; subst hbs; subst hfn
   cases eq_of_heq hargs
   have : k₁ = k₂ := funext fun xs => eq_of_heq (hk xs xs HEq.rfl)
   subst this

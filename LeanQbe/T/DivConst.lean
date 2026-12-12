@@ -256,12 +256,15 @@ def divConst {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
     Expr (Arg V) L rs → Expr V L rs
   | .let_ op k => divConstOp op fun res => divConst (k res)
   | .roAddr sym k => .roAddr sym fun p => divConst (k (.var p))
+  | .fnAddr sym k => .fnAddr sym fun p => divConst (k (.var p))
   | .load t a k => .load t (flattenArg a) fun v => divConst (k (.var v))
   | .store v a k => .store (flattenArg v) (flattenArg a) (divConst k)
   | .call f (hint := h) args k =>
     .call f (hint := h) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
   | .callTable tbl idx args k =>
     .callTable tbl (flattenArg idx) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
+  | .callInd fn args k =>
+    .callInd (flattenArg fn) (flattenArgs args) fun xs => divConst (k (toArgTup xs))
   | .stackalloc size align body k =>
     .stackalloc size align
       (fun p d => divConst (body (.var p) d))

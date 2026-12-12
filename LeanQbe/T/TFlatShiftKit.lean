@@ -41,12 +41,16 @@ mutual
     let ⟨code, args⟩ := op
     .let_ ⟨code, shiftTupAbove d n args⟩ (shiftTFlat (d + ts.length) n k)
   | _, .roAddr sym k => .roAddr sym (shiftTFlat (d + 1) n k)
+  | _, .fnAddr sym k => .fnAddr sym (shiftTFlat (d + 1) n k)
   | _, .load t a k => .load t (shiftArgAbove d n a) (shiftTFlat (d + 1) n k)
   | _, .store v a k => .store (shiftArgAbove d n v) (shiftArgAbove d n a) (shiftTFlat d n k)
   | _, .call f bs (hint := h) args k =>
     .call f bs (hint := h) (shiftTupAbove d n args) (shiftTFlat (d + bs.length) n k)
   | _, .callTable tbl bs idx args k =>
     .callTable tbl bs (shiftArgAbove d n idx) (shiftTupAbove d n args)
+      (shiftTFlat (d + bs.length) n k)
+  | _, .callInd fn bs args k =>
+    .callInd (shiftArgAbove d n fn) bs (shiftTupAbove d n args)
       (shiftTFlat (d + bs.length) n k)
   | _, .stackalloc size align ts body k =>
     .stackalloc size align ts (shiftTFlat (d + 1) n body) (shiftTFlat (d + ts.length) n k)
@@ -69,11 +73,13 @@ mutual
 @[expose] def shiftLabelsTFlat (dl nl : Nat) : {rs : List Ty} → TFlat rs → TFlat rs
   | _, .let_ op k => .let_ op (shiftLabelsTFlat dl nl k)
   | _, .roAddr sym k => .roAddr sym (shiftLabelsTFlat dl nl k)
+  | _, .fnAddr sym k => .fnAddr sym (shiftLabelsTFlat dl nl k)
   | _, .load t a k => .load t a (shiftLabelsTFlat dl nl k)
   | _, .store v a k => .store v a (shiftLabelsTFlat dl nl k)
   | _, .call f bs (hint := h) args k =>
     .call f bs (hint := h) args (shiftLabelsTFlat dl nl k)
   | _, .callTable tbl bs idx args k => .callTable tbl bs idx args (shiftLabelsTFlat dl nl k)
+  | _, .callInd fn bs args k => .callInd fn bs args (shiftLabelsTFlat dl nl k)
   | _, .stackalloc size align ts body k => .stackalloc size align ts body (shiftLabelsTFlat dl nl k)
   | _, .jnz c t e => .jnz c (shiftLabelsTFlat dl nl t) (shiftLabelsTFlat dl nl e)
   | _, .jump j args => .jump (if j >= dl then j + nl else j) args

@@ -47,12 +47,13 @@ mutual
       (ha : ∀ s ∈ a₁, s ∈ a₂) (hx : ∀ x ∈ ex₁, x ∈ ex₂) {rs : List Ty} :
       ∀ (e : Expr LEUV LEUL rs), e.callsOk a₁ ex₁ → e.callsOk a₂ ex₂
     | .let_ _ k, h => expr_callsOk_mono_exits ha hx (k _) h
-    | .roAddr _ k, h => expr_callsOk_mono_exits ha hx (k ()) h
+    | .roAddr _ k, h | .fnAddr _ k, h => expr_callsOk_mono_exits ha hx (k ()) h
     | .load _ _ k, h => expr_callsOk_mono_exits ha hx (k ()) h
     | .store _ _ k, h => expr_callsOk_mono_exits ha hx k h
     | .call _ _ k _, ⟨hm, hk⟩ => ⟨ha _ hm, expr_callsOk_mono_exits ha hx (k _) hk⟩
     | .callTable _ _ _ k, ⟨ht, hk⟩ =>
         ⟨fun f hf => ha _ (ht f hf), expr_callsOk_mono_exits ha hx (k _) hk⟩
+    | .callInd _ _ k, h => expr_callsOk_mono_exits ha hx (k _) h
     | .stackalloc _ _ body k, ⟨hb, hk⟩ =>
         ⟨expr_callsOk_mono_exits ha hx (body () ()) hb,
          expr_callsOk_mono_exits ha hx (k _) hk⟩

@@ -441,6 +441,40 @@ theorem interpFlat_subset {M₁ M₂ : Module}
       | some r =>
         simp only [hop] at hrun ⊢
         exact interpFlat_subset hsub fuel ls _ _ m res hrun hne hub
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ => exact hrun
+    | callTable tbl bs idx args k =>
+      simp only [interpFlat] at hrun ⊢
+      cases hi : evalArg vs idx with
+      | none => simp only [hi] at hrun; subst hrun; exact False.elim (hub rfl)
+      | some vidx =>
+        simp only [hi] at hrun
+        cases ha : evalArgs vs args with
+        | none => simp only [ha] at hrun; subst hrun; exact False.elim (hub rfl)
+        | some vargs =>
+          simp only [ha] at hrun; dsimp only at ⊢
+          cases hget : tbl.targets[vidx.toNat]? with
+          | none => rw [hget] at hrun; subst hrun; exact False.elim (hub rfl)
+          | some f =>
+            rw [hget] at hrun; dsimp only at hrun ⊢
+            cases hl : lookupFn M₁ f _ bs with
+            | none => rw [hl] at hrun; subst hrun; exact False.elim (hub rfl)
+            | some calleeBody =>
+              rw [hl] at hrun
+              rw [hsub f _ bs calleeBody hl]; dsimp only at hrun ⊢
+              cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+              | outOfFuel => simp only [hc] at hrun; subst hrun; exact False.elim (hne rfl)
+              | ub => simp only [hc] at hrun; subst hrun; exact False.elim (hub rfl)
+              | exit sym eargs m' =>
+                simp only [hc] at hrun
+                have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+                  m (.exit sym eargs m') hc (by intro h; cases h) (by intro h; cases h)
+                simp only [hc2]; exact hrun
+              | ok rets m' =>
+                simp only [hc] at hrun
+                have hc2 := interpFlat_subset hsub fuel [] (pushTup vargs []) (reifyFunc calleeBody)
+                  m (.ok rets m') hc (by intro h; cases h) (by intro h; cases h)
+                simp only [hc2]
+                exact interpFlat_subset hsub fuel ls _ _ m' res hrun hne hub
     | load t a k =>
       simp only [interpFlat] at hrun ⊢
       cases ha : evalArg vs a with
@@ -556,6 +590,8 @@ theorem env_ofModule_runEnv_frame {Γ : Env} {M : Module} (hnd : M.namesNodup)
   refine ⟨List.mem_append_left _ (List.mem_map_of_mem hfn),
     Or.inr ⟨fn.body, fuel, .ok r m', lookupFn_of_mem hnd hfn, hrun', (by intro h; cases h),
       hQ m' hF'⟩⟩
+
+private instance : ModuleNoStackAlloc bbCoreModule := ⟨by t_kernel_rfl⟩
 
 theorem env_ofModule_bbCore_wp {Γ : Env} {M : Module} (hnd : M.namesNodup)
     (hCore : ∀ fn ∈ bbCoreModule.fns, fn ∈ M.fns)

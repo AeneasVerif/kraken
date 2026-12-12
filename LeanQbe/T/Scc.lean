@@ -33,6 +33,7 @@ def Expr.calleesAux {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → List SigEntry → List SigEntry
   | .let_ (ts := ts) _ k, cs => Expr.calleesAux (k (Tup.units ts)) cs
   | .roAddr _ k, cs => Expr.calleesAux (k ()) cs
+  | .fnAddr _ k, cs => Expr.calleesAux (k ()) cs
   | .load _ _ k, cs => Expr.calleesAux (k ()) cs
   | .store _ _ k, cs => Expr.calleesAux k cs
   | .call f (as := as) (bs := bs) _ k _, cs =>
@@ -40,6 +41,7 @@ def Expr.calleesAux {rs : List Ty} :
   | .callTable tbl (as := as) (bs := bs) _ _ k, cs =>
       Expr.calleesAux (k (Tup.units bs))
         (tbl.targets.foldl (fun acc f => addCalleeEntry (f, as, bs) acc) cs)
+  | .callInd _ (bs := bs) _ k, cs => Expr.calleesAux (k (Tup.units bs)) cs
   | .stackalloc _ _ (ts := ts) body k, cs =>
       Expr.calleesAux (k (Tup.units ts)) (Expr.calleesAux (body () ()) cs)
   | .jnz _ t e, cs => Expr.calleesAux e (Expr.calleesAux t cs)

@@ -487,7 +487,7 @@ def isNoStoreBlockInstr : Instr → Bool
     | .sb .. | .sh .. | .sw .. | .sd ..
     | .udivt .. | .uremt .. | .sdivt .. | .sremt ..
     | .jmp _ | .beqz .. | .bnez .. | .beq .. | .bne .. | .bltu .. | .bgeu ..
-    | .bcall .. | .bcallt .. | .bret _ | .trap => false
+    | .bcall .. | .bcallt .. | .bcalli .. | .bret _ | .trap => false
     | _ => true
   | .opt _ => true
   | .amode a =>
@@ -1038,7 +1038,8 @@ def AddrExpr.usesSlot (v : Nat) : AddrExpr → Bool
 /-- True iff `ins` ends a straight-line basic block (branch, jump, call, ret, trap). -/
 def isAmodeBarrier (ins : Instr) : Bool :=
   ins.isTerminator || ins.tgt?.isSome ||
-    (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome
+    (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome ||
+    (instrCallIndInfo? ins).isSome
 
 /-- Invalidate all entries in `env` affected by the destination slot(s) of a non-barrier `ins`. -/
 def killAmodeDefs (fns : Array FnInfo) (env : Array (Option AddrExpr)) (ins : Instr) :

@@ -1608,7 +1608,7 @@ theorem CGood.pushTRel {V₁ V₂ : Ty → Type} {G : Ctx V₁ V₂}
     CGood.cons target (CGood.pushTRel hc hxs) hx
 
 theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {allowTables : Bool} :
+    {allowTables allowCallInd : Bool} :
     ∀ {sig : List (List Ty)}
       {b₁ : Blocks (LVar target V₁) (LLab target L₁) rs sig}
       {b₂ : Blocks (LVar target V₂) (LLab target L₂) rs sig}
@@ -1616,9 +1616,10 @@ theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (∀ {ts} (i : Member ts sig) (ys₁ : Tup V₁ (target.legalSig ts))
         (ys₂ : Tup V₂ (target.legalSig ts)),
         Wf (ys₁.zip ys₂ ++ G) D
-          (legalExpr target (b₁.get i (splitParams target ts ys₁)) allowTables)
-          (legalExpr target (b₂.get i (splitParams target ts ys₂)) allowTables)) →
-      WfB G D (legalBlocks target b₁ allowTables) (legalBlocks target b₂ allowTables)
+          (legalExpr target (b₁.get i (splitParams target ts ys₁)) allowTables allowCallInd)
+          (legalExpr target (b₂.get i (splitParams target ts ys₂)) allowTables allowCallInd)) →
+      WfB G D (legalBlocks target b₁ allowTables allowCallInd)
+        (legalBlocks target b₂ allowTables allowCallInd)
   | [], .nil, .nil, _, _, _ => .nil
   | _ :: _, .cons _ _, .cons _ _, _, _, ih => by
     dsimp only [legalBlocks]
@@ -1626,19 +1627,21 @@ theorem legalBlocks_wf_aux {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       (legalBlocks_wf_aux fun i ys₁ ys₂ => ih (.there i) ys₁ ys₂)
 
 theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {allowTables : Bool}
+    {allowTables allowCallInd : Bool}
     {LG : Ctx (LVar target V₁) (LVar target V₂)} {LD : Ctx (LLab target L₁) (LLab target L₂)}
     {e₁ : Expr (LVar target V₁) (LLab target L₁) rs}
     {e₂ : Expr (LVar target V₂) (LLab target L₂) rs}
     (hwf : Wf LG LD e₁ e₂) :
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG → DGood target D LD →
-      Wf G D (legalExpr target e₁ allowTables) (legalExpr target e₂ allowTables) := by
+      Wf G D (legalExpr target e₁ allowTables allowCallInd)
+        (legalExpr target e₂ allowTables allowCallInd) := by
   refine Wf.induct (motive := fun LG' LD' e₁' e₂' _ =>
     ∀ {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       CGood target G LG' → DGood target D LD' →
-      Wf G D (legalExpr target e₁' allowTables) (legalExpr target e₂' allowTables))
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
+      Wf G D (legalExpr target e₁' allowTables allowCallInd)
+        (legalExpr target e₂' allowTables allowCallInd))
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro LG LD ts op₁ op₂ k₁ k₂ hop hk ihk G D hc hd
     dsimp only [legalExpr]
     exact legalOp_wf target hc hop fun hG' y₁ y₂ hy =>
@@ -1651,6 +1654,17 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
         ihk (castArgBits h64.symm (.var p₁), ()) (castArgBits h64.symm (.var p₂), ())
           (CGood.cons target (CGood.weaken target (fun _ h => List.mem_cons_of_mem _ h) hc)
             (.cons (castArgBits_rel h64.symm (.var List.mem_cons_self)) .nil)) hd
+    · exact .hlt
+  · intro LG LD sym k₁ k₂ hk ihk G D hc hd
+    dsimp only [legalExpr]
+    split
+    · split
+      · next h64 =>
+        exact .fnAddr sym fun p₁ p₂ =>
+          ihk (castArgBits h64.symm (.var p₁), ()) (castArgBits h64.symm (.var p₂), ())
+            (CGood.cons target (CGood.weaken target (fun _ h => List.mem_cons_of_mem _ h) hc)
+              (.cons (castArgBits_rel h64.symm (.var List.mem_cons_self)) .nil)) hd
+      · exact .hlt
     · exact .hlt
   · intro LG LD t a₁ a₂ k₁ k₂ ha hk ihk G D hc hd
     dsimp only [legalExpr]
@@ -1680,6 +1694,18 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
       · next h32 =>
         exact .callTable tbl
           (castArgBits_rel h32 (legalArg_cons_rel target hc hidx rfl rfl rfl))
+          (joinArgs_rel target hc hargs) fun res₁ res₂ =>
+            ihk (splitParams target bs res₁) (splitParams target bs res₂)
+              (CGood.pushSplit target hc bs res₁ res₂) hd
+      · exact .hlt
+    · exact .hlt
+  · intro LG LD as bs fn₁ fn₂ args₁ args₂ k₁ k₂ hfn hargs hk ihk G D hc hd
+    dsimp only [legalExpr]
+    split
+    · split
+      · next h64 =>
+        exact .callInd
+          (castArgBits_rel h64 (legalArg_cons_rel target hc hfn rfl rfl rfl))
           (joinArgs_rel target hc hargs) fun res₁ res₂ =>
             ihk (splitParams target bs res₁) (splitParams target bs res₂)
               (CGood.pushSplit target hc bs res₁ res₂) hd
@@ -1729,8 +1755,8 @@ theorem legalExpr_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {r
 end LegalWf
 
 theorem Func.legal_wf_with (target : LegalTarget) (allowTables : Bool)
-    {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
-    (f.legal target allowTables).Wf := by
+    (allowCallInd : Bool := false) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
+    (f.legal target allowTables allowCallInd).Wf := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   have hc0 : CGood target (Tup.zip xs₁ xs₂) [] := fun _ _ _ hm => by cases hm
   have hc1 := CGood.pushSplit target hc0 as xs₁ xs₂
@@ -1749,11 +1775,11 @@ theorem Func.legal_wf_with (target : LegalTarget) (allowTables : Bool)
 
 theorem Func.legal_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs} (hf : f.Wf) :
     (f.legal target).Wf :=
-  Func.legal_wf_with target false hf
+  Func.legal_wf_with target false false hf
 
 theorem Func.legal_tables_wf (target : LegalTarget) {as rs : List Ty} {f : Func as rs}
     (hf : f.Wf) : (f.legal target true).Wf :=
-  Func.legal_wf_with target true hf
+  Func.legal_wf_with target true false hf
 
 theorem Fn.legal_wf (target : LegalTarget) {fn : Fn} (hfn : fn.Wf) :
     (fn.legal target).Wf :=

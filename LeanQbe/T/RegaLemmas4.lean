@@ -1229,7 +1229,7 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
       Motive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
       CcmpMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm ∧
       CcmpJnzMotive T host hints E tables ro Γ fn s₀ ra n nX Rf Q X G D e₁ e₂ usesYmm)
-    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
+    ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf).1
   · -- let_
     intro G D ts op₁ op₂ k₁ k₂ hop _ ih
     refine ⟨?_, ccmpMotive_let hy hop (fun xs₁ xs₂ => (ih xs₁ xs₂).2.2),
@@ -1269,6 +1269,12 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
     intro G D sym k₁ k₂ _ ih
     exact ⟨lowerExpr_roAddr_step hy (fun x₁ x₂ => (ih x₁ x₂).1),
       ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+  · -- fnAddr
+    intro G D sym k₁ k₂ _ _
+    refine ⟨?_,
+      ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hwp
+    exact False.elim hwp
   · -- load
     intro G D t a₁ a₂ k₁ k₂ ha _ ih
     refine ⟨?_,
@@ -1376,6 +1382,12 @@ theorem lowerExpr_correct (hy : Hyps T host hints E Γ s₀ n nX bound tables ro
     exact ⟨lowerExpr_callTable_ok hy hidx hargs (fun xs₁ xs₂ => (ih xs₁ xs₂).1),
       ccmpChain_none (by simp [lowerCcmpChain]),
       ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+  · -- callInd
+    intro G D as bs fn₁ fn₂ args₁ args₂ k₁ k₂ _ _ _ _
+    refine ⟨?_,
+      ccmpChain_none (by simp [lowerCcmpChain]), ccmpJnz_none (by simp [lowerCcmpJnz])⟩
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hwp
+    exact False.elim hwp
   · -- stackalloc
     intro G D size align ts b₁ b₂ k₁ k₂ _ _ ihb ihk
     exact ⟨lowerExpr_stackalloc_ok hy (fun p x d₁ d₂ => (ihb p x d₁ d₂).1)

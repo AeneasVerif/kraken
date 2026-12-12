@@ -563,7 +563,7 @@ public theorem super_usize_add4_le {off : USize} {sz : Nat}
 /-- Check whether `ins` is a `.call` or `.callTable` instruction (whose return site `pc + 1` is a
 target). -/
 @[expose] public def isCallInstr : Instr → Bool
-  | .call .. | .callTable .. => true
+  | .call .. | .callTable .. | .callInd .. => true
   | _ => false
 
 /-- Set `a[idx] := true` if `idx < a.size`. -/

@@ -251,6 +251,8 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
           gvn (next + ts.length) (tbl.insert op.sig ts op.code kArgs gs) (k gs)
   | .roAddr sym k =>
     .roAddr sym fun p => gvn (next + 1) tbl (k (p, next))
+  | .fnAddr sym k =>
+    .fnAddr sym fun p => gvn (next + 1) tbl (k (p, next))
   | .load t a k =>
     .load t a.gout fun v => gvn (next + 1) tbl (k (v, next))
   | .store v a k =>
@@ -260,6 +262,9 @@ def gvn {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
   | .callTable ctbl (bs := bs) idx args k =>
     .callTable ctbl idx.gout (tupGOut args) fun xs =>
+      gvn (next + bs.length) tbl (k (freshGVals bs xs next))
+  | .callInd (bs := bs) fn args k =>
+    .callInd fn.gout (tupGOut args) fun xs =>
       gvn (next + bs.length) tbl (k (freshGVals bs xs next))
   | .stackalloc size align (ts := ts) body k =>
     .stackalloc size align

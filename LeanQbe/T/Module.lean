@@ -40,6 +40,7 @@ def Expr.callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Prop
   | .let_ _ k => (k (Tup.units _)).callsOk allowed exits
   | .roAddr _ k => (k ()).callsOk allowed exits
+  | .fnAddr _ k => (k ()).callsOk allowed exits
   | .load _ _ k => (k ()).callsOk allowed exits
   | .store _ _ k => k.callsOk allowed exits
 
@@ -47,6 +48,8 @@ def Expr.callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty} :
       (f, as, bs) ∈ allowed ∧ (k (Tup.units bs)).callsOk allowed exits
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
       (∀ f ∈ tbl.targets, (f, as, bs) ∈ allowed) ∧ (k (Tup.units bs)).callsOk allowed exits
+  | .callInd _ (bs := bs) _ k =>
+      (k (Tup.units bs)).callsOk allowed exits
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).callsOk allowed exits ∧ (k (Tup.units ts)).callsOk allowed exits
   | .jnz _ t e => t.callsOk allowed exits ∧ e.callsOk allowed exits
@@ -126,6 +129,9 @@ theorem wp_env_agree_of_callsOk {Γ Γ' : Env} {allowed : List SigEntry} {exits 
   | roAddr _ _ =>
     intro _ h
     exact False.elim h
+  | fnAddr _ _ =>
+    intro _ h
+    exact False.elim h
   | load _ _ hk =>
     intro m ⟨v, hv, h⟩
     exact ⟨v, hv, wp_env_agree_of_callsOk (hk v ()) hcalls hΓ m h⟩
@@ -142,6 +148,9 @@ theorem wp_env_agree_of_callsOk {Γ Γ' : Env} {allowed : List SigEntry} {exits 
     exact ⟨f, hget, P, E, hΓ f _ _ (hcalls.1 f (List.mem_of_getElem? hget)) _ m P E hG,
       fun r m' hr =>
         wp_env_agree_of_callsOk (hk r (Tup.units _)) hcalls.2 hΓ m' (hP r m' hr), hE⟩
+  | callInd _ _ _ =>
+    intro _ h
+    exact False.elim h
   | @stackalloc _ _ size align _ _ _ k₁ _ hbody hk =>
     intro m ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen m_all hm done hdone => ?_⟩
@@ -280,6 +289,7 @@ def Expr.checkCallsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => (k (Tup.units _)).checkCallsOk allowed exits
   | .roAddr _ k => (k ()).checkCallsOk allowed exits
+  | .fnAddr _ k => (k ()).checkCallsOk allowed exits
   | .load _ _ k => (k ()).checkCallsOk allowed exits
   | .store _ _ k => k.checkCallsOk allowed exits
   | .call f (as := as) (bs := bs) _ k _ =>
@@ -288,6 +298,8 @@ def Expr.checkCallsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty
   | .callTable tbl (as := as) (bs := bs) _ _ k =>
       tbl.targets.all (fun f => allowed.any (SigEntry.beq (f, as, bs))) &&
         (k (Tup.units bs)).checkCallsOk allowed exits
+  | .callInd _ (bs := bs) _ k =>
+      (k (Tup.units bs)).checkCallsOk allowed exits
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).checkCallsOk allowed exits && (k (Tup.units ts)).checkCallsOk allowed exits
   | .jnz _ t e => t.checkCallsOk allowed exits && e.checkCallsOk allowed exits
@@ -312,6 +324,7 @@ theorem Expr.callsOk_of_checkCallsOk {allowed : List SigEntry} {exits : List Sym
     e.callsOk allowed exits
   | .let_ _ k, h => Expr.callsOk_of_checkCallsOk (k (Tup.units _)) h
   | .roAddr _ k, h => Expr.callsOk_of_checkCallsOk (k ()) h
+  | .fnAddr _ k, h => Expr.callsOk_of_checkCallsOk (k ()) h
   | .load _ _ k, h => Expr.callsOk_of_checkCallsOk (k ()) h
   | .store _ _ k, h => Expr.callsOk_of_checkCallsOk k h
   | .call f (as := as) (bs := bs) _ k _, h => by
@@ -324,6 +337,7 @@ theorem Expr.callsOk_of_checkCallsOk {allowed : List SigEntry} {exits : List Sym
     refine ⟨fun f hf => ?_, Expr.callsOk_of_checkCallsOk (k (Tup.units bs)) h.2⟩
     rcases h.1 f hf with ⟨s, hs, heq⟩
     exact heq ▸ hs
+  | .callInd _ (bs := bs) _ k, h => Expr.callsOk_of_checkCallsOk (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
     simp only [Expr.checkCallsOk, Bool.and_eq_true] at h
     exact ⟨Expr.callsOk_of_checkCallsOk (body () ()) h.1,
@@ -428,10 +442,12 @@ def Expr.roOk (roNames : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Prop
   | .let_ _ k => (k (Tup.units _)).roOk roNames
   | .roAddr sym k => sym ∈ roNames ∧ (k ()).roOk roNames
+  | .fnAddr _ k => (k ()).roOk roNames
   | .load _ _ k => (k ()).roOk roNames
   | .store _ _ k => k.roOk roNames
   | .call _ (bs := bs) _ k _ => (k (Tup.units bs)).roOk roNames
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).roOk roNames
+  | .callInd _ (bs := bs) _ k => (k (Tup.units bs)).roOk roNames
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).roOk roNames ∧ (k (Tup.units ts)).roOk roNames
   | .jnz _ t e => t.roOk roNames ∧ e.roOk roNames
@@ -453,10 +469,12 @@ def Expr.checkRoOk (roNames : List Sym) {rs : List Ty} :
     Expr (fun _ => Unit) (fun _ => Unit) rs → Bool
   | .let_ _ k => (k (Tup.units _)).checkRoOk roNames
   | .roAddr sym k => roNames.any (fun r => sym == r) && (k ()).checkRoOk roNames
+  | .fnAddr _ k => (k ()).checkRoOk roNames
   | .load _ _ k => (k ()).checkRoOk roNames
   | .store _ _ k => k.checkRoOk roNames
   | .call _ (bs := bs) _ k _ => (k (Tup.units bs)).checkRoOk roNames
   | .callTable _ (bs := bs) _ _ k => (k (Tup.units bs)).checkRoOk roNames
+  | .callInd _ (bs := bs) _ k => (k (Tup.units bs)).checkRoOk roNames
   | .stackalloc _ _ (ts := ts) body k =>
       (body () ()).checkRoOk roNames && (k (Tup.units ts)).checkRoOk roNames
   | .jnz _ t e => t.checkRoOk roNames && e.checkRoOk roNames
@@ -479,10 +497,12 @@ theorem Expr.roOk_of_checkRoOk {roNames : List Sym} {rs : List Ty} :
     simp only [Expr.checkRoOk, Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
     rcases h with ⟨⟨r, hr, rfl⟩, hk⟩
     exact ⟨hr, Expr.roOk_of_checkRoOk (k ()) hk⟩
+  | .fnAddr _ k, h => Expr.roOk_of_checkRoOk (k ()) h
   | .load _ _ k, h => Expr.roOk_of_checkRoOk (k ()) h
   | .store _ _ k, h => Expr.roOk_of_checkRoOk k h
   | .call _ (bs := bs) _ k _, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
   | .callTable _ (bs := bs) _ _ k, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
+  | .callInd _ (bs := bs) _ k, h => Expr.roOk_of_checkRoOk (k (Tup.units bs)) h
   | .stackalloc _ _ (ts := ts) body k, h => by
     simp only [Expr.checkRoOk, Bool.and_eq_true] at h
     exact ⟨Expr.roOk_of_checkRoOk (body () ()) h.1,
@@ -544,6 +564,9 @@ theorem wpRo_env_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {allowed : List 
   | roAddr _ hk =>
     intro m ⟨p, hp, h⟩
     exact ⟨p, hp, wpRo_env_agree_of_callsOk (hk p ()) hcalls hΓ m h⟩
+  | fnAddr _ _ =>
+    intro _ h
+    exact False.elim h
   | load _ _ hk =>
     intro m ⟨v, hv, h⟩
     exact ⟨v, hv, wpRo_env_agree_of_callsOk (hk v ()) hcalls hΓ m h⟩
@@ -560,6 +583,9 @@ theorem wpRo_env_agree_of_callsOk {ro : RoState} {Γ Γ' : Env} {allowed : List 
     exact ⟨f, hget, P, E, hΓ f _ _ (hcalls.1 f (List.mem_of_getElem? hget)) _ m P E hG,
       fun r m' hr =>
         wpRo_env_agree_of_callsOk (hk r (Tup.units _)) hcalls.2 hΓ m' (hP r m' hr), hE⟩
+  | callInd _ _ _ =>
+    intro _ h
+    exact False.elim h
   | @stackalloc _ _ size align _ _ _ k₁ _ hbody hk =>
     intro m ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen hdisjRo m_all hm done hdone => ?_⟩

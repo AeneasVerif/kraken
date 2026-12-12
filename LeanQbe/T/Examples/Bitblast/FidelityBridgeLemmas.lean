@@ -148,8 +148,8 @@ private theorem split_append_elem {α : Type _} :
 mutual
 private theorem expr_callsOk_mono {s₁ s₂ ex} (hsub : ∀ x ∈ s₁, x ∈ s₂) {rs} :
     (e : Expr (fun _ => Unit) (fun _ => Unit) rs) → Expr.callsOk s₁ ex e → Expr.callsOk s₂ ex e
-  | .let_ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
-  | .roAddr _ k, hc | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
+  | .let_ _ k, hc | .callInd _ _ k, hc => expr_callsOk_mono hsub (k (Tup.units _)) hc
+  | .roAddr _ k, hc | .fnAddr _ k, hc | .load _ _ k, hc => expr_callsOk_mono hsub (k ()) hc
   | .store _ _ k, hc => expr_callsOk_mono hsub k hc
   | .call _ _ k _, hc => ⟨hsub _ hc.1, expr_callsOk_mono hsub (k (Tup.units _)) hc.2⟩
   | .callTable _ _ _ k, hc =>

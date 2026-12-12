@@ -282,12 +282,14 @@ public theorem avm_state_with_pc_frame (s : AVM.State) {a : Nat} (b : Nat)
 public theorem avm_dstep_frame_length {P : Prog} {d : Descr} {s s₁ : AVM.State}
     (hnoCall : ∀ fn a r, d ≠ .call fn a r)
     (hnoCallTbl : ∀ t i a r ar rc, d ≠ .callTable t i a r ar rc)
+    (hnoCallInd : ∀ p a r ar rc, d ≠ .callInd p a r ar rc)
     (hnoRet : ∀ r, d ≠ .ret r)
     (h : AVM.dstep P d s = .next s₁) :
     s₁.frame.length = s.frame.length := by
   cases hd : d with
   | call fn a r => exact absurd hd (hnoCall fn a r)
   | callTable t i a r ar rc => exact absurd hd (hnoCallTbl t i a r ar rc)
+  | callInd p a r ar rc => exact absurd hd (hnoCallInd p a r ar rc)
   | ret r => exact absurd hd (hnoRet r)
   | br cond tgt =>
     cases cond <;> rw [hd] at h <;> simp only [AVM.dstep] at h <;>

@@ -24,10 +24,12 @@ def collectCalls (f : Fn) (useEarlyOpt : Bool := true) : List String :=
   let rec goExpr {rs : List Ty} : Expr (fun _ => Unit) (fun _ => Unit) rs → List String
     | .let_ _ k => goExpr (k (Tup.units _))
     | .roAddr _ k => goExpr (k ())
+    | .fnAddr _ k => goExpr (k ())
     | .load _ _ k => goExpr (k ())
     | .store _ _ k => goExpr k
     | .call g _ k _ => g :: goExpr (k (Tup.units _))
     | .callTable tbl _ _ k => tbl.targets ++ goExpr (k (Tup.units _))
+    | .callInd _ _ k => goExpr (k (Tup.units _))
     | .stackalloc _ _ (ts := ts) body k => goExpr (body () ()) ++ goExpr (k (Tup.units ts))
     | .exit _ _ => []
     | .jnz _ t e => goExpr t ++ goExpr e

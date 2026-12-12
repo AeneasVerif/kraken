@@ -64,6 +64,12 @@ private theorem toTFlat_callsOnlyIn {allowed : List SigEntry} {exits : List Sym}
   | let_ _ hk =>
     dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
     exact toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc _ nl
+  | roAddr _ hk =>
+    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
+    exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
+  | fnAddr _ hk =>
+    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
+    exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
   | load _ _ hk =>
     dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
     exact toTFlat_callsOnlyIn (hk nv ()) hc _ nl
@@ -74,6 +80,19 @@ private theorem toTFlat_callsOnlyIn {allowed : List SigEntry} {exits : List Sym}
     dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
     simp only [Bool.and_eq_true]
     exact ⟨contains_of_mem_sigEntry hc.1,
+      toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
+  | callTable _ _ _ hk =>
+    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
+    simp only [Bool.and_eq_true, List.all_eq_true]
+    exact ⟨fun f hf => contains_of_mem_sigEntry (hc.1 f hf),
+      toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
+  | callInd _ _ hk =>
+    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
+    exact toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc _ nl
+  | stackalloc _ _ hb hk =>
+    dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
+    simp only [Bool.and_eq_true]
+    exact ⟨toTFlat_callsOnlyIn (hb nv () 0 ()) hc.1 _ _,
       toTFlat_callsOnlyIn (hk (Tup.levels _ nv) (Tup.units _)) hc.2 _ nl⟩
   | jnz _ ht he =>
     dsimp only [toTFlat, Expr.callsOk, tflatCallsPred] at hc ⊢
@@ -228,6 +247,46 @@ private theorem interpFlat_append_left_rev {M₁ : Module} {fs₂ : List Fn}
       | some v =>
         rw [hop] at h
         exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m m' r hls htf h
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ =>
+      dsimp only [interpFlat] at h; cases h
+    | callTable tbl bs idx args k =>
+      simp only [tflatCallsPred, Bool.and_eq_true] at htf
+      dsimp only [interpFlat] at h ⊢
+      cases hi : evalArg vs idx with
+      | none => rw [hi] at h; cases h
+      | some vidx =>
+        cases ha : evalArgs vs args with
+        | none => rw [hi, ha] at h; cases h
+        | some vargs =>
+          rw [hi, ha] at h; dsimp only at h ⊢
+          cases hget : tbl.targets[vidx.toNat]? with
+          | none => rw [hget] at h; cases h
+          | some f =>
+            rw [hget] at h; dsimp only at h ⊢
+            have hf_keep := List.all_eq_true.mp htf.1 f (List.mem_of_getElem? hget)
+            cases hl : lookupFn { fns := M₁.fns ++ fs₂, externs := [], exits := [] } f _ bs with
+            | none => rw [hl] at h; cases h
+            | some calleeBody =>
+              rw [hl] at h; dsimp only at h ⊢
+              have hl1 := lookupFn_append_left_of_mem hnd hnd₁ (List.contains_iff_mem.mp hf_keep) hl
+              rw [hl1]; dsimp only
+              obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, hgn_body⟩ := lookupFn_some hl1
+              have hcal_ok : tflatCallsPred (fun g => (M₁.fns.map Fn.name).contains g)
+                  (reifyFunc calleeBody) = true := by
+                cases gn; dsimp only at hgn_nm hgn_as hgn_rs hgn_body
+                subst hgn_as hgn_rs hgn_body
+                simpa using hcalls_mod _ hgn
+              cases hc : interpFlat { fns := M₁.fns ++ fs₂, externs := [], exits := [] }
+                  fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
+              | outOfFuel => rw [hc] at h; cases h
+              | ub => rw [hc] at h; cases h
+              | exit _ _ _ => rw [hc] at h; cases h
+              | ok rets m1 =>
+                rw [hc] at h
+                rw [interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel [] (pushTup vargs [])
+                  (reifyFunc calleeBody) m m1 rets (fun _ hm => nomatch hm) hcal_ok hc]
+                exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m1 m' r
+                  hls htf.2 h
     | load t a k =>
       dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
       cases ha : evalArg vs a with

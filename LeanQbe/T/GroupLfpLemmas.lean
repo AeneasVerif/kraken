@@ -142,6 +142,7 @@ private theorem wp_label_mono_aux {Γ : Env} {rs : List Ty}
     rw [← trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun r hr => ih r r (hG.append r) hD m hr) h
   | roAddr _ _ _ => intro _ _ _ _ _ h; exact h
+  | fnAddr _ _ _ => intro _ _ _ _ _ h; exact h
   | load t ha _ ih =>
     intro Q X hG hD m ⟨v, hv, h⟩
     dsimp only [wp]
@@ -162,6 +163,7 @@ private theorem wp_label_mono_aux {Γ : Env} {rs : List Ty}
     dsimp only [wp]
     rw [← argRel_val hG hidx, ← trel_vals hG hargs]
     exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r r (hG.append r) hD m' (hP r m' hr), hE⟩
+  | callInd _ _ _ _ => intro _ _ _ _ _ h; exact h
   | @stackalloc _ _ size align _ _ _ k₁ _ _ _ ihb ihk =>
     intro Q X hG hD m ⟨hok, h⟩
     refine ⟨hok, fun p bs hal hlen m_all hm done hd₂ => ?_⟩

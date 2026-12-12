@@ -217,7 +217,7 @@ private theorem byteChunkValid_emitTFlat {rs : List Ty} :
       ByteChunkValid w.toChunk → ByteChunkValid (emitTFlat tf w).toChunk
   | .let_ op k, _, hw =>
     byteChunkValid_emitTFlat k _ (byteChunkValid_emitOp op _ (byteChunkValid_raw (by decide) hw))
-  | .roAddr _ k, _, hw =>
+  | .roAddr _ k, _, hw | .fnAddr _ k, _, hw =>
     byteChunkValid_emitTFlat k _ (byteChunkValid_sym (byteChunkValid_raw (by decide) hw))
   | .load _ _ k, _, hw =>
     byteChunkValid_emitTFlat k _
@@ -233,6 +233,9 @@ private theorem byteChunkValid_emitTFlat {rs : List Ty} :
     byteChunkValid_emitTFlat k _ (byteChunkValid_args (byteChunkValid_arg (byteChunkValid_tyList
       (byteChunkValid_tyList (byteChunkValid_emitSymList _ _
         (byteChunkValid_sym (byteChunkValid_raw (by decide) hw)))))))
+  | .callInd _ _ _ k, _, hw =>
+    byteChunkValid_emitTFlat k _ (byteChunkValid_args (byteChunkValid_arg (byteChunkValid_tyList
+      (byteChunkValid_tyList (byteChunkValid_raw (by decide) hw)))))
   | .stackalloc _ _ _ body k, _, hw =>
     byteChunkValid_emitTFlat k _ (byteChunkValid_emitTFlat body _ (byteChunkValid_tyList
       (byteChunkValid_varNat (byteChunkValid_varNat (byteChunkValid_raw (by decide) hw)))))
@@ -1211,7 +1214,7 @@ private theorem specInterpFlat_mono_local (fm : FlatModule) :
       cases h : specEvalOp vs op with
       | none => rfl
       | some r => rw [h] at hne; exact specInterpFlat_mono_local fm hf ls _ k m hne
-    | roAddr _ _ | ret _ | exit _ _ | hlt => rfl
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | ret _ | exit _ _ | hlt => rfl
     | load t a k =>
       dsimp only [specInterpFlat] at hne ⊢
       cases ha : specEvalArg vs a with
@@ -1558,7 +1561,8 @@ private theorem evalStraight_to_specInterpFlat (fm : FlatModule) (base : ArenaMe
     | some _ =>
       refine ⟨1, by simp [specInterpFlat, ha], ?_⟩
       dsimp only [specInterpFlat]; rw [ha]; exact ⟨rfl, rfl, rfl, hmem, hpl⟩
-  | .hlt, _, _, _, _, _, _, _, _, _ =>
+  | .hlt, _, _, _, _, _, _, _, _, _ | .fnAddr _ _, _, _, _, _, _, _, _, _, _
+  | .callInd _ _ _ _, _, _, _, _, _, _, _, _, _ =>
     ⟨1, by simp [specInterpFlat], by simp [evalStraight, specInterpFlat, BackedgeResult.Refines]⟩
   | .group bodies k, ls, vs, sa, m, hls, hno, hmem, hpl, hne => by
     simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno; dsimp only [evalStraight] at hne ⊢
@@ -1694,6 +1698,8 @@ public theorem specInterpFlat_to_interpBackedge (fm : FlatModule) (base : ArenaM
     | roAddr sym _ =>
       have hro : sa.lookupRoAddr sym = none := by unfold SpecArena.lookupRoAddr; rw [hpl.1]; rfl
       simp [interpBackedge, evalStraight, hro, specInterpFlat, BackedgeResult.Refines]
+    | fnAddr _ _ | callInd _ _ _ _ =>
+      simp [interpBackedge, evalStraight, specInterpFlat, BackedgeResult.Refines]
     | load t a k =>
       dsimp only [interpBackedge, evalStraight, specInterpFlat] at hne ⊢
       cases ha : specEvalArg vs a with
@@ -2237,7 +2243,7 @@ private theorem specInterpFlat_eq_interpFlat {M : Module} (hnd : M.namesNodup) :
       dsimp only [specInterpFlat, interpFlat]; rw [hevalOp]
       cases evalOp vs op with
       | none => rfl | some r => exact specInterpFlat_eq_interpFlat hnd fuel ls (pushTup r vs) k m
-    | roAddr _ _ | stackalloc _ _ _ _ _ | hlt => rfl
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ | hlt => rfl
     | load t a k =>
       dsimp only [specInterpFlat, interpFlat]; rw [hevalArg]
       cases evalArg vs a with

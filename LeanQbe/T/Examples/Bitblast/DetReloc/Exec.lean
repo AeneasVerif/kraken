@@ -147,7 +147,7 @@ private theorem bv_solve_bytes_of_wp_aux {M : Module}
   dsimp only [Func.wp, Func.renorm, denoteFunc] at hren
   obtain ⟨fuel, res, hrun, hne, hok⟩ :=
     wp_terminates_flat (envTerminates_runEnv M) Q (fun _ _ _ _ => False)
-      (reifyFunc Driver.bv_solve_bytes_body) [] [] (pushTup args []) m .nil hren
+      (reifyFunc Driver.bv_solve_bytes_body) (by t_kernel_rfl) [] [] (pushTup args []) m .nil hren
   cases res with
   | outOfFuel => exact False.elim (hne rfl)
   | ub => exact False.elim hok

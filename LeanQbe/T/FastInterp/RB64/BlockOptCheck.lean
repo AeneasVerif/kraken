@@ -147,6 +147,7 @@ def stepSymCore (ins : CoreOp) (st : SymState) : Option SymState :=
   | .mov d a => some (st.set1 d (g a))
   | .movi d imm => some (st.set1 d (.imm imm))
   | .stackAddr d off => some (st.set1 d (mkAdd .sp (.imm off.toUInt64)))
+  | .roAddr d off => some (st.doPure1 d (.roAddr off))
   | .neg d a => some (st.doPure1 d (.pure1 .neg (g a)))
   | .not d a => some (st.doPure1 d (.pure1 .not (g a)))
   | .sextb d a => some (st.doPure1 d (.pure1 .sextb (g a)))
@@ -176,7 +177,8 @@ def stepSymCore (ins : CoreOp) (st : SymState) : Option SymState :=
   | .subb d0 d1 a b c => some (st.doPure2 d0 d1 (.subb (g a) (g b) (g c)))
   | .umulw d0 d1 a b => some (st.doPure2 d0 d1 (.umulw (g a) (g b)))
   | .jmp _ | .beqz _ _ | .bnez _ _ | .beq _ _ _ | .bne _ _ _
-  | .bltu _ _ _ | .bgeu _ _ _ | .bcall _ _ _ | .bcallt _ _ _ _ _ _ | .bret _ | .trap => none
+  | .bltu _ _ _ | .bgeu _ _ _ | .bcall _ _ _ | .bcallt _ _ _ _ _ _ | .bcalli _ _ _ _ _
+  | .bret _ | .trap => none
 
 /-- Symbolically execute one `OptOp`. -/
 def stepSymOpt (ins : OptOp) (st : SymState) : SymState :=
@@ -267,6 +269,8 @@ inductive SymExit where
   | call (callOff : Nat) (st : SymState) (fnIdx : UInt32) (argBase retBase : Slot)
   | callTable (callOff : Nat) (st : SymState) (tblIdx : UInt32)
       (idxSlot argBase retBase : Slot) (arity retCount : UInt16)
+  | callInd (callOff : Nat) (st : SymState)
+      (ptrSlot argBase retBase : Slot) (arity retCount : UInt16)
   | ret (retOff : Nat) (st : SymState) (resBase : Slot)
   | trap
 
@@ -308,6 +312,8 @@ def runSymSrcAux (src : Array Instr) (sync : Array (Option Nat)) :
             some (.call cur st fnIdx argBase retBase)
           | .core (.bcallt tblIdx idxSlot argBase retBase arity retCount) =>
             some (.callTable cur st tblIdx idxSlot argBase retBase arity retCount)
+          | .core (.bcalli ptrSlot argBase retBase arity retCount) =>
+            some (.callInd cur st ptrSlot argBase retBase arity retCount)
           | .core (.bret resBase) =>
             some (.ret cur st resBase)
           | .core .trap =>
@@ -335,7 +341,8 @@ def computeDstLeaders (dst : Array Instr) (sync : Array (Option Nat) := #[]) : A
         | some tgt => ld.setIfInBounds tgt.toNat true
         | none => ld
       let endsBlk := ins.isTerminator || ins.tgt?.isSome ||
-        (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome
+        (instrCallInfo? ins).isSome || (instrCallTableInfo? ins).isSome ||
+        (instrCallIndInfo? ins).isSome
       let ld2 := if endsBlk && k + 1 < dst.size then ld1.setIfInBounds (k + 1) true else ld1
       go (k + 1) ld2
     else ld
@@ -370,6 +377,8 @@ def runSymDstAux (dst : Array Instr) (dstLeaders : Array Bool) :
             some (.call cur st fnIdx argBase retBase)
           | .core (.bcallt tblIdx idxSlot argBase retBase arity retCount) =>
             some (.callTable cur st tblIdx idxSlot argBase retBase arity retCount)
+          | .core (.bcalli ptrSlot argBase retBase arity retCount) =>
+            some (.callInd cur st ptrSlot argBase retBase arity retCount)
           | .core (.bret resBase) =>
             some (.ret cur st resBase)
           | .core .trap =>
@@ -540,6 +549,21 @@ def checkBlockAt (fns : Array FnInfo) (fn : FnInfo) (src dst : Array Instr)
       checkCallSavedEq ns entryLive (liveBits.getD (kCall + 1) #[])
         retBase.toNat retCount.toNat stSrc stDst
     | _ => false
+  | some (.callInd kCall stSrc ptrSlot argBase retBase arity retCount) =>
+    match runSymDstAux dst dstLeaders dstFuel j false initSt with
+    | some (.callInd jCall stDst ptrSlot' argBase' retBase' arity' retCount') =>
+      let ePtrS := stSrc.get ptrSlot
+      let ePtrD := stDst.get ptrSlot'
+      argBase == argBase' && retBase == retBase' &&
+      arity == arity' && retCount == retCount' &&
+      kCall + 1 < src.size && jCall + 1 < dst.size &&
+      sync.getD (kCall + 1) none == some (jCall + 1) &&
+      checkEventsEq entryLive stSrc stDst &&
+      ePtrS == ePtrD && ePtrS.allSlotsLive entryLive &&
+      checkSliceSlotsEq entryLive argBase.toNat argBase'.toNat arity.toNat stSrc stDst &&
+      checkCallSavedEq ns entryLive (liveBits.getD (kCall + 1) #[])
+        retBase.toNat retCount.toNat stSrc stDst
+    | _ => false
   | some (.ret _ stSrc resBase) =>
     match runSymDstAux dst dstLeaders dstFuel j false initSt with
     | some (.ret _ stDst resBase') =>
@@ -595,6 +619,7 @@ def checkProgOpt (P P' : Prog) (certs : Array FnOptCert) : Bool :=
   P'.wf && P'.closed &&
   P'.fnNames == P.fnNames &&
   P'.callTables == P.callTables &&
+  P'.roBase == P.roBase &&
   checkSameStackMeta P P' &&
   P'.fns.size == P.fns.size &&
   certs.size == P.fns.size &&

@@ -99,6 +99,9 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
       · exact hres
       · exact (hc t' lv₁ lv₂ htail).mono (CtxExtends.cons (i64, .normal) Γ)
     exact ih nv₁ (castArgBits h64w.symm (.var Γ.length), ()) (nv₁ + 1) nl₁ hc' hd hs hrs
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ hs _
+    rw [toTFlat_fnAddr] at hs; cases hs
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_load] at hs
@@ -177,6 +180,9 @@ theorem legalExpr_isLegal_tables_wf (target : LegalTarget) (hv : target.valid = 
       exact ih (Tup.levels bs nv₁)
         (splitParams target bs (Tup.levels (target.legalSig bs) Γ.length))
         (nv₁ + bs.length) nl₁ (CLegal.pushSplit target hv hc bs hs.1.2 _) hd hs.2 hrs
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ hs _
+    rw [toTFlat_callInd] at hs; cases hs
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_stackalloc] at hs

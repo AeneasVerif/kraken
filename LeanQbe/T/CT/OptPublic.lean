@@ -241,6 +241,7 @@ def optPublicWalk (prof : DoitProfile) (cfg : OptPublicCfg)
   match tf with
   | .let_ op k => optPublicWalkLetRest prof cfg pubEnv blkPub op k plan
   | .roAddr sym k => .roAddr sym (optPublicWalk prof cfg (true :: pubEnv) blkPub k plan.seqK)
+  | .fnAddr sym k => .fnAddr sym (optPublicWalk prof cfg (true :: pubEnv) blkPub k plan.seqK)
   | .load t a k =>
     if cfg.ctScan then
       match matchCtScanRoot? prof pubEnv t a k plan with
@@ -262,6 +263,10 @@ def optPublicWalk (prof : DoitProfile) (cfg : OptPublicCfg)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args
       (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
+  | .callInd fn bs args k =>
+    .callInd fn bs args
+      (optPublicWalk prof cfg (pushRepeatedBool bs false (markArgPublic pubEnv fn))
+        blkPub k plan.seqK)
   | .stackalloc sz al ts body k =>
     .stackalloc sz al ts (optPublicWalk prof cfg (false :: pubEnv) [[]] body plan.branchT)
       (optPublicWalk prof cfg (pushRepeatedBool ts false pubEnv) blkPub k plan.branchE)
@@ -599,6 +604,10 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     dsimp only [noVarRangeTFlat] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTFlat_collapseTFlat (d + 1) count k h]
+  | .fnAddr _ k, h => by
+    dsimp only [noVarRangeTFlat] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftTFlat_collapseTFlat (d + 1) count k h]
   | .load _ a k, h => by
     simp only [noVarRangeTFlat, Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
@@ -617,6 +626,12 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     simp only [noVarRangeTFlat, Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count idx h.1.1,
+      shiftTupAbove_collapseArgs d count args h.1.2,
+      shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
+  | .callInd fn bs args k, h => by
+    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
+    rw [shiftArgAbove_collapseArg d count fn h.1.1,
       shiftTupAbove_collapseArgs d count args h.1.2,
       shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
   | .stackalloc _ _ ts body k, h => by
@@ -1723,8 +1738,9 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
                   rw [hstepPre]; dsimp only [stepLetRestSim]
                   simp only [hsc, hmB, hc0, hpick, T', F', hnof, Bool.false_eq_true, ↓reduceIte])
                 hcbs hw
-      | let_ _ _ | roAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _ | callTable _ _ _ _ _
-      | stackalloc _ _ _ _ _ | jump _ _ | ret _ | exit _ _ | hlt | group _ _ =>
+      | let_ _ _ | roAddr _ _ | fnAddr _ _ | load _ _ _ | store _ _ _ | call _ _ _ _
+      | callTable _ _ _ _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ | jump _ _ | ret _
+      | exit _ _ | hlt | group _ _ =>
         exact fallback fun _ => by dsimp only [stepLetRestSim]; simp only [hsc, hmB, ↓reduceIte]
   · have hscf := Bool.eq_false_iff.mpr hsc
     simp only [hscf, Bool.false_eq_true, ↓reduceIte]
@@ -1790,7 +1806,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       exact sim_optPublicWalkLetRest prof cfg σCal R Q X ih0 op k hbK plan pubEnv blkPub
         hchk vs pv hm benv ls₁ ls₂ hls m tr_src tr_tgt (fun _ => rfl) hcbs hw
-    | roAddr _ _ => dsimp only; exact False.elim hw
+    | roAddr _ _ | fnAddr _ _ => dsimp only; exact False.elim hw
     | load t a k =>
       dsimp only
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
@@ -1964,6 +1980,10 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
               simp [tr_c_tgt, List.append_assoc]
             rw [heq_src] at hx₀; rw [heq_tgt]
             exact hx₀ _ (hcbs _ _ (.callTableExit (splitAtMatchingRet_exitTrace hexCal)))
+    | callInd fn _ args _ =>
+      dsimp only [denote] at hw
+      cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+        simp only [hf, ha] at hw <;> exact False.elim hw
     | stackalloc sz al ts body k =>
       dsimp only
       have hbB : nodeCountTFlat body ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega

@@ -144,6 +144,13 @@ private theorem licmSweepFlat_both :
       exact congrArg (TFlat.roAddr sym)
         (ih (outD' := 0) (_, next + 1, env.insert next ⟨i64, outD⟩, tbl, outD + 1) (.cons hΓ)
           (hm.cons i64 (outD, next)) hk),
+    fun ⟨plan, next, env, tbl, outD⟩ sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote, licmSweepFlat]
+      rw [licmSweep.eq_def]; dsimp only [toTFlat]
+      exact congrArg (TFlat.fnAddr sym)
+        (ih (outD' := 0) (_, next + 1, env.insert next ⟨i64, outD⟩, tbl, outD + 1) (.cons hΓ)
+          (hm.cons i64 (outD, next)) hk),
     fun ⟨plan, next, env, tbl, outD⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote, licmSweepFlat]
@@ -169,6 +176,16 @@ private theorem licmSweepFlat_both :
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
       rw [licmSweep.eq_def]; dsimp only [toTFlat]
       exact congrArg (TFlat.callTable ctbl bs _ _)
+        (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD), tbl,
+            outD + bs.length) (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (freshGVals bs (Tup.levels bs outD) next)) hk),
+    fun ⟨plan, next, env, tbl, outD⟩ fn bs args k hΓ _ _ hm hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote, licmSweepFlat]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
+      rw [licmSweep.eq_def]; dsimp only [toTFlat]
+      exact congrArg (TFlat.callInd _ bs _)
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD), tbl,
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (freshGVals bs (Tup.levels bs outD) next)) hk),
@@ -301,6 +318,13 @@ private theorem roSweepFlat_both :
       exact congrArg (TFlat.roAddr sym)
         (ih (outD' := 0) (_, next + 1, env.insert next ⟨i64, outD⟩, outD + 1)
           (.cons hΓ) (hm.cons i64 outD) hk),
+    fun ⟨plan, next, env, outD⟩ sym k hΓ _ _ hm hwf ih => by
+      have hk := wf_fnAddr hwf
+      dsimp only [denote, roSweepFlat]
+      rw [roSweep.eq_def]; dsimp only [toTFlat]
+      exact congrArg (TFlat.fnAddr sym)
+        (ih (outD' := 0) (_, next + 1, env.insert next ⟨i64, outD⟩, outD + 1)
+          (.cons hΓ) (hm.cons i64 outD) hk),
     fun ⟨plan, next, env, outD⟩ t a k hΓ _ _ hm hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]; dsimp only
@@ -344,6 +368,16 @@ private theorem roSweepFlat_both :
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
       rw [roSweep.eq_def]; dsimp only [toTFlat]
       exact congrArg (TFlat.callTable ctbl bs _ _)
+        (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD),
+            outD + bs.length) (CtxTypes.push _ hΓ)
+          (trieCtxMatch_insertTupEnv hm (Tup.levels bs outD)) hk),
+    fun ⟨plan, next, env, outD⟩ fn bs args k hΓ _ _ hm hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf
+      dsimp only [denote, roSweepFlat]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hm fn hf,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only
+      rw [roSweep.eq_def]; dsimp only [toTFlat]
+      exact congrArg (TFlat.callInd _ bs _)
         (ih (outD' := 0) (_, next + bs.length, envInsertTup env next (Tup.levels bs outD),
             outD + bs.length) (CtxTypes.push _ hΓ)
           (trieCtxMatch_insertTupEnv hm (Tup.levels bs outD)) hk),

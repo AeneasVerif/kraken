@@ -291,6 +291,7 @@ private theorem spliceNoRet_supportsSource (target : LegalTarget) {calleeRs call
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -304,6 +305,7 @@ private theorem spliceNoRet_supportsSource (target : LegalTarget) {calleeRs call
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
   | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
+  | callInd _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ _ _ ihb ihk =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -343,6 +345,7 @@ private theorem spliceRet_supportsSource (target : LegalTarget) {calleeRs caller
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -356,6 +359,7 @@ private theorem spliceRet_supportsSource (target : LegalTarget) {calleeRs caller
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact bool_and_keep_left hs (ih _ _ _ _ _ _)
   | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
+  | callInd _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ hb _ _ ihk =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -395,6 +399,7 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -428,6 +433,7 @@ private theorem inlineExpr_supportsSource (target : LegalTarget) {cands : List F
                 (hwf_fn (Arg K) K KL KL args₁ (Tup.levels fn.as 0))
                 nv₁ (nl₁ + 1) fn.as.length 0 hsupp_fn.2⟩
   | callTable _ _ _ _ _ => intro _ _ _ _ hs; cases hs
+  | callInd _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ _ _ ihb ihk =>
       intro nv₁ nl₁ nv₂ nl₂ hs
       dsimp only [inlineExpr, toTFlat, TFlat.supportsSource] at hs ⊢

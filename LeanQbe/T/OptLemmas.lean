@@ -328,12 +328,14 @@ private theorem wfCheck_mergeRetsAux {rs : List Ty} (consts : List (Tup Val rs))
     (∀ off, off < consts.length → listGet? Δ' (baseIdx + off) = some []) →
     (∀ i us, i < Δ.length → listGet? Δ i = some us → listGet? Δ' i = some us) →
     (tf.mergeRetsAux baseIdx consts).wfCheck Γ Δ' = true
-  | .roAddr _ k, _, _, _, _, hwf, hex, hcs, hpre =>
+  | .roAddr _ k, _, _, _, _, hwf, hex, hcs, hpre
+  | .fnAddr _ k, _, _, _, _, hwf, hex, hcs, hpre =>
     wfCheck_mergeRetsAux consts k _ hwf hex hcs hpre
   | .let_ _ k, _, _, _, _, hwf, hex, hcs, hpre | .load _ _ k, _, _, _, _, hwf, hex, hcs, hpre
   | .store _ _ k, _, _, _, _, hwf, hex, hcs, hpre
   | .call _ _ _ k _, _, _, _, _, hwf, hex, hcs, hpre
-  | .callTable _ _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre => by
+  | .callTable _ _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre
+  | .callInd _ _ _ k, _, _, _, _, hwf, hex, hcs, hpre => by
     dsimp only [TFlat.wfCheck, TFlat.mergeRetsAux] at hwf ⊢
     simp only [Bool.and_eq_true] at hwf ⊢
     exact ⟨hwf.1, wfCheck_mergeRetsAux consts k _ hwf.2 hex hcs hpre⟩
@@ -507,6 +509,7 @@ private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     exact Op.wp_mono (fun xs =>
       mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push xs hG) hΔ hwf.2 hex hc hpre m) h
   | .roAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => False.elim h
+  | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, _, h => False.elim h
   | .load t a k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre, m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     obtain ⟨a', ha⟩ := Option.isSome_iff_exists.1 (denoteArg_isSome_of_checkArg hG hwf.1)
@@ -540,6 +543,10 @@ private theorem mergeRetsAux_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     exact ⟨f, hf, P, E, hG', fun r m' hr =>
       mergeRetsAux_wp consts hexitQ k baseIdx (CtxTypes.push r hG) hΔ hwf.2 hex hc hpre m'
         (hP r m' hr), hE⟩
+  | .callInd fn _ args _, _, _, vs, _, _, _, _, _, _, _, _, _, _, h => by
+    dsimp only [denote] at h
+    cases hf : denoteArg vs fn <;> cases ha : denoteArgs vs args <;>
+      simp only [hf, ha] at h <;> exact False.elim h
   | .stackalloc size align ts body k, _, _, vs, ls, ls', baseIdx, hG, hΔ, hwf, hex, hc, hpre,
       m, h => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -1287,6 +1294,10 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
     exact ih nv () (nv + 1) nl _ ls hc
+  | fnAddr _ _ ih =>
+    intro nv nl vs ls hc
+    dsimp only [toTFlat, denote]
+    exact ih nv () (nv + 1) nl _ ls hc
   | load _ _ _ ih =>
     intro nv nl vs ls hc
     dsimp only [toTFlat, denote]
@@ -1314,6 +1325,16 @@ theorem denote_toTFlat_callsOk {allowed : List SigEntry} {exits : List Sym} {rs 
       | none => trivial
       | some _ =>
         exact ⟨hf, ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc⟩
+  | callInd _ _ _ ih =>
+    intro nv nl vs ls hc
+    dsimp only [toTFlat, denote]
+    cases denoteArg vs _ with
+    | none => trivial
+    | some _ =>
+      cases denoteArgs vs _ with
+      | none => trivial
+      | some _ =>
+        exact ih (Tup.levels _ nv) (Tup.units _) (nv + _) nl _ ls hc
   | stackalloc _ _ _ _ ihb ihk =>
     intro nv nl vs ls ⟨hb, hk⟩
     dsimp only [toTFlat, denote, Expr.callsOk]

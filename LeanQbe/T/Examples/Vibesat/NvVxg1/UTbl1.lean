@@ -253,8 +253,10 @@ theorem okLeaf_112 : UTblOkAt vibesatHostModule vibesatSigs 0 112 (.leaf uf_112)
   (.var 1) (.var 0) (.let2 (.add .w64) (.var 0) (.imm 136) (.let2 (.cmp .ult .w64) (.var 13) (.var
   0) (.jnz (.var 0) (.group [(.group [(.jump 2 [(.var 2), (.var 1), (.var 0)])] (.let2 (.mul .w64)
   (.var 25) (.imm 40) (.let2 (.add .w64) (.var 1) (.var 0) (.let2 (.add .w64) (.var 0) (.imm 136)
-  (.let2 (.cmp .ult .w64) (.var 19) (.var 0) (.jnz (.var 0) (.jump 0 [(.imm 0), (.imm 0), (.var
-  18)]) (.jump 0 [(.var 17), (.var 5), (.var 4)])))))))] (.let2 (.cmp .ugt .w64) (.var 10) (.imm
+  (.let2 (.cmp .ult .w64) (.var 19) (.var 0) (.jnz (.var 0) (.let2 (.cmp .uge .w64) (.var 20)
+  (.imm 8192) (.jnz (.var 0) (.let2 (.add .w64) (.var 36) (.imm 760) (.store 8 (.imm 1) (.var 0)
+  (.ret [(.imm 0)]))) (.jump 0 [(.imm 0), (.imm 0), (.var 19)]))) (.jump 0 [(.var 17), (.var 5),
+  (.var 4)])))))))] (.let2 (.cmp .ugt .w64) (.var 10) (.imm
   8388608) (.jnz (.var 0) (.let1 (.sext .w32 .w64) (.imm 2) (.let2 (.shl .w64) (.var 13) (.var 0)
   (.let2 (.add .w64) (.var 15) (.var 0) (.let1 (.sext .w32 .w64) (.imm 2) (.let2 (.shl .w64) (.imm
   8388608) (.var 0) (.let2 (.add .w64) (.var 2) (.var 0) (.jump 0 [(.imm 8388608), (.var

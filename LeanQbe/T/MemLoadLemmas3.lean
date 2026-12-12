@@ -42,8 +42,9 @@ theorem memLoadSweep_blockSeed {V : Ty → Type} {L : List Ty → Type} {rs : Li
 theorem MemSumTree.noSeed_eq {rs : List Ty} :
     ∀ (next nl : Nat) (bo : BaseOffMap) (ic : List SymImmEntry) (e : Expr K KL rs),
       (analyzeMem next nl bo ic e).2.2.noSeed = true
-  | _, _, _, _, .let_ _ _ | _, _, _, _, .roAddr _ _ | _, _, _, _, .load _ _ _
-  | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ _ | _, _, _, _, .callTable _ _ _ _
+  | _, _, _, _, .let_ _ _ | _, _, _, _, .roAddr _ _ | _, _, _, _, .fnAddr _ _
+  | _, _, _, _, .load _ _ _ | _, _, _, _, .store _ _ _ | _, _, _, _, .call _ _ _ _
+  | _, _, _, _, .callTable _ _ _ _ | _, _, _, _, .callInd _ _ _
   | _, _, _, _, .stackalloc _ _ _ _
   | _, _, _, _, .jnz _ _ _ | _, _, _, _, .jump _ _
   | _, _, _, _, .ret _ | _, _, _, _, .exit _ _ | _, _, _, _, .hlt
@@ -165,6 +166,7 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
   | next, nl, bo, ic, .let_ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + _) nl _ ic _ inv lvl rt hf hsp
   | next, nl, bo, ic, .roAddr _ _, inv, lvl, rt, hf, hsp
+  | next, nl, bo, ic, .fnAddr _ _, inv, lvl, rt, hf, hsp
   | next, nl, bo, ic, .load _ _ _, inv, lvl, rt, hf, hsp =>
     analyzeMem_reach_sum (next + 1) nl bo ic _ inv lvl rt hf hsp
   | next, nl, bo, ic, .store _ _ k, inv, lvl, rt, hf, hsp => by
@@ -175,6 +177,7 @@ theorem analyzeMem_reach_sum {rs : List Ty} :
       ⟨hw, analyzeMem_reach_sum next nl bo _ k inv lvl rt' hrt' hsp'⟩
   | _, _, _, _, .call _ _ _ _, _, _, _, hf, hsp
   | _, _, _, _, .callTable _ _ _ _, _, _, _, hf, hsp
+  | _, _, _, _, .callInd _ _ _, _, _, _, hf, hsp
   | _, _, _, _, .stackalloc _ _ _ _, _, _, _, hf, hsp => by
     dsimp only [analyzeMem] at hf hsp; rw [trieMap_find?] at hf
     rcases Option.map_eq_some_iff.1 hf with ⟨_, _, rfl⟩; exact fun e he => False.elim (hsp e he)
@@ -1003,6 +1006,14 @@ private theorem memLoad_wp_aux {Γ : Env} {rs : List Ty}
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
     rcases hw2.rhs_roAddr with ⟨_, rfl, _⟩
+    exact False.elim hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    rcases hw2.rhs_fnAddr with ⟨_, rfl, _⟩
+    exact False.elim hw
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw
+    rcases hw2.rhs_callInd with ⟨_, _, _, rfl, _, _, _⟩
     exact False.elim hw
   | hlt =>
     intro _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ e₂ hwk hw2 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hw

@@ -296,42 +296,6 @@ private theorem vibesat_earlyExit_moduleOk {wm : WModule} (hv : validateModule w
       (by c0_hstraight; exact hQ)
   · exact nomatch hfalse.2
 
-public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule wm = true)
-    (haux : wm.auxBytes = 0)
-    {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
-    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
-    (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
-    (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
-    (hty : (wm.types[wf.typeIdx]?).getD {} =
-      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
-    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
-    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
-    {cnfPtr workPtr fuel : BitVec 64} {cnfLen wlen : Nat} {m : Mem 64}
-    (hcond : fuel = 0#64 ∨ (workPtr.toNat % 8 = 0 ∧ wlen < 3456)) :
-    detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes
-      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m =
-      ((0#64, ()), m) := by
-  have hModOk :=
-    vibesat_earlyExit_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
-  have hsig_mem : ("vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈
-      (vibesatLinkedMod topoMod).sigs :=
-    List.mem_append_left _ (List.mem_map_of_mem (fnVibesatSolveBytes_mem (topoMod := topoMod)))
-  have hspec : Env.ofModule (vibesatLinkedMod topoMod)
-      (Env.ofTable [⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
-        earlyExitSpec, true⟩])
-      "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
-      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m
-      (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
-    refine ⟨hsig_mem, Or.inl ⟨⟨rfl, rfl, rfl⟩, ?_, ⟨rfl, rfl⟩⟩⟩
-    rcases hcond with rfl | ⟨hal, hlt⟩
-    · exact .inl rfl
-    · refine .inr ⟨hal, ?_⟩
-      rw [BitVec.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hlt
-  have hwp := hModOk.ofModule.wp_mem (fnVibesatSolveBytes_mem (topoMod := topoMod)) hspec
-  obtain ⟨_, res, m', hrun, hok⟩ :=
-    interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
-  rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
-
 private theorem vibesatTailOpsDet :
     (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) =
       true := by
@@ -352,6 +316,45 @@ public theorem vibesatLinkedMod_opsDet {topoMod : Module} (hops_g : topoMod.opsD
           dsimp only [vibesatHostModule]; rw [vibesatHostFns_split]
           exact List.mem_append_right _ htl))
         (List.all_eq_true.mp vibesatTailOpsDet fn htl)
+
+public theorem vibesat_solve_bytes_early_eq {wm : WModule} (hv : validateModule wm = true)
+    (haux : wm.auxBytes = 0)
+    {topoMod : Module} (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
+    (hacyc : topoMod.checkAcyclic = true) (hext : topoMod.externs = [])
+    (hexits : topoMod.exits = []) {wf : WFunc} (hwf : wf ∈ wm.funcs)
+    (hnm : wf.name = "vibesat_wasm_xorgauss") (hmem : wm.memory.isSome = true)
+    (hty : (wm.types[wf.typeIdx]?).getD {} =
+      { params := [WValTy.i32, WValTy.i32, WValTy.i32], results := [WValTy.i32] })
+    (hfEntry : lowerFn wm wf ∈ topoMod.fns)
+    (hnd : ((topoMod.fns ++ vibesatHostFns).map Fn.name).Nodup)
+    (hops_g : topoMod.opsDet = true)
+    {cnfPtr workPtr fuel : BitVec 64} {cnfLen wlen : Nat} {m : Mem 64}
+    (hcond : fuel = 0#64 ∨ (workPtr.toNat % 8 = 0 ∧ wlen < 3456)) :
+    detOutcome (vibesatLinkedMod topoMod) fnVibesatSolveBytes
+      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m =
+      ((0#64, ()), m) := by
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
+  have hModOk :=
+    vibesat_earlyExit_moduleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd
+  have hsig_mem : ("vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈
+      (vibesatLinkedMod topoMod).sigs :=
+    List.mem_append_left _ (List.mem_map_of_mem (fnVibesatSolveBytes_mem (topoMod := topoMod)))
+  have hspec : Env.ofModule (vibesatLinkedMod topoMod)
+      (Env.ofTable [⟨"vibesat_solve_bytes", [i64, i64, i64, i64, i64], [i64],
+        earlyExitSpec, true⟩])
+      "vibesat_solve_bytes" [i64, i64, i64, i64, i64] [i64]
+      (cnfPtr, BitVec.ofNat 64 cnfLen, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m
+      (fun r m' => r = (0#64, ()) ∧ m' = m) (fun _ _ _ _ => False) := by
+    refine ⟨hsig_mem, Or.inl ⟨⟨rfl, rfl, rfl⟩, ?_, ⟨rfl, rfl⟩⟩⟩
+    rcases hcond with rfl | ⟨hal, hlt⟩
+    · exact .inl rfl
+    · refine .inr ⟨hal, ?_⟩
+      rw [BitVec.toNat_ofNat]; exact Nat.lt_of_le_of_lt (Nat.mod_le _ _) hlt
+  have hwp := hModOk.ofModule.wp_mem (fnVibesatSolveBytes_mem (topoMod := topoMod)) hspec
+  obtain ⟨_, res, m', hrun, hok⟩ :=
+    interpFn_terminates_of_wp hModOk rfl (fnVibesatSolveBytes_mem (topoMod := topoMod)) hwp
+  rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
 
 public theorem runEnv_vibesat_moduleOk {wm : WModule} (hv : validateModule wm = true)
     (haux : wm.auxBytes = 0)
@@ -1449,6 +1452,16 @@ public theorem vibesat_solve_bytes_wasm_reloc_canon {wm : WModule} {topoMod : Mo
   have hwp₂ := mk_spec inPtr₂ workPtr₂ hbuf₂ hdj₂ hm₂_inv
   have hDetOk₁ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₁
   have hDetOk₂ := vibesatDetModuleOk hv haux hsub hacyc hext hexits hwf hnm hmem hty hfEntry hnd ρ₂
+  have hops_g : topoMod.opsDet = true := by
+    rw [Module.opsDet, List.all_eq_true]
+    intro fn hfn
+    have hall := List.all_eq_true.mp hGuestChk fn hfn
+    dsimp only [Fn.relocCheckTbl] at hall
+    cases hlk : guestTbl.lookup fn.name with
+    | none => rw [hlk] at hall; cases hall
+    | some sig => rw [hlk] at hall; exact Fn.opsDet_of_relocCheck hall
+  haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
+    ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨⟨hvp10, wOut₁, hw1_len, hm1_out⟩, _, _⟩ :=
     detOutcome_spec hDetOk₁ rfl (fnVibesatSolveBytesWasm_mem (topoMod := topoMod)) hwp₁
   obtain ⟨⟨_, wOut₂, hw2_len, hm2_out⟩, _, _⟩ :=

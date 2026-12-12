@@ -199,7 +199,7 @@ private theorem fullM6HdrDesc_target_lt3 {r q target : Nat} {sd : StructDesc}
     (hr : r < 3) (hsd : kissatRelocCfg.struct? r = some sd)
     (ht : match sd.slotKind q with
       | .ptr rr _ | .ptrSlack rr _ | .optPtr rr _ => rr = target
-      | .scal => False) : target < 3 := by
+      | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => False) : target < 3 := by
   match r with
   | 0 | 2 => cases hsd
   | 1 =>
@@ -211,12 +211,34 @@ private theorem fullM6HdrDesc_target_lt3 {r q target : Nat} {sd : StructDesc}
     have hall : (List.range 432).all (fun i =>
         match fullM6HdrDesc.slotKind i with
         | .ptr rr _ | .optPtr rr _ | .ptrSlack rr _ => decide (rr < 3)
-        | .scal => true) = true := by t_kernel_rfl
+        | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => true) = true := by t_kernel_rfl
     have hmem := List.all_eq_true.mp hall q (List.mem_range.mpr hq_lt)
     cases hsk : fullM6HdrDesc.slotKind q with
-    | scal => rw [hsk] at ht; cases ht
+    | scal | codePtr _ _ _ | optCodePtr _ _ _ => rw [hsk] at ht; cases ht
     | ptr rr nn | ptrSlack rr nn | optPtr rr nn =>
       rw [hsk] at ht hmem; subst ht; exact decide_eq_true_eq.mp hmem
+  | n + 3 => exact False.elim (by omega)
+
+private theorem fullM6HdrDesc_no_codePtr {r q : Nat} {sd : StructDesc}
+    (hr : r < 3) (hsd : kissatRelocCfg.struct? r = some sd) :
+    match sd.slotKind q with
+    | .codePtr _ _ _ | .optCodePtr _ _ _ => False
+    | _ => True := by
+  match r with
+  | 0 | 2 => cases hsd
+  | 1 =>
+    have : sd = fullM6HdrDesc := Option.some.inj hsd.symm
+    subst this
+    by_cases hq_lt : q < 432
+    · have hall : (List.range 432).all (fun i =>
+          match fullM6HdrDesc.slotKind i with
+          | .codePtr _ _ _ | .optCodePtr _ _ _ => false
+          | _ => true) = true := by t_kernel_rfl
+      have hmem := List.all_eq_true.mp hall q (List.mem_range.mpr hq_lt)
+      cases hsk : fullM6HdrDesc.slotKind q <;> simp [hsk] at hmem ⊢
+    · have hno : ¬(8 * q + 8 ≤ fullM6HdrDesc.size) := by dsimp [fullM6HdrDesc]; omega
+      have hsc : fullM6HdrDesc.slotKind q = .scal := by unfold StructDesc.slotKind; simp [hno]
+      rw [hsc]; trivial
   | n + 3 => exact False.elim (by omega)
 
 public theorem memRel_kissat_lift_012 {ρ₁ ρ₂ p₁ p₂ : Placement} {m₁ m₂ : Mem 64}
@@ -238,10 +260,13 @@ public theorem memRel_kissat_lift_012 {ρ₁ ρ₂ p₁ p₂ : Placement} {m₁ 
       rw [← hb1 r hr] at hl1; rw [← hb2 r hr] at hl2
       have hv := hrel0.ptrSlots r hr sd hsd q hq v1 v2 hl1 hl2
       have ht_fn : ∀ target, (match sd.slotKind q with
-          | .ptr rr _ | .ptrSlack rr _ | .optPtr rr _ => rr = target | .scal => False) →
+          | .ptr rr _ | .ptrSlack rr _ | .optPtr rr _ => rr = target
+          | .scal | .codePtr _ _ _ | .optCodePtr _ _ _ => False) →
           target < 3 := fun target h => fullM6HdrDesc_target_lt3 hr hsd h
       cases hk : sd.slotKind q with
       | scal => exact absurd hk hq
+      | codePtr _ _ _ | optCodePtr _ _ _ =>
+        exact False.elim (by simpa [hk] using fullM6HdrDesc_no_codePtr (q := q) hr hsd)
       | ptr target nn =>
         have ht := ht_fn target (by simp [hk])
         rw [hk] at hv

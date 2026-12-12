@@ -573,10 +573,19 @@ mutual
 private theorem tflat_supportsSourceTables_of_supportsSource (lt : LegalTarget) {rs : List Ty} :
     ∀ (e : TFlat rs), e.supportsSource lt = true → e.supportsSourceTables lt = true
   | .roAddr _ k, h => tflat_supportsSourceTables_of_supportsSource lt k h
+  | .fnAddr _ k, h => by
+    first
+    | exact tflat_supportsSourceTables_of_supportsSource lt k h
+    | simp [TFlat.supportsSource] at h
   | .let_ _ k, h | .load _ _ k, h | .store _ _ k, h | .call _ _ _ k _, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt k h.2⟩
   | .callTable _ _ _ _ _, h => by simp [TFlat.supportsSource] at h
+  | .callInd _ _ _ k, h => by
+    first
+    | simp [TFlat.supportsSource] at h
+    | (simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
+       exact ⟨h.1, tflat_supportsSourceTables_of_supportsSource lt k h.2⟩)
   | .stackalloc _ _ _ body k, h => by
     simp only [TFlat.supportsSource, TFlat.supportsSourceTables, Bool.and_eq_true] at h ⊢
     exact ⟨⟨h.1.1, tflat_supportsSourceTables_of_supportsSource lt body h.1.2⟩,

@@ -181,6 +181,7 @@ inductive CoreResult (rs : List Ty) where
       | some r => interpCore M sp fuel doneSig? ls (pushTup r vs) k m
       | none => .ub
     | .roAddr _ _ => .ub
+    | .fnAddr _ _ => .ub
     | .load t a k =>
       match evalArg vs a with
       | some a_val =>
@@ -226,6 +227,7 @@ inductive CoreResult (rs : List Ty) where
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .callInd _ _ _ _ => .ub
     | .stackalloc size align ts body k =>
       if checkStackAllocOk size align then
         match nextGuestSp sp size with
@@ -298,6 +300,7 @@ inductive CoreResult (rs : List Ty) where
       | some r => interpFlat M fuel ls (pushTup r vs) k m
       | none => .ub
     | .roAddr _ _ => .ub
+    | .fnAddr _ _ => .ub
     | .load t a k =>
       match evalArg vs a with
       | some a_val =>
@@ -321,6 +324,7 @@ inductive CoreResult (rs : List Ty) where
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .callInd _ _ _ _ => .ub
     | .store (t := t) v a k =>
       match evalArg vs v, evalArg vs a with
       | some v_val, some a_val =>
@@ -427,10 +431,12 @@ mutual
 @[expose] def TFlat.noStackAlloc {rs : List Ty} : TFlat rs → Bool
   | .let_ _ k => k.noStackAlloc
   | .roAddr _ k => k.noStackAlloc
+  | .fnAddr _ k => k.noStackAlloc
   | .load _ _ k => k.noStackAlloc
   | .store _ _ k => k.noStackAlloc
   | .call _ _ _ k _ => k.noStackAlloc
   | .callTable _ _ _ _ k => k.noStackAlloc
+  | .callInd _ _ _ k => k.noStackAlloc
   | .stackalloc _ _ _ _ _ => false
   | .jnz _ t e => t.noStackAlloc && e.noStackAlloc
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => true
@@ -1227,6 +1233,8 @@ private theorem interpCore_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound 
           exact ih fuel hlt_fuel sp Q X doneOpt ls_i ls_d (pushTup res vs) k m hrel_fuel hwp_k
       | roAddr _ _ =>
         exact False.elim hwp
+      | fnAddr _ _ =>
+        exact False.elim hwp
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -1307,6 +1315,10 @@ private theorem interpCore_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound 
             | exit sym eargs m' =>
               rw [hres] at hcall_sound; dsimp only [CoreOk] at hcall_sound ⊢
               exact hE sym _ eargs m' hcall_sound
+      | callInd fn bs args k =>
+        dsimp only [denote] at hwp
+        cases hfn : denoteArg vs fn <;> cases hargs : denoteArgs vs args <;>
+          simp only [hfn, hargs] at hwp <;> exact False.elim hwp
       | stackalloc size align ts body k =>
         dsimp only [denote, wp] at hwp
         rcases hwp with ⟨hok, hbody_wp⟩
@@ -1478,6 +1490,8 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
           exact ih fuel hlt_fuel Q X ls_i ls_d (pushTup r vs) k m hrel_fuel hwp_k
       | roAddr _ _ =>
         exact False.elim hwp
+      | fnAddr _ _ =>
+        exact False.elim hwp
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -1587,6 +1601,10 @@ theorem interpFlat_sound (M : Module) (Γ : Env) (hEnv : ModuleEnvSound Γ M) :
               dsimp only [InterpOk] at hcall_sound
               dsimp only [InterpOk]
               exact hE sym _ eargs m' hcall_sound
+      | callInd fn bs args k =>
+        dsimp only [denote] at hwp
+        cases hfn : denoteArg vs fn <;> cases hargs : denoteArgs vs args <;>
+          simp only [hfn, hargs] at hwp <;> exact False.elim hwp
       | stackalloc _ _ _ _ _ =>
         dsimp only [interpFlat, InterpOk]
       | jnz c t e =>
@@ -1848,6 +1866,7 @@ so writes to disjoint `.rodata` deterministically return `.ub`. -/
       match ro.addr sym with
       | some p => interpFlatRo M ro fuel ls (⟨i64, p⟩ :: vs) k m
       | none => .ub
+    | .fnAddr _ _ => .ub
     | .load t a k =>
       match evalArg vs a with
       | some a_val =>
@@ -1891,6 +1910,7 @@ so writes to disjoint `.rodata` deterministically return `.ub`. -/
           | none => .ub
         | none => .ub
       | _, _ => .ub
+    | .callInd _ _ _ _ => .ub
     | .stackalloc _ _ _ _ _ => .outOfFuel
     | .jnz c t e =>
       match evalArg vs c with
@@ -2175,6 +2195,8 @@ theorem interpFlatRo_sound (M : Module) (ro : RoState) (Γ : Env)
         rcases hwp with ⟨p, hp, hwp_k⟩
         dsimp only [interpFlatRo]; rw [hp]; dsimp only
         exact ih fuel hlt_fuel Q X ls_i ls_d (⟨i64, p⟩ :: vs) k m hrel_fuel hwp_k
+      | fnAddr _ _ =>
+        exact False.elim hwp
       | load t a k =>
         dsimp only [denote] at hwp
         cases ha : denoteArg vs a with
@@ -2256,6 +2278,10 @@ theorem interpFlatRo_sound (M : Module) (ro : RoState) (Γ : Env)
             | exit sym eargs m' =>
               rw [hres] at hcall_sound; dsimp only [InterpOk] at hcall_sound ⊢
               exact hE sym _ eargs m' hcall_sound
+      | callInd fn bs args k =>
+        dsimp only [denote] at hwp
+        cases hfn : denoteArg vs fn <;> cases hargs : denoteArgs vs args <;>
+          simp only [hfn, hargs] at hwp <;> exact False.elim hwp
       | stackalloc _ _ _ _ _ =>
         dsimp only [interpFlatRo, InterpOk]
       | jnz c t e =>

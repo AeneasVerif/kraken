@@ -335,6 +335,9 @@ theorem ObsSem.retCount_mono : ObsSem.retCount.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
+  stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
 

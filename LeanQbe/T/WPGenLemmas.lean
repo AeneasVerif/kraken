@@ -33,6 +33,8 @@ theorem ObsSem.plain_mono : ObsSem.plain.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
   stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
@@ -54,6 +56,12 @@ theorem ObsSem.prod_mono {W₁ W₂ : Type} {S₁ : ObsSem W₁} {S₂ : ObsSem 
   callTable_mono tbl idx f _ _ _ h hk :=
     h₁.callTable_mono tbl idx f _ _ _
       (fun _ hw => h₂.callTable_mono tbl idx f _ _ _ (fun _ => h _) hw) hk
+  fnAddr_mono sym p _ _ _ h hk :=
+    h₁.fnAddr_mono sym p _ _ _
+      (fun _ hw => h₂.fnAddr_mono sym p _ _ _ (fun _ => h _) hw) hk
+  callInd_mono target _ _ _ h hk :=
+    h₁.callInd_mono target _ _ _
+      (fun _ hw => h₂.callInd_mono target _ _ _ (fun _ => h _) hw) hk
   stackalloc_mono sz al p _ _ _ h hk :=
     h₁.stackalloc_mono sz al p _ _ _
       (fun _ hw => h₂.stackalloc_mono sz al p _ _ _ (fun _ => h _) hw) hk
@@ -71,6 +79,8 @@ theorem ObsSem.plain_frameInv : ObsSem.plain.FrameInv (fun _ => True) where
   jump_frame _ h := h
   call_frame _ _ h := h
   callTable_frame _ _ _ _ h := h
+  fnAddr_frame _ _ _ h := h
+  callInd_frame _ _ h := h
   stackalloc_frame _ _ _ _ h := h
   ret_frame _ h := h
   exit_frame _ _ h := h
@@ -132,6 +142,8 @@ private theorem wpGen_mono_aux {W : Type} {S : ObsSem W} (hS : S.Mono) (Γ : WpE
       (fun r hr => hS.let_mono op.code _ w _ _ (fun w' => ih r hQ hX m w') hr) hw
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ hw; exact hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hw; exact hw
   | load t a k ih =>
     intro Q Q' X X' hQ hX m w ⟨v, hv, hs⟩
     exact ⟨v, hv, hS.load_mono t _ w _ _ (fun w' => ih v hQ hX m w') hs⟩
@@ -148,6 +160,8 @@ private theorem wpGen_mono_aux {W : Type} {S : ObsSem W} (hS : S.Mono) (Γ : WpE
     refine ⟨f, hf, hS.callTable_mono tbl idx.val f w _ _ (fun w' ⟨P, E, hsp, hk, hex⟩ =>
       ⟨P, E, hsp, fun r m' w'' hp => ih r hQ hX m' w'' (hk r m' w'' hp),
         fun g cs xs m' w'' he => hX g cs xs m' w'' (hex g cs xs m' w'' he)⟩) hcall⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ hw; exact hw
   | stackalloc size align body k ihb ihk =>
     intro Q Q' X X' hQ hX m w ⟨hok, hw⟩
     refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩
@@ -207,6 +221,8 @@ private theorem wpGen_conseq_aux {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ'
     exact hS.let_mono code _ w _ _ (fun _ => ih vs vs hQ hX (hG.append vs) hD m _) hs
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ _ _ _ hw; exact hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ hw; exact hw
   | load t ha _ ih =>
     intro Q Q' X X' hQ hX hG hD m w ⟨v, hv, hs⟩
     simp only [wpGen]
@@ -242,6 +258,8 @@ private theorem wpGen_conseq_aux {W : Type} {S : ObsSem W} (hS : S.Mono) {Γ Γ'
       exact ih r r hQ hX (hG.append r) hD m' w'' (hk r m' w'' hp)
     · intro g cs xs m' w'' he
       exact hX g cs xs m' w'' (hex g cs xs m' w'' he)
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ _ _ _ hw; exact hw
   | @stackalloc _ _ size align ts _ _ k₁ _ _ _ ihb ihk =>
     intro Q Q' X X' hQ hX hG hD m w ⟨hok, hw⟩
     refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩
@@ -473,6 +491,8 @@ private theorem wp_iff_wpGen_of_wf_aux {Γ : Env} {rs : List Ty}
            OpCode.wp_mono code _ fun vs hw => (ih vs vs (hG.append vs) hD m).mpr hw⟩
   | roAddr _ _ _ =>
     intro _ _ _ _ _; exact Iff.rfl
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _; exact Iff.rfl
   | load t ha _ ih =>
     intro Q X hG hD m
     simp only [wp, wpGen, ObsSem.plain]
@@ -510,6 +530,8 @@ private theorem wp_iff_wpGen_of_wf_aux {Γ : Env} {rs : List Ty}
       refine ⟨f, hf, P.toPlain, E.toPlain, hcall,
         fun r m' hp => (ih r r (hG.append r) hD m').mpr (hk r m' () hp),
         fun g cs xs m' he => hex g cs xs m' () he⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _; exact Iff.rfl
   | @stackalloc _ _ size align ts _ body₂ k₁ k₂ _ _ ihb ihk =>
     intro Q X hG hD m
     dsimp only [wp, wpGen, ObsSem.plain]
@@ -656,6 +678,8 @@ private theorem wp_lift_frame_of_wf_aux {W : Type} {S : ObsSem W} {R : W → Pro
       (hF.let_frame code _ w hwR)
   | roAddr _ _ _ =>
     intro _ _ _ _ _ _ _ hw; exact False.elim hw
+  | fnAddr _ _ _ =>
+    intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | load t ha _ ih =>
     intro Q X hG hD m w hwR ⟨v, hv, hk⟩
     simp only [wpGen]
@@ -695,6 +719,8 @@ private theorem wp_lift_frame_of_wf_aux {W : Type} {S : ObsSem W} {R : W → Pro
       exact ih r r (hG.append r) hD m' w'' hrw (hk r m' hp)
     · rintro g cs xs m' w'' ⟨hrw, he⟩
       exact ⟨hex g cs xs m' he, hrw⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hw; exact False.elim hw
   | @stackalloc _ _ size align ts _ body₂ k₁ _ _ _ ihb ihk =>
     intro Q X hG hD m w hwR ⟨hok, hw⟩
     refine ⟨hok, fun p bs hal hlen m_all hm => ?_⟩

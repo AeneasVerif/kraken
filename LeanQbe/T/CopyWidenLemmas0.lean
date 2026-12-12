@@ -608,8 +608,9 @@ private theorem matchCopyTail_wf {rs : List Ty} {GOuter : List Ty} {D : List (Li
       obtain ⟨st, rfl, his⟩ := hpIn hp
       exact ⟨st, rfl, his⟩
     · rw [ite_eq_right hc] at hm; cases hm
-  | _, _, _, _, .roAddr .., _, _, _, _, _, _, hm | _, _, _, _, .call .., _, _, _, _, _, _, hm
-  | _, _, _, _, .callTable .., _, _, _, _, _, _, hm
+  | _, _, _, _, .roAddr .., _, _, _, _, _, _, hm | _, _, _, _, .fnAddr .., _, _, _, _, _, _, hm
+  | _, _, _, _, .call .., _, _, _, _, _, _, hm | _, _, _, _, .callTable .., _, _, _, _, _, _, hm
+  | _, _, _, _, .callInd .., _, _, _, _, _, _, hm
   | _, _, _, _, .stackalloc .., _, _, _, _, _, _, hm
   | _, _, _, _, .jnz .., _, _, _, _, _, _, hm | _, _, _, _, .ret _, _, _, _, _, _, _, hm
   | _, _, _, _, .exit .., _, _, _, _, _, _, hm | _, _, _, _, .hlt, _, _, _, _, _, _, hm
@@ -652,9 +653,10 @@ public theorem matchCopyBody_wf {rs : List Ty} {GOuter : List Ty} {D : List (Lis
         · rw [ite_eq_right hiv] at hm; cases hm
       · rw [dite_eq_right hw] at hm; cases hm
     | _ => rw [hc] at hm; cases hm
-  | _, _, .roAddr .., _, _, _, _, _, hm | _, _, .load .., _, _, _, _, _, hm
-  | _, _, .store .., _, _, _, _, _, hm | _, _, .call .., _, _, _, _, _, hm
-  | _, _, .callTable .., _, _, _, _, _, hm | _, _, .stackalloc .., _, _, _, _, _, hm
+  | _, _, .roAddr .., _, _, _, _, _, hm | _, _, .fnAddr .., _, _, _, _, _, hm
+  | _, _, .load .., _, _, _, _, _, hm | _, _, .store .., _, _, _, _, _, hm
+  | _, _, .call .., _, _, _, _, _, hm | _, _, .callTable .., _, _, _, _, _, hm
+  | _, _, .callInd .., _, _, _, _, _, hm | _, _, .stackalloc .., _, _, _, _, _, hm
   | _, _, .jump .., _, _, _, _, _, hm | _, _, .ret _, _, _, _, _, _, hm
   | _, _, .exit .., _, _, _, _, _, hm | _, _, .hlt, _, _, _, _, _, hm
   | _, _, .group .., _, _, _, _, _, hm => by cases hm
@@ -1410,13 +1412,14 @@ open PassFlatKit (callsOkTF callsOkBs)
 private theorem callsOkTF_of_noCallsBool {allowed : List SigEntry} {exits : List Sym}
     {rs : List Ty} :
     ∀ (tf : TFlat rs), noCallsBool tf = true → callsOkTF allowed exits tf
-  | .let_ _ k, h | .roAddr _ k, h | .load _ _ k, h | .store _ _ k, h =>
+  | .let_ _ k, h | .roAddr _ k, h | .fnAddr _ k, h | .load _ _ k, h | .store _ _ k, h =>
     callsOkTF_of_noCallsBool k h
   | .jnz _ t e, h => by
     dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
     exact ⟨callsOkTF_of_noCallsBool t h.1, callsOkTF_of_noCallsBool e h.2⟩
   | .jump _ _, _ | .ret _, _ | .hlt, _ => trivial
-  | .call .., h | .callTable .., h | .stackalloc .., h | .exit .., h => by cases h
+  | .call .., h | .callTable .., h | .callInd .., h | .stackalloc .., h | .exit .., h => by
+    cases h
   | .group bs k, h => by
     dsimp only [noCallsBool] at h; rw [Bool.and_eq_true] at h
     exact ⟨callsOkBs_of_noCallsBoolB bs h.1, callsOkTF_of_noCallsBool k h.2⟩
@@ -1584,7 +1587,8 @@ private theorem callsOk_buildFillVec16Prefix {allowed : List SigEntry} {exits : 
     {rs : List Ty} (sp : FillVec16Spec) (extraDepth : Nat) :
     ∀ (cut : Nat) (t : TFlat rs), callsOkTF allowed exits (buildFillVec16Prefix sp extraDepth cut t)
   | cut, .let_ (ts := ts) _ k => callsOk_buildFillVec16Prefix sp extraDepth (cut + ts.length) k
-  | _, .roAddr .. | _, .load .. | _, .store .. | _, .call .. | _, .callTable ..
+  | _, .roAddr .. | _, .fnAddr .. | _, .load .. | _, .store .. | _, .call .. | _, .callTable ..
+  | _, .callInd ..
   | _, .stackalloc .. | _, .jnz .. | _, .jump .. | _, .ret .. | _, .exit ..
   | _, .hlt | _, .group .. => by
     dsimp only [buildFillVec16Prefix, mkV4i32StoreChain]
@@ -1608,8 +1612,9 @@ private theorem callsOk_buildFillVec16Body {allowed : List SigEntry} {exits : Li
         callsOk_shiftTFlat cut extraDepth e
           (callsOkTF_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, _, .roAddr .., hm | _, _, .load .., hm | _, _, .store .., hm | _, _, .call .., hm
-  | _, _, .callTable .., hm | _, _, .stackalloc .., hm | _, _, .jump .., hm | _, _, .ret .., hm
+  | _, _, .roAddr .., hm | _, _, .fnAddr .., hm | _, _, .load .., hm | _, _, .store .., hm
+  | _, _, .call .., hm | _, _, .callTable .., hm | _, _, .callInd .., hm | _, _, .stackalloc .., hm
+  | _, _, .jump .., hm | _, _, .ret .., hm
   | _, _, .exit .., hm | _, _, .hlt, hm | _, _, .group .., hm => by cases hm
 
 private theorem callsOk_buildFillVec16EntryPrefix {allowed : List SigEntry} {exits : List Sym}
@@ -1618,7 +1623,8 @@ private theorem callsOk_buildFillVec16EntryPrefix {allowed : List SigEntry} {exi
     ∀ (t : TFlat rs),
       callsOkTF allowed exits (buildFillVec16EntryPrefix sp initArg vecBody extraDepth t)
   | .let_ _ k => callsOk_buildFillVec16EntryPrefix sp initArg extraDepth hv k
-  | .roAddr .. | .load .. | .store .. | .call .. | .callTable .. | .stackalloc ..
+  | .roAddr .. | .fnAddr .. | .load .. | .store .. | .call .. | .callTable .. | .callInd ..
+  | .stackalloc ..
   | .jnz .. | .jump .. | .ret .. | .exit .. | .hlt | .group .. => ⟨⟨hv, trivial⟩, trivial⟩
 
 private theorem callsOk_buildFillVec16Entry {allowed : List SigEntry} {exits : List Sym}
@@ -1639,8 +1645,9 @@ private theorem callsOk_buildFillVec16Entry {allowed : List SigEntry} {exits : L
         callsOk_unshiftLabelsTFlat 0 e
           (callsOkTF_of_noCallsBool e (Bool.and_eq_true _ _ |>.mp hcond).2)⟩
     · cases hm
-  | _, .roAddr .., hm | _, .load .., hm | _, .store .., hm | _, .call .., hm
-  | _, .callTable .., hm | _, .stackalloc .., hm | _, .jump .., hm | _, .ret .., hm
+  | _, .roAddr .., hm | _, .fnAddr .., hm | _, .load .., hm | _, .store .., hm | _, .call .., hm
+  | _, .callTable .., hm | _, .callInd .., hm | _, .stackalloc .., hm | _, .jump .., hm
+  | _, .ret .., hm
   | _, .exit .., hm | _, .hlt, hm | _, .group .., hm => by cases hm
 
 private theorem callsOkTF_widenFillVec16Single {allowed : List SigEntry} {exits : List Sym}
@@ -1660,8 +1667,8 @@ private theorem callsOkTF_copyWidenTFAux (cfg : CopyWidenConfig)
     ∀ (cenv : ZeroPeel.ConstEnv) (benv : BaseOffEnv) (tf : TFlat rs),
       callsOkTF allowed exits tf →
       callsOkTF allowed exits (copyWidenTFAux cfg cenv benv tf)
-  | _, _, .let_ _ k, h | _, _, .roAddr _ k, h
-  | _, _, .load _ _ k, h | _, _, .store _ _ k, h =>
+  | _, _, .let_ _ k, h | _, _, .roAddr _ k, h | _, _, .fnAddr _ k, h
+  | _, _, .load _ _ k, h | _, _, .store _ _ k, h | _, _, .callInd _ _ _ k, h =>
     callsOkTF_copyWidenTFAux cfg _ _ k h
   | _, _, .call _ _ _ k _, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
   | _, _, .callTable _ _ _ _ k, h => ⟨h.1, callsOkTF_copyWidenTFAux cfg _ _ k h.2⟩
@@ -1733,6 +1740,10 @@ public theorem wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : List Ty} :
     dsimp only [copyWidenTFAux]; simp only [t_step_simp] at h ⊢
     exact wfCheck_copyWidenTFAux cfg _ _ k _ D
       (baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
+  | _, _, .fnAddr _ k, _, D, hBenv, h => by
+    dsimp only [copyWidenTFAux]; simp only [TFlat.wfCheck] at h ⊢
+    exact wfCheck_copyWidenTFAux cfg _ _ k _ D
+      (baseOffEnvWf_push hBenv i64 none fun _ _ h0 => by cases h0) h
   | cenv, benv, .store _ _ k, G, D, hBenv, h => by
     dsimp only [copyWidenTFAux]; simp only [t_step_simp] at h ⊢
     exact ⟨h.1, h.2.1, wfCheck_copyWidenTFAux cfg cenv benv k G D hBenv h.2.2⟩
@@ -1743,6 +1754,9 @@ public theorem wfCheck_copyWidenTFAux (cfg : CopyWidenConfig) {rs : List Ty} :
     dsimp only [copyWidenTFAux]; simp only [t_step_simp] at h ⊢
     exact ⟨h.1, h.2.1, wfCheck_copyWidenTFAux cfg _ _ k _ D
       (baseOffEnvWf_push_nones hBenv bs) h.2.2⟩
+  | _, _, .callInd _ bs _ k, _, D, hBenv, h => by
+    dsimp only [copyWidenTFAux]; simp only [TFlat.wfCheck, Bool.and_eq_true] at h ⊢
+    exact ⟨h.1, wfCheck_copyWidenTFAux cfg _ _ k _ D (baseOffEnvWf_push_nones hBenv bs) h.2⟩
   | _, _, .stackalloc _ _ ts body k, _, D, hBenv, h => by
     dsimp only [copyWidenTFAux]; simp only [t_step_simp] at h ⊢
     exact ⟨wfCheck_copyWidenTFAux cfg _ _ body _ [ts]

@@ -87,7 +87,8 @@ private theorem flatExprFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Li
   | .let_ _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     exact flatExprFlat_callsOk k _ _ _ _ _ _ hΔ hwf.2 hL hc
-  | .roAddr _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc =>
+  | .roAddr _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc
+  | .fnAddr _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc =>
     flatExprFlat_callsOk k _ _ _ _ _ _ hΔ hwf hL hc
   | .load _ _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -101,6 +102,9 @@ private theorem flatExprFlat_callsOk {a : List SigEntry} {x : List Sym} {rs : Li
   | .callTable _ _ _ _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     exact ⟨hc.1, flatExprFlat_callsOk k _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
+  | .callInd _ _ _ k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
+    dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+    exact flatExprFlat_callsOk k _ _ _ _ _ _ hΔ hwf.2 hL hc
   | .stackalloc _ _ ts body k, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     have hLb : RotLblCalls (rs := rs) a x 1
@@ -277,7 +281,8 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
     | _ => trivial
   | allowHdr, .loadP p, tf, _, _, _, _, _, _, _, _, hΔ, hwf, hL, hc => by
     cases tf with
-    | roAddr _ k => exact rewriteRotWithFlat_callsOk allowHdr p k _ _ _ _ _ _ hΔ hwf hL hc
+    | roAddr _ k | fnAddr _ k =>
+      exact rewriteRotWithFlat_callsOk allowHdr p k _ _ _ _ _ _ hΔ hwf hL hc
     | load _ _ k =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       exact rewriteRotWithFlat_callsOk allowHdr p k _ _ _ _ _ _ hΔ hwf.2 hL hc
@@ -296,6 +301,9 @@ private theorem rewriteRotWithFlat_callsOk {a : List SigEntry} {x : List Sym} {r
     | callTable _ _ _ _ k =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       exact ⟨hc.1, rewriteRotWithFlat_callsOk allowHdr p k _ _ _ _ _ _ hΔ hwf.2 hL hc.2⟩
+    | callInd _ _ _ k =>
+      dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
+      exact rewriteRotWithFlat_callsOk allowHdr p k _ _ _ _ _ _ hΔ hwf.2 hL hc
     | _ => trivial
   | allowHdr, .jnzP tp ep, tf, _, outVD, inLD, outLD, _, inLE, _, Δ, hΔ, hwf, hL, hc => by
     cases tf with
@@ -777,7 +785,8 @@ private theorem flatExprFlat_wfCheck {rs : List Ty} :
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨checkArgs_flatOpt_resolve hV hwf.1,
       flatExprFlat_wfCheck k (hV.push_fresh ts) (hL.push_Vout ts) hwf.2⟩
-  | .roAddr _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf =>
+  | .roAddr _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf
+  | .fnAddr _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf =>
     flatExprFlat_wfCheck k
       (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64])
       (by simpa [pushTypes] using hL.push_Vout [i64]) hwf
@@ -798,7 +807,8 @@ private theorem flatExprFlat_wfCheck {rs : List Ty} :
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨checkArgs_flatOpt_resolve hV hwf.1,
       flatExprFlat_wfCheck k (hV.push_fresh bs) (hL.push_Vout bs) hwf.2⟩
-  | .callTable _ bs _ _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
+  | .callTable _ bs _ _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf
+  | .callInd _ bs _ k, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
     dsimp only [flatExprFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
     exact ⟨⟨checkArg_flatOpt_resolve hV hwf.1.1, checkArgs_flatOpt_resolve hV hwf.1.2⟩,
@@ -1434,7 +1444,7 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
     | _ => rfl
   | allowHdr, .loadP p, tf, _, _, _, _, _, _, _, _, _, _, hV, hL, hwf => by
     cases tf with
-    | roAddr _ k =>
+    | roAddr _ k | fnAddr _ k =>
       exact rewriteRotWithFlat_wfCheck allowHdr p k
         (by simpa [Tup.levels, someVarsToOpt, pushTypes, insertTupEnv] using hV.push_fresh [i64])
         (by simpa [pushTypes] using hL.push_Vout [i64]) hwf
@@ -1461,7 +1471,7 @@ private theorem rewriteRotWithFlat_wfCheck {rs : List Ty} :
       dsimp only [rewriteRotWithFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
       exact ⟨checkArgs_flatOpt_resolve hV hwf.1,
         rewriteRotWithFlat_wfCheck allowHdr p k (hV.push_fresh bs) (hL.push_Vout bs) hwf.2⟩
-    | callTable _ bs _ _ k =>
+    | callTable _ bs _ _ k | callInd _ bs _ k =>
       dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
       dsimp only [rewriteRotWithFlat, TFlat.wfCheck]; simp only [Bool.and_eq_true]
       exact ⟨⟨checkArg_flatOpt_resolve hV hwf.1.1, checkArgs_flatOpt_resolve hV hwf.1.2⟩,

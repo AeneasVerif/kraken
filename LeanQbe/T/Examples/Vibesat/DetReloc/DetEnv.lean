@@ -87,8 +87,12 @@ private theorem mem_of_listGet? {α : Type} :
 
 mutual
 private def tflatCallsIn (allowed : List Sym) {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .load _ _ k | .store _ _ k => tflatCallsIn allowed k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .callInd _ _ _ k =>
+      tflatCallsIn allowed k
   | .call f _ _ k _ => allowed.any (· == f) && tflatCallsIn allowed k
+  | .callTable tbl _ _ _ k =>
+      tbl.targets.all (fun f => allowed.any (· == f)) && tflatCallsIn allowed k
+  | .stackalloc _ _ _ b k => tflatCallsIn allowed b && tflatCallsIn allowed k
   | .jnz _ t e => tflatCallsIn allowed t && tflatCallsIn allowed e
   | .jump _ _ | .ret _ | .hlt => true
   | .exit _ _ => false
@@ -182,6 +186,43 @@ private theorem interpFlat_kissat40_agree {M₁ M₂ : Module}
       | some v =>
         rw [hop] at h
         exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls _ k m m' r hls htf h
+    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ =>
+      dsimp only [interpFlat] at h; cases h
+    | callTable tbl bs idx args k =>
+      simp only [tflatCallsIn, Bool.and_eq_true] at htf
+      dsimp only [interpFlat] at h ⊢
+      cases hi : evalArg vs idx with
+      | none => rw [hi] at h; cases h
+      | some vidx =>
+        cases ha : evalArgs vs args with
+        | none => rw [hi, ha] at h; cases h
+        | some vargs =>
+          rw [hi, ha] at h; dsimp only at h ⊢
+          cases hget : tbl.targets[vidx.toNat]? with
+          | none => rw [hget] at h; cases h
+          | some g =>
+            rw [hget] at h; dsimp only at h ⊢
+            have hgf := List.all_eq_true.mp htf.1 g (List.mem_of_getElem? hget)
+            simp only [List.any_eq_true, beq_iff_eq] at hgf
+            rcases hgf with ⟨g', hg', rfl⟩
+            cases hl : lookupFn M₁ g' _ bs with
+            | none => rw [hl] at h; cases h
+            | some calleeBody =>
+              rw [hl] at h
+              obtain ⟨callee, hcallee, rfl, rfl, rfl, rfl, hl₂⟩ :=
+                lookupFn_mem_sub hnd₁ hnd₂ kissat40Fns hsub₁ hsub₂ hg' hl
+              rw [hl₂]; dsimp only at h ⊢
+              have hc_tf := List.all_eq_true.mp kissat40_reified_callsIn callee hcallee
+              cases hc : interpFlat M₁ fuel [] (pushTup vargs []) (reifyFunc callee.body) m with
+              | outOfFuel | ub | exit _ _ _ => rw [hc] at h; cases h
+              | ok rets m1 =>
+                rw [hc] at h
+                have hc₂ := interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel []
+                  (pushTup vargs []) (reifyFunc callee.body) m m1 rets
+                  (fun _ hf => nomatch hf) hc_tf hc
+                rw [hc₂]
+                exact interpFlat_kissat40_agree hnd₁ hnd₂ hsub₁ hsub₂ fuel ls
+                  (pushTup rets vs) k m1 m' r hls htf.2 h
     | load t a k =>
       dsimp only [tflatCallsIn] at htf
       dsimp only [interpFlat] at h ⊢

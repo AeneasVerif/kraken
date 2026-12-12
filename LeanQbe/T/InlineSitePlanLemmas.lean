@@ -126,9 +126,15 @@ private theorem inlineSite_wp_aux {Γ : Env} {cands : List Fn} (hcands : CandsWp
   | roAddr _ _ _ =>
       intro _ _ _ _ h
       exact h.elim
+  | fnAddr _ _ _ =>
+      intro _ _ _ _ h
+      exact h.elim
   | callTable tbl idx args k ih =>
       intro Q X t m ⟨f, hf, P, E, hΓ, hP, hE⟩
       exact ⟨f, hf, P, E, hΓ, fun r m' hr => ih r t m' (hP r m' hr), hE⟩
+  | callInd _ _ _ _ =>
+      intro _ _ _ _ h
+      exact h.elim
   | stackalloc size align _ k ihb ihk =>
       intro Q X st m ⟨hok, hw⟩
       cases st with
@@ -219,8 +225,12 @@ theorem inlineSite_wf {cands : List Fn} (hcands : CandsWfOk cands)
           exact .call f hargs fun xs₁ xs₂ => ih xs₁ xs₂ .empty
   | roAddr sym _ ih =>
       intro t; exact .roAddr sym fun v₁ v₂ => ih v₁ v₂ t
+  | fnAddr sym _ ih =>
+      intro t; exact .fnAddr sym fun v₁ v₂ => ih v₁ v₂ t
   | callTable tbl hidx hargs _ ih =>
       intro t; exact .callTable tbl hidx hargs fun xs₁ xs₂ => ih xs₁ xs₂ t
+  | callInd hfn hargs _ ih =>
+      intro t; exact .callInd hfn hargs fun xs₁ xs₂ => ih xs₁ xs₂ t
   | stackalloc size align _ _ ihb ihk =>
       intro t
       cases t with
@@ -289,9 +299,15 @@ theorem inlineSite_callsOk {allowed : List SigEntry} {exits : List Sym} {cands :
   | roAddr _ _ ih =>
       intro t hk
       exact ih () t hk
+  | fnAddr _ _ ih =>
+      intro t hk
+      exact ih () t hk
   | callTable _ _ _ _ ih =>
       intro t ⟨hmem, hk⟩
       exact ⟨hmem, ih (Tup.units _) t hk⟩
+  | callInd _ _ _ ih =>
+      intro t hk
+      exact ih (Tup.units _) t hk
   | stackalloc _ _ _ _ ihb ihk =>
       intro t ⟨hb, hk⟩
       cases t with
@@ -631,6 +647,7 @@ private theorem siteSpliceNoRetSupports (target : LegalTarget) {calleeRs callerR
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -647,6 +664,7 @@ private theorem siteSpliceNoRetSupports (target : LegalTarget) {calleeRs callerR
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact hs
+  | callInd _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ _ _ ihb ihk =>
       intro _ _ _ _ hs
       dsimp only [spliceNoRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -686,6 +704,7 @@ private theorem siteSpliceRetSupports (target : LegalTarget) {calleeRs callerRs 
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -702,6 +721,7 @@ private theorem siteSpliceRetSupports (target : LegalTarget) {calleeRs callerRs 
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
       exact hs
+  | callInd _ _ _ _ => intro _ _ _ _ hs; cases hs
   | stackalloc _ _ hb _ _ ihk =>
       intro _ _ _ _ hs
       dsimp only [spliceRet, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -740,6 +760,7 @@ private theorem inlineExprSiteTree_supportsSource (target : LegalTarget) {cands 
       intro t _ _ _ _ hs
       dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
       exact ih _ _ t _ _ _ _ hs
+  | fnAddr _ _ _ => intro _ _ _ _ _ hs; cases hs
   | load _ _ _ ih =>
       intro t _ _ _ _ hs
       dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
@@ -752,6 +773,7 @@ private theorem inlineExprSiteTree_supportsSource (target : LegalTarget) {cands 
       intro _ _ _ _ _ hs
       dsimp only [inlineExprSiteTree, toTFlat, TFlat.supportsSource] at hs ⊢
       exact hs
+  | callInd _ _ _ _ => intro _ _ _ _ _ hs; cases hs
   | stackalloc _ _ _ _ ihb ihk =>
       intro t _ _ _ _ hs
       cases t with
@@ -1113,11 +1135,13 @@ private def siteTreeOfCallHints {rs : List Ty} (g : Sym × InlineHint → Option
     Expr (fun _ => Unit) (fun _ => Unit) rs → SiteTree
   | .let_ _ k => siteTreeOfCallHints g (k (Tup.units _))
   | .roAddr _ k => siteTreeOfCallHints g (k ())
+  | .fnAddr _ k => siteTreeOfCallHints g (k ())
   | .load _ _ k => siteTreeOfCallHints g (k ())
   | .store _ _ k => siteTreeOfCallHints g k
   | .call f (bs := bs) (hint := h) _ k =>
       .call (g (f, h)) (siteTreeOfCallHints g (k (Tup.units bs)))
   | .callTable _ (bs := bs) _ _ k => siteTreeOfCallHints g (k (Tup.units bs))
+  | .callInd _ (bs := bs) _ k => siteTreeOfCallHints g (k (Tup.units bs))
   | .stackalloc _ _ (ts := ts) body k =>
       .stackalloc (siteTreeOfCallHints g (body () ()))
         (siteTreeOfCallHints g (k (Tup.units ts)))
@@ -1175,6 +1199,7 @@ private theorem splitSiteExpr_map_callHints (g : Sym × InlineHint → Option Sy
   induction e using Expr.induct with
   | let_ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | roAddr _ _ ih => intro tail; exact ih () tail
+  | fnAddr _ _ ih => intro tail; exact ih () tail
   | load _ _ _ ih => intro tail; exact ih () tail
   | store _ _ _ ih => intro tail; exact ih tail
   | call f args k ih =>
@@ -1183,6 +1208,7 @@ private theorem splitSiteExpr_map_callHints (g : Sym × InlineHint → Option Sy
         siteTreeOfCallHints]
       rw [ih (Tup.units _) tail]
   | callTable _ _ _ _ ih => intro tail; exact ih (Tup.units _) tail
+  | callInd _ _ _ ih => intro tail; exact ih (Tup.units _) tail
   | stackalloc _ _ _ _ ihb ihk =>
       intro tail
       simp only [exprCallSiteHints, List.map_append, List.append_assoc, splitSiteExpr,
@@ -1225,6 +1251,9 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
   | roAddr sym _ ih =>
       dsimp only [inlineExpr]
       exact congrArg (Expr.roAddr sym) (funext fun v => ih v () hno)
+  | fnAddr sym _ ih =>
+      dsimp only [inlineExpr]
+      exact congrArg (Expr.fnAddr sym) (funext fun v => ih v () hno)
   | load _ _ _ ih =>
       dsimp only [inlineExpr]
       exact congrArg (Expr.load _ _) (funext fun v => ih v () hno)
@@ -1246,6 +1275,9 @@ private theorem inlineExpr_eq_self_of_no_match {V : Ty → Type} {L : List Ty �
   | callTable tbl _ _ _ ih =>
       dsimp only [inlineExpr]
       exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hno)
+  | callInd _ _ _ ih =>
+      dsimp only [inlineExpr]
+      exact congrArg (Expr.callInd _ _) (funext fun xs => ih xs (Tup.units _) hno)
   | stackalloc size align _ _ ihb ihk =>
       dsimp only [inlineExpr]
       congr 1
@@ -1290,6 +1322,9 @@ private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
   | roAddr sym _ ih =>
       dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.roAddr sym) (funext fun v => ih v () hlook)
+  | fnAddr sym _ ih =>
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
+      exact congrArg (Expr.fnAddr sym) (funext fun v => ih v () hlook)
   | load _ _ _ ih =>
       dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.load _ _) (funext fun v => ih v () hlook)
@@ -1299,6 +1334,9 @@ private theorem inlineExprSiteTree_eq_inlineExpr_of_wf
   | callTable tbl _ _ _ ih =>
       dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       exact congrArg (Expr.callTable tbl _ _) (funext fun xs => ih xs (Tup.units _) hlook)
+  | callInd _ _ _ ih =>
+      dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
+      exact congrArg (Expr.callInd _ _) (funext fun xs => ih xs (Tup.units _) hlook)
   | stackalloc size align _ _ ihb ihk =>
       dsimp only [siteTreeOfCallHints, inlineExprSiteTree, inlineExpr]
       congr 1

@@ -185,6 +185,9 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | callTable _ _ idx args _ =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> rfl
+      | callInd fn _ args _ =>
+        dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
+        dsimp only [denote]; cases denoteArg vs fn <;> cases denoteArgs vs args <;> rfl
       | jnz c _ _ =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArg vs c <;> rfl
@@ -197,7 +200,8 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | exit _ args =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArgs vs args <;> rfl
-      | roAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
+      | roAddr _ _ | fnAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ =>
+        exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
     | node2 pt pe =>
       cases tf with
       | jnz c t e =>
@@ -229,6 +233,9 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | callTable _ _ idx args _ =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArg vs idx <;> cases denoteArgs vs args <;> rfl
+      | callInd fn _ args _ =>
+        dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
+        dsimp only [denote]; cases denoteArg vs fn <;> cases denoteArgs vs args <;> rfl
       | jump j args =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases lookupL ls _ j <;> cases denoteArgs vs args <;> rfl
@@ -238,7 +245,8 @@ private theorem peelThreadHeadFlat_eq {W : Ty → Type} {L : List Ty → Type} {
       | exit _ args =>
         dsimp only [peelThreadHeadFlat]; refine ⟨Γ, vs, hΓ, hmV, hwf, ?_⟩
         dsimp only [denote]; cases denoteArgs vs args <;> rfl
-      | roAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ => exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
+      | roAddr _ _ | fnAddr _ _ | stackalloc _ _ _ _ _ | hlt | group _ _ =>
+        exact ⟨Γ, vs, hΓ, hmV, hwf, rfl⟩
     | leaf | jump _ | group _ _ _ =>
       dsimp only [peelThreadHeadFlat]
       exact ⟨Γ, vs, hΓ, hmV, hwf,
@@ -295,6 +303,17 @@ private theorem validateInlineFlat_eq {W : Ty → Type} {LFlat L : List Ty → T
           rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (.cons hΓ)
             (hmV.cons i64 (Arg.var none)) hlr hk]
         | _ => rfl,
+    fun ⟨b, plan⟩ _ k hΓ _ hmV hlr hwf ih => by
+      cases b with
+      | zero => cases plan <;> rfl
+      | succ b =>
+        have hk := wf_fnAddr hwf; dsimp only [denote]
+        cases plan with
+        | node1 pk =>
+          dsimp only [validateInlineFlat, validateInline]
+          rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (.cons hΓ)
+            (hmV.cons i64 (Arg.var none)) hlr hk]
+        | _ => rfl,
     fun ⟨b, plan⟩ t a k hΓ _ hmV hlr hwf ih => by
       cases b with
       | zero => cases plan <;> rfl
@@ -337,6 +356,19 @@ private theorem validateInlineFlat_eq {W : Ty → Type} {LFlat L : List Ty → T
       | succ b =>
         obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
         rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi ctDflt,
+          denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
+        cases plan with
+        | node1 pk =>
+          dsimp only [validateInlineFlat, validateInline]
+          rw [ih (outVD' := 0) (outLD' := 0) (b, pk) (ctxTypes_pushTup_rev (noneArgTup bs) hΓ)
+            (trieCtxMatch_insertTupEnv hmV (noneArgTup bs)) hlr hk]
+        | _ => rfl,
+    fun ⟨b, plan⟩ fn bs args k hΓ _ hmV hlr hwf ih => by
+      cases b with
+      | zero => cases plan <;> rfl
+      | succ b =>
+        obtain ⟨hf, ha, hk⟩ := wf_callInd hwf; dsimp only [denote]
+        rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf ctDflt,
           denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
         cases plan with
         | node1 pk =>
@@ -455,6 +487,14 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
         exact congrArg (TFlat.roAddr sym)
           (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
       | _ => rfl,
+    @fun _ _ _ _ _ outVD _ _ _ _ plan sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTInline, rewriteCTInlineFlat, toTFlat]
+        exact congrArg (TFlat.fnAddr sym)
+          (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
+      | _ => rfl,
     @fun _ _ _ _ inVD outVD _ _ inVE _ plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -516,6 +556,26 @@ private theorem rewriteCTInlineFlat_eq {rs : List Ty} :
               (fun _ _ od => Arg.var (some od)) hmV bs outVD
             rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
             exact congrArg (TFlat.callTable tbl bs _ _)
+              (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+      | _ => rfl,
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan fn bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf; dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf ctDflt,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTInline, rewriteCTInlineFlat]
+        cases toRealArg? (flattenArg (resolveEnvArg inVD inVE fn ctDflt)) with
+        | none => rfl
+        | some _ =>
+          cases toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
+          | none => rfl
+          | some _ =>
+            dsimp only [toTFlat]
+            have hfresh := trieCtxMatch_insertFreshWith
+              (fun _ _ od => Arg.var (some od)) hmV bs outVD
+            rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
+            exact congrArg (TFlat.callInd _ bs _)
               (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     fun plan _ _ _ _ _ _ _ _ _ _ _ _ => by dsimp only [denote]; cases plan <;> rfl,
@@ -736,6 +796,13 @@ private theorem validateCTPlanFlat_both {rs : List Ty} :
         dsimp only [validateCTPlanFlat, validateCTPlan]
         exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons i64 (Arg.var (some ()))) hlr hk
       | _ => rfl,
+    fun plan _ k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [validateCTPlanFlat, validateCTPlan]
+        exact ih (outVD' := 0) (outLD' := 0) pk (.cons hΓ) (hmV.cons i64 (Arg.var (some ()))) hlr hk
+      | _ => rfl,
     fun plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf; dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -765,6 +832,16 @@ private theorem validateCTPlanFlat_both {rs : List Ty} :
     fun plan _ bs idx args k hΓ _ hmV hlr hwf ih => by
       obtain ⟨hi, ha, hk⟩ := wf_callTable hwf; dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hmV idx hi ctDflt,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
+      cases plan with
+      | node1 pk =>
+        dsimp only [validateCTPlanFlat, validateCTPlan]
+        exact ih (outVD' := 0) (outLD' := 0) pk (ctxTypes_pushTup_rev _ hΓ)
+          (trieCtxMatch_insertTupEnv hmV _) hlr hk
+      | _ => rfl,
+    fun plan fn bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf; dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf ctDflt,
         denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
       cases plan with
       | node1 pk =>
@@ -1067,6 +1144,14 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
         exact congrArg (TFlat.roAddr sym)
           (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
       | _ => rfl,
+    @fun _ _ _ _ _ outVD _ _ _ _ plan sym k hΓ _ hmV hlr hwf ih => by
+      have hk := wf_fnAddr hwf; dsimp only [denote]
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTAux, rewriteCTFlat, toTFlat]
+        exact congrArg (TFlat.fnAddr sym)
+          (ih pk (.cons hΓ) (hmV.cons i64 (Arg.var (some outVD))) hlr hk)
+      | _ => rfl,
     @fun _ _ _ _ inVD outVD _ _ inVE _ plan t a k hΓ _ hmV hlr hwf ih => by
       obtain ⟨ha, hk⟩ := wf_load hwf
       dsimp only [denote]; rw [denoteArg_eq_some_resolveEnvArg hΓ hmV a ha ctDflt]; dsimp only
@@ -1128,6 +1213,26 @@ private theorem rewriteCTFlat_both {rs : List Ty} :
               (fun _ _ od => Arg.var (some od)) hmV bs outVD
             rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
             exact congrArg (TFlat.callTable tbl bs _ _)
+              (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
+      | _ => rfl,
+    @fun _ _ _ _ _ inVD outVD _ _ inVE _ plan fn bs args k hΓ _ hmV hlr hwf ih => by
+      obtain ⟨hf, ha, hk⟩ := wf_callInd hwf; dsimp only [denote]
+      rw [denoteArg_eq_some_resolveEnvArg hΓ hmV fn hf ctDflt,
+        denoteArgs_eq_some_resolveEnvArgs hΓ hmV args ha ctDflt]; dsimp only
+      cases plan with
+      | node1 pk =>
+        dsimp only [rewriteCTAux, rewriteCTFlat]
+        cases toRealArg? (flattenArg (resolveEnvArg inVD inVE fn ctDflt)) with
+        | none => rfl
+        | some _ =>
+          cases toRealArgs? (flattenArgs (resolveEnvArgs inVD inVE args ctDflt)) with
+          | none => rfl
+          | some _ =>
+            dsimp only [toTFlat]
+            have hfresh := trieCtxMatch_insertFreshWith
+              (fun _ _ od => Arg.var (some od)) hmV bs outVD
+            rw [mkFreshOptArg_eq_toOptArgTup] at hfresh
+            exact congrArg (TFlat.callInd _ bs _)
               (ih pk (ctxTypes_pushTup_rev _ hΓ) hfresh hlr hk)
       | _ => rfl,
     @fun _ _ _ _ inVD outVD _ outLD inVE _ plan size align ts body k

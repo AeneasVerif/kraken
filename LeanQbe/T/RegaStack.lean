@@ -198,6 +198,8 @@ def lowerExprStack (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
         prepend (mc ++ c)
           (lowerExprStack I h E fn (k nv) (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts tables
             usesYmm spCur k_in)
+  | .fnAddr _ _ => .error "fnAddr: unsupported"
+  | .callInd _ _ _ => .error "callInd: unsupported"
   | .load t a k =>
     match stepPre I h' ip st with
     | none => .error "load: pre"

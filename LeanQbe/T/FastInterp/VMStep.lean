@@ -763,10 +763,19 @@ points). -/
     execCallTable fns P.callTables pc hi mem ctl tblIdx idxSlot argBase retBase
       hhi hpool h.1 h.2.1 hv.1 hv.2.1 (hfns ▸ hfs.1)
       (by subst hfns; exact hcal.2.2.1) (by subst hfns; exact hcal.2.2.2)
+  | .callInd ptrSlot argBase retBase _ _, h =>
+    let vptr := Frame.get hi ptrSlot h.1 hhi
+    let fnIdx := (vptr >>> 3).toUInt32
+    have hv := h.2 hhi h.1
+    have hcal := hv.2.2 hv.2.1
+    execCall fns pc hi mem ctl fnIdx argBase retBase hhi hpool
+      (hfns ▸ hv.2.1) (by subst hfns; exact hcal.2.2.1) (by subst hfns; exact hcal.2.2.2)
   | .ret resBase, h =>
     execRet hi mem ctl resBase hhi hpool h.1 h.2
   | .stackAddr d off, h =>
     set1 d (P.evalSp pc.toNat (ctl.stk.map (·.pc.toNat)) + off.toUInt64) h
+  | .roAddr d off, h =>
+    set1 d (P.roBase + off.toUInt64) h
   | .trap, h =>
     False.elim h
   | .ld4x d b i disp m, h =>
@@ -960,6 +969,11 @@ private theorem stepSafeAux_mem_size (P : Prog) (fns : Array FnInfo) (hfns : fns
   case callTable tblIdx idxSlot argBase retBase arity retCount =>
     dsimp only [stepSafeAux]
     unfold execCallTable execCall
+    rcases ctl with ⟨stk, pool, rc, poolLen⟩
+    rfl
+  case callInd ptrSlot argBase retBase arity retCount =>
+    dsimp only [stepSafeAux]
+    unfold execCall
     rcases ctl with ⟨stk, pool, rc, poolLen⟩
     rfl
   case ret =>

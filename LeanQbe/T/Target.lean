@@ -885,6 +885,7 @@ mutual
   | .let_ (ts := ts) op k =>
     I.supportsOp op.code op.args && (k (Tup.units ts)).backendOk I
   | .roAddr _ k => I.frame.roAddr?.isSome && I.isLegalTy i64 && (k ()).backendOk I
+  | .fnAddr _ _ | .callInd _ _ _ => false
   | .load t _ k => I.isLegalTy i64 && I.isLegalTy t && (k ()).backendOk I
   | .store (t := t) _ _ k => I.isLegalTy i64 && I.isLegalTy t && k.backendOk I
   | .call _ (as := as) (bs := bs) _ k _ =>

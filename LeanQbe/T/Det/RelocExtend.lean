@@ -77,6 +77,10 @@ theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : T
       dsimp only [RKind.le] at h ⊢
       simp only [Bool.and_eq_true, decide_eq_true_eq] at h ⊢
       exact ⟨h.1, extend_numRegions_lt h.2⟩
+    | optCodePtr _ _ _ _ =>
+      cases s₁ with
+      | range lo hi _ => cases lo <;> cases hi <;> exact h
+      | _ => exact h
     | _ => exact h
   | ptr _ b₁ =>
     cases k₂ with
@@ -91,7 +95,7 @@ theorem RKind.le_extendRegions {cfg : RelocCfg} {extra : List RegionSpec} {t : T
     cases k₂ with
     | optPtr _ b₂ => cases b₂ <;> exact h
     | _ => exact h
-  | optPtr _ _ | optPtrOff _ | wrapLimit _ =>
+  | optPtr _ _ | optPtrOff _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
     cases k₂ <;> exact h
 
 private theorem checkArgSubtypes_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
@@ -179,17 +183,19 @@ private theorem checkAddPtrScal_extendRegions {cfg : RelocCfg} {extra : List Reg
     | _ => cases bnd <;> cases h
   | optPtr r _ | optHdr r _ | optPtrOff r =>
     cases kb with | scal _ => exact hlt r h | _ => cases h
-  | scal _ | wrapLimit _ => cases kb <;> cases h
+  | scal _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases kb <;> cases h
 
 private theorem checkAddPtrScal_rhs_scal {cfg : RelocCfg} {ka kb kres : RKind}
     (h : checkAddPtrScal cfg ka kb = some kres) : ∃ sb, kb = .scal sb := by
   cases kb with
   | scal sb => exact ⟨sb, rfl⟩
-  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ =>
+  | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
     cases ka with
     | hdr _ lo hi st => cases lo <;> cases hi <;> cases st <;> cases h
     | ptr _ bnd => cases bnd <;> cases h
-    | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases h
+    | scal _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
 
 private theorem checkAddPtrScal_lhs_nonScal {cfg : RelocCfg} {ka kb kres : RKind}
     (h : checkAddPtrScal cfg ka kb = some kres) : ∀ sa, ka ≠ .scal sa := by
@@ -347,7 +353,7 @@ private theorem checkCmpBitsEqNe_extendRegions {cfg : RelocCfg} {extra : List Re
       exact hbp1 r (RKind.ptr r' bnd) (by dsimp only [checkCmpBitsEqNe] at h; exact h)
     | hdr r' lo' hi' st' =>
       exact hbp1 r (RKind.hdr r' lo' hi' st') (by dsimp only [checkCmpBitsEqNe] at h; exact h)
-    | optPtrOff _ | wrapLimit _ => cases h
+    | optPtrOff _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases h
   | scal sa => cases sa with
     | range lo hi _ =>
       cases lo <;> cases hi <;> try (cases kb with
@@ -362,6 +368,7 @@ private theorem checkCmpBitsEqNe_extendRegions {cfg : RelocCfg} {extra : List Re
         | range l h' _ => cases l <;> cases h' <;> cases h
         | _ => cases h
       | optPtrOff _ | wrapLimit _ => cases h
+      | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact h
     | _ => cases kb with
       | scal sb => cases sb with
         | range l h' _ => cases l <;> cases h' <;> cases h
@@ -379,18 +386,29 @@ private theorem checkCmpBitsEqNe_extendRegions {cfg : RelocCfg} {extra : List Re
     | optHdr r' _ =>
       exact hbp1_rev (RKind.ptr r bnd) r' (by dsimp only [checkCmpBitsEqNe] at h; exact h)
     | ptr r' _ | hdr r' _ _ _ => exact h1 r r' _ h
-    | optPtrOff _ | wrapLimit _ => dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
+    | optPtrOff _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
+        dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
   | hdr r lo hi st => cases kb with
     | scal sb => cases sb with
       | range l' h' _ => cases l' <;> cases h' <;> first | cases h | exact h2 r _ h
       | _ => cases h
     | optPtr r' _ | optHdr r' _ | ptr r' _ | hdr r' _ _ _ => exact h1 r r' _ h
-    | optPtrOff _ | wrapLimit _ => dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
+    | optPtrOff _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ =>
+        dsimp only [checkCmpBitsEqNe, ptrRegion?] at h; cases h
   | optPtrOff _ | wrapLimit _ => cases kb with
     | scal sb => cases sb with
       | range l' h' _ => cases l' <;> cases h' <;> cases h
       | _ => cases h
     | _ => dsimp only [checkCmpBitsEqNe, ptrRegion?, boundedPtrRegion?] at h; cases h
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases kb with
+    | codePtr _ _ _ _ | optCodePtr _ _ _ _ => exact h
+    | scal sb => cases sb with
+      | range l' h' _ =>
+        cases l' with
+        | succ _ => cases h
+        | zero => cases h' with | succ _ => cases h | zero => exact h
+      | _ => cases h
+    | _ => cases h
 
 private theorem checkCmpBits_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
     {n : Nat} {o : CmpOp} {la lb : Option Nat} {ka kb : RKind} {vi : VarInfo}
@@ -520,6 +538,8 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
         | optHdr r off => exact hps (.optHdr r off) kb h
         | optPtrOff r => exact hps (.optPtrOff r) kb h
         | wrapLimit r => exact hps (.wrapLimit r) kb h
+        | codePtr as bs ak rk => exact hps (.codePtr as bs ak rk) kb h
+        | optCodePtr as bs ak rk => exact hps (.optCodePtr as bs ak rk) kb h
   | sub t =>
     cases t <;> try exact h
     next n =>
@@ -656,7 +676,7 @@ private theorem checkOpCode_extendRegions {cfg : RelocCfg} {extra : List RegionS
           | _ =>
             change (if (n == 64) = true then none else none) = some vis at h
             split at h <;> cases h
-        | wrapLimit _ => cases kb with
+        | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases kb with
           | hdr _ lo hi st =>
             cases lo <;> cases hi <;> cases st <;>
               (change (if (n == 64) = true then none else none) = some vis at h
@@ -687,11 +707,14 @@ private theorem checkLoadAddrHdr_extendRegions {cfg : RelocCfg} {extra : List Re
   rw [ite_eq_left (extend_numRegions_lt hr), extend_struct? hr]; exact h
 
 private theorem checkStoreAddrHdr_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
-    {t : Ty} {vk ak : RKind} (h : checkStoreAddrHdr cfg t vk ak = true) :
-    checkStoreAddrHdr ⟨cfg.regions ++ extra⟩ t vk ak = true := by
+    {t : Ty} {vk ak : RKind} {roRegs : List RegionId}
+    (h : checkStoreAddrHdr cfg t vk ak roRegs = true) :
+    checkStoreAddrHdr ⟨cfg.regions ++ extra⟩ t vk ak roRegs = true := by
   unfold checkStoreAddrHdr at h ⊢; split at h <;> try cases h
-  peel1 h => _ hr
-  rw [ite_eq_left (extend_numRegions_lt hr), extend_struct? hr]
+  peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+  rw [ite_eq_left (by
+    simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨extend_numRegions_lt hc.1, hc.2⟩),
+    extend_struct? hc.1]
   peel1 h => sd hsd
   split at h <;> rename_i hsp
   · simp only [hsp, ↓reduceIte]; exact h
@@ -717,12 +740,14 @@ private theorem checkLoadAddr_extendRegions {cfg : RelocCfg} {extra : List Regio
     simp [extend_numRegions_lt hc.1.1, extend_isScalarRegion hc.1.1, hc.1.2, hc.2, h]
 
 private theorem checkStoreAddr_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
-    {t : Ty} {vk ak : RKind} {refK? : Option RKind}
-    (h : checkStoreAddr cfg t vk ak = some refK?) :
-    checkStoreAddr ⟨cfg.regions ++ extra⟩ t vk ak = some refK? := by
+    {t : Ty} {vk ak : RKind} {refK? : Option RKind} {roRegs : List RegionId}
+    (h : checkStoreAddr cfg t vk ak roRegs = some refK?) :
+    checkStoreAddr ⟨cfg.regions ++ extra⟩ t vk ak roRegs = some refK? := by
   unfold checkStoreAddr at h ⊢; split at h <;> try cases h
-  · peel1 h => _ hr
-    rw [ite_eq_left (extend_numRegions_lt hr), extend_struct? hr]
+  · peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
+    rw [ite_eq_left (by
+      simp only [Bool.and_eq_true, decide_eq_true_eq]; exact ⟨extend_numRegions_lt hc.1, hc.2⟩),
+      extend_struct? hc.1]
     cases hsd : cfg.struct? _ with
     | none => rw [hsd] at h; exact h
     | some _ =>
@@ -730,8 +755,11 @@ private theorem checkStoreAddr_extendRegions {cfg : RelocCfg} {extra : List Regi
       rw [ite_eq_left (checkStoreAddrHdr_extendRegions hs)]; exact h
   all_goals
     peel1 h => _ hc; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc
-    simp [extend_numRegions_lt hc.1.1.1, extend_isScalarRegion hc.1.1.1,
-      hc.1.1.2, hc.1.2, hc.2, h]
+    rw [ite_eq_left (by
+      simp only [Bool.and_eq_true, decide_eq_true_eq]
+      exact ⟨⟨⟨⟨extend_numRegions_lt hc.1.1.1.1, hc.1.1.1.2⟩,
+        extend_isScalarRegion hc.1.1.1.1 ▸ hc.1.1.2⟩, hc.1.2⟩, hc.2⟩)]
+    exact h
 
 mutual
 theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpec}
@@ -747,6 +775,7 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
       peel1 h => vis hcop; rw [checkOp_extendRegions (extra := extra) op hcop]; dsimp only at h ⊢
       peel1 h => _ hl; simp only [hl, ↓reduceIte]; exact relocCheckFlatAux_extendRegions k h
   | .roAddr _ _, h => by cases h
+  | .fnAddr _ _, h => by cases h
   | .load t a k, h => by
       dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => ai hai
       cases hdrOnly
@@ -773,6 +802,15 @@ theorem relocCheckFlatAux_extendRegions {cfg : RelocCfg} {extra : List RegionSpe
           (checkCallTableTarget ⟨cfg.regions ++ extra⟩ sigs nv env bs args retKs) = true :=
         List.all_eq_true.mpr fun f hf => checkCallTableTarget_extendRegions (hc.2 f hf)
       simp only [hc.1, hall', Bool.and_self, ↓reduceIte]
+      exact relocCheckFlatAux_extendRegions k h
+  | .callInd fn bs args k, h => by
+      dsimp only [relocCheckFlatAux] at h ⊢; peel1 h => fi hfi
+      cases fi with | mk fk _ _ _ =>
+      cases fk <;> try cases h
+      dsimp only at h ⊢; peel1 h => _ hc
+      simp only [Bool.and_eq_true] at hc
+      simp only [hc.1.1.1.1, hc.1.1.1.2, hc.1.1.2, hc.1.2,
+        checkArgSubtypes_extendRegions (extra := extra) hc.2, Bool.and_self, ↓reduceIte]
       exact relocCheckFlatAux_extendRegions k h
   | .stackalloc _ _ _ _ _, h => by cases h
   | .call f _ args k _, h => by

@@ -155,6 +155,8 @@ theorem ObsSem.stackAllocBases_mono : ObsSem.stackAllocBases.Mono where
   jump_mono _ _ _ h hk := h _ hk
   call_mono _ _ _ _ h hk := h _ hk
   callTable_mono _ _ _ _ _ _ h hk := h _ hk
+  fnAddr_mono _ _ _ _ _ h hk := h _ hk
+  callInd_mono _ _ _ _ h hk := h _ hk
   stackalloc_mono _ _ _ _ _ _ h hk := h _ hk
   ret_mono _ _ _ h hk := h _ hk
   exit_mono _ _ _ _ h hk := h _ hk
@@ -172,6 +174,8 @@ theorem ObsSem.ctAlloc_frameInv_true (prof : DoitProfile) :
   jump_frame _ _ := trivial
   call_frame _ _ _ := trivial
   callTable_frame _ _ _ _ _ := trivial
+  fnAddr_frame _ _ _ _ := trivial
+  callInd_frame _ _ _ := trivial
   stackalloc_frame _ _ _ _ _ := trivial
   ret_frame _ _ := trivial
   exit_frame _ _ _ := trivial
@@ -240,7 +244,7 @@ private theorem wpCtAlloc_erase_world_of_wf (prof : DoitProfile) {Γ : Env} {rs 
       ObsSem.stackAllocBases] at hw ⊢
     rw [trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hG.append vs) hD m _ hvs) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ hw
     exact hw.1
   | load _ ha _ ih =>
@@ -271,6 +275,9 @@ private theorem wpCtAlloc_erase_world_of_wf (prof : DoitProfile) {Γ : Env} {rs 
     refine ⟨f, hf, P₀, E₀, hcall, fun r m' hp => ?_, fun g cs ys m' he => ?_⟩
     · exact ih r r (hG.append r) hD m' ([], []) (hk r m' ([], []) (hP₀ r m' ([], []) trivial hp))
     · exact hex g cs ys m' ([], []) (hE₀ g cs ys m' ([], []) trivial he)
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ hw
+    exact hw.1
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m w ⟨hok, hw⟩
     dsimp only [wp]
@@ -386,7 +393,7 @@ private theorem wpCtAlloc_erase_bases_of_wf (prof : DoitProfile) {Γ : WpEnvG Le
       ObsSem.stackAllocBases] at hw ⊢
     rw [trel_vals hG hargs]
     exact OpCode.wp_mono code _ (fun vs hvs => ih vs vs (hG.append vs) hD m _ bs hvs) hw
-  | roAddr _ _ _ =>
+  | roAddr _ _ _ | fnAddr _ _ _ =>
     intro _ _ _ _ _ _ _ hw
     exact hw.1
   | load _ ha _ ih =>
@@ -418,6 +425,9 @@ private theorem wpCtAlloc_erase_bases_of_wf (prof : DoitProfile) {Γ : WpEnvG Le
       fun g cs ys m' tr' => E g cs ys m' (tr', bs),
       hcall, fun r m' tr' hp => ih r r (hG.append r) hD m' tr' bs (hk r m' (tr', bs) hp),
       fun g cs ys m' tr' he => hex g cs ys m' (tr', bs) he⟩
+  | callInd _ _ _ _ =>
+    intro _ _ _ _ _ _ _ hw
+    exact hw.1
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr bs ⟨hok, hw⟩
     dsimp only [wpGen, ObsSem.ctDefault]
@@ -569,7 +579,7 @@ private theorem wpCtAlloc_shift_world_of_wf (prof : DoitProfile) {Γ : WpEnvG Al
     rw [← trel_vals hG hargs, List.append_assoc]
     exact ⟨OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _ bs).mp h,
            OpCode.wp_mono code _ fun vs h => (ih vs vs (hG.append vs) hD m _ bs).mpr h⟩
-  | roAddr _ _ _ => intro _ _ _ _ _ _ _; exact Iff.rfl
+  | roAddr _ _ _ | fnAddr _ _ _ => intro _ _ _ _ _ _ _; exact Iff.rfl
   | load _ ha _ ih =>
     intro Q X hG hD m tr bs
     dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases]
@@ -655,6 +665,7 @@ private theorem wpCtAlloc_shift_world_of_wf (prof : DoitProfile) {Γ : WpEnvG Al
         exact (ih r r (hG.append r) hD m' tr'' bs'').mpr (hk₂ r m' (tr'', bs'') hp)
       · rintro g cs ys m' _ ⟨tr'', bs'', rfl, he⟩
         exact hex₂ g cs ys m' (tr'', bs'') he
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ _; exact Iff.rfl
   | stackalloc size align _ _ ihb ihk =>
     intro Q X hG hD m tr bs
     dsimp only [wpGen, ObsSem.ctAlloc, ObsSem.prod, ObsSem.ctDefault, ObsSem.stackAllocBases]

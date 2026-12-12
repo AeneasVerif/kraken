@@ -40,7 +40,7 @@ theorem checkHomogPtrSpan_sound {sd : StructDesc} {lo hi step : Nat} {ck : CellK
     dsimp only at h
     cases hck0 : sd.slotKind (lo / 8) with
     | scal => rw [hck0] at h; cases h
-    | ptr _ _ | ptrSlack _ _ | optPtr _ _ =>
+    | ptr _ _ | ptrSlack _ _ | optPtr _ _ | codePtr _ _ _ | optCodePtr _ _ _ =>
       rw [hck0] at h; dsimp only at h
       split at h
       · next heq =>
@@ -133,14 +133,16 @@ theorem loadVal_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 /-- Any mapped `.hdr` store-probe in run 1 is guaranteed mapped in run 2 under `ValidPair`. -/
 theorem loadInt_hdr_isSome {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
-    {t : Ty} {vk ak : RKind} (hchk : checkStoreAddrHdr cfg t vk ak = true)
+    {t : Ty} {vk ak : RKind} {roRegs : List RegionId}
+    (hchk : checkStoreAddrHdr cfg t vk ak roRegs = true)
     {a₁ a₂ : BitVec 64} (ha : ValRel cfg ρ₁ ρ₂ ak i64 a₁ a₂)
     {i₁ : Int} (hs₁ : m₁.loadInt a₁ t.bytes = some i₁) :
     ∃ i₂, m₂.loadInt a₂ t.bytes = some i₂ := by
   rw [mem_loadInt_def] at hs₁; peel1 hs₁ => bs₁ hbs₁
   unfold checkStoreAddrHdr at hchk; split at hchk <;> try cases hchk
   next r lo hi step =>
-  peel1 hchk => _ hr; peel1 hchk => sd hst
+  peel1 hchk => _ hcond; simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+  have hr := hcond.1; peel1 hchk => sd hst
   rcases ha with ⟨_, off, _, _, _, _, rfl, rfl⟩
   have hsd_le := hvp.valid₁.structSize r hr sd hst
   have hbd : off + t.bytes ≤ ρ₁.size r := by
@@ -259,7 +261,8 @@ theorem load_reloc_hdr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
               exact hrel
           · cases hchk
     · cases hchk
-  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 /-! ## 2. `GoodPair` Disambiguation & Full `load_reloc_sound` -/
 
@@ -399,7 +402,7 @@ theorem load_reloc_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       simp only [BitVec.add_zero] at ha1 ha2
       exact ⟨hr, off, hoff, ha1, ha2⟩
     · cases hchk
-  | scal _ | optHdr _ _ | wrapLimit _ => cases hchk
+  | scal _ | optHdr _ _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 /-! ## 3. Store Soundness (`store_reloc_hdr_sound` & `store_reloc_sound`) -/
 
@@ -525,7 +528,8 @@ private theorem store_fieldRanges_same_scal {cfg : RelocCfg} {ρ₁ ρ₂ : Plac
               rw [nat_ofBytes_toBytes_bits]
               omega
             | any | regCap _ _ | totalCap _ | invTotalCap | baseCap _ _ | invBaseCap _ => cases hcs
-          | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hcs
+          | ptr _ _ | hdr _ _ _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+          | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hcs
         | bool | float _ | pair _ _ => cases hcs
       · cases hcs
     · have hnov : fr.overlaps lo hi t.bytes = false := Bool.eq_false_iff.mpr hov
@@ -831,7 +835,8 @@ private theorem store_tyBytes_lt64 {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 `ValidPair` (no `GoodPair` required!). -/
 theorem store_reloc_hdr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
-    {t : Ty} {vk ak : RKind} (hchk : checkStoreAddrHdr cfg t vk ak = true)
+    {t : Ty} {vk ak : RKind} {roRegs : List RegionId}
+    (hchk : checkStoreAddrHdr cfg t vk ak roRegs = true)
     {v₁ v₂ : Val t} (hv : ValRel cfg ρ₁ ρ₂ vk t v₁ v₂)
     {a₁ a₂ : BitVec 64} (ha : ValRel cfg ρ₁ ρ₂ ak i64 a₁ a₂)
     {i₁ i₂ : Int} (hs₁ : m₁.loadInt a₁ t.bytes = some i₁)
@@ -851,7 +856,9 @@ theorem store_reloc_hdr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | hdr r lo hi step =>
     dsimp only [checkStoreAddrHdr] at hchk
     split at hchk
-    · next hr =>
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+      have hr := hcond.1
       rcases ha with ⟨_, off, hlo, hhi, hdvd, _, rfl, rfl⟩
       cases hst : cfg.struct? r with
       | none => rw [hst] at hchk; cases hchk
@@ -883,14 +890,15 @@ theorem store_reloc_hdr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
               exact store_hdr_ptr_sound hvp hm hr hst hhom hlo hhi hdvd hchk.1 hchk.2 hv hs₁ hs₂
           · cases hchk
     · cases hchk
-  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _ => cases hchk
+  | scal _ | ptr _ _ | optPtr _ _ | optHdr _ _ | optPtrOff _ | wrapLimit _
+  | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 /-- Soundness of `checkStoreAddr`: preserves `MemRel` across `storeMem` in both runs and proves
 any post-dereference address refinement (`strictInReg`). -/
 theorem store_reloc_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hg : GoodPair cfg ρ₁ ρ₂) {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
-    {t : Ty} {vk ak : RKind} {refK? : Option RKind}
-    (hchk : checkStoreAddr cfg t vk ak = some refK?)
+    {t : Ty} {vk ak : RKind} {refK? : Option RKind} {roRegs : List RegionId}
+    (hchk : checkStoreAddr cfg t vk ak roRegs = some refK?)
     {v₁ v₂ : Val t} (hv : ValRel cfg ρ₁ ρ₂ vk t v₁ v₂)
     {a₁ a₂ : BitVec 64} (ha : ValRel cfg ρ₁ ρ₂ ak i64 a₁ a₂)
     {i₁ i₂ : Int} (hs₁ : m₁.loadInt a₁ t.bytes = some i₁)
@@ -914,7 +922,9 @@ theorem store_reloc_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | hdr r lo hi step =>
     dsimp only [checkStoreAddr] at hchk
     split at hchk
-    · next hr =>
+    · next hcond =>
+      simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
+      have hr := hcond.1
       cases hst : cfg.struct? r with
       | none =>
         rcases ha with ⟨_, off, _, _, _, _, rfl, rfl⟩
@@ -949,7 +959,7 @@ theorem store_reloc_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     split at hchk
     · next hcond =>
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hcond
-      rcases hcond with ⟨⟨⟨hr, hsc_reg⟩, htb⟩, hvsc⟩
+      rcases hcond with ⟨⟨⟨⟨hr, _⟩, hsc_reg⟩, htb⟩, hvsc⟩
       cases hchk
       have hptr_rel : a₁ = a₂ ∨ a₂ = a₁ + ρ₁.delta ρ₂ r :=
         rel_of_ptrLike ha (by
@@ -975,7 +985,7 @@ theorem store_reloc_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         simp only [BitVec.add_zero] at ha1 ha2
         exact ⟨hr, off, hoff, ha1, ha2⟩
     · cases hchk
-  | scal _ | optHdr _ _ | wrapLimit _ => cases hchk
+  | scal _ | optHdr _ _ | wrapLimit _ | codePtr _ _ _ _ | optCodePtr _ _ _ _ => cases hchk
 
 end
 

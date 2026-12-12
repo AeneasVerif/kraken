@@ -1546,16 +1546,16 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   have hs := packHaltsByte_bankSafe hm hp
   have hfns : env.fns = P.fns := henv ▸ checkMeta_fns_eq hm
   have hcoldSpec : ∀ (hfns' : env.fns = P.fns) (hct' : env.callTables = P.callTables)
-      (hfsb' : env.fnStackBytes = P.fnStackBytes)
+      (hfsb' : env.fnStackBytes = P.fnStackBytes) (hro' : env.roBase = P.roBase)
       (hmem' : mem.size < USize.size)
       (hhi' : hi.size < USize.size) (hbank' : CallBankOk bank)
       (hidx' : (pimm w pcByte hf hz).toNat < env.cold.size)
       (hsafe' : VM.InstrSafe P ⟨pcByte >>> 3, hi, mem, bank.toStack, bank.retCount⟩
         (env.cold[(pimm w pcByte hf hz).toNat]'hidx')),
       PackStepSpec P pcByte hi mem bank
-        (stepPackCold P env hfns' hct' hfsb' (pcByte >>> 3) hi mem bank hmem' hhi' hbank'
+        (stepPackCold P env hfns' hct' hfsb' hro' (pcByte >>> 3) hi mem bank hmem' hhi' hbank'
           (pimm w pcByte hf hz) hidx' hsafe') := by
-    intro hfns' hct' hfsb' hmem' hhi' hbank' hidx' hsafe'
+    intro hfns' hct' hfsb' hro' hmem' hhi' hbank' hidx' hsafe'
     refine PackStepSpec.of_packedStepRel fun pc hpcEq hc => ?_
     have hpcSame : pc = pcByte >>> 3 := by rw [hpcEq, pack_pcByte_shr3 hm hc.hpc]
     subst hpcSame
@@ -1563,7 +1563,8 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
         some (P.code.uget (pcByte >>> 3) hc.hpc) := by
       subst henv; exact decodeBase_of_op_byte hchk hw hc.hpc hpcB hf hOp rfl
     exact ⟨stepBank P ⟨pcByte >>> 3, hi, mem, bank⟩ hc,
-      stepPackCold_eq_bankOutToByte hfns' hct' hfsb' hc hidx' (decodeWord_stdKernel_ins hOp hdec) _,
+      stepPackCold_eq_bankOutToByte hfns' hct' hfsb' hro' hc hidx'
+        (decodeWord_stdKernel_ins hOp hdec) _,
       PackedStepRel.one hc _ rfl⟩
   unfold stepPackLimbStd
   dsimp only
@@ -1598,7 +1599,7 @@ public theorem stepPackLimbStd_sound (P : Prog) (pp : PackedProg)
   rotate_left
   · next hi' mem' hrun =>
     obtain ⟨rfl, rfl⟩ := execStdKernelHi_fallback_eq hrun
-    exact hcoldSpec _ _ _ _ _ _ _ _
+    exact hcoldSpec _ _ _ _ _ _ _ _ _
   · next exitOff hi' mem' hrun =>
     cases hdesc : ent.desc with
     | mem d =>

@@ -34,12 +34,14 @@ def TFlat.extAux {rs : List Ty} :
     TFlat rs → List SigEntry → List Sym → Bool → List SigEntry × List Sym × Bool
   | .let_ _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .roAddr _ k, cs, xs, hsa => k.extAux cs xs hsa
+  | .fnAddr _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .load _ _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .store _ _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .call g (as := as) bs _ k _, cs, xs, hsa => k.extAux (addCalleeSig g as bs cs) xs hsa
   | .callTable tbl (as := as) bs _ _ k, cs, xs, hsa =>
     let cs₁ := tbl.targets.foldl (fun acc g => addCalleeSig g as bs acc) cs
     k.extAux cs₁ xs hsa
+  | .callInd _ _ _ k, cs, xs, hsa => k.extAux cs xs hsa
   | .stackalloc _ _ _ body k, cs, xs, _ =>
     let (cs₁, xs₁, _) := body.extAux cs xs true
     k.extAux cs₁ xs₁ true

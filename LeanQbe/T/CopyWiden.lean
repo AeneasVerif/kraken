@@ -854,12 +854,12 @@ structure FillVec16Spec where
   | _ => none
 
 mutual
-/-- True iff `tf` contains no `.call`, `.callTable`, `.stackalloc`, or `.exit` nodes. -/
+/-- True iff `tf` contains no `.call`, `.callTable`, `.callInd`, `.stackalloc`, or `.exit` nodes. -/
 @[expose] def noCallsBool {rs : List Ty} : TFlat rs → Bool
-  | .let_ _ k | .roAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
+  | .let_ _ k | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k => noCallsBool k
   | .jnz _ t e => noCallsBool t && noCallsBool e
   | .jump _ _ | .ret _ | .hlt => true
-  | .call .. | .callTable .. | .stackalloc .. | .exit .. => false
+  | .call .. | .callTable .. | .callInd .. | .stackalloc .. | .exit .. => false
   | .group bs k => noCallsBoolB bs && noCallsBool k
 
 /-- Block-list companion of `noCallsBool`. -/
@@ -1280,6 +1280,7 @@ mutual
     .let_ op (copyWidenTFAux cfg (cenv ++ (ZeroPeel.evalConstOp cenv op).toArray)
       (benv ++ (evalBaseOffOp benv op).toArray) k)
   | .roAddr sym k => .roAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
+  | .fnAddr sym k => .fnAddr sym (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .load t a k => .load t a (copyWidenTFAux cfg (cenv.push none) (benv.push none) k)
   | .store v a k => .store v a (copyWidenTFAux cfg cenv benv k)
   | .call f bs (hint := h) args k =>
@@ -1287,6 +1288,9 @@ mutual
       (benv ++ (bs.map fun _ => none).toArray) k)
   | .callTable tbl bs idx args k =>
     .callTable tbl bs idx args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
+      (benv ++ (bs.map fun _ => none).toArray) k)
+  | .callInd fn bs args k =>
+    .callInd fn bs args (copyWidenTFAux cfg (cenv ++ (bs.map fun _ => none).toArray)
       (benv ++ (bs.map fun _ => none).toArray) k)
   | .stackalloc size align ts body k =>
     .stackalloc size align ts (copyWidenTFAux cfg (cenv.push none) (benv.push none) body)
