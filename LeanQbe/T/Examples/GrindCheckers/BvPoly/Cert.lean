@@ -11,7 +11,6 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -222,7 +221,7 @@ public theorem bvPoly_spec6At :
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle for `bvpoly_module` (`<= std3`). -/
 @[expose] public def bvPolyVerified6 {P : Prog}
     (hc : FastInterp.compile bvpoly_module = .ok P) : Verified6 :=
-  (bvPolyVerified6Raw hc).slotAlloc.fuse
+  bvPolyVerified6Raw hc
 
 /-- Word-level certificate extracted from `runFastInterpPackedRc (bvPolyVerified6 hc) ... = 1`. -/
 public theorem bvPoly_fastinterp_rc_valid {P : Prog}

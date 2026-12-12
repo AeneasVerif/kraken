@@ -144,13 +144,13 @@ def ctMemEqual32EntryOff : Nat := 0
 /-- Static worst-case stack consumption (in bytes, 16-byte aligned) of `ctMemEqual32`. -/
 def ctMemEqual32StackBound : Nat := 96
 
-set_option maxRecDepth 4096 in
-theorem ctMemEqual32ByteList_length : ctMemEqual32ByteList.length = 408 := rfl
-
-set_option maxRecDepth 4096 in
-theorem ctMemEqual32Bytes_size : ctMemEqual32Bytes.size = 408 := rfl
-
 end
+
+set_option maxRecDepth 4096 in
+public theorem ctMemEqual32ByteList_length : ctMemEqual32ByteList.length = 408 := rfl
+
+set_option maxRecDepth 4096 in
+public theorem ctMemEqual32Bytes_size : ctMemEqual32Bytes.size = 408 := rfl
 
 /-! ## Strict Axiom Hygiene Checks (Zero Axioms) -/
 

@@ -6,9 +6,11 @@ module
 
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Interp
+public import LeanQbe.T.BenchmarkCertKit
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.DagBridges
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.AcCrpLia
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.SubBridges
+import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -22,25 +24,31 @@ import Init.Omega
 /-!
 # Unified `CheckCoreExt` Sundance `NativeProc` Bridge (`SundanceProcBridge`)
 
-Packages the unified `292`-function `checkCoreExtUnit` entrypoint
+Packages the unified `401`-function `checkCoreExtUnit` entrypoint
 `cpc_check_sundance_core_bytes` (`CPC_MODE_SUNDANCE`, `SubBridges.lean`) as an arch-free
-verified `NativeProc` (`checkCoreExtSundanceProc`, `<= std3`) with the exact same 6-argument
-zero-copyback ABI as `Sundance.Proofs.sundanceProc`:
+verified `NativeProc` (`checkCoreExtSundanceProc`, `<= std3`) with the exact 6-argument
+zero-copyback ABI:
 
 1. `checkCoreExtSundanceAbi` / `checkCoreExtSundanceDom` / `checkCoreExtSundancePost`.
 2. `checkCoreExtSundance_callSpec`: `QbeCallSpec checkCoreExtUnit "cpc_check_sundance_core_bytes"`.
 3. `checkCoreExtSundanceProc (workLen)`: arch-free verified `NativeProc` (`<= std3`).
 4. `checkCoreExtSundanceProc_consistent` & `checkCoreExtSundanceProc_exists_returns`.
 5. `checkCoreExt_sundance_post_unsatDt_sound` & `checkCoreExt_sundance_unsatDt_sound` (`<= std3`).
+6. Minimal concrete accept (`1#64`) & reject (`0#64`) `CPC1`/`CPCP` fixtures (`nvAcceptProbBytes`,
+   `nvAcceptCertBytes`, `nvRejectProbBytes`, `nvRejectCertBytes`) and arch-agnostic `BenchAbi`
+   arbitrary-host `Eventually` witnesses (`checkCoreExt_sundance_nv_accept_of_host`,
+   `checkCoreExt_sundance_nv_reject_of_host`, `<= std3`).
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
-open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.BenchmarkCertKit LeanQbe.T.NvKit
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Cpc.Wire
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.ValidateExt
+open LeanQbe.T.Examples.Cpc.CheckCore.Src.Replay
 open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -150,7 +158,7 @@ end -- public section
 @[expose] public section
 
 /-- Arch-free verified `NativeProc` for `cpc_check_sundance_core_bytes` on the unified
-`292`-function `checkCoreExtUnit` (`<= std3`). -/
+`401`-function `checkCoreExtUnit` (`<= std3`). -/
 noncomputable def checkCoreExtSundanceProc (workLen : Nat := 65536) : NativeProc where
   unit := checkCoreExtUnit
   fn := "cpc_check_sundance_core_bytes"
@@ -242,7 +250,7 @@ theorem checkCoreExt_sundance_post_unsatDt_sound {ins : Array (List UInt8)}
   rcases hsp' with ⟨rfl, rfl⟩
   exact ⟨hdtWf, hunsat⟩
 
-/-- End-to-end `NativeProc.Returns` `Prob.UnsatDt` soundness for the unified `292`-function
+/-- End-to-end `NativeProc.Returns` `Prob.UnsatDt` soundness for the unified `401`-function
 `checkCoreExtSundanceProc` (`<= std3`). -/
 theorem checkCoreExt_sundance_unsatDt_sound {workLen : Nat} {ins : Array (List UInt8)}
     {p : Prob} {rom : List UInt8} {obs : NativeObs}
@@ -252,12 +260,382 @@ theorem checkCoreExt_sundance_unsatDt_sound {workLen : Nat} {ins : Array (List U
   have hp := NativeProc.post_of_returns hret
   exact checkCoreExt_sundance_post_unsatDt_sound ⟨Or.inr rfl, fun _ => hp.2 hrc⟩ h0 hsp
 
+end -- public section
+
+/-! ## Concrete Accept (`1#64`) & Reject (`0#64`) Fixtures & `BenchAbi` Host Lifts -/
+
+@[expose] public section
+
+/-- Scratch workspace size (`256` B ≥ `144` B carved state/fact/mark) for concrete `byteSem`
+`Returns` witnesses. -/
+def nvWorkLen : Nat := 256
+
+/-- Base data-memory address for the concrete `NV` slabs (`0x1000`). -/
+def nvWorkPtr : BitVec 64 := 0x1000#64
+
+/-- Scratch capacity register value (`256`). -/
+def nvWorkCap : BitVec 64 := 256#64
+
+/-- Minimal UNSAT `CPC1` `Prob`: `(assert false)` (`1` `Bool` sort, `1` `boolFalse` node). -/
+def nvAcceptProb : Prob :=
+  let hdr0 : ProbHeader :=
+    { magic := probMagic, version := formatVersion,
+      nSorts := 1, nSyms := 0, nNodes := 1, nPool := 0,
+      nLit := 0, nAsserts := 1, nLemmas := 0, nDt := 0,
+      probBytes := 0, romBytes := 0 }
+  { header := { hdr0 with probBytes := UInt32.ofNat hdr0.layout.totalBytes },
+    sorts := #[{ self := 0, kind := .bool, a := 0, b := 0 }],
+    syms := #[],
+    nodes := #[{ a0 := 0, a1 := 0, op := NodeOp.boolFalse.toUInt16, ar := .inline0, sortId := 0 }],
+    pool := #[], lits := #[], asserts := #[0], lemmas := #[], dt := #[] }
+
+/-- Minimal 1-step accepting `CPCP` `Cert`: `StepOp.assume` deriving node `0` (`false`) from
+assertion slot `0`. -/
+def nvAcceptCert : Cert :=
+  let step0 : StepRec :=
+    { header := { opc := StepOp.assume.toUInt16, flags := stepFlagNone, concl := 0,
+                  nPrem := 0, nArg := 1 },
+      prems := #[], args := #[0] }
+  { header := { magic := certMagic, version := formatVersion,
+                nSortsX := 0, nSymsX := 0, nNodesX := 0, nPoolX := 0, nLitX := 0,
+                nSteps := 1, stepWords := 5, maxDepth := 0, scratchBytes := 0, auxBytes := 0 },
+    sortsX := #[], symsX := #[], nodesX := #[], poolX := #[], litsX := #[],
+    steps := #[step0], aux := [] }
+
+/-- Encoded `CPC1` `PROB` bytes for `nvAcceptProb` (`104` bytes). -/
+def nvAcceptProbBytes : List UInt8 := nvAcceptProb.toBytes
+
+/-- Encoded `CPCP` `CERT` bytes for `nvAcceptCert` (`88` bytes). -/
+def nvAcceptCertBytes : List UInt8 := nvAcceptCert.toBytes
+
+/-- Malformed 4-byte `PROB` payload (`[0, 0, 0, 0]`, invalid magic) rejected with `rc = 0#64`. -/
+def nvRejectProbBytes : List UInt8 := [0, 0, 0, 0]
+
+/-- Empty `CERT` payload for the concrete rejection witness. -/
+def nvRejectCertBytes : List UInt8 := []
+
+/-- Zero-filled `256`-byte scratch buffer for concrete `NV` witnesses. -/
+def nvWorkBs : List UInt8 := List.replicate nvWorkLen (0 : UInt8)
+
+/-- Address of `in0` inside the concrete slabs (`0x1000 + 256 = 0x1100`). -/
+def nvProbPtr : BitVec 64 := 0x1100#64
+
+/-- Address of `cert` inside the accept slab (`0x1100 + 104 = 0x1168`). -/
+def nvAcceptCertPtr : BitVec 64 := 0x1168#64
+
+/-- Address of `cert` inside the reject slab (`0x1100 + 4 = 0x1104`). -/
+def nvRejectCertPtr : BitVec 64 := 0x1104#64
+
+/-- Contiguous `448`-byte accept slab (`work ++ in0 ++ cert`). -/
+def nvAcceptSlabBytes : List UInt8 := (nvWorkBs ++ nvAcceptProbBytes) ++ nvAcceptCertBytes
+
+/-- Contiguous `260`-byte reject slab (`work ++ bad_in0`). -/
+def nvRejectSlabBytes : List UInt8 := nvWorkBs ++ nvRejectProbBytes
+
+/-- Concrete `Mem 64` image for the accept witness (`448` bytes at `0x1000`). -/
+def nvAcceptMem : Mem 64 := nvAcceptSlabBytes.At nvWorkPtr
+
+/-- Concrete `Mem 64` image for the reject witness (`260` bytes at `0x1000`). -/
+def nvRejectMem : Mem 64 := nvRejectSlabBytes.At nvWorkPtr
+
+end -- @[expose] public section
+
+public section
+
+theorem nvAcceptProbBytes_length : nvAcceptProbBytes.length = 104 := rfl
+
+theorem nvAcceptCertBytes_length : nvAcceptCertBytes.length = 88 := rfl
+
+theorem nvRejectProbBytes_length : nvRejectProbBytes.length = 4 := rfl
+
+theorem nvWorkBs_length : nvWorkBs.length = 256 := List.length_replicate
+
+theorem nvAcceptProbBytes_splitIn0 :
+    splitIn0 nvAcceptProbBytes = some (nvAcceptProb, []) := by
+  t_kernel_rfl
+
+theorem nvAcceptDom :
+    checkCoreExtSundanceDom nvWorkLen #[nvAcceptProbBytes, nvAcceptCertBytes] = true :=
+  checkCoreExtSundanceDom_of_len_le (by
+    rw [nvAcceptProbBytes_length, nvAcceptCertBytes_length]
+    unfold nvWorkLen maxNativeArenaBytes
+    decide)
+
+theorem nvRejectDom :
+    checkCoreExtSundanceDom nvWorkLen #[nvRejectProbBytes, nvRejectCertBytes] = true :=
+  checkCoreExtSundanceDom_of_len_le (by
+    rw [nvRejectProbBytes_length]
+    unfold nvWorkLen nvRejectCertBytes maxNativeArenaBytes
+    decide)
+
+private def checkCoreExtNvTbl : List TFlatFn :=
+  reifyFns (Entry.cpc_core_entry_fns ++ cpc_sub_ac_crp_lia_fns ++ [cpc_is_false_node] ++
+    cpcValidateExtFns)
+
+private def nvAcceptSlab : SlabMem :=
+  { base := nvWorkPtr
+  , depth := 9
+  , len := 448
+  , tree := BTree.setBytesAux 9
+      (BTree.setBytesAux 9 (BTree.zero 9) 256 nvAcceptProbBytes) 360 nvAcceptCertBytes }
+
+private def nvRejectSlab : SlabMem :=
+  { base := nvWorkPtr
+  , depth := 9
+  , len := 260
+  , tree := BTree.setBytesAux 9 (BTree.zero 9) 256 nvRejectProbBytes }
+
+private theorem nvAcceptSlab_rel : nvAcceptSlab.Rel nvAcceptMem := by
+  refine ⟨by decide, by decide, ?_, fun p => ?_⟩
+  · dsimp only [nvAcceptSlab]
+    exact BTree.setBytesAux_wf
+      (BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvAcceptProbBytes)
+      360 nvAcceptCertBytes
+  have hl_w : nvWorkBs.length = 256 := nvWorkBs_length
+  have hl_p : nvAcceptProbBytes.length = 104 := nvAcceptProbBytes_length
+  have hl_c : nvAcceptCertBytes.length = 88 := nvAcceptCertBytes_length
+  have hl_wp : (nvWorkBs ++ nvAcceptProbBytes).length = 360 := by
+    rw [List.length_append, hl_w, hl_p]
+  have hlen : nvAcceptSlabBytes.length = 448 := by
+    rw [nvAcceptSlabBytes, List.length_append, hl_wp, hl_c]
+  dsimp only [nvAcceptMem]
+  rw [get?_At nvAcceptSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
+  dsimp only [nvAcceptSlab]
+  suffices h : ∀ idx : Nat,
+      nvAcceptSlabBytes[idx]? =
+        if idx < 448 then
+          some (BTree.get 9
+            (BTree.setBytesAux 9
+              (BTree.setBytesAux 9 (BTree.zero 9) 256 nvAcceptProbBytes)
+              360 nvAcceptCertBytes) idx)
+        else none from h _
+  intro idx
+  have hwf1 := BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvAcceptProbBytes
+  by_cases hlt : idx < 448
+  · simp only [hlt, ↓reduceIte]
+    rw [nvAcceptSlabBytes]
+    by_cases hwp : idx < 360
+    · rw [List.getElem?_append_left (by omega)]
+      rw [BTree.get_setBytesAux_out hwf1 (by rw [hl_c]; decide) (by omega) (Or.inl hwp)]
+      by_cases hw : idx < 256
+      · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
+        simp only [nvWorkLen, hw, ↓reduceIte]
+        rw [BTree.get_setBytesAux_out (BTree.zero_wf 9) (by rw [hl_p]; decide) (by omega)
+          (Or.inl hw), BTree.get_zero]
+      · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
+        have hB := BTree.get_setBytesAux_in (BTree.zero_wf 9) (off := 256) (k := idx - 256)
+          (bs := nvAcceptProbBytes) (by rw [hl_p]; decide) (by omega)
+        rw [show 256 + (idx - 256) = idx by omega] at hB
+        rw [hB]
+    · rw [List.getElem?_append_right (by omega), hl_wp, List.getElem?_eq_getElem (by omega)]
+      have hB := BTree.get_setBytesAux_in hwf1 (off := 360) (k := idx - 360)
+        (bs := nvAcceptCertBytes) (by rw [hl_c]; decide) (by omega)
+      rw [show 360 + (idx - 360) = idx by omega] at hB
+      rw [hB]
+  · simp only [hlt, ↓reduceIte]
+    exact List.getElem?_eq_none (by omega)
+
+private theorem nvRejectSlab_rel : nvRejectSlab.Rel nvRejectMem := by
+  refine ⟨by decide, by decide,
+    BTree.setBytesAux_wf (BTree.zero_wf 9) 256 nvRejectProbBytes, fun p => ?_⟩
+  have hl_w : nvWorkBs.length = 256 := nvWorkBs_length
+  have hl_p : nvRejectProbBytes.length = 4 := nvRejectProbBytes_length
+  have hlen : nvRejectSlabBytes.length = 260 := by
+    rw [nvRejectSlabBytes, List.length_append, hl_w, hl_p]
+  dsimp only [nvRejectMem]
+  rw [get?_At nvRejectSlabBytes nvWorkPtr p (by rw [hlen]; decide)]
+  dsimp only [nvRejectSlab]
+  suffices h : ∀ idx : Nat,
+      nvRejectSlabBytes[idx]? =
+        if idx < 260 then
+          some (BTree.get 9 (BTree.setBytesAux 9 (BTree.zero 9) 256 nvRejectProbBytes) idx)
+        else none from h _
+  intro idx
+  by_cases hlt : idx < 260
+  · simp only [hlt, ↓reduceIte]
+    rw [nvRejectSlabBytes]
+    by_cases hw : idx < 256
+    · rw [List.getElem?_append_left (by omega), nvWorkBs, List.getElem?_replicate]
+      simp only [nvWorkLen, hw, ↓reduceIte]
+      rw [BTree.get_setBytesAux_out (BTree.zero_wf 9) (by rw [hl_p]; decide) (by omega)
+        (Or.inl hw), BTree.get_zero]
+    · rw [List.getElem?_append_right (by omega), hl_w, List.getElem?_eq_getElem (by omega)]
+      have hB := BTree.get_setBytesAux_in (BTree.zero_wf 9) (off := 256) (k := idx - 256)
+        (bs := nvRejectProbBytes) (by rw [hl_p]; decide) (by omega)
+      rw [show 256 + (idx - 256) = idx by omega] at hB
+      rw [hB]
+  · simp only [hlt, ↓reduceIte]
+    exact List.getElem?_eq_none (by omega)
+
+private def runSlabAccept : Option (BitVec 64) :=
+  let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
+    (nvProbPtr, 104#64, nvAcceptCertPtr, 88#64, nvWorkPtr, nvWorkCap, ())
+  (runCall (bs := [i64]) checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes" args
+    nvAcceptSlab).map (·.1.1)
+
+private def runSlabReject : Option (BitVec 64) :=
+  let args : Tup Val [i64, i64, i64, i64, i64, i64] :=
+    (nvProbPtr, 4#64, nvRejectCertPtr, 0#64, nvWorkPtr, nvWorkCap, ())
+  (runCall (bs := [i64]) checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes" args
+    nvRejectSlab).map (·.1.1)
+
+private theorem runSlabAccept_eq : runSlabAccept = some 1#64 := by
+  t_kernel_rfl
+
+private theorem runSlabReject_eq : runSlabReject = some 0#64 := by
+  t_kernel_rfl
+
+private theorem runCall_accept_exists :
+    ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
+        (nvProbPtr, 104#64, nvAcceptCertPtr, 88#64, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab =
+      some ((1#64, ()), s') := by
+  have h := runSlabAccept_eq
+  dsimp only [runSlabAccept] at h
+  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+      checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
+      (nvProbPtr, 104#64, nvAcceptCertPtr, 88#64, nvWorkPtr, nvWorkCap, ()) nvAcceptSlab with
+  | none => rw [hr] at h; cases h
+  | some p =>
+    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
+    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+    exact ⟨s', rfl⟩
+
+private theorem runCall_reject_exists :
+    ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
+        (nvProbPtr, 4#64, nvRejectCertPtr, 0#64, nvWorkPtr, nvWorkCap, ()) nvRejectSlab =
+      some ((0#64, ()), s') := by
+  have h := runSlabReject_eq
+  dsimp only [runSlabReject] at h
+  cases hr : runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+      checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
+      (nvProbPtr, 4#64, nvRejectCertPtr, 0#64, nvWorkPtr, nvWorkCap, ()) nvRejectSlab with
+  | none => rw [hr] at h; cases h
+  | some p =>
+    rcases p with ⟨⟨r, ⟨⟩⟩, s'⟩
+    rw [hr] at h; simp only [Option.map_some, Option.some.injEq] at h; subst h
+    exact ⟨s', rfl⟩
+
+private theorem checkCoreExtNvTbl_in_mod :
+    ∀ e ∈ checkCoreExtNvTbl, e.toFn ∈ checkCoreExtMod.fns :=
+  reifyFns_in checkCoreExtModule_ok (fun f hf => by
+    change f ∈ checkCoreExtFns
+    simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at hf
+    rcases hf with ((he | ha) | rfl) | hv <;> simp [checkCoreExtFns, *])
+
+private theorem cpc_check_sundance_core_bytes_mem :
+    Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtMod.fns := by
+  change Entry.cpc_check_sundance_core_bytes ∈ checkCoreExtFns
+  simp [checkCoreExtFns, Entry.cpc_core_entry_fns]
+
+private theorem checkCoreExt_sundance_nv_of_host_core (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl checkCoreExtMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (a0 a1 a2 a3 a4 a5 retVal : BitVec 64)
+    (m0 : Mem 64) (slab0 : SlabMem) (hrel : slab0.Rel m0)
+    (hrun : ∃ s', runCall (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+        checkCoreExtNvTbl 500 "cpc_check_sundance_core_bytes"
+        (a0, a1, a2, a3, a4, a5, ()) slab0 =
+      some ((retVal, ()), s'))
+    (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
+    (h0 : A.argAt 0 s = a0) (h1 : A.argAt 1 s = a1)
+    (h2 : A.argAt 2 s = a2) (h3 : A.argAt 3 s = a3)
+    (h4 : A.argAt 4 s = a4) (h5 : A.argAt 5 s = a5)
+    (hsp : A.stackPre s ra)
+    (hmem : A.T.mach.mem s =⋆
+      Eq m0 ⋆ A.entryFrame s ra (cert.bound "cpc_check_sundance_core_bytes") ⋆ R) :
+    Eventually (A.T.mach.step hh)
+      (fun st => A.T.mach.pc st = ra ∧ A.retGpr (A.T.mach.data st) = retVal)
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "cpc_check_sundance_core_bytes")) := by
+  have hlegAs : A.lt.legalSig [i64, i64, i64, i64, i64, i64] = [i64, i64, i64, i64, i64, i64] :=
+    legalSig_six_i64 A.legalSig_i64
+  have hnd : (checkCoreExtMod.fns.map Fn.name).Nodup :=
+    (List.nodup_append.mp checkCoreExtModule_ok.nodup).1
+  have hfn :=
+    (cert.fnSpec_noExit_id hh (slabEnv checkCoreExtNvTbl) k₀ hc hu
+      checkCoreExtMod_checkAcyclic
+      (fun _ hf => checkCoreExtModule_ok.wf_mem hf)
+      (slabEnv_wp_of_mem hnd checkCoreExtNvTbl_in_mod (fun _ _ _ _ _ _ _ h => h))
+      cpc_check_sundance_core_bytes_mem hlegAs A.legalSig_i64
+      (fun _ _ _ _ _ ⟨tf, fuel, sl, sl', res, hl, hr, hru, hQ⟩ =>
+        ⟨tf, fuel, sl, sl', res, hl, hr, hru, hQ⟩)).2
+  obtain ⟨_, hrc⟩ := hrun
+  have hwit : slabEnv checkCoreExtNvTbl
+      "cpc_check_sundance_core_bytes" [i64, i64, i64, i64, i64, i64] [i64]
+      (a0, a1, a2, a3, a4, a5, ()) m0
+      (fun rets _ => rets = (retVal, ())) (fun _ _ _ _ => False) :=
+    slabEnv_of_runCall hrel hrc _
+  have hargs : A.T.ArgsIn (as := [i64, i64, i64, i64, i64, i64])
+      (a0, a1, a2, a3, a4, a5, ()) s :=
+    A.argsIn_6 h0 h1 h2 h3 h4 h5
+  have ⟨hra, hspE⟩ := A.raReg_spEntry_of_stackPre hsp
+  have hmem' : (A.T.mach.mem s =⋆ Eq m0 ⋆
+      A.T.Entry (A.T.mach.getGpr s A.T.frame.sp) ra
+        (cert.bound "cpc_check_sundance_core_bytes") ⋆ R) :=
+    sep_mono_mid (fun _ he => A.entry_of_entryFrame he) hmem
+  refine eventually_weaken _ _ _ _ ?_
+    (hfn (a0, a1, a2, a3, a4, a5, ()) m0 (fun rets _ => rets = (retVal, ()))
+      (fun _ _ _ _ => False) hwit s ra R hargs hra hspE hmem')
+  rintro st (⟨hpc, _, _, hret, hrets, _, _⟩ | ⟨_, _, _, _, hx, _⟩)
+  · subst hret
+    exact ⟨hpc, A.retGpr_eq_of_retsIn hrets⟩
+  · exact hx.elim
+
+/-- Arch-agnostic arbitrary-host accepting (`1#64`) `Eventually` witness for
+`cpc_check_sundance_core_bytes` on `nvAcceptMem` (`nvAcceptProbBytes`, `nvAcceptCertBytes`). -/
+theorem checkCoreExt_sundance_nv_accept_of_host (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl checkCoreExtMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
+    (h0 : A.argAt 0 s = nvProbPtr) (h1 : A.argAt 1 s = 104#64)
+    (h2 : A.argAt 2 s = nvAcceptCertPtr) (h3 : A.argAt 3 s = 88#64)
+    (h4 : A.argAt 4 s = nvWorkPtr) (h5 : A.argAt 5 s = nvWorkCap)
+    (hsp : A.stackPre s ra)
+    (hmem : A.T.mach.mem s =⋆
+      Eq nvAcceptMem ⋆ A.entryFrame s ra (cert.bound "cpc_check_sundance_core_bytes") ⋆ R) :
+    Eventually (A.T.mach.step hh)
+      (fun st => A.T.mach.pc st = ra ∧ A.retGpr (A.T.mach.data st) = 1#64)
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "cpc_check_sundance_core_bytes")) :=
+  checkCoreExt_sundance_nv_of_host_core A cert hh k₀ hc hu
+    nvProbPtr 104#64 nvAcceptCertPtr 88#64 nvWorkPtr nvWorkCap 1#64
+    nvAcceptMem nvAcceptSlab nvAcceptSlab_rel runCall_accept_exists
+    s ra R h0 h1 h2 h3 h4 h5 hsp hmem
+
+/-- Arch-agnostic arbitrary-host rejecting (`0#64`) `Eventually` witness for
+`cpc_check_sundance_core_bytes` on `nvRejectMem` (`nvRejectProbBytes`, `nvRejectCertBytes`). -/
+theorem checkCoreExt_sundance_nv_reject_of_host (A : BenchAbi) [PostPairOk A.T] {maxB : Nat}
+    (cert : LinkedCert A.T A.L A.lt A.hcl checkCoreExtMod [] [] 0 maxB)
+    (hh : A.T.mach.Host) (k₀ : Nat)
+    (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
+    (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
+    (h0 : A.argAt 0 s = nvProbPtr) (h1 : A.argAt 1 s = 4#64)
+    (h2 : A.argAt 2 s = nvRejectCertPtr) (h3 : A.argAt 3 s = 0#64)
+    (h4 : A.argAt 4 s = nvWorkPtr) (h5 : A.argAt 5 s = nvWorkCap)
+    (hsp : A.stackPre s ra)
+    (hmem : A.T.mach.mem s =⋆
+      Eq nvRejectMem ⋆ A.entryFrame s ra (cert.bound "cpc_check_sundance_core_bytes") ⋆ R) :
+    Eventually (A.T.mach.step hh)
+      (fun st => A.T.mach.pc st = ra ∧ A.retGpr (A.T.mach.data st) = 0#64)
+      (A.T.mach.mkState s (A.T.mach.labelAddr hh "cpc_check_sundance_core_bytes")) :=
+  checkCoreExt_sundance_nv_of_host_core A cert hh k₀ hc hu
+    nvProbPtr 4#64 nvRejectCertPtr 0#64 nvWorkPtr nvWorkCap 0#64
+    nvRejectMem nvRejectSlab nvRejectSlab_rel runCall_reject_exists
+    s ra R h0 h1 h2 h3 h4 h5 hsp hmem
+
 #assert_std3 checkCoreExtSundance_callSpec
 #assert_std3 checkCoreExtSundanceProc
 #assert_std3 checkCoreExtSundanceProc_consistent
 #assert_std3 checkCoreExtSundanceProc_exists_returns
 #assert_std3 checkCoreExt_sundance_post_unsatDt_sound
 #assert_std3 checkCoreExt_sundance_unsatDt_sound
+#assert_std3 nvAcceptProbBytes_splitIn0
+#assert_std3 nvAcceptDom
+#assert_std3 nvRejectDom
+#assert_std3 checkCoreExt_sundance_nv_accept_of_host
+#assert_std3 checkCoreExt_sundance_nv_reject_of_host
 
 end -- public section
 

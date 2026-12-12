@@ -83,11 +83,12 @@ private def checkByteIdent (M : Module) : Bool :=
   | .error _ => false
   | .ok R =>
     let rbAlloc := RB64.slotAllocPar R
-    let fiAlloc := FastInterp.slotAllocPar R.toFI
+    let rbSer := RB64.slotAlloc R
     R.wf && R.closed && R.canon &&
     rbAlloc.wf && rbAlloc.closed && rbAlloc.canon &&
     RB64.checkProgLiveEntry rbAlloc &&
-    rbAlloc.toFI == fiAlloc
+    rbAlloc == rbSer &&
+    rbAlloc.toFI.wf && progClosed rbAlloc.toFI
 
 -- 1. collatz_sweep
 private def stageCollatzSweepFn : Fn :=

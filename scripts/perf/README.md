@@ -34,7 +34,7 @@ bundles run inside minimal DevRez `gcontain` containers with no Python or Lean i
 | [`fi_suite_runner.c`](fi_suite_runner.c) | Static C99 runner for 7-column 3-lane manifests (`ABCCBA` palindrome rounds) or 6-column 2-lane manifests (`--lanes clang,leanqbe`). Pins to one Socket-0 core, checks exit-code / `bench_rc` / verdict / checksum parity, emits JSONL rows. |
 | [`analyze_c0_8suite.py`](analyze_c0_8suite.py) | Summarizes `fi_suite_runner` 2-lane JSONL into median / min / trimmed-mean tables, LeanQbe/clang ratios, 8-suite geomeans, and parity counts. |
 | [`check_fi_raw_gate.py`](check_fi_raw_gate.py) | FI-ROAD-0 CI guard for raw unmodified-`leanc` FastInterp: stages via `stage_fi_8suite_static.py`, checks parity, FI/clang geomean regression vs per-suite baselines, and a `-Wl,--wrap` dynamic kernel/COW probe. |
-| [`stage_sundance_static.py`](stage_sundance_static.py) | Sundance DevRez bundle: `sundance_{c,qbe}` solver CLIs, `sundance_chk_{c,qbe}` verified-checker CLIs, `bench/sundance/remote_sundance_runner.c`, optional pinned `z3`/`cvc5`/`bitwuzla`/upstream Sundance, plus `instances.tsv` / `lanes.tsv`. Tiers `dev\|micro\|smoke\|heldout`; `--checker checkcore` (default, unified `CheckCoreExt`) or `legacy`. |
+| [`stage_sundance_static.py`](stage_sundance_static.py) | Sundance DevRez bundle: `sundance_{c,qbe}` solver CLIs, `sundance_chk_{c,qbe}` verified-checker CLIs, `bench/sundance/remote_sundance_runner.c`, optional pinned `z3`/`cvc5`/`bitwuzla`/upstream Sundance, plus `instances.tsv` / `lanes.tsv`. Tiers `dev\|micro\|smoke\|heldout`; `--checker checkcore` (default, unified `401`-fn `CheckCoreExt`; `legacy` accepted as alias). |
 
 ```bash
 python3 -B scripts/perf/stage_c0_8suite_static.py --arch x86_64 --out-dir /tmp/w2_8suite_x64 -j 16

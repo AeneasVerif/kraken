@@ -245,6 +245,8 @@ def isBuiltinTmplPath (parts : List String) : Option String :=
   | ["Array"] | ["bssl", "Array"] | ["cpp0", "Array"] => some "Array"
   | ["InplaceVector"] | ["bssl", "InplaceVector"] | ["cpp0", "InplaceVector"] =>
     some "InplaceVector"
+  | ["function_ref"] | ["cpp0", "function_ref"] | ["std", "function_ref"] =>
+    some "function_ref"
   | _ => none
 
 def isStdMovePath (parts : List String) : Bool :=
@@ -597,5 +599,77 @@ partial def parseLambdaCapturesWith (parseExprFn : ParserM CppExpr) :
     parseMore ← matchSym ","
   expectSym "]"
   pure (defCap, caps)
+
+/-! ## Surface Inline Attribute Parsing (`[[gnu::...]]` & `__attribute__((...))`) -/
+
+/-- Combine two parsed `CppInlineAttr` annotations, failing closed on contradictory pairs
+(`always_inline` vs `noinline`/`cold`). -/
+def mergeInlineAttr (a b : CppInlineAttr) : ParserM CppInlineAttr := do
+  match a, b with
+  | .auto, x => pure x
+  | x, .auto => pure x
+  | .inline_, x => pure x
+  | x, .inline_ => pure x
+  | .alwaysInline, .alwaysInline => pure .alwaysInline
+  | .noinline, .noinline => pure .noinline
+  | .cold, .cold => pure .cold
+  | .noinline, .cold | .cold, .noinline => pure .cold
+  | .alwaysInline, .noinline | .noinline, .alwaysInline =>
+    failAt "conflicting inline attributes: 'always_inline' and 'noinline'"
+  | .alwaysInline, .cold | .cold, .alwaysInline =>
+    failAt "conflicting inline attributes: 'always_inline' and 'cold'"
+
+private def classifyInlineAttrName (ns? : Option String) (nm : String) :
+    ParserM CppInlineAttr := do
+  let nsOk := match ns? with
+    | none | some "gnu" | some "clang" => true
+    | some _ => false
+  if !nsOk then
+    failAt s!"unsupported C++ attribute namespace '{ns?.getD ""}' (supported: gnu)"
+  match nm with
+  | "always_inline" | "__always_inline__" => pure .alwaysInline
+  | "noinline" | "__noinline__" => pure .noinline
+  | "cold" | "__cold__" => pure .cold
+  | "hot" | "__hot__" | "maybe_unused" | "nodiscard" | "unused" | "__unused__" => pure .auto
+  | other =>
+    failAt (s!"unsupported attribute '{other}' in C++0 " ++
+      "(supported: always_inline, noinline, cold)")
+
+private def parseOneAttrItem : ParserM CppInlineAttr := do
+  let first ← expectIdent
+  if ← matchSym "::" then
+    let second ← expectIdent
+    classifyInlineAttrName (some first) second
+  else
+    classifyInlineAttrName none first
+
+/-- Parse zero or more C++11 `[[gnu::...]]` or GNU `__attribute__((...))` attribute specifiers
+and merge them into a single `CppInlineAttr`. -/
+def parseInlineAttrs : ParserM CppInlineAttr := do
+  let mut cur : CppInlineAttr := .auto
+  while true do
+    if (← peekTok).kind == .sym "[" && (← peekTok 1).kind == .sym "[" then
+      let _ ← nextTok; let _ ← nextTok
+      if !((← peekTok).kind == .sym "]" && (← peekTok 1).kind == .sym "]") then
+        let mut more := true
+        while more do
+          let item ← parseOneAttrItem
+          cur ← mergeInlineAttr cur item
+          more ← matchSym ","
+      expectSym "]"; expectSym "]"
+    else if (← peekTok).kind == .ident "__attribute__" then
+      let _ ← nextTok
+      expectSym "("; expectSym "("
+      if !((← peekTok).kind == .sym ")" && (← peekTok 1).kind == .sym ")") then
+        let mut more := true
+        while more do
+          let nm ← expectIdent
+          let item ← classifyInlineAttrName none nm
+          cur ← mergeInlineAttr cur item
+          more ← matchSym ","
+      expectSym ")"; expectSym ")"
+    else
+      break
+  pure cur
 
 end LeanQbe.T.Frontend.C0.Cpp

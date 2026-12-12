@@ -131,6 +131,9 @@ structure Hints (Reg VReg Cond : Type) where
   crossData : List Nat := []
   /-- Total static byte size reserved for addressable `Expr.stackalloc` objects (`0` = no slab). -/
   allocBytes : Nat := 0
+  /-- Maximum number of 8-byte outgoing stack-argument slots across `.call`/`.callTable` sites
+  (`0` = register-only ABI; outgoing stack args occupy physical slots `[0 .. outSlots)`). -/
+  outSlots : Nat := 0
   deriving Repr
 
 def Hints.natChunkToExpr (ns : List Nat) : Lean.Expr :=
@@ -175,14 +178,19 @@ instance {R V C : Type} [Lean.ToExpr R] [Lean.ToExpr V] [Lean.ToExpr C] :
       Lean.toExpr h.elide, Lean.toExpr h.invertJnz, Lean.toExpr h.deferJnz, Lean.toExpr h.deferLea,
       Lean.toExpr h.deadFlags, Lean.toExpr h.mulHiIps, Lean.toExpr h.flagOnlyBool,
       Lean.toExpr h.nslots, Lean.toExpr h.saved,
-      balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes]
+      balancedListNatToExpr h.crossData, Lean.toExpr h.allocBytes, Lean.toExpr h.outSlots]
+
+/-- Total local body slots (`h.nslots + h.outSlots`; `h.nslots` by `rfl` when `outSlots = 0`). -/
+@[reducible] def Hints.localSlots {R V C : Type} (h : Hints R V C) : Nat :=
+  h.nslots + h.outSlots
 
 /-- Starting 8-byte slot index of the addressable stack slab (`h.nslots` by `rfl` when
-`allocBytes = 0`; rounded to an even slot so `8 * slabBaseSlot % 16 = 0` when `allocBytes > 0`). -/
+`outSlots = 0 ∧ allocBytes = 0`; rounded to an even slot so `8 * slabBaseSlot % 16 = 0` when
+`allocBytes > 0`). -/
 def Hints.slabBaseSlot {R V C : Type} (h : Hints R V C) : Nat :=
   match h.allocBytes with
-  | 0 => h.nslots
-  | _ => h.nslots + (h.nslots % 2)
+  | 0 => h.nslots + h.outSlots
+  | _ => (h.nslots + h.outSlots) + ((h.nslots + h.outSlots) % 2)
 
 /-- Number of 8-byte granules reserved for addressable `stackalloc` objects
 (`0` when `allocBytes = 0`). -/
@@ -706,11 +714,15 @@ structure VecIsa (Reg VReg Cond Directive : Type) where
   vstore : Ty → VReg → AddrArg Reg → Option (List Directive × FlagMask)
   supportsVecOp : {sig rs : List Ty} → (c : OpCode sig rs) →
     Tup (Arg (fun _ => Unit)) sig → Bool
+  /-- Optional fused memory-operand vector/scalar FMA: `vd := pa * (load t addrB) + pc`
+  (`vfmadd231pd` / `vfmadd231sd` with memory operand on `b`). -/
+  vffmaMem? : Option ((t : Ty) → VReg → PArg Reg VReg Cond t → AddrArg Reg →
+    PArg Reg VReg Cond t → Option (List Directive × FlagMask)) := none
 
 def VecIsa.empty (Reg Cond Directive : Type) : VecIsa Reg Empty Cond Directive :=
   ⟨[], [], [], [], fun _ => false, fun _ => none, fun _ r => r.elim, fun _ r _ => r.elim,
    fun _ _ r => r.elim, fun _ r => r.elim, fun _ _ _ _ => none, fun _ r _ => r.elim,
-   fun _ r _ => r.elim, fun _ _ => false⟩
+   fun _ r _ => r.elim, fun _ _ => false, none⟩
 
 structure FrameIsa (Reg Directive : Type) where
   label : Sym → Directive
@@ -753,9 +765,12 @@ structure FrameIsa (Reg Directive : Type) where
   callTable : Sym → Reg → List Directive := fun _ _ => []
   /-- Emit the executable `.text` trampoline table for `tbl`. -/
   emitTable : CallTable → List Directive := fun _ => []
-  /-- Optional `vzeroupper` transition snippet emitted before ABI calls and function returns/exits
-  when a function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no transition directive). -/
+  /-- Optional `vzeroupper` transition snippet emitted before ABI calls when a function touches
+  >128-bit (`ymm`/`zmm`) vectors (`none` = no pre-call transition directive). -/
   preCallVzero? : Option (List Directive) := none
+  /-- Optional `vzeroupper` transition snippet emitted before function returns/exits when a
+  function touches >128-bit (`ymm`/`zmm`) vectors (`none` = no epilogue transition directive). -/
+  epilogueVzero? : Option (List Directive) := none
   /-- Optional materialization of a 64-bit symbol address (`Expr.roAddr sym`) into GPR `rd`
   preserving all flags (`none` = target does not enable `.roAddr`). -/
   roAddr? : Option (Reg → Sym → List Directive) := none
@@ -768,10 +783,10 @@ structure FrameIsa (Reg Directive : Type) where
     (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
   if usesYmm then f.preCallVzero?.getD [] else []
 
-/-- Epilogue `vzeroupper` directive sequence (`[]` when `!usesYmm` or `preCallVzero? = none`). -/
+/-- Epilogue `vzeroupper` directive sequence (`[]` when `!usesYmm` or `epilogueVzero? = none`). -/
 @[reducible] def FrameIsa.epilogueVzero {Reg Directive : Type}
     (f : FrameIsa Reg Directive) (usesYmm : Bool) : List Directive :=
-  if usesYmm then f.preCallVzero?.getD [] else []
+  if usesYmm then f.epilogueVzero?.getD [] else []
 
 structure Isa where
   Reg : Type
@@ -1857,6 +1872,13 @@ structure FrameSpec {R V C D : Type} (M : Machine R V C D) (f : FrameIsa R D)
         (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧
           M.mem s' = M.mem s) post :=
     by intros; contradiction
+  epilogueVzero_spec : ∀ {vz},
+    f.epilogueVzero? = some vz →
+    ∃ vClob : List V, ∀ {h k s post},
+      M.FallsTo condReads h k vz [] vClob FlagMask.none s
+        (fun s' => (∀ vr, (M.getVec s' vr).setWidth 128 = (M.getVec s vr).setWidth 128) ∧
+          M.mem s' = M.mem s) post :=
+    by intros; contradiction
   roAddr_spec : ∀ {fn h k rd sym s post},
     f.roAddr? = some fn → rd ∉ f.scratch → rd ≠ f.sp →
     M.FallsTo condReads h k (fn rd sym) (rd :: f.scratch) [] FlagMask.none s
@@ -1922,6 +1944,18 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     storeOk (M.mem s) t (a.eval (M.getGpr s)) →
     M.FallsTo condReads h k c scratch v.vecScratch clob s
       (fun s' => M.mem s' = storeMem (M.mem s) t (a.eval (M.getGpr s)) val) post
+  vffmaMem_spec : ∀ {fn h k t vd pa addrB pc c clob a vB cv P s post},
+    v.vffmaMem? = some fn → fn t vd pa addrB pc = some (c, clob) →
+    (∀ r ∈ addrB.regs, r ∉ scratch) →
+    (∀ r ∈ pa.gprs ++ pc.gprs, r ∉ scratch) →
+    vd ∉ v.vecScratch → (∀ vr ∈ pa.vecs ++ pc.vecs, vr ∉ v.vecScratch) →
+    M.PArgHolds s t pa a →
+    loadVal (M.mem s) t (addrB.eval (M.getGpr s)) = some vB →
+    M.PArgHolds s t pc cv →
+    OpCode.wp (.ffma t) (a, vB, cv, ()) P →
+    M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
+      (fun s' => (∃ r, P r ∧ M.PDstHolds s' t (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
 
 theorem VecTarget.empty {R C D : Type} (M : Machine R Empty C D) (condReads : C → FlagMask)
     (sp : R) (scratch : List R) (spOk : BitVec 64 → Prop) :

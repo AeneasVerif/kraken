@@ -108,6 +108,19 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
+private def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
+    Except String Unit := do
+  match qt.stripRef.ty with
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    if let some ci := sym.classes.get? nm then
+      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
+      let hasDelCopy := ci.ctors.any fun c =>
+        c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
+      if ci.isMoveOnly || needsDtor || hasDelCopy || ci.hasDeletedCopyAssign then
+        throw (s!"{ctxDesc}: move-only/RAII or non-copyable class '{nm}' cannot be copied " ++
+          "by value")
+  | _ => pure ()
+
 private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
     Except String QualType := do
   match qt.ty with
@@ -127,6 +140,7 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
       if ci.isPolymorphic || ci.isAbstract then
         throw (s!"{ctxDesc}: polymorphic/abstract class '{nm}' cannot be stored by value " ++
           "inside optional/expected (use pointer 'T *')")
+      checkCopyableStdValueTy sym ctxDesc qt
       if ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8 then
         pure { qt with isConst := false }
       else
@@ -501,6 +515,7 @@ private structure WrapperSpec where
 private structure LowerStdState where
   sym : SymbolTable
   nextId : Nat := 0
+  curRetTy? : Option QualType := none
   sroaVars : Std.HashMap String (QualType × List String) := {}
   localTypes : Std.HashMap String QualType := {}
   structFieldStd : Std.HashMap String (Std.HashMap String WrapperSpec) := {}
@@ -568,6 +583,50 @@ private def emitZeroCompsFor (qt : QualType) : LowerStdM (List CppExpr) := do
         pure (.var zNm)
     | _ => pure (.intLit 0 .none true)
 
+/-- Injective type tag for std helpers/wrappers preserving inner `const` on `.span` & arrays. -/
+private partial def mangleStdType (qt : QualType) : String :=
+  match qt.ty with
+  | .ptr e =>
+    let c := if e.isConst then "cp" else "p"
+    s!"{c}_{mangleStdType e}"
+  | .ref e =>
+    let c := if e.isConst then "cr" else "r"
+    s!"{c}_{mangleStdType e}"
+  | .rvalRef e =>
+    let c := if e.isConst then "crr" else "rr"
+    s!"{c}_{mangleStdType e}"
+  | .span e =>
+    let c := if e.isConst then "c_" else ""
+    s!"sp_{c}{mangleStdType e}"
+  | .optional e =>
+    let c := if e.isConst then "c_" else ""
+    s!"opt_{c}{mangleStdType e}"
+  | .expected ok err =>
+    let co := if ok.isConst then "c_" else ""
+    let ce := if err.isConst then "c_" else ""
+    s!"exp_{co}{mangleStdType ok}_{ce}{mangleStdType err}"
+  | .array e len? =>
+    let c := if e.isConst then "c_" else ""
+    s!"arr_{len?.getD 0}_{c}{mangleStdType e}"
+  | .uniquePtr e =>
+    let c := if e.isConst then "c_" else ""
+    s!"uptr_{c}{mangleStdType e}"
+  | .boringArray e =>
+    let c := if e.isConst then "c_" else ""
+    s!"barr_{c}{mangleStdType e}"
+  | .inplaceVector e cap =>
+    let c := if e.isConst then "c_" else ""
+    s!"ivec_{cap}_{c}{mangleStdType e}"
+  | .tuple ts =>
+    let tags := ts.map fun t => (if t.isConst then "c_" else "") ++ mangleStdType t
+    s!"tup{ts.length}_{String.intercalate "_" tags}"
+  | .fnPtr ret ps =>
+    let rTag := (if ret.isConst then "c_" else "") ++ mangleStdType ret
+    let psTags := ps.map fun p => (if p.isConst then "c_" else "") ++ mangleStdType p
+    let psPart := if psTags.isEmpty then "" else "_" ++ String.intercalate "_" psTags
+    s!"fp{ps.length}_{rTag}{psPart}"
+  | _ => mangleTypeInj qt
+
 private def retQualTypeOfComps : List QualType → QualType
   | [] => QualType.plain .void
   | [t] => t
@@ -580,7 +639,7 @@ private def ensureCheckedValHelper (pfx : String) (valTy : QualType) : LowerStdM
   let valComps ←
     if isStdSroaQualTy valTy then MonadExcept.ofExcept (sroaComponents sym valTy)
     else pure [{ valTy with isConst := false }]
-  let fnName := s!"{pfx}_{mangleType valTy}"
+  let fnName := s!"{pfx}_{mangleStdType valTy}"
   let mut params : List ParamDecl := [{ ty := QualType.plain .bool, name := some "h" }]
   let mut retExprs : List CppExpr := []
   for i in [:valComps.length] do
@@ -601,7 +660,7 @@ private def ensureExpErrHelper (errTy : QualType) : LowerStdM String := do
   let errComps ←
     if isStdSroaQualTy errTy then MonadExcept.ofExcept (sroaComponents sym errTy)
     else pure [{ errTy with isConst := false }]
-  let fnName := s!"cpp0_exp_err_{mangleType errTy}"
+  let fnName := s!"cpp0_exp_err_{mangleStdType errTy}"
   let mut params : List ParamDecl := [{ ty := QualType.plain .bool, name := some "ok" }]
   let mut retExprs : List CppExpr := []
   for i in [:errComps.length] do
@@ -618,7 +677,8 @@ private def ensureExpErrHelper (errTy : QualType) : LowerStdM String := do
   pure fnName
 
 private def ensureSpanAtHelper (elemTy : QualType) : LowerStdM String := do
-  let fnName := s!"cpp0_span_at_{if elemTy.isConst then "c_" else ""}{mangleType elemTy}"
+  let cTag := if elemTy.isConst then "c_" else ""
+  let fnName := s!"cpp0_span_at_{cTag}{mangleStdType elemTy}"
   let ptrTy := QualType.plain (.ptr elemTy)
   let u64Ty := QualType.plain CppType.u64
   let fd : FnDecl := {
@@ -640,7 +700,7 @@ private def ensureSpanAtHelper (elemTy : QualType) : LowerStdM String := do
 private def ensureSpanSubHelper (elemTy : QualType) (twoArg : Bool) : LowerStdM String := do
   let arTag := if twoArg then "2" else "1"
   let cTag := if elemTy.isConst then "c_" else ""
-  let fnName := s!"cpp0_span_sub{arTag}_{cTag}{mangleType elemTy}"
+  let fnName := s!"cpp0_span_sub{arTag}_{cTag}{mangleStdType elemTy}"
   let ptrTy := QualType.plain (.ptr elemTy)
   let u64Ty := QualType.plain CppType.u64
   let retTy := QualType.plain (.tuple [ptrTy, u64Ty])
@@ -680,8 +740,9 @@ private def ensureSpanSubHelper (elemTy : QualType) (twoArg : Bool) : LowerStdM 
 private def ensureMinMaxHelper (isMax : Bool) (valTy : QualType) (cmpBody : CppExpr) :
     LowerStdM String := do
   let tag := if isMax then "max" else "min"
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym s!"std::{tag}" valTy)
   let plainTy := { valTy with isConst := false }
-  let fnName := s!"cpp0_std_{tag}_{mangleType plainTy}"
+  let fnName := s!"cpp0_std_{tag}_{mangleStdType plainTy}"
   let chosen := CppExpr.ternary cmpBody (.var "b") (.var "a")
   let fd : FnDecl := {
     name := fnName, isStatic := true, isInline := true
@@ -694,8 +755,9 @@ private def ensureMinMaxHelper (isMax : Bool) (valTy : QualType) (cmpBody : CppE
 
 private def ensureClampHelper (valTy : QualType) (ltVLo ltHiV : CppExpr) :
     LowerStdM String := do
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym "std::clamp" valTy)
   let plainTy := { valTy with isConst := false }
-  let fnName := s!"cpp0_std_clamp_{mangleType plainTy}"
+  let fnName := s!"cpp0_std_clamp_{mangleStdType plainTy}"
   let bodyE := CppExpr.ternary ltVLo (.var "lo") (.ternary ltHiV (.var "hi") (.var "v"))
   let fd : FnDecl := {
     name := fnName, isStatic := true, isInline := true
@@ -710,30 +772,9 @@ private def ensureClampHelper (valTy : QualType) (ltVLo ltHiV : CppExpr) :
   registerHelperFn fd
   pure fnName
 
-private def ensureOptEqHelper (elemTy : QualType) (eqBody : CppExpr) : LowerStdM String := do
-  let plainTy := { elemTy with isConst := false }
-  let fnName := s!"cpp0_opt_eq_{mangleType plainTy}"
-  let bTy := QualType.plain .bool
-  let bothNone := CppExpr.binary .logand (.unary .lognot (.var "h1")) (.unary .lognot (.var "h2"))
-  let bothSome := CppExpr.binary .logand
-    (.binary .logand (.var "h1") (.var "h2")) eqBody
-  let fd : FnDecl := {
-    name := fnName, isStatic := true, isInline := true
-    retTy := bTy
-    params := [
-      { ty := bTy, name := some "h1" },
-      { ty := plainTy, name := some "a" },
-      { ty := bTy, name := some "h2" },
-      { ty := plainTy, name := some "b" }
-    ]
-    body := some [.retStmt [.binary .logor bothNone bothSome]]
-  }
-  registerHelperFn fd
-  pure fnName
-
 private def ensureFindHelper (baseElemTy targetParamTy : QualType) (eqBody : CppExpr) :
     LowerStdM String := do
-  let fnName := s!"cpp0_std_find_{mangleType baseElemTy}_{mangleType targetParamTy}"
+  let fnName := s!"cpp0_std_find_{mangleStdType baseElemTy}_{mangleStdType targetParamTy}"
   let constPtrTy := QualType.plain (.ptr { baseElemTy with isConst := true })
   let u64Ty := QualType.plain CppType.u64
   let retTy := QualType.plain (.tuple [QualType.plain .bool, u64Ty])
@@ -765,7 +806,7 @@ private def ensureWrapperStruct (qt : QualType) : LowerStdM WrapperSpec := do
   | .optional elem =>
     if isStdSroaQualTy elem then
       throw "nested value templates inside struct fields are unsupported (store flat fields)"
-    let sName := s!"cpp0_s_opt_{mangleType elem}"
+    let sName := s!"cpp0_s_opt_{mangleStdType elem}"
     let fNames := ["has_val", "val"]
     let fTys := [QualType.plain CppType.u8, { elem with isConst := false }]
     if !st.wrappers.contains sName then
@@ -791,7 +832,7 @@ private def ensureWrapperStruct (qt : QualType) : LowerStdM WrapperSpec := do
   | .expected okTy errTy =>
     if isStdSroaQualTy okTy || isStdSroaQualTy errTy then
       throw "nested value templates inside struct fields are unsupported"
-    let sName := s!"cpp0_s_exp_{mangleType okTy}_{mangleType errTy}"
+    let sName := s!"cpp0_s_exp_{mangleStdType okTy}_{mangleStdType errTy}"
     let (fNames, fTys, flds, fInfos) :=
       if okTy.ty == .void then
         let u8t := QualType.plain CppType.u8
@@ -822,7 +863,7 @@ private def ensureWrapperStruct (qt : QualType) : LowerStdM WrapperSpec := do
     pure { structName := sName, origTy := qt, fieldNames := fNames, fieldTys := fTys }
   | .span elem =>
     let cTag := if elem.isConst then "c_" else ""
-    let sName := s!"cpp0_s_sp_{cTag}{mangleType elem}"
+    let sName := s!"cpp0_s_sp_{cTag}{mangleStdType elem}"
     let ptrTy := QualType.plain (.ptr elem)
     let u64Ty := QualType.plain CppType.u64
     let fNames := ["data", "len"]
@@ -857,42 +898,183 @@ private def lookupWrapperField? (st : LowerStdState) (aggTy : QualType) (fld : S
     | _ => none
   | _ => none
 
-private partial def inferBaseAggType? (st : LowerStdState) : CppExpr → Option QualType
-  | .var nm => st.localTypes.get? nm
-  | .unary .deref sub =>
-    match inferBaseAggType? st sub with
-    | some qt => match qt.stripRef.ty with | .ptr inner => some inner | _ => none
-    | none => none
-  | .field sub fld =>
-    match inferBaseAggType? st sub with
-    | some qt =>
-      match qt.stripRef.ty with
-      | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-        ((st.sym.classes.get? nm).bind fun ci => ci.fields.find? (·.name == fld)).map (·.ty)
-      | _ => none
-    | none => none
-  | .arrow sub fld =>
-    match inferBaseAggType? st sub with
-    | some qt =>
-      match qt.stripRef.ty with
-      | .ptr inner =>
-        match inner.ty with
-        | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
-          ((st.sym.classes.get? nm).bind fun ci => ci.fields.find? (·.name == fld)).map (·.ty)
-        | _ => none
-      | _ => none
-    | none => none
-  | .call [fn] _ _ => (st.sym.fnByMangled.get? fn).map (·.retTy)
+private def lookupClassFieldTy? (sym : SymbolTable) (aggTy : QualType) (fld : String) :
+    Option QualType :=
+  match aggTy.stripRef.ty with
+  | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
+    ((sym.classes.get? nm).bind fun ci => ci.fields.find? (·.name == fld)).map (·.ty)
   | _ => none
+
+private def isStdArithCppTy : CppType → Bool
+  | .bool | .int _ _ | .f64 => true
+  | _ => false
+
+private def combineTernaryScalarTypes (sym : SymbolTable)
+    (t1? t2? : Option QualType) : Option QualType :=
+  match t1?, t2? with
+  | some q1, some q2 =>
+    let a := q1.stripRef
+    let b := q2.stripRef
+    let t1 := unwrapUnscopedEnum sym a.ty
+    let t2 := unwrapUnscopedEnum sym b.ty
+    if isStdArithCppTy t1 && isStdArithCppTy t2 then
+      (usualArithCpp t1 t2).toOption.map QualType.plain
+    else match t1, t2 with
+      | .ptr p1, .ptr p2 =>
+        let mc := p1.isConst || p2.isConst
+        if p1.ty == .void || p2.ty == .void then
+          some (QualType.plain (.ptr { ty := .void, isConst := mc }))
+        else if canonTypeEq sym p1.ty p2.ty then
+          some (QualType.plain (.ptr { ty := p1.ty, isConst := mc }))
+        else
+          match canonTagName? sym p1.ty, canonTagName? sym p2.ty with
+          | some c1, some c2 =>
+            match commonAncestor? sym c1 c2 with
+            | some anc =>
+              some (QualType.plain (.ptr { ty := .structTag [anc] false, isConst := mc }))
+            | none => some a
+          | _, _ => some a
+      | .ptr _, .nullptrTy => some a
+      | .nullptrTy, .ptr _ => some b
+      | _, _ => some a
+  | some q1, none => some q1.stripRef
+  | none, some q2 => some q2.stripRef
+  | none, none => none
+
+private partial def inferScalarExprType? (st : LowerStdState) (e : CppExpr) : Option QualType :=
+  let binArith (lhs rhs : CppExpr) : Option QualType := do
+    let l ← inferScalarExprType? st lhs
+    let r ← inferScalarExprType? st rhs
+    let lt := unwrapUnscopedEnum st.sym l.stripRef.ty
+    let rt := unwrapUnscopedEnum st.sym r.stripRef.ty
+    if isStdArithCppTy lt && isStdArithCppTy rt then
+      (usualArithCpp lt rt).toOption.map QualType.plain
+    else none
+  match e with
+  | .intLit v suf isDec => some (QualType.plain (cppTypeOfC0Int (intLitType v suf isDec)))
+  | .floatLit _ => some (QualType.plain .f64)
+  | .boolLit _ => some (QualType.plain .bool)
+  | .nullptr => some (QualType.plain .nullptrTy)
+  | .var nm =>
+    match st.localTypes.get? nm with
+    | some qt => some qt
+    | none =>
+      match st.sym.constTables.get? nm with
+      | some (elemTy, len) =>
+        some (QualType.mkConst (.array { elemTy with isConst := true } (some len)))
+      | none => none
+  | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _ => some { ty with isConst := false }
+  | .sizeofTy _ | .sizeofExpr _ | .alignofTy _ | .offsetof _ _ =>
+    some (QualType.plain CppType.u64)
+  | .unary op sub =>
+    match op with
+    | .lognot => some (QualType.plain .bool)
+    | .deref =>
+      (inferScalarExprType? st sub).bind fun qt =>
+        match qt.stripRef.ty with | .ptr inner => some inner | _ => none
+    | .addrOf =>
+      (inferScalarExprType? st sub).map fun qt => QualType.plain (.ptr qt.stripRef)
+    | .neg | .pos | .bitnot =>
+      (inferScalarExprType? st sub).map fun qt =>
+        let t := unwrapUnscopedEnum st.sym qt.stripRef.ty
+        if t == .f64 then QualType.plain .f64 else QualType.plain (intPromoteExact t)
+  | .binary op lhs rhs =>
+    match op with
+    | .eq | .ne | .lt | .le | .gt | .ge | .logand | .logor => some (QualType.plain .bool)
+    | .shl | .shr =>
+      (inferScalarExprType? st lhs).map fun l =>
+        QualType.plain (intPromoteExact (unwrapUnscopedEnum st.sym l.stripRef.ty))
+    | .add =>
+      match inferScalarExprType? st lhs, inferScalarExprType? st rhs with
+      | some l, _ =>
+        if l.stripRef.ty matches .ptr _ then some l.stripRef else binArith lhs rhs
+      | _, some r =>
+        if r.stripRef.ty matches .ptr _ then some r.stripRef else none
+      | _, _ => none
+    | .sub =>
+      match inferScalarExprType? st lhs, inferScalarExprType? st rhs with
+      | some l, some r =>
+        if (l.stripRef.ty matches .ptr _) && (r.stripRef.ty matches .ptr _) then
+          some (QualType.plain CppType.i64)
+        else if l.stripRef.ty matches .ptr _ then some l.stripRef
+        else binArith lhs rhs
+      | some l, none =>
+        if l.stripRef.ty matches .ptr _ then some l.stripRef else none
+      | _, _ => none
+    | _ => binArith lhs rhs
+  | .ternary _ t f =>
+    combineTernaryScalarTypes st.sym (inferScalarExprType? st t) (inferScalarExprType? st f)
+  | .field sub fld =>
+    (inferScalarExprType? st sub).bind fun qt => lookupClassFieldTy? st.sym qt fld
+  | .arrow sub fld =>
+    (inferScalarExprType? st sub).bind fun qt =>
+      match qt.stripRef.ty with
+      | .ptr inner => lookupClassFieldTy? st.sym inner fld
+      | _ => none
+  | .index arr _ =>
+    (inferScalarExprType? st arr).bind fun qt =>
+      match qt.stripRef.ty with
+      | .ptr elem | .array elem _ => some elem
+      | _ => none
+  | .call [fn] _ _ =>
+    (st.sym.fnByMangled.get? fn).map (·.retTy)
+      <|> c0BuiltinRetTy? fn
+      <|> (match fn with
+        | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
+        | "c0_f64_min" | "c0_f64_max" => some (QualType.plain .f64)
+        | _ =>
+          if fn == fnNullSentinelName || fn.startsWith fnRefSentinelPfx then
+            some (QualType.plain CppType.u32)
+          else none)
+  | .stdCall fn tyArgs _ =>
+    match fn, tyArgs with
+    | "__cpp_sroa_flag", _ | "__cpp_span_empty", _
+    | "__cpp_opt_eq", _ | "__cpp_exp_eq", _ => some (QualType.plain .bool)
+    | "__cpp_span_size", _ => some (QualType.plain CppType.u64)
+    | "__cpp_span_data", [elem] => some (QualType.plain (.ptr elem))
+    | "__cpp_span_idx", [elem] | "__cpp_span_at", [elem] => some elem
+    | "__cpp_opt_val", [elem] | "__cpp_opt_unchk", [elem] | "__cpp_opt_valor", [elem] =>
+      some { elem with isConst := false }
+    | "__cpp_exp_val", [okTy, _] | "__cpp_exp_unchk", [okTy, _]
+    | "__cpp_exp_valor", [okTy, _] => some { okTy with isConst := false }
+    | "__cpp_exp_err", [_, errTy] | "__cpp_exp_err_unchk", [_, errTy] =>
+      some { errTy with isConst := false }
+    | "__cpp_min", [valTy] | "__cpp_max", [valTy] | "__cpp_clamp", [valTy] =>
+      some { valTy with isConst := false }
+    | _, _ => none
+  | _ => none
+
+private partial def inferLValType? (st : LowerStdState) : CppLVal → Option QualType
+  | .var nm => st.localTypes.get? nm
+  | .deref p =>
+    (inferScalarExprType? st p).bind fun qt =>
+      match qt.stripRef.ty with | .ptr inner => some inner | _ => none
+  | .arrow p fld =>
+    (inferScalarExprType? st p).bind fun qt =>
+      match qt.stripRef.ty with
+      | .ptr inner => lookupClassFieldTy? st.sym inner fld
+      | _ => none
+  | .index arr _ =>
+    (inferScalarExprType? st arr).bind fun qt =>
+      match qt.stripRef.ty with | .ptr elem | .array elem _ => some elem | _ => none
+  | .dot base fld =>
+    (inferLValType? st base).bind fun qt => lookupClassFieldTy? st.sym qt fld
+  | .exprDot base fld =>
+    (inferScalarExprType? st base).bind fun qt => lookupClassFieldTy? st.sym qt fld
+
+private partial def inferBaseAggType? (st : LowerStdState) (e : CppExpr) : Option QualType :=
+  inferScalarExprType? st e
 
 /-- Check whether `e` produces an SROA value tuple in Pass 5. -/
 private partial def exprHasSroaResult (st : LowerStdState) : CppExpr → Bool
   | .var nm => st.sroaVars.contains nm
   | .optSome _ _ | .optNone _ | .expOk _ _ _ | .expErr _ _ _ | .spanMake _ _ _ => true
   | .stdCall "__cpp_span_sub" _ _ | .stdCall "__cpp_find" _ _ => true
-  | .stdCall "__cpp_opt_val" [elemTy] _ | .stdCall "__cpp_opt_unchk" [elemTy] _ =>
+  | .stdCall "__cpp_opt_val" [elemTy] _ | .stdCall "__cpp_opt_unchk" [elemTy] _
+  | .stdCall "__cpp_opt_valor" [elemTy] _ =>
     isStdSroaQualTy elemTy
-  | .stdCall "__cpp_exp_val" [okTy, _] _ | .stdCall "__cpp_exp_unchk" [okTy, _] _ =>
+  | .stdCall "__cpp_exp_val" [okTy, _] _ | .stdCall "__cpp_exp_unchk" [okTy, _] _
+  | .stdCall "__cpp_exp_valor" [okTy, _] _ =>
     isStdSroaQualTy okTy
   | .stdCall "__cpp_exp_err" [_, errTy] _ | .stdCall "__cpp_exp_err_unchk" [_, errTy] _ =>
     isStdSroaQualTy errTy
@@ -900,7 +1082,7 @@ private partial def exprHasSroaResult (st : LowerStdState) : CppExpr → Bool
     match st.sym.fnByMangled.get? fn with
     | some fi => isStdSroaQualTy fi.retTy
     | none => false
-  | .ternary _ t _ => exprHasSroaResult st t
+  | .ternary _ t e => exprHasSroaResult st t || exprHasSroaResult st e
   | .field base fld | .arrow base fld =>
     match inferBaseAggType? st base with
     | some bty => (lookupWrapperField? st bty fld).isSome
@@ -920,22 +1102,23 @@ private def isMemChainRoot : CppExpr → Bool
   | _ => false
 
 private def hoistStdAggBaseOnce (bty : QualType) (baseE : CppExpr) : LowerStdM CppExpr := do
+  let baseVal := { bty.stripRef with isConst := false }
   if hasVarChainRoot baseE then pure baseE
   else if isMemChainRoot baseE then
     let pTmp ← freshStdTmp "__cpp_bp"
-    let ptrTy := QualType.plain (.ptr { bty with isConst := false })
+    let ptrTy := QualType.plain (.ptr baseVal)
     emitPreStmt (.decl ptrTy pTmp (.expr (.unary .addrOf baseE)))
     pure (.unary .deref (.var pTmp))
   else
     let bTmp ← freshStdTmp "__cpp_b"
-    emitPreStmt (.decl { bty with isConst := false } bTmp (.expr baseE))
+    emitPreStmt (.decl baseVal bTmp (.expr baseE))
     pure (.var bTmp)
 
 private def hoistStdPtrOnce (pty : QualType) (ptrE : CppExpr) : LowerStdM CppExpr := do
   if ptrE matches .var _ then pure ptrE
   else
     let pTmp ← freshStdTmp "__cpp_p"
-    emitPreStmt (.decl { pty with isConst := false } pTmp (.expr ptrE))
+    emitPreStmt (.decl { pty.stripRef with isConst := false } pTmp (.expr ptrE))
     pure (.var pTmp)
 
 private def lowerValueOrEager (resTy : QualType) (flagE valE defE : CppExpr)
@@ -950,6 +1133,16 @@ private def lowerValueOrEager (resTy : QualType) (flagE valE defE : CppExpr)
       emitPreStmt (.decl plainT dt (.expr dCast))
       pure (.var dt)
   pure (.ternary flagE valE defArg)
+
+private def sroaFieldVarNames (baseName : String) (n : Nat) : List String :=
+  (List.range n).map fun i => s!"{baseName}__f{i}"
+
+private partial def isUntypedSroaExpr : CppExpr → Bool
+  | .optNone none | .optSome none _ | .spanMake none _ _ => true
+  | .expOk none _ _ | .expOk _ none _ => true
+  | .expErr none _ _ | .expErr _ none _ => true
+  | .ternary _ t e => isUntypedSroaExpr t && isUntypedSroaExpr e
+  | _ => false
 
 mutual
   private partial def flattenCallArgs (args : List CppExpr) : LowerStdM (List CppExpr) := do
@@ -966,32 +1159,216 @@ mutual
   private partial def lowerValOrSroa (ty : QualType) (e : CppExpr) :
       LowerStdM (List CppExpr) := do
     if isStdSroaQualTy ty then
-      let (_, cs) ← lowerSroaExpr e
+      let (_, cs) ← lowerSroaExpr e (some ty)
       pure cs
     else
-      let v ← lowerScalarExpr e
+      let v ← lowerScalarExprWith (some ty) e
       pure [.cast { ty with isConst := false } v]
+
+  private partial def lowerSroaValueOr (resTy : QualType) (flagE : CppExpr)
+      (valCs : List CppExpr) (defE : CppExpr) : LowerStdM (QualType × List CppExpr) := do
+    let plainRes := { resTy.stripRef with isConst := false }
+    let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym plainRes)
+    let fVar ← match flagE with
+      | .var nm => pure nm
+      | _ =>
+        let t ← freshStdTmp "__cpp_vof"
+        emitPreStmt (.decl (QualType.plain .bool) t (.expr flagE))
+        pure t
+    let mut valVars : List CppExpr := []
+    for (ct, vc) in compTys.zip valCs do
+      match vc with
+      | .var _ | .boolLit _ | .intLit _ _ _ | .nullptr =>
+        valVars := valVars ++ [vc]
+      | _ =>
+        let vt ← freshStdTmp "__cpp_vov"
+        emitPreStmt (.decl { ct with isConst := false } vt (.expr vc))
+        valVars := valVars ++ [.var vt]
+    let (_, defCs) ← lowerSroaExpr defE (some plainRes)
+    let mut resVars : List String := []
+    for ct in compTys do
+      let rt ← freshStdTmp "__cpp_vo"
+      emitPreStmt (.decl { ct with isConst := false } rt .zeroInit)
+      resVars := resVars ++ [rt]
+    let thnAssigns := (resVars.zip valVars).map fun (v, ce) => CppStmt.assign (.var v) none ce
+    let elsAssigns := (resVars.zip defCs).map fun (v, ce) => CppStmt.assign (.var v) none ce
+    emitPreStmt (.ifStmt (.var fVar) (.block thnAssigns) (some (.block elsAssigns)))
+    pure (plainRes, resVars.map CppExpr.var)
+
+  private partial def ensureOptEqHelper (elemTy : QualType) (eqBody : CppExpr) :
+      LowerStdM String := do
+    let plainTy := { elemTy with isConst := false }
+    let fnName := s!"cpp0_opt_eq_{mangleStdType plainTy}"
+    if (← get).helpers.contains fnName then
+      return fnName
+    let st0 ← get
+    let bTy := QualType.plain .bool
+    let isSroa := isStdSroaQualTy plainTy
+    let elemComps ←
+      if isSroa then MonadExcept.ofExcept (sroaComponents st0.sym plainTy)
+      else pure [plainTy]
+    let aNames := if isSroa then sroaFieldVarNames "a" elemComps.length else ["a"]
+    let bNames := if isSroa then sroaFieldVarNames "b" elemComps.length else ["b"]
+    let aParams := (elemComps.zip aNames).map fun (ct, nm) => { ty := ct, name := some nm }
+    let bParams := (elemComps.zip bNames).map fun (ct, nm) => { ty := ct, name := some nm }
+    let params : List ParamDecl :=
+      [{ ty := bTy, name := some "h1" }] ++ aParams ++
+      [{ ty := bTy, name := some "h2" }] ++ bParams
+    let savedSroa := st0.sroaVars
+    let savedLocs := st0.localTypes
+    let helperSroa : Std.HashMap String (QualType × List String) :=
+      if isSroa then
+        ({} : Std.HashMap String (QualType × List String)).insert "a" (plainTy, aNames)
+          |>.insert "b" (plainTy, bNames)
+      else {}
+    let helperLocs : Std.HashMap String QualType :=
+      let base := ({} : Std.HashMap String QualType).insert "h1" bTy |>.insert "h2" bTy
+      if isSroa then base
+      else base.insert "a" plainTy |>.insert "b" plainTy
+    modify fun s => { s with sroaVars := helperSroa, localTypes := helperLocs }
+    let (eqPre, eqBody') ← runIsolatedPre (lowerScalarExpr eqBody)
+    modify fun s => { s with sroaVars := savedSroa, localTypes := savedLocs }
+    let bothNone := CppExpr.binary .logand (.unary .lognot (.var "h1"))
+      (.unary .lognot (.var "h2"))
+    let bodyStmts : List CppStmt :=
+      if eqPre.isEmpty then
+        let bothSome := CppExpr.binary .logand
+          (.binary .logand (.var "h1") (.var "h2")) eqBody'
+        [.retStmt [.binary .logor bothNone bothSome]]
+      else
+        let mismatch := CppExpr.binary .logor (.unary .lognot (.var "h1"))
+          (.unary .lognot (.var "h2"))
+        [.ifStmt bothNone (.block [.retStmt [.boolLit true]]) none,
+         .ifStmt mismatch (.block [.retStmt [.boolLit false]]) none] ++
+        eqPre ++ [.retStmt [eqBody']]
+    let fd : FnDecl := {
+      name := fnName, isStatic := true, isInline := true
+      retTy := bTy, params, body := some bodyStmts
+    }
+    registerHelperFn fd
+    pure fnName
+
+  private partial def ensureExpEqHelper (okTy errTy : QualType) (okEq errEq : CppExpr) :
+      LowerStdM String := do
+    let plainOk := { okTy with isConst := false }
+    let plainErr := { errTy with isConst := false }
+    let fnName := s!"cpp0_exp_eq_{mangleStdType plainOk}_{mangleStdType plainErr}"
+    if (← get).helpers.contains fnName then
+      return fnName
+    let st0 ← get
+    let bTy := QualType.plain .bool
+    let okIsVoid := plainOk.ty == .void
+    let okSroa := !okIsVoid && isStdSroaQualTy plainOk
+    let errSroa := isStdSroaQualTy plainErr
+    let okComps ←
+      if okIsVoid then pure []
+      else if okSroa then MonadExcept.ofExcept (sroaComponents st0.sym plainOk)
+      else pure [plainOk]
+    let errComps ←
+      if errSroa then MonadExcept.ofExcept (sroaComponents st0.sym plainErr)
+      else pure [plainErr]
+    let aOkNms := if okSroa then sroaFieldVarNames "a_ok" okComps.length else ["a_ok"]
+    let bOkNms := if okSroa then sroaFieldVarNames "b_ok" okComps.length else ["b_ok"]
+    let aErrNms := if errSroa then sroaFieldVarNames "a_err" errComps.length else ["a_err"]
+    let bErrNms := if errSroa then sroaFieldVarNames "b_err" errComps.length else ["b_err"]
+    let mkPs (cs : List QualType) (nms : List String) : List ParamDecl :=
+      (cs.zip nms).map fun (ct, nm) => { ty := ct, name := some nm }
+    let params : List ParamDecl :=
+      [{ ty := bTy, name := some "ok1" }] ++ mkPs okComps aOkNms ++ mkPs errComps aErrNms ++
+      [{ ty := bTy, name := some "ok2" }] ++ mkPs okComps bOkNms ++ mkPs errComps bErrNms
+    let savedSroa := st0.sroaVars
+    let savedLocs := st0.localTypes
+    let mut sroaM : Std.HashMap String (QualType × List String) := {}
+    let mut locM : Std.HashMap String QualType :=
+      ({} : Std.HashMap String QualType).insert "ok1" bTy |>.insert "ok2" bTy
+    if !okIsVoid then
+      if okSroa then
+        sroaM := sroaM.insert "a_ok" (plainOk, aOkNms) |>.insert "b_ok" (plainOk, bOkNms)
+      else locM := locM.insert "a_ok" plainOk |>.insert "b_ok" plainOk
+    if errSroa then
+      sroaM := sroaM.insert "a_err" (plainErr, aErrNms) |>.insert "b_err" (plainErr, bErrNms)
+    else locM := locM.insert "a_err" plainErr |>.insert "b_err" plainErr
+    modify fun s => { s with sroaVars := sroaM, localTypes := locM }
+    let (okPre, okEq') ←
+      if okIsVoid then pure ([], CppExpr.boolLit true)
+      else runIsolatedPre (lowerScalarExpr okEq)
+    let (errPre, errEq') ← runIsolatedPre (lowerScalarExpr errEq)
+    modify fun s => { s with sroaVars := savedSroa, localTypes := savedLocs }
+    let bodyStmts : List CppStmt :=
+      [.ifStmt (.binary .ne (.var "ok1") (.var "ok2")) (.block [.retStmt [.boolLit false]]) none,
+       .ifStmt (.var "ok1") (.block (okPre ++ [.retStmt [okEq']])) none] ++
+      errPre ++ [.retStmt [errEq']]
+    let fd : FnDecl := {
+      name := fnName, isStatic := true, isInline := true
+      retTy := bTy, params, body := some bodyStmts
+    }
+    registerHelperFn fd
+    pure fnName
+
+  private partial def mergeInnerPtrConst (x y : QualType) : QualType :=
+    let ty' := match x.ty, y.ty with
+      | .ptr p1, .ptr p2 =>
+        let p := mergeInnerPtrConst p1 p2
+        .ptr { p with isConst := p1.isConst || p2.isConst }
+      | .span e1, .span e2 =>
+        let e := mergeInnerPtrConst e1 e2
+        .span { e with isConst := e1.isConst || e2.isConst }
+      | .optional e1, .optional e2 => .optional (mergeInnerPtrConst e1 e2)
+      | .expected o1 er1, .expected o2 er2 =>
+        .expected (mergeInnerPtrConst o1 o2) (mergeInnerPtrConst er1 er2)
+      | _, _ => x.ty
+    { x with ty := ty' }
+
+  private partial def mergeSroaTernaryQual (tqt eqt : QualType) (expectedTy? : Option QualType) :
+      QualType :=
+    let merged0 := { mergeInnerPtrConst tqt eqt with isConst := tqt.isConst && eqt.isConst }
+    match expectedTy? with
+    | some exp =>
+      let m := mergeInnerPtrConst merged0 exp
+      { m with isConst := merged0.isConst || exp.isConst }
+    | none => merged0
 
   /-- Lower an expression of builtin SROA type into `(origType, scalarComponentExprs)`,
   hoisting multi-return function calls to `preStmts` as needed. -/
-  private partial def lowerSroaExpr (e : CppExpr) : LowerStdM (QualType × List CppExpr) := do
+  private partial def lowerSroaExpr (e : CppExpr) (expectedTy? : Option QualType := none) :
+      LowerStdM (QualType × List CppExpr) := do
     let st ← get
+    let expOptElem? := expectedTy?.bind fun qt =>
+      match (stdTemplateOfQual? qt).getD qt |>.ty with
+      | .optional elem => some elem
+      | _ => none
+    let expPair? := expectedTy?.bind fun qt =>
+      match (stdTemplateOfQual? qt).getD qt |>.ty with
+      | .expected okT errT => some (okT, errT)
+      | _ => none
+    let expSpanElem? := expectedTy?.bind fun qt =>
+      match (stdTemplateOfQual? qt).getD qt |>.ty with
+      | .span elem => some elem
+      | _ => none
     match e with
     | .var nm =>
       match st.sroaVars.get? nm with
       | some (qt, fVars) => pure (qt, fVars.map CppExpr.var)
       | none => throw s!"internal error: variable '{nm}' is not an SROA value template"
-    | .optSome (some elem) val =>
+    | .optSome elem? val =>
+      let some elem := elem?.orElse (fun () => expOptElem?)
+        | throw "untyped optional::some requires an explicit optional<T> target type"
       let qt := QualType.plain (.optional elem)
       let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
       let vcs ← lowerValOrSroa elem val
       pure (qt, .boolLit true :: vcs)
-    | .optNone (some elem) =>
+    | .optNone elem? =>
+      let some elem := elem?.orElse (fun () => expOptElem?)
+        | throw "untyped 'std::nullopt' requires an explicit optional<T> target type"
       let qt := QualType.plain (.optional elem)
       let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
       let zcs ← emitZeroCompsFor elem
       pure (qt, .boolLit false :: zcs)
-    | .expOk (some okTy) (some errTy) val? =>
+    | .expOk okTy? errTy? val? =>
+      let some okTy := okTy?.orElse (fun () => expPair?.map (·.1))
+        | throw "untyped expected::ok requires an explicit expected<T, E> target type"
+      let some errTy := errTy?.orElse (fun () => expPair?.map (·.2))
+        | throw "untyped expected::ok requires an explicit expected<T, E> target type"
       let qt := QualType.plain (.expected okTy errTy)
       let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
       let errZeros ← emitZeroCompsFor errTy
@@ -1002,7 +1379,11 @@ mutual
           | throw "expected<T, E>::ok(v) requires a value argument for non-void T"
         let okCs ← lowerValOrSroa okTy v
         pure (qt, (.boolLit true :: okCs) ++ errZeros)
-    | .expErr (some okTy) (some errTy) errE =>
+    | .expErr okTy? errTy? errE =>
+      let some okTy := okTy?.orElse (fun () => expPair?.map (·.1))
+        | throw "untyped expected::err requires an explicit expected<T, E> target type"
+      let some errTy := errTy?.orElse (fun () => expPair?.map (·.2))
+        | throw "untyped expected::err requires an explicit expected<T, E> target type"
       let qt := QualType.plain (.expected okTy errTy)
       let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
       let errCs ← lowerValOrSroa errTy errE
@@ -1011,7 +1392,9 @@ mutual
       else
         let okZeros ← emitZeroCompsFor okTy
         pure (qt, (.boolLit false :: okZeros) ++ errCs)
-    | .spanMake (some elem) ptrE lenE =>
+    | .spanMake elem? ptrE lenE =>
+      let some elem := elem?.orElse (fun () => expSpanElem?)
+        | throw "untyped span requires an explicit span<T> target type"
       let qt := QualType.plain (.span elem)
       let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
       let p' ← lowerScalarExpr ptrE
@@ -1057,6 +1440,11 @@ mutual
         vars := vars ++ [.var t]
       emitPreStmt (.callStmt tgts [hName] true cs)
       pure (elemTy, vars)
+    | .stdCall "__cpp_opt_valor" [elemTy] [optE, defE] =>
+      let (_, cs) ← lowerSroaExpr optE
+      let flagE :: restCs := cs
+        | throw "internal error: optional has at least 1 component"
+      lowerSroaValueOr elemTy flagE restCs defE
     | .stdCall "__cpp_exp_unchk" [okTy, _] [expE] =>
       let (_, cs) ← lowerSroaExpr expE
       let nOk := (← MonadExcept.ofExcept (sroaComponents (← get).sym okTy)).length
@@ -1073,6 +1461,12 @@ mutual
         vars := vars ++ [.var t]
       emitPreStmt (.callStmt tgts [hName] true (cs.head! :: (cs.drop 1).take compTys.length))
       pure (okTy, vars)
+    | .stdCall "__cpp_exp_valor" [okTy, _] [expE, defE] =>
+      let (_, cs) ← lowerSroaExpr expE
+      let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym okTy)
+      let flagE :: restCs := cs
+        | throw "internal error: expected has at least 1 component"
+      lowerSroaValueOr okTy flagE (restCs.take compTys.length) defE
     | .stdCall "__cpp_exp_err_unchk" [_, errTy] [expE] =>
       let (_, cs) ← lowerSroaExpr expE
       let nErr := (← MonadExcept.ofExcept (sroaComponents (← get).sym errTy)).length
@@ -1106,13 +1500,20 @@ mutual
       pure (retQt, vars)
     | .ternary cond thn els =>
       let cond' ← lowerScalarExpr cond
-      let (thnPre, (qt, thnCs)) ← runIsolatedPre (lowerSroaExpr thn)
-      let (elsPre, (_, elsCs)) ← runIsolatedPre (lowerSroaExpr els)
+      let (thnPre, elsPre, qt, thnCs, elsCs) ←
+        if isUntypedSroaExpr thn && !isUntypedSroaExpr els then
+          let (ePre, (eqt, eCs)) ← runIsolatedPre (lowerSroaExpr els expectedTy?)
+          let (tPre, (tqt, tCs)) ← runIsolatedPre (lowerSroaExpr thn (some eqt))
+          pure (tPre, ePre, mergeSroaTernaryQual tqt eqt expectedTy?, tCs, eCs)
+        else
+          let (tPre, (tqt, tCs)) ← runIsolatedPre (lowerSroaExpr thn expectedTy?)
+          let (ePre, (eqt, eCs)) ← runIsolatedPre (lowerSroaExpr els (some tqt))
+          pure (tPre, ePre, mergeSroaTernaryQual tqt eqt expectedTy?, tCs, eCs)
       let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym qt)
       let mut tmpVars : List String := []
       for ct in compTys do
         let t ← freshStdTmp "__cpp_tern"
-        emitPreStmt (.decl ct t .zeroInit)
+        emitPreStmt (.decl { ct with isConst := false } t .zeroInit)
         tmpVars := tmpVars ++ [t]
       let thnAssigns := (tmpVars.zip thnCs).map fun (v, ce) => CppStmt.assign (.var v) none ce
       let elsAssigns := (tmpVars.zip elsCs).map fun (v, ce) => CppStmt.assign (.var v) none ce
@@ -1148,17 +1549,21 @@ mutual
     | other =>
       throw s!"unsupported SROA value-template expression: {repr other}"
 
+  private partial def lowerScalarExpr (e : CppExpr) : LowerStdM CppExpr :=
+    lowerScalarExprWith none e
+
   /-- Lower a scalar (1-value) expression, preserving short-circuiting on `&&`, `||`, and `?:`. -/
-  private partial def lowerScalarExpr (e : CppExpr) : LowerStdM CppExpr := do
+  private partial def lowerScalarExprWith (expectedTy? : Option QualType) (e : CppExpr) :
+      LowerStdM CppExpr := do
     match e with
     | .intLit _ _ _ | .floatLit _ | .boolLit _ | .nullptr | .var _ | .qualVar _ _ | .thisExpr =>
       pure e
     | .cast ty sub =>
       let _ ← MonadExcept.ofExcept (validateStdTypesInQual (← get).sym ty)
-      pure (.cast ty (← lowerScalarExpr sub))
+      pure (.cast ty (← lowerScalarExprWith (some ty) sub))
     | .staticCast ty sub =>
       let _ ← MonadExcept.ofExcept (validateStdTypesInQual (← get).sym ty)
-      pure (.staticCast ty (← lowerScalarExpr sub))
+      pure (.staticCast ty (← lowerScalarExprWith (some ty) sub))
     | .reinterpretCast ty sub =>
       let _ ← MonadExcept.ofExcept (validateStdTypesInQual (← get).sym ty)
       pure (.reinterpretCast ty (← lowerScalarExpr sub))
@@ -1191,22 +1596,33 @@ mutual
       pure (.binary op (← lowerScalarExpr lhs) (← lowerScalarExpr rhs))
     | .ternary cond thn els =>
       let c' ← lowerScalarExpr cond
-      let (tPre, t') ← runIsolatedPre (lowerScalarExpr thn)
-      let (ePre, e') ← runIsolatedPre (lowerScalarExpr els)
+      let (tPre, t') ← runIsolatedPre (lowerScalarExprWith expectedTy? thn)
+      let (ePre, e') ← runIsolatedPre (lowerScalarExprWith expectedTy? els)
       if tPre.isEmpty && ePre.isEmpty then
         pure (.ternary c' t' e')
       else
-        let tmp ← freshStdTmp "__cpp_tv"
-        emitPreStmt (.autoDecl (QualType.plain .auto) tmp
-          (.ternary (.boolLit true) t' e'))
-        -- Better: emit conditional evaluation without dummy branch
-        -- Replace the autoDecl above with explicit typed branch if needed; since t' is typed:
-        let _ := tmp
-        -- Clean short-circuit ternary hoisting via helper `if` using `t'` type if known;
-        -- Note: scalar expressions with hoisted `preStmts` only arise if a branch calls a
-        -- multi-return function and extracts a scalar field, where `u64`/`bool` is explicit!
-        throw ("multi-return function call inside scalar '?:' branch is unsupported; " ++
-          "bind the call to a local 'auto' variable before '?:'")
+        let stNow ← get
+        let ty? :=
+          combineTernaryScalarTypes stNow.sym
+            (inferScalarExprType? stNow t') (inferScalarExprType? stNow e') <|> expectedTy?
+        let some resTy := ty?
+          | throw "cannot infer scalar '?:' result type when branch has hoisted statements"
+        let tmpTy := { resTy.stripRef with isConst := false }
+        if tmpTy.ty == .void then
+          emitPreStmt (.ifStmt c'
+            (.block (tPre ++ [.exprStmt t']))
+            (some (.block (ePre ++ [.exprStmt e']))))
+          pure (.intLit 0 .none true)
+        else
+          let tmpTy' :=
+            if tmpTy.ty == .nullptrTy then QualType.plain (.ptr (QualType.plain .void))
+            else tmpTy
+          let tmp ← freshStdTmp "__cpp_tern"
+          emitPreStmt (.decl tmpTy' tmp .zeroInit)
+          emitPreStmt (.ifStmt c'
+            (.block (tPre ++ [.assign (.var tmp) none t']))
+            (some (.block (ePre ++ [.assign (.var tmp) none e']))))
+          pure (.var tmp)
     | .field base fld => pure (.field (← lowerScalarExpr base) fld)
     | .arrow ptr fld => pure (.arrow (← lowerScalarExpr ptr) fld)
     | .index arr idx => pure (.index (← lowerScalarExpr arr) (← lowerScalarExpr idx))
@@ -1231,7 +1647,12 @@ mutual
       let (_, csA) ← lowerSroaExpr aE
       let (_, csB) ← lowerSroaExpr bE
       let hName ← ensureOptEqHelper elemTy eqBody
-      pure (.call [hName] true [csA[0]!, csA[1]!, csB[0]!, csB[1]!])
+      pure (.call [hName] true (csA ++ csB))
+    | .stdCall "__cpp_exp_eq" [okTy, errTy] [aE, bE, okEq, errEq] =>
+      let (_, csA) ← lowerSroaExpr aE
+      let (_, csB) ← lowerSroaExpr bE
+      let hName ← ensureExpEqHelper okTy errTy okEq errEq
+      pure (.call [hName] true (csA ++ csB))
     | .stdCall "__cpp_exp_unchk" [okTy, _] [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       if okTy.ty == .void then pure (.intLit 0 .none true)
@@ -1302,8 +1723,18 @@ private partial def lowerLValScalar (lv : CppLVal) : LowerStdM CppLVal := do
   | .dot b fld => pure (.dot (← lowerLValScalar b) fld)
   | .exprDot b fld => pure (.exprDot (← lowerScalarExpr b) fld)
 
-private def sroaFieldVarNames (baseName : String) (n : Nat) : List String :=
-  (List.range n).map fun i => s!"{baseName}__f{i}"
+private def hasVarLValRoot : CppLVal → Bool
+  | .var _ => true
+  | .dot b _ => hasVarLValRoot b
+  | _ => false
+
+private def lvalToCppExpr : CppLVal → CppExpr
+  | .var nm => .var nm
+  | .deref p => .unary .deref p
+  | .arrow p fld => .arrow p fld
+  | .index a i => .index a i
+  | .dot b fld => .field (lvalToCppExpr b) fld
+  | .exprDot b fld => .field b fld
 
 mutual
   private partial def lowerStmtListStd (stmts : List CppStmt) : LowerStdM (List CppStmt) := do
@@ -1346,11 +1777,11 @@ mutual
               let tgts := (compTys.zip fVars).map fun (ct, fv) => CppCallTarget.decl ct fv
               pure [.callStmt tgts [fn] isG flatArgs]
             else
-              let (_, cs) ← lowerSroaExpr (.call [fn] isG args)
+              let (_, cs) ← lowerSroaExpr (.call [fn] isG args) (some tmplQt)
               pure <| ((compTys.zip fVars).zip cs).map fun ((ct, fv), ce) =>
                 CppStmt.decl ct fv (.expr ce)
           | .expr initE =>
-            let (_, cs) ← lowerSroaExpr initE
+            let (_, cs) ← lowerSroaExpr initE (some tmplQt)
             pure <| ((compTys.zip fVars).zip cs).map fun ((ct, fv), ce) =>
               CppStmt.decl ct fv (.expr ce)
           | .ctorArgs _ =>
@@ -1361,14 +1792,14 @@ mutual
         let _ ← MonadExcept.ofExcept (validateStdTypesInQual st.sym ty)
         let init' ← match init with
           | .zeroInit => pure CppInitVal.zeroInit
-          | .expr e => pure (CppInitVal.expr (← lowerScalarExpr e))
+          | .expr e => pure (CppInitVal.expr (← lowerScalarExprWith (some ty) e))
           | .ctorArgs args => pure (CppInitVal.ctorArgs (← flattenCallArgs args))
         modify fun s0 => { s0 with localTypes := s0.localTypes.insert nm ty }
         pure [.decl ty nm init']
     | .assign (.var nm) none rhs =>
-      if let some (_, fVars) := st.sroaVars.get? nm then
-        let (qt, cs) ← lowerSroaExpr rhs
-        let compTys ← MonadExcept.ofExcept (sroaComponents st.sym qt)
+      if let some (qt, fVars) := st.sroaVars.get? nm then
+        let (qt', cs) ← lowerSroaExpr rhs (some qt)
+        let compTys ← MonadExcept.ofExcept (sroaComponents st.sym qt')
         -- Bind via fresh temps so self-referential RHS (`sp = sp.subspan(...)`) is 100% safe
         let mut tmps : List String := []
         let mut sOut : List CppStmt := []
@@ -1380,27 +1811,39 @@ mutual
           sOut := sOut ++ [.assign (.var fv) none (.var t)]
         pure sOut
       else
-        pure [.assign (.var nm) none (← lowerScalarExpr rhs)]
-    | .assign (.dot (.var baseNm) fld) none rhs =>
-      if let some bty := st.localTypes.get? baseNm then
+        let expTy? := (st.localTypes.get? nm).map QualType.stripRef
+        pure [.assign (.var nm) none (← lowerScalarExprWith expTy? rhs)]
+    | .assign (.dot baseLV fld) none rhs =>
+      if let some bty := inferLValType? st baseLV then
         if let some ws := lookupWrapperField? st bty fld then
-          let (_, cs) ← lowerSroaExpr rhs
+          let (_, cs) ← lowerSroaExpr rhs (some ws.origTy)
+          let (preStab, baseLV') ←
+            if hasVarLValRoot baseLV then pure ([], baseLV)
+            else
+              let baseScal ← lowerLValScalar baseLV
+              let pTmp ← freshStdTmp "__cpp_bp"
+              let ptrTy := QualType.plain (.ptr { bty.stripRef with isConst := false })
+              let bindP := CppStmt.decl ptrTy pTmp
+                (.expr (.unary .addrOf (lvalToCppExpr baseScal)))
+              pure ([bindP], CppLVal.deref (.var pTmp))
           let pairs := ws.fieldNames.zip cs
           let writes := ((List.range pairs.length).zip pairs).map fun (idx, (fnm, ce)) =>
             let rhsVal :=
               if idx == 0 && !(ws.origTy.ty matches .span _) then
                 CppExpr.ternary ce (.intLit 1 .u true) (.intLit 0 .u true)
               else ce
-            CppStmt.assign (.dot (.dot (.var baseNm) fld) fnm) none rhsVal
-          return writes
-      pure [.assign (.dot (.var baseNm) fld) none (← lowerScalarExpr rhs)]
+            CppStmt.assign (.dot (.dot baseLV' fld) fnm) none rhsVal
+          return (preStab ++ writes)
+      let expTy? := (inferLValType? st (.dot baseLV fld)).map QualType.stripRef
+      pure [.assign (.dot (← lowerLValScalar baseLV) fld) none
+        (← lowerScalarExprWith expTy? rhs)]
     | .assign (.arrow ptrE fld) none rhs =>
       if let some pty := inferBaseAggType? st ptrE then
         if let some ws := lookupWrapperField? st pty fld then
           let ptr' ← lowerScalarExpr ptrE
-          let (_, cs) ← lowerSroaExpr rhs
+          let (_, cs) ← lowerSroaExpr rhs (some ws.origTy)
           let pTmp ← freshStdTmp "__cpp_fp"
-          let bindP := CppStmt.decl pty pTmp (.expr ptr')
+          let bindP := CppStmt.decl { pty.stripRef with isConst := false } pTmp (.expr ptr')
           let pairs := ws.fieldNames.zip cs
           let writes := ((List.range pairs.length).zip pairs).map fun (idx, (fnm, ce)) =>
             let rhsVal :=
@@ -1409,10 +1852,13 @@ mutual
               else ce
             CppStmt.assign (.dot (.arrow (.var pTmp) fld) fnm) none rhsVal
           return (bindP :: writes)
-      pure [.assign (.arrow (← lowerScalarExpr ptrE) fld) none (← lowerScalarExpr rhs)]
+      let expTy? := (inferLValType? st (.arrow ptrE fld)).map QualType.stripRef
+      pure [.assign (.arrow (← lowerScalarExpr ptrE) fld) none
+        (← lowerScalarExprWith expTy? rhs)]
     | .assign lv op? rhs =>
       let lv' ← lowerLValScalar lv
-      let rhs' ← lowerScalarExpr rhs
+      let expTy? := (inferLValType? st lv).map QualType.stripRef
+      let rhs' ← lowerScalarExprWith expTy? rhs
       pure [.assign lv' op? rhs']
     | .incDec lv isInc =>
       pure [.incDec (← lowerLValScalar lv) isInc]
@@ -1494,10 +1940,11 @@ mutual
       match vals with
       | [v] =>
         if exprHasSroaResult st v then
-          let (_, cs) ← lowerSroaExpr v
+          let (_, cs) ← lowerSroaExpr v (st.curRetTy?.bind stdTemplateOfQual?)
           pure [.retStmt cs]
         else
-          pure [.retStmt [← lowerScalarExpr v]]
+          let expTy? := st.curRetTy?.map QualType.stripRef
+          pure [.retStmt [← lowerScalarExprWith expTy? v]]
       | _ =>
         pure [.retStmt (← vals.mapM lowerScalarExpr)]
     | .labelStmt lbl inner =>
@@ -1603,7 +2050,12 @@ def lowerStdTypesWithSym (sym : SymbolTable) (unit : CppUnit) :
           | none =>
             bodyDecls := bodyDecls ++ [.fnDecl { fd with retTy := flatRet, params := flatPs }]
           | some body =>
-            modify fun s => { s with sroaVars := initSroa, localTypes := initLocs, preStmts := [] }
+            modify fun s =>
+              { s with
+                curRetTy? := some fd.retTy
+                sroaVars := initSroa
+                localTypes := initLocs
+                preStmts := [] }
             let body' ← lowerStmtListStd body
             let stNow ← get
             let newHelperNames := stNow.helperOrder.drop emittedHelperCount

@@ -1,0 +1,686 @@
+/*
+ * test_l0_bnb.cpp - Unit tests, brute-force 2^p global optimality parity,
+ * hostile L0B1 proof-tree rejection tests, and head-to-head benchmark of
+ * bwen_l0_bnb.h vs an El0ps-style residual-only WS-CD BnB baseline on real
+ * academic datasets.
+ *
+ * Compile & run (ASan + UBSan):
+ *   g++ -O2 -g -std=c++17 -Wall -Wextra -Werror -fsanitize=address,undefined \
+ *       -I../../../Frontend/C0 test_l0_bnb.cpp -o /tmp/test_l0_bnb_asan && \
+ *       /tmp/test_l0_bnb_asan --tests-only
+ *
+ * Compile & run (Release benchmark):
+ *   g++ -O3 -march=native -std=c++17 -Wall -Wextra -Werror \
+ *       -I../../../Frontend/C0 test_l0_bnb.cpp -o /tmp/test_l0_bnb && \
+ *       /tmp/test_l0_bnb
+ */
+
+#include <chrono>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <fstream>
+#include <string>
+#include <vector>
+
+#include "bwen_l0_bnb.h"
+
+#if defined(__has_include)
+#if __has_include("bwen_l0_checker.h")
+#define HAVE_BWEN_L0_CHECKER 1
+#include "bwen_l0_checker.h"
+#endif
+#endif
+
+namespace {
+
+struct Rng {
+  u64 state;
+  explicit Rng(u64 seed) : state(seed) {}
+
+  u64 next_u64() {
+    u64 z = (state += 0x9E3779B97F4A7C15ULL);
+    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
+    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
+    return z ^ (z >> 31);
+  }
+
+  f64 uniform01() {
+    return (f64)(next_u64() >> 11) * (1.0 / 9007199254740992.0);
+  }
+
+  f64 normal() {
+    f64 u1 = uniform01();
+    f64 u2 = uniform01();
+    if (u1 < 1e-15) { u1 = 1e-15; }
+    return std::sqrt(-2.0 * std::log(u1)) *
+           std::cos(6.28318530717958647692 * u2);
+  }
+};
+
+struct OwnedProb {
+  u64 n = 0ULL;
+  u64 p = 0ULL;
+  std::vector<f64> X;
+  std::vector<f64> y;
+  std::vector<f64> lam0;
+  std::vector<f64> lam_pos;
+  std::vector<f64> lam_neg;
+  std::vector<f64> rho;
+  std::vector<f64> lo;
+  std::vector<f64> hi;
+
+  BwenProb view() const {
+    BwenProb pr{};
+    pr.n = n;
+    pr.p = p;
+    pr.n_groups = 0ULL;
+    pr.X = X.data();
+    pr.y = y.data();
+    pr.lam_pos = lam_pos.data();
+    pr.lam_neg = lam_neg.data();
+    pr.rho = rho.data();
+    pr.lo = lo.data();
+    pr.hi = hi.data();
+    return pr;
+  }
+
+  std::vector<u8> pack_bwn1() const {
+    u64 total = bwen_prob_bytes_size(n, p, 0ULL);
+    std::vector<u8> buf(total, 0u);
+    bwen_wr_u64(buf.data(), 0ULL, BWEN_WIRE_MAGIC);
+    bwen_wr_u64(buf.data(), 8ULL, BWEN_WIRE_VERSION);
+    bwen_wr_u64(buf.data(), 16ULL, n);
+    bwen_wr_u64(buf.data(), 24ULL, p);
+    bwen_wr_u64(buf.data(), 32ULL, 0ULL);
+    bwen_wr_u64(buf.data(), 40ULL, 0ULL);
+    bwen_wr_u64(buf.data(), 48ULL, 0ULL);
+    bwen_wr_u64(buf.data(), 56ULL, total);
+    u64 off = BWEN_WIRE_HDR_BYTES;
+    auto put = [&](const std::vector<f64> &v) {
+      std::memcpy(buf.data() + off, v.data(), v.size() * sizeof(f64));
+      off += v.size() * sizeof(f64);
+    };
+    put(X);
+    put(y);
+    put(lam_pos);
+    put(lam_neg);
+    put(rho);
+    put(lo);
+    put(hi);
+    return buf;
+  }
+};
+
+OwnedProb make_synth(u64 n, u64 p, u64 seed, f64 corr, u64 k_true) {
+  OwnedProb op;
+  op.n = n;
+  op.p = p;
+  op.X.assign(n * p, 0.0);
+  op.y.assign(n, 0.0);
+  op.lam0.assign(p, 0.0);
+  op.lam_pos.assign(p, 0.0);
+  op.lam_neg.assign(p, 0.0);
+  op.rho.assign(p, 0.0);
+  op.lo.assign(p, iv_ninf());
+  op.hi.assign(p, iv_pinf());
+
+  Rng rng(seed);
+  f64 inv_sn = 1.0 / std::sqrt((f64)n);
+  f64 s = std::sqrt(1.0 - corr * corr);
+  for (u64 i = 0ULL; i < n; ++i) {
+    f64 prev = rng.normal();
+    op.X[i] = prev * inv_sn;
+    for (u64 j = 1ULL; j < p; ++j) {
+      prev = corr * prev + s * rng.normal();
+      op.X[j * n + i] = prev * inv_sn;
+    }
+  }
+  for (u64 j = 0ULL; j < k_true && j < p; ++j) {
+    f64 c = ((j & 1ULL) == 0ULL ? 1.4 : -1.1) * (1.0 + 0.2 * (f64)j);
+    for (u64 i = 0ULL; i < n; ++i) { op.y[i] += op.X[j * n + i] * c; }
+  }
+  for (u64 i = 0ULL; i < n; ++i) { op.y[i] += 0.15 * rng.normal() * inv_sn; }
+  return op;
+}
+
+/* Brute-force 2^p exact global optimum solver for small p <= 14. */
+f64 brute_force_l0(const OwnedProb &op, std::vector<f64> *best_beta_out) {
+  u64 n = op.n;
+  u64 p = op.p;
+  std::vector<f64> G(p * p, 0.0);
+  std::vector<f64> xty(p, 0.0);
+  f64 y2 = l0bnb::fast_dot(op.y.data(), op.y.data(), n);
+  for (u64 j = 0ULL; j < p; ++j) {
+    xty[j] = l0bnb::fast_dot(op.X.data() + j * n, op.y.data(), n);
+    for (u64 k = j; k < p; ++k) {
+      f64 d = l0bnb::fast_dot(op.X.data() + j * n, op.X.data() + k * n, n);
+      G[j * p + k] = d;
+      G[k * p + j] = d;
+    }
+  }
+
+  f64 best_P = iv_pinf();
+  std::vector<f64> best_beta(p, 0.0);
+  u64 n_masks = 1ULL << p;
+  std::vector<u64> supp;
+  supp.reserve(p);
+  std::vector<f64> b(p, 0.0);
+  std::vector<f64> grad(p, 0.0);
+
+  for (u64 mask = 0ULL; mask < n_masks; ++mask) {
+    supp.clear();
+    f64 l0_sum = 0.0;
+    for (u64 j = 0ULL; j < p; ++j) {
+      b[j] = 0.0;
+      if ((mask >> j) & 1ULL) {
+        supp.push_back(j);
+        l0_sum += op.lam0[j];
+      }
+    }
+    if (supp.empty()) {
+      f64 val = 0.5 * y2;
+      if (val < best_P) {
+        best_P = val;
+        best_beta.assign(p, 0.0);
+      }
+      continue;
+    }
+    for (u64 j : supp) { grad[j] = xty[j]; }
+    for (int it = 0; it < 2000; ++it) {
+      f64 md = 0.0;
+      for (u64 j : supp) {
+        f64 old_b = b[j];
+        f64 g = grad[j] + G[j * p + j] * old_b;
+        f64 denom = G[j * p + j] + op.rho[j];
+        f64 nb = 0.0;
+        if (g > op.lam_pos[j] && op.hi[j] > 0.0) {
+          nb = (denom > 0.0) ? std::min((g - op.lam_pos[j]) / denom, op.hi[j]) : op.hi[j];
+        } else if (g < -op.lam_neg[j] && op.lo[j] < 0.0) {
+          nb = (denom > 0.0) ? std::max((g + op.lam_neg[j]) / denom, op.lo[j]) : op.lo[j];
+        }
+        f64 diff = nb - old_b;
+        if (diff != 0.0) {
+          b[j] = nb;
+          for (u64 k : supp) { grad[k] -= diff * G[j * p + k]; }
+          if (std::fabs(diff) > md) { md = std::fabs(diff); }
+        }
+      }
+      if (md < 1e-14) { break; }
+    }
+    /* Compute exact L0 primal objective. */
+    f64 lin = 0.0;
+    f64 quad = 0.0;
+    f64 reg = 0.0;
+    for (u64 j : supp) {
+      f64 bj = b[j];
+      if (bj != 0.0) {
+        reg += op.lam0[j];
+        reg += (bj > 0.0) ? (op.lam_pos[j] * bj) : (op.lam_neg[j] * (-bj));
+        reg += 0.5 * op.rho[j] * bj * bj;
+        lin += bj * xty[j];
+        for (u64 k : supp) { quad += bj * b[k] * G[j * p + k]; }
+      }
+    }
+    f64 val = 0.5 * y2 - lin + 0.5 * quad + reg;
+    if (val < best_P) {
+      best_P = val;
+      best_beta = b;
+    }
+  }
+  if (best_beta_out) { *best_beta_out = best_beta; }
+  return best_P;
+}
+
+/* ========================================================================= */
+/*  Reference El0ps-Style Residual-Only WS-CD BnB Baseline (No Gram/AA/Cut)  */
+/* ========================================================================= */
+
+l0bnb::L0BnbResult run_el0ps_baseline(const BwenProb &prob, const f64 *lam0, f64 tol) {
+  l0bnb::L0BnbConfig bcfg;
+  bcfg.tol = tol;
+  bcfg.max_nodes = 200000ULL;
+  bcfg.max_cd_sweeps = 400u;
+  bcfg.anderson_m = 0u;
+  bcfg.gram_cap = 0u;
+  bcfg.enable_gram = false;
+  bcfg.enable_anderson = false;
+  bcfg.enable_early_cutoff = false;
+  bcfg.enable_node_screen = true;
+  bcfg.emit_l0b1 = false;
+  l0bnb::L0BnbSolver solver;
+  return solver.solve(prob, lam0, bcfg);
+}
+
+/* ========================================================================= */
+/*  Unit Tests                                                               */
+/* ========================================================================= */
+
+bool verify_both_checkers(const std::vector<u8> &pbuf, const std::vector<u8> &tbuf,
+                          l0bnb::L0B1VerifyOut *vout) {
+  bool ok = l0bnb::l0b1_verify_bytes(pbuf.data(), (u64)pbuf.size(),
+                                     tbuf.data(), (u64)tbuf.size(), vout);
+#ifdef HAVE_BWEN_L0_CHECKER
+  u64 pn = bwen_rd_u64(pbuf.data(), 16ULL);
+  u64 pp = bwen_rd_u64(pbuf.data(), 24ULL);
+  u64 nn = (tbuf.size() >= L0B1_WIRE_HDR_BYTES) ? bwen_rd_u64(tbuf.data(), 32ULL) : 1ULL;
+  if (nn == 0ULL || nn > L0B1_MAX_NODES) { nn = 1ULL; }
+  u64 wlen = bwen_l0_check_work_bytes(pn, pp, nn);
+  std::vector<u8> work(wlen, 0u);
+  u64 ok2 = bwen_l0_check_bytes(pbuf.data(), (u64)pbuf.size(),
+                                tbuf.data(), (u64)tbuf.size(),
+                                work.data(), wlen);
+  if ((ok ? 1ULL : 0ULL) != ok2) {
+    std::printf("  [ERROR] Checker mismatch: self=%d vs bwen_l0_check_bytes=%llu\n",
+                (int)ok, (unsigned long long)ok2);
+    return false;
+  }
+#endif
+  return ok;
+}
+
+bool test_brute_force_parity() {
+  std::printf("=== Test 1: Brute-Force 2^p Exact Global Optimality Parity ===\n");
+  struct Case {
+    const char *name;
+    u64 n;
+    u64 p;
+    u64 seed;
+    f64 corr;
+    int kind; /* 0: L0+L2, 1: L0+Big-M, 2: L0+L1+L2, 3: NN-L0 */
+  };
+  const Case cases[] = {
+      {"L0+L2 (p=10, corr=0.5)", 60, 10, 101, 0.5, 0},
+      {"L0+L2 (p=12, corr=0.7)", 80, 12, 202, 0.7, 0},
+      {"L0+Big-M (p=10, corr=0.4)", 60, 10, 303, 0.4, 1},
+      {"L0+Big-M (p=12, corr=0.6)", 70, 12, 404, 0.6, 1},
+      {"L0+L1+L2 (p=11, asym)", 64, 11, 505, 0.5, 2},
+      {"NN-L0 (p=11, non-neg)", 64, 11, 606, 0.5, 3},
+  };
+
+  for (const auto &c : cases) {
+    OwnedProb op = make_synth(c.n, c.p, c.seed, c.corr, 4ULL);
+    if (c.kind == 0) {
+      op.lam0.assign(c.p, 0.25);
+      op.rho.assign(c.p, 0.15);
+    } else if (c.kind == 1) {
+      op.lam0.assign(c.p, 0.30);
+      op.rho.assign(c.p, 0.0);
+      op.lo.assign(c.p, -2.5);
+      op.hi.assign(c.p, 2.5);
+    } else if (c.kind == 2) {
+      op.lam0.assign(c.p, 0.20);
+      op.lam_pos.assign(c.p, 0.08);
+      op.lam_neg.assign(c.p, 0.14);
+      op.rho.assign(c.p, 0.10);
+      op.lo.assign(c.p, -3.0);
+      op.hi.assign(c.p, 3.0);
+    } else {
+      op.lam0.assign(c.p, 0.20);
+      op.rho.assign(c.p, 0.12);
+      op.lo.assign(c.p, 0.0);
+      op.hi.assign(c.p, iv_pinf());
+    }
+
+    std::vector<f64> bf_beta;
+    f64 bf_P = brute_force_l0(op, &bf_beta);
+
+    l0bnb::L0BnbConfig cfg;
+    cfg.tol = 1e-11;
+    cfg.emit_l0b1 = true;
+    l0bnb::L0BnbSolver solver;
+    l0bnb::L0BnbResult res = solver.solve(op.view(), op.lam0.data(), cfg);
+
+    std::vector<u8> pbuf = op.pack_bwn1();
+    l0bnb::L0B1VerifyOut vout;
+    bool vok = res.certified && verify_both_checkers(pbuf, res.l0b1_bytes, &vout);
+    f64 diff = std::fabs(res.P_hi - bf_P);
+
+    std::printf("  %-26s bf=%.10f bnb=%.10f |diff|=%.2e nodes=%llu leaves=%llu L0B1=%s\n",
+                c.name, bf_P, res.P_hi, diff,
+                (unsigned long long)res.nodes_explored,
+                (unsigned long long)res.leaves_pruned,
+                vok ? "PASS" : "FAIL");
+    if (!vok || diff > 1e-10) {
+      std::printf("  [FAIL] %s: vok=%d err=%u diff=%.3e\n",
+                  c.name, (int)vok, vout.err_code, diff);
+      return false;
+    }
+
+    if (c.kind == 2) {
+      l0bnb::L0BnbConfig dcfg = cfg;
+      dcfg.enable_best_first = false;
+      l0bnb::L0BnbSolver dsolver;
+      l0bnb::L0BnbResult dres = dsolver.solve(op.view(), op.lam0.data(), dcfg);
+      l0bnb::L0B1VerifyOut dvout;
+      bool dvok = dres.certified && verify_both_checkers(pbuf, dres.l0b1_bytes, &dvout);
+      f64 ddiff = std::fabs(dres.P_hi - bf_P);
+      bool dlo_ok = iv_is_finite(dres.D_lo) && dres.D_lo <= dres.P_hi &&
+                    f64_sub_hi(dres.P_hi, dres.D_lo) <= dcfg.tol;
+      if (!dvok || ddiff > 1e-10 || !dlo_ok) {
+        std::printf("  [FAIL] %s (DFS mode): dvok=%d dlo_ok=%d D_lo=%.10f P_hi=%.10f diff=%.3e\n",
+                    c.name, (int)dvok, (int)dlo_ok, dres.D_lo, dres.P_hi, ddiff);
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+bool test_hostile_trees() {
+  std::printf("\n=== Test 2: Hostile L0B1 Proof-Tree Rejection Tests ===\n");
+  OwnedProb op = make_synth(40, 8, 777, 0.6, 3ULL);
+  op.lam0.assign(8, 0.15);
+  op.rho.assign(8, 0.05);
+
+  l0bnb::L0BnbConfig cfg;
+  cfg.tol = 1e-8;
+  cfg.emit_l0b1 = true;
+  l0bnb::L0BnbSolver solver;
+  l0bnb::L0BnbResult res = solver.solve(op.view(), op.lam0.data(), cfg);
+  std::vector<u8> pbuf = op.pack_bwn1();
+  l0bnb::L0B1VerifyOut vout;
+
+  if (!res.certified || !l0bnb::l0b1_verify_bytes(pbuf.data(), (u64)pbuf.size(),
+                                                  res.l0b1_bytes.data(),
+                                                  (u64)res.l0b1_bytes.size(), &vout)) {
+    std::printf("  [FAIL] Baseline valid tree failed verification!\n");
+    return false;
+  }
+  if (vout.n_nodes < 3ULL) {
+    std::printf("  [INFO] Root pruned directly; adjusting lam0 to force branching...\n");
+    op.lam0.assign(8, 0.08);
+    op.rho.assign(8, 0.02);
+    res = solver.solve(op.view(), op.lam0.data(), cfg);
+    pbuf = op.pack_bwn1();
+    if (!res.certified || !l0bnb::l0b1_verify_bytes(pbuf.data(), (u64)pbuf.size(),
+                                                    res.l0b1_bytes.data(),
+                                                    (u64)res.l0b1_bytes.size(), &vout) ||
+        vout.n_nodes < 3ULL) {
+      std::printf("  [FAIL] Could not produce multi-node tree for hostile tests.\n");
+      return false;
+    }
+  }
+  std::printf("  Valid baseline tree: nodes=%llu leaves=%llu (PASS)\n",
+              (unsigned long long)vout.n_nodes, (unsigned long long)vout.n_leaves);
+
+  u64 nodes_off = L0B1_WIRE_HDR_BYTES + 2ULL * op.p * 8ULL;
+  u64 thetas_off = nodes_off + vout.n_nodes * L0B1_NODE_BYTES;
+
+  auto expect_reject_prob = [&](const char *label, const std::vector<u8> &pb,
+                              const std::vector<u8> &bad) -> bool {
+    l0bnb::L0B1VerifyOut bv;
+    bool ok1 = l0bnb::l0b1_verify_bytes(pb.data(), (u64)pb.size(),
+                                        bad.data(), (u64)bad.size(), &bv);
+#ifdef HAVE_BWEN_L0_CHECKER
+    u64 nn = (bad.size() >= L0B1_WIRE_HDR_BYTES) ? bwen_rd_u64(bad.data(), 32ULL) : vout.n_nodes;
+    if (nn == 0ULL || nn > BWEN_MAX_DIM) { nn = vout.n_nodes; }
+    u64 wlen = bwen_l0_check_work_bytes(op.n, op.p, nn);
+    if (wlen < BWEN_OUT_HDR_BYTES) { wlen = BWEN_OUT_HDR_BYTES; }
+    std::vector<u8> work(wlen, 0u);
+    u64 c0 = bwen_l0_check_bytes(pb.data(), (u64)pb.size(),
+                                 bad.data(), (u64)bad.size(),
+                                 work.data(), wlen);
+    bool rej = (!ok1) && (c0 == 0ULL);
+    std::printf("  %-34s rejected=%s (err=%u, c0=%llu)\n", label,
+                rej ? "YES" : "NO [FAIL]", bv.err_code, (unsigned long long)c0);
+    return rej;
+#else
+    std::printf("  %-34s rejected=%s (err=%u)\n", label, ok1 ? "NO [FAIL]" : "YES",
+                bv.err_code);
+    return !ok1;
+#endif
+  };
+
+  auto expect_reject = [&](const char *label, const std::vector<u8> &bad) -> bool {
+    return expect_reject_prob(label, pbuf, bad);
+  };
+
+  bool all_ok = true;
+
+  /* 1. Bad magic */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    bwen_wr_u64(bad.data(), 0ULL, 0xDEADBEEFULL);
+    all_ok = expect_reject("Bad magic", bad) && all_ok;
+  }
+  /* 2. Bad child index (left_idx == idx) */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    l0bnb::wr_u32(bad.data(), nodes_off + 8ULL, 0u);
+    all_ok = expect_reject("Bad child index (left_idx <= idx)", bad) && all_ok;
+  }
+  /* 3. Missing branch (left_idx == right_idx) */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    u32 lidx = l0bnb::rd_u32(bad.data(), nodes_off + 8ULL);
+    l0bnb::wr_u32(bad.data(), nodes_off + 12ULL, lidx);
+    all_ok = expect_reject("Missing branch (left == right)", bad) && all_ok;
+  }
+  /* 4. Poisoned leaf dual */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    for (u64 i = 0ULL; i < op.n; ++i) {
+      bwen_wr_f64(bad.data(), thetas_off + i * 8ULL, 100.0);
+    }
+    all_ok = expect_reject("Poisoned leaf dual theta", bad) && all_ok;
+  }
+  /* 5. Non-zero padding */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    bwen_wr_u64(bad.data(), nodes_off + 16ULL, 1ULL);
+    all_ok = expect_reject("Non-zero node padding", bad) && all_ok;
+  }
+  /* 6. Truncated buffer */
+  {
+    std::vector<u8> bad = res.l0b1_bytes;
+    bad.resize(bad.size() - 8ULL);
+    all_ok = expect_reject("Truncated L0B1 buffer", bad) && all_ok;
+  }
+  /* 7. Infeasible beta_best (outside box) */
+  {
+    OwnedProb op_box = op;
+    op_box.lo.assign(op.p, -0.5);
+    op_box.hi.assign(op.p, 0.5);
+    std::vector<u8> pbuf_box = op_box.pack_bwn1();
+    std::vector<u8> bad = res.l0b1_bytes;
+    bwen_wr_f64(bad.data(), L0B1_WIRE_HDR_BYTES + op.p * 8ULL, 99.0);
+    all_ok = expect_reject_prob("Infeasible beta_best", pbuf_box, bad) && all_ok;
+  }
+  /* 8. R89 P1-10: Exponential 2^64 DAG DoS (65-node chain where node i -> (i+1, i+1)) */
+  {
+    OwnedProb dop = make_synth(4, 65, 888, 0.2, 1ULL);
+    dop.lam0.assign(65, 1.0);
+    dop.rho.assign(65, 0.1);
+    std::vector<u8> dpbuf = dop.pack_bwn1();
+    const u64 dn_nodes = 65ULL;
+    const u64 dn_leaves = 1ULL;
+    u64 dtlen = L0B1_WIRE_HDR_BYTES + 2ULL * dop.p * 8ULL +
+                dn_nodes * L0B1_NODE_BYTES + dn_leaves * dop.n * 8ULL;
+    std::vector<u8> dag(dtlen, 0u);
+    bwen_wr_u64(dag.data(), 0ULL, L0B1_WIRE_MAGIC);
+    bwen_wr_u64(dag.data(), 8ULL, L0B1_WIRE_VERSION);
+    bwen_wr_u64(dag.data(), 16ULL, dop.n);
+    bwen_wr_u64(dag.data(), 24ULL, dop.p);
+    bwen_wr_u64(dag.data(), 32ULL, dn_nodes);
+    bwen_wr_u64(dag.data(), 40ULL, dn_leaves);
+    bwen_wr_f64(dag.data(), 48ULL, 1e-6);
+    bwen_wr_u64(dag.data(), 56ULL, dtlen);
+    for (u64 j = 0ULL; j < dop.p; ++j) {
+      bwen_wr_f64(dag.data(), L0B1_WIRE_HDR_BYTES + j * 8ULL, dop.lam0[j]);
+    }
+    u64 dnoff = L0B1_WIRE_HDR_BYTES + 2ULL * dop.p * 8ULL;
+    for (u64 k = 0ULL; k + 1ULL < dn_nodes; ++k) {
+      u64 off = dnoff + k * L0B1_NODE_BYTES;
+      l0bnb::wr_u32(dag.data(), off, L0B1_KIND_BRANCH);
+      l0bnb::wr_u32(dag.data(), off + 4ULL, (u32)k);
+      l0bnb::wr_u32(dag.data(), off + 8ULL, (u32)(k + 1ULL));
+      l0bnb::wr_u32(dag.data(), off + 12ULL, (u32)(k + 1ULL));
+    }
+    l0bnb::wr_u32(dag.data(), dnoff + (dn_nodes - 1ULL) * L0B1_NODE_BYTES, L0B1_KIND_LEAF);
+    bool ok1 = l0bnb::l0b1_verify_bytes(dpbuf.data(), (u64)dpbuf.size(),
+                                        dag.data(), (u64)dag.size(), &vout);
+#ifdef HAVE_BWEN_L0_CHECKER
+    u64 dwlen = bwen_l0_check_work_bytes(dop.n, dop.p, dn_nodes);
+    std::vector<u8> dwork(dwlen, 0u);
+    u64 ok2 = bwen_l0_check_bytes(dpbuf.data(), (u64)dpbuf.size(),
+                                  dag.data(), (u64)dag.size(),
+                                  dwork.data(), dwlen);
+    bool dag_rej = (!ok1) && (ok2 == 0ULL);
+    std::printf("  %-34s rejected=%s (c0=%llu)\n", "Exp 2^64 DAG DoS (65-node chain)",
+                dag_rej ? "YES" : "NO [FAIL]", (unsigned long long)ok2);
+#else
+    bool dag_rej = !ok1;
+    std::printf("  %-34s rejected=%s\n", "Exp 2^64 DAG DoS (65-node chain)",
+                dag_rej ? "YES" : "NO [FAIL]");
+#endif
+    all_ok = dag_rej && all_ok;
+  }
+
+  return all_ok;
+}
+
+/* ========================================================================= */
+/*  Real Dataset Loader & Head-to-Head Benchmark                             */
+/* ========================================================================= */
+
+bool load_xy_from_bwn1(const std::string &path, OwnedProb &op) {
+  std::ifstream f(path, std::ios::binary | std::ios::ate);
+  if (!f.is_open()) { return false; }
+  std::streamsize sz = f.tellg();
+  if (sz <= 0) { return false; }
+  f.seekg(0, std::ios::beg);
+  std::vector<u8> raw((size_t)sz);
+  if (!f.read((char *)raw.data(), sz)) { return false; }
+
+  BwenProb pr{};
+  if (!bwen_parse_prob_bytes(raw.data(), (u64)raw.size(), &pr)) { return false; }
+  op.n = pr.n;
+  op.p = pr.p;
+  op.X.assign(pr.X, pr.X + pr.n * pr.p);
+  op.y.assign(pr.y, pr.y + pr.n);
+  op.lam0.assign(pr.p, 0.0);
+  op.lam_pos.assign(pr.p, 0.0);
+  op.lam_neg.assign(pr.p, 0.0);
+  op.rho.assign(pr.p, 0.0);
+  op.lo.assign(pr.p, iv_ninf());
+  op.hi.assign(pr.p, iv_pinf());
+  return true;
+}
+
+void run_real_benchmarks() {
+  std::printf("\n=== Head-to-Head Benchmark: Persistent-Gram+AA+EarlyCut vs "
+              "El0ps-Style Res-CD ===\n");
+  const std::string base =
+      "/usr/local/google/home/andreser/.gemini/jetski/brain/"
+      "986b5e19-3115-4852-bcef-9ed4110ae792/scratch/bench_suite/datasets/real/";
+
+  struct RealCase {
+    const char *name;
+    const char *file;
+    f64 lam0_frac; /* fraction of max_j (0.5 * (X_j^T y)^2 / (||X_j||^2 + rho)) */
+    f64 rho;
+    f64 tol;
+  };
+  const RealCase cases[] = {
+      {"bodyfat",      "bodyfat_r0p10.bwn1",      0.015, 0.05, 1e-6},
+      {"diabetes",     "diabetes_r0p10.bwn1",     0.030, 0.05, 1e-6},
+      {"housing",      "housing_r0p10.bwn1",      0.025, 0.05, 1e-6},
+      {"pyrim",        "pyrim_r0p10.bwn1",        0.045, 0.05, 1e-6},
+      {"triazines",    "triazines_r0p10.bwn1",    0.090, 0.10, 1e-6},
+      {"leukemia",     "leukemia_r0p10.bwn1",     0.350, 0.20, 1e-6},
+      {"colon_cancer", "colon_cancer_r0p10.bwn1", 0.300, 0.20, 1e-6},
+      {"duke",         "duke_r0p10.bwn1",         0.500, 0.20, 1e-6},
+  };
+
+  std::printf("%-13s %9s %4s %6s %6s %9s %9s %7s %8s %7s\n",
+              "Dataset", "(n, p)", "nnz*", "Nodes", "Leaves",
+              "Ours(ms)", "El0ps(ms)", "Speedup", "Vfy(ms)", "L0B1");
+  std::printf("------------------------------------------------------------------"
+              "--------------------------\n");
+
+  for (const auto &rc : cases) {
+    OwnedProb op;
+    if (!load_xy_from_bwn1(base + rc.file, op)) {
+      std::printf("%-13s [SKIP: file not found]\n", rc.name);
+      continue;
+    }
+    op.rho.assign(op.p, rc.rho);
+    f64 max_gain = 0.0;
+    for (u64 j = 0ULL; j < op.p; ++j) {
+      const f64 *xj = op.X.data() + j * op.n;
+      f64 c2 = l0bnb::fast_dot(xj, xj, op.n);
+      f64 xy = l0bnb::fast_dot(xj, op.y.data(), op.n);
+      f64 g = 0.5 * (xy * xy) / (c2 + rc.rho);
+      if (g > max_gain) { max_gain = g; }
+    }
+    op.lam0.assign(op.p, rc.lam0_frac * max_gain);
+
+    BwenProb pr = op.view();
+    std::vector<u8> pbuf = op.pack_bwn1();
+
+    l0bnb::L0BnbConfig cfg;
+    cfg.tol = rc.tol;
+    cfg.max_nodes = 100000ULL;
+    cfg.emit_l0b1 = true;
+
+    auto t0 = std::chrono::steady_clock::now();
+    l0bnb::L0BnbSolver solver;
+    l0bnb::L0BnbResult ours = solver.solve(pr, op.lam0.data(), cfg);
+    auto t1 = std::chrono::steady_clock::now();
+    f64 ours_ms = std::chrono::duration<f64, std::milli>(t1 - t0).count();
+
+    auto t2 = std::chrono::steady_clock::now();
+    l0bnb::L0BnbResult base_res = run_el0ps_baseline(pr, op.lam0.data(), rc.tol);
+    auto t3 = std::chrono::steady_clock::now();
+    f64 base_ms = std::chrono::duration<f64, std::milli>(t3 - t2).count();
+
+    l0bnb::L0B1VerifyOut vout;
+    auto tv0 = std::chrono::steady_clock::now();
+    bool vok = ours.certified && verify_both_checkers(pbuf, ours.l0b1_bytes, &vout);
+    auto tv1 = std::chrono::steady_clock::now();
+    f64 vfy_ms = std::chrono::duration<f64, std::milli>(tv1 - tv0).count();
+
+    u64 nnz = 0ULL;
+    for (f64 v : ours.beta_best) {
+      if (v != 0.0) { nnz += 1ULL; }
+    }
+    f64 speedup = (ours_ms > 1e-6) ? (base_ms / ours_ms) : 1.0;
+
+    char dim_buf[32];
+    std::snprintf(dim_buf, sizeof(dim_buf), "%llux%llu",
+                  (unsigned long long)op.n, (unsigned long long)op.p);
+    std::printf("%-13s %9s %4llu %6llu %6llu %9.3f %9.3f %6.2fx %8.3f %7s\n",
+                rc.name, dim_buf, (unsigned long long)nnz,
+                (unsigned long long)ours.nodes_explored,
+                (unsigned long long)ours.leaves_pruned,
+                ours_ms, base_ms, speedup, vfy_ms,
+                vok ? "PASS" : "FAIL");
+    if (ours.certified && base_res.certified) {
+      f64 pdiff = std::fabs(ours.P_hi - base_res.P_hi);
+      if (pdiff > 10.0 * rc.tol) {
+        std::printf("  [WARN] P_hi diff vs baseline: %.3e\n", pdiff);
+      }
+    }
+  }
+}
+
+} /* namespace */
+
+int main(int argc, char **argv) {
+  bool tests_only = (argc > 1 && std::strcmp(argv[1], "--tests-only") == 0);
+  if (!test_brute_force_parity()) {
+    std::printf("\nFAILED: brute-force parity!\n");
+    return 1;
+  }
+  if (!test_hostile_trees()) {
+    std::printf("\nFAILED: hostile tree tests!\n");
+    return 1;
+  }
+  if (!tests_only) {
+    run_real_benchmarks();
+  }
+  std::printf("\nALL L0-BNB TESTS PASSED.\n");
+  return 0;
+}

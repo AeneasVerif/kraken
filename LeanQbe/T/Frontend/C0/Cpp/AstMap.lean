@@ -26,6 +26,41 @@ open LeanQbe.T.Frontend.C0.Cpp
 
 /-! ## 1. Monadic Single-Level Child Mappers -/
 
+@[expose] public def mapTArgExprsM {m : Type → Type} [Monad m]
+    (fExpr : CppExpr → m CppExpr) : TemplateArg → m TemplateArg
+  | .exprArg e => do pure (.exprArg (← fExpr e))
+  | .packExpandExpr e => do pure (.packExpandExpr (← fExpr e))
+  | other => pure other
+
+@[expose] public def mapTArgAllM {m : Type → Type} [Monad m]
+    (fTy : QualType → m QualType) (fExpr : CppExpr → m CppExpr) :
+    TemplateArg → m TemplateArg
+  | .typeArg ty => do pure (.typeArg (← fTy ty))
+  | .packExpandType ty => do pure (.packExpandType (← fTy ty))
+  | .exprArg e => do pure (.exprArg (← fExpr e))
+  | .packExpandExpr e => do pure (.packExpandExpr (← fExpr e))
+
+@[expose] public def mapCaptureExprsM {m : Type → Type} [Monad m]
+    (fExpr : CppExpr → m CppExpr) : LambdaCapture → m LambdaCapture
+  | .initVal nm ie => do pure (.initVal nm (← fExpr ie))
+  | .initRef nm ie => do pure (.initRef nm (← fExpr ie))
+  | other => pure other
+
+@[expose] public def foldTArgExpr {α : Type} (fExpr : α → CppExpr → α)
+    (acc : α) : TemplateArg → α
+  | .exprArg e | .packExpandExpr e => fExpr acc e
+  | _ => acc
+
+@[expose] public def foldTArgType {α : Type} (fTy : α → QualType → α)
+    (acc : α) : TemplateArg → α
+  | .typeArg ty | .packExpandType ty => fTy acc ty
+  | _ => acc
+
+@[expose] public def foldCaptureExpr {α : Type} (fExpr : α → CppExpr → α)
+    (acc : α) : LambdaCapture → α
+  | .initVal _ ie | .initRef _ ie => fExpr acc ie
+  | _ => acc
+
 /-- Map `fExpr` over every immediate `CppExpr` sub-expression of `e`. -/
 @[expose] public def mapExprChildrenM {m : Type → Type} [Monad m]
     (fExpr : CppExpr → m CppExpr) (e : CppExpr) : m CppExpr := do
@@ -52,6 +87,21 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .expErr t1 t2 v => pure (.expErr t1 t2 (← fExpr v))
   | .spanMake t p n => pure (.spanMake t (← fExpr p) (← fExpr n))
   | .tupleLit es => pure (.tupleLit (← es.mapM fExpr))
+  | .lambda defCap caps ps rt? isMut body =>
+    let caps' ← caps.mapM (mapCaptureExprsM fExpr)
+    let ps' ← ps.mapM fun p => do pure { p with defaultVal := ← p.defaultVal.mapM fExpr }
+    pure (.lambda defCap caps' ps' rt? isMut body)
+  | .templateCall path isG targs tail args =>
+    let targs' ← targs.mapM (mapTArgExprsM fExpr)
+    pure (.templateCall path isG targs' tail (← args.mapM fExpr))
+  | .templateQualVar path isG targs tail =>
+    pure (.templateQualVar path isG (← targs.mapM (mapTArgExprsM fExpr)) tail)
+  | .methodTemplateCall obj isArr meth targs args =>
+    let obj' ← fExpr obj
+    let targs' ← targs.mapM (mapTArgExprsM fExpr)
+    pure (.methodTemplateCall obj' isArr meth targs' (← args.mapM fExpr))
+  | .packExpand s => pure (.packExpand (← fExpr s))
+  | .foldExpr k op l r? => pure (.foldExpr k op (← fExpr l) (← r?.mapM fExpr))
   | other => pure other
 
 /-- Map `fTy` over immediate `QualType`s and `fExpr` over immediate `CppExpr`s of `e`. -/
@@ -71,6 +121,21 @@ open LeanQbe.T.Frontend.C0.Cpp
   | .expOk o? er? v? => pure (.expOk (← o?.mapM fTy) (← er?.mapM fTy) (← v?.mapM fExpr))
   | .expErr o? er? v => pure (.expErr (← o?.mapM fTy) (← er?.mapM fTy) (← fExpr v))
   | .spanMake ty? p l => pure (.spanMake (← ty?.mapM fTy) (← fExpr p) (← fExpr l))
+  | .lambda defCap caps ps rt? isMut body =>
+    let caps' ← caps.mapM (mapCaptureExprsM fExpr)
+    let ps' ← ps.mapM fun p => do
+      pure { p with ty := ← fTy p.ty, defaultVal := ← p.defaultVal.mapM fExpr }
+    let rt'? ← rt?.mapM fTy
+    pure (.lambda defCap caps' ps' rt'? isMut body)
+  | .templateCall path isG targs tail args =>
+    let targs' ← targs.mapM (mapTArgAllM fTy fExpr)
+    pure (.templateCall path isG targs' tail (← args.mapM fExpr))
+  | .templateQualVar path isG targs tail =>
+    pure (.templateQualVar path isG (← targs.mapM (mapTArgAllM fTy fExpr)) tail)
+  | .methodTemplateCall obj isArr meth targs args =>
+    let obj' ← fExpr obj
+    let targs' ← targs.mapM (mapTArgAllM fTy fExpr)
+    pure (.methodTemplateCall obj' isArr meth targs' (← args.mapM fExpr))
   | other => mapExprChildrenM fExpr other
 
 /-- Recursively map `fExpr` over every `CppExpr` inside a `CppLVal`. -/
@@ -145,14 +210,26 @@ open LeanQbe.T.Frontend.C0.Cpp
   match e with
   | .cast _ s | .staticCast _ s | .reinterpretCast _ s | .sizeofExpr s
   | .unary _ s | .stdMove s | .field s _ | .arrow s _ | .optSome _ s
-  | .expErr _ _ s => fExpr acc s
+  | .expErr _ _ s | .packExpand s => fExpr acc s
   | .expOk _ _ (some s) => fExpr acc s
   | .binary _ l r | .index l r | .spanMake _ l r => fExpr (fExpr acc l) r
+  | .foldExpr _ _ l r? =>
+    let a1 := fExpr acc l
+    match r? with | some r => fExpr a1 r | none => a1
   | .ternary c t f => fExpr (fExpr (fExpr acc c) t) f
   | .call _ _ args | .ctorCall _ args | .stdCall _ _ args | .tupleLit args =>
     args.foldl fExpr acc
   | .callExpr c args | .methodCall c _ args | .arrowMethodCall c _ args =>
     args.foldl fExpr (fExpr acc c)
+  | .templateQualVar _ _ targs _ =>
+    targs.foldl (foldTArgExpr fExpr) acc
+  | .templateCall _ _ targs _ args =>
+    args.foldl fExpr (targs.foldl (foldTArgExpr fExpr) acc)
+  | .methodTemplateCall obj _ _ targs args =>
+    args.foldl fExpr (targs.foldl (foldTArgExpr fExpr) (fExpr acc obj))
+  | .lambda _ caps ps _ _ _ =>
+    let a1 := caps.foldl (foldCaptureExpr fExpr) acc
+    ps.foldl (fun a p => match p.defaultVal with | some d => fExpr a d | none => a) a1
   | _ => acc
 
 /-- Fold `fExpr` over every `CppExpr` inside a `CppLVal`. -/
@@ -208,13 +285,19 @@ open LeanQbe.T.Frontend.C0.Cpp
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (acc : α) (e : CppExpr) : α :=
   let a1 := match e with
     | .cast ty _ | .staticCast ty _ | .reinterpretCast ty _
-    | .sizeofTy ty | .alignofTy ty | .offsetof ty _ => fTy acc ty
+    | .sizeofTy ty | .alignofTy ty | .offsetof ty _ | .ctorCall ty _ => fTy acc ty
     | .stdCall _ ts _ => ts.foldl fTy acc
     | .optSome t? _ | .optNone t? | .spanMake t? _ _ =>
       match t? with | some t => fTy acc t | none => acc
     | .expOk o? e? _ | .expErr o? e? _ =>
       let a0 := match o? with | some t => fTy acc t | none => acc
       match e? with | some t => fTy a0 t | none => a0
+    | .templateQualVar _ _ targs _ | .templateCall _ _ targs _ _
+    | .methodTemplateCall _ _ _ targs _ =>
+      targs.foldl (foldTArgType fTy) acc
+    | .lambda _ _ ps rt? _ _ =>
+      let a0 := ps.foldl (fun a p => fTy a p.ty) acc
+      match rt? with | some rt => fTy a0 rt | none => a0
     | _ => acc
   foldExprChildren fExpr a1 e
 
@@ -223,11 +306,13 @@ open LeanQbe.T.Frontend.C0.Cpp
     (fTy : α → QualType → α) (fExpr : α → CppExpr → α) (fStmt : α → CppStmt → α)
     (acc : α) (s : CppStmt) : α :=
   let a1 := match s with
-    | .decl ty _ _ | .autoDecl ty _ _ | .ctorDecl ty _ _ | .tryStmt ty _ _ => fTy acc ty
+    | .decl ty _ _ | .autoDecl ty _ _ | .ctorDecl ty _ _
+    | .tryStmt ty _ _ | .rangeFor ty _ _ _ => fTy acc ty
+    | .usingStmt (.typeAlias _ tgt) => fTy acc tgt
     | .callStmt tgts _ _ _ =>
       tgts.foldl (fun a t => match t with | .decl dty _ => fTy a dty | _ => a) acc
     | _ => acc
-  foldStmtChildren fExpr (fun a _ => a) fStmt a1 s
+  foldStmtChildren fExpr (foldLValExprs fExpr) fStmt a1 s
 
 /-- Short-circuiting check whether any immediate `CppExpr` child of `e` satisfies `pExpr`. -/
 @[expose] public def anyExprChildren (pExpr : CppExpr → Bool) (e : CppExpr) : Bool :=

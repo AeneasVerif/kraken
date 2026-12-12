@@ -70,12 +70,7 @@ def aapcsArgRegs : List XReg :=
 
 /-- Build an explicit positional AAPCS64 integer `AbiSpec` (`nArgs <= 8`, optional `x0` ret). -/
 def mkArmPositionalAbi (fnName : String) (nArgs : Nat) (hasRet : Bool) : AbiSpec :=
-  let usedArgs := aapcsArgRegs.take nArgs
-  { fnName := fnName
-    argRegs := usedArgs.map xregIdx
-    argTys := usedArgs.map (fun _ => i64)
-    retReg? := if hasRet then some (xregIdx .X0) else none
-    retTys := if hasRet then [i64] else [] }
+  mkPositionalAbi fnName (aapcsArgRegs.map xregIdx) (xregIdx .X0) nArgs hasRet
 
 /-- Lazy symbolic state of one 64-bit AArch64 GPR (`W32` writes always zero-extend). -/
 structure ArmRegSlot where
@@ -90,27 +85,10 @@ inductive StackCell where
   deriving Inhabited
 
 /-- Symbolic boolean flag expression tracked lazily until consumed. -/
-inductive ArmFlagVal where
-  | const (b : Bool)
-  | var (lvl : Nat)
-  | not (f : ArmFlagVal)
-  | cmp {w : Nat} (o : CmpOp) (a b : SsaVal w)
-  | addV {w : Nat} (a b res : SsaVal w)
-  | subV {w : Nat} (a b res : SsaVal w)
-
-/-- Negate an `ArmFlagVal` without double-negation bloat. -/
-def ArmFlagVal.neg : ArmFlagVal → ArmFlagVal
-  | .const b => .const (!b)
-  | .not f => f
-  | .cmp o a b => .cmp o.neg a b
-  | f => .not f
+abbrev ArmFlagVal := FlagVal
 
 /-- Last arithmetic / logical flag producer for direct relational condition fusion. -/
-inductive ArmCmpInfo where
-  | none
-  | sub {w : Nat} (a b : SsaVal w)
-  | test {w : Nat} (a b : SsaVal w)
-  | val {w : Nat} (v : SsaVal w)
+abbrev ArmCmpInfo := CmpInfo
 
 /-- Lazy AArch64 `NZCV` status flags (`C = 1` means carry on `ADDS`, NO borrow on `SUBS`!). -/
 structure ArmFlags where
@@ -140,125 +118,30 @@ def evalConstExpr? : ConstExpr → Option Int64
   | .sub a b => do pure ((← evalConstExpr? a) - (← evalConstExpr? b))
   | _ => none
 
-/-- Materialize an `ArmFlagVal` into an SSA `SsaBool`. -/
-def evalFlagVal (b : BlockBuilder) : ArmFlagVal → BlockBuilder × SsaBool
-  | .const v => (b, .imm v)
-  | .var lvl => (b, .var lvl)
-  | .not f =>
-    let (b, x) := evalFlagVal b f
-    b.mkBoolNot x
-  | .cmp o x y => b.mkCmp o x y
-  | .addV (w := w) x y res =>
-    let (b, xr) := b.mkXor x res
-    let (b, yr) := b.mkXor y res
-    let (b, both) := b.mkAnd xr yr
-    b.mkCmp .slt both (.imm 0#w)
-  | .subV (w := w) x y res =>
-    let (b, xy) := b.mkXor x y
-    let (b, xr) := b.mkXor x res
-    let (b, both) := b.mkAnd xy xr
-    b.mkCmp .slt both (.imm 0#w)
-
 /-- Materialize an AArch64 `CondCode` from lazy `ArmFlags` with direct `SUBS`/`ANDS` fusion. -/
 def evalCondCode (b : BlockBuilder) (fl : ArmFlags) (cc : CondCode) : BlockBuilder × SsaBool :=
   match cc with
   | .AL | .NV => (b, .imm true)
-  | .CS =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .uge x y
-    | _ => evalFlagVal b fl.c
-  | .CC =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .ult x y
-    | _ => evalFlagVal b fl.c.neg
+  | .CS => evalCondUnsignedOrder b fl.cmpInfo .uge fun b => evalFlagVal b fl.c
+  | .CC => evalCondUnsignedOrder b fl.cmpInfo .ult fun b => evalFlagVal b fl.c.neg
   | .VS => evalFlagVal b fl.v
   | .VC => evalFlagVal b fl.v.neg
-  | .EQ =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .eq x y
-    | .test (w := w) x y =>
-      if x == y then b.mkCmp .eq x (.imm 0#w)
-      else
-        let (b, t) := b.mkAnd x y
-        b.mkCmp .eq t (.imm 0#w)
-    | .val (w := w) v => b.mkCmp .eq v (.imm 0#w)
-    | .none => evalFlagVal b fl.z
-  | .NE =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .ne x y
-    | .test (w := w) x y =>
-      if x == y then b.mkCmp .ne x (.imm 0#w)
-      else
-        let (b, t) := b.mkAnd x y
-        b.mkCmp .ne t (.imm 0#w)
-    | .val (w := w) v => b.mkCmp .ne v (.imm 0#w)
-    | .none => evalFlagVal b fl.z.neg
-  | .HI =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .ugt x y
-    | _ =>
+  | .EQ => evalCondZero b fl.cmpInfo fl.z false
+  | .NE => evalCondZero b fl.cmpInfo fl.z true
+  | .HI => evalCondUnsignedOrder b fl.cmpInfo .ugt fun b =>
       let (b, vc) := evalFlagVal b fl.c
       let (b, vz) := evalFlagVal b fl.z.neg
       b.mkBoolAnd vc vz
-  | .LS =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .ule x y
-    | _ =>
+  | .LS => evalCondUnsignedOrder b fl.cmpInfo .ule fun b =>
       let (b, nvc) := evalFlagVal b fl.c.neg
       let (b, vz) := evalFlagVal b fl.z
       b.mkBoolOr nvc vz
-  | .MI =>
-    match fl.cmpInfo with
-    | .test (w := w) x y =>
-      if x == y then b.mkCmp .slt x (.imm 0#w)
-      else
-        let (b, t) := b.mkAnd x y
-        b.mkCmp .slt t (.imm 0#w)
-    | .val (w := w) v => b.mkCmp .slt v (.imm 0#w)
-    | _ => evalFlagVal b fl.n
-  | .PL =>
-    match fl.cmpInfo with
-    | .test (w := w) x y =>
-      if x == y then b.mkCmp .sge x (.imm 0#w)
-      else
-        let (b, t) := b.mkAnd x y
-        b.mkCmp .sge t (.imm 0#w)
-    | .val (w := w) v => b.mkCmp .sge v (.imm 0#w)
-    | _ => evalFlagVal b fl.n.neg
-  | .GE =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .sge x y
-    | _ =>
-      let (b, vn) := evalFlagVal b fl.n
-      let (b, vv) := evalFlagVal b fl.v
-      let (b, xr) := b.mkBoolXor vn vv
-      b.mkBoolNot xr
-  | .LT =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .slt x y
-    | _ =>
-      let (b, vn) := evalFlagVal b fl.n
-      let (b, vv) := evalFlagVal b fl.v
-      b.mkBoolXor vn vv
-  | .GT =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .sgt x y
-    | _ =>
-      let (b, nz) := evalFlagVal b fl.z.neg
-      let (b, vn) := evalFlagVal b fl.n
-      let (b, vv) := evalFlagVal b fl.v
-      let (b, xr) := b.mkBoolXor vn vv
-      let (b, eqnv) := b.mkBoolNot xr
-      b.mkBoolAnd nz eqnv
-  | .LE =>
-    match fl.cmpInfo with
-    | .sub x y => b.mkCmp .sle x y
-    | _ =>
-      let (b, vz) := evalFlagVal b fl.z
-      let (b, vn) := evalFlagVal b fl.n
-      let (b, vv) := evalFlagVal b fl.v
-      let (b, xr) := b.mkBoolXor vn vv
-      b.mkBoolOr vz xr
+  | .MI => evalCondSign b fl.cmpInfo fl.n false
+  | .PL => evalCondSign b fl.cmpInfo fl.n true
+  | .GE => evalCondSigned b fl.cmpInfo fl.z fl.n fl.v .sge
+  | .LT => evalCondSigned b fl.cmpInfo fl.z fl.n fl.v .slt
+  | .GT => evalCondSigned b fl.cmpInfo fl.z fl.n fl.v .sgt
+  | .LE => evalCondSigned b fl.cmpInfo fl.z fl.n fl.v .sle
 
 /-- Read full 64-bit SSA value of `XReg`, flushing any pending `.W32` zero-extension. -/
 def readXReg64 (st : ArmState) (r : XReg) : ArmState × SsaVal 64 :=
@@ -656,16 +539,7 @@ def instrCarryInfo (ins : Instr) : Bool × Bool :=
 
 /-- Compute `carryLiveAfter[i]` (whether `C` feeds a downstream `ADC*`/`SBC*` in this block). -/
 def computeCarryLiveAfter (insns : Array Instr) : Array Bool :=
-  Id.run do
-    let n := insns.size
-    let mut out := Array.replicate n false
-    let mut live := false
-    for k in [0:n] do
-      let idx := n - 1 - k
-      out := out.set! idx live
-      let (rd, wr) := instrCarryInfo insns[idx]!
-      live := rd || (live && !wr)
-    return out
+  computeLiveAfter instrCarryInfo insns false
 
 /-- Lift AArch64 arithmetic and carry instructions (`ADD*`, `SUB*`, `ADC*`, `SBC*`). -/
 def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Operation w) :
@@ -678,7 +552,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
         { n := .cmp .slt sum (.imm 0#w.bits)
           z := .cmp .eq sum (.imm 0#w.bits)
           c := match cout with | .var l => .var l | .imm v => .const v
-          v := .addV a bArg sum
+          v := .addOf a bArg sum
           cmpInfo := .val sum }
       ({ st0 with b := b, flags := fl }, sum)
     else
@@ -688,7 +562,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
           { n := .cmp .slt sum (.imm 0#w.bits)
             z := .cmp .eq sum (.imm 0#w.bits)
             c := .cmp .ult sum a
-            v := .addV a bArg sum
+            v := .addOf a bArg sum
             cmpInfo := .val sum }
         else st0.flags
       ({ st0 with b := b, flags := fl }, sum)
@@ -702,7 +576,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
         { n := .cmp .slt diff (.imm 0#w.bits)
           z := .cmp .eq diff (.imm 0#w.bits)
           c := cFlag
-          v := .subV a bArg diff
+          v := .subOf a bArg diff
           cmpInfo := .sub a bArg }
       ({ st0 with b := b, flags := fl }, diff)
     else
@@ -712,7 +586,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
           { n := .cmp .slt diff (.imm 0#w.bits)
             z := .cmp .eq diff (.imm 0#w.bits)
             c := .cmp .uge a bArg
-            v := .subV a bArg diff
+            v := .subOf a bArg diff
             cmpInfo := .sub a bArg }
         else st0.flags
       ({ st0 with b := b, flags := fl }, diff)
@@ -801,7 +675,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
       { n := .cmp .slt sum (.imm 0#w.bits)
         z := .cmp .eq sum (.imm 0#w.bits)
         c := match cout with | .var l => .var l | .imm v => .const v
-        v := .addV a bArg sum
+        v := .addOf a bArg sum
         cmpInfo := .val sum }
     .ok (writeRegOrZr { st with b := b, flags := fl } dst sum)
   | .SBC dst src1 src2 =>
@@ -821,7 +695,7 @@ def liftArithCarryOp {w : RegWidth} (st : ArmState) (carryLive : Bool) (op : Ope
       { n := .cmp .slt diff (.imm 0#w.bits)
         z := .cmp .eq diff (.imm 0#w.bits)
         c := cFlag
-        v := .subV a bArg diff
+        v := .subOf a bArg diff
         cmpInfo := .val diff }
     .ok (writeRegOrZr { st with b := b, flags := fl } dst diff)
   | _ => .error "internal: non-arith op dispatched to liftArithCarryOp"
@@ -984,6 +858,39 @@ def liftMulDivLogicOp (st : ArmState) (w : RegWidth) (op : Operation w) :
     let (b, res) := b.mkAnd a nb (zrHint? dst)
     .ok (writeRegOrZr { st with b := b, flags := setLogicFlags res (.val res) } dst res)
   | _, _ => .error "internal: non-mul/logic op dispatched to liftMulDivLogicOp"
+
+/-- Shared lifting helper for `CCMP`/`CCMN` (`isAdd = false` for `CCMP`, `true` for `CCMN`). -/
+def liftCondCmp {w : RegWidth} (st : ArmState) (isAdd : Bool) (a bArg : SsaVal w.bits)
+    (nzcv : Nat) (cc : CondCode) : ArmState :=
+  let (b, gate) := evalCondCode st.b st.flags cc
+  let selectFlag (cmpB : SsaBool) (fb : Bool) (b0 : BlockBuilder) : BlockBuilder × ArmFlagVal :=
+    if fb then
+      let (b1, ng) := b0.mkBoolNot gate
+      let (b2, r) := b1.mkBoolOr ng cmpB
+      (b2, FlagVal.ofSsaBool r)
+    else
+      let (b1, r) := b0.mkBoolAnd gate cmpB
+      (b1, FlagVal.ofSsaBool r)
+  let (b, nCmp, zCmp, cCmp, vCmp) :=
+    if isAdd then
+      let (b, sum) := b.mkAdd a bArg
+      let (b, nCmp) := b.mkCmp .slt sum (Arg.imm 0#w.bits)
+      let (b, zCmp) := b.mkCmp .eq sum (Arg.imm 0#w.bits)
+      let (b, cCmp) := b.mkCmp .ult sum a
+      let (b, vCmp) := evalFlagVal b (.addOf a bArg sum)
+      (b, nCmp, zCmp, cCmp, vCmp)
+    else
+      let (b, diff) := b.mkSub a bArg
+      let (b, nCmp) := b.mkCmp .slt diff (Arg.imm 0#w.bits)
+      let (b, zCmp) := b.mkCmp .eq a bArg
+      let (b, cCmp) := b.mkCmp .uge a bArg
+      let (b, vCmp) := evalFlagVal b (.subOf a bArg diff)
+      (b, nCmp, zCmp, cCmp, vCmp)
+  let (b, fn) := selectFlag nCmp ((nzcv &&& 8) != 0) b
+  let (b, fz) := selectFlag zCmp ((nzcv &&& 4) != 0) b
+  let (b, fc) := selectFlag cCmp ((nzcv &&& 2) != 0) b
+  let (b, fv) := selectFlag vCmp ((nzcv &&& 1) != 0) b
+  { st with b := b, flags := { n := fn, z := fz, c := fc, v := fv, cmpInfo := .none } }
 
 /-- Helper: bitmask of `len` ones in `BitVec n`. -/
 def mkLowMask (n len : Nat) : BitVec n :=
@@ -1209,98 +1116,20 @@ def liftBitMoveSelOp (st : ArmState) (w : RegWidth) (op : Operation w) :
     let (b, neg2) := b.mkNeg v2
     let (b, res) := b.mkSelect cond v1 neg2 hint?
     .ok (writeRegOrZr { st with b := b } dst res)
-  | w, .CCMP_reg s1 s2 nzcv cc =>
+  | _, .CCMP_reg s1 s2 nzcv cc =>
     let (st, a) := readRegOrZr st s1
     let (st, bArg) := readRegOrZr st s2
-    let (b, gate) := evalCondCode st.b st.flags cc
-    let (b, diff) := b.mkSub a bArg
-    let selectFlag (cmpB : SsaBool) (fb : Bool) (b0 : BlockBuilder) : BlockBuilder × ArmFlagVal :=
-      match fb with
-      | true =>
-        let (b1, ng) := b0.mkBoolNot gate
-        let (b2, r) := b1.mkBoolOr ng cmpB
-        (b2, match r with | .var l => .var l | .imm v => .const v)
-      | false =>
-        let (b1, r) := b0.mkBoolAnd gate cmpB
-        (b1, match r with | .var l => .var l | .imm v => .const v)
-    let (b, nCmp) := b.mkCmp .slt diff (Arg.imm 0#w.bits)
-    let (b, zCmp) := b.mkCmp .eq a bArg
-    let (b, cCmp) := b.mkCmp .uge a bArg
-    let (b, vCmp) := evalFlagVal b (.subV a bArg diff)
-    let (b, fn) := selectFlag nCmp ((nzcv &&& 8) != 0) b
-    let (b, fz) := selectFlag zCmp ((nzcv &&& 4) != 0) b
-    let (b, fc) := selectFlag cCmp ((nzcv &&& 2) != 0) b
-    let (b, fv) := selectFlag vCmp ((nzcv &&& 1) != 0) b
-    .ok { st with b := b, flags := { n := fn, z := fz, c := fc, v := fv, cmpInfo := .none } }
+    .ok (liftCondCmp st false a bArg nzcv cc)
   | w, .CCMP_imm s1 imm nzcv cc =>
     let (st, a) := readRegOrZr st s1
-    let bArg : SsaVal w.bits := Arg.imm (BitVec.ofNat w.bits imm)
-    let (b, gate) := evalCondCode st.b st.flags cc
-    let (b, diff) := b.mkSub a bArg
-    let selectFlag (cmpB : SsaBool) (fb : Bool) (b0 : BlockBuilder) : BlockBuilder × ArmFlagVal :=
-      match fb with
-      | true =>
-        let (b1, ng) := b0.mkBoolNot gate
-        let (b2, r) := b1.mkBoolOr ng cmpB
-        (b2, match r with | .var l => .var l | .imm v => .const v)
-      | false =>
-        let (b1, r) := b0.mkBoolAnd gate cmpB
-        (b1, match r with | .var l => .var l | .imm v => .const v)
-    let (b, nCmp) := b.mkCmp .slt diff (Arg.imm 0#w.bits)
-    let (b, zCmp) := b.mkCmp .eq a bArg
-    let (b, cCmp) := b.mkCmp .uge a bArg
-    let (b, vCmp) := evalFlagVal b (.subV a bArg diff)
-    let (b, fn) := selectFlag nCmp ((nzcv &&& 8) != 0) b
-    let (b, fz) := selectFlag zCmp ((nzcv &&& 4) != 0) b
-    let (b, fc) := selectFlag cCmp ((nzcv &&& 2) != 0) b
-    let (b, fv) := selectFlag vCmp ((nzcv &&& 1) != 0) b
-    .ok { st with b := b, flags := { n := fn, z := fz, c := fc, v := fv, cmpInfo := .none } }
-  | w, .CCMN_reg s1 s2 nzcv cc =>
+    .ok (liftCondCmp st false a (Arg.imm (BitVec.ofNat w.bits imm)) nzcv cc)
+  | _, .CCMN_reg s1 s2 nzcv cc =>
     let (st, a) := readRegOrZr st s1
     let (st, bArg) := readRegOrZr st s2
-    let (b, gate) := evalCondCode st.b st.flags cc
-    let (b, sum) := b.mkAdd a bArg
-    let selectFlag (cmpB : SsaBool) (fb : Bool) (b0 : BlockBuilder) : BlockBuilder × ArmFlagVal :=
-      match fb with
-      | true =>
-        let (b1, ng) := b0.mkBoolNot gate
-        let (b2, r) := b1.mkBoolOr ng cmpB
-        (b2, match r with | .var l => .var l | .imm v => .const v)
-      | false =>
-        let (b1, r) := b0.mkBoolAnd gate cmpB
-        (b1, match r with | .var l => .var l | .imm v => .const v)
-    let (b, nCmp) := b.mkCmp .slt sum (Arg.imm 0#w.bits)
-    let (b, zCmp) := b.mkCmp .eq sum (Arg.imm 0#w.bits)
-    let (b, cCmp) := b.mkCmp .ult sum a
-    let (b, vCmp) := evalFlagVal b (.addV a bArg sum)
-    let (b, fn) := selectFlag nCmp ((nzcv &&& 8) != 0) b
-    let (b, fz) := selectFlag zCmp ((nzcv &&& 4) != 0) b
-    let (b, fc) := selectFlag cCmp ((nzcv &&& 2) != 0) b
-    let (b, fv) := selectFlag vCmp ((nzcv &&& 1) != 0) b
-    .ok { st with b := b, flags := { n := fn, z := fz, c := fc, v := fv, cmpInfo := .none } }
+    .ok (liftCondCmp st true a bArg nzcv cc)
   | w, .CCMN_imm s1 imm nzcv cc =>
     let (st, a) := readRegOrZr st s1
-    let bArg : SsaVal w.bits := Arg.imm (BitVec.ofNat w.bits imm)
-    let (b, gate) := evalCondCode st.b st.flags cc
-    let (b, sum) := b.mkAdd a bArg
-    let selectFlag (cmpB : SsaBool) (fb : Bool) (b0 : BlockBuilder) : BlockBuilder × ArmFlagVal :=
-      match fb with
-      | true =>
-        let (b1, ng) := b0.mkBoolNot gate
-        let (b2, r) := b1.mkBoolOr ng cmpB
-        (b2, match r with | .var l => .var l | .imm v => .const v)
-      | false =>
-        let (b1, r) := b0.mkBoolAnd gate cmpB
-        (b1, match r with | .var l => .var l | .imm v => .const v)
-    let (b, nCmp) := b.mkCmp .slt sum (Arg.imm 0#w.bits)
-    let (b, zCmp) := b.mkCmp .eq sum (Arg.imm 0#w.bits)
-    let (b, cCmp) := b.mkCmp .ult sum a
-    let (b, vCmp) := evalFlagVal b (.addV a bArg sum)
-    let (b, fn) := selectFlag nCmp ((nzcv &&& 8) != 0) b
-    let (b, fz) := selectFlag zCmp ((nzcv &&& 4) != 0) b
-    let (b, fc) := selectFlag cCmp ((nzcv &&& 2) != 0) b
-    let (b, fv) := selectFlag vCmp ((nzcv &&& 1) != 0) b
-    .ok { st with b := b, flags := { n := fn, z := fz, c := fc, v := fv, cmpInfo := .none } }
+    .ok (liftCondCmp st true a (Arg.imm (BitVec.ofNat w.bits imm)) nzcv cc)
   | _, .NOP | .W64, .PRFM _ _ => .ok st
   | .W64, .BL _ => .error "unsupported opcode: bl"
   | .W64, .BLR _ => .error "unsupported opcode: blr"
@@ -1407,12 +1236,7 @@ inductive ArmTerm where
   deriving Inhabited
 
 /-- A basic block extracted from a `Kraken.AArch64.Program`. -/
-structure ArmBlock where
-  label : String
-  body : Array Instr := #[]
-  term? : Option ArmTerm := none
-  fallthrough? : Option Nat := none
-  deriving Inhabited
+abbrev ArmBlock := BasicBlock Instr ArmTerm
 
 /-- Recognize whether an AArch64 `Instr` is a control-flow terminator. -/
 def asArmTerm? (ins : Instr) : Option ArmTerm :=
@@ -1429,44 +1253,12 @@ def asArmTerm? (ins : Instr) : Option ArmTerm :=
 
 /-- Split a `Kraken.AArch64.Program` into basic blocks with fallthrough edges. -/
 def splitArmBlocks (fnName : String) (prog : Program) : List ArmBlock :=
-  Id.run do
-    let mut blocks : Array ArmBlock := #[]
-    let mut curLbl : String := fnName
-    let mut curBody : Array Instr := #[]
-    let mut started : Bool := false
-    for dir in prog do
-      match dir with
-      | .label lbl =>
-        if !started && curBody.isEmpty then
-          curLbl := lbl
-          started := true
-        else
-          blocks := blocks.push { label := curLbl, body := curBody, term? := none }
-          curLbl := lbl
-          curBody := #[]
-          started := true
-      | .instr ins =>
-        started := true
-        match asArmTerm? ins with
-        | some t =>
-          blocks := blocks.push { label := curLbl, body := curBody, term? := some t }
-          curLbl := s!"__fall_{blocks.size}"
-          curBody := #[]
-        | none =>
-          curBody := curBody.push ins
-      | _ => pure ()
-    if !curBody.isEmpty || blocks.isEmpty then
-      blocks := blocks.push { label := curLbl, body := curBody, term? := none }
-    let n := blocks.size
-    let mut wired : Array ArmBlock := #[]
-    for i in [0:n] do
-      let blk : ArmBlock := blocks[i]!
-      let ft :=
-        match blk.term? with
-        | some ArmTerm.ret | some (ArmTerm.b _) | some ArmTerm.indirectBr => none
-        | _ => if i + 1 < n then some (i + 1) else none
-      wired := wired.push { blk with fallthrough? := ft }
-    return wired.toList
+  splitBasicBlocks fnName
+    (fun | .label lbl => some lbl | _ => none)
+    (fun | .instr ins => asArmTerm? ins | _ => none)
+    (fun | .instr ins => some ins | _ => none)
+    (fun | .ret | .b _ | .indirectBr => true | _ => false)
+    prog
 
 /-- Compute `(usedBeforeDef, fullDefined)` across a `Kraken.AArch64.Program`. -/
 def scanArmUseDef (prog : Program) : Array Bool × Array Bool :=
@@ -1595,30 +1387,15 @@ def scanArmUseDef (prog : Program) : Array Bool × Array Bool :=
 
 /-- Infer read-before-written AAPCS64 argument registers (`x0..x7`) and `x0` return. -/
 def inferArmAbi (fnName : String) (prog : Program) : AbiSpec :=
-  Id.run do
-    let (liveIn, written) := scanArmUseDef prog
-    let mut argCount : Nat := 0
-    for (r, idx) in aapcsArgRegs.zipIdx do
-      if liveIn[xregIdx r]! then argCount := idx + 1
-    let usedArgs := aapcsArgRegs.take argCount
-    let hasRet := written[xregIdx .X0]! || liveIn[xregIdx .X0]!
-    { fnName := fnName
-      argRegs := usedArgs.map xregIdx
-      argTys := usedArgs.map (fun _ => i64)
-      retReg? := if hasRet then some (xregIdx .X0) else none
-      retTys := if hasRet then [i64] else [] }
+  let (liveIn, written) := scanArmUseDef prog
+  let hasRet := written[xregIdx .X0]! || liveIn[xregIdx .X0]!
+  inferPositionalAbi fnName (aapcsArgRegs.map xregIdx) (xregIdx .X0) liveIn hasRet
 
 /-- Initialize `ArmState` for block entry with `argRegs` bound at levels `nv0 .. nv0 + k - 1`. -/
 def initArmEntryState (argRegs : List Nat) (nv0 : Nat := 0) : ArmState :=
-  Id.run do
-    let mut regs : Array ArmRegSlot := Array.replicate 31 {}
-    let mut lvl := nv0
-    let mut regHints : Array (Nat × String) := #[]
-    for rIdx in argRegs do
-      regs := regs.set! rIdx { val64 := .var lvl, pending32 := none }
-      regHints := regHints.push (lvl, xregName (idxToXReg rIdx))
-      lvl := lvl + 1
-    return { b := { nv := lvl, origRegs := regHints }, regs := regs }
+  let (b, regs) := initEntryRegSlots 31 ({} : ArmRegSlot)
+    (fun v => { val64 := v, pending32 := none }) (fun i => xregName (idxToXReg i)) argRegs nv0
+  { b := b, regs := regs }
 
 /-- Count active non-label instructions in a `Kraken.AArch64.Program`. -/
 def countArmInsns (prog : Program) : Nat :=
@@ -1626,35 +1403,14 @@ def countArmInsns (prog : Program) : Nat :=
 
 /-- Build return terminator for `rs` (`[]` or `[i64]` in `x0`). -/
 def mkArmRetTerm (st : ArmState) (rs : List Ty) : ArmState × LvlTerm rs :=
-  match rs with
-  | [] => (st, .ret ())
-  | [t] =>
-    if h : t = i64 then
-      let (st, rv) := readXReg64 st .X0
-      (st, h ▸ LvlTerm.ret (rv, ()))
-    else (st, .hlt)
-  | _ => (st, .hlt)
+  mkI64RetTerm (fun s => readXReg64 s .X0) st rs
 
 /-- Lift a single straight-line `ArmBlock` into `LiftResult`. -/
 def liftStraightLineArm (abi : AbiSpec) (blk : ArmBlock) (inInsns : Nat) :
-    Except String LiftResult := do
-  let st0 := initArmEntryState abi.argRegs 0
-  let st1 ← liftBlockInsns st0 blk.body
-  let (stEnd, term) := mkArmRetTerm st1 abi.retTys
-  let body := stmtsToTFlat abi.argTys.length 0 stEnd.b.stmts.toList term
-  let peakRegs := stEnd.touchedRegs.foldl (fun acc b => if b then acc + 1 else acc) 0
-  let hints : LiftHintsRaw :=
-    { origRegs := stEnd.b.origRegs.toList
-      origFlags := stEnd.b.origFlags.toList
-      origOrder := List.range stEnd.liftedCount
-      origBlockOrder := [blk.label]
-      peakLiveRegs := peakRegs
-      stackSlotsPromoted := stEnd.stackPromoted }
-  let res := mkStraightLineResult abi.fnName abi.argTys abi.retTys body hints inInsns
-    (stEnd.liftedCount + if blk.term?.isSome then 1 else 0) stEnd.warnings
-  if !res.wfOk then .error s!"{abi.fnName}: lifted Arm64 TFlat failed wfCheck"
-  else if !res.noHltOk then .error s!"{abi.fnName}: lifted Arm64 TFlat contains .hlt"
-  else .ok res
+    Except String LiftResult :=
+  liftStraightLineCommon (fun r nv => initArmEntryState r nv) liftBlockInsns mkArmRetTerm
+    (·.b) (·.liftedCount) (·.touchedRegs) (·.stackPromoted) (·.warnings)
+    abi blk inInsns "Arm64 "
 
 /-- Canonical ordered list of AArch64 GPRs eligible as CFG block parameters (`X0..X30`). -/
 def cfgCarriedArmRegs : List XReg :=
@@ -1662,163 +1418,95 @@ def cfgCarriedArmRegs : List XReg :=
 
 /-- Materialize a chosen ordered list of `XReg`s as `List (SsaVal 64)` for a `TFlat.jump` edge. -/
 def snapshotArmRegsList (st : ArmState) (regs : List XReg) : ArmState × List (SsaVal 64) :=
-  regs.foldr (fun r (st, acc) =>
-    let (st, v) := readXReg64 st r
-    (st, v :: acc)) (st, [])
+  snapshotRegList readXReg64 st regs
 
 /-- Compute exact per-block live-in GPR lists (`Array (List XReg)`) via backward fixed-point
 dataflow so loop headers and join points carry ONLY genuinely live physical registers! -/
 def computeCfgLiveInArm (blocks : List ArmBlock) (lblMap : List (String × Nat))
     (hasRet : Bool) : Array (List XReg) :=
-  Id.run do
-    let blkArr := blocks.toArray
-    let n := blkArr.size
-    let mut uses : Array (Array Bool) := Array.replicate n (Array.replicate 31 false)
-    let mut defs : Array (Array Bool) := Array.replicate n (Array.replicate 31 false)
-    let mut succs : Array (List Nat) := Array.replicate n []
-    for i in [0:n] do
-      let blk : ArmBlock := blkArr[i]!
-      let (u0, d0) := scanArmUseDef (blk.body.toList.map fun ins => Kraken.Directive.instr ins)
-      let markRdIfUndef (r : XReg) (uArr : Array Bool) : Array Bool :=
-        if !d0[xregIdx r]! then uArr.set! (xregIdx r) true else uArr
-      let markRet (uArr : Array Bool) : Array Bool :=
-        if hasRet then markRdIfUndef .X0 uArr else uArr
-      let (u, sc) : Array Bool × List Nat :=
-        match blk.term? with
-        | some ArmTerm.ret => (markRet u0, [])
-        | some ArmTerm.indirectBr => (u0, [])
-        | some (ArmTerm.b tgt) =>
-          match lblMap.lookup tgt with | some tIdx => (u0, [tIdx]) | none => (u0, [])
-        | some (ArmTerm.bCond _ tgt) =>
-          let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
-          match blk.fallthrough? with
-          | some fIdx => (u0, tList ++ [fIdx])
-          | none => (markRet u0, tList)
-        | some (ArmTerm.cbz _ reg _ tgt) =>
-          let u1 := match reg with | .low (.reg xr) _ => markRdIfUndef xr u0 | .low .XZR _ => u0
-          let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
-          match blk.fallthrough? with
-          | some fIdx => (u1, tList ++ [fIdx])
-          | none => (markRet u1, tList)
-        | some (ArmTerm.tbz _ reg _ _ tgt) =>
-          let u1 := match reg with | .low (.reg xr) _ => markRdIfUndef xr u0 | .low .XZR _ => u0
-          let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
-          match blk.fallthrough? with
-          | some fIdx => (u1, tList ++ [fIdx])
-          | none => (markRet u1, tList)
-        | none =>
-          match blk.fallthrough? with
-          | some fIdx => (u0, [fIdx])
-          | none => (markRet u0, [])
-      uses := uses.set! i u
-      defs := defs.set! i d0
-      succs := succs.set! i sc
-    let mut liveIn : Array (Array Bool) := uses
-    for _ in [0 : n + 1] do
-      for k in [0:n] do
-        let i := n - 1 - k
-        let mut cur := uses[i]!
-        let d := defs[i]!
-        for sIdx in succs[i]! do
-          let sLive := liveIn[sIdx]!
-          for r in cfgCarriedArmRegs do
-            let ri := xregIdx r
-            if sLive[ri]! && !d[ri]! then
-              cur := cur.set! ri true
-        liveIn := liveIn.set! i cur
-    let mut out : Array (List XReg) := #[]
-    for i in [0:n] do
-      let li := liveIn[i]!
-      out := out.push (cfgCarriedArmRegs.filter fun r => li[xregIdx r]!)
-    return out
+  let blkInfo (blk : ArmBlock) : Array Bool × Array Bool × List Nat :=
+    let (u0, d0) := scanArmUseDef (blk.body.toList.map fun ins => Kraken.Directive.instr ins)
+    let markRdIfUndef (r : XReg) (uArr : Array Bool) : Array Bool :=
+      if !d0[xregIdx r]! then uArr.set! (xregIdx r) true else uArr
+    let markRet (uArr : Array Bool) : Array Bool :=
+      if hasRet then markRdIfUndef .X0 uArr else uArr
+    let (u, sc) : Array Bool × List Nat :=
+      match blk.term? with
+      | some ArmTerm.ret => (markRet u0, [])
+      | some ArmTerm.indirectBr => (u0, [])
+      | some (ArmTerm.b tgt) =>
+        match lblMap.lookup tgt with | some tIdx => (u0, [tIdx]) | none => (u0, [])
+      | some (ArmTerm.bCond _ tgt) =>
+        let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
+        match blk.fallthrough? with
+        | some fIdx => (u0, tList ++ [fIdx])
+        | none => (markRet u0, tList)
+      | some (ArmTerm.cbz _ reg _ tgt) =>
+        let u1 := match reg with | .low (.reg xr) _ => markRdIfUndef xr u0 | .low .XZR _ => u0
+        let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
+        match blk.fallthrough? with
+        | some fIdx => (u1, tList ++ [fIdx])
+        | none => (markRet u1, tList)
+      | some (ArmTerm.tbz _ reg _ _ tgt) =>
+        let u1 := match reg with | .low (.reg xr) _ => markRdIfUndef xr u0 | .low .XZR _ => u0
+        let tList := match lblMap.lookup tgt with | some tIdx => [tIdx] | none => []
+        match blk.fallthrough? with
+        | some fIdx => (u1, tList ++ [fIdx])
+        | none => (markRet u1, tList)
+      | none =>
+        match blk.fallthrough? with
+        | some fIdx => (u0, [fIdx])
+        | none => (markRet u0, [])
+    (u, d0, sc)
+  (computeCfgLiveIn 31 (cfgCarriedArmRegs.map xregIdx) blkInfo blocks).map (·.map idxToXReg)
 
 /-- Lift a multi-block AArch64 CFG (`N >= 2` blocks) into `TFlat.group`. -/
 def liftCfgArm (abi : AbiSpec) (blocks : List ArmBlock) (inInsns : Nat) :
     Except String LiftResult := do
   let lblMap : List (String × Nat) := blocks.zipIdx.map fun (blk, idx) => (blk.label, idx)
-  let nBlocks := blocks.length
-  let liveRegsPerBlk := computeCfgLiveInArm blocks lblMap (!abi.retTys.isEmpty)
+  let liveRegsPerBlk :=
+    (computeCfgLiveInArm blocks lblMap (!abi.retTys.isEmpty)).map (·.map xregIdx)
   let resolveTarget (lbl : String) : Except String Nat :=
     match lblMap.lookup lbl with
     | some idx => .ok idx
     | none => .error s!"unknown AArch64 branch target label '{lbl}'"
+  let readByIdx (st : ArmState) (ri : Nat) := readXReg64 st (idxToXReg ri)
   let mkCondJump (st : ArmState) (cond : SsaBool) (lbl : String) (ft? : Option Nat) :
       Except String (ArmState × LvlTerm abi.retTys) := do
     let tIdx ← resolveTarget lbl
-    let (st1, takenSnap) := snapshotArmRegsList st liveRegsPerBlk[tIdx]!
-    let takenTerm : LvlTerm abi.retTys := LvlTerm.jump tIdx (mkI64Tup takenSnap)
-    let (stSnap, fallTerm) ← match ft? with
+    .ok (mkCondJumpTerm readByIdx mkArmRetTerm liveRegsPerBlk st cond tIdx ft?)
+  let liftTerm (blk : ArmBlock) (st : ArmState) :
+      Except String (ArmState × LvlTerm abi.retTys) :=
+    match blk.term? with
+    | some .ret => .ok (mkArmRetTerm st abi.retTys)
+    | some .indirectBr => .error "unsupported opcode: br"
+    | some (.b tgt) => do
+      let tIdx ← resolveTarget tgt
+      let (stSnap, snap) := snapshotRegList readByIdx st liveRegsPerBlk[tIdx]!
+      .ok (stSnap, LvlTerm.jump tIdx (mkI64Tup snap))
+    | some (.bCond cc tgt) =>
+      let (b, cond) := evalCondCode st.b st.flags cc
+      mkCondJump { st with b := b } cond tgt blk.fallthrough?
+    | some (.cbz w reg isNz tgt) =>
+      let (st1, v) := readRegOrZr st reg
+      let op : CmpOp := if isNz then .ne else .eq
+      let (b, cond) := st1.b.mkCmp op v (.imm 0#w.bits)
+      mkCondJump { st1 with b := b } cond tgt blk.fallthrough?
+    | some (.tbz w reg bit isNz tgt) =>
+      let (st1, v) := readRegOrZr st reg
+      let mask : BitVec w.bits := BitVec.ofNat w.bits 1 <<< (bit % w.bits)
+      let (b, masked) := st1.b.mkAnd v (.imm mask)
+      let op : CmpOp := if isNz then .ne else .eq
+      let (b, cond) := b.mkCmp op masked (.imm 0#w.bits)
+      mkCondJump { st1 with b := b } cond tgt blk.fallthrough?
+    | none =>
+      match blk.fallthrough? with
       | some fIdx =>
-        let (st2, fallSnap) := snapshotArmRegsList st1 liveRegsPerBlk[fIdx]!
-        .ok (st2, LvlTerm.jump fIdx (mkI64Tup fallSnap))
-      | none => .ok (mkArmRetTerm st1 abi.retTys)
-    .ok (stSnap, LvlTerm.jnz cond takenTerm fallTerm)
-  let liftOneBlock (blk : ArmBlock) (initRegs : List Nat) (nvBase : Nat) :
-      Except String (TFlat abi.retTys × Nat × Nat × List (Nat × String) × List (Nat × String)) := do
-    let st0 := initArmEntryState initRegs nvBase
-    let st ← liftBlockInsns st0 blk.body
-    let (stEnd, term) ← match blk.term? with
-      | some .ret => .ok (mkArmRetTerm st abi.retTys)
-      | some .indirectBr => .error "unsupported opcode: br"
-      | some (.b tgt) => do
-        let tIdx ← resolveTarget tgt
-        let (stSnap, snap) := snapshotArmRegsList st liveRegsPerBlk[tIdx]!
-        .ok (stSnap, LvlTerm.jump tIdx (mkI64Tup snap))
-      | some (.bCond cc tgt) =>
-        let (b, cond) := evalCondCode st.b st.flags cc
-        mkCondJump { st with b := b } cond tgt blk.fallthrough?
-      | some (.cbz w reg isNz tgt) =>
-        let (st1, v) := readRegOrZr st reg
-        let op : CmpOp := if isNz then .ne else .eq
-        let (b, cond) := st1.b.mkCmp op v (.imm 0#w.bits)
-        mkCondJump { st1 with b := b } cond tgt blk.fallthrough?
-      | some (.tbz w reg bit isNz tgt) =>
-        let (st1, v) := readRegOrZr st reg
-        let mask : BitVec w.bits := BitVec.ofNat w.bits 1 <<< (bit % w.bits)
-        let (b, masked) := st1.b.mkAnd v (.imm mask)
-        let op : CmpOp := if isNz then .ne else .eq
-        let (b, cond) := b.mkCmp op masked (.imm 0#w.bits)
-        mkCondJump { st1 with b := b } cond tgt blk.fallthrough?
-      | none =>
-        match blk.fallthrough? with
-        | some fIdx =>
-          let (stSnap, snap) := snapshotArmRegsList st liveRegsPerBlk[fIdx]!
-          .ok (stSnap, LvlTerm.jump fIdx (mkI64Tup snap))
-        | none => .ok (mkArmRetTerm st abi.retTys)
-    let tf := stmtsToTFlat (nvBase + initRegs.length) nBlocks stEnd.b.stmts.toList term
-    .ok (tf, stEnd.liftedCount + if blk.term?.isSome then 1 else 0, stEnd.stackPromoted,
-      stEnd.b.origRegs.toList, stEnd.b.origFlags.toList)
-  let initEntry := initArmEntryState abi.argRegs 0
-  let (initEntry, entrySnap) := snapshotArmRegsList initEntry liveRegsPerBlk[0]!
-  let entryTerm : LvlTerm abi.retTys := LvlTerm.jump 0 (mkI64Tup entrySnap)
-  let entryBody := stmtsToTFlat abi.argTys.length nBlocks initEntry.b.stmts.toList entryTerm
-  let mut blockDefs : List (Nat × TFlat abi.retTys) := []
-  let mut totalLifted : Nat := 0
-  let mut totalStack : Nat := 0
-  let mut maxLive : Nat := abi.argRegs.length
-  let mut allRegs : List (Nat × String) := []
-  let mut allFlags : List (Nat × String) := []
-  for (blk, bIdx) in blocks.zipIdx do
-    let blkLive := liveRegsPerBlk[bIdx]!
-    if blkLive.length > maxLive then maxLive := blkLive.length
-    let (tf, cnt, sp, rh, fh) ← liftOneBlock blk (blkLive.map xregIdx) abi.argTys.length
-    blockDefs := blockDefs ++ [(blkLive.length, tf)]
-    totalLifted := totalLifted + cnt
-    totalStack := totalStack + sp
-    allRegs := allRegs ++ rh
-    allFlags := allFlags ++ fh
-  let hints : LiftHintsRaw :=
-    { origRegs := allRegs
-      origFlags := allFlags
-      origOrder := List.range totalLifted
-      origBlockOrder := blocks.map (·.label)
-      peakLiveRegs := maxLive
-      stackSlotsPromoted := totalStack }
-  let res := mkCfgResult abi.fnName abi.argTys abi.retTys blockDefs entryBody hints
-    inInsns totalLifted
-  if !res.wfOk then .error s!"{abi.fnName}: lifted Arm64 CFG TFlat failed wfCheck"
-  else if !res.noHltOk then .error s!"{abi.fnName}: lifted Arm64 CFG TFlat contains .hlt"
-  else .ok res
+        let (stSnap, snap) := snapshotRegList readByIdx st liveRegsPerBlk[fIdx]!
+        .ok (stSnap, LvlTerm.jump fIdx (mkI64Tup snap))
+      | none => .ok (mkArmRetTerm st abi.retTys)
+  liftCfgCommon abi (fun r nv => initArmEntryState r nv) readByIdx liftBlockInsns liftTerm
+    (·.b) (·.liftedCount) (·.stackPromoted) liveRegsPerBlk blocks inInsns "Arm64 "
 
 /-- Lift a `Kraken.AArch64.Program` into a verified-`wfCheck` `TFlatFn` + `LiftHintsRaw`. -/
 def liftArmProgram (fnName : String) (prog : Program) (abi? : Option AbiSpec := none) :
@@ -1826,13 +1514,10 @@ def liftArmProgram (fnName : String) (prog : Program) (abi? : Option AbiSpec := 
   let abi := abi?.getD (inferArmAbi fnName prog)
   let blocks := splitArmBlocks fnName prog
   let inInsns := countArmInsns prog
-  match blocks with
-  | [] => .error s!"{fnName}: empty AArch64 assembly function"
-  | [blk] =>
-    match blk.term? with
-    | none | some .ret => liftStraightLineArm abi blk inInsns
-    | some _ => liftCfgArm abi blocks inInsns
-  | _ => liftCfgArm abi blocks inInsns
+  dispatchLiftBlocks blocks (fun | .ret => true | _ => false)
+    (fun blk => liftStraightLineArm abi blk inInsns)
+    (fun bs => liftCfgArm abi bs inInsns)
+    s!"{fnName}: empty AArch64 assembly function"
 
 /-- Parse a raw AArch64 assembly string via `Kraken.AArch64.Parser.parse` (after
 `Kraken.Parser.stripDirectives`). -/

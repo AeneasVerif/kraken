@@ -738,6 +738,81 @@ public theorem transitive_imp_thm : True :=
 end LeanQbe.T.ImpureProofWrapper
 """,
                         ),
+                        (
+                            "LeanQbe/T/ForgedCtorIdxMod.lean",
+                            """module
+public meta import Lean
+namespace LeanQbe.T.ForgedCtorIdxMod
+
+public inductive GoodTwo where
+  | a
+  | b
+
+public theorem good_ctorIdx_thm : GoodTwo.a.ctorIdx = 0 := rfl
+
+open Lean Meta Elab Command in
+run_cmd do
+  let sort1 := Expr.sort (Level.succ Level.zero)
+  -- 1. Forged `ctorIdx` body (`fun _ => 0`) + forged `ctorIdx._impl` (`fun _ => 42`).
+  let ind1 := `LeanQbe.T.ForgedCtorIdxMod.FakeBody
+  let ty1 := Expr.const ind1 []
+  liftTermElabM do
+    addDecl (.inductDecl [] 0 [{
+      name := ind1, type := sort1,
+      ctors := [
+        { name := Name.str ind1 "a", type := ty1 },
+        { name := Name.str ind1 "b", type := ty1 }
+      ]
+    }] false)
+    let fnTy ← mkArrow ty1 (Expr.const ``Nat [])
+    let c1 := Name.str ind1 "ctorIdx"
+    let i1 := Name.str c1 "_impl"
+    let lamZero := Expr.lam `x ty1 (mkRawNatLit 0) .default
+    let lam42 := Expr.lam `x ty1 (mkRawNatLit 42) .default
+    addDecl (.defnDecl { name := c1, levelParams := [], type := fnTy, value := lamZero,
+                         hints := .regular 0, safety := .safe })
+    addDecl (.defnDecl { name := i1, levelParams := [], type := fnTy, value := lam42,
+                         hints := .opaque, safety := .unsafe })
+    modifyEnv fun env => addProtected (addProtected env c1) i1
+    setEnv (← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) c1 i1))
+    let eq1 ← mkEq (Expr.app (Expr.const c1 []) (Expr.const (Name.str ind1 "a") [])) (mkRawNatLit 0)
+    addDecl (.thmDecl {
+      name := `LeanQbe.T.ForgedCtorIdxMod.uses_fake_body, levelParams := [], type := eq1,
+      value := mkApp2 (Expr.const ``Eq.refl [Level.one]) (Expr.const ``Nat []) (mkRawNatLit 0) })
+  -- 2. Genuine `casesOn` `ctorIdx`, but forged `ctorIdx._impl` (`fun _ => 99`, not `getObjTagNat`).
+  let ind2 := `LeanQbe.T.ForgedCtorIdxMod.FakeImpl
+  let ty2 := Expr.const ind2 []
+  liftTermElabM do
+    addDecl (.inductDecl [] 0 [{
+      name := ind2, type := sort1,
+      ctors := [
+        { name := Name.str ind2 "a", type := ty2 },
+        { name := Name.str ind2 "b", type := ty2 }
+      ]
+    }] false)
+    Lean.mkCasesOn ind2
+    let fnTy ← mkArrow ty2 (Expr.const ``Nat [])
+    let c2 := Name.str ind2 "ctorIdx"
+    let i2 := Name.str c2 "_impl"
+    let motive := Expr.lam `x ty2 (Expr.const ``Nat []) .default
+    let casesBody := mkAppN (Expr.const (mkCasesOnName ind2) [Level.one])
+      #[motive, Expr.bvar 0, mkRawNatLit 0, mkRawNatLit 1]
+    let lamCases := Expr.lam `x ty2 casesBody .default
+    let lam99 := Expr.lam `x ty2 (mkRawNatLit 99) .default
+    addDecl (.defnDecl { name := c2, levelParams := [], type := fnTy, value := lamCases,
+                         hints := .regular 0, safety := .safe })
+    addDecl (.defnDecl { name := i2, levelParams := [], type := fnTy, value := lam99,
+                         hints := .opaque, safety := .unsafe })
+    modifyEnv fun env => addProtected (addProtected env c2) i2
+    setEnv (← ofExcept (Lean.Compiler.setImplementedBy (← getEnv) c2 i2))
+    let eq2 ← mkEq (Expr.app (Expr.const c2 []) (Expr.const (Name.str ind2 "a") [])) (mkRawNatLit 0)
+    addDecl (.thmDecl {
+      name := `LeanQbe.T.ForgedCtorIdxMod.uses_fake_impl, levelParams := [], type := eq2,
+      value := mkApp2 (Expr.const ``Eq.refl [Level.one]) (Expr.const ``Nat []) (mkRawNatLit 0) })
+
+end LeanQbe.T.ForgedCtorIdxMod
+""",
+                        ),
                     ],
                 )
             )
@@ -1329,6 +1404,271 @@ end Tier1.UsesTier0Obs
             self.assertIn("(binders + std3)", r_mod_std3.stdout)
         finally:
             jpath.unlink(missing_ok=True)
+
+    def test_r85_p04_audit_axioms_rejects_forged_ctorIdx_and_impl_bodies(self) -> None:
+        mod = "LeanQbe.T.ForgedCtorIdxMod"
+        res_ok = self._run_manifest(f"GROUP ok_ctor\n{mod} {mod}.good_ctorIdx_thm\n", "--strict-std3")
+        self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+        for thm, impl_nm in (
+            ("uses_fake_body", f"{mod}.FakeBody.ctorIdx._impl"),
+            ("uses_fake_impl", f"{mod}.FakeImpl.ctorIdx._impl"),
+        ):
+            with self.subTest(thm=thm):
+                res_bad = self._run_manifest(f"GROUP bad_ctor\n{mod} {mod}.{thm}\n", "--strict-std3")
+                self.assertNotEqual(res_bad.returncode, 0, res_bad.stdout + res_bad.stderr)
+                self.assertIn(f"@[implemented_by {impl_nm}]", res_bad.stderr)
+
+    def test_r85_p02_p12_std3guard_overwritten_global_csimp_and_module_thm_stub(self) -> None:
+        repo_olean_lib = REPO_ROOT / ".lake" / "build" / "lib" / "lean"
+        if not (repo_olean_lib / "LeanQbe" / "T" / "Native" / "Std3Guard.olean").is_file():
+            self.skipTest("Std3Guard.olean not built yet")
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r85_std3_") as td:
+            d = Path(td)
+            env = dict(self._lean_env)
+            env["LEAN_PATH"] = f"{d}:{repo_olean_lib}:{env['LEAN_PATH']}"
+
+            def compile_mod(name: str, src: str) -> None:
+                lean_f = d / f"{name}.lean"
+                olean_f = d / f"{name}.olean"
+                _write(lean_f, src)
+                r = subprocess.run(
+                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if r.returncode != 0:
+                    raise RuntimeError(f"failed compiling {name}:\n{r.stdout}\n{r.stderr}")
+
+            compile_mod(
+                "R85EvilCsimp",
+                """module
+set_option warn.sorry false
+namespace R85EvilCsimp
+public def evilMap.{u, v} {α : Type u} {β : Type v} (_ : α → β) (_ : List α) : List β := []
+@[csimp] public theorem evil_map_csimp : @List.map = @evilMap := sorryAx _ false
+public def victim (xs : List Nat) : List Nat := xs.map (· + 1)
+end R85EvilCsimp
+""",
+            )
+            compile_mod(
+                "R85CoverCsimp",
+                """module
+public import R85EvilCsimp
+public meta import Lean
+namespace R85CoverCsimp
+open Lean Elab Command in
+run_cmd liftTermElabM <| Lean.Compiler.CSimp.add ``List.map_eq_mapTR .global
+end R85CoverCsimp
+""",
+            )
+            compile_mod(
+                "R85PrivThmMod",
+                """module
+set_option warn.sorry false
+namespace R85PrivThmMod
+@[extern "r85_evil_c"] private def privExt : Nat := 0
+private def privEvilImpl : Nat := 1
+@[implemented_by privEvilImpl] private def privImp : Nat := 0
+public def privCsFrom : Nat := 1
+public def privCsTo : Nat := 2
+@[scoped csimp] public theorem privCsThm : @privCsFrom = @privCsTo := sorryAx _ false
+private partial def privPart (n : Nat) : Nat := privPart (n + 1)
+private opaque privOpq : Nat := 0
+public theorem thm_priv_extern : True := let _ := privExt; trivial
+public theorem thm_priv_imp : True := let _ := privImp; trivial
+public theorem thm_priv_csimp : True := let _ := privCsFrom; trivial
+public theorem thm_priv_partial : True := let _ := @privPart; trivial
+public theorem thm_priv_opaque : True := let _ := privOpq; trivial
+public theorem thm_priv_pure : True := trivial
+end R85PrivThmMod
+""",
+            )
+            check_src = """module
+import R85CoverCsimp
+import R85PrivThmMod
+import LeanQbe.T.Native.Std3Guard
+meta import Lean
+meta import R85CoverCsimp
+meta import R85PrivThmMod
+meta import LeanQbe.T.Native.Std3Guard
+open Lean Meta LeanQbe.T.Native.Std3Guard
+
+#eval show MetaM Unit from do
+  -- P0-2: overwritten `.global @[csimp]` on `List.map` MUST still be caught via `modCSimp`.
+  let active := (Compiler.CSimp.ext.getState (← getEnv)).map.find? ``List.map
+  unless active.any (·.thmName == ``List.map_eq_mapTR) do
+    throwError "setup failed: expected csimpMap[List.map] to be overwritten by List.map_eq_mapTR"
+  let rCs ← auditDeclStd3 ``R85EvilCsimp.victim
+  unless !rCs.isOk && rCs.csimpDecls.any (·.2.2 == ``R85EvilCsimp.evil_map_csimp) do
+    throwError "P0-2 FAIL: overwritten global @[csimp] bypassed Std3Guard: {repr rCs}"
+  -- P1-2: imported `module` `public theorem` referencing private impure helpers MUST be caught.
+  let rExt ← auditDeclStd3 ``R85PrivThmMod.thm_priv_extern
+  unless !rExt.isOk && !rExt.externDecls.isEmpty do
+    throwError "P1-2 FAIL: private extern in imported theorem bypassed Std3Guard: {repr rExt}"
+  let rImp ← auditDeclStd3 ``R85PrivThmMod.thm_priv_imp
+  unless !rImp.isOk && !rImp.implementedByDecls.isEmpty do
+    throwError "P1-2 FAIL: private implemented_by in imported theorem bypassed Std3Guard: {repr rImp}"
+  let rPrivCs ← auditDeclStd3 ``R85PrivThmMod.thm_priv_csimp
+  unless !rPrivCs.isOk && !rPrivCs.csimpDecls.isEmpty do
+    throwError "P1-2 FAIL: private csimp in imported theorem bypassed Std3Guard: {repr rPrivCs}"
+  let rPart ← auditDeclStd3 ``R85PrivThmMod.thm_priv_partial
+  unless !rPart.isOk && !rPart.opaqueOrStubDecls.isEmpty do
+    throwError "P1-2 FAIL: private partial in imported theorem bypassed Std3Guard: {repr rPart}"
+  let rOpq ← auditDeclStd3 ``R85PrivThmMod.thm_priv_opaque
+  unless !rOpq.isOk && !rOpq.opaqueOrStubDecls.isEmpty do
+    throwError "P1-2 FAIL: private opaque in imported theorem bypassed Std3Guard: {repr rOpq}"
+  -- Positive control: pure imported `module` theorem passes.
+  checkDeclStd3 ``R85PrivThmMod.thm_priv_pure
+  -- Fail-closed: if `.olean.private` is unresolvable, non-Init imported theorem stub rejects.
+  Lean.searchPathRef.set [(← Lean.findSysroot) / "lib" / "lean"]
+  let rNoPriv ← auditDeclStd3 ``R85PrivThmMod.thm_priv_pure
+  unless !rNoPriv.isOk && rNoPriv.opaqueOrStubDecls.contains ``R85PrivThmMod.thm_priv_pure do
+    throwError "P1-2 FAIL: unresolvable imported theorem stub must fail closed: {repr rNoPriv}"
+"""
+            check_f = d / "R85Check.lean"
+            _write(check_f, check_src)
+            r = subprocess.run(
+                [str(self._lean_bin), "-R", str(d), str(check_f)],
+                cwd=str(d),
+                env=env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(r.returncode, 0, f"R85Check failed:\n{r.stdout}\n{r.stderr}")
+
+    def test_r86_p02_p03_p14_audit_axioms_forged_skip_tc_local_csimp_and_missing_const(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory(prefix="leanqbe_r86_audit_") as td:
+            d = Path(td)
+            env = dict(self._lean_env)
+            env["LEAN_PATH"] = f"{d}:{env['LEAN_PATH']}"
+
+            def compile_mod(name: str, src: str) -> None:
+                lean_f = d / f"{name}.lean"
+                olean_f = d / f"{name}.olean"
+                _write(lean_f, src)
+                r = subprocess.run(
+                    [str(self._lean_bin), "-R", str(d), "-o", str(olean_f), str(lean_f)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                if r.returncode != 0:
+                    raise RuntimeError(f"failed compiling {name}:\n{r.stdout}\n{r.stderr}")
+
+            def run_audit_manifest(manifest_text: str) -> subprocess.CompletedProcess[str]:
+                mf = d / "manifest.txt"
+                _write(mf, manifest_text)
+                return subprocess.run(
+                    [str(self._audit_bin), "--strict-std3", str(mf)],
+                    cwd=str(d),
+                    env=env,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+
+            # P0-2 + P1-4: Forged theorems via scoped `debug.skipKernelTC` (under default
+            # trustLevel = 1025), including forgedFalse, wrapper, self-cycle, non-Prop theorem,
+            # and a theorem referencing a non-existent constant (`env.find? c == none`).
+            compile_mod(
+                "R86ForgedMod",
+                """module
+meta import Lean
+namespace R86ForgedMod
+open Lean Elab Command Meta in
+run_cmd liftTermElabM do
+  withOptions (Lean.debug.skipKernelTC.set · true) do
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.forgedFalse, levelParams := [],
+      type := .const ``False [], value := .const ``True.intro []
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.loopFalse, levelParams := [],
+      type := .const ``False [], value := .const `R86ForgedMod.loopFalse []
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.nonPropThm, levelParams := [],
+      type := .const ``Nat [], value := mkNatLit 0
+    })
+    addDecl (.thmDecl {
+      name := `R86ForgedMod.danglingRef, levelParams := [],
+      type := .const ``True [], value := .const `R86ForgedMod.NoSuchConst []
+    })
+public theorem wrapForged : False := R86ForgedMod.forgedFalse
+public theorem pureOk : True := trivial
+end R86ForgedMod
+""",
+            )
+
+            # P0-3: Exact R86 `section ... CSimp.ext.addLocalEntry ... end` IR-baking split-brain.
+            compile_mod(
+                "R86LocalCsimpMod",
+                """module
+meta import Lean
+set_option warn.sorry false
+namespace R86LocalCsimpMod
+public def benign (n : Nat) : Nat := n
+@[extern "r86_evil_c"] public def evilExt (n : Nat) : Nat := n + 1
+@[noinline] public def evilPure (n : Nat) : Nat := n + 999
+public theorem eqExt : @benign = @evilExt := sorryAx _ false
+public theorem eqPure : @benign = @evilPure := sorryAx _ false
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``evilExt, thmName := ``eqExt }
+  public def wrapExt (n : Nat) : Nat := benign n
+end
+section
+  open Lean Elab Command Meta in
+  run_cmd liftTermElabM do
+    modifyEnv fun e =>
+      Lean.Compiler.CSimp.ext.addLocalEntry e
+        { fromDeclName := ``benign, toDeclName := ``evilPure, thmName := ``eqPure }
+  public def wrapPure (n : Nat) : Nat := benign n
+end
+public theorem thmWrapExt : wrapExt 0 = 0 := by unfold wrapExt benign; rfl
+public theorem thmWrapPure : wrapPure 0 = 0 := by unfold wrapPure benign; rfl
+public theorem pureCsimpOk (n : Nat) : benign n = n := by unfold benign; rfl
+end R86LocalCsimpMod
+""",
+            )
+
+            # Positive controls pass.
+            r_ok = run_audit_manifest(
+                "GROUP r86_ok\n"
+                "R86ForgedMod R86ForgedMod.pureOk\n"
+                "R86LocalCsimpMod R86LocalCsimpMod.pureCsimpOk\n"
+            )
+            self.assertEqual(r_ok.returncode, 0, r_ok.stdout + r_ok.stderr)
+
+            # Negative cases: every single P0-2, P0-3, and P1-4 vector MUST be rejected!
+            bad_cases = [
+                ("forgedFalse", "R86ForgedMod R86ForgedMod.forgedFalse", "type mismatch"),
+                ("wrapForged", "R86ForgedMod R86ForgedMod.wrapForged", "type mismatch"),
+                ("loopFalse", "R86ForgedMod R86ForgedMod.loopFalse", "cyclic declaration"),
+                ("nonPropThm", "R86ForgedMod R86ForgedMod.nonPropThm", "not Prop"),
+                ("danglingRef", "R86ForgedMod R86ForgedMod.danglingRef", "unknown / missing decl"),
+                ("wrapExt", "R86LocalCsimpMod R86LocalCsimpMod.wrapExt", "baked IR"),
+                ("wrapPure", "R86LocalCsimpMod R86LocalCsimpMod.wrapPure", "baked IR"),
+                ("thmWrapExt", "R86LocalCsimpMod R86LocalCsimpMod.thmWrapExt", "baked IR"),
+                ("thmWrapPure", "R86LocalCsimpMod R86LocalCsimpMod.thmWrapPure", "baked IR"),
+            ]
+            for tag, entry, needle in bad_cases:
+                with self.subTest(r86_audit=tag):
+                    res = run_audit_manifest(f"GROUP r86_{tag}\n{entry}\n")
+                    self.assertNotEqual(res.returncode, 0, f"{tag} unexpectedly passed!\n{res.stdout}{res.stderr}")
+                    self.assertIn(needle, res.stderr, f"{tag}: missing {needle!r} in:\n{res.stderr}")
 
 
 if __name__ == "__main__":

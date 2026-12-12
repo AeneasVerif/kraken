@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.Main
+public import LeanQbe.T.Examples.Kissat.Build.Oracle.Lucky
 public import LeanQbe.T.OracleDecoder
 public import LeanQbe.T.Amd64.Isa
 public import LeanQbe.T.Examples.Kissat.Build.Inl.CrossOracleS22
@@ -63,11 +64,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "7645672100"]
   { h with crossData := CrossOracleS22.cd_x64_kissat_lucky_scan }
 @[expose] def ext_kissat_lucky_scan : List (SigEntry × Nat) :=
-  [(("kissat_lucky_order", [i64], [i64]), 88),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_analyze", [i64], [i64]), 1448),
-   (("kissat_backtrack", [i64, i64], []), 232)]
+  Oracle.Lucky.sigs_kissat_lucky_scan.zip [88, 216, 1080, 1448, 232]
 
 @[expose] def hint_kissat_lucky_polar : x64Isa.Hints :=
   let h := _decH #[
@@ -99,19 +96,11 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Amd64
   "00d/y///Z//d/k/l+///ltts//uz/xN0004345600"]
   { h with crossData := CrossOracleS23.cd_x64_kissat_lucky }
 @[expose] def ext_kissat_lucky : List (SigEntry × Nat) :=
-  [(("kissat_backtrack", [i64, i64], []), 232),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_lucky_polar", [i64], [i64]), 120),
-   (("kissat_lucky_scan", [i64, .bool, .bool], [i64]), 1560),
-   (("kissat_assign_at_level", [i64, i32, i32, i32], []), 216)]
+  Oracle.Lucky.sigs_kissat_lucky.zip [232, 1080, 120, 1560, 216]
 
 @[expose] def hints : List x64Isa.Hints := [hint_kissat_lucky_order, hint_kissat_lucky_scan,
     hint_kissat_lucky_polar, hint_kissat_lucky]
 
-@[expose] def ext : List (SigEntry × Nat) :=
-  [(("kissat_assign_at_level", [i64, i32, i32, i32], []), 216),
-   (("kissat_search_propagate", [i64], [i64]), 1080),
-   (("kissat_analyze", [i64], [i64]), 1448),
-   (("kissat_backtrack", [i64, i64], []), 232)]
+@[expose] def ext : List (SigEntry × Nat) := Oracle.Lucky.sigs.zip [216, 1080, 1448, 232]
 
 end LeanQbe.T.Examples.Kissat.Build.Oracle.Amd64.Lucky

@@ -200,7 +200,7 @@ public structure DecodedX64Step where
    "VUCOMISD", "VCVTSI2SD", "VCVTTSD2SI",
    "VPAND", "VPXOR", "VPCMPEQD", "VPSRLQ", "VPSLLQ",
    "VADDPD", "VSUBPD", "VMULPD", "VFMADD231PD",
-   "VBROADCASTSD", "VUNPCKLPD", "VINSERTF128", "VEXTRACTF128",
+   "VBROADCASTSD", "VUNPCKLPD", "VUNPCKHPD", "VINSERTF128", "VEXTRACTF128",
    "VMOVDQU32", "VMOVUPD", "VPANDQ", "VPXORQ", "VPTERNLOGD",
    "VINSERTF64X4", "VEXTRACTF64X4"]
 
@@ -387,6 +387,7 @@ before unfolding the dispatch table. -/
   | "VPAND" => pd3 .vpand | "VPXOR" => pd3 .vpxor | "VPCMPEQD" => pd3 .vpcmpeqd
   | "VADDPD" => pd3 .vaddpd | "VSUBPD" => pd3 .vsubpd | "VMULPD" => pd3 .vmulpd
   | "VFMADD231PD" => pd3 .vfmadd231pd | "VUNPCKLPD" => pd3 .vunpcklpd
+  | "VUNPCKHPD" => pd3 .vunpckhpd
   | "VPSRLQ" => shiftQ .vpsrlq | "VPSLLQ" => shiftQ .vpsllq
   | "VBROADCASTSD" =>
     if osz == 0 then match ops with
@@ -938,7 +939,7 @@ public theorem iclassUsesF3_avx_of_xedMatches {x : XedDecodedInst} {az : Width} 
     | vcvttsd2si _ _ _ =>
       cases aw with | W256 | W512 => cases hbody | W128 =>
       rcases hbody with ⟨_, hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl
-    | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vunpcklpd _ _ _ =>
+    | vpand _ _ _ | vpxor _ _ _ | vpcmpeqd _ _ _ | vunpcklpd _ _ _ | vunpckhpd _ _ _ =>
       cases aw <;> (rcases hbody with ⟨_, hic, _⟩; dsimp only [xedUsesF3]; rw [hic]; rfl)
     | vaddpd _ _ _ | vsubpd _ _ _ | vmulpd _ _ _ | vfmadd231pd _ _ _
     | vpsrlq _ _ _ | vpsllq _ _ _ =>
@@ -1192,16 +1193,16 @@ private theorem decAvxF64Scalar3 (L : Labels) {x : XedDecodedInst} {pc : Int64} 
         s2' s2 hsa2 st _ _ (fun _ _ => rfl))
 
 private inductive AvxPd3Tag
-  | vpand | vpxor | vpcmpeqd | vaddpd | vsubpd | vmulpd | vfmadd231pd | vunpcklpd
+  | vpand | vpxor | vpcmpeqd | vaddpd | vsubpd | vmulpd | vfmadd231pd | vunpcklpd | vunpckhpd
 private def AvxPd3Tag.toOp {aw : AvxWidth} : AvxPd3Tag →
     AvxReg aw → AvxReg aw → AvxRegOrMem aw → AvxOperation aw
   | .vpand => .vpand | .vpxor => .vpxor | .vpcmpeqd => .vpcmpeqd
   | .vaddpd => .vaddpd | .vsubpd => .vsubpd | .vmulpd => .vmulpd
-  | .vfmadd231pd => .vfmadd231pd | .vunpcklpd => .vunpcklpd
+  | .vfmadd231pd => .vfmadd231pd | .vunpcklpd => .vunpcklpd | .vunpckhpd => .vunpckhpd
 private def AvxPd3Tag.ic : AvxPd3Tag → String
   | .vpand => "VPAND" | .vpxor => "VPXOR" | .vpcmpeqd => "VPCMPEQD"
   | .vaddpd => "VADDPD" | .vsubpd => "VSUBPD" | .vmulpd => "VMULPD"
-  | .vfmadd231pd => "VFMADD231PD" | .vunpcklpd => "VUNPCKLPD"
+  | .vfmadd231pd => "VFMADD231PD" | .vunpcklpd => "VUNPCKLPD" | .vunpckhpd => "VUNPCKHPD"
 
 private theorem decAvxPd3 (L : Labels) {aw : AvxWidth} {x : XedDecodedInst} {pc : Int64}
     (t : AvxPd3Tag) {rd r1 : AvxReg aw} {s2 : AvxRegOrMem aw} (hc : XedOpsClean x.ops)
@@ -1842,6 +1843,7 @@ public theorem decodeAvxBody_of_xedMatches (L : Labels) {x : XedDecodedInst} {az
       | W128 | W256 => exact decAvxPd3 L .vfmadd231pd hc hm
       | W512 => exact decEvexPd3 L .vfmadd231pd hc hm
     | vunpcklpd rd r1 s2 => cases aw <;> exact decAvxPd3 L .vunpcklpd hc hm
+    | vunpckhpd rd r1 s2 => cases aw <;> exact decAvxPd3 L .vunpckhpd hc hm
     | vpsrlq rd rs imm =>
       cases aw with
       | W128 | W256 => exact decAvxShiftQ L false hm

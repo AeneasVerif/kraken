@@ -3,6 +3,7 @@ module
 public import BvDecideQbe.Config
 public import Std.Tactic.BVDecide.Bitblast.BVExpr.Basic
 public import LeanQbe.T.Examples.Bitblast.Ref.BVProg
+public import LeanQbe.T.Examples.Bitblast.Ref.BVProgInit
 
 /-!
 # Kernel-Fast Packed-`Nat` `BVP1` Parser & Reflection Bridge (`BvDecideQbe.FastParse`)
@@ -39,10 +40,18 @@ open LeanQbe.T.Examples.Bitblast.Ref
 /-- 32-bit unsigned bitmask (`2^32 - 1`). -/
 @[expose] def u32Mask : Nat := 4294967295
 
+/-- Local kernel-primitive `casesOn` for `BVProg.BinTree` via `RadixTree.rec`. -/
+@[inline, expose] noncomputable def radixCasesOn {α β : Type} (t : BVProg.BinTree α)
+    (onEmpty : β)
+    (onNode : Option α → BVProg.BinTree α → BVProg.BinTree α →
+      BVProg.BinTree α → BVProg.BinTree α → β) : β :=
+  BVProgInit.RadixTree.rec (motive := fun _ => β) onEmpty
+    (fun v c0 c1 c2 c3 _ _ _ _ => onNode v c0 c1 c2 c3) t
+
 /-- Force `t : BVProg.BinTree α` to constructor WHNF before passing into continuation `k`. -/
 @[expose] noncomputable def radixForce {α β : Type} (t : BVProg.BinTree α)
     (k : BVProg.BinTree α → β) : β :=
-  BVProg.RadixTree.casesOn (motive := fun _ => β) t (k .empty)
+  radixCasesOn t (k .empty)
     (fun v c0 c1 c2 c3 => k (.node v c0 c1 c2 c3))
 
 /-- `Nat.rec`/`Bool.rec` 4-way lookup avoiding `Nat.brecOn` and `HMod`/`HDiv` typeclasses. -/
@@ -50,9 +59,9 @@ open LeanQbe.T.Examples.Bitblast.Ref
     BVProg.BinTree α → Nat → Option α :=
   Nat.rec
     (fun t _ =>
-      BVProg.RadixTree.casesOn (motive := fun _ => Option α) t none (fun v _ _ _ _ => v))
+      radixCasesOn t none (fun v _ _ _ _ => v))
     (fun _ ih t idx =>
-      BVProg.RadixTree.casesOn (motive := fun _ => Option α) t none
+      radixCasesOn t none
         (fun v c0 c1 c2 c3 =>
           Bool.rec
             (let r := Nat.land idx 3
@@ -73,11 +82,11 @@ open LeanQbe.T.Examples.Bitblast.Ref
     BVProg.BinTree α → Nat → α → BVProg.BinTree α :=
   Nat.rec
     (fun t _ x =>
-      BVProg.RadixTree.casesOn (motive := fun _ => BVProg.BinTree α) t
+      radixCasesOn t
         (.node (some x) .empty .empty .empty .empty)
         (fun _ c0 c1 c2 c3 => .node (some x) c0 c1 c2 c3))
     (fun _ ih t idx x =>
-      BVProg.RadixTree.casesOn (motive := fun _ => BVProg.BinTree α) t
+      radixCasesOn t
         (Bool.rec
           (let r := Nat.land idx 3
            let q := Nat.shiftRight idx 2

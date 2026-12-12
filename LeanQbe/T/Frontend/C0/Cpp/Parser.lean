@@ -336,6 +336,11 @@ mutual
       match ← tryEvalParserConstNat capExpr with
       | some cap => pure (.inplaceVector elem cap)
       | none => pure (.inplaceVectorExpr elem capExpr)
+    | "function_ref" =>
+      let retTy ← parseType
+      let paramTys ← parseFnPtrParamTys
+      expectTemplateClose
+      pure (mkFnRefQualType retTy paramTys).ty
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
   /-- Parse function-pointer parameter types `()` / `(void)` / `(T1 [x1], T2 [x2], ...)`. -/
@@ -654,6 +659,13 @@ mutual
       match ← tryEvalParserConstNat capExpr with
       | some cap => pure (.ctorCall (QualType.plain (.inplaceVector elem cap)) args)
       | none => pure (.ctorCall (QualType.plain (.inplaceVectorExpr elem capExpr)) args)
+    | "function_ref" =>
+      expectSym "<"
+      let retTy ← parseType
+      let paramTys ← parseFnPtrParamTys
+      expectTemplateClose
+      let args ← parseArgList
+      pure (.ctorCall (mkFnRefQualType retTy paramTys) args)
     | _ => failAt s!"unknown builtin template '{tmpl}'"
 
   private partial def parseLambdaExpr : ParserM CppExpr := do
@@ -662,9 +674,8 @@ mutual
       if (← peekTok).kind == .sym "(" then
         let ps ← parseParams
         for p in ps do
-          if p.ty.hasAuto then
-            failAt ("generic 'auto' lambda parameters are not supported in CPP-LAM-1 " ++
-              "(specify concrete parameter types)")
+          if p.ty.hasAuto && p.ty.isRValRef then
+            failAt "forwarding reference 'auto &&' lambda parameters are not supported in C++0"
         pure ps
       else
         pure []
@@ -1584,14 +1595,17 @@ mutual
           if let some enm := ed.name then registerKnownType s!"{clsName}::{enm}"
           cd := { cd with nestedDecls := cd.nestedDecls ++ [.enumDecl ed] }
           continue
-      -- Leading member qualifiers (including `virtual`)
+      -- Leading member qualifiers (including `virtual` and inline attributes)
       let mut isStatic := false
       let mut isInline := false
       let mut isExplicit := false
       let mut isConstexpr := false
       let mut isVirtual := false
+      let mut inlAttr : CppInlineAttr := .auto
       while true do
-        if ← matchKw "static" then isStatic := true
+        let a ← parseInlineAttrs
+        if a != .auto then inlAttr ← mergeInlineAttr inlAttr a
+        else if ← matchKw "static" then isStatic := true
         else if ← matchKw "inline" then isInline := true
         else if ← matchKw "__inline__" then isInline := true
         else if ← matchCppKw "explicit" then isExplicit := true
@@ -1603,7 +1617,7 @@ mutual
       if (← peekTok).kind == .sym "~" then
         let dt ← parseDtorInClass clsName curAccess isStatic isInline isExplicit isConstexpr
           isVirtual
-        cd := { cd with dtor := some dt }
+        cd := { cd with dtor := some { dt with inlineAttr := inlAttr } }
         continue
       if isConstexpr && isVirtual then
         failAt "'constexpr' member cannot be 'virtual'"
@@ -1621,7 +1635,8 @@ mutual
           cd with
           operators := cd.operators ++ [{
             op := op', retTy := QualType.plain .bool, params, body := body?
-            access := curAccess, isConst, isStatic, isInline := isInline || isConstexpr, isExplicit
+            access := curAccess, isConst, isStatic
+            isInline := isInline || isConstexpr, inlineAttr := inlAttr, isExplicit
           }]
         }
         continue
@@ -1658,15 +1673,15 @@ mutual
               className := clsName, params, inits, body := some body
               access := curAccess, isExplicit, isInline := true
             }
-        cd := { cd with ctors := cd.ctors ++ [newCtor] }
+        cd := { cd with ctors := cd.ctors ++ [{ newCtor with inlineAttr := inlAttr }] }
         continue
       -- Either member operator (including `operator=`), member method, `constexpr`, or data field
       let memberBase ← parseBaseQualType
       let memberTy ← parsePtrRefChain memberBase
       if ← matchCppKw "operator" then
-        if isVirtual then
-          failAt "virtual operator overloading is unsupported in C++0"
         if ← matchSym "=" then
+          if isVirtual then
+            failAt "virtual operator overloading is unsupported in C++0"
           let params ← parseParams
           let [param] := params
             | failAt s!"'{clsName}::operator=' expects exactly 1 parameter, got {params.length}"
@@ -1702,13 +1717,63 @@ mutual
         let op ← parseOverloadOp
         let params ← parseParams
         let isConst ← matchKw "const"
+        if op == .call then
+          if isStatic then
+            failAt s!"'operator()' in '{clsName}' cannot be static"
+          let mut isOverride := false
+          let mut isFinal := false
+          while true do
+            if ← matchCppKw "override" then isOverride := true
+            else if ← matchCppKw "final" then isFinal := true
+            else break
+          inlAttr ← mergeInlineAttr inlAttr (← parseInlineAttrs)
+          checkForbiddenKw (← peekTok) (allowDelete := true)
+          let isVirtM := isVirtual || isOverride || isFinal
+          let mut isPureVirtual := false
+          let mut isDel := false
+          let body? ←
+            if ← matchSym ";" then pure none
+            else if ← matchSym "=" then
+              let zTok ← nextTok
+              match zTok.kind with
+              | .intLit 0 _ _ =>
+                if !isVirtM then
+                  failAt s!"non-virtual '{clsName}::operator()' cannot have '= 0'"
+                isPureVirtual := true; expectSym ";"; pure none
+              | .cppKw "delete" => expectSym ";"; isDel := true; pure none
+              | _ => failAt s!"expected '0' or 'delete' after '=' on '{clsName}::operator()'"
+            else pure (some (← parseBlockStmts))
+          if isVirtM || isDel then
+            cd := {
+              cd with
+              methods := cd.methods ++ [{
+                name := "__op_call", retTy := memberTy, params, body := body?
+                access := curAccess, isConst, isStatic := false
+                isInline := isInline || isConstexpr, inlineAttr := inlAttr
+                isConstexpr, isDeleted := isDel
+                isVirtual := isVirtM, isOverride, isFinal, isPureVirtual
+              }]
+            }
+          else
+            cd := {
+              cd with
+              operators := cd.operators ++ [{
+                op := .call, retTy := memberTy, params, body := body?
+                access := curAccess, isConst, isStatic := false
+                isInline := isInline || isConstexpr, inlineAttr := inlAttr, isExplicit
+              }]
+            }
+          continue
+        if isVirtual then
+          failAt "virtual operator overloading is unsupported in C++0"
         let body? ← if ← matchSym ";" then pure none else pure (some (← parseBlockStmts))
         let op' := refineOpArity op true params.length
         cd := {
           cd with
           operators := cd.operators ++ [{
             op := op', retTy := memberTy, params, body := body?
-            access := curAccess, isConst, isStatic, isInline := isInline || isConstexpr, isExplicit
+            access := curAccess, isConst, isStatic
+            isInline := isInline || isConstexpr, inlineAttr := inlAttr, isExplicit
           }]
         }
         continue
@@ -1757,6 +1822,7 @@ mutual
           if ← matchCppKw "override" then isOverride := true
           else if ← matchCppKw "final" then isFinal := true
           else break
+        inlAttr ← mergeInlineAttr inlAttr (← parseInlineAttrs)
         if (isOverride || isFinal) && isStatic then
           failAt s!"static method '{clsName}::{nm}' cannot be marked 'override' or 'final'"
         checkForbiddenKw (← peekTok) (allowDelete := true)
@@ -1789,7 +1855,8 @@ mutual
           methods := cd.methods ++ [{
             name := nm, retTy := memberTy, params, body := body?
             access := curAccess, isConst, isStatic
-            isInline := isInline || isConstexpr, isConstexpr, isDeleted := isDel
+            isInline := isInline || isConstexpr, inlineAttr := inlAttr
+            isConstexpr, isDeleted := isDel
             isVirtual := isVirtM, isOverride, isFinal, isPureVirtual
           }]
         }
@@ -1975,8 +2042,11 @@ mutual
     let mut isInline := false
     let mut isExtern := false
     let mut isConstexpr := false
+    let mut inlAttr : CppInlineAttr := .auto
     while true do
-      if ← matchKw "static" then isStatic := true
+      let a ← parseInlineAttrs
+      if a != .auto then inlAttr ← mergeInlineAttr inlAttr a
+      else if ← matchKw "static" then isStatic := true
       else if ← matchKw "inline" then isInline := true
       else if ← matchKw "__inline__" then isInline := true
       else if ← matchKw "extern" then isExtern := true
@@ -2038,6 +2108,7 @@ mutual
       return [.operatorDecl {
         op := op', retTy, params, body := body?
         isStatic := isStatic || isConstexpr, isInline := isInline || isConstexpr
+        inlineAttr := inlAttr
       }]
     -- C-style function returning a function pointer: `Ret (*fn(Params))(FpParams) { ... }`
     if (← peekTok).kind == .sym "(" && (← peekTok 1).kind == .sym "*" then
@@ -2085,7 +2156,7 @@ mutual
       let op' := refineOpArity op true params.length
       return [.operatorDecl {
         op := op', qualClass := some namePath, retTy, params, body := body?
-        isConst, isStatic, isInline := isInline || isConstexpr
+        isConst, isStatic, isInline := isInline || isConstexpr, inlineAttr := inlAttr
       }]
     let (qualClass?, fnName) :=
       if namePath.length == 1 then (none, namePath.head!)
@@ -2100,6 +2171,7 @@ mutual
         "(use 'constexpr' for constants or pass explicit state pointer/ref)")
     let params ← parseParams
     let isConstMethod ← matchKw "const"
+    inlAttr ← mergeInlineAttr inlAttr (← parseInlineAttrs)
     checkForbiddenKw (← peekTok) (allowDelete := true)
     let pragmas := (← get).pendingPragmas
     modify fun st => { st with pendingPragmas := [] }
@@ -2120,7 +2192,7 @@ mutual
       tryRecordEarlyConstexprFn fnName retTy params body?
     pure [.fnDecl {
       name := fnName, qualClass := qualClass?, isStatic := effStatic, isInline := effInline
-      isExternC, isConstMethod, isConstexpr, isDeleted := isDel
+      inlineAttr := inlAttr, isExternC, isConstMethod, isConstexpr, isDeleted := isDel
       retTy, params, body := body?, pragmas
     }]
 
@@ -2191,8 +2263,11 @@ mutual
       let mut isStatic := false
       let mut isInline := false
       let mut isConstexpr := false
+      let mut inlAttr : CppInlineAttr := .auto
       while true do
-        if ← matchKw "static" then isStatic := true
+        let a ← parseInlineAttrs
+        if a != .auto then inlAttr ← mergeInlineAttr inlAttr a
+        else if ← matchKw "static" then isStatic := true
         else if ← matchKw "inline" then isInline := true
         else if ← matchKw "__inline__" then isInline := true
         else if ← matchCppKw "constexpr" then isConstexpr := true
@@ -2277,7 +2352,8 @@ mutual
           modify fun st => { st with activeTypeParams := savedTp, inTemplateDecl := savedInTmpl }
           return [.templateFnDecl tparams (some targs) {
             name := methNm, qualClass := some namePath, isStatic, isInline := true
-            isConstMethod, isConstexpr, retTy, params, body := body?, pragmas
+            inlineAttr := inlAttr, isConstMethod, isConstexpr, retTy, params
+            body := body?, pragmas
           }]
         -- Explicit function template specialization `template<> Ret fn<T>(...)`
         registerTemplateFn namePath.getLast!
@@ -2288,7 +2364,7 @@ mutual
         modify fun st => { st with activeTypeParams := savedTp, inTemplateDecl := savedInTmpl }
         return [.templateFnDecl tparams (some targs) {
           name := namePath.getLast!, isStatic := isStatic || isConstexpr
-          isInline := isInline || isConstexpr || body?.isSome
+          isInline := isInline || isConstexpr || body?.isSome, inlineAttr := inlAttr
           isConstexpr, retTy, params, body := body?, pragmas
         }]
       -- Regular function template `template<...> Ret fn(params) { ... }`
@@ -2304,7 +2380,7 @@ mutual
       modify fun st => { st with activeTypeParams := savedTp, inTemplateDecl := savedInTmpl }
       return [.templateFnDecl tparams none {
         name := fnName, qualClass := qualClass?, isStatic := isStatic || isConstexpr
-        isInline := isInline || isConstexpr || body?.isSome
+        isInline := isInline || isConstexpr || body?.isSome, inlineAttr := inlAttr
         isConstMethod, isConstexpr, retTy, params, body := body?, pragmas
       }]
     catch err =>

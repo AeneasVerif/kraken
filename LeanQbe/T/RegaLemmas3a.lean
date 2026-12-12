@@ -213,7 +213,31 @@ theorem lowerLoad_ok {zl : Bool} (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀
           absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
         (fun _ => isGprTy_ne_vecBank hgt)
       simpa using kont s { hpush with } (hM.insert hA.ctx_lt hrel hv) hI
-    · simp at hl
+    · split at hl
+      · rename_i hvt
+        simp only [Option.some.injEq, Prod.mk.injEq] at hl
+        rcases hl with ⟨rfl, rfl⟩
+        cases hw : vecWidth? T.toIsa t with
+        | none => simp [hw] at hvt
+        | some w =>
+          have hpush := hA.push t v (st.vecWidths.insert nv w)
+            (fun y hy => Trie.find?_insert_ne _ _ (Nat.ne_of_lt hy))
+            (fun w' hw' => by
+              simp only [Trie.find?_insert_self, Option.some.injEq] at hw'
+              subst hw'; exact vecWidth?_spec hw)
+            (fun x hx => by
+              rw [Trie.find?_insert_ne _ _ (Nat.ne_of_gt hx)]
+              exact Option.eq_none_iff_forall_ne_some.mpr fun w' h =>
+                absurd (hA.vw_lt _ _ h) (Nat.not_lt.mpr (Nat.le_of_lt hx)))
+            (fun h => by simp [Trie.find?_insert_self] at h)
+          have hA' : Agree T (⟨t, v, nv⟩ :: G) (nv + 1)
+              { st with
+                memDefs := st.memDefs.insert nv (t, a)
+                vecWidths := match vecWidth? T.toIsa t with
+                  | some w => st.vecWidths.insert nv w | none => st.vecWidths } s σ := by
+            rw [hw]; exact { hpush with }
+          simpa using kont s hA' (hM.insert hA.ctx_lt hrel hv) hI
+      · simp at hl
   split at hl
   · next d _ =>
     split at hl

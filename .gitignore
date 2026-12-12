@@ -24,3 +24,8 @@ examples/*/lake-manifest.json
 # Fiat-Crypto vendor sources & benchmark build artifacts (fetched by bench/fiat/fetch_refs.sh)
 /bench/fiat/vendor/
 /bench/fiat/build/
+# Baochip-1x BIO non-public netlist companion files (never commit; placeholder bio_netlist_redacted.v stays tracked)
+/LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/stdcells_rtl.v
+/LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/mbdff.v
+/LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/oss_replacements.v
+/LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_bdma_netlist_wrapper.v

@@ -37,6 +37,7 @@
 
 #include "bwen_solver.h"
 #include "bwen_verified_solver.h"
+#include "bwen_csc.h"
 
 namespace {
 
@@ -45,6 +46,7 @@ enum class RunMode {
   kSolve,
   kVsolv,
   kTwoStage,
+  kCsc,
 };
 
 struct AlignedBuf {
@@ -105,6 +107,10 @@ u64 compute_work_len(RunMode mode, const AlignedBuf &prob, const AlignedBuf &in2
     u64 wlen = bwen_vsolv_work_bytes(n, p, ng);
     return (wlen >= BWEN_OUT_HDR_BYTES) ? wlen : BWEN_OUT_HDR_BYTES;
   }
+  if (mode == RunMode::kCsc) {
+    u64 wlen = bwen2_solver_work_bytes(n, p, ng);
+    return (wlen >= BWEN_OUT_HDR_BYTES) ? wlen : BWEN_OUT_HDR_BYTES;
+  }
   u32 m = BWEN_AA_MAX_M;
   if (in2.len >= 24ULL) {
     u32 m_req = static_cast<u32>(bwen_rd_u64(in2.data(), 16ULL) & 0xFFULL);
@@ -151,9 +157,11 @@ int main(int argc, char **argv) {
     mode = RunMode::kVsolv;
   } else if (mode_str == "twostage") {
     mode = RunMode::kTwoStage;
+  } else if (mode_str == "csc") {
+    mode = RunMode::kCsc;
   } else {
     std::fprintf(stderr,
-                 "Unknown mode '%s' (expected 'check', 'solve', 'vsolv', or 'twostage')\n",
+                 "Unknown mode '%s' (expected 'check', 'solve', 'vsolv', 'twostage', or 'csc')\n",
                  argv[1]);
     return 2;
   }
@@ -205,6 +213,10 @@ int main(int argc, char **argv) {
       rc = bwen_vsolv_solve_and_check_bytes(prob.data(), prob.len,
                                             in2.data(), in2.len,
                                             work.data(), work.len);
+    } else if (mode == RunMode::kCsc) {
+      rc = bwen2_solve_and_check_bytes(prob.data(), prob.len,
+                                       in2.data(), in2.len,
+                                       work.data(), work.len);
     } else {
       u64 rc1 = bwen_solve_and_check_bytes(prob.data(), prob.len,
                                            in2.data(), in2.len,

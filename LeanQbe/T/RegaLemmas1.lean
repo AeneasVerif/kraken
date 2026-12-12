@@ -381,8 +381,8 @@ public theorem hints_nslots_le_slabBaseSlot {R V C : Type} (h : Hints R V C) :
     h.nslots ≤ h.slabBaseSlot := by
   dsimp only [Hints.slabBaseSlot]; generalize h.allocBytes = ab
   cases ab with
-  | zero => change h.nslots ≤ h.nslots; omega
-  | succ _ => change h.nslots ≤ h.nslots + h.nslots % 2; omega
+  | zero => change h.nslots ≤ h.nslots + h.outSlots; omega
+  | succ _ => change h.nslots ≤ (h.nslots + h.outSlots) + (h.nslots + h.outSlots) % 2; omega
 
 public theorem hints_slabBaseSlot_le_frameLocalSlots {R V C : Type} (h : Hints R V C) :
     h.slabBaseSlot ≤ h.frameLocalSlots := Nat.le_add_right _ _
@@ -407,7 +407,7 @@ public theorem hints_slabBaseSlot_even_of_pos {R V C : Type} {h : Hints R V C}
   dsimp only [Hints.slabBaseSlot]; generalize h.allocBytes = ab at hp ⊢
   cases ab with
   | zero => omega
-  | succ _ => change (h.nslots + h.nslots % 2) % 2 = 0; omega
+  | succ _ => change ((h.nslots + h.outSlots) + (h.nslots + h.outSlots) % 2) % 2 = 0; omega
 
 public theorem slabRegion_eq_freeSlab_pad {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
     (hb : 8 * hints.frameLocalSlots ≤ 2 ^ 64) :

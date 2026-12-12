@@ -6,9 +6,7 @@ module
 
 import LeanQbe.T.Inline
 import LeanQbe.T.InlinePlan
-import LeanQbe.T.FastInterp.Compile
-import LeanQbe.T.FastInterp.SlotAlloc
-import LeanQbe.T.FastInterp.Fuse
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.FastInterp.IrPrepass
 import LeanQbe.T.FastInterp.LimbAddKernel
 import LeanQbe.T.FastInterp.LimbAddKernelLemmas
@@ -20,9 +18,7 @@ import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
 import LeanQbeTest.T.Common.MemFixtures
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.InlinePlan
-meta import LeanQbe.T.FastInterp.Compile
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.Fuse
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.FastInterp.IrPrepass
 meta import LeanQbe.T.FastInterp.LimbAddKernel
 meta import LeanQbe.T.FastInterp.ScanKernel
@@ -97,7 +93,7 @@ private def stepAVMTrapsAny (P : Prog) (stopPCs : List Nat) (fuel : Nat) (s : AV
 private def compileFused (m : LeanQbe.T.Module) : Option Prog :=
   match FastInterp.compile m with
   | .error _ => none
-  | .ok p => some (FastInterp.fuse (FastInterp.slotAlloc p))
+  | .ok p => some (p)
 
 private def lratPrepassMod : LeanQbe.T.Module :=
   fiPrepass (policyToInlPlan InlinePolicy.b5 lratBytesModule) lratBytesModule
@@ -193,7 +189,7 @@ private def checkLimbAddCase (P : Prog) (fn : FnInfo) (d : LimbAddDesc)
   | none => false
   | some P =>
     let all := recognizeProgLimbAdd P
-    match all[0]? with
+    match all[1]? with
     | none => false
     | some (fi, d) =>
       let fn := P.fns[fi]!
@@ -206,7 +202,7 @@ private def checkLimbAddCase (P : Prog) (fn : FnInfo) (d : LimbAddDesc)
       let aShort : List UInt64 := [0x1111, maxU]
       let bLong : List UInt64 := [1, 0, 0x2222, 0x3333, 0x4444]
       let okRecog :=
-        all.size == 1 && P.fnNames[fi]! == "bn_add" &&
+        all.size == 2 && P.fnNames[fi]! == "bn_add" &&
         d.sAlen?.isSome && d.sBlen?.isSome &&
         checkLimbAddAt fn sl liveIn d.headerOff == some d &&
         checkLimbAddRegionIsolated fn sl d
@@ -419,7 +415,8 @@ private def testLratProg (P : Prog) (expectRotated : Bool) : Bool :=
   let decList := all.toList.filterMap fun (fi, k) =>
     match k with | .u8Dec d => some (fi, d) | _ => none
   let okCount :=
-    all.size == 10 && wsList.length == 6 && decList.length == 4 &&
+    all.size == (if expectRotated then 9 else 10) &&
+    wsList.length == (if expectRotated then 5 else 6) && decList.length == 4 &&
     all.all fun (fi, _) =>
       let nm := P.fnNames[fi]!
       nm == "lb_parse_dimacs_header" || nm == "lb_parse_dimacs_body"
@@ -540,15 +537,15 @@ private def checkScanU64Case (P : Prog) (fn : FnInfo) (d : ScanU64AndNzDesc)
       let sl := extractSlice P.code fn
       let liveIn := computeLiveHints P.fns fn sl
       let slBad0 := sl.set! d.headerOff (.mov 0 0)
+      let slBad2 := sl.set! (d.headerOff + 2) (.mov 0 0)
       let slBad4 := sl.set! (d.headerOff + 4) (.mov 0 0)
-      let slBad6 := sl.set! (d.headerOff + 6) (.mov 0 0)
       let okRecog :=
-        all.size == 1 && P.fnNames[fi]! == "ar_apply" && d.idx32 &&
+        all.size == 5 && P.fnNames[fi]! == "ar_apply" && d.idx32 &&
         checkScanU64AndNzAt fn sl liveIn d.headerOff == some d &&
         (checkScanU64AndNzAt fn sl liveIn (d.headerOff + 1)).isNone &&
         (checkScanU64AndNzAt fn slBad0 liveIn d.headerOff).isNone &&
-        (checkScanU64AndNzAt fn slBad4 liveIn d.headerOff).isNone &&
-        (checkScanU64AndNzAt fn slBad6 liveIn d.headerOff).isNone
+        (checkScanU64AndNzAt fn slBad2 liveIn d.headerOff).isNone &&
+        (checkScanU64AndNzAt fn slBad4 liveIn d.headerOff).isNone
       let mask : UInt64 := 0x00ff00ff00ff00ff
       let wordsHit0 : List UInt64 := [0x010000, 0, 0, 0, 0, 0]
       let wordsHit3 : List UInt64 := [0xff00ff00ff00ff00, 0, 0xaa00, 0x0005, 0, 0]

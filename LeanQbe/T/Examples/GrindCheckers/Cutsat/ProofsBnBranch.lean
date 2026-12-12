@@ -87,13 +87,6 @@ private theorem slot_mul_le (v nVars ss : Nat) (hv : v < nVars) :
   rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right ss (by omega)
 private theorem idx_mul_add_le (i n s : Nat) (hi : i < n) : i * s + s ≤ n * s := by
   rw [← Nat.succ_mul]; exact Nat.mul_le_mul_right s (by omega)
-private theorem slot_disj (base s t maxLimbs ss : Nat) (hss : ss = maxLimbs + 2) (hne : s ≠ t) :
-    (base + s * ss) + maxLimbs + 2 ≤ base + t * ss ∨ base + t * ss + ss ≤ base + s * ss := by
-  by_cases hlt : s < t
-  · left; have h1 := Nat.mul_le_mul_right ss (show s + 1 ≤ t by omega)
-    rw [Nat.succ_mul] at h1; omega
-  · right; have h1 := Nat.mul_le_mul_right ss (show t + 1 ≤ s by omega)
-    rw [Nat.succ_mul] at h1; omega
 private theorem ult_true_lt {a b : BitVec 64}
     (h : liftCmp (fun {_} => CmpOp.ult.evalBits) CmpOp.ult.evalBool i64 a b = true) :
     a.toNat < b.toNat := by simpa [liftCmp, CmpOp.evalBits, BitVec.ult] using h
@@ -191,12 +184,6 @@ private theorem bn_tmp_rejoin6_sep {tmp : BitVec 64} {t0 t1 t2 t3 t4 t5 : List (
     (array64 tmp (t0 ++ t1 ++ t2 ++ t3 ++ t4 ++ t5) ⋆ R) m := by
   rw [← bn_tmp_join6 tmp t0 t1 t2 t3 t4 t5 tstr h0 h1 h2 h3 h4 h5]; exact sep_cast_ac hm (by ac_rfl)
 
-private theorem bnMetaSameCfg_of_eq (ms mp : List (BitVec 64)) (hlen : mp.length = 16)
-    (h : ∀ k, k < 16 → k ≠ 1 → k ≠ 3 → k ≠ 10 → mp.getD k 0#64 = ms.getD k 0#64) :
-    BnMetaSameCfg ms mp := by
-  refine ⟨hlen, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-    exact h _ (by decide) (by decide) (by decide) (by decide)
-
 private theorem sbnSlotWf_hdr_copy (h0 : BitVec 64) (src dst : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf src 0 maxLimbs) (hdst : 2 + maxLimbs ≤ dst.length)
     (h01 : h0.toNat = 0 ∨ h0.toNat = 1) (h0z : (src.getD 1 0#64).toNat = 0 → h0.toNat = 0) :
@@ -278,13 +265,6 @@ private theorem sbnSlotWf_neg_copy (src dst : List (BitVec 64)) (maxLimbs : Nat)
     rcases hs0Bv with h0 | h1
     · change src.getD 0 0#64 = 0#64 at h0; rw [h0]; rfl
     · change src.getD 0 0#64 = 1#64 at h1; rw [h1]; simp [Int.neg_neg]
-
-private theorem sbnSlotWf_of_zero_hdr (ws : List (BitVec 64)) (off maxLimbs : Nat)
-    (hlen : off + 2 + maxLimbs ≤ ws.length)
-    (h0 : ws.getD off 0#64 = 0#64) (h1 : ws.getD (off + 1) 0#64 = 0#64) :
-    sbnSlotWf ws off maxLimbs :=
-  ⟨hlen, Or.inl (by rw [h0]; rfl), by rw [h1]; exact Nat.zero_le _,
-    fun _ => by rw [h0]; rfl, fun hp => by rw [h1] at hp; exact absurd hp (by decide)⟩
 
 private theorem bnFact_splice_pre (fs ys : List (BitVec 64))
     (nVars maxLimbs ss fstr nFacts off len i : Nat)
@@ -411,11 +391,6 @@ private theorem bnFact_of_frame_copy (fs' bs : List (BitVec 64))
   rw [hk0, hd, hc]; congr 1; apply List.map_congr_left; intro u hu
   exact (hall (2 + u) (by have := List.mem_range.mp hu; omega)).2
 
-private theorem decodeSbnAt_zero_of_len_zero (ws : List (BitVec 64)) (off : Nat)
-    (h1 : ws.getD (off + 1) 0#64 = 0#64) : decodeSbnAt ws off = 0 := by
-  unfold decodeSbnAt; rw [h1]; simp only [BitVec.toNat_ofNat, Nat.zero_mod, List.take_zero,
-    limbsVal]; split <;> rfl
-
 private theorem limbsVal_pos_of_sbnSlotWf (ws : List (BitVec 64)) (off maxLimbs : Nat)
     (hwf : sbnSlotWf ws off maxLimbs) (hne : ws.getD (off + 1) 0#64 ≠ 0#64) :
     0 < limbsVal ((ws.drop (off + 2)).take (ws.getD (off + 1) 0#64).toNat) := by
@@ -440,45 +415,30 @@ private theorem decodeSbnAt_pos_of_wf (ws : List (BitVec 64)) (off maxLimbs : Na
     (hwf : sbnSlotWf ws off maxLimbs)
     (hneg0 : ws.getD off 0#64 = 0#64) (hne : ws.getD (off + 1) 0#64 ≠ 0#64) :
     0 < decodeSbnAt ws off := by
-  have := limbsVal_pos_of_sbnSlotWf ws off maxLimbs hwf hne
-  unfold decodeSbnAt; simp only [hneg0, BitVec.toNat_ofNat, Nat.zero_mod, ↓reduceIte]
-  exact Int.ofNat_lt.mpr this
+  rw [decodeSbnAt_eq_signedInt]
+  simp only [hneg0, BitVec.toNat_ofNat, Nat.zero_mod, ne_eq, not_true_eq_false, decide_false]
+  exact signedInt_pos (limbsVal_pos_of_sbnSlotWf ws off maxLimbs hwf hne)
 
 private theorem decodeSbnAt_ne_zero_of_wf (ws : List (BitVec 64)) (off maxLimbs : Nat)
     (hwf : sbnSlotWf ws off maxLimbs) (hne : ws.getD (off + 1) 0#64 ≠ 0#64) :
     decodeSbnAt ws off ≠ 0 := by
-  have hpos := limbsVal_pos_of_sbnSlotWf ws off maxLimbs hwf hne
-  have hne0 : (limbsVal ((ws.drop (off + 2)).take (ws.getD (off + 1) 0#64).toNat) : Int) ≠ 0 :=
-    Int.ofNat_ne_zero.mpr (Nat.ne_of_gt hpos)
-  unfold decodeSbnAt; dsimp only; split
-  · exact hne0
-  · exact Int.neg_ne_zero.mpr hne0
+  rw [decodeSbnAt_eq_signedInt]
+  exact signedInt_ne_zero _ (limbsVal_pos_of_sbnSlotWf ws off maxLimbs hwf hne)
 
 private theorem decodeSbnAt_not_dvd_of_mod_ne (ws : List (BitVec 64)) (offD offC : Nat)
     (hnegD : ws.getD offD 0#64 = 0#64)
     (hmod : limbsVal ((ws.drop (offC + 2)).take (ws.getD (offC + 1) 0#64).toNat) %
       limbsVal ((ws.drop (offD + 2)).take (ws.getD (offD + 1) 0#64).toNat) ≠ 0) :
     ¬ (decodeSbnAt ws offD ∣ decodeSbnAt ws offC) := by
-  have hnd : ¬ (limbsVal ((ws.drop (offD + 2)).take (ws.getD (offD + 1) 0#64).toNat) ∣
-      limbsVal ((ws.drop (offC + 2)).take (ws.getD (offC + 1) 0#64).toNat)) :=
-    fun hd => hmod (Nat.mod_eq_zero_of_dvd hd)
-  intro hdvd; unfold decodeSbnAt at hdvd
-  simp only [hnegD, BitVec.toNat_ofNat, Nat.zero_mod, ↓reduceIte] at hdvd
-  split at hdvd
-  · exact hnd (Int.ofNat_dvd.mp hdvd)
-  · exact hnd (Int.ofNat_dvd.mp (Int.dvd_neg.mp hdvd))
+  rw [decodeSbnAt_eq_signedInt ws offD, decodeSbnAt_eq_signedInt ws offC]
+  simp only [hnegD, BitVec.toNat_ofNat, Nat.zero_mod, ne_eq, not_true_eq_false, decide_false,
+    signedInt, Bool.false_eq_true, ↓reduceIte]
+  exact signedInt_not_dvd_of_mod_ne _ hmod
 
 private theorem sbnSlot_msb_nonzero_drop2 (sl : List (BitVec 64)) (maxLimbs : Nat)
     (hwf : sbnSlotWf sl 0 maxLimbs) (hne : sl.getD 1 0#64 ≠ 0#64) :
-    (sl.drop 2)[(sl.getD 1 0#64).toNat - 1]! ≠ 0#64 := by
-  rcases hwf with ⟨hlen, _, hle, _, hnz⟩; simp only [Nat.zero_add] at hlen hle hnz
-  let n := (sl.getD 1 0#64).toNat; have hnPos := bv64_toNat_pos_of_ne hne
-  rw [getElem!_pos (sl.drop 2) (n - 1) (by simp; omega), List.getElem_drop]
-  have hnz' := hnz hnPos
-  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega), Option.getD_some] at hnz'
-  have heq : sl[2 + (n - 1)]'(by omega) = sl[2 + (sl.getD 1 0#64).toNat - 1]'(by omega) := by
-    congr 1; dsimp only [n]; omega
-  rw [heq]; exact hnz'
+    (sl.drop 2)[(sl.getD 1 0#64).toNat - 1]! ≠ 0#64 :=
+  (sbnSlot_msb_nz sl maxLimbs hwf (bv64_toNat_pos_of_ne hne)).1
 
 private theorem ptr_off_add3 (p a b c : BitVec 64) (na nb nc : Nat)
     (ha : a.toNat = na) (hb : b.toNat = nb) (hc : c.toNat = nc)
@@ -1629,18 +1589,9 @@ public theorem lia_branch_bn_wp (Γ : Env)
                       (Or.inr rfl) hmp2Len hfsJLen hbsFLen (by simp only [List.length_append, ht0'L,
                         ht1'L, ht2'L, ht3JL, ht4L, ht5L, htsLen]; omega)
                       (by clear hmm2; framecalc) (fun _ => ?_)
-                    have hCfg := bnMetaSameCfg_of_eq ms mp2 hmp2Len fun k hk h1 h3 h10 => by
-                      rw [hmp2Eq, getD_set_ne_lt (by simp; omega) (Ne.symm h3),
-                        getD_set_ne_lt (by omega) (Ne.symm h1)]; exact hmsJSame k hk h10
-                    have hmp1 : (mp2.getD 1 0#64).toNat = nFacts + 1 := by
-                      rw [hmp2Eq, getD_set_ne_lt (by simp; omega) (by decide),
-                        getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
-                    have hmp3 : (mp2.getD 3 0#64).toNat = sp + 1 := by
-                      rw [hmp2Eq, getD_set_self_lt (by simp; omega)]
-                      exact bv64_add1_toNat _ (by omega)
-                    have hmp10 : mp2.getD 10 0#64 = msJ.getD 10 0#64 := by
-                      rw [hmp2Eq, getD_set_ne_lt (by simp; omega) (by decide),
-                        getD_set_ne_lt (by omega) (by decide)]
+                    have ⟨_, hCfg, hmp1, hmp3, hmp10⟩ := bn_meta_branch_set13 ms msJ hmsLen hmsJLen
+                      (by omega) (by omega) hmsJSame
+                    rw [← hmp2Eq] at hCfg hmp1 hmp3 hmp10
                     have hFsWf' : ∀ i < nFacts + 1, bnFactSlotsWf fsJ nVars maxLimbs ss fstr i :=
                       fun i hi => if h : i < nFacts then hJPreWf i h else by
                         rw [show i = nFacts by omega]; exact hJNewWf
@@ -1650,45 +1601,29 @@ public theorem lia_branch_bn_wp (Γ : Env)
                     refine ⟨hCfg, hmp1, by omega, hmp3, by omega, by rw [hmp10]; exact hoff0J,
                       by rw [hmp10]; exact hoffJLe, hFsWf', hBsWf', fun hBsPre => ?_,
                       fun ctx hI => ?_⟩
-                    · have hSavedEq : ∀ j, j < sp → (bsF.getD (j * (fstr + 1)) 0#64).toNat =
-                          (bs.getD (j * (fstr + 1)) 0#64).toNat := fun j hj => by
-                        have hfr := congrArg BranchFrame.savedN (hBFPreDec j hj)
-                        dsimp only [decodeBnFrame] at hfr; exact hfr
-                      refine ⟨fun j hj => ?_, fun j k hjk hk => ?_⟩
-                      · by_cases hlt : j < sp
-                        · rw [hSavedEq j hlt]; have := hBsPre.1 j hlt
-                          dsimp only [fstr] at this ⊢; omega
-                        · rw [show j = sp by omega, hBFN]; omega
-                      · by_cases hklt : k < sp
-                        · rw [hSavedEq j (by omega), hSavedEq k hklt]; exact hBsPre.2 j k hjk hklt
-                        · rw [hSavedEq j (by omega), show k = sp by omega, hBFN]
-                          have := hBsPre.1 j (by omega); dsimp only [fstr] at this ⊢; exact this
-                    · rcases hI with ⟨_, _, hbwf0, hinv0⟩; unfold BnSemInv; dsimp only
-                      rcases hCfg with ⟨_, hm0, hm2, hm4, hm5, hm6, hm7, _, _⟩
-                      rw [hm0, hm2, hm4, hm5, hm6, hm7, hmp1, hmp3]
-                      refine ⟨hFsWf', hBsWf', branch_sound ctx _ _ nFacts _ _ sp
-                        (decodeBnFact fsJ nVars ss fstr nFacts)
-                        (decodeBnFrame bsF nVars ss fstr sp).rhs hbwf0 hinv0 ?_ ?_ ?_ ?_
-                        (by simp [decodeBnFact, decodeBnFrame]) ?_ ?_
-                        (decodeBnFacts_getD _ _ _ _ _ nFacts hnfLt) ?_ ?_⟩
-                      · rw [decodeBnBStack_length]; exact hspLt
-                      · unfold decodeBnFact; dsimp only; rw [hJk]; rfl
-                      · unfold decodeBnFrame; dsimp only; rw [hBFK]; rfl
-                      · unfold decodeBnFrame decodeBnFact
-                        dsimp only [fstr, ss] at hBFCDec ⊢; omega
-                      · intro u hu
-                        simp only [decodeBnFrame, decodeBnFact, List.getElem_map,
-                          List.getElem_range]
-                        exact hBFNeg u (by simpa [decodeBnFact, nVars] using hu)
-                      · intro i hi; rw [decodeBnFacts_getD _ _ _ _ _ i (by omega),
-                          decodeBnFacts_getD _ _ _ _ _ i (by omega)]; exact hJPreDec i hi
-                      · intro j hj; rw [decodeBnBStack_getD _ _ _ _ _ j (by omega),
-                          decodeBnBStack_getD _ _ _ _ _ j (by omega)]; exact hBFPreDec j hj
-                      · rw [decodeBnBStack_getD _ _ _ _ _ sp hspLt]
-                        cases hfr : decodeBnFrame bsF nVars ss fstr sp with
-                        | mk sn rhs =>
-                          have h1 := congrArg BranchFrame.savedN hfr
-                          dsimp only [decodeBnFrame] at h1; rw [hBFN] at h1; rw [← h1]
+                    · exact GrindScalarCoeff.bnBStackBounds_push bs bsF nVars ss fstr nFacts sp
+                        hBFPreDec hBFN hBsPre
+                    · rw [GrindScalarCoeff.bnSemInv_eq] at hI ⊢
+                      rcases hCfg with ⟨_, hm0, hm2, hm4, hm5, hm6, hm7, hm8, hm9⟩
+                      rw [hm0, hm2, hm4, hm5, hm6, hm7, hm8, hm9, hmp1, hmp3]
+                      exact (GrindScalarCoeff.bigNum nVars maxFacts maxDepth maxLimbs ss fstr
+                        (ms.getD 8 0#64).toNat (ms.getD 9 0#64).toNat).branch_rule_sem ctx fs fsJ
+                        bs bsF nFacts sp hnfLt hspLt hJPreDec hBFPreDec hFsWf' hBsWf'
+                        (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only; rw [hJk]; rfl)
+                        (by unfold GrindScalarCoeff.bigNum decodeBnFrame; dsimp only; exact hBFN)
+                        (by unfold GrindScalarCoeff.bigNum decodeBnFrame
+                            dsimp only; rw [hBFK]; rfl)
+                        (by unfold GrindScalarCoeff.bigNum decodeBnFrame decodeBnFact
+                            dsimp only [fstr, ss] at hBFCDec ⊢; omega)
+                        (by unfold GrindScalarCoeff.bigNum decodeBnFrame
+                            simp only [List.length_map, List.length_range])
+                        (fun u hu => by
+                          have hu' : u < nVars := hu
+                          unfold GrindScalarCoeff.bigNum decodeBnFrame decodeBnFact; dsimp only
+                          simp only [List.getD_eq_getElem?_getD, List.getElem?_map,
+                            List.getElem?_range hu', Option.map_some, Option.getD_some]
+                          exact hBFNeg u hu')
+                        hI
 
 /-! ## 3. `lia_unsat_bn` Loop, Contradiction & Pop Helpers + WP Proof -/
 
@@ -1845,6 +1780,12 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hd1 := hdG (8 / 8) 1 rfl (by omega); have hc1 := hcG (8 / 8) 1 rfl (by omega)
   have hc0 : cSl[0]'(by omega) = fs.getD cOff 0#64 := by simpa using hcG 0 0 rfl (by omega)
   have hd1t : ∀ h, (dSl.take 2)[8 / 8]'h = fs.getD (dOff + 1) 0#64 := fun _ => by simp [hd1]
+  have hZeroD : ∀ u, u < nVars → (decodeBnFact fs nVars ss fstr idN).coeffs.getD u 0 = 0 :=
+    fun u hu => by
+      have hl : (decodeBnFact fs nVars ss fstr idN).coeffs.length = nVars := by simp [decodeBnFact]
+      rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (hl.symm ▸ hu), Option.getD_some]
+      exact hCoeffsZero u (hl.symm ▸ hu)
+  let C : GrindScalarCoeff := .bigNum nVars maxFacts 0 maxLimbs ss fstr cap 0
   clear hm1
   sym =>
     fsteps_nogrp
@@ -1854,9 +1795,9 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hk0 : kind = 0#64 := by assumption
         have hc0z : fs.getD cOff 0#64 = 0#64 := by rw [← hc0]; assumption
         have hc1ne : fs.getD (cOff + 1) 0#64 ≠ 0#64 := by rw [← hc1]; assumption
-        exact hReM1 fun ctx => unsat_fact_false ctx _ hCoeffsZero
-          (Or.inl ⟨by rw [hFactKind, hk0]; rfl,
-            decodeSbnAt_pos_of_wf fs cOff maxLimbs hCWf hc0z hc1ne⟩)
+        exact hReM1 (C.unsat_fact_contra fs idN hZeroD
+          (Or.inl ⟨by dsimp only [C, GrindScalarCoeff.bigNum]; rw [hFactKind, hk0]; rfl,
+            decodeSbnAt_pos_of_wf fs cOff maxLimbs hCWf hc0z hc1ne⟩))
     · tactic =>
         refine wp_join_tup _ _ (fun _ mJ => ∃ ts' : List (BitVec 64), ts'.length = ts.length ∧
           (array64 facts fs ⋆ array64 tmp ts' ⋆ R) mJ ∧ ∀ ctx,
@@ -1873,8 +1814,9 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have h1 : ((array64 dPtr dSl ⋆ array64 cPtr cSl ⋆ FSf) ⋆ (array64 tmp ts ⋆ R))
                     m1 := by framecalc
                 rw [← hdcSplit] at h1; clear hmDC; framecalc
-              exact hJend1 () m1 ⟨ts, rfl, hm1Back, fun ctx => unsat_fact_false ctx _ hCoeffsZero
-                (Or.inr (Or.inl ⟨by rw [hFactKind, hk1]; rfl,
+              exact hJend1 () m1 ⟨ts, rfl, hm1Back, C.unsat_fact_contra fs idN hZeroD
+                (Or.inr (Or.inl ⟨by dsimp only [C, GrindScalarCoeff.bigNum]; rw [hFactKind, hk1]
+                                    rfl,
                   decodeSbnAt_ne_zero_of_wf fs cOff maxLimbs hCWf hc1ne⟩))⟩
           · tactic => exact hFail1
           · tactic => exact hFail1
@@ -1955,9 +1897,9 @@ private theorem lia_unsat_bn_contra {Γ : Env} {Q : Post [i64]} {X : XPost}
                             fun h0 => htrNe (by rw [(trimLenLoop_eq_zero_iff t1' _
                               (by rw [ht1'L, ht1L]; omega)).mpr h0])
                           rw [hremVal'] at hremNe0
-                          exact hJend1 () m2 ⟨ts', hts'Len, hm2Re, fun ctx =>
-                            unsat_fact_false ctx _ hCoeffsZero (Or.inr (Or.inr
-                              ⟨by rw [hFactKind, hk2]; rfl,
+                          exact hJend1 () m2 ⟨ts', hts'Len, hm2Re, C.unsat_fact_contra fs idN hZeroD
+                            (Or.inr (Or.inr
+                              ⟨by dsimp only [C, GrindScalarCoeff.bigNum]; rw [hFactKind, hk2]; rfl,
                                 decodeSbnAt_pos_of_wf fs dOff maxLimbs hDWf hd0z hd1ne,
                                 decodeSbnAt_not_dvd_of_mod_ne fs dOff cOff hd0z hremNe0⟩))⟩
           · tactic => exact hFail1
@@ -2087,19 +2029,15 @@ private theorem lia_unsat_bn_pop {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (by rw [mp3Eq, mp2Eq]) (fun i hi => if hlt : i < savedNBv.toNat then hKeep.1 i hlt
                   else by rw [show i = savedNBv.toNat by omega]; exact hNewWf) fun ctx ⟨hwf0,
                     hinv0⟩ => by
-                have hTopEq := decodeBnBStack_getD bs nVars ss fstr maxDepth (sp - 1) (by omega)
-                have hSavedN : (decodeBnFrame bs nVars ss fstr (sp - 1)).savedN =
-                    savedNBv.toNat := by unfold decodeBnFrame; dsimp only; rw [
-                  List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
-                have hPop := unsat_pop_sound ctx (decodeBnFacts fs nVars ss fstr maxFacts)
-                  (decodeBnFacts fs' nVars ss fstr maxFacts) nFacts
-                  (decodeBnBStack bs nVars ss fstr maxDepth) sp idN hspPos hidLt hwf0 hinv0
-                  (by rw [decodeBnFacts_getD _ _ _ _ _ idN (by omega)]; exact hContra ctx)
-                  (fun i hi => by rw [hTopEq, hSavedN] at hi; rw [decodeBnFacts_getD _ _ _ _ _ i
-                    (by omega), decodeBnFacts_getD _ _ _ _ _ i (by omega)]; exact hKeep.2 i hi)
-                  (by rw [hTopEq, hSavedN, decodeBnFacts_getD _ _ _ _ _ savedNBv.toNat (by omega)]
-                      exact hNewDec)
-                simpa only [hTopEq, hSavedN] using hPop
+                let C : GrindScalarCoeff := .bigNum nVars maxFacts maxDepth maxLimbs ss fstr 0 0
+                have hSavedN : (C.decodeFrame bs (sp - 1)).savedN = savedNBv.toNat := by
+                  unfold C GrindScalarCoeff.bigNum decodeBnFrame; dsimp only
+                  rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]; rfl
+                exact (C.unsat_pop_sem ctx fs fs' bs nFacts sp idN savedNBv.toNat hspPos hspLe
+                  hidLt hnfLe (Nat.lt_of_lt_of_le hsnLt hnfLe) hSavedN (hContra ctx) hKeep.2 hNewDec
+                  (fun i hi => if hlt : i < savedNBv.toNat then hKeep.1 i hlt
+                    else by rw [show i = savedNBv.toNat by omega]; exact hNewWf)
+                  ⟨hFsWf, hBsWf, hwf0, hinv0⟩).2.2
 
 /-- WP soundness of `lia_unsat_bn(cert, cwords, meta, facts, bstack, tmp)`. -/
 public theorem lia_unsat_bn_wp (Γ : Env)
@@ -2199,11 +2137,12 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                               have h : ms.getD 3 0#64 = 0#64 := by assumption
                               dsimp only [sp]; rw [h]; rfl
                             refine hQ 2#64 ms1 fs ts' mJ (Or.inr (Or.inr rfl)) (by omega) rfl
-                              hts'Len hmJ (fun h => absurd h (by decide))
-                              (fun _ ctx ⟨_, _, _, hinv0⟩ => unsat_root_false ctx _ nFacts _
-                                idBv.toNat hidLt (by rwa [show (ms.getD 3 0#64).toNat = 0 from hsp0]
-                                  at hinv0) (by rw [decodeBnFacts_getD _ _ _ _ _ _ (by omega)]
-                                                exact hContra ctx))
+                              hts'Len hmJ (fun h => absurd h (by decide)) fun _ ctx hInv => by
+                                rw [GrindScalarCoeff.bnSemInv_eq] at hInv
+                                exact (GrindScalarCoeff.bigNum nVars maxFacts maxDepth maxLimbs ss
+                                  fstr (ms.getD 8 0#64).toNat (ms.getD 9 0#64).toNat).unsat_root_sem
+                                  ctx fs bs nFacts idBv.toNat hidLt hnfLe (hContra ctx)
+                                  (hsp0 ▸ hInv)
                         · tactic =>
                             have hspPos : 0 < sp :=
                               Nat.pos_of_ne_zero fun h0 => (by assumption : ms.getD 3 0#64 ≠ 0#64)
@@ -2219,28 +2158,20 @@ public theorem lia_unsat_bn_wp (Γ : Env)
                               rw [hmp3Eq, hms1Eq]
                             refine hQ 1#64 mp3 fs' ts' m3 (Or.inr (Or.inl rfl)) hmp3Len hfs'Len
                               hts'Len (by framecalc) (fun _ => ?_) (fun h => absurd h (by decide))
-                            have hCfg := bnMetaSameCfg_of_eq ms mp3 hmp3Len fun k hk h1 h3 h10 => by
-                              rw [hmp3Eq', getD_set_ne_lt (by simp; omega) (Ne.symm h3),
-                                getD_set_ne_lt (by simp; omega) (Ne.symm h1),
-                                getD_set_ne_lt (by omega) (Ne.symm h10)]
-                            have hmp1 : (mp3.getD 1 0#64).toNat = savedNBv.toNat + 1 := by
-                              rw [hmp3Eq', getD_set_ne_lt (by simp; omega) (by decide),
-                                getD_set_self_lt (by simp; omega)]
-                              exact bv64_add1_toNat _ (by omega)
-                            have hmp3s : (mp3.getD 3 0#64).toNat = sp - 1 := by
-                              rw [hmp3Eq', getD_set_self_lt (by simp; omega),
-                                BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; exact hspPos)]; rfl
+                            have ⟨_, hCfg, hmp1, hmp3s', hmp10'⟩ := bn_meta_pop_set13 ms ms1
+                              savedNBv hmsLen (by omega) (by omega) hspPos
+                              (fun k _ h10 => by rw [hms1Eq, getD0_set_ne _ _ _ _ h10])
+                            rw [← hmp3Eq] at hCfg hmp1 hmp3s' hmp10'
+                            have hmp3s : (mp3.getD 3 0#64).toNat = sp - 1 := by omega
                             have hmp10 : (mp3.getD 10 0#64).toNat =
                                 (ms.getD 10 0#64).toNat + 1 := by
-                              rw [hmp3Eq', getD_set_ne_lt (by simp; omega) (by decide),
-                                getD_set_ne_lt (by simp; omega) (by decide),
-                                getD_set_self_lt (by omega)]; exact bv64_add1_toNat _ (by omega)
+                              rw [hmp10', hms1Eq, getD0_set_self _ _ _ (by omega)]
+                              exact bv64_add1_toNat _ (by omega)
                             refine ⟨hCfg, by omega, by omega, by omega, by omega,
                               hmp1 ▸ hFsWf', ?_, fun ctx ⟨_, hbwf, hBwf, hSinv⟩ => ?_⟩
-                            · refine ⟨fun j hj => ?_, fun j k hjk hk => ?_⟩
-                              · rw [hmp3s] at hj; rw [hmp1]
-                                have := hBsBnd.2 j (sp - 1) hj (by omega); rw [hsnEq]; omega
-                              · rw [hmp3s] at hk; exact hBsBnd.2 j k hjk (by omega)
+                            · rw [hmp1, hmp3s, hsnEq]
+                              exact (GrindScalarCoeff.bnBStackBounds_pop bs fstr nFacts sp hspPos
+                                hBsBnd).2
                             unfold BnSemInv; dsimp only; rcases hCfg with ⟨_, hm0, hm2, hm4, hm5,
                               hm6, hm7, _, _⟩; rw [hm0, hm2, hm4, hm5, hm6, hm7, hmp1, hmp3s]
                             exact ⟨hFsWf', fun j hj => hbwf j (by omega), hPopSem ctx ⟨hBwf, hSinv⟩⟩

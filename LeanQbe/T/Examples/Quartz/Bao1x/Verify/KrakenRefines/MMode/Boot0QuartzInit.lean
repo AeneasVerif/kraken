@@ -30,7 +30,7 @@ ZERO dependency on `Verify/Boot0/`:
      `qCramAxiSoc`, and `qBaochip1xSiliconWrap` that `Boot0QuartzInitState` yields
      `coreuserVex = 0x18#8` (`Boot0`) on both current and closed-loop next cycles!
    - On-chip M1 `IrqArray13` (`irqBanks[13]`, bank `9`): `edgeTriggered = polarity = enable =
-     0xFFFF#16`.
+     0xFFFF#16`, `aon.pending = 0x0000#16` (post-`tickAon` clear).
    - On-chip M1 `CramsocTimer` (`timer0`, bank `28`): `load = 0`, `reload = 350_000`, `en = 1`,
      `enable = 0`.
    - Core/SoC hygiene: `DebugAclkIdle`, `debugResetSync = 0`, `BothAdaptersHwInv`,
@@ -172,11 +172,15 @@ directly over Baochip-1x's live Quartz state `Baochip1xState.interp`. -/
   cu.pipe.invertPriv1 = 0#1 ∧
   cu.pipe.coreuserVex = BOOT0_COREUSER_VEX_BOOT0 ∧
   (fdreOf q).1 = 0#1 ∧
-  -- (3) On-chip M1 `IrqArray13` (`irqBanks[13]`, bank 9, `cpuIrqBit = 13`)
+  -- (3) On-chip M1 `IrqArray13` (`irqBanks[13]`, bank 9, `cpuIrqBit = 13`):
+  --     configured (`edgeTriggered = polarity = enable = 0xFFFF`) and quiescent
+  --     (`aon.pending = 0#16` after the `always_on` (`tickAon`) clear cycle, preventing
+  --     spurious IRQ 13 once `mstatus.mie = 1`).
   let b13 := QVec.getD IrqBankState.default (irqBanksOf q) 13
   b13.1.1.2.1 = 0xFFFF#16 ∧
   b13.1.1.2.2.1 = 0xFFFF#16 ∧
   b13.1.1.2.2.2.2.1 = 0xFFFF#16 ∧
+  b13.2.1.1 = 0#16 ∧
   -- (4) On-chip M1 `CramsocTimer` (`timer0`, bank 28: 1 ms @ 350 MHz, IRQ masked)
   let tm := cramsocTimerOf q
   tm.csr.load = 0#32 ∧
@@ -198,6 +202,64 @@ unpacking of a raw silicon flip-flop vector `a : BitVec Baochip1xState.size`. -/
     (invBit : Fin Baochip1xState.size → Bool)
     (a : BitVec Baochip1xState.size) : Prop :=
   Boot0QuartzInitState (unpackSiliconState hBij invBit a)
+
+/-- Concrete zero-hypothesis inhabitance witness for `Boot0QuartzInitState` (`<= std3`). -/
+public theorem Boot0QuartzInitState.exists_inhabitant : ∃ q, Boot0QuartzInitState q := by
+  let csrF : CsrFileRec :=
+    { (CsrFileRec.ofQ CsrFile.default) with
+        privilege := PrivMode.machine
+        mstatus   := { (CsrFileRec.ofQ CsrFile.default).mstatus with mie := 1#1 }
+        satp      := { mode := 0#1, asid := 0#9, ppn := 0#22 }
+        mTrap     := { (CsrFileRec.ofQ CsrFile.default).mTrap with
+                         tvecBase := BOOT0_MTVEC_ADDR.extractLsb' 2 30
+                         tvecMode := BOOT0_MTVEC_ADDR.extractLsb' 0 2 }
+        irqCsrs   := { (CsrFileRec.ofQ CsrFile.default).irqCsrs with
+                         mie := 4#3, mExtIrqMask := BOOT0_IRQARRAY13_BIT } }
+  let cu : CoreUserState :=
+    { (CoreUserState.ofQ CoreUserState.qtype.default) with
+        csr  := { (CoreUserState.ofQ CoreUserState.qtype.default).csr with
+                    control := 1#2, mapLo := boot0CoreUserMapLo,
+                    mapHi := boot0CoreUserMapHi, userValue := boot0CoreUserUserVal }
+        cam  := { lut := boot0CoreUserLut, users := boot0CoreUserUsers,
+                  fallbackUser := boot0CoreUserFallback }
+        pipe := { (CoreUserState.ofQ CoreUserState.qtype.default).pipe with
+                    enable1 := 1#1, invertPriv1 := 0#1,
+                    coreuserVex := BOOT0_COREUSER_VEX_BOOT0 } }
+  let b13 : IrqBankState.interp :=
+    qupd(IrqBankState.default with
+      aclk.csr.edgeTriggered := 0xFFFF#16,
+      aclk.csr.polarity := 0xFFFF#16,
+      aclk.csr.enable := 0xFFFF#16)
+  let tm : CramsocTimerState :=
+    { (CramsocTimerState.ofQ CramsocTimerState.qtype.default) with
+        csr := { (CramsocTimerState.ofQ CramsocTimerState.qtype.default).csr with
+                   load := 0#32, reload := BOOT0_TIMER0_RELOAD, en := 1#1, enable := 0#1 } }
+  let rst : ResetStatusState :=
+    { (ResetStatusState.ofQ ResetStatusState.qtype.default) with
+        latchedValue := BOOT0_RESET_PC }
+  let q0 := Baochip1xState.default
+  let q : Baochip1xState.interp :=
+    qupd(q0 with
+      vexCore.cpuAclk.csrTrap.file := csrF.toQ,
+      soc.csrSubsys.coreUser := cu.toQ,
+      soc.csrSubsys.irqBanks := QVec.modify (irqBanksOf q0) 13 (fun _ => b13),
+      soc.csrSubsys.cramsocTimer := tm.toQ,
+      soc.csrSubsys.resetStatus := rst.toQ)
+  have hB13 : QVec.getD IrqBankState.default (irqBanksOf q) 13 = b13 := rfl
+  have hCu : coreUserOf q = cu := CoreUserState.ofQ_toQ _
+  have hTm : cramsocTimerOf q = tm := CramsocTimerState.ofQ_toQ _
+  have hRst : resetStatusOf q = rst := ResetStatusState.ofQ_toQ _
+  have hBr : CsrBridgeHwInv (csrBridgeOf q) :=
+    ⟨trivial, rfl, rfl, fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
+  refine ⟨q, rfl, rfl, rfl, rfl, rfl, rfl, by decide, by decide,
+    by rw [hCu], by rw [hCu], by rw [hCu], by rw [hCu],
+    by rw [hCu], by rw [hCu], by rw [hCu], by rw [hCu],
+    by rw [hCu], by rw [hCu], rfl,
+    by rw [hB13]; rfl, by rw [hB13]; rfl, by rw [hB13]; rfl, by rw [hB13]; rfl,
+    by rw [hTm], by rw [hTm], by rw [hTm], by rw [hTm],
+    ⟨⟨⟨rfl, rfl, rfl, rfl⟩, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, rfl, ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl⟩⟩,
+    rfl, ⟨fun h => absurd h (by decide), trivial, fun h => absurd h (by decide), trivial⟩,
+    hBr, by rw [hRst]⟩
 
 /-- Direct evaluation of live `CoreUser.qCoreUser` on the Boot0 8-entry ASID CAM with `rst = 0`,
 `satpAsid = 0#9`, `privilege = PrivMode.machine.toQ`:
@@ -252,7 +314,6 @@ public theorem qCoreUser_boot0_yields_0x18
       QType.default, QType.defaultStruct, QType.interp, QVec.getD, QVec.modify]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-set_option maxRecDepth 200000 in
 /-- Live `qCramAxiSoc` proof: whenever `coreUser` carries the Boot0 configuration and
 `coreUserExt.{satpAsid, privilege} = (0#9, PrivMode.machine.toQ)`, stepping `qCramAxiSoc` with
 `rst = 0#1` and `tickAclkPos = 1#1` drives `coreuserVex = 0x18#8` on the current output pin AND
@@ -301,9 +362,10 @@ public theorem qCramAxiSoc_boot0Init_coreuserVex_0x18
     generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
     generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
     generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
-      QType.defaultStruct]
+    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+    generalize CramAxiSocStateRec.qtype.default = dSt
+    generalize CramAxiSocOutRec.qtype.default = dOut
+    dsimp only [QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
     exact ⟨_, rfl, rfl, rfl, rfl, rfl, rfl⟩
   obtain ⟨csrIn, hCiRst, hCiAclk, hCiAsid, hCiPriv, hCsrSt, hCuOut⟩ := hSocWire
   generalize qCramAxiSoc.stepFn soc inp = socRes at hCsrSt hCuOut ⊢
@@ -499,7 +561,6 @@ public theorem siliconOutPAxiRready_projSiliconOut (out : Baochip1xOut.interp) :
   pAxiArHandshakeAt inps outs tAr addr ∧
   pAxiRHandshakeAt inps outs tR data resp
 
-set_option maxRecDepth 200000 in
 /-- Complete 5-channel Moore output projection of external M0 `p_axi_*` pins directly from
 `qBaochip1xSiliconWrap` to `adapter0.{wr,rd}`. -/
 public theorem qBaochip1xSiliconWrap_pAxi_all_pins
@@ -533,8 +594,10 @@ public theorem qBaochip1xSiliconWrap_pAxi_all_pins
     generalize (qRam1024x32Unmasked.step QType.interp QType.interpFn).interp = ramFn
     generalize (csrBridgeFn QType.interp QType.interpFn).interp = brFn
     generalize (qCsrSubsys.step QType.interp QType.interpFn).interp = csrFn
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, adapterCombOut]
+    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+    generalize CramAxiSocStateRec.qtype.default = dSt
+    generalize CramAxiSocOutRec.qtype.default = dOut
+    dsimp only [QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, adapterCombOut]
     exact ⟨rfl, rfl, rfl, rfl, rfl⟩
   have hOutWire :
       ∃ socIn : CramAxiSocIn.interp,
@@ -548,10 +611,9 @@ public theorem qBaochip1xSiliconWrap_pAxi_all_pins
     generalize (qCramAxiSoc.step QType.interp QType.interpFn).interp = fSoc
     generalize (Core.qVexRiscvCore.step QType.interp QType.interpFn).interp = fVex
     generalize (stepVexCacheSramsFn QType.interp QType.interpFn).interp = fSram
-    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,
-      QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt, QType.default,
-      QType.defaultStruct, Baochip1xOut, Baochip1xOutRec.qtype,
-      CramAxiSocOut, CramAxiSocOutRec.qtype]
+    dsimp only [QFns.interp, QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp]
+    generalize Baochip1xOutRec.qtype.default = dBOut
+    dsimp only [QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt]
     exact ⟨_, rfl⟩
   obtain ⟨socIn, hReqEq⟩ := hOutWire
   have hP := hSocPAxi (socOf q) socIn
@@ -806,9 +868,193 @@ public theorem siliconFunctionalPins_feedChipExtPeriphs (e : ExtSocPeriphsState)
     QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
   exact Iff.rfl
 
+/-- Boolean check for M0 external peripheral aperture `[0x4000_0000, 0x6000_0000)`. -/
+@[expose] public def isM0Addr (addr : BitVec 32) : Bool :=
+  decide (0x4000_0000 ≤ addr.toNat ∧ addr.toNat < 0x6000_0000)
+
+/-- Boolean check for M1 on-chip `qCsrSubsys` aperture `[0xE000_0000, 0xE004_0000)`. -/
+@[expose] public def isM1CsrAddr (addr : BitVec 32) : Bool :=
+  decide (0xE000_0000 ≤ addr.toNat ∧ addr.toNat < 0xE004_0000)
+
+/-- Extract the active byte/halfword/word lane from a 32-bit bus read word `w` at byte address
+`addr`, matching VexRiscv LSU `lsuLoadFormatBody` (`Arch/VexRiscv/Lsu.lean:140-146`) for all
+`LB`/`LBU`/`LH`/`LHU`/`LW` accesses. -/
+@[expose] public def extractLaneBits (w addr : BitVec 32) (bits : Nat) : BitVec bits :=
+  (w >>> (8 * (addr &&& 3#32).toNat)).setWidth bits
+
+public theorem extractLaneBits_aligned32 (w addr : BitVec 32) (hAl : addr &&& 3#32 = 0#32) :
+    extractLaneBits w addr 32 = w := by
+  unfold extractLaneBits
+  rw [hAl]
+  simp
+
+/-- Decode an AXI4-Lite M0 write `(addr, data, strb)` into the exact `Kraken.RISCV.MmioEvent`
+matching VexRiscv LSU byte-lane replication (`Lsu.lean:94-130`) and `Kraken.RISCV.MmioSem`:
+single-bit strobes (`1, 2, 4, 8`) log 8-bit `SB` with the active lane byte; aligned 2-bit strobes
+(`3, 12`) log 16-bit `SH` with the active halfword; full-word (`0xF`) and other strobes log
+32-bit `SW`. -/
+@[expose] public def m0WriteEvent (addr data : BitVec 32) (strb : BitVec 4) :
+    Kraken.RISCV.MmioEvent 32 :=
+  if strb == 0x1#4 then .write addr (data &&& 0xff#32) 8
+  else if strb == 0x2#4 then .write addr ((data >>> 8) &&& 0xff#32) 8
+  else if strb == 0x4#4 then .write addr ((data >>> 16) &&& 0xff#32) 8
+  else if strb == 0x8#4 then .write addr ((data >>> 24) &&& 0xff#32) 8
+  else if strb == 0x3#4 then .write addr (data &&& 0xffff#32) 16
+  else if strb == 0xc#4 then .write addr ((data >>> 16) &&& 0xffff#32) 16
+  else .write addr data 32
+
+public theorem m0WriteEvent_full (addr data : BitVec 32) :
+    m0WriteEvent addr data 0xF#4 = .write addr data 32 := rfl
+
+/-- Valid RISC-V `SB`/`SH`/`SW` byte-strobe mask (`lsuByteMask` outputs). -/
+@[expose] public def ValidRiscvStrb (strb : BitVec 4) : Prop :=
+  strb = 0x1#4 ∨ strb = 0x2#4 ∨ strb = 0x4#4 ∨ strb = 0x8#4 ∨
+  strb = 0x3#4 ∨ strb = 0xc#4 ∨ strb = 0xF#4
+
+/-- Valid RISC-V `SB`/`SH`/`SW` byte-strobe mask AND address-to-lane alignment matching VexRiscv
+LSU `lsuByteMask` (`Arch/VexRiscv/Lsu.lean:94-130`), ruling out mismatched `(addr, strb)` pairs
+where `applyStrb32` and `m0WriteEvent` would address different byte lanes:
+- `SB`: `(0x1, 0)`, `(0x2, 1)`, `(0x4, 2)`, `(0x8, 3)`
+- `SH`: `(0x3, 0)`, `(0xc, 2)`
+- `SW`: `(0xF, 0)`. -/
+@[expose] public def ValidRiscvWriteLane (addr : BitVec 32) (strb : BitVec 4) : Prop :=
+  (strb = 0x1#4 ∧ addr &&& 3#32 = 0#32) ∨
+  (strb = 0x2#4 ∧ addr &&& 3#32 = 1#32) ∨
+  (strb = 0x4#4 ∧ addr &&& 3#32 = 2#32) ∨
+  (strb = 0x8#4 ∧ addr &&& 3#32 = 3#32) ∨
+  (strb = 0x3#4 ∧ addr &&& 3#32 = 0#32) ∨
+  (strb = 0xc#4 ∧ addr &&& 3#32 = 2#32) ∨
+  (strb = 0xF#4 ∧ addr &&& 3#32 = 0#32)
+
+public theorem ValidRiscvWriteLane.validStrb {addr : BitVec 32} {strb : BitVec 4}
+    (h : ValidRiscvWriteLane addr strb) : ValidRiscvStrb strb := by
+  rcases h with ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ <;>
+    simp [ValidRiscvStrb]
+
+public theorem m0WriteEvent_bits32_iff {addr data : BitVec 32} {strb : BitVec 4}
+    (hV : ValidRiscvStrb strb) :
+    (∃ a v, m0WriteEvent addr data strb = .write a v 32) ↔ strb = 0xF#4 := by
+  rcases hV with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun h => by cases h⟩
+  · exact ⟨fun _ => rfl, fun _ => ⟨addr, data, rfl⟩⟩
+
+public theorem m0WriteEvent_bits32_lane_iff {addr data : BitVec 32} {strb : BitVec 4}
+    (hV : ValidRiscvWriteLane addr strb) :
+    (∃ a v, m0WriteEvent addr data strb = .write a v 32) ↔
+      strb = 0xF#4 ∧ addr &&& 3#32 = 0#32 := by
+  rcases hV with ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ |
+    ⟨rfl, hAl⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun ⟨_, _, h⟩ => by simp [m0WriteEvent] at h, fun ⟨h, _⟩ => by cases h⟩
+  · exact ⟨fun _ => ⟨rfl, hAl⟩, fun _ => ⟨addr, data, rfl⟩⟩
+
+/-- Exact byte/halfword/word lane coherence between `applyStrb32` (in `ExtSocPeriphsState.regs`)
+and `m0WriteEvent` (in `ExtSocPeriphsState.m0Log`) for every lane-aligned `SB`/`SH`/`SW` write. -/
+public theorem m0WriteEvent_lane_matches_applyStrb32 (oldVal data addr : BitVec 32)
+    (strb : BitVec 4) (hLane : ValidRiscvWriteLane addr strb) :
+    ∃ v w, m0WriteEvent addr data strb = .write addr v w ∧
+      extractLaneBits (applyStrb32 oldVal data strb) addr w = v.setWidth w := by
+  have hBit8 : ∀ (x y : BitVec 8), (∀ i < 8, x.getLsbD i = y.getLsbD i) → x = y := fun x y h =>
+    BitVec.eq_of_getLsbD_eq h
+  have hBit16 : ∀ (x y : BitVec 16), (∀ i < 16, x.getLsbD i = y.getLsbD i) → x = y := fun x y h =>
+    BitVec.eq_of_getLsbD_eq h
+  rcases hLane with ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ | ⟨rfl, hAl⟩ |
+    ⟨rfl, hAl⟩
+  · refine ⟨data &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.mul_zero,
+      show (0x1#4 : BitVec 4).getLsbD 0 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      Nat.zero_add, show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 8) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (1#32 : BitVec 32).toNat = 1 from rfl,
+      show (0x2#4 : BitVec 4).getLsbD 1 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 1 + i < 8) by omega, show 8 * 1 + i - 8 < 8 by omega,
+      show 8 + (8 * 1 + i - 8) = 8 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 16) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (2#32 : BitVec 32).toNat = 2 from rfl,
+      show (0x4#4 : BitVec 4).getLsbD 2 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 2 + i < 8) by omega, show ¬(8 * 2 + i - 8 < 8) by omega,
+      show 8 * 2 + i - 8 - 8 < 8 by omega, show 16 + (8 * 2 + i - 8 - 8) = 16 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨(data >>> 24) &&& 0xff#32, 8, rfl, hBit8 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (3#32 : BitVec 32).toNat = 3 from rfl,
+      show (0x8#4 : BitVec 4).getLsbD 3 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 3 + i < 8) by omega, show ¬(8 * 3 + i - 8 < 8) by omega,
+      show ¬(8 * 3 + i - 8 - 8 < 8) by omega,
+      show 8 * 3 + i - 8 - 8 - 8 < 8 by omega,
+      show 24 + (8 * 3 + i - 8 - 8 - 8) = 24 + i by omega,
+      show (0xff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 8, (0xff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+  · refine ⟨data &&& 0xffff#32, 16, rfl, hBit16 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (0#32 : BitVec 32).toNat = 0 from rfl, Nat.mul_zero, Nat.zero_add,
+      show (0x3#4 : BitVec 4).getLsbD 0 = true by decide,
+      show (0x3#4 : BitVec 4).getLsbD 1 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show (0xffff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 16, (0xffff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+    by_cases h8 : i < 8
+    · simp [h8]
+    · simp [h8, show i - 8 < 8 by omega, show 8 + (i - 8) = i by omega]
+  · refine ⟨(data >>> 16) &&& 0xffff#32, 16, rfl, hBit16 _ _ fun i hi => ?_⟩
+    unfold extractLaneBits applyStrb32; rw [hAl]
+    simp only [show (2#32 : BitVec 32).toNat = 2 from rfl,
+      show (0xc#4 : BitVec 4).getLsbD 2 = true by decide,
+      show (0xc#4 : BitVec 4).getLsbD 3 = true by decide, ↓reduceIte,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', BitVec.getLsbD_and, hi, decide_true, Bool.true_and,
+      show ¬(8 * 2 + i < 8) by omega, show ¬(8 * 2 + i - 8 < 8) by omega,
+      show (0xffff#32 : BitVec 32).getLsbD i = true from
+        (by revert i hi; decide : ∀ k < 16, (0xffff#32 : BitVec 32).getLsbD k = true) i hi,
+      Bool.and_true]
+    by_cases h8 : i < 8
+    · simp [show 8 * 2 + i - 8 - 8 < 8 by omega, show 16 + (8 * 2 + i - 8 - 8) = 16 + i by omega]
+    · simp [show ¬(8 * 2 + i - 8 - 8 < 8) by omega, show 8 * 2 + i - 8 - 8 - 8 < 8 by omega,
+        show 24 + (8 * 2 + i - 8 - 8 - 8) = 16 + i by omega]
+  · refine ⟨data, 32, rfl, ?_⟩
+    rw [applyStrb32_full, extractLaneBits_aligned32 _ _ hAl]; rfl
+
+public theorem m0WriteEvent_is_write (addr data : BitVec 32) (strb : BitVec 4) :
+    ∃ v w, m0WriteEvent addr data strb = .write addr v w := by
+  unfold m0WriteEvent
+  repeat (first | exact ⟨_, _, rfl⟩ | split)
+
 /-- Deterministic single-cycle step of `ExtSocPeriphsState` on M0 command `cmd`.
 Supports both simultaneous `AW+W` and decoupled `AW`-then-`W` / `W`-then-`AW` AXI4-Lite writes,
-updating `regs` via `applyStrb32` and prepending committed `Kraken.RISCV.MmioEvent`s to `m0Log`. -/
+updating `regs` via `applyStrb32` and prepending committed `Kraken.RISCV.MmioEvent`s (using
+`m0WriteEvent` for exact `SB`/`SH`/`SW` width and lane decoding; AXI4-Lite reads lack an `arsize`
+channel and always log the full 32-bit `rdata` word, refined against Kraken 8/16/32-bit
+lane-extracted reads by `SocStepView.M0EventRefines`/`M0LogRefines`). -/
 @[expose] public def ExtSocPeriphsState.step (e : ExtSocPeriphsState) (cmd : ExtSocPeriphsCmd) :
     ExtSocPeriphsState :=
   let awFire : Bool := (!e.awPending && e.bValid == 0#1) && (cmd.awValid == 1#1)
@@ -841,7 +1087,7 @@ updating `regs` via `applyStrb32` and prepending committed `Kraken.RISCV.MmioEve
     else if e.rValid == 1#1 && cmd.rReady == 1#1 then 0#1
     else e.rValid
   let rData' : BitVec 32 := if arFire then rdVal else e.rData
-  let log1 := if wrCommit then MmioEvent.write effAwAddr effWData 32 :: e.m0Log else e.m0Log
+  let log1 := if wrCommit then m0WriteEvent effAwAddr effWData effWStrb :: e.m0Log else e.m0Log
   let log2 := if arFire   then MmioEvent.read  cmd.arAddr rdVal 32 :: log1 else log1
   { regs := regs', readResp := e.readResp
   , awPending := awPending', awAddr := awAddr'
@@ -857,7 +1103,11 @@ public theorem ExtSocPeriphsStep.exists_next (cmd : ExtSocPeriphsCmd) (e : ExtSo
     ∃ e', ExtSocPeriphsStep cmd e e' :=
   ⟨e.step cmd, rfl⟩
 
-/-- External M0 peripheral register state matches `EarlyInitComplete` after `boot0` init. -/
+/-- External M0 peripheral state matches `EarlyInitComplete` after `boot0` init:
+the 17 un-overwritten peripheral registers hold their exact initialized values in `e.regs`,
+while the 3 regions subsequently overwritten by SHA-512 KAT and post-KAT UART setup before
+`0x6000_44b4` (`udmaCtrl`, 32 `sceramTables` words, `combohashFunc`) are witnessed in `e.m0Log`
+(matching `ExtHwInitOnPins` and `Boot0.EarlyInitComplete`). -/
 public structure ExtSocPeriphsInitialized
     (sceramWord : Fin 428 → BitVec 32 × BitVec 32) (e : ExtSocPeriphsState) : Prop where
   rrcSecMode     : e.regs M0_RRC_BASE = BOOT0_RRC_SECURITY_MODE
@@ -868,7 +1118,7 @@ public structure ExtSocPeriphsInitialized
   sysctrlPllCtl  : e.regs (M0_SYSCTRL_BASE + 0x0ac#32) = 0x0053#32
   aoSysctrlPmu0  : e.regs (M0_AO_SYSCTRL_BASE + 0x020#32) = 0x0842_0420#32
   aoSysctrlPmu1  : e.regs (M0_AO_SYSCTRL_BASE + 0x024#32) = 0x0000_0002#32
-  udmaCtrl       : e.regs M0_UDMA_CTRL_BASE = 0#32
+  udmaCtrl       : MmioEvent.write M0_UDMA_CTRL_BASE 0#32 32 ∈ e.m0Log
   duartDiv       : e.regs (M0_DUART_BASE + 0x0c#32) = 48#32
   duartCtrl      : e.regs (M0_DUART_BASE + 0x04#32) = 1#32
   sram0Wait      : e.regs (M0_CORESUB_SRAMTRM_BASE + 0x00c#32) = 0x8#32
@@ -877,60 +1127,99 @@ public structure ExtSocPeriphsInitialized
   sensorcMask    : e.regs (M0_SENSORC_BASE + 0x04c#32) = 0x1ff#32
   meshKey0       : e.regs (M0_MESH_BASE + 0x000#32) = 0xa5a5_a5a5#32
   meshKey1       : e.regs (M0_MESH_BASE + 0x004#32) = 0x5a5a_5a5a#32
-  sceramTables   : ∀ i : Fin 428, e.regs (wordAlign32 (sceramWord i).1) = (sceramWord i).2
-  combohashFunc  : e.regs (M0_COMBOHASH_BASE + 0x000#32) = 0xff#32
+  sceramTables   : ∀ i : Fin 428,
+                     MmioEvent.write (sceramWord i).1 (sceramWord i).2 32 ∈ e.m0Log
+  combohashFunc  : MmioEvent.write (M0_COMBOHASH_BASE + 0x000#32) 0xff#32 32 ∈ e.m0Log
   combohashAr    : e.regs (M0_COMBOHASH_BASE + 0x004#32) = 0x5a#32
 
-/-- Construct a `Kraken.RISCV.MmioEnv 32` oracle whose M0 read responses at ISA step `tick`
-match the physical `ExtSocPeriphsState` trace at cycle `tickToCycle tick`. -/
+/-- Construct a `Kraken.RISCV.MmioEnv 32` oracle whose reads at ISA step `tick` route:
+- M1 on-chip `qCsrSubsys` (`[0xE000_0000, 0xE004_0000)`, e.g. `CoreUser`, `Timer0`) to `m1Read`,
+- M0 external `p_axi_*` (`[0x4000_0000, 0x6000_0000)`) to `ExtSocPeriphsState` at cycle
+  `tickToCycle tick` with VexRiscv LSU byte-lane shift (`extractLaneBits`),
+- Other unmapped IO addresses to `0#bits`. -/
 @[expose] public def extSocPeriphsMmioEnv
     (extTrace : Nat → ExtSocPeriphsState) (tickToCycle : Nat → Nat)
-    (extMipFn : Nat → BitVec 32 := fun _ => 0#32) : MmioEnv 32 where
+    (extMipFn : Nat → BitVec 32 := fun _ => 0#32)
+    (m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits := fun _ _ bits => 0#bits) :
+    MmioEnv 32 where
   mmioRead := fun tick addr bits =>
-    let e := extTrace (tickToCycle tick)
-    (e.readResp e.regs addr).setWidth bits
+    if isM1CsrAddr addr then m1Read tick addr bits
+    else if isM0Addr addr then
+      let e := extTrace (tickToCycle tick)
+      extractLaneBits (e.readResp e.regs addr) addr bits
+    else 0#bits
   extMip := extMipFn
 
+private theorem isM1CsrAddr_false_of_isM0Addr {addr : BitVec 32} (h : isM0Addr addr = true) :
+    isM1CsrAddr addr = false := by
+  unfold isM0Addr at h
+  unfold isM1CsrAddr
+  have hM0 := of_decide_eq_true h
+  exact decide_eq_false (by omega)
+
 /-- **`ExtSocPeriphs_matches_MmioEnv` (`<= std3`):**
-Whenever `ExtSocPeriphsStep cmd (extTrace t) (extTrace (t + 1))` accepts an M0 read request
-(`arValid = 1#1` with idle `rValid = 0#1` and no simultaneous write commit) at cycle
+Whenever `ExtSocPeriphsStep cmd (extTrace t) (extTrace (t + 1))` steps at cycle
 `t = tickToCycle tick`:
-1. The physical `p_axi_r` data word latched into `(extTrace (t + 1)).pAxiRsp.r.data` equals
-   `(extSocPeriphsMmioEnv extTrace tickToCycle extMipFn).mmioRead tick cmd.arAddr 32` bit-for-bit,
-2. `(extTrace (t + 1)).m0Log` prepends the exact `Kraken.RISCV.MmioEvent.read` event;
-and whenever a write commits (`awPending/awFire` + `wPending/wFire` with `bValid = 0#1` and
-`arValid = 0#1`), `(extTrace (t + 1)).m0Log` prepends the exact `Kraken.RISCV.MmioEvent.write`
-event and updates `regs` at `wordAlign32 effAwAddr` via `applyStrb32`! -/
+1. On an accepted M0 read (`isM0Addr cmd.arAddr`, `arValid = 1#1`, `rValid = 0#1`, no write
+   commit), `extractLaneBits (e'.pAxiRsp.r.data) cmd.arAddr bits` equals `env.mmioRead tick
+   cmd.arAddr bits` for every access width `bits` (`8`/`16`/`32`), with direct word equality for
+   word-aligned `LW` and exact `MmioEvent.read` logging,
+2. On any M1 `qCsrSubsys` read (`isM1CsrAddr addr`), `env.mmioRead tick addr bits = m1Read tick
+   addr bits`,
+3. On any committed M0 write (`bValid = 0#1`, `arValid = 0#1`), `regs` updates via `applyStrb32`
+   and `m0Log` prepends the exact strobe-decoded `m0WriteEvent` (`SB`/`SH`/`SW`)! -/
 public theorem ExtSocPeriphs_matches_MmioEnv
     (extTrace : Nat → ExtSocPeriphsState) (tickToCycle : Nat → Nat)
-    (extMipFn : Nat → BitVec 32) (tick : Nat) (cmd : ExtSocPeriphsCmd)
+    (extMipFn : Nat → BitVec 32)
+    (m1Read : Nat → BitVec 32 → (bits : Nat) → BitVec bits)
+    (tick : Nat) (cmd : ExtSocPeriphsCmd)
     (hStep : ExtSocPeriphsStep cmd
       (extTrace (tickToCycle tick)) (extTrace (tickToCycle tick + 1))) :
     let t := tickToCycle tick
     let e := extTrace t
     let e' := extTrace (t + 1)
-    let env := extSocPeriphsMmioEnv extTrace tickToCycle extMipFn
-    (e.rValid = 0#1 → cmd.arValid = 1#1 → e.awPending = false → cmd.awValid = 0#1 →
+    let env := extSocPeriphsMmioEnv extTrace tickToCycle extMipFn m1Read
+    (isM0Addr cmd.arAddr = true → e.rValid = 0#1 → cmd.arValid = 1#1 →
+      e.awPending = false → cmd.awValid = 0#1 →
       qget(e'.pAxiRsp.r.valid) = 1#1 ∧
-      qget(e'.pAxiRsp.r.data) = env.mmioRead tick cmd.arAddr 32 ∧
-      e'.m0Log = MmioEvent.read cmd.arAddr (env.mmioRead tick cmd.arAddr 32) 32 :: e.m0Log) ∧
+      (∀ bits : Nat,
+        extractLaneBits qget(e'.pAxiRsp.r.data) cmd.arAddr bits =
+          env.mmioRead tick cmd.arAddr bits) ∧
+      (cmd.arAddr &&& 3#32 = 0#32 →
+        qget(e'.pAxiRsp.r.data) = env.mmioRead tick cmd.arAddr 32) ∧
+      e'.m0Log = MmioEvent.read cmd.arAddr qget(e'.pAxiRsp.r.data) 32 :: e.m0Log) ∧
+    (∀ addr bits, isM1CsrAddr addr = true →
+      env.mmioRead tick addr bits = m1Read tick addr bits) ∧
     (e.bValid = 0#1 → cmd.arValid = 0#1 →
       ((e.awPending = true ∧ e.wPending = false ∧ cmd.wValid = 1#1) →
         qget(e'.pAxiRsp.b.valid) = 1#1 ∧
         e'.regs (wordAlign32 e.awAddr) =
           applyStrb32 (e.regs (wordAlign32 e.awAddr)) cmd.wData cmd.wStrb ∧
-        e'.m0Log = MmioEvent.write e.awAddr cmd.wData 32 :: e.m0Log) ∧
+        e'.m0Log = m0WriteEvent e.awAddr cmd.wData cmd.wStrb :: e.m0Log) ∧
       ((e.awPending = false ∧ e.wPending = false ∧ cmd.awValid = 1#1 ∧ cmd.wValid = 1#1) →
         qget(e'.pAxiRsp.b.valid) = 1#1 ∧
         e'.regs (wordAlign32 cmd.awAddr) =
           applyStrb32 (e.regs (wordAlign32 cmd.awAddr)) cmd.wData cmd.wStrb ∧
-        e'.m0Log = MmioEvent.write cmd.awAddr cmd.wData 32 :: e.m0Log)) := by
+        e'.m0Log = m0WriteEvent cmd.awAddr cmd.wData cmd.wStrb :: e.m0Log)) := by
   dsimp only [ExtSocPeriphsStep] at hStep
-  refine ⟨?_, ?_⟩
-  · intro hRv hAr hAwP hAwV
+  refine ⟨?_, ?_, ?_⟩
+  · intro hM0 hRv hAr hAwP hAwV
+    have hNotM1 := isM1CsrAddr_false_of_isM0Addr hM0
     rw [hStep]
-    simp [ExtSocPeriphsState.step, ExtSocPeriphsState.pAxiRsp, extSocPeriphsMmioEnv,
-      hRv, hAr, hAwP, hAwV, QPath.get, QType.structGetAt]
+    refine ⟨?_, ?_, ?_, ?_⟩
+    · simp [ExtSocPeriphsState.step, ExtSocPeriphsState.pAxiRsp,
+        hRv, hAr, hAwP, hAwV, QPath.get, QType.structGetAt]
+    · intro bits
+      simp [ExtSocPeriphsState.step, ExtSocPeriphsState.pAxiRsp, extSocPeriphsMmioEnv,
+        hM0, hNotM1, hRv, hAr, hAwP, hAwV, QPath.get, QType.structGetAt]
+    · intro hAl
+      simp [ExtSocPeriphsState.step, ExtSocPeriphsState.pAxiRsp, extSocPeriphsMmioEnv,
+        hM0, hNotM1, hRv, hAr, hAwP, hAwV, QPath.get, QType.structGetAt,
+        extractLaneBits_aligned32 _ _ hAl]
+    · simp [ExtSocPeriphsState.step, ExtSocPeriphsState.pAxiRsp,
+        hRv, hAr, hAwP, hAwV, QPath.get, QType.structGetAt]
+  · intro addr bits hM1
+    simp [extSocPeriphsMmioEnv, hM1]
   · intro hBv hAr
     refine ⟨?_, ?_⟩
     · rintro ⟨hAwP, hWP, hWV⟩

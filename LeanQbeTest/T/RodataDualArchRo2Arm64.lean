@@ -21,6 +21,8 @@ meta import Lean
 meta import LeanQbeTest.T.RodataDualArchRo2Common
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Rega
+import LeanQbe.T.RegaFlat
+import LeanQbe.T.RegaFlatLemmas
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.Native.ByteSemRo
@@ -54,9 +56,6 @@ private def armCode : List _root_.Directive :=
 
 private theorem arm_lower_ok :
     Rega.lowerFn Arm64.armIsa armHints {} lookupAndMixFn [] = .ok armOrigCode := rfl
-
-private def lookupAndMixFlatFn : TFlatFn :=
-  ⟨lookupAndMixFn.name, lookupAndMixFn.as, lookupAndMixFn.rs, reifyFunc lookupAndMixFn.body⟩
 
 /-- `Rega.lowerFlatFn` produces the exact same AArch64 directives as `Rega.lowerFn`. -/
 private theorem arm_flat_parity :
@@ -124,7 +123,7 @@ public theorem armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : armBuilt im
     hconfBase ins ((Bool.and_eq_true _ _).mp ((Bool.and_eq_true _ _).mp hdom).1).1
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true := by
     have hloaded := Arm64.Native.arm64RoHostOfBuild_loaded ["lookup_and_mix"] armCode roDefs
-      img ablob hbuild 0 (by change 0 + img.text.size < 2 ^ 64; omega)
+      img ablob hbuild 0 (by decide) (by change 0 + img.text.size < 2 ^ 64; omega)
     exact hloaded.2.2.1
   change img.Spec Arm64.Native.byteSemRo lookupDom "lookup_and_mix" lookupAbi lookupPost
   refine Arm64.Native.spec_byteSemRo_of_fnSpecRo
@@ -133,10 +132,10 @@ public theorem armRoImg_byteSemRo_spec {img : RoCodeImage} (hbuilt : armBuilt im
     (hostOf := Arm64.Native.arm64RoHostOfBuild ["lookup_and_mix"] armCode roDefs
       img ablob hbuild)
     harch hcr hrt hsz63 (by unfold maxNativeStack; decide) (by decide) (by decide) hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, hroOk⟩ :=
     Arm64.Native.arm64RoHostOfBuild_loaded ["lookup_and_mix"] armCode roDefs
-      img ablob hbuild baseAddr hfit
+      img ablob hbuild baseAddr halign hfit
   refine ⟨hprog, hlay, hcodeEnd, hload,
     Func.specRo (img.roStateAt baseAddr) (fun _ _ _ _ _ _ _ => False) lookupAndMix, ?_, ?_⟩
   · refine Arm64.armPostPair_lowerFn_tables_ro_correct (k₀ := 0)
@@ -163,30 +162,10 @@ private theorem armRoImg_nx_fault {img : RoCodeImage} (hbuilt : armBuilt img)
     ¬ Arm64.Native.byteStep1Ro img baseAddr
         ⟨s, baseAddr + Int64.ofNat img.rodataOff⟩ Q := by
   rcases hbuilt with ⟨⟨ablob, hbuild⟩, hbytes, _, _⟩
-  obtain ⟨_, _, _, _, _, _, hcr, hrt, _, _, _, _, _, _, _, _, _⟩ :=
+  obtain ⟨_, _, _, _, _, _, hcr, _, _, _, _, _, _, _, _, _, _⟩ :=
     Arm64.Native.assembleArm64RoCodeImage_spec ["lookup_and_mix"] armCode roDefs
       img ablob hbuild
-  have hroLt : img.rodataOff < img.text.size := by
-    have hlen : img.rodataList.length = 32 := by rw [hbytes]; decide
-    simp only [RoCodeImage.rodataList, RoCodeImage.rodataBytes, Array.length_toList] at hlen
-    change (img.text.extract img.rodataOff img.text.size).size = 32 at hlen
-    rw [ByteArray.size_extract] at hlen
-    omega
-  have h1 : (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat =
-      baseAddr.toUInt64.toNat + img.rodataOff := by
-    have hb : baseAddr.toBitVec.toNat = baseAddr.toUInt64.toNat := rfl
-    rw [Int64.toBitVec_add, Int64.toBitVec_ofNat', BitVec.toNat_add, BitVec.toNat_ofNat, hb]
-    omega
-  have hge : baseAddr.toUInt64.toNat + img.codeSize ≤
-      (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat := by
-    change baseAddr.toUInt64.toNat + img.codeSize ≤
-      (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat
-    omega
-  have hlt : (baseAddr + Int64.ofNat img.rodataOff).toUInt64.toNat <
-      baseAddr.toUInt64.toNat + img.text.size := by
-    change (baseAddr + Int64.ofNat img.rodataOff).toBitVec.toNat <
-      baseAddr.toUInt64.toNat + img.text.size
-    omega
+  obtain ⟨hge, hlt⟩ := roImg_nx_bounds hbytes hcr baseAddr hfit
   exact Arm64.Native.stepBRo_nx_fault hge hlt
 
 public def armElfInput : Asm.Elf64Input :=
@@ -194,17 +173,14 @@ public def armElfInput : Asm.Elf64Input :=
   | .ok packed, .ok lm => Arm64.AsmV2.toElf64InputRo lm packed
   | _, _ => default
 
-public def armElfBytes : ByteArray :=
-  match Asm.serializeElf64 armElfInput with
-  | .ok bs => bs
-  | .error _ => ByteArray.empty
+public def armElfBytes : ByteArray := roElfBytesOf armElfInput
 
 #guard (Asm.serializeElf64 armElfInput).isOk
 
 public theorem armElf_sound {bs : ByteArray}
     (hser : Asm.serializeElf64 armElfInput = .ok bs) :
     Nonempty (AsmV2.Elf64Sound.Elf64SoundWitness armElfInput bs) :=
-  AsmV2.Elf64Sound.serializeElf64_sound armElfInput bs hser
+  roElf_sound_of armElfInput hser
 
 #assert_std3 LeanQbeTest.T.RodataDualArchRo2.Arm64.arm_flat_parity
 #assert_std3 LeanQbeTest.T.RodataDualArchRo2.Arm64.armRoImg_byteSemRo_spec

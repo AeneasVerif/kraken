@@ -588,7 +588,7 @@ static bool lira_verify_eq_gcd_cand(LiraTableau *tab) {
     return false;
   }
   if (tab->limb_scr[8u] == BI_ZERO) { return false; }
-  tab->has_conflict = 1u;
+  lra_mark_conflict_at(tab, tab->decision_level);
   tab->has_gcd_conflict = 1u;
   tab->gcd_div_bi = g;
   tab->conflict_basic_var = LIRA_NONE;
@@ -640,7 +640,7 @@ bool lira_check_direct_eq_gcd(LiraTableau *tab) {
             !lira_accum_orig_provenance(tab, tab->lb_hyp[v], one_w)) {
           return false;
         }
-        tab->has_conflict = 1u;
+        lra_mark_conflict_at(tab, tab->decision_level);
         tab->has_gcd_conflict = 1u;
         tab->gcd_div_bi = BI_ONE;
         tab->conflict_basic_var = v;
@@ -769,6 +769,25 @@ u64 lira_bb_solve(LiraBbState *bb) {
   bb->last_nodes_explored = 0u;
   tab->has_gcd_conflict = 0u;
   tab->gcd_div_bi = BI_ZERO;
+
+  if (tab->idl_mode != 0u) {
+    u64 rc_idl = lra_simplex_check(tab, bb->max_pivots);
+    if (rc_idl == LIRA_UNKNOWN) { return LIRA_UNKNOWN; }
+    if (rc_idl == LIRA_UNSAT) {
+      u32 leaf_idl = lira_bb_record_leaf(bb);
+      if (leaf_idl == LIRA_NONE || !lira_bb_compact_postorder(bb, leaf_idl)) {
+        return LIRA_UNKNOWN;
+      }
+      return LIRA_UNSAT;
+    }
+    if (tab->idl_mode != 0u) {
+      if (lra_idl_can_keep_int_model(tab)) {
+        if (!lra_materialize_model(tab)) { return LIRA_UNKNOWN; }
+        return LIRA_SAT;
+      }
+      if (!lra_idl_fallback_to_tableau(tab)) { return LIRA_UNKNOWN; }
+    }
+  }
 
   u32 base_lvl = tab->decision_level;
   if (lira_check_direct_eq_gcd(tab)) {

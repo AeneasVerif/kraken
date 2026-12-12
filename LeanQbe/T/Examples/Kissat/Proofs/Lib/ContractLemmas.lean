@@ -26,22 +26,6 @@ public theorem PureContract.toSpec_xfree {as rs : List Ty} (K : PureContract as 
     K.toSpec.XFree :=
   fun _ _ _ _ _ h => h
 
-private theorem PureContract.det_xfree {as rs : List Ty} (f : Tup Val as → Tup Val rs) :
-    (PureContract.det f).XFree :=
-  fun _ _ _ _ _ h => h
-
-private theorem PureContract.det_intro {as rs : List Ty} {f : Tup Val as → Tup Val rs}
-    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (hQ : Q (f args) m) :
-    PureContract.det f args m Q X :=
-  ⟨trivial, fun _ h => h ▸ hQ⟩
-
-private theorem PureContract.det_elim {as rs : List Ty} {f : Tup Val as → Tup Val rs}
-    {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
-    (h : PureContract.det f args m Q X) :
-    Q (f args) m :=
-  h.2 (f args) rfl
-
 public theorem PureContract.intro {as rs : List Ty} {K : PureContract as rs}
     {args : Tup Val as} {m : Mem 64} {Q : Post rs} {X : XPost}
     (hpre : K.pre args) (hQ : ∀ res, K.post args res → Q res m) :

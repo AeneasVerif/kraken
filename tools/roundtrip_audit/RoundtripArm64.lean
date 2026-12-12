@@ -21,19 +21,12 @@ import LeanQbeTest.T.HareCompileFixture
 # Batch AArch64 Assembly Roundtrip CLI Driver (`tools/roundtrip_audit/RoundtripArm64.lean`)
 
 Invoked via `lake env lean --run tools/roundtrip_audit/RoundtripArm64.lean <mode> ...`:
-1. `oracle1 <out_dir>`:
-   Compiles LeanQbe's built-in AArch64 baseline suites plus expanded Tier-0/1
-   clean targets (`Ed25519`, `X25519`, `P256Ecc`, `Sha512`, `Codecs`, `Hare`)
-   to AArch64 `.s`, parses each back through `Kraken.AArch64.Parser.parse`, lifts
-   to `TFlatFn`, recompiles under Profile A (`-O2`) and Profile B (`-O0` + `dceP`),
-   and emits `<out_dir>/oracle1_arm64.jsonl` + `.s` artifacts.
-2. `batch <manifest.tsv> <out_dir>`:
-   Reads `<fn_name>\t<raw_s_path>\t<ext_s_path>\t<abi_spec>` rows, runs
-   `Kraken.AArch64.Parser.parse` + `liftArmProgram` + Profile A/B compile, and emits
-   `<out_dir>/results.jsonl` + `<fn>_after_o2.s` / `<fn>_after_o0.s`.
-3. `census <out_dir>`:
-   Runs raw/inlined full-module parse+lift census across `Ed25519`, `X25519`,
-   `P256Ecc`, `Sha512`, `Codecs`, and `Hare`, emitting `<out_dir>/census_arm64.jsonl`.
+1. `oracle1 <out_dir>`: compiles LeanQbe's built-in AArch64 suites to `.s`, parses back via
+   `Kraken.AArch64.Parser.parse`, lifts to `TFlatFn`, recompiles under Profile A (`-O2`) and
+   Profile B (`-O0` + `dceP`), and emits `<out_dir>/oracle1_arm64.jsonl` + `.s` artifacts.
+2. `batch <manifest.tsv> <out_dir>`: processes `<fn>\t<raw_s>\t<ext_s>\t<abi>` rows into
+   `<out_dir>/results.jsonl` + `<fn>_after_{o2,o0}.s`.
+3. `census <out_dir>`: full-module parse+lift census emitted to `<out_dir>/census_arm64.jsonl`.
 -/
 
 set_option autoImplicit false
@@ -43,11 +36,13 @@ open LeanQbe.T LeanQbeTest.T.AsmLift LeanQbeTest.T.AsmLiftArm64
 private def profileBCfg : OptConfig :=
   { OptConfig.o0 with dceP := true, dcePRounds := 1 }
 
+private def boolJson (b : Bool) : String :=
+  if b then "true" else "false"
+
 private def parseAbiArg (fnName spec : String) : Option AbiSpec :=
   let s := spec.trimAscii.toString
   if s.isEmpty || s == "auto" then none
-  else
-    match s.splitOn ":" with
+  else match s.splitOn ":" with
     | [aStr, rStr] =>
       match aStr.toNat?, rStr.toNat? with
       | some na, some nr => some (mkArmPositionalAbi fnName na (nr > 0))
@@ -57,54 +52,48 @@ private def parseAbiArg (fnName spec : String) : Option AbiSpec :=
 private def countArmDirs (ds : List Directive) : Nat :=
   ds.foldl (fun acc d => match d with | .instr _ => acc + 1 | _ => acc) 0
 
+private def fnSigFields (suite : String) (fn : Fn) : List (String × String) :=
+  let isSub64 : Ty → Bool | .bits n => n < 64 | .bool => true | _ => false
+  let s64 := fn.as.any isSub64 || fn.rs.any isSub64
+  [ ("suite", jsonStr suite), ("fn", jsonStr fn.name), ("arch", jsonStr "aarch64")
+  , ("arg_count", toString fn.as.length), ("ret_count", toString fn.rs.length)
+  , ("multi_ret_truncated", boolJson (fn.rs.length > 1)), ("has_sub64_ty", boolJson s64) ]
+
 private def runOneAsmFile (fnName rawPath _extPath abiStr : String) (outDir : System.FilePath) :
     IO String := do
   let rawText ← IO.FS.readFile rawPath
   match ← parseArmAsm rawText with
   | .error e =>
     return jsonObj
-      [ ("fn", jsonStr fnName)
-      , ("arch", jsonStr "aarch64")
-      , ("raw_kraken_parsed", "false")
-      , ("raw_parse_error", jsonStr e)
-      , ("ext_parsed", "false")
-      , ("lifted", "false")
+      [ ("fn", jsonStr fnName), ("arch", jsonStr "aarch64"), ("raw_kraken_parsed", "false")
+      , ("raw_parse_error", jsonStr e), ("ext_parsed", "false"), ("lifted", "false")
       , ("error", jsonStr s!"parse: {e}") ]
   | .ok prog =>
-    let abi? := parseAbiArg fnName abiStr
-    match liftArmProgram fnName prog abi? with
+    let base :=
+      [ ("fn", jsonStr fnName), ("arch", jsonStr "aarch64"), ("raw_kraken_parsed", "true")
+      , ("raw_parse_error", jsonStr ""), ("ext_parsed", "true"), ("ext_op_count", "0") ]
+    match liftArmProgram fnName prog (parseAbiArg fnName abiStr) with
     | .error e =>
-      return jsonObj
-        [ ("fn", jsonStr fnName)
-        , ("arch", jsonStr "aarch64")
-        , ("raw_kraken_parsed", "true")
-        , ("raw_parse_error", jsonStr "")
-        , ("ext_parsed", "true")
-        , ("ext_op_count", "0")
-        , ("in_insns", toString (countArmInsns prog))
-        , ("lifted", "false")
-        , ("error", jsonStr s!"lift: {e}") ]
+      return jsonObj <| base ++
+        [("in_insns", toString (countArmInsns prog)), ("lifted", "false")
+        , ("error", jsonStr s!"lift: {e}")]
     | .ok lifted =>
       let o2Path := outDir / s!"{fnName}_after_o2.s"
       let o0Path := outDir / s!"{fnName}_after_o0.s"
+      let compileErr (stage e : String) :=
+        jsonObj
+          [ ("fn", jsonStr fnName), ("arch", jsonStr "aarch64"), ("raw_kraken_parsed", "true")
+          , ("ext_parsed", "true"), ("lifted", "true"), ("compiled", "false")
+          , ("error", jsonStr s!"{stage}: {e}") ]
       match compileArmFlat OptConfig.o2 lifted.fn, compileArmFlat profileBCfg lifted.fn with
       | .ok (dirsA, asmA, elfA), .ok (dirsB, asmB, _) =>
         IO.FS.writeFile o2Path asmA
         IO.FS.writeFile o0Path asmB
         let elfOk := match elfA with | .ok bs => !bs.isEmpty | .error _ => false
-        return jsonObj
-          [ ("fn", jsonStr fnName)
-          , ("arch", jsonStr "aarch64")
-          , ("raw_kraken_parsed", "true")
-          , ("raw_parse_error", jsonStr "")
-          , ("ext_parsed", "true")
-          , ("ext_op_count", "0")
-          , ("lifted", "true")
-          , ("wf_ok", if lifted.wfOk then "true" else "false")
-          , ("no_hlt_ok", if lifted.noHltOk then "true" else "false")
-          , ("elf_ok", if elfOk then "true" else "false")
-          , ("blocks", toString lifted.blocks)
-          , ("in_insns", toString lifted.inInsns)
+        return jsonObj <| base ++
+          [ ("lifted", "true"), ("wf_ok", boolJson lifted.wfOk)
+          , ("no_hlt_ok", boolJson lifted.noHltOk), ("elf_ok", boolJson elfOk)
+          , ("blocks", toString lifted.blocks), ("in_insns", toString lifted.inInsns)
           , ("lifted_insns", toString lifted.liftedInsns)
           , ("peak_live_regs", toString lifted.hints.peakLiveRegs)
           , ("stack_promoted", toString lifted.hints.stackSlotsPromoted)
@@ -112,47 +101,16 @@ private def runOneAsmFile (fnName rawPath _extPath abiStr : String) (outDir : Sy
           , ("out_o0_insns", toString (countArmDirs dirsB))
           , ("after_o2_path", jsonStr o2Path.toString)
           , ("after_o0_path", jsonStr o0Path.toString) ]
-      | .error e, _ =>
-        return jsonObj
-          [ ("fn", jsonStr fnName)
-          , ("arch", jsonStr "aarch64")
-          , ("raw_kraken_parsed", "true")
-          , ("ext_parsed", "true")
-          , ("lifted", "true")
-          , ("compiled", "false")
-          , ("error", jsonStr s!"compile_o2: {e}") ]
-      | _, .error e =>
-        return jsonObj
-          [ ("fn", jsonStr fnName)
-          , ("arch", jsonStr "aarch64")
-          , ("raw_kraken_parsed", "true")
-          , ("ext_parsed", "true")
-          , ("lifted", "true")
-          , ("compiled", "false")
-          , ("error", jsonStr s!"compile_o0: {e}") ]
-
-private def isSub64Ty : Ty → Bool
-  | .bits n => n < 64
-  | .bool => true
-  | _ => false
-
-private def hasSub64Sig (fn : Fn) : Bool :=
-  fn.as.any isSub64Ty || fn.rs.any isSub64Ty
+      | .error e, _ => return compileErr "compile_o2" e
+      | _, .error e => return compileErr "compile_o0" e
 
 private def ed25519ModInl : Module :=
   (Examples.Crypto.Ed25519.ed25519Mod.optInline 2000).optInline 2000
-
-private def x25519ModInl : Module :=
-  Examples.Crypto.X25519.x25519Mod.optInline 200
-
+private def x25519ModInl : Module := Examples.Crypto.X25519.x25519Mod.optInline 200
 private def p256EccModInl : Module :=
   (Examples.FiatCrypto.P256Ecc.p256EccMod.optInline 2000).optInline 2000
-
-private def sha512ModInl : Module :=
-  Examples.Crypto.Sha512.sha512Mod.optInline 200
-
-private def codecsModInl : Module :=
-  Examples.Codecs.codecsModule.optInline 200
+private def sha512ModInl : Module := Examples.Crypto.Sha512.sha512Mod.optInline 200
+private def codecsModInl : Module := Examples.Codecs.codecsModule.optInline 200
 
 private def ed25519LiftableNames : List String :=
   [ "fe_reduce5", "fe_sqr", "fe_sqr_n", "fe_mul_pt", "fe_add_pt", "fe_sub_pt"
@@ -160,18 +118,13 @@ private def ed25519LiftableNames : List String :=
   , "ed25519_scalar_reduce", "ed25519_scalar_muladd"
   , "ed25519_point_double_bytes", "ed25519_scalar_reduce_bytes"
   , "ed25519_point_add_bytes", "ed25519_scalar_muladd_bytes" ]
-
-private def x25519UniqueNames : List String :=
-  [ "fe_mul_a24", "fe_cswap2" ]
-
+private def x25519UniqueNames : List String := ["fe_mul_a24", "fe_cswap2"]
 private def p256EccLiftableNames : List String :=
   [ "p256_mul", "p256_sqr", "p256_add", "p256_sub", "p256_opp", "p256_selectznz"
   , "p256_fe_sqr_n", "p256_fe_inv", "p256_point_neg", "p256_point_double" ]
-
 private def sha512LiftableNames : List String :=
   [ "sha512_init_k", "sha512_init_iv", "sha512_store_be", "sha512_compress_w"
   , "sha512_compress", "sha512_compress_blocks", "sha512_finalize_tail" ]
-
 private def hareLiftableNames : List String :=
   [ "rune_roundtrip_store", "wrap_add_one", "shl_i32", "shl_u32_by_i32"
   , "slice_sum", "checked_div", "classify_div_res", "propagate_div"
@@ -179,135 +132,92 @@ private def hareLiftableNames : List String :=
   , "defer_return_order", "defer_scoped_yield", "defer_try_prop"
   , "nullable_deref_or", "uintptr_to_ptr", "safe_read"
   , "read_and_log", "entry", "hare_count" ]
-
-private def collectHareInlFns : List Module → List Fn
-  | [] => []
-  | m :: ms => (Module.optInline m 100).fns ++ collectHareInlFns ms
-
-private def collectHareRawFns : List Module → List Fn
-  | [] => []
-  | m :: ms => m.fns ++ collectHareRawFns ms
-
 private def megaParseSkipNames : List String :=
-  [ "ed25519_scalarmult", "ed25519_scalarmult_base_raw"
-  , "p256_point_add", "p256_scalarmult" ]
+  ["ed25519_scalarmult", "ed25519_scalarmult_base_raw", "p256_point_add", "p256_scalarmult"]
 
-private def filterByName (names : List String) (fns : List Fn) : List Fn :=
-  fns.filter fun f => names.contains f.name
+private def hareInlFns : List Fn :=
+  LeanQbeTest.T.HareCompileFixture.allCompiledHareMods.flatMap fun m => (m.optInline 100).fns
+
+private def filterByName (keep : Bool) (names : List String) (fns : List Fn) : List Fn :=
+  fns.filter fun f => names.contains f.name == keep
+
+private def tagSuite (s : String) (fs : List Fn) : List (String × Fn) :=
+  fs.map fun f => (s, f)
 
 private def oracle1SuiteFns : List (String × Fn) :=
-  let tag (s : String) (fs : List Fn) : List (String × Fn) := fs.map fun f => (s, f)
-  let hareFns := filterByName hareLiftableNames
-    (collectHareInlFns LeanQbeTest.T.HareCompileFixture.allCompiledHareMods)
-  tag "Litmus"
-    [ Examples.Litmus.tracer
-    , Examples.Litmus.ifelse
-    , Examples.Litmus.sumto
-    , Examples.Litmus.evenodd
-    , Examples.Litmus.nested
-    , Examples.Litmus.swap
-    , Examples.Litmus.spill10
-    , Examples.Litmus.inc
-    , Examples.Litmus.check ] ++
-  tag "Collatz" [Examples.Native.Collatz.collatzCheckFn] ++
-  tag "Curve25519"
-    [ Examples.Bignum.mul4x4Fn
-    , Examples.Bignum.addMod25519Fn
-    , Examples.Bignum.subMod25519Fn ] ++
-  tag "UnionFind" Examples.UnionFind.ufFns ++
-  tag "LratBytes" Examples.LratBytes.lratBytesFns ++
-  tag "LratTrim" Examples.LratTrim.lratTrimFns ++
-  tag "Ed25519" (filterByName ed25519LiftableNames ed25519ModInl.fns) ++
-  tag "X25519" (filterByName x25519UniqueNames x25519ModInl.fns) ++
-  tag "P256Ecc" (filterByName p256EccLiftableNames p256EccModInl.fns) ++
-  tag "Sha512" (filterByName sha512LiftableNames sha512ModInl.fns) ++
-  tag "Codecs" codecsModInl.fns ++
-  tag "Hare" hareFns
+  tagSuite "Litmus"
+    [ Examples.Litmus.tracer, Examples.Litmus.ifelse, Examples.Litmus.sumto
+    , Examples.Litmus.evenodd, Examples.Litmus.nested, Examples.Litmus.swap
+    , Examples.Litmus.spill10, Examples.Litmus.inc, Examples.Litmus.check ] ++
+  tagSuite "Collatz" [Examples.Native.Collatz.collatzCheckFn] ++
+  tagSuite "Curve25519"
+    [Examples.Bignum.mul4x4Fn, Examples.Bignum.addMod25519Fn, Examples.Bignum.subMod25519Fn] ++
+  tagSuite "UnionFind" Examples.UnionFind.ufFns ++
+  tagSuite "LratBytes" Examples.LratBytes.lratBytesFns ++
+  tagSuite "LratTrim" Examples.LratTrim.lratTrimFns ++
+  tagSuite "Ed25519" (filterByName true ed25519LiftableNames ed25519ModInl.fns) ++
+  tagSuite "X25519" (filterByName true x25519UniqueNames x25519ModInl.fns) ++
+  tagSuite "P256Ecc" (filterByName true p256EccLiftableNames p256EccModInl.fns) ++
+  tagSuite "Sha512" (filterByName true sha512LiftableNames sha512ModInl.fns) ++
+  tagSuite "Codecs" codecsModInl.fns ++
+  tagSuite "Hare" (filterByName true hareLiftableNames hareInlFns)
+
+private def censusSuiteFns : List (String × Fn) :=
+  let hareRaw := LeanQbeTest.T.HareCompileFixture.allCompiledHareMods.flatMap (·.fns)
+  tagSuite "Ed25519" (filterByName false ed25519LiftableNames ed25519ModInl.fns) ++
+  tagSuite "X25519" (filterByName true ["x25519_scalarmult", "x25519_bytes"] x25519ModInl.fns) ++
+  tagSuite "P256Ecc" (filterByName false p256EccLiftableNames p256EccModInl.fns) ++
+  tagSuite "Sha512" (filterByName false sha512LiftableNames sha512ModInl.fns) ++
+  tagSuite "HareRaw" hareRaw ++
+  tagSuite "Hare" (filterByName false hareLiftableNames hareInlFns)
 
 private def runOracle1 (outDir : System.FilePath) : IO UInt32 := do
   IO.FS.createDirAll outDir
   let mut jsonLines : Array String := #[]
   for (suite, fn) in oracle1SuiteFns do
     let key := s!"{suite}__{fn.name}"
-    let mRet := if fn.rs.length > 1 then "true" else "false"
-    let s64 := if hasSub64Sig fn then "true" else "false"
     match compileArmFn OptConfig.o2 fn with
     | .error e =>
-      jsonLines := jsonLines.push <| jsonObj
-        [ ("suite", jsonStr suite), ("fn", jsonStr fn.name), ("arch", jsonStr "aarch64")
-        , ("arg_count", toString fn.as.length), ("ret_count", toString fn.rs.length)
-        , ("multi_ret_truncated", mRet), ("has_sub64_ty", s64)
-        , ("lifted", "false"), ("error", jsonStr s!"emit_before: {e}") ]
+      jsonLines := jsonLines.push <| jsonObj <| fnSigFields suite fn ++
+        [("lifted", "false"), ("error", jsonStr s!"emit_before: {e}")]
     | .ok (dirs0, asm0) =>
       let beforePath := outDir / s!"{key}_before.s"
       IO.FS.writeFile beforePath asm0
-      let abiStr := s!"{fn.as.length}:{fn.rs.length}"
-      let recJson ← runOneAsmFile key beforePath.toString beforePath.toString abiStr outDir
-      let fullJson := jsonObj
-        [ ("suite", jsonStr suite)
-        , ("orig_fn", jsonStr fn.name)
+      let recJson ← runOneAsmFile key beforePath.toString beforePath.toString
+        s!"{fn.as.length}:{fn.rs.length}" outDir
+      let sig := (fnSigFields suite fn).drop 3
+      jsonLines := jsonLines.push <| jsonObj <|
+        [ ("suite", jsonStr suite), ("orig_fn", jsonStr fn.name)
         , ("before_path", jsonStr beforePath.toString)
-        , ("before_dir_insns", toString (countArmDirs dirs0))
-        , ("arg_count", toString fn.as.length)
-        , ("ret_count", toString fn.rs.length)
-        , ("multi_ret_truncated", mRet)
-        , ("has_sub64_ty", s64)
-        , ("detail", recJson) ]
-      jsonLines := jsonLines.push fullJson
+        , ("before_dir_insns", toString (countArmDirs dirs0)) ] ++ sig ++ [("detail", recJson)]
   IO.FS.writeFile (outDir / "oracle1_arm64.jsonl") ("\n".intercalate jsonLines.toList ++ "\n")
   return 0
 
 private def probeCensusFn (suite : String) (fn : Fn) : IO String := do
-  let mRet := if fn.rs.length > 1 then "true" else "false"
-  let s64 := if hasSub64Sig fn then "true" else "false"
-  let baseFields :=
-    [ ("suite", jsonStr suite), ("fn", jsonStr fn.name), ("arch", jsonStr "aarch64")
-    , ("arg_count", toString fn.as.length), ("ret_count", toString fn.rs.length)
-    , ("multi_ret_truncated", mRet), ("has_sub64_ty", s64) ]
+  let base := fnSigFields suite fn
+  let mkRes (comp parsed lifted : Bool) (insns : Option Nat) (extra : List (String × String)) :=
+    let iField := match insns with | some n => [("before_dir_insns", toString n)] | none => []
+    jsonObj <| base ++
+      [("compiled", boolJson comp), ("parsed", boolJson parsed), ("lifted", boolJson lifted)] ++
+      iField ++ extra
   if megaParseSkipNames.contains fn.name then
-    return jsonObj <| baseFields ++
-      [ ("compiled", "true"), ("parsed", "false"), ("lifted", "false")
-      , ("before_dir_insns", "0")
-      , ("error", jsonStr "parse_depth_limit: Kraken.Parser.parse maxRecDepth") ]
+    return mkRes true false false (some 0)
+      [("error", jsonStr "parse_depth_limit: Kraken.Parser.parse maxRecDepth")]
   match compileArmFn {} fn with
-  | .error e =>
-    return jsonObj <| baseFields ++
-      [ ("compiled", "false"), ("parsed", "false"), ("lifted", "false")
-      , ("error", jsonStr s!"compile: {e}") ]
+  | .error e => return mkRes false false false none [("error", jsonStr s!"compile: {e}")]
   | .ok (dirs0, asm0) =>
     let insns := countArmDirs dirs0
     match ← parseArmAsm asm0 with
-    | .error e =>
-      return jsonObj <| baseFields ++
-        [ ("compiled", "true"), ("parsed", "false"), ("lifted", "false")
-        , ("before_dir_insns", toString insns), ("error", jsonStr s!"parse: {e}") ]
+    | .error e => return mkRes true false false (some insns) [("error", jsonStr s!"parse: {e}")]
     | .ok prog =>
       let abi := mkArmPositionalAbi fn.name fn.as.length (!fn.rs.isEmpty)
       match liftArmProgram fn.name prog (some abi) with
-      | .error e =>
-        return jsonObj <| baseFields ++
-          [ ("compiled", "true"), ("parsed", "true"), ("lifted", "false")
-          , ("before_dir_insns", toString insns), ("error", jsonStr s!"lift: {e}") ]
+      | .error e => return mkRes true true false (some insns) [("error", jsonStr s!"lift: {e}")]
       | .ok lifted =>
-        return jsonObj <| baseFields ++
+        return jsonObj <| base ++
           [ ("compiled", "true"), ("parsed", "true"), ("lifted", "true")
-          , ("wf_ok", if lifted.wfOk then "true" else "false")
-          , ("no_hlt_ok", if lifted.noHltOk then "true" else "false")
+          , ("wf_ok", boolJson lifted.wfOk), ("no_hlt_ok", boolJson lifted.noHltOk)
           , ("before_dir_insns", toString insns), ("error", jsonStr "") ]
-
-private def filterNotIn (excl : List String) (fns : List Fn) : List Fn :=
-  fns.filter fun f => !(excl.contains f.name)
-
-private def censusSuiteFns : List (String × Fn) :=
-  let tag (s : String) (fs : List Fn) : List (String × Fn) := fs.map fun f => (s, f)
-  let hareRaw := collectHareRawFns LeanQbeTest.T.HareCompileFixture.allCompiledHareMods
-  let hareInl := collectHareInlFns LeanQbeTest.T.HareCompileFixture.allCompiledHareMods
-  tag "Ed25519" (filterNotIn ed25519LiftableNames ed25519ModInl.fns) ++
-  tag "X25519" (filterByName ["x25519_scalarmult", "x25519_bytes"] x25519ModInl.fns) ++
-  tag "P256Ecc" (filterNotIn p256EccLiftableNames p256EccModInl.fns) ++
-  tag "Sha512" (filterNotIn sha512LiftableNames sha512ModInl.fns) ++
-  tag "HareRaw" hareRaw ++
-  tag "Hare" (filterNotIn hareLiftableNames hareInl)
 
 private def runCensus (outDir : System.FilePath) : IO UInt32 := do
   IO.FS.createDirAll outDir
@@ -326,8 +236,7 @@ private def runBatch (manifestPath : System.FilePath) (outDir : System.FilePath)
     if s.isEmpty || s.startsWith "#" then continue
     match s.splitOn "\t" with
     | [fnName, rawP, extP, abiStr] =>
-      let recJson ← runOneAsmFile fnName rawP extP abiStr outDir
-      jsonLines := jsonLines.push recJson
+      jsonLines := jsonLines.push (← runOneAsmFile fnName rawP extP abiStr outDir)
     | _ =>
       IO.eprintln s!"RoundtripArm64: malformed manifest row: {s}"
       return 2

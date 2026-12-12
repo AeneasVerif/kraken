@@ -135,9 +135,16 @@ def adrTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : C
   | .int64 i => signedAdrDelta immhi immlo = i.toInt
   | _ => False
 
-/-- PC-relative `ADRP` 4KB-page target matcher. Accepts explicit page-aligned `.int64`
-offsets as well as `.label l` targets resolved relative to 4 KiB page-aligned image base. -/
-def adrpTargetMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
+/-- PC-relative `ADRP` 4KB-page target matcher (non-page-relative: rejects `.label` targets,
+which are only hardware-sound when `baseAddr % 4096 = 0` under `adrpTargetPageMatches` /
+`ArmMatchesKrakenPage` / `ArmXmlKrakenPageDecodeRel`). -/
+def adrpTargetMatches (immhi immlo _pc : Nat) (_labels : String → Option Nat) : ConstExpr → Prop
+  | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
+  | _ => False
+
+/-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) `ADRP` target matcher accepting both page-aligned
+`.int64` offsets and `.label l` targets resolved relative to a 4 KiB-aligned image base. -/
+def adrpTargetPageMatches (immhi immlo pc : Nat) (labels : String → Option Nat) : ConstExpr → Prop
   | .int64 i => signedAdrDelta immhi immlo * 4096 = i.toInt
   | .label l =>
     ∃ tgtPc : Nat, labels l = some tgtPc ∧
@@ -248,9 +255,26 @@ def pairMemMatches (isLoad : Bool) (offOp preOp postOp : ArmXmlOp) (w : RegWidth
     evalConstInt imm = .ok off ∧
     off = signedPairDelta (if w == .W64 then 8 else 4) (dec.vals.fget .imm7)
 
-/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5), including `:lo12:sym`
-for 4 KiB page-aligned `.rodata` addressing. -/
+/-- Add/Sub `_e` matcher dispatching `.imm` vs `.ext` (Traps #4 & #5, non-page-relative:
+rejects `:lo12:(.label _)`, which is only hardware-sound under `addSubEPageMatches` /
+`ArmMatchesKrakenPage` / `ArmXmlKrakenPageDecodeRel`). -/
 def addSubEMatches (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
+    (rhs : ExtOrImmReg) (dec : ArmXmlDecoded) : Prop :=
+  dec.width = w ∧ dec.vals.fget .rd = rdCode ∧ dec.vals.fget .rn = rnCode ∧
+  match rhs with
+  | .imm { imm, shift } =>
+    dec.op = immOp ∧ dec.vals.fget .sh = immShiftCode shift ∧
+    ∃ v, evalConstInt imm = .ok v ∧ v = Int.ofNat (dec.vals.fget .imm12)
+  | .ext { reg, ext } =>
+    dec.op = extOp ∧
+    reg.w = expectedExtRegWidth w ext.type ∧
+    dec.vals.fget .rm = regZrCode reg.reg ∧
+    dec.vals.fget .option = extendTypeCode ext.type ∧
+    dec.vals.fget .imm3 = extendAmtCode ext.amount
+
+/-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) Add/Sub `_e` matcher extending `addSubEMatches`
+with `:lo12:(.label l)` (`.S0`) resolution against `labels`. -/
+def addSubEPageMatches (immOp extOp : ArmXmlOp) (w : RegWidth) (rdCode rnCode : Nat)
     (rhs : ExtOrImmReg) (dec : ArmXmlDecoded)
     (labels : String → Option Nat := fun _ => none) : Prop :=
   dec.width = w ∧ dec.vals.fget .rd = rdCode ∧ dec.vals.fget .rn = rnCode ∧
@@ -287,7 +311,7 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
   match ins with
   -- Class 1 & Class 4 (`_e` imm/ext)
   | ⟨w, .ADD_e rd rn rhs⟩ =>
-    addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec labels
+    addSubEMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec
   | ⟨w, .ADDS_e rd rn rhs⟩ =>
     addSubEMatches .addsImm .addsExt w (regZrCode rd) (regSpCode rn) rhs dec
   | ⟨w, .SUB_e rd rn rhs⟩ => addSubEMatches .subImm .subExt w (regSpCode rd) (regSpCode rn) rhs dec
@@ -493,5 +517,82 @@ def ArmMatchesKraken (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
   | ⟨_, .PRFM prfop a⟩ =>
     memScalarMatches .prfmPos .prfmReg .W64 8 (prefetchOpCode prfop) a dec
   | _ => False
+
+/-- True iff `ins` does not use 4 KiB page-relative label resolution (`ADRP (.label _)` or
+`ADD :lo12:(.label _)`), which is only hardware-sound when `baseAddr % 4096 = 0`. -/
+def noPageRelInstr : Instr → Bool
+  | ⟨_, .ADRP _ (.label _)⟩ => false
+  | ⟨_, .ADD_e _ _ (.imm ⟨.lo12 (.label _), _⟩)⟩ => false
+  | _ => true
+
+/-- True iff directive `d` avoids 4 KiB page-relative label instructions. -/
+def noPageRelDir : Directive → Bool
+  | .instr ins => noPageRelInstr ins
+  | _ => true
+
+/-- True iff every directive in `prog` avoids 4 KiB page-relative label instructions. -/
+def noPageRelProg (prog : Program) : Bool :=
+  prog.all noPageRelDir
+
+/-- Non-page-relative subset of `ArmMatchesKraken`, hardware-sound at every 4-byte-aligned
+load address (`ADRP (.label _)` and `ADD :lo12:(.label _)` are rejected). -/
+def ArmMatchesKrakenNoPage (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
+    (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
+  noPageRelInstr ins = true ∧ ArmMatchesKraken dec ins pc labels poolAddr
+
+/-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) extension of `ArmMatchesKraken` admitting
+`ADRP (.label l)` and `ADD :lo12:(.label l)` (`.S0`). Only hardware-sound under
+`ArmXmlKrakenPageDecodeRel` / `Arm64V2PageCodeLoaded` / `Arm64V2RoCodeLoaded`. -/
+def ArmMatchesKrakenPage (dec : ArmXmlDecoded) (ins : Instr) (pc : Nat)
+    (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat := fun _ => none) : Prop :=
+  match ins with
+  | ⟨w, .ADD_e rd rn rhs⟩ =>
+    addSubEPageMatches .addImm .addExt w (regSpCode rd) (regSpCode rn) rhs dec labels
+  | ⟨_, .ADRP dst tgt⟩ =>
+    dec.op = .adrp ∧ dec.width = .W64 ∧ dec.vals.fget .rd = regZrCode dst ∧
+    adrpTargetPageMatches (dec.vals.fget .immhi) (dec.vals.fget .immlo) pc labels tgt
+  | _ => ArmMatchesKraken dec ins pc labels poolAddr
+
+theorem armMatchesKraken_to_page {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
+    {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    (h : ArmMatchesKraken dec ins pc labels poolAddr) :
+    ArmMatchesKrakenPage dec ins pc labels poolAddr := by
+  rcases ins with ⟨w, op⟩
+  cases op with
+  | ADD_e rd rn rhs =>
+    rcases h with ⟨hw, hrd, hrn, h⟩
+    cases rhs with
+    | imm im => rcases h with ⟨hop, hsh, h⟩; exact ⟨hw, hrd, hrn, hop, hsh, Or.inl h⟩
+    | ext er => exact ⟨hw, hrd, hrn, h⟩
+  | ADRP dst tgt =>
+    rcases h with ⟨hop, hw, hrd, htgt⟩
+    cases tgt with
+    | int64 _ => exact ⟨hop, hw, hrd, htgt⟩
+    | _ => exact False.elim htgt
+  | _ => exact h
+
+theorem armMatchesKrakenPage_to_plain {dec : ArmXmlDecoded} {ins : Instr} {pc : Nat}
+    {labels : String → Option Nat} {poolAddr : UInt64 → Option Nat}
+    (hno : noPageRelInstr ins = true)
+    (h : ArmMatchesKrakenPage dec ins pc labels poolAddr) :
+    ArmMatchesKraken dec ins pc labels poolAddr := by
+  rcases ins with ⟨w, op⟩
+  cases op with
+  | ADD_e rd rn rhs =>
+    rcases h with ⟨hw, hrd, hrn, h⟩
+    cases rhs with
+    | imm im =>
+      rcases im with ⟨imm, sh⟩
+      rcases h with ⟨hop, hsh, h | ⟨_, l, _, himm, _, _⟩⟩
+      · exact ⟨hw, hrd, hrn, hop, hsh, h⟩
+      · subst himm; simp [noPageRelInstr] at hno
+    | ext er => exact ⟨hw, hrd, hrn, h⟩
+  | ADRP dst tgt =>
+    rcases h with ⟨hop, hw, hrd, htgt⟩
+    cases tgt with
+    | label _ => simp [noPageRelInstr] at hno
+    | int64 _ => exact ⟨hop, hw, hrd, htgt⟩
+    | _ => exact False.elim htgt
+  | _ => exact h
 
 end LeanQbe.T.Arm64.AsmV2

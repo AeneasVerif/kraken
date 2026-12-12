@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.LeanLCNF.Coverage
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Program
 import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Spec
 import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Cert
@@ -13,13 +13,13 @@ import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Instr
 import LeanQbe.T.FastInterp.Descr
-import LeanQbe.T.FastInterp.Compile
+import LeanQbe.T.FastInterp.RB64
 import LeanQbe.T.Legal
 import LeanQbe.T.PrintC
 import LeanQbe.T.PrintCpp
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Coverage
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Program
 meta import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Spec
 meta import LeanQbe.T.LeanLCNF.Runtime.SoftFloat.Cert
@@ -27,7 +27,7 @@ meta import LeanQbe.T.LeanLCNF.Runtime.BigRatBridge
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Descr
-meta import LeanQbe.T.FastInterp.Compile
+meta import LeanQbe.T.FastInterp.RB64
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.PrintCpp
@@ -64,7 +64,7 @@ open LeanQbe.T.Frontend.C0 (TFlatFn)
 
 /-! ## 1. Structural, `38/38` `rtCalls`, Legality, `FastInterp` & `PrintC`/`PrintCpp` Guards -/
 
-private def covTfs : List TFlatFn := (lowerModule Coverage.covProgram).toOption.getD []
+private def covTfs : List TFlatFn := (lowerModuleFast Coverage.covProgram).toOption.getD []
 private def covFullMod : Module := linkLcnfWithRtC0Full covTfs
 
 private def modSyms (m : Module) : List String :=
@@ -92,7 +92,7 @@ private def modSyms (m : Module) : List String :=
 #guard rtCalls.length == 38
 #guard rtC0FullImplementedCalls.length == 38
 #guard rtC0FullMissingCalls.isEmpty
-#guard symsNodup (modSyms rtC0FullMod)
+#guard symsNodupFast (modSyms rtC0FullMod)
 #guard match FastInterp.compile rtC0FullMod with
   | .ok P => P.wf && P.fns.size == 107
   | .error _ => false
@@ -100,7 +100,7 @@ private def modSyms (m : Module) : List String :=
 
 #guard covFullMod.externs.isEmpty
 #guard covFullMod.exits == ["lcnf_panic"]
-#guard symsNodup (modSyms covFullMod)
+#guard symsNodupFast (modSyms covFullMod)
 #guard (PrintCpp.ppTModule covFullMod).isOk
 
 #guard rtC0FullWithBigRatMod.fns.length == 137

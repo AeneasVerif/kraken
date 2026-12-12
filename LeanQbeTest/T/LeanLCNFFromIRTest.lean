@@ -1,7 +1,7 @@
 module
 
 import LeanQbe.T.LeanLCNF.FromIRElab
-import LeanQbe.T.LeanLCNF.Lower1
+import LeanQbe.T.LeanLCNF.Lower1Fast
 import LeanQbe.T.LeanLCNF.Demo
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.PrintCpp
@@ -9,7 +9,7 @@ import LeanQbe.T.PrintQbe
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.FromIRElab
-meta import LeanQbe.T.LeanLCNF.Lower1
+meta import LeanQbe.T.LeanLCNF.Lower1Fast
 meta import LeanQbe.T.LeanLCNF.Demo
 meta import LeanQbe.T.LeanLCNF.Coverage
 meta import LeanQbe.T.Driver
@@ -46,7 +46,7 @@ lcnf_ir_of_lean! irSmallMod
    LeanQbe.T.LeanLCNF.Demo.usizeSum]
 
 def irSmallTfs : List TFlatFn :=
-  (lowerModule irSmallMod).toOption.getD []
+  (lowerModuleFast irSmallMod).toOption.getD []
 
 def irSmallFns : List Fn :=
   Frontend.C0.tflatFnsToFns irSmallTfs
@@ -59,7 +59,7 @@ theorem ir_demo_wf : ∀ f ∈ irSmallFns, f.Wf :=
 #guard (irSmallMod.decls.map (·.name)).contains "LeanQbe.T.LeanLCNF.Demo.rbBench"
 #guard (irSmallMod.decls.map (·.name)).contains "USize.add._boxed"
 #guard !irSmallMod.papTargets.isEmpty
-#guard (lowerModule irSmallMod).isOk
+#guard (lowerModuleFast irSmallMod).isOk
 #guard !irSmallFns.isEmpty
 #guard irSmallFns.all fun f => Func.checkTFlat f.body
 #guard (PrintCpp.ppTModule (lcnfTModule irSmallTfs)).isOk

@@ -4,20 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsFastLoad
+public import LeanQbe.T.Examples.GrindCheckers.Cutsat.ProofsCommon
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
-# FrameCalc WP Proofs for `lia_farkas_fast` & `lia_dvdcomb_fast`
-(`GrindCheckers.Cutsat.ProofsFastFarkas`)
+# FrameCalc WP Proofs for `lia_farkas_fast` (`GrindCheckers.Cutsat.ProofsFastFarkas`)
 
-Proves (`set_option framecalc.check true`, `<= std3`):
-- `lia_farkas_fast_wp`
-- `lia_dvdcomb_fast_wp`
+Proves (`set_option framecalc.check true`, `<= std3`) `lia_farkas_fast_wp` and shared Mode 0
+`acc128` loop / finish skeletons unified onto `RuleSemantics` (`GrindScalarCoeff.i64`).
 -/
 
 set_option autoImplicit false
@@ -35,32 +30,21 @@ open scoped LeanQbe.T.FC
 
 /-- Semantic integer value of an `nVars + 1`-slot 128-bit accumulator array under `ctx`. -/
 @[expose] public def acc128Eval (ctx : Context) (as : List (BitVec 64)) (nVars : Nat) : Int :=
-  acc128Val as 0 + dotEval ctx ((List.range nVars).map fun v => acc128Val as (v + 1))
+  (GrindScalarCoeff.i64 nVars 0 0 0).accEval ctx as
 
 private theorem acc128Val_of_zero_slice (as : List (BitVec 64)) (s : Nat)
     (h0 : as.getD (4 * s) 0#64 = 0#64) (h1 : as.getD (4 * s + 1) 0#64 = 0#64)
     (h2 : as.getD (4 * s + 2) 0#64 = 0#64) (h3 : as.getD (4 * s + 3) 0#64 = 0#64) :
     acc128Val as s = 0 := by
-  unfold acc128Val acc128Pos acc128Neg
-  rw [h0, h1, h2, h3]
-  rfl
+  unfold acc128Val acc128Pos acc128Neg; rw [h0, h1, h2, h3]; rfl
 
 public theorem acc128Eval_zero (ctx : Context) (as : List (BitVec 64)) (nVars : Nat)
     (hz : ∀ k, k < 4 * (nVars + 1) → as.getD k 0#64 = 0#64) :
-    acc128Eval ctx as nVars = 0 := by
-  unfold acc128Eval
-  have h0 : acc128Val as 0 = 0 :=
-    acc128Val_of_zero_slice as 0 (hz 0 (by omega)) (hz 1 (by omega))
-      (hz 2 (by omega)) (hz 3 (by omega))
-  have hd : dotEval ctx ((List.range nVars).map fun v => acc128Val as (v + 1)) = 0 := by
-    apply dotEval_zero_of_forall
-    intro v hv
-    simp only [List.length_map, List.length_range] at hv
-    simp only [List.getElem_map, List.getElem_range]
-    exact acc128Val_of_zero_slice as (v + 1) (hz (4 * (v + 1)) (by omega))
-      (hz (4 * (v + 1) + 1) (by omega)) (hz (4 * (v + 1) + 2) (by omega))
-      (hz (4 * (v + 1) + 3) (by omega))
-  rw [h0, hd]; rfl
+    acc128Eval ctx as nVars = 0 :=
+  (GrindScalarCoeff.i64 nVars 0 0 0).accEval_zero ctx as fun s hs =>
+    have hs' : s < nVars + 1 := hs
+    acc128Val_of_zero_slice as s (hz (4 * s) (by omega)) (hz (4 * s + 1) (by omega))
+      (hz (4 * s + 2) (by omega)) (hz (4 * s + 3) (by omega))
 
 public theorem acc128Val_slice_take (as : List (BitVec 64)) (s : Nat)
     (hbnd : 4 * s + 4 ≤ as.length) :
@@ -127,75 +111,8 @@ public theorem acc128Eval_add_mul (ctx : Context) (as as' : List (BitVec 64))
     (f : Fact) (w : Int) (nVars : Nat) (hfLen : f.coeffs.length = nVars)
     (h0 : acc128Val as' 0 = acc128Val as 0 + w * f.const)
     (hv : ∀ v, v < nVars → acc128Val as' (v + 1) = acc128Val as (v + 1) + w * f.coeffs.getD v 0) :
-    acc128Eval ctx as' nVars = acc128Eval ctx as nVars + w * f.eval ctx := by
-  unfold acc128Eval Fact.eval
-  have hdot : dotEval ctx ((List.range nVars).map fun v => acc128Val as' (v + 1)) =
-      dotEval ctx ((List.range nVars).map fun v =>
-        acc128Val as (v + 1)) + w * dotEval ctx f.coeffs := by
-    apply dotEval_add_mul ctx w
-      ((List.range nVars).map fun v => acc128Val as (v + 1)) f.coeffs
-      ((List.range nVars).map fun v => acc128Val as' (v + 1))
-      (by simp [hfLen]) (by simp [hfLen])
-    intro v hvLt
-    have hvN : v < nVars := hfLen ▸ hvLt
-    simp only [List.getElem_map, List.getElem_range]
-    have hget : f.coeffs.getD v 0 = f.coeffs[v]'(by omega) := by
-      simp [List.getD_eq_getElem?_getD, show v < f.coeffs.length by omega]
-    rw [← hget]
-    exact hv v hvN
-  rw [h0, hdot, Int.mul_add]
-  omega
-
-public theorem acc128Eval_eq_fact (ctx : Context) (as fs : List (BitVec 64))
-    (nVars stride idx : Nat)
-    (h0 : (fs.getD (idx * stride + 2) 0#64).toInt = acc128Val as 0)
-    (hv : ∀ v, v < nVars → (fs.getD (idx * stride + 3 + v) 0#64).toInt = acc128Val as (v + 1)) :
-    (decodeFastFact fs nVars stride idx).eval ctx = acc128Eval ctx as nVars := by
-  unfold Fact.eval decodeFastFact acc128Eval
-  dsimp only
-  rw [h0]
-  congr 1
-  apply dotEval_ext ctx _ _ (by simp)
-  intro v hvLt
-  simp only [List.length_map, List.length_range] at hvLt
-  simp only [List.getElem_map, List.getElem_range]
-  exact hv v hvLt
-
-public theorem acc128Eval_dvd_mod_fact (ctx : Context) (as fs : List (BitVec 64))
-    (nVars stride idx : Nat) (d : Int)
-    (h0 : (fs.getD (idx * stride + 2) 0#64).toInt = (acc128Val as 0).emod d)
-    (hv : ∀ v, v < nVars →
-      (fs.getD (idx * stride + 3 + v) 0#64).toInt = (acc128Val as (v + 1)).emod d)
-    (hdvd : d ∣ acc128Eval ctx as nVars) :
-    d ∣ (decodeFastFact fs nVars stride idx).eval ctx := by
-  have heq : (decodeFastFact fs nVars stride idx).eval ctx =
-      acc128Eval ctx as nVars +
-        ((decodeFastFact fs nVars stride idx).eval ctx - acc128Eval ctx as nVars) := by omega
-  rw [heq]
-  apply Int.dvd_add hdvd
-  unfold Fact.eval decodeFastFact acc128Eval
-  dsimp only
-  have hsub : ((fs.getD (idx * stride + 2) 0#64).toInt +
-      dotEval ctx ((List.range nVars).map fun v => (fs.getD (idx * stride + 3 + v) 0#64).toInt)) -
-      (acc128Val as 0 + dotEval ctx ((List.range nVars).map fun v => acc128Val as (v + 1))) =
-      ((fs.getD (idx * stride + 2) 0#64).toInt - acc128Val as 0) +
-      (dotEval ctx ((List.range nVars).map fun v => (fs.getD (idx * stride + 3 + v) 0#64).toInt) -
-       dotEval ctx ((List.range nVars).map fun v => acc128Val as (v + 1))) := by omega
-  rw [hsub]
-  apply Int.dvd_add
-  · rw [h0]
-    have hq := Int.mul_ediv_add_emod (acc128Val as 0) d
-    refine ⟨-(acc128Val as 0 / d), ?_⟩
-    change (acc128Val as 0 % d) - acc128Val as 0 = d * -(acc128Val as 0 / d)
-    rw [Int.mul_neg]; omega
-  · apply dotEval_dvd_sub ctx d _ _ (by simp)
-    intro v hvLt
-    simp only [List.length_map, List.length_range] at hvLt
-    simp only [List.getElem_map, List.getElem_range, hv v hvLt]
-    have hq := Int.mul_ediv_add_emod (acc128Val as (v + 1)) d
-    refine ⟨-(acc128Val as (v + 1) / d), ?_⟩
-    change (acc128Val as (v + 1) % d) - acc128Val as (v + 1) = d * -(acc128Val as (v + 1) / d)
-    rw [Int.mul_neg]; omega
+    acc128Eval ctx as' nVars = acc128Eval ctx as nVars + w * f.eval ctx :=
+  (GrindScalarCoeff.i64 nVars 0 0 0).accEval_add_mul ctx as as' f w hfLen h0 hv
 
 /-! ## 2. Shared Accumulator Loop Helper Lemmas -/
 
@@ -684,38 +601,20 @@ public theorem acc128_finish_mod_slot_step {Γ : Env} {Q : Post [i64]} {X : XPos
 /-! ## 3. `lia_farkas_fast_wp` -/
 
 private theorem farkas_accum_step_holds (ctx : Context) (f : Fact) (w : BitVec 64)
-    (outKind : Nat) (accOld : Int)
-    (hfHolds : f.holds ctx)
+    (outKind : Nat) (accOld : Int) (hfHolds : f.holds ctx)
     (hok : (outKind = 0 ∧ ((f.kind = 0 ∧ (w >>> 63#64) = 0#64) ∨ f.kind = 1)) ∨
            (outKind = 1 ∧ f.kind = 1))
     (hInv : (outKind = 0 → accOld ≤ 0) ∧ (outKind = 1 → accOld = 0)) :
     (outKind = 0 → accOld + w.toInt * f.eval ctx ≤ 0) ∧
-    (outKind = 1 → accOld + w.toInt * f.eval ctx = 0) := by
-  constructor
-  · intro hk0
-    have hle := hInv.1 hk0
-    rcases hok with ⟨_, ⟨hfk0, hw0⟩ | hfk1⟩ | ⟨hk1, _⟩
-    · have hfLe : f.eval ctx ≤ 0 := by simpa [Fact.holds, hfk0] using hfHolds
-      have hwGe : 0 ≤ w.toInt := by
-        have hlt : w.toNat < 2 ^ 63 := by
-          have hsh : w.toNat / 2 ^ 63 = 0 := by
-            have : (w >>> (63 : Nat)).toNat = 0 := by
-              rw [show w >>> (63 : Nat) = w >>> 63#64 from rfl, hw0]; rfl
-            rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at this
-            exact this
-          omega
-        rw [bv64_toInt_of_lt_pow63 w hlt]; exact Int.natCast_nonneg _
-      have hmul : w.toInt * f.eval ctx ≤ 0 := Int.mul_nonpos_of_nonneg_of_nonpos hwGe hfLe
-      omega
-    · have hfEq : f.eval ctx = 0 := by simpa [Fact.holds, hfk1] using hfHolds
-      rw [hfEq, Int.mul_zero]; omega
-    · omega
-  · intro hk1
-    have heq := hInv.2 hk1
-    rcases hok with ⟨hk0, _⟩ | ⟨_, hfk1⟩
-    · omega
-    · have hfEq : f.eval ctx = 0 := by simpa [Fact.holds, hfk1] using hfHolds
-      rw [hfEq, Int.mul_zero, heq]; rfl
+    (outKind = 1 → accOld + w.toInt * f.eval ctx = 0) :=
+  GrindScalarCoeff.farkas_weight_step_holds ctx f w.toInt outKind accOld hfHolds
+    (hok.imp (fun ⟨hk0, h⟩ => ⟨hk0, h.imp (fun ⟨hfk, hw0⟩ => ⟨hfk, by
+      have hsh : w.toNat / 2 ^ 63 = 0 := by
+        have : (w >>> (63 : Nat)).toNat = 0 := by
+          rw [show w >>> (63 : Nat) = w >>> 63#64 from rfl, hw0]; rfl
+        rwa [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at this
+      rw [bv64_toInt_of_lt_pow63 w (by omega)]; exact Int.natCast_nonneg _⟩) id⟩) id)
+    hInv
 
 public theorem acc128Eval_step_of_sdone (ctx : Context) (asJ asS fs : List (BitVec 64))
     (nVars stride idNat : Nat) (w : BitVec 64)
@@ -812,12 +711,10 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
   let pk2 := (fs.set (nFacts * stride) kindVal).set (nFacts * stride + 1) divVal
   have hpk2Len : pk2.length = fs.length := by simp [pk2]
   have hpk2Pres : ∀ idx, idx < nFacts →
-      decodeFastFact pk2 nVars stride idx = decodeFastFact fs nVars stride idx := by
-    intro idx hidx
-    have hle : (idx + 1) * stride ≤ nFacts * stride := Nat.mul_le_mul_right stride hidx
+      decodeFastFact pk2 nVars stride idx = decodeFastFact fs nVars stride idx := fun idx hidx => by
     dsimp only [pk2]
-    rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega)),
-      decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega))]
+    rw [decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (Nat.le_add_right _ 1) idx hidx,
+      decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (Nat.le_refl _) idx hidx]
   have hpk2Hdr : pk2.getD (nFacts * stride) 0#64 = kindVal ∧
       pk2.getD (nFacts * stride + 1) 0#64 = divVal := by
     dsimp only [pk2]
@@ -849,8 +746,7 @@ public theorem fast_acc_finish_skeleton {Γ : Env} {Q : Post [i64]} {X : XPost}
         ⟨fsF.set (nFacts * stride + 2 + s.toNat) v',
           by simp [hfsFLen], hm', hs1 ▸ hsLt, ?_, ?_, ?_, ?_⟩
     · intro idx hidx
-      have hle : (idx + 1) * stride ≤ nFacts * stride := Nat.mul_le_mul_right stride hidx
-      rw [decodeFastFact_set_other _ nVars stride idx _ _ hstrEq (Or.inr (by omega))]
+      rw [decodeFastFact_set_ge _ _ _ nFacts _ _ hstrEq (by omega) idx hidx]
       exact hFPres idx hidx
     · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hFk
     · rw [getD0_set_ne _ _ _ _ (by omega)]; exact hFd
@@ -946,19 +842,18 @@ private theorem lia_farkas_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPo
       (fun fs' m' hfl hm' => hFail fs' m' (hfl.trans hfsFLen) (by framecalc))
       (fun v' m' hm' hv' => hStep v' m' (by framecalc) hv')
   · intro ms' fsF m' hms'Len hfsFLen hm' hm2Eq hFPres hFk _ hFvals
-    refine hOk ms' fsF m' hms'Len hfsFLen hm' hm2Eq hFPres fun ctx hAll => ?_
-    have hEval : (decodeFastFact fsF nVars stride nFacts).eval ctx = acc128Eval ctx asJ nVars :=
-      acc128Eval_eq_fact ctx asJ fsF nVars stride nFacts (hFvals 0 (Nat.zero_lt_succ _)) fun v hv =>
-        by simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
-          using hFvals (v + 1) (Nat.succ_lt_succ hv)
-    have hkF : (decodeFastFact fsF nVars stride nFacts).kind = outKind.toNat := by
-      unfold decodeFastFact; dsimp only; rw [hFk]
-    have ⟨hle, heq⟩ := hInv ctx hAll
-    unfold Fact.holds; rw [hkF, hEval]
-    by_cases hk0 : outKind.toNat = 0
-    · simp [hk0, hle hk0]
-    · have hk1 : outKind.toNat = 1 := by omega
-      simp [hk1, heq hk1]
+    refine hOk ms' fsF m' hms'Len hfsFLen hm' hm2Eq hFPres fun ctx hAll =>
+      (GrindScalarCoeff.i64 nVars maxFacts 0 stride).farkas_rule_holds ctx asJ fsF nFacts
+        outKind.toNat hokLe (by unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only; rw [hFk])
+        (hFvals 0 (Nat.zero_lt_succ _))
+        (fun v hv => by
+          have hv' : v < nVars := hv
+          unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
+          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
+            Option.map_some, Option.getD_some]
+          simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
+            using hFvals (v + 1) (Nat.succ_lt_succ hv'))
+        (hInv ctx hAll)
 
 private theorem lia_farkas_fast_j_step {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMulAdd : Γ.Has "lia_acc128_mul_add" liaAcc128MulAddSpec)

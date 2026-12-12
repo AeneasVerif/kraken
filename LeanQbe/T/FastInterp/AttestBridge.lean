@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.FastInterp.DetBridgeLemmas
 public import LeanQbe.T.FastInterp.LayoutLemmas
 public import LeanQbe.T.FastInterp.Realization
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 public import LeanQbe.T.Native.InterpCodec
 
 /-!
@@ -52,53 +51,6 @@ matching procedures like `LratBytes.lratProc`. -/
   { args := #[.ptr 0, .len 0, .ptr 1, .len 1, .scratchPtr 0, .scratchLen 0]
     scratch := #[n]
     outs := #[] }
-
-/-- Apply both verified `slotAlloc` and verified `fuse` passes to a `Verified6` bundle. -/
-@[expose] public def Verified6.slotAllocFuse (V : Verified6) : Verified6 :=
-  V.slotAlloc.fuse
-
-/-- `Verified6.slotAllocFuse` preserves `Pre` definitionally. -/
-public theorem Verified6.slotAllocFuse_pre (V : Verified6) : V.slotAllocFuse.Pre = V.Pre := rfl
-
-/-- `Verified6.slotAllocFuse` preserves `Post` definitionally. -/
-public theorem Verified6.slotAllocFuse_post (V : Verified6) : V.slotAllocFuse.Post = V.Post := rfl
-
-/-- Apply verified `slotAlloc` and `fuse` passes to `V0`, automatically switching to
-`Task.spawn`-parallel `slotAllocPar` / `fusePar` (via `slotAllocPar_eq` / `fusePar_eq`, `<= std3`)
-whenever `P.fns.size ≥ defaultParThreshold`. -/
-@[expose] public def Verified6.slotAllocFusePar (V0 : Verified6)
-    (useSlotAlloc : Bool := true) (useFuse : Bool := true) : Verified6 :=
-  let V1 :=
-    if useSlotAlloc then
-      if V0.P.fns.size ≥ defaultParThreshold then
-        V0.slotAllocWith (FastInterp.slotAllocPar V0.P) (FastInterp.slotAllocPar_eq V0.P)
-      else
-        V0.slotAlloc
-    else
-      V0
-  if useFuse then
-    if V1.P.fns.size ≥ defaultParThreshold then
-      V1.fuseWith (FastInterp.fusePar V1.P) (FastInterp.fusePar_eq V1.P)
-    else
-      V1.fuse
-  else
-    V1
-
-/-- `Verified6.slotAllocFusePar` preserves `Pre`. -/
-public theorem Verified6.slotAllocFusePar_pre (V0 : Verified6)
-    (useSlotAlloc useFuse : Bool) :
-    (V0.slotAllocFusePar useSlotAlloc useFuse).Pre = V0.Pre := by
-  cases useSlotAlloc <;> cases useFuse <;>
-    simp only [Verified6.slotAllocFusePar, Bool.false_eq_true, ↓reduceIte] <;>
-    (try split) <;> (try split) <;> rfl
-
-/-- `Verified6.slotAllocFusePar` preserves `Post`. -/
-public theorem Verified6.slotAllocFusePar_post (V0 : Verified6)
-    (useSlotAlloc useFuse : Bool) :
-    (V0.slotAllocFusePar useSlotAlloc useFuse).Post = V0.Post := by
-  cases useSlotAlloc <;> cases useFuse <;>
-    simp only [Verified6.slotAllocFusePar, Bool.false_eq_true, ↓reduceIte] <;>
-    (try split) <;> (try split) <;> rfl
 
 private theorem bridgeArenaInputsTwo (bs1 bs2 : List UInt8) :
     ArenaMatchesInputs [(p1, bs1), (p2 bs1.length, bs2)] #[bs1, bs2] :=
@@ -361,7 +313,7 @@ public theorem pack64_opt_eq_interpFlatCallBA_of_func (np : NativeProc) (n : Nat
     (hArenaFit : arenaFitsList #[bs1.data.toList, bs2.data.toList] np.abi.scratch = true) :
     let hspec : QbeCallSpec np.unit np.fn (canon3BufAbi n) np.dom np.post := habi ▸ np.spec
     let h := Spec6At.ofQbeCallSpec hspec
-    let V := (Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let res := runFastInterpPacked V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     ∃ fuel obs,
       (interpFlatCallBA (FlatModule.ofModule np.unit.mod) np.fn np.abi
@@ -419,7 +371,7 @@ public theorem pack64_eq_interpFlatNatResult_of_func (np : NativeProc) (n : Nat)
     (hArenaFit : arenaFitsList #[bs1.data.toList, bs2.data.toList] np.abi.scratch = true) :
     let hspec : QbeCallSpec np.unit np.fn (canon3BufAbi n) np.dom np.post := habi ▸ np.spec
     let h := Spec6At.ofQbeCallSpec hspec
-    let V := (Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let res := runFastInterpPacked V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     ∃ fuel obs,
       interpFlatNatResult (encodeModuleToNat np.unit.mod) np.fn np.abi
@@ -446,7 +398,7 @@ public theorem pack64_qbeCallSpec_post {U : QbeUnit} {fnNm : Sym} {n : Nat}
     (hdom : dom #[bs1.data.toList, bs2.data.toList] = true)
     (hFit : bs1.size + bs2.size + n < USize.size) :
     let h := Spec6At.ofQbeCallSpec hspec
-    let V := (Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let res := runFastInterpPacked V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     post #[bs1.data.toList, bs2.data.toList] ⟨res.1.toBitVec, #[res.2.data.toList]⟩ := by
   intro h V res
@@ -470,7 +422,7 @@ public theorem pack64_noOut_qbeCallSpec_post {U : QbeUnit} {fnNm : Sym} {n : Nat
     (hdom : dom #[bs1.data.toList, bs2.data.toList] = true)
     (hFit : bs1.size + bs2.size + n < USize.size) :
     let h := Spec6At.ofQbeCallSpecNoOut hspec
-    let V := (Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec U.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let rc := runFastInterpPackedRc V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     post #[bs1.data.toList, bs2.data.toList] ⟨rc.toBitVec, #[]⟩ := by
   intro h V rc
@@ -492,7 +444,7 @@ public theorem pack64_noOut_eq_interpFlatCallBA_of_func (np : NativeProc) (n : N
     (hArenaFit : arenaFitsList #[bs1.data.toList, bs2.data.toList] np.abi.scratch = true) :
     let hspec : QbeCallSpec np.unit np.fn (canon3BufNoOutAbi n) np.dom np.post := habi ▸ np.spec
     let h := Spec6At.ofQbeCallSpecNoOut hspec
-    let V := (Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let rc := runFastInterpPackedRc V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     ∃ fuel obs,
       (interpFlatCallBA (FlatModule.ofModule np.unit.mod) np.fn np.abi
@@ -525,7 +477,7 @@ public theorem pack64_noOut_eq_interpFlatNatResult_of_func (np : NativeProc) (n 
     (hArenaFit : arenaFitsList #[bs1.data.toList, bs2.data.toList] np.abi.scratch = true) :
     let hspec : QbeCallSpec np.unit np.fn (canon3BufNoOutAbi n) np.dom np.post := habi ▸ np.spec
     let h := Spec6At.ofQbeCallSpecNoOut hspec
-    let V := (Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc).slotAllocFuse
+    let V := Verified6.ofSpec np.unit.modOk hext h.choose_spec.1 h.choose_spec.2 hc
     let rc := runFastInterpPackedRc V V.pack64 bs1 bs2 n ⟨rfl, hdom⟩ hFit
     ∃ fuel obs,
       interpFlatNatResult (encodeModuleToNat np.unit.mod) np.fn np.abi

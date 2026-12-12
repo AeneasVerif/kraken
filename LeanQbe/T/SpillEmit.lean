@@ -128,8 +128,9 @@ def opAffVars {ts : List Ty} (op : Op VNat ts) (la : List Nat) : List (Nat × Na
     addDead a 8 []
   | .addc _, (a, b, _, ()) => addDead a 8 (addDead b 6 [])
   | .subb _, (a, _, _, ()) | .sha256rnds2, (a, _, _, ()) => addDead a 8 []
-  | .ternlog _ _, (a, b, c, ()) | .ffma _, (a, b, c, ()) =>
+  | .ternlog _ _, (a, b, c, ()) =>
     addDead a 8 (addDead b 6 (addDead c 6 []))
+  | .ffma _, (_, _, c, ()) => addDead c 12 []
   | .blend _ _ _, (_, a, b, ()) => addDead a 8 (addDead b 6 [])
   | .select _, (_, a, b, ()) => addDead a 6 (addDead b 6 [])
   | _, _ => []

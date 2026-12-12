@@ -37,7 +37,6 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
@@ -527,7 +526,7 @@ public theorem cpcValidate_spec6At :
 /-- Slot-allocated and superinstruction-fused `Verified6` bundle (`<= std3`). -/
 @[expose] public def cpcValidateVerified6 {P : Prog}
     (hc : FastInterp.compile cpcValidateMod = .ok P) : Verified6 :=
-  (cpcValidateVerified6Raw hc).slotAlloc.fuse
+  cpcValidateVerified6Raw hc
 
 /-- **End-to-end `FastInterp` (`Pack64`) DAG Typing & Zero-Fallback Evaluation Soundness**:
 whenever `runFastInterpPackedRc (cpcValidateVerified6 hc) ... = 1`, `(in0BA, certBA)` decode to

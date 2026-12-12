@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.Opt
 public import LeanQbe.T.Legal
 public import LeanQbe.T.Rega
+public import LeanQbe.T.RegaStack
 public import LeanQbe.T.Module
 
 /-!
@@ -892,6 +893,59 @@ against declared `tables`, appending `.text` trampoline tables `emitTables I tab
     (tables : List CallTable) (fs : List Fn) (hs : List I.Hints) :
     Except String (List I.Directive × List (Sym × Nat)) :=
   match compileModuleTablesAux I lt raBytes extCallees exits nX tables fs hs with
+  | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
+  | .error e => .error e
+
+/-- Stack-argument-aware `checkAndBoundExtTables`: accounts for `k_in` incoming 8-byte stack
+argument slots (`n + raBytes + 8 * k_in ≤ 2 ^ 64`; reduces to `n + raBytes` when `k_in = 0`). -/
+@[expose] def checkAndBoundExtStack (I : Isa) (raBytes : Nat) (exits : List Sym) (nX : Nat)
+    (bounds : List (SigEntry × Nat)) (h : I.Hints) (ext : Rega.Ext)
+    (fnTables : List CallTable) (k_in : Nat := 0) : Option Nat :=
+  match calleesBound (Rega.effFrameStack I h ext fnTables k_in) raBytes bounds ext.callees with
+  | none => none
+  | some n₁ =>
+    if ext.exits.all (fun g => exits.contains g) then
+      let n := if ext.exits.isEmpty then n₁ else Nat.max n₁ nX
+      if Nat.ble (n + raBytes + 8 * k_in) (2 ^ 64) then some n else none
+    else none
+
+/-- Per-chunk function-list lowering helper for `compileModuleTablesStack` (emitting `lowerFnStack`
+directly without `postPair`, before appending `emitTables I tables`). -/
+@[expose] def compileModuleTablesStackAux (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) :
+    List Fn → List I.Hints → Except String (List I.Directive × List (Sym × Nat))
+  | [], [] => .ok ([], [])
+  | f :: fs, h :: hs =>
+    let ef := f.earlyOpt
+    if ef.body.supportsSourceTables lt then
+      let mf := Fn.midFromEarlyWithTables lt h.crossData ef
+      let ext := mf.ext
+      let ftbls := mf.tables
+      let k_in := I.stackArgCount mf.as
+      if checkTablesIn ftbls tables then
+        match Rega.lowerFnStack I h ext mf ftbls,
+              checkAndBoundExtStack I raBytes exits nX extCallees h ext ftbls k_in with
+        | .ok c, some b =>
+          match compileModuleTablesStackAux I lt raBytes ((mf.sig, b) :: extCallees)
+              exits nX tables fs hs with
+          | .ok (cs, bs) => .ok (c ++ cs, (f.name, b) :: bs)
+          | .error e => .error e
+        | .error e, _ => .error s!"{f.name}: {e}"
+        | _, none => .error s!"{f.name}: unknown callee, undeclared exit, or stack overflow"
+      else
+        .error s!"{f.name}: undeclared call table"
+    else
+      .error s!"{f.name}: unsupported source op for target"
+  | _, _ => .error "compileModuleTablesStack: fn/hints length mismatch"
+
+/-- Compile an acyclic callee-first list of functions supporting `.callTable` indirect dispatch
+and native stack-passed arguments (`>6` x86-64 / `>8` Arm64), appending `emitTables I tables`. -/
+@[expose] def compileModuleTablesStack (I : Isa) (lt : LegalTarget) (raBytes : Nat)
+    (extCallees : List (SigEntry × Nat)) (exits : List Sym) (nX : Nat)
+    (tables : List CallTable) (fs : List Fn) (hs : List I.Hints) :
+    Except String (List I.Directive × List (Sym × Nat)) :=
+  match compileModuleTablesStackAux I lt raBytes extCallees exits nX tables fs hs with
   | .ok (cs, bs) => .ok (cs ++ emitTables I tables, bs)
   | .error e => .error e
 

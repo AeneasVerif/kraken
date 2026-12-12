@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Cec.ShardCoverNative.Proofs
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -31,6 +32,7 @@ namespace LeanQbe.T.Examples.Cec.ShardCoverNative
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 public section
 
@@ -55,56 +57,12 @@ public section
 /-- Arch-free `QbeCallSpec` proof for `check_trim_witness` (`<= std3`). -/
 public theorem trimWitness_callSpec :
     QbeCallSpec shardCoverUnit "check_trim_witness"
-      trimWitnessAbi trimWitnessDom trimWitnessPost := by
-  refine ⟨checkTrimWitnessBody, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [shardCoverUnit, shardCoverMod, shardCoverFns, nativeSig,
-      trimWitnessAbi, NativeAbi.ofArgs, checkTrimWitnessFn]
-  intro ins hdom inBufs scrBufs hin hscr hnwi _ m hm
-  have hdom' : trimWitnessAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + trimWitnessAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi : trimWitnessAbi.wellFormed ins.size = true :=
-    NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 3 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, trimWitnessAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, _⟩
-  have hinLen3 : 3 ≤ inBufs.length := by omega
-  have hscrLen0 : scrBufs.length = 0 := by simpa [trimWitnessAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
-  · simp at hinLen3
-  · simp at hinLen3
-  · simp at hinLen3
-  · rcases scrBufs with _ | ⟨_, _⟩
-    · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-      have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnwi (p1, b1) (by simp)
-      have hnw2 : p2.toNat + b2.length < 2 ^ 64 := hnwi (p2, b2) (by simp)
-      have hb0Len : (BitVec.ofNat 64 b0.length).toNat = b0.length := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-      have hb1Len : (BitVec.ofNat 64 b1.length).toNat = b1.length := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-      have hb2Len : (BitVec.ofNat 64 b2.length).toNat = b2.length := by
-        rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-      have hm' : (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-        have h1 : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ (Eq (b2.At p2) ⋆ arenaMem inRest)))) =
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest) := by
-          simp only [sep_assoc]
-        exact sep_cast hm h1
-      have hspec := checkTrimWitness_wp shardCoverEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        (nativeArgs ((p0, b0) :: (p1, b1) :: (p2, b2) :: inRest) [] trimWitnessAbi.args.toList)
-        m (fun rets m' => ∃ outs : NativeOutputs,
-          ArenaReadsOuts m' [] trimWitnessAbi.outs outs ∧ trimWitnessPost ins ⟨rets.1, outs⟩)
-        (fun _ _ _ _ => False)
-        ⟨b0, b1, b2, arenaMem inRest, hb0Len, hb1Len, hb2Len,
-          by omega, by omega, by omega, hm',
-          fun r hr hok => ⟨#[], ArenaReadsOuts.empty, hr, fun hr1 h3 => by
-            have e0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
-            have e1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
-            have e2 : b2 = ins[2]'(by omega) := hinEq 2 (by omega)
-            rw [← e0, ← e1, ← e2]; exact hok hr1⟩⟩
-      exact hspec
-    · simp at hscrLen0
+      trimWitnessAbi trimWitnessDom trimWitnessPost :=
+  qbeCallSpec_ro3 (body := checkTrimWitnessBody)
+    (by simp [shardCoverUnit, shardCoverMod, shardCoverFns, checkTrimWitnessFn])
+    fun ins p0 p1 p2 b0 b1 b2 inRest m Q _ hb0 hb1 hb2 _ hnw0 hnw1 hnw2 hLen0 hLen1 hLen2 hm' hQ =>
+      ⟨b0, b1, b2, arenaMem inRest, hLen0, hLen1, hLen2, by omega, by omega, by omega, hm',
+        fun r hr hok => hQ r m ⟨hr, fun hr1 _ => by rw [← hb0, ← hb1, ← hb2]; exact hok hr1⟩⟩
 
 /-- Arch-free `NativeProc` for `check_trim_witness`. -/
 @[expose] def trimWitnessProc : NativeProc where
@@ -141,56 +99,12 @@ buffer `#[covCap]` (`covCap ≥ nOut`). -/
 /-- Arch-free `QbeCallSpec` proof for `check_mask_cover` at any scratch capacity `covCap`. -/
 public theorem maskCover_callSpec (covCap : Nat := cecMaxOut) :
     QbeCallSpec shardCoverUnit "check_mask_cover"
-      (maskCoverAbi covCap) (maskCoverDom covCap) maskCoverPost := by
-  refine ⟨checkMaskCoverBody, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [shardCoverUnit, shardCoverMod, shardCoverFns, nativeSig,
-      maskCoverAbi, NativeAbi.ofArgs, checkMaskCoverFn]
-  intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
-  have hdom' : (maskCoverAbi covCap).guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + (maskCoverAbi covCap).scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi : (maskCoverAbi covCap).wellFormed ins.size = true :=
-    NativeAbi.wellFormed_of_guardDom hdom'
-  have hinsLen : 1 ≤ ins.size := by
-    simp [NativeAbi.wellFormed, maskCoverAbi, NativeAbi.ofArgs] at hwfAbi; omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, _⟩
-  have hinLen1 : 1 ≤ inBufs.length := by omega
-  have hscrLen1 : scrBufs.length = 1 := by
-    simpa [maskCoverAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
-  · simp at hinLen1
-  · rcases scrBufs with _ | ⟨⟨p1, b1⟩, scrRest⟩
-    · simp at hscrLen1
-    · rcases scrRest with _ | ⟨_, _⟩
-      · have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-        have hnw1 : p1.toNat + b1.length < 2 ^ 64 := hnws (p1, b1) (by simp)
-        have hb0Len : (BitVec.ofNat 64 b0.length).toNat = b0.length := by
-          rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-        have hb1Len : (BitVec.ofNat 64 b1.length).toNat = b1.length := by
-          rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-        have hm' : (Eq (b0.At p0) ⋆ region p1 (BitVec.ofNat 64 b1.length).toNat ⋆
-            arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
-          have hreg : ((Eq (b0.At p0) ⋆ arenaMem inRest) ⋆ region p1 b1.length) m :=
-            sep_mono_r (fun _ hf => ⟨b1, rfl, hf.symm⟩) hm
-          have hassoc : ((Eq (b0.At p0) ⋆ arenaMem inRest) ⋆ region p1 b1.length) =
-              (Eq (b0.At p0) ⋆ region p1 b1.length ⋆ arenaMem inRest) := by
-            rw [sep_assoc (Eq (b0.At p0)), sep_comm (arenaMem inRest) (region p1 b1.length),
-                ← sep_assoc (Eq (b0.At p0))]
-          rw [hb1Len]; exact sep_cast hreg hassoc
-        have hspec := checkMaskCover_wp shardCoverEnv
-          (nativeArgs ((p0, b0) :: inRest) [(p1, b1)] (maskCoverAbi covCap).args.toList)
-          m (fun rets m' => ∃ outs : NativeOutputs,
-            ArenaReadsOuts m' [(p1, b1)] (maskCoverAbi covCap).outs outs ∧
-            maskCoverPost ins ⟨rets.1, outs⟩)
-          (fun _ _ _ _ => False)
-          ⟨b0, arenaMem inRest, hb0Len, by omega, by omega, hm',
-            fun r _ hr hok _ => ⟨#[], ArenaReadsOuts.empty, hr, fun hr1 hpos => by
-              have e0 : b0 = ins[0]'hpos := hinEq 0 hpos
-              rw [← e0]; exact hok hr1⟩⟩
-        exact hspec
-      · simp at hscrLen1
+      (maskCoverAbi covCap) (maskCoverDom covCap) maskCoverPost :=
+  qbeCallSpec_ro1_scr1 (body := checkMaskCoverBody)
+    (by simp [shardCoverUnit, shardCoverMod, shardCoverFns, checkMaskCoverFn])
+    fun ins p0 p1 b0 b1 inRest m Q _ hb0 hnw0 hnw1 hLen0 hLen1 hm' hQ =>
+      ⟨b0, arenaMem inRest, hLen0, by omega, by omega, hm',
+        fun r m' hr hok _ => hQ r m' ⟨hr, fun hr1 _ => by rw [← hb0]; exact hok hr1⟩⟩
 
 /-- Arch-free `NativeProc` for `check_mask_cover` with scratch capacity `covCap`. -/
 @[expose] def maskCoverProc (covCap : Nat := cecMaxOut) : NativeProc where

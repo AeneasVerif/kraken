@@ -4,7 +4,7 @@ public import LeanQbe.T.LeanLCNF.C0Extern
 public meta import Lean
 public meta import LeanQbe.T.LeanLCNF.BasicElab
 public meta import LeanQbe.T.LeanLCNF.C0Extern
-public meta import LeanQbe.T.LeanLCNF.Lower1
+public meta import LeanQbe.T.LeanLCNF.Lower1Fast
 public meta import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public meta import LeanQbe.T.Bootstrap0.Splice0
 
@@ -57,9 +57,9 @@ def mValidateExts (exts : List C0Extern) : Except String Unit := do
   for e in exts do
     if !mArgCapOk e then
       throw s!"C0Extern `{e.leanName}` -> `{e.c0Sym}` failed wf/arity check"
-  if !symsNodup (exts.map (·.leanName)) then
+  if !symsNodupFast (exts.map (·.leanName)) then
     throw "validateC0Externs: duplicate leanName"
-  if !symsNodup (exts.map (fun e => mangleLc e.leanName)) then
+  if !symsNodupFast (exts.map (fun e => mangleLc e.leanName)) then
     throw "validateC0Externs: duplicate mangled lcnfSym"
 
 /-- Check `@&` borrow parity and parameter/return `LcTy` parity for one `C0Extern` against Lean's
@@ -265,7 +265,7 @@ elab "splice_lcnf_tflat_scc! " modId:ident "[" roots:ident,* "]" : command => do
   let rs ← liftTermElabM <| roots.getElems.toList.mapM fun r =>
     resolveGlobalConstNoOverload r.raw
   let lcMod ← liftCoreM <| readLcModule modId.getId.toString rs
-  let tfs ← match lowerModule lcMod with
+  let tfs ← match lowerModuleFast lcMod with
     | .ok tfs => pure tfs
     | .error e => throwError "splice_lcnf_tflat_scc!: {e}"
   for tf in tfs do

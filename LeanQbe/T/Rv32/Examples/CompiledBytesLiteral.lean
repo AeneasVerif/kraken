@@ -58,9 +58,13 @@ def addMul32EntryOff : Nat := 0
 /-- Static worst-case stack consumption (in bytes, 16-byte aligned) of `addMul32`. -/
 def addMul32StackBound : Nat := 32
 
-theorem addMul32ByteList_length : addMul32ByteList.length = 68 := rfl
+end
 
-theorem addMul32Bytes_size : addMul32Bytes.size = 68 := rfl
+public theorem addMul32ByteList_length : addMul32ByteList.length = 68 := rfl
+
+public theorem addMul32Bytes_size : addMul32Bytes.size = 68 := rfl
+
+@[expose] public section
 
 /-! ## Benchmark 2: `sumArray32` (62 RV32IM instructions, 248 bytes, 64-byte stack bound) -/
 
@@ -139,13 +143,13 @@ def sumArray32EntryOff : Nat := 0
 /-- Static worst-case stack consumption (in bytes, 16-byte aligned) of `sumArray32`. -/
 def sumArray32StackBound : Nat := 64
 
-set_option maxRecDepth 2048 in
-theorem sumArray32ByteList_length : sumArray32ByteList.length = 248 := rfl
-
-set_option maxRecDepth 2048 in
-theorem sumArray32Bytes_size : sumArray32Bytes.size = 248 := rfl
-
 end
+
+set_option maxRecDepth 2048 in
+public theorem sumArray32ByteList_length : sumArray32ByteList.length = 248 := rfl
+
+set_option maxRecDepth 2048 in
+public theorem sumArray32Bytes_size : sumArray32Bytes.size = 248 := rfl
 
 /-! ## Strict Axiom Hygiene Checks (Zero Axioms) -/
 

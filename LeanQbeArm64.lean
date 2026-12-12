@@ -520,12 +520,14 @@ public import LeanQbe.T.Arm64.Native.ByteSemDecode
 public import LeanQbe.T.Arm64.Native.ByteSemDecodeAlu
 public import LeanQbe.T.Arm64.Native.ByteSemInterp
 public import LeanQbe.T.Arm64.Native.ByteSemRo
+public import LeanQbe.T.Arm64.Native.ByteSemStack
 public import LeanQbe.T.Arm64.Native.CtCheck
 public import LeanQbe.T.Arm64.Native.CtEnv
 public import LeanQbe.T.Arm64.Native.CtOpSound
 public import LeanQbe.T.Arm64.Native.CtSem
 public import LeanQbe.T.Arm64.Native.Realize
 public import LeanQbe.T.Arm64.Native.RealizeElab
+public import LeanQbe.T.Arm64.Native.RealizeRo
 public import LeanQbe.T.Arm64.PrintAlign
 public import LeanQbe.T.Arm64.Regs
 public import LeanQbe.T.Arm64.SemExt

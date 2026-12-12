@@ -5,7 +5,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.LcnfC0Strings
 public import LeanQbe.T.LeanLCNF.Lower
-public import LeanQbe.T.LeanLCNF.Lower1
+public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.Logic.C0StepRules
 public import LeanQbe.T.Module
 public import LeanQbe.T.Wf

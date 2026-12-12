@@ -17,7 +17,6 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.FastInterp.Entry
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.PrintC
 import LeanQbe.T.Native.ExecConfig
 import LeanQbe.T.Native.Std3Guard
@@ -39,8 +38,6 @@ meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Entry
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Native.ExecConfig
 meta import LeanQbe.T.Native.Std3Guard

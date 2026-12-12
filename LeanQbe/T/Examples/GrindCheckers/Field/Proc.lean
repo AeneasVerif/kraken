@@ -12,8 +12,6 @@ public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.FastInterp.Entry
-public import LeanQbe.T.FastInterp.SlotAllocLemmas
-import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64Proofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64TopProofs
 import LeanQbe.T.Examples.GrindCheckers.Field.Proofs.I64DriverProofs
@@ -49,7 +47,6 @@ Packages the 27-function C0 rational field-equality solver (`fieldModule`) as:
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Field
 
@@ -353,7 +350,7 @@ public theorem fieldSpec6At :
       (by simp [fieldSpecEntries]) rfl
   have hn : (BitVec.ofNat 64 n).toNat = n := toNat_ofNat_lt64 (by omega)
   have hmEmp : (bytes p1' bs1 ⋆ bytes p2' bs2 ⋆ region po' n ⋆ emp) m := by
-    framecalc using hm
+    rw [Std.ExtHashMap.sep_emp]; exact hm
   have hwp0 := field_rat_eq_bytes_wp fieldEnv hPolyQ hEvalI64 hEvalBn
     (p1', BitVec.ofNat 64 bs1.length, p2', BitVec.ofNat 64 bs2.length, po', BitVec.ofNat 64 n, ())
     m (fun r _ => (r.1 = 0#64 ∨ r.1 = 1#64) ∧ (r.1 = 1#64 → validFratEq bs1))
@@ -375,8 +372,8 @@ public theorem fieldSpec6At :
 `hc : compile fieldModule = .ok P`. -/
 @[expose] public def fieldVerified6 {P : FastInterp.Prog}
     (hc : FastInterp.compile fieldModule = .ok P) : FastInterp.Verified6 :=
-  (FastInterp.Verified6.ofSpec fieldModule_ok rfl
-    (by simp [fieldModule, fieldFns, fieldBnFns, fieldLocal_fns]) fieldSpec6At hc).slotAlloc.fuse
+  FastInterp.Verified6.ofSpec fieldModule_ok rfl
+    (by simp [fieldModule, fieldFns, fieldBnFns, fieldLocal_fns]) fieldSpec6At hc
 
 /-- Pure-Lean `Pack64` `FastInterp` soundness (`<= std3`, `0` extra axioms). -/
 public theorem field_fastinterp_sound {P : FastInterp.Prog}

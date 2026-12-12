@@ -81,7 +81,7 @@ private theorem resolveAddSubImm12_sound
     have ⟨hlt, v, hv, hveq⟩ := resolveUImm_sound h
     exact ⟨hlt, Or.inl ⟨v, hv, hveq⟩⟩
 
-private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
+private theorem selectAddSubEPage_sound {immOp extOp : ArmXmlOp}
     (himm : ∀ w, ∃ r, findRow immOp w = some r ∧ r.op = immOp ∧ r.width = w ∧
       r.fields = [⟨.sh, 22, 1⟩, ⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] ∧ r.cond = .none)
     (hext : ∀ w, ∃ r, findRow extOp w = some r ∧ r.op = extOp ∧ r.width = w ∧
@@ -96,7 +96,7 @@ private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
         pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
     (h : selectAddSubE immOp extOp w rdCode rnCode rhs resolvePage? = .ok (row, env)) :
     ∃ dec, decodeWord (packWord row env) = some dec ∧
-      addSubEMatches immOp extOp w rdCode rnCode rhs dec labels := by
+      addSubEPageMatches immOp extOp w rdCode rnCode rhs dec labels := by
   cases rhs with
   | imm im =>
     unfold selectAddSubE at h; simp only [bind, Except.bind] at h
@@ -127,6 +127,28 @@ private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
         (by simp [hcond, evalCond, FieldEnv.fget]; omega)
       exact ⟨_, hdec, hw, by simp [FieldEnv.fget], by simp [FieldEnv.fget], hop, hweq,
         by simp [FieldEnv.fget], by simp [FieldEnv.fget], by simp [FieldEnv.fget]⟩
+
+private theorem selectAddSubE_sound {immOp extOp : ArmXmlOp}
+    (himm : ∀ w, ∃ r, findRow immOp w = some r ∧ r.op = immOp ∧ r.width = w ∧
+      r.fields = [⟨.sh, 22, 1⟩, ⟨.imm12, 10, 12⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] ∧ r.cond = .none)
+    (hext : ∀ w, ∃ r, findRow extOp w = some r ∧ r.op = extOp ∧ r.width = w ∧
+      r.fields = [⟨.rm, 16, 5⟩, ⟨.option, 13, 3⟩, ⟨.imm3, 10, 3⟩, ⟨.rn, 5, 5⟩, ⟨.rd, 0, 5⟩] ∧
+      r.cond = .imm3Le4)
+    {w : RegWidth} {rdCode rnCode : Nat} (hrd : rdCode < 32) (hrn : rnCode < 32)
+    {rhs : ExtOrImmReg} {row : ArmXmlRow} {env : FieldEnv}
+    (h : selectAddSubE immOp extOp w rdCode rnCode rhs none = .ok (row, env)) :
+    ∃ dec, decodeWord (packWord row env) = some dec ∧
+      addSubEMatches immOp extOp w rdCode rnCode rhs dec := by
+  obtain ⟨dec, hdec, hm⟩ := selectAddSubEPage_sound (pc := 0) (labels := fun _ => none)
+    himm hext hrd hrn (fun _ _ _ _ hc => by cases hc) h
+  refine ⟨dec, hdec, ?_⟩
+  rcases hm with ⟨hw, hrd', hrn', hm⟩
+  cases rhs with
+  | imm im =>
+    rcases hm with ⟨hop, hsh, hok | ⟨_, _, _, _, hnone, _⟩⟩
+    · exact ⟨hw, hrd', hrn', hop, hsh, hok⟩
+    · cases hnone
+  | ext er => exact ⟨hw, hrd', hrn', hm⟩
 
 private theorem selectLogImm_sound (op : ArmXmlOp)
     (hrow32 : ∃ r, findRow op .W32 = some r ∧ r.op = op ∧ r.width = .W32 ∧
@@ -476,7 +498,7 @@ private theorem resolveAdrpTarget_sound
         pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
     {tgt : ConstExpr} {raw : Nat}
     (h : resolveAdrpTarget resolvePage? tgt = .ok raw) :
-    raw < 2 ^ 21 ∧ adrpTargetMatches (raw / 4) (raw % 4) pc labels tgt := by
+    raw < 2 ^ 21 ∧ adrpTargetPageMatches (raw / 4) (raw % 4) pc labels tgt := by
   have hrec : (raw / 4) * 4 + raw % 4 = raw := by omega
   cases tgt with
   | int64 i =>
@@ -490,7 +512,7 @@ private theorem resolveAdrpTarget_sound
         · exact absurd (bne_iff_ne.mpr h0) hmod
       have ⟨hlt, hse⟩ := checkSignedBits_sound (by omega) h
       refine ⟨hlt, ?_⟩
-      unfold adrpTargetMatches signedAdrDelta; rw [hrec, hse]; omega
+      unfold adrpTargetPageMatches signedAdrDelta; rw [hrec, hse]; omega
   | label l =>
     unfold resolveAdrpTarget at h
     cases hgp : resolvePage? with
@@ -681,7 +703,7 @@ public theorem encodeInstr_sound_withPage
         pg = Int.ofNat (tgtPc / 4096) - Int.ofNat (pc / 4096) ∧ lo = tgtPc % 4096)
     (ins : Instr) (w32 : BitVec 32)
     (henc : encodeInstr resolveLabel resolvePool ins resolvePage? = .ok w32) :
-    ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKraken dec ins pc labels poolAddr := by
+    ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKrakenPage dec ins pc labels poolAddr := by
   unfold encodeInstr at henc; simp only [bind, Except.bind] at henc
   cases hsel : selectEncoding resolveLabel resolvePool ins resolvePage? with
   | error _ => simp [hsel] at henc
@@ -690,25 +712,25 @@ public theorem encodeInstr_sound_withPage
     rcases ins with ⟨w, op⟩
     cases op with
     | ADD_e rd rn rhs =>
-      refine selectAddSubE_sound (pc := pc)
+      refine selectAddSubEPage_sound (pc := pc)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (regSpCode_lt32 rd) (regSpCode_lt32 rn) hPage hsel
     | ADDS_e rd rn rhs =>
-      refine selectAddSubE_sound (pc := pc)
+      refine selectAddSubE_sound
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regZrCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
+        (regZrCode_lt32 rd) (regSpCode_lt32 rn) hsel
     | SUB_e rd rn rhs =>
-      refine selectAddSubE_sound (pc := pc)
+      refine selectAddSubE_sound
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regSpCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
+        (regSpCode_lt32 rd) (regSpCode_lt32 rn) hsel
     | SUBS_e rd rn rhs =>
-      refine selectAddSubE_sound (pc := pc)
+      refine selectAddSubE_sound
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
         (fun w => by cases w <;> exact ⟨_, rfl, rfl, rfl, rfl, rfl⟩)
-        (regZrCode_lt32 rd) (regSpCode_lt32 rn) (fun _ _ _ _ h => by cases h) hsel
+        (regZrCode_lt32 rd) (regSpCode_lt32 rn) hsel
     | AND_i rd rn c =>
       refine selectLogImm_sound .andImm ⟨_, rfl, rfl, rfl, rfl, rfl⟩ ⟨_, rfl, rfl, rfl, rfl, rfl⟩
         (regSpCode_lt32 rd) (regZrCode_lt32 rn) hsel
@@ -985,8 +1007,37 @@ public theorem encodeInstr_sound_withPage
       dsimp only [selectEncoding] at hsel
       cases hsel
 
-/-- Every 32-bit word emitted by `encodeInstr` decodes under `ArmXmlSpec` and directly satisfies
-`ArmMatchesKraken` against `Kraken.AArch64.Instr`. -/
+private theorem noPageRelInstr_of_encodeInstr_none_local
+    {resolveLabel : String → Except String Int}
+    {resolvePool : ConstExpr → Except String Int}
+    {ins : Instr} {w32 : BitVec 32}
+    (henc : encodeInstr resolveLabel resolvePool ins none = .ok w32) :
+    noPageRelInstr ins = true := by
+  rcases ins with ⟨w, op⟩
+  cases op with
+  | ADRP dst tgt =>
+    cases tgt with
+    | label _ => simp [encodeInstr, selectEncoding, resolveAdrpTarget, bind, Except.bind] at henc
+    | _ => rfl
+  | ADD_e rd rn rhs =>
+    cases rhs with
+    | ext _ => rfl
+    | imm im =>
+      rcases im with ⟨imm, sh⟩
+      cases imm with
+      | lo12 inner =>
+        cases inner with
+        | label _ =>
+          cases sh <;>
+            simp [encodeInstr, selectEncoding, selectAddSubE, resolveAddSubImm12,
+              resolveUImm, evalConstInt, bind, Except.bind] at henc
+        | _ => rfl
+      | _ => rfl
+  | _ => rfl
+
+/-- Every 32-bit word emitted by `encodeInstr` (without page-relative label resolution) decodes
+under `ArmXmlSpec` and directly satisfies non-page-relative `ArmMatchesKraken` against
+`Kraken.AArch64.Instr`. -/
 public theorem encodeInstr_sound
     (resolveLabel : String → Except String Int)
     (resolvePool : ConstExpr → Except String Int)
@@ -999,9 +1050,11 @@ public theorem encodeInstr_sound
           d = (addr : Int) - (pc : Int))
     (ins : Instr) (w32 : BitVec 32)
     (henc : encodeInstr resolveLabel resolvePool ins = .ok w32) :
-    ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKraken dec ins pc labels poolAddr :=
-  encodeInstr_sound_withPage resolveLabel resolvePool none pc labels poolAddr hLbl hPool
-    (fun _ _ _ _ h => by cases h) ins w32 henc
+    ∃ dec, decodeWord w32 = some dec ∧ ArmMatchesKraken dec ins pc labels poolAddr := by
+  obtain ⟨dec, hdec, hmk⟩ := encodeInstr_sound_withPage resolveLabel resolvePool none pc labels
+    poolAddr hLbl hPool (fun _ _ _ _ h => by cases h) ins w32 henc
+  exact ⟨dec, hdec,
+    armMatchesKrakenPage_to_plain (noPageRelInstr_of_encodeInstr_none_local henc) hmk⟩
 
 /-! ## 6. Pass 1 & Pass 2 Invariants and End-to-End `assembleArm64_sound` -/
 
@@ -1030,6 +1083,25 @@ every instruction word in `bytes` decodes under `ArmXmlSpec` and matches `Kraken
     (∃ dec, decodeWord (readU32LE bytes pc) = some dec ∧
       ArmMatchesKraken dec ins pc labels poolAddr) ∧
     DirsBytesSound choices bytes labels poolAddr rest (pc + 4)
+  | .byteArray _ :: _, _ => False
+  | .word _ _ :: _, _ => False
+
+/-- 4 KiB page-aligned (`baseAddr % 4096 = 0`) counterpart of `DirsBytesSound` using
+`ArmMatchesKrakenPage` (for `assembleArm64Ro`, which emits `ADRP + ADD :lo12:` label references). -/
+@[expose] public def DirsBytesSoundPage (choices : RelaxChoices) (bytes : ByteArray)
+    (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat) :
+    List Directive → Nat → Prop
+  | [], _ => True
+  | .label l :: rest, pc =>
+    let pad := choices.padNopsBeforeLabel l
+    (∀ k < pad, decodeWord (readU32LE bytes (pc + 4 * k)) =
+      some { encId := "NOP_HI_hints", op := .nop, width := .W64, vals := [] }) ∧
+    labels l = some (pc + 4 * pad) ∧
+    DirsBytesSoundPage choices bytes labels poolAddr rest (pc + 4 * pad)
+  | .instr ins :: rest, pc =>
+    (∃ dec, decodeWord (readU32LE bytes pc) = some dec ∧
+      ArmMatchesKrakenPage dec ins pc labels poolAddr) ∧
+    DirsBytesSoundPage choices bytes labels poolAddr rest (pc + 4)
   | .byteArray _ :: _, _ => False
   | .word _ _ :: _, _ => False
 
@@ -1270,7 +1342,7 @@ private theorem pass2Aux_sound (choices : RelaxChoices)
       pass1Aux choices dirs st = .ok stEnd →
       pass2Aux choices rLbl rPool dirs st.pc buf rPage? = .ok (endPc, buf') →
       buf.size = st.pc →
-      DirsBytesSound choices buf' labels poolAddr dirs st.pc
+      DirsBytesSoundPage choices buf' labels poolAddr dirs st.pc
   | [], _, _, _, _, _, _, _ => trivial
   | d :: rest, st, buf, buf', endPc, h1, h2, hsz => by
     cases d with
@@ -1358,14 +1430,14 @@ private theorem pass1Aux_pc_le (choices : RelaxChoices) :
     | byteArray _ => simp [pass1Aux] at h
     | word _ _ => simp [pass1Aux] at h
 
-private theorem dirsBytesSound_ext (choices : RelaxChoices) (buf1 buf2 : ByteArray)
+private theorem dirsBytesSoundPage_ext (choices : RelaxChoices) (buf1 buf2 : ByteArray)
     (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat) (bound : Nat)
     (hread : ∀ off, off + 4 ≤ bound → readU32LE buf2 off = readU32LE buf1 off) :
     ∀ (dirs : List Directive) (st stEnd : Pass1State),
       pass1Aux choices dirs st = .ok stEnd →
       stEnd.pc ≤ bound →
-      DirsBytesSound choices buf1 labels poolAddr dirs st.pc →
-      DirsBytesSound choices buf2 labels poolAddr dirs st.pc
+      DirsBytesSoundPage choices buf1 labels poolAddr dirs st.pc →
+      DirsBytesSoundPage choices buf2 labels poolAddr dirs st.pc
   | [], _, _, _, _, _ => trivial
   | d :: rest, st, stEnd, h1, hbd, hsound => by
     cases d with
@@ -1376,7 +1448,8 @@ private theorem dirsBytesSound_ext (choices : RelaxChoices) (buf1 buf2 : ByteArr
       rcases hsound with ⟨hnops, hlbl, hrest⟩
       have hle := pass1Aux_pc_le choices rest _ stEnd h1; dsimp only at hle
       refine ⟨fun k hk => ?_, hlbl,
-        dirsBytesSound_ext choices buf1 buf2 labels poolAddr bound hread rest _ stEnd h1 hbd hrest⟩
+        dirsBytesSoundPage_ext choices buf1 buf2 labels poolAddr bound hread rest _ stEnd h1 hbd
+          hrest⟩
       rw [hread _ (by omega)]; exact hnops k hk
     | instr ins =>
       rcases hsound with ⟨hins, hrest⟩
@@ -1386,7 +1459,7 @@ private theorem dirsBytesSound_ext (choices : RelaxChoices) (buf1 buf2 : ByteArr
         simp only [hp] at h1
         have hle := pass1Aux_pc_le choices rest _ stEnd h1; dsimp only at hle
         refine ⟨by rw [hread _ (by omega)]; exact hins,
-          dirsBytesSound_ext choices buf1 buf2 labels poolAddr bound hread
+          dirsBytesSoundPage_ext choices buf1 buf2 labels poolAddr bound hread
             rest _ stEnd h1 hbd hrest⟩
       | some expr =>
         simp only [hp, bind, Except.bind] at h1
@@ -1397,10 +1470,36 @@ private theorem dirsBytesSound_ext (choices : RelaxChoices) (buf1 buf2 : ByteArr
           split at h1 <;> (
             have hle := pass1Aux_pc_le choices rest _ stEnd h1; dsimp only at hle
             exact ⟨by rw [hread _ (by omega)]; exact hins,
-              dirsBytesSound_ext choices buf1 buf2 labels poolAddr bound hread rest _ stEnd h1
+              dirsBytesSoundPage_ext choices buf1 buf2 labels poolAddr bound hread rest _ stEnd h1
                 hbd hrest⟩)
     | byteArray _ => simp [pass1Aux] at h1
     | word _ _ => simp [pass1Aux] at h1
+
+private theorem dirsBytesSound_of_page_none (choices : RelaxChoices)
+    (rLbl : Nat → String → Except String Int) (rPool : Nat → ConstExpr → Except String Int)
+    (bytes : ByteArray) (labels : String → Option Nat) (poolAddr : UInt64 → Option Nat) :
+    ∀ (dirs : List Directive) (pc : Nat) (buf buf' : ByteArray) (endPc : Nat),
+      pass2Aux choices rLbl rPool dirs pc buf none = .ok (endPc, buf') →
+      DirsBytesSoundPage choices bytes labels poolAddr dirs pc →
+      DirsBytesSound choices bytes labels poolAddr dirs pc
+  | [], _, _, _, _, _, _ => trivial
+  | .label l :: rest, pc, buf, buf', endPc, h2, ⟨hnops, hlbl, hrest⟩ => by
+    simp only [pass2Aux] at h2
+    exact ⟨hnops, hlbl,
+      dirsBytesSound_of_page_none choices rLbl rPool bytes labels poolAddr rest _ _ buf' endPc
+        h2 hrest⟩
+  | .instr ins :: rest, pc, buf, buf', endPc, h2, ⟨⟨dec, hdec, hm⟩, hrest⟩ => by
+    simp only [pass2Aux, bind, Except.bind, Option.map_none] at h2
+    cases henc : encodeInstr (rLbl pc) (rPool pc) ins none with
+    | error _ => simp [henc] at h2
+    | ok word =>
+      simp only [henc] at h2
+      exact ⟨⟨dec, hdec,
+          armMatchesKrakenPage_to_plain (noPageRelInstr_of_encodeInstr_none_local henc) hm⟩,
+        dirsBytesSound_of_page_none choices rLbl rPool bytes labels poolAddr rest _ _ buf' endPc
+          h2 hrest⟩
+  | .byteArray _ :: _, _, _, _, _, _, h => False.elim h
+  | .word _ _ :: _, _, _, _, _, _, h => False.elim h
 
 private theorem list_idxOf?_getElem {α : Type} [BEq α] [LawfulBEq α] :
     ∀ (xs : List α), xs.Nodup → ∀ (i : Nat) (hi : i < xs.length), xs.idxOf? xs[i] = some i
@@ -1564,7 +1663,7 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
           poolStart := if !st.poolVals.isEmpty && (st.pc % 8 != 0) then st.pc + 4 else st.pc,
           needPadWord := !st.poolVals.isEmpty && (st.pc % 8 != 0),
           poolEntries := st.poolVals.toList, labels := st.labelsRev.reverse }
-      have hcodeSound : DirsBytesSound choices codeBuf (lookupLabel st.labelsRev.reverse)
+      have hcodeSound : DirsBytesSoundPage choices codeBuf (lookupLabel st.labelsRev.reverse)
           (lookupPoolAddr finalBlob) dirs 0 := by
         refine pass2Aux_sound choices st _ _ none _ _
           (fun l off hm => lookupLabel_of_mem_nodup hnd (List.mem_reverse.mpr hm))
@@ -1604,8 +1703,9 @@ public theorem assembleArm64_sound (dirs : List Directive) (choices : RelaxChoic
               · contradiction
       refine ⟨hbytesSz, hpc4, hpool8, hnd,
         fun l off hm => hoffsRev l off (List.mem_reverse.mp hm),
-        dirsBytesSound_ext choices codeBuf _ _ _ st.pc hreadFinal dirs {} st h1 (Nat.le_refl _)
-          hcodeSound,
+        dirsBytesSound_of_page_none choices _ _ _ _ _ dirs 0 ByteArray.empty codeBuf st.pc h2
+          (dirsBytesSoundPage_ext choices codeBuf _ _ _ st.pc hreadFinal dirs {} st h1
+            (Nat.le_refl _) hcodeSound),
         fun s hs => by
           have := readU64LE_emitPool_slot st.poolVals.toList
             (if (!st.poolVals.isEmpty && (st.pc % 8 != 0)) = true then pushU32LE codeBuf 0#32
@@ -1783,9 +1883,10 @@ private theorem packRodataImage_names_nodup {ds : List LeanQbe.T.RodataDef}
   exact rec_nodup _ htrue
 
 /-- End-to-end soundness of `assembleArm64Ro`: every code instruction in `dirs` decodes under
-official Arm `ISA_A64_xml` (`ArmXmlSpec`) and satisfies `ArmMatchesKraken` against `blob.allLabels`
-(covering both `.text` labels and `.rodata` symbols for `ADRP + ADD :lo12:`), every pool entry is
-preserved verbatim, and `blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes`. -/
+official Arm `ISA_A64_xml` (`ArmXmlSpec`) and satisfies `ArmMatchesKrakenPage` against
+`blob.allLabels` (covering both `.text` labels and `.rodata` symbols for 4 KiB page-aligned
+`ADRP + ADD :lo12:`), every pool entry is preserved verbatim, and
+`blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes`. -/
 public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
     (choices : RelaxChoices) (blob : Arm64RoBlob)
     (h : assembleArm64Ro dirs rodata choices = .ok blob) :
@@ -1795,7 +1896,8 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
     blob.bytes.extract blob.roStart blob.bytes.size = blob.roBytes ∧
     blob.codeEnd % 4 = 0 ∧
     (blob.allLabels.map Prod.fst).Nodup ∧
-    DirsBytesSound choices blob.bytes (lookupLabel blob.allLabels) (lookupPoolAddrRo blob) dirs 0 ∧
+    DirsBytesSoundPage choices blob.bytes (lookupLabel blob.allLabels) (lookupPoolAddrRo blob)
+      dirs 0 ∧
     (∀ (s : Nat) (hs : s < blob.poolEntries.length),
       readU64LE blob.bytes (blob.poolStart + 8 * s) = blob.poolEntries[s]) := by
   unfold assembleArm64Ro at h; simp only [bind, Except.bind] at h
@@ -1939,7 +2041,7 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
               roEntries :=
                 packed.entries.map fun e => (e.name, roStart + e.offset, e.size, e.align),
               allLabels := st.labelsRev.reverse ++ roLabels }
-          have hcodeSound : DirsBytesSound choices codeBuf
+          have hcodeSound : DirsBytesSoundPage choices codeBuf
               (lookupLabel (st.labelsRev.reverse ++ roLabels))
               (lookupPoolAddrRo finalBlob) dirs 0 := by
             refine pass2Aux_sound choices st _ _ (some _) _ _
@@ -1991,8 +2093,8 @@ public theorem assembleArm64Ro_sound (dirs : List Directive) (rodata : List Lean
                 exact ⟨tgt, (hallMapEq l).symm.trans hg, hr.1.symm, hr.2.symm⟩
           refine ⟨hcodeLePool, by change poolStart + 8 * st.poolVals.size ≤ roStart; exact hroLe,
             hbytesSz, ?_, hpc4, hndAll,
-            dirsBytesSound_ext choices codeBuf _ _ _ st.pc hreadFinal dirs {} st h1 (Nat.le_refl _)
-              hcodeSound,
+            dirsBytesSoundPage_ext choices codeBuf _ _ _ st.pc hreadFinal dirs {} st h1
+              (Nat.le_refl _) hcodeSound,
             fun s hs => ?_⟩
           · dsimp only [Arm64RoBlob.bytes, LeanQbe.T.Asm.CodeBlob.mkChecked]
             rw [hbytesSz]; exact hroExt

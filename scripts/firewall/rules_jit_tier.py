@@ -14,6 +14,7 @@ from pathlib import Path
 from lean_imports import (
     ImportStmt,
     _map_fork_or_inline,
+    is_allowed_banned_match,
     list_lean_file_strs,
     rel_path_to_mod,
     run_git,
@@ -105,7 +106,10 @@ _TEST_MOD_RE = re.compile(r"^(?:LeanQbeTest|LeanQbeBootstrap0Test)(?:\.|$)")
 _WORDLOOP_EXEC_RE = re.compile(r"^WordLoopExec(?:\.|$)")
 _BANNED_PRE_BYTES_RE = re.compile(
     rb"native_decide|ofReduceBool|ofReduceNat|trustCompiler|bv_decide|sorry|admit"
-    rb"|\b(?:axiom|native|config|DecideConfig|evalDecideCore|elabDecideConfig)\b"
+    rb"|\b(?:axiom|native|config|DecideConfig|evalDecideCore|elabDecideConfig"
+    rb"|elabNativeDecideCore|mkLabeledSorry|skipKernelTC|addDeclCore"
+    rb"|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    rb"|externAttr|implementedByAttr|Attribute|attribute)\b"
     rb"|elabAxiom|mkSorry|evalNativeDecide|\xc2\xabdecide\xc2\xbb"
 )
 _PREWARM_ROOT_PFX = ""
@@ -277,13 +281,12 @@ def _scan_j1_tokens_one(args: tuple[str, str, AbstractSet[str], bool]) -> list[V
     seen_hits: set[tuple[int, str]] = set()
     for match in J1_BANNED_TOKEN_RE.finditer(cleaned):
         tok = " ".join(match.group(0).split())
-        if tok in allowed_toks:
-            continue
-        if (
-            allow_quoted_sorry_ax
-            and tok == "sorryAx"
-            and match.start() > 0
-            and cleaned[match.start() - 1] == "`"
+        if is_allowed_banned_match(
+            rel,
+            cleaned,
+            match,
+            extra_allowed=allowed_toks,
+            allow_quoted_sorry_ax=allow_quoted_sorry_ax,
         ):
             continue
         lineno = cleaned.count("\n", 0, match.start()) + 1

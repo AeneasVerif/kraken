@@ -17,6 +17,7 @@ defaultTargets = [
   "PolyDenote",
   "Bao1xNetlistCore",
   "Bao1xNetlist",
+  "Bao1xBioNetlist",
 ]
 requiresModuleSystem = true
 enableArtifactCache = true
@@ -80,6 +81,10 @@ roots = [
 [[lean_lib]]
 name = "Tier1HostNumOptX64"
 roots = ["Tier1.Host.NumOptX64"]
+
+[[lean_lib]]
+name = "Tier1HostNumOptL0X64"
+roots = ["Tier1.Host.NumOptL0X64"]
 
 # Optional zero-TCB Vulkan GPU Stage-1 proposal backend (`dlopen("libvulkan.so.1")`, zero SDK dep).
 [[lean_lib]]
@@ -202,6 +207,7 @@ roots = [
   "Examples.NativeLratX64",
   "Examples.NativeLimbsX64",
   "Examples.NativeNumOptX64",
+  "Examples.NativeNumOptL0X64",
 ]
 
 [[lean_lib]]
@@ -311,3 +317,27 @@ roots = ["Bao1xNetlist.SyntheticCec"]
 [[lean_lib]]
 name = "Bao1xLiveWholeChip"
 roots = ["Bao1xNetlist.LiveWholeChip"]
+
+# Baochip-1x BIO subsystem Tier-1 netlist loader, front-end elaborator & opt-in executables.
+[[lean_lib]]
+name = "Bao1xBioNetlist"
+roots = [
+  "Bao1xBioNetlist.BioNetlistLocate",
+  "Bao1xBioNetlist.BioElab",
+]
+
+[[lean_exe]]
+name = "bio_netlist_locate_test"
+root = "Bao1xBioNetlist.BioNetlistLocateTest"
+
+[[lean_exe]]
+name = "bio_census"
+root = "Bao1xBioNetlist.BioCensus"
+
+[[lean_exe]]
+name = "bio_cell_audit"
+root = "Bao1xBioNetlist.BioCellLiveAudit"
+
+[[lean_exe]]
+name = "bio_elab_test"
+root = "Bao1xBioNetlist.BioElabTest"

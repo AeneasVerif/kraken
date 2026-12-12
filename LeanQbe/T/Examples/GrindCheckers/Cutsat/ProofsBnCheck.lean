@@ -827,17 +827,13 @@ private theorem lia_check_bn_after_init {Γ : Env} {Q : Post [i64]} {X : XPost}
           ⟨fun _ hj => by rw [hmp12_3] at hj; simp at hj,
            fun _ _ _ hk => by rw [hmp12_3] at hk; simp at hk⟩
           (fun ctx hHyps => by
-            unfold BnSemInv; dsimp only
+            rw [GrindScalarCoeff.bnSemInv_eq]
             rw [hmat.2.1, hmp12_1, hmat.2.2.1, hmp12_3, hmat.2.2.2.1, hmat.2.2.2.2.1,
-              hmat.2.2.2.2.2.1, hmat.2.2.2.2.2.2.1]
-            refine ⟨hInitWf', fun _ hj => by simp at hj,
-              ⟨by rw [decodeBnBStack_length]; exact Nat.zero_le _,
-                fun _ hj => by simp at hj, fun _ _ _ hj => by simp at hj⟩,
-              Or.inl ?_⟩
-            intro i hi
-            rw [decodeBnFacts_getD _ _ _ _ _ _ (by omega)]
-            have h1 := hInitHolds ctx hHyps i (by rw [hmp12_1]; exact hi)
-            rwa [hmat.2.1, hmat.2.2.2.2.2.1, hmat.2.2.2.2.2.2.1] at h1)
+              hmat.2.2.2.2.2.1, hmat.2.2.2.2.2.2.1, hmat.2.2.2.2.2.2.2.1, hmat.2.2.2.2.2.2.2.2]
+            exact (GrindScalarCoeff.bigNum _ _ _ _ _ _ _ _).check_init_semInv ctx fsL bs0
+              nHypsBv.toNat hnhMf hInitWf' fun i hi => by
+                have h1 := hInitHolds ctx hHyps i (by rw [hmp12_1]; exact hi)
+                rwa [hmat.2.1, hmat.2.2.2.2.2.1, hmat.2.2.2.2.2.2.1] at h1)
           (by framecalc)
           (fun ms' fs' bs' as' ts' m' hml' hfl' hbl' hal' htl' hm' =>
             hFail ms' fs' bs' as' ts' m' hml' (by omega) hbl' hal' (by omega) (by framecalc))

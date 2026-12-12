@@ -502,6 +502,25 @@ static void disarm_real_timer(void) {
   (void)setitimer(ITIMER_REAL, &zero_itv, NULL);
 }
 
+static void worker_abort_and_exit(
+    SharedQueue *shm, WorkerSlot *ws, ByteBuf *cnf_buf, uint8_t *in_chunk,
+    int disarm, int count_io_err, int abort_all, int exit_code) {
+  if (disarm) disarm_real_timer();
+  if (ws) {
+    __atomic_store_n(&ws->emitted, 1u, __ATOMIC_RELEASE);
+    __atomic_store_n(&ws->active, 0u, __ATOMIC_RELEASE);
+  }
+  if (count_io_err) {
+    __atomic_fetch_add(&shm->io_err_count, UINT64_C(1), __ATOMIC_SEQ_CST);
+  }
+  if (abort_all) {
+    __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
+  }
+  free(cnf_buf->data);
+  free(in_chunk);
+  _exit(exit_code);
+}
+
 static void worker_loop(
     unsigned slot, const LoadedP64 *prog, const WorkerConfig *cfg,
     const TaskRow *tasks, size_t num_tasks, SharedQueue *shm, int out_fd) {
@@ -557,16 +576,9 @@ static void worker_loop(
     ws->xz_ms = xz_ms;
 
     if (load_rc != 0) {
-      disarm_real_timer();
-      __atomic_store_n(&ws->emitted, 1u, __ATOMIC_RELEASE);
-      __atomic_store_n(&ws->active, 0u, __ATOMIC_RELEASE);
-      __atomic_fetch_add(&shm->io_err_count, UINT64_C(1), __ATOMIC_SEQ_CST);
-      __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
       fprintf(stderr, "ERROR [idx=%" PRId64 " %s]: CNF stream failed: %s\n",
               t->idx, t->archive_id, err_msg);
-      free(cnf_buf.data);
-      free(in_chunk);
-      _exit(5);
+      worker_abort_and_exit(shm, ws, &cnf_buf, in_chunk, 1, 1, 1, 5);
     }
 
     size_t cnf_len = cnf_buf.len;
@@ -588,16 +600,9 @@ static void worker_loop(
       size_t map_len = 0u;
       lean_sarray_object *mmap_mem = alloc_mmap_sarray(total_mem, work_bytes, &map_len);
       if (!mmap_mem) {
-        disarm_real_timer();
-        __atomic_store_n(&ws->emitted, 1u, __ATOMIC_RELEASE);
-        __atomic_store_n(&ws->active, 0u, __ATOMIC_RELEASE);
-        __atomic_fetch_add(&shm->io_err_count, UINT64_C(1), __ATOMIC_SEQ_CST);
-        __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
         fprintf(stderr, "ERROR [idx=%" PRId64 " %s]: mmap(%zu) workspace failed\n",
                 t->idx, t->archive_id, total_mem);
-        free(cnf_buf.data);
-        free(in_chunk);
-        _exit(5);
+        worker_abort_and_exit(shm, ws, &cnf_buf, in_chunk, 1, 1, 1, 5);
       }
 
       uint8_t *mp = mmap_mem->m_data;
@@ -663,10 +668,7 @@ static void worker_loop(
     if (emit_jsonl_row(out_fd, t, rc, disagree, model_ok, wall_ms, xz_ms,
                        run_ms_sum, final_work_mb, oom_retries) != 0) {
       fprintf(stderr, "ERROR: failed writing JSONL row for idx=%" PRId64 "\n", t->idx);
-      __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
-      free(cnf_buf.data);
-      free(in_chunk);
-      _exit(5);
+      worker_abort_and_exit(shm, NULL, &cnf_buf, in_chunk, 0, 0, 1, 5);
     }
 
     __atomic_store_n(&ws->emitted, 1u, __ATOMIC_RELEASE);
@@ -684,20 +686,14 @@ static void worker_loop(
     if (rc != 0ULL && rc != 10ULL && rc != 20ULL) {
       fprintf(stderr, "ERROR [idx=%" PRId64 " %s]: unexpected solver rc=%" PRIu64 "\n",
               t->idx, t->archive_id, rc);
-      __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
-      free(cnf_buf.data);
-      free(in_chunk);
-      _exit(5);
+      worker_abort_and_exit(shm, NULL, &cnf_buf, in_chunk, 0, 0, 1, 5);
     }
 
     if (rc == 10ULL && model_ok != 1) {
       __atomic_fetch_add(&shm->model_fail_count, UINT64_C(1), __ATOMIC_SEQ_CST);
-      __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
       fprintf(stderr, "ERROR [idx=%" PRId64 " %s]: SAT MODEL VERIFICATION FAILED!\n",
               t->idx, t->archive_id);
-      free(cnf_buf.data);
-      free(in_chunk);
-      _exit(3);
+      worker_abort_and_exit(shm, NULL, &cnf_buf, in_chunk, 0, 0, 1, 3);
     }
 
     if (disagree) {
@@ -706,10 +702,7 @@ static void worker_loop(
               "ERROR [idx=%" PRId64 " %s]: VERDICT DISAGREEMENT (rc=%" PRIu64 " vs expected=%s)!\n",
               t->idx, t->archive_id, rc, t->expected_str);
       if (!cfg->allow_disagree) {
-        __atomic_store_n(&shm->abort_flag, 1u, __ATOMIC_RELEASE);
-        free(cnf_buf.data);
-        free(in_chunk);
-        _exit(4);
+        worker_abort_and_exit(shm, NULL, &cnf_buf, in_chunk, 0, 0, 1, 4);
       }
     }
   }

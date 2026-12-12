@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.ShardCoverNative.Program
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Examples.Cec.NativeWpProofKit
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -35,16 +36,11 @@ namespace LeanQbe.T.Examples.Cec.ShardCoverNative
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Native
 open LeanQbe.T.Examples.Cec.Ref
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 public section
 
 /-! ## 1. Unaligned `u32` Load & `u8` Load/Store Helpers over `Eq (bs.At base)` -/
-
-private theorem bv32_ofUInt8_eq (b : UInt8) :
-    b.toUInt32.toBitVec = BitVec.ofNat 32 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt32.toNat_toBitVec, UInt8.toNat_toUInt32, BitVec.toNat_ofNat]
-  have hb := b.toNat_lt; omega
 
 private theorem rdU32At_toBitVec_eq {bs : List UInt8} {off : Nat} (hoff : off + 4 ≤ bs.length) :
     (rdU32At bs off).toBitVec =
@@ -73,81 +69,6 @@ private theorem loadVal_u32_At_zero {base : BitVec 64} {bs : List UInt8}
     (hm : (Eq (bs.At base) ⋆ R) m) :
     loadVal m i32 base = some (rdU32At bs 0).toBitVec := by
   simpa using loadVal_u32_At (off := 0) hoff hlen hm
-
-private theorem bv64_add_ofNat (a : BitVec 64) {x y : Nat} (hxy : x + y < 2 ^ 64) :
-    a + BitVec.ofNat 64 x + BitVec.ofNat 64 y = a + BitVec.ofNat 64 (x + y) := by
-  rw [BitVec.add_assoc]; congr 1
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : x < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : y < 2 ^ 64),
-    Nat.mod_eq_of_lt hxy]
-
-private theorem bv64_shl_nat {n s : Nat} (hn : n * 2 ^ s < 2 ^ 64) :
-    (BitVec.ofNat 64 n <<< s) = BitVec.ofNat 64 (n * 2 ^ s) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
-  have h1 : n < 2 ^ 64 := by
-    have hp : 1 ≤ 2 ^ s := Nat.one_le_two_pow
-    have : n ≤ n * 2 ^ s := Nat.le_mul_of_pos_right n (by omega)
-    omega
-  rw [Nat.mod_eq_of_lt h1, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hn]
-
-private theorem extuw_toBitVec (w : UInt32) :
-    BitVec.setWidth 64 w.toBitVec = BitVec.ofNat 64 w.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, UInt32.toNat_toBitVec]
-
-private theorem bv32_ushr1_eq (w : UInt32) :
-    (w.toBitVec >>> 1) = (w >>> 1).toBitVec := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_ushiftRight, UInt32.toNat_toBitVec, UInt32.toNat_toBitVec,
-    UInt32.toNat_shiftRight]
-  rfl
-
-private theorem bv64_ofNat_add {x y : Nat} (hxy : x + y < 2 ^ 64) :
-    BitVec.ofNat 64 x + BitVec.ofNat 64 y = BitVec.ofNat 64 (x + y) := by
-  apply BitVec.eq_of_toNat_eq
-  simp [BitVec.toNat_add, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by omega : x < 2 ^ 64),
-    Nat.mod_eq_of_lt (by omega : y < 2 ^ 64),
-    Nat.mod_eq_of_lt hxy]
-
-private theorem bv64_add_lit (a : BitVec 64) (x y : Nat) (hxy : x + y < 2 ^ 64) :
-    a + BitVec.ofNat 64 x + OfNat.ofNat y = a + BitVec.ofNat 64 (x + y) :=
-  bv64_add_ofNat a hxy
-
-private theorem bv64_lit_add (a : BitVec 64) (x y : Nat) (hxy : x + y < 2 ^ 64) :
-    a + OfNat.ofNat x + BitVec.ofNat 64 y = a + BitVec.ofNat 64 (x + y) :=
-  bv64_add_ofNat a hxy
-
-private theorem bv64_ofNat_add_lit (x y : Nat) (hxy : x + y < 2 ^ 64) :
-    BitVec.ofNat 64 x + OfNat.ofNat y = BitVec.ofNat 64 (x + y) :=
-  bv64_ofNat_add hxy
-
-private theorem bv64_lit_add_ofNat (x y : Nat) (hxy : x + y < 2 ^ 64) :
-    OfNat.ofNat x + BitVec.ofNat 64 y = BitVec.ofNat 64 (x + y) :=
-  bv64_ofNat_add hxy
-
-private theorem bv64_ult_ofNat {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (BitVec.ofNat 64 x).ult (BitVec.ofNat 64 y) = decide (x < y) := by
-  simp [BitVec.ult, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
-
-private theorem bv64_ult_lit {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (BitVec.ofNat 64 x).ult (OfNat.ofNat y) = decide (x < y) :=
-  bv64_ult_ofNat hx hy
-
-private theorem bv64_ule_ofNat {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (BitVec.ofNat 64 x).ule (BitVec.ofNat 64 y) = decide (x ≤ y) := by
-  simp [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hy]
-
-private theorem bv64_ule_lit {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (BitVec.ofNat 64 x).ule (OfNat.ofNat y) = decide (x ≤ y) :=
-  bv64_ule_ofNat hx hy
-
-private theorem bv64_lit_ule {x y : Nat} (hx : x < 2 ^ 64) (hy : y < 2 ^ 64) :
-    (OfNat.ofNat x : BitVec 64).ule (BitVec.ofNat 64 y) = decide (x ≤ y) :=
-  bv64_ule_ofNat hx hy
 
 private theorem int_toBytes_nat_1 (v : BitVec 8) :
     Int.toBytes 1 v.toInt = Int.toBytes 1 (v.toNat : Int) := by

@@ -15,13 +15,12 @@ public import LeanQbe.T.FastInterp.VM
 Establishes multi-step functional refinement (`≤ std3`, zero `unsafe`, zero kernel unfolding)
 between the packed 8-byte `ByteArray` VM (`runPackedLoop` / `runPackedSafe` with pre-scaled
 `pcByte = pc * 8`, single-bundle 6-arg `CallBank`, dirty-frame reuse gated by
-`Fuse.checkProgLiveEntry`, STLF-free `K=32` superinstructions, and macro-kernel opcodes
-`128 = LimbKernel` and `129 = NatDivKernel`) and the reference semantics (`VM.runSafeSlow` /
-`VM.runSafe` / `AVM` via `PackStateRel` + `FrameLiveRel`).
+`checkEntryUninitBits`, `62` CFG-safe superinstructions from `SuperOpSpec.superTable`, and unified
+opcode-`130` pure-Lean stdlib kernels from `Pack64StdKernel`) and the reference semantics
+(`VM.runSafeSlow` / `VM.runSafe` / `AVM` via `PackStateRel` + `FrameLiveRel`).
 
-Also re-exports the flat-`ByteArray` `LimbKernel` VM wire soundness theorems
-(`execLimbKernelHi_refines_frame`, `limbKernel_hi_avm_equiv`, `stepPackLimb_sound`) and
-`NatDivKernel` soundness (`stepPackNatDiv_sound`) via `Pack64VM`.
+Also provides the generic packed-step iterator helper `limbKernel_packedStepRel_iter` for
+multi-step kernel refinement proofs.
 -/
 
 set_option autoImplicit false

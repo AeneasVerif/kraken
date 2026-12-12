@@ -4,30 +4,26 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.BenchmarkCertKit
-public import LeanQbe.T.MainCertSegApi
-public import LeanQbe.T.MainCertProof
-public import LeanQbe.T.MainCertScc
-public import LeanQbe.T.AbiLemmas
+public import LeanQbe.T.Examples.ExampleCertCommonKit
 public import LeanQbe.T.LeanLCNF.LcnfC0FullFlat
 public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
-import LeanQbe.T.FlatLemmas
-import LeanQbe.T.Logic.MemLemmas
 
 /-!
 # Target-Generic Certificate Bridges for LCNF C0 Runtime & Demos (`LcnfC0CertCommon`)
 
 Strictly arch-free (`0` `Amd64`/`Arm64`/`Kraken.X64`/`Kraken.AArch64` imports, `0`
 `MainHints`/`Spill`/`Live`, `<= std3`) shared theorem layer factored out of the dual-arch
-`LcnfC0FullCert{X64,Arm64}` and `LcnfC0*DemoCert{X64,Arm64}` modules:
+`LcnfC0FullCert{X64,Arm64}` and `LcnfC0*DemoCert{X64,Arm64}` modules, delegating generic
+`LinkedCert`/`BenchAbi` bridges to `Examples.ExampleCertCommonKit`:
 
 1. **80-function `rtC0CoreMod` bridges** (`rtC0CoreCert_bounds_len_of`,
    `rtC0Core_all_fnSpec_of`, `rtC0Core_all_fnSpec_src_of`, `rtC0Core_fnSpec_src_at_idx_of`,
    `rtC0Core_alloc_fnSpec_of`, `rtC0Core_extra_fnSpecs_of`, `rtC0Core_nat_slow_fnSpec_of`,
    `rtC0Core_nat_to_str_fnSpec_of`, `rtC0CoreScc_of`).
-2. **Demo membership & `BenchAbi` padded-slab execution helpers** (`lcnfProg_mem_of_getElem`,
-   `lcnfLinked_mem_of_prog`, `abi_padRt_dmem_entry`).
+2. **Demo membership & `BenchAbi` padded-slab execution helpers** (`lcnfProg_mem_of_mem`,
+   `lcnfLinked_mem_of_prog`, `abi_padRt_of_returns`, `abi_run_ret1_sep_i64_mem`,
+   `abi_run_ret1_sep_i8_mem`).
 -/
 
 set_option autoImplicit false
@@ -37,7 +33,8 @@ public section
 namespace LeanQbe.T.LeanLCNF.CertCommon
 
 open Std Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.LeanLCNF
+open LeanQbe.T LeanQbe.T.BenchmarkCertKit LeanQbe.T.Examples.ExampleCertCommonKit
+open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
@@ -48,25 +45,18 @@ section RtCore
 
 variable {T : Target} {L : TargetLayout T} {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa}
 
-private theorem rtC0CoreMod_hwp :
-    ∀ fn ∈ rtC0CoreMod.fns, ∀ xs m Q X,
-      rtC0CoreEnv fn.name fn.as fn.rs xs m Q X → Func.wp rtC0CoreEnv fn.body xs m Q X := by
-  intro fn hfn xs m Q X hc
-  obtain ⟨pre, post, hsp⟩ := List.mem_iff_append.mp hfn
-  exact (rtC0CoreMod_moduleOk.fnsOk pre fn post hsp).2.2 xs m Q X hc
-
 /-- Every `rtC0CoreMod` `LinkedCert` has exactly `80` recorded stack-bound entries. -/
 theorem rtC0CoreCert_bounds_len_of
     (cert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 2048) :
     cert.bounds.length = 80 :=
-  cert.bounds_length.trans rtC0CoreFns_length
+  cert_bounds_len_of cert rtC0CoreFns_length
 
 /-- Lift an `80`-fn `rtC0CoreMod` `LinkedCert` into `LinkedCertScc` with `exits := rtExitSyms`. -/
 @[expose] noncomputable def rtC0CoreScc_of
     (cert : LinkedCert T L lt hcl rtC0CoreMod [] rtExitSyms 64 2048)
     (hcalls : checkChunksCalls rtExitSyms [] (cert.chunks.map Chunk.acyc) = true) :
     LinkedCertScc T L lt hcl rtC0CoreMod [] rtExitSyms 64 2048 [] :=
-  LinkedCertScc.ofLinkedCert cert rfl hcalls
+  cert_to_scc_of cert rfl hcalls
 
 section RtCoreSpec
 
@@ -82,7 +72,7 @@ theorem rtC0Core_all_fnSpec_of
       (legalEnv lt (Env.ofModule rtC0CoreMod rtC0CoreEnv)
         fn.name (lt.legalSig fn.as) (lt.legalSig fn.rs))
       (cert.bound fn.name) 64 :=
-  cert.fnSpec_host rtC0CoreEnv rtC0CoreMod_checkAcyclic rtC0CoreMod_fns_wf rtC0CoreMod_hwp hfn
+  module_fnSpec_legal_of_moduleOk cert rtC0CoreMod_moduleOk hfn
 
 /-- Whole-module source-signature `T.Defined` + `T.FnSpec` across all `80` runtime functions on
 `cert.host` (`nX = 64`). -/
@@ -93,12 +83,8 @@ theorem rtC0Core_all_fnSpec_src_of
     T.FnSpec cert.host fn.name
       (fun args m Q X => rtC0CoreEnv fn.name fn.as fn.rs args m Q
         (fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m'))
-      (cert.bound fn.name) 64 := by
-  obtain ⟨hdef, hsp⟩ := rtC0Core_all_fnSpec_of cert hfn
-  obtain ⟨has, hrs⟩ := hleg fn hfn
-  have hmem : (fn.name, fn.as, fn.rs) ∈ rtC0CoreMod.sigs :=
-    List.mem_append_left _ (List.mem_map.mpr ⟨fn, hfn, rfl⟩)
-  exact ⟨hdef, fnSpec_of_legalEnv_legalSig_eq has hrs hmem hsp⟩
+      (cert.bound fn.name) 64 :=
+  module_fnSpec_src_of_moduleOk cert rtC0CoreMod_moduleOk hleg hfn
 
 /-- Index-accessed source-signature `T.Defined` + `T.FnSpec` for any `i < 80`. -/
 theorem rtC0Core_fnSpec_src_at_idx_of
@@ -110,7 +96,7 @@ theorem rtC0Core_fnSpec_src_at_idx_of
         rtC0CoreEnv (rtC0CoreMod.fns[i]).name (rtC0CoreMod.fns[i]).as (rtC0CoreMod.fns[i]).rs
           args m Q (fun g cs xs m' => X g (lt.legalSig cs) (encodeTup lt cs xs) m'))
       (cert.bound (rtC0CoreMod.fns[i]).name) 64 :=
-  rtC0Core_all_fnSpec_src_of cert hleg (List.getElem_mem hi)
+  module_fnSpec_src_at_idx_of_moduleOk cert rtC0CoreMod_moduleOk hleg hi
 
 /-- Unwrapped machine-level `T.FnSpec` for `lcnf_alloc` (`[i64, i64] → [i64]`). -/
 theorem rtC0Core_alloc_fnSpec_of
@@ -194,7 +180,7 @@ end RtCore
 /-- Any `tf ∈ tfs` yields `tf.toFn ∈ (lcnfProgMod tfs).fns`. -/
 theorem lcnfProg_mem_of_mem {tfs : List Frontend.C0.TFlatFn} {tf : Frontend.C0.TFlatFn}
     (htf : tf ∈ tfs) : tf.toFn ∈ (lcnfProgMod tfs).fns :=
-  List.mem_map.mpr ⟨tf, htf, rfl⟩
+  tflatFn_toFn_mem_progMod htf
 
 /-- Any `f ∈ (lcnfProgMod tfs).fns` belongs to `(linkLcnfWithRtC0 tfs withFloats).fns`. -/
 theorem lcnfLinked_mem_of_prog {tfs : List Frontend.C0.TFlatFn} {withFloats : Bool} {f : Fn}
@@ -219,36 +205,9 @@ theorem abi_padRt_of_returns (A : BenchAbi) (hh : A.T.mach.Host) {sym : Sym} {b 
         ∃ m', Q (A.retGpr (A.T.mach.data st), ()) m' ∧
           (A.T.mach.mem (A.T.mach.data st) =⋆ Eq m' ⋆ A.initExitFrame b ⋆
             region 0x1000#64 padLen))
-      (A.T.mach.mkState s0 (A.T.mach.labelAddr hh sym)) := by
-  intro padBytes s0
-  have hpad : padBytes.length = padLen := List.length_replicate
-  have hlenBs : (padBytes ++ rtBytes).length ≤ A.maxMem := by
-    rw [List.length_append, hpad]; exact hfit
-  have hlen2 : padBytes.length + rtBytes.length ≤ 2 ^ 64 := by
-    rw [hpad]; exact h264
-  have hsp : A.T.mach.getGpr s0 A.T.frame.sp = A.init.sp0 := A.init.get_sp b _ args
-  have hm := A.init.mem_entry b (padBytes ++ rtBytes) args hb hlenBs
-  have hsep := Mem.At_append_sep padBytes rtBytes 0x1000#64 hlen2
-  rw [hpad, hbase, ← hrt] at hsep
-  rw [← hsp] at hm
-  have hm' :
-      (A.T.mach.mem s0 =⋆ Eq rtMem ⋆ A.T.Entry (A.T.mach.getGpr s0 A.T.frame.sp) A.init.ra0 b ⋆
-        Eq (padBytes.At 0x1000#64)) := by
-    have hm1 :
-        (A.T.mach.mem s0 =⋆ (Eq (padBytes.At 0x1000#64) ⋆ Eq rtMem) ⋆
-          A.T.Entry (A.T.mach.getGpr s0 A.T.frame.sp) A.init.ra0 b ⋆ emp) := by
-      rw [← hsep]; exact hm
-    exact sep_cast hm1 (by simp only [sep_emp]; ac_rfl)
-  refine eventually_weaken _ _ _ _ ?_
-    (hfn args rtMem Q (fun _ _ _ _ => False) hspec s0 A.init.ra0
-      (Eq (padBytes.At 0x1000#64)) (A.init.argsIn b _ args hargs)
-      (A.init.raReg b _ args) (by rw [hsp]; exact A.init.spEntry) hm')
-  rintro st (⟨hpc, ⟨r, ⟨⟩⟩, m', hQ, hrets, _, hmOut⟩ | ⟨_, _, _, _, hx, _⟩)
-  · rw [← A.retGpr_eq_of_retsIn hrets] at hQ
-    rw [hsp] at hmOut
-    have hmExit := sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex) hmOut
-    exact ⟨hpc, m', hQ, sep_mono_r (fun _ h => ⟨padBytes, hpad, h.symm⟩) hmExit⟩
-  · exact hx.elim
+      (A.T.mach.mkState s0 (A.T.mach.labelAddr hh sym)) :=
+  LeanQbe.T.Examples.ExampleCertCommonKit.abi_padRt_of_returns
+    A hh hfn args hb hfit h264 hargs hbase hrt hspec
 
 /-- Generalization of `abi_run_ret1_sep_i64` for `LinkedCert` allowing `bytes.length ≤ A.maxMem`.
 -/
@@ -265,12 +224,9 @@ theorem abi_run_ret1_sep_i64_mem (A : BenchAbi) {mod : Module} {exits : List Sym
         A.retGpr (A.T.mach.data st) = v ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ P ⋆ A.initExitFrame (cert.bound sym) ⋆ emp))
       (A.T.mach.mkState (A.init.initState (cert.bound sym) bytes xs)
-        (A.T.mach.labelAddr cert.host sym)) := by
-  refine eventually_weaken _ _ _ _ ?_
-    (cert.run_ret1_sep A.init hfn bytes xs v P hlen hargs hspec hQ hbound)
-  rintro st ⟨hpc, hrets, hm⟩
-  exact ⟨hpc, A.retGpr_eq_of_retsIn hrets,
-    sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex) hm⟩
+        (A.T.mach.labelAddr cert.host sym)) :=
+  LeanQbe.T.Examples.ExampleCertCommonKit.abi_run_ret1_sep_i64_mem
+    A cert hfn bytes xs v P hlen hbound hargs hspec hQ
 
 /-- Generalization of `LinkedCert.run_ret1_sep` with `bytes.length ≤ A.maxMem` and `[i8]` output
 projected via `A.retGpr`. -/
@@ -288,10 +244,8 @@ theorem abi_run_ret1_sep_i8_mem (A : BenchAbi) {mod : Module} {exits : List Sym}
         (A.retGpr (A.T.mach.data st)).setWidth 8 = v ∧
         (A.T.mach.mem (A.T.mach.data st) =⋆ P ⋆ A.initExitFrame (cert.bound sym) ⋆ emp))
       (A.T.mach.mkState (A.init.initState (cert.bound sym) bytes xs)
-        (A.T.mach.labelAddr cert.host sym)) := by
-  refine eventually_weaken _ _ _ _ ?_
-    (cert.run_ret1_sep A.init hfn bytes xs v P hlen hargs hspec hQ hbound)
-  rintro st ⟨hpc, hrets, hm⟩
-  exact ⟨hpc, h8 v _ hrets, sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex) hm⟩
+        (A.T.mach.labelAddr cert.host sym)) :=
+  LeanQbe.T.Examples.ExampleCertCommonKit.abi_run_ret1_sep_i8_mem
+    A cert hfn bytes xs v P hlen hbound hargs h8 hspec hQ
 
 end LeanQbe.T.LeanLCNF.CertCommon

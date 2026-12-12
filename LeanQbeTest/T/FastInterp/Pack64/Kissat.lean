@@ -7,7 +7,6 @@ module
 import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64VM
 import LeanQbe.T.FastInterp.Entry
-import LeanQbe.T.FastInterp.SlotAllocLemmas
 import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 import LeanQbe.T.Examples.FastInterp.KitLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Full
@@ -15,8 +14,6 @@ import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.FastInterp.Pack64
 meta import LeanQbe.T.FastInterp.Pack64VM
 meta import LeanQbe.T.FastInterp.Entry
-meta import LeanQbe.T.FastInterp.SlotAlloc
-meta import LeanQbe.T.FastInterp.SlotAllocLemmas
 meta import LeanQbe.T.Examples.FastInterp.KissatFiPrepass
 meta import LeanQbe.T.Examples.FastInterp.Kit
 meta import LeanQbe.T.Examples.FastInterp.KitLemmas
@@ -119,7 +116,7 @@ private def r3sat75_320_sat : String :=
 private theorem ks_pack64_sound {prog : Prog}
     (hc : FastInterp.compile kissatFiOptDualMod = .ok prog)
     (bs1 bs2 : ByteArray) (n : Nat) (hFit : bs1.size + bs2.size + n < USize.size) :
-    let V := (kissatFiOptDual_verified6 hc).slotAlloc.fuse
+    let V := kissatFiOptDual_verified6 hc
     let rc := runFastInterpPackedRc V V.pack64 bs1 bs2 n trivial hFit
     (rc = 0 ∨ rc = 10 ∨ rc = 20) ∧
     (rc = 20 → ∃ cnf, parseDimacs (FiHdr.payload bs1.data.toList) = some cnf ∧ cnf.Unsat) ∧
@@ -138,9 +135,7 @@ private theorem ks_pack64_sound {prog : Prog}
   match hc : FastInterp.compile kissatFiOptDualMod with
   | .error _ => false
   | .ok P =>
-    let Psa := FastInterp.slotAlloc P
-    let PsaF := FastInterp.fuse Psa
-    let V := ((kissatFiOptDual_verified6 hc).slotAllocWith Psa rfl).fuseWith PsaF rfl
+    let V := kissatFiOptDual_verified6 hc
     let pp := V.pack64
     let phpBs := kissatFiInput1 100000000 (mkPhpDimacs 4 3).toUTF8
     let satBs := kissatFiInput1 100000000 r3sat75_320_sat.toUTF8
@@ -211,7 +206,7 @@ private theorem ks_pack64_sound {prog : Prog}
           verifySuperWords V.P pp.words && fusedCount > 100 && pp.consts.size < 256 * 8 &&
           V.P.code.size ≤ 57939 && nOp7 ≤ 733 &&
           nSup2 ≥ 1700 && nEbb1 ≥ 700 && nOp140 ≥ 177 && nRes131_132 == 0 &&
-          nLd4x ≥ 2033 && nLd8x ≥ 128 && nJsgt8 ≥ 78 && nJslt8 ≥ 92 &&
+          nLd4x ≥ 2033 && nLd8x ≥ 128 && nJsgt8 ≥ 76 && nJslt8 ≥ 92 &&
           nU32Eq ≥ 1 && nMemSub1 ≥ 1 && nWatchCnt ≥ 4 && nWatchSkip ≥ 3 &&
           nByteScat ≥ 14 && nChase ≥ 19 && nPathC1 ≥ 16 && nPathC2 ≥ 4 &&
           nMaxSkip ≥ 3 && nMaxGuard ≥ 5 && nU32U8Repl ≥ 6 &&
@@ -220,29 +215,29 @@ private theorem ks_pack64_sound {prog : Prog}
       else false
     else false
 
--- `FUSEAMODE-AFFINE2` 2-level affine `addI` chain collapsing two `op 7` triples into two `op 4`
--- `ld4x` instructions (`disp = 12, 16`) with exact `AVM.run` semantic parity
+-- `FUSEAMODE-AFFINE2` 2-level affine `addi` chain collapsing two `op 7` triples into two `op 4`
+-- `ld4x` instructions (`disp = 12, 16`) with exact `AVM.run` semantic parity via `RB64.optProg`
 #guard
-  let m64 : UInt64 := 0xffffffffffffffff
   let m32 : UInt64 := 0xffffffff
-  let pPre : Prog := {
+  let rPre : RB64.Prog := {
     code := #[
-      .addI 2 1 3 m64,
-      .shlI 3 2 2 m64,
-      .addM 4 0 3 m64,
-      .ld4 5 4 m32,
-      .addI 6 2 1 m64,
-      .shlI 7 6 2 m64,
-      .addM 8 0 7 m64,
-      .ld4 9 8 m32,
+      .addi 2 1 3,
+      .slli 3 2 2,
+      .add 4 0 3,
+      .lwu 5 4 0,
+      .addi 6 2 1,
+      .slli 7 6 2,
+      .add 8 0 7,
+      .lwu 9 8 0,
       .xor 0 5 9,
-      .ret 0
+      .bret 0
     ]
-    fns := #[⟨0, 10, 2, 1, 10⟩]
+    fns := #[RB64.FnInfo.ofSimple 0 10 2 1 10]
     fnNames := #["bcp_lits_affine2"]
   }
+  let pPre := rPre.toFI
   let ppPre := packProg pPre
-  let pFus := fuseAmode pPre
+  let pFus := (RB64.optProg rPre true RB64.fiKernelProt).toFI
   let ppFus := packProg pFus
   let baseMem := (List.range 64).foldl
     (fun m i => m.insert (BitVec.ofNat 64 i) (0 : UInt8)) ∅

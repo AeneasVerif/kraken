@@ -28,6 +28,11 @@ public theorem armFrameSize_slots (ns : Nat) : 8 * ns ≤ armFrameSize ns :=
   Nat.le_trans (Nat.le_add_right _ 8) (armFrameSize_ge ns)
 public theorem armFrameSize_mod (ns : Nat) : armFrameSize ns % 16 = 0 := by
   dsimp [armFrameSize]; omega
+public theorem armFrameSize_dvd8 (ns : Nat) : 8 ∣ armFrameSize ns := by
+  have h := armFrameSize_mod ns
+  exact ⟨armFrameSize ns / 8, by omega⟩
+public theorem armFrameSize_add0_dvd8 (ns : Nat) : 8 ∣ (armFrameSize ns + 0) :=
+  armFrameSize_dvd8 ns
 public theorem armSpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : armFramePreds.spEntry sp) :
     (sp - BitVec.ofNat 64 (armFrameSize ns)).toNat % 16 = 0 :=
   aligned16_sub h (armFrameSize_mod ns)
@@ -975,6 +980,216 @@ private theorem armCallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg}
   exact (get_wr_of_ne _ _ _ _ (fun e => hr₀ (by simp [e, armScratch]))).trans
     (hfr1.1 r₀ (fun e => hr₀ (by simp at e; simp [e, armScratch])))
 
+public theorem armCallTableLarge_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg}
+    {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : armFrameLarge.callIdxReg? = some r)
+    (hc : (armFrameLarge.callTable tblName r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (get s r) i32 idx)
+    (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
+    (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
+      armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
+      get s' (.reg .X30) = (Host.addrOf (k + (armFrameLarge.callTable tblName r).length)).toBitVec →
+      (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * idx.toNat))⟩) :
+    armMach.Run h k s post := by
+  cases hr; letI := h
+  have hsplit : armFrameLarge.callTable tblName (.reg .X9) =
+      armSymAddr .X16 tblName ++
+        [ins (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+           { reg := zr .X9 .W64, amount := 2, shift := .LSL }),
+         ins (.BLR (zr .X16 .W64))] := rfl
+  obtain ⟨h01, h23⟩ := (hsplit ▸ hc).append
+  have h2 : Host.prog[k + 2]? = some (.instr (armInsI (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+      { reg := zr .X9 .W64, amount := 2, shift := .LSL }))) := by
+    simpa [armSymAddr] using List.isInfixAt_iff_getElem?.mp h23 0 (by decide)
+  have h3 : (armCallReg (.reg .X16)).IsInfixAt Host.prog (k + 3) :=
+    List.isInfixAt_singleton.mpr (by
+      simpa [armSymAddr, Nat.add_assoc] using List.isInfixAt_iff_getElem?.mp h23 1 (by decide))
+  refine armSymAddr_spec h01 fun s₁ ⟨hx16, hdm1⟩ hfr1 => ?_
+  have hsp1 : get s₁ .SP = get s .SP := hfr1.1 .SP (by simp)
+  have hx9 : (s₁.regs.getXReg .X9).toBitVec = idx.setWidth 64 :=
+    (hfr1.1 (.reg .X9) (by simp)).trans hidx.2
+  refine Host.eventually_of_interp_cps h2 ?_
+  simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq]
+  rw [show (Int64.toInt 2).toNat = 2 from rfl, hx9,
+      show (s₁.regs.getXReg .X16).toBitVec = (hostLabel h tblName).toBitVec from hx16,
+      show idx.setWidth 64 <<< 2 = BitVec.ofNat 64 (4 * idx.toNat) by
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, Nat.shiftLeft_eq]; omega]
+  let s₂ := wr s₁ .X16 ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * idx.toNat))
+  have hsp2 : get s₂ .SP = get s .SP := (get_wr_of_ne _ _ _ _ (by decide)).trans hsp1
+  refine armCallReg_spec (s := s₂) (by decide) h3 (by rwa [dmem_wr, hdm1, hsp2])
+    fun s' hsp' hfr3 hra' hm' => hk s' (by rwa [hsp2] at hsp') ?_
+      (by
+        rw [show (armCallReg (.reg .X16)).length = 1 from rfl, Nat.add_assoc] at hra'
+        rwa [show (armFrameLarge.callTable tblName (.reg .X9)).length = 4 from rfl])
+      (by simpa [get_wr_same] using hm')
+  refine armFrame_upd_regs (fun r₀ hr₀ => (hfr3.1 r₀ hr₀).trans ?_) (Or.inl rfl)
+  exact (get_wr_of_ne _ _ _ _ (fun e => hr₀ (by simp [e, armScratch]))).trans
+    (hfr1.1 r₀ (fun e => hr₀ (by simp at e; simp [e, armScratch])))
+
+private theorem subs_lo_iff_lt (idx : BitVec 32) {bound : Nat} (hb : bound < 4096) :
+    CondCode.LO.interp (StatusFlags.subs (idx.setWidth 64 - BitVec.ofNat 64 bound)
+      (idx.setWidth 64) (BitVec.ofNat 64 bound)) = decide (idx.toNat < bound) := by
+  have hidx : (idx.setWidth 64).toNat = idx.toNat := by
+    rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans idx.isLt (by decide))
+  have hbd : (BitVec.ofNat 64 bound).toNat = bound := by
+    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
+  simp only [CondCode.interp, StatusFlags.subs, StatusFlags.from_result,
+    BitVec.unsigned, hidx, hbd]
+  by_cases hlt : idx.toNat < bound
+  · have hne : (((idx.setWidth 64 - BitVec.ofNat 64 bound).toNat : Int) ==
+        (idx.toNat : Int) - (bound : Int)) = false := by
+      simp only [beq_eq_false_iff_ne]; omega
+    rw [hne, decide_eq_true hlt]; rfl
+  · have hsub : (idx.setWidth 64 - BitVec.ofNat 64 bound).toNat = idx.toNat - bound := by
+      rw [BitVec.toNat_sub, hidx, hbd]; omega
+    have heq : (((idx.setWidth 64 - BitVec.ofNat 64 bound).toNat : Int) ==
+        (idx.toNat : Int) - (bound : Int)) = true := by
+      simp only [beq_iff_eq, hsub]; omega
+    rw [heq, decide_eq_false hlt]; rfl
+
+/-- **SFI Bounds-Clamped Large-Code-Model Indirect Call (`IC-4e`):** for `1 ≤ bound < 4096` and ANY
+`idx : BitVec 32`, executes branchlessly (`CMP` + `CSEL LO` + `ADRP` + `ADD :lo12:` + `ADD LSL #2`
++ `BLR`) and jumps to `tblName + 4 * (if idx.toNat < bound then idx.toNat else 0)` under the exact
+same frame/clobber contract (using only scratch `x16`, `x17` and flags). -/
+public theorem armCallTableLargeSfi_spec {h : Host} {k bound : Nat} {tblName : Sym} {r : Reg}
+    {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : r ≠ .SP ∧ r ∉ armScratch) (hbLo : 1 ≤ bound) (hbHi : bound < 4096)
+    (hc : (armCallTableLargeSfi tblName bound r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (get s r) i32 idx)
+    (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
+    (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
+      armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
+      get s' (.reg .X30) =
+        (Host.addrOf (k + (armCallTableLargeSfi tblName bound r).length)).toBitVec →
+      (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec +
+          BitVec.ofNat 64 (4 * (if idx.toNat < bound then idx.toNat else 0)))⟩) :
+    armMach.Run h k s post := by
+  cases r with
+  | SP => exact absurd rfl hr.1
+  | reg x =>
+    letI := h
+    have hsplit : armCallTableLargeSfi tblName bound (.reg x) =
+        [ins (.SUBS_e (xzr .W64) (.low (.reg x) .W64)
+            (.imm { imm := .int64 (Int64.ofNat bound), shift := .S0 })),
+         ins (.CSEL (zr .X17 .W64) (zr x .W64) (xzr .W64) .LO)] ++
+          (armSymAddr .X16 tblName ++
+            [ins (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+                { reg := zr .X17 .W64, amount := 2, shift := .LSL }),
+             ins (.BLR (zr .X16 .W64))]) := rfl
+    obtain ⟨h01, h25⟩ := (hsplit ▸ hc).append
+    obtain ⟨h23, h45⟩ := h25.append
+    have h0 : Host.prog[k]? = some (ins (.SUBS_e (xzr .W64) (.low (.reg x) .W64)
+        (.imm { imm := .int64 (Int64.ofNat bound), shift := .S0 }))) := by
+      simpa using List.isInfixAt_iff_getElem?.mp h01 0 (by simp)
+    have h1 : Host.prog[k + 1]? = some (ins (.CSEL (zr .X17 .W64) (zr x .W64) (xzr .W64) .LO)) :=
+      List.isInfixAt_iff_getElem?.mp h01 1 (by simp)
+    have h4 : Host.prog[k + 4]? = some (ins (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+        { reg := zr .X17 .W64, amount := 2, shift := .LSL })) := by
+      simpa [armSymAddr, Nat.add_assoc] using List.isInfixAt_iff_getElem?.mp h45 0 (by simp)
+    have h5 : (armCallReg (.reg .X16)).IsInfixAt Host.prog (k + 5) :=
+      List.isInfixAt_singleton.mpr (by
+        simpa [armSymAddr, Nat.add_assoc] using List.isInfixAt_iff_getElem?.mp h45 1 (by simp))
+    let clamped : Nat := if idx.toNat < bound then idx.toNat else 0
+    have hclLt : clamped < bound := by dsimp only [clamped]; split <;> omega
+    have hxVal : (s.regs.getXReg x).toBitVec = idx.setWidth 64 := hidx.2
+    refine Host.eventually_of_interp_cps h0 ?_
+    simp only [t_step_simp, Reg64s.getRegOrSp_reg64, RegWidth.bits, ofInt_toInt_ofNat, hxVal]
+    change Eventually (step1 Host.exe) post ⟨{ s with status := _ }, Host.addrOf (k + 1)⟩
+    refine Host.eventually_of_interp_cps h1 ?_
+    simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq, hxVal,
+      subs_lo_iff_lt idx hbHi]
+    have hclBv : (if decide (idx.toNat < bound) = true then idx.setWidth 64 else 0#64) =
+        BitVec.ofNat 64 clamped := by
+      by_cases hlt : idx.toNat < bound
+      · simp only [clamped, hlt, decide_true, ↓reduceIte]
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_setWidth]
+      · simp only [clamped, hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
+    rw [hclBv]
+    let st1 := StatusFlags.subs (idx.setWidth 64 - BitVec.ofNat 64 bound)
+        (idx.setWidth 64) (BitVec.ofNat 64 bound)
+    let s₂ := wr { s with status := st1 } .X17 (BitVec.ofNat 64 clamped)
+    have h23' : (armSymAddr .X16 tblName).IsInfixAt Host.prog (k + 2) := by
+      simpa using h23
+    refine armSymAddr_spec (s := s₂) h23' fun s₃ ⟨hx16, hdm3⟩ hfr3 => ?_
+    have hsp3 : get s₃ .SP = get s .SP :=
+      (hfr3.1 .SP (by simp)).trans (get_wr_of_ne _ .X17 _ .SP (by decide))
+    have hx17 : (s₃.regs.getXReg .X17).toBitVec = BitVec.ofNat 64 clamped :=
+      (hfr3.1 (.reg .X17) (by simp)).trans (get_wr_same _ _ _)
+    have h4' : Host.prog[k + 2 + (armSymAddr .X16 tblName).length]? =
+        some (ins (.ADD_s (zr .X16 .W64) (zr .X16 .W64)
+          { reg := zr .X17 .W64, amount := 2, shift := .LSL })) := by
+      simpa [armSymAddr, Nat.add_assoc] using h4
+    refine Host.eventually_of_interp_cps h4' ?_
+    simp only [t_step_simp, RegWidth.bits, MemWidth.bits, BitVec.setWidth_eq]
+    rw [show (Int64.toInt 2).toNat = 2 from rfl, hx17,
+        show (s₃.regs.getXReg .X16).toBitVec = (hostLabel h tblName).toBitVec from hx16,
+        show BitVec.ofNat 64 clamped <<< 2 = BitVec.ofNat 64 (4 * clamped) by
+          apply BitVec.eq_of_toNat_eq
+          simp [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.shiftLeft_eq]; omega]
+    let s₄ := wr s₃ .X16 ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * clamped))
+    have hsp4 : get s₄ .SP = get s .SP := (get_wr_of_ne _ _ _ _ (by decide)).trans hsp3
+    have h5' : (armCallReg (.reg .X16)).IsInfixAt Host.prog
+        (k + 2 + (armSymAddr .X16 tblName).length + 1) := by
+      simpa [armSymAddr, Nat.add_assoc] using h5
+    refine armCallReg_spec (s := s₄) (by decide) h5' (by rwa [dmem_wr, hdm3, hsp4])
+      fun s' hsp' hfr5 hra' hm' => hk s' (by rwa [hsp4] at hsp') ?_
+        (by
+          rw [show (armCallReg (.reg .X16)).length = 1 from rfl,
+              show (armSymAddr .X16 tblName).length = 2 from rfl] at hra'
+          simpa [armCallTableLargeSfi, armCallTableLargeSfiIns, emitClean, Nat.add_assoc]
+            using hra')
+        (by simpa [get_wr_same] using hm')
+    refine armFrame_upd_regs (fun r₀ hr₀ => (hfr5.1 r₀ hr₀).trans ?_) (Or.inl rfl)
+    exact (get_wr_of_ne _ _ _ _ (fun e => hr₀ (by simp [e, armScratch]))).trans
+      ((hfr3.1 r₀ (fun e => hr₀ (by simp at e; simp [e, armScratch]))).trans
+        (get_wr_of_ne _ _ _ _ (fun e => hr₀ (by simp [e, armScratch]))))
+
+/-- In-bounds specialization of `armCallTableLargeSfi_spec`: when `idx.toNat < bound`, jumps to
+exact slot `tblName + 4 * idx.toNat`. -/
+public theorem armCallTableLargeSfi_inBounds_spec {h : Host} {k bound : Nat} {tblName : Sym}
+    {r : Reg} {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : r ≠ .SP ∧ r ∉ armScratch) (hbHi : bound < 4096) (hLt : idx.toNat < bound)
+    (hc : (armCallTableLargeSfi tblName bound r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (get s r) i32 idx)
+    (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
+    (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
+      armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
+      get s' (.reg .X30) =
+        (Host.addrOf (k + (armCallTableLargeSfi tblName bound r).length)).toBitVec →
+      (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * idx.toNat))⟩) :
+    armMach.Run h k s post := by
+  refine armCallTableLargeSfi_spec hr (by omega) hbHi hc hidx hmem ?_
+  simpa [hLt] using hk
+
+/-- Out-of-bounds SFI clamping theorem (`IC-4e`): when `bound ≤ idx.toNat`, `armCallTableLargeSfi`
+branchlessly clamps to slot `0` (`tblName + 0`), never escaping `[tblName, tblName + 4 * bound)`. -/
+public theorem armCallTableLargeSfi_oob_clamped_spec {h : Host} {k bound : Nat} {tblName : Sym}
+    {r : Reg} {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
+    (hr : r ≠ .SP ∧ r ∉ armScratch) (hbLo : 1 ≤ bound) (hbHi : bound < 4096)
+    (hOob : bound ≤ idx.toNat)
+    (hc : (armCallTableLargeSfi tblName bound r).IsInfixAt Host.prog k)
+    (hidx : AbiGprHolds (get s r) i32 idx)
+    (hmem : s.dmem =⋆ region (get s .SP - 0#64) 0 ⋆ G)
+    (hk : ∀ s' : MachineData, get s' .SP = get s .SP - 0#64 →
+      armMach.Frame armCondReads s s' (.SP :: [.reg .X30] ++ armScratch) [] maskAll →
+      get s' (.reg .X30) =
+        (Host.addrOf (k + (armCallTableLargeSfi tblName bound r).length)).toBitVec →
+      (s'.dmem =⋆ region (get s' .SP) 0 ⋆ G) →
+      Eventually (step1 Host.exe) post
+        ⟨s', Int64.ofBitVec ((hostLabel h tblName).toBitVec + BitVec.ofNat 64 (4 * 0))⟩) :
+    armMach.Run h k s post := by
+  refine armCallTableLargeSfi_spec hr hbLo hbHi hc hidx hmem ?_
+  have hnot : ¬ (idx.toNat < bound) := by omega
+  simpa [hnot] using hk
+
 /-! ## 5. `armFrameSpec : FrameTarget armMach armFrame armCondReads` -/
 
 private theorem armLeaveFrame_upd {saved : List Reg} {s s' : MachineData}
@@ -1693,6 +1908,40 @@ public theorem armFrameSpec_spec : FrameSpec armMach armFrame armCondReads armFr
 @[expose] public def armFrameSpec : FrameTarget armMach armFrame armCondReads where
   toFramePreds := armFramePreds; spec := armFrameSpec_spec
 
+public theorem armFrameLargeSpec_spec :
+    FrameSpec armMach armFrameLarge armCondReads armFramePreds :=
+  { sp_disj := armFrameSpec_spec.sp_disj
+    scratch_disj := armFrameSpec_spec.scratch_disj
+    cs_disj := armFrameSpec_spec.cs_disj
+    ra_disj := armFrameSpec_spec.ra_disj
+    argRegs_nodup := armFrameSpec_spec.argRegs_nodup
+    retRegs_nodup := armFrameSpec_spec.retRegs_nodup
+    retAddr_region := armFrameSpec_spec.retAddr_region
+    raReg_of_raRegs := armFrameSpec_spec.raReg_of_raRegs
+    slots_le_frameSize := armFrameSpec_spec.slots_le_frameSize
+    spOk_frame := armFrameSpec_spec.spOk_frame
+    spEntry_call := armFrameSpec_spec.spEntry_call
+    labelAddr_eq := armFrameSpec_spec.labelAddr_eq
+    label_spec := armFrameSpec_spec.label_spec
+    prologue_spec := armFrameSpec_spec.prologue_spec
+    epilogue_spec := armFrameSpec_spec.epilogue_spec
+    slotSt_spec := armFrameSpec_spec.slotSt_spec
+    slotLd_spec := armFrameSpec_spec.slotLd_spec
+    enterFn_spec := armFrameSpec_spec.enterFn_spec
+    leaveFn_spec := armFrameSpec_spec.leaveFn_spec
+    canonAbi_spec := armFrameSpec_spec.canonAbi_spec
+    call_spec := armFrameSpec_spec.call_spec
+    exitJmp_spec := armFrameSpec_spec.exitJmp_spec
+    ret_spec := armFrameSpec_spec.ret_spec
+    callIdxReg_disj := armFrameSpec_spec.callIdxReg_disj
+    callTable_spec := fun hr hc hidx hm hk => armCallTableLarge_spec hr hc hidx hm hk
+    roAddr_spec := armFrameSpec_spec.roAddr_spec
+    spOff_spec := armFrameSpec_spec.spOff_spec
+    spFrame_aligned := armFrameSpec_spec.spFrame_aligned }
+
+@[expose] public def armFrameLargeSpec : FrameTarget armMach armFrameLarge armCondReads where
+  toFramePreds := armFramePreds; spec := armFrameLargeSpec_spec
+
 /-! ## 6. `NoLab` lemmas -/
 
 section NoLab
@@ -1741,6 +1990,10 @@ public theorem armJmpReg_noLab (r : Reg) (l : Sym) : Directive.label l ∉ armJm
   emitClean_noLab _ l
 public theorem armCallTable_noLab (tblName : Sym) (r : Reg) (l : Sym) :
     Directive.label l ∉ armFrame.callTable tblName r := emitClean_noLab _ l
+public theorem armCallTableLarge_noLab (tblName : Sym) (r : Reg) (l : Sym) :
+    Directive.label l ∉ armFrameLarge.callTable tblName r := emitClean_noLab _ l
+public theorem armCallTableLargeSfi_noLab (tblName : Sym) (bound : Nat) (r : Reg) (l : Sym) :
+    Directive.label l ∉ armCallTableLargeSfi tblName bound r := emitClean_noLab _ l
 public theorem armSpOff_noLab (rd : Reg) (off : Nat) (l : Sym) :
     Directive.label l ∉ armSpOff rd off := emitClean_noLab _ l
 end NoLab
@@ -1932,6 +2185,24 @@ public theorem armCallTable_nonpair (tblName : Sym) {r : Reg}
       simp only [armCallTableIns, List.mem_cons, List.not_mem_nil, or_false] at hi
       rcases hi with rfl | rfl | rfl <;> rfl) rfl
 
+public theorem armCallTableLarge_nonpair (tblName : Sym) {r : Reg}
+    (hr : armFrameLarge.callIdxReg? = some r) : NonPair (armFrameLarge.callTable tblName r) := by
+  cases hr
+  exact NonPair.of_emitClean (by simp [armCallTableLargeIns])
+    (fun i hi => by
+      simp only [armCallTableLargeIns, List.mem_cons, List.not_mem_nil, or_false] at hi
+      rcases hi with rfl | rfl | rfl | rfl <;> rfl) rfl
+
+public theorem armCallTableLargeSfi_nonpair (tblName : Sym) (bound : Nat) {r : Reg}
+    (hr : r ≠ .SP) : NonPair (armCallTableLargeSfi tblName bound r) := by
+  cases r with
+  | SP => exact absurd rfl hr
+  | reg x =>
+    exact NonPair.of_emitClean (by simp [armCallTableLargeSfiIns])
+      (fun i hi => by
+        simp only [armCallTableLargeSfiIns, List.mem_cons, List.not_mem_nil, or_false] at hi
+        rcases hi with rfl | rfl | rfl | rfl | rfl | rfl <;> rfl) rfl
+
 public theorem armSymAddrReg_nonpair (sym : Sym) (rd : Reg) (hnsp : rd ≠ armFrame.sp) :
     NonPair (armSymAddrReg sym rd) := by
   cases rd with | SP => exact absurd rfl hnsp | reg x =>
@@ -2028,6 +2299,16 @@ example : ⸨prog| adr x16, tbl ⸩ = [armAdr .X16 "tbl"] := rfl
 example : ⸨prog| adr x16, tbl
   add x16, x16, x9, lsl #2
   blr x16 ⸩ = armFrame.callTable "tbl" (.reg .X9) := rfl
+example : ⸨prog| adrp x16, tbl
+  add x16, x16, :lo12:tbl
+  add x16, x16, x9, lsl #2
+  blr x16 ⸩ = armFrameLarge.callTable "tbl" (.reg .X9) := rfl
+example : ⸨prog| cmp x9, #2
+  csel x17, x9, xzr, lo
+  adrp x16, tbl
+  add x16, x16, :lo12:tbl
+  add x16, x16, x17, lsl #2
+  blr x16 ⸩ = armCallTableLargeSfi "tbl" 2 (.reg .X9) := rfl
 example : ⸨prog| tbl:
   b f0
   b f1 ⸩ = armFrame.emitTable ⟨"tbl", ["f0", "f1"]⟩ := rfl

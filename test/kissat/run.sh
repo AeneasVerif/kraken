@@ -71,9 +71,9 @@ run_lean() {
   fi
 }
 
-echo "== 1. build Kissat Solver/Test and generate C++20 / QBE / corpus artifacts =="
+echo "== 1. build Kissat Plain/Test and generate C++20 / QBE / corpus artifacts =="
 if [ -z "${STAGE_LEAN_PATH:-}" ] && [ "${SKIP_BUILD:-0}" != "1" ]; then
-  timeout 600 lake build --wfail LeanQbe.T.Examples.Kissat.Solver LeanQbe.T.Driver \
+  timeout 600 lake build --wfail LeanQbe.T.Examples.Kissat.Plain LeanQbe.T.Driver \
     LeanQbe.T.Amd64.Isa LeanQbe.T.Amd64.PrintATTAlign LeanQbe.T.Arm64.Isa \
     LeanQbe.T.Arm64.PrintAlign LeanQbeTest.T.KissatC0Test
 fi

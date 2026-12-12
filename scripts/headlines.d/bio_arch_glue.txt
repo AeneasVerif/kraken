@@ -1,0 +1,91 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO top-level primitives and glue blocks (workstream S8, 2,042 FF exact, <= std3).
+
+# Primitives (scc_ff, priority_demux, cdc_level_to_pulse, ICG)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.sccFfState_size
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.prims_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf32_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf24_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux1x4_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux1x5_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux24x5_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux32x5_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qCdcLevelToPulse_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qCdcL2pBank_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf_step_bit
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf_step_no_clobber
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qSccFf_simultaneous_set_clr_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux4_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qPriorityDemux5_eval
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.priorityDemux1x4_selfStrobe_eq_or
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.qCdcLevelToPulse_rising_edge_pulse
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Prims.icgCoreTickFunc_iff
+
+# pclk glue (HostReadbackSync 176 FF + IrqGlue 5 FF = 181 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.pclkGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.qHostReadbackSync_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.qIrqGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.qPclkGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.qIrqGlue_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PclkGlue.qIrqGlue_step_spec
+
+# Host sync, DMA request events, and shared IMEM readback mux (672 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.hostSyncGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.qHostAclkSync_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.qDmaReqEventGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.qHostMemRdataMux_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.hostAclkSync_restart_3cycle_delay
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.dmaReqEvent_sr_evstat_word_reversal
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HostSyncGlue.hostMemRdataMux_priority
+
+# FIFO hub & Event aggregation (82 FF = 58 local + 24 scc_ff)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.fifoEventGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.qFifoHub_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.qEventGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.fifoHub_disabled_no_ops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_reset_lo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_host_retime
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_fifo_level_bits
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.eventGlue_priority_and_scc_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.FifoEventGlue.coreMaskedEvents_view
+
+# GPIO aggregation, sync, & quantum snap (224 FF = 160 local + 64 scc_ff)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.qGpioGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioAgg4_eq_priorityDemux1x4
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_reset_agg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_step_agg_bit
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_same_cycle_conflict_holds
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_masked_core0_write
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_pin_output_enable_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.GpioGlue.gpioGlue_input_sync_latency
+
+# DMA ownership arbiter (3 FF)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArbGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.qDmaArbGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_at_most_one_owner
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_hold_until_ready
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_arbitration_order
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.DmaArbGlue.dmaArb_adapter_mux
+
+# Per-core glue (192 FF x 4 = 768 FF): quantum wait/resume & IMEM exclusion
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.qPerCoreGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_quantum_sources
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_quantum_resumes_on_first_tick
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_quantum_holds_without_tick
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_enabled_imem_host_noninterference
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_disabled_host_access_and_core_halted
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.PerCoreGlue.perCoreGlue_quantum_resumes_nonvacuous
+
+# hclk glue (0 FF comb: AHB size bodge & AXI/AHB tie-offs)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue.hclkGlue_layout_checks
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue.qHclkGlue_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.HclkGlue.hclkGlue_ahb_size_bodge_spec
+
+# Shared aclk composer & grand 2,042-FF S8 budget
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue.s8_exact_2042_flops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue.sharedAclkGlueStepFn_wf
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.Glue.SharedAclkGlue.qSharedAclkGlue_wf

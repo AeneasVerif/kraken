@@ -14,9 +14,6 @@ from __future__ import annotations
 
 import argparse
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
-import contextlib
-import datetime
 import hashlib
 import json
 import os
@@ -25,7 +22,6 @@ import re
 import shutil
 import subprocess
 import sys
-import tempfile
 from typing import Any
 
 sys.dont_write_bytecode = True
@@ -50,7 +46,7 @@ import c0_extract_common as cec0  # noqa: E402
 import link_native  # noqa: E402
 import stage_c0_8suite_static as stg8  # noqa: E402
 
-SUNDANCE_CHK_CLI_C = r"""#define _GNU_SOURCE
+_SUNDANCE_CLI_PREAMBLE_C = r"""#define _GNU_SOURCE
 #include <errno.h>
 #include <inttypes.h>
 #include <stdint.h>
@@ -60,22 +56,6 @@ SUNDANCE_CHK_CLI_C = r"""#define _GNU_SOURCE
 #include <sys/mman.h>
 #include <time.h>
 #include <unistd.h>
-
-#ifndef SUNDANCE_CHECKER_CHECKCORE
-#define SUNDANCE_CHECKER_CHECKCORE 1
-#endif
-
-#if SUNDANCE_CHECKER_CHECKCORE
-extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                                              uint64_t cert_ptr, uint64_t cert_len,
-                                              uint64_t work_ptr, uint64_t work_len);
-#define SUNDANCE_CHECK_ENTRY cpc_check_sundance_core_bytes
-#else
-extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                                     uint64_t cert_ptr, uint64_t cert_len,
-                                     uint64_t work_ptr, uint64_t work_len);
-#define SUNDANCE_CHECK_ENTRY sundance_check_bytes
-#endif
 
 typedef struct {
   void *map_base;
@@ -135,6 +115,18 @@ static uint32_t rd32_le(const uint8_t *p, size_t off) {
   return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) |
          ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
 }
+
+static double sun_elapsed_ms(struct timespec t0, struct timespec t1) {
+  return (double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
+         (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+}
+"""
+
+SUNDANCE_CHK_CLI_C = _SUNDANCE_CLI_PREAMBLE_C + r"""
+extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
+                                              uint64_t cert_ptr, uint64_t cert_len,
+                                              uint64_t work_ptr, uint64_t work_len);
+#define SUNDANCE_CHECK_ENTRY cpc_check_sundance_core_bytes
 
 int main(int argc, char **argv) {
   uint64_t work_mb = 64ULL, reps = 1ULL, iters = 1ULL;
@@ -202,8 +194,7 @@ int main(int argc, char **argv) {
       fprintf(stderr, "ERROR: non-deterministic checker rc\n");
       return 3;
     }
-    double ms = ((double)(t1.tv_sec - t0.tv_sec) * 1000.0 +
-                 (double)(t1.tv_nsec - t0.tv_nsec) / 1e6) / (double)iters;
+    double ms = sun_elapsed_ms(t0, t1) / (double)iters;
     if (ms < best_ms) best_ms = ms;
   }
 
@@ -224,17 +215,7 @@ int main(int argc, char **argv) {
 }
 """
 
-SUNDANCE_SOLVER_CLI_C = r"""#define _GNU_SOURCE
-#include <errno.h>
-#include <inttypes.h>
-#include <stdint.h>
-#include <stdio.h>
-#include <stdlib.h>
-#include <string.h>
-#include <sys/mman.h>
-#include <time.h>
-#include <unistd.h>
-
+SUNDANCE_SOLVER_CLI_C = _SUNDANCE_CLI_PREAMBLE_C + r"""
 extern uint64_t sundance_solve_and_check(uint64_t in_ptr, uint64_t in_len_and_query,
                                          uint64_t out_ptr, uint64_t out_cap_and_fuel,
                                          uint64_t work_ptr, uint64_t work_cap);
@@ -253,20 +234,9 @@ extern uint64_t sundance_bv_elim_can_route(uint64_t prob_ptr, uint64_t prob_len,
 extern uint64_t sundance_bv_elim_solve_scpr(uint64_t prob_ptr, uint64_t prob_len_and_fuel,
                                             uint64_t scpr_out, uint64_t scpr_cap,
                                             uint64_t work_ptr, uint64_t work_cap);
-#if SUNDANCE_CHECKER_CHECKCORE
 extern uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
                                               uint64_t cert_ptr, uint64_t cert_len,
                                               uint64_t work_ptr, uint64_t work_len);
-#else
-extern uint64_t sundance_check_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                                     uint64_t cert_ptr, uint64_t cert_len,
-                                     uint64_t work_ptr, uint64_t work_len);
-uint64_t cpc_check_sundance_core_bytes(uint64_t prob_ptr, uint64_t prob_len,
-                                       uint64_t cert_ptr, uint64_t cert_len,
-                                       uint64_t work_ptr, uint64_t work_len) {
-  return sundance_check_bytes(prob_ptr, prob_len, cert_ptr, cert_len, work_ptr, work_len);
-}
-#endif
 extern uint64_t sundance_frontend_query_bytes(uint64_t in_ptr, uint64_t in_len_and_query,
                                               uint64_t out_ptr, uint64_t out_cap,
                                               uint64_t heap_ptr, uint64_t heap_cap);
@@ -323,57 +293,6 @@ enum {
   UNSUP_LAMBDA    = 1u << 3
 };
 
-typedef struct {
-  void *map_base;
-  size_t map_len;
-  uint8_t *ptr;
-  size_t len;
-} GuardArena;
-
-static GuardArena alloc_guarded(size_t len) {
-  size_t pg = 4096u;
-  long sys_pg = sysconf(_SC_PAGESIZE);
-  if (sys_pg > 0) pg = (size_t)sys_pg;
-  size_t body = ((len == 0 ? 1u : len) + pg - 1u) & ~(pg - 1u);
-  size_t total = pg + body + pg;
-  void *m = mmap(NULL, total, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (m == MAP_FAILED) {
-    fprintf(stderr, "OOM: mmap(%zu) failed: %s\n", total, strerror(errno));
-    exit(99);
-  }
-  (void)mprotect(m, pg, PROT_NONE);
-  (void)mprotect((uint8_t *)m + pg + body, pg, PROT_NONE);
-  GuardArena a;
-  a.map_base = m;
-  a.map_len = total;
-  a.ptr = (uint8_t *)m + pg;
-  a.len = len;
-  return a;
-}
-
-static void free_guarded(GuardArena *a) {
-  if (a && a->map_base && a->map_len > 0) {
-    (void)munmap(a->map_base, a->map_len);
-    memset(a, 0, sizeof(*a));
-  }
-}
-
-static GuardArena read_file_guarded(const char *path) {
-  FILE *f = fopen(path, "rb");
-  if (!f) {
-    fprintf(stderr, "ERROR: cannot open '%s': %s\n", path, strerror(errno));
-    exit(2);
-  }
-  if (fseek(f, 0, SEEK_END) != 0) exit(2);
-  long sz = ftell(f);
-  if (sz < 0) exit(2);
-  rewind(f);
-  GuardArena a = alloc_guarded((size_t)sz);
-  if (sz > 0 && fread(a.ptr, 1, (size_t)sz, f) != (size_t)sz) exit(2);
-  fclose(f);
-  return a;
-}
-
 static void write_file_bytes(const char *path, const uint8_t *buf, size_t len) {
   if (!path || !path[0]) return;
   FILE *f = fopen(path, "wb");
@@ -383,11 +302,6 @@ static void write_file_bytes(const char *path, const uint8_t *buf, size_t len) {
   }
   if (len > 0 && fwrite(buf, 1, len, f) != len) exit(2);
   fclose(f);
-}
-
-static uint32_t rd32_le(const uint8_t *p, size_t off) {
-  return (uint32_t)p[off] | ((uint32_t)p[off + 1] << 8) |
-         ((uint32_t)p[off + 2] << 16) | ((uint32_t)p[off + 3] << 24);
 }
 
 static uint64_t align8_u64(uint64_t x) { return (x + 7ULL) & ~7ULL; }
@@ -434,18 +348,18 @@ static int can_route_cdclt(uint32_t tmask, const uint8_t *prob_p, uint64_t plen)
          !prob_has_arith_preds_or_div(prob_p, plen);
 }
 
-/* Stage-1 pure solve-only dispatcher (skips CPCP emission and cpc_check_sundance_core_bytes). */
-static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
-                               uint32_t fuel32, uint8_t *work_ptr, size_t work_cap,
-                               uint32_t *out_eng, uint32_t *out_nodes, uint32_t *out_asserts) {
-  *out_eng = 0u;
-  *out_nodes = 0u;
-  *out_asserts = 0u;
-  if (in_len > 0x7FFFFFFFULL || work_cap < 524288u) return 0ULL;
+/* Shared frontend preparation for Stage-1 (solve-only) and Stage-2 (solve+emit). */
+static int prepare_sundance_frontend(
+    const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
+    uint8_t *work_ptr, size_t work_cap,
+    uint8_t **fe_buf_out, uint64_t *fe_cap_out,
+    uint64_t *eng_work_out, uint64_t *eng_wcap_out,
+    uint32_t *out_nodes, uint32_t *out_asserts) {
+  if (in_len > 0x7FFFFFFFULL || work_cap < 524288u) return 0;
   uint64_t wbase = align8_u64((uint64_t)(uintptr_t)work_ptr);
   uint64_t avail = (uint64_t)work_cap - (wbase - (uint64_t)(uintptr_t)work_ptr);
   uint64_t fe_cap = align8_u64(avail >> 3);
-  if (fe_cap < 32768ULL || avail <= fe_cap + 262144ULL) return 0ULL;
+  if (fe_cap < 32768ULL || avail <= fe_cap + 262144ULL) return 0;
   uint8_t *fe_buf = (uint8_t *)(uintptr_t)wbase;
   uint64_t eng_work = wbase + fe_cap;
   uint64_t eng_wcap = avail - fe_cap;
@@ -456,21 +370,41 @@ static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_
                                     (uint64_t)(uintptr_t)fe_buf, fe_cap,
                                     eng_work, eng_wcap) != 1ULL ||
       rd32_le(fe_buf, 0) != 1u) {
-    return 0ULL;
+    return 0;
   }
   *out_nodes = rd32_le(fe_buf, 16);
   *out_asserts = rd32_le(fe_buf, 20);
+  uint64_t poff = rd32_le(fe_buf, 48), plen = rd32_le(fe_buf, 52);
+  uint32_t unsup = rd32_le(fe_buf, 84);
+  uint32_t n_cs = rd32_le(fe_buf, 96);
+  if ((unsup & ~UNSUP_ARRAY) != 0u || (q_enc == 0u && n_cs > 1u) ||
+      plen == 0ULL || poff + plen > fe_cap) {
+    return 0;
+  }
+  *fe_buf_out = fe_buf;
+  *fe_cap_out = fe_cap;
+  *eng_work_out = eng_work;
+  *eng_wcap_out = eng_wcap;
+  return 1;
+}
+
+/* Stage-1 pure solve-only dispatcher (skips CPCP emission and cpc_check_sundance_core_bytes). */
+static uint64_t run_solve_only(const uint8_t *in_ptr, size_t in_len, uint32_t q_enc,
+                               uint32_t fuel32, uint8_t *work_ptr, size_t work_cap,
+                               uint32_t *out_eng, uint32_t *out_nodes, uint32_t *out_asserts) {
+  *out_eng = 0u;
+  uint8_t *fe_buf = NULL;
+  uint64_t fe_cap = 0ULL, eng_work = 0ULL, eng_wcap = 0ULL;
+  if (!prepare_sundance_frontend(in_ptr, in_len, q_enc, work_ptr, work_cap,
+                                 &fe_buf, &fe_cap, &eng_work, &eng_wcap,
+                                 out_nodes, out_asserts)) {
+    return 0ULL;
+  }
   uint32_t n_clauses = rd32_le(fe_buf, 32);
   uint32_t tmask = rd32_le(fe_buf, 40);
   uint64_t poff = rd32_le(fe_buf, 48), plen = rd32_le(fe_buf, 52);
   uint64_t dmoff = rd32_le(fe_buf, 64), dmlen = rd32_le(fe_buf, 68);
-  uint32_t unsup = rd32_le(fe_buf, 84);
-  uint32_t n_cs = rd32_le(fe_buf, 96);
   uint32_t aoff = rd32_le(fe_buf, 100);
-  if ((unsup & ~UNSUP_ARRAY) != 0u || (q_enc == 0u && n_cs > 1u) ||
-      plen == 0ULL || poff + plen > fe_cap) {
-    return 0ULL;
-  }
   uint64_t eff_fuel = (fuel32 == 0u) ? 4000000ULL : (uint64_t)fuel32;
 
   if (tmask == 0u) {
@@ -592,41 +526,26 @@ static int prob_matches_orig(const uint8_t *orig, uint64_t orig_len,
       rd32_le(orig, 56) != 0u || rd32_le(orig, 60) != 0u ||
       rd32_le(ext, 48) != 0u || rd32_le(ext, 52) != 0u ||
       rd32_le(ext, 56) != 0u || rd32_le(ext, 60) != 0u) return 0;
-  uint32_t o_ns = rd32_le(orig, 8), o_nsy = rd32_le(orig, 12), o_nn = rd32_le(orig, 16);
-  uint32_t o_np = rd32_le(orig, 20), o_nl = rd32_le(orig, 24), o_na = rd32_le(orig, 28);
-  uint32_t o_nlm = rd32_le(orig, 32), o_ndt = rd32_le(orig, 36);
-  uint32_t e_ns = rd32_le(ext, 8), e_nsy = rd32_le(ext, 12), e_nn = rd32_le(ext, 16);
-  uint32_t e_np = rd32_le(ext, 20), e_nl = rd32_le(ext, 24), e_na = rd32_le(ext, 28);
-  uint32_t e_nlm = rd32_le(ext, 32), e_ndt = rd32_le(ext, 36);
-  if (e_ns < o_ns || e_nsy < o_nsy || e_nn < o_nn || e_np < o_np || e_nl < o_nl ||
-      e_na != o_na || e_nlm != o_nlm || e_ndt != o_ndt) return 0;
-  uint64_t o_syo = align8_u64(64ULL + (uint64_t)o_ns * 16ULL);
-  uint64_t o_no  = align8_u64(o_syo + (uint64_t)o_nsy * 16ULL);
-  uint64_t o_po  = align8_u64(o_no + (uint64_t)o_nn * 16ULL);
-  uint64_t o_lo  = align8_u64(o_po + (uint64_t)o_np * 4ULL);
-  uint64_t o_ao  = align8_u64(o_lo + (uint64_t)o_nl * 8ULL);
-  uint64_t o_lmo = align8_u64(o_ao + (uint64_t)o_na * 4ULL);
-  uint64_t o_dto = align8_u64(o_lmo + (uint64_t)o_nlm * 4ULL);
-  uint64_t o_tot = align8_u64(o_dto + (uint64_t)o_ndt * 4ULL);
-  uint64_t e_syo = align8_u64(64ULL + (uint64_t)e_ns * 16ULL);
-  uint64_t e_no  = align8_u64(e_syo + (uint64_t)e_nsy * 16ULL);
-  uint64_t e_po  = align8_u64(e_no + (uint64_t)e_nn * 16ULL);
-  uint64_t e_lo  = align8_u64(e_po + (uint64_t)e_np * 4ULL);
-  uint64_t e_ao  = align8_u64(e_lo + (uint64_t)e_nl * 8ULL);
-  uint64_t e_lmo = align8_u64(e_ao + (uint64_t)e_na * 4ULL);
-  uint64_t e_dto = align8_u64(e_lmo + (uint64_t)e_nlm * 4ULL);
-  uint64_t e_tot = align8_u64(e_dto + (uint64_t)e_ndt * 4ULL);
-  if (o_tot > orig_len || (uint64_t)rd32_le(orig, 40) != o_tot ||
-      e_tot > ext_len || (uint64_t)rd32_le(ext, 40) != e_tot) return 0;
-  if (memcmp(orig + 64, ext + 64, (size_t)o_ns * 16u) != 0 ||
-      memcmp(orig + o_syo, ext + e_syo, (size_t)o_nsy * 16u) != 0 ||
-      memcmp(orig + o_no,  ext + e_no,  (size_t)o_nn * 16u) != 0 ||
-      memcmp(orig + o_po,  ext + e_po,  (size_t)o_np * 4u) != 0 ||
-      memcmp(orig + o_lo,  ext + e_lo,  (size_t)o_nl * 8u) != 0 ||
-      memcmp(orig + o_ao,  ext + e_ao,  (size_t)o_na * 4u) != 0 ||
-      memcmp(orig + o_lmo, ext + e_lmo, (size_t)o_nlm * 4u) != 0 ||
-      memcmp(orig + o_dto, ext + e_dto, (size_t)o_ndt * 4u) != 0) return 0;
-  for (uint32_t s = o_ns; s < e_ns; s++) {
+  static const uint32_t sec_stride[8] = { 16u, 16u, 16u, 4u, 8u, 4u, 4u, 4u };
+  uint32_t o_cnt[8], e_cnt[8];
+  uint64_t o_off[8], e_off[8], o_cur = 64ULL, e_cur = 64ULL;
+  for (int k = 0; k < 8; k++) {
+    o_cnt[k] = rd32_le(orig, 8u + (size_t)k * 4u);
+    e_cnt[k] = rd32_le(ext,  8u + (size_t)k * 4u);
+    if ((k < 5 && e_cnt[k] < o_cnt[k]) || (k >= 5 && e_cnt[k] != o_cnt[k])) return 0;
+    o_off[k] = o_cur;
+    e_off[k] = e_cur;
+    o_cur = align8_u64(o_cur + (uint64_t)o_cnt[k] * sec_stride[k]);
+    e_cur = align8_u64(e_cur + (uint64_t)e_cnt[k] * sec_stride[k]);
+  }
+  if (o_cur > orig_len || (uint64_t)rd32_le(orig, 40) != o_cur ||
+      e_cur > ext_len  || (uint64_t)rd32_le(ext, 40)  != e_cur) return 0;
+  for (int k = 0; k < 8; k++) {
+    if (memcmp(orig + o_off[k], ext + e_off[k], (size_t)o_cnt[k] * sec_stride[k]) != 0) return 0;
+  }
+  uint32_t o_ns = o_cnt[0], o_nsy = o_cnt[1], o_nn = o_cnt[2], o_np = o_cnt[3], o_nl = o_cnt[4], o_na = o_cnt[5];
+  uint64_t o_syo = o_off[1], o_no = o_off[2], o_ao = o_off[5], e_syo = e_off[1];
+  for (uint32_t s = o_ns; s < e_cnt[0]; s++) {
     if (rd32_le(ext, 64ULL + (uint64_t)s * 16ULL + 4ULL) == 9u) return 0;
   }
   for (uint32_t y = 0; y < o_nsy; y++) {
@@ -634,7 +553,7 @@ static int prob_matches_orig(const uint8_t *orig, uint64_t orig_len,
     uint32_t po = rd32_le(orig, o_syo + (uint64_t)y * 16ULL + 12ULL);
     if ((uint64_t)po + (uint64_t)ar > (uint64_t)o_np) return 0;
   }
-  for (uint32_t y = o_nsy; y < e_nsy; y++) {
+  for (uint32_t y = o_nsy; y < e_cnt[1]; y++) {
     uint32_t sk = rd32_le(ext, e_syo + (uint64_t)y * 16ULL + 4ULL) & 0xFFu;
     if (sk != 0u && sk != 1u) return 0;
   }
@@ -659,36 +578,18 @@ static uint64_t run_solve_emit(const uint8_t *in_ptr, size_t in_len, uint32_t q_
                                const uint8_t **prob_out, size_t *plen_out,
                                const uint8_t **pay_out, size_t *paylen_out,
                                uint32_t *nsteps_out) {
-  *out_eng = 0u; *out_nodes = 0u; *out_asserts = 0u;
+  *out_eng = 0u;
   *prob_out = NULL; *plen_out = 0u; *pay_out = NULL; *paylen_out = 0u; *nsteps_out = 0u;
-  if (in_len > 0x7FFFFFFFULL || out_cap < 128u || work_cap < 524288u) return 0ULL;
-
-  uint64_t wbase = align8_u64((uint64_t)(uintptr_t)work_ptr);
-  uint64_t avail = (uint64_t)work_cap - (wbase - (uint64_t)(uintptr_t)work_ptr);
-  uint64_t fe_cap = align8_u64(avail >> 3);
-  if (fe_cap < 32768ULL || avail <= fe_cap + 262144ULL) return 0ULL;
-  uint8_t *fe_buf = (uint8_t *)(uintptr_t)wbase;
-  uint64_t eng_work = wbase + fe_cap;
-  uint64_t eng_wcap = avail - fe_cap;
-
-  uint32_t q_arg = (q_enc == 0u) ? 0xFFFFFFFFu : (q_enc - 1u);
-  uint64_t fe_query = (uint64_t)in_len | ((uint64_t)q_arg << 32);
-  if (sundance_frontend_query_bytes((uint64_t)(uintptr_t)in_ptr, fe_query,
-                                    (uint64_t)(uintptr_t)fe_buf, fe_cap,
-                                    eng_work, eng_wcap) != 1ULL ||
-      rd32_le(fe_buf, 0) != 1u) {
+  if (out_cap < 128u) return 0ULL;
+  uint8_t *fe_buf = NULL;
+  uint64_t fe_cap = 0ULL, eng_work = 0ULL, eng_wcap = 0ULL;
+  if (!prepare_sundance_frontend(in_ptr, in_len, q_enc, work_ptr, work_cap,
+                                 &fe_buf, &fe_cap, &eng_work, &eng_wcap,
+                                 out_nodes, out_asserts)) {
     return 0ULL;
   }
-  *out_nodes = rd32_le(fe_buf, 16);
-  *out_asserts = rd32_le(fe_buf, 20);
   uint32_t tmask = rd32_le(fe_buf, 40);
   uint64_t poff = rd32_le(fe_buf, 48), plen = rd32_le(fe_buf, 52);
-  uint32_t unsup = rd32_le(fe_buf, 84);
-  uint32_t n_cs = rd32_le(fe_buf, 96);
-  if ((unsup & ~UNSUP_ARRAY) != 0u || (q_enc == 0u && n_cs > 1u) ||
-      plen == 0ULL || poff + plen > fe_cap) {
-    return 0ULL;
-  }
 
   uint64_t capped_out = (out_cap > 0xFFFFFFFFULL) ? 0xFFFFFFFFULL : (uint64_t)out_cap;
   uint64_t fuel_hi = (uint64_t)fuel32 << 32;
@@ -859,7 +760,7 @@ int main(int argc, char **argv) {
               (uint64_t)(uintptr_t)mdl.ptr, (uint64_t)mdl.len,
               (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len);
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double ms = sun_elapsed_ms(t0, t1);
     if (json_telem) {
       printf("{\"mode\":\"check-model\",\"model_ok\":%" PRIu64 ",\"internal_ms\":%.3f}\n", mok, ms);
     } else {
@@ -879,7 +780,7 @@ int main(int argc, char **argv) {
     uint64_t rc = run_solve_only(inp.ptr, inp.len, query_idx, fuel32,
                                  work.ptr, work.len, &eng, &nn, &na);
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double ms = sun_elapsed_ms(t0, t1);
     const char *vstr = (rc == 10ULL) ? "sat" : ((rc == 20ULL) ? "unsat" : "unknown");
     if (json_telem) {
       printf("{\"mode\":\"solve-only\",\"verdict\":\"%s\",\"rc\":%" PRIu64
@@ -904,7 +805,7 @@ int main(int argc, char **argv) {
                                  out.ptr, out.len, work.ptr, work.len,
                                  &eng, &nn, &na, &pptr, &plen, &payptr, &paylen, &nsteps);
     clock_gettime(CLOCK_MONOTONIC, &t1);
-    double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+    double ms = sun_elapsed_ms(t0, t1);
 
     if (pptr && plen > 0u && emit_prob) write_file_bytes(emit_prob, pptr, plen);
     if (rc == 20ULL && payptr && paylen > 0u && emit_cert) write_file_bytes(emit_cert, payptr, paylen);
@@ -941,7 +842,7 @@ int main(int argc, char **argv) {
       (uint64_t)(uintptr_t)out.ptr, out_f,
       (uint64_t)(uintptr_t)work.ptr, (uint64_t)work.len);
   clock_gettime(CLOCK_MONOTONIC, &t1);
-  double ms = (double)(t1.tv_sec - t0.tv_sec) * 1000.0 + (double)(t1.tv_nsec - t0.tv_nsec) / 1e6;
+  double ms = sun_elapsed_ms(t0, t1);
 
   uint32_t eng = rd32_le(out.ptr, 12), flags = rd32_le(out.ptr, 16);
   uint32_t check_rc = rd32_le(out.ptr, 28), model_ok = rd32_le(out.ptr, 32);
@@ -1018,21 +919,24 @@ SUNDANCE_SRC_LEAN_FILES: list[str] = [
 ]
 
 
+def _normalize_checker(checker: str) -> str:
+    """Normalize checker backend selector (`legacy` routes onto unified `checkcore` post-CS-CONSOL-4c)."""
+    if checker in ("checkcore", "legacy"):
+        return "checkcore"
+    raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+
+
 def extract_sundance_c0_sources(
     root: pathlib.Path, work_dir: pathlib.Path, checker: str = "checkcore"
 ) -> dict[str, Any]:
-    """Extract all C0 and C0++ TUs for `checkCoreExtMod` (or legacy `sundanceCheckModule`) + `sundanceSolverMod`."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    """Extract all C0 and C0++ TUs for unified `checkCoreExtMod` + `sundanceSolverMod`."""
+    checker = _normalize_checker(checker)
     ext_dir = work_dir / f"sundance_ext_{checker}"
     inc_dir = ext_dir / "inc"
     ks_dir = ext_dir / "kissat_split"
     inc_dir.mkdir(parents=True, exist_ok=True)
 
-    if checker == "checkcore":
-        chk_inc, chk_c_srcs = prof.extract_checkcore_ext_c0(root, ext_dir)
-    else:
-        chk_inc, chk_c_srcs = prof.extract_sundance_check_c0(root, ext_dir)
+    chk_inc, chk_c_srcs = prof.extract_checkcore_ext_c0(root, ext_dir)
     for hp in chk_inc.glob("*.h"):
         shutil.copy2(hp, inc_dir / hp.name)
 
@@ -1076,28 +980,8 @@ def extract_sundance_c0_sources(
     if not sol_cli_c.is_file():
         sol_cli_c.write_text(SUNDANCE_SOLVER_CLI_C, encoding="utf-8")
 
-    if checker == "checkcore":
-        # `checkcore_ext_bn.c` already supplies all 10 `liaBnPrims` functions (strict superset).
-        sol_c_srcs = [*chk_c_srcs, alloc_c, stdbn_c, bb_c]
-    else:
-        # Legacy checker BigNum only has 7 `bn_*` fns; solver needs `bn_add_one` and `bn_sub`.
-        sol_bn_c = prof._extract_bn_c0(
-            root,
-            {
-                "bn_trim", "bn_copy", "bn_zero", "bn_cmp_fixed", "bn_cmp",
-                "bn_add", "bn_add_one", "bn_sub", "bn_mul", "bn_divmod",
-            },
-            ext_dir / "sundance_sol_bn.c",
-        )
-        sol_c_srcs = [
-            chk_c_srcs[0],  # lrat_bytes_c.c
-            sol_bn_c,
-            chk_c_srcs[2],  # sundance_chk_sub.c
-            chk_c_srcs[3],  # sundance_chk_core.c
-            alloc_c,
-            stdbn_c,
-            bb_c,
-        ]
+    # `checkcore_ext_bn.c` already supplies all 10 `liaBnPrims` functions (strict superset).
+    sol_c_srcs = [*chk_c_srcs, alloc_c, stdbn_c, bb_c]
     return {
         "inc_dir": inc_dir,
         "ks_dir": ks_dir,
@@ -1135,41 +1019,25 @@ def _lean_str_list(items: tuple[str, ...]) -> str:
 
 def _build_emit_sundance_lean_source(arch: str, checker: str = "checkcore") -> str:
     """Build Lean source for `EmitSundance_<checker>_<arch>.lean`."""
-    if arch not in ("x86_64", "aarch64"):
+    if arch not in prof.ARCH_LEAN_SPEC:
         raise ValueError(f"Unsupported arch '{arch}' (expected x86_64|aarch64)")
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    _normalize_checker(checker)
 
-    isa_mod = "LeanQbe.T.Amd64.Isa" if arch == "x86_64" else "LeanQbe.T.Arm64.Isa"
-    pr_mod = "LeanQbe.T.Amd64.PrintATTAlign" if arch == "x86_64" else "LeanQbe.T.Arm64.PrintAlign"
-    arch_ns = "LeanQbe.T.Amd64" if arch == "x86_64" else "LeanQbe.T.Arm64"
-    isa_expr = "x64Isa" if arch == "x86_64" else "armIsa"
-    legal_expr = "x64LegalTarget" if arch == "x86_64" else "armLegalTarget"
-    aligned_fn = "toATTAligned" if arch == "x86_64" else '(fun c => ".p2align 2\\n" ++ toAsmAligned c)'
-    unaligned_fn = (
-        "toATTWithAlign none c (some entryAlignDirective) none"
-        if arch == "x86_64"
-        else '".p2align 2\\n" ++ toAsmWithAlign none c (some entryAlignDirective)'
-    )
-    is_arm = "true" if arch == "aarch64" else "false"
+    spec = prof.ARCH_LEAN_SPEC[arch]
+    isa_mod, pr_mod, arch_ns = spec["isa_mod"], spec["pr_mod"], spec["arch_ns"]
+    isa_expr, legal_expr = spec["isa_expr"], spec["legal_expr"]
+    aligned_fn, unaligned_fn, is_arm = spec["aligned_fn"], spec["unaligned_fn"], spec["is_arm"]
 
-    if checker == "checkcore":
-        chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
-        chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
-        chk_keep_lit = _lean_str_list(_CHK_KEEP_OUT_OF_LINE)
-        sol_keep_lit = _lean_str_list((*_SOL_KEEP_OUT_OF_LINE, *_CHK_KEEP_OUT_OF_LINE))
-        chk_block = f"""  let chkPol : InlinePolicy := {{
+    chk_imp = "import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
+    chk_open = "open LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia (checkCoreExtMod)"
+    chk_keep_lit = _lean_str_list(_CHK_KEEP_OUT_OF_LINE)
+    sol_keep_lit = _lean_str_list((*_SOL_KEEP_OUT_OF_LINE, *_CHK_KEEP_OUT_OF_LINE))
+    chk_block = f"""  let chkPol : InlinePolicy := {{
     InlinePolicy.generic with
     keepOutOfLine := {chk_keep_lit}
   }}
   let chkFns := (checkCoreExtMod.optInlinePolicy chkPol).fns
   emitParallel cfg alignFlag "CheckCoreExt" s!"{{outDir}}/sundance_chk_qbe.s" nw chkFns"""
-    else:
-        chk_imp = "import LeanQbe.T.Examples.Sundance.Check.Full"
-        chk_open = "open LeanQbe.T.Examples.Sundance.Check"
-        sol_keep_lit = _lean_str_list(_SOL_KEEP_OUT_OF_LINE)
-        chk_block = """  let chkFns := (sundanceCheckModule.optInlinePolicy InlinePolicy.generic).fns
-  emitParallel cfg alignFlag "SundanceCheck" s!"{outDir}/sundance_chk_qbe.s" nw chkFns"""
 
     main_body = f"""{chk_block}
   let solMod : Module := sundanceSolverMod
@@ -1224,7 +1092,7 @@ private def lowerPopcnt64Expr {V : Ty → Type} {L : List Ty → Type} {rs : Lis
   | .let_ op k => .let_ op fun xs => lowerPopcnt64Expr (k xs)
   | .load t a k => .load t a fun v => lowerPopcnt64Expr (k v)
   | .store v a k => .store v a (lowerPopcnt64Expr k)
-  | .call f args k => .call f args fun xs => lowerPopcnt64Expr (k xs)
+  | .call f args k hint => .call f args (fun xs => lowerPopcnt64Expr (k xs)) hint
   | .jnz c t e => .jnz c (lowerPopcnt64Expr t) (lowerPopcnt64Expr e)
   | .jump j args => .jump j args
   | .ret vs => .ret vs
@@ -1318,19 +1186,14 @@ def emit_sundance_leanqbe_asm(
     skip_build: bool = False,
     checker: str = "checkcore",
 ) -> dict[str, dict[str, pathlib.Path]]:
-    """Emit parallel LeanQbe `.s` assembly for `checkCoreExtMod` (or legacy `sundanceCheckModule`) + `sundanceSolverMod`."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
+    """Emit parallel LeanQbe `.s` assembly for unified `checkCoreExtMod` + `sundanceSolverMod`."""
+    checker = _normalize_checker(checker)
     qbe_dir = work_dir / "sundance_qbe_asm" / checker
     emit_obj_dir = work_dir / "sundance_emit_obj"
     qbe_dir.mkdir(parents=True, exist_ok=True)
     emit_obj_dir.mkdir(parents=True, exist_ok=True)
 
-    chk_mod_target = (
-        "LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
-        if checker == "checkcore"
-        else "LeanQbe.T.Examples.Sundance.Check.Full"
-    )
+    chk_mod_target = "LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia"
     targets = [
         "LeanQbe.T.MainInline",
         "LeanQbe.T.Driver",
@@ -1342,19 +1205,9 @@ def emit_sundance_leanqbe_asm(
     targets = list(dict.fromkeys(targets))
 
     if not skip_build:
-        subprocess.run(
-            ["bash", str(root / "scripts/beam_bounded.sh"), "stop"],
-            cwd=str(root), stdin=subprocess.DEVNULL, capture_output=True, check=False,
-        )
-        prof._run(
-            [
-                "env", "-u", "C_INCLUDE_PATH", "-u", "CPATH",
-                "bash", str(root / "scripts/build_bounded.sh"),
-                "-j", str(min(12, max(1, jobs))), "-m", "24G", "-t", "1200", "--wfail",
-                *targets,
-            ],
-            cwd=root,
-            timeout=1200.0,
+        prof.run_build_bounded(
+            root, targets, jobs=min(12, max(1, jobs)), timeout=1200.0,
+            stop_beam=True, clean_cpath=True,
         )
 
     out: dict[str, dict[str, pathlib.Path]] = {a: {} for a in arches}
@@ -1460,37 +1313,11 @@ def _compile_static_c99_bin(
     label: str | None = None,
 ) -> dict[str, Any]:
     """Compile a standalone static C99 ELF64 binary (`0` `PT_INTERP`, `0` `PT_DYNAMIC`)."""
-    c_flags = [
-        "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-        "-Wno-unused-command-line-argument", *(extra_cflags or ()),
-    ]
-    attempts: list[list[str]] = []
-    if cc_override:
-        attempts.append([cc_override, *c_flags, "-static"])
-    elif arch == "x86_64":
-        gcc_hit = shutil.which("gcc")
-        if gcc_hit:
-            attempts.append([gcc_hit, "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror", *(extra_cflags or ()), "-static"])
-        attempts.append([*base_link_cmd, *c_flags])
-    else:
-        attempts.append([*base_link_cmd, *c_flags])
-        attempts.append([cc_bin, *c_flags, "-static"])
-
-    out_bin.parent.mkdir(parents=True, exist_ok=True)
-    last_err = ""
-    for cmd in attempts:
-        res = subprocess.run(
-            [*cmd, str(src_path), "-o", str(out_bin)],
-            capture_output=True, text=True, check=False,
-        )
-        if res.returncode == 0:
-            try:
-                return verify_static_binary(out_bin, arch)
-            except RuntimeError as exc:
-                last_err = str(exc)
-                continue
-        last_err = res.stderr or res.stdout
-    raise RuntimeError(f"Failed compiling static {label or out_bin.name} for {arch}: {last_err}")
+    return stg8.compile_static_c99_bin(
+        arch, cc_bin, base_link_cmd, src_path, out_bin,
+        extra_cflags=extra_cflags, cc_override=cc_override, label=label,
+        prefer_base_link_arm64=True,
+    )
 
 
 def compile_remote_sundance_runner(
@@ -1616,14 +1443,8 @@ def stage_external_solvers(
             if dep not in seen_libs:
                 queue.append(dep)
 
-    ctx = (
-        contextlib.nullcontext(str(work_dir.resolve()))
-        if work_dir is not None
-        else tempfile.TemporaryDirectory(prefix=f"ref_stub_{arch}_")
-    )
-    with ctx as wdir_str:
+    with prof.shared_workdir_ctx(work_dir, f"ref_stub_{arch}_") as wdir_str:
         wdir = pathlib.Path(wdir_str)
-        wdir.mkdir(parents=True, exist_ok=True)
         eff_cc = cc_bin or stg8.resolve_cc_for_arch(arch)
         eff_link = base_link_cmd or stg8.probe_static_linker(eff_cc, arch, wdir)[0]
         stub_src = wdir / "ref_launcher_stub.c"
@@ -1837,26 +1658,15 @@ def stage_sundance_arch_bundle(
     checker: str = "checkcore",
 ) -> dict[str, Any]:
     """Compile, statically link, verify (`0` `PT_INTERP`), and stage one arch bundle."""
-    if checker not in ("checkcore", "legacy"):
-        raise ValueError(f"Unsupported checker '{checker}' (expected checkcore|legacy)")
-    cc_bin = stg8.resolve_cc_for_arch(arch, cc_override)
-    if arch == "aarch64":
-        os.environ["AARCH64_CC"] = cc_bin
-    else:
-        os.environ["CC"] = cc_bin
+    checker = _normalize_checker(checker)
+    cc_bin = stg8.set_cc_env_for_arch(arch, cc_override)
 
     out_dir = out_dir.resolve()
     bin_dir = out_dir / "bin"
     bin_dir.mkdir(parents=True, exist_ok=True)
 
-    ctx = (
-        contextlib.nullcontext(str(work_dir.resolve()))
-        if work_dir is not None
-        else tempfile.TemporaryDirectory(prefix=f"stage_sundance_{arch}_")
-    )
-    with ctx as td_str:
+    with prof.shared_workdir_ctx(work_dir, f"stage_sundance_{arch}_") as td_str:
         wdir = pathlib.Path(td_str)
-        wdir.mkdir(parents=True, exist_ok=True)
         base_link_cmd, qbe_link_cmd = stg8.probe_static_linker(cc_bin, arch, wdir)
         srcs = extract_sundance_c0_sources(ROOT, wdir, checker=checker)
 
@@ -1869,7 +1679,7 @@ def stage_sundance_arch_bundle(
             "-Wno-unused-parameter", "-Wno-unused-function", "-Wno-unused-command-line-argument",
             f"-I{ROOT / 'LeanQbe/T/Frontend/C0/Cpp'}", *c0_flags[-2:],
         ]
-        chk_def = f"-DSUNDANCE_CHECKER_CHECKCORE={1 if checker == 'checkcore' else 0}"
+        chk_def = "-DSUNDANCE_CHECKER_CHECKCORE=1"
         cli_flags = [
             "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
             "-Wno-unused-command-line-argument", chk_def,
@@ -1885,18 +1695,7 @@ def stage_sundance_arch_bundle(
 
         chk_cli_o = _sched_cc(cli_flags, srcs["chk_cli_c"], "chk_cli")
         sol_cli_o = _sched_cc(cli_flags, srcs["sol_cli_c"], "sol_cli")
-        sol_qbe_cli_o = (
-            sol_cli_o
-            if checker == "checkcore"
-            else _sched_cc(
-                [
-                    "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror",
-                    "-Wno-unused-command-line-argument", "-DSUNDANCE_CHECKER_CHECKCORE=1",
-                ],
-                srcs["sol_cli_c"],
-                "sol_qbe_cli",
-            )
-        )
+        sol_qbe_cli_o = sol_cli_o
         chk_c_objs = [_sched_cc(c0_flags, p, f"chk_{p.stem}") for p in srcs["chk_c_srcs"]]
         sol_c_objs = [_sched_cc(c0_flags, p, f"sol_{p.stem}") for p in srcs["sol_c_srcs"]]
         ks_objs = [
@@ -1926,10 +1725,7 @@ def stage_sundance_arch_bundle(
                 shutil.copy2(asms["chk"], inter / asms["chk"].name)
                 shutil.copy2(asms["solver"], inter / asms["solver"].name)
 
-        with ThreadPoolExecutor(max_workers=max(1, jobs)) as ex:
-            futs = [ex.submit(prof._run, cmd, timeout=300.0) for cmd, _ in compile_tasks]
-            for fut in futs:
-                fut.result()
+        prof.run_parallel(lambda item: prof._run(item[0], timeout=300.0), compile_tasks, max(1, jobs))
 
         link_tasks: list[tuple[str, list[str], pathlib.Path]] = [
             (
@@ -1963,10 +1759,7 @@ def stage_sundance_arch_bundle(
                 ),
             ])
 
-        with ThreadPoolExecutor(max_workers=max(1, min(4, jobs))) as ex:
-            futs = [ex.submit(prof._run, cmd, timeout=300.0) for _, cmd, _ in link_tasks]
-            for fut in futs:
-                fut.result()
+        prof.run_parallel(lambda item: prof._run(item[1], timeout=300.0), link_tasks, max(1, min(4, jobs)))
 
         binaries: dict[str, dict[str, Any]] = {}
         for bname, _, bpath in link_tasks:
@@ -2001,20 +1794,18 @@ def stage_sundance_arch_bundle(
     (out_dir / "instances.tsv").write_text(format_instances_tsv(instances), encoding="utf-8")
     (out_dir / "lanes.tsv").write_text(format_lanes_tsv(lanes), encoding="utf-8")
 
-    git_rev = prof._run(["git", "-C", str(ROOT), "rev-parse", "--short=9", "HEAD"]).stdout.strip()
-    cc_ver = prof._run([cc_bin, "--version"]).stdout.splitlines()[0].strip()
     manifest: dict[str, Any] = {
         "schema": "sundance_stage_v1",
-        "created_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "created_utc": prof.utc_timestamp_iso(),
         "arch": arch,
-        "git_rev": git_rev,
+        "git_rev": prof.git_short_rev(ROOT),
         "tier": tier,
         "cc": cc_bin,
-        "cc_version": cc_ver,
+        "cc_version": prof.cc_version_line(cc_bin),
         "static_link_cmd": base_link_cmd,
         "qbe_static_link_cmd": qbe_link_cmd,
         "checker": checker,
-        "checker_entry": "cpc_check_sundance_core_bytes" if checker == "checkcore" else "sundance_check_bytes",
+        "checker_entry": "cpc_check_sundance_core_bytes",
         "opt_flags": opt_flags or "default",
         "no_loop_align": no_loop_align,
         "instances_tsv": "instances.tsv",
@@ -2043,11 +1834,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--limit", type=int, default=0, help="Optional cap on staged instances")
     ap.add_argument("--out-dir", type=pathlib.Path, default=None, help="Output bundle directory")
     ap.add_argument("-j", "--jobs", type=int, default=min(16, os.cpu_count() or 8), help="Parallel workers")
-    ap.add_argument("--cc", default=None, help="Optional C/C++ compiler override")
-    ap.add_argument("--runner-cc", default=None, help="Optional C99 compiler override for remote_sundance_runner.c")
-    ap.add_argument("--opt-flags", default="", help="Optional LeanQbe --opt-flags spec")
-    ap.add_argument("--no-loop-align", action="store_true", help="Disable LeanQbe loop-header alignment")
-    ap.add_argument("--emit-bin-cache", type=pathlib.Path, default=None, help="Reusable Lean emitter cache prefix")
+    prof.add_common_emit_args(ap, include_lrat=False, include_skip_build=False)
     ap.add_argument("--external-dir", type=pathlib.Path, default=None, help="Optional dir with z3/cvc5/bitwuzla/sundance_upstream")
     ap.add_argument(
         "--ref-libs-dir",
@@ -2055,18 +1842,18 @@ def main(argv: list[str] | None = None) -> int:
         default=None,
         help="Optional dir with matched shared libs for dynamic z3/bitwuzla/sundance_upstream (default: <external-dir>/../ref_libs/<arch>)",
     )
-    ap.add_argument("--work-dir", type=pathlib.Path, default=None, help="Shared scratch work directory")
     ap.add_argument("--skip-qbe", action="store_true", help="Compile C0/C0++ + C99 runner only (fast CI unit check)")
     ap.add_argument("--skip-build", action="store_true", help="Skip pre-running build_bounded.sh")
     ap.add_argument(
         "--checker",
         choices=["checkcore", "legacy"],
         default="checkcore",
-        help="Proof checker backend: checkcore (unified 398-fn checkCoreExtMod) or legacy (Sundance.Check)",
+        help="Proof checker backend: checkcore (unified 401-fn checkCoreExtMod; 'legacy' alias routes to checkcore)",
     )
     ap.add_argument("--keep-intermediates", action="store_true", help="Keep LeanQbe .s files in intermediates/")
     ap.add_argument("--dry-run", action="store_true", help="Print staging plan JSON without compiling")
     args = ap.parse_args(argv)
+    args.checker = _normalize_checker(args.checker)
 
     arches = parse_arch_list(args.arch)
     expected_counts = {"dev": 324, "micro": 35, "smoke": 16, "heldout": 2100}
@@ -2080,7 +1867,7 @@ def main(argv: list[str] | None = None) -> int:
             "arches": arches,
             "tier": args.tier,
             "checker": args.checker,
-            "checker_entry": "cpc_check_sundance_core_bytes" if args.checker == "checkcore" else "sundance_check_bytes",
+            "checker_entry": "cpc_check_sundance_core_bytes",
             "estimated_instances": est_inst,
             "binaries_per_arch": (
                 ["sundance_c", "sundance_chk_c", "remote_sundance_runner"]
@@ -2097,14 +1884,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(plan, indent=2))
         return 0
 
-    wdir_ctx = (
-        contextlib.nullcontext(str(args.work_dir.resolve()))
-        if args.work_dir is not None
-        else tempfile.TemporaryDirectory(prefix="stage_sundance_shared_")
-    )
-    with wdir_ctx as shared_str:
+    with prof.shared_workdir_ctx(args.work_dir, "stage_sundance_shared_") as shared_str:
         shared_wdir = pathlib.Path(shared_str)
-        shared_wdir.mkdir(parents=True, exist_ok=True)
         asms_by_arch: dict[str, dict[str, pathlib.Path]] = {}
         if not args.skip_qbe:
             asms_by_arch = emit_sundance_leanqbe_asm(
@@ -2115,12 +1896,7 @@ def main(argv: list[str] | None = None) -> int:
 
         for arch in arches:
             short = "x64" if arch == "x86_64" else "arm64"
-            if args.out_dir is None:
-                dest = pathlib.Path(f"/tmp/sundance_stage_{short}")
-            elif len(arches) > 1:
-                dest = args.out_dir / arch
-            else:
-                dest = args.out_dir
+            dest = prof.resolve_arch_out_dir(args.out_dir, arch, arches, pathlib.Path(f"/tmp/sundance_stage_{short}"))
             manifest = stage_sundance_arch_bundle(
                 arch=arch,
                 out_dir=dest,

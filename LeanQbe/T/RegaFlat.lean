@@ -2,6 +2,7 @@ module
 
 public import LeanQbe.T.FlatDirect
 public import LeanQbe.T.Rega
+public import LeanQbe.T.RegaStack
 
 /-!
 # First-Order `TFlat` Register-Allocation Lowering (`RegaFlat`)
@@ -260,36 +261,6 @@ def jumpAvoidsFlat {rs : List Ty} {I : Isa} (h : I.Hints) (x vDepth : Nat) (vEnv
     | none => false
   | _ => false
 
-def loadSextNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vDepth : Nat) (vEnv : Trie Nat)
-    (lEnv : List Nat) (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
-    (e : TFlat rs) : Bool :=
-  let st' := { st with memDefs := st.memDefs.insert nv (t, a) }
-  let sextAt : Nat → Trie Nat → Nat → Nat → TFlat rs → Bool := fun vd' ve' ip' nv' e' =>
-    match e' with
-    | .let_ op _ =>
-      let op' := flatOp vd' ve' op
-      match sextVar? op'.code op'.args with
-      | some (_, _, x) =>
-        Nat.beq x nv && h.dest.find? nv' == h.dest.find? nv && fusesLoad I h st' nv' ip' op'
-      | none => false
-    | _ => false
-  isGprTy I t && (sextAt vDepth vEnv (ip + 1) (nv + 1) e ||
-    match e with
-    | .let_ (ts := ts) op k =>
-      let op' := flatOp vDepth vEnv op
-      cmpVarImm? op'.code op'.args == some nv &&
-        (match h.dest.find? (nv + 1) with | some (.flag _) => true | _ => false) &&
-        fusesLoad I h st' (nv + 1) (ip + 1) op' &&
-        let vd2 := vDepth + ts.length
-        let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
-        match k with
-        | .jnz (.var cx) tt ee =>
-          Nat.beq (flatVar vd2 ve2 cx) (nv + 1) && (h.pre.find? (ip + 2)).isNone &&
-            ((jumpAvoidsFlat h nv vd2 ve2 lEnv tt && sextAt vd2 ve2 (ip + 3) (nv + 2) ee) ||
-              (jumpAvoidsFlat h nv vd2 ve2 lEnv ee && sextAt vd2 ve2 (ip + 4) (nv + 2) tt))
-        | _ => false
-    | _ => false)
-
 mutual
 /-- Instruction-pointer count consumed by `lowerFlatExpr` on `tf` starting at `(nv, nl)`. -/
 def exprIpCountFlat {rs : List Ty} : TFlat rs → Nat → Nat → Nat × Nat × Nat
@@ -438,6 +409,48 @@ def blocksFreeOfVarFlat {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
       (nv + ts.length) nl &&
       blocksFreeOfVarFlat h x bs vd ve le nv nl
 end
+
+/-- Flat mirror of `Rega.loadSextNext`. -/
+def loadSextNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (vDepth : Nat) (vEnv : Trie Nat)
+    (lEnv : List Nat) (nv ip : Nat) (st : SymState I) (t : Ty) (a : Arg VNat i64)
+    (e : TFlat rs) : Bool :=
+  let st' := { st with memDefs := st.memDefs.insert nv (t, a) }
+  let sextAt : Nat → Trie Nat → Nat → Nat → TFlat rs → Bool := fun vd' ve' ip' nv' e' =>
+    match e' with
+    | .let_ op _ =>
+      let op' := flatOp vd' ve' op
+      match sextVar? op'.code op'.args with
+      | some (_, _, x) =>
+        Nat.beq x nv && h.dest.find? nv' == h.dest.find? nv && fusesLoad I h st' nv' ip' op'
+      | none => false
+    | _ => false
+  (isGprTy I t && (sextAt vDepth vEnv (ip + 1) (nv + 1) e ||
+    match e with
+    | .let_ (ts := ts) op k =>
+      let op' := flatOp vDepth vEnv op
+      cmpVarImm? op'.code op'.args == some nv &&
+        (match h.dest.find? (nv + 1) with | some (.flag _) => true | _ => false) &&
+        fusesLoad I h st' (nv + 1) (ip + 1) op' &&
+        let vd2 := vDepth + ts.length
+        let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
+        match k with
+        | .jnz (.var cx) tt ee =>
+          Nat.beq (flatVar vd2 ve2 cx) (nv + 1) && (h.pre.find? (ip + 2)).isNone &&
+            ((jumpAvoidsFlat h nv vd2 ve2 lEnv tt && sextAt vd2 ve2 (ip + 3) (nv + 2) ee) ||
+              (jumpAvoidsFlat h nv vd2 ve2 lEnv ee && sextAt vd2 ve2 (ip + 4) (nv + 2) tt))
+        | _ => false
+    | _ => false)) ||
+  ((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome &&
+    match e with
+    | .let_ (ts := ts) op k =>
+      let op' := flatOp vDepth vEnv op
+      let stv := { st' with vecWidths := match vecWidth? I t with
+        | some w => st.vecWidths.insert nv w | none => st.vecWidths }
+      let vd2 := vDepth + ts.length
+      let ve2 := insertVLevels ts.length vDepth (nv + 1) vEnv
+      ffmaLoadOp? I h stv nv (nv + 1) (ip + 1) op' &&
+        exprFreeOfVarFlat h nv k vd2 ve2 lEnv (nv + 1 + ts.length) 0
+    | _ => false)
 
 /-- Flat mirror of `Rega.deferExtraNext`. -/
 def deferExtraNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
@@ -1114,6 +1127,345 @@ def lowerFlatFnTables (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn)
 def lowerFlatFn (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn) :
     Except String (List I.Directive) :=
   lowerFlatFnTables I h E f []
+
+/-! ## Stack-Argument-Aware `TFlat` Lowering (`IC-5`) -/
+
+mutual
+/-- Stack-argument-aware `lowerFlatExpr` matching `Rega.lowerExprStack`. -/
+def lowerFlatExprStack (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
+    (tf : TFlat rs) (vDepth : Nat) (vEnv : Trie Nat) (lEnv : List Nat)
+    (nv nl ip : Nat) (st : SymState I) (ft : Option Nat)
+    (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
+    (tables : List CallTable := []) (usesYmm : Bool := false) (spCur : Nat := 0)
+    (k_in : Nat := 0) : Res I :=
+  let h' := h.toLocalHints
+  match tf with
+  | .let_ (ts := ts) op k =>
+    match stepPre I h' ip st with
+    | none => .error "let: pre"
+    | some (mc, st1) =>
+      let op' := flatOp vDepth vEnv op
+      let vd' := vDepth + ts.length
+      let ve' := insertVLevels ts.length vDepth nv vEnv
+      let df := deferJnzNextFlat I h' fn vd' ve' nv nl ip st1 op' k ||
+        deferLeaNextFlat I h' vd' ve' nv ip st1 op' k ||
+        deferExtraNextFlat I h' fn vd' ve' lEnv nv nl ip st1 op' k
+      match lowerOp I h' nv ip st1 op' df (h'.mulHiIps.getD ip false) with
+      | none => .error "let: op"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExprStack I h E fn k vd' ve' lEnv (nv + ts.length) nl (ip + 1) st2 ft fwd
+            fwdTgts tables usesYmm spCur k_in)
+  | .roAddr sym k =>
+    match stepPre I h' ip st with
+    | none => .error "roAddr: pre"
+    | some (mc, st1) =>
+      match lowerRoAddr I h' nv st1 sym with
+      | none => .error "roAddr: target/dst"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExprStack I h E fn k (vDepth + 1) (vEnv.insert vDepth nv) lEnv (nv + 1) nl
+            (ip + 1) st2 ft fwd fwdTgts tables usesYmm spCur k_in)
+  | .load t a k =>
+    match stepPre I h' ip st with
+    | none => .error "load: pre"
+    | some (mc, st1) =>
+      let a' := flatArg vDepth vEnv a
+      let vd' := vDepth + 1
+      let ve' := vEnv.insert vDepth nv
+      match lowerLoad I h' nv ip st1 t a' (loadSextNextFlat I h' vd' ve' lEnv nv ip st1 t a' k) with
+      | none => .error "load: dst/addr"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExprStack I h E fn k vd' ve' lEnv (nv + 1) nl (ip + 1) st2 ft fwd fwdTgts
+            tables usesYmm spCur k_in)
+  | .store (t := t) v a k =>
+    match stepPre I h' ip st with
+    | none => .error "store: pre"
+    | some (mc, st1) =>
+      let v' := flatArg vDepth vEnv v
+      let a' := flatArg vDepth vEnv a
+      match lowerStore I st1 (h'.variant.getD ip .default) t v' a' with
+      | none => .error "store: op/addr"
+      | some (c, st2) =>
+        prepend (mc ++ c)
+          (lowerFlatExprStack I h E fn k vDepth vEnv lEnv nv nl (ip + 1) st2 ft fwd fwdTgts
+            tables usesYmm spCur k_in)
+  | .call f (as := as) bs args k _ =>
+    match stepPre I h' ip st with
+    | none => .error "call: pre"
+    | some (mc, st1) =>
+      let kOut := I.stackArgCount as
+      if !(calleeAllowed E f as bs && Nat.ble kOut h.outSlots) then .error "call: callee/outSlots"
+      else match I.assignArgsStack as, I.assignRets bs with
+        | some argLocs, some retLocs =>
+          let args' := flatArgs vDepth vEnv args
+          match abiTargetsStack I args' argLocs with
+          | none => .error "call: imm"
+          | some tgts =>
+            match shuffle I h'.nslots h'.saved st1 tgts (h'.deadFlags.getD ip false) with
+            | none => .error "call: shuffle"
+            | some (sc, st2) =>
+              match bindAbiParams I retLocs nv (afterCallStateStack I h.saved kOut st2) with
+              | none => .error "call: ret bind"
+              | some st4 =>
+                let vd' := vDepth + bs.length
+                let ve' := insertVLevels bs.length vDepth nv vEnv
+                prepend (mc ++ sc ++
+                    canonAbiCodeStack I argLocs
+                      (abiSkipsStack I st2.regs st2.zeroExt32 args' argLocs) ++
+                    I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
+                    I.frame.call f)
+                  (lowerFlatExprStack I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4 ft
+                    fwd fwdTgts tables usesYmm spCur k_in)
+        | _, _ => .error "call: abi"
+  | .callTable tbl (as := as) bs idx args k =>
+    match stepPre I h' ip st with
+    | none => .error "callTable: pre"
+    | some (mc, st1) =>
+      match I.frame.callIdxReg? with
+      | none => .error "callTable: target"
+      | some idxReg =>
+        let kOut := I.stackArgCount as
+        if !(I.isLegalTy i32 && tables.any (CallTable.beq tbl) &&
+            tbl.targets.all (fun f => calleeAllowed E f as bs) &&
+            Nat.ble kOut h.outSlots) then
+          .error "callTable: table/outSlots"
+        else
+          let idx' := flatArg vDepth vEnv idx
+          let args' := flatArgs vDepth vEnv args
+          match I.assignArgsStack as, I.assignRets bs, toSymArg I i32 idx' with
+          | some argLocs, some retLocs, some idxSa => match abiTargetsStack I args' argLocs with
+            | none => .error "callTable: imm"
+            | some tgts =>
+              match shuffle I h'.nslots h'.saved st1 ((idxSa, .gpr idxReg) :: tgts)
+                  (h'.deadFlags.getD ip false) with
+              | none => .error "callTable: shuffle"
+              | some (sc, st2) =>
+                match bindAbiParams I retLocs nv (afterCallStateStack I h.saved kOut st2) with
+                | none => .error "callTable: ret bind"
+                | some st4 =>
+                  let vd' := vDepth + bs.length
+                  let ve' := insertVLevels bs.length vDepth nv vEnv
+                  let idxCanon :=
+                    if abiHeld I st2.regs st2.zeroExt32 i32 idxReg idxSa then []
+                    else (I.frame.canonAbi i32 idxReg).1
+                  prepend (mc ++ sc ++
+                      canonAbiCodeStack I argLocs
+                        (abiSkipsStack I st2.regs st2.zeroExt32 args' argLocs) ++
+                      idxCanon ++ I.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
+                      I.frame.callTable tbl.name idxReg)
+                    (lowerFlatExprStack I h E fn k vd' ve' lEnv (nv + bs.length) nl (ip + 1) st4
+                      ft fwd fwdTgts tables usesYmm spCur k_in)
+          | _, _, _ => .error "callTable: abi"
+  | .stackalloc size align ts body k =>
+    match stepPre I h' ip st with
+    | none => .error "stackalloc: pre"
+    | some (mc, st1) =>
+      match I.frame.spOff? with
+      | none => .error "stackalloc: target"
+      | some spOffFn =>
+        if !(E.hasStackAlloc && checkStackAllocOk size align && I.isLegalTy i64) then
+          .error "stackalloc: ok"
+        else
+          let relOff := stackAlignUp spCur align
+          let spNext := relOff + size
+          if !Nat.ble spNext h'.allocBytes then .error "stackalloc: bounds"
+          else match h'.dest.find? nv with
+            | some (.gpr rd) =>
+              if !(isAllocGpr I h'.saved rd && !(I.frame.scratch.contains rd) &&
+                  rd != I.frame.sp) then .error "stackalloc: dst"
+              else
+                let exitLbl := nl
+                match h'.entry.find? exitLbl with
+                | none => .error "stackalloc: entry"
+                | some en =>
+                  if !entryScopeOk nv en then .error "stackalloc: scope"
+                  else
+                    let stBody : SymState I :=
+                      { st1 with
+                        regs := (.var nv, .gpr rd) ::
+                          killRegs I (rd :: I.frame.scratch) [] FlagMask.none st1.regs
+                        memDefs := .empty
+                        zeroExt32 := killZeroExt (rd :: I.frame.scratch) st1.zeroExt32
+                        flags := none, scrConsts := [], scrAddr := none }
+                    match lowerFlatExprStack I h E fn body (vDepth + 1) (vEnv.insert vDepth nv)
+                        [exitLbl] (nv + 1) (nl + 1) (ip + 1) stBody (some exitLbl)
+                        .empty .empty tables usesYmm spNext k_in with
+                    | .error err => .error err
+                    | .ok (cb, nv1, nl1, ip1) =>
+                      match buildEntryBaseZ I h'.nslots st1.vecWidths en.live en.liveZ
+                          { regs := [], slots := .empty, defs := st1.defs,
+                            vecWidths := st1.vecWidths } with
+                      | none => .error "stackalloc: live"
+                      | some baseSt =>
+                        match bindBlockParamsZ I h'.nslots ts en.ploc en.plocZ nv1 baseSt with
+                        | none => .error "stackalloc: plocs"
+                        | some initSt =>
+                          let ptrOff :=
+                            if h'.allocBytes == 0 then 0 else 8 * h'.slabBaseSlot + relOff
+                          let vd' := vDepth + ts.length
+                          let ve' := insertVLevels ts.length vDepth nv1 vEnv
+                          prepend (mc ++ spOffFn rd ptrOff ++ cb ++
+                              [I.frame.label (lname fn exitLbl)])
+                            (lowerFlatExprStack I h E fn k vd' ve' lEnv (nv1 + ts.length) nl1 ip1
+                              initSt ft fwd fwdTgts tables usesYmm spCur k_in)
+            | _ => .error "stackalloc: dst"
+  | .jnz (.imm b) t e =>
+    match stepPre I h' ip st with
+    | none => .error "jnz: pre"
+    | some (mc, st1) =>
+      prepend mc (if b then
+        lowerFlatExprStack I h E fn t vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts
+          tables usesYmm spCur k_in
+      else
+        lowerFlatExprStack I h E fn e vDepth vEnv lEnv nv nl (ip + 1) st1 ft fwd fwdTgts
+          tables usesYmm spCur k_in)
+  | .jnz (.var cx) t e =>
+    match stepPre I h' ip st with
+    | none => .error "jnz: pre"
+    | some (mc, st1) =>
+      let cx' := flatVar vDepth vEnv cx
+      match findJnzCond I h'.nslots st1 cx' with
+      | none => .error "jnz: cond"
+      | some cond =>
+        match jnzSetupFlat I h' fn nl (jnzIpTFlat nv nl ip t e) (ip + 1) st1
+            vDepth vEnv lEnv t e ft cond fwd with
+        | none => .error "jnz: setup"
+        | some (inv, tgt?, br, stBr) =>
+          let ftT := match tgt? with | some j => some (tgtLab fwd j) | none => ft
+          let ftF := match tgt? with | some _ => ft | none => none
+          match lowerFlatExprStack I h E fn e vDepth vEnv lEnv nv (nl + 1) (ip + 1) stBr
+              (if inv then ftT else ftF) fwd fwdTgts tables usesYmm spCur k_in with
+          | .error err => .error err
+          | .ok (ce, nv1, nl1, ip1) =>
+            match lowerFlatExprStack I h E fn t vDepth vEnv lEnv nv1 nl1 ip1 stBr
+                (if inv then ftF else ftT) fwd fwdTgts tables usesYmm spCur k_in with
+            | .error err => .error err
+            | .ok (ct, nv2, nl2, ip2) =>
+              prepend mc (if inv then
+                finishJnzBranchFlat I fn lEnv nl tgt? e br ct ce nv2 nl2 ip2
+              else
+                finishJnzBranchFlat I fn lEnv nl tgt? t br ce ct nv2 nl2 ip2)
+  | .jump j args =>
+    let jLvl := flatLabel lEnv j
+    match stepPre I h' ip st, h'.entry.find? jLvl with
+    | some (mc, st1), some en =>
+      let args' := flatArgs vDepth vEnv args
+      match jumpTargets I args' en.ploc with
+      | none => .error "jump: arity"
+      | some argTgts =>
+        let tgts := en.live ++ argTgts
+        if !(tgts.all fun (_, loc) => jumpLocOk I h'.nslots loc) then .error "jump: loc"
+        else match shuffle I h'.nslots h'.saved st1 tgts (h'.deadFlags.getD ip false) with
+          | none => .error "jump: shuffle"
+          | some (sc, st2) =>
+            if !entryZOk I st2 en argTgts then .error "jump: zext"
+            else
+              let jt := tgtLab fwd jLvl
+              .ok (mc ++ sc ++ (if ft == some jt then [] else I.gpr.jmp (lname fn jt)),
+                   nv, nl, ip + 1)
+    | _, _ => .error "jump: pre/entry"
+  | .ret vs =>
+    match stepPre I h' ip st, I.assignRets rs with
+    | some (mc, st1), some retLocs =>
+      lowerTailStack I h E st1 mc I.frame.ret (flatArgs vDepth vEnv vs) retLocs nv nl ip tables
+        usesYmm k_in
+    | _, _ => .error "ret: pre/abi"
+  | .exit f (as := as) args =>
+    match stepPre I h' ip st, I.assignArgs as with
+    | some (mc, st1), some argLocs =>
+      if !E.exits.contains f then .error "exit: target"
+      else lowerTailStack I h E st1 mc (I.frame.exitJmp f) (flatArgs vDepth vEnv args) argLocs
+        nv nl ip tables usesYmm k_in
+    | _, _ => .error "exit: pre/abi"
+  | .hlt => .ok ([], nv, nl, ip + 1)
+  | .group (sig := sig) bodies k =>
+    let lEnv' := pushLLevels sig nl lEnv
+    let (fwd', tgts') :=
+      findGroupFwdsFlat I h' st vDepth vEnv lEnv' bodies k nv nl ip fwd fwdTgts
+    let ftK := firstNonFwdFlat fwd' bodies nl ft
+    match lowerFlatExprStack I h E fn k vDepth vEnv lEnv' nv (nl + sig.length) ip st
+        ftK fwd' tgts' tables usesYmm spCur k_in with
+    | .error err => .error err
+    | .ok (ck, nv1, nl1, ip1) =>
+      prepend ck
+        (lowerFlatBlocksStack I h E fn bodies nl vDepth vEnv lEnv' nv1 nl1 ip1
+          st.defs st.vecWidths ft fwd' tgts' tables usesYmm spCur k_in)
+termination_by structural tf
+
+/-- Mutual companion to `lowerFlatExprStack` over `TBlocks rs sig`. -/
+def lowerFlatBlocksStack (I : Isa) (h : I.Hints) (E : Ext) (fn : Sym) {rs : List Ty}
+    {sig : List (List Ty)} (bs : TBlocks rs sig) (lid vDepth : Nat) (vEnv : Trie Nat)
+    (lEnv : List Nat) (nv nl ip : Nat) (defs : Trie DefFact) (vw : Trie SlotWidth)
+    (ft : Option Nat) (fwd : Trie Nat := .empty) (fwdTgts : Trie Bool := .empty)
+    (tables : List CallTable := []) (usesYmm : Bool := false) (spCur : Nat := 0)
+    (k_in : Nat := 0) : Res I :=
+  let h' := h.toLocalHints
+  match bs with
+  | .nil => .ok ([], nv, nl, ip)
+  | .cons (ts := ts) b bs =>
+    match fwd.find? lid with
+    | some fwdTgt =>
+      match blockTrampoline?Flat I h' defs vw lid vDepth vEnv lEnv nv ip ts b with
+      | some j' =>
+        if !(Nat.beq (tgtLab fwd j') fwdTgt && (fwd.find? fwdTgt).isNone) then .error "block: fwd"
+        else lowerFlatBlocksStack I h E fn bs (lid + 1) vDepth vEnv lEnv
+          (nv + ts.length) nl (ip + 1) defs vw ft fwd fwdTgts tables usesYmm spCur k_in
+      | none => .error "block: fwd"
+    | none =>
+      match h'.entry.find? lid with
+      | none => .error "block: entry"
+      | some en =>
+        if !entryScopeOk nv en then .error "block: scope"
+        else match buildEntryBaseZ I h'.nslots vw en.live en.liveZ
+            { regs := [], slots := .empty, defs := defs, vecWidths := vw } with
+          | none => .error "block: live"
+          | some baseSt => match bindBlockParamsZ I h'.nslots ts en.ploc en.plocZ nv baseSt with
+            | none => .error "block: plocs"
+            | some initSt =>
+              let ftB := firstNonFwdFlat fwd bs (lid + 1) ft
+              let vd' := vDepth + ts.length
+              let ve' := insertVLevels ts.length vDepth nv vEnv
+              match lowerFlatExprStack I h E fn b vd' ve' lEnv (nv + ts.length) nl ip initSt ftB
+                  fwd fwdTgts tables usesYmm spCur k_in with
+              | .error err => .error err
+              | .ok (cb, nv1, nl1, ip1) =>
+                prepend (I.frame.label (lname fn lid) :: cb)
+                  (lowerFlatBlocksStack I h E fn bs (lid + 1) vDepth vEnv lEnv nv1 nl1 ip1
+                    defs vw ft fwd fwdTgts tables usesYmm spCur k_in)
+termination_by structural bs
+end
+
+/-- Table-aware, stack-argument-capable direct `TFlatFn` lowering matching
+`Rega.lowerFnStack ... tables`. -/
+def lowerFlatFnTablesStack (I : Isa) (h : I.Hints) (E : Ext) (f : TFlatFn)
+    (tables : List CallTable := []) : Except String (List I.Directive) :=
+  let k_in := I.stackArgCount f.as
+  if !(listNodup h.saved && h.saved.all (I.frame.calleeSaved.contains ·)) then .error "fn: saved"
+  else match I.assignArgsStack f.as, I.assignRets f.rs with
+    | some argLocs, some _ =>
+      let unpackRes : Except String (List I.Directive) :=
+        if k_in == 0 then .ok []
+        else if !Nat.ble k_in h.nslots then .error "fn: stack arg slots"
+        else match I.frame.callIdxReg? with
+          | none => .error "fn: stack arg tmp"
+          | some tmp => .ok (loadInStackArgs I h tmp k_in)
+      match unpackRes with
+      | .error e => .error e
+      | .ok unpackCode =>
+        match bindAbiParamsStack I h.outSlots h.nslots argLocs 0
+            { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } with
+        | none => .error "fn: abi bind"
+        | some st0 =>
+          let vEnv0 := insertVLevels f.as.length 0 0 .empty
+          match lowerFlatExprStack I h E f.name f.body f.as.length vEnv0 [] f.as.length 0 0 st0
+              none .empty .empty tables (flatFnUsesYmm h.toLocalHints f) 0 k_in with
+          | .ok (c, _, _, _) =>
+            .ok (I.frame.label f.name ::
+              (fnPrologueSaveStack I h E tables k_in ++ unpackCode ++ c))
+          | .error e => .error e
+    | _, _ => .error "fn: abi"
 
 end Rega
 end LeanQbe.T

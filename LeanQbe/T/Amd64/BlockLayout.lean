@@ -94,7 +94,7 @@ def x64AvxOpPure {w : AvxWidth} : AvxOperation w → Bool
   | .vcvtsi2sd _ _ _ s => x64RmPure s
   | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
   | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
-  | .vunpcklpd _ _ s => x64AvxRmPure s
+  | .vunpcklpd _ _ s | .vunpckhpd _ _ s => x64AvxRmPure s
   | .vbroadcastsd _ s => x64AvxRmPure s
   | .vpsrlq _ _ i | .vpsllq _ _ i => x64ConstPure i
   | .vinsertf128 _ _ s i => x64AvxRmPure s && x64ConstPure i
@@ -174,7 +174,8 @@ def x64DirHasMem : Directive → Bool
   | .instr (.avx _ _ (.vpand _ _ s)) | .instr (.avx _ _ (.vpxor _ _ s))
   | .instr (.avx _ _ (.vpcmpeqd _ _ s)) | .instr (.avx _ _ (.vaddpd _ _ s))
   | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
-  | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s)) => x64AvxRmMem s
+  | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s))
+  | .instr (.avx _ _ (.vunpckhpd _ _ s)) => x64AvxRmMem s
   | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
   | .instr (.avx _ _ (.vextractf128 s _ _))
   | .instr (.avx _ _ (.vpandq _ _ s)) | .instr (.avx _ _ (.vpxorq _ _ s))

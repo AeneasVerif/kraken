@@ -135,10 +135,10 @@ def resetCecStats : IO Unit :=
 def hostHasNativeCecRealization : MetaM Bool :=
   Tier1.Host.hostHasNativeRealization ``cecUnit
 
-@[inline] private def withUnlimitedHeartbeats {α : Type} (act : MetaM α) : MetaM α :=
+@[inline] def withUnlimitedHeartbeats {α : Type} (act : MetaM α) : MetaM α :=
   withTheReader Core.Context (fun ctx => { ctx with maxHeartbeats := 0 }) act
 
-private def findAttestObsAxiom (hPost : Expr) : Name :=
+def findAttestObsAxiom (hPost : Expr) : Name :=
   (hPost.getUsedConstants.find? fun c =>
     let s := c.toString
     (s.splitOn "_interp_obs").length > 1 || (s.splitOn "_native_obs").length > 1).getD .anonymous

@@ -10,13 +10,16 @@ Zero `Amd64` / `Arm64` / `Kraken` imports (`0/15` strict ISA firewall): provides
 `MetaM` / `CommandElabM` infrastructure used by both `LeanQbe.T.Amd64.AsmV2.ImageCheckElab` and
 `LeanQbe.T.Arm64.AsmV2.ImageCheckElab`:
 
-- Kernel reduction & literal unquoting (`kwhnf`, `natOf`, `strOf`, `exprListOf`, `strListOf`,
-  `readProd2`, `readStrNatList`, `readStarts2`, `readStarts3`, `codesExprToString`).
-- Expression & declaration emitters (`lit`, `mkPairTy`, `mkPair`, `mkListTy`, `mkListExpr`,
-  `mkNatList`, `mkStrNatList`, `addDef`, `addThm`, `addEqThm`, `addEqTrue`,
+- Kernel reduction, unexposed compiled metadata payloads, & literal unquoting (`kwhnf`, `natOf`,
+  `strOf`, `exprListOf`, `strListOf`, `readProd2`, `readStrNatList`, `readStarts2`, `readStarts3`,
+  `codesExprToString`, `emitSynMeta`, `readSynMeta?`).
+- Expression & declaration emitters (`lit`, `mkPairTy`, `mkPair`, `mkListTy`, `mkListNil`,
+  `mkListCons`, `mkListExpr`, `mkOptionTy`, `mkSomeExpr`, `mkEqProp`, `mkEqRefl`,
+  `mkNatEqAndBase`, `mkNatList`, `mkStrNatList`, `addDef`, `addThm`, `addEqThm`, `addEqTrue`,
   `emitCodeImageDecls`).
-- Shared command & shard combinators (`elabChecked`, `elabTermArray`, `resolveNsPrefix`,
-  `checkShardRange`, `assembleShardedNat`, `introExistsTower`, `foldBackwardChain`).
+- Shared command & shard combinators (`elabChecked`, `elabUncheckedTerm`, `elabTermArray`,
+  `resolveNsPrefix`, `resolveExportEntries`, `checkShardRange`, `assembleShardedNat`,
+  `introExistsTower`, `foldBackwardChain`).
 -/
 
 set_option autoImplicit false
@@ -38,12 +41,169 @@ def kwhnf (cmd : String) (e : Lean.Expr) : MetaM Lean.Expr := do
   | .ok w => return w.consumeMData
   | .error _ => throwError "{cmd}: kernel reduction failed on{indentExpr e}"
 
-/-- Extract a `Nat` literal from `e` via kernel WHNF (with `Meta.evalNat` fallback). -/
+/-- Associated unexposed compiled `Syntax` payload declaration name. -/
+def synMetaName (declNm : Name) : Name := declNm ++ `_synMeta
+
+/-- Read an unexposed compiled `Syntax.atom` payload stored under `synMetaName declNm`. -/
+def readSynMeta? (declNm : Name) : MetaM (Option String) := do
+  let synNm := synMetaName declNm
+  let env ← getEnv
+  if let some (.defnInfo d) := env.find? synNm then
+    let val := d.value.consumeMData
+    if val.isAppOfArity ``Syntax.atom 2 then
+      if let .lit (.strVal s) := (val.getArg! 1).consumeMData then
+        return some s
+  unless env.contains synNm do
+    return none
+  match Lean.Elab.evalSyntaxConstant env (← getOptions) synNm with
+  | .ok (.atom _ s) => return some s
+  | _ => return none
+
+private def hexDigitChar (d : Nat) : Char :=
+  if d < 10 then Char.ofNat ('0'.toNat + d) else Char.ofNat ('a'.toNat + d - 10)
+
+/-- Encode a `Nat` as a compact lowercase hexadecimal string. -/
+def natToHex (n : Nat) : String :=
+  if n == 0 then "0"
+  else Id.run do
+    let mut cur := n
+    let mut rev : Array Char := #[]
+    while cur > 0 do
+      rev := rev.push (hexDigitChar (cur % 16))
+      cur := cur / 16
+    return String.ofList rev.toList.reverse
+
+/-- Decode a lowercase/uppercase hexadecimal string into a `Nat`. -/
+def natFromHex (cmd what s : String) : MetaM Nat := do
+  if s.isEmpty then
+    throwError "{cmd}: empty hexadecimal {what}"
+  let mut acc := 0
+  for c in s.toList do
+    let d ←
+      if '0' ≤ c && c ≤ '9' then pure (c.toNat - '0'.toNat)
+      else if 'a' ≤ c && c ≤ 'f' then pure (c.toNat - 'a'.toNat + 10)
+      else if 'A' ≤ c && c ≤ 'F' then pure (c.toNat - 'A'.toNat + 10)
+      else throwError "{cmd}: invalid hexadecimal digit '{c}' in {what}"
+    acc := acc * 16 + d
+  return acc
+
+/-- Escape `\`, `\n`, `\r`, `\t` for lossless line/tab metadata serialization. -/
+def escapeSynField (s : String) : String := Id.run do
+  let mut out : Array Char := #[]
+  for c in s.toList do
+    match c with
+    | '\\' => out := out.push '\\' |>.push '\\'
+    | '\n' => out := out.push '\\' |>.push 'n'
+    | '\r' => out := out.push '\\' |>.push 'r'
+    | '\t' => out := out.push '\\' |>.push 't'
+    | _ => out := out.push c
+  return String.ofList out.toList
+
+/-- Inverse of `escapeSynField`. -/
+def unescapeSynField (cmd s : String) : MetaM String := do
+  let mut out : Array Char := #[]
+  let mut esc := false
+  for c in s.toList do
+    if esc then
+      esc := false
+      match c with
+      | '\\' => out := out.push '\\'
+      | 'n' => out := out.push '\n'
+      | 'r' => out := out.push '\r'
+      | 't' => out := out.push '\t'
+      | _ => throwError "{cmd}: invalid escape sequence '\\{c}' in metadata payload"
+    else if c == '\\' then
+      esc := true
+    else
+      out := out.push c
+  if esc then
+    throwError "{cmd}: trailing backslash in metadata payload"
+  return String.ofList out.toList
+
+/-- Split newline-separated lines, returning `#[]` for an empty payload. -/
+def splitLinesExact (s : String) : Array String :=
+  if s.isEmpty then #[] else (s.splitOn "\n").toArray
+
+private def splitTabs (cmd what line : String) (want : Nat) : MetaM (Array String) := do
+  let parts := (line.splitOn "\t").toArray
+  unless parts.size == want do
+    throwError "{cmd}: malformed {what} record (expected {want} fields, got {parts.size})"
+  return parts
+
+/-- Encode `(String × Nat)` pairs as lines of `escapedName \t hexNat`. -/
+def encodeStrNatLines (ps : Array (String × Nat)) : List String :=
+  ps.toList.map fun (s, n) => s!"{escapeSynField s}\t{natToHex n}"
+
+/-- Decode lines of `escapedName \t hexNat`. -/
+def decodeStrNatLines (cmd what : String) (lines : Array String) :
+    MetaM (Array (String × Nat)) := do
+  let mut out := Array.mkEmpty lines.size
+  for line in lines do
+    let parts ← splitTabs cmd what line 2
+    out := out.push (← unescapeSynField cmd parts[0]!, ← natFromHex cmd what parts[1]!)
+  return out
+
+/-- Encode `(Nat × String)` pairs as lines of `hexNat \t escapedName`. -/
+def encodeNatStrLines (ps : Array (Nat × String)) : List String :=
+  ps.toList.map fun (n, s) => s!"{natToHex n}\t{escapeSynField s}"
+
+/-- Decode lines of `hexNat \t escapedName`. -/
+def decodeNatStrLines (cmd what : String) (lines : Array String) :
+    MetaM (Array (Nat × String)) := do
+  let mut out := Array.mkEmpty lines.size
+  for line in lines do
+    let parts ← splitTabs cmd what line 2
+    out := out.push (← natFromHex cmd what parts[0]!, ← unescapeSynField cmd parts[1]!)
+  return out
+
+/-- Encode `(Nat × Nat)` start pairs as `\n`-separated hex lines. -/
+def encodeNatPairs (ps : Array (Nat × Nat)) : String :=
+  String.intercalate "\n" <| ps.toList.map fun (a, b) => s!"{natToHex a}\t{natToHex b}"
+
+/-- Decode `\n`-separated hex `(Nat × Nat)` pairs. -/
+def decodeNatPairs (cmd s : String) : MetaM (Array (Nat × Nat)) := do
+  let lines := splitLinesExact s
+  let mut out := Array.mkEmpty lines.size
+  for line in lines do
+    let parts ← splitTabs cmd "starts" line 2
+    out := out.push (← natFromHex cmd "start a" parts[0]!, ← natFromHex cmd "start b" parts[1]!)
+  return out
+
+/-- Encode `(Nat × Nat × Nat)` start triples as `\n`-separated hex lines. -/
+def encodeNatTriples (ts : Array (Nat × Nat × Nat)) : String :=
+  String.intercalate "\n" <| ts.toList.map fun (a, b, c) =>
+    s!"{natToHex a}\t{natToHex b}\t{natToHex c}"
+
+/-- Decode `\n`-separated hex `(Nat × Nat × Nat)` triples. -/
+def decodeNatTriples (cmd s : String) : MetaM (Array (Nat × Nat × Nat)) := do
+  let lines := splitLinesExact s
+  let mut out := Array.mkEmpty lines.size
+  for line in lines do
+    let parts ← splitTabs cmd "starts" line 3
+    out := out.push
+      (← natFromHex cmd "start pc" parts[0]!, ← natFromHex cmd "start br" parts[1]!,
+       ← natFromHex cmd "start li" parts[2]!)
+  return out
+
+/-- Encode a list of `UInt64` words as comma-separated hex strings. -/
+def encodeHexUInt64List (us : List UInt64) : String :=
+  String.intercalate "," (us.map fun u => natToHex u.toNat)
+
+/-- Decode comma-separated hex strings into `List UInt64`. -/
+def decodeHexUInt64List (cmd what s : String) : MetaM (List UInt64) := do
+  if s.isEmpty then return []
+  let parts := s.splitOn ","
+  parts.mapM fun p => return UInt64.ofNat (← natFromHex cmd what p)
+
+/-- Extract a `Nat` literal from `e` via kernel WHNF (with `_synMeta` / `Meta.evalNat` fallback). -/
 def natOf (cmd what : String) (e : Lean.Expr) : MetaM Nat := do
   let w ← kwhnf cmd e
   match w with
   | .lit (.natVal n) => return n
   | _ =>
+    if w.isConst then
+      if let some s ← readSynMeta? w.constName! then
+        return ← natFromHex cmd what s
     if let some n ← Meta.evalNat w then return n
     throwError "{cmd}: {what} did not reduce to a Nat literal:{indentExpr w}"
 
@@ -107,10 +267,43 @@ def mkPair (aTy bTy a b : Lean.Expr) : Lean.Expr :=
 def mkListTy (a : Lean.Expr) : Lean.Expr :=
   mkApp (mkConst ``List [.zero]) a
 
+/-- Build `List.nil` at universe `0`. -/
+def mkListNil (elemTy : Lean.Expr) : Lean.Expr :=
+  mkApp (mkConst ``List.nil [.zero]) elemTy
+
+/-- Build `List.cons head tail` at universe `0`. -/
+def mkListCons (elemTy head tail : Lean.Expr) : Lean.Expr :=
+  mkApp3 (mkConst ``List.cons [.zero]) elemTy head tail
+
 /-- Build a `List elemTy` literal expression from element expressions. -/
 def mkListExpr (elemTy : Lean.Expr) (es : List Lean.Expr) : Lean.Expr :=
-  es.foldr (fun e acc => mkApp3 (mkConst ``List.cons [.zero]) elemTy e acc)
-    (mkApp (mkConst ``List.nil [.zero]) elemTy)
+  es.foldr (mkListCons elemTy) (mkListNil elemTy)
+
+/-- Build `Option a` type in `Type 0`. -/
+def mkOptionTy (a : Lean.Expr) : Lean.Expr :=
+  mkApp (mkConst ``Option [.zero]) a
+
+/-- Build `Option.some v` at universe `0`. -/
+def mkSomeExpr (a v : Lean.Expr) : Lean.Expr :=
+  mkApp2 (mkConst ``Option.some [.zero]) a v
+
+/-- Build `Eq lhs rhs` type at universe `1`. -/
+def mkEqProp (ty lhs rhs : Lean.Expr) : Lean.Expr :=
+  mkApp3 (mkConst ``Eq [.succ .zero]) ty lhs rhs
+
+/-- Build `Eq.refl lhs` proof at universe `1`. -/
+def mkEqRefl (ty lhs : Lean.Expr) : Lean.Expr :=
+  mkApp2 (mkConst ``Eq.refl [.succ .zero]) ty lhs
+
+/-- Build a conjunction of `Eq.refl` proofs over `Nat` expressions. -/
+def mkNatEqAndBase (es : List Lean.Expr) : MetaM Lean.Expr := do
+  let natTy := mkConst ``Nat
+  match es with
+  | [] => throwError "mkNatEqAndBase: empty list"
+  | [e] => return mkEqRefl natTy e
+  | e :: rest =>
+    let restPf ← mkNatEqAndBase rest
+    mkAppM ``And.intro #[mkEqRefl natTy e, restPf]
 
 /-- Build a `List Nat` literal expression. -/
 def mkNatList (ns : List Nat) : Lean.Expr :=
@@ -123,13 +316,27 @@ def mkStrNatList (ps : Array (String × Nat)) : Lean.Expr :=
   let pairTy := mkPairTy strTy natTy
   mkListExpr pairTy (ps.toList.map fun p => mkPair strTy natTy (mkStrLit p.1) (lit p.2))
 
-/-- Add an exposed definition (`compileIt = true` compiles it; `false` marks noncomputable). -/
-def addDef (declNm : Name) (ty val : Lean.Expr) (compileIt : Bool) : CoreM Unit := do
+/-- Add a definition (`expose = true` exports body in public `.olean`; `compileIt = true`
+compiles it; `false` marks noncomputable). -/
+def addDef (declNm : Name) (ty val : Lean.Expr) (compileIt : Bool)
+    (expose : Bool := true) : CoreM Unit := do
+  let hints := if expose || !compileIt then ReducibilityHints.abbrev else .regular 0
   let d := Declaration.defnDecl {
     name := declNm, levelParams := [], type := ty, value := val,
-    hints := .abbrev, safety := .safe }
-  addDecl d (forceExpose := true)
+    hints, safety := .safe }
+  addDecl d (forceExpose := expose)
   if compileIt then compileDecl d else modifyEnv (Lean.addNoncomputable · declNm)
+
+/-- Emit an unexposed, compiled `meta` `Syntax.atom` payload under `synMetaName declNm`. -/
+def emitSynMeta (declNm : Name) (payload : String) : CoreM Unit := do
+  let nm := synMetaName declNm
+  let val := mkApp2 (mkConst ``Syntax.atom) (mkConst ``SourceInfo.none) (mkStrLit payload)
+  let d := Declaration.defnDecl {
+    name := nm, levelParams := [], type := mkConst ``Syntax, value := val,
+    hints := .regular 0, safety := .safe }
+  addDecl d (forceExpose := false)
+  modifyEnv (Lean.setDeclMeta · nm)
+  compileDecl d
 
 /-- Add a theorem declaration, inferring its type when `type?` is `none`. -/
 def addThm (declNm : Name) (val : Lean.Expr) (type? : Option Lean.Expr := none) :
@@ -143,8 +350,8 @@ def addThm (declNm : Name) (val : Lean.Expr) (type? : Option Lean.Expr := none) 
 def addEqThm (declNm : Name) (ty lhs rhs : Lean.Expr) : CoreM Unit :=
   addDecl (.thmDecl {
     name := declNm, levelParams := [],
-    type := mkApp3 (mkConst ``Eq [.succ .zero]) ty lhs rhs,
-    value := mkApp2 (mkConst ``Eq.refl [.succ .zero]) ty lhs })
+    type := mkEqProp ty lhs rhs,
+    value := mkEqRefl ty lhs })
 
 /-- Add a boolean equality theorem `declNm : lhs = true` proved by `Eq.refl lhs`. -/
 def addEqTrue (declNm : Name) (lhs : Lean.Expr) : CoreM Unit :=
@@ -182,6 +389,12 @@ def elabChecked (stx : Term) (ty : Lean.Expr) (closedErr? : Option String := non
       throwError "{err}"
   return e
 
+/-- Elaborate `stx` without an expected type and instantiate metavariables. -/
+def elabUncheckedTerm (stx : Term) : TermElabM Lean.Expr := do
+  let e ← Term.elabTerm stx none
+  Term.synthesizeSyntheticMVarsNoPostponing
+  instantiateMVars e
+
 /-- Elaborate an array of untyped term arguments and instantiate metavariables. -/
 def elabTermArray (stxs : Array Term) : TermElabM (Array Lean.Expr) := do
   let mut out := Array.mkEmpty stxs.size
@@ -194,6 +407,18 @@ def elabTermArray (stxs : Array Term) : TermElabM (Array Lean.Expr) := do
 def resolveNsPrefix (id : Ident) (suffix : Name) : CommandElabM Name := do
   let nm ← liftCoreM <| Lean.resolveGlobalConstNoOverload (mkIdent (id.getId ++ suffix))
   return nm.getPrefix
+
+/-- Resolve exported symbol names via `idxOf` and collect `(name, off)` pairs and indices. -/
+def resolveExportEntries (cmd errFmtPrefix : String) (globals : Array String)
+    (idxOf : Std.HashMap String Nat) (offOf : Nat → Nat)
+    (errSuffix : String := "") : MetaM (Array (String × Nat) × Array Nat) := do
+  let mut entries := Array.mkEmpty globals.size
+  let mut entryHints := Array.mkEmpty globals.size
+  for g in globals do
+    let some h := idxOf[g]? | throwError "{cmd}: {errFmtPrefix} '{g}'{errSuffix}"
+    entries := entries.push (g, offOf h)
+    entryHints := entryHints.push h
+  return (entries, entryHints)
 
 /-- Unquote a `Prod.mk` pair expression via kernel WHNF. -/
 def readProd2 (cmd what : String) (e : Lean.Expr) : MetaM (Lean.Expr × Lean.Expr) := do
@@ -212,8 +437,10 @@ def readStrNatList (cmd what : String) (e : Lean.Expr) :
     out := out.push (← strOfExpr cmd "label name" sE, ← natOf cmd "label offset" nE)
   return out
 
-/-- Read `metaNm.starts : List (Nat × Nat)`. -/
+/-- Read `metaNm.starts : List (Nat × Nat)` (preferring unexposed `_synMeta`). -/
 def readStarts2 (cmd : String) (metaNm : Name) : MetaM (Array (Nat × Nat)) := do
+  if let some s ← readSynMeta? (metaNm ++ `starts) then
+    return ← decodeNatPairs cmd s
   let es ← exprListOf cmd "meta starts" (mkConst (metaNm ++ `starts))
   let mut out := Array.mkEmpty es.size
   for e in es do
@@ -221,8 +448,10 @@ def readStarts2 (cmd : String) (metaNm : Name) : MetaM (Array (Nat × Nat)) := d
     out := out.push (← natOf cmd "start pc" aE, ← natOf cmd "start m" bE)
   return out
 
-/-- Read `metaNm.starts : List (Nat × Nat × Nat)`. -/
+/-- Read `metaNm.starts : List (Nat × Nat × Nat)` (preferring unexposed `_synMeta`). -/
 def readStarts3 (cmd : String) (metaNm : Name) : MetaM (Array (Nat × Nat × Nat)) := do
+  if let some s ← readSynMeta? (metaNm ++ `starts) then
+    return ← decodeNatTriples cmd s
   let es ← exprListOf cmd "meta starts" (mkConst (metaNm ++ `starts))
   let mut out := Array.mkEmpty es.size
   for e in es do

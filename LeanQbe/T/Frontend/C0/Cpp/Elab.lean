@@ -138,16 +138,21 @@ meta def elabCpp0HeaderFile (name : String) (pathStr : String) : CommandElabM Un
   let src ← IO.FS.readFile pathStr
   elabCpp0Header name src
 
-/-- Compile inline C++0 source with the full 7-pass pipeline and elaborate all definitions. -/
+/-- Compile inline C++0 source with the full 7-pass pipeline and elaborate all definitions
+(including C++0 surface `FnInlineAttr` / `InlineHint` attributes). -/
 meta def elabCpp0Module (modPrefix? : Option Name) (src : String)
     (exits : List Sym := []) (forceExpose : Bool := false)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit :=
-  elabCpp0ModuleWith (fun s h => compileCpp0ToC0 s h)
-    modPrefix? src exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic forceCompact
+    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
+  let hdrMap := getC0Headers (← getEnv)
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap with
+    | .ok r => pure r
+    | .error err => throwError err
+  elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    (forceCompact := forceCompact) (fnAttrs := fnAttrs)
 
 /-- Compile a single on-disk C++0 file (with automatic local `#include` discovery + `c0HeaderExt`)
 and elaborate all functions & module definitions. -/
@@ -159,11 +164,12 @@ meta def elabCpp0File (modPrefix? : Option Name) (pathStr : String)
     (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
-  let tu ← match compileCpp0ToC0 src hdrs with
-    | .ok tu => pure tu
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs with
+    | .ok r => pure r
     | .error err => throwError "cpp0_file! ({pathStr}): {err}"
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    (forceCompact := forceCompact) (fnAttrs := fnAttrs)
 
 /-- Compile and link multiple on-disk C++0 translation units into a single elaborated module
 (preserving per-TU header/macro/`using` isolation and verifying cross-TU link consistency). -/
@@ -175,11 +181,12 @@ meta def elabCpp0Files (modPrefix? : Option Name) (paths : List String)
     (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let units ← paths.mapM fun p => liftIO (loadCpp0FileUnit baseHdrs p)
-  let tu ← match compileCpp0MultiToC0 units with
-    | .ok tu => pure tu
+  let (tu, fnAttrs) ← match compileCpp0MultiToC0WithAttrs units with
+    | .ok r => pure r
     | .error err => throwError "cpp0_file! (multi-file): {err}"
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    (forceCompact := forceCompact) (fnAttrs := fnAttrs)
 
 /-- Generate `c0_record_bytes!` views & `@[fc_bytes]` lemmas from C++0 source. -/
 meta def elabCpp0RecordBytes (filter? : Option (List String)) (src : String) :
@@ -193,10 +200,16 @@ meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
     (registerShapes : Bool := true) (emitModule : Bool := true)
     (emitWf : Bool := false) (pruneInline : Bool := false)
     (flattenElseIf : Bool := false) (balancedSwitch : Bool := true)
-    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit :=
-  elabCpp0DeclAndRecordBytesWith (fun s h => compileCpp0ToC0 s h)
-    modPrefix? filter? src exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic forceCompact
+    (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
+  let hdrMap := getC0Headers (← getEnv)
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrMap with
+    | .ok r => pure r
+    | .error err => throwError err
+  let structsSrc := emitC0StructsOnly tu
+  elabC0RecordBytes filter? structsSrc
+  elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    (forceCompact := forceCompact) (fnAttrs := fnAttrs)
 
 /-- Compile an on-disk C++0 file once and elaborate BOTH `c0_record_bytes!` views and functions. -/
 meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
@@ -208,13 +221,14 @@ meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
     (cyclic : Bool := false) (forceCompact : Bool := false) : CommandElabM Unit := do
   let baseHdrs := getC0Headers (← getEnv)
   let (src, hdrs) ← loadCpp0FileUnit baseHdrs pathStr
-  let tu ← match compileCpp0ToC0 src hdrs with
-    | .ok tu => pure tu
+  let (tu, fnAttrs) ← match compileCpp0ToC0WithAttrs src hdrs with
+    | .ok r => pure r
     | .error err => throwError "cpp0_file_and_record_bytes! ({pathStr}): {err}"
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
-    emitWf pruneInline flattenElseIf balancedSwitch cyclic (forceCompact := forceCompact)
+    emitWf pruneInline flattenElseIf balancedSwitch cyclic
+    (forceCompact := forceCompact) (fnAttrs := fnAttrs)
 
 /-- Project-level C++0 elaboration mirroring `C0.ProjectElab.elabProjectC0`: emits
 `@[expose] public` `<fn>_body`, `<fn>`, and `<pfx>_fns` declarations, optionally followed by

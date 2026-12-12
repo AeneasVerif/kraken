@@ -1,0 +1,54 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO subsystem instruction-level specification (`BioMachine` / `BioIsa`),
+# Layer-A/Layer-B equivalence, device/BDMA frame theorems, `Kraken.RISCV.stepB` bridge,
+# and kernel-verified end-to-end golden traces (0 sorry, 0 native_decide, <= std3).
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioWellFormedInstr_implies_refinable
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isPureRv32eBioInstr_implies_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.isPureRv32eBioInstr_implies_refinable
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.rvcDecodedRs_agrees_with_expandRvc_used_operands
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioDecode_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.execBioDatapathOp_isSome_of_supported
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.execBioDatapath_isSome_of_bioDecode
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_eq_clean_of_wellFormed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_mv_pushFifo_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_mv_pushFifo_full
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_mv_popFifo_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_mv_popFifo_empty
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_waitQuantum_block
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_waitQuantum_release
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_eventWait_block
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_eventWait_ok
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_readClkId
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Clean LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCoreCleanOp_mv_deviceWrite
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_deterministic
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepSystem_deterministic
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_preserves_x0_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_trapped_idempotent
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_blocked_no_state_change
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_blockedWriteback_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_fifo_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_x21_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_x22_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_x23_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_x24_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.applyDeviceWrite_x25_frame
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.hostWriteImem_ignored_when_enabled
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.hostReadImem_none_when_enabled
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.routeAddr_filtered_mem_gutter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.routeAddr_filtered_peri_gutter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.routeAddr_disableFilterPeri_irrelevant
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.filterRangeMatches_maxPage_false
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepSystem_coreStep_blocks_waitQuantum
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.Theorems LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepSystem_quantumTick_epoch
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioReadByte_bioWriteMasked
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.stepCore_simulates_byteStep1
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bioCore_runs_of_kraken_eventually
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.KrakenBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.bio_mul_add_sw_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_gpio_quantum_bitbang
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_two_core_fifo_and_pendingWb
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_cross_core_events_and_fifo_level
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_zmmul_all_four_ops
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_rvc_mixed_and_misaligned_E6
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_illegal_traps_and_frozen_pc
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_bdma_filter_gutter_and_decerr
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.GoldenTraces LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.BioIsa.trace_errata_regressions_E1_E2_E3_E4_E9

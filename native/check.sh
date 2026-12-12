@@ -43,7 +43,7 @@ fi
 
 if [ "$DYNAMIC_ONLY" -eq 0 ]; then
 echo "== native/check: 1. static TCB, Init-only, C cap (<=40L), import-all, attest-hook & ExecConfigElab guard =="
-timeout 30 python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
+timeout "${NATIVE_STATIC_TIMEOUT_SEC:-90}" python3 -B - "$REPO_ROOT" "$NATIVE_DIR" <<'PY'
 import os
 import re
 import subprocess
@@ -59,6 +59,8 @@ if scripts_dir not in sys.path:
 from _lean_lexer import (  # noqa: E402
     BannedTokenScanner as _BannedTokenScanner,
     NATIVE_CFG_RE_S as _NATIVE_CFG_RE_S,
+    PROG_OVERRIDE_RE_S as _PROG_OVERRIDE_RE_S,
+    _SAFE_ADD_DECL_CORE_CALL_RE,
     line_start_states,
     parse_header_imports,
     strip_comments_and_strings,
@@ -80,33 +82,91 @@ def _safe_parse_imports(rel_path: str, src: str) -> list[tuple[int, str, bool, b
 sorry_ax_test_allow = {
     "attest/Test/AttestTest.lean",
     "attest/Test/AttestInterpTest.lean",
-    "attest/Test/AttestInterpX64Test.lean",
-    "attest/Test/AttestInterpArm64Test.lean",
+    "attest/Test/AttestCommon.lean",
 }
+sorry_ax_seen: set[str] = set()
+skip_kernel_tc_readonly_allow = {
+    "LeanQbe/T/Native/Std3GuardElab.lean",
+    "attest/LeanQbeAttest.lean",
+}
+skip_kernel_tc_test_allow = {
+    "attest/Test/AttestTest.lean",
+}
+skip_kernel_tc_test_seen: set[str] = set()
+add_decl_core_allow = {
+    "bv_decide_qbe/BvDecideQbeTest/UnitTest.lean",
+    "tier1/Bench/GrindCheckers/Common/MetaBench.lean",
+    "tier1/Examples/PolyDenote/bench/Bench.lean",
+}
+add_decl_core_seen: set[str] = set()
+prog_override_allow: dict[str, set[str]] = {
+    "LeanQbeTest/T/Std3GuardTest.lean": {"setImplementedBy", "externAttr.setParam", "nativeEqTrue"},
+    "LeanQbeTest/T/SoundnessP0TcbGuardTest.lean": {"CSimp.add", "externAttr.setParam"},
+    "attest/Test/AttestTest.lean": {"setImplementedBy", "CSimp.add"},
+}
+prog_override_seen: dict[str, set[str]] = {}
+_readonly_get_re = re.compile(r"\.get(?![A-Za-z0-9_'])")
 banned_tok = _BannedTokenScanner(
     re.compile(
-        r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-        r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe)\b"
+        r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+        r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+        r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|unsafe|skipKernelTC"
+        r"|addDeclCore|addDeclWithoutChecking|setImplementedBy)\b"
+        rf"|{_PROG_OVERRIDE_RE_S}"
         rf"|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
 )
 axiom_re = re.compile(r"(?<!«)\baxiom\b")
-imp_by_re = re.compile(r"@\[[^\]]*\bimplemented_by\b")
-any_extern_re = re.compile(r"@\[[^\]]*\bextern\b")
+imp_by_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bimplemented_by\b", re.DOTALL)
+any_extern_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bextern\b", re.DOTALL)
+any_csimp_re = re.compile(r"(?:@|\battribute\s*)\[[^\]]*\bcsimp\b", re.DOTALL)
+any_banned_attr_re = re.compile(
+    r"(?:@|\battribute\s*)\[[^\]]*\b(?:extern|implemented_by|csimp)\b", re.DOTALL
+)
 eval_re = re.compile(r"\beval(?:Expr|Const|Decl)")
 any_import_all_re = re.compile(r"^\s*(?:(?:public|private|meta)\s+)*import\s+all\b")
 
 
-def _has_banned_tok(rel_path: str, text_chunk: str, pat=banned_tok) -> bool:
-    allow_quoted_sa = rel_path in sorry_ax_test_allow
-    for m in pat.finditer(text_chunk):
+def _is_allowed_tok_match(rel_path: str, text_chunk: str, m, *, record_seen: bool = False) -> bool:
+    tok = m.group(0)
+    if (
+        rel_path in sorry_ax_test_allow
+        and tok == "sorryAx"
+        and m.start() > 0
+        and text_chunk[m.start() - 1] == "`"
+    ):
+        if record_seen:
+            sorry_ax_seen.add(rel_path)
+        return True
+    if tok == "skipKernelTC":
         if (
-            allow_quoted_sa
-            and m.group(0) == "sorryAx"
-            and m.start() > 0
-            and text_chunk[m.start() - 1] == "`"
+            rel_path in skip_kernel_tc_readonly_allow
+            and text_chunk[: m.start()].endswith("debug.")
+            and _readonly_get_re.match(text_chunk, m.end()) is not None
         ):
+            return True
+        if rel_path in skip_kernel_tc_test_allow:
+            if record_seen:
+                skip_kernel_tc_test_seen.add(rel_path)
+            return True
+        return False
+    if tok == "addDeclCore" and rel_path in add_decl_core_allow:
+        if not (m.start() > 0 and _SAFE_ADD_DECL_CORE_CALL_RE.match(text_chunk, m.start() - 1)):
+            return False
+        if record_seen:
+            add_decl_core_seen.add(rel_path)
+        return True
+    if tok in prog_override_allow.get(rel_path, ()):
+        if record_seen:
+            prog_override_seen.setdefault(rel_path, set()).add(tok)
+        return True
+    return False
+
+
+def _has_banned_tok(rel_path: str, text_chunk: str, pat=banned_tok) -> bool:
+    for m in pat.finditer(text_chunk):
+        if _is_allowed_tok_match(rel_path, text_chunk, m):
             continue
         return True
     return False
@@ -146,7 +206,7 @@ else:
                 f"native/LeanQbeNative.lean: extern #{extern_count} must be `private` (got `{first_tok}`)"
             )
 
-    all_extern_attrs = len(re.findall(r"@\[[^\]]*\bextern\b", code_only))
+    all_extern_attrs = len(any_extern_re.findall(code_only))
     if all_extern_attrs != extern_count:
         errs.append(
             f"native/LeanQbeNative.lean: found {all_extern_attrs} @[extern] attrs, "
@@ -189,15 +249,29 @@ else:
         cleaned, unclosed_nat = strip_comments_and_strings_checked(txt)
         if unclosed_nat is not None:
             errs.append(f"{rel}: {unclosed_nat}")
+        nat_attr_line = False
         for lineno, ln in enumerate(cleaned.splitlines(), 1):
-            if _has_banned_tok(rel, ln) or axiom_re.search(ln) or imp_by_re.search(ln):
+            if (
+                _has_banned_tok(rel, ln)
+                or axiom_re.search(ln)
+                or imp_by_re.search(ln)
+                or any_csimp_re.search(ln)
+            ):
+                nat_attr_line = True
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if p != native_mod and any_extern_re.search(ln):
+                nat_attr_line = True
                 errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
         if _has_banned_tok(rel, cleaned) and not any(
             _has_banned_tok(rel, ln) for ln in cleaned.splitlines()
         ):
             errs.append(f"{rel}:1: forbidden multi-line native/eval token")
+        if not nat_attr_line and (
+            imp_by_re.search(cleaned)
+            or any_csimp_re.search(cleaned)
+            or (p != native_mod and any_extern_re.search(cleaned))
+        ):
+            errs.append(f"{rel}:1: forbidden multi-line extern/implemented_by/csimp attribute")
 
 # 2. Repo-wide ban on `import all` targeting `LeanQbeNative`, `LeanQbe.Native*`,
 # `LeanQbeAttest`, `LeanQbe.Attest*`, or `LeanQbe.T.Native*` (raw primitives, hook
@@ -240,12 +314,19 @@ axiom_bypass_re = re.compile(
 )
 axiom_bypass_seen: set[str] = set()
 repo_p03_pre_re = re.compile(
-    r"\b(?:axiom|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-    r"|DecideConfig|elabAxiom|native|config)\b|«decide»"
+    r"\b(?:axiom|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+    r"|evalDecideCore|elabDecideConfig|DecideConfig|elabAxiom|native|config|skipKernelTC"
+    r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy|csimp|CSimp"
+    r"|externAttr|implementedByAttr|Attribute)\b|«decide»"
 )
+_attr_override_pre_re = re.compile(r"\b(?:extern|implemented_by|csimp)\b")
 repo_p03_tok_re = _BannedTokenScanner(
     re.compile(
-        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig|elabAxiom)\b"
+        r"(?<!«)\baxiom\b|\b(?:sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide"
+        r"|elabNativeDecideCore|evalDecideCore|elabDecideConfig|elabAxiom|skipKernelTC"
+        r"|addDeclCore|addDeclWithoutChecking|nativeEqTrue|setImplementedBy)\b"
+        rf"|{_PROG_OVERRIDE_RE_S}"
+        r"|@\[[^\]]*\bcsimp\b|\battribute\s*\[[^\]]*\b(?:extern|implemented_by|csimp)\b"
         rf"|{_NATIVE_CFG_RE_S}",
         re.MULTILINE,
     )
@@ -300,20 +381,17 @@ for p in sorted(set(lean_files)):
                 "allowlist (axioms are declared through `.axiomDecl` sites only)"
             )
     cleaned_repo: str | None = None
-    if not rel.startswith("archive/") and repo_p03_pre_re.search(txt):
+    if not rel.startswith("archive/") and (
+        repo_p03_pre_re.search(txt)
+        or ("attribute" in txt and _attr_override_pre_re.search(txt))
+    ):
         cleaned_repo, unclosed_repo = strip_comments_and_strings_checked(txt)
         if unclosed_repo is not None:
             errs.append(f"{rel}: {unclosed_repo}")
-        allow_quoted_sa = rel in sorry_ax_test_allow
         for m_p03 in repo_p03_tok_re.finditer(cleaned_repo):
-            tok_p03 = m_p03.group(0)
-            if (
-                allow_quoted_sa
-                and tok_p03 == "sorryAx"
-                and m_p03.start() > 0
-                and cleaned_repo[m_p03.start() - 1] == "`"
-            ):
+            if _is_allowed_tok_match(rel, cleaned_repo, m_p03, record_seen=True):
                 continue
+            tok_p03 = " ".join(m_p03.group(0).split())
             ln_p03 = cleaned_repo.count("\n", 0, m_p03.start()) + 1
             errs.append(f"{rel}:{ln_p03}: forbidden token `{tok_p03}`")
             break
@@ -334,10 +412,17 @@ for p in sorted(set(lean_files)):
 for what, allow, seen in (
     ("`.axiomDecl`", axiom_decl_allow, axiom_decl_seen),
     ("`axiomInfo`", axiom_bypass_allow, axiom_bypass_seen),
+    ("quoted `sorryAx`", sorry_ax_test_allow, sorry_ax_seen),
+    ("`skipKernelTC` test", skip_kernel_tc_test_allow, skip_kernel_tc_test_seen),
+    ("`addDeclCore`", add_decl_core_allow, add_decl_core_seen),
 ):
     for rel in sorted(allow - seen):
         if (repo_root / rel).is_file():
             errs.append(f"{rel}: stale {what} allowlist entry in native/check.sh (no use left)")
+for rel, toks in sorted(prog_override_allow.items()):
+    if (repo_root / rel).is_file():
+        for tok in sorted(toks - prog_override_seen.get(rel, set())):
+            errs.append(f"{rel}: stale `{tok}` allowlist entry in native/check.sh (no use left)")
 
 # 4. The hook itself: one trusted file, <= 150 code lines, public APIs only.
 attest_dir = repo_root / "attest"
@@ -393,10 +478,16 @@ elif attest_mod.is_file() and native_mod.is_file():
             errs.append(f"{rel}: {unclosed_att}")
         att_banned_line = False
         for lineno, ln in enumerate(att_cleaned.splitlines(), 1):
-            if _has_banned_tok(rel, ln) or axiom_re.search(ln) or imp_by_re.search(ln):
+            if (
+                _has_banned_tok(rel, ln)
+                or axiom_re.search(ln)
+                or imp_by_re.search(ln)
+                or any_csimp_re.search(ln)
+            ):
                 att_banned_line = True
                 errs.append(f"{rel}:{lineno}: forbidden token in `{ln.strip()[:80]}`")
             if any_extern_re.search(ln):
+                att_banned_line = True
                 errs.append(f"{rel}:{lineno}: @[extern] only allowed in native/LeanQbeNative.lean")
             if not is_hook:
                 continue
@@ -405,7 +496,9 @@ elif attest_mod.is_file() and native_mod.is_file():
                 errs.append(f"{rel}:{lineno}: forbidden compiled evaluation in `{ln.strip()[:80]}`")
             if any_import_all_re.match(ln):
                 errs.append(f"{rel}:{lineno}: forbidden `import all` in the hook")
-        if not att_banned_line and _has_banned_tok(rel, att_cleaned):
+        if not att_banned_line and (
+            _has_banned_tok(rel, att_cleaned) or any_banned_attr_re.search(att_cleaned)
+        ):
             errs.append(f"{rel}: forbidden multi-line native config or token")
     if attest_code_lines > attest_max_code_lines:
         errs.append(
@@ -461,11 +554,9 @@ elif exec_elab_mod.is_file():
             errs.append(f"{exec_elab_rel}:{lineno}: line width {len(raw_ln)} > 100")
 
     tcb_add_decl_re = re.compile(
-        r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
+        r"\b(?:addDecl|addDeclCore|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
     )
-    tcb_multiline_attr_re = re.compile(
-        r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL
-    )
+    tcb_multiline_attr_re = any_banned_attr_re
     tcb_multiline_tok_re = _BannedTokenScanner(
         re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
     )
@@ -502,6 +593,7 @@ elif exec_elab_mod.is_file():
             or axiom_re.search(ln)
             or imp_by_re.search(ln)
             or any_extern_re.search(ln)
+            or any_csimp_re.search(ln)
             or eval_re.search(ln)
             or tcb_add_decl_re.search(ln)
         ):
@@ -622,16 +714,19 @@ elif std3_guard_mod.is_file():
         errs.append(f"{std3_guard_rel}: {unclosed_std3}")
     std3_banned_tok = _BannedTokenScanner(
         re.compile(
-            r"\b(?:sorry|sorryAx|mkSorry|evalNativeDecide|evalDecideCore|elabDecideConfig"
-            r"|admit|bv_decide|native_decide|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom)\b"
+            r"\b(?:sorry|sorryAx|mkSorry|mkLabeledSorry|evalNativeDecide|elabNativeDecideCore"
+            r"|evalDecideCore|elabDecideConfig|nativeEqTrue|admit|bv_decide|native_decide"
+            r"|ofReduceBool|ofReduceNat|trustCompiler|elabAxiom|skipKernelTC|addDeclCore"
+            r"|addDeclWithoutChecking|setImplementedBy)\b"
+            rf"|{_PROG_OVERRIDE_RE_S}"
             rf"|(?<!\.)\bunsafe\b|{_NATIVE_CFG_RE_S}",
             re.MULTILINE,
         )
     )
     std3_add_decl_re = re.compile(
-        r"\b(?:addDecl|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
+        r"\b(?:addDecl|addDeclCore|addDeclWithoutChecking|axiomDecl|axiomInfo|AxiomVal|elabAxiom)\b"
     )
-    std3_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
+    std3_ml_attr_re = any_banned_attr_re
     std3_ml_tok_re = _BannedTokenScanner(
         re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
     )
@@ -648,10 +743,11 @@ elif std3_guard_mod.is_file():
             )
     for lineno, ln in enumerate(std3_code.splitlines(), 1):
         if (
-            std3_banned_tok.search(ln)
+            _has_banned_tok(std3_guard_rel, ln, std3_banned_tok)
             or axiom_re.search(ln)
             or imp_by_re.search(ln)
             or any_extern_re.search(ln)
+            or any_csimp_re.search(ln)
             or eval_re.search(ln)
             or any_import_all_re.match(ln)
             or std3_add_decl_re.search(ln)
@@ -699,7 +795,7 @@ native_runtime_required = (
     )
 )
 native_runtime_scanned = 0
-rt_ml_attr_re = re.compile(r"@\[[^\]]*\b(?:extern|implemented_by)\b", re.DOTALL)
+rt_ml_attr_re = any_banned_attr_re
 rt_ml_tok_re = _BannedTokenScanner(
     re.compile(rf"{_NATIVE_CFG_RE_S}|\bimport\s+all\b", re.DOTALL | re.MULTILINE)
 )
@@ -728,6 +824,7 @@ for rel in native_runtime_files:
             or axiom_re.search(ln)
             or imp_by_re.search(ln)
             or any_extern_re.search(ln)
+            or any_csimp_re.search(ln)
             or eval_re.search(ln)
             or any_import_all_re.match(ln)
         ):
@@ -735,7 +832,7 @@ for rel in native_runtime_files:
         if rt_meta_imp_re.match(ln):
             errs.append(f"{rel}:{lineno}: forbidden `meta import` in pure runtime `{ln.strip()[:80]}`")
     if rt_ml_attr_re.search(rt_code) or rt_ml_tok_re.search(rt_code):
-        errs.append(f"{rel}: forbidden multi-line @[extern]/@[implemented_by]/`import all`")
+        errs.append(f"{rel}: forbidden multi-line @[extern]/@[implemented_by]/@[csimp]/`import all`")
 from collections import deque
 
 forbidden_le_mod = "LeanQbe.T.FastInterp.ByteArrayLE"

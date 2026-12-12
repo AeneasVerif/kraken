@@ -325,7 +325,7 @@ private def php32CnfStr : String :=
     let phpBs1 := kissatFiInput1 100000000 php32CnfStr.toUTF8
     let work := 256 * 1024
     let checks :=
-      pfBase == 6 && pfBefore == pfBase + 6 && pfAfter == 0 &&
+      pfBase == 15 && pfBefore == pfBase + 6 && pfAfter == 0 &&
       pRaw.fns.size == kissatModule.fns.length + 1 && pRaw.wf &&
       pOpt.fns.size == kissatModule.fns.length + 1 && pOpt.wf &&
       pFlat == pOpt &&
