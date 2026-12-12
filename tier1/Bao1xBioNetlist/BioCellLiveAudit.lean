@@ -487,6 +487,17 @@ private def auditSeqPrimCell (cellName : String) (kind : CellKind)
       .error s!"{cellName}: input pin mismatch Lean={leanIns} vs RTL={cm.inputs}"
     if !setEq leanOuts cm.outputs then
       .error s!"{cellName}: output pin mismatch Lean={leanOuts} vs RTL={cm.outputs}"
+    if !lane.qPin.isEmpty then
+      let qAssigns := cm.assigns.filter (·.1 == lane.qPin)
+      match qAssigns with
+      | [] =>
+        if qVar != lane.qPin then
+          .error s!"{cellName}: Q output `{lane.qPin}` not driven by reg `{qVar}`"
+      | [(_, .pin qv)] =>
+        if qv != qVar then
+          .error s!"{cellName}: Q output `{lane.qPin}` assigned `{qv}` != `{qVar}`"
+      | other =>
+        .error s!"{cellName}: unexpected Q assign {repr other}"
     if let some qnp := lane.qnPin then
       match cm.assigns.find? (·.1 == qnp) with
       | some (_, .not (.pin qv)) =>
@@ -542,6 +553,16 @@ private def auditSdfkWrapper (w : NetlistModule) (cm : CompanionMod) : Except St
     let wOuts := w.ports.filter fun p => (dt.get? p).bind (·.dir) == some .output
     if !setEq wIns cm.inputs || !setEq wOuts cm.outputs then
       .error s!"{w.name}: port mismatch Lean=({wIns},{wOuts}) vs RTL=({cm.inputs},{cm.outputs})"
+    let qAssigns := cm.assigns.filter (·.1 == "Q")
+    match qAssigns with
+    | [] =>
+      if qVar != "Q" then
+        .error s!"{w.name}: Q output not driven by reg `{qVar}`"
+    | [(_, .pin qv)] =>
+      if qv != qVar then
+        .error s!"{w.name}: Q output assigned `{qv}` != `{qVar}`"
+    | other =>
+      .error s!"{w.name}: unexpected Q assign {repr other}"
     if wOuts.contains "QN" then
       match cm.assigns.find? (·.1 == "QN") with
       | some (_, .not (.pin qv)) =>

@@ -119,7 +119,9 @@ private partial def countExprFeatures : Expr → Nat × Nat
       let (e1, c1) := countExprFeatures e
       (esc + e1, cst + c1)) (0, 0)
 
-/-- Scan all parsed modules in `design` for structural Verilog syntax features. -/
+/-- Scan all parsed module definitions in `design` (per-definition, file-wide counts — as
+distinct from `RawBioCensus`'s flattened hierarchical counts under `rootModule`) for structural
+Verilog syntax features. -/
 def collectSyntaxFeatures (design : VerilogDesign) : SyntaxFeatureCensus := Id.run do
   let mut assigns := 0
   let mut escaped := 0
@@ -446,9 +448,10 @@ structure SubmoduleHarnessCfg where
   /-- Allow multiple `(rootClock, clkPol)` domains (`elaborateModuleMultiClock` +
   `ticksToEnables`); if `false`, enforce strict single clock domain (`elaborateModule`). -/
   multiClock : Bool := false
-  /-- Rebuild combinational `Q = CP & (E | TE)` ICG output drivers after elaboration
-  (needed when an ICG output also feeds a blackbox input such as `bioram1kx32.clk`). -/
-  rebuildIcg : Bool := false
+  /-- Rebuild combinational `Q = CP & (en_active | TE)` ICG output drivers after elaboration
+  (default `true` so non-flop ICG sinks such as `bioram1kx32.clk` or submodule outputs preserve
+  exact clock gating; setting `false` fails closed if any ICG output reaches a non-flop sink). -/
+  rebuildIcg : Bool := true
   deriving Repr, Inhabited
 
 /-- Canonical functional-mode harness configuration for whole-block `bio_bdma`:
@@ -471,14 +474,60 @@ def bioTopHarnessCfg (rawMod : NetlistModule) (aliasCtsHclk : Bool := true)
   , multiClock := true
   , rebuildIcg := true }
 
-/-- Build a structural Verilog harness module wrapping `targetMod` under `cfg`. -/
+/-- Format a Verilog identifier for emission, appending the IEEE 1364-2005 §3.7.1 terminating
+whitespace on escaped identifiers (`\... `). -/
+private def fmtVerilogIdent (s : String) : String :=
+  if s.startsWith "\\" then s ++ " " else s
+
+/-- Build a structural Verilog harness module wrapping `targetMod` under `cfg`.
+Validates `portAliases` and `autoAliasCtsTo?` up front so typos, non-input targets, tied-zero
+targets, and bit-width mismatches fail closed immediately. -/
 def buildModuleHarness (targetMod : NetlistModule) (harnessName : String)
     (cfg : SubmoduleHarnessCfg) : Except String String := do
   let dt := buildDeclTable targetMod
-  let aliasMap : Std.HashMap String String :=
-    cfg.portAliases.foldl (fun m (k, v) => m.insert k v) {}
+  let mut aliasMap : Std.HashMap String String := {}
+  for (src, dst) in cfg.portAliases do
+    if aliasMap.contains src then
+      .error s!"buildModuleHarness: duplicate portAlias source `{src}` on `{targetMod.name}`"
+    aliasMap := aliasMap.insert src dst
   let extraZeroSet : Std.HashSet String :=
     cfg.extraZeroTies.foldl (fun s p => s.insert p) {}
+  let isTiedZero (p : String) (d : NetDecl) : Bool :=
+    d.dir == some .input && !aliasMap.contains p &&
+      ((cfg.tieDftZero && isFunctionalZeroTiePort p) || extraZeroSet.contains p)
+  let validateAliasTarget (src : String) (srcDecl : NetDecl) (dst : String) :
+      Except String Unit := do
+    if srcDecl.dir != some .input then
+      .error s!"buildModuleHarness: alias source `{src}` in `{targetMod.name}` is not an input"
+    let some dstDecl := dt.get? dst
+      | .error s!"buildModuleHarness: alias target `{dst}` (for `{src}`) not found in \
+`{targetMod.name}`"
+    if dstDecl.dir != some .input then
+      .error s!"buildModuleHarness: alias target `{dst}` (for `{src}`) in `{targetMod.name}` \
+is not an input port"
+    if isTiedZero dst dstDecl then
+      .error s!"buildModuleHarness: alias target `{dst}` (for `{src}`) in `{targetMod.name}` \
+is tied to constant 0"
+    if dstDecl.width != srcDecl.width then
+      .error s!"buildModuleHarness: alias width mismatch `{src}` ({srcDecl.width}) -> \
+`{dst}` ({dstDecl.width}) in `{targetMod.name}`"
+  for (src, dst) in cfg.portAliases do
+    let some srcDecl := dt.get? src
+      | .error s!"buildModuleHarness: alias source `{src}` not found in `{targetMod.name}`"
+    validateAliasTarget src srcDecl dst
+  if let some ctsDst := cfg.autoAliasCtsTo? then
+    let some dstDecl := dt.get? ctsDst
+      | .error s!"buildModuleHarness: autoAliasCtsTo? target `{ctsDst}` not found in \
+`{targetMod.name}`"
+    if dstDecl.dir != some .input then
+      .error s!"buildModuleHarness: autoAliasCtsTo? target `{ctsDst}` in `{targetMod.name}` \
+is not an input port"
+    if isTiedZero ctsDst dstDecl then
+      .error s!"buildModuleHarness: autoAliasCtsTo? target `{ctsDst}` in `{targetMod.name}` \
+is tied to constant 0"
+    if dstDecl.width != 1 then
+      .error s!"buildModuleHarness: autoAliasCtsTo? target `{ctsDst}` in `{targetMod.name}` \
+has width {dstDecl.width} != 1"
   let mut hdrPorts : Array String := #[]
   let mut declLines : Array String := #[]
   let mut connItems : Array String := #[]
@@ -486,32 +535,157 @@ def buildModuleHarness (targetMod : NetlistModule) (harnessName : String)
     let some d := dt.get? p
       | .error s!"buildModuleHarness: port `{p}` missing declaration in `{targetMod.name}`"
     let rngStr := match d.range with | some r => s!"[{r.msb}:{r.lsb}] " | none => ""
-    if cfg.tieDftZero && d.dir == some .input && isFunctionalZeroTiePort p then
-      connItems := connItems.push s!".{p}({d.width}'h0)"
+    let pFmt := fmtVerilogIdent p
+    if d.dir == some .input && aliasMap.contains p then
+      let dst := aliasMap.getD p p
+      connItems := connItems.push s!".{pFmt}({fmtVerilogIdent dst})"
+    else if cfg.tieDftZero && d.dir == some .input && isFunctionalZeroTiePort p then
+      connItems := connItems.push s!".{pFmt}({d.width}'h0)"
     else if d.dir == some .input && extraZeroSet.contains p then
-      connItems := connItems.push s!".{p}({d.width}'h0)"
-    else if d.dir == some .input && aliasMap.contains p then
-      connItems := connItems.push s!".{p}({aliasMap.getD p p})"
+      connItems := connItems.push s!".{pFmt}({d.width}'h0)"
     else if d.dir == some .input && p.startsWith "clock_opt_cts_func1_" &&
         cfg.autoAliasCtsTo?.isSome then
-      connItems := connItems.push s!".{p}({cfg.autoAliasCtsTo?.getD p})"
+      let dst := cfg.autoAliasCtsTo?.getD p
+      if d.width != 1 then
+        .error s!"buildModuleHarness: CTS port `{p}` width {d.width} != 1 in `{targetMod.name}`"
+      connItems := connItems.push s!".{pFmt}({fmtVerilogIdent dst})"
     else if cfg.dropScanOuts && d.dir == some .output && isScanOutPort p then
-      connItems := connItems.push s!".{p}()"
+      connItems := connItems.push s!".{pFmt}()"
     else
-      hdrPorts := hdrPorts.push p
+      hdrPorts := hdrPorts.push pFmt
       let dirStr ← match d.dir with
         | some .input => .ok "input"
         | some .output => .ok "output"
         | _ => .error s!"buildModuleHarness: unsupported direction on `{p}`"
-      declLines := declLines.push s!"  {dirStr} {rngStr}{p};"
-      connItems := connItems.push s!".{p}({p})"
+      declLines := declLines.push s!"  {dirStr} {rngStr}{pFmt};"
+      connItems := connItems.push s!".{pFmt}({pFmt})"
   let verilog :=
-    s!"module {harnessName} ({", ".intercalate hdrPorts.toList});\n" ++
+    s!"module {fmtVerilogIdent harnessName} ({", ".intercalate hdrPorts.toList});\n" ++
     "\n".intercalate declLines.toList ++ "\n" ++
-    s!"  {targetMod.name} u ({", ".intercalate connItems.toList});\nendmodule\n"
+    s!"  {fmtVerilogIdent targetMod.name} u ({", ".intercalate connItems.toList});\nendmodule\n"
   .ok verilog
 
-private def injectBioIcgProbes (cutMod : NetlistModule) (icgs : List IcgConnSigs) :
+/-- Library-driven pin signals extracted for one `.icg` cell instance (respecting `IcgCellSpec`
+pin names, enable polarity, optional `tePin`, and general structural pin expressions). -/
+private structure BioIcgConn where
+  instName : String
+  cp : Signal
+  en : Signal
+  enActive : Bool
+  te? : Option Signal
+  q : Signal
+  deriving Inhabited
+
+private def extractBioIcgConns (m : NetlistModule) (lib : CellLib) :
+    Except String (List BioIcgConn) := do
+  let decls := buildDeclTable m
+  let mut out : Array BioIcgConn := #[]
+  for ci in m.insts do
+    match lib.lookup ci.cellType with
+    | some (.icg spec) =>
+      let cp ← requirePortSignal decls ci.instName ci.conns spec.clkPin
+      let en ← requirePortSignal decls ci.instName ci.conns spec.enPin
+      let te? ← match spec.tePin with
+        | some tp => findPortSignal? decls ci.conns tp
+        | none => .ok none
+      match ← findPortSignal? decls ci.conns spec.gclkPin with
+      | none => pure ()
+      | some (.const _) =>
+        .error s!"extractBioIcgConns: ICG `{ci.instName}` output `.{spec.gclkPin}` cannot be const"
+      | some qSig =>
+        out := out.push
+          { instName := ci.instName, cp := cp, en := en
+          , enActive := spec.enPol.activeBool, te? := te?, q := qSig }
+    | _ => pure ()
+  .ok out.toList
+
+/-- Fail-closed check used when `rebuildIcg = false`: rejects any module where an `.icg` cell's
+`gclk` output reaches a module primary output (including cut blackbox inputs `bb_in__*`) or a
+flip-flop non-clock pin (`D`/`EN`/`RST`/`SET`/`SE`/`SI`), preventing silent dropping of
+`(E | TE)` gating. -/
+private def checkNoNonFlopIcgSink (m : NetlistModule) (lib : CellLib)
+    (icgs : List BioIcgConn) : Except String Unit := do
+  if icgs.isEmpty then return ()
+  let decls := buildDeclTable m
+  let mut outPortBits : Std.HashSet NetBit := {}
+  for p in m.ports do
+    if let some d := decls.get? p then
+      if d.dir == some .output then
+        for b in d.indices do
+          outPortBits := outPortBits.insert { name := p, bit := if d.range.isSome then b else 0 }
+  let mut fwd : Std.HashMap NetBit (Array NetBit) := {}
+  let addEdge (mp : Std.HashMap NetBit (Array NetBit)) (src dst : NetBit) :
+      Std.HashMap NetBit (Array NetBit) :=
+    mp.insert src (mp.getD src #[] |>.push dst)
+  for a in m.assigns do
+    let ls ← flattenExpr decls a.lhs
+    let rs ← flattenExpr decls a.rhs
+    for (l, r) in ls.zip rs do
+      if let (.net lnb, .net rnb) := (l, r) then fwd := addEdge fwd rnb lnb
+  let mut badSinkBits : Std.HashSet NetBit := outPortBits
+  let collectPinBits (conns : List PortConn) (pin : String) : Except String (Array NetBit) := do
+    match (conns.find? (·.port == pin)).bind (·.expr) with
+    | none => .ok #[]
+    | some e =>
+      let mut arr : Array NetBit := #[]
+      for s in ← flattenExpr decls e do
+        if let .net nb := s then arr := arr.push nb
+      .ok arr
+  for inst in m.insts do
+    match lib.lookup inst.cellType with
+    | some (.comb spec) =>
+      let mut ins : Array NetBit := #[]
+      for p in spec.inputs do ins := ins ++ (← collectPinBits inst.conns p)
+      let mut outs : Array NetBit := #[]
+      for (op, _) in spec.outputs do outs := outs ++ (← collectPinBits inst.conns op)
+      for iNb in ins do for oNb in outs do fwd := addEdge fwd iNb oNb
+    | some (.latch spec) =>
+      let mut ins := (← collectPinBits inst.conns spec.dPin) ++
+        (← collectPinBits inst.conns spec.enPin)
+      let mut outs := ← collectPinBits inst.conns spec.qPin
+      if let some qnp := spec.qnPin then outs := outs ++ (← collectPinBits inst.conns qnp)
+      for iNb in ins do for oNb in outs do fwd := addEdge fwd iNb oNb
+    | some (.icg spec) =>
+      let enBits ← collectPinBits inst.conns spec.enPin
+      for nb in enBits do badSinkBits := badSinkBits.insert nb
+      if let some tp := spec.tePin then
+        for nb in ← collectPinBits inst.conns tp do badSinkBits := badSinkBits.insert nb
+      let cpBits ← collectPinBits inst.conns spec.clkPin
+      let qBits ← collectPinBits inst.conns spec.gclkPin
+      for cNb in cpBits do for qNb in qBits do fwd := addEdge fwd cNb qNb
+    | some (.dff spec) =>
+      for lane in spec.lanes do
+        for nb in ← collectPinBits inst.conns lane.dPin do badSinkBits := badSinkBits.insert nb
+        if let some es := lane.en then
+          for nb in ← collectPinBits inst.conns es.pin do badSinkBits := badSinkBits.insert nb
+        if let some rp := lane.rst.pin then
+          for nb in ← collectPinBits inst.conns rp do badSinkBits := badSinkBits.insert nb
+        if let some pp := lane.preset.pin then
+          for nb in ← collectPinBits inst.conns pp do badSinkBits := badSinkBits.insert nb
+        if let some sc := lane.scan then
+          for nb in ← collectPinBits inst.conns sc.sePin do badSinkBits := badSinkBits.insert nb
+          for nb in ← collectPinBits inst.conns sc.siPin do badSinkBits := badSinkBits.insert nb
+    | some (.blackbox spec) =>
+      for bp in spec.ports do
+        if bp.dir == .input then
+          for nb in ← collectPinBits inst.conns bp.name do badSinkBits := badSinkBits.insert nb
+    | none => pure ()
+  let mut stack : Array NetBit := #[]
+  for icg in icgs do
+    if let .net qNb := icg.q then stack := stack.push qNb
+  let mut visited : Std.HashSet NetBit := {}
+  while !stack.isEmpty do
+    let nb := stack.back!; stack := stack.pop
+    if visited.contains nb then continue
+    visited := visited.insert nb
+    if badSinkBits.contains nb then
+      .error s!"lowerBioSubmodule: ICG gated clock reaches non-flop/output sink \
+`{nb.name}[{nb.bit}]` with rebuildIcg=false; set rebuildIcg := true"
+    for nxt in fwd.getD nb #[] do
+      if !visited.contains nxt then stack := stack.push nxt
+  .ok ()
+
+private def injectBioIcgProbes (cutMod : NetlistModule) (icgs : List BioIcgConn) :
     NetlistModule × Nat := Id.run do
   let sigToExpr : Signal → Expr
     | .const b => .const [b]
@@ -521,7 +695,8 @@ private def injectBioIcgProbes (cutMod : NetlistModule) (icgs : List IcgConnSigs
   let mut probeAssigns : Array AssignStmt := Array.mkEmpty (4 * icgs.length)
   let mut idx := 0
   for icg in icgs do
-    for (tag, s) in [("cp", icg.CP), ("e", icg.E), ("te", icg.TE), ("q", icg.Q)] do
+    let teSig := icg.te?.getD (.const false)
+    for (tag, s) in [("cp", icg.cp), ("e", icg.en), ("te", teSig), ("q", icg.q)] do
       let pname := s!"__bio_icg_probe_{idx}_{tag}"
       probePorts := probePorts.push pname
       probeDecls := probeDecls.push { name := pname, dir := some .output, range := none }
@@ -533,7 +708,74 @@ private def injectBioIcgProbes (cutMod : NetlistModule) (icgs : List IcgConnSigs
                 , assigns := cutMod.assigns ++ probeAssigns.toList }
   return (probeMod, probePorts.size)
 
-private def rebuildBioIcgDrivers (nlProbe : ElabNetlist) (icgs : List IcgConnSigs)
+private def remapNetId (remap : Array (Option NetId)) (id : NetId) : Except String NetId :=
+  match remap[id]? with
+  | some (some nid) => .ok nid
+  | _ => .error s!"compactDropNetIds: reference to dropped probe NetId {id}"
+
+private def remapNetSig (remap : Array (Option NetId)) : NetSig → Except String NetSig
+  | .const b => .ok (.const b)
+  | .net id => do .ok (.net (← remapNetId remap id))
+
+private def remapCombNetExpr (remap : Array (Option NetId)) :
+    CombNetExpr → Except String CombNetExpr
+  | .const b => .ok (.const b)
+  | .net id => do .ok (.net (← remapNetId remap id))
+  | .not e => do .ok (.not (← remapCombNetExpr remap e))
+  | .and a b => do .ok (.and (← remapCombNetExpr remap a) (← remapCombNetExpr remap b))
+  | .or a b => do .ok (.or (← remapCombNetExpr remap a) (← remapCombNetExpr remap b))
+  | .xor a b => do .ok (.xor (← remapCombNetExpr remap a) (← remapCombNetExpr remap b))
+  | .ite c t f => do
+    .ok (.ite (← remapCombNetExpr remap c) (← remapCombNetExpr remap t)
+      (← remapCombNetExpr remap f))
+
+/-- Compact `nl` by removing every `NetId` in `dropped` and densely renumbering all surviving
+nets to `0 .. newNumNets - 1`, ensuring zero floating probe `NetId`s remain. -/
+private def compactDropNetIds (nl : ElabNetlist) (dropped : Std.HashSet NetId) :
+    Except String ElabNetlist := do
+  let mut remap : Array (Option NetId) := Array.mkEmpty nl.numNets
+  let mut nextId : NetId := 0
+  for id in [0:nl.numNets] do
+    if dropped.contains id then
+      remap := remap.push none
+    else
+      remap := remap.push (some nextId)
+      nextId := nextId + 1
+  let piIds ← nl.piIds.mapM (remapNetId remap)
+  let poSigs ← nl.poSigs.mapM (remapNetSig remap)
+  let flops ← nl.flops.mapM fun f => do
+    let qId ← remapNetId remap f.qId
+    let dSig ← remapNetSig remap f.dSig
+    let rootClock ← remapNetSig remap f.rootClock
+    let enConds ← f.enConds.mapM fun ec => do
+      let enSig ← remapNetSig remap ec.enSig
+      let teSig? ← match ec.teSig? with
+        | none => .ok none
+        | some ts => do .ok (some (← remapNetSig remap ts))
+      .ok { ec with enSig := enSig, teSig? := teSig? }
+    let rstSig? ← match f.rst.sig? with
+      | none => .ok none
+      | some rs => do .ok (some (← remapNetSig remap rs))
+    let setSig? ← match f.rst.setSig? with
+      | none => .ok none
+      | some ss => do .ok (some (← remapNetSig remap ss))
+    .ok
+      { f with
+        qId := qId, dSig := dSig, rootClock := rootClock, enConds := enConds
+      , rst := { f.rst with sig? := rstSig?, setSig? := setSig? } }
+  let drivers ← nl.drivers.mapM fun d => do
+    let outId ← remapNetId remap d.outId
+    let expr ← remapCombNetExpr remap d.expr
+    .ok { outId := outId, expr := expr }
+  .ok
+    { nl with
+      numNets := nextId
+    , piIds := piIds
+    , poSigs := poSigs
+    , flops := flops
+    , drivers := drivers }
+
+private def rebuildBioIcgDrivers (nlProbe : ElabNetlist) (icgs : List BioIcgConn)
     (nProbePorts : Nat) : Except String ElabNetlist := do
   let numRealPo := nlProbe.poSigs.size - nProbePorts
   let realPoSigs := nlProbe.poSigs.extract 0 numRealPo
@@ -553,16 +795,17 @@ private def rebuildBioIcgDrivers (nlProbe : ElabNetlist) (icgs : List IcgConnSig
         | e => .error s!"rebuildBioIcgDrivers: unexpected probe expr {repr e}"
       | none => .error s!"rebuildBioIcgDrivers: missing probe drv {id}"
     | none => .error s!"rebuildBioIcgDrivers: missing probe sig {pIdx}"
+  let icgArr := icgs.toArray
   let mut icgQIds : Std.HashSet NetId := {}
-  for k in [:icgs.length] do
+  for k in [:icgArr.size] do
     if let .net qId ← resolveProbe (4 * k + 3) then
       icgQIds := icgQIds.insert qId
   let keptDrvs := nlProbe.drivers.filter fun d =>
     !probeOutIds.contains d.outId && !icgQIds.contains d.outId
   let mut existingOutIds : Std.HashSet NetId := keptDrvs.foldl (fun s d => s.insert d.outId) {}
-  let mut extraDrvs : Array CombNetDriver := Array.mkEmpty (2 * icgs.length)
-  let mut nextNetId := nlProbe.numNets
-  for k in [:icgs.length] do
+  let mut extraDrvs : Array CombNetDriver := Array.mkEmpty icgArr.size
+  for k in [:icgArr.size] do
+    let icg := icgArr[k]!
     let cpNs ← resolveProbe (4 * k + 0)
     let eNs  ← resolveProbe (4 * k + 1)
     let teNs ← resolveProbe (4 * k + 2)
@@ -571,15 +814,20 @@ private def rebuildBioIcgDrivers (nlProbe : ElabNetlist) (icgs : List IcgConnSig
     | .net qId =>
       if !existingOutIds.contains qId then
         existingOutIds := existingOutIds.insert qId
-        let orId := nextNetId; nextNetId := nextNetId + 1
-        let orExpr := CombNetExpr.or (SiliconAlign.netSigToCombExpr eNs)
-          (SiliconAlign.netSigToCombExpr teNs)
-        let qExpr := CombNetExpr.and (SiliconAlign.netSigToCombExpr cpNs) (.net orId)
-        extraDrvs := extraDrvs.push { outId := orId, expr := orExpr }
+        let enExpr :=
+          let raw := SiliconAlign.netSigToCombExpr eNs
+          if icg.enActive then raw else .not raw
+        let gateEn :=
+          match icg.te? with
+          | none => enExpr
+          | some _ => CombNetExpr.or enExpr (SiliconAlign.netSigToCombExpr teNs)
+        let qExpr := CombNetExpr.and (SiliconAlign.netSigToCombExpr cpNs) gateEn
         extraDrvs := extraDrvs.push { outId := qId, expr := qExpr }
     | _ => pure ()
   let sortedDrvs ← SiliconAlign.topoSortDrivers (keptDrvs ++ extraDrvs.toList)
-  .ok { nlProbe with numNets := nextNetId, poSigs := realPoSigs, drivers := sortedDrvs }
+  let uncompacted : ElabNetlist :=
+    { nlProbe with poSigs := realPoSigs, drivers := sortedDrvs }
+  compactDropNetIds uncompacted probeOutIds
 
 /-! ## 4. M4 Per-Module Lowering Representation & Entry Point -/
 
@@ -601,7 +849,13 @@ structure LoweredBioModule where
   nextLits : Array UInt32
   outLits : Array UInt32
   aigerSeq : AigerSeq
+  /-- Primary input bit keys of `elabBase` (MSB-first per Verilog port; excludes prepended
+  multi-clock tick PIs — use `aigerPiBitKeysMsb` to index `aigerSeq.I` directly). -/
   piBitKeysMsb : Array (String × Nat)
+  /-- Complete primary input bit keys indexing `aigerSeq.I` (`0 .. aigerSeq.I - 1`): when
+  `multiClock = true`, prepends `("__tick_0", 0) .. ("__tick_{k-1}", 0)` in front of
+  `piBitKeysMsb`; when `multiClock = false`, identical to `piBitKeysMsb`. -/
+  aigerPiBitKeysMsb : Array (String × Nat)
   poBitKeysMsb : Array (String × Nat)
   flopRegKeys : Array String
 
@@ -642,9 +896,9 @@ def lowerBioSubmoduleFromDesign (rawDesign : VerilogDesign) (classified : Array 
   let designH ← appendHarnessToDesign classified bioCellLib harnessVerilog
   let (flatMod, flatLib) ← Hier.flattenDesign designH harnessName bioCellLib {}
   let (cutMod, cutPorts) ← cutBlackboxes flatMod flatLib
+  let icgs ← extractBioIcgConns cutMod flatLib
   let (nlBase, report) ←
-    if cfg.rebuildIcg then
-      let icgs ← extractIcgConns cutMod
+    if cfg.rebuildIcg && !icgs.isEmpty then
       let (probeMod, nProbe) := injectBioIcgProbes cutMod icgs
       let (nlProbe, rep) ←
         if cfg.multiClock then elaborateModuleMultiClock probeMod flatLib false
@@ -652,8 +906,12 @@ def lowerBioSubmoduleFromDesign (rawDesign : VerilogDesign) (classified : Array 
       let nlB ← rebuildBioIcgDrivers nlProbe icgs nProbe
       if !SiliconAlign.fastCheckElabWf nlB then
         .error s!"lowerBioSubmodule: fastCheckElabWf failed on nlBase of `{modName}`"
+      if !checkAllNetsDrivenFast nlB then
+        .error s!"lowerBioSubmodule: checkAllNetsDrivenFast failed on nlBase of `{modName}`"
       .ok (nlB, rep)
     else
+      if !cfg.rebuildIcg then
+        checkNoNonFlopIcgSink cutMod flatLib icgs
       if cfg.multiClock then elaborateModuleMultiClock cutMod flatLib false
       else elaborateModule cutMod flatLib
   let domains := nlBase.clockDomains
@@ -661,12 +919,19 @@ def lowerBioSubmoduleFromDesign (rawDesign : VerilogDesign) (classified : Array 
     if cfg.multiClock then ticksToEnables nlBase domains else nlBase
   if !SiliconAlign.fastCheckElabWf nlFinal then
     .error s!"lowerBioSubmodule: fastCheckElabWf failed on final ElabNetlist of `{modName}`"
+  if !checkAllNetsDrivenFast nlFinal then
+    .error s!"lowerBioSubmodule: checkAllNetsDrivenFast failed on final ElabNetlist of `{modName}`"
   let (aig, nextLits, outLits) ← lowerElabToAigFast nlFinal
   let lc : LoweredCircuit :=
     { elabNet := nlFinal, trace := report, aig := aig
     , nextLits := nextLits, outLits := outLits }
   let aigerSeq ← lc.toAigerSeq
   let (piKeys, poKeys) := collectPortBitKeysMsb cutMod
+  let aigerPiKeys :=
+    if cfg.multiClock then
+      (Array.ofFn (n := domains.size) fun d => (s!"__tick_{d.val}", 0)) ++ piKeys
+    else
+      piKeys
   let regKeys := reportRegKeys report
   .ok
     { moduleName := modName
@@ -684,6 +949,7 @@ def lowerBioSubmoduleFromDesign (rawDesign : VerilogDesign) (classified : Array 
     , outLits := outLits
     , aigerSeq := aigerSeq
     , piBitKeysMsb := piKeys
+    , aigerPiBitKeysMsb := aigerPiKeys
     , poBitKeysMsb := poKeys
     , flopRegKeys := regKeys }
 
@@ -770,6 +1036,8 @@ def computeBioM3Report (rawDesign : VerilogDesign) (lowered : LoweredBioModule) 
     for p in m.ports do
       if (dtm.get? p).bind (·.dir) == some .output then s := s.insert p
     outPortsByMod := outPortsByMod.insert m.name s
+  for a in rawTop.assigns do
+    rawDrivenTop := collectExprNetBits dtTop a.lhs rawDrivenTop
   for inst in rawTop.insts do
     match outPinsByCell.get? inst.cellType with
     | some pins =>
