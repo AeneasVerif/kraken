@@ -54,7 +54,7 @@ private theorem fold_let_eq {V : Ty → Type} {L : List Ty → Type} {ts rs : Li
         | none =>
           let step := op.foldEmit next k
           .let_ step.op fun xs => fold (next + step.ts'.length) (k (step.wrap xs)) := by
-  rw [fold.eq_def]; dsimp only
+  delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
   cases op.simpAct with
   | some _ => rfl
   | none => cases op.simpProv? <;> rfl
@@ -73,57 +73,57 @@ private theorem peekFlagsExpr_denote_eq {rs : List Ty}
     cases tf with
     | @let_ ts op k =>
       have ⟨ha, hk⟩ := wf_let hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       rw [ih (nk + ts.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk]
     | roAddr _ k =>
       have hk := wf_roAddr hwf
-      simp only [denote]
+      dsimp only [denote]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + 1) k (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk
     | fnAddr _ k =>
       have hk := wf_fnAddr hwf
-      simp only [denote]
+      dsimp only [denote]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + 1) k (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk
     | load t a k =>
       have ⟨ha, hk⟩ := wf_load hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + 1) k (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk
     | store v a k =>
       have ⟨hv, ha, hk⟩ := wf_store hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm v hv, denoteArg_eq_some_resolveEnvArg hΓ hm a ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih nk k hΓ hm hk
     | call _ bs args k =>
       have ⟨ha, hk⟩ := wf_call hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + bs.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
     | callTable _ bs idx args k =>
       have ⟨hi, ha, hk⟩ := wf_callTable hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + bs.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
     | callInd fn bs args k =>
       have ⟨hf, ha, hk⟩ := wf_callInd hwf
-      simp only [denote]
+      dsimp only [denote]
       rw [denoteArg_eq_some_resolveEnvArg hΓ hm fn hf,
         denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
       dsimp only [peekFlagsExpr, peekFlagsFlat]
       exact ih (nk + bs.length) k (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
     | stackalloc _ _ _ _ _ => rfl
-    | jnz _ _ _ => simp only [denote]; split <;> rfl
-    | jump _ _ => simp only [denote]; split <;> rfl
-    | ret _ => simp only [denote]; split <;> rfl
-    | exit _ _ => simp only [denote]; split <;> rfl
+    | jnz _ _ _ => dsimp only [denote]; split <;> rfl
+    | jump _ _ => dsimp only [denote]; split <;> rfl
+    | ret _ => dsimp only [denote]; split <;> rfl
+    | exit _ _ => dsimp only [denote]; split <;> rfl
     | hlt => rfl
     | group _ _ => rfl
 
@@ -165,6 +165,80 @@ private theorem peekWant2_denote_eq {ts rs : List Ty} (op : Op (FVal K) ts) (out
     | _ => rcases args with ⟨_, _, ⟨⟩⟩; cases o <;> rfl
   | _ => rfl
 
+private theorem fold_callTable_eq {V L} {as bs rs : List Ty} (n : Nat) (tbl : CallTable)
+    (idx : Arg (FVal V) i32) (args : Tup (Arg (FVal V)) as)
+    (k : Tup (FVal V) bs → Expr (FVal V) L rs) :
+    fold n (.callTable tbl idx args k) = match idx.fout with
+      | .imm c => match tbl.targets[c.toNat]? with
+        | some f => .call f (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+            fold (n + bs.length) (k (freshFVals bs xs n))
+        | none => .hlt
+      | .var v => .callTable tbl (.var v) (tupMapArg (fun _ => Arg.fout) args) fun xs =>
+          fold (n + bs.length) (k (freshFVals bs xs n)) := by
+  delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
+  cases idx.fout with | var _ => rfl | imm c => cases tbl.targets[c.toNat]? <;> rfl
+
+private theorem fold_jnz_eq {V L} {rs : List Ty} (n : Nat) (c : Arg (FVal V) .bool)
+    (t e : Expr (FVal V) L rs) :
+    fold n (.jnz c t e) = match c.fout with
+      | .imm true => fold n t
+      | .imm false => fold n e
+      | .var v => .jnz (.var v) (fold n t) (fold n e) := by
+  delta fold; dsimp only [Expr.brecOn, Expr.rec, fold._f]
+  cases c.fout with | var _ => rfl | imm b => cases b <;> rfl
+
+private theorem foldFlatRun_let_eq {ts rs : List Ty} (op : Op K ts) (k : TFlat rs)
+    (inD : Nat) (inE : Trie ((t : Ty) × FVal K t)) (outD : Nat) :
+    foldFlatRun (.let_ op k) inD inE outD =
+      let opW : Op (FVal K) ts := ⟨op.code, resolveEnvArgs inD inE op.args⟩
+      match opW.simpAct with
+      | some act =>
+        foldFlatRun k (inD + ts.length) (insertTupEnv inD inE (act.apply opW.args)) outD
+      | none =>
+        match opW.simpProv? with
+        | some res => foldFlatRun k (inD + ts.length) (insertTupEnv inD inE res) outD
+        | none =>
+          let step := opW.foldEmitCore outD (peekWant2Flat opW outD inD inE k)
+          .let_ ⟨step.op.code, idxArgs outD step.op.args⟩
+            (foldFlatRun k (inD + ts.length)
+              (insertTupEnv inD inE (step.wrap (Tup.levels step.ts' outD)))
+              (outD + step.ts'.length)) := by
+  delta foldFlatRun; dsimp only [TFlat.brecOn, TFlat.rec, foldFlatRun._f]
+  let opW : Op (FVal K) ts := ⟨op.code, resolveEnvArgs inD inE op.args⟩
+  cases opW.simpAct with | some _ => rfl | none => cases opW.simpProv? <;> rfl
+
+private theorem foldFlatRun_callTable_eq {as rs : List Ty} (tbl : CallTable) (bs : List Ty)
+    (idx : Arg K i32) (args : Tup (Arg K) as) (k : TFlat rs)
+    (inD : Nat) (inE : Trie ((t : Ty) × FVal K t)) (outD : Nat) :
+    foldFlatRun (.callTable tbl bs idx args k) inD inE outD =
+      let argsOut := idxArgs outD (mapArgTup Arg.fout (resolveEnvArgs inD inE args))
+      let xs := Tup.levels bs outD
+      match (resolveEnvArg inD inE idx).fout with
+      | .imm c =>
+        match tbl.targets[c.toNat]? with
+        | some f =>
+          .call f bs argsOut (foldFlatRun k (inD + bs.length)
+            (insertTupEnv inD inE (freshFVals bs xs outD)) (outD + bs.length))
+        | none => .hlt
+      | .var v =>
+        .callTable tbl bs (idxArg outD (.var v)) argsOut (foldFlatRun k (inD + bs.length)
+          (insertTupEnv inD inE (freshFVals bs xs outD)) (outD + bs.length)) := by
+  delta foldFlatRun; dsimp only [TFlat.brecOn, TFlat.rec, foldFlatRun._f]
+  cases (resolveEnvArg inD inE idx).fout with
+  | var _ => rfl
+  | imm c => cases tbl.targets[c.toNat]? <;> rfl
+
+private theorem foldFlatRun_jnz_eq {rs : List Ty} (c : Arg K .bool) (t e : TFlat rs)
+    (inD : Nat) (inE : Trie ((t : Ty) × FVal K t)) (outD : Nat) :
+    foldFlatRun (.jnz c t e) inD inE outD =
+      match (resolveEnvArg inD inE c).fout with
+      | .imm true => foldFlatRun t inD inE outD
+      | .imm false => foldFlatRun e inD inE outD
+      | .var v =>
+        .jnz (idxArg outD (.var v)) (foldFlatRun t inD inE outD) (foldFlatRun e inD inE outD) := by
+  delta foldFlatRun; dsimp only [TFlat.brecOn, TFlat.rec, foldFlatRun._f]
+  cases (resolveEnvArg inD inE c).fout with | var _ => rfl | imm b => cases b <;> rfl
+
 private theorem foldFlatAux_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE} (_ : Unit),
       CtxTypes Γ vs → CtxTypes Δ ls → CtxLevels ls →
@@ -180,9 +254,9 @@ private theorem foldFlatAux_both :
   refine klSim_mutual ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro rs ts Γ Δ vs ls inD outD inE _ op k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_let hwf
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args ha]
-    rw [foldFlatRun.eq_def, fold_let_eq]; dsimp only
+    rw [foldFlatRun_let_eq, fold_let_eq]; dsimp only
     let opW : Op (FVal K) ts := ⟨op.code, resolveEnvArgs inD inE op.args⟩
     cases hs : opW.simpAct with
     | some act =>
@@ -197,50 +271,50 @@ private theorem foldFlatAux_both :
       | none =>
         dsimp only [Op.foldEmit]
         rw [peekWant2_denote_eq opW outD k hΓ hm hk]
-        simp only [toTFlat]
+        dsimp only [toTFlat]
         exact congrArg (TFlat.let_ _)
           (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ sym k hΓ _ _ hm hwf ih
     have hk := wf_roAddr hwf
-    simp only [denote]
-    rw [foldFlatRun.eq_def, fold.eq_def]
-    simp only [toTFlat]
+    dsimp only [denote]
+    dsimp only [foldFlatRun, fold]
+    dsimp only [toTFlat]
     exact congrArg (TFlat.roAddr sym)
       (ih () (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ sym k hΓ _ _ hm hwf ih
     have hk := wf_fnAddr hwf
-    simp only [denote]
-    rw [foldFlatRun.eq_def, fold.eq_def]
-    simp only [toTFlat]
+    dsimp only [denote]
+    dsimp only [foldFlatRun, fold]
+    dsimp only [toTFlat]
     exact congrArg (TFlat.fnAddr sym)
       (ih () (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ t a k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_load hwf
-    simp only [denote]
-    rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha, foldFlatRun.eq_def, fold.eq_def]
-    simp only [toTFlat]
+    dsimp only [denote]
+    rw [denoteArg_eq_some_resolveEnvArg hΓ hm a ha]; dsimp only [foldFlatRun, fold]
+    dsimp only [toTFlat]
     exact congrArg (TFlat.load t _)
       (ih () (CtxTypes.cons hΓ) (trieCtxMatch_singleton hm _ _) hk)
   · intro rs t Γ Δ vs ls inD outD inE _ v a k hΓ _ _ hm hwf ih
     have ⟨hv, ha, hk⟩ := wf_store hwf
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArg_eq_some_resolveEnvArg hΓ hm v hv,
-      denoteArg_eq_some_resolveEnvArg hΓ hm a ha, foldFlatRun.eq_def, fold.eq_def]
-    simp only [toTFlat]
+      denoteArg_eq_some_resolveEnvArg hΓ hm a ha]; dsimp only [foldFlatRun, fold]
+    dsimp only [toTFlat]
     exact congrArg (TFlat.store _ _) (ih () hΓ hm hk)
   · intro rs as Γ Δ vs ls inD outD inE hint _ f bs args k hΓ _ _ hm hwf ih
     have ⟨ha, hk⟩ := wf_call hwf
-    simp only [denote]
-    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
+    dsimp only [denote]
+    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only [foldFlatRun, fold]
     simp only [tupMapArg_fout_eq, toTFlat]
     exact congrArg (TFlat.call f bs _ · hint)
       (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs as Γ Δ vs ls inD outD inE _ tbl bs idx args k hΓ _ _ hm hwf ih
     have ⟨hi, ha, hk⟩ := wf_callTable hwf
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArg_eq_some_resolveEnvArg hΓ hm idx hi,
-      denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
-    dsimp only
+      denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]
+    rw [foldFlatRun_callTable_eq, fold_callTable_eq]; dsimp only
     cases (resolveEnvArg inD inE idx).fout with
     | imm c =>
       dsimp only
@@ -257,17 +331,17 @@ private theorem foldFlatAux_both :
         (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs as Γ Δ vs ls inD outD inE _ fn bs args k hΓ _ _ hm hwf ih
     have ⟨hf, ha, hk⟩ := wf_callInd hwf
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArg_eq_some_resolveEnvArg hΓ hm fn hf,
-      denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
+      denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only [foldFlatRun, fold]
     simp only [tupMapArg_fout_eq, toTFlat]
     exact congrArg (TFlat.callInd _ bs _)
       (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ size align ts body k hΓ _ _ hm hwf ihb ihk
     have ⟨hb, hk⟩ := wf_stackalloc hwf
-    simp only [denote]
-    rw [foldFlatRun.eq_def, fold.eq_def]
-    simp only [toTFlat]
+    dsimp only [denote]
+    dsimp only [foldFlatRun, fold]
+    dsimp only [toTFlat]
     have hcl : CtxLevels ([⟨ts, (0 : KL ts)⟩] : List ((ts : List Ty) × KL ts)) :=
       CtxLevels.nil.cons ts
     exact congr
@@ -277,39 +351,39 @@ private theorem foldFlatAux_both :
       (ihk () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs Γ Δ vs ls inD outD inE _ c t e hΓ _ _ hm hwf iht ihe
     have ⟨hc, ht, he⟩ := wf_jnz hwf
-    simp only [denote]
-    rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc, foldFlatRun.eq_def, fold.eq_def]
-    dsimp only
+    dsimp only [denote]
+    rw [denoteArg_eq_some_resolveEnvArg hΓ hm c hc]
+    rw [foldFlatRun_jnz_eq, fold_jnz_eq]
     cases (resolveEnvArg inD inE c).fout with
     | imm b => cases b with | true => exact iht () ht | false => exact ihe () he
-    | var _ => simp only [toTFlat]; rw [iht () ht, ihe () he]
+    | var _ => dsimp only [toTFlat]; rw [iht () ht, ihe () he]
   · intro rs ts Γ Δ vs ls inD outD inE _ j args hΓ hΔ hll hm hwf
     have ⟨hj, ha⟩ := wf_jump hwf
     obtain ⟨lvl, hlvl, hidx⟩ := lookupL_jump_eq hΔ hll hj
-    simp only [denote]
-    rw [hlvl, denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha, foldFlatRun.eq_def, fold.eq_def]
+    dsimp only [denote]
+    rw [hlvl, denoteArgs_eq_some_resolveEnvArgs hΓ hm args ha]; dsimp only [foldFlatRun, fold]
     simp only [tupMapArg_fout_eq, toTFlat]; rw [hidx]
   · intro rs Γ Δ vs ls inD outD inE _ vs' hΓ _ _ hm hwf
-    simp only [denote]
-    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm vs' hwf, foldFlatRun.eq_def, fold.eq_def]
+    dsimp only [denote]
+    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm vs' hwf]; dsimp only [foldFlatRun, fold]
     simp only [tupMapArg_fout_eq]; rfl
   · intro rs as Γ Δ vs ls inD outD inE _ f args hΓ _ _ hm hwf
-    simp only [denote]
-    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args hwf, foldFlatRun.eq_def, fold.eq_def]
+    dsimp only [denote]
+    rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm args hwf]; dsimp only [foldFlatRun, fold]
     simp only [tupMapArg_fout_eq]; rfl
   · intro rs Γ Δ vs ls inD outD inE _ _ _ _ _ _
-    simp only [denote]; rw [foldFlatRun.eq_def, fold.eq_def]; rfl
+    dsimp only [denote]; dsimp only [foldFlatRun, fold]; rfl
   · intro rs sig Γ Δ vs ls inD outD inE _ bodies k _ hΔ hll _ hwf ihB ihK
     have ⟨hb_wf, hk_wf⟩ := wf_group hwf
-    simp only [denote]; rw [foldFlatRun.eq_def, fold.eq_def]; simp only [toTFlat]
+    dsimp only [denote]; dsimp only [foldFlatRun, fold]; dsimp only [toTFlat]
     have hb := ihB () (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hb_wf
     have hk := ihK () (ctxTypes_pushTup_rev _ hΔ) hll.pushTup hk_wf
     simp only [pushTup_length] at hb hk; rw [hb, hk]
   · intro rs Γ Δ vs ls inD outD inE _ _ _ _ _ _
-    simp only [denoteB]; rw [foldFlatRunB.eq_def, foldB.eq_def]; rfl
+    dsimp only [denoteB]; dsimp only [foldFlatRunB, foldB]; rfl
   · intro rs ts sig Γ Δ vs ls inD outD inE _ b bs hΓ _ _ hm hwf ihb ihbs
     have ⟨hb, hbs⟩ := wf_cons hwf
-    simp only [denoteB]; rw [foldFlatRunB.eq_def, foldB.eq_def]; simp only [toTBlocks]
+    dsimp only [denoteB]; dsimp only [foldFlatRunB, foldB]; dsimp only [toTBlocks]
     rw [ihb () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hb, ihbs () hbs]
 
 public section
@@ -374,7 +448,7 @@ private theorem copy_let_eq {V : Ty → Type} {L : List Ty → Type} {ts rs : Li
       match op.copyLet next with
       | .elim res => copy next (k res)
       | .emit op' next' wrap => .let_ op' fun xs => copy next' (k (wrap xs)) := by
-  rw [copy.eq_def]; dsimp only
+  delta copy; dsimp only [Expr.brecOn, Expr.rec, copy._f]
   cases op.copyLet next <;> rfl
 
 private theorem tupCOut_eq {ts : List Ty} (args : Tup (Arg (CVal K)) ts) :
@@ -393,21 +467,21 @@ private abbrev copySpec : SweepSim copySweep where
   outArgs_eq _ {_} args := by dsimp only [copySweep]; exact tupCOut_eq args
   phoasE _ d e := copy d e
   phoasB _ d b := copyB d b
-  hlt_p _ _ := by rw [copy.eq_def]
-  ret_p _ _ _ := by rw [copy.eq_def]; simp only [copySweep, tupCOut_eq]
-  exit_p _ _ _ _ := by rw [copy.eq_def]; simp only [copySweep, tupCOut_eq]
-  jump_p _ _ _ _ := by rw [copy.eq_def]; simp only [copySweep, tupCOut_eq]
-  store_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
-  roAddr_p _ _ _ _ := by rw [copy.eq_def]
-  fnAddr_p _ _ _ _ := by rw [copy.eq_def]
-  load_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
-  call_p _ _ _ _ _ := by rw [copy.eq_def]
-  callTable_p _ _ _ _ _ _ := by rw [copy.eq_def]; rfl
-  callInd_p _ _ _ _ _ := by rw [copy.eq_def]; rfl
-  stackalloc_p _ _ _ _ _ _ := by rw [copy.eq_def]
-  group_p _ _ _ _ := by rw [copy.eq_def]
-  nil_p _ _ := by rw [copyB.eq_def]
-  cons_p _ _ _ _ := by rw [copyB.eq_def]
+  hlt_p _ _ := rfl
+  ret_p _ _ _ := by dsimp only [copy, copySweep]; rw [tupCOut_eq]
+  exit_p _ _ _ _ := by dsimp only [copy, copySweep]; rw [tupCOut_eq]
+  jump_p _ _ _ _ := by dsimp only [copy, copySweep]; rw [tupCOut_eq]
+  store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
+  fnAddr_p _ _ _ _ := rfl
+  load_p _ _ _ _ _ := rfl
+  call_p _ _ _ _ _ := rfl
+  callTable_p _ _ _ _ _ _ := rfl
+  callInd_p _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
+  group_p _ _ _ _ := rfl
+  nil_p _ _ := rfl
+  cons_p _ _ _ _ := rfl
 
 private theorem copyFlatAux_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE} (_ : Unit),
@@ -423,7 +497,7 @@ private theorem copyFlatAux_both :
         copySweep.runB tb inD inE outD ()) := by
   refine sweepKLSim_mutual copySpec ?_ ?_
   · intro rs ts _ op k Γ Δ vs ls inD outD inE hΓ _ _ hm hargs hk ih
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs]
     dsimp only [SweepKL.run, copySweep]
     rw [copy_let_eq]
@@ -434,12 +508,12 @@ private theorem copyFlatAux_both :
       exact ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
     | emit op' next' wrap =>
       have hnext := copyLet_emit_next _ outD next' op' wrap hst
-      simp only [toTFlat]; rw [← hnext]
+      dsimp only [toTFlat]; rw [← hnext]
       exact congrArg (TFlat.let_ _)
         (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs _ c t e Γ Δ vs ls inD outD inE hΓ _ _ hm hc ht he iht ihe
     exact sweepKL_jnz_plain copySpec (fun _ _ => rfl)
-      (fun _ _ _ _ _ => by dsimp only; rw [copy.eq_def]; rfl)
+      (fun _ _ _ _ _ => rfl)
       () c t e hΓ hm hc ht he iht ihe
 
 public section
@@ -474,21 +548,21 @@ private abbrev canonSpec : SweepSim canonSweep where
   outArgs_eq _ {_} args := by dsimp only [canonSweep]; exact tupCnOut_eq args
   phoasE _ d e := canon d e
   phoasB _ d b := canonB d b
-  hlt_p _ _ := by rw [canon.eq_def]
-  ret_p _ _ _ := by rw [canon.eq_def]; simp only [canonSweep, tupCnOut_eq]
-  exit_p _ _ _ _ := by rw [canon.eq_def]; simp only [canonSweep, tupCnOut_eq]
-  jump_p _ _ _ _ := by rw [canon.eq_def]; simp only [canonSweep, tupCnOut_eq]
-  store_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
-  roAddr_p _ _ _ _ := by rw [canon.eq_def]
-  fnAddr_p _ _ _ _ := by rw [canon.eq_def]
-  load_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
-  call_p _ _ _ _ _ := by rw [canon.eq_def]
-  callTable_p _ _ _ _ _ _ := by rw [canon.eq_def]; rfl
-  callInd_p _ _ _ _ _ := by rw [canon.eq_def]; rfl
-  stackalloc_p _ _ _ _ _ _ := by rw [canon.eq_def]
-  group_p _ _ _ _ := by rw [canon.eq_def]
-  nil_p _ _ := by rw [canonB.eq_def]
-  cons_p _ _ _ _ := by rw [canonB.eq_def]
+  hlt_p _ _ := rfl
+  ret_p _ _ _ := by dsimp only [canon, canonSweep]; rw [tupCnOut_eq]
+  exit_p _ _ _ _ := by dsimp only [canon, canonSweep]; rw [tupCnOut_eq]
+  jump_p _ _ _ _ := by dsimp only [canon, canonSweep]; rw [tupCnOut_eq]
+  store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
+  fnAddr_p _ _ _ _ := rfl
+  load_p _ _ _ _ _ := rfl
+  call_p _ _ _ _ _ := rfl
+  callTable_p _ _ _ _ _ _ := rfl
+  callInd_p _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
+  group_p _ _ _ _ := rfl
+  nil_p _ _ := rfl
+  cons_p _ _ _ _ := rfl
 
 private theorem canonFlatAux_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE} (_ : Unit),
@@ -504,16 +578,16 @@ private theorem canonFlatAux_both :
         canonSweep.runB tb inD inE outD ()) := by
   refine sweepKLSim_mutual canonSpec ?_ ?_
   · intro rs ts _ op k Γ Δ vs ls inD outD inE hΓ _ _ hm hargs hk ih
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs]
     dsimp only [SweepKL.run, canonSweep]
-    rw [canon.eq_def]
-    simp only [toTFlat]
+    dsimp only [canon]
+    dsimp only [toTFlat]
     exact congrArg (TFlat.let_ _)
       (ih () (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs _ c t e Γ Δ vs ls inD outD inE hΓ _ _ hm hc ht he iht ihe
     exact sweepKL_jnz_plain canonSpec (fun _ _ => rfl)
-      (fun _ _ _ _ _ => by dsimp only; rw [canon.eq_def]; rfl)
+      (fun _ _ _ _ _ => rfl)
       () c t e hΓ hm hc ht he iht ihe
 
 public section
@@ -547,7 +621,7 @@ private theorem gvn_let_eq {V : Ty → Type} {L : List Ty → Type} {sig ts rs :
           .let_ ⟨code, tupGOut args⟩ fun xs =>
             let gs := freshGVals ts xs next
             gvn (next + ts.length) (tbl.insert sig ts code (tupGKey args) gs) (k gs) := by
-  rw [gvn.eq_def]; dsimp only
+  delta gvn; dsimp only [Expr.brecOn, Expr.rec, gvn._f]
   cases code.isEffectful
   · cases tbl.find sig ts code (tupGKey args) <;> rfl
   · rfl
@@ -568,21 +642,21 @@ private abbrev gvnSpec : SweepSim gvnSweep where
   outArgs_eq _ {_} args := by dsimp only [gvnSweep]; exact tupGOut_eq args
   phoasE tbl d e := gvn d tbl e
   phoasB tbl d b := gvnB d tbl b
-  hlt_p _ _ := by rw [gvn.eq_def]
-  ret_p _ _ _ := by rw [gvn.eq_def]; simp only [gvnSweep, tupGOut_eq]
-  exit_p _ _ _ _ := by rw [gvn.eq_def]; simp only [gvnSweep, tupGOut_eq]
-  jump_p _ _ _ _ := by rw [gvn.eq_def]; simp only [gvnSweep, tupGOut_eq]
-  store_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
-  roAddr_p _ _ _ _ := by rw [gvn.eq_def]
-  fnAddr_p _ _ _ _ := by rw [gvn.eq_def]
-  load_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
-  call_p _ _ _ _ _ := by rw [gvn.eq_def]
-  callTable_p _ _ _ _ _ _ := by rw [gvn.eq_def]; rfl
-  callInd_p _ _ _ _ _ := by rw [gvn.eq_def]; rfl
-  stackalloc_p _ _ _ _ _ _ := by rw [gvn.eq_def]
-  group_p _ _ _ _ := by rw [gvn.eq_def]
-  nil_p _ _ := by rw [gvnB.eq_def]
-  cons_p _ _ _ _ := by rw [gvnB.eq_def]
+  hlt_p _ _ := rfl
+  ret_p _ _ _ := by dsimp only [gvn, gvnSweep]; rw [tupGOut_eq]
+  exit_p _ _ _ _ := by dsimp only [gvn, gvnSweep]; rw [tupGOut_eq]
+  jump_p _ _ _ _ := by dsimp only [gvn, gvnSweep]; rw [tupGOut_eq]
+  store_p _ _ _ _ _ := rfl
+  roAddr_p _ _ _ _ := rfl
+  fnAddr_p _ _ _ _ := rfl
+  load_p _ _ _ _ _ := rfl
+  call_p _ _ _ _ _ := rfl
+  callTable_p _ _ _ _ _ _ := rfl
+  callInd_p _ _ _ _ _ := rfl
+  stackalloc_p _ _ _ _ _ _ := rfl
+  group_p _ _ _ _ := rfl
+  nil_p _ _ := rfl
+  cons_p _ _ _ _ := rfl
 
 private theorem gvnFlatAux_both :
     (∀ {rs : List Ty} (tf : TFlat rs) {Γ Δ vs ls inD outD inE} (tbl : GvnTbl K),
@@ -598,7 +672,7 @@ private theorem gvnFlatAux_both :
         gvnSweep.runB tb inD inE outD tbl) := by
   refine sweepKLSim_mutual gvnSpec ?_ ?_
   · intro rs ts tbl op k Γ Δ vs ls inD outD inE hΓ _ _ hm hargs hk ih
-    simp only [denote]
+    dsimp only [denote]
     rw [denoteArgs_eq_some_resolveEnvArgs hΓ hm op.args hargs]
     dsimp only [SweepKL.run, gvnSweep]
     rw [gvn_let_eq]
@@ -614,12 +688,12 @@ private theorem gvnFlatAux_both :
         dsimp only
         exact ih tbl (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk
       | none =>
-        simp only [toTFlat]
+        dsimp only [toTFlat]
         exact congrArg (TFlat.let_ _)
           (ih _ (ctxTypes_pushTup_rev _ hΓ) (trieCtxMatch_insertTupEnv hm _) hk)
   · intro rs tbl c t e Γ Δ vs ls inD outD inE hΓ _ _ hm hc ht he iht ihe
     exact sweepKL_jnz_plain gvnSpec (fun _ _ => rfl)
-      (fun _ _ _ _ _ => by dsimp only; rw [gvn.eq_def]; rfl)
+      (fun _ _ _ _ _ => rfl)
       tbl c t e hΓ hm hc ht he iht ihe
 
 public section

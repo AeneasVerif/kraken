@@ -292,10 +292,10 @@ theorem boolCmpEmit_bundle (target : LegalTarget) (o : CmpOp) :
         LegalTarget.isLegalOp, LegalTarget.isLegalTy]
        simp))
     (fun (a, b, ()) p hp => by
-      have hsp := boolCmp_spec o a b
+      dsimp only at hp; rw [← boolCmp_spec o a b] at hp
       cases o <;>
-        (dsimp only [boolCmpEmit, Emit.wp, OpCode.wp] at hp ⊢
-         simpa [Tup.get, lift1, lift2, hsp] using hp))
+        (dsimp only [boolCmpEmit, Emit.wp, Tup.get, OpCode.wp, lift1, lift2] at hp ⊢
+         exact hp))
 
 /-! ### `emitBoolSelect` -/
 
@@ -333,7 +333,7 @@ theorem boolSelectEmit_bundle (target : LegalTarget) :
 theorem maskToNEmit_eq_emitMaskToN {V L rs} (n w : Nat) (x : Arg V (.bits w))
     (k : Arg V (.bits w) → Expr V L rs) :
     (maskToNEmit n w).run (x, ()) k = emitMaskToN n w x k := by
-  unfold maskToNEmit emitMaskToN
+  dsimp only [maskToNEmit, emitMaskToN]
   split
   · rfl
   · split <;> rfl
@@ -341,9 +341,9 @@ theorem maskToNEmit_eq_emitMaskToN {V L rs} (n w : Nat) (x : Arg V (.bits w))
 /-- Target legality of `maskToNEmit n w` for any `n` whenever `w ∈ target.bitWidths`. -/
 theorem maskToNEmit_isLegal (target : LegalTarget) {n w : Nat} (hw : w ∈ target.bitWidths) :
     (maskToNEmit n w).IsLegal target := by
-  unfold maskToNEmit
+  dsimp only [maskToNEmit]
   split
-  · simp [Emit.IsLegal, LegalTarget.isLegalTy, hw]
+  · dsimp only [Emit.IsLegal, LegalTarget.isLegalTy]; simp [hw]
   · split
     · trivial
     · dsimp only [Emit.IsLegal, OpCode.isPackBridge, LegalTarget.isLegalOp,
@@ -356,15 +356,15 @@ theorem maskToNEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
     LegalEmitSpec target (maskToNEmit n w) (fun (x, ()) p => p ((x.setWidth n).setWidth w)) :=
   (maskToNEmit n w).bundle target (maskToNEmit_isLegal target hw)
     (fun (x, ()) p hp => by
-      unfold maskToNEmit
+      dsimp only [maskToNEmit]
       split
       · rename_i hn0; have : n = 0 := beq_iff_eq.mp hn0; subst this
-        simpa [Emit.wp, setWidth_zero_setWidth] using hp
+        dsimp only [Emit.wp] at hp ⊢; rwa [setWidth_zero_setWidth] at hp
       · split
         · rename_i hle; have : n = w := Nat.le_antisymm hnw hle; subst this
-          simpa [Emit.wp, Tup.get, BitVec.setWidth_eq] using hp
-        · dsimp only [Emit.wp, OpCode.wp] at hp ⊢
-          simpa [Tup.get, lift2, lowMask_and hnw] using hp)
+          dsimp only [Emit.wp] at hp ⊢; rw [BitVec.setWidth_eq, BitVec.setWidth_eq] at hp; exact hp
+        · dsimp only [Emit.wp, OpCode.wp, lift2] at hp ⊢
+          rw [← lowMask_and hnw] at hp; exact hp)
 
 /-! ### `emitSextToW` -/
 
@@ -379,12 +379,12 @@ theorem maskToNEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
 theorem sextToWEmit_eq_emitSextToW {V L rs} (n w : Nat) (x : Arg V (.bits w))
     (k : Arg V (.bits w) → Expr V L rs) :
     (sextToWEmit n w).run (x, ()) k = emitSextToW n w x k := by
-  unfold sextToWEmit emitSextToW; split <;> rfl
+  dsimp only [sextToWEmit, emitSextToW]; split <;> rfl
 
 /-- Target legality of `sextToWEmit n w` for any `n` whenever `w ∈ target.bitWidths`. -/
 theorem sextToWEmit_isLegal (target : LegalTarget) {n w : Nat} (hw : w ∈ target.bitWidths) :
     (sextToWEmit n w).IsLegal target := by
-  unfold sextToWEmit; split
+  dsimp only [sextToWEmit]; split
   · trivial
   · dsimp only [Emit.IsLegal, OpCode.isPackBridge, LegalTarget.isLegalOp,
       LegalTarget.isLegalTy]
@@ -397,12 +397,13 @@ theorem sextToWEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
       (fun (x, ()) p => ∃ a : BitVec n, x = a.setWidth w ∧ p (a.signExtend w)) :=
   (sextToWEmit n w).bundle target (sextToWEmit_isLegal target hw)
     (fun (x, ()) p ⟨a, hx, hp⟩ => by
-      subst hx; unfold sextToWEmit; split
+      subst hx; dsimp only [sextToWEmit]; split
       · rename_i hskip
         have hn0f : (n == 0) = false := beq_false_of_ne (by omega)
         simp only [hn0f, Bool.false_or, decide_eq_true_eq] at hskip
         have heq : n = w := Nat.le_antisymm hnw hskip; subst heq
-        simpa [Emit.wp, Tup.get, BitVec.setWidth_eq, BitVec.signExtend_eq] using hp
+        dsimp only [Emit.wp] at hp ⊢
+        rw [BitVec.signExtend_eq] at hp; change p (a.setWidth n); rw [BitVec.setWidth_eq]; exact hp
       · rename_i hnskip
         have hnwl : n < w := by
           have : ¬(n == 0 || decide (w ≤ n)) = true := hnskip
@@ -411,8 +412,9 @@ theorem sextToWEmit_bundle (target : LegalTarget) {n w : Nat} (hw : w ∈ target
         have hsh : (BitVec.ofNat w (w - n)).toNat % w = w - n := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (by omega) hpow),
             Nat.mod_eq_of_lt (by omega)]
-        dsimp only [Emit.wp, OpCode.wp]
-        simp only [Tup.get, lift2]
+        dsimp only [Emit.wp, OpCode.wp, lift2] at hp ⊢
+        change p ((a.setWidth w <<< ((BitVec.ofNat w (w - n)).toNat % w)).sshiftRight
+          ((BitVec.ofNat w (w - n)).toNat % w))
         rw [hsh, signExtend_eq_shl_ashr hn0 hnwl a]
         exact hp)
 
@@ -467,6 +469,29 @@ private theorem ite_arg_run {V : Ty → Type} {L : List Ty → Type} {rs : List 
       k (if b then env.get i else env.get j) := by
   cases b <;> rfl
 
+private theorem emitTernlog_go_step {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (t : Ty) (zeroVal : Val t) (imm : BitVec 8) (k : Arg V t → Expr V L rs)
+    (idx : Nat) (acc : Option (Arg V t)) (a b c na nb nc : Arg V t) :
+    emitTernlog.go t zeroVal imm k idx acc a b c na nb nc =
+      if _ : idx ≥ 8 then
+        match acc with
+        | some res => k res
+        | none => k (.imm zeroVal)
+      else if _ : imm.getLsbD idx then
+        let pa := if _ : idx / 4 % 2 == 1 then a else na
+        let pb := if _ : idx / 2 % 2 == 1 then b else nb
+        let pc := if _ : idx % 2 == 1 then c else nc
+        .let_ (op2 (.and t) pa pb) fun (t1, ()) =>
+        .let_ (op2 (.and t) (.var t1) pc) fun (term, ()) =>
+        match acc with
+        | none => emitTernlog.go t zeroVal imm k (idx + 1) (some (.var term)) a b c na nb nc
+        | some prev =>
+          .let_ (op2 (.or t) prev (.var term)) fun (acc', ()) =>
+          emitTernlog.go t zeroVal imm k (idx + 1) (some (.var acc')) a b c na nb nc
+      else emitTernlog.go t zeroVal imm k (idx + 1) acc a b c na nb nc := by
+  delta emitTernlog.go emitTernlog.go._unary
+  exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem ternlogGo_run_eq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (t : Ty) (zeroVal : Val t) (imm : BitVec 8) (a b c : Arg V t) (na nb nc : V t)
     (k : Arg V t → Expr V L rs) :
@@ -478,12 +503,12 @@ private theorem ternlogGo_run_eq {V : Ty → Type} {L : List Ty → Type} {rs : 
         | some prev => prev.run env fun p =>
             emitTernlog.go t zeroVal imm k (8 - d) (some p) a b c (.var na) (.var nb) (.var nc)
   | 0, _, none => by
-    rw [emitTernlog.go.eq_def]
+    rw [emitTernlog_go_step]
     rfl
   | 0, _, some prev => by
     dsimp only [ternlogGo]
     congr 1; funext p
-    rw [emitTernlog.go.eq_def]
+    rw [emitTernlog_go_step]
     rfl
   | d + 1, hd, acc => by
     have hlt : ¬ (8 - (d + 1) ≥ 8) := by omega
@@ -496,37 +521,38 @@ private theorem ternlogGo_run_eq {V : Ty → Type} {L : List Ty → Type} {rs : 
       cases acc with
       | none =>
         rw [ternlogGo_run_eq t zeroVal imm a b c na nb nc k d (by omega)]
-        rw [emitTernlog.go.eq_def t zeroVal imm k (8 - (d + 1)) none a b c
+        rw [emitTernlog_go_step t zeroVal imm k (8 - (d + 1)) none a b c
           (.var na) (.var nb) (.var nc)]
-        simp only [hlt, ↓reduceIte, hbit, hnext, Emit.run, ite_arg_run, Tup.get]
+        simp only [hlt, ↓reduceDIte, hbit, dite_eq_ite, hnext]
+        dsimp only [Emit.run]; simp only [ite_arg_run]; rfl
       | some prev =>
         rw [ternlogGo_run_eq t zeroVal imm a b c na nb nc k d (by omega)]
         dsimp only [Emit.run]
         congr 1; funext p
-        rw [emitTernlog.go.eq_def t zeroVal imm k (8 - (d + 1)) (some p) a b c
+        rw [emitTernlog_go_step t zeroVal imm k (8 - (d + 1)) (some p) a b c
           (.var na) (.var nb) (.var nc)]
-        simp only [hlt, ↓reduceIte, hbit, hnext, ite_arg_run, Tup.get]
+        simp only [hlt, ↓reduceDIte, hbit, dite_eq_ite, hnext, ite_arg_run]; rfl
     · simp only [hbit, Bool.false_eq_true, ↓reduceIte]
       cases acc with
       | none =>
         rw [ternlogGo_run_eq t zeroVal imm a b c na nb nc k d (by omega)]
-        rw [emitTernlog.go.eq_def t zeroVal imm k (8 - (d + 1)) none a b c
+        rw [emitTernlog_go_step t zeroVal imm k (8 - (d + 1)) none a b c
           (.var na) (.var nb) (.var nc)]
-        simp only [hlt, ↓reduceIte, hbit, Bool.false_eq_true, hnext]
+        simp only [hlt, ↓reduceDIte, hbit, Bool.false_eq_true, hnext]
       | some prev =>
         rw [ternlogGo_run_eq t zeroVal imm a b c na nb nc k d (by omega)]
         dsimp only
         congr 1; funext p
-        rw [emitTernlog.go.eq_def t zeroVal imm k (8 - (d + 1)) (some p) a b c
+        rw [emitTernlog_go_step t zeroVal imm k (8 - (d + 1)) (some p) a b c
           (.var na) (.var nb) (.var nc)]
-        simp only [hlt, ↓reduceIte, hbit, Bool.false_eq_true, hnext]
+        simp only [hlt, ↓reduceDIte, hbit, Bool.false_eq_true, hnext]
 
 /-- Exact correspondence between `(ternlogEmit t z o imm).run` and `emitTernlog`. -/
 theorem ternlogEmit_eq_emitTernlog {V L rs} (t : Ty) (zeroVal onesVal : Val t)
     (imm : BitVec 8) (a b c : Arg V t) (k : Arg V t → Expr V L rs) :
     (ternlogEmit t zeroVal onesVal imm).run (a, b, c, ()) k =
       emitTernlog t zeroVal onesVal a b c imm k := by
-  unfold ternlogEmit emitTernlog
+  dsimp only [ternlogEmit, emitTernlog]
   split
   · rfl
   · split
@@ -581,7 +607,7 @@ private theorem ternlogEmit_isLegal (target : LegalTarget) (t : Ty) (zeroVal one
     (hor : ∀ u : Bool, target.isLegalOp (.or t) u = true)
     (imm : BitVec 8) :
     (ternlogEmit t zeroVal onesVal imm).IsLegal target := by
-  unfold ternlogEmit; split
+  dsimp only [ternlogEmit]; split
   · exact ht
   · split
     · exact ht
@@ -632,14 +658,20 @@ private theorem ternlogGo_wp (t : Ty) (zeroVal : Val t)
       | none =>
         have hv0 := hnone rfl; subst hv0
         rw [hzero] at hq
-        by_cases h1 : (7 - k) / 4 % 2 = 1 <;> by_cases h2 : (7 - k) / 2 % 2 = 1 <;>
-          by_cases h3 : (7 - k) % 2 = 1 <;>
-          simpa [h1, h2, h3, Emit.wp, Tup.get] using hq
+        dsimp only [Emit.wp]
+        cases h1 : (7 - k) / 4 % 2 == 1 <;> cases h2 : (7 - k) / 2 % 2 == 1 <;>
+          cases h3 : (7 - k) % 2 == 1 <;>
+          (rw [h1, h2, h3] at hq
+           simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢
+           dsimp only [Emit.wp, OpCode.wp] at hq ⊢; exact hq)
       | some prev =>
-        exact hacc prev _ rfl (by
-          by_cases h1 : (7 - k) / 4 % 2 = 1 <;> by_cases h2 : (7 - k) / 2 % 2 = 1 <;>
-            by_cases h3 : (7 - k) % 2 = 1 <;>
-            simpa [h1, h2, h3, Emit.wp, Tup.get] using hq)
+        dsimp only [Emit.wp]
+        refine hacc prev _ rfl ?_
+        cases h1 : (7 - k) / 4 % 2 == 1 <;> cases h2 : (7 - k) / 2 % 2 == 1 <;>
+          cases h3 : (7 - k) % 2 == 1 <;>
+          (rw [h1, h2, h3] at hq
+           simp only [Bool.false_eq_true, ↓reduceIte] at hq ⊢
+           dsimp only [Emit.wp, OpCode.wp] at hq ⊢; exact hq)
     · simp only [hbit] at hp ⊢
       exact ternlogGo_wp t zeroVal hzero imm a b c k (by omega) acc v0 hacc hnone p hp
 
@@ -650,13 +682,13 @@ theorem ternlogBoolEmit_bundle (target : LegalTarget) (imm : BitVec 8) :
   (ternlogBoolEmit imm).bundle target
     (ternlogEmit_isLegal target .bool false true rfl rfl (fun _ => rfl) (fun _ => rfl) imm)
     (fun (a, b, c, ()) p hp => by
-      unfold ternlogBoolEmit ternlogEmit; split
+      dsimp only [ternlogBoolEmit, ternlogEmit]; split
       · rename_i h0; have := beq_iff_eq.mp h0; subst this
-        simpa [Emit.wp, ternaryLogicBool] using hp
+        dsimp only [Emit.wp, ternaryLogicBool] at hp ⊢; rw [BitVec.getLsbD_zero] at hp; exact hp
       · split
         · rename_i hff; have := beq_iff_eq.mp hff; subst this
           have hall : ∀ x y z : Bool, ternaryLogicBool x y z 0xff#8 = true := by decide
-          simpa [Emit.wp, hall] using hp
+          dsimp only [Emit.wp] at hp ⊢; rwa [hall] at hp
         · dsimp only [Emit.wp, Tup.get, OpCode.wp]
           refine ternlogGo_wp .bool false (fun _ => rfl) imm a b c 8 (Nat.le_refl _) none false
             (fun _ _ h => by cases h) (fun _ => rfl) p ?_
@@ -667,7 +699,8 @@ theorem ternlogBoolEmit_bundle (target : LegalTarget) (imm : BitVec 8) :
                           (if i / 2 % 2 == 1 then vb else !vb) &&
                           (if i % 2 == 1 then vc else !vc))
                 else cur) false) = ternaryLogicBool va vb vc im := by
-            intro va vb vc im; cases va <;> cases vb <;> cases vc <;> simp [ternaryLogicBool]
+            intro va vb vc im; cases va <;> cases vb <;> cases vc <;>
+              (dsimp only [ternaryLogicBool]; simp)
           dsimp only [lift1, lift2]
           rw [show [0, 1, 2, 3, 4, 5, 6, 7].drop 0 = [0, 1, 2, 3, 4, 5, 6, 7] from rfl, hfold]
           exact hp)
@@ -684,12 +717,12 @@ theorem ternlogBitsEmit_bundle (target : LegalTarget) {w : Nat} (hw : w ∈ targ
       (fun _ => by dsimp only [LegalTarget.isLegalOp]; simp [hw])
       (fun _ => by dsimp only [LegalTarget.isLegalOp]; simp [hw]) imm)
     (fun (a, b, c, ()) p hp => by
-      unfold ternlogBitsEmit ternlogEmit; split
+      dsimp only [ternlogBitsEmit, ternlogEmit]; split
       · rename_i h0; have := beq_iff_eq.mp h0; subst this
-        simpa [Emit.wp, ternaryLogic_zero] using hp
+        dsimp only [Emit.wp] at hp ⊢; rwa [ternaryLogic_zero] at hp
       · split
         · rename_i hff; have := beq_iff_eq.mp hff; subst this
-          simpa [Emit.wp, ternaryLogic_allOnes] using hp
+          dsimp only [Emit.wp] at hp ⊢; rwa [ternaryLogic_allOnes] at hp
         · dsimp only [Emit.wp, Tup.get, OpCode.wp]
           refine ternlogGo_wp (.bits w) 0#w (fun x => BitVec.zero_or (x := x)) imm a b c 8
             (Nat.le_refl _) none 0#w (fun _ _ h => by cases h) (fun _ => rfl) p ?_

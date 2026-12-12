@@ -596,7 +596,7 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     (tf : TFlat rs) → noVarRangeTFlat d count tf = true →
     TFlatShiftKit.shiftTFlat d count (collapseTFlat d count tf) = tf
   | .let_ (ts := ts) ⟨code, args⟩ k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; dsimp only
     rw [shiftTupAbove_collapseArgs d count args h.1,
       shiftTFlat_collapseTFlat (d + ts.length) count k h.2]
@@ -609,38 +609,38 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTFlat_collapseTFlat (d + 1) count k h]
   | .load _ a k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count a h.1, shiftTFlat_collapseTFlat (d + 1) count k h.2]
   | .store v a k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count v h.1.1, shiftArgAbove_collapseArg d count a h.1.2,
       shiftTFlat_collapseTFlat d count k h.2]
   | .call _ bs args k _, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTupAbove_collapseArgs d count args h.1,
       shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
   | .callTable _ bs idx args k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count idx h.1.1,
       shiftTupAbove_collapseArgs d count args h.1.2,
       shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
   | .callInd fn bs args k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count fn h.1.1,
       shiftTupAbove_collapseArgs d count args h.1.2,
       shiftTFlat_collapseTFlat (d + bs.length) count k h.2]
   | .stackalloc _ _ ts body k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTFlat_collapseTFlat (d + 1) count body h.1,
       shiftTFlat_collapseTFlat (d + ts.length) count k h.2]
   | .jnz c t e, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftArgAbove_collapseArg d count c h.1.1,
       shiftTFlat_collapseTFlat d count t h.1.2, shiftTFlat_collapseTFlat d count e h.2]
@@ -655,7 +655,7 @@ theorem shiftTFlat_collapseTFlat (d count : Nat) {rs : List Ty} :
     rw [shiftTupAbove_collapseArgs d count args h]
   | .hlt, _ => by dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat; rfl
   | .group bs k, h => by
-    simp only [noVarRangeTFlat, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTFlat] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTFlat]; unfold TFlatShiftKit.shiftTFlat
     rw [shiftTBlocks_collapseTBlocks d count bs h.1, shiftTFlat_collapseTFlat d count k h.2]
 
@@ -664,7 +664,7 @@ theorem shiftTBlocks_collapseTBlocks (d count : Nat) {rs : List Ty} :
     TFlatShiftKit.shiftTBlocks d count (collapseTBlocks d count bs) = bs
   | _, .nil, _ => by dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks; rfl
   | _, .cons (ts := ts) b bs, h => by
-    simp only [noVarRangeTBlocks, Bool.and_eq_true] at h
+    dsimp only [noVarRangeTBlocks] at h; simp only [Bool.and_eq_true] at h
     dsimp only [collapseTBlocks]; unfold TFlatShiftKit.shiftTBlocks
     rw [shiftTFlat_collapseTFlat (d + ts.length) count b h.1,
       shiftTBlocks_collapseTBlocks d count bs h.2]
@@ -805,8 +805,7 @@ private theorem stepDetZeroLeakLet_wpCt (prof : DoitProfile) (Γ : WpEnvG LeakTr
     rwa [OpCode.leakEvents_eq_nil_of_isZeroLeak hz (vals args'), List.nil_append] at hs
   have hs0 : stepPvZeroLeak prof pubEnv pv op = some pv' := by
     dsimp only [stepPvZeroLeak]; rw [hrec []]
-  have hchk' : checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK = true := by
-    simpa only [checkPubTFlat] using hchk
+  have hchk' : checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK = true := hchk
   rw [denote_let_eq, hda] at hw; have hw' := hwp _ hw
   change wpGen (ObsSem.ctDefault prof) Γ Q₀ X₀
     (denote Val (ContG LeakTrace) k (pushTup (op.code.evalDet (vals args')) vs) ls₁)
@@ -912,7 +911,7 @@ theorem emitShortcircuitPublic_wpCt (prof : DoitProfile) (Γ' : WpEnvG LeakTrace
         (denote Val (ContG LeakTrace) F vs ls₂) m (tr_tgt ++ evs)) :
     wpGen (ObsSem.ctDefault prof) Γ' Q X
       (denote Val (ContG LeakTrace) (emitShortcircuitPublic isOr c1 c2 T F) vs ls₂) m tr_tgt := by
-  unfold emitShortcircuitPublic
+  dsimp only [emitShortcircuitPublic]
   cases isOr
   · simp only [Bool.false_eq_true, ↓reduceIte] at hT hF ⊢
     cases isSmallTerm F
@@ -1007,7 +1006,9 @@ private theorem matchOneScanStep?_wpCt (prof : DoitProfile) (Γ : WpEnvG LeakTra
         mem (tr_src ++ [evLoad]) := by
   dsimp only [matchOneScanStep?] at hms
   by_cases hj : j < 65536
-  · simp only [decide_eq_true hj, Bool.not_true, Bool.false_eq_true, ↓reduceIte] at hms
+  · have hcond : ((!decide (j < 65536)) = true) = False :=
+      eq_false (by rw [decide_eq_true hj]; decide)
+    rw [ite_eq_right_of_eq_false _ _ hcond] at hms
     cases tf with
     | let_ opAddr kA =>
       cases kA with
@@ -1098,7 +1099,7 @@ private theorem matchOneScanStep?_wpCt (prof : DoitProfile) (Γ : WpEnvG LeakTra
                             dsimp only [opC, denoteArgs]; rw [hdi_sh, hdi]; rfl
                           obtain ⟨pv3, _, _, hs3, hchk3, hm3, hw3⟩ :=
                             stepDetZeroLeakLet_wpCt prof Γ hm2 opC
-                              (by simpa only [checkPubTFlat] using hchk1) hdaC rfl
+                              (hchk1) hdaC rfl
                               (fun _ h => h) hwLoad
                           let eqVal := decide (vIdx.val = BitVec.ofNat 64 j)
                           let vs3 := ⟨.bool, eqVal⟩ :: vs2
@@ -1164,7 +1165,17 @@ private theorem peelMoreScanSteps_wpCt (prof : DoitProfile) (Γ : WpEnvG LeakTra
     omega
   | succ fuel ih =>
     intro j m pubCur tf planCur hfuel hj_le hchk midCur accCur pvCur tr_src hmidLen hm hacc hw res
-    dsimp only [res]; rw [peelMoreScanSteps]
+    have hpeelStep : res =
+        match matchOneScanStep? prof t base idx j m pubCur tf planCur with
+        | none => (j, pubCur, planCur, (fun pv tr => some (pv, tr)), ⟨tf, Nat.le_refl _⟩)
+        | some (pubNext, planNext, step1, ⟨kNext, hlt⟩) =>
+          let r := peelMoreScanSteps prof t base idx (j + 1) (m + 4) pubNext kNext planNext
+          (r.1, r.2.1, r.2.2.1,
+            (fun pv tr => (step1 pv tr).bind fun (pvMid, trMid) => r.2.2.2.1 pvMid trMid),
+            ⟨r.2.2.2.2.1, Nat.le_trans r.2.2.2.2.2 (Nat.le_of_lt hlt)⟩) := by
+      dsimp only [res]; delta peelMoreScanSteps peelMoreScanSteps._unary
+      exact WellFounded.Nat.fix_eq _ _ _
+    rw [hpeelStep]
     cases hms : matchOneScanStep? prof t base idx j m pubCur tf planCur with
     | none =>
       dsimp only
@@ -1242,8 +1253,7 @@ theorem matchCtScanRoot?_wpCt (prof : DoitProfile) (Γ : WpEnvG LeakTrace)
           rw [hdb] at hw; rcases hw with ⟨v0, hv0, hw0⟩
           have hm0 : EnvMatchesPub pub0 (none :: markArgPubVal pv base vBase.val)
               (⟨t, v0⟩ :: ([] ++ vs)) := .consFalse (hm.markArg hdb)
-          have hchk0 : checkPubTFlat pub0 blkPub k₁ plan.seqK = true := by
-            simpa only [checkPubTFlat] using hchk
+          have hchk0 : checkPubTFlat pub0 blkPub k₁ plan.seqK = true := hchk
           change wpGen (ObsSem.ctDefault prof) Γ Q₀ X₀
             (denote Val (ContG LeakTrace) k₁ (⟨t, v0⟩ :: ([] ++ vs)) ls₁)
             mem (tr_src ++ [.load t vBase.val]) at hw0
@@ -1501,6 +1511,67 @@ private theorem sim_load_default (prof : DoitProfile) (cfg : OptPublicCfg)
       (hcbs.step [.load t a'.val] [.load t a'.val] fun Δ_rem _ hsim =>
         .load (hstepEq a'.val Δ_rem) hsim) hk
 
+private theorem optPublicWalkSelectOrDefault_step (prof : DoitProfile) (cfg : OptPublicCfg)
+    (pubEnv : List Bool) (blkPub : List (List Bool)) {rs ts : List Ty}
+    (op : Op K ts) (k : TFlat rs) (plan : PubPlan) :
+    optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op k plan =
+      if _ : cfg.selectToBranch then
+        match matchSelectCode op.code op.args with
+        | some ⟨t, c, a, b, _⟩ =>
+          if _ : isPublicArg pubEnv c then
+            emitSelectBranch t c a b
+              (optPublicWalk prof cfg (stepLetPub pubEnv op) blkPub k plan.seqK)
+          else .let_ op (optPublicWalk prof cfg (stepLetPub pubEnv op) blkPub k plan.seqK)
+        | none => .let_ op (optPublicWalk prof cfg (stepLetPub pubEnv op) blkPub k plan.seqK)
+      else .let_ op (optPublicWalk prof cfg (stepLetPub pubEnv op) blkPub k plan.seqK) := by
+  conv => lhs; delta optPublicWalkSelectOrDefault optPublicWalk._mutual; rw [WellFounded.Nat.fix_eq]
+  conv => rhs; delta optPublicWalk
+  generalize hM : @optPublicWalk._mutual prof cfg rs = mutFn
+  delta optPublicWalk._mutual at hM
+  dsimp only; rw [hM]
+
+private theorem optPublicWalkLetRest_step (prof : DoitProfile) (cfg : OptPublicCfg)
+    (pubEnv : List Bool) (blkPub : List (List Bool)) {rs ts : List Ty}
+    (op : Op K ts) (k : TFlat rs) (plan : PubPlan) :
+    optPublicWalkLetRest prof cfg pubEnv blkPub op k plan =
+      if _ : cfg.boolShortcircuit then
+        match matchBoolOrAndCode op.code op.args with
+        | some ⟨isOr, a, b, _⟩ =>
+          match k with
+          | .jnz c T F =>
+            match argEq c (.var 0), pickPublicFirstBool? pubEnv a b with
+            | true, some (c1, c2) =>
+              let T' := optPublicWalk prof cfg (true :: pubEnv) blkPub T plan.seqK.branchT
+              let F' := optPublicWalk prof cfg (true :: pubEnv) blkPub F plan.seqK.branchE
+              if _ : noVarRangeTFlat 0 1 T' && noVarRangeTFlat 0 1 F' then
+                emitShortcircuitPublic isOr c1 c2 (collapseTFlat 0 1 T') (collapseTFlat 0 1 F')
+              else
+                .let_ op
+                  (optPublicWalk prof cfg (stepLetPub pubEnv op) blkPub (.jnz c T F) plan.seqK)
+            | _, _ => optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op (.jnz c T F) plan
+          | kOther => optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op kOther plan
+        | none => optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op k plan
+      else optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op k plan := by
+  conv => lhs; delta optPublicWalkLetRest optPublicWalk._mutual; rw [WellFounded.Nat.fix_eq]
+  conv => rhs; delta optPublicWalkSelectOrDefault optPublicWalk
+  generalize hM : @optPublicWalk._mutual prof cfg rs = mutFn
+  delta optPublicWalk._mutual at hM
+  dsimp only; rw [hM]; split
+  · cases matchBoolOrAndCode op.code op.args with
+    | none => rfl
+    | some p =>
+      rcases p with ⟨_, a, b, _⟩
+      cases k with
+      | jnz c T F =>
+        dsimp only
+        cases argEq c (.var 0)
+        · rfl
+        · cases pickPublicFirstBool? pubEnv a b with
+          | none => rfl
+          | some pr => rcases pr with ⟨_, _⟩; rfl
+      | _ => rfl
+  · rfl
+
 private theorem sim_optPublicWalkSelectOrDefault (prof : DoitProfile) (cfg : OptPublicCfg)
     (σCal : Sym → LeakTrace → LeakTrace) {Γ : WpEnvG LeakTrace} {rs ts : List Ty}
     (R : LeakTrace → LeakTrace → Prop) (Q : PostG LeakTrace rs) (X : XPostG LeakTrace)
@@ -1520,9 +1591,8 @@ private theorem sim_optPublicWalkSelectOrDefault (prof : DoitProfile) (cfg : Opt
     wpGen (ObsSem.ctDefault prof) (Γ.mapLeak σCal) Q X
       (denote Val (ContG LeakTrace)
         (optPublicWalkSelectOrDefault prof cfg pubEnv blkPub op k plan) vs ls₂) m tr_tgt := by
-  rw [optPublicWalkSelectOrDefault.eq_def]
-  have hchkK : checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK = true := by
-    simpa only [checkPubTFlat] using hchk
+  rw [optPublicWalkSelectOrDefault_step]; simp only [dite_eq_ite]
+  have hchkK : checkPubTFlat (stepLetPub pubEnv op) blkPub k plan.seqK = true := hchk
   have defLet := fun (hEq : ∀ Δ, stepLetSelectOrDefaultSim prof cfg pubEnv pv op k plan Δ =
       stepLetDefaultSim prof pubEnv pv op k plan Δ) =>
     sim_let_default prof cfg σCal ih hbound hchkK hm hls
@@ -1570,8 +1640,8 @@ private theorem sim_optPublicWalkSelectOrDefault (prof : DoitProfile) (cfg : Opt
                   (by
                     have hs0 := hstep Δ_rem
                     dsimp only [opSel, OpCode.leakEvents, List.nil_append] at hs0
-                    rw [hstepPre]; dsimp only [stepLetSelectOrDefaultSim, opSel]
-                    simp only [hsb, matchSelectCode, hpubC, hevc, hs0, ↓reduceIte]) hsim) hw
+                    rw [hstepPre]; dsimp only [stepLetSelectOrDefaultSim, opSel, matchSelectCode]
+                    simp only [hsb, hpubC, hevc, hs0, ↓reduceIte]) hsim) hw
       · have hpubF := Bool.eq_false_iff.mpr hpubC
         simp only [hpubF, Bool.false_eq_true, ↓reduceIte]
         exact defLet fun _ => by
@@ -1601,7 +1671,7 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
     wpGen (ObsSem.ctDefault prof) (Γ.mapLeak σCal) Q X
       (denote Val (ContG LeakTrace) (optPublicWalkLetRest prof cfg pubEnv blkPub op k plan) vs ls₂)
       m tr_tgt := by
-  rw [optPublicWalkLetRest.eq_def]
+  rw [optPublicWalkLetRest_step]; simp only [dite_eq_ite]
   have fallback := fun (hEq : ∀ Δ, stepLetRestSim prof cfg pubEnv blkPub pv op k plan Δ =
       stepLetSelectOrDefaultSim prof cfg pubEnv pv op k plan Δ) =>
     sim_optPublicWalkSelectOrDefault prof cfg σCal R Q X ih op k hbound plan
@@ -1649,8 +1719,7 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
                     (checkPubTFlat (markArgPublic (stepLetPub pubEnv opB) (.var 0 : Arg K .bool))
                       blkPub T plan.seqK.branchT &&
                      checkPubTFlat (markArgPublic (stepLetPub pubEnv opB) (.var 0 : Arg K .bool))
-                      blkPub F plan.seqK.branchE) = true := by
-                  simpa only [checkPubTFlat] using hchk
+                      blkPub F plan.seqK.branchE) = true := hchk
                 rw [hpubEq] at hc1; exact Bool.and_eq_true _ _ |>.mp hc1
               rw [denote_let_eq] at hw; dsimp only [opB, denoteArgs] at hw
               cases hda : denoteArg vs a with
@@ -1732,7 +1801,7 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
             · have hnof := Bool.eq_false_iff.mpr hno
               simp only [T', F', hnof, Bool.false_eq_true, ↓reduceIte]
               have hchkK : checkPubTFlat (stepLetPub pubEnv op) blkPub (.jnz c T F)
-                  plan.seqK = true := by simpa only [checkPubTFlat] using hchk
+                  plan.seqK = true := hchk
               exact sim_let_default prof cfg σCal ih hbound hchkK hm hls
                 (fun Δ => by
                   rw [hstepPre]; dsimp only [stepLetRestSim]
@@ -1746,6 +1815,17 @@ private theorem sim_optPublicWalkLetRest (prof : DoitProfile) (cfg : OptPublicCf
     simp only [hscf, Bool.false_eq_true, ↓reduceIte]
     exact fallback fun _ => by
       dsimp only [stepLetRestSim]; simp only [hscf, Bool.false_eq_true, ↓reduceIte]
+
+private theorem optPublicWalkBlocks_cons {rs : List Ty} {ts : List Ty} {sig : List (List Ty)}
+    (prof : DoitProfile) (cfg : OptPublicCfg) (pubAmb : List Bool) (blkPubGrp : List (List Bool))
+    (m₀ : List Bool) (msTail : List (List Bool)) (body : TFlat rs) (bs : TBlocks rs sig)
+    (bp₀ : PubPlan) (bpTail : PubPlanB) :
+    optPublicWalkBlocks prof cfg pubAmb blkPubGrp (m₀ :: msTail)
+      (.cons (ts := ts) body bs) (.cons bp₀ bpTail) =
+      .cons (optPublicWalk prof cfg (pushMask ts m₀ pubAmb) blkPubGrp body bp₀)
+        (optPublicWalkBlocks prof cfg pubAmb blkPubGrp msTail bs bpTail) := by
+  delta optPublicWalkBlocks optPublicWalk optPublicWalk._mutual
+  exact WellFounded.Nat.fix_eq _ _ _
 
 private theorem sim_optPublicWalkBlocks (prof : DoitProfile) (cfg : OptPublicCfg)
     (σCal : Sym → LeakTrace → LeakTrace) {Γ : WpEnvG LeakTrace} {rs : List Ty}
@@ -1766,14 +1846,14 @@ private theorem sim_optPublicWalkBlocks (prof : DoitProfile) (cfg : OptPublicCfg
       (buildGroupJs₁ (OptOblig prof cfg σCal R) pubAmb blkPubGrp vsAmb benvGrp bodies bp ms Js₂)
   | _, .nil, _, _, _, (), _, _, _ => trivial
   | _, .cons (ts := ts) body bs, hbB, bp, ms, (J₂, Js₂), hlen, hchkB, hcl₂ => by
-    rw [optPublicWalkBlocks.eq_def] at hcl₂
     cases ms with
     | nil => cases hlen
     | cons m₀ msTail =>
       cases bp with
       | nil => nomatch hchkB
       | cons bp₀ bpTail =>
-        unfold checkPubTBlocks at hchkB; simp only [Bool.and_eq_true] at hchkB
+        rw [optPublicWalkBlocks_cons] at hcl₂
+        dsimp only [checkPubTBlocks] at hchkB; simp only [Bool.and_eq_true] at hchkB
         dsimp only [List.headD, List.tail, denoteB, ClosedG] at hcl₂
         rcases hcl₂ with ⟨hhead₂, htail₂⟩
         have hbBody : nodeCountTFlat body ≤ fuel := by dsimp only [nodeCountTBlocks] at hbB; omega
@@ -1787,6 +1867,64 @@ private theorem sim_optPublicWalkBlocks (prof : DoitProfile) (cfg : OptPublicCfg
             (pushTup xs vsAmb) pvIn hmIn benvGrp ls₁Grp ls₂Grp hlsGrp m' tr_src tr_tgt
             hcbsB hw_b)
 
+private theorem optPublicWalk_step (prof : DoitProfile) (cfg : OptPublicCfg)
+    (pubEnv : List Bool) (blkPub : List (List Bool)) {rs : List Ty}
+    (tf : TFlat rs) (plan : PubPlan) :
+    optPublicWalk prof cfg pubEnv blkPub tf plan =
+      match tf with
+      | .let_ op k => optPublicWalkLetRest prof cfg pubEnv blkPub op k plan
+      | .roAddr sym k => .roAddr sym (optPublicWalk prof cfg (true :: pubEnv) blkPub k plan.seqK)
+      | .fnAddr sym k => .fnAddr sym (optPublicWalk prof cfg (true :: pubEnv) blkPub k plan.seqK)
+      | .load t a k =>
+        if _ : cfg.ctScan then
+          match matchCtScanRoot? prof pubEnv t a k plan with
+          | some (idx, numEntries, pubFinal, planFinal, _, ⟨kFinal, _⟩) =>
+            let kFinal' := optPublicWalk prof cfg pubFinal blkPub kFinal planFinal
+            let dropK := 4 * (numEntries - 1)
+            if _ : noVarRangeTFlat 1 dropK kFinal' then
+              emitIndexedLoad t a idx numEntries (collapseTFlat 1 dropK kFinal')
+            else
+              .load t a
+                (optPublicWalk prof cfg (false :: markArgPublic pubEnv a) blkPub k plan.seqK)
+          | none =>
+            .load t a (optPublicWalk prof cfg (false :: markArgPublic pubEnv a) blkPub k plan.seqK)
+        else
+          .load t a (optPublicWalk prof cfg (false :: markArgPublic pubEnv a) blkPub k plan.seqK)
+      | .store v a k =>
+        .store v a (optPublicWalk prof cfg (markArgPublic pubEnv a) blkPub k plan.seqK)
+      | .call f bs (hint := h) args k =>
+        .call f bs (hint := h) args
+          (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
+      | .callTable tbl bs idx args k =>
+        .callTable tbl bs idx args
+          (optPublicWalk prof cfg (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK)
+      | .callInd fn bs args k =>
+        .callInd fn bs args
+          (optPublicWalk prof cfg (pushRepeatedBool bs false (markArgPublic pubEnv fn))
+            blkPub k plan.seqK)
+      | .stackalloc sz al ts body k =>
+        .stackalloc sz al ts (optPublicWalk prof cfg (false :: pubEnv) [[]] body plan.branchT)
+          (optPublicWalk prof cfg (pushRepeatedBool ts false pubEnv) blkPub k plan.branchE)
+      | .jnz c t e =>
+        let pubEnv' := markArgPublic pubEnv c
+        .jnz c (optPublicWalk prof cfg pubEnv' blkPub t plan.branchT)
+          (optPublicWalk prof cfg pubEnv' blkPub e plan.branchE)
+      | .jump j args => .jump j args
+      | .ret vs => .ret vs
+      | .exit f args => .exit f args
+      | .hlt => .hlt
+      | .group (sig := sig) bodies k =>
+        let grp := unpackGroupPlan sig plan
+        let blkPub' := pushTypes grp.1 blkPub
+        .group (optPublicWalkBlocks prof cfg pubEnv blkPub' grp.1 bodies grp.2.1)
+          (optPublicWalk prof cfg pubEnv blkPub' k grp.2.2) := by
+  conv => lhs; delta optPublicWalk optPublicWalk._mutual; rw [WellFounded.Nat.fix_eq]
+  conv => rhs; delta optPublicWalk optPublicWalkLetRest optPublicWalkBlocks
+  generalize hM : @optPublicWalk._mutual prof cfg rs = mutFn
+  delta optPublicWalk._mutual at hM
+  dsimp only; rw [hM]
+  cases tf <;> rfl
+
 private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
     (σCal : Sym → LeakTrace → LeakTrace) {Γ : WpEnvG LeakTrace} (hΓ : Γ.CtWf) {rs : List Ty}
     (R : LeakTrace → LeakTrace → Prop) :
@@ -1799,19 +1937,18 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
   | succ fuel ih =>
     intro Q X tf hfuel plan pubEnv blkPub hchk vs pv hm benv ls₁ ls₂ hls m tr_src tr_tgt hcbs hw
     let ih0 := ih Q X
-    rw [optPublicWalk.eq_def]
+    rw [optPublicWalk_step]
     cases tf with
     | let_ op k =>
       dsimp only
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       exact sim_optPublicWalkLetRest prof cfg σCal R Q X ih0 op k hbK plan pubEnv blkPub
         hchk vs pv hm benv ls₁ ls₂ hls m tr_src tr_tgt (fun _ => rfl) hcbs hw
-    | roAddr _ _ | fnAddr _ _ => dsimp only; exact False.elim hw
+    | roAddr _ _ | fnAddr _ _ => exact False.elim hw
     | load t a k =>
-      dsimp only
+      dsimp only; simp only [dite_eq_ite]
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
-      have hchkK : checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK = true := by
-        simpa only [checkPubTFlat] using hchk
+      have hchkK : checkPubTFlat (false :: markArgPublic pubEnv a) blkPub k plan.seqK = true := hchk
       have defLoad := fun hEq => sim_load_default prof cfg σCal ih0 hbK hchkK hm hls hEq hcbs hw
       by_cases hcs : cfg.ctScan = true
       · simp only [hcs, ↓reduceIte]
@@ -1879,8 +2016,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
           rw [hda] at hw; rcases hw with ⟨hok, hk⟩
           change wpGen (ObsSem.ctDefault prof) Γ (PostOf R Q) (XPostOf R X) _ _
             (tr_src ++ [.store _ a'.val]) at hk
-          have hchkK : checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK = true := by
-            simpa only [checkPubTFlat] using hchk
+          have hchkK : checkPubTFlat (markArgPublic pubEnv a) blkPub k plan.seqK = true := hchk
           refine ⟨hok, ?_⟩
           change wpGen (ObsSem.ctDefault prof) _ _ _ _ _ (tr_tgt ++ [.store _ a'.val])
           exact ih0 k hbK plan.seqK (markArgPublic pubEnv a) blkPub hchkK vs
@@ -1911,7 +2047,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
             (fun _ _ Δ ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩)
             (fun _ _ _ _ Δ ⟨he, hx⟩ => ⟨Δ, rfl, he, hx⟩) hspB
         have hchkK : checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK = true :=
-          by simpa only [checkPubTFlat] using hchk
+          hchk
         refine ⟨P_tgt, E_tgt, hsp_tgt, ?_, ?_⟩
         · rintro r_cal m₁ _ ⟨Δ_cal, rfl, hretCal, hp⟩
           simp only [tr_c_src, tr_c_tgt, List.append_assoc, List.singleton_append] at hp ⊢
@@ -1952,7 +2088,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
               (fun _ _ Δ ⟨hr, hp⟩ => ⟨Δ, rfl, hr, hp⟩)
               (fun _ _ _ _ Δ ⟨he, hx⟩ => ⟨Δ, rfl, he, hx⟩) hspB
           have hchkK : checkPubTFlat (pushRepeatedBool bs false pubEnv) blkPub k plan.seqK = true :=
-            by simpa only [checkPubTFlat] using hchk
+            hchk
           refine ⟨f, hf, P_tgt, E_tgt, hsp_tgt, ?_, ?_⟩
           · rintro r_cal m₁ _ ⟨Δ_cal, rfl, hretCal, hp⟩
             have heq_s : tr_c_src ++ Δ_cal =
@@ -1990,7 +2126,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       have hchkP : checkPubTFlat (false :: pubEnv) [[]] body plan.branchT = true ∧
           checkPubTFlat (pushRepeatedBool ts false pubEnv) blkPub k plan.branchE = true :=
-        Bool.and_eq_true _ _ |>.mp (by simpa only [checkPubTFlat] using hchk)
+        Bool.and_eq_true _ _ |>.mp (hchk)
       dsimp only [denote, wpGen, ObsSem.ctDefault] at hw ⊢
       refine ⟨hw.1, fun p bs hal hlen m_all hm_all done₂ hdone₂ => ?_⟩
       let benvB : BlockSyntaxEnv rs := .done ts k plan.branchE pubEnv blkPub pv benv
@@ -2033,7 +2169,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
         rw [hdc] at hw
         have hchkPair : checkPubTFlat (markArgPublic pubEnv c) blkPub t plan.branchT = true ∧
             checkPubTFlat (markArgPublic pubEnv c) blkPub e plan.branchE = true :=
-          Bool.and_eq_true _ _ |>.mp (by simpa only [checkPubTFlat] using hchk)
+          Bool.and_eq_true _ _ |>.mp (hchk)
         refine ⟨fun hc1 => ?_, fun hc0 => ?_⟩
         · have hmc : EnvMatchesPub (markArgPublic pubEnv c) (markArgPubVal pv c true) vs := by
             simpa [hc1] using hm.markArg hdc
@@ -2061,8 +2197,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
               hl₂, hres, hmask, hmA, hstep⟩ := hls.resolve j hl₁
           rw [hl₂]
           have hchkJ : checkJumpArgsPub pubEnv args bMask = true := by
-            have hc0 : checkJumpArgsPub pubEnv args ((listGet? blkPub j).getD []) = true := by
-              simpa only [checkPubTFlat] using hchk
+            have hc0 : checkJumpArgsPub pubEnv args ((listGet? blkPub j).getD []) = true := hchk
             rwa [← hmask] at hc0
           dsimp only [wpGen, ObsSem.ctDefault] at hw ⊢
           exact hstep (vals args') m tr_src hw (pushJumpPubVals pv args bMask pvA)
@@ -2088,7 +2223,7 @@ private theorem sim_optPublicWalk_fuel (prof : DoitProfile) (cfg : OptPublicCfg)
       have hbK : nodeCountTFlat k ≤ fuel := by dsimp only [nodeCountTFlat] at hfuel; omega
       rw [denote_group_eq] at hw ⊢; dsimp only [wpGen] at hw ⊢
       intro Js₂ hcl₂
-      have hv := unpackGroupPlan_valid (by simpa only [checkPubTFlat] using hchk)
+      have hv := unpackGroupPlan_valid (hchk)
       let masks := (unpackGroupPlan sig plan).1
       let bsPlan := (unpackGroupPlan sig plan).2.1
       let kPlan := (unpackGroupPlan sig plan).2.2

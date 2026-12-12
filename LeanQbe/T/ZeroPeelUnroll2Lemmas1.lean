@@ -975,17 +975,29 @@ private theorem checkTrueArm2_shiftLabels {rs : List Ty} (is32 ivIsSecond : Bool
     (tf : TFlat rs) → (env : Array Sym2) →
     checkTrueArm2 is32 ivIsSecond tAcc env tf = true →
     checkTrueArm2 is32 ivIsSecond tAcc env (shiftLabelsTFlat 1 1 tf) = true
-  | .let_ _ k, _, h => by
-    rw [shiftLabelsTFlat.eq_def]; dsimp only
-    rw [checkTrueArm2_let, Bool.and_eq_true] at h ⊢
+  | .let_ op k, _, h => by
+    have hs : shiftLabelsTFlat 1 1 (.let_ op k) = .let_ op (shiftLabelsTFlat 1 1 k) := by
+      delta TFlatShiftKit.shiftLabelsTFlat TFlatShiftKit.shiftLabelsTFlat._mutual
+      exact WellFounded.Nat.fix_eq _ _ _
+    rw [hs]; rw [checkTrueArm2_let, Bool.and_eq_true] at h ⊢
     exact ⟨h.1, checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h.2⟩
-  | .load _ _ k, _, h => by
-    rw [shiftLabelsTFlat.eq_def]; dsimp only
-    rw [checkTrueArm2_load] at h ⊢; exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
-  | .store _ _ k, _, h => by
-    rw [shiftLabelsTFlat.eq_def]; dsimp only
-    rw [checkTrueArm2_store] at h ⊢; exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
-  | .jump 0 _, _, h => by rw [shiftLabelsTFlat.eq_def]; exact h
+  | .load t a k, _, h => by
+    have hs : shiftLabelsTFlat 1 1 (.load t a k) = .load t a (shiftLabelsTFlat 1 1 k) := by
+      delta TFlatShiftKit.shiftLabelsTFlat TFlatShiftKit.shiftLabelsTFlat._mutual
+      exact WellFounded.Nat.fix_eq _ _ _
+    rw [hs]; rw [checkTrueArm2_load] at h ⊢
+    exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
+  | .store v a k, _, h => by
+    have hs : shiftLabelsTFlat 1 1 (.store v a k) = .store v a (shiftLabelsTFlat 1 1 k) := by
+      delta TFlatShiftKit.shiftLabelsTFlat TFlatShiftKit.shiftLabelsTFlat._mutual
+      exact WellFounded.Nat.fix_eq _ _ _
+    rw [hs]; rw [checkTrueArm2_store] at h ⊢
+    exact checkTrueArm2_shiftLabels is32 ivIsSecond tAcc k _ h
+  | .jump 0 args, _, h => by
+    have hs : shiftLabelsTFlat (rs := rs) 1 1 (.jump 0 args) = .jump 0 args := by
+      delta TFlatShiftKit.shiftLabelsTFlat TFlatShiftKit.shiftLabelsTFlat._mutual
+      exact WellFounded.Nat.fix_eq _ _ _
+    rw [hs]; exact h
   | .jump (_ + 1) _, _, h | .call _ _ _ _ _, _, h | .jnz _ _ _, _, h | .ret _, _, h
   | .exit _ _, _, h | .hlt, _, h | .group _ _, _, h => by cases h
 

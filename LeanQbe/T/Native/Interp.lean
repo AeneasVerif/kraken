@@ -69,6 +69,47 @@ termination_by outsSpec.size - i
 
 /-! ## 2. Output Read-Back Lemmas & `interpFlatCallBA_eq_interpFlatCall` -/
 
+private theorem readOutsMemLoop_step (m : Mem 64)
+    (scrBufs : List (BitVec 64 × List UInt8)) (outsSpec : Array (Nat × Nat))
+    (i : Nat) (acc : NativeOutputs) :
+    readOutsMemLoop m scrBufs outsSpec i acc =
+      if h : i < outsSpec.size then
+        match m.loadBytes (scrBufs.getD outsSpec[i].1 (0#64, [])).1 outsSpec[i].2 with
+        | some bs => readOutsMemLoop m scrBufs outsSpec (i + 1) (acc.push bs)
+        | none => none
+      else some acc := by
+  delta readOutsMemLoop readOutsMemLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem readSlicesLoop_step (arena : ArenaMem) (numInputs : Nat)
+    (reads : Array (Nat × Nat × Nat)) (i : Nat) (acc : Array ByteArray) :
+    readSlicesLoop arena numInputs reads i acc =
+      if h : i < reads.size then
+        let (j, off, len) := reads[i]
+        match arena.regions[numInputs + j]? with
+        | none => none
+        | some (_, ba) =>
+          if _ : off + len ≤ ba.size then
+            let slice := if len == 0 then ByteArray.empty else ba.extract off (off + len)
+            readSlicesLoop arena numInputs reads (i + 1) (acc.push slice)
+          else none
+      else some acc := by
+  delta readSlicesLoop readSlicesLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
+private theorem readOutsLoop_step (arena : ArenaMem) (numInputs : Nat)
+    (outsSpec : Array (Nat × Nat)) (i : Nat) (acc : NativeOutputs) :
+    readOutsLoop arena numInputs outsSpec i acc =
+      if h : i < outsSpec.size then
+        let (j, len) := outsSpec[i]
+        match arena.regions[numInputs + j]? with
+        | none => none
+        | some (_, ba) =>
+          if _ : len ≤ ba.size then
+            let bs := if len == 0 then [] else (ba.extract 0 len).data.toList
+            readOutsLoop arena numInputs outsSpec (i + 1) (acc.push bs)
+          else none
+      else some acc := by
+  delta readOutsLoop readOutsLoop._unary; exact WellFounded.Nat.fix_eq _ _ _
+
 private theorem readOutsMemLoop_eq_of_arenaReads (m : Mem 64)
     (scrBufs : List (BitVec 64 × List UInt8)) (outsSpec : Array (Nat × Nat))
     (outs : NativeOutputs) (hreads : ArenaReadsOuts m scrBufs outsSpec outs)
@@ -78,7 +119,7 @@ private theorem readOutsMemLoop_eq_of_arenaReads (m : Mem 64)
       acc[k]'(by omega) = outs[k]'(hreads.1 ▸ by omega)) :
     readOutsMemLoop m scrBufs outsSpec i acc = some outs := by
   by_cases hilt : i < outsSpec.size
-  · rw [readOutsMemLoop.eq_def, dite_true_of hilt]
+  · rw [readOutsMemLoop_step, dite_true_of hilt]
     have hload := hreads.2 i hilt
     rw [hload]
     dsimp only
@@ -92,7 +133,7 @@ private theorem readOutsMemLoop_eq_of_arenaReads (m : Mem 64)
       rw [dite_false_of (by omega)]
   · have heq : i = outsSpec.size := by omega
     subst heq
-    rw [readOutsMemLoop.eq_def, dite_false_of hilt, Option.some.injEq]
+    rw [readOutsMemLoop_step, dite_false_of hilt, Option.some.injEq]
     apply Array.ext
     · rw [hacc_sz, hreads.1]
     · intro k hk1 _
@@ -117,7 +158,7 @@ private theorem readOutsMemLoop_spec (m : Mem 64)
           some (outs[k]'(by omega))) := by
   by_cases hilt : i < outsSpec.size
   · have hstep := hres
-    rw [readOutsMemLoop.eq_def, dite_true_of hilt] at hstep
+    rw [readOutsMemLoop_step, dite_true_of hilt] at hstep
     cases hload : m.loadBytes (scrBufs.getD outsSpec[i].1 (0#64, [])).1 outsSpec[i].2 with
     | none => rw [hload] at hstep; cases hstep
     | some bs =>
@@ -135,7 +176,7 @@ private theorem readOutsMemLoop_spec (m : Mem 64)
         · exact hsuff k hk (by omega)
   · have heq : i = outsSpec.size := by omega
     subst heq
-    rw [readOutsMemLoop.eq_def, dite_false_of hilt, Option.some.injEq] at hres
+    rw [readOutsMemLoop_step, dite_false_of hilt, Option.some.injEq] at hres
     subst hres
     exact ⟨hacc, (fun _ _ => rfl), (fun _ _ _ => by omega)⟩
 termination_by outsSpec.size - i
@@ -164,7 +205,7 @@ private theorem readSlicesLoop_outs_eq_readOutsLoop (arena : ArenaMem) (numInput
   by_cases hilt : i < outsSpec.size
   · have hilt' : i < reads.size := by omega
     have hget_r : reads[i] = (outsSpec[i].1, 0, outsSpec[i].2) := Array.getElem_map ..
-    rw [readSlicesLoop.eq_def, readOutsLoop.eq_def]
+    rw [readSlicesLoop_step, readOutsLoop_step]
     rw [dite_true_of hilt', dite_true_of hilt]
     dsimp only
     rw [hget_r]
@@ -177,7 +218,7 @@ private theorem readSlicesLoop_outs_eq_readOutsLoop (arena : ArenaMem) (numInput
         rw [Nat.zero_add]
       by_cases hlen : outsSpec[i].2 ≤ ba.size
       · have hlen0 : 0 + outsSpec[i].2 ≤ ba.size := by omega
-        rw [ite_true_of hlen0, ite_true_of hlen]
+        rw [dite_true_of hlen0, dite_true_of hlen]
         have hel :
             (if outsSpec[i].2 == 0 then ByteArray.empty
               else ba.extract 0 (0 + outsSpec[i].2)).data.toList =
@@ -194,9 +235,9 @@ private theorem readSlicesLoop_outs_eq_readOutsLoop (arena : ArenaMem) (numInput
         exact readSlicesLoop_outs_eq_readOutsLoop arena numInputs outsSpec (i + 1) (by omega)
           _ _ hpush
       · have hlen0 : ¬ (0 + outsSpec[i].2 ≤ ba.size) := by omega
-        rw [ite_false_of hlen0, ite_false_of hlen]; rfl
+        rw [dite_false_of hlen0, dite_false_of hlen]; rfl
   · have hilt' : ¬ i < reads.size := by omega
-    rw [readSlicesLoop.eq_def, readOutsLoop.eq_def]
+    rw [readSlicesLoop_step, readOutsLoop_step]
     rw [dite_false_of hilt', dite_false_of hilt]
     simp [hacc]
 termination_by outsSpec.size - i
@@ -1178,7 +1219,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
       rw [hkm, hrunk]
   | stackalloc _ _ _ _ _ => cases hno
   | jnz c t e =>
-    simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno
+    dsimp only [TFlat.noStackAlloc] at hno; simp only [Bool.and_eq_true] at hno
     dsimp only [denote] at hwp
     tflat_wp_arg hc dc : denoteArg vs c
     cases hval : dc.val with
@@ -1215,7 +1256,7 @@ private theorem specInterpFlat_exists_of_wp (fm : FlatModule) (Γ : Env)
     dsimp only [specInterpFlat]; rw [specEvalArgs_of_denoteArgs hargs]
   | hlt => exact False.elim hwp
   | group bodies k =>
-    simp only [TFlat.noStackAlloc, Bool.and_eq_true] at hno
+    dsimp only [TFlat.noStackAlloc] at hno; simp only [Bool.and_eq_true] at hno
     dsimp only [denote, wp] at hwp
     let frame := specGroupFrame bodies vs
     let Js := mkTermJs fm Q X bodies (frame :: ls_i) vs
@@ -1240,7 +1281,7 @@ private theorem closed_of_mkTermJs (fm : FlatModule) (Γ : Env) (hCalls : CallsT
     Closed Γ Q X (denoteB Val Cont bodies vs ls_d') (mkTermJs fm Q X bodies frame_ls vs)
   | [], .nil, _ => trivial
   | _ :: _, .cons b bs, hno => by
-    simp only [TBlocks.noStackAlloc, Bool.and_eq_true] at hno
+    dsimp only [TBlocks.noStackAlloc] at hno; simp only [Bool.and_eq_true] at hno
     dsimp only [denoteB, Closed, mkTermJs, mkFrameJs]
     refine ⟨fun xs m' hwp_b => ?_,
       closed_of_mkTermJs fm Γ hCalls Q X frame_ls vs ls_d' hrel bs hno.2⟩
