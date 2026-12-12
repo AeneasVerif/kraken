@@ -51,15 +51,17 @@ public theorem eval_step_ge2_int_wp (Γ : Env)
     (hspec : intEvalStepSpec (work, unit, w, allow_cert, ()) mem Q X) :
     Func.wp Γ crp_int_eval_step_body (work, unit, w, allow_cert, ()) mem Q X := by
   rcases hspec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut,
-    R, hm, hwf, hideal, hQ⟩
+    R, hs⟩
+  rcases hs with ⟨hm, hwf, hideal, hQ⟩
   refine func_wp_eval_step_ge2_renameCalls Γ work unit w allow_cert mem Q X hopGe2 ?_
   refine intRpnKit.eval_step_ge2_wp (fun s => Γ (bv64ToIntSym s)) (int_has_opAddSub hAdd)
     (int_has_opNeg hNeg) (int_has_mulSlices hMul) (int_has_opPow hPow)
     work unit w allow_cert mem Q X hopGe2
-    ⟨hdr, ⟨pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut⟩, R, hm, hwf,
-      (intRpnKit_ideal_iff _ _).mpr hideal,
-      fun r hdr' st' m' hm' hpost => hQ r hdr' st'.pool st'.tmon st'.tcoef st'.tmpMon st'.tmpCoef
-        st'.ix st'.ix2 st'.bnPool st'.bnA st'.bnB st'.bnOut m' hm' fun hr => ?_⟩
+    ⟨hdr, ⟨pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut⟩, R,
+      hm, hwf, (intRpnKit_ideal_iff _ _).mpr hideal,
+      fun r hdr' st' m' hm' hpost =>
+        hQ r hdr' st'.pool st'.tmon st'.tcoef st'.tmpMon st'.tmpCoef
+          st'.ix st'.ix2 st'.bnPool st'.bnA st'.bnB st'.bnOut m' hm' fun hr => ?_⟩
   obtain ⟨hwf', hideal', hext', hrpn⟩ := hpost hr
   exact ⟨hwf', (intRpnKit_ideal_iff _ _).mp hideal', hext', fun h0 =>
     ⟨(hrpn h0).1, fun {α : Type} [inst : CommRing α] ctx => by

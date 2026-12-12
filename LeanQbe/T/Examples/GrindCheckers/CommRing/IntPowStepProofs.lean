@@ -23,9 +23,10 @@ open Lean.Grind LeanQbe.T
 public theorem crp_int_pow_step_wp (Γ : Env)
     (hMul : Γ.Has "crp_int_mul_slices" intMulSlicesSpec) :
     ∀ xs m Q X, intPowStepSpec xs m Q X → Func.wp Γ crp_int_pow_step_body xs m Q X := by
-  rintro ⟨work, unit, e, ⟨⟩⟩ mem Q X
-    ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut, R,
-      hm, hwf, hideal, hePos, hrBnd, hcBnd, hQ⟩
+  rintro ⟨work, unit, e, ⟨⟩⟩ mem Q X hspec
+  rcases hspec with ⟨hdr, pool, tmon, tcoef, tmpMon, tmpCoef, ix, ix2, bnPool, bnA, bnB, bnOut,
+    R, hs⟩
+  rcases hs with ⟨hm, hwf, hideal, hePos, hrBnd, hcBnd, hQ⟩
   refine func_wp_of_renameCalls bv64ToIntSym Γ crp_bv64_pow_step_body crp_int_pow_step_body
     (work, unit, e, ()) mem Q X rfl ?_
   refine intRpnKit.pow_step_wp (fun s => Γ (bv64ToIntSym s)) (int_has_mulSlices hMul)

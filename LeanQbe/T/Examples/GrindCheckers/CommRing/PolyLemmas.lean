@@ -19,7 +19,7 @@ Pure ring-level lemmas (`<= std3`) used directly by `Bv64Proofs` and `IntProofs`
 
 set_option autoImplicit false
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -89,7 +89,7 @@ theorem polySlice_prefix {tmon tmon' tcoef tcoef' : List (BitVec 64)} {top base 
   rw [list_take_drop_prefix hmPref hb hm1 hm2, list_take_drop_prefix hcPref hb hc1 hc2]
 
 /-- Map a list of index words `ixs` to term pairs `(tmon[base + idx], tcoef[base + idx])`. -/
-def gatherTerms (tmon tcoef : List (BitVec 64)) (base : Nat) (ixs : List (BitVec 64)) :
+@[expose] def gatherTerms (tmon tcoef : List (BitVec 64)) (base : Nat) (ixs : List (BitVec 64)) :
     List (BitVec 64 × BitVec 64) :=
   ixs.map fun idx => (tmon.getD (base + idx.toNat) 0#64, tcoef.getD (base + idx.toNat) 0#64)
 
@@ -132,65 +132,7 @@ theorem pow_sq_mul_step {α : Type} [CommSemiring α] (res cur : α) (e : Nat) :
   · simp only [hodd, ↓reduceIte]
     congr 1; congr 1; omega
 
-/-! ## 3. Profile A (`BitVec 64`) Algebraic Step Lemmas -/
-
-theorem polyDenA_mul_term (ctx : Context (BitVec 64)) (pool : List (BitVec 64))
-    (ma ca : BitVec 64) (bs prod : List (BitVec 64 × BitVec 64))
-    (hlen : prod.length = bs.length)
-    (hmatch : ∀ j (hj : j < bs.length),
-      (prod[j]'(by omega)).2 = ca * (bs[j]'hj).2 ∧
-      monWordsDen ctx (monSlice pool (prod[j]'(by omega)).1.toNat) =
-        monWordsDen ctx (monSlice pool ma.toNat) *
-          monWordsDen ctx (monSlice pool (bs[j]'hj).1.toNat)) :
-    polyDenA ctx pool prod =
-      (ca * monWordsDen ctx (monSlice pool ma.toNat)) * polyDenA ctx pool bs := by
-  induction bs generalizing prod with
-  | nil =>
-    cases prod with
-    | nil => simp [polyDenA]
-    | cons _ _ => simp at hlen
-  | cons b bt ih =>
-    cases prod with
-    | nil => simp at hlen
-    | cons p pt =>
-      have h0 := hmatch 0 (by simp)
-      simp only [List.getElem_cons_zero] at h0
-      have htail := ih pt (by simp at hlen; omega) fun j hj => by
-        exact hmatch (j + 1) (by simp; omega)
-      simp only [polyDenA]
-      rw [htail, h0.1, h0.2]
-      rw [Semiring.left_distrib]
-      congr 1
-      rw [Semiring.mul_assoc, Semiring.mul_assoc]
-      congr 1
-      rw [← Semiring.mul_assoc b.2, CommSemiring.mul_comm b.2, Semiring.mul_assoc]
-
-/-! ## 4. Profile B (`[CommRing α]`) Algebraic Step Lemmas -/
-
-theorem polyDenB_neg_map {α : Type} [CommRing α] (ctx : Context α)
-    (pool bnPool : List (BitVec 64))
-    (a b : List (BitVec 64 × BitVec 64))
-    (hlen : b.length = a.length)
-    (hmatch : ∀ j (hj : j < a.length),
-      (b[j]'(by omega)).1 = (a[j]'hj).1 ∧
-      coefVal bnPool (b[j]'(by omega)).2 = - coefVal bnPool (a[j]'hj).2) :
-    polyDenB ctx pool bnPool b = - polyDenB ctx pool bnPool a := by
-  induction a generalizing b with
-  | nil =>
-    cases b with
-    | nil => simp [polyDenB, AddCommGroup.neg_zero]
-    | cons _ _ => simp at hlen
-  | cons x xt ih =>
-    cases b with
-    | nil => simp at hlen
-    | cons y yt =>
-      have h0 := hmatch 0 (by simp)
-      simp only [List.getElem_cons_zero] at h0
-      have htail := ih yt (by simp at hlen; omega) fun j hj => by
-        exact hmatch (j + 1) (by simp; omega)
-      simp only [polyDenB, h0.1, h0.2, htail, IntModule.neg_zsmul, AddCommGroup.neg_add]
-
-/-! ## 5. Multi-Expression Stream Slicing Lemmas (`probBA` ↔ `wordStream`) -/
+/-! ## 3. Multi-Expression Stream Slicing Lemmas (`probBA` ↔ `wordStream`) -/
 
 theorem probBody_wordStream (ps : List (BitVec 64)) :
     probBody (wordStream ps) = wordStream (ps.drop 2) := by
@@ -216,25 +158,7 @@ theorem denoteHeadExprK_wordStream {α : Type} [Ring α] (ctx : Context α)
   unfold denoteHeadExprK
   rw [hcons, low64_wordStream_cons, next64_wordStream_cons]
 
-theorem rpnLoopK_take {α : Type} [Ring α] (ctx : Context α) (len : Nat)
-    (cs : List (BitVec 64)) (hlen : len ≤ cs.length) (stk : List α) :
-    rpnLoopK ctx len (wordStream (cs.take len)) stk = rpnLoopK ctx len (wordStream cs) stk := by
-  induction len generalizing cs stk with
-  | zero => rfl
-  | succ k ih =>
-    cases cs with
-    | nil => simp at hlen
-    | cons w t =>
-      simp only [List.take_succ_cons]
-      change rpnLoopK ctx k (next64 (wordStream (w :: t.take k)))
-          (rpnStepK ctx (low64 (wordStream (w :: t.take k))) stk) =
-        rpnLoopK ctx k (next64 (wordStream (w :: t)))
-          (rpnStepK ctx (low64 (wordStream (w :: t))) stk)
-      rw [low64_wordStream_cons, low64_wordStream_cons,
-        next64_wordStream_cons, next64_wordStream_cons]
-      exact ih t (by simp at hlen; omega) _
-
-/-! ## 6. Compact `BitVec 64` Pointer & Arithmetic Lemmas (Zero `bv_omega`) -/
+/-! ## 4. Compact `BitVec 64` Pointer & Arithmetic Lemmas (Zero `bv_omega`) -/
 
 theorem bv64_ptr_add_k_unit (w u : BitVec 64) (c k : Nat) :
     w + BitVec.ofNat 64 (8 * c) + BitVec.ofNat 64 k * u * 8#64 =
@@ -294,21 +218,6 @@ theorem bv64_slot_idx_fast (c k : Nat) (sp : BitVec 64) (hc : c < 2000)
 theorem bv64_add_self_toNat (a : BitVec 64) (h : a.toNat < 2 ^ 63) :
     (a + a).toNat = a.toNat + a.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-
-theorem bv64_eq_toNat_of_not_lt {a b : BitVec 64} (hle : a.toNat ≤ b.toNat) (hnlt : ¬ a < b) :
-    a.toNat = b.toNat :=
-  Nat.le_antisymm hle (Nat.not_lt.mp fun h => hnlt (BitVec.lt_def.mpr h))
-
-theorem bv64_eq_of_not_lt_not_gt {a b : BitVec 64} (h1 : ¬ a < b) (h2 : ¬ b < a) : a = b :=
-  BitVec.eq_of_toNat_eq (Nat.le_antisymm
-    (Nat.not_lt.mp fun h => h2 (BitVec.lt_def.mpr h))
-    (Nat.not_lt.mp fun h => h1 (BitVec.lt_def.mpr h)))
-
-theorem bv64_lt_of_lt {a b : BitVec 64} (h : a < b) : a.toNat < b.toNat :=
-  BitVec.lt_def.mp h
-
-theorem bv64_toNat_eq_zero_of_eq {a : BitVec 64} (h : a = 0#64) : a.toNat = 0 := by
-  rw [h]; rfl
 
 theorem bv64_dec_measure {a b : BitVec 64} (hlt : a.toNat < b.toNat) :
     b.toNat - (a + 1#64).toNat < b.toNat - a.toNat := by
@@ -488,7 +397,7 @@ theorem hdr_set_noop (l : List (BitVec 64)) (k : Nat) (hk : k < l.length) :
 
 /-- `hdr'` agrees with `hdr` at `0` (`mtop`), `3` (`n_hyps`), `4` (`n_steps`), and all
 hypothesis/step slots (`256 + h`, `512 + h`, `768 + t`, `1280 + t`). -/
-def HdrPresCore (hdr hdr' : List (BitVec 64)) : Prop :=
+@[expose] def HdrPresCore (hdr hdr' : List (BitVec 64)) : Prop :=
   hdr'.getD 0 0#64 = hdr.getD 0 0#64 ∧
   hdr'.getD 3 0#64 = hdr.getD 3 0#64 ∧
   hdr'.getD 4 0#64 = hdr.getD 4 0#64 ∧
