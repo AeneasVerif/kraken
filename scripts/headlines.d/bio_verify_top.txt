@@ -1,0 +1,45 @@
+# One per line: <module to import> <fully qualified constant>.
+# Baochip-1x BIO Wave-3 Top-Level Composition: Layer L4 Datasheet Lift onto 11,849-FF qBioBdma &
+# stepBioBdmaClosedLoop, Layer L5 Firmware -> Layer L3 qPicoRv32 Refinement (incl. Kraken.RISCV
+# vertical chain), and L2/L6 BioSiliconStepEquiv Transfer Bridge (W3-C, 0 sorry, <= std3).
+
+# 1. Top-Level Datasheet & Security Lift on 11,849-FF qBioBdma & stepBioBdmaClosedLoop
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.axi_aw_bodge_word_and_page
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_bdma_protected_exclusion
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdmaSiliconWrap_trace_test_se_zero
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdmaSiliconWrap_bdma_protected_exclusion
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_top_page_always_gutter
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_sfr_config_bit6_bit7_quirk
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.stepBioBdmaClosedLoop_enSync_preserved
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.stepBioBdmaClosedLoop_imem_enabled_noninterference_step
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.stepBioBdmaClosedLoop_imem_enabled_noninterference
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_sfr_cfginfo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_alias_page_eq
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_irq_silicon_spec
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_irq_silicon_bug_witness
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_disabled_cores_cannot_op_fifo
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qBioBdma_top_datasheet_nonvacuous
+
+# 2. L2/L6 BioSiliconStepEquiv Transfer Bridge (Zero CEC/AIG/Solver Imports)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.unpackBioSiliconState_of_statesRelated
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.exists_related_bioQuartzInit
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.bioSiliconStepEquiv_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.bioSiliconClosedLoop_trace
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.bioSilicon_transfer_hyperproperty
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.siliconStep_inherits_top_props
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSiliconTransfer LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.bioSiliconStepEquiv_self_nonvacuous
+
+# 3. Layer L5 Firmware -> Fabricated 1,202-FF qPicoRv32 Hardware Refinement (incl. Kraken.RISCV)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreGpioBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_gpioPulseProg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreGpioBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_gpioPulse_blocks_without_quantum
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_bdmaFilterProg_allowed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_bdmaFilterProg_disallowed
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_bdmaFilterProg_unmapped
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_bdmaFilterProg
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_refines_bioCoreSteps_of_inv
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_fifoCore0Kernel
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_exec_fifoCore0_from_reset
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.qPicoRv32_l5_programs_nonvacuous
+
+# 4. Umbrella Summary (TopSummary)
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopSummary LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.bio_top_compose_nonvacuous
