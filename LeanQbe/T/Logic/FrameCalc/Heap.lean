@@ -39,7 +39,9 @@ private def normMemProj : Sym.DSimp.DSimproc := fun e => do
   let args := e.getAppArgs
   unless args.size ≥ info.numParams + 1 do return .rfl
   let mut st := args[info.numParams]!
-  while true do
+  let mut fuel := 64
+  while fuel > 0 do
+    fuel := fuel - 1
     let .fvar id := st | break
     let some v ← id.getValue? | break
     if v.isFVar || (← isConstructorApp v) then
@@ -119,6 +121,7 @@ partial def heapSpine (e : Expr) : List Name :=
 /-- Equality of two heap terms with the same spine: congruence, recursing into inner heaps,
 other arguments through `proveArgEq?` (E-graph, then solvers). -/
 partial def heapEq? (a b : Expr) : GrindContextM (Option Pf) := withCtx do
+  Core.checkSystem "framecalc.heap"
   if a == b then return some none
   let fa := a.getAppFn
   unless fa.isConst && fa == b.getAppFn && a.getAppNumArgs == b.getAppNumArgs do return none
@@ -177,6 +180,7 @@ def spatialHyps (mem : Expr) : GrindContextM (Array SpatialHyp) :=
       let mem ← Lean.Elab.Tactic.Grind.liftGrindM (normMemSym mem)
       let mut out : Array SpatialHyp := #[]
       for d in (← getLCtx) do
+        Core.checkSystem "framecalc.heap"
         if d.isImplementationDetail then continue
         let ty ← instantiateMVars d.type
         if ty.isAppOf ``LeanQbe.T.FC.contains && ty.getAppNumArgs ≥ 2 then

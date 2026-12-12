@@ -37,6 +37,7 @@ open LeanQbe.T.Native
 
 /-- Reduce `e` to WHNF in the Lean kernel and strip metadata. -/
 def kwhnf (cmd : String) (e : Lean.Expr) : MetaM Lean.Expr := do
+  Core.checkSystem cmd
   match Lean.Kernel.whnf (← getEnv) (← getLCtx) e with
   | .ok w => return w.consumeMData
   | .error _ => throwError "{cmd}: kernel reduction failed on{indentExpr e}"
@@ -218,6 +219,7 @@ def exprListOf (cmd what : String) (e : Lean.Expr) : MetaM (Array Lean.Expr) := 
   let mut cur ← kwhnf cmd e
   let mut acc : Array Lean.Expr := #[]
   while cur.isAppOfArity ``List.cons 3 do
+    Core.checkSystem cmd
     acc := acc.push (cur.getArg! 1)
     cur ← kwhnf cmd (cur.getArg! 2)
   unless cur.isAppOfArity ``List.nil 1 do

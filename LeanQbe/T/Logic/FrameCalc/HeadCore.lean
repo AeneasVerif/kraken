@@ -323,20 +323,25 @@ def headStepOnce (cfg : HeadStepConfig := {}) : TacticM Bool := do
   | .stuck => return false
   | .memFailed msg => throwError msg
 
-/-- Loop `headStepOnceRes` up to `fuel` steps, normalizing stopped goals once. -/
-partial def headStepsLoop (cfg : HeadStepConfig) (fuel : Nat) :
+private partial def headStepsLoopRef (cfg : HeadStepConfig) (fuelRef : IO.Ref Nat) :
     TacticM (Bool × Option String) := do
-  if fuel = 0 then return (false, none)
+  Core.checkSystem "c0_hsteps"
   let mut out : Array MVarId := #[]
   let mut anyProgressed := false
   let mut firstMemErr : Option String := none
   for g in ← getUnsolvedGoals do
     if ← g.isAssigned then continue
+    let rem ← fuelRef.get
+    if rem == 0 then
+      out := out.push (← FC.Head.normStoppedGoal g)
+      continue
+    Core.checkSystem "c0_hsteps"
     setGoals [g]
     match ← headStepOnceRes cfg with
     | .progressed =>
+      fuelRef.set (rem - 1)
       anyProgressed := true
-      let (_, subErr) ← headStepsLoop cfg (fuel - 1)
+      let (_, subErr) ← headStepsLoopRef cfg fuelRef
       if firstMemErr.isNone then firstMemErr := subErr
       out := out ++ (← getUnsolvedGoals)
     | .stuck => out := out.push (← FC.Head.normStoppedGoal g)
@@ -347,6 +352,14 @@ partial def headStepsLoop (cfg : HeadStepConfig) (fuel : Nat) :
       out := out.push (← FC.Head.normStoppedGoal g)
   setGoals out.toList
   return (anyProgressed, firstMemErr)
+
+/-- Loop `headStepOnceRes` up to `fuel` total steps across all branches, normalizing stopped
+goals once. -/
+def headStepsLoop (cfg : HeadStepConfig) (fuel : Nat) :
+    TacticM (Bool × Option String) := do
+  if fuel == 0 then return (false, none)
+  let fuelRef ← IO.mkRef fuel
+  headStepsLoopRef cfg fuelRef
 
 /-- Repeatedly run `headStepOnceRes` up to `fuel` steps, normalizing stopped goals once. -/
 def headSteps (cfg : HeadStepConfig := {}) (fuel : Nat := 10000) : TacticM Unit := do

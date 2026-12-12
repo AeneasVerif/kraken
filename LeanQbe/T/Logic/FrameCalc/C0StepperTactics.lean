@@ -1313,6 +1313,7 @@ public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit
   else
     pure {}
   while !todo.isEmpty && fuel > 0 do
+    Core.checkSystem "fsteps"
     fuel := fuel - 1
     let g := todo.head!
     todo := todo.tail!
@@ -1524,6 +1525,7 @@ private partial def unfoldSpecHead (ty : Expr) : MetaM Expr :=
   withTransparency .default do
     let mut cur := ty.cleanupAnnotations.headBeta
     for _ in [:16] do
+      Core.checkSystem "fcall"
       let fn := cur.getAppFn
       if cur.isForall || fn.isConstOf ``Exists || fn.isConstOf ``And ||
           fn.isConstOf ``ite || fn.isConstOf ``dite || fn.isConstOf ``LeanQbe.T.wp ||
@@ -1587,6 +1589,7 @@ private def mkSepEmpSimp? (fn lhs rhs : Expr) : MetaM (Option (Expr × Expr)) :=
   return none
 
 private partial def normSpatialPred (depth : Nat) (p0 : Expr) : MetaM (Expr × Option Expr) := do
+  Core.checkSystem "fcall"
   let p := etaReduceMemLam p0.cleanupAnnotations.headBeta
   if p.getAppFn.isConstOf ``Std.ExtHashMap.sep && p.getAppNumArgs ≥ 2 then
     let fn := p.appFn!.appFn!
@@ -1963,6 +1966,7 @@ private def resolveCallExtraFrames? (gt : MVarId) (using? : Option Expr) :
         discard <| FC.withCtx (isDefEq (mkMVar fMv) win.1)
 
 private partial def solvePureGoalStructural? (prop : Expr) : FC.GrindContextM (Option Expr) := do
+  Core.checkSystem "fcall"
   let prop ← FC.withCtx do instantiateMVars prop
   if let some pf ← FC.discharge? prop then
     return some pf

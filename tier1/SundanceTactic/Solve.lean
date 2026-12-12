@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Src.SubAcCrpLia
 public import LeanQbe.T.Examples.Sundance.Src.Driver
 public import Lean.Data.Options
 import Std.Sync.Mutex
+import Std.Internal.UV.Timer
 public meta import Lean
 
 /-!
@@ -61,6 +62,8 @@ structure SolveConfig where
   fuel : Nat := 1000000000
   /-- Path of the `sundance-solve` executable; `none` = `SUNDANCE_SOLVE_BIN` or the default. -/
   nativeBin? : Option System.FilePath := none
+  /-- Per-request wall-clock timeout in ms (`native` backend only; `0` disables). -/
+  timeoutMs : Nat := 30000
   deriving Inhabited
 
 /-- Result of one solver call. `unsat prob cert`: `prob` is the `PROB` the certificate is about
@@ -219,8 +222,11 @@ private def spawnWorker (bin : System.FilePath) (outCap workCap : Nat) : IO Solv
     stdin := .piped, stdout := .piped, stderr := .piped }
   return { bin, outCap, workCap, child }
 
-private def stopWorker (w : SolverWorker) : IO (Option (UInt32 × String)) := do
+private def stopWorker (w : SolverWorker) (forceKill : Bool := false) :
+    IO (Option (UInt32 × String)) := do
   try
+    if forceKill then
+      try w.child.kill catch _ => pure ()
     let (_, child') ← w.child.takeStdin
     let rc ← child'.wait
     let err ← child'.stderr.readToEnd
@@ -228,7 +234,12 @@ private def stopWorker (w : SolverWorker) : IO (Option (UInt32 × String)) := do
   catch _ =>
     return none
 
-private def requestWorker (w : SolverWorker) (input : ByteArray) :
+private inductive WorkerReply where
+  | ok (out : ByteArray)
+  | err (msg : String)
+  | timedOut (msg : String)
+
+private def requestWorkerIO (w : SolverWorker) (input : ByteArray) :
     IO (Except String ByteArray) := do
   try
     w.child.stdin.write (wrU32LE input.size)
@@ -243,6 +254,32 @@ private def requestWorker (w : SolverWorker) (input : ByteArray) :
     return .ok out
   catch e =>
     return .error s!"{e}"
+
+private def requestWorker (w : SolverWorker) (input : ByteArray) (timeoutMs : Nat) :
+    IO WorkerReply := do
+  let reqTask ← IO.asTask (prio := .dedicated) (requestWorkerIO w input)
+  if timeoutMs == 0 then
+    match ← IO.wait reqTask with
+    | .ok (.ok out) => return .ok out
+    | .ok (.error msg) => return .err msg
+    | .error e => return .err s!"{e}"
+  let timer ← Std.Internal.UV.Timer.mk timeoutMs.toUInt64 false
+  let timerProm ← timer.next
+  let doneTask : Task (Option WorkerReply) :=
+    reqTask.map (sync := true) fun
+      | .ok (.ok out) => some (.ok out)
+      | .ok (.error msg) => some (.err msg)
+      | .error e => some (.err s!"{e}")
+  let timeoutTask : Task (Option WorkerReply) :=
+    timerProm.result?.map (sync := true) fun _ => none
+  let winner ← IO.waitAny [doneTask, timeoutTask]
+  try timer.stop catch _ => pure ()
+  match winner with
+  | some rep => return rep
+  | none =>
+    try w.child.kill catch _ => pure ()
+    let _ ← IO.wait reqTask
+    return .timedOut s!"native solver timed out after {timeoutMs} ms"
 
 private def formatWorkerError (diag : Option (UInt32 × String)) (errMsg : String) : String :=
   match diag with
@@ -279,12 +316,15 @@ def solveNative (input : ByteArray) (cfg : SolveConfig := {}) : IO SolveResult :
             pure (false, ← spawnWorker bin cfg.outCap cfg.workCap)
         | none =>
           pure (false, ← spawnWorker bin cfg.outCap cfg.workCap)
-      match ← requestWorker w input with
+      match ← requestWorker w input cfg.timeoutMs with
       | .ok out =>
         set (some w : Option SolverWorker)
         return parseBundle out
-      | .error err =>
-        let diag ← stopWorker w
+      | .timedOut err =>
+        let _ ← stopWorker w (forceKill := true)
+        return .unknown 0 err
+      | .err err =>
+        let diag ← stopWorker w (forceKill := true)
         if !reused || attempt == 1 then
           return .unknown 0 (formatWorkerError diag err)
     return .unknown 0 "native solver worker failed"
@@ -314,10 +354,16 @@ register_option sundance.solver : String := {
   descr := "backend for the untrusted Sundance solver used by `sundance`: interp | native | auto"
 }
 
-/-- `SolveConfig` from the options (`sundance.solver`), defaulting to `auto`. -/
+register_option sundance.solverTimeoutMs : Nat := {
+  defValue := 30000
+  descr := "wall-clock timeout in ms for each native `sundance-solve` request (0 disables)"
+}
+
+/-- `SolveConfig` from the options (`sundance.solver`, `sundance.solverTimeoutMs`). -/
 public def SolveConfig.ofOptions (opts : Lean.Options) (base : SolveConfig := {}) :
     SolveConfig :=
   let b := (SolveBackend.ofString? (sundance.solver.get opts)).getD .auto
-  { base with backend := b }
+  let t := sundance.solverTimeoutMs.get opts
+  { base with backend := b, timeoutMs := t }
 
 end SundanceTactic
