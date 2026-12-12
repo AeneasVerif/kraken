@@ -36,8 +36,10 @@ Provides:
 namespace LeanQbe.T.FastInterp
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
 
-@[expose] public section
+public section
 
 /-! ## 1. Descriptor & Abstract `Mem 64` Semantics -/
 
@@ -58,6 +60,10 @@ structure LimbAddDesc where
   headerOff : Nat
   exitOff : Nat
   deriving DecidableEq, Repr, BEq, Inhabited
+
+end
+
+@[expose] public section
 
 /-- Single 64-bit limb add-with-carry step matching `evalAddc 64 0xffffffffffffffff`. -/
 @[always_inline] def limbAddStep (a b c : UInt64) : UInt64 × UInt64 :=
@@ -291,13 +297,11 @@ public theorem limbAddLoopSafe_step {condA condB : Bool}
   · cases condA <;> simpa [limbAddSrcSafe] using keepPtr (by simpa [limbAddSrcSafe] using hA)
   · cases condB <;> simpa [limbAddSrcSafe] using keepPtr (by simpa [limbAddSrcSafe] using hB)
 
-@[expose] public section
-
 /-- Pure-`USize` slot-in-bounds check `s.toUSize * 8 + 7 < hiSz` (`0` boxed `Nat`). -/
-@[always_inline] def limbAddSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
+@[always_inline] private def limbAddSlotByteOkU (hiSz : USize) (s : Slot) : Bool :=
   s.toUSize * 8 + 7 < hiSz
 
-theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
+private theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s : Slot) :
     limbAddSlotByteOkU hi.usize s = true ↔ s.toNat * 8 + 7 < hi.size := by
   have h16 : s.toNat < 2 ^ 16 := s.toNat_lt
   have h32 : 2 ^ 32 ≤ USize.size := USize.le_size
@@ -322,12 +326,14 @@ theorem limbAddSlotByteOkU_iff {hi : ByteArray} (hhi : hi.size < USize.size) (s 
 
 /-- Pure-`USize` `Decidable` instance for `s.toNat * 8 + 7 < hi.size` given
 `hi.size < USize.size`. -/
-@[always_inline] def decLimbAddSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
+@[always_inline] public def decLimbAddSlotOk (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) : Decidable (s.toNat * 8 + 7 < hi.size) :=
   if h : limbAddSlotByteOkU hi.usize s then
     isTrue ((limbAddSlotByteOkU_iff hhi s).mp h)
   else
     isFalse fun hs => h ((limbAddSlotByteOkU_iff hhi s).mpr hs)
+
+@[expose] public section
 
 /-- Read one limb for pre-checked iteration `0` at index `i`. -/
 @[always_inline] def readLimbAddFast1 (isCond : Bool) (i base len : UInt64)
@@ -606,27 +612,32 @@ operand equals `offSlot`. -/
 @[inline] def slotNotIn (s : Slot) (xs : List Slot) : Bool :=
   xs.all (· != s)
 
-/-- Recognize the 17-op rotated conditional-source `mpn_add_n` carry-chain loop at `st`:
-```
-0:  jult   idx, alen -> st + 3
-1:  movI   va, 0
-2:  jmp    -> st + 6
-3:  shlI   t1, idx, 3, ~0
-4:  addM   t1', abase, t1, ~0
-5:  ld8    va, t1', ~0
-6:  jult   idx, blen -> st + 9
-7:  movI   vb, 0
-8:  jmp    -> st + 12
-9:  shlI   t2, idx, 3, ~0
-10: addM   t2', bbase, t2, ~0
-11: ld8    vb, t2', ~0
-12: addc   sum, carry, va, vb, carry, 64, ~0
-13: shlI   t3, idx, 3, ~0
-14: addM   t3', obase, t3, ~0
-15: st8    sum, t3'
-16: incjlt idx, lim -> st
-``` -/
-def checkLimbAddCondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+end
+
+@[inline] private def laJult : Option Instr → Option (Slot × Slot × UInt32)
+  | some (.jult a b t) => some (a, b, t) | _ => none
+@[inline] private def laMovI0 : Option Instr → Option Slot
+  | some (.movI d imm) => if imm == 0 then some d else none | _ => none
+@[inline] private def laJmp : Option Instr → Option UInt32
+  | some (.jmp t) => some t | _ => none
+@[inline] private def laShlI3 : Option Instr → Option (Slot × Slot)
+  | some (.shlI d a s m) => if s == 3 && m == 0xffffffffffffffff then some (d, a) else none
+  | _ => none
+@[inline] private def laAddM64 : Option Instr → Option (Slot × Slot × Slot)
+  | some (.addM d a b m) => if m == 0xffffffffffffffff then some (d, a, b) else none | _ => none
+@[inline] private def laLd8_64 : Option Instr → Option (Slot × Slot)
+  | some (.ld8 d a m) => if m == 0xffffffffffffffff then some (d, a) else none | _ => none
+@[inline] private def laAddc64 : Option Instr → Option (Slot × Slot × Slot × Slot × Slot)
+  | some (.addc d0 d1 a b c n m) =>
+    if n == 64 && m == 0xffffffffffffffff then some (d0, d1, a, b, c) else none
+  | _ => none
+@[inline] private def laSt8 : Option Instr → Option (Slot × Slot)
+  | some (.st8 v a) => some (v, a) | _ => none
+@[inline] private def laIncjlt : Option Instr → Option (Slot × Slot × UInt32)
+  | some (.incjlt a b t) => some (a, b, t) | _ => none
+
+/-- Recognize the 17-op rotated conditional-source `mpn_add_n` carry-chain loop at `st`. -/
+public def checkLimbAddCondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option LimbAddDesc :=
   let ns := fn.numSlots.toNat
   let e := fn.entry.toNat
@@ -636,70 +647,53 @@ def checkLimbAddCondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Arra
     let exitLive := liveIn.getD exitOff #[]
     if exitLive.size != ns then none
     else
-      match slice[st]?, slice[st + 1]?, slice[st + 2]?, slice[st + 3]?,
-            slice[st + 4]?, slice[st + 5]?, slice[st + 6]?, slice[st + 7]?,
-            slice[st + 8]?, slice[st + 9]?, slice[st + 10]?, slice[st + 11]?,
-            slice[st + 12]?, slice[st + 13]?, slice[st + 14]?, slice[st + 15]?,
-            slice[st + 16]? with
-      | some (.jult idx0 alen pc3),
-        some (.movI va0 0),
-        some (.jmp pc6),
-        some (.shlI t1 idx3 3 0xffffffffffffffff),
-        some (.addM t1' a4 b4 0xffffffffffffffff),
-        some (.ld8 va5 t1'5 0xffffffffffffffff),
-        some (.jult idx6 blen pc9),
-        some (.movI vb0 0),
-        some (.jmp pc12),
-        some (.shlI t2 idx9 3 0xffffffffffffffff),
-        some (.addM t2' a10 b10 0xffffffffffffffff),
-        some (.ld8 vb11 t2'11 0xffffffffffffffff),
-        some (.addc sSum sCarry argA argB cIn 64 0xffffffffffffffff),
-        some (.shlI t3 idx13 3 0xffffffffffffffff),
-        some (.addM t3' a14 b14 0xffffffffffffffff),
-        some (.st8 sum15 t3'15),
-        some (.incjlt sIdx sLim backPc) =>
-        match matchBaseAdd? a4 b4 t1, matchBaseAdd? a10 b10 t2, matchBaseAdd? a14 b14 t3 with
-        | some sAbase, some sBbase, some sObase =>
-          let pcsOk :=
-            pc3.toNat == e + (st + 3) &&
-            pc6.toNat == e + (st + 6) &&
-            pc9.toNat == e + (st + 9) &&
-            pc12.toNat == e + (st + 12) &&
-            backPc.toNat == e + st
-          let idxOk :=
-            idx0 == sIdx && idx3 == sIdx && idx6 == sIdx && idx9 == sIdx && idx13 == sIdx
-          let regsOk :=
-            va0 == va5 && vb0 == vb11 && t1'5 == t1' && t2'11 == t2' &&
-            t3'15 == t3' && sum15 == sSum && cIn == sCarry &&
-            ((argA == va5 && argB == vb11) || (argA == vb11 && argB == va5))
-          let invs : List Slot := [sLim, sAbase, alen, sBbase, blen, sObase]
-          let temps : List Slot := [t1, t1', va5, t2, t2', vb11, sSum, t3, t3']
-          let boundsOk :=
-            sIdx.toNat < ns && sCarry.toNat < ns &&
-            invs.all (·.toNat < ns) && temps.all (·.toNat < ns)
-          let disjointOk :=
-            sIdx != sCarry &&
-            slotNotIn sIdx invs &&
-            slotNotIn sCarry invs &&
-            temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
-            t2 != va5 && t2' != va5 && vb11 != va5 &&
-            t3 != sSum && t3' != sSum
-          let deadOk :=
-            temps.all (fun t => !(exitLive.getD t.toNat false))
-          if pcsOk && idxOk && regsOk && boundsOk && disjointOk && deadOk then
-            some {
-              sIdx := sIdx, sLim := sLim,
-              sAbase := sAbase, sAlen? := some alen,
-              sBbase := sBbase, sBlen? := some blen,
-              sObase := sObase, sCarry := sCarry,
-              headerOff := st, exitOff := exitOff
-            }
-          else none
-        | _, _, _ => none
-      | _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => none
+      laJult slice[st]? >>= fun (idx0, alen, pc3) =>
+      laMovI0 slice[st + 1]? >>= fun va0 =>
+      laJmp slice[st + 2]? >>= fun pc6 =>
+      laShlI3 slice[st + 3]? >>= fun (t1, idx3) =>
+      laAddM64 slice[st + 4]? >>= fun (t1', a4, b4) =>
+      laLd8_64 slice[st + 5]? >>= fun (va5, t1'5) =>
+      laJult slice[st + 6]? >>= fun (idx6, blen, pc9) =>
+      laMovI0 slice[st + 7]? >>= fun vb0 =>
+      laJmp slice[st + 8]? >>= fun pc12 =>
+      laShlI3 slice[st + 9]? >>= fun (t2, idx9) =>
+      laAddM64 slice[st + 10]? >>= fun (t2', a10, b10) =>
+      laLd8_64 slice[st + 11]? >>= fun (vb11, t2'11) =>
+      laAddc64 slice[st + 12]? >>= fun (sSum, sCarry, argA, argB, cIn) =>
+      laShlI3 slice[st + 13]? >>= fun (t3, idx13) =>
+      laAddM64 slice[st + 14]? >>= fun (t3', a14, b14) =>
+      laSt8 slice[st + 15]? >>= fun (sum15, t3'15) =>
+      laIncjlt slice[st + 16]? >>= fun (sIdx, sLim, backPc) =>
+      matchBaseAdd? a4 b4 t1 >>= fun sAbase =>
+      matchBaseAdd? a10 b10 t2 >>= fun sBbase =>
+      matchBaseAdd? a14 b14 t3 >>= fun sObase =>
+      let pcsOk :=
+        pc3.toNat == e + (st + 3) && pc6.toNat == e + (st + 6) &&
+        pc9.toNat == e + (st + 9) && pc12.toNat == e + (st + 12) && backPc.toNat == e + st
+      let idxOk :=
+        idx0 == sIdx && idx3 == sIdx && idx6 == sIdx && idx9 == sIdx && idx13 == sIdx
+      let regsOk :=
+        va0 == va5 && vb0 == vb11 && t1'5 == t1' && t2'11 == t2' &&
+        t3'15 == t3' && sum15 == sSum && cIn == sCarry &&
+        ((argA == va5 && argB == vb11) || (argA == vb11 && argB == va5))
+      let invs : List Slot := [sLim, sAbase, alen, sBbase, blen, sObase]
+      let temps : List Slot := [t1, t1', va5, t2, t2', vb11, sSum, t3, t3']
+      let boundsOk :=
+        sIdx.toNat < ns && sCarry.toNat < ns &&
+        invs.all (·.toNat < ns) && temps.all (·.toNat < ns)
+      let disjointOk :=
+        sIdx != sCarry && slotNotIn sIdx invs && slotNotIn sCarry invs &&
+        temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
+        t2 != va5 && t2' != va5 && vb11 != va5 && t3 != sSum && t3' != sSum
+      let deadOk := temps.all (fun t => !(exitLive.getD t.toNat false))
+      if pcsOk && idxOk && regsOk && boundsOk && disjointOk && deadOk then
+        some { sIdx := sIdx, sLim := sLim, sAbase := sAbase, sAlen? := some alen,
+               sBbase := sBbase, sBlen? := some blen, sObase := sObase, sCarry := sCarry,
+               headerOff := st, exitOff := exitOff }
+      else none
 
 /-- Recognize the 11-op rotated unconditional-source `mpn_add_n` carry-chain loop at `st`. -/
-def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
+public def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bool))
     (st : Nat) : Option LimbAddDesc :=
   let ns := fn.numSlots.toNat
   let e := fn.entry.toNat
@@ -709,53 +703,298 @@ def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
     let exitLive := liveIn.getD exitOff #[]
     if exitLive.size != ns then none
     else
-      match slice[st]?, slice[st + 1]?, slice[st + 2]?,
-            slice[st + 3]?, slice[st + 4]?, slice[st + 5]?,
-            slice[st + 6]?, slice[st + 7]?, slice[st + 8]?,
-            slice[st + 9]?, slice[st + 10]? with
-      | some (.shlI t1 idx0 3 0xffffffffffffffff),
-        some (.addM t1' a1 b1 0xffffffffffffffff),
-        some (.ld8 va t1'2 0xffffffffffffffff),
-        some (.shlI t2 idx3 3 0xffffffffffffffff),
-        some (.addM t2' a4 b4 0xffffffffffffffff),
-        some (.ld8 vb t2'5 0xffffffffffffffff),
-        some (.addc sSum sCarry argA argB cIn 64 0xffffffffffffffff),
-        some (.shlI t3 idx7 3 0xffffffffffffffff),
-        some (.addM t3' a8 b8 0xffffffffffffffff),
-        some (.st8 sum9 t3'9),
-        some (.incjlt sIdx sLim backPc) =>
-        match matchBaseAdd? a1 b1 t1, matchBaseAdd? a4 b4 t2, matchBaseAdd? a8 b8 t3 with
-        | some sAbase, some sBbase, some sObase =>
-          let pcsOk := backPc.toNat == e + st
-          let idxOk := idx0 == sIdx && idx3 == sIdx && idx7 == sIdx
-          let regsOk :=
-            t1'2 == t1' && t2'5 == t2' && t3'9 == t3' && sum9 == sSum && cIn == sCarry &&
-            ((argA == va && argB == vb) || (argA == vb && argB == va))
-          let invs : List Slot := [sLim, sAbase, sBbase, sObase]
-          let temps : List Slot := [t1, t1', va, t2, t2', vb, sSum, t3, t3']
-          let boundsOk :=
-            sIdx.toNat < ns && sCarry.toNat < ns &&
-            invs.all (·.toNat < ns) && temps.all (·.toNat < ns)
-          let disjointOk :=
-            sIdx != sCarry &&
-            slotNotIn sIdx invs &&
-            slotNotIn sCarry invs &&
-            temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
-            t2 != va && t2' != va && vb != va &&
-            t3 != sSum && t3' != sSum
-          let deadOk :=
-            temps.all (fun t => !(exitLive.getD t.toNat false))
-          if pcsOk && idxOk && regsOk && boundsOk && disjointOk && deadOk then
-            some {
-              sIdx := sIdx, sLim := sLim,
-              sAbase := sAbase, sAlen? := none,
-              sBbase := sBbase, sBlen? := none,
-              sObase := sObase, sCarry := sCarry,
-              headerOff := st, exitOff := exitOff
-            }
-          else none
-        | _, _, _ => none
-      | _, _, _, _, _, _, _, _, _, _, _ => none
+      laShlI3 slice[st]? >>= fun (t1, idx0) =>
+      laAddM64 slice[st + 1]? >>= fun (t1', a1, b1) =>
+      laLd8_64 slice[st + 2]? >>= fun (va, t1'2) =>
+      laShlI3 slice[st + 3]? >>= fun (t2, idx3) =>
+      laAddM64 slice[st + 4]? >>= fun (t2', a4, b4) =>
+      laLd8_64 slice[st + 5]? >>= fun (vb, t2'5) =>
+      laAddc64 slice[st + 6]? >>= fun (sSum, sCarry, argA, argB, cIn) =>
+      laShlI3 slice[st + 7]? >>= fun (t3, idx7) =>
+      laAddM64 slice[st + 8]? >>= fun (t3', a8, b8) =>
+      laSt8 slice[st + 9]? >>= fun (sum9, t3'9) =>
+      laIncjlt slice[st + 10]? >>= fun (sIdx, sLim, backPc) =>
+      matchBaseAdd? a1 b1 t1 >>= fun sAbase =>
+      matchBaseAdd? a4 b4 t2 >>= fun sBbase =>
+      matchBaseAdd? a8 b8 t3 >>= fun sObase =>
+      let pcsOk := backPc.toNat == e + st
+      let idxOk := idx0 == sIdx && idx3 == sIdx && idx7 == sIdx
+      let regsOk :=
+        t1'2 == t1' && t2'5 == t2' && t3'9 == t3' && sum9 == sSum && cIn == sCarry &&
+        ((argA == va && argB == vb) || (argA == vb && argB == va))
+      let invs : List Slot := [sLim, sAbase, sBbase, sObase]
+      let temps : List Slot := [t1, t1', va, t2, t2', vb, sSum, t3, t3']
+      let boundsOk :=
+        sIdx.toNat < ns && sCarry.toNat < ns &&
+        invs.all (·.toNat < ns) && temps.all (·.toNat < ns)
+      let disjointOk :=
+        sIdx != sCarry && slotNotIn sIdx invs && slotNotIn sCarry invs &&
+        temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
+        t2 != va && t2' != va && vb != va && t3 != sSum && t3' != sSum
+      let deadOk := temps.all (fun t => !(exitLive.getD t.toNat false))
+      if pcsOk && idxOk && regsOk && boundsOk && disjointOk && deadOk then
+        some { sIdx := sIdx, sLim := sLim, sAbase := sAbase, sAlen? := none,
+               sBbase := sBbase, sBlen? := none, sObase := sObase, sCarry := sCarry,
+               headerOff := st, exitOff := exitOff }
+      else none
+
+private theorem la_none {α : Type} {P : Prop} {x : α} (h : (none : Option α) = some x) : P :=
+  nomatch h
+private theorem la_ite_none {c : Bool} {α : Type} {e : Option α} {r : α}
+    (h : (if c then none else e) = some r) : c = false ∧ e = some r := by
+  cases c with | true => cases h | false => exact ⟨rfl, h⟩
+private theorem la_ite_some {c : Bool} {α : Type} {x y : α}
+    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
+  cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
+private theorem la_b1 {α β : Type} {o : Option α} {f : α → Option β} {y : β} {R : Prop}
+    (h : (o >>= f) = some y) (k : ∀ a, o = some a → f a = some y → R) : R := by
+  cases o with | none => cases h | some a => exact k a rfl h
+private theorem la_b2 {α₁ α₂ β : Type} {o : Option (α₁ × α₂)} {f : α₁ × α₂ → Option β}
+    {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂, o = some (a₁, a₂) → f (a₁, a₂) = some y → R) : R := by
+  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂⟩; exact k a₁ a₂ rfl h
+private theorem la_b3 {α₁ α₂ α₃ β : Type} {o : Option (α₁ × α₂ × α₃)}
+    {f : α₁ × α₂ × α₃ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃, o = some (a₁, a₂, a₃) → f (a₁, a₂, a₃) = some y → R) : R := by
+  cases o with | none => cases h | some p => rcases p with ⟨a₁, a₂, a₃⟩; exact k a₁ a₂ a₃ rfl h
+private theorem la_b5 {α₁ α₂ α₃ α₄ α₅ β : Type} {o : Option (α₁ × α₂ × α₃ × α₄ × α₅)}
+    {f : α₁ × α₂ × α₃ × α₄ × α₅ → Option β} {y : β} {R : Prop} (h : (o >>= f) = some y)
+    (k : ∀ a₁ a₂ a₃ a₄ a₅, o = some (a₁, a₂, a₃, a₄, a₅) →
+      f (a₁, a₂, a₃, a₄, a₅) = some y → R) : R := by
+  cases o with
+  | none => cases h
+  | some p => rcases p with ⟨a₁, a₂, a₃, a₄, a₅⟩; exact k a₁ a₂ a₃ a₄ a₅ rfl h
+
+private theorem laJult_eq {o : Option Instr} {a b : Slot} {t : UInt32}
+    (h : laJult o = some (a, b, t)) : o = some (.jult a b t) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> first | (cases h; rfl) | exact la_none h
+private theorem laMovI0_eq {o : Option Instr} {d : Slot} (h : laMovI0 o = some d) :
+    o = some (.movI d 0) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> try exact la_none h
+  obtain ⟨hc, rfl⟩ := la_ite_some h; rw [beq_iff_eq.mp hc]
+private theorem laJmp_eq {o : Option Instr} {t : UInt32} (h : laJmp o = some t) :
+    o = some (.jmp t) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> first | (cases h; rfl) | exact la_none h
+private theorem laShlI3_eq {o : Option Instr} {d a : Slot} (h : laShlI3 o = some (d, a)) :
+    o = some (.shlI d a 3 0xffffffffffffffff) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> try exact la_none h
+  obtain ⟨hc, ⟨⟩⟩ := la_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rcases hc with ⟨rfl, rfl⟩; rfl
+private theorem laAddM64_eq {o : Option Instr} {d a b : Slot} (h : laAddM64 o = some (d, a, b)) :
+    o = some (.addM d a b 0xffffffffffffffff) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> try exact la_none h
+  obtain ⟨hc, ⟨⟩⟩ := la_ite_some h; rw [beq_iff_eq.mp hc]
+private theorem laLd8_64_eq {o : Option Instr} {d a : Slot} (h : laLd8_64 o = some (d, a)) :
+    o = some (.ld8 d a 0xffffffffffffffff) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> try exact la_none h
+  obtain ⟨hc, ⟨⟩⟩ := la_ite_some h; rw [beq_iff_eq.mp hc]
+private theorem laAddc64_eq {o : Option Instr} {d0 d1 a b c : Slot}
+    (h : laAddc64 o = some (d0, d1, a, b, c)) :
+    o = some (.addc d0 d1 a b c 64 0xffffffffffffffff) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> try exact la_none h
+  obtain ⟨hc, ⟨⟩⟩ := la_ite_some h; simp only [Bool.and_eq_true, beq_iff_eq] at hc
+  rcases hc with ⟨rfl, rfl⟩; rfl
+private theorem laSt8_eq {o : Option Instr} {v a : Slot} (h : laSt8 o = some (v, a)) :
+    o = some (.st8 v a) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> first | (cases h; rfl) | exact la_none h
+private theorem laIncjlt_eq {o : Option Instr} {a b : Slot} {t : UInt32}
+    (h : laIncjlt o = some (a, b, t)) : o = some (.incjlt a b t) := by
+  rcases o with _ | i; · exact la_none h
+  cases i <;> first | (cases h; rfl) | exact la_none h
+
+private theorem lband_l {a b : Bool} (h : (a && b) = true) : a = true :=
+  (Bool.and_eq_true a b).mp h |>.1
+private theorem lband_r {a b : Bool} (h : (a && b) = true) : b = true :=
+  (Bool.and_eq_true a b).mp h |>.2
+private theorem lbeq_r {α : Type} [BEq α] [LawfulBEq α] {x : Bool} {a b : α}
+    (h : (x && (a == b)) = true) : a = b := beq_iff_eq.mp (lband_r h)
+private theorem lbeq_0 {α : Type} [BEq α] [LawfulBEq α] {a b : α} (h : (a == b) = true) : a = b :=
+  beq_iff_eq.mp h
+
+public theorem checkLimbAddCondAt_unpack {fn : FnInfo} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc} {R : Prop}
+    (hchk : checkLimbAddCondAt fn slice liveIn st = some desc)
+    (k : ∀ (sIdx sLim sAbase alen sBbase blen sObase sCarry : Slot)
+      (t1 t1' va0 t2 t2' vb0 sSum argA argB t3 t3' : Slot)
+      (a4 b4 a10 b10 a14 b14 : Slot) (pc3 pc6 pc9 pc12 backPc : UInt32),
+      st + 17 < slice.size →
+      (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat →
+      slice[st]? = some (.jult sIdx alen pc3) →
+      slice[st + 1]? = some (.movI va0 0) →
+      slice[st + 2]? = some (.jmp pc6) →
+      slice[st + 3]? = some (.shlI t1 sIdx 3 0xffffffffffffffff) →
+      slice[st + 4]? = some (.addM t1' a4 b4 0xffffffffffffffff) →
+      slice[st + 5]? = some (.ld8 va0 t1' 0xffffffffffffffff) →
+      slice[st + 6]? = some (.jult sIdx blen pc9) →
+      slice[st + 7]? = some (.movI vb0 0) →
+      slice[st + 8]? = some (.jmp pc12) →
+      slice[st + 9]? = some (.shlI t2 sIdx 3 0xffffffffffffffff) →
+      slice[st + 10]? = some (.addM t2' a10 b10 0xffffffffffffffff) →
+      slice[st + 11]? = some (.ld8 vb0 t2' 0xffffffffffffffff) →
+      slice[st + 12]? = some (.addc sSum sCarry argA argB sCarry 64 0xffffffffffffffff) →
+      slice[st + 13]? = some (.shlI t3 sIdx 3 0xffffffffffffffff) →
+      slice[st + 14]? = some (.addM t3' a14 b14 0xffffffffffffffff) →
+      slice[st + 15]? = some (.st8 sSum t3') →
+      slice[st + 16]? = some (.incjlt sIdx sLim backPc) →
+      matchBaseAdd? a4 b4 t1 = some sAbase →
+      matchBaseAdd? a10 b10 t2 = some sBbase →
+      matchBaseAdd? a14 b14 t3 = some sObase →
+      ((argA = va0 ∧ argB = vb0) ∨ (argA = vb0 ∧ argB = va0)) →
+      (let ns := fn.numSlots.toNat; let e := fn.entry.toNat
+       let exitLive := liveIn.getD (st + 17) #[]
+       let invs : List Slot := [sLim, sAbase, alen, sBbase, blen, sObase]
+       let temps : List Slot := [t1, t1', va0, t2, t2', vb0, sSum, t3, t3']
+       (pc3.toNat == e + (st + 3) && pc6.toNat == e + (st + 6) &&
+        pc9.toNat == e + (st + 9) && pc12.toNat == e + (st + 12) && backPc.toNat == e + st) &&
+       (sIdx.toNat < ns && sCarry.toNat < ns &&
+        invs.all (·.toNat < ns) && temps.all (·.toNat < ns)) &&
+       (sIdx != sCarry && slotNotIn sIdx invs && slotNotIn sCarry invs &&
+        temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
+        t2 != va0 && t2' != va0 && vb0 != va0 && t3 != sSum && t3' != sSum) &&
+       temps.all (fun t => !(exitLive.getD t.toNat false))) = true →
+      desc = { sIdx, sLim, sAbase, sAlen? := some alen, sBbase, sBlen? := some blen,
+               sObase, sCarry, headerOff := st, exitOff := st + 17 } → R) : R := by
+  unfold checkLimbAddCondAt at hchk; obtain ⟨hpreF, h⟩ := la_ite_none hchk
+  obtain ⟨hliveSzF, h⟩ := la_ite_none h
+  have hst17 : st + 17 < slice.size := by
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
+  have hExitSz : (liveIn.getD (st + 17) #[]).size = fn.numSlots.toNat := by
+    simpa [bne_eq_false_iff_eq] using hliveSzF
+  refine la_b3 h fun idx0 alen pc3 h0 h => la_b1 h fun va0 h1 h => la_b1 h fun pc6 h2 h =>
+    la_b2 h fun t1 idx3 h3 h => la_b3 h fun t1' a4 b4 h4 h => la_b2 h fun va5 t1'5 h5 h =>
+    la_b3 h fun idx6 blen pc9 h6 h => la_b1 h fun vb0 h7 h => la_b1 h fun pc12 h8 h =>
+    la_b2 h fun t2 idx9 h9 h => la_b3 h fun t2' a10 b10 h10 h => la_b2 h fun vb11 t2'11 h11 h =>
+    la_b5 h fun sSum sCarry argA argB cIn h12 h => la_b2 h fun t3 idx13 h13 h =>
+    la_b3 h fun t3' a14 b14 h14 h => la_b2 h fun sum15 t3'15 h15 h =>
+    la_b3 h fun sIdx sLim backPc h16 h => la_b1 h fun sAbase hmA h =>
+    la_b1 h fun sBbase hmB h => la_b1 h fun sObase hmO h => ?_
+  dsimp only at h
+  obtain ⟨hcond0, hdEq⟩ := la_ite_some h
+  have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
+  have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
+  have hC4 := Bool.and_eq_true .. |>.mp hC3.1
+  have hIdxs := hC4.2; have hRegs := hC3.2
+  let i4 := hIdxs; let i3 := lband_l i4; let i2 := lband_l i3; let i1 := lband_l i2
+  let r7 := lband_l hRegs; let r6 := lband_l r7; let r5 := lband_l r6; let r4 := lband_l r5
+  let r3 := lband_l r4; let r2 := lband_l r3
+  have heqVa : va0 = va5 := lbeq_0 (lband_l r2)
+  have heqVb : vb0 = vb11 := lbeq_r r2
+  have hArg : (argA = va0 ∧ argB = vb0) ∨ (argA = vb0 ∧ argB = va0) := by
+    have ho := lband_r hRegs
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, ← heqVa, ← heqVb] at ho
+    exact ho
+  have hs0 := laJult_eq h0; rw [lbeq_0 (lband_l i1)] at hs0
+  have hs3 := laShlI3_eq h3; rw [lbeq_r i1] at hs3
+  have hs5 := laLd8_64_eq h5; rw [← heqVa, lbeq_r r3] at hs5
+  have hs6 := laJult_eq h6; rw [lbeq_r i2] at hs6
+  have hs9 := laShlI3_eq h9; rw [lbeq_r i3] at hs9
+  have hs11 := laLd8_64_eq h11; rw [← heqVb, lbeq_r r4] at hs11
+  have hs12 := laAddc64_eq h12; rw [lbeq_r r7] at hs12
+  have hs13 := laShlI3_eq h13; rw [lbeq_r i4] at hs13
+  have hs15 := laSt8_eq h15; rw [lbeq_r r6, lbeq_r r5] at hs15
+  have hcond : (let ns := fn.numSlots.toNat; let e := fn.entry.toNat
+       let exitLive := liveIn.getD (st + 17) #[]
+       let invs : List Slot := [sLim, sAbase, alen, sBbase, blen, sObase]
+       let temps : List Slot := [t1, t1', va0, t2, t2', vb0, sSum, t3, t3']
+       (pc3.toNat == e + (st + 3) && pc6.toNat == e + (st + 6) &&
+        pc9.toNat == e + (st + 9) && pc12.toNat == e + (st + 12) && backPc.toNat == e + st) &&
+       (sIdx.toNat < ns && sCarry.toNat < ns &&
+        invs.all (·.toNat < ns) && temps.all (·.toNat < ns)) &&
+       (sIdx != sCarry && slotNotIn sIdx invs && slotNotIn sCarry invs &&
+        temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
+        t2 != va0 && t2' != va0 && vb0 != va0 && t3 != sSum && t3' != sSum) &&
+       temps.all (fun t => !(exitLive.getD t.toNat false))) = true := by
+    dsimp only; rw [heqVa, heqVb]
+    exact Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr
+      ⟨Bool.and_eq_true .. |>.mpr ⟨hC4.1, hC2.2⟩, hC1.2⟩, hC.2⟩
+  exact k sIdx sLim sAbase alen sBbase blen sObase sCarry t1 t1' va0 t2 t2' vb0 sSum argA argB
+    t3 t3' a4 b4 a10 b10 a14 b14 pc3 pc6 pc9 pc12 backPc hst17 hExitSz
+    hs0 (laMovI0_eq h1) (laJmp_eq h2) hs3 (laAddM64_eq h4) hs5
+    hs6 (laMovI0_eq h7) (laJmp_eq h8) hs9 (laAddM64_eq h10)
+    hs11 hs12 hs13 (laAddM64_eq h14) hs15 (laIncjlt_eq h16) hmA hmB hmO hArg hcond hdEq.symm
+
+public theorem checkLimbAddUncondAt_unpack {fn : FnInfo} {slice : Array Instr}
+    {liveIn : Array (Array Bool)} {st : Nat} {desc : LimbAddDesc} {R : Prop}
+    (hchk : checkLimbAddUncondAt fn slice liveIn st = some desc)
+    (k : ∀ (sIdx sLim sAbase sBbase sObase sCarry : Slot)
+      (t1 t1' va t2 t2' vb sSum argA argB t3 t3' : Slot)
+      (a1 b1 a4 b4 a8 b8 : Slot) (backPc : UInt32),
+      st + 11 < slice.size →
+      (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat →
+      slice[st]? = some (.shlI t1 sIdx 3 0xffffffffffffffff) →
+      slice[st + 1]? = some (.addM t1' a1 b1 0xffffffffffffffff) →
+      slice[st + 2]? = some (.ld8 va t1' 0xffffffffffffffff) →
+      slice[st + 3]? = some (.shlI t2 sIdx 3 0xffffffffffffffff) →
+      slice[st + 4]? = some (.addM t2' a4 b4 0xffffffffffffffff) →
+      slice[st + 5]? = some (.ld8 vb t2' 0xffffffffffffffff) →
+      slice[st + 6]? = some (.addc sSum sCarry argA argB sCarry 64 0xffffffffffffffff) →
+      slice[st + 7]? = some (.shlI t3 sIdx 3 0xffffffffffffffff) →
+      slice[st + 8]? = some (.addM t3' a8 b8 0xffffffffffffffff) →
+      slice[st + 9]? = some (.st8 sSum t3') →
+      slice[st + 10]? = some (.incjlt sIdx sLim backPc) →
+      matchBaseAdd? a1 b1 t1 = some sAbase →
+      matchBaseAdd? a4 b4 t2 = some sBbase →
+      matchBaseAdd? a8 b8 t3 = some sObase →
+      ((argA = va ∧ argB = vb) ∨ (argA = vb ∧ argB = va)) →
+      (let ns := fn.numSlots.toNat; let e := fn.entry.toNat
+       let exitLive := liveIn.getD (st + 11) #[]
+       let invs : List Slot := [sLim, sAbase, sBbase, sObase]
+       let temps : List Slot := [t1, t1', va, t2, t2', vb, sSum, t3, t3']
+       (backPc.toNat == e + st) &&
+       (sIdx.toNat < ns && sCarry.toNat < ns &&
+        invs.all (·.toNat < ns) && temps.all (·.toNat < ns)) &&
+       (sIdx != sCarry && slotNotIn sIdx invs && slotNotIn sCarry invs &&
+        temps.all (fun t => t != sIdx && t != sCarry && slotNotIn t invs) &&
+        t2 != va && t2' != va && vb != va && t3 != sSum && t3' != sSum) &&
+       temps.all (fun t => !(exitLive.getD t.toNat false))) = true →
+      desc = { sIdx, sLim, sAbase, sAlen? := none, sBbase, sBlen? := none,
+               sObase, sCarry, headerOff := st, exitOff := st + 11 } → R) : R := by
+  unfold checkLimbAddUncondAt at hchk; obtain ⟨hpreF, h⟩ := la_ite_none hchk
+  obtain ⟨hliveSzF, h⟩ := la_ite_none h
+  have hst11 : st + 11 < slice.size := by
+    simp only [Bool.or_eq_false_iff, decide_eq_false_iff_not] at hpreF; omega
+  have hExitSz : (liveIn.getD (st + 11) #[]).size = fn.numSlots.toNat := by
+    simpa [bne_eq_false_iff_eq] using hliveSzF
+  refine la_b2 h fun t1 idx0 h0 h => la_b3 h fun t1' a1 b1 h1 h => la_b2 h fun va t1'2 h2 h =>
+    la_b2 h fun t2 idx3 h3 h => la_b3 h fun t2' a4 b4 h4 h => la_b2 h fun vb t2'5 h5 h =>
+    la_b5 h fun sSum sCarry argA argB cIn h6 h => la_b2 h fun t3 idx7 h7 h =>
+    la_b3 h fun t3' a8 b8 h8 h => la_b2 h fun sum9 t3'9 h9 h =>
+    la_b3 h fun sIdx sLim backPc h10 h => la_b1 h fun sAbase hmA h =>
+    la_b1 h fun sBbase hmB h => la_b1 h fun sObase hmO h => ?_
+  dsimp only at h
+  obtain ⟨hcond0, hdEq⟩ := la_ite_some h
+  have hC := Bool.and_eq_true .. |>.mp hcond0; have hC1 := Bool.and_eq_true .. |>.mp hC.1
+  have hC2 := Bool.and_eq_true .. |>.mp hC1.1; have hC3 := Bool.and_eq_true .. |>.mp hC2.1
+  have hC4 := Bool.and_eq_true .. |>.mp hC3.1
+  have hIdxs := hC4.2; have hRegs := hC3.2
+  let i1 := lband_l hIdxs
+  let r5 := lband_l hRegs; let r4 := lband_l r5; let r3 := lband_l r4; let r2 := lband_l r3
+  have hArg : (argA = va ∧ argB = vb) ∨ (argA = vb ∧ argB = va) := by
+    have ho := lband_r hRegs
+    simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq] at ho; exact ho
+  have hs0 := laShlI3_eq h0; rw [lbeq_0 (lband_l i1)] at hs0
+  have hs2 := laLd8_64_eq h2; rw [lbeq_0 (lband_l r2)] at hs2
+  have hs3 := laShlI3_eq h3; rw [lbeq_r i1] at hs3
+  have hs5 := laLd8_64_eq h5; rw [lbeq_r r2] at hs5
+  have hs6 := laAddc64_eq h6; rw [lbeq_r r5] at hs6
+  have hs7 := laShlI3_eq h7; rw [lbeq_r hIdxs] at hs7
+  have hs9 := laSt8_eq h9; rw [lbeq_r r4, lbeq_r r3] at hs9
+  have hcond := Bool.and_eq_true .. |>.mpr ⟨Bool.and_eq_true .. |>.mpr
+    ⟨Bool.and_eq_true .. |>.mpr ⟨hC4.1, hC2.2⟩, hC1.2⟩, hC.2⟩
+  exact k sIdx sLim sAbase sBbase sObase sCarry t1 t1' va t2 t2' vb sSum argA argB t3 t3'
+    a1 b1 a4 b4 a8 b8 backPc hst11 hExitSz
+    hs0 (laAddM64_eq h1) hs2 hs3 (laAddM64_eq h4) hs5 hs6 hs7 (laAddM64_eq h8) hs9
+    (laIncjlt_eq h10) hmA hmB hmO hArg hcond hdEq.symm
+
+@[expose] public section
 
 /-- Extract `(d, b, i, disp)` from `some (.ld8x d b i disp 0xffffffffffffffff)`. -/
 @[inline] def asLd8xU4? : Option Instr → Option (Slot × Slot × Slot × UInt64)
@@ -784,14 +1023,18 @@ def checkLimbAddUncondAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Ar
   | some (.jult a b tgt) => some (a, b, tgt)
   | _ => none
 
+end
+
 /-- Matched per-limb temporary slots for one 4-op `ld8x; ld8x; addc; st8x` block inside a
 4×-unrolled `mpn_add_n` carry-chain loop. -/
-structure LimbAddU4Step where
+public structure LimbAddU4Step where
   va : Slot
   vb : Slot
   sSum : Slot
   cOut : Slot
   deriving DecidableEq, Repr, BEq, Inhabited
+
+@[expose] public section
 
 /-- Match and validate one 4-op `ld8x; ld8x; addc; st8x` limb at `off` with byte displacement
 `disp`, fixed `[sIdx, sLim, sAbase, sBbase, sObase]`, incoming carry slot `cIn`, slot bound `ns`,
@@ -906,6 +1149,10 @@ def checkLimbAddAt (fn : FnInfo) (slice : Array Instr) (liveIn : Array (Array Bo
     | some d => some d
     | none => checkLimbAddUnroll4At fn slice liveIn st
 
+end
+
+public section
+
 /-- Fast linear filter checking whether an instruction is a 64-bit `addc`. -/
 @[inline] def isAddc64Instr : Instr → Bool
   | .addc _ _ _ _ _ 64 0xffffffffffffffff => true
@@ -927,7 +1174,7 @@ def checkLimbAddRegionIsolated (fn : FnInfo) (slice : Array Instr)
         else true
 
 /-- Discover and validate all `mpn_add_n` carry-chain kernels in function `fn`. -/
-def recognizeFnLimbAdd (P : Prog) (fn : FnInfo) : Array LimbAddDesc :=
+private def recognizeFnLimbAdd (P : Prog) (fn : FnInfo) : Array LimbAddDesc :=
   let slice := extractSlice P.code fn
   if !slice.any isAddc64Instr then #[]
   else
@@ -962,7 +1209,7 @@ public section
 /-- Local `@[noinline]` 64x64->high-64 product (`= addMulHi64 = mulHi64`) keeping `Pack64StdKernel`
 self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto=thin` lower
 `(bv * mul, addMulHi64Fast bv mul)` directly to a single hardware `mulq` / `mul+umulh`. -/
-@[expose, noinline] def addMulHi64Fast (a b : UInt64) : UInt64 :=
+@[noinline] private def addMulHi64Fast (a b : UInt64) : UInt64 :=
   let a0 := a &&& 0xFFFFFFFF
   let a1 := a >>> 32
   let b0 := b &&& 0xFFFFFFFF
@@ -974,12 +1221,12 @@ self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto
   let mid := (p00 >>> 32) + (p01 &&& 0xFFFFFFFF) + (p10 &&& 0xFFFFFFFF)
   p11 + (p01 >>> 32) + (p10 >>> 32) + (mid >>> 32)
 
-@[expose, always_inline] def addMulSlotOkFast (hi : @& ByteArray) (hhi : hi.size < USize.size)
+@[always_inline] private def addMulSlotOkFast (hi : @& ByteArray) (hhi : hi.size < USize.size)
     (s : Slot) : Bool :=
   let _ := hhi
   s.toUSize * 8 + 7 < hi.usize
 
-@[expose, always_inline] def checkAddMulBoundsUFast (unroll4 : Bool) (sz : USize)
+@[always_inline] private def checkAddMulBoundsUFast (unroll4 : Bool) (sz : USize)
     (idx0 lim bPtr oPtr : UInt64) : Bool :=
   let sz64 := sz.toUInt64
   let maxLim := sz64 >>> 3
@@ -992,7 +1239,7 @@ self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto
   else
     false
 
-@[expose, always_inline] def finishAddMulHiFast (hi : ByteArray) (sCarry sZero : Slot)
+@[always_inline] private def finishAddMulHiFast (hi : ByteArray) (sCarry sZero : Slot)
     (hasZeroInit : Bool) (carry : UInt64) (okCarry : Frame.SlotOk hi sCarry)
     (okZero : Frame.SlotOk hi sZero) (hhi : hi.size < USize.size) : ByteArray :=
   let hi1 := Frame.set hi sCarry carry okCarry hhi
@@ -1005,7 +1252,7 @@ self-contained inside `PACK64_VM_CLOSURE_MODULES` while letting `clang -O3 -flto
 
 /-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `mul_1` loop (`0` `Option`/
 `Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
-@[expose, specialize] def mul1LoopCPS {α : Type}
+@[specialize] private def mul1LoopCPS {α : Type}
     (P : UInt64 → ByteArray → Prop)
     (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
     (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
@@ -1057,7 +1304,7 @@ decreasing_by
 
 /-- Zero-allocation, zero-closure, zero-bounds-check tail-recursive CPS `addmul_1` loop (`0`
 `Option`/`Prod`/`lam` allocations, `0` `lean_inc_ref(v_mem)`, `0` boxed `Nat`). -/
-@[expose, specialize] def addMul1LoopCPS {α : Type}
+@[specialize] private def addMul1LoopCPS {α : Type}
     (P : UInt64 → ByteArray → Prop)
     (k : (carryF : UInt64) → (mem' : ByteArray) → P carryF mem' → α)
     (bOff oOff cnt : USize) (mul carry : UInt64) (mem : ByteArray)
@@ -1142,7 +1389,7 @@ private theorem dite_addMulBounds_neg {u4 : Bool} {sz : USize} {idx0 lim bPtr oP
 
 /-- Zero-allocation CPS flat-frame executor for `AddMulDesc` (`subop = 9`), matching `execAddMulHi`
 bit-for-bit with zero `Option`/`Prod`/`BankOut` allocations and zero `lean_inc_ref(v_mem)`. -/
-@[expose, always_inline] def execAddMulHiCPS {α : Type} (desc : @& AddMulDesc)
+@[always_inline] def execAddMulHiCPS {α : Type} (desc : @& AddMulDesc)
     (hi mem : ByteArray) (hhi : hi.size < USize.size)
     (kOk : (hi' mem' : ByteArray) → execAddMulHi desc hi mem hhi = some (hi', mem') → α)
     (kFail : (hi' mem' : ByteArray) → hi' = hi → mem' = mem →

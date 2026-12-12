@@ -20,6 +20,7 @@ and ThinLTO inlines and dead-strips it completely.
 set_option autoImplicit false
 set_option genSizeOf false
 set_option genSizeOfSpec false
+set_option genInjectivity false
 
 namespace LeanQbe.T.FastInterp
 
@@ -53,274 +54,105 @@ public inductive PackOp where
   | op250 | op251 | op252 | op253 | op254 | op255
   deriving Inhabited
 
+set_option maxRecDepth 2048 in
 /-- Inlineable 256-arm `UInt8 → PackOp` body shared by `PackOp.ofByte` and module-local
 `@[noinline]` decoders so single-TU / ThinLTO builds share one source of truth.
-Kept non-`@[expose]` so the 256-arm `match_1` stays out of `Pack64Op.olean`. -/
+Written as a direct `if`-chain without `match` or `@[expose]` so no 256-arm `match_1` constant is
+synthesized into `Pack64Op.olean` or `Pack64Op.olean.private`. -/
 @[always_inline] public def PackOp.ofByteBody (b : UInt8) : PackOp :=
-  match b with
-  | 0 => .op0
-  | 1 => .op1
-  | 2 => .op2
-  | 3 => .op3
-  | 4 => .op4
-  | 5 => .op5
-  | 6 => .op6
-  | 7 => .op7
-  | 8 => .op8
-  | 9 => .op9
-  | 10 => .op10
-  | 11 => .op11
-  | 12 => .op12
-  | 13 => .op13
-  | 14 => .op14
-  | 15 => .op15
-  | 16 => .op16
-  | 17 => .op17
-  | 18 => .op18
-  | 19 => .op19
-  | 20 => .op20
-  | 21 => .op21
-  | 22 => .op22
-  | 23 => .op23
-  | 24 => .op24
-  | 25 => .op25
-  | 26 => .op26
-  | 27 => .op27
-  | 28 => .op28
-  | 29 => .op29
-  | 30 => .op30
-  | 31 => .op31
-  | 32 => .op32
-  | 33 => .op33
-  | 34 => .op34
-  | 35 => .op35
-  | 36 => .op36
-  | 37 => .op37
-  | 38 => .op38
-  | 39 => .op39
-  | 40 => .op40
-  | 41 => .op41
-  | 42 => .op42
-  | 43 => .op43
-  | 44 => .op44
-  | 45 => .op45
-  | 46 => .op46
-  | 47 => .op47
-  | 48 => .op48
-  | 49 => .op49
-  | 50 => .op50
-  | 51 => .op51
-  | 52 => .op52
-  | 53 => .op53
-  | 54 => .op54
-  | 55 => .op55
-  | 56 => .op56
-  | 57 => .op57
-  | 58 => .op58
-  | 59 => .op59
-  | 60 => .op60
-  | 61 => .op61
-  | 62 => .op62
-  | 63 => .op63
-  | 64 => .op64
-  | 65 => .op65
-  | 66 => .op66
-  | 67 => .op67
-  | 68 => .op68
-  | 69 => .op69
-  | 70 => .op70
-  | 71 => .op71
-  | 72 => .op72
-  | 73 => .op73
-  | 74 => .op74
-  | 75 => .op75
-  | 76 => .op76
-  | 77 => .op77
-  | 78 => .op78
-  | 79 => .op79
-  | 80 => .op80
-  | 81 => .op81
-  | 82 => .op82
-  | 83 => .op83
-  | 84 => .op84
-  | 85 => .op85
-  | 86 => .op86
-  | 87 => .op87
-  | 88 => .op88
-  | 89 => .op89
-  | 90 => .op90
-  | 91 => .op91
-  | 92 => .op92
-  | 93 => .op93
-  | 94 => .op94
-  | 95 => .op95
-  | 96 => .op96
-  | 97 => .op97
-  | 98 => .op98
-  | 99 => .op99
-  | 100 => .op100
-  | 101 => .op101
-  | 102 => .op102
-  | 103 => .op103
-  | 104 => .op104
-  | 105 => .op105
-  | 106 => .op106
-  | 107 => .op107
-  | 108 => .op108
-  | 109 => .op109
-  | 110 => .op110
-  | 111 => .op111
-  | 112 => .op112
-  | 113 => .op113
-  | 114 => .op114
-  | 115 => .op115
-  | 116 => .op116
-  | 117 => .op117
-  | 118 => .op118
-  | 119 => .op119
-  | 120 => .op120
-  | 121 => .op121
-  | 122 => .op122
-  | 123 => .op123
-  | 124 => .op124
-  | 125 => .op125
-  | 126 => .op126
-  | 127 => .op127
-  | 128 => .op128
-  | 129 => .op129
-  | 130 => .op130
-  | 131 => .op131
-  | 132 => .op132
-  | 133 => .op133
-  | 134 => .op134
-  | 135 => .op135
-  | 136 => .op136
-  | 137 => .op137
-  | 138 => .op138
-  | 139 => .op139
-  | 140 => .op140
-  | 141 => .op141
-  | 142 => .op142
-  | 143 => .op143
-  | 144 => .op144
-  | 145 => .op145
-  | 146 => .op146
-  | 147 => .op147
-  | 148 => .op148
-  | 149 => .op149
-  | 150 => .op150
-  | 151 => .op151
-  | 152 => .op152
-  | 153 => .op153
-  | 154 => .op154
-  | 155 => .op155
-  | 156 => .op156
-  | 157 => .op157
-  | 158 => .op158
-  | 159 => .op159
-  | 160 => .op160
-  | 161 => .op161
-  | 162 => .op162
-  | 163 => .op163
-  | 164 => .op164
-  | 165 => .op165
-  | 166 => .op166
-  | 167 => .op167
-  | 168 => .op168
-  | 169 => .op169
-  | 170 => .op170
-  | 171 => .op171
-  | 172 => .op172
-  | 173 => .op173
-  | 174 => .op174
-  | 175 => .op175
-  | 176 => .op176
-  | 177 => .op177
-  | 178 => .op178
-  | 179 => .op179
-  | 180 => .op180
-  | 181 => .op181
-  | 182 => .op182
-  | 183 => .op183
-  | 184 => .op184
-  | 185 => .op185
-  | 186 => .op186
-  | 187 => .op187
-  | 188 => .op188
-  | 189 => .op189
-  | 190 => .op190
-  | 191 => .op191
-  | 192 => .op192
-  | 193 => .op193
-  | 194 => .op194
-  | 195 => .op195
-  | 196 => .op196
-  | 197 => .op197
-  | 198 => .op198
-  | 199 => .op199
-  | 200 => .op200
-  | 201 => .op201
-  | 202 => .op202
-  | 203 => .op203
-  | 204 => .op204
-  | 205 => .op205
-  | 206 => .op206
-  | 207 => .op207
-  | 208 => .op208
-  | 209 => .op209
-  | 210 => .op210
-  | 211 => .op211
-  | 212 => .op212
-  | 213 => .op213
-  | 214 => .op214
-  | 215 => .op215
-  | 216 => .op216
-  | 217 => .op217
-  | 218 => .op218
-  | 219 => .op219
-  | 220 => .op220
-  | 221 => .op221
-  | 222 => .op222
-  | 223 => .op223
-  | 224 => .op224
-  | 225 => .op225
-  | 226 => .op226
-  | 227 => .op227
-  | 228 => .op228
-  | 229 => .op229
-  | 230 => .op230
-  | 231 => .op231
-  | 232 => .op232
-  | 233 => .op233
-  | 234 => .op234
-  | 235 => .op235
-  | 236 => .op236
-  | 237 => .op237
-  | 238 => .op238
-  | 239 => .op239
-  | 240 => .op240
-  | 241 => .op241
-  | 242 => .op242
-  | 243 => .op243
-  | 244 => .op244
-  | 245 => .op245
-  | 246 => .op246
-  | 247 => .op247
-  | 248 => .op248
-  | 249 => .op249
-  | 250 => .op250
-  | 251 => .op251
-  | 252 => .op252
-  | 253 => .op253
-  | 254 => .op254
-  | _ => .op255
+  if b = 0 then .op0 else if b = 1 then .op1 else if b = 2 then .op2 else
+  if b = 3 then .op3 else if b = 4 then .op4 else if b = 5 then .op5 else
+  if b = 6 then .op6 else if b = 7 then .op7 else if b = 8 then .op8 else
+  if b = 9 then .op9 else if b = 10 then .op10 else if b = 11 then .op11 else
+  if b = 12 then .op12 else if b = 13 then .op13 else if b = 14 then .op14 else
+  if b = 15 then .op15 else if b = 16 then .op16 else if b = 17 then .op17 else
+  if b = 18 then .op18 else if b = 19 then .op19 else if b = 20 then .op20 else
+  if b = 21 then .op21 else if b = 22 then .op22 else if b = 23 then .op23 else
+  if b = 24 then .op24 else if b = 25 then .op25 else if b = 26 then .op26 else
+  if b = 27 then .op27 else if b = 28 then .op28 else if b = 29 then .op29 else
+  if b = 30 then .op30 else if b = 31 then .op31 else if b = 32 then .op32 else
+  if b = 33 then .op33 else if b = 34 then .op34 else if b = 35 then .op35 else
+  if b = 36 then .op36 else if b = 37 then .op37 else if b = 38 then .op38 else
+  if b = 39 then .op39 else if b = 40 then .op40 else if b = 41 then .op41 else
+  if b = 42 then .op42 else if b = 43 then .op43 else if b = 44 then .op44 else
+  if b = 45 then .op45 else if b = 46 then .op46 else if b = 47 then .op47 else
+  if b = 48 then .op48 else if b = 49 then .op49 else if b = 50 then .op50 else
+  if b = 51 then .op51 else if b = 52 then .op52 else if b = 53 then .op53 else
+  if b = 54 then .op54 else if b = 55 then .op55 else if b = 56 then .op56 else
+  if b = 57 then .op57 else if b = 58 then .op58 else if b = 59 then .op59 else
+  if b = 60 then .op60 else if b = 61 then .op61 else if b = 62 then .op62 else
+  if b = 63 then .op63 else if b = 64 then .op64 else if b = 65 then .op65 else
+  if b = 66 then .op66 else if b = 67 then .op67 else if b = 68 then .op68 else
+  if b = 69 then .op69 else if b = 70 then .op70 else if b = 71 then .op71 else
+  if b = 72 then .op72 else if b = 73 then .op73 else if b = 74 then .op74 else
+  if b = 75 then .op75 else if b = 76 then .op76 else if b = 77 then .op77 else
+  if b = 78 then .op78 else if b = 79 then .op79 else if b = 80 then .op80 else
+  if b = 81 then .op81 else if b = 82 then .op82 else if b = 83 then .op83 else
+  if b = 84 then .op84 else if b = 85 then .op85 else if b = 86 then .op86 else
+  if b = 87 then .op87 else if b = 88 then .op88 else if b = 89 then .op89 else
+  if b = 90 then .op90 else if b = 91 then .op91 else if b = 92 then .op92 else
+  if b = 93 then .op93 else if b = 94 then .op94 else if b = 95 then .op95 else
+  if b = 96 then .op96 else if b = 97 then .op97 else if b = 98 then .op98 else
+  if b = 99 then .op99 else if b = 100 then .op100 else if b = 101 then .op101 else
+  if b = 102 then .op102 else if b = 103 then .op103 else if b = 104 then .op104 else
+  if b = 105 then .op105 else if b = 106 then .op106 else if b = 107 then .op107 else
+  if b = 108 then .op108 else if b = 109 then .op109 else if b = 110 then .op110 else
+  if b = 111 then .op111 else if b = 112 then .op112 else if b = 113 then .op113 else
+  if b = 114 then .op114 else if b = 115 then .op115 else if b = 116 then .op116 else
+  if b = 117 then .op117 else if b = 118 then .op118 else if b = 119 then .op119 else
+  if b = 120 then .op120 else if b = 121 then .op121 else if b = 122 then .op122 else
+  if b = 123 then .op123 else if b = 124 then .op124 else if b = 125 then .op125 else
+  if b = 126 then .op126 else if b = 127 then .op127 else if b = 128 then .op128 else
+  if b = 129 then .op129 else if b = 130 then .op130 else if b = 131 then .op131 else
+  if b = 132 then .op132 else if b = 133 then .op133 else if b = 134 then .op134 else
+  if b = 135 then .op135 else if b = 136 then .op136 else if b = 137 then .op137 else
+  if b = 138 then .op138 else if b = 139 then .op139 else if b = 140 then .op140 else
+  if b = 141 then .op141 else if b = 142 then .op142 else if b = 143 then .op143 else
+  if b = 144 then .op144 else if b = 145 then .op145 else if b = 146 then .op146 else
+  if b = 147 then .op147 else if b = 148 then .op148 else if b = 149 then .op149 else
+  if b = 150 then .op150 else if b = 151 then .op151 else if b = 152 then .op152 else
+  if b = 153 then .op153 else if b = 154 then .op154 else if b = 155 then .op155 else
+  if b = 156 then .op156 else if b = 157 then .op157 else if b = 158 then .op158 else
+  if b = 159 then .op159 else if b = 160 then .op160 else if b = 161 then .op161 else
+  if b = 162 then .op162 else if b = 163 then .op163 else if b = 164 then .op164 else
+  if b = 165 then .op165 else if b = 166 then .op166 else if b = 167 then .op167 else
+  if b = 168 then .op168 else if b = 169 then .op169 else if b = 170 then .op170 else
+  if b = 171 then .op171 else if b = 172 then .op172 else if b = 173 then .op173 else
+  if b = 174 then .op174 else if b = 175 then .op175 else if b = 176 then .op176 else
+  if b = 177 then .op177 else if b = 178 then .op178 else if b = 179 then .op179 else
+  if b = 180 then .op180 else if b = 181 then .op181 else if b = 182 then .op182 else
+  if b = 183 then .op183 else if b = 184 then .op184 else if b = 185 then .op185 else
+  if b = 186 then .op186 else if b = 187 then .op187 else if b = 188 then .op188 else
+  if b = 189 then .op189 else if b = 190 then .op190 else if b = 191 then .op191 else
+  if b = 192 then .op192 else if b = 193 then .op193 else if b = 194 then .op194 else
+  if b = 195 then .op195 else if b = 196 then .op196 else if b = 197 then .op197 else
+  if b = 198 then .op198 else if b = 199 then .op199 else if b = 200 then .op200 else
+  if b = 201 then .op201 else if b = 202 then .op202 else if b = 203 then .op203 else
+  if b = 204 then .op204 else if b = 205 then .op205 else if b = 206 then .op206 else
+  if b = 207 then .op207 else if b = 208 then .op208 else if b = 209 then .op209 else
+  if b = 210 then .op210 else if b = 211 then .op211 else if b = 212 then .op212 else
+  if b = 213 then .op213 else if b = 214 then .op214 else if b = 215 then .op215 else
+  if b = 216 then .op216 else if b = 217 then .op217 else if b = 218 then .op218 else
+  if b = 219 then .op219 else if b = 220 then .op220 else if b = 221 then .op221 else
+  if b = 222 then .op222 else if b = 223 then .op223 else if b = 224 then .op224 else
+  if b = 225 then .op225 else if b = 226 then .op226 else if b = 227 then .op227 else
+  if b = 228 then .op228 else if b = 229 then .op229 else if b = 230 then .op230 else
+  if b = 231 then .op231 else if b = 232 then .op232 else if b = 233 then .op233 else
+  if b = 234 then .op234 else if b = 235 then .op235 else if b = 236 then .op236 else
+  if b = 237 then .op237 else if b = 238 then .op238 else if b = 239 then .op239 else
+  if b = 240 then .op240 else if b = 241 then .op241 else if b = 242 then .op242 else
+  if b = 243 then .op243 else if b = 244 then .op244 else if b = 245 then .op245 else
+  if b = 246 then .op246 else if b = 247 then .op247 else if b = 248 then .op248 else
+  if b = 249 then .op249 else if b = 250 then .op250 else if b = 251 then .op251 else
+  if b = 252 then .op252 else if b = 253 then .op253 else if b = 254 then .op254 else
+  .op255
 
 /-- Pure-Lean zero-`extern` `UInt8 → PackOp` decoder (`@[noinline]` keeps the outer C `switch`
 intact in `EmitC` while Clang `-O3`/ThinLTO collapses it to `zext i8`). -/
 @[expose, noinline] public def PackOp.ofByte (b : UInt8) : PackOp :=
   PackOp.ofByteBody b
 
-set_option maxRecDepth 2048 in
+set_option maxRecDepth 4096 in
 private theorem PackOp.ctorIdx_ofByteBody_fin :
     ∀ n : Fin 256, (PackOp.ofByteBody (UInt8.ofNat n.val)).ctorIdx = n.val := by
   decide
