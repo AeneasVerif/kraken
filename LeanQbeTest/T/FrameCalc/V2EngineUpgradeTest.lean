@@ -1,0 +1,350 @@
+/-
+Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+Released under Apache 2.0 license as described in the file LICENSE.
+-/
+module
+
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Frontend.C0
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.Std.Index64
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
+meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+meta import LeanQbe.T.Frontend.C0
+meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbeTest.T.Common.AxiomAudit
+
+/-!
+# Unit Tests for P0-1 (`FrameCalc` / `C0Stepper` / `StateLens` / `SubExpr`) V2 Engine Upgrades
+
+Exercises all four P0-1 deliverables under `set_option framecalc.check true` and `<= std3` axioms:
+1. **D1**: Reflective `O(N)` `sepPick_eq_of_perm` / `SepCtx.permute`, `sep_perm`, and `fperm`.
+2. **D2**: In-`Grind` `.jnz` stepping + `FastPropBv`/zero-split `Grind` dead-branch pruning &
+   `framecalc.compactSteps` frame-predicate `let`-hoisting.
+3. **D3**: `StateLens` pre-call auto-focus & post-call auto-unfocus in `fcall`/`fcall!`, and
+   `Ws.At` + `sep_perm` matching in `floop_inv` / `fwhile` / `fjump`.
+4. **D4**: Semantic `c0_subexpr!` / `c0_subexpr_slice!` anchors (`to_bind`, `to_block`/`body`,
+   `to_loop`, `after_call`, `to_jnz_on`).
+-/
+
+set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
+
+namespace LeanQbeTest.T.FrameCalc.V2EngineUpgradeTest
+
+open Std Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
+open LeanQbe.T.FC.Index64
+open LeanQbe.T.Frontend.C0
+open LeanQbe.T.Native.Std3Guard
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
+
+/-! ## 1. Deliverable 1: Reflective `O(N)` `sep_perm`, `fperm`, & Proof-Size Guard -/
+
+private theorem d1_sepPick_refl_test (A B C D E : Mem 64 → Prop) :
+    sepPick [A, B, C, D, E] [0, 1, 2, 3, 4] = sepPick [A, B, C, D, E] [4, 2, 0, 3, 1] :=
+  sepPick_eq_of_perm [A, B, C, D, E] [0, 1, 2, 3, 4] [4, 2, 0, 3, 1] rfl
+
+private abbrev PairWrap (X Y : Mem 64 → Prop) : Mem 64 → Prop := X ⋆ Y
+
+private theorem d1_sep_perm_forms_test
+    (P0 P1 P2 P3 P4 P5 P6 P7 : Mem 64 → Prop) (m : Mem 64) :
+    ((P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7) =
+      (P7 ⋆ (P5 ⋆ P3) ⋆ (P1 ⋆ emp ⋆ P0) ⋆ (P6 ⋆ P4 ⋆ P2))) ∧
+    (((PairWrap P0 P1 ⋆ P2 ⋆ P3 ⋆ P4) m) = ((P4 ⋆ P1 ⋆ P3 ⋆ P0 ⋆ P2) m)) ∧
+    (((P0 ⋆ P1 ⋆ P2 ⋆ P3) m) ↔ ((P3 ⋆ P2 ⋆ P1 ⋆ P0) m)) := by
+  refine ⟨by sep_perm, by sep_perm, by sep_perm⟩
+
+private theorem d1_fperm_ctx_and_term_test
+    (P0 P1 P2 P3 P4 P5 : Mem 64 → Prop) (m : Mem 64)
+    (hm : ((P0 ⋆ P1) ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) m) :
+    (P5 ⋆ P3 ⋆ P1 ⋆ (P4 ⋆ P2 ⋆ P0)) m ∧
+    (P2 ⋆ (P5 ⋆ P0) ⋆ (P4 ⋆ P1 ⋆ P3)) m ∧
+    (P4 ⋆ P3 ⋆ P2 ⋆ P1 ⋆ P0 ⋆ P5) m := by
+  refine ⟨by fperm, by fperm hm, ?_⟩
+  sym =>
+    fperm hm
+
+meta section
+open Lean Meta Elab Command in
+#eval show CommandElabM Unit from liftTermElabM do
+  let memTy := mkApp (mkConst ``Mem) (mkRawNatLit 64)
+  let predTy ← mkArrow memTy (mkSort .zero)
+  let benchPermObjs (n : Nat) : TermElabM Nat := do
+    let rec mkPs (i : Nat) (acc : Array Lean.Expr) (k : Array Lean.Expr → TermElabM Nat) :
+        TermElabM Nat := do
+      if i ≥ n then k acc
+      else withLocalDeclD (Name.mkSimple s!"A{i}") predTy fun p => mkPs (i + 1) (acc.push p) k
+    mkPs 0 #[] fun ps => do
+      let mkLeft (xs : Array Lean.Expr) : MetaM Lean.Expr :=
+        (xs.extract 1 xs.size).foldlM (fun a b => mkAppM ``Std.ExtHashMap.sep #[a, b]) xs[0]!
+      let lhs ← mkLeft ps
+      let rhs ← mkLeft ps.reverse
+      let eqTy ← mkEq lhs rhs
+      let g ← mkFreshExprSyntheticOpaqueMVar eqTy
+      FC.runSepPermGoal g.mvarId!
+      let pf ← instantiateMVars g
+      pf.numObjs
+  let objs20 ← benchPermObjs 20
+  let objs40 ← benchPermObjs 40
+  unless objs20 < 900 && objs40 < 1800 && objs40 * 10 ≤ objs20 * 22 do
+    throwError "D1 O(N) regression: objs(20)={objs20}, objs(40)={objs40}"
+end
+
+/-! ## 2. Deliverable 2: In-`Grind` `.jnz` Pruning & `framecalc.compactSteps` -/
+
+c0_decl! d2Mod "
+u64 jnz_egraph_prune(u64 a, u64 b, u64 *p) {
+  u64 c = a + 4ULL + 4ULL;
+  if (c != b) {
+    return 999ULL;
+  }
+  u64 v = *p;
+  if (v < v) {
+    return 888ULL;
+  }
+  return v + 1ULL;
+}
+
+void multi_store_compact(u64 *p0, u64 *p1, u64 *p2, u64 *p3, u64 *p4, u64 *p5) {
+  u64 x = *p0;
+  *p1 = x + 1ULL;
+  u64 y = *p1;
+  *p2 = y + 2ULL;
+  *p3 = x + y;
+}
+"
+
+set_option framecalc.jnzGrindPrune true in
+private theorem d2_in_grind_jnz_prune_test (Γ : Env) (X : XPost)
+    (a b v0 : BitVec 64) (p : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hab : b = a + 8#64) (hm : (cell64 p v0 ⋆ R) m) :
+    Func.wp Γ jnz_egraph_prune_body (a, b, p, ()) m
+      (fun r m' => r.1 = v0 + 1#64 ∧ (cell64 p v0 ⋆ R) m') X := by
+  unfold Func.wp jnz_egraph_prune_body
+  sym =>
+    -- Both dead `.jnz` branches (`a + 4 + 4 != b` under `b = a + 8` and `v < v`) auto-prune
+    -- inside the active Grind session, leaving a single straight-line goal!
+    fsteps
+    ftactic => refine ⟨rfl, ?_⟩
+    fframe
+
+set_option framecalc.compactSteps true in
+private theorem d2_compact_steps_on_test (Γ : Env) (X : XPost)
+    (p0 p1 p2 p3 p4 p5 v0 v1 v2 v3 v4 v5 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 p0 v0 ⋆ cell64 p1 v1 ⋆ cell64 p2 v2 ⋆
+           cell64 p3 v3 ⋆ cell64 p4 v4 ⋆ cell64 p5 v5 ⋆ R) m) :
+    Func.wp Γ multi_store_compact_body (p0, p1, p2, p3, p4, p5, ()) m
+      (fun _ m' => (cell64 p0 v0 ⋆ cell64 p1 (v0 + 1#64) ⋆ cell64 p2 (v0 + 1#64 + 2#64) ⋆
+        cell64 p3 (v0 + (v0 + 1#64)) ⋆ cell64 p4 v4 ⋆ cell64 p5 v5 ⋆ R) m') X := by
+  unfold Func.wp multi_store_compact_body
+  sym =>
+    fsteps
+    fframe
+
+set_option framecalc.compactSteps false in
+private theorem d2_compact_steps_off_test (Γ : Env) (X : XPost)
+    (p0 p1 p2 p3 p4 p5 v0 v1 v2 v3 v4 v5 : BitVec 64) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (cell64 p0 v0 ⋆ cell64 p1 v1 ⋆ cell64 p2 v2 ⋆
+           cell64 p3 v3 ⋆ cell64 p4 v4 ⋆ cell64 p5 v5 ⋆ R) m) :
+    Func.wp Γ multi_store_compact_body (p0, p1, p2, p3, p4, p5, ()) m
+      (fun _ m' => (cell64 p0 v0 ⋆ cell64 p1 (v0 + 1#64) ⋆ cell64 p2 (v0 + 1#64 + 2#64) ⋆
+        cell64 p3 (v0 + (v0 + 1#64)) ⋆ cell64 p4 v4 ⋆ cell64 p5 v5 ⋆ R) m') X := by
+  unfold Func.wp multi_store_compact_body
+  sym =>
+    fsteps
+    fframe
+
+/-! ## 3. Deliverable 3: `StateLens` Auto-Focus/Unfocus in `fcall` & `Ws.At` Loop Matching -/
+
+private abbrev BoxVal := BitVec 64
+
+private def CustomTagBox (ptr : BitVec 64) (val : BoxVal) : Mem 64 → Prop :=
+  cell64 ptr val
+
+private c0_state_lens! Ws6 (p0 p1 p2 p3 p4 p5 : BitVec 64) where
+  [a0 : u64 at p0, a1 : u64 at p1, a2 : u64 at p2,
+   b3 : u32 at p3, b4 : u32 at p4, box5 : slice (BoxVal) (CustomTagBox p5)]
+
+c0_decl! d3Mod "
+extern void touch_two_slices(u64 *a1, u32 *b4);
+extern void touch_custom_box(u64 *box5);
+
+void caller_auto_focus(u64 *p0, u64 *p1, u64 *p2, u32 *p3, u32 *p4, u64 *p5) {
+  touch_two_slices(p1, p4);
+  touch_custom_box(p5);
+}
+
+void loop_ws_test(u64 *p0, u64 n) {
+  u64 i = 0ULL;
+  while (i < n) {
+    p0[0] = i;
+    i = i + 1ULL;
+  }
+}
+"
+
+private def touchTwoSpec : Spec [i64, i64] [] :=
+  fun (p1, p4, ()) m Q _ =>
+    ∃ (xs : List (BitVec 64)) (ys : List (BitVec 32)) (R : Mem 64 → Prop),
+      (array64 p1 xs ⋆ array (t := i32) p4 ys ⋆ R) m ∧
+      ∀ (xs' : List (BitVec 64)) (ys' : List (BitVec 32)) m',
+        xs'.length = xs.length → ys'.length = ys.length →
+        (array64 p1 xs' ⋆ array (t := i32) p4 ys' ⋆ R) m' →
+        Q () m'
+
+private def touchBoxSpec : Spec [i64] [] :=
+  fun (p5, ()) m Q _ =>
+    ∃ (v : BitVec 64) (R : Mem 64 → Prop),
+      (CustomTagBox p5 v ⋆ R) m ∧
+      ∀ m', (CustomTagBox p5 (v + 1#64) ⋆ R) m' → Q () m'
+
+private theorem d3_statelens_autofocus_fcall_test (Γ : Env) (X : XPost)
+    (hTwo : Γ.Has "touch_two_slices" touchTwoSpec)
+    (hBox : Γ.Has "touch_custom_box" touchBoxSpec)
+    (p0 p1 p2 p3 p4 p5 : BitVec 64) (s : Ws6) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Ws6.At p0 p1 p2 p3 p4 p5 s ⋆ R) m) :
+    Func.wp Γ caller_auto_focus_body (p0, p1, p2, p3, p4, p5, ()) m
+      (fun _ m' => ∃ (a1' : List (BitVec 64)) (b4' : List (BitVec 32)),
+        a1'.length = s.a1.length ∧ b4'.length = s.b4.length ∧
+        (Ws6.At p0 p1 p2 p3 p4 p5
+          (((s.set .a1 a1').set .b4 b4').set .box5 (s.box5 + 1#64)) ⋆ R) m') X := by
+  unfold Func.wp caller_auto_focus_body
+  sym =>
+    -- Zero manual `focus_slice` or `unfocus_slice`: `fcall!` auto-focuses `[.a1, .b4]` on the
+    -- 2-slice call, unfocuses back to `Ws.At`, then auto-focuses custom `.box5` and unfocuses!
+    fcall! hTwo
+    fcall! hBox
+    fsteps
+    ftactic => refine ⟨_, _, by assumption, by assumption, ?_⟩
+    fperm
+
+private theorem d3_loop_ws_perm_test (Γ : Env) (X : XPost)
+    (p0 p1 p2 p3 p4 p5 n : BitVec 64) (s0 : Ws6) (R : Mem 64 → Prop) (m : Mem 64)
+    (hlen0 : s0.a0.length = n.toNat) (hn : n.toNat ≤ 1024)
+    (hm : (R ⋆ Ws6.At p0 p1 p2 p3 p4 p5 s0) m) :
+    Func.wp Γ loop_ws_test_body (p0, n, ()) m
+      (fun _ m' => ∃ s' : Ws6, s'.a0.length = n.toNat ∧
+        (Ws6.At p0 p1 p2 p3 p4 p5 s' ⋆ R) m') X := by
+  unfold Func.wp loop_ws_test_body
+  sym =>
+    fsteps_nogrp
+    fwhile (proj := fun st : BitVec 64 × Ws6 => (st.1, ()))
+      (μ := fun st => n.toNat - st.1.toNat)
+      (inv := fun st => st.1.toNat ≤ n.toNat ∧ (st.2.fn .a0).length = n.toNat)
+      (mem := fun st => Ws6.At p0 p1 p2 p3 p4 p5 st.2)
+    · fsteps_nogrp
+      fjump (st := (0#64, s0))
+      · ftactic => exact ⟨Nat.zero_le _, hlen0⟩
+      · fperm
+    · ftactic =>
+        rename_i _J st _ml _hws _ih _hle hlen
+        dsimp only [Ws6.At] at _hws
+      fsteps_nogrp
+      · ftactic =>
+          rename_i _m' pk _hpk_eq hpk_len _hm'
+          exact _ih (st.1 + 1#64, st.2.set .a0 pk) _ (by bv_omega)
+            ⟨by bv_omega, by dsimp only [Ws6.set]; simp only [↓reduceDIte, hpk_len]; exact hlen⟩
+            (by fperm)
+      · ftactic => refine ⟨st.2, hlen, ?_⟩
+        fperm
+
+/-! ## 4. Deliverable 4: Named & Structural Anchors in `c0_subexpr!` / `c0_subexpr_slice!` -/
+
+c0_decl! d4Mod "
+extern u64 step_init(u64 x);
+extern u64 step_mid(u64 x);
+
+u64 d4_pipeline(u64 *ptr, u64 lim) {
+  u64 seed = *ptr;
+  if (seed == 0ULL) {
+    return 0ULL;
+  }
+  u64 r1 = step_init(seed);
+  if (r1 > lim) {
+    return 1ULL;
+  }
+  u64 r2 = step_mid(r1);
+  u64 i = 0ULL;
+  while (i < lim) {
+    if (i == r2) {
+      break;
+    }
+    i = i + 1ULL;
+  }
+  u64 j = 0ULL;
+  while (j < i) {
+    j = j + 1ULL;
+  }
+  return j;
+}
+"
+
+-- 1) `to_bind "ld"` (walks through the C0 load binder)
+private c0_subexpr! d4AfterSeedLoad from d4_pipeline_body at [to_bind "ld"]
+-- 2) `to_jnz_on "ld"` (locates the `.jnz` branching on the loaded `seed == 0` condition)
+private c0_subexpr! d4SeedJnz from d4_pipeline_body at [to_jnz_on "ld"]
+-- 3) `after_call "step_init"` & `after_call "step_mid"` (walks across early-return `.jnz` guards!)
+private c0_subexpr! d4AfterInit from d4_pipeline_body at [after_call "step_init"]
+private c0_subexpr! d4AfterMid from d4_pipeline_body at [after_call "step_mid"]
+-- 4) `to_loop` (skips outer `loop_break` wrapper group and lands on Loop 1's loop `Expr.group`!)
+--    and `to_loop 2` (lands directly on sequential Loop 2's loop `Expr.group`!)
+private c0_subexpr! d4Loop1 from d4_pipeline_body at [to_loop]
+private c0_subexpr! d4Loop2 from d4_pipeline_body at [to_loop 2]
+-- 5) `to_bind "idx_val"`, `to_jnz_on "idx_val"`, `to_block "slow_path"`, & `body "slow_arg"` on
+--    PHOAS destructuring lambdas & multi-block `Expr.group`
+private def phoasTwoBlockFn : Func [i64] [i64] := fun _V _L (x, ()) =>
+  Expr.let_ ⟨OpCode.add i64, (Arg.var x, Arg.imm 1#64, ())⟩ fun (idx_val, ()) =>
+  Expr.let_ ⟨OpCode.cmp .eq i64 .bool (by decide), (Arg.var idx_val, Arg.imm 0#64, ())⟩
+    fun (is_z, ()) =>
+  Expr.jnz (Arg.var is_z) (Expr.ret (Arg.imm 0#64, ())) <|
+  Expr.group (sig := [[i64], [i64]])
+    (fun (_fast_path, slow_path, ()) =>
+      Blocks.cons (fun (a, ()) => Expr.jump slow_path (Arg.var a, ())) <|
+      Blocks.cons (fun (slow_arg, ()) => Expr.ret (Arg.var slow_arg, ())) Blocks.nil)
+    (fun (fast_path, _slow_path, ()) => Expr.jump fast_path (Arg.var idx_val, ()))
+
+private c0_subexpr! d4PhoasBind from phoasTwoBlockFn at [to_bind "idx_val"]
+private c0_subexpr! d4PhoasJnz from phoasTwoBlockFn at [to_jnz_on "idx_val"]
+private c0_subexpr! d4PhoasSlowByLbl from phoasTwoBlockFn at [to_jnz, jnzF, to_block "slow_path"]
+private c0_subexpr! d4PhoasSlowByParam from phoasTwoBlockFn at
+  [to_jnz, jnzF, to_group, body "slow_arg"]
+-- 6) `c0_subexpr_slice!` using `after_call` inside `cut [...]`!
+private c0_subexpr_slice! d4InitSlice from d4_pipeline_body at [to_bind "ld"]
+  cut [kAfterInit at [after_call "step_init"]]
+
+private theorem d4_anchors_check (arg : BitVec 64) :
+    d4PhoasSlowByLbl arg = Expr.ret (Arg.var arg, ()) ∧
+    d4PhoasSlowByParam arg = Expr.ret (Arg.var arg, ()) :=
+  ⟨rfl, rfl⟩
+
+/-! ## 5. `#assert_std3` Kernel Purity Audit -/
+
+#assert_std3 LeanQbe.T.FC.sepPick_eq_of_perm
+#assert_std3 LeanQbe.T.FC.sepTreePick_eq_of_perm
+#assert_std3 LeanQbe.T.FC.sepExpr_to_treePick
+#assert_std3 LeanQbe.T.FC.sepExpr_eq_of_perm
+
+#eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
+  ``d1_sepPick_refl_test, ``d1_sep_perm_forms_test, ``d1_fperm_ctx_and_term_test,
+  ``d2_in_grind_jnz_prune_test, ``d2_compact_steps_on_test, ``d2_compact_steps_off_test,
+  ``d3_statelens_autofocus_fcall_test, ``d3_loop_ws_perm_test, ``d4_anchors_check
+]
+
+end LeanQbeTest.T.FrameCalc.V2EngineUpgradeTest

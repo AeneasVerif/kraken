@@ -271,7 +271,8 @@ private def unfoldMemPredOnce (e0 : Lean.Expr) : MetaM Lean.Expr := do
       fn == `LeanQbe.T.cell || fn == `LeanQbe.T.cell64 ||
       fn == `LeanQbe.T.array || fn == `LeanQbe.T.array64 ||
       !(FC.frameProcExt.getEntries env fn).isEmpty ||
-      !(FC.targetProcExt.getEntries env fn).isEmpty then
+      !(FC.targetProcExt.getEntries env fn).isEmpty ||
+      (← FC.protectedSpatialHeadHookRef.get) fn then
     return e
   let some unf ← withDefault (unfoldDefinition? e) | return e
   let unf := unf.cleanupAnnotations.headBeta
@@ -279,9 +280,18 @@ private def unfoldMemPredOnce (e0 : Lean.Expr) : MetaM Lean.Expr := do
   | .lam _ _ (.app f (.bvar 0)) _ => return if !f.hasLooseBVar 0 then f else unf
   | _ => return unf
 
-private def sepAtomMatches (stFVar : Lean.Expr) (ma a : Lean.Expr) : MetaM Bool := do
-  let ma := ma.consumeMData
-  let a := a.consumeMData
+private def peelReducibleWsAtom (e0 : Lean.Expr) : MetaM Lean.Expr := do
+  let e := e0.consumeMData.headBeta
+  if let some fn := e.getAppFn.constName? then
+    if (← FC.protectedSpatialHeadHookRef.get) fn then return e
+  let eW := (← whnfR e).consumeMData.headBeta
+  if let some fnW := eW.getAppFn.constName? then
+    if (← FC.protectedSpatialHeadHookRef.get) fnW then return eW
+  return e
+
+private def sepAtomMatches (stFVar : Lean.Expr) (ma0 a0 : Lean.Expr) : MetaM Bool := do
+  let ma ← peelReducibleWsAtom ma0
+  let a ← peelReducibleWsAtom a0
   if ← withNewMCtxDepth (withReducible (isDefEq a ma)) then
     return true
   let some mHead := ma.getAppFn.constName? | return false
@@ -297,6 +307,10 @@ private def sepAtomMatches (stFVar : Lean.Expr) (ma a : Lean.Expr) : MetaM Bool 
   else if mHead == `LeanQbe.T.array || mHead == `LeanQbe.T.cell then
     if mArgs.size ≥ 3 && !mArgs[2]!.containsFVar stFVar.fvarId! then
       return ← withNewMCtxDepth (isDefEq aArgs[2]! mArgs[2]!)
+  else if (← FC.protectedSpatialHeadHookRef.get) mHead then
+    if mArgs.size ≥ 4 && !mArgs[2]!.containsFVar stFVar.fvarId! then
+      return ← withNewMCtxDepth (isDefEq aArgs[2]! mArgs[2]!)
+    return true
   else if !(FC.frameProcExt.getEntries (← getEnv) mHead).isEmpty then
     return true
   return !ma.containsFVar stFVar.fvarId!
@@ -351,24 +365,25 @@ private def collectMemSpatialHyps (mTarget : Lean.Expr) (skipAux useNewDepth : B
 
 private def inferLoopFrameFallback (root : MVarId) (mExpr memPred : Lean.Expr) :
     MetaM (Option Lean.Expr) := root.withContext do
-  let (mAtoms, stFv) ← lambdaTelescope memPred fun xs b =>
-    return (splitSepAtomsList (← unfoldMemPredOnce b), xs.back?.getD (mkConst ``Unit.unit))
   let hyps ← collectMemSpatialHyps mExpr false true
-  foldArrMeta hyps none fun acc atoms => do
-    if acc.isSome then return acc
-    let (used, matched) ← foldArrMeta mAtoms (Array.replicate atoms.size false, 0)
-      fun (used, matched) ma => do
-        match ← findIdxMeta atoms.size fun i => do
-            if used[i]! then return false
-            sepAtomMatches stFv ma atoms[i]! with
-        | some i => return (used.set! i true, matched + 1)
-        | none => return (used, matched)
-    if matched > 0 then
-      let mut rem : Array Lean.Expr := #[]
-      for h : i in [:atoms.size] do
-        unless used[i]! do rem := rem.push atoms[i]
-      return some (mkSepTree rem)
-    return none
+  lambdaTelescope memPred fun xs b => do
+    let mAtoms := splitSepAtomsList (← unfoldMemPredOnce b)
+    let stFv := xs.back?.getD (mkConst ``Unit.unit)
+    foldArrMeta hyps none fun acc atoms => do
+      if acc.isSome then return acc
+      let (used, matched) ← foldArrMeta mAtoms (Array.replicate atoms.size false, 0)
+        fun (used, matched) ma => do
+          match ← findIdxMeta atoms.size fun i => do
+              if used[i]! then return false
+              sepAtomMatches stFv ma atoms[i]! with
+          | some i => return (used.set! i true, matched + 1)
+          | none => return (used, matched)
+      if matched > 0 then
+        let mut rem : Array Lean.Expr := #[]
+        for h : i in [:atoms.size] do
+          unless used[i]! do rem := rem.push atoms[i]
+        return some (mkSepTree rem)
+      return none
 
 @[noinline] private def failMsg {α : Type} (msg : MessageData) : MetaM α := throwError msg
 
@@ -534,8 +549,9 @@ private partial def collectAndConjuncts (e : Lean.Expr) (acc : Array Lean.Expr :
     collectAndConjuncts e.appArg! (collectAndConjuncts e.appFn!.appArg! acc)
   else acc.push e
 
-private def matchSpatialAtomArgs (ta sa : Lean.Expr) : MetaM Bool := do
-  let ta := ta.consumeMData; let sa := sa.consumeMData
+private def matchSpatialAtomArgs (ta0 sa0 : Lean.Expr) : MetaM Bool := do
+  let ta ← peelReducibleWsAtom ta0
+  let sa ← peelReducibleWsAtom sa0
   let some tHead := ta.getAppFn.constName? | return false
   let some sHead := sa.getAppFn.constName? | return false
   if tHead != sHead then return false
@@ -550,6 +566,24 @@ private def probeSpatialAtomArgs (ta sa : Lean.Expr) : MetaM Bool := do
   restoreState s
   return ok
 
+private def tryCloseSpatialMVarBySepPerm (mTarget : Lean.Expr) (pmv : MVarId) : MetaM Unit :=
+  pmv.withContext do
+    if ← pmv.isAssigned then return
+    let pTy0 ← instantiateMVars (← pmv.getType)
+    if pTy0.hasExprMVar then return
+    let some (tPred, tm) ← FC.spatialView? pTy0.cleanupAnnotations | return
+    unless ← isSameMemDefEq tm mTarget true do return
+    let sc ← FC.mkSepCtx (← inferType tm)
+    for d in localDeclsOf (← getLCtx) do
+      if d.isAuxDecl then continue
+      let dTy := (← instantiateMVars d.type).cleanupAnnotations
+      let some (dPred, dm) ← FC.spatialView? dTy | continue
+      unless ← isSameMemDefEq dm tm true do continue
+      if let some eq? ← sc.provePermEq? dPred tPred then
+        let pf ← mkExpectedTypeHint (← FC.castHeap d.toExpr eq? dm) pTy0
+        pmv.assign pf
+        return
+
 private def unifySpatialAtomsOnMem (mTarget : Lean.Expr) (propMVars : Array MVarId) :
     MetaM Unit := do
   let srcAtoms := (← collectMemSpatialHyps mTarget true false).foldl (· ++ ·) #[]
@@ -557,6 +591,7 @@ private def unifySpatialAtomsOnMem (mTarget : Lean.Expr) (propMVars : Array MVar
   eachArrMeta propMVars fun pmv => do
     if ← pmv.isAssigned then return
     let pTy := (← instantiateMVars (← pmv.getType)).headBeta
+    let hadMVar := pTy.hasExprMVar
     eachArrMeta (collectAndConjuncts pTy) fun c0 => do
       let some (tPred, tm) ← FC.spatialView? (← instantiateMVars c0) | return
       unless ← isSameMemDefEq tm mTarget do return
@@ -572,6 +607,8 @@ private def unifySpatialAtomsOnMem (mTarget : Lean.Expr) (propMVars : Array MVar
           if let some sa := hit? then
             let s ← saveState
             unless ← matchSpatialAtomArgs ta sa do restoreState s
+    if hadMVar then
+      tryCloseSpatialMVarBySepPerm mTarget pmv
 
 private def fjumpPrepMeta (root : MVarId) (stStx? : Option (TSyntax `term)) :
     MetaM (Option (MVarId × Option Lean.Expr × Option LocalDecl)) := root.withContext do

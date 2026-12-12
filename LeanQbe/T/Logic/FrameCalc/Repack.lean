@@ -110,4 +110,39 @@ def registerFcallPureCloser (f : Expr → GrindContextM (Option Expr)) : IO Unit
     if let some pf ← prev e then return some pf
     f e
 
+/-- Token recording a pre-call workspace slice focus performed before `fcall`/`fcall!`, consumed on
+return to auto-unfocus the post-call spatial hypothesis back into `Ws.At`. -/
+structure PreFocusToken where
+  oldFVarId : FVarId
+  newFVarId : FVarId
+  hypName   : Name
+  wsLens    : Expr
+  tags      : Array Expr
+
+/-- Pre-call hook (registered by `FrameCalcExt.StateLens`) that focuses matched `Ws.At` slices in a
+normalized call-spec goal `gSpec` before spatial framing. -/
+initialize preHeapFocusHookRef :
+    IO.Ref (MVarId → MetaM (MVarId × Array PreFocusToken)) ←
+  IO.mkRef fun g => pure (g, #[])
+
+/-- Register a pre-call workspace focus hook for `fcall` / `fcall!`. -/
+def registerPreHeapFocus (f : MVarId → MetaM (MVarId × Array PreFocusToken)) : IO Unit :=
+  preHeapFocusHookRef.modify fun prev g => do
+    let (g1, t1) ← prev g
+    let (g2, t2) ← f g1
+    return (g2, t1 ++ t2)
+
+/-- Post-call hook (registered by `FrameCalcExt.StateLens`) that folds focused workspace slices
+(`Ws.Rest`) back into `Ws.At` on continuation goals after `repackPostHeap`. -/
+initialize postHeapUnfocusHookRef :
+    IO.Ref (MVarId → LocalContext → Array PreFocusToken → MetaM MVarId) ←
+  IO.mkRef fun g _ _ => pure g
+
+/-- Register a post-call workspace unfocus hook for `fcall` / `fcall!`. -/
+def registerPostHeapUnfocus
+    (f : MVarId → LocalContext → Array PreFocusToken → MetaM MVarId) : IO Unit :=
+  postHeapUnfocusHookRef.modify fun prev g parent toks => do
+    let g1 ← prev g parent toks
+    f g1 parent toks
+
 end FC

@@ -81,6 +81,12 @@ register_option framecalc.rankHyps : Bool := {
     "framecalc: pick strictly dominant spatial hypothesis by similarity on multi-hyp matches"
 }
 
+register_option framecalc.compactSteps : Bool := {
+  defValue := true
+  descr :=
+    "framecalc: let-hoist intermediate frame/heap predicates across consecutive load/store steps"
+}
+
 end FC
 
 namespace FC.Bytes

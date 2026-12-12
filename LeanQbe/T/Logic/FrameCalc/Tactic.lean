@@ -495,4 +495,128 @@ syntax (name := grindFoldPk) "fold_pk" (ppSpace Parser.Tactic.location)? : grind
     else
       Elab.Tactic.Grind.replaceMainGoal [{ g with mvarId := mNew }]
 
+/-! ## Reflective `O(N)` `⋆`-permutation tactics (`sep_perm`, `fperm`) -/
+
+/-- Prove `P = Q`, `P m = Q m`, or `P m ↔ Q m` by `O(N)` reflective `⋆`-permutation. -/
+partial def proveSepPermExpr? (tgt0 : Expr) : MetaM (Option Expr) := do
+  let tgt := (← instantiateMVars tgt0).cleanupAnnotations
+  if let some (eqTy, lhs, rhs) := tgt.eq? then
+    let eqTyW ← whnfR eqTy
+    if let .forallE _ memTy body _ := eqTyW then
+      if !body.hasLooseBVars && body.isProp && (← isMemTy memTy) then
+        let sc ← mkSepCtx memTy
+        let some pf? ← sc.provePermEq? lhs rhs | return none
+        let pf ← pGet pf? lhs
+        return some (← mkExpectedTypeHint pf tgt0)
+    if let (some (pL, mL), some (pR, mR)) := (← spatialView? lhs, ← spatialView? rhs) then
+      if mL == mR || (← withNewMCtxDepth (isDefEq mL mR)) then
+        let sc ← mkSepCtx (← inferType mL)
+        let some pf? ← sc.provePermEq? pL pR | return none
+        let hPQ ← pGet pf? pL
+        let hApp ←
+          if mL == mR then mkCongrFun hPQ mL
+          else mkCongr hPQ (← mkExpectedTypeHint (← mkEqRefl mR) (← mkEq mL mR))
+        return some (← mkExpectedTypeHint hApp tgt0)
+  if tgt.isAppOfArity ``Iff 2 then
+    let propEq ← mkEq (tgt.getArg! 0) (tgt.getArg! 1)
+    let some hEq ← proveSepPermExpr? propEq | return none
+    return some (← mkExpectedTypeHint (← mkAppM ``iff_of_eq #[hEq]) tgt0)
+  return none
+
+private def checkSepPermKernelIfEnabled (label : String) (g : MVarId) (pf tgt : Expr) :
+    MetaM Unit := do
+  unless framecalc.check.get (← getOptions) do return
+  g.withContext do
+    let pf ← instantiateMVars pf
+    let tgt ← instantiateMVars tgt
+    if !pf.hasMVar && !tgt.hasMVar then
+      let env ← getEnv
+      let lctx ← instantiateLCtxMVars (← getLCtx)
+      match Lean.Kernel.check env lctx pf with
+      | .error e =>
+        throwError "{label} G1: kernel rejected proof\n{e.toMessageData (← getOptions)}"
+      | .ok ty =>
+        unless Lean.Kernel.isDefEqGuarded env lctx ty tgt do
+          throwError "{label} G1: proof of{indentExpr ty}\nclaimed as{indentExpr tgt}"
+
+def runSepPermGoal (g : MVarId) : MetaM Unit := g.withContext do
+  let tgt0 ← instantiateMVars (← g.getType)
+  let some pf ← proveSepPermExpr? tgt0
+    | throwError "sep_perm: goal is not a `⋆`-permutation equality:{indentExpr tgt0}"
+  checkSepPermKernelIfEnabled "sep_perm" g pf tgt0
+  g.assign pf
+
+def runFpermGoal (g : MVarId) (hStx? : Option Term) : TermElabM Unit := g.withContext do
+  let tgt0 ← instantiateMVars (← g.getType)
+  let tgt := tgt0.cleanupAnnotations
+  if hStx?.isNone then
+    if let some pf ← proveSepPermExpr? tgt0 then
+      checkSepPermKernelIfEnabled "fperm" g pf tgt0
+      g.assign pf
+      return
+  let some (qPred, mem) ← spatialView? tgt
+    | throwError "fperm: expected spatial goal `Q m`, got{indentExpr tgt0}"
+  let sc ← mkSepCtx (← inferType mem)
+  if let some hStx := hStx? then
+    let hPf ← elabUsing hStx
+    let hTy := (← instantiateMVars (← inferType hPf)).cleanupAnnotations
+    let some (pPred, hMem) ← spatialView? hTy
+      | throwError "fperm: `{hStx}` is not a spatial fact:{indentExpr hTy}"
+    unless hMem == mem || (← withNewMCtxDepth (isDefEq hMem mem)) do
+      throwError "fperm: memory `{hMem}` of `{hStx}` does not match goal memory `{mem}`"
+    let some eq? ← sc.provePermEq? pPred qPred
+      | throwError "fperm: `{pPred}` is not a `⋆`-permutation of `{qPred}`"
+    let pf ← mkExpectedTypeHint (← castHeap hPf eq? hMem) tgt0
+    checkSepPermKernelIfEnabled "fperm" g pf tgt0
+    g.assign pf
+  else
+    for d? in (← getLCtx).decls.toList.reverse do
+      let some d := d? | continue
+      if d.isImplementationDetail then continue
+      let dTy := (← instantiateMVars d.type).cleanupAnnotations
+      let some (pPred, dMem) ← spatialView? dTy | continue
+      unless dMem == mem || (← withNewMCtxDepth (isDefEq dMem mem)) do continue
+      if let some eq? ← sc.provePermEq? pPred qPred then
+        let pf ← mkExpectedTypeHint (← castHeap d.toExpr eq? dMem) tgt0
+        checkSepPermKernelIfEnabled "fperm" g pf tgt0
+        g.assign pf
+        return
+    throwError "fperm: no spatial hypothesis in context is a `⋆`-permutation of{indentExpr tgt0}"
+
+/-- Close a `P = Q` (or `P m = Q m` / `P m ↔ Q m`) `⋆`-tree permutation goal in `O(N)`. -/
+syntax (name := tacSepPerm) "sep_perm" : tactic
+
+/-- Close a `P = Q` `⋆`-tree permutation goal inside `sym =>` mode in `O(N)`. -/
+syntax (name := grindSepPerm) "sep_perm" : grind
+
+/-- Close `Q m` from `h : P m` (or a matching spatial hypothesis in context) by `O(N)`
+`⋆`-permutation without `sep_cast h (by ac_rfl)`. -/
+syntax (name := tacFperm) "fperm" (ppSpace colGt term)? : tactic
+
+/-- Close `Q m` from `h : P m` (or a matching spatial hypothesis in context) inside `sym =>` mode
+by `O(N)` `⋆`-permutation. -/
+syntax (name := grindFperm) "fperm" (ppSpace colGt term)? : grind
+
+@[tactic tacSepPerm] def evalTacSepPerm : Tactic := fun _ => do
+  let g ← getMainGoal
+  runSepPermGoal g
+  replaceMainGoal []
+
+@[grind_tactic grindSepPerm] def evalGrindSepPerm : GrindTactic := fun _ => do
+  let g ← Elab.Tactic.Grind.getMainGoal
+  runSepPermGoal g.mvarId
+  Elab.Tactic.Grind.replaceMainGoal []
+
+@[tactic tacFperm] def evalTacFperm : Tactic := fun stx => do
+  let `(tactic| fperm $[$h?]?) := stx | throwUnsupportedSyntax
+  let g ← getMainGoal
+  runFpermGoal g h?
+  replaceMainGoal []
+
+@[grind_tactic grindFperm] def evalGrindFperm : GrindTactic := fun stx => do
+  let `(grind| fperm $[$h?]?) := stx | throwUnsupportedSyntax
+  let g ← Elab.Tactic.Grind.getMainGoal
+  runFpermGoal g.mvarId h?
+  Elab.Tactic.Grind.replaceMainGoal []
+
 end FC

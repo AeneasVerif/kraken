@@ -667,26 +667,33 @@ public def ensureInternalised : GrindContextM Unit := do
   modify fun s => { s with egoal := g, comps := uf, compsSeeded := true, addr? := none }
 
 /-- Add a local definition `n : ty := val` to the shared context (a `let` in the root proof). The
-E-graph learns `n = val` (or the fact itself, for a pure proposition). -/
-public def addLet (n : Name) (ty val : Expr) : GrindContextM Expr :=
+E-graph learns `n = val` (or the fact itself, for a pure proposition) unless `implDetail := true`.
+When `implDetail := true`, the declaration is marked `.implDetail` so user-visible goal contexts
+and `rename_i` counts are unaffected while the final proof term shares `val` via `Expr.letE`. -/
+public def addLet (n : Name) (ty val : Expr) (implDetail : Bool := false) :
+    GrindContextM Expr :=
   withTraceNode `framecalc.ctx (fun _ => return m!"addLet: {n}") do
     let ty ← share ty
     let val ← share val
     let id ← mkFreshFVarId
     let x := mkFVar id
     let s ← get
+    let mkLc (lc : LocalContext) : LocalContext :=
+      let lc' := lc.mkLetDecl id n ty val
+      if implDetail then lc'.setKind id .implDetail else lc'
     let checkedLCtx := match s.checkedLCtx with
       | .cleanSelf => if !ty.hasMVar && !val.hasMVar then .cleanSelf else .dirty
       | .clean lc =>
-        if !ty.hasMVar && !val.hasMVar then .clean (lc.mkLetDecl id n ty val) else .dirty
+        if !ty.hasMVar && !val.hasMVar then .clean (mkLc lc) else .dirty
       | .dirty => .dirty
-    pushBinder (s.lctx.mkLetDecl id n ty val) (.letB x) checkedLCtx
-    withCtx do
-      if ← isProp ty then
-        unless (← isHeapFact ty) || ty.hasExprMVar do
-          try addFact ty x catch _ => pure ()
-      else unless val.hasExprMVar || (← isDataTy ty) do
-        try addFact (← mkEq x val) (← mkEqRefl x) catch _ => pure ()
+    pushBinder (mkLc s.lctx) (.letB x) checkedLCtx
+    unless implDetail do
+      withCtx do
+        if ← isProp ty then
+          unless (← isHeapFact ty) || ty.hasExprMVar do
+            try addFact ty x catch _ => pure ()
+        else unless val.hasExprMVar || (← isDataTy ty) || (← isHeapPredTy ty) do
+          try addFact (← mkEq x val) (← mkEqRefl x) catch _ => pure ()
     return x
 
 /-- Add a proof fact `n : ty` with proof `val` as a hypothesis (`have` in the root proof): the
@@ -2422,7 +2429,21 @@ public def exit (roots : Array (MVarId × Expr)) : GrindContextM (Array MVarId) 
       pf ← share pf
       checkPf "root" pf rTy
       r.assign pf
-    return residual
+    -- Prune unused `.implDetail` helper lets (such as `R_fc` from `compactSteps`) from residual
+    -- continuation goals so user tactics like `clear` never trip over hidden `let` dependencies.
+    let mut implLets : Array FVarId := #[]
+    for b in s.binders do
+      if let .letB x := b then
+        if let some d := s.lctx.find? x.fvarId! then
+          if d.kind == .implDetail then
+            implLets := implLets.push x.fvarId!
+    if implLets.isEmpty then
+      return residual
+    Lean.Elab.Tactic.Grind.liftGrindM <| residual.mapM fun m => do
+      let mut cur := m
+      for id in implLets.reverse do
+        cur ← cur.tryClear id
+      return cur
 
 
 end FC
