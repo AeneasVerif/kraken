@@ -36,6 +36,8 @@ mixed (`letFn` + `letMutRec`) Hare Core PHOAS modules (`<= std3`, `0` sorry, `0`
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare
 
@@ -43,7 +45,7 @@ open LeanQbe.T (Ty Arg Tup TRel Member Sym Cont Env XPost Fn Func SigEntry vals)
 
 /-! ## 1. Fuel-Indexed Recursive Specification Translation -/
 
-@[expose] public section
+public section
 
 /-- Packaged fuel-indexed Hare function specification paired with its emitted target symbol. -/
 structure AnyRecHareSpec where
@@ -111,7 +113,8 @@ private abbrev botEnv : Env := fun _ _ _ _ _ _ _ => False
 private def recSigsOfSpecs (Fs : List AnyRecHareSpec) : List SigEntry :=
   Fs.map (fun S => (S.sym, HareTy.toQbeTysList S.as, S.r.toQbeTys))
 
-theorem RecFnOk.below_stepRec {recSigs extSigs : List SigEntry} {Γrec : Nat → Env} {Γext : Env}
+private theorem RecFnOk.below_stepRec {recSigs extSigs : List SigEntry}
+    {Γrec : Nat → Env} {Γext : Env}
     {k : Nat} {as : List HareTy} {r : HareTy} {S : RecFnSpec as r} {sym : HFn as r}
     (h : RecFnOk recSigs Γrec as r S sym) :
     FnOk (LinkRec.Env.stepRec recSigs extSigs Γrec Γext k) as r (S.below k) sym :=
@@ -226,10 +229,12 @@ private theorem fnBodies_toT_walk {recSigs : List SigEntry} {Γrec : Nat → Env
       obtain ⟨hF, hWpRest⟩ := hWp
       cases idx with
       | zero =>
-          simp only [groupRecSpecs, List.getElem?_cons_zero, Option.some.injEq] at hget
+          dsimp only [groupRecSpecs] at hget
+          simp only [List.getElem?_cons_zero, Option.some.injEq] at hget
           subst hget
           obtain ⟨args, P, E, hrel, hS, hP, hE⟩ := hspec
-          simp only [FnBodies.fnBody, and_self, ↓reduceDIte]
+          dsimp only [FnBodies.fnBody]
+          simp only [and_self, ↓reduceDIte]
           have hxs : TRel VarRel args (splitArgTup _ (tupVarsToArgs xs)) :=
             trel_splitArgTup_of_valRelList (by rwa [vals_tupVarsToArgs])
           have hsim :=
@@ -241,7 +246,8 @@ private theorem fnBodies_toT_walk {recSigs : List SigEntry} {Γrec : Nat → Env
             (fun v xv m' hr hp => hP v (vals xv) m' hr hp)
             hE (hF k args m P E hS)
       | succ idx =>
-          simp only [groupRecSpecs, List.getElem?_cons_succ] at hget
+          dsimp only [groupRecSpecs] at hget
+          simp only [List.getElem?_cons_succ] at hget
           exact fnBodies_toT_walk (freshSym seen nm :: seen) nms hrest hWpRest idx S hget
             k xs m Q X hspec
 
@@ -283,7 +289,9 @@ private theorem module_toT_rec_walk {exports : List FnSig} {FsAll : List AnyRecH
           | zero =>
               cases hget
               obtain ⟨args, P, E, hrel, hS, hP, hE⟩ := hspec
-              simp only [Nat.add_zero, Module.fnBody, ↓reduceIte, and_self, ↓reduceDIte]
+              rw [Nat.add_zero]
+              dsimp only [Module.fnBody]
+              simp only [↓reduceIte, and_self, ↓reduceDIte]
               have hxs : TRel VarRel args (splitArgTup _ (tupVarsToArgs xs)) :=
                 trel_splitArgTup_of_valRelList (by rwa [vals_tupVarsToArgs])
               have hsim :=
@@ -295,8 +303,13 @@ private theorem module_toT_rec_walk {exports : List FnSig} {FsAll : List AnyRecH
                 (fun v xv m' hr hp => hP v (vals xv) m' hr hp)
                 hE (hF k args m P E hS)
           | succ idx =>
-              have hne : j ≠ j + 1 + idx := by omega
-              have hadd : j + (idx + 1) = j + 1 + idx := by omega
+              have hne : j ≠ j + 1 + idx := fun h =>
+                Nat.lt_irrefl j (by
+                  calc j < j + 1 := Nat.lt_succ_self j
+                    _ ≤ j + 1 + idx := Nat.le_add_right _ _
+                    _ = j := h.symm)
+              have hadd : j + (idx + 1) = j + 1 + idx := by
+                rw [Nat.add_assoc, Nat.add_comm idx 1, ← Nat.add_assoc]
               dsimp only [Module.fnBody]
               simp only [hadd, hne, ↓reduceIte]
               exact hbodies idx S' hget k xs m Q X hspec
@@ -320,15 +333,19 @@ private theorem module_toT_rec_walk {exports : List FnSig} {FsAll : List AnyRecH
           groupRecSpecs_length seen names Ss
         dsimp only [Module.fnBody]
         by_cases hlt : idx < sigs.length
-        · have hcond : j ≤ j + idx ∧ j + idx < j + sigs.length := by omega
+        · have hcond : j ≤ j + idx ∧ j + idx < j + sigs.length :=
+            ⟨Nat.le_add_right j idx, Nat.add_lt_add_left hlt j⟩
           simp only [hcond, and_self, ↓reduceIte, Nat.add_sub_cancel_left]
-          rw [List.getElem?_append_left (by omega)] at hget
+          rw [List.getElem?_append_left (hlen.symm ▸ hlt)] at hget
           exact fnBodies_toT_walk seen names (hbs Ss res.1 hgrpTrel) hBs idx S' hget
             k xs m Q X hspec
-        · have hcond : ¬ (j ≤ j + idx ∧ j + idx < j + sigs.length) := by omega
+        · have hge : sigs.length ≤ idx := Nat.le_of_not_lt hlt
+          have hcond : ¬ (j ≤ j + idx ∧ j + idx < j + sigs.length) :=
+            fun ⟨_, h⟩ => hlt (Nat.lt_of_add_lt_add_left h)
           simp only [hcond, ↓reduceIte]
-          rw [List.getElem?_append_right (by omega), hlen] at hget
-          have hadd : j + idx = (j + sigs.length) + (idx - sigs.length) := by omega
+          rw [List.getElem?_append_right (hlen.symm ▸ hge), hlen] at hget
+          have hadd : j + idx = (j + sigs.length) + (idx - sigs.length) := by
+            rw [Nat.add_assoc, Nat.add_sub_of_le hge]
           rw [hadd]
           exact hbodies (idx - sigs.length) S' hget k xs m Q X hspec
   | _, _, _, .export_ hfs, .export_ hfs0, _, _, Fs, _, _, hw => by
@@ -461,7 +478,7 @@ theorem ClosedModule.toT_rec_ok {exports : List FnSig} (M : ClosedModule exports
 /-! ## 4. Canonical `Env.semScc`, `BudgetEnv.semScc`, & `FlatInterp.ModuleEnvSound` Bridges -/
 
 /-- Lift any `LinkRec.ModuleRecOk` into canonical least-fixed-point semantics `Env.semScc`. -/
-theorem moduleRecOk_le_semScc {Γrec : Nat → Env} {Γext : Env} {M : LeanQbe.T.Module}
+private theorem moduleRecOk_le_semScc {Γrec : Nat → Env} {Γext : Env} {M : LeanQbe.T.Module}
     (hM : LinkRec.ModuleRecOk Γrec Γext M) :
     ∀ k, LeanQbe.T.Env.le (LeanQbe.T.Env.restrict (Γrec k) (M.fns.map Fn.sig))
       (LeanQbe.T.Env.semScc M Γext) := by
@@ -491,13 +508,14 @@ private theorem trel_fnOk_env_mono {Γrec : Nat → Env} {Γ₂ : Env}
       .cons (fun k => fnOk_env_mono (hle k) (h k)) (trel_fnOk_env_mono hle hr)
 
 /-- **Canonical Least-Fixed-Point Compiler Soundness (`ClosedModule.toT_semScc`, `<= std3`).** -/
-theorem ClosedModule.toT_semScc {exports : List FnSig} (M : ClosedModule exports)
-    {specs : FnTup RecFnSpec exports}
-    (hwf : M.Wf) (hwp : M.WpRec specs) :
-    TRel (fun sig spec sym =>
-      ∀ k, FnOk (LeanQbe.T.Env.semScc M.toT (fun _ _ _ _ _ _ _ => False))
-        sig.1 sig.2 (spec k) sym)
-      specs M.exportSyms := by
+private theorem closedModule_rec_witness {exports : List FnSig} (M : ClosedModule exports)
+    {specs : FnTup RecFnSpec exports} (hwf : M.Wf) (hwp : M.WpRec specs) :
+    ∃ Fs : List AnyRecHareSpec,
+      Module.fnSigs [hareAbortSym] (M (fun _ => Unit) (fun _ => Unit) HFn) =
+        Fs.map (fun S => (S.sym, S.as, S.r)) ∧
+      LinkRec.ModuleRecOk (envOfRecSpecs Fs) (fun _ _ _ _ _ _ _ => False) M.toT ∧
+      TRel (fun sig spec sym => ∀ k, FnOk (envOfRecSpecs Fs k) sig.1 sig.2 (spec k) sym)
+        specs M.exportSyms := by
   obtain ⟨Fs, hFs⟩ :=
     module_wpRec_exists_with (hwf.toSim (fun _ _ _ => True) (fun _ _ _ _ => True))
       [hareAbortSym] hwp
@@ -507,6 +525,16 @@ theorem ClosedModule.toT_semScc {exports : List FnSig} (M : ClosedModule exports
       (hwf.toSim (fun _ _ _ => True) (fun _ _ f₁ f₂ => f₁ = f₂))
       0 [hareAbortSym] Fs (fun _ h => h) hFs
   obtain ⟨hModRec, hExps⟩ := M.toT_rec_ok_with Fs hwf hFs
+  exact ⟨Fs, hsigs, hModRec, hExps⟩
+
+theorem ClosedModule.toT_semScc {exports : List FnSig} (M : ClosedModule exports)
+    {specs : FnTup RecFnSpec exports}
+    (hwf : M.Wf) (hwp : M.WpRec specs) :
+    TRel (fun sig spec sym =>
+      ∀ k, FnOk (LeanQbe.T.Env.semScc M.toT (fun _ _ _ _ _ _ _ => False))
+        sig.1 sig.2 (spec k) sym)
+      specs M.exportSyms := by
+  obtain ⟨Fs, hsigs, hModRec, hExps⟩ := closedModule_rec_witness M hwf hwp
   exact trel_fnOk_env_mono
     (fun k => LeanQbe.T.Env.le_trans (envOfRecSpecs_le_restrict hsigs k)
       (moduleRecOk_le_semScc hModRec k)) hExps
@@ -540,35 +568,59 @@ theorem moduleRecOk_stripExits {Γrec : Nat → Env} {Γext : Env} {M : LeanQbe.
   exact ⟨hrec.1, fun fn hfn =>
     ⟨(hrec.2 fn hfn).1, (hrec.2 fn hfn).2, (hM.fnsOk fn hfn).2.2⟩⟩
 
-/-- Embed any `LinkRec.ModuleRecOk` over a `BudgetModule` into `BudgetEnv.semScc` via
-`BudgetEnv.lfp_wf_mkSccOp`. -/
-theorem moduleRecOk_le_budgetSemScc {Γrec : Nat → Env} {BM : LeanQbe.T.BudgetModule}
-    {base step : Nat}
-    (hM : LinkRec.ModuleRecOk Γrec (fun _ _ _ _ _ _ _ => False) BM.toModule)
-    (_hExt : BM.externs = [])
+private theorem fnsOk_le_budgetSemScc {Γrec : Nat → Env} {BM : LeanQbe.T.BudgetModule}
+    {base step : Nat} (M_fns : List Fn)
+    (hFns : BM.toModule.fns = M_fns)
+    (hfns : ∀ fn ∈ M_fns, ∀ k xs m Q X, Γrec k fn.name fn.as fn.rs xs m Q X →
+      LeanQbe.T.Func.wp (LinkRec.Env.stepRec (M_fns.map Fn.sig) [] Γrec botEnv k)
+        fn.body xs m Q X)
     (hBnd : ∀ bfn ∈ BM.fns, bfn.minEntry ≤ base ∧ bfn.maxFrame ≤ step) :
     ∀ k sb, max base step + k * step ≤ sb →
       LeanQbe.T.Env.le (LeanQbe.T.Env.restrict (Γrec k) BM.fnSigs)
         (LeanQbe.T.BudgetEnv.semScc BM (fun _ _ _ _ _ _ _ => False) sb) := by
+  have hfnSigsBM : BM.fnSigs = M_fns.map Fn.sig := by
+    rw [← hFns]
+    simp [LeanQbe.T.BudgetModule.toModule, LeanQbe.T.BudgetModule.fnSigs,
+      List.map_map, Function.comp_def]
   refine LeanQbe.T.BudgetEnv.lfp_wf_mkSccOp Nat.lt_wfRel.wf (fun k => max base step + k * step)
     BM (LeanQbe.T.BudgetEnv.const botEnv)
     (evalFn := fun Γcall _ bfn => LeanQbe.T.Func.wp Γcall bfn.toFn.body)
     (fun bfn _ _ _ _ hC _ xs m _ _ hwp => LeanQbe.T.wp_env_mono hC _ m hwp) Γrec ?_
   intro k sb hsb bfn hmem Γcall _ hcall _ _ _ xs m Q X hΓ
   have ⟨hmin, hmax⟩ := hBnd bfn hmem
-  refine ⟨by omega, by omega, ?_⟩
-  have hwp := (hM.fnsOk bfn.toFn (List.mem_map_of_mem hmem)).2.2 k xs m Q X hΓ
+  refine ⟨Nat.le_trans hmax (Nat.le_trans (Nat.le_max_right _ _)
+    (Nat.le_trans (Nat.le_add_right _ _) hsb)),
+    Nat.le_trans hmin (Nat.le_trans (Nat.le_max_left _ _)
+      (Nat.le_trans (Nat.le_add_right _ _) hsb)), ?_⟩
+  have hwp := hfns bfn.toFn (hFns ▸ List.mem_map_of_mem hmem) k xs m Q X hΓ
   refine LeanQbe.T.wp_env_mono (fun g as' bs' xs' m' Q' X' hg => ?_) _ m hwp
   rcases hg with ⟨hsig, k', hlt, hΓ'⟩ | ⟨_, hFalse⟩
-  · have hsig' : (g, as', bs') ∈ BM.fnSigs := by
-      simpa [LeanQbe.T.BudgetModule.toModule, LeanQbe.T.BudgetModule.fnSigs,
-        List.map_map, Function.comp_def] using hsig
-    have hreq : max base step + k' * step ≤ sb - bfn.maxFrame := by
-      have hmul : (k' + 1) * step ≤ k * step := Nat.mul_le_mul_right step hlt
-      rw [Nat.add_mul, Nat.one_mul] at hmul
-      omega
-    exact hcall k' hlt hreq g as' bs' xs' m' Q' X' ⟨hsig', hΓ'⟩
+  · have hmul : (k' + 1) * step ≤ k * step := Nat.mul_le_mul_right step hlt
+    rw [Nat.add_mul, Nat.one_mul] at hmul
+    have hreq : max base step + k' * step ≤ sb - bfn.maxFrame :=
+      Nat.le_sub_of_add_le (by
+        calc max base step + k' * step + bfn.maxFrame
+            ≤ max base step + (k' * step + step) :=
+              Nat.add_assoc _ _ _ ▸ Nat.add_le_add_left hmax _
+          _ ≤ max base step + k * step := Nat.add_le_add_left hmul _
+          _ ≤ sb := hsb)
+    exact hcall k' hlt hreq g as' bs' xs' m' Q' X' ⟨hfnSigsBM ▸ hsig, hΓ'⟩
   · exact False.elim hFalse
+
+/-- Embed any `LinkRec.ModuleRecOk` over a `BudgetModule` into `BudgetEnv.semScc` via
+`BudgetEnv.lfp_wf_mkSccOp`. -/
+theorem moduleRecOk_le_budgetSemScc {Γrec : Nat → Env} {BM : LeanQbe.T.BudgetModule}
+    {base step : Nat}
+    (hM : LinkRec.ModuleRecOk Γrec (fun _ _ _ _ _ _ _ => False) BM.toModule)
+    (hExt : BM.externs = [])
+    (hBnd : ∀ bfn ∈ BM.fns, bfn.minEntry ≤ base ∧ bfn.maxFrame ≤ step) :
+    ∀ k sb, max base step + k * step ≤ sb →
+      LeanQbe.T.Env.le (LeanQbe.T.Env.restrict (Γrec k) BM.fnSigs)
+        (LeanQbe.T.BudgetEnv.semScc BM (fun _ _ _ _ _ _ _ => False) sb) :=
+  have hExtM : BM.toModule.externs.map LeanQbe.T.Extern.sig = [] := by
+    simp [LeanQbe.T.BudgetModule.toModule, hExt]
+  fnsOk_le_budgetSemScc BM.toModule.fns rfl
+    (fun fn hfn k xs m Q X h => hExtM ▸ (hM.fnsOk fn hfn).2.2 k xs m Q X h) hBnd
 
 private theorem trel_fnOk_budget {Γrec : Nat → Env} {G : Nat → Env} {base step : Nat}
     (hle : ∀ k sb, max base step + k * step ≤ sb → LeanQbe.T.Env.le (Γrec k) (G sb)) :
@@ -595,44 +647,18 @@ theorem ClosedModule.toT_budgetSemScc {exports : List FnSig} (M : ClosedModule e
         FnOk (LeanQbe.T.BudgetEnv.semScc BM (fun _ _ _ _ _ _ _ => False) sb)
           sig.1 sig.2 (spec k) sym)
       specs M.exportSyms := by
-  obtain ⟨Fs, hFs⟩ :=
-    module_wpRec_exists_with (hwf.toSim (fun _ _ _ => True) (fun _ _ _ _ => True))
-      [hareAbortSym] hwp
-  obtain ⟨hsigs, _, _⟩ :=
-    module_toT_rec_walk (FsAll := Fs)
-      (hwf.toSim VarRel (RecFnOk (recSigsOfSpecs Fs) (envOfRecSpecs Fs)))
-      (hwf.toSim (fun _ _ _ => True) (fun _ _ f₁ f₂ => f₁ = f₂))
-      0 [hareAbortSym] Fs (fun _ h => h) hFs
-  obtain ⟨hModRec, hExps⟩ := M.toT_rec_ok_with Fs hwf hFs
+  obtain ⟨Fs, hsigs, hModRec, hExps⟩ := closedModule_rec_witness M hwf hwp
   have hfnSigsBM : BM.fnSigs = M.toT.fns.map Fn.sig := by
     rw [← hFns]
     simp [LeanQbe.T.BudgetModule.toModule, LeanQbe.T.BudgetModule.fnSigs,
       List.map_map, Function.comp_def]
-  have hle : ∀ k sb, max base step + k * step ≤ sb →
-      LeanQbe.T.Env.le (envOfRecSpecs Fs k)
-        (LeanQbe.T.BudgetEnv.semScc BM botEnv sb) := by
-    have hbudget := LeanQbe.T.BudgetEnv.lfp_wf_mkSccOp Nat.lt_wfRel.wf
-      (fun k => max base step + k * step) BM (LeanQbe.T.BudgetEnv.const botEnv)
-      (evalFn := fun Γcall _ bfn => LeanQbe.T.Func.wp Γcall bfn.toFn.body)
-      (fun bfn _ _ _ _ hC _ xs m _ _ hwp' => LeanQbe.T.wp_env_mono hC _ m hwp')
-      (envOfRecSpecs Fs) (fun k sb hsb bfn hmem Γcall _ hcall _ _ _ xs m Q X hΓ => by
-        have ⟨hmin, hmax⟩ := hBnd bfn hmem
-        refine ⟨by omega, by omega, ?_⟩
-        have hmemM : bfn.toFn ∈ M.toT.fns := hFns ▸ List.mem_map_of_mem hmem
-        have hwp' := (hModRec.fnsOk bfn.toFn hmemM).2.2 k xs m Q X hΓ
-        refine LeanQbe.T.wp_env_mono (fun g as' bs' xs' m' Q' X' hg => ?_) _ m hwp'
-        rcases hg with ⟨hsig, k', hlt, hΓ'⟩ | ⟨_, hFalse⟩
-        · have hsig' : (g, as', bs') ∈ BM.fnSigs := hfnSigsBM ▸ hsig
-          have hreq : max base step + k' * step ≤ sb - bfn.maxFrame := by
-            have hmul : (k' + 1) * step ≤ k * step := Nat.mul_le_mul_right step hlt
-            rw [Nat.add_mul, Nat.one_mul] at hmul
-            omega
-          exact hcall k' hlt hreq g as' bs' xs' m' Q' X' ⟨hsig', hΓ'⟩
-        · exact False.elim hFalse)
-    intro k sb hsb
-    exact LeanQbe.T.Env.le_trans
-      (by rw [hfnSigsBM]; exact envOfRecSpecs_le_restrict hsigs k) (hbudget k sb hsb)
-  exact trel_fnOk_budget hle hExps
+  have hbudget := fnsOk_le_budgetSemScc M.toT.fns hFns
+    (fun fn hfn => (hModRec.fnsOk fn hfn).2.2) hBnd
+  exact trel_fnOk_budget
+    (fun k sb hsb =>
+      LeanQbe.T.Env.le_trans (by rw [hfnSigsBM]; exact envOfRecSpecs_le_restrict hsigs k)
+        (hbudget k sb hsb))
+    hExps
 
 /-- Bridge any closed `LinkRec.ModuleRecOk` (`M.externs = []`) directly to
 `FlatInterp.ModuleEnvSound` for symbolic `interpModule_sound` execution. -/

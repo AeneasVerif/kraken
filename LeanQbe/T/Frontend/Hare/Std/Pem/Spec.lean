@@ -17,6 +17,7 @@ reused by `LeanQbe.T.Frontend.Hare.Std.Pem`.
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Pem
 
@@ -147,28 +148,28 @@ def b64ValSpec (b : UInt8) : UInt8 :=
   else 255
 
 /-- RFC 4648 standard Base64 sextet-to-ASCII encoder (`s < 64`). -/
-def b64EncChar (s : UInt8) : UInt8 :=
+private noncomputable def b64EncChar (s : UInt8) : UInt8 :=
   b64EncodeChar false s.toNat
 
 /-- Pure RFC 4648 standard Base64 encoder (reusing `Base64.Spec.b64EncodeBytes`). -/
-def b64EncodeSpec : List UInt8 → List UInt8 :=
+noncomputable def b64EncodeSpec : List UInt8 → List UInt8 :=
   b64EncodeBytes false true
 
 /-- Skip ASCII whitespace starting at `pos` in `bs`. -/
-def nextNonWsSpec (bs : List UInt8) (pos : Nat) : Nat :=
+noncomputable def nextNonWsSpec (bs : List UInt8) (pos : Nat) : Nat :=
   let rec go : Nat → Nat → Nat
     | 0, i => i
     | d + 1, i => if _h : i < bs.length then if isAsciiWs bs[i] then go d (i + 1) else i else i
   go (bs.length - pos) pos
 
 /-- Pure strict RFC 4648 §3.5 Base64 decoder on a whitespace-free byte list. -/
-def b64DecodeClean (s : List UInt8) : PemB64Result :=
+noncomputable def b64DecodeClean (s : List UInt8) : PemB64Result :=
   match b64DecodeBytes false true s with
   | some out => .ok out
   | none => .invalid
 
 /-- Pure strict RFC 7468 / RFC 4648 Base64 decoder specification (ignoring ASCII whitespace). -/
-def pemB64DecodeSpec (bs : List UInt8) : PemB64Result :=
+noncomputable def pemB64DecodeSpec (bs : List UInt8) : PemB64Result :=
   b64DecodeClean (bs.filter fun b => !isAsciiWs b)
 
 end
@@ -525,21 +526,21 @@ public theorem pemB64DecodeSpec_eq (bs : List UInt8) :
   dsimp only [pemB64DecodeSpec]
 
 public theorem b64DecodeClean_nil : b64DecodeClean [] = .ok [] := by
-  dsimp only [b64DecodeClean, b64DecodeBytes]
+  dsimp only [b64DecodeClean, b64DecodeBytes, Option.bind]
 
 public theorem b64DecodeClean_single (x0 : UInt8) : b64DecodeClean [x0] = .invalid := by
-  dsimp only [b64DecodeClean, b64DecodeBytes]
+  dsimp only [b64DecodeClean, b64DecodeBytes, Option.bind]
 
 private theorem b_ite_t {α : Sort _} (a b : α) : (if (true = true) then a else b) = a := by simp
 private theorem b_ite_f {α : Sort _} (a b : α) : (if (false = true) then a else b) = b := by simp
 
 public theorem b64DecodeClean_two (x0 x1 : UInt8) : b64DecodeClean [x0, x1] = .invalid := by
-  dsimp only [b64DecodeClean, b64DecodeBytes]
+  dsimp only [b64DecodeClean, b64DecodeBytes, Option.bind]
   rw [b_ite_t]
 
 public theorem b64DecodeClean_three (x0 x1 x2 : UInt8) :
     b64DecodeClean [x0, x1, x2] = .invalid := by
-  dsimp only [b64DecodeClean, b64DecodeBytes]
+  dsimp only [b64DecodeClean, b64DecodeBytes, Option.bind]
   rw [b_ite_t]
 
 private theorem b64DecodeClean_cons4_pack {c0 c1 c2 c3 : UInt8}
@@ -556,10 +557,12 @@ private theorem b64DecodeClean_cons4_pack {c0 c1 c2 c3 : UInt8}
   have hs2 : (c2 >>> 2).toNat = c2.toNat / 4 := by
     rw [UInt8.toNat_shiftRight]; simp [Nat.shiftRight_eq_div_pow]
   refine ⟨?_, ?_, ?_⟩
-  · have e := u8_shl_or_of_lt c0 (c1 >>> 4) 2 (by decide) (by rw [hs1]; omega)
-    rw [hs1, Nat.mod_eq_of_lt (by omega : c0.toNat < 2 ^ (8 - 2))] at e
+  · have e := u8_shl_or_of_lt c0 (c1 >>> 4) 2 (by decide)
+      (by rw [hs1]; exact Nat.div_lt_of_lt_mul h1)
+    rw [hs1, Nat.mod_eq_of_lt h0] at e
     exact e.symm
-  · have e := u8_shl_or_of_lt c1 (c2 >>> 2) 4 (by decide) (by rw [hs2]; omega)
+  · have e := u8_shl_or_of_lt c1 (c2 >>> 2) 4 (by decide)
+      (by rw [hs2]; exact Nat.div_lt_of_lt_mul h2)
     rw [hs2] at e
     exact e.symm
   · have e := u8_shl_or_of_lt c2 c3 6 (by decide) h3
@@ -588,7 +591,7 @@ public theorem b64DecodeClean_cons4 (x0 x1 x2 x3 : UInt8) (rest : List UInt8) :
   have hv2 := b64ValSpec_eq_decodeChar x2; have hv3 := b64ValSpec_eq_decodeChar x3
   have hu8lt : ∀ {a b : UInt8}, ¬ b ≤ a → a < b := fun h =>
     UInt8.lt_iff_toNat_lt.mpr (Nat.lt_of_not_le (mt UInt8.le_iff_toNat_le.mpr h))
-  dsimp only [b64DecodeClean, b64DecodeBytes]
+  dsimp only [b64DecodeClean, b64DecodeBytes, Option.bind]
   by_cases h01 : (64 : UInt8) ≤ b64ValSpec x0 ∨ (64 : UInt8) ≤ b64ValSpec x1
   · have h01b : (decide (b64ValSpec x0 ≥ 64) || decide (b64ValSpec x1 ≥ 64)) = true := by
       rcases h01 with h | h <;> simp [h]
@@ -655,7 +658,7 @@ public theorem b64DecodeClean_cons4 (x0 x1 x2 x3 : UInt8) (rest : List UInt8) :
         subst hrnil
         rw [List.isEmpty_nil, Bool.and_self, b_ite_t, bne, beq_false_of_ne hx2,
           beq_false_of_ne hx3, Bool.and_false, b_ite_f, Bool.not_false, Bool.true_and, b_ite_f]
-        dsimp only [b64DecodeBytes]
+        dsimp only [b64DecodeBytes, Option.bind]
         rw [hp0, hp1, hp2]
       · rw [Bool.eq_false_of_ne_true hr, Bool.false_and, b_ite_f]
         cases b64DecodeBytes false true rest with

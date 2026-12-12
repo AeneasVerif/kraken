@@ -22,6 +22,7 @@ Complete verified Hare Core PHOAS hash suite compiled via `ClosedModule.toT_ok` 
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Hash
 
@@ -32,6 +33,7 @@ open LeanQbe.T.Frontend.Hare.Std.Bytes
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
 @[expose] public section
+noncomputable section
 
 /-! ## 1. Pure Mathematical Hash Specifications -/
 
@@ -164,6 +166,11 @@ def siphash24Spec (k0 k1 : BitVec 64) (bs : List UInt8) : BitVec 64 :=
   let b : BitVec 64 :=
     ((BitVec.ofNat 64 bs.length &&& 0xFF#64) <<< 56) ||| packLe64Spec bs (nBlocks * 8) rem
   sipFinalize4 (sipAbsorb2 st1 b)
+
+end
+end
+
+@[expose] public section
 
 /-! ## 2. Hare Core PHOAS Hash Module (`hashMod`) -/
 
@@ -429,6 +436,8 @@ def hashTMod : LeanQbe.T.Module := hashMod.toT
 
 /-! ## 3. Exported Function Specifications (Total Abort-Freedom `A := False`) -/
 
+noncomputable section
+
 def fnv32aSpecFn : FnSpec [.slice .u8] .u32 :=
   fun (s, ()) m Q _ =>
     ∃ (bs : List UInt8) (R : Mem 64 → Prop), sliceBytes s bs R m ∧ Q (fnv32aSpec bs) m
@@ -488,6 +497,7 @@ def hashSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) hashExports :=
   , ()
   )
 
+end
 end
 
 /-! ## 4. Helper Specs, Well-Formedness, & WP Proofs (`<= std3`) -/
@@ -924,8 +934,8 @@ private theorem crcByteBody_wp (it : IntTy) (poly : BitVec it.width)
     | succ d ih =>
         intro k hkd c hqc
         apply hclosed
-        simp only [vt_get_here, vt_get_there, HareCmp.evalBits, shrWp, evalShrExact, hUnsigned,
-          Bool.false_eq_true, ↓reduceIte]
+        dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits, shrWp, evalShrExact]
+        simp only [hUnsigned, Bool.false_eq_true, ↓reduceIte]
         have hlt : k.toNat < (8#32 : BitVec 32).toNat := by
           rw [show (8#32 : BitVec 32).toNat = 8 by decide]; omega
         have hult : k.ult 8#32 = true := by dsimp only [BitVec.ult]; rw [decide_eq_true hlt]
@@ -1274,7 +1284,7 @@ private theorem siphash24Body_wp :
     | succ d ih =>
         intro k hkd
         apply hclosed
-        simp only [vt_get_here, vt_get_there, HareCmp.evalBits]
+        dsimp only [vt_get_here, vt_get_there, HareCmp.evalBits]
         have hoffNat : (BitVec.ofNat 64 (k * 8)).toNat = k * 8 := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         have hlt : (BitVec.ofNat 64 (k * 8)).toNat < (s.len - s.len % 8#64).toNat := by omega

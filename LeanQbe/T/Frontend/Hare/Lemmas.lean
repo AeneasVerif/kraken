@@ -37,6 +37,8 @@ Proves the core verification and compiler-correctness metatheorems (`<= std3`, 0
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare
 
@@ -180,7 +182,7 @@ mutual
     | .tagged ms, _, a, v, k, hk =>
         storeMemTagged_subset ms _ a v k (storeMem_subset _ hk)
 
-  public theorem storeMemTuple_subset : ∀ (ts : List HareTy) (m : Mem 64) (base : BitVec 64)
+  private theorem storeMemTuple_subset : ∀ (ts : List HareTy) (m : Mem 64) (base : BitVec 64)
       (cursor : Nat) (v : ValTuple ts) (k : BitVec 64),
       k ∈ m → k ∈ storeMemTuple m base cursor ts v
     | [], _, _, _, (), _, hk => hk
@@ -189,7 +191,7 @@ mutual
         storeMemTuple_subset ts _ base (off + t.byteSize) vs k
           (storeMemHare_subset t m (base + BitVec.ofNat 64 off) v k hk)
 
-  public theorem storeMemStruct_subset : ∀ (packed : Bool) (fs : StructFields) (m : Mem 64)
+  private theorem storeMemStruct_subset : ∀ (packed : Bool) (fs : StructFields) (m : Mem 64)
       (base : BitVec 64) (cursor : Nat) (v : ValStruct fs) (k : BitVec 64),
       k ∈ m → k ∈ storeMemStruct m packed base cursor fs v
     | _, [], _, _, _, (), _, hk => hk
@@ -198,7 +200,7 @@ mutual
         storeMemStruct_subset packed fs _ base (off + t.byteSize) vs k
           (storeMemHare_subset t m (base + BitVec.ofNat 64 off) v k hk)
 
-  public theorem storeMemTagged_subset : ∀ (ms : List HareTy) (m : Mem 64) (base : BitVec 64)
+  private theorem storeMemTagged_subset : ∀ (ms : List HareTy) (m : Mem 64) (base : BitVec 64)
       (v : ValTagged ms) (k : BitVec 64), k ∈ m → k ∈ storeMemTagged m base ms v
     | [], _, _, v, _, _ => nomatch v
     | t :: _, m, base, .inl v, k, hk =>
@@ -244,7 +246,7 @@ mutual
         ⟨storeOkHare_of_subset hsub t _ v h1,
           storeOkStruct_of_subset hsub packed base _ fs vs h2⟩
 
-  public theorem storeOkTagged_of_subset {m₁ m₂ : Mem 64} (hsub : ∀ k, k ∈ m₁ → k ∈ m₂)
+  private theorem storeOkTagged_of_subset {m₁ m₂ : Mem 64} (hsub : ∀ k, k ∈ m₁ → k ∈ m₂)
       (base : BitVec 64) : ∀ (ms : List HareTy) (v : ValTagged ms),
         storeOkTagged m₁ base ms v → storeOkTagged m₂ base ms v
     | [], v, _ => nomatch v
@@ -295,7 +297,7 @@ mutual
         obtain ⟨tag, htag, hpay⟩ := h
         exact ⟨tag, LeanQbe.T.loadVal_frame hM htag, loadTagged_frame hM a tag ms v hpay⟩
 
-  public theorem loadTuple_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
+  private theorem loadTuple_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
       (base : BitVec 64) : ∀ (cursor : Nat) (ts : List HareTy) (v : ValTuple ts),
         loadTuple m base cursor ts = some v → loadTuple M base cursor ts = some v
     | _, [], _, h => h
@@ -305,7 +307,7 @@ mutual
         obtain ⟨x, hx, xs, hxs, rfl⟩ := h
         exact ⟨x, loadHare_frame hM t _ x hx, xs, loadTuple_frame hM base _ ts xs hxs, rfl⟩
 
-  public theorem loadStruct_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
+  private theorem loadStruct_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
       (packed : Bool) (base : BitVec 64) : ∀ (cursor : Nat) (fs : StructFields) (v : ValStruct fs),
         loadStruct m packed base cursor fs = some v → loadStruct M packed base cursor fs = some v
     | _, [], _, h => h
@@ -316,7 +318,7 @@ mutual
         exact ⟨x, loadHare_frame hM t _ x hx, xs,
           loadStruct_frame hM packed base _ fs xs hxs, rfl⟩
 
-  public theorem loadTagged_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
+  private theorem loadTagged_frame {m M : Mem 64} {F : Mem 64 → Prop} (hM : (Eq m ⋆ F) M)
       (base : BitVec 64) (tag : BitVec 32) : ∀ (ms : List HareTy) (v : ValTagged ms),
         loadTagged m base tag ms = some v → loadTagged M base tag ms = some v
     | [], _, h => by cases h
@@ -371,7 +373,7 @@ mutual
         let hpay' := storeOkTagged_of_subset storeMem_subset a ms v hpay
         storeMemTagged_frame ms hm1 a v hpay'
 
-  public theorem storeMemTuple_frame {F : Mem 64 → Prop} :
+  private theorem storeMemTuple_frame {F : Mem 64 → Prop} :
       ∀ (ts : List HareTy) {m M : Mem 64} (_ : (Eq m ⋆ F) M)
         (base : BitVec 64) (cursor : Nat) (v : ValTuple ts),
         storeOkTuple m base cursor ts v →
@@ -383,7 +385,7 @@ mutual
         let h2' := storeOkTuple_of_subset (storeMemHare_subset t m _ v) base _ ts vs h2
         storeMemTuple_frame ts hm1 base (off + t.byteSize) vs h2'
 
-  public theorem storeMemStruct_frame {F : Mem 64 → Prop} (packed : Bool) :
+  private theorem storeMemStruct_frame {F : Mem 64 → Prop} (packed : Bool) :
       ∀ (fs : StructFields) {m M : Mem 64} (_ : (Eq m ⋆ F) M)
         (base : BitVec 64) (cursor : Nat) (v : ValStruct fs),
         storeOkStruct m packed base cursor fs v →
@@ -396,7 +398,7 @@ mutual
         let h2' := storeOkStruct_of_subset (storeMemHare_subset t m _ v) packed base _ fs vs h2
         storeMemStruct_frame packed fs hm1 base (off + t.byteSize) vs h2'
 
-  public theorem storeMemTagged_frame {F : Mem 64 → Prop} :
+  private theorem storeMemTagged_frame {F : Mem 64 → Prop} :
       ∀ (ms : List HareTy) {m M : Mem 64} (_ : (Eq m ⋆ F) M)
         (base : BitVec 64) (v : ValTagged ms),
         storeOkTagged m base ms v →
@@ -414,7 +416,7 @@ public theorem DeferRel.length_eq {R : DeferWp → DeferWp → Prop} :
   | [], [], .nil => rfl
   | _ :: _, _ :: _, .cons _ h => congrArg Nat.succ h.length_eq
 
-public theorem unwind_mono :
+private theorem unwind_mono :
     ∀ {n : Nat} {ds₁ ds₂ : List DeferWp},
       DeferRel DeferMono ds₁ ds₂ →
       ∀ {K₁ K₂ : Mem 64 → Prop}, (∀ m, K₁ m → K₂ m) →
@@ -424,7 +426,7 @@ public theorem unwind_mono :
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, hK, _, hw =>
       hd _ _ (fun _ hw' => unwind_mono hds hK hw') _ hw
 
-public theorem unwind_frame {F : Mem 64 → Prop} :
+private theorem unwind_frame {F : Mem 64 → Prop} :
     ∀ {n : Nat} {ds₁ ds₂ : List DeferWp},
       DeferRel (DeferFrame F) ds₁ ds₂ →
       ∀ {K₁ K₂ : Mem 64 → Prop}, (∀ m M, K₁ m → (Eq m ⋆ F) M → K₂ M) →
@@ -434,7 +436,7 @@ public theorem unwind_frame {F : Mem 64 → Prop} :
   | _ + 1, _ :: _, _ :: _, .cons hd hds, _, _, hK, _, _, hw, hm =>
       hd _ _ (fun _ _ hw' hm' => unwind_frame hds hK hw' hm') _ _ hw hm
 
-public theorem unwindIfNever_mono (r : HareTy) {ds₁ ds₂ : List DeferWp}
+private theorem unwindIfNever_mono (r : HareTy) {ds₁ ds₂ : List DeferWp}
     (hds : DeferRel DeferMono ds₁ ds₂)
     {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m, K₁ m → K₂ m)
     {m : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) :
@@ -446,7 +448,7 @@ public theorem unwindIfNever_mono (r : HareTy) {ds₁ ds₂ : List DeferWp}
       exact unwind_mono hds hK hw
   | _ => exact hK m hw
 
-public theorem unwindIfNever_frame {F : Mem 64 → Prop} (r : HareTy) {ds₁ ds₂ : List DeferWp}
+private theorem unwindIfNever_frame {F : Mem 64 → Prop} (r : HareTy) {ds₁ ds₂ : List DeferWp}
     (hds : DeferRel (DeferFrame F) ds₁ ds₂)
     {K₁ K₂ : Mem 64 → Prop} (hK : ∀ m M, K₁ m → (Eq m ⋆ F) M → K₂ M)
     {m M : Mem 64} (hw : unwindIfNever r ds₁ K₁ m) (hm : (Eq m ⋆ F) M) :
@@ -472,6 +474,206 @@ private theorem wp_matchNull_eq {retTy u t : HareTy} {ds : List DeferWp}
         | some nn => Expr.Wp ds Q R A (p nn) m') R A s m := by
   delta Expr.Wp; congr 4
 
+private abbrev ExprWpMonoProp {retTy t : HareTy}
+    (e₁ e₂ : Expr Val Label FnSpec retTy t) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {m : Mem 64},
+    DeferRel DeferMono ds₁ ds₂ →
+    (∀ v m, Q₁ v m → Q₂ v m) →
+    (∀ rv m, R₁ rv m → R₂ rv m) →
+    (∀ a m, A₁ a m → A₂ a m) →
+    Expr.Wp ds₁ Q₁ R₁ A₁ e₁ m → Expr.Wp ds₂ Q₂ R₂ A₂ e₂ m
+
+private abbrev ExprListWpMonoProp {retTy : HareTy} {ts : List HareTy}
+    (es₁ es₂ : ExprList Val Label FnSpec retTy ts) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
+    {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost} {m : Mem 64},
+    DeferRel DeferMono ds₁ ds₂ →
+    (∀ vs m, Q₁ vs m → Q₂ vs m) →
+    (∀ rv m, R₁ rv m → R₂ rv m) →
+    (∀ a m, A₁ a m → A₂ a m) →
+    ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ m
+
+private abbrev ExprFieldsWpMonoProp {retTy : HareTy} {fs : StructFields}
+    (es₁ es₂ : ExprFields Val Label FnSpec retTy fs) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
+    {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost} {m : Mem 64},
+    DeferRel DeferMono ds₁ ds₂ →
+    (∀ vs m, Q₁ vs m → Q₂ vs m) →
+    (∀ rv m, R₁ rv m → R₂ rv m) →
+    (∀ a m, A₁ a m → A₂ a m) →
+    ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ m
+
+private abbrev MatchArmsWpMonoProp {retTy resTy : HareTy} {ts : List HareTy}
+    (as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {v : ValTagged ts} {m : Mem 64},
+    DeferRel DeferMono ds₁ ds₂ →
+    (∀ v m, Q₁ v m → Q₂ v m) →
+    (∀ rv m, R₁ rv m → R₂ rv m) →
+    (∀ a m, A₁ a m → A₂ a m) →
+    MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ m
+
+private abbrev SwitchCasesWpMonoProp {retTy scrutTy t : HareTy}
+    (cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {v : Val scrutTy} {m : Mem 64},
+    DeferRel DeferMono ds₁ ds₂ →
+    (∀ v m, Q₁ v m → Q₂ v m) →
+    (∀ rv m, R₁ rv m → R₂ rv m) →
+    (∀ a m, A₁ a m → A₂ a m) →
+    SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ m
+
+private theorem wp_mono_all :
+    (∀ {retTy t} {e₁ e₂ : Expr Val Label FnSpec retTy t},
+      Expr.Sim ValEq LabelMono FnMono e₁ e₂ → ExprWpMonoProp e₁ e₂) ∧
+    (∀ {retTy ts} {es₁ es₂ : ExprList Val Label FnSpec retTy ts},
+      ExprList.Sim ValEq LabelMono FnMono es₁ es₂ → ExprListWpMonoProp es₁ es₂) ∧
+    (∀ {retTy fs} {es₁ es₂ : ExprFields Val Label FnSpec retTy fs},
+      ExprFields.Sim ValEq LabelMono FnMono es₁ es₂ → ExprFieldsWpMonoProp es₁ es₂) ∧
+    (∀ {retTy resTy ts} {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts},
+      MatchArms.Sim ValEq LabelMono FnMono as₁ as₂ → MatchArmsWpMonoProp as₁ as₂) ∧
+    (∀ {retTy scrutTy t} {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t},
+      SwitchCases.Sim ValEq LabelMono FnMono cs₁ cs₂ → SwitchCasesWpMonoProp cs₁ cs₂) :=
+  sim_rec_bundle
+    (m1 := @ExprWpMonoProp)
+    (m2 := @ExprListWpMonoProp)
+    (m3 := @ExprFieldsWpMonoProp)
+    (m4 := @MatchArmsWpMonoProp)
+    (m5 := @SwitchCasesWpMonoProp)
+    (fun h => fun _ hQ _ _ hw => h ▸ hQ _ _ hw)
+    (fun _ => fun _ hQ _ _ hw => hQ _ _ hw)
+    (fun _ ih => fun hds hQ hR hA hw =>
+      ih hds (fun _ _ h => UnOp.wp_mono (fun _ => hQ _ _) h) hR hA hw)
+    (fun _ ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ h =>
+        ih₂ hds (fun _ _ h' => BinOp.wp_mono (fun _ => hQ _ _) h') hR hA h) hR hA hw)
+    (fun _ ih => fun hds hQ hR hA hw =>
+      ih hds (fun _ _ h => CastOp.wp_mono (fun _ => hQ _ _) (fun _ => hA _ _) h) hR hA hw)
+    (fun _ ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun _ ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun _ _ ih => fun hds hQ hR hA hw => ih hds hQ hR hA hw)
+    (fun _ ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ h1 =>
+        ih₂ hds (fun _ _ h2 =>
+          ih₃ hds (fun _ _ h3 => hQ _ _ h3) hR hA h2) hR hA h1) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds (fun _ _ h => hQ _ _ h) hR hA hw)
+    (fun ih => fun hds hQ hR hA hw =>
+      ih hds (fun _ _ ⟨v, hv, hq⟩ => ⟨v, hv, hQ v _ hq⟩) hR hA hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ h1 =>
+        ih₂ hds (fun _ _ ⟨hok, hq⟩ => ⟨hok, hQ () _ hq⟩) hR hA h1) hR hA hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun s _ h1 =>
+        ih₂ hds (fun idx m₂ h2 => by
+          by_cases hlt : idx.toNat < s.len.toNat
+          · rw [ite_eq_left hlt] at h2 ⊢
+            obtain ⟨p, v, hp, hl, hq⟩ := h2
+            exact ⟨p, v, hp, hl, hQ v m₂ hq⟩
+          · rw [ite_eq_right hlt] at h2 ⊢
+            exact hA .indexOob m₂ h2) hR hA h1) hR hA hw)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun s _ h1 =>
+        ih₂ hds (fun idx m₂ h2 => by
+          by_cases hlt : idx.toNat < s.len.toNat
+          · rw [ite_eq_left hlt] at h2 ⊢
+            exact ih₃ hds (fun _ _ ⟨p, hp, hok, hq⟩ =>
+              ⟨p, hp, hok, hQ () _ hq⟩) hR hA h2
+          · rw [ite_eq_right hlt] at h2 ⊢
+            exact hA .indexOob m₂ h2) hR hA h1) hR hA hw)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun s _ h1 =>
+        ih₂ hds (fun lo _ h2 =>
+          ih₃ hds (fun hi m₃ h3 => by
+            by_cases hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat
+            · rw [ite_eq_left hbd] at h3 ⊢
+              cases hdata : s.data with
+              | none =>
+                  rw [hdata] at h3
+                  exact ⟨h3.1, h3.2.1, hQ _ m₃ h3.2.2⟩
+              | some _ =>
+                  rw [hdata] at h3
+                  exact hQ _ m₃ h3
+            · rw [ite_eq_right hbd] at h3 ⊢
+              exact hA .sliceOob m₃ h3) hR hA h2) hR hA h1) hR hA hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun x _ hx => ih₂ x x rfl hds hQ hR hA hx) hR hA hw)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ ⟨h1, h2⟩ =>
+        ⟨fun hb => ih₂ hds hQ hR hA (h1 hb),
+          fun hb => ih₃ hds hQ hR hA (h2 hb)⟩) hR hA hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ hv => ih₂ hds hQ hR hA hv) hR hA hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun _ _ hv => ih₂ hds hQ hR hA hv) hR hA hw)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw => by
+      rw [wp_matchNull_eq] at hw ⊢
+      refine ih₁ hds (fun p _ hv => ?_) hR hA hw
+      cases p with
+      | none => exact ih₂ hds hQ hR hA hv
+      | some nn => exact ih₃ nn nn rfl hds hQ hR hA hv)
+    (fun ih => fun {ds₁ ds₂ Q₁ Q₂ _ _ _ _ _} hds hQ hR hA hw =>
+      ih (ds₁.length, Q₁) (ds₂.length, Q₂) ⟨hds.length_eq, hQ⟩ hds hQ hR hA hw)
+    (fun ih₁ ih₂ => fun {ds₁ ds₂ Q₁ Q₂ _ _ _ _ _} hds hQ hR hA hw =>
+      ih₁ hds (fun s0 _ hinv Inv hclosed =>
+        hinv Inv fun s m' hbody =>
+          hclosed s m'
+            (ih₂ (ds₁.length, Inv) (ds₂.length, Inv) (ds₁.length, Q₁) (ds₂.length, Q₂) s s
+                ⟨hds.length_eq, fun _ _ h => h⟩ ⟨hds.length_eq, hQ⟩ rfl
+              hds (fun _ _ h => h) hR hA hbody)) hR hA hw)
+    (fun hl ih => fun hds _ hR hA hw =>
+      ih hds (fun v _ hv => by
+        rw [← hds.length_eq, ← hl.1]
+        exact unwind_mono hds (fun _ hm => hl.2 v _ hm) hv) hR hA hw)
+    (fun ih => fun hds _ hR hA hw =>
+      ih hds (fun rv _ hv => by
+        rw [← hds.length_eq]
+        exact unwind_mono hds (fun _ hm => hR rv _ hm) hv) hR hA hw)
+    (fun r => fun _ _ _ hA hw => hA r _ hw)
+    (fun ih => fun hds _ hR hA hw =>
+      ih hds (fun v _ => nomatch v) hR hA hw)
+    (fun {retTy t} c₁ c₂ _ _ ih₁ ih₂ => fun {_ _ Q₁ Q₂ _ _ A₁ A₂ _} hds hQ hR hA hw =>
+      let hdm : DeferMono
+          (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+          (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₂ c₂ m') :=
+        fun _ _ hK _ hw' =>
+          ih₁ .nil (fun _ _ h => hK _ h) (fun v => nomatch v) hA hw'
+      ih₂ (.cons hdm hds)
+        (fun v _ hd => hdm (fun m'' => Q₁ v m'') (fun m'' => Q₂ v m'')
+          (fun _ h => hQ v _ h) _ hd) hR hA hw)
+    (fun {retTy as r} _ _ _ _ hf ih => fun hds hQ hR hA hw =>
+      ih hds (fun _ _ h =>
+        unwindIfNever_mono r hds (fun _ ⟨P, E, hcall, hP, hE⟩ =>
+          ⟨P, E, hf _ _ P E hcall,
+            fun v m'' hp => hQ v m'' (hP v m'' hp),
+            fun a m'' he => hA a m'' (hE a m'' he)⟩) h) hR hA hw)
+    (fun _ hQ _ _ hw => hQ () _ hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun v _ h =>
+        ih₂ hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw)
+    (fun _ hQ _ _ hw => hQ () _ hw)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw =>
+      ih₁ hds (fun v _ h =>
+        ih₂ hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw)
+    (fun {_ _ _ _ _ _ _ _ _ v _} _ _ _ _ _ => nomatch v)
+    (fun ih₁ ih₂ => fun {_ _ _ _ _ _ _ _ v _} hds hQ hR hA hw => by
+      cases v with
+      | inl x => exact ih₁ x x rfl hds hQ hR hA hw
+      | inr _ => exact ih₂ hds hQ hR hA hw)
+    (fun ih => fun hds hQ hR hA hw => ih hds hQ hR hA hw)
+    (fun {retTy scrutTy t} _ _ _ _ pat ih₁ ih₂ =>
+      fun {_ _ _ _ _ _ _ _ v _} hds hQ hR hA hw => by
+      letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
+      dsimp only [SwitchCases.Wp] at hw ⊢
+      by_cases heq : v = pat
+      · rw [ite_eq_left heq] at hw ⊢; exact ih₁ hds hQ hR hA hw
+      · rw [ite_eq_right heq] at hw ⊢; exact ih₂ hds hQ hR hA hw)
+
 /-- Relational monotonicity of `Expr.Wp` over `Expr.Sim ValEq LabelMono FnMono`. -/
 public theorem Expr.Sim.wp_mono {retTy t : HareTy}
     {e₁ e₂ : Expr Val Label FnSpec retTy t}
@@ -482,287 +684,55 @@ public theorem Expr.Sim.wp_mono {retTy t : HareTy}
       (∀ rv m, R₁ rv m → R₂ rv m) →
       (∀ a m, A₁ a m → A₂ a m) →
       ∀ {m : Mem 64}, Expr.Wp ds₁ Q₁ R₁ A₁ e₁ m → Expr.Wp ds₂ Q₂ R₂ A₂ e₂ m := by
-  induction hsim using Expr.Sim.rec
-    (motive_2 := fun {retTy ts} es₁ es₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
-        {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel DeferMono ds₁ ds₂ →
-        (∀ vs m, Q₁ vs m → Q₂ vs m) →
-        (∀ rv m, R₁ rv m → R₂ rv m) →
-        (∀ a m, A₁ a m → A₂ a m) →
-        ∀ {m : Mem 64}, ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ m)
-    (motive_3 := fun {retTy fs} es₁ es₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
-        {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel DeferMono ds₁ ds₂ →
-        (∀ vs m, Q₁ vs m → Q₂ vs m) →
-        (∀ rv m, R₁ rv m → R₂ rv m) →
-        (∀ a m, A₁ a m → A₂ a m) →
-        ∀ {m : Mem 64}, ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ m)
-    (motive_4 := fun {retTy resTy ts} as₁ as₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel DeferMono ds₁ ds₂ →
-        (∀ v m, Q₁ v m → Q₂ v m) →
-        (∀ rv m, R₁ rv m → R₂ rv m) →
-        (∀ a m, A₁ a m → A₂ a m) →
-        ∀ {v : ValTagged ts} {m : Mem 64},
-          MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ m)
-    (motive_5 := fun {retTy scrutTy t} cs₁ cs₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel DeferMono ds₁ ds₂ →
-        (∀ v m, Q₁ v m → Q₂ v m) →
-        (∀ rv m, R₁ rv m → R₂ rv m) →
-        (∀ a m, A₁ a m → A₂ a m) →
-        ∀ {v : Val scrutTy} {m : Mem 64},
-          SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ m)
-  case var h =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ hw; exact h ▸ hQ _ _ hw
-  case const =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ hw; exact hQ _ _ hw
-  case unop ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => UnOp.wp_mono (fun _ => hQ _ _) h) hR hA hw
-  case binop ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ h =>
-      ih₂ hds (fun _ _ h' => BinOp.wp_mono (fun _ => hQ _ _) h') hR hA h) hR hA hw
-  case cast ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => CastOp.wp_mono (fun _ => hQ _ _) (fun _ => hA _ _) h) hR hA hw
-  case isType ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case isNull ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case mkTuple ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case projTuple ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case mkStruct ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds hQ hR hA hw
-  case projStruct ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case mkSlice ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ h1 =>
-      ih₂ hds (fun _ _ h2 =>
-        ih₃ hds (fun _ _ h3 => hQ _ _ h3) hR hA h2) hR hA h1) hR hA hw
-  case sliceLen ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case sliceCap ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case sliceData ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h => hQ _ _ h) hR hA hw
-  case deref ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ ⟨v, hv, hq⟩ => ⟨v, hv, hQ v _ hq⟩) hR hA hw
-  case store ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ h1 =>
-      ih₂ hds (fun _ _ ⟨hok, hq⟩ => ⟨hok, hQ () _ hq⟩) hR hA h1) hR hA hw
-  case sliceIndex ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun s _ h1 =>
-      ih₂ hds (fun idx m₂ h2 => by
-        by_cases hlt : idx.toNat < s.len.toNat
-        · rw [ite_eq_left hlt] at h2 ⊢
-          obtain ⟨p, v, hp, hl, hq⟩ := h2
-          exact ⟨p, v, hp, hl, hQ v m₂ hq⟩
-        · rw [ite_eq_right hlt] at h2 ⊢
-          exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
-  case sliceStore ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun s _ h1 =>
-      ih₂ hds (fun idx m₂ h2 => by
-        by_cases hlt : idx.toNat < s.len.toNat
-        · rw [ite_eq_left hlt] at h2 ⊢
-          exact ih₃ hds (fun _ _ ⟨p, hp, hok, hq⟩ =>
-            ⟨p, hp, hok, hQ () _ hq⟩) hR hA h2
-        · rw [ite_eq_right hlt] at h2 ⊢
-          exact hA .indexOob m₂ h2) hR hA h1) hR hA hw
-  case subslice ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun s _ h1 =>
-      ih₂ hds (fun lo _ h2 =>
-        ih₃ hds (fun hi m₃ h3 => by
-          by_cases hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat
-          · rw [ite_eq_left hbd] at h3 ⊢
-            cases hdata : s.data with
-            | none =>
-                rw [hdata] at h3
-                exact ⟨h3.1, h3.2.1, hQ _ m₃ h3.2.2⟩
-            | some _ =>
-                rw [hdata] at h3
-                exact hQ _ m₃ h3
-          · rw [ite_eq_right hbd] at h3 ⊢
-            exact hA .sliceOob m₃ h3) hR hA h2) hR hA h1) hR hA hw
-  case let_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun x _ hx => ih₂ x x rfl hds hQ hR hA hx) hR hA hw
-  case if_ ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ ⟨h1, h2⟩ =>
-      ⟨fun hb => ih₂ hds hQ hR hA (h1 hb),
-        fun hb => ih₃ hds hQ hR hA (h2 hb)⟩) hR hA hw
-  case switch_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ hv => ih₂ hds hQ hR hA hv) hR hA hw
-  case match_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun _ _ hv => ih₂ hds hQ hR hA hv) hR hA hw
-  case matchNull ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    rw [wp_matchNull_eq] at hw ⊢
-    refine ih₁ hds (fun p _ hv => ?_) hR hA hw
-    cases p with
-    | none => exact ih₂ hds hQ hR hA hv
-    | some nn => exact ih₃ nn nn rfl hds hQ hR hA hv
-  case block ih =>
-    intro ds₁ ds₂ Q₁ Q₂ _ _ _ _ hds hQ hR hA _ hw
-    exact ih (ds₁.length, Q₁) (ds₂.length, Q₂) ⟨hds.length_eq, hQ⟩ hds hQ hR hA hw
-  case loop ih₁ ih₂ =>
-    intro ds₁ ds₂ Q₁ Q₂ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun s0 _ hinv Inv hclosed =>
-      hinv Inv fun s m' hbody =>
-        hclosed s m'
-          (ih₂ (ds₁.length, Inv) (ds₂.length, Inv) (ds₁.length, Q₁) (ds₂.length, Q₂) s s
-              ⟨hds.length_eq, fun _ _ h => h⟩ ⟨hds.length_eq, hQ⟩ rfl
-            hds (fun _ _ h => h) hR hA hbody)) hR hA hw
-  case jump hl _ ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ hw
-    exact ih hds (fun v _ hv => by
-      rw [← hds.length_eq, ← hl.1]
-      exact unwind_mono hds (fun _ hm => hl.2 v _ hm) hv) hR hA hw
-  case ret ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ hw
-    exact ih hds (fun rv _ hv => by
-      rw [← hds.length_eq]
-      exact unwind_mono hds (fun _ hm => hR rv _ hm) hv) hR hA hw
-  case abort r =>
-    intro _ _ _ _ _ _ _ _ _ _ _ hA _ hw; exact hA r _ hw
-  case absurd ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ hw
-    exact ih hds (fun v _ => nomatch v) hR hA hw
-  case defer_ c₁ c₂ _ _ _ _ ih₁ ih₂ =>
-    intro _ _ Q₁ Q₂ _ _ A₁ A₂ hds hQ hR hA _ hw
-    let hdm : DeferMono
-        (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
-        (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₂ c₂ m') :=
-      fun _ _ hK _ hw' =>
-        ih₁ .nil (fun _ _ h => hK _ h) (fun v => nomatch v) hA hw'
-    exact ih₂ (.cons hdm hds)
-      (fun v _ hd => hdm (fun m'' => Q₁ v m'') (fun m'' => Q₂ v m'')
-        (fun _ h => hQ v _ h) _ hd) hR hA hw
-  case call r _ _ _ _ hf _ ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih hds (fun _ _ h =>
-      unwindIfNever_mono r hds (fun _ ⟨P, E, hcall, hP, hE⟩ =>
-        ⟨P, E, hf _ _ P E hcall,
-          fun v m'' hp => hQ v m'' (hP v m'' hp),
-          fun a m'' he => hA a m'' (hE a m'' he)⟩) h) hR hA hw
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ hw; exact hQ () _ hw
-  case cons ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun v _ h =>
-      ih₂ hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ hw; exact hQ () _ hw
-  case cons _ ih₁ =>
-    intro ih₂ _ _ _ _ _ _ _ _ hds hQ hR hA _ hw
-    exact ih₁ hds (fun v _ h =>
-      ih₂ hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ v _ _; exact nomatch v
-  case cons _ ih₁ =>
-    intro ih₂ _ _ _ _ _ _ _ _ hds hQ hR hA v _ hw
-    cases v with
-    | inl x => exact ih₁ x x rfl hds hQ hR hA hw
-    | inr _ => exact ih₂ hds hQ hR hA hw
-  case default ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw
-    exact ih hds hQ hR hA hw
-  case case scrutTy _ pat _ _ _ _ _ _ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA v _ hw
-    letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-    dsimp only [SwitchCases.Wp] at hw ⊢
-    by_cases heq : v = pat
-    · rw [ite_eq_left heq] at hw ⊢
-      exact ih₁ hds hQ hR hA hw
-    · rw [ite_eq_right heq] at hw ⊢
-      exact ih₂ hds hQ hR hA hw
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw; exact wp_mono_all.1 hsim hds hQ hR hA hw
 
-public theorem ExprList.Sim.wp_mono : {retTy : HareTy} → {ts : List HareTy} →
-    {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
-    ExprList.Sim ValEq LabelMono FnMono es₁ es₂ →
+public theorem ExprList.Sim.wp_mono {retTy : HareTy} {ts : List HareTy}
+    {es₁ es₂ : ExprList Val Label FnSpec retTy ts}
+    (hsim : ExprList.Sim ValEq LabelMono FnMono es₁ es₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
       {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel DeferMono ds₁ ds₂ →
       (∀ vs m, Q₁ vs m → Q₂ vs m) →
       (∀ rv m, R₁ rv m → R₂ rv m) →
       (∀ a m, A₁ a m → A₂ a m) →
-      ∀ {m : Mem 64}, ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ m
-  | _, _, _, _, .nil => fun _ hQ _ _ {_} hw => hQ () _ hw
-  | _, _, _, _, .cons hh ht => fun hds hQ hR hA {_} hw =>
-      hh.wp_mono hds (fun v _ h =>
-        ht.wp_mono hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw
+      ∀ {m : Mem 64}, ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ m := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw; exact wp_mono_all.2.1 hsim hds hQ hR hA hw
 
-public theorem ExprFields.Sim.wp_mono : {retTy : HareTy} → {fs : StructFields} →
-    {es₁ es₂ : ExprFields Val Label FnSpec retTy fs} →
-    ExprFields.Sim ValEq LabelMono FnMono es₁ es₂ →
+public theorem ExprFields.Sim.wp_mono {retTy : HareTy} {fs : StructFields}
+    {es₁ es₂ : ExprFields Val Label FnSpec retTy fs}
+    (hsim : ExprFields.Sim ValEq LabelMono FnMono es₁ es₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
       {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel DeferMono ds₁ ds₂ →
       (∀ vs m, Q₁ vs m → Q₂ vs m) →
       (∀ rv m, R₁ rv m → R₂ rv m) →
       (∀ a m, A₁ a m → A₂ a m) →
-      ∀ {m : Mem 64}, ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ m
-  | _, _, _, _, .nil => fun _ hQ _ _ {_} hw => hQ () _ hw
-  | _, _, _, _, .cons hh ht => fun hds hQ hR hA {_} hw =>
-      hh.wp_mono hds (fun v _ h =>
-        ht.wp_mono hds (fun vs _ h' => hQ (v, vs) _ h') hR hA h) hR hA hw
+      ∀ {m : Mem 64}, ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ m := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ hw; exact wp_mono_all.2.2.1 hsim hds hQ hR hA hw
 
-public theorem MatchArms.Sim.wp_mono : {retTy resTy : HareTy} → {ts : List HareTy} →
-    {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts} →
-    MatchArms.Sim ValEq LabelMono FnMono as₁ as₂ →
+public theorem MatchArms.Sim.wp_mono {retTy resTy : HareTy} {ts : List HareTy}
+    {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts}
+    (hsim : MatchArms.Sim ValEq LabelMono FnMono as₁ as₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel DeferMono ds₁ ds₂ →
       (∀ v m, Q₁ v m → Q₂ v m) →
       (∀ rv m, R₁ rv m → R₂ rv m) →
       (∀ a m, A₁ a m → A₂ a m) →
       ∀ {v : ValTagged ts} {m : Mem 64},
-        MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ m
-  | _, _, [], _, _, .nil => fun _ _ _ _ {v _} _ => nomatch v
-  | _, _, _ :: _, _, _, .cons ha hr => fun hds hQ hR hA {v _} hw =>
-      match v, hw with
-      | .inl x, hw => (ha x x rfl).wp_mono hds hQ hR hA hw
-      | .inr _, hw => hr.wp_mono hds hQ hR hA hw
+        MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ m := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw; exact wp_mono_all.2.2.2.1 hsim hds hQ hR hA hw
 
-public theorem SwitchCases.Sim.wp_mono : {retTy scrutTy t : HareTy} →
-    {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t} →
-    SwitchCases.Sim ValEq LabelMono FnMono cs₁ cs₂ →
+public theorem SwitchCases.Sim.wp_mono {retTy scrutTy t : HareTy}
+    {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t}
+    (hsim : SwitchCases.Sim ValEq LabelMono FnMono cs₁ cs₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel DeferMono ds₁ ds₂ →
       (∀ v m, Q₁ v m → Q₂ v m) →
       (∀ rv m, R₁ rv m → R₂ rv m) →
       (∀ a m, A₁ a m → A₂ a m) →
       ∀ {v : Val scrutTy} {m : Mem 64},
-        SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ m
-  | _, _, _, _, _, .default hb => fun hds hQ hR hA {_ _} hw => hb.wp_mono hds hQ hR hA hw
-  | _, scrutTy, _, _, _, .case pat hb hr => fun hds hQ hR hA {v _} hw => by
-      letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-      dsimp only [SwitchCases.Wp] at hw ⊢
-      by_cases heq : v = pat
-      · rw [ite_eq_left heq] at hw ⊢; exact hb.wp_mono hds hQ hR hA hw
-      · rw [ite_eq_right heq] at hw ⊢; exact hr.wp_mono hds hQ hR hA hw
+        SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ m := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw; exact wp_mono_all.2.2.2.2 hsim hds hQ hR hA hw
 
 /-- Closed-expression monotonicity specialization (`ds = []`). -/
 public theorem Expr.Wp.mono {retTy t : HareTy} {e : Expr Val Label FnSpec retTy t}
@@ -785,6 +755,248 @@ public theorem Func.wp_mono {as : List HareTy} {r : HareTy} {f : Func as r} (hwf
 
 /-! ## 5. Separation-Logic Frame Rule (`Expr.Sim.wp_frame`, `Expr.Wp.frame`, `Func.wp_frame`) -/
 
+private abbrev ExprWpFrameProp (F : Mem 64 → Prop) {retTy t : HareTy}
+    (e₁ e₂ : Expr Val Label FnSpec retTy t) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {m M : Mem 64},
+    DeferRel (DeferFrame F) ds₁ ds₂ →
+    (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
+    (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
+    (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
+    Expr.Wp ds₁ Q₁ R₁ A₁ e₁ m → (Eq m ⋆ F) M → Expr.Wp ds₂ Q₂ R₂ A₂ e₂ M
+
+private abbrev ExprListWpFrameProp (F : Mem 64 → Prop) {retTy : HareTy} {ts : List HareTy}
+    (es₁ es₂ : ExprList Val Label FnSpec retTy ts) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
+    {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost} {m M : Mem 64},
+    DeferRel (DeferFrame F) ds₁ ds₂ →
+    (∀ vs m M, Q₁ vs m → (Eq m ⋆ F) M → Q₂ vs M) →
+    (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
+    (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
+    ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
+      ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ M
+
+private abbrev ExprFieldsWpFrameProp (F : Mem 64 → Prop) {retTy : HareTy} {fs : StructFields}
+    (es₁ es₂ : ExprFields Val Label FnSpec retTy fs) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
+    {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost} {m M : Mem 64},
+    DeferRel (DeferFrame F) ds₁ ds₂ →
+    (∀ vs m M, Q₁ vs m → (Eq m ⋆ F) M → Q₂ vs M) →
+    (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
+    (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
+    ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
+      ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ M
+
+private abbrev MatchArmsWpFrameProp (F : Mem 64 → Prop) {retTy resTy : HareTy}
+    {ts : List HareTy} (as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {v : ValTagged ts} {m M : Mem 64},
+    DeferRel (DeferFrame F) ds₁ ds₂ →
+    (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
+    (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
+    (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
+    MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → (Eq m ⋆ F) M →
+      MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ M
+
+private abbrev SwitchCasesWpFrameProp (F : Mem 64 → Prop) {retTy scrutTy t : HareTy}
+    (cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t) : Prop :=
+  ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}
+    {v : Val scrutTy} {m M : Mem 64},
+    DeferRel (DeferFrame F) ds₁ ds₂ →
+    (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
+    (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
+    (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
+    SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → (Eq m ⋆ F) M →
+      SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ M
+
+private theorem wp_frame_all {F : Mem 64 → Prop} :
+    (∀ {retTy t} {e₁ e₂ : Expr Val Label FnSpec retTy t},
+      Expr.Sim ValEq (LabelFrame F) (FnFrame F) e₁ e₂ → ExprWpFrameProp F e₁ e₂) ∧
+    (∀ {retTy ts} {es₁ es₂ : ExprList Val Label FnSpec retTy ts},
+      ExprList.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂ → ExprListWpFrameProp F es₁ es₂) ∧
+    (∀ {retTy fs} {es₁ es₂ : ExprFields Val Label FnSpec retTy fs},
+      ExprFields.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂ →
+        ExprFieldsWpFrameProp F es₁ es₂) ∧
+    (∀ {retTy resTy ts} {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts},
+      MatchArms.Sim ValEq (LabelFrame F) (FnFrame F) as₁ as₂ →
+        MatchArmsWpFrameProp F as₁ as₂) ∧
+    (∀ {retTy scrutTy t} {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t},
+      SwitchCases.Sim ValEq (LabelFrame F) (FnFrame F) cs₁ cs₂ →
+        SwitchCasesWpFrameProp F cs₁ cs₂) :=
+  sim_rec_bundle
+    (m1 := @ExprWpFrameProp F)
+    (m2 := @ExprListWpFrameProp F)
+    (m3 := @ExprFieldsWpFrameProp F)
+    (m4 := @MatchArmsWpFrameProp F)
+    (m5 := @SwitchCasesWpFrameProp F)
+    (fun h => fun _ hQ _ _ hw hm => h ▸ hQ _ _ _ hw hm)
+    (fun _ => fun _ hQ _ _ hw hm => hQ _ _ _ hw hm)
+    (fun _ ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun _ _ _ h hm' => UnOp.wp_mono (fun _ h' => hQ _ _ _ h' hm') h) hR hA hw hm)
+    (fun _ ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun _ _ _ h hm₁ =>
+        ih₂ hds (fun _ _ _ h' hm₂ =>
+          BinOp.wp_mono (fun _ hr => hQ _ _ _ hr hm₂) h') hR hA h hm₁) hR hA hw hm)
+    (fun _ ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun _ _ _ h hm' =>
+        CastOp.wp_mono (fun _ hr => hQ _ _ _ hr hm') (fun _ ha => hA _ _ _ ha hm') h)
+        hR hA hw hm)
+    (fun idx ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun x _ _ h hm' => hQ (ValTagged.isMember idx x) _ _ h hm') hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun (x : Option NonNullPtr) _ _ h hm' => hQ x.isNone _ _ h hm') hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun vs _ _ h hm' => hQ (ValTuple.ofTup vs) _ _ h hm') hR hA hw hm)
+    (fun idx ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun x _ _ h hm' => hQ (ValTuple.get x idx) _ _ h hm') hR hA hw hm)
+    (fun _ _ ih => fun hds hQ hR hA hw hm => ih hds hQ hR hA hw hm)
+    (fun idx ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun x _ _ h hm' => hQ (ValStruct.get x idx) _ _ h hm') hR hA hw hm)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun d _ _ h1 hm₁ =>
+        ih₂ hds (fun l _ _ h2 hm₂ =>
+          ih₃ hds (fun c _ _ h3 hm₃ => hQ ⟨d, l, c⟩ _ _ h3 hm₃) hR hA h2 hm₂)
+          hR hA h1 hm₁) hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.len _ _ h hm') hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.cap _ _ h hm') hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.data _ _ h hm') hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun (ptr : NonNullPtr) m' M' ⟨v, hv, hq⟩ hm' =>
+        ⟨v, loadHare_frame hm' _ ptr.addr v hv, hQ v m' M' hq hm'⟩) hR hA hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun (ptr : NonNullPtr) _ _ h1 hm₁ =>
+        ih₂ hds (fun v _ _ ⟨hok, hq⟩ hm₂ =>
+          ⟨storeOkHare_frame hm₂ hok,
+            hQ () _ _ hq (storeMemHare_frame _ hm₂ ptr.addr v hok)⟩)
+          hR hA h1 hm₁) hR hA hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
+        ih₂ hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
+          by_cases hlt : idx.toNat < s.len.toNat
+          · rw [ite_eq_left hlt] at h2 ⊢
+            obtain ⟨p, v, hp, hl, hq⟩ := h2
+            exact ⟨p, v, hp, loadHare_frame hm₂ _ _ v hl, hQ v m₂ M₂ hq hm₂⟩
+          · rw [ite_eq_right hlt] at h2 ⊢
+            exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
+        ih₂ hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
+          by_cases hlt : idx.toNat < s.len.toNat
+          · rw [ite_eq_left hlt] at h2 ⊢
+            exact ih₃ hds (fun v _ _ ⟨p, hp, hok, hq⟩ hm₃ =>
+              ⟨p, hp, storeOkHare_frame hm₃ hok,
+                hQ () _ _ hq (storeMemHare_frame _ hm₃ _ v hok)⟩) hR hA h2 hm₂
+          · rw [ite_eq_right hlt] at h2 ⊢
+            exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
+        ih₂ hds (fun (lo : BitVec 64) _ _ h2 hm₂ =>
+          ih₃ hds (fun (hi : BitVec 64) m₃ M₃ h3 hm₃ => by
+            by_cases hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat
+            · rw [ite_eq_left hbd] at h3 ⊢
+              cases hdata : s.data with
+              | none =>
+                  rw [hdata] at h3
+                  exact ⟨h3.1, h3.2.1, hQ _ m₃ M₃ h3.2.2 hm₃⟩
+              | some _ =>
+                  rw [hdata] at h3
+                  exact hQ _ m₃ M₃ h3 hm₃
+            · rw [ite_eq_right hbd] at h3 ⊢
+              exact hA .sliceOob m₃ M₃ h3 hm₃) hR hA h2 hm₂) hR hA h1 hm₁) hR hA hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun x _ _ hx hm' => ih₂ x x rfl hds hQ hR hA hx hm') hR hA hw hm)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun _ _ _ ⟨h1, h2⟩ hm' =>
+        ⟨fun hb => ih₂ hds hQ hR hA (h1 hb) hm',
+          fun hb => ih₃ hds hQ hR hA (h2 hb) hm'⟩) hR hA hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun v _ _ hv hm' => ih₂ hds hQ hR hA (v := v) hv hm') hR hA hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun v _ _ hv hm' => ih₂ hds hQ hR hA (v := v) hv hm') hR hA hw hm)
+    (fun ih₁ ih₂ ih₃ => fun hds hQ hR hA hw hm => by
+      rw [wp_matchNull_eq] at hw ⊢
+      refine ih₁ hds (fun p _ _ hv hm' => ?_) hR hA hw hm
+      cases p with
+      | none => exact ih₂ hds hQ hR hA hv hm'
+      | some nn => exact ih₃ nn nn rfl hds hQ hR hA hv hm')
+    (fun ih => fun {ds₁ ds₂ Q₁ Q₂ _ _ _ _ _ _} hds hQ hR hA hw hm =>
+      ih (ds₁.length, Q₁) (ds₂.length, Q₂) ⟨hds.length_eq, hQ⟩ hds hQ hR hA hw hm)
+    (fun {retTy st t} _ _ b₁ b₂ ih₁ ih₂ =>
+      fun {ds₁ ds₂ Q₁ Q₂ R₁ R₂ A₁ A₂ _ _} hds hQ hR hA hw hm =>
+        ih₁ hds
+          (Q₁ := fun s0 m0 => ∀ (Inv : Post st),
+            (∀ s m', Expr.Wp ds₁ Inv R₁ A₁ (b₁ (ds₁.length, Inv) (ds₁.length, Q₁) s) m' →
+              Inv s m') → Inv s0 m0)
+          (Q₂ := fun s0 M0 => ∀ (Inv : Post st),
+            (∀ s M', Expr.Wp ds₂ Inv R₂ A₂ (b₂ (ds₂.length, Inv) (ds₂.length, Q₂) s) M' →
+              Inv s M') → Inv s0 M0)
+          (fun s0 _ M0 hinv hm0 Inv₂ hclosed =>
+            let Inv₁ : Post st := fun s m' => ∀ M', (Eq m' ⋆ F) M' → Inv₂ s M'
+            hinv Inv₁ (fun s m' hbody M' hm' =>
+              hclosed s M'
+                (ih₂ (ds₁.length, Inv₁) (ds₂.length, Inv₂) (ds₁.length, Q₁) (ds₂.length, Q₂) s s
+                    ⟨hds.length_eq, fun _ _ _ hi' hm'' => hi' _ hm''⟩
+                    ⟨hds.length_eq, hQ⟩ rfl
+                  hds (fun _ _ _ hi' hm'' => hi' _ hm'') hR hA hbody hm'))
+              M0 hm0) hR hA hw hm)
+    (fun hl ih => fun hds _ hR hA hw hm =>
+      ih hds (fun v _ _ hv hm' => by
+        rw [← hds.length_eq, ← hl.1]
+        exact unwind_frame hds (fun _ _ hm₁ hm₂ => hl.2 v _ _ hm₁ hm₂) hv hm') hR hA hw hm)
+    (fun ih => fun hds _ hR hA hw hm =>
+      ih hds (fun rv _ _ hv hm' => by
+        rw [← hds.length_eq]
+        exact unwind_frame hds (fun _ _ hm₁ hm₂ => hR rv _ _ hm₁ hm₂) hv hm') hR hA hw hm)
+    (fun r => fun _ _ _ hA hw hm => hA r _ _ hw hm)
+    (fun ih => fun hds _ hR hA hw hm =>
+      ih hds (fun v _ _ => nomatch v) hR hA hw hm)
+    (fun {retTy t} c₁ c₂ _ _ ih₁ ih₂ =>
+      fun {_ _ Q₁ Q₂ _ _ A₁ A₂ _ _} hds hQ hR hA hw hm =>
+        let hdf : DeferFrame F
+            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
+            (fun K M' => Expr.Wp [] (fun _ M'' => K M'') neverPost A₂ c₂ M') :=
+          fun _ _ hK _ _ hw' hm' =>
+            ih₁ .nil (fun _ _ _ h hm'' => hK _ _ h hm'') (fun v => nomatch v) hA hw' hm'
+        ih₂ (.cons hdf hds)
+          (fun v _ _ hd hm' => hdf (fun m'' => Q₁ v m'') (fun M'' => Q₂ v M'')
+            (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
+          hR hA hw hm)
+    (fun {retTy as r} _ _ _ _ hf ih => fun hds hQ hR hA hw hm =>
+      ih hds (fun _ _ _ h hm' =>
+        unwindIfNever_frame r hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ hm₁ =>
+          ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
+            hf _ _ _ P E hcall hm₁,
+            fun v M'' hpf =>
+              let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
+              hQ v m'' M'' (hP v m'' hp) hmf,
+            fun a M'' hef =>
+              let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
+              hA a m'' M'' (hE a m'' he) hmf⟩) h hm') hR hA hw hm)
+    (fun _ hQ _ _ hw hm => hQ () _ _ hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun v _ _ h hm₁ =>
+        ih₂ hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁) hR hA hw hm)
+    (fun _ hQ _ _ hw hm => hQ () _ _ hw hm)
+    (fun ih₁ ih₂ => fun hds hQ hR hA hw hm =>
+      ih₁ hds (fun v _ _ h hm₁ =>
+        ih₂ hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁) hR hA hw hm)
+    (fun {_ _ _ _ _ _ _ _ _ v _ _} _ _ _ _ _ _ => nomatch v)
+    (fun ih₁ ih₂ => fun {_ _ _ _ _ _ _ _ v _ _} hds hQ hR hA hw hm => by
+      cases v with
+      | inl x => exact ih₁ x x rfl hds hQ hR hA hw hm
+      | inr _ => exact ih₂ hds hQ hR hA hw hm)
+    (fun ih => fun hds hQ hR hA hw hm => ih hds hQ hR hA hw hm)
+    (fun {retTy scrutTy t} _ _ _ _ pat ih₁ ih₂ =>
+      fun {_ _ _ _ _ _ _ _ v _ _} hds hQ hR hA hw hm => by
+      letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
+      dsimp only [SwitchCases.Wp] at hw ⊢
+      by_cases heq : v = pat
+      · rw [ite_eq_left heq] at hw ⊢; exact ih₁ hds hQ hR hA hw hm
+      · rw [ite_eq_right heq] at hw ⊢; exact ih₂ hds hQ hR hA hw hm)
+
 /-- Relational separation-logic frame rule over disjoint `Mem 64` predicate `F`. -/
 public theorem Expr.Sim.wp_frame {F : Mem 64 → Prop} {retTy t : HareTy}
     {e₁ e₂ : Expr Val Label FnSpec retTy t}
@@ -795,253 +1007,11 @@ public theorem Expr.Sim.wp_frame {F : Mem 64 → Prop} {retTy t : HareTy}
       (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
       (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
       ∀ {m M : Mem 64}, Expr.Wp ds₁ Q₁ R₁ A₁ e₁ m → (Eq m ⋆ F) M → Expr.Wp ds₂ Q₂ R₂ A₂ e₂ M := by
-  induction hsim using Expr.Sim.rec
-    (motive_2 := fun {retTy ts} es₁ es₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
-        {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel (DeferFrame F) ds₁ ds₂ →
-        (∀ vs m M, Q₁ vs m → (Eq m ⋆ F) M → Q₂ vs M) →
-        (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
-        (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
-        ∀ {m M : Mem 64}, ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
-          ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ M)
-    (motive_3 := fun {retTy fs} es₁ es₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
-        {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel (DeferFrame F) ds₁ ds₂ →
-        (∀ vs m M, Q₁ vs m → (Eq m ⋆ F) M → Q₂ vs M) →
-        (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
-        (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
-        ∀ {m M : Mem 64}, ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
-          ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ M)
-    (motive_4 := fun {retTy resTy ts} as₁ as₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel (DeferFrame F) ds₁ ds₂ →
-        (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
-        (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
-        (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
-        ∀ {v : ValTagged ts} {m M : Mem 64},
-          MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → (Eq m ⋆ F) M →
-          MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ M)
-    (motive_5 := fun {retTy scrutTy t} cs₁ cs₂ _ => id <|
-      ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
-        DeferRel (DeferFrame F) ds₁ ds₂ →
-        (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
-        (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
-        (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
-        ∀ {v : Val scrutTy} {m M : Mem 64},
-          SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → (Eq m ⋆ F) M →
-          SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ M)
-  case var h =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ _ hw hm; exact h ▸ hQ _ _ _ hw hm
-  case const =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ _ hw hm; exact hQ _ _ _ hw hm
-  case unop ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun _ _ _ h hm' => UnOp.wp_mono (fun _ h' => hQ _ _ _ h' hm') h)
-      hR hA hw hm
-  case binop ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun _ _ _ h hm₁ =>
-      ih₂ hds (fun _ _ _ h' hm₂ =>
-        BinOp.wp_mono (fun _ hr => hQ _ _ _ hr hm₂) h') hR hA h hm₁) hR hA hw hm
-  case cast ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun _ _ _ h hm' =>
-      CastOp.wp_mono (fun _ hr => hQ _ _ _ hr hm') (fun _ ha => hA _ _ _ ha hm') h)
-      hR hA hw hm
-  case isType idx _ _ _ ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun x _ _ h hm' => hQ (ValTagged.isMember idx x) _ _ h hm') hR hA hw hm
-  case isNull ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun (x : Option NonNullPtr) _ _ h hm' => hQ x.isNone _ _ h hm') hR hA hw hm
-  case mkTuple ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun vs _ _ h hm' => hQ (ValTuple.ofTup vs) _ _ h hm') hR hA hw hm
-  case projTuple idx _ _ _ ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun x _ _ h hm' => hQ (ValTuple.get x idx) _ _ h hm') hR hA hw hm
-  case mkStruct ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds hQ hR hA hw hm
-  case projStruct idx _ _ _ ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun x _ _ h hm' => hQ (ValStruct.get x idx) _ _ h hm') hR hA hw hm
-  case mkSlice ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun d _ _ h1 hm₁ =>
-      ih₂ hds (fun l _ _ h2 hm₂ =>
-        ih₃ hds (fun c _ _ h3 hm₃ => hQ ⟨d, l, c⟩ _ _ h3 hm₃) hR hA h2 hm₂)
-        hR hA h1 hm₁) hR hA hw hm
-  case sliceLen ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.len _ _ h hm') hR hA hw hm
-  case sliceCap ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.cap _ _ h hm') hR hA hw hm
-  case sliceData ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun (s : SliceVal) _ _ h hm' => hQ s.data _ _ h hm') hR hA hw hm
-  case deref ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun (ptr : NonNullPtr) m' M' ⟨v, hv, hq⟩ hm' =>
-      ⟨v, loadHare_frame hm' _ ptr.addr v hv, hQ v m' M' hq hm'⟩) hR hA hw hm
-  case store ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun (ptr : NonNullPtr) _ _ h1 hm₁ =>
-      ih₂ hds (fun v _ _ ⟨hok, hq⟩ hm₂ =>
-        ⟨storeOkHare_frame hm₂ hok,
-          hQ () _ _ hq (storeMemHare_frame _ hm₂ ptr.addr v hok)⟩)
-        hR hA h1 hm₁) hR hA hw hm
-  case sliceIndex ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
-      ih₂ hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
-        by_cases hlt : idx.toNat < s.len.toNat
-        · rw [ite_eq_left hlt] at h2 ⊢
-          obtain ⟨p, v, hp, hl, hq⟩ := h2
-          exact ⟨p, v, hp, loadHare_frame hm₂ _ _ v hl, hQ v m₂ M₂ hq hm₂⟩
-        · rw [ite_eq_right hlt] at h2 ⊢
-          exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm
-  case sliceStore ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
-      ih₂ hds (fun (idx : BitVec 64) m₂ M₂ h2 hm₂ => by
-        by_cases hlt : idx.toNat < s.len.toNat
-        · rw [ite_eq_left hlt] at h2 ⊢
-          exact ih₃ hds (fun v _ _ ⟨p, hp, hok, hq⟩ hm₃ =>
-            ⟨p, hp, storeOkHare_frame hm₃ hok,
-              hQ () _ _ hq (storeMemHare_frame _ hm₃ _ v hok)⟩) hR hA h2 hm₂
-        · rw [ite_eq_right hlt] at h2 ⊢
-          exact hA .indexOob m₂ M₂ h2 hm₂) hR hA h1 hm₁) hR hA hw hm
-  case subslice ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun (s : SliceVal) _ _ h1 hm₁ =>
-      ih₂ hds (fun (lo : BitVec 64) _ _ h2 hm₂ =>
-        ih₃ hds (fun (hi : BitVec 64) m₃ M₃ h3 hm₃ => by
-          by_cases hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat
-          · rw [ite_eq_left hbd] at h3 ⊢
-            cases hdata : s.data with
-            | none =>
-                rw [hdata] at h3
-                exact ⟨h3.1, h3.2.1, hQ _ m₃ M₃ h3.2.2 hm₃⟩
-            | some _ =>
-                rw [hdata] at h3
-                exact hQ _ m₃ M₃ h3 hm₃
-          · rw [ite_eq_right hbd] at h3 ⊢
-            exact hA .sliceOob m₃ M₃ h3 hm₃) hR hA h2 hm₂) hR hA h1 hm₁) hR hA hw hm
-  case let_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun x _ _ hx hm' => ih₂ x x rfl hds hQ hR hA hx hm') hR hA hw hm
-  case if_ ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun _ _ _ ⟨h1, h2⟩ hm' =>
-      ⟨fun hb => ih₂ hds hQ hR hA (h1 hb) hm',
-        fun hb => ih₃ hds hQ hR hA (h2 hb) hm'⟩) hR hA hw hm
-  case switch_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun v _ _ hv hm' => ih₂ hds hQ hR hA (v := v) hv hm') hR hA hw hm
-  case match_ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun v _ _ hv hm' => ih₂ hds hQ hR hA (v := v) hv hm') hR hA hw hm
-  case matchNull ih₁ ih₂ ih₃ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    rw [wp_matchNull_eq] at hw ⊢
-    refine ih₁ hds (fun p _ _ hv hm' => ?_) hR hA hw hm
-    cases p with
-    | none => exact ih₂ hds hQ hR hA hv hm'
-    | some nn => exact ih₃ nn nn rfl hds hQ hR hA hv hm'
-  case block ih =>
-    intro ds₁ ds₂ Q₁ Q₂ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih (ds₁.length, Q₁) (ds₂.length, Q₂) ⟨hds.length_eq, hQ⟩ hds hQ hR hA hw hm
-  case loop st _ _ _ _ _ _ _ ih₁ ih₂ =>
-    intro ds₁ ds₂ Q₁ Q₂ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds
-      (Q₁ := fun s0 m0 => ∀ (Inv : Post st),
-        (∀ s m', Expr.Wp ds₁ Inv _ _ _ m' → Inv s m') → Inv s0 m0)
-      (Q₂ := fun s0 M0 => ∀ (Inv : Post st),
-        (∀ s M', Expr.Wp ds₂ Inv _ _ _ M' → Inv s M') → Inv s0 M0)
-      (fun s0 _ M0 hinv hm0 Inv₂ hclosed =>
-        let Inv₁ : Post st := fun s m' => ∀ M', (Eq m' ⋆ F) M' → Inv₂ s M'
-        hinv Inv₁ (fun s m' hbody M' hm' =>
-          hclosed s M'
-            (ih₂ (ds₁.length, Inv₁) (ds₂.length, Inv₂) (ds₁.length, Q₁) (ds₂.length, Q₂) s s
-                ⟨hds.length_eq, fun _ _ _ hi' hm'' => hi' _ hm''⟩
-                ⟨hds.length_eq, hQ⟩ rfl
-              hds (fun _ _ _ hi' hm'' => hi' _ hm'') hR hA hbody hm'))
-          M0 hm0) hR hA hw hm
-  case jump hl _ ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ _ hw hm
-    exact ih hds (fun v _ _ hv hm' => by
-      rw [← hds.length_eq, ← hl.1]
-      exact unwind_frame hds (fun _ _ hm₁ hm₂ => hl.2 v _ _ hm₁ hm₂) hv hm') hR hA hw hm
-  case ret ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ _ hw hm
-    exact ih hds (fun rv _ _ hv hm' => by
-      rw [← hds.length_eq]
-      exact unwind_frame hds (fun _ _ hm₁ hm₂ => hR rv _ _ hm₁ hm₂) hv hm') hR hA hw hm
-  case abort r =>
-    intro _ _ _ _ _ _ _ _ _ _ _ hA _ _ hw hm; exact hA r _ _ hw hm
-  case absurd ih =>
-    intro _ _ _ _ _ _ _ _ hds _ hR hA _ _ hw hm
-    exact ih hds (fun v _ _ => nomatch v) hR hA hw hm
-  case defer_ c₁ c₂ _ _ _ _ ih₁ ih₂ =>
-    intro _ _ Q₁ Q₂ _ _ A₁ A₂ hds hQ hR hA _ _ hw hm
-    let hdf : DeferFrame F
-        (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A₁ c₁ m')
-        (fun K M' => Expr.Wp [] (fun _ M'' => K M'') neverPost A₂ c₂ M') :=
-      fun _ _ hK _ _ hw' hm' =>
-        ih₁ .nil (fun _ _ _ h hm'' => hK _ _ h hm'') (fun v => nomatch v) hA hw' hm'
-    exact ih₂ (.cons hdf hds)
-      (fun v _ _ hd hm' => hdf (fun m'' => Q₁ v m'') (fun M'' => Q₂ v M'')
-        (fun _ _ h hm'' => hQ v _ _ h hm'') _ _ hd hm')
-      hR hA hw hm
-  case call r _ _ _ _ hf _ ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih hds (fun _ _ _ h hm' =>
-      unwindIfNever_frame r hds (fun _ _ ⟨P, E, hcall, hP, hE⟩ hm₁ =>
-        ⟨fun v M'' => (P v ⋆ F) M'', fun a M'' => (E a ⋆ F) M'',
-          hf _ _ _ P E hcall hm₁,
-          fun v M'' hpf =>
-            let ⟨m'', hp, hmf⟩ := sep_eq_of_sep hpf
-            hQ v m'' M'' (hP v m'' hp) hmf,
-          fun a M'' hef =>
-            let ⟨m'', he, hmf⟩ := sep_eq_of_sep hef
-            hA a m'' M'' (hE a m'' he) hmf⟩) h hm') hR hA hw hm
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ _ hw hm; exact hQ () _ _ hw hm
-  case cons ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun v _ _ h hm₁ =>
-      ih₂ hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁) hR hA hw hm
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ hQ _ _ _ _ hw hm; exact hQ () _ _ hw hm
-  case cons _ ih₁ =>
-    intro ih₂ _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm
-    exact ih₁ hds (fun v _ _ h hm₁ =>
-      ih₂ hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁) hR hA hw hm
-  case nil =>
-    intro _ _ _ _ _ _ _ _ _ _ _ _ _ v _ _ _ _; exact nomatch v
-  case cons _ ih₁ =>
-    intro ih₂ _ _ _ _ _ _ _ _ hds hQ hR hA v _ _ hw hm
-    cases v with
-    | inl x => exact ih₁ x x rfl hds hQ hR hA hw hm
-    | inr _ => exact ih₂ hds hQ hR hA hw hm
-  case default ih =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ _ hw hm
-    exact ih hds hQ hR hA hw hm
-  case case scrutTy _ pat _ _ _ _ _ _ ih₁ ih₂ =>
-    intro _ _ _ _ _ _ _ _ hds hQ hR hA v _ _ hw hm
-    letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-    dsimp only [SwitchCases.Wp] at hw ⊢
-    by_cases heq : v = pat
-    · rw [ite_eq_left heq] at hw ⊢; exact ih₁ hds hQ hR hA hw hm
-    · rw [ite_eq_right heq] at hw ⊢; exact ih₂ hds hQ hR hA hw hm
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm; exact wp_frame_all.1 hsim hds hQ hR hA hw hm
 
-public theorem ExprList.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} → {ts : List HareTy} →
-    {es₁ es₂ : ExprList Val Label FnSpec retTy ts} →
-    ExprList.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂ →
+public theorem ExprList.Sim.wp_frame {F : Mem 64 → Prop} {retTy : HareTy} {ts : List HareTy}
+    {es₁ es₂ : ExprList Val Label FnSpec retTy ts}
+    (hsim : ExprList.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Tup Val ts → Mem 64 → Prop}
       {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel (DeferFrame F) ds₁ ds₂ →
@@ -1049,16 +1019,12 @@ public theorem ExprList.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} �
       (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
       (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
       ∀ {m M : Mem 64}, ExprList.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
-        ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ M
-  | _, _, _, _, .nil => fun _ hQ _ _ {_ _} hw hm => hQ () _ _ hw hm
-  | _, _, _, _, .cons hh ht => fun hds hQ hR hA {_ _} hw hm =>
-      hh.wp_frame hds (fun v _ _ h hm₁ =>
-        ht.wp_frame hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁)
-        hR hA hw hm
+        ExprList.Wp ds₂ Q₂ R₂ A₂ es₂ M := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm; exact wp_frame_all.2.1 hsim hds hQ hR hA hw hm
 
-public theorem ExprFields.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} →
-    {fs : StructFields} → {es₁ es₂ : ExprFields Val Label FnSpec retTy fs} →
-    ExprFields.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂ →
+public theorem ExprFields.Sim.wp_frame {F : Mem 64 → Prop} {retTy : HareTy} {fs : StructFields}
+    {es₁ es₂ : ExprFields Val Label FnSpec retTy fs}
+    (hsim : ExprFields.Sim ValEq (LabelFrame F) (FnFrame F) es₁ es₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : ValStruct fs → Mem 64 → Prop}
       {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel (DeferFrame F) ds₁ ds₂ →
@@ -1066,16 +1032,12 @@ public theorem ExprFields.Sim.wp_frame {F : Mem 64 → Prop} : {retTy : HareTy} 
       (∀ rv m M, R₁ rv m → (Eq m ⋆ F) M → R₂ rv M) →
       (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
       ∀ {m M : Mem 64}, ExprFields.Wp ds₁ Q₁ R₁ A₁ es₁ m → (Eq m ⋆ F) M →
-        ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ M
-  | _, _, _, _, .nil => fun _ hQ _ _ {_ _} hw hm => hQ () _ _ hw hm
-  | _, _, _, _, .cons hh ht => fun hds hQ hR hA {_ _} hw hm =>
-      hh.wp_frame hds (fun v _ _ h hm₁ =>
-        ht.wp_frame hds (fun vs _ _ h' hm₂ => hQ (v, vs) _ _ h' hm₂) hR hA h hm₁)
-        hR hA hw hm
+        ExprFields.Wp ds₂ Q₂ R₂ A₂ es₂ M := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ hw hm; exact wp_frame_all.2.2.1 hsim hds hQ hR hA hw hm
 
-public theorem MatchArms.Sim.wp_frame {F : Mem 64 → Prop} : {retTy resTy : HareTy} →
-    {ts : List HareTy} → {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts} →
-    MatchArms.Sim ValEq (LabelFrame F) (FnFrame F) as₁ as₂ →
+public theorem MatchArms.Sim.wp_frame {F : Mem 64 → Prop} {retTy resTy : HareTy}
+    {ts : List HareTy} {as₁ as₂ : MatchArms Val Label FnSpec retTy resTy ts}
+    (hsim : MatchArms.Sim ValEq (LabelFrame F) (FnFrame F) as₁ as₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post resTy} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel (DeferFrame F) ds₁ ds₂ →
       (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
@@ -1083,16 +1045,13 @@ public theorem MatchArms.Sim.wp_frame {F : Mem 64 → Prop} : {retTy resTy : Har
       (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
       ∀ {v : ValTagged ts} {m M : Mem 64},
         MatchArms.Wp ds₁ Q₁ R₁ A₁ v as₁ m → (Eq m ⋆ F) M →
-        MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ M
-  | _, _, [], _, _, .nil => fun _ _ _ _ {v _ _} _ _ => nomatch v
-  | _, _, _ :: _, _, _, .cons ha hr => fun hds hQ hR hA {v _ _} hw hm =>
-      match v, hw with
-      | .inl x, hw => (ha x x rfl).wp_frame hds hQ hR hA hw hm
-      | .inr _, hw => hr.wp_frame hds hQ hR hA hw hm
+        MatchArms.Wp ds₂ Q₂ R₂ A₂ v as₂ M := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ _ hw hm
+  exact wp_frame_all.2.2.2.1 hsim hds hQ hR hA hw hm
 
-public theorem SwitchCases.Sim.wp_frame {F : Mem 64 → Prop} : {retTy scrutTy t : HareTy} →
-    {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t} →
-    SwitchCases.Sim ValEq (LabelFrame F) (FnFrame F) cs₁ cs₂ →
+public theorem SwitchCases.Sim.wp_frame {F : Mem 64 → Prop} {retTy scrutTy t : HareTy}
+    {cs₁ cs₂ : SwitchCases Val Label FnSpec retTy scrutTy t}
+    (hsim : SwitchCases.Sim ValEq (LabelFrame F) (FnFrame F) cs₁ cs₂) :
     ∀ {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost},
       DeferRel (DeferFrame F) ds₁ ds₂ →
       (∀ v m M, Q₁ v m → (Eq m ⋆ F) M → Q₂ v M) →
@@ -1100,14 +1059,9 @@ public theorem SwitchCases.Sim.wp_frame {F : Mem 64 → Prop} : {retTy scrutTy t
       (∀ a m M, A₁ a m → (Eq m ⋆ F) M → A₂ a M) →
       ∀ {v : Val scrutTy} {m M : Mem 64},
         SwitchCases.Wp ds₁ Q₁ R₁ A₁ v cs₁ m → (Eq m ⋆ F) M →
-        SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ M
-  | _, _, _, _, _, .default hb => fun hds hQ hR hA {_ _ _} hw hm => hb.wp_frame hds hQ hR hA hw hm
-  | _, scrutTy, _, _, _, .case pat hb hr => fun hds hQ hR hA {v _ _} hw hm => by
-      letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-      dsimp only [SwitchCases.Wp] at hw ⊢
-      by_cases heq : v = pat
-      · rw [ite_eq_left heq] at hw ⊢; exact hb.wp_frame hds hQ hR hA hw hm
-      · rw [ite_eq_right heq] at hw ⊢; exact hr.wp_frame hds hQ hR hA hw hm
+        SwitchCases.Wp ds₂ Q₂ R₂ A₂ v cs₂ M := by
+  intro _ _ _ _ _ _ _ _ hds hQ hR hA _ _ _ hw hm
+  exact wp_frame_all.2.2.2.2 hsim hds hQ hR hA hw hm
 
 /-- Closed-expression separation-logic frame rule (`ds = []`). -/
 public theorem Expr.Wp.frame {F : Mem 64 → Prop} {retTy t : HareTy}
@@ -1416,7 +1370,7 @@ section MapFnLemmas
 variable {V : HareTy → Type} {L : HareTy → Type}
   {F₁ F₂ : List HareTy → HareTy → Type}
 
-public theorem Expr.mapFn_id {retTy t : HareTy} (e : Expr V L F₁ retTy t) :
+private theorem Expr.mapFn_id {retTy t : HareTy} (e : Expr V L F₁ retTy t) :
     e.mapFn (fun _ _ f => f) = e := by
   induction e using Expr.rec
     (motive_2 := fun _ _ es => es.mapFn (fun _ _ f => f) = es)
@@ -1467,17 +1421,17 @@ public theorem Expr.mapFn_id {retTy t : HareTy} (e : Expr V L F₁ retTy t) :
   case default ih => dsimp only [SwitchCases.mapFn]; rw [ih]
   case case ih₁ ih₂ => dsimp only [SwitchCases.mapFn]; rw [ih₁, ih₂]
 
-public theorem ExprList.mapFn_id : {retTy : HareTy} → {ts : List HareTy} →
+private theorem ExprList.mapFn_id : {retTy : HareTy} → {ts : List HareTy} →
     (es : ExprList V L F₁ retTy ts) → es.mapFn (fun _ _ f => f) = es
   | _, _, .nil => rfl
   | _, _, .cons h t => by dsimp only [ExprList.mapFn]; rw [Expr.mapFn_id h, ExprList.mapFn_id t]
 
-public theorem ExprFields.mapFn_id : {retTy : HareTy} → {fs : StructFields} →
+private theorem ExprFields.mapFn_id : {retTy : HareTy} → {fs : StructFields} →
     (es : ExprFields V L F₁ retTy fs) → es.mapFn (fun _ _ f => f) = es
   | _, _, .nil => rfl
   | _, _, .cons h t => by dsimp only [ExprFields.mapFn]; rw [Expr.mapFn_id h, ExprFields.mapFn_id t]
 
-public theorem MatchArms.mapFn_id : {retTy resTy : HareTy} → {ts : List HareTy} →
+private theorem MatchArms.mapFn_id : {retTy resTy : HareTy} → {ts : List HareTy} →
     (as : MatchArms V L F₁ retTy resTy ts) → as.mapFn (fun _ _ f => f) = as
   | _, _, _, .nil => rfl
   | _, _, _, .cons a r => by
@@ -1485,14 +1439,14 @@ public theorem MatchArms.mapFn_id : {retTy resTy : HareTy} → {ts : List HareTy
       rw [MatchArms.mapFn_id r]
       congr 1; funext x; exact Expr.mapFn_id (a x)
 
-public theorem SwitchCases.mapFn_id : {retTy scrutTy resTy : HareTy} →
+private theorem SwitchCases.mapFn_id : {retTy scrutTy resTy : HareTy} →
     (cs : SwitchCases V L F₁ retTy scrutTy resTy) → cs.mapFn (fun _ _ f => f) = cs
   | _, _, _, .default b => congrArg SwitchCases.default (Expr.mapFn_id b)
   | _, _, _, .case _ b r => by
       dsimp only [SwitchCases.mapFn]; rw [Expr.mapFn_id b, SwitchCases.mapFn_id r]
 
 /-- Transfer `Expr.Sim` across `Expr.mapFn φ` on the right operand. -/
-public theorem Expr.Sim.mapFn_right {V₁ V₂ L₁ L₂ : HareTy → Type}
+private theorem Expr.Sim.mapFn_right {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ F₂' : List HareTy → HareTy → Type}
     {RV : ∀ t, V₁ t → V₂ t → Prop} {RL : ∀ t, L₁ t → L₂ t → Prop}
     {RF : ∀ as r, F₁ as r → F₂ as r → Prop}
@@ -1508,12 +1462,12 @@ end MapFnLemmas
 
 /-! ### `RecFnSpec.below` & `Expr.WpAt` Monotonicity / Framing -/
 
-public theorem RecFnSpec.below_mono {as : List HareTy} {r : HareTy} {S₁ S₂ : RecFnSpec as r}
+private theorem RecFnSpec.below_mono {as : List HareTy} {r : HareTy} {S₁ S₂ : RecFnSpec as r}
     (hS : RecFnMono as r S₁ S₂) {k₁ k₂ : Nat} (hk : k₁ ≤ k₂) :
     FnMono as r (S₁.below k₁) (S₂.below k₂) :=
   fun args m Q A ⟨k', hlt, hs⟩ => ⟨k', Nat.lt_of_lt_of_le hlt hk, hS k' args m Q A hs⟩
 
-public theorem RecFnSpec.below_frame {F : Mem 64 → Prop} {as : List HareTy} {r : HareTy}
+private theorem RecFnSpec.below_frame {F : Mem 64 → Prop} {as : List HareTy} {r : HareTy}
     {S₁ S₂ : RecFnSpec as r} (hS : RecFnFrame F as r S₁ S₂) (k : Nat) :
     FnFrame F as r (S₁.below k) (S₂.below k) :=
   fun args m M Q A ⟨k', hlt, hs⟩ hm => ⟨k', hlt, hS k' args m M Q A hs hm⟩
@@ -1557,7 +1511,7 @@ public theorem Expr.WpAt.mono_fuel {retTy t : HareTy} {e : Expr Val Label RecFnS
   hsim.wpAt_mono hk hds (fun _ _ h => h) (fun _ _ h => h) (fun _ _ h => h) hw
 
 /-- Relational separation-logic frame rule for `Expr.WpAt`. -/
-public theorem Expr.Sim.wpAt_frame {F : Mem 64 → Prop} {retTy t : HareTy}
+private theorem Expr.Sim.wpAt_frame {F : Mem 64 → Prop} {retTy t : HareTy}
     {e₁ e₂ : Expr Val Label RecFnSpec retTy t}
     (hsim : Expr.Sim ValEq (LabelFrame F) (RecFnFrame F) e₁ e₂) (k : Nat)
     {ds₁ ds₂ : List DeferWp} {Q₁ Q₂ : Post t} {R₁ R₂ : Post retTy} {A₁ A₂ : AbortPost}

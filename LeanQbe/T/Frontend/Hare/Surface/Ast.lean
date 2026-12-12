@@ -18,6 +18,8 @@ Appendix A) plus pure, `MetaM`-free type resolution (§6.6), flexible integer ra
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare.Surface
 
@@ -132,94 +134,117 @@ inductive SMatchPat where
   | default
   deriving Inhabited
 
-mutual
-  /-- Single `let`/`const` variable binding. -/
-  inductive SBinding where
-    | mk (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (init : SExpr)
+/-- Single binding (`isConst`, pattern, optional type, initializer), parameterized by `E`. -/
+structure SBindingOf (E : Type) where
+  isConst : Bool
+  pat : BindingPat
+  ty? : Option SType
+  init : E
+  deriving Inhabited
 
-  /-- Assignment target (§6.7.47). -/
-  inductive SAssignTarget where
-    | var (name : String)
-    | discard
-    | deref (ptr : SExpr)
-    | index (slice : SExpr) (idx : SExpr)
-    | field (base : SAssignTarget) (fieldName : String)
-    | tupleIdx (base : SAssignTarget) (idx : Nat)
+/-- Assignment target (§6.7.47), parameterized by expression type `E` to avoid 7-way `mutual`. -/
+inductive SAssignTargetOf (E : Type) where
+  | var (name : String)
+  | discard
+  | deref (ptr : E)
+  | index (slice : E) (idx : E)
+  | field (base : SAssignTargetOf E) (fieldName : String)
+  | tupleIdx (base : SAssignTargetOf E) (idx : Nat)
+  deriving Inhabited
 
-  /-- `for` loop predicate (§6.7.44). -/
-  inductive SForPred where
-    | cond (c : SExpr)
-    | initCond (init : List SBinding) (c : SExpr)
-    | condStep (c : SExpr) (step : SExpr)
-    | full (init : List SBinding) (c : SExpr) (step : SExpr)
-    | eachVal (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (slice : SExpr)
-    | eachIter (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (iter : SExpr)
+/-- `for` loop predicate (§6.7.44), parameterized by expression type `E`. -/
+inductive SForPredOf (E : Type) where
+  | cond (c : E)
+  | initCond (init : List (SBindingOf E)) (c : E)
+  | condStep (c : E) (step : E)
+  | full (init : List (SBindingOf E)) (c : E) (step : E)
+  | eachVal (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (slice : E)
+  | eachIter (isConst : Bool) (pat : BindingPat) (ty? : Option SType) (iter : E)
+  deriving Inhabited
 
-  /-- Item inside a Hare `expression-list` (§6.7.50). -/
-  inductive SStmt where
-    | expr (e : SExpr)
-    | binding (bs : List SBinding)
-    | defBind (name : String) (ty? : Option SType) (val : SExpr)
-    | deferStmt (e : SExpr)
+/-- Item inside a Hare `expression-list` (§6.7.50), parameterized by expression type `E`. -/
+inductive SStmtOf (E : Type) where
+  | expr (e : E)
+  | binding (bs : List (SBindingOf E))
+  | defBind (name : String) (ty? : Option SType) (val : E)
+  | deferStmt (e : E)
+  deriving Inhabited
 
-  /-- Single `switch` case arm (`case p1, p2 => stmts` or `case => stmts`, §6.7.45). -/
-  inductive SSwitchCase where
-    | mk (pats : List SExpr) (body : List SStmt)
+/-- `switch` case arm, parameterized by `E`. -/
+structure SSwitchCaseOf (E : Type) where
+  pats : List E
+  body : List (SStmtOf E)
+  deriving Inhabited
 
-  /-- Single `match` case arm (`case let x: T => stmts` / `case T => stmts` / `case => stmts`). -/
-  inductive SMatchCase where
-    | mk (pat : SMatchPat) (body : List SStmt)
+/-- `match` case arm, parameterized by `E`. -/
+structure SMatchCaseOf (E : Type) where
+  pat : SMatchPat
+  body : List (SStmtOf E)
+  deriving Inhabited
 
-  /-- Hare surface expression (Appendix A §6.7). -/
-  inductive SExpr where
-    | var (name : String)
-    | intLit (val : Int) (suffix : Option IntTy)
-    | boolLit (b : Bool)
-    | runeLit (code : UInt32)
-    | voidLit
-    | doneLit
-    | nullLit
-    | nomemLit
-    | tupleLit (elems : List SExpr)
-    | structLit (typeName? : Option String) (fields : List (String × SExpr)) (fillDefault : Bool)
-    | unop (op : UnOpKind) (e : SExpr)
-    | binop (op : BinOpKind) (l r : SExpr)
-    | cast (e : SExpr) (ty : SType)
-    | assertTy (e : SExpr) (ty : SType)
-    | isTy (e : SExpr) (ty : SType)
-    | tryProp (e : SExpr)
-    | tryAssert (e : SExpr)
-    | call (fnName : String) (args : List SExpr)
-    | field (e : SExpr) (name : String)
-    | tupleProj (e : SExpr) (idx : Nat)
-    | index (e : SExpr) (idx : SExpr)
-    | subslice (e : SExpr) (lo? hi? : Option SExpr)
-    | lenExpr (e : SExpr)
-    | sizeExpr (ty : SType)
-    | alignExpr (ty : SType)
-    | assertExpr (cond : SExpr)
-    | abortExpr
-    | ifExpr (cond : SExpr) (thn : SExpr) (els? : Option SExpr)
-    | ifLet (isConst : Bool) (name : String) (ty : SType) (scrut : SExpr)
-        (thn : SExpr) (els? : Option SExpr)
-    | block (label? : Option String) (items : List SStmt)
-    | forLoop (label? : Option String) (pred : SForPred) (body : SExpr) (els? : Option SExpr)
-    | switchExpr (label? : Option String) (scrut : SExpr) (cases : List SSwitchCase)
-    | matchExpr (label? : Option String) (scrut : SExpr) (cases : List SMatchCase)
-    | assign (target : SAssignTarget) (op : AssignOpKind) (rhs : SExpr)
-    | ret (val? : Option SExpr)
-    | yieldExpr (label? : Option String) (val? : Option SExpr)
-    | breakExpr (label? : Option String) (val? : Option SExpr)
-    | continueExpr (label? : Option String)
-end
+/-- Hare surface expression (Appendix A §6.7). -/
+inductive SExpr where
+  | var (name : String)
+  | intLit (val : Int) (suffix : Option IntTy)
+  | boolLit (b : Bool)
+  | runeLit (code : UInt32)
+  | voidLit
+  | doneLit
+  | nullLit
+  | nomemLit
+  | tupleLit (elems : List SExpr)
+  | structLit (typeName? : Option String) (fields : List (String × SExpr)) (fillDefault : Bool)
+  | unop (op : UnOpKind) (e : SExpr)
+  | binop (op : BinOpKind) (l r : SExpr)
+  | cast (e : SExpr) (ty : SType)
+  | assertTy (e : SExpr) (ty : SType)
+  | isTy (e : SExpr) (ty : SType)
+  | tryProp (e : SExpr)
+  | tryAssert (e : SExpr)
+  | call (fnName : String) (args : List SExpr)
+  | field (e : SExpr) (name : String)
+  | tupleProj (e : SExpr) (idx : Nat)
+  | index (e : SExpr) (idx : SExpr)
+  | subslice (e : SExpr) (lo? hi? : Option SExpr)
+  | lenExpr (e : SExpr)
+  | sizeExpr (ty : SType)
+  | alignExpr (ty : SType)
+  | assertExpr (cond : SExpr)
+  | abortExpr
+  | ifExpr (cond : SExpr) (thn : SExpr) (els? : Option SExpr)
+  | ifLet (isConst : Bool) (name : String) (ty : SType) (scrut : SExpr)
+      (thn : SExpr) (els? : Option SExpr)
+  | block (label? : Option String) (items : List (SStmtOf SExpr))
+  | forLoop (label? : Option String) (pred : SForPredOf SExpr) (body : SExpr) (els? : Option SExpr)
+  | switchExpr (label? : Option String) (scrut : SExpr)
+      (cases : List (SSwitchCaseOf SExpr))
+  | matchExpr (label? : Option String) (scrut : SExpr)
+      (cases : List (SMatchCaseOf SExpr))
+  | assign (target : SAssignTargetOf SExpr) (op : AssignOpKind) (rhs : SExpr)
+  | ret (val? : Option SExpr)
+  | yieldExpr (label? : Option String) (val? : Option SExpr)
+  | breakExpr (label? : Option String) (val? : Option SExpr)
+  | continueExpr (label? : Option String)
 
 instance : Inhabited SExpr := ⟨.voidLit⟩
-instance : Inhabited SBinding := ⟨.mk false .discard none .voidLit⟩
-instance : Inhabited SAssignTarget := ⟨.discard⟩
-instance : Inhabited SForPred := ⟨.cond .voidLit⟩
-instance : Inhabited SStmt := ⟨.expr .voidLit⟩
-instance : Inhabited SSwitchCase := ⟨.mk [] []⟩
-instance : Inhabited SMatchCase := ⟨.mk .default []⟩
+
+abbrev SBinding : Type := SBindingOf SExpr
+@[match_pattern] abbrev SBinding.mk (isConst : Bool) (pat : BindingPat) (ty? : Option SType)
+    (init : SExpr) : SBinding := SBindingOf.mk isConst pat ty? init
+
+abbrev SAssignTarget : Type := SAssignTargetOf SExpr
+abbrev SForPred : Type := SForPredOf SExpr
+@[match_pattern] abbrev SForPred.full (init : List SBinding) (c : SExpr) (step : SExpr) :
+    SForPred := SForPredOf.full init c step
+abbrev SStmt : Type := SStmtOf SExpr
+
+abbrev SSwitchCase : Type := SSwitchCaseOf SExpr
+@[match_pattern] abbrev SSwitchCase.mk (pats : List SExpr) (body : List SStmt) : SSwitchCase :=
+  SSwitchCaseOf.mk pats body
+
+abbrev SMatchCase : Type := SMatchCaseOf SExpr
+@[match_pattern] abbrev SMatchCase.mk (pat : SMatchPat) (body : List SStmt) : SMatchCase :=
+  SMatchCaseOf.mk pat body
 
 /-- Top-level Hare declaration (§6.12). -/
 inductive SDecl where
@@ -256,22 +281,22 @@ def stripErrAlias : HareTy → HareTy
   | .err u => stripErrAlias u
   | t => t
 
-def containsErrorTy : HareTy → Bool
+partial def containsErrorTy : HareTy → Bool
   | .err _ => true
   | .alias _ u => containsErrorTy u
   | .tagged ms => ms.any containsErrorTy
   | _ => false
 
-def flattenTagged : List HareTy → List HareTy
+private partial def flattenTagged : List HareTy → List HareTy
   | [] => []
   | .tagged ms :: rest => flattenTagged ms ++ flattenTagged rest
   | .never :: rest => flattenTagged rest
   | t :: rest => t :: flattenTagged rest
 
-def dedupTypes (ts : List HareTy) : List HareTy :=
+private def dedupTypes (ts : List HareTy) : List HareTy :=
   ts.foldl (fun acc t => if acc.any (· == t) then acc else acc ++ [t]) []
 
-def normalizeTagged (ms : List HareTy) : Except String HareTy := do
+private def normalizeTagged (ms : List HareTy) : Except String HareTy := do
   let flat := dedupTypes (flattenTagged ms)
   match flat with
   | [] => pure .never
@@ -328,7 +353,7 @@ partial def resolveType (tyMap : Std.HashMap String HareTy) : SType → Except S
     | some t => pure t
     | none => throw s!"unknown Hare type '{nm}'"
 
-def resolveNamedAlias (tyMap : Std.HashMap String HareTy) (nm : String) :
+private def resolveNamedAlias (tyMap : Std.HashMap String HareTy) (nm : String) :
     SType → Except String HareTy
   | .struct_ pk fs => do
     let rfs ← fs.mapM fun (fnm, ft) => return (fnm, ← resolveType tyMap ft)
@@ -424,7 +449,7 @@ partial def evalConstExpr (tyMap : Std.HashMap String HareTy)
     | _ => throw "unsupported binary operator in constant expression"
   | _ => throw "expression is not compile-time constant"
 
-def targetRootVar? : SAssignTarget → Option String
+private partial def targetRootVar? : SAssignTarget → Option String
   | .var nm => some nm
   | .field b _ => targetRootVar? b
   | .tupleIdx b _ => targetRootVar? b
@@ -574,7 +599,7 @@ mutual
       hasTargetYieldStmts lbl? inInnerBlock rest
 end
 
-def needsExplicitBlock (lbl? : Option String) (stmts : List SStmt) : Bool :=
+partial def needsExplicitBlock (lbl? : Option String) (stmts : List SStmt) : Bool :=
   let rec go : List SStmt → Bool
     | [] => false
     | [.expr (.yieldExpr yl? v?)] =>
@@ -794,7 +819,7 @@ structure FnScc where
   fns : List ResolvedFn
   isRecursive : Bool
 
-structure TarjanState where
+private structure TarjanState where
   nextIdx : Nat := 0
   indices : Array (Option Nat)
   lowlink : Array Nat
@@ -802,7 +827,7 @@ structure TarjanState where
   stack : List Nat := []
   sccs : List (List Nat) := []
 
-partial def tarjanStrongConnect (adj : Array (List Nat)) (v : Nat) :
+private partial def tarjanStrongConnect (adj : Array (List Nat)) (v : Nat) :
     StateM TarjanState Unit := do
   let st ← get
   let idx := st.nextIdx

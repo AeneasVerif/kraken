@@ -23,6 +23,7 @@ and `hare_sim` tactic reused across all `LeanQbe.T.Frontend.Hare.Std.*` modules.
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
@@ -49,6 +50,11 @@ def sliceBytes (s : SliceVal) (bs : List UInt8) (m : _root_.Mem 64) : Prop :=
 
 /-- Nominal Hare error type for truncated/short input or destination buffers (`!void`). -/
 def errTruncated : HareTy := .alias "truncated" (.err .void)
+
+end
+
+public section
+noncomputable section
 
 /-- Byte shift in bits for byte index `i` of an `nBytes`-byte integer. -/
 def endianShift (isBig : Bool) (nBytes i : Nat) : Nat :=
@@ -89,6 +95,11 @@ def decodeEndianBV (nBytes : Nat) (isBig : Bool) (bs : List UInt8) :
 def endianWriteBytes {nBytes : Nat} (isBig : Bool) (v : BitVec (8 * nBytes))
     (bs : List UInt8) : List UInt8 :=
   encodeEndianBV isBig v ++ bs.drop nBytes
+
+end
+end
+
+@[expose] public section
 
 /-! ## 3. Hare Core `endian` Module AST (`endianMod`) -/
 
@@ -218,6 +229,11 @@ def endianMod : ClosedModule endianExports :=
 /-- Compiled `LeanQbe.T.Module` for `endianMod`. -/
 def endianTMod : LeanQbe.T.Module := endianMod.toT
 
+end
+
+public section
+noncomputable section
+
 /-- Specification of `endian_*getu*` (`w = 8 * nBytes`, completely abort-free). -/
 def endianGetSpec (isBig : Bool) (it : IntTy) (nBytes : Nat)
     (hw : it.width = 8 * nBytes) : FnSpec [.slice .u8] (.tagged [.int it, errTruncated]) :=
@@ -262,6 +278,7 @@ abbrev endianSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) endianExports :
   , endianPutSpec false .u64 8 rfl
   , () )
 
+end
 end
 
 /-! ## 4. `sliceBytes` Memory Lemmas (`<= std3`) -/
@@ -579,6 +596,8 @@ theorem wp_sliceStore_var_const {retTy : HareTy} {dst : SliceVal} {pref ys : Lis
     Expr.Wp [] Q Qret A ((Expr.var dst).sliceStore (.var base +ₕ .var off) (u8 v)) m :=
   wp_sliceStore_const (retTy := retTy) (Qret := Qret) (A := A) base off v hBaseK h1ys hm hQ
 
+end
+
 /-! ## 5. Pure Endian Round-Trip & Strict Canonicality Theorems (`<= std3`) -/
 
 theorem encodeLEAux_length (n val : Nat) : (encodeLEAux n val).length = n := by
@@ -744,8 +763,7 @@ private theorem endianBytesOfNat_getElem {isBig : Bool} {nBytes val i : Nat} (hi
 private theorem nat_testBit_eq_decide (x k : Nat) :
     x.testBit k = decide ((x / 2 ^ k) % 2 = 1) := by
   simp only [Nat.testBit, Nat.and_comm 1, Nat.and_one_is_mod, Nat.shiftRight_eq_div_pow]
-  have hm : (x / 2 ^ k) % 2 = 0 ∨ (x / 2 ^ k) % 2 = 1 := by omega
-  rcases hm with h | h <;> simp [h]
+  rcases Nat.mod_two_eq_zero_or_one (x / 2 ^ k) with h | h <;> simp [h]
 
 private theorem decodeLEAux_testBit (bs : List UInt8) (m : Nat) :
     (decodeLEAux bs).testBit m =
@@ -759,26 +777,30 @@ private theorem decodeLEAux_testBit (bs : List UInt8) (m : Nat) :
       · have hdiv : m / 8 = 0 := Nat.div_eq_of_lt hm8
         have hrem : m % 8 = m := Nat.mod_eq_of_lt hm8
         simp only [hdiv, List.getElem_cons_zero, hrem, nat_testBit_eq_decide]
-        rcases (show m = 0 ∨ m = 1 ∨ m = 2 ∨ m = 3 ∨ m = 4 ∨ m = 5 ∨ m = 6 ∨ m = 7 by omega)
-          with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-          exact congrArg (fun z => decide (z = 1)) (by omega)
-      · obtain ⟨m', rfl⟩ : ∃ m', m = m' + 8 := ⟨m - 8, by omega⟩
-        have hdiv : (m' + 8) / 8 = m' / 8 + 1 := by omega
-        have hrem : (m' + 8) % 8 = m' % 8 := by omega
-        have hq : (b.toNat + 256 * decodeLEAux tl) / 256 = decodeLEAux tl := by omega
+        have hpow : 256 = 2 ^ m * (2 * 2 ^ (7 - m)) := by
+          rw [← Nat.pow_succ', ← Nat.succ_sub (Nat.le_of_lt_succ hm8), ← Nat.pow_add,
+            Nat.add_sub_of_le (Nat.le_of_lt hm8)]
+        have hmul : b.toNat + 256 * decodeLEAux tl =
+            b.toNat + (2 * 2 ^ (7 - m) * decodeLEAux tl) * 2 ^ m := by
+          rw [hpow, Nat.mul_assoc, Nat.mul_comm (2 ^ m), Nat.mul_assoc]
+        rw [hmul, Nat.add_mul_div_right _ _ (Nat.two_pow_pos m),
+          Nat.mul_assoc 2, Nat.mul_comm 2, Nat.add_mul_mod_self_right]
+        simp only [Nat.zero_lt_succ, ↓reduceDIte]
+      · obtain ⟨m', rfl⟩ : ∃ m', m = m' + 8 :=
+          ⟨m - 8, (Nat.sub_add_cancel (Nat.not_lt.mp hm8)).symm⟩
+        have hdiv : (m' + 8) / 8 = m' / 8 + 1 := Nat.add_div_right m' (by decide)
+        have hrem : (m' + 8) % 8 = m' % 8 := Nat.add_mod_right m' 8
+        have hq : (b.toNat + 256 * decodeLEAux tl) / 256 = decodeLEAux tl := by
+          rw [Nat.add_mul_div_left _ _ (by decide), Nat.div_eq_of_lt hb, Nat.zero_add]
         have hdivShift : (b.toNat + 256 * decodeLEAux tl).testBit (m' + 8) =
             (decodeLEAux tl).testBit m' := by
           rw [nat_testBit_eq_decide, Nat.add_comm m' 8, Nat.pow_add,
             show 2 ^ 8 = 256 by decide, ← Nat.div_div_eq_div_mul, hq, ← nat_testBit_eq_decide]
         rw [hdivShift, ih m', hdiv, hrem]
-        by_cases hlt : m' / 8 < tl.length
-        · have hlt1 : m' / 8 + 1 < tl.length + 1 := by omega
-          simp [hlt, hlt1]
-        · have hlt1 : ¬ m' / 8 + 1 < tl.length + 1 := by omega
-          simp [hlt, hlt1]
+        by_cases hlt : m' / 8 < tl.length <;> simp [hlt]
 
 /-- Pure specification matching `endianGetStep` for `k ≤ nBytes`. -/
-def getStepSpec (isBig : Bool) (nBytes : Nat) (bs : List UInt8) :
+private noncomputable def getStepSpec (isBig : Bool) (nBytes : Nat) (bs : List UInt8) :
     Nat → BitVec (8 * nBytes)
   | 0 => 0#(8 * nBytes)
   | 1 =>
@@ -1288,6 +1310,8 @@ private theorem endianPutBody_wf {V₁ V₂ : HareTy → Type} {L₁ L₂ : Hare
       (endianPutBody isBig it nBytes s₂ v₂) :=
   .if_ (.binop _ (.sliceLen (.var hs)) (.const _)) (.cast _ (.const _))
     (.let_ (endianPutStep_wf isBig it nBytes hs hv nBytes) (fun _ _ => .cast _ (.const _)))
+
+public section
 
 /-- Well-formedness of `endianMod`. -/
 theorem endianMod_wf : endianMod.Wf := by

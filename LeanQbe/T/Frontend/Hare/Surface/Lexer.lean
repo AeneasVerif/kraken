@@ -22,6 +22,8 @@ Tokenizes Hare `.ha` source text per `harelang.org/specification.html` §6.2–6
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare.Surface
 

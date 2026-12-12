@@ -39,7 +39,7 @@ def ContWf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List T
     TRel (ArgRel G') x₁ x₂ → LeanQbe.T.Wf G' D' (k₁ x₁) (k₂ x₂)
 
 /-- Kripke-monotone relational `Wf` invariant on compiled `defer` cleanup transformers. -/
-def DeferWf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private def DeferWf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (G : Ctx V₁ V₂) (D : Ctx L₁ L₂)
     (d₁ : QExpr V₁ L₁ rs → QExpr V₁ L₁ rs)
     (d₂ : QExpr V₂ L₂ rs → QExpr V₂ L₂ rs) : Prop :=
@@ -84,15 +84,15 @@ private theorem deferWfList_weaken {G G' : Ctx V₁ V₂} {D D' : Ctx L₁ L₂}
   hds.imp (fun _ _ hd => hd.weaken hG hD)
 
 /-- Bundled Kripke context invariant across compiled expressions. -/
-private structure CompileCtxWf (Gv : VarCtx (HVar V₁) (HVar V₂))
+private def CompileCtxWf (Gv : VarCtx (HVar V₁) (HVar V₂))
     (Gl : LblCtx (HLabel L₁) (HLabel L₂)) (Gf : FnCtx HFn HFn)
     (G : Ctx V₁ V₂) (D : Ctx L₁ L₂)
     (cds₁ : List (QExpr V₁ L₁ rs → QExpr V₁ L₁ rs))
-    (cds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)) : Prop where
-  varWf : ∀ p ∈ Gv, TRel (ArgRel G) p.2.1 p.2.2
-  lblWf : ∀ p ∈ Gl, p.2.1.depth = p.2.2.depth ∧ ⟨p.1.toQbeTys, p.2.1.lbl, p.2.2.lbl⟩ ∈ D
-  fnWf : ∀ p ∈ Gf, p.2.1 = p.2.2
-  cdsWf : ListRel (DeferWf G D) cds₁ cds₂
+    (cds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)) : Prop :=
+  (∀ p ∈ Gv, TRel (ArgRel G) p.2.1 p.2.2) ∧
+  (∀ p ∈ Gl, p.2.1.depth = p.2.2.depth ∧ ⟨p.1.toQbeTys, p.2.1.lbl, p.2.2.lbl⟩ ∈ D) ∧
+  (∀ p ∈ Gf, p.2.1 = p.2.2) ∧
+  ListRel (DeferWf G D) cds₁ cds₂
 
 private theorem CompileCtxWf.weaken {Gv : VarCtx (HVar V₁) (HVar V₂)}
     {Gl : LblCtx (HLabel L₁) (HLabel L₂)} {Gf : FnCtx HFn HFn}
@@ -101,11 +101,11 @@ private theorem CompileCtxWf.weaken {Gv : VarCtx (HVar V₁) (HVar V₂)}
     {cds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)}
     (hc : CompileCtxWf Gv Gl Gf G D cds₁ cds₂)
     (hG : ∀ p ∈ G, p ∈ G') (hD : ∀ p ∈ D, p ∈ D') :
-    CompileCtxWf Gv Gl Gf G' D' cds₁ cds₂ where
-  varWf p hp := TRel.argRel_weaken hG (hc.varWf p hp)
-  lblWf p hp := ⟨(hc.lblWf p hp).1, hD _ (hc.lblWf p hp).2⟩
-  fnWf := hc.fnWf
-  cdsWf := deferWfList_weaken hc.cdsWf hG hD
+    CompileCtxWf Gv Gl Gf G' D' cds₁ cds₂ :=
+  ⟨fun p hp => TRel.argRel_weaken hG (hc.1 p hp),
+   fun p hp => ⟨(hc.2.1 p hp).1, hD _ (hc.2.1 p hp).2⟩,
+   hc.2.2.1,
+   deferWfList_weaken hc.2.2.2 hG hD⟩
 
 private theorem CompileCtxWf.pushVar {Gv : VarCtx (HVar V₁) (HVar V₂)}
     {Gl : LblCtx (HLabel L₁) (HLabel L₂)} {Gf : FnCtx HFn HFn}
@@ -114,14 +114,12 @@ private theorem CompileCtxWf.pushVar {Gv : VarCtx (HVar V₁) (HVar V₂)}
     {cds₂ : List (QExpr V₂ L₂ rs → QExpr V₂ L₂ rs)}
     (hc : CompileCtxWf Gv Gl Gf G D cds₁ cds₂)
     {t : HareTy} {x₁ : HVar V₁ t} {x₂ : HVar V₂ t} (hx : TRel (ArgRel G) x₁ x₂) :
-    CompileCtxWf (⟨t, x₁, x₂⟩ :: Gv) Gl Gf G D cds₁ cds₂ where
-  varWf p hp := by
-    cases hp with
-    | head => exact hx
-    | tail _ hp' => exact hc.varWf p hp'
-  lblWf := hc.lblWf
-  fnWf := hc.fnWf
-  cdsWf := hc.cdsWf
+    CompileCtxWf (⟨t, x₁, x₂⟩ :: Gv) Gl Gf G D cds₁ cds₂ :=
+  ⟨fun p hp => by
+     cases hp with
+     | head => exact hx
+     | tail _ hp' => exact hc.1 p hp',
+   hc.2.1, hc.2.2.1, hc.2.2.2⟩
 
 private theorem CompileCtxWf.pushLbl {Gv : VarCtx (HVar V₁) (HVar V₂)}
     {Gl : LblCtx (HLabel L₁) (HLabel L₂)} {Gf : FnCtx HFn HFn}
@@ -131,14 +129,14 @@ private theorem CompileCtxWf.pushLbl {Gv : VarCtx (HVar V₁) (HVar V₂)}
     (hc : CompileCtxWf Gv Gl Gf G D cds₁ cds₂)
     {t : HareTy} (j₁ : L₁ t.toQbeTys) (j₂ : L₂ t.toQbeTys) :
     CompileCtxWf Gv (⟨t, ⟨cds₁.length, j₁⟩, ⟨cds₂.length, j₂⟩⟩ :: Gl) Gf
-      G (⟨t.toQbeTys, j₁, j₂⟩ :: D) cds₁ cds₂ where
-  varWf := hc.varWf
-  lblWf p hp := by
-    cases hp with
-    | head => exact ⟨hc.cdsWf.length_eq, List.mem_cons_self⟩
-    | tail _ hp' => exact ⟨(hc.lblWf p hp').1, List.mem_cons_of_mem _ (hc.lblWf p hp').2⟩
-  fnWf := hc.fnWf
-  cdsWf := deferWfList_weaken hc.cdsWf (fun _ q => q) (fun _ q => List.mem_cons_of_mem _ q)
+      G (⟨t.toQbeTys, j₁, j₂⟩ :: D) cds₁ cds₂ :=
+  ⟨hc.1,
+   fun p hp => by
+     cases hp with
+     | head => exact ⟨hc.2.2.2.length_eq, List.mem_cons_self⟩
+     | tail _ hp' => exact ⟨(hc.2.1 p hp').1, List.mem_cons_of_mem _ (hc.2.1 p hp').2⟩,
+   hc.2.2.1,
+   deferWfList_weaken hc.2.2.2 (fun _ q => q) (fun _ q => List.mem_cons_of_mem _ q)⟩
 
 private theorem trel_tupAppend {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
     {as bs : List α} {x₁ : Tup f as} {x₂ : Tup g as} {y₁ : Tup f bs} {y₂ : Tup g bs}
@@ -398,17 +396,40 @@ private theorem emitShift_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (isLeft : B
       emitShiftRaw_wf isLeft lt (argRel_mono hG ha) hc fun hG2 hr =>
         hk (fun _ hp => hG2 _ (hG _ hp)) (fun _ hp => hp) (.cons hr .nil)
 
+private theorem letOp1_tup1_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t₁ tr : Ty}
+    (opc : LeanQbe.T.OpCode [t₁] [tr])
+    {x₁ : Tup (Arg V₁) [t₁]} {x₂ : Tup (Arg V₂) [t₁]}
+    (hx : TRel (ArgRel G) x₁ x₂)
+    {k₁ : Tup (Arg V₁) [tr] → QExpr V₁ L₁ rs} {k₂ : Tup (Arg V₂) [tr] → QExpr V₂ L₂ rs}
+    (hk : ∀ {G' D' v₁ v₂}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') →
+      TRel (ArgRel G') v₁ v₂ → LeanQbe.T.Wf G' D' (k₁ v₁) (k₂ v₂)) :
+    LeanQbe.T.Wf G D (letOp1 opc x₁.1 fun r => k₁ (.var r, ()))
+      (letOp1 opc x₂.1 fun r => k₂ (.var r, ())) :=
+  letOp1_wf opc (trel_singleton_inv hx) fun _ _ =>
+    hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
+      (.cons (ArgRel.var List.mem_cons_self) .nil)
+
+private theorem letOp2_tup1_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {t₁ t₂ tr : Ty}
+    (opc : LeanQbe.T.OpCode [t₁, t₂] [tr])
+    {x₁ : Tup (Arg V₁) [t₁]} {x₂ : Tup (Arg V₂) [t₁]}
+    {y₁ : Tup (Arg V₁) [t₂]} {y₂ : Tup (Arg V₂) [t₂]}
+    (hx : TRel (ArgRel G) x₁ x₂) (hy : TRel (ArgRel G) y₁ y₂)
+    {k₁ : Tup (Arg V₁) [tr] → QExpr V₁ L₁ rs} {k₂ : Tup (Arg V₂) [tr] → QExpr V₂ L₂ rs}
+    (hk : ∀ {G' D' v₁ v₂}, (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') →
+      TRel (ArgRel G') v₁ v₂ → LeanQbe.T.Wf G' D' (k₁ v₁) (k₂ v₂)) :
+    LeanQbe.T.Wf G D (letOp2 opc x₁.1 y₁.1 fun r => k₁ (.var r, ()))
+      (letOp2 opc x₂.1 y₂.1 fun r => k₂ (.var r, ())) :=
+  letOp2_wf opc (trel_singleton_inv hx) (trel_singleton_inv hy) fun _ _ =>
+    hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
+      (.cons (ArgRel.var List.mem_cons_self) .nil)
+
 private theorem emitUnOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : HareTy} (op : UnOp a b)
     {x₁ : HVar V₁ a} {x₂ : HVar V₂ a} (hx : TRel (ArgRel G) x₁ x₂)
     {k₁ : HVar V₁ b → QExpr V₁ L₁ rs} {k₂ : HVar V₂ b → QExpr V₂ L₂ rs}
     (hk : ContWf G D b k₁ k₂) :
     LeanQbe.T.Wf G D (emitUnOp op x₁ k₁) (emitUnOp op x₂ k₂) := by
   cases op with
-  | intNeg _ | bitNot _ | boolNot =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
-      exact letOp1_wf _ (trel_singleton_inv hx) fun _ _ =>
-        hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
-          (.cons (.var List.mem_cons_self) .nil)
+  | intNeg _ | bitNot _ | boolNot => exact letOp1_tup1_wf _ hx hk
 
 private theorem emitBinOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c : HareTy} (op : BinOp a b c)
     {x₁ : HVar V₁ a} {x₂ : HVar V₂ a} {y₁ : HVar V₁ b} {y₂ : HVar V₂ b}
@@ -417,28 +438,16 @@ private theorem emitBinOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b c : Ha
     (hk : ContWf G D c k₁ k₂) :
     LeanQbe.T.Wf G D (emitBinOp op x₁ y₁ k₁) (emitBinOp op x₂ y₂ k₂) := by
   cases op with
-  | shl lt rt =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
-      rcases y₁ with ⟨_, ⟨⟩⟩; rcases y₂ with ⟨_, ⟨⟩⟩
-      exact emitShift_wf true lt rt (trel_singleton_inv hx) (trel_singleton_inv hy) hk
-  | shr lt rt =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
-      rcases y₁ with ⟨_, ⟨⟩⟩; rcases y₂ with ⟨_, ⟨⟩⟩
-      exact emitShift_wf false lt rt (trel_singleton_inv hx) (trel_singleton_inv hy) hk
+  | shl lt rt => exact emitShift_wf true lt rt (trel_singleton_inv hx) (trel_singleton_inv hy) hk
+  | shr lt rt => exact emitShift_wf false lt rt (trel_singleton_inv hx) (trel_singleton_inv hy) hk
   | boolEq =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
-      rcases y₁ with ⟨_, ⟨⟩⟩; rcases y₂ with ⟨_, ⟨⟩⟩
       exact letOp2_wf (.xor .bool) (trel_singleton_inv hx) (trel_singleton_inv hy) fun _ _ =>
         letOp1_wf (.not .bool) (.var List.mem_cons_self) fun _ _ =>
           hk (fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp)) (fun _ hp => hp)
             (.cons (.var List.mem_cons_self) .nil)
   | add _ | sub _ | mul _ | div _ | rem _ | bitAnd _ | bitOr _ | bitXor _ | intCmp _ _
   | boolXor | boolNe | runeCmp _ | ptrEq _ | ptrNe _ | nullablePtrEq _ | nullablePtrNe _ =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
-      rcases y₁ with ⟨_, ⟨⟩⟩; rcases y₂ with ⟨_, ⟨⟩⟩
-      exact letOp2_wf _ (trel_singleton_inv hx) (trel_singleton_inv hy) fun _ _ =>
-        hk (fun _ hp => List.mem_cons_of_mem _ hp) (fun _ hp => hp)
-          (.cons (.var List.mem_cons_self) .nil)
+      exact letOp2_tup1_wf _ hx hy hk
 
 private theorem emitTaggedNarrow_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {ts : List HareTy} {t : HareTy} (m : Member t ts)
@@ -474,11 +483,9 @@ private theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : Har
     LeanQbe.T.Wf G D (emitCastOp op x₁ k₁) (emitCastOp op x₂ k₂) := by
   cases op with
   | intCast src dst =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
       exact emitIntWidthCast_wf src.isSigned src.width dst.width (trel_singleton_inv hx)
         fun hG hr => hk hG (fun _ hp => hp) (.cons hr .nil)
   | nullableToPtr _ =>
-      rcases x₁ with ⟨_, ⟨⟩⟩; rcases x₂ with ⟨_, ⟨⟩⟩
       have hx' := trel_singleton_inv hx
       exact .let_ (.mk _ (.cons hx' (.cons (ArgRel.imm (t := qi64) 0#64) .nil)))
         fun (_, ()) (_, ()) =>
@@ -491,7 +498,8 @@ private theorem emitCastOp_wf {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a b : Har
       exact hk (fun _ hp => hp) (fun _ hp => hp) (trel_injectTaggedArgs m hx)
   | taggedNarrow m =>
       exact emitTaggedNarrow_wf m hx hk
-  | _ =>
+  | runeToU32 | u32ToRune | ptrToUintptr _ | nullablePtrToUintptr _ | uintptrToNullablePtr _
+  | uintptrToPtr _ | ptrToNullable _ | errWrap _ | errUnwrap _ | aliasWrap _ _ | aliasUnwrap _ _ =>
       exact hk (fun _ hp => hp) (fun _ hp => hp) hx
 
 private theorem emitIsType_wf
@@ -1237,7 +1245,7 @@ private theorem compileExpr_wf_bundle :
     (m4 := @MatchArmsCompileWf V₁ V₂ L₁ L₂ rs)
     (m5 := @SwitchCasesCompileWf V₁ V₂ L₁ L₂ rs)
     -- var, const
-    (fun hm => fun hc hk _ => hk (fun _ q => q) (fun _ q => q) (hc.varWf _ hm))
+    (fun hm => fun hc hk _ => hk (fun _ q => q) (fun _ q => q) (hc.1 _ hm))
     (fun v => fun _ hk _ => hk (fun _ q => q) (fun _ q => q) (trel_constArgs _ v))
     -- unop, binop, cast, isType, isNull
     (fun op ih => fun hc hk hret =>
@@ -1408,13 +1416,13 @@ private theorem compileExpr_wf_bundle :
     (fun ihi ihb => compileLoop_wf ihi ihb)
     (fun hm ihe => fun hc _ hret =>
       ihe hc (fun hG1 hD1 hv => by
-        rw [hc.cdsWf.length_eq, (hc.lblWf _ hm).1]
-        exact unwindT_wf (deferWfList_weaken hc.cdsWf hG1 hD1)
-          (.jump (hD1 _ (hc.lblWf _ hm).2) hv)) hret)
+        rw [hc.2.2.2.length_eq, (hc.2.1 _ hm).1]
+        exact unwindT_wf (deferWfList_weaken hc.2.2.2 hG1 hD1)
+          (.jump (hD1 _ (hc.2.1 _ hm).2) hv)) hret)
     (fun ihe => fun hc _ hret =>
       ihe hc (fun hG1 hD1 hrv => by
-        rw [hc.cdsWf.length_eq]
-        exact unwindT_wf (deferWfList_weaken hc.cdsWf hG1 hD1) (hret hG1 hD1 hrv)) hret)
+        rw [hc.2.2.2.length_eq]
+        exact unwindT_wf (deferWfList_weaken hc.2.2.2 hG1 hD1) (hret hG1 hD1 hrv)) hret)
     (fun r => fun _ _ _ => emitAbort_wf r)
     (fun ihe => fun hc _ hret => ihe hc (fun _ _ _ => .hlt) hret)
     (fun _ _ ihc ihb => fun hc hk hret =>
@@ -1425,18 +1433,18 @@ private theorem compileExpr_wf_bundle :
             compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) :=
         fun hG' _ he =>
           withJoinUnit_wf he fun _ _ =>
-            ihc ⟨fun p hp => TRel.argRel_weaken hG' (hc.varWf p hp),
-                (fun _ hp => nomatch hp), hc.fnWf, .nil⟩
+            ihc ⟨fun p hp => TRel.argRel_weaken hG' (hc.1 p hp),
+                (fun _ hp => nomatch hp), hc.2.2.1, .nil⟩
               (fun _ hD'' _ => .jump (hD'' _ List.mem_cons_self) .nil)
               (fun _ _ _ => .hlt)
-      ihb ⟨hc.varWf, hc.lblWf, hc.fnWf, .cons hdwf hc.cdsWf⟩
+      ihb ⟨hc.1, hc.2.1, hc.2.2.1, .cons hdwf hc.2.2.2⟩
         (fun hG' hD' hv => hdwf hG' hD' (hk hG' hD' hv)) hret)
     (fun hm ihes => fun hc hk hret =>
       ihes hc (fun hG1 hD1 hargs => by
-        have hf := hc.fnWf _ hm
+        have hf := hc.2.2.1 _ hm
         dsimp only at hf
         rw [hf]
-        exact unwindIfNeverT_wf _ (deferWfList_weaken hc.cdsWf hG1 hD1)
+        exact unwindIfNeverT_wf _ (deferWfList_weaken hc.2.2.2 hG1 hD1)
           (.call _ (trel_joinArgTup hargs) fun xs₁ xs₂ =>
             hk (fun _ q => List.mem_append_right _ (hG1 _ q)) hD1
               (trel_tupVarsToArgs xs₁ xs₂))) hret)
@@ -1473,7 +1481,7 @@ private theorem compileExpr_wf_bundle :
           (.jump List.mem_cons_self .nil)
           (.jump (List.mem_cons_of_mem _ List.mem_cons_self) .nil))
 
-theorem compileExpr_wf {retTy t : HareTy}
+private theorem compileExpr_wf {retTy t : HareTy}
     {Gv : VarCtx (HVar V₁) (HVar V₂)} {Gl : LblCtx (HLabel L₁) (HLabel L₂)} {Gf : FnCtx HFn HFn}
     {e₁ : Expr (HVar V₁) (HLabel L₁) HFn retTy t}
     {e₂ : Expr (HVar V₂) (HLabel L₂) HFn retTy t}
@@ -1509,7 +1517,7 @@ end ArgRelLemmas
 /-! ## 5. Function & Module `Wf` Theorems -/
 
 /-- Every well-formed Hare `Func` compiles to a well-formed `LeanQbe.T.Func`. -/
-theorem Func.toFunc_wf {as : List HareTy} {r : HareTy} {f : Func as r} (hwf : f.Wf) :
+private theorem Func.toFunc_wf {as : List HareTy} {r : HareTy} {f : Func as r} (hwf : f.Wf) :
     LeanQbe.T.Func.Wf f.toFunc := by
   intro V₁ V₂ L₁ L₂ xs₁ xs₂
   have hargs := trel_splitArgTup as (trel_tupVarsToArgs (G := []) xs₁ xs₂)

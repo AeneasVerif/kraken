@@ -857,6 +857,13 @@ public theorem b64DecodeBytes_badLen (isUrl usePad : Bool) :
           | none => rfl
           | some _ => cases b64DecodeChar isUrl a3 <;> rfl
 
+@[local simp]
+private theorem bind_const_none {α β : Type} (o : Option α) :
+    o.bind (fun _ => (none : Option β)) = none := by cases o <;> rfl
+
+private theorem some_bind {α β : Type} (a : α) (f : α → Option β) :
+    (some a).bind f = f a := rfl
+
 private theorem b64Tail2_spec (isUrl usePad : Bool) (c0 c1 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, 61, 61] else t = [c0, c1]) :
     ((b64DecodeChar isUrl c0 = none ∨ b64DecodeChar isUrl c1 = none) →
@@ -864,38 +871,14 @@ private theorem b64Tail2_spec (isUrl usePad : Bool) (c0 c1 : UInt8) (t : List UI
     (∀ d0 d1, b64DecodeChar isUrl c0 = some d0 → b64DecodeChar isUrl c1 = some d1 →
       (d1.toNat % 16 ≠ 0 → b64DecodeBytes isUrl usePad t = none) ∧
       (d1.toNat % 16 = 0 → ∃ bs, b64DecodeBytes isUrl usePad t = some bs ∧ bs.length = 1)) := by
-  cases usePad
-  · simp only [Bool.false_eq_true, ↓reduceIte] at ht; subst ht
-    constructor
-    · rintro (h0 | h1)
-      · dsimp only [b64DecodeBytes]; simp only [Bool.false_eq_true, ↓reduceIte, h0]
-      · cases h0 : b64DecodeChar isUrl c0 <;>
-          dsimp only [b64DecodeBytes] <;> simp only [Bool.false_eq_true, ↓reduceIte, h0, h1]
-    · intro d0 d1 h0 h1
-      dsimp only [b64DecodeBytes]
-      simp only [Bool.false_eq_true, ↓reduceIte, h0, h1]
-      constructor
-      · intro hne
-        have hne' : (d1.toNat % 16 == 0) = false := beq_false_of_ne hne
-        simp only [hne', Bool.false_eq_true, ↓reduceIte]
-      · intro hz; simp only [hz, beq_self_eq_true, ↓reduceIte]
-        exact ⟨_, rfl, rfl⟩
-  · simp only [↓reduceIte] at ht; subst ht
-    constructor
-    · rintro (h0 | h1)
-      · dsimp only [b64DecodeBytes]
-        simp only [List.isEmpty_nil, beq_self_eq_true, Bool.and_self, ↓reduceIte, h0]
-      · cases h0 : b64DecodeChar isUrl c0 <;> dsimp only [b64DecodeBytes] <;>
-          simp only [List.isEmpty_nil, beq_self_eq_true, Bool.and_self, ↓reduceIte, h0, h1]
-    · intro d0 d1 h0 h1
-      dsimp only [b64DecodeBytes]
-      simp only [List.isEmpty_nil, beq_self_eq_true, Bool.and_self, ↓reduceIte, h0, h1]
-      constructor
-      · intro hne
-        have hne' : (d1.toNat % 16 == 0) = false := beq_false_of_ne hne
-        simp only [hne', Bool.false_eq_true, ↓reduceIte]
-      · intro hz; simp only [hz, beq_self_eq_true, ↓reduceIte]
-        exact ⟨_, rfl, rfl⟩
+  cases usePad <;> simp only [Bool.false_eq_true, ↓reduceIte] at ht <;> subst ht <;>
+    dsimp only [b64DecodeBytes, List.isEmpty_nil]
+  · refine ⟨by rintro (h | h) <;> simp [h], fun d0 d1 h0 h1 => ?_⟩
+    simp only [h0, h1, Bool.false_eq_true, ↓reduceIte, some_bind]
+    exact ⟨fun hne => by simp [beq_false_of_ne hne], fun hz => by simp [hz]⟩
+  · refine ⟨by rintro (h | h) <;> simp [h], fun d0 d1 h0 h1 => ?_⟩
+    simp only [beq_self_eq_true, Bool.and_self, ↓reduceIte, h0, h1, some_bind]
+    exact ⟨fun hne => by simp [beq_false_of_ne hne], fun hz => by simp [hz]⟩
 
 private theorem b64Tail3_spec (isUrl usePad : Bool) (c0 c1 c2 : UInt8) (t : List UInt8)
     (ht : if usePad then t = [c0, c1, c2, 61] else t = [c0, c1, c2])
@@ -907,49 +890,17 @@ private theorem b64Tail3_spec (isUrl usePad : Bool) (c0 c1 c2 : UInt8) (t : List
       b64DecodeChar isUrl c2 = some d2 →
       (d2.toNat % 4 ≠ 0 → b64DecodeBytes isUrl usePad t = none) ∧
       (d2.toNat % 4 = 0 → ∃ bs, b64DecodeBytes isUrl usePad t = some bs ∧ bs.length = 2)) := by
-  cases usePad
-  · simp only [Bool.false_eq_true, ↓reduceIte] at ht; subst ht
-    constructor
-    · rintro (h0 | h1 | h2)
-      · dsimp only [b64DecodeBytes]; simp only [Bool.false_eq_true, ↓reduceIte, h0]
-      · cases h0 : b64DecodeChar isUrl c0 <;>
-          dsimp only [b64DecodeBytes] <;> simp only [Bool.false_eq_true, ↓reduceIte, h0, h1]
-      · cases h0 : b64DecodeChar isUrl c0 <;> cases h1 : b64DecodeChar isUrl c1 <;>
-          dsimp only [b64DecodeBytes] <;> simp only [Bool.false_eq_true, ↓reduceIte, h0, h1, h2]
-    · intro d0 d1 d2 h0 h1 h2
-      dsimp only [b64DecodeBytes]
-      simp only [Bool.false_eq_true, ↓reduceIte, h0, h1, h2]
-      constructor
-      · intro hne
-        have hne' : (d2.toNat % 4 == 0) = false := beq_false_of_ne hne
-        simp only [hne', Bool.false_eq_true, ↓reduceIte]
-      · intro hz; simp only [hz, beq_self_eq_true, ↓reduceIte]
-        exact ⟨_, rfl, rfl⟩
-  · simp only [↓reduceIte] at ht; subst ht
-    have hc2 : (c2 == 61) = false := beq_false_of_ne (hne2 rfl)
+  cases usePad <;> simp only [Bool.false_eq_true, ↓reduceIte] at ht <;> subst ht <;>
+    dsimp only [b64DecodeBytes, List.isEmpty_nil]
+  · refine ⟨by rintro (h | h | h) <;> simp [h], fun d0 d1 d2 h0 h1 h2 => ?_⟩
+    simp only [Bool.false_eq_true, ↓reduceIte, h0, h1, h2, some_bind]
+    exact ⟨fun hne => by simp [beq_false_of_ne hne], fun hz => by simp [hz]⟩
+  · have hc2 : (c2 == 61) = false := beq_false_of_ne (hne2 rfl)
     have hnc2 : (c2 != 61) = true := bne_iff_ne.mpr (hne2 rfl)
-    constructor
-    · rintro (h0 | h1 | h2)
-      · dsimp only [b64DecodeBytes]
-        simp only [List.isEmpty_nil, Bool.and_true, hc2, hnc2, beq_self_eq_true,
-          Bool.false_eq_true, ↓reduceIte, h0]
-      · cases h0 : b64DecodeChar isUrl c0 <;> dsimp only [b64DecodeBytes] <;>
-          simp only [List.isEmpty_nil, Bool.and_true, hc2, hnc2, beq_self_eq_true,
-            Bool.false_eq_true, ↓reduceIte, h0, h1]
-      · cases h0 : b64DecodeChar isUrl c0 <;> cases h1 : b64DecodeChar isUrl c1 <;>
-          dsimp only [b64DecodeBytes] <;>
-          simp only [List.isEmpty_nil, Bool.and_true, hc2, hnc2, beq_self_eq_true,
-            Bool.false_eq_true, ↓reduceIte, h0, h1, h2]
-    · intro d0 d1 d2 h0 h1 h2
-      dsimp only [b64DecodeBytes]
-      simp only [List.isEmpty_nil, hnc2, Bool.and_true, hc2,
-        beq_self_eq_true, Bool.false_eq_true, ↓reduceIte, h0, h1, h2]
-      constructor
-      · intro hne
-        have hne' : (d2.toNat % 4 == 0) = false := beq_false_of_ne hne
-        simp only [hne', Bool.false_eq_true, ↓reduceIte]
-      · intro hz; simp only [hz, beq_self_eq_true, ↓reduceIte]
-        exact ⟨_, rfl, rfl⟩
+    refine ⟨by rintro (h | h | h) <;> simp [hc2, hnc2, h], fun d0 d1 d2 h0 h1 h2 => ?_⟩
+    simp only [Bool.and_true, hc2, hnc2, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte,
+      h0, h1, h2, some_bind]
+    exact ⟨fun hne => by simp [beq_false_of_ne hne], fun hz => by simp [hz]⟩
 
 public theorem bit64_and_mask_eq_zero {d : UInt8} {mask : Nat}
     (hm : mask = 0 ∨ mask = 1 ∨ mask = 3 ∨ mask = 7 ∨ mask = 15) :
@@ -973,27 +924,11 @@ private theorem b64Tail4_spec (isUrl : Bool) (c0 c1 c2 c3 : UInt8) (hne3 : c3 �
       b64DecodeChar isUrl c2 = some d2 → b64DecodeChar isUrl c3 = some d3 →
       ∃ bs, b64DecodeBytes isUrl true [c0, c1, c2, c3] = some bs ∧ bs.length = 3) := by
   have hc3 : (c3 == 61) = false := beq_false_of_ne hne3
-  constructor
-  · rintro (h0 | h1 | h2 | h3)
-    · dsimp only [b64DecodeBytes]
-      simp only [List.isEmpty_nil, Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true,
-        ↓reduceIte, h0]
-    · cases h0 : b64DecodeChar isUrl c0 <;> dsimp only [b64DecodeBytes] <;>
-        simp only [List.isEmpty_nil, Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true,
-          ↓reduceIte, h0, h1]
-    · cases h0 : b64DecodeChar isUrl c0 <;> cases h1 : b64DecodeChar isUrl c1 <;>
-        dsimp only [b64DecodeBytes] <;>
-        simp only [List.isEmpty_nil, Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true,
-          ↓reduceIte, h0, h1, h2]
-    · cases h0 : b64DecodeChar isUrl c0 <;> cases h1 : b64DecodeChar isUrl c1 <;>
-        cases h2 : b64DecodeChar isUrl c2 <;> dsimp only [b64DecodeBytes] <;>
-        simp only [List.isEmpty_nil, Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true,
-          ↓reduceIte, h0, h1, h2, h3]
-  · intro d0 d1 d2 d3 h0 h1 h2 h3
-    dsimp only [b64DecodeBytes]
-    simp only [List.isEmpty_nil, Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true,
-      ↓reduceIte, h0, h1, h2, h3]
-    exact ⟨_, rfl, rfl⟩
+  dsimp only [b64DecodeBytes, List.isEmpty_nil]
+  refine ⟨by rintro (h | h | h | h) <;> simp [hc3, h], fun d0 d1 d2 d3 h0 h1 h2 h3 => ?_⟩
+  simp only [Bool.and_true, hc3, Bool.and_false, Bool.false_eq_true, ↓reduceIte,
+    h0, h1, h2, h3, some_bind]
+  exact ⟨_, rfl, rfl⟩
 
 private theorem wp_nc_b64 {retTy : HareTy} {Q : Post .size} {Qret : Post retTy}
     {A : AbortPost} {src : SliceVal} {sbs : List UInt8} {R : _root_.Mem 64 → Prop}
@@ -1278,7 +1213,7 @@ public theorem b64ValidateCountBody_wp {retTy : HareTy}
   constructor
   · intro hZeroBV
     have hZero : sbs.length = 0 := by
-      have : src.len = 0#64 := by simpa only [HareCmp.evalBits, beq_iff_eq] using hZeroBV
+      have : src.len = 0#64 := eq_of_beq hZeroBV
       rw [← hLenNat, this]; rfl
     have hsbs : sbs = [] := List.eq_nil_of_length_eq_zero hZero
     subst hsbs

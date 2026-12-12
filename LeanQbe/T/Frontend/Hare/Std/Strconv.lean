@@ -768,7 +768,12 @@ private theorem fmtLoop2_step_arith {pfxLen unwrLen magLen sfxLen k needLen : Na
     (1 ≤ needLen) ∧ (k ≤ needLen - 1) ∧
     ((needLen - 1) - k = pfxLen + (unwrLen - 1)) ∧
     (pfxLen + (unwrLen - 1) < pfxLen + magLen + sfxLen) := by
-  omega
+  subst hu hneed
+  have hmp : 0 < magLen := Nat.lt_of_le_of_lt (Nat.zero_le k) hk
+  refine ⟨Nat.sub_pos_of_lt hk,
+    Nat.lt_of_le_of_lt (Nat.sub_le _ _) (Nat.sub_lt hmp Nat.one_pos),
+    Nat.le_trans hmp (Nat.le_add_left _ _), by omega, by omega,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by omega) pfxLen) (Nat.le_add_right _ _)⟩
 
 private theorem fmtLoop2_set_arith {len k : Nat} (hk : k < len) :
     len - 1 - k < len ∧ len - (k + 1) < len ∧
@@ -1318,8 +1323,8 @@ private theorem strconvStoiBody_wp (it : IntTy) {s : SliceVal} {base : BitVec 8}
           cases hP : (b0Byte == 43) <;> simp [startBV, hP]
         refine wp_let_val (v₁ := startBV) (fun Q' hQ' => ?_) ?_
         · refine wp_if_eval (b0 := (b0Byte == 43)) (fun Q'' hQ'' => ?_)
-            (fun ht => by simpa [startBV, ht, Expr.Wp] using hQ')
-            (fun hf => by simpa [startBV, hf, Expr.Wp] using hQ')
+            (fun ht => by dsimp only [Expr.Wp]; simpa [startBV, ht] using hQ')
+            (fun hf => by dsimp only [Expr.Wp]; simpa [startBV, hf] using hQ')
           dsimp only [Expr.Wp, BinOp.wp, HareCmp.evalBits]
           rw [show (43#8 : BitVec 8) = (43 : UInt8).toBitVec from rfl, hBv8 43]; exact hQ''
         refine wp_let (Qret := Q) (A := A)

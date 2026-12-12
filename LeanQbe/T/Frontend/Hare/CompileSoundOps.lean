@@ -35,6 +35,8 @@ to `LeanQbe.T.WP` and `LeanQbe.T.ModuleOk` (`<= std3`, `0` sorry, `0` warnings):
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genInjectivity false
 
 namespace LeanQbe.T.Frontend.Hare
 
@@ -304,11 +306,11 @@ private theorem emitShiftRaw_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X :
   cases isLeft
   · cases hs : lt.isSigned
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact hk _ (by simp [LeanQbe.T.lift2, evalShrExact, hs, Arg.val])
+      exact hk _ (by dsimp only [LeanQbe.T.lift2, evalShrExact, Arg.val]; simp [hs])
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      exact hk _ (by simp [LeanQbe.T.lift2, evalShrExact, hs, Arg.val])
+      exact hk _ (by dsimp only [LeanQbe.T.lift2, evalShrExact, Arg.val]; simp [hs])
   · simp only [↓reduceIte]
-    exact hk _ (by simp [LeanQbe.T.lift2, evalShlExact, Arg.val])
+    exact hk _ (by dsimp only [LeanQbe.T.lift2, evalShlExact, Arg.val]; simp)
 
 private theorem emitShift_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} {m : Mem 64}
     (isLeft : Bool) (lt rt : IntTy) (a : Arg QVal lt.toQbeTy) (b : Arg QVal rt.toQbeTy)
@@ -351,7 +353,7 @@ private theorem emitShift_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XP
     constructor
     · intro hslt
       have hneg : b.val.toInt < 0 := (bv_slt_zero_iff b.val).mp hslt
-      have hnotge : ¬ 0 ≤ b.val.toInt := by omega
+      have hnotge : ¬ 0 ≤ b.val.toInt := Int.not_le.mpr hneg
       change LeanQbe.T.wp Γ Qret X
         (emitIntWidthCast false rt.width lt.width (.var (-b.val)) fun c =>
           emitShiftRaw (!isLeft) lt a c fun r => .jump j (r, ())) m
@@ -413,7 +415,7 @@ private theorem emitShift_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XP
 private theorem hareCmp_eq_qbeCmp {w : Nat} (signed : Bool) (o : HareCmp) (a b : BitVec w) :
     (o.toQbeCmp signed).evalBits a b = o.evalBits signed a b := by
   cases o <;> cases signed <;>
-    simp only [HareCmp.toQbeCmp, LeanQbe.T.CmpOp.evalBits, HareCmp.evalBits, bne]
+    dsimp only [HareCmp.toQbeCmp, LeanQbe.T.CmpOp.evalBits, HareCmp.evalBits, bne]
   all_goals first | rfl | (by_cases h : a = b <;> simp [h])
 
 theorem mul_stride_eq (idx : BitVec 64) (s : Nat) :
@@ -768,17 +770,20 @@ mutual
     | .never, _, v, _, _, _ => nomatch v
     | .null, _, (), _, _, hk => hk () trivial
     | .ptr _, _, p, _, hload, hk => by
-        simp only [loadHare, Option.bind_eq_some_iff] at hload
+        dsimp only [loadHare] at hload
+        simp only [Option.bind_eq_some_iff] at hload
         obtain ⟨bits, hl, hp⟩ := hload
-        split at hp
-        · cases hp
-        · cases hp; exact ⟨bits, hl, hk _ rfl⟩
+        by_cases h0 : bits = 0#64
+        · rw [dite_eq_left h0] at hp; cases hp
+        · rw [dite_eq_right h0] at hp; cases hp; exact ⟨bits, hl, hk _ rfl⟩
     | .nullablePtr _, _, p, _, hload, hk => by
-        simp only [loadHare, Option.map_eq_some_iff] at hload
+        dsimp only [loadHare] at hload
+        simp only [Option.map_eq_some_iff] at hload
         obtain ⟨bits, hl, rfl⟩ := hload
         exact ⟨bits, hl, hk _ (nullablePtrAddr_ofAddr bits).symm⟩
     | .slice _, _, s, _, hload, hk => by
-        simp only [loadHare, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
+        dsimp only [loadHare] at hload
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
         obtain ⟨d, hd, l, hl, c, hc, rfl⟩ := hload
         exact ⟨d, hd, l, hl, c, hc, hk _ ⟨(nullablePtrAddr_ofAddr d).symm, rfl, rfl⟩⟩
     | .err t, a, _, _, hload, hk => emitLoadHare_wp t a hload hk
@@ -786,7 +791,8 @@ mutual
     | .tuple ts, a, _, _, hload, hk => emitLoadTuple_wp a 0 ts hload hk
     | .struct _ pk fs, a, _, _, hload, hk => emitLoadStruct_wp pk a 0 fs hload hk
     | .tagged ms, a, _, _, hload, hk => by
-        simp only [loadHare, Option.bind_eq_some_iff] at hload
+        dsimp only [loadHare] at hload
+        simp only [Option.bind_eq_some_iff] at hload
         obtain ⟨tag, htag, hpay⟩ := hload
         refine withJoin_wp fun j hj => ⟨tag, htag, ?_⟩
         exact emitLoadTagged_wp a (.var tag) ms hpay fun x hx =>
@@ -800,8 +806,9 @@ mutual
         (∀ x, ValRelTuple ts v (vals x) → LeanQbe.T.wp Γ Qret X (k x) m) →
         LeanQbe.T.wp Γ Qret X (emitLoadTuple base cursor ts k) m
     | _, [], (), _, _, hk => hk () trivial
-    | cursor, hd :: tl, v, _, hload, hk => by
-        simp only [loadTuple, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
+        | cursor, hd :: tl, v, _, hload, hk => by
+        dsimp only [loadTuple] at hload
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
         obtain ⟨x, hx, xs, hxs, rfl⟩ := hload
         dsimp only [emitLoadTuple]
         refine emitAddOff_wp (alignUp cursor hd.align) fun ea hea => ?_
@@ -823,7 +830,8 @@ mutual
         LeanQbe.T.wp Γ Qret X (emitLoadStruct packed base cursor fs k) m
     | _, [], (), _, _, hk => hk () trivial
     | cursor, (_, hd) :: tl, v, _, hload, hk => by
-        simp only [loadStruct, Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
+        dsimp only [loadStruct] at hload
+        simp only [Option.bind_eq_some_iff, Option.map_eq_some_iff] at hload
         obtain ⟨x, hx, xs, hxs, rfl⟩ := hload
         dsimp only [emitLoadStruct]
         let off := if packed then cursor else alignUp cursor hd.align
@@ -867,7 +875,7 @@ mutual
           refine wp_cmp_eq_jnz (.imm hd.typeId) tag _ _
             (fun he => absurd he htid)
             (fun _ => emitLoadTagged_wp base tag (u :: ms) hr fun vr hvr => hk _ ?_)
-          simp only [ValRelTagged, HareTy.toQbeTysTagged, vals]
+          dsimp only [ValRelTagged, HareTy.toQbeTysTagged, vals]
           rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms)),
             tupSplit_tupAppend]
           exact ⟨rfl, hvr⟩
@@ -878,7 +886,7 @@ mutual
             (fun _ => emitAddOff_wp (alignUp 4 hd.align) fun ea hea =>
               emitLoadHare_wp hd ea (hea ▸ hx) fun vx hvx => hk _ ?_)
             (fun hne => absurd htid hne)
-          simp only [ValRelTagged, HareTy.toQbeTysTagged, vals]
+          dsimp only [ValRelTagged, HareTy.toQbeTysTagged, vals]
           rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysTagged (u :: ms)),
             tupSplit_tupAppend]
           exact ⟨rfl, hvx⟩

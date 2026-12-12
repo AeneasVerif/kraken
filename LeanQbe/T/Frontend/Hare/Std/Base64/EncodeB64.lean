@@ -218,14 +218,14 @@ public theorem storeSeqExpr_wp {retTy : HareTy} {dst : SliceVal} {R : _root_.Mem
           ys.drop ([] : List (BitVec 8)).length) ⋆ R) m := by simpa using hm
       exact hQ m hm'
   | [v], off, pref, ys, base, m, hOff, hLen, hLt, hm, hQ => by
-      unfold storeSeqExpr
+      dsimp only [storeSeqExpr]
       have hk : (BitVec.ofNat 64 off).toNat = off := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       refine wp_sliceStore_off base (BitVec.ofNat 64 off) v (by rw [hk]; exact hOff) hLen hm ?_
       intro m' hm'
       simpa [List.append_assoc] using hQ m' hm'
   | v :: v' :: vs, off, pref, ys, base, m, hOff, hLen, hLt, hm, hQ => by
-      unfold storeSeqExpr
+      dsimp only [storeSeqExpr]
       refine wp_seq.mpr ?_
       have hk : (BitVec.ofNat 64 off).toNat = off := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
@@ -277,11 +277,12 @@ private theorem b64EncodeBytes_chunk (isUrl usePad : Bool) :
            (s[3 * k + 2]'(by omega)).toNat / 64),
          b64EncodeChar isUrl ((s[3 * k + 2]'(by omega)).toNat % 64)]
   | 0, b0 :: b1 :: b2 :: _, _ => by
-      simp [b64EncodeBytes, Nat.mul_zero]
+      dsimp only [b64EncodeBytes]; simp [Nat.mul_zero]
   | k + 1, b0 :: b1 :: b2 :: rest, hk => by
       have hk' : 3 * k + 2 < rest.length := by simp at hk; omega
       have ih := b64EncodeBytes_chunk isUrl usePad k rest hk'
-      simp only [b64EncodeBytes, show 4 * (k + 1 + 1) = (4 * (k + 1)).succ.succ.succ.succ from rfl,
+      dsimp only [b64EncodeBytes]
+      simp only [show 4 * (k + 1 + 1) = (4 * (k + 1)).succ.succ.succ.succ from rfl,
         show 4 * (k + 1) = (4 * k).succ.succ.succ.succ from rfl,
         List.take_succ_cons, show 3 * (k + 1) = 3 * k + 3 from rfl,
         List.getElem_cons_succ, List.cons_append]
@@ -292,9 +293,9 @@ private theorem b64EncodeBytes_split (isUrl usePad : Bool) :
     b64EncodeBytes isUrl usePad s =
       (b64EncodeBytes isUrl usePad s).take (4 * (s.length / 3)) ++
         b64EncodeBytes isUrl usePad (s.drop (3 * (s.length / 3)))
-  | [] => by simp [b64EncodeBytes]
-  | [b0] => by simp [b64EncodeBytes]
-  | [b0, b1] => by simp [b64EncodeBytes]
+  | [] => by simp
+  | [_] => by simp
+  | [_, _] => by simp
   | b0 :: b1 :: b2 :: rest => by
       have ih := b64EncodeBytes_split isUrl usePad rest
       have hDiv : (b0 :: b1 :: b2 :: rest).length / 3 = rest.length / 3 + 1 := by
@@ -302,7 +303,8 @@ private theorem b64EncodeBytes_split (isUrl usePad : Bool) :
       rw [hDiv, show 4 * (rest.length / 3 + 1) =
           (4 * (rest.length / 3)).succ.succ.succ.succ from rfl,
         show 3 * (rest.length / 3 + 1) = (3 * (rest.length / 3)).succ.succ.succ from rfl]
-      simp only [b64EncodeBytes, List.drop_succ_cons, List.take_succ_cons, List.cons_append]
+      dsimp only [b64EncodeBytes]
+      simp only [List.drop_succ_cons, List.take_succ_cons, List.cons_append]
       exact congrArg (fun tl => _ :: _ :: _ :: _ :: tl) ih
 
 public theorem b32EncodeBytes_chunk (isHex usePad : Bool) :
@@ -322,11 +324,12 @@ public theorem b32EncodeBytes_chunk (isHex usePad : Bool) :
            (s[5 * k + 4]'(by omega)).toNat / 32),
          b32EncodeChar isHex ((s[5 * k + 4]'(by omega)).toNat % 32)]
   | 0, b0 :: b1 :: b2 :: b3 :: b4 :: _, _ => by
-      simp [b32EncodeBytes, Nat.mul_zero]
+      dsimp only [b32EncodeBytes]; simp [Nat.mul_zero]
   | k + 1, b0 :: b1 :: b2 :: b3 :: b4 :: rest, hk => by
       have hk' : 5 * k + 4 < rest.length := by simp at hk; omega
       have ih := b32EncodeBytes_chunk isHex usePad k rest hk'
-      simp only [b32EncodeBytes,
+      dsimp only [b32EncodeBytes]
+      simp only [
         show 8 * (k + 1 + 1) = (8 * (k + 1)).succ.succ.succ.succ.succ.succ.succ.succ from rfl,
         show 8 * (k + 1) = (8 * k).succ.succ.succ.succ.succ.succ.succ.succ from rfl,
         List.take_succ_cons, show 5 * (k + 1) = 5 * k + 5 from rfl,
@@ -338,11 +341,11 @@ public theorem b32EncodeBytes_split (isHex usePad : Bool) :
     b32EncodeBytes isHex usePad s =
       (b32EncodeBytes isHex usePad s).take (8 * (s.length / 5)) ++
         b32EncodeBytes isHex usePad (s.drop (5 * (s.length / 5)))
-  | [] => by simp [b32EncodeBytes]
-  | [b0] => by simp [b32EncodeBytes]
-  | [b0, b1] => by simp [b32EncodeBytes]
-  | [b0, b1, b2] => by simp [b32EncodeBytes]
-  | [b0, b1, b2, b3] => by simp [b32EncodeBytes]
+  | [] => by simp
+  | [_] => by simp
+  | [_, _] => by simp
+  | [_, _, _] => by simp
+  | [_, _, _, _] => by simp
   | b0 :: b1 :: b2 :: b3 :: b4 :: rest => by
       have ih := b32EncodeBytes_split isHex usePad rest
       have hDiv : (b0 :: b1 :: b2 :: b3 :: b4 :: rest).length / 5 = rest.length / 5 + 1 := by
@@ -352,21 +355,21 @@ public theorem b32EncodeBytes_split (isHex usePad : Bool) :
           (8 * (rest.length / 5)).succ.succ.succ.succ.succ.succ.succ.succ from rfl,
         show 5 * (rest.length / 5 + 1) =
           (5 * (rest.length / 5)).succ.succ.succ.succ.succ from rfl]
-      simp only [b32EncodeBytes, List.drop_succ_cons, List.take_succ_cons, List.cons_append]
+      dsimp only [b32EncodeBytes]
+      simp only [List.drop_succ_cons, List.take_succ_cons, List.cons_append]
       exact congrArg (fun tl => _ :: _ :: _ :: _ :: _ :: _ :: _ :: _ :: tl) ih
 
 private theorem b64_4mul_le_len (usePad : Bool) (n : Nat) :
     4 * (n / 3) ≤ b64EncodedLenNat usePad n := by
-  unfold b64EncodedLenNat
-  split
+  dsimp only [b64EncodedLenNat]
+  rcases n % 3 with _ | _ | _
   · exact Nat.le_of_eq (Nat.mul_comm _ _)
-  · exact Nat.le_trans (Nat.le_of_eq (Nat.mul_comm _ _)) (Nat.le_add_right _ _)
-  · exact Nat.le_trans (Nat.le_of_eq (Nat.mul_comm _ _)) (Nat.le_add_right _ _)
+  all_goals exact Nat.le_trans (Nat.le_of_eq (Nat.mul_comm _ _)) (Nat.le_add_right _ _)
 
 private theorem b32_8mul_le_len (usePad : Bool) (n : Nat) :
     8 * (n / 5) ≤ b32EncodedLenNat usePad n := by
-  unfold b32EncodedLenNat
-  split
+  dsimp only [b32EncodedLenNat]
+  rcases n % 5 with _ | _ | _ | _ | _
   · exact Nat.le_of_eq (Nat.mul_comm _ _)
   all_goals exact Nat.le_trans (Nat.le_of_eq (Nat.mul_comm _ _)) (Nat.le_add_right _ _)
 
@@ -375,18 +378,26 @@ private theorem b64EncodedLen_bounds (usePad : Bool) (n : Nat) :
     (n % 3 ≠ 0 → usePad = true → b64EncodedLenNat usePad n = 4 * (n / 3) + 4) ∧
     (n % 3 ≠ 0 → usePad = false →
       4 * (n / 3) < b64EncodedLenNat usePad n ∧ b64EncodedLenNat usePad n < 4 * (n / 3) + 4) := by
-  refine ⟨fun h => by unfold b64EncodedLenNat; simp [h, Nat.mul_comm],
-    fun h hu => by subst hu; unfold b64EncodedLenNat; split <;> simp_all [Nat.mul_comm],
-    fun h hu => by subst hu; unfold b64EncodedLenNat; split <;> simp_all <;> omega⟩
+  dsimp only [b64EncodedLenNat]
+  rcases n % 3 with _ | _ | _
+  · exact ⟨fun _ => Nat.mul_comm _ _, fun h => absurd rfl h, fun h => absurd rfl h⟩
+  all_goals
+    refine ⟨(by intro h; cases h), ?_, ?_⟩
+    · intro _ hu; rw [hu]; simp [Nat.mul_comm]
+    · intro _ hu; rw [hu]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.mul_comm (n / 3) 4]; omega
 
 private theorem b32EncodedLen_bounds (usePad : Bool) (n : Nat) :
     (n % 5 = 0 → b32EncodedLenNat usePad n = 8 * (n / 5)) ∧
     (n % 5 ≠ 0 → usePad = true → b32EncodedLenNat usePad n = 8 * (n / 5) + 8) ∧
     (n % 5 ≠ 0 → usePad = false →
       8 * (n / 5) < b32EncodedLenNat usePad n ∧ b32EncodedLenNat usePad n < 8 * (n / 5) + 8) := by
-  refine ⟨fun h => by unfold b32EncodedLenNat; simp [h, Nat.mul_comm],
-    fun h hu => by subst hu; unfold b32EncodedLenNat; split <;> simp_all [Nat.mul_comm],
-    fun h hu => by subst hu; unfold b32EncodedLenNat; split <;> simp_all <;> omega⟩
+  dsimp only [b32EncodedLenNat]
+  rcases n % 5 with _ | _ | _ | _ | _
+  · exact ⟨fun _ => Nat.mul_comm _ _, fun h => absurd rfl h, fun h => absurd rfl h⟩
+  all_goals
+    refine ⟨(by intro h; cases h), ?_, ?_⟩
+    · intro _ hu; rw [hu]; simp [Nat.mul_comm]
+    · intro _ hu; rw [hu]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.mul_comm (n / 5) 8]; omega
 
 private theorem b64EncodeBytes_take_le (isUrl usePad : Bool) (s : List UInt8)
     (k : Nat) (hk : k ≤ s.length / 3) :
@@ -404,7 +415,7 @@ public theorem b32EncodeBytes_take_le (isHex usePad : Bool) (s : List UInt8)
     Nat.le_trans (Nat.mul_le_mul_left 8 hk) (b32_8mul_le_len usePad s.length)
   exact List.length_take_of_le (hLen ▸ hB)
 
-public theorem radixEncodedLen_ovf_iff {inB outB qMax : Nat}
+private theorem radixEncodedLen_ovf_iff {inB outB qMax : Nat}
     (lenNat : Bool → Nat → Nat) (houtB : 0 < outB)
     (hB : ∀ usePad n,
       (n % inB = 0 → lenNat usePad n = outB * (n / inB)) ∧
@@ -631,7 +642,7 @@ public theorem b32EncodedLen_ovf_iff (usePad : Bool) (n : Nat) :
     b32EncodedLenCore (fun k => (.var k <<ₕ u32 2#32) +ₕ .var k) (fun k => .var k <<ₕ u32 3#32)
     b32EncodeBlkExpr b32EncodeTailExpr fEncChar dst src flags
 
-public theorem wp_encOvf_edge {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
+private theorem wp_encOvf_edge {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy}
     {A : AbortPost} (usePad : Bool) (q r cq cr : Val .size) (m : _root_.Mem 64)
     (hQ : Q (usePad && ((q == cq) && (r != cr))) m) :
     Expr.Wp ρ Q Qret A
@@ -1000,9 +1011,21 @@ private theorem b64_loop_step_arith (k n dbsLen : Nat) (usePad : Bool)
     3 * k < M ∧ 4 * k < M ∧ 3 * k < n ∧ 3 * k + 1 < n ∧ 3 * k + 2 < n ∧
     4 ≤ dbsLen - 4 * k ∧ 4 * k + (dbsLen - 4 * k) < M ∧ k + 1 < M ∧
     k + 1 ≤ n / 3 := by
-  have h4q := b64_4mul_le_len usePad n
-  have h3 := Nat.div_add_mod n 3
-  omega
+  have h4k4 : 4 * k + 4 ≤ dbsLen :=
+    Nat.le_trans (Nat.mul_add 4 k 1 ▸ Nat.mul_le_mul_left 4 hkLt)
+      (Nat.le_trans (b64_4mul_le_len usePad n) hFit)
+  have h3k3 : 3 * k + 3 ≤ n :=
+    Nat.le_trans (Nat.mul_add 3 k 1 ▸ Nat.mul_le_mul_left 3 hkLt)
+      (Nat.mul_comm (n / 3) 3 ▸ Nat.div_mul_le_self n 3)
+  have h4kLe : 4 * k ≤ dbsLen := Nat.le_trans (Nat.le_add_right _ 4) h4k4
+  have h4kLtM : 4 * k < M := Nat.lt_of_le_of_lt h4kLe hdLt
+  refine ⟨Nat.lt_of_le_of_lt (Nat.mul_le_mul_right k (by decide)) h4kLtM, h4kLtM,
+    Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) h3k3,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h3k3,
+    Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide) _) h3k3,
+    Nat.le_sub_of_add_le (Nat.add_comm 4 (4 * k) ▸ h4k4),
+    (Nat.add_sub_of_le h4kLe).symm ▸ hdLt,
+    Nat.lt_of_le_of_lt (by omega) hdLt, hkLt⟩
 
 private theorem b64_loop_hm_step {dst src : SliceVal} {dbs sbs out : List UInt8}
     {R : _root_.Mem 64 → Prop} {m'' : _root_.Mem 64} {kBV : BitVec 64}
@@ -1145,7 +1168,8 @@ private theorem b64EncodeTail_wp {retTy : HareTy}
               else [c0, c1] ++ [61])
             else [c0, c1] := by
           rw [hDrop1]
-          by_cases hP : usePad = true <;> simp [b64EncodeBytes, hP, hr1, hb1z, c0, c1]
+          dsimp only [b64EncodeBytes]
+          by_cases hP : usePad = true <;> simp [hP, hr1, hb1z, c0, c1]
         exact b64TailPad_wp flags rBV baseDstBV hrNat (Or.inl hr1) hBD hFit
           (by simp [hr1]) hm1' hTailEq hPost
     · obtain ⟨hi1, hb1e⟩ := hb1Two hr2
@@ -1180,7 +1204,8 @@ private theorem b64EncodeTail_wp {retTy : HareTy}
             if usePad then (if sbs.length % 3 = 1 then [c0, c1, c2] ++ [61, 61]
               else [c0, c1, c2] ++ [61])
             else [c0, c1, c2] := by
-          rw [hDrop2]; by_cases hP : usePad = true <;> simp [b64EncodeBytes, hP, hr2, c0, c1, c2]
+          rw [hDrop2]; dsimp only [b64EncodeBytes]
+          by_cases hP : usePad = true <;> simp [hP, hr2, c0, c1, c2]
         exact b64TailPad_wp flags rBV baseDstBV hrNat (Or.inr hr2) hBD hFit
           (by simp [hr2]) hm2' hTailEq hPost
       · intro h2f; exact absurd h2f (by rw [hEq2t]; decide)
@@ -1188,7 +1213,7 @@ private theorem b64EncodeTail_wp {retTy : HareTy}
   constructor
   · intro h2t
     have hr2 : sbs.length % 3 = 2 := by
-      have hBV : rBV = 2#64 := by simpa [HareCmp.evalBits] using h2t
+      have hBV : rBV = 2#64 := eq_of_beq h2t
       have := congrArg BitVec.toNat hBV
       rw [hrNat, show (2#64 : BitVec 64).toNat = 2 by decide] at this
       exact this
@@ -1201,7 +1226,7 @@ private theorem b64EncodeTail_wp {retTy : HareTy}
       rcases (show sbs.length % 3 = 1 ∨ sbs.length % 3 = 2 by omega) with h1 | h2
       · exact h1
       · exact absurd (BitVec.eq_of_toNat_eq (x := rBV) (y := 2#64) (by rw [hrNat, h2]; decide))
-          (by simpa [HareCmp.evalBits] using h2f)
+          (by dsimp only [HareCmp.evalBits] at h2f; simpa using h2f)
     exact wp_const (t := .u8) 0#8 m'
       (hAfterB1 0#8 (fun _ => rfl) (fun h2 => absurd (hr1.symm.trans h2) (by decide)))
 

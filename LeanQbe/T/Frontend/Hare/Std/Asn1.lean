@@ -19,6 +19,7 @@ compiled via `ClosedModule.toT_ok` (`<= std3`, `0` sorry, `0` unsafe, abort-free
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Asn1
 
@@ -313,7 +314,12 @@ def asn1Mod : ClosedModule asn1Exports :=
 /-- Compiled `LeanQbe.T.Module` for `asn1Mod`. -/
 def asn1TMod : LeanQbe.T.Module := asn1Mod.toT
 
+end
+
 /-! ## 2. Exported Function Specifications (Total Abort-Freedom `A := False`) -/
+
+public section
+noncomputable section
 
 def derTlvToVal (t : DerTlvSpec) : Val DerTlvTy :=
   (t.tag.toBitVec, BitVec.ofNat 64 t.valOff, BitVec.ofNat 64 t.valLen,
@@ -358,6 +364,7 @@ def asn1Specs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) asn1Exports :=
   (derNextTlvSpecFn, derValidateIntSpecFn, derReadU64SpecFn, derValidateOidSpecFn,
    derValidateBitStrSpecFn, derValidateOctetStrSpecFn, derParseSpkiSpecFn, ())
 
+end
 end
 
 /-! ## 3. Well-Formedness (`asn1Mod_wf`) -/
@@ -743,7 +750,8 @@ private theorem derNextTlvBody_wp :
                       dsimp only [nOctBv] at hult
                       refine ⟨fun _ => ?_, fun h => absurd h (by simp [hult])⟩
                       have h2k : (2#64 + k).toNat = 2 + k.toNat := by
-                        rw [BitVec.toNat_add]; simp; omega
+                        rw [BitVec.toNat_add,
+                          Nat.mod_eq_of_lt (by simp; omega)]; simp
                       have h2kLt : (2#64 + k).toNat < src.len.toNat := by omega
                       simp only [h2kLt, ↓reduceIte]
                       obtain ⟨pk, hpk, hloadk⟩ := sliceBytes_load hs h2kLt
@@ -756,9 +764,13 @@ private theorem derNextTlvBody_wp :
                       have hacc'Nat : (acc * 256#64 + evalIntCast .u8 .size bk.toBitVec).toNat =
                           acc.toNat * 256 + bk.toNat := by
                         have hltB := bk.toNat_lt
-                        rw [BitVec.toNat_add, BitVec.toNat_mul, hbkNat]; simp; omega
+                        rw [BitVec.toNat_add, BitVec.toNat_mul, hbkNat]
+                        simp only [BitVec.toNat_ofNat]
+                        rw [Nat.mod_eq_of_lt (by decide : 256 < 2 ^ 64),
+                          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
                       have hk'Nat : (k + 1#64).toNat = k.toNat + 1 := by
-                        rw [BitVec.toNat_add]; simp; omega
+                        rw [BitVec.toNat_add,
+                          Nat.mod_eq_of_lt (by simp; omega)]; simp
                       refine ih (k + 1#64) (acc * 256#64 + evalIntCast .u8 .size bk.toBitVec)
                         (by omega) ?_ ?_
                       · rw [hk'Nat, hacc'Nat, Nat.pow_succ]; have := bk.toNat_lt; omega
@@ -798,7 +810,7 @@ private theorem derValidateIntBody_wp :
     have hge2 : 2 ≤ t.valLen := by have : t.valLen ≠ 1 := (fun h => by simp [h] at hn1); omega
     have h0lt : (BitVec.ofNat 64 t.valOff).toNat < src.len.toNat := by omega
     have h1Nat : (BitVec.ofNat 64 t.valOff + 1#64).toNat = t.valOff + 1 := by
-      rw [BitVec.toNat_add, hvoffNat]; simp; omega
+      rw [BitVec.toNat_add, hvoffNat, Nat.mod_eq_of_lt (by simp; omega)]; simp
     have h1lt : (BitVec.ofNat 64 t.valOff + 1#64).toNat < src.len.toNat := by omega
     simp only [h0lt, ↓reduceIte]; obtain ⟨p0, hp0, hload0⟩ := sliceBytes_load hs h0lt
     refine ⟨p0, _, hp0, hload0, ?_⟩
@@ -944,7 +956,8 @@ private theorem derReadU64Body_wp :
             (acc * 256 + bk.toUInt64).toBitVec := by
           rw [show evalIntCast .u8 .u64 bk.toBitVec = bk.toUInt64.toBitVec from
             BitVec.eq_of_toNat_eq (by rw [evalIntCast_u8_toNat .u64 rfl bk]; rfl)]; rfl
-        have hk' : (k + 1#64).toNat = k.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        have hk' : (k + 1#64).toNat = k.toNat + 1 := by
+          rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
         rw [hstepBv]; refine ih (k + 1#64) (acc * 256 + bk.toUInt64) (by omega) ?_
         rw [hk', hbkEq]; rw [subBytes_cons_split (by omega) (by omega)] at hfeq
         simpa [foldBeU64, List.foldl, Nat.add_assoc] using hfeq
@@ -998,7 +1011,7 @@ private theorem derValidateOidBody_wp :
         have hult : k.ult (BitVec.ofNat 64 t.valLen) = false := by
           simpa [BitVec.ult, hvlenNat] using (by omega : ¬ k.toNat < t.valLen)
         refine ⟨fun h => absurd h (by simp [hult]), fun _ => ?_⟩
-        conv at hrel => lhs; unfold derOidValidLoop
+        conv at hrel => lhs; dsimp only [derOidValidLoop]
         exact hAfter atStart hrel
     | succ d ih =>
         intro k arcB atStart hkd harc hrel; apply hclosed
@@ -1021,10 +1034,11 @@ private theorem derValidateOidBody_wp :
             subBytes_getElem (by omega) (by omega)]
         have harc8 : (8#64 : BitVec 64).ule arcB = decide (arcB.toNat ≥ 8) :=
           Bool.eq_iff_iff.mpr <| by simp only [BitVec.ule, decide_eq_true_eq]; simp
-        have hk' : (k + 1#64).toNat = k.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
+        have hk' : (k + 1#64).toNat = k.toNat + 1 := by
+          rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by simp; omega)]; simp
         have hbCont : ((b.toBitVec &&& 0x80#8) != 0#8) = ((b &&& 0x80) != 0) :=
           u8_bne_bv (b &&& 0x80) 0 0#8
-        conv at hrel => lhs; unfold derOidValidLoop
+        conv at hrel => lhs; dsimp only [derOidValidLoop]
         rw [hgetD] at hrel; rw [u8_beq_bv b 0x80 0x80#8, hbCont, harc8]
         let brkF : Prop := unwind (0 - 0) [] (fun m'' =>
           (false = true → Expr.Wp [] Q Q A (.mkTagged .here (.mkStruct "der_span" false
@@ -1049,7 +1063,8 @@ private theorem derValidateOidBody_wp :
                 fun ha8 => ?_⟩
               have h8 : ¬ arcB.toNat ≥ 8 := fun h => absurd (decide_eq_true h) (by simp [ha8])
               have ha' : (arcB + 1#64).toNat = arcB.toNat + 1 := by
-                rw [BitVec.toNat_add]; simp; omega
+                rw [BitVec.toNat_add,
+                          Nat.mod_eq_of_lt (by simp; omega)]; simp
               exact ih (k + 1#64) (arcB + 1#64) false (by omega) (by omega)
                 (by simpa [h8, ha'] using hrel)
             · simp only [hnc, Bool.false_eq_true, ↓reduceIte] at hrel
@@ -1277,7 +1292,8 @@ private theorem derParseSpkiBody_wp :
     have hKeyOffNat : ((BitVec.ofNat 64 tSeq.valOff + BitVec.ofNat 64 tAlg.nextOff) +
         BitVec.ofNat 64 kbs.dataOff).toNat = tSeq.valOff + tAlg.nextOff + kbs.dataOff := by
       have h1 : (BitVec.ofNat 64 tSeq.valOff + BitVec.ofNat 64 tAlg.nextOff).toNat =
-          tSeq.valOff + tAlg.nextOff := by rw [BitVec.toNat_add, hSeqOffNat, hAlgNextNat]; omega
+          tSeq.valOff + tAlg.nextOff := by
+            rw [BitVec.toNat_add, hSeqOffNat, hAlgNextNat, Nat.mod_eq_of_lt (by omega)]
       rw [BitVec.toNat_add, h1, hbv _ (by omega), Nat.mod_eq_of_lt (by omega)]
     have hKeyOffBv : (BitVec.ofNat 64 tSeq.valOff + BitVec.ofNat 64 tAlg.nextOff) +
         BitVec.ofNat 64 kbs.dataOff = BitVec.ofNat 64 (tSeq.valOff + tAlg.nextOff + kbs.dataOff) :=

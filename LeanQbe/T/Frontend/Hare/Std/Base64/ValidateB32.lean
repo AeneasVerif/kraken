@@ -64,6 +64,14 @@ public theorem b32DecCharPackedBV_mask63 (fl c : BitVec 8) :
     omega
   exact ⟨by rw [hMask]; exact h1, hdLt⟩
 
+@[local simp]
+private theorem bind_const_none {α β : Type} (o : Option α) :
+    o.bind (fun _ => (none : Option β)) = none := by cases o <;> rfl
+
+@[local simp]
+private theorem some_bind {α β : Type} (a : α) (f : α → Option β) :
+    (some a).bind f = f a := rfl
+
 public theorem b32DecodeBytes_badLen (isHex usePad : Bool) :
     ∀ bs : List UInt8, bs ≠ [] →
     (if usePad then bs.length % 8 ≠ 0
@@ -180,7 +188,8 @@ private theorem b32Dec1_spec (isHex : Bool) (c0 c1 : UInt8) :
     cases h1 : b32DecodeChar isHex c1 <;> first | rfl |
     (rcases hc with rfl | rfl <;> simp [h0, h1] at hbad)
   · intro d0 d1 h0 h1
-    simp only [b32Dec1, h0, h1]
+    dsimp only [b32Dec1]
+    simp only [h0, h1, some_bind]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -202,7 +211,8 @@ private theorem b32Dec2_spec (isHex : Bool) (c0 c1 c2 c3 : UInt8) :
     cases h3 : b32DecodeChar isHex c3 <;> first | rfl |
     (rcases hc with rfl | rfl | rfl | rfl <;> simp [h0, h1, h2, h3] at hbad)
   · intro d0 d1 d2 d3 h0 h1 h2 h3
-    simp only [b32Dec2, h0, h1, h2, h3]
+    dsimp only [b32Dec2]
+    simp only [h0, h1, h2, h3, some_bind]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -227,7 +237,7 @@ private theorem b32Dec3_spec (isHex : Bool) (c0 c1 c2 c3 c4 : UInt8) :
     (rcases hc with rfl | rfl | rfl | rfl | rfl <;> simp [h0, h1, h2, h3, h4] at hbad)
   · intro d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
     dsimp only [b32Dec3]
-    simp only [h0, h1, h2, h3, h4]
+    simp only [h0, h1, h2, h3, h4, some_bind]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -256,7 +266,7 @@ private theorem b32Dec4_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) :
       simp [h0, h1, h2, h3, h4, h5, h6] at hbad)
   · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
     dsimp only [b32Dec4]
-    simp only [h0, h1, h2, h3, h4, h5, h6]
+    simp only [h0, h1, h2, h3, h4, h5, h6, some_bind]
     constructor
     · intro hne; simp [beq_false_of_ne hne]
     · intro hz; simp [hz]
@@ -330,8 +340,10 @@ private theorem b32Tail5_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 : UInt8) (t 
       have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
       simpa [hn2, hn3, hn4] using hsp.2 d0 d1 d2 d3 d4 h0 h1 h2 h3 h4
 
-private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt8) (t : List UInt8)
-    (ht : if usePad then t = [c0, c1, c2, c3, c4, c5, c6, 61] else t = [c0, c1, c2, c3, c4, c5, c6])
+private theorem b32Tail7_spec (isHex usePad : Bool)
+    (c0 c1 c2 c3 c4 c5 c6 : UInt8) (t : List UInt8)
+    (ht : if usePad then t = [c0, c1, c2, c3, c4, c5, c6, 61]
+      else t = [c0, c1, c2, c3, c4, c5, c6])
     (hne56 : usePad = true → (c5 = 61 ∧ c6 = 61 → False)) :
     ((∃ c ∈ [c0, c1, c2, c3, c4, c5, c6], b32DecodeChar isHex c = none) →
       b32DecodeBytes isHex usePad t = none) ∧
@@ -346,28 +358,38 @@ private theorem b32Tail7_spec (isHex usePad : Bool) (c0 c1 c2 c3 c4 c5 c6 : UInt
     dsimp only [b32DecodeBytes]; exact b32Dec4_spec isHex c0 c1 c2 c3 c4 c5 c6
   · simp at ht; subst ht
     have hsp := b32Dec4_spec isHex c0 c1 c2 c3 c4 c5 c6
-    have hn56 : c5 ≠ 61 ∨ c6 ≠ 61 := by
-      by_cases h5 : c5 = 61
-      · right; exact fun h6 => absurd ⟨h5, h6⟩ (hne56 rfl)
-      · left; exact h5
+    have hf56 : (c5 == 61 && c6 == 61) = false :=
+      Bool.eq_false_iff.mpr fun h =>
+        hne56 rfl ⟨eq_of_beq (Bool.and_eq_true_iff.mp h).1,
+          eq_of_beq (Bool.and_eq_true_iff.mp h).2⟩
+    have hand : ∀ (a : Bool), (a && c5 == 61 && c6 == 61 && ((61 : UInt8) == 61)) = false := by
+      intro a; rw [Bool.and_assoc a (c5 == 61) (c6 == 61), hf56, Bool.and_false, Bool.false_and]
     dsimp only [b32DecodeBytes, List.isEmpty_nil]
+    rw [hand (c2 == 61 && c3 == 61 && c4 == 61),
+      hand (c2 != 61 && c3 != 61 && c4 == 61),
+      hand (c2 != 61 && c3 != 61 && c4 != 61)]
+    simp only [Bool.false_eq_true, ↓reduceIte, beq_self_eq_true, Bool.and_true]
     constructor
     · intro hbad
-      by_cases h2 : c2 = 61 <;> by_cases h3 : c3 = 61 <;> by_cases h4 : c4 = 61 <;>
-        by_cases h5 : c5 = 61 <;> by_cases h6 : c6 = 61 <;>
-        simp only [Bool.true_and, Bool.false_and, Bool.and_true, Bool.and_false,
-          ↓reduceIte, Bool.false_eq_true, beq_self_eq_true, bne_self_eq_false, b32DecodeChar_pad,
-          hsp.1 hbad, *]
-      all_goals try exact absurd ⟨‹_›, ‹_›⟩ (hne56 rfl)
-      all_goals simp_all [b32DecodeChar_pad]
+      by_cases hc : (c2 != 61 && c3 != 61 && c4 != 61 && c5 != 61 && c6 != 61) = true
+      · simp only [hc, ↓reduceIte]; exact hsp.1 hbad
+      · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte]
+        rw [Option.bind_eq_none_iff]; intro v0 hv0
+        rw [Option.bind_eq_none_iff]; intro v1 hv1
+        rw [Option.bind_eq_none_iff]; intro v2 hv2
+        rw [Option.bind_eq_none_iff]; intro v3 hv3
+        rw [Option.bind_eq_none_iff]; intro v4 hv4
+        rw [Option.bind_eq_none_iff]; intro v5 hv5
+        rw [Option.bind_eq_none_iff]; intro v6 hv6
+        exfalso; apply hc
+        simp [b32_ne61_of_some hv2, b32_ne61_of_some hv3, b32_ne61_of_some hv4,
+          b32_ne61_of_some hv5, b32_ne61_of_some hv6]
     · intro d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
-      have hn2 : c2 ≠ 61 := b32_ne61_of_some h2
-      have hn3 : c3 ≠ 61 := b32_ne61_of_some h3
-      have hn4 : c4 ≠ 61 := b32_ne61_of_some h4
-      have hn5 : c5 ≠ 61 := b32_ne61_of_some h5
-      have hn6 : c6 ≠ 61 := b32_ne61_of_some h6
-      simpa [hn2, hn3, hn4, hn5, hn6] using
-        hsp.2 d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
+      have hc : (c2 != 61 && c3 != 61 && c4 != 61 && c5 != 61 && c6 != 61) = true := by
+        simp [b32_ne61_of_some h2, b32_ne61_of_some h3, b32_ne61_of_some h4,
+          b32_ne61_of_some h5, b32_ne61_of_some h6]
+      simp only [hc, ↓reduceIte]
+      exact hsp.2 d0 d1 d2 d3 d4 d5 d6 h0 h1 h2 h3 h4 h5 h6
 
 private theorem b32Tail8_spec (isHex : Bool) (c0 c1 c2 c3 c4 c5 c6 c7 : UInt8) (hne7 : c7 ≠ 61) :
     ((∃ c ∈ [c0, c1, c2, c3, c4, c5, c6, c7], b32DecodeChar isHex c = none) →
@@ -1162,7 +1184,21 @@ private theorem b32_raw_mod8_arith {n prefLen : Nat}
     (n % 8 = 0 ∧ n ≤ 8 * (n / 8) ∧ prefLen ≤ n) ∨
     ((n % 8 = 2 ∨ n % 8 = 4 ∨ n % 8 = 5 ∨ n % 8 = 7) ∧
       1 ≤ n % 8 ∧ n % 8 ≤ 8 ∧ 8 * (n / 8) + n % 8 ≤ n) := by
-  omega
+  have hdiv := Nat.div_add_mod n 8
+  have hlt8 : n % 8 < 8 := Nat.mod_lt n (by decide)
+  have hpLe : prefLen ≤ 8 * (n / 8) := hp ▸ Nat.mul_le_mul_right (n / 8) (by decide)
+  rcases h136 with ⟨h1, h3, h6⟩
+  generalize n % 8 = r at hdiv hlt8 h1 h3 h6 ⊢
+  rcases r with _ | _ | _ | _ | _ | _ | _ | _ | r'
+  · left; exact ⟨rfl, Nat.le_of_eq hdiv.symm, Nat.le_trans hpLe (Nat.le_of_eq hdiv)⟩
+  · exact absurd rfl h1
+  · right; exact ⟨Or.inl rfl, by decide, by decide, Nat.le_of_eq hdiv⟩
+  · exact absurd rfl h3
+  · right; exact ⟨Or.inr (Or.inl rfl), by decide, by decide, Nat.le_of_eq hdiv⟩
+  · right; exact ⟨Or.inr (Or.inr (Or.inl rfl)), by decide, by decide, Nat.le_of_eq hdiv⟩
+  · exact absurd rfl h6
+  · right; exact ⟨Or.inr (Or.inr (Or.inr rfl)), by decide, by decide, Nat.le_of_eq hdiv⟩
+  · exact absurd hlt8 (Nat.not_lt_of_ge (Nat.le_add_left 8 r'))
 
 private theorem b32Validate_raw_tail_wp {retTy : HareTy}
     {fDec : FnSpec [.u8, .u8] .u16} {src : SliceVal} {sbs pref : List UInt8}
@@ -1366,7 +1402,7 @@ public theorem b32ValidateCountBody_wp {retTy : HareTy}
   constructor
   · intro hLen0
     have hNil : sbs = [] := by
-      have ht : src.len = 0#64 := by simpa [HareCmp.evalBits] using hLen0
+      have ht : src.len = 0#64 := eq_of_beq hLen0
       have hz : sbs.length = 0 := by rw [← hLenNat, ht]; decide
       exact List.eq_nil_of_length_eq_zero hz
     subst hNil
@@ -1374,7 +1410,7 @@ public theorem b32ValidateCountBody_wp {retTy : HareTy}
   · intro hLenNz
     have hPos : 0 < sbs.length := Nat.pos_of_ne_zero fun h0 => by
       have hz : src.len = 0#64 := BitVec.eq_of_toNat_eq (by rw [hLenNat, h0]; rfl)
-      simp [HareCmp.evalBits, hz] at hLenNz
+      dsimp only [HareCmp.evalBits] at hLenNz; simp [hz] at hLenNz
     have hne : sbs ≠ [] := List.ne_nil_of_length_pos hPos
     refine wp_let (wp_bitFlag flags 2#8 m ?_)
     refine wp_let (wp_andSize src.len 7#64 m ?_)

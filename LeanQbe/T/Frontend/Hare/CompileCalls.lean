@@ -608,7 +608,7 @@ private theorem allocGroupSyms_nodup_and_disjoint :
       (res.2.1.map Prod.fst).Nodup ∧
       (∀ s ∈ res.2.1.map Prod.fst, s ∉ seen) ∧
       (∀ s, s ∈ res.2.2 ↔ s ∈ res.2.1.map Prod.fst ∨ s ∈ seen)
-  | [], _, () => ⟨.nil, (fun _ h => nomatch h), fun _ => by simp [allocGroupSyms]⟩
+  | [], _, () => ⟨.nil, (fun _ h => nomatch h), fun _ => by dsimp only [allocGroupSyms]; simp⟩
   | (_, _) :: _, seen, (nm, nms) => by
       let sym := freshSym seen nm
       obtain ⟨hnd, hdisj, hseen⟩ := allocGroupSyms_nodup_and_disjoint (sym :: seen) nms
@@ -711,16 +711,18 @@ private theorem module_fnBody_callsOk {exports : List FnSig} :
       allowed, seen, j, hGf, k, sym, as, r, hget => by
       cases k with
       | zero =>
-          simp only [Module.fnSigs, List.getElem?_cons_zero, Option.some.injEq,
-            Prod.mk.injEq] at hget
+          dsimp only [Module.fnSigs] at hget
+          simp only [List.getElem?_cons_zero, Option.some.injEq, Prod.mk.injEq] at hget
           rcases hget with ⟨rfl, rfl, rfl⟩
-          simp only [Nat.add_zero, List.take_zero, List.map_nil, List.nil_append,
-            Module.fnBody, ↓reduceIte]
+          rw [Nat.add_zero]
+          dsimp only [Module.fnSigs, Module.fnBody, List.take, List.map, List.nil_append]
+          simp only [↓reduceIte, and_self, ↓reduceDIte]
           exact compileExpr_callsOk allowed [hareAbortSym] List.mem_cons_self
             (hb (LeanQbe.T.Tup.units _) _) hGf (fun _ h => nomatch h)
             (fun _ => trivial) (fun _ => trivial)
       | succ k =>
-          simp only [Module.fnSigs, List.getElem?_cons_succ] at hget
+          dsimp only [Module.fnSigs] at hget
+          simp only [List.getElem?_cons_succ] at hget
           let sym0 := freshSym seen name
           have hne : j ≠ j + 1 + k := by omega
           have hadd : j + (k + 1) = j + 1 + k := by omega
@@ -735,7 +737,8 @@ private theorem module_fnBody_callsOk {exports : List FnSig} :
               | tail _ hp' => exact List.mem_cons_of_mem _ (hGf p hp'))
             k sym as r hget
           refine expr_callsOk_mono (fun s hs => ?_) _ ih
-          simp only [Module.fnSigs, List.take_succ_cons, List.map_cons, List.cons_append]
+          dsimp only [Module.fnSigs]
+          simp only [List.take_succ_cons, List.map_cons, List.cons_append]
           rcases List.mem_append.mp hs with h1 | h2
           · exact List.mem_cons_of_mem _ (List.mem_append_left _ h1)
           · rcases List.mem_cons.mp h2 with rfl | h2'
@@ -805,15 +808,15 @@ private theorem fnBodies_fnBody_callsOk (allowed : List SigEntry) :
         (FnBodies.fnBody (V := UV) (L := UL) as r (LeanQbe.T.Tup.units _) idx bs₁).callsOk
           allowed [hareAbortSym]
   | [], _, _, _, .nil, _, _, _, _ => trivial
-  | (_, _) :: _, _, _, _, .cons hb _, hGf, as, r, 0 => by
+  | (_, _) :: _, _, _, _, .cons (as := as') (r := r') hb _, hGf, as, r, 0 => by
       dsimp only [FnBodies.fnBody]
-      split
-      · next h =>
-          rcases h with ⟨rfl, rfl⟩
-          exact compileExpr_callsOk allowed [hareAbortSym] List.mem_cons_self
-            (hb (LeanQbe.T.Tup.units _) _) hGf (fun _ hp => nomatch hp)
-            (fun _ => trivial) (fun _ => trivial)
-      · trivial
+      by_cases h : as' = as ∧ r' = r
+      · rw [dite_eq_left h]
+        rcases h with ⟨rfl, rfl⟩
+        exact compileExpr_callsOk allowed [hareAbortSym] List.mem_cons_self
+          (hb (LeanQbe.T.Tup.units _) _) hGf (fun _ hp => nomatch hp)
+          (fun _ => trivial) (fun _ => trivial)
+      · rw [dite_eq_right h]; trivial
   | (_, _) :: _, _, _, _, .cons _ hrest, hGf, as, r, idx + 1 =>
       fnBodies_fnBody_callsOk allowed hrest hGf as r idx
 
@@ -830,38 +833,43 @@ private theorem module_fnBody_callsOkRec {exports : List FnSig} (allSigs : List 
           (Module.fnBody (V := UV) (L := UL) as r (LeanQbe.T.Tup.units _) i j seen m₁).callsOk
             allSigs [hareAbortSym]
   | _, _, _, .export_ _, _, _, _, _, _, _, _ => trivial
-  | _, _, _, .letFn name hb hk, seen, j, hGf, hsub, as, r, i => by
+  | _, _, _, .letFn (as := as') (r := r') name hb hk, seen, j, hGf, hsub, as, r, i => by
       dsimp only [Module.fnBody]
-      split
-      · split
-        · next h =>
-            rcases h with ⟨rfl, rfl⟩
-            exact compileExpr_callsOk allSigs [hareAbortSym] List.mem_cons_self
-              (hb (LeanQbe.T.Tup.units _) _) hGf (fun _ hp => nomatch hp)
-              (fun _ => trivial) (fun _ => trivial)
-        · trivial
-      · let sym := freshSym seen name
+      by_cases hji : j = i
+      · rw [ite_eq_left hji]
+        by_cases h : as' = as ∧ r' = r
+        · rw [dite_eq_left h]
+          rcases h with ⟨rfl, rfl⟩
+          exact compileExpr_callsOk allSigs [hareAbortSym] List.mem_cons_self
+            (hb (LeanQbe.T.Tup.units _) _) hGf (fun _ hp => nomatch hp)
+            (fun _ => trivial) (fun _ => trivial)
+        · rw [dite_eq_right h]; trivial
+      · rw [ite_eq_right hji]
+        let sym := freshSym seen name
         refine module_fnBody_callsOkRec allSigs (hk sym sym) (sym :: seen) (j + 1) ?_ ?_ as r i
         · intro p hp
           cases hp with
-          | head => exact hsub (sym, _, _) (by simp only [Module.fnSigs]; exact List.mem_cons_self)
+          | head =>
+              exact hsub (sym, _, _) (by dsimp only [Module.fnSigs]; exact List.mem_cons_self)
           | tail _ hp' => exact hGf p hp'
         · intro e he
-          exact hsub e (by simp only [Module.fnSigs]; exact List.mem_cons_of_mem _ he)
-  | _, _, _, .letMutRec names hbs hk, seen, j, hGf, hsub, as, r, i => by
+          exact hsub e (by dsimp only [Module.fnSigs]; exact List.mem_cons_of_mem _ he)
+  | _, _, _, .letMutRec (sigs := sigs) names hbs hk, seen, j, hGf, hsub, as, r, i => by
       dsimp only [Module.fnBody]
       let res := allocGroupSyms seen names
       have hGf' : ∀ p ∈ (Tup.zip res.1 res.1 ++ _),
           (p.2.2, HareTy.toQbeTysList p.1.1, p.1.2.toQbeTys) ∈ allSigs := fun p hp => by
         rcases List.mem_append.mp hp with h1 | h2
         · have hmem := allocGroupSyms_zip_mem seen names p h1
-          exact hsub _ (by simp only [Module.fnSigs]; exact List.mem_append_left _ hmem)
+          exact hsub _ (by dsimp only [Module.fnSigs]; exact List.mem_append_left _ hmem)
         · exact hGf p h2
-      split
-      · exact fnBodies_fnBody_callsOk allSigs (hbs res.1 res.1) hGf' as r _
-      · refine module_fnBody_callsOkRec allSigs (hk res.1 res.1) res.2.2 _ hGf' ?_ as r i
+      by_cases hrange : j ≤ i ∧ i < j + sigs.length
+      · rw [ite_eq_left hrange]
+        exact fnBodies_fnBody_callsOk allSigs (hbs res.1 res.1) hGf' as r _
+      · rw [ite_eq_right hrange]
+        refine module_fnBody_callsOkRec allSigs (hk res.1 res.1) res.2.2 _ hGf' ?_ as r i
         intro e he
-        exact hsub e (by simp only [Module.fnSigs]; exact List.mem_append_right _ he)
+        exact hsub e (by dsimp only [Module.fnSigs]; exact List.mem_append_right _ he)
 
 /-- Unconditional cyclic well-formedness & call/exit closure for every well-formed Hare module
 (`letFn` and `letMutRec` alike). -/

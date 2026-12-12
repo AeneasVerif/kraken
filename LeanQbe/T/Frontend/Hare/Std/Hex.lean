@@ -20,6 +20,7 @@ Proves exact round-trip (`decode (encode bs) = ok bs`) and strict lowercase cano
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
@@ -28,7 +29,8 @@ open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
-@[expose] public section
+public section
+noncomputable section
 
 /-! ## 1. Pure Hexadecimal Specification -/
 
@@ -77,6 +79,11 @@ def hexDecodePureSpec (dstLen : Nat) (src : List UInt8) : HexDecodeResult :=
   | none => .invalid
   | some out =>
       if dstLen < out.length then .truncated else .ok out
+
+end
+end
+
+@[expose] public section
 
 /-! ## 2. Branchless Constant-Time Hare Core `encoding::hex` AST (`hexMod`) -/
 
@@ -199,7 +206,7 @@ def hexEncodedLenSpec : FnSpec [.size] .size :=
   fun (n, ()) m Q _ => Q (n + n) m
 
 /-- Specification of `hex_encode(dst, src)` (`A := False`). -/
-def hexEncodeSpec : FnSpec [.slice .u8, .slice .u8] HexEncodeRetTy :=
+noncomputable def hexEncodeSpec : FnSpec [.slice .u8, .slice .u8] HexEncodeRetTy :=
   fun (dst, src, ()) m Q _ =>
     ∃ dbs sbs R,
       (sliceBytes dst dbs ⋆ (sliceBytes src sbs ⋆ R)) m ∧
@@ -213,7 +220,7 @@ def hexEncodeSpec : FnSpec [.slice .u8, .slice .u8] HexEncodeRetTy :=
             (BitVec.ofNat 64 (2 * sbs.length))) m'
 
 /-- Specification of `hex_decode(dst, src)` (`A := False`). -/
-def hexDecodeSpec : FnSpec [.slice .u8, .slice .u8] HexDecodeRetTy :=
+noncomputable def hexDecodeSpec : FnSpec [.slice .u8, .slice .u8] HexDecodeRetTy :=
   fun (dst, src, ()) m Q _ =>
     ∃ dbs sbs R,
       (sliceBytes dst dbs ⋆ (sliceBytes src sbs ⋆ R)) m ∧
@@ -229,7 +236,7 @@ def hexDecodeSpec : FnSpec [.slice .u8, .slice .u8] HexDecodeRetTy :=
               (BitVec.ofNat 64 out.length)) m'
 
 /-- Tuple of exported `hexMod` specifications. -/
-abbrev hexSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) hexExports :=
+noncomputable abbrev hexSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) hexExports :=
   ( hexEncodedLenSpec, hexEncodeSpec, hexDecodeSpec, () )
 
 end
@@ -273,7 +280,7 @@ theorem hexEncodeBytes_isLower (bs : List UInt8) :
       have hb := b.toNat_lt
       simp only [hexEncodeBytes, List.mem_cons] at hc
       rcases hc with rfl | rfl | htl
-      · exact hexNibbleChar_lower _ (by omega)
+      · exact hexNibbleChar_lower _ (Nat.div_lt_of_lt_mul hb)
       · exact hexNibbleChar_lower _ (Nat.mod_lt _ (by decide))
       · exact ih c htl
 
@@ -284,11 +291,16 @@ theorem hexDecodeBytes_encodeBytes (bs : List UInt8) :
   | cons b tl ih =>
       have hb := b.toNat_lt
       simp only [hexEncodeBytes, hexDecodeBytes]
-      rw [hexDecodeNibble_char _ (by omega), hexDecodeNibble_char _ (Nat.mod_lt _ (by decide)), ih]
+      have hd16 : b.toNat / 16 < 16 := Nat.div_lt_of_lt_mul hb
+      have hm16 : b.toNat % 16 < 16 := Nat.mod_lt _ (by decide)
+      rw [hexDecodeNibble_char _ hd16, hexDecodeNibble_char _ hm16, ih]
       simp only [UInt8.toNat_ofNat']
-      have h1 : b.toNat / 16 % 256 = b.toNat / 16 := Nat.mod_eq_of_lt (by omega)
-      have h2 : b.toNat % 16 % 256 = b.toNat % 16 := Nat.mod_eq_of_lt (by omega)
-      have hcomb : b.toNat / 16 * 16 + b.toNat % 16 = b.toNat := by omega
+      have h1 : b.toNat / 16 % 256 = b.toNat / 16 :=
+        Nat.mod_eq_of_lt (Nat.lt_trans hd16 (by decide))
+      have h2 : b.toNat % 16 % 256 = b.toNat % 16 :=
+        Nat.mod_eq_of_lt (Nat.lt_trans hm16 (by decide))
+      have hcomb : b.toNat / 16 * 16 + b.toNat % 16 = b.toNat := by
+        rw [Nat.mul_comm (_ / 16) 16]; exact Nat.div_add_mod _ 16
       rw [h1, h2, hcomb, UInt8.ofNat_toNat]
 
 private theorem hexNibbleChar_decode_of_lower (c d : UInt8)
@@ -312,15 +324,15 @@ private theorem hexDecodeNibble_lt16 (c d : UInt8) (hd : hexDecodeNibble c = som
   split at hd
   · next h =>
       simp only [Option.some.injEq] at hd; subst hd
-      rw [UInt8.toNat_ofNat']; omega
+      rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
   · split at hd
     · next h =>
         simp only [Option.some.injEq] at hd; subst hd
-        rw [UInt8.toNat_ofNat']; omega
+        rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
     · split at hd
       · next h =>
           simp only [Option.some.injEq] at hd; subst hd
-          rw [UInt8.toNat_ofNat']; omega
+          rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; omega
       · cases hd
 
 /-- Strict canonicality: any valid lowercase hex encoding of `bs` is identical to
@@ -350,7 +362,7 @@ theorem hexEncodeBytes_of_decodeBytes_lower (s bs : List UInt8)
                   have hlo16 := hexDecodeNibble_lt16 b lo hb
                   have hbyte : (UInt8.ofNat (hi.toNat * 16 + lo.toNat)).toNat =
                       hi.toNat * 16 + lo.toNat := by
-                    rw [UInt8.toNat_ofNat']; omega
+                    rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
                   have hca : hexNibbleChar hi.toNat = a :=
                     hexNibbleChar_decode_of_lower a hi (hl a (by simp)) ha
                   have hcb : hexNibbleChar lo.toNat = b :=
@@ -358,8 +370,12 @@ theorem hexEncodeBytes_of_decodeBytes_lower (s bs : List UInt8)
                   have hrec := hexEncodeBytes_of_decodeBytes_lower rest tl
                     (fun c hc => hl c (by simp [hc])) hr
                   simp only [hexEncodeBytes, hbyte,
-                    show (hi.toNat * 16 + lo.toNat) / 16 = hi.toNat by omega,
-                    show (hi.toNat * 16 + lo.toNat) % 16 = lo.toNat by omega, hca, hcb, hrec]
+                    show (hi.toNat * 16 + lo.toNat) / 16 = hi.toNat by
+                      rw [Nat.mul_comm, Nat.mul_add_div (by decide),
+                        Nat.div_eq_of_lt hlo16, Nat.add_zero],
+                    show (hi.toNat * 16 + lo.toNat) % 16 = lo.toNat by
+                      rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hlo16],
+                    hca, hcb, hrec]
 
 theorem hexDecodeBytes_length (s out : List UInt8) (hd : hexDecodeBytes s = some out) :
     s.length = 2 * out.length := by
@@ -391,7 +407,8 @@ theorem hexDecodeBytes_isSome_iff (s : List UInt8) :
   | a :: b :: rest =>
       have ih := hexDecodeBytes_isSome_iff rest
       simp only [hexDecodeBytes, List.length_cons, List.mem_cons]
-      have hmod : (rest.length + 1 + 1) % 2 = 0 ↔ rest.length % 2 = 0 := by omega
+      have hmod : (rest.length + 1 + 1) % 2 = 0 ↔ rest.length % 2 = 0 := by
+        rw [Nat.add_assoc, Nat.add_mod_right]
       rw [hmod]
       cases ha : hexDecodeNibble a with
       | none =>

@@ -64,397 +64,180 @@ private theorem unwindIfNeverT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X
       exact unwindT_wp hds hnext hw
   | _ => exact hnext m hw
 
-mutual
-  /-- **Main Expression Compiler Correctness Theorem (`Expr.Sim.toT_wp`).**
-  Transfers any `Hare.Expr.Wp` derivation across `compileExpr` to `LeanQbe.T.wp`, preserving
-  return values (via `ValRel`), `Kraken.Mem 64`, lexical LIFO `defer_` unwinding, and exact
-  `AbortReason` exit codes via `XPost` at `"hare_abort"`. -/
-  theorem Expr.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
-      {retTy t : HareTy} →
-      {e₁ : Expr Val Label FnSpec retTy t} →
-      {e₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy t} →
-      Expr.Sim VarRel LabelSim (FnOk Γ) e₁ e₂ →
-      ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
-        {Q : Post t} {R : Post retTy} {A : AbortPost}
-        {k : HVar QVal t → QExpr QVal Cont rs}
-        {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
-        ListRel (DeferSim Γ Qret X) dsH dsT →
-        (∀ v x m', VarRel t v x → Q v m' → LeanQbe.T.wp Γ Qret X (k x) m') →
-        (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
-        (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
-        Expr.Wp dsH Q R A e₁ m →
-        LeanQbe.T.wp Γ Qret X (compileExpr dsT k retK e₂) m
-    | _, _, _, _, .var hx => fun _ hk _ _ hw => hk _ _ _ hx hw
-    | _, t, _, _, .const v => fun _ hk _ _ hw => hk v _ _ (valRel_constArgs t v) hw
-    | _, _, _, _, .unop op he => fun hds hk hret hA hw =>
-        he.toT_wp hds
-          (fun _ _ _ hx hop =>
-            emitUnOp_wp op hx (UnOp.wp_mono (fun _ hr _ hy => hk _ _ _ hy hr) hop))
-          hret hA hw
-    | _, _, _, _, .binop op h1 h2 => fun hds hk hret hA hw =>
-        h1.toT_wp hds
-          (fun _ _ _ hx h2w =>
-            h2.toT_wp hds
-              (fun _ _ _ hy hop =>
-                emitBinOp_wp op hx hy (BinOp.wp_mono (fun _ hr _ hz => hk _ _ _ hz hr) hop))
-              hret hA h2w)
-          hret hA hw
-    | _, _, _, _, .cast op he => fun hds hk hret hA hw =>
-        he.toT_wp hds
-          (fun _ _ _ hx hop =>
-            emitCastOp_wp op hx
-              (CastOp.wp_mono (fun _ hr _ hy => hk _ _ _ hy hr) (fun _ ha => hA _ _ ha) hop))
-          hret hA hw
-    | _, _, _, _, .isType idx he => fun hds hk hret hA hw =>
-        he.toT_wp hds
-          (fun _ _ _ hx hq => emitIsType_wp idx hx fun b hb => hk _ (b, ()) _ hb hq)
-          hret hA hw
-    | _, _, _, _, .isNull he => fun hds hk hret hA hw =>
-        he.toT_wp hds
-          (fun p (a, ()) _ hx hq => by
-            have ha : a.val = nullablePtrAddr p := hx
-            refine hk p.isNone _ _ ?_ hq
-            show decide (a.val = 0#64) = p.isNone
-            cases p with
+private theorem wp_matchNull_eq {retTy u t : HareTy} {ds : List DeferWp}
+    {Q : Post t} {R : Post retTy} {A : AbortPost}
+    (s : Expr Val Label FnSpec retTy (.nullablePtr u))
+    (n : Expr Val Label FnSpec retTy t)
+    (p : Val (.ptr u) → Expr Val Label FnSpec retTy t) (m : Mem 64) :
+    Expr.Wp ds Q R A (.matchNull s n p) m =
+      Expr.Wp ds (fun (x : Option NonNullPtr) m' =>
+        match x with
+        | none => Expr.Wp ds Q R A n m'
+        | some nn => Expr.Wp ds Q R A (p nn) m') R A s m := by
+  delta Expr.Wp; congr 4
+
+private abbrev ExprToTWpProp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy t : HareTy}
+    (e₁ : Expr Val Label FnSpec retTy t)
+    (e₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy t) : Prop :=
+  ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    {Q : Post t} {R : Post retTy} {A : AbortPost}
+    {k : HVar QVal t → QExpr QVal Cont rs}
+    {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+    ListRel (DeferSim Γ Qret X) dsH dsT →
+    (∀ v x m', VarRel t v x → Q v m' → LeanQbe.T.wp Γ Qret X (k x) m') →
+    (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+    (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+    Expr.Wp dsH Q R A e₁ m →
+    LeanQbe.T.wp Γ Qret X (compileExpr dsT k retK e₂) m
+
+private abbrev ExprListToTWpProp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy : HareTy} {ts : List HareTy}
+    (es₁ : ExprList Val Label FnSpec retTy ts)
+    (es₂ : ExprList (HVar QVal) (HLabel Cont) HFn retTy ts) : Prop :=
+  ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    {Q : Tup Val ts → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
+    {k : Tup (HVar QVal) ts → QExpr QVal Cont rs}
+    {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+    ListRel (DeferSim Γ Qret X) dsH dsT →
+    (∀ vs xs m', TRel VarRel vs xs → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
+    (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+    (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+    ExprList.Wp dsH Q R A es₁ m →
+    LeanQbe.T.wp Γ Qret X (compileExprList dsT k retK es₂) m
+
+private abbrev ExprFieldsToTWpProp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy : HareTy} {fs : StructFields}
+    (es₁ : ExprFields Val Label FnSpec retTy fs)
+    (es₂ : ExprFields (HVar QVal) (HLabel Cont) HFn retTy fs) : Prop :=
+  ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    {Q : ValStruct fs → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
+    {k : Tup (Arg QVal) (HareTy.toQbeTysFields fs) → QExpr QVal Cont rs}
+    {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+    ListRel (DeferSim Γ Qret X) dsH dsT →
+    (∀ vs xs m', ValRelStruct fs vs (vals xs) → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
+    (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+    (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+    ExprFields.Wp dsH Q R A es₁ m →
+    LeanQbe.T.wp Γ Qret X (compileExprFields dsT k retK es₂) m
+
+private abbrev MatchArmsToTWpProp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy resTy : HareTy} {ts : List HareTy}
+    (as₁ : MatchArms Val Label FnSpec retTy resTy ts)
+    (as₂ : MatchArms (HVar QVal) (HLabel Cont) HFn retTy resTy ts) : Prop :=
+  ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    {Q : Post resTy} {R : Post retTy} {A : AbortPost}
+    {v : ValTagged ts} {xv : Tup (Arg QVal) (HareTy.toQbeTysTagged ts)}
+    {k : HVar QVal resTy → QExpr QVal Cont rs}
+    {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+    ListRel (DeferSim Γ Qret X) dsH dsT →
+    ValRelTagged ts v (vals xv) →
+    (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
+    (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+    (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+    MatchArms.Wp dsH Q R A v as₁ m →
+    LeanQbe.T.wp Γ Qret X (compileMatchArms dsT k retK xv as₂) m
+
+private abbrev SwitchCasesToTWpProp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy scrutTy resTy : HareTy}
+    (cs₁ : SwitchCases Val Label FnSpec retTy scrutTy resTy)
+    (cs₂ : SwitchCases (HVar QVal) (HLabel Cont) HFn retTy scrutTy resTy) : Prop :=
+  ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+    {Q : Post resTy} {R : Post retTy} {A : AbortPost}
+    {v : Val scrutTy} {xv : HVar QVal scrutTy}
+    {k : HVar QVal resTy → QExpr QVal Cont rs}
+    {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+    ListRel (DeferSim Γ Qret X) dsH dsT →
+    VarRel scrutTy v xv →
+    (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
+    (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+    (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+    SwitchCases.Wp dsH Q R A v cs₁ m →
+    LeanQbe.T.wp Γ Qret X (compileSwitchCases dsT k retK xv cs₂) m
+
+private theorem compileSubslice_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy elemTy : HareTy}
+    {eS₁ : Expr Val Label FnSpec retTy (.slice elemTy)}
+    {eS₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy (.slice elemTy)}
+    {eLo₁ eHi₁ : Expr Val Label FnSpec retTy .size}
+    {eLo₂ eHi₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy .size}
+    (ihs : @ExprToTWpProp Γ rs Qret X retTy (.slice elemTy) eS₁ eS₂)
+    (ihlo : @ExprToTWpProp Γ rs Qret X retTy .size eLo₁ eLo₂)
+    (ihhi : @ExprToTWpProp Γ rs Qret X retTy .size eHi₁ eHi₂) :
+    @ExprToTWpProp Γ rs Qret X retTy (.slice elemTy)
+      (.subslice eS₁ eLo₁ eHi₁) (.subslice eS₂ eLo₂ eHi₂) :=
+  fun hds hk hret hA hw =>
+    ihs hds (fun s (xd, xl, xc, ()) _ hxs hw1 =>
+      ihlo hds (fun lo (xlo, ()) _ hxlo hw2 =>
+        ihhi hds (fun hi (xhi, ()) m₃ hxhi hw3 => by
+          have hloEq : xlo.val = lo := hxlo
+          have hhiEq : xhi.val = hi := hxhi
+          have hdEq : xd.val = s.dataAddr := hxs.1
+          have hlEq : xl.val = s.len := hxs.2.1
+          have hcEq : xc.val = s.cap := hxs.2.2
+          refine wp_jnz_and_ule xlo xhi xl _ _ (fun hbd' => ?_) (fun hnbd' => ?_)
+          · have hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat := by
+              rwa [hloEq, hhiEq, hlEq] at hbd'
+            rw [ite_eq_left hbd] at hw3
+            let resArg : HVar QVal (.slice elemTy) :=
+              (.var (xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride),
+               .var (xhi.val - xlo.val), .var (xc.val - xlo.val), ())
+            cases hdata : s.data with
             | none =>
-                dsimp only [nullablePtrAddr] at ha
-                simp [ha]
-            | some nn =>
-                dsimp only [nullablePtrAddr] at ha
-                simp [ha, nn.ne_zero])
-          hret hA hw
-    | _, _, _, _, .mkTuple hes => fun hds hk hret hA hw =>
-        hes.toT_wp hds
-          (fun _ _ _ hvs hq => hk _ _ _ (valRelList_tup_ofTup (valRelList_of_trel hvs)) hq)
-          hret hA hw
-    | _, _, _, _, .projTuple idx he => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun _ _ _ hx hq => hk _ _ _ (valRel_projTupleArgs idx hx) hq) hret hA hw
-    | _, _, _, _, .mkStruct _ _ hes => fun hds hk hret hA hw =>
-        hes.toT_wp hds hk hret hA hw
-    | _, _, _, _, .projStruct idx he => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun _ _ _ hx hq => hk _ _ _ (valRel_projStructArgs idx hx) hq) hret hA hw
-    | _, _, _, _, .mkSlice hd hl hc => fun hds hk hret hA hw =>
-        hd.toT_wp hds (fun d (_, ()) _ hxd hw1 =>
-          hl.toT_wp hds (fun l (_, ()) _ hxl hw2 =>
-            hc.toT_wp hds (fun c (_, ()) _ hxc hw3 =>
-              hk ⟨d, l, c⟩ _ _ ⟨hxd, hxl, hxc⟩ hw3) hret hA hw2) hret hA hw1) hret hA hw
-    | _, _, _, _, .sliceLen he => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun _ (_, _, _, ()) _ hx hq => hk _ _ _ hx.2.1 hq) hret hA hw
-    | _, _, _, _, .sliceCap he => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun _ (_, _, _, ()) _ hx hq => hk _ _ _ hx.2.2 hq) hret hA hw
-    | _, _, _, _, .sliceData he => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun _ (_, _, _, ()) _ hx hq => by
-          have : _ = _ := hx.1
-          exact hk _ _ _ this hq) hret hA hw
-    | _, elemTy, _, _, .deref hp => fun hds hk hret hA hw =>
-        hp.toT_wp hds (fun p (a, ()) _ hx ⟨v, hload, hq⟩ => by
-          have ha : a.val = p.addr := hx
-          exact emitLoadHare_wp elemTy a (ha.symm ▸ hload) (fun x hr => hk v x _ hr hq))
-          hret hA hw
-    | _, _, _, _, .store (t := elemTy) hp hv => fun hds hk hret hA hw =>
-        hp.toT_wp hds (fun p (a, ()) _ hxp hw1 =>
-          hv.toT_wp hds (fun v xv _ hxv ⟨hok, hq⟩ => by
-            have ha : a.val = p.addr := hxp
-            exact emitStoreHare_wp elemTy a hxv (ha.symm ▸ hok)
-              (ha.symm ▸ hk () () _ trivial hq)) hret hA hw1) hret hA hw
-    | _, elemTy, _, _, .sliceIndex hs hi => fun hds hk hret hA hw =>
-        hs.toT_wp hds (fun s (xd, xl, _, ()) _ hxs hw1 =>
-          hi.toT_wp hds (fun idx (xi, ()) m₂ hxi hw2 => by
-            have hidx : xi.val = idx := hxi
-            have hlen : xl.val = s.len := hxs.2.1
-            have hdat : xd.val = s.dataAddr := hxs.1
-            refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
-            · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
-              simp only [hlt, ↓reduceIte] at hw2
-              obtain ⟨p, v, hp, hload, hq⟩ := hw2
-              have haddr : xd.val + xi.val * BitVec.ofNat 64 elemTy.stride =
-                  p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride) := by
-                rw [hdat, SliceVal.dataAddr, hp, nullablePtrAddr, hidx, mul_stride_eq]
-              exact emitLoadHare_wp elemTy
-                (.var (xd.val + xi.val * BitVec.ofNat 64 elemTy.stride))
-                (haddr.symm ▸ hload)
-                (fun x hx => hk v x m₂ hx hq)
-            · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
-              simp only [hnotlt, ↓reduceIte] at hw2
-              exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw
-    | _, _, _, _, .sliceStore (t := elemTy) hs hi hv => fun hds hk hret hA hw =>
-        hs.toT_wp hds (fun s (xd, xl, _, ()) _ hxs hw1 =>
-          hi.toT_wp hds (fun idx (xi, ()) m₂ hxi hw2 => by
-            have hidx : xi.val = idx := hxi
-            have hlen : xl.val = s.len := hxs.2.1
-            have hdat : xd.val = s.dataAddr := hxs.1
-            refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
-            · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
-              simp only [hlt, ↓reduceIte] at hw2
-              exact hv.toT_wp hds (fun v xv m₃ hxv ⟨p, hp, hok, hq⟩ => by
-                have haddr : xd.val + xi.val * BitVec.ofNat 64 elemTy.stride =
-                    p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride) := by
-                  rw [hdat, SliceVal.dataAddr, hp, nullablePtrAddr, hidx, mul_stride_eq]
-                exact emitStoreHare_wp elemTy
-                  (.var (xd.val + xi.val * BitVec.ofNat 64 elemTy.stride))
-                  hxv (haddr.symm ▸ hok) (haddr.symm ▸ hk () () _ trivial hq)) hret hA hw2
-            · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
-              simp only [hnotlt, ↓reduceIte] at hw2
-              exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw
-    | _, .slice elemTy, _, _, .subslice hs hlo hhi => fun hds hk hret hA hw =>
-        hs.toT_wp hds (fun s (xd, xl, xc, ()) _ hxs hw1 =>
-          hlo.toT_wp hds (fun lo (xlo, ()) _ hxlo hw2 =>
-            hhi.toT_wp hds (fun hi (xhi, ()) m₃ hxhi hw3 => by
-              have hloEq : xlo.val = lo := hxlo
-              have hhiEq : xhi.val = hi := hxhi
-              have hdEq : xd.val = s.dataAddr := hxs.1
-              have hlEq : xl.val = s.len := hxs.2.1
-              have hcEq : xc.val = s.cap := hxs.2.2
-              refine wp_jnz_and_ule xlo xhi xl _ _ (fun hbd' => ?_) (fun hnbd' => ?_)
-              · have hbd : lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat := by
-                  rwa [hloEq, hhiEq, hlEq] at hbd'
-                simp only [hbd, and_self, ↓reduceIte] at hw3
-                let resArg : HVar QVal (.slice elemTy) :=
-                  (.var (xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride),
-                   .var (xhi.val - xlo.val), .var (xc.val - xlo.val), ())
-                cases hdata : s.data with
-                | none =>
-                    rw [hdata] at hw3
-                    rcases hw3 with ⟨rfl, rfl, hq⟩
-                    exact hk ⟨none, 0#64, s.cap⟩ resArg m₃
-                      ⟨by show xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride = 0#64
-                          rw [hdEq, SliceVal.dataAddr, hdata, nullablePtrAddr, hloEq]; simp,
-                       by show xhi.val - xlo.val = 0#64
-                          rw [hhiEq, hloEq]; decide,
-                       by show xc.val - xlo.val = s.cap
-                          rw [hcEq, hloEq]; simp⟩ hq
-                | some p =>
-                    rw [hdata] at hw3
-                    exact hk
-                      ⟨nullablePtrOfAddr (p.addr + BitVec.ofNat 64 (lo.toNat * elemTy.stride)),
-                        hi - lo, s.cap - lo⟩ resArg m₃
-                      ⟨by show xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride =
-                            nullablePtrAddr (nullablePtrOfAddr
-                              (p.addr + BitVec.ofNat 64 (lo.toNat * elemTy.stride)))
-                          rw [hdEq, SliceVal.dataAddr, hdata, nullablePtrAddr, hloEq,
-                            mul_stride_eq, nullablePtrAddr_ofAddr],
-                       by show xhi.val - xlo.val = hi - lo; rw [hhiEq, hloEq],
-                       by show xc.val - xlo.val = s.cap - lo; rw [hcEq, hloEq]⟩ hw3
-              · have hnbd : ¬ (lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat) := by
-                  rwa [hloEq, hhiEq, hlEq] at hnbd'
-                simp only [hnbd, ↓reduceIte] at hw3
-                exact hA .sliceOob m₃ hw3) hret hA hw2) hret hA hw1) hret hA hw
-    | _, _, _, _, .let_ he hb => fun hds hk hret hA hw =>
-        he.toT_wp hds (fun v x _ hx hbw => (hb v x hx).toT_wp hds hk hret hA hbw) hret hA hw
-    | _, _, _, _, .if_ hc ht he => fun hds hk hret hA hw =>
-        withJoin_wp fun j hj =>
-          hc.toT_wp hds
-            (fun b (xb, ()) _ hxb ⟨h1, h2⟩ =>
-              have hb : xb.val = b := hxb
-              ⟨fun ht' => ht.toT_wp hds
-                  (fun v xv m' hxv hq => hj (vals xv) m'
-                    (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                  hret hA (h1 (hb.symm.trans ht')),
-               fun hf' => he.toT_wp hds
-                  (fun v xv m' hxv hq => hj (vals xv) m'
-                    (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                  hret hA (h2 (hb.symm.trans hf'))⟩)
-            hret hA hw
-    | _, _, _, _, .switch_ hs hcs => fun hds hk hret hA hw =>
-        withJoin_wp fun j hj =>
-          hs.toT_wp hds
-            (fun _ _ _ hxv hcw =>
-              hcs.toT_wp hds hxv
-                (fun v xv m' hx hq => hj (vals xv) m'
-                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                hret hA hcw)
-            hret hA hw
-    | _, _, _, _, .match_ hs has => fun hds hk hret hA hw =>
-        withJoin_wp fun j hj =>
-          hs.toT_wp hds
-            (fun _ _ _ hxv hmw =>
-              has.toT_wp hds hxv
-                (fun v xv m' hx hq => hj (vals xv) m'
-                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                hret hA hmw)
-            hret hA hw
-    | _, _, _, _, .matchNull hs hn hp => fun hds hk hret hA hw => by
-        unfold Expr.Wp at hw; dsimp only at hw
-        refine withJoin_wp fun j hj => hs.toT_wp hds ?_ hret hA hw
-        intro p ⟨a, ⟨⟩⟩ _ hxp hmw
-        have ha : a.val = nullablePtrAddr p := hxp
-        cases p with
-        | none =>
-            dsimp only [nullablePtrAddr] at ha
-            exact wp_cmp_eq_jnz a (.imm 0#64) _ _
-              (fun _ => hn.toT_wp hds
-                (fun v xv m' hx hq => hj (vals xv) m'
-                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                hret hA hmw)
-              (fun hne => absurd ha hne)
-        | some nn =>
-            dsimp only [nullablePtrAddr] at ha
-            exact wp_cmp_eq_jnz a (.imm 0#64) _ _
-              (fun heq => absurd (ha.symm.trans heq) nn.ne_zero)
-              (fun _ => (hp nn (a, ()) ha).toT_wp hds
-                (fun v xv m' hx hq => hj (vals xv) m'
-                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-                hret hA hmw)
-    | _, _, _, _, .block hb => fun hds hk hret hA hw =>
-        fun (jBlk, ()) ⟨hclosed, _⟩ =>
-          (hb (_, _) ⟨_, jBlk⟩
-            ⟨hds.length_eq, fun v xs m' hr hq =>
-              hclosed xs m' (hk v (tupVarsToArgs xs) m' (varRel_tupVarsToArgs hr) hq)⟩).toT_wp
-            hds
-            (fun v xv m' hr hq => hclosed (vals xv) m'
-              (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
-            hret hA hw
-    | _, _, _, _, .loop (st := st) hi hb => fun hds hk hret hA hw =>
-        hi.toT_wp hds
-          (fun s0 xs0 m0 hxs0 hinv =>
-            fun (jCont, jBrk, ()) ⟨hcCont, hcBrk, _⟩ =>
-              let Inv : Post st := fun s m' => ∀ xs, ValRel st s xs → jCont xs m'
-              have hbrkSim : LabelSim _ (_, _) ⟨_, jBrk⟩ :=
-                ⟨hds.length_eq, fun v ys m' hr hq =>
-                  hcBrk ys m' (hk v (tupVarsToArgs ys) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq)⟩
-              have hcontSim : LabelSim st (_, Inv) ⟨_, jCont⟩ :=
-                ⟨hds.length_eq, fun s xs m' hr hi' => hi' xs hr⟩
-              hinv Inv
-                (fun s m' hbw xs hr =>
-                  hcCont xs m'
-                    ((hb (_, Inv) ⟨_, jCont⟩ (_, _) ⟨_, jBrk⟩
-                        s (tupVarsToArgs xs) hcontSim hbrkSim
-                        (by rwa [VarRel, vals_tupVarsToArgs])).toT_wp
-                      hds (fun s' xs' m'' hr' hi' => hi' (vals xs') hr') hret hA hbw))
-                (vals xs0) hxs0)
-          hret hA hw
-    | _, _, _, _, .jump hl he => fun hds _ hret hA hw =>
-        he.toT_wp hds
-          (fun v xv _ hxv hunw => by
-            rw [← hds.length_eq, ← hl.1]
-            exact unwindT_wp hds (next := .jump _ xv)
-              (fun m'' hq => hl.2 v (vals xv) m'' hxv hq) hunw)
-          hret hA hw
-    | _, _, _, _, .ret he => fun hds _ hret hA hw =>
-        he.toT_wp hds
-          (fun rv xrv _ hxrv hunw => by
-            rw [← hds.length_eq]
-            exact unwindT_wp hds (fun m'' hr => hret rv xrv m'' hxrv hr) hunw)
-          hret hA hw
-    | _, _, _, _, .abort r => fun _ _ _ hA hw => hA r _ hw
-    | _, _, _, _, .absurd he => fun hds _ hret hA hw =>
-        he.toT_wp hds (fun v _ _ _ => nomatch v) hret hA hw
-    | _, _, _, _, .defer_ hc hb => fun hds hk hret hA hw =>
-        let dSim : DeferSim Γ Qret X
-            (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost _ _ m')
-            (fun next => withJoinUnit next fun jAfter =>
-              compileExpr [] (fun _ => jAfter) (fun _ => .hlt) _) :=
-          fun K next hnext _ hcw =>
-            withJoinUnit_wp fun j hj =>
-              hc.toT_wp .nil
-                (fun _ _ m'' _ hK => hj m'' (hnext m'' hK))
-                (fun rv => nomatch rv)
-                hA hcw
-        hb.toT_wp (.cons dSim hds)
-          (fun v xv _ hxv hd => dSim _ _ (fun m'' hq => hk v xv m'' hxv hq) _ hd)
-          hret hA hw
-    | _, r, _, _, .call hf hes => fun hds hk hret hA hw =>
-        hes.toT_wp hds
-          (fun argVals argTup m' hargs hunw =>
-            unwindIfNeverT_wp r hds
-              (fun m₁ ⟨P, E, hcall, hP, hE⟩ =>
-                ⟨fun rv m'' => ∃ v, ValRel r v rv ∧ P v m'',
-                 abortToXPost E,
-                 hf argVals (vals (joinArgTup argTup)) m₁ P E (valRelList_of_trel hargs) hcall,
-                 fun rv m'' ⟨v, hrv, hp⟩ =>
-                   hk v (tupVarsToArgs rv) m'' (varRel_tupVarsToArgs hrv) (hP v m'' hp),
-                 fun _ _ _ _ hx =>
-                   abortToXPost_elim (fun a m'' he => hA a m'' (hE a m'' he)) hx⟩)
-              hunw)
-          hret hA hw
+                rw [hdata] at hw3
+                rcases hw3 with ⟨rfl, rfl, hq⟩
+                exact hk ⟨none, 0#64, s.cap⟩ resArg m₃
+                  ⟨by show xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride = 0#64
+                      rw [hdEq, SliceVal.dataAddr, hdata, nullablePtrAddr, hloEq]; simp,
+                   by show xhi.val - xlo.val = 0#64
+                      rw [hhiEq, hloEq]; decide,
+                   by show xc.val - xlo.val = s.cap
+                      rw [hcEq, hloEq]; simp⟩ hq
+            | some p =>
+                rw [hdata] at hw3
+                exact hk
+                  ⟨nullablePtrOfAddr (p.addr + BitVec.ofNat 64 (lo.toNat * elemTy.stride)),
+                    hi - lo, s.cap - lo⟩ resArg m₃
+                  ⟨by show xd.val + xlo.val * BitVec.ofNat 64 elemTy.stride =
+                        nullablePtrAddr (nullablePtrOfAddr
+                          (p.addr + BitVec.ofNat 64 (lo.toNat * elemTy.stride)))
+                      rw [hdEq, SliceVal.dataAddr, hdata, nullablePtrAddr, hloEq,
+                        mul_stride_eq, nullablePtrAddr_ofAddr],
+                   by show xhi.val - xlo.val = hi - lo; rw [hhiEq, hloEq],
+                   by show xc.val - xlo.val = s.cap - lo; rw [hcEq, hloEq]⟩ hw3
+          · have hnbd : ¬ (lo.toNat ≤ hi.toNat ∧ hi.toNat ≤ s.len.toNat) := by
+              rwa [hloEq, hhiEq, hlEq] at hnbd'
+            rw [ite_eq_right hnbd] at hw3
+            exact hA .sliceOob m₃ hw3) hret hA hw2) hret hA hw1) hret hA hw
 
-  /-- Strict left-to-right soundness for `ExprList`. -/
-  theorem ExprList.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
-      {retTy : HareTy} → {ts : List HareTy} →
-      {es₁ : ExprList Val Label FnSpec retTy ts} →
-      {es₂ : ExprList (HVar QVal) (HLabel Cont) HFn retTy ts} →
-      ExprList.Sim VarRel LabelSim (FnOk Γ) es₁ es₂ →
-      ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
-        {Q : Tup Val ts → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
-        {k : Tup (HVar QVal) ts → QExpr QVal Cont rs}
-        {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
-        ListRel (DeferSim Γ Qret X) dsH dsT →
-        (∀ vs xs m', TRel VarRel vs xs → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
-        (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
-        (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
-        ExprList.Wp dsH Q R A es₁ m →
-        LeanQbe.T.wp Γ Qret X (compileExprList dsT k retK es₂) m
-    | _, _, _, _, .nil => fun _ hk _ _ hw => hk () () _ .nil hw
-    | _, _, _, _, .cons hh ht => fun hds hk hret hA hw =>
-        hh.toT_wp hds
-          (fun v x _ hx htw =>
-            ht.toT_wp hds (fun vs xs m' hxs hq => hk (v, vs) (x, xs) m' (.cons hx hxs) hq)
-              hret hA htw)
-          hret hA hw
-
-  /-- Strict field-order soundness for `ExprFields`. -/
-  theorem ExprFields.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
-      {retTy : HareTy} → {fs : StructFields} →
-      {es₁ : ExprFields Val Label FnSpec retTy fs} →
-      {es₂ : ExprFields (HVar QVal) (HLabel Cont) HFn retTy fs} →
-      ExprFields.Sim VarRel LabelSim (FnOk Γ) es₁ es₂ →
-      ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
-        {Q : ValStruct fs → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
-        {k : Tup (Arg QVal) (HareTy.toQbeTysFields fs) → QExpr QVal Cont rs}
-        {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
-        ListRel (DeferSim Γ Qret X) dsH dsT →
-        (∀ vs xs m', ValRelStruct fs vs (vals xs) → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
-        (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
-        (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
-        ExprFields.Wp dsH Q R A es₁ m →
-        LeanQbe.T.wp Γ Qret X (compileExprFields dsT k retK es₂) m
-    | _, _, _, _, .nil => fun _ hk _ _ hw => hk () () _ trivial hw
-    | _, (_, hd) :: tl, _, _, .cons hh ht => fun hds hk hret hA hw =>
-        hh.toT_wp hds
-          (fun v x _ hx htw =>
-            ht.toT_wp hds
-              (fun vs xs m' hxs hq => hk (v, vs) (tupAppend x xs) m' (by
-                dsimp only [ValRelStruct, HareTy.toQbeTysFields]
-                rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysFields tl) x xs,
-                  tupSplit_tupAppend]
-                exact ⟨hx, hxs⟩) hq)
-              hret hA htw)
-          hret hA hw
-
-  /-- Exhaustive tagged-union `match` dispatch soundness. -/
-  theorem MatchArms.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
-      {retTy resTy : HareTy} → {ts : List HareTy} →
-      {as₁ : MatchArms Val Label FnSpec retTy resTy ts} →
-      {as₂ : MatchArms (HVar QVal) (HLabel Cont) HFn retTy resTy ts} →
-      MatchArms.Sim VarRel LabelSim (FnOk Γ) as₁ as₂ →
-      ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
-        {Q : Post resTy} {R : Post retTy} {A : AbortPost}
-        {v : ValTagged ts} {xv : Tup (Arg QVal) (HareTy.toQbeTysTagged ts)}
-        {k : HVar QVal resTy → QExpr QVal Cont rs}
-        {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
-        ListRel (DeferSim Γ Qret X) dsH dsT →
-        ValRelTagged ts v (vals xv) →
-        (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
-        (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
-        (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
-        MatchArms.Wp dsH Q R A v as₁ m →
-        LeanQbe.T.wp Γ Qret X (compileMatchArms dsT k retK xv as₂) m
-    | _, _, [], _, _, .nil => fun _ _ _ _ _ _ => nomatch ‹ValTagged []›
-    | _, _, [_], _, _, .cons ha .nil => fun hds hxv hk hret hA hw => by
-        cases ‹ValTagged [_]› with
-        | inl x => exact (ha x _ hxv).toT_wp hds hk hret hA hw
-        | inr e => exact nomatch e
-    | _, _, hd :: u :: ms, _, _, .cons ha hr =>
-        fun hds hxv hk hret hA hw => by
-        cases ‹Tup (Arg QVal) (HareTy.toQbeTysTagged (hd :: u :: ms))› with
-        | mk tag rest =>
-        cases ‹ValTagged (hd :: u :: ms)› with
+private theorem compileMatchArmsCons_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy resTy hd : HareTy} {tl : List HareTy}
+    {a₁ : Val hd → Expr Val Label FnSpec retTy resTy}
+    {a₂ : HVar QVal hd → Expr (HVar QVal) (HLabel Cont) HFn retTy resTy}
+    {r₁ : MatchArms Val Label FnSpec retTy resTy tl}
+    {r₂ : MatchArms (HVar QVal) (HLabel Cont) HFn retTy resTy tl}
+    (iha : ∀ x₁ x₂, VarRel hd x₁ x₂ → @ExprToTWpProp Γ rs Qret X retTy resTy (a₁ x₁) (a₂ x₂))
+    (ihr : @MatchArmsToTWpProp Γ rs Qret X retTy resTy tl r₁ r₂) :
+    @MatchArmsToTWpProp Γ rs Qret X retTy resTy (hd :: tl) (.cons a₁ r₁) (.cons a₂ r₂) :=
+  fun {dsH dsT Q R A v xv k retK m} hds hxv hk hret hA hw => by
+    cases tl with
+    | nil =>
+        cases r₁ with
+        | nil =>
+            cases r₂ with
+            | nil =>
+                cases v with
+                | inl x => exact iha x xv hxv hds hk hret hA hw
+                | inr e => exact nomatch e
+    | cons u ms =>
+        rcases xv with ⟨tag, rest⟩
+        cases v with
         | inl x =>
             have hxv' : _ ∧ ValRel hd x (tupSplit (as := hd.toQbeTys)
                 (bs := HareTy.toQbeTysTagged (u :: ms)) (vals rest)).1 := hxv
             rw [vals_tupSplit (as := hd.toQbeTys)
               (bs := HareTy.toQbeTysTagged (u :: ms)) rest] at hxv'
-            exact ⟨fun _ => (ha x _ hxv'.2).toT_wp hds hk hret hA hw,
+            exact ⟨fun _ => iha x _ hxv'.2 hds hk hret hA hw,
               fun hf => (by rw [hxv'.1] at hf; cases hf)⟩
         | inr r =>
             have hxv' : _ ∧ ValRelTagged (u :: ms) r (tupSplit (as := hd.toQbeTys)
@@ -462,41 +245,419 @@ mutual
             rw [vals_tupSplit (as := hd.toQbeTys)
               (bs := HareTy.toQbeTysTagged (u :: ms)) rest] at hxv'
             exact ⟨fun ht => (by rw [hxv'.1] at ht; cases ht),
-              fun _ => hr.toT_wp hds hxv'.2 hk hret hA hw⟩
+              fun _ => ihr hds hxv'.2 hk hret hA hw⟩
 
-  /-- Exhaustive `switch` case dispatch soundness. -/
-  theorem SwitchCases.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
-      {retTy scrutTy resTy : HareTy} →
-      {cs₁ : SwitchCases Val Label FnSpec retTy scrutTy resTy} →
-      {cs₂ : SwitchCases (HVar QVal) (HLabel Cont) HFn retTy scrutTy resTy} →
-      SwitchCases.Sim VarRel LabelSim (FnOk Γ) cs₁ cs₂ →
-      ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
-        {Q : Post resTy} {R : Post retTy} {A : AbortPost}
-        {v : Val scrutTy} {xv : HVar QVal scrutTy}
-        {k : HVar QVal resTy → QExpr QVal Cont rs}
-        {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
-        ListRel (DeferSim Γ Qret X) dsH dsT →
-        VarRel scrutTy v xv →
-        (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
-        (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
-        (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
-        SwitchCases.Wp dsH Q R A v cs₁ m →
-        LeanQbe.T.wp Γ Qret X (compileSwitchCases dsT k retK xv cs₂) m
-    | _, _, _, _, _, .default hb => fun hds _ hk hret hA hw => hb.toT_wp hds hk hret hA hw
-    | _, scrutTy, _, _, _, .case pat hb hr => fun hds hxv hk hret hA hw =>
-        withJoinBool2_wp fun _ _ hjEq hjNe =>
-          emitEqBranch_wp scrutTy pat hxv
-            (fun heq => by
-              letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-              dsimp only [SwitchCases.Wp] at hw
-              simp only [heq, ↓reduceIte] at hw
-              exact hjEq _ (hb.toT_wp hds hk hret hA hw))
-            (fun hne => by
-              letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
-              dsimp only [SwitchCases.Wp] at hw
-              simp only [hne, ↓reduceIte] at hw
-              exact hjNe _ (hr.toT_wp hds hxv hk hret hA hw))
-end
+private theorem sim_toT_wp_all {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost} :
+    (∀ {retTy t} {e₁ : Expr Val Label FnSpec retTy t}
+        {e₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy t},
+        Expr.Sim VarRel LabelSim (FnOk Γ) e₁ e₂ →
+          @ExprToTWpProp Γ rs Qret X retTy t e₁ e₂) ∧
+    (∀ {retTy ts} {es₁ : ExprList Val Label FnSpec retTy ts}
+        {es₂ : ExprList (HVar QVal) (HLabel Cont) HFn retTy ts},
+        ExprList.Sim VarRel LabelSim (FnOk Γ) es₁ es₂ →
+          @ExprListToTWpProp Γ rs Qret X retTy ts es₁ es₂) ∧
+    (∀ {retTy fs} {es₁ : ExprFields Val Label FnSpec retTy fs}
+        {es₂ : ExprFields (HVar QVal) (HLabel Cont) HFn retTy fs},
+        ExprFields.Sim VarRel LabelSim (FnOk Γ) es₁ es₂ →
+          @ExprFieldsToTWpProp Γ rs Qret X retTy fs es₁ es₂) ∧
+    (∀ {retTy resTy ts} {as₁ : MatchArms Val Label FnSpec retTy resTy ts}
+        {as₂ : MatchArms (HVar QVal) (HLabel Cont) HFn retTy resTy ts},
+        MatchArms.Sim VarRel LabelSim (FnOk Γ) as₁ as₂ →
+          @MatchArmsToTWpProp Γ rs Qret X retTy resTy ts as₁ as₂) ∧
+    (∀ {retTy scrutTy resTy} {cs₁ : SwitchCases Val Label FnSpec retTy scrutTy resTy}
+        {cs₂ : SwitchCases (HVar QVal) (HLabel Cont) HFn retTy scrutTy resTy},
+        SwitchCases.Sim VarRel LabelSim (FnOk Γ) cs₁ cs₂ →
+          @SwitchCasesToTWpProp Γ rs Qret X retTy scrutTy resTy cs₁ cs₂) :=
+  sim_rec_bundle
+    (m1 := @ExprToTWpProp Γ rs Qret X)
+    (m2 := @ExprListToTWpProp Γ rs Qret X)
+    (m3 := @ExprFieldsToTWpProp Γ rs Qret X)
+    (m4 := @MatchArmsToTWpProp Γ rs Qret X)
+    (m5 := @SwitchCasesToTWpProp Γ rs Qret X)
+    -- var, const
+    (fun hx => fun _ hk _ _ hw => hk _ _ _ hx hw)
+    (fun {retTy t} v => fun _ hk _ _ hw => hk v _ _ (valRel_constArgs t v) hw)
+    -- unop, binop, cast, isType, isNull
+    (fun op ihe => fun hds hk hret hA hw =>
+      ihe hds
+        (fun _ _ _ hx hop =>
+          emitUnOp_wp op hx (UnOp.wp_mono (fun _ hr _ hy => hk _ _ _ hy hr) hop))
+        hret hA hw)
+    (fun op ih1 ih2 => fun hds hk hret hA hw =>
+      ih1 hds
+        (fun _ _ _ hx h2w =>
+          ih2 hds
+            (fun _ _ _ hy hop =>
+              emitBinOp_wp op hx hy (BinOp.wp_mono (fun _ hr _ hz => hk _ _ _ hz hr) hop))
+            hret hA h2w)
+        hret hA hw)
+    (fun op ihe => fun hds hk hret hA hw =>
+      ihe hds
+        (fun _ _ _ hx hop =>
+          emitCastOp_wp op hx
+            (CastOp.wp_mono (fun _ hr _ hy => hk _ _ _ hy hr) (fun _ ha => hA _ _ ha) hop))
+        hret hA hw)
+    (fun idx ihe => fun hds hk hret hA hw =>
+      ihe hds
+        (fun _ _ _ hx hq => emitIsType_wp idx hx fun b hb => hk _ (b, ()) _ hb hq)
+        hret hA hw)
+    (fun ihe => fun hds hk hret hA hw =>
+      ihe hds
+        (fun p (a, ()) _ hx hq => by
+          have ha : a.val = nullablePtrAddr p := hx
+          refine hk p.isNone _ _ ?_ hq
+          show decide (a.val = 0#64) = p.isNone
+          cases p with
+          | none =>
+              dsimp only [nullablePtrAddr] at ha
+              simp [ha]
+          | some nn =>
+              dsimp only [nullablePtrAddr] at ha
+              simp [ha, nn.ne_zero])
+        hret hA hw)
+    -- mkTuple, projTuple, mkStruct, projStruct
+    (fun ihes => fun hds hk hret hA hw =>
+      ihes hds
+        (fun _ _ _ hvs hq => hk _ _ _ (valRelList_tup_ofTup (valRelList_of_trel hvs)) hq)
+        hret hA hw)
+    (fun idx ihe => fun hds hk hret hA hw =>
+      ihe hds (fun _ _ _ hx hq => hk _ _ _ (valRel_projTupleArgs idx hx) hq) hret hA hw)
+    (fun _ _ ihes => fun hds hk hret hA hw => ihes hds hk hret hA hw)
+    (fun idx ihe => fun hds hk hret hA hw =>
+      ihe hds (fun _ _ _ hx hq => hk _ _ _ (valRel_projStructArgs idx hx) hq) hret hA hw)
+    -- mkSlice, sliceLen, sliceCap, sliceData
+    (fun ihd ihl ihc => fun hds hk hret hA hw =>
+      ihd hds (fun d (_, ()) _ hxd hw1 =>
+        ihl hds (fun l (_, ()) _ hxl hw2 =>
+          ihc hds (fun c (_, ()) _ hxc hw3 =>
+            hk ⟨d, l, c⟩ _ _ ⟨hxd, hxl, hxc⟩ hw3) hret hA hw2) hret hA hw1) hret hA hw)
+    (fun ihe => fun hds hk hret hA hw =>
+      ihe hds (fun _ (_, _, _, ()) _ hx hq => hk _ _ _ hx.2.1 hq) hret hA hw)
+    (fun ihe => fun hds hk hret hA hw =>
+      ihe hds (fun _ (_, _, _, ()) _ hx hq => hk _ _ _ hx.2.2 hq) hret hA hw)
+    (fun ihe => fun hds hk hret hA hw =>
+      ihe hds (fun _ (_, _, _, ()) _ hx hq => by
+        have : _ = _ := hx.1
+        exact hk _ _ _ this hq) hret hA hw)
+    -- deref, store
+    (fun {retTy elemTy} _ _ ihp => fun hds hk hret hA hw =>
+      ihp hds (fun p (a, ()) _ hx ⟨v, hload, hq⟩ => by
+        have ha : a.val = p.addr := hx
+        exact emitLoadHare_wp elemTy a (ha.symm ▸ hload) (fun x hr => hk v x _ hr hq))
+        hret hA hw)
+    (fun {retTy elemTy} _ _ _ _ ihp ihv => fun hds hk hret hA hw =>
+      ihp hds (fun p (a, ()) _ hxp hw1 =>
+        ihv hds (fun v xv _ hxv ⟨hok, hq⟩ => by
+          have ha : a.val = p.addr := hxp
+          exact emitStoreHare_wp elemTy a hxv (ha.symm ▸ hok)
+            (ha.symm ▸ hk () () _ trivial hq)) hret hA hw1) hret hA hw)
+    -- sliceIndex, sliceStore, subslice
+    (fun {retTy elemTy} _ _ _ _ ihs ihi => fun hds hk hret hA hw =>
+      ihs hds (fun s (xd, xl, _, ()) _ hxs hw1 =>
+        ihi hds (fun idx (xi, ()) m₂ hxi hw2 => by
+          have hidx : xi.val = idx := hxi
+          have hlen : xl.val = s.len := hxs.2.1
+          have hdat : xd.val = s.dataAddr := hxs.1
+          refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
+          · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
+            rw [ite_eq_left hlt] at hw2
+            obtain ⟨p, v, hp, hload, hq⟩ := hw2
+            have haddr : xd.val + xi.val * BitVec.ofNat 64 elemTy.stride =
+                p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride) := by
+              rw [hdat, SliceVal.dataAddr, hp, nullablePtrAddr, hidx, mul_stride_eq]
+            exact emitLoadHare_wp elemTy
+              (.var (xd.val + xi.val * BitVec.ofNat 64 elemTy.stride))
+              (haddr.symm ▸ hload)
+              (fun x hx => hk v x m₂ hx hq)
+          · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
+            rw [ite_eq_right hnotlt] at hw2
+            exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw)
+    (fun {retTy elemTy} _ _ _ _ _ _ ihs ihi ihv => fun hds hk hret hA hw =>
+      ihs hds (fun s (xd, xl, _, ()) _ hxs hw1 =>
+        ihi hds (fun idx (xi, ()) m₂ hxi hw2 => by
+          have hidx : xi.val = idx := hxi
+          have hlen : xl.val = s.len := hxs.2.1
+          have hdat : xd.val = s.dataAddr := hxs.1
+          refine wp_cmp_ult_jnz xi xl _ _ (fun hlt' => ?_) (fun hnlt' => ?_)
+          · have hlt : idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hlt'
+            rw [ite_eq_left hlt] at hw2
+            exact ihv hds (fun v xv m₃ hxv ⟨p, hp, hok, hq⟩ => by
+              have haddr : xd.val + xi.val * BitVec.ofNat 64 elemTy.stride =
+                  p.addr + BitVec.ofNat 64 (idx.toNat * elemTy.stride) := by
+                rw [hdat, SliceVal.dataAddr, hp, nullablePtrAddr, hidx, mul_stride_eq]
+              exact emitStoreHare_wp elemTy
+                (.var (xd.val + xi.val * BitVec.ofNat 64 elemTy.stride))
+                hxv (haddr.symm ▸ hok) (haddr.symm ▸ hk () () _ trivial hq)) hret hA hw2
+          · have hnotlt : ¬ idx.toNat < s.len.toNat := by rwa [hidx, hlen] at hnlt'
+            rw [ite_eq_right hnotlt] at hw2
+            exact hA .indexOob m₂ hw2) hret hA hw1) hret hA hw)
+    (fun ihs ihlo ihhi => compileSubslice_wp ihs ihlo ihhi)
+    -- let_, if_, switch_, match_, matchNull
+    (fun ihe ihb => fun hds hk hret hA hw =>
+      ihe hds (fun v x _ hx hbw => ihb v x hx hds hk hret hA hbw) hret hA hw)
+    (fun ihc iht ihe => fun hds hk hret hA hw =>
+      withJoin_wp fun j hj =>
+        ihc hds
+          (fun b (xb, ()) _ hxb ⟨h1, h2⟩ =>
+            have hb : xb.val = b := hxb
+            ⟨fun ht' => iht hds
+                (fun v xv m' hxv hq => hj (vals xv) m'
+                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+                hret hA (h1 (hb.symm.trans ht')),
+             fun hf' => ihe hds
+                (fun v xv m' hxv hq => hj (vals xv) m'
+                  (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+                hret hA (h2 (hb.symm.trans hf'))⟩)
+          hret hA hw)
+    (fun ihs ihcs => fun hds hk hret hA hw =>
+      withJoin_wp fun j hj =>
+        ihs hds
+          (fun _ _ _ hxv hcw =>
+            ihcs hds hxv
+              (fun v xv m' hx hq => hj (vals xv) m'
+                (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+              hret hA hcw)
+          hret hA hw)
+    (fun ihs ihas => fun hds hk hret hA hw =>
+      withJoin_wp fun j hj =>
+        ihs hds
+          (fun _ _ _ hxv hmw =>
+            ihas hds hxv
+              (fun v xv m' hx hq => hj (vals xv) m'
+                (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+              hret hA hmw)
+          hret hA hw)
+    (fun ihs ihn ihp => fun hds hk hret hA hw => by
+      rw [wp_matchNull_eq] at hw
+      refine withJoin_wp fun j hj => ihs hds ?_ hret hA hw
+      intro p ⟨a, ⟨⟩⟩ _ hxp hmw
+      have ha : a.val = nullablePtrAddr p := hxp
+      cases p with
+      | none =>
+          dsimp only [nullablePtrAddr] at ha
+          exact wp_cmp_eq_jnz a (.imm 0#64) _ _
+            (fun _ => ihn hds
+              (fun v xv m' hx hq => hj (vals xv) m'
+                (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+              hret hA hmw)
+            (fun hne => absurd ha hne)
+      | some nn =>
+          dsimp only [nullablePtrAddr] at ha
+          exact wp_cmp_eq_jnz a (.imm 0#64) _ _
+            (fun heq => absurd (ha.symm.trans heq) nn.ne_zero)
+            (fun _ => ihp nn (a, ()) ha hds
+              (fun v xv m' hx hq => hj (vals xv) m'
+                (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+              hret hA hmw))
+    -- block, loop, jump, ret, abort, absurd, defer_, call
+    (fun ihb => fun hds hk hret hA hw =>
+      fun (jBlk, ()) ⟨hclosed, _⟩ =>
+        ihb (_, _) ⟨_, jBlk⟩
+          ⟨hds.length_eq, fun v xs m' hr hq =>
+            hclosed xs m' (hk v (tupVarsToArgs xs) m' (varRel_tupVarsToArgs hr) hq)⟩
+          hds
+          (fun v xv m' hr hq => hclosed (vals xv) m'
+            (hk v (tupVarsToArgs (vals xv)) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq))
+          hret hA hw)
+    (fun {retTy st t} _ _ _ _ ihi ihb => fun hds hk hret hA hw =>
+      ihi hds
+        (fun s0 xs0 m0 hxs0 hinv =>
+          fun (jCont, jBrk, ()) ⟨hcCont, hcBrk, _⟩ =>
+            let Inv : Post st := fun s m' => ∀ xs, ValRel st s xs → jCont xs m'
+            have hbrkSim : LabelSim t (_, _) ⟨_, jBrk⟩ :=
+              ⟨hds.length_eq, fun v ys m' hr hq =>
+                hcBrk ys m' (hk v (tupVarsToArgs ys) m' (by rwa [VarRel, vals_tupVarsToArgs]) hq)⟩
+            have hcontSim : LabelSim st (_, Inv) ⟨_, jCont⟩ :=
+              ⟨hds.length_eq, fun s xs m' hr hi' => hi' xs hr⟩
+            hinv Inv
+              (fun s m' hbw xs hr =>
+                hcCont xs m'
+                  (ihb (_, Inv) ⟨_, jCont⟩ (_, _) ⟨_, jBrk⟩
+                      s (tupVarsToArgs xs) hcontSim hbrkSim
+                      (by rwa [VarRel, vals_tupVarsToArgs])
+                    hds (fun s' xs' m'' hr' hi' => hi' (vals xs') hr') hret hA hbw))
+              (vals xs0) hxs0)
+        hret hA hw)
+    (fun hl ihe => fun hds _ hret hA hw =>
+      ihe hds
+        (fun v xv _ hxv hunw => by
+          rw [← hds.length_eq, ← hl.1]
+          exact unwindT_wp hds (next := .jump _ xv)
+            (fun m'' hq => hl.2 v (vals xv) m'' hxv hq) hunw)
+        hret hA hw)
+    (fun ihe => fun hds _ hret hA hw =>
+      ihe hds
+        (fun rv xrv _ hxrv hunw => by
+          rw [← hds.length_eq]
+          exact unwindT_wp hds (fun m'' hr => hret rv xrv m'' hxrv hr) hunw)
+        hret hA hw)
+    (fun r => fun _ _ _ hA hw => hA r _ hw)
+    (fun ihe => fun hds _ hret hA hw =>
+      ihe hds (fun v _ _ _ => nomatch v) hret hA hw)
+    (fun {retTy t} c₁ c₂ _ _ ihc ihb => fun {dsH dsT Q R A k retK m} hds hk hret hA hw =>
+      let dSim : DeferSim Γ Qret X
+          (fun K m' => Expr.Wp [] (fun _ m'' => K m'') neverPost A c₁ m')
+          (fun next => withJoinUnit next fun jAfter =>
+            compileExpr [] (fun _ => jAfter) (fun _ => .hlt) c₂) :=
+        fun K next hnext _ hcw =>
+          withJoinUnit_wp fun j hj =>
+            ihc .nil
+              (fun _ _ m'' _ hK => hj m'' (hnext m'' hK))
+              (fun rv => nomatch rv)
+              hA hcw
+      ihb (.cons dSim hds)
+        (fun v xv _ hxv hd => dSim _ _ (fun m'' hq => hk v xv m'' hxv hq) _ hd)
+        hret hA hw)
+    (fun {retTy as r} _ _ _ _ hf ihes => fun hds hk hret hA hw =>
+      ihes hds
+        (fun argVals argTup m' hargs hunw =>
+          unwindIfNeverT_wp r hds
+            (fun m₁ ⟨P, E, hcall, hP, hE⟩ =>
+              ⟨fun rv m'' => ∃ v, ValRel r v rv ∧ P v m'',
+               abortToXPost E,
+               hf argVals (vals (joinArgTup argTup)) m₁ P E (valRelList_of_trel hargs) hcall,
+               fun rv m'' ⟨v, hrv, hp⟩ =>
+                 hk v (tupVarsToArgs rv) m'' (varRel_tupVarsToArgs hrv) (hP v m'' hp),
+               fun _ _ _ _ hx =>
+                 abortToXPost_elim (fun a m'' he => hA a m'' (hE a m'' he)) hx⟩)
+            hunw)
+        hret hA hw)
+    -- ExprList: nil, cons
+    (fun _ hk _ _ hw => hk () () _ .nil hw)
+    (fun ihh iht => fun hds hk hret hA hw =>
+      ihh hds
+        (fun v x _ hx htw =>
+          iht hds (fun vs xs m' hxs hq => hk (v, vs) (x, xs) m' (.cons hx hxs) hq)
+            hret hA htw)
+        hret hA hw)
+    -- ExprFields: nil, cons
+    (fun _ hk _ _ hw => hk () () _ trivial hw)
+    (fun {retTy nm hd tl} _ _ _ _ ihh iht => fun hds hk hret hA hw =>
+      ihh hds
+        (fun v x _ hx htw =>
+          iht hds
+            (fun vs xs m' hxs hq => hk (v, vs) (tupAppend x xs) m' (by
+              dsimp only [ValRelStruct, HareTy.toQbeTysFields]
+              rw [vals_tupAppend (as := hd.toQbeTys) (bs := HareTy.toQbeTysFields tl) x xs,
+                tupSplit_tupAppend]
+              exact ⟨hx, hxs⟩) hq)
+            hret hA htw)
+        hret hA hw)
+    -- MatchArms: nil, cons
+    (fun {_ _ _ _ _ v _ _ _ _} _ _ _ _ _ _ => nomatch v)
+    (fun iha ihr => compileMatchArmsCons_wp iha ihr)
+    -- SwitchCases: default, case
+    (fun ihb => fun hds _ hk hret hA hw => ihb hds hk hret hA hw)
+    (fun {retTy scrutTy resTy} _ _ _ _ pat ihb ihr => fun hds hxv hk hret hA hw =>
+      withJoinBool2_wp fun _ _ hjEq hjNe =>
+        emitEqBranch_wp scrutTy pat hxv
+          (fun heq => by
+            letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
+            dsimp only [SwitchCases.Wp] at hw
+            rw [ite_eq_left heq] at hw
+            exact hjEq _ (ihb hds hk hret hA hw))
+          (fun hne => by
+            letI : DecidableEq (Val scrutTy) := Val.decEq scrutTy
+            dsimp only [SwitchCases.Wp] at hw
+            rw [ite_eq_right hne] at hw
+            exact hjNe _ (ihr hds hxv hk hret hA hw)))
+
+/-- **Main Expression Compiler Correctness Theorem (`Expr.Sim.toT_wp`).**
+Transfers any `Hare.Expr.Wp` derivation across `compileExpr` to `LeanQbe.T.wp`, preserving
+return values (via `ValRel`), `Kraken.Mem 64`, lexical LIFO `defer_` unwinding, and exact
+`AbortReason` exit codes via `XPost` at `"hare_abort"`. -/
+theorem Expr.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy t : HareTy}
+    {e₁ : Expr Val Label FnSpec retTy t}
+    {e₂ : Expr (HVar QVal) (HLabel Cont) HFn retTy t}
+    (hsim : Expr.Sim VarRel LabelSim (FnOk Γ) e₁ e₂) :
+    ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+      {Q : Post t} {R : Post retTy} {A : AbortPost}
+      {k : HVar QVal t → QExpr QVal Cont rs}
+      {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+      ListRel (DeferSim Γ Qret X) dsH dsT →
+      (∀ v x m', VarRel t v x → Q v m' → LeanQbe.T.wp Γ Qret X (k x) m') →
+      (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+      (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+      Expr.Wp dsH Q R A e₁ m →
+      LeanQbe.T.wp Γ Qret X (compileExpr dsT k retK e₂) m :=
+  sim_toT_wp_all.1 hsim
+
+/-- Strict left-to-right soundness for `ExprList`. -/
+theorem ExprList.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy : HareTy} {ts : List HareTy}
+    {es₁ : ExprList Val Label FnSpec retTy ts}
+    {es₂ : ExprList (HVar QVal) (HLabel Cont) HFn retTy ts}
+    (hsim : ExprList.Sim VarRel LabelSim (FnOk Γ) es₁ es₂) :
+    ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+      {Q : Tup Val ts → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
+      {k : Tup (HVar QVal) ts → QExpr QVal Cont rs}
+      {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+      ListRel (DeferSim Γ Qret X) dsH dsT →
+      (∀ vs xs m', TRel VarRel vs xs → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
+      (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+      (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+      ExprList.Wp dsH Q R A es₁ m →
+      LeanQbe.T.wp Γ Qret X (compileExprList dsT k retK es₂) m :=
+  sim_toT_wp_all.2.1 hsim
+
+/-- Strict field-order soundness for `ExprFields`. -/
+theorem ExprFields.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy : HareTy} {fs : StructFields}
+    {es₁ : ExprFields Val Label FnSpec retTy fs}
+    {es₂ : ExprFields (HVar QVal) (HLabel Cont) HFn retTy fs}
+    (hsim : ExprFields.Sim VarRel LabelSim (FnOk Γ) es₁ es₂) :
+    ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+      {Q : ValStruct fs → Mem 64 → Prop} {R : Post retTy} {A : AbortPost}
+      {k : Tup (Arg QVal) (HareTy.toQbeTysFields fs) → QExpr QVal Cont rs}
+      {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+      ListRel (DeferSim Γ Qret X) dsH dsT →
+      (∀ vs xs m', ValRelStruct fs vs (vals xs) → Q vs m' → LeanQbe.T.wp Γ Qret X (k xs) m') →
+      (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+      (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+      ExprFields.Wp dsH Q R A es₁ m →
+      LeanQbe.T.wp Γ Qret X (compileExprFields dsT k retK es₂) m :=
+  sim_toT_wp_all.2.2.1 hsim
+
+/-- Exhaustive tagged-union `match` dispatch soundness. -/
+theorem MatchArms.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy resTy : HareTy} {ts : List HareTy}
+    {as₁ : MatchArms Val Label FnSpec retTy resTy ts}
+    {as₂ : MatchArms (HVar QVal) (HLabel Cont) HFn retTy resTy ts}
+    (hsim : MatchArms.Sim VarRel LabelSim (FnOk Γ) as₁ as₂) :
+    ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+      {Q : Post resTy} {R : Post retTy} {A : AbortPost}
+      {v : ValTagged ts} {xv : Tup (Arg QVal) (HareTy.toQbeTysTagged ts)}
+      {k : HVar QVal resTy → QExpr QVal Cont rs}
+      {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+      ListRel (DeferSim Γ Qret X) dsH dsT →
+      ValRelTagged ts v (vals xv) →
+      (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
+      (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+      (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+      MatchArms.Wp dsH Q R A v as₁ m →
+      LeanQbe.T.wp Γ Qret X (compileMatchArms dsT k retK xv as₂) m :=
+  sim_toT_wp_all.2.2.2.1 hsim
+
+/-- Exhaustive `switch` case dispatch soundness. -/
+theorem SwitchCases.Sim.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
+    {retTy scrutTy resTy : HareTy}
+    {cs₁ : SwitchCases Val Label FnSpec retTy scrutTy resTy}
+    {cs₂ : SwitchCases (HVar QVal) (HLabel Cont) HFn retTy scrutTy resTy}
+    (hsim : SwitchCases.Sim VarRel LabelSim (FnOk Γ) cs₁ cs₂) :
+    ∀ {dsH : List DeferWp} {dsT : List (QExpr QVal Cont rs → QExpr QVal Cont rs)}
+      {Q : Post resTy} {R : Post retTy} {A : AbortPost}
+      {v : Val scrutTy} {xv : HVar QVal scrutTy}
+      {k : HVar QVal resTy → QExpr QVal Cont rs}
+      {retK : HVar QVal retTy → QExpr QVal Cont rs} {m : Mem 64},
+      ListRel (DeferSim Γ Qret X) dsH dsT →
+      VarRel scrutTy v xv →
+      (∀ r xr m', VarRel resTy r xr → Q r m' → LeanQbe.T.wp Γ Qret X (k xr) m') →
+      (∀ rv x m', VarRel retTy rv x → R rv m' → LeanQbe.T.wp Γ Qret X (retK x) m') →
+      (∀ a m', A a m' → X hareAbortSym [qi32] (a.code, ()) m') →
+      SwitchCases.Wp dsH Q R A v cs₁ m →
+      LeanQbe.T.wp Γ Qret X (compileSwitchCases dsT k retK xv cs₂) m :=
+  sim_toT_wp_all.2.2.2.2 hsim
 
 /-- Public alias for `Expr.Sim.toT_wp`. -/
 theorem Expr.toT_wp {Γ : Env} {rs : List Ty} {Qret : QPost rs} {X : XPost}
@@ -636,7 +797,8 @@ private theorem module_toT_walk {exports : List FnSig} {FsAll : List AnyHareSpec
           | zero =>
               cases hget
               obtain ⟨args, P, E, hrel, hS, hP, hE⟩ := hspec
-              simp only [Nat.add_zero, Module.fnBody, ↓reduceIte]
+              rw [Nat.add_zero]; dsimp only [Module.fnBody]
+              simp only [↓reduceIte, and_self, ↓reduceDIte]
               have hxs : TRel VarRel args (splitArgTup _ (tupVarsToArgs xs)) :=
                 trel_splitArgTup_of_valRelList (by rwa [vals_tupVarsToArgs])
               exact (hb LabelSim args _ hxs).toT_wp .nil

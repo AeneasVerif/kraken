@@ -25,6 +25,7 @@ Core PHOAS with:
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
@@ -43,6 +44,8 @@ def errOverflow : HareTy := .alias "overflow" (.err .void)
 /-- Supported radix predicate: base `2`, `8`, `10`, or `16`. -/
 def strconvValidBase (base : UInt8) : Bool :=
   base == 2 || base == 8 || base == 10 || base == 16
+
+noncomputable section
 
 /-- Parse one ASCII byte in base `base` (`'0'..'9'`, `'A'..'F'`, `'a'..'f'`), requiring `< base`. -/
 def strconvDigit? (base : Nat) (c : UInt8) : Option Nat :=
@@ -164,13 +167,13 @@ def strconvFmtPure (dstLen : Nat) (isNeg : Bool) (mag : Nat) (base : UInt8) :
     else .ok out.length out
 
 /-- Strict lowercase digit predicate `< base`. -/
-def strconvIsCanonDigit (base : Nat) (c : UInt8) : Bool :=
+private def strconvIsCanonDigit (base : Nat) (c : UInt8) : Bool :=
   match strconvDigit? base c with
   | some d => strconvDigitChar d == c
   | none => false
 
 /-- Strict canonical magnitude byte list predicate (`"0"` or non-zero leading lowercase digits). -/
-def strconvIsCanonicalMag (base : Nat) : List UInt8 → Bool
+private def strconvIsCanonicalMag (base : Nat) : List UInt8 → Bool
   | [] => false
   | [c] => strconvIsCanonDigit base c
   | c0 :: rest =>
@@ -179,12 +182,14 @@ def strconvIsCanonicalMag (base : Nat) : List UInt8 → Bool
       | none => false
 
 /-- Strict canonical signed byte list predicate (optional `'-'` iff non-`"0"`, never `'+'`). -/
-def strconvIsCanonicalSigned (base : Nat) : List UInt8 → Bool
+private def strconvIsCanonicalSigned (base : Nat) : List UInt8 → Bool
   | 45 :: rest =>
       match rest with
       | [48] => false
       | _ => strconvIsCanonicalMag base rest
   | bs => strconvIsCanonicalMag base bs
+
+end
 
 /-! ## 2. Pure Round-Trip & Strict Canonicality Theorems (`<= std3`) -/
 
@@ -211,27 +216,27 @@ theorem strconvDigit_lt {base : Nat} {c : UInt8} {d : Nat}
         by_cases hdb : c.toNat - 87 < base <;> simp [hdb] at hd <;> omega
       · simp [h1, h2, h3] at hd
 
-theorem strconvDigit_char {base d : Nat} (hd : d < base) (h16 : d < 16) :
+private theorem strconvDigit_char {base d : Nat} (hd : d < base) (h16 : d < 16) :
     strconvDigit? base (strconvDigitChar d) = some d := by
   unfold strconvDigit? strconvDigitChar
   rw [Nat.mod_eq_of_lt h16]
   by_cases hlt : d < 10
   · simp only [hlt, ↓reduceIte]
     have hbyte : (UInt8.ofNat (48 + d)).toNat = 48 + d := by
-      simp only [UInt8.toNat_ofNat']; omega
+      rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
     rw [hbyte]
     have hr : 48 ≤ 48 + d ∧ 48 + d ≤ 57 := by omega
     simp only [hr, and_self, ↓reduceIte, Nat.add_sub_cancel_left, hd]
   · simp only [hlt, ↓reduceIte]
     have hbyte : (UInt8.ofNat (87 + d)).toNat = 87 + d := by
-      simp only [UInt8.toNat_ofNat']; omega
+      rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]
     rw [hbyte]
     have h1 : ¬ (48 ≤ 87 + d ∧ 87 + d ≤ 57) := by omega
     have h2 : ¬ (65 ≤ 87 + d ∧ 87 + d ≤ 70) := by omega
     have h3 : 97 ≤ 87 + d ∧ 87 + d ≤ 102 := by omega
     simp only [h1, ↓reduceIte, h2, h3, and_self, Nat.add_sub_cancel_left, hd]
 
-theorem strconvParseDigits_append (base : Nat) (xs ys : List UInt8) (acc : Nat) :
+private theorem strconvParseDigits_append (base : Nat) (xs ys : List UInt8) (acc : Nat) :
     strconvParseDigits? base (xs ++ ys) acc =
       match strconvParseDigits? base xs acc with
       | none => none
@@ -282,7 +287,7 @@ theorem strconvFormatMag_length_le {base n k : Nat} (hb : 2 ≤ base) (hn : n < 
             simp only [hb, ↓reduceDIte, hq0, ↓reduceIte, List.length_reverse] at ihq
             omega
 
-theorem strconvFormatMagAux_getElem {base : Nat} (hb : 2 ≤ base) (n k : Nat)
+private theorem strconvFormatMagAux_getElem {base : Nat} (hb : 2 ≤ base) (n k : Nat)
     (hk : k < (strconvFormatMagAux base hb n).length) :
     (strconvFormatMagAux base hb n)[k]'hk = strconvDigitChar ((n / base ^ k) % base) := by
   induction k generalizing n with
@@ -328,7 +333,7 @@ theorem strconvFormatMag_getElem {base n k : Nat} (hb : 2 ≤ base)
           ((strconvFormatMagAux base hb n).length - 1 - k) = k := by omega
     simpa only [hidx] using strconvFormatMagAux_getElem hb n k hk
 
-theorem strconvParseDigits_formatMagAux {base : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16)
+private theorem strconvParseDigits_formatMagAux {base : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16)
     (n : Nat) :
     strconvParseDigits? base (strconvFormatMagAux base hb n).reverse 0 = some n := by
   induction n using Nat.strongRecOn with
@@ -343,7 +348,7 @@ theorem strconvParseDigits_formatMagAux {base : Nat} (hb : 2 ≤ base) (hb16 : b
         simp only [strconvParseDigits?, strconvDigit_char hmod (by omega), Option.some.injEq]
         rw [Nat.div_add_mod']
 
-theorem strconvParseDigits_formatMag {base n : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16) :
+private theorem strconvParseDigits_formatMag {base n : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16) :
     strconvParseDigits? base (strconvFormatMag base n) 0 = some n := by
   unfold strconvFormatMag
   simp only [hb, ↓reduceDIte]
@@ -402,19 +407,20 @@ private theorem strconvParseDigits_mono {base : Nat} (hb : 2 ≤ base) :
               _ ≤ a * base + d := Nat.le_add_right _ _
           exact Nat.le_trans hgrow hrec
 
-theorem strconvParseLimit_ok_iff_acc {base limit : Nat} (hb : 2 ≤ base) (bs : List UInt8)
+private theorem strconvParseLimit_ok_iff_acc {base limit : Nat} (hb : 2 ≤ base) (bs : List UInt8)
     (acc v : Nat) (hacc : acc ≤ limit) :
     strconvParseLimitAux base limit bs acc = .ok v ↔
       strconvParseDigits? base bs acc = some v ∧ v ≤ limit := by
   induction bs generalizing acc with
   | nil =>
-      simp only [strconvParseLimitAux, strconvParseDigits?, Option.some.injEq,
+      dsimp only [strconvParseLimitAux, strconvParseDigits?]
+      simp only [Option.some.injEq,
         StrconvParseResult.ok.injEq]
       constructor
       · intro h; exact ⟨h, h ▸ hacc⟩
       · intro ⟨h, _⟩; exact h
   | cons b tl ih =>
-      simp only [strconvParseLimitAux, strconvParseDigits?]
+      dsimp only [strconvParseLimitAux, strconvParseDigits?]
       cases hd : strconvDigit? base b with
       | none =>
           simp only
@@ -481,7 +487,9 @@ private theorem bv_toInt_neg_of_lt_zero {w : Nat} (hw : 1 ≤ w) (v : BitVec w)
   have hpowZ : (2 ^ w : Int) = 2 * (2 ^ (w - 1) : Nat) := by exact_mod_cast hpow
   rw [hpow] at hltBV hge hsub
   rw [hpowZ] at htoInt
+  have hHpos : 0 < 2 ^ (w - 1) := Nat.two_pow_pos _
   generalize hHeq : (2 ^ (w - 1) : Nat) = H at *
+  clear hHeq hpow hpowZ hlt hw
   omega
 
 private theorem bv_ofNat_neg_toInt {w : Nat} (hw : 1 ≤ w) (mag : Nat)
@@ -516,7 +524,7 @@ private theorem bv_toInt_nonneg_of_ge_zero {w : Nat} (hw : 1 ≤ w) (v : BitVec 
   generalize hHeq : (2 ^ (w - 1) : Nat) = H at *
   refine ⟨by omega, by omega, by simp⟩
 
-theorem strconvFormatMag_head_ne_45 {base n : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16) :
+private theorem strconvFormatMag_head_ne_45 {base n : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16) :
     (strconvFormatMag base n).head? ≠ some 45 ∧ (strconvFormatMag base n).head? ≠ some 43 := by
   have hok := strconvParseDigits_formatMag hb hb16 (n := n)
   cases h : strconvFormatMag base n with
@@ -608,7 +616,7 @@ theorem strconvFormatMagAux_ne {base : Nat} (hb : 2 ≤ base) {n : Nat} (hn : n 
   conv => lhs; unfold strconvFormatMagAux
   simp [hn]
 
-theorem strconvFormatMag_of_canonical {base : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16)
+private theorem strconvFormatMag_of_canonical {base : Nat} (hb : 2 ≤ base) (hb16 : base ≤ 16)
     (bs : List UInt8) (n : Nat) (hcan : strconvIsCanonicalMag base bs = true)
     (hp : strconvParseDigits? base bs 0 = some n) :
     strconvFormatMag base n = bs := by
@@ -725,7 +733,7 @@ theorem strconvFormatMag_of_canonical {base : Nat} (hb : 2 ≤ base) (hb16 : bas
         rw [Nat.add_comm, Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hdigB.1]
       rw [hdiv, hmod, hchB, List.reverse_cons, ihPref]
 
-theorem strconvFormatU_of_parseU {w : Nat} (_hw : 1 ≤ w) (bs : List UInt8) {base : UInt8}
+private theorem strconvFormatU_of_parseU {w : Nat} (_hw : 1 ≤ w) (bs : List UInt8) {base : UInt8}
     {v : BitVec w} (hcan : strconvIsCanonicalMag base.toNat bs = true)
     (hp : strconvParseU w bs base = .ok v) :
     strconvFormatMag base.toNat v.toNat = bs := by
@@ -751,7 +759,7 @@ theorem strconvFormatU_of_parseU {w : Nat} (_hw : 1 ≤ w) (bs : List UInt8) {ba
             exact strconvFormatMag_of_canonical hbnds.1 hbnds.2 bs val hcan hdig
   · simp [hb] at hp
 
-theorem strconvFormatI_of_parseI {w : Nat} (hw : 1 ≤ w) (bs : List UInt8) {base : UInt8}
+private theorem strconvFormatI_of_parseI {w : Nat} (hw : 1 ≤ w) (bs : List UInt8) {base : UInt8}
     {v : BitVec w} (hcan : strconvIsCanonicalSigned base.toNat bs = true)
     (hp : strconvParseI w bs base = .ok v) :
     strconvFormatMagSigned (decide (v.toInt < 0)) base.toNat v.toInt.natAbs = bs := by
@@ -1127,6 +1135,8 @@ def strconvMod : ClosedModule strconvExports :=
 /-- Compiled QBE `LeanQbe.T.Module` for `strconvMod`. -/
 def strconvTMod : LeanQbe.T.Module := strconvMod.toT
 
+noncomputable section
+
 /-- Specification of internal `strconv_parse_mag`. -/
 def strconvParseMagSpec : FnSpec [.slice .u8, .size, .u8, .u64] StrconvU64RetTy :=
   fun (s, start, base, limit, ()) m Q _ =>
@@ -1218,6 +1228,7 @@ abbrev strconvSpecs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) strconvExports
   , strconvI32tosSpec
   , () )
 
+end
 end
 
 end LeanQbe.T.Frontend.Hare.Std

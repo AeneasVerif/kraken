@@ -840,35 +840,39 @@ public theorem b32EncodedLenCore_wp {retTy : HareTy} (usePad : Bool) (n : BitVec
 /-! ### 3d. Block-Split Pure Lemmas -/
 
 /-- Decode `q` full 4-char Base64 blocks at the front of `s`. -/
-@[expose] public def b64DecodeFull (isUrl : Bool) : Nat → List UInt8 → Option (List UInt8)
+public noncomputable def b64DecodeFull (isUrl : Bool) :
+    Nat → List UInt8 → Option (List UInt8)
   | 0, _ => some []
   | q + 1, a0 :: a1 :: a2 :: a3 :: rest =>
-      match b64DecodeChar isUrl a0, b64DecodeChar isUrl a1,
-          b64DecodeChar isUrl a2, b64DecodeChar isUrl a3,
-          b64DecodeFull isUrl q rest with
-      | some v0, some v1, some v2, some v3, some tl =>
-          some (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16) ::
-            UInt8.ofNat (v1.toNat % 16 * 16 + v2.toNat / 4) ::
-            UInt8.ofNat (v2.toNat % 4 * 64 + v3.toNat) :: tl)
-      | _, _, _, _, _ => none
+      (b64DecodeChar isUrl a0).bind fun v0 =>
+      (b64DecodeChar isUrl a1).bind fun v1 =>
+      (b64DecodeChar isUrl a2).bind fun v2 =>
+      (b64DecodeChar isUrl a3).bind fun v3 =>
+      (b64DecodeFull isUrl q rest).bind fun tl =>
+      some (UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16) ::
+        UInt8.ofNat (v1.toNat % 16 * 16 + v2.toNat / 4) ::
+        UInt8.ofNat (v2.toNat % 4 * 64 + v3.toNat) :: tl)
   | _, _ => none
 
 /-- Decode `q` full 8-char Base32 blocks at the front of `s`. -/
-@[expose] public def b32DecodeFull (isHex : Bool) : Nat → List UInt8 → Option (List UInt8)
+public noncomputable def b32DecodeFull (isHex : Bool) :
+    Nat → List UInt8 → Option (List UInt8)
   | 0, _ => some []
   | q + 1, a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest =>
-      match b32DecodeChar isHex a0, b32DecodeChar isHex a1,
-          b32DecodeChar isHex a2, b32DecodeChar isHex a3,
-          b32DecodeChar isHex a4, b32DecodeChar isHex a5,
-          b32DecodeChar isHex a6, b32DecodeChar isHex a7,
-          b32DecodeFull isHex q rest with
-      | some v0, some v1, some v2, some v3, some v4, some v5, some v6, some v7, some tl =>
-          some (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4) ::
-            UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) ::
-            UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2) ::
-            UInt8.ofNat (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) ::
-            UInt8.ofNat (v6.toNat % 8 * 32 + v7.toNat) :: tl)
-      | _, _, _, _, _, _, _, _, _ => none
+      (b32DecodeChar isHex a0).bind fun v0 =>
+      (b32DecodeChar isHex a1).bind fun v1 =>
+      (b32DecodeChar isHex a2).bind fun v2 =>
+      (b32DecodeChar isHex a3).bind fun v3 =>
+      (b32DecodeChar isHex a4).bind fun v4 =>
+      (b32DecodeChar isHex a5).bind fun v5 =>
+      (b32DecodeChar isHex a6).bind fun v6 =>
+      (b32DecodeChar isHex a7).bind fun v7 =>
+      (b32DecodeFull isHex q rest).bind fun tl =>
+      some (UInt8.ofNat (v0.toNat * 8 + v1.toNat / 4) ::
+        UInt8.ofNat (v1.toNat % 4 * 64 + v2.toNat * 2 + v3.toNat / 16) ::
+        UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2) ::
+        UInt8.ofNat (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) ::
+        UInt8.ofNat (v6.toNat % 8 * 32 + v7.toNat) :: tl)
   | _, _ => none
 
 private theorem b64DecodeFull_succ_eq_some (isUrl : Bool) (q : Nat)
@@ -883,26 +887,13 @@ private theorem b64DecodeFull_succ_eq_some (isUrl : Bool) (q : Nat)
         full = UInt8.ofNat (v0.toNat * 4 + v1.toNat / 16) ::
           UInt8.ofNat (v1.toNat % 16 * 16 + v2.toNat / 4) ::
           UInt8.ofNat (v2.toNat % 4 * 64 + v3.toNat) :: tl := by
+  dsimp only [b64DecodeFull]
+  simp only [Option.bind_eq_some_iff, Option.some.injEq]
   constructor
-  · intro h
-    dsimp only [b64DecodeFull] at h
-    cases h0 : b64DecodeChar isUrl a0 with
-    | none => rw [h0] at h; cases h
-    | some v0 => cases h1 : b64DecodeChar isUrl a1 with
-      | none => rw [h0, h1] at h; cases h
-      | some v1 => cases h2 : b64DecodeChar isUrl a2 with
-        | none => rw [h0, h1, h2] at h; cases h
-        | some v2 => cases h3 : b64DecodeChar isUrl a3 with
-          | none => rw [h0, h1, h2, h3] at h; cases h
-          | some v3 => cases hr : b64DecodeFull isUrl q rest with
-            | none => rw [h0, h1, h2, h3, hr] at h; cases h
-            | some tl =>
-                rw [h0, h1, h2, h3, hr] at h; dsimp only at h
-                cases h
-                exact ⟨v0, v1, v2, v3, tl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · rintro ⟨v0, h0, v1, h1, v2, h2, v3, h3, tl, hr, rfl⟩
+    exact ⟨v0, v1, v2, v3, tl, h0, h1, h2, h3, hr, rfl⟩
   · rintro ⟨v0, v1, v2, v3, tl, h0, h1, h2, h3, hr, rfl⟩
-    dsimp only [b64DecodeFull]
-    rw [h0, h1, h2, h3, hr]
+    exact ⟨v0, h0, v1, h1, v2, h2, v3, h3, tl, hr, rfl⟩
 
 private theorem b64DecodeFull_succ_isSome_iff (isUrl : Bool) (q : Nat)
     (a0 a1 a2 a3 : UInt8) (rest : List UInt8) :
@@ -946,35 +937,13 @@ private theorem b32DecodeFull_succ_eq_some (isHex : Bool) (q : Nat)
           UInt8.ofNat (v3.toNat % 16 * 16 + v4.toNat / 2) ::
           UInt8.ofNat (v4.toNat % 2 * 128 + v5.toNat * 4 + v6.toNat / 8) ::
           UInt8.ofNat (v6.toNat % 8 * 32 + v7.toNat) :: tl := by
+  dsimp only [b32DecodeFull]
+  simp only [Option.bind_eq_some_iff, Option.some.injEq]
   constructor
-  · intro h
-    dsimp only [b32DecodeFull] at h
-    cases h0 : b32DecodeChar isHex a0 with
-    | none => rw [h0] at h; cases h
-    | some v0 => cases h1 : b32DecodeChar isHex a1 with
-      | none => rw [h0, h1] at h; cases h
-      | some v1 => cases h2 : b32DecodeChar isHex a2 with
-        | none => rw [h0, h1, h2] at h; cases h
-        | some v2 => cases h3 : b32DecodeChar isHex a3 with
-          | none => rw [h0, h1, h2, h3] at h; cases h
-          | some v3 => cases h4 : b32DecodeChar isHex a4 with
-            | none => rw [h0, h1, h2, h3, h4] at h; cases h
-            | some v4 => cases h5 : b32DecodeChar isHex a5 with
-              | none => rw [h0, h1, h2, h3, h4, h5] at h; cases h
-              | some v5 => cases h6 : b32DecodeChar isHex a6 with
-                | none => rw [h0, h1, h2, h3, h4, h5, h6] at h; cases h
-                | some v6 => cases h7 : b32DecodeChar isHex a7 with
-                  | none => rw [h0, h1, h2, h3, h4, h5, h6, h7] at h; cases h
-                  | some v7 => cases hr : b32DecodeFull isHex q rest with
-                    | none => rw [h0, h1, h2, h3, h4, h5, h6, h7, hr] at h; cases h
-                    | some tl =>
-                        rw [h0, h1, h2, h3, h4, h5, h6, h7, hr] at h; dsimp only at h
-                        cases h
-                        exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, tl,
-                          rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  · rintro ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, v7, h7, tl, hr, rfl⟩
+    exact ⟨v0, v1, v2, v3, v4, v5, v6, v7, tl, h0, h1, h2, h3, h4, h5, h6, h7, hr, rfl⟩
   · rintro ⟨v0, v1, v2, v3, v4, v5, v6, v7, tl, h0, h1, h2, h3, h4, h5, h6, h7, hr, rfl⟩
-    dsimp only [b32DecodeFull]
-    rw [h0, h1, h2, h3, h4, h5, h6, h7, hr]
+    exact ⟨v0, h0, v1, h1, v2, h2, v3, h3, v4, h4, v5, h5, v6, h6, v7, h7, tl, hr, rfl⟩
 
 private theorem b32DecodeFull_succ_isSome_iff (isHex : Bool) (q : Nat)
     (a0 a1 a2 a3 a4 a5 a6 a7 : UInt8) (rest : List UInt8) :
@@ -1110,6 +1079,51 @@ public theorem b32DecodeFull_isSome_iff (isHex : Bool) (q : Nat) (s : List UInt8
         simp only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] at hS
         exact hS
 
+private theorem getElem_cons4 {α : Type} (a0 a1 a2 a3 : α) (rest : List α)
+    {i r : Nat} (h : 4 * i + r < rest.length)
+    {h' : 4 * (i + 1) + r < (a0 :: a1 :: a2 :: a3 :: rest).length} :
+    (a0 :: a1 :: a2 :: a3 :: rest)[4 * (i + 1) + r]'h' = rest[4 * i + r]'h := by
+  have heq : 4 * (i + 1) + r = (4 * i + r) + 1 + 1 + 1 + 1 := by
+    rw [Nat.mul_add, Nat.add_right_comm]
+  simp only [heq, List.getElem_cons_succ]
+
+private theorem getElem_cons3 {α : Type} (b0 b1 b2 : α) (rest : List α)
+    {i r : Nat} (h : 3 * i + r < rest.length)
+    {h' : 3 * (i + 1) + r < (b0 :: b1 :: b2 :: rest).length} :
+    (b0 :: b1 :: b2 :: rest)[3 * (i + 1) + r]'h' = rest[3 * i + r]'h := by
+  have heq : 3 * (i + 1) + r = (3 * i + r) + 1 + 1 + 1 := by
+    rw [Nat.mul_add, Nat.add_right_comm]
+  simp only [heq, List.getElem_cons_succ]
+
+private theorem getElem_cons8 {α : Type} (a0 a1 a2 a3 a4 a5 a6 a7 : α) (rest : List α)
+    {i r : Nat} (h : 8 * i + r < rest.length)
+    {h' : 8 * (i + 1) + r < (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest).length} :
+    (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest)[8 * (i + 1) + r]'h' =
+      rest[8 * i + r]'h := by
+  have heq : 8 * (i + 1) + r = (8 * i + r) + 1 + 1 + 1 + 1 + 1 + 1 + 1 + 1 := by
+    rw [Nat.mul_add, Nat.add_right_comm]
+  simp only [heq, List.getElem_cons_succ]
+
+private theorem getElem_cons5 {α : Type} (b0 b1 b2 b3 b4 : α) (rest : List α)
+    {i r : Nat} (h : 5 * i + r < rest.length)
+    {h' : 5 * (i + 1) + r < (b0 :: b1 :: b2 :: b3 :: b4 :: rest).length} :
+    (b0 :: b1 :: b2 :: b3 :: b4 :: rest)[5 * (i + 1) + r]'h' = rest[5 * i + r]'h := by
+  have heq : 5 * (i + 1) + r = (5 * i + r) + 1 + 1 + 1 + 1 + 1 := by
+    rw [Nat.mul_add, Nat.add_right_comm]
+  simp only [heq, List.getElem_cons_succ]
+
+private theorem lt_add_of_lt_3 {x n : Nat} (k : Nat) (hk : k ≤ 3) (h : x + 3 < n) :
+    x + k < n := Nat.lt_of_le_of_lt (Nat.add_le_add_left hk x) h
+
+private theorem lt_add_of_lt_2 {x n : Nat} (k : Nat) (hk : k ≤ 2) (h : x + 2 < n) :
+    x + k < n := Nat.lt_of_le_of_lt (Nat.add_le_add_left hk x) h
+
+private theorem lt_add_of_lt_7 {x n : Nat} (k : Nat) (hk : k ≤ 7) (h : x + 7 < n) :
+    x + k < n := Nat.lt_of_le_of_lt (Nat.add_le_add_left hk x) h
+
+private theorem lt_add_of_lt_4 {x n : Nat} (k : Nat) (hk : k ≤ 4) (h : x + 4 < n) :
+    x + k < n := Nat.lt_of_le_of_lt (Nat.add_le_add_left hk x) h
+
 public theorem b64DecodeFull_getBlock (isUrl : Bool) (q : Nat) (s full : List UInt8)
     (h : b64DecodeFull isUrl q s = some full) {i : Nat} (hi : i < q) :
     ∃ (hiS : 4 * i + 3 < s.length) (hiF : 3 * i + 2 < full.length) (v0 v1 v2 v3 : UInt8),
@@ -1123,27 +1137,34 @@ public theorem b64DecodeFull_getBlock (isUrl : Bool) (q : Nat) (s full : List UI
   induction q generalizing s full i with
   | zero => cases hi
   | succ q ih =>
-      rcases s with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, rest⟩⟩⟩⟩ <;>
-        try (dsimp only [b64DecodeFull] at h; cases h)
-      obtain ⟨v0, v1, v2, v3, tl, h0, h1, h2, h3, hr, rfl⟩ :=
-        (b64DecodeFull_succ_eq_some isUrl q a0 a1 a2 a3 rest full).mp h
-      cases i with
-      | zero =>
-          exact ⟨by simp only [List.length_cons]; omega, by simp only [List.length_cons]; omega,
-            v0, v1, v2, v3, h0, h1, h2, h3, rfl, rfl, rfl⟩
-      | succ i' =>
-          obtain ⟨hiS, hiF, w0, w1, w2, w3, hw0, hw1, hw2, hw3, he0, he1, he2⟩ :=
-            ih rest tl hr (i := i') (by omega)
-          refine ⟨by simp only [List.length_cons]; omega,
-            by simp only [List.length_cons]; omega, w0, w1, w2, w3, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            simp only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ]
-          · exact hw0
-          · exact hw1
-          · exact hw2
-          · exact hw3
-          · exact he0
-          · exact he1
-          · exact he2
+      match s, h with
+      | a0 :: a1 :: a2 :: a3 :: rest, h =>
+          obtain ⟨v0, v1, v2, v3, tl, h0, h1, h2, h3, hr, rfl⟩ :=
+            (b64DecodeFull_succ_eq_some isUrl q a0 a1 a2 a3 rest full).mp h
+          cases i with
+          | zero =>
+              exact ⟨Nat.add_lt_add_right (Nat.zero_lt_succ _) 3,
+                Nat.add_lt_add_right (Nat.zero_lt_succ _) 2,
+                v0, v1, v2, v3, h0, h1, h2, h3, rfl, rfl, rfl⟩
+          | succ i' =>
+              obtain ⟨hiS, hiF, w0, w1, w2, w3, hw0, hw1, hw2, hw3, he0, he1, he2⟩ :=
+                ih rest tl hr (Nat.lt_of_succ_lt_succ hi)
+              have hiS' : 4 * (i' + 1) + 3 < (a0 :: a1 :: a2 :: a3 :: rest).length := by
+                rw [Nat.mul_add, Nat.add_right_comm]; exact Nat.add_lt_add_right hiS 4
+              have hiF' : 3 * (i' + 1) + 2 < tl.length + 3 := by
+                rw [Nat.mul_add, Nat.add_right_comm]; exact Nat.add_lt_add_right hiF 3
+              refine ⟨hiS', hiF', w0, w1, w2, w3, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+              · rw [← hw0]; exact congrArg _ (getElem_cons4 a0 a1 a2 a3 rest (r := 0)
+                  (lt_add_of_lt_3 0 (by decide) hiS))
+              · rw [← hw1]; exact congrArg _ (getElem_cons4 a0 a1 a2 a3 rest
+                  (lt_add_of_lt_3 1 (by decide) hiS))
+              · rw [← hw2]; exact congrArg _ (getElem_cons4 a0 a1 a2 a3 rest
+                  (lt_add_of_lt_3 2 (by decide) hiS))
+              · rw [← hw3]; exact congrArg _ (getElem_cons4 a0 a1 a2 a3 rest hiS)
+              · rw [← he0]; exact getElem_cons3 _ _ _ tl (r := 0)
+                  (lt_add_of_lt_2 0 (by decide) hiF)
+              · rw [← he1]; exact getElem_cons3 _ _ _ tl (lt_add_of_lt_2 1 (by decide) hiF)
+              · rw [← he2]; exact getElem_cons3 _ _ _ tl hiF
 
 public theorem b32DecodeFull_getBlock (isHex : Bool) (q : Nat) (s full : List UInt8)
     (h : b32DecodeFull isHex q s = some full) {i : Nat} (hi : i < q) :
@@ -1165,36 +1186,48 @@ public theorem b32DecodeFull_getBlock (isHex : Bool) (q : Nat) (s full : List UI
   induction q generalizing s full i with
   | zero => cases hi
   | succ q ih =>
-      rcases s with
-        _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | ⟨a5, _ | ⟨a6, _ | ⟨a7, rest⟩⟩⟩⟩⟩⟩⟩⟩ <;>
-        try (dsimp only [b32DecodeFull] at h; cases h)
-      obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, tl, h0, h1, h2, h3, h4, h5, h6, h7, hr, rfl⟩ :=
-        (b32DecodeFull_succ_eq_some isHex q a0 a1 a2 a3 a4 a5 a6 a7 rest full).mp h
-      cases i with
-      | zero =>
-          exact ⟨by simp only [List.length_cons]; omega, by simp only [List.length_cons]; omega,
-            v0, v1, v2, v3, v4, v5, v6, v7, h0, h1, h2, h3, h4, h5, h6, h7, rfl, rfl, rfl, rfl, rfl⟩
-      | succ i' =>
-          obtain ⟨hiS, hiF, w0, w1, w2, w3, w4, w5, w6, w7,
-            hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7, he0, he1, he2, he3, he4⟩ :=
-            ih rest tl hr (i := i') (by omega)
-          refine ⟨by simp only [List.length_cons]; omega,
-            by simp only [List.length_cons]; omega,
-            w0, w1, w2, w3, w4, w5, w6, w7,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw0
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw1
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw2
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw3
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw4
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw5
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw6
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using hw7
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using he0
-          · simpa only [Nat.mul_add, List.getElem_cons_succ] using he1
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using he2
-          · simpa only [Nat.mul_add, List.getElem_cons_succ] using he3
-          · simpa only [Nat.mul_add, Nat.add_assoc, List.getElem_cons_succ] using he4
+      match s, h with
+      | a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest, h =>
+          obtain ⟨v0, v1, v2, v3, v4, v5, v6, v7, tl, h0, h1, h2, h3, h4, h5, h6, h7, hr, rfl⟩ :=
+            (b32DecodeFull_succ_eq_some isHex q a0 a1 a2 a3 a4 a5 a6 a7 rest full).mp h
+          cases i with
+          | zero =>
+              exact ⟨Nat.add_lt_add_right (Nat.zero_lt_succ _) 7,
+                Nat.add_lt_add_right (Nat.zero_lt_succ _) 4,
+                v0, v1, v2, v3, v4, v5, v6, v7,
+                h0, h1, h2, h3, h4, h5, h6, h7, rfl, rfl, rfl, rfl, rfl⟩
+          | succ i' =>
+              obtain ⟨hiS, hiF, w0, w1, w2, w3, w4, w5, w6, w7,
+                hw0, hw1, hw2, hw3, hw4, hw5, hw6, hw7, he0, he1, he2, he3, he4⟩ :=
+                ih rest tl hr (Nat.lt_of_succ_lt_succ hi)
+              have hiS' : 8 * (i' + 1) + 7 <
+                  (a0 :: a1 :: a2 :: a3 :: a4 :: a5 :: a6 :: a7 :: rest).length := by
+                rw [Nat.mul_add, Nat.add_right_comm]; exact Nat.add_lt_add_right hiS 8
+              have hiF' : 5 * (i' + 1) + 4 < tl.length + 5 := by
+                rw [Nat.mul_add, Nat.add_right_comm]; exact Nat.add_lt_add_right hiF 5
+              refine ⟨hiS', hiF', w0, w1, w2, w3, w4, w5, w6, w7,
+                ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+              · rw [← hw0]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest (r := 0)
+                  (lt_add_of_lt_7 0 (by decide) hiS))
+              · rw [← hw1]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 1 (by decide) hiS))
+              · rw [← hw2]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 2 (by decide) hiS))
+              · rw [← hw3]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 3 (by decide) hiS))
+              · rw [← hw4]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 4 (by decide) hiS))
+              · rw [← hw5]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 5 (by decide) hiS))
+              · rw [← hw6]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest
+                  (lt_add_of_lt_7 6 (by decide) hiS))
+              · rw [← hw7]; exact congrArg _ (getElem_cons8 a0 a1 a2 a3 a4 a5 a6 a7 rest hiS)
+              · rw [← he0]; exact getElem_cons5 _ _ _ _ _ tl (r := 0)
+                  (lt_add_of_lt_4 0 (by decide) hiF)
+              · rw [← he1]; exact getElem_cons5 _ _ _ _ _ tl (lt_add_of_lt_4 1 (by decide) hiF)
+              · rw [← he2]; exact getElem_cons5 _ _ _ _ _ tl (lt_add_of_lt_4 2 (by decide) hiF)
+              · rw [← he3]; exact getElem_cons5 _ _ _ _ _ tl (lt_add_of_lt_4 3 (by decide) hiF)
+              · rw [← he4]; exact getElem_cons5 _ _ _ _ _ tl hiF
 
 public theorem b64DecodeBytes_split (isUrl usePad : Bool) (s : List UInt8)
     (hne : s ≠ []) (hv : if usePad then s.length % 4 = 0 else s.length % 4 ≠ 1) :
