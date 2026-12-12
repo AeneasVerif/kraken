@@ -299,14 +299,14 @@ private theorem stepCoreSliceFn_idle (inp : CoreSliceIn.qtype.interp)
   apply hQ
   have hZ : ∀ x : BitVec 1, (0#1 &&& x) = 0#1 := by decide
   have hO : ∀ x : BitVec 1,
-      (1#1 &&& (BitVec.ofBool ((0#1 : BitVec 1) == 0#1) ||| x)) = 1#1 := by decide
+      ((BitVec.ofBool ((0#1 : BitVec 1) == 0#1) &&& 1#1) ||| x) = 1#1 := by decide
   have hCTk0 : coreTick = 0#1 := by
     have h : coreTick = (qget(inp.tick_aclk) &&& qget(pcOut.core_clk_en)) := hCTk
     rw [h, hTkA]; exact hZ _
   have hCRstn1 : coreRstn = 1#1 := by
     have h : coreRstn =
-        (qget(inp.reset_n) &&& (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) :=
-      hCRstn
+        ((BitVec.ofBool (qget(inp.a_restart) == 0#1) &&& qget(inp.reset_n)) |||
+          qget(inp.cmatpg)) := hCRstn
     rw [h, hRstN, hARst]; exact hO _
   clear hCTk; subst hCTk0
   clear hCRstn; subst hCRstn1
@@ -414,7 +414,7 @@ private theorem stepHostAxilTailFn_idle (inp : HostAxilTailIn.qtype.interp)
     qBind fun memIn hMemIn => qBind fun periIn hPeriIn =>
     qLet fun mTup hMTup => qFst fun mNext hMNext =>
     qLet fun pTup hPTup => qFst fun pNext hPNext =>
-    qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ =>
     qBind fun out hOut => ?_
   apply hQ
   have hRst0 : rst = 0#1 := by
@@ -660,8 +660,8 @@ private theorem stepCoreSliceFn_host_imem_access (inp : CoreSliceIn.qtype.interp
       rw [h, hPcDis.2.2.2.2.2, hPcInAtpg, hAtpg, BitVec.and_zero]
     have hR1 : coreRstn = 1#1 := by
       have h : coreRstn =
-          (qget(inp.reset_n) &&&
-            (BitVec.ofBool (qget(inp.a_restart) == 0#1) ||| qget(inp.cmatpg))) := hCRstn
+          ((BitVec.ofBool (qget(inp.a_restart) == 0#1) &&& qget(inp.reset_n)) |||
+            qget(inp.cmatpg)) := hCRstn
       rw [h, hRstN, hARst, hAtpg]; rfl
     clear hCTk; subst hTk0
     clear hCRstn; subst hR1
@@ -843,7 +843,7 @@ private theorem stepHostAxilTailFn_bypass (inp : HostAxilTailIn.qtype.interp)
     qBind fun periCfg hPCfg => qBind fun periFilt hPFilt =>
     qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
     qBind fun hclkO hHclk => qSB fun _ => qBind fun aximO hAximO =>
-    qSB fun _ => qBind fun brO hBrO => qBind fun out hOut => ?_
+    qSB fun _ => qSB fun _ => qBind fun brO hBrO => qBind fun out hOut => ?_
   apply hQ
   have hMDis : qget(memCfg.disable_filter) = 1#1 := by rw [hMCfg]; exact hDis
   have hPDis : qget(periCfg.disable_filter) = 1#1 := by rw [hPCfg]; exact hDis
@@ -1091,8 +1091,11 @@ theorem stepBioBdmaOf_sfr_cfginfo_readback
 
 /-- **Top-Level Host IMEM Access & Core Isolation (`stepBioBdmaOf_host_imem_access`, `<= std3`):**
 Whenever core `j : Fin 4` is disabled (`en_sync[j] = 0#1`):
-1. `imem_cmd[j]` drives host `host_mem_addr_sync1`, `host_mem_wdata`, active-low `host_mem_wr_stb`,
-   full 32-bit write mask `wen = 0x00000000`, and chip-enable `cen = !(mem_valid[j] || psel_sync1)`.
+1. The pre-`rbspmux` functional `qImemRam` command bus `imem_cmd[j]` drives host
+   `host_mem_addr_sync1`, `host_mem_wdata`, active-low `host_mem_wr_stb`, full 32-bit write mask
+   `wen = 0x00000000`, and chip-enable `cen = !(mem_valid[j] || psel_sync1)` (reaching the
+   `bioram1kx32` hard macro in functional mode `cmatpg = 0#1 ∧ cmbist = 0#1`, as enforced in
+   `BioBdmaClosedLoop.stepBioBdmaClosedLoop_host_imem_write`).
 2. When `cmatpg = 0#1`, `reset_n = 1#1`, and `a_restart[j] = 0#1`, core `j`'s clock is gated off
    and its entire `1,202`-FF state is preserved identically on every tick. -/
 theorem stepBioBdmaOf_host_imem_access
@@ -1303,7 +1306,9 @@ theorem stepBioBdma_sfr_cfginfo_readback
     st inp hPsel hPaddr hPenable hPwrite
 
 /-- **Concrete Top-Level Host IMEM Access & Core Isolation (`stepBioBdma_host_imem_access`,
-`<= std3`).** -/
+`<= std3`):** Pre-`rbspmux` functional `imem_cmd[j]` forwarding plus core clock-gate isolation
+(for closed-loop `bioram1kx32` writes under `cmatpg = 0#1 ∧ cmbist = 0#1`, see
+`BioBdmaClosedLoop.stepBioBdmaClosedLoop_host_imem_write`). -/
 theorem stepBioBdma_host_imem_access
     (st : BioBdmaState.qtype.interp)
     (inp : BioBdmaIn.qtype.interp)
@@ -1340,6 +1345,104 @@ theorem stepBioBdma_peri_filter_uses_disable_filter_mem
       out.2.2.2.2.2.2.2.2.2.2.2.1.2.1 = qget(st.periCdc.wr.mDom.m_axil_awaddr_reg)) :=
   stepBioBdmaOf_peri_filter_uses_disable_filter_mem Axil.Adapter.qPicoAxilAdapter
     Axil.Crossbar.qCrossbar st inp hDisMem
+
+abbrev ahbmCmdHsize (a : AhbmMasterOut.qtype.interp) := qget(a.cmd.hsize)
+
+private theorem stepHostAxilTailFn_ahbm_hsize_bit2_zero (inp : HostAxilTailIn.qtype.interp) :
+    let hsz := ahbmCmdHsize (evalQFns stepHostAxilTailFn inp).2.2.2.1
+    hsz.extractLsb' 2 1 = 0#1 ∧
+    hsz.extractLsb' 0 2 = qget(inp.bridge_cut_in.ahbCmd.hsize).extractLsb' 0 2 := by
+  dsimp only [evalQFns, stepHostAxilTailFn]
+  rw [FastWf.bindQFns_interp, FastWf.bindQFns_interp, FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun out : HostAxilTailOut.qtype.interp =>
+    let hsz := ahbmCmdHsize out.2.2.2.1
+    hsz.extractLsb' 2 1 = 0#1 ∧
+    hsz.extractLsb' 0 2 = qget(inp.bridge_cut_in.ahbCmd.hsize).extractLsb' 0 2)
+  intro Q hQ
+  refine qSL fun _ => qSB fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ =>
+    qBind fun ahbmCmd hCmd => qBind fun ahbmO hAhbmO =>
+    qSB fun _ => qBind fun out hOut => ?_
+  apply hQ
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  change (ahbmCmdHsize ahbmO).extractLsb' 2 1 = 0#1 ∧
+    (ahbmCmdHsize ahbmO).extractLsb' 0 2 = qget(inp.bridge_cut_in.ahbCmd.hsize).extractLsb' 0 2
+  rw [hAhbmO]
+  change (qget(ahbmCmd.hsize)).extractLsb' 2 1 = 0#1 ∧
+    (qget(ahbmCmd.hsize)).extractLsb' 0 2 = qget(inp.bridge_cut_in.ahbCmd.hsize).extractLsb' 0 2
+  rw [hCmd]
+  have hMask : ∀ v : BitVec 3,
+      (v &&& 0b011#3).extractLsb' 2 1 = 0#1 ∧
+      (v &&& 0b011#3).extractLsb' 0 2 = v.extractLsb' 0 2 := by decide
+  exact hMask qget(inp.bridge_cut_in.ahbCmd.hsize)
+
+/-- **Top-Level Silicon `ahbm_hsize[2]` Mask (`stepBioBdmaOf_ahbm_hsize_bit2_zero`, `<= std3`):**
+Fabricated silicon leaves `peri_axi2ahb.HSIZE[2]` unconnected (`FRONTEND_NOTES.md:194, 207`).
+For EVERY state and EVERY input (including `bridge_cut.ahbCmd.hsize[2] = 1`), `ahbm.cmd.hsize[2]`
+is masked to `0#1` while bits `[1:0]` pass through identically. -/
+theorem stepBioBdmaOf_ahbm_hsize_bit2_zero
+    (adapterMod : QSeqModule PicoAxilAdapterIn.qtype PicoAxilAdapterState.qtype
+      PicoAxilAdapterOut.qtype)
+    (crossbarMod : QSeqModule CrossbarIn.qtype CrossbarState.qtype CrossbarOut.qtype)
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp) :
+    let hsz := ahbmCmdHsize (bioOutAhbm ((qBioBdmaOf adapterMod crossbarMod).stepFn st inp).2)
+    hsz.extractLsb' 2 1 = 0#1 ∧
+    hsz.extractLsb' 0 2 = qget(inp.func.bridge_cut.ahbCmd.hsize).extractLsb' 0 2 := by
+  dsimp only [QSeqModule.stepFn, qBioBdmaOf, mkSeq, bioBdmaStepFnOf]
+  repeat rw [FastWf.bindQFns_interp]
+  dsimp only [QFns.interp]
+  apply qPeel (fun res : (QType.pair BioBdmaState.qtype BioBdmaOut.qtype).interp =>
+    let hsz := ahbmCmdHsize (bioOutAhbm res.2)
+    hsz.extractLsb' 2 1 = 0#1 ∧
+    hsz.extractLsb' 0 2 = qget(inp.func.bridge_cut.ahbCmd.hsize).extractLsb' 0 2)
+  intro Q hQ
+  refine
+    qSL fun _ => qSnd fun inp_ hInp =>
+    qSL fun _ => qLet fun f hF =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ =>
+    qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qSB fun _ => qSB fun _ => qSB fun _ => qSL fun _ => qSL fun _ => qSL fun _ => qSL fun _ =>
+    qBind fun tailOut hTailOut => qSB fun _ => qSB fun _ => qBind fun out hOut => ?_
+  apply hQ
+  have hInp' : inp_ = inp := hInp; clear hInp; subst inp_
+  have hF' : f = qget(inp.func) := hF; clear hF; subst f
+  dsimp only [QEExpr.interp, QExpr.interp]
+  rw [hOut]
+  generalize BioBdmaOut.qtype.default = d
+  rcases d with ⟨_, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  change (ahbmCmdHsize tailOut.2.2.2.1).extractLsb' 2 1 = 0#1 ∧
+    (ahbmCmdHsize tailOut.2.2.2.1).extractLsb' 0 2 =
+      qget(inp.func.bridge_cut.ahbCmd.hsize).extractLsb' 0 2
+  rw [hTailOut]
+  dsimp only [QEExpr.interp, QExpr.interp]
+  generalize HostAxilTailIn.qtype.default = dT
+  rcases dT with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
+  exact stepHostAxilTailFn_ahbm_hsize_bit2_zero _
+
+/-- **Concrete Silicon `ahbm_hsize[2]` Mask (`stepBioBdma_ahbm_hsize_bit2_zero`, `<= std3`):**
+For every state and input in `qBioBdma`, `ahbm.cmd.hsize[2] = 0#1` and bits `[1:0]` pass through
+from `bridge_cut.ahbCmd.hsize[1:0]` identically (closing Audit R98 `P1-11`). -/
+theorem stepBioBdma_ahbm_hsize_bit2_zero
+    (st : BioBdmaState.qtype.interp)
+    (inp : BioBdmaIn.qtype.interp) :
+    let hsz := ahbmCmdHsize (bioOutAhbm (qBioBdma.stepFn st inp).2)
+    hsz.extractLsb' 2 1 = 0#1 ∧
+    hsz.extractLsb' 0 2 = qget(inp.func.bridge_cut.ahbCmd.hsize).extractLsb' 0 2 :=
+  stepBioBdmaOf_ahbm_hsize_bit2_zero Axil.Adapter.qPicoAxilAdapter Axil.Crossbar.qCrossbar st inp
 
 end
 

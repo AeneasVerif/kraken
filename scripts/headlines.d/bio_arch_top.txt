@@ -30,6 +30,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrap_test_se_zero
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qBioBdmaSiliconWrap_test_se_one
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qCrossbar_out_eq_moore
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.qPicoAxilAdapter_mem_out_eq
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdma.crossbarAsyncRstFn_eq_crossbarAsyncRst
 
 # SFR bank structural properties (2,278 FF)
@@ -43,6 +44,7 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_sfr_cfginfo_readback
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_host_imem_access
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_peri_filter_uses_disable_filter_mem
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaProps.stepBioBdma_ahbm_hsize_bit2_zero
 
 # Disconnected sfr_config[6] (disable_filter_peri, bio_bdma.sv:1478)
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps.stepBioBdma_disable_filter_peri_ignored
@@ -51,3 +53,4 @@ LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaQuirkProps LeanQbe.T.Examples.Qu
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_idle_frame
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_sfr_cfginfo_readback
 LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_host_imem_write
+LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaClosedLoop.stepBioBdmaClosedLoop_dft_gates_rams
