@@ -38,21 +38,12 @@ _DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{20,}={0,2})")
 _QUOTED_CHUNK_RE = re.compile(
     rb'(?:(?<![A-Za-z0-9_])(?:[bcBC]?[rR]#+|[bBrRuUfFlLcC]|[bBfF][rR]|[rR][bBfF]|u8))?(["\'`])([A-Za-z0-9+/_=-]{1,})\1#*'
 )
-_STR_PFX_RE = re.compile(rb"^(?:[bBrRuUfFlLcC]|[bBfF][rR]|[rR][bBfF]|u8)(?=[\"'`])")
-_STR_WRAP_L = b" \t\r([{+<>.|,"
-_STR_WRAP_R = b" \t\r)]}+<>.|,;\\"
-_CALL_STMT_PFX_RE = re.compile(
-    rb'^(?:[A-Za-z_][A-Za-z0-9_.:>-]{0,48}(?:[ \t]*\((?:[^"\'`\n]{0,32},)?[ \t]*|[ \t]+)){1,4}'
+_LIT_START_RE = re.compile(
+    rb'(?:(?<![A-Za-z0-9_])[bcBC]?[rR](#+)"|(?:(?<![A-Za-z0-9_])(?:u8|[LuU])?)R"([^\s()\\]{0,16})\(|"""|\'\'\'|(?<![A-Za-z0-9_])(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?\'|["`])'
 )
-_STR_JOIN_DQ_RE = re.compile(rb'(?<!\\)"[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?"')
-_STR_JOIN_SQ_RE = re.compile(rb"(?<!\\)'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?'")
-_STR_JOIN_BT_RE = re.compile(rb"`[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*`")
-_STR_JOIN_TDQ_RE = re.compile(rb'"""[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?"""')
-_STR_JOIN_TSQ_RE = re.compile(rb"'''[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bBfF][rR]|[rR][bBfF]|[bBrRuUfFlLcC]|u8)?'''")
-_STR_JOIN_RUST1_RE = re.compile(rb'"#[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]#"')
-_STR_JOIN_RUST2_RE = re.compile(rb'"##[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]##"')
-_RUST_RAW_PFX_RE = re.compile(rb'^(?:[bcBC])?[rR](#+)"')
-_CPP_RAW_PFX_RE = re.compile(rb'^(?:u8|[LuU])?R"([^\s()\\]{0,16})\(')
+_FMT_LIT_RE = re.compile(
+    rb"^(?:%[-+0 #*]*[0-9.]*[hlLzjt]*[diuoxXfFeEgGaAcspn%]|\\[nrt0]|\\x0[ad]|\{[0-9A-Za-z_:.]*\})+$"
+)
 _QGAP_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[^\n]*")
 _QGAP_CHARS = b" \t\r\n,+\\[]().<>|"
 _ASSIGN_YAML_PREFIX_RE = re.compile(
@@ -412,72 +403,93 @@ def _strip_comment_prefix(ln: bytes) -> bytes:
 
 
 def _strip_str_lit_wrap(s: bytes, strip_bs: bool = False) -> bytes:
-    """Unwrap matched quoted/raw string literals (`"..."`, `'...'`, `` `...` ``, `b"..."`,
-    Rust `r#"..."#`, C++ `R"(...)"`, triple-quotes), same-line concats, and call/statement wrappers (`R108`/`R109`)."""
+    """Extract and join matched quoted/raw string literals on a single line (`R108`–`R110`).
+
+    Handles `"..."`, `'...'`, `` `...` ``, triple-quotes, `b`/`r`/`u`/`f`/`L`/`c`/`u8`/`@` prefixes,
+    Rust `r#"..."#`, C++11 `R"tag(...)tag"`, same-line concats (spaced or unspaced), macros/calls
+    (`emit!`, `write(fd, "...", 20)`, `printf("%s", "...")`), method suffixes (`"...".into()`),
+    multi-call lines (`emit("c1"); emit("c2");`), and `{"k": "..."}` dict/JSON values, while
+    leaving unquoted Base85/Ascii85 lines and Lean primed identifiers (`x'`) untouched.
+    """
     t = s.rstrip(b"\\") if strip_bs else s
     if not t:
         return t
-    w = t.lstrip(_STR_WRAP_L).rstrip(_STR_WRAP_R)
-    if not w or w[-1:] not in (b'"', b"'", b"`", b"#"):
+    if t.count(b'"') < 2 and t.count(b"'") < 2 and t.count(b"`") < 2:
         return t.rstrip(b",")
-    if w[:1] not in (b'"', b"'", b"`"):
-        mc_p = _CALL_STMT_PFX_RE.match(w)
-        if mc_p:
-            w2 = w[mc_p.end() :].lstrip(_STR_WRAP_L)
-            if w2:
-                w = w2
-    if b"#" in w and b'"' in w:
-        mr = _RUST_RAW_PFX_RE.match(w)
-        if mr:
-            hashes = mr.group(1)
-            end_tok = b'"' + hashes
-            if len(w) >= mr.end() + len(end_tok) and w.endswith(end_tok):
-                inner = w[mr.end() : -len(end_tok)]
-                if end_tok in inner:
-                    if hashes == b"#":
-                        inner = _STR_JOIN_RUST1_RE.sub(b"", inner)
-                    elif hashes == b"##":
-                        inner = _STR_JOIN_RUST2_RE.sub(b"", inner)
-                    else:
-                        inner = re.sub(
-                            re.escape(end_tok) + rb'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:[bcBC])?[rR]' + re.escape(hashes) + rb'"',
-                            b"",
-                            inner,
-                        )
-                return inner
-    if b'R"' in w and w.endswith(b'"'):
-        mc = _CPP_RAW_PFX_RE.match(w)
-        if mc:
-            end_tok = b")" + mc.group(1) + b'"'
-            if len(w) >= mc.end() + len(end_tok) and w.endswith(end_tok):
-                inner = w[mc.end() : -len(end_tok)]
-                if end_tok in inner:
-                    inner = re.sub(
-                        re.escape(end_tok) + rb'[ \t]*(?:\+\+|\+|<>|\.\.|\.|\|\||,)?[ \t]*(?:u8|[LuU])?R"' + re.escape(mc.group(1)) + rb'\(',
-                        b"",
-                        inner,
-                    )
-                return inner
-    m = _STR_PFX_RE.match(w)
-    u = w[m.end() :] if m else w
-    if len(u) >= 6 and ((u.startswith(b'"""') and u.endswith(b'"""')) or (u.startswith(b"'''") and u.endswith(b"'''"))):
-        q3 = u[:3]
-        inner = u[3:-3]
-        if q3 in inner:
-            inner = (_STR_JOIN_TDQ_RE if q3 == b'"""' else _STR_JOIN_TSQ_RE).sub(b"", inner)
-        return inner
-    if len(u) >= 2 and u[:1] in (b'"', b"'", b"`") and u.endswith(u[:1]):
-        q = u[:1]
-        inner = u[1:-1]
-        if q in inner:
-            if q == b'"':
-                inner = _STR_JOIN_DQ_RE.sub(b"", inner)
-            elif q == b"'":
-                inner = _STR_JOIN_SQ_RE.sub(b"", inner)
+    lits: list[tuple[int, int, bytes]] = []
+    pos = 0
+    n = len(t)
+    while pos < n:
+        m = _LIT_START_RE.search(t, pos)
+        if not m:
+            break
+        ms, me = m.start(), m.end()
+        gap_pre = t[pos:ms]
+        if b"//" in gap_pre or (lits and b"--" in gap_pre):
+            break
+        if m.group(1) is not None:
+            end_tok = b'"' + m.group(1)
+            j = t.find(end_tok, me)
+            if j < 0:
+                pos = me
+                continue
+            lits.append((ms, j + len(end_tok), t[me:j]))
+            pos = j + len(end_tok)
+        elif m.group(2) is not None:
+            end_tok = b")" + m.group(2) + b'"'
+            j = t.find(end_tok, me)
+            if j < 0:
+                pos = me
+                continue
+            lits.append((ms, j + len(end_tok), t[me:j]))
+            pos = j + len(end_tok)
+        else:
+            tok = m.group(0)
+            if tok in (b'"""', b"'''"):
+                j = t.find(tok, me)
+                if j < 0:
+                    pos = me
+                    continue
+                lits.append((ms, j + 3, t[me:j]))
+                pos = j + 3
             else:
-                inner = _STR_JOIN_BT_RE.sub(b"", inner)
-        return inner
-    return t.rstrip(b",")
+                q = tok[-1:]
+                cur = me
+                j = -1
+                while cur < n:
+                    k = t.find(q, cur)
+                    if k < 0:
+                        break
+                    if q != b"`":
+                        bs = 0
+                        bi = k - 1
+                        while bi >= me and t[bi] == 92:
+                            bs += 1
+                            bi -= 1
+                        if bs & 1:
+                            cur = k + 1
+                            continue
+                    j = k
+                    break
+                if j < 0:
+                    j = t.find(q, me)
+                if j < 0:
+                    pos = me
+                    continue
+                lits.append((ms, j + 1, t[me:j]))
+                pos = j + 1
+    if not lits:
+        return t.rstrip(b",")
+    if len(lits) == 1:
+        return lits[0][2]
+    kept = [it for it in lits if it[2] and b" " not in it[2] and b"\t" not in it[2] and not _FMT_LIT_RE.match(it[2])]
+    if not kept:
+        return t.rstrip(b",")
+    if len(kept) == 2:
+        gap = t[kept[0][1] : kept[1][0]]
+        if b":" in gap or b"=" in gap:
+            return kept[1][2]
+    return b"".join(it[2] for it in kept)
 
 
 def _partition_block_comments(data: bytes) -> list[bytes]:
@@ -887,7 +899,7 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             if has_ws and not is_cmt_lead and not has_cmt_tok:
                 rhs_idx = max(s_raw.rfind(b":"), s_raw.rfind(b"="), s_raw.rfind(b"<"))
                 rhs = s_raw[rhs_idx + 1 :].strip() if rhs_idx >= 0 else s_raw
-                if b" " in rhs and b'"' not in rhs and b"'" not in rhs and b"`" not in rhs and b"0x" not in rhs and b"0X" not in rhs:
+                if b" " in rhs and b'"' not in s_raw and b"'" not in s_raw and b"`" not in s_raw and b"0x" not in s_raw and b"0X" not in s_raw:
                     sp0 = rhs.find(b" ")
                     if sp0 not in (2, 4, 8) and rhs.strip(_LINE_TRIM).translate(None, _B64_SP_CHARS):
                         _flush()
@@ -974,7 +986,11 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             # Reuses Track 2 validity booleans when unchanged; gated by `eq85_hits > 0`.
             if b":" in b85_n_pre or b"=" in b85_n_pre or b"<<" in b85_n_pre or b85_n_pre.endswith(b"\\"):
                 b85_eq = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n_pre).strip() if (b":" in b85_n_pre or b"=" in b85_n_pre or b"<<" in b85_n_pre) else b85_n_pre
-                sc85_eq = _strip_str_lit_wrap(b85_eq, strip_bs=True)
+                sc85_eq = (
+                    _strip_str_lit_wrap(b85_eq, strip_bs=True)
+                    if (b'"' in b85_eq or b"'" in b85_eq or b"`" in b85_eq)
+                    else b85_eq.rstrip(b"\\").rstrip(b",")
+                )
             else:
                 sc85_eq = sc85_n
             if sc85_eq == sc85_n:
@@ -992,10 +1008,16 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 if cur_b85_eq: _flush("b85e")
                 if cur_a85_eq: _flush("a85e")
 
-            # Track 4 Base85/Ascii85 (unspaced `--c` / `//c` EOL comments on Base85/Ascii85, R107 `P0-2`):
-            # Reuses Track 2 validity booleans when unchanged; gated by `eol85_hits > 0`.
-            if has_cmt_tok and (b"--" in sc85_n or b"//" in sc85_n):
-                sc85_eol = _B85_UNSPACED_EOL_RE.sub(b"", sc85_n).strip()
+            # Track 4 Base85/Ascii85 (unspaced `--c` / `//c` EOL comments on Base85/Ascii85, R107/R110):
+            # Strip unspaced `--`/`//` from `b85_n` BEFORE `_strip_str_lit_wrap` so `emit("...");//"note"`
+            # and `return "...";--c` unwrap cleanly; gated by `eol85_hits > 0`.
+            if has_cmt_tok and (b"--" in b85_n or b"//" in b85_n):
+                b85_eol = _B85_UNSPACED_EOL_RE.sub(b"", b85_n).strip()
+                sc85_eol = (
+                    _strip_str_lit_wrap(b85_eol, strip_bs=True)
+                    if (b'"' in b85_eol or b"'" in b85_eol or b"`" in b85_eol)
+                    else b85_eol.rstrip(b",")
+                )
             else:
                 sc85_eol = sc85_n
             if sc85_eol == sc85_n:
@@ -1068,6 +1090,8 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             sc_ns = sc
             if has_cmt_tok and (b"//" in sc or b"--" in sc):
                 sc_ns = _UNSPACED_EOL_CMT_RE.sub(b"", sc).strip(_LINE_TRIM)
+                if b'"' in sc_ns or b"'" in sc_ns or b"`" in sc_ns:
+                    sc_ns = _strip_str_lit_wrap(sc_ns, strip_bs=True).strip(_LINE_TRIM)
                 if sc_ns and not sc_ns.translate(None, _B64_CHARS):
                     cur_b64_nosh.append(sc_ns)
                     if sc_ns != sc:
