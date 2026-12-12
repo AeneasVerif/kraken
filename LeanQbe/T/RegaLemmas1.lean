@@ -235,7 +235,7 @@ public structure Agree (T : Target) (G : VCtx) (nv : Nat) (st : SymState T.toIsa
   scrAddr_ok : ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? st.scrAddr s
   subZext_ok : SubZextOk T G nv st s σ
 
-public theorem scrAddrOk_of_keeps_gen {R V C D : Type} {M : Machine R V C D} {scratch : List R}
+private theorem scrAddrOk_of_keeps_gen {R V C D : Type} {M : Machine R V C D} {scratch : List R}
     {sr? : Option R} {sa : Option (ScrAddr R)} {s s' : M.MData}
     (hsa : ScrAddrOk M scratch sr? sa s)
     (hkSr : ∀ a, sa = some a → ∀ sr, sr? = some sr → M.getGpr s' sr = M.getGpr s sr)
@@ -290,12 +290,9 @@ public theorem scrAddrOk_kill_reg_gen {R V C D : Type} [DecidableEq R] {M : Mach
         rw [hkSr _ rfl sr hsr, hev]
         cases z <;> (dsimp only [ScrAddr.eval]; rw [hb, hi])
 
-public theorem setWidth_setWidth_64_32 (w : BitVec 64) :
+private theorem setWidth_setWidth_64_32 (w : BitVec 64) :
     ((w.setWidth 32).setWidth 64).setWidth 32 = w.setWidth 32 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [show (i : Nat) < 32 from hi]
-public theorem setWidth_32_64_idem (w : BitVec 64) :
-    ((((w.setWidth 32).setWidth 64).setWidth 32).setWidth 64) = ((w.setWidth 32).setWidth 64) := by
-  rw [setWidth_setWidth_64_32]
 public theorem setWidth_32_64_val (v : BitVec 32) :
     ((v.setWidth 64).setWidth 32).setWidth 64 = v.setWidth 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [show (i : Nat) < 64 from hi]
@@ -322,9 +319,6 @@ public abbrev baseZ (zl : Bool) : BitVec 64 :=
 
 @[expose] public def csSlots : Mem 64 → Prop :=
   array64 (base T hints s₀ + BitVec.ofNat 64 (8 * hints.frameLocalSlots))
-    (hints.saved.map (T.mach.getGpr s₀))
-@[expose] public def csSlotsZ (zl : Bool) : Mem 64 → Prop :=
-  array64 (baseZ T hints s₀ zl + BitVec.ofNat 64 (8 * hints.frameLocalSlots))
     (hints.saved.map (T.mach.getGpr s₀))
 
 @[expose] public def csSaved : Mem 64 → Prop :=
@@ -377,7 +371,7 @@ end Frame
     (zl : Bool) (spCur : Nat) (Rest : Mem 64 → Prop) : Mem 64 → Prop :=
   if zl then Rest else FreeSlab T hints s₀ spCur ⋆ Rest
 
-public theorem hints_nslots_le_slabBaseSlot {R V C : Type} (h : Hints R V C) :
+private theorem hints_nslots_le_slabBaseSlot {R V C : Type} (h : Hints R V C) :
     h.nslots ≤ h.slabBaseSlot := by
   dsimp only [Hints.slabBaseSlot]; generalize h.allocBytes = ab
   cases ab with
@@ -506,7 +500,7 @@ public theorem Inv.reframe {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.M
 
 /-! ## `clearSlotRange` -/
 
-public theorem eraseIfOverlaps_find {i d j : Nat} {sl : Trie SlotEntry} {se : SlotEntry}
+private theorem eraseIfOverlaps_find {i d j : Nat} {sl : Trie SlotEntry} {se : SlotEntry}
     (h : (eraseIfOverlaps i d sl).find? j = some se) :
     sl.find? j = some se ∧ ¬(d ≤ i ∧ j = i - d ∧ d + 1 ≤ se.slots) := by
   dsimp only [eraseIfOverlaps] at h
@@ -529,7 +523,7 @@ public theorem eraseIfOverlaps_find {i d j : Nat} {sl : Trie SlotEntry} {se : Sl
       subst hj; rw [hf] at h; cases h
   · rw [ite_eq_right hdi] at h; exact ⟨h, fun hh => hdi (Nat.ble_eq.mpr hh.1)⟩
 
-public theorem eraseSeq_find : ∀ (k i j : Nat) (sl : Trie SlotEntry) (se : SlotEntry),
+private theorem eraseSeq_find : ∀ (k i j : Nat) (sl : Trie SlotEntry) (se : SlotEntry),
     (eraseSeq i k sl).find? j = some se → sl.find? j = some se ∧ ¬(i ≤ j ∧ j < i + k)
   | 0, _, _, _, _, h => ⟨h, by omega⟩
   | k + 1, i, j, sl, se, h => by
@@ -538,7 +532,7 @@ public theorem eraseSeq_find : ∀ (k i j : Nat) (sl : Trie SlotEntry) (se : Slo
     · subst hj; rw [Trie.find?_erase_self] at h1; cases h1
     · rw [Trie.find?_erase_ne _ hj] at h1; exact ⟨h1, by omega⟩
 
-public theorem SlotEntry.slots_le (se : SlotEntry) : se.slots ≤ 8 := by
+private theorem SlotEntry.slots_le (se : SlotEntry) : se.slots ≤ 8 := by
   cases se <;> (dsimp only [SlotEntry.slots]; simp [SlotWidth.slots_le_eight])
 
 public theorem clearSlotRange_find {i k j : Nat} {sl : Trie SlotEntry} {se : SlotEntry}
@@ -589,7 +583,7 @@ variable {T : Target} {host : T.mach.Host} {post : T.mach.State → Prop} {hints
   {s₀ : T.mach.MData} {ra : T.mach.Addr} {n : Nat} {Rf : Mem 64 → Prop} {G : VCtx} {nv : Nat}
   {st : SymState T.toIsa} {s s' : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
 
-public theorem scrAddrOk_moveKeeps {sa : Option (ScrAddr T.Reg)} {d r : T.Reg}
+private theorem scrAddrOk_moveKeeps {sa : Option (ScrAddr T.Reg)} {d r : T.Reg}
     {s s' : T.mach.MData}
     (hsa : ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? sa s)
     (hfr : T.mach.Frame T.gpr.condReads s s' [d] [] FlagMask.none) :
@@ -655,7 +649,7 @@ public theorem SlotOk.tr {G G' : VCtx} {i : Nat} {se : SlotEntry}
   | vec sw sas =>
     obtain ⟨w, h1, h2⟩ := h; exact ⟨w, h1, fun sa hsa => VecSym.tr (hT sa hsa) (h2 sa hsa)⟩
 
-public theorem execMove_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {mv : I.Move}
+private theorem execMove_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {mv : I.Move}
     {st st' : SymState I} {deadHint : Bool} {c : List I.Directive}
     (h : execMove I nslots saved mv st deadHint = some (c, st')) : st'.memDefs = st.memDefs := by
   cases mv with
@@ -670,7 +664,7 @@ public theorem execMove_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {m
     dsimp only [execMove] at h; obtain ⟨_, h⟩ := ite_none_eq_some h
     cases hv : I.vec.vmovi w d c0 <;> rw [hv] at h <;> cases h; rfl
 
-public theorem execMoves_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {deadHint : Bool} :
+private theorem execMoves_memDefs {I : Isa} {nslots : Nat} {saved : List I.Reg} {deadHint : Bool} :
     ∀ {mvs : List I.Move} {st st' : SymState I} {c : List I.Directive},
     execMoves I nslots saved mvs st deadHint = some (c, st') → st'.memDefs = st.memDefs
   | [], _, _, _, h => by
@@ -695,51 +689,6 @@ public theorem stepPre_memDefs {I : Isa} {h : I.Hints} {ip : Nat} {st st' : SymS
     by_cases hcf : ps.clearFlags = true
     · rw [ite_eq_left hcf] at he; rw [← (Prod.mk.inj he).2]; dsimp only; exact execMoves_memDefs h1
     · rw [ite_eq_right hcf] at he; rw [← (Prod.mk.inj he).2]; exact execMoves_memDefs h1
-
-public theorem buildEntryBase_memDefs {I : Isa} {nslots : Nat} {vw : Trie SlotWidth} :
-    ∀ {xs : List (SymArg × I.Loc)} {st0 st' : SymState I},
-    buildEntryBase I nslots vw xs st0 = some st' → st'.memDefs = st0.memDefs
-  | [], _, _, h => by dsimp only [buildEntryBase] at h; cases h; rfl
-  | (sa, loc) :: _, st0, _, h => by
-    cases loc with
-    | gpr r =>
-      dsimp only [buildEntryBase] at h
-      by_cases hc : (!I.frame.scratch.contains r) = true
-      · rw [ite_eq_left hc] at h; exact (buildEntryBase_memDefs h).trans rfl
-      · rw [ite_eq_right hc] at h; cases h
-    | vec v =>
-      dsimp only [buildEntryBase] at h
-      by_cases hc : (!I.vec.vecScratch.contains v && (symArgWidth vw sa).isSome) = true
-      · rw [ite_eq_left hc] at h; exact (buildEntryBase_memDefs h).trans rfl
-      · rw [ite_eq_right hc] at h; cases h
-    | flag _ => dsimp only [buildEntryBase] at h; exact (buildEntryBase_memDefs h).trans rfl
-    | slot _ _ =>
-      dsimp only [buildEntryBase] at h; obtain ⟨_, h⟩ := ite_none_eq_some h
-      obtain ⟨_, -, h'⟩ := Option.bind_eq_some_iff.mp h; exact (buildEntryBase_memDefs h').trans rfl
-
-public theorem bindBlockParams_memDefs {I : Isa} {nslots : Nat} :
-    ∀ {ts : List Ty} {locs : List I.Loc} {nv0 : Nat} {st0 st' : SymState I},
-    bindBlockParams I nslots ts locs nv0 st0 = some st' → st'.memDefs = st0.memDefs
-  | [], [], _, _, _, h => by dsimp only [bindBlockParams] at h; cases h; rfl
-  | t :: _, loc :: _, _, st0, _, h => by
-    cases loc with
-    | gpr r =>
-      dsimp only [bindBlockParams] at h
-      by_cases hc : (!I.frame.scratch.contains r && isGprTy I t) = true
-      · rw [ite_eq_left hc] at h; exact (bindBlockParams_memDefs h).trans rfl
-      · rw [ite_eq_right hc] at h; cases h
-    | vec v =>
-      dsimp only [bindBlockParams] at h; obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h
-      by_cases hc : (!I.vec.vecScratch.contains v) = true
-      · rw [ite_eq_left hc] at h; exact (bindBlockParams_memDefs h).trans rfl
-      · rw [ite_eq_right hc] at h; cases h
-    | flag _ =>
-      dsimp only [bindBlockParams] at h; cases t <;> try cases h
-      exact (bindBlockParams_memDefs h).trans rfl
-    | slot _ _ =>
-      dsimp only [bindBlockParams] at h; obtain ⟨_, h⟩ := ite_none_eq_some h
-      obtain ⟨_, -, h⟩ := Option.bind_eq_some_iff.mp h; exact (bindBlockParams_memDefs h).trans rfl
-  | [], _ :: _, _, _, _, h | _ :: _, [], _, _, _, h => by cases h
 
 public theorem bindAbiParams_memDefs {I : Isa} :
     ∀ {ts : List Ty} {locs : Tup (AbiReg I.Reg I.VReg) ts} {nv0 : Nat} {st0 st' : SymState I},
@@ -778,13 +727,13 @@ public theorem zeroExt32_frame {gClob : List T.Reg} {vClob : List T.VReg} {fClob
     rw [hc] at h2; cases h2
   rw [hfr.1 r hr_not]; exact hA.zeroExt32_ok r hr.1
 
-public theorem keepFlagCmp_none (I : Isa) (eqNe : Bool) :
+private theorem keepFlagCmp_none (I : Isa) (eqNe : Bool) :
     keepFlagCmp I FlagMask.none eqNe = true := by
   dsimp only [keepFlagCmp]; rw [List.all_eq_true]; intro co _
   cases h : I.gpr.condOfCmp? co with
   | none => rfl
   | some _ => dsimp only [FlagMask.none]; simp [FlagMask.disjoint]
-public theorem killFlags_none (I : Isa) (fl : Option FlagFact) :
+private theorem killFlags_none (I : Isa) (fl : Option FlagFact) :
     killFlags I FlagMask.none fl = fl := by
   cases fl with
   | none => rfl
@@ -859,7 +808,7 @@ public theorem FlagFactScope.kill {I : Isa} {nv : Nat} {fClob : FlagMask} {fl : 
       · rw [ite_eq_left hk]; exact h
       · rw [ite_eq_right hk]; trivial
 
-public theorem Agree.setRegs (hA : Agree T G nv st s σ)
+private theorem Agree.setRegs (hA : Agree T G nv st s σ)
     (R : List (SymArg × RegLoc T.Reg T.VReg T.Cond))
     (hR : ∀ p ∈ R, RegLocOk T.mach G s' p.1 p.2 ∧ symArgScopeOk nv p.1 = true)
     {zExt : List T.Reg}
@@ -876,7 +825,7 @@ public theorem Agree.setRegs (hA : Agree T G nv st s σ)
     regs := fun p hp => (hR p hp).1, regs_lt := fun p hp => (hR p hp).2, zeroExt32_ok := hz,
     flags_ok := hfl, scrConsts_ok := hscr, scrAddr_ok := hsa, subZext_ok := hsz }
 
-public theorem kill_ok (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vClob : List T.VReg}
+private theorem kill_ok (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vClob : List T.VReg}
     {fClob : FlagMask} (hfr : T.mach.Frame T.gpr.condReads s s' gClob vClob fClob)
     {p : SymArg × RegLoc T.Reg T.VReg T.Cond}
     (hp : p ∈ killRegs T.toIsa gClob vClob fClob st.regs) :
@@ -885,7 +834,7 @@ public theorem kill_ok (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vClob :
     List.mem_filter.mp hp
   ⟨keepRegLoc_frame hfr h.2 (hA.regs p h.1), hA.regs_lt p h.1⟩
 
-public theorem isMoveGpr_false {saved : List T.Reg} {r : T.Reg} (h1 : r ∉ T.frame.allocatable)
+private theorem isMoveGpr_false {saved : List T.Reg} {r : T.Reg} (h1 : r ∉ T.frame.allocatable)
     (h2 : r ∉ saved) (h3 : r ∉ T.frame.argRegs) (h4 : r ∉ T.frame.retRegs)
     (h5 : r ∉ T.frame.scratch) : isMoveGpr T.toIsa saved r = false := by
   dsimp only [isMoveGpr, isAllocGpr]; simp [h1, h2, h3, h4, h5]
@@ -908,7 +857,7 @@ public theorem immVec_vecHolds {t : Ty} {c : Val t} {w : SlotWidth} {bv : BitVec
   rw [← BitVec.setWidth_setWidth_of_le bv hle, h, BitVec.setWidth_setWidth_of_le _ hle,
     BitVec.setWidth_setWidth_of_le _ h512, BitVec.setWidth_eq]
 
-public theorem slotWidthEq_iff {a b : SlotWidth} : slotWidthEq a b = true ↔ a = b :=
+private theorem slotWidthEq_iff {a b : SlotWidth} : slotWidthEq a b = true ↔ a = b :=
   ⟨slotWidthEq_eq, fun h => by subst h; cases a <;> rfl⟩
 public theorem symArgEq_iff {a b : SymArg} : symArgEq a b = true ↔ a = b :=
   ⟨symArgEq_eq, fun h => by
@@ -918,10 +867,10 @@ public theorem symArgEq_iff {a b : SymArg} : symArgEq a b = true ↔ a = b :=
     | immBool b => cases b <;> rfl
     | immBits _ _ => dsimp only [symArgEq]; simp
     | immVec _ _ => dsimp only [symArgEq]; simp [slotWidthEq_iff]⟩
-public theorem gprHolds_boolImm (b : Bool) : GprHolds (if b then 1#64 else 0#64) .bool b := by
+private theorem gprHolds_boolImm (b : Bool) : GprHolds (if b then 1#64 else 0#64) .bool b := by
   cases b <;> rfl
 
-public theorem GprSym.ofMatch {w : BitVec 64} {sa' sa : SymArg}
+private theorem GprSym.ofMatch {w : BitVec 64} {sa' sa : SymArg}
     (hm : symArgMatchesGpr sa' sa = true)
     (h : GprSym G w sa') : GprSym G w sa := by
   dsimp only [symArgMatchesGpr] at hm
@@ -946,7 +895,7 @@ public theorem GprSym.ofMatch {w : BitVec 64} {sa' sa : SymArg}
       | _ => cases hm
     | _ => cases hm
 
-public theorem vecTy_of_width (hA : Agree T G nv st s σ) {sa : SymArg} {wsa : SlotWidth}
+private theorem vecTy_of_width (hA : Agree T G nv st s σ) {sa : SymArg} {wsa : SlotWidth}
     (hw : symArgWidth st.vecWidths sa = some wsa) : VecTy G sa := by
   cases sa <;> first | trivial | exact fun t v hm => (hA.vw _ _ hw t v hm).2
 public theorem isMoveGpr_scratch {saved : List T.Reg} {r : T.Reg} (h : r ∈ T.frame.scratch) :
@@ -986,7 +935,7 @@ public theorem Agree.frame (hA : Agree T G nv st s σ) {gClob : List T.Reg} {vCl
       rw [hfr.1 r hnr]
       exact (hReg p hp heq).1 r hr }
 
-public theorem mem_gprTaggedEntries {I : Isa} {r : I.Reg}
+private theorem mem_gprTaggedEntries {I : Isa} {r : I.Reg}
     {R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)}
     {sa : SymArg} {z : Bool} (h : (sa, z) ∈ gprTaggedEntries r R) :
     (sa, if z then RegLoc.gprZ r else .gpr r) ∈ R := by
@@ -1001,7 +950,7 @@ public theorem mem_gprTaggedEntries {I : Isa} {r : I.Reg}
     rcases Prod.mk.inj he with ⟨rfl, rfl⟩; cases beq_iff_eq.mp hr; exact hm
   | _ => cases he
 
-public theorem mem_flagEntries {I : Isa} {c : I.Cond}
+private theorem mem_flagEntries {I : Isa} {c : I.Cond}
     {R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)}
     {sa : SymArg} (h : sa ∈ flagEntries c R) : (sa, RegLoc.flag c) ∈ R := by
   dsimp only [flagEntries] at h; rw [List.mem_filterMap] at h
@@ -1012,7 +961,7 @@ public theorem mem_flagEntries {I : Isa} {c : I.Cond}
     cases beq_iff_eq.mp hc; exact hm
   | _ => cases he
 
-public theorem mem_vecEntries {I : Isa} {vw : Trie SlotWidth} {w : SlotWidth} {v : I.VReg}
+private theorem mem_vecEntries {I : Isa} {vw : Trie SlotWidth} {w : SlotWidth} {v : I.VReg}
     {R : List (SymArg × RegLoc I.Reg I.VReg I.Cond)} {sa : SymArg}
     (h : sa ∈ vecEntries vw w v R) :
     (sa, RegLoc.vec v) ∈ R ∧ ∃ wsa, symArgWidth vw sa = some wsa ∧ wsa.bits ≤ w.bits := by
@@ -1033,7 +982,7 @@ public theorem mem_vecEntries {I : Isa} {vw : Trie SlotWidth} {w : SlotWidth} {v
     · rw [ite_eq_right hv] at he; cases he
   | _ => cases he
 
-public theorem VecSym.setW {sw : SlotWidth} {bv bv' : BitVec 512} {sa : SymArg}
+private theorem VecSym.setW {sw : SlotWidth} {bv bv' : BitVec 512} {sa : SymArg}
     (he : bv'.setWidth sw.bits = bv.setWidth sw.bits)
     (h : VecSym G sw bv sa) : VecSym G sw bv' sa := by
   cases sa with
@@ -1058,7 +1007,7 @@ public theorem VecSym.narrow (hA : Agree T G nv st s σ) {sw w wsa : SlotWidth} 
   | immVec w' c => cases hw; exact ⟨hle, h.2⟩
   | _ => cases hw
 
-public theorem FlagSym.toGpr {b : Bool} {w : BitVec 64} {sa : SymArg} (hb : GprHolds w .bool b)
+private theorem FlagSym.toGpr {b : Bool} {w : BitVec 64} {sa : SymArg} (hb : GprHolds w .bool b)
     (h : FlagSym G b sa) : GprSym G w sa := by
   cases sa with
   | var x =>
@@ -1090,7 +1039,7 @@ public theorem Inv.window {zl : Bool} (hI : Inv T hints s₀ ra n Rf m s σ zl) 
     at hmem
   rw [hsp]; dsimp only [Rest]; exact sep_cast hmem (by ac_rfl)
 
-public theorem Inv.unwindow {zl : Bool} {σ ws : List (BitVec 64)}
+private theorem Inv.unwindow {zl : Bool} {σ ws : List (BitVec 64)}
     (hI : Inv T hints s₀ ra n Rf m s σ zl) {i k : Nat} (h : i + k ≤ σ.length)
     (hw : ws.length = k)
     (hmem : T.mach.mem s' =⋆ array64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) ws ⋆
@@ -1110,7 +1059,7 @@ public theorem Inv.unwindow {zl : Bool} {σ ws : List (BitVec 64)}
     exact ⟨htot, T.frameSpec.raReg_of_raRegs s s' ra
       (fun r hr => hg r (T.frameSpec.ra_disj r hr).2.1) hra⟩
 
-public theorem Agree.writeSlot (hA : Agree T G nv st s σ) {i k : Nat} (h : i + k ≤ σ.length)
+private theorem Agree.writeSlot (hA : Agree T G nv st s σ) {i k : Nat} (h : i + k ≤ σ.length)
     {ws : List (BitVec 64)} (hw : ws.length = k) {E : SlotEntry}
     (hE : SlotOk G (splice σ i k ws) i E) (hEs : ∀ sa ∈ E.sas, symArgScopeOk nv sa = true)
     (hEsz : ∀ y m c1 (vx : BitVec m), st.subZext.find? y = some (m, c1) →
@@ -1280,7 +1229,7 @@ public theorem inv_of_frame {zl : Bool} (hI : Inv T hints s₀ ra n Rf m s σ zl
     Inv T hints s₀ ra n Rf m s' σ zl :=
   Inv.keep hI hm fun r hr => hk r fun h => by rw [hgc r h] at hr; cases hr
 
-public theorem spOk_of_inv (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp)) {m : Mem 64}
+private theorem spOk_of_inv (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp)) {m : Mem 64}
     {s : T.mach.MData} {σ : List (BitVec 64)} {zl : Bool}
     (hI : Inv T hints s₀ ra n Rf m s σ zl) (hns : 0 < hints.nslots) :
     T.frameSpec.spOk (T.mach.getGpr s T.frame.sp) := by
@@ -1291,7 +1240,7 @@ public theorem spOk_of_inv (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.fra
     have hle := hints_nslots_le_totalSlots hints
     omega
 
-public theorem Agree.addKillZ (hA : Agree T G nv st s σ)
+private theorem Agree.addKillZ (hA : Agree T G nv st s σ)
     {gC : List T.Reg} {vC : List T.VReg} {fC : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' gC vC fC)
     (L : List (SymArg × RegLoc T.Reg T.VReg T.Cond))
@@ -1335,7 +1284,7 @@ public theorem Agree.addKillZ (hA : Agree T G nv st s σ)
         rw [hfr.1 r hnr]
         exact (hR p hp0.1 heq).1 r hr
 
-public theorem Agree.addKill (hA : Agree T G nv st s σ)
+private theorem Agree.addKill (hA : Agree T G nv st s σ)
     {gC : List T.Reg} {vC : List T.VReg} {fC : FlagMask}
     (hfr : T.mach.Frame T.gpr.condReads s s' gC vC fC)
     (L : List (SymArg × RegLoc T.Reg T.VReg T.Cond))
@@ -1360,7 +1309,7 @@ public theorem Agree.addKill (hA : Agree T G nv st s σ)
       scrAddr := none } s' σ :=
   hA.addKillZ hfr L hL _ (zeroExt32_frame hA hfr) hf [] (scrOk_nil _ _ _) none trivial hLsz
 
-public theorem moveCons {saved : List T.Reg} {d : T.Reg} (hd : isMoveGpr T.toIsa saved d = true) :
+private theorem moveCons {saved : List T.Reg} {d : T.Reg} (hd : isMoveGpr T.toIsa saved d = true) :
     ∀ r ∈ d :: T.frame.scratch, isMoveGpr T.toIsa saved r = true := fun _ hr =>
   (List.mem_cons.mp hr).elim (fun h => h ▸ hd) isMoveGpr_scratch
 
@@ -1672,7 +1621,7 @@ public theorem execMove_ok {zl : Bool}
     obtain ⟨hm, wsa, hw, hle⟩ := mem_vecEntries hsa
     exact VecSym.narrow hA hw hle (hA.regs _ hm)
 
-public theorem execMoves_ok {zl : Bool}
+private theorem execMoves_ok {zl : Bool}
     (hspE : T.frameSpec.spEntry (T.mach.getGpr s₀ T.frame.sp))
     {G : VCtx} {nv : Nat} {m : Mem 64} {deadHint : Bool} :
     ∀ (mvs : List T.toIsa.Move) (st st' : SymState T.toIsa) (c : List T.Directive) (k : Nat)
@@ -2117,49 +2066,6 @@ public theorem Agree.pushReg (hA : Agree T G nv st s σ) {sa : SymArg}
     Agree T G nv { st with regs := (sa, rl) :: st.regs } s σ :=
   hA.pushRegZ h hsc st.zeroExt32 hA.zeroExt32_ok hnsz
 
-public theorem buildEntryBase_aux {vw : Trie SlotWidth} {s : T.mach.MData}
-    (hσ : σ.length = hints.nslots) :
-    ∀ (live : List (SymArg × T.toIsa.Loc)) (st st' : SymState T.toIsa),
-    st.vecWidths = vw → st.subZext = .empty →
-    buildEntryBase T.toIsa hints.nslots vw live st = some st' →
-    (∀ p ∈ live, LocOk T.mach G s σ p.1 p.2) → (∀ p ∈ live, symArgScopeOk nv p.1 = true) →
-    Agree T G nv st s σ → Agree T G nv st' s σ
-  | [], st, st', _, _, hb, _, _, hA => by dsimp only [buildEntryBase] at hb; cases hb; exact hA
-  | (sa, loc) :: rest, st, st', hvw, hszE, hb, hl, hs, hA => by
-    have hl0 := hl _ (List.mem_cons_self ..)
-    have hs0 : symArgScopeOk nv sa = true := hs _ (List.mem_cons_self ..)
-    have hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → sa ≠ .var y :=
-      fun y _ _ h => by rw [hszE] at h; cases h
-    have IH := fun st1 (h1 : st1.vecWidths = vw) (h2 : st1.subZext = .empty) hb1 =>
-      buildEntryBase_aux hσ rest st1 st' h1 h2 hb1
-        (fun p hp => hl p (List.mem_cons_of_mem _ hp)) fun p hp => hs p (List.mem_cons_of_mem _ hp)
-    cases loc with
-    | gpr r =>
-      dsimp only [buildEntryBase] at hb; by_cases hc : (!T.frame.scratch.contains r) = true
-      · rw [ite_eq_left hc] at hb
-        exact IH { st with regs := (sa, .gpr r) :: st.regs } hvw hszE hb
-          (hA.pushReg (rl := .gpr r) hl0 hs0 hnsz)
-      · rw [ite_eq_right hc] at hb; cases hb
-    | vec v =>
-      dsimp only [buildEntryBase] at hb
-      by_cases hc : (!T.vec.vecScratch.contains v && (symArgWidth vw sa).isSome) = true
-      · rw [ite_eq_left hc] at hb
-        exact IH { st with regs := (sa, .vec v) :: st.regs } hvw hszE hb
-          (hA.pushReg (rl := .vec v) hl0 hs0 hnsz)
-      · rw [ite_eq_right hc] at hb; cases hb
-    | flag c =>
-      dsimp only [buildEntryBase] at hb
-      exact IH { st with regs := (sa, .flag c) :: st.regs } hvw hszE hb
-        (hA.pushReg (rl := .flag c) hl0 hs0 hnsz)
-    | slot i w =>
-      dsimp only [buildEntryBase] at hb; obtain ⟨hi, hb⟩ := ite_none_eq_some hb
-      obtain ⟨sl', ha, hb⟩ := Option.bind_eq_some_iff.mp hb
-      exact IH { st with slots := sl' } hvw hszE hb (hA.setSlots (addSlotEntry_ok ha
-        (fun j se hj => ⟨hA.slots j se hj, hA.slots_lt j se hj⟩) hl0 hs0
-        (fun x wx hx t v hm => (hA.vw x wx (hvw ▸ hx) t v hm).2)
-        (fun x hx t v hm => hA.vt x t v hm (hvw ▸ hx))
-        (by rw [hσ]; simpa using hi)) (subZextOk_addSlotEntry hA.subZext_ok ha hnsz))
-
 public theorem mem_head_cases (hlt : ∀ p ∈ G, p.2.2 < nv) {t t' : Ty} {x : Val t} {v' : Val t'}
     (hm : (⟨t', v', nv⟩ : (t : Ty) × Val t × VNat t) ∈ (⟨t, x, nv⟩ :: G : VCtx))
     (P : (t : Ty) → Val t → Prop) (hP : P t x) : P t' v' := by
@@ -2171,10 +2077,7 @@ public theorem not_vecBank_of_isGprTy {I : Isa} {t : Ty} (h : isGprTy I t = true
     ¬IsVecBankTy t := by
   cases t with | pair _ _ | float _ => cases h | bool | bits _ => exact id
 
-public theorem not_pair_of_isGprTy {I : Isa} {t : Ty} (h : isGprTy I t = true) :
-    ∀ a b, t ≠ .pair a b := by rintro a b rfl; cases h
-
-public theorem Agree.bindVar (hA : Agree T G nv st s σ) {t : Ty} (x : Val t)
+private theorem Agree.bindVar (hA : Agree T G nv st s σ) {t : Ty} (x : Val t)
     {vw' : Trie SlotWidth}
     (hvw0 : ∀ y < nv, vw'.find? y = st.vecWidths.find? y)
     (hvwn : ∀ w, vw'.find? nv = some w → t.size ≤ w.bits ∧ IsVecBankTy t)
@@ -2204,7 +2107,7 @@ public theorem Agree.congrG {G' : VCtx} {nv' : Nat} (hA : Agree T G nv st s σ)
     (fun _ _ => rfl) (fun y w hy hle => absurd (hA.vw_lt y w hy) (by omega))
     (fun p hp hle _ => absurd (hA.ctx_lt p ((hG p).mpr hp)) (Nat.not_lt.mpr hle))
 
-public theorem vw_none_of_ge (hA : Agree T G nv st s σ) {y : Nat} (hy : nv ≤ y) :
+private theorem vw_none_of_ge (hA : Agree T G nv st s σ) {y : Nat} (hy : nv ≤ y) :
     st.vecWidths.find? y = none := by
   cases h : st.vecWidths.find? y with
   | none => rfl
@@ -2231,87 +2134,7 @@ end Entry
 public theorem scope_nv (nv : Nat) : symArgScopeOk (nv + 1) (.var nv) = true :=
   Nat.ble_eq.mpr (Nat.le_refl _)
 
-public theorem bindBlockParams_aux {s : T.mach.MData} {σ : List (BitVec 64)}
-    (hσ : σ.length = hints.nslots) :
-    ∀ (ts : List Ty) (xs : Tup Val ts) (ploc : List T.toIsa.Loc) (G : VCtx) (nv : Nat)
-      (st st' : SymState T.toIsa),
-    bindBlockParams T.toIsa hints.nslots ts ploc nv st = some st' → ParamsOk T.mach s σ ts xs ploc →
-    Agree T G nv st s σ → Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ
-  | [], _, [], G, nv, st, st', hb, _, hA => by
-    dsimp only [bindBlockParams] at hb; cases hb; exact hA
-  | [], _, _ :: _, _, _, _, _, hb, _, _ | _ :: _, _, [], _, _, _, _, hb, _, _ => by cases hb
-  | t :: ts, (x, xs), loc :: locs, G, nv, st, st', hb, ⟨hp0, hp'⟩, hA => by
-    have fin := fun st1 hb1 hA1 =>
-      (bindBlockParams_aux hσ ts xs locs (⟨t, x, nv⟩ :: G) _ st1 st' hb1 hp' hA1).congrG
-        (G' := Tup.zip (x, xs) (Tup.levels (t :: ts) nv) ++ G) (fun p => List.perm_middle.mem_iff)
-        (show nv + 1 + ts.length = nv + (ts.length + 1) by omega)
-    have hlt := hA.ctx_lt
-    have hnsz : ∀ y m c1, st.subZext.find? y = some (m, c1) → SymArg.var nv ≠ .var y :=
-      fun y m c1 hsf e => by
-        have h := (hA.subZext_ok y m c1 hsf).1; cases e; exact Nat.lt_irrefl _ h
-    cases loc with
-    | gpr r =>
-      dsimp only [bindBlockParams] at hb
-      by_cases hgb : (!T.frame.scratch.contains r && isGprTy T.toIsa t) = true
-      · rw [ite_eq_left hgb] at hb
-        have hg : r ∉ T.frame.scratch ∧ isGprTy T.toIsa t = true := by simpa using hgb
-        exact fin _ hb ((hA.bindSame x (not_vecBank_of_isGprTy hg.2)).pushReg (rl := .gpr r)
-          (fun t' v' hm => mem_head_cases hlt hm
-            (fun t v => GprHolds (T.mach.getGpr s r) t v) hp0) (scope_nv nv) hnsz)
-      · rw [ite_eq_right hgb] at hb; cases hb
-    | vec v =>
-      dsimp only [bindBlockParams] at hb
-      obtain ⟨w, hw, hb⟩ := Option.bind_eq_some_iff.mp hb
-      by_cases hvb : (!T.vec.vecScratch.contains v) = true
-      · rw [ite_eq_left hvb] at hb
-        exact fin _ hb ((hA.bindIns x hw).pushReg (rl := .vec v)
-          (fun t' v' hm => mem_head_cases hlt hm
-            (fun t0 v0 => t0.size ≤ SlotWidth.w512.bits ∧ VecHolds (T.mach.getVec s v) t0 v0)
-            ⟨hp0.1, hp0⟩) (scope_nv nv) hnsz)
-      · rw [ite_eq_right hvb] at hb; cases hb
-    | flag c =>
-      dsimp only [bindBlockParams] at hb
-      cases t with
-      | bool =>
-        exact fin _ hb ((hA.bindSame x id).pushReg (rl := .flag c)
-          (fun t' v' hm =>
-            mem_head_cases hlt hm (fun t v => FlagHolds (T.mach.evalCond s c) t v) hp0)
-          (scope_nv nv) hnsz)
-      | _ => cases hb
-    | slot i w =>
-      dsimp only [bindBlockParams] at hb
-      obtain ⟨hgb, hb⟩ := ite_none_eq_some hb
-      have hg : i + w.slots ≤ hints.nslots ∧
-          (isGprTy T.toIsa t = false → ¬vecWidth? T.toIsa t = none) := by
-        simpa [Option.isSome_iff_ne_none] using hgb
-      obtain ⟨sl', ha, hb⟩ := Option.bind_eq_some_iff.mp hb
-      have hA1 : Agree T (⟨t, x, nv⟩ :: G) (nv + 1)
-          { st with vecWidths := match vecWidth? T.toIsa t with
-            | some wt => st.vecWidths.insert nv wt | none => st.vecWidths } s σ := by
-        cases hwt : vecWidth? T.toIsa t with
-        | some wt => exact hA.bindIns x hwt
-        | none =>
-          refine hA.bindSame x ?_
-          cases hgt : isGprTy T.toIsa t
-          · exact (hg.2 hgt hwt).elim
-          · exact not_vecBank_of_isGprTy hgt
-      refine fin _ hb (hA1.setSlots (addSlotEntry_ok ha
-        (fun j se hj => ⟨hA1.slots j se hj, hA1.slots_lt j se hj⟩) ?_ (scope_nv nv)
-        (fun y wy hy t' v' hm => (hA1.vw y wy hy t' v' hm).2)
-        (fun y hy t' v' hm => hA1.vt y t' v' hm hy)
-        (by rw [hσ]; exact hg.1))
-        (subZextOk_addSlotEntry hA1.subZext_ok ha hnsz))
-      rcases hp0 with ⟨⟨bv, h1, h2, h3⟩, hpair⟩ | ⟨rfl, y, h1, h2⟩
-      · refine Or.inl ⟨⟨bv, h1, fun sa hm => ?_⟩,
-          fun t' v' hm => mem_head_cases hlt hm (fun t _ => IsVecBankTy t) hpair⟩
-        rw [List.mem_singleton] at hm; subst hm
-        exact fun t' v' hm =>
-          mem_head_cases hlt hm (fun t v => t.size ≤ w.bits ∧ VecHolds bv t v) ⟨h2, h3⟩
-      · refine Or.inr ⟨rfl, y, h1, fun sa hm => ?_⟩
-        rw [List.mem_singleton] at hm; subst hm
-        exact fun t' v' hm => mem_head_cases hlt hm (fun t v => GprHolds y t v) h2
-
-public theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)} :
+private theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)} :
     ∀ (ts : List Ty) (xs : Tup Val ts) (locs : Tup (AbiReg T.Reg T.VReg) ts) (G : VCtx) (nv : Nat)
       (st st' : SymState T.toIsa), bindAbiParams T.toIsa locs nv st = some st' →
       TRel (T.mach.AbiHolds s) locs xs →
@@ -2357,26 +2180,6 @@ public theorem bindAbiParams_aux {s : T.mach.MData} {σ : List (BitVec 64)} :
           (fun t0 v0 => t0.size ≤ SlotWidth.w512.bits ∧ VecHolds (T.mach.getVec s v) t0 v0)
           ⟨hr0.1, hr0⟩) (scope_nv nv) hnsz)
 
-/-- Block entry: the live set of `Entry` (lexical `defs`/`vw` of the enclosing group). -/
-public theorem buildEntryBase_ok {G : VCtx} {nv : Nat} {vw : Trie SlotWidth} {defs : Trie DefFact}
-    {live : List (SymArg × T.toIsa.Loc)} {st' : SymState T.toIsa} {s : T.mach.MData}
-    {σ : List (BitVec 64)}
-    (hb : buildEntryBase T.toIsa hints.nslots vw live
-      { regs := [], slots := .empty, defs := defs, vecWidths := vw } = some st')
-    (hlive : ∀ p ∈ live, LocOk T.mach G s σ p.1 p.2)
-    (hlt : ∀ p ∈ live, symArgScopeOk nv p.1 = true) (hσ : σ.length = hints.nslots)
-    (hA : Agree T G nv { regs := [], slots := .empty, defs := defs, vecWidths := vw } s σ) :
-    Agree T G nv st' s σ :=
-  buildEntryBase_aux hσ live _ _ rfl rfl hb hlive hlt hA
-
-public theorem bindBlockParams_ok {G : VCtx} {nv : Nat} :
-    ∀ {ts : List Ty} {xs : Tup Val ts} {ploc : List T.toIsa.Loc} {st st' : SymState T.toIsa}
-      {s : T.mach.MData} {σ : List (BitVec 64)},
-    bindBlockParams T.toIsa hints.nslots ts ploc nv st = some st' →
-    ParamsOk T.mach s σ ts xs ploc → σ.length = hints.nslots → Agree T G nv st s σ →
-    Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
-  fun hb hp hσ hA => bindBlockParams_aux hσ _ _ _ _ _ _ _ hb hp hA
-
 public theorem bindAbiParams_ok {G : VCtx} {nv : Nat} :
     ∀ {ts : List Ty} {xs : Tup Val ts} {locs : Tup (AbiReg T.Reg T.VReg) ts}
       {st st' : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)},
@@ -2384,7 +2187,7 @@ public theorem bindAbiParams_ok {G : VCtx} {nv : Nat} :
     Agree T G nv st s σ → Agree T (Tup.zip xs (Tup.levels ts nv) ++ G) (nv + ts.length) st' s σ :=
   fun hb hr hA => bindAbiParams_aux _ _ _ _ _ _ _ hb hr hA
 
-public theorem isStdBitWidth_spec {n : Nat} (h : isStdBitWidth n = true) :
+private theorem isStdBitWidth_spec {n : Nat} (h : isStdBitWidth n = true) :
     n = 8 ∨ n = 16 ∨ n = 32 ∨ n = 64 := by
   dsimp only [isStdBitWidth] at h; simp only [Bool.or_eq_true, Nat.beq_eq] at h
   rcases h with ((h | h) | h) | h <;> simp [h]

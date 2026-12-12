@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.RegaLemmas1
+import LeanQbe.T.RegaProofKit
 
 /-!
 # Soundness Proofs for Narrow/Wide Comparison & Zero-Jnz Flag Reuse (`C-P1.3`)
@@ -89,12 +90,11 @@ public theorem symValAt_of_toSymArg {T : Target} {G : VCtx} {w : Nat} (hw : w �
     SymValAt G w x₁.val sx := by
   cases hrel with
   | imm =>
-    dsimp only [toSymArg] at hsx; split at hsx
-    · cases hsx; exact symBits_imm64' (G := G) hw _
-    · cases hsx
+    dsimp only [toSymArg] at hsx; rega_peelIf _ at hsx
+    cases hsx; exact symBits_imm64' (G := G) hw _
   | var hm => dsimp only [toSymArg] at hsx; cases hsx; exact hm
 
-public theorem normZeroCmp_evalBits {n : Nat} (o : CmpOp) (a : BitVec n) :
+private theorem normZeroCmp_evalBits {n : Nat} (o : CmpOp) (a : BitVec n) :
     (normZeroCmp o).evalBits a 0#n = o.evalBits a 0#n := by
   cases o
   all_goals first
@@ -110,13 +110,14 @@ public theorem normZeroCmp_evalBits {n : Nat} (o : CmpOp) (a : BitVec n) :
 
 public theorem normCmpZero1_evalBits {n : Nat} (o : CmpOp) (a c : BitVec n) :
     (normCmpZero1 o c).1.evalBits a (normCmpZero1 o c).2 = o.evalBits a c := by
-  dsimp only [normCmpZero1]
-  split
-  · next hc0 =>
+  delta normCmpZero1
+  by_cases hc0 : (c == 0#n) = true
+  · simp only [hc0, ↓reduceIte]
     rw [beq_iff_eq] at hc0; subst hc0
     exact normZeroCmp_evalBits o a
-  · split
-    · next hcond =>
+  · simp only [Bool.eq_false_iff.mpr hc0, Bool.false_eq_true, ↓reduceIte]
+    by_cases hcond : (c == 1#n && Nat.ble 1 n) = true
+    · simp only [hcond, ↓reduceIte]
       rw [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq] at hcond
       obtain ⟨rfl, hn1⟩ := hcond
       have hpow1 : (2 : Nat) ≤ 2 ^ n := Nat.le_self_pow (by omega) 2
@@ -133,40 +134,35 @@ public theorem normCmpZero1_evalBits {n : Nat} (o : CmpOp) (a c : BitVec n) :
         have : a.toNat ≠ 0 := fun h => ha0 (BitVec.eq_of_toNat_eq (by simpa using h))
         omega
       | sge =>
-        dsimp only; split
-        · rename_i hn2
-          have hn2' : 2 ≤ n := by simpa [Nat.ble_eq] using hn2
-          have hpow2 : 2 ^ 2 ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn2'
-          have hpow2' : (4 : Nat) ≤ 2 ^ n := hpow2
-          have h1s : (1#n).toInt = 1 := by
-            rw [BitVec.toInt_eq_toNat_cond, h1toNat]
-            simp [show 2 * 1 < 2 ^ n by omega]
-          simp only [CmpOp.evalBits, BitVec.slt, BitVec.sle, h1s, BitVec.toInt_zero]
-          by_cases ha0 : (0 : Int) < a.toInt
-          · simp [ha0, show (1 : Int) ≤ a.toInt by omega]
-          · have hnot1 : ¬ ((1 : Int) ≤ a.toInt) := by omega
-            simp [ha0, hnot1]
-        · rfl
+        dsimp only
+        cases hn2 : Nat.ble 2 n <;> simp only [Bool.false_eq_true, ↓reduceIte]
+        have hn2' : 2 ≤ n := Nat.ble_eq.mp hn2
+        have hpow2 : 2 ^ 2 ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn2'
+        have hpow2' : (4 : Nat) ≤ 2 ^ n := hpow2
+        have h1s : (1#n).toInt = 1 := by
+          rw [BitVec.toInt_eq_toNat_cond, h1toNat]
+          simp [show 2 * 1 < 2 ^ n by omega]
+        simp only [CmpOp.evalBits, BitVec.slt, BitVec.sle, h1s, BitVec.toInt_zero]
+        by_cases ha0 : (0 : Int) < a.toInt
+        · simp [ha0, show (1 : Int) ≤ a.toInt by omega]
+        · simp [ha0, show ¬ ((1 : Int) ≤ a.toInt) by omega]
       | slt =>
-        dsimp only; split
-        · rename_i hn2
-          have hn2' : 2 ≤ n := by simpa [Nat.ble_eq] using hn2
-          have hpow2 : 2 ^ 2 ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn2'
-          have hpow2' : (4 : Nat) ≤ 2 ^ n := hpow2
-          have h1s : (1#n).toInt = 1 := by
-            rw [BitVec.toInt_eq_toNat_cond, h1toNat]
-            simp [show 2 * 1 < 2 ^ n by omega]
-          simp only [CmpOp.evalBits, BitVec.slt, BitVec.sle, h1s, BitVec.toInt_zero]
-          by_cases ha0 : a.toInt ≤ 0
-          · have hlt1 : a.toInt < 1 := by omega
-            simp [ha0, hlt1]
-          · have hnlt1 : ¬ (a.toInt < 1) := by omega
-            simp [ha0, hnlt1]
-        · rfl
+        dsimp only
+        cases hn2 : Nat.ble 2 n <;> simp only [Bool.false_eq_true, ↓reduceIte]
+        have hn2' : 2 ≤ n := Nat.ble_eq.mp hn2
+        have hpow2 : 2 ^ 2 ≤ 2 ^ n := Nat.pow_le_pow_right (by decide) hn2'
+        have hpow2' : (4 : Nat) ≤ 2 ^ n := hpow2
+        have h1s : (1#n).toInt = 1 := by
+          rw [BitVec.toInt_eq_toNat_cond, h1toNat]
+          simp [show 2 * 1 < 2 ^ n by omega]
+        simp only [CmpOp.evalBits, BitVec.slt, BitVec.sle, h1s, BitVec.toInt_zero]
+        by_cases ha0 : a.toInt ≤ 0
+        · simp [ha0, show a.toInt < 1 by omega]
+        · simp [ha0, show ¬ (a.toInt < 1) by omega]
       | _ => rfl
-    · rfl
+    · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
 
-public theorem normCmpExpr_ok {G : VCtx} {n : Nat} {co co' : CmpOp}
+private theorem normCmpExpr_ok {G : VCtx} {n : Nat} {co co' : CmpOp}
     {a₁ b₁ : Arg Val (.bits n)} {a b a' b' : Arg VNat (.bits n)}
     (ha : ArgRel G (.bits n) a₁ a) (hb : ArgRel G (.bits n) b₁ b)
     (hn : normCmpExpr co n a b = (co', a', b')) :
@@ -177,31 +173,27 @@ public theorem normCmpExpr_ok {G : VCtx} {n : Nat} {co co' : CmpOp}
   | var t =>
     cases b with
     | imm c =>
-      dsimp only [normCmpExpr] at hn
-      cases hn
+      delta normCmpExpr at hn; cases hn
       cases hb with | imm =>
       exact ⟨a₁, .imm (normCmpZero1 co c).2, ha, ArgRel.imm _,
         (normCmpZero1_evalBits co a₁.val c).symm⟩
     | var u =>
-      dsimp only [normCmpExpr] at hn
-      cases hn
+      delta normCmpExpr at hn; cases hn
       exact ⟨a₁, b₁, ha, hb, rfl⟩
   | imm c =>
     cases b with
     | var t =>
-      dsimp only [normCmpExpr] at hn
-      split at hn
-      · next hc0 =>
-        cases hn
+      delta normCmpExpr at hn; dsimp only at hn
+      by_cases hc0 : ((normCmpZero1 co.swap c).2 == 0#n) = true
+      · simp only [hc0, ↓reduceIte] at hn; cases hn
         cases ha with | imm =>
         refine ⟨b₁, .imm 0#n, hb, ArgRel.imm _, ?_⟩
         change co.evalBits c b₁.val = (normCmpZero1 co.swap c).fst.evalBits b₁.val 0#n
         rw [← CmpOp.swap_evalBits, ← normCmpZero1_evalBits co.swap b₁.val c, beq_iff_eq.mp hc0]
-      · cases hn
-        exact ⟨a₁, b₁, ha, hb, rfl⟩
+      · simp only [Bool.eq_false_iff.mpr hc0, Bool.false_eq_true, ↓reduceIte] at hn
+        cases hn; exact ⟨a₁, b₁, ha, hb, rfl⟩
     | imm d =>
-      dsimp only [normCmpExpr] at hn
-      cases hn
+      delta normCmpExpr at hn; cases hn
       exact ⟨a₁, b₁, ha, hb, rfl⟩
 
 private theorem reuseWideSide_ok {G : VCtx} {w n : Nat} (hn0 : 0 < n) (hnw : n < w)
@@ -215,45 +207,36 @@ private theorem reuseWideSide_ok {G : VCtx} {w n : Nat} (hn0 : 0 < n) (hnw : n <
     coBase = co' ∧ ∃ va vb : BitVec w, SymValAt G w va sa ∧ SymValAt G w vb sb ∧
       co'.evalBits vx cn = coBase.evalBits va vb := by
   cases side with
-  | immBool _ | immBits _ _ | immVec _ _ => dsimp only [reuseWideSide?] at hwd; cases hwd
+  | immBool _ | immBits _ _ | immVec _ _ => rega_absurd hwd
   | var t =>
     cases other with
-    | var _ | immBool _ | immVec _ _ => dsimp only [reuseWideSide?] at hwd; cases hwd
+    | var _ | immBool _ | immVec _ _ => rega_absurd hwd
     | immBits w' cw64 =>
-      dsimp only [reuseWideSide?] at hwd
-      split at hwd; · cases hwd
-      rename_i hw'
-      have hwEq : w' = w := by simpa [Nat.beq_eq] using hw'
-      subst hwEq
+      delta reuseWideSide? at hwd; dsimp only at hwd
+      rega_peelIf hw' at hwd
+      obtain rfl : w' = w := Nat.beq_eq.mp hw'
       cases hdef : defs.find? t with
-      | none => rw [hdef] at hwd; cases hwd
+      | none => rw [hdef] at hwd; rega_absurd hwd
       | some df =>
+        rw [hdef] at hwd
         cases df with
         | sextVar m w'' x =>
-          rw [hdef] at hwd; dsimp only at hwd
-          split at hwd
-          · rename_i hgd
-            cases hwd
-            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
-            obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hco⟩, hcn⟩, hcw⟩ := hgd
-            obtain ⟨va0, hmx0, hvS⟩ := (hdefs t _ hdef).2.2.2 vS hsAt
-            obtain rfl : va0 = vx := huniq hmx0 hmx
-            refine ⟨rfl, vS, cw64.setWidth _, hsAt, ⟨rfl, rfl⟩, ?_⟩
-            rw [hvS, ← hcn, (cmpEval_signExtend hn0 hnw hco va0 (cw64.setWidth _) hcw).symm]
-          · cases hwd
+          dsimp only at hwd; rega_peelIf hgd at hwd; cases hwd
+          simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
+          obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hco⟩, hcn⟩, hcw⟩ := hgd
+          obtain ⟨va0, hmx0, hvS⟩ := (hdefs t _ hdef).2.2.2 vS hsAt
+          obtain rfl : va0 = vx := huniq hmx0 hmx
+          refine ⟨rfl, vS, cw64.setWidth _, hsAt, ⟨rfl, rfl⟩, ?_⟩
+          rw [hvS, ← hcn, (cmpEval_signExtend hn0 hnw hco va0 (cw64.setWidth _) hcw).symm]
         | zextVar m w'' x =>
-          rw [hdef] at hwd; dsimp only at hwd
-          split at hwd
-          · rename_i hgd
-            cases hwd
-            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
-            obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hco⟩, hcn⟩, hcw⟩ := hgd
-            obtain ⟨va0, hmx0, hvS⟩ := (hdefs t _ hdef).2.2.2 vS hsAt
-            obtain rfl : va0 = vx := huniq hmx0 hmx
-            refine ⟨rfl, vS, cw64.setWidth _, hsAt, ⟨rfl, rfl⟩, ?_⟩
-            rw [hvS, ← hcn, (cmpEval_zeroExtend hnw hco va0 (cw64.setWidth _) hcw).symm]
-          · cases hwd
-        | _ => rw [hdef] at hwd; cases hwd
+          dsimp only at hwd; rega_peelIf hgd at hwd; cases hwd
+          simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
+          obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, hco⟩, hcn⟩, hcw⟩ := hgd
+          obtain ⟨va0, hmx0, hvS⟩ := (hdefs t _ hdef).2.2.2 vS hsAt
+          obtain rfl : va0 = vx := huniq hmx0 hmx
+          refine ⟨rfl, vS, cw64.setWidth _, hsAt, ⟨rfl, rfl⟩, ?_⟩
+          rw [hvS, ← hcn, (cmpEval_zeroExtend hnw hco va0 (cw64.setWidth _) hcw).symm]
+        | _ => rega_absurd hwd
 
 public theorem reuseCmpPair_ok {T : Target} {G : VCtx} {w n : Nat} (hw : w ≤ 64)
     {defs : Trie DefFact}
@@ -269,22 +252,22 @@ public theorem reuseCmpPair_ok {T : Target} {G : VCtx} {w n : Nat} (hw : w ≤ 6
       co.evalBits a₁.val b₁.val = coBase.evalBits va vb := by
   dsimp only [reuseCmpPair?] at h
   rcases hnorm : normCmpExpr co n a b with ⟨co0, a0, b0⟩
-  rw [hnorm] at h
-  dsimp only at h
+  rw [hnorm] at h; dsimp only at h
   obtain ⟨a₁', b₁', ha', hb', hev⟩ := normCmpExpr_ok ha hb hnorm
   rw [hev]
-  split at h
-  · rename_i hwn
+  by_cases hwn : Nat.beq w n = true
+  · simp only [hwn, ↓reduceIte] at h
     obtain rfl : w = n := Nat.beq_eq.mp hwn
     obtain ⟨sa', hsa, hbb⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨sb', hsb, hp⟩ := Option.map_eq_some_iff.mp hbb
     cases hp
     exact ⟨a₁'.val, b₁'.val, symValAt_of_toSymArg (T := T) hw ha' hsa,
       symValAt_of_toSymArg (T := T) hw hb' hsb, rfl⟩
-  · split at h
-    · rename_i hlt
+  · simp only [Bool.eq_false_iff.mpr hwn, Bool.false_eq_true, ↓reduceIte] at h
+    by_cases hlt : (Nat.blt 0 w && Nat.blt w n) = true
+    · simp only [hlt, ↓reduceIte] at h
       simp only [Bool.and_eq_true, Nat.blt_eq] at hlt
-      obtain ⟨hw0, hwn⟩ := hlt
+      obtain ⟨hw0, hwn'⟩ := hlt
       have ext_ok : ∀ {co' : CmpOp} {t : Nat} {ci : BitVec n} {vt : BitVec n}
           (hmt : ⟨.bits n, vt, t⟩ ∈ G),
           (match defs.find? t with
@@ -302,68 +285,64 @@ public theorem reuseCmpPair_ok {T : Target} {G : VCtx} {w n : Nat} (hw : w ≤ 6
         obtain ⟨x, hok, hp⟩ := Option.map_eq_some_iff.mp hx
         cases hp
         cases hdef : defs.find? t with
-        | none => rw [hdef] at hok; cases hok
+        | none => rw [hdef] at hok; rega_absurd hok
         | some df =>
+          rw [hdef] at hok
           cases df with
           | sextVar mw nw x' =>
-            rw [hdef] at hok; dsimp only at hok; split at hok
-            · rename_i hgd; cases hok
-              simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
-              obtain ⟨⟨⟨rfl, rfl⟩, hco⟩, hci⟩ := hgd
-              obtain ⟨va, hmx, rfl⟩ := (hdefs t _ hdef).2.2.2 vt hmt
-              exact ⟨rfl, va, ci.truncate mw, hmx, symBits_imm64' (G := G) hw _,
-                cmpEval_signExtend hw0 hwn hco va ci hci⟩
-            · cases hok
+            dsimp only at hok; rega_peelIf hgd at hok; cases hok
+            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
+            obtain ⟨⟨⟨rfl, rfl⟩, hco⟩, hci⟩ := hgd
+            obtain ⟨va, hmx, rfl⟩ := (hdefs t _ hdef).2.2.2 vt hmt
+            exact ⟨rfl, va, ci.truncate mw, hmx, symBits_imm64' (G := G) hw _,
+              cmpEval_signExtend hw0 hwn' hco va ci hci⟩
           | zextVar mw nw x' =>
-            rw [hdef] at hok; dsimp only at hok; split at hok
-            · rename_i hgd; cases hok
-              simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
-              obtain ⟨⟨⟨rfl, rfl⟩, hco⟩, hci⟩ := hgd
-              obtain ⟨va, hmx, rfl⟩ := (hdefs t _ hdef).2.2.2 vt hmt
-              exact ⟨rfl, va, ci.truncate mw, hmx, symBits_imm64' (G := G) hw _,
-                cmpEval_zeroExtend hwn hco va ci hci⟩
-            · cases hok
-          | _ => rw [hdef] at hok; cases hok
+            dsimp only at hok; rega_peelIf hgd at hok; cases hok
+            simp only [Bool.and_eq_true, Nat.beq_eq, beq_iff_eq] at hgd
+            obtain ⟨⟨⟨rfl, rfl⟩, hco⟩, hci⟩ := hgd
+            obtain ⟨va, hmx, rfl⟩ := (hdefs t _ hdef).2.2.2 vt hmt
+            exact ⟨rfl, va, ci.truncate mw, hmx, symBits_imm64' (G := G) hw _,
+              cmpEval_zeroExtend hwn' hco va ci hci⟩
+          | _ => rega_absurd hok
       cases a0 with
       | var t =>
         cases b0 with
         | imm ci =>
           cases ha' with | var hmt => cases hb' with | imm =>
           exact (ext_ok hmt h).2
-        | var _ => cases h
+        | var _ => rega_absurd h
       | imm ci =>
         cases b0 with
         | var t =>
           cases ha' with | imm => cases hb' with | var hmt =>
           obtain ⟨_, va, vb, hsa, hsb, hevc⟩ := ext_ok hmt h
           exact ⟨va, vb, hsa, hsb, (CmpOp.swap_evalBits co0 _ _).symm.trans hevc⟩
-        | imm _ => cases h
-    · split at h
-      · rename_i hlt'
-        simp only [Bool.and_eq_true, Nat.blt_eq] at hlt'
-        obtain ⟨hn0, hnw⟩ := hlt'
-        cases a0 with
-        | var x =>
-          cases b0 with
-          | imm cn =>
-            cases ha' with | var hmx => cases hb' with | imm =>
-            rcases orElse_eq_some h with h1 | h2
-            · exact (reuseWideSide_ok hn0 hnw hdefs huniq hmx hlhs h1).2
-            · exact (reuseWideSide_ok hn0 hnw hdefs huniq hmx hrhs h2).2
-          | var _ => cases h
+        | imm _ => rega_absurd h
+    · simp only [Bool.eq_false_iff.mpr hlt, Bool.false_eq_true, ↓reduceIte] at h
+      rega_peelIf hlt' at h
+      simp only [Bool.and_eq_true, Nat.blt_eq] at hlt'
+      obtain ⟨hn0, hnw⟩ := hlt'
+      cases a0 with
+      | var x =>
+        cases b0 with
         | imm cn =>
-          cases b0 with
-          | var x =>
-            cases ha' with | imm => cases hb' with | var hmx =>
-            rcases orElse_eq_some h with h1 | h2
-            · obtain ⟨_, va, vb, hsa, hsb, hevc⟩ :=
-                reuseWideSide_ok hn0 hnw hdefs huniq hmx hlhs h1
-              exact ⟨va, vb, hsa, hsb, (CmpOp.swap_evalBits co0 _ _).symm.trans hevc⟩
-            · obtain ⟨_, va, vb, hsa, hsb, hevc⟩ :=
-                reuseWideSide_ok hn0 hnw hdefs huniq hmx hrhs h2
-              exact ⟨va, vb, hsa, hsb, (CmpOp.swap_evalBits co0 _ _).symm.trans hevc⟩
-          | imm _ => cases h
-      · cases h
+          cases ha' with | var hmx => cases hb' with | imm =>
+          rcases orElse_eq_some h with h1 | h2
+          · exact (reuseWideSide_ok hn0 hnw hdefs huniq hmx hlhs h1).2
+          · exact (reuseWideSide_ok hn0 hnw hdefs huniq hmx hrhs h2).2
+        | var _ => rega_absurd h
+      | imm cn =>
+        cases b0 with
+        | var x =>
+          cases ha' with | imm => cases hb' with | var hmx =>
+          rcases orElse_eq_some h with h1 | h2
+          · obtain ⟨_, va, vb, hsa, hsb, hevc⟩ :=
+              reuseWideSide_ok hn0 hnw hdefs huniq hmx hlhs h1
+            exact ⟨va, vb, hsa, hsb, (CmpOp.swap_evalBits co0 _ _).symm.trans hevc⟩
+          · obtain ⟨_, va, vb, hsa, hsb, hevc⟩ :=
+              reuseWideSide_ok hn0 hnw hdefs huniq hmx hrhs h2
+            exact ⟨va, vb, hsa, hsb, (CmpOp.swap_evalBits co0 _ _).symm.trans hevc⟩
+        | imm _ => rega_absurd h
 
 public theorem cmpZeroFlagCond_ok {T : Target} {G : VCtx} {nv : Nat}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)}
@@ -372,7 +351,7 @@ public theorem cmpZeroFlagCond_ok {T : Target} {G : VCtx} {nv : Nat}
     {c : T.Cond} (hcf : cmpZeroFlagCond? T.toIsa st.defs st.flags co w y = some c) :
     T.mach.evalCond s c = co.evalBits vy 0#w := by
   cases hfl : st.flags with
-  | none => dsimp only [cmpZeroFlagCond?] at hcf; rw [hfl] at hcf; cases hcf
+  | none => dsimp only [cmpZeroFlagCond?] at hcf; rw [hfl] at hcf; rega_absurd hcf
   | some fl =>
     cases fl with
     | cmp w' lhs rhs eqNe =>
@@ -385,29 +364,24 @@ public theorem cmpZeroFlagCond_ok {T : Target} {G : VCtx} {nv : Nat}
       obtain ⟨coU, hcoU, hbind⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨va', vb', hsa, hsb, hbase⟩ := reuseCmpPair_ok (T := T) hw' hA.defs hA.ctx_uniq
         hlhsAt hrhsAt (ArgRel.var hmy) (@ArgRel.imm Val VNat G (.bits w) (0#w)) hpair
-      have hgd : (!eqNe || coU == .eq || coU == .ne) = true ∧ T.gpr.condOfCmp? coU = some c := by
-        split at hbind
-        · rename_i hok; exact ⟨hok, hbind⟩
-        · cases hbind
+      rega_peelIf hok at hbind
       change co.evalBits (@Arg.imm Val (.bits w) vy).val (@Arg.imm Val (.bits w) (0#w)).val =
         coBase.evalBits va' vb' at hbase
       simp only [Arg.val] at hbase
       rw [hbase]
-      split at hcoU
-      · next hmt =>
+      dsimp only at hcoU
+      by_cases hmt : (symArgEq sa lhs && symArgEq sb rhs) = true
+      · simp only [hmt, ↓reduceIte, Option.some.injEq] at hcoU; subst hcoU
         simp only [Bool.and_eq_true, symArgEq_iff] at hmt
         obtain ⟨rfl, rfl⟩ := hmt
-        cases hcoU
-        rw [hcmp coBase c hgd.1 hgd.2, symValAt_eq_symBits hsa hlhs,
+        rw [hcmp coBase c hok hbind, symValAt_eq_symBits hsa hlhs,
           symValAt_eq_symBits hsb hrhs]
-      · split at hcoU
-        · next hmt =>
-          simp only [Bool.and_eq_true, symArgEq_iff] at hmt
-          obtain ⟨rfl, rfl⟩ := hmt
-          cases hcoU
-          rw [hcmp coBase.swap c hgd.1 hgd.2, CmpOp.swap_evalBits,
-            symValAt_eq_symBits hsa hrhs, symValAt_eq_symBits hsb hlhs]
-        · cases hcoU
+      · simp only [Bool.eq_false_iff.mpr hmt, Bool.false_eq_true, ↓reduceIte] at hcoU
+        rega_peelIf hmt2 at hcoU; cases hcoU
+        simp only [Bool.and_eq_true, symArgEq_iff] at hmt2
+        obtain ⟨rfl, rfl⟩ := hmt2
+        rw [hcmp coBase.swap c hok hbind, CmpOp.swap_evalBits,
+          symValAt_eq_symBits hsa hrhs, symValAt_eq_symBits hsb hlhs]
 
 end Rega
 end LeanQbe.T

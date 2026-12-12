@@ -581,6 +581,7 @@ public import LeanQbe.T.RegaLemmasBitMask
 public import LeanQbe.T.RegaLemmasCmpReuse
 public import LeanQbe.T.RegaLemmasRemat
 public import LeanQbe.T.RegaLemmasZero
+public import LeanQbe.T.RegaProofKit
 public import LeanQbe.T.RegaRemat
 public import LeanQbe.T.RegaShuffle
 public import LeanQbe.T.RegaStack
