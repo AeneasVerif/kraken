@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.C0.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
+public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
 public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrep
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRefAlias
 public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
@@ -43,6 +44,7 @@ structure LocalVarInfo : Type where
   isMemBacked : Bool := false
   isParam : Bool := false
   pointsToLocal : Bool := false
+  pointsToConstTable : Bool := false
   constexprVal : Option Int := none
   deriving Repr, BEq, Inhabited
 
@@ -468,6 +470,15 @@ def checkValueAssignMoveCopy (sym : SymbolTable) (dstTy : QualType) (op? : Optio
           if (ci.isMoveOnly || needsDtor) && !ci.hasMoveAssign then
             throw s!"{ctxDesc}: move assignment is deleted or unavailable for '{cls}'"
 
+private partial def checkPtrMutableCastCompat (sym : SymbolTable) (s t : QualType)
+    (kind : String) : Except String Unit := do
+  if s.isConst && qualTypeHasMutableField sym t && !qualTypeHasMutableField sym s then
+    throw (s!"{kind}: cannot cast const pointer to {repr s} into pointer to " ++
+      s!"{repr t} containing a 'mutable' field")
+  match s.ty, t.ty with
+  | .ptr s2, .ptr t2 => checkPtrMutableCastCompat sym s2 t2 kind
+  | _, _ => pure ()
+
 /-- Verify that `src` can initialize/assign/pass into a target of type `target`. -/
 partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : TypedExpr)
     (ctxDesc : String) (abiOverride? : Option RefAbi := none)
@@ -535,6 +546,7 @@ partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
     | .nullptrTy => pure ()
     | .ptr srcInner =>
       checkPtrConstCompat srcInner tgtInner ctxDesc
+      checkPtrMutableCastCompat sym srcInner tgtInner ctxDesc
       let sBase := stripNestedPtrConst sym srcInner.ty
       let tBase := stripNestedPtrConst sym tgtInner.ty
       let upOk := match cppClassOfType? sym sBase, cppClassOfType? sym tBase with
@@ -545,6 +557,7 @@ partial def checkAssignCompat (sym : SymbolTable) (target : QualType) (src : Typ
     | .array elemInner _ =>
       let effElem := qualTypePropagateConst srcVal.isConst elemInner
       checkPtrConstCompat effElem tgtInner ctxDesc
+      checkPtrMutableCastCompat sym effElem tgtInner ctxDesc
       let sBase := stripNestedPtrConst sym elemInner.ty
       let tBase := stripNestedPtrConst sym tgtInner.ty
       if tBase != .void && sBase != tBase then
@@ -626,6 +639,7 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
   match srcTy, tgtTy with
   | .ptr srcIn, .ptr tgtIn =>
     checkPtrConstCompat srcIn tgtIn kind
+    checkPtrMutableCastCompat sym srcIn tgtIn kind
     if !isReinterpret && kind == "static_cast" then
       let sb := unwrapUnscopedEnum sym srcIn.ty
       let tb := unwrapUnscopedEnum sym tgtIn.ty
@@ -635,6 +649,26 @@ def checkCastCompat (sym : SymbolTable) (kind : String) (isReinterpret : Bool)
       if sb != .void && tb != .void && sb != tb && !relOk then
         throw (s!"static_cast cannot convert unrelated pointers {repr sb} * -> {repr tb} * " ++
           "(use reinterpret_cast)")
+  | .array elemIn _, .ptr tgtIn =>
+    let effElem := qualTypePropagateConst srcVal.isConst elemIn
+    checkPtrConstCompat effElem tgtIn kind
+    checkPtrMutableCastCompat sym effElem tgtIn kind
+    if !isReinterpret && kind == "static_cast" then
+      let sb := unwrapUnscopedEnum sym effElem.ty
+      let tb := unwrapUnscopedEnum sym tgtIn.ty
+      let relOk := match cppClassOfType? sym sb, cppClassOfType? sym tb with
+        | some sc, some tc => isDerivedFrom sym sc tc || isDerivedFrom sym tc sc
+        | _, _ => false
+      if sb != .void && tb != .void && sb != tb && !relOk then
+        throw (s!"static_cast cannot convert unrelated pointers {repr sb} * -> {repr tb} * " ++
+          "(use reinterpret_cast)")
+  | _, .ref tgtIn =>
+    if srcVal.isConst && !tgtIn.isConst then
+      throw s!"{kind}: cannot cast const object to non-const reference"
+    if srcVal.isConst && qualTypeHasMutableField sym tgtIn &&
+        !qualTypeHasMutableField sym srcVal then
+      throw (s!"{kind}: cannot cast const object of {repr srcVal} to reference to " ++
+        s!"{repr tgtIn} containing a 'mutable' field")
   | .nullptrTy, .ptr _ => pure ()
   | .nullptrTy, .fnPtr _ _ =>
     if isReinterpret then

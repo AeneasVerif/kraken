@@ -657,13 +657,29 @@ def RcObjCellAt {β : Type} (R : BytesRep β) (p : BitVec 64) (e : RcObjEntry β
     region (p + 8#64) (payOff - 8) ⋆
     R.atPtr (p + BitVec.ofNat 64 payOff) e.val
 
-/-- Minimal concrete spatial `RcObjHeap` invariant owning at most one live cell
-`RcObjCellAt R p0 e` (used to witness non-vacuity of `rcObjRefOwnedRep` contracts without
-quantifying over arbitrary `heapInv`). -/
+end
+
+public section
+
+/-- Linearly tracked RC object cell recording the exact count `issued` of extracted
+`rcObjRefArgPred` handles (invariant `e.hdr.isPersistent = true ∨ issued ≤ e.hdr.rc.toNat`).
+Kept unexposed so callers cannot duplicate linear handles or reset `issued` without matching
+physical refcount transitions. -/
+def RcTrackedCellAt {β : Type} (R : BytesRep β) (p : BitVec 64) (e : RcObjEntry β)
+    (issued : Nat) : Mem 64 → Prop :=
+  RcObjCellAt R p e ⋆ pureSep (e.hdr.isPersistent = true ∨ issued ≤ e.hdr.rc.toNat)
+
+end
+
+@[expose] public section
+
+/-- Minimal concrete spatial `RcObjHeap` invariant owning at most one live tracked cell
+`RcTrackedCellAt R p0 e e.hdr.rc.toNat` (used to witness non-vacuity of `rcObjRefOwnedRep`
+contracts without quantifying over arbitrary `heapInv` or permitting handle forgery). -/
 def singleRcObjHeapInv {β : Type} (R : BytesRep β) (p0 : BitVec 64)
     (H : RcObjHeap β) : Mem 64 → Prop :=
   match H p0 with
-  | some e => RcObjCellAt R p0 e ⋆ pureSep (∀ q, q ≠ p0 → H q = none)
+  | some e => RcTrackedCellAt R p0 e e.hdr.rc.toNat ⋆ pureSep (∀ q, q ≠ p0 → H q = none)
   | none => pureSep (∀ q, H q = none)
 
 /-- Concrete linear `.regHandle i64` `RcOwnedRep` for `obj_ref<β>` over `RcObjHeap β` and heap
@@ -826,24 +842,166 @@ theorem rcObjRefArgPred_persistent {β : Type} (R : BytesRep β)
     (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
   sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
 
-/-- Spatial ownership-gated intro for a freshly allocated exclusive (`m_rc = 1`) heap object backed
-by `RcObjCellAt R p e` (cannot forge handles from `emp` or prove `IsPureVal`). -/
+/-- Linear spatial ownership-gated intro for a freshly allocated exclusive (`m_rc = 1`) heap
+object backed by `RcObjCellAt R p e`. Consumes the untracked `RcObjCellAt` and produces
+`RcTrackedCellAt R p e 1` alongside the single initial handle, preventing re-application without
+incrementing `m_rc`. -/
 theorem rcObjRefArgPred_alloc {β : Type} (R : BytesRep β)
     {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
-    (_hp0 : p ≠ 0#64) (_hSc : isTaggedScalar p = false) (_hExcl : e.hdr.isExcl = true)
+    (_hp0 : p ≠ 0#64) (_hSc : isTaggedScalar p = false) (hExcl : e.hdr.isExcl = true)
     (hm : (RcObjCellAt R p e ⋆ F) m) :
-    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
-  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+    (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+  have hrc : e.hdr.rc = 1#32 := eq_of_beq hExcl
+  have hBound : e.hdr.isPersistent = true ∨ 1 ≤ e.hdr.rc.toNat :=
+    Or.inr (by rw [hrc]; decide)
+  have hm1 : (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F)) m :=
+    rcObjRefArgPred_intro_priv (p := p) hm
+  have hm2 : (pureSep (e.hdr.isPersistent = true ∨ 1 ≤ e.hdr.rc.toNat) ⋆
+      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m :=
+    sep_pure_l.mpr ⟨hBound, by rwa [Std.ExtHashMap.emp_sep]⟩
+  dsimp only [RcTrackedCellAt]
+  exact sep_cast hm2 (by ac_rfl)
 
-/-- Spatial ownership-gated handle duplication backed by an incremented concrete cell
-`RcObjCellAt R p e'` with `e'.hdr = e.hdr.incRc` (`rc ≥ 2`) and an existing owned handle. -/
+/-- Lift a physical refcount increment (`cell64 p e.hdr.toWord ↦ cell64 p e.hdr.incRc.toWord`)
+into `RcTrackedCellAt`, preserving `issued` so exactly one additional handle may be minted via
+`rcObjRefArgPred_share_dup`. -/
+theorem RcTrackedCellAt.lift_inc {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {issued : Nat} {F : Mem 64 → Prop} {m m' : Mem 64}
+    (hNonPers : e.hdr.rc ≠ 0#32) (hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
+    (hm : (RcTrackedCellAt R p e issued ⋆ F) m)
+    (hStep : ∀ (G : Mem 64 → Prop),
+      (cell64 p e.hdr.toWord ⋆ G) m → (cell64 p e.hdr.incRc.toWord ⋆ G) m') :
+    (RcTrackedCellAt R p { e with hdr := e.hdr.incRc } issued ⋆ F) m' := by
+  dsimp only [RcTrackedCellAt] at hm ⊢
+  have hmP : (pureSep (e.hdr.isPersistent = true ∨ issued ≤ e.hdr.rc.toNat) ⋆
+      (RcObjCellAt R p e ⋆ F)) m := sep_cast hm (by ac_rfl)
+  obtain ⟨hInv, hmRest⟩ := sep_pure_l.mp hmP
+  rw [Std.ExtHashMap.emp_sep] at hmRest
+  have hNotPers : e.hdr.isPersistent = false := beq_false_of_ne hNonPers
+  have hLe : issued ≤ e.hdr.rc.toNat := by
+    rcases hInv with hp | hle
+    · exact absurd hp (by rw [hNotPers]; decide)
+    · exact hle
+  have hIncNat : e.hdr.incRc.rc.toNat = e.hdr.rc.toNat + 1 := by
+    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNonPers
+    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hNoOv
+    have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    dsimp only [LeanObjHdr.incRc]
+    simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
+  have hCellStep : (RcObjCellAt R p { e with hdr := e.hdr.incRc } ⋆ F) m' := by
+    dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hmRest ⊢
+    have hmSplit : (cell64 p e.hdr.toWord ⋆
+        (region (p + 8#64) (rcObjPayOff R - 8) ⋆
+          R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F)) m :=
+      sep_cast hmRest (by ac_rfl)
+    exact sep_cast (hStep _ hmSplit) (by ac_rfl)
+  have hBound' : e.hdr.incRc.isPersistent = true ∨ issued ≤ e.hdr.incRc.rc.toNat :=
+    Or.inr (by rw [hIncNat]; omega)
+  have hm' : (pureSep (e.hdr.incRc.isPersistent = true ∨ issued ≤ e.hdr.incRc.rc.toNat) ⋆
+      (RcObjCellAt R p { e with hdr := e.hdr.incRc } ⋆ F)) m' :=
+    sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
+  exact sep_cast hm' (by ac_rfl)
+
+/-- Linear spatial ownership-gated handle duplication backed by an incremented tracked cell
+`RcTrackedCellAt R p e' issued` with `e'.hdr = e.hdr.incRc` (`rc ≥ 2`) and remaining budget
+`issued ≤ e.hdr.rc.toNat`. Advances `issued ↦ issued + 1` so total handles can never exceed `rc`. -/
 theorem rcObjRefArgPred_share_dup {β : Type} (R : BytesRep β)
-    {p : BitVec 64} {e e' : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
-    (_hInc : e'.hdr = e.hdr.incRc) (_hNonPers : e.hdr.rc ≠ 0#32)
-    (_hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
-    (hm : (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
-    (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
-  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+    {p : BitVec 64} {e e' : RcObjEntry β} {issued : Nat} {F : Mem 64 → Prop} {m : Mem 64}
+    (hInc : e'.hdr = e.hdr.incRc) (hNonPers : e.hdr.rc ≠ 0#32)
+    (hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
+    (hBudget : issued ≤ e.hdr.rc.toNat)
+    (hm : (RcTrackedCellAt R p e' issued ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    (RcTrackedCellAt R p e' (issued + 1) ⋆
+      rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+  dsimp only [RcTrackedCellAt] at hm ⊢
+  have hmP : (pureSep (e'.hdr.isPersistent = true ∨ issued ≤ e'.hdr.rc.toNat) ⋆
+      (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m := sep_cast hm (by ac_rfl)
+  obtain ⟨_, hmRest⟩ := sep_pure_l.mp hmP
+  rw [Std.ExtHashMap.emp_sep] at hmRest
+  have hIncNat : e'.hdr.rc.toNat = e.hdr.rc.toNat + 1 := by
+    rw [hInc]
+    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNonPers
+    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hNoOv
+    have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    dsimp only [LeanObjHdr.incRc]
+    simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
+  have hBound' : e'.hdr.isPersistent = true ∨ issued + 1 ≤ e'.hdr.rc.toNat :=
+    Or.inr (by rw [hIncNat]; omega)
+  have hmDup : (rcObjRefArgPred (p, ()) p ⋆
+      (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+    rcObjRefArgPred_intro_priv (p := p) hmRest
+  have hmOut : (pureSep (e'.hdr.isPersistent = true ∨ issued + 1 ≤ e'.hdr.rc.toNat) ⋆
+      (rcObjRefArgPred (p, ()) p ⋆
+        (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F))) m :=
+    sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
+  exact sep_cast hmOut (by ac_rfl)
+
+/-- Consume the final owned handle of an exclusive (`m_rc = 1`, `issued = 1`) tracked cell,
+returning the raw `RcObjCellAt R p e` ready for deallocation. -/
+theorem rcObjRefArgPred_drop_excl {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    (_hExcl : e.hdr.isExcl = true)
+    (hm : (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    (RcObjCellAt R p e ⋆ F) m := by
+  dsimp only [RcTrackedCellAt] at hm
+  have hmP : (pureSep (e.hdr.isPersistent = true ∨ 1 ≤ e.hdr.rc.toNat) ⋆
+      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := sep_cast hm (by ac_rfl)
+  obtain ⟨_, hmRest⟩ := sep_pure_l.mp hmP
+  rw [Std.ExtHashMap.emp_sep] at hmRest
+  exact rcObjRefArgPred_elim_priv hmRest
+
+/-- Consume one owned handle of a shared (`1 < m_rc < 2^31`) tracked cell alongside a physical
+refcount decrement `cell64 p e.hdr.toWord ↦ cell64 p e.hdr.decRc.toWord`. -/
+theorem rcObjRefArgPred_drop_shared {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {issued : Nat} {F : Mem 64 → Prop} {m m' : Mem 64}
+    (hShared : e.hdr.isShared = true)
+    (hm : (RcTrackedCellAt R p e (issued + 1) ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m)
+    (hStep : ∀ (G : Mem 64 → Prop),
+      (cell64 p e.hdr.toWord ⋆ G) m → (cell64 p e.hdr.decRc.toWord ⋆ G) m') :
+    (RcTrackedCellAt R p { e with hdr := e.hdr.decRc } issued ⋆ F) m' := by
+  dsimp only [RcTrackedCellAt] at hm ⊢
+  have hmP : (pureSep (e.hdr.isPersistent = true ∨ issued + 1 ≤ e.hdr.rc.toNat) ⋆
+      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := sep_cast hm (by ac_rfl)
+  obtain ⟨hInv, hmRest⟩ := sep_pure_l.mp hmP
+  rw [Std.ExtHashMap.emp_sep] at hmRest
+  have hmCell : (RcObjCellAt R p e ⋆ F) m := rcObjRefArgPred_elim_priv hmRest
+  have hGt1 : 1 < e.hdr.rc.toNat := by
+    dsimp only [LeanObjHdr.isShared] at hShared
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).1
+  have hLt31 : e.hdr.rc.toNat < 2 ^ 31 := by
+    dsimp only [LeanObjHdr.isShared] at hShared
+    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).2
+  have hNe0 : e.hdr.rc ≠ 0#32 := by
+    intro h0; rw [h0] at hGt1; simp at hGt1
+  have hNotPers : e.hdr.isPersistent = false := beq_false_of_ne hNe0
+  have hLe : issued + 1 ≤ e.hdr.rc.toNat := by
+    rcases hInv with hp | hle
+    · exact absurd hp (by rw [hNotPers]; decide)
+    · exact hle
+  have hDecNat : e.hdr.decRc.rc.toNat = e.hdr.rc.toNat - 1 := by
+    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNe0
+    have hdecLt : decide (e.hdr.rc.toNat < 2 ^ 31) = true := decide_eq_true hLt31
+    dsimp only [LeanObjHdr.decRc]
+    simp only [hbeq0, hdecLt, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+    rw [BitVec.toNat_sub_of_le (by change (1#32 : BitVec 32).toNat ≤ e.hdr.rc.toNat; omega), h1]
+  have hCellStep : (RcObjCellAt R p { e with hdr := e.hdr.decRc } ⋆ F) m' := by
+    dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hmCell ⊢
+    have hmSplit : (cell64 p e.hdr.toWord ⋆
+        (region (p + 8#64) (rcObjPayOff R - 8) ⋆
+          R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F)) m :=
+      sep_cast hmCell (by ac_rfl)
+    exact sep_cast (hStep _ hmSplit) (by ac_rfl)
+  have hBound' : e.hdr.decRc.isPersistent = true ∨ issued ≤ e.hdr.decRc.rc.toNat :=
+    Or.inr (by rw [hDecNat]; omega)
+  have hm' : (pureSep (e.hdr.decRc.isPersistent = true ∨ issued ≤ e.hdr.decRc.rc.toNat) ⋆
+      (RcObjCellAt R p { e with hdr := e.hdr.decRc } ⋆ F)) m' :=
+    sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
+  exact sep_cast hm' (by ac_rfl)
 
 /-- Clean constructor for `RcOwnedRep.decValSpec` without unfolding `OwnedRep.dtorValSpec`. -/
 theorem RcOwnedRep.decValSpec_intro {α ρ : Type} (O : RcOwnedRep α ρ)
@@ -950,7 +1108,7 @@ theorem rcObjRefOwnedRep_incValSpec_nonvacuous_alloc {β : Type} (R : BytesRep �
     rw [hmem]
     dsimp only
     have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
-        (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+        (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
       sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
     exact sep_cast hPure (by ac_rfl)
   refine ⟨H1, p, F, hwf, rcObjRefWf_share_preserves (singleRcObjHeapInv R p) hwf hroom,
@@ -989,7 +1147,7 @@ theorem rcObjRefOwnedRep_decValSpec_nonvacuous_alloc {β : Type} (R : BytesRep �
     rw [hmem]
     dsimp only
     have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
-        (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+        (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
       sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
     exact sep_cast hPure (by ac_rfl)
   refine RcOwnedRep.decValSpec_intro (rcObjRefOwnedRep (singleRcObjHeapInv R p)) H1 p F hwf

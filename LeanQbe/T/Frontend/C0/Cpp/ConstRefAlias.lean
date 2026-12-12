@@ -161,12 +161,12 @@ private def classSubobjTags (sym : SymbolTable) (cd : ClassDecl) (ci : ClassInfo
     if fi.name == some "__base" then [] else subobjClassTags sym fi.ty
   baseTags ++ ciFieldTags ++ cdFieldTags
 
-private def scanParamDefaults (locNms allFlds : Std.HashSet String)
+private def scanParamDefaults (sym : SymbolTable) (locNms allFlds : Std.HashSet String)
     (params : List ParamDecl) : Bool × List String :=
   params.foldl (fun (dirty, calls) p =>
     match p.defaultVal with
     | some defE =>
-      (dirty || exprHasMutablePtrCast defE,
+      (dirty || exprHasMutablePtrCast sym defE,
        calls ++ collectDirectCallStemsExpr locNms allFlds defE)
     | none => (dirty, calls)) (false, [])
 
@@ -246,7 +246,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
   let subTags := classSubobjTags sym cd ci
   let subobjDtorCalls := subTags.map fun c => s!"#dtor:{c}"
   let subobjCtorCalls := subTags.map fun c => s!"#ctor:{c}"
-  let fieldDefDirty := cd.fieldDefaults.any fun (_, e) => exprHasMutablePtrCast e
+  let fieldDefDirty := cd.fieldDefaults.any fun (_, e) => exprHasMutablePtrCast sym e
   let fieldDefCalls := cd.fieldDefaults.flatMap fun (_, e) =>
     collectDirectCallStemsExpr encFldSet allFlds e
   let synthCtorEdges := fieldDefCalls ++ subobjCtorCalls
@@ -265,10 +265,10 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           if mi.isConst == md.isConst && mi.isStatic == md.isStatic &&
               paramDeclsMatchPrep mi.params md.params then
             st := { st with deletedMeths := st.deletedMeths.insert mi.mangledName }
-    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds md.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds md.params
     match md.body with
     | some body =>
-      let hasMutCast := defDirty || body.any stmtHasMutablePtrCast
+      let hasMutCast := defDirty || body.any (stmtHasMutablePtrCast sym)
       let hasBareThis := body.any stmtHasBareThisEscape
       if hasMutCast then
         let dops :=
@@ -336,12 +336,13 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
                   else st.dirtyFnPtrTargets
               }
   for (cIdx, c) in (List.range cd.ctors.length).zip cd.ctors do
-    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds c.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds c.params
     match c.body with
     | some body =>
       let initDirty :=
-        defDirty || fieldDefDirty || c.inits.any fun mi => mi.args.any exprHasMutablePtrCast
-      let bodyDirty := body.any stmtHasMutablePtrCast
+        defDirty || fieldDefDirty ||
+          c.inits.any fun mi => mi.args.any (exprHasMutablePtrCast sym)
+      let bodyDirty := body.any (stmtHasMutablePtrCast sym)
       if initDirty || bodyDirty then
         st := { st with dirtyCtors := st.dirtyCtors.insert cd.name |>.insert shortCls }
         for ciCtor in ci.ctors do
@@ -374,7 +375,7 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
   if let some dt := cd.dtor then
     match dt.body with
     | some body =>
-      if body.any stmtHasMutablePtrCast then
+      if body.any (stmtHasMutablePtrCast sym) then
         st := { st with dirtyDtors := st.dirtyDtors.insert cd.name |>.insert shortCls }
         if let some dm := ci.dtorMangledName then
           st := { st with directFns := st.directFns.insert dm }
@@ -388,10 +389,10 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
           st := { st with bodylessCallees := st.bodylessCallees.insert dm }
   for od in cd.operators do
     let opK := mangleOpName od.op
-    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds od.params
+    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds od.params
     match od.body with
     | some body =>
-      if defDirty || body.any stmtHasMutablePtrCast then
+      if defDirty || body.any (stmtHasMutablePtrCast sym) then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames od.params body)
       let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
@@ -402,10 +403,10 @@ private def scanClassDeclAlias (sym : SymbolTable) (allFlds : Std.HashSet String
       if !defCalls.isEmpty then
         st := { st with opEdges := (opK, defCalls) :: st.opEdges }
   for aop in cd.assignOps do
-    let (defDirty, defCalls) := scanParamDefaults encFldSet allFlds [aop.param]
+    let (defDirty, defCalls) := scanParamDefaults sym encFldSet allFlds [aop.param]
     match aop.body with
     | some body =>
-      if defDirty || body.any stmtHasMutablePtrCast then
+      if defDirty || body.any (stmtHasMutablePtrCast sym) then
         st := { st with dirtyOpKinds := st.dirtyOpKinds.insert "op_assign" }
       let locNms := encFlds.foldl Std.HashSet.insert (collectBodyLocalNames [aop.param] body)
       let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
@@ -488,7 +489,7 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
   for d in unit.decls do
     match d with
     | .fnDecl fd =>
-      let (defDirty, defCalls) := scanParamDefaults {} allFlds fd.params
+      let (defDirty, defCalls) := scanParamDefaults sym {} allFlds fd.params
       let opK? := opKindOfFn? sym fd.name
       match fd.body with
       | some body =>
@@ -496,7 +497,7 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
         let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)
         if let some opK := opK? then
           st := { st with opEdges := (opK, callees) :: st.opEdges }
-        if defDirty || body.any stmtHasMutablePtrCast then
+        if defDirty || body.any (stmtHasMutablePtrCast sym) then
           let dops := match opK? with
             | some opK => st.dirtyOpKinds.insert opK
             | none => st.dirtyOpKinds
@@ -536,10 +537,10 @@ def populateAliasReinterpretInfo (sym : SymbolTable) (unit : CppUnit) : SymbolTa
           }
     | .operatorDecl od =>
       let opK := mangleOpName od.op
-      let (defDirty, defCalls) := scanParamDefaults {} allFlds od.params
+      let (defDirty, defCalls) := scanParamDefaults sym {} allFlds od.params
       match od.body with
       | some body =>
-        if defDirty || body.any stmtHasMutablePtrCast then
+        if defDirty || body.any (stmtHasMutablePtrCast sym) then
           st := { st with dirtyOpKinds := st.dirtyOpKinds.insert opK }
         let locNms := collectBodyLocalNames od.params body
         let callees := defCalls ++ body.flatMap (collectDirectCallStemsStmt locNms allFlds)

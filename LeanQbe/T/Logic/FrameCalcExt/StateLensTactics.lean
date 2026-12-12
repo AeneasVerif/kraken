@@ -106,9 +106,15 @@ private def extractSetLensSet? (ι σ sl sA : Lean.Expr) :
   if fnOk then
     let a := c.getAppArgs
     let (sB, j, v) := (a[a.size - 3]!, a[a.size - 2]!, a.back!)
-    if ← withNewMCtxDepth (withDefault (isDefEq sA (← optApp ``SetLens.set
-        #[ι, σ, sl, sB, j, v]))) then
-      return some (sB, j, v)
+    let saved ← saveState
+    try
+      let setE ← optApp ``SetLens.set #[ι, σ, sl, sB, j, v]
+      if ← withNewMCtxDepth (withDefault (isDefEq sA setE)) then
+        return some (sB, j, v)
+      restoreState saved
+    catch _ =>
+      restoreState saved
+      return none
   return none
 
 private def simpSetGetOnce (e : Lean.Expr) : MetaM (Lean.Expr × Option Lean.Expr) := do

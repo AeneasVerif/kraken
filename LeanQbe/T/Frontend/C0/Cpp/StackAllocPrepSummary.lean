@@ -208,6 +208,7 @@ def typesMayAlias (sym : SymbolTable) (readTy writeTy : CppType) : Bool :=
         | .boringArray elem | .inplaceVector elem _ =>
           contain d elem.ty needle
         | .tuple ts => ts.any (fun t => contain d t.ty needle)
+        | .anonAggregate _ flds => flds.any (fun fi => contain d fi.ty.ty needle)
         | .expected ok err => contain d ok.ty needle || contain d err.ty needle
         | .structTag p _ | .unionTag p _ | .named p _ =>
           let nm := manglePath p
@@ -242,6 +243,11 @@ def writableCapsOfQual (sym : SymbolTable) (qt : QualType) : List CppType :=
         go d seen { err with isConst := t.isConst || err.isConst }
       | .tuple ts =>
         ts.foldl (fun acc x => acc ++ go d seen { x with isConst := t.isConst || x.isConst }) []
+      | .anonAggregate _ flds =>
+        flds.foldl (fun acc fi =>
+          let effConst := (if fi.isMutable then false else t.isConst) || fi.ty.isConst
+          let mutCap := if fi.isMutable && !fi.ty.isConst then [fi.ty.ty] else []
+          acc ++ mutCap ++ go d seen { fi.ty with isConst := effConst }) []
       | .structTag p _ | .unionTag p _ | .named p _ =>
         let nm := manglePath p
         if seen.contains nm then []
@@ -263,6 +269,11 @@ private partial def hasMutableCarryField (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 8) (seen : List String := []) : Bool :=
   if fuel == 0 then true
   else match qt.ty with
+    | .array elem _ => hasMutableCarryField sym elem (fuel - 1) seen
+    | .anonAggregate _ flds =>
+      flds.any fun fi =>
+        (fi.isMutable && !fi.ty.isConst && tyCanCarryPtrOrAddr sym fi.ty) ||
+        hasMutableCarryField sym fi.ty (fuel - 1) seen
     | .structTag p _ | .unionTag p _ | .named p _ =>
       let nm := manglePath p
       if seen.contains nm then false
@@ -476,6 +487,7 @@ private partial def sumExprLocalTargets (c : SumCtx) (e : CppExpr) : List String
 private def sumLookupFieldTy? (sym : SymbolTable) (qt : QualType) (fld : String) :
     Option QualType :=
   match qt.stripRef.ty with
+  | .anonAggregate _ flds => (flds.find? (·.name == some fld)).map (·.ty)
   | .structTag p _ | .unionTag p _ | .named p _ =>
     let key := manglePath p
     (sym.classes.get? key).bind fun ci =>

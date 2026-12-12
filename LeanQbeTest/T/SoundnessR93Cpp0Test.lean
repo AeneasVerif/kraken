@@ -1050,7 +1050,7 @@ theorem r93_p1_5_alloc_intro {β : Type} (R : BytesRep β)
     {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
     (hp0 : p ≠ 0#64) (hSc : isTaggedScalar p = false) (hExcl : e.hdr.isExcl = true)
     (hm : (RcObjCellAt R p e ⋆ F) m) :
-    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+    (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
   rcObjRefArgPred_alloc R hp0 hSc hExcl hm
 
 theorem r93_p1_5_persistent_intro {β : Type} (R : BytesRep β)
@@ -1061,12 +1061,14 @@ theorem r93_p1_5_persistent_intro {β : Type} (R : BytesRep β)
   rcObjRefArgPred_persistent R hp0 hSc hPers hm
 
 theorem r93_p1_5_share_dup {β : Type} (R : BytesRep β)
-    {p : BitVec 64} {e e' : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
+    {p : BitVec 64} {e e' : RcObjEntry β} {issued : Nat} {F : Mem 64 → Prop} {m : Mem 64}
     (hInc : e'.hdr = e.hdr.incRc) (hNonPers : e.hdr.rc ≠ 0#32)
     (hNoOv : e.hdr.rc.toNat + 1 < 2 ^ 31)
-    (hm : (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
-    (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
-  rcObjRefArgPred_share_dup R hInc hNonPers hNoOv hm
+    (hBudget : issued ≤ e.hdr.rc.toNat)
+    (hm : (RcTrackedCellAt R p e' issued ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m) :
+    (RcTrackedCellAt R p e' (issued + 1) ⋆
+      rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
+  rcObjRefArgPred_share_dup R hInc hNonPers hNoOv hBudget hm
 
 theorem r93_p1_5_single_inc_dec_nonvacuous (v : BitVec 64) {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (RcObjCellAt BytesRep.u64 16#64

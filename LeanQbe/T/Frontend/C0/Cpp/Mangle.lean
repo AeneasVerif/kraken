@@ -408,6 +408,10 @@ partial def qualTypeHasDtor (sym : SymbolTable) (qt : QualType) : Bool :=
 /-- Resolve a direct or inherited field `fld` on `aggTy`, returning `(fi, baseDepth)`. -/
 def lookupClassFieldChain (sym : SymbolTable) (enclosingCls? : Option String)
     (aggTy : CppType) (fld : String) : Except String (FieldInfo × Nat) := do
+  if let .anonAggregate _ flds := aggTy then
+    let some fd := flds.find? (·.name == some fld)
+      | throw s!"field '{fld}' not found in anonymous aggregate"
+    return ({ name := fld, ty := fd.ty, bitWidth := fd.bitWidth, isMutable := fd.isMutable }, 0)
   let clsNm ← match aggTy with
     | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ => pure nm
     | other => throw s!"member access '.{fld}' on non-aggregate type {repr other}"
