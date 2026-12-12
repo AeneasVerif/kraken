@@ -149,7 +149,7 @@ u64 lqb0_validate_mod(const u8 *mod_ptr, u64 mod_len) {
   u64 num_fns = w0 >> 32ULL;
   u64 out_len = w1 & 0xFFFFFFFFULL;
   u64 max_depth = w1 >> 32ULL;
-  if (magic != 0x3042514CULL) { return 0ULL; }
+  if (magic != 0x4142514CULL) { return 0ULL; }
   if (num_fns == 0ULL) { return 0ULL; }
   if (out_len > 134217728ULL) { return 0ULL; }
   if (max_depth > 256ULL) { return 0ULL; }

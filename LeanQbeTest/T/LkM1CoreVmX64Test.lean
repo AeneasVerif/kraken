@@ -191,6 +191,9 @@ noncomputable def coreVmX64Real : Realization byteSem coreVmUnit :=
     (ImageOk.of_checkValidNat coreVmX64Img.valid) coreVmX64Img.hostOf coreVmX64Img.loaded
     coreVmX64_abiClean coreVmX64_noBareRelLabel
 
+noncomputable def coreVmX64FuelInterp : SoundFuelInterp :=
+  coreVmRealizedFuelInterp coreVmX64Real (by decide)
+
 noncomputable def coreVmX64Interp : SoundInterp :=
   coreVmRealizedInterp coreVmX64Real (by decide)
 
@@ -215,6 +218,18 @@ theorem coreVmX64_ok_eq_evalFuelFree {progBs inBs : List UInt8}
       some (evalFuelFree (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen h) :=
   coreVm_realized_ok_eq_evalFuelFree coreVmX64Real (by decide)
     hscr64 hfuel64 hwork64 hfit hret hok h
+
+theorem coreVmX64_ok_reflect {progBs inBs : List UInt8}
+    {scrLen fuel workLen : Nat} {obs : NativeObs}
+    (hscr64 : scrLen < u64Mod) (hfuel64 : fuel < u64Mod) (hwork64 : workLen < u64Mod)
+    (hfit : progBs.length + inBs.length + 24 + workLen ≤ maxNativeArenaBytes)
+    (hret : coreVmX64Real.image.Returns byteSem "lqb0_exec" (coreVmExecAbi workLen)
+      #[progBs, inBs, encodeCoreVmCfg scrLen fuel workLen] obs)
+    (hok : obs.rc = lqb0StatusOk) :
+    ∃ out,
+      decodeCoreVmOk inBs.length obs = some out ∧
+      CallSpec (encodeBytesU8 progBs) (encodeBytesU8 inBs) scrLen (Eq out) :=
+  coreVm_realized_ok_reflect coreVmX64Real (by decide) hscr64 hfuel64 hwork64 hfit hret hok
 
 theorem coreVmX64_exists_returns {progBs inBs : List UInt8} {scrLen fuel workLen : Nat}
     (hwork64 : workLen < u64Mod)
@@ -263,9 +278,11 @@ private theorem coreVmX64_std3_bundle : True :=
   let _ := @coreVmX64_abiClean
   let _ := @coreVmX64_noBareRelLabel
   let _ := @coreVmX64Real
+  let _ := @coreVmX64FuelInterp
   let _ := @coreVmX64Interp
   let _ := @coreVmX64_sound
   let _ := @coreVmX64_ok_eq_evalFuelFree
+  let _ := @coreVmX64_ok_reflect
   let _ := @coreVmX64_exists_returns
   let _ := @coreVmX64_consistent
   let _ := @coreVmX64Interp_eq_evalFuelFree
