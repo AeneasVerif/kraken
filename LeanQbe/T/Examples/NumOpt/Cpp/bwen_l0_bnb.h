@@ -836,19 +836,19 @@ class L0BnbSolver {
 
     if (st == L0B_STAT_ONE || lam0_[j] == 0.0) {
       f64 denom = cj + rj;
+      if (!(denom > 0.0)) { return iv_clamp(0.0, lj, hj); }
       if (g > lp && hj > 0.0) {
-        if (denom == 0.0) { return hj; }
         f64 x = (g - lp) / denom;
         return (x > hj) ? hj : x;
       }
       if (g < -ln && lj < 0.0) {
-        if (denom == 0.0) { return lj; }
         f64 x = (g + ln) / denom;
         return (x < lj) ? lj : x;
       }
-      return 0.0;
+      return iv_clamp(0.0, lj, hj);
     }
 
+    if (!(cj + rj > 0.0)) { return iv_clamp(0.0, lj, hj); }
     f64 sp = slope_pos_[j], sn = slope_neg_[j];
     if (g > sp && hj > 0.0) {
       f64 tp = tau_pos_[j];
@@ -861,7 +861,7 @@ class L0BnbSolver {
         if (x < tp) { x = tp; }
         return (x > hj) ? hj : x;
       }
-      return hj;
+      return iv_is_finite(hj) ? hj : 0.0;
     }
     if (g < -sn && lj < 0.0) {
       f64 gt = -g, tn = tau_neg_[j], neg_b = -lj;
@@ -874,7 +874,7 @@ class L0BnbSolver {
         if (u < tn) { u = tn; }
         return -((u > neg_b) ? neg_b : u);
       }
-      return lj;
+      return iv_is_finite(lj) ? lj : 0.0;
     }
     return 0.0;
   }
@@ -1333,20 +1333,21 @@ class L0BnbSolver {
     if (wp.st == L0B_STAT_ZERO) { return 0.0; }
     if (wp.st == L0B_STAT_ONE) {
       f64 denom = wp.cj + wp.rj;
+      if (!(denom > 0.0)) { return iv_clamp(0.0, wp.lj, wp.hj); }
       if (g > wp.lp && wp.hj > 0.0) {
-        if (denom == 0.0) { return wp.hj; }
         f64 x = (g - wp.lp) / denom;
         return (x > wp.hj) ? wp.hj : x;
       }
       if (g < -wp.ln && wp.lj < 0.0) {
-        if (denom == 0.0) { return wp.lj; }
         f64 x = (g + wp.ln) / denom;
         return (x < wp.lj) ? wp.lj : x;
       }
-      return 0.0;
+      return iv_clamp(0.0, wp.lj, wp.hj);
     }
+    if (!(wp.cj + wp.rj > 0.0)) { return iv_clamp(0.0, wp.lj, wp.hj); }
     if (wp.rj == 0.0 && wp.lp == 0.0 && wp.ln == 0.0) {
       /* Fast symmetric Big-M / L1 envelope path. */
+      if (!(wp.cj > 0.0)) { return iv_clamp(0.0, wp.lj, wp.hj); }
       if (g > wp.sp) {
         f64 x = (g - wp.sp) / wp.cj;
         return (x > wp.hj) ? wp.hj : x;
@@ -1367,7 +1368,7 @@ class L0BnbSolver {
         if (x < wp.tp) { x = wp.tp; }
         return (x > wp.hj) ? wp.hj : x;
       }
-      return wp.hj;
+      return iv_is_finite(wp.hj) ? wp.hj : 0.0;
     }
     if (g < -wp.sn && wp.lj < 0.0) {
       f64 gt = -g, neg_b = -wp.lj;
@@ -1380,7 +1381,7 @@ class L0BnbSolver {
         if (u < wp.tn) { u = wp.tn; }
         return -((u > neg_b) ? neg_b : u);
       }
-      return wp.lj;
+      return iv_is_finite(wp.lj) ? wp.lj : 0.0;
     }
     return 0.0;
   }
@@ -2238,7 +2239,7 @@ class L0BnbSolver {
         break;
       }
 
-      /* Safe simultaneous node screening: check if cur.branch_var's S_0 or S_1 child is already pruned by cur.theta_warm! */
+      /* Safe simultaneous node screening: check if S_0 or S_1 child is pruned by cur.theta_warm */
       u32 jv = (u32)cur.branch_var;
       if (cfg_.enable_node_screen && !cur.theta_warm.empty()) {
         f64 b_jv = 0.0;

@@ -15,7 +15,7 @@ import Common.MetaBench
 # `Bench.NumOpt.L0CardBench`: Live LeanQbe W^X JIT vs `g++ -O3` Benchmark (`l0_card_bench`)
 
 Benchmarks the Stage-1 `bwen_l0_card_fast.h` solver (`bwenStage1L0CardImg`, exporting both
-`bwen_l0_card_solve_bytes` and `bwen_l0_card_path_bytes`) natively on x86-64 via zero-copy
+`bwen_l0_card_fast_solve_bytes` and `bwen_l0_card_fast_path_bytes`) natively on x86-64 via zero-copy
 `RoBuf.withLoaded` + `Code.runWithRo` against a `g++ -O3 -march=native` reference binary across
 EM spectral datasets (`Ext 1` `M=1`, `Ext 2` `q=1..Q`, `Ext 3` `M=10,20`, and `comp_distinct`).
 -/
@@ -58,14 +58,14 @@ private def l0CardWorkBytes (n p kMax poolM : Nat) : Nat :=
   else
     let ps := cAlign8 p
     let sz0 := l0CardOutHdr + p * 8 + poolM * 16 +
-      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 984 + 7 * p * 8
+      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1008 + 7 * p * 8
     let szGram :=
       if p <= l0CardGramP then 2 * p * p * 8
       else l0CardCacheCols * p * 8 + cAlign8 (l0CardCacheCols * 4) +
         l0CardCacheCols * 8 + cAlign8 (p * 4)
     let szRest := 4 * n * 8 + 12 * p * 8 + 5 * ps +
       15 * l0CardMaxWs * 8 + 2 * l0CardMaxWs * l0CardMaxWs * 8 +
-      (l0CardMaxK + 4) * 8 + 5 * (l0CardMaxK + 2) * 8 +
+      (l0CardMaxK + 4) * 8 + 7 * (l0CardMaxK + 2) * 8 +
       16 * (l0CardMaxK + 2) * 8 +
       l0CardMaxTree * 40 + l0CardMaxTree * 16 + l0CardMaxFix * 8
     sz0 + szGram + szRest
@@ -254,15 +254,15 @@ private def stage1L0CardInlPlan : LeanQbe.T.InlPlan :=
   , ("bwen_coord_conj_hi_p", ["f64_sub_hi", "bwen_half_conj_hi"])
   , ("l0c_half_conj_lo", ["f64_mul_hi", "f64_mul_lo", "f64_sub_lo", "f64_div_lo"])
   , ("l0c_coord_conj_lo_p", ["f64_sub_lo", "l0c_half_conj_lo"])
-  , ("bwen_l0_card_primal_upper", ["f64_add_hi"])
-  , ("bwen_l0_card_node_dual_lower", ["bwen_coord_conj_hi_p"])
+  , ("bwen_l0_card_fast_primal_upper", ["f64_add_hi"])
+  , ("bwen_l0_card_fast_node_dual_lower", ["bwen_coord_conj_hi_p"])
   , ("l0c_init_precomp", ["f64_mul_hi", "f64_sub_lo", "f64_div_hi", "f64_add_hi", "f64_sqrt_hi"])
   , ("l0c_gram_dual_lower", gramRound ++ ["bwen_coord_conj_hi_p"])
   , ("l0c_solve_active_qp", ["l0c_ws_gram_obj"])
   , ("l0c_solve_ws_persp", ["l0c_cd_ws_sweeps"])
   , ("l0c_eval_fast_dual", ["l0c_select_mu_topr"])
   , ("l0c_certify_node_dual", ["f64_sub_hi", "l0c_build_residual"])
-  , ("l0c_pool_try_insert", ["l0c_comp_same_set", "bwen_l0_card_primal_upper"])
+  , ("l0c_pool_try_insert", ["l0c_comp_same_set", "bwen_l0_card_fast_primal_upper"])
   , ("l0c_eval_and_offer_supp", ["l0c_solve_active_qp"])
   , ("l0c_polish_1swap", ["l0c_comp_conflict", "l0c_topk_push"])
   , ("l0c_splice_polish", ["l0c_comp_conflict"])
@@ -271,7 +271,7 @@ private def stage1L0CardInlPlan : LeanQbe.T.InlPlan :=
   , ("l0c_screen_node", ["bwen_coord_conj_hi_p", "l0c_coord_conj_lo_p"])
   , ("l0c_init_root", ["l0c_comp_conflict", "l0c_select_mu_topr", "f64_sub_hi"])
   , ("l0c_bnb_solve", ["f64_sub_hi", "l0c_heap_push", "l0c_heap_pop", "l0c_reconstruct_assign"])
-  , ("bwen_l0_card_path_bytes", ["f64_sub_hi", "f64_mul_lo", "f64_add_lo", "bwen_half_conj_hi",
+  , ("bwen_l0_card_fast_path_bytes", ["f64_sub_hi", "f64_mul_lo", "f64_add_lo", "bwen_half_conj_hi",
       "f64_sub_lo"])
   ]
 
@@ -433,7 +433,7 @@ private def writeCodeImageLeanFile (outPath nsName defName docTitle cliFlag : St
     s!"{img.entries.length} entries) -> {outPath}")
 
 private def dumpStage1L0CardImg (outPath : String) : IO Unit := do
-  let entries : List Sym := ["bwen_l0_card_solve_bytes", "bwen_l0_card_path_bytes"]
+  let entries : List Sym := ["bwen_l0_card_fast_solve_bytes", "bwen_l0_card_fast_path_bytes"]
   let mod := pruneUnreachableMods
     (LeanQbe.T.Examples.NumOpt.Src.L0CardFast.bwenL0CardFastMod.inlinePlan stage1L0CardInlPlan)
     entries
@@ -574,7 +574,7 @@ private def runOneBwn1 (code : LeanQbe.Native.Code) (solveOff pathOff : Nat)
     opts.kCap opts.poolM opts.maxMs p opts.lam0Val compIds?
   let isPath := opts.mode == "ext2"
   let entryOff := if isPath then pathOff else solveOff
-  let fnName := if isPath then "bwen_l0_card_path_bytes" else "bwen_l0_card_solve_bytes"
+  let fnName := if isPath then "bwen_l0_card_fast_path_bytes" else "bwen_l0_card_fast_solve_bytes"
   let workLen :=
     if isPath then l0CardPathWorkBytes n p opts.kCap
     else l0CardWorkBytes n p opts.kCap opts.poolM
@@ -781,10 +781,10 @@ public def main (args : List String) : IO UInt32 := do
     for (nm, off) in bwenStage1L0CardImg.entries do
       IO.println s!"  entry {nm} @ 0x{u64ToHex16 (UInt64.ofNat off)} ({off})"
     return 0
-  let some solveOff := bwenStage1L0CardImg.entry? "bwen_l0_card_solve_bytes"
-    | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_solve_bytes")
-  let some pathOff := bwenStage1L0CardImg.entry? "bwen_l0_card_path_bytes"
-    | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_path_bytes")
+  let some solveOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_solve_bytes"
+    | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_solve_bytes")
+  let some pathOff := bwenStage1L0CardImg.entry? "bwen_l0_card_fast_path_bytes"
+    | throw (IO.userError "bwenStage1L0CardImg missing bwen_l0_card_fast_path_bytes")
   let t0 ← IO.monoNanosNow
   let code ← LeanQbe.Native.Code.load .x86_64 bwenStage1L0CardImg.text
   let t1 ← IO.monoNanosNow

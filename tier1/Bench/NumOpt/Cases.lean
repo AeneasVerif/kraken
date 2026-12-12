@@ -77,7 +77,7 @@ def bwenCscCheckWorkBytes (n : Nat) : Nat :=
 `bwen_solver_work_bytes` in `bwen_solver.h`
 (`64 + 104 + 32 + 264 = 464` fixed header + structs + aligned workspaces). -/
 def bwenSolverWorkBytes (n p nGroups andersonM : Nat) : Nat :=
-  if n == 0 || p == 0 || n > bwenMaxDim || p > bwenMaxDim then
+  if n == 0 || p == 0 || n > bwenMaxDim || p > bwenMaxDim || nGroups > p then
     0
   else
     let ng := if nGroups == 0 then 1 else nGroups
@@ -646,10 +646,13 @@ def allBenchCases : Array BwenBenchCase := #[
 
 /-- Scratch buffer size in bytes for sparse CSC `bwen2_solve_and_check_bytes` (8-byte aligned,
 strictly `>= bwen2_solver_work_bytes(n, p, ng)`). -/
-public def bwen2SolverWorkBytes (n p _ng : Nat) : Nat :=
-  let align8 (k : Nat) := (k + 7) / 8 * 8
-  let ccap := min (min n p) 96
-  64 + 2048 + (12 * p + 11 * n + ccap * ccap + 3 * ccap) * 8 + 2 * align8 p
+public def bwen2SolverWorkBytes (n p ng : Nat) : Nat :=
+  if n == 0 || p == 0 || n > bwenMaxDim || p > bwenMaxDim || ng > p then
+    0
+  else
+    let align8 (k : Nat) := (k + 7) / 8 * 8
+    let ccap := min (min n p) 96
+    64 + 2048 + (12 * p + 11 * n + ccap * ccap + 3 * ccap) * 8 + 2 * align8 p
 
 /-- Convert a dense `BWN1` wire buffer into a sparse CSC `BWN2` wire buffer (`nnz` exact). -/
 public def bwn1ToBwn2 (bwn1 : ByteArray) : Except String (ByteArray × Nat) := do
@@ -661,12 +664,20 @@ public def bwn1ToBwn2 (bwn1 : ByteArray) : Except String (ByteArray × Nat) := d
     return (bwn1, nnz)
   if magic != 0x314E5742 then
     throw s!"bwn1ToBwn2: unexpected magic 0x{String.ofList (Nat.toDigits 16 magic.toNat)}"
+  let ver := readU64LE bwn1 8
+  if ver != 1 then
+    throw s!"bwn1ToBwn2: unexpected version {ver}"
   let n := (readU64LE bwn1 16).toNat
   let p := (readU64LE bwn1 24).toNat
   let ng := (readU64LE bwn1 32).toNat
+  let flags := readU64LE bwn1 40
+  let totalHdr := (readU64LE bwn1 56).toNat
+  if flags != 0 then
+    throw s!"bwn1ToBwn2: unexpected flags {flags}"
+  let expSz := bwenProbBytesSize n p ng
+  if expSz == 0 || totalHdr != expSz || bwn1.size != expSz then
+    throw s!"bwn1ToBwn2: invalid BWN1 dims/size (got {bwn1.size}, hdr={totalHdr}, exp={expSz})"
   let xBytes := n * p * 8
-  if bwn1.size < 64 + xBytes then
-    throw "bwn1ToBwn2: truncated X payload"
   let mut colPtr : Array UInt64 := Array.emptyWithCapacity (p + 1)
   let mut rowIdx : Array UInt32 := #[]
   let mut vals : Array UInt64 := #[]

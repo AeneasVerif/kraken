@@ -52,7 +52,7 @@ BWEN_FN f64 bwen_dual_shard_conj_hi(const BwenProb *prob, u64 g_start, u64 g_end
                                     const f64 *beta, const f64 *theta,
                                     BwenCertOut *out) {
   u64 ng = bwen_eff_n_groups(prob);
-  if (g_start > g_end || g_end > ng) {
+  if (g_start >= g_end || g_end > ng) {
     out->err_code = BWEN_ERR_BAD_BUF;
     return iv_pinf();
   }
@@ -83,7 +83,7 @@ BWEN_FN f64 bwen_dual_shard_conj_hi(const BwenProb *prob, u64 g_start, u64 g_end
 /* Sum certified per-coordinate conjugate upper bounds for pure BWEN (n_groups == 0) */
 BWEN_FN f64 bwen_dual_shard_cols_hi(const BwenProb *prob, u64 j_start, u64 j_end,
                                     const f64 *theta, BwenCertOut *out) {
-  if (prob->n_groups != 0ULL || j_start > j_end || j_end > prob->p) {
+  if (prob->n_groups != 0ULL || j_start >= j_end || j_end > prob->p) {
     out->err_code = BWEN_ERR_BAD_BUF;
     return iv_pinf();
   }
@@ -154,7 +154,7 @@ BWEN_FN u64 bwen_check_dual_shard_bytes(const u8 *prob_buf, u64 plen,
   BwenCertOut *out = (BwenCertOut *)(work + off);
   out->err_code = BWEN_OK;
 
-  if (!bwen_parse_prob_bytes(prob_buf, plen, prob)) {
+  if (!bwen_parse_prob_bytes(prob_buf, plen, prob) || !bwen_validate_prob(prob)) {
     bwen_wr_u64(work, 16ULL, BWEN_ERR_BAD_PROB);
     return 0ULL;
   }
@@ -167,11 +167,31 @@ BWEN_FN u64 bwen_check_dual_shard_bytes(const u8 *prob_buf, u64 plen,
   u64 s_start = bwen_rd_u64(req_buf, 0ULL);
   u64 s_end = bwen_rd_u64(req_buf, 8ULL);
   u64 flags = bwen_rd_u64(req_buf, 16ULL);
+  if (s_start >= s_end) {
+    return 0ULL;
+  }
   const f64 *beta = (const f64 *)(req_buf + BWEN_SHARD_REQ_HDR_BYTES);
   const f64 *theta = (const f64 *)(req_buf + BWEN_SHARD_REQ_HDR_BYTES + p * 8ULL);
+  u64 i = 0ULL;
+  while (i < n) {
+    if (!iv_is_finite(theta[i])) {
+      bwen_wr_u64(work, 16ULL, BWEN_ERR_DUAL_NONFIN);
+      return 0ULL;
+    }
+    i = i + 1ULL;
+  }
 
   f64 shard_hi = iv_pinf();
   if (flags == BWEN_SHARD_FLAG_GROUPS) {
+    u64 j = 0ULL;
+    while (j < p) {
+      f64 bj = beta[j];
+      if (!iv_is_finite(bj) || bj < prob->lo[j] || bj > prob->hi[j]) {
+        bwen_wr_u64(work, 16ULL, BWEN_ERR_PRIMAL_NONFIN);
+        return 0ULL;
+      }
+      j = j + 1ULL;
+    }
     shard_hi = bwen_dual_shard_conj_hi(prob, s_start, s_end, beta, theta, out);
   } else if (flags == BWEN_SHARD_FLAG_BWEN_COLS) {
     shard_hi = bwen_dual_shard_cols_hi(prob, s_start, s_end, theta, out);

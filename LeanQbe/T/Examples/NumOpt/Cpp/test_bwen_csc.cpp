@@ -652,6 +652,89 @@ void test_live_sparse_benchmark() {
   }
 }
 
+static void test_rf1_csc_regressions() {
+  /* 1. Early validation failure in bwen2_solve_and_check_bytes leaves zeroed state */
+  {
+    auto b1 = make_sparse_bwn1(8ULL, 4ULL, 0.5, 0.1, 0.0, false, 0ULL, 0u, 0.0, 123ULL);
+    auto b2 = bwn1_to_bwn2(b1);
+    u64 n = 8ULL, p = 4ULL, nnz = bwen_rd_u64(b2.data(), 40ULL);
+    u64 y_off = BWEN2_WIRE_HDR_BYTES + (p + 1ULL) * 8ULL +
+                bwen_align8(nnz * 4ULL) + nnz * 8ULL;
+    bwen_wr_f64(b2.data(), y_off, iv_qnan());
+    u64 sw = bwen2_solver_work_bytes(n, p, 0ULL);
+    std::vector<u8> work(sw, 0xAAu);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 1000ULL);
+    u64 ok = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(),
+                                         aux.size(), work.data(), work.size());
+    EXPECT(ok == 0ULL && bwen_rd_u64(work.data(), 0ULL) == 0ULL &&
+               bwen_rd_u64(work.data(), 32ULL) == 0ULL &&
+               bwen_rd_f64(work.data(), 8ULL) == iv_ninf(),
+           "RF1 B3: early validation fail zeroes iters & bounds");
+  }
+
+  /* 2. NaN/+Inf warm-start beta sanitized cleanly */
+  {
+    auto b1 = make_sparse_bwn1(12ULL, 6ULL, 0.5, 0.2, 0.0, false, 0ULL, 0u, 0.0, 234ULL);
+    auto b2 = bwn1_to_bwn2(b1);
+    u64 sw = bwen2_solver_work_bytes(12ULL, 6ULL, 0ULL);
+    std::vector<u8> work(sw, 0u);
+    std::vector<u8> aux(24ULL + 6ULL * 8ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 1ULL);
+    bwen_wr_f64(aux.data(), 24ULL, iv_qnan());
+    bwen_wr_f64(aux.data(), 32ULL, iv_pinf());
+    u64 ok = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(),
+                                         aux.size(), work.data(), work.size());
+    EXPECT(ok == 1ULL, "RF1 B3: NaN/Inf warm-start sanitized and certifies");
+  }
+
+  /* 3. GROUP_SGL box + heterogeneous rho parity vs dense bwen_solver.h + screen respect */
+  {
+    u64 n = 16ULL, p = 6ULL, ng = 2ULL;
+    auto b1 = make_sparse_bwn1(n, p, 0.6, 0.05, 0.02, true, ng,
+                               BWEN_KIND_GROUP_SGL, 0.15, 345ULL);
+    u64 hdr = 64ULL, xsz = n * p * 8ULL, ysz = n * 8ULL;
+    u64 rho_off = hdr + xsz + ysz + 2ULL * p * 8ULL;
+    u64 lo_off = rho_off + p * 8ULL;
+    u64 hi_off = lo_off + p * 8ULL;
+    for (u64 j = 0; j < p; ++j) {
+      bwen_wr_f64(b1.data(), rho_off + j * 8ULL, 0.01 * (f64)(j + 1ULL));
+      bwen_wr_f64(b1.data(), lo_off + j * 8ULL, (j == 0) ? 0.1 : -0.3);
+      bwen_wr_f64(b1.data(), hi_off + j * 8ULL, 0.4);
+    }
+    auto b2 = bwn1_to_bwn2(b1);
+    std::vector<u8> aux(24ULL, 0u);
+    bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+    bwen_wr_u64(aux.data(), 8ULL, 10000ULL);
+    bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+    std::vector<u8> w1(bwen_solver_work_bytes(n, p, ng, 5u), 0u);
+    std::vector<u8> w2(bwen2_solver_work_bytes(n, p, ng), 0u);
+    u64 ok1 = bwen_solve_and_check_bytes(b1.data(), b1.size(), aux.data(),
+                                         aux.size(), w1.data(), w1.size());
+    u64 ok2 = bwen2_solve_and_check_bytes(b2.data(), b2.size(), aux.data(),
+                                          aux.size(), w2.data(), w2.size());
+    f64 p1 = bwen_rd_f64(w1.data(), 16ULL);
+    f64 p2 = bwen_rd_f64(w2.data(), 16ULL);
+    EXPECT(ok1 == 1ULL && ok2 == 1ULL && std::fabs(p1 - p2) < 1e-9,
+           "RF1 B3: CSC GROUP_SGL heterogeneous rho + box matches dense P_hi");
+
+    Bwen2Prob prob2;
+    EXPECT(bwen2_parse_prob_bytes(b2.data(), b2.size(), &prob2), "parse b2");
+    std::vector<f64> theta(n, 0.0), col_hi(p, 1.0);
+    std::vector<u8> scr(p, BWEN_SCREEN_ACTIVE);
+    scr[0] = BWEN_SCREEN_HI;
+    BwenCertOut cout_s;
+    std::memset(&cout_s, 0, sizeof(cout_s));
+    cout_s.rad_hi = 0.01;
+    (void)bwen2_cert_screen(&prob2, theta.data(), col_hi.data(), scr.data(), &cout_s);
+    EXPECT(scr[0] == BWEN_SCREEN_HI,
+           "RF1 B3: GROUP_SGL screen preserves pre-pinned BWEN_SCREEN_HI");
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -659,6 +742,7 @@ int main() {
   RUN_TEST(test_dense_vs_sparse_parity);
   RUN_TEST(test_hostile_malformed_bwn2);
   RUN_TEST(test_live_sparse_benchmark);
+  RUN_TEST(test_rf1_csc_regressions);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;

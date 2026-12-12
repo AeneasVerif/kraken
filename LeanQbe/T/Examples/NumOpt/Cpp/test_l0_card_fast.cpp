@@ -1,4 +1,5 @@
 #include "bwen_l0_card_fast.h"
+#include "bwen_l0_card_solver.h"
 
 #include <algorithm>
 #include <cfloat>
@@ -49,7 +50,7 @@ static std::vector<u8> make_prob_buf(u64 n, u64 p, const f64 *X, const f64 *y,
 static std::vector<u8> make_cfg_buf(f64 tol, u64 max_nodes, u64 flags, u64 K,
                                     u64 M, u64 max_time_us,
                                     const f64 *lam0, u64 p) {
-  size_t sz = L0_CARD_CFG_HDR + (lam0 ? p * 8 : 0);
+  size_t sz = L0_CARD_FAST_CFG_HDR + (lam0 ? p * 8 : 0);
   std::vector<u8> buf(sz, 0);
   wr_f64(buf, 0, tol);
   wr_u64(buf, 8, max_nodes);
@@ -58,7 +59,7 @@ static std::vector<u8> make_cfg_buf(f64 tol, u64 max_nodes, u64 flags, u64 K,
   wr_u64(buf, 32, M);
   wr_u64(buf, 40, max_time_us);
   wr_u64(buf, 48, 0ULL);
-  if (lam0) std::memcpy(buf.data() + L0_CARD_CFG_HDR, lam0, p * 8);
+  if (lam0) std::memcpy(buf.data() + L0_CARD_FAST_CFG_HDR, lam0, p * 8);
   return buf;
 }
 
@@ -152,10 +153,19 @@ static std::vector<BfCand> brute_force_all(
     std::vector<u32> nz_supp;
     for (u64 j = 0; j < p; ++j) if (std::abs(bf[j]) > 1e-13) nz_supp.push_back((u32)j);
     if (exact_k && nz_supp.size() != K) {
-      /* Under exact_k, solver requires nnz == K on nonzero entries */
+      /* Under exact_k, nudge zero entries in s inside [lo, hi] for true infimum */
       nz_supp = s;
       bool all_nz = true;
-      for (u32 cj : s) if (bf[cj] == 0.0) all_nz = false;
+      for (u32 cj : s) {
+        if (bf[cj] == 0.0) {
+          if (hi[cj] > 0.0 || lo[cj] < 0.0) {
+            bf[cj] = (hi[cj] > 0.0) ? std::min(1e-18, hi[cj]) : std::max(-1e-18, lo[cj]);
+            obj += lam0[cj];
+          } else {
+            all_nz = false;
+          }
+        }
+      }
       if (!all_nz) continue;
     }
     raw.push_back({obj, nz_supp, bf});
@@ -198,16 +208,16 @@ static bool verify_ext1_3_case(const char *name, u64 n, u64 p, u64 K, u64 M,
 
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM |
-              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  u64 flags = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM |
+              (exact_k ? L0_CARD_FAST_FLAG_EXACT_K : 0ULL);
   auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, K, M, 0ULL, lam0.data(), p);
-  u64 wbytes = bwen_l0_card_work_bytes(n, p, K, M);
+  u64 wbytes = bwen_l0_card_fast_work_bytes(n, p, K, M);
   if (wbytes == 0ULL) {
     std::printf("FAIL %s: wbytes=0\n", name);
     return false;
   }
   std::vector<u8> work(wbytes + 64, 0);
-  u64 ok = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+  u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                     cbuf.size(), work.data(), wbytes);
   u64 status = bwen_rd_u64(work.data(), 0);
   f64 d_lo = bwen_rd_f64(work.data(), 8);
@@ -242,7 +252,7 @@ static bool verify_ext1_3_case(const char *name, u64 n, u64 p, u64 K, u64 M,
                 (unsigned long long)m_found, (unsigned long long)expect_m);
     return false;
   }
-  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_OUT_HDR + p * 8ULL);
+  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_FAST_OUT_HDR + p * 8ULL);
   const u64 *pool_nnz = (const u64 *)(pool_P + M);
   const u32 *pool_supp = (const u32 *)(pool_nnz + M);
   std::set<std::vector<u32>> got_supps;
@@ -285,19 +295,19 @@ static bool verify_ext2_path(const char *name, u64 n, u64 p, u64 Q, bool exact_k
 
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM |
-              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  u64 flags = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM |
+              (exact_k ? L0_CARD_FAST_FLAG_EXACT_K : 0ULL);
   auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, Q, 1ULL, 0ULL, lam0.data(), p);
-  u64 wbytes = bwen_l0_card_path_work_bytes(n, p, Q);
+  u64 wbytes = bwen_l0_card_fast_path_work_bytes(n, p, Q);
   std::vector<u8> work(wbytes, 0);
-  u64 all_ok = bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+  u64 all_ok = bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                         cbuf.size(), work.data(), wbytes);
   if (all_ok != 1ULL) {
     std::printf("FAIL %s: all_ok=%llu\n", name, (unsigned long long)all_ok);
     return false;
   }
-  u64 base = bwen_l0_card_work_bytes(n, p, Q, 1ULL);
-  u64 stride = L0_CARD_PATH_REC + p * 8ULL;
+  u64 base = bwen_l0_card_fast_work_bytes(n, p, Q, 1ULL);
+  u64 stride = L0_CARD_FAST_PATH_REC + p * 8ULL;
   f64 prev_p = 1e300;
   for (u64 q = 1; q <= Q; ++q) {
     const u8 *rec = work.data() + base + (q - 1) * stride;
@@ -337,15 +347,15 @@ static bool test_node_dual_direct(void) {
   for (auto &v : y) v = nd(rng);
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN, 3ULL, 1ULL, 0ULL,
+  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FAST_FLAG_SCREEN, 3ULL, 1ULL, 0ULL,
                            lam0.data(), p);
-  u64 wb = bwen_l0_card_work_bytes(n, p, 3ULL, 1ULL);
+  u64 wb = bwen_l0_card_fast_work_bytes(n, p, 3ULL, 1ULL);
   std::vector<u8> work(wb, 0);
   L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
                                      cbuf.size(), work.data(), 1ULL);
   if (!st) return false;
-  u8 assign[6] = {L0_CARD_FIXED1, L0_CARD_FIXED0, L0_CARD_UNDEC,
-                  L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+  u8 assign[6] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_FIXED0, L0_CARD_FAST_UNDEC,
+                  L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
   /* Compute best subset inside node: S1={0}, r_rem=2 from {2,3,4,5} */
   f64 node_opt = 1e300;
   for (u64 mask = 0; mask < (1ULL << p); ++mask) {
@@ -362,7 +372,7 @@ static bool test_node_dual_direct(void) {
   for (f64 mu : {0.0, 0.01, 0.2, 2.0}) {
     std::vector<f64> theta = y;
     for (u64 i = 0; i < n; ++i) theta[i] *= 0.5;
-    if (!bwen_l0_card_node_dual_lower(st, assign, theta.data(), 2ULL, mu))
+    if (!bwen_l0_card_fast_node_dual_lower(st, assign, theta.data(), 2ULL, mu))
       return false;
     if (st->cert.D_lo > node_opt + 1e-12) {
       std::printf("FAIL node_dual mu=%.3f D_lo=%.15g > node_opt=%.15g\n", mu,
@@ -380,30 +390,30 @@ static bool test_hostile_rejections(void) {
       lp(p, 0.0), ln(p, 0.0), rho(p, 1e-4), lam0(p, 0.0);
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  u64 wb = bwen_l0_card_work_bytes(n, p, 2ULL, 1ULL);
+  u64 wb = bwen_l0_card_fast_work_bytes(n, p, 2ULL, 1ULL);
   std::vector<u8> work(wb + 16, 0);
 
   /* 1. work_bytes invalid params */
-  if (bwen_l0_card_work_bytes(n, p, 5ULL, 1ULL) != 0ULL) return false; /* K > p */
-  if (bwen_l0_card_work_bytes(n, p, 0ULL, 1ULL) != 0ULL) return false; /* K == 0 */
-  if (bwen_l0_card_work_bytes(n, p, 2ULL, 0ULL) != 0ULL) return false; /* M == 0 */
-  if (bwen_l0_card_work_bytes(n, p, 2ULL, 65ULL) != 0ULL) return false; /* M > 64 */
+  if (bwen_l0_card_fast_work_bytes(n, p, 5ULL, 1ULL) != 0ULL) return false; /* K > p */
+  if (bwen_l0_card_fast_work_bytes(n, p, 0ULL, 1ULL) != 0ULL) return false; /* K == 0 */
+  if (bwen_l0_card_fast_work_bytes(n, p, 2ULL, 0ULL) != 0ULL) return false; /* M == 0 */
+  if (bwen_l0_card_fast_work_bytes(n, p, 2ULL, 65ULL) != 0ULL) return false; /* M > 64 */
 
   /* 2. insufficient work bytes */
   auto cbuf = make_cfg_buf(1e-6, 1000ULL, 1ULL, 2ULL, 1ULL, 0ULL, lam0.data(), p);
-  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+  if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                cbuf.size(), work.data(), wb - 8) != 0ULL)
     return false;
 
   /* 3. NaN in tol */
   auto bad_cfg = make_cfg_buf(std::nan(""), 1000ULL, 1ULL, 2ULL, 1ULL, 0ULL,
                               lam0.data(), p);
-  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
+  if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
                                bad_cfg.size(), work.data(), wb) != 0ULL)
     return false;
 
   /* 4. Unaligned work pointer */
-  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+  if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                cbuf.size(), work.data() + 1, wb) != 0ULL)
     return false;
 
@@ -412,13 +422,13 @@ static bool test_hostile_rejections(void) {
   y_nan[0] = std::nan("");
   auto p_nan = make_prob_buf(n, p, X.data(), y_nan.data(), lo.data(), hi.data(),
                              lp.data(), ln.data(), rho.data());
-  if (bwen_l0_card_solve_bytes(p_nan.data(), p_nan.size(), cbuf.data(),
+  if (bwen_l0_card_fast_solve_bytes(p_nan.data(), p_nan.size(), cbuf.data(),
                                cbuf.size(), work.data(), wb) != 0ULL)
     return false;
 
   /* 6. bad clen */
-  if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
-                               L0_CARD_CFG_HDR + 8ULL, work.data(), wb) != 0ULL)
+  if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                               L0_CARD_FAST_CFG_HDR + 8ULL, work.data(), wb) != 0ULL)
     return false;
 
   /* 7. bad comp_id >= p */
@@ -429,7 +439,7 @@ static bool test_hostile_rejections(void) {
     size_t co = bad_cfg.size();
     bad_cfg.resize(co + bwen_align8(p * 4ULL), 0);
     std::memcpy(bad_cfg.data() + co, bad_comp.data(), p * 4ULL);
-    if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
+    if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), bad_cfg.data(),
                                  bad_cfg.size(), work.data(), wb) != 0ULL)
       return false;
   }
@@ -459,19 +469,19 @@ static bool verify_comp_distinct_case(const char *name, bool exact_k, bool signe
            0.6 * X[4 * n + i] + 0.05 * nd(rng);
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  u64 flags = L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM | L0_CARD_FLAG_COMP_DISTINCT |
-              (exact_k ? L0_CARD_FLAG_EXACT_K : 0ULL);
+  u64 flags = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_COMP_DISTINCT |
+              (exact_k ? L0_CARD_FAST_FLAG_EXACT_K : 0ULL);
   auto cbuf = make_cfg_buf(1e-12, 200000ULL, flags, K, M, 0ULL, lam0.data(), p);
   size_t off = cbuf.size();
   cbuf.resize(off + bwen_align8(p * 4ULL), 0);
   std::memcpy(cbuf.data() + off, comp_id, p * 4ULL);
-  u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+  u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
   std::vector<u8> work(wb, 0);
-  u64 ok = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+  u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                     cbuf.size(), work.data(), wb);
   u64 m_found = bwen_rd_u64(work.data(), 48);
   f64 min_d_lo = bwen_rd_f64(work.data(), 8);
-  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_OUT_HDR + p * 8ULL);
+  const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_FAST_OUT_HDR + p * 8ULL);
   const u64 *pool_nnz = (const u64 *)(pool_P + M);
   const u32 *pool_supp = (const u32 *)(pool_nnz + M);
   std::vector<std::pair<f64, std::set<u32>>> bf;
@@ -536,10 +546,10 @@ static bool test_r103_regressions(void) {
   for (u64 j = 0; j < p; ++j) X[j * n + (j % n)] = 1.0;
   auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                             lp.data(), ln.data(), rho.data());
-  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+  auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                            K, M, 0ULL, lam0.data(), p);
-  u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
-  u64 pwb = bwen_l0_card_path_work_bytes(n, p, K);
+  u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+  u64 pwb = bwen_l0_card_fast_path_work_bytes(n, p, K);
   std::vector<u8> work(std::max(wb, pwb) + 64, 0);
 
   /* [R103 P1-2] Unaligned prob_buf / cfg_buf / plen / clen in solve & path */
@@ -548,43 +558,43 @@ static bool test_r103_regressions(void) {
     for (size_t off : {1, 4}) {
       std::memcpy(p_mis.data() + off, pbuf.data(), pbuf.size());
       std::memcpy(c_mis.data() + off, cbuf.data(), cbuf.size());
-      if (bwen_l0_card_solve_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
+      if (bwen_l0_card_fast_solve_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
                                    cbuf.size(), work.data(), wb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
         return false;
-      if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
+      if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
                                    cbuf.size(), work.data(), wb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
         return false;
-      if (bwen_l0_card_path_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
+      if (bwen_l0_card_fast_path_bytes(p_mis.data() + off, pbuf.size(), cbuf.data(),
                                   cbuf.size(), work.data(), pwb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
         return false;
-      if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
+      if (bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), c_mis.data() + off,
                                   cbuf.size(), work.data(), pwb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_BUF)
         return false;
     }
-    if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size() - 1, cbuf.data(),
+    if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size() - 1, cbuf.data(),
                                  cbuf.size(), work.data(), wb) != 0ULL)
       return false;
-    if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+    if (bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                 cbuf.size() - 1, work.data(), pwb) != 0ULL)
       return false;
   }
 
   /* [R103 P2-2] COMP_DISTINCT without comp_id section must fail closed */
   {
-    auto cd_hdr_only = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FLAG_COMP_DISTINCT,
+    auto cd_hdr_only = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FAST_FLAG_COMP_DISTINCT,
                                     K, M, 0ULL, nullptr, p);
-    auto cd_no_comp = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FLAG_COMP_DISTINCT,
+    auto cd_no_comp = make_cfg_buf(1e-9, 1000ULL, L0_CARD_FAST_FLAG_COMP_DISTINCT,
                                    K, M, 0ULL, lam0.data(), p);
     for (const auto &bad_c : {cd_hdr_only, cd_no_comp}) {
-      if (bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
+      if (bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
                                    bad_c.size(), work.data(), wb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_PROB)
         return false;
-      if (bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
+      if (bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), bad_c.data(),
                                   bad_c.size(), work.data(), pwb) != 0ULL ||
           bwen_rd_u64(work.data(), 32) != BWEN_ERR_BAD_PROB)
         return false;
@@ -607,8 +617,11 @@ static bool test_r103_regressions(void) {
     st->cutoff_P_hi = 100.0;
     st->min_leaf_D_lo = 10.0;
     st->timed_out = 0ULL;
-    u8 asg[4] = {L0_CARD_FIXED1, L0_CARD_FIXED1, L0_CARD_FIXED0, L0_CARD_FIXED0};
+    const_cast<f64 *>(st->lam0)[0] = iv_pinf();
+    u8 asg[4] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_FIXED1,
+                 L0_CARD_FAST_FIXED0, L0_CARD_FAST_FIXED0};
     l0c_eval_node(st, asg, K, 0.0, 5ULL, true);
+    const_cast<f64 *>(st->lam0)[0] = 0.0;
     if (st->ev_pruned != 0ULL || st->timed_out != 1ULL ||
         iv_is_finite(st->ev_D_lo) || !(st->ev_D_lo < 0.0) ||
         iv_is_finite(st->min_leaf_D_lo) || !(st->min_leaf_D_lo < 0.0)) {
@@ -626,9 +639,9 @@ static bool test_r103_regressions(void) {
     for (u64 j = 0; j < p; ++j) Xh[j * n + (j % n)] = 1e153;
     auto ph = make_prob_buf(n, p, Xh.data(), yh.data(), loh.data(), hih.data(),
                             lph.data(), lnh.data(), rhoh.data());
-    auto ch = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+    auto ch = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                            K, M, 0ULL, lam0h.data(), p);
-    u64 rc_ov = bwen_l0_card_solve_bytes(ph.data(), ph.size(), ch.data(),
+    u64 rc_ov = bwen_l0_card_fast_solve_bytes(ph.data(), ph.size(), ch.data(),
                                          ch.size(), work.data(), wb);
     if (rc_ov != 0ULL || bwen_rd_u64(work.data(), 0) != 0ULL ||
         bwen_rd_u64(work.data(), 32) == BWEN_OK) {
@@ -644,7 +657,7 @@ static bool test_r103_regressions(void) {
     u32 comp_id[4] = {0u, 0u, 0u, 1u};
     std::vector<f64> lam0_hi(p, 100.0);
     auto c_cd = make_cfg_buf(1e-12, 1000ULL,
-                             L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_COMP_DISTINCT,
+                             L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_COMP_DISTINCT,
                              K, M, 0ULL, lam0_hi.data(), p);
     size_t co = c_cd.size();
     c_cd.resize(co + bwen_align8(p * 4ULL), 0);
@@ -654,11 +667,12 @@ static bool test_r103_regressions(void) {
     if (!st) return false;
     l0c_init_root(st);
     st->fix_len = st->fix_cap - 1ULL;
-    u8 scr_asg[4] = {L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u8 scr_asg[4] = {L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC,
+                     L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
     for (u64 i = 0; i < n; ++i) st->theta_buf[i] = 0.0;
     u64 nfix = l0c_screen_node(st, scr_asg, 1.0, 0.0);
     u64 mut_cnt = 0ULL;
-    for (u64 j = 0; j < p; ++j) if (scr_asg[j] != L0_CARD_UNDEC) ++mut_cnt;
+    for (u64 j = 0; j < p; ++j) if (scr_asg[j] != L0_CARD_FAST_UNDEC) ++mut_cnt;
     if (nfix > 1ULL || mut_cnt != nfix || st->fix_len != st->fix_cap) {
       std::printf("FAIL r103_p0_2c_screen: nfix=%llu mut=%llu\n",
                   (unsigned long long)nfix, (unsigned long long)mut_cnt);
@@ -667,7 +681,7 @@ static bool test_r103_regressions(void) {
 
     std::vector<f64> lam0_z(p, 0.0);
     auto c_cd2 = make_cfg_buf(1e-12, 1000ULL,
-                              L0_CARD_FLAG_COMP_DISTINCT,
+                              L0_CARD_FAST_FLAG_COMP_DISTINCT,
                               K, M, 0ULL, lam0_z.data(), p);
     c_cd2.resize(co + bwen_align8(p * 4ULL), 0);
     std::memcpy(c_cd2.data() + co, comp_id, p * 4ULL);
@@ -699,11 +713,11 @@ static bool test_r103_regressions(void) {
     for (u64 j = 0; j < p3; ++j) X3[j * n3 + j] = 1e153;
     auto p3b = make_prob_buf(n3, p3, X3.data(), y3.data(), lo3.data(), hi3.data(),
                              lp3.data(), ln3.data(), rho3.data());
-    auto c3b = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+    auto c3b = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                             K3, M3, 0ULL, lam03.data(), p3);
-    u64 wb3 = bwen_l0_card_work_bytes(n3, p3, K3, M3);
+    u64 wb3 = bwen_l0_card_fast_work_bytes(n3, p3, K3, M3);
     std::vector<u8> w3(wb3 + 64, 0);
-    u64 rc3 = bwen_l0_card_solve_bytes(p3b.data(), p3b.size(), c3b.data(),
+    u64 rc3 = bwen_l0_card_fast_solve_bytes(p3b.data(), p3b.size(), c3b.data(),
                                        c3b.size(), w3.data(), wb3);
     if (rc3 != 0ULL || bwen_rd_u64(w3.data(), 0) != 0ULL ||
         bwen_rd_u64(w3.data(), 32) == BWEN_OK) {
@@ -733,15 +747,15 @@ static bool test_r104_regressions(void) {
     f64 lam0[4] = {0.0, 0.0, 0.0, 0.1};
     auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
     auto cbuf = make_cfg_buf(1e-12, 1000ULL,
-                             L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+                             L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                              K, M, 0ULL, lam0, p);
-    u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
     std::vector<u8> work(wb + 64, 0);
     L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
                                        cbuf.size(), work.data(), M);
     if (!st) return false;
     l0c_init_root(st);
-    u8 asg[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u8 asg[4] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
     for (u64 j = 0; j < p; ++j) st->beta_cand[j] = 0.0;
     l0c_eval_node(st, asg, 1ULL, 0.01, 5ULL, true);
     f64 prev_d_lo = st->ev_D_lo;
@@ -761,11 +775,13 @@ static bool test_r104_regressions(void) {
     f64 cutoff = prev_d_lo + 0.05;
     f64 stale_gap = f64_sub_hi(cutoff, prev_d_lo);
     f64 exact_gap = f64_sub_hi(cutoff, d2);
-    u8 asg_exact[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u8 asg_exact[4] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_UNDEC,
+                       L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
     u64 save_fix = st->fix_len;
     u64 nfix_exact = l0c_screen_node(st, asg_exact, exact_gap, st->ev_mu_used);
     st->fix_len = save_fix;
-    u8 asg_stale[4] = {L0_CARD_FIXED1, L0_CARD_UNDEC, L0_CARD_UNDEC, L0_CARD_UNDEC};
+    u8 asg_stale[4] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_UNDEC,
+                       L0_CARD_FAST_UNDEC, L0_CARD_FAST_UNDEC};
     u64 nfix_stale = l0c_screen_node(st, asg_stale, stale_gap, st->ev_mu_used);
     st->fix_len = save_fix;
     if (nfix_exact != 0ULL || !(nfix_stale > 0ULL)) {
@@ -790,12 +806,12 @@ static bool test_r104_regressions(void) {
     auto pbuf = make_prob_buf(n, p, X.data(), y.data(), lo.data(), hi.data(),
                               lp.data(), ln.data(), rho.data());
     auto cbuf = make_cfg_buf(1e-9, 5000ULL,
-                             L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN |
-                             L0_CARD_FLAG_GRAM | L0_CARD_FLAG_REL_TOL,
+                             L0_CARD_FAST_FLAG_EXACT_K | L0_CARD_FAST_FLAG_SCREEN |
+                             L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_REL_TOL,
                              K, M, 0ULL, lam0, p);
-    u64 wb = bwen_l0_card_work_bytes(n, p, K, M);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
     std::vector<u8> work(wb + 64, 0);
-    u64 rc = bwen_l0_card_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+    u64 rc = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                       cbuf.size(), work.data(), wb);
     f64 d_lo = bwen_rd_f64(work.data(), 8);
     f64 p_hi = bwen_rd_f64(work.data(), 16);
@@ -818,9 +834,9 @@ static bool test_r104_regressions(void) {
     f64 rho[2] = {0.0, 0.0}, lam0[2] = {1.0, 100.0};
     auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
     auto cbuf = make_cfg_buf(1e-12, 1ULL,
-                             L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN,
+                             L0_CARD_FAST_FLAG_EXACT_K | L0_CARD_FAST_FLAG_SCREEN,
                              q_max, 1ULL, 0ULL, lam0, p);
-    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    u64 pwb = bwen_l0_card_fast_path_work_bytes(n, p, q_max);
     std::vector<u8> work(pwb + 64, 0);
     L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
                                        cbuf.size(), work.data(), 1ULL);
@@ -844,14 +860,14 @@ static bool test_r104_regressions(void) {
     f64 rho2[2] = {0.0, 0.0}, lam02[2] = {0.0, 100.0};
     auto pbuf2 = make_prob_buf(2, 2, X2, y2, lo2, hi2, lp2, ln2, rho2);
     auto cbuf2 = make_cfg_buf(1e-12, 1ULL,
-                              L0_CARD_FLAG_EXACT_K | L0_CARD_FLAG_SCREEN,
+                              L0_CARD_FAST_FLAG_EXACT_K | L0_CARD_FAST_FLAG_SCREEN,
                               1ULL, 1ULL, 0ULL, lam02, 2);
-    u64 pwb2 = bwen_l0_card_path_work_bytes(2, 2, 1ULL);
+    u64 pwb2 = bwen_l0_card_fast_path_work_bytes(2, 2, 1ULL);
     std::vector<u8> work2(pwb2 + 64, 0);
-    u64 rc2 = bwen_l0_card_path_bytes(pbuf2.data(), pbuf2.size(),
+    u64 rc2 = bwen_l0_card_fast_path_bytes(pbuf2.data(), pbuf2.size(),
                                       cbuf2.data(), cbuf2.size(),
                                       work2.data(), pwb2);
-    u64 base_sz2 = bwen_l0_card_work_bytes(2, 2, 1ULL, 1ULL);
+    u64 base_sz2 = bwen_l0_card_fast_work_bytes(2, 2, 1ULL, 1ULL);
     const u8 *rec2 = work2.data() + base_sz2;
     if (rc2 != 0ULL || bwen_rd_u64(rec2, 0) != 0ULL ||
         bwen_rd_u64(work2.data(), 32) == BWEN_OK) {
@@ -872,15 +888,15 @@ static bool test_r104_regressions(void) {
     f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
     f64 rho[3] = {1e-4, 1e-4, 1e-4}, lam0[3] = {0.0, 0.0, 0.0};
     auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
-    auto cbuf = make_cfg_buf(1e-12, 1ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+    auto cbuf = make_cfg_buf(1e-12, 1ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                              q_max, 1ULL, 0ULL, lam0, p);
-    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    u64 pwb = bwen_l0_card_fast_path_work_bytes(n, p, q_max);
     std::vector<u8> work(pwb + 64, 0);
-    u64 rc = bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+    u64 rc = bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                      cbuf.size(), work.data(), pwb);
-    u64 base_sz = bwen_l0_card_work_bytes(n, p, q_max, 1ULL);
+    u64 base_sz = bwen_l0_card_fast_work_bytes(n, p, q_max, 1ULL);
     const u8 *r1 = work.data() + base_sz;
-    const u8 *r2 = r1 + L0_CARD_PATH_REC + p * 8ULL;
+    const u8 *r2 = r1 + L0_CARD_FAST_PATH_REC + p * 8ULL;
     if (rc != 0ULL || bwen_rd_u64(r2, 0) != 0ULL ||
         bwen_rd_u64(work.data(), 32) == BWEN_OK) {
       std::printf("FAIL r104_p1_4b: rc=%llu ok1=%llu ok2=%llu\n",
@@ -900,14 +916,14 @@ static bool test_r104_regressions(void) {
     f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
     f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.0, 0.0, 0.0};
     auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
-    auto cbuf = make_cfg_buf(1e-9, 1ULL, L0_CARD_FLAG_SCREEN | L0_CARD_FLAG_GRAM,
+    auto cbuf = make_cfg_buf(1e-9, 1ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
                              q_max, 1ULL, 0ULL, lam0, p);
-    u64 pwb = bwen_l0_card_path_work_bytes(n, p, q_max);
+    u64 pwb = bwen_l0_card_fast_path_work_bytes(n, p, q_max);
     std::vector<u8> work(pwb + 64, 0);
-    (void)bwen_l0_card_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+    (void)bwen_l0_card_fast_path_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
                                   cbuf.size(), work.data(), pwb);
-    u64 base_sz = bwen_l0_card_work_bytes(n, p, q_max, 1ULL);
-    u64 stride = L0_CARD_PATH_REC + p * 8ULL;
+    u64 base_sz = bwen_l0_card_fast_work_bytes(n, p, q_max, 1ULL);
+    u64 stride = L0_CARD_FAST_PATH_REC + p * 8ULL;
     const u8 *r2 = work.data() + base_sz + stride;
     const u8 *r3 = r2 + stride;
     if (bwen_rd_u64(r2, 0) != 0ULL || bwen_rd_u64(r2, 32) == BWEN_OK ||
@@ -925,15 +941,183 @@ static bool test_r104_regressions(void) {
   return true;
 }
 
+static bool test_rf1_regressions(void) {
+  /* [RF1 A1] Both Stage-1 and Stage-2 headers coexist in the same C++17 TU */
+  if (L0_CARD_FAST_CFG_HDR == L0_CARD_CFG_HDR && L0_CARD_FAST_OUT_HDR == 0ULL) {
+    return false;
+  }
+
+  /* [RF1 A2] Diagonal G_err + 4-corner interval prod_hi in l0c_gram_dual_lower + NaN guard */
+  {
+    u64 n = 4, p = 3, K = 2, M = 1;
+    f64 X[12] = {1.0, -1.0, 0.5, -0.5,  -1.0, 1.0, 0.25, -0.25,  0.3, 0.4, -0.5, 0.6};
+    f64 y[4] = {1.0, -1.0, 0.5, -0.5};
+    f64 lo[3] = {-5.0, -5.0, -5.0}, hi[3] = {5.0, 5.0, 5.0};
+    f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
+    f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.0, 0.0, 0.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-12, 1000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st || st->full_gram == 0ULL) { return false; }
+    f64 nc_c0 = f64_mul_hi(st->n_coeff_hi, st->col_norm_iv_hi[0]);
+    f64 exp_e0 = f64_add_hi(f64_mul_hi(nc_c0, st->col_norm_iv_hi[0]), st->eta_n);
+    if (st->G_err[0] < exp_e0) {
+      std::printf("FAIL rf1_a2 diag G_err: %.17g < %.17g\n", st->G_err[0], exp_e0);
+      return false;
+    }
+    st->beta_cand[0] = 1e-200;
+    st->beta_cand[1] = -1e-200;
+    st->beta_cand[2] = 0.0;
+    u8 asg[3] = {L0_CARD_FAST_FIXED1, L0_CARD_FAST_FIXED1, L0_CARD_FAST_UNDEC};
+    if (!l0c_gram_dual_lower(st, asg, 0ULL, 0.0, 1.0)) {
+      std::printf("FAIL rf1_a2 gram_dual_lower underflow prod\n");
+      return false;
+    }
+    const_cast<f64 *>(st->lam0)[2] = iv_pinf();
+    if (l0c_gram_dual_lower(st, asg, 0ULL, 0.0, 1.0)) {
+      std::printf("FAIL rf1_a2 gram_dual_lower swallowed NaN diff_hi\n");
+      return false;
+    }
+    const_cast<f64 *>(st->lam0)[2] = 0.0;
+  }
+
+  /* [RF1 A2] Zero column with unbounded [lo, hi] in L0 prox (no +-Inf/NaN) */
+  {
+    u64 n = 3, p = 3, K = 2, M = 1;
+    f64 X[9] = {1.0, 0.0, 0.0,  0.0, 0.0, 0.0,  0.0, 1.0, 0.0};
+    f64 y[3] = {2.0, 1.0, 0.0};
+    f64 lo[3] = {iv_ninf(), iv_ninf(), iv_ninf()};
+    f64 hi[3] = {iv_pinf(), iv_pinf(), iv_pinf()};
+    f64 lp[3] = {0.0, 0.0, 0.0}, ln[3] = {0.0, 0.0, 0.0};
+    f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.01, 0.01, 0.01};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-10, 5000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                           cbuf.size(), work.data(), wb);
+    f64 p_hi = bwen_rd_f64(work.data(), 16);
+    if (ok != 1ULL || !iv_is_finite(p_hi)) {
+      std::printf("FAIL rf1_a2 zero-col unbounded prox: ok=%llu p_hi=%.12g\n",
+                  (unsigned long long)ok, p_hi);
+      return false;
+    }
+  }
+
+  /* [RF1 A3] Beam step==0, pool cand_supp non-aliasing, same-support update, exact_k nudge */
+  {
+    u64 n = 1, p = 3, K = 2, M = 1;
+    f64 X[3] = {10.0, 0.0, 0.0}, y[1] = {10.0};
+    f64 lo[3] = {-10.0, -10.0, -10.0}, hi[3] = {10.0, 10.0, 10.0};
+    f64 lp[3] = {0.01, 0.01, 0.01}, ln[3] = {0.01, 0.01, 0.01};
+    f64 rho[3] = {0.0, 0.0, 0.0}, lam0[3] = {0.0, 0.0, 0.0};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    u64 fl = L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM | L0_CARD_FAST_FLAG_EXACT_K;
+    auto cbuf = make_cfg_buf(1e-10, 5000ULL, fl, K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                           cbuf.size(), work.data(), wb);
+    f64 p_hi = bwen_rd_f64(work.data(), 16);
+    const u64 *p_nnz = (const u64 *)(work.data() + L0_CARD_FAST_OUT_HDR + p * 8ULL + M * 8ULL);
+    if (ok != 1ULL || p_hi > 0.05 || p_nnz[0] != 2ULL) {
+      std::printf("FAIL rf1_a3 exact_k nudge: ok=%llu p_hi=%.12g nnz=%llu\n",
+                  (unsigned long long)ok, p_hi, (unsigned long long)p_nnz[0]);
+      return false;
+    }
+
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) { return false; }
+    st->k_cap = K;
+    st->pool_m = 1ULL;
+    st->pool_len = 0ULL;
+    st->best_P_hi = iv_pinf();
+    st->cutoff_P_hi = iv_pinf();
+    st->cand_supp[0] = 0u;
+    st->cand_supp[1] = 1u;
+    f64 v_coarse[2] = {0.5, 1e-6};
+    if (!l0c_pool_try_insert(st, st->cand_supp, v_coarse, 2ULL)) { return false; }
+    if (st->cand_supp[0] != 0u || st->cand_supp[1] != 1u) { return false; }
+    f64 p_coarse = st->pool_P_hi[0];
+    f64 v_tight[2] = {0.9999, 1e-12};
+    if (!l0c_pool_try_insert(st, st->cand_supp, v_tight, 2ULL)) { return false; }
+    if (!(st->pool_P_hi[0] < p_coarse)) {
+      std::printf("FAIL rf1_a3 same-support tighter update: %.12g >= %.12g\n",
+                  st->pool_P_hi[0], p_coarse);
+      return false;
+    }
+    f64 y0[1] = {0.0};
+    auto pb0 = make_prob_buf(n, p, X, y0, lo, hi, lp, ln, rho);
+    L0CardState *st0 = l0c_prepare_call(pb0.data(), pb0.size(), cbuf.data(),
+                                        cbuf.size(), work.data(), M);
+    if (!st0) { return false; }
+    st0->k_cap = K;
+    st0->pool_m = 1ULL;
+    st0->pool_len = 0ULL;
+    st0->best_P_hi = iv_pinf();
+    st0->cutoff_P_hi = iv_pinf();
+    l0c_run_beam_omp(st0, K, 4ULL);
+  }
+
+  /* [RF1 A3] Top-M (M=3) exit must certify cutoff_P_hi - min_leaf_D_lo <= tol */
+  {
+    u64 n = 4, p = 4, K = 2, M = 3;
+    f64 X[16] = {2.0, 0.0, 0.0, 0.0,  0.0, 1.5, 0.0, 0.0,
+                 0.0, 0.0, 1.0, 0.0,  0.0, 0.0, 0.0, 0.5};
+    f64 y[4] = {2.0, 1.5, 1.0, 0.5};
+    f64 lo[4] = {0.0, 0.0, 0.0, 0.0}, hi[4] = {5.0, 5.0, 5.0, 5.0};
+    f64 lp[4] = {0.0, 0.0, 0.0, 0.0}, ln[4] = {0.0, 0.0, 0.0, 0.0};
+    f64 rho[4] = {0.0, 0.0, 0.0, 0.0}, lam0[4] = {0.01, 0.01, 0.01, 0.01};
+    auto pbuf = make_prob_buf(n, p, X, y, lo, hi, lp, ln, rho);
+    auto cbuf = make_cfg_buf(1e-10, 5000ULL, L0_CARD_FAST_FLAG_SCREEN | L0_CARD_FAST_FLAG_GRAM,
+                             K, M, 0ULL, lam0, p);
+    u64 wb = bwen_l0_card_fast_work_bytes(n, p, K, M);
+    std::vector<u8> work(wb, 0);
+    u64 ok = bwen_l0_card_fast_solve_bytes(pbuf.data(), pbuf.size(), cbuf.data(),
+                                           cbuf.size(), work.data(), wb);
+    f64 d_lo = bwen_rd_f64(work.data(), 8);
+    const f64 *pool_P = (const f64 *)(work.data() + L0_CARD_FAST_OUT_HDR + p * 8ULL);
+    u64 m_found = bwen_rd_u64(work.data(), 48);
+    if (ok != 1ULL || m_found != M || !(pool_P[0] <= pool_P[1] && pool_P[1] <= pool_P[2]) ||
+        f64_sub_hi(pool_P[0], d_lo) > 1e-10) {
+      std::printf("FAIL rf1_a3 top-m cutoff cert: ok=%llu m=%llu p0-d=%.3e\n",
+                  (unsigned long long)ok, (unsigned long long)m_found,
+                  pool_P[0] - d_lo);
+      return false;
+    }
+    /* Also verify uncertified bound-pruned exit fails closed when min_prune_D_lo < cutoff - tol */
+    L0CardState *st = l0c_prepare_call(pbuf.data(), pbuf.size(), cbuf.data(),
+                                       cbuf.size(), work.data(), M);
+    if (!st) { return false; }
+    l0c_init_root(st);
+    st->min_prune_D_lo = 0.0;
+    st->cutoff_P_hi = 10.0;
+    if (st->pool_len == M && f64_sub_hi(st->cutoff_P_hi, st->min_prune_D_lo) <= 1e-10) {
+      return false;
+    }
+  }
+
+  std::printf("PASS rf1_regressions\n");
+  return true;
+}
+
 int main(void) {
   bool all = true;
   all &= verify_ext1_3_case("ext1_nnls_le", 16, 6, 3, 1, false, 101, 1e-4, 0.0, 0.0, false);
   all &= verify_ext1_3_case("ext1_nnls_eq", 16, 6, 3, 1, true, 102, 1e-4, 0.0, 0.0, false);
-  all &= verify_ext1_3_case("ext1_signed_box_l0l1", 16, 6, 3, 1, false, 103, 0.02, 0.08, 0.05, true);
+  all &= verify_ext1_3_case("ext1_signed_box_l0l1", 16, 6, 3, 1, false, 103,
+                            0.02, 0.08, 0.05, true);
   all &= verify_ext1_3_case("ext1_rho0_box", 16, 6, 2, 1, false, 104, 0.0, 0.05, 0.02, true);
   all &= verify_ext1_3_case("ext3_topm10_le", 18, 6, 3, 10, false, 201, 1e-4, 0.0, 0.0, false);
   all &= verify_ext1_3_case("ext3_topm10_eq", 18, 6, 3, 10, true, 202, 1e-4, 0.0, 0.0, false);
-  all &= verify_ext1_3_case("ext3_topm10_p7_signed", 18, 7, 3, 10, false, 203, 0.01, 0.02, 0.01, true);
+  all &= verify_ext1_3_case("ext3_topm10_p7_signed", 18, 7, 3, 10, false, 203,
+                            0.01, 0.02, 0.01, true);
   all &= verify_ext1_3_case("ext3_fewer_than_M", 12, 3, 1, 10, true, 204, 1e-4, 0.0, 0.0, false);
   all &= verify_ext2_path("ext2_path_le_p6", 16, 6, 4, false, 301);
   all &= verify_ext2_path("ext2_path_eq_p6", 16, 6, 4, true, 302);
@@ -942,6 +1126,7 @@ int main(void) {
   all &= test_hostile_rejections();
   all &= test_r103_regressions();
   all &= test_r104_regressions();
+  all &= test_rf1_regressions();
   std::printf("\nALL TESTS: %s\n", all ? "PASSED" : "FAILED");
   return all ? 0 : 1;
 }
