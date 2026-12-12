@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import pathlib
 import sys
 import tempfile
@@ -19,6 +20,23 @@ if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
 import sundance_lockstep_diff as sld  # noqa: E402
+
+
+def _has_cached_lockstep_bins() -> bool:
+    fp = sld._sundance_source_fingerprint(ROOT)
+    bin_dir = sld.DEFAULT_CACHE_DIR.resolve() / f"build_{fp}" / "bin"
+    return all(
+        (bin_dir / f"sundance_lockstep_{lane}").is_file()
+        for lane in ("c0", "asan", "qbe_x64")
+    )
+
+
+def _live_lockstep_enabled() -> bool:
+    if os.environ.get("RUN_SUNDANCE_LOCKSTEP_E2E") == "0":
+        return False
+    if os.environ.get("RUN_SUNDANCE_LOCKSTEP_E2E") == "1":
+        return True
+    return _has_cached_lockstep_bins()
 
 
 def _build_chain_lines(events: list[tuple[str, int, int, int, int]]) -> list[str]:
@@ -109,6 +127,10 @@ class SundanceLockstepDiffTest(unittest.TestCase):
         self.assertEqual(trunc["last_good_seq"], 15)
         self.assertEqual(trunc["field_diffs"][0]["field"], "EOF")
 
+    @unittest.skipUnless(
+        _live_lockstep_enabled(),
+        "Skipping cold Lake lockstep build; run test_sundance_lockstep_diff.py directly or set RUN_SUNDANCE_LOCKSTEP_E2E=1",
+    )
     def test_live_3lane_lockstep_and_1bit_fault_injection(self) -> None:
         bins = sld.prepare_and_build_lanes(
             work_dir=sld.DEFAULT_CACHE_DIR,
@@ -204,6 +226,10 @@ class SundanceLockstepDiffTest(unittest.TestCase):
             ["c0", "asan", "qbe_arm64"],
         )
 
+    @unittest.skipUnless(
+        _live_lockstep_enabled(),
+        "Skipping cold Lake lockstep build; run test_sundance_lockstep_diff.py directly or set RUN_SUNDANCE_LOCKSTEP_E2E=1",
+    )
     def test_live_tier1_12theory_lockstep_sentinel_under_5s(self) -> None:
         with tempfile.TemporaryDirectory() as td:
             json_p = pathlib.Path(td) / "tier1.json"
@@ -233,4 +259,6 @@ class SundanceLockstepDiffTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
+    if os.environ.get("CHECK_NO_LAKE_TESTS") != "1":
+        os.environ.setdefault("RUN_SUNDANCE_LOCKSTEP_E2E", "1")
     unittest.main()

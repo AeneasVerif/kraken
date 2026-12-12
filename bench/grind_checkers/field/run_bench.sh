@@ -12,6 +12,8 @@ ROOT="$(cd "$BENCH_DIR/../../.." && pwd)"
 TIER1_DIR="$ROOT/tier1"
 # shellcheck source=../../../scripts/common.sh
 source "$ROOT/scripts/common.sh"
+# shellcheck source=../../../scripts/perf/bench_util.sh
+source "$ROOT/scripts/perf/bench_util.sh"
 
 REPS="${FIELD_BENCH_REPS:-5}"
 CPU_SPEC="${FIELD_BENCH_CPU:-auto}"
@@ -46,34 +48,9 @@ python3 -B "$BENCH_DIR/extract_field_c0.py" --root "$ROOT" --out "$TMP_DIR/field
 echo "== 2. Building compiled Lean 4 benchmark binary (field_bench + Common) ==" >&2
 (cd "$TIER1_DIR" && run_bounded --mem 12G --timeout "$BENCH_TIMEOUT" env -u LAKE_CACHE_DIR lake build --wfail Common field_bench)
 
-pick_idle_cpu() {
-  python3 -B - <<'PY'
-import os, pathlib, time
-allowed = sorted(os.sched_getaffinity(0))
-def read_stat():
-    out = {}
-    for ln in pathlib.Path("/proc/stat").read_text().splitlines():
-        if ln.startswith("cpu") and ln[3:4].isdigit():
-            ps = ln.split()
-            cid = int(ps[0][3:])
-            vals = [int(x) for x in ps[1:9]]
-            idle = vals[3] + (vals[4] if len(vals) > 4 else 0)
-            out[cid] = (idle, sum(vals))
-    return out
-s0 = read_stat()
-time.sleep(0.10)
-s1 = read_stat()
-idle_frac = {
-    c: ((s1[c][0] - s0[c][0]) / (s1[c][1] - s0[c][1]) if (s1[c][1] - s0[c][1]) > 0 else 1.0)
-    for c in allowed if c in s0 and c in s1
-}
-print(max(allowed, key=lambda c: idle_frac.get(c, 0.5)))
-PY
-}
-
 PIN_CMD=()
 if command -v taskset >/dev/null 2>&1; then
-  CPU_ID=$([ "$CPU_SPEC" = "auto" ] && pick_idle_cpu || echo "$CPU_SPEC")
+  CPU_ID=$([ "$CPU_SPEC" = "auto" ] && bench_pick_idle_cpu 0.10 | awk '{print $1}' || echo "$CPU_SPEC")
   PIN_CMD=(taskset -c "$CPU_ID")
   echo "== 3. Running pinned 4-way benchmark on CPU core $CPU_ID (best-of-$REPS) ==" >&2
 fi

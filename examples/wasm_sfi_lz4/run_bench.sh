@@ -101,11 +101,9 @@ if [ "$SKIP_PACK64" -eq 0 ]; then
   PIN_ARG=()
   if command -v taskset >/dev/null 2>&1; then
     if [ "$CPU_SPEC" = "auto" ]; then
-      IDLE_CPU="$(python3 -c '
-import sys; sys.path.insert(0, sys.argv[1])
-from ab_robust import pick_idle_cpu
-print(pick_idle_cpu(0.1))
-' "$ROOT/bench/fastinterp")"
+      # shellcheck source=../../scripts/perf/bench_util.sh
+      source "$ROOT/scripts/perf/bench_util.sh"
+      IDLE_CPU="$(bench_pick_idle_cpu 0.10 | awk '{print $1}')"
       PIN_ARG=(taskset -c "$IDLE_CPU")
     else
       PIN_ARG=(taskset -c "$CPU_SPEC")

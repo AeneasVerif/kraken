@@ -34,21 +34,6 @@ meta section
 
 open Lean Elab Command
 
-instance : Lean.ToExpr ArmBrCond where
-  toTypeExpr := Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond
-  toExpr
-    | .cond c => mkApp (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cond) (Lean.toExpr c)
-    | .cbz w r =>
-      mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbz) (Lean.toExpr w) (Lean.toExpr r)
-    | .cbnz w r =>
-      mkApp2 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.cbnz) (Lean.toExpr w) (Lean.toExpr r)
-    | .tbz w r b =>
-      mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbz)
-        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
-    | .tbnz w r b =>
-      mkApp3 (Lean.mkConst ``LeanQbe.T.Arm64.ArmBrCond.tbnz)
-        (Lean.toExpr w) (Lean.toExpr r) (Lean.toExpr b)
-
 run_cmd do
   let ns ← getCurrNamespace
   let flats : Array TFlatFn :=
