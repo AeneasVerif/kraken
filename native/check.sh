@@ -975,8 +975,12 @@ fi
 
 cd "$NATIVE_DIR"
 
-if [ "${CHECK_NO_SCOPE:-0}" != "1" ] && command -v systemd-run >/dev/null 2>&1 \
-    && systemd-run --user --scope --quiet true >/dev/null 2>&1; then
+if [ -f "$REPO_ROOT/scripts/common.sh" ]; then
+  # shellcheck source=../scripts/common.sh
+  source "$REPO_ROOT/scripts/common.sh"
+fi
+
+if declare -F leanqbe_scope_available >/dev/null 2>&1 && leanqbe_scope_available; then
   RUN_SCOPE=(
     systemd-run --user --scope --quiet
     --slice=leanqbe-builds.slice

@@ -280,7 +280,7 @@ def wrap_cmd(cmd: list[str], extra_env: dict[str, str] | None = None,
         env_pairs.extend(f"{k}={v}" for k, v in extra_env.items())
     prefix = [
         "systemd-run", "--user", "--scope", "--slice=leanqbe-builds.slice",
-        "-p", "MemoryMax=24G", "-p", "OOMPolicy=kill",
+        "-p", "MemoryMax=24G", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=kill",
         "env", *env_pairs,
     ]
     return prefix + cmd, os.environ.copy()

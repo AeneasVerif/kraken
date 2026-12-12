@@ -27,6 +27,11 @@ from typing import Dict, List, Optional, Tuple
 
 BENCH_DIR = pathlib.Path(__file__).resolve().parent
 ROOT = BENCH_DIR.parents[1]
+SCRIPTS_DIR = ROOT / "scripts"
+if str(SCRIPTS_DIR) not in sys.path:
+    sys.path.insert(0, str(SCRIPTS_DIR))
+
+from _common import systemd_scope_available  # noqa: E402
 TIER1_DIR = ROOT / "tier1"
 TIER1_GRIND_DIR = TIER1_DIR / "Bench" / "GrindCheckers"
 ATTEST_DIR = ROOT / "attest"
@@ -119,12 +124,9 @@ def wrap_pinned(cmd: List[str], cpu: Optional[int]) -> List[str]:
 
 def _bounded_cmd_prefix(mem_max: str = "8G", jobs: int = 2) -> List[str]:
     base = ["env", "LAKE_ARTIFACT_CACHE=true", "LAKE_RESTORE_ARTIFACTS=true", f"LEAN_NUM_THREADS={jobs}"]
-    if shutil.which("systemd-run"):
-        pr = subprocess.run(["systemd-run", "--user", "--scope", "true"],
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-        if pr.returncode == 0:
-            return ["systemd-run", "--user", "--scope", "--quiet", "--slice=leanqbe-builds.slice",
-                    "-p", f"MemoryMax={mem_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=kill", *base]
+    if systemd_scope_available():
+        return ["systemd-run", "--user", "--scope", "--quiet", "--slice=leanqbe-builds.slice",
+                "-p", f"MemoryMax={mem_max}", "-p", "MemorySwapMax=0", "-p", "OOMPolicy=kill", *base]
     return base
 
 

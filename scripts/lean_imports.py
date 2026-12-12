@@ -69,6 +69,7 @@ try:
         _IDENT_REST_RE_S,
         _MOD_IDENT_RE_S,
         _MULTILINE_NATIVE_CFG_RE,
+        _MULTILINE_PROG_OVERRIDE_RE,
         _POLYFILL_OPAQUE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
@@ -157,6 +158,7 @@ except ImportError:
         _IDENT_REST_RE_S,
         _MOD_IDENT_RE_S,
         _MULTILINE_NATIVE_CFG_RE,
+        _MULTILINE_PROG_OVERRIDE_RE,
         _POLYFILL_OPAQUE_RE,
         _STRIP_COMMENT_RE,
         _STRIP_INTERP_CODE_RE,
@@ -1086,6 +1088,13 @@ def _scan_forbidden_one(args: tuple[str, str]) -> list[str]:
             hit_str = f"{rel_str}:{ln_no}: {m.group(0).replace(chr(10), ' ')}"
             if hit_str not in hits:
                 hits.append(hit_str)
+    if has_tok:
+        for m in _MULTILINE_PROG_OVERRIDE_RE.finditer(cleaned):
+            if is_allowed_banned_match(rel_str, cleaned, m):
+                continue
+            ln_no = cleaned.count(chr(10), 0, m.start()) + 1
+            if not any(h.startswith(f"{rel_str}:{ln_no}:") for h in hits):
+                hits.append(f"{rel_str}:{ln_no}: {' '.join(m.group(0).split())}")
     if (
         has_tok
         and ("@[" in cleaned or "attribute" in cleaned)
@@ -1126,6 +1135,7 @@ def _scan_cache_version() -> str:
         _EXTERN_C_INLINE_ATTR_RE.pattern,
         _POLYFILL_OPAQUE_RE.pattern,
         _MULTILINE_NATIVE_CFG_RE.pattern,
+        _MULTILINE_PROG_OVERRIDE_RE.pattern,
     ):
         h.update(pat.encode("utf-8"))
         h.update(b"\0")

@@ -26,6 +26,7 @@ import _lean_lexer as lx  # noqa: E402
 import check_readme_claims as crc  # noqa: E402
 import firewall as fw  # noqa: E402
 from firewall import allowlists as fw_allowlists  # noqa: E402
+from firewall import rules_jit_tier as rjt  # noqa: E402
 import lean_imports as li  # noqa: E402
 
 _FAST_GIT_ENV: dict[str, str] = {
@@ -773,6 +774,7 @@ class TestPreflightLexerAndPolyfillGuards(unittest.TestCase):
                 ("SetImp", "def f := Lean.Compiler.setImplementedBy\n"),
                 ("ExtParam", "def f := externAttr.setParam\n"),
                 ("NatEq", "def f := Lean.Meta.nativeEqTrue\n"),
+                ("IrBlockCmt", "def f := Lean.IR /- c -/ .addDecl d\n"),
             ):
                 r = self._repo.run(
                     base, p03_ok, untracked_files={f"tier1/R85{tag}.lean": f"module\n{body}"},
@@ -1565,6 +1567,56 @@ class TestNativeStaticGuard(unittest.TestCase):
         ):
             with self.subTest(p19_native=rel):
                 res = self._run_native_static({**base_tcb, rel: p19_cases[rel]})
+                self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
+                self.assertIn("forbidden token", res.stderr, res.stdout + res.stderr)
+
+    def test_r103_p1_1_ir_comment_split_and_j1_bytes_prefilter_sync(self) -> None:
+        """Audit R103 P1-1: comment-split `Lean.IR /- c -/ .addDecl` caught by all prefilters."""
+        good_hook = _attest_hook()
+        good_std3 = (
+            "module\npublic meta import Lean\n"
+            "def ensureStd3Closed : Nat := 0\ndef ensureStd3ClosedOfType : Nat := 0\n"
+        )
+        base_tcb: dict[str, str] = {
+            "native/LeanQbeNative.lean": _GOOD_NATIVE_SRC,
+            "attest/lean-toolchain": _TC_VERSION,
+            "attest/LeanQbeAttest.lean": good_hook,
+            "LeanQbe/T/Native/Std3Guard.lean": "module\n",
+            "LeanQbe/T/Native/Std3GuardElab.lean": good_std3,
+        }
+        r103_cases = {
+            "LeanQbe/T/R103IrBlockCmt.lean": "module\ndef f := Lean.IR /- c -/ .addDecl d\n",
+            "LeanQbe/T/R103IrLineCmt.lean": "module\ndef f := Lean.IR -- c\n  .addDecl d\n",
+            "LeanQbe/T/R103IrGuillCmt.lean": "module\ndef f := «Lean».«IR» /- c -/ .«addDecl» d\n",
+            "LeanQbe/T/R103IrDeclMapCmt.lean": "module\ndef f := IR /- c -/ .declMapExt\n",
+            "LeanQbe/T/R103ScopedExt.lean": "module\ndef f := ScopedEnvExtension.addLocalEntry x\n",
+            "LeanQbe/T/R103MapDeclExt.lean": "module\ndef f := MapDeclarationExtension.insert x\n",
+            "LeanQbe/T/R103PersistExt.lean": "module\ndef f := PersistentEnvExtension.addEntry x\n",
+            "LeanQbe/T/R103KvMap.lean": "module\ndef f := KVMap.setBool m k true\n",
+            "LeanQbe/T/R103OptsSetBool.lean": "module\ndef f := Options.setBool o k true\n",
+        }
+        with tempfile.TemporaryDirectory() as td:
+            root = _write_files(Path(td), r103_cases)
+            j1_files = {
+                v.file for v in next(g for g in fw.run_audit(root) if g.leak_id == "J1").violations
+            }
+            li_hits = li.scan_forbidden_tokens(root)
+            for rel, src in r103_cases.items():
+                with self.subTest(r103=rel):
+                    self.assertRegex(src, lx.REPO_P03_PRE_RE, rel)
+                    self.assertRegex(src, fw_allowlists.J1_BANNED_TOKEN_PRE_RE, rel)
+                    self.assertRegex(src.encode("utf-8"), rjt._BANNED_PRE_BYTES_RE, rel)
+                    self.assertTrue(lx.audit_lean_source(rel, src)["banned_hits"], rel)
+                    self.assertTrue(any(rel in h for h in li_hits), (rel, li_hits))
+                    self.assertIn(rel, j1_files, rel)
+        for rel in (
+            "LeanQbe/T/R103IrBlockCmt.lean",
+            "LeanQbe/T/R103IrLineCmt.lean",
+            "LeanQbe/T/R103IrGuillCmt.lean",
+            "LeanQbe/T/R103IrDeclMapCmt.lean",
+        ):
+            with self.subTest(r103_native=rel):
+                res = self._run_native_static({**base_tcb, rel: r103_cases[rel]})
                 self.assertNotEqual(res.returncode, 0, res.stdout + res.stderr)
                 self.assertIn("forbidden token", res.stderr, res.stdout + res.stderr)
 

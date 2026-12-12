@@ -104,7 +104,7 @@ def Std3Report.isOk (r : Std3Report) : Bool := r.violations.isEmpty
 def Std3Report.formatErrors (l : String) (r : Std3Report) : String := r.violations.foldl
   (init := s!"std3 guard failed for {l} ({r.violations.size} violation(s)):") (· ++ "\n  - " ++ ·)
 
-abbrev ImportStamp := Name × Array Name × Nat × List System.FilePath
+abbrev ImportStamp := Name × Array Name × Nat × List System.FilePath × Nat
 private abbrev FPs := List System.FilePath
 private abbrev PrivCSimp := HashMap Name (Array Lean.Compiler.CSimp.Entry)
 private abbrev PrivData := Environment × PrivCSimp
@@ -134,36 +134,36 @@ private def addCSimp (m : PrivCSimp) (ent : ScopedEnvExtension.Entry Compiler.CS
   if a.any (·.thmName == e.thmName) then m else m.insert e.fromDeclName (a.push e)
 private def collectModCSimp (e : Environment) : PrivCSimp := e.header.moduleNames.size.fold
   (init := {}) fun i _ m => (Compiler.CSimp.ext.ext.getModuleEntries e i).foldl addCSimp m
-private def impKey (e : Environment) (sp : FPs) : ImportStamp :=
-  let h := e.header; (h.mainModule, h.moduleNames, h.moduleData.foldl (· + ·.constants.size) 0, sp)
+private def impKey (e : Environment) (sp : FPs) (g := 0) : ImportStamp := let h := e.header
+  (h.mainModule, h.moduleNames, h.moduleData.foldl (· + ·.constants.size) 0, sp, g)
 private abbrev BaseData := HashSet Name × PrivCSimp
 private initialize baseCache : Mutex (Option (ImportStamp × BaseData)) ← Mutex.new none
 private def getBaseData (e : Environment) (sp : FPs) : IO BaseData := baseCache.atomically do
   let k := impKey e sp; if let some (ck, bd) ← get then if ck == k then return bd
   let bd := (collectImportClosure e `Init, collectModCSimp e); set (some (k, bd)); return bd
 
-private initialize privCache : Mutex (FPs × Array PrivData) ← Mutex.new ([], #[])
-private def syncPrivPool : AtomicT (FPs × Array PrivData) IO (FPs × Array PrivData) := do
+private abbrev PrivSt := FPs × Nat × Option PrivData
+private initialize privCache : Mutex PrivSt ← Mutex.new ([], 0, none)
+private def syncPrivPool : AtomicT PrivSt IO PrivSt := do
   if (← searchPathRef.get).isEmpty then (findSysroot >>= initSearchPath : IO Unit)
-  let sp ← searchPathRef.get; let (cSp, pool) ← get
-  if cSp == sp then return (sp, pool) else set (sp, (#[] : Array PrivData)); return (sp, #[])
-private def loadPrivEnvFor (pe : Environment) (m : Name) :
-    IO (Option (Nat × PrivData × Array PrivData)) := privCache.atomically do
-  -- OOM P0: at most ONE unified private `Environment` (index 1), replaced (never accumulated)
-  -- by a superset reload when `m` is missing; `importAll` exposes privately-imported modules.
-  let (sp, pool) ← syncPrivPool
-  if let some p := pool[0]? then if p.1.header.moduleNames.contains m then return some (1, p, pool)
+  let (sp, (cSp, g, p?)) := (← searchPathRef.get, ← get); if cSp == sp then return (sp, g, p?)
+  let r := (sp, g + if p?.isSome then 1 else 0, none); set r; return r
+private def getPriv : IO PrivSt := privCache.atomically syncPrivPool
+private def loadPrivEnvFor (pe : Environment) (m : Name) := privCache.atomically do
+  -- OOM P0: at most ONE unified private `Environment`, keyed by monotonic `envGen` (`>= 1`),
+  -- replaced by a superset reload when `m` is missing; `importAll` exposes private imports.
+  let (sp, g, p?) ← syncPrivPool
+  if let some p := p? then if p.1.header.moduleNames.contains m then return some (g, p)
   let add (a : Array Import) (n : Name) :=
     if a.any (·.module == n) then a else a.push { module := n, importAll := true }
-  let imps := pe.header.imports.foldl (add · ·.module) #[]
-  let base := ((pool[0]?.map (·.1.header.imports)).getD #[]).foldl (add · ·.module) imps
+  let imps := pe.header.imports.foldl (fun a i => if i.isMeta then a else add a i.module) #[]
+  let base := p?.elim imps fun p => p.1.header.imports.foldl (add · ·.module) #[]
   let load ms := try some <$> importModules ms {} (loadExts := false) (level := .private)
     catch _ => pure none
-  let e0? ← if pool.isEmpty && !imps.isEmpty then load imps else pure none
-  let env? ← if e0?.any (·.header.moduleNames.contains m) then pure e0? else load (add base m)
+  let env? ← if base.isEmpty then pure none else load (add base m)
   let some env ← if env?.isSome then pure env? else load #[{ module := m, importAll := true }]
     | return none
-  let pd : PrivData := (env, collectModCSimp env); set (sp, #[pd]); return some (1, pd, #[pd])
+  let (g', pd) := (g + 1, (env, collectModCSimp env)); set (sp, g', some pd); return some (g', pd)
 
 private def privModOf? (c : Name) : Option Name :=
   match Lean.privatePrefix? c with | some (.num p 0) => go p | _ => none
@@ -179,20 +179,20 @@ private def isPureInitStub (s : HashSet Name) (e : Environment) (cfg : Std3Confi
     (modOf? e c).any fun m => s.contains m && isPureInitStubModule% m
 
 private def resolveNode (cfg : Std3Config) (e : Environment) (inI : HashSet Name)
-    (privs : Array PrivData) (envIdx : Nat) (c : Name) : IO (Array PrivData × Option NodeRes) := do
-  let mkP i (pd : PrivData) ci : NodeRes := (i, pd.1, pd.1.checked.get, pd.2, ci)
-  if envIdx > 0 then return (privs, privs[envIdx - 1]?.bind fun p =>
-    (p.1.checked.get.find? c).map (mkP envIdx p))
+    (ps : Option (Nat × PrivData)) (eI : Nat) (c : Name) :
+    IO (Option (Nat × PrivData) × Option NodeRes) := do
+  let findP i (p : PrivData) : Option NodeRes :=
+    (p.1.checked.get.find? c).map fun ci => (i, p.1, p.1.checked.get, p.2, ci)
+  if eI > 0 then return (ps, ps.bind fun (g, p) => if g == eI then findP eI p else none)
   if let some ci := e.checked.get.find? c then
     if ((isStubIn .defn e c ci && !isPureInitStub inI e cfg c) || isStubIn .thm e c ci) &&
         !isInitMod inI e c then if let some m := modOf? e c then
-      if let some (i, p, ps) ← loadPrivEnvFor e m then return (ps, some
-        ((p.1.checked.get.find? c).elim (0, e, e.checked.get, {}, ci) (mkP i p)))
-    return (privs, some (0, e, e.checked.get, {}, ci))
+      if let some (i, p) ← loadPrivEnvFor e m then
+        return (some (i, p), some ((findP i p).getD (0, e, e.checked.get, {}, ci)))
+    return (ps, some (0, e, e.checked.get, {}, ci))
   if let some m := privModOf? c then if e.header.moduleNames.contains m then
-    if let some (i, p, ps) ← loadPrivEnvFor e m then
-      return (ps, (p.1.checked.get.find? c).map (mkP i p))
-  return (privs, none)
+    if let some (i, p) ← loadPrivEnvFor e m then return (some (i, p), findP i p)
+  return (ps, none)
 
 private def isTrustedOpaque (s : HashSet Name) (e : Environment) (wf : Bool) (c : Name)
     (ci : ConstantInfo) := !ci.isUnsafe && (Compiler.getImplementedBy? e c).isNone &&
@@ -313,13 +313,12 @@ private def irOwn (e : Kernel.Environment) : Name → Name
 
 private abbrev IRRoot := Nat × Environment × Kernel.Environment × Name
 private def checkIRRoots (cfg : Std3Config) (pe : Environment) (inits : HashSet Name)
-    (vis : VisSet) (okImp : HashSet Name) (cs0 : Array (Name × Name × Name))
-    (irRoots : Array IRRoot) := Id.run do
+    (vis okImp : VisSet) (cs0 : Array (Name × Name × Name)) (irRoots : Array IRRoot) := Id.run do
   let mut (irVis, cs) : VisSet × Array (Name × Name × Name) := ({}, cs0)
   for (i, cE, curC, orig) in irRoots do
     let okC (cal : Name) := (cfg.allowInitRuntime && (isInitMod inits cE cal ||
-      isInitMod inits pe cal)) || okImp.contains cal || vis.contains (i, cal) ||
-      vis.contains (0, cal) || match cal with
+      isInitMod inits pe cal)) || okImp.contains (i, cal) || okImp.contains (0, cal) ||
+      vis.contains (i, cal) || vis.contains (0, cal) || match cal with
       | .str b "_impl" | .str b "_override" => Compiler.getImplementedBy? cE b == some cal &&
         (vis.contains (i, b) || vis.contains (0, b)) &&
         (curC.find? b).any (isAllowedExtraImpl inits cE curC cfg b cal ·)
@@ -351,32 +350,30 @@ private def checkIRRoots (cfg : Std3Config) (pe : Environment) (inits : HashSet 
 
 private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
     (visitedInit : VisSet := {}) : CoreM (Std3Report × Array (Nat × Name)) := withoutExporting do
-  let pe := (← getEnv).setExporting false; let (sp, p0) ← (privCache.atomically syncPrivPool : IO _)
-  let mut privs := p0; let (inits, modCSimp) ← getBaseData pe sp
+  let pe := (← getEnv).setExporting false; let (sp, g0, p0?) ← getPriv
+  let mut ps := p0?.map (g0, ·); let (inits, modCSimp) ← getBaseData pe sp
   let (csExt, csMap) := (Compiler.CSimp.ext.ext.getState pe, (Compiler.CSimp.ext.getState pe).map)
   let locCSimp := csExt.stateStack.foldl (init := csExt.newEntries.foldl addCSimp {}) fun m fr =>
     fr.state.map.map₂.foldl (init := m) fun a _ e => addCSimp a (.global e)
   let mut visited : VisSet := roots.foldl (init := visitedInit) fun s r =>
     if isMarkedMeta pe r || (privatePrefix? r).isSome then s.erase (0, r) else s
-  let mut (allAxs, okImp) : HashSet Name × HashSet Name := ({}, {})
+  let mut (allAxs, okImp) : HashSet Name × VisSet := ({}, {})
   let mut (newImp, locals) : Array (Nat × Name) × Array (Name × ConstantInfo) := (#[], #[])
-  let mut (stack, scan, irRoots) : Array (Nat × Name) × Std3Report × Array IRRoot :=
-    (roots.map (0, ·), {}, #[])
+  let mut (stack, scan, irRoots) := (roots.map (0, ·), ({} : Std3Report), (#[] : Array IRRoot))
   let recImp (a : Array (Nat × Name)) i n := if (i > 0 || (pe.getModuleIdxFor? n).isSome) &&
     !visitedInit.contains (i, n) then a.push (i, n) else a
   while !stack.isEmpty do
-    let (envIdx, c) := stack.back!; stack := stack.pop
-    if visited.contains (envIdx, c) then continue
+    let (eI, c) := stack.back!; stack := stack.pop; if visited.contains (eI, c) then continue
     Core.checkSystem "assert_std3"; if visited.size > 4000000 then throwError "std3: >4M nodes"
-    visited := visited.insert (envIdx, c); newImp := recImp newImp envIdx c
-    let (privs', resolved?) ← resolveNode cfg pe inits privs envIdx c; privs := privs'
+    visited := visited.insert (eI, c); newImp := recImp newImp eI c
+    let (ps', resolved?) ← resolveNode cfg pe inits ps eI c; ps := ps'
     match resolved? with
     | none =>
       scan := { scan with missingDecls := pushU scan.missingDecls c }
-      if isMarkedMeta pe c || (envIdx > 0 && (privs[envIdx - 1]?).any (isMarkedMeta ·.1 c)) then
+      if isMarkedMeta pe c || (ps.any fun (g, p) => g == eI && isMarkedMeta p.1 c) then
         scan := { scan with metaDecls := pushU scan.metaDecls c }
     | some (cI, cE, curC, curCS, ci) =>
-      if cI != envIdx then
+      if cI != eI then
         if visited.contains (cI, c) && !roots.contains c then continue
         visited := visited.insert (cI, c); newImp := recImp newImp cI c
       if cI == 0 && (pe.getModuleIdxFor? c).isNone then locals := locals.push (c, ci)
@@ -398,7 +395,7 @@ private def scanConstantClosure (roots : Array Name) (cfg : Std3Config)
         scan := { scan with opaqueOrStubDecls := pushU scan.opaqueOrStubDecls c }
       if let some imp := Compiler.getImplementedBy? cE c then
         if isTrustedInitImplementedBy inits cE curC cfg c imp ci ||
-            isAllowedExtraImpl inits cE curC cfg c imp ci then okImp := okImp.insert imp
+            isAllowedExtraImpl inits cE curC cfg c imp ci then okImp := okImp.insert (cI, imp)
         else scan := { scan with implementedByDecls := pushU scan.implementedByDecls (c, imp) }
       if isExtern cE c && !(cfg.allowInitRuntime && !ci.isUnsafe && !isImpureInitDecl% c &&
           isInitMod inits cE c && (!op || isTrustedOpaque inits cE false c ci)) then
@@ -488,7 +485,7 @@ def importStamp? (e : Environment) : IO (Option ImportStamp) := do
     externAttr.ext.getState pe, Compiler.CSimp.ext.ext.getState pe)
   let ok := iS.1.length + iS.2.size + eS.1.length + eS.2.size + csS.newEntries.length == 0 &&
     csS.stateStack.all (·.state.map.map₂.isEmpty) && isOkTL pe.header.trustLevel
-  if ok then return some (impKey pe (← privCache.atomically syncPrivPool).1) else return none
+  if !ok then return none else let (sp, g, _) ← getPriv; return some (impKey pe sp g)
 
 private initialize impCache : Mutex (Option (ImportStamp × Std3Config × VisSet)) ← Mutex.new none
 private def updImp (k? : Option ImportStamp) (c : Std3Config) (a : Array (Nat × Name) := #[]) :
@@ -507,8 +504,9 @@ def ensureStd3ClosedOfTypeIn (s : Std3Session) (h exp : Expr) (cfg : Std3Config 
   let init ← if !s.seen.isEmpty && s.cfg == cfg && ik?.isSome && s.stamp == ik? then pure s.seen
     else updImp ik? cfg
   let (rep, add) ← auditExprStd3Core h (some exp) cfg init; chkRep "typed expression" rep
-  let sn ← if add.isEmpty then pure init else updImp ik? cfg add
-  return { cfg, stamp := ik?, seen := if ik?.isSome then sn else {} }
+  let ik'? ← if ik?.isSome then importStamp? (← getEnv) else pure none
+  let sn ← if add.isEmpty && ik'? == ik? then pure init else updImp ik'? cfg add
+  return { cfg, stamp := ik'?, seen := if ik'?.isSome then sn else {} }
 
 private def auditDeclStd3Core (d : Name) (cfg : Std3Config := {}) (vInit : VisSet := {}) :
     CoreM (Std3Report × Array (Nat × Name)) := do
@@ -527,7 +525,8 @@ private def auditDeclStd3Core (d : Name) (cfg : Std3Config := {}) (vInit : VisSe
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclStd3Core d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do
   let ik? ← importStamp? (← getEnv); let (r, add) ← auditDeclStd3Core d c (← updImp ik? c)
-  chkRep s!"declaration `{d}`" r; if !add.isEmpty then discard <| updImp ik? c add
+  chkRep s!"declaration `{d}`" r
+  if !add.isEmpty && ik?.isSome then discard <| updImp (← importStamp? (← getEnv)) c add
 
 end
 end LeanQbe.T.Native.Std3Guard
