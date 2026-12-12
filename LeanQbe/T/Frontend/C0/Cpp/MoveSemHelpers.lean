@@ -1460,6 +1460,10 @@ def unwrapDeadOnlyMoveBlock (sym : SymbolTable) (ss : List CppStmt) : List CppSt
       let hasLiveRaii := inner.any fun
         | .decl ty nm _ =>
           !ty.isAnyRef && !(deadSet.contains nm) && qualTypeHasDtor sym ty
+        | .callStmt tgts _ _ _ =>
+          tgts.any fun
+            | .decl ty nm => !ty.isAnyRef && !(deadSet.contains nm) && qualTypeHasDtor sym ty
+            | _ => false
         | _ => false
       if hasLiveRaii then ss else inner
   | _ => ss
@@ -1656,6 +1660,17 @@ mutual
          (classNameOfQualType? st.sym ty).any fun cls =>
            (st.sym.classes.get? cls).any (·.needsDtor))
       let env' := if isRaii then env.insert nm .live else env.erase nm
+      pure (s, env', reach)
+    | .callStmt tgts _ _ _ =>
+      let mut env' := env
+      for t in tgts do
+        if let .decl dty nm := t then
+          recordShadowPrune env' nm
+          let isRaii := !dty.isAnyRef && !(nm.endsWith "__mvin") && !(nm.endsWith "__cpin") &&
+            (stdTyNeedsRaiiDtor st.sym dty ||
+             (classNameOfQualType? st.sym dty).any fun cls =>
+               (st.sym.classes.get? cls).any (·.needsDtor))
+          env' := if isRaii then env'.insert nm .live else env'.erase nm
       pure (s, env', reach)
     | .exprStmt (.stdCall "__cpp_mv_dead" [] [.var nm]) =>
       pure (s, if reach then env.insert nm .moved else env, reach)
@@ -1881,6 +1896,14 @@ where
         [s,
          .decl (QualType.plain .bool) (aliveFlagName nm) (.expr (.boolLit true))]
       else [s]
+    | .callStmt tgts _ _ _ =>
+      let aliveDecls : List CppStmt := tgts.filterMap fun
+        | .decl _ nm =>
+          if needsAlive.contains nm then
+            some (.decl (QualType.plain .bool) (aliveFlagName nm) (.expr (.boolLit true)))
+          else none
+        | _ => none
+      s :: aliveDecls
     | .exprStmt (.stdCall "__cpp_mv_dead" [] [.var nm]) =>
       if needsAlive.contains nm then
         [.assign (.var (aliveFlagName nm)) none (.boolLit false)]
