@@ -316,7 +316,7 @@ public theorem lcnf_nat_arith_wp (Γ : Env)
       apply wp_join_group (fun _ m' => m' = m)
       · intro _ _ m' hm'
         subst hm'
-        simp only [Blocks.get]
+        simp only [Blocks.get_here]
         c0_hstraight
         have hna_bv : (BitVec.ofNat 64 (limbLenNat aVal)).toNat = limbLenNat aVal := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold mpzMaxLimbs at hna_max; omega)]

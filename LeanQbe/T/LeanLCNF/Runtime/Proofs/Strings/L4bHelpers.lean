@@ -126,7 +126,7 @@ public theorem bytes1_merge_region {a : BitVec 64} {b : UInt8} {rem : Nat}
   exact hr1'
 
 /-- Decrementing a cold rc=1 singleton string heap yields the empty heap. -/
-public theorem decColdRel_singleton_nil {s : BitVec 64} {sObj : LcnfObj}
+private theorem decColdRel_singleton_nil {s : BitVec 64} {sObj : LcnfObj}
     {objs' : List LcnfObj} (haddr : sObj.addr = s) (_hrc1 : sObj.rc = 1#32)
     (hcold : DecColdRel s [sObj] objs') : objs' = [] := by
   cases objs' with
