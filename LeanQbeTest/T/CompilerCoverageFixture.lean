@@ -116,8 +116,9 @@ def hasCallNamed (target : Sym) : {rs : List Ty} → TFlat rs → Bool
   | _, .jnz _ t e => hasCallNamed target t || hasCallNamed target e
   | _, .group bs k => hasCallBlocksNamed target bs || hasCallNamed target k
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => false
-  | _, .roAddr _ k => hasCallNamed target k
+  | _, .roAddr _ k | _, .fnAddr _ k => hasCallNamed target k
   | _, .callTable tbl _ _ _ k => tbl.targets.contains target || hasCallNamed target k
+  | _, .callInd _ _ _ k => hasCallNamed target k
   | _, .stackalloc _ _ _ body k => hasCallNamed target body || hasCallNamed target k
 
 def hasCallBlocksNamed (target : Sym) {rs : List Ty} :

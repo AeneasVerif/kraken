@@ -18,6 +18,11 @@ import LeanQbe.T.FlatInterp
 import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Asm.EmitElf
+import LeanQbe.T.PrintC
+import LeanQbe.T.Interp.Spec
+import LeanQbe.T.Native.RoPortable
+import LeanQbe.T.Frontend.C0.RodataModule
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -262,5 +267,48 @@ theorem flatInterpRo_extCallback_exec :
 #assert_std3 invokeCallback_ext_wpRoInd
 #assert_std3 flatInterpRo_callAdd7Ind_exec
 #assert_std3 flatInterpRo_extCallback_exec
+
+/-! ## 5. Fail-Closed `RodataDef.hasRelocs` Guards (`P1-1` & `P1-2`) -/
+
+theorem p1_1_packRodata_rejects_relocs :
+    (packRodata 0x1000#64 [kNameDef, kDescDef]).isOk = false ∧
+    (RoState.ofModule 0x1000#64 coreMod).isOk = false ∧
+    (packRodataImageNoRelocs [kNameDef, kDescDef]).isOk = false := by
+  decide
+
+theorem p1_1_elf_interp_reject_relocs :
+    (∀ pr, packRodataImage [kDescDef] = .ok pr →
+      (Asm.mkElf64InputWithRodataChecked .x86_64 ByteArray.empty 16 0 [] [] pr).isOk = false) ∧
+    (Interp.moduleRodataEntries? coreMod).isNone = true ∧
+    (Interp.encodeModuleToSizedBytes? coreMod).isNone = true ∧
+    (Interp.encodeLqb0Module? coreMod).isNone = true ∧
+    (Interp.decodeFlatBytes (Interp.encodeModuleToSizedBytes coreMod)).isNone = true ∧
+    (Interp.decodeLqb0FlatBytes (Interp.encodeLqb0Module coreMod)).isNone = true := by
+  refine ⟨fun pr hpr => ?_, by decide, by decide, by decide, by decide, by decide⟩
+  have hne : (!pr.relocs.isEmpty) = true := by
+    have hpk : (match packRodataImage [kDescDef] with
+        | .ok r => !r.relocs.isEmpty | .error _ => false) = true := by decide
+    simpa [hpr] using hpk
+  exact Asm.mkElf64InputWithRodataChecked_rejects_relocs _ _ _ _ _ _ pr _ _ hne
+
+theorem p1_1_printc_rejects_relocs : (PrintC.ppTModule coreMod).isOk = false :=
+  PrintC.ppTModule_rejects_relocs coreMod (by decide)
+
+theorem p1_1_roState_conforms_rejects_relocs (ro : RoState) :
+    ¬ RoState.Conforms coreMod ro := by
+  intro hconf
+  have hrel : kDescDef.hasRelocs = false := hconf.noRelocs kDescDef (by simp [coreMod])
+  cases hrel
+
+theorem p1_2_rodata_isPic_exact :
+    kNameDef.isPic = true ∧
+    kDescDef.isPic = false ∧
+    coreMod.rodataIsPic = false := by
+  decide
+
+#assert_std3 p1_1_packRodata_rejects_relocs
+#assert_std3 p1_1_elf_interp_reject_relocs
+#assert_std3 p1_1_roState_conforms_rejects_relocs
+#assert_std3 p1_2_rodata_isPic_exact
 
 end LeanQbeTest.T.FnAddrCallIndCoreTest

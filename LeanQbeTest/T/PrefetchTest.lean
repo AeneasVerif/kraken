@@ -86,7 +86,7 @@ meta def countPrefetchFlat {rs : List Ty} : TFlat rs → Nat × Nat
     let (k0, k1) := countPrefetchFlat k
     (b0 + k0, b1 + k1)
   | .ret _ | .jump _ _ | .exit _ _ | .hlt => (0, 0)
-  | .roAddr _ k | .callTable _ _ _ _ k => countPrefetchFlat k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countPrefetchFlat k
   | .stackalloc _ _ _ body k =>
     let (b0, b1) := countPrefetchFlat body
     let (k0, k1) := countPrefetchFlat k

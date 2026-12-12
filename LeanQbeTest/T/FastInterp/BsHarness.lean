@@ -247,6 +247,19 @@ public inductive StepBs where
                 callee.retCount.toNat, s.bs, saved :: s.stk⟩
             else .trap
     else .trap
+  | .callInd ptrSlot argBase retBase arity retCount =>
+    match decodeFnHandle? (AVM.frameGet s.frame ptrSlot) with
+    | none => .trap
+    | some fnIdx =>
+      match P.fns[fnIdx.toNat]? with
+      | none => .trap
+      | some callee =>
+        if callee.arity == arity && callee.retCount == retCount then
+          let args := AVM.readSlice s.frame argBase.toNat callee.arity.toNat
+          let saved : AVM.SavedFrame := ⟨s.pc + 1, s.frame, s.retCount, retBase⟩
+          .next ⟨callee.entry.toNat, AVM.initFrame callee.numSlots.toNat args,
+            callee.retCount.toNat, s.bs, saved :: s.stk⟩
+        else .trap
   | .ret resBase =>
     let res := AVM.readSlice s.frame resBase.toNat s.retCount
     match s.stk with
@@ -293,6 +306,8 @@ public inductive StepBs where
     .next { s with
       pc := s.pc + 1
       frame := AVM.frameSet s.frame dst (P.evalSp s.pc (s.stk.map (·.pc)) + off.toUInt64) }
+  | .roAddr dst off =>
+    .next { s with pc := s.pc + 1, frame := AVM.frameSet s.frame dst (P.roBase + off.toUInt64) }
 
 @[expose] public def countStepsBs (P : Prog) :
     Nat → StateBs → Nat → Option (List UInt64 × List UInt8 × Nat)
@@ -405,6 +420,17 @@ private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
             · next hsig => cases h; simp [hsig]
             · cases h
     · cases h
+  · split at h
+    · cases h
+    · next fnIdx hfn =>
+      simp only [hfn]
+      split at h
+      · cases h
+      · next callee hc =>
+        simp only [hc]
+        split at h
+        · next hsig => cases h; simp [hsig]
+        · cases h
   · cases hstk : s.stk <;> simp only [hstk] at h
     · cases h
     · cases h; rfl
@@ -428,6 +454,7 @@ private theorem dstepBs_next {P : Prog} {d : Descr} {s s' : StateBs}
     · next v hv => cases h; simp [memLoadBs_eq hv]
   · cases h; rfl
   · cases h; rfl
+  · cases h; rfl
 
 private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}
     {rs : List UInt64} {bs : List UInt8} (h : dstepBs P d s = .done rs bs) :
@@ -445,6 +472,11 @@ private theorem dstepBs_done {P : Prog} {d : Descr} {s : StateBs}
       split at h; · cases h
       split at h <;> cases h
     · cases h
+  · split at h
+    · cases h
+    · split at h
+      · cases h
+      · split at h <;> cases h
   · cases hstk : s.stk <;> simp only [hstk] at h
     · rcases h with ⟨rfl, rfl⟩; simp
     · cases h

@@ -157,8 +157,12 @@ theorem wf_self_symm_smoke {V : Ty → Type} {L : List Ty → Type} {rs : List T
       (fun Js₂ Js₁ => by
         simpa [Ctx.flip_append, Tup.zip_flip] using ihk Js₁ Js₂)
   | roAddr sym _ ih => exact .roAddr sym fun v₂ v₁ => ih v₁ v₂
+  | fnAddr sym _ ih => exact .fnAddr sym fun v₂ v₁ => ih v₁ v₂
   | callTable tbl hidx hargs _ ih =>
     exact .callTable tbl hidx.symm (TRel.argRel_symm hargs) fun xs₂ xs₁ => by
+      simpa [Ctx.flip_append, Tup.zip_flip] using ih xs₁ xs₂
+  | callInd hfn hargs _ ih =>
+    exact .callInd hfn.symm (TRel.argRel_symm hargs) fun xs₂ xs₁ => by
       simpa [Ctx.flip_append, Tup.zip_flip] using ih xs₁ xs₂
   | stackalloc size align _ _ ihbody ihk =>
     exact .stackalloc size align

@@ -582,6 +582,8 @@ private theorem wpGen_plain_prod_proj_aux {W : Type} {S : ObsSem W} (hS : S.Mono
     exact OpCode.wp_mono code _
       (fun vs hs => hS.let_mono code _ w _ _ (fun _ => ih vs vs (hG.append vs) hD m _) hs) hw
   | roAddr _ _ _ => intro _ _ _ _ _ _ hw; exact hw.2
+  | fnAddr _ _ _ => intro _ _ _ _ _ _ hw; exact hw.2
+  | callInd _ _ _ _ => intro _ _ _ _ _ _ hw; exact hw.2
   | load t ha _ ih =>
     intro Q X hG hD m w ⟨v, hv, hs⟩
     simp only [wpGen, ObsSem.prod, ObsSem.plain] at hs ⊢

@@ -111,10 +111,10 @@ private def fnCopyU32 : Fn := ⟨"w5_copy_u32", _, _, copyU32Loop⟩
 private def fnCopyPoisonU32 : Fn := ⟨"w5_copy_poison_u32", _, _, copyPoisonU32Loop⟩
 
 private def isX64Movups : Amd64.x64Isa.Directive → Bool
-  | .instr (.avx _ _ (.movups _ _)) => true
+  | .instr (.avx _ _ (.movups _ _)) | .instr (.avx _ _ (.vmovups _ _)) => true
   | _ => false
 
--- x86-64 default pipeline emits ≥ 4 `movups` (2 loads + 2 stores per 32B iter) and assembles ELF!
+-- x86-64 default pipeline emits ≥ 4 `vmovups`/`movups` (2 loads + 2 stores per 32B iter) and ELF!
 #guard match Driver.compileFnFlatWith {} Amd64.x64Isa Amd64.x64LegalTarget fnCopyU32 with
   | .ok ds =>
     (ds.filter isX64Movups).length ≥ 4 &&
@@ -149,7 +149,8 @@ private def outerBaseDispLoop : Func [i64, i32] [i32] := fun _ _ (base, n, ()) =
 
 private def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .let_ _ k => 1 + countOuterLets k
-  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
       countOuterLets k
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
@@ -186,7 +187,8 @@ private def isCmpCode : {sig ts : List Ty} → OpCode sig ts → Bool
 
 private def countCmpOps {rs : List Ty} : TFlat rs → Nat
   | .let_ op k => (if isCmpCode op.code then 1 else 0) + countCmpOps k
-  | .roAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _ | .callTable _ _ _ _ k =>
+  | .roAddr _ k | .fnAddr _ k | .load _ _ k | .store _ _ k | .call _ _ _ k _
+  | .callTable _ _ _ _ k | .callInd _ _ _ k =>
       countCmpOps k
   | .jnz _ t e => countCmpOps t + countCmpOps e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0

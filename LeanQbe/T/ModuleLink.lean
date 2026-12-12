@@ -368,13 +368,15 @@ theorem ModuleOkRo.link {Γ₁ Γ₂ : RoState → Env} {M₁ M₂ : Module}
     · exact hOk₁.roWf d h1
     · exact hOk₂.roWf d h2
   refine ⟨hallNodup, hroWf, hroMono, fun ro hconf pre fn post hsplit => ?_⟩
-  rcases hconf.2 with ⟨R, hroSplit⟩
+  rcases hconf.2.2 with ⟨R, hroSplit⟩
   change (rodataMem ro.addr (M₁.rodata ++ M₂.rodata) ⋆ R) ro.mem at hroSplit
   rw [rodataMem_append] at hroSplit
   have hconf₁ : RoState.Conforms M₁ ro :=
-    ⟨hndRo₁, rodataMem ro.addr M₂.rodata ⋆ R, by rwa [← Std.ExtHashMap.sep_assoc]⟩
+    ⟨hndRo₁, fun d hd => hconf.2.1 d (List.mem_append_left _ hd),
+      rodataMem ro.addr M₂.rodata ⋆ R, by rwa [← Std.ExtHashMap.sep_assoc]⟩
   have hconf₂ : RoState.Conforms M₂ ro :=
-    ⟨hndRo₂, rodataMem ro.addr M₁.rodata ⋆ R, by
+    ⟨hndRo₂, fun d hd => hconf.2.1 d (List.mem_append_right _ hd),
+      rodataMem ro.addr M₁.rodata ⋆ R, by
       rw [Std.ExtHashMap.sep_comm (rodataMem ro.addr M₁.rodata)] at hroSplit
       rwa [← Std.ExtHashMap.sep_assoc]⟩
   change M₁.fns ++ M₂.fns = pre ++ fn :: post at hsplit

@@ -273,10 +273,13 @@ def packRodataAux (cur : Nat) : List RodataDef → Except String (RoState × Nat
           let mem' : Mem 64 := (d.evalBytes.At p).union rest.mem
           .ok ({ addr := addr', mem := mem' }, endCur)
 
-/-- Pack a list of `RodataDef`s with distinct names starting at `base` into an `RoState`. -/
+/-- Pack a list of relocation-free `RodataDef`s with distinct names starting at `base` into an
+`RoState`. Fails closed on relocatable `.fnPtr`/`.roPtr` entries (use `packRodataAt` instead). -/
 def packRodata (base : BitVec 64) (ds : List RodataDef) : Except String RoState :=
   if !listNodup (ds.map RodataDef.name) then
     .error "packRodata: duplicate rodata symbol name"
+  else if ds.any RodataDef.hasRelocs then
+    .error "packRodata: relocatable rodata (.fnPtr/.roPtr) requires packRodataAt"
   else
     match packRodataAux base.toNat ds with
     | .error e => .error e
@@ -379,5 +382,13 @@ def packRodataImage (ds : List RodataDef) : Except String PackedRodata :=
     .error "packRodataImage: empty rodata symbol name"
   else
     packRodataImageAux 1 ByteArray.empty [] ds
+
+/-- Pack a relocation-free list of `RodataDef`s into a contiguous `PackedRodata` byte image,
+failing closed if any entry carries `.fnPtr` or `.roPtr` relocations. -/
+def packRodataImageNoRelocs (ds : List RodataDef) : Except String PackedRodata :=
+  if ds.any RodataDef.hasRelocs then
+    .error "packRodataImageNoRelocs: relocatable rodata (.fnPtr/.roPtr) is not supported"
+  else
+    packRodataImage ds
 
 end LeanQbe.T

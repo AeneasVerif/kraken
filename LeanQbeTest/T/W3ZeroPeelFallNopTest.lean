@@ -57,7 +57,7 @@ private def countStoresTF {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countStoresTF t + countStoresTF e
   | .group bs k => countStoresBs bs + countStoresTF k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
-  | .roAddr _ k | .callTable _ _ _ _ k => countStoresTF k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countStoresTF k
   | .stackalloc _ _ _ body k => countStoresTF body + countStoresTF k
 where
   countStoresBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat

@@ -82,6 +82,7 @@ public import LeanQbe.T.Det.RelocHintInfer
 public import LeanQbe.T.Det.RelocInfer
 public import LeanQbe.T.Det.RelocLockstep
 public import LeanQbe.T.Det.RelocLockstepRo
+public import LeanQbe.T.Det.RelocLockstepRoArena
 public import LeanQbe.T.Det.RelocMemBase
 public import LeanQbe.T.Det.RelocMemLemmas
 public import LeanQbe.T.Det.RelocOpLemmas

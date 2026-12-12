@@ -87,7 +87,8 @@ private def countLoadsT : {rs : List Ty} → Ty → TFlat rs → Nat
   | _, target, .jnz _ t e => countLoadsT target t + countLoadsT target e
   | _, _, .jump _ _ | _, _, .ret _ | _, _, .exit _ _ | _, _, .hlt => 0
   | _, target, .group bs k => countLoadsB target bs + countLoadsT target k
-  | _, target, .roAddr _ k | _, target, .callTable _ _ _ _ k => countLoadsT target k
+  | _, target, .roAddr _ k | _, target, .fnAddr _ k | _, target, .callTable _ _ _ _ k
+  | _, target, .callInd _ _ _ k => countLoadsT target k
   | _, target, .stackalloc _ _ _ body k => countLoadsT target body + countLoadsT target k
 
 private def countLoadsB : {rs : List Ty} → {sig : List (List Ty)} → Ty → TBlocks rs sig → Nat
@@ -228,10 +229,10 @@ private def toBA (xs : List UInt8) : ByteArray :=
   ByteArray.mk xs.toArray
 
 private def countLd1 (code : Array FastInterp.Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .ld1 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .ld1 .. | .ld1d .. => acc + 1 | _ => acc) 0
 
 private def countLd4 (code : Array FastInterp.Instr) : Nat :=
-  code.foldl (fun acc ins => match ins with | .ld4 .. => acc + 1 | _ => acc) 0
+  code.foldl (fun acc ins => match ins with | .ld4 .. | .ld4d .. => acc + 1 | _ => acc) 0
 
 private def gatherFiFn : Fn :=
   tqbe $gather_fi_entry(%p1:l, %l1:l, %p2:l, %l2:l, %po:l, %n:l) -> l {

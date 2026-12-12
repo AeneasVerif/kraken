@@ -607,7 +607,7 @@ def Arm64RoBlob.bytes (b : Arm64RoBlob) : ByteArray := b.core.bytes
 against `baseAddr % 4096 = 0`). -/
 def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
     (choices : RelaxChoices := {}) : Except String Arm64RoBlob := do
-  let packed ← LeanQbe.T.packRodataImage rodata
+  let packed ← LeanQbe.T.packRodataImageNoRelocs rodata
   let st ← pass1Aux choices dirs {}
   let codeEnd := st.pc
   let hasPool := !st.poolVals.isEmpty
@@ -661,6 +661,13 @@ def assembleArm64Ro (dirs : List Directive) (rodata : List LeanQbe.T.RodataDef)
     roEntries
     allLabels
   }
+
+theorem assembleArm64Ro_rejects_relocs (dirs : List Directive)
+    (rodata : List LeanQbe.T.RodataDef) (choices : RelaxChoices := {})
+    (h : rodata.any LeanQbe.T.RodataDef.hasRelocs = true) :
+    (assembleArm64Ro dirs rodata choices).isOk = false := by
+  unfold assembleArm64Ro LeanQbe.T.packRodataImageNoRelocs
+  simp only [h, ↓reduceIte, bind, Except.bind]; rfl
 
 end
 
