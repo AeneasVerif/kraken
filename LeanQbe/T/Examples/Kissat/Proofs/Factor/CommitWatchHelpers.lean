@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -27,6 +28,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Proofs.Clause
+open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena
@@ -37,13 +39,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Watch
 
 /-! ## 1. Watch Stack & `FactorWatchesInv` Adapters -/
 
-public theorem factorWatchesInv_with_wlen {F_cur : List (List Nat)} {cv al wl1 wl2 : Nat}
+private theorem factorWatchesInv_with_wlen {F_cur : List (List Nat)} {cv al wl1 wl2 : Nat}
     {ar wvec wstk : List (BitVec 32)}
     (hw : FactorWatchesInv F_cur cv al wl1 ar wvec wstk) (hle : wl1 ≤ wl2) :
     FactorWatchesInv F_cur cv al wl2 ar wvec wstk :=
   ⟨watchStackLayout_with_wlen hw.layout hle fun _ _ _ _ => rfl, hw.slices⟩
 
-public theorem factorWatchesInv_push_bin {F_cur : List (List Nat)} {cv al wl wl' : Nat}
+private theorem factorWatchesInv_push_bin {F_cur : List (List Nat)} {cv al wl wl' : Nat}
     {ar wvec wvec' wstk wstk' : List (BitVec 32)}
     (hw : FactorWatchesInv F_cur cv al wl ar wvec wstk) (hwl : wl ≤ wstk.length)
     (hlay' : WatchStackLayout cv wl' wvec' wstk') {lit : Nat} (hlit : lit < 2 * cv)
@@ -59,7 +61,7 @@ public theorem factorWatchesInv_push_bin {F_cur : List (List Nat)} {cv al wl wl'
   factorWatchesInv_of_push_bin (factorWatchesInv_with_wlen hw hwl) hlay' hlit hother hsz' hold
     hnew hbin hne hlt hent
 
-public theorem factorWatchesInv_push_occ {F_cur : List (List Nat)} {cv al wl wl' : Nat}
+private theorem factorWatchesInv_push_occ {F_cur : List (List Nat)} {cv al wl wl' : Nat}
     {ar wvec wvec' wstk wstk' : List (BitVec 32)}
     (hw : FactorWatchesInv F_cur cv al wl ar wvec wstk) (hwl : wl ≤ wstk.length)
     (hlay' : WatchStackLayout cv wl' wvec' wstk') {lit : Nat} (hlit : lit < 2 * cv)
@@ -91,13 +93,6 @@ public structure CommitState (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
     r ∈ arenaClauseRefs vs.arena h.arena_len.toNat
   te_le : h0.trail_end.toNat ≤ h.trail_end.toNat
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
-
-public theorem commitState_init {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hb : FactorHdrBounds h) (hl : ArrLensOk h factorCommitArrs vs)
-    (hw : FactorWitnessInv F0 F_cur h vs) (hnd : ArenaVarsNodup h.arena_len.toNat vs.arena)
-    (hm : MrkZero h vs) (hd : h.dense_mode ≠ 0#64) : CommitState F0 F_cur h vs h vs :=
-  ⟨commitHdrRel_refl h, hb, hl, hw, hnd, hm, hd, Nat.le_refl _, Nat.le_refl _,
-    fun _ hr => hr, Nat.le_refl _, rfl⟩
 
 private theorem commitState_arr_pres {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs vs' : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
@@ -196,16 +191,6 @@ public theorem commitState_set_bva_cnt {F0 : Std.Sat.CNF Nat} {F_cur : List (Lis
   commitState_hdr_simple st (commitHdrRel_set_bva_cnt (commitHdrRel_refl h) v)
     (factorHdrBounds_set_bva_cnt st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
 
-public theorem commitState_set_inconsistent {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
-    {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
-    (huns : (Ref.cnfOfClauses F_cur).Unsat) :
-    CommitState F0 F_cur h0 vs0 (h.set_inconsistent 1#64) vs :=
-  have hr' := commitHdrRel_set_inconsistent (commitHdrRel_refl h) 1#64
-  ⟨commitHdrRel_trans st.rel hr', factorHdrBounds_set_inconsistent st.bounds 1#64,
-    arrLensOk_of_commitRel hr' st.lens fun _ _ => rfl,
-    factorWitnessInv_set_inc st.wit huns, st.nodup, mrkZero_hdr hr' st.mrk,
-    st.dense, st.cv_le, st.al_le, st.refs_mono, st.te_le, st.gu23⟩
-
 public theorem commitState_defrag {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : BitVec 64}
@@ -229,10 +214,6 @@ public theorem commitState_defrag {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat
 
 private theorem getD0_of_getD1_8 {xs : List (BitVec 8)} {i : Nat}
     (h : xs[i]?.getD 1#8 = 0#8) : xs[i]?.getD 0#8 = 0#8 := by
-  cases hx : xs[i]? <;> simp_all
-
-private theorem getD0_of_getD1_32 {xs : List (BitVec 32)} {i : Nat}
-    (h : xs[i]?.getD 1#32 = 0#32) : xs[i]?.getD 0#32 = 0#32 := by
   cases hx : xs[i]? <;> simp_all
 
 private theorem dimacsBound_val : Ref.dimacsBound = 268435456 := rfl
@@ -513,35 +494,35 @@ public theorem commitState_to_Q {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
   rw [← heq] at h'; exact h' st.bounds st.lens ⟨F_cur, st.wit⟩ st.nodup st.mrk st.dense st.cv_le
     st.al_le st.refs_mono st.te_le st.gu23 hok hm
 
-public abbrev cwU {rs : List Ty} {t1 t2 : Ty} (op : OpCode [t1] [t2]) (a : Arg Val t1)
-    (k : Val t2 → Expr Val Cont rs) : Expr Val Cont rs :=
+public noncomputable abbrev cwU {rs : List Ty} {t1 t2 : Ty} (op : OpCode [t1] [t2])
+    (a : Arg Val t1) (k : Val t2 → Expr Val Cont rs) : Expr Val Cont rs :=
   .let_ { code := op, args := (a, ()) } fun r => k r.1
 
-public abbrev cwB {rs : List Ty} {t1 t2 t3 : Ty} (op : OpCode [t1, t2] [t3]) (a : Arg Val t1)
-    (b : Arg Val t2) (k : Val t3 → Expr Val Cont rs) : Expr Val Cont rs :=
+public noncomputable abbrev cwB {rs : List Ty} {t1 t2 t3 : Ty} (op : OpCode [t1, t2] [t3])
+    (a : Arg Val t1) (b : Arg Val t2) (k : Val t3 → Expr Val Cont rs) : Expr Val Cont rs :=
   .let_ { code := op, args := (a, b, ()) } fun r => k r.1
 
-public abbrev cwFld {rs : List Ty} {t : Ty} (hp : Val i64) (off : BitVec 64)
+public noncomputable abbrev cwFld {rs : List Ty} {t : Ty} (hp : Val i64) (off : BitVec 64)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.add i64) (.var hp) (.imm off) fun p => .load t (.var p) k
 
-public abbrev cwIdx32Ptr {rs : List Ty} (ptr idx : Val i64) (k : Val i64 → Expr Val Cont rs) :
-    Expr Val Cont rs :=
+public noncomputable abbrev cwIdx32Ptr {rs : List Ty} (ptr idx : Val i64)
+    (k : Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.mul i64) (.var idx) (.imm 4#64) fun m => cwB (.add i64) (.var ptr) (.var m) k
 
-public abbrev cwZIdx32Ptr {rs : List Ty} (ptr : Val i64) (idx : Val i32)
+public noncomputable abbrev cwZIdx32Ptr {rs : List Ty} (ptr : Val i64) (idx : Val i32)
     (k : Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwU (.zext 32 64) (.var idx) fun z => cwIdx32Ptr ptr z k
 
-public abbrev cwIdx32 {rs : List Ty} (ptr idx : Val i64) (k : Val i32 → Expr Val Cont rs) :
-    Expr Val Cont rs :=
+public noncomputable abbrev cwIdx32 {rs : List Ty} (ptr idx : Val i64)
+    (k : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwIdx32Ptr ptr idx fun p => .load i32 (.var p) k
 
-public abbrev cwSetFld {rs : List Ty} {t : Ty} (hp : Val i64) (off : BitVec 64) (v : Arg Val t)
-    (k : Expr Val Cont rs) : Expr Val Cont rs :=
+public noncomputable abbrev cwSetFld {rs : List Ty} {t : Ty} (hp : Val i64) (off : BitVec 64)
+    (v : Arg Val t) (k : Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.add i64) (.var hp) (.imm off) fun p => .store v (.var p) k
 
-public abbrev cwZIdx32 {rs : List Ty} (ptr : Val i64) (idx : Val i32)
+public noncomputable abbrev cwZIdx32 {rs : List Ty} (ptr : Val i64) (idx : Val i32)
     (k : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwZIdx32Ptr ptr idx fun p => .load i32 (.var p) k
 
@@ -593,7 +574,7 @@ private theorem cw_u32_copy_addr (ar_p ncr : BitVec 64) (k : BitVec 32) :
   have h0 : BitVec.signExtend 64 0#32 * 8#64 = 0#64 := by decide
   rw [h0, BitVec.add_zero, BitVec.ofNat_toNat, BitVec.ofNat_toNat] at h; exact h
 
-public abbrev largeWatchWeightBranchExpr {rs : List Ty} (zc : Val i64)
+@[expose] public noncomputable def largeWatchWeightBranchExpr {rs : List Ty} (zc : Val i64)
     (k : Tup Val [i64] → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[i64]]) (fun _ => .cons k .nil) fun Js =>
     cwB (.cmp .eq i64) (.var zc) (.imm 0#64) fun c0 => .jnz (.var c0) (.jump Js.1 (.imm 2#64, ()))
@@ -603,13 +584,13 @@ public abbrev largeWatchWeightBranchExpr {rs : List Ty} (zc : Val i64)
             (cwU (.sext 32 64) (.imm 1#32) fun s2 =>
              cwB (.shl i64) (.var zc) (.var s2) fun sh2 => .jump J1.1 (.var sh2, ())))
 
-public abbrev cwPrecheckSc {rs : List Ty} (wv : Val i64) (l : Val i32)
+@[expose] public noncomputable def cwPrecheckSc {rs : List Ty} (wv : Val i64) (l : Val i32)
     (k : Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwU (.zext 32 64) (.var l) fun z => cwU (.sext 32 64) (.imm 1#32) fun s =>
   cwB (.shl i64) (.var z) (.var s) fun a => cwB (.add i64) (.var a) (.imm 1#64) fun a2 =>
   cwIdx32 wv a2 fun c => cwU (.zext 32 64) (.var c) k
 
-public abbrev largeWatchWeightExpr {rs : List Ty} (wv : Val i64) (l : Val i32)
+@[expose] public noncomputable def largeWatchWeightExpr {rs : List Ty} (wv : Val i64) (l : Val i32)
     (k : Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwPrecheckSc wv l fun zc => largeWatchWeightBranchExpr zc (fun r => k r.1)
 
@@ -631,7 +612,7 @@ private theorem large_watch_weight_branch {Γ : Env} {rs : List Ty} {Q : Post rs
             sym => fsteps_nogrp; ftactic => rfl
           · intro J1 hJ1; sym => fsteps_nogrp <;> (ftactic => rfl)
 
-public abbrev largePrecheckExpr {rs : List Ty} (hp wv ar : Val i64)
+@[expose] public noncomputable def largePrecheckExpr {rs : List Ty} (hp wv ar : Val i64)
     (fvLit0 cref len f_bk : Val i32) (defr_b : Val Ty.bool)
     (cont : Val Ty.bool → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[Ty.bool]]) (fun _ => .cons (fun d => cont d.1) .nil) fun J9 =>
@@ -684,7 +665,7 @@ public theorem large_watch_precheck {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       (ar[cref.toNat + 3 + j]?.getD 0#32).toNat < 2 * h.cur_vars.toNat)
     {cont : Val Ty.bool → Expr Val Cont rs} (hcont : ∀ d : Bool, wp Γ Q X (cont d) m) :
     wp Γ Q X (largePrecheckExpr hp h.watch_vec h.arena fvLit0 cref len f_bk defr_b cont) m := by
-  unfold largePrecheckExpr
+  unfold largePrecheckExpr largeWatchWeightExpr cwPrecheckSc
   refine wp_join_state1 (t := Ty.bool) (fun x => x) (fun _ m1 => m1 = m) ?_ ?_
   · intro _ d m1 hm1; subst m1; rw [Blocks.get_here]; exact hcont d
   · intro J9 hJ9
@@ -737,8 +718,8 @@ public theorem large_watch_precheck {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
                     (fun _ _ => by
                       sym => fsteps_nogrp <;> ftactic => first | rfl | exact hJ12 _ m rfl)
 
-public abbrev largeTmpCopyExpr {rs : List Ty} (ar tl_p : Val i64) (fvLit0 cref len f_bk : Val i32)
-    (cont : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
+@[expose] public noncomputable def largeTmpCopyExpr {rs : List Ty} (ar tl_p : Val i64)
+    (fvLit0 cref len f_bk : Val i32) (cont : Val i32 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwU (.sext 32 64) (.imm 0#32) fun z0 => cwB (.mul i64) (.var z0) (.imm 4#64) fun o0 =>
   cwB (.add i64) (.var tl_p) (.var o0) fun p0 => cwB (.xor i32) (.var fvLit0) (.imm 1#32) fun l1 =>
   .store (.var l1) (.var p0) (.group (sig := [[i32, i32]]) (fun Jc => .cons (fun st =>
@@ -754,6 +735,24 @@ public abbrev largeTmpCopyExpr {rs : List Ty} (ar tl_p : Val i64) (fvLit0 cref l
            (cwB (.add i32) (.var st.1) (.imm 1#32) fun nl1 => .jump Jin.1 (.var nl1, ())))
          (.jump Jin.1 (.var st.1, ())))
       (cont st.1)) .nil) fun Jc => .jump Jc.1 (.imm 1#32, .imm 0#32, ()))
+
+private noncomputable def LargeTmpCopyLoopInv (ar_p tl_p : Val i64)
+    (ar tl : List (BitVec 32)) (fvLit0 cref len f_bk : Val i32) (R : Mem 64 → Prop) :
+    BitVec 32 × BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+  fun (nl, j, tl1) m1 => j.toNat ≤ len.toNat ∧
+    tl1.length = tl.length ∧ nl.toNat = 1 + (tmpFilter ar cref.toNat f_bk j.toNat).length ∧
+    nl.toNat ≤ 1 + j.toNat ∧ List.take nl.toNat tl1 = (fvLit0 ^^^ 1#32) ::
+      tmpFilter ar cref.toNat f_bk j.toNat ∧
+    (array (t := i32) ar_p ar ⋆ array (t := i32) tl_p tl1 ⋆ R) m1
+
+private noncomputable def LargeTmpCopyJoinInv (ar_p tl_p : Val i64)
+    (ar tl : List (BitVec 32)) (fvLit0 cref f_bk : Val i32) (j_next : Nat)
+    (R : Mem 64 → Prop) : BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+  fun (nl', tl2) m2 => tl2.length = tl.length ∧
+    nl'.toNat = 1 + (tmpFilter ar cref.toNat f_bk j_next).length ∧
+    nl'.toNat ≤ 1 + j_next ∧ List.take nl'.toNat tl2 =
+      (fvLit0 ^^^ 1#32) :: tmpFilter ar cref.toNat f_bk j_next ∧
+    (array (t := i32) ar_p ar ⋆ array (t := i32) tl_p tl2 ⋆ R) m2
 
 public theorem large_tmp_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {ar_p tl_p : Val i64} {ar tl : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -774,44 +773,37 @@ public theorem large_tmp_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     rw [show BitVec.signExtend 64 0#32 * 4#64 = 0#64 by decide]
   sym => fsteps_nogrp; ftactic =>
     refine wp_while_state (fun st : BitVec 32 × BitVec 32 × List (BitVec 32) => (st.1, st.2.1, ()))
-      (fun st => len.toNat - st.2.1.toNat) (fun (nl, j, tl1) m1 => j.toNat ≤ len.toNat ∧
-        tl1.length = tl.length ∧ nl.toNat = 1 + (tmpFilter ar cref.toNat f_bk j.toNat).length ∧
-        nl.toNat ≤ 1 + j.toNat ∧ List.take nl.toNat tl1 = (fvLit0 ^^^ 1#32) ::
-          tmpFilter ar cref.toNat f_bk j.toNat ∧
-        (array (t := i32) ar_p ar ⋆ array (t := i32) tl_p tl1 ⋆ R) m1)
+      (fun st => len.toNat - st.2.1.toNat)
+      (LargeTmpCopyLoopInv ar_p tl_p ar tl fvLit0 cref len f_bk R)
       (fun Jc hJc => hJc (1#32, 0#32, tl.set 0 (fvLit0 ^^^ 1#32)) _ ⟨Nat.zero_le _, by simp,
         by change 1 = 1 + (tmpFilter ar cref.toNat f_bk 0).length; simp [tmpFilter],
-        by change 1 ≤ 1 + 0; omega, take_one_set_zero tl (fvLit0 ^^^ 1#32) (by omega),
+        by decide, take_one_set_zero tl (fvLit0 ^^^ 1#32) (by pruned_omega),
         by framecalc⟩) ?_
     intro L ⟨nl, j, tl1⟩ m1 ⟨hj_le, htl1_len, hnl_eq, hnl_le, htake, hm1⟩ hL
     rw [Blocks.get_here]; dsimp only
     by_cases hj : j.toNat < len.toNat
     · have ha_eq := cw_ar_off cref j
       have ha_idx : ((BitVec.setWidth 64 cref + 3#64) + BitVec.setWidth 64 j).toNat < ar.length :=
-        by rw [ha_eq]; omega
-      have hj1 : (j + 1#32).toNat = j.toNat + 1 := cw_add32_1 (by have := len.isLt; omega)
-      have hnl_lt : nl.toNat < tl1.length := by omega
-      have hnl1 : (nl + 1#32).toNat = nl.toNat + 1 := cw_add32_1 (by have := htl_u32; omega)
+        by rw [ha_eq]; pruned_omega
+      have hj1 : (j + 1#32).toNat = j.toNat + 1 := cw_add32_1 (by have := len.isLt; pruned_omega)
+      have hnl_lt : nl.toNat < tl1.length := by pruned_omega
+      have hnl1 : (nl + 1#32).toNat = nl.toNat + 1 := cw_add32_1 (by pruned_omega)
       sym => fsteps_nogrp; ftactic =>
         refine wp_join_state (ts := [i32]) (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-          (fun (nl', tl2) m2 => tl2.length = tl.length ∧
-            nl'.toNat = 1 + (tmpFilter ar cref.toNat f_bk (j.toNat + 1)).length ∧
-            nl'.toNat ≤ 1 + (j.toNat + 1) ∧ List.take nl'.toNat tl2 =
-              (fvLit0 ^^^ 1#32) :: tmpFilter ar cref.toNat f_bk (j.toNat + 1) ∧
-            (array (t := i32) ar_p ar ⋆ array (t := i32) tl_p tl2 ⋆ R) m2)
+          (LargeTmpCopyJoinInv ar_p tl_p ar tl fvLit0 cref f_bk (j.toNat + 1) R)
           (fun _ ⟨nl', tl2⟩ m2 ⟨hl2, hnl'eq, hnl'le, htk2, hm2⟩ => by
             rw [Blocks.get_here]; dsimp only; sym => fsteps_nogrp; ftactic =>
-              refine hL (nl', j + 1#32, tl2) m2 (by dsimp only; rw [hj1]; omega)
-                ⟨by rw [hj1]; omega, hl2, by rw [hj1]; exact hnl'eq,
+              refine hL (nl', j + 1#32, tl2) m2 (by dsimp only; rw [hj1]; pruned_omega)
+                ⟨by rw [hj1]; pruned_omega, hl2, by rw [hj1]; exact hnl'eq,
                   by rw [hj1]; exact hnl'le, by rw [hj1]; exact htk2, hm2⟩)
           fun Jin hJin => by
             have hget : ar[((BitVec.setWidth 64 cref + 3#64) + BitVec.setWidth 64 j).toNat] =
                 ar[cref.toNat + 3 + j.toNat]?.getD 0#32 := by
-              simp only [ha_eq, List.getElem?_eq_getElem (by omega :
+              simp only [ha_eq, List.getElem?_eq_getElem (by pruned_omega :
                 cref.toNat + 3 + j.toNat < ar.length), Option.getD_some]
             by_cases hfeq : ar[cref.toNat + 3 + j.toNat]?.getD 0#32 = f_bk
             · have htf := tmpFilter_succ_eq hfeq; sym => fsteps_nogrp; ftactic =>
-                exact hJin (nl, tl1) m1 ⟨htl1_len, by rw [htf]; exact hnl_eq, by omega,
+                exact hJin (nl, tl1) m1 ⟨htl1_len, by rw [htf]; exact hnl_eq, by pruned_omega,
                   by rw [htf]; exact htake, hm1⟩
             · have htf := tmpFilter_succ_ne hfeq
               have htk' : List.take (nl + 1#32).toNat (tl1.set nl.toNat
@@ -820,14 +812,15 @@ public theorem large_tmp_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
                 rw [hnl1, list_take_set_append hnl_lt, htake, htf, hget, List.cons_append]
               sym => fsteps_nogrp; ftactic =>
                 exact hJin (nl + 1#32, tl1.set nl.toNat _) _ ⟨by simp [htl1_len], by
-                  rw [hnl1, htf, List.length_append, List.length_singleton]; omega,
-                  by rw [hnl1]; omega, htk', by framecalc⟩
-    · have hc : j.ult len = false := by simp [BitVec.ult]; omega
-      have hje : j = len := BitVec.eq_of_toNat_eq (by omega); subst hje
-      sym => fsteps_nogrp; ftactic => exact hcont nl tl1 m1 htl1_len hnl_eq (by omega) htake hm1
+                  rw [hnl1, htf, List.length_append, List.length_singleton]; pruned_omega,
+                  by rw [hnl1]; pruned_omega, htk', by framecalc⟩
+    · have hc : j.ult len = false := by simp [BitVec.ult]; pruned_omega
+      have hje : j = len := BitVec.eq_of_toNat_eq (by pruned_omega); subst hje
+      sym => fsteps_nogrp; ftactic =>
+        exact hcont nl tl1 m1 htl1_len hnl_eq (by pruned_omega) htake hm1
 
-public abbrev largeArenaCopyExpr {rs : List Ty} (ar_p tl_p ncr : Val i64) (new_len : Val i32)
-    (cont : Expr Val Cont rs) : Expr Val Cont rs :=
+@[expose] public noncomputable def largeArenaCopyExpr {rs : List Ty} (ar_p tl_p ncr : Val i64)
+    (new_len : Val i32) (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.add i64) (.var ncr) (.imm 3#64) fun n3 => cwB (.mul i64) (.var n3) (.imm 4#64) fun off =>
   cwB (.add i64) (.var ar_p) (.var off) fun dst =>
   .group (sig := [[i32]]) (fun _ => .cons (fun _ => cont) .nil) fun Jc =>
@@ -883,6 +876,22 @@ private theorem cw_arenaCopy_step1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
   dsimp only [Arg.val] at hm2
   exact htail _ m2 hstep.1 hstep.2.1 hstep.2.2 (by framecalc using hm2)
 
+private noncomputable def LargeArenaCopyDoneProp (ar_p tl_p ncr : Val i64)
+    (ar1 tl : List (BitVec 32)) (new_len : Val i32) (R : Mem 64 → Prop)
+    (ar' : List (BitVec 32)) (m' : Mem 64) : Prop :=
+  ar'.length = ar1.length ∧ (∀ i, i < ncr.toNat + 3 → ar'[i]? = ar1[i]?) ∧
+    (∀ i, i < new_len.toNat → ar'[ncr.toNat + 3 + i]? = tl[i]?) ∧
+    (array (t := i32) ar_p ar' ⋆ array (t := i32) tl_p tl ⋆ R) m'
+
+private noncomputable def LargeArenaCopyLoopInv (ar_p tl_p ncr : Val i64)
+    (ar1 tl : List (BitVec 32)) (new_len : Val i32) (R : Mem 64 → Prop) :
+    BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+  fun (k, ar') m' =>
+    k.toNat ≤ new_len.toNat ∧ ar'.length = ar1.length ∧
+    (∀ i, i < ncr.toNat + 3 → ar'[i]? = ar1[i]?) ∧
+    (∀ i, i < k.toNat → ar'[ncr.toNat + 3 + i]? = tl[i]?) ∧
+    (array (t := i32) ar_p ar' ⋆ array (t := i32) tl_p tl ⋆ R) m'
+
 public theorem large_arena_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {ar_p tl_p ncr : Val i64} {ar ar1 tl : List (BitVec 32)} {R : Mem 64 → Prop}
     {new_len : Val i32} (hm : (array (t := i32) ar_p ar ⋆ array (t := i32) tl_p tl ⋆ R) m)
@@ -895,15 +904,8 @@ public theorem large_arena_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       (array (t := i32) ar_p ar' ⋆ array (t := i32) tl_p tl ⋆ R) m' → wp Γ Q X cont m') :
     wp Γ Q X (largeArenaCopyExpr ar_p tl_p ncr new_len cont) m := by
   unfold largeArenaCopyExpr
-  let inv : BitVec 32 × List (BitVec 32) → Mem 64 → Prop := fun (k, ar') m' =>
-    k.toNat ≤ new_len.toNat ∧ ar'.length = ar1.length ∧
-    (∀ i, i < ncr.toNat + 3 → ar'[i]? = ar1[i]?) ∧
-    (∀ i, i < k.toNat → ar'[ncr.toNat + 3 + i]? = tl[i]?) ∧
-    (array (t := i32) ar_p ar' ⋆ array (t := i32) tl_p tl ⋆ R) m'
   refine wp_join_state (ts := [i32]) (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-    (fun (_, ar') m' => ar'.length = ar1.length ∧ (∀ i, i < ncr.toNat + 3 → ar'[i]? = ar1[i]?) ∧
-      (∀ i, i < new_len.toNat → ar'[ncr.toNat + 3 + i]? = tl[i]?) ∧
-      (array (t := i32) ar_p ar' ⋆ array (t := i32) tl_p tl ⋆ R) m')
+    (fun (_, ar') m' => LargeArenaCopyDoneProp ar_p tl_p ncr ar1 tl new_len R ar' m')
     (fun _ ⟨_, ar'⟩ m' ⟨hl', hpfx', hcp', hm'⟩ => by
       rw [Blocks.get_here]; exact hcont ar' m' hl' hpfx' hcp' hm')
     fun Jc hJc => by
@@ -911,16 +913,17 @@ public theorem large_arena_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         fsteps_nogrp
         · ftactic =>
             refine wp_while_state (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-              (fun st => new_len.toNat - st.1.toNat) inv
+              (fun st => new_len.toNat - st.1.toNat)
+              (LargeArenaCopyLoopInv ar_p tl_p ncr ar1 tl new_len R)
               (fun J2 hJ2 => hJ2 (0#32, ar) m ⟨Nat.zero_le _, hlen_eq, hpfx,
                 fun _ h => absurd h (Nat.not_lt_zero _), hm⟩) ?_
             intro L ⟨k, ar'⟩ m' ⟨hk_le, hl', hpfx', hcp', hm'⟩ hL; rw [Blocks.get_here]; dsimp only
             have had_ar : ar'.length = ar.length := hl'.trans hlen_eq.symm
-            have hku : (k + 2#32).toNat = k.toNat + 2 := cw_add32_2 (by omega)
+            have hku : (k + 2#32).toNat = k.toNat + 2 := cw_add32_2 (by pruned_omega)
             by_cases hk2 : k.toNat + 2 ≤ new_len.toNat
-            · have hk1 : k.toNat + 1 < new_len.toNat := by omega
-              have hpair_ar : (ncr.toNat + 3 + k.toNat) + 1 < ar'.length := by omega
-              have hpair_tl : k.toNat + 1 < tl.length := by omega
+            · have hk1 : k.toNat + 1 < new_len.toNat := by pruned_omega
+              have hpair_ar : (ncr.toNat + 3 + k.toNat) + 1 < ar'.length := by pruned_omega
+              have hpair_tl : k.toNat + 1 < tl.length := by pruned_omega
               have ha_ar := u64_copy_addr_eq ar_p (off := ncr.toNat) (k := k.toNat) k.isLt
               have ha_tl := u64_tmp_addr_eq tl_p (k := k.toNat) k.isLt
               rw [BitVec.ofNat_toNat (x := ncr), BitVec.ofNat_toNat (x := k)] at ha_ar
@@ -941,52 +944,54 @@ public theorem large_arena_copy {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
                     array (t := i32) tl_p tl ⋆ R) m2 := by
                   rw [Watch.array32_set_pair ar_p ar' hpair_ar, Watch.array32_focus_pair tl_p tl
                     hpair_tl, ← ha_tl]; framecalc using hm2
-                have hstep := arenaCopy_set2 hl' (by omega) hk1 htl_bd hpfx' hcp'
-                rw [← cw_get_eq tl (by omega), ← cw_get_eq tl hpair_tl] at hstep
+                have hstep := arenaCopy_set2 hl' (by pruned_omega) hk1 htl_bd hpfx' hcp'
+                rw [← cw_get_eq tl (by pruned_omega), ← cw_get_eq tl hpair_tl] at hstep
                 sym => fsteps_nogrp; ftactic =>
-                  exact hL (k + 2#32, _) m2 (by dsimp only; rw [hku]; omega) ⟨by rw [hku]; omega,
+                  exact hL (k + 2#32, _) m2 (by dsimp only; rw [hku]; pruned_omega)
+                    ⟨by rw [hku]; pruned_omega,
                     hstep.1, hstep.2.1, by simpa [hku] using hstep.2.2, hset_eq⟩
-            · have hc2 : (k + 2#32).ule new_len = false := by simp [BitVec.ule, hku]; omega
+            · have hc2 : (k + 2#32).ule new_len = false := by simp [BitVec.ule, hku]; pruned_omega
               sym => fsteps_nogrp; ftactic =>
-                refine wp_join_state0 (α := List (BitVec 32)) (fun ar2 m2 => ar2.length =
-                  ar1.length ∧ (∀ i, i < ncr.toNat + 3 → ar2[i]? = ar1[i]?) ∧
-                  (∀ i, i < new_len.toNat → ar2[ncr.toNat + 3 + i]? = tl[i]?) ∧
-                  (array (t := i32) ar_p ar2 ⋆ array (t := i32) tl_p tl ⋆ R) m2)
+                refine wp_join_state0 (α := List (BitVec 32))
+                  (LargeArenaCopyDoneProp ar_p tl_p ncr ar1 tl new_len R)
                   (fun _ ar2 m2 h2 => by
                     rw [Blocks.get_here]; sym => fsteps_nogrp; ftactic => exact hJc (k, ar2) m2 h2)
                   fun Jt hJt => by
                     by_cases hk1 : k.toNat < new_len.toNat
-                    · have hk_eq : k.toNat + 1 = new_len.toNat := by omega
+                    · have hk_eq : k.toNat + 1 = new_len.toNat := by pruned_omega
                       sym => fsteps_nogrp; ftactic =>
                         refine cw_arenaCopy_step1 hm'
                           (by dsimp only [Arg.val, lift2, lift1]; try rfl)
-                          hl' hk1 htl_bd (by omega) (by omega) hpfx' hcp'
+                          hl' hk1 htl_bd (by pruned_omega) (by pruned_omega) hpfx' hcp'
                           fun ar'' m2 hl'' hp'' hcp'' hm2 => by
                             sym => fsteps_nogrp; ftactic =>
-                              exact hJt ar'' m2 ⟨hl'', hp'', fun i hi => hcp'' i (by omega), hm2⟩
-                    · have hcf : k.ult new_len = false := by simp [BitVec.ult]; omega
-                      have hke : k = new_len := BitVec.eq_of_toNat_eq (by omega); subst hke
+                              exact hJt ar'' m2
+                                ⟨hl'', hp'', fun i hi => hcp'' i (by pruned_omega), hm2⟩
+                    · have hcf : k.ult new_len = false := by simp [BitVec.ult]; pruned_omega
+                      have hke : k = new_len := BitVec.eq_of_toNat_eq (by pruned_omega); subst hke
                       sym => fsteps_nogrp; ftactic => exact hJt ar' m' ⟨hl', hpfx', hcp', hm'⟩
         · ftactic =>
             refine wp_while_state (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-              (fun st => new_len.toNat - st.1.toNat) inv (fun J1 hJ1 => hJ1 (0#32, ar) m
+              (fun st => new_len.toNat - st.1.toNat)
+              (LargeArenaCopyLoopInv ar_p tl_p ncr ar1 tl new_len R)
+              (fun J1 hJ1 => hJ1 (0#32, ar) m
                 ⟨Nat.zero_le _, hlen_eq, hpfx, fun _ h => absurd h (Nat.not_lt_zero _), hm⟩) ?_
             intro L ⟨k, ar'⟩ m' ⟨hk_le, hl', hpfx', hcp', hm'⟩ hL; rw [Blocks.get_here]; dsimp only
             have had_ar : ar'.length = ar.length := hl'.trans hlen_eq.symm
             by_cases hk : k.toNat < new_len.toNat
-            · have hk1 : (k + 1#32).toNat = k.toNat + 1 := cw_add32_1 (by omega)
+            · have hk1 : (k + 1#32).toNat = k.toNat + 1 := cw_add32_1 (by pruned_omega)
               sym => fsteps_nogrp; ftactic =>
                 refine cw_arenaCopy_step1 hm' (by dsimp only [Arg.val, lift2, lift1]; try rfl)
-                  hl' hk htl_bd (by omega) (by omega) hpfx' hcp'
+                  hl' hk htl_bd (by pruned_omega) (by pruned_omega) hpfx' hcp'
                   fun ar'' m2 hl'' hp'' hcp'' hm2 => ?_
                 sym => fsteps_nogrp; ftactic =>
-                  refine hL (k + 1#32, ar'') m2 (by dsimp only; rw [hk1]; omega)
-                    ⟨by rw [hk1]; omega, hl'', hp'', by rw [hk1]; exact hcp'', hm2⟩
-            · have hcf : k.ult new_len = false := by simp [BitVec.ult]; omega
-              have hke : k = new_len := BitVec.eq_of_toNat_eq (by omega); subst hke
+                  refine hL (k + 1#32, ar'') m2 (by dsimp only; rw [hk1]; pruned_omega)
+                    ⟨by rw [hk1]; pruned_omega, hl'', hp'', by rw [hk1]; exact hcp'', hm2⟩
+            · have hcf : k.ult new_len = false := by simp [BitVec.ult]; pruned_omega
+              have hke : k = new_len := BitVec.eq_of_toNat_eq (by pruned_omega); subst hke
               sym => fsteps_nogrp; ftactic => exact hJc (k, ar') m' ⟨hl', hpfx', hcp', hm'⟩
 
-public abbrev phase3Expr {rs : List Ty} (sb_p : Val i64) (sc bk mn : Val i32)
+@[expose] public noncomputable def phase3Expr {rs : List Ty} (sb_p : Val i64) (sc bk mn : Val i32)
     (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[i32]]) (fun J7 => .cons (fun cur =>
     cwB (.cmp .ugt i32) (.var cur.1) (.imm 0#32) fun c0 => .jnz (.var c0)
@@ -1022,11 +1027,204 @@ public abbrev phase3Expr {rs : List Ty} (sb_p : Val i64) (sc bk mn : Val i32)
               .jump Jp.1 (.var pv, ())) (.jump Jp.1 (.imm 0#32, ())))
       cont) .nil) fun J7 => .jump J7.1 (.var bk, ())
 
-private theorem cw_arr_rw {p : Val i64} {a b : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) p a ⋆ R) m) (heq : a = b) : (array (t := i32) p b ⋆ R) m :=
-  heq ▸ hm
+private noncomputable def phase3JmExpr {rs : List Ty} (sb_p : Val i64)
+    (cur ro_prev po_prev j sel : Val i32) (Jj : Cont [i32]) : Expr Val Cont rs :=
+  .group (sig := [[]]) (fun _ => .cons (fun _ =>
+    cwB (.add i32) (.var ro_prev) (.var j) fun rd_i =>
+    cwZIdx32Ptr sb_p rd_i fun rd_p =>
+    cwB (.add i32) (.var ro_prev) (.var sel) fun rs_i => cwZIdx32 sb_p rs_i fun rv =>
+    .store (.var rv) (.var rd_p) (cwB (.add i32) (.var j) (.imm 1#32) fun j1 =>
+      .jump Jj (.var j1, ()))) .nil) fun Jm =>
+    cwB (.cmp .ugt i32) (.var cur) (.imm 1#32) fun cg1 => .jnz (.var cg1)
+      (cwB (.add i32) (.var po_prev) (.var j) fun pd_i =>
+       cwZIdx32Ptr sb_p pd_i fun pd_p =>
+       cwB (.add i32) (.var po_prev) (.var sel) fun ps_i =>
+       cwZIdx32 sb_p ps_i fun pv =>
+       .store (.var pv) (.var pd_p) (.jump Jm.1 ())) (.jump Jm.1 ())
 
-set_option framecalc.foldPk false in
+private noncomputable def phase3InnerExpr {rs : List Ty} (sb_p : Val i64)
+    (sc mn cur ro_prev po_cur po_prev : Val i32) (J7 : Cont [i32]) : Expr Val Cont rs :=
+  .group (sig := [[i32]]) (fun Jj => .cons (fun j =>
+    cwB (.cmp .ult i32) (.var j.1) (.var mn) fun cj => .jnz (.var cj)
+      (cwB (.add i32) (.var po_cur) (.var j.1) fun pij => cwZIdx32 sb_p pij fun sel =>
+       phase3JmExpr sb_p cur ro_prev po_prev j.1 sel Jj.1)
+      (cwB (.mul i32) (.imm 2#32) (.var sc) fun sc2 =>
+       cwB (.sub i32) (.var cur) (.imm 1#32) fun k1' =>
+       cwB (.add i32) (.var sc2) (.var k1') fun qi => cwZIdx32Ptr sb_p qi fun qp =>
+       .store (.var mn) (.var qp) (cwB (.sub i32) (.var cur) (.imm 1#32) fun k1'' =>
+         .jump J7 (.var k1'', ())))) .nil) fun Jj => .jump Jj.1 (.imm 0#32, ())
+
+private noncomputable def Phase3OuterInv (cv mv al : Nat) (sb_p : Val i64) (sc bk mn : Val i32)
+    (scap : Nat) (ar : List (BitVec 32)) (R : Mem 64 → Prop) :
+    BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+  fun (cur, sb1) m1 =>
+    Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb1 ∧
+    (array (t := i32) sb_p sb1 ⋆ R) m1
+
+private noncomputable def Phase3JmJoinInv (cv mv al : Nat) (sb_p : Val i64) (sc bk mn cur : Val i32)
+    (scap : Nat) (ar sb1 : List (BitVec 32)) (R : Mem 64 → Prop) :
+    List (BitVec 32) → Mem 64 → Prop :=
+  fun sb3 m3 =>
+    Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb3 ∧
+    (∀ q < 4 * sc.toNat, sb3[q]? = sb1[q]?) ∧ (array (t := i32) sb_p sb3 ⋆ R) m3
+
+private noncomputable def Phase3InnerInv (cv mv al : Nat) (sb_p : Val i64) (sc bk mn cur : Val i32)
+    (scap : Nat) (ar sb1 : List (BitVec 32)) (R : Mem 64 → Prop) :
+    BitVec 32 × List (BitVec 32) → Mem 64 → Prop :=
+  fun (j, sb2) m2 =>
+    j.toNat ≤ mn.toNat ∧
+    Phase3JmJoinInv cv mv al sb_p sc bk mn cur scap ar sb1 R sb2 m2
+
+private noncomputable def Phase3PoJoinInv (cur : Val i32) (sb1 : List (BitVec 32))
+    (sc : Val i32) (m1 : Mem 64) : BitVec 32 → Mem 64 → Prop :=
+  fun po_prev m2 =>
+    (1 < cur.toNat → po_prev = sb1[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32) ∧ m2 = m1
+
+private theorem phase3_jm_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {sb_p : Val i64} {sb1 sb2 ar : List (BitVec 32)} {R : Mem 64 → Prop} {m2 : Mem 64}
+    {cv mv al scap : Nat} {sc bk mn cur po_prev j : Val i32} {Jj : Cont [i32]}
+    (_hscap_u32 : scap < 2 ^ 32)
+    (hcur0 : 0 < cur.toNat) (hj : j.toNat < mn.toNat)
+    (hj1 : (j + 1#32).toNat = j.toNat + 1)
+    (hpo_eq : 1 < cur.toNat → po_prev = sb1[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32)
+    (hinv2 : Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb2)
+    (hhdr : ∀ q < 4 * sc.toNat, sb2[q]? = sb1[q]?)
+    (hm2 : (array (t := i32) sb_p sb2 ⋆ R) m2)
+    {hidx1 : (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat < sb2.length}
+    (he1 : sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1 =
+      sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32)
+    (hLj : ∀ (st : BitVec 32 × List (BitVec 32)) (m' : Mem 64),
+      mn.toNat - st.1.toNat < mn.toNat - j.toNat →
+      Phase3InnerInv cv mv al sb_p sc bk mn cur scap ar sb1 R st m' →
+      Jj (st.1, ()) m') :
+    wp Γ Q X (phase3JmExpr sb_p cur (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32) po_prev j
+      (sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1) Jj) m2 := by
+  unfold phase3JmExpr
+  have hbk2 := hinv2.bk_lt; have hcur2 := hinv2.cur_le; have h4sc2 := hinv2.sc4_le
+  have hsb2_len := hinv2.sb_len
+  have hrc2 := hinv2.row_ok cur.toNat hcur2
+  have hrp2 := hinv2.row_ok (cur.toNat - 1) (by omega)
+  have hsel_lt := hinv2.po_ok cur.toNat hcur0 (Nat.le_refl _) j.toNat (by omega)
+  refine wp_join_state (ts := []) (fun _ => ())
+    (Phase3JmJoinInv cv mv al sb_p sc bk mn cur scap ar sb1 R) ?_ ?_
+  · intro _ sb3 m3 ⟨hinv3, hhdr3, hm3⟩; rw [Blocks.get_here]
+    have hro_p3 := hinv3.row_ok (cur.toNat - 1) (by omega)
+    have hsb3_len := hinv3.sb_len; have hro_qn3 := hro_p3.2.2.2.1
+    have hro_nat : sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
+        sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by rw [hhdr3 _ (by omega)]
+    have hqn_nat : sb3[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
+        sb2[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by
+      rw [hhdr3 _ (by omega), hhdr _ (by omega)]
+    have hro_j : (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 + j).toNat =
+        (sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat + j.toNat := by
+      rw [hro_nat]; exact cw_add32 (by omega)
+    have hsel_lt3 : (sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat +
+        j.toNat]?.getD 0#32).toNat <
+        (sb3[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat := by
+      rw [hqn_nat]; exact hsel_lt
+    have hro_s : (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 +
+        sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat =
+        (sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat + (sb2[(sb2[3 * sc.toNat +
+          cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32).toNat := by
+      rw [hro_nat, he1]; exact cw_add32 (by omega)
+    sym => fsteps_nogrp; ftactic =>
+      have hset_ro := phase3Inv_set_ro hinv3 (p := cur.toNat - 1) (by omega)
+        (m := j.toNat) (sel := (sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD
+          0#32).toNat + j.toNat]?.getD 0#32).toNat)
+        (by have := hro_p3.2.2.1; omega) hsel_lt3
+      have hs3 := cw_get_eq sb3 (by rw [hro_nat, he1]; omega :
+        (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat +
+          (sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat <
+          sb3.length)
+      dsimp only at hset_ro; rw [← hro_nat, ← he1, ← hs3] at hset_ro
+      refine hLj (j + 1#32, _) _ (by dsimp only; rw [hj1]; omega)
+        ⟨by rw [hj1]; omega,
+          hset_ro, fun q hq => by
+            rw [List.getElem?_set_ne (by rw [hro_nat]; have := hro_p3.2.1; omega), hhdr3 q hq],
+          by framecalc⟩
+  · intro Jm hJm
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hg1 : 1 < cur.toNat := by simp_all
+          have hpp_bnd := (hrp2.2.2.2.2.2.2 (by omega)).2.2
+          have hpp_lo := (hrp2.2.2.2.2.2.2 (by omega)).1
+          have hpp_nat : po_prev.toNat =
+              (sb2[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat := by
+            rw [hpo_eq hg1, hhdr _ (by omega)]
+          have hpp_j : (po_prev + j).toNat = po_prev.toNat + j.toNat :=
+            cw_add32 (by have := hrp2.2.2.1; omega)
+          have hpp_s : (po_prev +
+              sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat =
+              po_prev.toNat +
+                (sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD
+                  0#32).toNat := by
+            rw [he1]; exact cw_add32 (by omega)
+          sym => fsteps_nogrp; ftactic =>
+            have hset_po := phase3Inv_set_po hinv2 (p := cur.toNat - 1) (by omega)
+              (by omega) (m := j.toNat) (sel := (sb2[(sb2[3 * sc.toNat +
+                cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32).toNat)
+              (by have := hrp2.2.2.1; omega) hsel_lt
+            have hs2 := cw_get_eq sb2 (by rw [he1]; omega : po_prev.toNat +
+                (sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1).toNat <
+                sb2.length)
+            dsimp only at hset_po; rw [← hpp_nat, he1.symm, ← hs2] at hset_po
+            refine hJm _ _ ⟨hset_po, fun q hq => by
+              rw [List.getElem?_set_ne (by omega), hhdr q hq],
+              by framecalc⟩
+      · ftactic => exact hJm sb2 m2 ⟨hinv2, hhdr, hm2⟩
+
+private theorem phase3_inner_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {sb_p : Val i64} {sb1 ar : List (BitVec 32)} {R : Mem 64 → Prop} {m1 : Mem 64}
+    {cv mv al scap : Nat} {sc bk mn cur po_prev : Val i32} {J7 : Cont [i32]}
+    (_hscap_u32 : scap < 2 ^ 32) (hcur0 : 0 < cur.toNat)
+    (hcur1 : (cur - 1#32).toNat = cur.toNat - 1)
+    (hpo_eq : 1 < cur.toNat → po_prev = sb1[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32)
+    (hinv1 : Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb1)
+    (hm1 : (array (t := i32) sb_p sb1 ⋆ R) m1)
+    (hL : ∀ (st : BitVec 32 × List (BitVec 32)) (m' : Mem 64),
+      st.1.toNat < cur.toNat →
+      Phase3OuterInv cv mv al sb_p sc bk mn scap ar R st m' →
+      J7 (st.1, ()) m') :
+    wp Γ Q X (phase3InnerExpr sb_p sc mn cur (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32)
+      (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32) po_prev J7) m1 := by
+  unfold phase3InnerExpr
+  refine wp_while_state (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
+    (fun st => mn.toNat - st.1.toNat)
+    (Phase3InnerInv cv mv al sb_p sc bk mn cur scap ar sb1 R)
+    (fun Jj hJj => hJj (0#32, sb1) m1 ⟨Nat.zero_le _, hinv1, fun _ _ => rfl, hm1⟩) ?_
+  intro Lj ⟨j, sb2⟩ m2 ⟨hj_le, hinv2, hhdr, hm2⟩ hLj; rw [Blocks.get_here]; dsimp only
+  have hbk2 := hinv2.bk_lt; have hcur2 := hinv2.cur_le; have h4sc2 := hinv2.sc4_le
+  have hsb2_len := hinv2.sb_len; have hrc2 := hinv2.row_ok cur.toNat hcur2
+  have hpo_c2 : sb2[3 * sc.toNat + cur.toNat]?.getD 0#32 =
+      sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 := by rw [hhdr _ (by omega)]
+  by_cases hj : j.toNat < mn.toNat
+  · have hpo_c := hrc2.2.2.2.2.2.2 hcur0
+    have hqn_c := hrc2.2.1
+    have hj1 : (j + 1#32).toNat = j.toNat + 1 := cw_add32_1 (by have := mn.isLt; omega)
+    have hpo_c_idx : (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 + j).toNat =
+        (sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat := by
+      rw [← hpo_c2]; exact cw_add32 (by omega)
+    have hidx1 : (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat <
+        sb2.length := by rw [← hpo_c2]; omega
+    have he1 : sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]'hidx1 =
+        sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32 := by
+      rw [cw_get_eq sb2 hidx1, hpo_c2]
+    sym => fsteps_nogrp; ftactic =>
+      exact phase3_jm_wp _hscap_u32 hcur0 hj hj1 hpo_eq hinv2 hhdr hm2 he1 hLj
+  · have hcj : j.ult mn = false := by simp [BitVec.ult]; pruned_omega
+    have hfin := phase3Inv_finish_row hinv2 hcur0
+    have h2 : (2#32 * sc).toNat = 2 * sc.toNat :=
+      cw_mul32_c 2 (a := sc) (by decide) (by pruned_omega)
+    have hq_idx : (2#32 * sc + (cur - 1#32)).toNat = 2 * sc.toNat + (cur.toNat - 1) := by
+      rw [cw_add32 (by rw [h2, hcur1]; pruned_omega), h2, hcur1]
+    sym => fsteps_nogrp; ftactic =>
+      have hfin' : Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat (cur - 1#32).toNat ar
+          (sb2.set (2 * sc.toNat + (cur.toNat - 1)) mn) := by
+        rw [hcur1]; simpa [BitVec.ofNat_toNat] using hfin
+      refine hL (cur - 1#32, _) _ (by dsimp only; rw [hcur1]; pruned_omega)
+        ⟨hfin', by framecalc⟩
+
 public theorem phase3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {sb_p : Val i64} {sb ar : List (BitVec 32)} {R : Mem 64 → Prop}
     {cv mv al scap : Nat} {sc bk mn : Val i32} (hm : (array (t := i32) sb_p sb ⋆ R) m)
@@ -1038,16 +1236,14 @@ public theorem phase3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
     wp Γ Q X (phase3Expr sb_p sc bk mn cont) m := by
   unfold phase3Expr
   refine wp_while_state (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-    (fun st => st.1.toNat) (fun (cur, sb1) m1 =>
-      Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb1 ∧
-      (array (t := i32) sb_p sb1 ⋆ R) m1) (fun J7 hJ7 => hJ7 (bk, sb) m ⟨hinv, hm⟩) ?_
+    (fun st => st.1.toNat) (Phase3OuterInv cv mv al sb_p sc bk mn scap ar R)
+    (fun J7 hJ7 => hJ7 (bk, sb) m ⟨hinv, hm⟩) ?_
   intro L ⟨cur, sb1⟩ m1 ⟨hinv1, hm1⟩ hL; rw [Blocks.get_here]; dsimp only
   by_cases hcur0 : 0 < cur.toNat
   · have hbk_lt := hinv1.bk_lt; have hcur_le := hinv1.cur_le; have hsc_lt := hinv1.sc_pos
     have h4sc := hinv1.sc4_le; have hsb_len := hinv1.sb_len; have hcur1 := cw_sub32_1 hcur0
-    have hrow_c := hinv1.row_ok cur.toNat hcur_le
-    have hrow_p := hinv1.row_ok (cur.toNat - 1) (by omega); have hpo_c := hrow_c.2.2.2.2.2.2 hcur0
-    have h3 : (3#32 * sc).toNat = 3 * sc.toNat := cw_mul32_c 3 (a := sc) (by decide) (by omega)
+    have h3 : (3#32 * sc).toNat = 3 * sc.toNat :=
+      cw_mul32_c 3 (a := sc) (by decide) (by omega)
     have hpo_c_lt : (3#32 * sc + cur).toNat = 3 * sc.toNat + cur.toNat := by
       rw [cw_add32 (by rw [h3]; omega), h3]
     have hro_p_lt : (sc + (cur - 1#32)).toNat = sc.toNat + (cur.toNat - 1) := by
@@ -1057,120 +1253,22 @@ public theorem phase3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
     have hro_p_eq := cw_get_eq sb1 (by omega : sc.toNat + (cur.toNat - 1) < sb1.length)
     have hpo_c_eq := cw_get_eq sb1 (by omega : 3 * sc.toNat + cur.toNat < sb1.length)
     sym => fsteps_nogrp; ftactic =>
-      refine wp_join_state1 (t := i32) (fun x => x) (fun po_prev m2 =>
-        (1 < cur.toNat → po_prev = sb1[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32) ∧ m2 = m1) ?_ ?_
+      refine wp_join_state1 (t := i32) (fun x => x) (Phase3PoJoinInv cur sb1 sc m1) ?_ ?_
       · intro _ po_prev m2 ⟨hpo_eq, hm2⟩; subst m2; rw [Blocks.get_here]; dsimp only
         rw [hro_p_eq, hpo_c_eq]
-        refine wp_while_state (fun st : BitVec 32 × List (BitVec 32) => (st.1, ()))
-          (fun st => mn.toNat - st.1.toNat) (fun (j, sb2) m2 => j.toNat ≤ mn.toNat ∧
-            Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb2 ∧
-            (∀ q < 4 * sc.toNat, sb2[q]? = sb1[q]?) ∧ (array (t := i32) sb_p sb2 ⋆ R) m2)
-          (fun Jj hJj => hJj (0#32, sb1) m1 ⟨Nat.zero_le _, hinv1, fun _ _ => rfl, hm1⟩) ?_
-        intro Lj ⟨j, sb2⟩ m2 ⟨hj_le, hinv2, hhdr, hm2⟩ hLj; rw [Blocks.get_here]; dsimp only
-        have hbk2 := hinv2.bk_lt; have hcur2 := hinv2.cur_le; have h4sc2 := hinv2.sc4_le
-        have hsb2_len := hinv2.sb_len; have hrc2 := hinv2.row_ok cur.toNat hcur2
-        have hrp2 := hinv2.row_ok (cur.toNat - 1) (by omega)
-        have hpo_c2 : sb2[3 * sc.toNat + cur.toNat]?.getD 0#32 =
-            sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 := by rw [hhdr _ (by omega)]
-        have hro_p2 : sb2[sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
-            sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by rw [hhdr _ (by omega)]
-        have hqn_p2 : sb2[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
-            sb1[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by rw [hhdr _ (by omega)]
-        by_cases hj : j.toNat < mn.toNat
-        · have hsel_lt := hinv2.po_ok cur.toNat hcur0 (Nat.le_refl _) j.toNat (by omega)
-          have hj1 : (j + 1#32).toNat = j.toNat + 1 := cw_add32_1 (by have := mn.isLt; omega)
-          have hpo_c_idx : (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 + j).toNat =
-              (sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat := by
-            rw [hpo_c2]; exact cw_add32 (by omega)
-          have hidx1 : (sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat <
-              sb2.length := by rw [← hpo_c2, ← hpo_c_idx]; omega
-          have he1 : sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat] =
-              sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32 := by
-            rw [cw_get_eq sb2 hidx1, hpo_c2]
-          have hsel_get : sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 + j).toNat] =
-              sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32 := by
-            simpa only [hpo_c_idx] using cw_get_eq sb2 (by omega)
-          sym => fsteps_nogrp; ftactic =>
-            refine wp_join_state (ts := []) (fun _ => ()) (fun sb3 m3 =>
-              Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat cur.toNat ar sb3 ∧
-              (∀ q < 4 * sc.toNat, sb3[q]? = sb1[q]?) ∧ (array (t := i32) sb_p sb3 ⋆ R) m3) ?_ ?_
-            · intro _ sb3 m3 ⟨hinv3, hhdr3, hm3⟩; rw [Blocks.get_here]
-              have hro_p3 := hinv3.row_ok (cur.toNat - 1) (by omega)
-              have hsb3_len := hinv3.sb_len; have hro_qn3 := hro_p3.2.2.2.1
-              have hro_nat : sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
-                  sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by rw [hhdr3 _ (by omega)]
-              have hqn_nat : sb3[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 =
-                  sb2[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32 := by
-                rw [hhdr3 _ (by omega), hhdr _ (by omega)]
-              have hro_j : (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 + j).toNat =
-                  (sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat + j.toNat := by
-                rw [hro_nat]; exact cw_add32 (by omega)
-              have hsel_lt3 : (sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat +
-                  j.toNat]?.getD 0#32).toNat <
-                  (sb3[2 * sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat := by
-                rw [hqn_nat]; exact hsel_lt
-              have hro_s : (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32 +
-                  sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32 + j).toNat]).toNat =
-                  (sb3[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat + (sb2[(sb2[3 * sc.toNat +
-                    cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32).toNat := by
-                rw [hro_nat, hsel_get]; exact cw_add32 (by omega)
-              sym => fsteps_nogrp; ftactic =>
-                have hset_ro := phase3Inv_set_ro hinv3 (p := cur.toNat - 1) (by omega)
-                  (m := j.toNat) (sel := (sb2[(sb2[3 * sc.toNat + cur.toNat]?.getD
-                    0#32).toNat + j.toNat]?.getD 0#32).toNat)
-                  (by have := hro_p3.2.2.1; omega) hsel_lt3
-                have hs3 := cw_get_eq sb3 (by rw [hro_nat, he1]; omega :
-                  (sb1[sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat +
-                    sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat].toNat <
-                    sb3.length)
-                dsimp only at hset_ro; rw [← hro_nat, ← he1, ← hs3] at hset_ro
-                refine hLj (j + 1#32, _) _ (by dsimp only; rw [hj1]; omega) ⟨by rw [hj1]; omega,
-                  hset_ro, fun q hq => by rw [List.getElem?_set_ne (by omega), hhdr3 q hq],
-                  cw_arr_rw (R := R) (by assumption) (by assumption)⟩
-            · intro Jm hJm
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    have hg1 : 1 < cur.toNat := by simp_all
-                    have hpp_bnd := (hrp2.2.2.2.2.2.2 (by omega)).2.2
-                    have hpp_nat : po_prev.toNat =
-                        (sb2[3 * sc.toNat + (cur.toNat - 1)]?.getD 0#32).toNat := by
-                      rw [hpo_eq hg1, hhdr _ (by omega)]
-                    have hset_po := phase3Inv_set_po hinv2 (p := cur.toNat - 1) (by omega)
-                      (by omega) (m := j.toNat) (sel := (sb2[(sb2[3 * sc.toNat +
-                        cur.toNat]?.getD 0#32).toNat + j.toNat]?.getD 0#32).toNat)
-                      (by have := hrp2.2.2.1; omega) hsel_lt
-                    have hs2 := cw_get_eq sb2 (by rw [he1]; omega : po_prev.toNat +
-                        sb2[(sb1[3 * sc.toNat + cur.toNat]?.getD 0#32).toNat + j.toNat].toNat <
-                        sb2.length)
-                    dsimp only at hset_po; rw [← hpp_nat, he1.symm, ← hs2] at hset_po
-                    refine hJm _ _ ⟨hset_po, fun q hq => by
-                      rw [List.getElem?_set_ne (by omega), hhdr q hq],
-                      cw_arr_rw (R := R) (by assumption) (by assumption)⟩
-                · ftactic => exact hJm sb2 m2 ⟨hinv2, hhdr, hm2⟩
-        · have hcj : j.ult mn = false := by simp [BitVec.ult]; omega
-          have hfin := phase3Inv_finish_row hinv2 hcur0
-          have h2 : (2#32 * sc).toNat = 2 * sc.toNat :=
-            cw_mul32_c 2 (a := sc) (by decide) (by omega)
-          have hq_idx : (2#32 * sc + (cur - 1#32)).toNat = 2 * sc.toNat + (cur.toNat - 1) := by
-            rw [cw_add32 (by rw [h2, hcur1]; omega), h2, hcur1]
-          sym => fsteps_nogrp; ftactic =>
-            have hfin' : Phase3Inv cv mv al sc.toNat scap bk.toNat mn.toNat (cur - 1#32).toNat ar
-                (sb2.set (2 * sc.toNat + (cur.toNat - 1)) mn) := by
-              rw [hcur1]; simpa [BitVec.ofNat_toNat] using hfin
-            refine hL (cur - 1#32, _) _ (by dsimp only; rw [hcur1]; omega)
-              ⟨hfin', cw_arr_rw (R := R) (by assumption) (by assumption)⟩
+        exact phase3_inner_wp hscap_u32 hcur0 hcur1 hpo_eq hinv1 hm1 hL
       · intro Jp hJp
         sym =>
           fsteps_nogrp
           · ftactic => exact ⟨fun _ => cw_get_eq sb1 (i := 3 * sc.toNat + (cur.toNat - 1))
-              (by omega), rfl⟩
-          · ftactic => exact ⟨fun h => by omega, rfl⟩
-  · have hcz : cur = 0#32 := BitVec.eq_of_toNat_eq (by change cur.toNat = 0; omega); subst hcz
+              (by pruned_omega), rfl⟩
+          · ftactic => exact ⟨fun h => by pruned_omega, rfl⟩
+  · have hcz : cur = 0#32 := BitVec.eq_of_toNat_eq (by change cur.toNat = 0; pruned_omega)
+    subst hcz
     sym => fsteps_nogrp; ftactic => exact hcont sb1 m1 hinv1 hm1
 
-public abbrev phase4UnwatchExpr {rs : List Ty} (hp fl_p ar_p : Val i64) (cref len : Val i32)
-    (cont : Expr Val Cont rs) : Expr Val Cont rs :=
+@[expose] public noncomputable def phase4UnwatchExpr {rs : List Ty} (hp fl_p ar_p : Val i64)
+    (cref len : Val i32) (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[i32]]) (fun Ju => .cons (fun j =>
     cwB (.cmp .ult i32) (.var j.1) (.var len) fun cj => .jnz (.var cj)
       (cwU (.zext 32 64) (.var cref) fun zc => cwB (.add i64) (.var zc) (.imm 3#64) fun zc3 =>
@@ -1215,8 +1313,8 @@ private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       factorCommitArrs vs1' ⋆ R) m := by
     refine arrSet_uncarve_sep (by decide : [.flags, .arena] ⊆ factorCommitArrs) (by decide)
       (by decide : ([.flags, .arena] : List ArrayFieldTag).Nodup)
-      (FullHdr.CfgEq.refl (h.set_wusable wu_cur)) (fun a _ hno => by
-        rcases a <;> first | rfl | exact absurd (by decide : _ ∈ [.flags, .arena]) hno) ?_
+      (FullHdr.CfgEq.refl (h.set_wusable wu_cur)) (fun a _ hno =>
+        ArrVals.get_set_ne vs1 (fun heq => hno (by simp [heq])) _) ?_
     have hfa_eq' : ArrSet (h.set_wusable wu_cur) [.flags, .arena] vs1' = (array (t := i32) h.flags
         fl' ⋆ array (t := i32) h.arena vs1.arena) := by
       cases h; simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp]; rfl
@@ -1230,6 +1328,15 @@ private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     fun hwat => hfw2 F_cur h.arena_len.toNat vs1.arena hwat
   have heq : (h.set_wusable wu_cur).set_wusable wu' = h.set_wusable wu' := (by cases h; rfl)
   dsimp only [h_u, vs_u, vs1'] at hm2; rw [heq] at st2 hm2; exact hk wu' _ m2 st2 rfl rfl rfl hm2
+
+private noncomputable def Phase4UnwatchInv (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+    (hp : Val i64) (h0 h : FullHdr) (vs0 vs : ArrVals) (len : Val i32)
+    (R : Mem 64 → Prop) : BitVec 32 × FullHdr × ArrVals → Mem 64 → Prop :=
+  fun (j, h1, vs1) m1 =>
+    j.toNat ≤ len.toNat ∧
+    CommitState F0 F_cur h0 vs0 h1 vs1 ∧ (∃ wu', h1 = h.set_wusable wu') ∧
+    vs1.arena = vs.arena ∧ vs1.repr = vs.repr ∧ vs1.scratch_buf = vs.scratch_buf ∧
+    (Eq (h1.At hp) ⋆ ArrSet h1 factorCommitArrs vs1 ⋆ R) m1
 
 public theorem phase4_unwatch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {hp : Val i64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
@@ -1246,11 +1353,9 @@ public theorem phase4_unwatch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     wp Γ Q X (phase4UnwatchExpr hp h.flags h.arena cref len cont) m := by
   have hu := factorUnwatchLargeArr_of_spec factorCommitArrs hUnwatch; unfold phase4UnwatchExpr
   refine wp_while_state (fun st : BitVec 32 × FullHdr × ArrVals => (st.1, ()))
-    (fun st => len.toNat - st.1.toNat) (fun (j, h1, vs1) m1 => j.toNat ≤ len.toNat ∧
-      CommitState F0 F_cur h0 vs0 h1 vs1 ∧ (∃ wu', h1 = h.set_wusable wu') ∧
-      vs1.arena = vs.arena ∧ vs1.repr = vs.repr ∧ vs1.scratch_buf = vs.scratch_buf ∧
-      (Eq (h1.At hp) ⋆ ArrSet h1 factorCommitArrs vs1 ⋆ R) m1) (fun Ju hJu => hJu (0#32, h, vs) m
-        ⟨Nat.zero_le _, st, ⟨h.wusable, by cases h; rfl⟩, rfl, rfl, rfl, hm⟩)
+    (fun st => len.toNat - st.1.toNat) (Phase4UnwatchInv F0 F_cur hp h0 h vs0 vs len R)
+    (fun Ju hJu => hJu (0#32, h, vs) m
+      ⟨Nat.zero_le _, st, ⟨h.wusable, by cases h; rfl⟩, rfl, rfl, rfl, hm⟩)
     fun L ⟨j, h1, vs1⟩ m1 ⟨hj_le, st1, hwu, har1, hrep1, hsb1, hm1⟩ hL => ?_
   rw [Blocks.get_here]; dsimp only
   by_cases hj : j.toNat < len.toNat
@@ -1325,17 +1430,7 @@ public theorem phase2b_oom_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     CmpOp.evalBits, wp_jnz]
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (of_decide_eq_false h)⟩
 
-public abbrev cwWvecBounds {rs : List Ty} (wv_p : Val i64) (l : Val i32)
-    (k : Val i64 → Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
-  cwU (.zext 32 64) (.var l) fun v1 => cwU (.sext 32 64) (.imm 1#32) fun v2 =>
-  cwB (.shl i64) (.var v1) (.var v2) fun v3 => cwIdx32 wv_p v3 fun off32 =>
-  cwU (.zext 32 64) (.var off32) fun off =>
-  cwU (.zext 32 64) (.var l) fun u1 => cwU (.sext 32 64) (.imm 1#32) fun u2 =>
-  cwB (.shl i64) (.var u1) (.var u2) fun u3 => cwB (.add i64) (.var u3) (.imm 1#64) fun u4 =>
-  cwIdx32 wv_p u4 fun len32 => cwU (.zext 32 64) (.var len32) fun len =>
-  cwB (.add i64) (.var off) (.var len) fun end_idx => k off end_idx
-
-public abbrev cwPrecheckWt {rs : List Ty} (sc : Val i64)
+@[expose] public noncomputable def cwPrecheckWt {rs : List Ty} (sc : Val i64)
     (k : Tup Val [i64] → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (sig := [[i64]]) (fun _ => .cons k .nil) fun J =>
     cwB (.cmp .eq i64) (.var sc) (.imm 0#64) fun cz =>
@@ -1343,8 +1438,9 @@ public abbrev cwPrecheckWt {rs : List Ty} (sc : Val i64)
       (cwU (.sext 32 64) (.imm 1#32) fun sh =>
        cwB (.shl i64) (.var sc) (.var sh) fun sv => .jump J.1 (.var sv, ()))
 
-public abbrev binPrecheckExpr {rs : List Ty} (hp wv : Val i64) (l1 l2 : Val i32)
-    (defr0 : Val Ty.bool) (cont : Val Ty.bool → Expr Val Cont rs) : Expr Val Cont rs :=
+@[expose] public noncomputable def binPrecheckExpr {rs : List Ty} (hp wv : Val i64)
+    (l1 l2 : Val i32) (defr0 : Val Ty.bool)
+    (cont : Val Ty.bool → Expr Val Cont rs) : Expr Val Cont rs :=
   .jnz (.var defr0) (cont defr0)
     (cwFld hp 0x38#64 fun wl => cwFld hp 0x1d0#64 fun wu => cwFld hp 0x28#64 fun wc =>
      cwPrecheckSc wv l1 fun sc1 => cwPrecheckSc wv l2 fun sc2 =>
@@ -1385,7 +1481,7 @@ public theorem bin_watch_precheck {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (hl1 : 2 * l1.toNat + 1 < wv.length) (hl2 : 2 * l2.toNat + 1 < wv.length)
     (hcont : ∀ defr' : Val Ty.bool, wp Γ Q X (cont defr') m) :
     wp Γ Q X (binPrecheckExpr hp wv_p l1 l2 defr0 cont) m := by
-  unfold binPrecheckExpr
+  unfold binPrecheckExpr cwPrecheckSc cwPrecheckWt
   sym =>
     fsteps_nogrp
     · ftactic => exact hcont defr0
@@ -1405,99 +1501,5 @@ public theorem bin_watch_precheck {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
                     (fun _ _ => by sym => fsteps_nogrp <;> ftactic => rfl)
             · intro J2 hJ2; sym => fsteps_nogrp <;> ftactic => rfl
           · intro J1 hJ1; sym => fsteps_nogrp <;> ftactic => rfl
-
-public theorem bin_watch_dup_scan {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {wstk_p : Val i64} {wstk : List (BitVec 32)} {R : Mem 64 → Prop}
-    {off end_idx : Val i64} {target : Val i32} (cont : Val i64 → Val Ty.bool → Expr Val Cont rs)
-    (hm : (array (t := i32) wstk_p wstk ⋆ R) m)
-    (hle : off.toNat ≤ end_idx.toNat) (hend : end_idx.toNat ≤ wstk.length)
-    (hcont : ∀ (idx' : Val i64) (found : Val Ty.bool), wp Γ Q X (cont idx' found) m) : wp Γ Q X
-      (.group (sig := [[i64]]) (fun Js => .cons (fun idx =>
-        cwB (.cmp .ult i64) (.var idx.1) (.var end_idx) fun p1 => .jnz (.var p1)
-          (cwIdx32 wstk_p idx.1 fun w => .group (sig := [[]]) (fun _J2 => .cons (fun _ =>
-             cwB (.add i64) (.var idx.1) (.imm 1#64) fun p4 => .jump Js.1 (.var p4, ())) .nil)
-             fun J2 => cwB (.and i32) (.var w) (.imm 0x80000000#32) fun p5 =>
-             cwB (.cmp .ne i32) (.var p5) (.imm 0#32) fun p6 => .jnz (.var p6)
-               (cwB (.and i32) (.var w) (.imm 0x7FFFFFFF#32) fun p7 =>
-                cwB (.cmp .eq i32) (.var p7) (.var target) fun p8 =>
-                .jnz (.var p8) (cont idx.1 true) (.jump J2.1 ())) (.jump J2.1 ()))
-          (cont idx.1 false)) .nil) (fun Js => .jump Js.1 (.var off, ()))) m := by
-  refine wp_while_state1 (t := i64) (fun i : Nat => BitVec.ofNat 64 i)
-    (fun i => end_idx.toNat - i) (fun i m1 => off.toNat ≤ i ∧ i ≤ end_idx.toNat ∧ m1 = m) ?_ ?_
-  · intro J hJ; sym => fsteps_nogrp; ftactic => simpa using hJ off.toNat m ⟨Nat.le_refl _, hle, rfl⟩
-  · intro J i m1 ⟨hle_i, hi_le, hm1⟩ ih; rw [Blocks.get_here]; dsimp only
-    have himn : (BitVec.ofNat 64 i).toNat = i := by
-      have : i < 2 ^ 64 := Nat.lt_of_le_of_lt hi_le end_idx.isLt; simp [Nat.mod_eq_of_lt this]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hi_lt : i < end_idx.toNat := by simp only [BitVec.toNat_ofNat] at himn; omega
-          have hw_lt : (BitVec.ofNat 64 i).toNat < wstk.length := by omega
-          sym => fsteps_nogrp; ftactic =>
-            refine wp_join_state0 (α := Unit) (fun _ m2 => m2 = m) (fun _ _ m2 hm2 => by
-              rw [Blocks.get_here]; try dsimp only
-              sym =>
-                fsteps_nogrp
-                · ftactic => have h1 : (1#64).toNat = 1 := rfl; rw [himn, h1]; omega
-                · ftactic => have ho : (1#64).toNat = 1 := rfl
-                             rw [himn, ho]; exact ⟨by omega, by omega, hm2⟩)
-              fun J2 hJ2 => by
-                sym =>
-                  fsteps_nogrp
-                  · ftactic => rw [hm1]; exact hcont (BitVec.ofNat 64 i) true
-                  · ftactic => exact hJ2 () m1 hm1
-                  · ftactic => exact hJ2 () m1 hm1
-      · ftactic => rw [hm1]; exact hcont (BitVec.ofNat 64 i) false
-
-public abbrev binPushFlagsOkExpr {rs : List Ty} (hp fl_ptr : Val i64)
-    (fl_lit1 l2 : Val i32) (fbitArg : Arg Val i32) (j18 : Cont [i64]) : Expr Val Cont rs :=
-  cwB (.or i32) (.imm 0x200#32) (.imm 0x80#32) fun f1 =>
-  cwB (.or i32) (.var f1) (.imm 0x100#32) fun f2 =>
-  cwB (.or i32) (.var f2) (.imm 0x8#32) fun f3 => cwB (.or i32) (.var f3) (.imm 0x10#32) fun f4 =>
-  cwB (.lshr i32) (.var fl_lit1) (.imm 1#32) fun v1 => cwZIdx32Ptr fl_ptr v1 fun ad1 =>
-  cwB (.lshr i32) (.var fl_lit1) (.imm 1#32) fun v1b => cwZIdx32 fl_ptr v1b fun fl1 =>
-  cwB (.or i32) (.var fl1) (.var f4) fun fl1b => cwB (.or i32) (.var fl1b) fbitArg fun fl1c =>
-  .store (.var fl1c) (.var ad1)
-  (cwB (.lshr i32) (.var l2) (.imm 1#32) fun v2 => cwZIdx32Ptr fl_ptr v2 fun ad2 =>
-   cwB (.lshr i32) (.var l2) (.imm 1#32) fun v2b => cwZIdx32 fl_ptr v2b fun fl2 =>
-   cwB (.or i32) (.var fl2) (.var f4) fun fl2b => .group (sig := [[i32]]) (fun _J20 => .cons
-     (fun fb => cwB (.or i32) (.var fl2b) (.var fb.1) fun fl2c => .store (.var fl2c) (.var ad2)
-      (cwFld hp 0x1f8#64 fun nbv => cwB (.add i64) (.var nbv) (.imm 1#64) fun nbv2 =>
-       cwSetFld hp 0x1f8#64 (.var nbv2) (.jump j18 (.imm 1#64, ()))) ) .nil)
-     (fun J20 => cwB (.and i32) (.var l2) (.imm 1#32) fun b2 => cwB (.cmp .ne i32) (.var b2)
-       (.imm 0#32) fun b2n => .jnz (.var b2n) (.jump J20.1 (.imm 0x40#32, ()))
-       (.jump J20.1 (.imm 0x20#32, ()))))
-
-public theorem bin_push_flags_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
-    {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {hp : Val i64} {fl_lit1 l1 l2 : Val i32}
-    {fbitArg : Arg Val i32} {R_fl : Mem 64 → Prop} (J18 : Cont [i64])
-    (hc2 : CommitState F0 F_cur h0 vs0 h2 vs2)
-    (hm2 : (Eq (h2.At hp) ⋆ array (t := i32) h2.flags vs2.flags ⋆ R_fl) m)
-    (hl1 : l1.toNat < 2 * h2.cur_vars.toNat) (hl2 : l2.toNat < 2 * h2.cur_vars.toNat)
-    (hfl1_eq : (fl_lit1 >>> 1#32) = (l1 >>> 1#32))
-    (hJ18 : ∀ (fl' : List (BitVec 32)) (nb' : BitVec 64) (m3 : Mem 64),
-      fl'.length = vs2.flags.length →
-      (Eq ((h2.set_num_binary nb').At hp) ⋆ array (t := i32) h2.flags fl' ⋆ R_fl) m3 →
-      J18 (1#64, ()) m3) :
-    wp Γ Q X (binPushFlagsOkExpr hp h2.flags fl_lit1 l2 fbitArg J18) m := by
-  unfold binPushFlagsOkExpr
-  have hfl_len : vs2.flags.length = h2.max_vars.toNat := hc2.lens .flags (by decide)
-  have hcv_le := hc2.bounds.toDenseHdrBounds.cur_vars_le
-  have hv1_lt : (fl_lit1 >>> 1#32).toNat < vs2.flags.length := by
-    rw [hfl1_eq, bv32_var_toNat]; omega
-  have hv2_lt : (l2 >>> 1#32).toNat < vs2.flags.length := by rw [bv32_var_toNat]; omega
-  cases fbitArg <;> (
-    sym => fsteps_nogrp; ftactic =>
-      refine wp_join_state1 (t := i32) (fun st : BitVec 32 × List (BitVec 32) => st.1)
-        (fun (_, fl) m3 => fl.length = vs2.flags.length ∧
-          (Eq (h2.At hp) ⋆ array (t := i32) h2.flags fl ⋆ R_fl) m3)
-        (fun _ ⟨fb, fl⟩ m3 ⟨hfl_len2, hm3⟩ => by
-          rw [Blocks.get_here]; dsimp only
-          sym =>
-            fsteps_nogrp
-            ftactic => refine hJ18 _ (h2.num_binary + 1#64) _ ?_ (by framecalc); omega)
-        fun J20 hJ20 => by
-          sym => fsteps_nogrp <;> ftactic => refine hJ20 (_, _) _ ⟨?_, by framecalc⟩; omega)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

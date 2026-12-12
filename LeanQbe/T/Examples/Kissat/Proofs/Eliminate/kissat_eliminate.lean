@@ -28,6 +28,7 @@ with `0` `public section`, `set_option framecalc.check true`, and
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
@@ -614,9 +615,9 @@ private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : B
         ArrSet h (eliminateArrs.filter (· ∉ elimTmkArrs)) vs ⋆ F hp h ⋆ R)) m') :
     ElimTopInv F F0 hp h0 ext0 vs0 R h ext { vs with tarjan_mark := tmk' } m' := by
   let vs' : ArrVals := { vs with tarjan_mark := tmk' }
+  have hvs'_eq : vs' = vs.set .tarjan_mark tmk' := by cases vs; rfl
   have hlens' : ArrLensOk h eliminateArrs vs' := by
-    intro a ha
-    cases a <;> first | exact hs.lens _ ha | exact htlen
+    rw [hvs'_eq]; exact elim_arrLensOk_set hs.lens .tarjan_mark tmk' htlen
   obtain ⟨F_cur, hw⟩ := hs.wit
   have hw' : CoreWitnessInv F0 F_cur h vs' :=
     coreWitnessInv_congr hw rfl rfl rfl rfl rfl rfl hw.inconsistent_sound
@@ -626,12 +627,8 @@ private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : B
     rw [ArrSet.carve (h := h) (vs := vs') elimTmkArrs elimTmkArrs_sub eliminateArrs_nodup
       elimTmkArrs_nodup]
     have h2 : ArrSet h (eliminateArrs.filter (· ∉ elimTmkArrs)) vs' =
-        ArrSet h (eliminateArrs.filter (· ∉ elimTmkArrs)) vs :=
-      ArrSet.congr_vals fun a ha => by
-        have hne : a ≠ .tarjan_mark := by
-          simp only [List.mem_filter, decide_eq_true_eq, elimTmkArrs, List.mem_singleton] at ha
-          exact ha.2
-        cases a <;> first | rfl | exact absurd rfl hne
+        ArrSet h (eliminateArrs.filter (· ∉ elimTmkArrs)) vs := by
+      rw [hvs'_eq]; exact ArrSet.set_of_not_mem (a := .tarjan_mark) (by decide) tmk'
     rw [h2]
     exact sep_reassoc_tmk.mpr hm'
   exact ⟨hs.geom, hs.extRel, hs.cfg, hs.cur_vars, hs.min_clr_len, hs.delayed_len, hs.d_cur,
@@ -639,7 +636,7 @@ private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : B
     hs.lm, hs.nodup, hs.ll, hs.frok, hs.gu23, hmem'⟩
 
 /-- Framed FrameCalc WP soundness proof for `kissat_eliminate`. -/
-public theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
+private theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hDticks : Γ.Has "kissat_elim_delta_ticks" (elimDeltaTicksSpecWith F))
     (hNlog : Γ.Has "kissat_nlogpown" kissatNlogpownSpec)
     (hMul : Γ.Has "f64u_mul" f64uMulSpec)

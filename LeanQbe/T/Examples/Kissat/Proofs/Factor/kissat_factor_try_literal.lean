@@ -52,7 +52,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Factor
 open LeanQbe.T.Examples.Kissat.Src.Factor
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-private def tryLitPostRow0Expr (hp lmPtr scrPtr cap initLits : BitVec 64)
+private noncomputable def tryLitPostRow0Expr (hp lmPtr scrPtr cap initLits : BitVec 64)
     (sc f0 hdr_sz r0n : BitVec 32) (fticks : BitVec 64) : Expr Val Cont [Ty.bool] :=
   Expr.group (sig := [[i64]])
     (fun _ => Blocks.cons (fun p_39 =>
@@ -98,7 +98,7 @@ private def tryLitPostRow0Expr (hp lmPtr scrPtr cap initLits : BitVec 64)
          Expr.jump Js.fst (Arg.var p.fst, ()))
         (Expr.jump Js.fst (Arg.imm (t := i64) 0, ())))
 
-private def tryLitRow0PhaseExpr
+private noncomputable def tryLitRow0PhaseExpr
     (hp init_cv valPtr wvPtr arPtr stkPtr lmPtr scrPtr cap : BitVec 64)
     (sc f0 : BitVec 32) : Expr Val Cont [Ty.bool] :=
   Expr.group (sig := [[i64]])
@@ -144,7 +144,7 @@ private def tryLitRow0PhaseExpr
          cLet (OpCode.shl i64) (Arg.var ld, Arg.var p.fst, ()) fun p =>
          Expr.jump Js.fst (Arg.var p.fst, ())))
 
-private def tryLitCheckValExpr (hp init_cv cap : BitVec 64) (sc f0 : BitVec 32) :
+private noncomputable def tryLitCheckValExpr (hp init_cv cap : BitVec 64) (sc f0 : BitVec 32) :
     Expr Val Cont [Ty.bool] :=
   cLet (OpCode.add i64) (Arg.var hp, Arg.imm 64, ()) fun p_5 =>
   cLd i64 (Arg.var p_5.fst) fun ld_3 =>
@@ -168,7 +168,8 @@ private def tryLitCheckValExpr (hp init_cv cap : BitVec 64) (sc f0 : BitVec 32) 
   Expr.jnz (Arg.var p_16.fst) (Expr.ret (Arg.imm false, ()))
   (tryLitRow0PhaseExpr hp init_cv ld_3 ld_4 ld_6 ld_5 ld_7 ld_8 cap sc f0)
 
-private def tryLitBodySkel (a : Tup Val [i64, i32, i64]) : Expr Val Cont [Ty.bool] :=
+private noncomputable def tryLitBodySkel (a : Tup Val [i64, i32, i64]) :
+    Expr Val Cont [Ty.bool] :=
   cLet (OpCode.add i64) (Arg.var a.fst, Arg.imm 928, ()) fun p =>
   cLd i64 (Arg.var p.fst) fun ld =>
   Expr.call (as := [i64]) (bs := [i32]) "kissat_factor_steps_cap" (Arg.var ld, ()) fun p =>
@@ -186,35 +187,35 @@ private theorem tryLit_body_eq (a : Tup Val [i64, i32, i64]) :
     tryLitBodySkel a = kissat_factor_try_literal_body Val Cont a := by
   rfl
 
-private structure TryLitExitInv (F0 : CNF Nat) (F_cur : List (List Nat))
+private def TryLitExitInv (F0 : CNF Nat) (F_cur : List (List Nat))
     (h h_0 : FullHdr) (vs : ArrVals) (hp : BitVec 64) (sc : BitVec 32)
     (R : Mem 64 → Prop) (bump_bv step best_k : BitVec 32)
-    (h_e : FullHdr) (vs_e : ArrVals) (m' : Mem 64) : Prop where
-  is_ant : h_e = h.set_ant_sz h_e.ant_sz
-  hb : FactorHdrBounds h_e
-  hlen : ArrLensOk h_e factorTryLitArrs vs_e
-  hw : FactorWitnessInv F0 F_cur h_e vs_e
-  hnod : ArenaVarsNodup h_e.arena_len.toNat vs_e.arena
-  hmrk : MrkZero h_e vs_e
-  hdm : h_e.dense_mode ≠ 0#64
-  hlv : h_e.cur_level = 0#64
-  har_refs : ∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
-    r ∈ arenaClauseRefs vs_e.arena h_e.arena_len.toNat
-  hgu : vs_e.glue_used = vs.glue_used
-  hlmp : h_e.lit_mark = h_0.lit_mark
-  hscp : h_e.scratch_buf = h_0.scratch_buf
-  hscc : h_e.scratch_cap = h_0.scratch_cap
-  hstep1 : 1 ≤ step.toNat
-  hstep_sc : step.toNat ≤ sc.toNat
-  hblo : 4 * sc.toNat ≤ bump_bv.toNat
-  hbhi : bump_bv.toNat ≤ h_e.scratch_cap.toNat
-  hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat)
-  hcl : TryLitClearInv h_e vs_e 0 step.toNat
-  hmat : FactorBvaMatrixInv F_cur h_e vs_e step.toNat bump_bv.toNat
-  hlay : FactorBvaLayout h_e vs_e step.toNat
-  hm : (Eq (h_e.At hp) ⋆ ArrSet h_e factorTryLitArrs vs_e ⋆ R) m'
+    (h_e : FullHdr) (vs_e : ArrVals) (m' : Mem 64) : Prop :=
+  h_e = h.set_ant_sz h_e.ant_sz ∧
+  FactorHdrBounds h_e ∧
+  ArrLensOk h_e factorTryLitArrs vs_e ∧
+  FactorWitnessInv F0 F_cur h_e vs_e ∧
+  ArenaVarsNodup h_e.arena_len.toNat vs_e.arena ∧
+  MrkZero h_e vs_e ∧
+  h_e.dense_mode ≠ 0#64 ∧
+  h_e.cur_level = 0#64 ∧
+  (∀ r ∈ arenaClauseRefs vs.arena h.arena_len.toNat,
+    r ∈ arenaClauseRefs vs_e.arena h_e.arena_len.toNat) ∧
+  vs_e.glue_used = vs.glue_used ∧
+  h_e.lit_mark = h_0.lit_mark ∧
+  h_e.scratch_buf = h_0.scratch_buf ∧
+  h_e.scratch_cap = h_0.scratch_cap ∧
+  1 ≤ step.toNat ∧
+  step.toNat ≤ sc.toNat ∧
+  4 * sc.toNat ≤ bump_bv.toNat ∧
+  bump_bv.toNat ≤ h_e.scratch_cap.toNat ∧
+  (best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat)) ∧
+  TryLitClearInv h_e vs_e 0 step.toNat ∧
+  FactorBvaMatrixInv F_cur h_e vs_e step.toNat bump_bv.toNat ∧
+  FactorBvaLayout h_e vs_e step.toNat ∧
+  (Eq (h_e.At hp) ⋆ ArrSet h_e factorTryLitArrs vs_e ⋆ R) m'
 
-private abbrev tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
+private noncomputable def tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
     (sc bump_bv step best_k : BitVec 32) (best_red : BitVec 64)
     (par_off best_lit new_qn : BitVec 32)
     (Js Js_1 : Cont [i32, i32, i32, i32, i64]) : Expr Val Cont [Ty.bool] :=
@@ -260,6 +261,94 @@ private abbrev tryLitAfterFilterExpr (lmPtr scrPtr elimBound : BitVec 64)
             (fun Js_3 =>
               tryLitBestRedExpr elimBound step best_k p_100.fst best_red p_103.fst
                 p_104.fst Js_3.fst))))))
+
+private def TryLitBestRedJoinInv (step : BitVec 32) (m_5 : Mem 64) :
+    (BitVec 32 × BitVec 64) → Mem 64 → Prop :=
+  fun (bk', _) m'' =>
+    (bk' = 0#32 ∨ (1 ≤ bk'.toNat ∧ bk'.toNat < (step + 1#32).toNat)) ∧ m'' = m_5
+
+private theorem tryLitAfterFilter_raw_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    {lmPtr scrPtr elimBound : BitVec 64}
+    {sc bump_bv step best_k max_new best_lit new_qn : BitVec 32}
+    {best_red : BitVec 64} {lm1 : List (BitVec 8)} {sb_f : List (BitVec 32)}
+    {R_ls : Mem 64 → Prop} {m_f : Mem 64}
+    {Js Js_1 : Cont [i32, i32, i32, i32, i64]}
+    (hsc_le : sc.toNat ≤ 4096)
+    (hstep1 : 1 ≤ step.toNat) (hstep_lt : step.toNat < sc.toNat)
+    (hblo : 4 * sc.toNat ≤ bump_bv.toNat) (hbhi : bump_bv.toNat ≤ sb_f.length)
+    (hbk : best_k = 0#32 ∨ (1 ≤ best_k.toNat ∧ best_k.toNat < step.toNat))
+    (h_sb_lt64 : 4 * sb_f.length < 2 ^ 64)
+    (_h_lm_lt64 : lm1.length < 2 ^ 64)
+    (h_bl_lm : best_lit.toNat < lm1.length)
+    (hm_ls : (array (t := i8) lmPtr lm1 ⋆ array (t := i32) scrPtr sb_f ⋆ R_ls) m_f)
+    (hLt2 : ∀ (clr_lm : List (BitVec 8)) (m_clr : Mem 64),
+      clr_lm = lm1.set best_lit.toNat 0#8 →
+      clr_lm.length = lm1.length →
+      (array (t := i8) lmPtr clr_lm ⋆ array (t := i32) scrPtr sb_f ⋆ R_ls) m_clr →
+      Js (bump_bv, step, new_qn, best_k, best_red, ()) m_clr)
+    (hGe2 : 2 ≤ new_qn.toNat →
+      ∀ (pk_sb1 pk_sb2 pk_sb3 pk_sb4 : List (BitVec 32)) (bk' : BitVec 32)
+        (br' : BitVec 64) (m_5 : Mem 64),
+        pk_sb1 = sb_f.set step.toNat best_lit →
+        pk_sb1.length = sb_f.length →
+        pk_sb2 = pk_sb1.set (sc.toNat + step.toNat) bump_bv →
+        pk_sb2.length = pk_sb1.length →
+        pk_sb3 = pk_sb2.set (2 * sc.toNat + step.toNat) new_qn →
+        pk_sb3.length = pk_sb2.length →
+        pk_sb4 = pk_sb3.set (3 * sc.toNat + step.toNat) (bump_bv + max_new) →
+        pk_sb4.length = pk_sb3.length →
+        (bk' = 0#32 ∨ (1 ≤ bk'.toNat ∧ bk'.toNat < (step + 1#32).toNat)) →
+        (array (t := i8) lmPtr lm1 ⋆ array (t := i32) scrPtr pk_sb4 ⋆ R_ls) m_5 →
+        Js_1 ((bump_bv + max_new) + new_qn, step + 1#32, new_qn, bk', br', ()) m_5) :
+    wp Γ Q X (tryLitAfterFilterExpr lmPtr scrPtr elimBound sc bump_bv step best_k
+      best_red (bump_bv + max_new) best_lit new_qn Js Js_1) m_f := by
+  dsimp only [tryLitAfterFilterExpr, cLet, cLd, cSt]
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        rename_i m_clr clr_lm hclr_lm hclr_len hm_clr
+        exact hLt2 clr_lm m_clr hclr_lm hclr_len (by framecalc using hm_clr)
+    · ftactic =>
+        have hnqn_ge2 : 2 ≤ new_qn.toNat := by have := hc; simp at this; omega
+        have hstep_sb : step.toNat < sb_f.length := by omega
+        have hidx1 : (1#32 * sc + step).toNat = 1 * sc.toNat + step.toNat := by
+          simpa [BitVec.ofNat_toNat] using
+            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 1) (s := step.toNat)
+              hsc_le (by decide) (by omega)
+        have hidx1' : (sc + step).toNat = sc.toNat + step.toNat := by simpa using hidx1
+        have hidx2 : (2#32 * sc + step).toNat = 2 * sc.toNat + step.toNat := by
+          simpa [BitVec.ofNat_toNat] using
+            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 2) (s := step.toNat)
+              hsc_le (by decide) (by omega)
+        have hidx3 : (3#32 * sc + step).toNat = 3 * sc.toNat + step.toNat := by
+          simpa [BitVec.ofNat_toNat] using
+            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 3) (s := step.toNat)
+              hsc_le (by decide) (by omega)
+        have h_1sc_sb : (sc + step).toNat < sb_f.length := by rw [hidx1']; omega
+        have h_2sc_sb : (2#32 * sc + step).toNat < sb_f.length := by rw [hidx2]; omega
+        have h_3sc_sb : (3#32 * sc + step).toNat < sb_f.length := by rw [hidx3]; omega
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              rename_i _ pk_sb1 hpk_sb1 hl1 _ _ pk_sb2 hpk_sb2 hl2 _ _ pk_sb3
+                hpk_sb3 hl3 _ m_5 pk_sb4 hpk_sb4 hl4 hm_5
+              have hm_5' : (array (t := i8) lmPtr lm1 ⋆
+                  array (t := i32) scrPtr pk_sb4 ⋆ R_ls) m_5 := by
+                framecalc using hm_5
+              clear hm_ls hm_5
+              apply wp_join_state (α := BitVec 32 × BitVec 64)
+                (fun (bk', br') => (bk', br', ()))
+                (TryLitBestRedJoinInv step m_5)
+              · rintro Js_3 ⟨bk', br'⟩ m'' ⟨hbk', rfl⟩
+                rw [Blocks.get_here]
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      exact hGe2 hnqn_ge2 pk_sb1 pk_sb2 pk_sb3 pk_sb4 bk' br' m_5
+                        hpk_sb1 hl1 hpk_sb2 hl2 hpk_sb3 hl3 hpk_sb4 hl4 hbk' hm_5'
+              · intro Js_3 hJs_3
+                exact tryLitBestRed_wp hstep1 (by have := sc.isLt; omega) hbk
+                  (fun bk br hbk' => hJs_3 (bk, br) m_5 ⟨hbk', rfl⟩)
 
 private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -385,241 +474,181 @@ private theorem tryLitAfterFilter_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   unfold dimacsBound at hmv_lt hsc_lt
   have hsb_f_len : vs_f.scratch_buf.length = h_f.scratch_cap.toNat :=
     hlen_f .scratch_buf (by decide)
-  have hlm_f_len : vs_f.lit_mark.length = 2 * h_f.max_vars.toNat := hlen_f .lit_mark (by decide)
-  have h_sb_lt64 : 4 * vs_f.scratch_buf.length < 2 ^ 64 := by omega
-  have h_lm_lt64 : vs_f.lit_mark.length < 2 ^ 64 := by omega
-  have h_bl_lm : best_lit.toNat < vs_f.lit_mark.length := by
-    rw [hlm_f_len]; have := hb_f.cur_vars_le; omega
-  rw [tryLit_split_clear_eq] at hm_f
-  rw [h_lm_sf, h_sc_sf]
-  dsimp only [tryLitAfterFilterExpr, cLet, cLd, cSt]
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        rename_i clr_lm hclr_lm hclr_len lm1_pk hlm1_pk _ hm_clr
-        let vs_clr := vs_f.set .lit_mark clr_lm
-        have hclr_len' : clr_lm.length = 2 * h_f.max_vars.toNat := by
-          simpa [arrset_simp, hlm1_len, hlm_p_len,
-            show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl] using hclr_len
-        have hlen_clr : ArrLensOk h_f factorTryLitArrs vs_clr :=
-          tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hclr_len') hlen_f
-        have hw_clr : FactorWitnessInv F0 F_cur h_f vs_clr :=
-          tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-        have hmrk_clr : MrkZero h_f vs_clr := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
-        have hmat_clr : FactorBvaMatrixInv F_cur h_f vs_clr step.toNat bump_bv.toNat :=
-          tryLit_bvaMatrix_congr rfl rfl rfl rfl rfl hmat_f
-        have hlay_clr : FactorBvaLayout h_f vs_clr step.toNat :=
-          tryLit_bvaLayout_congr rfl rfl hlay_f
-        have hcl_clr : TryLitClearInv h_f vs_clr 0 step.toNat := by
-          have hlm_p_f : vs_p.lit_mark.length = 2 * h_f.max_vars.toNat := by
-            rw [show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl]; exact hlm_p_len
-          have hraw := tryLitClearInv_set_zero hb_f (by simpa [vs_f0, arrset_simp] using hlm_p_f)
-            (by rw [hcv_nat]; exact hbest_lt) hcnt_f0
-          have hclr_eq : clr_lm = vs_p.lit_mark.set best_lit.toNat 0#8 := by
-            simpa [arrset_simp, List.set_set] using hclr_lm
-          simpa [vs_clr, vs_f, vs_f0, arrset_simp, hclr_eq] using hraw
-        refine hJs bump_bv step new_qn best_k best_red h_f vs_clr _
-          ⟨h_is_ant_f, hb_f, hlen_clr, hw_clr, hnod_f, hmrk_clr, hdm_f, hlv_f, har_f, hgu_f,
-            hlmp_f, hscp_f, hscc_f, hstep1, by omega, hblo, by omega, hbk, hcl_clr, hmat_clr,
-            hlay_clr, ?_⟩
-        rw [tryLit_split_clear_eq]
-        have hrest : ArrSet h_f tryLitClearRest vs_clr = ArrSet h_f tryLitClearRest vs_f :=
-          ArrSet.congr_vals (fun a ha => by
-            rcases a <;> first
-              | exact absurd ha (by decide)
-              | (dsimp only [vs_clr, vs_f, ArrVals.set, ArrVals.get]; try rfl))
-        rw [hrest]
-        dsimp only [vs_clr, vs_f, ArrVals.set, tryLitClearRest, tryLitClearArrs] at hm_clr ⊢
-        simpa only [lm1, hlm1_pk, sep_assoc] using hm_clr
-    · ftactic =>
-        have hnqn_ge2 : 2 ≤ new_qn.toNat := by have := hc; simp at this; omega
-        have hstep_sb : step.toNat < vs_f.scratch_buf.length := by rw [hsb_f_len]; omega
-        have hidx1 : (1#32 * sc + step).toNat = 1 * sc.toNat + step.toNat := by
-          simpa [BitVec.ofNat_toNat] using
-            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 1) (s := step.toNat)
-              hsc_le (by decide) (by omega)
-        have hidx1' : (sc + step).toNat = sc.toNat + step.toNat := by
-          simpa using hidx1
-        have hidx2 : (2#32 * sc + step).toNat = 2 * sc.toNat + step.toNat := by
-          simpa [BitVec.ofNat_toNat] using
-            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 2) (s := step.toNat)
-              hsc_le (by decide) (by omega)
-        have hidx3 : (3#32 * sc + step).toNat = 3 * sc.toNat + step.toNat := by
-          simpa [BitVec.ofNat_toNat] using
-            tryLit_bv32_idx_mul_props (sc := sc.toNat) (k := 3) (s := step.toNat)
-              hsc_le (by decide) (by omega)
-        have h_1sc_sb : (sc + step).toNat < vs_f.scratch_buf.length := by
-          rw [hidx1', hsb_f_len]; omega
-        have h_2sc_sb : (2#32 * sc + step).toNat < vs_f.scratch_buf.length := by
-          rw [hidx2, hsb_f_len]; omega
-        have h_3sc_sb : (3#32 * sc + step).toNat < vs_f.scratch_buf.length := by
-          rw [hidx3, hsb_f_len]; omega
-        have hstep1_eq : (step + 1#32).toNat = step.toNat + 1 := by
-          rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by have := sc.isLt; omega)]
-        dsimp only [ArrVals.set, tryLitClearRest, tryLitClearArrs] at hm_f
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              rename_i _ _ pk_sb1 hpk_sb1 hl1 _ _ pk_sb2 hpk_sb2 hl2 _ _ pk_sb3
-                hpk_sb3 hl3 _ m_5 pk_sb4 hpk_sb4 hl4 hm_5
-              let par_off := bump_bv + max_new
-              have hnext_bump : (par_off + new_qn).toNat = bump_bv.toNat + max_new.toNat +
-                  new_qn.toNat := by
-                have hc_sum : bump_bv.toNat + max_new.toNat + new_qn.toNat ≤
-                    h_s.scratch_cap.toNat := by omega
-                have hcap32 : h_s.scratch_cap.toNat < 2 ^ 32 := by
-                  have := hb_s.scratch_cap_lt; unfold dimacsBound at this; omega
-                rw [BitVec.toNat_add, hpar_eq, Nat.mod_eq_of_lt (by omega)]
-              let vs_next := vs_f.set .scratch_buf pk_sb4
-              have hm_next : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs vs_next ⋆ R) m_5 := by
-                rw [tryLit_split_clear_eq]
-                have har_congr : ∀ lm_x, ArrSet h_f
-                    (List.filter (fun t => !decide (t ∈ [.lit_mark, .scratch_buf]))
-                      factorTryLitArrs)
-                    { vs_p with lit_mark := lm_x, scratch_buf := sb_f } =
-                    ArrSet h_f tryLitClearRest vs_f := fun lm_x =>
-                  ArrSet.congr_vals (fun a ha => by
-                    rcases a <;> first
-                      | exact absurd ha (by decide)
-                      | (dsimp only [vs_f, ArrVals.set, ArrVals.get]; try rfl))
-                have hrest : ArrSet h_f tryLitClearRest vs_next =
-                    ArrSet h_f tryLitClearRest vs_f :=
-                  ArrSet.congr_vals (fun a ha => by
-                    rcases a <;> first
-                      | exact absurd ha (by decide)
-                      | (dsimp only [vs_next, ArrVals.set, ArrVals.get]; try rfl))
-                rw [hrest]
-                dsimp only [ArrVals.set] at hm_5
-                rw [har_congr] at hm_5
-                dsimp only [vs_next, vs_f, lm1, ArrVals.set, tryLitClearRest,
-                  tryLitClearArrs] at hm_5 ⊢
-                sym => framecalc
-              have hpk4_len : pk_sb4.length = h_f.scratch_cap.toNat :=
-                hl4.trans (hl3.trans (hl2.trans (hl1.trans hsb_f_len)))
-              have hpk3_len : pk_sb3.length = h_f.scratch_cap.toNat :=
-                hl3.trans (hl2.trans (hl1.trans hsb_f_len))
-              have hpk2_len : pk_sb2.length = h_f.scratch_cap.toNat :=
-                hl2.trans (hl1.trans hsb_f_len)
-              have hpk1_len : pk_sb1.length = h_f.scratch_cap.toNat := hl1.trans hsb_f_len
-              have hlen_next : ArrLensOk h_f factorTryLitArrs vs_next :=
-                tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hpk4_len) hlen_f
-              have hw_next : FactorWitnessInv F0 F_cur h_f vs_next :=
-                tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                  rfl rfl rfl rfl
-              have hnod_next : ArenaVarsNodup h_f.arena_len.toNat vs_next.arena := hnod_f
-              have hmrk_next : MrkZero h_f vs_next := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
-              have hsb_next_pres : ∀ idx < bump_bv.toNat, idx ≠ step.toNat →
-                  idx ≠ factorStepsCap h_s.scratch_cap.toNat + step.toNat →
-                  idx ≠ 2 * factorStepsCap h_s.scratch_cap.toNat + step.toNat →
-                  idx ≠ 3 * factorStepsCap h_s.scratch_cap.toNat + step.toNat →
-                  pk_sb4[idx]? = vs_p.scratch_buf[idx]? := by
-                intro idx hbi hn0 hn1 hn2 hn3
-                rw [hsc_s] at hn1 hn2 hn3
-                rw [hpk_sb4, List.getElem?_set_ne (by omega),
-                  hpk_sb3, List.getElem?_set_ne (by omega),
-                  hpk_sb2, List.getElem?_set_ne (by omega),
-                  hpk_sb1, List.getElem?_set_ne (by omega)]
-                exact hsb_below idx hbi
-              have hsb_next_hi : ∀ idx, bump_bv.toNat ≤ idx →
-                  idx < bump_bv.toNat + max_new.toNat + max_new.toNat →
-                  pk_sb4[idx]? = sb_f[idx]? := by
-                intro idx hlo hhi
-                rw [hpk_sb4, List.getElem?_set_ne (by omega),
-                  hpk_sb3, List.getElem?_set_ne (by omega),
-                  hpk_sb2, List.getElem?_set_ne (by omega),
-                  hpk_sb1, List.getElem?_set_ne (by omega)]; rfl
-              have h1_lt : sc.toNat + step.toNat < pk_sb1.length := by
-                rw [hpk1_len, hsc_fs]; omega
-              have h2_lt : 2 * sc.toNat + step.toNat < pk_sb2.length := by
-                rw [hpk2_len, hsc_fs]; omega
-              have h3_lt : 3 * sc.toNat + step.toNat < pk_sb3.length := by
-                rw [hpk3_len, hsc_fs]; omega
-              have hpar_bv : bump_bv + max_new =
-                  BitVec.ofNat 32 (bump_bv.toNat + max_new.toNat) := by
-                have hlim : bump_bv.toNat + max_new.toNat < 2 ^ 32 := by
-                  have := hb_s.scratch_cap_lt; unfold dimacsBound at this; omega
-                exact BitVec.eq_of_toNat_eq
-                  (by rw [hpar_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlim])
-              have hp0 : pk_sb4[step.toNat]? = some best_lit := by
-                rw [hpk_sb4, List.getElem?_set_ne (by omega),
-                  hpk_sb3, List.getElem?_set_ne (by omega),
-                  hpk_sb2, List.getElem?_set_ne (by omega),
-                  hpk_sb1, List.getElem?_set_self hstep_sb]
-              have hp1 : pk_sb4[factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
-                  some (BitVec.ofNat 32 bump_bv.toNat) := by
-                rw [hsc_s, hpk_sb4, List.getElem?_set_ne (by omega),
-                  hpk_sb3, List.getElem?_set_ne (by omega),
-                  hpk_sb2, List.getElem?_set_self h1_lt]
-                exact congrArg some (BitVec.eq_of_toNat_eq
-                  (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt bump_bv.isLt]))
-              have hp2 : pk_sb4[2 * factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
-                  some (BitVec.ofNat 32 new_qn.toNat) := by
-                rw [hsc_s, hpk_sb4, List.getElem?_set_ne (by omega),
-                  hpk_sb3, List.getElem?_set_self h2_lt]
-                exact congrArg some (BitVec.eq_of_toNat_eq
-                  (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt new_qn.isLt]))
-              have hp3 : pk_sb4[3 * factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
-                  some (BitVec.ofNat 32 (bump_bv.toNat + max_new.toNat)) := by
-                rw [hsc_s, hpk_sb4, List.getElem?_set_self h3_lt]
-                exact congrArg some hpar_bv
-              have hcv_f : h_f.cur_vars = h_s.cur_vars := by rw [h_is_f]; rfl
-              have hsc_cap_f : h_f.scratch_cap = h_s.scratch_cap := by rw [h_is_f]; rfl
-              have ⟨hmat_raw, hlay_raw⟩ := tryLit_bvaMatrix_step
-                (F_cur := F_cur) (h := h_s) (vs := vs_p)
-                (step := step.toNat) (bump := bump_bv.toNat) (max_new := max_new.toNat)
-                (new_qn := new_qn.toNat) (best_lit := best_lit) (sb_f := sb_f) (sb' := pk_sb4)
-                hmat_p hlay_p (by rw [hsc_s]; exact hstep_lt) hbump2_le hnqn_ge2 hnqn_le
-                (by simpa only [hcur_qn_nat] using hcur_le) hbest_lt hb_s hnm
-                hsb_next_pres hsb_next_hi hp0 hp1 hp2 hp3
-              have hmat_next : FactorBvaMatrixInv F_cur h_f vs_next (step.toNat + 1)
-                  (par_off + new_qn).toNat := by
-                rw [hnext_bump]
-                exact tryLit_bvaMatrix_congr hsc_cap_f hcv_f
-                  (by rw [h_is_f]; rfl) rfl rfl hmat_raw
-              have hlay_next : FactorBvaLayout h_f vs_next (step.toNat + 1) :=
-                tryLit_bvaLayout_congr hsc_cap_f rfl hlay_raw
-              have hcnt_raw := tryLitCountedInv_step hb_s hlm_p_len
-                hbest_lt (fun r hr => hsb_next_pres r (by omega) (by omega)
-                  (by rw [hsc_s]; omega) (by rw [hsc_s]; omega) (by rw [hsc_s]; omega))
-                hp0 hcnt_p
-              have hcnt_next : TryLitCountedInv h_f vs_next (step.toNat + 1) :=
-                tryLitCountedInv_congr_scan (vs' := vs_next) hcv_f (by rw [h_is_f]; rfl)
-                  (fun _ _ => by simp [vs_next, vs_f, arrset_simp])
-                  (by simp [vs_next, vs_f, arrset_simp, lm1]) hcnt_raw
-              have hcl_next : TryLitClearInv h_f vs_next 0 (step.toNat + 1) :=
-                tryLitClearInv_of_counted hb_f hcnt_next
-              have hcur_next : new_qn =
-                  vs_next.scratch_buf[2 * sc.toNat + ((step + 1#32).toNat - 1)]?.getD 0#32 := by
-                rw [hstep1_eq, Nat.add_sub_cancel]
-                change new_qn = pk_sb4[2 * sc.toNat + step.toNat]?.getD 0#32
-                rw [← hsc_s, hp2]
-                simp [Option.getD]
-              apply wp_join_state (α := BitVec 32 × BitVec 64)
-                (fun (bk', br') => (bk', br', ()))
-                (fun (bk', _) m'' =>
-                  (bk' = 0#32 ∨ (1 ≤ bk'.toNat ∧ bk'.toNat < (step + 1#32).toNat)) ∧ m'' = m_5)
-              · rintro Js_3 ⟨bk', br'⟩ m'' ⟨hbk', rfl⟩
-                rw [Blocks.get_here]
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      exact hJs1 (par_off + new_qn) (step + 1#32) new_qn bk' br' h_f vs_next m_5
-                        (by simp only [hstep1_eq]; omega) hcur_next
-                        (by rw [hstep1_eq]; exact hcnt_next)
-                        ⟨h_is_ant_f, hb_f, hlen_next, hw_next, hnod_next, hmrk_next, hdm_f, hlv_f,
-                          har_f, hgu_f, hlmp_f, hscp_f, hscc_f, by rw [hstep1_eq]; omega,
-                          by rw [hstep1_eq]; omega, by rw [hnext_bump]; omega,
-                          by rw [hnext_bump]; omega, hbk',
-                          by rw [hstep1_eq]; exact hcl_next,
-                          by rw [hstep1_eq]; exact hmat_next,
-                          by rw [hstep1_eq]; exact hlay_next, hm_next⟩
-              · intro Js_3 hJs_3
-                clear hm_f hm_5 hm_next hmat_p hmat_raw hmat_next hlay_p hlay_raw hlay_next hnm
-                exact tryLitBestRed_wp hstep1 (by have := sc.isLt; omega) hbk
-                  (fun bk br hbk' => hJs_3 (bk, br) m_5 ⟨hbk', rfl⟩)
+  have h_bl_lm : best_lit.toNat < lm1.length := by
+    rw [hlm1_len]; have := hb_s.cur_vars_le; have := hb_s.max_vars_lt
+    unfold dimacsBound at this; omega
+  have hm_ls : (array (t := i8) h_s.lit_mark lm1 ⋆ array (t := i32) h_s.scratch_buf sb_f ⋆
+      (Eq (h_f.At hp) ⋆ ArrSet h_f tryLitClearRest vs_f ⋆ R)) m_f := by
+    have hm_f' : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs vs_f ⋆ R) m_f := hm_f
+    rw [tryLit_split_clear_eq] at hm_f'
+    change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark lm1 ⋆
+      (array (t := i32) h_f.scratch_buf sb_f ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_f at hm_f'
+    rw [h_lm_sf, h_sc_sf]
+    framecalc using hm_f'
+  clear hm_f
+  have hmv_s := hb_s.max_vars_lt; unfold dimacsBound at hmv_s
+  refine tryLitAfterFilter_raw_wp hsc_le hstep1 hstep_lt hblo
+    (by rw [hsb_len]; exact hbhi) hbk
+    (by rw [hsb_len, ← hsc_fs]; omega) (by rw [hlm1_len]; omega) h_bl_lm hm_ls
+    (fun clr_lm m_clr hclr_lm hclr_len hm_clr => ?_)
+    (fun hnqn_ge2 pk_sb1 pk_sb2 pk_sb3 pk_sb4 bk' br' m_5
+        hpk_sb1 hl1 hpk_sb2 hl2 hpk_sb3 hl3 hpk_sb4 hl4 hbk' hm_5 => ?_)
+  · clear hm_ls
+    let vs_clr := vs_f.set .lit_mark clr_lm
+    have hclr_len' : clr_lm.length = 2 * h_f.max_vars.toNat := by
+      rw [hclr_len, hlm1_len, show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl]
+    have hlen_clr : ArrLensOk h_f factorTryLitArrs vs_clr :=
+      tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hclr_len') hlen_f
+    have hw_clr : FactorWitnessInv F0 F_cur h_f vs_clr :=
+      tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    have hmrk_clr : MrkZero h_f vs_clr := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
+    have hmat_clr : FactorBvaMatrixInv F_cur h_f vs_clr step.toNat bump_bv.toNat :=
+      tryLit_bvaMatrix_congr rfl rfl rfl rfl rfl hmat_f
+    have hlay_clr : FactorBvaLayout h_f vs_clr step.toNat :=
+      tryLit_bvaLayout_congr rfl rfl hlay_f
+    have hcl_clr : TryLitClearInv h_f vs_clr 0 step.toNat := by
+      have hlm_p_f : vs_p.lit_mark.length = 2 * h_f.max_vars.toNat := by
+        rw [show h_f.max_vars = h_s.max_vars from by rw [h_is_f]; rfl]; exact hlm_p_len
+      have hraw := tryLitClearInv_set_zero hb_f (by simpa [vs_f0, arrset_simp] using hlm_p_f)
+        (by rw [hcv_nat]; exact hbest_lt) hcnt_f0
+      have hclr_eq : clr_lm = vs_p.lit_mark.set best_lit.toNat 0#8 := by
+        simpa [lm1, List.set_set] using hclr_lm
+      simpa [vs_clr, vs_f, vs_f0, arrset_simp, hclr_eq] using hraw
+    refine hJs bump_bv step new_qn best_k best_red h_f vs_clr m_clr
+      ⟨h_is_ant_f, hb_f, hlen_clr, hw_clr, hnod_f, hmrk_clr, hdm_f, hlv_f, har_f, hgu_f,
+        hlmp_f, hscp_f, hscc_f, hstep1, by omega, hblo, by omega, hbk, hcl_clr, hmat_clr,
+        hlay_clr, ?_⟩
+    rw [tryLit_split_clear_eq]
+    have hrest : ArrSet h_f tryLitClearRest vs_clr = ArrSet h_f tryLitClearRest vs_f :=
+      ArrSet.set_of_not_mem (a := .lit_mark) (by decide) clr_lm
+    rw [hrest]
+    rw [h_lm_sf, h_sc_sf] at hm_clr
+    change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark clr_lm ⋆
+      (array (t := i32) h_f.scratch_buf sb_f ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_clr
+    framecalc using hm_clr
+  · clear hm_ls
+    have hstep_sb : step.toNat < sb_f.length := by rw [hsb_len]; omega
+    have hstep1_eq : (step + 1#32).toNat = step.toNat + 1 := by
+      rw [BitVec.toNat_add, show (1#32).toNat = 1 from rfl,
+        Nat.mod_eq_of_lt (by have := sc.isLt; omega)]
+    let par_off := bump_bv + max_new
+    have hnext_bump : (par_off + new_qn).toNat = bump_bv.toNat + max_new.toNat +
+        new_qn.toNat := by
+      have hcap32 : h_s.scratch_cap.toNat < 2 ^ 32 := by
+        have := hb_s.scratch_cap_lt; unfold dimacsBound at this; omega
+      rw [BitVec.toNat_add, hpar_eq, Nat.mod_eq_of_lt (by omega)]
+    let vs_next := vs_f.set .scratch_buf pk_sb4
+    have hm_next : (Eq (h_f.At hp) ⋆ ArrSet h_f factorTryLitArrs vs_next ⋆ R) m_5 := by
+      rw [tryLit_split_clear_eq]
+      have hrest : ArrSet h_f tryLitClearRest vs_next = ArrSet h_f tryLitClearRest vs_f :=
+        ArrSet.set_of_not_mem (a := .scratch_buf) (by decide) pk_sb4
+      rw [hrest]
+      rw [h_lm_sf, h_sc_sf] at hm_5
+      change (Eq (h_f.At hp) ⋆ (array (t := i8) h_f.lit_mark lm1 ⋆
+        (array (t := i32) h_f.scratch_buf pk_sb4 ⋆ ArrSet h_f tryLitClearRest vs_f)) ⋆ R) m_5
+      framecalc using hm_5
+    have hpk1_len : pk_sb1.length = h_f.scratch_cap.toNat := hl1.trans hsb_f_len
+    have hpk2_len : pk_sb2.length = h_f.scratch_cap.toNat := hl2.trans hpk1_len
+    have hpk3_len : pk_sb3.length = h_f.scratch_cap.toNat := hl3.trans hpk2_len
+    have hpk4_len : pk_sb4.length = h_f.scratch_cap.toNat := hl4.trans hpk3_len
+    have hlen_next : ArrLensOk h_f factorTryLitArrs vs_next :=
+      tryLit_arrLensOk_set (by simp only [arrset_simp]; exact hpk4_len) hlen_f
+    have hw_next : FactorWitnessInv F0 F_cur h_f vs_next :=
+      tryLit_witnessInv_congr_ws hw_f hlv_f rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+    have hnod_next : ArenaVarsNodup h_f.arena_len.toNat vs_next.arena := hnod_f
+    have hmrk_next : MrkZero h_f vs_next := tryLit_mrkZero_of_eq_arr rfl rfl hmrk_f
+    have hsb_next_pres : ∀ idx < bump_bv.toNat, idx ≠ step.toNat →
+        idx ≠ factorStepsCap h_s.scratch_cap.toNat + step.toNat →
+        idx ≠ 2 * factorStepsCap h_s.scratch_cap.toNat + step.toNat →
+        idx ≠ 3 * factorStepsCap h_s.scratch_cap.toNat + step.toNat →
+        pk_sb4[idx]? = vs_p.scratch_buf[idx]? := by
+      intro idx hbi hn0 hn1 hn2 hn3
+      rw [hsc_s] at hn1 hn2 hn3
+      rw [hpk_sb4, List.getElem?_set_ne (by omega),
+        hpk_sb3, List.getElem?_set_ne (by omega),
+        hpk_sb2, List.getElem?_set_ne (by omega),
+        hpk_sb1, List.getElem?_set_ne (by omega)]
+      exact hsb_below idx hbi
+    have hsb_next_hi : ∀ idx, bump_bv.toNat ≤ idx →
+        idx < bump_bv.toNat + max_new.toNat + max_new.toNat →
+        pk_sb4[idx]? = sb_f[idx]? := by
+      intro idx _hlo _hhi
+      rw [hpk_sb4, List.getElem?_set_ne (by omega),
+        hpk_sb3, List.getElem?_set_ne (by omega),
+        hpk_sb2, List.getElem?_set_ne (by omega),
+        hpk_sb1, List.getElem?_set_ne (by omega)]
+    have h1_lt : sc.toNat + step.toNat < pk_sb1.length := by rw [hpk1_len, hsc_fs]; omega
+    have h2_lt : 2 * sc.toNat + step.toNat < pk_sb2.length := by rw [hpk2_len, hsc_fs]; omega
+    have h3_lt : 3 * sc.toNat + step.toNat < pk_sb3.length := by rw [hpk3_len, hsc_fs]; omega
+    have hpar_bv : bump_bv + max_new = BitVec.ofNat 32 (bump_bv.toNat + max_new.toNat) := by
+      have hlim : bump_bv.toNat + max_new.toNat < 2 ^ 32 := by
+        have := hb_s.scratch_cap_lt; unfold dimacsBound at this; omega
+      exact BitVec.eq_of_toNat_eq (by rw [hpar_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlim])
+    have hp0 : pk_sb4[step.toNat]? = some best_lit := by
+      rw [hpk_sb4, List.getElem?_set_ne (by omega),
+        hpk_sb3, List.getElem?_set_ne (by omega),
+        hpk_sb2, List.getElem?_set_ne (by omega),
+        hpk_sb1, List.getElem?_set_self hstep_sb]
+    have hp1 : pk_sb4[factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
+        some (BitVec.ofNat 32 bump_bv.toNat) := by
+      rw [hsc_s, hpk_sb4, List.getElem?_set_ne (by omega),
+        hpk_sb3, List.getElem?_set_ne (by omega),
+        hpk_sb2, List.getElem?_set_self h1_lt]
+      exact congrArg some (BitVec.eq_of_toNat_eq
+        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt bump_bv.isLt]))
+    have hp2 : pk_sb4[2 * factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
+        some (BitVec.ofNat 32 new_qn.toNat) := by
+      rw [hsc_s, hpk_sb4, List.getElem?_set_ne (by omega),
+        hpk_sb3, List.getElem?_set_self h2_lt]
+      exact congrArg some (BitVec.eq_of_toNat_eq
+        (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt new_qn.isLt]))
+    have hp3 : pk_sb4[3 * factorStepsCap h_s.scratch_cap.toNat + step.toNat]? =
+        some (BitVec.ofNat 32 (bump_bv.toNat + max_new.toNat)) := by
+      rw [hsc_s, hpk_sb4, List.getElem?_set_self h3_lt]
+      exact congrArg some hpar_bv
+    have hcv_f : h_f.cur_vars = h_s.cur_vars := by rw [h_is_f]; rfl
+    have hsc_cap_f : h_f.scratch_cap = h_s.scratch_cap := by rw [h_is_f]; rfl
+    have ⟨hmat_raw, hlay_raw⟩ := tryLit_bvaMatrix_step
+      (F_cur := F_cur) (h := h_s) (vs := vs_p)
+      (step := step.toNat) (bump := bump_bv.toNat) (max_new := max_new.toNat)
+      (new_qn := new_qn.toNat) (best_lit := best_lit) (sb_f := sb_f) (sb' := pk_sb4)
+      hmat_p hlay_p (by rw [hsc_s]; exact hstep_lt) hbump2_le hnqn_ge2 hnqn_le
+      (by simpa only [hcur_qn_nat] using hcur_le) hbest_lt hb_s hnm
+      hsb_next_pres hsb_next_hi hp0 hp1 hp2 hp3
+    have hmat_next : FactorBvaMatrixInv F_cur h_f vs_next (step.toNat + 1)
+        (par_off + new_qn).toNat := by
+      rw [hnext_bump]
+      exact tryLit_bvaMatrix_congr hsc_cap_f hcv_f (by rw [h_is_f]; rfl) rfl rfl hmat_raw
+    have hlay_next : FactorBvaLayout h_f vs_next (step.toNat + 1) :=
+      tryLit_bvaLayout_congr hsc_cap_f rfl hlay_raw
+    have hcnt_raw := tryLitCountedInv_step hb_s hlm_p_len
+      hbest_lt (fun r hr => hsb_next_pres r (by omega) (by omega)
+        (by rw [hsc_s]; omega) (by rw [hsc_s]; omega) (by rw [hsc_s]; omega))
+      hp0 hcnt_p
+    have hcnt_next : TryLitCountedInv h_f vs_next (step.toNat + 1) :=
+      tryLitCountedInv_congr_scan (vs' := vs_next) hcv_f (by rw [h_is_f]; rfl)
+        (fun _ _ => by simp [vs_next, vs_f, arrset_simp])
+        (by simp [vs_next, vs_f, arrset_simp, lm1]) hcnt_raw
+    have hcl_next : TryLitClearInv h_f vs_next 0 (step.toNat + 1) :=
+      tryLitClearInv_of_counted hb_f hcnt_next
+    have hcur_next : new_qn =
+        vs_next.scratch_buf[2 * sc.toNat + ((step + 1#32).toNat - 1)]?.getD 0#32 := by
+      rw [hstep1_eq, Nat.add_sub_cancel]
+      change new_qn = pk_sb4[2 * sc.toNat + step.toNat]?.getD 0#32
+      rw [← hsc_s, hp2]
+      simp [Option.getD]
+    exact hJs1 (par_off + new_qn) (step + 1#32) new_qn bk' br' h_f vs_next m_5
+      (by simp only [hstep1_eq]; omega) hcur_next
+      (by rw [hstep1_eq]; exact hcnt_next)
+      ⟨h_is_ant_f, hb_f, hlen_next, hw_next, hnod_next, hmrk_next, hdm_f, hlv_f,
+        har_f, hgu_f, hlmp_f, hscp_f, hscc_f, by rw [hstep1_eq]; omega,
+        by rw [hstep1_eq]; omega, by rw [hnext_bump]; omega,
+        by rw [hnext_bump]; omega, hbk',
+        by rw [hstep1_eq]; exact hcl_next,
+        by rw [hstep1_eq]; exact hmat_next,
+        by rw [hstep1_eq]; exact hlay_next, hm_next⟩
 
-private abbrev tryLitPickPostExpr (hp elimBound lmPtr scrPtr cap : BitVec 64)
+private noncomputable def tryLitPickPostExpr (hp elimBound lmPtr scrPtr cap : BitVec 64)
     (sc bump_bv step cur_qn best_k : BitVec 32) (best_red : BitVec 64)
     (row_off best_lit : BitVec 32) (Js Js_1 : Cont [i32, i32, i32, i32, i64]) :
     Expr Val Cont [Ty.bool] :=
@@ -777,8 +806,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                         rw [tryLit_split_clear_eq]
                         have hrest : ArrSet h_s tryLitClearRest vs_m =
                             ArrSet h_s tryLitClearRest vs_p :=
-                          ArrSet.congr_vals (fun a ha => by
-                            cases a <;> first | exact absurd ha (by decide) | rfl)
+                          ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm1
                         rw [hrest]
                         dsimp only [vs_m, ArrVals.set]
                         simpa only [sep_assoc] using hm_m
@@ -798,9 +826,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                           ⟨F_cur, h_s, vs_m, step.toNat, bump_bv.toNat,
                             (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
                               factorTryLitArrs) vs_m ⋆ R),
-                            hb_s, tryLit_arrLensOk_mono (fun a ha => by
-                              cases a <;> first | exact absurd ha (by decide) | exact (by decide))
-                              hlen_m,
+                            hb_s, tryLit_arrLensOk_mono (by decide) hlen_m,
                             hw_p.arena, hw_p.watches, hnod_e, hlv_e, hdm_e,
                             (by rw [hsc_e]; exact hsc_pos), hstep1, (by rw [hsc_e]; exact hstep_lt),
                             h_ro_nat.symm, h_qn_nat.symm, rfl, (by rw [hpar_eq]; omega),
@@ -827,8 +853,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                             ArrSet h_s (List.filter (fun t => !decide (t ∈ factorFilterRowArrs))
                               factorTryLitArrs) vs_m := by
                           rw [ArrSet.congr_hdr (FullHdr.CfgEq.symm h_cfg_f)]
-                          exact ArrSet.congr_vals (fun a ha => by
-                            cases a <;> first | exact absurd ha (by decide) | rfl)
+                          exact ArrSet.set_of_not_mem (a := .scratch_buf) (by decide) sb_f
                         rw [hr]
                         simpa only [vs_f, sep_assoc] using hm_f
                       have hcur_le : new_qn.toNat ≤
@@ -866,7 +891,7 @@ private theorem tryLitPickPost_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 rw [harith.1, hcap32_nat]
                 omega
 
-private abbrev tryLitStepBodyExpr (hp initLits elimBound lmPtr scrPtr cap : BitVec 64)
+private noncomputable def tryLitStepBodyExpr (hp initLits elimBound lmPtr scrPtr cap : BitVec 64)
     (sc f0 bump_bv step cur_qn best_k : BitVec 32) (best_red : BitVec 64)
     (row_off : BitVec 32) (Js Js_1 : Cont [i32, i32, i32, i32, i64]) :
     Expr Val Cont [Ty.bool] :=
@@ -943,8 +968,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     ⟨F_cur, h_e, vs_e,
       (ArrSet h_e (List.filter (fun t => !decide (t ∈ factorScanArrs))
         factorTryLitArrs) vs_e ⋆ R),
-      hb_e, tryLit_arrLensOk_mono (fun a ha => by
-        cases a <;> first | exact absurd ha (by decide) | exact (by decide)) hlen_e,
+      hb_e, tryLit_arrLensOk_mono (by decide) hlen_e,
       hw_e.arena, hw_e.watches, hlv_e, hdm_e, h_sc_pre, h_row_bnd, h_row_ent, h_m_sc, ?_⟩)
   intro ncntd ar_s ws_s ws1_s ws2_s ant_s m_s h_s vs_s hlen_s har_pt_s hncnt_le hws1_s hm_s
   have h_is_ant_s : h_s = h.set_ant_sz h_s.ant_sz := by
@@ -994,10 +1018,11 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         ArrSet h_e (List.filter (fun t => !decide (t ∈ factorScanArrs))
           factorTryLitArrs) vs_e := by
       rw [ArrSet.congr_hdr (FullHdr.CfgEq.symm h_cfg_s)]
-      exact ArrSet.congr_vals (fun a ha => by
-        rcases a <;> first
-          | exact absurd ha (by decide)
-          | (dsimp only [vs_s, ArrVals.set, ArrVals.get]; try rfl))
+      dsimp only [vs_s]
+      exact (ArrSet.set_of_not_mem (a := .work_stk2) (by decide) ws2_s).trans
+        ((ArrSet.set_of_not_mem (a := .work_stk1) (by decide) ws1_s).trans
+          ((ArrSet.set_of_not_mem (a := .wsort) (by decide) ws_s).trans
+            (ArrSet.set_of_not_mem (a := .arena) (by decide) ar_s)))
     rw [hr]; simpa only [sep_assoc] using hm_s
   have hm_s_p : (Eq (h_s.At hp) ⋆ ArrSet h_s factorPickCandArrs vs_s ⋆
       (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorPickCandArrs))
@@ -1012,8 +1037,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     ⟨h_s, vs_s, (ArrSet h_s (List.filter (fun t => !decide (t ∈ factorPickCandArrs))
       factorTryLitArrs) vs_s ⋆ R),
       hb_s.max_vars_lt, hb_s.cur_vars_le,
-      tryLit_arrLensOk_mono (fun a ha => by
-        cases a <;> first | exact absurd ha (by decide) | exact (by decide)) hlen_s_tl,
+      tryLit_arrLensOk_mono (by decide) hlen_s_tl,
       hf0_s, hncnt_le,
       (fun i hi => by
         have h2 := (hws1_s i hi).2
@@ -1040,8 +1064,7 @@ private theorem tryLitStepBody_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
         factorTryLitArrs) vs_p =
         ArrSet h_s (List.filter (fun t => !decide (t ∈ factorPickCandArrs))
           factorTryLitArrs) vs_s :=
-      ArrSet.congr_vals (fun a ha => by
-        cases a <;> first | exact absurd ha (by decide) | rfl)
+      ArrSet.set_of_not_mem (a := .wsort) (by decide) ws_p
     rw [hr]; simpa only [sep_assoc] using hm_p
   have hlmp_s : h_s.lit_mark = h_0.lit_mark := hlmp
   have hscp_s : h_s.scratch_buf = h_0.scratch_buf := hscp
@@ -1116,7 +1139,8 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       Tup Val [i32, i32, i32, i32, i64] :=
     fun (bump_bv, step, cur_qn, best_k, best_red, _, _) =>
       (bump_bv, step, cur_qn, best_k, best_red, ())
-  dsimp only [tryLitStepLoopExpr, cLet, cLd, cSt]
+  unfold tryLitStepLoopExpr
+  dsimp only [tryLitStepLoopSub, cLet, cLd, cSt]
   apply wp_join_state proj
     (fun (bump_bv, step, _cur_qn, best_k, _, h_e, vs_e) m' =>
       TryLitExitInv F0 F_cur h h_0 vs hp sc R bump_bv step best_k h_e vs_e m')
@@ -1158,22 +1182,27 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   Or.inl rfl, hcl_0, hmat_0, hlay_0, hm_0⟩⟩
     · rintro Js1 ⟨bump_bv, step, cur_qn, best_k, best_red, h_e, vs_e⟩ m' ⟨hcur_qn, hcnt_e, hInv⟩
         hrec
-      rw [Blocks.get_here, ← hInv.hlmp, ← hInv.hscp, ← hInv.hscc]
+      rcases hInv with ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e, hgu_e,
+        hlmp, hscp, hscc, hstep1, hstep_sc, hblo, hbhi, hbk, hcl, hmat, hlay, hm_e⟩
+      have hInv : TryLitExitInv F0 F_cur h h_0 vs hp sc R bump_bv step best_k h_e vs_e m' :=
+        ⟨h_ant, hb_e, hlen_e, hw_e, hnod_e, hmrk_e, hdm_e, hlv_e, har_e, hgu_e,
+          hlmp, hscp, hscc, hstep1, hstep_sc, hblo, hbhi, hbk, hcl, hmat, hlay, hm_e⟩
+      rw [Blocks.get_here, ← hlmp, ← hscp, ← hscc]
       dsimp only [proj]
-      have hmv_lt := hInv.hb.max_vars_lt
-      have hsc_lt := hInv.hb.scratch_cap_lt
+      have hmv_lt := hb_e.max_vars_lt
+      have hsc_lt := hb_e.scratch_cap_lt
       unfold dimacsBound at hmv_lt hsc_lt
       have hsb_len : vs_e.scratch_buf.length = h_e.scratch_cap.toNat :=
-        hInv.hlen .scratch_buf (by decide)
+        hlen_e .scratch_buf (by decide)
       have h_sb_lt64 : 4 * vs_e.scratch_buf.length < 2 ^ 64 := by omega
       have h_sb_idx : (sc + step - 1#32).toNat = sc.toNat + step.toNat - 1 := by
         have hs1 := tryLit_bv32_sub1_idx (sc := sc.toNat) (s := step.toNat)
-          hsc_le hInv.hstep1 hInv.hstep_sc
-        simpa [BitVec.ofNat_toNat, Nat.add_sub_assoc hInv.hstep1] using hs1
+          hsc_le hstep1 hstep_sc
+        simpa [BitVec.ofNat_toNat, Nat.add_sub_assoc hstep1] using hs1
       have h_sb_lt : (sc + step - 1#32).toNat < vs_e.scratch_buf.length := by
-        have := hInv.hblo; have := hInv.hbhi; have := hInv.hstep1; have := hInv.hstep_sc
         rw [h_sb_idx, hsb_len]; omega
-      have hm'_cl := hInv.hm
+      have hm'_cl := hm_e
+      clear hm_e
       rw [tryLit_split_clear_eq] at hm'_cl
       sym =>
         fsteps_nogrp
@@ -1182,11 +1211,11 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hcur_ge2 : 2 ≤ cur_qn.toNat := by assumption
             have hstep_lt : step.toNat < sc.toNat := by assumption
             clear hm'_cl
-            rw [hInv.hlmp, hInv.hscp, hInv.hscc]
+            rw [hlmp, hscp, hscc]
             have h_sb_lt' : sc.toNat + step.toNat - 1 < vs_e.scratch_buf.length := by
               rw [← h_sb_idx]; exact h_sb_lt
             have hidx_nat : sc.toNat + step.toNat - 1 = sc.toNat + (step.toNat - 1) := by
-              have := hInv.hstep1; omega
+              omega
             have h_sb_lt2 : sc.toNat + (step.toNat - 1) < vs_e.scratch_buf.length := by
               rw [← hidx_nat]; exact h_sb_lt'
             have hrow_d : vs_e.scratch_buf[sc.toNat + step.toNat - 1]'h_sb_lt' =
@@ -1329,11 +1358,14 @@ private theorem tryLitPostRow0_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                 have hm_0 : (Eq (h_0.At hp) ⋆ ArrSet h_0 factorTryLitArrs vs_0 ⋆ R) m_0 := by
                   rw [tryLit_split_clear_eq]
                   have hrest : ArrSet h_0 tryLitClearRest vs_0 =
-                      ArrSet h_0 tryLitClearRest vs_r0 :=
-                    ArrSet.congr_vals (fun a ha => by
-                      cases a <;> first | exact absurd ha (by decide) | rfl)
+                      ArrSet h_0 tryLitClearRest vs_r0 := by
+                    dsimp only [vs_0]
+                    exact (ArrSet.set_of_not_mem (a := .lit_mark) (by decide) pk_lm).trans
+                      (ArrSet.set_of_not_mem (a := .scratch_buf) (by decide) pk_sb4)
                   rw [hrest]
-                  dsimp only [vs_0, ArrVals.set]
+                  change (Eq (h_0.At hp) ⋆ (array (t := i8) h_0.lit_mark pk_lm ⋆
+                    (array (t := i32) h_0.scratch_buf pk_sb4 ⋆
+                      ArrSet h_0 tryLitClearRest vs_r0)) ⋆ R) m_0
                   simpa only [sep_assoc] using hm_0_raw
                 have hpk1_len : pk_sb1.length = h_0.scratch_cap.toNat := hl1.trans hr0_sb_len
                 have hpk2_len : pk_sb2.length = h_0.scratch_cap.toNat := hl2.trans hpk1_len
@@ -1509,8 +1541,7 @@ private theorem tryLitRow0Phase_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hm_r0_tl : (Eq (h.At hp) ⋆ ArrSet h factorTryLitArrs vs_r0 ⋆ R) m_r0 := by
             rw [tryLit_split_row0_eq h vs_r0]
             have hrest_r0 : ArrSet h tryLitRow0Rest vs_r0 = ArrSet h tryLitRow0Rest vs :=
-              ArrSet.congr_vals (fun a ha => by
-                cases a <;> first | exact absurd ha (by decide) | rfl)
+              ArrSet.set_of_not_mem (a := .scratch_buf) (by decide) sb
             rw [hrest_r0]
             dsimp only [vs_r0, ArrVals.set]
             let p_ew := Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec

@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
@@ -22,13 +23,14 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -155,8 +157,12 @@ private theorem wunit_arrLens_delBin {h : FullHdr} {vs : ArrVals}
     (hws : wstk'.length = h.wcap.toNat) :
     ArrLensOk ((h.set_wusable wu').set_num_binary nb') bveWeakenUnitArrs
       { vs with flags := fl', watch_vec := wvec', watch_stk := wstk' } := by
-  intro a ha; have h0 := hl a ha
-  cases a <;> first | exact h0 | exact hfl | exact hwv | exact hws
+  have heq : { vs with flags := fl', watch_vec := wvec', watch_stk := wstk' } =
+      ((vs.set .flags fl').set .watch_vec wvec').set .watch_stk wstk' := by cases vs; rfl
+  rw [heq]
+  exact arrLensOk_congr_hdr (rfl : h.CfgEq _)
+    (elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set hl .flags fl' hfl)
+      .watch_vec wvec' hwv) .watch_stk wstk' hws)
 
 private theorem wunit_arrLens_dec {h : FullHdr} {vs : ArrVals} {hdr : BitVec 32}
     (hl : ArrLensOk h bveWeakenUnitArrs vs) :
@@ -170,22 +176,27 @@ private theorem wunit_arrLens_garb {h : FullHdr} {vs : ArrVals} {ag' : BitVec 64
     {ar' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenUnitArrs vs)
     (har : ar'.length = vs.arena.length) :
     ArrLensOk (h.set_arena_garbage ag') bveWeakenUnitArrs { vs with arena := ar' } := by
-  intro a ha; have h0 := hl a ha
-  cases a <;> first | exact h0 | exact har.trans h0
+  have heq : { vs with arena := ar' } = vs.set .arena ar' := by cases vs; rfl
+  rw [heq]
+  exact arrLensOk_congr_hdr (rfl : h.CfgEq _)
+    (elim_arrLensOk_set hl .arena ar' (har.trans (hl .arena (by decide))))
 
 private theorem wunit_arrLens_ext {h : FullHdr} {vs : ArrVals} {el' : BitVec 64}
     {ext' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenUnitArrs vs)
     (hext : ext'.length = vs.extend_stk.length) :
     ArrLensOk (h.set_extend_len el') bveWeakenUnitArrs { vs with extend_stk := ext' } := by
-  intro a ha; have h0 := hl a ha
-  cases a <;> first | exact h0 | exact hext.trans h0
+  have heq : { vs with extend_stk := ext' } = vs.set .extend_stk ext' := by cases vs; rfl
+  rw [heq]
+  exact arrLensOk_congr_hdr (rfl : h.CfgEq _)
+    (elim_arrLensOk_set hl .extend_stk ext' (hext.trans (hl .extend_stk (by decide))))
 
 private theorem wunit_arrLens_ws2 {h : FullHdr} {vs : ArrVals}
     {ws2' : List (BitVec 32)} (hl : ArrLensOk h bveWeakenUnitArrs vs)
     (hws2 : ws2'.length = vs.work_stk2.length) :
     ArrLensOk h bveWeakenUnitArrs { vs with work_stk2 := ws2' } := by
-  intro a ha; have h0 := hl a ha
-  cases a <;> first | exact h0 | exact hws2.trans h0
+  have heq : { vs with work_stk2 := ws2' } = vs.set .work_stk2 ws2' := by cases vs; rfl
+  rw [heq]
+  exact elim_arrLensOk_set hl .work_stk2 ws2' (hws2.trans (hl .work_stk2 (by decide)))
 
 private theorem wunit_arrLens_push {h : FullHdr} {vs : ArrVals}
     {fl' ws1' scr' : List (BitVec 32)} {ss' : List (BitVec 64)}
@@ -196,9 +207,14 @@ private theorem wunit_arrLens_push {h : FullHdr} {vs : ArrVals}
     (hscr : scr'.length = vs.scratch_buf.length) :
     ArrLensOk h bveWeakenUnitArrs
       { vs with flags := fl', work_stk1 := ws1', sim_sig := ss', scratch_buf := scr' } := by
-  intro a ha; have h0 := hl a ha
-  cases a <;>
-    first | exact h0 | exact hfl.trans h0 | exact hws1 | exact hss | exact hscr.trans h0
+  have heq : { vs with flags := fl', work_stk1 := ws1', sim_sig := ss', scratch_buf := scr' } =
+      (((vs.set .flags fl').set .work_stk1 ws1').set .sim_sig ss').set .scratch_buf scr' := by
+    cases vs; rfl
+  rw [heq]
+  exact elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set
+    (elim_arrLensOk_set hl .flags fl' (hfl.trans (hl .flags (by decide))))
+    .work_stk1 ws1' hws1) .sim_sig ss' hss)
+    .scratch_buf scr' (hscr.trans (hl .scratch_buf (by decide)))
 
 private theorem wunit_frame_delBin {h0 hL : FullHdr} {wu' nb' : BitVec 64}
     (hfr : BveWeakenFrame h0 hL) :
@@ -533,8 +549,8 @@ private theorem wunit_delBin_call {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
      hmw_pres F_cur hL.arena_len.toNat vsL.arena hinv.wat, hinv.refs,
      wunit_sep_delBin.mpr hm2⟩ rfl rfl
 
-private def wunitOccDecSubExpr {τ : List Ty} (occ_p : BitVec 64) (lit old_l new_l : BitVec 32)
-    (J : Cont []) : Expr Val Cont τ :=
+private noncomputable def wunitOccDecSubExpr {τ : List Ty} (occ_p : BitVec 64)
+    (lit old_l new_l : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
   Expr.let_ ⟨OpCode.cmp CmpOp.ult i32 .bool (by decide), (Arg.var new_l, Arg.var old_l, ())⟩
     fun p =>
   Expr.jnz (Arg.var p.fst)
@@ -560,7 +576,7 @@ private def wunitOccDecSubExpr {τ : List Ty} (occ_p : BitVec 64) (lit old_l new
        (Expr.jump Js.fst (Arg.imm 0, ())))
     (Expr.jump J ())
 
-private def wunitOccDecBinExpr {τ : List Ty} (hp wvec_p : BitVec 64)
+private noncomputable def wunitOccDecBinExpr {τ : List Ty} (hp wvec_p : BitVec 64)
     (blk_lit ot old_b old_o : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
   Expr.let_ ⟨OpCode.add i64, (Arg.var hp, Arg.imm 1136, ())⟩ fun p0 =>
   Expr.load i64 (Arg.var p0.fst) fun ld =>
@@ -615,6 +631,26 @@ private theorem wunit_occ_dec_sub_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X 
               exact hJ ws2' m1 (by rw [hws2', List.length_set]) hm1
         · intro _ hJt; sym => fsteps_nogrp <;> ftactic => exact rfl
     · ftactic => exact hJ ws2 m rfl hm
+
+private noncomputable def WunitOccAInv (F : ElimExtraFrame) (hp : BitVec 64)
+    (h h2 : FullHdr) (vs2 : ArrVals) (R : Mem 64 → Prop) :
+    List (BitVec 32) → Mem 64 → Prop :=
+  fun ws2a mA =>
+    ws2a.length = vs2.work_stk2.length ∧
+    (array (t := i32) h.work_stk2 ws2a ⋆
+      (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆
+        array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.arena vs2.arena ⋆
+        array (t := i32) h.watch_vec vs2.watch_vec ⋆
+        array (t := i32) h.watch_stk vs2.watch_stk ⋆
+        array (t := i32) h.q_stamp vs2.q_stamp ⋆
+        array64 h.score vs2.score ⋆ array (t := i32) h.work_stk1 vs2.work_stk1 ⋆
+        array64 h.sim_sig vs2.sim_sig ⋆ array (t := i32) h.extend_stk vs2.extend_stk ⋆
+        array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) mA
+
+private noncomputable def WunitOccBInv (F : ElimExtraFrame) (F_cur : List (List Nat))
+    (hp : BitVec 64) (h h2 : FullHdr) (vs vs2 : ArrVals) (R : Mem 64 → Prop) :
+    List (BitVec 32) → Mem 64 → Prop :=
+  fun ws2b mB => WunitInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2b } mB
 
 private theorem wunit_occ_dec_bin_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
     {F_cur : List (List Nat)} {Q : Post τ} {X : XPost}
@@ -681,29 +717,20 @@ private theorem wunit_occ_dec_bin_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFra
     fsteps_nogrp
     · ftactic =>
         refine wp_join_state0 (α := List (BitVec 32))
-          (fun ws2a mA => ws2a.length = vs2.work_stk2.length ∧
-            (array (t := i32) h.work_stk2 ws2a ⋆
-              (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆
-                array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.arena vs2.arena ⋆
-                array (t := i32) h.watch_vec vs2.watch_vec ⋆
-                array (t := i32) h.watch_stk vs2.watch_stk ⋆
-                array (t := i32) h.q_stamp vs2.q_stamp ⋆
-                array64 h.score vs2.score ⋆ array (t := i32) h.work_stk1 vs2.work_stk1 ⋆
-                array64 h.sim_sig vs2.sim_sig ⋆ array (t := i32) h.extend_stk vs2.extend_stk ⋆
-                array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) mA) ?_ ?_
+          (WunitOccAInv F hp h h2 vs2 R) ?_ ?_
         · rintro _ ws2a mA ⟨hws2a, hmA⟩
           rw [Blocks.get_here]
           have hmA' := (hsep ws2a mA).mpr hmA
           clear hmA
           refine wp_join_state0 (α := List (BitVec 32))
-            (fun ws2b mB => WunitInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2b } mB)
+            (WunitOccBInv F F_cur hp h h2 vs vs2 R)
             (fun _ ws2b mB hinvB => by rw [Blocks.get_here]; exact hJ ws2b mB hinvB) ?_
           intro _ hJo
           sym =>
             fsteps_nogrp
             · ftactic =>
                 refine wp_join_state0 (α := List (BitVec 32))
-                  (fun ws2b mB => WunitInv F F_cur hp h vs R h2 { vs2 with work_stk2 := ws2b } mB)
+                  (WunitOccBInv F F_cur hp h h2 vs vs2 R)
                   (fun _ ws2b mB hinvB => by rw [Blocks.get_here]; exact hJo ws2b mB hinvB) ?_
                 intro _ hJo2
                 rw [hpw2]
@@ -739,7 +766,7 @@ private theorem wunit_hidx_branch_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X 
         have hlt : ¬ (16384 : BitVec 64).toNat ≤ h.scratch_cap.toNat := by assumption
         rw [show (16384 : BitVec 64).toNat = 16384 from rfl] at hlt; exact hlt
 
-private def wunitPushCandExpr {τ : List Ty}
+private noncomputable def wunitPushCandExpr {τ : List Ty}
     (hp fl_p vals_p scr_p cv : BitVec 64) (v bv hidx : BitVec 32)
     (J : Cont []) : Expr Val Cont τ :=
   Expr.let_ ⟨OpCode.zext 32 64, (Arg.var v, ())⟩ fun p0 =>
@@ -841,7 +868,7 @@ private theorem wunit_push_cand_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame
                 (by simpa only [sep_assoc] using hm3))
     all_goals (ftactic => exact hJ vsC mC rfl hinv)
 
-private def wunitBinBranchExpr {τ : List Ty}
+private noncomputable def wunitBinBranchExpr {τ : List Ty}
     (hp wvec_p fl_p vals_p scr_p cv : BitVec 64)
     (blk_lit ot old_b old_o bv hidx : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
   Expr.call (as := [i64, i32, i32]) (bs := []) "kissat_delete_binary"
@@ -886,7 +913,7 @@ private theorem wunit_bin_branch_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFram
       exact wunit_push_cand_wp hb hPush hinv2' hhidx
         fun vsK mK _ hinvK => hK (h2, vsK) mK hinvK
 
-private def wunitLargeLoopExpr {τ : List Ty}
+private noncomputable def wunitLargeLoopExpr {τ : List Ty}
     (hp ar_p fl_p vals_p scr_p cv : BitVec 64)
     (crW sz bv hidx : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
   Expr.group (sig := [[i32]]) (fun Js => Blocks.cons (fun j =>
@@ -907,6 +934,17 @@ private def wunitLargeLoopExpr {τ : List Ty}
        wunitPushCandExpr hp fl_p vals_p scr_p cv p7.fst bv hidx Js2.fst)
       (Expr.jump J ())) Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ())
 
+private noncomputable def WunitJInv (F : ElimExtraFrame) (F_cur : List (List Nat))
+    (hp : BitVec 64) (sz : BitVec 32) (h h3 : FullHdr) (vs vs3 : ArrVals)
+    (R : Mem 64 → Prop) : (BitVec 32 × ArrVals) → Mem 64 → Prop :=
+  fun (j, vsJ) mJ =>
+    j.toNat ≤ sz.toNat ∧ vsJ.arena = vs3.arena ∧ WunitInv F F_cur hp h vs R h3 vsJ mJ
+
+private noncomputable def WunitJStepInv (F : ElimExtraFrame) (F_cur : List (List Nat))
+    (hp : BitVec 64) (h h3 : FullHdr) (vs vs3 : ArrVals) (R : Mem 64 → Prop) :
+    ArrVals → Mem 64 → Prop :=
+  fun vsN mN => vsN.arena = vs3.arena ∧ WunitInv F F_cur hp h vs R h3 vsN mN
+
 private theorem wunit_large_loop_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFrame}
     {F_cur : List (List Nat)} {Q : Post τ} {X : XPost}
     {hp : BitVec 64} {crW sz bv hidx : BitVec 32}
@@ -920,12 +958,9 @@ private theorem wunit_large_loop_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFram
     wp Γ Q X (wunitLargeLoopExpr hp h.arena h.flags h.values h.scratch_buf h.cur_vars
       crW sz bv hidx J) m3 := by
   have hac := hb.arena_cap_lt; unfold dimacsBound at hac
-  let JLp := BitVec 32 × ArrVals
-  let JInv : JLp → Mem 64 → Prop := fun (j, vsJ) mJ =>
-    j.toNat ≤ sz.toNat ∧ vsJ.arena = vs3.arena ∧ WunitInv F F_cur hp h vs R h3 vsJ mJ
   unfold wunitLargeLoopExpr
-  refine wp_while_state1 (t := i32) (α := JLp) (fun s => s.1)
-    (fun s => sz.toNat - s.1.toNat) JInv ?_ ?_
+  refine wp_while_state1 (t := i32) (α := BitVec 32 × ArrVals) (fun s => s.1)
+    (fun s => sz.toNat - s.1.toNat) (WunitJInv F F_cur hp sz h h3 vs vs3 R) ?_ ?_
   · intro _ hJLoop
     sym =>
       fsteps_nogrp
@@ -946,7 +981,7 @@ private theorem wunit_large_loop_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFram
             fsteps_nogrp
             ftactic =>
               refine wp_join_state0 (α := ArrVals)
-                (fun vsN mN => vsN.arena = vs3.arena ∧ WunitInv F F_cur hp h vs R h3 vsN mN)
+                (WunitJStepInv F F_cur hp h h3 vs vs3 R)
                 (fun _ vsN mN ⟨harN, hinvN⟩ => by
                   rw [Blocks.get_here]
                   sym =>
@@ -959,7 +994,7 @@ private theorem wunit_large_loop_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFram
                 fun vsN mN harEq hinvN => hN vsN mN ⟨harEq.trans harJ, hinvN⟩
       · ftactic => exact hK vsJ mJ hinvJ
 
-private def wunitLargeBranchExpr {τ : List Ty}
+private noncomputable def wunitLargeBranchExpr {τ : List Ty}
     (hp ar_p fl_p vals_p scr_p cv : BitVec 64)
     (crW hdrW bv hidx : BitVec 32) (J : Cont []) : Expr Val Cont τ :=
   Expr.call (as := [i64, i32]) (bs := []) "kissat_dec_clause_count"
@@ -1055,8 +1090,354 @@ private theorem wunit_large_branch_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFr
       exact wunit_large_loop_wp hb hPush hinv3 hcr_sz hhidx fun vsJ mJ hinvJ =>
         hK h3 vsJ mJ hinvJ
 
+private c0_subexpr_slice! wunitEntrySlice from kissat_bve_weaken_unit_body at
+  []
+  cut [kLoop at [to_jnz 2, jnzF, to_group, body 0, to_group]]
+
+private c0_subexpr! wunitIterSub from kissat_bve_weaken_unit_body at
+  [to_jnz 2, jnzF, to_group, body 0, to_group, body 0]
+
+private c0_subexpr_slice! wunitIterSlice from wunitIterSub at
+  []
+  cut [kBin at [to_jnz, jnzT, to_group, entry, to_jnz, jnzT],
+       kLarge at [to_jnz, jnzT, to_group, entry, to_jnz, jnzF],
+       kExit at [to_jnz, jnzF]]
+
+private c0_subexpr! wunitIterBinSub from wunitIterSub at
+  [to_jnz, jnzT, to_group, entry, to_jnz, jnzT]
+
+private c0_subexpr_slice! wunitIterBinSlice from wunitIterBinSub at
+  []
+  cut [kBinCall at [to_call]]
+
+private c0_subexpr! wunitIterLargeSub from wunitIterSub at
+  [to_jnz, jnzT, to_group, entry, to_jnz, jnzF]
+
+private c0_subexpr! wunitExitSub from wunitIterSub at
+  [to_jnz, jnzF]
+
+private noncomputable def WunitLpInv (F : ElimExtraFrame) (F_cur : List (List Nat))
+    (hp : BitVec 64) (cnt : BitVec 32) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) :
+    (BitVec 32 × FullHdr × ArrVals) → Mem 64 → Prop :=
+  fun (i, hL, vsL) mL => i.toNat ≤ cnt.toNat ∧ WunitInv F F_cur hp h vs R hL vsL mL
+
+private noncomputable def WunitPairInv (F : ElimExtraFrame) (F_cur : List (List Nat))
+    (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) :
+    (FullHdr × ArrVals) → Mem 64 → Prop :=
+  fun (hJ, vsJ) mJ => WunitInv F F_cur hp h vs R hJ vsJ mJ
+
+private theorem wunit_entry_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {blk_lit cnt : BitVec 32} {h : FullHdr}
+    {R_hdr : Mem 64 → Prop} {m : Mem 64}
+    {kLoop : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
+      BitVec 32 → BitVec 32 → Expr Val Cont [.bool]}
+    (hm : (Eq (h.At hp) ⋆ R_hdr) m)
+    (hZero : Q (true, ()) m)
+    (hFull : Q (false, ()) m)
+    (hGo : h.extend_len.toNat < h.extend_cap.toNat → ∀ (hidx : BitVec 32),
+      hidx.toNat = bveHeapIdx h →
+      wp Γ Q X (kLoop h.scratch_buf h.arena h.flags h.values h.cur_vars hidx
+        (blk_lit >>> 1#32)) m) :
+    wp Γ Q X (wunitEntrySlice hp blk_lit cnt kLoop) m := by
+  unfold wunitEntrySlice
+  sym =>
+    fsteps_nogrp
+    · ftactic => exact hZero
+    · ftactic => exact hFull
+    · ftactic =>
+        have hel_lt : h.extend_len.toNat < h.extend_cap.toNat := by omega
+        refine wp_join_group (ts := [i32])
+          (fun (hidx, ()) mJ => hidx.toNat = bveHeapIdx h ∧ m = mJ) ?_ ?_
+        · rintro _ ⟨hidx, ⟨⟩⟩ mJ ⟨hhidx, rfl⟩
+          rw [Blocks.get_here]; dsimp only
+          sym =>
+            fsteps_nogrp
+            ftactic => exact hGo hel_lt hidx hhidx
+        · intro _ hJ
+          dsimp only
+          exact wunit_hidx_branch_wp (h := h) hm fun ⟨hidx, _⟩ m1 hres => hJ (hidx, ()) m1 hres
+
+private theorem wunit_iter_slice_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {Q : Post [.bool]} {X : XPost}
+    {hp scr_p : BitVec 64} {off cnt i : BitVec 32} {h : FullHdr} {vs : ArrVals}
+    {scrL : List (BitVec 32)} {R R_sb : Mem 64 → Prop} {mL : Mem 64}
+    {J_lp : Cont [i32]}
+    {kBin kLarge : BitVec 32 → Tup Cont [[]] → Expr Val Cont [.bool]}
+    {kExit : Expr Val Cont [.bool]}
+    (hscr_lt64 : off.toNat + cnt.toNat ≤ scrL.length)
+    (hscr_ub : scrL.length < 2 ^ 30)
+    (hm_sb : (array (t := i32) scr_p scrL ⋆ R_sb) mL)
+    (hLoop : ∀ (s : BitVec 32 × FullHdr × ArrVals) (m' : Mem 64),
+      cnt.toNat - s.1.toNat < cnt.toNat - i.toNat →
+      WunitLpInv F F_cur hp cnt h vs R s m' → J_lp (s.1, ()) m')
+    (hBin : i.toNat < cnt.toNat → ∀ (hidx_lt : off.toNat + i.toNat < scrL.length)
+      (J_nxt : Cont []),
+      (∀ hJ vsJ mJ, WunitInv F F_cur hp h vs R hJ vsJ mJ → J_nxt () mJ) →
+      (scrL[off.toNat + i.toNat]'hidx_lt &&& 2147483648#32) ≠ 0#32 →
+      wp Γ Q X (kBin (scrL[off.toNat + i.toNat]'hidx_lt) (J_nxt, ())) mL)
+    (hLarge : i.toNat < cnt.toNat → ∀ (hidx_lt : off.toNat + i.toNat < scrL.length)
+      (J_nxt : Cont []),
+      (∀ hJ vsJ mJ, WunitInv F F_cur hp h vs R hJ vsJ mJ → J_nxt () mJ) →
+      (scrL[off.toNat + i.toNat]'hidx_lt &&& 2147483648#32) = 0#32 →
+      wp Γ Q X (kLarge (scrL[off.toNat + i.toNat]'hidx_lt) (J_nxt, ())) mL)
+    (hExit : wp Γ Q X kExit mL) :
+    wp Γ Q X (wunitIterSlice off cnt scr_p (J_lp, ()) i kBin kLarge kExit) mL := by
+  unfold wunitIterSlice
+  sym =>
+    fsteps_nogrp
+    · ftactic =>
+        have hi_lt : i.toNat < cnt.toNat := by assumption
+        have hidx_lt : off.toNat + i.toNat < scrL.length := by omega
+        have hoffi_n : (off + i).toNat = off.toNat + i.toNat := by
+          rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
+        have hoffi_lt : (off + i).toNat < scrL.length := by rw [hoffi_n]; exact hidx_lt
+        have hi1_n : (i + 1#32).toNat = i.toNat + 1 := by
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            refine wp_join_state0 (α := FullHdr × ArrVals)
+              (WunitPairInv F F_cur hp h vs R) ?_ ?_
+            · rintro _ ⟨hJ, vsJ⟩ mJ hinvJ
+              rw [Blocks.get_here]
+              sym =>
+                fsteps_nogrp
+                ftactic =>
+                  exact hLoop (i + 1#32, hJ, vsJ) mJ
+                    (by dsimp only; rw [hi1_n]; omega)
+                    ⟨by rw [hi1_n]; omega, hinvJ⟩
+            · intro J_nxt hJ_nxt
+              sym =>
+                fsteps_nogrp
+                · ftactic =>
+                    exact hBin hi_lt hidx_lt J_nxt (fun hK vsK mK hk => hJ_nxt (hK, vsK) mK hk)
+                      (by assumption)
+                · ftactic =>
+                    exact hLarge hi_lt hidx_lt J_nxt (fun hK vsK mK hk => hJ_nxt (hK, vsK) mK hk)
+                      (by assumption)
+    · ftactic => exact hExit
+
+private theorem wunit_iter_bin_slice_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {blk_lit w : BitVec 32} {h hL : FullHdr} {wvecL : List (BitVec 32)}
+    {R_wv : Mem 64 → Prop} {mL : Mem 64}
+    {kBinCall : BitVec 32 → BitVec 64 → BitVec 32 → BitVec 32 → Expr Val Cont [.bool]}
+    (hb : BveWeakenBounds h) (hwv_l : wvecL.length = 4 * h.max_vars.toNat)
+    (hblk : blk_lit.toNat < 2 * h.cur_vars.toNat)
+    (hot_lt : (w &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat)
+    (hm_wv : (Eq (hL.At hp) ⋆ array (t := i32) hL.watch_vec wvecL ⋆ R_wv) mL)
+    (hk : ∀ (old_b old_o : BitVec 32),
+      wp Γ Q X (kBinCall (w &&& 0x7FFFFFFF#32) hL.watch_vec old_b old_o) mL) :
+    wp Γ Q X (wunitIterBinSlice hp blk_lit w kBinCall) mL := by
+  unfold wunitIterBinSlice
+  have hmx := hb.max_vars_lt; unfold dimacsBound at hmx
+  have hcv := hb.cur_vars_le
+  sym =>
+    fsteps_nogrp
+    ftactic => exact hk _ _
+
+private theorem wunit_iter_bin_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {blk_lit hidx bv w : BitVec 32}
+    {h hL : FullHdr} {vs vsL : ArrVals} {R : Mem 64 → Prop} {mL : Mem 64}
+    {J_nxt : Cont []}
+    (hb : BveWeakenBounds h)
+    (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F))
+    (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
+    (hinvL : WunitInv F F_cur hp h vs R hL vsL mL)
+    (hblk : blk_lit.toNat < 2 * h.cur_vars.toNat)
+    (hot_lt : (w &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat)
+    (hhidx : hidx.toNat = bveHeapIdx h)
+    (hJ : ∀ hK vsK mK, WunitInv F F_cur hp h vs R hK vsK mK → J_nxt () mK) :
+    wp Γ Q X (wunitIterBinSub hp blk_lit h.scratch_buf h.flags h.values h.cur_vars hidx bv w
+      (J_nxt, ())) mL := by
+  have hwv_l := (wunit_inv_lens hinvL).2.2.1
+  have hpwvL : hL.watch_vec = h.watch_vec := congrArg FullHdrCfg.watch_vec hinvL.fr.cfg
+  have hm_wv : (Eq (hL.At hp) ⋆ array (t := i32) hL.watch_vec vsL.watch_vec ⋆
+      (array (t := i8) h.values vsL.values ⋆ array (t := i32) h.flags vsL.flags ⋆
+        array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+        array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+        array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
+        array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
+        array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL := by
+    rw [hpwvL]; exact sep_cast hinvL.mem (by ac_rfl)
+  fsplit_wp (wunit_iter_bin_slice_wp hb hwv_l hblk hot_lt hm_wv (fun _ _ => by
+    clear hm_wv
+    exact wunit_bin_branch_wp hb hDb hPush hinvL hblk hot_lt hhidx hJ))
+
+private theorem wunit_iter_large_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {hidx bv w : BitVec 32}
+    {h hL : FullHdr} {vs vsL : ArrVals} {R : Mem 64 → Prop} {mL : Mem 64}
+    {J_nxt : Cont []}
+    (hb : BveWeakenBounds h) (hF : ElimFrameOk F)
+    (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
+    (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
+    (hinvL : WunitInv F F_cur hp h vs R hL vsL mL)
+    (hrefL : w.toNat ∈ arenaClauseRefs vsL.arena hL.arena_len.toNat)
+    (hhidx : hidx.toNat = bveHeapIdx h)
+    (hJ : ∀ hK vsK mK, WunitInv F F_cur hp h vs R hK vsK mK → J_nxt () mK) :
+    wp Γ Q X (wunitIterLargeSub hp h.scratch_buf h.arena h.flags h.values h.cur_vars hidx bv w
+      (J_nxt, ())) mL := by
+  unfold wunitIterLargeSub
+  have hac := hb.arena_cap_lt; unfold dimacsBound at hac
+  have hal := hb.arena_len_le
+  have har_lenL := (wunit_inv_lens hinvL).2.2.2.1
+  have halL_n : hL.arena_len.toNat = h.arena_len.toNat := congrArg BitVec.toNat hinvL.fr.arena_len
+  have hwf := hinvL.ar.refs_wf _ hrefL
+  have hw_ar : w.toNat < vsL.arena.length := by omega
+  have hw2_ar : w.toNat + 2 < vsL.arena.length := by omega
+  have _har_bd : vsL.arena.length < 2 ^ 30 := by omega
+  have hm_ar : (array (t := i32) h.arena vsL.arena ⋆
+      (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+        array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.watch_vec vsL.watch_vec ⋆
+        array (t := i32) h.watch_stk vsL.watch_stk ⋆
+        array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+        array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
+        array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
+        array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL :=
+    sep_cast hinvL.mem (by ac_rfl)
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      clear hm_ar
+      refine wp_join_state0 (α := FullHdr × ArrVals)
+        (WunitPairInv F F_cur hp h vs R)
+        (fun _ ⟨hK, vsK⟩ mK hinvK => by rw [Blocks.get_here]; exact hJ hK vsK mK hinvK)
+        (fun _ hK => ?_)
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            exact wunit_large_branch_wp hb hF hDec hPush hinvL hrefL hw_ar hw2_ar rfl hhidx
+              fun hN vsN mN hinvN => hK (hN, vsN) mN hinvN
+        · ftactic => exact hK (hL, vsL) mL hinvL
+
+private theorem wunit_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {blk_lit : BitVec 32} {hL : FullHdr} {extL : List (BitVec 32)}
+    {R_ext : Mem 64 → Prop} {mL : Mem 64}
+    (hel_lt : hL.extend_len.toNat < extL.length)
+    (_hext_ub : extL.length < 2 ^ 30)
+    (hm_ext : (Eq (hL.At hp) ⋆ array (t := i32) hL.extend_stk extL ⋆ R_ext) mL)
+    (hk : ∀ (ext1 : List (BitVec 32)) (m1 : Mem 64),
+      ext1.length = extL.length →
+      (Eq ((hL.set_extend_len (hL.extend_len + 1#64)).At hp) ⋆
+        array (t := i32) hL.extend_stk ext1 ⋆ R_ext) m1 →
+      Q (true, ()) m1) :
+    wp Γ Q X (wunitExitSub hp blk_lit) mL := by
+  unfold wunitExitSub
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i ext1 hext1 _ _ m1 hm1
+      exact hk ext1 m1 (by rw [hext1, List.length_set]) (by simpa only [sep_assoc] using hm1)
+
+private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (List Nat)}
+    {Q : Post [.bool]} {X : XPost}
+    {hp : BitVec 64} {blk_lit off cnt hidx i : BitVec 32}
+    {h hL : FullHdr} {vs vsL : ArrVals} {R : Mem 64 → Prop} {mL : Mem 64}
+    {J_lp : Cont [i32]}
+    (hb : BveWeakenBounds h) (hF : ElimFrameOk F)
+    (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F))
+    (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
+    (hPush : Γ.Has "kissat_elim_heap_push" (elimHeapPushSpecWith F))
+    (hel_lt : h.extend_len.toNat < h.extend_cap.toNat)
+    (hblk : blk_lit.toNat < 2 * h.cur_vars.toNat)
+    (hcap_bd : off.toNat + cnt.toNat ≤ h.scratch_cap.toNat)
+    (hdisj : off.toNat + cnt.toNat ≤ bveHeapIdx h)
+    (hit : ∀ k < cnt.toNat,
+      BveWeakItemOk h.cur_vars.toNat h.arena_len.toNat vs.arena
+        (vs.scratch_buf[off.toNat + k]?.getD 0#32))
+    (hscr_len0 : vs.scratch_buf.length = h.scratch_cap.toNat)
+    (hhidx : hidx.toNat = bveHeapIdx h)
+    (hinvL : WunitInv F F_cur hp h vs R hL vsL mL)
+    (hLoop : ∀ (s : BitVec 32 × FullHdr × ArrVals) (m' : Mem 64),
+      cnt.toNat - s.1.toNat < cnt.toNat - i.toNat →
+      WunitLpInv F F_cur hp cnt h vs R s m' → J_lp (s.1, ()) m')
+    (hQ : ∀ (ok : Bool) (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
+      BveWeakenFrame h h' → ArrLensOk h' bveWeakenUnitArrs vs' →
+      vs'.values = vs.values → vs'.q_stamp = vs.q_stamp → vs'.score = vs.score →
+      ScrFrame vs.scratch_buf vs'.scratch_buf (bveHeapIdx h) (bveHeapIdx h + 1) →
+      (vs'.scratch_buf[bveHeapIdx h']?.getD 0#32).toNat ≤ h'.cur_vars.toNat →
+      ArenaClausesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat vs'.arena →
+      Arena.arenaLargeSrchOk (arenaClauseRefs vs'.arena h'.arena_len.toNat) vs'.arena →
+      ArenaVarsNodup h'.arena_len.toNat vs'.arena →
+      ModeWatchesInv F_cur h'.cur_vars.toNat h'.arena_len.toNat h'.wlen.toNat h'.dense_mode
+        vs'.arena vs'.watch_vec vs'.watch_stk →
+      arenaClauseRefs vs'.arena h'.arena_len.toNat =
+        arenaClauseRefs vs.arena h.arena_len.toNat →
+      (Eq (h'.At hp) ⋆ ArrSet h' bveWeakenUnitArrs vs' ⋆ F hp h' ⋆ R) m' → Q (ok, ()) m') :
+    wp Γ Q X (wunitIterSub hp blk_lit off cnt h.scratch_buf h.arena h.flags h.values
+      h.cur_vars hidx (blk_lit >>> 1#32) (J_lp, ()) i) mL := by
+  have hsc := hb.scratch_cap_lt; have hec := hb.extend_cap_lt
+  unfold dimacsBound at hsc hec
+  obtain ⟨_, _, _, _, _, hext_lenL, hscr_lenL⟩ := wunit_inv_lens hinvL
+  have hm_sb : (array (t := i32) h.scratch_buf vsL.scratch_buf ⋆
+      (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
+        array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.arena vsL.arena ⋆
+        array (t := i32) h.watch_vec vsL.watch_vec ⋆ array (t := i32) h.watch_stk vsL.watch_stk ⋆
+        array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+        array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
+        array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
+        F hp hL ⋆ R)) mL :=
+    sep_cast hinvL.mem (by ac_rfl)
+  fsplit_wp (wunit_iter_slice_wp (F := F) (F_cur := F_cur) (hp := hp) (h := h) (vs := vs)
+    (R := R) (by rw [hscr_lenL]; exact hcap_bd) (by rw [hscr_lenL]; omega) hm_sb hLoop
+    (fun hi_lt hidx_lt J_nxt hJ_nxt hbin => by
+      clear hm_sb
+      have hscr_i := hinvL.scr.2 (off.toNat + i.toNat) (by rw [hscr_len0]; omega)
+        (Or.inl (by omega))
+      have hw_eq : vs.scratch_buf[off.toNat + i.toNat]?.getD 0#32 =
+          vsL.scratch_buf[off.toNat + i.toNat]'hidx_lt := by
+        rw [← hscr_i, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
+      have hitem := hit i.toNat hi_lt; rw [hw_eq] at hitem
+      unfold BveWeakItemOk at hitem; rw [ite_eq_left hbin] at hitem
+      exact wunit_iter_bin_wp hb hDb hPush hinvL hblk hitem hhidx hJ_nxt)
+    (fun hi_lt hidx_lt J_nxt hJ_nxt hnb => by
+      clear hm_sb
+      have hscr_i := hinvL.scr.2 (off.toNat + i.toNat) (by rw [hscr_len0]; omega)
+        (Or.inl (by omega))
+      have hw_eq : vs.scratch_buf[off.toNat + i.toNat]?.getD 0#32 =
+          vsL.scratch_buf[off.toNat + i.toNat]'hidx_lt := by
+        rw [← hscr_i, List.getElem?_eq_getElem hidx_lt, Option.getD_some]
+      have hitem := hit i.toNat hi_lt; rw [hw_eq] at hitem
+      unfold BveWeakItemOk at hitem; rw [ite_eq_right (fun hne => hne hnb)] at hitem
+      have hrefL : (vsL.scratch_buf[off.toNat + i.toNat]'hidx_lt).toNat ∈
+          arenaClauseRefs vsL.arena hL.arena_len.toNat := by
+        rw [hinvL.refs]; exact hitem
+      exact wunit_iter_large_wp hb hF hDec hPush hinvL hrefL hhidx hJ_nxt)
+    (by
+      clear hm_sb
+      have hel_ltL : hL.extend_len.toNat < vsL.extend_stk.length := by
+        rw [hinvL.ext_len, hext_lenL]; exact hel_lt
+      have hptrs_ext : hL.extend_stk = h.extend_stk :=
+        congrArg FullHdrCfg.extend_stk hinvL.fr.cfg
+      have hm_ext : (Eq (hL.At hp) ⋆ array (t := i32) hL.extend_stk vsL.extend_stk ⋆
+          (array (t := i8) h.values vsL.values ⋆ array (t := i32) h.flags vsL.flags ⋆
+            array (t := i32) h.arena vsL.arena ⋆ array (t := i32) h.watch_vec vsL.watch_vec ⋆
+            array (t := i32) h.watch_stk vsL.watch_stk ⋆
+            array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
+            array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
+            array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
+            array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.scratch_buf vsL.scratch_buf ⋆
+            F hp hL ⋆ R)) mL := by
+        rw [hptrs_ext]; exact sep_cast hinvL.mem (by ac_rfl)
+      exact wunit_exit_wp hel_ltL (by rw [hext_lenL]; omega) hm_ext fun ext1 m1 hext1_l hm1 => by
+        have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
+          rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
+        let hFin := hL.set_extend_len (hL.extend_len + 1#64)
+        let vsFin := { vsL with extend_stk := ext1 }
+        have hFeq : F hp hL = F hp hFin := hF hp hL hFin rfl
+        have hecL : hL.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hinvL.fr.cfg
+        refine hQ true hFin vsFin m1
+          (wunit_frame_ext hinvL.fr (by rw [hel1_n, hecL, hinvL.ext_len]; omega))
+          (wunit_arrLens_ext hinvL.lens hext1_l)
+          hinvL.vals hinvL.qs hinvL.sc hinvL.scr hinvL.hhi hinvL.ar hinvL.srch
+          hinvL.nd hinvL.wat hinvL.refs ?_
+        refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hinvL.fr.cfg ?_
+        rw [← hFeq]; rw [hptrs_ext] at hm1
+        exact sep_cast hm1 (by ac_rfl)))
+
 /-- Framed FrameCalc WP soundness proof for `kissat_bve_weaken_unit`. -/
-public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
+private theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
     (F : ElimExtraFrame) (hF : ElimFrameOk F)
     (hDb : Γ.Has "kissat_delete_binary" (deleteBinarySpecWith F))
     (hDec : Γ.Has "kissat_dec_clause_count" (decClauseCountSpecWith F))
@@ -1065,194 +1446,34 @@ public theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)
       Func.wp Γ kissat_bve_weaken_unit_body a m Q X := by
   rintro ⟨hp, blk_lit, off, cnt, ⟨⟩⟩ m Q X
     ⟨h, F_cur, vs, R, hb, hlens, ha, hsrch, hnd, hw, hblk, hcap_bd, hdisj, hhi, hit, hm, hQ⟩
-  have hmx : h.max_vars.toNat < 2 * dimacsBound := hb.max_vars_lt
-  have hac : h.arena_cap.toNat < 2 * dimacsBound := hb.arena_cap_lt
-  have hwc : h.wcap.toNat < 2 * dimacsBound := hb.wcap_lt
-  have hsc : h.scratch_cap.toNat < dimacsBound := hb.scratch_cap_lt
-  have hec : h.extend_cap.toNat < dimacsBound := hb.extend_cap_lt
-  unfold dimacsBound at hmx hac hwc hsc hec
-  have hcv : h.cur_vars.toNat ≤ h.max_vars.toNat := hb.cur_vars_le
-  have hal : h.arena_len.toNat ≤ h.arena_cap.toNat := hb.arena_len_le
-  have hwl : h.wlen.toNat ≤ h.wcap.toNat := hb.wlen_le
   have hel : h.extend_len.toNat ≤ h.extend_cap.toNat := hb.extend_len_le
-  have hscr_min : 1060 ≤ h.scratch_cap.toNat := hb.scr_min
+  have hscr_len0 : vs.scratch_buf.length = h.scratch_cap.toNat := hlens .scratch_buf (by decide)
   have hm0 := wunit_unpack_mem rfl hm
-  clear hm
-  unfold Func.wp kissat_bve_weaken_unit_body
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        exact hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
-          (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl
-          (wunit_pack_mem rfl hm0)
-    · ftactic =>
-        exact hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
-          (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl
-          (wunit_pack_mem rfl hm0)
-    · ftactic =>
-        have hel_lt : h.extend_len.toNat < h.extend_cap.toNat := by omega
-        refine wp_join_group (ts := [i32])
-          (fun (hidx, ()) mJ => hidx.toNat = bveHeapIdx h ∧ m = mJ) ?_ ?_
-        · rintro _ ⟨hidx, ⟨⟩⟩ mJ ⟨hhidx, rfl⟩
-          rw [Blocks.get_here]; dsimp only
-          let LpSt := BitVec 32 × FullHdr × ArrVals
-          let LpInv : LpSt → Mem 64 → Prop := fun (i, hL, vsL) mL =>
-            i.toNat ≤ cnt.toNat ∧ WunitInv F F_cur hp h vs R hL vsL mL
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_while_state1 (t := i32) (α := LpSt) (fun s => s.1)
-                (fun s => cnt.toNat - s.1.toNat) LpInv ?_ ?_
-              · intro _ hLoop
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    exact hLoop (0#32, h, vs) m
-                      ⟨Nat.zero_le _, BveWeakenFrame.refl hel, rfl, hlens, rfl, rfl, rfl,
-                       wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h), hhi, ha, hsrch, hnd, hw,
-                       rfl, hm0⟩
-              · rintro _ ⟨i, hL, vsL⟩ mL ⟨hi_le, hinvL⟩ hLoop
-                rw [Blocks.get_here]; dsimp only
-                have hfrL := hinvL.fr; have hlensL := hinvL.lens; have hmL := hinvL.mem
-                obtain ⟨_, _, hwv_lenL, har_lenL, _, hext_lenL, hscr_lenL⟩ := wunit_inv_lens hinvL
-                have hscr_len0 : vs.scratch_buf.length = h.scratch_cap.toNat :=
-                  hlens .scratch_buf (by decide)
-                have halL_n : hL.arena_len.toNat = h.arena_len.toNat :=
-                  congrArg BitVec.toNat hfrL.arena_len
-                have hpwvL : hL.watch_vec = h.watch_vec :=
-                  congrArg FullHdrCfg.watch_vec hfrL.cfg
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      have hi_lt : i.toNat < cnt.toNat := by assumption
-                      have hoffi_n : (off + i).toNat = off.toNat + i.toNat := by
-                        rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
-                      have hoffi_lt : (off + i).toNat < vsL.scratch_buf.length := by omega
-                      have hi1_n : (i + 1#32).toNat = i.toNat + 1 := by
-                        rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-                      have hscr_i : vsL.scratch_buf[(off + i).toNat]? =
-                          vs.scratch_buf[off.toNat + i.toNat]? := by
-                        rw [hoffi_n]
-                        exact hinvL.scr.2 (off.toNat + i.toNat) (by omega) (Or.inl (by omega))
-                      have hw_eq : vs.scratch_buf[off.toNat + i.toNat]?.getD 0#32 =
-                          vsL.scratch_buf[(off + i).toNat] := by
-                        rw [← hscr_i, List.getElem?_eq_getElem hoffi_lt, Option.getD_some]
-                      have hitem := hit i.toNat hi_lt; rw [hw_eq] at hitem
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          refine wp_join_state0 (α := FullHdr × ArrVals)
-                            (fun (hJ, vsJ) mJ => WunitInv F F_cur hp h vs R hJ vsJ mJ) ?_ ?_
-                          · rintro _ ⟨hJ, vsJ⟩ mJ hinvJ
-                            rw [Blocks.get_here]
-                            sym =>
-                              fsteps_nogrp
-                              ftactic =>
-                                exact hLoop (i + 1#32, hJ, vsJ) mJ
-                                  (by dsimp only; rw [hi1_n]; omega)
-                                  ⟨by rw [hi1_n]; omega, hinvJ⟩
-                          · intro _ hJ
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  have hbin : (vsL.scratch_buf[(off + i).toNat] &&&
-                                      0x80000000#32) ≠ 0#32 := by
-                                    intro heq
-                                    exact (by assumption : ¬(vsL.scratch_buf[off.toNat + i.toNat]
-                                      &&& 2147483648) = 0) (by simp only [← hoffi_n]; exact heq)
-                                  unfold BveWeakItemOk at hitem
-                                  rw [ite_eq_left hbin] at hitem
-                                  have hot_lt : (vsL.scratch_buf[off.toNat + i.toNat] &&&
-                                      0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
-                                    simp only [← hoffi_n]; exact hitem
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      exact wunit_bin_branch_wp hb hDb hPush hinvL hblk hot_lt
-                                        hhidx fun hK vsK mK hinvK => hJ (hK, vsK) mK hinvK
-                              · ftactic =>
-                                  have hnb : (vsL.scratch_buf[(off + i).toNat] &&&
-                                      0x80000000#32) = 0#32 := by
-                                    simp only [hoffi_n]
-                                    exact (by assumption :
-                                      (vsL.scratch_buf[off.toNat + i.toNat] &&& 2147483648) = 0)
-                                  unfold BveWeakItemOk at hitem
-                                  rw [ite_eq_right (fun hne => hne hnb)] at hitem
-                                  have hrefL : vsL.scratch_buf[(off + i).toNat].toNat ∈
-                                      arenaClauseRefs vsL.arena hL.arena_len.toNat := by
-                                    rw [hinvL.refs]; exact hitem
-                                  have hwf := hinvL.ar.refs_wf _ hrefL
-                                  have hw_ar : vsL.scratch_buf[(off + i).toNat].toNat <
-                                      vsL.arena.length := by omega
-                                  have hw2_ar : vsL.scratch_buf[(off + i).toNat].toNat + 2 <
-                                      vsL.arena.length := by omega
-                                  have _har_bd : vsL.arena.length < 2 ^ 30 := by omega
-                                  sym =>
-                                    fsteps_nogrp
-                                    ftactic =>
-                                      refine wp_join_state0 (α := FullHdr × ArrVals)
-                                        (fun (hK, vsK) mK =>
-                                          WunitInv F F_cur hp h vs R hK vsK mK)
-                                        (fun _ ⟨hK, vsK⟩ mK hinvK => by
-                                          rw [Blocks.get_here]; exact hJ (hK, vsK) mK hinvK)
-                                        (fun _ hK => ?_)
-                                      sym =>
-                                        fsteps_nogrp
-                                        · ftactic =>
-                                            let crW := vsL.scratch_buf[off.toNat + i.toNat]'(by
-                                              simp only [← hoffi_n]; exact hoffi_lt)
-                                            have hcr_eq : crW.toNat =
-                                                vsL.scratch_buf[(off + i).toNat].toNat := by
-                                              simp only [crW, hoffi_n]
-                                            have hw_ar' : crW.toNat < vsL.arena.length := by
-                                              rw [hcr_eq]; exact hw_ar
-                                            have hw2_ar' : crW.toNat + 2 < vsL.arena.length := by
-                                              rw [hcr_eq]; exact hw2_ar
-                                            exact wunit_large_branch_wp hb hF hDec hPush hinvL
-                                              (hcr_eq.symm ▸ hrefL) hw_ar' hw2_ar' rfl hhidx
-                                              fun hN vsN mN hinvN => hK (hN, vsN) mN hinvN
-                                        · ftactic => exact hK (hL, vsL) mL hinvL
-                  · ftactic =>
-                      have hel_ltL : hL.extend_len.toNat < vsL.extend_stk.length := by
-                        rw [hinvL.ext_len]; omega
-                      have hptrs_ext : hL.extend_stk = h.extend_stk :=
-                        congrArg FullHdrCfg.extend_stk hfrL.cfg
-                      have hmL' : (Eq (hL.At hp) ⋆ array (t := i8) h.values vsL.values ⋆
-                          array (t := i32) h.flags vsL.flags ⋆ array (t := i32) h.arena vsL.arena ⋆
-                          array (t := i32) h.watch_vec vsL.watch_vec ⋆
-                          array (t := i32) h.watch_stk vsL.watch_stk ⋆
-                          array (t := i32) h.q_stamp vsL.q_stamp ⋆ array64 h.score vsL.score ⋆
-                          array (t := i32) h.work_stk1 vsL.work_stk1 ⋆
-                          array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
-                          array64 h.sim_sig vsL.sim_sig ⋆
-                          array (t := i32) hL.extend_stk vsL.extend_stk ⋆
-                          array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R) mL := by
-                        rw [hptrs_ext]; exact hmL
-                      clear hmL
-                      sym =>
-                        fsteps_nogrp
-                        ftactic =>
-                          rename_i ext1 hext1 _ _ m1 hm1
-                          have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
-                            rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
-                          let hFin := hL.set_extend_len (hL.extend_len + 1#64)
-                          let vsFin := { vsL with extend_stk := ext1 }
-                          have hFeq : F hp hL = F hp hFin := hF hp hL hFin rfl
-                          refine hQ true hFin vsFin m1
-                            (wunit_frame_ext hfrL (by
-                              have hecL : hL.extend_cap = h.extend_cap :=
-                                congrArg FullHdrCfg.extend_cap hfrL.cfg
-                              rw [hel1_n, hecL, hinvL.ext_len]; omega))
-                            (wunit_arrLens_ext hlensL (by rw [hext1, List.length_set]))
-                            hinvL.vals hinvL.qs hinvL.sc hinvL.scr hinvL.hhi hinvL.ar hinvL.srch
-                            hinvL.nd hinvL.wat hinvL.refs ?_
-                          refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hfrL.cfg ?_
-                          rw [← hFeq]; rw [hptrs_ext] at hm1
-                          simpa only [vsFin, hFin, sep_assoc] using hm1
-        · intro _ hJ
-          dsimp only
-          exact wunit_hidx_branch_wp (h := h) (by simpa only [sep_assoc] using hm0)
-            fun ⟨hidx, _⟩ m1 hres => hJ (hidx, ()) m1 hres
+  have hm_hdr : (Eq (h.At hp) ⋆
+      (ArrSet h bveWeakenUnitArrs vs ⋆ F hp h ⋆ R)) m := by
+    simpa only [sep_assoc] using hm
+  unfold Func.wp
+  fsplit_wp (wunit_entry_slice_wp hm_hdr
+    (hQ true h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
+      (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl hm)
+    (hQ false h vs m (BveWeakenFrame.refl hel) hlens rfl rfl rfl
+      (wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h)) hhi ha hsrch hnd hw rfl hm)
+    (fun hel_lt hidx hhidx => by
+      clear hm_hdr hm
+      refine wp_while_state1 (t := i32) (α := BitVec 32 × FullHdr × ArrVals) (fun s => s.1)
+        (fun s => cnt.toNat - s.1.toNat) (WunitLpInv F F_cur hp cnt h vs R) ?_ ?_
+      · intro _ hLoop
+        sym =>
+          fsteps_nogrp
+          ftactic =>
+            exact hLoop (0#32, h, vs) m
+              ⟨Nat.zero_le _, BveWeakenFrame.refl hel, rfl, hlens, rfl, rfl, rfl,
+               wunit_scrFrame_refl vs.scratch_buf (bveHeapIdx h), hhi, ha, hsrch, hnd, hw,
+               rfl, hm0⟩
+      · rintro _ ⟨i, hL, vsL⟩ mL ⟨_hi_le, hinvL⟩ hLoop
+        rw [Blocks.get_here]
+        exact wunit_iter_wp hb hF hDb hDec hPush hel_lt hblk hcap_bd hdisj hit
+          hscr_len0 hhidx hinvL hLoop hQ))
 
 /-- Canonical FrameCalc WP soundness proof for `kissat_bve_weaken_unit`. -/
 public theorem kissat_bve_weaken_unit_wp (Γ : Env)

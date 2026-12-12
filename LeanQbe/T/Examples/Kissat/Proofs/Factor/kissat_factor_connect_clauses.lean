@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 
 /-!
@@ -32,7 +33,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
 open Std.ExtHashMap
 open LeanQbe.T
-open LeanQbe.T.FC
+open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -44,9 +45,394 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
 open LeanQbe.T.Examples.Kissat.Src.Factor
 
+private noncomputable abbrev ccE32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (op : OpCode [Ty.bits 32, Ty.bits 32] [Ty.bits 32]) (a b : Arg V (Ty.bits 32))
+    (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
+  Expr.let_ { sig := [Ty.bits 32, Ty.bits 32], code := op, args := (a, b, ()) } fun p => k p.fst
+
+private noncomputable abbrev ccE64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (op : OpCode [Ty.bits 64, Ty.bits 64] [Ty.bits 64]) (a b : Arg V (Ty.bits 64))
+    (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
+  Expr.let_ { sig := [Ty.bits 64, Ty.bits 64], code := op, args := (a, b, ()) } fun p => k p.fst
+
+private noncomputable abbrev ccCmp32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
+    (a b : Arg V (Ty.bits 32)) (k : V .bool → Expr V L rs) : Expr V L rs :=
+  Expr.let_
+    { sig := [Ty.bits 32, Ty.bits 32], code := OpCode.cmp c (Ty.bits 32) Ty.bool rfl,
+      args := (a, b, ()) } fun p => k p.fst
+
+private noncomputable abbrev ccCmp64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} (c : CmpOp)
+    (a b : Arg V (Ty.bits 64)) (k : V .bool → Expr V L rs) : Expr V L rs :=
+  Expr.let_
+    { sig := [Ty.bits 64, Ty.bits 64], code := OpCode.cmp c (Ty.bits 64) Ty.bool rfl,
+      args := (a, b, ()) } fun p => k p.fst
+
+private noncomputable abbrev ccZext {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (x : Arg V (Ty.bits 32)) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
+  Expr.let_ { sig := [Ty.bits 32], code := OpCode.zext 32 64, args := (x, ()) } fun p => k p.fst
+
+private noncomputable abbrev ccArr4 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (pArr idx64 : V (Ty.bits 64)) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
+  ccE64 (OpCode.mul (Ty.bits 64)) (Arg.var idx64) (Arg.imm 4) fun p1 =>
+  ccE64 (OpCode.add (Ty.bits 64)) (Arg.var pArr) (Arg.var p1) k
+
+private noncomputable abbrev ccIdxBase {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (pArr base64 : V (Ty.bits 64)) (idx : V (Ty.bits 32))
+    (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
+  ccZext (Arg.var idx) fun p0 => ccE64 (OpCode.add (Ty.bits 64)) (Arg.var base64) (Arg.var p0)
+    fun p1 => ccArr4 pArr p1 k
+
+private noncomputable abbrev ccFld64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (hp : V (Ty.bits 64)) (off : BitVec 64) (k : V (Ty.bits 64) → Expr V L rs) : Expr V L rs :=
+  ccE64 (OpCode.add (Ty.bits 64)) (Arg.var hp) (Arg.imm off) fun p =>
+    Expr.load (Ty.bits 64) (Arg.var p) k
+
+private noncomputable abbrev ccTrunc64_32 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+    (a : Arg V (Ty.bits 64)) (k : V (Ty.bits 32) → Expr V L rs) : Expr V L rs :=
+  Expr.let_ { sig := [Ty.bits 64], code := OpCode.trunc 64 32, args := (a, ()) } fun p => k p.fst
+
+private noncomputable def connLoop3Ast (hp pArena _pValues pWs1 : BitVec 64)
+    (cont : Tup Val [Ty.bits 64, Ty.bits 64] → Expr Val Cont []) : Expr Val Cont [] :=
+  Expr.group (sig := [[Ty.bits 64, Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
+    ccFld64 hp 48 fun ld => ccCmp64 .ult (Arg.var p.snd.fst) (Arg.var ld) fun p_2 =>
+    Expr.jnz (Arg.var p_2)
+      (ccArr4 pArena p.snd.fst fun p_4 => Expr.load (Ty.bits 32) (Arg.var p_4) fun ld =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 2) fun p_5 =>
+       ccArr4 pArena p_5 fun p_7 => Expr.load (Ty.bits 32) (Arg.var p_7) fun ld_1 =>
+       Expr.let_
+         { sig := [Ty.bits 64], code := OpCode.trunc 64 32, args := (Arg.var p.snd.fst, ()) }
+         fun p_8 =>
+       Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32]) (bs := [Ty.bits 32])
+         (Arg.var hp, Arg.var p_8.fst, ()) fun p_9 =>
+       ccZext (Arg.var p_9.fst) fun p_10 =>
+       Expr.group (sig := [[Ty.bits 64]]) (fun _ => Blocks.cons (fun pc =>
+         Expr.jump Js.fst (Arg.var pc.fst, Arg.var p_10, ())) Blocks.nil) fun Js_c =>
+       ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun p_11 =>
+       ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var p_11) fun p_12 =>
+       ccCmp32 .eq (Arg.var p_12) (Arg.imm 0) fun p_13 => Expr.jnz (Arg.var p_13)
+         (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun p_14 => Expr.jnz (Arg.var p_14)
+           (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun p_15 => Expr.jnz (Arg.var p_15)
+             (Expr.group (sig := [[Ty.bits 32]]) (fun Js_i => Blocks.cons (fun p_i =>
+               ccCmp32 .ult (Arg.var p_i.fst) (Arg.var ld_1) fun p_16 =>
+               Expr.jnz (Arg.var p_16)
+                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.snd.fst) (Arg.imm 3) fun p_17 =>
+                  ccIdxBase pArena p_17 p_i.fst fun p_18 =>
+                  Expr.load (Ty.bits 32) (Arg.var p_18) fun ld_lit =>
+                  Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+                    ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_i.fst) (Arg.imm 1) fun p_19 =>
+                    Expr.jump Js_i.fst (Arg.var p_19, ())) Blocks.nil) fun Js_ic =>
+                  ccZext (Arg.var ld_lit) fun p_20 => ccArr4 pWs1 p_20 fun p_21 =>
+                  Expr.load (Ty.bits 32) (Arg.var p_21) fun ld_cnt =>
+                  ccCmp32 .ult (Arg.var ld_cnt) (Arg.imm 4294967295) fun p_22 =>
+                  Expr.jnz (Arg.var p_22)
+                    (ccZext (Arg.var ld_lit) fun q1 => ccArr4 pWs1 q1 fun q2 =>
+                     ccZext (Arg.var ld_lit) fun q3 => ccArr4 pWs1 q3 fun q4 =>
+                     Expr.load (Ty.bits 32) (Arg.var q4) fun ld_old =>
+                     ccE32 (OpCode.add (Ty.bits 32)) (Arg.var ld_old) (Arg.imm 1) fun q5 =>
+                     Expr.store (Arg.var q5) (Arg.var q2) (Expr.jump Js_ic.fst ()))
+                    (Expr.jump Js_ic.fst ()))
+                 (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun p_23 =>
+                  Expr.jump Js_c.fst (Arg.var p_23, ()))) Blocks.nil)
+              fun Js_i => Expr.jump Js_i.fst (Arg.imm 0, ()))
+             (Expr.jump Js_c.fst (Arg.var p.fst, ())))
+           (Expr.jump Js_c.fst (Arg.var p.fst, ())))
+         (Expr.jump Js_c.fst (Arg.var p.fst, ())))
+      (cont p)) Blocks.nil)
+  fun Js => Expr.jump Js.fst (Arg.imm 0, Arg.imm 0, ())
+
+private noncomputable def connClauseEligAst {V : Ty → Type} {Cont : List Ty → Type}
+    (pAr _pVal pTm pWs1 : V (Ty.bits 64)) (c : V (Ty.bits 64)) (sz : V (Ty.bits 32))
+    (cont : Tup V [Ty.bool, Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bool, Ty.bits 32]]) (fun _ => Blocks.cons cont Blocks.nil) fun Js =>
+  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun pk =>
+    ccCmp32 .ult (Arg.var pk.fst) (Arg.var sz) fun b => Expr.jnz (Arg.var b)
+      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c) (Arg.imm 3) fun c3 =>
+       ccZext (Arg.var pk.fst) fun k64 =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c3) (Arg.var k64) fun idx =>
+       ccArr4 pAr idx fun pa => Expr.load (Ty.bits 32) (Arg.var pa) fun lit =>
+       ccZext (Arg.var lit) fun lit64b =>
+       ccArr4 pTm lit64b fun ptm => Expr.load (Ty.bits 32) (Arg.var ptm) fun tm =>
+       ccZext (Arg.var tm) fun tm64 =>
+       ccZext (Arg.var lit) fun lit64c =>
+       ccArr4 pWs1 lit64c fun pws1 => Expr.load (Ty.bits 32) (Arg.var pws1) fun ws1 =>
+       ccZext (Arg.var ws1) fun ws1_64 =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var tm64) (Arg.var ws1_64) fun deg =>
+       ccCmp64 .ult (Arg.var deg) (Arg.imm 2) fun bdeg => Expr.jnz (Arg.var bdeg)
+         (Expr.jump Js.fst (Arg.imm false, Arg.var pk.fst, ()))
+         (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
+          Expr.jump Js_k.fst (Arg.var kn, ())))
+      (Expr.jump Js.fst (Arg.imm true, Arg.var pk.fst, ()))) Blocks.nil)
+  fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
+
+private noncomputable def connPruneBumpAst {V : Ty → Type} {Cont : List Ty → Type}
+    (pAr pWs2 p4 : V (Ty.bits 64)) (sz : V (Ty.bits 32)) (nc0 : V (Ty.bits 64))
+    (cont : Tup (Arg V) [Ty.bits 64, Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun pk =>
+    ccCmp32 .ult (Arg.var pk.fst) (Arg.var sz) fun bk => Expr.jnz (Arg.var bk)
+      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p4) (Arg.imm 3) fun c3 =>
+       ccZext (Arg.var pk.fst) fun k64 =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var c3) (Arg.var k64) fun idx =>
+       ccArr4 pAr idx fun pa => Expr.load (Ty.bits 32) (Arg.var pa) fun lit =>
+       Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+         ccE32 (OpCode.add (Ty.bits 32)) (Arg.var pk.fst) (Arg.imm 1) fun kn =>
+         Expr.jump Js_k.fst (Arg.var kn, ())) Blocks.nil)
+       fun Js_kn =>
+       ccZext (Arg.var lit) fun lit64a =>
+       ccArr4 pWs2 lit64a fun pw2a => Expr.load (Ty.bits 32) (Arg.var pw2a) fun c0 =>
+       ccCmp32 .ult (Arg.var c0) (Arg.imm 4294967295) fun bu => Expr.jnz (Arg.var bu)
+         (ccZext (Arg.var lit) fun lit64b => ccArr4 pWs2 lit64b fun pw2b =>
+          ccZext (Arg.var lit) fun lit64c => ccArr4 pWs2 lit64c fun pw2c =>
+          Expr.load (Ty.bits 32) (Arg.var pw2c) fun c1 =>
+          ccE32 (OpCode.add (Ty.bits 32)) (Arg.var c1) (Arg.imm 1) fun c1p =>
+          Expr.store (Arg.var c1p) (Arg.var pw2b) (Expr.jump Js_kn.fst ()))
+         (Expr.jump Js_kn.fst ()))
+      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var nc0) (Arg.imm 1) fun nc =>
+       cont (Arg.var nc, Arg.var pk.fst, ())))
+    Blocks.nil) fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
+
+private noncomputable def connLoop4Ast {V : Ty → Type} {Cont : List Ty → Type}
+    (hp nlits pAr pVal pWs1 pWs2 pTm initDl initCands initP3 : V (Ty.bits 64))
+    (cont : Tup V [Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32] → Expr V Cont []) :
+    Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32]])
+    (fun _ => Blocks.cons cont Blocks.nil) fun Js =>
+  Expr.group (sig := [[Ty.bits 64, Ty.bits 64, Ty.bits 64, Ty.bits 32]]) (fun Js_1 =>
+    Blocks.cons (fun p =>
+    ccCmp32 .ult (Arg.var p.snd.snd.snd.fst) (Arg.imm 2) fun p_1 => Expr.jnz (Arg.var p_1)
+      (ccCmp64 .ugt (Arg.var p.snd.fst) (Arg.imm 0) fun p_2 => Expr.jnz (Arg.var p_2)
+        (Expr.group (sig := [[Ty.bits 64]]) (fun Js_2 => Blocks.cons (fun p_3 =>
+          ccCmp64 .ult (Arg.var p_3.fst) (Arg.var nlits) fun p_4 => Expr.jnz (Arg.var p_4)
+            (ccArr4 pWs2 p_3.fst fun pw => Expr.store (Arg.imm (t := Ty.bits 32) 0) (Arg.var pw)
+              (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_3.fst) (Arg.imm 1) fun pn =>
+               Expr.jump Js_2.fst (Arg.var pn, ())))
+            (Expr.group (sig := [[Ty.bits 64, Ty.bits 64]]) (fun Js_3 => Blocks.cons (fun p_5 =>
+              ccFld64 hp 48 fun al => ccCmp64 .ult (Arg.var p_5.fst) (Arg.var al) fun p_7 =>
+              Expr.jnz (Arg.var p_7)
+                (ccArr4 pAr p_5.fst fun pa0 => Expr.load (Ty.bits 32) (Arg.var pa0) fun ld =>
+                 ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_5.fst) (Arg.imm 2) fun pa2_ =>
+                 ccArr4 pAr pa2_ fun pa2 => Expr.load (Ty.bits 32) (Arg.var pa2) fun ld_1 =>
+                 ccTrunc64_32 (Arg.var p_5.fst) fun p5_32 =>
+                 Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32])
+                   (bs := [Ty.bits 32]) (Arg.var hp, Arg.var p5_32, ()) fun p_next32 =>
+                 ccZext (Arg.var p_next32.fst) fun p_next =>
+                 Expr.group (sig := [[Ty.bits 64]]) (fun _ => Blocks.cons (fun p_8 =>
+                   Expr.jump Js_3.fst (Arg.var p_next, Arg.var p_8.fst, ())) Blocks.nil)
+                 fun Js_next =>
+                 ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun mask =>
+                 ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var mask) fun masked =>
+                 ccCmp32 .eq (Arg.var masked) (Arg.imm 0) fun bmask => Expr.jnz (Arg.var bmask)
+                   (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun bge3 => Expr.jnz (Arg.var bge3)
+                     (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun ble5 => Expr.jnz (Arg.var ble5)
+                       (connClauseEligAst pAr pVal pTm pWs1 p_5.fst ld_1 fun p_el =>
+                         Expr.group (sig := [[Ty.bits 64, Ty.bits 32]]) (fun _ => Blocks.cons
+                           (fun p_inc => Expr.jump Js_next.fst (Arg.var p_inc.fst, ())) Blocks.nil)
+                         fun Js_inc =>
+                         Expr.jnz (Arg.var p_el.fst)
+                           (connPruneBumpAst pAr pWs2 p_5.fst ld_1 p_5.snd.fst
+                             (fun st => Expr.jump Js_inc.fst st))
+                           (Expr.jump Js_inc.fst (Arg.var p_5.snd.fst, Arg.var p_el.snd.fst, ())))
+                       (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
+                     (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
+                   (Expr.jump Js_next.fst (Arg.var p_5.snd.fst, ())))
+                (Expr.group (sig := [[Ty.bits 64]]) (fun Js_4 => Blocks.cons (fun p_8 =>
+                  ccCmp64 .ult (Arg.var p_8.fst) (Arg.var nlits) fun p_9 => Expr.jnz (Arg.var p_9)
+                    (ccArr4 pWs1 p_8.fst fun pw1 => ccArr4 pWs2 p_8.fst fun pw2 =>
+                     Expr.load (Ty.bits 32) (Arg.var pw2) fun ld =>
+                     Expr.store (Arg.var ld) (Arg.var pw1)
+                       (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_8.fst) (Arg.imm 1) fun pn =>
+                        Expr.jump Js_4.fst (Arg.var pn, ())))
+                    (ccCmp64 .eq (Arg.var p_5.snd.fst) (Arg.var p.snd.fst) fun p_10 =>
+                     Expr.jnz (Arg.var p_10)
+                       (Expr.jump Js.fst (Arg.var p_8.fst, Arg.var p.snd.fst, Arg.var p_5.fst,
+                          Arg.var p.snd.snd.snd.fst, ()))
+                       (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p.snd.snd.snd.fst) (Arg.imm 1)
+                          fun pr =>
+                        Expr.jump Js_1.fst (Arg.var p_8.fst, Arg.var p_5.snd.fst, Arg.var p_5.fst,
+                          Arg.var pr, ()))))
+                  Blocks.nil) fun Js_4 => Expr.jump Js_4.fst (Arg.imm 0, ())))
+              Blocks.nil) fun Js_3 => Expr.jump Js_3.fst (Arg.imm 0, Arg.imm 0, ())))
+          Blocks.nil) fun Js_2 => Expr.jump Js_2.fst (Arg.imm 0, ()))
+        (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
+           Arg.var p.snd.snd.snd.fst, ())))
+      (Expr.jump Js.fst (Arg.var p.fst, Arg.var p.snd.fst, Arg.var p.snd.snd.fst,
+         Arg.var p.snd.snd.snd.fst, ())))
+    Blocks.nil) fun Js_1 =>
+    Expr.jump Js_1.fst (Arg.var initDl, Arg.var initCands, Arg.var initP3, Arg.imm 0, ())
+
+private noncomputable def connLoop6Ast {V : Ty → Type} {Cont : List Ty → Type}
+    (hp nlits pRepr : V (Ty.bits 64)) (cont : Expr V Cont []) : Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
+    ccCmp64 .ult (Arg.var p.fst) (Arg.var nlits) fun p_1 => Expr.jnz (Arg.var p_1)
+      (ccArr4 pRepr p.fst fun p_3 =>
+       ccTrunc64_32 (Arg.var p.fst) fun p_4 =>
+       Expr.call "kissat_factor_count_literal_degree" (as := [Ty.bits 64, Ty.bits 32])
+         (bs := [Ty.bits 32]) (Arg.var hp, Arg.var p_4, ()) fun p_5 =>
+       Expr.store (Arg.var p_5.fst) (Arg.var p_3)
+         (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 1) fun pn =>
+          Expr.jump Js.fst (Arg.var pn, ())))
+      cont)
+    Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+
+private noncomputable def connPushLoopAst {V : Ty → Type} {Cont : List Ty → Type}
+    (hp pAr p5 : V (Ty.bits 64)) (sz : V (Ty.bits 32))
+    (cont : Tup (Arg V) [Ty.bits 32] → Expr V Cont []) : Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bits 32]]) (fun Js_k => Blocks.cons (fun p_19 =>
+    ccCmp32 .ult (Arg.var p_19.fst) (Arg.var sz) fun p_20 => Expr.jnz (Arg.var p_20)
+      (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p5) (Arg.imm 3) fun p_21 =>
+       ccZext (Arg.var p_19.fst) fun p_22 =>
+       ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p_21) (Arg.var p_22) fun p_23 =>
+       ccArr4 pAr p_23 fun p_25 => Expr.load (Ty.bits 32) (Arg.var p_25) fun lit =>
+       ccTrunc64_32 (Arg.var p5) fun cr32 =>
+       Expr.call "kissat_push_watch"
+         (as := [Ty.bits 64, Ty.bits 32, Ty.bits 32, Ty.bits 32, Ty.bits 32]) (bs := [Ty.bool])
+         (Arg.var hp, Arg.var lit, Arg.var cr32, Arg.imm 0, Arg.imm 1, ()) fun ok =>
+       Expr.jnz (Arg.var ok.fst)
+         (ccE32 (OpCode.add (Ty.bits 32)) (Arg.var p_19.fst) (Arg.imm 1) fun kn =>
+          Expr.jump Js_k.fst (Arg.var kn, ()))
+         (ccE64 (OpCode.add (Ty.bits 64)) (Arg.var hp) (Arg.imm 760) fun p_oom =>
+          Expr.store (Arg.imm (t := Ty.bits 64) 1) (Arg.var p_oom) (cont (Arg.var p_19.fst, ()))))
+      (cont (Arg.var p_19.fst, ())))
+    Blocks.nil) fun Js_k => Expr.jump Js_k.fst (Arg.imm 0, ())
+
+private noncomputable def connLoop5Ast {V : Ty → Type} {Cont : List Ty → Type}
+    (hp pAr pVal pWs1 pTm : V (Ty.bits 64)) (inner : Expr V Cont []) : Expr V Cont [] :=
+  Expr.group (sig := [[Ty.bits 64]]) (fun Js => Blocks.cons (fun p =>
+    Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => inner) Blocks.nil) fun Js_1 =>
+    ccFld64 hp 48 fun ld => ccCmp64 .ult (Arg.var p.fst) (Arg.var ld) fun p_2 =>
+    Expr.jnz (Arg.var p_2)
+      (ccFld64 hp 760 fun ld => ccCmp64 .eq (Arg.var ld) (Arg.imm 0) fun p_4 =>
+       Expr.jnz (Arg.var p_4)
+         (ccArr4 pAr p.fst fun pa0 => Expr.load (Ty.bits 32) (Arg.var pa0) fun ld =>
+          ccE64 (OpCode.add (Ty.bits 64)) (Arg.var p.fst) (Arg.imm 2) fun pa2_ =>
+          ccArr4 pAr pa2_ fun pa2 => Expr.load (Ty.bits 32) (Arg.var pa2) fun ld_1 =>
+          ccTrunc64_32 (Arg.var p.fst) fun p_10 =>
+          Expr.call "kissat_arena_next" (as := [Ty.bits 64, Ty.bits 32]) (bs := [Ty.bits 32])
+            (Arg.var hp, Arg.var p_10, ()) fun p_11 =>
+          ccZext (Arg.var p_11.fst) fun p_12 =>
+          Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ =>
+            Expr.jump Js.fst (Arg.var p_12, ())) Blocks.nil) fun Js_2 =>
+          ccE32 (OpCode.or (Ty.bits 32)) (Arg.imm 524288) (Arg.imm 4194304) fun p_13 =>
+          ccE32 (OpCode.and (Ty.bits 32)) (Arg.var ld) (Arg.var p_13) fun p_14 =>
+          ccCmp32 .eq (Arg.var p_14) (Arg.imm 0) fun p_15 => Expr.jnz (Arg.var p_15)
+            (ccCmp32 .uge (Arg.var ld_1) (Arg.imm 3) fun p_16 => Expr.jnz (Arg.var p_16)
+              (ccCmp32 .ule (Arg.var ld_1) (Arg.imm 5) fun p_17 => Expr.jnz (Arg.var p_17)
+                (connClauseEligAst pAr pVal pTm pWs1 p.fst ld_1 fun p_18 =>
+                  Expr.group (sig := [[Ty.bits 32]]) (fun _ => Blocks.cons (fun _ =>
+                    Expr.jump Js_2.fst ()) Blocks.nil) fun Js_3 =>
+                  Expr.jnz (Arg.var p_18.fst)
+                    (Expr.group (sig := [[Ty.bits 32]]) (fun _ => Blocks.cons (fun pw =>
+                      Expr.jump Js_3.fst (Arg.var pw.fst, ())) Blocks.nil) fun Js_4 =>
+                     connPushLoopAst hp pAr p.fst ld_1 (fun st => Expr.jump Js_4.fst st))
+                    (Expr.jump Js_3.fst (Arg.var p_18.snd.fst, ())))
+                (Expr.jump Js_2.fst ()))
+              (Expr.jump Js_2.fst ()))
+            (Expr.jump Js_2.fst ()))
+         (Expr.jump Js_1.fst ()))
+      (Expr.jump Js_1.fst ()))
+    Blocks.nil) fun Js => Expr.jump Js.fst (Arg.imm 0, ())
+
+private noncomputable def connRestArrs (sub : List ArrayFieldTag) (h1 : FullHdr) (vs : ArrVals)
+    (R : Mem 64 → Prop) : Mem 64 → Prop :=
+  ArrSet h1 (factorConnectArrs.filter fun x => decide (x ∉ sub)) vs ⋆ R
+
+private noncomputable def ConnLoop3ContInv (hp : BitVec 64) (h h1 : FullHdr) (vs3 : ArrVals)
+    (R3 : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun _ mx => ∃ ws1_n, ws1_n.length = vs3.work_stk1.length ∧
+    (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
+      array (t := i8) h.values vs3.values ⋆
+      array (t := i32) h.work_stk1 ws1_n ⋆ R3) mx
+
+private noncomputable def ConnLoop3InnerInv (hp cands : BitVec 64) (h h1 : FullHdr) (vs3 : ArrVals)
+    (sz : BitVec 32) (R3 : Mem 64 → Prop) : BitVec 32 → Mem 64 → Prop :=
+  fun k mx => k.toNat ≤ sz.toNat ∧ ConnLoop3ContInv hp h h1 vs3 R3 cands mx
+
+private noncomputable def ConnLoop3Inv (hp : BitVec 64) (h h1 : FullHdr) (vs3 : ArrVals)
+    (R3 : Mem 64 → Prop) : BitVec 64 × BitVec 64 → Mem 64 → Prop :=
+  fun (_, p3) mx => ∃ ws1_c, ws1_c.length = vs3.work_stk1.length ∧ p3.toNat ≤ h.arena_len.toNat ∧
+    (p3.toNat = h.arena_len.toNat ∨ p3.toNat ∈ arenaClauseRefs vs3.arena h.arena_len.toNat) ∧
+    (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
+      array (t := i8) h.values vs3.values ⋆ array (t := i32) h.work_stk1 ws1_c ⋆ R3) mx
+
+private noncomputable def ConnPruneBumpInvKn (pAr pWs2 : BitVec 64) (ar : List (BitVec 32))
+    (ws2_len : Nat) (R_k : Mem 64 → Prop) : Unit → Mem 64 → Prop :=
+  fun _ mn => ∃ ws2n : List (BitVec 32), ws2n.length = ws2_len ∧
+    (array (t := i32) pAr ar ⋆ array (t := i32) pWs2 ws2n ⋆ R_k) mn
+
+private noncomputable def ConnPruneBumpInvK (pAr pWs2 p4 : BitVec 64) (ar : List (BitVec 32))
+    (ws2_len : Nat) (R_k : Mem 64 → Prop) : BitVec 32 → Mem 64 → Prop :=
+  fun pk mk => ∃ ws2k : List (BitVec 32), ws2k.length = ws2_len ∧
+    pk.toNat ≤ (ar[p4.toNat + 2]?.getD 0#32).toNat ∧
+    (array (t := i32) pAr ar ⋆ array (t := i32) pWs2 ws2k ⋆ R_k) mk
+
+private noncomputable def ConnLoop4ZeroInv (hp : BitVec 64) (h h1 : FullHdr) (vs_cur : ArrVals)
+    (R4 : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun i ma => ∃ ws2a : List (BitVec 32), ws2a.length = vs_cur.work_stk2.length ∧
+    i.toNat ≤ 2 * h.cur_vars.toNat ∧
+    (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_cur.arena ⋆
+      array (t := i8) h.values vs_cur.values ⋆ array (t := i32) h.tarjan_mark vs_cur.tarjan_mark ⋆
+      array (t := i32) h.work_stk1 vs_cur.work_stk1 ⋆ array (t := i32) h.work_stk2 ws2a ⋆ R4) ma
+
+private noncomputable def ConnLoop4CopyInv (hp : BitVec 64) (h h1 : FullHdr) (vs_b : ArrVals)
+    (R_b : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun p8 mc => ∃ ws1c : List (BitVec 32), ws1c.length = vs_b.work_stk1.length ∧
+    p8.toNat ≤ 2 * h.cur_vars.toNat ∧
+    (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_b.arena ⋆
+      array (t := i8) h.values vs_b.values ⋆ array (t := i32) h.tarjan_mark vs_b.tarjan_mark ⋆
+      array (t := i32) h.work_stk1 ws1c ⋆ array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆ R_b) mc
+
+private noncomputable def ConnLoop4OutInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (h1 : FullHdr) :
+    BitVec 64 × BitVec 64 × BitVec 64 × BitVec 32 → Mem 64 → Prop :=
+  fun _ mx => ∃ vs_x : ArrVals, ConnInv F_cur h vs hp R h1 vs_x mx
+
+private noncomputable def ConnLoop4ScanInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (h1 : FullHdr) :
+    BitVec 64 × BitVec 64 → Mem 64 → Prop :=
+  fun (p4, _) mb => ∃ vs_b : ArrVals, ConnInv F_cur h vs hp R h1 vs_b mb ∧
+    (p4.toNat = h.arena_len.toNat ∨ p4.toNat ∈ arenaClauseRefs vs_b.arena h.arena_len.toNat)
+
+private noncomputable def ConnLoop4NextInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (h1 : FullHdr) (ar_b : List (BitVec 32)) :
+    BitVec 64 → Mem 64 → Prop :=
+  fun _ mn => ∃ vs_n : ArrVals, ConnInv F_cur h vs hp R h1 vs_n mn ∧ vs_n.arena = ar_b
+
+private noncomputable def ConnLoop4IncInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (h1 : FullHdr) (ar_b : List (BitVec 32)) :
+    BitVec 64 × BitVec 32 → Mem 64 → Prop :=
+  fun _ mi => ∃ vs_i : ArrVals, ConnInv F_cur h vs hp R h1 vs_i mi ∧ vs_i.arena = ar_b
+
+private noncomputable def ConnLoop6Inv (hp : BitVec 64) (h h_in : FullHdr) (vs_in : ArrVals)
+    (R6 : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun i mx => ∃ rp : List (BitVec 32), rp.length = vs_in.repr.length ∧
+    i.toNat ≤ 2 * h.cur_vars.toNat ∧
+    (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
+      array (t := i32) h.repr rp ⋆ R6) mx
+
+private noncomputable def ConnPushLoopInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (sz_bound : Nat) : BitVec 32 → Mem 64 → Prop :=
+  fun pk mk => ∃ (h_k : FullHdr) (vs_k : ArrVals),
+    ConnInv F_cur h vs hp R h_k vs_k mk ∧ pk.toNat ≤ sz_bound
+
+private noncomputable def ConnLoop5Inv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun p5 m5 => ∃ (h5 : FullHdr) (vs5 : ArrVals), ConnInv F_cur h vs hp R h5 vs5 m5 ∧
+    (p5.toNat = h.arena_len.toNat ∨ p5.toNat ∈ arenaClauseRefs vs5.arena h.arena_len.toNat)
+
+private noncomputable def ConnLoop5OutInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) : Unit → Mem 64 → Prop :=
+  fun _ mx => ∃ hx vsx, ConnInv F_cur h vs hp R hx vsx mx
+
+private noncomputable def ConnLoop5NextInv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (ar5 : List (BitVec 32)) : Unit → Mem 64 → Prop :=
+  fun _ mn => ∃ hn vsn, ConnInv F_cur h vs hp R hn vsn mn ∧ vsn.arena = ar5
+
+private noncomputable def ConnLoop5Join3Inv (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals)
+    (hp : BitVec 64) (R : Mem 64 → Prop) (ar5 : List (BitVec 32)) : BitVec 32 → Mem 64 → Prop :=
+  fun _ m3' => ∃ h3 vs3, ConnInv F_cur h vs hp R h3 vs3 m3' ∧ vs3.arena = ar5
+
 private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
     {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals} {hp : BitVec 64}
-    {R : Mem 64 → Prop} {h1 : FullHdr} {vs3 : ArrVals} {m2 : Mem 64}
+    {R R3 : Mem 64 → Prop} {h1 : FullHdr} {vs3 : ArrVals} {m2 : Mem 64}
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
     (hbd : FactorHdrBounds h)
     (hc3 : ConnInv F_cur h vs hp R h1 vs3 m2)
@@ -54,26 +440,18 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hcap_eq : h1.arena_cap = h.arena_cap) (hmx_eq : h1.max_vars = h.max_vars)
     (har_ptr : h1.arena = h.arena) (hvl_ptr : h1.values = h.values)
     (hws1_ptr : h1.work_stk1 = h.work_stk1)
-    (hm2_carve : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs vs3 ⋆
-      (ArrSet h1 (factorConnectArrs.filter fun x => decide (x ∉ connCandsArrs)) vs3 ⋆ R)) m2)
+    (hm2_carve : (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs vs3 ⋆ R3) m2)
     (cont : Tup Val [i64, i64] → Expr Val Cont [])
     (hCont : ∀ (cands p3 : BitVec 64) (ws1_c : List (BitVec 32)) (m3 : Mem 64),
       ws1_c.length = vs3.work_stk1.length → p3.toNat = h.arena_len.toNat →
-      (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs (vs3.set .work_stk1 ws1_c) ⋆
-        (ArrSet h1 (factorConnectArrs.filter fun x => decide (x ∉ connCandsArrs)) vs3 ⋆ R)) m3 →
+      (Eq (h1.At hp) ⋆ ArrSet h1 connCandsArrs (vs3.set .work_stk1 ws1_c) ⋆ R3) m3 →
       wp Γ Q X (cont (cands, p3, ())) m3) :
     wp Γ Q X (connLoop3Ast hp h.arena h.values h.work_stk1 cont) m2 := by
   unfold connLoop3Ast
-  let R3 := ArrSet h1 (factorConnectArrs.filter fun x => decide (x ∉ connCandsArrs)) vs3 ⋆ R
   have hc3_mem : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
       array (t := i8) h.values vs3.values ⋆
       array (t := i32) h.work_stk1 vs3.work_stk1 ⋆ R3) m2 := by
     simpa only [connCandsArrs_eq, sep_assoc, har_ptr, hvl_ptr, hws1_ptr] using hm2_carve
-  let Inv3 : BitVec 64 × BitVec 64 → Mem 64 → Prop := fun (_, p3) mx =>
-    ∃ ws1_c, ws1_c.length = vs3.work_stk1.length ∧ p3.toNat ≤ h.arena_len.toNat ∧
-      (p3.toNat = h.arena_len.toNat ∨ p3.toNat ∈ arenaClauseRefs vs3.arena h.arena_len.toNat) ∧
-      (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
-        array (t := i8) h.values vs3.values ⋆ array (t := i32) h.work_stk1 ws1_c ⋆ R3) mx
   have hNextCands := arenaNextArr_of_spec connCandsArrs hNext
   have har_v : vs3.arena.length = h.arena_cap.toNat := by
     rw [← hcap_eq]; exact hc3.hlen .arena (by decide)
@@ -83,7 +461,8 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
   have har_inv3 : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs3.arena := by
     rw [← hcv_eq, ← hal_eq]; exact hc3.har
   refine wp_while_state (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
-    (fun (c, p) => (c, p, ())) (fun (_, p) => h.arena_len.toNat - p.toNat) Inv3 ?_ ?_
+    (fun (c, p) => (c, p, ())) (fun (_, p) => h.arena_len.toNat - p.toNat)
+    (ConnLoop3Inv hp h h1 vs3 R3) ?_ ?_
   · intro _ hL3; sym => fsteps; ftactic =>
       have hz3 := conn_arena_zero har_inv3
       first
@@ -127,19 +506,15 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                   rw [hnp_n]; exact conn_arena_step har_inv3 hp3_mem
                 have har3_eq : (vs3.set .work_stk1 ws1_c).arena = vs3.arena := rfl
                 simp only [hp3_32, har3_eq, hal_eq]
-                let Inv3c : BitVec 64 → Mem 64 → Prop := fun _ mx =>
-                  ∃ ws1_n, ws1_n.length = vs3.work_stk1.length ∧
-                    (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs3.arena ⋆
-                      array (t := i8) h.values vs3.values ⋆
-                      array (t := i32) h.work_stk1 ws1_n ⋆ R3) mx
                 sym => fsteps_nogrp; ftactic =>
-                  refine wp_join_state (ts := [i64]) (α := BitVec 64) (fun c => (c, ())) Inv3c ?_ ?_
+                  refine wp_join_state (ts := [i64]) (α := BitVec 64) (fun c => (c, ()))
+                    (ConnLoop3ContInv hp h h1 vs3 R3) ?_ ?_
                   · intro _ c mx ⟨ws1_n, hws1n_len, hm_n⟩
                     rw [Blocks.get_here]; sym => fsteps; ftactic =>
                       first
-                      | exact ih3 (c, np) mx (by try dsimp only; rw [hnp_n]; omega)
+                      | exact ih3 (c, _) mx (by try dsimp only; rw [hnp_n]; omega)
                           ⟨ws1_n, hws1n_len, by rw [hnp_n]; omega, hnp_ref, hm_n⟩
-                      | (dsimp only; change np.toNat = _; rw [hnp_n]; omega)
+                      | (dsimp only; rw [hnp_n]; omega)
                   · intro _ hJs3
                     sym =>
                       fsteps_nogrp
@@ -147,12 +522,14 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                           have hc_ng : vs3.arena[p3.toNat]?.getD 0#32 &&&
                               (524288#32 ||| 4194304#32) = 0#32 := by
                             rw [List.getElem?_eq_getElem hp3_ar, Option.getD_some]; assumption
-                          let sz := vs3.arena[p3.toNat + 2]'hp3_2'
-                          have hsz_bd : 3 ≤ sz.toNat ∧ sz.toNat ≤ 5 := by constructor <;> assumption
-                          let Inv3_i : BitVec 32 → Mem 64 → Prop :=
-                            fun k mx => k.toNat ≤ sz.toNat ∧ Inv3c cands mx
+                          have hsz_bd : 3 ≤ (vs3.arena[p3.toNat + 2]'hp3_2').toNat ∧
+                              (vs3.arena[p3.toNat + 2]'hp3_2').toNat ≤ 5 := by
+                            constructor <;> assumption
                           refine wp_while_state1 (t := i32) (α := BitVec 32)
-                            (fun k => k) (fun k => sz.toNat - k.toNat) Inv3_i ?_ ?_
+                            (fun k => k)
+                            (fun k => (vs3.arena[p3.toNat + 2]'hp3_2').toNat - k.toNat)
+                            (ConnLoop3InnerInv hp cands h h1 vs3
+                              (vs3.arena[p3.toNat + 2]'hp3_2') R3) ?_ ?_
                           · intro _ hLi; sym => fsteps; ftactic =>
                               first
                               | exact hLi 0#32 m3 ⟨Nat.zero_le _, ws1_c, hws1c_len, hm3⟩
@@ -165,7 +542,8 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hki_lt : ki.toNat < sz.toNat := by assumption
+                                  have hki_lt : ki.toNat <
+                                      (vs3.arena[p3.toNat + 2]'hp3_2').toNat := by assumption
                                   have hki_sz : ki.toNat <
                                       (vs3.arena[p3.toNat + 2]?.getD 0#32).toNat := by
                                     rw [List.getElem?_eq_getElem hp3_2', Option.getD_some]
@@ -179,11 +557,12 @@ private theorem conn_loop3_wp {Γ : Env} {Q : Post []} {X : XPost}
                                     simpa only [Nat.add_right_comm]
                                       using hlit_lt_f hidx_lt
                                   have hki_1 : (ki + 1).toNat = ki.toNat + 1 :=
-                                    conn_bv32_add1 (n := sz.toNat) (by omega)
-                                      (by have := hsz_bd; omega)
+                                    conn_bv32_add1 (n := (vs3.arena[p3.toNat + 2]'hp3_2').toNat)
+                                      (by omega) (by have := hsz_bd; omega)
                                   sym => fsteps_nogrp; ftactic =>
                                     refine wp_join_state (ts := []) (α := Unit)
-                                      (fun _ => ()) (fun _ mx => Inv3c cands mx) ?_ ?_
+                                      (fun _ => ())
+                                      (fun _ mx => ConnLoop3ContInv hp h h1 vs3 R3 cands mx) ?_ ?_
                                     · intro _ _ mx ⟨ws1_n, hws1n_len, hmx⟩
                                       rw [Blocks.get_here]
                                       sym => fsteps; all_goals ftactic =>
@@ -298,12 +677,9 @@ private theorem conn_prune_bump_wp {Γ : Env} {Q : Post []} {X : XPost}
       wp Γ Q X (cont (Arg.var (nc0 + 1), Arg.var pk, ())) mn) :
     wp Γ Q X (connPruneBumpAst pAr pWs2 p4 sz nc0 cont) m := by
   unfold connPruneBumpAst
-  let InvK : BitVec 32 → Mem 64 → Prop := fun pk mk =>
-    ∃ ws2k : List (BitVec 32), ws2k.length = ws2_0.length ∧
-      pk.toNat ≤ (ar[p4.toNat + 2]?.getD 0#32).toNat ∧
-      (array (t := i32) pAr ar ⋆ array (t := i32) pWs2 ws2k ⋆ R_k) mk
   refine wp_while_state (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
-    (fun pk => (ar[p4.toNat + 2]?.getD 0#32).toNat - pk.toNat) InvK ?_ ?_
+    (fun pk => (ar[p4.toNat + 2]?.getD 0#32).toNat - pk.toNat)
+    (ConnPruneBumpInvK pAr pWs2 p4 ar ws2_0.length R_k) ?_ ?_
   · intro _ hLi; sym => fsteps; all_goals ftactic =>
       first
       | exact rfl
@@ -326,10 +702,8 @@ private theorem conn_prune_bump_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega)]
           sym => fsteps_nogrp; ftactic =>
-            let InvKn : Unit → Mem 64 → Prop := fun _ mn =>
-              ∃ ws2n : List (BitVec 32), ws2n.length = ws2_0.length ∧
-                (array (t := i32) pAr ar ⋆ array (t := i32) pWs2 ws2n ⋆ R_k) mn
-            refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit) InvKn ?_ ?_
+            refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit)
+              (ConnPruneBumpInvKn pAr pWs2 ar ws2_0.length R_k) ?_ ?_
             · intro _ _ mn ⟨ws2n, hws2n_len, hmn⟩
               rw [Blocks.get_here]
               sym => fsteps; all_goals ftactic =>
@@ -385,22 +759,17 @@ private theorem conn_loop4_zero_ws2_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hws2_len : vs_cur.work_stk2.length = 2 * h.max_vars.toNat := by
     rw [← hmv_eq]; exact hcc.hlen .work_stk2 (by decide)
   have hm_carve := hcc.carve connPruneArrs connPruneArrs_sub connPruneArrs_nodup
-  let R4 := ArrSet h1
-    (List.filter (fun x => decide ¬x ∈ connPruneArrs) factorConnectArrs) vs_cur ⋆ R
   have hm_unp : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_cur.arena ⋆
       array (t := i8) h.values vs_cur.values ⋆ array (t := i32) h.tarjan_mark vs_cur.tarjan_mark ⋆
       array (t := i32) h.work_stk1 vs_cur.work_stk1 ⋆
-      array (t := i32) h.work_stk2 vs_cur.work_stk2 ⋆ R4) mx := by
+      array (t := i32) h.work_stk2 vs_cur.work_stk2 ⋆
+      connRestArrs connPruneArrs h1 vs_cur R) mx := by
+    unfold connRestArrs
     simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
       using hm_carve
-  let Inv4a : BitVec 64 → Mem 64 → Prop := fun i ma =>
-    ∃ ws2a : List (BitVec 32), ws2a.length = vs_cur.work_stk2.length ∧
-      i.toNat ≤ 2 * h.cur_vars.toNat ∧
-      (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_cur.arena ⋆
-        array (t := i8) h.values vs_cur.values ⋆ array (t := i32) h.tarjan_mark vs_cur.tarjan_mark ⋆
-        array (t := i32) h.work_stk1 vs_cur.work_stk1 ⋆ array (t := i32) h.work_stk2 ws2a ⋆ R4) ma
   refine wp_while_state (ts := [i64]) (α := BitVec 64)
-    (fun i => (i, ())) (fun i => 2 * h.cur_vars.toNat - i.toNat) Inv4a ?_ ?_
+    (fun i => (i, ())) (fun i => 2 * h.cur_vars.toNat - i.toNat)
+    (ConnLoop4ZeroInv hp h h1 vs_cur (connRestArrs connPruneArrs h1 vs_cur R)) ?_ ?_
   · intro _ hLi
     sym => fsteps; all_goals ftactic =>
       first
@@ -425,7 +794,7 @@ private theorem conn_loop4_zero_ws2_wp {Γ : Env} {Q : Post []} {X : XPost}
             by simpa only [sep_assoc] using hma'⟩
       · ftactic =>
           have hma_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
-              (vs_cur.set .work_stk2 ws2a) ⋆ R4) ma := by
+              (vs_cur.set .work_stk2 ws2a) ⋆ connRestArrs connPruneArrs h1 vs_cur R) ma := by
             simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
               hws1_ptr, hws2_ptr, arrset_simp] using hma
           exact hCont (vs_cur.set .work_stk2 ws2a) ma
@@ -460,22 +829,17 @@ private theorem conn_loop4_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hws2_len : vs_b.work_stk2.length = 2 * h.max_vars.toNat := by
     rw [← hmv_eq]; exact hcb.hlen .work_stk2 (by decide)
   have hm_carve := hcb.carve connPruneArrs connPruneArrs_sub connPruneArrs_nodup
-  let R_b := ArrSet h1
-    (List.filter (fun x => decide ¬x ∈ connPruneArrs) factorConnectArrs) vs_b ⋆ R
   have hmb_unp : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_b.arena ⋆
       array (t := i8) h.values vs_b.values ⋆ array (t := i32) h.tarjan_mark vs_b.tarjan_mark ⋆
       array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
-      array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆ R_b) mb := by
+      array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
+      connRestArrs connPruneArrs h1 vs_b R) mb := by
+    unfold connRestArrs
     simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr, hws1_ptr, hws2_ptr]
       using hm_carve
-  let Inv4c : BitVec 64 → Mem 64 → Prop := fun p8 mc =>
-    ∃ ws1c : List (BitVec 32), ws1c.length = vs_b.work_stk1.length ∧
-      p8.toNat ≤ 2 * h.cur_vars.toNat ∧
-      (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_b.arena ⋆
-        array (t := i8) h.values vs_b.values ⋆ array (t := i32) h.tarjan_mark vs_b.tarjan_mark ⋆
-        array (t := i32) h.work_stk1 ws1c ⋆ array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆ R_b) mc
   refine wp_while_state (ts := [i64]) (α := BitVec 64)
-    (fun x => (x, ())) (fun p8 => 2 * h.cur_vars.toNat - p8.toNat) Inv4c ?_ ?_
+    (fun x => (x, ())) (fun p8 => 2 * h.cur_vars.toNat - p8.toNat)
+    (ConnLoop4CopyInv hp h h1 vs_b (connRestArrs connPruneArrs h1 vs_b R)) ?_ ?_
   · intro _ hLi
     sym => fsteps; all_goals ftactic =>
       first
@@ -501,7 +865,7 @@ private theorem conn_loop4_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
       · ftactic =>
           have hp8_eq : p8.toNat = 2 * h.cur_vars.toNat := by omega
           have hmc_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
-              (vs_b.set .work_stk1 ws1c) ⋆ R_b) mc := by
+              (vs_b.set .work_stk1 ws1c) ⋆ connRestArrs connPruneArrs h1 vs_b R) mc := by
             simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
               hws1_ptr, hws2_ptr, arrset_simp] using hmc
           exact hCont p8 (vs_b.set .work_stk1 ws1c) mc hp8_eq
@@ -532,18 +896,17 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
       h.work_stk1 h.work_stk2 h.tarjan_mark dl0 cands0 p3_0 cont) m3 := by
   unfold connLoop4Ast
   have hNextP := arenaNextArr_of_spec connPruneArrs hNext
-  let InvOut : BitVec 64 × BitVec 64 × BitVec 64 × BitVec 32 → Mem 64 → Prop :=
-    fun _ mx => ∃ vs_x : ArrVals, ConnInv F_cur h vs hp R h1 vs_x mx
   refine wp_join_state (ts := [i64, i64, i64, i32])
     (α := BitVec 64 × BitVec 64 × BitVec 64 × BitVec 32)
-    (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ())) InvOut ?_ ?_
+    (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
+    (ConnLoop4OutInv F_cur h vs hp R h1) ?_ ?_
   · intro _ ⟨a, b, c, d⟩ mx ⟨vs_x, hcx⟩
     rw [Blocks.get_here]; exact hCont vs_x (a, b, c, d, ()) mx hcx
   · intro J_exit hJs
     refine wp_while_state (ts := [i64, i64, i64, i32])
       (α := BitVec 64 × BitVec 64 × BitVec 64 × BitVec 32)
       (fun st => (st.1, st.2.1, st.2.2.1, st.2.2.2, ()))
-      (fun st => 2 - st.2.2.2.toNat) InvOut ?_ ?_
+      (fun st => 2 - st.2.2.2.toNat) (ConnLoop4OutInv F_cur h vs hp R h1) ?_ ?_
     · intro _ hLi; sym => fsteps; all_goals ftactic =>
         first | exact rfl | exact ⟨vs4, hc4⟩ | exact hLi (dl0, cands0, p3_0, 0#32) m3 ⟨vs4, hc4⟩
     · intro J_loop ⟨dl, cands, p_cur, rnd⟩ mx ⟨vs_cur, hcc⟩ ih
@@ -555,13 +918,10 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
             have hcands_gt : 0 < cands.toNat := by assumption
             refine conn_loop4_zero_ws2_wp hcc hcv_eq hmv_eq har_ptr hval_ptr htm_ptr
               hws1_ptr hws2_ptr hnl_eq hnl_lt _ fun vs_a ma hc_a => ?_
-            let Inv4b : BitVec 64 × BitVec 64 → Mem 64 → Prop := fun (p4, _) mb =>
-              ∃ vs_b : ArrVals, ConnInv F_cur h vs hp R h1 vs_b mb ∧
-                (p4.toNat = h.arena_len.toNat ∨
-                 p4.toNat ∈ arenaClauseRefs vs_b.arena h.arena_len.toNat)
             refine wp_while_state (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
               (fun (p4, nc) => (p4, nc, ()))
-              (fun (p4, _) => h.arena_len.toNat - p4.toNat) Inv4b ?_ ?_
+              (fun (p4, _) => h.arena_len.toNat - p4.toNat)
+              (ConnLoop4ScanInv F_cur h vs hp R h1) ?_ ?_
             · intro _ hLi4b; sym => fsteps; all_goals ftactic =>
                 first
                 | exact rfl
@@ -581,13 +941,13 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
               have hws2_lenb : vs_b.work_stk2.length = 2 * h1.max_vars.toNat :=
                 hcb_len .work_stk2 (by decide)
               have hmb_pk := hcb.carve connPruneArrs connPruneArrs_sub connPruneArrs_nodup
-              let R_b := ArrSet h1
-                (List.filter (fun x => decide ¬x ∈ connPruneArrs) factorConnectArrs) vs_b ⋆ R
               have hmb_unp : (Eq (h1.At hp) ⋆ array (t := i32) h.arena vs_b.arena ⋆
                   array (t := i8) h.values vs_b.values ⋆
                   array (t := i32) h.tarjan_mark vs_b.tarjan_mark ⋆
                   array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
-                  array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆ R_b) mb := by
+                  array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
+                  connRestArrs connPruneArrs h1 vs_b R) mb := by
+                unfold connRestArrs
                 simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr, htm_ptr,
                   hws1_ptr, hws2_ptr] using hmb_pk
               clear hmb_pk
@@ -621,8 +981,8 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                       have hlen_le := hcb_bd.toDenseHdrBounds.arena_len_le
                       dsimp [Ref.dimacsBound] at hcap_lt; omega
                     sym => fsteps_nogrp; ftactic =>
-                      have hmb_pk2 :
-                          (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs vs_b ⋆ R_b) mb := by
+                      have hmb_pk2 : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs vs_b ⋆
+                          connRestArrs connPruneArrs h1 vs_b R) mb := by
                         simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr,
                           htm_ptr, hws1_ptr, hws2_ptr] using hmb_unp
                       clear hmb_unp
@@ -636,16 +996,15 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                             array (t := i8) h.values vs_b.values ⋆
                             array (t := i32) h.tarjan_mark vs_b.tarjan_mark ⋆
                             array (t := i32) h.work_stk1 vs_b.work_stk1 ⋆
-                            array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆ R_b) mb := by
+                            array (t := i32) h.work_stk2 vs_b.work_stk2 ⋆
+                            connRestArrs connPruneArrs h1 vs_b R) mb := by
                           simpa only [connPruneArrs_eq, sep_assoc, har_ptr, hval_ptr,
                             htm_ptr, hws1_ptr, hws2_ptr] using hmb_pk2
                         clear hmb_pk2
                         sym => fsteps_nogrp; ftactic =>
-                          let InvNext : BitVec 64 → Mem 64 → Prop := fun _ mn =>
-                            ∃ vs_n : ArrVals, ConnInv F_cur h vs hp R h1 vs_n mn ∧
-                              vs_n.arena = vs_b.arena
                           refine wp_join_state (ts := [i64]) (α := BitVec 64)
-                            (fun x => (x, ())) InvNext ?_ ?_
+                            (fun x => (x, ()))
+                            (ConnLoop4NextInv F_cur h vs hp R h1 vs_b.arena) ?_ ?_
                           · intro _ nc' mn ⟨vs_n, hcn, hvs_n_ar⟩
                             rw [Blocks.get_here]
                             have hnxt_in : Arena.arenaNextOff vs_b.arena h1.arena_len.toNat
@@ -679,12 +1038,10 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   refine conn_clause_elig_wp hcb_bd har_lenb hvl_lenb htm_lenb
                                     hws1_lenb hcb_har hp4_ref1 hhdr_ok hsz_eq hsz_le hm_elig _ ?_
                                   · intro keep k
-                                    let InvInc : BitVec 64 × BitVec 32 → Mem 64 → Prop :=
-                                      fun _ mi => ∃ vs_i : ArrVals,
-                                        ConnInv F_cur h vs hp R h1 vs_i mi ∧ vs_i.arena = vs_b.arena
                                     refine wp_join_state (ts := [i64, i32])
                                       (α := BitVec 64 × BitVec 32)
-                                      (fun (a, b) => (a, b, ())) InvInc ?_ ?_
+                                      (fun (a, b) => (a, b, ()))
+                                      (ConnLoop4IncInv F_cur h vs hp R h1 vs_b.arena) ?_ ?_
                                     · intro _ ⟨nc', _⟩ mi ⟨vs_i, hci, hvs_i_ar⟩
                                       rw [Blocks.get_here]
                                       sym => fsteps; all_goals ftactic =>
@@ -702,7 +1059,8 @@ private theorem conn_loop4_wp {Γ : Env} {Q : Post []} {X : XPost}
                                             · intro ws2_n pk mn hws2n_len hmn
                                               have hmn' := conn_prune_of_bump_mem hmn
                                               have hmk_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connPruneArrs
-                                                  (vs_b.set .work_stk2 ws2_n) ⋆ R_b) mn := by
+                                                  (vs_b.set .work_stk2 ws2_n) ⋆
+                                                  connRestArrs connPruneArrs h1 vs_b R) mn := by
                                                 simpa only [connPruneArrs_eq, sep_assoc, har_ptr,
                                                   hval_ptr, htm_ptr, hws1_ptr, hws2_ptr,
                                                   arrset_simp] using hmn'
@@ -776,21 +1134,18 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hcv_le : h_in.cur_vars.toNat ≤ h_in.max_vars.toNat := hc6_bd.toDenseHdrBounds.cur_vars_le
   have hmv_lt : h_in.max_vars.toNat < 2 * Ref.dimacsBound := hc6_bd.toDenseHdrBounds.max_vars_lt
   have hc6_carve := hc6.carve connDegArrs (by decide) (by decide)
-  let R6 := ArrSet h_in (factorConnectArrs.filter fun x => decide (x ∉ connDegArrs)) vs_in ⋆ R
   have hc6_mem : (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
-      array (t := i32) h.repr vs_in.repr ⋆ R6) m_in := by
+      array (t := i32) h.repr vs_in.repr ⋆ connRestArrs connDegArrs h_in vs_in R) m_in := by
+    unfold connRestArrs
     rw [show ArrSet h_in connDegArrs vs_in =
         (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr vs_in.repr) by
       simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]; ac_rfl]
       at hc6_carve
     simpa only [sep_assoc] using hc6_carve
   clear hc6_carve
-  let Inv6 : BitVec 64 → Mem 64 → Prop := fun i mx =>
-    ∃ rp : List (BitVec 32), rp.length = vs_in.repr.length ∧ i.toNat ≤ 2 * h.cur_vars.toNat ∧
-      (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
-        array (t := i32) h.repr rp ⋆ R6) mx
   refine wp_while_state1 (t := i64) (α := BitVec 64)
-    (fun i => i) (fun i => 2 * h.cur_vars.toNat - i.toNat) Inv6 ?_ ?_
+    (fun i => i) (fun i => 2 * h.cur_vars.toNat - i.toNat)
+    (ConnLoop6Inv hp h h_in vs_in (connRestArrs connDegArrs h_in vs_in R)) ?_ ?_
   · intro _ hL; sym => fsteps; ftactic => exact ⟨vs_in.repr, rfl, Nat.zero_le _, hc6_mem⟩
   · intro _ i mx ⟨rp, hrp_len, hi_le, hmx⟩ ih
     rw [Blocks.get_here]; dsimp only
@@ -805,22 +1160,22 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
               Nat.mod_eq_of_lt (by omega)]
           have hi32 : (BitVec.setWidth 32 i).toNat = i.toNat := by
             rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-          let R_deg := array (t := i32) h.repr rp ⋆ R6
-          have hmx_deg : (Eq (h_in.At hp) ⋆ ArrSet h_in factorCountDegArrs vs_in ⋆ R_deg) mx := by
+          have hmx_deg : (Eq (h_in.At hp) ⋆ ArrSet h_in factorCountDegArrs vs_in ⋆
+              (array (t := i32) h.repr rp ⋆ connRestArrs connDegArrs h_in vs_in R)) mx := by
             rw [show ArrSet h_in factorCountDegArrs vs_in =
                 array (t := i32) h.watch_vec vs_in.watch_vec by
               simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
               ac_rfl]
-            simpa only [sep_assoc, R_deg] using hmx
+            simpa only [sep_assoc] using hmx
           clear hmx
           fcall hDeg
           · have hmx_s : (Eq (h_in.At hp) ⋆ array (t := i32) h.watch_vec vs_in.watch_vec ⋆
-                array (t := i32) h.repr rp ⋆ R6) mx := by
+                array (t := i32) h.repr rp ⋆ connRestArrs connDegArrs h_in vs_in R) mx := by
               rw [show ArrSet h_in factorCountDegArrs vs_in =
                   array (t := i32) h.watch_vec vs_in.watch_vec by
                 simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
                 ac_rfl] at hmx_deg
-              simpa only [sep_assoc, R_deg] using hmx_deg
+              simpa only [sep_assoc] using hmx_deg
             clear hmx_deg
             have hi_rp : i.toNat < rp.length := by
               have : i.toNat < 2 * h_in.cur_vars.toNat := by rw [hcv_eq]; exact hi_lt
@@ -839,8 +1194,8 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
                        by simpa only [sep_assoc] using hmx'⟩)
           · exact fun a ha => hc6_len a (by revert a ha; decide)
       · ftactic =>
-          have hmx_pk : (Eq (h_in.At hp) ⋆ ArrSet h_in connDegArrs (vs_in.set .repr rp) ⋆ R6)
-              mx := by
+          have hmx_pk : (Eq (h_in.At hp) ⋆ ArrSet h_in connDegArrs (vs_in.set .repr rp) ⋆
+              connRestArrs connDegArrs h_in vs_in R) mx := by
             rw [show ArrSet h_in connDegArrs (vs_in.set .repr rp) =
                 (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr rp) by
               simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]
@@ -866,12 +1221,9 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hPushArr := pushWatchArr_of_spec connPushArrs hPush
   have h_in_al : h_in.arena_len = h.arena_len := by
     rcases hc.1 with ⟨_, _, _, h0⟩; rw [h0]; rfl
-  let InvK : BitVec 32 → Mem 64 → Prop := fun pk mk =>
-    ∃ (h_k : FullHdr) (vs_k : ArrVals),
-      ConnInv F_cur h vs hp R h_k vs_k mk ∧
-      pk.toNat ≤ (vs_in.arena[p5.toNat + 2]?.getD 0#32).toNat
   refine wp_while_state (ts := [i32]) (α := BitVec 32) (fun x => (x, ()))
-    (fun pk => (vs_in.arena[p5.toNat + 2]?.getD 0#32).toNat - pk.toNat) InvK ?_ ?_
+    (fun pk => (vs_in.arena[p5.toNat + 2]?.getD 0#32).toNat - pk.toNat)
+    (ConnPushLoopInv F_cur h vs hp R (vs_in.arena[p5.toNat + 2]?.getD 0#32).toNat) ?_ ?_
   · intro _ hLi
     sym => fsteps; all_goals ftactic =>
       first
@@ -887,7 +1239,6 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     have har_lenk : vs_k.arena.length = h_k.arena_cap.toNat := hpk_len .arena (by decide)
     have har_eqk : vs_k.arena = vs_in.arena := by rw [hck.9, hc.9]
     have hm_carve := hck.carve connPushArrs (by decide) (by decide)
-    let R_k := ArrSet h_k (factorConnectArrs.filter fun x => decide (x ∉ connPushArrs)) vs_k ⋆ R
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -914,13 +1265,16 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                array (t := i32) h_k.work_stk1 vs_k.work_stk1 ⋆
                array (t := i32) h_k.watch_vec vs_k.watch_vec ⋆
                array (t := i32) h_k.watch_stk vs_k.watch_stk ⋆
-               array (t := i32) h_k.wsort vs_k.wsort ⋆ R_k)) mk := by
+               array (t := i32) h_k.wsort vs_k.wsort ⋆
+               connRestArrs connPushArrs h_k vs_k R)) mk := by
+            unfold connRestArrs
             rw [connPushArrs_eq, hk_ar_ptr] at hm_carve; simpa only [sep_assoc] using hm_carve
           clear hm_carve
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hmk_pk : (Eq (h_k.At hp) ⋆ ArrSet h_k connPushArrs vs_k ⋆ R_k) mk := by
+              have hmk_pk : (Eq (h_k.At hp) ⋆ ArrSet h_k connPushArrs vs_k ⋆
+                  connRestArrs connPushArrs h_k vs_k R) mk := by
                 rw [connPushArrs_eq, hk_ar_ptr]; simpa only [sep_assoc] using hmk_unp
               clear hmk_unp
               fcall hPushArr
@@ -949,7 +1303,8 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                       have hm_pk : (Eq ((factorFlushHdr h_k wlen' wu').At hp) ⋆
                           ArrSet (factorFlushHdr h_k wlen' wu') connPushArrs
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
-                              wsort') ⋆ R_k) mk' := by rw [← sep_assoc] at hm; exact hm
+                              wsort') ⋆ connRestArrs connPushArrs h_k vs_k R) mk' := by
+                        rw [← sep_assoc] at hm; exact hm
                       have hc' := hck.after_push hwbd' hlen' hfw' hm_pk
                       exact ⟨_, _, hc', by rw [hpk1]; omega⟩
                   · ftactic =>
@@ -968,19 +1323,18 @@ private theorem conn_push_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                       have hm_pk : (Eq ((factorFlushHdr h_k wlen' wu').At hp) ⋆
                           ArrSet (factorFlushHdr h_k wlen' wu') connPushArrs
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
-                              wsort') ⋆ R_k) mk' := by rw [← sep_assoc] at hm; exact hm
+                              wsort') ⋆ connRestArrs connPushArrs h_k vs_k R) mk' := by
+                        rw [← sep_assoc] at hm; exact hm
                       have hc_pre := hck.after_push hwbd' hlen' hfw' hm_pk
                       have hRk_eq : ArrSet (factorFlushHdr h_k wlen' wu')
                           (factorConnectArrs.filter fun x => decide (x ∉ connPushArrs))
                           (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
-                            wsort') ⋆ R = R_k := by
-                        let rem := factorConnectArrs.filter fun x => decide (x ∉ connPushArrs)
-                        change ArrSet (factorFlushHdr h_k wlen' wu') rem _ ⋆ R =
-                          ArrSet h_k rem vs_k ⋆ R
+                            wsort') ⋆ R = connRestArrs connPushArrs h_k vs_k R := by
+                        unfold connRestArrs
                         rw [ArrSet.congr_hdr (h := factorFlushHdr h_k wlen' wu') (h' := h_k) rfl,
-                          ArrSet.set_of_not_mem (as := rem) (a := .wsort) (by decide) wsort',
-                          ArrSet.set_of_not_mem (as := rem) (a := .watch_stk) (by decide) wstk',
-                          ArrSet.set_of_not_mem (as := rem) (a := .watch_vec) (by decide) wvec']
+                          ArrSet.set_of_not_mem (a := .wsort) (by decide) wsort',
+                          ArrSet.set_of_not_mem (a := .watch_stk) (by decide) wstk',
+                          ArrSet.set_of_not_mem (a := .watch_vec) (by decide) wvec']
                       have hm_oom' : (Eq (((factorFlushHdr h_k wlen' wu').set_oom 1#64).At hp) ⋆
                           ArrSet (factorFlushHdr h_k wlen' wu') connPushArrs
                             (((vs_k.set .watch_vec wvec').set .watch_stk wstk').set .wsort
@@ -1013,11 +1367,9 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
     wp Γ Q X (connLoop5Ast hp h.arena h.values h.work_stk1 h.tarjan_mark inner) m_in := by
   unfold connLoop5Ast
   have hNextP := arenaNextArr_of_spec connPruneArrs hNext
-  let Inv5 : BitVec 64 → Mem 64 → Prop := fun p5 m5 =>
-    ∃ (h5 : FullHdr) (vs5 : ArrVals), ConnInv F_cur h vs hp R h5 vs5 m5 ∧
-      (p5.toNat = h.arena_len.toNat ∨ p5.toNat ∈ arenaClauseRefs vs5.arena h.arena_len.toNat)
   refine wp_while_state1 (t := i64) (α := BitVec 64)
-    (fun p5 => p5) (fun p5 => h.arena_len.toNat - p5.toNat) Inv5 ?_ ?_
+    (fun p5 => p5) (fun p5 => h.arena_len.toNat - p5.toNat)
+    (ConnLoop5Inv F_cur h vs hp R) ?_ ?_
   · intro _ hL
     have h0_al : h_in.arena_len = h.arena_len := by rcases hc5.1 with ⟨_, _, _, h0⟩; rw [h0]; rfl
     have hz := conn_arena_zero hc5.har; rw [h0_al] at hz
@@ -1042,17 +1394,17 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
     have hvl_len : vs5.values.length = 2 * h5.max_vars.toNat := h5_len .values (by decide)
     have htm_len : vs5.tarjan_mark.length = 2 * h5.max_vars.toNat := h5_len .tarjan_mark (by decide)
     have hws1_len : vs5.work_stk1.length = 2 * h5.max_vars.toNat := h5_len .work_stk1 (by decide)
-    let InvOut5 : Unit → Mem 64 → Prop := fun _ mx => ∃ hx vsx, ConnInv F_cur h vs hp R hx vsx mx
-    refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit) InvOut5 ?_ ?_
+    refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit)
+      (ConnLoop5OutInv F_cur h vs hp R) ?_ ?_
     · intro _ _ mx ⟨hx, vsx, hcx⟩; rw [Blocks.get_here]; exact hInner hx vsx mx hcx
     · intro _ hJs1
       have hm5_pk := hc5'.carve connPruneArrs connPruneArrs_sub connPruneArrs_nodup
-      let R5 := ArrSet h5
-        (List.filter (fun x => decide ¬x ∈ connPruneArrs) factorConnectArrs) vs5 ⋆ R
       have hm5_unp : (Eq (h5.At hp) ⋆ array (t := i32) h.arena vs5.arena ⋆
           array (t := i8) h.values vs5.values ⋆ array (t := i32) h.tarjan_mark vs5.tarjan_mark ⋆
           array (t := i32) h.work_stk1 vs5.work_stk1 ⋆
-          array (t := i32) h.work_stk2 vs5.work_stk2 ⋆ R5) m5 := by
+          array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
+          connRestArrs connPruneArrs h5 vs5 R) m5 := by
+        unfold connRestArrs
         simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm, h5_ws1, h5_ws2] using hm5_pk
       clear hm5_pk
       sym =>
@@ -1082,7 +1434,8 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
               dsimp [Ref.dimacsBound] at hcap_lt; omega
             sym =>
               fsteps_nogrp; ftactic =>
-                have hm5_pk2 : (Eq (h5.At hp) ⋆ ArrSet h5 connPruneArrs vs5 ⋆ R5) m5 := by
+                have hm5_pk2 : (Eq (h5.At hp) ⋆ ArrSet h5 connPruneArrs vs5 ⋆
+                    connRestArrs connPruneArrs h5 vs5 R) m5 := by
                   simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm,
                     h5_ws1, h5_ws2] using hm5_unp
                 clear hm5_unp
@@ -1096,16 +1449,15 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
                       array (t := i8) h.values vs5.values ⋆
                       array (t := i32) h.tarjan_mark vs5.tarjan_mark ⋆
                       array (t := i32) h.work_stk1 vs5.work_stk1 ⋆
-                      array (t := i32) h.work_stk2 vs5.work_stk2 ⋆ R5) m5 := by
+                      array (t := i32) h.work_stk2 vs5.work_stk2 ⋆
+                      connRestArrs connPruneArrs h5 vs5 R) m5 := by
                     simpa only [connPruneArrs_eq, sep_assoc, h5_ar, h5_val, h5_tm,
                       h5_ws1, h5_ws2] using hm5_pk2
                   clear hm5_pk2
                   sym =>
                     fsteps_nogrp; ftactic =>
-                      let InvNext5 : Unit → Mem 64 → Prop := fun _ mn =>
-                        ∃ hn vsn, ConnInv F_cur h vs hp R hn vsn mn ∧ vsn.arena = vs5.arena
                       refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit)
-                        InvNext5 ?_ ?_
+                        (ConnLoop5NextInv F_cur h vs hp R vs5.arena) ?_ ?_
                       · intro _ _ mn ⟨hn, vsn, hcn, hvsn_ar⟩
                         rw [Blocks.get_here]
                         have hnxt_in : Arena.arenaNextOff vs5.arena h5.arena_len.toNat p5.toNat =
@@ -1136,11 +1488,9 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
                               refine conn_clause_elig_wp h5_bd har_len hvl_len htm_len hws1_len
                                 h5_har hp5_ref hhdr_ok hsz_eq hsz_le hm_elig _ ?_
                               · intro keep k
-                                let Inv3 : BitVec 32 → Mem 64 → Prop := fun _ m3' =>
-                                  ∃ h3 vs3, ConnInv F_cur h vs hp R h3 vs3 m3' ∧
-                                    vs3.arena = vs5.arena
                                 refine wp_join_state (ts := [i32]) (α := BitVec 32)
-                                  (fun x => (x, ())) Inv3 ?_ ?_
+                                  (fun x => (x, ()))
+                                  (ConnLoop5Join3Inv F_cur h vs hp R vs5.arena) ?_ ?_
                                 · intro _ _ m3' ⟨h3, vs3, hc3', hvs3_ar⟩
                                   rw [Blocks.get_here]
                                   sym => fsteps; all_goals ftactic =>
@@ -1153,7 +1503,8 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
                                     fsteps_nogrp
                                     · ftactic =>
                                         refine wp_join_state (ts := [i32]) (α := BitVec 32)
-                                          (fun x => (x, ())) Inv3 ?_ ?_
+                                          (fun x => (x, ()))
+                                          (ConnLoop5Join3Inv F_cur h vs hp R vs5.arena) ?_ ?_
                                         · intro _ k4 m4 ⟨h4, vs4, hc4', hvs4_ar⟩
                                           rw [Blocks.get_here]
                                           sym => fsteps; all_goals ftactic =>
@@ -1188,6 +1539,276 @@ private theorem conn_loop5_wp {Γ : Env} {Q : Post []} {X : XPost}
         · ftactic => first | exact ⟨h5, vs5, hc5'⟩ | exact hJs1 PUnit.unit m5 ⟨h5, vs5, hc5'⟩
         · ftactic => first | exact ⟨h5, vs5, hc5'⟩ | exact hJs1 PUnit.unit m5 ⟨h5, vs5, hc5'⟩
 
+private c0_subexpr_slice! connLoop1Slice from kissat_factor_connect_clauses_body at
+  [to_group]
+  cut [raw kAfter1 at [body 0, to_jnz, jnzF]]
+
+private c0_subexpr_slice! connLoop2Slice from kissat_factor_connect_clauses_body at
+  [to_group, body 0, to_jnz, jnzF, to_group]
+  cut [raw kAfter2 at [body 0, to_jnz, jnzF]]
+
+private c0_subexpr! connLoop2InnerSub from kissat_factor_connect_clauses_body at
+  [to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, entry, to_jnz, jnzT, to_group]
+
+private noncomputable def ConnLoop1Inv (pTm pWs1 : BitVec 64) (cv tm_len ws1_len : Nat)
+    (R0 : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun i mx => ∃ tm' ws1', tm'.length = tm_len ∧ ws1'.length = ws1_len ∧
+    i.toNat ≤ 2 * cv ∧ (array (t := i32) pTm tm' ⋆ array (t := i32) pWs1 ws1' ⋆ R0) mx
+
+private noncomputable def ConnBinInnerMem (pWs pTm : BitVec 64) (ws tm : List (BitVec 32))
+    (R_2i : Mem 64 → Prop) (mx : Mem 64) : Prop :=
+  (array (t := i32) pWs ws ⋆ array (t := i32) pTm tm ⋆ R_2i) mx
+
+private noncomputable def ConnBinInnerJoin (pWs pTm : BitVec 64) (ws : List (BitVec 32))
+    (tm_len : Nat) (R_2i : Mem 64 → Prop) (mx : Mem 64) : Prop :=
+  ∃ tm_x, tm_x.length = tm_len ∧ ConnBinInnerMem pWs pTm ws tm_x R_2i mx
+
+private noncomputable def ConnBinInnerInv (pWs pTm : BitVec 64) (ws : List (BitVec 32))
+    (tm_len off_nat end_nat : Nat) (R_2i : Mem 64 → Prop) (j : BitVec 64) (mx : Mem 64) : Prop :=
+  ∃ tm_c, tm_c.length = tm_len ∧ off_nat ≤ j.toNat ∧ j.toNat ≤ end_nat ∧
+    ConnBinInnerMem pWs pTm ws tm_c R_2i mx
+
+private noncomputable def ConnLoop2Inv (h : FullHdr) (vs2 : ArrVals)
+    (R2 : Mem 64 → Prop) : BitVec 64 → Mem 64 → Prop :=
+  fun i2 mx => ∃ tm2, tm2.length = vs2.tarjan_mark.length ∧ i2.toNat ≤ 2 * h.cur_vars.toNat ∧
+    (array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.watch_vec vs2.watch_vec ⋆
+      array (t := i32) h.watch_stk vs2.watch_stk ⋆ array (t := i32) h.tarjan_mark tm2 ⋆ R2) mx
+
+private theorem conn_loop1_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {h1 : FullHdr} {nlits pTm pWs1 : BitVec 64} {tm0 ws1_0 : List (BitVec 32)}
+    {R0 : Mem 64 → Prop} {kAfter1 : Expr Val Cont []} {m1 : Mem 64}
+    (hbd : FactorHdrBounds h1)
+    (hnl_eq : nlits.toNat = 2 * h1.cur_vars.toNat)
+    (htm0_v : tm0.length = 2 * h1.max_vars.toNat)
+    (hws1_0_v : ws1_0.length = 2 * h1.max_vars.toNat)
+    (hm1 : (array (t := i32) pTm tm0 ⋆ array (t := i32) pWs1 ws1_0 ⋆ R0) m1)
+    (hCont : ∀ tm' ws1' m1', tm'.length = tm0.length → ws1'.length = ws1_0.length →
+      (array (t := i32) pTm tm' ⋆ array (t := i32) pWs1 ws1' ⋆ R0) m1' →
+      wp Γ Q X kAfter1 m1') :
+    wp Γ Q X (connLoop1Slice nlits pTm pWs1 kAfter1) m1 := by
+  unfold connLoop1Slice
+  have hcv1 : h1.cur_vars.toNat ≤ h1.max_vars.toNat := hbd.cur_vars_le
+  refine wp_while_state1 (t := i64) (α := BitVec 64)
+    (fun i => i) (fun i => 2 * h1.cur_vars.toNat - i.toNat)
+    (ConnLoop1Inv pTm pWs1 h1.cur_vars.toNat tm0.length ws1_0.length R0) ?_ ?_
+  · intro _ _; sym => fsteps; ftactic => exact ⟨tm0, ws1_0, rfl, rfl, Nat.zero_le _, hm1⟩
+  · intro _ i m1' ⟨tm', ws1', htm_len, hws1_len, hi_le, hm1'⟩ ih
+    rw [Blocks.get_here]; dsimp only
+    have htm_v : tm'.length = 2 * h1.max_vars.toNat := htm_len.trans htm0_v
+    have hws1_v : ws1'.length = 2 * h1.max_vars.toNat := hws1_len.trans hws1_0_v
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hi_lt : i.toNat < 2 * h1.cur_vars.toNat := by rw [← hnl_eq]; exact hc
+          have hi1 : (i + 1).toNat = i.toNat + 1 := conn_i_add1 hbd hi_lt
+          rw [hi1]; omega
+      · ftactic =>
+          rename_i pk1 hpk1 lpk1 hm1_a m2 pk2 hpk2 lpk2 hm2
+          have hi_lt : i.toNat < 2 * h1.cur_vars.toNat := by rw [← hnl_eq]; exact hc
+          have hi1 : (i + 1).toNat = i.toNat + 1 := conn_i_add1 hbd hi_lt
+          rw [hpk1, hpk2] at hm2
+          exact ⟨tm'.set i.toNat 0#32, ws1'.set i.toNat 0#32, by simp [htm_len],
+            by simp [hws1_len], by rw [hi1]; omega, by simpa only [sep_assoc] using hm2⟩
+      · ftactic => exact hCont tm' ws1' m1' htm_len hws1_len hm1'
+
+private theorem conn_loop2_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {F_cur : List (List Nat)} {h h1 : FullHdr} {ar ws tm2 : List (BitVec 32)}
+    {nlits pTm pWs i2 off64 end64 : BitVec 64} {off_nat cnt_nat tm0_len : Nat}
+    {R_2i : Mem 64 → Prop} {Js1 : Cont []} {m2 : Mem 64}
+    (hbd : FactorHdrBounds h1)
+    (hcv_eq : h1.cur_vars = h.cur_vars) (hmv_eq : h1.max_vars = h.max_vars)
+    (hwcap_eq : h1.wcap = h.wcap)
+    (hnl_eq : nlits.toNat = 2 * h.cur_vars.toNat)
+    (hi2_lt : i2.toNat < 2 * h.cur_vars.toNat)
+    (htm0_v : tm0_len = 2 * h.max_vars.toNat)
+    (htm2_len : tm2.length = tm0_len)
+    (hws_v : ws.length = h.wcap.toNat)
+    (h_obd : off_nat + cnt_nat ≤ h1.wlen.toNat)
+    (hwlen_le : h1.wlen.toNat ≤ h.wcap.toNat)
+    (hslice : FactorWatchSliceOk F_cur h1.cur_vars.toNat h1.arena_len.toNat
+      ar ws i2.toNat off_nat cnt_nat)
+    (hoff_n : off64.toNat = off_nat)
+    (hend_n : end64.toNat = off_nat + cnt_nat)
+    (hm2 : ConnBinInnerMem pWs pTm ws tm2 R_2i m2)
+    (hJs1 : ∀ tm_out m_out, tm_out.length = tm0_len →
+      ConnBinInnerMem pWs pTm ws tm_out R_2i m_out → Js1 () m_out) :
+    wp Γ Q X (connLoop2InnerSub nlits pTm pWs i2 (Js1, ()) off64 end64) m2 := by
+  unfold connLoop2InnerSub
+  have hcv2 : h.cur_vars.toNat ≤ h.max_vars.toNat := by
+    rw [← hcv_eq, ← hmv_eq]; exact hbd.cur_vars_le
+  have hcap_lt : h.wcap.toNat < 2 * dimacsBound := by
+    rw [← hwcap_eq]; exact hbd.wcap_lt
+  unfold dimacsBound at hcap_lt
+  refine wp_while_state1 (t := i64) (α := BitVec 64)
+    (fun j => j) (fun j => off_nat + cnt_nat - j.toNat)
+    (ConnBinInnerInv pWs pTm ws tm0_len off_nat (off_nat + cnt_nat) R_2i) ?_ ?_
+  · intro _ hLi; sym => fsteps; ftactic =>
+      first
+      | exact hLi off64 m2 ⟨tm2, htm2_len, by rw [hoff_n]; omega, by rw [hoff_n]; omega, hm2⟩
+      | exact ⟨tm2, htm2_len, by rw [hoff_n]; omega, by rw [hoff_n]; omega, hm2⟩
+  · intro _ j mx ⟨tm_c, htmc_len, hj_ge, hj_le, hm_c⟩ ihi
+    unfold ConnBinInnerMem at hm_c
+    rw [Blocks.get_here]; dsimp only
+    have htmc_v : tm_c.length = 2 * h.max_vars.toNat := htmc_len.trans htm0_v
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hj_lt : j.toNat < off_nat + cnt_nat := by rw [← hend_n]; exact hc
+          have hj_stk : j.toNat < ws.length := by omega
+          have hj1 : (j + 1).toNat = j.toNat + 1 :=
+            conn_bv64_add1 (n := off_nat + cnt_nat) hj_lt (by omega)
+          refine wp_join0
+            (fun mz => ConnBinInnerInv pWs pTm ws tm0_len off_nat (off_nat + cnt_nat)
+              R_2i (j + 1) mz) ?_ ?_
+          · intro _ mz hm_z
+            rw [Blocks.get_here]
+            exact ihi (j + 1) mz (by rw [hj1]; omega) hm_z
+          · intro _ _
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have hi2_tm : i2.toNat < tm_c.length := by omega
+                  have hoth_cv : (ws[j.toNat] &&& 0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat := by
+                    rw [← hcv_eq]
+                    exact conn_factorWatchSliceOk_bin_lt hslice (j := j.toNat - off_nat) (by omega)
+                      (by rw [Nat.add_sub_cancel' hj_ge]; exact List.getElem?_eq_getElem hj_stk) hc
+                  have hoth_tm : (ws[j.toNat] &&& 0x7FFFFFFF#32).toNat < tm_c.length := by omega
+                  refine wp_join0 (ConnBinInnerJoin pWs pTm ws tm0_len R_2i) ?_ ?_
+                  · intro _ ma ⟨tm_a, htma_len, hma⟩
+                    rw [Blocks.get_here]
+                    sym => fsteps_nogrp; ftactic =>
+                      exact ⟨tm_a, htma_len, by rw [hj1]; omega, by rw [hj1]; omega, hma⟩
+                  · intro _ _
+                    sym =>
+                      fsteps_nogrp
+                      · ftactic =>
+                          refine wp_join0 (ConnBinInnerJoin pWs pTm ws tm0_len R_2i) ?_ ?_
+                          · intro _ mb ⟨tm_b, htmb_len, hmb⟩
+                            unfold ConnBinInnerMem at hmb
+                            rw [Blocks.get_here]
+                            have htmb_v : tm_b.length = 2 * h.max_vars.toNat :=
+                              htmb_len.trans htm0_v
+                            have hoth_b : (ws[j.toNat] &&& 0x7FFFFFFF#32).toNat < tm_b.length :=
+                              by omega
+                            refine wp_join0 (ConnBinInnerJoin pWs pTm ws tm0_len R_2i) ?_ ?_
+                            · intro _ mc ⟨tm_d, htmd_len, hmd⟩
+                              rw [Blocks.get_here]
+                              sym => fsteps_nogrp; ftactic => exact ⟨tm_d, htmd_len, hmd⟩
+                            · intro _ _
+                              sym =>
+                                fsteps_nogrp
+                                · ftactic =>
+                                    rename_i pk1 hpk1 lpk1 hm1
+                                    rw [hpk1] at hm1
+                                    exact ⟨tm_b.set _ _, by simp [htmb_len],
+                                      by unfold ConnBinInnerMem; simpa only [sep_assoc] using hm1⟩
+                                · ftactic => exact ⟨tm_b, htmb_len, hmb⟩
+                          · intro _ _
+                            sym =>
+                              fsteps_nogrp
+                              · ftactic =>
+                                  rename_i pk1 hpk1 lpk1 hm1
+                                  rw [hpk1] at hm1
+                                  exact ⟨tm_c.set i2.toNat _, by simp [htmc_len],
+                                    by unfold ConnBinInnerMem; simpa only [sep_assoc] using hm1⟩
+                              · ftactic => exact ⟨tm_c, htmc_len, hm_c⟩
+                      all_goals ftactic => exact ⟨tm_c, htmc_len, hm_c⟩
+              all_goals ftactic =>
+                exact ⟨tm_c, htmc_len, by rw [hj1]; omega, by rw [hj1]; omega, hm_c⟩
+      · ftactic => exact hJs1 tm_c mx htmc_len hm_c
+
+private theorem conn_loop2_wp {Γ : Env} {Q : Post []} {X : XPost}
+    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals} {hp nlits : BitVec 64}
+    {R R2 : Mem 64 → Prop} {h1 : FullHdr} {vs2 : ArrVals}
+    {kAfter2 : Tup Val [i64] → Expr Val Cont []}
+    {m1' : Mem 64}
+    (hc2 : ConnInv F_cur h vs hp R h1 vs2 m1')
+    (hcv_eq : h1.cur_vars = h.cur_vars) (hmv_eq : h1.max_vars = h.max_vars)
+    (hwcap_eq : h1.wcap = h.wcap)
+    (hnl_eq : nlits.toNat = 2 * h.cur_vars.toNat)
+    (hm_in : (array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.watch_vec vs2.watch_vec ⋆
+      array (t := i32) h.watch_stk vs2.watch_stk ⋆
+      array (t := i32) h.tarjan_mark vs2.tarjan_mark ⋆ R2) m1')
+    (hCont : ∀ i_end tm2 m2, tm2.length = vs2.tarjan_mark.length →
+      (array (t := i32) h.flags vs2.flags ⋆ array (t := i32) h.watch_vec vs2.watch_vec ⋆
+        array (t := i32) h.watch_stk vs2.watch_stk ⋆
+        array (t := i32) h.tarjan_mark tm2 ⋆ R2) m2 →
+      wp Γ Q X (kAfter2 (i_end, ())) m2) :
+    wp Γ Q X (connLoop2Slice nlits h.tarjan_mark h.watch_vec h.watch_stk h.flags kAfter2) m1' := by
+  unfold connLoop2Slice
+  have htm0_v : vs2.tarjan_mark.length = 2 * h.max_vars.toNat := by
+    rw [← hmv_eq]; exact hc2.hlen .tarjan_mark (by decide)
+  have hfl_v : vs2.flags.length = h.max_vars.toNat := by
+    rw [← hmv_eq]; exact hc2.hlen .flags (by decide)
+  have hwv_v : vs2.watch_vec.length = 4 * h.max_vars.toNat := by
+    rw [← hmv_eq]; exact hc2.hlen .watch_vec (by decide)
+  have hws_v : vs2.watch_stk.length = h.wcap.toNat := by
+    rw [← hwcap_eq]; exact hc2.hlen .watch_stk (by decide)
+  refine wp_while_state1 (t := i64) (α := BitVec 64)
+    (fun i2 => i2) (fun i2 => 2 * h.cur_vars.toNat - i2.toNat)
+    (ConnLoop2Inv h vs2 R2) ?_ ?_
+  · intro _ _; sym => fsteps; ftactic => exact ⟨vs2.tarjan_mark, rfl, Nat.zero_le _, hm_in⟩
+  · intro _ i2 m2 ⟨tm2, htm2_len, hi2_le, hm2⟩ ih2
+    rw [Blocks.get_here]; dsimp only
+    sym =>
+      fsteps_nogrp
+      · ftactic =>
+          have hi2_lt : i2.toNat < 2 * h.cur_vars.toNat := by rw [← hnl_eq]; exact hc
+          have hi2_lt1 : i2.toNat < 2 * h1.cur_vars.toNat := by rw [hcv_eq]; exact hi2_lt
+          have hi2_1 : (i2 + 1).toNat = i2.toNat + 1 := conn_i_add1 hc2.hbd hi2_lt1
+          have hfl_lt := conn_i_div2_lt hc2.hbd hi2_lt1
+          rw [hmv_eq] at hfl_lt
+          obtain ⟨hshl_eq, hshl1_eq, hshl1_lt⟩ := conn_i_shl1 hc2.hbd hi2_lt1
+          rw [hmv_eq] at hshl1_lt
+          refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit)
+            (fun _ mx => ConnLoop2Inv h vs2 R2 (i2 + 1) mx) ?_ ?_
+          · intro _ _ mx hinv; rw [Blocks.get_here]
+            sym => fsteps; all_goals ftactic => first | exact hinv | (rw [hi2_1]; omega)
+          · intro _ hJs1
+            sym =>
+              fsteps_nogrp
+              · ftactic =>
+                  have h_obd := hc2.hfw.layout.bounds i2.toNat hi2_lt1
+                  unfold watchOff watchSize at h_obd
+                  rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
+                    List.getElem?_eq_getElem (by omega), Option.getD_some] at h_obd
+                  have hwlen_le : h1.wlen.toNat ≤ h.wcap.toNat := by
+                    rw [← hwcap_eq]; exact hc2.hbd.wlen_le
+                  have hslice := hc2.hfw.slices i2.toNat hi2_lt1
+                  unfold watchOff watchSize at hslice
+                  rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
+                    List.getElem?_eq_getElem (by omega), Option.getD_some] at hslice
+                  have hcap_lt : h.wcap.toNat < 2 * dimacsBound := by
+                    rw [← hwcap_eq]; exact hc2.hbd.wcap_lt
+                  unfold dimacsBound at hcap_lt
+                  have hoff_n : (BitVec.setWidth 64
+                      (vs2.watch_vec[2 * i2.toNat]'(by omega))).toNat =
+                      (vs2.watch_vec[2 * i2.toNat]'(by omega)).toNat := by
+                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                  have hcnt_n : (BitVec.setWidth 64
+                      (vs2.watch_vec[2 * i2.toNat + 1]'(by omega))).toNat =
+                      (vs2.watch_vec[2 * i2.toNat + 1]'(by omega)).toNat := by
+                    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+                  have hoff_cnt : (BitVec.setWidth 64 (vs2.watch_vec[2 * i2.toNat]'(by omega)) +
+                      BitVec.setWidth 64 (vs2.watch_vec[2 * i2.toNat + 1]'(by omega))).toNat =
+                      (vs2.watch_vec[2 * i2.toNat]'(by omega)).toNat +
+                        (vs2.watch_vec[2 * i2.toNat + 1]'(by omega)).toNat := by
+                    rw [BitVec.toNat_add, hoff_n, hcnt_n, Nat.mod_eq_of_lt (by omega)]
+                  have hm2_inner : ConnBinInnerMem h.watch_stk h.tarjan_mark vs2.watch_stk tm2
+                      (array (t := i32) h.flags vs2.flags ⋆
+                        array (t := i32) h.watch_vec vs2.watch_vec ⋆ R2) m2 := by
+                    unfold ConnBinInnerMem; framecalc using hm2
+                  fsplit_wp (conn_loop2_inner_wp hc2.hbd hcv_eq hmv_eq hwcap_eq hnl_eq hi2_lt htm0_v
+                    htm2_len hws_v h_obd hwlen_le hslice hoff_n hoff_cnt hm2_inner)
+                  intro tm_out m_out htm_out hm_out
+                  exact hJs1 () m_out ⟨tm_out, htm_out, by rw [hi2_1]; omega,
+                    by unfold ConnBinInnerMem at hm_out; framecalc using hm_out⟩
+              all_goals ftactic =>
+                first
+                | exact hJs1 () m2 ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩
+                | exact ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩
+      · ftactic => exact hCont i2 tm2 m2 htm2_len hm2
+
 public theorem kissat_factor_connect_clauses_wp (Γ : Env)
     (hFlush : Γ.Has "kissat_factor_flush_large" factorFlushLargeSpec)
     (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
@@ -1209,302 +1830,150 @@ public theorem kissat_factor_connect_clauses_wp (Γ : Env)
         have hc1 := ConnInv.of_flush hbd har_inv hv0 hwbd1 hlen1 hinv1
           (by simpa only [sep_assoc] using hm)
         clear hm hwbd1 hlen1 hinv1
-        let h1 := factorFlushHdr h wlen1 wu1
-        let vs1 := ((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1
-        change ConnInv F_cur h vs hp R h1 vs1 m1 at hc1
         obtain ⟨hnl_eq, hnl_lt⟩ := conn_cur_vars_shl1 hc1.hbd
         change 2 * h.cur_vars.toNat < 2 ^ 31 at hnl_lt
+        have htm_ptr : (factorFlushHdr h wlen1 wu1).tarjan_mark = h.tarjan_mark := rfl
+        have hws1_ptr : (factorFlushHdr h wlen1 wu1).work_stk1 = h.work_stk1 := rfl
+        have hfl_ptr : (factorFlushHdr h wlen1 wu1).flags = h.flags := rfl
+        have hvl_ptr : (factorFlushHdr h wlen1 wu1).values = h.values := rfl
+        have hwv_ptr : (factorFlushHdr h wlen1 wu1).watch_vec = h.watch_vec := rfl
+        have hws_ptr : (factorFlushHdr h wlen1 wu1).watch_stk = h.watch_stk := rfl
         have hc1_carve := hc1.carve connZeroArrs connZeroArrs_sub connZeroArrs_nodup
-        let R0 := ArrSet h1 (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs)) vs1 ⋆ R
-        have htm_ptr : h1.tarjan_mark = h.tarjan_mark := rfl
-        have hws1_ptr : h1.work_stk1 = h.work_stk1 := rfl
-        have hc1_mem : (Eq (h1.At hp) ⋆ array (t := i32) h.tarjan_mark vs1.tarjan_mark ⋆
-            array (t := i32) h.work_stk1 vs1.work_stk1 ⋆ R0) m1 := by
-          simpa only [connZeroArrs_eq, sep_assoc, htm_ptr, hws1_ptr] using hc1_carve
-        let Inv1 : BitVec 64 → Mem 64 → Prop := fun i mx =>
-          ∃ tm' ws1', tm'.length = vs1.tarjan_mark.length ∧ ws1'.length = vs1.work_stk1.length ∧
-            i.toNat ≤ 2 * h.cur_vars.toNat ∧
-            (Eq (h1.At hp) ⋆ array (t := i32) h.tarjan_mark tm' ⋆
-              array (t := i32) h.work_stk1 ws1' ⋆ R0) mx
-        refine wp_while_state1 (t := i64) (α := BitVec 64)
-          (fun i => i) (fun i => 2 * h.cur_vars.toNat - i.toNat) Inv1 ?_ ?_
-        · intro _ hL; sym => fsteps; ftactic =>
-            exact ⟨vs1.tarjan_mark, vs1.work_stk1, rfl, rfl, Nat.zero_le _, hc1_mem⟩
-        · intro _ i m1' ⟨tm', ws1', htm_len, hws1_len, hi_le, hm1'⟩ ih
-          rw [Blocks.get_here]; dsimp only
-          have htm_v : tm'.length = 2 * h.max_vars.toNat := by
-            rw [htm_len]; exact hc1.hlen .tarjan_mark (by decide)
-          have hws1_v : ws1'.length = 2 * h.max_vars.toNat := by
-            rw [hws1_len]; exact hc1.hlen .work_stk1 (by decide)
-          have hcv1 : h.cur_vars.toNat ≤ h.max_vars.toNat := hc1.hbd.cur_vars_le
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                have hi1 : (i + 1).toNat = i.toNat + 1 := conn_i_add1 hc1.hbd hc
-                rw [hi1]; omega
-            · ftactic =>
-                rename_i pk1 hpk1 lpk1 hm1 m2 pk2 hpk2 lpk2 hm2
-                have hi1 : (i + 1).toNat = i.toNat + 1 := conn_i_add1 hc1.hbd hc
-                rw [hpk1, hpk2] at hm2
-                exact ⟨tm'.set i.toNat 0#32, ws1'.set i.toNat 0#32, by simp [htm_len],
-                  by simp [hws1_len], by rw [hi1]; omega, by simpa only [sep_assoc] using hm2⟩
-            · ftactic =>
-                let vs2 := (vs1.set .tarjan_mark tm').set .work_stk1 ws1'
-                have hm1_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connZeroArrs vs2 ⋆ R0) m1' := by
-                  simpa only [connZeroArrs_eq, sep_assoc, htm_ptr, hws1_ptr, vs2, arrset_simp]
-                    using hm1'
-                have hc2 : ConnInv F_cur h vs hp R h1 vs2 m1' :=
-                  hc1.after_tm_ws1 htm_len hws1_len hm1_pk
-                clear hm1' hm1_pk htm_len hws1_len htm_v hws1_v hc1_carve hc1_mem hc1
-                  htm_ptr hws1_ptr ih Inv1 R0
-                have hc2_carve := hc2.carve connBinArrs connBinArrs_sub connBinArrs_nodup
-                let R2 := ArrSet h1
-                  (factorConnectArrs.filter fun x => decide (x ∉ connBinArrs)) vs2 ⋆ R
-                have hfl_ptr : h1.flags = h.flags := rfl
-                have hvl_ptr : h1.values = h.values := rfl
-                have hwv_ptr : h1.watch_vec = h.watch_vec := rfl
-                have hws_ptr : h1.watch_stk = h.watch_stk := rfl
-                have htm2_ptr : h1.tarjan_mark = h.tarjan_mark := rfl
-                have hc2_mem : (Eq (h1.At hp) ⋆ array (t := i32) h.flags vs2.flags ⋆
-                    array (t := i8) h.values vs2.values ⋆
-                    array (t := i32) h.watch_vec vs2.watch_vec ⋆
-                    array (t := i32) h.watch_stk vs2.watch_stk ⋆
-                    array (t := i32) h.tarjan_mark vs2.tarjan_mark ⋆ R2) m1' := by
-                  simpa only [connBinArrs_eq, sep_assoc, hfl_ptr, hvl_ptr, hwv_ptr,
-                    hws_ptr, htm2_ptr] using hc2_carve
-                let Inv2 : BitVec 64 → Mem 64 → Prop := fun i2 mx =>
-                  ∃ tm2, tm2.length = vs2.tarjan_mark.length ∧ i2.toNat ≤ 2 * h.cur_vars.toNat ∧
-                    (Eq (h1.At hp) ⋆ array (t := i32) h.flags vs2.flags ⋆
-                      array (t := i8) h.values vs2.values ⋆
-                      array (t := i32) h.watch_vec vs2.watch_vec ⋆
-                      array (t := i32) h.watch_stk vs2.watch_stk ⋆
-                      array (t := i32) h.tarjan_mark tm2 ⋆ R2) mx
-                refine wp_while_state1 (t := i64) (α := BitVec 64)
-                  (fun i2 => i2) (fun i2 => 2 * h.cur_vars.toNat - i2.toNat) Inv2 ?_ ?_
-                · intro _ hL; sym => fsteps; ftactic =>
-                    exact ⟨vs2.tarjan_mark, rfl, Nat.zero_le _, hc2_mem⟩
-                · intro _ i2 m2 ⟨tm2, htm2_len, hi2_le, hm2⟩ ih2
-                  rw [Blocks.get_here]; dsimp only
-                  have htm2_v : tm2.length = 2 * h.max_vars.toNat := by
-                    rw [htm2_len]; exact hc2.hlen .tarjan_mark (by decide)
-                  have hcv2 : h.cur_vars.toNat ≤ h.max_vars.toNat := hc2.hbd.cur_vars_le
-                  sym =>
-                    fsteps_nogrp
-                    · ftactic =>
-                        have hi2_lt : i2.toNat < 2 * h.cur_vars.toNat := by
-                          try change i2.toNat < 2 * h.cur_vars.toNat % 2 ^ 64 at *
-                          omega
-                        have hi2_1 : (i2 + 1).toNat = i2.toNat + 1 :=
-                          conn_i_add1 hc2.hbd hi2_lt
-                        have hfl_lt := conn_i_div2_lt hc2.hbd hi2_lt
-                        have hfl_v : vs2.flags.length = h.max_vars.toNat :=
-                          hc2.hlen .flags (by decide)
-                        have hvl_v : vs2.values.length = 2 * h.max_vars.toNat :=
-                          hc2.hlen .values (by decide)
-                        have hwv_v : vs2.watch_vec.length = 4 * h.max_vars.toNat :=
-                          hc2.hlen .watch_vec (by decide)
-                        have hws_v : vs2.watch_stk.length = h.wcap.toNat :=
-                          hc2.hlen .watch_stk (by decide)
-                        obtain ⟨hshl_eq, hshl1_eq, hshl1_lt⟩ := conn_i_shl1 hc2.hbd hi2_lt
-                        refine wp_join_state (ts := []) (α := Unit) (fun _ => PUnit.unit)
-                          (fun _ mx => Inv2 (i2 + 1) mx) ?_ ?_
-                        · intro _ _ mx hinv; rw [Blocks.get_here]
-                          sym => fsteps; ftactic => rw [hi2_1]; omega
-                        · intro _ hJs1
-                          sym =>
-                            fsteps_nogrp
-                            · ftactic =>
-                                let off := vs2.watch_vec[2 * i2.toNat]'(by omega)
-                                let cnt := vs2.watch_vec[2 * i2.toNat + 1]'(by omega)
-                                have h_obd := hc2.hfw.layout.bounds i2.toNat hi2_lt
-                                unfold watchOff watchSize at h_obd
-                                rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
-                                  List.getElem?_eq_getElem (by omega), Option.getD_some] at h_obd
-                                change off.toNat + cnt.toNat ≤ h1.wlen.toNat at h_obd
-                                have hwlen_le : h1.wlen.toNat ≤ h.wcap.toNat := hc2.hbd.wlen_le
-                                have hslice := hc2.hfw.slices i2.toNat hi2_lt
-                                unfold watchOff watchSize at hslice
-                                rw [List.getElem?_eq_getElem (by omega), Option.getD_some,
-                                  List.getElem?_eq_getElem (by omega), Option.getD_some] at hslice
-                                change FactorWatchSliceOk F_cur h1.cur_vars.toNat h1.arena_len.toNat
-                                  vs2.arena vs2.watch_stk i2.toNat off.toNat cnt.toNat at hslice
-                                let off64 : BitVec 64 := BitVec.setWidth 64 off
-                                let cnt64 : BitVec 64 := BitVec.setWidth 64 cnt
-                                have hoff_n : off64.toNat = off.toNat := by
-                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                                have hcnt_n : cnt64.toNat = cnt.toNat := by
-                                  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-                                have hoff_cnt : (off64 + cnt64).toNat = off.toNat + cnt.toNat := by
-                                  rw [BitVec.toNat_add, hoff_n, hcnt_n, Nat.mod_eq_of_lt (by omega)]
-                                let Inv2i : BitVec 64 → Mem 64 → Prop := fun j mx =>
-                                  ∃ tm_c, tm_c.length = vs2.tarjan_mark.length ∧
-                                    off.toNat ≤ j.toNat ∧ j.toNat ≤ off.toNat + cnt.toNat ∧
-                                    (Eq (h1.At hp) ⋆ array (t := i32) h.flags vs2.flags ⋆
-                                      array (t := i8) h.values vs2.values ⋆
-                                      array (t := i32) h.watch_vec vs2.watch_vec ⋆
-                                      array (t := i32) h.watch_stk vs2.watch_stk ⋆
-                                      array (t := i32) h.tarjan_mark tm_c ⋆ R2) mx
-                                refine wp_while_state1 (t := i64) (α := BitVec 64)
-                                  (fun j => j)
-                                  (fun j => off.toNat + cnt.toNat - j.toNat) Inv2i ?_ ?_
-                                · intro _ hLi; sym => fsteps; ftactic =>
-                                    first
-                                    | exact hLi off64 m2 ⟨tm2, htm2_len, by rw [hoff_n]; omega,
-                                        by rw [hoff_n]; omega, hm2⟩
-                                    | exact ⟨tm2, htm2_len, by rw [hoff_n]; omega,
-                                        by rw [hoff_n]; omega, hm2⟩
-                                · intro _ j mx ⟨tm_c, htmc_len, hj_ge, hj_le, hm_c⟩ ihi
-                                  rw [Blocks.get_here]; dsimp only
-                                  have htmc_v : tm_c.length = 2 * h.max_vars.toNat := by
-                                    rw [htmc_len]; exact hc2.hlen .tarjan_mark (by decide)
-                                  sym =>
-                                    fsteps_nogrp
-                                    · ftactic =>
-                                        have hj_lt : j.toNat < off.toNat + cnt.toNat := by omega
-                                        have hj_stk : j.toNat < vs2.watch_stk.length := by omega
-                                        have hj1 : (j + 1).toNat = j.toNat + 1 :=
-                                          conn_bv64_add1 (n := off.toNat + cnt.toNat)
-                                            hj_lt (by omega)
-                                        refine wp_join0 (fun mz => Inv2i (j + 1) mz) ?_ ?_
-                                        · intro _ mz hm_z
-                                          rw [Blocks.get_here]
-                                          exact ihi (j + 1) mz (by rw [hj1]; omega) hm_z
-                                        · intro _ hCont
-                                          sym =>
-                                            fsteps_nogrp
-                                            · ftactic =>
-                                                have hi2_tm : i2.toNat < tm_c.length := by omega
-                                                have hoth_cv : (vs2.watch_stk[j.toNat] &&&
-                                                    0x7FFFFFFF#32).toNat < 2 * h.cur_vars.toNat :=
-                                                  conn_factorWatchSliceOk_bin_lt hslice
-                                                    (j := j.toNat - off.toNat) (by omega)
-                                                    (by rw [Nat.add_sub_cancel' hj_ge]
-                                                        exact List.getElem?_eq_getElem hj_stk) hc
-                                                have hoth_tm : (vs2.watch_stk[j.toNat] &&&
-                                                    0x7FFFFFFF#32).toNat < tm_c.length := by omega
-                                                refine wp_join0 (fun ma =>
-                                                  ∃ tm_a, tm_a.length = vs2.tarjan_mark.length ∧
-                                                    (Eq (h1.At hp) ⋆
-                                                      array (t := i32) h.flags vs2.flags ⋆
-                                                      array (t := i8) h.values vs2.values ⋆
-                                                      array (t := i32) h.watch_vec vs2.watch_vec ⋆
-                                                      array (t := i32) h.watch_stk vs2.watch_stk ⋆
-                                                      array (t := i32) h.tarjan_mark tm_a ⋆ R2) ma)
-                                                  ?_ ?_
-                                                · intro _ ma ⟨tm_a, htma_len, hma⟩
-                                                  rw [Blocks.get_here]
-                                                  sym => fsteps_nogrp; ftactic =>
-                                                    exact ⟨tm_a, htma_len, by rw [hj1]; omega,
-                                                      by rw [hj1]; omega, hma⟩
-                                                · intro _ hIa
-                                                  sym =>
-                                                    fsteps_nogrp
-                                                    · ftactic =>
-                                                        refine wp_join0 (fun mb =>
-                                                          ∃ tm_b, tm_b.length =
-                                                              vs2.tarjan_mark.length ∧
-                                                            (Eq (h1.At hp) ⋆
-                                                              array (t := i32) h.flags vs2.flags ⋆
-                                                              array (t := i8) h.values vs2.values ⋆
-                                                              array (t := i32) h.watch_vec
-                                                                vs2.watch_vec ⋆
-                                                              array (t := i32) h.watch_stk
-                                                                vs2.watch_stk ⋆
-                                                              array (t := i32) h.tarjan_mark tm_b ⋆
-                                                              R2) mb) ?_ ?_
-                                                        · intro _ mb ⟨tm_b, htmb_len, hmb⟩
-                                                          rw [Blocks.get_here]
-                                                          have htmb_v :
-                                                              tm_b.length = 2 * h.max_vars.toNat :=
-                                                            by
-                                                              rw [htmb_len]
-                                                              exact hc2.hlen .tarjan_mark
-                                                                (by decide)
-                                                          have hoth_b : (vs2.watch_stk[j.toNat] &&&
-                                                              0x7FFFFFFF#32).toNat < tm_b.length :=
-                                                            by omega
-                                                          refine wp_join0 (fun mc =>
-                                                            ∃ tm_d, tm_d.length =
-                                                                vs2.tarjan_mark.length ∧
-                                                              (Eq (h1.At hp) ⋆
-                                                                array (t := i32) h.flags vs2.flags ⋆
-                                                                array (t := i8) h.values
-                                                                  vs2.values ⋆
-                                                                array (t := i32) h.watch_vec
-                                                                  vs2.watch_vec ⋆
-                                                                array (t := i32) h.watch_stk
-                                                                  vs2.watch_stk ⋆
-                                                                array (t := i32) h.tarjan_mark
-                                                                  tm_d ⋆ R2) mc) ?_ ?_
-                                                          · intro _ mc ⟨tm_d, htmd_len, hmd⟩
-                                                            rw [Blocks.get_here]
-                                                            sym => fsteps_nogrp; ftactic =>
-                                                              exact ⟨tm_d, htmd_len, hmd⟩
-                                                          · intro _ hIb
-                                                            sym =>
-                                                              fsteps_nogrp
-                                                              · ftactic =>
-                                                                  rename_i pk1 hpk1 lpk1 hm1
-                                                                  rw [hpk1] at hm1
-                                                                  exact ⟨tm_b.set _ _,
-                                                                    by simp [htmb_len],
-                                                                    by simpa only [sep_assoc] using
-                                                                      hm1⟩
-                                                              · ftactic =>
-                                                                  exact ⟨tm_b, htmb_len, hmb⟩
-                                                        · intro _ hIc
-                                                          sym =>
-                                                            fsteps_nogrp
-                                                            · ftactic =>
-                                                                rename_i pk1 hpk1 lpk1 hm1
-                                                                rw [hpk1] at hm1
-                                                                exact ⟨tm_c.set i2.toNat _,
-                                                                  by simp [htmc_len],
-                                                                  by simpa only [sep_assoc] using
-                                                                    hm1⟩
-                                                            · ftactic =>
-                                                                exact ⟨tm_c, htmc_len, hm_c⟩
-                                                    all_goals ftactic =>
-                                                      exact ⟨tm_c, htmc_len, hm_c⟩
-                                            all_goals ftactic =>
-                                              exact ⟨tm_c, htmc_len, by rw [hj1]; omega,
-                                                by rw [hj1]; omega, hm_c⟩
-                                    · ftactic =>
-                                        exact hJs1 () mx
-                                          ⟨tm_c, htmc_len, by rw [hi2_1]; omega, hm_c⟩
-                            all_goals ftactic =>
-                              first
-                              | exact hJs1 () m2 ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩
-                              | exact ⟨tm2, htm2_len, by rw [hi2_1]; omega, hm2⟩
-                    · ftactic =>
-                        let vs3 := vs2.set .tarjan_mark tm2
-                        have hm2_pk : (Eq (h1.At hp) ⋆ ArrSet h1 connBinArrs vs3 ⋆ R2) m2 := by
-                          simpa only [connBinArrs_eq, sep_assoc, hfl_ptr, hvl_ptr, hwv_ptr,
-                            hws_ptr, htm2_ptr, vs3, arrset_simp] using hm2
-                        have hc3 := hc2.after_tm connBinArrs_sub connBinArrs_nodup
-                          (by decide) htm2_len hm2_pk
-                        clear hm2 hm2_pk htm2_len htm2_v hc2_carve hc2_mem hc2
-                          hfl_ptr hvl_ptr hwv_ptr hws_ptr htm2_ptr ih2 Inv2 R2
-                        have hc3_carve :=
-                          hc3.carve connCandsArrs connCandsArrs_sub connCandsArrs_nodup
-                        refine conn_loop3_wp hNext hbd hc3 rfl rfl rfl rfl rfl rfl rfl
-                          hc3_carve _ ?_
-                        · intro cands p3 ws1_c m3 hws1c_len hp3_al hm3_pk
-                          have hc4 := hc3.after_ws1 connCandsArrs_sub connCandsArrs_nodup
-                            (by decide) hws1c_len hm3_pk
-                          clear hm3_pk hc3_carve hc3
-                          refine conn_loop4_wp hNext hbd hc4 rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                            hnl_eq hnl_lt _ ?_
-                          · intro vs4' st' m4 hc4'
-                            refine conn_loop5_wp hNext hPush hc4' _ ?_
-                            · intro h5' vs5' m5' hc5'
-                              rcases hc5'.1 with ⟨_, _, _, h5eq⟩
-                              refine conn_loop6_wp hDeg hc5'
-                                (by rw [h5eq]; rfl) (by rw [h5eq]; rfl)
-                                (by rw [h5eq]; rfl) (by rw [h5eq]; rfl) hnl_eq hnl_lt _ ?_
-                              · intro vs6' m6' hc6'
-                                sym => fsteps; all_goals ftactic =>
-                                  first | exact rfl | exact hc6'.to_Q hQ
+        have hc1_mem : (array (t := i32) h.tarjan_mark
+            (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).tarjan_mark ⋆
+            array (t := i32) h.work_stk1
+              (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).work_stk1 ⋆
+            (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+              connRestArrs connZeroArrs (factorFlushHdr h wlen1 wu1)
+                (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) R)) m1 := by
+          unfold connRestArrs
+          have hm_tmp : (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+              array (t := i32) h.tarjan_mark
+                (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).tarjan_mark ⋆
+              array (t := i32) h.work_stk1
+                (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).work_stk1 ⋆
+              ArrSet (factorFlushHdr h wlen1 wu1)
+                (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs))
+                (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) ⋆ R) m1 := by
+            simpa only [connZeroArrs_eq, sep_assoc, htm_ptr, hws1_ptr] using hc1_carve
+          framecalc using hm_tmp
+        clear hc1_carve
+        fsplit_wp (conn_loop1_wp hc1.hbd hnl_eq (hc1.hlen .tarjan_mark (by decide))
+          (hc1.hlen .work_stk1 (by decide)) hc1_mem)
+        intro tm' ws1' m1' htm_len hws1_len hm1'
+        clear hc1_mem
+        have hm1_pk : (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+            ArrSet (factorFlushHdr h wlen1 wu1) connZeroArrs
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1') ⋆
+            connRestArrs connZeroArrs (factorFlushHdr h wlen1 wu1)
+              (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) R) m1' := by
+          unfold connRestArrs at hm1' ⊢
+          rw [connZeroArrs_eq, htm_ptr, hws1_ptr]
+          change (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+            (array (t := i32) h.tarjan_mark tm' ⋆ array (t := i32) h.work_stk1 ws1') ⋆
+            (ArrSet (factorFlushHdr h wlen1 wu1)
+              (factorConnectArrs.filter fun x => decide (x ∉ connZeroArrs))
+              (((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1) ⋆ R)) m1'
+          framecalc using hm1'
+        have hc2 := hc1.after_tm_ws1 htm_len hws1_len hm1_pk
+        clear hm1' hm1_pk htm_len hws1_len hc1
+        have hc2_carve := hc2.carve connBinArrs connBinArrs_sub connBinArrs_nodup
+        have hc2_mem : (array (t := i32) h.flags
+            (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+              .tarjan_mark tm').set .work_stk1 ws1').flags ⋆
+            array (t := i32) h.watch_vec
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1').watch_vec ⋆
+            array (t := i32) h.watch_stk
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1').watch_stk ⋆
+            array (t := i32) h.tarjan_mark
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1').tarjan_mark ⋆
+            (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+              array (t := i8) h.values
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').values ⋆
+              connRestArrs connBinArrs (factorFlushHdr h wlen1 wu1)
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1') R)) m1' := by
+          unfold connRestArrs
+          have hm_tmp : (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+              array (t := i32) h.flags
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').flags ⋆
+              array (t := i8) h.values
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').values ⋆
+              array (t := i32) h.watch_vec
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').watch_vec ⋆
+              array (t := i32) h.watch_stk
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').watch_stk ⋆
+              array (t := i32) h.tarjan_mark
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').tarjan_mark ⋆
+              ArrSet (factorFlushHdr h wlen1 wu1)
+                (factorConnectArrs.filter fun x => decide (x ∉ connBinArrs))
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1') ⋆ R) m1' := by
+            simpa only [connBinArrs_eq, sep_assoc, hfl_ptr, hvl_ptr, hwv_ptr, hws_ptr, htm_ptr]
+              using hc2_carve
+          framecalc using hm_tmp
+        clear hc2_carve
+        fsplit_wp (conn_loop2_wp hc2 rfl rfl rfl hnl_eq hc2_mem)
+        intro i2_end tm2 m2 htm2_len hm2
+        clear hc2_mem
+        have hm2_pk : (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+            ArrSet (factorFlushHdr h wlen1 wu1) connBinArrs
+              ((((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1').set .tarjan_mark tm2) ⋆
+            connRestArrs connBinArrs (factorFlushHdr h wlen1 wu1)
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1') R) m2 := by
+          unfold connRestArrs at hm2 ⊢
+          rw [connBinArrs_eq, hfl_ptr, hvl_ptr, hwv_ptr, hws_ptr, htm_ptr]
+          change (Eq ((factorFlushHdr h wlen1 wu1).At hp) ⋆
+            (array (t := i32) h.flags
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1').flags ⋆
+              array (t := i8) h.values
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').values ⋆
+              array (t := i32) h.watch_vec
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').watch_vec ⋆
+              array (t := i32) h.watch_stk
+                (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                  .tarjan_mark tm').set .work_stk1 ws1').watch_stk ⋆
+              array (t := i32) h.tarjan_mark tm2) ⋆
+            (ArrSet (factorFlushHdr h wlen1 wu1)
+              (factorConnectArrs.filter fun x => decide (x ∉ connBinArrs))
+              (((((vs.set .watch_vec wvec1).set .watch_stk wstk1).set .wsort ws1).set
+                .tarjan_mark tm').set .work_stk1 ws1') ⋆ R)) m2
+          framecalc using hm2
+        have hc3 := hc2.after_tm connBinArrs_sub connBinArrs_nodup (by decide) htm2_len hm2_pk
+        clear hm2 hm2_pk htm2_len hc2
+        have hc3_carve := hc3.carve connCandsArrs connCandsArrs_sub connCandsArrs_nodup
+        refine conn_loop3_wp hNext hbd hc3 rfl rfl rfl rfl rfl rfl rfl hc3_carve _ ?_
+        · intro cands p3 ws1_c m3 hws1c_len hp3_al hm3_pk
+          have hc4 := hc3.after_ws1 connCandsArrs_sub connCandsArrs_nodup
+            (by decide) hws1c_len hm3_pk
+          clear hm3_pk hc3_carve hc3
+          refine conn_loop4_wp hNext hbd hc4 rfl rfl rfl rfl rfl rfl rfl rfl rfl
+            hnl_eq hnl_lt _ ?_
+          · intro vs4' st' m4 hc4'
+            refine conn_loop5_wp hNext hPush hc4' _ ?_
+            · intro h5' vs5' m5' hc5'
+              rcases hc5'.1 with ⟨_, _, _, h5eq⟩
+              refine conn_loop6_wp hDeg hc5'
+                (by rw [h5eq]; rfl) (by rw [h5eq]; rfl)
+                (by rw [h5eq]; rfl) (by rw [h5eq]; rfl) hnl_eq hnl_lt _ ?_
+              · intro vs6' m6' hc6'
+                sym => fsteps; all_goals ftactic =>
+                  first | exact rfl | exact hc6'.to_Q hQ
   · exact watchPushArrs_sub_connect
   · exact factorConnectArrs_nodup
 

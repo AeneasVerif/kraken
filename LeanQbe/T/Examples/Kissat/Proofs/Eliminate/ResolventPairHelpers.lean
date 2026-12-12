@@ -52,7 +52,7 @@ public theorem gD_eq {α : Type _} {xs : List α} {i : Nat} (hi : i < xs.length)
     xs[i]?.getD d = xs[i]'hi := by rw [List.getElem?_eq_getElem hi, Option.getD_some]
 public theorem gD_ss {α : Type _} {xs : List α} {i : Nat} (hi : i < xs.length) (v d : α) :
     (xs.set i v)[i]?.getD d = v := by rw [List.getElem?_set_self hi, Option.getD_some]
-public theorem gD_sn {α : Type _} {xs : List α} {i j : Nat} (h : i ≠ j) (v d : α) :
+private theorem gD_sn {α : Type _} {xs : List α} {i j : Nat} (h : i ≠ j) (v d : α) :
     (xs.set i v)[j]?.getD d = xs[j]?.getD d := by rw [List.getElem?_set_ne h]
 public theorem bv1_add {x : B32} {n : Nat} (hx : x.toNat < n) (hn : n < 2 ^ 32) :
     (x + 1#32).toNat = x.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
@@ -102,7 +102,7 @@ public theorem arrSet_unp (h : FullHdr) (vs : ArrVals) : ArrSet h bveResolvePair
      array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveResolvePairArrs, bveGateM8Arrs, bveElimClauseArrs, List.cons_append,
     List.nil_append, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-public noncomputable abbrev ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
+@[expose] public noncomputable def ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
     (ag ni nr tl : B64) (lm : L8) (fl ar ws1 : L32) (ss : L64) (scr tmp : L32) (m : Mem 64) :
     Prop := (Eq ((resHdr h ag ni nr tl).At hp) ⋆ array (t := i8) h.lit_mark lm ⋆
   array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
@@ -198,7 +198,8 @@ public noncomputable abbrev RH0 (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64
   h.num_redundant h.tmp_len lm vs.flags vs.arena vs.work_stk1 vs.sim_sig vs.scratch_buf tmp m
 @[expose] public def GInv (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64) (nc : B32) (lm : L8)
     (tmp : L32) (s : GOut) (m : Mem 64) : Prop := GOk h vs nc s ∧ RH hp h vs R s lm tmp m
-public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : M64} {m : Mem 64} :
+public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : M64}
+    {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
     (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
   rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
@@ -218,13 +219,18 @@ public theorem arrLens_upd {h : FullHdr} {vs : ArrVals} {ag ni nr tl : B64} {lm 
     (hss : ss.length = h.max_vars.toNat) (hscr : scr.length = h.scratch_cap.toNat)
     (htmp : tmp.length = h.max_vars.toNat) : ArrLensOk (resHdr h ag ni nr tl) bveResolvePairArrs
       { vs with lit_mark := lm, flags := fl, arena := ar, work_stk1 := ws1, sim_sig := ss,
-                scratch_buf := scr, tmp_lits := tmp } := fun a ha => by
-  have h0 := hl a ha; cases a <;> simp only [arrset_simp, resHdr,
-    FullHdr.set_arena_garbage, FullHdr.set_num_irred, FullHdr.set_num_redundant,
-    FullHdr.set_tmp_len] at h0 ⊢
-  all_goals first
-    | exact h0 | exact hlm | exact hfl | exact har | exact hws1 | exact hss | exact hscr
-    | exact htmp
+                scratch_buf := scr, tmp_lits := tmp } := by
+  have heq :
+      { vs with lit_mark := lm, flags := fl, arena := ar, work_stk1 := ws1, sim_sig := ss,
+                scratch_buf := scr, tmp_lits := tmp } =
+      ((((((vs.set .lit_mark lm).set .flags fl).set .arena ar).set .work_stk1 ws1).set
+        .sim_sig ss).set .scratch_buf scr).set .tmp_lits tmp := by cases vs; rfl
+  rw [heq]
+  exact arrLensOk_congr_hdr (rfl : h.CfgEq (resHdr h ag ni nr tl))
+    (elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set
+      (elim_arrLensOk_set (elim_arrLensOk_set (elim_arrLensOk_set hl .lit_mark lm hlm)
+        .flags fl hfl) .arena ar har) .work_stk1 ws1 hws1) .sim_sig ss hss)
+        .scratch_buf scr hscr) .tmp_lits tmp htmp)
 public theorem sx32_z {b : B8} (h : b.signExtend 32 = 0#32) : b = 0#8 := by revert h b; decide
 public theorem fl_rel_set {vals : L8} {fl0 fl : L32} {v : Nat}
     (hrel : BveFlagsRel vals fl0 fl) (hv : v < fl.length) (hval0 : vals[2 * v]?.getD 0#8 = 0#8) :
@@ -266,7 +272,7 @@ public theorem resolve_lit {F : CNF Nat} {l0 : Nat} {C1 C2 R : List Nat}
   · exact bve_resolve_sound (v := l0 / 2) h2 h1
       (by simpa only [show 2 * (l0 / 2) = l0 ^^^ 1 by omega] using hc2)
       (by simpa only [show 2 * (l0 / 2) + 1 = l0 by omega] using hc1)
-public theorem nodup_le : ∀ (n : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
+private theorem nodup_le : ∀ (n : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n
   | 0, [], _, _ => Nat.le_refl 0
   | 0, _ :: _, _, hlt => absurd (hlt _ (List.mem_cons_self ..)) (Nat.not_lt_zero _)
   | n + 1, xs, hnd, hlt => by
@@ -367,7 +373,7 @@ public theorem rls_init (hlm : lm.length = 2 * mv) (htmp : tmp.length = mv)
   ⟨hlm, htmp, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _), by simp,
    fun x hx hnz => absurd (hclr x hx) hnz, fun x hx h1 => absurd (hclr x hx) (by rw [h1]; decide),
    fun _ hm => by simp [tLits] at hm, fun _ _ _ => by simp, fun _ hm => by simp [tLits] at hm⟩
-public theorem rls_m1 {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits 0 lm tmp) (hl_mv : l < 2 * mv)
+private theorem rls_m1 {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits 0 lm tmp) (hl_mv : l < 2 * mv)
     (hl_pc : l ∈ pcLits) : RLSt mv cv ar l0 pc pcLits 0 (lm.set l 1#8) tmp := by
   refine ⟨by rw [List.length_set, hst.lm_len], hst.tmp_len, Nat.zero_le _, hst.lits_lt,
     hst.vars_nodup, fun x hx hnz => ?_, fun x hx h1 => ?_, fun _ hm => by simp [tLits] at hm,
@@ -377,7 +383,7 @@ public theorem rls_m1 {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits 0 lm tmp) (hl_
     · rw [gD_sn (Ne.symm hxl)] at hnz ⊢; exact hst.lm_supp x hx hnz
   · by_cases hxl : x = l; · subst hxl; exact hl_pc
     · rw [gD_sn (Ne.symm hxl)] at h1; exact hst.lm_one_pc x hx h1
-public theorem rls_lt {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp) (hcv : cv ≤ mv)
+private theorem rls_lt {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp) (hcv : cv ≤ mv)
     (hl : l < 2 * cv) (hnm : l / 2 ∉ ((tmp.take n).map fun x => x.toNat / 2)) : n < cv := by
   have hnd := List.nodup_cons.mpr ⟨hnm, hst.vars_nodup⟩
   have hlt : ∀ v ∈ (l / 2 :: ((tmp.take n).map fun x => x.toNat / 2)), v < cv := fun v hv => by
@@ -392,7 +398,7 @@ public theorem rls_lt {l : Nat} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp) (hcv
   have htl : ((tmp.take n).map fun x => x.toNat / 2).length = n := by
     have := hst.n_le; rw [List.length_map, List.length_take, hst.tmp_len]; omega
   rw [List.length_cons, htl] at hlen; omega
-public theorem rls_push {l : B32} {tag : B8} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp)
+private theorem rls_push {l : B32} {tag : B8} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp)
     (hcv : cv ≤ mv) (hl : l.toNat < 2 * cv) (htag : tag = 2#8 ∨ tag = 3#8)
     (hnm : l.toNat / 2 ∉ ((tmp.take n).map fun x => x.toNat / 2))
     (hdisj_new : ∀ x < 2 * mv, x ≠ l.toNat → lm[x]?.getD 0#8 = 1#8 → x / 2 ≠ l.toNat / 2)
@@ -475,8 +481,8 @@ public theorem rls_ppc {l : B32} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp) (hc
       (by rw [List.length_map]; exact hix) hgt
     exact absurd hdiv.symm (by simpa [List.getElem_map, hgetl] using hd)
 end
-public theorem u8_eq0 {b : B8} (h : BitVec.setWidth 32 b = 0#32) : b = 0#8 := by revert h b; decide
-public theorem u8_eq1 {b : B8} (h : BitVec.setWidth 32 b = 1#32) : b = 1#8 := by revert h b; decide
+private theorem u8_eq0 {b : B8} (h : BitVec.setWidth 32 b = 0#32) : b = 0#8 := by revert h b; decide
+private theorem u8_eq1 {b : B8} (h : BitVec.setWidth 32 b = 1#32) : b = 1#8 := by revert h b; decide
 public theorem u8_ne0 {b : B8} (h : ¬BitVec.setWidth 32 b = 0#32) : b ≠ 0#8 :=
   fun hb => h (hb ▸ rfl)
 public theorem u8_ne3 {b : B8} (h : ¬BitVec.setWidth 32 b = 3#32) : b ≠ 3#8 :=
@@ -529,7 +535,7 @@ public theorem pc_lg_bd {F_cur : LLN} {cv al : Nat} {ar : L32} {l0 : Nat} {pc : 
   have hsz : (ar[pc.toNat + 2]'hcr2).toNat = arenaClauseSize ar pc.toNat := by
     unfold arenaClauseSize; rw [gD_eq hcr2]
   exact ⟨by unfold recC; rw [ite_eq_right (fun h => h hnb)], hb.1, hb.2.1, hcr2, by omega⟩
-public theorem res_large_lit_lt {cv cr i : Nat} {ar : L32}
+private theorem res_large_lit_lt {cv cr i : Nat} {ar : L32}
     (hll : ∀ l ∈ arenaClauseLits ar cr, l < 2 * cv) (hcr2 : cr + 2 < ar.length)
     (hbd : cr + 3 + (ar[cr + 2]'hcr2).toNat ≤ ar.length) (hi : i < (ar[cr + 2]'hcr2).toNat) :
     (ar[cr + 3 + i]'(by omega)).toNat < 2 * cv := by

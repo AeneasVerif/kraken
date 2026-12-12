@@ -46,25 +46,26 @@ open LeanQbe.T.Examples.Kissat.Spec.Factor
 open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
-c0_subexpr_slice! computable tryLitRow0LoopSub from kissat_factor_try_literal_body at
+c0_subexpr_slice! tryLitRow0LoopSub from kissat_factor_try_literal_body at
   [to_jnz 3, jnzF, body 0, to_jnz, jnzF, to_group] cut [raw kAfter at [body 0, body 0]]
-c0_subexpr_slice! tryLitLargeScanSub from kissat_factor_try_literal_body at
+private c0_subexpr_slice! tryLitLargeScanSub from kissat_factor_try_literal_body at
   [to_jnz 3, jnzF, body 0, to_jnz, jnzF, to_group, body 0, entry, to_jnz, jnzT, to_jnz, jnzT,
    to_group, entry, to_jnz, jnzF, to_group, entry, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT]
   cut [raw kExit at [body 0, to_jnz, jnzF]]
-c0_subexpr! computable tryLitStepLoopSub from kissat_factor_try_literal_body at
+c0_subexpr! tryLitStepLoopSub from kissat_factor_try_literal_body at
   [to_jnz 3, jnzF, body 0, to_jnz, jnzF, to_group, body 0, body 0, body 0, to_jnz, jnzF, to_group]
 c0_subexpr! tryLitClearCommitSub from tryLitStepLoopSub at [body 0]
-c0_subexpr! computable tryLitBestRedSub from tryLitStepLoopSub at
+c0_subexpr! tryLitBestRedSub from tryLitStepLoopSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzT, to_jnz, jnzF, to_jnz, jnzF,
    to_group, body 0, to_jnz, jnzF, to_jnz, jnzF, to_group, entry]
 
-public noncomputable abbrev tryLitLargeScanExpr (f0 cr csz : BitVec 32) (arPtr : BitVec 64)
+private noncomputable def tryLitLargeScanExpr (f0 cr csz : BitVec 32) (arPtr : BitVec 64)
     (kExit : Tup Val [i32, Ty.bool] → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
   tryLitLargeScanSub f0 arPtr cr csz kExit
 
-public abbrev tryLitRow0LoopExpr (_valPtr arPtr stkPtr scrPtr off0 sz0 : BitVec 64)
+@[expose] public noncomputable def tryLitRow0LoopExpr
+    (_valPtr arPtr stkPtr scrPtr off0 sz0 : BitVec 64)
     (hdr_sz row0_max f0 : BitVec 32)
     (kAfter : Tup Val [i64, i32, i64] → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
@@ -74,11 +75,12 @@ public noncomputable abbrev tryLitClearCommitExpr (hp lmPtr scrPtr : BitVec 64)
     (step best_k : BitVec 32) : Expr Val Cont [Ty.bool] :=
   tryLitClearCommitSub hp lmPtr scrPtr step best_k
 
-public abbrev tryLitStepLoopExpr (hp lmPtr scrPtr cap initLits elimBound : BitVec 64)
+@[expose] public noncomputable def tryLitStepLoopExpr
+    (hp lmPtr scrPtr cap initLits elimBound : BitVec 64)
     (sc f0 bump0 r0n0 : BitVec 32) : Expr Val Cont [Ty.bool] :=
   tryLitStepLoopSub hp f0 cap sc lmPtr scrPtr initLits r0n0 elimBound bump0
 
-public theorem tryLitLargeScan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+private theorem tryLitLargeScan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {arPtr : BitVec 64} {ar : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64} {f0 cr csz : BitVec 32}
     {kExit : Tup Val [i32, Ty.bool] → Expr Val Cont [Ty.bool]}
@@ -89,7 +91,7 @@ public theorem tryLitLargeScan_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       (has_f0 = true → ∃ k < csz.toNat, ar[cr.toNat + 3 + k]? = some f0) →
       wp Γ Q X (kExit (j, has_f0, ())) m) :
     wp Γ Q X (tryLitLargeScanExpr f0 cr csz arPtr kExit) m := by
-  dsimp only [tryLitLargeScanExpr, cLet, cLd]
+  dsimp only [tryLitLargeScanExpr, tryLitLargeScanSub, cLet, cLd]
   apply wp_while_state
     (α := BitVec 32 × Bool)
     (fun (j, hf) => (j, hf, ()))
@@ -187,7 +189,7 @@ public theorem tryLitRow0Loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
   have h_ar_lt64 : 4 * vs.arena.length < 2 ^ 64 := by omega
   have h_stk_lt64 : 4 * vs.watch_stk.length < 2 ^ 64 := by omega
   have h_sb_lt64 : 4 * vs.scratch_buf.length < 2 ^ 64 := by omega
-  dsimp only [tryLitRow0LoopExpr, cLet, cLd, cSt]
+  dsimp only [tryLitRow0LoopExpr, tryLitRow0LoopSub, cLet, cLd, cSt]
   apply wp_while_state
     (α := BitVec 64 × BitVec 32 × BitVec 64 × List (BitVec 32))
     (fun (wi, r0n, fticks, _) => (wi, r0n, fticks, ()))
@@ -535,8 +537,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hm_clean : (Eq (h_e.At hp) ⋆ ArrSet h_e factorTryLitArrs vs_clean ⋆ R) m' := by
             rw [tryLitArrs_split_clear]
             have hrest : ArrSet h_e tryLitClearRest vs_clean = ArrSet h_e tryLitClearRest vs_e :=
-              ArrSet.congr_vals (fun a ha => by
-                cases a <;> first | exact absurd ha (by decide) | rfl)
+              ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
             rw [hrest]
             dsimp only [vs_clean, ArrVals.set]
             simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
@@ -594,9 +595,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have h_cfg_c : h_e.CfgEq h_c := FullHdr.CfgEq.refl h_e
           have hb_c : FactorHdrBounds h_c := { hb_e with }
           have hlen_c : ArrLensOk h_c factorCommitArrs vs_clean :=
-            tryLit_arrLensOk_mono (fun a ha => by
-              cases a <;> first | exact absurd ha (by decide) | exact (by decide))
-              (tryLit_arrLensOk_congr_hdr h_cfg_c hlen_clean)
+            tryLit_arrLensOk_mono (by decide) (tryLit_arrLensOk_congr_hdr h_cfg_c hlen_clean)
           have hw_c : FactorWitnessInv F0 F_cur h_c vs_clean :=
             tryLit_witnessInv_congr_ws hw_clean hlv_e rfl rfl rfl rfl rfl rfl rfl rfl rfl
               rfl rfl rfl rfl
@@ -617,8 +616,7 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                   ArrSet h_e factorTryLitArrs vs_clean := ArrSet.congr_hdr h_cfg_c
               rw [h_arr_c, tryLitArrs_split_clear]
               have hrest : ArrSet h_e tryLitClearRest vs_clean = ArrSet h_e tryLitClearRest vs_e :=
-                ArrSet.congr_vals (fun a ha => by
-                  cases a <;> first | exact absurd ha (by decide) | rfl)
+                ArrSet.set_of_not_mem (a := .lit_mark) (by decide) lm
               rw [hrest]
               dsimp only [vs_clean, ArrVals.set]
               simpa only [tryLitClearArrs, ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp,
@@ -669,13 +667,14 @@ public theorem tryLitClearCommit_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           have hnod' : ArenaVarsNodup h_cm.arena_len.toNat vs'.arena := hnod_cm
           have hm_fin : (Eq (h_cm.At hp) ⋆ ArrSet h_cm factorTryLitArrs vs' ⋆ R) m_ret := by
             rw [tryLitArrs_split_commit]
-            have hfc : ArrSet h_cm factorCommitArrs vs' = ArrSet h_cm factorCommitArrs vs_cm :=
-              ArrSet.congr_vals (fun a ha => by
-                cases a <;> first | exact absurd ha (by decide) | rfl)
+            have hfc : ArrSet h_cm factorCommitArrs vs' = ArrSet h_cm factorCommitArrs vs_cm := by
+              dsimp only [vs']
+              exact (ArrSet.set_of_not_mem (a := .work_stk2) (by decide) _).trans
+                ((ArrSet.set_of_not_mem (a := .work_stk1) (by decide) _).trans
+                  (ArrSet.set_of_not_mem (a := .lit_mark) (by decide) _))
             have hfr : ArrSet h_cm tryLitCommitRest vs' = ArrSet h_c tryLitCommitRest vs_clean := by
               rw [ArrSet.congr_hdr h_cfg_cm]
-              exact ArrSet.congr_vals (fun a ha => by
-                cases a <;> first | exact absurd ha (by decide) | rfl)
+              simp only [tryLitCommitRest, vs', ArrSet.cons, ArrSet.nil, arrset_simp]
             rw [hfc, hfr]
             simpa only [sep_assoc] using hm_ret
           have h_cv_le : h.cur_vars.toNat ≤ h_cm.cur_vars.toNat := by
@@ -740,7 +739,7 @@ public theorem tryLit_split_row0_eq (h : FullHdr) (vs : ArrVals) :
   rw [tryLitArrs_split_row0]
   simp only [ArrSet, ArrSet.sepL, arrset_simp, List.map, sep_emp, sep_assoc]
 
-public abbrev tryLitBestRedExpr (elimBound : BitVec 64)
+public noncomputable abbrev tryLitBestRedExpr (elimBound : BitVec 64)
     (_step best_k step1 : BitVec 32) (best_red prod sum : BitVec 64)
     (Js_3 : Cont [i32, i64]) : Expr Val Cont [Ty.bool] :=
   tryLitBestRedSub elimBound best_k best_red step1 prod sum (Js_3, ())

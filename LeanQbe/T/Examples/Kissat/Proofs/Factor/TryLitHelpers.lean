@@ -45,42 +45,6 @@ open scoped LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 /-! ## 1. BitVec & Arithmetic Bounds -/
 
-public theorem tryLit_bv8_sext_inj {a b : BitVec 8}
-    (h : BitVec.signExtend 32 a = BitVec.signExtend 32 b) : a = b := by
-  have h1 := congrArg (BitVec.truncate 8) h
-  have htr : ∀ x : BitVec 8, BitVec.truncate 8 (BitVec.signExtend 32 x) = x := by
-    intro x
-    ext i hi
-    simp [BitVec.truncate, BitVec.getElem_setWidth, BitVec.getElem_signExtend,
-      show i < 32 by omega, hi]
-  rw [← htr a, ← htr b, h1]
-
-public theorem tryLit_bv8_sext_ne_zero_false {x : BitVec 8}
-    (h : (BitVec.signExtend 32 x != BitVec.signExtend 32 (BitVec.truncate 8 0#32)) = false) :
-    x = 0#8 := by
-  have h0 : BitVec.truncate 8 0#32 = 0#8 := by decide
-  rw [h0] at h
-  have h1 : BitVec.signExtend 32 x = BitVec.signExtend 32 0#8 := by simpa using h
-  exact tryLit_bv8_sext_inj h1
-
-public theorem tryLit_bv8_sext_eq_zero_iff {x : BitVec 8} :
-    (BitVec.signExtend 32 x == BitVec.signExtend 32 (BitVec.truncate 8 0#32)) = true ↔
-      x = 0#8 := by
-  have h0 : BitVec.truncate 8 0#32 = 0#8 := by decide
-  rw [h0]
-  constructor
-  · intro h
-    exact tryLit_bv8_sext_inj (by simpa using h)
-  · intro hx
-    subst hx
-    simp
-
-public theorem tryLit_bv8_sext_sgt_zero_iff {x : BitVec 8}
-    (hdom : x = 0#8 ∨ x = 1#8 ∨ x = 255#8) :
-    BitVec.slt (BitVec.signExtend 32 (BitVec.truncate 8 0#32)) (BitVec.signExtend 32 x) =
-      true ↔ x = 1#8 := by
-  rcases hdom with rfl | rfl | rfl <;> decide
-
 public theorem tryLit_cfl_garb_false {cfl : BitVec 32}
     (h : (cfl &&& (524288#32 ||| 4194304#32)) = 0#32) :
     (cfl &&& 524288#32) = 0#32 := by
@@ -102,7 +66,7 @@ public theorem tryLit_cfl_garb_false {cfl : BitVec 32}
     · exfalso; have := hm h5; simp [this] at h1
     · simpa using h5
 
-public theorem tryLit_bv_sub_toNat {w : Nat} {a b : BitVec w} (h : b.toNat ≤ a.toNat) :
+private theorem tryLit_bv_sub_toNat {w : Nat} {a b : BitVec w} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
   BitVec.toNat_sub_of_le h
 
@@ -183,24 +147,6 @@ public theorem tryLit_bv32_shl1_props {x : BitVec 32} {n : Nat}
     rw [h1, Nat.mod_eq_of_lt (by omega)]
   exact ⟨hshl, hadd⟩
 
-public theorem tryLit_bv32_add3_add_lt {cr j : BitVec 32} {csz al : Nat}
-    (hj : j.toNat < csz) (hbd : cr.toNat + 3 + csz ≤ al) (hal : al < 2 ^ 32) :
-    (BitVec.zeroExtend 64 cr + 3#64 + BitVec.zeroExtend 64 j).toNat =
-      cr.toNat + 3 + j.toNat ∧ cr.toNat + 3 + j.toNat < al := by
-  have hcr : (BitVec.zeroExtend 64 cr).toNat = cr.toNat := by
-    change (BitVec.setWidth 64 cr).toNat = cr.toNat
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have hj64 : (BitVec.zeroExtend 64 j).toNat = j.toNat := by
-    change (BitVec.setWidth 64 j).toNat = j.toNat
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have h3 : (3#64).toNat = 3 := by decide
-  have htot : (BitVec.zeroExtend 64 cr + 3#64 + BitVec.zeroExtend 64 j).toNat =
-      cr.toNat + 3 + j.toNat := by
-    rw [BitVec.toNat_add, BitVec.toNat_add, hcr, hj64, h3]
-    have ha1 : cr.toNat + 3 < 2 ^ 64 := by omega
-    rw [Nat.mod_eq_of_lt ha1, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨htot, by omega⟩
-
 public theorem tryLit_bv32_idx_mul_props {sc k s : Nat}
     (hsc : sc ≤ 4096) (hk : k ≤ 3) (hs : s ≤ sc) :
     (BitVec.ofNat 32 k * BitVec.ofNat 32 sc + BitVec.ofNat 32 s).toNat = k * sc + s := by
@@ -273,28 +219,6 @@ public theorem tryLit_step_cap_arith {cap bump cur_qn : BitVec 32}
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
   exact ⟨hrem, hmn, h2m, hpar⟩
 
-public theorem tryLit_red_arith {step1 cur_qn : BitVec 32}
-    (hs : step1.toNat ≤ 4096) :
-    (BitVec.zeroExtend 64 step1 * BitVec.zeroExtend 64 cur_qn).toNat =
-      step1.toNat * cur_qn.toNat ∧
-    (BitVec.zeroExtend 64 step1 + BitVec.zeroExtend 64 cur_qn).toNat =
-      step1.toNat + cur_qn.toNat := by
-  have hcq32 : cur_qn.toNat < 2 ^ 32 := cur_qn.isLt
-  have hs1 : (BitVec.zeroExtend 64 step1).toNat = step1.toNat := by
-    change (BitVec.setWidth 64 step1).toNat = step1.toNat
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have hcq : (BitVec.zeroExtend 64 cur_qn).toNat = cur_qn.toNat := by
-    change (BitVec.setWidth 64 cur_qn).toNat = cur_qn.toNat
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
-  have hmul_lt : step1.toNat * cur_qn.toNat < 2 ^ 64 := by
-    calc
-      step1.toNat * cur_qn.toNat ≤ 4096 * 2 ^ 32 := Nat.mul_le_mul hs (Nat.le_of_lt hcq32)
-      _ < 2 ^ 64 := by decide
-  have hadd_lt : step1.toNat + cur_qn.toNat < 2 ^ 64 := by omega
-  refine ⟨?_, ?_⟩
-  · rw [BitVec.toNat_mul, hs1, hcq, Nat.mod_eq_of_lt hmul_lt]
-  · rw [BitVec.toNat_add, hs1, hcq, Nat.mod_eq_of_lt hadd_lt]
-
 /-! ## 2. Footprint Splitting & Header Preservation -/
 
 public abbrev tryLitRow0Arrs : List ArrayFieldTag :=
@@ -312,13 +236,7 @@ public abbrev tryLitClearRest : List ArrayFieldTag :=
 public abbrev tryLitCommitRest : List ArrayFieldTag :=
   [.lit_mark, .work_stk1, .work_stk2]
 
-public theorem tryLitRow0Arrs_nodup : tryLitRow0Arrs.Nodup := by decide
-public theorem tryLitRow0Rest_nodup : tryLitRow0Rest.Nodup := by decide
-public theorem tryLitClearArrs_nodup : tryLitClearArrs.Nodup := by decide
-public theorem tryLitClearRest_nodup : tryLitClearRest.Nodup := by decide
-public theorem tryLitCommitRest_nodup : tryLitCommitRest.Nodup := by decide
-
-public theorem tryLit_arrSet_split {h : FullHdr} {vs : ArrVals}
+private theorem tryLit_arrSet_split {h : FullHdr} {vs : ArrVals}
     {as sub rest : List ArrayFieldTag}
     (hand : as.Nodup) (hsr : (sub ++ rest).Nodup)
     (hext : ∀ x : ArrayFieldTag, x ∈ as ↔ x ∈ sub ++ rest) :
@@ -365,22 +283,9 @@ public theorem tryLit_arrSet_congr_set_ant {h : FullHdr} (ant' : BitVec 64)
     ArrSet (h.set_ant_sz ant') as vs = ArrSet h as vs :=
   ArrSet.congr_hdr (by rfl)
 
-public theorem tryLit_arrSet_congr_set_res {h : FullHdr} (rsz' : BitVec 64)
-    (as : List ArrayFieldTag) (vs : ArrVals) :
-    ArrSet (h.set_res_sz rsz') as vs = ArrSet h as vs :=
-  ArrSet.congr_hdr (by rfl)
-
-public theorem tryLit_expectedArrLen_congr {h h' : FullHdr} (hc : h.CfgEq h')
-    (a : ArrayFieldTag) : expectedArrLen h' a = expectedArrLen h a := by
-  have hmv : h'.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hc
-  have hmd : h'.min_depth = h.min_depth := congrArg FullHdrCfg.min_depth hc
-  have hac : h'.arena_cap = h.arena_cap := congrArg FullHdrCfg.arena_cap hc
-  have hwc : h'.wcap = h.wcap := congrArg FullHdrCfg.wcap hc
-  have hdc : h'.delayed_cap = h.delayed_cap := congrArg FullHdrCfg.delayed_cap hc
-  have hrc : h'.red_cap = h.red_cap := congrArg FullHdrCfg.red_cap hc
-  have hec : h'.extend_cap = h.extend_cap := congrArg FullHdrCfg.extend_cap hc
-  have hsc : h'.scratch_cap = h.scratch_cap := congrArg FullHdrCfg.scratch_cap hc
-  cases a <;> simp only [arrset_simp, hmv, hmd, hac, hwc, hdc, hrc, hec, hsc]
+private theorem tryLit_expectedArrLen_congr {h h' : FullHdr} (hc : h.CfgEq h')
+    (a : ArrayFieldTag) : expectedArrLen h' a = expectedArrLen h a :=
+  expectedArrLen_congr_hdr hc a
 
 public theorem tryLit_arrLensOk_congr_hdr {h h' : FullHdr} (hc : h.CfgEq h')
     {as : List ArrayFieldTag} {vs : ArrVals}
@@ -489,7 +394,7 @@ public theorem tryLit_lmZero_of_eq_arr {h h' : FullHdr} {vs vs' : ArrVals}
     (hlm : LmZero h vs) : LmZero h' vs' :=
   lmZero_of_eq hlm hmv (fun l _ => by rw [hl])
 
-public theorem tryLit_hdr_cur_le_max {h : FullHdr} (hb : FactorHdrBounds h) :
+private theorem tryLit_hdr_cur_le_max {h : FullHdr} (hb : FactorHdrBounds h) :
     h.cur_vars.toNat ≤ h.max_vars.toNat :=
   hb.toDenseHdrBounds.cur_vars_le
 
@@ -646,20 +551,6 @@ public theorem tryLitCountedInv_to_scan_pre {h : FullHdr} {vs : ArrVals} {step :
   · simp [h0]
   · simp [h1]
 
-public theorem tryLitCountedInv_to_filter_pre {h : FullHdr} {vs : ArrVals} {step : Nat}
-    (hc : TryLitCountedInv h vs step) :
-    (∀ l < 2 * h.max_vars.toNat, (vs.lit_mark[l]?.getD 0#8 &&& 2#8) = 0#8) ∧
-    (∀ r < step,
-      (vs.lit_mark[(vs.scratch_buf[r]?.getD 0#32).toNat]?.getD 0#8 &&& 1#8) ≠ 0#8) := by
-  refine ⟨?_, ?_⟩
-  · intro l hl
-    rcases hc.2 l hl with h0 | ⟨h1, _⟩
-    · simp [h0]
-    · simp [h1]
-  · intro r hr
-    rw [(hc.1 r hr).2]
-    decide
-
 public theorem tryLitClearInv_of_counted {h : FullHdr} {vs : ArrVals} {step : Nat}
     (hb : FactorHdrBounds h) (hc : TryLitCountedInv h vs step) :
     TryLitClearInv h vs 0 step := by
@@ -707,7 +598,7 @@ public theorem tryLitClearInv_done {h : FullHdr} {vs : ArrVals} {step : Nat}
 
 /-! ## 4. `row0` & Matrix Invariants -/
 
-public theorem tryLit_nodup_of_map {α β : Type} (f : α → β) {xs : List α}
+private theorem tryLit_nodup_of_map {α β : Type} (f : α → β) {xs : List α}
     (h : (xs.map f).Nodup) : xs.Nodup := by
   induction xs with
   | nil => exact List.nodup_nil
@@ -717,7 +608,7 @@ public theorem tryLit_nodup_of_map {α β : Type} (f : α → β) {xs : List α}
     intro hat
     exact h.1 (List.mem_map_of_mem hat)
 
-public theorem tryLit_perm_cons_filter_of_nodup {α : Type} [BEq α] [LawfulBEq α]
+private theorem tryLit_perm_cons_filter_of_nodup {α : Type} [BEq α] [LawfulBEq α]
     {x : α} {xs : List α} (hnd : xs.Nodup) (hx : x ∈ xs) :
     xs.Perm (x :: xs.filter (fun y => !(y == x))) := by
   induction xs with
@@ -961,18 +852,6 @@ public theorem tryLit_row0_init_matrix {F_cur : List (List Nat)} {h : FullHdr}
       rw [hs0]
       exact hent
   · exact ⟨fun r hr h0 => by omega, fun r r' hr hr' => by omega⟩
-
-public theorem tryLit_scanEntry_of_rowEntry {F_cur : List (List Nat)} {cv al : Nat}
-    {ar : List (BitVec 32)} {f : Nat} {e : BitVec 32} {res : List Nat}
-    (hre : FactorRowEntryOk F_cur cv al ar f e res) :
-    FactorScanEntryOk cv al ar e := by
-  unfold FactorRowEntryOk at hre
-  unfold FactorScanEntryOk
-  by_cases hm : e &&& 0x80000000#32 ≠ 0#32
-  · rw [ite_eq_left hm] at hre ⊢
-    exact hre.1
-  · rw [ite_eq_right hm] at hre ⊢
-    exact ⟨hre.1, hre.2.1⟩
 
 public theorem tryLit_bvaMatrix_congr {F_cur : List (List Nat)} {h h' : FullHdr}
     {vs vs' : ArrVals} {step bump : Nat}

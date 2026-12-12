@@ -46,47 +46,17 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 
 /-! ## 1. `ArrSet` Tag List Facts (`length`, `Nodup`, `Subset`) -/
 
-public theorem factorCountDegArrs_nodup : factorCountDegArrs.Nodup := by decide
-public theorem factorHasCandsArrs_nodup : factorHasCandsArrs.Nodup := by decide
-public theorem factorMatchLargeArrs_nodup : factorMatchLargeArrs.Nodup := by decide
-public theorem factorPickCandArrs_nodup : factorPickCandArrs.Nodup := by decide
-public theorem factorUpdLitArrs_nodup : factorUpdLitArrs.Nodup := by decide
 public theorem factorFilterRowArrs_nodup : factorFilterRowArrs.Nodup := by decide
 public theorem factorConnectArrs_nodup : factorConnectArrs.Nodup := by decide
-public theorem factorScanArrs_nodup : factorScanArrs.Nodup := by decide
 public theorem factorCommitArrs_nodup : factorCommitArrs.Nodup := by decide
 public theorem factorTryLitArrs_nodup : factorTryLitArrs.Nodup := by decide
 public theorem factorAllArrs_nodup : factorAllArrs.Nodup := by decide
 
-public theorem factorCountDegArrs_sub_connect :
-    factorCountDegArrs ⊆ factorConnectArrs := by decide
-
-public theorem factorCountDegArrs_sub_scan :
-    factorCountDegArrs ⊆ factorScanArrs := by decide
-
-public theorem factorMatchLargeArrs_sub_scan :
-    factorMatchLargeArrs ⊆ factorScanArrs := by decide
-
-public theorem factorMatchLargeArrs_sub_filterRow :
-    factorMatchLargeArrs ⊆ factorFilterRowArrs := by decide
-
 public theorem watchPushArrs_sub_connect :
     watchPushArrs ⊆ factorConnectArrs := by decide
 
-public theorem watchPushArrs_sub_commit :
-    watchPushArrs ⊆ factorCommitArrs := by decide
-
 public theorem watchPushArrs_sub_all :
     watchPushArrs ⊆ factorAllArrs := by decide
-
-public theorem watchBaseArrs_sub_scan :
-    watchBaseArrs ⊆ factorScanArrs := by decide
-
-public theorem watchBaseArrs_sub_filterRow :
-    watchBaseArrs ⊆ factorFilterRowArrs := by decide
-
-public theorem watchBaseArrs_sub_commit :
-    watchBaseArrs ⊆ factorCommitArrs := by decide
 
 public theorem factorScanArrs_sub_tryLit :
     factorScanArrs ⊆ factorTryLitArrs := by decide
@@ -97,20 +67,11 @@ public theorem factorPickCandArrs_sub_tryLit :
 public theorem factorFilterRowArrs_sub_tryLit :
     factorFilterRowArrs ⊆ factorTryLitArrs := by decide
 
-public theorem factorCommitArrs_sub_tryLit :
-    factorCommitArrs ⊆ factorTryLitArrs := by decide
-
 public theorem factorConnectArrs_sub_all :
     factorConnectArrs ⊆ factorAllArrs := by decide
 
 public theorem factorTryLitArrs_sub_all :
     factorTryLitArrs ⊆ factorAllArrs := by decide
-
-public theorem factorUpdLitArrs_sub_all :
-    factorUpdLitArrs ⊆ factorAllArrs := by decide
-
-public theorem factorHasCandsArrs_sub_all :
-    factorHasCandsArrs ⊆ factorAllArrs := by decide
 
 /-! ## 2. `FactorHdrBounds` & Header Updaters -/
 
@@ -121,12 +82,6 @@ public theorem factorHdrBounds_max_vars_lt32 {h : FullHdr} (hb : FactorHdrBounds
 public theorem factorHdrBounds_arena_cap_lt32 {h : FullHdr} (hb : FactorHdrBounds h) :
     h.arena_cap.toNat < 2 ^ 32 := by
   have := hb.arena_cap_lt
-  have : dimacsBound < 2 ^ 30 := by decide
-  omega
-
-public theorem factorHdrBounds_wcap_lt32 {h : FullHdr} (hb : FactorHdrBounds h) :
-    h.wcap.toNat < 2 ^ 32 := by
-  have := hb.wcap_lt
   have : dimacsBound < 2 ^ 30 := by decide
   omega
 
@@ -155,46 +110,6 @@ public theorem factorHdrBounds_ofWatch {h : FullHdr} (hb : FactorHdrBounds h)
 
 public theorem factorHdrBounds_set_ant_sz {h : FullHdr} (hb : FactorHdrBounds h)
     (v : BitVec 64) : FactorHdrBounds (h.set_ant_sz v) :=
-  { toDenseHdrBounds :=
-      { max_vars_lt := hb.max_vars_lt
-        arena_cap_lt := hb.arena_cap_lt
-        wcap_lt := hb.wcap_lt
-        cur_vars_le := hb.cur_vars_le
-        arena_len_le := hb.arena_len_le
-        wlen_le := hb.wlen_le
-        trail_end_le := hb.trail_end_le
-        propagated_le := hb.propagated_le }
-    scratch_cap_lt := hb.scratch_cap_lt }
-
-public theorem factorHdrBounds_set_res_sz {h : FullHdr} (hb : FactorHdrBounds h)
-    (v : BitVec 64) : FactorHdrBounds (h.set_res_sz v) :=
-  { toDenseHdrBounds :=
-      { max_vars_lt := hb.max_vars_lt
-        arena_cap_lt := hb.arena_cap_lt
-        wcap_lt := hb.wcap_lt
-        cur_vars_le := hb.cur_vars_le
-        arena_len_le := hb.arena_len_le
-        wlen_le := hb.wlen_le
-        trail_end_le := hb.trail_end_le
-        propagated_le := hb.propagated_le }
-    scratch_cap_lt := hb.scratch_cap_lt }
-
-public theorem factorHdrBounds_set_wusable {h : FullHdr} (hb : FactorHdrBounds h)
-    (v : BitVec 64) : FactorHdrBounds (h.set_wusable v) :=
-  { toDenseHdrBounds :=
-      { max_vars_lt := hb.max_vars_lt
-        arena_cap_lt := hb.arena_cap_lt
-        wcap_lt := hb.wcap_lt
-        cur_vars_le := hb.cur_vars_le
-        arena_len_le := hb.arena_len_le
-        wlen_le := hb.wlen_le
-        trail_end_le := hb.trail_end_le
-        propagated_le := hb.propagated_le }
-    scratch_cap_lt := hb.scratch_cap_lt }
-
-public theorem factorHdrBounds_set_q_stamps {h : FullHdr} (hb : FactorHdrBounds h)
-    (qcs qsi qss : BitVec 64) :
-    FactorHdrBounds (((h.set_q_cur_stamp qcs).set_q_search_idx qsi).set_q_search_stamp qss) :=
   { toDenseHdrBounds :=
       { max_vars_lt := hb.max_vars_lt
         arena_cap_lt := hb.arena_cap_lt
@@ -242,20 +157,6 @@ public theorem factorAllHdr_cfgEq (h : FullHdr)
   simp only [factorAllHdr, FullHdr.CfgEq] at h1 ⊢
   simpa [FullHdr.set_q_cur_stamp, FullHdr.set_q_search_idx, FullHdr.set_q_search_stamp] using h1
 
-public theorem factorFlushHdr_eq_commitHdr (h : FullHdr) (wlen' wu' : BitVec 64) :
-    factorFlushHdr h wlen' wu' =
-      factorCommitHdr h h.cur_vars h.arena_len h.arena_garbage wlen' wu' h.trail_end
-        h.unassigned h.unflushed h.num_irred h.num_binary h.heap_len h.q_first h.q_last
-        h.inconsistent h.oom h.bva_cnt h.res_sz := by
-  cases h; rfl
-
-public theorem factorFlushHdr_oom_eq_commitHdr (h : FullHdr) (wlen' wu' oom' : BitVec 64) :
-    (factorFlushHdr h wlen' wu').set_oom oom' =
-      factorCommitHdr h h.cur_vars h.arena_len h.arena_garbage wlen' wu' h.trail_end
-        h.unassigned h.unflushed h.num_irred h.num_binary h.heap_len h.q_first h.q_last
-        h.inconsistent oom' h.bva_cnt h.res_sz := by
-  cases h; rfl
-
 public theorem factorCommitHdr_to_tryLitHdr (h : FullHdr)
     (cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva' rsz' : BitVec 64) :
     factorCommitHdr h cv' al' ag' wl' wu' te' unass' unfl' ni' nb' hl' qf' ql' inc' oom' bva'
@@ -286,25 +187,6 @@ public theorem factorStepsCap_mul4_le {cap : Nat} (hpos : 0 < factorStepsCap cap
   unfold factorStepsCap at hpos ⊢
   repeat (first | omega | (split <;> simp_all))
 
-public theorem factorStepsCap_lt_cap {cap : Nat} (hpos : 0 < factorStepsCap cap) :
-    factorStepsCap cap < cap := by
-  have := factorStepsCap_mul4_le hpos
-  omega
-
-public theorem factorStepsCap_zero_iff (cap : Nat) :
-    factorStepsCap cap = 0 ↔ cap < 64 := by
-  unfold factorStepsCap
-  repeat (first | omega | split)
-
-public theorem factorClauseLines_zero : factorClauseLines 0#64 = 0#64 := by decide
-
-public theorem factorClauseLines_pos {n : BitVec 64} (hn : n ≠ 0#64) :
-    factorClauseLines n = (n + 31#64) >>> 5#64 := by
-  simp [factorClauseLines, hn]
-
-public theorem bv32_mask_7fffffff_lt (w : BitVec 32) : (w &&& 0x7fffffff#32).toNat < 2 ^ 31 := by
-  grind
-
 public theorem bv32_lit_tag_toNat {l : Nat} (hl : l < 2 ^ 31 - 1) :
     (BitVec.ofNat 32 l ||| 0x80000000#32) &&& 0x80000000#32 ≠ 0#32 ∧
       (BitVec.ofNat 32 l ||| 0x80000000#32) ≠ 0xffffffff#32 ∧
@@ -313,30 +195,11 @@ public theorem bv32_lit_tag_toNat {l : Nat} (hl : l < 2 ^ 31 - 1) :
   refine ⟨h.1, h.2.1, ?_⟩
   grind
 
-public theorem bv32_ref_tag_props {r : Nat} (hr : r < 2 ^ 31) :
-    BitVec.ofNat 32 r &&& 0x80000000#32 = 0#32 ∧
-      BitVec.ofNat 32 r ≠ 0xffffffff#32 ∧ (BitVec.ofNat 32 r).toNat = r := by
-  exact ⟨by grind, by grind, by grind⟩
-
 public theorem lit_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
   have := Proofs.Common.nat_xor1_div2 l
   omega
 
 public theorem lit_div2_lt {l n : Nat} (hl : l < 2 * n) : l / 2 < n := by omega
-
-public theorem var_mul2_lt {v n : Nat} (hv : v < n) : 2 * v < 2 * n := by omega
-
-public theorem var_mul2_add1_lt {v n : Nat} (hv : v < n) : 2 * v + 1 < 2 * n := by omega
-
-public theorem nodup_map_div2_of_ne_var {xs : List Nat} {x : Nat}
-    (hnd : (xs.map (· / 2)).Nodup) (hne : ∀ y ∈ xs, y / 2 ≠ x / 2) :
-    ((x :: xs).map (· / 2)).Nodup := by
-  rw [List.map_cons, List.nodup_cons]
-  refine ⟨?_, hnd⟩
-  intro hmem
-  rw [List.mem_map] at hmem
-  rcases hmem with ⟨y, hy, heq⟩
-  exact absurd heq (hne y hy)
 
 public theorem list_getElem_set_self' {α : Type} [Inhabited α] (xs : List α) {i : Nat}
     (hi : i < xs.length) (v : α) (d : α) :
@@ -366,14 +229,9 @@ public theorem lmZero_of_eq {h h' : FullHdr} {vs vs' : ArrVals}
   rw [heq l hl]
   exact hm l (hmax ▸ hl)
 
-public theorem lmZero_bit2_zero {h : FullHdr} {vs : ArrVals} (hlm : LmZero h vs)
-    {l : Nat} (hl : l < 2 * h.max_vars.toNat) :
-    vs.lit_mark[l]?.getD 0#8 &&& 2#8 = 0#8 := by
-  rw [hlm l hl]; decide
-
 /-! ## 5. `FactorWatchesInv` & `FactorWatchSliceOk` Helpers -/
 
-public theorem factorWatchSliceOk_toBinFlush {F_cur : List (List Nat)} {cv al : Nat}
+private theorem factorWatchSliceOk_toBinFlush {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hs : FactorWatchSliceOk F_cur cv al ar wstk lit p rem) :
     BinFlushSliceOk F_cur cv wstk lit p rem := by
@@ -390,7 +248,7 @@ public theorem factorWatchesInv_toBinFlush {F_cur : List (List Nat)} {cv al wl :
     BinFlushWatchesInv F_cur cv wl wvec wstk :=
   ⟨hw.layout, fun l hl => factorWatchSliceOk_toBinFlush (hw.slices l hl)⟩
 
-public theorem factorWatchSliceOk_mono {F F' : List (List Nat)} {cv al : Nat}
+private theorem factorWatchSliceOk_mono {F F' : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hF : (cnfOfClauses F').Entails (cnfOfClauses F))
     (hs : FactorWatchSliceOk F cv al ar wstk lit p rem) :
@@ -403,7 +261,7 @@ public theorem factorWatchSliceOk_mono {F F' : List (List Nat)} {cv al : Nat}
   | occ hw hflg h231 href _ ih =>
     exact FactorWatchSliceOk.occ hw hflg h231 href ih
 
-public theorem factorWatchSliceOk_bounds {F_cur : List (List Nat)} {cv cv' al : Nat}
+private theorem factorWatchSliceOk_bounds {F_cur : List (List Nat)} {cv cv' al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hcv : cv ≤ cv')
     (hs : FactorWatchSliceOk F_cur cv al ar wstk lit p rem) :
@@ -415,7 +273,7 @@ public theorem factorWatchSliceOk_bounds {F_cur : List (List Nat)} {cv cv' al : 
   | occ hw hflg h231 href _ ih =>
     exact FactorWatchSliceOk.occ hw hflg h231 href ih
 
-public theorem factorWatchSliceOk_with_refs {F_cur : List (List Nat)} {cv al al' : Nat}
+private theorem factorWatchSliceOk_with_refs {F_cur : List (List Nat)} {cv al al' : Nat}
     {ar ar' wstk : List (BitVec 32)} {lit p rem : Nat}
     (href : ∀ r, r ∈ arenaClauseRefs ar al → r ∈ arenaClauseRefs ar' al')
     (hs : FactorWatchSliceOk F_cur cv al ar wstk lit p rem) :
@@ -441,7 +299,7 @@ public theorem factorWatchesInv_with_refs {F_cur : List (List Nat)} {cv al al' w
     FactorWatchesInv F_cur cv al' wl ar' wvec wstk :=
   ⟨hw.layout, fun l hl => factorWatchSliceOk_with_refs href (hw.slices l hl)⟩
 
-public theorem watchStackLayout_ext_var {cv wl : Nat} {wvec wvec' wstk : List (BitVec 32)}
+private theorem watchStackLayout_ext_var {cv wl : Nat} {wvec wvec' wstk : List (BitVec 32)}
     (hl : WatchStackLayout cv wl wvec wstk)
     (heq : ∀ i, i < 4 * cv → wvec'[i]? = wvec[i]?)
     (hz0 : watchSize wvec' (2 * cv) = 0)
@@ -504,7 +362,7 @@ public theorem factorWatchesInv_ext_var {F_cur : List (List Nat)} {cv al wl : Na
     · rw [hz0]; exact FactorWatchSliceOk.empty
     · rw [hz1]; exact FactorWatchSliceOk.empty
 
-public theorem factorWatchSliceOk_append_bin {F_cur : List (List Nat)} {cv al : Nat}
+private theorem factorWatchSliceOk_append_bin {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hs : FactorWatchSliceOk F_cur cv al ar wstk lit p rem)
     {w0 : BitVec 32} (hw0 : wstk[p + rem]? = some w0)
@@ -523,7 +381,7 @@ public theorem factorWatchSliceOk_append_bin {F_cur : List (List Nat)} {cv al : 
     rw [show p + (rem + 1) = p + 1 + rem by omega] at hw0
     exact FactorWatchSliceOk.occ hcr hflg1 hlt1 href1 (ih hw0)
 
-public theorem factorWatchSliceOk_append_occ {F_cur : List (List Nat)} {cv al : Nat}
+private theorem factorWatchSliceOk_append_occ {F_cur : List (List Nat)} {cv al : Nat}
     {ar wstk : List (BitVec 32)} {lit p rem : Nat}
     (hs : FactorWatchSliceOk F_cur cv al ar wstk lit p rem)
     {cr : BitVec 32} (hcr : wstk[p + rem]? = some cr)
@@ -613,96 +471,6 @@ public theorem factorWatchesInv_of_defrag {F_cur : List (List Nat)} {cv al wl wl
 
 /-! ## 6. `FactorWitnessInv` & `Level0WitnessInv` Transitions -/
 
-public theorem factorWitnessInv_of_level0 {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals}
-    (hw : Level0WitnessInv F0 F_cur h vs)
-    (hfw : FactorWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat
-      vs.arena vs.watch_vec vs.watch_stk) :
-    FactorWitnessInv F0 F_cur h vs :=
-  { cur_level_zero := hw.cur_level_zero
-    ext_sound := hw.ext_sound
-    inconsistent_sound := hw.inconsistent_sound
-    arena := hw.arena
-    watches := hfw
-    trail_lits_lt := hw.trail_lits_lt
-    trail_vars_nodup := hw.trail_vars_nodup
-    vals_domain := hw.vals_domain
-    vals_neg_iff := hw.vals_neg_iff
-    trail_vals_true := hw.trail_vals_true
-    vals_lvl_zero := hw.vals_lvl_zero
-    vals_level0_sound := hw.vals_level0_sound
-    trail_pos_inv := hw.trail_pos_inv
-    vals_level0_rsn_none := hw.vals_level0_rsn_none
-    srch_ok := hw.srch_ok }
-
-public theorem level0WitnessInv_of_factor {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals}
-    (hw : FactorWitnessInv F0 F_cur h vs)
-    (hdw : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat h.wlen.toNat h.dense_mode
-      vs.arena vs.watch_vec vs.watch_stk) :
-    Level0WitnessInv F0 F_cur h vs :=
-  { cur_level_zero := hw.cur_level_zero
-    ext_sound := hw.ext_sound
-    inconsistent_sound := hw.inconsistent_sound
-    arena := hw.arena
-    watches := hdw
-    trail_lits_lt := hw.trail_lits_lt
-    trail_vars_nodup := hw.trail_vars_nodup
-    vals_domain := hw.vals_domain
-    vals_neg_iff := hw.vals_neg_iff
-    trail_vals_true := hw.trail_vals_true
-    vals_lvl_zero := hw.vals_lvl_zero
-    vals_level0_sound := hw.vals_level0_sound
-    trail_pos_inv := hw.trail_pos_inv
-    vals_level0_rsn_none := hw.vals_level0_rsn_none
-    srch_ok := hw.srch_ok }
-
-private theorem factorWitnessInv_toClauseTrailOk {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs) :
-    ClauseTrailOk F0 F_cur h { vs with frame_trail := [] } :=
-  { ext_sound := hw.ext_sound
-    inconsistent_sound := hw.inconsistent_sound
-    cur_level_le := by rw [hw.cur_level_zero]; simp
-    trail_lits_lt := hw.trail_lits_lt
-    trail_vars_nodup := hw.trail_vars_nodup
-    vals_domain := hw.vals_domain
-    vals_neg_iff := hw.vals_neg_iff
-    trail_vals_true := hw.trail_vals_true
-    vals_pos_on_trail := fun l hl h1 hpos => by
-      have hz := hw.vals_lvl_zero l hl h1
-      dsimp only at hpos
-      omega
-    vals_lvl_le := fun l hl h1 => by rw [hw.vals_lvl_zero l hl h1, hw.cur_level_zero]; simp
-    dec_earliest := fun _ j _ hj _ hpos => by
-      rw [hw.lvl_zero j hj] at hpos; omega
-    levels_inhabited := fun L h1 hL => by
-      rw [hw.cur_level_zero] at hL; simp at hL; omega
-    vals_level0_sound := fun l hl h1 _ => hw.vals_level0_sound l hl h1
-    trail_pos_inv := hw.trail_pos_inv
-    vals_level0_rsn_none := fun l hl h1 _ => hw.vals_level0_rsn_none l hl h1
-    frame_trail_lt := fun L _ => by simp
-    frame_trail_mono := fun _ _ _ _ => by simp
-    frame_trail_before_lt := fun L h1 hL => by
-      rw [hw.cur_level_zero] at hL; simp at hL; omega }
-
-public theorem factorWitnessInv_vals_zero_not_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hz : vs.values[l]?.getD 0#8 = 0#8) :
-    ∀ i, i < h.trail_end.toNat → (vs.trail[i]?.getD 0#32).toNat / 2 ≠ l / 2 :=
-  clauseTrailOk_vals_zero_not_trail (factorWitnessInv_toClauseTrailOk hw) hl hz
-
-public theorem factorWitnessInv_trail_end_lt_of_unassigned {F0 : CNF Nat}
-    {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    (hw : FactorWitnessInv F0 F_cur h vs)
-    {l : Nat} (hl : l < 2 * h.cur_vars.toNat) (hun : vs.values[l]?.getD 0#8 = 0#8) :
-    h.trail_end.toNat < h.cur_vars.toNat :=
-  clauseTrailOk_trail_end_lt_of_unassigned (factorWitnessInv_toClauseTrailOk hw) hl hun
-
-public theorem factorWitnessInv_inconsistent_unsat {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    (hinc : h.inconsistent ≠ 0#64) : F0.Unsat :=
-  hw.ext_sound.2 (hw.inconsistent_sound hinc)
-
 public theorem factorWitnessInv_set_inc {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
     (huns : (cnfOfClauses F_cur).Unsat) :
@@ -779,61 +547,6 @@ public theorem factorWitnessInv_update_watches {F0 : CNF Nat} {F_cur : List (Lis
     vals_level0_rsn_none := fun l hl h1 => by
       rw [hrsn]; exact hw.vals_level0_rsn_none l (hcv ▸ hl) (hval ▸ h1)
     srch_ok := hal ▸ har ▸ hw.srch_ok }
-
-public theorem factorWitnessInv_assignLvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    (hmv : h.max_vars.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
-    (hvals_len : vs.values.length = 2 * h.max_vars.toNat)
-    (hlvl_len : vs.level.length = h.max_vars.toNat)
-    (hrsn_len : vs.reason.length = h.max_vars.toNat)
-    (htrl_len : vs.trail.length = h.max_vars.toNat)
-    (htp_len : vs.trail_pos.length = h.max_vars.toNat)
-    {lit : BitVec 32} (hlit : lit.toNat < 2 * h.cur_vars.toNat)
-    (hun : vs.values[lit.toNat]?.getD 0#8 = 0#8)
-    (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [lit.toNat]))
-    (h' : FullHdr) (hcfg : h.CfgEq h') (hcv' : h'.cur_vars = h.cur_vars)
-    (hinc' : h'.inconsistent = h.inconsistent) (hcl' : h'.cur_level = 0#64)
-    (hte' : h'.trail_end.toNat = h.trail_end.toNat + 1)
-    (hal' : h'.arena_len = h.arena_len) (hwl' : h'.wlen = h.wlen)
-    (flags' : List (BitVec 32)) (phases' : List (BitVec 8)) :
-    have v := lit.toNat / 2
-    have vs' :=
-      ((((((vs.set .values ((vs.values.set lit.toNat 1#8).set (lit.toNat ^^^ 1) 255#8)).set
-        .phases phases').set .flags flags').set .level (vs.level.set v 0#32)).set
-        .reason (vs.reason.set v 4294967295#32)).set
-        .trail (vs.trail.set h.trail_end.toNat lit)).set
-        .trail_pos (vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat))
-    FactorWitnessInv F0 F_cur h' vs' := by
-  intro v vs'
-  have hct := clauseTrailOk_assignLvl0 (factorWitnessInv_toClauseTrailOk hw) hmv hcv
-    hw.cur_level_zero hvals_len hlvl_len hrsn_len htrl_len htp_len hlit hun hent
-    h' hcfg hcv' hinc' hcl' hte' flags' phases'
-  dsimp only [ArrVals.set] at hct vs'
-  exact
-    { cur_level_zero := hcl'
-      ext_sound := hct.ext_sound
-      inconsistent_sound := hct.inconsistent_sound
-      arena := hcv' ▸ hal' ▸ hw.arena
-      watches := hcv' ▸ hal' ▸ hwl' ▸ hw.watches
-      trail_lits_lt := hct.trail_lits_lt
-      trail_vars_nodup := hct.trail_vars_nodup
-      vals_domain := hct.vals_domain
-      vals_neg_iff := hct.vals_neg_iff
-      trail_vals_true := hct.trail_vals_true
-      vals_lvl_zero := fun l hl h1 => by
-        have hle := hct.vals_lvl_le l hl h1
-        rw [hcl'] at hle
-        simpa [vs', arrset_simp] using hle
-      vals_level0_sound := fun l hl h1 => hct.vals_level0_sound l hl h1 (by
-        have hle := hct.vals_lvl_le l hl h1
-        rw [hcl'] at hle
-        simpa [vs', arrset_simp] using hle)
-      trail_pos_inv := hct.trail_pos_inv
-      vals_level0_rsn_none := fun l hl h1 => hct.vals_level0_rsn_none l hl h1 (by
-        have hle := hct.vals_lvl_le l hl h1
-        rw [hcl'] at hle
-        simpa [vs', arrset_simp] using hle)
-      srch_ok := hal' ▸ hw.srch_ok }
 
 public theorem factorWitnessInv_mark_garb {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (halen : h.arena_len.toNat ≤ vs.arena.length)
@@ -920,15 +633,15 @@ public theorem factorWitnessInv_append_clause {F0 : CNF Nat} {F_cur : List (List
       srch_ok := hal'_eq ▸ arenaLargeSrchOk_append hw.srch_ok
         (fun r hr => (hw.arena.refs_wf r hr).1) hrefs hhold hsrch_slot (hsz ▸ hge3) }
 
-public abbrev cLet {rs as bs : List Ty} (c : OpCode as bs)
+public noncomputable abbrev cLet {rs as bs : List Ty} (c : OpCode as bs)
     (args : Tup (Arg Val) as) (k : Tup Val bs → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.let_ { sig := as, code := c, args := args } k
 
-public abbrev cLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
+public noncomputable abbrev cLd {rs : List Ty} (t : Ty) (a : Arg Val i64)
     (k : Val t → Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.load t a k
 
-public abbrev cSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
+public noncomputable abbrev cSt {rs : List Ty} (t : Ty) (v : Arg Val t) (a : Arg Val i64)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   Expr.store (t := t) v a k
 

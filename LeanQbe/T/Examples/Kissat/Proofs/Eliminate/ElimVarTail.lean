@@ -25,6 +25,8 @@ Zero `Src.*` imports, zero `Proof.*` imports, zero `public section`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
@@ -41,7 +43,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
-public abbrev evTailExpr (p : Tup Val [i64, i32]) (acap wcap r_off : BitVec 64)
+@[expose] public noncomputable def evTailExpr (p : Tup Val [i64, i32])
+    (acap wcap r_off : BitVec 64)
     (pl nl np nn neg_off : BitVec 32) (push_pos ext_ok : Bool)
     (p_43 : Tup Val [i64, i64, i64, .bool]) : Expr Val Cont [i64] :=
   Expr.group (fun _Js => Blocks.cons (fun (_p_44 : Tup Val []) =>
@@ -137,7 +140,7 @@ public theorem bveWeakItemOk_congr_refs {cv al al' : Nat} {ar ar' : List (BitVec
   unfold BveWeakItemOk at h ⊢
   split at h <;> simp_all
 
-public theorem bveWeakItemOk_mono_refs {cv al al' : Nat} {ar ar' : List (BitVec 32)}
+private theorem bveWeakItemOk_mono_refs {cv al al' : Nat} {ar ar' : List (BitVec 32)}
     {w : BitVec 32} (h : BveWeakItemOk cv al ar w)
     (hrefs : ∀ cr ∈ arenaClauseRefs ar al, cr ∈ arenaClauseRefs ar' al') :
     BveWeakItemOk cv al' ar' w := by

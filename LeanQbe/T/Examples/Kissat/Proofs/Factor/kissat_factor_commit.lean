@@ -43,13 +43,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
 
 /-! ## Phase 3 & Phase 4 and Epilogue -/
 
-private abbrev phase4FlagExpr {rs : List Ty} (fl_p : Val i64) (lit : Val i32)
+private noncomputable def phase4FlagExpr {rs : List Ty} (fl_p : Val i64) (lit : Val i32)
     (k : Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v1 => cwZIdx32Ptr fl_p v1 fun p =>
   cwB (.lshr i32) (.var lit) (.imm 1#32) fun v2 => cwZIdx32 fl_p v2 fun fl =>
   cwB (.or i32) (.var fl) (.imm 0x10#32) fun fl1 => .store (.var fl1) (.var p) k
 
-private abbrev phase4BinDelExpr {rs : List Ty} (hp fl_p : Val i64) (v124 v132 : Val i32)
+private noncomputable def phase4BinDelExpr {rs : List Ty} (hp fl_p : Val i64) (v124 v132 : Val i32)
     (b126 : Val i64) (j10 : Cont [i64]) : Expr Val Cont rs :=
   cwB (.and i32) (.var v132) (.imm 0x7fffffff#32) fun v135 =>
   cwB (.or i32) (.var v135) (.imm 0x80000000#32) fun v136 =>
@@ -67,8 +67,8 @@ private abbrev phase4BinDelExpr {rs : List Ty} (hp fl_p : Val i64) (v124 v132 : 
            cwSetFld hp 0x1f8#64 (.var v167) (.jump J13.1 ()))
           (.jump J13.1 ()))))
 
-private abbrev phase4LargeDelExpr {rs : List Ty} (hp fl_p ar_p : Val i64) (v132 : Val i32)
-    (b126 : Val i64) (j10 : Cont [i64]) : Expr Val Cont rs :=
+private noncomputable def phase4LargeDelExpr {rs : List Ty} (hp fl_p ar_p : Val i64)
+    (v132 : Val i32) (b126 : Val i64) (j10 : Cont [i64]) : Expr Val Cont rs :=
   cwU (.zext 32 64) (.var v132) fun v135 =>
   cwB (.add i64) (.var v135) (.imm 2#64) fun v136 =>
   cwIdx32 ar_p v136 fun v139 =>
@@ -90,7 +90,7 @@ private abbrev phase4LargeDelExpr {rs : List Ty} (hp fl_p ar_p : Val i64) (v132 
                (.jump J13.1 ()))))
         (.jump J12.1 (.var b126, ()))))
 
-private abbrev phase4OuterExpr {rs : List Ty} (hp _ws_p fl_p ar_p sb_p : Val i64)
+private noncomputable def phase4OuterExpr {rs : List Ty} (hp _ws_p fl_p ar_p sb_p : Val i64)
     (sc bk32 bk2 idx : Val i32) (_defr _ok : Val Ty.bool) (gd _id : Val i64)
     (onDone : Val i64 → Expr Val Cont rs) : Expr Val Cont rs :=
   cwB (.add i32) (.var bk32) (.imm 1#32) fun v110 =>
@@ -113,7 +113,7 @@ private abbrev phase4OuterExpr {rs : List Ty} (hp _ws_p fl_p ar_p sb_p : Val i64
          fun J9 => .jump J9.1 (.imm 0#32, .var b111.2.1, ()))
       (onDone b111.2.1)) .nil) fun J8 => .jump J8.1 (.var idx, .var gd, .var v110, ())
 
-private abbrev phase34Expr (hp ws_p fl_p ar_p sb_p rep_p : Val i64)
+private noncomputable def phase34Expr (hp ws_p fl_p ar_p sb_p rep_p : Val i64)
     (sc bk32 bk2 fvLit0 bk1 idx : Val i32) (defr ok : Val Ty.bool) (gd id : Val i64) :
     Expr Val Cont [Ty.bool] :=
   .jnz (.var ok)
@@ -158,6 +158,21 @@ private theorem phase4_flag_finish {F0 : Std.Sat.CNF Nat} {F_cur : List (List Na
     factorBvaCommittedOk_of_pres pkg.comm rfl rfl rfl rfl rfl rfl rfl, pkg.hqn,
     commitMem_set_flags_mem hm'⟩ rfl rfl rfl
 
+private theorem phase4_flag_carve {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {fl_p : Val i64} {fl : List (BitVec 32)} {lit : Val i32}
+    {R_fl : Mem 64 → Prop} {k : Expr Val Cont rs}
+    (hv_lt : (lit >>> 1#32).toNat < fl.length)
+    (hm : (array (t := i32) fl_p fl ⋆ R_fl) m)
+    (hk : ∀ (fl' : List (BitVec 32)) (m' : Mem 64), fl'.length = fl.length →
+      (array (t := i32) fl_p fl' ⋆ R_fl) m' → wp Γ Q X k m') :
+    wp Γ Q X (phase4FlagExpr fl_p lit k) m := by
+  unfold phase4FlagExpr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m' pk _ hpk hm'
+      exact hk pk m' hpk hm'
+
 private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {lit : Val i32} {bk bk2_nat : Nat}
@@ -168,16 +183,13 @@ private theorem phase4_flag_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       vs'.arena = vs.arena → vs'.scratch_buf = vs.scratch_buf →
       vs'.repr = vs.repr → wp Γ Q X k m') :
     wp Γ Q X (phase4FlagExpr h.flags lit k) m := by
-  unfold phase4FlagExpr
   have hfl_len : vs.flags.length = h.max_vars.toNat := pkg.st.lens .flags (by decide)
   have hcv_le := pkg.st.bounds.toDenseHdrBounds.cur_vars_le
   have hv_lt : (lit >>> 1#32).toNat < vs.flags.length := by rw [bv32_var_toNat]; omega
   have hm := pkg.mem; dsimp only [CommitMem] at hm
-  sym => fsteps_nogrp; ftactic =>
-      refine phase4_flag_finish pkg
-        (fun vs' pkg' ha hsb hrep => hk vs' _ pkg' ha hsb hrep)
-        ?_ (by framecalc)
-      omega
+  refine phase4_flag_carve hv_lt (by framecalc using hm) fun fl' m' hlen hm' =>
+    phase4_flag_finish pkg (fun vs' pkg' ha hsb hrep => hk vs' m' pkg' ha hsb hrep)
+      hlen (by framecalc using hm')
 
 private theorem phase4_unwatch_one {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
@@ -340,7 +352,6 @@ private theorem phase4_large_del {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
               exact hJ12 (b126, h.set_wusable wu', vs1) m1
                 ⟨h1sb, st1, pkg.hcv, hcomm1, fun r hr => by rw [h1sb]; exact pkg.hqn r hr, hm1'⟩
 
-set_option framecalc.foldPk false in
 private theorem phase3_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {F0 : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {sc bk32 bk2 : Val i32} {bk bump : Nat}
@@ -643,7 +654,7 @@ private theorem arrSet_commitRest_set_repr_wsort (h : FullHdr) (vs : ArrVals)
       ArrSet h commitRestArrs vs := by
   simp only [commitRestArrs, factorCommitArrs, commitActiveArrs, List.filter]; rfl
 
-private abbrev commitInitAndStoresExpr (hp ws_p : Val i64)
+private noncomputable def commitInitAndStoresExpr (hp ws_p : Val i64)
     (cont : Val i64 → Tup Val [i32] → Val i64 → Val i64 → Val i64 → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
   cwFld hp 776#64 fun fv64 => cwU (.trunc 64 32) (.var fv64) fun fv =>
@@ -665,6 +676,57 @@ private abbrev commitInitAndStoresExpr (hp ws_p : Val i64)
        (.let_ { sig := [i32, i32], code := .shl i32, args := (.var fv, .imm 1#32, ()) }
          fun p => cwFld hp 136#64 fun tmp => cwFld hp 64#64 fun vals =>
          cwFld hp 120#64 fun wstk => cont deg p tmp vals wstk)))))
+
+private theorem commit_init_hdr_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    {m5 : Mem 64} {hp : Val i64} {h1 : FullHdr} {R_hdr : Mem 64 → Prop}
+    {k : Val i32 → Expr Val Cont [Ty.bool]}
+    (hm : (Eq (h1.At hp) ⋆ R_hdr) m5)
+    (hk : ∀ m5', (Eq ((h1.set_cur_vars (h1.cur_vars + 1#64)).At hp) ⋆ R_hdr) m5' →
+      wp Γ Q X (k (BitVec.setWidth 32 h1.cur_vars)) m5') :
+    wp Γ Q X (cwFld hp 776#64 fun fv64 => cwU (.trunc 64 32) (.var fv64) fun fv =>
+      cwFld hp 776#64 fun cv64 => cwB (.add i64) (.var cv64) (.imm 1#64) fun cv1 =>
+      cwSetFld hp 776#64 (.var cv1) (k fv)) m5 := by
+  sym => fsteps_nogrp; ftactic => refine hk _ ?_; framecalc
+
+private theorem commit_init_stores_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
+    {m6 : Mem 64} {hp ws_p : Val i64} {h2 : FullHdr} {fv : Val i32} {cv0 : Nat}
+    {rep ws : List (BitVec 32)} {R_rw : Mem 64 → Prop}
+    {cont : Val i64 → Tup Val [i32] → Val i64 → Val i64 → Val i64 → Expr Val Cont [Ty.bool]}
+    (heven : (fv <<< (1 : Nat)).toNat = 2 * cv0)
+    (hodd : ((fv <<< (1 : Nat)) ||| 1#32).toNat = 2 * cv0 + 1)
+    (hrep : 2 * cv0 + 1 < rep.length) (hws : 2 * cv0 + 1 < ws.length)
+    (hm : (Eq (h2.At hp) ⋆ array (t := i32) h2.repr rep ⋆ array (t := i32) ws_p ws ⋆ R_rw) m6)
+    (hk : ∀ (rep' ws' : List (BitVec 32)) (m7 : Mem 64),
+      rep' = (rep.set (2 * cv0) 0#32).set (2 * cv0 + 1) 0#32 →
+      ws' = (ws.set (2 * cv0) 0#32).set (2 * cv0 + 1) 0#32 →
+      (Eq (h2.At hp) ⋆ array (t := i32) h2.repr rep' ⋆ array (t := i32) ws_p ws' ⋆ R_rw) m7 →
+      wp Γ Q X (cont h2.repr (fv <<< 1#32, ()) h2.tmp_lits h2.values h2.watch_stk) m7) :
+    wp Γ Q X (cwFld hp 816#64 fun deg =>
+      cwB (.shl i32) (.var fv) (.imm 1#32) fun f0 =>
+      cwZIdx32Ptr deg f0 fun p0 => .store (.imm (t := i32) 0#32) (.var p0)
+      (cwB (.shl i32) (.var fv) (.imm 1#32) fun f1 =>
+       cwB (.or i32) (.var f1) (.imm 1#32) fun f1o =>
+       cwZIdx32Ptr deg f1o fun p1 => .store (.imm (t := i32) 0#32) (.var p1)
+       (cwB (.shl i32) (.var fv) (.imm 1#32) fun f2 =>
+        cwZIdx32Ptr ws_p f2 fun p2 => .store (.imm (t := i32) 0#32) (.var p2)
+        (cwB (.shl i32) (.var fv) (.imm 1#32) fun f3 =>
+         cwB (.or i32) (.var f3) (.imm 1#32) fun f3o =>
+         cwZIdx32Ptr ws_p f3o fun p3 => .store (.imm (t := i32) 0#32) (.var p3)
+         (.let_ { sig := [i32, i32], code := .shl i32, args := (.var fv, .imm 1#32, ()) }
+           fun p => cwFld hp 136#64 fun tmp => cwFld hp 64#64 fun vals =>
+           cwFld hp 120#64 fun wstk => cont deg p tmp vals wstk))))) m6 := by
+  have he64 : (BitVec.setWidth 64 (fv <<< (1 : Nat))).toNat = 2 * cv0 := by
+    rw [BitVec.toNat_setWidth, heven, Nat.mod_eq_of_lt (by have := fv.isLt; omega)]
+  have ho64 : (BitVec.setWidth 64 ((fv <<< (1 : Nat)) ||| 1#32)).toNat = 2 * cv0 + 1 := by
+    rw [BitVec.toNat_setWidth, hodd, Nat.mod_eq_of_lt (by have := fv.isLt; omega)]
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i _ pk3 hpk3 _ _ _ pk2 hpk2 _ _ _ pk1 hpk1 _ _ m7 pk0 hpk0 _ hm7
+      have hev_mod : 2 * fv.toNat % 2 ^ 32 = 2 * cv0 := by
+        simp only [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq] at heven; omega
+      exact hk pk2 pk0 m7 (by rw [hpk2, hpk3, hev_mod, hodd])
+        (by rw [hpk0, hpk1, hev_mod, hodd]) (by framecalc using hm7)
 
 private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
     {m5 : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur F1_cur : List (List Nat)}
@@ -696,94 +758,78 @@ private theorem commit_init_and_stores_step {Γ : Env} {Q : Post [Ty.bool]} {X :
   have hcv1_toNat : (h1.cur_vars + 1#64).toNat = h0.cur_vars.toNat + 1 := by
     have h1_64 : (1#64 : BitVec 64).toNat = 1 := rfl
     rw [BitVec.toNat_add, h1_64, hcv1]; exact Nat.mod_eq_of_lt hcv1_lt64
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      let h1c := h1.set_cur_vars (h1.cur_vars + 1#64)
-      have hb1c : FactorHdrBounds h1c :=
-        factorHdrBounds_set_cur_vars_le hc1.bounds
-          (by change h1.cur_vars.toNat ≤ h1c.cur_vars.toNat
-              change h1.cur_vars.toNat ≤ (h1.cur_vars + 1#64).toNat
-              rw [hcv1_toNat, hcv1]; omega)
-          (by change (h1.cur_vars + 1#64).toNat ≤ h1.max_vars.toNat
-              rw [hcv1_toNat]; rw [hcv1] at hcv_lt1; exact hcv_lt1)
-      have hlen1c : ArrLensOk h1c factorCommitArrs vs1 := by
-        intro a ha; have := hc1.lens a ha; cases a <;> cases h1 <;> exact this
-      clear hm5
-      have hInitArr := initFreshVarCommit_of_spec hInitFresh
-      refine FC.Head.head_wp_call
-        (vs := (hp, BitVec.setWidth 32 h1.cur_vars, ())) rfl (hInitArr _ _ _ _ ?_)
-      refine ⟨h1c, vs1, R, hb1c, ?_, hlen1c, ?_, ?_⟩
-      · change (BitVec.setWidth 32 h1.cur_vars).toNat < (h1.cur_vars + 1#64).toNat
-        rw [hfv_toNat, hcv1_toNat]; omega
-      · refine commitMem_to_arrSet rfl (fun _ _ _ => rfl)
-          (commitMem_set_hdr (h' := h1c) (h := h1) rfl ?_)
-        dsimp only [CommitMem]; framecalc
-      · intro unass' hl' qf' ql' vs2 m6 h2 hlens2 hpres2 hv0 hv1 hvo hm0_v hmo
-          _hlvn hlvo _hrsnn hrso hwv0 hwvo hgu23 hm6
-        have hfv_eq : (BitVec.setWidth 32 h1.cur_vars).toNat = h1.cur_vars.toNat :=
-          hfv_toNat.trans (congrArg BitVec.toNat hcv1.symm)
-        simp only [hfv_eq] at hv0 hv1 hvo hm0_v hmo hlvo hrso hwv0 hwvo
-        have hc_if := commitState_init_fresh hc1 hcv_lt1 hlens2
-          (fun a ha hno => hpres2 a ha hno) hv0 hv1 hvo hm0_v hmo hlvo hrso
-          hwv0 hwvo hgu23 (by rw [hcv1]; exact hext) hent
-        have h2r := hdr_rel_ptrs hc_if.rel
-        have hrep_len : vs2.repr.length = 2 * h2.max_vars.toNat :=
-          hc_if.lens .repr (by decide)
-        have hws2_len : vs2.wsort.length = 2 * h2.max_vars.toNat :=
-          hc_if.lens .wsort (by decide)
-        have hm6c := commitMem_of_arrSet hm6; clear hm6
-        dsimp only [CommitMem] at hm6c
-        have hfv_lt31 : (BitVec.setWidth 32 h1.cur_vars).toNat < 2 ^ 31 := by
-          have hm1b : h1.max_vars.toNat < 2 * 268435456 := by
-            have := hb1c.toDenseHdrBounds.max_vars_lt
-            simp only [Ref.dimacsBound] at this; exact this
-          rw [hfv_toNat]; rw [hcv1] at hcv_lt1; omega
-        have heven_idx : (BitVec.setWidth 64
-            ((BitVec.setWidth 32 h1.cur_vars) <<< 1#32)).toNat = 2 * h0.cur_vars.toNat := by
-          rw [BitVec.toNat_setWidth, bv32_shl1_toNat hfv_lt31, hfv_toNat,
-            Nat.mod_eq_of_lt (by omega)]
-        have hodd_idx : (BitVec.setWidth 64
-            (((BitVec.setWidth 32 h1.cur_vars) <<< 1#32) ||| 1#32)).toNat =
-            2 * h0.cur_vars.toNat + 1 := by
-          rw [BitVec.toNat_setWidth, bv32_shl1_or1_toNat hfv_lt31, hfv_toNat,
-            Nat.mod_eq_of_lt (by omega)]
-        have hcv0_lt : h0.cur_vars.toNat < h2.max_vars.toNat := by
-          rw [← hcv1]; exact hcv_lt1
-        have hodd32_eq :
-            (BitVec.setWidth 32 h1.cur_vars <<< (1 : Nat) ||| 1#32).toNat =
-              2 * h0.cur_vars.toNat + 1 :=
-          (bv32_shl1_or1_toNat hfv_lt31).trans (congrArg (fun x => 2 * x + 1) hfv_toNat)
-        have hodd32_lt :
-            (BitVec.setWidth 32 h1.cur_vars <<< (1 : Nat) ||| 1#32).toNat <
-              2 * h2.max_vars.toNat := by
-          omega
-        have hm_ws : h2.wsort = ws_p := h2r.2.2.2.2.2.1.trans hws_eq
-        rw [hm_ws] at hm6c
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1]
-            let repr' := (vs2.repr.set (2 * h0.cur_vars.toNat) 0#32).set
-              (2 * h0.cur_vars.toNat + 1) 0#32
-            let wsort' := (vs2.wsort.set (2 * h0.cur_vars.toNat) 0#32).set
-              (2 * h0.cur_vars.toNat + 1) 0#32
-            let vs3 := (vs2.set .repr repr').set .wsort wsort'
-            have hc3 := commitState_set_wsort (xs := wsort')
-              (commitState_set_repr (xs := repr') hc_if
-                (by rw [List.length_set, List.length_set]))
-              (by dsimp only [ArrVals.set]; rw [List.length_set, List.length_set])
-            refine hcont _ h2 vs3 _ hc3 ?_ hcv1_toNat rfl rfl
-              (hpres2 .arena (by decide) (by decide))
-              (hpres2 .scratch_buf (by decide) (by decide)) ?_
-            · change ((BitVec.setWidth 32 h1.cur_vars) <<< 1#32).toNat = 2 * h0.cur_vars.toNat
-              rw [bv32_shl1_toNat hfv_lt31, hfv_toNat]
-            · dsimp only [CommitMem, vs3]
-              rw [arrSet_commitRest_set_repr_wsort]
-              try dsimp only [repr', wsort', ArrVals.set]
-              rw [hm_ws, ← hcv1]; framecalc
+  refine commit_init_hdr_carve (by framecalc using hm5) fun m5' hm5' => ?_
+  let h1c := h1.set_cur_vars (h1.cur_vars + 1#64)
+  have hb1c : FactorHdrBounds h1c :=
+    factorHdrBounds_set_cur_vars_le hc1.bounds
+      (by change h1.cur_vars.toNat ≤ (h1.cur_vars + 1#64).toNat
+          rw [hcv1_toNat, hcv1]; omega)
+      (by change (h1.cur_vars + 1#64).toNat ≤ h1.max_vars.toNat
+          rw [hcv1_toNat]; rw [hcv1] at hcv_lt1; exact hcv_lt1)
+  have hlen1c : ArrLensOk h1c factorCommitArrs vs1 :=
+    arrLensOk_of_commitRel (commitHdrRel_set_cur_vars (commitHdrRel_refl h1) _)
+      hc1.lens (fun _ _ => rfl)
+  clear hm5
+  have hInitArr := initFreshVarCommit_of_spec hInitFresh
+  refine FC.Head.head_wp_call
+    (vs := (hp, BitVec.setWidth 32 h1.cur_vars, ())) rfl (hInitArr _ _ _ _ ?_)
+  refine ⟨h1c, vs1, R, hb1c, ?_, hlen1c, ?_, ?_⟩
+  · change (BitVec.setWidth 32 h1.cur_vars).toNat < (h1.cur_vars + 1#64).toNat
+    rw [hfv_toNat, hcv1_toNat]; omega
+  · refine commitMem_to_arrSet rfl (fun _ _ _ => rfl)
+      (commitMem_set_hdr (h' := h1c) (h := h1) rfl ?_)
+    dsimp only [CommitMem]; framecalc using hm5'
+  · intro unass' hl' qf' ql' vs2 m6 h2 hlens2 hpres2 hv0 hv1 hvo hm0_v hmo
+      _hlvn hlvo _hrsnn hrso hwv0 hwvo hgu23 hm6
+    clear hm5'
+    have hfv_eq : (BitVec.setWidth 32 h1.cur_vars).toNat = h1.cur_vars.toNat :=
+      hfv_toNat.trans (congrArg BitVec.toNat hcv1.symm)
+    simp only [hfv_eq] at hv0 hv1 hvo hm0_v hmo hlvo hrso hwv0 hwvo
+    have hc_if := commitState_init_fresh hc1 hcv_lt1 hlens2
+      (fun a ha hno => hpres2 a ha hno) hv0 hv1 hvo hm0_v hmo hlvo hrso
+      hwv0 hwvo hgu23 (by rw [hcv1]; exact hext) hent
+    have h2r := hdr_rel_ptrs hc_if.rel
+    have hrep_len : vs2.repr.length = 2 * h2.max_vars.toNat :=
+      hc_if.lens .repr (by decide)
+    have hws2_len : vs2.wsort.length = 2 * h2.max_vars.toNat :=
+      hc_if.lens .wsort (by decide)
+    have hm6c := commitMem_of_arrSet hm6; clear hm6
+    dsimp only [CommitMem] at hm6c
+    have hfv_lt31 : (BitVec.setWidth 32 h1.cur_vars).toNat < 2 ^ 31 := by
+      have hm1b : h1.max_vars.toNat < 2 * 268435456 := by
+        have := hb1c.toDenseHdrBounds.max_vars_lt
+        simp only [Ref.dimacsBound] at this; exact this
+      rw [hfv_toNat]; rw [hcv1] at hcv_lt1; omega
+    have heven32 : (BitVec.setWidth 32 h1.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat :=
+      (bv32_shl1_toNat hfv_lt31).trans (congrArg (2 * ·) hfv_toNat)
+    have hodd32 : (BitVec.setWidth 32 h1.cur_vars <<< (1 : Nat) ||| 1#32).toNat =
+        2 * h0.cur_vars.toNat + 1 :=
+      (bv32_shl1_or1_toNat hfv_lt31).trans (congrArg (fun x => 2 * x + 1) hfv_toNat)
+    have hcv0_lt : h0.cur_vars.toNat < h2.max_vars.toNat := by
+      rw [← hcv1]; exact hcv_lt1
+    have hm_ws : h2.wsort = ws_p := h2r.2.2.2.2.2.1.trans hws_eq
+    rw [hm_ws] at hm6c
+    refine commit_init_stores_carve (rep := vs2.repr) (ws := vs2.wsort) heven32 hodd32
+      (by omega) (by omega) (by framecalc using hm6c)
+      fun repr' wsort' m7 hrep_eq hws_eq' hm7 => ?_
+    rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1] at hm7 ⊢
+    let vs3 := (vs2.set .repr repr').set .wsort wsort'
+    have hc3 := commitState_set_wsort (xs := wsort')
+      (commitState_set_repr (xs := repr') hc_if
+        (by rw [hrep_eq, List.length_set, List.length_set]))
+      (by dsimp only [ArrVals.set]; rw [hws_eq', List.length_set, List.length_set])
+    refine hcont _ h2 vs3 m7 hc3 ?_ hcv1_toNat rfl rfl
+      (hpres2 .arena (by decide) (by decide))
+      (hpres2 .scratch_buf (by decide) (by decide)) ?_
+    · change ((BitVec.setWidth 32 h1.cur_vars) <<< 1#32).toNat = 2 * h0.cur_vars.toNat
+      rw [bv32_shl1_toNat hfv_lt31, hfv_toNat]
+    · dsimp only [CommitMem, vs3]
+      rw [arrSet_commitRest_set_repr_wsort]
+      dsimp only [ArrVals.set]
+      rw [h2r.1, h2r.2.2.2.1, h2r.2.2.2.2.1, h2r.2.2.2.2.2.2.2.1, hm_ws]
+      framecalc using hm7
 
-private abbrev phase1ReserveExpr (hp ws_p wat : Val i64)
+private noncomputable def phase1ReserveExpr (hp ws_p wat : Val i64)
     (cont : Arg Val Ty.bool → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   .group (sig := [[]]) (fun _Js5 => .cons (fun _ => .group (sig := [[Ty.bool]])
     (fun _Js6 => .cons (fun defr => .group (sig := [[]]) (fun _Js7 => .cons (fun _ =>
@@ -811,7 +857,7 @@ private abbrev phase1ReserveExpr (hp ws_p wat : Val i64)
        cwB (.cmp .ult i64) (.var p6) (.var wat) fun p7 =>
        .jnz (.var p7) (.jump Js5.1 ()) (cont (.imm false))))
 
-private abbrev commitPhase1CheckExpr (hp : Val i64) (h0 : FullHdr) (aw wat : Val i64)
+private noncomputable def commitPhase1CheckExpr (hp : Val i64) (h0 : FullHdr) (aw wat : Val i64)
     (cont : Tup Val [Ty.bool] → Expr Val Cont [Ty.bool]) : Expr Val Cont [Ty.bool] :=
   cwFld hp 776#64 fun cv => cwFld hp 768#64 fun mv =>
   cwB (.cmp .uge i64) (.var cv) (.var mv) fun p0 =>
@@ -826,6 +872,24 @@ private abbrev commitPhase1CheckExpr (hp : Val i64) (h0 : FullHdr) (aw wat : Val
           (.group (sig := [[Ty.bool]]) (fun _J4 => .cons cont .nil)
             fun J4 => phase1ReserveExpr hp h0.wsort wat
               (fun d => .jump (ts := [Ty.bool]) J4.1 (d, ())))))
+
+private theorem commit_phase1_check_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m4 : Mem 64}
+    {h0 : FullHdr} {hp aw wat : Val i64} {R_hdr : Mem 64 → Prop}
+    {cont : Tup Val [Ty.bool] → Expr Val Cont [Ty.bool]}
+    (hm_hdr : (Eq (h0.At hp) ⋆ R_hdr) m4)
+    (hFail : Q (false, ()) m4)
+    (hOk : h0.cur_vars.toNat < h0.max_vars.toNat →
+      wp Γ Q X (.group (sig := [[Ty.bool]]) (fun _J4 => .cons cont .nil)
+        fun J4 => phase1ReserveExpr hp h0.wsort wat
+          (fun d => .jump (ts := [Ty.bool]) J4.1 (d, ()))) m4) :
+    wp Γ Q X (commitPhase1CheckExpr hp h0 aw wat cont) m4 := by
+  unfold commitPhase1CheckExpr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      apply hOk
+      have hc1 : ¬h0.max_vars.toNat ≤ h0.cur_vars.toNat := by assumption
+      omega
 
 private theorem commit_phase1_check_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m4 : Mem 64}
     {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 vs_w4 : ArrVals}
@@ -844,42 +908,36 @@ private theorem commit_phase1_check_step {Γ : Env} {Q : Post [Ty.bool]} {X : XP
       vs1.scratch_buf = vs_w4.scratch_buf → CommitMem hp h1 h1 vs1 vs1 R m5 →
       h0.cur_vars.toNat < h0.max_vars.toNat → wp Γ Q X (cont (defr, ())) m5) :
     wp Γ Q X (commitPhase1CheckExpr hp h0 aw wat cont) m4 := by
-  have hm_w4' := hm_w4
-  dsimp only [CommitMem] at hm_w4'
-  unfold commitPhase1CheckExpr
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        exact hQ_fail h0 vs_w4 m4 hc_w4 (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm_w4')
-    · ftactic =>
-        exact hQ_fail h0 vs_w4 m4 hc_w4 (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm_w4')
-    · ftactic =>
-        exact hQ_fail h0 vs_w4 m4 hc_w4 (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm_w4')
-    · ftactic =>
-        have hcv_lt0 : h0.cur_vars.toNat < h0.max_vars.toNat := by
-          have hc1 : ¬h0.max_vars.toNat ≤ h0.cur_vars.toNat := by assumption
-          omega
-        refine wp_join_state1 (t := Ty.bool)
-          (fun st : Bool × FullHdr × ArrVals => st.1)
-          (fun (_, h1, vs1) m5 =>
-            CommitState F0 F_cur h0 vs0 h1 vs1 ∧ h1.cur_vars = h0.cur_vars ∧
-            h1.arena_len = h0.arena_len ∧ h1.res_sz = h0.res_sz ∧
-            vs1.arena = vs_w4.arena ∧ vs1.scratch_buf = vs_w4.scratch_buf ∧
-            CommitMem hp h1 h1 vs1 vs1 R m5) ?_ ?_
-        · intro J4 ⟨defr, h1, vs1⟩ m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩
-          rw [Blocks.get_here]; dsimp only
-          exact hcont defr h1 vs1 m5 hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 hcv_lt0
-        · intro J4 hJ4
-          dsimp only
-          exact phase1_reserve hFill hDefrag hc_w4 hm_w4'
-            (fun d => .jump (ts := [Ty.bool]) J4 (d, ()))
-            (fun a defr h1 vs1 m5 ha hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 => by
-              rcases ha with rfl | ⟨rfl, rfl⟩
-              · exact hJ4 (defr, h1, vs1) m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩
-              · exact hJ4 (false, h1, vs1) m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩)
-            hQ_fail
+  have hm_hdr : (Eq (h0.At hp) ⋆ (array (t := i8) h0.values vs_w4.values ⋆
+      array (t := i32) h0.watch_vec vs_w4.watch_vec ⋆ array (t := i32) h0.arena vs_w4.arena ⋆
+      array (t := i32) h0.watch_stk vs_w4.watch_stk ⋆ array (t := i32) h0.tmp_lits vs_w4.tmp_lits ⋆
+      array (t := i32) h0.wsort vs_w4.wsort ⋆ array (t := i32) h0.flags vs_w4.flags ⋆
+      array (t := i32) h0.repr vs_w4.repr ⋆ array (t := i32) h0.scratch_buf vs_w4.scratch_buf ⋆
+      ArrSet h0 commitRestArrs vs_w4 ⋆ R)) m4 := by
+    have hm_u := hm_w4; dsimp only [CommitMem] at hm_u; framecalc using hm_u
+  have hm_fail := commitMem_to_arrSet rfl (fun _ _ _ => rfl) hm_w4
+  refine commit_phase1_check_carve hm_hdr (hQ_fail h0 vs_w4 m4 hc_w4 hm_fail) fun hcv_lt0 => ?_
+  refine wp_join_state1 (t := Ty.bool)
+    (fun st : Bool × FullHdr × ArrVals => st.1)
+    (fun (_, h1, vs1) m5 =>
+      CommitState F0 F_cur h0 vs0 h1 vs1 ∧ h1.cur_vars = h0.cur_vars ∧
+      h1.arena_len = h0.arena_len ∧ h1.res_sz = h0.res_sz ∧
+      vs1.arena = vs_w4.arena ∧ vs1.scratch_buf = vs_w4.scratch_buf ∧
+      CommitMem hp h1 h1 vs1 vs1 R m5) ?_ ?_
+  · intro J4 ⟨defr, h1, vs1⟩ m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩
+    rw [Blocks.get_here]; dsimp only
+    exact hcont defr h1 vs1 m5 hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 hcv_lt0
+  · intro J4 hJ4
+    unfold phase1ReserveExpr
+    exact phase1_reserve hFill hDefrag hc_w4 hm_w4
+      (fun d => .jump (ts := [Ty.bool]) J4 (d, ()))
+      (fun a defr h1 vs1 m5 ha hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 => by
+        rcases ha with rfl | ⟨rfl, rfl⟩
+        · exact hJ4 (defr, h1, vs1) m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩
+        · exact hJ4 (false, h1, vs1) m5 ⟨hc1, hcv1, hal1, hrsz1, har1, hsb1, hm5⟩)
+      hQ_fail
 
-private abbrev pass1AExpr {rs : List Ty} (sb_p wsort_p : Val i64) (mn32 : Val i32)
+private noncomputable def pass1AExpr {rs : List Ty} (sb_p wsort_p : Val i64) (mn32 : Val i32)
     (cont : Expr Val Cont rs) : Expr Val Cont rs :=
   .group (fun Js => .cons (ts := [i32]) (fun p =>
     cwB (.cmp .ult i32) (.var p.1) (.var mn32) fun c =>
@@ -889,7 +947,7 @@ private abbrev pass1AExpr {rs : List Ty} (sb_p wsort_p : Val i64) (mn32 : Val i3
           .jump Js.1 (.var p12, ())))
       cont) .nil) fun Js => .jump Js.1 (.imm 0#32, ())
 
-private abbrev pass1BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
+private noncomputable def pass1BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
     (ar_p sb_p wsort_p : Val i64)
     (cont : Tup Val [i64, i32] → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (fun Js => .cons (ts := [i64, i32]) (fun p =>
@@ -911,7 +969,7 @@ private abbrev pass1BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
           caPass1BInner ar_p wsort_p ld flit csz (.jump Js2.1 (.var awn, ()))))
       (cont p)) .nil) fun Js => .jump Js.1 (.imm 16#64, .imm 0#32, ())
 
-private abbrev pass2AExpr {rs : List Ty} (sb_p wsort_p wv_p : Val i64)
+private noncomputable def pass2AExpr {rs : List Ty} (sb_p wsort_p wv_p : Val i64)
     (mn32 : Val i32) (wat0 : Val i64)
     (cont : Tup Val [i64, i32] → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (fun Js => .cons (ts := [i64, i32]) (fun p =>
@@ -924,7 +982,7 @@ private abbrev pass2AExpr {rs : List Ty} (sb_p wsort_p wv_p : Val i64)
        caWatAdd wsort_p wv_p ld ld2 p.1 Js2.1)
       (cont p)) .nil) fun Js => .jump Js.1 (.var wat0, .imm 0#32, ())
 
-private abbrev pass2BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
+private noncomputable def pass2BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
     (ar_p sb_p wsort_p wv_p wat0 : Val i64)
     (cont : Tup Val [i64, i32] → Expr Val Cont rs) : Expr Val Cont rs :=
   .group (fun Js => .cons (ts := [i64, i32]) (fun p =>
@@ -948,7 +1006,7 @@ private abbrev pass2BExpr {rs : List Ty} (best_k ro_best qn_best : Val i32)
           .jump Js2.1 (.var w, ())))
       (cont p)) .nil) fun Js => .jump Js.1 (.var wat0, .imm 0#32, ())
 
-private abbrev commitPassesExpr (best_k bk1 ro_best qn_best : Val i32)
+private noncomputable def commitPassesExpr (best_k bk1 ro_best qn_best : Val i32)
     (ar_p sb_p wsort_p wv_p wat0 : Val i64)
     (cont : Tup Val [i64, i32] → Tup Val [i64, i32] → Expr Val Cont [Ty.bool]) :
     Expr Val Cont [Ty.bool] :=
@@ -979,6 +1037,7 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
       (commitPassesExpr best_k (best_k + 1#32) ro_val qn_val h0.arena h0.scratch_buf
         h0.wsort h0.watch_vec wat0 cont)
       m0 := by
+  unfold commitPassesExpr pass1AExpr pass1BExpr pass2AExpr pass2BExpr
   obtain ⟨hsb_lt32, hbk1_sb, hsb_p1, hroqn_sb, hbin_b, hlg_b⟩ :=
     commit_pass_bounds hc0.bounds hc0.lens hc0.wit hm0
   have hcm0 := hm0_mem
@@ -1029,13 +1088,13 @@ private theorem commit_passes_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {
   clear hm4
   exact hcont aw wat2 wsort4 m4 hc_w4 hm_w4
 
-private abbrev mkCommitHdr (h : FullHdr)
+private noncomputable def mkCommitHdr (h : FullHdr)
     (ar_p sb_p ws_p fl_p wv_p rep_p tmp_p val_p wstk_p : Val i64) : FullHdr :=
   { h with
     arena := ar_p, scratch_buf := sb_p, wsort := ws_p, flags := fl_p,
     watch_vec := wv_p, repr := rep_p, tmp_lits := tmp_p, values := val_p, watch_stk := wstk_p }
 
-private abbrev commitPreambleExpr (hp : Val i64) (best_k : Val i32)
+private noncomputable def commitPreambleExpr (hp : Val i64) (best_k : Val i32)
     (cont : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 →
       Tup Val [i32] → Tup Val [i32] → Val i32 → Val i32 → Tup Val [i64] →
       Expr Val Cont [Ty.bool]) :
@@ -1068,7 +1127,7 @@ private abbrev commitPreambleExpr (hp : Val i64) (best_k : Val i32)
              fun wat0 =>
            cont ar_p sb_p ws_p fl_p wv_p sc bk1 ro qn wat0)))
 
-private abbrev commitPreExpr (h_base : FullHdr) (hp : Val i64) (best_k : Val i32)
+private noncomputable def commitPreExpr (h_base : FullHdr) (hp : Val i64) (best_k : Val i32)
     (cont : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 →
       Tup Val [i32] → Tup Val [i32] → Val i32 → Val i32 →
       Val i64 → Tup Val [i32] → Val i64 → Val i64 → Val i64 → Tup Val [Ty.bool] →
@@ -1082,6 +1141,66 @@ private abbrev commitPreExpr (h_base : FullHdr) (hp : Val i64) (best_k : Val i32
         p1b.1 p2b.1 (fun defr =>
         commitInitAndStoresExpr hp ws_p (fun rep_p fvLit tmp_p val_p wstk_p =>
           cont ar_p sb_p ws_p fl_p wv_p sc bk1 ro qn rep_p fvLit tmp_p val_p wstk_p defr))))
+
+private theorem commit_preamble_carve {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
+    {hp : Val i64} {best_k : Val i32} {h0 : FullHdr} {sb : List (BitVec 32)}
+    {R_pre : Mem 64 → Prop}
+    {cont : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 →
+      Tup Val [i32] → Tup Val [i32] → Val i32 → Val i32 → Tup Val [i64] →
+      Expr Val Cont [Ty.bool]}
+    (hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec)
+    (hsc_pos : 0 < factorStepsCap h0.scratch_cap.toNat)
+    (hsc_le : factorStepsCap h0.scratch_cap.toNat ≤ 4096)
+    (hbk_lt : best_k.toNat < factorStepsCap h0.scratch_cap.toNat)
+    (hsb_ro : factorStepsCap h0.scratch_cap.toNat + best_k.toNat < sb.length)
+    (hsb_qn : 2 * factorStepsCap h0.scratch_cap.toNat + best_k.toNat < sb.length)
+    (hm_pre : (Eq (h0.At hp) ⋆ array (t := i32) h0.scratch_buf sb ⋆ R_pre) m)
+    (hFail : Q (false, ()) m)
+    (hOk : ∀ (ro_val qn_val : Val i32) (wat0 : Tup Val [i64]),
+      ro_val = sb[factorStepsCap h0.scratch_cap.toNat + best_k.toNat]?.getD 0#32 →
+      qn_val = sb[2 * factorStepsCap h0.scratch_cap.toNat + best_k.toNat]?.getD 0#32 →
+      wp Γ Q X (cont h0.arena h0.scratch_buf h0.wsort h0.flags h0.watch_vec
+        (BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat), ())
+        (best_k + 1#32, ()) ro_val qn_val wat0) m) :
+    wp Γ Q X (commitPreambleExpr hp best_k cont) m := by
+  have hsc_lt32 : factorStepsCap h0.scratch_cap.toNat < 2 ^ 32 := by omega
+  have hsc_bv : (BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat)).toNat =
+      factorStepsCap h0.scratch_cap.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsc_lt32]
+  unfold commitPreambleExpr
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine FC.Head.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
+      dsimp only [factorStepsCapSpec]
+      let sc := BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat)
+      have hsc_ne0 : sc ≠ 0#32 := by
+        intro hq; have := congrArg BitVec.toNat hq; rw [hsc_bv] at this
+        have h0_32 : (0#32 : BitVec 32).toNat = 0 := rfl; rw [h0_32] at this; omega
+      have hro_idx_toNat : (BitVec.setWidth 64 (sc + best_k)).toNat =
+          factorStepsCap h0.scratch_cap.toNat + best_k.toNat := by
+        have hadd : (sc + best_k).toNat = factorStepsCap h0.scratch_cap.toNat + best_k.toNat := by
+          rw [BitVec.toNat_add, hsc_bv]; exact Nat.mod_eq_of_lt (by omega)
+        rw [BitVec.toNat_setWidth, hadd]; exact Nat.mod_eq_of_lt (by omega)
+      have hqn_idx_toNat : (BitVec.setWidth 64 (2#32 * sc + best_k)).toNat =
+          2 * factorStepsCap h0.scratch_cap.toNat + best_k.toNat := by
+        have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
+        have hmul : (2#32 * sc).toNat = 2 * factorStepsCap h0.scratch_cap.toNat := by
+          rw [BitVec.toNat_mul, h2, hsc_bv]; exact Nat.mod_eq_of_lt (by omega)
+        have hadd : (2#32 * sc + best_k).toNat =
+            2 * factorStepsCap h0.scratch_cap.toNat + best_k.toNat := by
+          rw [BitVec.toNat_add, hmul]; exact Nat.mod_eq_of_lt (by omega)
+        rw [BitVec.toNat_setWidth, hadd]; exact Nat.mod_eq_of_lt (by omega)
+      have hro_lt : (BitVec.setWidth 64 (sc + best_k)).toNat < sb.length := by
+        rw [hro_idx_toNat]; exact hsb_ro
+      have hqn_lt : (BitVec.setWidth 64 (2#32 * sc + best_k)).toNat < sb.length := by
+        rw [hqn_idx_toNat]; exact hsb_qn
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine hOk _ _ _ ?_ ?_
+          · simp only [List.getElem?_eq_getElem hsb_ro, Option.getD_some]
+          · simp only [List.getElem?_eq_getElem hsb_qn, Option.getD_some]
 
 private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m : Mem 64}
     {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 : FullHdr} {vs0 : ArrVals}
@@ -1157,71 +1276,34 @@ private theorem commit_pre_step {Γ : Env} {Q : Post [Ty.bool]} {X : XPost} {m :
     rw [BitVec.toNat_add, h1]; exact Nat.mod_eq_of_lt hmn32_lt
   have hsb_len : vs0.scratch_buf.length = h0.scratch_cap.toNat :=
     hlen0 .scratch_buf (by decide)
-  have hcm0 := commitMem_of_arrSet hm; clear hm
-  have hcm0' := hcm0
-  dsimp only [CommitMem] at hcm0
-  dsimp only [commitPreExpr, commitPreambleExpr]
-  sym =>
-    fsteps_nogrp
-    · ftactic =>
-        exact commitState_to_Q hc0 false (fun h => absurd h Bool.false_ne_true)
-          (commitMem_to_arrSet rfl (fun _ _ _ => rfl) hcm0) hQ
-    · ftactic =>
-        refine FC.Head.head_wp_call (vs := (h0.scratch_cap, ())) rfl (hCap _ _ _ _ ?_)
-        dsimp only [factorStepsCapSpec]
-        let sc := BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat)
-        have hsc_ne0 : sc ≠ 0#32 := by
-          intro hq; have := congrArg BitVec.toNat hq; rw [hsc_bv] at this
-          have h0 : (0#32 : BitVec 32).toNat = 0 := rfl
-          rw [h0] at this; omega
-        have hro_idx_toNat : (BitVec.setWidth 64 (sc + best_k)).toNat =
-            factorStepsCap h0.scratch_cap.toNat + bk := by
-          have hadd : (sc + best_k).toNat = factorStepsCap h0.scratch_cap.toNat + bk := by
-            rw [BitVec.toNat_add, hsc_bv]; exact Nat.mod_eq_of_lt (by omega)
-          rw [BitVec.toNat_setWidth, hadd]; exact Nat.mod_eq_of_lt (by omega)
-        have hqn_idx_toNat : (BitVec.setWidth 64 (2#32 * sc + best_k)).toNat =
-            2 * factorStepsCap h0.scratch_cap.toNat + bk := by
-          have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-          have hmul : (2#32 * sc).toNat = 2 * factorStepsCap h0.scratch_cap.toNat := by
-            rw [BitVec.toNat_mul, h2, hsc_bv]; exact Nat.mod_eq_of_lt (by omega)
-          have hadd : (2#32 * sc + best_k).toNat =
-              2 * factorStepsCap h0.scratch_cap.toNat + bk := by
-            rw [BitVec.toNat_add, hmul]; exact Nat.mod_eq_of_lt (by omega)
-          rw [BitVec.toNat_setWidth, hadd]; exact Nat.mod_eq_of_lt (by omega)
-        have hro_lt : (BitVec.setWidth 64 (sc + best_k)).toNat < vs0.scratch_buf.length := by
-          rw [hro_idx_toNat]; have := hm0.2.2.2.1; have := hm0.2.2.2.2.1; omega
-        have hqn_lt : (BitVec.setWidth 64 (2#32 * sc + best_k)).toNat < vs0.scratch_buf.length := by
-          rw [hqn_idx_toNat]; have := hm0.2.2.2.1; have := hm0.2.2.2.2.1; omega
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            dsimp only
-            let ro_val := vs0.scratch_buf[factorStepsCap h0.scratch_cap.toNat + bk]'(by omega)
-            let qn_val := vs0.scratch_buf[2 * factorStepsCap h0.scratch_cap.toNat + bk]'(by omega)
-            have hro_eq : ro_val =
-                vs0.scratch_buf[factorStepsCap h0.scratch_cap.toNat + bk]?.getD 0#32 := by
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-            have hqn_eq : qn_val =
-                vs0.scratch_buf[2 * factorStepsCap h0.scratch_cap.toNat + bk]?.getD 0#32 := by
-              rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-            refine commit_passes_step hm0 hc0 hmn32_toNat hro_eq hqn_eq hcm0' _ ?_
-            intro aw wat2 _wsort4 m4 hc_w4 hm_w4
-            refine commit_phase1_check_step (aw := aw) (wat := wat2) hFill hDefrag hc_w4 hm_w4
-              (fun h' vs' m' hc' hm' => commitState_to_Q hc' false
-                (fun h => absurd h Bool.false_ne_true) hm' hQ) _ ?_
-            intro defr h1 vs1 m5 hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 hcv_lt0
-            obtain ⟨hext_bva, hent_bva, hent_2a, hent_2b⟩ := commit_bvaExtend_ok hc0.wit hm0
-            refine commit_init_and_stores_step hInitFresh hc1 hcv1 hcv_lt0 rfl
-              hext_bva hent_bva hm5 _ ?_
-            intro fvLit h2 vs2 m3 hc2 hfv_lit hcv2 hal2 hrsz2 har2 hsb2 hm3
-            exact show wp Γ Q X
-                (cont h0.arena h0.scratch_buf h0.wsort h0.flags h0.watch_vec
-                  (BitVec.ofNat 32 (factorStepsCap h0.scratch_cap.toNat), ())
-                  (best_k + 1#32, ()) ro_val qn_val h0.repr (fvLit, ())
-                  h0.tmp_lits h0.values h0.watch_stk (defr, ())) m3 from
-              hcont defr fvLit ro_val qn_val h2 vs2 m3 hro_eq hqn_eq hc2 hfv_lit hcv2
-                (hal2.trans hal1) (hrsz2.trans hrsz1) (har2.trans har1) (hsb2.trans hsb1)
-                hm3 hent_2a hent_2b
+  have hcm0 := commitMem_of_arrSet hm
+  have hm_pre : (Eq (h0.At hp) ⋆ array (t := i32) h0.scratch_buf vs0.scratch_buf ⋆
+      (array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.watch_vec vs0.watch_vec ⋆
+      array (t := i32) h0.arena vs0.arena ⋆ array (t := i32) h0.watch_stk vs0.watch_stk ⋆
+      array (t := i32) h0.tmp_lits vs0.tmp_lits ⋆ array (t := i32) h0.wsort vs0.wsort ⋆
+      array (t := i32) h0.flags vs0.flags ⋆ array (t := i32) h0.repr vs0.repr ⋆
+      ArrSet h0 commitRestArrs vs0 ⋆ R)) m := by
+    have hcm0_u := hcm0; dsimp only [CommitMem] at hcm0_u; framecalc using hcm0_u
+  unfold commitPreExpr
+  refine commit_preamble_carve hCap hsc_pos hsc_le hbk_lt
+    (by have := hm0.2.2.2.1; have := hm0.2.2.2.2.1; omega)
+    (by have := hm0.2.2.2.1; have := hm0.2.2.2.2.1; omega) hm_pre
+    (commitState_to_Q hc0 false (fun h => absurd h Bool.false_ne_true) hm hQ) ?_
+  intro ro_val qn_val wat0 hro_eq hqn_eq
+  dsimp only [mkCommitHdr]
+  refine commit_passes_step hm0 hc0 hmn32_toNat hro_eq hqn_eq hcm0 _ ?_
+  intro aw wat2 _wsort4 m4 hc_w4 hm_w4
+  refine commit_phase1_check_step (aw := aw) (wat := wat2) hFill hDefrag hc_w4 hm_w4
+    (fun h' vs' m' hc' hm' => commitState_to_Q hc' false
+      (fun h => absurd h Bool.false_ne_true) hm' hQ) _ ?_
+  intro defr h1 vs1 m5 hc1 hcv1 hal1 hrsz1 har1 hsb1 hm5 hcv_lt0
+  obtain ⟨hext_bva, hent_bva, hent_2a, hent_2b⟩ := commit_bvaExtend_ok hc0.wit hm0
+  refine commit_init_and_stores_step hInitFresh hc1 hcv1 hcv_lt0 rfl
+    hext_bva hent_bva hm5 _ ?_
+  intro fvLit h2 vs2 m3 hc2 hfv_lit hcv2 hal2 hrsz2 har2 hsb2 hm3
+  exact hcont defr fvLit ro_val qn_val h2 vs2 m3 hro_eq hqn_eq hc2 hfv_lit hcv2
+    (hal2.trans hal1) (hrsz2.trans hrsz1) (har2.trans har1) (hsb2.trans hsb1)
+    hm3 hent_2a hent_2b
 
 /-- FrameCalc WP soundness proof for `kissat_factor_commit`. -/
 public theorem kissat_factor_commit_wp (Γ : Env)

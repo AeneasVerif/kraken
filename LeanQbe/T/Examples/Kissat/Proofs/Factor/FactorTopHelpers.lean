@@ -74,18 +74,7 @@ public theorem factorTryLitHdr_set_ant_sz (h : FullHdr)
       factorTryLitHdr h cv al ag wl wu te ua uf ni nb hl qf ql inc om bv asz' rsz := by
   cases h; rfl
 
-public theorem factorTryLitHdr_to_flush_allHdr (h : FullHdr)
-    (cv al ag wl wu te ua uf ni nb hl qf ql inc om bv asz rsz
-      qcs qsi qss wl2 wu2 : BitVec 64) :
-    factorFlushHdr
-        ((((factorTryLitHdr h cv al ag wl wu te ua uf ni nb hl qf ql inc om bv asz
-          rsz).set_q_cur_stamp qcs).set_q_search_idx qsi).set_q_search_stamp qss)
-        wl2 wu2 =
-      factorAllHdr h cv al ag wl2 wu2 te ua uf ni nb hl qf ql inc om bv qcs qsi qss asz
-        rsz := by
-  cases h; rfl
-
-public theorem factorFlushHdr_oom_flush_to_allHdr (h : FullHdr)
+private theorem factorFlushHdr_oom_flush_to_allHdr (h : FullHdr)
     (wl1 wu1 om1 wl2 wu2 : BitVec 64) :
     factorFlushHdr ((factorFlushHdr h wl1 wu1).set_oom om1) wl2 wu2 =
       factorAllHdr h h.cur_vars h.arena_len h.arena_garbage wl2 wu2 h.trail_end
@@ -93,19 +82,6 @@ public theorem factorFlushHdr_oom_flush_to_allHdr (h : FullHdr)
         h.inconsistent om1 h.bva_cnt h.q_cur_stamp h.q_search_idx h.q_search_stamp
         h.ant_sz h.res_sz := by
   cases h; rfl
-
-public theorem fac_hdrBounds_set_oom {h : FullHdr} (hb : FactorHdrBounds h)
-    (oom' : BitVec 64) : FactorHdrBounds (h.set_oom oom') :=
-  { toDenseHdrBounds :=
-      { max_vars_lt := hb.max_vars_lt
-        arena_cap_lt := hb.arena_cap_lt
-        wcap_lt := hb.wcap_lt
-        cur_vars_le := hb.cur_vars_le
-        arena_len_le := hb.arena_len_le
-        wlen_le := hb.wlen_le
-        trail_end_le := hb.trail_end_le
-        propagated_le := hb.propagated_le }
-    scratch_cap_lt := hb.scratch_cap_lt }
 
 /-! ## 2. Pure `BitVec`, Measure & Arithmetic Helpers -/
 
@@ -121,10 +97,6 @@ public theorem fac_bv32_shl1_or1 {v : BitVec 64} (hv : v.toNat < 2 ^ 30) :
     (BitVec.setWidth 32 (v <<< 1#64) ||| 1#32).toNat = 2 * v.toNat + 1 := by
   apply Nat.eq_of_testBit_eq; intro i; cases i <;> grind
 
-public theorem fac_bv32_shr1_toNat (x : BitVec 32) :
-    (x >>> 1#32).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
 public theorem fac_bv64_pack_hi (a b : BitVec 32) :
     (((a.setWidth 64) <<< 32#64 ||| b.setWidth 64) >>> 32#64).setWidth 32 = a := by
   simpa [u64ToU32Hi, u32PairToU64] using u64ToU32Hi_u32PairToU64 b a
@@ -132,9 +104,6 @@ public theorem fac_bv64_pack_hi (a b : BitVec 32) :
 public theorem fac_bv64_pack_lo (a b : BitVec 32) :
     ((a.setWidth 64) <<< 32#64 ||| b.setWidth 64).setWidth 32 = b := by
   simp
-
-public theorem fac_bv32_xor1_lt {x n : Nat} (hx : x < 2 * n) : x ^^^ 1 < 2 * n :=
-  lit_xor1_lt hx
 
 @[expose] public def factorMainMeasure (mv cv hsz : Nat) : Nat :=
   (mv - cv) * (2 * mv + 1) + hsz
@@ -166,7 +135,7 @@ public theorem level0WitnessInv_watchValsSound {F0 : CNF Nat} {F_cur : List (Lis
       rw [Ref.litNeg_eq]; split <;> omega
     exact hw.vals_level0_sound _ hneg ((hw.vals_neg_iff l hl).mp hf)
 
-public theorem fac_witnessInv_of_connect {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem fac_witnessInv_of_connect {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h1 : FullHdr} {vs vs1 : ArrVals} (hlw : Level0WitnessInv F0 F_cur h vs)
     (hcl : h1.cur_level = 0#64) (hcv : h1.cur_vars = h.cur_vars)
     (hinc : h1.inconsistent = h.inconsistent) (hal : h1.arena_len = h.arena_len)
@@ -493,42 +462,60 @@ public theorem factorTouchClearInv_done {h : FullHdr} {nt : Nat}
     flags := fl, watch_vec := wv, repr := rp, watch_stk := ws,
     wsort := wsr, work_stk1 := w1, work_stk2 := w2, tarjan_mark := tm }
 
-public theorem facSetConnect_out {vs : ArrVals} {fl wv rp ws wsr w1 w2 tm} :
+private theorem facSetConnect_out {vs : ArrVals} {fl wv rp ws wsr w1 w2 tm} :
     ∀ a ∈ factorAllArrs, a ∉ factorConnectArrs →
       (facSetConnect vs fl wv rp ws wsr w1 w2 tm).get a = vs.get a := by
-  intro a ha hna
+  intro a _ hna
   cases a <;> first | rfl | exact absurd (by decide : _ ∈ factorConnectArrs) hna
 
 @[expose] public def facSetZero (vs : ArrVals)
     (ws tm tr : List (BitVec 32)) : ArrVals :=
-  ((vs.set .wsort ws).set .tarjan_mark tm).set .tarjan_reach tr
+  { vs with wsort := ws, tarjan_mark := tm, tarjan_reach := tr }
 
-public theorem facSetZero_out {vs : ArrVals} {ws tm tr} :
+private theorem facSetZero_eq_set (vs : ArrVals) (ws tm tr : List (BitVec 32)) :
+    facSetZero vs ws tm tr = ((vs.set .wsort ws).set .tarjan_mark tm).set .tarjan_reach tr := by
+  cases vs; rfl
+
+private theorem facSetZero_out {vs : ArrVals} {ws tm tr} :
     ∀ a ∈ factorAllArrs, a ∉ facZeroArrs →
-      (facSetZero vs ws tm tr).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facZeroArrs) hna
+      (facSetZero vs ws tm tr).get a = vs.get a := fun a _ hna => by
+  rw [facSetZero_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_reach => hna (by subst h; decide)) tr,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_mark => hna (by subst h; decide)) tm,
+    ArrVals.get_set_ne_get _ (fun h : a = .wsort => hna (by subst h; decide)) ws]
 
-public theorem facSetZero_arrLensOk {h : FullHdr} {vs : ArrVals} {ws tm tr : List (BitVec 32)}
+public theorem arrLensOk_set {h : FullHdr} {as : List ArrayFieldTag} {vs : ArrVals}
+    (hal : ArrLensOk h as vs) (a : ArrayFieldTag) (xs : List (Val a.elemTy))
+    (hlen : xs.length = expectedArrLen h a) : ArrLensOk h as (vs.set a xs) := by
+  intro b hb
+  by_cases hba : b = a
+  · subst hba; simpa only [ArrVals.get_set_self] using hlen
+  · rw [ArrVals.get_set_ne vs hba xs]; exact hal b hb
+
+private theorem facSetZero_arrLensOk {h : FullHdr} {vs : ArrVals} {ws tm tr : List (BitVec 32)}
     (hlen : ArrLensOk h factorAllArrs vs)
     (hws : ws.length = 2 * h.max_vars.toNat)
     (htm : tm.length = 2 * h.max_vars.toNat)
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetZero vs ws tm tr) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetZero, arrset_simp] at *
-  · exact hws.trans (hlen .wsort (by decide)).symm
-  · exact htm.trans (hlen .tarjan_mark (by decide)).symm
-  · exact htr.trans (hlen .tarjan_reach (by decide)).symm
+  rw [facSetZero_eq_set]
+  exact arrLensOk_set (arrLensOk_set (arrLensOk_set hlen .wsort ws hws) .tarjan_mark tm htm)
+    .tarjan_reach tr htr
 
 @[expose] public def facSetMain (vs : ArrVals) (fl tm tr : List (BitVec 32)) : ArrVals :=
-  ((vs.set .flags fl).set .tarjan_mark tm).set .tarjan_reach tr
+  { vs with flags := fl, tarjan_mark := tm, tarjan_reach := tr }
+
+private theorem facSetMain_eq_set (vs : ArrVals) (fl tm tr : List (BitVec 32)) :
+    facSetMain vs fl tm tr = ((vs.set .flags fl).set .tarjan_mark tm).set .tarjan_reach tr := by
+  cases vs; rfl
 
 public theorem facSetMain_out {vs : ArrVals} {fl tm tr} :
     ∀ a ∈ factorAllArrs, a ∉ facMainArrs →
-      (facSetMain vs fl tm tr).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facMainArrs) hna
+      (facSetMain vs fl tm tr).get a = vs.get a := fun a _ hna => by
+  rw [facSetMain_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_reach => hna (by subst h; decide)) tr,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_mark => hna (by subst h; decide)) tm,
+    ArrVals.get_set_ne_get _ (fun h : a = .flags => hna (by subst h; decide)) fl]
 
 public theorem facSetMain_arrLensOk {h : FullHdr} {vs : ArrVals}
     {fl tm tr : List (BitVec 32)} (hlen : ArrLensOk h factorAllArrs vs)
@@ -536,14 +523,17 @@ public theorem facSetMain_arrLensOk {h : FullHdr} {vs : ArrVals}
     (htm : tm.length = 2 * h.max_vars.toNat)
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetMain vs fl tm tr) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetMain, arrset_simp] at *
-  · exact hfl.trans (hlen .flags (by decide)).symm
-  · exact htm.trans (hlen .tarjan_mark (by decide)).symm
-  · exact htr.trans (hlen .tarjan_reach (by decide)).symm
+  rw [facSetMain_eq_set]
+  exact arrLensOk_set (arrLensOk_set (arrLensOk_set hlen .flags fl hfl) .tarjan_mark tm htm)
+    .tarjan_reach tr htr
 
 @[expose] public def facSetTryLit (vs_sub vs_old : ArrVals) : ArrVals :=
   { vs_sub with tarjan_mark := vs_old.tarjan_mark, tarjan_reach := vs_old.tarjan_reach }
+
+public theorem facSetTryLit_in {vs_sub vs_old : ArrVals} :
+    ∀ a ∈ factorTryLitArrs, (facSetTryLit vs_sub vs_old).get a = vs_sub.get a := by
+  intro a ha
+  cases a <;> first | rfl | exact absurd ha (by decide)
 
 public theorem facSetTryLit_out {vs_sub vs_old : ArrVals} :
     ∀ a ∈ factorAllArrs, a ∉ factorTryLitArrs →
@@ -561,30 +551,33 @@ public theorem facSetTryLit_arrLensOk {h h' : FullHdr} {vs_sub vs_old : ArrVals}
     ArrLensOk h' factorAllArrs (facSetTryLit vs_sub vs_old) := by
   intro a ha
   by_cases ht : a ∈ factorTryLitArrs
-  · have hsame : (facSetTryLit vs_sub vs_old).get a = vs_sub.get a := by
-      cases a <;> first | rfl | exact absurd (by decide : _ ∉ factorTryLitArrs) (fun h => h ht)
-    change ((facSetTryLit vs_sub vs_old).get a).length = expectedArrLen h' a
-    rw [hsame]; exact hlen_sub a ht
-  · have hsame : (facSetTryLit vs_sub vs_old).get a = vs_old.get a :=
-      facSetTryLit_out a ha ht
-    change ((facSetTryLit vs_sub vs_old).get a).length = expectedArrLen h' a
-    rw [hsame, hlen_old a ha, expectedArrLen_congr_hdr hcfg a]
+  · change ((facSetTryLit vs_sub vs_old).get a).length = expectedArrLen h' a
+    rw [facSetTryLit_in a ht]; exact hlen_sub a ht
+  · change ((facSetTryLit vs_sub vs_old).get a).length = expectedArrLen h' a
+    rw [facSetTryLit_out a ha ht, hlen_old a ha, expectedArrLen_congr_hdr hcfg a]
 
 @[expose] public def facSetClear (vs : ArrVals)
     (lm : List (BitVec 8)) (ws2 : List (BitVec 32)) : ArrVals :=
-  (vs.set .lit_mark lm).set .work_stk2 ws2
+  { vs with lit_mark := lm, work_stk2 := ws2 }
+
+private theorem facSetClear_eq_set (vs : ArrVals)
+    (lm : List (BitVec 8)) (ws2 : List (BitVec 32)) :
+    facSetClear vs lm ws2 = (vs.set .lit_mark lm).set .work_stk2 ws2 := by
+  cases vs; rfl
 
 public theorem facSetClear_touch_out {vs : ArrVals} {lm ws2} :
     ∀ a ∈ factorAllArrs, a ∉ facTouchArrs →
-      (facSetClear vs lm ws2).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facTouchArrs) hna
+      (facSetClear vs lm ws2).get a = vs.get a := fun a _ hna => by
+  rw [facSetClear_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .work_stk2 => hna (by subst h; decide)) ws2,
+    ArrVals.get_set_ne_get _ (fun h : a = .lit_mark => hna (by subst h; decide)) lm]
 
 public theorem facSetClear_clear_out {vs : ArrVals} {lm ws2} :
     ∀ a ∈ factorAllArrs, a ∉ facClearArrs →
-      (facSetClear vs lm ws2).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facClearArrs) hna
+      (facSetClear vs lm ws2).get a = vs.get a := fun a _ hna => by
+  rw [facSetClear_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .work_stk2 => hna (by subst h; decide)) ws2,
+    ArrVals.get_set_ne_get _ (fun h : a = .lit_mark => hna (by subst h; decide)) lm]
 
 public theorem facSetClear_arrLensOk {h : FullHdr} {vs : ArrVals}
     {lm : List (BitVec 8)} {ws2 : List (BitVec 32)}
@@ -592,19 +585,23 @@ public theorem facSetClear_arrLensOk {h : FullHdr} {vs : ArrVals}
     (hlm : lm.length = 2 * h.max_vars.toNat)
     (hws2 : ws2.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetClear vs lm ws2) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetClear, arrset_simp] at *
-  · exact hlm.trans (hlen .lit_mark (by decide)).symm
-  · exact hws2.trans (hlen .work_stk2 (by decide)).symm
+  rw [facSetClear_eq_set]
+  exact arrLensOk_set (arrLensOk_set hlen .lit_mark lm hlm) .work_stk2 ws2 hws2
 
 @[expose] public def facSetUpd (vs : ArrVals) (rp tm tr : List (BitVec 32)) : ArrVals :=
-  ((vs.set .repr rp).set .tarjan_mark tm).set .tarjan_reach tr
+  { vs with repr := rp, tarjan_mark := tm, tarjan_reach := tr }
+
+private theorem facSetUpd_eq_set (vs : ArrVals) (rp tm tr : List (BitVec 32)) :
+    facSetUpd vs rp tm tr = ((vs.set .repr rp).set .tarjan_mark tm).set .tarjan_reach tr := by
+  cases vs; rfl
 
 public theorem facSetUpd_out {vs : ArrVals} {rp tm tr} :
     ∀ a ∈ factorAllArrs, a ∉ facUpdLoopArrs →
-      (facSetUpd vs rp tm tr).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facUpdLoopArrs) hna
+      (facSetUpd vs rp tm tr).get a = vs.get a := fun a _ hna => by
+  rw [facSetUpd_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_reach => hna (by subst h; decide)) tr,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_mark => hna (by subst h; decide)) tm,
+    ArrVals.get_set_ne_get _ (fun h : a = .repr => hna (by subst h; decide)) rp]
 
 public theorem facSetUpd_arrLensOk {h : FullHdr} {vs : ArrVals}
     {rp tm tr : List (BitVec 32)} (hlen : ArrLensOk h factorAllArrs vs)
@@ -612,40 +609,48 @@ public theorem facSetUpd_arrLensOk {h : FullHdr} {vs : ArrVals}
     (htm : tm.length = 2 * h.max_vars.toNat)
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetUpd vs rp tm tr) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetUpd, arrset_simp] at *
-  · exact hrp.trans (hlen .repr (by decide)).symm
-  · exact htm.trans (hlen .tarjan_mark (by decide)).symm
-  · exact htr.trans (hlen .tarjan_reach (by decide)).symm
+  rw [facSetUpd_eq_set]
+  exact arrLensOk_set (arrLensOk_set (arrLensOk_set hlen .repr rp hrp) .tarjan_mark tm htm)
+    .tarjan_reach tr htr
 
 @[expose] public def facSetTmTr (vs : ArrVals) (tm tr : List (BitVec 32)) : ArrVals :=
-  (vs.set .tarjan_mark tm).set .tarjan_reach tr
+  { vs with tarjan_mark := tm, tarjan_reach := tr }
+
+private theorem facSetTmTr_eq_set (vs : ArrVals) (tm tr : List (BitVec 32)) :
+    facSetTmTr vs tm tr = (vs.set .tarjan_mark tm).set .tarjan_reach tr := by
+  cases vs; rfl
 
 public theorem facSetTmTr_out {vs : ArrVals} {tm tr} :
     ∀ a ∈ factorAllArrs, a ∉ facEndZeroArrs →
-      (facSetTmTr vs tm tr).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facEndZeroArrs) hna
+      (facSetTmTr vs tm tr).get a = vs.get a := fun a _ hna => by
+  rw [facSetTmTr_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_reach => hna (by subst h; decide)) tr,
+    ArrVals.get_set_ne_get _ (fun h : a = .tarjan_mark => hna (by subst h; decide)) tm]
 
 public theorem facSetTmTr_arrLensOk {h : FullHdr} {vs : ArrVals}
     {tm tr : List (BitVec 32)} (hlen : ArrLensOk h factorAllArrs vs)
     (htm : tm.length = 2 * h.max_vars.toNat)
     (htr : tr.length = 2 * h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetTmTr vs tm tr) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetTmTr, arrset_simp] at *
-  · exact htm.trans (hlen .tarjan_mark (by decide)).symm
-  · exact htr.trans (hlen .tarjan_reach (by decide)).symm
+  rw [facSetTmTr_eq_set]
+  exact arrLensOk_set (arrLensOk_set hlen .tarjan_mark tm htm) .tarjan_reach tr htr
 
 @[expose] public def facSetHeap (vs : ArrVals) (hp ps : List (BitVec 32))
     (sc : List (BitVec 64)) : ArrVals :=
   { vs with heap := hp, pos := ps, score := sc }
 
+private theorem facSetHeap_eq_set (vs : ArrVals) (hp ps : List (BitVec 32))
+    (sc : List (BitVec 64)) :
+    facSetHeap vs hp ps sc = ((vs.set .heap hp).set .pos ps).set .score sc := by
+  cases vs; rfl
+
 public theorem facSetHeap_out {vs : ArrVals} {hp ps sc} :
     ∀ a ∈ factorAllArrs, a ∉ facHeapArrs →
-      (facSetHeap vs hp ps sc).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facHeapArrs) hna
+      (facSetHeap vs hp ps sc).get a = vs.get a := fun a _ hna => by
+  rw [facSetHeap_eq_set,
+    ArrVals.get_set_ne_get _ (fun h : a = .score => hna (by subst h; decide)) sc,
+    ArrVals.get_set_ne_get _ (fun h : a = .pos => hna (by subst h; decide)) ps,
+    ArrVals.get_set_ne_get _ (fun h : a = .heap => hna (by subst h; decide)) hp]
 
 public theorem facSetHeap_arrLensOk {h : FullHdr} {vs : ArrVals}
     {hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
@@ -654,25 +659,20 @@ public theorem facSetHeap_arrLensOk {h : FullHdr} {vs : ArrVals}
     (hps : ps.length = h.max_vars.toNat)
     (hsc : sc.length = h.max_vars.toNat) :
     ArrLensOk h factorAllArrs (facSetHeap vs hp ps sc) := by
-  refine fac_arrLensOk_congr (FullHdr.CfgEq.refl h) hlen fun a ha => ?_
-  cases a <;> simp [facSetHeap, arrset_simp] at *
-  · exact hhp.trans (hlen .heap (by decide)).symm
-  · exact hps.trans (hlen .pos (by decide)).symm
-  · exact hsc.trans (hlen .score (by decide)).symm
+  rw [facSetHeap_eq_set]
+  exact arrLensOk_set (arrLensOk_set (arrLensOk_set hlen .heap hp hhp) .pos ps hps) .score sc hsc
 
 public theorem facSetQStamp_out {vs : ArrVals} {qs : List (BitVec 32)} :
     ∀ a ∈ factorAllArrs, a ∉ facStampArrs →
-      (vs.set .q_stamp qs).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facStampArrs) hna
+      (vs.set .q_stamp qs).get a = vs.get a := fun a _ hna =>
+  ArrVals.get_set_ne_get _ (fun h : a = .q_stamp => hna (by subst h; decide)) qs
 
 public theorem facSetQStamp_arrLensOk {h h' : FullHdr} {vs : ArrVals}
     {qs : List (BitVec 32)} (hcfg : h.CfgEq h') (hlen : ArrLensOk h factorAllArrs vs)
     (hqs : qs.length = h.max_vars.toNat) :
-    ArrLensOk h' factorAllArrs (vs.set .q_stamp qs) := by
-  refine fac_arrLensOk_congr hcfg hlen fun a ha => ?_
-  cases a <;> simp [arrset_simp] at *
-  exact hqs.trans (hlen .q_stamp (by decide)).symm
+    ArrLensOk h' factorAllArrs (vs.set .q_stamp qs) :=
+  arrLensOk_set (arrLensOk_congr_hdr hcfg hlen) .q_stamp qs
+    (hqs.trans (expectedArrLen_congr_hdr hcfg .q_stamp).symm)
 
 
 public theorem fac_conn_post {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -879,9 +879,8 @@ public theorem facFilterArrs_sub : facFilterArrs ⊆ factorAllArrs := by decide
 public theorem facFilterArrs_nodup : facFilterArrs.Nodup := by decide
 
 public theorem facSetFlags_out {vs : ArrVals} {fl : List (BitVec 32)} :
-    ∀ a ∈ factorAllArrs, a ∉ facFilterArrs → (vs.set .flags fl).get a = vs.get a := by
-  intro a ha hna
-  cases a <;> first | rfl | exact absurd (by decide : _ ∈ facFilterArrs) hna
+    ∀ a ∈ factorAllArrs, a ∉ facFilterArrs → (vs.set .flags fl).get a = vs.get a :=
+  fun a _ hna => ArrVals.get_set_ne_get _ (fun h : a = .flags => hna (by subst h; decide)) fl
 
 @[expose] public def MainLoopInv (F0 : CNF Nat) (h : FullHdr) (vs : ArrVals) (hp : BitVec 64)
     (R : Mem 64 → Prop) (st : Nat × BitVec 32) (mx : Mem 64) : Prop :=

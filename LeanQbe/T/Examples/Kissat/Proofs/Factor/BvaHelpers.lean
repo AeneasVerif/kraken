@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Clause
 
 /-! ## 1. Pure SAT Evaluation & `List.Perm` Helpers -/
 
-public theorem evalLitVal_eq_litToLiteral (a : Nat → Bool) (l : Nat) :
+private theorem evalLitVal_eq_litToLiteral (a : Nat → Bool) (l : Nat) :
     evalLitVal a l = true ↔ a (litToLiteral l).1 = (litToLiteral l).2 := by
   simp [evalLitVal, litToLiteral]
   cases a (litVar l) <;> cases litSign l <;> decide
@@ -64,13 +64,13 @@ public theorem evalLitVal_xor1 (a : Nat → Bool) (l : Nat) :
   simp only [evalLitVal, h1, h2]
   cases a (litVar l) <;> cases litSign l <;> decide
 
-public theorem evalLitVal_congr {a a' : Nat → Bool} {l n : Nat}
+private theorem evalLitVal_congr {a a' : Nat → Bool} {l n : Nat}
     (hcongr : ∀ v, v < n → a' v = a v) (hl : l < 2 * n) :
     evalLitVal a' l = evalLitVal a l := by
   have hv : litVar l < n := by simp [litVar]; omega
   simp [evalLitVal, hcongr (litVar l) hv]
 
-public theorem cnfClause_sat_iff (a : Nat → Bool) (xs : List Nat) :
+private theorem cnfClause_sat_iff (a : Nat → Bool) (xs : List Nat) :
     (cnfClause xs).Sat a ↔ ∃ l ∈ xs, evalLitVal a l = true := by
   rw [CNF.Clause.sat_iff_exists_mem_eq]
   simp only [cnfClause, ← CNF.Clause.mem_literals_iff, CNF.Clause.literals_ofLiterals]
@@ -83,7 +83,7 @@ public theorem cnfClause_sat_iff (a : Nat → Bool) (xs : List Nat) :
     exact ⟨litToLiteral l, List.mem_map.mpr ⟨l, hl, rfl⟩,
       (evalLitVal_eq_litToLiteral a l).mp heval⟩
 
-public theorem cnfOfClauses_sat_iff (a : Nat → Bool) (cs : List (List Nat)) :
+private theorem cnfOfClauses_sat_iff (a : Nat → Bool) (cs : List (List Nat)) :
     (cnfOfClauses cs).Sat a ↔ ∀ c ∈ cs, (cnfClause c).Sat a := by
   rw [CNF.sat_iff_all_mem_sat]
   simp only [cnfOfClauses, CNF.Internal.mem_iff, List.mem_toArray]
@@ -104,7 +104,7 @@ public theorem cnfOfClauses_entails_of_subset {cs1 cs2 : List (List Nat)}
   intro c hc
   exact ha c (hsub c hc)
 
-public theorem cnfOfClauses_entailsClause_of_mem {cs : List (List Nat)} {c : List Nat}
+private theorem cnfOfClauses_entailsClause_of_mem {cs : List (List Nat)} {c : List Nat}
     (hc : c ∈ cs) : (cnfOfClauses cs).EntailsClause (cnfClause c) := by
   rw [CNF.entails_clause_def]
   intro a ha
@@ -134,7 +134,7 @@ private theorem exists_false_of_not_all {xs : List Nat} {p : Nat → Bool}
 
 /-! ## 2. BVA Formula Extension & `ExtUnsatSound` Preservation -/
 
-public def bvaExtendFormula (F_cur : List (List Nat)) (fvLit : Nat)
+public noncomputable def bvaExtendFormula (F_cur : List (List Nat)) (fvLit : Nat)
     (factors : List Nat) (quotients : List (List Nat)) : List (List Nat) :=
   F_cur ++ factors.map (fun f => [fvLit ^^^ 1, f]) ++ quotients.map (fun res => fvLit :: res)
 
@@ -161,11 +161,6 @@ public theorem bvaExtendFormula_entails_quot (F_cur : List (List Nat)) (fvLit : 
   refine cnfOfClauses_entailsClause_of_mem ?_
   simp only [bvaExtendFormula, List.mem_append, List.mem_map]
   exact Or.inr ⟨res, hr, rfl⟩
-
-public theorem extUnsatSound_mono_vars {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {cv cv' : Nat} (hle : cv ≤ cv') (hext : ExtUnsatSound F0 cv F_cur) :
-    ExtUnsatSound F0 cv' F_cur :=
-  ⟨fun c hc l hl => Nat.lt_of_lt_of_le (hext.1 c hc l hl) hle, hext.2⟩
 
 public theorem extUnsatSound_bvaExtend {F0 : CNF Nat} {F_cur : List (List Nat)}
     {fv fvLit : Nat} {factors : List Nat} {quotients : List (List Nat)}
@@ -244,34 +239,7 @@ public theorem extUnsatSound_bvaExtend {F0 : CNF Nat} {F_cur : List (List Nat)}
     · exact hc_bin f hf
     · exact hc_quot res hr
 
-/-! ## 3. `FactorWitnessInv` Extension (`mono_formula` & `init_fresh_variable`) -/
-
-public theorem factorWitnessInv_mono_formula {F0 : CNF Nat} {F_cur F_cur' : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hw : FactorWitnessInv F0 F_cur h vs)
-    (hext' : ExtUnsatSound F0 h.cur_vars.toNat F_cur')
-    (hEnt : (cnfOfClauses F_cur').Entails (cnfOfClauses F_cur)) :
-    FactorWitnessInv F0 F_cur' h vs :=
-  { cur_level_zero := hw.cur_level_zero
-    ext_sound := hext'
-    inconsistent_sound := fun hinc =>
-      CNF.unsat_of_entails_unsat (hw.inconsistent_sound hinc) hEnt
-    arena :=
-      { len_ok := hw.arena.len_ok
-        refs_wf := hw.arena.refs_wf
-        shrk_term := hw.arena.shrk_term
-        lits_lt := hw.arena.lits_lt
-        entails := fun r hr hg => CNF.entails_clause_trans hEnt (hw.arena.entails r hr hg) }
-    watches := factorWatchesInv_mono hEnt hw.watches
-    trail_lits_lt := hw.trail_lits_lt
-    trail_vars_nodup := hw.trail_vars_nodup
-    vals_domain := hw.vals_domain
-    vals_neg_iff := hw.vals_neg_iff
-    trail_vals_true := hw.trail_vals_true
-    vals_lvl_zero := hw.vals_lvl_zero
-    vals_level0_sound := fun l hl h1 => CNF.entails_clause_trans hEnt (hw.vals_level0_sound l hl h1)
-    trail_pos_inv := hw.trail_pos_inv
-    vals_level0_rsn_none := hw.vals_level0_rsn_none
-    srch_ok := hw.srch_ok }
+/-! ## 3. `FactorWitnessInv` Extension (`init_fresh_variable`) -/
 
 public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
     {F_cur F_cur' : List (List Nat)} {h h' : FullHdr} {vs vs' : ArrVals}
@@ -400,7 +368,7 @@ public theorem factorWitnessInv_init_fresh_var {F0 : CNF Nat}
 
 /-! ## 4. BVA Matrix, Row Entry, and Extraction Helpers -/
 
-public theorem factorRowEntryOk_mono {F F' : List (List Nat)} {cv cv' al al' : Nat}
+private theorem factorRowEntryOk_mono {F F' : List (List Nat)} {cv cv' al al' : Nat}
     {ar ar' : List (BitVec 32)} {f : Nat} {e : BitVec 32} {res : List Nat}
     (hcv : cv ≤ cv')
     (hEnt : (cnfOfClauses F').Entails (cnfOfClauses F))
@@ -426,48 +394,6 @@ public theorem factorRowEntryOk_mono {F F' : List (List Nat)} {cv cv' al al' : N
       rcases he with ⟨hmem, hgarb, hs3, hs5, hf, hp1, hp2⟩
       obtain ⟨hm', hg', hsz', hlits'⟩ := href hflg0 hmem
       exact ⟨hm', hg' ▸ hgarb, hsz' ▸ hs3, hsz' ▸ hs5, hlits' ▸ hf, hlits' ▸ hp1, hlits' ▸ hp2⟩
-
-public theorem factorRowEntryOk_entails {F_cur : List (List Nat)} {cv al : Nat}
-    {ar : List (BitVec 32)} {f : Nat} {e : BitVec 32} {res : List Nat}
-    (ha : ArenaClausesInv F_cur cv al ar)
-    (he : FactorRowEntryOk F_cur cv al ar f e res) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause (f :: res)) := by
-  dsimp only [FactorRowEntryOk] at he
-  split at he
-  · rcases he with ⟨_, hres, hent⟩
-    rw [hres]
-    exact hent
-  · exact entailsClause_of_perm he.2.2.2.2.2.2 (ha.entails e.toNat he.1 he.2.1)
-
-public theorem factorRowEntryOk_lits_lt {F_cur : List (List Nat)} {cv al : Nat}
-    {ar : List (BitVec 32)} {f : Nat} {e : BitVec 32} {res : List Nat}
-    (ha : ArenaClausesInv F_cur cv al ar)
-    (he : FactorRowEntryOk F_cur cv al ar f e res) :
-    ∀ x ∈ res, x < 2 * cv := by
-  dsimp only [FactorRowEntryOk] at he
-  split at he
-  · rcases he with ⟨hq, hres, _⟩
-    intro x hx
-    rw [hres, List.mem_singleton] at hx
-    exact hx ▸ hq
-  · intro x hx
-    exact ha.lits_lt e.toNat he.1 he.2.1 x
-      (he.2.2.2.2.2.2.mem_iff.mpr (List.mem_cons.mpr (Or.inr hx)))
-
-public theorem factorRowEntryOk_nodup {F_cur : List (List Nat)} {cv al : Nat}
-    {ar : List (BitVec 32)} {f : Nat} {e : BitVec 32} {res : List Nat}
-    (hnd : ArenaVarsNodup al ar)
-    (he : FactorRowEntryOk F_cur cv al ar f e res) :
-    (res.map (· / 2)).Nodup := by
-  dsimp only [FactorRowEntryOk] at he
-  split at he
-  · rcases he with ⟨_, hres, _⟩
-    rw [hres]; simp
-  · have hperm : (arenaClauseLits ar e.toNat).Perm (f :: res) := he.2.2.2.2.2.2
-    have hnd_full : ((f :: res).map (· / 2)).Nodup :=
-      (hperm.map (· / 2)).nodup_iff.mp (hnd e.toNat he.1 he.2.1)
-    rw [List.map_cons, List.nodup_cons] at hnd_full
-    exact hnd_full.2
 
 public theorem factorBvaMatrixInv_mono {F F' : List (List Nat)} {h h' : FullHdr}
     {vs vs' : ArrVals} {step bump : Nat}
@@ -552,16 +478,6 @@ public theorem bvaQuotients_mem_entails {F_cur : List (List Nat)} {h : FullHdr} 
   simp only [hm_lt, ↓reduceDIte]
   exact (Classical.choose_spec
     ((hm.2.2.2.2.2 bk (Nat.lt_succ_self bk)).2.2.2.2.2 m hm_lt)).2.2.2.1 t ht
-
-public theorem bvaQuotients_mem_lt {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
-    {bk bump : Nat} (hm : FactorBvaMatrixInv F_cur h vs (bk + 1) bump)
-    {res : List Nat} (hres : res ∈ bvaQuotients hm) {x : Nat} (hx : x ∈ res) :
-    x < 2 * h.cur_vars.toNat := by
-  simp only [bvaQuotients, List.mem_map, List.mem_range] at hres
-  rcases hres with ⟨m, hm_lt, rfl⟩
-  simp only [hm_lt, ↓reduceDIte] at hx
-  exact (Classical.choose_spec
-    ((hm.2.2.2.2.2 bk (Nat.lt_succ_self bk)).2.2.2.2.2 m hm_lt)).1 x hx
 
 public theorem bvaQuotients_getElem_mem {F_cur : List (List Nat)} {h : FullHdr} {vs : ArrVals}
     {bk bump m : Nat} (hm : FactorBvaMatrixInv F_cur h vs (bk + 1) bump)
