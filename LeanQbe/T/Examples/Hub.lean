@@ -2084,6 +2084,7 @@ public import LeanQbe.T.Examples.Sundance.Src.ArrayTheory
 public import LeanQbe.T.Examples.Sundance.Src.BvLower
 public import LeanQbe.T.Examples.Sundance.Src.BvPolyEmit
 public import LeanQbe.T.Examples.Sundance.Src.BvTheoryElim
+public import LeanQbe.T.Examples.Sundance.Src.CdclCore
 public import LeanQbe.T.Examples.Sundance.Src.CdclT
 public import LeanQbe.T.Examples.Sundance.Src.CdclTBase
 public import LeanQbe.T.Examples.Sundance.Src.Cnf
