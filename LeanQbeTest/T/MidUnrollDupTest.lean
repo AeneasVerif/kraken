@@ -57,7 +57,7 @@ def countBlocks {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countBlocks t + countBlocks e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countBlocksB bs + countBlocks k
-  | .roAddr _ k | .callTable _ _ _ _ k => countBlocks k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countBlocks k
   | .stackalloc _ _ _ body k => countBlocks body + countBlocks k
 
 def countBlocksB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -72,7 +72,7 @@ def countLoads {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countLoads t + countLoads e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countLoadsB bs + countLoads k
-  | .roAddr _ k | .callTable _ _ _ _ k => countLoads k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countLoads k
   | .stackalloc _ _ _ body k => countLoads body + countLoads k
 
 def countLoadsB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat

@@ -57,7 +57,7 @@ private def countGroupsTF {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countGroupsTF t + countGroupsTF e
   | .group bs k => 1 + countGroupsBs bs + countGroupsTF k
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
-  | .roAddr _ k | .callTable _ _ _ _ k => countGroupsTF k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countGroupsTF k
   | .stackalloc _ _ _ body k => countGroupsTF body + countGroupsTF k
 where
   countGroupsBs {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat

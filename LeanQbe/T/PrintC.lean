@@ -944,9 +944,18 @@ def ppRodataDef (symMap : SymMap) (d : RodataDef) : String :=
     (rows.map fun row => String.intercalate ", " (row.map ppHexByte))
   s!"{linkage}{alignAttr}const uint8_t {symMap d.name}[{n}] = " ++ "{\n  " ++ body ++ "\n};\n"
 
+/-- Fail-closed C99 `.rodata` renderer: rejects relocatable `.fnPtr`/`.roPtr` entries. -/
+def ppRodataDefChecked (symMap : SymMap) (d : RodataDef) : Except String String :=
+  if d.hasRelocs then
+    .error s!"PrintC: relocatable .rodata symbol '{d.name}' (.fnPtr/.roPtr) is not supported"
+  else
+    .ok (ppRodataDef symMap d)
+
 /-- Render a `LeanQbe.T.Module` wrapping-safe C99 TU with optional `fnPfx` / `extPfx`. -/
 def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
     Except String String := do
+  if M.rodata.any RodataDef.hasRelocs then
+    throw "PrintC: relocatable .rodata (.fnPtr/.roPtr) is not supported in C99 emission"
   let entries := M.externs.map (fun e => (e.name, extPfx)) ++
     M.fns.map (fun f => (f.name, fnPfx)) ++
     M.rodata.map (fun d => (d.name, "ro_"))
@@ -958,8 +967,10 @@ def ppTModulePrefixed (fnPfx : String) (extPfx : String := "") (M : Module) :
   let allTys := rendered.foldl (fun acc (_, ts, _) => acc ++ ts) exTys
   let allRets := rendered.foldl (fun acc (_, _, rs) => acc ++ rs) exRets
   let tyDecls := emitTypeDecls false allTys allRets
-  let roDecls := if M.rodata.isEmpty then ""
-    else String.intercalate "\n" (M.rodata.map (ppRodataDef symMap)) ++ "\n"
+  let roDecls ← if M.rodata.isEmpty then pure ""
+    else do
+      let parts ← M.rodata.mapM (ppRodataDefChecked symMap)
+      pure (String.intercalate "\n" parts ++ "\n")
   let extDecls := String.join (M.externs.map (ppExternDecl symMap))
   let fnDecls := String.join (M.fns.map (ppFnDecl symMap))
   pure (PrintCKit.assembleTU "#include \"tqbe_rt.h\"\n\n" tyDecls roDecls extDecls fnDecls defs)
@@ -975,6 +986,17 @@ def ppModule (fns : List Fn) : Except String String :=
 /-- Render a standalone wrapping-safe C99 translation unit for a `LeanQbe.T.Module`. -/
 def ppTModule (M : Module) : Except String String :=
   ppTModulePrefixed "" "" M
+
+theorem ppTModulePrefixed_rejects_relocs (fnPfx extPfx : String) (M : Module)
+    (h : M.rodata.any RodataDef.hasRelocs = true) :
+    (ppTModulePrefixed fnPfx extPfx M).isOk = false := by
+  unfold ppTModulePrefixed
+  simp only [h, ↓reduceIte, bind, Except.bind, throw, throwThe, MonadExceptOf.throw]; rfl
+
+theorem ppTModule_rejects_relocs (M : Module)
+    (h : M.rodata.any RodataDef.hasRelocs = true) :
+    (ppTModule M).isOk = false :=
+  ppTModulePrefixed_rejects_relocs "" "" M h
 
 end LeanQbe.T.PrintC
 

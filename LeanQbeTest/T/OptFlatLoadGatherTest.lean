@@ -51,7 +51,8 @@ private def countLoadsT : {rs : List Ty} → Ty → TFlat rs → Nat
   | _, _, .exit _ _ => 0
   | _, _, .hlt => 0
   | _, target, .group bs k => countLoadsB target bs + countLoadsT target k
-  | _, target, .roAddr _ k | _, target, .callTable _ _ _ _ k => countLoadsT target k
+  | _, target, .roAddr _ k | _, target, .fnAddr _ k | _, target, .callTable _ _ _ _ k
+  | _, target, .callInd _ _ _ k => countLoadsT target k
   | _, target, .stackalloc _ _ _ body k => countLoadsT target body + countLoadsT target k
 
 private def countLoadsB : {rs : List Ty} → {sig : List (List Ty)} → Ty → TBlocks rs sig → Nat

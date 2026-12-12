@@ -61,7 +61,8 @@ private def countBoolOrAndT : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => countBoolOrAndT t + countBoolOrAndT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => countBoolOrAndB bs + countBoolOrAndT k
-  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countBoolOrAndT k
+  | _, .roAddr _ k | _, .fnAddr _ k | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k =>
+      countBoolOrAndT k
   | _, .stackalloc _ _ _ body k => countBoolOrAndT body + countBoolOrAndT k
 
 private def countBoolOrAndB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -75,7 +76,7 @@ private def countJnzT : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => 1 + countJnzT t + countJnzT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => countJnzB bs + countJnzT k
-  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countJnzT k
+  | _, .roAddr _ k | _, .fnAddr _ k | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k => countJnzT k
   | _, .stackalloc _ _ _ body k => countJnzT body + countJnzT k
 
 private def countJnzB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat
@@ -89,7 +90,8 @@ private def countGroupsT : {rs : List Ty} → TFlat rs → Nat
   | _, .jnz _ t e => countGroupsT t + countGroupsT e
   | _, .jump _ _ | _, .ret _ | _, .exit _ _ | _, .hlt => 0
   | _, .group bs k => 1 + countGroupsB bs + countGroupsT k
-  | _, .roAddr _ k | _, .callTable _ _ _ _ k => countGroupsT k
+  | _, .roAddr _ k | _, .fnAddr _ k | _, .callTable _ _ _ _ k | _, .callInd _ _ _ k =>
+      countGroupsT k
   | _, .stackalloc _ _ _ body k => countGroupsT body + countGroupsT k
 
 private def countGroupsB : {rs : List Ty} → {sig : List (List Ty)} → TBlocks rs sig → Nat

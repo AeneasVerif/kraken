@@ -446,6 +446,7 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty} (e : Expr Val Co
     intro Q X m; dsimp only [wp, wpRo]
     exact ⟨Op.wp_mono (fun r => (ih r m).mp), Op.wp_mono (fun r => (ih r m).mpr)⟩
   | roAddr _ _ _ => intro Q X m; simp [wp, wpRo, RoState.empty]
+  | fnAddr _ _ _ => intro Q X m; simp [wp, wpRo]
   | load t a k ih =>
     intro Q X m; dsimp only [wp, wpRo, RoState.empty]; rw [roLoadMem_empty]
     exact exists_congr fun v => and_congr_right fun _ => ih v m
@@ -462,6 +463,7 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty} (e : Expr Val Co
       exists_congr fun P => exists_congr fun E =>
         and_congr_right fun _ => and_congr_left fun _ =>
           forall₂_congr fun r m' => imp_congr_right fun _ => ih r m'
+  | callInd _ _ _ _ => intro Q X m; simp [wp, wpRo]
   | stackalloc size align body k ihb ihk =>
     intro Q X m; dsimp only [wp, wpRo]
     refine and_congr_right fun _ => forall_congr' fun p => forall_congr' fun bs =>
@@ -789,6 +791,7 @@ def exprMentionsVar {rs : List Ty} (x : Nat) (e : Expr Rega.VNat Rega.LNat rs) :
   | .let_ (ts := ts) op k =>
     op.vars.any (fun p => p.2 == x) || exprMentionsVar x (k (Tup.levels ts (x + 1)))
   | .roAddr _ k => exprMentionsVar x (k (x + 1))
+  | .fnAddr _ k => exprMentionsVar x (k (x + 1))
   | .load _ a k => a.vars.any (fun p => p.2 == x) || exprMentionsVar x (k (x + 1))
   | .store v a k =>
     v.vars.any (fun p => p.2 == x) || a.vars.any (fun p => p.2 == x) || exprMentionsVar x k
@@ -796,6 +799,9 @@ def exprMentionsVar {rs : List Ty} (x : Nat) (e : Expr Rega.VNat Rega.LNat rs) :
     (tupVars args).any (fun p => p.2 == x) || exprMentionsVar x (k (Tup.levels bs (x + 1)))
   | .callTable _ (bs := bs) idx args k =>
     idx.vars.any (fun p => p.2 == x) || (tupVars args).any (fun p => p.2 == x) ||
+      exprMentionsVar x (k (Tup.levels bs (x + 1)))
+  | .callInd fn (bs := bs) args k =>
+    fn.vars.any (fun p => p.2 == x) || (tupVars args).any (fun p => p.2 == x) ||
       exprMentionsVar x (k (Tup.levels bs (x + 1)))
   | .stackalloc _ _ (ts := ts) body k =>
     exprMentionsVar x (body (x + 1) 0) || exprMentionsVar x (k (Tup.levels ts (x + 1)))
@@ -853,6 +859,10 @@ def walkLinearExpr (I : Isa) (pool saved : List I.Reg) {rs : List Ty}
     let (st1, mvs1) := allocDestGprs pool nv 1 [] st []
     let st2 := recordPreMoves ip mvs1 st1
     walkLinearExpr I pool saved (k nv) (nv + 1) nl (ip + 1) st2
+  | .fnAddr _ k =>
+    let (st1, mvs1) := allocDestGprs pool nv 1 [] st []
+    let st2 := recordPreMoves ip mvs1 st1
+    walkLinearExpr I pool saved (k nv) (nv + 1) nl (ip + 1) st2
   | .load _ a k =>
     let ops := dedupNats (a.vars.map (·.2))
     let (st1, mvs1, pin1) := ensureOperandList pool ops st
@@ -869,6 +879,10 @@ def walkLinearExpr (I : Isa) (pool saved : List I.Reg) {rs : List Ty}
     let st3 := stepLinearCall bs k' saved nv ip st
     walkLinearExpr I pool saved k' (nv + bs.length) nl (ip + 1) st3
   | .callTable _ (bs := bs) _ _ k =>
+    let k' := k (Tup.levels bs nv)
+    let st3 := stepLinearCall bs k' saved nv ip st
+    walkLinearExpr I pool saved k' (nv + bs.length) nl (ip + 1) st3
+  | .callInd _ (bs := bs) _ k =>
     let k' := k (Tup.levels bs nv)
     let st3 := stepLinearCall bs k' saved nv ip st
     walkLinearExpr I pool saved k' (nv + bs.length) nl (ip + 1) st3

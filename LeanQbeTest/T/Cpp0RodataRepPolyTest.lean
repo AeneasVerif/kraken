@@ -595,8 +595,8 @@ theorem kernel_mix_with_framed_array_wpRo
     refine wpRo_roFrame_arrayBy_pure Rep.u32 arrBase xs kernel_mix_get_wf hdisj hmEmp ?_
     intro r m₁ _ hm₁ _ hroDisj _
     have hconf' : RoState.Conforms kernRo_module { ro with mem := ro.mem.union r } := by
-      refine ⟨hconf.1, ?_⟩
-      obtain ⟨R₀, hR0⟩ := hconf.2
+      refine ⟨hconf.1, hconf.2.1, ?_⟩
+      obtain ⟨R₀, hR0⟩ := hconf.2.2
       refine ⟨R₀ ⋆ Eq r, ?_⟩
       exact sep_cast (sep_iff.mpr ⟨ro.mem, r, rfl, hroDisj, hR0, rfl⟩) (by ac_rfl)
     have hmDisj : m₁.inter { ro with mem := ro.mem.union r }.mem = ∅ := by

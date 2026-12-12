@@ -114,7 +114,7 @@ private def countHidsFlat {rs : List Ty} (hid : Nat) : TFlat rs → Nat
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => hid
   | .group (sig := sig) bodies k =>
     countHidsFlat (countHidsBlocks (hid + sig.length) bodies) k
-  | .roAddr _ k | .callTable _ _ _ _ k => countHidsFlat hid k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countHidsFlat hid k
   | .stackalloc _ _ _ body k => countHidsFlat (countHidsFlat (hid + 1) body) k
 
 private def countHidsBlocks {rs : List Ty} (curHid : Nat) :
@@ -153,7 +153,7 @@ private def inferPassFlat (cfg : RelocCfg) (sigs : SigLookup)
       | _, _ => none
     let env' := applyAddrRef env (argLevel? nv a) refK?
     inferPassFlat cfg sigs inHints ls nv env' hid k outAcc
-  | .call f bs _ k =>
+  | .call f bs _ k _ =>
     let rks := match sigs f with
       | some sig => sig.retKinds.map some
       | none => bs.map fun _ => some (.scal .any)
@@ -193,9 +193,9 @@ private def inferPassFlat (cfg : RelocCfg) (sigs : SigLookup)
     let hid1 := hid + sig.length
     let (hid2, acc1) := inferPassBlocks cfg sigs inHints ls' nv env hid hid1 bodies outAcc
     inferPassFlat cfg sigs inHints ls' nv env hid2 k acc1
-  | .roAddr _ k =>
+  | .roAddr _ k | .fnAddr _ k =>
     inferPassFlat cfg sigs inHints ls (nv + 1) (env.insert nv (.ofKind (.scal .any))) hid k outAcc
-  | .callTable _ bs _ _ k =>
+  | .callTable _ bs _ _ k | .callInd _ bs _ k =>
     let rks := bs.map fun _ => some (.scal .any)
     inferPassFlat cfg sigs inHints ls (nv + bs.length) (insertOptRKinds env nv rks) hid k outAcc
   | .stackalloc _ _ ts body k =>
@@ -327,6 +327,22 @@ def kissatDefaultEntrySpecs : List EntryWrapperSpec := [
     sigExpr := "mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]" }
 ]
 
+private def fmtFmtKissat : Fmt → String
+  | .h => ".h"
+  | .s => ".s"
+  | .d => ".d"
+  | .q => ".q"
+
+private def fmtTyKissat : Ty → String
+  | .bool => ".bool"
+  | .bits n => s!".bits {n}"
+  | .float f => s!".float {fmtFmtKissat f}"
+  | .pair a b => s!".pair ({fmtTyKissat a}) ({fmtTyKissat b})"
+
+private def fmtTyListKissat (ts : List Ty) : String :=
+  "[" ++ String.intercalate ", " (ts.map fmtTyKissat) ++ "]"
+
+mutual
 private def fmtRKindKissat : RKind → String
   | .scal .any => "kScal"
   | .scal (.range lo hi s) => s!".scal (.range {lo} {hi} {s})"
@@ -349,6 +365,23 @@ private def fmtRKindKissat : RKind → String
   | .optHdr r o => s!".optHdr {r} {o}"
   | .optPtrOff r => s!".optPtrOff {r}"
   | .wrapLimit r => s!".wrapLimit {r}"
+  | .codePtr as bs aks rks =>
+    let a := fmtTyListKissat as
+    let b := fmtTyListKissat bs
+    let ak := String.intercalate ", " (fmtRKindKissatList aks)
+    let rk := String.intercalate ", " (fmtRKindKissatList rks)
+    s!".codePtr {a} {b} [{ak}] [{rk}]"
+  | .optCodePtr as bs aks rks =>
+    let a := fmtTyListKissat as
+    let b := fmtTyListKissat bs
+    let ak := String.intercalate ", " (fmtRKindKissatList aks)
+    let rk := String.intercalate ", " (fmtRKindKissatList rks)
+    s!".optCodePtr {a} {b} [{ak}] [{rk}]"
+
+private def fmtRKindKissatList : List RKind → List String
+  | [] => []
+  | k :: ks => fmtRKindKissat k :: fmtRKindKissatList ks
+end
 
 private def fmtRKindList (indent : String) (items : List String) (suffix : String) :
     List String := Id.run do

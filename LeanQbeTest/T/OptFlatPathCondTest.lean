@@ -47,7 +47,7 @@ def countJnz {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => 1 + countJnz t + countJnz e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group bs k => countJnzB bs + countJnz k
-  | .roAddr _ k | .callTable _ _ _ _ k => countJnz k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countJnz k
   | .stackalloc _ _ _ body k => countJnz body + countJnz k
 
 def countJnzB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Nat

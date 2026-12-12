@@ -299,11 +299,12 @@ public theorem encodeFlatFnListSized_valid (fns : List FlatFn) :
     (encodeFlatFnListSized fns).Valid :=
   byteChunkValid_finish (encodeFlatModuleChunk_valid fns [])
 
-/-- Canonical `encodeModuleToSizedBytes` produces a valid `SizedBytes` literal (with or without
-`.rodata`). -/
+/-- Canonical `encodeModuleToSizedBytes` produces a valid `SizedBytes` literal. -/
 public theorem encodeModuleToSizedBytes_valid (M : Module) :
-    (encodeModuleToSizedBytes M).Valid :=
-  byteChunkValid_finish (encodeFlatModuleChunk_valid _ _)
+    (encodeModuleToSizedBytes M).Valid := by
+  unfold encodeModuleToSizedBytes; split
+  · exact SizedBytes.ofList_valid []
+  · exact byteChunkValid_finish (encodeFlatModuleChunk_valid _ _)
 
 /-- Canonical `encodeLqb0FlatModule` produces a valid `SizedBytes` literal. -/
 public theorem encodeLqb0FlatModule_valid (fns : List FlatFn)
@@ -312,8 +313,10 @@ public theorem encodeLqb0FlatModule_valid (fns : List FlatFn)
     (byteChunkValid_append (byteChunkValid_ofBytes lqb0Magic) (encodeFlatModuleChunk_valid fns ro))
 
 /-- Canonical `encodeLqb0Module` produces a valid `SizedBytes` literal. -/
-public theorem encodeLqb0Module_valid (M : Module) : (encodeLqb0Module M).Valid :=
-  encodeLqb0FlatModule_valid _ _
+public theorem encodeLqb0Module_valid (M : Module) : (encodeLqb0Module M).Valid := by
+  unfold encodeLqb0Module; split
+  · exact SizedBytes.ofList_valid lqb0Magic
+  · exact encodeLqb0FlatModule_valid _ _
 
 /-- Exact decode roundtrip for `encodeFlatFnListSized`. -/
 public theorem decodeFlatBytes_encodeFlatFnListSized (fns : List FlatFn) :
@@ -374,8 +377,10 @@ public theorem encodeLqb0FlatModule_toList (fns : List FlatFn)
 /-- Exact byte-level relation: `encodeLqb0Module M` prepends `lqb0Magic` to
 `encodeModuleToSizedBytes M` (with or without `.rodata`). -/
 public theorem encodeLqb0Module_toList (M : Module) :
-    (encodeLqb0Module M).toList = lqb0Magic ++ (encodeModuleToSizedBytes M).toList :=
-  encodeLqb0FlatModule_toList (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
+    (encodeLqb0Module M).toList = lqb0Magic ++ (encodeModuleToSizedBytes M).toList := by
+  unfold encodeLqb0Module encodeModuleToSizedBytes; split
+  · simp [SizedBytes.toList_ofList]
+  · exact encodeLqb0FlatModule_toList (M.fns.map FlatFn.ofFn) (moduleRodataEntries M)
 
 /-- Decoding an `LQB0\x01`-framed `SizedBytes` matches decoding its raw `FlatModule` payload. -/
 public theorem decodeLqb0FlatBytes_eq_raw {prog raw : SizedBytes}

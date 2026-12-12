@@ -122,10 +122,40 @@ and a packed `PackedRodata` image. -/
     relocs
     emitTextSectionSym := true }
 
+/-- Fail-closed ELF64 `.rodata` input builder: rejects `packed` images containing `.fnPtr` /
+`.roPtr` relocations until `.data.rel.ro` ELF relocation emission is wired. -/
+def mkElf64InputWithRodataChecked (mach : ElfMach) (text : ByteArray) (textAlign : Nat)
+    (codeEnd : Nat) (labels : List ElfLabel) (relocs : List ElfReloc)
+    (packed : PackedRodata) (mapSyms : List ElfMapSym := [])
+    (exportSyms? : Option (List String) := none) : Except String Elf64Input :=
+  if !packed.relocs.isEmpty then
+    .error "mkElf64InputWithRodataChecked: relocatable .rodata (.fnPtr/.roPtr) is not supported"
+  else
+    .ok (mkElf64InputWithRodata mach text textAlign codeEnd labels relocs packed mapSyms
+      exportSyms?)
+
+theorem mkElf64InputWithRodataChecked_rejects_relocs (mach : ElfMach) (text : ByteArray)
+    (textAlign codeEnd : Nat) (labels : List ElfLabel) (relocs : List ElfReloc)
+    (packed : PackedRodata) (mapSyms : List ElfMapSym := [])
+    (exportSyms? : Option (List String) := none)
+    (h : (!packed.relocs.isEmpty) = true) :
+    (mkElf64InputWithRodataChecked mach text textAlign codeEnd labels relocs packed mapSyms
+      exportSyms?).isOk = false := by
+  unfold mkElf64InputWithRodataChecked; simp only [h, ↓reduceIte]; rfl
+
 /-- Run a lowering step and serialize the resulting `Elf64Input` to an ELF64 `ET_REL` object. -/
 def emitLoweredElf64 {α : Type} (lower : Except String α) (toInput : α → Elf64Input) :
     Except String ByteArray := do
   let lm ← lower
   serializeElf64 (toInput lm)
+
+/-- Fail-closed ELF64 `.o` emission with `.rodata`: rejects relocatable `.fnPtr`/`.roPtr` entries
+before lowering and serialization. -/
+def emitLoweredElf64WithRodata {α : Type} (lower : Except String α) (packed : PackedRodata)
+    (toInput : α → PackedRodata → Elf64Input) : Except String ByteArray := do
+  if !packed.relocs.isEmpty then
+    throw "emitLoweredElf64WithRodata: relocatable .rodata (.fnPtr/.roPtr) is not supported"
+  let lm ← lower
+  serializeElf64 (toInput lm packed)
 
 end LeanQbe.T.Asm

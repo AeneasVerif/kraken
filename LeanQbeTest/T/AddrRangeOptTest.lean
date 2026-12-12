@@ -48,7 +48,7 @@ def countLoopLets (inLoop : Bool) {rs : List Ty} : TFlat rs → Nat
   | .group bodies k =>
     let isLp := !(Licm.computeLoopMask bodies).isEmpty
     countLoopLetsB (inLoop || isLp) bodies + countLoopLets inLoop k
-  | .roAddr _ k | .callTable _ _ _ _ k => countLoopLets inLoop k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countLoopLets inLoop k
   | .stackalloc _ _ _ body k => countLoopLets inLoop body + countLoopLets inLoop k
 
 def countLoopLetsB (inLoop : Bool) {rs : List Ty} :
@@ -67,7 +67,7 @@ def countOuterLets {rs : List Ty} : TFlat rs → Nat
   | .jnz _ t e => countOuterLets t + countOuterLets e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => 0
   | .group _ k => countOuterLets k
-  | .roAddr _ k | .callTable _ _ _ _ k => countOuterLets k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countOuterLets k
   | .stackalloc _ _ _ body k => countOuterLets body + countOuterLets k
 end
 
@@ -85,7 +85,7 @@ def hasAndOrBool {rs : List Ty} : TFlat rs → Bool
   | .jnz _ t e => hasAndOrBool t || hasAndOrBool e
   | .jump _ _ | .ret _ | .exit _ _ | .hlt => false
   | .group bodies k => hasAndOrBoolB bodies || hasAndOrBool k
-  | .roAddr _ k | .callTable _ _ _ _ k => hasAndOrBool k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => hasAndOrBool k
   | .stackalloc _ _ _ body k => hasAndOrBool body || hasAndOrBool k
 
 def hasAndOrBoolB {rs : List Ty} : {sig : List (List Ty)} → TBlocks rs sig → Bool

@@ -265,7 +265,7 @@ def countUle64 {rs : List Ty} : TFlat rs → Nat
   | .exit _ _ => 0
   | .hlt => 0
   | .group bodies k => countBlocksUle64 bodies + countUle64 k
-  | .roAddr _ k | .callTable _ _ _ _ k => countUle64 k
+  | .roAddr _ k | .fnAddr _ k | .callTable _ _ _ _ k | .callInd _ _ _ k => countUle64 k
   | .stackalloc _ _ _ body k => countUle64 body + countUle64 k
 
 /-- Count `cmp .ule i64` ops across `TBlocks`. -/
