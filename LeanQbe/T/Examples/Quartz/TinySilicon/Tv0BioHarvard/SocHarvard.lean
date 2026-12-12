@@ -42,28 +42,26 @@ meta import LeanQbe.T.Native.Std3Guard
 Pure Tier-0 (`<= std3`, `0` `sorry`, `0` warnings, `#assert_std3` on every public theorem) top-level
 synthesizable Tiny Tapeout `4×2` SoC composing **ALL 10** formally verified 100% Pure-FF Quartz
 blocks in a **strictly acyclic single-call DAG** (each submodule called **EXACTLY ONCE**, zero
-duplicate datapath cones, zero constant-folded FFs, **`1,260` Pure-FFs = `151` Always-On + `1,109`
-clock-gated (`88.0%`) behind 1 `sg13g2_lgcp_1`**, zero padding, `0` latches) attached to 1 foundry
-`RM_IHPSG13_1P_256x32_c2_bm_bist` (`1 KB` Split I$/D$ + TCM) SRAM macro:
+duplicate datapath cones, zero constant-folded FFs, **`1,172` Pure-FFs = `155` Always-On + `1,017`
+clock-gated (`86.8%`) behind 1 `sg13g2_lgcp_1`**, zero padding, `0` latches) attached to 1 foundry
+`RM_IHPSG13_1P_256x32_c2_bm_bist` (`1 KB` Split I$/D-TCM) SRAM macro:
 1. `qRvcZcbDecomp` (`0` FFs): `RV32EC + Zcb` (all 11 extra compressed ops) `16 → 32` decompressor
 2. `qTv0CoreHarvard` (`541` FFs): single-funnel-shifter `RV32EMC + Zbb(18) + Zba(3) + Zbs(8) +
    Zbkb(5) + Zbkc(2) + Zicond(2) + Zifencei + BIO-Light + MRET + EBREAK + WFI + M-mode CSRs`
-3. `qFastMulDiv8Slim` (`110` FFs): constant-time **`8`-cycle** folded `32×4` carry-gated DPCSA
-   `MUL*`/`CLMUL*` + `32`-cycle restoring `DIV*`/`REM*` with single shared 36-bit datapath adder
-4. `qQspiHarvard` (`90` FFs): multi-word burst `0x03`/`0xEB` (`M=0xFF`, 4 dummy) + R6 4-cycle abort
+3. `qFastMulDiv32Slim` (`110` FFs): constant-time `32`-cycle folded `MUL*`/`CLMUL*`/`DIV*`/`REM*`
+4. `qQspiHarvard` (`89` FFs): multi-word burst `0x03`/`0xEB` (`M=0xFF`, 4 dummy) + R6 4-cycle abort
    + `rawSpiEn` SPI Modes `0–3` on `CS1#`/`CS2#`
-5. `qUartFifo12` (`89` FFs): 12-bit baud 8N1 UART + shift-reg `4×8` RX FIFO + internal
-   `TX→RX` loopback
-6. `qIrqSdtrigCtrl` (`80` FFs): Vectored IRQ + `Sdtrig` + RO `mcycle`/`misa`/`mimpid` + W1C
-   `wdtFired`/`safeguardTripped` (`0x7C0`) + `T3` `wdtLock` kill-switch
-7. `qPinmuxIoCfg` (`21` FFs): unified `IO_CFG` pinmux (`bootPort` `00`/`01`/`10` +
+5. `qUartFifo12` (`63` FFs): 12-bit baud 8N1 UART + `1×8` buffered RX + internal `TX→RX` loopback
+6. `qIrqSdtrigCtrl` (`47` FFs): Vectored IRQ (`20b` `mepcHi`, `3b` `mie`) + SW `EBREAK` + RO CSRs +
+   W1C `wdtFired`/`safeguardTripped` (`0x7C0`) + `T3` `wdtLock` kill-switch
+7. `qPinmuxIoCfg` (`21` FFs): unified `IO_CFG` pinmux (`bootPort` `00`/`01`/`10`/`11` +
    `T2`/`T4`/`ioLock`)
-8. `qICacheHarvard` (`110` FFs): unified `Split 1K` (`4×128B` I$ + `2×256B` D$ +
-   Next-Line Prefetcher
-   + zero-copy Posted PSRAM Store + frozen uncached bypass + foundry `IhpSram1pPinsOk`)
-9. `qTimerWdtOnly` (`67` FFs, **Always-On**): 32-bit cycle counter + sticky-locked windowed `T3` WDT
-10. `qWfePatAon` (`84` FFs, **Always-On**): WFE + single shared `24b/20b` recurring `deadlinewait`
-    + pin-edge/WDT/fault wake + centralized 2-FF `uiSync2`!
+8. `qICacheHarvard` (`68` FFs): unified `Split 1K` (`4×128B` I$ + `512 B` D-TCM + FastAddr SRAM
+   path + zero-copy Posted PSRAM Store + frozen uncached bypass + foundry `IhpSram1pPinsOk`)
+9. `qTimerWdtOnly` (`68` FFs, **Always-On**): pipelined `16b + 16b` 32-bit cycle counter + sticky
+   windowed `T3` WDT
+10. `qWfePatAon` (`87` FFs, **Always-On**): WFE + 3-FF `rstSync` + single shared `24b/20b` recurring
+    `deadlinewait` + pin-edge/WDT/fault wake + centralized 2-FF `uiSync2`!
 -/
 
 set_option autoImplicit false
@@ -94,7 +92,7 @@ open LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel
 
 public section
 
-/-! ## 1. Hardware Input, Output, & Dual-Bank State Schemas (`1,260` Pure-FFs, Zero Padding) -/
+/-! ## 1. Hardware Input, Output, & Dual-Bank State Schemas (`1,172` Pure-FFs, Zero Padding) -/
 
 -- Top-level input bundle (`50` bits): `18` Tiny Tapeout pads + `32` cut-blackbox SRAM `A_DOUT`.
 quartz_struct! Tv0HarvardSocIn where
@@ -145,29 +143,27 @@ end
 
 @[expose] public section
 
-/-- Full sequential state `QType` of **`TV0Bio-Harvard`** (`1,260` Pure-FFs, zero padding):
-- High `151` bits `[1259:1109]` = Always-On bank (`wfe` `84` + `timer` `67`, `clk`)
-- Low `1,109` bits `[1108:0]` = Clock-Gated bank (`88.0%`, clocked on `gclk` behind
+/-- Full sequential state `QType` of **`TV0Bio-Harvard`** (`1,172` Pure-FFs, zero padding):
+- High `155` bits `[1171:1017]` = Always-On bank (`wfe` `87` + `timer` `68`, `clk`)
+- Low `1,017` bits `[1016:0]` = Clock-Gated bank (`86.8%`, clocked on `gclk` behind
   `u_icg_main`). -/
 def tv0HarvardSocStateTy : QType :=
   .struct "Tv0HarvardSocState"
-    [ -- Always-On Bank (`151` FFs, bits `[1259:1109]`, clocked on `posedge clk`)
-      ("wfe",          WfePatState.qtype)          --  84 FFs
-    , ("timer",        TimerWdtOnlyState.qtype)    --  67 FFs
-      -- Clock-Gated Bank (`1,109` FFs, bits `[1108:0]`, clocked on `posedge gclk`)
+    [ -- Always-On Bank (`155` FFs, bits `[1171:1017]`, clocked on `posedge clk`)
+      ("wfe",          WfePatState.qtype)          --  87 FFs
+    , ("timer",        TimerWdtOnlyState.qtype)    --  68 FFs (pipelined 16b+16b cycleCnt + WDT)
+      -- Clock-Gated Bank (`1,017` FFs, bits `[1016:0]`, clocked on `posedge gclk`)
     , ("core",         tv0CoreStateTy)             -- 541 FFs
-    , ("mul",          MulDiv8State.qtype)         -- 110 FFs (`qFastMulDiv8Slim`, 8-cyc MUL/CLMUL)
-    , ("qspi",         QspiHarvardState.qtype)     --  90 FFs (burst + R6 abort + SPI Modes 0-3)
+    , ("mul",          MulDiv8State.qtype)         -- 110 FFs (`qFastMulDiv32Slim`)
+    , ("qspi",         QspiHarvardState.qtype)     --  89 FFs (burst + R6 abort + SPI Modes 0-3)
     , ("uart",         UartFifo12State.qtype)      --  63 FFs (1x8 buffered RX + loopback, R8)
-      --  51 FFs (Vectored IRQ + SW EBREAK + RO CSRs + W1C)
-    , ("irq",          IrqSdtrigState.qtype)
+    , ("irq",          IrqSdtrigState.qtype)       --  47 FFs (20b mepcHi, 3b mie, SW EBREAK, W1C)
     , ("pinmux",       PinmuxState.qtype)          --  21 FFs (T2/T4/ioLock)
-      --  68 FFs (4x128B I$ + 512B D-TCM + Posted Store, R6)
-    , ("icache",       ICacheHarvardState.qtype)
+    , ("icache",       ICacheHarvardState.qtype)   --  68 FFs (4x128B I$ + 512B D-TCM, FastAddr)
     , ("fsm",          .bits 3)                    --   3 FFs
     , ("irStrad",      .bool)                      --   1 FF
     , ("mmioOffQ",     .bits 4)                    --   4 FFs
-    , ("irWord",       .bits 32)                   --  32 FFs
+    , ("irWordHi",     .bits 30)                   --  30 FFs (`[31:2]`; `[1:0]={irValid,irValid}`)
     , ("irIsComp",     .bool)                      --   1 FF
     , ("irValid",      .bool)                      --   1 FF
     , ("uartBaud",     .bits 12)                   --  12 FFs
@@ -289,16 +285,16 @@ def qTv0BioHarvardSocBody {var fn}
     let qRawCs2 := st.qspiCfg[3]; let qRawCpol := st.qspiCfg[4]; let qRawCpha := st.qspiCfg[5]
     let icMode := st.cacheCfg[1:0]; let icFreeze := st.cacheCfg[2]
     let corePcFull := st.core.pcHi ++ 0#1
+    let timerCycleCnt := st.timer.cntHi ++ st.timer.cntLo
+    let irWordFull := st.irWordHi ++ (st.irValid ++ st.irValid)
     -- Registered UART status & BIO-Light `x20` quantum-wait stall predicate
     let uartRxValidPre := warmRstN && st.uart.cnt
     let uartTxReadyPre := warmRstN && (!st.uart.txBusy)
     let qwMsk := st.core.qwaitMsk
     let qwaitHold :=
       st.core.qwaitReq &&
-      ((qwMsk[0] && (st.timer.cycleCnt[3:0] != 0#4)) ||
-       (qwMsk[1] && (st.timer.cycleCnt[7:0] != 0#8)) ||
-       (qwMsk[2] && (!uartTxReadyPre)) ||
-       (qwMsk[3] && (!uartRxValidPre)))
+      ((qwMsk[0] && (st.timer.cntLo[3:0] != 0#4)) || (qwMsk[1] && (st.timer.cntLo[7:0] != 0#8)) ||
+       (qwMsk[2] && (!uartTxReadyPre)) || (qwMsk[3] && (!uartRxValidPre)))
     -- Registered QSPI state outputs (breaks QSPI <-> ICache combinational loop!)
     let qspiReadyPre     := warmRstN && (st.qspi.state == 0#4)
     let qspiDoneState    := warmRstN && (st.qspi.state == 6#4)
@@ -329,7 +325,7 @@ def qTv0BioHarvardSocBody {var fn}
       else mulSignedW
     -- Registered IRQ / CSR readback & pre-fetch trap evaluation (R5: SW EBREAK, no HW trigger)
     let effDbgEnPre := warmRstN && ((!st.timer.wdtLock) && st.irq.dbgEn)
-    let mepcPre     := (0#8 ++ st.irq.mepcHi) ++ 0#1
+    let mepcPre     := (0#11 ++ st.irq.mepcHi) ++ 0#1
     let pend2Pre := pinFaultIn && st.irq.mie[2]
     let pend1Pre := uartRxValidPre && st.irq.mie[1]
     let pend0Pre := st.wfe.wakeCause[0] && st.irq.mie[0]
@@ -343,7 +339,7 @@ def qTv0BioHarvardSocBody {var fn}
       else 0#3
     let preVecIdx := if st.irq.mtvecVect then preTrapCause else 0#3
     let preTrapTarget := (((0#11 ++ st.irq.mtvecBase) ++ (0#1 ++ preVecIdx)) ++ 0#2)
-    let csrA := st.irWord[31:20]
+    let csrA := irWordFull[31:20]
     let cIsMstatus := csrA == 0x300#12; let cIsMisa := csrA == 0x301#12
     let cIsMie := csrA == 0x304#12; let cIsMtvec := csrA == 0x305#12
     let cIsMepc := csrA == 0x341#12; let cIsMcause := csrA == 0x342#12
@@ -355,23 +351,22 @@ def qTv0BioHarvardSocBody {var fn}
       cIsMstatus || cIsMisa || cIsMie || cIsMtvec || cIsMepc || cIsMcause ||
       cIsMip || cIsTdata1 || cIsMcycle || cIsRoZeroId || cIsMimpid || cIsBringup
     let mipPre := (((0#1 ++ pend2Pre) ++ pend1Pre) ++ pend0Pre)
-    let csrNarrow24 :=
-      if cIsMstatus then ((((0#16 ++ st.irq.mstatusMpie) ++ 0#3) ++ st.irq.mstatusMie) ++ 0#3)
-      else if cIsMie then (0#20 ++ st.irq.mie)
-      else if cIsMtvec then (((0#3 ++ st.irq.mtvecBase) ++ 0#5) ++ st.irq.mtvecVect)
+    let csrNarrow21 :=
+      if cIsMstatus then ((((0#13 ++ st.irq.mstatusMpie) ++ 0#3) ++ st.irq.mstatusMie) ++ 0#3)
+      else if cIsMie then (0#18 ++ st.irq.mie)
+      else if cIsMtvec then ((st.irq.mtvecBase ++ 0#5) ++ st.irq.mtvecVect)
       else if cIsMepc then (st.irq.mepcHi ++ 0#1)
-      else if cIsMcause then (0#21 ++ st.irq.mcause)
-      else if cIsTdata1 then ((0#19 ++ effDbgEnPre) ++ 0#4)
-      else if cIsBringup then ((0#22 ++ st.irq.safeguardTripped) ++ st.irq.wdtFired)
-      else if cIsRoZeroId then 0#24
-      else (0#20 ++ mipPre)
+      else if cIsMcause then (0#18 ++ st.irq.mcause)
+      else if cIsTdata1 then ((0#16 ++ effDbgEnPre) ++ 0#4)
+      else if cIsBringup then ((0#19 ++ st.irq.safeguardTripped) ++ st.irq.wdtFired)
+      else if cIsRoZeroId then 0#21
+      else (0#17 ++ mipPre)
     let csrRdataPre :=
-      if cIsMcycle then st.timer.cycleCnt
+      if cIsMcycle then timerCycleCnt
       else if cIsMisa then 0x40001014#32
       else if cIsMimpid then 0x54563048#32
-      else (0#8 ++ csrNarrow24)
-    -- Registered MMIO readback mux (offset 1 = non-destructive UART status;
-    -- offset 8 = QSPI/cache cfg)
+      else (0#11 ++ csrNarrow21)
+    -- Registered MMIO readback mux (offset 1 = non-destructive UART; offset 8 = QSPI/cache cfg)
     let uartStatWord :=
       (((((0#20 ++ uartTxReadyPre) ++ (warmRstN && st.uart.rxOverrun)) ++ st.uart.cnt) ++
         uartRxValidPre) ++ st.uart.fifo0)
@@ -381,16 +376,16 @@ def qTv0BioHarvardSocBody {var fn}
     let qcCfgWord := ((0#23 ++ st.cacheCfg) ++ st.qspiCfg)
     let mmioRdata :=
       if (st.mmioOffQ == 0#4) || (st.mmioOffQ == 1#4) then uartStatWord
-      else if st.mmioOffQ == 2#4 then st.timer.cycleCnt
+      else if st.mmioOffQ == 2#4 then timerCycleCnt
       else if st.mmioOffQ == 4#4 then wfeStatWord
       else if st.mmioOffQ == 8#4 then qcCfgWord
       else if st.mmioOffQ == 9#4 then pinCfgRdata
       else if st.mmioOffQ == 10#4 then qspiRdataPre
       else 0#32
-    -- 4. Fast pre-decode on registered `st.irWord` (zero duplicate core!)
-    let irOpc := st.irWord[6:0]; let irF3 := st.irWord[14:12]; let irF7 := st.irWord[31:25]
+    -- 4. Fast pre-decode on registered `irWordFull` (zero duplicate core!)
+    let irOpc := irWordFull[6:0]; let irF3 := irWordFull[14:12]; let irF7 := irWordFull[31:25]
     let isLoadOp := irOpc == 3#7; let isStoreOp := irOpc == 35#7
-    let isWfiOp := st.irWord == 0x10500073#32
+    let isWfiOp := irWordFull == 0x10500073#32
     let isMulOp := (irOpc == 51#7) &&
       ((irF7 == 1#7) || ((irF7 == 5#7) && ((irF3 == 1#3) || (irF3 == 3#3))))
     let storeReadyPre := qspiReadyPre && (st.icache.ccState == 0#2)
@@ -422,9 +417,9 @@ def qTv0BioHarvardSocBody {var fn}
     let needStraddle := (!st.irStrad) && pcHalfSel && (!isHalfComp)
     -- 6. SUBMODULE #2 (`1×`): RV32EMC + Zbb/Zba/Zbs/Zbkb/Zbkc/Zicond + BIO-Light Core
     let coreIn : Tv0CoreHarvardIn.qtype :=
-      { rstN := warmRstN, en := coreCommit || fetchTrap, instr := st.irWord
+      { rstN := warmRstN, en := coreCommit || fetchTrap, instr := irWordFull
       , instrValid := st.irValid, isComp := st.irIsComp, rdata := loadData
-      , mulDivResult := mulResPre, bioIn := pinBioIn, cycleCnt := st.timer.cycleCnt
+      , mulDivResult := mulResPre, bioIn := pinBioIn, cycleCnt := timerCycleCnt
       , irqTake := fetchTrap, trapTarget := preTrapTarget, dbgEn := effDbgEnPre
       , mepc := mepcPre, csrKnown := csrKnownPre, csrRdata := csrRdataPre }
     let coreRes := $coreFn(st.core, coreIn); let coreOut := coreRes.2
@@ -506,9 +501,13 @@ def qTv0BioHarvardSocBody {var fn}
       , csrAddr := coreOut.csrAddr, csrWdata := coreOut.csrWdata : IrqSdtrigIn.qtype })
     let irqRawN := irqRes.1
     let coreRawN : tv0CoreStateTy := coreRes.1
-    -- 13. SUBMODULE #8 (`1×`): Unified Split-1K Cache/TCM + Flash `.rodata` + Posted PSRAM Store
+    -- 13. SUBMODULE #8 (`1×`): Unified Split-1K Cache/TCM + FastAddr (8b+11b split straddle inc)
+    let ifPcLo8 := corePcFull[9:2]
     let ifPcFetchWord :=
-      if st.irStrad then (corePcFull[20:2] + 1#19) else corePcFull[20:2]
+      if st.irStrad then
+        ((if ifPcLo8 == 0xFF#8 then (corePcFull[20:10] + 1#11) else corePcFull[20:10]) ++
+         (ifPcLo8 + 1#8))
+      else corePcFull[20:2]
     let dReqNow :=
       memPhase && (isDtcm || isPsram || isFlashRd) &&
       (coreOut.memIsLoad || (coreOut.memIsStore && (storeReadyPre || (isFastSt && fastStReadyPre))))
@@ -605,13 +604,13 @@ def qTv0BioHarvardSocBody {var fn}
       else if activeCpu && isExec && isLoadOp && isUnmapRd then 15#4
       else if activeCpu && isExec && isLoadOp && isMmio then mmioOff
       else st.mmioOffQ
-    let irWordRawN :=
-      if !warmRstN then 0#32
+    let irWordHiRawN :=
+      if !warmRstN then 0#30
       else if fetchWordReady then
-        if st.irStrad then (fetchWordSrc[15:0] ++ st.irWord[15:0])
-        else if needStraddle then (0#16 ++ fetchHalf)
-        else fetchedInstr
-      else st.irWord
+        if st.irStrad then (fetchWordSrc[15:0] ++ st.irWordHi[13:0])
+        else if needStraddle then (0#16 ++ fetchHalf[15:2])
+        else fetchedInstr[31:2]
+      else st.irWordHi
     let irIsCompRawN :=
       if !warmRstN then 0#1
       else if fetchWordReady then (if st.irStrad then 0#1 else isHalfComp)
@@ -635,10 +634,7 @@ def qTv0BioHarvardSocBody {var fn}
     let uioSync1RawN := if !rstN then 0#8 else inp.uio_in
     let uioSync2RawN := if !rstN then 0#8 else st.uioSync1
     -- 17. Dual-bank clock gating + async reset parity (`(!rstN) || clkEn`):
-    --     On `rst_n = 0`, physical `sg13g2_dfrbpq_1` async-clears ALL gated FFs to
-    --     `GATED_RESET_MASK`
-    --     even while `clkEn = 0`; on `rst_n = 1 && clkEn = 0` (3-cycle `rstSync`, WFE sleep,
-    --     tile deselect, HALT), the entire `1,023`-FF gated bank stutters bit-for-bit identically!
+    --     `1,017`-FF gated bank async-resets to `GATED_RESET_MASK` & stutters when `clkEn = 0`.
     let gatedUpd := (!rstN) || clkEn
     let stNext : tv0HarvardSocStateTy :=
       $(match useClkEnMux with
@@ -654,7 +650,7 @@ def qTv0BioHarvardSocBody {var fn}
           , fsm := if gatedUpd then fsmRawN else st.fsm
           , irStrad := if gatedUpd then irStradRawN else st.irStrad
           , mmioOffQ := if gatedUpd then mmioOffRawN else st.mmioOffQ
-          , irWord := if gatedUpd then irWordRawN else st.irWord
+          , irWordHi := if gatedUpd then irWordHiRawN else st.irWordHi
           , irIsComp := if gatedUpd then irIsCompRawN else st.irIsComp
           , irValid := if gatedUpd then irValidRawN else st.irValid
           , uartBaud := if gatedUpd then uartBaudRawN else st.uartBaud
@@ -667,7 +663,7 @@ def qTv0BioHarvardSocBody {var fn}
           { wfe := wfeN, timer := timerN, core := coreRawN, mul := mulRawN
           , qspi := qspiRawN, uart := uartRawN, irq := irqRawN, pinmux := pinmuxRawN
           , icache := icRawN, fsm := fsmRawN, irStrad := irStradRawN, mmioOffQ := mmioOffRawN
-          , irWord := irWordRawN, irIsComp := irIsCompRawN, irValid := irValidRawN
+          , irWordHi := irWordHiRawN, irIsComp := irIsCompRawN, irValid := irValidRawN
           , uartBaud := uartBaudRawN, uartLoopback := uartLbRawN, qspiCfg := qspiCfgRawN
           , cacheCfg := cacheCfgRawN, uioSync1 := uioSync1RawN
           , uioSync2 := uioSync2RawN : tv0HarvardSocStateTy }))
@@ -832,7 +828,7 @@ def emitTv0BioHarvardVerilog (target : IcgPdkTarget) (useAsyncRst : Bool := true
   let stateW := tv0HarvardSocStateTy.size
   let inW := Tv0HarvardSocIn.qtype.size
   let outW := Tv0HarvardSocOut.qtype.size
-  let gatedHi := 1023
+  let gatedHi := 1017
   let aonHiW := stateW - gatedHi
   let fullMask := tv0BioHarvardResetMask
   let mut parts : Array String := #[]
@@ -941,12 +937,12 @@ public section
 set_option maxRecDepth 4096 in
 theorem tv0BioHarvard_layout :
     Tv0HarvardSocIn.qtype.size = 50 ∧ Tv0HarvardSocIn.qtype.hasNoPadding = true ∧
-    tv0HarvardSocStateTy.size = 1177 ∧ tv0HarvardSocStateTy.hasNoPadding = true ∧
+    tv0HarvardSocStateTy.size = 1172 ∧ tv0HarvardSocStateTy.hasNoPadding = true ∧
     Tv0HarvardSocOut.qtype.size = 105 ∧ Tv0HarvardSocOut.qtype.hasNoPadding = true ∧
     Tv0HarvardBoundaryOut.qtype.size = 104 ∧ Tv0HarvardBoundaryOut.qtype.hasNoPadding = true ∧
-    structFieldBitRange tv0HarvardSocStateTy "wfe" = some (1090, 1177) ∧
-    structFieldBitRange tv0HarvardSocStateTy "timer" = some (1023, 1090) ∧
-    structFieldBitRange tv0HarvardSocStateTy "core" = some (482, 1023) :=
+    structFieldBitRange tv0HarvardSocStateTy "wfe" = some (1085, 1172) ∧
+    structFieldBitRange tv0HarvardSocStateTy "timer" = some (1017, 1085) ∧
+    structFieldBitRange tv0HarvardSocStateTy "core" = some (476, 1017) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 set_option maxRecDepth 16384 in
@@ -1347,7 +1343,7 @@ theorem tv0BioHarvard_sram_pins_ok (st : tv0HarvardSocStateTy.interp) (inp : Tv0
 
 /-- **Dual-Bank Clock-Gating Stutter (`<= std3`):** Outside reset (`rst_n = 1`), whenever
 `out.clk_en = 0#1` (3-cycle async reset sync, WFE sleep, tile deselect, or sticky HALT), the entire
-`1,023`-FF clock-gated bank freezes bit-for-bit identically while Always-On (`wfe`, `timer` = `154`
+`1,017`-FF clock-gated bank freezes bit-for-bit identically while Always-On (`wfe`, `timer` = `155`
 FFs) stays live! -/
 theorem tv0BioHarvard_gated_stutters_when_asleep (st : tv0HarvardSocStateTy.interp)
     (inp : Tv0HarvardSocIn) (hRst : inp.rst_n = 1#1)
