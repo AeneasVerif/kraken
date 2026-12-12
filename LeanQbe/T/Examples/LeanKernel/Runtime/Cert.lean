@@ -7,8 +7,6 @@ module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-public import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
-public import LeanQbe.T.Std.BigNum.LeanNat.Spec
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -23,13 +21,11 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Arena
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
-import LeanQbe.T.Std.BigNum.LeanNat.Proofs.Cert
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 import LeanQbe.T.Std.Alloc.Growable.Src.Header
-import LeanQbe.T.Std.BigNum.Spec
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -45,8 +41,6 @@ meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Std.Alloc.Growable.Src.Header
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-meta import LeanQbe.T.Std.BigNum.Src.BigInt
-meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
@@ -56,17 +50,18 @@ import Kraken.Separation
 /-!
 # Closed Whole-Module Certificate for `LK-2a` `LeanObj` Runtime & Containers (`Runtime/Cert.lean`)
 
-Assembles the closed whole-module soundness certificate for `lkRuntimeCertMod` (`160` acyclic
-C0/C++0 functions, `0` externs, `0` exits, `XPost := False`, `<= std3`, `0` ISA imports):
+Assembles the closed whole-module soundness certificate for `lkRuntimeCertMod` (`109` acyclic
+C0/C++0 functions, `0` externs, `0` exits, `XPost := False`, `<= std3`, `0` ISA imports,
+`0` `BiPool` / `LeanNat` dependencies):
 - `35` `C0MultiHeap` growable slab+buddy allocator functions (`c0MultiHeapCert`),
-- `52` `LeanNat` arbitrary-precision natural arithmetic & limb-bridge functions (`leanNatSegCert`),
 - `30` `LeanObj` core runtime functions: full 5-band sequential `lean.h` v4.37.0 RC semantics
   (persistent `0`, ST `[1, 2^31 - 1]` + freeze `LK_RC_STUCK_ST = 0x80010000u`, sticky-frozen
   `[2^31, LK_RC_STICKY]`, sticky-drop `(LK_RC_STICKY, LK_RC_STICKY_DROP]`, and active MT
   `[0xA0000001, 0xFFFFFFFF]`), two-zone `H_heap ∪ H_persist` iterative `del_stack` drop,
   composable `lk_rt_reserve_del_stack`, `lk_alloc_ctor`, `lk_ctor_set_tag`, and accessors,
-- `9` `LkMpz` (`24B`, `m_tag = 250`) <-> `LeanNat` bridge functions (`LK_MAX_SMALL_NAT = 2^63 - 1`,
-  allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble`),
+- `10` direct raw-limb `LkMpz` (`24B`, `m_tag = 250`) functions (`LK_MAX_SMALL_NAT = 2^63 - 1`,
+  zero-copy `lk_finish_mpz_limbs`, allocation-free aliasing-safe `lk_nat_beq`/`lk_nat_ble`,
+  direct raw-limb `lk_mpz_add_u64`/`lk_mpz_add_mpz`/`lk_nat_succ`/`lk_nat_add`),
 - `34` container & RAII functions: `6` `ObjectRef` (`object_ref` + `scoped_obj_ref`), `5` `LkU64Buf`
   (inline + heap spill/grow `lk_buf8_push`; C++0 templates `lean::buffer<T, N>` / `obj_buffer<N>`
   are execution-verified in `Lk2aLeanObjRuntimeTest`), `7` persistent `RbMap` (incl. `lk_rb_mk_node`
@@ -86,32 +81,19 @@ Exports:
 -/
 
 set_option autoImplicit false
+set_option Elab.async false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 
-open Std.ExtHashMap
-open LeanQbe.T
-open LeanQbe.T.FC
-open LeanQbe.T.FC.Index64
-open LeanQbe.T.Rep
-open LeanQbe.T.Native
-open LeanQbe.T.Std.Alloc.Spec
-open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
-open LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
-open LeanQbe.T.Std.BigNum
-open LeanQbe.T.Std.BigNum.Src.BigInt
-open LeanQbe.T.Std.BigNum.LeanNat
-open LeanQbe.T.Std.BigNum.LeanNat.Src
-open LeanQbe.T.Std.BigNum.LeanNat.Proofs
-open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
-open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
-open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
-open LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
-open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
-open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
+open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
+open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
+open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
@@ -846,9 +828,8 @@ public section
   , lk_sarray_elem_size, lk_string_size, lk_string_len ]
 
 @[expose] def lkMpzCert_fns : List Fn :=
-  [ lk_alloc_mpz_u64, lk_nat_from_u64, lk_nat_to_u64_sat
-  , lk_nat_to_ln, lk_ln_to_nat
-  , lk_nat_beq, lk_nat_ble, lk_nat_succ, lk_nat_add ]
+  [ lk_finish_mpz_limbs, lk_alloc_mpz_u64, lk_nat_from_u64, lk_nat_to_u64_sat
+  , lk_nat_beq, lk_nat_ble, lk_mpz_add_u64, lk_mpz_add_mpz, lk_nat_succ, lk_nat_add ]
 
 @[expose] def lkContainersCert_fns : List Fn :=
   [ lean__borrow_ref_const, lean__take_ref_by_val, lean__make_shared_ref
@@ -895,13 +876,14 @@ public section
   , ⟨"lk_string_len", [i64], [i64], lkStringLenSpec, false⟩ ]
 
 @[expose] def lkMpzCertSpecs : List SpecEntry :=
-  [ ⟨"lk_alloc_mpz_u64", [i64, i64], [i64], lkAllocMpzU64Spec, false⟩
+  [ ⟨"lk_finish_mpz_limbs", [i64, i64, i64], [i64], lkFinishMpzLimbsSpec, false⟩
+  , ⟨"lk_alloc_mpz_u64", [i64, i64], [i64], lkAllocMpzU64Spec, false⟩
   , ⟨"lk_nat_from_u64", [i64, i64], [i64], lkNatFromU64Spec, false⟩
   , ⟨"lk_nat_to_u64_sat", [i64], [i64], lkNatToU64SatSpec, false⟩
-  , ⟨"lk_nat_to_ln", [i64, i64], [i64], lkNatToLnSpec, false⟩
-  , ⟨"lk_ln_to_nat", [i64, i64, i64], [i64], lkLnToNatSpec, false⟩
   , ⟨"lk_nat_beq", [i64, i64, i64], [i64], lkNatBeqSpec, false⟩
   , ⟨"lk_nat_ble", [i64, i64, i64], [i64], lkNatBleSpec, false⟩
+  , ⟨"lk_mpz_add_u64", [i64, i64, i64], [i64], lkMpzAddU64Spec, false⟩
+  , ⟨"lk_mpz_add_mpz", [i64, i64, i64], [i64], lkMpzAddMpzSpec, false⟩
   , ⟨"lk_nat_succ", [i64, i64, i64], [i64], lkNatSuccSpec, false⟩
   , ⟨"lk_nat_add", [i64, i64, i64, i64], [i64], lkNatAddSpec, false⟩ ]
 
@@ -942,10 +924,10 @@ public section
   , ⟨"lk_rcache16_clear", [i64, i64], [], lkRcache16ClearSpec, false⟩ ]
 
 @[expose] def lkRuntimeCertSpecs : List SpecEntry :=
-  multiHeapSpecs ++ leanNatSpecs ++ lkLeanObjCertSpecs ++ lkMpzCertSpecs ++ lkContainersCertSpecs
+  multiHeapSpecs ++ lkLeanObjCertSpecs ++ lkMpzCertSpecs ++ lkContainersCertSpecs
 
 @[expose] def lkRuntimeCertMod : LeanQbe.T.Module :=
-  { fns := c0MultiHeapMod.fns ++ leanNatMod.fns ++
+  { fns := c0MultiHeapMod.fns ++
       lkLeanObjCert_fns ++ lkMpzCert_fns ++ lkContainersCert_fns
     externs := []
     exits := [] }
@@ -993,7 +975,7 @@ theorem lkRuntimeCertMod_checkAcyclicTrie : lkRuntimeCertMod.checkAcyclicTrie = 
 theorem lkRuntimeCertSpecs_sigs :
     lkRuntimeCertSpecs.map SpecEntry.sig = lkRuntimeCertMod.fns.map Fn.sig := by
   simp only [lkRuntimeCertSpecs, lkRuntimeCertMod, List.map_append]
-  rw [multiHeapSpecs_sigs, leanNatSpecs_sigs]
+  rw [multiHeapSpecs_sigs]
   rfl
 
 theorem lkRuntimeCertSpecs_nodup : (lkRuntimeCertSpecs.map SpecEntry.name).Nodup := by
@@ -1039,30 +1021,25 @@ theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCer
     ⟨⟨rfl, rfl, rfl⟩, lk_sarray_elem_size_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_string_size_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_string_len_wp Γ⟩, trivial⟩
 
-theorem lkMpzSegCert : SegCert (multiHeapSpecs ++ leanNatSpecs) lkMpzCert_fns lkMpzCertSpecs := by
-  intro Γ hDeps hOwn
-  obtain ⟨hMh, hLn⟩ := sat_append_split hDeps
-  have hBi : Γ.Sat biSpecs := sat_biSpecs_of_leanNatSpecs hLn
+theorem lkMpzSegCert : SegCert multiHeapSpecs lkMpzCert_fns lkMpzCertSpecs := by
+  intro Γ hMh hOwn
   have hMalloc := has_c0_mheap_malloc hMh.right
   have hFree := has_c0_mheap_free hMh.right
-  have hBiLen := has_bi_limb_len hBi
-  have hFromU64 := has_ln_from_u64 hLn
-  have hToU64 := has_ln_to_u64_sat hLn
-  have hFromLimbs := has_ln_from_le_limbs hLn
-  have hToLimbs := has_ln_to_le_limbs hLn
-  have hLnAdd := has_ln_add hLn
+  have hFinish : Γ.Has "lk_finish_mpz_limbs" lkFinishMpzLimbsSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
   have hAllocU64 : Γ.Has "lk_alloc_mpz_u64" lkAllocMpzU64Spec := has_of_sat_mem hOwn (by mem_spec)
-  have hToLn : Γ.Has "lk_nat_to_ln" lkNatToLnSpec := has_of_sat_mem hOwn (by mem_spec)
-  have hLnToNat : Γ.Has "lk_ln_to_nat" lkLnToNatSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hAddU64 : Γ.Has "lk_mpz_add_u64" lkMpzAddU64Spec := has_of_sat_mem hOwn (by mem_spec)
+  have hAddMpz : Γ.Has "lk_mpz_add_mpz" lkMpzAddMpzSpec := has_of_sat_mem hOwn (by mem_spec)
   simp only [TableImpl, lkMpzCert_fns, lkMpzCertSpecs]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_alloc_mpz_u64_wp Γ hMalloc hFree⟩,
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_finish_mpz_limbs_wp Γ hMalloc hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_mpz_u64_wp Γ hMalloc hFree⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_from_u64_wp Γ hAllocU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_to_u64_sat_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_nat_to_ln_wp Γ hFromU64 hFromLimbs⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_ln_to_nat_wp Γ hBiLen hToU64 hToLimbs hAllocU64 hMalloc hFree⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_beq_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_nat_ble_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_nat_succ_wp Γ hAllocU64 hToLn hLnAdd hLnToNat⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_nat_add_wp Γ hToLn hLnAdd hLnToNat⟩, trivial⟩
+    ⟨⟨rfl, rfl, rfl⟩, lk_mpz_add_u64_wp Γ hMalloc hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_mpz_add_mpz_wp Γ hMalloc hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_succ_wp Γ hAllocU64 hAddU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_add_wp Γ hAllocU64 hAddU64 hAddMpz⟩, trivial⟩
 
 theorem lkContainersSegCert :
     SegCert (multiHeapSpecs ++ lkLeanObjCertSpecs) lkContainersCert_fns lkContainersCertSpecs := by
@@ -1112,30 +1089,22 @@ theorem lkContainersSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_insert_wp Γ hSlot hInc hDec⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_clear_wp Γ hDec⟩, trivial⟩
 
-/-- Closed whole-module segment certificate for all `160` verified `LK-2a` runtime functions. -/
+/-- Closed whole-module segment certificate for all `109` verified `LK-2a` runtime functions. -/
 theorem lkRuntimeCert : SegCert [] lkRuntimeCertMod.fns lkRuntimeCertSpecs := by
   intro Γ _hDeps hOwn
   obtain ⟨hRest1, hCont⟩ := sat_append_split hOwn
-  obtain ⟨hRest2, hMpz⟩ := sat_append_split hRest1
-  obtain ⟨hMhLn, hObj⟩ := sat_append_split hRest2
-  obtain ⟨hMh, hLn⟩ := sat_append_split hMhLn
+  obtain ⟨hMhObj, hMpz⟩ := sat_append_split hRest1
+  obtain ⟨hMh, hObj⟩ := sat_append_split hMhObj
   have hMhImpl := c0MultiHeapCert Γ (Env.Sat.nil Γ) hMh
-  have hLnImpl := leanNatSegCert Γ (Env.Sat.nil Γ) hLn
   have hObjImpl := lkLeanObjSegCert Γ hMh hObj
-  have hMpzImpl := lkMpzSegCert Γ hMhLn hMpz
-  have hMhObj : Γ.Sat (multiHeapSpecs ++ lkLeanObjCertSpecs) :=
-    Env.Sat.append hMh hObj
+  have hMpzImpl := lkMpzSegCert Γ hMh hMpz
   have hContImpl := lkContainersSegCert Γ hMhObj hCont
   have hLenMh : c0MultiHeapMod.fns.length = multiHeapSpecs.length := by
     have h := congrArg List.length multiHeapSpecs_sigs
     simp only [List.length_map] at h; exact h.symm
-  have hLenLn : leanNatMod.fns.length = leanNatSpecs.length := by
-    have h := congrArg List.length leanNatSpecs_sigs
-    simp only [List.length_map] at h; exact h.symm
-  have h1 := tableImpl_append hLenMh hMhImpl hLnImpl
-  have h2 := tableImpl_append (by simp only [List.length_append, hLenMh, hLenLn]) h1 hObjImpl
-  have h3 := tableImpl_append (by simp only [List.length_append, hLenMh, hLenLn]; rfl) h2 hMpzImpl
-  exact tableImpl_append (by simp only [List.length_append, hLenMh, hLenLn]; rfl) h3 hContImpl
+  have h1 := tableImpl_append hLenMh hMhImpl hObjImpl
+  have h2 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h1 hMpzImpl
+  exact tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h2 hContImpl
 
 theorem lkRuntimeCertEnv_sat : lkRuntimeCertEnv.Sat lkRuntimeCertSpecs :=
   Env.Sat.ofTable_self lkRuntimeCertSpecs_nodup
@@ -1154,8 +1123,8 @@ theorem lkRuntimeCertMod_allFns_wf : AllFns Fn.Wf lkRuntimeCertMod.fns := by
       lk_sarray_elem_size_wf, lk_string_size_wf, lk_string_len_wf, trivial⟩
   have hMpzWf : AllFns Fn.Wf lkMpzCert_fns := by
     simp only [AllFns, lkMpzCert_fns]
-    exact ⟨lk_alloc_mpz_u64_wf, lk_nat_from_u64_wf, lk_nat_to_u64_sat_wf,
-      lk_nat_to_ln_wf, lk_ln_to_nat_wf, lk_nat_beq_wf, lk_nat_ble_wf,
+    exact ⟨lk_finish_mpz_limbs_wf, lk_alloc_mpz_u64_wf, lk_nat_from_u64_wf, lk_nat_to_u64_sat_wf,
+      lk_nat_beq_wf, lk_nat_ble_wf, lk_mpz_add_u64_wf, lk_mpz_add_mpz_wf,
       lk_nat_succ_wf, lk_nat_add_wf, trivial⟩
   have hContWf : AllFns Fn.Wf lkContainersCert_fns := by
     simp only [AllFns, lkContainersCert_fns]
@@ -1169,14 +1138,14 @@ theorem lkRuntimeCertMod_allFns_wf : AllFns Fn.Wf lkRuntimeCertMod.fns := by
       lk_pset_init_wf, lk_pset_destroy_wf, lk_pset_clear_wf, lk_pset_contains_wf,
       lk_rcache16_init_wf, lk_rcache16_slot_wf, lk_rcache16_lookup_wf,
       lk_rcache16_insert_wf, lk_rcache16_clear_wf, trivial⟩
-  exact allFns_append (allFns_append (allFns_append (allFns_append
-    c0MultiHeapMod_allFns_wf leanNatMod_allFns_wf) hObjWf) hMpzWf) hContWf
+  exact allFns_append (allFns_append (allFns_append
+    c0MultiHeapMod_allFns_wf hObjWf) hMpzWf) hContWf
 
 theorem lkRuntimeCertMod_tableImpl :
     TableImpl lkRuntimeCertEnv lkRuntimeCertMod.fns lkRuntimeCertSpecs :=
   lkRuntimeCert lkRuntimeCertEnv (Env.Sat.nil lkRuntimeCertEnv) lkRuntimeCertEnv_sat
 
-/-- Closed whole-module soundness proof for `lkRuntimeCertMod` (`160` acyclic fns). -/
+/-- Closed whole-module soundness proof for `lkRuntimeCertMod` (`109` acyclic fns). -/
 theorem lkRuntimeCertMod_moduleOk : ModuleOk lkRuntimeCertEnv lkRuntimeCertMod :=
   ModuleOk.ofCanonicalTrie lkRuntimeCertMod_checkAcyclicTrie lkRuntimeCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkRuntimeCertSpecs_sigs
@@ -1196,27 +1165,25 @@ end
 
 private theorem env_sat_all :
     lkRuntimeCertEnv.Sat multiHeapSpecs ∧
-    lkRuntimeCertEnv.Sat leanNatSpecs ∧
     lkRuntimeCertEnv.Sat lkLeanObjCertSpecs ∧
     lkRuntimeCertEnv.Sat lkMpzCertSpecs ∧
     lkRuntimeCertEnv.Sat lkContainersCertSpecs := by
   obtain ⟨h1, hCont⟩ := sat_append_split lkRuntimeCertEnv_sat
   obtain ⟨h2, hMpz⟩ := sat_append_split h1
-  obtain ⟨h3, hObj⟩ := sat_append_split h2
-  obtain ⟨hMh, hLn⟩ := sat_append_split h3
-  exact ⟨hMh, hLn, hObj, hMpz, hCont⟩
+  obtain ⟨hMh, hObj⟩ := sat_append_split h2
+  exact ⟨hMh, hObj, hMpz, hCont⟩
 
 private theorem env_has_obj {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkLeanObjCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.1 h
+  has_of_sat_mem env_sat_all.2.1 h
 
 private theorem env_has_mpz {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkMpzCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.2.1 h
+  has_of_sat_mem env_sat_all.2.2.1 h
 
 private theorem env_has_cont {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkContainersCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.2.2 h
+  has_of_sat_mem env_sat_all.2.2.2 h
 
 local macro "mem_spec" : tactic =>
   `(tactic| (dsimp only [lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs]
@@ -1284,6 +1251,16 @@ theorem lk_alloc_ctor_sound :
     ∀ xs m Q X, lkAllocCtorSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_alloc_ctor.body xs m Q X :=
   lk_alloc_ctor_wp lkRuntimeCertEnv (has_c0_mheap_malloc env_sat_all.1.right)
 
+theorem lk_finish_mpz_limbs_sound :
+    ∀ xs m Q X, lkFinishMpzLimbsSpec xs m Q X →
+      Func.wp lkRuntimeCertEnv lk_finish_mpz_limbs.body xs m Q X :=
+  lk_finish_mpz_limbs_wp lkRuntimeCertEnv (has_c0_mheap_malloc env_sat_all.1.right)
+    (has_c0_mheap_free env_sat_all.1.right)
+theorem lk_alloc_mpz_u64_sound :
+    ∀ xs m Q X, lkAllocMpzU64Spec xs m Q X →
+      Func.wp lkRuntimeCertEnv lk_alloc_mpz_u64.body xs m Q X :=
+  lk_alloc_mpz_u64_wp lkRuntimeCertEnv (has_c0_mheap_malloc env_sat_all.1.right)
+    (has_c0_mheap_free env_sat_all.1.right)
 theorem lk_nat_from_u64_sound :
     ∀ xs m Q X, lkNatFromU64Spec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_nat_from_u64.body xs m Q X :=
@@ -1292,30 +1269,28 @@ theorem lk_nat_to_u64_sat_sound :
     ∀ xs m Q X, lkNatToU64SatSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_nat_to_u64_sat.body xs m Q X :=
   lk_nat_to_u64_sat_wp lkRuntimeCertEnv
-theorem lk_nat_to_ln_sound :
-    ∀ xs m Q X, lkNatToLnSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_nat_to_ln.body xs m Q X :=
-  lk_nat_to_ln_wp lkRuntimeCertEnv
-    (has_ln_from_u64 env_sat_all.2.1) (has_ln_from_le_limbs env_sat_all.2.1)
-theorem lk_ln_to_nat_sound :
-    ∀ xs m Q X, lkLnToNatSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_ln_to_nat.body xs m Q X :=
-  lk_ln_to_nat_wp lkRuntimeCertEnv
-    (has_bi_limb_len (sat_biSpecs_of_leanNatSpecs env_sat_all.2.1))
-    (has_ln_to_u64_sat env_sat_all.2.1) (has_ln_to_le_limbs env_sat_all.2.1)
-    (env_has_mpz (by mem_spec)) (has_c0_mheap_malloc env_sat_all.1.right)
-    (has_c0_mheap_free env_sat_all.1.right)
 theorem lk_nat_beq_sound :
     ∀ xs m Q X, lkNatBeqSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_nat_beq.body xs m Q X :=
   lk_nat_beq_wp lkRuntimeCertEnv
 theorem lk_nat_ble_sound :
     ∀ xs m Q X, lkNatBleSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_nat_ble.body xs m Q X :=
   lk_nat_ble_wp lkRuntimeCertEnv
+theorem lk_mpz_add_u64_sound :
+    ∀ xs m Q X, lkMpzAddU64Spec xs m Q X →
+      Func.wp lkRuntimeCertEnv lk_mpz_add_u64.body xs m Q X :=
+  lk_mpz_add_u64_wp lkRuntimeCertEnv (has_c0_mheap_malloc env_sat_all.1.right)
+    (env_has_mpz (by mem_spec))
+theorem lk_mpz_add_mpz_sound :
+    ∀ xs m Q X, lkMpzAddMpzSpec xs m Q X →
+      Func.wp lkRuntimeCertEnv lk_mpz_add_mpz.body xs m Q X :=
+  lk_mpz_add_mpz_wp lkRuntimeCertEnv (has_c0_mheap_malloc env_sat_all.1.right)
+    (env_has_mpz (by mem_spec))
 theorem lk_nat_succ_sound :
     ∀ xs m Q X, lkNatSuccSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_nat_succ.body xs m Q X :=
   lk_nat_succ_wp lkRuntimeCertEnv (env_has_mpz (by mem_spec)) (env_has_mpz (by mem_spec))
-    (has_ln_add env_sat_all.2.1) (env_has_mpz (by mem_spec))
 theorem lk_nat_add_sound :
     ∀ xs m Q X, lkNatAddSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_nat_add.body xs m Q X :=
-  lk_nat_add_wp lkRuntimeCertEnv (env_has_mpz (by mem_spec)) (has_ln_add env_sat_all.2.1)
+  lk_nat_add_wp lkRuntimeCertEnv (env_has_mpz (by mem_spec)) (env_has_mpz (by mem_spec))
     (env_has_mpz (by mem_spec))
 
 theorem lk_objref_copy_roundtrip_sound :
@@ -1560,7 +1535,6 @@ public section
 
 lk_c0! lk2aNatDrv "
 #include \"c0_growable_alloc.h\"
-#include \"c0_std_bignum.h\"
 #include \"lk_lean_obj.h\"
 #include \"lk_hash_map.h\"
 
@@ -1571,11 +1545,10 @@ extern u32 lk_is_exclusive_obj(u64 o); extern u32 lk_is_shared(u64 o);
 extern u32 lk_is_mt_or_sticky(u64 o); extern u32 lk_sarray_elem_size(u64 o);
 extern void lk_inc_n(u64 o, u64 n); extern void lk_inc(u64 o);
 extern void lk_dec_ref_inline(u64 o);
-extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
-extern u64 ln_to_u64_sat(BiPool *pool, u64 a); extern u64 lk_box(u64 n);
-extern u64 lk_nat_to_u64_sat(u64 o); extern u64 lk_nat_to_ln(BiPool *pool, u64 o);
-extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
+extern u64 lk_box(u64 n);
+extern u64 lk_nat_to_u64_sat(u64 o);
+extern u64 lk_nat_beq(void *pool, u64 a, u64 b);
+extern u64 lk_nat_ble(void *pool, u64 a, u64 b);
 extern u64 lk_rb_empty(void); extern u32 lk_rb_is_empty(u64 t);
 extern u64 lk_rcache16_slot(u64 key); extern void lk_rcache16_init(LkReplaceCache16 *c);
 extern u64 lk_rcache16_lookup(LkReplaceCache16 *c, u64 key);
@@ -1611,26 +1584,31 @@ u64 lk2a_rc_bands_native(u64 arena) {
 }
 
 u64 lk2a_bridge_cont_native(u64 arena) {
-  BiPool *pool = (BiPool *)arena;
-  u64 *buf = (u64 *)(arena + 40ULL);
-  if (bi_pool_init(pool, buf, 16ULL, 6ULL) != 1ULL) { return 0ULL; }
+  void *pool = (void *)0;
   u64 o = lk_box(0x7FFFFFFFFFFFFFFFULL);
   if (lk_nat_to_u64_sat(o) != 0x7FFFFFFFFFFFFFFFULL) { return 0ULL; }
-  u64 h = lk_nat_to_ln(pool, o);
-  if (ln_to_u64_sat(pool, h) != 0x7FFFFFFFFFFFFFFFULL) { return 0ULL; }
+  u64 mp2 = arena + 32ULL + (arena & 1ULL);
+  u64 *limbs2 = (u64 *)(arena + 64ULL);
+  *(u64 *)mp2 = 1ULL | (24ULL << 32ULL) | (250ULL << 56ULL);
+  ((LkMpz *)mp2)->mp_alloc = 2;
+  ((LkMpz *)mp2)->mp_size = 2;
+  ((LkMpz *)mp2)->mp_d = limbs2;
+  *(u64 *)(arena + 64ULL) = 7ULL;
+  *(u64 *)(arena + 72ULL) = 1ULL;
   u64 mp = arena + 176ULL + (arena & 1ULL);
   u64 *limbs = (u64 *)(arena + 208ULL);
   *(u64 *)mp = 1ULL | (24ULL << 32ULL) | (250ULL << 56ULL);
   ((LkMpz *)mp)->mp_alloc = 1;
   ((LkMpz *)mp)->mp_size = 1;
   ((LkMpz *)mp)->mp_d = limbs;
-  limbs[0] = 0x8000000000000000ULL;
+  *(u64 *)(arena + 208ULL) = 0x8000000000000000ULL;
   if (lk_nat_beq(pool, mp, mp) != 1ULL) { return 0ULL; }
   if (lk_nat_ble(pool, o, mp) != 1ULL) { return 0ULL; }
   if (lk_nat_ble(pool, mp, o) != 0ULL) { return 0ULL; }
   if (lk_nat_to_u64_sat(mp) != 0x8000000000000000ULL) { return 0ULL; }
-  u64 h2 = lk_nat_to_ln(pool, mp);
-  if (ln_to_u64_sat(pool, h2) != 0x8000000000000000ULL) { return 0ULL; }
+  if (lk_nat_to_u64_sat(mp2) != 0xFFFFFFFFFFFFFFFFULL) { return 0ULL; }
+  if (lk_nat_beq(pool, mp, mp2) != 0ULL) { return 0ULL; }
+  if (lk_nat_ble(pool, mp, mp2) != 1ULL) { return 0ULL; }
   u64 t = lk_rb_empty();
   u64 emp = (u64)lk_rb_is_empty(t);
   LkReplaceCache16 *rc = (LkReplaceCache16 *)(arena + 256ULL);
@@ -1653,14 +1631,12 @@ u64 lk2a_bridge_cont_native(u64 arena) {
 /-- `13`-fn closed native module for all 5 RC bands (incl. active MT) & `LkSArray` mask. -/
 @[expose] def lk2aRcNativeMod : LeanQbe.T.Module :=
   { fns := lk2aRcSubFns ++ [lk2a_rc_bands_native], externs := [], exits := [] }
-/-- `19`-fn certified runtime subset for the native `LkMpz` bridge & containers driver. -/
+/-- `10`-fn certified runtime subset for the direct-limb `LkMpz` & containers native driver. -/
 @[expose] def lk2aBridgeSubFns : List Fn :=
-  [ LeanQbe.T.LeanLCNF.bn_trim, LeanQbe.T.LeanLCNF.bn_copy, bi_pool_init, bi_from_mag1
-  , bi_pack_limbs, ln_from_u64, ln_to_u64_sat, ln_from_le_limbs, lk_box, lk_nat_to_u64_sat
-  , lk_nat_to_ln, lk_nat_beq, lk_nat_ble, lk_rb_empty, lk_rb_is_empty
+  [ lk_box, lk_nat_to_u64_sat, lk_nat_beq, lk_nat_ble, lk_rb_empty, lk_rb_is_empty
   , lk_hash_u64, lk_rcache16_slot, lk_rcache16_init, lk_rcache16_lookup ]
-/-- `20`-fn closed native module for `2^63-1`/`2^63` `LkMpz` bridge, aliasing `beq`/`ble`,
-`RbMap`, & `LkReplaceCache16`. -/
+/-- `11`-fn closed native module for `2^63-1`/`2^63`/`2^64+7` direct-limb `LkMpz`, aliasing
+`beq`/`ble` (`pool = NULL`), `RbMap`, & `LkReplaceCache16`. -/
 @[expose] def lk2aBridgeNativeMod : LeanQbe.T.Module :=
   { fns := lk2aBridgeSubFns ++ [lk2a_bridge_cont_native], externs := [], exits := [] }
 /-- Expected bitmask from `lk2a_rc_bands_native` (bits `0..15` = `0x45DB`, bits `16..17` = MT). -/
@@ -1680,7 +1656,7 @@ end
 
 #guard lk2aRcNativeMod.fns.length == 13
 #guard lk2aRcNativeMod.checkAcyclic == true
-#guard lk2aBridgeNativeMod.fns.length == 20
+#guard lk2aBridgeNativeMod.fns.length == 11
 #guard lk2aBridgeNativeMod.checkAcyclic == true
 
 private theorem moduleOk_of_lkRuntimeCert_subset_drv {subFns : List Fn} {drv : Fn}
@@ -2069,11 +2045,8 @@ private theorem lk2a_rc_bands_native_wp (Γ : Env)
                                                 sym => fsteps
 
 private theorem lk2a_bridge_cont_native_wp (Γ : Env)
-    (hPoolInit : Γ.Has "bi_pool_init" biPoolInitSpec)
-    (hLnToU64 : Γ.Has "ln_to_u64_sat" lnToU64SatSpec)
     (hBox : Γ.Has "lk_box" lkBoxSpec)
     (hNatToU64 : Γ.Has "lk_nat_to_u64_sat" lkNatToU64SatSpec)
-    (hNatToLn : Γ.Has "lk_nat_to_ln" lkNatToLnSpec)
     (hNatBeq : Γ.Has "lk_nat_beq" lkNatBeqSpec)
     (hNatBle : Γ.Has "lk_nat_ble" lkNatBleSpec)
     (hRbEmpty : Γ.Has "lk_rb_empty" lkRbEmptySpec)
@@ -2084,272 +2057,301 @@ private theorem lk2a_bridge_cont_native_wp (Γ : Env)
     ∀ xs m Q X, bridgeDrvSpec xs m Q X → Func.wp Γ lk2a_bridge_cont_native.body xs m Q X := by
   dsimp [lk2a_bridge_cont_native]
   rintro ⟨arena, ⟨⟩⟩ m Q X ⟨R, hfit, hm, hQ⟩
+  let mp2 := arena + 32#64 + (arena &&& 1#64)
   let mp := arena + 176#64 + (arena &&& 1#64)
+  have hmp2_ns : ¬(mp2 = 0#64 ∨ isTaggedScalar mp2 = true) :=
+    aligned_nskip arena 32#64 (by decide) (by decide)
+      (by rw [show (32#64 : BitVec 64).toNat = 32 from rfl]; omega)
+  have hmp2_sc : isTaggedScalar mp2 = false := Bool.eq_false_iff.mpr fun h => hmp2_ns (Or.inr h)
   have hmp_ns : ¬(mp = 0#64 ∨ isTaggedScalar mp = true) :=
     aligned_nskip arena 176#64 (by decide) (by decide)
       (by rw [show (176#64 : BitVec 64).toNat = 176 from rfl]; omega)
-  have hmp_sc : isTaggedScalar mp = false :=
-    Bool.eq_false_iff.mpr fun h => hmp_ns (Or.inr h)
+  have hmp_sc : isTaggedScalar mp = false := Bool.eq_false_iff.mpr fun h => hmp_ns (Or.inr h)
+  have hlim2_ne0 : arena + 64#64 ≠ 0#64 := by
+    intro hz; have h1 := congrArg BitVec.toNat hz
+    rw [BitVec.toNat_add, show (64#64 : BitVec 64).toNat = 64 from rfl,
+      Nat.mod_eq_of_lt (by omega), show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
   have hlim_ne0 : arena + 208#64 ≠ 0#64 := by
     intro hz; have h1 := congrArg BitVec.toNat hz
     rw [BitVec.toNat_add, show (208#64 : BitVec 64).toNat = 208 from rfl,
       Nat.mod_eq_of_lt (by omega), show (0#64 : BitVec 64).toNat = 0 from rfl] at h1; omega
-  have hprep : ∃ (p0 p1 p2 p3 p4 : BitVec 64) (ws ks0 vs0 : List (BitVec 64))
-      (mh0 md0 ml0 : BitVec 64) (ma0 ms0 : BitVec 32) (Rslack : Mem 64 → Prop),
-      ws.length = 16 ∧ ks0.length = 16 ∧ vs0.length = 16 ∧
-      (cell64 arena p0 ⋆ cell64 (arena + 8#64) p1 ⋆ cell64 (arena + 16#64) p2 ⋆
-       cell64 (arena + 24#64) p3 ⋆ cell64 (arena + 32#64) p4 ⋆ array64 (arena + 40#64) ws ⋆
+  have hprep : ∃ (ks0 vs0 : List (BitVec 64))
+      (mh2 md2 ml20 ml21 mh0 md0 ml0 : BitVec 64) (ma2 ms2 ma0 ms0 : BitVec 32)
+      (Rslack : Mem 64 → Prop),
+      ks0.length = 16 ∧ vs0.length = 16 ∧
+      (cell64 mp2 mh2 ⋆ cell (t := i32) (mp2 + 8#64) ma2 ⋆ cell (t := i32) (mp2 + 12#64) ms2 ⋆
+       cell64 (mp2 + 16#64) md2 ⋆ cell64 (arena + 64#64) ml20 ⋆ cell64 (arena + 72#64) ml21 ⋆
        cell64 mp mh0 ⋆ cell (t := i32) (mp + 8#64) ma0 ⋆ cell (t := i32) (mp + 12#64) ms0 ⋆
        cell64 (mp + 16#64) md0 ⋆ cell64 (arena + 208#64) ml0 ⋆
        array64 (arena + 256#64) ks0 ⋆ array64 (arena + 256#64 + 128#64) vs0 ⋆ Rslack) m := by
     have hm0 : (region arena 512 ⋆ R) m := hm
-    rw [show (512 : Nat) = 168 + (8 + (25 + (7 + (8 + (40 + (128 + 128)))))) from rfl,
+    rw [show (512 : Nat) =
+          32 + (25 + (7 + (8 + (8 + (96 + (25 + (7 + (8 + (40 + (128 + 128)))))))))) from rfl,
       region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
       region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
-      region_split_at' (by decide)] at hm0
-    have ha176 : arena + BitVec.ofNat 64 168 + BitVec.ofNat 64 8 = arena + 176#64 := by bv_omega
+      region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
+      region_split_at' (by decide), region_split_at' (by decide)] at hm0
+    have ha32 : arena + BitVec.ofNat 64 32 = arena + 32#64 := rfl
+    have ha64 : arena + 32#64 + BitVec.ofNat 64 25 + BitVec.ofNat 64 7 = arena + 64#64 := by
+      bv_omega
+    have ha72 : arena + 64#64 + BitVec.ofNat 64 8 = arena + 72#64 := by bv_omega
+    have ha176 : arena + 72#64 + BitVec.ofNat 64 8 + BitVec.ofNat 64 96 = arena + 176#64 := by
+      bv_omega
     have ha208 : arena + 176#64 + BitVec.ofNat 64 25 + BitVec.ofNat 64 7 = arena + 208#64 := by
       bv_omega
     have ha256 : arena + 208#64 + BitVec.ofNat 64 8 + BitVec.ofNat 64 40 = arena + 256#64 := by
       bv_omega
-    rw [ha176, ha208, ha256] at hm0
-    have h1 : (region (arena + 176#64) 25 ⋆ (region arena (8 * 21) ⋆
-        (region (arena + 208#64) 8 ⋆ (region (arena + 256#64) (8 * 16) ⋆
-        (region (arena + 256#64 + 128#64) (8 * 16) ⋆
-        (region (arena + BitVec.ofNat 64 168) 8 ⋆
-         region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
-         region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R)))))) m := by framecalc using hm0
+    rw [ha32, ha64, ha72, ha176, ha208, ha256] at hm0
+    let rMp2Pad : Mem 64 → Prop :=
+      region (if (arena &&& 1#64) = 0#64 then arena + 32#64 + BitVec.ofNat 64 24
+              else arena + 32#64) 1
     let rMpPad : Mem 64 → Prop :=
       region (if (arena &&& 1#64) = 0#64 then arena + 176#64 + BitVec.ofNat 64 24
               else arena + 176#64) 1
-    have h2 : ((region mp 24 ⋆ rMpPad) ⋆ (region arena (8 * 21) ⋆ (region (arena + 208#64) 8 ⋆
-        (region (arena + 256#64) (8 * 16) ⋆ (region (arena + 256#64 + 128#64) (8 * 16) ⋆
-        (region (arena + BitVec.ofNat 64 168) 8 ⋆
+    have h1 : (region (arena + 32#64) 25 ⋆ (region (arena + 176#64) 25 ⋆
+        (region (arena + 64#64) 8 ⋆ region (arena + 72#64) 8 ⋆ region (arena + 208#64) 8 ⋆
+         region (arena + 256#64) (8 * 16) ⋆ region (arena + 256#64 + 128#64) (8 * 16) ⋆
+         region arena 32 ⋆ region (arena + 32#64 + BitVec.ofNat 64 25) 7 ⋆
+         region (arena + 72#64 + BitVec.ofNat 64 8) 96 ⋆
          region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
-         region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R)))))) m :=
+         region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R))) m := by framecalc using hm0
+    have h1a : ((region mp2 24 ⋆ rMp2Pad) ⋆ (region (arena + 176#64) 25 ⋆
+        (region (arena + 64#64) 8 ⋆ region (arena + 72#64) 8 ⋆ region (arena + 208#64) 8 ⋆
+         region (arena + 256#64) (8 * 16) ⋆ region (arena + 256#64 + 128#64) (8 * 16) ⋆
+         region arena 32 ⋆ region (arena + 32#64 + BitVec.ofNat 64 25) 7 ⋆
+         region (arena + 72#64 + BitVec.ofNat 64 8) 96 ⋆
+         region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
+         region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R))) m :=
+      sep_mono (P' := region mp2 24 ⋆ rMp2Pad)
+        (fun _ hx => align_region_even arena 32#64 24 (by decide) hx) h1
+    let Rpad : Mem 64 → Prop := rMp2Pad ⋆ rMpPad ⋆ region arena 32 ⋆
+      region (arena + 32#64 + BitVec.ofNat 64 25) 7 ⋆
+      region (arena + 72#64 + BitVec.ofNat 64 8) 96 ⋆
+      region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
+      region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R
+    have h2 : ((region mp 24 ⋆ rMpPad) ⋆ (region mp2 24 ⋆ rMp2Pad ⋆
+        region (arena + 64#64) 8 ⋆ region (arena + 72#64) 8 ⋆ region (arena + 208#64) 8 ⋆
+        region (arena + 256#64) (8 * 16) ⋆ region (arena + 256#64 + 128#64) (8 * 16) ⋆
+        region arena 32 ⋆ region (arena + 32#64 + BitVec.ofNat 64 25) 7 ⋆
+        region (arena + 72#64 + BitVec.ofNat 64 8) 96 ⋆
+        region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
+        region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R)) m :=
       sep_mono (P' := region mp 24 ⋆ rMpPad)
-        (fun _ hx => align_region_even arena 176#64 24 (by decide) hx) h1
+        (fun _ hx => align_region_even arena 176#64 24 (by decide) hx)
+        (by framecalc using h1a)
+    have hmp2Split : region mp2 24 = (region mp2 8 ⋆ (region (mp2 + 8#64) 4 ⋆
+        (region (mp2 + 12#64) 4 ⋆ region (mp2 + 16#64) 8))) := by
+      rw [show (24 : Nat) = 8 + (4 + (4 + 8)) from rfl, region_split_at' (by decide),
+        region_split_at' (by decide), region_split_at' (by decide),
+        show mp2 + 8#64 + 4#64 = mp2 + 12#64 by bv_omega,
+        show mp2 + 12#64 + 4#64 = mp2 + 16#64 by bv_omega]
     have hmpSplit : region mp 24 = (region mp 8 ⋆ (region (mp + 8#64) 4 ⋆
         (region (mp + 12#64) 4 ⋆ region (mp + 16#64) 8))) := by
       rw [show (24 : Nat) = 8 + (4 + (4 + 8)) from rfl, region_split_at' (by decide),
         region_split_at' (by decide), region_split_at' (by decide),
         show mp + 8#64 + 4#64 = mp + 12#64 by bv_omega,
         show mp + 12#64 + 4#64 = mp + 16#64 by bv_omega]
-    let Rpad : Mem 64 → Prop := rMpPad ⋆ region (arena + BitVec.ofNat 64 168) 8 ⋆
-      region (arena + 176#64 + BitVec.ofNat 64 25) 7 ⋆
-      region (arena + 208#64 + BitVec.ofNat 64 8) 40 ⋆ R
-    rw [hmpSplit] at h2
-    have h3 : (emp ⋆ (region arena (8 * 21) ⋆ (region mp 8 ⋆ (region (mp + 8#64) 4 ⋆
-        (region (mp + 12#64) 4 ⋆ (region (mp + 16#64) 8 ⋆ (region (arena + 208#64) 8 ⋆
+    rw [hmp2Split, hmpSplit] at h2
+    have h3 : (emp ⋆ (region mp2 8 ⋆ (region (mp2 + 8#64) 4 ⋆ (region (mp2 + 12#64) 4 ⋆
+        (region (mp2 + 16#64) 8 ⋆ (region (arena + 64#64) 8 ⋆ (region (arena + 72#64) 8 ⋆
+        (region mp 8 ⋆ (region (mp + 8#64) 4 ⋆ (region (mp + 12#64) 4 ⋆
+        (region (mp + 16#64) 8 ⋆ (region (arena + 208#64) 8 ⋆
         (region (arena + 256#64) (8 * 16) ⋆ (region (arena + 256#64 + 128#64) (8 * 16) ⋆
-        Rpad))))))))) m := by
+        Rpad)))))))))))))) m := by
       rw [emp_sep]; exact sep_cast h2 (by dsimp only [Rpad]; ac_rfl)
-    obtain ⟨xs, hxsL, h4⟩ := carve_arr64_step 21 (by decide) h3
-    obtain ⟨mh0, h5⟩ := carve_cell_step 8 h4
-    obtain ⟨ma0, h6⟩ := carve_cell_step 4 h5
-    obtain ⟨ms0, h7⟩ := carve_cell_step 4 h6
-    obtain ⟨md0, h8⟩ := carve_cell_step 8 h7
-    obtain ⟨ml0, h9⟩ := carve_cell_step 8 h8
-    obtain ⟨ks0, hks0L, h10⟩ := carve_arr64_step 16 (by decide) h9
-    obtain ⟨vs0, hvs0L, h11⟩ := carve_arr64_step 16 (by decide) h10
-    have h5L : (xs.take 5).length = 5 := by simp [hxsL]
-    have h16L : (xs.drop 5).length = 16 := by simp [hxsL]
-    have h11' : (array64 arena xs ⋆ (cell64 mp mh0 ⋆ cell (t := i32) (mp + 8#64) ma0 ⋆
-        cell (t := i32) (mp + 12#64) ms0 ⋆ cell64 (mp + 16#64) md0 ⋆
-        cell64 (arena + 208#64) ml0 ⋆ array64 (arena + 256#64) ks0 ⋆
-        array64 (arena + 256#64 + 128#64) vs0 ⋆ Rpad)) m := by framecalc using h11
-    rw [← List.take_append_drop 5 xs, array64_append, h5L] at h11'
-    rcases hhdr : xs.take 5 with _ | ⟨p0, _ | ⟨p1, _ | ⟨p2, _ | ⟨p3, _ | ⟨p4, _ | _⟩⟩⟩⟩⟩ <;>
-      simp [hhdr] at h5L
-    rw [hhdr] at h11'; simp only [array64, sep_emp] at h11'
-    rw [show arena + (8 : BitVec 64) = arena + 8#64 from rfl,
-      show arena + 8#64 + (8 : BitVec 64) = arena + 16#64 by bv_omega,
-      show arena + 16#64 + (8 : BitVec 64) = arena + 24#64 by bv_omega,
-      show arena + 24#64 + (8 : BitVec 64) = arena + 32#64 by bv_omega,
-      show arena + BitVec.ofNat 64 (8 * 5) = arena + 40#64 by bv_omega] at h11'
-    exact ⟨p0, p1, p2, p3, p4, xs.drop 5, ks0, vs0, mh0, md0, ml0, ma0, ms0, Rpad,
-      h16L, hks0L, hvs0L, sep_cast h11' (by ac_rfl)⟩
-  obtain ⟨p0, p1, p2, p3, p4, ws, ks0, vs0, mh0, md0, ml0, ma0, ms0, Rslack,
-    hwsL, hks0L, hvs0L, hm1⟩ := hprep
+    obtain ⟨mh2, h4⟩ := carve_cell_step 8 h3
+    obtain ⟨ma2, h5⟩ := carve_cell_step 4 h4
+    obtain ⟨ms2, h6⟩ := carve_cell_step 4 h5
+    obtain ⟨md2, h7⟩ := carve_cell_step 8 h6
+    obtain ⟨ml20, h8⟩ := carve_cell_step 8 h7
+    obtain ⟨ml21, h9⟩ := carve_cell_step 8 h8
+    obtain ⟨mh0, h10⟩ := carve_cell_step 8 h9
+    obtain ⟨ma0, h11⟩ := carve_cell_step 4 h10
+    obtain ⟨ms0, h12⟩ := carve_cell_step 4 h11
+    obtain ⟨md0, h13⟩ := carve_cell_step 8 h12
+    obtain ⟨ml0, h14⟩ := carve_cell_step 8 h13
+    obtain ⟨ks0, hks0L, h15⟩ := carve_arr64_step 16 (by decide) h14
+    obtain ⟨vs0, hvs0L, h16⟩ := carve_arr64_step 16 (by decide) h15
+    rw [emp_sep] at h16
+    exact ⟨ks0, vs0, mh2, md2, ml20, ml21, mh0, md0, ml0, ma2, ms2, ma0, ms0, Rpad,
+      hks0L, hvs0L, by framecalc using h16⟩
+  obtain ⟨ks0, vs0, mh2, md2, ml20, ml21, mh0, md0, ml0, ma2, ms2, ma0, ms0, Rslack,
+    hks0L, hvs0L, hm1⟩ := hprep
   clear hm
-  let Rmp0 : Mem 64 → Prop :=
-    cell64 mp mh0 ⋆ cell (t := i32) (mp + 8#64) ma0 ⋆ cell (t := i32) (mp + 12#64) ms0 ⋆
-    cell64 (mp + 16#64) md0 ⋆ cell64 (arena + 208#64) ml0
   let Rrc0 : Mem 64 → Prop :=
     array64 (arena + 256#64) ks0 ⋆ array64 (arena + 256#64 + 128#64) vs0 ⋆ Rslack
+  dsimp only [mp2, mp] at hm1
   unfold Func.wp lk2a_bridge_cont_native_body
   sym => fsteps_nogrp; ftactic =>
-    apply wp_call_of_spec; apply hPoolInit; dsimp only [vals, Arg.val]
-    refine ⟨p0, p1, p2, p3, p4, ws, Rmp0 ⋆ Rrc0, by rw [hwsL]; rfl, by rw [hwsL]; decide,
-      by dsimp only [Rmp0, Rrc0]; framecalc using hm1, fun hgt => absurd hgt (by decide),
-      fun _ m2 hwf2 hm2 => ?_⟩
-    let st2 : PoolState := PoolState.mk (arena + 40#64) 0 (ws.take 10)
-      (arena + 40#64 + BitVec.ofNat 64 (8 * 10)) (ws.drop 10)
-    have hfree2 : st2.freeLimbs = 10 := by
-      dsimp only [st2]; unfold PoolState.freeLimbs; simp [hwsL]
+    apply wp_call_of_spec; apply hBox; dsimp only [vals, Arg.val, lkBoxSpec]
     sym => fsteps_nogrp; ftactic =>
-      apply wp_call_of_spec; apply hBox; dsimp only [vals, Arg.val, lkBoxSpec]
+      apply wp_call_of_spec; apply hNatToU64; dsimp only [vals, Arg.val, lkNatToU64SatSpec]
+      have hsc_max : isTaggedScalar (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) = true := by decide
+      rw [ite_eq_left hsc_max,
+        show lkUnbox (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) =
+          (0x7FFFFFFFFFFFFFFF : BitVec 64) by decide]
       sym => fsteps_nogrp; ftactic =>
-        apply wp_call_of_spec; apply hNatToU64; dsimp only [vals, Arg.val, lkNatToU64SatSpec]
-        have hsc_max : isTaggedScalar (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) = true := by decide
-        rw [ite_eq_left hsc_max,
-          show lkUnbox (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) =
-            (0x7FFFFFFFFFFFFFFF : BitVec 64) by decide]
+        rename_i m4 hm4
+        let eMp : LkHeapObj := {
+          hdr := lkMkMpzHdr, cap := 24,
+          pay := .mpz 1#32 1#32 (arena + 208#64) [0x8000000000000000#64] 8 }
+        let eMp2 : LkHeapObj := {
+          hdr := lkMkMpzHdr, cap := 24,
+          pay := .mpz 2#32 2#32 (arena + 64#64) [7#64, 1#64] 16 }
+        have heMp_wf : eMp.pay.Wf eMp.hdr eMp.cap := by
+          dsimp only [eMp]
+          exact ⟨rfl, by decide, by decide, fun h => absurd h hlim_ne0,
+            fun _ => ⟨rfl, by decide, by decide, by decide⟩⟩
+        have heMp2_wf : eMp2.pay.Wf eMp2.hdr eMp2.cap := by
+          dsimp only [eMp2]
+          exact ⟨rfl, by decide, by decide, fun h => absurd h hlim2_ne0,
+            fun _ => ⟨rfl, by decide, by decide, by decide⟩⟩
+        have heBoth_at : (eMp.atPtr mp ⋆ eMp2.atPtr mp2 ⋆ Rrc0) m4 := by
+          unfold LkHeapObj.atPtr LkObjPayload.atPtr eMp eMp2; dsimp only
+          rw [show [0x8000000000000000#64].length = 1 from rfl,
+            show (8 : Nat) - 1 * 8 = 0 from rfl, ite_eq_right hlim_ne0,
+            show [7#64, 1#64].length = 2 from rfl,
+            show (16 : Nat) - 2 * 8 = 0 from rfl, ite_eq_right hlim2_ne0]
+          simp only [array64_cons, array64_nil, region_zero, sep_emp]
+          have hwd1 : LeanObjHdr.bytesRep.atPtr mp lkMkMpzHdr =
+              cell64 mp 0xFA00001800000001#64 := by
+            change cell64 mp lkMkMpzHdr.toWord = _; congr 1
+          have hwd2 : LeanObjHdr.bytesRep.atPtr mp2 lkMkMpzHdr =
+              cell64 mp2 0xFA00001800000001#64 := by
+            change cell64 mp2 lkMkMpzHdr.toWord = _; congr 1
+          have ha72 : arena + 64#64 + (8 : BitVec 64) = arena + 72#64 := by bv_omega
+          rw [hwd1, hwd2, ha72]; dsimp only [mp, mp2, Rrc0]; framecalc using hm4
+        have hMp_to_Nat : ∀ m0, eMp.atPtr mp m0 → LkNatMem mp (2 ^ 63) m0 := by
+          intro m0 hx; unfold LkNatMem; rw [ite_eq_right (by unfold lkMaxSmallNat; omega)]
+          exact ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8, hmp_sc,
+            rfl, heMp_wf, hlim_ne0, by decide, by decide, by decide, by simp [limbsVal], hx⟩
+        have hMp2_to_Nat : ∀ m0, eMp2.atPtr mp2 m0 → LkNatMem mp2 (2 ^ 64 + 7) m0 := by
+          intro m0 hx; unfold LkNatMem; rw [ite_eq_right (by unfold lkMaxSmallNat; omega)]
+          exact ⟨eMp2, 2#32, 2#32, arena + 64#64, [7#64, 1#64], 16, hmp2_sc,
+            rfl, heMp2_wf, hlim2_ne0, by decide, by decide, by decide,
+            by simp [limbsVal], hx⟩
+        have hScIff : ∀ m0, emp m0 →
+            LkNatMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) (2 ^ 63 - 1) m0 := by
+          intro m0 hm0e; unfold LkNatMem; rw [ite_eq_left (by unfold lkMaxSmallNat; omega)]
+          exact ⟨by decide, hm0e⟩
+        let Fmp : Mem 64 → Prop := eMp2.atPtr mp2 ⋆ Rrc0
+        have heMp_at : (eMp.atPtr mp ⋆ Fmp) m4 := sep_cast heBoth_at (by dsimp only [Fmp]; ac_rfl)
+        have hMpMem : (LkNatMem mp (2 ^ 63) ⋆ Fmp) m4 :=
+          sep_mono (P := eMp.atPtr mp) (P' := LkNatMem mp (2 ^ 63)) hMp_to_Nat heMp_at
+        have hPairSame : (LkNatPairMem mp mp (2 ^ 63) (2 ^ 63) ⋆ Fmp) m4 :=
+          sep_mono (P := LkNatMem mp (2 ^ 63)) (P' := LkNatPairMem mp mp (2 ^ 63) (2 ^ 63))
+            (fun _ hx => Or.inl ⟨rfl, rfl, hx⟩) hMpMem
+        have hPairOMp : (LkNatPairMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) mp
+            (2 ^ 63 - 1) (2 ^ 63) ⋆ Fmp) m4 :=
+          sep_mono (P := LkNatMem mp (2 ^ 63))
+            (P' := LkNatPairMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) mp
+              (2 ^ 63 - 1) (2 ^ 63))
+            (fun m0 hx => Or.inr (sep_mono (P := emp) (Q := LkNatMem mp (2 ^ 63)) hScIff
+              (by rw [emp_sep]; exact hx : (emp ⋆ LkNatMem mp (2 ^ 63)) m0))) hMpMem
+        have hPairMpO : (LkNatPairMem mp (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64))
+            (2 ^ 63) (2 ^ 63 - 1) ⋆ Fmp) m4 :=
+          sep_mono (P := LkNatMem mp (2 ^ 63))
+            (P' := LkNatPairMem mp (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64))
+              (2 ^ 63) (2 ^ 63 - 1))
+            (fun m0 hx => Or.inr (sep_cast
+              (sep_mono (P := emp) (Q := LkNatMem mp (2 ^ 63)) hScIff
+                (by rw [emp_sep]; exact hx : (emp ⋆ LkNatMem mp (2 ^ 63)) m0)) (by ac_rfl)))
+            hMpMem
+        have hPairMpMp2 : (LkNatPairMem mp mp2 (2 ^ 63) (2 ^ 64 + 7) ⋆ Rrc0) m4 := by
+          have h1 : (LkNatMem mp (2 ^ 63) ⋆ (eMp2.atPtr mp2 ⋆ Rrc0)) m4 := hMpMem
+          have h2 : (LkNatMem mp2 (2 ^ 64 + 7) ⋆ (LkNatMem mp (2 ^ 63) ⋆ Rrc0)) m4 :=
+            sep_mono hMp2_to_Nat (sep_cast h1 (by ac_rfl))
+          have h3 : ((LkNatMem mp (2 ^ 63) ⋆ LkNatMem mp2 (2 ^ 64 + 7)) ⋆ Rrc0) m4 :=
+            sep_cast h2 (by ac_rfl)
+          exact sep_mono (fun _ hx => Or.inr hx) h3
+        apply wp_call_of_spec; apply hNatBeq; dsimp only [vals, Arg.val, lkNatBeqSpec]
+        refine ⟨2 ^ 63, 2 ^ 63, Fmp, hPairSame, ?_⟩; simp only [↓reduceIte]
         sym => fsteps_nogrp; ftactic =>
-          apply wp_call_of_spec; apply hNatToLn; dsimp only [vals, Arg.val, lkNatToLnSpec]
-          rw [ite_eq_left hsc_max]
-          refine ⟨st2, Rmp0 ⋆ Rrc0, hwf2, by rw [hfree2]; decide, hm2,
-            fun h st3 m3 hwf3 hext3 hlen3 _ hden3 hm3 => ?_⟩
-          have hfree3 : 2 ≤ st3.freeLimbs := by
-            unfold PoolState.freeLimbs at hfree2 ⊢; have hcap3 := hext3.2.2.1; omega
-          rw [show (lkUnbox (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64))).toNat =
-              (0x7FFFFFFFFFFFFFFF : BitVec 64).toNat by decide] at hden3
+          apply wp_call_of_spec; apply hNatBle; dsimp only [vals, Arg.val, lkNatBleSpec]
+          refine ⟨2 ^ 63 - 1, 2 ^ 63, Fmp, hPairOMp, ?_⟩; rw [ite_eq_left (by omega)]
           sym => fsteps_nogrp; ftactic =>
-            apply wp_call_of_spec; apply hLnToU64; dsimp only [vals, Arg.val]
-            refine ⟨st3, (0x7FFFFFFFFFFFFFFF : BitVec 64).toNat, Rmp0 ⋆ Rrc0,
-              hwf3, hden3, hm3, ?_⟩
-            rw [show lnToU64Sat (0x7FFFFFFFFFFFFFFF : BitVec 64).toNat =
-                (0x7FFFFFFFFFFFFFFF : BitVec 64) by
-                unfold lnToU64Sat; rw [ite_eq_left (by decide)]; rfl]
-            dsimp only [Rmp0, mp] at hm3
+            apply wp_call_of_spec; apply hNatBle; dsimp only [vals, Arg.val, lkNatBleSpec]
+            refine ⟨2 ^ 63, 2 ^ 63 - 1, Fmp, hPairMpO, ?_⟩; rw [ite_eq_right (by omega)]
             sym => fsteps_nogrp; ftactic =>
-              rename_i m4 hm4
-              let eMp : LkHeapObj := {
-                hdr := lkMkMpzHdr, cap := 24,
-                pay := .mpz 1#32 1#32 (arena + 208#64) [0x8000000000000000#64] 8 }
-              have heMp_wf : eMp.pay.Wf eMp.hdr eMp.cap := by
-                dsimp only [eMp]
-                exact ⟨rfl, by decide, by decide, fun h => absurd h hlim_ne0,
-                  fun _ => ⟨rfl, by decide, by decide, by decide⟩⟩
-              let Fmp : Mem 64 → Prop := BiPool.At arena st3 ⋆ Rrc0
-              have heMp_at : (eMp.atPtr mp ⋆ Fmp) m4 := by
-                unfold LkHeapObj.atPtr LkObjPayload.atPtr eMp; dsimp only
-                rw [show [0x8000000000000000#64].length = 1 from rfl,
-                  show (8 : Nat) - 1 * 8 = 0 from rfl, ite_eq_right hlim_ne0]
-                simp only [array64_cons, array64_nil, region_zero, sep_emp]
-                have hwd : LeanObjHdr.bytesRep.atPtr mp lkMkMpzHdr =
-                    cell64 mp 0xFA00001800000001#64 := by
-                  change cell64 mp lkMkMpzHdr.toWord = _; congr 1
-                rw [hwd]; dsimp only [mp, Fmp]; framecalc using hm4
-              have hMpMem : (LkNatMem mp (2 ^ 63) ⋆ Fmp) m4 := by
-                refine sep_mono (P := eMp.atPtr mp) (P' := LkNatMem mp (2 ^ 63))
-                  (fun _ hx => ?_) heMp_at
-                unfold LkNatMem; rw [ite_eq_right (by unfold lkMaxSmallNat; omega)]
-                exact ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8, hmp_sc,
-                  rfl, heMp_wf, hlim_ne0, by decide, by decide, by decide, by decide,
-                  by simp [limbsVal], hx⟩
-              have hScIff : ∀ m0, emp m0 →
-                  LkNatMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) (2 ^ 63 - 1) m0 := by
-                intro m0 hm0e; unfold LkNatMem; rw [ite_eq_left (by unfold lkMaxSmallNat; omega)]
-                exact ⟨by decide, hm0e⟩
-              have hPairSame : (LkNatPairMem mp mp (2 ^ 63) (2 ^ 63) ⋆ Fmp) m4 :=
-                sep_mono (P := LkNatMem mp (2 ^ 63)) (P' := LkNatPairMem mp mp (2 ^ 63) (2 ^ 63))
-                  (fun _ hx => Or.inl ⟨rfl, rfl, hx⟩) hMpMem
-              have hPairOMp : (LkNatPairMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) mp
-                  (2 ^ 63 - 1) (2 ^ 63) ⋆ Fmp) m4 :=
-                sep_mono (P := LkNatMem mp (2 ^ 63))
-                  (P' := LkNatPairMem (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64)) mp
-                    (2 ^ 63 - 1) (2 ^ 63))
-                  (fun m0 hx => Or.inr (sep_mono (P := emp) (Q := LkNatMem mp (2 ^ 63)) hScIff
-                    (by rw [emp_sep]; exact hx : (emp ⋆ LkNatMem mp (2 ^ 63)) m0))) hMpMem
-              have hPairMpO : (LkNatPairMem mp (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64))
-                  (2 ^ 63) (2 ^ 63 - 1) ⋆ Fmp) m4 :=
-                sep_mono (P := LkNatMem mp (2 ^ 63))
-                  (P' := LkNatPairMem mp (lkBox (0x7FFFFFFFFFFFFFFF : BitVec 64))
-                    (2 ^ 63) (2 ^ 63 - 1))
-                  (fun m0 hx => Or.inr (sep_cast
-                    (sep_mono (P := emp) (Q := LkNatMem mp (2 ^ 63)) hScIff
-                      (by rw [emp_sep]; exact hx : (emp ⋆ LkNatMem mp (2 ^ 63)) m0)) (by ac_rfl)))
-                  hMpMem
-              apply wp_call_of_spec; apply hNatBeq; dsimp only [vals, Arg.val, lkNatBeqSpec]
-              refine ⟨2 ^ 63, 2 ^ 63, Fmp, hPairSame, ?_⟩; simp only [↓reduceIte]
+              apply wp_call_of_spec; apply hNatToU64
+              dsimp only [vals, Arg.val, lkNatToU64SatSpec]
+              change if isTaggedScalar mp = true then _ else _
+              rw [ite_eq_right (by simp [hmp_sc])]
+              refine ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8,
+                Fmp, rfl, heMp_wf, hlim_ne0, by decide, by decide, heMp_at, ?_⟩
+              rw [show lkNatToU64Sat (limbsVal [0x8000000000000000#64]) =
+                  0x8000000000000000#64 by decide]
               sym => fsteps_nogrp; ftactic =>
-                apply wp_call_of_spec; apply hNatBle; dsimp only [vals, Arg.val, lkNatBleSpec]
-                refine ⟨2 ^ 63 - 1, 2 ^ 63, Fmp, hPairOMp, ?_⟩; rw [ite_eq_left (by omega)]
+                apply wp_call_of_spec; apply hNatToU64
+                dsimp only [vals, Arg.val, lkNatToU64SatSpec]
+                change if isTaggedScalar mp2 = true then _ else _
+                rw [ite_eq_right (by simp [hmp2_sc])]
+                refine ⟨eMp2, 2#32, 2#32, arena + 64#64, [7#64, 1#64], 16,
+                  eMp.atPtr mp ⋆ Rrc0, rfl, heMp2_wf, hlim2_ne0, by decide, by decide,
+                  by dsimp only [mp2] at heBoth_at ⊢; framecalc using heBoth_at, ?_⟩
+                rw [show lkNatToU64Sat (limbsVal [7#64, 1#64]) =
+                    0xFFFFFFFFFFFFFFFF#64 by decide]
                 sym => fsteps_nogrp; ftactic =>
-                  apply wp_call_of_spec; apply hNatBle; dsimp only [vals, Arg.val, lkNatBleSpec]
-                  refine ⟨2 ^ 63, 2 ^ 63 - 1, Fmp, hPairMpO, ?_⟩; rw [ite_eq_right (by omega)]
+                  apply wp_call_of_spec; apply hNatBeq; dsimp only [vals, Arg.val, lkNatBeqSpec]
+                  refine ⟨2 ^ 63, 2 ^ 64 + 7, Rrc0, hPairMpMp2, ?_⟩
+                  rw [ite_eq_right (by omega)]
                   sym => fsteps_nogrp; ftactic =>
-                    apply wp_call_of_spec; apply hNatToU64
-                    dsimp only [vals, Arg.val, lkNatToU64SatSpec]
-                    change if isTaggedScalar mp = true then _ else _
-                    rw [ite_eq_right (by simp [hmp_sc])]
-                    refine ⟨eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8,
-                      Fmp, rfl, heMp_wf, hlim_ne0, by decide, by decide, heMp_at, ?_⟩
-                    rw [show lnToU64Sat (limbsVal [0x8000000000000000#64]) =
-                        0x8000000000000000#64 by
-                        unfold lnToU64Sat limbsVal; rw [ite_eq_left (by decide)]; decide]
+                    apply wp_call_of_spec; apply hNatBle; dsimp only [vals, Arg.val, lkNatBleSpec]
+                    refine ⟨2 ^ 63, 2 ^ 64 + 7, Rrc0, hPairMpMp2, ?_⟩
+                    rw [ite_eq_left (by omega)]
                     sym => fsteps_nogrp; ftactic =>
-                      apply wp_call_of_spec; apply hNatToLn
-                      dsimp only [vals, Arg.val, lkNatToLnSpec]
-                      change if isTaggedScalar mp = true then _ else _
-                      rw [ite_eq_right (by simp [hmp_sc])]
-                      have hln1 : lnLimbs (limbsVal [0x8000000000000000#64]) = 1 := by
-                        simp [limbsVal]; decide
-                      refine ⟨st3, eMp, 1#32, 1#32, arena + 208#64, [0x8000000000000000#64], 8,
-                        Rrc0, hwf3, rfl, heMp_wf, hlim_ne0, by decide, by rw [hln1]; decide,
-                        by rw [hln1]; omega,
-                        by dsimp only [Fmp] at heMp_at; framecalc using heMp_at,
-                        fun h2 st4 m5 hwf4 _ _ _ hden4 hm5 => ?_⟩
+                      apply wp_call_of_spec; apply hRbEmpty
+                      dsimp only [vals, Arg.val, lkRbEmptySpec]
                       sym => fsteps_nogrp; ftactic =>
-                        apply wp_call_of_spec; apply hLnToU64; dsimp only [vals, Arg.val]
-                        refine ⟨st4, limbsVal [0x8000000000000000#64], eMp.atPtr mp ⋆ Rrc0,
-                          hwf4, hden4, by dsimp only [mp]; framecalc using hm5, ?_⟩
-                        rw [show lnToU64Sat (limbsVal [0x8000000000000000#64]) =
-                            0x8000000000000000#64 by
-                            unfold lnToU64Sat limbsVal; rw [ite_eq_left (by decide)]; decide]
+                        apply wp_call_of_spec; apply hRbIsEmpty
+                        dsimp only [vals, Arg.val, lkRbIsEmptySpec]
+                        simp only [true_or, ↓reduceIte]
                         sym => fsteps_nogrp; ftactic =>
-                          apply wp_call_of_spec; apply hRbEmpty
-                          dsimp only [vals, Arg.val, lkRbEmptySpec]
+                          apply wp_call_of_spec; apply hRcInit
+                          dsimp only [vals, Arg.val, lkRcache16InitSpec]
+                          refine ⟨ks0, vs0, eMp.atPtr mp ⋆ eMp2.atPtr mp2 ⋆ Rslack,
+                            hks0L, hvs0L,
+                            by dsimp only [Rrc0, mp, mp2] at heBoth_at ⊢
+                               framecalc using heBoth_at,
+                            fun m6 hm6 => ?_⟩
                           sym => fsteps_nogrp; ftactic =>
-                            apply wp_call_of_spec; apply hRbIsEmpty
-                            dsimp only [vals, Arg.val, lkRbIsEmptySpec]
-                            simp only [true_or, ↓reduceIte]
+                            apply wp_call_of_spec; apply hRcLookup
+                            dsimp only [vals, Arg.val, lkRcache16LookupSpec]
+                            refine ⟨List.replicate 16 0#64, List.replicate 16 1#64,
+                              eMp.atPtr mp ⋆ eMp2.atPtr mp2 ⋆ Rslack,
+                              List.length_replicate, List.length_replicate, hm6, ?_⟩
+                            rw [ite_eq_right (by decide :
+                              ¬((42 : BitVec 64) ≠ 0#64 ∧
+                                (List.replicate 16 0#64).getD
+                                  (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
+                                  (42 : BitVec 64)))]
                             sym => fsteps_nogrp; ftactic =>
-                              apply wp_call_of_spec; apply hRcInit
-                              dsimp only [vals, Arg.val, lkRcache16InitSpec]
-                              refine ⟨ks0, vs0, BiPool.At arena st4 ⋆ eMp.atPtr mp ⋆ Rslack,
-                                hks0L, hvs0L,
-                                by dsimp only [Rrc0, mp] at hm5 ⊢; framecalc using hm5,
-                                fun m6 hm6 => ?_⟩
+                              apply wp_call_of_spec; apply hSlot
+                              dsimp only [vals, Arg.val, lkRcache16SlotSpec]
+                              have hksLt : (lkRcache16Slot (42 : BitVec 64)).toNat <
+                                  (List.replicate 16 0#64).length := by decide
+                              have hvsLt : (lkRcache16Slot (42 : BitVec 64)).toNat <
+                                  (List.replicate 16 1#64).length := by decide
                               sym => fsteps_nogrp; ftactic =>
+                                rename_i pk1 hpk1 hlen1 _ _ pk2 hpk2 hlen2 hm7
                                 apply wp_call_of_spec; apply hRcLookup
                                 dsimp only [vals, Arg.val, lkRcache16LookupSpec]
-                                refine ⟨List.replicate 16 0#64, List.replicate 16 1#64,
-                                  BiPool.At arena st4 ⋆ eMp.atPtr mp ⋆ Rslack,
-                                  List.length_replicate, List.length_replicate, hm6, ?_⟩
-                                rw [ite_eq_right (by decide :
-                                  ¬((42 : BitVec 64) ≠ 0#64 ∧
-                                    (List.replicate 16 0#64).getD
-                                      (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
-                                      (42 : BitVec 64)))]
-                                sym => fsteps_nogrp; ftactic =>
-                                  apply wp_call_of_spec; apply hSlot
-                                  dsimp only [vals, Arg.val, lkRcache16SlotSpec]
-                                  have hksLt : (lkRcache16Slot (42 : BitVec 64)).toNat <
-                                      (List.replicate 16 0#64).length := by decide
-                                  have hvsLt : (lkRcache16Slot (42 : BitVec 64)).toNat <
-                                      (List.replicate 16 1#64).length := by decide
-                                  sym => fsteps_nogrp; ftactic =>
-                                    rename_i pk1 hpk1 hlen1 _ _ pk2 hpk2 hlen2 hm7
-                                    apply wp_call_of_spec; apply hRcLookup
-                                    dsimp only [vals, Arg.val, lkRcache16LookupSpec]
-                                    refine ⟨pk1, pk2, BiPool.At arena st4 ⋆ eMp.atPtr mp ⋆ Rslack,
-                                      by rw [hlen1, List.length_replicate],
-                                      by rw [hlen2, List.length_replicate],
-                                      by framecalc using hm7, ?_⟩
-                                    rw [hpk1, hpk2,
-                                      ite_eq_left (by decide : (42 : BitVec 64) ≠ 0#64 ∧
-                                        ((List.replicate 16 0#64).set
-                                          (lkRcache16Slot 42#64).toNat 42#64).getD
-                                            (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
-                                          (42 : BitVec 64)),
-                                      show ((List.replicate 16 1#64).set
-                                          (lkRcache16Slot 42#64).toNat 99#64).getD
-                                            (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
-                                          99#64 by decide]
-                                    unfold lk2aBridgeExpected at hQ
-                                    sym => fsteps
+                                refine ⟨pk1, pk2, eMp.atPtr mp ⋆ eMp2.atPtr mp2 ⋆ Rslack,
+                                  by rw [hlen1, List.length_replicate],
+                                  by rw [hlen2, List.length_replicate],
+                                  by framecalc using hm7, ?_⟩
+                                rw [hpk1, hpk2,
+                                  ite_eq_left (by decide : (42 : BitVec 64) ≠ 0#64 ∧
+                                    ((List.replicate 16 0#64).set
+                                      (lkRcache16Slot 42#64).toNat 42#64).getD
+                                        (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
+                                      (42 : BitVec 64)),
+                                  show ((List.replicate 16 1#64).set
+                                      (lkRcache16Slot 42#64).toNat 99#64).getD
+                                        (lkRcache16Slot (42 : BitVec 64)).toNat 0#64 =
+                                      99#64 by decide]
+                                unfold lk2aBridgeExpected at hQ
+                                sym => fsteps
 
 private theorem scratch_one {n : Nat} {scrBufs : List (BitVec 64 × List UInt8)}
     (h : ArenaMatchesScratch scrBufs #[n]) : ∃ p, scrBufs = [(p, List.replicate n 0)] := by
@@ -2415,19 +2417,16 @@ theorem lk2aRcNativeMod_moduleOk : ModuleOk lk2aRcNativeEnv lk2aRcNativeMod := b
 theorem lk2aBridgeNativeMod_moduleOk : ModuleOk lk2aBridgeNativeEnv lk2aBridgeNativeMod := by
   refine moduleOk_of_lkRuntimeCert_subset_drv lk2aBridgeNativeMod_checkAcyclic
     (fun f hf => ?_) (by decide) lk2a_bridge_cont_native_wf
-    (lk2a_bridge_cont_native_wp lk2aBridgeNativeEnv ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_)
+    (lk2a_bridge_cont_native_wp lk2aBridgeNativeEnv ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_)
   · simp only [lk2aBridgeSubFns, List.mem_cons, List.not_mem_nil, or_false] at hf
-    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-      rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
     all_goals
-      simp only [lkRuntimeCertMod, leanNatMod, lnLimbPrims, biLimbPrims, biCore_fns, lnCore_fns,
-        lkLeanObjCert_fns, lkMpzCert_fns, lkContainersCert_fns, List.mem_append, List.mem_cons,
-        List.not_mem_nil, or_false, or_true, true_or]
+      simp only [lkRuntimeCertMod, lkLeanObjCert_fns, lkMpzCert_fns, lkContainersCert_fns,
+        List.mem_append, List.mem_cons, List.not_mem_nil, or_false, or_true, true_or]
   all_goals
     refine lkDriverEnv_has_rt (by decide) ?_
-    simp only [lkRuntimeCertSpecs, leanNatSpecs, lnLimbPrimSpecs, biCoreSpecs, lnCoreSpecs,
-      lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs, List.mem_append, List.mem_cons,
-      List.not_mem_nil, or_false, or_true, true_or]
+    simp only [lkRuntimeCertSpecs, lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs,
+      List.mem_append, List.mem_cons, List.not_mem_nil, or_false, or_true, true_or]
 
 /-- Shared arch-free verified `QbeUnit` for `LK-2a` RC bands (incl. active MT). -/
 @[expose] def lk2aRcUnit : QbeUnit := ⟨lk2aRcNativeMod, lk2aRcNativeEnv, lk2aRcNativeMod_moduleOk⟩
@@ -2486,7 +2485,7 @@ end
   for (nm, ci) in env.constants.map₂ do
     if let .thmInfo _ := ci then
       if !Lean.isPrivateName nm then
-        LeanQbe.T.Native.Std3Guard.checkDeclStd3 nm
+        Lean.withCurrHeartbeats (LeanQbe.T.Native.Std3Guard.checkDeclStd3 nm)
         checked := checked + 1
   if checked < 60 then
     throwError "expected >= 60 public Cert theorems checked for std3, got {checked}"

@@ -22,8 +22,8 @@ import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Std.Alloc.Growable.Src.Header
 import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.Std.BigNum.Src.BigInt
-import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
@@ -57,8 +57,8 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Std.Alloc.Growable.Src.Header
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
+meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Std.BigNum.Src.BigInt
-meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
@@ -119,7 +119,6 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.BigNum.LeanNat.Src
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
@@ -420,7 +419,6 @@ c0_decl! (wf := true) lk2cDrvDeclEnv "
 #include \"lk_decl.h\"
 #include \"lk_env.h\"
 
-extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
 extern void lk_rt_init(LkRuntime *rt);
 extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
 extern void lk_rt_destroy(LkRuntime *rt);
@@ -657,13 +655,9 @@ u64 lk2c_test_decl_all8(u64 arena, u64 arena_len) {
 u64 lk2c_test_env_twozone(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
   u8 *sbuf = (u8 *)(arena + 1632ULL);
-  BiPool *pool = (BiPool *)(arena + 1664ULL);
-  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  BiPool *pool = (BiPool *)0;
   LkEnv *env = (LkEnv *)(arena + 4864ULL);
   lk_rt_init(rt);
-  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
-    return 201ULL;
-  }
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
     return 202ULL;
   }
@@ -770,7 +764,6 @@ c0_decl! (wf := true) lk2cDrvWhnf "
 #include \"lk_env.h\"
 #include \"lk_whnf.h\"
 
-extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
 extern void lk_rt_init(LkRuntime *rt);
 extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
 extern void lk_rt_destroy(LkRuntime *rt);
@@ -889,14 +882,10 @@ static u64 lk2c_mk_nat_op_bytes(LkRuntime *rt, u8 *buf, u64 w0, u64 w1, u64 len)
 u64 lk2c_test_whnf_betadeltazeta(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
   u8 *sbuf = (u8 *)(arena + 1632ULL);
-  BiPool *pool = (BiPool *)(arena + 1664ULL);
-  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  BiPool *pool = (BiPool *)0;
   LkEnv *env = (LkEnv *)(arena + 4864ULL);
   LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 4928ULL);
   lk_rt_init(rt);
-  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
-    return 301ULL;
-  }
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
     return 302ULL;
   }
@@ -1095,14 +1084,10 @@ u64 lk2c_test_whnf_betadeltazeta(u64 arena, u64 arena_len) {
 u64 lk2c_test_is_def_eq(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
   u8 *sbuf = (u8 *)(arena + 1632ULL);
-  BiPool *pool = (BiPool *)(arena + 1664ULL);
-  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  BiPool *pool = (BiPool *)0;
   LkEnv *env = (LkEnv *)(arena + 4864ULL);
   LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 4928ULL);
   lk_rt_init(rt);
-  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
-    return 401ULL;
-  }
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
     return 402ULL;
   }
@@ -1251,7 +1236,6 @@ c0_decl! (wf := true) lk2cDrvR106 "
 #include \"lk_env.h\"
 #include \"lk_whnf.h\"
 
-extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
 extern void lk_rt_init(LkRuntime *rt);
 extern u64 lk_rt_add_region(LkRuntime *rt, u64 base, u64 len);
 extern void lk_rt_destroy(LkRuntime *rt);
@@ -1377,14 +1361,10 @@ static u64 r106_proj(LkRuntime *rt, u64 nPr, u64 idx, u64 e) {
 u64 lk2c_test_r106_regress(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
   u8 *sbuf = (u8 *)(arena + 1632ULL);
-  BiPool *pool = (BiPool *)(arena + 1664ULL);
-  u64 *pbuf = (u64 *)(arena + 1728ULL);
+  BiPool *pool = (BiPool *)0;
   LkEnv *env = (LkEnv *)(arena + 4864ULL);
   LkWhnfCtx *ctx = (LkWhnfCtx *)(arena + 4928ULL);
   lk_rt_init(rt);
-  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) {
-    return 501ULL;
-  }
   if (lk_rt_add_region(rt, arena + 8192ULL, arena_len - 8192ULL) == 0ULL) {
     return 502ULL;
   }
@@ -1790,12 +1770,10 @@ private def lk2cLiveLeanOracleDriver : String :=
   "  memset(live_arena, 0, sizeof(live_arena));\n" ++
   "  uint64_t base = (uint64_t)(uintptr_t)live_arena;\n" ++
   "  uint64_t rt = base;\n" ++
-  "  uint64_t pool = base + 1664ULL;\n" ++
-  "  uint64_t pbuf = base + 1728ULL;\n" ++
+  "  uint64_t pool = 0ULL;\n" ++
   "  uint64_t env = base + 4864ULL;\n" ++
   "  uint64_t ctx = base + 4928ULL;\n" ++
   "  lk_rt_init(rt);\n" ++
-  "  if (bi_pool_init(pool, pbuf, 384ULL, 128ULL) != 1ULL) return 1;\n" ++
   "  if (lk_rt_add_region(rt, base + 8192ULL, sizeof(live_arena) - 8192ULL) == 0ULL) return 2;\n" ++
   "  /* 1. ReducibilityHints bidirectional ABI oracle */\n" ++
   "  uint64_t rhO = lk_rh_opaque(), rhA = lk_rh_abbrev();\n" ++

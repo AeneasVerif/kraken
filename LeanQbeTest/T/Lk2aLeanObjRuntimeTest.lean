@@ -19,8 +19,7 @@ import LeanQbe.T.FastInterp.Mem
 import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Std.Alloc.Growable.Src.Header
 import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-import LeanQbe.T.Std.BigNum.Src.BigInt
-import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
+import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -42,8 +41,7 @@ meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 meta import LeanQbe.T.Std.Alloc.Growable.Src.Header
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-meta import LeanQbe.T.Std.BigNum.Src.BigInt
-meta import LeanQbe.T.Std.BigNum.LeanNat.Src.LeanNat
+meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -85,7 +83,6 @@ open _root_.Std
 open LeanQbe.T
 open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
-open LeanQbe.T.Std.BigNum.LeanNat.Src
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -316,7 +313,6 @@ private def abiOracleSrc : String :=
 
 c0_decl! (wf := true) lk2aDrvObjMpz "
 #include \"c0_growable_alloc.h\"
-#include \"c0_std_bignum.h\"
 #include \"lk_lean_obj.h\"
 
 extern void lk_rt_init(LkRuntime *rt);
@@ -380,22 +376,21 @@ extern u64 lk_alloc_mpz_u64(LkRuntime *rt, u64 val);
 extern u64 lk_alloc_mpz_limbs(LkRuntime *rt, u64 *src, u64 nlimbs);
 extern u64 lk_nat_from_u64(LkRuntime *rt, u64 n);
 extern u64 lk_nat_to_u64_sat(u64 o);
-extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_succ(LkRuntime *rt, BiPool *pool, u64 a);
-extern u64 lk_nat_add(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_sub(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_mul(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_div(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_mod(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_gcd(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_pow(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_land(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_lor(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_lxor(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_shl(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_shr(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 bi_pool_init(BiPool *pool, u64 *buf, u64 total_words, u64 scratch_words);
+extern u64 lk_nat_beq(void *pool, u64 a, u64 b);
+extern u64 lk_nat_ble(void *pool, u64 a, u64 b);
+extern u64 lk_nat_succ(LkRuntime *rt, void *pool, u64 a);
+extern u64 lk_nat_add(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_sub(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_mul(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_div(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_mod(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_gcd(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_pow(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_land(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_lor(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_lxor(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_shl(LkRuntime *rt, void *pool, u64 a, u64 b);
+extern u64 lk_nat_shr(LkRuntime *rt, void *pool, u64 a, u64 b);
 
 u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
@@ -693,11 +688,9 @@ u64 lk2a_test_objects_and_rc(u64 arena, u64 arena_len) {
 
 u64 lk2a_test_mpz_bridge(u64 arena, u64 arena_len) {
   LkRuntime *rt = (LkRuntime *)arena;
-  BiPool *pool = (BiPool *)(arena + 1600ULL);
+  void *pool = (void *)0;
+  void *dpool = (void *)(arena + 1600ULL);
   lk_rt_init(rt);
-  if (bi_pool_init(pool, (u64 *)(arena + 2048ULL), 2048ULL, 512ULL) == 0ULL) {
-    return 101ULL;
-  }
   if (lk_rt_add_region(rt, arena + 18432ULL, arena_len - 18432ULL) == 0ULL) {
     return 102ULL;
   }
@@ -714,18 +707,24 @@ u64 lk2a_test_mpz_bridge(u64 arena, u64 arena_len) {
   }
   u64 n63 = lk_nat_from_u64(rt, 0x8000000000000000ULL);
   if (n63 == 0ULL || lk_is_scalar(n63) != 0u || lk_obj_tag(n63) != LK_TAG_MPZ ||
-      ((LkMpz *)n63)->mp_size != 1 || ((LkMpz *)n63)->mp_d[0] != 0x8000000000000000ULL ||
+      ((LkMpz *)n63)->mp_size != 1 || ((LkMpz *)n63)->mp_d[0ULL] != 0x8000000000000000ULL ||
       rt->live_objs != 1ULL || rt->live_mpz_limbs != 1ULL) {
     return 104ULL;
   }
+  /* Promotion across 2^63 - 1 -> 2^63 & 2^64 - 2 and demotion back to tagged scalar */
   u64 p1 = lk_nat_add(rt, pool, nmax, n1);
+  u64 p2max = lk_nat_add(rt, dpool, nmax, nmax);
   u64 s1 = lk_nat_succ(rt, pool, nmax);
   u64 d1 = lk_nat_sub(rt, pool, n63, n1);
-  if (p1 == 0ULL || s1 == 0ULL || lk_is_scalar(p1) != 0u || lk_is_scalar(s1) != 0u ||
+  if (p1 == 0ULL || p2max == 0ULL || s1 == 0ULL ||
+      lk_is_scalar(p1) != 0u || lk_is_scalar(p2max) != 0u || lk_is_scalar(s1) != 0u ||
+      ((LkMpz *)p2max)->mp_size != 1 ||
+      ((LkMpz *)p2max)->mp_d[0ULL] != 0xFFFFFFFFFFFFFFFEULL ||
       lk_nat_beq(pool, p1, n63) != 1ULL || lk_nat_beq(pool, s1, n63) != 1ULL ||
       d1 != lk_box(LK_MAX_SMALL_NAT)) {
     return 105ULL;
   }
+  (void)lk_dec(rt, p2max);
   if (lk_nat_beq(pool, n62, n62) != 1ULL || lk_nat_beq(pool, n62, nmax) != 0ULL ||
       lk_nat_ble(pool, n62, nmax) != 1ULL || lk_nat_ble(pool, nmax, n62) != 0ULL ||
       lk_nat_beq(pool, nmax, n63) != 0ULL || lk_nat_ble(pool, nmax, n63) != 1ULL ||
@@ -733,6 +732,7 @@ u64 lk2a_test_mpz_bridge(u64 arena, u64 arena_len) {
       lk_nat_ble(pool, n63, p1) != 1ULL) {
     return 106ULL;
   }
+  /* Multi-limb mul, 4-limb / 2-limb Knuth D div/mod, and multi-limb gcd */
   u64 a = lk_nat_from_u64(rt, 0x8000000000000011ULL);
   u64 b = lk_nat_from_u64(rt, 0x800000000000001DULL);
   u64 p = lk_nat_mul(rt, pool, a, b);
@@ -745,55 +745,211 @@ u64 lk2a_test_mpz_bridge(u64 arena, u64 arena_len) {
       r != 1ULL || lk_nat_beq(pool, g, a) != 1ULL) {
     return 107ULL;
   }
+  u64 p4 = lk_nat_mul(rt, pool, p3, b);
+  u64 p4r = lk_nat_add(rt, pool, p4, lk_box(12345ULL));
+  u64 q4 = lk_nat_div(rt, pool, p4r, p);
+  u64 r4 = lk_nat_mod(rt, pool, p4r, p);
+  u64 chk_mul = lk_nat_mul(rt, pool, q4, p);
+  u64 chk_sum = lk_nat_add(rt, pool, chk_mul, r4);
+  u64 ga15 = lk_nat_mul(rt, pool, p, lk_box(15ULL));
+  u64 ga21 = lk_nat_mul(rt, pool, p, lk_box(21ULL));
+  u64 ga3 = lk_nat_mul(rt, pool, p, lk_box(3ULL));
+  u64 gg = lk_nat_gcd(rt, pool, ga15, ga21);
+  if (p4 == 0ULL || p4r == 0ULL || q4 == 0ULL || chk_mul == 0ULL || chk_sum == 0ULL ||
+      ga15 == 0ULL || ga21 == 0ULL || ga3 == 0ULL || gg == 0ULL ||
+      ((LkMpz *)p4r)->mp_size != 4 || lk_nat_beq(pool, chk_sum, p4r) != 1ULL ||
+      r4 != lk_box(12345ULL) || lk_nat_ble(pool, p, r4) != 0ULL ||
+      lk_nat_beq(pool, gg, ga3) != 1ULL) {
+    return 1071ULL;
+  }
+  (void)lk_dec(rt, p4);
+  (void)lk_dec(rt, p4r);
+  (void)lk_dec(rt, q4);
+  (void)lk_dec(rt, chk_mul);
+  (void)lk_dec(rt, chk_sum);
+  (void)lk_dec(rt, ga15);
+  (void)lk_dec(rt, ga21);
+  (void)lk_dec(rt, ga3);
+  (void)lk_dec(rt, gg);
+  /* Multi-limb pow, shl/shr word+bit boundaries, and mixed-width bitwise ops */
   u64 pow100 = lk_nat_pow(rt, pool, lk_box(2ULL), lk_box(100ULL));
+  u64 pow165 = lk_nat_pow(rt, pool, lk_box(0x200000000ULL), lk_box(5ULL));
   u64 shl100 = lk_nat_shl(rt, pool, lk_box(1ULL), lk_box(100ULL));
+  u64 shl165 = lk_nat_shl(rt, pool, lk_box(1ULL), lk_box(165ULL));
+  u64 shl64 = lk_nat_shl(rt, pool, a, lk_box(64ULL));
+  u64 shr64 = lk_nat_shr(rt, pool, shl64, lk_box(64ULL));
   u64 shr63 = lk_nat_shr(rt, pool, pow100, lk_box(37ULL));
+  u64 shr_dem = lk_nat_shr(rt, pool, pow100, lk_box(38ULL));
+  u64 shr_huge = lk_nat_shr(rt, pool, pow165, n63);
   u64 ba = lk_nat_land(rt, pool, a, b);
   u64 bo = lk_nat_lor(rt, pool, a, b);
   u64 bx = lk_nat_lxor(rt, pool, a, b);
-  if (pow100 == 0ULL || shl100 == 0ULL || shr63 == 0ULL || ba == 0ULL || bo == 0ULL ||
-      lk_nat_beq(pool, pow100, shl100) != 1ULL ||
+  u64 mlor = lk_nat_lor(rt, pool, pow165, lk_box(7ULL));
+  u64 mland = lk_nat_land(rt, pool, mlor, lk_box(15ULL));
+  if (pow100 == 0ULL || pow165 == 0ULL || shl100 == 0ULL || shl165 == 0ULL ||
+      shl64 == 0ULL || shr64 == 0ULL || shr63 == 0ULL || ba == 0ULL || bo == 0ULL ||
+      mlor == 0ULL || lk_nat_beq(pool, pow100, shl100) != 1ULL ||
+      lk_nat_beq(pool, pow165, shl165) != 1ULL ||
+      lk_nat_beq(pool, shr64, a) != 1ULL ||
       lk_nat_beq(pool, shr63, n63) != 1ULL ||
+      shr_dem != lk_box(0x4000000000000000ULL) || shr_huge != lk_box(0ULL) ||
       lk_nat_beq(pool, ba, a) != 1ULL || lk_nat_beq(pool, bo, b) != 1ULL ||
-      bx != lk_box(12ULL) || lk_nat_to_u64_sat(nmax) != LK_MAX_SMALL_NAT ||
+      bx != lk_box(12ULL) || mland != lk_box(7ULL) ||
+      lk_nat_pow(rt, pool, lk_box(0ULL), lk_box(0ULL)) != lk_box(1ULL) ||
+      lk_nat_pow(rt, pool, lk_box(1ULL), n63) != lk_box(1ULL) ||
+      lk_nat_to_u64_sat(nmax) != LK_MAX_SMALL_NAT ||
       lk_nat_to_u64_sat(pow100) != 0xFFFFFFFFFFFFFFFFULL) {
     return 108ULL;
   }
-  /* P1-3 & P1-4: Aliased a == a, a <= a, a + a + 0-free-word BiPool beq/ble */
-  BiPool *epool = (BiPool *)(arena + 1664ULL);
-  if (bi_pool_init(epool, (u64 *)(arena + 1728ULL), 4ULL, 4ULL) == 0ULL) {
-    return 110ULL;
-  }
-  if (lk_nat_beq(epool, p3, p3) != 1ULL || lk_nat_ble(epool, p3, p3) != 1ULL ||
-      lk_nat_beq(epool, p3, p) != 0ULL || lk_nat_ble(epool, p, p3) != 1ULL ||
-      lk_nat_ble(epool, p3, p) != 0ULL) {
-    return 111ULL;
-  }
-  u64 aa = lk_nat_add(rt, pool, a, a);
-  u64 a2 = lk_nat_mul(rt, pool, a, lk_box(2ULL));
+  (void)lk_dec(rt, pow165);
+  (void)lk_dec(rt, shl165);
+  (void)lk_dec(rt, shl64);
+  (void)lk_dec(rt, shr64);
+  (void)lk_dec(rt, mlor);
+  /* Multi-limb carry (2^128 - 1) + 1 -> 2^128 & borrow demotion 2^64 - (2^63 + 1) -> 2^63 - 1 */
   u64 m64 = lk_nat_from_u64(rt, 0xFFFFFFFFFFFFFFFFULL);
   u64 carry64 = lk_nat_succ(rt, pool, m64);
+  u64 n63p1 = lk_nat_from_u64(rt, 0x8000000000000001ULL);
+  u64 dem2 = lk_nat_sub(rt, pool, carry64, n63p1);
+  u64 two128 = lk_nat_shl(rt, pool, lk_box(1ULL), lk_box(128ULL));
+  u64 m128 = lk_nat_sub(rt, pool, two128, lk_box(1ULL));
+  u64 carry128 = lk_nat_succ(rt, pool, m128);
+  if (m64 == 0ULL || carry64 == 0ULL || n63p1 == 0ULL || two128 == 0ULL ||
+      m128 == 0ULL || carry128 == 0ULL || dem2 != lk_box(LK_MAX_SMALL_NAT) ||
+      ((LkMpz *)carry64)->mp_size != 2 || ((LkMpz *)carry64)->mp_d[0ULL] != 0ULL ||
+      ((LkMpz *)carry64)->mp_d[1ULL] != 1ULL ||
+      ((LkMpz *)m128)->mp_size != 2 ||
+      ((LkMpz *)m128)->mp_d[0ULL] != 0xFFFFFFFFFFFFFFFFULL ||
+      ((LkMpz *)m128)->mp_d[1ULL] != 0xFFFFFFFFFFFFFFFFULL ||
+      ((LkMpz *)carry128)->mp_size != 3 ||
+      lk_nat_beq(pool, carry128, two128) != 1ULL) {
+    return 110ULL;
+  }
+  (void)lk_dec(rt, n63p1);
+  (void)lk_dec(rt, two128);
+  (void)lk_dec(rt, m128);
+  (void)lk_dec(rt, carry128);
+  /* Full aliasing op(rt, NULL, p3, p3) on 3-limb LkMpz */
+  u64 al_add = lk_nat_add(rt, pool, p3, p3);
+  u64 al_shl1 = lk_nat_shl(rt, pool, p3, lk_box(1ULL));
+  u64 al_sub = lk_nat_sub(rt, pool, p3, p3);
+  u64 al_mul = lk_nat_mul(rt, pool, p3, p3);
+  u64 al_sq = lk_nat_pow(rt, pool, p3, lk_box(2ULL));
+  u64 al_div = lk_nat_div(rt, pool, p3, p3);
+  u64 al_mod = lk_nat_mod(rt, pool, p3, p3);
+  u64 al_gcd = lk_nat_gcd(rt, pool, p3, p3);
+  u64 al_and = lk_nat_land(rt, pool, p3, p3);
+  u64 al_or = lk_nat_lor(rt, pool, p3, p3);
+  u64 al_xor = lk_nat_lxor(rt, pool, p3, p3);
+  if (al_add == 0ULL || al_shl1 == 0ULL || al_mul == 0ULL || al_sq == 0ULL ||
+      al_gcd == 0ULL || al_and == 0ULL || al_or == 0ULL ||
+      lk_nat_beq(pool, p3, p3) != 1ULL || lk_nat_ble(pool, p3, p3) != 1ULL ||
+      lk_nat_beq(pool, al_add, al_shl1) != 1ULL || al_sub != lk_box(0ULL) ||
+      lk_nat_beq(pool, al_mul, al_sq) != 1ULL ||
+      al_div != lk_box(1ULL) || al_mod != lk_box(0ULL) ||
+      lk_nat_beq(pool, al_gcd, p3) != 1ULL ||
+      lk_nat_beq(pool, al_and, p3) != 1ULL ||
+      lk_nat_beq(pool, al_or, p3) != 1ULL || al_xor != lk_box(0ULL)) {
+    return 111ULL;
+  }
+  (void)lk_dec(rt, al_add);
+  (void)lk_dec(rt, al_shl1);
+  (void)lk_dec(rt, al_mul);
+  (void)lk_dec(rt, al_sq);
+  (void)lk_dec(rt, al_gcd);
+  (void)lk_dec(rt, al_and);
+  (void)lk_dec(rt, al_or);
+  u64 aa = lk_nat_add(rt, pool, a, a);
+  u64 a2 = lk_nat_mul(rt, pool, a, lk_box(2ULL));
   u64 dz = lk_nat_div(rt, pool, a, lk_box(0ULL));
   u64 mz = lk_nat_mod(rt, pool, a, lk_box(0ULL));
-  if (aa == 0ULL || a2 == 0ULL || m64 == 0ULL || carry64 == 0ULL ||
-      lk_nat_beq(epool, aa, a2) != 1ULL || ((LkMpz *)carry64)->mp_size != 2 ||
-      ((LkMpz *)carry64)->mp_d[0] != 0ULL || ((LkMpz *)carry64)->mp_d[1] != 1ULL ||
-      dz != lk_box(0ULL) || lk_nat_beq(epool, mz, a) != 1ULL) {
+  if (aa == 0ULL || a2 == 0ULL || mz == 0ULL ||
+      lk_nat_beq(pool, aa, a2) != 1ULL ||
+      dz != lk_box(0ULL) || lk_nat_beq(pool, mz, a) != 1ULL) {
     return 112ULL;
   }
-  /* P2-1: lk_alloc_mpz_limbs canonical trimming & scalar demotion */
+  /* lk_alloc_mpz_limbs canonical trimming & scalar demotion */
   u64 *raw_limbs = (u64 *)(arena + 1800ULL);
-  raw_limbs[0] = 77ULL;
-  raw_limbs[1] = 0ULL;
-  raw_limbs[2] = 0ULL;
+  raw_limbs[0ULL] = 77ULL;
+  raw_limbs[1ULL] = 0ULL;
+  raw_limbs[2ULL] = 0ULL;
   u64 dem = lk_alloc_mpz_limbs(rt, raw_limbs, 3ULL);
-  raw_limbs[0] = 0x8000000000000005ULL;
-  raw_limbs[1] = 0ULL;
+  raw_limbs[0ULL] = 0x8000000000000005ULL;
+  raw_limbs[1ULL] = 0ULL;
   u64 trim1 = lk_alloc_mpz_limbs(rt, raw_limbs, 2ULL);
   if (dem != lk_box(77ULL) || trim1 == 0ULL || lk_is_scalar(trim1) != 0u ||
-      ((LkMpz *)trim1)->mp_size != 1 || ((LkMpz *)trim1)->mp_d[0] != 0x8000000000000005ULL) {
+      ((LkMpz *)trim1)->mp_size != 1 || ((LkMpz *)trim1)->mp_d[0ULL] != 0x8000000000000005ULL) {
     return 113ULL;
   }
+  /* OOM zero-leak cleanup on 0-region & tight-region runtimes */
+  LkRuntime *rt_oom = (LkRuntime *)(arena + 2048ULL);
+  lk_rt_init(rt_oom);
+  if (lk_nat_succ(rt_oom, pool, lk_box(5ULL)) != lk_box(6ULL) ||
+      lk_nat_sub(rt_oom, pool, p3, p3) != lk_box(0ULL) ||
+      lk_nat_succ(rt_oom, pool, nmax) != 0ULL ||
+      lk_nat_add(rt_oom, pool, p3, p3) != 0ULL ||
+      lk_nat_sub(rt_oom, pool, p3, lk_box(1ULL)) != 0ULL ||
+      lk_nat_mul(rt_oom, pool, p3, p3) != 0ULL ||
+      lk_nat_div(rt_oom, pool, p3, a) != 0ULL ||
+      lk_nat_gcd(rt_oom, pool, p3, p) != 0ULL ||
+      lk_nat_pow(rt_oom, pool, a, lk_box(5ULL)) != 0ULL ||
+      lk_nat_shl(rt_oom, pool, p3, lk_box(7ULL)) != 0ULL ||
+      lk_nat_lor(rt_oom, pool, p3, a) != 0ULL ||
+      rt_oom->live_objs != 0ULL || rt_oom->live_mpz_limbs != 0ULL) {
+    return 114ULL;
+  }
+  /* Tight region: carve 16B slab first, exhaust 32B & 16B slabs, then free ONE 16B slot */
+  if (lk_rt_add_region(rt_oom, arena + 4096ULL, 12288ULL) == 0ULL ||
+      lk_rt_reserve_del_stack(rt_oom, 512ULL) != 1u) {
+    return 115ULL;
+  }
+  u64 fill16 = lk_alloc_ctor(rt_oom, 1u, 1u, 0u);
+  if (fill16 == 0ULL) {
+    return 1151ULL;
+  }
+  lk_ctor_set(fill16, 0u, 1ULL);
+  u64 fill32 = 1ULL;
+  while (1) {
+    u64 blk = lk_alloc_ctor(rt_oom, 1u, 1u, 16u);
+    if (blk == 0ULL) {
+      break;
+    }
+    lk_ctor_set(blk, 0u, fill32);
+    fill32 = blk;
+  }
+  while (1) {
+    u64 blk = lk_alloc_ctor(rt_oom, 1u, 1u, 0u);
+    if (blk == 0ULL) {
+      break;
+    }
+    lk_ctor_set(blk, 0u, fill16);
+    fill16 = blk;
+  }
+  /* Pop 1 16B block: 8B limb malloc succeeds, 24B header/multi-limb malloc OOMs & frees 8B slot! */
+  u64 next16 = lk_ctor_get(fill16, 0u);
+  lk_ctor_set(fill16, 0u, 1ULL);
+  (void)lk_dec(rt_oom, fill16);
+  fill16 = next16;
+  u64 live_pre = rt_oom->live_objs;
+  if (lk_nat_from_u64(rt_oom, 0x8000000000000000ULL) != 0ULL ||
+      lk_nat_succ(rt_oom, pool, nmax) != 0ULL ||
+      lk_nat_gcd(rt_oom, pool, p3, p) != 0ULL ||
+      lk_nat_div(rt_oom, pool, p3, a) != 0ULL ||
+      lk_nat_pow(rt_oom, pool, a, lk_box(5ULL)) != 0ULL ||
+      rt_oom->live_objs != live_pre || rt_oom->live_mpz_limbs != 0ULL) {
+    return 116ULL;
+  }
+  u64 probe16 = lk_alloc_ctor(rt_oom, 1u, 1u, 0u);
+  if (probe16 == 0ULL) {
+    return 1161ULL;
+  }
+  (void)lk_dec(rt_oom, probe16);
+  (void)lk_dec(rt_oom, fill16);
+  (void)lk_dec(rt_oom, fill32);
+  if (rt_oom->live_objs != 0ULL || rt_oom->live_mpz_limbs != 0ULL) {
+    return 117ULL;
+  }
+  lk_rt_destroy(rt_oom);
   (void)lk_dec(rt, aa);
   (void)lk_dec(rt, a2);
   (void)lk_dec(rt, m64);
@@ -1077,7 +1233,7 @@ u64 lk2a_test_hash_containers(u64 arena, u64 arena_len) {
 "
 
 private def lk2aTestMod : LeanQbe.T.Module :=
-  { fns := c0MultiHeapMod.fns ++ leanNatMod.fns ++ lkObj_fns ++ lkMpz_fns ++
+  { fns := lkMpzBridgeMod.fns ++
       lkRbMap_fns ++ lkHashMap_fns ++ lk2aDrvObjMpz_fns ++ lk2aDrvContainers_fns
     externs := []
     exits := [] }

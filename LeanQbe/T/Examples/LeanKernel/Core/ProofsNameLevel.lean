@@ -77,7 +77,7 @@ public section
     if c = 0#64 ∨ isTaggedScalar c = true then Q (1#64, ()) m
     else
       ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
-        hdr.rc ≠ 1#32 ∧
+        lkRcIsLastRef hdr.rc = false ∧
         (LeanObjHdr.bytesRep.atPtr c hdr ⋆ R) m ∧
         ∀ m', (LeanObjHdr.bytesRep.atPtr c (lkDecRc1 hdr) ⋆ R) m' → Q (1#64, ()) m'
 
@@ -280,7 +280,7 @@ theorem lkDecRc1_shared_eq (hdr : LeanObjHdr) (hgt : 1 < hdr.rc.toNat)
     lkDecRc1 hdr = { hdr with rc := hdr.rc - 1#32 } ∧
       (hdr.toWord &&& 0xFFFFFFFF#64) - 1#64 = (hdr.rc - 1#32).setWidth 64 := by
   have hst : lkDecRc1 hdr = { hdr with rc := hdr.rc - 1#32 } := by
-    unfold lkDecRc1; simp [show 1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31 by omega]
+    unfold lkDecRc1; rw [ite_eq_left (show 1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31 by omega)]
   have htn := bv32_setWidth64_toNat hdr.rc
   refine ⟨hst, ?_⟩
   rw [leanObjHdr_toWord_low32]; apply BitVec.eq_of_toNat_eq
@@ -288,6 +288,24 @@ theorem lkDecRc1_shared_eq (hdr : LeanObjHdr) (hgt : 1 < hdr.rc.toNat)
     show (1#64 : BitVec 64).toNat = 1 from rfl, bv32_setWidth64_toNat,
     BitVec.toNat_sub_of_le (by rw [BitVec.le_def]; change 1 ≤ _; omega),
     show (1#32 : BitVec 32).toNat = 1 from rfl]
+
+theorem lkDecRc1_activeMt_eq (hdr : LeanObjHdr) (hgt : lkRcStickyDrop.toNat < hdr.rc.toNat)
+    (hlt : hdr.rc.toNat < 0xFFFFFFFF) :
+    lkDecRc1 hdr = { hdr with rc := hdr.rc + 1#32 } ∧
+      (hdr.toWord &&& 0xFFFFFFFF#64) + 1#64 = (hdr.rc + 1#32).setWidth 64 := by
+  have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+  have hmt : lkDecRc1 hdr = { hdr with rc := hdr.rc + 1#32 } := by
+    unfold lkDecRc1
+    rw [ite_eq_right (by omega : ¬ (1 < hdr.rc.toNat ∧ hdr.rc.toNat < 2 ^ 31)),
+      ite_eq_left (by omega : lkRcStickyDrop.toNat < hdr.rc.toNat ∧ hdr.rc.toNat < 0xFFFFFFFF)]
+  have htn := bv32_setWidth64_toNat hdr.rc
+  refine ⟨hmt, ?_⟩
+  rw [leanObjHdr_toWord_low32]; apply BitVec.eq_of_toNat_eq
+  have := hdr.rc.isLt
+  rw [BitVec.toNat_add, htn, show (1#64 : BitVec 64).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + 1 < 2 ^ 64), bv32_setWidth64_toNat,
+    BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
+    Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + 1 < 2 ^ 32)]
 
 /-! ## 3. Core `LeanObj` Helper WP Proofs -/
 
@@ -390,26 +408,21 @@ theorem lk_inc_n_wp (Γ : Env) :
         tactic => rw [show lkIncRcN hdr n.toNat = hdr by unfold lkIncRcN; simp [hrc0]]; exact hm
     · have hrc64_ne : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0#64 := fun hz => by
         rw [hlow] at hz; exact hrc0 ((bv32_setWidth64_eq_zero_iff hdr.rc).mp hz)
-      by_cases hge : 2 ^ 31 ≤ hdr.rc.toNat
-      · have hge' : (2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hge
-        sym =>
-          fsteps
-          tactic => rw [show lkIncRcN hdr n.toNat = hdr by unfold lkIncRcN; simp [hge]]; exact hm
-      · have hlt' : ¬ ((2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hge
+      have hnot1 : ¬ (n.toNat = 0 ∨ hdr.rc = 0#32) := by
+        rintro (h0 | hz); exact absurd h0 (by omega); exact hrc0 hz
+      by_cases hst : hdr.rc.toNat < 2 ^ 31
+      · have hst' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (0x7FFFFFFF#64 : BitVec 64).toNat := by
+          rw [hrc_tn]; change _ ≤ 0x7FFFFFFF; omega
         have hsub : (0x7FFFFFFF#64 - (hdr.toWord &&& 0xFFFFFFFF#64)).toNat =
             2 ^ 31 - 1 - hdr.rc.toNat := by
           rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, hrc_tn]; change _ ≤ 0x7FFFFFFF; omega),
             hrc_tn]; change 0x7FFFFFFF - _ = _; omega
-        have hnot1 : ¬ (n.toNat = 0 ∨ hdr.rc = 0#32 ∨ 2 ^ 31 ≤ hdr.rc.toNat) := by
-          rintro (h0 | hz | h31); exact absurd h0 (by omega); exact hrc0 hz; omega
         let rcNew : BitVec 32 :=
           if hdr.rc.toNat + n.toNat < 2 ^ 31 then BitVec.ofNat 32 (hdr.rc.toNat + n.toNat)
           else lkRcStuckSt
         have hstep : lkIncRcN hdr n.toNat = { hdr with rc := rcNew } := by
           unfold lkIncRcN rcNew
-          by_cases hfit : hdr.rc.toNat + n.toNat < 2 ^ 31 <;> simp [hnot1, hfit]
+          by_cases hfit : hdr.rc.toNat + n.toNat < 2 ^ 31 <;> simp [hnot1, hst, hfit]
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -430,15 +443,77 @@ theorem lk_inc_n_wp (Γ : Env) :
                   rw [BitVec.toNat_add, htn, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
                     Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + n.toNat < 2 ^ 32),
                     Nat.mod_eq_of_lt (by omega : hdr.rc.toNat + n.toNat < 2 ^ 64)]
-                exact FC.Head.head_wp_sub rfl rfl (FC.Head.head_wp_cmp_ule rfl rfl
-                  ⟨fun _ => FC.Head.head_wp_add rfl rfl (hJ _ m ⟨hadd, rfl⟩),
-                   fun hf => absurd (hule.symm.trans hf) (by decide)⟩)
+                exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                  (FC.Head.head_wp_cmp_ule rfl rfl
+                    ⟨fun _ => FC.Head.head_wp_add rfl rfl (hJ _ m ⟨hadd, rfl⟩),
+                     fun hf => absurd (hule.symm.trans hf) (by decide)⟩))
               · have hule : n.ule (0x7FFFFFFF#64 - (hdr.toWord &&& 0xFFFFFFFF#64)) = false := by
                   unfold BitVec.ule; rw [hsub]; simp; omega
-                have hst : (0x80010000#64 : BitVec 64) = rcNew.setWidth 64 := by
+                have hst_bv : (0x80010000#64 : BitVec 64) = rcNew.setWidth 64 := by
                   simp [rcNew, hfit]; rfl
-                exact FC.Head.head_wp_sub rfl rfl (FC.Head.head_wp_cmp_ule rfl rfl
-                  ⟨fun ht => absurd (ht.symm.trans hule) (by decide), fun _ => hJ _ m ⟨hst, rfl⟩⟩)
+                exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                  (FC.Head.head_wp_cmp_ule rfl rfl
+                    ⟨fun ht => absurd (ht.symm.trans hule) (by decide),
+                     fun _ => hJ _ m ⟨hst_bv, rfl⟩⟩))
+      · have hnotst' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+            (0x7FFFFFFF#64 : BitVec 64).toNat) := by rw [hrc_tn]; change ¬ (_ ≤ 0x7FFFFFFF); omega
+        by_cases hsf : hdr.rc.toNat ≤ lkRcSticky.toNat
+        · have hsf' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+              (0x90000000#64 : BitVec 64).toNat := by rw [hrc_tn]; exact hsf
+          sym =>
+            fsteps
+            tactic =>
+              rw [show lkIncRcN hdr n.toNat = hdr by unfold lkIncRcN; simp [hnot1, hst, hsf]]
+              exact hm
+        · have hnsf' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+              (0x90000000#64 : BitVec 64).toNat) := by rw [hrc_tn]; exact hsf
+          have hsk : lkRcSticky.toNat = 0x90000000 := rfl
+          have hlt32 := hdr.rc.isLt
+          have hsub : ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64).toNat =
+              hdr.rc.toNat - lkRcSticky.toNat := by
+            rw [BitVec.toNat_sub_of_le
+              (by rw [BitVec.le_def, hrc_tn]; change 0x90000000 ≤ _; omega), hrc_tn]; rfl
+          let rcNew : BitVec 32 :=
+            if n.toNat < hdr.rc.toNat - lkRcSticky.toNat then
+              BitVec.ofNat 32 (hdr.rc.toNat - n.toNat)
+            else lkRcSticky
+          have hstep : lkIncRcN hdr n.toNat = { hdr with rc := rcNew } := by
+            unfold lkIncRcN rcNew
+            by_cases hfit : n.toNat < hdr.rc.toNat - lkRcSticky.toNat <;>
+              simp [hnot1, hst, hsf, hfit]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              refine wp_join_state1 (α := BitVec 64) (t := i64) (fun v => v)
+                (fun v m1 => v = rcNew.setWidth 64 ∧ m1 = m) ?_ ?_
+              · intro _J v m1 ⟨hv, rfl⟩; subst hv; dsimp only [Blocks.get]
+                sym =>
+                  fsteps
+                  tactic =>
+                    rename_i hm1; change (cell64 o (lkIncRcN hdr n.toNat).toWord ⋆ R) _
+                    rw [hstep, ← leanObjHdr_withRc_toWord]; framecalc using hm1
+              · intro J hJ
+                by_cases hfit : n.toNat < hdr.rc.toNat - lkRcSticky.toNat
+                · have hult : n.ult ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64) = true := by
+                    unfold BitVec.ult; rw [hsub]; simp [hfit]
+                  have hsub2 : (hdr.toWord &&& 0xFFFFFFFF#64) - n = rcNew.setWidth 64 := by
+                    simp only [rcNew, hfit, ↓reduceIte]; rw [hlow]; apply BitVec.eq_of_toNat_eq
+                    rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, htn]; omega), htn,
+                      BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+                      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat - n.toNat < 2 ^ 32),
+                      Nat.mod_eq_of_lt (by omega : hdr.rc.toNat - n.toNat < 2 ^ 64)]
+                  exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                    (FC.Head.head_wp_cmp_ult rfl rfl
+                      ⟨fun _ => FC.Head.head_wp_sub rfl rfl (hJ _ m ⟨hsub2, rfl⟩),
+                       fun hf => absurd (hult.symm.trans hf) (by decide)⟩))
+                · have hult : n.ult ((hdr.toWord &&& 0xFFFFFFFF#64) - 0x90000000#64) = false := by
+                    unfold BitVec.ult; rw [hsub]; simp [hfit]
+                  have hsk_bv : (0x90000000#64 : BitVec 64) = rcNew.setWidth 64 := by
+                    simp [rcNew, hfit]; rfl
+                  exact FC.Head.head_wp_zext_lit (by decide) rfl (FC.Head.head_wp_sub rfl rfl
+                    (FC.Head.head_wp_cmp_ult rfl rfl
+                      ⟨fun ht => absurd (ht.symm.trans hult) (by decide),
+                       fun _ => hJ _ m ⟨hsk_bv, rfl⟩⟩))
 
 theorem lk_inc_wp (Γ : Env) (hIncN : Γ.Has "lk_inc_n" lkIncNSpec) :
     ∀ xs m Q X, lkIncSpec xs m Q X → Func.wp Γ lk_inc.body xs m Q X := by
@@ -488,7 +563,12 @@ theorem lk_dec_child_wp (Γ : Env) :
       · sym => fsteps
   · rw [ite_eq_right hskip] at hspec; have ⟨hc0, hsc_ne⟩ := not_or.mp hskip
     have hand0 := (isTaggedScalar_false_iff_and1_eq c).mp (Bool.eq_false_iff.mpr hsc_ne)
-    rcases hspec with ⟨hdr, R, hne1, hm, hQ⟩; change (cell64 c hdr.toWord ⋆ R) m at hm
+    rcases hspec with ⟨hdr, R, hnotlast, hm, hQ⟩; change (cell64 c hdr.toWord ⋆ R) m at hm
+    have ⟨hne1, hneFF⟩ : hdr.rc ≠ 1#32 ∧ hdr.rc ≠ 0xFFFFFFFF#32 := by
+      unfold lkRcIsLastRef lkRcLastMt at hnotlast
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hnotlast; exact hnotlast
+    have hlt32 := hdr.rc.isLt
+    have hneFF_nat : hdr.rc.toNat ≠ 0xFFFFFFFF := fun h => hneFF (BitVec.eq_of_toNat_eq h)
     have hlow := leanObjHdr_toWord_low32 hdr; have htn := bv32_setWidth64_toNat hdr.rc
     have hrc_tn : (hdr.toWord &&& 0xFFFFFFFF#64).toNat = hdr.rc.toNat := by rw [hlow, htn]
     by_cases hrc0 : hdr.rc = 0#32
@@ -496,32 +576,48 @@ theorem lk_dec_child_wp (Γ : Env) :
         rw [hlow]; exact (bv32_setWidth64_eq_zero_iff hdr.rc).mpr hrc0
       sym =>
         fsteps
-        tactic => rw [show lkDecRc1 hdr = hdr by unfold lkDecRc1; simp [hrc0]]; exact hm
+        tactic =>
+          rw [show lkDecRc1 hdr = hdr by unfold lkDecRc1; simp [hrc0, lkRcStickyDrop]]
+          exact hm
     · have hrc64_ne : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0#64 := fun hz => by
         rw [hlow] at hz; exact hrc0 ((bv32_setWidth64_eq_zero_iff hdr.rc).mp hz)
-      by_cases hge : 2 ^ 31 ≤ hdr.rc.toNat
-      · have hge' : (2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hge
-        sym =>
-          fsteps
-          tactic =>
-            rw [show lkDecRc1 hdr = hdr by
-              unfold lkDecRc1; simp [show ¬ (hdr.rc.toNat < 2 ^ 31) by omega]]
-            exact hm
-      · have hlt' : ¬ ((2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hge
+      have hne1_64 : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 1#64 := fun h1 =>
+        hne1 (BitVec.eq_of_toNat_eq (by have := congrArg BitVec.toNat h1; rwa [hrc_tn] at this))
+      have hneFF_64 : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0xFFFFFFFF#64 := fun hF =>
+        hneFF_nat (by have := congrArg BitVec.toNat hF; rwa [hrc_tn] at this)
+      by_cases hst : hdr.rc.toNat < 2 ^ 31
+      · have hst' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (0x7FFFFFFF#64 : BitVec 64).toNat := by
+          rw [hrc_tn]; change _ ≤ 0x7FFFFFFF; omega
         have hgt1 : 1 < hdr.rc.toNat := by
           have h0 : hdr.rc.toNat ≠ 0 := fun hz => hrc0 (BitVec.eq_of_toNat_eq hz)
           have h1 : hdr.rc.toNat ≠ 1 := fun hz => hne1 (BitVec.eq_of_toNat_eq hz)
           omega
-        have hgt1' : (1#64 : BitVec 64).toNat < (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by
-          rw [hrc_tn]; exact hgt1
-        have ⟨hstep, hsub⟩ := lkDecRc1_shared_eq hdr hgt1 (by omega)
+        have ⟨hstep, hsub⟩ := lkDecRc1_shared_eq hdr hgt1 hst
         sym =>
           fsteps
           tactic =>
             rename_i hm1; change (cell64 c (lkDecRc1 hdr).toWord ⋆ R) _
             rw [hstep, ← leanObjHdr_withRc_toWord, ← hsub]; framecalc using hm1
+      · have hnotst' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+            (0x7FFFFFFF#64 : BitVec 64).toNat) := by rw [hrc_tn]; change ¬ (_ ≤ 0x7FFFFFFF); omega
+        have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+        by_cases hmt : lkRcStickyDrop.toNat < hdr.rc.toNat
+        · have hmt' : (0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hmt
+          have ⟨hstep, hadd⟩ := lkDecRc1_activeMt_eq hdr hmt (by omega)
+          sym =>
+            fsteps
+            tactic =>
+              rename_i hm1; change (cell64 c (lkDecRc1 hdr).toWord ⋆ R) _
+              rw [hstep, ← leanObjHdr_withRc_toWord, ← hadd]; framecalc using hm1
+        · have hnmt' : ¬ ((0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hmt
+          sym =>
+            fsteps
+            tactic =>
+              rw [show lkDecRc1 hdr = hdr by
+                unfold lkDecRc1; simp [show ¬ (hdr.rc.toNat < 2 ^ 31) by omega, hmt]]
+              exact hm
 
 theorem lk_drop_children_wp (Γ : Env) :
     ∀ xs m Q X, lkDropChildrenEmptySpec xs m Q X → Func.wp Γ lk_drop_children.body xs m Q X := by
@@ -539,13 +635,13 @@ theorem lk_drop_children_wp (Γ : Env) :
   sym =>
     fsteps_nogrp
     ftactic =>
-      refine wp_while_record (ts := [i64, i64]) (α := Unit)
-        (fun _ => (1#64, 0#64, ())) (fun _ => 0) (fun _ => True)
+      refine wp_while_record (ts := [i64]) (α := Unit)
+        (fun _ => (0#64, ())) (fun _ => 0) (fun _ => True)
         (fun _ => Eq m) emp
         (fun _L hL => hL () m trivial (by rw [sep_emp]))
         (fun _L _ m1 _ hm1 _ => ?_)
       rw [sep_emp] at hm1
-      subst hm1
+      subst m1
       dsimp only [Blocks.get]
       sym => fsteps
 
@@ -560,7 +656,12 @@ theorem lk_dec_wp (Γ : Env) :
       · sym => fsteps
   · rw [ite_eq_right hskip] at hspec; have ⟨ho0, hsc_ne⟩ := not_or.mp hskip
     have hand0 := (isTaggedScalar_false_iff_and1_eq o).mp (Bool.eq_false_iff.mpr hsc_ne)
-    rcases hspec with ⟨hdr, R, hne1, hm, hQ⟩; change (cell64 o hdr.toWord ⋆ R) m at hm
+    rcases hspec with ⟨hdr, R, hnotlast, hm, hQ⟩; change (cell64 o hdr.toWord ⋆ R) m at hm
+    have ⟨hne1, hneFF⟩ : hdr.rc ≠ 1#32 ∧ hdr.rc ≠ 0xFFFFFFFF#32 := by
+      unfold lkRcIsLastRef lkRcLastMt at hnotlast
+      simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne] at hnotlast; exact hnotlast
+    have hlt32 := hdr.rc.isLt
+    have hneFF_nat : hdr.rc.toNat ≠ 0xFFFFFFFF := fun h => hneFF (BitVec.eq_of_toNat_eq h)
     have hlow := leanObjHdr_toWord_low32 hdr; have htn := bv32_setWidth64_toNat hdr.rc
     have hrc_tn : (hdr.toWord &&& 0xFFFFFFFF#64).toNat = hdr.rc.toNat := by rw [hlow, htn]
     by_cases hrc0 : hdr.rc = 0#32
@@ -568,32 +669,48 @@ theorem lk_dec_wp (Γ : Env) :
         rw [hlow]; exact (bv32_setWidth64_eq_zero_iff hdr.rc).mpr hrc0
       sym =>
         fsteps
-        tactic => rw [show lkDecRc1 hdr = hdr by unfold lkDecRc1; simp [hrc0]]; exact hm
+        tactic =>
+          rw [show lkDecRc1 hdr = hdr by unfold lkDecRc1; simp [hrc0, lkRcStickyDrop]]
+          exact hm
     · have hrc64_ne : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0#64 := fun hz => by
         rw [hlow] at hz; exact hrc0 ((bv32_setWidth64_eq_zero_iff hdr.rc).mp hz)
-      by_cases hge : 2 ^ 31 ≤ hdr.rc.toNat
-      · have hge' : (2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hge
-        sym =>
-          fsteps
-          tactic =>
-            rw [show lkDecRc1 hdr = hdr by
-              unfold lkDecRc1; simp [show ¬ (hdr.rc.toNat < 2 ^ 31) by omega]]
-            exact hm
-      · have hlt' : ¬ ((2147483648#64 : BitVec 64).toNat ≤
-            (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hge
+      have hne1_64 : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 1#64 := fun h1 =>
+        hne1 (BitVec.eq_of_toNat_eq (by have := congrArg BitVec.toNat h1; rwa [hrc_tn] at this))
+      have hneFF_64 : hdr.toWord &&& 0xFFFFFFFF#64 ≠ 0xFFFFFFFF#64 := fun hF =>
+        hneFF_nat (by have := congrArg BitVec.toNat hF; rwa [hrc_tn] at this)
+      by_cases hst : hdr.rc.toNat < 2 ^ 31
+      · have hst' : (hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤ (0x7FFFFFFF#64 : BitVec 64).toNat := by
+          rw [hrc_tn]; change _ ≤ 0x7FFFFFFF; omega
         have hgt1 : 1 < hdr.rc.toNat := by
           have h0 : hdr.rc.toNat ≠ 0 := fun hz => hrc0 (BitVec.eq_of_toNat_eq hz)
           have h1 : hdr.rc.toNat ≠ 1 := fun hz => hne1 (BitVec.eq_of_toNat_eq hz)
           omega
-        have hgt1' : (1#64 : BitVec 64).toNat < (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by
-          rw [hrc_tn]; exact hgt1
-        have ⟨hstep, hsub⟩ := lkDecRc1_shared_eq hdr hgt1 (by omega)
+        have ⟨hstep, hsub⟩ := lkDecRc1_shared_eq hdr hgt1 hst
         sym =>
           fsteps
           tactic =>
             rename_i hm1; change (cell64 o (lkDecRc1 hdr).toWord ⋆ R) _
             rw [hstep, ← leanObjHdr_withRc_toWord, ← hsub]; framecalc using hm1
+      · have hnotst' : ¬ ((hdr.toWord &&& 0xFFFFFFFF#64).toNat ≤
+            (0x7FFFFFFF#64 : BitVec 64).toNat) := by rw [hrc_tn]; change ¬ (_ ≤ 0x7FFFFFFF); omega
+        have hsd : lkRcStickyDrop.toNat = 0xA0000000 := rfl
+        by_cases hmt : lkRcStickyDrop.toNat < hdr.rc.toNat
+        · have hmt' : (0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat := by rw [hrc_tn]; exact hmt
+          have ⟨hstep, hadd⟩ := lkDecRc1_activeMt_eq hdr hmt (by omega)
+          sym =>
+            fsteps
+            tactic =>
+              rename_i hm1; change (cell64 o (lkDecRc1 hdr).toWord ⋆ R) _
+              rw [hstep, ← leanObjHdr_withRc_toWord, ← hadd]; framecalc using hm1
+        · have hnmt' : ¬ ((0xA0000000#64 : BitVec 64).toNat <
+              (hdr.toWord &&& 0xFFFFFFFF#64).toNat) := by rw [hrc_tn]; exact hmt
+          sym =>
+            fsteps
+            tactic =>
+              rw [show lkDecRc1 hdr = hdr by
+                unfold lkDecRc1; simp [show ¬ (hdr.rc.toNat < 2 ^ 31) by omega, hmt]]
+              exact hm
 
 theorem lk_alloc_ctor_wp (Γ : Env) (hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec) :
     ∀ xs m Q X, lkAllocCtorSpec xs m Q X → Func.wp Γ lk_alloc_ctor.body xs m Q X := by
