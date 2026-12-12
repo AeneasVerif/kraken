@@ -341,3 +341,20 @@ root = "Bao1xBioNetlist.BioCellLiveAudit"
 [[lean_exe]]
 name = "bio_elab_test"
 root = "Bao1xBioNetlist.BioElabTest"
+
+# Baochip-1x BIO Layer L2 per-module verified JIT CEC engine, CI-safe test & opt-in live targets.
+[[lean_lib]]
+name = "Bao1xBioModuleCec"
+roots = ["Bao1xBioNetlist.BioModuleCec"]
+
+[[lean_exe]]
+name = "bio_module_cec_test"
+root = "Bao1xBioNetlist.BioModuleCecTest"
+
+[[lean_exe]]
+name = "bio_live_leaf_cec"
+root = "Bao1xBioNetlist.BioLiveLeafCec"
+
+[[lean_lib]]
+name = "Bao1xBioLiveLeafThm"
+roots = ["Bao1xBioNetlist.BioLivePioDividerThm"]

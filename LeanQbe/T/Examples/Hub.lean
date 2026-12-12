@@ -1663,6 +1663,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBank
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankProofs
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.SfrBankTheorems
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCellAudit
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioCells
