@@ -715,22 +715,57 @@ public section
 structure EarlyInitM0LogExt (log : List (MmioEvent 32)) : Prop where
   duartInit   : Boot0.HasOrderedMmio log (writesToMmioEvents duart350Writes)
   sramTrimOrd : Boot0.HasOrderedMmio log (writesToMmioEvents sramTrimWrites)
-/-- Chronological backing of a newest-at-head `Kraken.RISCV.MmioEvent` log by drained physical M0
-`p_axi_*` handshakes inside `[lo, hi)`. Stepping across complete 9-cycle `MmioFabricBridge`
-round-trips preserves `ExtPeriphsDrained` (`bValid = 0#1 ∧ rValid = 0#1`). -/
+/-- Event-level refinement between a Kraken ISA M0 `MmioEvent 32` (recording architectural access
+width `8`/`16`/`32` and zero-extended lane-extracted read data) and an AXI4-Lite M0
+`ExtSocPeriphsState.m0Log` event (writes already carry strobe-decoded `m0WriteEvent`, whereas
+AXI4-Lite reads lack an `arsize` channel and always log the full 32-bit `rdata` word). Admits
+real `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` M0 reads (including the 256 `LBU` reads at
+`0x6000_340e` from `0x5000_0000..0x5000_00ff`), 16-bit aligned `LH`/`LHU`, and 32-bit aligned
+`LW`. -/
+@[expose] def M0EventRefines (krEv busEv : MmioEvent 32) : Prop :=
+  match krEv, busEv with
+  | .write a d w, .write a' d' w' => a = a' ∧ d = d' ∧ w = w'
+  | .read a v bits, .read a' rd32 bits' =>
+      a = a' ∧ bits' = 32 ∧
+      ((bits = 8 ∨ (bits = 16 ∧ a &&& 1#32 = 0#32)) ∨ (bits = 32 ∧ a &&& 3#32 = 0#32)) ∧
+      v = (extractLaneBits rd32 a bits).zeroExtend 32
+  | _, _ => False
+/-- Pointwise refinement between Kraken's M0 log (`m0EventsOf st.mmioLog`) and the AXI4-Lite M0
+bus log (`ext.m0Log`) under `M0EventRefines`. -/
+inductive M0LogRefines : List (MmioEvent 32) → List (MmioEvent 32) → Prop where
+  | nil : M0LogRefines [] []
+  | cons {krEv busEv : MmioEvent 32} {krRest busRest : List (MmioEvent 32)} :
+      M0EventRefines krEv busEv → M0LogRefines krRest busRest →
+      M0LogRefines (krEv :: krRest) (busEv :: busRest)
+/-- Exact AXI4-Lite strobe + lane-shifted write word matching an M0 write `(addr, data, w)` for
+ALL RISC-V write widths (`8`-bit `SB`, `16`-bit `SH`, and `32`-bit `SW`) with strict address-lane
+alignment (`ValidRiscvWriteLane`). -/
+@[expose] def m0WritePinMatches (addr data : BitVec 32) (w : Nat)
+    (busData : BitVec 32) (strb : BitVec 4) : Prop :=
+  ValidRiscvWriteLane addr strb ∧ m0WriteEvent addr busData strb = .write addr data w
+/-- Exact AXI4-Lite 32-bit read word matching an M0 read `(addr, val, w)` (direct equality for
+bus-level 32-bit reads, or `M0EventRefines` lane extraction for 8/16/32-bit ISA reads). -/
+@[expose] def m0ReadPinMatches (addr val : BitVec 32) (w : Nat) (rd32 : BitVec 32) : Prop :=
+  (w = 32 ∧ val = rd32) ∨ M0EventRefines (.read addr val w) (.read addr rd32 32)
+/-- Chronological backing of EVERY external M0 event (8-bit `SB`, 16-bit `SH`, and 32-bit `SW`
+writes, plus 8/16/32-bit reads) in a newest-at-head `Kraken.RISCV.MmioEvent` log by drained
+physical M0 `p_axi_*` handshakes inside `[lo, hi)`. Stepping across complete 9-cycle
+`MmioFabricBridge` round-trips preserves `ExtPeriphsDrained` (`bValid = 0#1 ∧ rValid = 0#1`). -/
 @[expose] def M0LogBackedByPins (inps : Nat → Baochip1xSiliconWrapIn.interp)
     (outs : Nat → BitVec 2319) (lo hi : Nat) : List (MmioEvent 32) → Prop
   | [] => lo ≤ hi
   | .write addr data w :: rest =>
-      if (w == 32 && inM0AddrBool addr) = true then
-        ∃ mid tAw tW tB, lo ≤ mid ∧ mid ≤ tAw ∧ mid ≤ tW ∧ tB < hi ∧
-          pAxiWriteHandshakeAt inps outs tAw tW tB addr data 0xF#4 0#2 ∧
+      if inM0AddrBool addr = true then
+        ∃ mid tAw tW tB busData strb, lo ≤ mid ∧ mid ≤ tAw ∧ mid ≤ tW ∧ tB < hi ∧
+          m0WritePinMatches addr data w busData strb ∧
+          pAxiWriteHandshakeAt inps outs tAw tW tB addr busData strb 0#2 ∧
           M0LogBackedByPins inps outs lo mid rest
       else M0LogBackedByPins inps outs lo hi rest
   | .read addr val w :: rest =>
-      if (w == 32 && inM0AddrBool addr) = true then
-        ∃ mid tAr tR, lo ≤ mid ∧ mid ≤ tAr ∧ tR < hi ∧
-          pAxiReadHandshakeAt inps outs tAr tR addr val 0#2 ∧
+      if inM0AddrBool addr = true then
+        ∃ mid tAr tR rd32, lo ≤ mid ∧ mid ≤ tAr ∧ tR < hi ∧
+          m0ReadPinMatches addr val w rd32 ∧
+          pAxiReadHandshakeAt inps outs tAr tR addr rd32 0#2 ∧
           M0LogBackedByPins inps outs lo mid rest
       else M0LogBackedByPins inps outs lo hi rest
 @[expose] def ExtPeriphsDrained (e : ExtSocPeriphsState) : Prop :=
@@ -777,27 +812,6 @@ structure M0NoClobberAfterInit (log : List (MmioEvent 32)) : Prop where
 /-- Filter an ISA `MmioEvent 32` log to external M0 (`p_axi_*`) events. -/
 @[expose] def m0EventsOf (log : List (MmioEvent 32)) : List (MmioEvent 32) :=
   log.filter isM0Event
-/-- Event-level refinement between a Kraken ISA M0 `MmioEvent 32` (recording architectural access
-width `8`/`16`/`32` and zero-extended lane-extracted read data) and an AXI4-Lite M0
-`ExtSocPeriphsState.m0Log` event (writes already carry strobe-decoded `m0WriteEvent`, whereas
-AXI4-Lite reads lack an `arsize` channel and always log the full 32-bit `rdata` word). Admits
-real `v0.10.0` `bao1x-boot0.img` 8-bit `LBU` M0 reads (including the 256 `LBU` reads at
-`0x6000_340e` from `0x5000_0000..0x5000_00ff`), 16-bit `LH`/`LHU`, and 32-bit aligned `LW`. -/
-@[expose] def M0EventRefines (krEv busEv : MmioEvent 32) : Prop :=
-  match krEv, busEv with
-  | .write a d w, .write a' d' w' => a = a' ∧ d = d' ∧ w = w'
-  | .read a v bits, .read a' rd32 bits' =>
-      a = a' ∧ bits' = 32 ∧
-      ((bits = 8 ∨ bits = 16) ∨ (bits = 32 ∧ a &&& 3#32 = 0#32)) ∧
-      v = (extractLaneBits rd32 a bits).zeroExtend 32
-  | _, _ => False
-/-- Pointwise refinement between Kraken's M0 log (`m0EventsOf st.mmioLog`) and the AXI4-Lite M0
-bus log (`ext.m0Log`) under `M0EventRefines`. -/
-inductive M0LogRefines : List (MmioEvent 32) → List (MmioEvent 32) → Prop where
-  | nil : M0LogRefines [] []
-  | cons {krEv busEv : MmioEvent 32} {krRest busRest : List (MmioEvent 32)} :
-      M0EventRefines krEv busEv → M0LogRefines krRest busRest →
-      M0LogRefines (krEv :: krRest) (busEv :: busRest)
 end
 public theorem M0EventRefines.write_left_iff {a d : BitVec 32} {w : Nat} {busEv : MmioEvent 32} :
     M0EventRefines (.write a d w) busEv ↔ busEv = .write a d w := by
@@ -819,7 +833,7 @@ public theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
   | write _ _ _ => exact False.elim h
   | read a' rd32 bits' =>
     rcases h with ⟨rfl, rfl, hW, hV⟩
-    rcases hW with (h8 | h16) | ⟨_, hAl⟩
+    rcases hW with (h8 | ⟨h16, _⟩) | ⟨_, hAl⟩
     · cases h8
     · cases h16
     · rw [extractLaneBits_aligned32 rd32 a hAl] at hV
@@ -827,6 +841,19 @@ public theorem M0EventRefines.read32_eq {a v : BitVec 32} {busEv : MmioEvent 32}
         BitVec.eq_of_toNat_eq (by
           rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt rd32.isLt])
       rw [hZe] at hV; subst hV; rfl
+public theorem m0WritePinMatches_w32 {addr data busData : BitVec 32} {strb : BitVec 4}
+    (h : m0WritePinMatches addr data 32 busData strb) :
+    strb = 0xF#4 ∧ busData = data ∧ addr &&& 3#32 = 0#32 := by
+  rcases h with ⟨hLane, hEv⟩
+  have ⟨hFull, hAl⟩ := (m0WriteEvent_bits32_lane_iff hLane).mp ⟨addr, data, hEv⟩
+  rw [hFull, m0WriteEvent_full] at hEv
+  injection hEv with _ hD _
+  exact ⟨hFull, hD, hAl⟩
+public theorem m0ReadPinMatches_w32 {addr val rd32 : BitVec 32}
+    (h : m0ReadPinMatches addr val 32 rd32) : val = rd32 := by
+  rcases h with ⟨_, hEq⟩ | hRef
+  · exact hEq
+  · have hEq := M0EventRefines.read32_eq hRef; injection hEq with _ hV _; exact hV.symm
 public theorem M0EventRefines.refl_write (a d : BitVec 32) (w : Nat) :
     M0EventRefines (.write a d w) (.write a d w) := ⟨rfl, rfl, rfl⟩
 public theorem M0EventRefines.refl_read32 {a v : BitVec 32} (hAl : a &&& 3#32 = 0#32) :
@@ -841,7 +868,7 @@ public theorem m0EventRefines_lbu_nonvacuous :
     M0EventRefines (.read 0x5000_0001#32 0xab#32 8) (.read 0x5000_0001#32 0x0000_ab00#32 32) :=
   ⟨rfl, rfl, Or.inl (Or.inl rfl), by decide⟩
 public theorem m0EventRefines_of_extSocRead (addr rd32 : BitVec 32) (bits : Nat)
-    (hW : (bits = 8 ∨ bits = 16) ∨ (bits = 32 ∧ addr &&& 3#32 = 0#32)) :
+    (hW : (bits = 8 ∨ (bits = 16 ∧ addr &&& 1#32 = 0#32)) ∨ (bits = 32 ∧ addr &&& 3#32 = 0#32)) :
     M0EventRefines (.read addr ((extractLaneBits rd32 addr bits).zeroExtend 32) bits)
       (.read addr rd32 32) :=
   ⟨rfl, rfl, hW, rfl⟩
@@ -1006,30 +1033,22 @@ public theorem m0LogBackedByPins_m0EventsOf {inps : Nat → Baochip1xSiliconWrap
       dsimp only [m0EventsOf, List.filter]
       rw [isM0Event_eq_inM0AddrBool]
       cases hM : inM0AddrBool a
-      · simp only [M0LogBackedByPins, hM, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-        exact ih
-      · simp only [M0LogBackedByPins, hM, Bool.and_true]
-        by_cases hw : (w == 32) = true
-        · simp only [hw, ↓reduceIte]
-          exact ⟨fun ⟨m, tAw, tW, tB, h1, h2, h3, h4, h5, h6⟩ =>
-              ⟨m, tAw, tW, tB, h1, h2, h3, h4, h5, ih.mp h6⟩,
-            fun ⟨m, tAw, tW, tB, h1, h2, h3, h4, h5, h6⟩ =>
-              ⟨m, tAw, tW, tB, h1, h2, h3, h4, h5, ih.mpr h6⟩⟩
-        · simp only [hw]; exact ih
+      · simp only [M0LogBackedByPins, hM, Bool.false_eq_true, ↓reduceIte]; exact ih
+      · simp only [M0LogBackedByPins, hM, ↓reduceIte]
+        exact ⟨fun ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, h7⟩ =>
+            ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, ih.mp h7⟩,
+          fun ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, h7⟩ =>
+            ⟨m, tAw, tW, tB, bD, st, h1, h2, h3, h4, h5, h6, ih.mpr h7⟩⟩
     | read a v w =>
       dsimp only [m0EventsOf, List.filter]
       rw [isM0Event_eq_inM0AddrBool]
       cases hM : inM0AddrBool a
-      · simp only [M0LogBackedByPins, hM, Bool.and_false, Bool.false_eq_true, ↓reduceIte]
-        exact ih
-      · simp only [M0LogBackedByPins, hM, Bool.and_true]
-        by_cases hw : (w == 32) = true
-        · simp only [hw, ↓reduceIte]
-          exact ⟨fun ⟨m, tAr, tR, h1, h2, h3, h4, h5⟩ =>
-              ⟨m, tAr, tR, h1, h2, h3, h4, ih.mp h5⟩,
-            fun ⟨m, tAr, tR, h1, h2, h3, h4, h5⟩ =>
-              ⟨m, tAr, tR, h1, h2, h3, h4, ih.mpr h5⟩⟩
-        · simp only [hw]; exact ih
+      · simp only [M0LogBackedByPins, hM, Bool.false_eq_true, ↓reduceIte]; exact ih
+      · simp only [M0LogBackedByPins, hM, ↓reduceIte]
+        exact ⟨fun ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, h6⟩ =>
+            ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, ih.mp h6⟩,
+          fun ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, h6⟩ =>
+            ⟨m, tAr, tR, r32, h1, h2, h3, h4, h5, ih.mpr h6⟩⟩
 public theorem applyM0LogWrites_m0EventsOf (regs0 : BitVec 32 → BitVec 32)
     (log : List (MmioEvent 32)) :
     applyM0LogWrites regs0 (m0EventsOf log) = applyM0LogWrites regs0 log := by
@@ -1083,11 +1102,11 @@ public theorem M0LogBackedByPins.le_bounds {inps : Nat → Baochip1xSiliconWrapI
     cases ev with
     | write _ _ _ =>
       dsimp only [M0LogBackedByPins] at h; split at h
-      · rcases h with ⟨_, _, _, _, hLM, hMA, _, hBH, hWr, _⟩; have := hWr.1; omega
+      · rcases h with ⟨_, _, _, _, _, _, hLM, hMA, _, hBH, _, hWr, _⟩; have := hWr.1; omega
       · exact ih h
     | read _ _ _ =>
       dsimp only [M0LogBackedByPins] at h; split at h
-      · rcases h with ⟨_, _, _, hLM, hMA, hRH, hRd, _⟩; have := hRd.1; omega
+      · rcases h with ⟨_, _, _, _, hLM, hMA, hRH, _, hRd, _⟩; have := hRd.1; omega
       · exact ih h
 public theorem M0LogBackedByPins.mono {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo lo' hi hi' : Nat} {log : List (MmioEvent 32)}
@@ -1097,21 +1116,21 @@ public theorem M0LogBackedByPins.mono {inps : Nat → Baochip1xSiliconWrapIn.int
   | nil => exact Nat.le_trans hLo (Nat.le_trans h hHi)
   | cons ev rest ih =>
     cases ev with
-    | write addr _ w =>
+    | write addr _ _ =>
       dsimp only [M0LogBackedByPins] at h ⊢
-      by_cases hc : (w == 32 && inM0AddrBool addr) = true
+      by_cases hc : inM0AddrBool addr = true
       · simp only [hc, ↓reduceIte] at h ⊢
-        rcases h with ⟨mid, tAw, tW, tB, hLM, hMAw, hMW, hBH, hWr, hR⟩
-        exact ⟨mid, tAw, tW, tB, Nat.le_trans hLo hLM, hMAw, hMW,
-          Nat.lt_of_lt_of_le hBH hHi, hWr, ih hLo (Nat.le_refl mid) hR⟩
+        rcases h with ⟨mid, tAw, tW, tB, bD, st, hLM, hMAw, hMW, hBH, hMt, hWr, hR⟩
+        exact ⟨mid, tAw, tW, tB, bD, st, Nat.le_trans hLo hLM, hMAw, hMW,
+          Nat.lt_of_lt_of_le hBH hHi, hMt, hWr, ih hLo (Nat.le_refl mid) hR⟩
       · simp only [hc] at h ⊢; exact ih hLo hHi h
-    | read addr _ w =>
+    | read addr _ _ =>
       dsimp only [M0LogBackedByPins] at h ⊢
-      by_cases hc : (w == 32 && inM0AddrBool addr) = true
+      by_cases hc : inM0AddrBool addr = true
       · simp only [hc, ↓reduceIte] at h ⊢
-        rcases h with ⟨mid, tAr, tR, hLM, hMAr, hRH, hRd, hR⟩
-        exact ⟨mid, tAr, tR, Nat.le_trans hLo hLM, hMAr,
-          Nat.lt_of_lt_of_le hRH hHi, hRd, ih hLo (Nat.le_refl mid) hR⟩
+        rcases h with ⟨mid, tAr, tR, r32, hLM, hMAr, hRH, hMt, hRd, hR⟩
+        exact ⟨mid, tAr, tR, r32, Nat.le_trans hLo hLM, hMAr,
+          Nat.lt_of_lt_of_le hRH hHi, hMt, hRd, ih hLo (Nat.le_refl mid) hR⟩
       · simp only [hc] at h ⊢; exact ih hLo hHi h
 public theorem m0LogBackedByPins_of_refines {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo hi : Nat} {krLog busLog : List (MmioEvent 32)}
@@ -1125,44 +1144,25 @@ public theorem m0LogBackedByPins_of_refines {inps : Nat → Baochip1xSiliconWrap
     | write a d w =>
       have hEq := M0EventRefines.write_left_iff.mp hEv; subst hEq
       dsimp only [M0LogBackedByPins] at hBack ⊢
-      by_cases hc : (w == 32 && inM0AddrBool a) = true
+      by_cases hc : inM0AddrBool a = true
       · simp only [hc, ↓reduceIte] at hBack ⊢
-        rcases hBack with ⟨mid, tAw, tW, tB, hLM, hMAw, hMW, hBH, hWr, hR⟩
-        exact ⟨mid, tAw, tW, tB, hLM, hMAw, hMW, hBH, hWr, ih hR⟩
+        rcases hBack with ⟨mid, tAw, tW, tB, bD, st, hLM, hMAw, hMW, hBH, hMt, hWr, hR⟩
+        exact ⟨mid, tAw, tW, tB, bD, st, hLM, hMAw, hMW, hBH, hMt, hWr, ih hR⟩
       · simp only [hc] at hBack ⊢; exact ih hBack
     | read a v bits =>
       cases busEv with
       | write _ _ _ => exact False.elim hEv
       | read a' rd32 bits' =>
-        rcases hEv with ⟨rfl, rfl, hW, hV⟩
-        rcases hW with (rfl | rfl) | ⟨rfl, hAl⟩
-        · dsimp only [M0LogBackedByPins] at hBack ⊢
-          simp only [show ((8 == 32) && inM0AddrBool a) = false from rfl,
-            Bool.false_eq_true, ↓reduceIte]
-          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
-          · simp only [hc, ↓reduceIte] at hBack
-            rcases hBack with ⟨mid, tAr, tR, _, hMAr, hRH, hRd, hR⟩
-            exact (ih hR).mono (Nat.le_refl lo) (by have := hRd.1; omega)
-          · simp only [hc] at hBack; exact ih hBack
-        · dsimp only [M0LogBackedByPins] at hBack ⊢
-          simp only [show ((16 == 32) && inM0AddrBool a) = false from rfl,
-            Bool.false_eq_true, ↓reduceIte]
-          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
-          · simp only [hc, ↓reduceIte] at hBack
-            rcases hBack with ⟨mid, tAr, tR, _, hMAr, hRH, hRd, hR⟩
-            exact (ih hR).mono (Nat.le_refl lo) (by have := hRd.1; omega)
-          · simp only [hc] at hBack; exact ih hBack
-        · rw [extractLaneBits_aligned32 rd32 a hAl] at hV
-          have hZe : rd32.zeroExtend 32 = rd32 :=
-            BitVec.eq_of_toNat_eq (by
-              rw [BitVec.zeroExtend, BitVec.toNat_setWidth, Nat.mod_eq_of_lt rd32.isLt])
-          rw [hZe] at hV; subst hV
-          dsimp only [M0LogBackedByPins] at hBack ⊢
-          by_cases hc : ((32 == 32) && inM0AddrBool a) = true
-          · simp only [hc, ↓reduceIte] at hBack ⊢
-            rcases hBack with ⟨mid, tAr, tR, hLM, hMAr, hRH, hRd, hR⟩
-            exact ⟨mid, tAr, tR, hLM, hMAr, hRH, hRd, ih hR⟩
-          · simp only [hc] at hBack ⊢; exact ih hBack
+        have hA : a = a' := hEv.1
+        have hB : bits' = 32 := hEv.2.1
+        subst hA; subst hB
+        dsimp only [M0LogBackedByPins] at hBack ⊢
+        by_cases hc : inM0AddrBool a = true
+        · simp only [hc, ↓reduceIte] at hBack ⊢
+          rcases hBack with ⟨mid, tAr, tR, r32, hLM, hMAr, hRH, hMt, hRd, hR⟩
+          have hEq := m0ReadPinMatches_w32 hMt
+          exact ⟨mid, tAr, tR, r32, hLM, hMAr, hRH, Or.inr (by rwa [← hEq]), hRd, ih hR⟩
+        · simp only [hc] at hBack ⊢; exact ih hBack
 public theorem M0LogBackedByPins.split_append {inps : Nat → Baochip1xSiliconWrapIn.interp}
     {outs : Nat → BitVec 2319} {lo hi : Nat} {pfx sfx : List (MmioEvent 32)}
     (h : M0LogBackedByPins inps outs lo hi (pfx ++ sfx)) :
@@ -1173,27 +1173,27 @@ public theorem M0LogBackedByPins.split_append {inps : Nat → Baochip1xSiliconWr
   | cons ev pfx' ih =>
     simp only [List.cons_append] at h
     cases ev with
-    | write addr _ w =>
+    | write addr _ _ =>
       dsimp only [M0LogBackedByPins] at h
-      by_cases hc : (w == 32 && inM0AddrBool addr) = true
+      by_cases hc : inM0AddrBool addr = true
       · simp only [hc, ↓reduceIte] at h
-        rcases h with ⟨mid1, tAw, tW, tB, _, hM1Aw, hM1W, hBHi, hWr, hRest⟩
+        rcases h with ⟨mid1, tAw, tW, tB, bD, st, _, hM1Aw, hM1W, hBHi, hMt, hWr, hRest⟩
         obtain ⟨mid2, hLM2, hM21, hSfx, hPfx'⟩ := ih hRest
         refine ⟨mid2, hLM2, Nat.le_trans hM21 (by have := hWr.1; omega), hSfx, ?_⟩
         dsimp only [M0LogBackedByPins]; simp only [hc, ↓reduceIte]
-        exact ⟨mid1, tAw, tW, tB, hM21, hM1Aw, hM1W, hBHi, hWr, hPfx'⟩
+        exact ⟨mid1, tAw, tW, tB, bD, st, hM21, hM1Aw, hM1W, hBHi, hMt, hWr, hPfx'⟩
       · simp only [hc] at h; obtain ⟨mid2, hLM2, hM2H, hSfx, hPfx'⟩ := ih h
         refine ⟨mid2, hLM2, hM2H, hSfx, ?_⟩
         dsimp only [M0LogBackedByPins]; simp only [hc]; exact hPfx'
-    | read addr _ w =>
+    | read addr _ _ =>
       dsimp only [M0LogBackedByPins] at h
-      by_cases hc : (w == 32 && inM0AddrBool addr) = true
+      by_cases hc : inM0AddrBool addr = true
       · simp only [hc, ↓reduceIte] at h
-        rcases h with ⟨mid1, tAr, tR, _, hM1Ar, hRHi, hRd, hRest⟩
+        rcases h with ⟨mid1, tAr, tR, r32, _, hM1Ar, hRHi, hMt, hRd, hRest⟩
         obtain ⟨mid2, hLM2, hM21, hSfx, hPfx'⟩ := ih hRest
         refine ⟨mid2, hLM2, Nat.le_trans hM21 (by have := hRd.1; omega), hSfx, ?_⟩
         dsimp only [M0LogBackedByPins]; simp only [hc, ↓reduceIte]
-        exact ⟨mid1, tAr, tR, hM21, hM1Ar, hRHi, hRd, hPfx'⟩
+        exact ⟨mid1, tAr, tR, r32, hM21, hM1Ar, hRHi, hMt, hRd, hPfx'⟩
       · simp only [hc] at h; obtain ⟨mid2, hLM2, hM2H, hSfx, hPfx'⟩ := ih h
         refine ⟨mid2, hLM2, hM2H, hSfx, ?_⟩
         dsimp only [M0LogBackedByPins]; simp only [hc]; exact hPfx'
@@ -1206,8 +1206,10 @@ public theorem hasPinWrite_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.inter
     HasPinWrite inps outs k addr data := by
   obtain ⟨pfx, sfx, hEq⟩ := List.append_of_mem hMem; subst hEq
   obtain ⟨mid, _, hMidK, hSfx, _⟩ := hBack.split_append
-  dsimp only [M0LogBackedByPins] at hSfx; simp only [cond32_of_inM0 hM0, ↓reduceIte] at hSfx
-  rcases hSfx with ⟨_, tAw, tW, tB, _, _, _, hBM, hWr, _⟩
+  dsimp only [M0LogBackedByPins] at hSfx
+  simp only [(inM0AddrBool_eq_true_iff addr).mpr hM0, ↓reduceIte] at hSfx
+  rcases hSfx with ⟨_, tAw, tW, tB, bD, st, _, _, _, hBM, hMt, hWr, _⟩
+  obtain ⟨rfl, rfl, _⟩ := m0WritePinMatches_w32 hMt
   exact ⟨tAw, tW, tB, Nat.lt_of_le_of_lt hWr.1 (Nat.lt_of_lt_of_le hBM hMidK),
     Nat.lt_of_le_of_lt hWr.2.1 (Nat.lt_of_lt_of_le hBM hMidK), Nat.lt_of_lt_of_le hBM hMidK, hWr⟩
 public theorem hasPinReadWhere_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
@@ -1217,8 +1219,10 @@ public theorem hasPinReadWhere_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.i
     HasPinReadWhere inps outs k addr pred := by
   obtain ⟨pfx, sfx, hEq⟩ := List.append_of_mem hMem; subst hEq
   obtain ⟨mid, _, hMidK, hSfx, _⟩ := hBack.split_append
-  dsimp only [M0LogBackedByPins] at hSfx; simp only [cond32_of_inM0 hM0, ↓reduceIte] at hSfx
-  rcases hSfx with ⟨_, tAr, tR, _, _, hRM, hRd, _⟩
+  dsimp only [M0LogBackedByPins] at hSfx
+  simp only [(inM0AddrBool_eq_true_iff addr).mpr hM0, ↓reduceIte] at hSfx
+  rcases hSfx with ⟨_, tAr, tR, r32, _, _, hRM, hMt, hRd, _⟩
+  have hEq := m0ReadPinMatches_w32 hMt; subst hEq
   exact ⟨tAr, tR, val, Nat.lt_of_le_of_lt hRd.1 (Nat.lt_of_lt_of_le hRM hMidK),
     Nat.lt_of_lt_of_le hRM hMidK, hRd, hPred⟩
 public theorem hasOrderedPinWritesFrom_of_m0Log {inps : Nat → Baochip1xSiliconWrapIn.interp}
@@ -1235,8 +1239,9 @@ public theorem hasOrderedPinWritesFrom_of_m0Log {inps : Nat → Baochip1xSilicon
       obtain ⟨pfx, sfx, hEq⟩ := List.append_of_mem hOrd; subst hEq
       obtain ⟨mid, _, hMidH, hSfx, _⟩ := hBack.split_append
       dsimp only [M0LogBackedByPins] at hSfx
-      simp only [cond32_of_inM0 (hM0 hd (by simp)), ↓reduceIte] at hSfx
-      rcases hSfx with ⟨m0, tAw, tW, tB, hLoM0, hM0Aw, hM0W, hBM, hWr, _⟩
+      simp only [(inM0AddrBool_eq_true_iff hd.1).mpr (hM0 hd (by simp)), ↓reduceIte] at hSfx
+      rcases hSfx with ⟨m0, tAw, tW, tB, bD, st, hLoM0, hM0Aw, hM0W, hBM, hMt, hWr, _⟩
+      obtain ⟨rfl, rfl, _⟩ := m0WritePinMatches_w32 hMt
       exact ⟨tAw, tW, tB, Nat.le_trans hLoM0 hM0Aw, Nat.le_trans hLoM0 hM0W,
         Nat.lt_of_lt_of_le hBM hMidH, hWr, trivial⟩
     | cons hd2 tl2 =>
@@ -1244,15 +1249,16 @@ public theorem hasOrderedPinWritesFrom_of_m0Log {inps : Nat → Baochip1xSilicon
       rcases hOrd with ⟨pfx, sfx, hEq, hRest⟩; subst hEq
       obtain ⟨mid, _, hMidH, hSfx, hPfx⟩ := hBack.split_append
       dsimp only [M0LogBackedByPins] at hSfx
-      simp only [cond32_of_inM0 (hM0 hd (by simp)), ↓reduceIte] at hSfx
-      rcases hSfx with ⟨m0, tAw, tW, tB, hLoM0, hM0Aw, hM0W, hBM, hWr, _⟩
+      simp only [(inM0AddrBool_eq_true_iff hd.1).mpr (hM0 hd (by simp)), ↓reduceIte] at hSfx
+      rcases hSfx with ⟨m0, tAw, tW, tB, bD, st, hLoM0, hM0Aw, hM0W, hBM, hMt, hWr, _⟩
+      obtain ⟨rfl, rfl, _⟩ := m0WritePinMatches_w32 hMt
       exact ⟨tAw, tW, tB, Nat.le_trans hLoM0 hM0Aw, Nat.le_trans hLoM0 hM0W,
         Nat.lt_of_lt_of_le hBM hMidH, hWr,
         ih (hPfx.mono (Nat.succ_le_of_lt hBM) (Nat.le_refl hi))
           (fun p hp => hM0 p (List.mem_cons_of_mem hd hp)) hRest⟩
 private theorem extPeriphs_pAxiRsp_resp (e : ExtSocPeriphsState) :
     qget((e.pAxiRsp) .b.resp) = 0#2 ∧ qget((e.pAxiRsp) .r.resp) = 0#2 := ⟨rfl, rfl⟩
-/-- Direct M0 write round-trip → pin handshake, log extension, & `ExtPeriphsDrained` (`<= std3`). -/
+/-- Direct M0 32-bit write round-trip → pin handshake, log extension, & `ExtPeriphsDrained`. -/
 public theorem m0_write_roundtrip_to_pins_and_log
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
     (wr0 : CrossbarWrState.qtype.interp) (ad0 : AdapterWrState.qtype.interp)
@@ -1260,6 +1266,7 @@ public theorem m0_write_roundtrip_to_pins_and_log
     (p1 p2 : AxiMasterWrIn.qtype.interp) (t : Nat) (regs0 : BitVec 32 → BitVec 32)
     (hCb : CrossbarWrM2IdleInv wr0) (hAd : AdapterWrIdleInv ad0) (hExt : ExtPeriphsDrained ext0)
     (hAwV : qget(sAw.valid) = 1#1) (hLen : qget(sAw.len) = 0#8) (hM0 : InM0Addr qget(sAw.addr))
+    (hAl : qget(sAw.addr) &&& 3#32 = 0#32)
     (hWV : qget(sW.valid) = 1#1) (hWL : qget(sW.payload.last) = 1#1)
     (hStrb : qget(sW.payload.strb) = 0xF#4) (hP1 : qget(p1.bvalid) = 0#1)
     (hP2 : qget(p2.bvalid) = 0#1) (hBack0 : M0LogBackedByPins inps outs 0 t ext0.m0Log)
@@ -1310,13 +1317,79 @@ public theorem m0_write_roundtrip_to_pins_and_log
          (extPeriphs_pAxiRsp_resp k5.1.2.2).1⟩⟩
   refine ⟨hWrHs, ?_, ?_, hAwP8, hWP8, hBV8, hRV8⟩
   · rw [hLog8, hStrb, m0WriteEvent_full]
-    dsimp only [M0LogBackedByPins]; simp only [cond32_of_inM0 hM0, ↓reduceIte]
-    exact ⟨t, t + 4, t + 5, t + 6, Nat.zero_le t, by omega, by omega, by omega, hWrHs, hBack0⟩
+    dsimp only [M0LogBackedByPins]
+    simp only [(inM0AddrBool_eq_true_iff qget(sAw.addr)).mpr hM0, ↓reduceIte]
+    exact ⟨t, t + 4, t + 5, t + 6, qget(sW.payload.data), 0xF#4, Nat.zero_le t, by omega,
+      by omega, by omega, ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hAl⟩))))), rfl⟩,
+      hWrHs, hBack0⟩
   · rw [hRegs8, hLog8, hStrb, m0WriteEvent_full, hRegs0]
     dsimp only [applyM0LogWrites]; simp only [cond32_of_inM0 hM0, ↓reduceIte]; funext a
     by_cases ha : (a == wordAlign32 qget(sAw.addr)) = true
     · simp only [ha, ↓reduceIte, applyStrb32_full]
     · simp only [ha, Bool.false_eq_true, ↓reduceIte]
+/-- Direct M0 write round-trip for ANY valid RISC-V lane (`8`-bit `SB`, `16`-bit `SH`, `32`-bit
+`SW`) → physical pin handshake, `M0LogBackedByPins` extension, and `ExtPeriphsDrained`. -/
+public theorem m0_anyWidth_write_roundtrip_to_pins_and_log
+    (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
+    (wr0 : CrossbarWrState.qtype.interp) (ad0 : AdapterWrState.qtype.interp)
+    (ext0 : ExtSocPeriphsState) (sAw : AxiSlaveAddrChan.qtype.interp) (sW : AxiWChan.qtype.interp)
+    (p1 p2 : AxiMasterWrIn.qtype.interp) (t : Nat)
+    (hCb : CrossbarWrM2IdleInv wr0) (hAd : AdapterWrIdleInv ad0) (hExt : ExtPeriphsDrained ext0)
+    (hAwV : qget(sAw.valid) = 1#1) (hLen : qget(sAw.len) = 0#8) (hM0 : InM0Addr qget(sAw.addr))
+    (hLane : ValidRiscvWriteLane qget(sAw.addr) qget(sW.payload.strb))
+    (hWV : qget(sW.valid) = 1#1) (hWL : qget(sW.payload.last) = 1#1)
+    (hP1 : qget(p1.bvalid) = 0#1) (hP2 : qget(p2.bvalid) = 0#1)
+    (hBack0 : M0LogBackedByPins inps outs 0 t ext0.m0Log) :
+    let sAwI : AxiSlaveAddrChan.qtype.interp := qupd(sAw with valid := 0#1)
+    let sWI  : AxiWChan.qtype.interp := qupd(sW with valid := 0#1)
+    let c0 := stepM0WrSys p1 p2 sAw sW (wr0, ad0, ext0)
+    let c1 := stepM0WrSys p1 p2 sAw sW c0.1; let c2 := stepM0WrSys p1 p2 sAw sW c1.1
+    let c3 := stepM0WrSys p1 p2 sAw sW c2.1; let c4 := stepM0WrSys p1 p2 sAwI sWI c3.1
+    let c5 := stepM0WrSys p1 p2 sAwI sWI c4.1; let c6 := stepM0WrSys p1 p2 sAwI sWI c5.1
+    let c7 := stepM0WrSys p1 p2 sAwI sWI c6.1; let c8 := stepM0WrSys p1 p2 sAwI sWI c7.1
+    (siliconOutPAxiAw (outs (t + 4)) = projSiliconAxiLiteAddr qget(c3.1.2.1 .mAw) ∧
+     qget((inps (t + 4)) .func.pAxiRsp.awready) = qget((c3.1.2.2.pAxiRsp) .awready) ∧
+     siliconOutPAxiW (outs (t + 5)) = qget(c4.1.2.1 .mW) ∧
+     qget((inps (t + 5)) .func.pAxiRsp.wready) = qget((c4.1.2.2.pAxiRsp) .wready) ∧
+     siliconOutPAxiBready (outs (t + 6)) = qget(c5.1.2.1 .mBready) ∧
+     qget((inps (t + 6)) .func.pAxiRsp.b) = qget((c5.1.2.2.pAxiRsp) .b)) →
+    pAxiWriteHandshakeAt inps outs (t + 4) (t + 5) (t + 6)
+      qget(sAw.addr) qget(sW.payload.data) qget(sW.payload.strb) 0#2 ∧
+    M0LogBackedByPins inps outs 0 (t + 9) c8.1.2.2.m0Log ∧ ExtPeriphsDrained c8.1.2.2 := by
+  have hRt := qAxiCrossbar_m0_axilite_write_roundtrip wr0 ad0 ext0 sAw sW p1 p2
+    hCb hAd hExt hAwV hLen hM0 hWV hWL hP1 hP2
+  dsimp only at hRt ⊢
+  let sAwI : AxiSlaveAddrChan.qtype.interp := qupd(sAw with valid := 0#1)
+  let sWI  : AxiWChan.qtype.interp := qupd(sW with valid := 0#1)
+  generalize stepM0WrSys p1 p2 sAw sW (wr0, ad0, ext0) = k0 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAw sW k0.1 = k1 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAw sW k1.1 = k2 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAw sW k2.1 = k3 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAwI sWI k3.1 = k4 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAwI sWI k4.1 = k5 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAwI sWI k5.1 = k6 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAwI sWI k6.1 = k7 at hRt ⊢
+  generalize stepM0WrSys p1 p2 sAwI sWI k7.1 = k8 at hRt ⊢
+  rintro ⟨hP1', hP2', hP3', hP4', hP5', hP6'⟩
+  obtain ⟨_, _, hAwV3, hAwA3, hAwR3, hWV4, hWD4, hWS4, hWR4, hBr5, hBV5,
+    _, _, _, _, hAwP8, hWP8, hBV8, hRV8, hLog8, _, _, _⟩ := hRt
+  have hWrHs : pAxiWriteHandshakeAt inps outs (t + 4) (t + 5) (t + 6)
+      qget(sAw.addr) qget(sW.payload.data) qget(sW.payload.strb) 0#2 := by
+    unfold pAxiWriteHandshakeAt pAxiAwHandshakeAt pAxiWHandshakeAt pAxiBHandshakeAt
+    rw [hP1', hP2', hP3', hP4', hP5']
+    dsimp only [projSiliconAxiLiteAddr, QPath.get, QType.structGetAt] at hAwV3 hAwA3 hWV4 hWD4 hWS4
+    dsimp only [projSiliconAxiLiteAddr, QPath.get, QType.structGetAt]
+    exact ⟨by omega, by omega, ⟨hAwV3, hAwR3, hAwA3⟩, ⟨hWV4, hWR4, hWD4, hWS4⟩,
+      ⟨hBr5, (congrArg (fun b : AxiLiteB.qtype.interp => b.2.1) hP6').trans hBV5,
+       (congrArg (fun b : AxiLiteB.qtype.interp => b.1) hP6').trans
+         (extPeriphs_pAxiRsp_resp k5.1.2.2).1⟩⟩
+  refine ⟨hWrHs, ?_, hAwP8, hWP8, hBV8, hRV8⟩
+  obtain ⟨v, w, hEv⟩ := m0WriteEvent_is_write qget(sAw.addr) qget(sW.payload.data)
+    qget(sW.payload.strb)
+  rw [hLog8, hEv]; dsimp only [M0LogBackedByPins]
+  simp only [(inM0AddrBool_eq_true_iff qget(sAw.addr)).mpr hM0, ↓reduceIte]
+  exact ⟨t, t + 4, t + 5, t + 6, qget(sW.payload.data), qget(sW.payload.strb),
+    Nat.zero_le t, by omega, by omega, by omega, ⟨hLane, hEv⟩, hWrHs, hBack0⟩
 /-- Direct M0 read round-trip → pin handshake, log extension, & `rValid = 0#1` (`<= std3`). -/
 public theorem m0_read_roundtrip_to_pins_and_log
     (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
@@ -1365,8 +1438,10 @@ public theorem m0_read_roundtrip_to_pins_and_log
        (congrArg (fun r : AxiLiteR.qtype.interp => r.2.1) hP4').trans
          (extPeriphs_pAxiRsp_resp k5.1.2.2).2⟩⟩
   refine ⟨hRdHs, ?_, hRV8⟩
-  rw [hLog8]; dsimp only [M0LogBackedByPins]; simp only [cond32_of_inM0 hM0, ↓reduceIte]
-  exact ⟨t, t + 4, t + 6, Nat.zero_le t, by omega, by omega, hRdHs, hBack0⟩
+  rw [hLog8]; dsimp only [M0LogBackedByPins]
+  simp only [(inM0AddrBool_eq_true_iff qget(sAr.addr)).mpr hM0, ↓reduceIte]
+  exact ⟨t, t + 4, t + 6, ext0.readResp ext0.regs qget(sAr.addr),
+    Nat.zero_le t, by omega, by omega, Or.inl ⟨rfl, rfl⟩, hRdHs, hBack0⟩
 public theorem applyM0LogWrites_of_latest (regs0 : BitVec 32 → BitVec 32)
     {log : List (MmioEvent 32)} {addr val : BitVec 32}
     (hM0 : InM0Addr addr) (hLat : LatestM0Write log addr val) :
@@ -1519,7 +1594,10 @@ private theorem pAxiRsp_mkIn_fields (awR wR bV arR rV : BitVec 1) (bRp rRp : Bit
   rcases d with ⟨_, _, ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, ⟨⟩⟩, ⟨⟩⟩
   dsimp only [QPath.get, QPath.upd, QPath.plug, QType.structGetAt, QType.structUpdAt]
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
-private theorem m0LogBackedByPins_mkPinTrace (log : List (MmioEvent 32)) :
+private theorem m0LogBackedByPins_mkPinTrace (log : List (MmioEvent 32))
+    (hW32 : ∀ e ∈ log, match e with
+      | .write a _ w => inM0AddrBool a = true → w = 32 ∧ a &&& 3#32 = 0#32
+      | .read a _ w => inM0AddrBool a = true → w = 32) :
     M0LogBackedByPins
       (fun t => (log.reverse[t]?).elim Baochip1xSiliconWrapIn.default mkPinInpOfEvent)
       (fun t => (log.reverse[t]?).elim 0#2319 mkPinOutOfEvent) 0 log.length log := by
@@ -1549,15 +1627,18 @@ private theorem m0LogBackedByPins_mkPinTrace (log : List (MmioEvent 32)) :
         ⟨rfl, hRsp.2.2.2.2.2.1, hRsp.2.2.2.2.2.2.1, hRsp.2.2.2.2.2.2.2⟩⟩
   have hGen : ∀ (inps : Nat → Baochip1xSiliconWrapIn.interp) (outs : Nat → BitVec 2319)
       (l : List (MmioEvent 32)),
+      (∀ e ∈ l, match e with
+        | .write a _ w => inM0AddrBool a = true → w = 32 ∧ a &&& 3#32 = 0#32
+        | .read a _ w => inM0AddrBool a = true → w = 32) →
       (∀ t (ht : t < l.length),
         inps t = mkPinInpOfEvent (l.reverse[t]'(by rw [List.length_reverse]; exact ht)) ∧
         outs t = mkPinOutOfEvent (l.reverse[t]'(by rw [List.length_reverse]; exact ht))) →
       M0LogBackedByPins inps outs 0 l.length l := by
     intro inps outs l; induction l with
-    | nil => intro _; exact Nat.le_refl 0
+    | nil => intro _ _; exact Nat.le_refl 0
     | cons ev rest ih =>
-      intro hAt
-      have hRest := ih fun t ht => by
+      intro hAl hAt
+      have hRest := ih (fun e he => hAl e (List.mem_cons_of_mem ev he)) fun t ht => by
         have hT := hAt t (Nat.lt_succ_of_lt ht)
         have hGet : (ev :: rest).reverse[t]'(by
             rw [List.length_reverse]; exact Nat.lt_succ_of_lt ht) =
@@ -1570,25 +1651,28 @@ private theorem m0LogBackedByPins_mkPinTrace (log : List (MmioEvent 32)) :
           rw [List.length_reverse]; exact Nat.lt_succ_self rest.length) = ev := by
         simp [List.reverse_cons]
       rw [hLastEv] at hLast
+      have hEvAl := hAl ev (List.mem_cons_self ..)
       cases ev with
       | write addr data w =>
         dsimp only [M0LogBackedByPins]
-        by_cases hc : (w == 32 && inM0AddrBool addr) = true
+        by_cases hc : inM0AddrBool addr = true
         · simp only [hc, ↓reduceIte]
-          have hw : w = 32 := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hc).1; subst hw
-          exact ⟨rest.length, rest.length, rest.length, rest.length, Nat.zero_le _, Nat.le_refl _,
-            Nat.le_refl _, Nat.lt_succ_self _,
+          obtain ⟨rfl, hA4⟩ := hEvAl hc
+          exact ⟨rest.length, rest.length, rest.length, rest.length, data, 0xF#4, Nat.zero_le _,
+            Nat.le_refl _, Nat.le_refl _, Nat.lt_succ_self _,
+            ⟨Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hA4⟩))))), rfl⟩,
             (hPin inps outs rest.length).1 addr data hLast.1 hLast.2, hRest⟩
         · simp only [hc]; exact hRest.mono (Nat.le_refl 0) (Nat.le_succ _)
       | read addr val w =>
         dsimp only [M0LogBackedByPins]
-        by_cases hc : (w == 32 && inM0AddrBool addr) = true
+        by_cases hc : inM0AddrBool addr = true
         · simp only [hc, ↓reduceIte]
-          have hw : w = 32 := beq_iff_eq.mp (Bool.and_eq_true_iff.mp hc).1; subst hw
-          exact ⟨rest.length, rest.length, rest.length, Nat.zero_le _, Nat.le_refl _,
-            Nat.lt_succ_self _, (hPin inps outs rest.length).2 addr val hLast.1 hLast.2, hRest⟩
+          have hw : w = 32 := hEvAl hc; subst hw
+          exact ⟨rest.length, rest.length, rest.length, val, Nat.zero_le _, Nat.le_refl _,
+            Nat.lt_succ_self _, Or.inl ⟨rfl, rfl⟩,
+            (hPin inps outs rest.length).2 addr val hLast.1 hLast.2, hRest⟩
         · simp only [hc]; exact hRest.mono (Nat.le_refl 0) (Nat.le_succ _)
-  exact hGen _ _ log fun t ht => by
+  exact hGen _ _ log hW32 fun t ht => by
     have htR : t < log.reverse.length := by rw [List.length_reverse]; exact ht
     rw [List.getElem?_eq_getElem htR]; exact ⟨rfl, rfl⟩
 private theorem hasOrderedMmio_of_sub {log pfx sfx es : List (MmioEvent 32)}
@@ -1809,7 +1893,45 @@ public theorem boot0EarlyInit_witness_bundle :
   let m0L := m0EventsOf witnessLog
   let ext : ExtSocPeriphsState :=
     { regs := applyM0LogWrites (fun _ => 0#32) m0L, m0Log := m0L }
-  have hBack := m0LogBackedByPins_mkPinTrace witnessLog
+  have hWitnessAl : ∀ e ∈ witnessLog, match e with
+      | .write a _ w => inM0AddrBool a = true → w = 32 ∧ a &&& 3#32 = 0#32
+      | .read a _ w => inM0AddrBool a = true → w = 32 := by
+    intro e he
+    unfold witnessLog at he
+    rcases List.mem_append.mp he with hL | hM1
+    · rcases List.mem_append.mp hL with hHead | hSc
+      · have hAll : witnessM0Head.all (fun ev => match ev with
+            | .write a _ w => w == 32 && ((a &&& 3#32) == 0#32)
+            | .read _ _ w => w == 32) = true := by decide
+        have hEv := List.all_eq_true.mp hAll e hHead
+        cases e with
+        | write a d w =>
+          intro _; simp only [Bool.and_eq_true, beq_iff_eq] at hEv; exact hEv
+        | read a v w => intro _; exact beq_iff_eq.mp hEv
+      · rw [List.mem_reverse, writesToMmioEvents, List.mem_map] at hSc
+        rcases hSc with ⟨p, hp, rfl⟩
+        intro _; refine ⟨rfl, ?_⟩
+        unfold boot0SceramList at hp
+        rcases List.mem_flatMap.mp hp with ⟨t, ht, hj⟩
+        rcases List.mem_map.mp hj with ⟨j, _, hEq⟩
+        have hP1 : p.1 = Boot0.HW_SEG_LKEY_MEM + BitVec.ofNat 32 (t.dstOff + 4 * j) :=
+          congrArg Prod.fst hEq.symm
+        have hDstAl : Boot0.combohashConstTables.all (fun d => d.dstOff % 4 == 0) = true := by
+          decide
+        have hT4 : t.dstOff % 4 = 0 := beq_iff_eq.mp (List.all_eq_true.mp hDstAl t ht)
+        rw [hP1]; apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_and, BitVec.toNat_add, BitVec.toNat_ofNat,
+          show (Boot0.HW_SEG_LKEY_MEM : BitVec 32).toNat = 0x40020000 from rfl,
+          show (3#32 : BitVec 32).toNat = 3 from rfl, show (0#32 : BitVec 32).toNat = 0 from rfl,
+          show (3 : Nat) = 2 ^ 2 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]
+        omega
+    · have hAll : witnessM1Tail.all (fun ev => match ev with
+          | .write a _ _ => !inM0AddrBool a | .read a _ _ => !inM0AddrBool a) = true := by decide
+      have hEv := List.all_eq_true.mp hAll e hM1
+      cases e with
+      | write a d w => intro hM; dsimp only at hEv; rw [hM] at hEv; cases hEv
+      | read a v w => intro hM; dsimp only at hEv; rw [hM] at hEv; cases hEv
+  have hBack := m0LogBackedByPins_mkPinTrace witnessLog hWitnessAl
   have hBackM0 : M0LogBackedByPins inps outs 0 witnessLog.length m0L :=
     m0LogBackedByPins_m0EventsOf.mpr hBack
   have hNoClobM0 : M0NoClobberAfterInit m0L := m0NoClobberAfterInit_m0EventsOf hNoClob

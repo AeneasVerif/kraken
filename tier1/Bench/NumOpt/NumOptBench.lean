@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
+import LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg
 import LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
 import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 import LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
@@ -40,6 +41,7 @@ set_option autoImplicit false
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Amd64.Examples.NativeNumOptCheckerImg
+open LeanQbe.T.Amd64.Examples.NativeNumOptCscCheckerImg
 open LeanQbe.T.Amd64.Examples.NativeNumOptSolverImg
 open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1Img
 open LeanQbe.T.Amd64.Examples.NativeNumOpt.Stage1CscImg
@@ -957,20 +959,21 @@ private def dumpStage1CscImgFile (outPath : String) : IO Unit := do
     cscImg (cscJit.initNs.toFloat / 1e6)
 
 private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
-    (cscJit vsolvJit chkJit : JitEntry) : IO Unit := do
+    (cscJit cscChkJit vsolvJit chkJit : JitEntry) : IO Unit := do
   if opts.useCscJit then
-    IO.println ("## Table 4: Sparse CSC (`BWN2`) W^X JIT + Verified Stage-2 " ++
+    IO.println ("## Table 4: Sparse CSC (`BWN2`) W^X JIT + Verified Sparse CSC Stage-2 " ++
       s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
     IO.println ""
-    IO.println ("| Dataset | `n x p` | Stage-1 CSC (ms) | Stage-2 `vsolv` (ms) | `chk` (ms) | " ++
-      "Total (ms) | `g++ -O3` (ms) | JIT/`g++` | `csc`/`s2` It | `gap_hi` | Scr% | Cert |")
+    IO.println ("| Dataset | `n x p` | Stage-1 CSC (ms) | Stage-2 CSC `chk` (ms) | " ++
+      "Dense `chk` (ms) | Total (ms) | `g++ -O3` (ms) | JIT/`g++` | `csc` It | " ++
+      "`gap_hi` | Scr% | Cert |")
     IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
   else
-    IO.println ("## Table 5: Sparse CSC (`BWN2`) W^X JIT vs `g++ -O3` + Verified Stage-2 " ++
-      s!"Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
+    IO.println ("## Table 5: Sparse CSC (`BWN2`) W^X JIT vs `g++ -O3` + Verified Sparse CSC " ++
+      s!"Stage-2 Certification (tol = `{fmtSci2 opts.bwn1Tol}`)")
     IO.println ""
     IO.println ("| Dataset | `n x p` | `nnz%` | CSC JIT (ms) | `g++ -O3` CSC (ms) | JIT/`g++` | " ++
-      "Stage-2 `vsolv` (ms) | `chk` (ms) | `csc`/`s2` It | `gap_hi` | Cert |")
+      "Stage-2 CSC `chk` (ms) | Dense `chk` (ms) | `csc` It | `gap_hi` | Cert |")
     IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
   let mut ratios : Array Float := #[]
   let mut certOk : Nat := 0
@@ -987,25 +990,39 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
     let sw := bwen2SolverWorkBytes n p ng
     let outSlice := bwenOutHdrBytes + (p + n) * 8
     let cscAbi := NativeAbi.buf2Out sw outSlice
+    let cscChkAbi := NativeAbi.buf2Out (bwenCscCheckWorkBytes n) 64
     let s2Abi := NativeAbi.buf2Out (bwenVsolvWorkBytes n p ng) 64
     let chkAbi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
     let reps := opts.repsSolveOverride?.getD 3
-    let (cscRc, cscWork, cscHdr, cscMs) ←
+    let (cscRc, cscWork, cscHdr, cscMs, cscChkRc, cscChkHdr, cscChkMs) ←
       LeanQbe.Native.RoBuf.withLoaded bwn2BA fun bwn2Ro => do
         let (rc0, w0, h0, ms0) ← runJitRoOnce cscJit cscAbi bwn2Ro auxBA
         let mut best := ms0
         for _ in [1 : reps] do
           let (_, _, _, msi) ← runJitRoOnce cscJit cscAbi bwn2Ro auxBA
           if msi < best then best := msi
-        return (rc0, w0, h0, best)
-    let (s2Rc, s2Hdr, s2Ms, chkStr) ←
-      LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-        let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p cscWork
-        let (s2Rc, _, s2Hdr, s2Ms0) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-        let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
-        let (chkRc, _, _, chkMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
-        let chkStr := if chkRc == 1 then fmtMs chkMs else s!"F({chkRc})"
-        return (s2Rc, s2Hdr, s2Ms0, chkStr)
+        let expCert := encodeBwenCertExplicitFromWork opts.bwn1Tol n p w0
+        let (s2cRc, _, s2cHdr, s2cMs0) ← runJitRoOnce cscChkJit cscChkAbi bwn2Ro expCert
+        let mut bestChk := s2cMs0
+        for _ in [1 : reps] do
+          let (_, _, _, msi) ← runJitRoOnce cscChkJit cscChkAbi bwn2Ro expCert
+          if msi < bestChk then bestChk := msi
+        return (rc0, w0, h0, best, s2cRc, s2cHdr, bestChk)
+    let (s2Rc, s2Hdr, s2Ms, denseChkStr) ←
+      if cscChkRc == 1 then
+        let denseStr ← LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
+          let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
+          let (dRc, _, _, dMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
+          return if dRc == 1 then fmtMs dMs else s!"F({dRc})"
+        pure (cscChkRc, cscChkHdr, cscChkMs, denseStr)
+      else
+        LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
+          let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p cscWork
+          let (s2Rc, _, s2Hdr, s2Ms0) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
+          let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p cscWork
+          let (chkRc, _, _, chkMs) ← runJitRoOnce chkJit chkAbi probRo primalCert
+          let chkStr := if chkRc == 1 then fmtMs chkMs else s!"F({chkRc})"
+          return (s2Rc, s2Hdr, s2Ms0, chkStr)
     let (refStr, ratioStr) ← match opts.refBin? with
       | some refBin =>
         let ref ← runRefBin refBin "csc" opts.tmpDir bwn2BA auxBA reps
@@ -1014,20 +1031,22 @@ private def runCscTwoStageBench (opts : CliOpts) (paths : Array String)
         pure (fmtMs ref.bestMs, fmtRatio2 rat)
       | none => pure ("n/a", "n/a")
     let name := (System.FilePath.mk path).fileName.getD path
-    let certStr := if s2Rc == 1 && cscRc == 1 then
+    let certStr := if cscChkRc == 1 && cscRc == 1 then
+        "CERT(csc)"
+      else if s2Rc == 1 && cscRc == 1 then
         if s2Hdr.itersOrErr == 0 then "CERT(0-cyc)" else s!"CERT({s2Hdr.itersOrErr})"
       else s!"FAIL(c={cscRc},s2={s2Rc})"
     if s2Rc == 1 && cscRc == 1 then certOk := certOk + 1
     let scrPct := 100.0 * cscHdr.screened.toFloat / (max 1 p).toFloat
     let totMs := cscMs + s2Ms
     if opts.useCscJit then
-      IO.println (s!"| {name} | `{n}x{p}` | {fmtMs cscMs} | {fmtMs s2Ms} | {chkStr} | " ++
-        s!"{fmtMs totMs} | {refStr} | {ratioStr} | {cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
+      IO.println (s!"| {name} | `{n}x{p}` | {fmtMs cscMs} | {fmtMs s2Ms} | {denseChkStr} | " ++
+        s!"{fmtMs totMs} | {refStr} | {ratioStr} | {cscHdr.itersOrErr} | " ++
         s!"`{fmtSci2 s2Hdr.gapHi}` | {fmtRatio2 scrPct |>.dropEnd 1}% | {certStr} |")
     else
       IO.println (s!"| {name} | `{n}x{p}` | {fmtRatio2 densPct |>.dropEnd 1}% | {fmtMs cscMs} | " ++
-        s!"{refStr} | {ratioStr} | {fmtMs s2Ms} | {chkStr} | " ++
-        s!"{cscHdr.itersOrErr}/{s2Hdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certStr} |")
+        s!"{refStr} | {ratioStr} | {fmtMs s2Ms} | {denseChkStr} | " ++
+        s!"{cscHdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certStr} |")
   if !ratios.isEmpty then
     let mut sumLog := 0.0
     for r in ratios do sumLog := sumLog + Float.log r
@@ -1084,11 +1103,17 @@ public def main (args : List String) : IO UInt32 := do
     if opts.mode == "csc-twostage" || opts.useCscJit then
       let (cscCode, cscEntry, cscJit) ←
         loadX64CodeImage bwenStage1CscImg "bwen2_solve_and_check_bytes"
+      let (cscChkCode, cscChkEntry, cscChkJit) ←
+        loadX64CodeImage bwenCscCheckerImg "bwen_csc_check_bytes"
       let cscEnt : JitEntry := ⟨cscCode, "bwen2_solve_and_check_bytes", cscEntry, cscJit⟩
+      let cscChkEnt : JitEntry :=
+        ⟨cscChkCode, "bwen_csc_check_bytes", cscChkEntry, cscChkJit⟩
       IO.println (s!"- Stage-1 Sparse CSC JIT (`bwenStage1CscImg`): " ++
         s!"{bwenStage1CscImg.text.size} B, load {fmtMs (cscJit.initNs.toFloat / 1e6)} ms")
+      IO.println (s!"- Closed Verified Sparse CSC Checker (`bwenCscCheckerImg`, 33 fns): " ++
+        s!"{bwenCscCheckerImg.text.size} B, load {fmtMs (cscChkJit.initNs.toFloat / 1e6)} ms")
       IO.println ""
-      runCscTwoStageBench opts bwn1Paths cscEnt vsolvEnt chkEnt
+      runCscTwoStageBench opts bwn1Paths cscEnt cscChkEnt vsolvEnt chkEnt
       return 0
     runRealBwn1Bench opts bwn1Paths s1Ent vsolvEnt chkEnt
     return 0

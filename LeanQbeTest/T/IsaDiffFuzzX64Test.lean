@@ -12,6 +12,7 @@ import LeanQbe.T.Amd64.IselVec
 import LeanQbe.T.Amd64.Native.ByteSemDecode
 import LeanQbe.T.Amd64.Native.ByteSemInterp
 import Lean.Data.Json
+import LeanQbeTest.T.IsaDiffFuzzCommon
 meta import Kraken.X64.Semantics
 meta import Kraken.X64.Syntax
 meta import LeanQbe.T.Amd64.AsmV2.Codec
@@ -39,15 +40,7 @@ open LeanQbe.T
 open LeanQbe.T.Amd64
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Amd64.Native
-
-private def toHexByte (b : UInt8) : String :=
-  let digits := "0123456789abcdef".toList
-  let hi := digits[b.toNat / 16]!
-  let lo := digits[b.toNat % 16]!
-  String.ofList [hi, lo]
-
-private def toHexBytes (bs : List UInt8) : String :=
-  String.join (bs.map toHexByte)
+open LeanQbeTest.T.IsaDiffFuzzCommon
 
 private def parseGpr64? : String → Option Reg64
   | "rax" => some .rax | "rbx" => some .rbx | "rcx" => some .rcx | "rdx" => some .rdx
@@ -80,14 +73,6 @@ private def runStraightLineAst (init : MachineData) (ins : Instr) : Except Strin
   let eff := @Instr.interp dummyLabels ins init p (fun d => .done ⟨d, p.upper⟩)
     (fun _ _ => .unimplemented "jump")
   (Kraken.Effects.run 0x5a5a5a5a5a5a5a5a eff).map Kraken.MachineState.data
-
-private def boundary64 : Array UInt64 := #[
-  0, 1, 2, 0x7f, 0x80, 0xff, 0x7fff, 0x8000, 0xffff,
-  0x7fffffff, 0x80000000, 0xffffffff, 0x100000000,
-  0xdeadbeef00000000, 0xdeadbeef80000001, 0x5555555555555555,
-  0xaaaaaaaaaaaaaaaa, 0x7fffffffffffffff, 0x8000000000000000,
-  0xffffffffffffffff
-]
 
 private def allGprsNoRsp : Array Reg64 := #[
   .rax, .rbx, .rcx, .rdx, .rsi, .rdi, .rbp,
@@ -290,46 +275,28 @@ private def runAstWave2Suite : IO Nat := do
 
   return count
 
-private def runBatchAsmV2 : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let raw ← stdin.readToEnd
-  let j ← IO.ofExcept (Json.parse raw)
-  let arr ← IO.ofExcept (j.getArr?)
-  let mut outArr : Array Json := #[]
-  for item in arr do
-    let seq ← IO.ofExcept (item.getStr?)
-    let res : Json ←
-      try
-        let prog ← Kraken.X64.Parser.parse seq
-        let mut insnsJson : Array Json := #[]
-        for d in prog do
-          match d with
-          | .instr ins =>
-            match checkOneAstRoundtrip ins with
-            | .ok (bs, ic) =>
-              insnsJson := insnsJson.push <| Json.mkObj [
-                ("hex", Json.str (toHexBytes bs)),
-                ("iclass", Json.str ic),
-                ("xed_ok", Json.bool true),
-                ("bytesem_ok", Json.bool true)
-              ]
-            | .error err =>
-              throw (IO.userError err)
-          | _ => pure ()
-        pure <| Json.mkObj [("ok", Json.bool true), ("insns", Json.arr insnsJson)]
-      catch e =>
-        pure <| Json.mkObj [("ok", Json.bool false), ("error", Json.str e.toString)]
-    outArr := outArr.push res
-  IO.println (Json.arr outArr).compress
-  return 0
+private def runBatchAsmV2 : IO UInt32 :=
+  runStrBatchCli fun seq => do
+    let prog ← Kraken.X64.Parser.parse seq
+    let mut insnsJson : Array Json := #[]
+    for d in prog do
+      match d with
+      | .instr ins =>
+        match checkOneAstRoundtrip ins with
+        | .ok (bs, ic) =>
+          insnsJson := insnsJson.push <| Json.mkObj [
+            ("hex", Json.str (toHexBytes bs)),
+            ("iclass", Json.str ic),
+            ("xed_ok", Json.bool true),
+            ("bytesem_ok", Json.bool true)
+          ]
+        | .error err =>
+          throw (IO.userError err)
+      | _ => pure ()
+    pure <| Json.mkObj [("ok", Json.bool true), ("insns", Json.arr insnsJson)]
 
-private def evalIdxOnlyBatch : IO UInt32 := do
-  let stdin ← IO.getStdin
-  let raw ← stdin.readToEnd
-  let j ← IO.ofExcept (Json.parse raw)
-  let arr ← IO.ofExcept (j.getArr?)
-  let mut outArr : Array Json := #[]
-  for item in arr do
+private def evalIdxOnlyBatch : IO UInt32 :=
+  runJsonArrayCli fun item => do
     let wNat ← IO.ofExcept (item.getObjValAs? Nat "w")
     let idxStr ← IO.ofExcept (item.getObjValAs? String "idx")
     let scNat ← IO.ofExcept (item.getObjValAs? Nat "scale")
@@ -344,14 +311,12 @@ private def evalIdxOnlyBatch : IO UInt32 := do
     let (bs, ic) ← IO.ofExcept (checkOneAstRoundtrip ins)
     let init : MachineData := { regs := ({} : Reg64s).set64 idxR (BitVec.ofNat 64 val) }
     let out ← IO.ofExcept (runStraightLineAst init ins)
-    outArr := outArr.push <| Json.mkObj [
+    pure <| Json.mkObj [
       ("ok", Json.bool true),
       ("hex", Json.str (toHexBytes bs)),
       ("iclass", Json.str ic),
       ("rax", Json.num (out.regs.get64 .rax).toNat)
     ]
-  IO.println (Json.arr outArr).compress
-  return 0
 
 #guard (checkOneAstRoundtrip
   (.regular .W64 .W64 (.lea (.low .rax .W64)

@@ -16,16 +16,13 @@ Closes the PR4 kernel-template parity proof obligations (`<= std3`, `0` sorry, `
 1. **Top-level exact AVM contracts (`KernelTemplateExactTop`):**
    Proves exact `AVM.run` termination for RB64 and unified `Float64` (`f64u_add`, `f64u_mul`)
    entry-PC recognizers (`float64Add_rb64_kernelTemplateExact`,
-   `float64Mul_rb64_kernelTemplateExact`, `float64_unified_kernelTemplateExact`), plus
-   relocation-invariant `bn_nat_gcd` closure transfer (`natGcd_rb64_closure_transfer`).
-   *(Note: frozen `RB64.Statements.KernelTemplateExact` omits the top-level hypotheses
-   `s.stk = [] ∧ s.retCount = retCount ∧ s.frame.length = numSlots`, without which `.ret` on a
-   non-empty call stack cannot directly produce `.done`; `KernelTemplateExactTop` adds those
-   minimal top-level frame/stack hypotheses without editing frozen `Statements.lean`.)*
+   `float64Mul_rb64_kernelTemplateExact`, `float64_unified_kernelTemplateExact`) with explicit
+   top-level frame hypotheses `s.stk = [] ∧ s.retCount = retCount ∧ s.frame.length = numSlots`.
 2. **Post-FI-ROAD-6b `KernelCheckPackedCompat` bridges:**
    Connects `RB64.CompiledProg.isReady = true` to `RB64.KernelCheckPackedCompat`
-   (`checkPacked P pp = true`) and extracts post-6b `verifySuperDead` plus
-   per-word `Float64`, `NatGcd`, `NatDiv` (`op 129`), and `AddMul` (`subop = 9`) guarantees.
+   (`checkPacked P pp = true`) and extracts post-6b `verifySuperDead` / `verifyMacroWords`
+   (`kernelCheckPackedCompat_verifySuperDead`) plus per-word `Float64` exactness
+   (`kernelCheckPackedCompat_float64_exact`).
 -/
 
 set_option autoImplicit false
@@ -35,11 +32,11 @@ namespace LeanQbe.T.FastInterp.RB64
 open LeanQbe.T
 open LeanQbe.T.FastInterp
 
-/-! ## 1. Top-Level Kernel-Template Exactness (`Float64` & `NatGcd`) -/
+/-! ## 1. Top-Level Kernel-Template Exactness (`Float64`) -/
 
 /-- Exact top-level `AVM.run` contract for a whole-function kernel recognizer keyed by entry PC
-(adds the minimal top-level frame/stack hypotheses `s.stk = [] ∧ s.retCount = retCount ∧
-s.frame.length = numSlots` to `RB64.KernelTemplateExact`). -/
+with top-level frame/stack hypotheses `s.stk = [] ∧ s.retCount = retCount ∧
+s.frame.length = numSlots`. -/
 @[expose] public def KernelTemplateExactTop (check : FastInterp.Prog → Nat → Bool)
     (retCount numSlots : Nat)
     (spec : List UInt64 → Mem 64 → Option (List UInt64 × Mem 64)) : Prop :=

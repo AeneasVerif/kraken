@@ -168,8 +168,12 @@ private def applyUsingForPrep (sym : SymbolTable) (curNs : List String) (curU : 
   | .symbolImport path isG =>
     match path.getLast? with
     | some shortNm =>
-      let full := if isG then path else curNs ++ path
-      pure (u, { curU with symbolImports := curU.symbolImports.insert shortNm full })
+      let full := resolveSymbolImportPath sym curNs path isG
+      pure (u, {
+        curU with
+        symbolImports := curU.symbolImports.insert shortNm full
+        localSymbolImports := curU.localSymbolImports.insert shortNm full
+      })
     | none => pure (u, curU)
   | .typeAlias alias tgt =>
     let tgt' ← rwQual curU tgt
@@ -914,7 +918,7 @@ private def parseFnRefCall? (fn : String) : Option String :=
     some (fn.drop fnRefCallSentinelPfx.length).toString
   else none
 
-private inductive FnRefTargetSpec : Type
+inductive FnRefTargetSpec : Type
   | staticFn (tgtMangled : String)
   | objMethod (callableCls opCallMangled : String) (isConst : Bool)
   deriving BEq, Hashable, Inhabited
@@ -983,22 +987,22 @@ end
 private def countFnRefArgGprs (sym : SymbolTable) (qt : QualType) : Except String Nat := do
   if isStdSroaQualTy qt then
     let comps ← sroaComponents sym qt
-    pure ((comps.filter fun c => c.ty != .f64).length)
-  else if let some (_, flat) := sroaFieldsOfValueQual? sym qt then
-    pure ((flat.filter fun (_, c) => c.ty != .f64).length)
-  else if qt.ty == .f64 then
-    pure 0
+    pure (comps.foldl (fun acc c => acc + abi16BParamGprCount sym c) 0)
   else
-    pure 1
+    pure (abi16BParamGprCount sym qt)
 
 private def countFnRefRetRegs (sym : SymbolTable) (retTy : QualType) : Except String Nat := do
   if retTy.ty == .void then pure 0
   else if isStdSroaQualTy retTy then
-    pure (← sroaComponents sym retTy).length
+    let comps ← sroaComponents sym retTy
+    pure (comps.foldl (fun acc c => acc + if isAbi16BValueQual sym c then 2 else 1) 0)
+  else if isAbi16BValueQual sym retTy then
+    pure 2
   else if let some (_, flat) := sroaFieldsOfValueQual? sym retTy then
     pure flat.length
   else match retTy.ty with
-    | .tuple ts => pure ts.length
+    | .tuple ts =>
+      pure (ts.foldl (fun acc t => acc + if isAbi16BValueQual sym t then 2 else 1) 0)
     | _ => pure 1
 
 private def checkFnRefTableAbi (sym : SymbolTable) (retTy : QualType)
@@ -1107,11 +1111,20 @@ private partial def tyHasRaiiOrNonCopy (sym : SymbolTable) (qt : QualType)
 private partial def preHasRaiiDtor (sym : SymbolTable) (ss : List CppStmt) : Bool :=
   ss.any fun
     | .decl ty _ _ | .ctorDecl ty _ _ =>
+      stdTyNeedsRaiiDtor sym ty ||
       match classNameOfQualType? sym ty.stripRef with
       | some cls => (sym.classes.get? cls).map (·.needsDtor) |>.getD false
       | none => false
     | .block sub => preHasRaiiDtor sym sub
     | _ => false
+
+private def preHasUnscopedTempClosure (ss : List CppStmt) : Bool :=
+  ss.any fun
+    | .decl _ nm _ | .ctorDecl _ nm _ => nm.startsWith "__fnref_tmp_"
+    | _ => false
+
+private def preMustStayScoped (sym : SymbolTable) (ss : List CppStmt) : Bool :=
+  preHasRaiiDtor sym ss || preHasUnscopedTempClosure ss
 
 private def lookupFieldTyFnRef? (sym : SymbolTable) (clsNm fld : String) : Option QualType :=
   (sym.classes.get? clsNm).bind fun ci =>
@@ -1385,6 +1398,9 @@ mutual
         let (pre, e') ← withIsolatedFnRefPre (rwFnRefExpr rc e)
         if pre.isEmpty then pure ([.decl ty nm (.expr e')], nextRc)
         else if !ty.isRef && !tyHasRaiiOrNonCopy rc.sym ty then
+          if (lookupFnRefSig? rc.sym ty).isSome && preHasUnscopedTempClosure pre then
+            throw ("cannot bind reference/object to temporary capturing callable " ++
+              s!"in declaration '{nm}' (bind callable to a local variable first)")
           if !ty.isConst then
             pure ([.decl ty nm .zeroInit, .block (pre ++ [.assign (.var nm) none e'])], nextRc)
           else
@@ -1395,12 +1411,13 @@ mutual
               .block (pre ++ [.assign (.var res) none e']),
               .decl ty nm (.expr (.var res))
             ], nextRc)
-        else if !preHasRaiiDtor rc.sym pre then
+        else if !preMustStayScoped rc.sym pre then
           pure (pre ++ [.decl ty nm (.expr e')], nextRc)
         else if ty.isRef then
           let initIsRef := (inferFnRefExprTy? rc e).map (·.isRef) |>.getD true
           let innerTy := ty.stripRef
-          if !initIsRef && innerTy.isConst && !tyHasRaiiOrNonCopy rc.sym innerTy then
+          if !initIsRef && innerTy.isConst && !tyHasRaiiOrNonCopy rc.sym innerTy &&
+              (lookupFnRefSig? rc.sym innerTy).isNone then
             let res ← freshFnRefTmp "fr_res"
             let resTy := { innerTy with isConst := false }
             pure ([
@@ -1409,10 +1426,10 @@ mutual
               .decl ty nm (.expr (.var res))
             ], nextRc)
           else
-            throw ("cannot hoist RAII temporary callable across reference declaration " ++
-              s!"'{nm}' (bind callable to a local variable first)")
+            throw ("cannot bind reference/object to temporary capturing callable " ++
+              s!"in declaration '{nm}' (bind callable to a local variable first)")
         else
-          throw ("cannot hoist RAII temporary callable across non-copyable declaration " ++
+          throw ("cannot hoist temporary capturing callable across non-copyable declaration " ++
             s!"'{nm}' (bind callable to a local variable first)")
       | .ctorArgs [.call [ctorFn] isG cargs] =>
         let mut preOut : List CppStmt := []
@@ -1424,33 +1441,35 @@ mutual
           else
             match inferFnRefExprTy? rc a with
             | some aTy =>
-              if !aTy.isRef && !tyHasRaiiOrNonCopy rc.sym aTy then
+              if !aTy.isRef && !tyHasRaiiOrNonCopy rc.sym aTy &&
+                  (lookupFnRefSig? rc.sym aTy).isNone then
                 let aTmp ← freshFnRefTmp "fr_arg"
                 preOut := preOut ++ [
                   .decl { aTy with isConst := false } aTmp .zeroInit,
                   .block (aPre ++ [.assign (.var aTmp) none a'])
                 ]
                 cargs' := cargs' ++ [.var aTmp]
-              else if !preHasRaiiDtor rc.sym aPre then
+              else if !preMustStayScoped rc.sym aPre then
                 preOut := preOut ++ aPre
                 cargs' := cargs' ++ [a']
               else
-                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                throw ("cannot hoist temporary capturing callable inside constructor argument " ++
                   s!"for '{nm}' (bind callable to a local variable first)")
             | none =>
-              if !preHasRaiiDtor rc.sym aPre then
+              if !preMustStayScoped rc.sym aPre then
                 preOut := preOut ++ aPre
                 cargs' := cargs' ++ [a']
               else
-                throw ("cannot hoist RAII temporary callable inside constructor argument " ++
+                throw ("cannot hoist temporary capturing callable inside constructor argument " ++
                   s!"for '{nm}' (bind callable to a local variable first)")
         pure (preOut ++ [.decl ty nm (.ctorArgs [.call [ctorFn] isG cargs'])], nextRc)
       | .ctorArgs es =>
         let (pre, es') ← withIsolatedFnRefPre (es.mapM (rwFnRefExpr rc))
         if pre.isEmpty then pure ([.decl ty nm (.ctorArgs es')], nextRc)
-        else if !preHasRaiiDtor rc.sym pre then pure (pre ++ [.decl ty nm (.ctorArgs es')], nextRc)
+        else if !preMustStayScoped rc.sym pre then
+          pure (pre ++ [.decl ty nm (.ctorArgs es')], nextRc)
         else
-          throw ("cannot hoist RAII temporary callable inside constructor arguments " ++
+          throw ("cannot hoist temporary capturing callable inside constructor arguments " ++
             s!"for '{nm}' (bind callable to a local variable first)")
     | .ifStmt c t e? =>
       let (cPre, c') ← withIsolatedFnRefPre (rwFnRefExpr rc c)
@@ -1582,10 +1601,10 @@ mutual
             | other => innerTgts := innerTgts ++ [other]
           let innerCall := CppStmt.callStmt innerTgts fn' isG' args'
           pure (preDecls ++ [.block (pre ++ [innerCall])] ++ postDecls, nextRc)
-        else if !preHasRaiiDtor rc.sym pre then
+        else if !preMustStayScoped rc.sym pre then
           pure (pre ++ [stmt'], nextRc)
         else
-          throw ("cannot hoist RAII temporary callable across non-copyable multi-return " ++
+          throw ("cannot hoist temporary capturing callable across non-copyable multi-return " ++
             "declaration (bind callable to a local variable first)")
     | other =>
       let (pre, other') ← withIsolatedFnRefPre
@@ -1593,9 +1612,9 @@ mutual
           (fun sub => rwFnRefSingleAsBlock rc sub) other)
       if pre.isEmpty then pure ([other'], rc)
       else if stmtDeclaresVar other' then
-        if !preHasRaiiDtor rc.sym pre then pure (pre ++ [other'], rc)
+        if !preMustStayScoped rc.sym pre then pure (pre ++ [other'], rc)
         else
-          throw ("cannot hoist RAII temporary callable across declaration " ++
+          throw ("cannot hoist temporary capturing callable across declaration " ++
             "(bind callable to a local variable first)")
       else pure ([.block (pre ++ [other'])], rc)
 end
@@ -1612,10 +1631,9 @@ private def rwFnRefBodyStmts (rc : FnRefRewriteCtx) (ss : List CppStmt) :
   let ((ss', _), _) ← (rwFnRefStmtList rc ss).run {}
   pure ss'
 
-private def synthesizeFnRefThunk (sym : SymbolTable) (tuIdx : Nat) (sigKey : String) (j : Nat)
+private def synthesizeFnRefThunk (sym : SymbolTable) (thNm : String) (isStaticThunk : Bool)
     (retTy : QualType) (namedArgs : List ParamDecl) (tgt : FnRefTargetSpec) :
     FnDecl × FnInfo :=
-  let thNm := s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}"
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
   let thParams := envParam :: namedArgs
   let argExprs : List CppExpr := namedArgs.zipIdx.map fun (p, k) =>
@@ -1642,12 +1660,12 @@ private def synthesizeFnRefThunk (sym : SymbolTable) (tuIdx : Nat) (sigKey : Str
       if retTy.ty == .void then [.exprStmt callE]
       else [.retStmt [callE]]
   let fd : FnDecl := {
-    name := thNm, isStatic := true, isInline := false
+    name := thNm, isStatic := isStaticThunk, isInline := false
     retTy, params := thParams, body := some body
   }
   let fi : FnInfo := {
     mangledName := thNm, stem := thNm, rawName := thNm
-    retTy, params := thParams, isStatic := true, isInline := false, hasDef := true
+    retTy, params := thParams, isStatic := isStaticThunk, isInline := false, hasDef := true
   }
   (fd, fi)
 
@@ -1656,12 +1674,22 @@ private def unitHasFnRefClass (unit : CppUnit) : Bool :=
     | .classDecl cd => cd.name.startsWith fnRefClsPrefix
     | _ => false
 
-/-- Pass 3.5b entry point: enforces `function_ref` 6-GPR / 7-ret ABI ceilings, synthesizes
-non-inline `static` forwarding thunks and `PendingVTable` dispatch tables, hoists temporary
-callables into full-expression RAII blocks, and strips `__fnref_sig` marker methods. -/
-def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
-    Except String (CppUnit × SymbolTable × List PendingVTable) := do
-  -- 1. Scan unit0 for all function_ref bind & call sentinels
+/-- Cross-TU unified `cpp0::function_ref` dispatch plan built across all TUs before Pass 3.5b when
+linking multiple translation units. -/
+structure GlobalFnRefPlan : Type where
+  thunkNamesByCls : Std.HashMap String (List String) := {}
+  tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
+  thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
+  tuPrivStatics : Array (Std.HashSet String) := #[]
+  deriving Inhabited
+
+private def fnRefGlobalKey (tuIdx : Nat) (priv : Std.HashSet String) (tgt : FnRefTargetSpec) :
+    Option Nat × FnRefTargetSpec :=
+  match tgt with
+  | .staticFn fn => if priv.contains fn then (some tuIdx, tgt) else (none, tgt)
+  | .objMethod _ _ _ => (none, tgt)
+
+private def scanFnRefUnit (sym0 : SymbolTable) (unit0 : CppUnit) : FnRefScan := Id.run do
   let mut scan : FnRefScan := {}
   for d in unit0.decls do
     match d with
@@ -1700,6 +1728,44 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
       for ie in td.init do
         scan := scanFnRefExpr sym0 ie scan
     | _ => pure ()
+  scan
+
+/-- Build a unified cross-TU `cpp0::function_ref` dispatch plan assigning consistent 1-based tags
+and global thunk lists across all TUs (isolating TU-private `static` targets per TU). -/
+def buildGlobalFnRefPlan (tus : Array (SymbolTable × CppUnit))
+    (tuPrivStatics : Array (Std.HashSet String)) : GlobalFnRefPlan := Id.run do
+  let mut thunkNamesByCls : Std.HashMap String (List String) := {}
+  let mut tagByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) Nat := {}
+  let mut thunkByClsKey : Std.HashMap (String × Option Nat × FnRefTargetSpec) String := {}
+  for i in [:tus.size] do
+    let (sym_i, unit_i) := tus[i]!
+    let scan := scanFnRefUnit sym_i unit_i
+    let priv := tuPrivStatics[i]?.getD {}
+    for clsNm in scan.clsOrder do
+      let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
+      for tgt in scan.targetsByCls.getD clsNm [] do
+        let (owner?, tgtKey) := fnRefGlobalKey i priv tgt
+        let fullKey := (clsNm, owner?, tgtKey)
+        if !tagByClsKey.contains fullKey then
+          let prev := thunkNamesByCls.getD clsNm []
+          let gIdx := prev.length
+          let thNm := match owner? with
+            | some ti => s!"__cpp0_fnref_th_tu{ti}_{sigKey}_{gIdx}"
+            | none => s!"__cpp0_fnref_th_{sigKey}_{gIdx}"
+          thunkNamesByCls := thunkNamesByCls.insert clsNm (prev ++ [thNm])
+          tagByClsKey := tagByClsKey.insert fullKey (gIdx + 1)
+          thunkByClsKey := thunkByClsKey.insert fullKey thNm
+  { thunkNamesByCls, tagByClsKey, thunkByClsKey, tuPrivStatics }
+
+/-- Pass 3.5b entry point: enforces `function_ref` 6-GPR / 7-ret ABI ceilings, synthesizes
+non-inline forwarding thunks and `PendingVTable` dispatch tables, hoists temporary callables into
+full-expression RAII blocks, and strips `__fnref_sig` marker methods. When `globalPlan?` is
+`some plan` (multi-TU mode), uses globally unified tags and `__cpp0_fnreftbl_{sigKey}` tables. -/
+def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit)
+    (globalPlan? : Option GlobalFnRefPlan := none) :
+    Except String (CppUnit × SymbolTable × List PendingVTable) := do
+  -- 1. Scan unit0 for all function_ref bind & call sentinels
+  let scan := scanFnRefUnit sym0 unit0
   if scan.clsOrder.isEmpty && !unitHasFnRefClass unit0 then
     return (unit0, sym0, [])
 
@@ -1710,6 +1776,9 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
   let mut thunkDecls : List CppDecl := []
   let idxParam : ParamDecl := { ty := QualType.plain CppType.u32, name := some "__fidx" }
   let envParam : ParamDecl := { ty := voidPtrQualTy, name := some "__env" }
+  let tuPriv := match globalPlan? with
+    | some gp => gp.tuPrivStatics[tuIdx]?.getD {}
+    | none => {}
   for clsNm in scan.clsOrder do
     let clsQt := QualType.plain (.structTag [clsNm] false)
     let some (_, retTy, paramTys) := lookupFnRefSig? sym0 clsQt
@@ -1717,21 +1786,37 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
     checkFnRefTableAbi sym0 retTy paramTys
     let sigKey := (clsNm.drop fnRefClsPrefix.length).toString
     let namedArgs : List ParamDecl := paramTys.zipIdx.map fun (pt, k) =>
-      let isOwnedRaii := !pt.isAnyRef &&
+      let isOwnedRaii := !pt.isAnyRef && (
+        stdTyNeedsRaiiDtor sym0 pt ||
         (classNameOfQualType? sym0 pt).any fun cls =>
-          (sym0.classes.get? cls).any (·.needsDtor)
+          (sym0.classes.get? cls).any (·.needsDtor))
       { ty := pt, name := some (if isOwnedRaii then s!"__fa_{k}__mvin" else s!"__fa_{k}") }
     let targets := scan.targetsByCls.getD clsNm []
-    let mut thunkNames : List String := []
+    let mut localThunkNames : List String := []
     for j in [:targets.length] do
       let tgt := targets[j]!
-      rc := { rc with tagByClsTarget := rc.tagByClsTarget.insert (clsNm, tgt) (j + 1) }
-      let (thFd, thFi) := synthesizeFnRefThunk sym0 tuIdx sigKey j retTy namedArgs tgt
+      let (tag, thNm, isStat) ← match globalPlan? with
+        | some gp =>
+          let (owner?, tgtKey) := fnRefGlobalKey tuIdx tuPriv tgt
+          let fullKey := (clsNm, owner?, tgtKey)
+          let some t := gp.tagByClsKey.get? fullKey
+            | throw s!"internal error: missing global cpp0::function_ref tag for '{clsNm}'"
+          let some nm := gp.thunkByClsKey.get? fullKey
+            | throw s!"internal error: missing global cpp0::function_ref thunk for '{clsNm}'"
+          pure (t, nm, false)
+        | none =>
+          pure (j + 1, s!"__cpp0_fnref_th_tu{tuIdx}_{sigKey}_{j}", true)
+      rc := { rc with tagByClsTarget := rc.tagByClsTarget.insert (clsNm, tgt) tag }
+      let (thFd, thFi) := synthesizeFnRefThunk sym0 thNm isStat retTy namedArgs tgt
       sym := { sym with fnByMangled := sym.fnByMangled.insert thFd.name thFi }
-      thunkNames := thunkNames ++ [thFd.name]
+      localThunkNames := localThunkNames ++ [thFd.name]
       thunkDecls := thunkDecls ++ [.fnDecl thFd]
     if scan.calledCls.contains clsNm then
-      let tblNm := s!"__cpp0_fnreftbl_tu{tuIdx}_{sigKey}"
+      let (tblNm, tblTargets) := match globalPlan? with
+        | some gp =>
+          (s!"__cpp0_fnreftbl_{sigKey}", gp.thunkNamesByCls.getD clsNm [])
+        | none =>
+          (s!"__cpp0_fnreftbl_tu{tuIdx}_{sigKey}", localThunkNames)
       rc := { rc with tblByCls := rc.tblByCls.insert clsNm tblNm }
       let thParams := envParam :: namedArgs
       let calleeNm := mkCallTableCallee tblNm
@@ -1741,7 +1826,7 @@ def resolveFnRefTables (tuIdx : Nat) (sym0 : SymbolTable) (unit0 : CppUnit) :
       }
       sym := { sym with fnByMangled := sym.fnByMangled.insert calleeNm tblFi }
       fnRefTables := fnRefTables ++ [{
-        name := tblNm, thisParam? := none, params := thParams, retTy, targets := thunkNames
+        name := tblNm, thisParam? := none, params := thParams, retTy, targets := tblTargets
       }]
 
   -- 3. Rewrite sentinels, hoist temporary callables, and strip `__fnref_sig` markers

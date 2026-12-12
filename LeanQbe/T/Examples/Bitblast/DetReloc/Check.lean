@@ -53,10 +53,8 @@ def bbPostMarkHelperTbl : SigTable :=
 
 end
 
-public section
-
-theorem bvPreMarkCfg_fieldRangesScalar : bvPreMarkCfg.fieldRangesScalar = true := rfl
-theorem bvPostMarkCfg_fieldRangesScalar : bvPostMarkCfg.fieldRangesScalar = true := rfl
+private theorem bvPreMarkCfg_fieldRangesScalar : bvPreMarkCfg.fieldRangesScalar = true := rfl
+private theorem bvPostMarkCfg_fieldRangesScalar : bvPostMarkCfg.fieldRangesScalar = true := rfl
 
 private theorem pre_validate_aig :
     fnsRelocChecked bvPreMarkCfg bvPreMarkTbl bbEmptyHints (Validate.fns ++ Aig.fns) = true := by
@@ -78,7 +76,7 @@ private theorem pre_driver_eval :
     fnsRelocChecked bvPreMarkCfg bvPreMarkTbl bbEmptyHints bbDriverEvalFns = true := by
   t_kernel_rfl
 
-theorem bbPreMark_fnsRelocChecked :
+private theorem bbPreMark_fnsRelocChecked :
     fnsRelocChecked bvPreMarkCfg bvPreMarkTbl bbEmptyHints bbPreMarkFns = true :=
   fnsRelocChecked_append
     (fnsRelocChecked_append
@@ -88,7 +86,7 @@ theorem bbPreMark_fnsRelocChecked :
       pre_ops_div_cpop)
     pre_driver_eval
 
-theorem bbPostMark_fnsRelocChecked :
+private theorem bbPostMark_fnsRelocChecked :
     fnsRelocChecked bvPostMarkCfg bbPostMarkHelperTbl bbPostMarkHints bbPostMarkHelpers = true := by
   t_kernel_rfl
 
@@ -171,7 +169,7 @@ private theorem bbPostMark_cover :
 
 /-- Composed module-wide `CalleeRelocChecked` covering all `54` pre-mark phase fns in
 `bbCoreModule`. -/
-theorem bbPreMark_calleeRelocChecked :
+public theorem bbPreMark_calleeRelocChecked :
     CalleeRelocChecked bvPreMarkCfg bvPreMarkTbl.lookup bbCoreModule :=
   CalleeRelocChecked.of_fnSubsets bbPreMark_cover
     (fun s hs => by
@@ -180,7 +178,7 @@ theorem bbPreMark_calleeRelocChecked :
 
 /-- Composed module-wide `CalleeRelocChecked` covering the `7` post-mark `Tseitin` helper fns in
 `bbCoreModule`. -/
-theorem bbPostMark_calleeRelocChecked :
+public theorem bbPostMark_calleeRelocChecked :
     CalleeRelocChecked bvPostMarkCfg bbPostMarkHelperTbl.lookup bbCoreModule :=
   CalleeRelocChecked.of_fnSubsets bbPostMark_cover
     (fun s hs => by
@@ -188,7 +186,7 @@ theorem bbPostMark_calleeRelocChecked :
       exact ⟨bbPostMarkHints, bbPostMark_fnsRelocChecked⟩)
 
 /-- Lockstep relocation for any pre-mark phase function in `bbCoreModule`. -/
-theorem bbPreMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {sig : RelocSig}
+public theorem bbPreMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {sig : RelocSig}
     (hsig : bvPreMarkTbl.lookup fn.name = some sig) :
     FnRelocLockstep bvPreMarkCfg bbCoreModule fn sig := by
   obtain ⟨s, hs, hmem⟩ := bbPreMark_cover fn hfn (by rw [hsig]; rfl)
@@ -199,7 +197,7 @@ theorem bbPreMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {sig
   exact Fn.relocCheck_lockstep bbPreMark_calleeRelocChecked hall
 
 /-- Lockstep relocation for any post-mark `Tseitin` helper function in `bbCoreModule`. -/
-theorem bbPostMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {sig : RelocSig}
+public theorem bbPostMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {sig : RelocSig}
     (hsig : bbPostMarkHelperTbl.lookup fn.name = some sig) :
     FnRelocLockstep bvPostMarkCfg bbCoreModule fn sig := by
   obtain ⟨s, hs, hmem⟩ := bbPostMark_cover fn hfn (by rw [hsig]; rfl)
@@ -209,9 +207,7 @@ theorem bbPostMark_fnRelocLockstep {fn : Fn} (hfn : fn ∈ bbCoreModule.fns) {si
   rw [hsig] at hall
   exact Fn.relocCheck_lockstep bbPostMark_calleeRelocChecked hall
 
-theorem bbCoreModule_opsDet : bbCoreModule.opsDet = true := by
+public theorem bbCoreModule_opsDet : bbCoreModule.opsDet = true := by
   t_kernel_rfl
-
-end
 
 end LeanQbe.T.Examples.Bitblast.DetReloc

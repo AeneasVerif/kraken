@@ -45,9 +45,14 @@ def fixedBufLenOff (elemBytes N : Nat) : Nat :=
   alignUp (elemBytes * N) 8
 
 /-- Total byte footprint of `struct fixed_buffer<T, N>`, including trailing alignment padding
-when `elemAlign > 8`. -/
+when `elemAlign` requires stricter alignment than `8`. Computes `Nat.lcm 8 a` via elementary
+arithmetic so ground `simp` tactics (`Nat.reduceMul`/`Add`/`Sub`/`Div`) reduce it directly. -/
 def fixedBufBytes (elemBytes N : Nat) (elemAlign : Nat := 8) : Nat :=
-  alignUp (fixedBufLenOff elemBytes N + 8) (if elemAlign ≤ 8 then 8 else elemAlign)
+  let a := if elemAlign ≤ 8 then 8 else elemAlign
+  let e1 := 1 - (a - (a / 2) * 2)
+  let e2 := 1 - (a - (a / 4) * 4 + 3) / 4
+  let e3 := 1 - (a - (a / 8) * 8 + 7) / 8
+  alignUp (fixedBufLenOff elemBytes N + 8) ((8 * a) / (1 + e1 + 2 * e2 + 4 * e3))
 
 /-- Address-space fit invariant for `fixed_buffer<T, N>` at `pBuf` (sealed `Prop` structure so
 E-graph/And-splitting never unpacks bounds until requested). -/
@@ -201,7 +206,9 @@ theorem le_fixedBufBytes (elemBytes N elemAlign : Nat) :
     fixedBufLenOff elemBytes N + 8 ≤ fixedBufBytes elemBytes N elemAlign := by
   dsimp only [fixedBufBytes]
   refine le_alignUp _ ?_
-  split <;> omega
+  have ha : 8 ≤ (if elemAlign ≤ 8 then 8 else elemAlign) := by split <;> omega
+  generalize (if elemAlign ≤ 8 then 8 else elemAlign) = a at ha ⊢
+  exact Nat.div_pos (by omega) (by omega)
 
 theorem FixedBufFits.cap_lt {α : Type} {R : BytesRep α} {N : Nat} {pBuf : BitVec 64}
     (hf : FixedBufFits R N pBuf) : N < 2 ^ 64 := by
@@ -491,31 +498,45 @@ theorem FixedBufAt.to_region {α : Type} (R : BytesRep α) {N : Nat} {pBuf : Bit
     Nat.add_sub_of_le hleTot] at hm2
   exact hm2
 
-theorem FixedBufAt.of_record_padded {α : Type} (R : BytesRep α) {N : Nat}
-    (pBuf : BitVec 64) (data : C0Arr α N) (padBytes : List UInt8) (len : BitVec 64)
+theorem FixedBufAt.of_record_padded_tail {α : Type} (R : BytesRep α) {N : Nat}
+    (pBuf : BitVec 64) (data : C0Arr α N) (padBytes tailBytes : List UInt8) (len : BitVec 64)
     (hf : FixedBufFits R N pBuf) (hlen : len.toNat ≤ N)
     (hpad : padBytes.length = fixedBufLenOff R.size N - R.size * N)
-    (htail : fixedBufBytes R.size N R.align = fixedBufLenOff R.size N + 8)
+    (htail : tailBytes.length = fixedBufBytes R.size N R.align - (fixedBufLenOff R.size N + 8))
     {m : Mem 64}
-    (hm : bytes pBuf (c0ArrToBytes R.toBytes data ++ (padBytes ++ Int.toBytes 8 len.toInt)) m) :
+    (hm : bytes pBuf
+      (c0ArrToBytes R.toBytes data ++ (padBytes ++ (Int.toBytes 8 len.toInt ++ tailBytes))) m) :
     FixedBufAt R N pBuf (data.toList.take len.toNat) m := by
-  rw [← List.append_assoc] at hm
+  rw [← List.append_assoc, ← List.append_assoc] at hm
   have harrLen : (c0ArrToBytes R.toBytes data).length = R.size * N :=
     c0ArrToBytes_length R.size N R.toBytes R.toBytes_length data
   have hleOff : R.size * N ≤ fixedBufLenOff R.size N := le_fixedBufLenOff R.size N
+  have hleTot : fixedBufLenOff R.size N + 8 ≤ fixedBufBytes R.size N R.align :=
+    le_fixedBufBytes R.size N R.align
   have hfb : fixedBufBytes R.size N R.align ≤ 2 ^ 64 := Nat.le_of_lt hf.lenOffFit
   have hpreLen : (c0ArrToBytes R.toBytes data ++ padBytes).length = fixedBufLenOff R.size N := by
     rw [List.length_append, harrLen, hpad, Nat.add_sub_of_le hleOff]
-  have h1 : (bytes pBuf (c0ArrToBytes R.toBytes data ++ padBytes) ⋆
-      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) m := by
+  have hpre8Len :
+      ((c0ArrToBytes R.toBytes data ++ padBytes) ++ Int.toBytes 8 len.toInt).length =
+        fixedBufLenOff R.size N + 8 := by
+    rw [List.length_append, hpreLen, Int.toBytes_length]
+  have h0 : (bytes pBuf ((c0ArrToBytes R.toBytes data ++ padBytes) ++ Int.toBytes 8 len.toInt) ⋆
+      bytes (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N + 8)) tailBytes) m := by
     unfold bytes at hm
-    rw [Mem.At_append_sep _ _ pBuf (by rw [hpreLen, Int.toBytes_length]; omega),
-      hpreLen] at hm
+    rw [Mem.At_append_sep _ _ pBuf (by rw [hpre8Len, htail]; omega), hpre8Len] at hm
     exact hm
-  have h2 : ((bytes pBuf (c0ArrToBytes R.toBytes data) ⋆
+  have h1 : ((bytes pBuf (c0ArrToBytes R.toBytes data ++ padBytes) ⋆
+      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) ⋆
+      bytes (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N + 8)) tailBytes) m := by
+    refine sep_mono (fun _ h => ?_) h0
+    unfold bytes at h
+    rw [Mem.At_append_sep _ _ pBuf (by rw [hpreLen, Int.toBytes_length]; omega), hpreLen] at h
+    exact h
+  have h2 : (((bytes pBuf (c0ArrToBytes R.toBytes data) ⋆
       bytes (pBuf + BitVec.ofNat 64 (R.size * N)) padBytes) ⋆
-      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) m := by
-    refine sep_mono (fun _ h => ?_) h1
+      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) ⋆
+      bytes (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N + 8)) tailBytes) m := by
+    refine sep_mono (fun _ => sep_mono (fun _ h => ?_)) h1
     unfold bytes at h
     rw [Mem.At_append_sep _ _ pBuf (by rw [harrLen, hpad]; omega), harrLen] at h
     exact h
@@ -523,20 +544,30 @@ theorem FixedBufAt.of_record_padded {α : Type} (R : BytesRep α) {N : Nat}
     List.length_take_of_le (by rw [data.length_toList]; exact hlen)
   have hlenEq : BitVec.ofNat 64 (data.toList.take len.toNat).length = len := by
     rw [htkLen, BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have htailSub : fixedBufBytes R.size N R.align - (fixedBufLenOff R.size N + 8) = 0 := by omega
   dsimp only [FixedBufAt]
-  rw [hlenEq, htailSub, region_zero_eq]
-  have h3 : ((arrayBySlack R.toRep N pBuf (data.toList.take len.toNat) ⋆
+  rw [hlenEq]
+  have h3 : (((arrayBySlack R.toRep N pBuf (data.toList.take len.toNat) ⋆
       region (pBuf + BitVec.ofNat 64 (R.size * N)) (fixedBufLenOff R.size N - R.size * N)) ⋆
-      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) m :=
-    sep_mono (sep_mono2
-      (fun _ => c0Arr_to_arrayBySlack R pBuf data len.toNat hlen hf.data_le)
-      (fun _ hp => ⟨padBytes, hpad, hp.symm⟩)) h2
-  have h4 : ((arrayBySlack R.toRep N pBuf (data.toList.take len.toNat) ⋆
-      region (pBuf + BitVec.ofNat 64 (R.size * N)) (fixedBufLenOff R.size N - R.size * N)) ⋆
-      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len ⋆ emp) m := by
-    rwa [sep_emp]
-  exact sep_cast h4 (by ac_rfl)
+      cell64 (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N)) len) ⋆
+      region (pBuf + BitVec.ofNat 64 (fixedBufLenOff R.size N + 8))
+        (fixedBufBytes R.size N R.align - (fixedBufLenOff R.size N + 8))) m :=
+    sep_mono2
+      (fun _ => sep_mono (sep_mono2
+        (fun _ => c0Arr_to_arrayBySlack R pBuf data len.toNat hlen hf.data_le)
+        (fun _ hp => ⟨padBytes, hpad, hp.symm⟩)))
+      (fun _ ht => ⟨tailBytes, htail, ht.symm⟩) m h2
+  exact sep_cast h3 (by ac_rfl)
+
+theorem FixedBufAt.of_record_padded {α : Type} (R : BytesRep α) {N : Nat}
+    (pBuf : BitVec 64) (data : C0Arr α N) (padBytes : List UInt8) (len : BitVec 64)
+    (hf : FixedBufFits R N pBuf) (hlen : len.toNat ≤ N)
+    (hpad : padBytes.length = fixedBufLenOff R.size N - R.size * N)
+    (htail : fixedBufBytes R.size N R.align = fixedBufLenOff R.size N + 8)
+    {m : Mem 64}
+    (hm : bytes pBuf (c0ArrToBytes R.toBytes data ++ (padBytes ++ Int.toBytes 8 len.toInt)) m) :
+    FixedBufAt R N pBuf (data.toList.take len.toNat) m :=
+  FixedBufAt.of_record_padded_tail R pBuf data padBytes [] len hf hlen hpad (by simp [htail])
+    (by simpa only [List.append_nil] using hm)
 
 theorem FixedBufAt.of_record_unpadded {α : Type} (R : BytesRep α) {N : Nat}
     (pBuf : BitVec 64) (data : C0Arr α N) (len : BitVec 64)

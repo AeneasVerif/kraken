@@ -11,10 +11,13 @@ consumes.
 | [WordLoopQbeConst.lean](WordLoopQbeConst.lean) | a verified `WordLoop` module with chained `letconst` bindings |
 | [WordLoopQbeExec.lean](WordLoopQbeExec.lean) | running the compiled Collatz checker inside a proof |
 | [WordLoopHost.lean](WordLoopHost.lean) | `qbe_realize collatzUnitT`: compiles the example for the build machine through the `QbeCompiler` library (see below) |
+| [WordLoopMemQbe.lean](WordLoopMemQbe.lean) | universal single-pass lowering of memory-extended `WordLoopMem` (`load`/`store`/`load8`/`store8`, `letmemUninit`, `letmemLiteral`) to `LeanQbe.T` (`toT_wf`, `toT_ok_of_moduleWp`, `toT_ok_of_callSpec`) |
+| [WordLoopMemFastInterp.lean](WordLoopMemFastInterp.lean) | zero-fallback `FastInterp` (`VM.runSafe` & checked `Pack64VM`) soundness for `WordLoopMem` (`fastInterpCall_sound`, `fastInterpCallInterp`, `fastInterpPack64CallInterp`) and 3-ByteArray call equality with the reference interpreter (`fastInterpCall_eq_refInterp`, `fastInterpPack64Call_eq_refInterp`) |
 
 Build with `lake build` in this directory. The default targets are `WordLoopQbe`,
-`WordLoopQbeCollatz`, `WordLoopQbeConst`, and `WordLoopQbeExec`, which imports `WordLoopHost`. The
-package requires `LeanQbe`, `leanqbe_attest`, `tier1`, and `../wordloop`.
+`WordLoopQbeCollatz`, `WordLoopQbeConst`, `WordLoopMemQbe`, `WordLoopMemFastInterp`, and
+`WordLoopQbeExec`, which imports `WordLoopHost`. The package requires `LeanQbe`, `leanqbe_attest`,
+`tier1`, and `../wordloop`.
 
 ## The translation
 

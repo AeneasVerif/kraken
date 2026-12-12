@@ -65,24 +65,9 @@ open LeanQbe.T.Examples.Cec.Witness.Proofs
 
 /-! ## 1. Arena Packing & Collapse Helpers -/
 
-private def wcFullPads (s : WcCtxState) : Mem 64 → Prop :=
-  let szLnxt := align8Nat (4 * s.L.toNat)
-  let szLrst := align8Nat s.L.toNat
-  let szBad  := align8Nat (4 * s.n_bad.toNat)
-  let szCons := align8Nat (4 * s.C.toNat)
-  let szVal  := align8Nat (s.M.toNat + 1)
-  let szSt   := align8Nat s.L.toNat
-  let need   := wcNeedBytes s
-  region (s.lnxt + BitVec.ofNat 64 (4 * s.L.toNat)) (szLnxt - 4 * s.L.toNat) ⋆
-  region (s.lrst + BitVec.ofNat 64 s.L.toNat) (szLrst - s.L.toNat) ⋆
-  region (s.bad + BitVec.ofNat 64 (4 * s.n_bad.toNat)) (szBad - 4 * s.n_bad.toNat) ⋆
-  region (s.cons + BitVec.ofNat 64 (4 * s.C.toNat)) (szCons - 4 * s.C.toNat) ⋆
-  region (s.val + BitVec.ofNat 64 (s.M.toNat + 1)) (szVal - (s.M.toNat + 1)) ⋆
-  region (s.state + BitVec.ofNat 64 s.L.toNat) (szSt - s.L.toNat) ⋆
-  region (s.work_ptr + BitVec.ofNat 64 need) (s.work_cap.toNat - need)
-
-private theorem wf_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
+private abbrev wcFullPads (s : WcCtxState) : Mem 64 → Prop :=
+  wcArenaPads s ⋆
+  region (wcArenaTail s) (s.work_cap.toNat - wcNeedBytes s)
 
 private theorem wcArenaMem_unpack_full {s : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
@@ -94,9 +79,9 @@ private theorem wcArenaMem_unpack_full {s : WcCtxState}
       array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
       wcFullPads s ⋆ R) m := by
   unfold wcArenaMem at hm
-  unfold wcFullPads
+  unfold wcFullPads wcArenaPads wcArenaTail
   dsimp only at hm ⊢
-  exact wf_sep_of_eq hm (by ac_rfl)
+  exact wc_sep_of_eq hm (by ac_rfl)
 
 private theorem wcFull_collapse_arena {s sCur : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
@@ -118,9 +103,9 @@ private theorem wcFull_collapse_arena {s sCur : WcCtxState}
   let s' : WcCtxState := { s with aig_pos := p1, prop := p2, wit_pos := p3 }
   have hArena : (wcArenaMem s' lnxt lrst bad cons ands val st ⋆ R) m := by
     unfold wcArenaMem
-    unfold wcFullPads at hm
+    unfold wcFullPads wcArenaPads wcArenaTail at hm
     dsimp only [s', wcNeedBytes] at hm ⊢
-    exact wf_sep_of_eq hm (by ac_rfl)
+    exact wc_sep_of_eq hm (by ac_rfl)
   have hPtrs' : WcArenaPtrs s' := hPtrs
   exact wcArenaMem_to_bytesMem (s := s') hPtrs' hLn hLr hBd hCn hAn hVl hSt hArena
 
@@ -150,7 +135,7 @@ private theorem wcFull_collapse_wit_post {d : WitDescState} {descPtr : BitVec 64
         bytesMem d.work_ptr workBs' ⋆ R) m := by
   rw [← hWp] at hm
   obtain ⟨workBs', hWLen, hm'⟩ := wcFull_collapse_arena hPtrs hSame
-    hLn hLr hBd hCn hAn hVl hSt (wf_sep_of_eq hm (by ac_rfl) :
+    hLn hLr hBd hCn hAn hVl hSt (wc_sep_of_eq hm (by ac_rfl) :
       (wcCtxMem s.work_ptr sCur ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
         array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
         array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
@@ -158,7 +143,7 @@ private theorem wcFull_collapse_wit_post {d : WitDescState} {descPtr : BitVec 64
           bytesMem d.wit_ptr witBs ⋆ R)) m)
   refine ⟨workBs', by rw [← hWc]; exact hWLen, ?_⟩
   rw [hWp] at hm'
-  exact wf_sep_of_eq hm' (by ac_rfl)
+  exact wc_sep_of_eq hm' (by ac_rfl)
 
 private def wcFullPreRest (descPtr : BitVec 64) (d : WitDescState) (witBs : List UInt8)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -210,13 +195,13 @@ public theorem aig_check_witness_wp (Γ : Env)
     ftactic =>
       apply wp_call_of_spec; apply hInit; dsimp only [vals, Arg.val]
       refine ⟨d, workBs, bytesMem d.aig_ptr aigBs ⋆ bytesMem d.wit_ptr witBs ⋆ R,
-        hDescNz, hWorkLen, wf_sep_of_eq hm (by ac_rfl), ?_⟩
+        hDescNz, hWorkLen, wc_sep_of_eq hm (by ac_rfl), ?_⟩
       intro ctxAddr m0 hInit0 hInitNz
       sym =>
         fsteps_nogrp
         · ftactic =>
             obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
-            exact hFinishRej m0 ⟨workBs', hLen, wf_sep_of_eq hm0' (by ac_rfl)⟩
+            exact hFinishRej m0 ⟨workBs', hLen, wc_sep_of_eq hm0' (by ac_rfl)⟩
         · ftactic =>
             obtain ⟨hCtxEq, _, _, _, _, hCap, hAigFit, hWitFit, hWorkFit,
               s0, hs0Ap, hs0Al, _, hs0Wp, hs0Wl, _, hs0Work, hs0Cap, hm0⟩ :=
@@ -225,7 +210,7 @@ public theorem aig_check_witness_wp (Γ : Env)
             have hm0' : (wcCtxMem d.work_ptr s0 ⋆ bytesMem s0.aig_ptr aigBs ⋆
                 (region (d.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
                   (d.work_cap.toNat - wcCtxBytesNat) ⋆ wcFullPreRest descPtr d witBs R)) m0 := by
-              rw [hs0Ap]; unfold wcFullPreRest; exact wf_sep_of_eq hm0 (by ac_rfl)
+              rw [hs0Ap]; unfold wcFullPreRest; exact wc_sep_of_eq hm0 (by ac_rfl)
             clear hm0
             apply wp_call_of_spec; apply hHdr; dsimp only [vals, Arg.val]
             refine ⟨s0, aigBs,
@@ -246,7 +231,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                   refine ⟨s1, bytesMem d.aig_ptr aigBs ⋆ wcFullPreRest descPtr d witBs R,
                     hs1Work.symm, by rw [hs1Cap]; exact hCap,
                     by rw [hs1Work, hs1Cap]; exact hWorkFit, hS1MBd,
-                    wf_sep_of_eq hm1 (by ac_rfl), ?_⟩
+                    wc_sep_of_eq hm1 (by ac_rfl), ?_⟩
                   intro okL m2 hLT hLF
                   sym =>
                     fsteps_nogrp
@@ -272,7 +257,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                           by rw [h2Nb]; exact hBd0, by rw [h2C]; exact hCn0,
                           by rw [h2A]; exact hAn0, by rw [h2M]; exact hVl0,
                           by rw [h2L]; exact hSt0,
-                          by rw [h2Ap]; exact wf_sep_of_eq hm2 (by ac_rfl), ?_⟩
+                          by rw [h2Ap]; exact wc_sep_of_eq hm2 (by ac_rfl), ?_⟩
                         intro okA s3 ln1 lr1 bd1 cn1 an1 m3 hLn1 hLr1 hBd1 hCn1 hAn1
                           hs3Ex hAT hm3
                         rcases hs3Ex with ⟨pA, hs3Eq⟩
@@ -312,7 +297,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                                 rw [hs3Eq, h2L]; exact hSt0
                               rw [h2Ap] at hm3
                               have hm3u := wcArenaMem_unpack_full
-                                (wf_sep_of_eq hm3 (by ac_rfl) :
+                                (wc_sep_of_eq hm3 (by ac_rfl) :
                                   (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
                                     (bytesMem d.aig_ptr aigBs ⋆
                                       wcFullPreRest descPtr d witBs R)) m3)
@@ -330,14 +315,14 @@ public theorem aig_check_witness_wp (Γ : Env)
                                 unfold wcFullKeepRest wcFullBaseRest at hmC
                                 exact wcFull_collapse_wit_post h3Work h3Cap hPtrs3
                                   ⟨s3.aig_pos, p2, p3, hsC⟩ hLn3 hLr3 hBd3 hCn3 hAn3 hV hS
-                                  (wf_sep_of_eq hmC (by ac_rfl))
+                                  (wc_sep_of_eq hmC (by ac_rfl))
                               have hm3b : (wcCtxMem d.work_ptr s3 ⋆ bytesMem s3.wit_ptr witBs ⋆
                                   (bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
                                     bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆
                                     wcFullKeepRest s3 g descPtr d aigBs R)) m3 := by
                                 rw [h3Wp]; unfold wcFullPreRest at hm3u
                                 unfold wcFullKeepRest wcFullBaseRest
-                                exact wf_sep_of_eq hm3u (by ac_rfl)
+                                exact wc_sep_of_eq hm3u (by ac_rfl)
                               clear hm3u hm3
                               apply wp_call_of_spec; apply hWitHead; dsimp only [vals, Arg.val]
                               refine ⟨s3, witBs,
@@ -368,7 +353,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                                         (bytesMem s3.val vl0 ⋆
                                           wcFullKeepRest s3 g descPtr d aigBs R)) m4 := by
                                       rw [h4Wp, h4Lrst, h4St]
-                                      exact wf_sep_of_eq hm4 (by ac_rfl)
+                                      exact wc_sep_of_eq hm4 (by ac_rfl)
                                     clear hm4
                                     apply wp_call_of_spec; apply hInitSt; dsimp only [vals, Arg.val]
                                     refine ⟨s4, g, witBs, st0,
@@ -414,7 +399,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                                                 wcFullBaseRest s3 descPtr d aigBs R)) m5 := by
                                             rw [hSt1Eq] at hm5; unfold wcFullKeepRest at hm5
                                             rw [h5Lnxt, h5Bad, h5Cons, h5Ands, h5Val, h5St, h5Wp]
-                                            exact wf_sep_of_eq hm5 (by ac_rfl)
+                                            exact wc_sep_of_eq hm5 (by ac_rfl)
                                           clear hm5
                                           apply wp_call_of_spec; apply hRunFrames
                                           dsimp only [vals, Arg.val]
@@ -445,7 +430,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                                                   (by rw [← hGL3]; exact hSt6)
                                                   (by
                                                     unfold wcFullKeepRest
-                                                    exact wf_sep_of_eq hm6 (by ac_rfl))
+                                                    exact wc_sep_of_eq hm6 (by ac_rfl))
                                               exact hQ res workBs' m6 hWLen' hRes hmW'
                                                 (fun hEq => by
                                                 obtain ⟨w, t, hPw, hTLe, hHits, hBad⟩ := hSat6 hEq
@@ -459,12 +444,12 @@ public theorem aig_check_witness_wp (Γ : Env)
                                           exact hFinishRej m5 (hRejOf s5 vl0 st1 m5
                                             ⟨prop32.toBitVec, BitVec.ofNat 64 p5w, hs5S⟩
                                             hVl3 (by rw [h4L] at hSt1Len; exact hSt1Len)
-                                            (wf_sep_of_eq hm5 (by ac_rfl)))
+                                            (wc_sep_of_eq hm5 (by ac_rfl)))
                                 · ftactic =>
                                     have hs4Eq := hWF ‹okW = false›
                                     exact hFinishRej m4 (hRejOf s4 vl0 st0 m4
                                       ⟨s3.prop, s3.wit_pos, hs4Eq⟩ hVl3 hSt3
-                                      (wf_sep_of_eq hm4 (by ac_rfl)))
+                                      (wc_sep_of_eq hm4 (by ac_rfl)))
                           · ftactic =>
                               rw [h2Ap] at hm3
                               obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem
@@ -474,19 +459,19 @@ public theorem aig_check_witness_wp (Γ : Env)
                                 (by rw [hs3Eq]; exact hAn1)
                                 (by rw [hs3Eq, h2M]; exact hVl0)
                                 (by rw [hs3Eq, h2L]; exact hSt0)
-                                (wf_sep_of_eq hm3 (by ac_rfl) :
+                                (wc_sep_of_eq hm3 (by ac_rfl) :
                                   (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
                                     (bytesMem d.aig_ptr aigBs ⋆
                                       wcFullPreRest descPtr d witBs R)) m3)
                               rw [hs3Eq, h2Cap] at hWLen'
                               rw [hs3Eq, h2Work] at hmW'
                               unfold wcFullPreRest at hmW'
-                              exact hFinishRej m3 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
+                              exact hFinishRej m3 ⟨workBs', hWLen', wc_sep_of_eq hmW' (by ac_rfl)⟩
                     · ftactic =>
                         have hmF := hLF ‹okL = false›
                         obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
                           (by rw [hs1Cap]; exact hCap)
-                          (wf_sep_of_eq hmF (by ac_rfl) :
+                          (wc_sep_of_eq hmF (by ac_rfl) :
                             (wcCtxMem s1.work_ptr s1 ⋆
                               region (s1.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
                                 (s1.work_cap.toNat - wcCtxBytesNat) ⋆
@@ -494,13 +479,13 @@ public theorem aig_check_witness_wp (Γ : Env)
                         rw [hs1Cap] at hWLen'
                         rw [hs1Work] at hmW'
                         unfold wcFullPreRest at hmW'
-                        exact hFinishRej m2 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
+                        exact hFinishRej m2 ⟨workBs', hWLen', wc_sep_of_eq hmW' (by ac_rfl)⟩
               · ftactic =>
                   have hs1Eq := hHF ‹okH = false›
                   rw [hs1Eq, hs0Ap, ← hs0Work, ← hs0Cap] at hm1
                   obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
                     (by rw [hs0Cap]; exact hCap)
-                    (wf_sep_of_eq hm1 (by ac_rfl) :
+                    (wc_sep_of_eq hm1 (by ac_rfl) :
                       (wcCtxMem s0.work_ptr s0 ⋆
                         region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
                           (s0.work_cap.toNat - wcCtxBytesNat) ⋆
@@ -508,7 +493,7 @@ public theorem aig_check_witness_wp (Γ : Env)
                   rw [hs0Cap] at hWLen'
                   rw [hs0Work] at hmW'
                   unfold wcFullPreRest at hmW'
-                  exact hFinishRej m1 ⟨workBs', hWLen', wf_sep_of_eq hmW' (by ac_rfl)⟩
+                  exact hFinishRej m1 ⟨workBs', hWLen', wc_sep_of_eq hmW' (by ac_rfl)⟩
 
 /-! ## 3. Canonical `23`-Row Specification Table & Closed `ModuleOk` -/
 

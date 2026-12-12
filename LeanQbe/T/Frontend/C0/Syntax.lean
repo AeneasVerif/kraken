@@ -386,10 +386,14 @@ structure ConstInt : Type where
     let pb := cb.promote
     if pb.val < 0 || pb.val >= Int.ofNat pa.bits then
       throw s!"shift count {pb.val} out of range [0, {pa.bits}) in constant expression"
+    else if pa.signed then
+      if pa.val < 0 then
+        throw s!"signed left shift of negative value {pa.val} in constant expression"
+      else
+        checkConstIntRange true pa.bits (pa.val * Int.ofNat (2 ^ pb.val.toNat)) "'<<'"
     else
       let bv := (BitVec.ofInt pa.bits pa.val) <<< pb.val.toNat
-      let rv := if pa.signed then bv.toInt else Int.ofNat bv.toNat
-      pure { isBool := false, signed := pa.signed, bits := pa.bits, val := rv }
+      pure { isBool := false, signed := false, bits := pa.bits, val := Int.ofNat bv.toNat }
   | .shr =>
     let pa := ca.promote
     let pb := cb.promote

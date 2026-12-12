@@ -52,10 +52,67 @@ def sameTmplParamKind : TemplateParam → TemplateParam → Bool
 def mkDeduceScope (st : MonoState) (defNs : List String)
     (defUsings : ScopeUsings) : DeduceScope :=
   {
-    resolveTmplPath := fun p isG => lookupInNsTable st.nsClassTmpls defNs defUsings p isG
+    resolveTmplPath := fun p isG =>
+      lookupInNsTable st.nsClassTmpls st.nsUsings defNs defUsings p isG
     expandAliasApp := expandAliasAppInDeduce st defNs defUsings
     constScope? := some (st.toConstEvalScope defNs defUsings)
   }
+
+/-- Unified lookup of concrete functions (`nsFns`) and function templates (`nsFnTmpls`) at the
+same innermost enclosing scope per ISO C++17 `[basic.lookup.unqual]` (Audit R93 `P0-9`, `P1-14`).
+Stops at the FIRST scope level declaring EITHER a concrete function or a function template (or both
+if declared/imported at the same scope level), so inner concrete hides outer template and inner
+template hides outer concrete. -/
+def lookupFnAndTmplInScope (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (path : List String) (isG : Bool) : Option String × Option String := Id.run do
+  let directFn (ns : List String) (nm : String) : Option String :=
+    (st.nsFns.get? (manglePath ns)).bind (·.get? nm)
+  let directTmpl (ns : List String) (nm : String) : Option String :=
+    (st.nsFnTmpls.get? (manglePath ns)).bind (·.get? nm)
+  let probeBoth (fp : List String) : Option (Option String × Option String) :=
+    match fp.reverse with
+    | [] => none
+    | last :: revInit =>
+      let ns := revInit.reverse
+      let f? := directFn ns last
+      let t? := directTmpl ns last
+      if f?.isSome || t?.isSome then some (f?, t?) else none
+  match path.reverse with
+  | [] => return (none, none)
+  | last :: revInit =>
+    let nsRel := revInit.reverse
+    if isG then
+      return (directFn nsRel last, directTmpl nsRel last)
+    if !nsRel.isEmpty then
+      for pfx in enclosingNsPrefixes curNs do
+        let f? := directFn (pfx ++ nsRel) last
+        let t? := directTmpl (pfx ++ nsRel) last
+        if f?.isSome || t?.isSome then return (f?, t?)
+      return (none, none)
+    -- Unqualified `[last]`: block-local `using`, point-in-time snapshot `defUsings`, then
+    -- per-scope `(direct, symbolImports)`, then `using namespace` directives.
+    if let some symP := usings.localSymbolImports.get? last then
+      if let some hit := probeBoth symP then return hit
+    let nsActive := activeUsingsOf st.nsUsings curNs
+    if let some symP := usings.symbolImports.get? last then
+      if nsActive.symbolImports.get? last != some symP then
+        if let some hit := probeBoth symP then return hit
+    for pfx in enclosingNsPrefixes curNs do
+      let fDir := directFn pfx last
+      let tDir := directTmpl pfx last
+      let (fImp, tImp) :=
+        match (st.nsUsings.get? (manglePath pfx)).bind (·.symbolImports.get? last) with
+        | some symP =>
+          match probeBoth symP with
+          | some pair => pair
+          | none => (none, none)
+        | none => (none, none)
+      let f? := fDir.orElse fun () => fImp
+      let t? := tDir.orElse fun () => tImp
+      if f?.isSome || t?.isSome then return (f?, t?)
+    for uns in usings.usingNamespaces do
+      if let some hit := probeBoth (uns ++ [last]) then return hit
+    return (none, none)
 
 /-- Scope of compile-time constant locals, shadowed non-constant names, and local variable types
 threaded through `if constexpr` pruning and class constant evaluation (`P0-10`). -/
@@ -100,6 +157,12 @@ def PruneScope.shadowFields (ps : PruneScope) (fields : List CppFieldDecl) : Pru
     | some nm => acc.shadowVar nm (some f.ty)
     | none => acc) ps
 
+/-- Overlay inner/base `PruneScope` `hi` onto outer `lo` (entries in `hi` win; shadowed names in
+`hi` erase outer constants). -/
+def PruneScope.mergeOver (lo hi : PruneScope) : PruneScope :=
+  let s1 := hi.constLocs.toList.foldl (fun acc (k, (ty, v)) => acc.addConst k ty v) lo
+  hi.shadowedConsts.toList.foldl (fun acc nm => acc.shadowVar nm (hi.localTys.get? nm)) s1
+
 def PruneScope.toConstEvalScope (ps : PruneScope) (st : MonoState)
     (curNs : List String) (usings : ScopeUsings) : ConstEvalScope :=
   let base := st.toConstEvalScope curNs usings
@@ -118,8 +181,8 @@ inductive OverloadArbitration (α : Type) where
   | fail (err : String)
 
 def arbitrateConcreteVsTemplate {α : Type} (label : String)
-    (concFrontier : List (List Nat)) (hasConcreteArity : Bool) (hasUnknownArg : Bool)
-    (tmplRes : Except String (α × List CanonTemplateArg × List Nat)) :
+    (concFrontier : List (List ConvRank)) (hasConcreteArity : Bool) (hasUnknownArg : Bool)
+    (tmplRes : Except String (α × List CanonTemplateArg × List ConvRank)) :
     OverloadArbitration α :=
   match concFrontier, tmplRes with
   | [], .ok (winner, fullArgs, _) => .pickTemplate winner fullArgs
@@ -130,7 +193,7 @@ def arbitrateConcreteVsTemplate {α : Type} (label : String)
     let allConc := cr :: crs
     if allConc.all (fun c => isBetterRankList tr c) then
       .pickTemplate winner fullArgs
-    else if allConc.any (fun c => c == tr || isBetterRankList c tr) then
+    else if allConc.any (fun c => isNoWorseRankList c tr) then
       .pickConcrete
     else
       .fail s!"ambiguous call to overloaded {label}"
@@ -423,7 +486,7 @@ def outOfLineClassUsings (st : MonoState) (curNs : List String) (usings : ScopeU
     { usings with typeAliases := merged }
   | none => usings
 
-private partial def collectClassFieldsInHierarchy (st : MonoState) (clsCanon : String)
+partial def collectClassFieldsInHierarchy (st : MonoState) (clsCanon : String)
     (fuel : Nat := 16) : List CppFieldDecl :=
   if fuel == 0 then []
   else
@@ -434,7 +497,7 @@ private partial def collectClassFieldsInHierarchy (st : MonoState) (clsCanon : S
     | some cd => baseFlds ++ cd.fields
     | none => baseFlds
 
-private partial def classConstLocsOfCanon (st : MonoState) (clsCanon : String)
+partial def classConstLocsOfCanon (st : MonoState) (clsCanon : String)
     (fuel : Nat := 16) : Std.HashMap String (QualType × Int) :=
   if fuel == 0 then {}
   else
@@ -456,6 +519,20 @@ private partial def classConstLocsOfCanon (st : MonoState) (clsCanon : String)
           m.insert c.name (rty, nv)
         | .error _ => m) baseLocs
 
+def classPruneScopeOfCanon (st : MonoState) (clsCanon : String) : PruneScope :=
+  let base := PruneScope.ofConstLocs (classConstLocsOfCanon st clsCanon)
+  base.shadowFields (collectClassFieldsInHierarchy st clsCanon)
+
+/-- Build initial `PruneScope` inheriting base-class `static constexpr`s and fields (`P1-13`). -/
+def inheritBaseClassPruneScope (st : MonoState) (curNs : List String) (usings : ScopeUsings)
+    (baseCls? : Option (Bool × List String)) : PruneScope :=
+  match baseCls? with
+  | none => {}
+  | some (bIsG, bPath) =>
+    match resolveClassNameCanon? st curNs usings (QualType.plain (.named bPath bIsG)) with
+    | some bc => classPruneScopeOfCanon st bc
+    | none => {}
+
 def classConstLocsAt (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (qc : List String) : Std.HashMap String (QualType × Int) :=
   match resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false)) with
@@ -465,9 +542,7 @@ def classConstLocsAt (st : MonoState) (curNs : List String) (usings : ScopeUsing
 def classPruneScopeAt (st : MonoState) (curNs : List String) (usings : ScopeUsings)
     (qc : List String) : PruneScope :=
   match resolveClassNameCanon? st curNs usings (QualType.plain (.named qc false)) with
-  | some clsCanon =>
-    let base := PruneScope.ofConstLocs (classConstLocsOfCanon st clsCanon)
-    base.shadowFields (collectClassFieldsInHierarchy st clsCanon)
+  | some clsCanon => classPruneScopeOfCanon st clsCanon
   | none => {}
 
 def eraseParamsFromConstLocs (locs : Std.HashMap String (QualType × Int))
@@ -638,8 +713,8 @@ def isUnshadowedTypePathInMono (st : MonoState) (curNs : List String) (usings : 
   else
     (!isG && match path with | [nm] => usings.typeAliases.contains nm | _ => false) ||
     (resolveClassNameCanon? st curNs usings (QualType.plain (.named path isG))).isSome ||
-    (lookupInNsTable st.nsEnums curNs usings path isG).isSome ||
-    (lookupInNsTable st.nsAliases curNs usings path isG).isSome
+    (lookupInNsTable st.nsEnums st.nsUsings curNs usings path isG).isSome ||
+    (lookupInNsTable st.nsAliases st.nsUsings curNs usings path isG).isSome
 
 def insertConstexprFnOverload (ce : ConstEvalEnv) (keys : List String)
     (ent : ConstEvalFn) : ConstEvalEnv := Id.run do
@@ -735,7 +810,7 @@ def buildOolSubstEnv (sel : SelectedClassImpl)
   if oolParams.isEmpty then
     return { sel.substEnv with constEnv := st.constEnv }
   let resolveTmpl (p : List String) (isG : Bool) : Option String :=
-    lookupInNsTable st.nsClassTmpls oolDefNs oolDefUsings p isG
+    lookupInNsTable st.nsClassTmpls st.nsUsings oolDefNs oolDefUsings p isG
   let expAlias := expandAliasAppInDeduce st oolDefNs oolDefUsings
   let qClsArgs := oolClsArgs.map
     (qualPatternArg st oolDefNs oolDefUsings (tparamNameSet oolParams))
@@ -752,7 +827,11 @@ def updateScopeUsings (u : ScopeUsings) (decl : UsingDecl) : ScopeUsings :=
     else { u with usingNamespaces := u.usingNamespaces ++ [path] }
   | .symbolImport path _ =>
     match path.getLast? with
-    | some shortNm => { u with symbolImports := u.symbolImports.insert shortNm path }
+    | some shortNm => {
+        u with
+        symbolImports := u.symbolImports.insert shortNm path
+        localSymbolImports := u.localSymbolImports.insert shortNm path
+      }
     | none => u
 
 def withPreNestedUsings (outerNs : List String) (usings : ScopeUsings)
@@ -783,8 +862,8 @@ dominance followed by ISO C++ skolemized partial ordering (`isMoreSpecializedFn`
 def pickUniqueBestTemplate {α : Type} (st : MonoState) (ambigMsg : String)
     (getDefNs : α → List String) (getDefUsings : α → ScopeUsings)
     (getTParams : α → List TemplateParam) (getFnParams : α → List ParamDecl)
-    (viable : List (α × List CanonTemplateArg × List Nat)) :
-    Except String (α × List CanonTemplateArg × List Nat) := do
+    (viable : List (α × List CanonTemplateArg × List ConvRank)) :
+    Except String (α × List CanonTemplateArg × List ConvRank) := do
   match viable with
   | [] => throw ambigMsg
   | [one] => pure one
@@ -795,7 +874,8 @@ def pickUniqueBestTemplate {α : Type} (st : MonoState) (ambigMsg : String)
     | [] => throw ambigMsg
     | [one] => pure one
     | (_, _, r0) :: _ =>
-      let sameRank := bestCands.all fun (_, _, r) => r == r0
+      let sameRank := bestCands.all fun (_, _, r) =>
+        isNoWorseRankList r r0 && isNoWorseRankList r0 r
       if !sameRank then throw ambigMsg
       let qualFnPs (defNs : List String) (defU : ScopeUsings)
           (tps : List TemplateParam) (ps : List ParamDecl) : List ParamDecl :=
@@ -822,7 +902,7 @@ def attachOutOfLineToClass (curNs : List String) (usings : ScopeUsings)
     (attachPrimary : ClassTemplateDef → ClassTemplateDef)
     (attachSpec : ClassSpecDef → ClassSpecDef) : MonoM Unit := do
   let st ← get
-  let some tmplCanon := lookupInNsTable st.nsClassTmpls curNs usings qc false
+  let some tmplCanon := lookupInNsTable st.nsClassTmpls st.nsUsings curNs usings qc false
     | throw s!"unknown class template '{String.intercalate "::" qc}' in out-of-line definition"
   let some td := st.classTmpls.get? tmplCanon
     | throw s!"internal error: missing class template '{tmplCanon}'"
@@ -944,6 +1024,7 @@ def collectPhase1Constexpr (curNs : List String) (curUsings : ScopeUsings) (nsKe
     (qualifyPatternQualType st curNs curUsings {} cd.ty)
   if let .ok v := evalConstIntWithScopeTypedLocals sc curNs {} 1024 cd.init then
     let nv := normalizeConstForTyCore sc.resolveAlias sc.lookupEnumBase qty v
+      (some (sc.lookupEnumBaseAt none))
     modify fun s =>
       let c0 := s.constEnv.consts.insert canon nv |>.insert qual nv
       let ct0 := s.constEnv.constTys.insert canon qty |>.insert qual qty
@@ -1086,7 +1167,7 @@ def collectPhase1Fn (curNs : List String) (curUsings : ScopeUsings) (nsKey : Str
     if let some body := fd.body then
       if let some qc := fd.qualClass then
         let clsCanon? :=
-          (lookupInNsTable st.nsClasses curNs curUsings qc false).orElse fun () =>
+          (lookupInNsTable st.nsClasses st.nsUsings curNs curUsings qc false).orElse fun () =>
             let m := manglePath qc
             if st.concreteClasses.contains m then some m else none
         if let some clsCanon := clsCanon? then
@@ -1109,7 +1190,7 @@ def collectPhase1TemplateClass (curNs : List String) (curUsings : ScopeUsings) (
   if let some rawSpecArgs := specArgs? then
     let some primCanon :=
       (if st.classTmpls.contains canon then some canon
-       else lookupInNsTable st.nsClassTmpls curNs curUsings [cd.name] false)
+       else lookupInNsTable st.nsClassTmpls st.nsUsings curNs curUsings [cd.name] false)
       | throw s!"specialization of undeclared class template '{cd.name}'"
     let some td := st.classTmpls.get? primCanon
       | throw s!"internal error: missing primary class template '{primCanon}'"
@@ -1202,7 +1283,7 @@ def collectPhase1TemplateFn (curNs : List String) (curUsings : ScopeUsings) (nsK
     let canon := String.intercalate "::" (curNs ++ [fd.name])
     let some primCanon :=
       (if st.fnTmpls.contains canon then some canon
-       else lookupInNsTable st.nsFnTmpls curNs curUsings [fd.name] false)
+       else lookupInNsTable st.nsFnTmpls st.nsUsings curNs curUsings [fd.name] false)
       | throw s!"explicit specialization of undeclared function template '{fd.name}'"
     let spec : FnSpecDef := {
       canonPath := primCanon, rawName := fd.name, defNs := curNs, defUsings := curUsings

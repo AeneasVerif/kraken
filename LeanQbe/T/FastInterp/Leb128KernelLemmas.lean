@@ -5,10 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.FastInterp.Leb128Kernel
-public import LeanQbe.T.FastInterp.MemKernelLemmas
-public import LeanQbe.T.FastInterp.Pack64VMStep
-public import LeanQbe.T.FastInterp.CallBankLiveLemmas
-public import LeanQbe.T.FastInterp.FuseLiveLemmas
+public import LeanQbe.T.FastInterp.KernelProofBase
+meta import Lean.Elab.Tactic
 
 /-!
 # End-to-End Soundness Proofs for `Leb128Kernel` (`LeanQbe.T.FastInterp.Leb128KernelLemmas`)
@@ -23,6 +21,151 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
+
+private meta def isAuxMatcherName : Lean.Name → Bool
+  | .str _ s => s.startsWith "match_" || s.startsWith "_sparseCasesOn_"
+  | _ => false
+
+private meta def isStuckRec (e : Lean.Expr) : Bool :=
+  match e.getAppFn with
+  | .const (.str _ s) _ => s == "rec" || s == "casesOn" || s == "recOn"
+  | _ => false
+
+private meta def deltaHead? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  if let some e' ← Lean.Meta.unfoldDefinition? e then
+    return some e'
+  let .const nm us := e.getAppFn | return none
+  let some ci := (← Lean.getEnv).find? nm | return none
+  if !ci.hasValue then return none
+  return some ((ci.instantiateValueLevelParams! us).beta e.getAppArgs)
+
+private meta def exprBudget : Nat → Lean.Expr → Nat
+  | 0, _ => 0
+  | k + 1, .app f a => exprBudget (exprBudget k f) a
+  | k + 1, .lam _ t b _ | k + 1, .forallE _ t b _ => exprBudget (exprBudget k t) b
+  | k + 1, .letE _ t v b _ => exprBudget (exprBudget (exprBudget k t) v) b
+  | k + 1, .mdata _ e | k + 1, .proj _ _ e => exprBudget k e
+  | k + 1, _ => k + 1
+
+private meta def peelSmallLets : Nat → Lean.Expr → Lean.Expr
+  | 0, e => e
+  | fuel + 1, e =>
+    match e with
+    | .letE _ _ v b _ =>
+      if exprBudget 25 v > 0 then peelSmallLets fuel (b.instantiate1 v) else e
+    | _ => e
+
+private meta def stepAuxMatcher? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let e0 := peelSmallLets 8 e
+  let .const nm _ := e0.getAppFn | return (if e0 == e then none else some e0)
+  if !isAuxMatcherName nm then return (if e0 == e then none else some e0)
+  let some next ← deltaHead? e0 | return none
+  let cur := peelSmallLets 8 (← Lean.Meta.whnfCore next)
+  if cur == e || isStuckRec cur then return none
+  return some cur
+
+private meta def isSkipDeltaName : Lean.Name → Bool
+  | ``ite | ``dite => true
+  | nm => isAuxMatcherName nm
+
+private meta def peelReflDites (e : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let mut cur := peelSmallLets 8 e
+  for _ in [:4] do
+    if cur.isAppOfArity ``dite 5 then
+      if let some (_, lhs, rhs) := (cur.getArg! 1).eq? then
+        if lhs == rhs then
+          let next ← Lean.Meta.whnfCore ((cur.getArg! 3).beta #[← Lean.Meta.mkEqRefl lhs])
+          cur := peelSmallLets 8 next
+          continue
+    break
+  return cur
+
+private meta def reduceMatchHead (e : Lean.Expr) : Lean.MetaM Lean.Expr :=
+  Lean.Meta.withConfig (fun c => { c with beta := true, zeta := false, iota := true }) do
+    let mut cur := peelSmallLets 8 (← Lean.Meta.whnfCore (peelSmallLets 8 e))
+    if let .fvar fid := cur.getAppFn then
+      if let some val ← fid.getValue? then
+        cur := peelSmallLets 8 (← Lean.Meta.whnfCore (val.beta cur.getAppArgs))
+    else if let .const nm _ := cur.getAppFn then
+      if !isSkipDeltaName nm then
+        if let some e1 ← deltaHead? cur then
+          cur := peelSmallLets 8 (← Lean.Meta.whnfCore (peelSmallLets 8 e1))
+    for _ in [:6] do
+      let c1 ← peelReflDites cur
+      if let some next ← stepAuxMatcher? c1 then cur := next
+      else cur := c1; break
+    return cur
+
+local syntax (name := unfoldOp) "unfold_op" ("at" ident)? : tactic
+local syntax (name := unpSlot) "unp_slot" term "as" ident "at" ident : tactic
+
+@[local tactic unpSlot]
+private meta def evalUnpSlot : Lean.Elab.Tactic.Tactic := fun stx =>
+  Lean.Elab.Tactic.withMainContext do
+    let scr ← Lean.Elab.Tactic.elabTerm stx[1] none
+    let fnName := stx[3].getId
+    let fvarId ← Lean.Elab.Tactic.getFVarId stx[5]
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let ty ← Lean.instantiateMVars (← fvarId.getType)
+    let some (α, lhs, rhs) := ty.eq? | throwError "expected equality"
+    let lhs' ← reduceMatchHead lhs
+    let fnBody ← Lean.Meta.kabstract lhs' scr
+    let scrTy ← Lean.Meta.inferType scr
+    let fnExpr := Lean.mkLambda `z .default scrTy fnBody
+    let g1 ← g.define fnName (← Lean.Meta.inferType fnExpr) fnExpr
+    let (fId, g2) ← g1.intro1P
+    let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+      (Lean.mkApp (Lean.mkFVar fId) scr) rhs
+    Lean.Elab.Tactic.replaceMainGoal [← g2.replaceLocalDeclDefEq fvarId newTy]
+
+@[local tactic unfoldOp]
+private meta def evalUnfoldOp : Lean.Elab.Tactic.Tactic := fun stx =>
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    if stx[1].isNone then
+      let some (α, lhs, rhs) := (← g.getType).eq? | throwError "expected equality"
+      let newTgt := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar newTgt (← g.getTag)
+      g.assign m
+      Lean.Elab.Tactic.replaceMainGoal [m.mvarId!]
+    else
+      let fvarId ← Lean.Elab.Tactic.getFVarId stx[1][1]
+      let ty ← Lean.instantiateMVars (← fvarId.getType)
+      let some (α, lhs, rhs) := ty.eq? | throwError "expected equality hypothesis"
+      let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      let g' ← g.replaceLocalDeclDefEq fvarId newTy
+      Lean.Elab.Tactic.replaceMainGoal [g']
+
+private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b : α) :
+    (if p then a else b) = a := by split <;> first | rfl | exact absurd hp ‹_›
+
+private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
+    (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
+
+private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
+    P := by cases h
+
+private theorem opt_eq_some_isSome {β : Type} {o : Option β} {y : β} (h : o = some y) :
+    o.isSome = true := by rw [h]; rfl
+
+private theorem bool_false_ne_true (h : false = true) : False := Bool.noConfusion h
+
+private theorem ite_eq_some_elim {p : Prop} [Decidable p] {β : Type} {y : β} {t : Option β}
+    (h : (if p then t else none) = some y) : p ∧ t = some y := by
+  by_cases hp : p
+  · exact ⟨hp, by split at h <;> first | exact h | exact absurd hp ‹_›⟩
+  · split at h <;> first | exact absurd ‹_› hp | exact opt_none_ne_some h
+
+private theorem dite_some_eq {α β : Type} [DecidableEq α] (x : α) {c : α} {y : β}
+    {t : x = c → Option β} (h : (if hx : x = c then t hx else none) = some y) : x = c := by
+  by_cases hx : x = c
+  · exact hx
+  · rw [dite_eq_right_of_eq_false (eq_false hx)] at h; exact opt_none_ne_some h
+
+local macro "unp_g " x:ident h:ident : tactic =>
+  `(tactic| (have hd := dite_some_eq $x $h; subst hd))
 
 /-! ## 1. Local Concrete Step Helpers -/
 
@@ -296,15 +439,12 @@ private theorem exec_ptrEndBranch {P : Prog} {fn : FnInfo} {slice : Array Instr}
     rw [lPc_add1_toNat hwf (by omega), hpc]; omega
   have hOkP := lSlotOk_of_lt hns hsPtr
   have hOkE := lSlotOk_of_lt hns hsEnd
-  unfold matchPtrEndBranch? at hm
-  cases ins with
-  | jeq p e tgt =>
-    dsimp only at hm
-    split at hm; rotate_left; cases hm
-    split at hm; rotate_left; cases hm
+  cases ins <;> (unfold_op at hm; try exact opt_none_ne_some hm)
+  case jeq p e tgt =>
+    obtain ⟨hle, hm⟩ := ite_eq_some_elim hm; try dsimp only at hm
+    obtain ⟨_, hm⟩ := ite_eq_some_elim hm
     simp only [Option.some.injEq, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hm
-    rename_i hle _
     refine ⟨if Frame.get hi p hOkP hhi == Frame.get hi e hOkE hhi then tgt.toUSize else pc + 1,
       ?_, .one hpcLt hmem hhi hcode' rfl ⟨hOkP, hOkE⟩ rfl⟩
     rw [lGetSlotD_eq hOkP hhi, lGetSlotD_eq hOkE hhi]
@@ -312,13 +452,11 @@ private theorem exec_ptrEndBranch {P : Prog} {fn : FnInfo} {slice : Array Instr}
     split
     · rw [UInt32.toNat_toUSize]; omega
     · exact hpc1
-  | juge p e tgt =>
-    dsimp only at hm
-    split at hm; rotate_left; cases hm
-    split at hm; rotate_left; cases hm
+  case juge p e tgt =>
+    obtain ⟨hle, hm⟩ := ite_eq_some_elim hm; try dsimp only at hm
+    obtain ⟨_, hm⟩ := ite_eq_some_elim hm
     simp only [Option.some.injEq, Prod.mk.injEq] at hm
     obtain ⟨rfl, rfl, rfl, rfl⟩ := hm
-    rename_i hle _
     refine ⟨if Frame.get hi e hOkE hhi ≤ Frame.get hi p hOkP hhi then tgt.toUSize else pc + 1,
       ?_, .one hpcLt hmem hhi hcode' rfl ⟨hOkP, hOkE⟩ rfl⟩
     rw [lGetSlotD_eq hOkP hhi, lGetSlotD_eq hOkE hhi]
@@ -326,7 +464,16 @@ private theorem exec_ptrEndBranch {P : Prog} {fn : FnInfo} {slice : Array Instr}
     split
     · rw [UInt32.toNat_toUSize]; omega
     · exact hpc1
-  | _ => cases hm
+
+private theorem matchPtrEndBranch?_lt {fnEntry sliceSz : Nat} {ins : Instr}
+    {sPtr sEnd : Slot} {ptrCmpGe : Bool} {failOff : Nat}
+    (hend : matchPtrEndBranch? fnEntry sliceSz ins = some (sPtr, sEnd, ptrCmpGe, failOff)) :
+    failOff < sliceSz := by
+  cases ins <;> (unfold_op at hend; try exact opt_none_ne_some hend)
+  all_goals
+    obtain ⟨_, hend⟩ := ite_eq_some_elim hend; try dsimp only at hend
+    obtain ⟨hlt, hend⟩ := ite_eq_some_elim hend
+    cases Option.some.inj hend; exact hlt
 
 private theorem matchLeb128Core?_unpack {slice : Array Instr} {off : Nat}
     {sPtr sAcc sSh sByte sLo : Slot}
@@ -336,19 +483,53 @@ private theorem matchLeb128Core?_unpack {slice : Array Instr} {off : Nat}
     slice[off + 2]? = some (.andI sLo sByte 0x7f) ∧
     slice[off + 3]? = some (.shlM sLo sLo sSh 64 0xffffffffffffffff) ∧
     (slice[off + 4]? = some (.or sAcc sAcc sLo) ∨ slice[off + 4]? = some (.or sAcc sLo sAcc)) := by
-  unfold matchLeb128Core? at h
-  split at h; rotate_left; cases h
-  rename_i sB sP sP1 sP2 sL sB1 sL1 sL2 sS sA sX sY h0 h1 h2 h3 h4
-  split at h; rotate_left; cases h
-  rename_i hc
+  unfold_op at h
+  unp_slot slice[off]? as FC0 at h
+  rcases h0 : slice[off]? with _ | i0 <;> rw [h0] at h; · exact opt_none_ne_some h
+  let P0 : Instr → Prop := fun x => ∃ sB sP m0, x = .ld1 sB sP m0
+  by_cases hi0 : P0 i0; rotate_left
+  · have hok := opt_eq_some_isSome h; clear h h0
+    exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi0 with ⟨sB, sP, m0, rfl⟩; clear P0; unp_g m0 h; unfold_op at h; clear FC0
+  unp_slot slice[off + 1]? as FC1 at h
+  rcases h1 : slice[off + 1]? with _ | i1 <;> rw [h1] at h; · exact opt_none_ne_some h
+  let P1 : Instr → Prop := fun x => ∃ sP1 sP2 imm1 m1, x = .addI sP1 sP2 imm1 m1
+  by_cases hi1 : P1 i1; rotate_left
+  · have hok := opt_eq_some_isSome h; clear h h1
+    exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi1 with ⟨sP1, sP2, imm1, m1, rfl⟩; clear P1
+  unp_g imm1 h; unp_g m1 h; unfold_op at h; clear FC1
+  unp_slot slice[off + 2]? as FC2 at h
+  rcases h2 : slice[off + 2]? with _ | i2 <;> rw [h2] at h; · exact opt_none_ne_some h
+  let P2 : Instr → Prop := fun x => ∃ sL sB1 imm2, x = .andI sL sB1 imm2
+  by_cases hi2 : P2 i2; rotate_left
+  · have hok := opt_eq_some_isSome h; clear h h2
+    exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi2 with ⟨sL, sB1, imm2, rfl⟩; clear P2; unp_g imm2 h; unfold_op at h; clear FC2
+  unp_slot slice[off + 3]? as FC3 at h
+  rcases h3 : slice[off + 3]? with _ | i3 <;> rw [h3] at h; · exact opt_none_ne_some h
+  let P3 : Instr → Prop := fun x => ∃ sL1 sL2 sS n3 m3, x = .shlM sL1 sL2 sS n3 m3
+  by_cases hi3 : P3 i3; rotate_left
+  · have hok := opt_eq_some_isSome h; clear h h3
+    exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi3 with ⟨sL1, sL2, sS, n3, m3, rfl⟩; clear P3
+  unp_g n3 h; unp_g m3 h; unfold_op at h; clear FC3
+  unp_slot slice[off + 4]? as FC4 at h
+  rcases h4 : slice[off + 4]? with _ | i4 <;> rw [h4] at h; · exact opt_none_ne_some h
+  let P4 : Instr → Prop := fun x => ∃ sA sX sY, x = .or sA sX sY
+  by_cases hi4 : P4 i4; rotate_left
+  · have hok := opt_eq_some_isSome h; clear h h4
+    exfalso; cases i4 <;> first | exact hi4 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi4 with ⟨sA, sX, sY, rfl⟩; clear P4; unfold_op at h; clear FC4; try dsimp only at h
+  obtain ⟨hc, h⟩ := ite_eq_some_elim h
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hc
   simp only [Option.some.injEq, Prod.mk.injEq] at h
   obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := h
   obtain ⟨⟨⟨⟨⟨rfl, rfl⟩, rfl⟩, rfl⟩, rfl⟩, hor⟩ := hc
-  refine ⟨h0, h1, h2, h3, ?_⟩
+  refine ⟨rfl, rfl, rfl, rfl, ?_⟩
   rcases hor with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact Or.inl h4
-  · exact Or.inr h4
+  · exact Or.inl rfl
+  · exact Or.inr rfl
 
 private theorem matchSleb128Tail?_unpack {fnEntry : Nat} {slice : Array Instr}
     {loopDoneOff doneOff : Nat} {sAcc sSh sByte sLo sTmp : Slot}
@@ -364,37 +545,67 @@ private theorem matchSleb128Tail?_unpack {fnEntry : Nat} {slice : Array Instr}
     slice[loopDoneOff + 5]? = some (.shlM sLo sLo sSh 64 0xffffffffffffffff) ∧
     (slice[loopDoneOff + 6]? = some (.or sAcc sAcc sLo) ∨
       slice[loopDoneOff + 6]? = some (.or sAcc sLo sAcc)) := by
-  unfold matchSleb128Tail? at h; dsimp only at h
-  split at h; rotate_left; cases h
-  rename_i hlt
-  split at h; rotate_left; cases h
-  rename_i sB0 donePc0 h0
-  split at h; rotate_left; cases h
-  rename_i hc0
-  split at h; rotate_left; cases h
-  rename_i sS1 sS2 h1
-  split at h; rotate_left; cases h
-  rename_i hc1
-  split at h; rotate_left; cases h
-  rename_i sT0 sS3 h2
-  split at h; rotate_left; cases h
-  rename_i hc2
-  split at h; rotate_left; cases h
-  rename_i sT1 donePc1 h3
-  split at h; rotate_left; cases h
-  rename_i hc3
-  split at h; rotate_left; cases h
-  rename_i sL0 h4
-  split at h; rotate_left; cases h
-  rename_i hc4
-  split at h; rotate_left; cases h
-  rename_i sL1 sL2 sS4 h5
-  split at h; rotate_left; cases h
-  rename_i hc5
-  split at h; rotate_left; cases h
-  rename_i sA0 sX sY h6
-  split at h; rotate_left; cases h
-  rename_i hc6
+  unfold_op at h
+  have ⟨hlt, hT⟩ := ite_eq_some_elim h; clear h
+  unp_slot slice[loopDoneOff]? as FT0 at hT
+  rcases h0 : slice[loopDoneOff]? with _ | i0 <;> rw [h0] at hT; · exact opt_none_ne_some hT
+  let P0 : Instr → Prop := fun x => ∃ sB0 imm0 donePc0, x = .jntst sB0 imm0 donePc0
+  by_cases hi0 : P0 i0; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h0
+    exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi0 with ⟨sB0, imm0, donePc0, rfl⟩; clear P0; unp_g imm0 hT; unfold_op at hT; clear FT0
+  have ⟨hc0, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 1]? as FT1 at hT
+  rcases h1 : slice[loopDoneOff + 1]? with _ | i1 <;> rw [h1] at hT; · exact opt_none_ne_some hT
+  let P1 : Instr → Prop := fun x => ∃ sS1 sS2 imm1 m1, x = .addI sS1 sS2 imm1 m1
+  by_cases hi1 : P1 i1; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h1
+    exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi1 with ⟨sS1, sS2, imm1, m1, rfl⟩; clear P1
+  unp_g imm1 hT; unp_g m1 hT; unfold_op at hT; clear FT1
+  have ⟨hc1, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 2]? as FT2 at hT
+  rcases h2 : slice[loopDoneOff + 2]? with _ | i2 <;> rw [h2] at hT; · exact opt_none_ne_some hT
+  let P2 : Instr → Prop := fun x => ∃ cc2 sT0 sS3 imm2 sh2, x = .cmpI cc2 sT0 sS3 imm2 sh2
+  by_cases hi2 : P2 i2; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h2
+    exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi2 with ⟨cc2, sT0, sS3, imm2, sh2, rfl⟩; clear P2
+  unp_g cc2 hT; unp_g imm2 hT; unp_g sh2 hT; unfold_op at hT; clear FT2
+  have ⟨hc2, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 3]? as FT3 at hT
+  rcases h3 : slice[loopDoneOff + 3]? with _ | i3 <;> rw [h3] at hT; · exact opt_none_ne_some hT
+  let P3 : Instr → Prop := fun x => ∃ sT1 imm3 donePc1, x = .jeqI sT1 imm3 donePc1
+  by_cases hi3 : P3 i3; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h3
+    exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi3 with ⟨sT1, imm3, donePc1, rfl⟩; clear P3; unp_g imm3 hT; unfold_op at hT; clear FT3
+  have ⟨hc3, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 4]? as FT4 at hT
+  rcases h4 : slice[loopDoneOff + 4]? with _ | i4 <;> rw [h4] at hT; · exact opt_none_ne_some hT
+  let P4 : Instr → Prop := fun x => ∃ sL0 imm4, x = .movI sL0 imm4
+  by_cases hi4 : P4 i4; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h4
+    exfalso; cases i4 <;> first | exact hi4 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi4 with ⟨sL0, imm4, rfl⟩; clear P4; unp_g imm4 hT; unfold_op at hT; clear FT4
+  have ⟨hc4, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 5]? as FT5 at hT
+  rcases h5 : slice[loopDoneOff + 5]? with _ | i5 <;> rw [h5] at hT; · exact opt_none_ne_some hT
+  let P5 : Instr → Prop := fun x => ∃ sL1 sL2 sS4 n5 m5, x = .shlM sL1 sL2 sS4 n5 m5
+  by_cases hi5 : P5 i5; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h5
+    exfalso; cases i5 <;> first | exact hi5 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi5 with ⟨sL1, sL2, sS4, n5, m5, rfl⟩; clear P5
+  unp_g n5 hT; unp_g m5 hT; unfold_op at hT; clear FT5
+  have ⟨hc5, hT⟩ := ite_eq_some_elim hT
+  unp_slot slice[loopDoneOff + 6]? as FT6 at hT
+  rcases h6 : slice[loopDoneOff + 6]? with _ | i6 <;> rw [h6] at hT; · exact opt_none_ne_some hT
+  let P6 : Instr → Prop := fun x => ∃ sA0 sX sY, x = .or sA0 sX sY
+  by_cases hi6 : P6 i6; rotate_left
+  · have hok := opt_eq_some_isSome hT; clear hT h6
+    exfalso; cases i6 <;> first | exact hi6 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi6 with ⟨sA0, sX, sY, rfl⟩; clear P6; unfold_op at hT; clear FT6
+  obtain ⟨hc6, h⟩ := ite_eq_some_elim hT
   injection h with hd; subst hd
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq,
     decide_eq_true_eq] at hc0 hc1 hc2 hc3 hc4 hc5 hc6
@@ -405,10 +616,11 @@ private theorem matchSleb128Tail?_unpack {fnEntry : Nat} {slice : Array Instr}
   subst hc4
   obtain ⟨⟨rfl, rfl⟩, rfl⟩ := hc5
   obtain ⟨rfl, hor⟩ := hc6
-  refine ⟨rfl, hlt, ⟨donePc0, h0, hle0, hsub0⟩, h1, h2, ⟨donePc1, h3, hle1, hsub1⟩, h4, h5, ?_⟩
+  refine ⟨rfl, hlt, ⟨donePc0, rfl, hle0, hsub0⟩, rfl, rfl, ⟨donePc1, rfl, hle1, hsub1⟩,
+    rfl, rfl, ?_⟩
   rcases hor with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact Or.inl h6
-  · exact Or.inr h6
+  · exact Or.inl rfl
+  · exact Or.inr rfl
 
 private theorem lIte_eq {α : Type} {d : Slot} {a b : α} : (if d = d then a else b) = a := by simp
 
@@ -1105,40 +1317,61 @@ private theorem matchLeb128LoopAt_cases {fn : FnInfo}
       d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
       ∃ loopDoneOff, d.isRotated = false ∧ UnrotStruct fn.entry.toNat slice d loopDoneOff := by
     intro hm
-    unfold matchLeb128UnrotAt at hm; dsimp only at hm
-    cases h0 : slice[hdr]? <;> simp only [h0] at hm
-    case none => cases hm
-    case some ins0 =>
-    cases hend : matchPtrEndBranch? fn.entry.toNat slice.size ins0 <;> simp only [hend] at hm
-    case none => cases hm
-    case some pEnd =>
+    unfold_op at hm
+    cases h0 : slice[hdr]? with
+    | none => rw [h0] at hm; exact opt_none_ne_some hm
+    | some ins0 =>
+    rw [h0] at hm; unfold_op at hm
+    cases hend : matchPtrEndBranch? fn.entry.toNat slice.size ins0 with
+    | none => rw [hend] at hm; exact opt_none_ne_some hm
+    | some pEnd =>
     rcases pEnd with ⟨sPtr, sEnd, ptrCmpGe, failOff⟩
-    have hfailLt : failOff < slice.size := by
-      unfold matchPtrEndBranch? at hend
-      split at hend <;> try cases hend
-      all_goals
-        split at hend; rotate_left; cases hend
-        dsimp only at hend
-        split at hend; rotate_left; cases hend
-        simp only [Option.some.injEq, Prod.mk.injEq] at hend
-        obtain ⟨_, _, _, rfl⟩ := hend; assumption
-    cases hcore : matchLeb128Core? slice (hdr + 1) <;> simp only [hcore] at hm
-    case none => cases hm
-    case some pCore =>
+    rw [hend] at hm; unfold_op at hm
+    have hfailLt : failOff < slice.size := matchPtrEndBranch?_lt hend
+    cases hcore : matchLeb128Core? slice (hdr + 1) with
+    | none => rw [hcore] at hm; exact opt_none_ne_some hm
+    | some pCore =>
     rcases pCore with ⟨sPtr', sAcc, sSh, sByte, sLo⟩
-    by_cases hpeq : (sPtr' != sPtr) = true; · simp [hpeq] at hm
-    simp only [hpeq, Bool.false_eq_true, ↓reduceIte] at hm
+    rw [hcore] at hm; unfold_op at hm
+    by_cases hpeq : (sPtr' != sPtr) = true
+    · split at hm <;> first | exact opt_none_ne_some hm | exact absurd hpeq ‹_›
+    split at hm; · exact absurd ‹_› hpeq
     have hsP : sPtr' = sPtr := by simpa [bne] using hpeq
     subst sPtr'
-    split at hm; rotate_left; cases hm
-    rename_i sB' donePc sSh1 sSh2 sTmp sSh3 maxShift sTmp' backPc h6 h7 h8 h9
-    split at hm; rotate_left; cases hm
-    rename_i hc1
-    revert hm
-    generalize hc2 : (decide (donePc.toNat - fn.entry.toNat < slice.size) && _) = cond
-    cases cond <;> intro hm
-    · simp only [Bool.false_eq_true, ↓reduceIte] at hm; cases hm
-    simp only [↓reduceIte] at hm
+    unp_slot slice[hdr + 6]? as FU6 at hm
+    rcases h6 : slice[hdr + 6]? with _ | i6 <;> rw [h6] at hm; · exact opt_none_ne_some hm
+    let PU6 : Instr → Prop := fun x => ∃ sB' imm6 donePc, x = .jntst sB' imm6 donePc
+    by_cases hi6 : PU6 i6; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm h6
+      exfalso; cases i6 <;> first | exact hi6 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi6 with ⟨sB', imm6, donePc, rfl⟩; clear PU6; unp_g imm6 hm; unfold_op at hm; clear FU6
+    unp_slot slice[hdr + 7]? as FU7 at hm
+    rcases h7 : slice[hdr + 7]? with _ | i7 <;> rw [h7] at hm; · exact opt_none_ne_some hm
+    let PU7 : Instr → Prop := fun x => ∃ sSh1 sSh2 imm7 m7, x = .addI sSh1 sSh2 imm7 m7
+    by_cases hi7 : PU7 i7; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm h7
+      exfalso; cases i7 <;> first | exact hi7 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi7 with ⟨sSh1, sSh2, imm7, m7, rfl⟩; clear PU7
+    unp_g imm7 hm; unp_g m7 hm; unfold_op at hm; clear FU7
+    unp_slot slice[hdr + 8]? as FU8 at hm
+    rcases h8 : slice[hdr + 8]? with _ | i8 <;> rw [h8] at hm; · exact opt_none_ne_some hm
+    let PU8 : Instr → Prop := fun x =>
+      ∃ cc8 sTmp sSh3 maxShift sh8, x = .cmpI cc8 sTmp sSh3 maxShift sh8
+    by_cases hi8 : PU8 i8; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm h8
+      exfalso; cases i8 <;> first | exact hi8 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi8 with ⟨cc8, sTmp, sSh3, maxShift, sh8, rfl⟩; clear PU8; unp_g cc8 hm; unp_g sh8 hm
+    unfold_op at hm; clear FU8
+    unp_slot slice[hdr + 9]? as FU9 at hm
+    rcases h9 : slice[hdr + 9]? with _ | i9 <;> rw [h9] at hm; · exact opt_none_ne_some hm
+    let PU9 : Instr → Prop := fun x => ∃ sTmp' backPc, x = .jnz sTmp' backPc
+    by_cases hi9 : PU9 i9; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm h9
+      exfalso; cases i9 <;> first | exact hi9 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi9 with ⟨sTmp', backPc, rfl⟩; clear PU9
+    unfold_op at hm; clear FU9; try dsimp only at hm
+    obtain ⟨hc1, hm⟩ := ite_eq_some_elim hm; try dsimp only at hm
+    obtain ⟨hc2, hm⟩ := ite_eq_some_elim hm; try dsimp only at hm
     obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hm
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc1 hc2
     obtain ⟨⟨⟨⟨⟨⟨⟨eB, eS1⟩, eS2⟩, eS3⟩, eT⟩, hdle⟩, hble⟩, hbsub⟩ := hc1
@@ -1151,11 +1384,16 @@ private theorem matchLeb128LoopAt_cases {fn : FnInfo}
           fn.entry.toNat ≤ ovPc.toNat ∧ ovPc.toNat - fn.entry.toNat = failOff := by
       by_cases h10 : hdr + 10 = failOff
       · exact Or.inl h10
-      · right; simp only [h10, ↓reduceIte] at hov
-        split at hov; rotate_left; cases hov
-        rename_i ovPc h10s
+      · right
+        split at hov; · exact absurd ‹_› h10
+        rcases h10s : slice[hdr + 10]? with _ | i10 <;> rw [h10s] at hov
+        · cases hov
+        cases i10 <;> try (cases hov; done)
+        rename_i ovPc
+        change (decide (fn.entry.toNat ≤ ovPc.toNat) &&
+          (ovPc.toNat - fn.entry.toNat == failOff)) = true at hov
         simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hov
-        exact ⟨ovPc, h10s, hov.1, hov.2⟩
+        exact ⟨ovPc, rfl, hov.1, hov.2⟩
     have htailOk :
         ((match matchSleb128Tail? fn.entry.toNat slice (donePc.toNat - fn.entry.toNat)
               sAcc sSh sByte sLo sTmp with
@@ -1215,26 +1453,67 @@ private theorem matchLeb128LoopAt_cases {fn : FnInfo}
       d.zeroInit = false ∧ d.headerOff = hdr ∧ LebValProps fn.numSlots.toNat liveIn d ∧
       ∃ loopDoneOff, d.isRotated = true ∧ RotStruct fn.entry.toNat slice d loopDoneOff := by
     intro hm
-    unfold matchLeb128RotAt at hm; dsimp only at hm
-    cases hcore : matchLeb128Core? slice hdr <;> simp only [hcore] at hm
-    case none => cases hm
-    case some pCore =>
+    unfold_op at hm
+    cases hcore : matchLeb128Core? slice hdr with
+    | none => rw [hcore] at hm; exact opt_none_ne_some hm
+    | some pCore =>
     rcases pCore with ⟨sPtr, sAcc, sSh, sByte, sLo⟩
-    split at hm; rotate_left; cases hm
-    rename_i sB' contPc h5
-    split at hm; rotate_left; cases hm
-    rename_i hc1
-    dsimp only at hm
-    split at hm; rotate_left; cases hm
-    rename_i hc2
-    split at hm; rotate_left; cases hm
-    rename_i sSh1 sSh2 sTmp sSh3 maxShift sTmp' failPc0 ic3 backPc hc0 hc1' hc2' hc3' hc4'
-    cases hend : matchPtrEndBranch? fn.entry.toNat slice.size ic3 <;> simp only [hend] at hm
-    case none => cases hm
-    case some pEnd =>
+    rw [hcore] at hm; unfold_op at hm
+    unp_slot slice[hdr + 5]? as FR5 at hm
+    rcases h5 : slice[hdr + 5]? with _ | i5 <;> rw [h5] at hm; · exact opt_none_ne_some hm
+    let PR5 : Instr → Prop := fun x => ∃ sB' imm5 contPc, x = .jtst sB' imm5 contPc
+    by_cases hi5 : PR5 i5; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm h5
+      exfalso; cases i5 <;> first | exact hi5 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi5 with ⟨sB', imm5, contPc, rfl⟩; clear PR5; unp_g imm5 hm; unfold_op at hm; clear FR5
+    have ⟨hc1, hm1⟩ := ite_eq_some_elim hm; clear hm; unfold_op at hm1
+    have ⟨hc2, hm⟩ := ite_eq_some_elim hm1; clear hm1
+    unp_slot slice[contPc.toNat - fn.entry.toNat]? as FRC0 at hm
+    rcases hc0 : slice[contPc.toNat - fn.entry.toNat]? with _ | ic0 <;> rw [hc0] at hm
+    · exact opt_none_ne_some hm
+    let PC0 : Instr → Prop := fun x => ∃ sSh1 sSh2 immC0 mC0, x = .addI sSh1 sSh2 immC0 mC0
+    by_cases hic0 : PC0 ic0; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm hc0
+      exfalso; cases ic0 <;> first | exact hic0 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hic0 with ⟨sSh1, sSh2, iC0, mC0, rfl⟩; clear PC0
+    unp_g iC0 hm; unp_g mC0 hm; unfold_op at hm; clear FRC0
+    unp_slot slice[contPc.toNat - fn.entry.toNat + 1]? as FRC1 at hm
+    rcases hc1' : slice[contPc.toNat - fn.entry.toNat + 1]? with _ | ic1 <;> rw [hc1'] at hm
+    · exact opt_none_ne_some hm
+    let PC1 : Instr → Prop := fun x =>
+      ∃ ccC1 sTmp sSh3 maxShift shC1, x = .cmpI ccC1 sTmp sSh3 maxShift shC1
+    by_cases hic1 : PC1 ic1; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm hc1'
+      exfalso; cases ic1 <;> first | exact hic1 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hic1 with ⟨ccC1, sTmp, sSh3, maxShift, shC1, rfl⟩; clear PC1
+    unp_g ccC1 hm; unp_g shC1 hm; unfold_op at hm; clear FRC1
+    unp_slot slice[contPc.toNat - fn.entry.toNat + 2]? as FRC2 at hm
+    rcases hc2' : slice[contPc.toNat - fn.entry.toNat + 2]? with _ | ic2 <;> rw [hc2'] at hm
+    · exact opt_none_ne_some hm
+    let PC2 : Instr → Prop := fun x => ∃ sTmp' immC2 failPc0, x = .jeqI sTmp' immC2 failPc0
+    by_cases hic2 : PC2 ic2; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm hc2'
+      exfalso; cases ic2 <;> first | exact hic2 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hic2 with ⟨sTmp', iC2, failPc0, rfl⟩; clear PC2
+    unp_g iC2 hm; unfold_op at hm; clear FRC2
+    unp_slot slice[contPc.toNat - fn.entry.toNat + 3]? as FRC3 at hm
+    rcases hc3' : slice[contPc.toNat - fn.entry.toNat + 3]? with _ | ic3 <;> rw [hc3'] at hm
+    · exact opt_none_ne_some hm
+    unfold_op at hm; clear FRC3
+    unp_slot slice[contPc.toNat - fn.entry.toNat + 4]? as FRC4 at hm
+    rcases hc4' : slice[contPc.toNat - fn.entry.toNat + 4]? with _ | ic4 <;> rw [hc4'] at hm
+    · exact opt_none_ne_some hm
+    let PC4 : Instr → Prop := fun x => ∃ backPc, x = .jmp backPc
+    by_cases hic4 : PC4 ic4; rotate_left
+    · have hok := opt_eq_some_isSome hm; clear hm hc4'
+      exfalso; cases ic4 <;> first | exact hic4 ⟨_, rfl⟩ | exact bool_false_ne_true hok
+    rcases hic4 with ⟨backPc, rfl⟩; clear PC4; unfold_op at hm; clear FRC4; try dsimp only at hm
+    cases hend : matchPtrEndBranch? fn.entry.toNat slice.size ic3 with
+    | none => try rw [hend] at hm; exact opt_none_ne_some hm
+    | some pEnd =>
     rcases pEnd with ⟨sPtr', sEnd, ptrCmpGe, failOff⟩
-    split at hm; rotate_left; cases hm
-    rename_i hc3
+    try rw [hend] at hm; dsimp only at hm
+    obtain ⟨hc3, hm⟩ := ite_eq_some_elim hm; try dsimp only at hm
     obtain ⟨rfl, hvp⟩ := validateLeb128Desc_props hm
     simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc1 hc2 hc3
     obtain ⟨eB, hcle⟩ := hc1
@@ -1292,14 +1571,14 @@ private theorem matchLeb128LoopAt_cases {fn : FnInfo}
     exact ⟨rfl, rfl, hvp, hdr + 6, rfl,
       ⟨hcore, ⟨contPc, h5, hcle, rfl⟩, rfl, hldLt, hc0, hc1', ⟨failPc0, hc2', hfle, hfsub⟩,
         ⟨ic3, hc3', hend⟩, ⟨backPc, hc4', hble, hbsub⟩, hcont4, htailOk⟩⟩
-  unfold matchLeb128LoopAt at hchk
+  unfold_op at hchk
   cases hu : matchLeb128UnrotAt fn slice liveIn hdr with
   | some d1 =>
-    rw [hu] at hchk; injection hchk with he; subst he
+    rw [hu] at hchk; unfold_op at hchk; injection hchk with he; subst he
     obtain ⟨h0, h1, h2, ld, h3, h4⟩ := unpackUnrot hu
     exact ⟨h0, h1, h2, ld, Or.inl ⟨h3, h4⟩⟩
   | none =>
-    rw [hu] at hchk
+    rw [hu] at hchk; unfold_op at hchk
     obtain ⟨h0, h1, h2, ld, h3, h4⟩ := unpackRot hchk
     exact ⟨h0, h1, h2, ld, Or.inr ⟨h3, h4⟩⟩
 
@@ -1397,17 +1676,32 @@ private theorem execLeb128KernelHi_unpack {ns : Nat} {liveIn : Array (Array Bool
           acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated) = some r := by
     cases hse : d.signExt with
     | false =>
-      simp only [hse, Bool.false_eq_true, ↓reduceIte] at hrun ⊢
+      try rw [hse] at hrun
       cases hs : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
           acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated with
-      | none => rw [hs] at hrun; cases hrun
+      | none =>
+        have hs' : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
+            (if d.zeroInit then 0 else Frame.get hi d.sAcc hAcc hhi)
+            (if d.zeroInit then 0 else Frame.get hi d.sSh hSh hhi)
+            d.maxShift d.ptrCmpGe d.isRotated = none := hs
+        rw [if_false_eq Bool.false_ne_true, hs'] at hrun; cases hrun
       | some r0 => exact ⟨r0, r0, rfl, rfl, rfl⟩
     | true =>
-      simp only [hse, ↓reduceIte, scanLeb128I64] at hrun ⊢
+      try rw [hse] at hrun
       cases hs : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
           acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated with
-      | none => rw [hs] at hrun; cases hrun
-      | some r0 => exact ⟨r0, applySleb128SignExt r0, rfl, rfl, rfl⟩
+      | none =>
+        have hs' : scanLeb128U64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
+            (if d.zeroInit then 0 else Frame.get hi d.sAcc hAcc hhi)
+            (if d.zeroInit then 0 else Frame.get hi d.sSh hSh hhi)
+            d.maxShift d.ptrCmpGe d.isRotated = none := hs
+        rw [if_true_eq (rfl : true = true)] at hrun
+        unfold scanLeb128I64 at hrun; rw [hs'] at hrun; cases hrun
+      | some r0 =>
+        refine ⟨r0, applySleb128SignExt r0, rfl, rfl, ?_⟩
+        change scanLeb128I64 mem (Frame.get hi d.sPtr hPtr hhi) (Frame.get hi d.sEnd hEnd hhi)
+          acc0 sh0 d.maxShift d.ptrCmpGe d.isRotated = some (applySleb128SignExt r0)
+        unfold scanLeb128I64; rw [hs]
   obtain ⟨r0, r, hs0, hrEq, hsAll⟩ := hres
   rw [hsAll] at hrun
   simp only [Option.some.injEq, Prod.mk.injEq] at hrun
@@ -1592,8 +1886,9 @@ private theorem matchLeb128LoopAt_exec {P : Prog} {fn : FnInfo}
   · have hrEq' : r = r0 := by simp [r, hseF]
     rw [hrEq']
     refine ⟨pcLoop, hiLoop, ?_, hsLoop, hszLoop, hPL, hAL, hSL, hUL⟩
-    cases hre : r0.exit <;>
-      simp [Leb128KernelDesc.exitOff, hre, hdEq] at hpcLoop ⊢ <;> exact hpcLoop
+    cases hre : r0.exit
+    · rw [hre] at hpcLoop; dsimp only [Leb128KernelDesc.exitOff]; rw [hdEq]; exact hpcLoop
+    · rw [hre] at hpcLoop; exact hpcLoop
   · have hrEq' : r = applySleb128SignExt r0 := by simp [r, hseT]
     rw [hrEq']
     cases hre : r0.exit with
@@ -1601,7 +1896,8 @@ private theorem matchLeb128LoopAt_exec {P : Prog} {fn : FnInfo}
       have happF : applySleb128SignExt r0 = r0 := by
         unfold applySleb128SignExt withSlebExt
         cases r0; simp only at hre; subst hre; rfl
-      simp only [happF, hre, Leb128KernelDesc.exitOff] at hpcLoop ⊢
+      rw [happF]; try rw [hre] at hpcLoop ⊢
+      dsimp only [Leb128KernelDesc.exitOff] at hpcLoop ⊢
       exact ⟨pcLoop, hiLoop, hpcLoop, hsLoop, hszLoop, hPL, hAL, hSL, hUL⟩
     | done =>
       simp only [hre] at hpcLoop
@@ -1674,15 +1970,22 @@ private theorem checkLeb128KernelAt_localSteps_sound {P : Prog} {fn : FnInfo}
   cases hz : matchLeb128ZeroInitAt fn slice liveIn hdr with
   | some dZ =>
     rw [hz] at hchk; injection hchk with hdEq; subst hdEq
-    unfold matchLeb128ZeroInitAt at hz
-    split at hz; rotate_left; · cases hz
-    rename_i s1 s2 h0 h1
+    unfold_op at hz
+    rcases h0 : slice[hdr]? with _ | i0 <;> rw [h0] at hz; · exact opt_none_ne_some hz
+    by_cases hi0 : ∃ s1 imm0, i0 = .movI s1 imm0; rotate_left
+    · have hok := opt_eq_some_isSome hz
+      exfalso; cases i0 <;> first | exact hi0 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi0 with ⟨s1, imm0, rfl⟩; unp_g imm0 hz; unfold_op at hz
+    rcases h1 : slice[hdr + 1]? with _ | i1 <;> rw [h1] at hz; · exact opt_none_ne_some hz
+    by_cases hi1 : ∃ s2 imm1, i1 = .movI s2 imm1; rotate_left
+    · have hok := opt_eq_some_isSome hz
+      exfalso; cases i1 <;> first | exact hi1 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi1 with ⟨s2, imm1, rfl⟩; unp_g imm1 hz; unfold_op at hz
     cases hloop : matchLeb128LoopAt fn slice liveIn (hdr + 2) with
-    | none => simp [hloop] at hz
+    | none => try rw [hloop] at hz; exact opt_none_ne_some hz
     | some d0 =>
-      simp only [hloop] at hz
-      split at hz; rotate_left; · cases hz
-      rename_i hcond
+      try rw [hloop] at hz; dsimp only at hz
+      obtain ⟨hcond, hz⟩ := ite_eq_some_elim hz
       injection hz with hdEq; subst hdEq
       simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hcond
       obtain ⟨_, hd0Hdr, hvp0, loopDoneOff, hcases0⟩ := matchLeb128LoopAt_cases hloop
@@ -1804,7 +2107,7 @@ public theorem checkLeb128SideTable_sound {P : Prog} {entries : Array (Nat × Le
     | some _ => rw [hc] at h1; exact congrArg some (leb128Desc_eq_of_beq h1.1.2)
 
 /-- Slot-bounds and pairwise-distinctness predicate for `Leb128KernelDesc`. -/
-@[expose] public def Leb128DescSlotsOk (ns : Nat) (d : Leb128KernelDesc) : Prop :=
+public def Leb128DescSlotsOk (ns : Nat) (d : Leb128KernelDesc) : Prop :=
   d.sPtr.toNat < ns ∧ d.sEnd.toNat < ns ∧ d.sAcc.toNat < ns ∧ d.sSh.toNat < ns ∧
   d.sPtr ≠ d.sAcc ∧ d.sPtr ≠ d.sSh ∧ d.sAcc ≠ d.sSh
 

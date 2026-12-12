@@ -155,7 +155,7 @@ public theorem bv64_umulw_nat (a b : BitVec 64) :
   rw [hlo]
   exact h
 
-public theorem bv64_umulw_hi_toNat (a b : BitVec 64) :
+private theorem bv64_umulw_hi_toNat (a b : BitVec 64) :
     (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat = a.toNat * b.toNat / 2 ^ 64 := by
   have ha := a.isLt; have hb := b.isLt
   have hprod : a.toNat * b.toNat < 2 ^ 64 * 2 ^ 64 := Nat.mul_lt_mul'' ha hb
@@ -249,7 +249,7 @@ public theorem clz64_shl_or_ge_pow63 {x y : BitVec 64} (hne : x ≠ 0#64) (hs : 
   (2 ^ 64 + v.toNat) * d1.toNat < 2 ^ 128 ∧
   2 ^ 128 ≤ (2 ^ 64 + v.toNat + 1) * d1.toNat
 
-public theorem inv21_true_bounds {d1 : BitVec 64} (hd : 2 ^ 63 ≤ d1.toNat) :
+private theorem inv21_true_bounds {d1 : BitVec 64} (hd : 2 ^ 63 ≤ d1.toNat) :
     let vTrue := (2 ^ 128 - 1) / d1.toNat - 2 ^ 64
     1 ≤ vTrue ∧ vTrue < 2 ^ 64 ∧
     (2 ^ 64 + vTrue) * d1.toNat < 2 ^ 128 ∧

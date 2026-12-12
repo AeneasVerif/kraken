@@ -57,10 +57,11 @@ private meta def isF64RawType (e : Lean.Expr) : Bool :=
     sub.isConstOf ``Float).isSome
 
 private meta structure StructDeclInfo where
-  bfSlots      : Std.HashSet String := {}
-  overlaySlots : Std.HashSet String := {}
-  hasAnyOv     : Bool := false
-  hasNonBfOv   : Bool := false
+  bfSlots        : Std.HashSet String := {}
+  overlaySlots   : Std.HashSet String := {}
+  overlayGetters : Array (String × ConstantInfo) := #[]
+  hasAnyOv       : Bool := false
+  hasNonBfOv     : Bool := false
 
 private meta def getSameModuleSubDecls (env : Environment) (sName : Name) :
     Array (String × ConstantInfo) :=
@@ -101,7 +102,10 @@ private meta def inspectStructDecls (env : Environment) (sName : Name) (fields :
         let used := (ci.value?.map (·.getUsedConstants)).getD #[]
         let isBf := used.contains ``LeanQbe.T.FC.c0BfGet
         if !isBf then
-          info := { info with hasNonBfOv := true }
+          info := { info with
+            hasNonBfOv := true
+            overlayGetters := info.overlayGetters.push (sub, ci)
+          }
         for f in fields do
           let fnm := f.toString
           if used.contains (sName ++ Name.mkSimple fnm) then
@@ -168,12 +172,18 @@ private meta def lookupStructSizeof? (sName : Name) : MetaM (Option Nat) := do
   let e ← whnf (mkConst szName)
   return FC.natLit? e
 
+private meta def lookupStructHasF64? (sName : Name) : MetaM Bool := do
+  let f64Name := sName ++ `hasF64
+  unless (← getEnv).contains f64Name do return false
+  let e ← whnf (mkConst f64Name)
+  return e.isConstOf ``Bool.true
+
 private meta def tupProjAt (varNm : String) : Nat → String
   | 0 => s!"{varNm}.1"
   | k + 1 => tupProjAt s!"{varNm}.2" k
 
-private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
-    MetaM AnalyzedRecord := do
+private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16)
+    (forceHasF64 : Bool := false) : MetaM AnalyzedRecord := do
   if fuel == 0 then
     throwError "c0_rep_of_record!: nested struct depth limit exceeded at '{sName}'"
   let env ← getEnv
@@ -194,6 +204,20 @@ private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
       (declInfo.hasNonBfOv ||
         !declInfo.bfSlots.contains fields[0]!.toString ||
         fields[0]!.toString == "_bytes")
+  let rec typeAlignAndF64Of (t0 : Lean.Expr) (d : Nat) : MetaM (Nat × Bool) := do
+    if d == 0 then return (1, false)
+    let rawF64 := isF64RawType t0
+    let t ← whnfR t0
+    if t.isAppOfArity ``BitVec 1 then
+      return (Nat.max 1 (((FC.natLit? t.appArg!).getD 8) / 8), rawF64)
+    if t.isAppOfArity ``LeanQbe.T.FC.C0Arr 2 then
+      let (al, subF64) ← typeAlignAndF64Of (t.getArg! 0) (d - 1)
+      return (al, rawF64 || subF64)
+    if let .const subNm _ := t.getAppFn then
+      if isStructure env subNm && (← lookupStructSizeof? subNm).isSome then
+        let subRec ← analyzeRecordType subNm (d - 1)
+        return (subRec.align, rawF64 || subRec.hasF64)
+    return (1, rawF64)
   let slots ← forallTelescopeReducing ctor.type fun xs _ => do
     if xs.size != fields.size then
       throwError "c0_rep_of_record!: unexpected constructor arity on '{sName}'"
@@ -218,10 +242,21 @@ private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
         let bits := match fty.isAppOfArity ``BitVec 1 with
           | true => (FC.natLit? fty.appArg!).getD 8
           | false => 8
+        let mut ovAlign := if isOv || isUnion then 1 else Nat.max 1 (bits / 8)
+        let mut ovHasF64 := fieldHasF64
+        if isOv || isUnion then
+          let fieldConst := sName ++ Name.mkSimple fnm
+          for (_, ovCi) in declInfo.overlayGetters do
+            let used := (ovCi.value?.map (·.getUsedConstants)).getD #[]
+            if isUnion || used.contains fieldConst then
+              let (al, subF64) ← forallTelescopeReducing ovCi.type fun _ retTy =>
+                typeAlignAndF64Of retTy (fuel - 1)
+              ovAlign := Nat.max ovAlign al
+              ovHasF64 := ovHasF64 || subF64
         out := out.push {
           fieldName := fnm, isPad := false, isBitfield := isBf, isOverlay := isOv
           isArray := false, isSubStruct := false, isMemOnlySub := false
-          hasF64 := fieldHasF64, subSize := 0, align := Nat.max 1 (bits / 8)
+          hasF64 := ovHasF64, subSize := 0, align := ovAlign
           scalarBits? := none, sroaLeaves? := none, rebuildSrc? := none
         }
       else if fty.isAppOfArity ``BitVec 1 then
@@ -241,21 +276,7 @@ private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
           rebuildSrc? := if fieldHasF64 then none else some fun idx => (idx + 1, tupProjAt "vs" idx)
         }
       else if fty.isAppOfArity ``LeanQbe.T.FC.C0Arr 2 then
-        let rec elemAlignOf (t0 : Lean.Expr) (d : Nat) : MetaM (Nat × Bool) := do
-          if d == 0 then return (1, false)
-          let rawF64 := isF64RawType t0
-          let t ← whnfR t0
-          if t.isAppOfArity ``BitVec 1 then
-            return (Nat.max 1 (((FC.natLit? t.appArg!).getD 8) / 8), rawF64)
-          if t.isAppOfArity ``LeanQbe.T.FC.C0Arr 2 then
-            let (al, subF64) ← elemAlignOf (t.getArg! 0) (d - 1)
-            return (al, rawF64 || subF64)
-          if let .const subNm _ := t.getAppFn then
-            if isStructure env subNm && (← lookupStructSizeof? subNm).isSome then
-              let subRec ← analyzeRecordType subNm (d - 1)
-              return (subRec.align, rawF64 || subRec.hasF64)
-          return (1, rawF64)
-        let (al, arrF64) ← elemAlignOf (fty.getArg! 0) (fuel - 1)
+        let (al, arrF64) ← typeAlignAndF64Of (fty.getArg! 0) (fuel - 1)
         out := out.push {
           fieldName := fnm, isPad := false, isBitfield := false, isOverlay := false
           isArray := true, isSubStruct := false, isMemOnlySub := false
@@ -327,7 +348,7 @@ private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
     return out
   let dataSlots := slots.filter (!·.isPad)
   let hasPad := slots.any (·.isPad)
-  let hasF64 := dataSlots.any (·.hasF64)
+  let hasF64 := forceHasF64 || (← lookupStructHasF64? sName) || dataSlots.any (·.hasF64)
   let rawAlign := dataSlots.foldl (fun acc s => Nat.max acc s.align) 1
   let align := if totalSize % rawAlign == 0 then rawAlign else Nat.gcd totalSize 8
   let isRegSz := totalSize == 1 || totalSize == 2 || totalSize == 4 || totalSize == 8
@@ -343,7 +364,7 @@ private meta partial def analyzeRecordType (sName : Name) (fuel : Nat := 16) :
           | none => none
         else none
       .regHandle (8 * totalSize) single?
-    else if !isUnion && !hasArray && dataSlots.all (·.sroaLeaves?.isSome) then
+    else if !isUnion && !hasF64 && !hasArray && dataSlots.all (·.sroaLeaves?.isSome) then
       let leaves := dataSlots.toList.flatMap fun s => s.sroaLeaves?.getD []
       if 1 ≤ leaves.length && leaves.length ≤ 7 then
         let rebuild? : Option (List (String × String)) :=
@@ -666,9 +687,10 @@ private meta def parseBoolOpt (b? : Option Ident) : CommandElabM Bool := do
     | _ => throwErrorAt b "expected 'true' or 'false'"
 
 private meta def elabOneRepRecord (id : Ident) (alignOverride? : Option Nat := none)
-    (forceMemOnly : Bool := false) (emitOps : Bool := false) : CommandElabM Unit := do
+    (forceMemOnly : Bool := false) (forceHasF64 : Bool := false)
+    (emitOps : Bool := false) : CommandElabM Unit := do
   let sName ← resolveTargetStructName id
-  let recInfo ← liftTermElabM (analyzeRecordType sName)
+  let recInfo ← liftTermElabM (analyzeRecordType sName (forceHasF64 := forceHasF64))
   withScope (fun sc =>
       if sc.currNamespace == recInfo.parentNs then sc
       else { sc with currNamespace := recInfo.parentNs }) do
@@ -680,15 +702,18 @@ register codecs, `@[framecalc]` framing rules, and optional `S.opsRep` (`ops := 
 syntax "c0_rep_of_record! " ident
   (atomic(ppSpace "(" &"align" " := " num ")"))?
   (atomic(ppSpace "(" &"memOnly" " := " ident ")"))?
+  (atomic(ppSpace "(" &"hasF64" " := " ident ")"))?
   (atomic(ppSpace "(" &"ops" " := " ident ")"))? : command
 syntax "c0_rep_of_record! " "[" ident,+ "]"
   (atomic(ppSpace "(" &"ops" " := " ident ")"))? : command
 
 elab_rules : command
-  | `(c0_rep_of_record! $id:ident $[(align := $al)]? $[(memOnly := $mo)]? $[(ops := $ops)]?) => do
+  | `(c0_rep_of_record! $id:ident $[(align := $al)]? $[(memOnly := $mo)]?
+        $[(hasF64 := $hf)]? $[(ops := $ops)]?) => do
     let forceMem ← parseBoolOpt mo
+    let forceF64 ← parseBoolOpt hf
     let emitOps ← parseBoolOpt ops
-    elabOneRepRecord id (al.map (·.getNat)) forceMem emitOps
+    elabOneRepRecord id (al.map (·.getNat)) forceMem forceF64 emitOps
   | `(c0_rep_of_record! [ $ids:ident,* ] $[(ops := $ops)]?) => do
     let emitOps ← parseBoolOpt ops
     for id in ids.getElems do

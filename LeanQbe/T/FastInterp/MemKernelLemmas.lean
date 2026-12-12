@@ -4,28 +4,120 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 public import LeanQbe.T.FastInterp.MemKernelBaseLemmas
-
-/-!
-# Loop Induction, Indirect Scatter & Public Soundness for `MemKernel` (`MemKernelLemmas`)
--/
-
+meta import Lean.Elab.Tactic
+/-! # Loop Induction, Indirect Scatter & Public Soundness for `MemKernel` (`MemKernelLemmas`) -/
 namespace LeanQbe.T.FastInterp
-
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
-
-/-! ## 6. Validator Unpacking & Multi-Iteration Loop Induction -/
+private meta def isAuxMatcherName : Lean.Name → Bool
+  | .str _ s => s.startsWith "match_" || s.startsWith "_sparseCasesOn_" | _ => false
+private meta def isStuckRec (e : Lean.Expr) : Bool :=
+  match e.getAppFn with
+  | .const (.str _ s) _ => s == "rec" || s == "casesOn" || s == "recOn"
+  | _ => false
+private meta def deltaHead? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  if let some e' ← Lean.Meta.unfoldDefinition? e then return some e'
+  let .const nm us := e.getAppFn | return none
+  let some ci := (← Lean.getEnv).find? nm | return none
+  if !ci.hasValue then return none
+  return some ((ci.instantiateValueLevelParams! us).beta e.getAppArgs)
+private meta def stepAuxMatcher? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let .const nm _ := e.getAppFn | return none
+  if !isAuxMatcherName nm then return none
+  let some next ← deltaHead? e | return none
+  let cur ← Lean.Meta.whnfCore next
+  return if cur == e || isStuckRec cur then none else some cur
+private meta def isSkipDeltaName : Lean.Name → Bool
+  | ``ite | ``dite => true | nm => isAuxMatcherName nm
+private meta def peelReflDites (e : Lean.Expr) : Lean.MetaM Lean.Expr := do
+  let mut cur := e
+  for _ in [:4] do
+    if cur.isAppOfArity ``dite 5 then
+      if let some (_, lhs, rhs) := (cur.getArg! 1).eq? then
+        if lhs == rhs then
+          cur ← Lean.Meta.whnfCore ((cur.getArg! 3).beta #[← Lean.Meta.mkEqRefl lhs])
+          continue
+    break
+  return cur
+private meta def reduceMatchHead (e : Lean.Expr) : Lean.MetaM Lean.Expr :=
+  Lean.Meta.withConfig (fun c => { c with beta := true, zeta := false, iota := true }) do
+    let mut cur ← Lean.Meta.whnfCore e
+    if let .fvar fid := cur.getAppFn then
+      if let some val ← fid.getValue? then cur ← Lean.Meta.whnfCore (val.beta cur.getAppArgs)
+    else if let .const nm _ := cur.getAppFn then
+      if !isSkipDeltaName nm then
+        if let some e1 ← deltaHead? cur then cur ← Lean.Meta.whnfCore e1
+    for _ in [:6] do
+      let c1 ← peelReflDites cur
+      if let some next ← stepAuxMatcher? c1 then cur := next
+      else cur := c1; break
+    return cur
+local syntax (name := unfoldOp) "unfold_op" ("at" ident)? : tactic
+local syntax (name := unfoldRhs) "unfold_rhs" : tactic
+local syntax (name := unpSlot) "unp_slot" term "as" ident "at" ident : tactic
+@[local tactic unpSlot] private meta def evalUnpSlot : Lean.Elab.Tactic.Tactic := fun stx =>
+  Lean.Elab.Tactic.withMainContext do
+    let scr ← Lean.Elab.Tactic.elabTerm stx[1] none
+    let fnName := stx[3].getId; let fvarId ← Lean.Elab.Tactic.getFVarId stx[5]
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (α, lhs, rhs) := (← Lean.instantiateMVars (← fvarId.getType)).eq? | throwError "eq"
+    let fnBody ← Lean.Meta.kabstract (← reduceMatchHead lhs) scr
+    let fnExpr := Lean.mkLambda `z .default (← Lean.Meta.inferType scr) fnBody
+    let (fId, g2) ← (← g.define fnName (← Lean.Meta.inferType fnExpr) fnExpr).intro1P
+    let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+      (Lean.mkApp (Lean.mkFVar fId) scr) rhs
+    Lean.Elab.Tactic.replaceMainGoal [← g2.replaceLocalDeclDefEq fvarId newTy]
+@[local tactic unfoldRhs] private meta def evalUnfoldRhs : Lean.Elab.Tactic.Tactic := fun _ =>
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    let some (α, lhs, rhs) := (← g.getType).eq? | throwError "expected equality"
+    let newTgt := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+      lhs (← reduceMatchHead rhs)
+    let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar newTgt (← g.getTag); g.assign m
+    Lean.Elab.Tactic.replaceMainGoal [m.mvarId!]
+@[local tactic unfoldOp] private meta def evalUnfoldOp : Lean.Elab.Tactic.Tactic := fun stx =>
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    if stx[1].isNone then
+      let some (α, lhs, rhs) := (← g.getType).eq? | throwError "expected equality"
+      let newTgt := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar newTgt (← g.getTag); g.assign m
+      Lean.Elab.Tactic.replaceMainGoal [m.mvarId!]
+    else
+      let fvarId ← Lean.Elab.Tactic.getFVarId stx[1][1]
+      let some (α, lhs, rhs) := (← Lean.instantiateMVars (← fvarId.getType)).eq? | throwError "eq"
+      let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      Lean.Elab.Tactic.replaceMainGoal [← g.replaceLocalDeclDefEq fvarId newTy]
+private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b : α) :
+    (if p then a else b) = a := by split <;> first | rfl | exact absurd hp ‹_›
+private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
+    (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
+private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
+    P := by cases h
+private theorem opt_eq_some_isSome {β : Type} {o : Option β} {y : β} (h : o = some y) :
+    o.isSome = true := by rw [h]; rfl
+private theorem bool_false_ne_true (h : false = true) : False := Bool.noConfusion h
+private theorem ite_eq_some_elim {p : Prop} [Decidable p] {β : Type} {y : β} {t : Option β}
+    (h : (if p then t else none) = some y) : p ∧ t = some y := by
+  by_cases hp : p; · exact ⟨hp, by rwa [if_true_eq hp] at h⟩
+  · rw [if_false_eq hp] at h; exact opt_none_ne_some h
+private theorem dite_some_eq {α β : Type} [DecidableEq α] (x : α) {c : α} {y : β}
+    {t : x = c → Option β} (h : (if hx : x = c then t hx else none) = some y) : x = c := by
+  by_cases hx : x = c; · exact hx
+  · rw [dite_eq_right_of_eq_false (eq_false hx)] at h; exact opt_none_ne_some h
+local macro "unp_g " x:ident h:ident : tactic =>
+  `(tactic| (have hd := dite_some_eq $x $h; subst hd))
 private theorem inv_slots_agree_addr {ns : Nat} {w : MemWidth} {addr : MemAddrSpec}
     {wr : Array Bool} {hiA hiB : ByteArray} (hinv : memAddrInvariant addr wr ns = true)
     (hag : ∀ s : Slot, s.toNat < ns → wr.getD s.toNat false = false →
       getSlotD hiA s = getSlotD hiB s)
     (idxVal : UInt64) : evalAddrSlotD w addr hiA idxVal = evalAddrSlotD w addr hiB idxVal := by
-  unfold memAddrInvariant at hinv
+  unfold memAddrInvariant at hinv; unfold evalAddrSlotD
   simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hinv
-  unfold evalAddrSlotD; rw [hag addr.sBase hinv.1.1 hinv.1.2]
-  cases ho : addr.sOff? with
-  | none => rfl
-  | some sO =>
+  rw [hag addr.sBase hinv.1.1 hinv.1.2]
+  cases ho : addr.sOff? with | none => rfl | some sO =>
     rw [ho] at hinv; simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hinv
     dsimp only; rw [hag sO hinv.2.1 hinv.2.2]
 private theorem inv_slots_agree_lim {ns : Nat} {lim : MemLim} {wr : Array Bool}
@@ -39,9 +131,8 @@ private theorem inv_slots_agree_lim {ns : Nat} {lim : MemLim} {wr : Array Bool}
     simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hinv
     exact hag sL hinv.1 hinv.2
 private structure IterPost (ns : Nat) (liveIn : Array (Array Bool)) (hdr exitOff k : Nat)
-    (sIdx : Slot) (stEnd : MemSymState) (desc : MemKernelDesc)
-    (hiStart hi0 hi1 mem0 mem1 : ByteArray)
-    (i0 dstIdx0 dstStart srcStart : UInt64) (hmem0 : mem0.size < USize.size) : Prop where
+    (sIdx : Slot) (stEnd : MemSymState) (desc : MemKernelDesc) (hiStart hi0 hi1 mem0 mem1 :
+    ByteArray) (i0 dstIdx0 dstStart srcStart : UInt64) (hmem0 : mem0.size < USize.size) : Prop where
   hiSz : hi1.size = hi0.size
   memSz : mem1.size = mem0.size
   i1 : getSlotD hi1 sIdx = i0 + UInt64.ofNat (k + 1)
@@ -162,8 +253,8 @@ private theorem iter_post_step {ns : Nat} {liveIn : Array (Array Bool)}
       have hInvV := hv.opInv; rw [hOp] at hInvV; cases valSrc with
       | const _ => rfl
       | slot sV =>
-        unfold memOpInvariant at hInvV
-        simp only [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hInvV
+        dsimp only [memOpInvariant] at hInvV
+        rw [Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true'] at hInvV
         exact hinv0 sV hInvV.1 hInvV.2
     rw [hvEq] at heff
     revert hfitM heff; rw [hdUsz]; intro hfitM heff; exact ⟨hfitM, heff⟩
@@ -310,12 +401,13 @@ private theorem hcmp_dead_unrot {hdr : Nat} {hinfo : MemHeaderInfo} {stEnd : Mem
   obtain ⟨hcLt, hneI, hneO, _⟩ := hv.hCmpOk hc hC
   have hwrInit : (initMemSymState fn.numSlots.toNat hinfo.hCmp?).written.getD hc.toNat false =
       true := by
-    unfold initMemSymState; rw [hC]; simp only [hcLt, ↓reduceIte]
+    unfold initMemSymState; rw [hC]; dsimp only; rw [if_true_eq hcLt]
     simpa using array_getD_setBang (Array.replicate fn.numSlots.toNat false)
       hc.toNat hc.toNat true false (by simp [Array.size_replicate]; exact hcLt)
   have hinitSz : (initMemSymState fn.numSlots.toNat hinfo.hCmp?).slots.size = fn.numSlots.toNat ∧
       (initMemSymState fn.numSlots.toNat hinfo.hCmp?).written.size = fn.numSlots.toNat := by
-    unfold initMemSymState; rw [hC]; simp [hcLt, Array.size_ofFn, Array.size_replicate]
+    unfold initMemSymState; rw [hC]; dsimp only; rw [if_true_eq hcLt]
+    simp [Array.size_ofFn, Array.size_replicate]
   have hwrEnd := (evalMemBody_trace hinitSz heval).2.2.1 hc.toNat hwrInit
   rcases hv.wrLiveOk hc.toNat hcLt with hu | hi | ⟨sO, hO, hvO⟩ | ⟨_, _, hF, _⟩ | ⟨_, hdE⟩
   · rw [hwrEnd] at hu; cases hu
@@ -339,13 +431,13 @@ private theorem loopPost_succ {hdr exitOff k r : Nat} {sIdx : Slot} {stEnd : Mem
   refine ⟨⟨pcE, hiE, memE, hpcE, .trans hsteps1 hstepsR, hhiE, hmemE, hIE, hDE, hFE, hLE,
     fun valSrc hOp => ?_, fun src hOp => ?_, fun src valSrc hOp => ?_⟩⟩
   · obtain ⟨_, hm1⟩ := ip.setEq valSrc hOp
-    rw [hSetE valSrc hOp]; conv => rhs; unfold seqMemSetBA
+    rw [hSetE valSrc hOp]; unfold_rhs
     exact seqMemSetBA_congr (by rw [Nat.succ_mul]; omega) rfl hm1
   · obtain ⟨_, _, hm1⟩ := ip.cpyEq src hOp
-    rw [hCpyE src hOp]; conv => rhs; unfold seqMemCpyBA
+    rw [hCpyE src hOp]; unfold_rhs
     exact seqMemCpyBA_congr (by rw [Nat.succ_mul]; omega) (by rw [Nat.succ_mul]; omega) rfl hm1
   · obtain ⟨_, _, hm1⟩ := ip.cfEq src valSrc hOp
-    rw [hCfE src valSrc hOp]; conv => rhs; unfold seqMemCopyFillBA
+    rw [hCfE src valSrc hOp]; unfold_rhs
     exact seqMemCopyFillBA_congr rfl (by rw [Nat.succ_mul]; omega) (by rw [Nat.succ_mul]; omega)
       rfl hm1
 private theorem memKernel_unrot_loop {hdr : Nat} {hinfo : MemHeaderInfo} {stEnd : MemSymState}
@@ -454,7 +546,8 @@ private theorem memKernel_rot_loop {hdr latch : Nat} {linfo : MemRotLatchInfo}
       stBody.dstIdx? = some (desc.sDstIdx?.getD linfo.sIdx) ∧ stBody.dstAddr? = some desc.dst ∧
       stBody.dstIdxSub1 = desc.dstIdxSub1 ∧ stBody.op? = some desc.op
   have hbodySt : BodySt := by
-    have hszB := evalMemBody_trace (ns := fn.numSlots.toNat) (by simp [initMemSymState]) heval
+    have hszB := evalMemBody_trace (ns := fn.numSlots.toNat)
+      ⟨Array.size_ofFn, Array.size_replicate⟩ heval
     have fromSet : ∀ {s v}, stBody.setSlot s v = some stEnd → BodySt := fun h =>
       let hp := setSlot_props ⟨hszB.1, hszB.2.1⟩ h
       ⟨hp.2.2.2.2.1.symm.trans hv.stored, hp.2.2.2.2.2.1.symm.trans hv.swEq,
@@ -529,9 +622,7 @@ private theorem memKernel_rot_loop {hdr latch : Nat} {linfo : MemRotLatchInfo}
       | some sO => simpa [hsd] using ip.d1 sO hsd
     exact loopPost_succ ld hsteps1 ip (ih (k + 1) (by omega) pcN hiN memN hpcN
       (ip.hiSz.trans hhiSz) (ip.memSz.trans hmemSz) hI1' hdidx1 ip.unwr)
-
 end LoopInd
-
 /-! ## 7. Public Soundness, Side-Table & `FrameLiveRel` Refinement Theorems -/
 private theorem execMemKernelHi_indScatter4_unpack {desc : MemKernelDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size} (hsc : desc.isIndScatter4 = true)
@@ -659,8 +750,7 @@ private theorem sc4_mask_step {maskIdx : UInt64} {idx32 : Bool}
     simp only [h64, ↓reduceIte, Option.some.injEq] at hm; subst hm
     rw [beq_iff_eq.mp h64, u64_and_all1]; rfl
 private theorem sc4_step_ld4x {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    {off : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray}
-    (hwf : Prog.wf P = true)
+    {off : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray} (hwf : Prog.wf P = true)
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
     (hins : slice[off]? = some (.ld4x d b i 0 0xffffffff))
@@ -685,8 +775,7 @@ private theorem sc4_step_ld4x {P : Prog} {fn : FnInfo} {slice : Array Instr}
   · rw [pc_add1_toNat hwf (by omega), hpc]; omega
 private theorem sc4_step_latch {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {hdr off : Nat} {sIdx sLim : Slot} {maskIdx : UInt64} {backPc : UInt32} {idx32 : Bool}
-    {pc : USize} {hi mem : ByteArray}
-    (hwf : Prog.wf P = true)
+    {pc : USize} {hi mem : ByteArray} (hwf : Prog.wf P = true)
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
     (hns : fn.numSlots.toNat * 8 ≤ hi.size) (hmem : mem.size < USize.size)
@@ -989,24 +1078,20 @@ private theorem sc4_indScatter4_loop {P : Prog} {fn : FnInfo}
             (fun _ _ h => by rw [hcf] at h; cases Option.some.inj h; exact hs2)).symm
 private theorem sc4_formB_body {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {hdr : Nat} {tmp sSrc sIdx sDst a2 b2 sC : Slot} {cVal : UInt64}
-    {pcC : USize} {hi hiC memC : ByteArray}
-    (hwf : Prog.wf P = true)
+    {pcC : USize} {hi hiC memC : ByteArray} (hwf : Prog.wf P = true)
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
-    (hst7 : hdr + 7 < slice.size)
-    (hs0 : slice[hdr]? = some (.ld4x tmp sSrc sIdx 0 0xffffffff))
+    (hst7 : hdr + 7 < slice.size) (hs0 : slice[hdr]? = some (.ld4x tmp sSrc sIdx 0 0xffffffff))
     (hs1 : slice[hdr + 1]? = some (.shlI tmp tmp 2 0xffffffffffffffff))
     (hs2 : slice[hdr + 2]? = some (.addM tmp a2 b2 0xffffffffffffffff))
-    (hs3 : slice[hdr + 3]? = some (.movI sC cVal))
-    (hs4 : slice[hdr + 4]? = some (.st4 sC tmp))
+    (hs3 : slice[hdr + 3]? = some (.movI sC cVal)) (hs4 : slice[hdr + 4]? = some (.st4 sC tmp))
     (hAddComm : (a2 = tmp ∧ b2 = sDst) ∨ (b2 = tmp ∧ a2 = sDst))
     (hhi : hi.size < USize.size) (hns : fn.numSlots.toNat * 8 ≤ hi.size)
     (hhiC : hiC.size = hi.size) (hmemCLt : memC.size < USize.size)
     (hpcC : pcC.toNat = fn.entry.toNat + hdr)
     (hIdxLt : sIdx.toNat < fn.numSlots.toNat) (hSrcLt : sSrc.toNat < fn.numSlots.toNat)
     (hDstLt : sDst.toNat < fn.numSlots.toNat) (hCLt : sC.toNat < fn.numSlots.toNat)
-    (hTmpLt : tmp.toNat < fn.numSlots.toNat)
-    (hTDst : tmp ≠ sDst) (hTC : tmp ≠ sC)
+    (hTmpLt : tmp.toNat < fn.numSlots.toNat) (hTDst : tmp ≠ sDst) (hTC : tmp ≠ sC)
     (hSC : getSlotD hiC sSrc = getSlotD hi sSrc) (hDC : getSlotD hiC sDst = getSlotD hi sDst)
     (hfitSA : (getSlotD hi sSrc + (getSlotD hiC sIdx <<< 2)).toUSize.toNat + 3 < memC.size)
     (hfitDA : (memScatterDstAddr (getSlotD hi sDst)
@@ -1120,27 +1205,55 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       FrameLiveAgree fn.numSlots (liveIn.getD desc.exitOff #[]) hiEnd hi' ∧
       hiEnd.size = hi.size ∧ hi'.size = hi.size ∧ mem'.size = mem.size := by
   generalize hhdr : desc.headerOff = hdr at hchk hpc
-  unfold checkMemIndScatter4At at hchk; dsimp only at hchk
+  unfold_op at hchk; dsimp only at hchk
   split at hchk
-  · rename_i dA hfA; simp only [Option.some.injEq] at hchk; subst dA
-    split at hfA; rotate_left; cases hfA; rename_i hst4
-    split at hfA <;> try cases hfA
-    rename_i tmp sSrc sIdx sVal sDst tmp1 d2 s2 maskIdx i3 sLim backPc hs0 hs1 hs2 hs3
+  · rename_i dA hfA0; cases Option.some.inj hchk
+    have ⟨hst4, hfA⟩ := ite_eq_some_elim hfA0; clear hfA0
+    unp_slot slice[hdr]? as FA0 at hfA
+    rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hfA; · exact opt_none_ne_some hfA
+    let P0 : Instr → Prop := fun x => ∃ tmp sSrc sIdx d0 m0, x = .ld4x tmp sSrc sIdx d0 m0
+    by_cases hi0 : P0 i0; rotate_left
+    · have hok := opt_eq_some_isSome hfA; clear hfA hs0
+      exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi0 with ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩; clear P0
+    unp_g d0 hfA; unp_g m0 hfA; unfold_op at hfA; clear FA0
+    unp_slot slice[hdr + 1]? as FA1 at hfA
+    rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hfA; · exact opt_none_ne_some hfA
+    let P1 : Instr → Prop := fun x => ∃ sVal sDst tmp1 d1, x = .st4x sVal sDst tmp1 d1
+    by_cases hi1 : P1 i1; rotate_left
+    · have hok := opt_eq_some_isSome hfA; clear hfA hs1
+      exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi1 with ⟨sVal, sDst, tmp1, d1, rfl⟩; clear P1; unp_g d1 hfA; unfold_op at hfA; clear FA1
+    unp_slot slice[hdr + 2]? as FA2 at hfA
+    rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hfA; · exact opt_none_ne_some hfA
+    let P2 : Instr → Prop := fun x => ∃ d2 s2 imm2 maskIdx, x = .addI d2 s2 imm2 maskIdx
+    by_cases hi2 : P2 i2; rotate_left
+    · have hok := opt_eq_some_isSome hfA; clear hfA hs2
+      exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi2 with ⟨d2, s2, imm2, maskIdx, rfl⟩; clear P2
+    unp_g imm2 hfA; unfold_op at hfA; clear FA2
+    unp_slot slice[hdr + 3]? as FA3 at hfA
+    rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hfA; · exact opt_none_ne_some hfA
+    let P3 : Instr → Prop := fun x => ∃ ix3 sLim backPc, x = .jult ix3 sLim backPc
+    by_cases hi3 : P3 i3; rotate_left
+    · have hok := opt_eq_some_isSome hfA; clear hfA hs3
+      exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi3 with ⟨i3, sLim, backPc, rfl⟩; clear P3; unfold_op at hfA; clear FA3
     generalize hidxDef : (if maskIdx == 0xffffffff then some true
       else if maskIdx == 0xffffffffffffffff then some false else none) = idx32? at hfA
     cases hidx32 : idx32? with
-    | none => rw [hidx32] at hfA; cases hfA
+    | none => rw [hidx32] at hfA; exact opt_none_ne_some hfA
     | some idx32 =>
-      rw [hidx32] at hfA; dsimp only at hfA; have hidx32' := hidxDef.trans hidx32
-      split at hfA; rotate_left; cases hfA; rename_i hc
-      simp only [Option.some.injEq] at hfA
+      rw [hidx32] at hfA; unfold_op at hfA; try dsimp only at hfA
+      have hidx32' := hidxDef.trans hidx32
+      have ⟨hc, hfADesc⟩ := ite_eq_some_elim hfA; clear hfA
+      replace hfADesc := Option.some.inj hfADesc
       simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
         Bool.not_eq_true'] at hc
-      rcases hc with ⟨heqT, heqD2, heqS2, heqI3, hBack, _, hExSz,
-        hIdxLt, hLimLt, hSrcLt, hDstLt, hValLt, hTmpLt,
-        hILim, hISrc, hIDst, hIVal, hTI, hTLim, hTSrc, hTDst, hTVal, _, hTmpEx⟩
+      rcases hc with ⟨heqT, heqD2, heqS2, heqI3, hBack, _, hExSz, hIdxLt, hLimLt, hSrcLt, hDstLt,
+        hValLt, hTmpLt, hILim, hISrc, hIDst, hIVal, hTI, hTLim, hTSrc, hTDst, hTVal, _, hTmpEx⟩
       subst tmp1; subst d2; subst s2; subst i3
-      refine sc4_indScatter4_loop hpc hns hrun hfA.symm hExSz (fun _ _ h => by cases h)
+      refine sc4_indScatter4_loop hpc hns hrun hfADesc.symm hExSz (fun _ _ h => by cases h)
         fun pcC hiC memC hhiC hmemCLt hpcC hLC hSC hDC hVC hstepI hfitSA hfitDA => ?_
       have hhiCLt : hiC.size < USize.size := by rw [hhiC]; exact hhi
       have hnsC : fn.numSlots.toNat * 8 ≤ hiC.size := by rw [hhiC]; exact hns
@@ -1201,30 +1314,79 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
           exact (hpres sVal hIVal.symm hTVal.symm).trans (hVC sVal rfl)),
         (fun _ _ h => by cases h),
         fun s _ hlv hI _ => hpres s hI (fun h => by subst h; rw [hTmpEx] at hlv; cases hlv)⟩
-  · split at hchk; rotate_left; cases hchk; rename_i hst7
-    split at hchk <;> try cases hchk
-    rename_i tmp sSrc sIdx t1d t1s t2d a2 b2 sC cVal sC4 t4 d5 s5 maskIdx i6 sLim backPc
-      hs0 hs1 hs2 hs3 hs4 hs5 hs6
+  · have ⟨hst7, hchkB⟩ := ite_eq_some_elim hchk; clear hchk
+    unp_slot slice[hdr]? as FB0 at hchkB
+    rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hchkB; · exact opt_none_ne_some hchkB
+    let P0 : Instr → Prop := fun x => ∃ tmp sSrc sIdx d0 m0, x = .ld4x tmp sSrc sIdx d0 m0
+    by_cases hi0 : P0 i0; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs0
+      exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi0 with ⟨tmp, sSrc, sIdx, d0, m0, rfl⟩; clear P0
+    unp_g d0 hchkB; unp_g m0 hchkB; unfold_op at hchkB; clear FB0
+    unp_slot slice[hdr + 1]? as FB1 at hchkB
+    rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hchkB; · exact opt_none_ne_some hchkB
+    let P1 : Instr → Prop := fun x => ∃ t1d t1s amt1 m1, x = .shlI t1d t1s amt1 m1
+    by_cases hi1 : P1 i1; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs1
+      exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi1 with ⟨t1d, t1s, amt1, m1, rfl⟩; clear P1
+    unp_g amt1 hchkB; unp_g m1 hchkB; unfold_op at hchkB; clear FB1
+    unp_slot slice[hdr + 2]? as FB2 at hchkB
+    rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hchkB; · exact opt_none_ne_some hchkB
+    let P2 : Instr → Prop := fun x => ∃ t2d a2 b2 m2, x = .addM t2d a2 b2 m2
+    by_cases hi2 : P2 i2; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs2
+      exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi2 with ⟨t2d, a2, b2, m2, rfl⟩; clear P2; unp_g m2 hchkB; unfold_op at hchkB; clear FB2
+    unp_slot slice[hdr + 3]? as FB3 at hchkB
+    rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hchkB; · exact opt_none_ne_some hchkB
+    let P3 : Instr → Prop := fun x => ∃ sC cVal, x = .movI sC cVal
+    by_cases hi3 : P3 i3; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs3
+      exfalso; cases i3 <;> first | exact hi3 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi3 with ⟨sC, cVal, rfl⟩; clear P3; unfold_op at hchkB; clear FB3
+    unp_slot slice[hdr + 4]? as FB4 at hchkB
+    rcases hs4 : slice[hdr + 4]? with _ | i4 <;> rw [hs4] at hchkB; · exact opt_none_ne_some hchkB
+    let P4 : Instr → Prop := fun x => ∃ sC4 t4, x = .st4 sC4 t4
+    by_cases hi4 : P4 i4; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs4
+      exfalso; cases i4 <;> first | exact hi4 ⟨_, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi4 with ⟨sC4, t4, rfl⟩; clear P4; unfold_op at hchkB; clear FB4
+    unp_slot slice[hdr + 5]? as FB5 at hchkB
+    rcases hs5 : slice[hdr + 5]? with _ | i5 <;> rw [hs5] at hchkB; · exact opt_none_ne_some hchkB
+    let P5 : Instr → Prop := fun x => ∃ d5 s5 imm5 maskIdx, x = .addI d5 s5 imm5 maskIdx
+    by_cases hi5 : P5 i5; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs5
+      exfalso; cases i5 <;> first | exact hi5 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi5 with ⟨d5, s5, imm5, maskIdx, rfl⟩; clear P5
+    unp_g imm5 hchkB; unfold_op at hchkB; clear FB5
+    unp_slot slice[hdr + 6]? as FB6 at hchkB
+    rcases hs6 : slice[hdr + 6]? with _ | i6 <;> rw [hs6] at hchkB; · exact opt_none_ne_some hchkB
+    let P6 : Instr → Prop := fun x => ∃ ix6 sLim backPc, x = .jult ix6 sLim backPc
+    by_cases hi6 : P6 i6; rotate_left
+    · have hok := opt_eq_some_isSome hchkB; clear hchkB hs6
+      exfalso; cases i6 <;> first | exact hi6 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+    rcases hi6 with ⟨i6, sLim, backPc, rfl⟩; clear P6
+    unfold_op at hchkB; clear FB6; try dsimp only at hchkB
     generalize hidxDef : (if maskIdx == 0xffffffff then some true
-      else if maskIdx == 0xffffffffffffffff then some false else none) = idx32? at hchk
+      else if maskIdx == 0xffffffffffffffff then some false else none) = idx32? at hchkB
     generalize hdstDef : (if a2 == tmp && b2 != tmp then some b2
-      else if b2 == tmp && a2 != tmp then some a2 else none) = sDst? at hchk
+      else if b2 == tmp && a2 != tmp then some a2 else none) = sDst? at hchkB
     cases hidx32 : idx32? with
-    | none => rw [hidx32] at hchk; cases hchk
+    | none => rw [hidx32] at hchkB; exact opt_none_ne_some hchkB
     | some idx32 =>
     cases hdst : sDst? with
-    | none => rw [hidx32, hdst] at hchk; cases hchk
+    | none => rw [hidx32, hdst] at hchkB; exact opt_none_ne_some hchkB
     | some sDst =>
-      rw [hidx32, hdst] at hchk; dsimp only at hchk
+      rw [hidx32, hdst] at hchkB; unfold_op at hchkB; try dsimp only at hchkB
       have hidx32' := hidxDef.trans hidx32; have hdst' := hdstDef.trans hdst
-      split at hchk; rotate_left; cases hchk; rename_i hc
-      simp only [Option.some.injEq] at hchk
+      have ⟨hc, hdescEq⟩ := ite_eq_some_elim hchkB; clear hchkB
+      replace hdescEq := Option.some.inj hdescEq
       simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
         Bool.not_eq_true'] at hc
       rcases hc with ⟨heq1d, heq1s, heq2d, heqC4, heqT4, heq5d, heq5s, heq6, hBack, _, hExSz,
-        hIdxLt, hLimLt, hSrcLt, hDstLt, hCLt, hTmpLt,
-        hILim, hISrc, hIDst, hIC, hTI, hTLim, hTSrc, hTDst, hTC,
-        hCLim, hCSrc, hDstC, hTmpHdr, hTmpEx, _⟩
+        hIdxLt, hLimLt, hSrcLt, hDstLt, hCLt, hTmpLt, hILim, hISrc, hIDst, hIC, hTI, hTLim, hTSrc,
+        hTDst, hTC, hCLim, hCSrc, hDstC, hTmpHdr, hTmpEx, _⟩
       subst t1d; subst t1s; subst t2d; subst sC4; subst t4; subst d5; subst s5; subst i6
       have hAddComm : (a2 = tmp ∧ b2 = sDst) ∨ (b2 = tmp ∧ a2 = sDst) := by
         by_cases h1 : (a2 == tmp && b2 != tmp) = true
@@ -1234,7 +1396,7 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
           by_cases h2 : (b2 == tmp && a2 != tmp) = true; rotate_left; simp [h2] at hdst'
           simp only [h2, ↓reduceIte, Option.some.injEq] at hdst'
           simp only [Bool.and_eq_true, beq_iff_eq] at h2; exact Or.inr ⟨h2.1, hdst'⟩
-      refine sc4_indScatter4_loop hpc hns hrun hchk.symm hExSz
+      refine sc4_indScatter4_loop hpc hns hrun hdescEq.symm hExSz
         (fun sC' cv' hF => by
           by_cases hE : (liveIn.getD (hdr + 7) #[]).getD sC.toNat false = true
           · simp only [hE, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hF
@@ -1275,7 +1437,6 @@ private theorem checkMemIndScatter4At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       · refine hpres5 s hI (fun h => by subst h; rw [hTmpEx] at hlv; cases hlv) (fun h => ?_)
         subst h
         exact hNotFix s cVal (ite_eq_left hlv) rfl
-
 private theorem execMemKernelHi_condCopy1S2_unpack {desc : MemKernelDesc}
     {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
     (hnotSc : desc.isIndScatter4 = false) (hcc : desc.isCondCopy1Stride2 = true)
@@ -1392,7 +1553,6 @@ private theorem execMemKernelHi_condCopy1S2_unpack {desc : MemKernelDesc}
         (by simp [hsd]) (fun h => by cases (hsd.symm.trans h))
         (fun _ h => by cases Option.some.inj (hsd.symm.trans h); exact ⟨rfl, rfl, rfl, hw⟩) hrun
     · simp [hw] at hrun
-
 private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {desc : MemKernelDesc}
     {pc : USize} {hi mem hi' mem' : ByteArray} {hhi : hi.size < USize.size}
@@ -1407,20 +1567,55 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
       FrameLiveAgree fn.numSlots (liveIn.getD desc.exitOff #[]) hiEnd hi' ∧
       hiEnd.size = hi.size ∧ hi'.size = hi.size ∧ mem'.size = mem.size := by
   generalize hhdr : desc.headerOff = hdr at hchk hpc
-  unfold checkMemCondCopy1S2At at hchk; dsimp only at hchk
-  split at hchk; rotate_left; cases hchk; rename_i hst5
-  split at hchk <;> try cases hchk
-  rename_i t sIdx b sSrc t1 b1 skipPc b2 sDst sIdx1 sIdx2 sLim backPc hs0 hs1 hs2 hs3 hs4
-  split at hchk; rotate_left; cases hchk; rename_i hc
-  simp only [Option.some.injEq] at hchk
+  unfold_op at hchk; dsimp only at hchk
+  have ⟨hst5, hchkC⟩ := ite_eq_some_elim hchk; clear hchk
+  unp_slot slice[hdr]? as FC0 at hchkC
+  rcases hs0 : slice[hdr]? with _ | i0 <;> rw [hs0] at hchkC; · exact opt_none_ne_some hchkC
+  let P0 : Instr → Prop := fun x => ∃ t sIdx amt0 mask0, x = .shlI t sIdx amt0 mask0
+  by_cases hi0 : P0 i0; rotate_left
+  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs0
+    exfalso; cases i0 <;> first | exact hi0 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi0 with ⟨t, sIdx, a0, m0, rfl⟩; clear P0
+  unp_g a0 hchkC; unp_g m0 hchkC; unfold_op at hchkC; clear FC0
+  unp_slot slice[hdr + 1]? as FC1 at hchkC
+  rcases hs1 : slice[hdr + 1]? with _ | i1 <;> rw [hs1] at hchkC; · exact opt_none_ne_some hchkC
+  let P1 : Instr → Prop := fun x => ∃ b sSrc t1 disp1 m1, x = .ld1x b sSrc t1 disp1 m1
+  by_cases hi1 : P1 i1; rotate_left
+  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs1
+    exfalso; cases i1 <;> first | exact hi1 ⟨_, _, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi1 with ⟨b, sSrc, t1, d1, m1, rfl⟩; clear P1
+  unp_g d1 hchkC; unp_g m1 hchkC; unfold_op at hchkC; clear FC1
+  unp_slot slice[hdr + 2]? as FC2 at hchkC
+  rcases hs2 : slice[hdr + 2]? with _ | i2 <;> rw [hs2] at hchkC; · exact opt_none_ne_some hchkC
+  let P2 : Instr → Prop := fun x => ∃ b1 imm2 skipPc, x = .jeqI b1 imm2 skipPc
+  by_cases hi2 : P2 i2; rotate_left
+  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs2
+    exfalso; cases i2 <;> first | exact hi2 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi2 with ⟨b1, imm2, skipPc, rfl⟩; clear P2; unp_g imm2 hchkC; unfold_op at hchkC; clear FC2
+  unp_slot slice[hdr + 3]? as FC3 at hchkC
+  rcases hs3 : slice[hdr + 3]? with _ | i3 <;> rw [hs3] at hchkC; · exact opt_none_ne_some hchkC
+  let P3 : Instr → Prop := fun x => ∃ b2 sDst sIdx1 disp3, x = .st1x b2 sDst sIdx1 disp3
+  by_cases hi3 : P3 i3; rotate_left
+  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs3
+    exfalso; cases i3 <;> first | exact hi3 ⟨_, _, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi3 with ⟨b2, sDst, sIdx1, d3, rfl⟩; clear P3
+  unp_g d3 hchkC; unfold_op at hchkC; clear FC3
+  unp_slot slice[hdr + 4]? as FC4 at hchkC
+  rcases hs4 : slice[hdr + 4]? with _ | i4 <;> rw [hs4] at hchkC; · exact opt_none_ne_some hchkC
+  let P4 : Instr → Prop := fun x => ∃ sIdx2 sLim backPc, x = .incjlt sIdx2 sLim backPc
+  by_cases hi4 : P4 i4; rotate_left
+  · have hok := opt_eq_some_isSome hchkC; clear hchkC hs4
+    exfalso; cases i4 <;> first | exact hi4 ⟨_, _, _, rfl⟩ | exact bool_false_ne_true hok
+  rcases hi4 with ⟨sIdx2, sLim, backPc, rfl⟩; clear P4
+  unfold_op at hchkC; clear FC4; try dsimp only at hchkC
+  have ⟨hc, hdescEq⟩ := ite_eq_some_elim hchkC; clear hchkC
+  replace hdescEq := Option.some.inj hdescEq
   simp only [Bool.and_eq_true, and_assoc, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
     Bool.not_eq_true'] at hc
-  rcases hc with ⟨heqT1, heqB1, heqB2, heqI1, heqI2, hSkip, hBack, _, hExSz,
-    hIdxLt, hLimLt, hSrcLt, hDstLt, hTLt, hBLt,
-    hILim, hISrc, hIDst, hTI, hTLim, hTSrc, hTDst, hBI, hBLim, hBSrc, hBDst,
-    _, hTEx, _, hBEx⟩
-  subst t1; subst b1; subst b2; subst sIdx1; subst sIdx2
-  subst hchk; dsimp only at *
+  rcases hc with ⟨heqT1, heqB1, heqB2, heqI1, heqI2, hSkip, hBack, _, hExSz, hIdxLt, hLimLt,
+    hSrcLt, hDstLt, hTLt, hBLt, hILim, hISrc, hIDst, hTI, hTLim, hTSrc, hTDst, hBI, hBLim, hBSrc,
+    hBDst, _, hTEx, _, hBEx⟩
+  subst t1; subst b1; subst b2; subst sIdx1; subst sIdx2; subst hdescEq; dsimp only at *
   obtain ⟨hmem, nU64, iEnd, hhi'Sz, hmem'Sz, htc, hcases⟩ :=
     execMemKernelHi_condCopy1S2_unpack rfl rfl hrun
   dsimp only [evalLimSlotD] at htc hcases
@@ -1510,7 +1705,6 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
     have hnsC : fn.numSlots.toNat * 8 ≤ hiC.size := hhiC ▸ hns
     have hfitDC : dstOff.toNat < memC.size := by rw [hmemC, hdOff]; omega
     have hfitSC : srcOff.toNat < memC.size := by rw [hmemC, hsOff]; omega
-    -- Step 0: shlI t, sIdx, 1, ~0
     obtain ⟨hlt0, hcd0⟩ := code_at_pc hcode hpcC hs0
     have okTC := slotOk_of_lt hnsC hTLt; have okIC := slotOk_of_lt hnsC hIdxLt
     have st0 : LocalSteps P pcC hiC memC (pcC + 1)
@@ -1526,7 +1720,6 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
     have hsz1 : hi1.size = hi.size := (hhi1Def ▸ Frame.set_size ..).trans hhiC
     have hhi1Lt : hi1.size < USize.size := hsz1 ▸ hhi
     have hns1 : fn.numSlots.toNat * 8 ≤ hi1.size := hsz1 ▸ hns
-    -- Step 1: ld1x b, sSrc, t, 0, 0xff
     obtain ⟨hlt1, hcd1⟩ := code_at_pc hcode hpc1 hs1
     have okB1 := slotOk_of_lt hns1 hBLt; have okSrc1 := slotOk_of_lt hns1 hSrcLt
     have okT1 := slotOk_of_lt hns1 hTLt
@@ -1565,7 +1758,6 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
     have h2I : getSlotD hi2 sIdx = getSlotD hiC sIdx := h2P sIdx hTI.symm hBI.symm
     have h2L : getSlotD hi2 sLim = getSlotD hi sLim := (h2P sLim hTLim.symm hBLim.symm).trans hLC
     have h2D : getSlotD hi2 sDst = getSlotD hi sDst := (h2P sDst hTDst.symm hBDst.symm).trans hDC
-    -- Step 2: jeqI b, 0, skipPc  (+ Step 3: st1x b, sDst, sIdx, 0 when != 0)
     obtain ⟨hlt2, hcd2⟩ := code_at_pc hcode hpc2 hs2
     have okB2 := slotOk_of_lt hns2 hBLt
     have st2 : LocalSteps P (pcC + 1 + 1) hi2 memC
@@ -1619,7 +1811,6 @@ private theorem checkMemCondCopy1S2At_sound {P : Prog} {fn : FnInfo} {slice : Ar
     have hmemNSz : memN.size = memC.size := by
       dsimp only [memN]; split; rfl; exact Array.size_uset _
     have hmemNLt : memN.size < USize.size := hmemNSz ▸ hmemCLt
-    -- Step 4: incjlt sIdx, sLim, backPc
     obtain ⟨hlt4, hcd4⟩ := code_at_pc hcode hpc4 hs4
     have okI2 := slotOk_of_lt hns2 hIdxLt; have okL2 := slotOk_of_lt hns2 hLimLt
     have st4I : LocalSteps P pc4 hi2 memN
@@ -1949,8 +2140,7 @@ public theorem checkMemKernelAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
     (hwf : Prog.wf P = true) (hbound : fn.entry.toNat + fn.codeLen.toNat ≤ P.code.size)
     (hslice : slice = extractSlice P.code fn)
     (hchk : checkMemKernelAt P.fns fn slice liveIn desc.headerOff = some desc)
-    (hpc : s.pc.toNat = fn.entry.toNat + desc.headerOff)
-    (hns : fn.numSlots.toNat * 8 ≤ s.hi.size)
+    (hpc : s.pc.toNat = fn.entry.toNat + desc.headerOff) (hns : fn.numSlots.toNat * 8 ≤ s.hi.size)
     (hrun : execMemKernelHi desc s.hi s.mem hhi = .ok () hi' mem') :
     ∃ pcEnd hiEnd, pcEnd.toNat = fn.entry.toNat + desc.exitOff ∧
       VMSafeSteps P s ⟨pcEnd, hiEnd, mem', s.stk, s.retCount⟩ ∧
@@ -1980,7 +2170,7 @@ public theorem memKernel_packedStepRel_iter {P : Prog} (Inv : Nat → BankCfg �
     ∃ cEnd, PackedStepRel P c0 (.next cEnd.pc cEnd.hi cEnd.mem cEnd.bank) ∧ Inv 0 cEnd := by
   cases n with | zero => omega | succ k => exact PackedStepRel.of_iter Inv hiter k c0 h0
 /-- Slot-bounds predicate for `MemKernelDesc` (matching `LimbDescSlotsInBounds`). -/
-@[expose] public def MemDescSlotsInBounds (ns : Nat) (d : MemKernelDesc) : Prop :=
+public def MemDescSlotsInBounds (ns : Nat) (d : MemKernelDesc) : Prop :=
   d.sIdx.toNat < ns ∧ (∀ sO, d.sDstIdx? = some sO → sO.toNat < ns) ∧
   (∀ sL, d.lim = .slot sL → sL.toNat < ns) ∧ d.dst.sBase.toNat < ns ∧
   (∀ sO, d.dst.sOff? = some sO → sO.toNat < ns) ∧
@@ -2296,5 +2486,4 @@ public theorem execMemKernelHi_refines_frame {ns : UInt16} {hdrRow exitRow : Arr
               try (rename_i sO; rw [ho] at hlSO; rw [(hslotEq sO (hSO sO ho) hlSO).symm])
               rw [(hslotEq src.sBase hSB hlSB).symm, hsar]; dsimp only
               simp only [hdisjCF, ↓reduceIte, (hslotEq sV hFV hlFV).symm, hmR]
-
 end LeanQbe.T.FastInterp

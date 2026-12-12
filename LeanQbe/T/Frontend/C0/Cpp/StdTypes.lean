@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.C0.Layout
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.ConstRef
+public import LeanQbe.T.Frontend.C0.Cpp.StdTypesRaii
 public import Std.Data.HashMap
 public import Std.Data.HashSet
 
@@ -108,21 +109,24 @@ partial def canonTypeEq (sym : SymbolTable) (a b : CppType) : Bool :=
     | .fnPtr r1 ps1, .fnPtr r2 ps2 => fnPtrSigsMatch sym r1 ps1 r2 ps2
     | _, _ => a == b
 
-private def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
+partial def checkCopyableStdValueTy (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
     Except String Unit := do
   match qt.stripRef.ty with
   | .structTag [nm] _ | .unionTag [nm] _ | .named [nm] _ =>
     if let some ci := sym.classes.get? nm then
-      let needsDtor := ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-      let hasDelCopy := ci.ctors.any fun c =>
-        c.isDeleted && c.params.length == 1 && !c.params.head!.ty.isRValRef
-      if ci.isMoveOnly || needsDtor || hasDelCopy || ci.hasDeletedCopyAssign then
-        throw (s!"{ctxDesc}: move-only/RAII or non-copyable class '{nm}' cannot be copied " ++
-          "by value")
+      if ci.isNonTriviallyCopyable then
+        throw (s!"{ctxDesc}: move-only/RAII or non-copyable / non-trivially-copyable class " ++
+          s!"'{nm}' cannot be copied by value")
+  | .array elem _ | .optional elem => checkCopyableStdValueTy sym ctxDesc elem
+  | .expected ok err =>
+    checkCopyableStdValueTy sym ctxDesc ok
+    checkCopyableStdValueTy sym ctxDesc err
+  | .tuple ts =>
+    for t in ts do checkCopyableStdValueTy sym ctxDesc t
   | _ => pure ()
 
-private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType) :
-    Except String QualType := do
+private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : QualType)
+    (allowRegHandleRaii : Bool := false) : Except String QualType := do
   match qt.ty with
   | .void => throw s!"{ctxDesc}: 'void' is not a valid scalar value component"
   | .f64 =>
@@ -140,7 +144,14 @@ private def checkSroaScalarLeaf (sym : SymbolTable) (ctxDesc : String) (qt : Qua
       if ci.isPolymorphic || ci.isAbstract then
         throw (s!"{ctxDesc}: polymorphic/abstract class '{nm}' cannot be stored by value " ++
           "inside optional/expected (use pointer 'T *')")
-      checkCopyableStdValueTy sym ctxDesc qt
+      if ci.isNonTriviallyCopyable then
+        if !(allowRegHandleRaii && isRegHandleRaiiClass ci) then
+          if allowRegHandleRaii then
+            throw (s!"{ctxDesc}: non-copyable / non-.regHandle RAII class '{nm}' is unsupported " ++
+              "inside optional/expected (only 8-byte .regHandle RAII classes with copy or move " ++
+              "constructor are supported)")
+          else
+            checkCopyableStdValueTy sym ctxDesc qt
       if ci.sizeBytes == 1 || ci.sizeBytes == 2 || ci.sizeBytes == 4 || ci.sizeBytes == 8 then
         pure { qt with isConst := false }
       else
@@ -170,7 +181,7 @@ partial def sroaComponents (sym : SymbolTable) (qt : QualType) :
       throw "untyped 'std::nullopt' requires an explicit optional<T> target type"
     let valCs ←
       if isStdSroaQualTy elem then sroaComponents sym elem
-      else pure [← checkSroaScalarLeaf sym "optional<T>" elem]
+      else pure [← checkSroaScalarLeaf sym "optional<T>" elem true]
     let all := QualType.plain .bool :: valCs
     if all.length > 7 then
       throw s!"optional<T> flattened width {all.length} exceeds 7-register ABI limit"
@@ -179,12 +190,15 @@ partial def sroaComponents (sym : SymbolTable) (qt : QualType) :
     if errTy.ty == .void then
       throw "expected<T, void> is invalid: error type cannot be void"
     let errCs ←
-      if isStdSroaQualTy errTy then sroaComponents sym errTy
-      else pure [← checkSroaScalarLeaf sym "expected<T, E> error type" errTy]
+      if isStdSroaQualTy errTy then
+        if stdValHasRaii sym errTy then
+          throw "expected<T, E> error type cannot contain a destructor/RAII payload"
+        sroaComponents sym errTy
+      else pure [← checkSroaScalarLeaf sym "expected<T, E> error type" errTy false]
     let okCs ←
       if okTy.ty == .void then pure []
       else if isStdSroaQualTy okTy then sroaComponents sym okTy
-      else pure [← checkSroaScalarLeaf sym "expected<T, E> value type" okTy]
+      else pure [← checkSroaScalarLeaf sym "expected<T, E> value type" okTy true]
     let all := QualType.plain .bool :: (okCs ++ errCs)
     if all.length > 7 then
       throw s!"expected<T, E> flattened width {all.length} exceeds 7-register ABI limit"
@@ -368,7 +382,9 @@ mutual
       let errRet := CppExpr.stdCall "__cpp_try_err" [retOk, retErr] [.var tmp]
       let s2 := CppStmt.ifStmt (.unary .lognot (.methodCall (.var tmp) "is_ok" []))
         (.block [.retStmt [errRet]]) none
-      let valE := CppExpr.methodCall (.var tmp) "value_unchecked" []
+      let valE :=
+        if declTy.isRef then CppExpr.methodCall (.var tmp) "value_unchecked" []
+        else CppExpr.stdCall "__cpp_try_take" [] [.var tmp]
       let s3 :=
         if declTy.hasAuto then CppStmt.autoDecl declTy varName valE
         else CppStmt.decl declTy varName (.expr valE)
@@ -564,7 +580,7 @@ private def emitZeroCompsFor (qt : QualType) : LowerStdM (List CppExpr) := do
   let sym := (← get).sym
   let leafTys ←
     if isStdSroaQualTy qt then MonadExcept.ofExcept (sroaComponents sym qt)
-    else pure [← MonadExcept.ofExcept (checkSroaScalarLeaf sym "zero-init" qt)]
+    else pure [← MonadExcept.ofExcept (checkSroaScalarLeaf sym "zero-init" qt true)]
   leafTys.mapM fun lt => do
     match lt.ty with
     | .bool => pure (.boolLit false)
@@ -676,6 +692,17 @@ private def ensureExpErrHelper (errTy : QualType) : LowerStdM String := do
   registerHelperFn fd
   pure fnName
 
+private def ensureStdCopyHelper (copyTy : QualType) : LowerStdM String := do
+  let plainTy := { copyTy.stripRef with isConst := false }
+  let fnName := s!"cpp0_std_copy_{mangleStdType plainTy}"
+  if (← get).helpers.contains fnName then
+    return fnName
+  let sym := (← get).sym
+  let compTys ← MonadExcept.ofExcept (sroaComponents sym plainTy)
+  let fd ← MonadExcept.ofExcept (buildStdCopyHelperDecl sym fnName plainTy compTys)
+  registerHelperFn fd
+  pure fnName
+
 private def ensureSpanAtHelper (elemTy : QualType) : LowerStdM String := do
   let cTag := if elemTy.isConst then "c_" else ""
   let fnName := s!"cpp0_span_at_{cTag}{mangleStdType elemTy}"
@@ -774,6 +801,7 @@ private def ensureClampHelper (valTy : QualType) (ltVLo ltHiV : CppExpr) :
 
 private def ensureFindHelper (baseElemTy targetParamTy : QualType) (eqBody : CppExpr) :
     LowerStdM String := do
+  MonadExcept.ofExcept (checkCopyableStdValueTy (← get).sym "std::find" targetParamTy)
   let fnName := s!"cpp0_std_find_{mangleStdType baseElemTy}_{mangleStdType targetParamTy}"
   let constPtrTy := QualType.plain (.ptr { baseElemTy with isConst := true })
   let u64Ty := QualType.plain CppType.u64
@@ -802,6 +830,8 @@ private def ensureFindHelper (baseElemTy targetParamTy : QualType) (eqBody : Cpp
 private def ensureWrapperStruct (qt : QualType) : LowerStdM WrapperSpec := do
   let st ← get
   let _ ← MonadExcept.ofExcept (sroaComponents st.sym qt)
+  if stdValHasRaii st.sym qt then
+    throw "struct/class field with RAII payload inside optional/expected is unsupported in C++0"
   match qt.ty with
   | .optional elem =>
     if isStdSroaQualTy elem then
@@ -1033,10 +1063,12 @@ private partial def inferScalarExprType? (st : LowerStdState) (e : CppExpr) : Op
     | "__cpp_span_size", _ => some (QualType.plain CppType.u64)
     | "__cpp_span_data", [elem] => some (QualType.plain (.ptr elem))
     | "__cpp_span_idx", [elem] | "__cpp_span_at", [elem] => some elem
-    | "__cpp_opt_val", [elem] | "__cpp_opt_unchk", [elem] | "__cpp_opt_valor", [elem] =>
+    | "__cpp_opt_val", [elem] | "__cpp_opt_unchk", [elem] | "__cpp_opt_valor", [elem]
+    | "__cpp_opt_take", [elem] | "__cpp_opt_take_chk", [elem] =>
       some { elem with isConst := false }
     | "__cpp_exp_val", [okTy, _] | "__cpp_exp_unchk", [okTy, _]
-    | "__cpp_exp_valor", [okTy, _] => some { okTy with isConst := false }
+    | "__cpp_exp_valor", [okTy, _] | "__cpp_exp_take", [okTy, _]
+    | "__cpp_exp_take_chk", [okTy, _] => some { okTy with isConst := false }
     | "__cpp_exp_err", [_, errTy] | "__cpp_exp_err_unchk", [_, errTy] =>
       some { errTy with isConst := false }
     | "__cpp_min", [valTy] | "__cpp_max", [valTy] | "__cpp_clamp", [valTy] =>
@@ -1069,11 +1101,14 @@ private partial def inferBaseAggType? (st : LowerStdState) (e : CppExpr) : Optio
 private partial def exprHasSroaResult (st : LowerStdState) : CppExpr → Bool
   | .var nm => st.sroaVars.contains nm
   | .optSome _ _ | .optNone _ | .expOk _ _ _ | .expErr _ _ _ | .spanMake _ _ _ => true
-  | .stdCall "__cpp_span_sub" _ _ | .stdCall "__cpp_find" _ _ => true
+  | .stdCall "__cpp_span_sub" _ _ | .stdCall "__cpp_find" _ _
+  | .stdCall "__cpp_std_copy" _ _ => true
   | .stdCall "__cpp_opt_val" [elemTy] _ | .stdCall "__cpp_opt_unchk" [elemTy] _
+  | .stdCall "__cpp_opt_take" [elemTy] _ | .stdCall "__cpp_opt_take_chk" [elemTy] _
   | .stdCall "__cpp_opt_valor" [elemTy] _ =>
     isStdSroaQualTy elemTy
   | .stdCall "__cpp_exp_val" [okTy, _] _ | .stdCall "__cpp_exp_unchk" [okTy, _] _
+  | .stdCall "__cpp_exp_take" [okTy, _] _ | .stdCall "__cpp_exp_take_chk" [okTy, _] _
   | .stdCall "__cpp_exp_valor" [okTy, _] _ =>
     isStdSroaQualTy okTy
   | .stdCall "__cpp_exp_err" [_, errTy] _ | .stdCall "__cpp_exp_err_unchk" [_, errTy] _ =>
@@ -1425,10 +1460,23 @@ mutual
         [.decl (QualType.plain .bool) tHas, .decl (QualType.plain CppType.u64) tIdx]
         [hName] true [dataE, lenE, val'])
       pure (qt, [.var tHas, .var tIdx])
-    | .stdCall "__cpp_opt_unchk" [elemTy] [optE] =>
+    | .stdCall "__cpp_std_copy" [copyTy] [argE] =>
+      let plainTy := { copyTy.stripRef with isConst := false }
+      let (_, cs) ← lowerSroaExpr argE (some plainTy)
+      let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym plainTy)
+      let hName ← ensureStdCopyHelper plainTy
+      let mut tgts : List CppCallTarget := []
+      let mut vars : List CppExpr := []
+      for ct in compTys do
+        let t ← freshStdTmp "__cpp_cp"
+        tgts := tgts ++ [.decl ct t]
+        vars := vars ++ [.var t]
+      emitPreStmt (.callStmt tgts [hName] true cs)
+      pure (plainTy, vars)
+    | .stdCall "__cpp_opt_unchk" [elemTy] [optE] | .stdCall "__cpp_opt_take" [elemTy] [optE] =>
       let (_, cs) ← lowerSroaExpr optE
       pure (elemTy, cs.drop 1)
-    | .stdCall "__cpp_opt_val" [elemTy] [optE] =>
+    | .stdCall "__cpp_opt_val" [elemTy] [optE] | .stdCall "__cpp_opt_take_chk" [elemTy] [optE] =>
       let (_, cs) ← lowerSroaExpr optE
       let hName ← ensureCheckedValHelper "cpp0_opt_val" elemTy
       let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym elemTy)
@@ -1445,11 +1493,12 @@ mutual
       let flagE :: restCs := cs
         | throw "internal error: optional has at least 1 component"
       lowerSroaValueOr elemTy flagE restCs defE
-    | .stdCall "__cpp_exp_unchk" [okTy, _] [expE] =>
+    | .stdCall "__cpp_exp_unchk" [okTy, _] [expE] | .stdCall "__cpp_exp_take" [okTy, _] [expE] =>
       let (_, cs) ← lowerSroaExpr expE
       let nOk := (← MonadExcept.ofExcept (sroaComponents (← get).sym okTy)).length
       pure (okTy, (cs.drop 1).take nOk)
-    | .stdCall "__cpp_exp_val" [okTy, _] [expE] =>
+    | .stdCall "__cpp_exp_val" [okTy, _] [expE]
+    | .stdCall "__cpp_exp_take_chk" [okTy, _] [expE] =>
       let (_, cs) ← lowerSroaExpr expE
       let compTys ← MonadExcept.ofExcept (sroaComponents (← get).sym okTy)
       let hName ← ensureCheckedValHelper "cpp0_exp_val" okTy
@@ -1633,10 +1682,10 @@ mutual
     | .stdCall "__cpp_sroa_flag" _ [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       pure cs.head!
-    | .stdCall "__cpp_opt_unchk" [_] [sub] =>
+    | .stdCall "__cpp_opt_unchk" [_] [sub] | .stdCall "__cpp_opt_take" [_] [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       pure cs[1]!
-    | .stdCall "__cpp_opt_val" [elemTy] [sub] =>
+    | .stdCall "__cpp_opt_val" [elemTy] [sub] | .stdCall "__cpp_opt_take_chk" [elemTy] [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       let hName ← ensureCheckedValHelper "cpp0_opt_val" elemTy
       pure (.call [hName] true [cs[0]!, cs[1]!])
@@ -1653,11 +1702,11 @@ mutual
       let (_, csB) ← lowerSroaExpr bE
       let hName ← ensureExpEqHelper okTy errTy okEq errEq
       pure (.call [hName] true (csA ++ csB))
-    | .stdCall "__cpp_exp_unchk" [okTy, _] [sub] =>
+    | .stdCall "__cpp_exp_unchk" [okTy, _] [sub] | .stdCall "__cpp_exp_take" [okTy, _] [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       if okTy.ty == .void then pure (.intLit 0 .none true)
       else pure cs[1]!
-    | .stdCall "__cpp_exp_val" [okTy, _] [sub] =>
+    | .stdCall "__cpp_exp_val" [okTy, _] [sub] | .stdCall "__cpp_exp_take_chk" [okTy, _] [sub] =>
       let (_, cs) ← lowerSroaExpr sub
       if okTy.ty == .void then
         let hName ← ensureCheckedValHelper "cpp0_exp_void" (QualType.plain .bool)
@@ -1862,6 +1911,9 @@ mutual
       pure [.assign lv' op? rhs']
     | .incDec lv isInc =>
       pure [.incDec (← lowerLValScalar lv) isInc]
+    | .exprStmt (.stdCall "__cpp_std_dtor" [dtorTy] [arg]) =>
+      let (_, cs) ← lowerSroaExpr arg (some dtorTy)
+      MonadExcept.ofExcept (buildStdDtorStmts st.sym dtorTy cs)
     | .exprStmt e =>
       if exprHasSroaResult st e then
         let _ ← lowerSroaExpr e

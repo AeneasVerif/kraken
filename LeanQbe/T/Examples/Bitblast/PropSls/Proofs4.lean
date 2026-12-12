@@ -31,6 +31,7 @@ Proves (`set_option framecalc.check true`, `<= std3`, `0` `sorry`):
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 
@@ -247,7 +248,7 @@ public theorem bvp1_eval_model_bytes_wp (Γ : Env)
     ftactic =>
       refine wp_call_of_spec _ _ (hVal (progPtr, progLen, ()) mem _ X
         ⟨progBs, bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R,
-          by framecalc, hplen, hpfit, fun ok hok => ?_⟩)
+          sep_cast hm (by ac_rfl), hplen, hpfit, fun ok hok => ?_⟩)
       sym =>
         fsteps_nogrp
         · ftactic => exact hret0 workBs mem rfl hm
@@ -260,19 +261,19 @@ public theorem bvp1_eval_model_bytes_wp (Γ : Env)
             have hge32 := hvalid64.valid.len_ge
             refine wp_call_of_spec _ _ (hRd (progPtr, 2, ()) mem _ X
               ⟨progBs, bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc, by change 4 * 2 + 4 ≤ _; omega, by omega, ?_⟩)
+                sep_cast hm (by ac_rfl), by change 4 * 2 + 4 ≤ _; omega, by omega, ?_⟩)
             c0_hstraight
             refine wp_call_of_spec _ _ (hRd (progPtr, 3, ()) mem _ X
               ⟨progBs, bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc, by change 4 * 3 + 4 ≤ _; omega, by omega, ?_⟩)
+                sep_cast hm (by ac_rfl), by change 4 * 3 + 4 ≤ _; omega, by omega, ?_⟩)
             c0_hstraight
             refine wp_call_of_spec _ _ (hRd (progPtr, 4, ()) mem _ X
               ⟨progBs, bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc, by change 4 * 4 + 4 ≤ _; omega, by omega, ?_⟩)
+                sep_cast hm (by ac_rfl), by change 4 * 4 + 4 ≤ _; omega, by omega, ?_⟩)
             c0_hstraight
             refine wp_call_of_spec _ _ (hRd (progPtr, 5, ()) mem _ X
               ⟨progBs, bytes modelPtr modelBs ⋆ bytes workPtr workBs ⋆ R,
-                by framecalc, by change 4 * 5 + 4 ≤ _; omega, by omega, ?_⟩)
+                sep_cast hm (by ac_rfl), by change 4 * 5 + 4 ≤ _; omega, by omega, ?_⟩)
             have h2m : (2 : BitVec 64).toNat = 2 := rfl
             have h3m : (3 : BitVec 64).toNat = 3 := rfl
             have h4m : (4 : BitVec 64).toNat = 4 := rfl
@@ -551,7 +552,7 @@ public theorem bvprop_solve_bytes_wp (Γ : Env)
   refine wp_load_cell64_eq (BitVec.add_zero vmCtx)
     (F := cell64 (vmCtx + 8#64) memLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
       region memBase memCap.toNat ⋆ (bytes progPtr progBs ⋆ bytes workPtr workBs ⋆ R))
-    (by framecalc using hFrame) ?_
+    (sep_cast hFrame (by ac_rfl)) ?_
   c0_hstraight
   refine wp_load_cell64_eq rfl
     (F := cell64 vmCtx memBase ⋆ cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
@@ -626,10 +627,8 @@ public theorem bvprop_solve_bytes_wp (Γ : Env)
 
 /-! ## 3. Canonical `ModuleOk bvpropHostEnv bvpropHostModule` (`<= std3`) -/
 
-public section
-
 /-- Specification table for the `18` host C0 functions in `PropSls.Host.fns`. -/
-@[expose] def bvpropHostOnlySpecs : List SpecEntry :=
+private def bvpropHostOnlySpecs : List SpecEntry :=
   [ ⟨"ev_rd32", [i64, i64], [i32], evRd32Spec, true⟩
   , ⟨"ev_mask64", [i32], [i64], evMask64Spec, true⟩
   , ⟨"ev_rotl64", [i64, i32, i32], [i64], evRotl64Spec, true⟩
@@ -651,18 +650,16 @@ public section
   ]
 
 /-- Wasm SFI guest extern row (`0` solver WP LOC). -/
-@[expose] def bvpropGuestRow : SpecEntry :=
+private def bvpropGuestRow : SpecEntry :=
   ⟨"bvprop_wasm_solve", [i64, i64, i32, i32, i32], [i32, i64, i32], wasmI32x3GuestSpec, true⟩
 
 /-- Full specification table for `bvpropHostModule` (`Validate` + `PropSls.Host` + Wasm extern). -/
-@[expose] def bvpropFullSpecs : List SpecEntry :=
+private def bvpropFullSpecs : List SpecEntry :=
   Spec.Validate.specs ++ bvpropHostOnlySpecs ++ [bvpropGuestRow]
 
 /-- Canonical verified environment for `bvpropHostModule`. -/
-@[expose] def bvpropHostEnv : Env :=
+public def bvpropHostEnv : Env :=
   Env.ofTable bvpropFullSpecs
-
-end
 
 private theorem bvpropFullSpecs_nodup : (bvpropFullSpecs.map SpecEntry.name).Nodup := by
   show ([ "bv_read_u32", "bv_count_atoms", "bv_validate_node", "bv_validate",
@@ -792,17 +789,13 @@ public theorem bvprop_wasmSandboxEnv_satisfies_extern (wm : WModule) {wf : WFunc
       [i64, i64, i32, i32, i32] [i32, i64, i32] xs m Q X :=
   wasmI32x3GuestSpec_to_sandbox hwf hnm hmem hty hspec
 
-public section
-
 /-- Computable guest-linkability predicate for `bvprop` Wasm guests. -/
-@[expose] def checkBvpropGuestLinkable (wm : WModule) (guestFns : List Fn) : Bool :=
+public def checkBvpropGuestLinkable (wm : WModule) (guestFns : List Fn) : Bool :=
   checkWasmI32x3GuestLinkable bvpropHostModule "bvprop_wasm_solve" wm guestFns
 
 /-- Linked semantic environment for `(topoGuestMod guestFns).link bvpropHostModule`. -/
-@[expose] def bvpropLinkedEnv (guestFns : List Fn) : Env :=
+public def bvpropLinkedEnv (guestFns : List Fn) : Env :=
   wasmLinkedGuestHostEnv bvpropHostModule bvpropHostEnv guestFns
-
-end
 
 /-- Closed linked Wasm+C0 `ModuleOk` theorem on `(topoGuestMod qm.fns).link bvpropHostModule`
 (definitionally equal to `Host.linkGuestWithHost qm.fns`), discharging `bvprop_wasm_extern` for

@@ -19,6 +19,7 @@ Proves (`<= std3`, `0` sorry):
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 
@@ -116,7 +117,7 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
             tmpM1 tmpC1 ix1a ix1b bp1 bnA1 bnB1 bnO1 R R1 Q :=
           ⟨hctx0, hbp1L, hwf1, hideal1, hext1, hre1⟩
         clear hm hevalC hc hctx0 hbp1L hwf1 hideal1 hext1 hre1
-      fsteps_nogrp
+      fsteps
       · tactic =>
           have hwm := hctx1.hre1 m1 hsep1; rw [← sep_assoc] at hwm
           exact hctx1.c0.hQ 0#64 _ _ _ _ _ _ _ _ _ _ _ _ m1 hwm (fun h => absurd h (by decide))
@@ -151,7 +152,7 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
           have hptrs : IntUnsatPtrs3 work unit pP pTM pTC := ⟨hpP.symm, hpTM.symm, hpTC.symm⟩
           clear hpP hpTM hpTC hcSp hcId hc hcLen hb0V
           sym =>
-            fsteps_nogrp
+            fsteps
             tactic =>
               generalize hm0V : tm1[b0.toNat]'hb0LtM = m0 at ⊢
               have hm0Eq : m0 = tm1.getD b0.toNat 0#64 :=
@@ -162,7 +163,7 @@ public theorem crp_int_check_cert_unsat_wp (Γ : Env)
                 have := hm0Val.1; have := hm0Val.2.1; omega
               clear hm0V hm0Val
               sym =>
-                fsteps_nogrp
+                fsteps
                 · tactic =>
                     rw [hptrs.hpP, hptrs.hpTM, hptrs.hpTC] at hsep1
                     have hwm := hctx1.hre1 m1 hsep1; rw [← sep_assoc] at hwm

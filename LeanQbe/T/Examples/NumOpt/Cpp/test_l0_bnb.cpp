@@ -408,13 +408,33 @@ bool test_hostile_trees() {
   u64 nodes_off = L0B1_WIRE_HDR_BYTES + 2ULL * op.p * 8ULL;
   u64 thetas_off = nodes_off + vout.n_nodes * L0B1_NODE_BYTES;
 
-  auto expect_reject = [&](const char *label, std::vector<u8> bad) -> bool {
+  auto expect_reject_prob = [&](const char *label, const std::vector<u8> &pb,
+                              const std::vector<u8> &bad) -> bool {
     l0bnb::L0B1VerifyOut bv;
-    bool ok = l0bnb::l0b1_verify_bytes(pbuf.data(), (u64)pbuf.size(),
-                                       bad.data(), (u64)bad.size(), &bv);
-    std::printf("  %-34s rejected=%s (err=%u)\n", label, ok ? "NO [FAIL]" : "YES",
+    bool ok1 = l0bnb::l0b1_verify_bytes(pb.data(), (u64)pb.size(),
+                                        bad.data(), (u64)bad.size(), &bv);
+#ifdef HAVE_BWEN_L0_CHECKER
+    u64 nn = (bad.size() >= L0B1_WIRE_HDR_BYTES) ? bwen_rd_u64(bad.data(), 32ULL) : vout.n_nodes;
+    if (nn == 0ULL || nn > BWEN_MAX_DIM) { nn = vout.n_nodes; }
+    u64 wlen = bwen_l0_check_work_bytes(op.n, op.p, nn);
+    if (wlen < BWEN_OUT_HDR_BYTES) { wlen = BWEN_OUT_HDR_BYTES; }
+    std::vector<u8> work(wlen, 0u);
+    u64 c0 = bwen_l0_check_bytes(pb.data(), (u64)pb.size(),
+                                 bad.data(), (u64)bad.size(),
+                                 work.data(), wlen);
+    bool rej = (!ok1) && (c0 == 0ULL);
+    std::printf("  %-34s rejected=%s (err=%u, c0=%llu)\n", label,
+                rej ? "YES" : "NO [FAIL]", bv.err_code, (unsigned long long)c0);
+    return rej;
+#else
+    std::printf("  %-34s rejected=%s (err=%u)\n", label, ok1 ? "NO [FAIL]" : "YES",
                 bv.err_code);
-    return !ok;
+    return !ok1;
+#endif
+  };
+
+  auto expect_reject = [&](const char *label, const std::vector<u8> &bad) -> bool {
+    return expect_reject_prob(label, pbuf, bad);
   };
 
   bool all_ok = true;
@@ -466,12 +486,7 @@ bool test_hostile_trees() {
     std::vector<u8> pbuf_box = op_box.pack_bwn1();
     std::vector<u8> bad = res.l0b1_bytes;
     bwen_wr_f64(bad.data(), L0B1_WIRE_HDR_BYTES + op.p * 8ULL, 99.0);
-    l0bnb::L0B1VerifyOut bv;
-    bool ok = l0bnb::l0b1_verify_bytes(pbuf_box.data(), (u64)pbuf_box.size(),
-                                       bad.data(), (u64)bad.size(), &bv);
-    std::printf("  %-34s rejected=%s (err=%u)\n", "Infeasible beta_best",
-                ok ? "NO [FAIL]" : "YES", bv.err_code);
-    all_ok = (!ok) && all_ok;
+    all_ok = expect_reject_prob("Infeasible beta_best", pbuf_box, bad) && all_ok;
   }
   /* 8. R89 P1-10: Exponential 2^64 DAG DoS (65-node chain where node i -> (i+1, i+1)) */
   {

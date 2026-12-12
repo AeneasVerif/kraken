@@ -3,11 +3,10 @@ Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
 Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
-
 public import LeanQbe.T.FastInterp.MemSoaKernel
 public import LeanQbe.T.FastInterp.KernelProofBase
-public import LeanQbe.T.FastInterp.MemKernelBaseLemmas
-
+import LeanQbe.T.FastInterp.MemKernelBaseLemmas
+meta import Lean.Elab.Tactic
 /-!
 # Soundness & Multi-Stream Commutativity Proofs for `MemSoaKernel` (`MemSoaKernelLemmas`)
 
@@ -24,27 +23,81 @@ Proves end-to-end soundness (`<= std3`, `0` `sorry`, `0` `unsafe`, `0` warnings)
    `checkMemSoaAt_packedStepRel_sound`, `checkMemSoaAt_vmStepSafe_sound`) plus side-table
    validator soundness (`checkMemSoaSideTable_sound`).
 -/
-
 namespace LeanQbe.T.FastInterp
-
 open LeanQbe.T LeanQbe.T.Native
 set_option autoImplicit false
-
+private meta def isAuxMatcherName : Lean.Name → Bool
+  | .str _ s => s.startsWith "match_" || s.startsWith "_sparseCasesOn_"
+  | _ => false
+private meta def isStuckRec (e : Lean.Expr) : Bool :=
+  match e.getAppFn with
+  | .const (.str _ s) _ => s == "rec" || s == "casesOn" || s == "recOn"
+  | _ => false
+private meta def deltaHead? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  if let some e' ← Lean.Meta.unfoldDefinition? e then
+    return some e'
+  let .const nm us := e.getAppFn | return none
+  let some ci := (← Lean.getEnv).find? nm | return none
+  if !ci.hasValue then return none
+  return some ((ci.instantiateValueLevelParams! us).beta e.getAppArgs)
+private meta def stepAuxMatcher? (e : Lean.Expr) : Lean.MetaM (Option Lean.Expr) := do
+  let mut cur := e
+  for _ in [:3] do
+    let .const nm _ := cur.getAppFn | break
+    if !isAuxMatcherName nm then break
+    let some next ← deltaHead? cur | return none
+    cur ← Lean.Meta.whnfCore next
+  if cur == e || isStuckRec cur then return none
+  return some cur
+private meta def reduceMatchHead (e : Lean.Expr) : Lean.MetaM Lean.Expr :=
+  Lean.Meta.withConfig (fun c => { c with beta := true, zeta := false, iota := true }) do
+    let mut cur := e
+    if let .const nm _ := cur.getAppFn then
+      if !isAuxMatcherName nm then
+        if let some e1 ← deltaHead? cur then
+          cur ← Lean.Meta.whnfCore e1
+    for _ in [:4] do
+      let some next ← stepAuxMatcher? cur | break
+      cur := next
+    return cur
+local syntax (name := unfoldOp) "unfold_op" ("at" ident)? : tactic
+@[local tactic unfoldOp]
+private meta def evalUnfoldOp : Lean.Elab.Tactic.Tactic := fun stx =>
+  Lean.Elab.Tactic.withMainContext do
+    let g ← Lean.Elab.Tactic.getMainGoal
+    if stx[1].isNone then
+      let some (α, lhs, rhs) := (← g.getType).eq? | throwError "expected equality"
+      let newTgt := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      let m ← Lean.Meta.mkFreshExprSyntheticOpaqueMVar newTgt (← g.getTag)
+      g.assign m
+      Lean.Elab.Tactic.replaceMainGoal [m.mvarId!]
+    else
+      let fvarId ← Lean.Elab.Tactic.getFVarId stx[1][1]
+      let ty ← Lean.instantiateMVars (← fvarId.getType)
+      let some (α, lhs, rhs) := ty.eq? | throwError "expected equality hypothesis"
+      let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [← Lean.Meta.getLevel α]) α
+        (← reduceMatchHead lhs) (← reduceMatchHead rhs)
+      let g' ← g.replaceLocalDeclDefEq fvarId newTy
+      Lean.Elab.Tactic.replaceMainGoal [g']
+private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b : α) :
+    (if p then a else b) = a := by split <;> first | rfl | exact absurd hp ‹_›
+private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
+    (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
+private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
+    P := by cases h
 /-! ## 1. Pure Descriptor Equality & Side-Table Validator Soundness (`0` `@[extern]`) -/
-
 /-- `BEq` lawfulness for `SoaStreamDesc`. -/
 public theorem soaStreamDesc_eq_of_beq {a b : SoaStreamDesc} (h : (a == b) = true) : a = b := by
   rcases a with ⟨wa, s1, d1⟩; rcases b with ⟨wb, s2, d2⟩
   change ((wa == wb) && ((s1 == s2) && (d1 == d2))) = true at h
   simp only [Bool.and_eq_true] at h
   rw [memWidth_eq_of_beq h.1, memAddrSpec_eq_of_beq h.2.1, memAddrSpec_eq_of_beq h.2.2]
-
 private theorem optSoaStreamDesc_eq_of_beq {a b : Option SoaStreamDesc}
     (h : (a == b) = true) : a = b := by
   cases a <;> cases b <;> try cases h
   · rfl
   · exact congrArg some (soaStreamDesc_eq_of_beq h)
-
 /-- `BEq` lawfulness for `MemSoaDesc`. -/
 public theorem memSoaDesc_eq_of_beq {a b : MemSoaDesc} (h : (a == b) = true) : a = b := by
   rcases a with ⟨a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12⟩
@@ -59,7 +112,6 @@ public theorem memSoaDesc_eq_of_beq {a b : MemSoaDesc} (h : (a == b) = true) : a
     beq_iff_eq.mp h4, beq_iff_eq.mp h5, memLim_eq_of_beq h6,
     beq_iff_eq.mp h7, beq_iff_eq.mp h8, beq_iff_eq.mp h9,
     beq_iff_eq.mp h10, beq_iff_eq.mp h11, beq_iff_eq.mp h12]
-
 /-- Side-table validator soundness for `checkMemSoaSideTable`. -/
 public theorem checkMemSoaSideTable_sound {P : Prog} {entries : Array (Nat × MemSoaDesc)}
     (hchk : checkMemSoaSideTable P entries = true) {i fnIdx : Nat} {desc : MemSoaDesc}
@@ -73,12 +125,10 @@ public theorem checkMemSoaSideTable_sound {P : Prog} {entries : Array (Nat × Me
   checkKernelSideTable_sound_of memSoaDesc_eq_of_beq
     (fun fn slice liveIn d => checkMemSoaAt P.fns fn slice liveIn d.headerOff)
     (fun _ _ liveIn d => memSoaDescSlotsLive (liveIn.getD d.headerOff #[]) d) hchk hget
-
 /-! ## 2. Straight-Line Symbolic Body Simulation (`stepMemSoaSym_exec`, `evalMemSoaBody_exec`) -/
-
 /-- Semantics of a symbolic `MemSoaSymVal` slot against start-of-iteration frame `hi0`
 and loop-entry memory `mem0`. -/
-@[expose] public def MemSoaSymValSem (ns : Nat) (sIdx : Slot) (hi0 mem0 : ByteArray)
+private def MemSoaSymValSem (ns : Nat) (sIdx : Slot) (hi0 mem0 : ByteArray)
     (hmem0 : mem0.size < USize.size) : MemSoaSymVal → UInt64 → Prop
   | .unk, _ => True
   | .init s, v => s.toNat < ns ∧ v = getSlotD hi0 s
@@ -102,7 +152,6 @@ and loop-entry memory `mem0`. -/
     let a := (evalAddrSlotD w src hi0 (getSlotD hi0 sIdx)).toUSize
     ∃ h : a.toNat + w.bytes ≤ mem0.size, v = loadWidthBA w mem0 a h hmem0
   | .nextIdx idx idx32, v => idx.toNat < ns ∧ v = stepMemIdx idx32 (getSlotD hi0 idx)
-
 private theorem soaSetSlot_props {st st' : MemSoaSymState} {d : Slot} {v : MemSoaSymVal} {ns : Nat}
     (hsz : st.slots.size = ns ∧ st.written.size = ns)
     (hs : st.setSlot d v = some st') :
@@ -124,11 +173,9 @@ private theorem soaSetSlot_props {st st' : MemSoaSymState} {d : Slot} {v : MemSo
       fun j => array_getD_setBang st.slots d.toNat j v .unk (by omega),
       fun j => array_getD_setBang st.written d.toNat j true false (by omega)⟩
   · simp [hc] at hs
-
 private theorem soaGetD_ne_unk_lt {a : Array MemSoaSymVal} {s : Slot}
     (hne : a.getD s.toNat .unk ≠ .unk) : s.toNat < a.size :=
   Nat.lt_of_not_ge fun h => hne (by simp [Array.getD, show ¬ s.toNat < a.size by omega])
-
 private def LoadsUsedInStreams (st : MemSoaSymState) : Prop :=
   ∀ i, i < st.loads.size →
     let e := st.loads.getD i (.w1, default, false)
@@ -247,60 +294,143 @@ private theorem stepMemSoaSym_trace {ns : Nat} {sIdx : Slot} {st st' : MemSoaSym
   have ofStore : ∀ {w : MemWidth} {di : Slot} {da : MemAddrSpec} {v : Slot},
       stepMemSoaStore st w di da v = some st' → SoaTraceStep ns st st' := fun hs => by
     obtain ⟨_, _, _, _, _, _, _, ht⟩ := stepMemSoaStore_props hsz hs; exact ht
-  unfold stepMemSoaSym at hstep
-  split at hstep
-  · split at hstep; exact ofSet hstep; cases hstep
-  · split at hstep; exact ofSet hstep; cases hstep
-  · exact ofSet hstep
-  · split at hstep
+  cases ins <;> (unfold_op at hstep; try exact opt_none_ne_some hstep)
+  case mov => split at hstep; exact ofSet hstep; cases hstep
+  case zext => split at hstep; exact ofSet hstep; cases hstep
+  case movI => exact ofSet hstep
+  case trunc d a mask =>
+    cases hv : st.slots.getD a.toNat .unk <;>
+      (try rw [hv] at hstep; unfold_op at hstep; try (cases hstep; done))
     · exact ofSet hstep
     · split at hstep; exact ofSet hstep; cases hstep
+  case shlI d a amt mask =>
+    split at hstep; rotate_left; cases hstep
+    dsimp only at hstep
+    by_cases h2 : (amt == 2) = true
+    · rw [if_true_eq h2] at hstep
+      cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+    · rw [if_false_eq h2] at hstep
+      by_cases h3 : (amt == 3) = true; rotate_left; · rw [if_false_eq h3] at hstep; cases hstep
+      rw [if_true_eq h3] at hstep
+      cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+  case mulI d a imm mask =>
+    split at hstep; rotate_left; cases hstep
+    dsimp only at hstep
+    by_cases h4 : (imm == 4) = true
+    · rw [if_true_eq h4] at hstep
+      cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+    · rw [if_false_eq h4] at hstep
+      by_cases h8 : (imm == 8) = true; rotate_left; · rw [if_false_eq h8] at hstep; cases hstep
+      rw [if_true_eq h8] at hstep
+      cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+  case addM d a b mask =>
+    dsimp only at hstep; split at hstep
+    · cases hva : st.slots.getD a.toNat .unk <;>
+        (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+      · cases hvb : st.slots.getD b.toNat .unk <;>
+          (try rw [hvb] at hstep; unfold_op at hstep; try (cases hstep; done))
+        · split at hstep; exact ofSet hstep; split at hstep; exact ofSet hstep; cases hstep
+        · exact ofSet hstep
+      · cases hvb : st.slots.getD b.toNat .unk <;>
+          (try rw [hvb] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+    · split at hstep; rotate_left; cases hstep
+      cases hva : st.slots.getD a.toNat .unk <;>
+        (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+      cases hvb : st.slots.getD b.toNat .unk <;>
+        (try rw [hvb] at hstep; unfold_op at hstep; try (cases hstep; done))
+      split at hstep; exact ofSet hstep; split at hstep; exact ofSet hstep; cases hstep
+  case addI d a imm mask =>
+    split at hstep
+    · cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+    · split at hstep; rotate_left; cases hstep
+      cases hv : st.slots.getD a.toNat .unk <;>
+        (try rw [hv] at hstep; unfold_op at hstep; first | exact ofSet hstep | cases hstep)
+  case ld1 d a _ | ld4 d a _ | ld8 d a _ | ld1d d a _ _ | ld4d d a _ _ | ld8d d a _ _ =>
+    split at hstep; rotate_left; cases hstep
+    rcases hr : resolveSoaPtr? _ (st.slots.getD a.toNat .unk) with _ | ⟨_, _⟩ <;>
+      (try rw [hr] at hstep; unfold_op at hstep)
     · cases hstep
-  · split at hstep; rotate_left; cases hstep
-    dsimp only at hstep; split at hstep <;> first | exact ofSet hstep | cases hstep
-  · split at hstep; rotate_left; cases hstep
-    dsimp only at hstep; split at hstep <;> first | exact ofSet hstep | cases hstep
-  · dsimp only at hstep; split at hstep
-    · split at hstep
-      · exact ofSet hstep
-      · exact ofSet hstep
-      · split at hstep; exact ofSet hstep; split at hstep; exact ofSet hstep; cases hstep
-      · cases hstep
-    · split at hstep; rotate_left; cases hstep
-      split at hstep
-      · split at hstep; exact ofSet hstep; split at hstep; exact ofSet hstep; cases hstep
-      · cases hstep
-  · split at hstep
-    · split at hstep; exact ofSet hstep; cases hstep
-    · split at hstep; rotate_left; cases hstep
-      split at hstep; exact ofSet hstep; cases hstep
-  all_goals
-    try (split at hstep; rotate_left; cases hstep)
-    try (split at hstep; rotate_left; cases hstep)
-    first
-    | exact (stepMemSoaLoad_trace hsz hstep).2.2
-    | exact ofStore hstep
-    | cases hstep
+    · exact (stepMemSoaLoad_trace hsz hstep).2.2
+  case ld1x _ b i disp _ | ld4x _ b i disp _ | ld8x _ b i disp _ =>
+    split at hstep; rotate_left; cases hstep
+    rcases hr : resolveSoaIndexedAddr? st b i disp with _ | ⟨_, _⟩ <;>
+      (try rw [hr] at hstep; unfold_op at hstep)
+    · cases hstep
+    · exact (stepMemSoaLoad_trace hsz hstep).2.2
+  case st1 _ a | st4 _ a | st8 _ a | st1d _ a _ | st4d _ a _ | st8d _ a _ =>
+    rcases hr : resolveSoaPtr? _ (st.slots.getD a.toNat .unk) with _ | ⟨_, _⟩ <;>
+      (try rw [hr] at hstep; unfold_op at hstep)
+    · cases hstep
+    · exact ofStore hstep
+  case st1x _ b i disp | st4x _ b i disp | st8x _ b i disp =>
+    rcases hr : resolveSoaIndexedAddr? st b i disp with _ | ⟨_, _⟩ <;>
+      (try rw [hr] at hstep; unfold_op at hstep)
+    · cases hstep
+    · exact ofStore hstep
+private def asSoaJmp? : Instr → Option UInt32
+  | .jmp tgtPc => some tgtPc
+  | _ => none
+private theorem asSoaJmp?_some {ins : Instr} {tgtPc : UInt32} (h : asSoaJmp? ins = some tgtPc) :
+    ins = .jmp tgtPc := by
+  cases ins <;> first | exact opt_none_ne_some h | exact congrArg Instr.jmp (Option.some.inj h)
+private theorem evalMemSoaBody_step_eq (fnEntry : Nat) (slice : Array Instr) (sIdx : Slot)
+    (stopOff : Nat) (stopAtExact : Bool) (f cur : Nat) (st : MemSoaSymState) :
+    evalMemSoaBody fnEntry slice sIdx stopOff stopAtExact (f + 1) cur st =
+      if stopAtExact && cur == stopOff then some st
+      else if stopAtExact && stopOff < cur then none
+      else match slice[cur]? with
+        | none => none
+        | some ins =>
+          match asSoaJmp? ins with
+          | some tgtPc =>
+            if !stopAtExact && fnEntry ≤ tgtPc.toNat && tgtPc.toNat - fnEntry == stopOff then
+              some st
+            else none
+          | none =>
+            match stepMemSoaSym sIdx st ins with
+            | none => none
+            | some st' => evalMemSoaBody fnEntry slice sIdx stopOff stopAtExact f (cur + 1) st' :=
+  by
+  unfold_op
+  split; · rfl
+  split; · rfl
+  cases slice[cur]? with
+  | none => rfl
+  | some ins => cases ins <;> rfl
 private theorem evalMemSoaBody_trace {fnEntry stopOff fuel cur ns : Nat} {sIdx : Slot}
     {slice : Array Instr} {stopAtExact : Bool} {st stEnd : MemSoaSymState}
     (hsz : st.slots.size = ns ∧ st.written.size = ns)
     (heval : evalMemSoaBody fnEntry slice sIdx stopOff stopAtExact fuel cur st = some stEnd) :
     SoaTraceStep ns st stEnd := by
   induction fuel generalizing cur st with
-  | zero => simp [evalMemSoaBody] at heval
+  | zero => cases heval
   | succ f ih =>
-    unfold evalMemSoaBody at heval
+    rw [evalMemSoaBody_step_eq] at heval
     split at heval
     · cases Option.some.inj heval; exact soaTraceStep_refl hsz
     split at heval; · cases heval
-    split at heval
-    · cases heval
-    · split at heval; · cases Option.some.inj heval; exact soaTraceStep_refl hsz
-      cases heval
-    · split at heval; · cases heval
-      rename_i st1 hst1
-      have ht1 := stepMemSoaSym_trace hsz hst1
-      exact soaTraceStep_trans ht1 (ih ⟨ht1.slSz, ht1.wrSz⟩ heval)
+    cases hget : slice[cur]? with
+    | none => rw [hget] at heval; cases heval
+    | some ins =>
+      rw [hget] at heval; dsimp only at heval
+      cases hj : asSoaJmp? ins with
+      | some tgtPc =>
+        rw [hj] at heval; dsimp only at heval
+        split at heval; · cases Option.some.inj heval; exact soaTraceStep_refl hsz
+        cases heval
+      | none =>
+        rw [hj] at heval; dsimp only at heval
+        cases hst1 : stepMemSoaSym sIdx st ins with
+        | none => rw [hst1] at heval; cases heval
+        | some st1 =>
+          rw [hst1] at heval; dsimp only at heval
+          have ht1 := stepMemSoaSym_trace hsz hst1
+          exact soaTraceStep_trans ht1 (ih ⟨ht1.slSz, ht1.wrSz⟩ heval)
 private theorem stepMemSoaRotLatchSym_trace {ns : Nat} {linfo : MemRotLatchInfo}
     {stBody stEnd : MemSoaSymState} (hsz : stBody.slots.size = ns ∧ stBody.written.size = ns)
     (hs : stepMemSoaRotLatchSym linfo stBody = some stEnd) : SoaTraceStep ns stBody stEnd := by
@@ -310,7 +440,6 @@ private theorem stepMemSoaRotLatchSym_trace {ns : Nat} {linfo : MemRotLatchInfo}
   · split at hs
     · cases Option.some.inj hs; exact soaTraceStep_refl hsz
     · exact soaTraceStep_ofSet hsz hs
-
 private structure SoaIterCtx (ns k n : Nat) (sIdx dstIdx : Slot)
     (hi0 mem0 : ByteArray) (hmem0 : mem0.size < USize.size) where
   allStreams  : List SoaStreamDesc
@@ -330,7 +459,6 @@ private structure SoaIterCtx (ns k n : Nat) (sIdx dstIdx : Slot)
       USize.ofNat (r.dst + k * r.w.bytes) ∧
     (USize.ofNat (r.dst + k * r.w.bytes)).toNat = r.dst + k * r.w.bytes ∧
     r.dst + k * r.w.bytes + r.w.bytes ≤ mem0.size
-
 private structure MemSoaSymInv {ns k n : Nat} {sIdx dstIdx : Slot}
     {hi0 mem0 : ByteArray} {hmem0 : mem0.size < USize.size}
     (ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0)
@@ -351,7 +479,6 @@ private structure MemSoaSymInv {ns k n : Nat} {sIdx dstIdx : Slot}
     ∀ j (hj : j < mem0.size),
       mem[j]'(memSz ▸ hj) =
         soaTargetByte mem0 j hj (rsDone.map (·, k + 1) ++ rsRem.map (·, k))
-
 private theorem initMemSoaSymState_inv {ns k n : Nat} {sIdx dstIdx : Slot}
     {hCmp? : Option Slot} {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
     (ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0)
@@ -389,7 +516,7 @@ private theorem initMemSoaSymState_inv {ns k n : Nat} {sIdx dstIdx : Slot}
         exact hagree s hs (fun h => hne (Option.some.inj h).symm)
       · rw [array_getD_setBang _ _ _ _ _ (by omega)]
         by_cases heq : s.toNat = hcp.toNat
-        · simp [heq, MemSoaSymValSem]
+        · rw [if_true_eq heq]; trivial
         · simp only [heq, ↓reduceIte, hofFnGet, hs, hbase s hs]
           exact ⟨hs, hagree s hs (fun h => heq (congrArg UInt16.toNat (Option.some.inj h)).symm)⟩
     · simp only [hlt, ↓reduceIte]
@@ -398,7 +525,6 @@ private theorem initMemSoaSymState_inv {ns k n : Nat} {sIdx dstIdx : Slot}
       · exact hagree s hs (fun h => hlt (Option.some.inj h ▸ hs))
       · rw [hofFnGet]; simp only [hs, ↓reduceIte, hbase s hs]
         exact ⟨hs, hagree s hs (fun h => hlt (Option.some.inj h ▸ hs))⟩
-
 private theorem memSoaSymInv_setSlot {ns k n : Nat} {sIdx dstIdx d : Slot}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
     {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
@@ -426,7 +552,6 @@ private theorem memSoaSymInv_setSlot {ns k n : Nat} {sIdx dstIdx d : Slot}
       subst hsd; simp only [↓reduceIte, getSlotD_set_same hd hhi]; exact hsem
     · have hne : s ≠ d := fun h => heq (congrArg UInt16.toNat h)
       simp only [heq, ↓reduceIte, getSlotD_set_ne hd hhi hne]; exact hinv.sem s hs
-
 private theorem memSoaSymInv_reg_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d : Slot}
     {pc : USize} {ins : Instr} {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
     {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
@@ -449,7 +574,6 @@ private theorem memSoaSymInv_reg_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d :
   have hmem : mem.size < USize.size := hinv.memSz.symm ▸ hmem0
   exact ⟨_, mem, .one hpc hmem hhi hcode hcr hins (hvm hd hmem hhi),
     memSoaSymInv_setSlot hns hhi0 hinv hset hsem⟩
-
 private theorem resolveSoaPtr?_sem {ns : Nat} {sIdx : Slot} {w : MemWidth}
     {sv : MemSoaSymVal} {v : UInt64} {idx : Slot} {addr : MemAddrSpec}
     {hi0 mem0 : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -465,7 +589,6 @@ private theorem resolveSoaPtr?_sem {ns : Nat} {sIdx : Slot} {w : MemWidth}
     refine ⟨hsem.1, hsem.2.1, (fun _ h => by cases h), ?_⟩
     rw [hsem.2.2]; unfold evalAddrSlotD evalMemAddr; simp [MemWidth.shift]
   · cases hr
-
 private theorem resolveSoaIndexedAddr?_sem {ns k n : Nat} {sIdx dstIdx b i idx : Slot}
     {disp : UInt64} {addr : MemAddrSpec} {hi0 hi mem0 mem : ByteArray}
     {hmem0 : mem0.size < USize.size}
@@ -499,11 +622,9 @@ private theorem resolveSoaIndexedAddr?_sem {ns k n : Nat} {sIdx dstIdx b i idx :
     | none => rw [hI.2]
     | some _ => rw [hI.2.2]
   all_goals cases hr
-
 private theorem soaIterCtx_find_src {ns k n : Nat} {sIdx dstIdx : Slot}
     {hi0 mem0 : ByteArray} {hmem0 : mem0.size < USize.size}
-    (ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0)
-    {w : MemWidth} {src : MemAddrSpec}
+    (ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0) {w : MemWidth} {src : MemAddrSpec}
     (hmemS : ∃ s ∈ ctx.allStreams, s.width = w ∧ s.src = src) :
     ∃ r ∈ ctx.allRes, r.w = w ∧
       (evalAddrSlotD w src hi0 (getSlotD hi0 sIdx)).toUSize =
@@ -517,16 +638,13 @@ private theorem soaIterCtx_find_src {ns k n : Nat} {sIdx dstIdx : Slot}
   dsimp only at hm
   rw [hsEq] at hm
   exact ⟨ctx.allRes[idx]'hidxR, List.getElem_mem hidxR, hm.1, hm.2.1, hm.2.2.1, hm.2.2.2.1⟩
-
 private theorem exec_soa_load_common {P : Prog} {ns k n : Nat} {sIdx dstIdx d idx : Slot}
     {w : MemWidth} {src : MemAddrSpec} {pc : USize} {ins : Instr}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
-    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
-    {st st' : MemSoaSymState}
+    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0} {st st' : MemSoaSymState}
     (hns : ns * 8 ≤ hi0.size) (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = ins)
-    (hcr : isCallOrRet ins = false)
-    (hinv : MemSoaSymInv ctx st hi mem)
+    (hcr : isCallOrRet ins = false) (hinv : MemSoaSymInv ctx st hi mem)
     (hld : stepMemSoaLoad sIdx st d w idx src = some st')
     (hsrcInAll : ∃ s ∈ ctx.allStreams, s.width = w ∧ s.src = src)
     (hsfx : ∃ sfx, ctx.allStreams = st.streams.toList ++ sfx)
@@ -585,16 +703,13 @@ private theorem exec_soa_load_common {P : Prog} {ns k n : Nat} {sIdx dstIdx d id
       hinv.diConsistent, hinv.memInv⟩
   exact ⟨_, mem, .one hpc hmem hhi hcode hcr hins hstep,
     memSoaSymInv_setSlot hns hhi0 hinv1 hset ⟨hfit0, hldEq⟩⟩
-
 private theorem exec_soa_store_common {P : Prog} {ns k n : Nat} {sIdx dstIdx dstIdxCand v : Slot}
     {w : MemWidth} {dstAddr : MemAddrSpec} {pc : USize} {ins : Instr}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
-    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
-    {st st' : MemSoaSymState}
+    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0} {st st' : MemSoaSymState}
     (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = ins)
-    (hcr : isCallOrRet ins = false)
-    (hinv : MemSoaSymInv ctx st hi mem)
+    (hcr : isCallOrRet ins = false) (hinv : MemSoaSymInv ctx st hi mem)
     (hst : stepMemSoaStore st w dstIdxCand dstAddr v = some st')
     (hdiEq : st'.dstIdx? = some dstIdx)
     (hsfx' : ∃ sfx', ctx.allStreams = st'.streams.toList ++ sfx')
@@ -655,10 +770,8 @@ private theorem exec_soa_store_common {P : Prog} {ns k n : Nat} {sIdx dstIdx dst
   have hfitSR : (evalAddrSlotD w src hi0 (getSlotD hi0 sIdx)).toUSize.toNat +
       r.w.bytes ≤ mem0.size := hrW.symm ▸ hfitS0_raw
   have hstepByte := soa_elem_copy_step hmem0 ctx.valid ctx.kLt
-    (pre := (ctx.allRes.take idx).map (·, k + 1))
-    (post := (ctx.allRes.drop (idx + 1)).map (·, k))
-    (r := r)
-    (by simp [List.map_map, Function.comp_def, ← hsplitR])
+    (pre := (ctx.allRes.take idx).map (·, k + 1)) (post := (ctx.allRes.drop (idx + 1)).map (·, k))
+    (r := r) (by simp [List.map_map, Function.comp_def, ← hsplitR])
     (fun p hp => by obtain ⟨_, _, rfl⟩ := List.mem_map.mp hp; have := ctx.kLt; omega)
     hinv.memSz
     (fun j hj => by
@@ -695,12 +808,10 @@ private theorem exec_soa_store_common {P : Prog} {ns k n : Nat} {sIdx dstIdx dst
     ((ctx.allRes.take st'.streams.size).map (·, k + 1) ++
       (ctx.allRes.drop st'.streams.size).map (·, k))
   rw [hszStr', htakeSucc, List.map_append]; simp [List.append_assoc]
-
 private theorem exec_soa_scale_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a : Slot}
     {w : MemWidth} {v1 : UInt64} {pc : USize} {ins : Instr}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
-    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
-    {st st' : MemSoaSymState}
+    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0} {st st' : MemSoaSymState}
     (hns : ns * 8 ≤ hi0.size) (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = ins)
     (hinv : MemSoaSymInv ctx st hi mem)
@@ -709,8 +820,7 @@ private theorem exec_soa_scale_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a :
       ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ ins,
         vmStep0 P pc hi mem hmem hhi ins hins =
           .next (pc + 1) (Frame.set hi d v1 hd hhi) mem ⟨[], [], 0, 0⟩)
-    (hv1 : v1 = getSlotD hi a <<< w.shift.toUInt64)
-    (hcr : isCallOrRet ins = false)
+    (hv1 : v1 = getSlotD hi a <<< w.shift.toUInt64) (hcr : isCallOrRet ins = false)
     (hinner : (match st.slots.getD a.toNat .unk with
       | .init idx => st.setSlot d (.byteOff w idx none false)
       | .offIdx idx sOff? off32 => st.setSlot d (.byteOff w idx sOff? off32)
@@ -740,12 +850,9 @@ private theorem exec_soa_scale_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a :
     | none => exact ⟨hA.1, by rw [hv1, hA.2]⟩
     | some _ => exact ⟨hA.1, hA.2.1, by rw [hv1, hA.2.2]⟩
   | _ => simp [hva] at hinner
-
 private theorem exec_soa_addM_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a b : Slot}
-    {mask : UInt64} {pc : USize}
-    {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
-    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
-    {st st' : MemSoaSymState}
+    {mask : UInt64} {pc : USize} {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
+    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0} {st st' : MemSoaSymState}
     (hns : ns * 8 ≤ hi0.size) (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = .addM d a b mask)
     (hinv : MemSoaSymInv ctx st hi mem)
@@ -809,29 +916,37 @@ private theorem exec_soa_addM_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a b 
     cases beq_iff_eq.mp (Bool.and_eq_true .. |>.mp hc2).1
     exact goAdd haLt hbLt hst
       ⟨hA.1, hB.1, by rw [hA.2, hB.2, UInt64.add_comm, hmEq]; cases off32 <;> simp [u64_and_all1]⟩
-  unfold stepMemSoaSym at hstep; dsimp only at hstep
+  unfold_op at hstep; dsimp only at hstep
   by_cases hm64 : (mask == 0xffffffffffffffff) = true
-  · simp only [hm64, ↓reduceIte] at hstep; have hmEq := beq_iff_eq.mp hm64
-    cases hva : st.slots.getD a.toNat .unk <;> cases hvb : st.slots.getD b.toNat .unk <;>
-      simp only [hva, hvb] at hstep
-    case init.byteOff base w idx sOff? off32 =>
-      exact haddBO a b base w idx sOff? off32 hmEq hva hvb (Or.inl ⟨rfl, rfl⟩) hstep
-    case byteOff.init w idx sOff? off32 base =>
+  · rw [if_true_eq hm64] at hstep; have hmEq := beq_iff_eq.mp hm64
+    cases hva : st.slots.getD a.toNat .unk <;>
+      (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+    · rename_i sA
+      cases hvb : st.slots.getD b.toNat .unk <;>
+        (try rw [hvb] at hstep; unfold_op at hstep; try (cases hstep; done))
+      · rename_i sB; exact haddII sA sB false hmEq hva hvb hstep
+      · rename_i w idx sOff? off32
+        exact haddBO a b sA w idx sOff? off32 hmEq hva hvb (Or.inl ⟨rfl, rfl⟩) hstep
+    · rename_i w idx sOff? off32
+      cases hvb : st.slots.getD b.toNat .unk <;>
+        (try rw [hvb] at hstep; unfold_op at hstep; try (cases hstep; done))
+      rename_i base
       exact haddBO b a base w idx sOff? off32 hmEq hvb hva (Or.inr ⟨rfl, rfl⟩) hstep
-    case init.init sA sB => exact haddII sA sB false hmEq hva hvb hstep
-    all_goals cases hstep
-  by_cases hm32 : (mask == 0xffffffff) = true; rotate_left; · simp [hm64, hm32] at hstep
-  simp only [hm64, hm32, Bool.false_eq_true, ↓reduceIte] at hstep
-  cases hva : st.slots.getD a.toNat .unk <;> cases hvb : st.slots.getD b.toNat .unk <;>
-    simp only [hva, hvb] at hstep
-  case init.init sA sB => exact haddII sA sB true (beq_iff_eq.mp hm32) hva hvb hstep
-  all_goals cases hstep
-
+  rw [if_false_eq hm64] at hstep
+  by_cases hm32 : (mask == 0xffffffff) = true; rotate_left
+  · rw [if_false_eq hm32] at hstep; cases hstep
+  rw [if_true_eq hm32] at hstep
+  cases hva : st.slots.getD a.toNat .unk <;>
+    (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+  rename_i sA
+  cases hvb : st.slots.getD b.toNat .unk <;>
+    (try rw [hvb] at hstep; unfold_op at hstep; try (cases hstep; done))
+  rename_i sB
+  exact haddII sA sB true (beq_iff_eq.mp hm32) hva hvb hstep
 private theorem exec_soa_addI_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a : Slot}
     {imm mask : UInt64} {pc : USize}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
-    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
-    {st st' : MemSoaSymState}
+    {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0} {st st' : MemSoaSymState}
     (hns : ns * 8 ≤ hi0.size) (hhi0 : hi0.size < USize.size)
     (hpc : pc.toNat < P.code.size) (hcode : P.code[pc.toNat]'hpc = .addI d a imm mask)
     (hinv : MemSoaSymInv ctx st hi mem)
@@ -839,67 +954,61 @@ private theorem exec_soa_addI_step {P : Prog} {ns k n : Nat} {sIdx dstIdx d a : 
     ∃ hi' mem', LocalSteps P pc hi mem (pc + 1) hi' mem' ∧
       MemSoaSymInv ctx st' hi' mem' := by
   have hnsHi : ns * 8 ≤ hi.size := hinv.hiSz.symm ▸ hns
-  unfold stepMemSoaSym at hstep; dsimp only at hstep
+  unfold_op at hstep
   by_cases hinc : (imm == 1 && (mask == 0xffffffffffffffff || mask == 0xffffffff)) = true
-  · simp only [hinc, ↓reduceIte] at hstep
+  · rw [if_true_eq hinc] at hstep
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq] at hinc; obtain ⟨rfl, hm⟩ := hinc
-    cases hva : st.slots.getD a.toNat .unk with
-    | init idx =>
-      simp only [hva] at hstep
-      have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hva]; intro h; cases h)
-      have hA := hinv.sem a haLt; rw [hva] at hA
-      have hstepEq : (getSlotD hi0 idx + 1) &&& mask =
-          stepMemIdx (mask == 0xffffffff) (getSlotD hi0 idx) := by
-        rcases hm with rfl | rfl
-        · unfold stepMemIdx; rw [u64_and_all1]; rfl
-        · rfl
-      refine memSoaSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨hA.1, hstepEq⟩
-        ⟨slotOk_of_lt hnsHi (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1,
-          slotOk_of_lt hnsHi haLt⟩ (fun _ _ hhi' => by
-          dsimp only [vmStep0, VM.stepSafeAux]
-          rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hA.2])
-    | _ => simp [hva] at hstep
-  simp only [Bool.eq_false_iff.mpr hinc, Bool.false_eq_true, ↓reduceIte] at hstep
-  by_cases hm64 : (mask == 0xffffffffffffffff) = true; rotate_left; · simp [hm64] at hstep
-  simp only [hm64, ↓reduceIte] at hstep; have hmEq := beq_iff_eq.mp hm64
-  cases hva : st.slots.getD a.toNat .unk with
-  | ptrAddr w idx addr =>
-    simp only [hva] at hstep
+    cases hva : st.slots.getD a.toNat .unk <;>
+      (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+    rename_i idx
     have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hva]; intro h; cases h)
     have hA := hinv.sem a haLt; rw [hva] at hA
-    refine memSoaSymInv_reg_step (v := getSlotD hi a + imm) hns hhi0 hpc hcode rfl hinv hstep
-      ⟨hA.1, hA.2.1, hA.2.2.1, by
-        rw [hA.2.2.2]; unfold evalAddrSlotD evalMemAddr; simp [UInt64.add_assoc]⟩
+    have hstepEq : (getSlotD hi0 idx + 1) &&& mask =
+        stepMemIdx (mask == 0xffffffff) (getSlotD hi0 idx) := by
+      rcases hm with rfl | rfl
+      · unfold stepMemIdx; rw [u64_and_all1]; rfl
+      · rfl
+    refine memSoaSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep ⟨hA.1, hstepEq⟩
       ⟨slotOk_of_lt hnsHi (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1,
         slotOk_of_lt hnsHi haLt⟩ (fun _ _ hhi' => by
         dsimp only [vmStep0, VM.stepSafeAux]
-        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hmEq, u64_and_all1])
-  | _ => simp [hva] at hstep
-
+        rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hA.2])
+  rw [if_false_eq hinc] at hstep
+  by_cases hm64 : (mask == 0xffffffffffffffff) = true; rotate_left
+  · rw [if_false_eq hm64] at hstep; cases hstep
+  rw [if_true_eq hm64] at hstep; have hmEq := beq_iff_eq.mp hm64
+  cases hva : st.slots.getD a.toNat .unk <;>
+    (try rw [hva] at hstep; unfold_op at hstep; try (cases hstep; done))
+  rename_i w idx addr
+  have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hva]; intro h; cases h)
+  have hA := hinv.sem a haLt; rw [hva] at hA
+  refine memSoaSymInv_reg_step (v := getSlotD hi a + imm) hns hhi0 hpc hcode rfl hinv hstep
+    ⟨hA.1, hA.2.1, hA.2.2.1, by
+      rw [hA.2.2.2]; unfold evalAddrSlotD evalMemAddr; simp [UInt64.add_assoc]⟩
+    ⟨slotOk_of_lt hnsHi (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1,
+      slotOk_of_lt hnsHi haLt⟩ (fun _ _ hhi' => by
+      dsimp only [vmStep0, VM.stepSafeAux]
+      rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hmEq, u64_and_all1])
 private def mkLdDisp (w : MemWidth) (d b : Slot) (disp mask : UInt64) : Instr :=
   match w with
   | .w1 => .ld1d d b disp mask
   | .w4 => .ld4d d b disp mask
   | .w8 => .ld8d d b disp mask
-
 private def mkStDisp (w : MemWidth) (v b : Slot) (disp : UInt64) : Instr :=
   match w with
   | .w1 => .st1d v b disp
   | .w4 => .st4d v b disp
   | .w8 => .st8d v b disp
-
 private def mkLdIdx (w : MemWidth) (d b i : Slot) (disp mask : UInt64) : Instr :=
   match w with
   | .w1 => .ld1x d b i disp mask
   | .w4 => .ld4x d b i disp mask
   | .w8 => .ld8x d b i disp mask
-
 private def mkStIdx (w : MemWidth) (v b i : Slot) (disp : UInt64) : Instr :=
   match w with
   | .w1 => .st1x v b i disp
   | .w4 => .st4x v b i disp
   | .w8 => .st8x v b i disp
-
 private theorem ldDisp_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     {w : MemWidth} {d b : Slot} {disp mask : UInt64} {aU : USize}
     (hd : Frame.SlotOk hi d) (hb : Frame.SlotOk hi b)
@@ -915,7 +1024,6 @@ private theorem ldDisp_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
   · rw [ld1_off_congr haEq _ (by omega)]
   · rw [ld4_off_congr haEq _ (by omega)]
   · rw [ld8_off_congr haEq _ (by omega)]
-
 private theorem stDisp_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     {w : MemWidth} {v b : Slot} {disp : UInt64} {aU : USize}
     (hv : Frame.SlotOk hi v) (hb : Frame.SlotOk hi b)
@@ -932,7 +1040,6 @@ private theorem stDisp_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
   · exact st1_off_congr haEq _ (by omega)
   · exact st4_off_congr haEq _ (by omega)
   · exact st8_off_congr haEq _ (by omega)
-
 private theorem ldIdx_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     {w : MemWidth} {d b i : Slot} {disp mask : UInt64} {aU : USize}
     (hd : Frame.SlotOk hi d) (hb : Frame.SlotOk hi b) (hiOk : Frame.SlotOk hi i)
@@ -957,7 +1064,6 @@ private theorem ldIdx_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     refine ⟨⟨hd, hb, hiOk, fun _ _ _ => by dsimp only; rw [haEq]; omega⟩, ?_⟩
     dsimp only [mkLdIdx, vmStep0, VM.stepSafeAux, loadWidthBA]
     rw [ld8_off_congr haEq _ (by omega)]
-
 private theorem stIdx_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     {w : MemWidth} {v b i : Slot} {disp : UInt64} {aU : USize}
     (hv : Frame.SlotOk hi v) (hb : Frame.SlotOk hi b) (hiOk : Frame.SlotOk hi i)
@@ -983,7 +1089,6 @@ private theorem stIdx_vm {P : Prog} {pc : USize} {hi mem : ByteArray}
     dsimp only [mkStIdx, vmStep0, VM.stepSafeAux, storeWidthBA]
     simp only [Bool.false_eq_true, ↓reduceDIte]
     rw [getSlotD_eq hv hhi]; congr 1; exact st8_off_congr haEq _ (by omega)
-
 private theorem stepMemSoaSym_exec {P : Prog} {ns k n : Nat} {sIdx dstIdx : Slot}
     {pc : USize} {ins : Instr} {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
     {ctx : SoaIterCtx ns k n sIdx dstIdx hi0 mem0 hmem0}
@@ -1171,33 +1276,32 @@ private theorem stepMemSoaSym_exec {P : Prog} {ns k n : Nat} {sIdx dstIdx : Slot
       (by simpa [Array.getD, ha] using hinv.sem a haLt) hok (fun _ hmem' hhi' => hvmEq hmem' hhi')
   cases ins
   case mov d a =>
-    unfold stepMemSoaSym at hstep
+    unfold_op at hstep
     exact hcopy d a rfl (fun hd ha => ⟨⟨hd, ha⟩, fun _ hhi' => by
       dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq ha hhi']⟩) hstep
   case zext d a =>
-    unfold stepMemSoaSym at hstep
+    unfold_op at hstep
     exact hcopy d a rfl (fun hd ha => ⟨⟨hd, ha⟩, fun _ hhi' => by
       dsimp only [vmStep0, VM.stepSafeAux]; rw [getSlotD_eq ha hhi']⟩) hstep
   case movI d imm =>
-    unfold stepMemSoaSym at hstep
+    unfold_op at hstep
     exact memSoaSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep rfl
       (slotOk_of_lt hnsHi (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1) (fun _ _ _ => rfl)
   case trunc d a mask =>
-    unfold stepMemSoaSym at hstep; dsimp only at hstep
-    cases hv : st.slots.getD a.toNat .unk with
-    | const _ =>
-      simp only [hv] at hstep
-      have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hv]; intro h; cases h)
+    unfold_op at hstep
+    cases hv : st.slots.getD a.toNat .unk <;>
+      (try rw [hv] at hstep; unfold_op at hstep; try (cases hstep; done))
+    · have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hv]; intro h; cases h)
       have hA := hinv.sem a haLt; rw [hv] at hA
       exact memSoaSymInv_reg_step hns hhi0 hpc hcode rfl hinv hstep rfl
         ⟨slotOk_of_lt hnsHi (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1,
           slotOk_of_lt hnsHi haLt⟩ (fun _ _ hhi' => by
           dsimp only [vmStep0, VM.stepSafeAux]
           rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hA])
-    | loaded lid w src =>
-      simp only [hv] at hstep
-      by_cases hm : (mask == w.loadMask) = true; rotate_left; · simp [hm] at hstep
-      simp only [hm, ↓reduceIte] at hstep
+    · rename_i lid w src
+      by_cases hm : (mask == w.loadMask) = true; rotate_left
+      · rw [if_false_eq hm] at hstep; cases hstep
+      rw [if_true_eq hm] at hstep
       have haLt : a.toNat < ns := hinv.slotsSz ▸ soaGetD_ne_unk_lt (by rw [hv]; intro h; cases h)
       have hA := hinv.sem a haLt; rw [hv] at hA
       have hdLt := (soaSetSlot_props ⟨hinv.slotsSz, hinv.wrSz⟩ hstep).1
@@ -1206,11 +1310,11 @@ private theorem stepMemSoaSym_exec {P : Prog} {ns k n : Nat} {sIdx dstIdx : Slot
           dsimp only [vmStep0, VM.stepSafeAux]
           rw [← getSlotD_eq (slotOk_of_lt hnsHi haLt) hhi', hA.2, beq_iff_eq.mp hm,
             loadWidthBA_mask])
-    | _ => simp [hv] at hstep
   case shlI d a amt mask =>
-    unfold stepMemSoaSym at hstep; dsimp only at hstep
-    by_cases hm : (mask == 0xffffffffffffffff) = true; rotate_left; · simp [hm] at hstep
-    simp only [hm, ↓reduceIte] at hstep; have hmEq := beq_iff_eq.mp hm
+    unfold_op at hstep
+    by_cases hm : (mask == 0xffffffffffffffff) = true; rotate_left
+    · rw [if_false_eq hm] at hstep; cases hstep
+    rw [if_true_eq hm] at hstep; dsimp only at hstep; have hmEq := beq_iff_eq.mp hm
     have hmk : ∀ hd ha hm' hhi',
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (.shlI d a amt mask),
           vmStep0 P pc hi mem hm' hhi' (.shlI d a amt mask) hins =
@@ -1219,19 +1323,22 @@ private theorem stepMemSoaSym_exec {P : Prog} {ns k n : Nat} {sIdx dstIdx : Slot
       fun hd ha _ hhi' => ⟨⟨hd, ha⟩, by
         dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi', hmEq, u64_and_all1]⟩
     by_cases h2 : (amt == 2) = true
-    · simp only [h2, ↓reduceIte] at hstep
+    · rw [if_true_eq h2] at hstep
       exact exec_soa_scale_step (w := .w4) hns hhi0 hpc hcode hinv hmk
         (by rw [beq_iff_eq.mp h2]; rfl) rfl
-        (by cases hva : st.slots.getD a.toNat .unk <;> simp only [hva] at hstep ⊢ <;> exact hstep)
-    by_cases h3 : (amt == 3) = true; rotate_left; · simp [h2, h3] at hstep
-    simp only [h2, h3, Bool.false_eq_true, ↓reduceIte] at hstep
+        (by cases hva : st.slots.getD a.toNat .unk <;> (rw [hva] at hstep; exact hstep))
+    rw [if_false_eq h2] at hstep
+    by_cases h3 : (amt == 3) = true; rotate_left
+    · rw [if_false_eq h3] at hstep; cases hstep
+    rw [if_true_eq h3] at hstep
     exact exec_soa_scale_step (w := .w8) hns hhi0 hpc hcode hinv hmk
       (by rw [beq_iff_eq.mp h3]; rfl) rfl
-      (by cases hva : st.slots.getD a.toNat .unk <;> simp only [hva] at hstep ⊢ <;> exact hstep)
+      (by cases hva : st.slots.getD a.toNat .unk <;> (rw [hva] at hstep; exact hstep))
   case mulI d a imm mask =>
-    unfold stepMemSoaSym at hstep; dsimp only at hstep
-    by_cases hm : (mask == 0xffffffffffffffff) = true; rotate_left; · simp [hm] at hstep
-    simp only [hm, ↓reduceIte] at hstep; have hmEq := beq_iff_eq.mp hm
+    unfold_op at hstep
+    by_cases hm : (mask == 0xffffffffffffffff) = true; rotate_left
+    · rw [if_false_eq hm] at hstep; cases hstep
+    rw [if_true_eq hm] at hstep; dsimp only at hstep; have hmEq := beq_iff_eq.mp hm
     have hmk : ∀ hd ha hm' hhi',
         ∃ hins : VM.InstrSafe P ⟨pc, hi, mem, [], 0⟩ (.mulI d a imm mask),
           vmStep0 P pc hi mem hm' hhi' (.mulI d a imm mask) hins =
@@ -1239,43 +1346,44 @@ private theorem stepMemSoaSym_exec {P : Prog} {ns k n : Nat} {sIdx dstIdx : Slot
       fun hd ha _ hhi' => ⟨⟨hd, ha⟩, by
         dsimp only [vmStep0, VM.stepSafeAux]; rw [← getSlotD_eq ha hhi', hmEq, u64_and_all1]⟩
     by_cases h4 : (imm == 4) = true
-    · simp only [h4, ↓reduceIte] at hstep
+    · rw [if_true_eq h4] at hstep
       exact exec_soa_scale_step (w := .w4) hns hhi0 hpc hcode hinv hmk
         (by rw [beq_iff_eq.mp h4, u64_mul4_eq_shl2]; rfl) rfl
-        (by cases hva : st.slots.getD a.toNat .unk <;> simp only [hva] at hstep ⊢ <;> exact hstep)
-    by_cases h8 : (imm == 8) = true; rotate_left; · simp [h4, h8] at hstep
-    simp only [h4, h8, Bool.false_eq_true, ↓reduceIte] at hstep
+        (by cases hva : st.slots.getD a.toNat .unk <;> (rw [hva] at hstep; exact hstep))
+    rw [if_false_eq h4] at hstep
+    by_cases h8 : (imm == 8) = true; rotate_left
+    · rw [if_false_eq h8] at hstep; cases hstep
+    rw [if_true_eq h8] at hstep
     exact exec_soa_scale_step (w := .w8) hns hhi0 hpc hcode hinv hmk
       (by rw [beq_iff_eq.mp h8, u64_mul8_eq_shl3]; rfl) rfl
-      (by cases hva : st.slots.getD a.toNat .unk <;> simp only [hva] at hstep ⊢ <;> exact hstep)
+      (by cases hva : st.slots.getD a.toNat .unk <;> (rw [hva] at hstep; exact hstep))
   case addM d a b mask => exact exec_soa_addM_step hns hhi0 hpc hcode hinv hstep
   case addI d a imm mask => exact exec_soa_addI_step hns hhi0 hpc hcode hinv hstep
-  case ld1 d a mask => unfold stepMemSoaSym at hstep; exact doLdPtr .w1 d a mask rfl hstep
-  case ld4 d a mask => unfold stepMemSoaSym at hstep; exact doLdPtr .w4 d a mask rfl hstep
-  case ld8 d a mask => unfold stepMemSoaSym at hstep; exact doLdPtr .w8 d a mask rfl hstep
+  case ld1 d a mask => unfold_op at hstep; exact doLdPtr .w1 d a mask rfl hstep
+  case ld4 d a mask => unfold_op at hstep; exact doLdPtr .w4 d a mask rfl hstep
+  case ld8 d a mask => unfold_op at hstep; exact doLdPtr .w8 d a mask rfl hstep
   case ld1d d b disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdDisp .w1 d b disp mask rfl hstep
+    unfold_op at hstep; exact doLdDisp .w1 d b disp mask rfl hstep
   case ld4d d b disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdDisp .w4 d b disp mask rfl hstep
+    unfold_op at hstep; exact doLdDisp .w4 d b disp mask rfl hstep
   case ld8d d b disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdDisp .w8 d b disp mask rfl hstep
+    unfold_op at hstep; exact doLdDisp .w8 d b disp mask rfl hstep
   case ld1x d b i disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdIdx .w1 d b i disp mask rfl hstep
+    unfold_op at hstep; exact doLdIdx .w1 d b i disp mask rfl hstep
   case ld4x d b i disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdIdx .w4 d b i disp mask rfl hstep
+    unfold_op at hstep; exact doLdIdx .w4 d b i disp mask rfl hstep
   case ld8x d b i disp mask =>
-    unfold stepMemSoaSym at hstep; exact doLdIdx .w8 d b i disp mask rfl hstep
-  case st1 v a => unfold stepMemSoaSym at hstep; exact doStPtr .w1 v a rfl hstep
-  case st4 v a => unfold stepMemSoaSym at hstep; exact doStPtr .w4 v a rfl hstep
-  case st8 v a => unfold stepMemSoaSym at hstep; exact doStPtr .w8 v a rfl hstep
-  case st1d v b disp => unfold stepMemSoaSym at hstep; exact doStDisp .w1 v b disp rfl hstep
-  case st4d v b disp => unfold stepMemSoaSym at hstep; exact doStDisp .w4 v b disp rfl hstep
-  case st8d v b disp => unfold stepMemSoaSym at hstep; exact doStDisp .w8 v b disp rfl hstep
-  case st1x v b i disp => unfold stepMemSoaSym at hstep; exact doStIdx .w1 v b i disp rfl hstep
-  case st4x v b i disp => unfold stepMemSoaSym at hstep; exact doStIdx .w4 v b i disp rfl hstep
-  case st8x v b i disp => unfold stepMemSoaSym at hstep; exact doStIdx .w8 v b i disp rfl hstep
-  all_goals simp [stepMemSoaSym] at hstep
-
+    unfold_op at hstep; exact doLdIdx .w8 d b i disp mask rfl hstep
+  case st1 v a => unfold_op at hstep; exact doStPtr .w1 v a rfl hstep
+  case st4 v a => unfold_op at hstep; exact doStPtr .w4 v a rfl hstep
+  case st8 v a => unfold_op at hstep; exact doStPtr .w8 v a rfl hstep
+  case st1d v b disp => unfold_op at hstep; exact doStDisp .w1 v b disp rfl hstep
+  case st4d v b disp => unfold_op at hstep; exact doStDisp .w4 v b disp rfl hstep
+  case st8d v b disp => unfold_op at hstep; exact doStDisp .w8 v b disp rfl hstep
+  case st1x v b i disp => unfold_op at hstep; exact doStIdx .w1 v b i disp rfl hstep
+  case st4x v b i disp => unfold_op at hstep; exact doStIdx .w4 v b i disp rfl hstep
+  case st8x v b i disp => unfold_op at hstep; exact doStIdx .w8 v b i disp rfl hstep
+  all_goals exact opt_none_ne_some hstep
 private theorem evalMemSoaBody_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {ns k n stopOff fuel cur : Nat} {sIdx dstIdx : Slot} {stopAtExact : Bool}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -1299,65 +1407,71 @@ private theorem evalMemSoaBody_exec {P : Prog} {fn : FnInfo} {slice : Array Inst
           LocalSteps P pc hi mem pcEnd hiEnd memEnd) ∧
         MemSoaSymInv ctx stEnd hiEnd memEnd := by
   induction fuel generalizing cur st hi mem with
-  | zero => simp [evalMemSoaBody] at heval
+  | zero => cases heval
   | succ f ih =>
-    intro pc hpcEq; unfold evalMemSoaBody at heval; split at heval
+    intro pc hpcEq; rw [evalMemSoaBody_step_eq] at heval; split at heval
     · rename_i hstop; simp only [Option.some.injEq] at heval; subst heval
       simp only [Bool.and_eq_true, beq_iff_eq] at hstop
       exact ⟨pc, hi, mem, by rw [hpcEq, hstop.2], Or.inl ⟨rfl, rfl, rfl, rfl⟩, hinv⟩
     split at heval; · cases heval
-    split at heval
-    · cases heval
-    · rename_i tgtPc hget; obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
-      split at heval; rotate_left; · cases heval
-      rename_i hj; simp only [Option.some.injEq] at heval; subst heval
-      simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hj
-      exact ⟨tgtPc.toUSize, hi, mem, by rw [UInt32.toNat_toUSize]; omega,
-        Or.inr (.one hpcLt (hinv.memSz.symm ▸ hmem0) (hinv.hiSz.symm ▸ hhi0) hcodeAt rfl trivial
-          rfl), hinv⟩
-    · rename_i ins _ hget; obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
-      cases hst : stepMemSoaSym sIdx st ins with
-      | none => simp [hst] at heval
-      | some st1 =>
-        simp only [hst] at heval
-        have ht1 := stepMemSoaSym_trace ⟨hinv.slotsSz, hinv.wrSz⟩ hst
-        have htRest := evalMemSoaBody_trace ⟨ht1.slSz, ht1.wrSz⟩ heval
-        obtain ⟨sfxRest, hsfxRest⟩ := htRest.stPref
-        have hsfx1 : ∃ sfx1, ctx.allStreams = st1.streams.toList ++ sfx1 :=
-          ⟨sfxRest, hstreamsEnd.trans hsfxRest⟩
-        obtain ⟨hi1, mem1, hstep1, hinv1⟩ := stepMemSoaSym_exec hns hhi0 hpcLt hcodeAt hinv hst
-          (fun i hi1Lt => by
-            have hiEnd : i < stEnd.loads.size := Nat.lt_of_lt_of_le hi1Lt htRest.ldLe
-            have hE := hldsEnd i hiEnd
-            have hp := htRest.ldProj i hi1Lt
-            obtain ⟨s, hsM, h1, h2⟩ := hE
-            exact ⟨s, hsM, h1.trans hp.1, h2.trans hp.2⟩)
-          (fun di hdi1 => Option.some.inj (hdiEnd.symm.trans (htRest.diPres di hdi1)).symm)
-          hsfx0 hsfx1
-        have hlt1 : pc.toNat + 1 < P.code.size := by
-          cases f with
-          | zero => simp [evalMemSoaBody] at heval
-          | succ _ =>
-            unfold evalMemSoaBody at heval
-            split at heval
-            · rename_i h1; simp only [Bool.and_eq_true, beq_iff_eq] at h1
-              have := (hcode stopOff hstopLt).1; omega
-            split at heval; · cases heval
-            cases hg : slice[cur + 1]? with
-            | none => simp [hg] at heval
-            | some _ =>
-              have := (hcode (cur + 1)
-                (Nat.lt_of_not_ge fun hge => by simp [Array.getElem?_eq_none hge] at hg)).1
-              omega
-        obtain ⟨pcE, hiE, memE, hpcEEq, hsteps2, hinvE⟩ :=
-          ih hinv1 heval hsfx1 (pc + 1) (by rw [pc_add1_toNat hwf hlt1, hpcEq]; omega)
-        refine ⟨pcE, hiE, memE, hpcEEq, Or.inr ?_, hinvE⟩
-        rcases hsteps2 with ⟨rfl, rfl, rfl, _⟩ | hloc2
-        · exact hstep1
-        · exact .trans hstep1 hloc2
-
+    cases hget : slice[cur]? with
+    | none => rw [hget] at heval; cases heval
+    | some ins =>
+      rw [hget] at heval; dsimp only at heval
+      cases hjmp : asSoaJmp? ins with
+      | some tgtPc =>
+        rw [hjmp] at heval; dsimp only at heval
+        have hget' : slice[cur]? = some (.jmp tgtPc) := asSoaJmp?_some hjmp ▸ hget
+        obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget'
+        split at heval; rotate_left; · cases heval
+        rename_i hj; simp only [Option.some.injEq] at heval; subst heval
+        simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hj
+        exact ⟨tgtPc.toUSize, hi, mem, by rw [UInt32.toNat_toUSize]; omega,
+          Or.inr (.one hpcLt (hinv.memSz.symm ▸ hmem0) (hinv.hiSz.symm ▸ hhi0) hcodeAt rfl trivial
+            rfl), hinv⟩
+      | none =>
+        rw [hjmp] at heval; dsimp only at heval
+        obtain ⟨hpcLt, hcodeAt⟩ := code_at_pc hcode hpcEq hget
+        cases hst : stepMemSoaSym sIdx st ins with
+        | none => rw [hst] at heval; cases heval
+        | some st1 =>
+          rw [hst] at heval; dsimp only at heval
+          have ht1 := stepMemSoaSym_trace ⟨hinv.slotsSz, hinv.wrSz⟩ hst
+          have htRest := evalMemSoaBody_trace ⟨ht1.slSz, ht1.wrSz⟩ heval
+          obtain ⟨sfxRest, hsfxRest⟩ := htRest.stPref
+          have hsfx1 : ∃ sfx1, ctx.allStreams = st1.streams.toList ++ sfx1 :=
+            ⟨sfxRest, hstreamsEnd.trans hsfxRest⟩
+          obtain ⟨hi1, mem1, hstep1, hinv1⟩ := stepMemSoaSym_exec hns hhi0 hpcLt hcodeAt hinv hst
+            (fun i hi1Lt => by
+              have hiEnd : i < stEnd.loads.size := Nat.lt_of_lt_of_le hi1Lt htRest.ldLe
+              have hE := hldsEnd i hiEnd
+              have hp := htRest.ldProj i hi1Lt
+              obtain ⟨s, hsM, h1, h2⟩ := hE
+              exact ⟨s, hsM, h1.trans hp.1, h2.trans hp.2⟩)
+            (fun di hdi1 => Option.some.inj (hdiEnd.symm.trans (htRest.diPres di hdi1)).symm)
+            hsfx0 hsfx1
+          have hlt1 : pc.toNat + 1 < P.code.size := by
+            cases f with
+            | zero => cases heval
+            | succ _ =>
+              rw [evalMemSoaBody_step_eq] at heval
+              split at heval
+              · rename_i h1; simp only [Bool.and_eq_true, beq_iff_eq] at h1
+                have := (hcode stopOff hstopLt).1; omega
+              split at heval; · cases heval
+              cases hg : slice[cur + 1]? with
+              | none => rw [hg] at heval; cases heval
+              | some _ =>
+                have := (hcode (cur + 1)
+                  (Nat.lt_of_not_ge fun hge => by simp [Array.getElem?_eq_none hge] at hg)).1
+                omega
+          obtain ⟨pcE, hiE, memE, hpcEEq, hsteps2, hinvE⟩ :=
+            ih hinv1 heval hsfx1 (pc + 1) (by rw [pc_add1_toNat hwf hlt1, hpcEq]; omega)
+          refine ⟨pcE, hiE, memE, hpcEEq, Or.inr ?_, hinvE⟩
+          rcases hsteps2 with ⟨rfl, rfl, rfl, _⟩ | hloc2
+          · exact hstep1
+          · exact .trans hstep1 hloc2
 /-! ## 4. Rotated Latch, Validator Unpacking, and `execMemSoaHi` Unpacking -/
-
 private theorem matchMemSoaRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {ns k n hdr latch : Nat} {linfo : MemRotLatchInfo} {dstIdx : Slot}
     {hi0 hi mem0 mem : ByteArray} {hmem0 : mem0.size < USize.size}
@@ -1407,7 +1521,7 @@ private theorem matchMemSoaRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array
         rw [hag s hs (fun h => hne (Option.some.inj h).symm)]; exact hinv.unwr s hs hunwr
       · rw [hgS]
         by_cases heq : s.toNat = hcSlot.toNat
-        · simp [heq, MemSoaSymValSem]
+        · rw [if_true_eq heq]; trivial
         · simp only [heq, ↓reduceIte]
           rw [hag s hs (fun h => heq (congrArg UInt16.toNat (Option.some.inj h)).symm)]
           exact hinv.sem s hs
@@ -1423,7 +1537,6 @@ private theorem matchMemSoaRotLatch_exec {P : Prog} {fn : FnInfo} {slice : Array
     have hA := hinv.sem linfo.sIdx hsIdx; rw [hinitEq] at hA
     exact memSoaSymInv_setSlot hns hhi0 hinv hsym
       (v := getSlotD hi linfo.sIdx + 1) ⟨hsIdx, by unfold stepMemIdx; simp [hA.2]⟩
-
 /-! ## 4. Unpacking `execMemSoaHi`, Loop Induction, and Public Soundness (`<= std3`) -/
 private def evalOptSlotSoaD (s? : Option Slot) (hi : ByteArray) : UInt64 :=
   match s? with | none => 0 | some s => getSlotD hi s
@@ -1550,7 +1663,7 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
   rename_i hmem
   split at hrun; rotate_left; · cases hrun
   rename_i hsU
-  let hs := soaDescSlotsOkU_props hhi hsU
+  have hs := soaDescSlotsOkU_props hhi hsU
   change execMemSoaHiCore d hi mem hhi hs = .ok () hi' mem' at hrun
   rcases d with ⟨s0, s1, s2?, s3?, sIdx, sDstIdx?, lim, inclusive, idx32, isRotated,
     hdrO, bodyO, exitO⟩
@@ -1565,15 +1678,17 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
       (soaReadLimHi hi hhi lim hs.limOk) inclusive idx32 isRotated with
   | none => rw [htcRaw] at hrun; cases hrun
   | some p =>
-    rcases p with ⟨nU64, iEnd⟩; rw [htcRaw] at hrun; dsimp only at hrun
+    rcases p with ⟨nU64, iEnd⟩; rw [htcRaw] at hrun
+    dsimp (config := { zeta := false }) only at hrun
     have htc : computeTripCount? (getSlotD hi sIdx) (evalLimSlotD lim hi)
         inclusive idx32 isRotated = some (nU64, iEnd) := by
       rw [← hi0Eq, ← hlimEq]; exact htcRaw
     by_cases hn0 : (nU64 == 0) = true
-    · simp only [hn0, ↓reduceIte, KernelLinOut.ok.injEq, true_and] at hrun
-      exact ⟨nU64, iEnd, hmem, hrun.1 ▸ rfl, hrun.2 ▸ rfl, htc,
-        Or.inl ⟨beq_iff_eq.mp hn0, hrun.1.symm, hrun.2.symm⟩⟩
-    simp only [Bool.eq_false_iff.mpr hn0, Bool.false_eq_true, ↓reduceIte] at hrun
+    · rw [if_true_eq hn0] at hrun
+      injection hrun with _ hhiEq hmemEq
+      exact ⟨nU64, iEnd, hmem, hhiEq ▸ rfl, hmemEq ▸ rfl, htc,
+        Or.inl ⟨beq_iff_eq.mp hn0, hhiEq.symm, hmemEq.symm⟩⟩
+    rw [if_false_eq hn0] at hrun
     have hnNe : nU64 ≠ 0 := fun h => hn0 (beq_iff_eq.mpr h)
     let dstIdx0 := soaReadDstIdxHi hi hhi (Frame.get hi sIdx hs.sIdxOk hhi) sDstIdx? hs.sDstOk
     have hdi0Eq : dstIdx0 = getSlotD hi (sDstIdx?.getD sIdx) := by
@@ -1593,20 +1708,20 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
         nU64 s0 hi hhi hs.s0Ok with
     | none => rw [hS0] at hrun; cases hrun
     | some src0 =>
-    rw [hS0] at hrun; dsimp only at hrun
+    rw [hS0] at hrun; dsimp (config := { zeta := false }) only at hrun
     cases hD0 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s0 hi hhi hs.s0Ok with
     | none => rw [hD0] at hrun; cases hrun
     | some dst0 =>
-    rw [hD0] at hrun; dsimp only at hrun
+    rw [hD0] at hrun; dsimp (config := { zeta := false }) only at hrun
     cases hS1 : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi sIdx hs.sIdxOk hhi)
         nU64 s1 hi hhi hs.s1Ok with
     | none => rw [hS1] at hrun; cases hrun
     | some src1 =>
-    rw [hS1] at hrun; dsimp only at hrun
+    rw [hS1] at hrun; dsimp (config := { zeta := false }) only at hrun
     cases hD1 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s1 hi hhi hs.s1Ok with
     | none => rw [hD1] at hrun; cases hrun
     | some dst1 =>
-      rw [hD1] at hrun; dsimp only at hrun
+      rw [hD1] at hrun; dsimp (config := { zeta := false }) only at hrun
       rw [hszEq, hi0Eq] at hS0 hS1; rw [hszEq] at hD0 hD1
       let dCur : MemSoaDesc :=
         ⟨s0, s1, s2?, s3?, sIdx, sDstIdx?, lim, inclusive, idx32, isRotated, hdrO, bodyO, exitO⟩
@@ -1627,17 +1742,17 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
         exact ⟨nU64, iEnd, hmem, soaFinishHi_size hs iEnd dstIdx0 nU64, hmSz, htc,
           Or.inr ⟨hnNe, dstIdx0, todo.map Prod.fst, hdi0Eq, hdi0None, hwrapP, hlen, hval, hrp,
             hbyte, fun hne s => soaFinishHi_getSlotD hs iEnd dstIdx0 nU64 hne s⟩⟩
-      cases s2? <;> cases s3? <;> dsimp only at hrun
+      cases s2? <;> cases s3? <;> dsimp (config := { zeta := false }) only at hrun
       case none.none =>
         split at hrun; rotate_left; · cases hrun
-        rename_i hno; simp only [KernelLinOut.ok.injEq, true_and] at hrun
+        rename_i hno; injection hrun with _ hhiEq hmEq
         unfold soaNoOverlap2U64 at hno; simp only [Bool.and_eq_true] at hno
         have u0 := unpack_one_stream hmem hS0 hD0 hno.1.1
         have u1 := unpack_one_stream hmem hS1 hD1 hno.1.2
         have pd01 := unpack_pair_disj hmem u0.2.2.2.1 u1.2.2.2.1 u0.2.1 u0.1 u1.2.1 u1.1 hno.2
         let r0 : SoaResolved := ⟨s0.width, src0.toNat, dst0.toNat⟩
         let r1 : SoaResolved := ⟨s1.width, src1.toNat, dst1.toNat⟩
-        refine mkOut [(r0, dst0, src0), (r1, dst1, src1)] hrun.1 hrun.2 rfl
+        refine mkOut [(r0, dst0, src0), (r1, dst1, src1)] hhiEq hmEq rfl
           ⟨?_, .cons (fun _ hb => by rcases List.mem_singleton.mp hb with rfl; exact pd01)
             (.cons (fun _ hb => by cases hb) .nil)⟩
           (by intro t ht; simp only [List.mem_cons, List.not_mem_nil, or_false] at ht
@@ -1657,14 +1772,14 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
             nU64 s2 hi hhi hs.s2Ok with
         | none => rw [hS2] at hrun; cases hrun
         | some src2 =>
-        rw [hS2] at hrun; dsimp only at hrun
+        rw [hS2] at hrun; dsimp (config := { zeta := false }) only at hrun
         cases hD2 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs.s2Ok with
         | none => rw [hD2] at hrun; cases hrun
         | some dst2 =>
-          rw [hD2] at hrun; dsimp only at hrun
+          rw [hD2] at hrun; dsimp (config := { zeta := false }) only at hrun
           rw [hszEq, hi0Eq] at hS2; rw [hszEq] at hD2
           split at hrun; rotate_left; · cases hrun
-          rename_i hno; simp only [KernelLinOut.ok.injEq, true_and] at hrun
+          rename_i hno; injection hrun with _ hhiEq hmEq
           unfold soaNoOverlap3U64 soaNoOverlap2U64 at hno; simp only [Bool.and_eq_true] at hno
           rcases hno with ⟨⟨⟨⟨⟨hself0, hself1⟩, hp01⟩, hself2⟩, hp02⟩, hp12⟩
           have u0 := unpack_one_stream hmem hS0 hD0 hself0
@@ -1676,7 +1791,7 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
           let r0 : SoaResolved := ⟨s0.width, src0.toNat, dst0.toNat⟩
           let r1 : SoaResolved := ⟨s1.width, src1.toNat, dst1.toNat⟩
           let r2 : SoaResolved := ⟨s2.width, src2.toNat, dst2.toNat⟩
-          refine mkOut [(r0, dst0, src0), (r1, dst1, src1), (r2, dst2, src2)] hrun.1 hrun.2 rfl
+          refine mkOut [(r0, dst0, src0), (r1, dst1, src1), (r2, dst2, src2)] hhiEq hmEq rfl
             ⟨?_, .cons (fun _ hb => by
                 simp only [List.map, List.mem_cons, List.not_mem_nil, or_false] at hb
                 rcases hb with rfl | rfl; exact pd01; exact pd02)
@@ -1701,23 +1816,23 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
             nU64 s2 hi hhi hs.s2Ok with
         | none => rw [hS2] at hrun; cases hrun
         | some src2 =>
-        rw [hS2] at hrun; dsimp only at hrun
+        rw [hS2] at hrun; dsimp (config := { zeta := false }) only at hrun
         cases hD2 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s2 hi hhi hs.s2Ok with
         | none => rw [hD2] at hrun; cases hrun
         | some dst2 =>
-        rw [hD2] at hrun; dsimp only at hrun
+        rw [hD2] at hrun; dsimp (config := { zeta := false }) only at hrun
         cases hS3 : evalSoaSrcRange mem.usize.toUInt64 (Frame.get hi sIdx hs.sIdxOk hhi)
             nU64 s3 hi hhi hs.s3Ok with
         | none => rw [hS3] at hrun; cases hrun
         | some src3 =>
-        rw [hS3] at hrun; dsimp only at hrun
+        rw [hS3] at hrun; dsimp (config := { zeta := false }) only at hrun
         cases hD3 : evalSoaDstRange mem.usize.toUInt64 dstIdx0 nU64 s3 hi hhi hs.s3Ok with
         | none => rw [hD3] at hrun; cases hrun
         | some dst3 =>
-          rw [hD3] at hrun; dsimp only at hrun
+          rw [hD3] at hrun; dsimp (config := { zeta := false }) only at hrun
           rw [hszEq, hi0Eq] at hS2 hS3; rw [hszEq] at hD2 hD3
           split at hrun; rotate_left; · cases hrun
-          rename_i hno; simp only [KernelLinOut.ok.injEq, true_and] at hrun
+          rename_i hno; injection hrun with _ hhiEq hmEq
           unfold soaNoOverlap4U64 soaNoOverlap3U64 soaNoOverlap2U64 at hno
           simp only [Bool.and_eq_true] at hno
           rcases hno with
@@ -1737,7 +1852,7 @@ private theorem execMemSoaHi_unpack {d : MemSoaDesc} {hi mem hi' mem' : ByteArra
           let r2 : SoaResolved := ⟨s2.width, src2.toNat, dst2.toNat⟩
           let r3 : SoaResolved := ⟨s3.width, src3.toNat, dst3.toNat⟩
           refine mkOut [(r0, dst0, src0), (r1, dst1, src1), (r2, dst2, src2), (r3, dst3, src3)]
-            hrun.1 hrun.2 rfl
+            hhiEq hmEq rfl
             ⟨?_, .cons (fun _ hb => by
                 simp only [List.map, List.mem_cons, List.not_mem_nil, or_false] at hb
                 rcases hb with rfl | rfl | rfl; exact pd01; exact pd02; exact pd03)
@@ -2158,23 +2273,27 @@ private theorem tryMemSoaHeaders_sound {fn : FnInfo} {slice : Array Instr}
       ValidMemSoaDesc fn.numSlots.toNat liveIn hdr hinfo.bodyOff hinfo.exitOff hinfo.sIdx
         hinfo.lim hinfo.inclusive false hinfo.hCmp? stEnd desc := by
   induction cands with
-  | nil => simp [tryMemSoaHeaders] at ht
+  | nil => cases ht
   | cons hinfo rest ih =>
-    unfold tryMemSoaHeaders at ht
+    unfold_op at ht; dsimp only at ht
     cases he : evalMemSoaBody fn.entry.toNat slice hinfo.sIdx hdr false slice.size hinfo.bodyOff
         (initMemSoaSymState fn.numSlots.toNat hinfo.hCmp?) with
     | none =>
-      simp only [he] at ht; obtain ⟨h', st', hm', he', hv'⟩ := ih ht
+      try rw [he] at ht
+      dsimp only at ht; obtain ⟨h', st', hm', he', hv'⟩ := ih ht
       exact ⟨h', st', List.mem_cons_of_mem _ hm', he', hv'⟩
     | some st =>
-      simp only [he] at ht
+      try rw [he] at ht
+      dsimp only at ht
       cases hv : validateMemSoaState fn liveIn hdr hinfo.bodyOff hinfo.exitOff hinfo.sIdx
           hinfo.lim hinfo.inclusive false hinfo.hCmp? st with
       | some d =>
-        simp only [hv, Option.some.injEq] at ht; subst ht
+        try rw [hv] at ht
+        dsimp only at ht; cases Option.some.inj ht
         exact ⟨hinfo, st, List.mem_cons_self, he, validateMemSoaState_props hv⟩
       | none =>
-        simp only [hv] at ht; obtain ⟨h', st', hm', he', hv'⟩ := ih ht
+        try rw [hv] at ht
+        dsimp only at ht; obtain ⟨h', st', hm', he', hv'⟩ := ih ht
         exact ⟨h', st', List.mem_cons_of_mem _ hm', he', hv'⟩
 private theorem checkMemSoaAt_cases {fns : Array FnInfo} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {hdr : Nat} {desc : MemSoaDesc}
@@ -2215,7 +2334,6 @@ private theorem checkMemSoaAt_cases {fns : Array FnInfo} {fn : FnInfo} {slice : 
           simp only [hs] at hchk
           obtain ⟨latch, hm⟩ := findMemRotLatchAux_sound hf
           exact Or.inr ⟨latch, linfo, stBody, stEnd, hm, he, hs, validateMemSoaState_props hchk⟩
-
 /-- Main `LocalSteps` soundness theorem for `checkMemSoaAt` (`<= std3`): whenever `checkMemSoaAt`
 accepts `desc` and `execMemSoaHi` returns `.ok () hi' mem'`, multi-step `LocalSteps` execution of
 the original loop reaches `desc.exitOff` with identical memory `mem'` and `FrameLiveAgree` on all
@@ -2329,7 +2447,6 @@ public theorem checkMemSoaAt_sound {P : Prog} {fn : FnInfo} {slice : Array Instr
           rem0 0 (by omega) pc hi mem (hv.hdrEq ▸ hpc) rfl rfl (by simp) (by simp [hdi0])
           (fun _ _ _ => rfl) (fun j hj => (soaTargetByte_zeros mem j hj rs).symm))
         (hv.exitEq ▸ hv.exitLiveSz) hByte (hSlot hv.dstIdx_ne)
-
 /-- Main Wave-2 `PackedStepRel` soundness theorem for `MemSoaKernel` (`<= std3`). -/
 public theorem checkMemSoaAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
     {slice : Array Instr} {liveIn : Array (Array Bool)} {desc : MemSoaDesc}
@@ -2347,7 +2464,6 @@ public theorem checkMemSoaAt_packedStepRel_sound {P : Prog} {fn : FnInfo}
   obtain ⟨pcEnd, hiEnd, hpcEnd, hloc, hag, hESz, hhi'Sz, hmem'Sz⟩ :=
     checkMemSoaAt_sound hwf hbound hslice hchk hpc hns hrun
   exact ⟨pcEnd, hiEnd, hpcEnd, hloc.toPackedStepRel hbank, hag, hESz, hhi'Sz, hmem'Sz⟩
-
 /-- Direct multi-step `VM.stepSafe` (`VMSafeSteps`) soundness theorem for `MemSoaKernel`
 (`<= std3`). -/
 public theorem checkMemSoaAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
@@ -2366,5 +2482,4 @@ public theorem checkMemSoaAt_vmStepSafe_sound {P : Prog} {fn : FnInfo}
   obtain ⟨pcEnd, hiEnd, hpcEnd, hloc, hag, hESz, hhi'Sz, hmem'Sz⟩ :=
     checkMemSoaAt_sound hwf hbound hslice hchk hpc hns hrun
   exact ⟨pcEnd, hiEnd, hpcEnd, hloc.toVMSafeSteps s.stk s.retCount, hag, hESz, hhi'Sz, hmem'Sz⟩
-
 end LeanQbe.T.FastInterp

@@ -325,6 +325,7 @@ def parseOverloadOp : ParserM OverloadOp := do
     pure .convBool
   else if ← matchSym "==" then pure .eq
   else if ← matchSym "!=" then pure .ne
+  else if ← matchSym "->" then pure .arrow
   else if ← matchSym "<=" then pure .le
   else if ← matchSym ">=" then pure .ge
   else if ← matchSym "<<" then pure .shl
@@ -513,7 +514,10 @@ def checkForbiddenKw (tok : CppTok) (allowDelete : Bool := false) : ParserM Unit
         "compile-time const soundness and FrameCalc read-only guarantees")
     | "dynamic_cast" | "typeid" =>
       failAt s!"C++0 Tier 3 unsupported keyword '{kw}': RTTI is permanently out of scope"
-    | "friend" | "mutable" | "thread_local" | "co_await" | "co_yield" | "co_return" =>
+    | "mutable" =>
+      failAt ("C++0 error: 'mutable' is only valid on non-static data members " ++
+        "inside a class/struct body")
+    | "friend" | "thread_local" | "co_await" | "co_yield" | "co_return" =>
       failAt s!"C++0 unsupported keyword '{kw}' in Tier 1"
     | _ => pure ()
   | _ => pure ()

@@ -1567,6 +1567,14 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz⟩
 
+theorem strausLoopContracts_concrete_stacks (env : MmioEnv 32) :
+    (strausLoopContracts_concrete env).base.memcpyStack = 4 ∧
+    (strausLoopContracts_concrete env).base.subStack = 44 ∧
+    (strausLoopContracts_concrete env).asExtStack = 232 ∧
+    (strausLoopContracts_concrete env).asProjStack = 228 := by
+  exact ⟨curveBaseContracts_concrete_memcpyStack env, curveBaseContracts_concrete_subStack env,
+    rfl, rfl⟩
+
 theorem strausDigitStep_valid {Q P : ExtPoint} (hQ : Q.Valid) (hP : P.Valid) (d : UInt8) :
     (strausDigitStep Q P d).Valid := by
   unfold strausDigitStep; dsimp only

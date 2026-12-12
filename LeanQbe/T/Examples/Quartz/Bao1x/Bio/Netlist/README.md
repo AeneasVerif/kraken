@@ -74,19 +74,39 @@ Checked-in placeholder (tracked in git):
 is wired into [`scripts/preflight.sh`](../../../../../../../scripts/preflight.sh) as step `1d` and
 self-tested by
 [`scripts/test_check_bio_netlist_placeholder.py`](../../../../../../../scripts/test_check_bio_netlist_placeholder.py).
-It fails non-zero unless:
+It fails closed (non-zero, including on any `git cat-file` / missing-object error) across `HEAD`,
+the git index, and commit history (`--base <ref>..HEAD`, defaulting to
+`andreser/experimental/lqbewip..HEAD` / `origin/andreser/experimental/lqbewip..HEAD` /
+`@{upstream}..HEAD`, or `HEAD~20..HEAD` / full reachable `HEAD` on shallow or short histories;
+optional `--all-refs` sweeps tags and all local refs) unless:
 
-1. Both `HEAD` and the git index hold a single-line `< 1024`-byte blob starting with
-   `PLACEHOLDER_REPLACE_ME` at `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v`.
-2. Neither `git ls-files` (index) nor `HEAD` contains any file whose basename is
-   `stdcells_rtl.v`, `mbdff.v`, `oss_replacements.v`, `bio_bdma_netlist_wrapper.v`, or a second
-   `bio_netlist_redacted.v` at any other path.
-3. No tracked file in the index or `HEAD` under `Bio/` or `tier1/Bao1xBioNetlist/` exceeds `1 MiB`
-   (`1,048,576` bytes).
+1. Both `HEAD` and the git index (stage `0`), as well as every historical commit touching the path,
+   hold the exact canonical placeholder at
+   `LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/bio_netlist_redacted.v` with git mode `100644`,
+   exact size `293` bytes, and exact SHA-256
+   `855a0010c096f1bccb28728499fd2ad19fcf001d0ed1b17b00c9ab306faf54ad`.
+2. `Bio/Netlist/` (case-insensitive) obeys an **allowlist**: only exact `bio_netlist_redacted.v`
+   and non-hidden `.lean`/`.md` files (with no forbidden stems or embedded EDA/archive suffixes)
+   are permitted; Verilog/EDA/archive extensions (`.v`, `.sv`, `.vh`, `.svh`, `.vg`, `.vp`,
+   `.vlg`, `.verilog`, `.lib`, `.sdf`, `.sdc`, `.edif`, `.aig`, `.il`, `.rtlil`, `.blif`, `.gz`,
+   `.xz`, `.zst`, `.bz2`, `.zip`, `.tar`, `.7z`, `.lz4`, `.b64`) are also forbidden anywhere under
+   `Bio/` or `tier1/Bao1xBioNetlist/`.
+3. No tracked file anywhere in the repository (outside exact `bio_netlist_redacted.v`) matches any
+   of the five confidential stems (`bio_netlist_redacted`, `stdcells_rtl`, `mbdff`,
+   `oss_replacements`, `bio_bdma_netlist_wrapper`) case-insensitively (including substring matches
+   and leading-dot hidden files).
+4. No tracked blob anywhere in the repository (in index, `HEAD`, or history, checked in both
+   `git rev-list --objects` and `git log -m --root --raw`) matches any of the five pinned
+   confidential `(size, SHA-256)` digests above, and non-`.lean`/non-`.md` blobs under `Bio/`,
+   EDA/archive extensions repo-wide, or newly added/modified/historical blobs are free of
+   confidential BIO netlist/cell content markers (`bio_bdma_I_rbif`, `CM7AAB_DW_640`, `MB4SRLSDF`,
+   `MB2SRLSDF`, `CKLNQD`, etc.) and compressed archive payloads.
+5. No tracked file under `Bio/` or `tier1/Bao1xBioNetlist/` (case-insensitive) exceeds `1 MiB`
+   (`1,048,576` bytes) or uses a non-regular git mode (`120000` symlink, `160000` gitlink).
 
-If only the working-tree copy of `bio_netlist_redacted.v` differs from the index, the script prints
-a warning to `stderr` (reminding the user not to stage it and recommending
-`BAOCHIP_BIO_NETLIST_DIR`) without failing.
+If only the working-tree copy of `bio_netlist_redacted.v` differs from the index (or is a symlink
+or missing), the script prints a warning to `stderr` (reminding the user not to stage it and
+recommending `BAOCHIP_BIO_NETLIST_DIR`) without failing.
 
 ## Recorded parser and loader rejection messages
 
