@@ -97,6 +97,139 @@ private theorem arr_ensure_fast_ok {rt a : BitVec 64} {st : RtC0State} {arrObj :
   exact hPost a st childObjs m (haddr ▸ hcanon.1) (haddr ▸ hcanon.2.1)
     (RtC0State.PreservesMeta.refl st) (Nat.le_refl _) (fun _ _ => rfl) hout hm'
 
+private theorem arr_ensure_loop_init_mem {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
+    {childObjs : List LcnfObj} {newCap : Nat} {R : Mem 64 → Prop} {m1 : Mem 64}
+    (hm1 : (rtC0Inv rt st1 ⋆ cell64 r arrHeaderWord ⋆
+      cell64 (r + 8#64) (BitVec.ofNat 64 arrObj.fields.length) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆ region (r + 24#64) (8 * newCap) ⋆
+      (lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R)) m1) :
+    (array64 (r + 24#64) (arrObj.fields.take 0) ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * 0)) (8 * (newCap - 0)) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 arrObj.fields.length) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R) m1 := by
+  simp only [List.take_zero, array64_nil, emp_sep, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
+  exact sep_cast hm1 (by ac_rfl)
+
+private theorem arr_ensure_step_focus_arr {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
+    {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
+    (hmLoop : (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R) mL) :
+    (lcnfObjMem arrObj ⋆ (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfHeap curChilds ⋆ R)) mL :=
+  sep_cast hmLoop (by ac_rfl)
+
+private theorem arr_ensure_step_focus_reg {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
+    {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
+    (hmLoop : (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R) mL) :
+    (region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
+      (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
+  sep_cast hmLoop (by ac_rfl)
+
+private theorem arr_ensure_step_slot_cast {r rt wSlot : BitVec 64} {st1 : RtC0State}
+    {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
+    {mL : Mem 64}
+    (hmSlot0 : ((cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+        region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8)) ⋆
+      (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL) :
+    (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+      (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+      array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
+  sep_cast hmSlot0 (by ac_rfl)
+
+private theorem arr_ensure_step_store_finish {r rt : BitVec 64} {st1 : RtC0State}
+    {arrObj : LcnfObj} {curChildsNext : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
+    {mEnd : Mem 64} (hlt : i < arrObj.fields.length) (hlenLe : arrObj.fields.length ≤ newCap)
+    (hcapMax : newCap ≤ arrMaxCap)
+    (hmEnd : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) arrObj.fields[i] ⋆
+      (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+        (array64 (r + 24#64) (arrObj.fields.take i) ⋆
+          (cell64 r arrHeaderWord ⋆
+            (cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+              (cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+                (rtC0Inv rt st1 ⋆ (lcnfObjMem arrObj ⋆ (lcnfHeap curChildsNext ⋆ R))))))))) mEnd) :
+    (array64 (r + 24#64) (arrObj.fields.take (i + 1)) ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * (i + 1))) (8 * (newCap - (i + 1))) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChildsNext ⋆ R) mEnd := by
+  have hi64 : i < 2 ^ 64 := by unfold arrMaxCap at hcapMax; omega
+  have hregAddr' : r + 24#64 + BitVec.ofNat 64 (8 * (i + 1)) =
+      r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64 := by bv_omega
+  have hregSz' : 8 * (newCap - (i + 1)) = 8 * (newCap - i) - 8 := by omega
+  have htake : arrObj.fields.take (i + 1) = arrObj.fields.take i ++ [arrObj.fields[i]] :=
+    List.take_succ_eq_append_getElem hlt
+  have hlenP : (arrObj.fields.take i).length = i := by simp [List.length_take]; omega
+  have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) [arrObj.fields[i]] =
+      cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) arrObj.fields[i] := by
+    simp [array64, sep_emp]
+  rw [htake, array64_append, hlenP, hs1, hregAddr', hregSz']
+  exact sep_cast hmEnd (by ac_rfl)
+
+private theorem arr_ensure_inc_focus {r rt wSlot : BitVec 64} {st1 : RtC0State}
+    {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap j : Nat} {R : Mem 64 → Prop}
+    {mL : Mem 64} (hjCur : j < curChilds.length)
+    (hmSlot : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+      (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+      array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL) :
+    (lcnfObjMem curChilds[j] ⋆ (lcnfHeap (curChilds.eraseIdx j) ⋆
+      cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+      array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ R)) mL := by
+  have hf := lcnfHeap_focus curChilds hjCur
+  rw [← lcnfHeap_eraseIdx curChilds] at hf
+  rw [hf] at hmSlot
+  exact sep_cast hmSlot (by ac_rfl)
+
+private theorem arr_ensure_inc_unfocus {r rt wSlot : BitVec 64} {st1 : RtC0State}
+    {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap j : Nat} {R : Mem 64 → Prop}
+    {m3 : Mem 64} (hjCur : j < curChilds.length)
+    (hm3 : (lcnfObjMem (curChilds[j].withRc (incRcVal curChilds[j].rc)) ⋆
+      (lcnfHeap (curChilds.eraseIdx j) ⋆
+      cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+      array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ R)) m3) :
+    (lcnfHeap (curChilds.set j (curChilds[j].withRc (incRcVal curChilds[j].rc))) ⋆
+      (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
+      region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64) (8 * (newCap - i) - 8) ⋆
+      array64 (r + 24#64) (arrObj.fields.take i) ⋆
+      cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
+      cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
+      rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ R)) m3 := by
+  have hfn := lcnfHeap_focus (curChilds.set j (curChilds[j].withRc (incRcVal curChilds[j].rc)))
+    (show j < (curChilds.set j _).length from by rw [List.length_set]; exact hjCur)
+  rw [← lcnfHeap_eraseIdx _, List.getElem_set_self, eraseIdx_set_eq_self] at hfn
+  rw [hfn]
+  exact sep_cast hm3 (by ac_rfl)
+
 /-- `Γ`-parametric WP soundness proof for `r2_ensure_excl_array` against
 `r2EnsureExclArraySpec`. -/
 public theorem r2_ensure_excl_array_wp (Γ : Env)
@@ -177,59 +310,34 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                 fsteps
                 tactic =>
                   refine ⟨0, Nat.zero_le n, rfl, ?_⟩
-                  dsimp only [curChilds]
+                  dsimp only [curChilds, newCap, n] at hm1 ⊢
                   by_cases hrc1 : arrObj.rc = 1#32
-                  · simp only [hrc1, ↓reduceIte, List.take_zero, array64_nil, emp_sep,
-                      Nat.mul_zero, Nat.sub_zero]
-                    rw [show r + 24#64 + 0#64 = r + 24#64 by simp]
-                    dsimp only [newCap] at *; exact sep_cast hm1 (by ac_rfl)
-                  · simp only [hrc1, ↓reduceIte, List.take_zero, array64_nil, emp_sep,
-                      Nat.mul_zero, Nat.sub_zero]
-                    rw [incChildrenObjs_nil childObjs hwfChild,
-                      show r + 24#64 + 0#64 = r + 24#64 by simp]
-                    dsimp only [newCap] at *; exact sep_cast hm1 (by ac_rfl)
+                  · simp only [hrc1, ↓reduceIte]
+                    exact arr_ensure_loop_init_mem hm1
+                  · simp only [hrc1, ↓reduceIte]
+                    rw [List.take_zero, incChildrenObjs_nil childObjs hwfChild]
+                    exact arr_ensure_loop_init_mem hm1
             · intro _J ⟨iv, ⟨⟩⟩ mL ⟨i, hle, hiv, hmLoop⟩ hRec
               subst hiv
               have hi64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hle (by omega)
               have hiTo : (BitVec.ofNat 64 i).toNat = i := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi64]
-              dsimp [Blocks.get]
+              dsimp only [Blocks.get_here]
               sym =>
                 fsteps_nogrp
                 · tactic =>
                     have hcLt : i % 2 ^ 64 < arrObj.fields.length % 2 ^ 64 := by assumption
                     have hlt : i < n := by rwa [Nat.mod_eq_of_lt hi64, hlenMod] at hcLt
-                    have hmArrMid : (lcnfObjMem arrObj ⋆
-                        (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-                          region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-                          cell64 r arrHeaderWord ⋆
-                          cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-                          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-                          rtC0Inv rt st1 ⋆ lcnfHeap (curChilds i) ⋆ R)) mL :=
-                      sep_cast hmLoop (by ac_rfl)
+                    have hmArrMid := arr_ensure_step_focus_arr hmLoop
                     have hloadElem := arr_load_elem_mid hcanon (by rw [hiTo]; exact hlt) hmArrMid
                     simp only [hiTo] at hloadElem
                     let elem := arrObj.fields[i]
-                    have hmReg : (region (r + 24#64 + BitVec.ofNat 64 (8 * i)) (8 * (newCap - i)) ⋆
-                        (array64 (r + 24#64) (arrObj.fields.take i) ⋆
-                          cell64 r arrHeaderWord ⋆
-                          cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-                          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-                          rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆
-                          lcnfHeap (curChilds i) ⋆ R)) mL := sep_cast hmLoop (by ac_rfl)
+                    have hmReg := arr_ensure_step_focus_reg hmLoop
                     have hn8 : 8 ≤ 8 * (newCap - i) := by omega
                     have hfit8 : 8 * (newCap - i) ≤ 2 ^ 64 := by
                       unfold arrMaxCap at hcapMax; omega
                     obtain ⟨wSlot, hmSlot0⟩ := region_pop_cell64 hn8 hfit8 hmReg
-                    have hmSlot : (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
-                        (region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64)
-                            (8 * (newCap - i) - 8) ⋆
-                          array64 (r + 24#64) (arrObj.fields.take i) ⋆
-                          cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-                          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-                          rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆
-                          lcnfHeap (curChilds i) ⋆ R)) mL :=
-                      sep_cast hmSlot0 (by ac_rfl)
+                    have hmSlot := arr_ensure_step_slot_cast hmSlot0
                     sym =>
                       fsteps_nogrp
                       tactic =>
@@ -246,29 +354,19 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                 rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆
                                 lcnfHeap (curChilds (i + 1)) ⋆ R)) m3)
                           (fun _ ⟨⟩ m3 hm3 => by
-                            have hregAddr' : r + 24#64 + BitVec.ofNat 64 (8 * (i + 1)) =
-                                r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64 := by bv_omega
-                            have hregSz' : 8 * (newCap - (i + 1)) = 8 * (newCap - i) - 8 := by omega
                             have hbvAdd : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
                               bv_omega
-                            have htake : arrObj.fields.take (i + 1) =
-                                arrObj.fields.take i ++ [elem] :=
-                              List.take_succ_eq_append_getElem hlt
-                            have hlenP : (arrObj.fields.take i).length = i := by
-                              simp [List.length_take]; omega
-                            have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) [elem] =
-                                cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) elem := by
-                              simp [array64, sep_emp]
+                            have hbvTo : (BitVec.ofNat 64 i + 1).toNat = i + 1 := by
+                              change (BitVec.ofNat 64 i + 1#64).toNat = i + 1
+                              rw [hbvAdd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
                             sym =>
                               fsteps
                               all_goals tactic =>
                                 first
-                                | (rw [hbvAdd, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                                     hiTo]
-                                   omega)
-                                | (refine ⟨i + 1, hlt, hbvAdd, ?_⟩
-                                   rw [htake, array64_append, hlenP, hs1, hregAddr', hregSz']
-                                   framecalc))
+                                | (rw [hbvTo, hiTo]; omega)
+                                | (rename_i mEnd hmEnd
+                                   exact ⟨i + 1, hlt, hbvAdd,
+                                     arr_ensure_step_store_finish hlt hlenLe hcapMax hmEnd⟩))
                           (fun Jinc hJinc => by
                             sym =>
                               fsteps
@@ -311,20 +409,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                       simp only [hcurNe1]
                                       exact incChildrenObjs_wf hwfChild hbound i _
                                         (List.getElem_mem hjInc)
-                                    have hmInc : (lcnfObjMem (curChilds i)[j] ⋆
-                                        (lcnfHeap ((curChilds i).eraseIdx j) ⋆
-                                          cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
-                                          region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64)
-                                            (8 * (newCap - i) - 8) ⋆
-                                          array64 (r + 24#64) (arrObj.fields.take i) ⋆
-                                          cell64 r arrHeaderWord ⋆
-                                          cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-                                          cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-                                          rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ R)) mL := by
-                                      have hf := lcnfHeap_focus (curChilds i) hjCur
-                                      rw [← lcnfHeap_eraseIdx (curChilds i)] at hf
-                                      rw [hf] at hmSlot
-                                      exact sep_cast hmSlot (by ac_rfl)
+                                    have hmInc := arr_ensure_inc_focus hjCur hmSlot
                                     have hnodup : (childObjs.map LcnfObj.addr).Nodup := by
                                       have hcf : (lcnfHeap childObjs ⋆
                                           (rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ R)) _ :=
@@ -341,26 +426,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                           simp only [hcurNe1, hnextNe1]
                                           exact incChildrenObjs_step_hit hwfChild hnodup hbound
                                             hlt hjLen (hjEq ▸ hyAddr)
-                                        have hm3' : (lcnfHeap ((curChilds i).set j
-                                              ((curChilds i)[j].withRc
-                                                (incRcVal (curChilds i)[j].rc))) ⋆
-                                            (cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) wSlot ⋆
-                                              region (r + 24#64 + BitVec.ofNat 64 (8 * i) + 8#64)
-                                                (8 * (newCap - i) - 8) ⋆
-                                              array64 (r + 24#64) (arrObj.fields.take i) ⋆
-                                              cell64 r arrHeaderWord ⋆
-                                              cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
-                                              cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
-                                              rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ R)) m3 := by
-                                          have hfn := lcnfHeap_focus ((curChilds i).set j
-                                              ((curChilds i)[j].withRc
-                                                (incRcVal (curChilds i)[j].rc)))
-                                            (show j < ((curChilds i).set j _).length from by
-                                              rw [List.length_set]; exact hjCur)
-                                          rw [← lcnfHeap_eraseIdx _] at hfn
-                                          rw [List.getElem_set_self, eraseIdx_set_eq_self] at hfn
-                                          rw [hfn]
-                                          exact sep_cast hm3 (by ac_rfl)
+                                        have hm3' := arr_ensure_inc_unfocus hjCur hm3
                                         rw [hset] at hm3'
                                         exact sep_cast hm3' (by ac_rfl)
                               · tactic =>

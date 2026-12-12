@@ -32,7 +32,7 @@ open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 
-public theorem ArrCanon.cap_lt_64 {o : LcnfObj} (h : ArrCanon o) : o.cap < 2 ^ 64 := by
+private theorem ArrCanon.cap_lt_64 {o : LcnfObj} (h : ArrCanon o) : o.cap < 2 ^ 64 := by
   have := h.2.2.2.2.2.2.2
   unfold arrMaxCap at this
   omega
@@ -68,7 +68,7 @@ public theorem arr_allocBytes_fit {cap : BitVec 64} (h : cap.toNat ≤ arrMaxCap
   unfold arrMaxCap at h; unfold arrAllocBytes
   exact ⟨by c0_grind, by omega⟩
 
-public theorem mkArrObj_totalBytes (p : BitVec 64) (rc : BitVec 32) {cap : Nat}
+private theorem mkArrObj_totalBytes (p : BitVec 64) (rc : BitVec 32) {cap : Nat}
     (elems : List (BitVec 64)) : (mkArrObj p rc cap elems).totalBytes = arrAllocBytes cap := by
   unfold LcnfObj.totalBytes mkArrObj arrAllocBytes
   simp [arrayTag]
@@ -161,7 +161,7 @@ public theorem list_set_eq_map_of_nodup {objs : List LcnfObj}
 
 /-! ## 2. Child-RC Increment & COW Heap Closure Helpers -/
 
-public theorem arr_wf_rc_bounds {o : LcnfObj} (hwf : o.Wf) (hrc : 0 < o.rc.toInt) :
+private theorem arr_wf_rc_bounds {o : LcnfObj} (hwf : o.Wf) (hrc : 0 < o.rc.toInt) :
     1 ≤ o.rc.toNat ∧ o.rc.toNat < 2147483648 := by
   have h1 := hwf.2.2.1
   rw [BitVec.toInt_eq_toNat_cond] at hrc h1
@@ -190,7 +190,7 @@ public theorem incChildrenObjs_nil (childObjs : List LcnfObj)
       · simp only [hpos, ↓reduceIte]
     · exact ih (fun z hz => hwf z (List.mem_cons_of_mem y hz))
 
-public theorem arrObj_wf_decNonExclRc {o : LcnfObj} (hwf : o.Wf) (hne1 : o.rc ≠ 1#32) :
+private theorem arrObj_wf_decNonExclRc {o : LcnfObj} (hwf : o.Wf) (hne1 : o.rc ≠ 1#32) :
     (o.withRc (decNonExclRc o.rc)).Wf := by
   refine RtCommon.lcnfObjWf_withRc hwf ?_
   by_cases hgt : (1 : Int) < o.rc.toInt
@@ -200,14 +200,14 @@ public theorem arrObj_wf_decNonExclRc {o : LcnfObj} (hwf : o.Wf) (hne1 : o.rc �
     rw [BitVec.toInt_eq_toNat_cond, hsub]; split <;> omega
   · simp only [decNonExclRc, hgt, ↓reduceIte]; exact hwf.2.2.1
 
-public theorem count_take_le {α : Type _} [BEq α] (a : α) (xs : List α) (i : Nat) :
+private theorem count_take_le {α : Type _} [BEq α] (a : α) (xs : List α) (i : Nat) :
     List.count a (xs.take i) ≤ List.count a xs := by
   have hsp : xs.take i ++ xs.drop i = xs := List.take_append_drop i xs
   have hcnt := congrArg (List.count a) hsp
   rw [List.count_append] at hcnt
   omega
 
-public theorem count_take_succ_eq {α : Type _} [BEq α] [LawfulBEq α] (a : α) (xs : List α)
+private theorem count_take_succ_eq {α : Type _} [BEq α] [LawfulBEq α] (a : α) (xs : List α)
     {i : Nat} (hi : i < xs.length) :
     List.count a (xs.take (i + 1)) =
       List.count a (xs.take i) + if xs[i] == a then 1 else 0 := by
@@ -328,7 +328,7 @@ public theorem incChildrenObjs_step_hit {fields : List (BitVec 64)} {childObjs :
       rw [count_take_succ_eq childObjs[m].addr fields hi, hbeq]
       simp
 
-public theorem incChildrenObjs_rc_ne_one {fields : List (BitVec 64)} {childObjs : List LcnfObj}
+private theorem incChildrenObjs_rc_ne_one {fields : List (BitVec 64)} {childObjs : List LcnfObj}
     (hwf : ∀ y ∈ childObjs, y.Wf)
     (hbound : ∀ y ∈ childObjs, 0 < y.rc.toInt →
       y.rc.toInt + (List.count y.addr fields : Int) < 2147483648)

@@ -188,6 +188,7 @@ public import LeanQbe.T.Amd64.AriscaCertWasmGuestS22
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS23
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS24
 public import LeanQbe.T.Amd64.AriscaCertWasmGuestS25
+public import LeanQbe.T.Amd64.AsmV2.CodeBlobCertBridge
 public import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Amd64.AsmV2.DecodeEnv

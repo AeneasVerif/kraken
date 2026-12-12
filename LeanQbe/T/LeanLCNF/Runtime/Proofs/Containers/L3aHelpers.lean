@@ -34,7 +34,7 @@ public theorem BaCanon.arrSize_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.arrSize 
   have := hc.2.2.2.2.2.2.2.2
   unfold baMaxCap at *; omega
 
-public theorem BaCanon.cap_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.cap < 2 ^ 64 := by
+private theorem BaCanon.cap_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.cap < 2 ^ 64 := by
   have := hc.2.2.2.2.2.2.2.2
   unfold baMaxCap at *; omega
 

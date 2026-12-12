@@ -337,6 +337,142 @@ theorem fifoHub_disabled_no_ops (inp : FifoHubIn)
   rw [hwe, hre, h0.1, h1.1, h2.1, h3.1, h0.2, h1.2, h2.2, h3.2]
   exact ⟨by decide, by decide⟩
 
+/-- **FIFO hub 5-way priority order (`bio_bdma.sv:714-777`):**
+for any FIFO channel `k < 4`, `qFifoHubChannel k` (instantiated ×4 in `qFifoHub`) arbitrates
+`regfifo_wdata[k]` in strict priority order `host (push_sync[k] | push_alias_sync[k]) >
+core 0 (gated by en_sync[0]) > core 1 > core 2 > core 3 > 0#32`, and drives `regfifo_we[k]` /
+`regfifo_re[k]` iff at least one enabled requester is active on channel `k`. -/
+theorem fifoHub_channel_priority_order (inp : FifoHubIn) (k : Nat) (_hk : k < 4)
+    (wr0 wr1 wr2 wr3 rd0 rd1 rd2 rd3 : BitVec 4)
+    (wd0 wd1 wd2 wd3 : BitVec 32)
+    (hwr : inp.mach_regfifo_wr = .cons wr0 (.cons wr1 (.cons wr2 (.cons wr3 .nil))))
+    (hrd : inp.mach_regfifo_rd = .cons rd0 (.cons rd1 (.cons rd2 (.cons rd3 .nil))))
+    (hwd : inp.mach_regfifo_wdata = .cons wd0 (.cons wd1 (.cons wd2 (.cons wd3 .nil)))) :
+    let ch := (qFifoHubChannel k (QExpr.var (FifoHubIn.toQ inp))).interp
+    let hPush := inp.push_sync.getLsbD k || inp.push_alias_sync.getLsbD k
+    let hPull := inp.pull_sync.getLsbD k || inp.pull_alias_sync.getLsbD k
+    let hData :=
+      (if inp.push_sync.getLsbD k then inp.fdin_sync.getD 0#32 k else 0#32) |||
+      (if inp.push_alias_sync.getLsbD k then inp.fdin_alias_sync.getD 0#32 k else 0#32)
+    let w0 := wr0.getLsbD k && inp.en_sync.getLsbD 0
+    let w1 := wr1.getLsbD k && inp.en_sync.getLsbD 1
+    let w2 := wr2.getLsbD k && inp.en_sync.getLsbD 2
+    let w3 := wr3.getLsbD k && inp.en_sync.getLsbD 3
+    let r0 := rd0.getLsbD k && inp.en_sync.getLsbD 0
+    let r1 := rd1.getLsbD k && inp.en_sync.getLsbD 1
+    let r2 := rd2.getLsbD k && inp.en_sync.getLsbD 2
+    let r3 := rd3.getLsbD k && inp.en_sync.getLsbD 3
+    ch.1 = (if hPush then hData else if w0 then wd0 else if w1 then wd1
+            else if w2 then wd2 else if w3 then wd3 else 0#32) ∧
+    ch.2.1 = BitVec.ofBool (hPush || w0 || w1 || w2 || w3) ∧
+    ch.2.2 = BitVec.ofBool (hPull || r0 || r1 || r2 || r3) := by
+  cases inp with
+  | mk en wr rd wd ps psa pl pla fd fda =>
+    dsimp only at hwr hrd hwd; subst hwr; subst hrd; subst hwd
+    have hst (a0 a1 a2 a3 a4 : BitVec 1) :
+        let s : BitVec 5 :=
+          (a4 ++ (a3 ++ (a2 ++ (a1 ++ a0).cast (Nat.add_comm 1 1)).cast
+            (Nat.add_comm 1 2)).cast (Nat.add_comm 1 3)).cast (Nat.add_comm 1 4)
+        (s.extractLsb' 0 1 != 0#1) = a0.getLsbD 0 ∧
+        (s.extractLsb' 1 1 != 0#1) = a1.getLsbD 0 ∧
+        (s.extractLsb' 2 1 != 0#1) = a2.getLsbD 0 ∧
+        (s.extractLsb' 3 1 != 0#1) = a3.getLsbD 0 ∧
+        (s.extractLsb' 4 1 != 0#1) = a4.getLsbD 0 := by
+      revert a0 a1 a2 a3 a4; decide
+    have hor1 (x y : BitVec 1) : (x ||| y).getLsbD 0 = (x.getLsbD 0 || y.getLsbD 0) := by
+      revert x y; decide
+    have hand1 (x y : BitVec 1) : (x &&& y).getLsbD 0 = (x.getLsbD 0 && y.getLsbD 0) := by
+      revert x y; decide
+    have hwe1 (p0 e0 e1 e2 e3 x0 x1 x2 x3 : BitVec 1) :
+        let s : BitVec 5 :=
+          ((x3 &&& e3) ++ ((x2 &&& e2) ++ ((x1 &&& e1) ++ ((x0 &&& e0) ++ p0).cast
+            (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast
+            (Nat.add_comm 1 3)).cast (Nat.add_comm 1 4)
+        (if (s.extractLsb' 0 1 != 0#1) = true then p0
+         else if (s.extractLsb' 1 1 != 0#1) = true then x0
+         else if (s.extractLsb' 2 1 != 0#1) = true then x1
+         else if (s.extractLsb' 3 1 != 0#1) = true then x2
+         else if (s.extractLsb' 4 1 != 0#1) = true then x3
+         else 0#1) =
+        BitVec.ofBool (p0.getLsbD 0 || (x0.getLsbD 0 && e0.getLsbD 0) ||
+          (x1.getLsbD 0 && e1.getLsbD 0) || (x2.getLsbD 0 && e2.getLsbD 0) ||
+          (x3.getLsbD 0 && e3.getLsbD 0)) := by
+      revert p0 e0 e1 e2 e3 x0 x1 x2 x3; decide
+    have hmod : (BitVec.ofNat 2 k).toNat = k := by
+      simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt _hk]
+    let inp0 := FifoHubIn.mk en
+      (.cons wr0 (.cons wr1 (.cons wr2 (.cons wr3 .nil))))
+      (.cons rd0 (.cons rd1 (.cons rd2 (.cons rd3 .nil))))
+      (.cons wd0 (.cons wd1 (.cons wd2 (.cons wd3 .nil))))
+      ps psa pl pla fd fda
+    let hPshB := ps.extractLsb' k 1 ||| psa.extractLsb' k 1
+    let hPulB := pl.extractLsb' k 1 ||| pla.extractLsb' k 1
+    let wStb : BitVec 5 :=
+      ((wr3.extractLsb' k 1 &&& en.extractLsb' 3 1) ++
+       ((wr2.extractLsb' k 1 &&& en.extractLsb' 2 1) ++
+        ((wr1.extractLsb' k 1 &&& en.extractLsb' 1 1) ++
+         ((wr0.extractLsb' k 1 &&& en.extractLsb' 0 1) ++ hPshB).cast
+           (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast
+           (Nat.add_comm 1 3)).cast (Nat.add_comm 1 4)
+    let rStb : BitVec 5 :=
+      ((rd3.extractLsb' k 1 &&& en.extractLsb' 3 1) ++
+       ((rd2.extractLsb' k 1 &&& en.extractLsb' 2 1) ++
+        ((rd1.extractLsb' k 1 &&& en.extractLsb' 1 1) ++
+         ((rd0.extractLsb' k 1 &&& en.extractLsb' 0 1) ++ hPulB).cast
+           (Nat.add_comm 1 1)).cast (Nat.add_comm 1 2)).cast
+           (Nat.add_comm 1 3)).cast (Nat.add_comm 1 4)
+    let hDatB :=
+      (if (ps.extractLsb' k 1 != 0#1) = true then fd.getD 0#32 (BitVec.ofNat 2 k).toNat else 0#32)
+      |||
+      (if (psa.extractLsb' k 1 != 0#1) = true then fda.getD 0#32 (BitVec.ofNat 2 k).toNat else 0#32)
+    have hc1 : (qFifoHubChannel k (QExpr.var (FifoHubIn.toQ inp0))).interp.1 =
+        (if (wStb.extractLsb' 0 1 != 0#1) = true then hDatB
+         else if (wStb.extractLsb' 1 1 != 0#1) = true then wd0
+         else if (wStb.extractLsb' 2 1 != 0#1) = true then wd1
+         else if (wStb.extractLsb' 3 1 != 0#1) = true then wd2
+         else if (wStb.extractLsb' 4 1 != 0#1) = true then wd3
+         else 0#32) := rfl
+    have hc21 : (qFifoHubChannel k (QExpr.var (FifoHubIn.toQ inp0))).interp.2.1 =
+        (if (wStb.extractLsb' 0 1 != 0#1) = true then hPshB
+         else if (wStb.extractLsb' 1 1 != 0#1) = true then wr0.extractLsb' k 1
+         else if (wStb.extractLsb' 2 1 != 0#1) = true then wr1.extractLsb' k 1
+         else if (wStb.extractLsb' 3 1 != 0#1) = true then wr2.extractLsb' k 1
+         else if (wStb.extractLsb' 4 1 != 0#1) = true then wr3.extractLsb' k 1
+         else 0#1) := rfl
+    have hc22 : (qFifoHubChannel k (QExpr.var (FifoHubIn.toQ inp0))).interp.2.2 =
+        (if (rStb.extractLsb' 0 1 != 0#1) = true then hPulB
+         else if (rStb.extractLsb' 1 1 != 0#1) = true then rd0.extractLsb' k 1
+         else if (rStb.extractLsb' 2 1 != 0#1) = true then rd1.extractLsb' k 1
+         else if (rStb.extractLsb' 3 1 != 0#1) = true then rd2.extractLsb' k 1
+         else if (rStb.extractLsb' 4 1 != 0#1) = true then rd3.extractLsb' k 1
+         else 0#1) := rfl
+    dsimp only [inp0] at hc1 hc21 hc22
+    dsimp only
+    refine ⟨?_, ?_, ?_⟩
+    · rw [hc1]
+      have hs := hst hPshB
+        (wr0.extractLsb' k 1 &&& en.extractLsb' 0 1)
+        (wr1.extractLsb' k 1 &&& en.extractLsb' 1 1)
+        (wr2.extractLsb' k 1 &&& en.extractLsb' 2 1)
+        (wr3.extractLsb' k 1 &&& en.extractLsb' 3 1)
+      dsimp only [wStb, hDatB]
+      rw [hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2,
+          hor1, hand1, hand1, hand1, hand1,
+          extractLsb1_ne_zero ps k, extractLsb1_ne_zero psa k, hmod]
+      simp only [extractLsb1_eq_ofBool, BitVec.getLsbD_ofBool, decide_true, Bool.true_and]
+    · rw [hc21]
+      dsimp only [wStb]
+      rw [hwe1 hPshB (en.extractLsb' 0 1) (en.extractLsb' 1 1) (en.extractLsb' 2 1)
+            (en.extractLsb' 3 1) (wr0.extractLsb' k 1) (wr1.extractLsb' k 1)
+            (wr2.extractLsb' k 1) (wr3.extractLsb' k 1), hor1]
+      simp only [extractLsb1_eq_ofBool, BitVec.getLsbD_ofBool, decide_true, Bool.true_and]
+    · rw [hc22]
+      dsimp only [rStb]
+      rw [hwe1 hPulB (en.extractLsb' 0 1) (en.extractLsb' 1 1) (en.extractLsb' 2 1)
+            (en.extractLsb' 3 1) (rd0.extractLsb' k 1) (rd1.extractLsb' k 1)
+            (rd2.extractLsb' k 1) (rd3.extractLsb' k 1), hor1]
+      simp only [extractLsb1_eq_ofBool, BitVec.getLsbD_ofBool, decide_true, Bool.true_and]
+
 /-- Asynchronous active-low reset clears `event_aggregator` (events `0..23`) to `0#24`. -/
 theorem eventGlue_reset_lo (st : EventGlueState) (inp : EventGlueIn)
     (hrst : inp.reset_n = 0#1) :

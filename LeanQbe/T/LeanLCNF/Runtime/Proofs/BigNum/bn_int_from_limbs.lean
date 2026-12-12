@@ -96,7 +96,7 @@ private theorem int_from_limbs_copy_ret (Γ : Env)
   have htnMod : (BitVec.ofNat 64 tn).toNat = tn := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htnLt64]
   sym =>
-    ftactic => simp only [Blocks.get]
+    ftactic => simp only [Blocks.get_here]
     fsteps
     fcall hCopy
     ftactic =>
@@ -252,7 +252,7 @@ private theorem int_from_limbs_mpz (Γ : Env)
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htnLt64]
   have hmax1 : max 1 tn = tn := Nat.max_eq_right htnPos
   sym =>
-    ftactic => simp only [Blocks.get]
+    ftactic => simp only [Blocks.get_here]
     fcall hNatAlloc
     ftactic =>
       rename_i p st' m' hwf hpEven hMeta hRem hb48'

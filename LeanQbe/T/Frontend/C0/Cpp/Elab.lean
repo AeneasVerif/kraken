@@ -207,6 +207,7 @@ meta def elabCpp0DeclAndRecordBytes (modPrefix? : Option Name)
     | .error err => throwError err
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
+  emitCpp0RecordF64Markers tu filter?
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic
     (forceCompact := forceCompact) (fnAttrs := fnAttrs)
@@ -226,6 +227,7 @@ meta def elabCpp0FileAndRecordBytes (modPrefix? : Option Name)
     | .error err => throwError "cpp0_file_and_record_bytes! ({pathStr}): {err}"
   let structsSrc := emitC0StructsOnly tu
   elabC0RecordBytes filter? structsSrc
+  emitCpp0RecordF64Markers tu filter?
   elabCpp0TU modPrefix? tu exits forceExpose registerShapes emitModule
     emitWf pruneInline flattenElseIf balancedSwitch cyclic
     (forceCompact := forceCompact) (fnAttrs := fnAttrs)

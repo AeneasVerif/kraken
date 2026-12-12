@@ -1670,6 +1670,59 @@ private def scanFreeInLambdaBody (st : MonoState) (mEnv : MiniTypeEnv)
   (scanFreeStmtList st mEnv bound acc ss).1
 
 mutual
+  private partial def collectFreeOuterExpr (outerCaps : Std.HashSet String)
+      (b : Std.HashSet String) (acc : List String) (e : CppExpr) : List String :=
+    match e with
+    | .var nm =>
+      if !b.contains nm && outerCaps.contains nm && !acc.contains nm then acc ++ [nm] else acc
+    | .call [nm] false args =>
+      let a1 :=
+        if !b.contains nm && outerCaps.contains nm && !acc.contains nm then acc ++ [nm] else acc
+      args.foldl (collectFreeOuterExpr outerCaps b) a1
+    | .lambda subDefCap subCaps subPs _ _ subBody =>
+      let a1 := subCaps.foldl (fun a c => match c with
+        | .byVal nm | .byRef nm =>
+          if !b.contains nm && outerCaps.contains nm && !a.contains nm then a ++ [nm] else a
+        | .initVal _ ie | .initRef _ ie => collectFreeOuterExpr outerCaps b a ie
+        | .thisCap => a) acc
+      let a2 := subPs.foldl (fun a p => match p.defaultVal with
+        | some de => collectFreeOuterExpr outerCaps b a de
+        | none => a) a1
+      if subDefCap == .none then a2
+      else
+        let sb1 := subPs.foldl (fun bnd p => match p.name with
+          | some nm => bnd.insert nm | none => bnd) b
+        let sb2 := subCaps.foldl (fun bnd c => match c with
+          | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
+          | .thisCap => bnd) sb1
+        (collectFreeOuterStmtList outerCaps sb2 a2 subBody).1
+    | _ => AstMap.foldExprChildren (collectFreeOuterExpr outerCaps b) acc e
+
+  private partial def collectFreeOuterLVal (outerCaps : Std.HashSet String)
+      (b : Std.HashSet String) (acc : List String) (lv : CppLVal) : List String :=
+    match lv with
+    | .var nm =>
+      if !b.contains nm && outerCaps.contains nm && !acc.contains nm then acc ++ [nm] else acc
+    | .dot sub _ => collectFreeOuterLVal outerCaps b acc sub
+    | _ => AstMap.foldLValExprs (collectFreeOuterExpr outerCaps b) acc lv
+
+  private partial def collectFreeOuterStmt (outerCaps : Std.HashSet String)
+      (b : Std.HashSet String) (acc : List String) (s : CppStmt) :
+      List String × Std.HashSet String :=
+    let a0 := match s with
+      | .callStmt _ [nm] false _ =>
+        if !b.contains nm && outerCaps.contains nm && !acc.contains nm then acc ++ [nm] else acc
+      | _ => acc
+    AstMap.foldStmtScoped (collectFreeOuterExpr outerCaps) (collectFreeOuterLVal outerCaps)
+      (collectFreeOuterStmt outerCaps) (collectFreeOuterStmtList outerCaps) b a0 s
+
+  private partial def collectFreeOuterStmtList (outerCaps : Std.HashSet String)
+      (b : Std.HashSet String) (acc : List String) (stmts : List CppStmt) :
+      List String × Std.HashSet String :=
+    stmts.foldl (fun (a, bnd) st1 => collectFreeOuterStmt outerCaps bnd a st1) (acc, b)
+end
+
+mutual
   private partial def rwCapExpr (st : MonoState) (mEnv : MiniTypeEnv)
       (valCaps refCaps : Std.HashSet String) (hasThis : Bool)
       (b : Std.HashSet String) (e : CppExpr) : CppExpr :=
@@ -1742,10 +1795,19 @@ mutual
         | .byVal nm | .byRef nm | .initVal nm _ | .initRef nm _ => bnd.insert nm
         | .thisCap => bnd) b1
       let innerHasThis := hasThis && (innerDefCap != .none || innerCaps.any (· == .thisCap))
-      let innerValCaps := if innerDefCap == .none then {} else valCaps
-      let innerRefCaps := if innerDefCap == .none then {} else refCaps
-      let body' := (rwCapStmtList st mEnv innerValCaps innerRefCaps innerHasThis b2 innerBody).1
-      .lambda innerDefCap caps' ps' innerRt? innerMut body'
+      let (caps'', b3) :=
+        if innerDefCap == .none then (caps', b2)
+        else
+          let outerCapSet := valCaps.fold (fun s k => s.insert k) refCaps
+          let extraNms := (collectFreeOuterStmtList outerCapSet b2 [] innerBody).1
+          let synCaps := extraNms.map fun nm =>
+            let outerAccess := rwCapExpr st mEnv valCaps refCaps hasThis b (.var nm)
+            if innerDefCap == .byVal then .initVal nm outerAccess
+            else .initRef nm outerAccess
+          let b' := extraNms.foldl (fun bnd nm => bnd.insert nm) b2
+          (caps' ++ synCaps, b')
+      let body' := (rwCapStmtList st mEnv {} {} innerHasThis b3 innerBody).1
+      .lambda innerDefCap caps'' ps' innerRt? innerMut body'
     | other =>
       AstMap.mapExprChildrenM (m := Id) (rwCapExpr st mEnv valCaps refCaps hasThis b) other
 

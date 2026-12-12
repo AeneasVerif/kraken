@@ -1,19 +1,25 @@
 #!/usr/bin/env python3
 """Self-tests for `scripts/check_bio_netlist_placeholder.sh` and preflight step `1d`.
 
-Covers Audit R93 hardening (`P1-2`, `P1-3`, `P1-4`, `P2-4`) in addition to the core S0 checks:
+Covers Audit R93 & R94 hardening (`P1-2..P1-4`, `P2-4`, R94 `P1-4..P1-7`, `P2-10`, `P2-11`):
 - Canonical placeholder mode (`100644`) & exact SHA-256 in HEAD and index
 - Working-tree divergence non-fatal warning
 - Temporary `GIT_INDEX_FILE` negative test
-- `P1-2`: commit-then-revert history leaks (feature branch default & explicit `--base`)
-- `P1-3`: case/extension/subdir renames under `Bio/Netlist/` and repo-wide stem & SHA-256 checks
-- `P1-4`: `120000` symlinks, `160000` gitlinks, prefix-only modified placeholder, fail-closed `cat-file`
-- `P2-4`: case-insensitive `Bio/` / `tier1/Bao1xBioNetlist/` path guarding
+- R93 `P1-2` / R94 `P1-4`: commit-then-revert leaks (feature branch, local `lqbewip == HEAD`
+  falling through to `origin/andreser/experimental/lqbewip`, and `--depth=5` shallow clones)
+- R93 `P1-3` / R94 `P1-5`: `Bio/Netlist/` allowlist-only policy, expanded EDA/archive extensions,
+  repo-wide SHA-256 digest & content-marker + compressed-archive scanning (zero false positives on
+  `.lean`/`.md` files naming `MB4SRLSDF`/`CKLNQD`)
+- R94 `P1-6`: `"mbdff"` substring match & leading-dot hidden files (`.mbdff.v`, `.mbdff.txt`)
+- R94 `P1-7`: duplicate decoy path (`A_decoy/big.dat`) & pre-base blob copied into `Bio/` & reverted
+- R93 `P1-4`: `120000` symlinks, `160000` gitlinks, prefix-only placeholder, fail-closed `cat-file`
+- R93 `P2-4` / R94 `P2-10` / `P2-11`: case-insensitive Bio paths, `--all-refs`, empty `--flag=` rejection
 """
 
 from __future__ import annotations
 
 import hashlib
+import lzma
 import os
 import shutil
 import subprocess
@@ -92,7 +98,7 @@ def _make_clean_repo(root: Path) -> Path:
 
 
 class TestCheckBioNetlistPlaceholder(unittest.TestCase):
-    """Covers positive, warning, temp-index, history-leak, rename/digest, symlink/gitlink cases."""
+    """Covers positive, warning, temp-index, history, rename/content, symlink/gitlink, and R94 bypasses."""
 
     def test_clean_repo_passes_without_warning(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -121,7 +127,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             shutil.copy2(repo / ".git" / "index", tmp_index)
             extra = {"GIT_INDEX_FILE": str(tmp_index)}
 
-            # Stage a synthetic 2 KB multi-line file ONLY in the temporary index.
             synthetic = "// synthetic 2 KB multi-line Verilog\n" + ("assign w = 1'b0;\n" * 130)
             self.assertGreater(len(synthetic), 2048)
             blob_sha = _git(repo, "hash-object", "-w", "--stdin", stdin_text=synthetic).stdout.strip()
@@ -138,14 +143,12 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertIn("index:", res.stderr)
             self.assertIn("not the canonical placeholder", res.stderr)
 
-            # Confirm the real repo index is untouched and still passes.
             res_real = _run_guard(repo)
             self.assertEqual(res_real.returncode, 0, res_real.stdout + res_real.stderr)
 
     def test_p1_4_rejects_prefix_only_modified_placeholder_and_bad_mode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = _make_clean_repo(Path(tmp) / "repo")
-            # Prefix-only single-line <1KB file with embedded Verilog (R93 P1-4).
             sneaky = "PLACEHOLDER_REPLACE_ME; module leak(input a); endmodule\n"
             (repo / PLACEHOLDER_REL).write_text(sneaky, encoding="utf-8")
             _git(repo, "add", PLACEHOLDER_REL)
@@ -153,13 +156,11 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("not the canonical placeholder", res.stderr)
 
-            # Commit it so HEAD canonical SHA-256 enforcement is also verified.
             _git(repo, "commit", "-q", "-m", "bad prefix-only placeholder")
             res_head = _run_guard(repo)
             self.assertNotEqual(res_head.returncode, 0)
             self.assertIn("HEAD:", res_head.stderr)
 
-            # Executable mode 100755 on canonical content must also be rejected.
             repo2 = _make_clean_repo(Path(tmp) / "repo2")
             ph_sha = _git(repo2, "rev-parse", f"HEAD:{PLACEHOLDER_REL}").stdout.strip()
             _git(repo2, "update-index", "--cacheinfo", f"100755,{ph_sha},{PLACEHOLDER_REL}")
@@ -171,7 +172,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
 
-            # 1. Mode 120000 symlink at PLACEHOLDER_REL containing canonical placeholder bytes.
             repo1 = _make_clean_repo(tmp_path / "repo1")
             ph_sha = _git(repo1, "rev-parse", f"HEAD:{PLACEHOLDER_REL}").stdout.strip()
             _git(repo1, "update-index", "--cacheinfo", f"120000,{ph_sha},{PLACEHOLDER_REL}")
@@ -183,7 +183,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertNotEqual(res1_h.returncode, 0)
             self.assertIn("HEAD:", res1_h.stderr)
 
-            # 2. Mode 120000 symlink elsewhere under Bio/ and tier1/Bao1xBioNetlist/.
             for link_rel in (
                 "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/escape.txt",
                 "tier1/Bao1xBioNetlist/escape.txt",
@@ -203,7 +202,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                     self.assertNotEqual(res_lh.returncode, 0)
                     self.assertIn("HEAD: forbidden symlink (mode 120000)", res_lh.stderr)
 
-            # 3. Mode 160000 gitlink under Bio/ (R93 P1-4).
             repo_g = _make_clean_repo(tmp_path / "repo_gitlink")
             head_sha = _git(repo_g, "rev-parse", "HEAD").stdout.strip()
             gl_rel = "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/submod"
@@ -225,7 +223,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             p.write_text("synthetic content for missing-object test\n", encoding="utf-8")
             _git(repo, "add", rel)
             blob_sha = _git(repo, "rev-parse", f":{rel}").stdout.strip()
-            # Delete the loose object to force `git cat-file --batch-check` missing failure.
             obj_path = repo / ".git" / "objects" / blob_sha[:2] / blob_sha[2:]
             self.assertTrue(obj_path.is_file())
             obj_path.unlink()
@@ -276,12 +273,10 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             innocent.write_bytes(payload)
             _git(repo, "add", "docs/completely_unrelated.txt")
 
-            # Index hit.
             res_idx = _run_guard(repo, "--extra-forbidden-digest", pin_arg)
             self.assertNotEqual(res_idx.returncode, 0)
             self.assertIn("matches pinned confidential BIO artifact", res_idx.stderr)
 
-            # HEAD hit.
             _git(repo, "commit", "-q", "-m", "commit innocent-named confidential blob")
             res_head = _run_guard(repo, "--extra-forbidden-digest", pin_arg)
             self.assertNotEqual(res_head.returncode, 0)
@@ -291,8 +286,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
 
-            # 1. Commit-then-revert of oversized Bio file on feature branch off
-            #    `andreser/experimental/lqbewip`, tested BOTH with default (no --base) & `--base`.
             repo = _make_clean_repo(tmp_path / "repo_hist_big")
             _git(repo, "branch", "andreser/experimental/lqbewip")
             _git(repo, "checkout", "-q", "-b", "feat/leaky")
@@ -313,7 +306,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertNotEqual(res_explicit.returncode, 0)
             self.assertIn("commit-then-revert", res_explicit.stderr)
 
-            # 2. Commit-then-revert of renamed confidential digest under innocent path.
             repo2 = _make_clean_repo(tmp_path / "repo_hist_sha")
             _git(repo2, "branch", "andreser/experimental/lqbewip")
             _git(repo2, "checkout", "-q", "-b", "feat/leaky-sha")
@@ -331,7 +323,6 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertNotEqual(res_sha.returncode, 0)
             self.assertIn("matches pinned confidential BIO artifact", res_sha.stderr)
 
-            # 3. Commit-then-revert of modified PLACEHOLDER_REL (even small prefix-only).
             repo3 = _make_clean_repo(tmp_path / "repo_hist_ph")
             _git(repo3, "branch", "andreser/experimental/lqbewip")
             _git(repo3, "checkout", "-q", "-b", "feat/leaky-ph")
@@ -348,10 +339,261 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             self.assertNotEqual(res_ph.returncode, 0)
             self.assertIn("not the canonical placeholder", res_ph.stderr)
 
-            # 4. Invalid explicit --base ref fails closed.
             res_bad_base = _run_guard(repo3, "--base", "no-such-ref-xyz")
             self.assertNotEqual(res_bad_base.returncode, 0)
             self.assertIn("does not resolve to a valid commit", res_bad_base.stderr)
+
+    def test_r94_p1_4_local_lqbewip_equals_head_and_shallow_depth5(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+
+            # A. Local `andreser/experimental/lqbewip == HEAD`, 22 commits ahead of
+            #    `origin/andreser/experimental/lqbewip`, with leak at commit 1 & revert at commit 2.
+            origin = _make_clean_repo(tmp_path / "origin_repo")
+            _git(origin, "checkout", "-q", "-b", "andreser/experimental/lqbewip")
+            clone = tmp_path / "clone_local_ahead"
+            subprocess.run(
+                ["git", "clone", "-q", str(origin), str(clone)],
+                env={**os.environ, **_GIT_ENV},
+                check=True,
+            )
+            leak_rel = "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/old_leak.txt"
+            (clone / leak_rel).parent.mkdir(parents=True, exist_ok=True)
+            (clone / leak_rel).write_text("x" * (1024 * 1024 + 8), encoding="utf-8")
+            _git(clone, "add", leak_rel)
+            _git(clone, "commit", "-q", "-m", "commit 1 leak")
+            _git(clone, "rm", "-q", leak_rel)
+            _git(clone, "commit", "-q", "-m", "commit 2 revert")
+            for k in range(20):
+                (clone / "README.txt").write_text(f"clean {k}\n", encoding="utf-8")
+                _git(clone, "add", "README.txt")
+                _git(clone, "commit", "-q", "-m", f"clean {k}")
+
+            res_ahead = _run_guard(clone)
+            self.assertNotEqual(
+                res_ahead.returncode,
+                0,
+                "local lqbewip == HEAD must fall through to origin/andreser/experimental/lqbewip",
+            )
+            self.assertIn("origin/andreser/experimental/lqbewip..HEAD", res_ahead.stderr)
+
+            # B. Shallow clone (`--depth=5`) with leak at HEAD~3 and revert at HEAD~2.
+            src = _make_clean_repo(tmp_path / "shallow_src")
+            (src / "a.txt").write_text("0\n", encoding="utf-8")
+            _git(src, "add", "a.txt")
+            _git(src, "commit", "-q", "-m", "c1")
+            s_leak = "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/shallow_leak.txt"
+            (src / s_leak).parent.mkdir(parents=True, exist_ok=True)
+            (src / s_leak).write_text("x" * (1024 * 1024 + 8), encoding="utf-8")
+            _git(src, "add", s_leak)
+            _git(src, "commit", "-q", "-m", "c2 leak")
+            _git(src, "rm", "-q", s_leak)
+            _git(src, "commit", "-q", "-m", "c3 revert")
+            for k in range(2):
+                (src / "a.txt").write_text(f"post {k}\n", encoding="utf-8")
+                _git(src, "add", "a.txt")
+                _git(src, "commit", "-q", "-m", f"c_post_{k}")
+
+            shallow = tmp_path / "shallow_clone"
+            subprocess.run(
+                ["git", "clone", "-q", "--depth=5", f"file://{src}", str(shallow)],
+                env={**os.environ, **_GIT_ENV},
+                check=True,
+            )
+            res_shallow = _run_guard(shallow)
+            self.assertNotEqual(
+                res_shallow.returncode,
+                0,
+                "shallow --depth=5 clone must scan all reachable commits, not just HEAD~1..HEAD",
+            )
+            self.assertIn("1 MiB limit", res_shallow.stderr)
+
+    def test_r94_p1_5_allowlist_expanded_exts_and_content_markers(self) -> None:
+        # 1. Bio/Netlist/ allowlist rejects all non-(.lean/.md/PLACEHOLDER_REL) files.
+        netlist_rejected = [
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/cells.vg",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/cells.vp",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/cells.vlg",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/dump.xz",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/notes.txt",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/extensionless",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/.hidden.md",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/trick.v.md",
+        ]
+        for rel in netlist_rejected:
+            with self.subTest(netlist_rejected=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("benign text\n", encoding="utf-8")
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected allowlist rejection for `{rel}`")
+                self.assertIn("Bio/Netlist/ allowlist", res.stderr)
+
+        # 2. Expanded EDA/archive extensions rejected across Bio/ & tier1/Bao1xBioNetlist/.
+        bio_ext_rejected = [
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Arch/cells.vg",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Arch/cells.lib",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/timing.sdf",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/dump.edif",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/cone.aig",
+            "tier1/Bao1xBioNetlist/dump.xz",
+            "tier1/Bao1xBioNetlist/dump.zst",
+            "tier1/Bao1xBioNetlist/dump.bz2",
+            "tier1/Bao1xBioNetlist/dump.zip",
+            "tier1/Bao1xBioNetlist/dump.tar",
+            "tier1/Bao1xBioNetlist/dump.7z",
+            "tier1/Bao1xBioNetlist/dump.b64",
+        ]
+        for rel in bio_ext_rejected:
+            with self.subTest(bio_ext_rejected=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("benign\n", encoding="utf-8")
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected extension rejection for `{rel}`")
+
+        # 3. Content-marker + compressed-archive scanning catches 1-byte-modified leaks anywhere.
+        content_leaks: list[tuple[str, bytes]] = [
+            ("docs/bio_cells.v", b"module MB4SRLSDFCNQD (input CP); endmodule\n// +1\n"),
+            ("docs/gate.vg", b"module CKLNQD (input CP, input E, output Q); endmodule\n"),
+            ("docs/renamed.txt", b"// renamed excerpt\nmodule bio_bdma (input aclk); endmodule\n"),
+            ("docs/bridge.txt", b"CM7AAB_DW_640 u_bridge ();\n"),
+            ("docs/packed.xz", lzma.compress(b"module CKLNQD (input CP); endmodule\n")),
+            (
+                "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/opaque.txt",
+                lzma.compress(b"hello compressed payload"),
+            ),
+        ]
+        for rel, body in content_leaks:
+            with self.subTest(content_leak=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(body)
+                _git(repo, "add", rel)
+                res_idx = _run_guard(repo)
+                self.assertNotEqual(res_idx.returncode, 0, f"expected content rejection for `{rel}`")
+                _git(repo, "commit", "-q", "-m", "commit content leak")
+                res_head = _run_guard(repo)
+                self.assertNotEqual(res_head.returncode, 0, f"expected HEAD content rejection for `{rel}`")
+
+        # 4. Legitimate .lean / .md files under Bio/Netlist/ naming MB4SRLSDF / CKLNQD pass cleanly.
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo")
+            for rel, txt in (
+                (
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/BioCells.lean",
+                    "def cellNames := [\"MB4SRLSDFCNQD\", \"CKLNQD\", \"CM7AAB_DW_640\"]\n",
+                ),
+                (
+                    "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/FRONTEND_NOTES.md",
+                    "# Notes\nMentions `MB4SRLSDF`, `CKLNQD`, and `module bio_bdma`.\n",
+                ),
+            ):
+                p = repo / rel
+                p.write_text(txt, encoding="utf-8")
+                _git(repo, "add", rel)
+            _git(repo, "commit", "-q", "-m", "legitimate lean and md")
+            res_ok = _run_guard(repo)
+            self.assertEqual(res_ok.returncode, 0, res_ok.stdout + res_ok.stderr)
+
+    def test_r94_p1_6_mbdff_substring_and_leading_dot_hidden_files(self) -> None:
+        cases = [
+            "docs/my_mbdff.txt",
+            "docs/.mbdff.v",
+            "docs/.MBDFF.txt",
+            "docs/.stdcells_rtl.sv",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/mbdff_copy.txt",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Netlist/.mbdff.txt",
+            "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/my_mbdff_copy.lean",
+        ]
+        for rel in cases:
+            with self.subTest(rel=rel), tempfile.TemporaryDirectory() as tmp:
+                repo = _make_clean_repo(Path(tmp) / "repo")
+                p = repo / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("benign\n", encoding="utf-8")
+                _git(repo, "add", rel)
+                res = _run_guard(repo)
+                self.assertNotEqual(res.returncode, 0, f"expected P1-6 rejection for `{rel}`")
+                self.assertIn("forbidden BIO netlist/companion stem", res.stderr)
+
+    def test_r94_p1_7_duplicate_decoy_and_pre_base_bio_history_leaks(self) -> None:
+        big = b"x" * (1024 * 1024 + 64)
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+
+            # A. Duplicate >1 MiB blob at alphabetically earlier `A_decoy/big.dat` + `Bio/Verify/big.dat`
+            #    committed and reverted (masks rev-list --objects `4a`; caught by `4b`).
+            repo1 = _make_clean_repo(tmp_path / "repo_decoy")
+            _git(repo1, "branch", "andreser/experimental/lqbewip")
+            _git(repo1, "checkout", "-q", "-b", "feat/decoy")
+            for rel in ("A_decoy/big.dat", "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/big.dat"):
+                p = repo1 / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_bytes(big)
+                _git(repo1, "add", rel)
+            _git(repo1, "commit", "-q", "-m", "add decoy and bio big")
+            _git(repo1, "rm", "-q", "A_decoy/big.dat", "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/big.dat")
+            _git(repo1, "commit", "-q", "-m", "revert both")
+
+            res1 = _run_guard(repo1, "--base", "andreser/experimental/lqbewip")
+            self.assertNotEqual(res1.returncode, 0, "Step 4b must catch duplicate decoy >1 MiB Bio blob")
+            self.assertIn("1 MiB limit", res1.stderr)
+
+            # B. Pre-base >1 MiB blob copied into `Bio/Verify/big.dat` and reverted
+            #    (excluded from rev-list --objects `4a`; caught by `4b`).
+            repo2 = _make_clean_repo(tmp_path / "repo_prebase_big")
+            (repo2 / "docs").mkdir(parents=True, exist_ok=True)
+            (repo2 / "docs/big.dat").write_bytes(big)
+            _git(repo2, "add", "docs/big.dat")
+            _git(repo2, "commit", "-q", "-m", "pre-base big outside Bio")
+            _git(repo2, "branch", "andreser/experimental/lqbewip")
+            _git(repo2, "checkout", "-q", "-b", "feat/copy-prebase")
+            bio_big = repo2 / "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/big.dat"
+            bio_big.parent.mkdir(parents=True, exist_ok=True)
+            bio_big.write_bytes(big)
+            _git(repo2, "add", "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/big.dat")
+            _git(repo2, "commit", "-q", "-m", "copy pre-base big into Bio")
+            _git(repo2, "rm", "-q", "LeanQbe/T/Examples/Quartz/Bao1x/Bio/Verify/big.dat")
+            _git(repo2, "commit", "-q", "-m", "revert copy")
+
+            res2 = _run_guard(repo2, "--base", "andreser/experimental/lqbewip")
+            self.assertNotEqual(res2.returncode, 0, "Step 4b must catch pre-base >1 MiB copied into Bio")
+            self.assertIn("1 MiB limit", res2.stderr)
+
+            # C. Pre-base confidential-digest blob copied & reverted (caught by `4b` digest check).
+            repo3 = _make_clean_repo(tmp_path / "repo_prebase_sha")
+            payload = b"pre-base synthetic confidential digest fixture\n"
+            pin_arg = f"{len(payload)}:{hashlib.sha256(payload).hexdigest()}"
+            (repo3 / "docs").mkdir(parents=True, exist_ok=True)
+            (repo3 / "docs/seed.txt").write_bytes(payload)
+            _git(repo3, "add", "docs/seed.txt")
+            _git(repo3, "commit", "-q", "-m", "pre-base seed")
+            _git(repo3, "rm", "-q", "docs/seed.txt")
+            _git(repo3, "commit", "-q", "-m", "remove seed before base")
+            _git(repo3, "branch", "andreser/experimental/lqbewip")
+            _git(repo3, "checkout", "-q", "-b", "feat/reintroduce-sha")
+            (repo3 / "docs").mkdir(parents=True, exist_ok=True)
+            (repo3 / "docs/reintro.txt").write_bytes(payload)
+            _git(repo3, "add", "docs/reintro.txt")
+            _git(repo3, "commit", "-q", "-m", "reintroduce pre-base sha")
+            _git(repo3, "rm", "-q", "docs/reintro.txt")
+            _git(repo3, "commit", "-q", "-m", "revert reintro")
+
+            res3 = _run_guard(
+                repo3,
+                "--base",
+                "andreser/experimental/lqbewip",
+                "--extra-forbidden-digest",
+                pin_arg,
+            )
+            self.assertNotEqual(res3.returncode, 0, "Step 4b must catch pre-base confidential digest")
+            self.assertIn("matches pinned confidential BIO artifact", res3.stderr)
 
     def test_p2_4_case_insensitive_bio_1mb_cap(self) -> None:
         oversized_paths = [
@@ -372,6 +614,35 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
                 res = _run_guard(repo)
                 self.assertNotEqual(res.returncode, 0, f"expected 1 MiB rejection for `{rel}`")
                 self.assertIn("1 MiB limit", res.stderr)
+
+    def test_r94_p2_10_all_refs_and_p2_11_empty_equals_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = _make_clean_repo(Path(tmp) / "repo")
+            _git(repo, "checkout", "-q", "-b", "temp-tag-branch")
+            p = repo / "docs" / "tag_leak.v"
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text("module CKLNQD (input CP); endmodule\n", encoding="utf-8")
+            _git(repo, "add", "docs/tag_leak.v")
+            _git(repo, "commit", "-q", "-m", "leak on tag")
+            _git(repo, "tag", "leaky-tag")
+            _git(repo, "checkout", "-q", "-")
+            _git(repo, "branch", "-q", "-D", "temp-tag-branch")
+
+            res_all = _run_guard(repo, "--all-refs")
+            self.assertNotEqual(res_all.returncode, 0, "--all-refs must scan non-HEAD tags")
+            self.assertIn("CKLNQD", res_all.stderr)
+
+            # Empty `--flag=` values must exit 2 (R94 P2-11).
+            for bad_flag in ("--base=", "--root=", "--extra-forbidden-digest="):
+                res_bad = subprocess.run(
+                    ["bash", str(GUARD_SCRIPT), bad_flag],
+                    env={**os.environ, **_GIT_ENV},
+                    capture_output=True,
+                    text=True,
+                    timeout=15,
+                    check=False,
+                )
+                self.assertEqual(res_bad.returncode, 2, f"{bad_flag} should exit 2")
 
     def test_preflight_wiring_contains_step_1d(self) -> None:
         pf_txt = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")

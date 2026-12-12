@@ -29,10 +29,6 @@ namespace LeanQbe.T.Frontend.C0.Cpp
 
 open LeanQbe.T.Frontend.C0
 
-/-- Whether a class requires destruction (user, subobject, or virtual destructor). -/
-def ClassInfo.needsDtor (ci : ClassInfo) : Bool :=
-  ci.hasUserDtor || ci.hasSubobjDtor || ci.hasVirtualDtor
-
 /-- Extract canonical class name if `qt` (ignoring `const`, not a ref/ptr) is a known class. -/
 def classNameOfQualType? (sym : SymbolTable) (qt : QualType) : Option String :=
   match qt.ty with
