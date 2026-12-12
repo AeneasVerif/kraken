@@ -56,7 +56,7 @@ public theorem c0BuddyCert : SegCert [] c0BuddyMod.fns Spec.Buddy.specs := by
   have hUnlink := has_c0_buddy_unlink hOwn
   have hFree := has_c0_buddy_free hOwn
   have hFreeRange := has_c0_buddy_free_range hOwn
-  simp only [TableImpl, c0BuddyMod, c0_buddy_fns, Spec.Buddy.specs]
+  dsimp only [TableImpl, c0BuddyMod, c0_buddy_fns, Spec.Buddy.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_buddy_push_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_buddy_unlink_wp Γ⟩
@@ -74,13 +74,15 @@ public theorem c0BuddyEnv_sat : c0BuddyEnv.Sat Spec.Buddy.specs :=
 
 /-- Every function in `c0BuddyMod` is well-formed. -/
 public theorem c0BuddyMod_allFns_wf : AllFns Fn.Wf c0BuddyMod.fns := by
-  simp only [AllFns, c0BuddyMod, c0_buddy_fns]
-  exact ⟨c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]),
-    c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]),
-    c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]),
-    c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]),
-    c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]),
-    c0BuddyMod_wf _ (by simp [c0BuddyMod, c0_buddy_fns]), trivial⟩
+  have hmem : ∀ f ∈ c0_buddy_fns, f.Wf := fun f hf => c0BuddyMod_wf f hf
+  have step : ∀ {x : Fn} {xs : List Fn},
+      (∀ f ∈ x :: xs, f.Wf) → x.Wf ∧ ∀ f ∈ xs, f.Wf :=
+    fun h => ⟨h _ List.mem_cons_self, fun _ hf => h _ (List.mem_cons_of_mem _ hf)⟩
+  dsimp only [AllFns, c0BuddyMod, c0_buddy_fns] at hmem ⊢
+  obtain ⟨w0, hmem⟩ := step hmem; obtain ⟨w1, hmem⟩ := step hmem
+  obtain ⟨w2, hmem⟩ := step hmem; obtain ⟨w3, hmem⟩ := step hmem
+  obtain ⟨w4, hmem⟩ := step hmem; obtain ⟨w5, _⟩ := step hmem
+  exact ⟨w0, w1, w2, w3, w4, w5, trivial⟩
 
 /-- Table implementation witness for `c0BuddyMod` under `c0BuddyEnv`. -/
 public theorem c0BuddyMod_tableImpl : TableImpl c0BuddyEnv c0BuddyMod.fns Spec.Buddy.specs :=

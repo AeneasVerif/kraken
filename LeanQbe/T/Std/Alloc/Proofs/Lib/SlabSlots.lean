@@ -65,7 +65,7 @@ public theorem slabStride_pos (sc : Nat) : 0 < slabStride sc :=
 public theorem slabStride_align16 (sc : Nat) : slabStride sc % 16 = 0 :=
   table_of_fin23 slabStride 16 (· % 16 = 0) (fun _ => rfl) (by decide) rfl sc
 
-public theorem slabStride_inj {a b : Nat} (ha : a < numClasses) (hb : b < numClasses)
+private theorem slabStride_inj {a b : Nat} (ha : a < numClasses) (hb : b < numClasses)
     (heq : slabStride a = slabStride b) : a = b := by
   have hall : ∀ x y : Fin 23, slabStride x.val = slabStride y.val → x = y := by decide
   exact congrArg Fin.val (hall ⟨a, ha⟩ ⟨b, hb⟩ heq)
@@ -77,7 +77,7 @@ public theorem slabCount_ge_2 {sc : Nat} (h : sc < numClasses) : 2 ≤ slabCount
 public theorem slabCount_le_256 (sc : Nat) : slabCount sc ≤ 256 :=
   table_of_fin23 slabCount 0 (· ≤ 256) (fun _ => rfl) (by decide) (by decide) sc
 
-public theorem slabCount_mul_stride_le_4096 {sc : Nat} (h : sc < numClasses) :
+private theorem slabCount_mul_stride_le_4096 {sc : Nat} (h : sc < numClasses) :
     slabCount sc * slabStride sc ≤ pageSize := by
   have hall : ∀ c : Fin 23, slabCount c.val * slabStride c.val ≤ 4096 := by decide
   exact hall ⟨sc, h⟩
@@ -124,7 +124,7 @@ public theorem slabRecip_slot_iff {sc : Nat} (hsc : sc < numClasses) {po : Nat}
       rw [hshr4]; exact slabRecip_exact ⟨sc, hsc⟩ s hlt
     exact ⟨hmod16, hrec ▸ hlt, hrec ▸ hpo_eq.symm⟩
 
-public theorem slabSizeToClass_lt (sz : Nat) : slabSizeToClass sz < numClasses := by
+private theorem slabSizeToClass_lt (sz : Nat) : slabSizeToClass sz < numClasses := by
   unfold slabSizeToClass numClasses
   split
   · decide
@@ -158,12 +158,12 @@ public theorem slabSizeToClass_covers {sz : Nat} (hle : sz ≤ 2048) :
 
 /-! ## 2. `C0Arr (BitVec 64) 4` ↔ `Bitmap256` ↔ `bmTo256` & Popcount Lemmas -/
 
-public theorem c0ArrToBm_getElem (a : C0Arr (BitVec 64) 4) :
+private theorem c0ArrToBm_getElem (a : C0Arr (BitVec 64) 4) :
     (c0ArrToBm a)[0] = a.get 0 ∧ (c0ArrToBm a)[1] = a.get 1 ∧
     (c0ArrToBm a)[2] = a.get 2 ∧ (c0ArrToBm a)[3] = a.get 3 :=
   ⟨rfl, rfl, rfl, rfl⟩
 
-public theorem mkBm4_get (w0 w1 w2 w3 : BitVec 64) :
+private theorem mkBm4_get (w0 w1 w2 w3 : BitVec 64) :
     (mkBm4 w0 w1 w2 w3).get 0 = w0 ∧ (mkBm4 w0 w1 w2 w3).get 1 = w1 ∧
     (mkBm4 w0 w1 w2 w3).get 2 = w2 ∧ (mkBm4 w0 w1 w2 w3).get 3 = w3 :=
   ⟨rfl, rfl, rfl, rfl⟩
@@ -175,7 +175,7 @@ public theorem c0Arr4_set_all (a : C0Arr (BitVec 64) 4) (w0 w1 w2 w3 : BitVec 64
   rcases l with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _ | ⟨x3, _ | _⟩⟩⟩⟩ <;> simp at hl
   rfl
 
-public theorem bmTo256_eq_toBitVec256 (a : C0Arr (BitVec 64) 4) :
+private theorem bmTo256_eq_toBitVec256 (a : C0Arr (BitVec 64) 4) :
     bmTo256 a = toBitVec256 (c0ArrToBm a) := by
   unfold bmTo256 toBitVec256 c0ArrToBm Bitmap256.ofWords
   simp only [BitVec.zeroExtend_eq_setWidth, Vector.getElem_mk, List.getElem_toArray,
@@ -214,7 +214,7 @@ public theorem bmTo256_ne_zero_iff_words (a : C0Arr (BitVec 64) 4) :
     · exact h (congrArg (fun v : Bitmap256 => v[2]) hz)
     · exact h (congrArg (fun v : Bitmap256 => v[3]) hz)
 
-public theorem slabInitWordVal_eq_lowMask64 (cnt base : Nat) :
+private theorem slabInitWordVal_eq_lowMask64 (cnt base : Nat) :
     slabInitWordVal cnt base = lowMask64 (cnt - base) := by
   unfold slabInitWordVal lowMask64
   by_cases hle : cnt ≤ base
@@ -306,15 +306,16 @@ private theorem bitCount_split_upper {m : Nat} (w : BitVec m) {k n : Nat} (hkn :
   | succ n ih =>
     by_cases hkeq : k = n + 1
     · subst hkeq; rfl
-    · simp only [bitCount, hup n (by omega) (Nat.lt_succ_self n), Bool.toNat_false, Nat.add_zero]
+    · dsimp only [bitCount]
+      rw [hup n (by omega) (Nat.lt_succ_self n)]
       exact ih (by omega) (fun i h1 h2 => hup i h1 (Nat.lt_succ_of_lt h2))
 
 private theorem bitCount_eq_self_iff {m : Nat} (w : BitVec m) (n : Nat) :
     bitCount w n = n ↔ ∀ i, i < n → w.getLsbD i = true := by
   induction n with
-  | zero => simp [bitCount]
+  | zero => exact Iff.intro (fun _ _ hi => nomatch hi) (fun _ => rfl)
   | succ n ih =>
-    simp only [bitCount]
+    dsimp only [bitCount]
     have hle := bitCount_le w n
     constructor
     · intro heq i hi
@@ -343,6 +344,28 @@ private theorem bitCount_lt_exists_false {m : Nat} (w : BitVec m) {n : Nat}
     have heq := (bitCount_eq_self_iff w n).mpr hall
     omega
 
+private theorem min64_split_ss (k : Nat) : min k 64 + (k - 64) = k := by
+  by_cases h : k ≤ 64
+  · rw [Nat.min_eq_left h, Nat.sub_eq_zero_of_le h, Nat.add_zero]
+  · have hge : 64 ≤ k := Nat.le_of_not_le h
+    rw [Nat.min_eq_right hge, Nat.add_sub_of_le hge]
+
+private theorem sum4_min64_eq {cnt : Nat} (hcnt : cnt ≤ 256) :
+    min cnt 64 + min (cnt - 64) 64 + min (cnt - 128) 64 + min (cnt - 192) 64 = cnt := by
+  rw [Nat.min_eq_left (show cnt - 192 ≤ 64 by omega),
+    show cnt - 192 = (cnt - 128) - 64 by omega,
+    Nat.add_assoc (min cnt 64 + min (cnt - 64) 64), min64_split_ss (cnt - 128),
+    show cnt - 128 = (cnt - 64) - 64 by omega,
+    Nat.add_assoc (min cnt 64), min64_split_ss (cnt - 64), min64_split_ss cnt]
+
+private theorem sum4_le_dichotomy {a0 a1 a2 a3 m0 m1 m2 m3 cnt : Nat}
+    (h0 : a0 ≤ m0) (h1 : a1 ≤ m1) (h2 : a2 ≤ m2) (h3 : a3 ≤ m3)
+    (hsum : m0 + m1 + m2 + m3 = cnt) :
+    a0 + a1 + a2 + a3 ≤ cnt ∧
+    (a0 + a1 + a2 + a3 < cnt → a0 < m0 ∨ a1 < m1 ∨ a2 < m2 ∨ a3 < m3) ∧
+    (a0 + a1 + a2 + a3 = cnt → a0 = m0 ∧ a1 = m1 ∧ a2 = m2 ∧ a3 = m3) :=
+  ⟨by omega, fun _ => by omega, fun _ => ⟨by omega, by omega, by omega, by omega⟩⟩
+
 /-- Upper-zero popcount dichotomy: if all bits `≥ cnt` are `0` (`cnt ≤ 256`), then
 `bmPopcount bm ≤ cnt`, `bmPopcount bm < cnt → ∃ s < cnt, bit s = false`, and
 `bmPopcount bm = cnt → bm = bmInitLow cnt`. -/
@@ -352,72 +375,60 @@ public theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt �
     (bmPopcount bm < cnt → ∃ s, s < cnt ∧ bmIsSet bm s = false) ∧
     (bmPopcount bm = cnt → bm = bmInitLow cnt) := by
   have hw_cnt : ∀ w : Nat, (hw : w < 4) →
-      popcnt64 (bm.get ⟨w, hw⟩) = bitCount (bm.get ⟨w, hw⟩) (min (cnt - 64 * w) 64) := by
+      popcnt64 (bm[w]'hw) = bitCount (bm[w]'hw) (min (cnt - 64 * w) 64) := by
     intro w hw
     rw [popcnt64_eq_bitCount]
-    apply bitCount_split_upper (bm.get ⟨w, hw⟩) (Nat.min_le_right _ _)
+    apply bitCount_split_upper (bm[w]'hw) (Nat.min_le_right _ _)
     intro b hb1 hb2
     have hidx : 64 * w + b < 256 := by omega
     have hge : cnt ≤ 64 * w + b := by omega
     have h0 := hup (64 * w + b) hge hidx
     unfold bmIsSet at h0
-    simp only [hidx, ↓reduceDIte] at h0
-    have hd : (64 * w + b) / 64 = w := by omega
-    have hm : (64 * w + b) % 64 = b := by omega
-    simp only [hd, hm] at h0
+    simp only [hidx, ↓reduceDIte, show (64 * w + b) / 64 = w by omega,
+      show (64 * w + b) % 64 = b by omega] at h0
     exact h0
-  have hsum_min :
-      min cnt 64 + min (cnt - 64) 64 + min (cnt - 128) 64 + min (cnt - 192) 64 = cnt := by omega
-  let w0 := bm.get ⟨0, by decide⟩
-  let w1 := bm.get ⟨1, by decide⟩
-  let w2 := bm.get ⟨2, by decide⟩
-  let w3 := bm.get ⟨3, by decide⟩
+  obtain ⟨w0, hw0⟩ : ∃ v, v = bm[0] := ⟨_, rfl⟩
+  obtain ⟨w1, hw1⟩ : ∃ v, v = bm[1] := ⟨_, rfl⟩
+  obtain ⟨w2, hw2⟩ : ∃ v, v = bm[2] := ⟨_, rfl⟩
+  obtain ⟨w3, hw3⟩ : ∃ v, v = bm[3] := ⟨_, rfl⟩
   have hp0 : popcnt64 w0 = bitCount w0 (min cnt 64) := by
-    simpa [w0] using hw_cnt 0 (by decide)
-  have hp1 : popcnt64 w1 = bitCount w1 (min (cnt - 64) 64) := hw_cnt 1 (by decide)
-  have hp2 : popcnt64 w2 = bitCount w2 (min (cnt - 128) 64) := hw_cnt 2 (by decide)
-  have hp3 : popcnt64 w3 = bitCount w3 (min (cnt - 192) 64) := hw_cnt 3 (by decide)
-  have hl0 := bitCount_le w0 (min cnt 64)
-  have hl1 := bitCount_le w1 (min (cnt - 64) 64)
-  have hl2 := bitCount_le w2 (min (cnt - 128) 64)
-  have hl3 := bitCount_le w3 (min (cnt - 192) 64)
+    rw [hw0]; simpa using hw_cnt 0 (by decide)
+  have hp1 : popcnt64 w1 = bitCount w1 (min (cnt - 64) 64) := hw1 ▸ hw_cnt 1 (by decide)
+  have hp2 : popcnt64 w2 = bitCount w2 (min (cnt - 128) 64) := hw2 ▸ hw_cnt 2 (by decide)
+  have hp3 : popcnt64 w3 = bitCount w3 (min (cnt - 192) 64) := hw3 ▸ hw_cnt 3 (by decide)
   have hpop_eq : bmPopcount bm =
       bitCount w0 (min cnt 64) + bitCount w1 (min (cnt - 64) 64) +
       bitCount w2 (min (cnt - 128) 64) + bitCount w3 (min (cnt - 192) 64) := by
     unfold bmPopcount
-    change popcnt64 w0 + popcnt64 w1 + popcnt64 w2 + popcnt64 w3 = _
-    rw [hp0, hp1, hp2, hp3]
-  have hle : bmPopcount bm ≤ cnt := by
-    rw [hpop_eq]; omega
-  refine ⟨hle, ?_, ?_⟩
+    rw [← hw0, ← hw1, ← hw2, ← hw3, hp0, hp1, hp2, hp3]
+  have hdich := sum4_le_dichotomy
+    (bitCount_le w0 (min cnt 64)) (bitCount_le w1 (min (cnt - 64) 64))
+    (bitCount_le w2 (min (cnt - 128) 64)) (bitCount_le w3 (min (cnt - 192) 64))
+    (sum4_min64_eq hcnt)
+  rw [← hpop_eq] at hdich
+  refine ⟨hdich.1, ?_, ?_⟩
   · intro hlt
-    rw [hpop_eq] at hlt
-    have hcase :
-        bitCount w0 (min cnt 64) < min cnt 64 ∨
-        bitCount w1 (min (cnt - 64) 64) < min (cnt - 64) 64 ∨
-        bitCount w2 (min (cnt - 128) 64) < min (cnt - 128) 64 ∨
-        bitCount w3 (min (cnt - 192) 64) < min (cnt - 192) 64 := by omega
     have hword : ∀ (k : Nat) (hk : k < 4),
-        bitCount (bm.get ⟨k, hk⟩) (min (cnt - 64 * k) 64) < min (cnt - 64 * k) 64 →
+        bitCount (bm[k]'hk) (min (cnt - 64 * k) 64) < min (cnt - 64 * k) 64 →
         ∃ s, s < cnt ∧ bmIsSet bm s = false := fun k hk hlt' => by
-      obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false (bm.get ⟨k, hk⟩) hlt'
+      obtain ⟨b, hb, hf⟩ := bitCount_lt_exists_false (bm[k]'hk) hlt'
+      have hlt_c : b < cnt - 64 * k := Nat.lt_of_lt_of_le hb (Nat.min_le_left _ _)
       refine ⟨64 * k + b, by omega, ?_⟩
       unfold bmIsSet
-      have hd : (64 * k + b) / 64 = k := by omega
-      have hm : (64 * k + b) % 64 = b := by omega
-      simp only [show 64 * k + b < 256 by omega, ↓reduceDIte, hd, hm]
+      simp only [show 64 * k + b < 256 by omega, ↓reduceDIte,
+        show (64 * k + b) / 64 = k by omega, show (64 * k + b) % 64 = b by omega]
       exact hf
-    rcases hcase with h0 | h1 | h2 | h3
-    · exact hword 0 (by decide) h0
-    · exact hword 1 (by decide) h1
-    · exact hword 2 (by decide) h2
-    · exact hword 3 (by decide) h3
+    rcases hdich.2.1 hlt with h0 | h1 | h2 | h3
+    · rw [hw0] at h0; exact hword 0 (by decide) h0
+    · rw [hw1] at h1; exact hword 1 (by decide) h1
+    · rw [hw2] at h2; exact hword 2 (by decide) h2
+    · rw [hw3] at h3; exact hword 3 (by decide) h3
   · intro heq
-    rw [hpop_eq] at heq
-    have ha0 := (bitCount_eq_self_iff w0 (min cnt 64)).mp (by omega)
-    have ha1 := (bitCount_eq_self_iff w1 (min (cnt - 64) 64)).mp (by omega)
-    have ha2 := (bitCount_eq_self_iff w2 (min (cnt - 128) 64)).mp (by omega)
-    have ha3 := (bitCount_eq_self_iff w3 (min (cnt - 192) 64)).mp (by omega)
+    obtain ⟨e0, e1, e2, e3⟩ := hdich.2.2 heq
+    have ha0 := (bitCount_eq_self_iff w0 (min cnt 64)).mp e0
+    have ha1 := (bitCount_eq_self_iff w1 (min (cnt - 64) 64)).mp e1
+    have ha2 := (bitCount_eq_self_iff w2 (min (cnt - 128) 64)).mp e2
+    have ha3 := (bitCount_eq_self_iff w3 (min (cnt - 192) 64)).mp e3
     apply bm_ext; intro idx hi
     rw [bmIsSet_bmInitLow, Nat.min_eq_left hcnt]
     by_cases hlt : idx < cnt
@@ -425,20 +436,24 @@ public theorem bmPopcount_upper_zero {bm : Bitmap256} {cnt : Nat} (hcnt : cnt �
       unfold bmIsSet; simp only [hi, ↓reduceDIte]
       have hw : idx / 64 = 0 ∨ idx / 64 = 1 ∨ idx / 64 = 2 ∨ idx / 64 = 3 := by omega
       rcases hw with h0 | h1 | h2 | h3
-      · simp only [h0]; exact ha0 (idx % 64) (by omega)
-      · simp only [h1]; exact ha1 (idx % 64) (by omega)
-      · simp only [h2]; exact ha2 (idx % 64) (by omega)
-      · simp only [h3]; exact ha3 (idx % 64) (by omega)
+      · simp only [h0]; rw [← hw0]; exact ha0 (idx % 64) (Nat.lt_min.mpr ⟨by omega, by omega⟩)
+      · simp only [h1]; rw [← hw1]; exact ha1 (idx % 64) (Nat.lt_min.mpr ⟨by omega, by omega⟩)
+      · simp only [h2]; rw [← hw2]; exact ha2 (idx % 64) (Nat.lt_min.mpr ⟨by omega, by omega⟩)
+      · simp only [h3]; rw [← hw3]; exact ha3 (idx % 64) (Nat.lt_min.mpr ⟨by omega, by omega⟩)
     · rw [decide_eq_false hlt]; exact hup idx (by omega) hi
 
 /-! ## 3. Spatial `slabSlots` & `dataPagesMem` Slab Lemmas -/
 
-public theorem slabSlots_congr (base : BitVec 64) (stride : Nat) {bm₁ bm₂ : BitVec 256} :
+private theorem sep_swap12_ss (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem slabSlots_congr (base : BitVec 64) (stride : Nat) {bm₁ bm₂ : BitVec 256} :
     ∀ k, (∀ i, i < k → bm₁.getLsbD i = bm₂.getLsbD i) →
       slabSlots base stride bm₁ k = slabSlots base stride bm₂ k
   | 0, _ => rfl
   | k + 1, h => by
-    unfold slabSlots
+    dsimp only [slabSlots]
     rw [slabSlots_congr base stride k (fun i hi => h i (Nat.lt_succ_of_lt hi)),
       h k (Nat.lt_succ_self k)]
 
@@ -453,14 +468,14 @@ private theorem bv256_one_shl_getLsbD {i j : Nat} (hi : i < 256) (hj : j < 256) 
       simp [hj, show ¬(j < i) by omega, hji, BitVec.getLsbD_one, hsub]
 
 /-- Take free slot `i < k` out of `slabSlots`: splits off `region (base + i * stride) stride`. -/
-public theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
+private theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
     ∀ {k i : Nat}, i < k → k ≤ 256 → bm.getLsbD i = true →
       slabSlots base stride bm k =
         (region (base + BitVec.ofNat 64 (i * stride)) stride ⋆
          slabSlots base stride (bm &&& ~~~(1#256 <<< i)) k)
   | 0, _, hi, _, _ => nomatch hi
   | k + 1, i, hi, hk, hfree => by
-    unfold slabSlots
+    dsimp only [slabSlots]
     by_cases heq : i = k
     · subst heq
       have hself : (bm &&& ~~~(1#256 <<< i)).getLsbD i = false := by
@@ -476,16 +491,16 @@ public theorem slabSlots_take {base : BitVec 64} {stride : Nat} {bm : BitVec 256
       have hkn : (bm &&& ~~~(1#256 <<< i)).getLsbD k = bm.getLsbD k := by
         rw [BitVec.getLsbD_and, BitVec.getLsbD_not, bv256_one_shl_getLsbD (by omega) (by omega)]
         simp [show k < 256 by omega, show k ≠ i by omega]
-      rw [slabSlots_take hik (by omega) hfree, hkn]; ac_rfl
+      rw [slabSlots_take hik (by omega) hfree, hkn, sep_assoc]
 
 /-- Return live slot `i < k` into `slabSlots`: absorbs `region (base + i * stride) stride`. -/
-public theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
+private theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256} :
     ∀ {k i : Nat}, i < k → k ≤ 256 → bm.getLsbD i = false →
       (region (base + BitVec.ofNat 64 (i * stride)) stride ⋆ slabSlots base stride bm k) =
         slabSlots base stride (bm ||| (1#256 <<< i)) k
   | 0, _, hi, _, _ => nomatch hi
   | k + 1, i, hi, hk, hlive => by
-    unfold slabSlots
+    dsimp only [slabSlots]
     by_cases heq : i = k
     · subst heq
       have hself : (bm ||| (1#256 <<< i)).getLsbD i = true := by
@@ -500,15 +515,15 @@ public theorem slabSlots_put {base : BitVec 64} {stride : Nat} {bm : BitVec 256}
       have hkn : (bm ||| (1#256 <<< i)).getLsbD k = bm.getLsbD k := by
         rw [BitVec.getLsbD_or, bv256_one_shl_getLsbD (by omega) (by omega)]
         simp [show k ≠ i by omega]
-      rw [hkn, ← slabSlots_put hik (by omega) hlive]; ac_rfl
+      rw [hkn, ← slabSlots_put hik (by omega) hlive, sep_assoc]
 
 /-- All-free `slabSlots` collapses to one contiguous `region base (k * stride)`. -/
-public theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {bm : BitVec 256} :
+private theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {bm : BitVec 256} :
     ∀ k, k * stride ≤ 4096 → (∀ i, i < k → bm.getLsbD i = true) →
       slabSlots base stride bm k = region base (k * stride)
   | 0, _, _ => by rw [Nat.zero_mul, region_zero]; rfl
   | k + 1, hfit, hall => by
-    unfold slabSlots
+    dsimp only [slabSlots]
     have hkfit : k * stride ≤ 4096 := by
       have : (k + 1) * stride = k * stride + stride := Nat.succ_mul k stride
       omega
@@ -517,7 +532,7 @@ public theorem slabSlots_all_true_eq_region (base : BitVec 64) (stride : Nat) {b
       hall k (Nat.lt_succ_self k), ite_eq_left rfl]
     exact region_merge_eq (Nat.succ_mul k stride).symm (by omega)
 
-public theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+private theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (h : pm.state = pageSlab) :
     pageMem dataBase i pm =
       (slabSlots (dataBase + BitVec.ofNat 64 (i * pageSize)) (slabStride pm.sc_or_ord.toNat)
@@ -529,7 +544,7 @@ public theorem pageMem_of_slab (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta
   have hnf : pm.state ≠ pageFree := by rw [h]; decide
   rw [ite_eq_right hnf, ite_eq_left h]
 
-public theorem pageMem_slab_full_eq_region (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
+private theorem pageMem_slab_full_eq_region (dataBase : BitVec 64) (i : Nat) {pm : C0PageMeta}
     (hsl : pm.state = pageSlab) (hsc : pm.sc_or_ord.toNat < numClasses)
     (hfull : c0ArrToBm pm.bm = bmInitLow (slabCount pm.sc_or_ord.toNat)) :
     pageMem dataBase i pm = region (dataBase + BitVec.ofNat 64 (i * pageSize)) pageSize := by
@@ -594,7 +609,7 @@ public theorem dataPagesMem_set_slab_take (dataBase : BitVec 64) (pages : List C
     pageMem_of_slab dataBase idx hold, pageMem_of_slab dataBase idx hnew, hsc_eq]
   rw [slabSlots_take hslot hcnt_le hfree, bmTo256_eq_toBitVec256 pmNew.bm, hbm,
     toBitVec256_bmClear _ (by omega), ← bmTo256_eq_toBitVec256]
-  ac_rfl
+  simp only [sep_assoc]
 
 public theorem dataPagesMem_set_slab_put (dataBase : BitVec 64) (pages : List C0PageMeta)
     {idx slot : Nat} (hidx : idx < pages.length) (pmNew : C0PageMeta)
@@ -618,7 +633,7 @@ public theorem dataPagesMem_set_slab_put (dataBase : BitVec 64) (pages : List C0
     pageMem_of_slab dataBase idx hold, pageMem_of_slab dataBase idx hnew, hsc_eq,
     bmTo256_eq_toBitVec256 pmNew.bm, hbm, toBitVec256_bmSet _ (by omega),
     ← bmTo256_eq_toBitVec256, ← slabSlots_put hslot hcnt_le hlive]
-  ac_rfl
+  simp only [sep_assoc]
 
 public theorem dataPagesMem_set_slab_reclaim (dataBase : BitVec 64) (pages : List C0PageMeta)
     {idx slot : Nat} (hidx : idx < pages.length) (pmInt : C0PageMeta)
@@ -661,12 +676,11 @@ public theorem dataPagesMem_set_slab_reclaim (dataBase : BitVec 64) (pages : Lis
     rw [slabSlots_all_true_eq_region _ _ _ hfit (fun s hs => by
       rw [toBitVec256_getLsbD, bmIsSet_bmInitLow, Nat.min_eq_left hcnt_le, decide_eq_true hs])]
     exact region_merge_eq (by unfold pageSize at hfit ⊢; omega) (by unfold pageSize; decide)
-  rw [← hfull_reg, ← hput]
-  ac_rfl
+  rw [bmTo256_eq_toBitVec256, ← sep_assoc, ← sep_assoc, hput, hfull_reg]
 
 /-! ## 4. `SameGeom`, `LayoutWf`, `PagesBlockWf`, & `freePagesCount` Bounds -/
 
-public theorem sameGeom_of_sameLayout {st st' : HeapState} (h : st'.SameLayout st) :
+private theorem sameGeom_of_sameLayout {st st' : HeapState} (h : st'.SameLayout st) :
     SameGeom st st' :=
   ⟨h.1.symm, h.2.1.symm, h.2.2.1.symm, h.2.2.2.1.symm, h.2.2.2.2.1.symm, h.2.2.2.2.2.1.symm,
    h.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.2.2.1.symm, h.2.2.2.2.2.2.2.2.2.2.2.2.2.symm⟩
@@ -1311,7 +1325,7 @@ public theorem pageSlab_of_liveAt_le_2048 {st : HeapState} {h poolBase : BitVec 
 /-- Black-box preservation of `SlabFreeBitWf` when `st'.SameLayout st` and `st'.liveAt` agrees
 with `st.liveAt` on every address outside `st.pageAddr pidx` (where `st'.pages[pidx]` is not
 `pageSlab`). -/
-public theorem slabFreeBitWf_of_buddy_op {st st' : HeapState} {h poolBase : BitVec 64}
+private theorem slabFreeBitWf_of_buddy_op {st st' : HeapState} {h poolBase : BitVec 64}
     {poolCap pidx : Nat}
     (hwf : st.Wf h poolBase poolCap) (hwf' : st'.Wf h poolBase poolCap)
     (hsfb : SlabFreeBitWf st.pages) (hsame : st'.SameLayout st)

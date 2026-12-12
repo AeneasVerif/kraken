@@ -51,7 +51,7 @@ private theorem popcntAux_toNat_eq_countP :
     ∀ (k : Nat) (x : UInt64), k ≤ 64 →
       (LeanQbe.T.FastInterp.popcntAux k x).toNat =
         (List.range k).countP (fun i => x.toBitVec.getLsbD i)
-  | 0, _, _ => by simp [LeanQbe.T.FastInterp.popcntAux]
+  | 0, _, _ => rfl
   | k + 1, x, hk => by
     have ih := popcntAux_toNat_eq_countP k (x >>> 1) (by omega)
     dsimp only [LeanQbe.T.FastInterp.popcntAux]
@@ -140,8 +140,8 @@ private theorem replicate_drop_set {α : Type _} (v : α) (xs : List α) {i : Na
 private theorem wordsPopcnt_append_singleton (ws : List (BitVec 64)) (w : BitVec 64) :
     wordsPopcnt (ws ++ [w]) = wordsPopcnt ws + bitCount64 w := by
   induction ws with
-  | nil => simp [wordsPopcnt]
-  | cons a rest ih => simp [wordsPopcnt, ih, Nat.add_assoc]
+  | nil => dsimp only [wordsPopcnt, List.nil_append]; rw [Nat.zero_add, Nat.add_zero]
+  | cons a rest ih => dsimp only [wordsPopcnt, List.cons_append]; rw [ih, Nat.add_assoc]
 
 private theorem wordsPopcnt_take_succ (ws : List (BitVec 64)) {i : Nat} (hi : i < ws.length) :
     wordsPopcnt (ws.take (i + 1)) = wordsPopcnt (ws.take i) + bitCount64 ws[i] := by
@@ -376,11 +376,11 @@ private theorem bitSet_at2_elim {pDst wDst pSrc wSrc : BitVec 64}
   obtain ⟨hs58, sWs, hsMatch, hm2⟩ := bitSet_at_elim h2
   exact ⟨hd58, dWs, hs58, sWs, hdMatch, hsMatch, sep_cast hm2 (by ac_rfl)⟩
 
-public theorem bs_u64_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
+private theorem bs_u64_mul8_div8 {k : Nat} (hk : k < 2 ^ 61) :
     (BitVec.ofNat 64 k * 8#64).toNat / 8 = k :=
   u64_ofNat_mul8_div8 hk
 
-public theorem bs_getElem_eq_bang {α : Type _} [Inhabited α] (xs : List α)
+private theorem bs_getElem_eq_bang {α : Type _} [Inhabited α] (xs : List α)
     {i j : Nat} (hi : i < xs.length) (heq : i = j) :
     xs[i]'hi = xs[j]! :=
   list_getElem_eq_getElem! xs hi heq
@@ -683,7 +683,7 @@ public theorem c0_bitset_count_wp (Γ : Env)
         sym =>
           fsteps
           ftactic =>
-            refine hJ 0 m (Nat.zero_le _) (by simpa [wordsPopcnt] using hm)
+            exact hJ 0 m (Nat.zero_le _) hm
       · intro J i ml hi hml ih
         by_cases hdone : ws.length ≤ i
         · have heq : i = ws.length := by omega
@@ -951,7 +951,8 @@ private theorem bitSet_zipBitwise_step_list
   rw [hcur_i]
   exact zipWith_take_drop_set f dWs sWs hlt hnw_eq
 
-private abbrev zipBitwiseBody (wordOp : OpCode [i64, i64] [i64]) : Func [i64, i64] [i64] :=
+private noncomputable abbrev zipBitwiseBody
+    (wordOp : OpCode [i64, i64] [i64]) : Func [i64, i64] [i64] :=
   fun _ _ p =>
   .let_ ⟨OpCode.add i64, (Arg.var p.fst, Arg.imm 8, ())⟩ fun p_1 =>
     .load i64 (Arg.var p_1.fst) fun ld =>

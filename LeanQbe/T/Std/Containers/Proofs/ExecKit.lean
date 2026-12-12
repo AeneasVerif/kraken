@@ -34,6 +34,7 @@ harnesses shared across `Proofs/{BitSetBase,BitSet,RingBuf,BinaryHeap}`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecKit
 
@@ -44,6 +45,22 @@ open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
+
+private theorem ek_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem ek_assoc3_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem ek_swap_top2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by
+  rwa [ek_swap12 A B] at h
+
+private theorem ek_swap_l2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rw [sep_assoc, ek_swap12 A B] at h; exact h
 
 /-! ## 1. `BitVec 64` Word-Offset Arithmetic, List Indexing, & Module Helpers -/
 
@@ -157,7 +174,7 @@ public theorem loadBytes_of_byteArr_sep {a : BitVec 64} {bs : List UInt8}
   rw [byteArr_eq_At a bs (by omega)] at hm
   exact Mem.loadBytes_sep bs a bs.length R m hm rfl (by omega)
 
-public theorem u64ToLeBytes_length (x : BitVec 64) : (u64ToLeBytes x).length = 8 := by
+private theorem u64ToLeBytes_length (x : BitVec 64) : (u64ToLeBytes x).length = 8 := by
   simp only [u64ToLeBytes, List.length_map, List.length_range]
 
 private theorem int_toBytes_nat_eq (k : Nat) :
@@ -232,7 +249,7 @@ public theorem array64_two_eq_byteArr_gen {enc : BitVec 64 → List UInt8}
   rw [henc a, henc b]
   exact array64_two_eq_byteArr p a b
 
-public theorem u8_testBit_shift (x : BitVec 64) {k j : Nat} (hk : k < 8) (hj : j < 64) :
+private theorem u8_testBit_shift (x : BitVec 64) {k j : Nat} (hk : k < 8) (hj : j < 64) :
     (BitVec.ofNat 64 ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256) <<<
       BitVec.ofNat 64 (8 * k)).getLsbD j =
       (decide (j / 8 = k) && x.getLsbD j) := by
@@ -332,7 +349,7 @@ private theorem flatMap_u64_bytesToU64At (ws : List (BitVec 64)) (tail : List UI
     bytesToU64At_drop, List.drop_left, getElem!_pos ws j hj]
   exact bytesToU64At_zero_cons8 ws[j] _
 
-public theorem decodeOpPairs_length (bs : List UInt8) :
+private theorem decodeOpPairs_length (bs : List UInt8) :
     (decodeOpPairs bs).length = bs.length / 16 := by
   simp only [decodeOpPairs, List.length_map, List.length_range]
 
@@ -366,7 +383,7 @@ public theorem opsBytes_as_array64 (opsPtr : BitVec 64) (opsBytes : List UInt8)
   rw [hpt] at hm_pre
   have hm1 : (byteArr opsPtr (opsBytes.take (16 * npairs)) ⋆
       (byteArr (opsPtr + BitVec.ofNat 64 (16 * npairs)) (opsBytes.drop (16 * npairs)) ⋆ R)) m :=
-    sep_cast hm_pre (by ac_rfl)
+    ek_assoc3_r hm_pre
   rcases sep_iff.mp hm1 with ⟨ml, mr, hu, hd, hl, hr⟩
   rw [byteArr_eq_bytes opsPtr _ (by rw [htakeLen]; omega)] at hl
   obtain ⟨opWords, hopLen, hopArr⟩ :=
@@ -468,7 +485,9 @@ public theorem fi6_spec6_mem_split (bs1 bs2 : List UInt8) (n : Nat)
       (n2 := bs2.length - 16) (by omega) (by omega),
     region_split_eq (a := FastInterp.po bs1.length bs2.length) (n := n) (n1 := 16)
       (n2 := n - 16) (by omega) (by omega)] at hm_a
-  framecalc
+  rw [← sep_assoc (byteArr _ _) (region _ _) (region _ _),
+    ← sep_assoc (_ ⋆ region _ _) (region _ _) (region _ _)] at hm_a
+  rwa [sep_emp]
 
 /-! ## 3. Generic Prefix-Accumulator Loop Model & Index Arithmetic -/
 
@@ -491,8 +510,7 @@ public theorem execPrefixGen_succ_of_lt {S : Type} (s0 : S)
       let st := execPrefixGen s0 step ops k
       let r := step st.2 (ops[k]'hk).1 (ops[k]'hk).2
       (execAccStep st.1 r.2 k, r.1) := by
-  conv => lhs; unfold execPrefixGen
-  dsimp only
+  dsimp only [execPrefixGen]
   exact dite_eq_left hk
 
 public theorem execPrefixGen_inv {S : Type} (P : S → Prop) (s0 : S)
@@ -501,10 +519,9 @@ public theorem execPrefixGen_inv {S : Type} (P : S → Prop) (s0 : S)
     (ops : List (BitVec 64 × BitVec 64)) (k : Nat) :
     P (execPrefixGen s0 step ops k).2 := by
   induction k with
-  | zero => unfold execPrefixGen; exact h0
+  | zero => dsimp only [execPrefixGen]; exact h0
   | succ k ih =>
-    unfold execPrefixGen
-    dsimp only
+    dsimp only [execPrefixGen]
     by_cases hk : k < ops.length
     · rw [dite_eq_left hk]; exact hstep _ _ _ ih
     · rw [dite_eq_right hk]; exact ih
@@ -545,18 +562,6 @@ public theorem execLoopGen_eq_prefix {S : Type} (s0 : S)
     (ops : List (BitVec 64 × BitVec 64)) :
     loop ops 0 0#64 s0 = execPrefixGen s0 step ops ops.length :=
   execLoopGen_drop_eq s0 step loop hnil hcons ops ops.length 0 (Nat.add_zero _)
-
-public theorem exec_loop_done_contra {opsLen : BitVec 64} {nops : Nat}
-    (hnops : (opsLen >>> 4).toNat = nops) (hfit : nops < 2 ^ 60)
-    (hc : nops % 2 ^ 64 < (opsLen >>> 4).toNat) : False := by
-  rw [hnops, Nat.mod_eq_of_lt (by omega)] at hc
-  exact Nat.lt_irrefl _ hc
-
-public theorem exec_loop_active_contra {opsLen : BitVec 64} {oi nops : Nat}
-    (hnops : (opsLen >>> 4).toNat = nops) (hoi : oi < nops) (hfit : nops < 2 ^ 60)
-    (hc : ¬ (oi % 2 ^ 64 < (opsLen >>> 4).toNat)) : False := by
-  rw [hnops, Nat.mod_eq_of_lt (by omega)] at hc
-  exact hc hoi
 
 public theorem bv64_succ_of_lt60 {oi nops : Nat} (hoi : oi < nops) (hfit : nops < 2 ^ 60) :
     (BitVec.ofNat 64 oi + 1 : BitVec 64) = BitVec.ofNat 64 (oi + 1) :=

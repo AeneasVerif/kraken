@@ -19,9 +19,6 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.Std.Bytes
-import LeanQbe.T.Logic.FrameCalc.Std.Region
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 
@@ -40,12 +37,11 @@ Assembles closed whole-module certificates (`<= std3`, `XPost := fun _ _ _ _ => 
 -/
 
 set_option autoImplicit false
-set_option framecalc.check true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Cert
 
 open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.FC
+open LeanQbe.T
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.AllocCert LeanQbe.T.Std.Alloc.Proofs.BuddyCert
 open LeanQbe.T.Std.Alloc.Proofs.Lib
@@ -183,14 +179,16 @@ private theorem not_mayOom_small_empty {h poolBase : BitVec 64} {poolCap sz : Na
         rw [this, Nat.and_two_pow_sub_one_eq_mod]; omega
       rw [hidx, hpo, List.getElem?_eq_getElem hj_lt, ← getD_eq_getElem_pm st.pages hj_lt]
       dsimp only; rw [ite_eq_left ⟨hlg, rfl⟩]
-    rw [hlive_eq] at hlive_q; simp [AllocMap.empty] at hlive_q
+    rw [hlive_eq] at hlive_q; cases hlive_q
   · have ⟨hsc, _, ⟨s, hs_lt, hs_f⟩, _⟩ := (hbm.1 j hj_lt).2.2.2 hsl
     have hlive_q : st.liveAt (st.pageAddr j + BitVec.ofNat 64 (s * slabStride
         (st.pages.getD j default).sc_or_ord.toNat)) =
         some (slabStride (st.pages.getD j default).sc_or_ord.toNat) := by
       rw [liveAt_at_slabSlot hlay (by omega) hsc hs_lt hsl rfl]
-      unfold Alloc.Spec.C0PageMeta.isSlotFree; rw [hs_f]; rfl
-    rw [hlive_eq] at hlive_q; simp [AllocMap.empty] at hlive_q
+      have hnsf : (st.pages.getD j default).isSlotFree s ≠ true := by
+        dsimp only [Alloc.Spec.C0PageMeta.isSlotFree]; rw [hs_f]; decide
+      exact ite_eq_right hnsf
+    rw [hlive_eq] at hlive_q; cases hlive_q
 
 private theorem allocHeapInv_liveAt_zero {h poolBase : BitVec 64} {poolCap : Nat}
     {live : AllocMap} {m : Mem 64} (hm : AllocHeapInv h poolBase poolCap live m) :
@@ -213,15 +211,25 @@ private theorem bytes_to_region (a : BitVec 64) (n : Nat) (m : Mem 64)
     (h : bytes a (List.replicate n (0 : UInt8)) m) : region a n m :=
   ⟨List.replicate n 0, List.length_replicate, h.symm⟩
 
+private theorem rep_add : ∀ (k n : Nat) (x : UInt8),
+    List.replicate (k + n) x = List.replicate k x ++ List.replicate n x
+  | 0, _, _ => by rw [Nat.zero_add]; rfl
+  | k + 1, n, x => by rw [Nat.succ_add]; exact congrArg (x :: ·) (rep_add k n x)
+
+private theorem bytes_rep_split (a : BitVec 64) (k n2 : Nat)
+    (hfit : k + n2 ≤ 2 ^ 64) :
+    bytes a (List.replicate (k + n2) (0 : UInt8)) =
+      (bytes a (List.replicate k (0 : UInt8)) ⋆
+        bytes (a + BitVec.ofNat 64 k) (List.replicate n2 (0 : UInt8))) := by
+  dsimp only [bytes]
+  rw [rep_add, Mem.At_append_sep _ _ a (by simp only [List.length_replicate]; omega),
+    List.length_replicate]
+
 private theorem bytes_rep_peel (a : BitVec 64) (k n2 : Nat)
-    (hfit : a.toNat + (k + n2) ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
+    (hfit : k + n2 ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes a (List.replicate (k + n2) (0 : UInt8)) ⋆ R) m) :
     (bytes (a + BitVec.ofNat 64 k) (List.replicate n2 (0 : UInt8)) ⋆ region a k ⋆ R) m := by
-  have h1 := bytes_prefix a (List.replicate (k + n2) (0 : UInt8)) k
-    (by simp) (by have := a.isLt; simp; omega)
-  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show k + n2 - k = n2 by omega] at h1
-  rw [h1] at hm
+  rw [bytes_rep_split a k n2 hfit] at hm
   have hm' : (bytes a (List.replicate k (0 : UInt8)) ⋆
       (bytes (a + BitVec.ofNat 64 k) (List.replicate n2 (0 : UInt8)) ⋆ R)) m :=
     sep_cast hm (by ac_rfl)
@@ -244,11 +252,8 @@ private theorem nvContainersMem_split :
     (R := region 0x10010#64 24 ⋆ region 0x10000#64 16 ⋆ emp) (sep_cast hm2 (by ac_rfl))
   rw [show (0x10028#64 : BitVec 64) + 32#64 = 0x10048#64 from rfl,
     show 37524 = 4024 + 33500 from rfl] at hm3
-  have hp4 := bytes_prefix 0x10048#64 (List.replicate (4024 + 33500) (0 : UInt8)) 4024
-    (by rw [List.length_replicate]; omega) (by rw [List.length_replicate]; decide)
-  rw [List.take_replicate, List.drop_replicate, Nat.min_eq_left (by omega),
-    show 4024 + 33500 - 4024 = 33500 from rfl,
-    show (0x10048#64 : BitVec 64) + 4024#64 = 0x11000#64 from rfl] at hp4
+  have hp4 := bytes_rep_split 0x10048#64 4024 33500 (by decide)
+  rw [show (0x10048#64 : BitVec 64) + 4024#64 = 0x11000#64 from rfl] at hp4
   rw [hp4] at hm3
   have hm4 : (bytes 0x11000#64 (List.replicate 33500 (0 : UInt8)) ⋆
       (bytes 0x10048#64 (List.replicate 4024 (0 : UInt8)) ⋆ region 0x10028#64 32 ⋆
@@ -404,12 +409,103 @@ private theorem sat_vec : c0ContainersEnv.Sat Spec.Vec.specs :=
 private theorem sat_map : c0ContainersEnv.Sat Spec.HashMap.specs :=
   c0ContainersEnv_sat.right.right.right
 
+private theorem cert_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem cert_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rw [sep_assoc, cert_swap12 A B] at h; exact h
+
+private theorem cert_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rw [cert_swap12 B A, ← sep_assoc] at h; exact h
+
+private theorem cert_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem cert_init_perm {Ra Rv Rm Rh Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Ra ⋆ Rv ⋆ Rm ⋆ Rh ⋆ Rgap) m) :
+    (Rh ⋆ (Ra ⋆ Rv ⋆ Rm ⋆ Rgap)) m := by
+  have h0 : (Ra ⋆ (Rv ⋆ (Rm ⋆ (Rh ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Rm Rh, cert_swap12 Rv Rh, cert_swap12 Ra Rh] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_focus_a {Inv Ra Rv Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ (Ra ⋆ Rv ⋆ Rm ⋆ Rgap)) m) :
+    (Ra ⋆ (Inv ⋆ Rv ⋆ Rm ⋆ Rgap)) m := by
+  have h0 : (Inv ⋆ (Ra ⋆ (Rv ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Inv Ra] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_focus_v {Inv Ra Rv Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ Ra ⋆ Rv ⋆ Rm ⋆ Rgap) m) :
+    (Rv ⋆ (Inv ⋆ (Ra ⋆ Rm ⋆ Rgap))) m := by
+  have h0 : (Inv ⋆ (Ra ⋆ (Rv ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Ra Rv, cert_swap12 Inv Rv] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_unfocus_v {Rv Inv Ra Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Rv ⋆ (Inv ⋆ Ra ⋆ Rm ⋆ Rgap)) m) :
+    (Inv ⋆ Ra ⋆ Rv ⋆ Rm ⋆ Rgap) m := by
+  have h0 : (Rv ⋆ (Inv ⋆ (Ra ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Rv Inv, cert_swap12 Rv Ra] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_focus_m {Inv Ra Rv Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ Ra ⋆ Rv ⋆ Rm ⋆ Rgap) m) :
+    (Rm ⋆ (Inv ⋆ (Ra ⋆ Rv ⋆ Rgap))) m := by
+  have h0 : (Inv ⋆ (Ra ⋆ (Rv ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Rv Rm, cert_swap12 Ra Rm, cert_swap12 Inv Rm] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_unfocus_m {Rm Inv Ra Rv Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Rm ⋆ (Inv ⋆ Ra ⋆ Rv ⋆ Rgap)) m) :
+    (Inv ⋆ (Ra ⋆ Rv ⋆ Rm ⋆ Rgap)) m := by
+  have h0 : (Rm ⋆ (Inv ⋆ (Ra ⋆ (Rv ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Rm Inv, cert_swap12 Rm Ra, cert_swap12 Rm Rv] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_assoc5_l {A B C D E : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C ⋆ D ⋆ E)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E) m := by
+  simpa only [sep_assoc] using h
+
+private theorem cert_arena_rst {Inv At R Reg : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ At ⋆ Reg ⋆ R) m) :
+    (Inv ⋆ At ⋆ (Reg ⋆ emp) ⋆ R) m := by
+  rwa [sep_emp]
+
+private theorem cert_alloc_pre {At Inv Rv Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (At ⋆ (Inv ⋆ Rv ⋆ Rm ⋆ Rgap)) m) :
+    (Inv ⋆ At ⋆ (Rv ⋆ Rm ⋆ Rgap)) m := by
+  have h0 : (At ⋆ (Inv ⋆ (Rv ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 At Inv] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem cert_free_pre {Inv At R : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ At ⋆ R) m) :
+    ((Inv ⋆ At ⋆ emp) ⋆ R) m := by
+  simpa only [sep_emp, sep_assoc] using h
+
+private theorem cert_assoc5_a {Inv Ra Rv Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ Ra ⋆ (Rv ⋆ Rm ⋆ Rgap)) m) :
+    (Inv ⋆ Ra ⋆ Rv ⋆ Rm ⋆ Rgap) m := by
+  simpa only [sep_assoc] using h
+
+private theorem cert_get_pre {Inv At Ra Rm Rgap : Mem 64 → Prop} {m : Mem 64}
+    (h : (Inv ⋆ At ⋆ (Ra ⋆ Rm ⋆ Rgap)) m) :
+    (At ⋆ (Inv ⋆ Ra ⋆ Rm ⋆ Rgap)) m := by
+  have h0 : (Inv ⋆ (At ⋆ (Ra ⋆ (Rm ⋆ Rgap)))) m := by simpa only [sep_assoc] using h
+  rw [cert_swap12 Inv At] at h0
+  simpa only [sep_assoc] using h0
+
 private theorem heap_init_sound :
     ∀ xs m Q X, Alloc.Spec.Buddy.c0HeapInitSpec xs m Q X →
       Func.wp c0ContainersEnv Alloc.Src.PageBuddy.c0_heap_init.body xs m Q X :=
   fun xs m Q X h => c0ContainersMod_fn_sound (fn := Alloc.Src.PageBuddy.c0_heap_init)
-    (by simp [c0ContainersMod, c0ContainersFns, Alloc.Src.Slab.c0AllocMod,
-      Alloc.Src.PageBuddy.c0BuddyMod, Alloc.Src.PageBuddy.c0_buddy_fns])
+    (List.mem_append_left _ (List.mem_append_left _
+      (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
     (Alloc.Spec.Buddy.has_c0_heap_init sat_buddy xs m Q X h)
 
 private theorem heap_init_alloc_sound {poolBase poolCap : BitVec 64} {R : Mem 64 → Prop}
@@ -448,117 +544,126 @@ private theorem cont_sound (fn : Fn) {specs : List SpecEntry} {spec : Spec fn.as
 private theorem arena_sound (fn : Fn) {spec : Spec fn.as fn.rs}
     (hhas : ∀ {Γ : Env}, Γ.Sat Spec.Arena.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_arena_fns) :
     ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
-  cont_sound fn sat_arena hhas (by simp [c0ContainersOnlyFns, hm])
+  cont_sound fn sat_arena hhas (List.mem_append_left _ hm)
 
 private theorem vec_sound (fn : Fn) {spec : Spec fn.as fn.rs}
     (hhas : ∀ {Γ : Env}, Γ.Sat Spec.Vec.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_vec_fns) :
     ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
-  cont_sound fn sat_vec hhas (by simp [c0ContainersOnlyFns, hm])
+  cont_sound fn sat_vec hhas (List.mem_append_right _ (List.mem_append_left _ hm))
 
 private theorem map_sound (fn : Fn) {spec : Spec fn.as fn.rs}
     (hhas : ∀ {Γ : Env}, Γ.Sat Spec.HashMap.specs → Γ.Has fn.name spec) (hm : fn ∈ c0_map_fns) :
     ∀ xs m Q X, spec xs m Q X → Func.wp c0ContainersEnv fn.body xs m Q X :=
-  cont_sound fn sat_map hhas (by simp [c0ContainersOnlyFns, hm])
+  cont_sound fn sat_map hhas (List.mem_append_right _ (List.mem_append_right _ hm))
 
 theorem c0_arena_init_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_init.body xs m Q X :=
-  arena_sound c0_arena_init Spec.Arena.has_c0_arena_init (by simp [c0_arena_fns])
+  arena_sound c0_arena_init Spec.Arena.has_c0_arena_init (.head _)
 
 theorem c0_arena_alloc_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaAllocSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_alloc.body xs m Q X :=
-  arena_sound c0_arena_alloc Spec.Arena.has_c0_arena_alloc (by simp [c0_arena_fns])
+  arena_sound c0_arena_alloc Spec.Arena.has_c0_arena_alloc (.tail _ (.head _))
 
 theorem c0_arena_mark_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaMarkSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_mark.body xs m Q X :=
-  arena_sound c0_arena_mark Spec.Arena.has_c0_arena_mark (by simp [c0_arena_fns])
+  arena_sound c0_arena_mark Spec.Arena.has_c0_arena_mark (.tail _ (.tail _ (.head _)))
 
 theorem c0_arena_reset_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaResetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_reset.body xs m Q X :=
-  arena_sound c0_arena_reset Spec.Arena.has_c0_arena_reset (by simp [c0_arena_fns])
+  arena_sound c0_arena_reset Spec.Arena.has_c0_arena_reset
+    (.tail _ (.tail _ (.tail _ (.head _))))
 
 theorem c0_arena_free_sound :
     ∀ xs m Q X, Spec.Arena.c0ArenaFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_arena_free.body xs m Q X :=
-  arena_sound c0_arena_free Spec.Arena.has_c0_arena_free (by simp [c0_arena_fns])
+  arena_sound c0_arena_free Spec.Arena.has_c0_arena_free
+    (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
 
 theorem c0_vec_init_sound :
     ∀ xs m Q X, Spec.Vec.c0VecInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_init.body xs m Q X :=
-  vec_sound c0_vec_init Spec.Vec.has_c0_vec_init (by simp [c0_vec_fns])
+  vec_sound c0_vec_init Spec.Vec.has_c0_vec_init (.head _)
 
 theorem c0_vec_free_sound :
     ∀ xs m Q X, Spec.Vec.c0VecFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_free.body xs m Q X :=
-  vec_sound c0_vec_free Spec.Vec.has_c0_vec_free (by simp [c0_vec_fns])
+  vec_sound c0_vec_free Spec.Vec.has_c0_vec_free (.tail _ (.head _))
 
 theorem c0_vec_reserve_sound :
     ∀ xs m Q X, Spec.Vec.c0VecReserveSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_reserve.body xs m Q X :=
-  vec_sound c0_vec_reserve Spec.Vec.has_c0_vec_reserve (by simp [c0_vec_fns])
+  vec_sound c0_vec_reserve Spec.Vec.has_c0_vec_reserve (.tail _ (.tail _ (.head _)))
 
 theorem c0_vec_push_sound :
     ∀ xs m Q X, Spec.Vec.c0VecPushSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_push.body xs m Q X :=
-  vec_sound c0_vec_push Spec.Vec.has_c0_vec_push (by simp [c0_vec_fns])
+  vec_sound c0_vec_push Spec.Vec.has_c0_vec_push (.tail _ (.tail _ (.tail _ (.head _))))
 
 theorem c0_vec_pop_sound :
     ∀ xs m Q X, Spec.Vec.c0VecPopSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_pop.body xs m Q X :=
-  vec_sound c0_vec_pop Spec.Vec.has_c0_vec_pop (by simp [c0_vec_fns])
+  vec_sound c0_vec_pop Spec.Vec.has_c0_vec_pop
+    (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
 
 theorem c0_vec_get_sound :
     ∀ xs m Q X, Spec.Vec.c0VecGetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_get.body xs m Q X :=
-  vec_sound c0_vec_get Spec.Vec.has_c0_vec_get (by simp [c0_vec_fns])
+  vec_sound c0_vec_get Spec.Vec.has_c0_vec_get
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
 
 theorem c0_vec_set_sound :
     ∀ xs m Q X, Spec.Vec.c0VecSetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_vec_set.body xs m Q X :=
-  vec_sound c0_vec_set Spec.Vec.has_c0_vec_set (by simp [c0_vec_fns])
+  vec_sound c0_vec_set Spec.Vec.has_c0_vec_set
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
 
 theorem c0_map_hash_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapHashSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_hash.body xs m Q X :=
-  map_sound c0_map_hash Spec.HashMap.has_c0_map_hash (by simp [c0_map_fns])
+  map_sound c0_map_hash Spec.HashMap.has_c0_map_hash (.head _)
 
 theorem c0_map_insert_fresh_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapInsertFreshSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_insert_fresh.body xs m Q X :=
-  map_sound c0_map_insert_fresh Spec.HashMap.has_c0_map_insert_fresh (by simp [c0_map_fns])
+  map_sound c0_map_insert_fresh Spec.HashMap.has_c0_map_insert_fresh (.tail _ (.head _))
 
 theorem c0_map_rehash_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapRehashSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_rehash.body xs m Q X :=
-  map_sound c0_map_rehash Spec.HashMap.has_c0_map_rehash (by simp [c0_map_fns])
+  map_sound c0_map_rehash Spec.HashMap.has_c0_map_rehash (.tail _ (.tail _ (.head _)))
 
 theorem c0_map_init_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapInitSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_init.body xs m Q X :=
-  map_sound c0_map_init Spec.HashMap.has_c0_map_init (by simp [c0_map_fns])
+  map_sound c0_map_init Spec.HashMap.has_c0_map_init (.tail _ (.tail _ (.tail _ (.head _))))
 
 theorem c0_map_free_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapFreeSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_free.body xs m Q X :=
-  map_sound c0_map_free Spec.HashMap.has_c0_map_free (by simp [c0_map_fns])
+  map_sound c0_map_free Spec.HashMap.has_c0_map_free
+    (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
 
 theorem c0_map_get_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapGetSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_get.body xs m Q X :=
-  map_sound c0_map_get Spec.HashMap.has_c0_map_get (by simp [c0_map_fns])
+  map_sound c0_map_get Spec.HashMap.has_c0_map_get
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
 
 theorem c0_map_del_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapDelSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_del.body xs m Q X :=
-  map_sound c0_map_del Spec.HashMap.has_c0_map_del (by simp [c0_map_fns])
+  map_sound c0_map_del Spec.HashMap.has_c0_map_del
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
 
 theorem c0_map_put_sound :
     ∀ xs m Q X, Spec.HashMap.c0MapPutSpec xs m Q X →
       Func.wp c0ContainersEnv c0_map_put.body xs m Q X :=
-  map_sound c0_map_put Spec.HashMap.has_c0_map_put (by simp [c0_map_fns])
+  map_sound c0_map_put Spec.HashMap.has_c0_map_put
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
 
 /-! ## 4. Concrete `Mem 64` End-to-End Non-Vacuity Proof (`<= std3`) -/
 
@@ -641,7 +746,7 @@ theorem nv_containers_lifecycle :
   have hpad : Alloc.Spec.initPad 0x11000#64 = 0 := by decide
   have hcap33500 : (33500#64 : BitVec 64).toNat = 33500 := rfl
   refine heap_init_alloc_sound (R := Ra0 ⋆ Rv0 ⋆ Rm0 ⋆ Rgap)
-    (by rw [hcap33500]; exact sep_cast nvContainersMem_split (by ac_rfl)) ?_
+    (by rw [hcap33500]; exact cert_init_perm nvContainersMem_split) ?_
   intro h m1 hres
   rcases hres with ⟨_, hbad, _⟩ | ⟨hnz, hheq, _, _, _, hm1⟩
   · rw [hcap33500, hpad] at hbad; unfold Alloc.Spec.heapBytes Alloc.Spec.pageStride at hbad
@@ -652,7 +757,7 @@ theorem nv_containers_lifecycle :
   -- 1. `c0_arena_init`, `c0_arena_mark`, `c0_arena_alloc(64)`, `c0_arena_reset`, `c0_arena_free`
   apply c0_arena_init_sound
   refine ⟨AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Rv0 ⋆ Rm0 ⋆ Rgap,
-    sep_cast hm1 (by dsimp only [Ra0, Spec.Arena.arenaHdrBytes]; ac_rfl), fun m2 hm2 => ?_⟩
+    cert_focus_a hm1, fun m2 hm2 => ?_⟩
   have hwf0 : Spec.Arena.Arena.Wf [] (Spec.Arena.arenaClampCap 256#64) AllocMap.empty :=
     ⟨⟨by unfold Spec.Arena.arenaMinCap Spec.Arena.arenaClampCap; decide,
       by unfold Spec.Arena.arenaMaxAlloc; decide, by decide⟩,
@@ -660,10 +765,10 @@ theorem nv_containers_lifecycle :
   apply c0_arena_mark_sound
   refine ⟨[], Spec.Arena.arenaClampCap 256#64, AllocMap.empty,
     AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Rv0 ⋆ Rm0 ⋆ Rgap,
-    hwf0, sep_cast hm2 (by ac_rfl), fun mc0 mu0 hmk hemp hrc htk hmc hmu hm3 => ?_⟩
+    hwf0, hm2, fun mc0 mu0 hmk hemp hrc htk hmc hmu hm3 => ?_⟩
   apply c0_arena_alloc_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, [], Spec.Arena.arenaClampCap 256#64,
-    Rv0 ⋆ Rm0 ⋆ Rgap, hwf0, sep_cast hm3 (by ac_rfl), fun p1 m4 hres4 => ?_⟩
+    Rv0 ⋆ Rm0 ⋆ Rgap, hwf0, cert_alloc_pre hm3, fun p1 m4 hres4 => ?_⟩
   rcases hres4 with ⟨_, hfail, _⟩ | ⟨_, hp1_ne, hp1_al, _, chunks1, live1, hwf1, hch, hoth1, hm4⟩
   · exfalso
     rcases hfail with hbig | ⟨_, _, _, hoom⟩
@@ -687,13 +792,13 @@ theorem nv_containers_lifecycle :
       (region (blk1 + 32#64) (Spec.Arena.arenaAlignUp 64#64).toNat ⋆ emp) := by
     have hne : blk1 ≠ 0#64 := (hwf1.2.1 _ List.mem_cons_self).1.1
     rcases hmk with ⟨rfl, rfl⟩ | ⟨_, c, _, hmem, _⟩
-    · unfold Spec.Arena.AfterMarkMem Spec.Arena.dropUntilMark Spec.Arena.chunksFullUsed
+    · dsimp only [Spec.Arena.AfterMarkMem, Spec.Arena.dropUntilMark]
       rw [ite_eq_right hne]; rfl
     · have hlen := congrArg List.length hmem; simp at hlen
   apply c0_arena_reset_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty.insert blk1 acap1, _, Spec.Arena.arenaClampCap 256#64,
     Rv0 ⋆ Rm0 ⋆ Rgap, hwf1, hmk1, ?_, fun m5 hm5 => ?_⟩
-  · rw [he1, ← hp1_eq]; exact sep_cast hm4 (by ac_rfl)
+  · rw [he1, ← hp1_eq]; exact cert_arena_rst hm4
   rcases hm5 with ⟨hwf_r, hoth_r, hm5'⟩
   have hpop_eq : Spec.Arena.takeUntilMark mc0
       [{ ptr := blk1, used := (Spec.Arena.arenaAlignUp 64#64).toNat,
@@ -704,7 +809,7 @@ theorem nv_containers_lifecycle :
          allocCap := acap1, pad := 0#64 }] := by
     have hne : blk1 ≠ 0#64 := (hwf1.2.1 _ List.mem_cons_self).1.1
     rcases hmk with ⟨rfl, rfl⟩ | ⟨_, c, _, hmem, _⟩
-    · unfold Spec.Arena.takeUntilMark; rw [ite_eq_right hne]; rfl
+    · dsimp only [Spec.Arena.takeUntilMark]; rw [ite_eq_right hne]
     · have hlen := congrArg List.length hmem; simp at hlen
   have hlive_emp5 : Spec.Arena.eraseChunks (AllocMap.empty.insert blk1 acap1)
       (Spec.Arena.takeUntilMark mc0
@@ -712,40 +817,39 @@ theorem nv_containers_lifecycle :
            cap := max (Spec.Arena.arenaClampCap 256#64).toNat
              (Spec.Arena.arenaAlignUp 64#64).toNat,
            allocCap := acap1, pad := 0#64 }]) = AllocMap.empty := by
-    rw [hpop_eq]; funext q; by_cases hqb : q = blk1
-    · subst hqb; simp [Spec.Arena.eraseChunks, AllocMap.empty]
-    · simp [Spec.Arena.eraseChunks, AllocMap.erase_ne _ hqb, AllocMap.insert_ne _ hqb,
-        AllocMap.empty]
+    rw [hpop_eq]; dsimp only [Spec.Arena.eraseChunks]; funext q; by_cases hqb : q = blk1
+    · subst hqb; exact AllocMap.erase_self _ q
+    · rw [AllocMap.erase_ne _ hqb, AllocMap.insert_ne _ hqb]
   have hrst_nil : Spec.Arena.resetChunks
       [{ ptr := blk1, used := (Spec.Arena.arenaAlignUp 64#64).toNat,
          cap := max (Spec.Arena.arenaClampCap 256#64).toNat (Spec.Arena.arenaAlignUp 64#64).toNat,
          allocCap := acap1, pad := 0#64 }] mc0 mu0 = [] := by
     have hne : blk1 ≠ 0#64 := (hwf1.2.1 _ List.mem_cons_self).1.1
     rcases hmk with ⟨rfl, rfl⟩ | ⟨_, c, _, hmem, _⟩
-    · unfold Spec.Arena.resetChunks Spec.Arena.dropUntilMark; rw [ite_eq_right hne]; rfl
+    · dsimp only [Spec.Arena.resetChunks, Spec.Arena.dropUntilMark]; rw [ite_eq_right hne]
     · have hlen := congrArg List.length hmem; simp at hlen
   rw [hlive_emp5, hrst_nil] at hwf_r hm5'
   apply c0_arena_free_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, [], Spec.Arena.arenaClampCap 256#64,
     Rv0 ⋆ Rm0 ⋆ Rgap, hwf_r, ?_, fun m6 hm6 => ?_⟩
-  · unfold Spec.Arena.AfterMarkMem Spec.Arena.dropUntilMark Spec.Arena.chunksFullUsed
-    exact sep_cast hm5' (by ac_rfl)
+  · dsimp only [Spec.Arena.AfterMarkMem]
+    exact cert_free_pre hm5'
   dsimp only [Spec.Arena.eraseChunks] at hm6
   rcases hm6 with ⟨_, hm6'⟩
   have hm6_mid : (Spec.Arena.Arena.At 0x10000#64 [] (Spec.Arena.arenaClampCap 256#64) ⋆
-      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Rv0 ⋆ Rm0 ⋆ Rgap)) m6 :=
-    sep_cast hm6' (by ac_rfl)
+      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ (Rv0 ⋆ Rm0 ⋆ Rgap))) m6 :=
+    cert_rot2 hm6'
   have hm6_ra : (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Ra0 ⋆ Rv0 ⋆ Rm0 ⋆ Rgap) m6 := by
     have hreg : ∀ m, Spec.Arena.Arena.At 0x10000#64 [] (Spec.Arena.arenaClampCap 256#64) m →
         Ra0 m := fun _ ha => by
-      unfold Spec.Arena.Arena.At Spec.Arena.chunksOwnMem at ha
+      dsimp only [Spec.Arena.Arena.At, Spec.Arena.chunksOwnMem] at ha
       rw [sep_emp] at ha
       exact ⟨_, rfl, ha.symm⟩
-    exact sep_cast (sep_mono hreg hm6_mid) (by ac_rfl)
+    exact cert_assoc5_a (cert_unrot2 (sep_mono hreg hm6_mid))
   -- 2. `c0_vec_init(0)`, `c0_vec_push(42)`, `c0_vec_get(0)`, `c0_vec_free`
   apply c0_vec_init_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, Ra0 ⋆ Rm0 ⋆ Rgap,
-    sep_cast hm6_ra (by dsimp only [Rv0, Spec.Vec.vecHdrBytes]; ac_rfl),
+    cert_unrot2 (cert_focus_v hm6_ra),
     fun ok1 m7 hres7 => ?_⟩
   rcases hres7 with ⟨rfl, hfail7, _⟩ | ⟨rfl, _, buf7, bcap7, live7, hwf7, h7, _, hm7⟩
   · exfalso
@@ -759,51 +863,52 @@ theorem nv_containers_lifecycle :
   refine ⟨rfl, ?_⟩
   apply c0_vec_push_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, 0#64, 0, 0, [], Ra0 ⋆ Rm0 ⋆ Rgap,
-    hwf7, sep_cast hm7 (by ac_rfl), fun ok2 m8 hres8 => ?_⟩
+    hwf7, hm7, fun ok2 m8 hres8 => ?_⟩
   rcases hres8 with ⟨rfl, hfail8, _⟩ | ⟨rfl, buf8, cap8, bcap8, live8, hwf8, hoth8, hm8⟩
   · exfalso
     rcases hfail8 with hbig | ⟨_, _, newCap, _, _, hle, hoom⟩
     · unfold Spec.Vec.vecMaxCap at hbig; simp at hbig
     · simp at hle; exact not_mayOom_small_empty (by omega : newCap * 8 ≤ 2048) hoom
   have hvmem8 : Spec.Vec.Vec.MemWf buf8 cap8 bcap8 [42#64] := hwf8.1
+  dsimp only [List.nil_append] at hm8
   refine ⟨rfl, ?_⟩
   apply c0_vec_get_sound
   refine ⟨buf8, cap8, bcap8, [42#64], AllocHeapInv h 0x11000#64 33500 live8 ⋆ Ra0 ⋆ Rm0 ⋆ Rgap,
-    hvmem8, sep_cast hm8 (by ac_rfl), ?_⟩
+    hvmem8, cert_get_pre hm8, ?_⟩
   dsimp only
   have hgt0 : (0#64 : BitVec 64).toNat < ([42#64] : List (BitVec 64)).length := by decide
   rw [dite_eq_left hgt0]
   refine ⟨rfl, rfl, ?_⟩
   have hlive8_0 : live8 0#64 = none :=
-    allocHeapInv_sep_liveAt_zero (sep_cast hm8 (by ac_rfl) :
-      (AllocHeapInv h 0x11000#64 33500 live8 ⋆
-        (Spec.Vec.Vec.At 0x10010#64 buf8 cap8 bcap8 [42#64] ⋆ (Ra0 ⋆ Rm0 ⋆ Rgap))) m8)
+    allocHeapInv_sep_liveAt_zero (cert_assoc_r hm8)
   apply c0_vec_free_sound
   refine ⟨0x11000#64, 33500, live8, buf8, cap8, bcap8, [42#64], Ra0 ⋆ Rm0 ⋆ Rgap,
-    hwf8, sep_cast hm8 (by ac_rfl), fun m10 hm10 => ?_⟩
+    hwf8, hm8, fun m10 hm10 => ?_⟩
   rcases hm10 with ⟨_, hm10'⟩
   have hbuf8_nz : buf8 ≠ 0#64 := fun heq => by
     unfold Spec.Vec.Vec.MemWf at hvmem8; rw [ite_eq_left heq] at hvmem8; cases hvmem8.2.2.2.2
   have hlive10 : (if buf8 = 0#64 then live8 else live8.erase buf8) = AllocMap.empty := by
     rw [ite_eq_right hbuf8_nz]; funext q
     by_cases hqb : q = buf8
-    · subst hqb; simp [AllocMap.empty]
+    · subst hqb; exact AllocMap.erase_self _ q
     · by_cases hq0 : q = 0#64
       · subst hq0; rw [AllocMap.erase_ne _ hqb]; exact hlive8_0
       · rw [AllocMap.erase_ne _ hqb, hoth8 q hq0 hqb]
   rw [hlive10] at hm10'
   have hm10_mid : (Spec.Vec.Vec.At 0x10010#64 0#64 0 0 [] ⋆
-      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Ra0 ⋆ Rm0 ⋆ Rgap)) m10 :=
-    sep_cast hm10' (by ac_rfl)
+      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ (Ra0 ⋆ Rm0 ⋆ Rgap))) m10 :=
+    cert_rot2 hm10'
   have hm10_rv : (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Ra0 ⋆ Rv0 ⋆ Rm0 ⋆ Rgap) m10 := by
     have hreg : ∀ m, Spec.Vec.Vec.At 0x10010#64 0#64 0 0 [] m → Rv0 m := fun _ hv => by
-      unfold Spec.Vec.Vec.At at hv; simp only [↓reduceIte, sep_emp] at hv
+      dsimp only [Spec.Vec.Vec.At] at hv; simp only [↓reduceIte, sep_emp] at hv
       exact ⟨_, rfl, hv.symm⟩
-    exact sep_cast (sep_mono hreg hm10_mid) (by ac_rfl)
+    have h0 := sep_mono hreg hm10_mid
+    rw [← sep_assoc (AllocHeapInv _ _ _ _), ← sep_assoc (AllocHeapInv _ _ _ _)] at h0
+    exact cert_unfocus_v h0
   -- 3. `c0_map_init(0)`, `c0_map_put(7, 99)`, `c0_map_get(7)`, `c0_map_del(7)`, `c0_map_free`
   apply c0_map_init_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, Ra0 ⋆ Rv0 ⋆ Rgap,
-    sep_cast hm10_rv (by dsimp only [Rm0, Spec.HashMap.mapHdrBytes]; ac_rfl),
+    cert_unrot2 (cert_focus_m hm10_rv),
     fun ok4 m11 hres11 => ?_⟩
   rcases hres11 with ⟨rfl, hfail11, _⟩ |
       ⟨rfl, tbl11, cap11, bcap11, slots11, live11, hwf11, h11, _, hm11⟩
@@ -816,7 +921,7 @@ theorem nv_containers_lifecycle :
   refine ⟨rfl, ?_⟩
   apply c0_map_put_sound
   refine ⟨0x11000#64, 33500, AllocMap.empty, 0#64, 0, 0, 0, 0, [],
-    Spec.HashMap.mapEmptyModel, Ra0 ⋆ Rv0 ⋆ Rgap, hwf11, sep_cast hm11 (by ac_rfl),
+    Spec.HashMap.mapEmptyModel, Ra0 ⋆ Rv0 ⋆ Rgap, hwf11, hm11,
     fun ok5 m12 hres12 => ?_⟩
   rcases hres12 with ⟨rfl, hfail12, _⟩ |
       ⟨rfl, tbl12, len12, used12, cap12, bcap12, slots12, live12, hwf12, hoth12, hm12⟩
@@ -837,7 +942,7 @@ theorem nv_containers_lifecycle :
   refine ⟨tbl12, len12, used12, cap12, bcap12, slots12,
     Spec.HashMap.mapPutModel Spec.HashMap.mapEmptyModel 7#64 99#64,
     AllocHeapInv h 0x11000#64 33500 live12 ⋆ Ra0 ⋆ Rv0 ⋆ Rgap,
-    hmm12, sep_cast hm12 (by ac_rfl), ?_⟩
+    hmm12, cert_get_pre hm12, ?_⟩
   have hget12 :
       Spec.HashMap.mapPutModel Spec.HashMap.mapEmptyModel 7#64 99#64 7#64 = some 99#64 := by
     simp [Spec.HashMap.mapPutModel]
@@ -847,44 +952,47 @@ theorem nv_containers_lifecycle :
   refine ⟨tbl12, len12, used12, cap12, bcap12, slots12,
     Spec.HashMap.mapPutModel Spec.HashMap.mapEmptyModel 7#64 99#64,
     AllocHeapInv h 0x11000#64 33500 live12 ⋆ Ra0 ⋆ Rv0 ⋆ Rgap,
-    hmm12, sep_cast hm12 (by ac_rfl), fun len14 slots14 m14 _ hmw14 hm14 => ?_⟩
+    hmm12, cert_get_pre hm12, fun len14 slots14 m14 _ hmw14 hm14 => ?_⟩
   dsimp only [hget12, Option.isSome]
   refine ⟨rfl, ?_⟩
   have hwf14 : Spec.HashMap.HashMap.Wf tbl12 len14 used12 cap12 bcap12 slots14
       (Spec.HashMap.mapDelModel
         (Spec.HashMap.mapPutModel Spec.HashMap.mapEmptyModel 7#64 99#64) 7#64) live12 :=
     ⟨hmw14, hwf12.2⟩
+  have hm14_top : (AllocHeapInv h 0x11000#64 33500 live12 ⋆
+      Spec.HashMap.HashMap.At 0x10028#64 tbl12 len14 used12 cap12 bcap12 slots14 ⋆
+      (Ra0 ⋆ Rv0 ⋆ Rgap)) m14 :=
+    cert_unrot2 (by simpa only [sep_assoc] using hm14)
   have hlive12_0 : live12 0#64 = none :=
-    allocHeapInv_sep_liveAt_zero (sep_cast hm14 (by ac_rfl) :
-      (AllocHeapInv h 0x11000#64 33500 live12 ⋆
-        (Spec.HashMap.HashMap.At 0x10028#64 tbl12 len14 used12 cap12 bcap12 slots14 ⋆
-          (Ra0 ⋆ Rv0 ⋆ Rgap))) m14)
+    allocHeapInv_sep_liveAt_zero (cert_assoc_r hm14_top)
   apply c0_map_free_sound
   refine ⟨0x11000#64, 33500, live12, tbl12, len14, used12, cap12, bcap12, slots14,
     Spec.HashMap.mapDelModel
       (Spec.HashMap.mapPutModel Spec.HashMap.mapEmptyModel 7#64 99#64) 7#64,
-    Ra0 ⋆ Rv0 ⋆ Rgap, hwf14, sep_cast hm14 (by ac_rfl), fun m15 hm15 => ?_⟩
+    Ra0 ⋆ Rv0 ⋆ Rgap, hwf14, hm14_top, fun m15 hm15 => ?_⟩
   rcases hm15 with ⟨_, hm15'⟩
   have hlive15 : (if tbl12 = 0#64 then live12 else live12.erase tbl12) = AllocMap.empty := by
     rw [ite_eq_right htbl12_nz]; funext q
     by_cases hqt : q = tbl12
-    · subst hqt; simp [AllocMap.empty]
+    · subst hqt; exact AllocMap.erase_self _ q
     · by_cases hq0 : q = 0#64
       · subst hq0; rw [AllocMap.erase_ne _ hqt]; exact hlive12_0
       · rw [AllocMap.erase_ne _ hqt, hoth12 q hq0 hqt]
   rw [hlive15] at hm15'
   have hm15_mid : (Spec.HashMap.HashMap.At 0x10028#64 0#64 0 0 0 0 [] ⋆
-      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ Ra0 ⋆ Rv0 ⋆ Rgap)) m15 :=
-    sep_cast hm15' (by ac_rfl)
+      (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆ (Ra0 ⋆ Rv0 ⋆ Rgap))) m15 :=
+    cert_rot2 hm15'
   have hm15_h : (AllocHeapInv h 0x11000#64 33500 AllocMap.empty ⋆
       (Ra0 ⋆ Rv0 ⋆ Rm0 ⋆ Rgap)) m15 := by
     have hreg : ∀ m, Spec.HashMap.HashMap.At 0x10028#64 0#64 0 0 0 0 [] m → Rm0 m := fun _ hm => by
-      unfold Spec.HashMap.HashMap.At at hm; simp only [↓reduceIte, sep_emp] at hm
+      dsimp only [Spec.HashMap.HashMap.At] at hm; simp only [↓reduceIte, sep_emp] at hm
       exact ⟨_, rfl, hm.symm⟩
-    exact sep_cast (sep_mono hreg hm15_mid) (by ac_rfl)
+    have h0 := sep_mono hreg hm15_mid
+    rw [← sep_assoc (AllocHeapInv _ _ _ _), ← sep_assoc (AllocHeapInv _ _ _ _)] at h0
+    exact cert_unfocus_m h0
   have hdest : ∀ m, AllocHeapInv h 0x11000#64 33500 AllocMap.empty m →
       region 0x11000#64 33500 m := fun _ hx => AllocHeapInv.destroy hx
-  exact sep_cast (sep_mono hdest hm15_h) (by ac_rfl)
+  exact cert_assoc5_l (sep_mono hdest hm15_h)
 
 /-! ## 5. Strict `<= std3` Axiom Guards -/
 

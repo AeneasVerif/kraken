@@ -7,10 +7,8 @@ module
 public import LeanQbe.T.Std.Alloc.Src.Slab
 public import LeanQbe.T.Std.Alloc.Spec.Slab
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import Kraken.Separation
 
 /-!
 # WP Soundness Proofs for `c0_calloc` & `c0_freezero` (`Proofs/Slab/c0_calloc.lean`)
@@ -22,6 +20,7 @@ and `c0_freezero_body` (`c0FreezeroSpec` — zero-before-free), `Γ`-parametric 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 
@@ -33,6 +32,17 @@ open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
+
+private theorem sep_swap12_ca {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rwa [sep_comm A B, sep_assoc] at h
+
+private theorem sep_assoc_r_ca {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by rwa [sep_assoc] at h
+
+private theorem sep_unswap12_ca {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc, sep_comm B A] at h
 
 private theorem umul64_hi_toNat (a b : BitVec 64) :
     (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat = a.toNat * b.toNat / 2 ^ 64 := by
@@ -89,7 +99,7 @@ theorem c0_calloc_wp (Γ : Env)
             ftactic =>
               apply wp_call_of_spec; apply hUsable; dsimp only [vals, Arg.val]
               refine ⟨poolBase, poolCap, AllocMap.insert live p cap, region p cap ⋆ R,
-                sep_cast hm1 (by ac_rfl), ?_⟩
+                sep_assoc_r_ca hm1, ?_⟩
               intro capBv hcapBv
               have hcap_eq : capBv.toNat = cap := by
                 rw [ite_eq_right hp_ne, AllocMap.insert_self] at hcapBv
@@ -97,7 +107,7 @@ theorem c0_calloc_wp (Γ : Env)
               apply wp_call_of_spec; apply hZero; dsimp only [vals, Arg.val]
               refine ⟨AllocHeapInv h poolBase poolCap (AllocMap.insert live p cap) ⋆ R,
                 by rw [hcap_eq]; omega,
-                by rw [hcap_eq]; exact sep_cast hm1 (by ac_rfl), ?_⟩
+                by rw [hcap_eq]; exact sep_swap12_ca hm1, ?_⟩
               intro m2 hm2
               rw [hcap_eq] at hm2
               rw [htot] at hcap_ge hcap_ac
@@ -105,7 +115,7 @@ theorem c0_calloc_wp (Γ : Env)
                 fsteps
                 tactic =>
                   exact Or.inr ⟨cap, hfit, hp_ne, hp_al, hcap_ge, hcap_ac, hcap16, hcap_al, hfit64,
-                    hnone, sep_cast hm2 (by ac_rfl)⟩
+                    hnone, sep_unswap12_ca hm2⟩
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_freezero`. -/
 theorem c0_freezero_wp (Γ : Env)
@@ -149,8 +159,7 @@ theorem c0_freezero_wp (Γ : Env)
     | some cap =>
       rw [hlp] at hbranch; rcases hbranch with ⟨hm, hQ⟩
       have ⟨hcap16, hcap_mod8⟩ : 16 ≤ cap ∧ cap % 8 = 0 := by
-        have hm' : (AllocHeapInv h poolBase poolCap live ⋆ (region p cap ⋆ R)) m :=
-          sep_cast hm (by ac_rfl)
+        have hm' := sep_assoc_r_ca hm
         rcases sep_ex_l.mp hm' with ⟨st, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hawf, hm1⟩
         rcases sep_pure_l.mp hm1 with ⟨hlive, _⟩
@@ -158,7 +167,7 @@ theorem c0_freezero_wp (Γ : Env)
         have hbounds := liveAt_some_bounds hawf.1 hst_p
         omega
       apply wp_call_of_spec; apply hUsable; dsimp only [vals, Arg.val]
-      refine ⟨poolBase, poolCap, live, region p cap ⋆ R, sep_cast hm (by ac_rfl), ?_⟩
+      refine ⟨poolBase, poolCap, live, region p cap ⋆ R, sep_assoc_r_ca hm, ?_⟩
       intro capBv hcapBv
       have hcap_eq : capBv.toNat = cap := by
         rw [ite_eq_right hp0, hlp] at hcapBv; exact hcapBv
@@ -169,15 +178,13 @@ theorem c0_freezero_wp (Γ : Env)
           apply wp_call_of_spec; apply hZero; dsimp only [vals, Arg.val]
           refine ⟨AllocHeapInv h poolBase poolCap live ⋆ R,
             by rw [hcap_eq]; exact hcap_mod8,
-            by rw [hcap_eq]; exact sep_cast hm (by ac_rfl), ?_⟩
+            by rw [hcap_eq]; exact sep_swap12_ca hm, ?_⟩
           intro m1 hm1
           rw [hcap_eq] at hm1
-          have hm1_reg : (AllocHeapInv h poolBase poolCap live ⋆ region p cap ⋆ R) m1 := by
-            have hreg : (region p cap ⋆ (AllocHeapInv h poolBase poolCap live ⋆ R)) m1 :=
-              sep_mono (fun _ hx => by
-                have hr := bytes_to_region hx
-                rwa [List.length_replicate] at hr) hm1
-            exact sep_cast hreg (by ac_rfl)
+          have hm1_reg : (AllocHeapInv h poolBase poolCap live ⋆ region p cap ⋆ R) m1 :=
+            sep_unswap12_ca (sep_mono (fun _ hx => by
+              have hr := bytes_to_region hx
+              rwa [List.length_replicate] at hr) hm1)
           sym =>
             fsteps
             ftactic =>

@@ -78,7 +78,7 @@ theorem c0MheapSegCert : SegCert Spec.Slab.allocSpecs c0_mheap_fns mheapSpecs :=
   have hMheapMalloc := has_c0_mheap_malloc hOwn
   have hMheapTryFree := has_c0_mheap_try_free hOwn
   have hMheapFree := has_c0_mheap_free hOwn
-  simp only [TableImpl, c0_mheap_fns, mheapSpecs]
+  dsimp only [TableImpl, c0_mheap_fns, mheapSpecs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_mheap_init_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_mheap_add_region_wp Γ hHeapInit⟩
@@ -112,7 +112,7 @@ theorem c0MultiHeapMod_allFns_wf : AllFns Fn.Wf c0MultiHeapMod.fns := by
   refine AllFns.append c0AllocMod_allFns_wf ?_
   have hmem : ∀ f ∈ c0_mheap_fns, f.Wf := fun f hf =>
     c0MultiHeapMod_wf f (by rw [c0MultiHeapMod_fns]; exact List.mem_append_right _ hf)
-  simp only [AllFns, c0_mheap_fns] at hmem ⊢
+  dsimp only [AllFns, c0_mheap_fns] at hmem ⊢
   exact ⟨hmem _ List.mem_cons_self,
     hmem _ (List.mem_cons_of_mem _ List.mem_cons_self),
     hmem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)),
@@ -241,15 +241,15 @@ theorem multiLive_eq_empty_imp :
       have hr : r.live = AllocMap.empty := by
         funext p
         have hp := congrFun h p
-        simp only [multiLive, AllocMap.empty] at hp ⊢
+        dsimp only [multiLive, AllocMap.empty] at hp ⊢
         cases hlp : r.live p with
         | none => rfl
         | some c => rw [hlp] at hp; nomatch hp
       have hrs : multiLive rs = AllocMap.empty := by
         funext p
         have hp := congrFun h p
-        simp only [multiLive, hr, AllocMap.empty] at hp ⊢
-        exact hp
+        dsimp only [multiLive, AllocMap.empty] at hp ⊢
+        rw [hr] at hp; exact hp
       rcases List.mem_cons.mp hx with rfl | hmem
       · exact hr
       · exact multiLive_eq_empty_imp hrs x hmem
@@ -695,7 +695,8 @@ theorem nv_mheap_base0_safety :
     have hm4_raw : ((mheapSlot 0x10000#64 ⋆ regionsRawMem [r2]) ⋆ Rslack) m4 :=
       sep_mono (P' := mheapSlot 0x10000#64 ⋆ regionsRawMem [r2])
         (fun _ => MultiHeapInv.destroy_of_empty) hm4
-    simp only [regionsRawMem, hr2_b, hr2_c, sep_emp] at hm4_raw
+    dsimp only [regionsRawMem] at hm4_raw
+    rw [hr2_b, hr2_c, sep_emp] at hm4_raw
     exact ⟨Rslack, hm4_raw⟩
   · simp at hlen2
 

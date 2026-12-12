@@ -31,29 +31,52 @@ precondition lemmas shared across `Proofs/{BitSet,RingBuf,BinaryHeap}`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 
+open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
+open scoped LeanQbe.T.FC
+
+private theorem edk_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem edk_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rw [sep_assoc, edk_swap12 A B] at h; exact h
+
+private theorem edk_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rw [edk_swap12 B A, ← sep_assoc] at h; exact h
+
+private theorem edk_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem edk_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
 
 /-! ## 1. Address, Arithmetic, Branch, & Post-Dispatch Call Combinators -/
 
-@[expose] public def addrWord64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def addrWord64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (base : V i64) (idx : BitVec 32) (k : V i64 → Expr V L rs) : Expr V L rs :=
   .let_ ⟨OpCode.sext 32 64, (Arg.imm idx, ())⟩ fun p0 =>
     .let_ ⟨OpCode.mul i64, (Arg.var p0.fst, Arg.imm 8, ())⟩ fun p1 =>
       .let_ ⟨OpCode.add i64, (Arg.var base, Arg.var p1.fst, ())⟩ fun p2 => k p2.fst
 
-@[expose] public def storeWord64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def storeWord64 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (base : V i64) (idx : BitVec 32) (val : Arg V i64) (next : Expr V L rs) : Expr V L rs :=
   addrWord64 base idx fun pa => .store val (Arg.var pa) next
 
-@[expose] public def tmpPostExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def tmpPostExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pTmp : V i64) (mult : BitVec 64) (ok : Tup V [i64]) (J : L [i64]) : Expr V L rs :=
   .load i64 (Arg.var pTmp) fun tv =>
     .let_ ⟨OpCode.mul i64, (Arg.var tv, Arg.imm mult, ())⟩ fun pm =>
@@ -139,30 +162,31 @@ private theorem wp_cmp_ult_jnz {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   exact ⟨fun h => ht (of_decide_eq_true h), fun h => hf (Nat.le_of_not_lt (of_decide_eq_false h))⟩
 
 /-- One-argument call forwarding its `i64` result directly to join continuation `J`. -/
-@[expose] public def opCall1 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opCall1 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fn : Sym) (a0 : V i64) (J : L [i64]) : Expr V L rs :=
   .call fn (as := [i64]) (bs := [i64]) (Arg.var a0, ()) fun r => .jump J (Arg.var r.fst, ())
 
 /-- Two-argument call forwarding its `i64` result directly to join continuation `J`. -/
-@[expose] public def opCall2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opCall2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fn : Sym) (a0 a1 : V i64) (J : L [i64]) : Expr V L rs :=
   .call fn (as := [i64, i64]) (bs := [i64]) (Arg.var a0, Arg.var a1, ()) fun r =>
     .jump J (Arg.var r.fst, ())
 
 /-- One-argument void call jumping to `J` with constant `retVal`. -/
-@[expose] public def opVoidCall1Const {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opVoidCall1Const
+    {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fn : Sym) (a0 : V i64) (retVal : BitVec 64) (J : L [i64]) : Expr V L rs :=
   .call fn (as := [i64]) (bs := []) (Arg.var a0, ()) fun _ => .jump J (Arg.imm retVal, ())
 
 /-- Zeroes `pTmp`, calls `fn(a0, pTmp)`, and jumps to `J` with `ok ^^^ ((*pTmp) * mult)`. -/
-@[expose] public def opTmpCall2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opTmpCall2 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fn : Sym) (a0 pTmp : V i64) (mult : BitVec 64) (J : L [i64]) : Expr V L rs :=
   .store (Arg.imm (t := i64) 0) (Arg.var pTmp)
     (.call fn (as := [i64, i64]) (bs := [i64]) (Arg.var a0, Arg.var pTmp, ()) fun ok =>
       tmpPostExpr pTmp mult ok J)
 
 /-- Zeroes `pTmp`, calls `fn(a0, a1, pTmp)`, and jumps to `J` with `ok ^^^ ((*pTmp) * mult)`. -/
-@[expose] public def opTmpCall3 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opTmpCall3 {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (fn : Sym) (a0 a1 pTmp : V i64) (mult : BitVec 64) (J : L [i64]) : Expr V L rs :=
   .store (Arg.imm (t := i64) 0) (Arg.var pTmp)
     (.call fn (as := [i64, i64, i64]) (bs := [i64]) (Arg.var a0, Arg.var a1, Arg.var pTmp, ())
@@ -232,12 +256,12 @@ public theorem opTmpPost_done {pTmp mult ret okRes tv : BitVec 64} {J J' : Cont 
     (hrc : ret ^^^ (tv * mult) = okRes)
     (hQ : ∀ mx tx, (St ⋆ cell64 pTmp tx ⋆ R) mx → J (okRes, ()) mx)
     (hm2 : (St ⋆ cell64 pTmp tv ⋆ R) m2) : P (ret, ()) m2 :=
-  hP (ret, ()) m2 tv (St ⋆ R) (sep_cast hm2 (by ac_rfl)) (hJ' _ _ (hrc ▸ hQ m2 tv hm2))
+  hP (ret, ()) m2 tv (St ⋆ R) (edk_rot2 hm2) (hJ' _ _ (hrc ▸ hQ m2 tv hm2))
 
 /-! ## 2. Equality-Chain Opcode Switch Combinator -/
 
 /-- One `if (code == k) thenE else { elseK Js }` branch emitted by `tqbe` for opcode chains. -/
-@[expose] public def opCaseEq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opCaseEq {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (code : V i64) (k : BitVec 64) (J : L [i64])
     (thenE : Expr V L rs) (elseK : L [i64] → Expr V L rs) : Expr V L rs :=
   .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool (by simp), (Arg.var code, Arg.imm k, ())⟩ fun p =>
@@ -248,7 +272,7 @@ public theorem opTmpPost_done {pTmp mult ret okRes tv : BitVec 64} {J J' : Cont 
 
 /-- Opcode dispatch chain matching `if (code == k_0) ... else if (code == k_n) ... else dflt`.
 The final singleton branch omits the redundant join `.group`, matching `tqbe` output verbatim. -/
-@[expose] public def opSwitch {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+@[expose] public noncomputable def opSwitch {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (code : V i64) (J : L [i64]) :
     List (BitVec 64 × (L [i64] → Expr V L rs)) → (L [i64] → Expr V L rs) → Expr V L rs
   | [], dflt => dflt J
@@ -291,7 +315,7 @@ public theorem wp_opSwitch {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
 /-! ## 3. Shared `c0_*_exec` Preamble, Loop, Exit, & `slot64ExecDriver` -/
 
 /-- Guard `if (workLen < minCap) { if (workPtr != 0 && workLen >= 16) { ... } return 0; }`. -/
-@[expose] public def containerExecPreambleExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def containerExecPreambleExpr {V : Ty → Type} {L : List Ty → Type}
     (minCap : BitVec 64) (workPtr workLen : V i64) (cont : Expr V L [i64]) :
     Expr V L [i64] :=
   .let_ ⟨OpCode.cmp CmpOp.ult i64 Ty.bool (by simp), (Arg.var workLen, Arg.imm minCap, ())⟩
@@ -320,7 +344,7 @@ public theorem wp_containerExecPreamble {Γ : Env} {Q : Post [i64]} {X : XPost}
   wp_cmp_ult_jnz _ cont (fun hlt => False.elim (Nat.not_lt_of_ge hGe hlt)) (fun _ => hCont)
 
 /-- Main `while (oi < (opsLen >>> 4))` accumulator loop shared across container drivers. -/
-@[expose] public def containerWhileExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def containerWhileExpr {V : Ty → Type} {L : List Ty → Type}
     (opsPtr opsLen : V i64)
     (stepE : V i64 → V i64 → L [i64] → Expr V L [i64])
     (exitE : V i64 → Expr V L [i64]) : Expr V L [i64] :=
@@ -422,7 +446,7 @@ public theorem wp_containerWhile {Γ : Env} {Q : Post [i64]} {X : XPost} {S : Ty
         obtain ⟨h0, h1, hc_eq, ha_eq⟩ := hopPair oi hoi_lt
         have hm_step :
             (array64 opsPtr opWords ⋆ (StatePred (execPrefixGen s0 step ops oi).2 ⋆ Rloop)) ml := by
-          rw [array64_eq_array]; exact sep_cast hml (by ac_rfl)
+          rw [array64_eq_array]; exact edk_rot2 hml
         refine wp_cmp_ult_jnz _ (exitE _) (fun _ => ?_) (fun hc => by
           dsimp only [Arg.val_var, Arg.val_imm] at hc; rw [hoi_to, hrem] at hc; omega)
         rw [wp_op_shl64, wp_op_mul64, wp_op_add64]; dsimp only [Arg.val_var, Arg.val_imm]
@@ -452,11 +476,11 @@ public theorem wp_containerWhile {Γ : Env} {Q : Post [i64]} {X : XPost} {S : Ty
                 (xs.fst + BitVec.ofNat 64 oi * 17 + 1) := by rw [hsucc, hres]; rfl
           rw [← hacc]; refine ih (oi + 1) mx (by omega) ⟨by omega, by rw [hsucc]; exact hm'⟩
         · refine hStep _ _ _ (array (t := i64) opsPtr opWords ⋆ Rloop) ml J2 hinv
-            (by rw [array64_eq_array] at hm_step; exact sep_cast hm_step (by ac_rfl))
-            fun ms' hms' => hJ2 (stNext.2, ()) ms' ⟨sep_cast hms' (by ac_rfl), rfl⟩
+            (by rw [array64_eq_array] at hm_step; exact edk_rot2 (edk_assoc_l hm_step))
+            fun ms' hms' => hJ2 (stNext.2, ()) ms' ⟨edk_assoc_l hms', rfl⟩
 
 /-- Exit sequence calling `countFn(hPtr)` before storing `[acc, res]` into `workPtr[0, 1]`. -/
-@[expose] public def containerExitBeforeExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def containerExitBeforeExpr {V : Ty → Type} {L : List Ty → Type}
     (countFn : Sym) (workPtr hPtr acc : V i64) : Expr V L [i64] :=
   .call countFn (as := [i64]) (bs := [i64]) (Arg.var hPtr, ()) fun pc =>
     storeWord64 workPtr 0 (Arg.var acc)
@@ -476,14 +500,14 @@ public theorem wp_containerExitBefore {Γ : Env} {Q : Post [i64]} {X : XPost}
   dsimp only [containerExitBeforeExpr]; apply wp_call_of_spec; apply hCall
   refine hSpec _ fun r m' hr hm' => ?_; subst hr
   refine wp_storeWord64_arr2 (iNat := 0) (by decide) rfl (xs := [ow0, ow1])
-    (R := Rwork ⋆ Rrest) rfl (sep_cast hm' (by ac_rfl)) fun m1 hm1 => ?_
+    (R := Rwork ⋆ Rrest) rfl (edk_assoc_r hm') fun m1 hm1 => ?_
   refine wp_storeWord64_arr2 (iNat := 1) (by decide) rfl (xs := [acc, ow1])
     (R := Rwork ⋆ Rrest) (by simp) hm1 fun ms hms => ?_
-  rw [wp_ret]; exact hDone ms (by simpa [List.set] using sep_cast hms (by ac_rfl))
+  rw [wp_ret]; exact hDone ms (by simpa [List.set] using edk_unrot2 hms)
 
 /-- Exit sequence storing `acc` at `workPtr[0]`, calling `lenFn(hPtr)`, and storing the result
 at `workPtr[1]`. -/
-@[expose] public def containerExitAfterExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def containerExitAfterExpr {V : Ty → Type} {L : List Ty → Type}
     (lenFn : Sym) (workPtr hPtr acc : V i64) : Expr V L [i64] :=
   storeWord64 workPtr 0 (Arg.var acc)
     (addrWord64 workPtr 1 fun p5 =>
@@ -492,7 +516,7 @@ at `workPtr[1]`. -/
 
 /-- Discharges `containerExitAfterExpr`, invoking `lenFn` after storing `acc` into `workPtr[0]`
 and passing the post-store memory to `hDone`. -/
-public theorem wp_containerExitAfter {Γ : Env} {Q : Post [i64]} {X : XPost}
+private theorem wp_containerExitAfter {Γ : Env} {Q : Post [i64]} {X : XPost}
     {lenFn : Sym} {spec : Spec [i64] [i64]}
     {workPtr hPtr acc ow0 ow1 lenVal : BitVec 64}
     {RState Rrest : Mem 64 → Prop} {m : Mem 64}
@@ -507,17 +531,17 @@ public theorem wp_containerExitAfter {Γ : Env} {Q : Post [i64]} {X : XPost}
     wp Γ Q X (containerExitAfterExpr lenFn workPtr hPtr acc) m := by
   dsimp only [containerExitAfterExpr]
   refine wp_storeWord64_arr2 (iNat := 0) (by decide) rfl (xs := [ow0, ow1])
-    (R := RState ⋆ Rrest) rfl (sep_cast hm (by ac_rfl)) fun m1 hm1 => ?_
+    (R := RState ⋆ Rrest) rfl (edk_assoc_r hm) fun m1 hm1 => ?_
   dsimp only [Arg.val_var, List.set] at hm1; rw [wp_addrWord64]; apply wp_call_of_spec; apply hCall
-  refine hSpec m1 _ (sep_cast hm1 (by ac_rfl)) fun r m2 hr hm2 => ?_; subst hr
+  refine hSpec m1 _ (edk_unrot2 hm1) fun r m2 hr hm2 => ?_; subst hr
   rw [← array64_eq_array] at hm2
   refine wp_store_array64 (base := workPtr) (xs := [acc, ow1]) (i := 1) (R := RState ⋆ Rrest)
-    rfl (by simp) (sep_cast hm2 (by ac_rfl)) fun ms hms => ?_
+    rfl (by simp) (edk_assoc_r hm2) fun ms hms => ?_
   dsimp only [Arg.val_var, List.set] at hms; rw [array64_eq_array] at hms; rw [wp_ret]
-  exact hDone ms (sep_cast hms (by ac_rfl))
+  exact hDone ms (edk_unrot2 hms)
 
 /-- Exact QBE AST of single-container + `u64 tmp` drivers (`c0_ring_exec`, `c0_bheap_exec`). -/
-@[expose] public def slot64ExecDriverExpr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def slot64ExecDriverExpr {V : Ty → Type} {L : List Ty → Type}
     (minCap offTmp offData : BitVec 64) (initFn lenFn : Sym)
     (opsPtr opsLen workPtr workLen : V i64)
     (stepE : V i64 → V i64 → V i64 → V i64 → V i64 → L [i64] → Expr V L [i64]) :
@@ -671,7 +695,7 @@ public theorem wp_slot64ExecDriver {Γ : Env} {Q : Post [i64]} {X : XPost} {S : 
 /-! ## 4. Shared `c0_*_fi6` AST/WP Combinator & `Spec6At` Helper -/
 
 /-- Exact QBE AST shared by `c0_bitset_fi6`, `c0_ring_fi6`, and `c0_bheap_fi6`. -/
-@[expose] public def containerFi6Expr {V : Ty → Type} {L : List Ty → Type}
+@[expose] public noncomputable def containerFi6Expr {V : Ty → Type} {L : List Ty → Type}
     (execFn : Sym) (p1 l1 p2 l2 po outlen : V i64) : Expr V L [i64] :=
   .call execFn (as := [i64, i64, i64, i64]) (bs := [i64])
     (Arg.var p1, Arg.var l1, Arg.var p2, Arg.var l2, ()) fun p_1 =>

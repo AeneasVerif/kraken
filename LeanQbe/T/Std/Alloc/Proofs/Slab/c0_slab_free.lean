@@ -11,10 +11,9 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.Bitmap256
 import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 
 /-!
 # WP Soundness Proof for `c0_slab_free` (`Proofs/Slab/c0_slab_free.lean`)
@@ -29,12 +28,14 @@ Verifies `c0_slab_free_body` against `c0SlabFreeSpec` (`Γ`-parametric, `frameca
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.Std.Alloc.Src.Slab
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Buddy
@@ -630,7 +631,66 @@ private theorem slab_free_popcnt_set {pm : C0PageMeta} {slotNat : Nat} (hs256 : 
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
     ← hbm_set]; rfl
 
-private theorem heapMem_split_pageMeta {h : BitVec 64} {st : HeapState} {pidx : BitVec 32}
+private theorem sep_swap12_sf (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem sf_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
+    (A ⋆ (B ⋆ C)) m := by rwa [sep_assoc] at h
+
+private theorem sf_unsplit_pm {Hdr PM Pre BH SH Flg Take Drop Data Slack R' : Mem 64 → Prop}
+    {m : Mem 64}
+    (hm : (Hdr ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ R'))) m) :
+    (Hdr ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack ⋆ R')) m := by
+  have h0 :
+      (Hdr ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ R')))))))))) m :=
+    by simpa only [sep_assoc] using hm
+  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM BH, sep_swap12_sf PM SH, sep_swap12_sf PM Flg] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem sf_focus_pm_only {Pre Hdr BH SH Flg PM Take Drop Data Slack Reg R : Mem 64 → Prop}
+    {m : Mem 64}
+    (hm : ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ (Reg ⋆ R)) m) :
+    (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ (Reg ⋆ R))) m := by
+  have h0 :
+      (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (PM ⋆ (Take ⋆ (Drop ⋆
+        (Data ⋆ (Slack ⋆ (Reg ⋆ R))))))))))) m :=
+    by simpa only [sep_assoc] using hm
+  rw [sep_swap12_sf Flg PM, sep_swap12_sf SH PM, sep_swap12_sf BH PM,
+    sep_swap12_sf Hdr PM, sep_swap12_sf Pre PM] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem sf_repack_reclaim
+    {PM Pre Hdr BH SH Flg Take Drop Data2 Data3 Slack RegSlot RegPage R : Mem 64 → Prop}
+    {m : Mem 64}
+    (hdata : (RegSlot ⋆ Data2) = (RegPage ⋆ Data3))
+    (hm : (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data2 ⋆ Slack ⋆ (RegSlot ⋆ R))) m) :
+    ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data3 ⋆ Slack) ⋆ RegPage ⋆ R) m := by
+  have h0 :
+      (PM ⋆ (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆
+        (Data2 ⋆ (Slack ⋆ (RegSlot ⋆ R)))))))))))
+        m := by simpa only [sep_assoc] using hm
+  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM Hdr, sep_swap12_sf PM BH,
+    sep_swap12_sf PM SH, sep_swap12_sf PM Flg,
+    sep_swap12_sf Slack RegSlot, sep_swap12_sf Data2 RegSlot, ← sep_assoc RegSlot Data2,
+    hdata, sep_assoc RegPage Data3, sep_swap12_sf RegPage Data3, sep_swap12_sf RegPage Slack] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem sf_repack_partial
+    {Hdr1 PM Pre BH SH Flg Take Drop Data0 Data2 Slack RegSlot R : Mem 64 → Prop} {m : Mem 64}
+    (hdata : (RegSlot ⋆ Data0) = Data2)
+    (hm : (Hdr1 ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data0 ⋆ Slack ⋆ (RegSlot ⋆ R)))) m) :
+    (Hdr1 ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data2 ⋆ Slack ⋆ R)) m := by
+  have h0 :
+      (Hdr1 ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆
+        (Data0 ⋆ (Slack ⋆ (RegSlot ⋆ R)))))))))))
+        m := by simpa only [sep_assoc] using hm
+  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM BH, sep_swap12_sf PM SH, sep_swap12_sf PM Flg,
+    sep_swap12_sf Slack RegSlot, sep_swap12_sf Data0 RegSlot,
+    ← sep_assoc RegSlot Data0, hdata] at h0
+  simpa only [sep_assoc] using h0
+
+private theorem sf_split_pm {h : BitVec 64} {st : HeapState} {pidx : BitVec 32}
     {R' : Mem 64 → Prop} {m : Mem 64}
     (hha : h = st.hdrAddr) (hp_lt : pidx.toNat < st.pages.length)
     (hm : (heapMem st ⋆ R') m) :
@@ -648,670 +708,617 @@ private theorem heapMem_split_pageMeta {h : BitVec 64} {st : HeapState} {pidx : 
        bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
          (st.pages[pidx.toNat]'hp_lt).toBytes ⋆ Fl) m := by
   refine ⟨_, rfl, ?_⟩
-  unfold heapMem at hm
-  rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt] at hm
-  unfold pageMetaCell at hm; unfold HeapState.metaAddr at hm ⊢; framecalc using hm
+  have h0 := Lib.heapMem_split_pageMeta hha hp_lt hm
+  rwa [bv32_sw64_mul48 pidx] at h0
 
-local macro "slab_free_masks" hStride:ident hCount:ident hRecip:ident hBitMask:ident
-    po:ident scNat:ident slotNat:ident hsc_bv:ident hrec:ident hs256:ident "=>" k:tacticSeq :
-    tactic =>
-  `(tactic| (
-    apply wp_call_of_spec; apply $hStride; dsimp only [vals, Arg.val, c0SlabStrideSpec]
-    rw [$hsc_bv:ident]
-    apply wp_call_of_spec; apply $hCount; dsimp only [vals, Arg.val, c0SlabCountSpec]
-    rw [$hsc_bv:ident]
-    apply wp_call_of_spec; apply $hRecip; dsimp only [vals, Arg.val, c0SlabRecipSpec]
-    rw [$hsc_bv:ident]
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        have hslot_lt256 :
-            (($po >>> (OfNat.ofNat 4 : Nat) * BitVec.ofNat 32 (slabRecip $scNat)) >>>
-              (OfNat.ofNat 16 : Nat)).toNat < 256 := by
-          change ((($po >>> 4) * BitVec.ofNat 32 (slabRecip $scNat)) >>> 16).toNat < 256
-          rw [$hrec:ident]; exact $hs256:ident
-        have hslot_eq_nat :
-            (($po >>> (OfNat.ofNat 4 : Nat) * BitVec.ofNat 32 (slabRecip $scNat)) >>>
-              (OfNat.ofNat 16 : Nat)).toNat = $slotNat := $hrec
-        apply wp_call_of_spec; apply $hBitMask; dsimp only [vals, Arg.val]
-        refine ⟨hslot_lt256, ?_⟩
-        apply wp_call_of_spec; apply $hBitMask; dsimp only [vals, Arg.val]
-        refine ⟨hslot_lt256, ?_⟩
-        apply wp_call_of_spec; apply $hBitMask; dsimp only [vals, Arg.val]
-        refine ⟨hslot_lt256, ?_⟩
-        apply wp_call_of_spec; apply $hBitMask; dsimp only [vals, Arg.val]
-        refine ⟨hslot_lt256, ?_⟩
-        dsimp only
-        rw [hslot_eq_nat, show (0 : BitVec 32).toNat = 0 from rfl,
-          show (1 : BitVec 32).toNat = 1 from rfl, show (2 : BitVec 32).toNat = 2 from rfl,
-          show (3 : BitVec 32).toNat = 3 from rfl];
-        ($k)))
+private theorem sf_restore_heapMem {h : BitVec 64} {st : HeapState} {pidx : BitVec 32}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hha : h = st.hdrAddr) (hp_lt : pidx.toNat < st.pages.length)
+    (hm_f : (bytes h st.hdr.toBytes ⋆
+      bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+        (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
+      (region st.poolBase st.prefixPad ⋆
+       array (t := i32) (h + 80#64) st.buddyHeads ⋆
+       array (t := i32) (h + 176#64) st.slabHeads ⋆
+       cell (t := i32) (h + 268#64) st.flags ⋆
+       pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+       pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+         (st.pages.drop (pidx.toNat + 1)) ⋆
+       dataPagesMem st.dataBase st.pages st.pages.length ⋆
+       region st.dataEnd st.tailSlack ⋆ R)) m) :
+    (heapMem st ⋆ R) m := by
+  have h1 := sf_unsplit_pm (sf_assoc_r hm_f)
+  have hpm : (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+      (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
+      (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+       pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+         (st.pages.drop (pidx.toNat + 1)))) =
+      pageMetaArray st.metaAddr st.pages :=
+    (pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt).symm
+  rw [hpm] at h1
+  exact heapMem_update_hdr hha ⟨rfl, rfl, rfl, rfl⟩ h1
 
-/-- Double-free path of `c0_slab_free`: aligned valid slot already free (`isSlotFree = true`). -/
-private theorem c0_slab_free_double_wp (Γ : Env)
-    (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
-    (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
-    (hRecip : Γ.Has "c0_slab_recip" c0SlabRecipSpec)
-    (hBitMask : Γ.Has "c0_bm_bit_mask" c0BmBitMaskSpec)
-    {h poolBase : BitVec 64} {pidx po : BitVec 32} {poolCap : Nat} {st : HeapState}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post c0_slab_free.rs} {X : XPost}
-    (hawf : AllocWf st h poolBase poolCap)
-    (hp_np : pidx.toNat < st.numPages) (hpo_lt : po.toNat < Spec.pageSize)
+private c0_subexpr! c0_slab_free_masks_sub from c0_slab_free_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF]
+
+private c0_subexpr! c0_slab_free_reclaim_sub from c0_slab_free_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzT]
+
+private c0_subexpr! c0_slab_free_partial_grp_sub from c0_slab_free_body at
+  [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]
+
+/-- Reclaim tail (`rem == cnt`) starting at `c0_slab_unlink(h, pidx, sc)`. -/
+private theorem c0_slab_free_reclaim_wp {Γ : Env}
+    (hUnlink : Γ.Has "c0_slab_unlink" c0SlabUnlinkSpec)
+    (hBuddyFree : Γ.Has "c0_buddy_free" c0BuddyFreeSpec)
+    {h poolBase : BitVec 64} {pidx : BitVec 32} {poolCap scNat slotNat : Nat}
+    {st st1 : HeapState} {pm0 : C0PageMeta} {p : BitVec 64}
+    {R : Mem 64 → Prop} {m1 : Mem 64} {Q : Post c0_slab_free.rs} {X : XPost}
+    (hawf : AllocWf st h poolBase poolCap) (hawf1 : AllocWf st1 h poolBase poolCap)
+    (hlive1 : st1.liveAt = st.liveAt)
+    (hp_np : pidx.toNat < st.numPages) (hp_lt : pidx.toNat < st.pages.length)
+    (hgd : st.pages.getD pidx.toNat default = pm0)
+    (hpm0_eq : st1.pages = st.pages) (hgeom1 : SameGeom st st1)
+    (hsc : scNat < Spec.numClasses) (hvalid_lt : slotNat < slabCount scNat)
     (hsl : (st.pages.getD pidx.toNat default).state = pageSlab)
-    (hmod0 : po.toNat % 16 = 0)
-    (hvalid : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      slotNat < slabCount scNat ∧ slotNat * slabStride scNat = po.toNat)
-    (hfree : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      (st.pages.getD pidx.toNat default).isSlotFree slotNat = true)
-    (hm : (heapMem st ⋆ R) m)
-    (hQ : ∀ err m', err ≠ freeOk →
-      (AllocHeapInv h poolBase poolCap st.liveAt ⋆ R) m' → Q (err, ()) m') :
-    Func.wp Γ c0_slab_free.body (h, pidx, po, ()) m Q X := by
-  dsimp only at hvalid hfree
-  have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
-  have hha : h = st.hdrAddr := hlay.2.2.2.2.1
-  have hplen := layoutWf_pages_len hlay
-  have hbh := layoutWf_buddyHeads_len hlay
-  have hsh := layoutWf_slabHeads_len hlay
-  have hp_lt : pidx.toNat < st.pages.length := by omega
-  have hgd := getD_eq_getElem_pm st.pages hp_lt
-  let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-  have hsc : scNat < Spec.numClasses := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).1
-  have hcnt_le := slabCount_le_256 scNat
-  have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
-    bv32_sw64_mul48 pidx
-  have hsc_bv_toNat :
-      (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat = scNat := by
-    rw [BitVec.toNat_setWidth, ← hgd, Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
-  have hand_eq := (slab_free_slot_arith (scNat := scNat) hpo_lt hmod0 hvalid.2).1
-  let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-  have hvalid_lt : slotNat < slabCount scNat := hvalid.1
-  have hs256 : slotNat < 256 := by omega
-  obtain ⟨Fl, hFl_eq, hm_f⟩ := heapMem_split_pageMeta (m := m) hha hp_lt hm; clear hm
-  have hhit_ne :
-      (((st.pages[pidx.toNat]'hp_lt).bm.get 0 &&& bmBitMaskVal slotNat 0) |||
-       ((st.pages[pidx.toNat]'hp_lt).bm.get 1 &&& bmBitMaskVal slotNat 1) |||
-       ((st.pages[pidx.toNat]'hp_lt).bm.get 2 &&& bmBitMaskVal slotNat 2) |||
-       ((st.pages[pidx.toNat]'hp_lt).bm.get 3 &&& bmBitMaskVal slotNat 3)) ≠ 0#64 := by
-    refine (bmBitMaskVal_hit_iff _ _ _ _ hs256).mpr ?_
-    have hf' : (bmTo256 (st.pages[pidx.toNat]'hp_lt).bm).getLsbD slotNat = true := by
-      rw [← hgd]; exact hfree
-    rwa [bmTo256_getLsbD] at hf'
-  clear hwf hlay hbm hplen hbh hsh hgd hsc hcnt_le hfree
-  dsimp [c0_slab_free]; unfold Func.wp c0_slab_free_body
+    (hsc_pm : (st.pages.getD pidx.toNat default).sc_or_ord.toNat = scNat)
+    (hsc_bv_toNat : (BitVec.setWidth 32 pm0.sc_or_ord).toNat = scNat)
+    (hfc_pos : 0 < (st.pages.getD pidx.toNat default).free_cnt.toNat)
+    (hlive_f : (st.pages.getD pidx.toNat default).isSlotFree slotNat = false)
+    (hfull_bm : bmSet (c0ArrToBm pm0.bm) slotNat = bmInitLow (slabCount scNat))
+    (hpeq_p : st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p)
+    (hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat))
+    (hm1_st : (heapMem st1 ⋆ (region p (slabStride scNat) ⋆ R)) m1)
+    (hQ : ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p) ⋆ R) m' → Q (freeOk, ()) m') :
+    wp Γ Q X (c0_slab_free_reclaim_sub h pidx st.hdr.meta_ptr
+      (BitVec.setWidth 32 pm0.sc_or_ord)) m1 := by
+  dsimp only [c0_slab_free_reclaim_sub]
+  apply wp_call_of_spec; apply hUnlink; dsimp only [vals, Arg.val]
+  refine ⟨poolBase, poolCap, st1, region p (slabStride scNat) ⋆ R,
+    hawf1.1.1, hawf1.1.2.1,
+    by rw [hsc_bv_toNat]; exact hsc, by rw [hpm0_eq]; exact hp_lt,
+    by rw [hpm0_eq]; exact hsl,
+    by rw [hsc_bv_toNat, hpm0_eq]; exact hsc_pm,
+    by rw [hpm0_eq]; exact hfc_pos, hm1_st, ?_⟩
+  intro st2 m2 hlay2 hbm2 hgeom2 hfp2_hdr _ _ hlen2 hmeta2
+    hp2_sl hp2_sc _ hp2_fc hp2_bm hfp2_cnt hcov2 hnob2 hlive2 hm2
+  rw [hpm0_eq] at hlen2 hmeta2 hp2_bm
+  have hwf2 : st2.Wf h poolBase poolCap :=
+    ⟨hlay2, hbm2, hcov2 hawf1.1.2.2.1, hnob2 hawf1.1.2.2.2.1,
+      by rw [hfp2_hdr, hfp2_cnt]; exact hawf1.1.2.2.2.2⟩
+  have hbm2_eq : (st2.pages.getD pidx.toNat default).bm = pm0.bm :=
+    hp2_bm.trans (congrArg C0PageMeta.bm hgd)
+  have hsfb2_o : ∀ j, j < st2.pages.length → j ≠ pidx.toNat →
+      (st2.pages.getD j default).state = pageSlab →
+      (0 < (st2.pages.getD j default).free_cnt.toNat ↔
+        bmTo256 (st2.pages.getD j default).bm ≠ 0#256) := by
+    intro j hj hjp hslj; rw [hlen2] at hj
+    have ⟨m1', _, _, m4, m5⟩ := hmeta2 j hj hjp
+    rw [m1'] at hslj; rw [m4, m5]; exact hawf.2.1 j hj hslj
+  have hldy2 : LargeDyadicWf st2.pages := by
+    intro j hj hlgj; rw [hlen2] at hj
+    have hjp : j ≠ pidx.toNat := fun heq => by subst heq; rw [hp2_sl] at hlgj; nomatch hlgj
+    have ⟨m1', _, m3, _, _⟩ := hmeta2 j hj hjp
+    rw [m1'] at hlgj; rw [m3]; exact hawf.2.2 j hj hlgj
+  have hp_lt2 : pidx.toNat < st2.pages.length := hlen2.symm ▸ hp_lt
+  have hha2 : h = st2.hdrAddr := hlay2.2.2.2.2.1
+  have hmeta2_eq : st2.hdr.meta_ptr = st.hdr.meta_ptr :=
+    hgeom2.2.2.2.2.1.trans hgeom1.2.2.2.2.1
+  unfold heapMem at hm2
+  rw [← hha2, pageMetaArray_split_mul st2.metaAddr st2.pages pidx.toNat hp_lt2] at hm2
+  unfold pageMetaCell at hm2
+  have hm2_f :
+      (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+         (st2.pages[pidx.toNat]'hp_lt2).toBytes ⋆
+       (region st2.poolBase st2.prefixPad ⋆
+        bytes h st2.hdr.toBytes ⋆
+        array (t := i32) (h + 80#64) st2.buddyHeads ⋆
+        array (t := i32) (h + 176#64) st2.slabHeads ⋆
+        cell (t := i32) (h + 268#64) st2.flags ⋆
+        pageMetaArray st2.metaAddr (st2.pages.take pidx.toNat) ⋆
+        pageMetaArray (st2.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+          (st2.pages.drop (pidx.toNat + 1)) ⋆
+        dataPagesMem st2.dataBase st2.pages st2.pages.length ⋆
+        region st2.dataEnd st2.tailSlack ⋆
+        (region p (slabStride scNat) ⋆ R))) m2 := by
+    have h0 := sf_focus_pm_only hm2
+    have hm_addr : st2.metaAddr = st.hdr.meta_ptr := hmeta2_eq
+    conv at h0 => arg 1; arg 1; rw [hm_addr]
+    exact h0
+  clear hm2
+  generalize hF2_eq :
+    (region st2.poolBase st2.prefixPad ⋆
+     bytes h st2.hdr.toBytes ⋆
+     array (t := i32) (h + 80#64) st2.buddyHeads ⋆
+     array (t := i32) (h + 176#64) st2.slabHeads ⋆
+     cell (t := i32) (h + 268#64) st2.flags ⋆
+     pageMetaArray st2.metaAddr (st2.pages.take pidx.toNat) ⋆
+     pageMetaArray (st2.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+       (st2.pages.drop (pidx.toNat + 1)) ⋆
+     dataPagesMem st2.dataBase st2.pages st2.pages.length ⋆
+     region st2.dataEnd st2.tailSlack ⋆
+     (region p (slabStride scNat) ⋆ R)) = F2 at hm2_f
   sym =>
     fsteps_nogrp
     ftactic =>
-      obtain ⟨_, hrec_eq, hcnt_toNat, hstr_toNat, hmul_eq⟩ :=
-        slab_free_slot_arith (scNat := scNat) hpo_lt hmod0 hvalid.2
-      slab_free_masks hStride hCount hRecip hBitMask po scNat slotNat
-        hsc_bv_toNat hrec_eq hs256 =>
+      rename_i m3 hm3
+      rw [← hF2_eq] at hm3
+      have hgeom02 : SameGeom st st2 :=
+        ⟨hgeom2.1.trans hgeom1.1, hgeom2.2.1.trans hgeom1.2.1,
+         hgeom2.2.2.1.trans hgeom1.2.2.1, hgeom2.2.2.2.1.trans hgeom1.2.2.2.1,
+         hmeta2_eq, hgeom2.2.2.2.2.2.1.trans hgeom1.2.2.2.2.2.1,
+         hgeom2.2.2.2.2.2.2.1.trans hgeom1.2.2.2.2.2.2.1,
+         hgeom2.2.2.2.2.2.2.2.1.trans hgeom1.2.2.2.2.2.2.2.1,
+         hgeom2.2.2.2.2.2.2.2.2.trans hgeom1.2.2.2.2.2.2.2.2⟩
+      have hprep := slab_free_reclaim_prep hwf2 hsfb2_o hldy2 hgeom02 hsc
+        hp_lt2 hp2_sl (by rw [hp2_sc, hpm0_eq]; exact hsc_pm) hp2_fc hvalid_lt
+        (by rw [hbm2_eq, ← hgd]; exact hlive_f)
+        (by rw [hbm2_eq]; exact hfull_bm) (hlive2.trans hlive1)
+      dsimp only at hprep
+      rcases hprep with ⟨hlay3, hbm3, hnob3, hfp3, hfp3_le, hsfb3, hldy3,
+        hunc3, hcov3, hlive3, herase3, hdata3⟩
+      obtain ⟨pmInt, hpmIntDef⟩ : ∃ x : C0PageMeta, x =
+        { st2.pages[pidx.toNat]'hp_lt2 with
+          bm := mkBm4 0#64 0#64 0#64 0#64, run_pages := 0#32,
+          free_cnt := 0#16, state := pageInterior, sc_or_ord := 0#8 } := ⟨_, rfl⟩
+      obtain ⟨pages3, hpages3Def⟩ : ∃ xs, xs = st2.pages.set pidx.toNat pmInt := ⟨_, rfl⟩
+      obtain ⟨st3, hst3Def⟩ : ∃ s : HeapState, s = { st2 with pages := pages3 } := ⟨_, rfl⟩
+      rw [← hpmIntDef] at hlay3 hbm3 hnob3 hfp3 hfp3_le hsfb3 hldy3
+      rw [← hpmIntDef] at hunc3 hcov3 hlive3 herase3 hdata3
+      rw [← hpages3Def] at hlay3 hbm3 hnob3 hfp3 hfp3_le hsfb3 hldy3
+      rw [← hpages3Def] at hunc3 hcov3 hlive3 herase3 hdata3
+      rw [← hst3Def] at hlay3 hbm3 hfp3_le hlive3 herase3
+      have hpm_eq :
+          ({ bm := ((((st2.pages[pidx.toNat]'hp_lt2).bm.set 0 0#64).set 1
+              0#64).set 2 0#64).set 3 0#64,
+             next_page := (st2.pages[pidx.toNat]'hp_lt2).next_page,
+             prev_page := (st2.pages[pidx.toNat]'hp_lt2).prev_page,
+             run_pages := 0#32, free_cnt := 0#16,
+             state := 0#8, sc_or_ord := 0#8 } : C0PageMeta) = pmInt := by
+        rw [hpmIntDef]; dsimp only [pageInterior]; rw [c0Arr4_set_all]
+      have hm3_st :
+          (heapMem st3 ⋆ region (st3.pageAddr pidx.toNat) Spec.pageSize ⋆ R) m3 := by
+        dsimp only at hm3; rw [hpm_eq, ← hmeta2_eq] at hm3
+        rw [hpeq_p, ← hst3Def] at hdata3
+        have hdb3 : st3.dataBase = st2.dataBase := by rw [hst3Def]; rfl
+        rw [hdb3] at hdata3
+        have hcomb := sf_repack_reclaim hdata3 hm3
+        have hpm_join : (bytes (st2.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+            pmInt.toBytes ⋆
+            (pageMetaArray st2.metaAddr (st2.pages.take pidx.toNat) ⋆
+             pageMetaArray (st2.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+               (st2.pages.drop (pidx.toNat + 1)))) =
+            pageMetaArray st2.metaAddr pages3 := by
+          rw [hpages3Def]; exact (pageMetaArray_split_replace_mul st2.metaAddr st2.pages pmInt
+            pidx.toNat hp_lt2).symm
+        rw [hpm_join] at hcomb
+        have hha3 : st3.hdrAddr = h := by rw [hst3Def]; exact hha2.symm
+        have hpp3 : st3.prefixPad = st2.prefixPad := by rw [hst3Def]; rfl
+        have hma3 : st3.metaAddr = st2.metaAddr := by rw [hst3Def]; rfl
+        have hde3 : st3.dataEnd = st2.dataEnd := by rw [hst3Def]; rfl
+        have hts3 : st3.tailSlack = st2.tailSlack := by rw [hst3Def]; rfl
+        unfold heapMem
+        rw [hha3, hpp3, hma3, hdb3, hde3, hts3]
+        rw [show st3.poolBase = st2.poolBase by rw [hst3Def],
+          show st3.hdr = st2.hdr by rw [hst3Def],
+          show st3.buddyHeads = st2.buddyHeads by rw [hst3Def],
+          show st3.slabHeads = st2.slabHeads by rw [hst3Def],
+          show st3.flags = st2.flags by rw [hst3Def],
+          show st3.pages = pages3 by rw [hst3Def],
+          show pages3.length = st2.pages.length by rw [hpages3Def, List.length_set]]
+        exact hcomb
+      clear hm3
+      have hnp3 : st3.numPages = st.numPages := by
+        rw [hst3Def]; unfold HeapState.numPages
+        exact congrArg BitVec.toNat hgeom02.2.2.2.2.2.2.2.1
+      apply wp_call_of_spec; apply hBuddyFree; dsimp only [vals, Arg.val]
+      refine ⟨poolBase, poolCap, st3, fun _ => False, R,
+        hlay3, hbm3, by rw [hst3Def]; exact hnob3,
+        by rw [hst3Def]; exact hfp3, by unfold numOrders; decide,
+        Nat.mod_one _,
+        by rw [hnp3, show (1 <<< (0 : BitVec 32).toNat) = 1 from rfl]; omega,
+        by rw [hst3Def] at hfp3_le ⊢; exact hfp3_le,
+        Or.inl (by rw [hst3Def, hpages3Def]; dsimp only
+                   rw [getD_set_self_pm st2.pages hp_lt2 pmInt, hpmIntDef]),
+        by rw [hst3Def]; exact hunc3, by rw [hst3Def]; exact hcov3,
+        by rw [show (1 <<< (0 : BitVec 32).toNat) * Spec.pageSize =
+            Spec.pageSize from Nat.one_mul _]; exact hm3_st, ?_⟩
+      intro st4 m4 hlay4 hbm4 hnob4 hsame4 _ hfp4_cnt hcov4 _ hlive4 hm4
+      have hwf4 : st4.Wf h poolBase poolCap := ⟨hlay4, hbm4, hcov4, hnob4, hfp4_cnt⟩
+      rw [hpeq_p] at herase3
+      have hlive4_eq : st4.liveAt = st.liveAt.erase p := hlive4.trans herase3
+      have hawf4 : AllocWf st4 h poolBase poolCap :=
+        slab_free_reclaim_allocWf hawf hwf2 hwf4 hgeom02 hsame4
+          (by rw [hst3Def]) hnp3
+          (by rw [hst3Def]; unfold HeapState.dataBase; exact hgeom02.2.2.2.2.2.1)
+          hp_np hsc hvalid_lt hpeq_p hsl hsc_pm
+          (by rwa [hgd]) hsfb2_o hmeta2
+          (hlive2.trans hlive1) hlive4_eq
+      sym =>
+        fsteps
+        tactic => exact sep_mono (fun _ hx => ⟨st4, hawf4, hlive4_eq, hx⟩) hm4
+
+/-- Partial tail (`rem < cnt`) starting at the `if (old_fc == 0)` `Expr.group`. -/
+private theorem c0_slab_free_partial_wp {Γ : Env}
+    (hPush : Γ.Has "c0_slab_push" c0SlabPushSpec)
+    {h poolBase : BitVec 64} {pidx : BitVec 32} {poolCap scNat slotNat : Nat}
+    {st : HeapState} {pm0 : C0PageMeta} {bmNew : C0Arr (BitVec 64) 4}
+    {hdr1 : C0HeapHdr} {remBv : BitVec 64} {p : BitVec 64}
+    {R : Mem 64 → Prop} {m2 : Mem 64} {Q : Post c0_slab_free.rs} {X : XPost}
+    (hawf : AllocWf st h poolBase poolCap)
+    (hha : h = st.hdrAddr) (hp_lt : pidx.toNat < st.pages.length)
+    (hgd : st.pages.getD pidx.toNat default = pm0)
+    (hsc : scNat < Spec.numClasses) (hvalid_lt : slotNat < slabCount scNat)
+    (hsl : (st.pages.getD pidx.toNat default).state = pageSlab)
+    (hsc_pm : (st.pages.getD pidx.toNat default).sc_or_ord.toNat = scNat)
+    (hsc_bv_toNat : (BitVec.setWidth 32 pm0.sc_or_ord).toNat = scNat)
+    (hlive_f : (st.pages.getD pidx.toNat default).isSlotFree slotNat = false)
+    (hrem_lt0 : bmPopcount (bmSet (c0ArrToBm (st.pages.getD pidx.toNat default).bm) slotNat) <
+      slabCount scNat)
+    (hbmNewDef : bmNew = mkBm4 (pm0.bm.get 0 ||| bmBitMaskVal slotNat 0)
+      (pm0.bm.get 1 ||| bmBitMaskVal slotNat 1)
+      (pm0.bm.get 2 ||| bmBitMaskVal slotNat 2)
+      (pm0.bm.get 3 ||| bmBitMaskVal slotNat 3))
+    (hhdr1Def : hdr1 = C0HeapHdr.set_live_bytes
+      (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs - 1#64))
+      (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat)))
+    (hrem_toNat : remBv.toNat = bmPopcount (c0ArrToBm bmNew))
+    (hpeq_p : st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p)
+    (hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat))
+    (hm2 : (bytes h hdr1.toBytes ⋆
+      (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+        ({ pm0 with bm := bmNew } : C0PageMeta).toBytes ⋆
+       (region st.poolBase st.prefixPad ⋆
+        array (t := i32) (h + 80#64) st.buddyHeads ⋆
+        array (t := i32) (h + 176#64) st.slabHeads ⋆
+        cell (t := i32) (h + 268#64) st.flags ⋆
+        pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+        pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+          (st.pages.drop (pidx.toNat + 1)) ⋆
+        dataPagesMem st.dataBase st.pages st.pages.length ⋆
+        region st.dataEnd st.tailSlack ⋆
+        (region p (slabStride scNat) ⋆ R)))) m2)
+    (hQ : ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p) ⋆ R) m' → Q (freeOk, ()) m') :
+    wp Γ Q X (c0_slab_free_partial_grp_sub h pidx st.hdr.meta_ptr
+      (BitVec.setWidth 32 pm0.sc_or_ord) remBv pm0.free_cnt) m2 := by
+  have ⟨hawf1, hlive1⟩ := allocWf_update_telemetry hawf
+    (st.hdr.live_allocs - 1#64) (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
+  rw [← hhdr1Def] at hawf1 hlive1
+  obtain ⟨st1, hst1Def⟩ : ∃ s : HeapState, s = { st with hdr := hdr1 } := ⟨_, rfl⟩
+  rw [← hst1Def] at hawf1 hlive1
+  have hprep := slab_free_update_bm_prep hawf1 hsc
+    (by rw [hst1Def]; exact hp_lt) (by rw [hst1Def]; exact hsl)
+    (by rw [hst1Def]; exact hsc_pm) hvalid_lt
+    (by rw [hst1Def]; exact hlive_f) (by rw [hst1Def]; exact hrem_lt0)
+  dsimp only at hprep
+  have hst1_pages : st1.pages = st.pages := by rw [hst1Def]
+  have hst1_db : st1.dataBase = st.dataBase := by rw [hst1Def, hhdr1Def]; rfl
+  have hst1_get : st1.pages[pidx.toNat]'(by rw [hst1_pages]; exact hp_lt) = pm0 := by
+    simp only [hst1_pages]; exact (getD_eq_getElem_pm st.pages hp_lt).symm.trans hgd
+  rw [hst1_get, hst1_pages, hst1_db, ← hbmNewDef] at hprep
+  have hst1_eq : ∀ pgs, ({ st1 with pages := pgs } : HeapState) =
+      { st with hdr := hdr1, pages := pgs } := by
+    intro pgs; rw [hst1Def]
+  rw [hst1_eq] at hprep
+  rcases hprep with ⟨hlay2, hbm2, hcov2, hnob2, hfp2, hsfb2_o, hldy2,
+    hpop_pos, hpop_lt, hbm_ne0, hlive2, hdata2⟩
+  obtain ⟨pm2, hpm2Def⟩ : ∃ x : C0PageMeta, x = { pm0 with bm := bmNew } := ⟨_, rfl⟩
+  obtain ⟨pages2, hpages2Def⟩ : ∃ xs, xs = st.pages.set pidx.toNat pm2 := ⟨_, rfl⟩
+  obtain ⟨st2, hst2Def⟩ : ∃ s : HeapState, s = { st with hdr := hdr1, pages := pages2 } := ⟨_, rfl⟩
+  have hst1_pa : st1.pageAddr pidx.toNat = st.pageAddr pidx.toNat := by
+    rw [hst1Def, hhdr1Def]; rfl
+  have hst1_fp : st1.hdr.free_pages = st.hdr.free_pages := by
+    rw [hst1Def, hhdr1Def]; rfl
+  rw [← hpm2Def] at hm2 hlay2 hbm2 hcov2 hnob2 hfp2 hsfb2_o hldy2 hlive2 hdata2
+  rw [← hpages2Def] at hlay2 hbm2 hcov2 hnob2 hfp2 hsfb2_o hldy2 hlive2 hdata2
+  rw [hst1_pa] at hdata2 hlive2
+  rw [hst1_fp] at hfp2
+  rw [show ({ st with hdr := hdr1, pages := pages2 } : HeapState) = st2 from hst2Def.symm]
+    at hlay2 hbm2 hlive2
+  rw [hpeq_p] at hdata2
+  have hcnt_le := slabCount_le_256 scNat
+  dsimp only [c0_slab_free_partial_grp_sub]
+  by_cases hfc0 : pm0.free_cnt = 0#16
+  · have hm2_st : (heapMem st2 ⋆ R) m2 := by
+      have hcomb := sf_repack_partial hdata2 hm2
+      have hpm_join : (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat)) pm2.toBytes ⋆
+          (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+           pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+             (st.pages.drop (pidx.toNat + 1)))) =
+          pageMetaArray st.metaAddr pages2 := by
+        rw [hpages2Def]
+        exact (pageMetaArray_split_replace_mul st.metaAddr st.pages pm2 pidx.toNat hp_lt).symm
+      rw [hpm_join, ← show pages2.length = st.pages.length by rw [hpages2Def, List.length_set]]
+        at hcomb
+      have hupd := heapMem_update_hdr (st := { st with pages := pages2 }) (hdr' := hdr1)
+        hha (by rw [hhdr1Def]; exact ⟨rfl, rfl, rfl, rfl⟩) hcomb
+      rwa [← hst2Def] at hupd
+    clear hm2
+    have hrem32 : (BitVec.setWidth 32 remBv).toNat = bmPopcount (c0ArrToBm bmNew) := by
+      rw [BitVec.toNat_setWidth, hrem_toNat, Nat.mod_eq_of_lt (Nat.lt_trans hpop_lt (by omega))]
+    sym =>
+      fsteps
+      ftactic =>
+        apply wp_call_of_spec; apply hPush; dsimp only [vals, Arg.val]
+        refine ⟨poolBase, poolCap, st2, R, hlay2, hbm2,
+          by rw [hsc_bv_toNat]; exact hsc,
+          by rw [hst2Def, hpages2Def, List.length_set]; exact hp_lt,
+          by rw [hst2Def, hpages2Def]; dsimp only
+             rw [getD_set_self_pm st.pages hp_lt pm2, hpm2Def]; dsimp only; rwa [← hgd],
+          by rw [hsc_bv_toNat, hst2Def, hpages2Def]; dsimp only
+             rw [getD_set_self_pm st.pages hp_lt pm2, hpm2Def]; dsimp only
+             rw [← hgd]; exact hsc_pm,
+          by rw [hst2Def, hpages2Def]; dsimp only
+             rw [getD_set_self_pm st.pages hp_lt pm2, hpm2Def]; exact hfc0,
+          by rw [hrem32]; exact hpop_pos,
+          by rw [hsc_bv_toNat, hrem32]; exact hpop_lt,
+          hm2_st, ?_⟩
+        intro st3 m3 hlay3 hbm3 _ hfp3_hdr _ _ hlen3 hmeta3
+          hp3_sl _ _ hp3_fc hp3_bm hfp3_cnt hcov3 hnob3 hlive3 hm3
+        have hawf3 : AllocWf st3 h poolBase poolCap :=
+          allocWf_post_slab_dll (bmPidx := bmNew) hlay3 hbm3 hfp3_hdr hlen3 hmeta3
+            hp3_sl (by rw [hp3_bm, hst2Def, hpages2Def]; dsimp only
+                       rw [getD_set_self_pm st.pages hp_lt pm2, hpm2Def])
+            (by rw [hp3_fc, BitVec.toNat_ofNat, hrem32,
+                  Nat.mod_eq_of_lt (Nat.lt_trans hpop_lt (by omega))]
+                exact ⟨fun _ => hbm_ne0, fun _ => hpop_pos⟩)
+            hfp3_cnt hcov3 hnob3 (by rw [hst2Def]; exact hcov2)
+            (by rw [hst2Def]; exact hnob2) (by rw [hst2Def, hhdr1Def]; exact hfp2)
+            (by rw [hst2Def]; exact hsfb2_o) (by rw [hst2Def]; exact hldy2)
+        have hlive3_eq : st3.liveAt = st.liveAt.erase p := by
+          rw [hlive3, hlive2, hlive1, hpeq_p]
         sym =>
           fsteps
-          · tactic => decide
-          · tactic =>
-              rw [hFl_eq] at hm_f
-              refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-              unfold heapMem; rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages
-                pidx.toNat hp_lt]
-              unfold pageMetaCell; unfold HeapState.metaAddr at hm_f ⊢; framecalc using hm_f
+          tactic => exact sep_mono (fun _ hx => ⟨st3, hawf3, hlive3_eq, hx⟩) hm3
+  · have hfc_pos : 0 < pm0.free_cnt.toNat := by
+      cases hc : pm0.free_cnt.toNat with
+      | zero => exact absurd (BitVec.eq_of_toNat_eq (by simpa using hc)) hfc0
+      | succ _ => omega
+    have hfc_ne32 : BitVec.setWidth 32 pm0.free_cnt ≠ 0#32 := fun hz =>
+      hfc0 (BitVec.eq_of_toNat_eq (by
+        have h1 := congrArg BitVec.toNat hz
+        rw [BitVec.toNat_setWidth,
+          Nat.mod_eq_of_lt (Nat.lt_trans pm0.free_cnt.isLt (by decide))] at h1
+        exact h1))
+    generalize hF2 : (region st.poolBase st.prefixPad ⋆
+      array (t := i32) (h + 80#64) st.buddyHeads ⋆
+      array (t := i32) (h + 176#64) st.slabHeads ⋆
+      cell (t := i32) (h + 268#64) st.flags ⋆
+      pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+      pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+        (st.pages.drop (pidx.toNat + 1)) ⋆
+      dataPagesMem st.dataBase st.pages st.pages.length ⋆
+      region st.dataEnd st.tailSlack ⋆
+      (region p (slabStride scNat) ⋆ R)) = F2 at hm2
+    sym =>
+      fsteps
+      tactic =>
+        rename_i m3 hm3
+        rw [← hF2] at hm3
+        obtain ⟨newFc, hnewFcDef⟩ : ∃ x : BitVec 16, x = BitVec.setWidth 16 remBv := ⟨_, rfl⟩
+        have hfc_toNat : newFc.toNat = bmPopcount (c0ArrToBm bmNew) := by
+          rw [hnewFcDef, BitVec.toNat_setWidth, hrem_toNat,
+            Nat.mod_eq_of_lt (Nat.lt_trans hpop_lt (by omega))]
+        obtain ⟨pm3, hpm3Def⟩ : ∃ x : C0PageMeta, x = { pm2 with free_cnt := newFc } := ⟨_, rfl⟩
+        obtain ⟨pages3, hpages3Def⟩ : ∃ xs, xs = pages2.set pidx.toNat pm3 := ⟨_, rfl⟩
+        obtain ⟨st3, hst3Def⟩ : ∃ s : HeapState, s = { st2 with pages := pages3 } := ⟨_, rfl⟩
+        have hp_lt2 : pidx.toNat < st2.pages.length := by
+          rw [hst2Def, hpages2Def]; dsimp only; rw [List.length_set]; exact hp_lt
+        have hgd2 : st2.pages.getD pidx.toNat default = pm2 := by
+          rw [hst2Def, hpages2Def]; exact getD_set_self_pm st.pages hp_lt pm2
+        have ⟨hawf3, hlive3_s, hdata3⟩ :=
+          slab_set_fc_preserve hlay2 hbm2 (by rw [hst2Def]; exact hcov2)
+            (by rw [hst2Def]; exact hnob2) (by rw [hst2Def, hhdr1Def]; exact hfp2)
+            (by rw [hst2Def]; exact hsfb2_o)
+            (by rw [hst2Def]; exact hldy2) hp_lt2 hgd2 hpm2Def
+            (by rwa [← hgd]) (by rw [← hgd]; exact hsc_pm)
+            hfc_pos hfc_toNat hpop_pos hpop_lt hbm_ne0
+        rw [← hpm3Def] at hawf3 hlive3_s hdata3
+        rw [show st2.pages.set pidx.toNat pm3 = pages3 by rw [hst2Def]; exact hpages3Def.symm]
+          at hawf3 hlive3_s hdata3
+        rw [← hst3Def] at hawf3 hlive3_s
+        have hlive3 : st3.liveAt = st.liveAt.erase p := by
+          rw [hlive3_s, hlive2, hlive1, hpeq_p]
+        have hpages3_eq : pages3 = st.pages.set pidx.toNat pm3 := by
+          rw [hpages3Def, hpages2Def]; exact List.set_set _
+        have hm3_st : (heapMem st3 ⋆ R) m3 := by
+          rw [← hnewFcDef, ← hpm3Def] at hm3
+          have hdata3' : (region p (slabStride scNat) ⋆
+              dataPagesMem st.dataBase st.pages st.pages.length) =
+              dataPagesMem st.dataBase pages3 st.pages.length := by
+            have hd : dataPagesMem st.dataBase pages3 st.pages.length =
+                dataPagesMem st.dataBase pages2 st.pages.length := by
+              rw [hst2Def] at hdata3; dsimp only at hdata3
+              rw [hhdr1Def] at hdata3; dsimp only [C0HeapHdr.set_live_bytes,
+                C0HeapHdr.set_live_allocs, HeapState.dataBase] at hdata3 ⊢
+              rw [hpages2Def, List.length_set, ← hpages2Def] at hdata3
+              exact hdata3
+            rw [hd]; exact hdata2
+          have hcomb := sf_repack_partial hdata3' hm3
+          have hpm_join : (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+              pm3.toBytes ⋆
+              (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+               pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+                 (st.pages.drop (pidx.toNat + 1)))) =
+              pageMetaArray st.metaAddr pages3 := by
+            rw [hpages3_eq]
+            exact (pageMetaArray_split_replace_mul st.metaAddr st.pages pm3 pidx.toNat hp_lt).symm
+          rw [hpm_join, ← show pages3.length = st.pages.length by rw [hpages3_eq, List.length_set]]
+            at hcomb
+          have hupd := heapMem_update_hdr (st := { st with pages := pages3 }) (hdr' := hdr1)
+            hha (by rw [hhdr1Def]; exact ⟨rfl, rfl, rfl, rfl⟩) hcomb
+          have hst3_eq : ({ st with hdr := hdr1, pages := pages3 } : HeapState) = st3 := by
+            rw [hst3Def, hst2Def]
+          rwa [hst3_eq] at hupd
+        exact sep_mono (fun _ hx => ⟨st3, hawf3, hlive3, hx⟩) hm3_st
 
-/-- Live-slot reclaim path of `c0_slab_free` (`rem == cnt`): unlinks slab page, clears to
-`pageInterior`, and returns it via `c0_buddy_free(h, pidx, 0)`. -/
-private theorem c0_slab_free_live_reclaim_wp (Γ : Env)
-    (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
-    (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
-    (hRecip : Γ.Has "c0_slab_recip" c0SlabRecipSpec)
+/-- Shared bit-mask, double-free check, and telemetry/popcount dispatch for valid aligned slots. -/
+private theorem c0_slab_free_masks_wp {Γ : Env}
     (hBitMask : Γ.Has "c0_bm_bit_mask" c0BmBitMaskSpec)
     (hUnlink : Γ.Has "c0_slab_unlink" c0SlabUnlinkSpec)
     (hBuddyFree : Γ.Has "c0_buddy_free" c0BuddyFreeSpec)
-    {h poolBase : BitVec 64} {pidx po : BitVec 32} {poolCap : Nat} {st : HeapState}
-    {R : Mem 64 → Prop} {m : Mem 64} {Q : Post c0_slab_free.rs} {X : XPost}
-    (hawf : AllocWf st h poolBase poolCap)
-    (hp_np : pidx.toNat < st.numPages) (hpo_lt : po.toNat < Spec.pageSize)
-    (hsl : (st.pages.getD pidx.toNat default).state = pageSlab)
-    (hmod0 : po.toNat % 16 = 0)
-    (hvalid : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      slotNat < slabCount scNat ∧ slotNat * slabStride scNat = po.toNat)
-    (hlive_f : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      (st.pages.getD pidx.toNat default).isSlotFree slotNat = false)
-    (hfull_cnt : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      bmPopcount (bmSet (c0ArrToBm (st.pages.getD pidx.toNat default).bm) slotNat) =
-        slabCount scNat)
-    (hm : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-      (heapMem st ⋆ region p (slabStride scNat) ⋆ R) m)
-    (hQ : let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-      ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p) ⋆ R) m' → Q (freeOk, ()) m') :
-    Func.wp Γ c0_slab_free.body (h, pidx, po, ()) m Q X := by
-  dsimp only at hvalid hlive_f hfull_cnt hm hQ
-  have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
-  have hha : h = st.hdrAddr := hlay.2.2.2.2.1
-  have hplen := layoutWf_pages_len hlay
-  have hbh := layoutWf_buddyHeads_len hlay
-  have hsh := layoutWf_slabHeads_len hlay
-  have hp_lt : pidx.toNat < st.pages.length := by omega
-  have hgd := getD_eq_getElem_pm st.pages hp_lt
-  let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-  have hsc : scNat < Spec.numClasses := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).1
-  have hup0 := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).2.2.2
-  have hcnt2 := slabCount_ge_2 hsc
-  have hcnt_le := slabCount_le_256 scNat
-  let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-  have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
-    bv32_sw64_mul48 pidx
-  have hsc_bv_toNat :
-      (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat = scNat := by
-    rw [BitVec.toNat_setWidth, ← hgd, Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
-  obtain ⟨hand_eq, hrec_eq, hcnt_toNat, hstr_toNat, hmul_eq⟩ :=
-    slab_free_slot_arith (scNat := scNat) hpo_lt hmod0 hvalid.2
-  let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-  have hvalid_lt : slotNat < slabCount scNat := hvalid.1
-  have hs256 : slotNat < 256 := by omega
-  have hpo_eq : po.toNat = slotNat * slabStride scNat := hvalid.2.symm
-  obtain ⟨Fl, hFl_eq, hm_f⟩ := heapMem_split_pageMeta (m := m)
-    (R' := region p (slabStride scNat) ⋆ R) hha hp_lt (by framecalc using hm); clear hm
-  let pm0 := st.pages[pidx.toNat]'hp_lt
-  have hhit_z := slab_free_hit_zero (pm := pm0) hs256
-    (by dsimp only [pm0]; rw [← hgd]; exact hlive_f)
-  let nw0 := pm0.bm.get 0 ||| bmBitMaskVal slotNat 0
-  let nw1 := pm0.bm.get 1 ||| bmBitMaskVal slotNat 1
-  let nw2 := pm0.bm.get 2 ||| bmBitMaskVal slotNat 2
-  let nw3 := pm0.bm.get 3 ||| bmBitMaskVal slotNat 3
-  let bmNew := mkBm4 nw0 nw1 nw2 nw3
-  have hbm_set : c0ArrToBm bmNew = bmSet (c0ArrToBm pm0.bm) slotNat :=
-    c0ArrToBm_set_mask (pm0.bm.get 0) (pm0.bm.get 1) (pm0.bm.get 2) (pm0.bm.get 3) hs256
-  have hrem_toNat := slab_free_popcnt_set (pm := pm0) hs256
-  have hpop_eq : bmPopcount (bmSet (c0ArrToBm pm0.bm) slotNat) = slabCount scNat := by
-    dsimp only [pm0]; rw [← hgd]; exact hfull_cnt
-  have hfull_eq : nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop =
-      BitVec.setWidth 64 (BitVec.ofNat 32 (slabCount scNat)) := by
-    apply BitVec.eq_of_toNat_eq; rw [hrem_toNat, hpop_eq, bv32_setWidth64_toNat, hcnt_toNat]
-  have hup_new : ∀ s, slabCount scNat ≤ s → s < 256 →
-      bmIsSet (bmSet (c0ArrToBm pm0.bm) slotNat) s = false := fun s hs1 hs2 => by
-    rw [bmIsSet_bmSet_ne _ (by omega), ← bmTo256_getLsbD]
-    dsimp only [pm0]; rw [← hgd]; exact hup0 s hs1 hs2
-  have hfull_bm : bmSet (c0ArrToBm pm0.bm) slotNat = bmInitLow (slabCount scNat) :=
-    (bmPopcount_upper_zero hcnt_le hup_new).2.2 hpop_eq
-  have hfc_pos : 0 < (st.pages.getD pidx.toNat default).free_cnt.toNat := by
-    apply (hawf.2.1 pidx.toNat hp_lt hsl).mpr
-    intro hz
-    have hbm0 : c0ArrToBm pm0.bm = bmZero :=
-      (bmTo256_eq_zero_iff pm0.bm).mp (by dsimp only [pm0]; rw [← hgd]; exact hz)
-    rw [hbm0, bmPopcount_bmSet_of_false _ hs256 (bmIsSet_bmZero _), bmPopcount_zero] at hpop_eq
-    omega
-  dsimp [c0_slab_free]; unfold Func.wp c0_slab_free_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      slab_free_masks hStride hCount hRecip hBitMask po scNat slotNat
-        hsc_bv_toNat hrec_eq hs256 =>
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-              rename_i m1 hm1
-              rw [hFl_eq] at hm1
-              have ⟨hawf1, hlive1⟩ := allocWf_update_telemetry hawf
-                (st.hdr.live_allocs - 1#64) (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
-              let hdr1 := C0HeapHdr.set_live_bytes
-                (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs - 1#64))
-                (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
-              let st1 : HeapState := { st with hdr := hdr1 }
-              have hm1_st : (heapMem st1 ⋆ (region p (slabStride scNat) ⋆ R)) m1 := by
-                have hm1' :
-                    (bytes h hdr1.toBytes ⋆
-                     (region st.poolBase st.prefixPad ⋆
-                      array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                      array (t := i32) (h + 176#64) st.slabHeads ⋆
-                      cell (t := i32) (h + 268#64) st.flags ⋆
-                      pageMetaArray st.metaAddr st.pages ⋆
-                      dataPagesMem st.dataBase st.pages st.pages.length ⋆
-                      region st.dataEnd st.tailSlack ⋆
-                      (region p (slabStride scNat) ⋆ R))) m1 := by
-                  rw [pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt]
-                  unfold pageMetaCell; unfold HeapState.metaAddr at hm1 ⊢
-                  dsimp only [hdr1]; framecalc using hm1
-                exact heapMem_update_hdr hha ⟨rfl, rfl, rfl, rfl⟩ hm1'
-              clear hm1
-              apply wp_call_of_spec; apply hUnlink; dsimp only [vals, Arg.val]
-              refine ⟨poolBase, poolCap, st1, region p (slabStride scNat) ⋆ R,
-                hawf1.1.1, hawf1.1.2.1,
-                by rw [hsc_bv_toNat]; exact hsc, hp_lt, hsl,
-                by rw [hsc_bv_toNat], hfc_pos, hm1_st, ?_⟩
-              intro st2 m2 hlay2 hbm2 hgeom2 hfp2_hdr _ _ hlen2 hmeta2
-                hp2_sl hp2_sc _ hp2_fc hp2_bm hfp2_cnt hcov2 hnob2 hlive2 hm2
-              have hwf2 : st2.Wf h poolBase poolCap :=
-                ⟨hlay2, hbm2, hcov2 hawf1.1.2.2.1, hnob2 hawf1.1.2.2.2.1,
-                  by rw [hfp2_hdr, hfp2_cnt]; exact hawf1.1.2.2.2.2⟩
-              have hbm2_eq : (st2.pages.getD pidx.toNat default).bm = pm0.bm := by
-                rw [hp2_bm]; dsimp only [st1, pm0]; rw [hgd]
-              have hsfb2_o : ∀ j, j < st2.pages.length → j ≠ pidx.toNat →
-                  (st2.pages.getD j default).state = pageSlab →
-                  (0 < (st2.pages.getD j default).free_cnt.toNat ↔
-                    bmTo256 (st2.pages.getD j default).bm ≠ 0#256) := by
-                intro j hj hjp hslj; rw [hlen2] at hj
-                have ⟨m1, _, _, m4, m5⟩ := hmeta2 j hj hjp
-                rw [m1] at hslj; rw [m4, m5]; exact hawf1.2.1 j hj hslj
-              have hldy2 : LargeDyadicWf st2.pages := by
-                intro j hj hlgj; rw [hlen2] at hj
-                have hjp : j ≠ pidx.toNat := fun heq => by
-                  subst heq; rw [hp2_sl] at hlgj; nomatch hlgj
-                have ⟨m1, _, m3, _, _⟩ := hmeta2 j hj hjp
-                rw [m1] at hlgj; rw [m3]; exact hawf1.2.2 j hj hlgj
-              have hp_lt2 : pidx.toNat < st2.pages.length := by rw [hlen2]; exact hp_lt
-              have hha2 : h = st2.hdrAddr := hlay2.2.2.2.2.1
-              have hmeta2_eq : st2.hdr.meta_ptr = st.hdr.meta_ptr := hgeom2.2.2.2.2.1
-              unfold heapMem at hm2
-              rw [← hha2, pageMetaArray_split_mul st2.metaAddr st2.pages pidx.toNat hp_lt2] at hm2
-              unfold pageMetaCell at hm2
-              have hm2_f :
-                  (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-                     (st2.pages[pidx.toNat]'hp_lt2).toBytes ⋆
-                   (region st2.poolBase st2.prefixPad ⋆
-                    bytes h st2.hdr.toBytes ⋆
-                    array (t := i32) (h + 80#64) st2.buddyHeads ⋆
-                    array (t := i32) (h + 176#64) st2.slabHeads ⋆
-                    cell (t := i32) (h + 268#64) st2.flags ⋆
-                    pageMetaArray st2.metaAddr (st2.pages.take pidx.toNat) ⋆
-                    pageMetaArray (st2.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-                      (st2.pages.drop (pidx.toNat + 1)) ⋆
-                    dataPagesMem st2.dataBase st2.pages st2.pages.length ⋆
-                    region st2.dataEnd st2.tailSlack ⋆
-                    region p (slabStride scNat) ⋆ R)) m2 := by
-                unfold HeapState.metaAddr at hm2 ⊢; rw [← hmeta2_eq]; framecalc using hm2
-              clear hm2
-              generalize hF2_eq :
-                (region st2.poolBase st2.prefixPad ⋆
-                 bytes h st2.hdr.toBytes ⋆
-                 array (t := i32) (h + 80#64) st2.buddyHeads ⋆
-                 array (t := i32) (h + 176#64) st2.slabHeads ⋆
-                 cell (t := i32) (h + 268#64) st2.flags ⋆
-                 pageMetaArray st2.metaAddr (st2.pages.take pidx.toNat) ⋆
-                 pageMetaArray (st2.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-                   (st2.pages.drop (pidx.toNat + 1)) ⋆
-                 dataPagesMem st2.dataBase st2.pages st2.pages.length ⋆
-                 region st2.dataEnd st2.tailSlack ⋆
-                 region p (slabStride scNat) ⋆ R) = F2 at hm2_f
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  rename_i m3 hm3
-                  rw [← hF2_eq] at hm3
-                  have hprep := slab_free_reclaim_prep hwf2 hsfb2_o hldy2 hgeom2 hsc
-                    hp_lt2 hp2_sl (by rw [hp2_sc]) hp2_fc hvalid.1
-                    (by rw [hbm2_eq]; dsimp only [pm0]; rw [← hgd]; exact hlive_f)
-                    (by rw [hbm2_eq]; exact hfull_bm) (hlive2.trans hlive1)
-                  dsimp only at hprep
-                  rcases hprep with ⟨hlay3, hbm3, hnob3, hfp3, hfp3_le, hsfb3, hldy3,
-                    hunc3, hcov3, hlive3, herase3, hdata3⟩
-                  let pmInt : C0PageMeta :=
-                    { st2.pages[pidx.toNat]'hp_lt2 with
-                      bm := mkBm4 0#64 0#64 0#64 0#64, run_pages := 0#32,
-                      free_cnt := 0#16, state := pageInterior, sc_or_ord := 0#8 }
-                  let pages3 := st2.pages.set pidx.toNat pmInt
-                  let st3 : HeapState := { st2 with pages := pages3 }
-                  have hpm_eq :
-                      ({ bm := ((((st2.pages[pidx.toNat]'hp_lt2).bm.set 0 0#64).set 1
-                          0#64).set 2 0#64).set 3 0#64,
-                         next_page := (st2.pages[pidx.toNat]'hp_lt2).next_page,
-                         prev_page := (st2.pages[pidx.toNat]'hp_lt2).prev_page,
-                         run_pages := 0#32, free_cnt := 0#16,
-                         state := 0#8, sc_or_ord := 0#8 } : C0PageMeta) = pmInt := by
-                    dsimp only [pmInt, pageInterior]; rw [c0Arr4_set_all]
-                  have hm3_st :
-                      (heapMem st3 ⋆ region (st3.pageAddr pidx.toNat) Spec.pageSize ⋆ R) m3 := by
-                    have hha3 : st3.hdrAddr = h := hha2.symm
-                    have hpp3 : st3.prefixPad = st2.prefixPad := rfl
-                    have hma3 : st3.metaAddr = st2.metaAddr := rfl
-                    have hdb3 : st3.dataBase = st2.dataBase := rfl
-                    have hde3 : st3.dataEnd = st2.dataEnd := rfl
-                    have hts3 : st3.tailSlack = st2.tailSlack := rfl
-                    unfold heapMem
-                    rw [hha3, hpp3, hma3, hdb3, hde3, hts3]; dsimp only [st3]
-                    rw [show pages3.length = st2.pages.length by exact List.length_set,
-                      pageMetaArray_split_replace_mul st2.metaAddr st2.pages pmInt
-                        pidx.toNat hp_lt2]
-                    dsimp only at hm3; rw [hpm_eq, ← hmeta2_eq] at hm3
-                    unfold pageMetaCell; unfold HeapState.metaAddr at hm3 ⊢
-                    have hpeq_p : st1.pageAddr pidx.toNat +
-                        BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
-                      change
-                        st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p
-                      dsimp only [p]; rw [hpo_eq]
-                    rw [hpeq_p] at hdata3
-                    have hcomb :
-                        ((region p (slabStride scNat) ⋆
-                          dataPagesMem st2.dataBase st2.pages st2.pages.length) ⋆
-                         (region st2.poolBase st2.prefixPad ⋆
-                          bytes h st2.hdr.toBytes ⋆
-                          array (t := i32) (h + 80#64) st2.buddyHeads ⋆
-                          array (t := i32) (h + 176#64) st2.slabHeads ⋆
-                          cell (t := i32) (h + 268#64) st2.flags ⋆
-                          bytes (st2.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-                            pmInt.toBytes ⋆
-                          pageMetaArray st2.hdr.meta_ptr (st2.pages.take pidx.toNat) ⋆
-                          pageMetaArray
-                            (st2.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-                            (st2.pages.drop (pidx.toNat + 1)) ⋆
-                          region st2.dataEnd st2.tailSlack ⋆ R)) m3 := by framecalc using hm3
-                    rw [hdata3] at hcomb
-                    framecalc using hcomb
-                  clear hm3
-                  have hnp3 : st3.numPages = st.numPages := by
-                    unfold HeapState.numPages; exact congrArg BitVec.toNat hgeom2.2.2.2.2.2.2.2.1
-                  apply wp_call_of_spec; apply hBuddyFree; dsimp only [vals, Arg.val]
-                  refine ⟨poolBase, poolCap, st3, fun _ => False, R,
-                    hlay3, hbm3, hnob3, hfp3, by unfold numOrders; decide,
-                    Nat.mod_one _,
-                    by rw [hnp3, show (1 <<< (0 : BitVec 32).toNat) = 1 from rfl]; omega,
-                    hfp3_le,
-                    Or.inl (by dsimp only [st3, pages3]
-                               rw [getD_set_self_pm st2.pages hp_lt2 pmInt]),
-                    hunc3, hcov3,
-                    by rw [show (1 <<< (0 : BitVec 32).toNat) * Spec.pageSize =
-                        Spec.pageSize from Nat.one_mul _]; exact hm3_st, ?_⟩
-                  intro st4 m4 hlay4 hbm4 hnob4 hsame4 _ hfp4_cnt hcov4 _ hlive4 hm4
-                  have hwf4 : st4.Wf h poolBase poolCap := ⟨hlay4, hbm4, hcov4, hnob4, hfp4_cnt⟩
-                  have hpeq_p1 : st1.pageAddr pidx.toNat +
-                      BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
-                    change st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p
-                    dsimp only [p]; rw [hpo_eq]
-                  have hpeq_p : st.pageAddr pidx.toNat +
-                      BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
-                    dsimp only [p]; rw [hpo_eq]
-                  have hlive4_eq : st4.liveAt = st.liveAt.erase p := by
-                    rw [hlive4, herase3, hlive1, hpeq_p1]
-                  have hawf4 : AllocWf st4 h poolBase poolCap :=
-                    slab_free_reclaim_allocWf hawf hwf2 hwf4 hgeom2 hsame4 rfl hnp3
-                      (by unfold HeapState.dataBase; exact hgeom2.2.2.2.2.2.1)
-                      hp_np hsc hvalid.1 hpeq_p hsl rfl
-                      (by dsimp only [pm0] at hfull_bm; rwa [← hgd] at hfull_bm) hsfb2_o hmeta2
-                      (hlive2.trans hlive1) hlive4_eq
-                  sym =>
-                    fsteps
-                    tactic =>
-                      exact sep_mono (fun _ hx => ⟨st4, hawf4, hlive4_eq, hx⟩) hm4
-
-/-- Live-slot non-reclaim path of `c0_slab_free` (`rem < cnt`): sets bitmap bit and either
-pushes the revived page (`old_fc == 0`) or updates `free_cnt` (`old_fc != 0`). -/
-private theorem c0_slab_free_live_partial_wp (Γ : Env)
-    (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
-    (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
-    (hRecip : Γ.Has "c0_slab_recip" c0SlabRecipSpec)
-    (hBitMask : Γ.Has "c0_bm_bit_mask" c0BmBitMaskSpec)
     (hPush : Γ.Has "c0_slab_push" c0SlabPushSpec)
-    {h poolBase : BitVec 64} {pidx po : BitVec 32} {poolCap : Nat} {st : HeapState}
+    {h poolBase : BitVec 64} {pidx : BitVec 32} {poolCap scNat slotNat : Nat}
+    {slotBv : BitVec 32} {st : HeapState} {p : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post c0_slab_free.rs} {X : XPost}
     (hawf : AllocWf st h poolBase poolCap)
-    (hp_np : pidx.toNat < st.numPages) (hpo_lt : po.toNat < Spec.pageSize)
+    (hp_np : pidx.toNat < st.numPages) (hp_lt : pidx.toNat < st.pages.length)
+    (hha : h = st.hdrAddr)
     (hsl : (st.pages.getD pidx.toNat default).state = pageSlab)
-    (hmod0 : po.toNat % 16 = 0)
-    (hvalid : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      slotNat < slabCount scNat ∧ slotNat * slabStride scNat = po.toNat)
-    (hlive_f : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      (st.pages.getD pidx.toNat default).isSlotFree slotNat = false)
-    (hrem_lt0 : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-      bmPopcount (bmSet (c0ArrToBm (st.pages.getD pidx.toNat default).bm) slotNat) <
-        slabCount scNat)
-    (hm : let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-      let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-      (heapMem st ⋆ region p (slabStride scNat) ⋆ R) m)
-    (hQ : let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-      ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p) ⋆ R) m' → Q (freeOk, ()) m') :
-    Func.wp Γ c0_slab_free.body (h, pidx, po, ()) m Q X := by
-  dsimp only at hvalid hlive_f hrem_lt0 hm hQ
-  have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
-  have hha : h = st.hdrAddr := hlay.2.2.2.2.1
-  have hplen := layoutWf_pages_len hlay
-  have hbh := layoutWf_buddyHeads_len hlay
-  have hsh := layoutWf_slabHeads_len hlay
-  have hp_lt : pidx.toNat < st.pages.length := by omega
-  have hgd := getD_eq_getElem_pm st.pages hp_lt
-  let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-  have hsc : scNat < Spec.numClasses := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).1
+    (hsc_pm : (st.pages.getD pidx.toNat default).sc_or_ord.toNat = scNat)
+    (hsc : scNat < Spec.numClasses)
+    (hvalid_lt : slotNat < slabCount scNat)
+    (hslot_toNat : slotBv.toNat = slotNat)
+    (hsc_bv_toNat : (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat = scNat)
+    (hcnt_toNat : (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat)
+    (hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat))
+    (hpeq_p : st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p)
+    (hmatch : match st.liveAt p with
+      | some cap => (heapMem st ⋆ region p cap ⋆ R) m ∧
+          ∀ m', (AllocHeapInv h poolBase poolCap (st.liveAt.erase p) ⋆ R) m' → Q (freeOk, ()) m'
+      | none => (heapMem st ⋆ R) m ∧
+          ∀ err m', err ≠ freeOk →
+            (AllocHeapInv h poolBase poolCap st.liveAt ⋆ R) m' → Q (err, ()) m')
+    (hlive_slot_eq : st.liveAt p =
+      if (st.pages.getD pidx.toNat default).isSlotFree slotNat then none
+      else some (slabStride scNat)) :
+    wp Γ Q X (c0_slab_free_masks_sub h pidx st.hdr.meta_ptr
+      (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord)
+      (BitVec.ofNat 64 (slabStride scNat)) (BitVec.ofNat 32 (slabCount scNat)) slotBv) m := by
   have hcnt_le := slabCount_le_256 scNat
-  let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
-  have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
-    bv32_sw64_mul48 pidx
-  have hsc_bv_toNat :
-      (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat = scNat := by
-    rw [BitVec.toNat_setWidth, ← hgd, Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
-  obtain ⟨hand_eq, hrec_eq, hcnt_toNat, hstr_toNat, hmul_eq⟩ :=
-    slab_free_slot_arith (scNat := scNat) hpo_lt hmod0 hvalid.2
-  let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
-  have hvalid_lt : slotNat < slabCount scNat := hvalid.1
   have hs256 : slotNat < 256 := by omega
-  have hpo_eq : po.toNat = slotNat * slabStride scNat := hvalid.2.symm
-  obtain ⟨Fl, hFl_eq, hm_f⟩ := heapMem_split_pageMeta (m := m)
-    (R' := region p (slabStride scNat) ⋆ R) hha hp_lt (by framecalc using hm); clear hm
-  let pm0 := st.pages[pidx.toNat]'hp_lt
-  have hhit_z := slab_free_hit_zero (pm := pm0) hs256
-    (by dsimp only [pm0]; rw [← hgd]; exact hlive_f)
-  let nw0 := pm0.bm.get 0 ||| bmBitMaskVal slotNat 0
-  let nw1 := pm0.bm.get 1 ||| bmBitMaskVal slotNat 1
-  let nw2 := pm0.bm.get 2 ||| bmBitMaskVal slotNat 2
-  let nw3 := pm0.bm.get 3 ||| bmBitMaskVal slotNat 3
-  let bmNew := mkBm4 nw0 nw1 nw2 nw3
-  have hbm_set : c0ArrToBm bmNew = bmSet (c0ArrToBm pm0.bm) slotNat :=
-    c0ArrToBm_set_mask (pm0.bm.get 0) (pm0.bm.get 1) (pm0.bm.get 2) (pm0.bm.get 3) hs256
-  have hrem_toNat := slab_free_popcnt_set (pm := pm0) hs256
-  have hrem_lt : bmPopcount (bmSet (c0ArrToBm pm0.bm) slotNat) < slabCount scNat := by
-    dsimp only [pm0]; rw [← hgd]; exact hrem_lt0
-  have hfull_ne : nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop ≠
-      BitVec.setWidth 64 (BitVec.ofNat 32 (slabCount scNat)) := fun heq => by
-    have h1 := congrArg BitVec.toNat heq
-    rw [hrem_toNat, bv32_setWidth64_toNat, hcnt_toNat] at h1; omega
-  have ⟨hawf1, hlive1⟩ := allocWf_update_telemetry hawf
-    (st.hdr.live_allocs - 1#64) (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
-  let hdr1 := C0HeapHdr.set_live_bytes
-    (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs - 1#64))
-    (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
-  let st1 : HeapState := { st with hdr := hdr1 }
-  have hprep := slab_free_update_bm_prep hawf1 hsc hp_lt hsl rfl hvalid.1 hlive_f hrem_lt0
-  dsimp only at hprep
-  rcases hprep with ⟨hlay2, hbm2, hcov2, hnob2, hfp2, hsfb2_o, hldy2,
-    hpop_pos, hpop_lt, hbm_ne0, hlive2, hdata2⟩
-  let pm2 : C0PageMeta := { pm0 with bm := bmNew }
-  let pages2 := st1.pages.set pidx.toNat pm2
-  let st2 : HeapState := { st1 with pages := pages2 }
-  have hpeq_p : st1.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
-    change st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p
-    dsimp only [p]; rw [hpo_eq]
-  have hpm2_eq :
-      ({ bm := (((pm0.bm.set 0 nw0).set 1 nw1).set 2 nw2).set 3 nw3,
-         next_page := pm0.next_page, prev_page := pm0.prev_page,
-         run_pages := pm0.run_pages, free_cnt := pm0.free_cnt,
-         state := pm0.state, sc_or_ord := pm0.sc_or_ord } : C0PageMeta) =
-      pm2 := by dsimp only [pm2, bmNew]; rw [c0Arr4_set_all]
-  dsimp [c0_slab_free]; unfold Func.wp c0_slab_free_body
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      slab_free_masks hStride hCount hRecip hBitMask po scNat slotNat
-        hsc_bv_toNat hrec_eq hs256 =>
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-              rename_i m2 hm2
-              by_cases hfc0 : pm0.free_cnt = 0#16
-              · -- Sub-branch B1: was full (`old_fc == 0`) -> `c0_slab_push(h, pidx, sc, rem)`!
-                rw [hFl_eq] at hm2
-                have hm2_st : (heapMem st2 ⋆ R) m2 := by
-                  have hm2_1 :
-                      (bytes h hdr1.toBytes ⋆
-                       (region st.poolBase st.prefixPad ⋆
-                        array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                        array (t := i32) (h + 176#64) st.slabHeads ⋆
-                        cell (t := i32) (h + 268#64) st.flags ⋆
-                        pageMetaArray st.metaAddr pages2 ⋆
-                        dataPagesMem st.dataBase pages2 pages2.length ⋆
-                        region st.dataEnd st.tailSlack ⋆ R)) m2 := by
-                    rw [show pages2.length = st.pages.length by exact List.length_set,
-                      pageMetaArray_split_replace_mul st.metaAddr st.pages pm2 pidx.toNat hp_lt]
-                    dsimp only at hm2; rw [hpm2_eq] at hm2
-                    unfold pageMetaCell; unfold HeapState.metaAddr at hm2 ⊢
-                    have hcomb :
-                        ((region p (slabStride scNat) ⋆
-                          dataPagesMem st.dataBase st.pages st.pages.length) ⋆
-                         (region st.poolBase st.prefixPad ⋆
-                          bytes h hdr1.toBytes ⋆
-                          array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                          array (t := i32) (h + 176#64) st.slabHeads ⋆
-                          cell (t := i32) (h + 268#64) st.flags ⋆
-                          bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-                            pm2.toBytes ⋆
-                          pageMetaArray st.hdr.meta_ptr (st.pages.take pidx.toNat) ⋆
-                          pageMetaArray
-                            (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-                            (st.pages.drop (pidx.toNat + 1)) ⋆
-                          region st.dataEnd st.tailSlack ⋆ R)) m2 := by
-                      dsimp only [hdr1]; framecalc using hm2
-                    rw [hpeq_p] at hdata2
-                    have hdb1 : st1.dataBase = st.dataBase := rfl
-                    rw [hdb1] at hdata2
-                    rw [hdata2] at hcomb
-                    framecalc using hcomb
-                  exact heapMem_update_hdr (st := { st with pages := pages2 })
-                    hha ⟨rfl, rfl, rfl, rfl⟩ hm2_1
-                clear hm2
-                have hrem32 : (BitVec.setWidth 32
-                    (nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop)).toNat =
-                    bmPopcount (c0ArrToBm bmNew) := by
-                  have hlt32 : bmPopcount (c0ArrToBm bmNew) < 2 ^ 32 :=
-                    Nat.lt_trans hpop_lt (by omega)
-                  rw [BitVec.toNat_setWidth, hrem_toNat, ← hbm_set, Nat.mod_eq_of_lt hlt32]
-                sym =>
-                  fsteps
-                  ftactic =>
-                    apply wp_call_of_spec; apply hPush; dsimp only [vals, Arg.val]
-                    refine ⟨poolBase, poolCap, st2, R, hlay2, hbm2,
-                      by rw [hsc_bv_toNat]; exact hsc,
-                      by dsimp only [st2, pages2, st1]; rw [List.length_set]; exact hp_lt,
-                      by dsimp only [st2, pages2, st1]; rw [getD_set_self_pm st.pages hp_lt pm2]
-                         dsimp only [pm2, pm0]; rw [← hgd]; exact hsl,
-                      by rw [hsc_bv_toNat]
-                         dsimp only [st2, pages2, st1]; rw [getD_set_self_pm st.pages hp_lt pm2]
-                         dsimp only [pm2, pm0]; rw [← hgd],
-                      by dsimp only [st2, pages2, st1]; rw [getD_set_self_pm st.pages hp_lt pm2]
-                         exact hfc0,
-                      by rw [hrem32]; exact hpop_pos,
-                      by rw [hsc_bv_toNat, hrem32]; exact hpop_lt,
-                      hm2_st, ?_⟩
-                    intro st3 m3 hlay3 hbm3 hgeom3 hfp3_hdr _ _ hlen3 hmeta3
-                      hp3_sl _ _ hp3_fc hp3_bm hfp3_cnt hcov3 hnob3 hlive3 hm3
-                    have hawf3 : AllocWf st3 h poolBase poolCap :=
-                      allocWf_post_slab_dll (bmPidx := bmNew) hlay3 hbm3 hfp3_hdr hlen3 hmeta3
-                        hp3_sl (by rw [hp3_bm]; dsimp only [st2, pages2, st1]
-                                   rw [getD_set_self_pm st.pages hp_lt pm2])
-                        (by have hlt16 : bmPopcount (c0ArrToBm bmNew) < 2 ^ 16 :=
-                              Nat.lt_trans hpop_lt (by omega)
-                            rw [hp3_fc, BitVec.toNat_ofNat, hrem32, Nat.mod_eq_of_lt hlt16]
-                            exact ⟨fun _ => hbm_ne0, fun _ => hpop_pos⟩)
-                        hfp3_cnt hcov3 hnob3 hcov2 hnob2 hfp2 hsfb2_o hldy2
-                    have hlive3_eq : st3.liveAt = st.liveAt.erase p := by
-                      rw [hlive3, hlive2, hlive1, hpeq_p]
-                    sym =>
-                      fsteps
-                      tactic => exact sep_mono (fun _ hx => ⟨st3, hawf3, hlive3_eq, hx⟩) hm3
-              · -- Sub-branch B2: already partial (`old_fc != 0`) -> update `free_cnt`!
-                have hfc_pos : 0 < pm0.free_cnt.toNat := by
-                  cases h : pm0.free_cnt.toNat with
-                  | zero => exact absurd (BitVec.eq_of_toNat_eq (by simpa using h)) hfc0
-                  | succ _ => omega
-                have hfc_ne32 : BitVec.setWidth 32 pm0.free_cnt ≠ 0#32 := fun hz =>
-                  hfc0 (BitVec.eq_of_toNat_eq (by
-                    have h1 := congrArg BitVec.toNat hz
-                    rw [BitVec.toNat_setWidth,
-                      Nat.mod_eq_of_lt (Nat.lt_trans pm0.free_cnt.isLt (by decide))] at h1
-                    exact h1))
-                sym =>
-                  fsteps
-                  tactic =>
-                    rename_i m3 hm3
-                    rw [hFl_eq] at hm3
-                    let newFc : BitVec 16 :=
-                      BitVec.setWidth 16 (nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop)
-                    have hfc_toNat : newFc.toNat = bmPopcount (c0ArrToBm bmNew) := by
-                      dsimp only [newFc]
-                      have hlt16 : bmPopcount (c0ArrToBm bmNew) < 2 ^ 16 :=
-                        Nat.lt_trans hpop_lt (by omega)
-                      rw [BitVec.toNat_setWidth, hrem_toNat, ← hbm_set, Nat.mod_eq_of_lt hlt16]
-                    let pm3 : C0PageMeta := { pm2 with free_cnt := newFc }
-                    let pages3 := pages2.set pidx.toNat pm3
-                    let st3 : HeapState := { st2 with pages := pages3 }
-                    have hp_lt2 : pidx.toNat < pages2.length := by rw [List.length_set]; exact hp_lt
-                    have hgd2 : pages2.getD pidx.toNat default = pm2 :=
-                      getD_set_self_pm st1.pages hp_lt pm2
-                    have ⟨hawf3, hlive3_s, hdata3⟩ :=
-                      slab_set_fc_preserve hlay2 hbm2 hcov2 hnob2 hfp2 hsfb2_o hldy2
-                        hp_lt2 hgd2 rfl
-                        (by dsimp only [pm0]; rw [← hgd]; exact hsl)
-                        (by dsimp only [pm0]; rw [← hgd])
-                        hfc_pos hfc_toNat hpop_pos hpop_lt hbm_ne0
-                    have hlive3 : st3.liveAt = st.liveAt.erase p := by
-                      rw [hlive3_s, hlive2, hlive1, hpeq_p]
-                    have hpages3_eq : pages3 = st.pages.set pidx.toNat pm3 := by
-                      dsimp only [pages3, pages2, st1]; exact List.set_set _
-                    have hpm3_eq :
-                        ({ bm := (((pm0.bm.set 0 nw0).set 1 nw1).set 2 nw2).set 3 nw3,
-                           next_page := pm0.next_page, prev_page := pm0.prev_page,
-                           run_pages := pm0.run_pages, free_cnt := newFc,
-                           state := pm0.state, sc_or_ord := pm0.sc_or_ord } :
-                          C0PageMeta) = pm3 := by
-                      dsimp only [pm3, pm2, bmNew]; rw [c0Arr4_set_all]
-                    have hm3_st : (heapMem st3 ⋆ R) m3 := by
-                      have hm3_1 :
-                          (bytes h hdr1.toBytes ⋆
-                           (region st.poolBase st.prefixPad ⋆
-                            array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                            array (t := i32) (h + 176#64) st.slabHeads ⋆
-                            cell (t := i32) (h + 268#64) st.flags ⋆
-                            pageMetaArray st.metaAddr pages3 ⋆
-                            dataPagesMem st.dataBase pages3 pages3.length ⋆
-                            region st.dataEnd st.tailSlack ⋆ R)) m3 := by
-                        rw [show pages3.length = st.pages.length by
-                            rw [List.length_set, List.length_set],
-                          show dataPagesMem st.dataBase pages3 st.pages.length =
-                            dataPagesMem st.dataBase pages2 st.pages.length by
-                            have hl2 : st2.pages.length = st.pages.length := List.length_set
-                            have hdb2 : st2.dataBase = st.dataBase := rfl
-                            rw [hl2, hdb2] at hdata3; exact hdata3,
-                          hpages3_eq,
-                          pageMetaArray_split_replace_mul st.metaAddr st.pages pm3 pidx.toNat hp_lt]
-                        dsimp only at hm3; rw [hpm3_eq] at hm3
-                        unfold pageMetaCell; unfold HeapState.metaAddr at hm3 ⊢
-                        have hcomb :
-                            ((region p (slabStride scNat) ⋆
-                              dataPagesMem st.dataBase st.pages st.pages.length) ⋆
-                             (region st.poolBase st.prefixPad ⋆
-                              bytes h hdr1.toBytes ⋆
-                              array (t := i32) (h + 80#64) st.buddyHeads ⋆
-                              array (t := i32) (h + 176#64) st.slabHeads ⋆
-                              cell (t := i32) (h + 268#64) st.flags ⋆
-                              bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-                                pm3.toBytes ⋆
-                              pageMetaArray st.hdr.meta_ptr (st.pages.take pidx.toNat) ⋆
-                              pageMetaArray
-                                (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-                                (st.pages.drop (pidx.toNat + 1)) ⋆
-                              region st.dataEnd st.tailSlack ⋆ R)) m3 := by
-                          dsimp only [hdr1]; framecalc using hm3
-                        rw [hpeq_p] at hdata2
-                        have hdb1 : st1.dataBase = st.dataBase := rfl
-                        rw [hdb1] at hdata2
-                        rw [hdata2] at hcomb
-                        framecalc using hcomb
-                      exact heapMem_update_hdr (st := { st with pages := pages3 })
-                        hha ⟨rfl, rfl, rfl, rfl⟩ hm3_1
-                    exact sep_mono (fun _ hx => ⟨st3, hawf3, hlive3, hx⟩) hm3_st
+  have hslot_lt256 : slotBv.toNat < 256 := hslot_toNat.symm ▸ hs256
+  have hgd := getD_eq_getElem_pm st.pages hp_lt
+  obtain ⟨pm0, hpm0Def⟩ : ∃ x, x = st.pages[pidx.toNat]'hp_lt := ⟨_, rfl⟩
+  rw [← hpm0Def] at hgd hsc_bv_toNat ⊢
+  dsimp only [c0_slab_free_masks_sub]
+  apply wp_call_of_spec; apply hBitMask; dsimp only [vals, Arg.val]; refine ⟨hslot_lt256, ?_⟩
+  apply wp_call_of_spec; apply hBitMask; dsimp only [vals, Arg.val]; refine ⟨hslot_lt256, ?_⟩
+  apply wp_call_of_spec; apply hBitMask; dsimp only [vals, Arg.val]; refine ⟨hslot_lt256, ?_⟩
+  apply wp_call_of_spec; apply hBitMask; dsimp only [vals, Arg.val]; refine ⟨hslot_lt256, ?_⟩
+  dsimp only
+  rw [hslot_toNat, show (0 : BitVec 32).toNat = 0 from rfl,
+    show (1 : BitVec 32).toNat = 1 from rfl, show (2 : BitVec 32).toNat = 2 from rfl,
+    show (3 : BitVec 32).toNat = 3 from rfl]
+  by_cases hfree : (st.pages.getD pidx.toNat default).isSlotFree slotNat = true
+  · rw [hlive_slot_eq, ite_eq_left hfree] at hmatch
+    rcases hmatch with ⟨hm, hQ⟩
+    obtain ⟨Fl, hFl_eq, hm_f⟩ := sf_split_pm hha hp_lt hm; clear hm
+    rw [← hpm0Def] at hm_f
+    have hhit_ne :
+        ((pm0.bm.get 0 &&& bmBitMaskVal slotNat 0) |||
+         (pm0.bm.get 1 &&& bmBitMaskVal slotNat 1) |||
+         (pm0.bm.get 2 &&& bmBitMaskVal slotNat 2) |||
+         (pm0.bm.get 3 &&& bmBitMaskVal slotNat 3)) ≠ 0#64 := by
+      refine (bmBitMaskVal_hit_iff _ _ _ _ hs256).mpr ?_
+      have hf' : (bmTo256 pm0.bm).getLsbD slotNat = true := by rw [← hgd]; exact hfree
+      rwa [bmTo256_getLsbD] at hf'
+    sym =>
+      fsteps
+      · tactic => decide
+      · tactic =>
+          rw [hFl_eq, hpm0Def] at hm_f
+          exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) (sf_restore_heapMem hha hp_lt hm_f)
+  · have hlive_f : (st.pages.getD pidx.toNat default).isSlotFree slotNat = false := by
+      cases hc : (st.pages.getD pidx.toNat default).isSlotFree slotNat <;> simp_all
+    rw [hlive_slot_eq, ite_eq_right (by rw [hlive_f]; decide)] at hmatch
+    rcases hmatch with ⟨hm, hQ⟩
+    obtain ⟨Fl, hFl_eq, hm_f⟩ := sf_split_pm (R' := region p (slabStride scNat) ⋆ R)
+      hha hp_lt (sf_assoc_r hm); clear hm
+    rw [← hpm0Def] at hm_f
+    have hhit_z := slab_free_hit_zero (pm := pm0) hs256 (by rw [← hgd]; exact hlive_f)
+    obtain ⟨nw0, hnw0⟩ : ∃ w, w = pm0.bm.get 0 ||| bmBitMaskVal slotNat 0 := ⟨_, rfl⟩
+    obtain ⟨nw1, hnw1⟩ : ∃ w, w = pm0.bm.get 1 ||| bmBitMaskVal slotNat 1 := ⟨_, rfl⟩
+    obtain ⟨nw2, hnw2⟩ : ∃ w, w = pm0.bm.get 2 ||| bmBitMaskVal slotNat 2 := ⟨_, rfl⟩
+    obtain ⟨nw3, hnw3⟩ : ∃ w, w = pm0.bm.get 3 ||| bmBitMaskVal slotNat 3 := ⟨_, rfl⟩
+    obtain ⟨bmNew, hbmNewDef⟩ : ∃ b, b = mkBm4 nw0 nw1 nw2 nw3 := ⟨_, rfl⟩
+    have hbm_set : c0ArrToBm bmNew = bmSet (c0ArrToBm pm0.bm) slotNat := by
+      rw [hbmNewDef, hnw0, hnw1, hnw2, hnw3]
+      exact c0ArrToBm_set_mask _ _ _ _ hs256
+    have hrem_toNat : (nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop).toNat =
+        bmPopcount (bmSet (c0ArrToBm pm0.bm) slotNat) := by
+      rw [hnw0, hnw1, hnw2, hnw3]; exact slab_free_popcnt_set (pm := pm0) hs256
+    have hup0 := ((hawf.1.2.1.1 pidx.toNat hp_lt).2.2.2 hsl).2.2.2
+    rw [hsc_pm] at hup0
+    have hup_new : ∀ s, slabCount scNat ≤ s → s < 256 →
+        bmIsSet (bmSet (c0ArrToBm pm0.bm) slotNat) s = false := fun s hs1 hs2 => by
+      rw [bmIsSet_bmSet_ne _ (by omega), ← bmTo256_getLsbD, ← hgd]; exact hup0 s hs1 hs2
+    have hrem_le := (bmPopcount_upper_zero hcnt_le hup_new).1
+    obtain ⟨hdr1, hhdr1Def⟩ : ∃ hd, hd = C0HeapHdr.set_live_bytes
+      (C0HeapHdr.set_live_allocs st.hdr (st.hdr.live_allocs - 1#64))
+      (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat)) := ⟨_, rfl⟩
+    by_cases hfull_cnt :
+        bmPopcount (bmSet (c0ArrToBm pm0.bm) slotNat) = slabCount scNat
+    · have hfull_eq : nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop =
+          BitVec.setWidth 64 (BitVec.ofNat 32 (slabCount scNat)) := by
+        apply BitVec.eq_of_toNat_eq
+        rw [hrem_toNat, hfull_cnt, bv32_setWidth64_toNat, hcnt_toNat]
+      rw [hnw0, hnw1, hnw2, hnw3] at hfull_eq
+      have hfull_bm : bmSet (c0ArrToBm pm0.bm) slotNat = bmInitLow (slabCount scNat) :=
+        (bmPopcount_upper_zero hcnt_le hup_new).2.2 hfull_cnt
+      have hfc_pos : 0 < (st.pages.getD pidx.toNat default).free_cnt.toNat := by
+        apply (hawf.2.1 pidx.toNat hp_lt hsl).mpr; intro hz
+        have hbm0 : c0ArrToBm pm0.bm = bmZero :=
+          (bmTo256_eq_zero_iff pm0.bm).mp (by rw [← hgd]; exact hz)
+        rw [hbm0, bmPopcount_bmSet_of_false _ hs256 (bmIsSet_bmZero _),
+          bmPopcount_zero] at hfull_cnt
+        have := slabCount_ge_2 hsc; omega
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rename_i m1 hm1
+          rw [hFl_eq, ← hhdr1Def, hpm0Def] at hm1
+          have ⟨hawf1, hlive1⟩ := allocWf_update_telemetry hawf
+            (st.hdr.live_allocs - 1#64) (st.hdr.live_bytes - BitVec.ofNat 64 (slabStride scNat))
+          rw [← hhdr1Def] at hawf1 hlive1
+          obtain ⟨st1, hst1Def⟩ : ∃ s : HeapState, s = { st with hdr := hdr1 } := ⟨_, rfl⟩
+          rw [← hst1Def] at hawf1 hlive1
+          have hm1_st : (heapMem st1 ⋆ (region p (slabStride scNat) ⋆ R)) m1 := by
+            have h1 := sf_unsplit_pm hm1
+            have hpm_eq : (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+                (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
+                (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+                 pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+                   (st.pages.drop (pidx.toNat + 1)))) =
+                pageMetaArray st.metaAddr st.pages :=
+              (pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt).symm
+            rw [hpm_eq] at h1
+            have hupd := heapMem_update_hdr hha
+              (by rw [hhdr1Def]; exact ⟨rfl, rfl, rfl, rfl⟩) h1
+            rwa [← hst1Def] at hupd
+          have hgeom1 : SameGeom st st1 := by
+            rw [hst1Def, hhdr1Def]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+          exact c0_slab_free_reclaim_wp hUnlink hBuddyFree hawf hawf1 hlive1
+            hp_np hp_lt hgd (by rw [hst1Def]) hgeom1
+            hsc hvalid_lt hsl hsc_pm hsc_bv_toNat hfc_pos hlive_f hfull_bm hpeq_p hmul_pidx
+            hm1_st hQ
+    · have hrem_lt : bmPopcount (bmSet (c0ArrToBm pm0.bm) slotNat) < slabCount scNat := by omega
+      have hfull_ne : nw0.cpop + nw1.cpop + nw2.cpop + nw3.cpop ≠
+          BitVec.setWidth 64 (BitVec.ofNat 32 (slabCount scNat)) := fun heq => by
+        have h1 := congrArg BitVec.toNat heq
+        rw [hrem_toNat, bv32_setWidth64_toNat, hcnt_toNat] at h1; omega
+      rw [hnw0, hnw1, hnw2, hnw3] at hfull_ne
+      have hpm2_eq :
+          ({ bm := (((pm0.bm.set 0 (pm0.bm.get 0 ||| bmBitMaskVal slotNat 0)).set 1
+              (pm0.bm.get 1 ||| bmBitMaskVal slotNat 1)).set 2
+              (pm0.bm.get 2 ||| bmBitMaskVal slotNat 2)).set 3
+              (pm0.bm.get 3 ||| bmBitMaskVal slotNat 3),
+             next_page := pm0.next_page, prev_page := pm0.prev_page,
+             run_pages := pm0.run_pages, free_cnt := pm0.free_cnt,
+             state := pm0.state, sc_or_ord := pm0.sc_or_ord } : C0PageMeta) =
+          { pm0 with bm := bmNew } := by
+        rw [hbmNewDef, hnw0, hnw1, hnw2, hnw3, c0Arr4_set_all]
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          rename_i m2 hm2
+          dsimp only at hm2
+          rw [hFl_eq, ← hhdr1Def, hpm2_eq] at hm2
+          exact c0_slab_free_partial_wp hPush hawf hha hp_lt hgd hsc hvalid_lt hsl hsc_pm
+            hsc_bv_toNat hlive_f (by rwa [hgd])
+            (by rw [hbmNewDef, hnw0, hnw1, hnw2, hnw3]) hhdr1Def
+            (by dsimp only; rw [← hnw0, ← hnw1, ← hnw2, ← hnw3, hrem_toNat, ← hbm_set])
+            hpeq_p hmul_pidx hm2 hQ
 
 public section
 
@@ -1332,30 +1339,26 @@ theorem c0_slab_free_wp (Γ : Env)
   have hwf := hawf.1; have hlay := hwf.1; have hbm := hwf.2.1
   have hha : h = st.hdrAddr := hlay.2.2.2.2.1
   have hplen := layoutWf_pages_len hlay
-  have hbh := layoutWf_buddyHeads_len hlay
-  have hsh := layoutWf_slabHeads_len hlay
   have hp_lt : pidx.toNat < st.pages.length := by omega
   have hgd := getD_eq_getElem_pm st.pages hp_lt
-  let scNat := (st.pages.getD pidx.toNat default).sc_or_ord.toNat
-  have hsc : scNat < Spec.numClasses := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).1
-  have hcnt_le := slabCount_le_256 scNat
-  have hlive_eq := liveAt_slab_page_eq hlay hp_np hpo_lt hsl rfl
-  let p := st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat
+  obtain ⟨scNat, hscDef⟩ :
+      ∃ k, k = (st.pages.getD pidx.toNat default).sc_or_ord.toNat := ⟨_, rfl⟩
+  have hsc : scNat < Spec.numClasses := hscDef ▸ ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).1
+  have hlive_eq := liveAt_slab_page_eq hlay hp_np hpo_lt hsl hscDef.symm
+  obtain ⟨p, hpDef⟩ : ∃ q, q = st.pageAddr pidx.toNat + BitVec.ofNat 64 po.toNat := ⟨_, rfl⟩
+  rw [← hpDef] at hmatch hlive_eq
   have hpo_and15 : (po &&& 15#32).toNat = po.toNat % 16 := by
     rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod]
   by_cases hmod16 : po.toNat % 16 ≠ 0
-  · -- Unaligned offset (`(po & 15) != 0`): `liveAt p = none`!
-    have hnone : st.liveAt p = none := by
+  · have hnone : st.liveAt p = none := by
       rw [hlive_eq]
       have hal := slabStride_align16 scNat
       have hne_mod : ¬(po.toNat % slabStride scNat = 0) := fun h0 => by
         have hmul_eq' : po.toNat = slabStride scNat * (po.toNat / slabStride scNat) := by
           have := Nat.div_add_mod po.toNat (slabStride scNat); omega
-        have hm : po.toNat % 16 = 0 := by
-          rw [hmul_eq', Nat.mul_mod, hal, Nat.zero_mul, Nat.zero_mod]
-        exact hmod16 hm
-      rw [ite_eq_right (fun h => hne_mod h.1)]
+        exact hmod16 (by rw [hmul_eq', Nat.mul_mod, hal, Nat.zero_mul, Nat.zero_mod])
+      rw [ite_eq_right (fun hc => hne_mod hc.1)]
     rw [hnone] at hmatch; rcases hmatch with ⟨hm, hQ⟩
     have hand_ne : po &&& 15#32 ≠ 0#32 := fun hz =>
       hmod16 (by have := congrArg BitVec.toNat hz; rwa [hpo_and15] at this)
@@ -1365,82 +1368,84 @@ theorem c0_slab_free_wp (Γ : Env)
       · tactic => decide
       · tactic => exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) hm
   · have hmod0 : po.toNat % 16 = 0 := by omega
-    let slotNat := ((po.toNat >>> 4) * slabRecip scNat) >>> 16
+    obtain ⟨slotNat, hslotDef⟩ :
+        ∃ k, k = ((po.toNat >>> 4) * slabRecip scNat) >>> 16 := ⟨_, rfl⟩
+    have hand_eq : po &&& 15#32 = 0#32 := BitVec.eq_of_toNat_eq (hpo_and15.trans hmod0)
+    have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
+      bv32_sw64_mul48 pidx
+    have hsc_bv_toNat : (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat =
+        scNat := by
+      rw [BitVec.toNat_setWidth, ← hgd, ← hscDef,
+        Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
+    have hrec_eq : (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat = slotNat := by
+      have hq : (po >>> 4).toNat = po.toNat >>> 4 := BitVec.toNat_ushiftRight po 4
+      have hq_lt : po.toNat >>> 4 < 256 := by
+        rw [Nat.shiftRight_eq_div_pow]; unfold Spec.pageSize at hpo_lt; omega
+      have hr_le := slabRecip_le_65536 scNat
+      have hr_toNat : (BitVec.ofNat 32 (slabRecip scNat)).toNat = slabRecip scNat := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      have hmul_lt : (po.toNat >>> 4) * slabRecip scNat < 2 ^ 32 := by
+        have := Nat.mul_le_mul (show po.toNat >>> 4 ≤ 255 by omega) hr_le; omega
+      rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hq, hr_toNat, Nat.mod_eq_of_lt hmul_lt,
+        ← hslotDef]
+    have hcnt_toNat : (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat := by
+      have := slabCount_le_256 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    have hstr_toNat : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
+      have := slabStride_le_2048 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     by_cases hvalid : slotNat < slabCount scNat ∧ slotNat * slabStride scNat = po.toNat
-    · have hiff := (slabRecip_slot_iff hsc hpo_lt).mp ⟨hmod0, hvalid.1, hvalid.2⟩
+    · have hiff := (slabRecip_slot_iff hsc hpo_lt).mp
+        ⟨hmod0, hslotDef ▸ hvalid.1, hslotDef ▸ hvalid.2⟩
       have hs_div : po.toNat / slabStride scNat = slotNat := by
         have := Nat.mul_div_cancel slotNat (slabStride_pos scNat); rwa [hvalid.2] at this
-      by_cases hfree : (st.pages.getD pidx.toNat default).isSlotFree slotNat = true
-      · have hnone : st.liveAt p = none := by
-          rw [hlive_eq,
-            ite_eq_right (fun h => by rw [hs_div, hfree] at h; exact absurd h.2.2 (by decide))]
-        rw [hnone] at hmatch; rcases hmatch with ⟨hm, hQ⟩
-        exact c0_slab_free_double_wp Γ hStride hCount hRecip hBitMask hawf hp_np hpo_lt hsl
-          hmod0 hvalid hfree hm hQ
-      · have hlive_f : (st.pages.getD pidx.toNat default).isSlotFree slotNat = false := by
-          cases h : (st.pages.getD pidx.toNat default).isSlotFree slotNat <;> simp_all
-        have hsome : st.liveAt p = some (slabStride scNat) := by
-          rw [hlive_eq, ite_eq_left ⟨hiff.1, hiff.2, by rw [hs_div, hlive_f]; rfl⟩]
-        rw [hsome] at hmatch; rcases hmatch with ⟨hm, hQ⟩
-        have hup0 := ((hbm.1 pidx.toNat hp_lt).2.2.2 hsl).2.2.2
-        have hvalid_lt : slotNat < slabCount scNat := hvalid.1
-        have hup_new : ∀ s, slabCount scNat ≤ s → s < 256 →
-            bmIsSet (bmSet (c0ArrToBm (st.pages.getD pidx.toNat default).bm) slotNat) s = false :=
-          fun s hs1 hs2 => by
-            rw [bmIsSet_bmSet_ne _ (by omega), ← bmTo256_getLsbD]; exact hup0 s hs1 hs2
-        have hrem_le := (bmPopcount_upper_zero hcnt_le hup_new).1
-        by_cases hfull_cnt :
-            bmPopcount (bmSet (c0ArrToBm (st.pages.getD pidx.toNat default).bm) slotNat) =
-              slabCount scNat
-        · exact c0_slab_free_live_reclaim_wp Γ hStride hCount hRecip hBitMask hUnlink hBuddyFree
-            hawf hp_np hpo_lt hsl hmod0 hvalid hlive_f hfull_cnt hm hQ
-        · exact c0_slab_free_live_partial_wp Γ hStride hCount hRecip hBitMask hPush
-            hawf hp_np hpo_lt hsl hmod0 hvalid hlive_f
-            (by dsimp only [slotNat, scNat] at hrem_le hfull_cnt ⊢; omega) hm hQ
-    · -- Invalid slot offset (`slot >= cnt || slot * stride != po`): `liveAt p = none`!
-      have hand_eq : po &&& 15#32 = 0#32 := BitVec.eq_of_toNat_eq (hpo_and15.trans hmod0)
-      have hmul_pidx : BitVec.setWidth 64 pidx * 48#64 = BitVec.ofNat 64 (48 * pidx.toNat) :=
-        bv32_sw64_mul48 pidx
-      have hsc_bv_toNat : (BitVec.setWidth 32 (st.pages[pidx.toNat]'hp_lt).sc_or_ord).toNat =
-          scNat := by
-        rw [BitVec.toNat_setWidth, ← hgd,
-          Nat.mod_eq_of_lt (by unfold Spec.numClasses at hsc; omega)]
-      have hrec_eq : (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
-          ((po.toNat >>> 4) * slabRecip scNat) >>> 16 := by
-        have hq : (po >>> 4).toNat = po.toNat >>> 4 := BitVec.toNat_ushiftRight po 4
-        have hq_lt : po.toNat >>> 4 < 256 := by
-          rw [Nat.shiftRight_eq_div_pow]; unfold Spec.pageSize at hpo_lt; omega
-        have hr_le := slabRecip_le_65536 scNat
-        have hr_toNat : (BitVec.ofNat 32 (slabRecip scNat)).toNat = slabRecip scNat := by
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        have hmul_lt : (po.toNat >>> 4) * slabRecip scNat < 2 ^ 32 := by
-          have := Nat.mul_le_mul (show po.toNat >>> 4 ≤ 255 by omega) hr_le; omega
-        rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hq, hr_toNat, Nat.mod_eq_of_lt hmul_lt]
-      have hstr_toNat : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
-        have := slabStride_le_2048 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hnone : st.liveAt p = none := by
+      have hlive_slot_eq : st.liveAt p =
+          if (st.pages.getD pidx.toNat default).isSlotFree slotNat then none
+          else some (slabStride scNat) := by
+        rw [hlive_eq, hs_div]
+        cases hc : (st.pages.getD pidx.toNat default).isSlotFree slotNat
+        · rw [ite_eq_left ⟨hiff.1, hvalid.1, by simp⟩]; rfl
+        · rw [ite_eq_right (by simp)]; rfl
+      have hmul_bv :
+          BitVec.setWidth 64 (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16) *
+            BitVec.ofNat 64 (slabStride scNat) = BitVec.setWidth 64 po := by
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_mul, bv32_setWidth64_toNat, bv32_setWidth64_toNat, hrec_eq, hstr_toNat,
+          hvalid.2, Nat.mod_eq_of_lt (by have := po.isLt; omega)]
+      have hpeq_p : st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
+        rw [hpDef, hvalid.2]
+      have hm_hdr : ∃ R_all, (heapMem st ⋆ R_all) m := by
+        cases hlp : st.liveAt p
+        · rw [hlp] at hmatch; exact ⟨_, hmatch.1⟩
+        · rw [hlp] at hmatch; exact ⟨_, sf_assoc_r hmatch.1⟩
+      rcases hm_hdr with ⟨R_all, hm_all⟩
+      obtain ⟨Fl0, hFl0_eq, hm_f0⟩ := sf_split_pm hha hp_lt hm_all; clear hm_all hFl0_eq
+      unfold Func.wp c0_slab_free_body
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          clear hm_f0 Fl0 R_all
+          apply wp_call_of_spec; apply hStride; dsimp only [vals, Arg.val, c0SlabStrideSpec]
+          rw [hsc_bv_toNat]
+          apply wp_call_of_spec; apply hCount; dsimp only [vals, Arg.val, c0SlabCountSpec]
+          rw [hsc_bv_toNat]
+          apply wp_call_of_spec; apply hRecip; dsimp only [vals, Arg.val, c0SlabRecipSpec]
+          rw [hsc_bv_toNat]
+          have hnot_ge_bv :
+              ¬ (BitVec.ofNat 32 (slabCount scNat)).ule
+                (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16) = true := by
+            rw [BitVec.ule, hcnt_toNat, hrec_eq]; simp [Nat.not_le.mpr hvalid.1]
+          sym =>
+            fsteps_nogrp
+            ftactic =>
+              exact c0_slab_free_masks_wp hBitMask hUnlink hBuddyFree hPush hawf
+                hp_np hp_lt hha hsl hscDef.symm hsc hvalid.1 hrec_eq hsc_bv_toNat hcnt_toNat
+                hmul_pidx hpeq_p hmatch hlive_slot_eq
+    · have hnone : st.liveAt p = none := by
         rw [hlive_eq]
-        have hnot := mt (slabRecip_slot_iff hsc hpo_lt).mpr (fun h => hvalid ⟨h.2.1, h.2.2⟩)
-        rw [ite_eq_right (fun h => hnot ⟨h.1, h.2.1⟩)]
+        have hnot := mt (slabRecip_slot_iff hsc hpo_lt).mpr
+          (fun hc => hvalid ⟨hslotDef.symm ▸ hc.2.1, hslotDef.symm ▸ hc.2.2⟩)
+        rw [ite_eq_right (fun hc => hnot ⟨hc.1, hc.2.1⟩)]
       rw [hnone] at hmatch; rcases hmatch with ⟨hm, hQ⟩
-      unfold heapMem at hm
-      rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages pidx.toNat hp_lt] at hm
-      unfold pageMetaCell at hm
-      have hm_f :
-          (bytes h st.hdr.toBytes ⋆
-           bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
-             (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
-           (region st.poolBase st.prefixPad ⋆
-            array (t := i32) (h + 80#64) st.buddyHeads ⋆
-            array (t := i32) (h + 176#64) st.slabHeads ⋆
-            cell (t := i32) (h + 268#64) st.flags ⋆
-            pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
-            pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
-              (st.pages.drop (pidx.toNat + 1)) ⋆
-            dataPagesMem st.dataBase st.pages st.pages.length ⋆
-            region st.dataEnd st.tailSlack ⋆ R)) m := by
-        unfold HeapState.metaAddr at hm ⊢; framecalc using hm
-      clear hm
+      obtain ⟨Fl, hFl_eq, hm_f⟩ := sf_split_pm hha hp_lt hm; clear hm
       unfold Func.wp c0_slab_free_body
       sym =>
         fsteps_nogrp
@@ -1455,22 +1460,19 @@ theorem c0_slab_free_wp (Γ : Env)
             fsteps_nogrp
             · ftactic => decide
             · ftactic =>
-                refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-                unfold heapMem; rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages
-                  pidx.toNat hp_lt]
-                unfold pageMetaCell; unfold HeapState.metaAddr at hm_f ⊢; framecalc using hm_f
+                rw [hFl_eq] at hm_f
+                exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) (sf_restore_heapMem hha hp_lt hm_f)
             · ftactic => decide
             · ftactic =>
-                refine sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) ?_
-                unfold heapMem; rw [← hha, pageMetaArray_split_mul st.metaAddr st.pages
-                  pidx.toNat hp_lt]
-                unfold pageMetaCell; unfold HeapState.metaAddr at hm_f ⊢; framecalc using hm_f
+                rw [hFl_eq] at hm_f
+                exact sep_mono (fun _ hx => ⟨st, hawf, rfl, hx⟩) (sf_restore_heapMem hha hp_lt hm_f)
             · ftactic =>
                 rename_i hc_lt
                 exfalso; apply hvalid
                 change ¬(slabCount scNat % 2 ^ 32 ≤
                   (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat) at hc_lt
                 rw [hrec_eq] at hc_lt
+                have hcnt_le := slabCount_le_256 scNat
                 have hlt_s : slotNat < slabCount scNat := by omega
                 refine ⟨hlt_s, ?_⟩
                 have h1 := congrArg BitVec.toNat hc

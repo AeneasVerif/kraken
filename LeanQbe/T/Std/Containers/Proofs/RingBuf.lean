@@ -32,6 +32,8 @@ Also exports shared byte/array/ops/`Spec6At` layout helpers reused by `Proofs.Bi
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.RingBuf
 
@@ -46,6 +48,26 @@ open LeanQbe.T.Std.Containers.Spec.ExecCommon
 open LeanQbe.T.Std.Containers.Spec.RingBuf
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
+
+private theorem rb_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
+    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  rw [← sep_assoc, sep_comm A B, sep_assoc]
+
+private theorem rb_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  rwa [sep_assoc] at h
+
+private theorem rb_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rwa [← sep_assoc] at h
+
+private theorem rb_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
+  rw [sep_assoc, rb_swap12 A B] at h; exact h
+
+private theorem rb_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
+    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
+  rw [rb_swap12 B A, ← sep_assoc] at h; exact h
 
 /-! ## 1. Re-Exported Shared Byte, Opcode-Array, `loadBytes`, & `Spec6At` Layout Helpers -/
 
@@ -278,7 +300,7 @@ theorem c0_ring_init_wp (Γ : Env) :
     fsteps
     ftactic =>
       refine ringBuf_at_intro (head := 0) (slots := initSlots)
-        ⟨hlt61, hInitLen, Nat.zero_le _, by split <;> omega⟩ (by unfold ringView; simp) ?_
+        ⟨hlt61, hInitLen, Nat.zero_le _, by split <;> omega⟩ rfl ?_
       rw [hcap_eq]; simp only [List.length_nil]; framecalc
 
 theorem c0_ring_clear_wp (Γ : Env) :
@@ -293,7 +315,7 @@ theorem c0_ring_clear_wp (Γ : Env) :
     fsteps
     ftactic =>
       refine ringBuf_at_intro (head := 0) (slots := slots)
-        ⟨hwf.1, hwf.2.1, Nat.zero_le _, by split <;> omega⟩ (by unfold ringView; simp) ?_
+        ⟨hwf.1, hwf.2.1, Nat.zero_le _, by split <;> omega⟩ rfl ?_
       simp only [List.length_nil]; framecalc
 
 theorem c0_ring_len_wp (Γ : Env) :
@@ -726,7 +748,7 @@ theorem c0_ring_pop_back_wp (Γ : Env) :
 
 private theorem ringExecStep_len {q : List (BitVec 64)} (hq : q.length ≤ 64)
     (code arg : BitVec 64) : (ringExecStep q 64 code arg).1.length ≤ 64 := by
-  unfold ringExecStep
+  dsimp only [ringExecStep]
   repeat' split
   all_goals try exact hq
   all_goals try exact Nat.zero_le _
@@ -735,7 +757,7 @@ private theorem ringExecStep_len {q : List (BitVec 64)} (hq : q.length ≤ 64)
   · have hl := congrArg List.length ‹_›
     simp only [List.length_reverse, List.length_cons] at hl ⊢; omega
 
-private abbrev ringStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
+private noncomputable abbrev ringStepExpr {V : Ty → Type} {L : List Ty → Type} {rs : List Ty}
     (pR pTmp code arg : V i64) (J : L [i64]) : Expr V L rs :=
   opSwitch code J
     [ (0#64, opCall2 "c0_ring_push_back" pR arg)
@@ -774,7 +796,7 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
       (RingBuf.At pR pData st.1 64 ⋆ cell64 pTmp t' ⋆ R) m' → J (st.2, ()) m') :
     wp Γ Q X (ringStepExpr pR pTmp code arg J) m := by
   let R1 := cell64 pTmp tmpVal ⋆ R
-  have hm1_top : (RingBuf.At pR pData q 64 ⋆ R1) m := sep_cast hm (by dsimp only [R1]; ac_rfl)
+  have hm1_top : (RingBuf.At pR pData q 64 ⋆ R1) m := rb_assoc_r hm
   dsimp only [ringStepExpr]
   refine wp_opSwitch _ _ ?_ ?_
   · intro c br hmem hcode J' hJ'
@@ -786,17 +808,17 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
       repeat (first | rw [ite_eq_left (by decide)] at hQ | rw [ite_eq_right (by decide)] at hQ)
     · refine wp_opCall2 hPushB ⟨pData, q, 64, R1, hm1_top, fun m' hm' => ?_⟩
       by_cases hcap : q.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
-        exact hJ' _ _ (hQ m' tmpVal (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+        exact hJ' _ _ (hQ m' tmpVal (rb_assoc_l hm'))
     · refine wp_opTmpCall2 (Rc := RingBuf.At pR pData q 64 ⋆ R) hPopF
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, q, 64, R, sep_cast hm1 (by ac_rfl),
+        (rb_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, q, 64, R, rb_unrot2 hm1,
           fun m2 => by cases q <;> exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · refine wp_opCall2 hPushF ⟨pData, q, 64, R1, hm1_top, fun m' hm' => ?_⟩
       by_cases hcap : q.length < 64 <;> simp only [hcap, ↓reduceIte] at hm' hQ ⊢ <;>
-        exact hJ' _ _ (hQ m' tmpVal (sep_cast hm' (by dsimp only [R1]; ac_rfl)))
+        exact hJ' _ _ (hQ m' tmpVal (rb_assoc_l hm'))
     · refine wp_opTmpCall2 (Rc := RingBuf.At pR pData q 64 ⋆ R) hPopB
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, q, 64, R, sep_cast hm1 (by ac_rfl), fun m2 => by
+        (rb_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, q, 64, R, rb_unrot2 hm1, fun m2 => by
           rcases hrev : q.reverse with _ | ⟨v, rest⟩
           · have hq0 : q = [] := List.reverse_eq_nil_iff.mp hrev; subst hq0
             simp only [List.length_nil, Nat.lt_irrefl, ↓reduceDIte, List.reverse_nil] at hQ ⊢
@@ -813,18 +835,18 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
             simp only [hpos, ↓reduceDIte, hdrop, hlast, hrev] at hQ ⊢
             exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · refine wp_opTmpCall2 (Rc := RingBuf.At pR pData q 64 ⋆ R) hPeekF
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, q, 64, R, sep_cast hm1 (by ac_rfl), fun m2 => by
+        (rb_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, q, 64, R, rb_unrot2 hm1, fun m2 => by
           cases q with
           | nil => exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2
           | cons v rest => exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · refine wp_opTmpCall3 (Rc := RingBuf.At pR pData q 64 ⋆ R) hPeekA
-        (sep_cast hm (by ac_rfl)) fun P hP m1 hm1 =>
-        ⟨pData, 0#64, q, 64, R, sep_cast hm1 (by ac_rfl), fun m2 => by
+        (rb_rot2 hm) fun P hP m1 hm1 =>
+        ⟨pData, 0#64, q, 64, R, rb_unrot2 hm1, fun m2 => by
           by_cases hidx : arg.toNat < q.length <;> simp only [hidx, ↓reduceDIte] at hQ ⊢ <;>
             exact fun hm2 => opTmpPost_done hP hJ' rfl hQ hm2⟩
     · exact wp_opVoidCall1Const hClear ⟨pData, q, 64, R1, hm1_top, fun m' hm' =>
-        hJ' _ _ (hQ m' tmpVal (sep_cast hm' (by dsimp only [R1]; ac_rfl)))⟩
+        hJ' _ _ (hQ m' tmpVal (rb_assoc_l hm'))⟩
   · intro hne J' hJ'
     dsimp only [ringExecStep] at hQ
     iterate 7
@@ -839,7 +861,7 @@ private theorem c0_ring_exec_step_wp (Γ : Env)
       apply wp_call_of_spec; apply hLen; dsimp only [vals, Arg.val, c0RingLenSpec]
       refine ⟨pData, q, 64, R1, hm2, fun m3 hm3 => ?_⟩
       sym => fsteps; ftactic =>
-        exact hQ m3 tmpVal (sep_cast hm3 (by dsimp only [R1]; ac_rfl))
+        exact hQ m3 tmpVal (rb_assoc_l hm3)
 
 theorem c0_ring_exec_wp (Γ : Env)
     (hInit : Γ.Has "c0_ring_init" c0RingInitSpec)
@@ -939,7 +961,9 @@ public theorem ringExecCallSpec :
       c0RingExecAbi c0RingExecDom c0RingExecPost :=
   containerExecCallSpec_ofUnit 568 (by decide) (by decide) execRingModel c0RingBufUnit
     "c0_ring_exec" c0_ring_exec
-    (by simp [c0RingBufUnit, c0RingBufMod, c0RingBuf_fns]) rfl rfl rfl rfl (fun _ => rfl)
+    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
+      (.tail _ (.tail _ (.tail _ (.head _)))))))))))))
+    rfl rfl rfl rfl (fun _ => rfl)
     (fun _ _ => Iff.rfl)
     (has_c0_ring_exec (Env.Sat.ofTable (tbl := Spec.RingBuf.specs)
       (Module.fns_namesNodup_of_checkAcyclic c0RingBufMod_checkAcyclic) (fun _ h => h)))
@@ -952,7 +976,7 @@ public theorem ringExecCallSpec :
 @[expose] public def c0RingFi6Pre (_opsBytes workBytes : List UInt8) (outCap : Nat) : Prop :=
   568 ≤ workBytes.length ∧ 16 ≤ outCap
 
-@[expose] public def c0RingFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
+public def c0RingFi6Post (opsBytes workBytes : List UInt8) (_outCap : Nat)
     (rc : BitVec 64) (m' : Mem 64) : Prop :=
   let res := execRingModel opsBytes
   rc = res.1 ∧
