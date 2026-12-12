@@ -1046,6 +1046,13 @@ theorem baochip1xZeroGapCert_of_posts {tcbProp : Prop}
       hOrigParse hFlopSz hConnPo hLeft hRight hMiter hBound
   ⟨hCert, hVexSha, hVsp⟩
 
+private theorem siliconFunctionalPins_nonEmpty :
+    ∃ inp : Baochip1xSiliconWrapIn.interp, SiliconFunctionalPins inp := by
+  refine ⟨Baochip1xSiliconWrapIn.default, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, ?_⟩
+  intro ⟨w, hw⟩
+  match w, hw with
+  | 0, _ | 1, _ | 2, _ | 3, _ => exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- Baochip-1x (`cram_axi`, `11,548` FFs, `2,319` connected POs) instantiation of the generic
 Tier-0 `ChipZeroGapSpec` record (`<= std3`). -/
 def baochip1xZeroGapSpec : ChipZeroGapSpec where
@@ -1062,6 +1069,7 @@ def baochip1xZeroGapSpec : ChipZeroGapSpec where
   pkgSb         := baochip1xQuartzPkgSb
   hPkgParse     := baochip1xQuartzPkgSb_parse
   pinPred       := SiliconFunctionalPins
+  hPinNonEmpty  := siliconFunctionalPins_nonEmpty
   projOut       := projSiliconOut
   piLitFn       := canonicalBaochipPiLit
   hPiLitOk      := canonicalBaochipPiLit_ok
@@ -1184,8 +1192,8 @@ theorem baochip1x_zero_gap_live
     , hMulLinkPost := hMulLinkPost
     , hShellEquiv := fun pShell hPS => miterEquiv_of_cecRunExecPost hMul1ShellPost pShell hPS
     , hArisca := hArisca }
-  obtain ⟨w, emap, hFlopSz, hElabParse, hMapParse, hStep, hSha, hVsp⟩ :=
-    chip_zero_gap_live baochip1xZeroGapSpec covCap rmap invBit
+  obtain ⟨w, emap, hFlopSz, hElabParse, hMapParse, _, _, hStep, hSha, hVsp⟩ :=
+    chip_zero_gap_live baochip1xZeroGapSpec covCap rmap invBit hBij
       nlSb elabSb pkgSb origSb emapSb vspSb wordWitSb coverSb hPkgEq
       origHdr20Sb origBodySb origOutCount totalEnt nonMul1SbShards [mul1Cut]
       oW oE oM oV oCov hOrigHdrV hOrigBodyV hOrigSplit hOrigHdrLen hOrigOutEq
