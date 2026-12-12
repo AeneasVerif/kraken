@@ -264,3 +264,40 @@ private def at0x1008 {w} : AvxRegOrMem w := .mem { base := none, idx := none, di
 #guard match runAvx (w := .W128) (.vpunpckl .W8 (.avx (.xmm .mm0)) (.avx (.xmm .mm1)) at0x1008) with
   | .require_read_access .. => true
   | _ => false
+
+/-! `vinsertf64x4` and `vextractf64x4` select 256-bit halves by bit 0 of the immediate and zero
+    bits above 256 when extracting into a YMM register. -/
+
+private def runAvxState {w} (st : MachineData) (op : AvxOperation w) : Option MachineData :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  match op.interp ⟨0, 1⟩ st (fun s => .done ⟨s, 1⟩) with
+  | .done ⟨s', _⟩ => some s'
+  | _ => none
+
+#guard
+  let lo256 : BitVec 256 := 0x0102030405060708_1112131415161718_2122232425262728_3132333435363738#256
+  let hi256 : BitVec 256 := 0x4142434445464748_5152535455565758_6162636465666768_7172737475767778#256
+  let ins256 : BitVec 256 := 0xa1a2a3a4a5a6a7a8_b1b2b3b4b5b6b7b8_c1c2c3c4c5c6c7c8_d1d2d3d4d5d6d7d8#256
+  let z0 : BitVec 512 := (hi256 ++ lo256)
+  let st0 : MachineData :=
+    { zmms := (({} : RegZmms).set (.zmm .mm0) z0).set (.ymm .mm1) ins256 |>.set (.zmm .mm3) (BitVec.allOnes 512) }
+  let rIns0 := runAvxState st0 (w := .W512)
+    (.vinsertf64x4 (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) (.avx (.ymm .mm1)) (.int64 2))
+  let rIns1 := runAvxState st0 (w := .W512)
+    (.vinsertf64x4 (.avx (.zmm .mm2)) (.avx (.zmm .mm0)) (.avx (.ymm .mm1)) (.int64 3))
+  let rExt0 := runAvxState st0 (w := .W512)
+    (.vextractf64x4 (.avx (.ymm .mm3)) (.avx (.zmm .mm0)) (.int64 2))
+  let rExt1 := runAvxState st0 (w := .W512)
+    (.vextractf64x4 (.avx (.ymm .mm3)) (.avx (.zmm .mm0)) (.int64 1))
+  (rIns0.map (·.zmms.get (.zmm .mm2)) == some (hi256 ++ ins256)) &&
+  (rIns1.map (·.zmms.get (.zmm .mm2)) == some (ins256 ++ lo256)) &&
+  (rExt0.map (·.zmms.get (.zmm .mm3)) == some (lo256.zeroExtend 512)) &&
+  (rExt1.map (·.zmms.get (.zmm .mm3)) == some (hi256.zeroExtend 512))
+
+#guard accessChecks (runAvx (w := .W512)
+    (.vextractf64x4 at0x1010 (.avx (.zmm .mm0)) (.int64 1))) ==
+  some ([], [(0x1010, 0x1030)])
+#guard accessChecks (runAvx (w := .W256)
+    (.vextractf128 at0x1010 (.avx (.ymm .mm0)) (.int64 1))) ==
+  some ([], [(0x1010, 0x1020)])

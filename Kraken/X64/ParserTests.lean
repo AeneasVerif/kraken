@@ -1374,4 +1374,41 @@ info: ⸨prog|
 
 end unpack
 
+section lane_insert_extract
+
+#guard ⸨instr| vinsertf128 $1, %xmm1, %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vinsertf128 (.avx (.ymm .mm3)) (.avx (.ymm .mm2)) (.avx (.xmm .mm1)) (.int64 1))
+#guard ⸨instr| vinsertf128 $0, 16(%rsp), %ymm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W256 (.vinsertf128 (.avx (.ymm .mm3)) (.avx (.ymm .mm2))
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 16 }) (.int64 0))
+#guard ⸨instr| vextractf128 $1, %ymm2, %xmm3 ⸩ =
+  Instr.avx .W64 .W256 (.vextractf128 (.avx (.xmm .mm3)) (.avx (.ymm .mm2)) (.int64 1))
+#guard ⸨instr| vextractf128 $0, %ymm2, 16(%rsp) ⸩ =
+  Instr.avx .W64 .W256 (.vextractf128
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 16 }) (.avx (.ymm .mm2)) (.int64 0))
+#guard ⸨instr| vinsertf64x4 $1, %ymm1, %zmm2, %zmm3 ⸩ =
+  Instr.avx .W64 .W512 (.vinsertf64x4 (.avx (.zmm .mm3)) (.avx (.zmm .mm2)) (.avx (.ymm .mm1)) (.int64 1))
+#guard ⸨instr| vextractf64x4 $1, %zmm2, %ymm3 ⸩ =
+  Instr.avx .W64 .W512 (.vextractf64x4 (.avx (.ymm .mm3)) (.avx (.zmm .mm2)) (.int64 1))
+#guard ⸨instr| vextractf64x4 $0, %zmm2, 32(%rsp) ⸩ =
+  Instr.avx .W64 .W512 (.vextractf64x4
+    (.mem { base := some (.reg .rsp), idx := none, disp := .int64 32 }) (.avx (.zmm .mm2)) (.int64 0))
+
+/--
+info: ⸨prog|
+  vinsertf128 $1, 16(%rsp), %ymm2, %ymm3
+  vextractf128 $1, %ymm2, 16(%rsp)
+  vinsertf64x4 $0, (%rax), %zmm1, %zmm2
+  vextractf64x4 $1, %zmm2, %ymm3⸩ : List _root_.Directive
+-/
+#guard_msgs in
+#check ⸨prog|
+  vinsertf128 $1, 16(%rsp), %ymm2, %ymm3
+  vextractf128 $1, %ymm2, 16(%rsp)
+  vinsertf64x4 $0, (%rax), %zmm1, %zmm2
+  vextractf64x4 $1, %zmm2, %ymm3
+⸩
+
+end lane_insert_extract
+
 end Tests

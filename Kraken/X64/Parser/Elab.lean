@@ -894,6 +894,18 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
     mkAvxInstr do
       let mk ← elabAvx3Op op
       mkAppWidth mk (← elabAvx3Operands src2 src1 dst)
+  | `(x64_instr| vextractf128 $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      let imm ← elabImm imm
+      let src ← elabAvxRegOrMem src
+      let dst ← withAvxOperandWidth .W128 (elabAvxRegOrMem dst)
+      mkAppWidth (mkConst ``AvxOperation.vextractf128) #[dst, src, imm]
+  | `(x64_instr| vextractf64x4 $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W512) do
+      let imm ← elabImm imm
+      let src ← elabAvxRegOrMem src
+      let dst ← withAvxOperandWidth .W256 (elabAvxRegOrMem dst)
+      mkAppWidth (mkConst ``AvxOperation.vextractf64x4) #[dst, src, imm]
   | `(x64_instr| $op:x64_avx_imm_op $imm:x64_imm, $src:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       let mk ← elabAvxImmOp op
@@ -942,6 +954,12 @@ def elabInstr (stx : TSyntax `x64_instr) : TermElabM Expr := withRef stx do
   | `(x64_instr| vperm2i128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr (width? := some .W256) do
       mkAvx3ImmOp (mkConst ``AvxOperation.vperm2i128) imm src2 src1 dst
+  | `(x64_instr| vinsertf128 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W256) do
+      mkAvx3ImmOp (mkConst ``AvxOperation.vinsertf128) imm src2 src1 dst (src2Width? := some .W128)
+  | `(x64_instr| vinsertf64x4 $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
+    mkAvxInstr (width? := some .W512) do
+      mkAvx3ImmOp (mkConst ``AvxOperation.vinsertf64x4) imm src2 src1 dst (src2Width? := some .W256)
   | `(x64_instr| $op:x64_avx3_imm_op $imm:x64_imm, $src2:x64_avx_operand, $src1:x64_avx_operand, $dst:x64_avx_operand) =>
     mkAvxInstr do
       mkAvx3ImmOp (← elabAvx3ImmOp op) imm src2 src1 dst

@@ -262,6 +262,12 @@ def AvxOperation.toStr {w} (op : AvxOperation w) (addr_w : Width := .W64) : Stri
     s!"vpermi2{laneSuffix n} {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}"
   | .vinserti64x4 dst a b imm =>
     s!"vinserti64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vinsertf128 dst a b imm =>
+    s!"vinsertf128 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vextractf128 dst src imm => s!"vextractf128 {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
+  | .vinsertf64x4 dst a b imm =>
+    s!"vinsertf64x4 {dst.toStr addr_w}, {a.toStr addr_w}, {b.toStr addr_w}, {imm}"
+  | .vextractf64x4 dst src imm => s!"vextractf64x4 {dst.toStr addr_w}, {src.toStr addr_w}, {imm}"
   | .vpsll n dst src count =>
     s!"vpsll{laneSuffix n} {dst.toStr addr_w}, {src.toStr addr_w}, {count.toStr addr_w}"
   | .vpsrl n dst src count =>

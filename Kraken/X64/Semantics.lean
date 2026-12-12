@@ -973,11 +973,26 @@ match i with
     dst.interp s p (fun idx s =>
       s.setAvx dst (BitVec.permute2 n.bits idx a b) p next)))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
-  | .vinserti64x4 dst src1 src2 imm =>
+  | .vinserti64x4 dst src1 src2 imm | .vinsertf64x4 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
       s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
+  -- Bit 0 of the immediate picks which 128-bit half of the first source is replaced.
+  | .vinsertf128 dst src1 src2 imm =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (BitVec.ofLanes _ 128 fun i => if i == half then b else a.lane 128 i) p next))
+  -- Bit 0 of the immediate picks which 128-bit or 256-bit half of the source is extracted.
+  | .vextractf128 dst src imm =>
+    src.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (a.lane 128 half) p next)
+  | .vextractf64x4 dst src imm =>
+    src.interp s p (fun a s =>
+      let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
+      s.setAvx dst (a.lane 256 half) p next)
   | .vpsll n dst src count =>
     count.interp s p (fun c s =>
     src.interp s p (fun a s =>

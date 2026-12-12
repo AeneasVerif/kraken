@@ -395,6 +395,10 @@ syntax &"pshufd" : x64_avx_imm_op
 syntax &"palignr" : x64_avx_imm_op
 /-- Variable blend packed words (SSE4.1). -/
 syntax &"pblendw" : x64_avx_imm_op
+/-- Extract 128 bits of packed floating-point values from one half of a 256-bit source. -/
+syntax &"vextractf128" : x64_avx_imm_op
+/-- Extract 256 bits of packed binary64 values from one half of a 512-bit source. -/
+syntax &"vextractf64x4" : x64_avx_imm_op
 
 /-- Lane-suffixed SSE 2-operand vector instruction mnemonics (`src, dst`). -/
 declare_syntax_cat x64_avx_lane_op (behavior := both)
@@ -458,6 +462,10 @@ syntax &"vshufps" : x64_avx3_imm_op
 syntax &"vinserti64x4" : x64_avx3_imm_op
 /-- Permute the 128-bit halves of two 256-bit sources. -/
 syntax &"vperm2i128" : x64_avx3_imm_op
+/-- Insert 128 bits of packed floating-point values into one half of the first source. -/
+syntax &"vinsertf128" : x64_avx3_imm_op
+/-- Insert 256 bits of packed binary64 values into one half of the first source. -/
+syntax &"vinsertf64x4" : x64_avx3_imm_op
 
 /-- VEX 32/64-bit transfer mnemonics (`vmovd`, `vmovq`). -/
 declare_syntax_cat x64_vmov_gp_op (behavior := both)
