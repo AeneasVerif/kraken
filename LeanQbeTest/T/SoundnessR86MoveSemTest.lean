@@ -475,10 +475,11 @@ extern \"C\" u32 test_p09_p19_memonly_alias_and_deref(Audit * a, MemTrack * ext_
     if (x.id() != 7u || a->live != 1u || a->dtors != 0u) { return 5001u; }
 
     // Non-self ref alias move-assign MUST transfer and destroy old x!
+    // (R95 P0-8 now properly forbids reading moved-from `y.id()` after `std::move(ry)`.)
     MemTrack y(a, 19u);
     MemTrack & ry = y;
     x = std::move(ry);
-    if (x.id() != 19u || y.id() != 0u || a->live != 1u || a->dtors != 1u) { return 5002u; }
+    if (x.id() != 19u || a->live != 1u || a->dtors != 1u) { return 5002u; }
 
     // [P1-9] `.memOnly` local `dst = std::move(*ext_src);` direct mem-to-mem move-assign!
     MemTrack::init(ext_src, a, 43u);

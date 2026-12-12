@@ -62,10 +62,6 @@ private def errHas {α : Type} (res : Except String α) (needle : String) : Bool
   | .error msg => strHas msg needle
   | .ok _ => false
 
-private def isErr {α : Type} : Except String α → Bool
-  | .error _ => true
-  | .ok _ => false
-
 -- Architecture-isolation guard: generic frontend soundness test imports 0 X64/Arm64 modules!
 #eval show Lean.CoreM Unit from do
   let mods := (← Lean.getEnv).allImportedModuleNames
@@ -1329,17 +1325,17 @@ theorem r92_p2_20_padded_tail_typecheck {α : Type} (R : BytesRep α) {N : Nat}
 section NegativeGuards
 
 -- [P0-9 (a)] Interprocedural escape via `stash(caller_out, &local);` in `.exprStmt` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 void stash(S ** dst, S * p) { *dst = p; }
 void bad(S ** caller_out) {
   S local = {0};
   stash(caller_out, &local);
 }
-")
+") "dangling pointer"
 
 -- [P0-9 (b)] Same-function UAF via method call `b.set(&inner);` in `.exprStmt` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box {
   S * p;
@@ -1353,10 +1349,10 @@ S * bad(void) {
   }
   return b.p;
 }
-")
+") "use-after-scope"
 
 -- [P0-10 (a)] Indirect pointer-to-pointer escape `*pp = &local;` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S local = {0};
@@ -1365,10 +1361,10 @@ S * bad(void) {
   *pp = &local;
   return out;
 }
-")
+") "dangling stack pointer"
 
 -- [P0-10 (b)] Same-function UAF via `pp[0] = &inner;` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S * out = nullptr;
@@ -1379,10 +1375,10 @@ S * bad(void) {
   }
   return out;
 }
-")
+") "use-after-scope"
 
 -- [P0-10 (c)] Ternary pointer alias `bp = (0 ? &inner_b : &outer); bp->p = &inner;` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 S * bad(void) {
@@ -1395,10 +1391,10 @@ S * bad(void) {
   }
   return outer.p;
 }
-")
+") "use-after-scope"
 
 -- [P0-10 (d)] `da7017183` bypasses (`*pp_inner = &inner`, `Box & r = *bp_outer; r.p = &inner`)
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S * out = nullptr;
@@ -1409,9 +1405,9 @@ S * bad(void) {
   }
   return out;
 }
-")
+") "use-after-scope"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 S * bad(void) {
@@ -1424,10 +1420,10 @@ S * bad(void) {
   }
   return outer.p;
 }
-")
+") "use-after-scope"
 
 -- [P0-11 (a)] Backward `goto loop;` stack-pointer escape REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S s = {0};
@@ -1441,10 +1437,10 @@ loop:
   if (n < 2u) { goto loop; }
   return p;
 }
-")
+") "dangling stack pointer"
 
 -- [P0-11 (b)] User method `w.get_p()` returning stack ptr REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Wrap {
   S * p;
@@ -1456,10 +1452,10 @@ S * bad(void) {
   Wrap w(&s);
   return w.get_p();
 }
-")
+") "dangling stack pointer"
 
 -- [P0-11 (c)] Compound assign `u += reinterpret_cast<u64>(&s)` escape REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S s = {0};
@@ -1467,10 +1463,10 @@ S * bad(void) {
   u += reinterpret_cast<u64>(&s);
   return reinterpret_cast<S *>(u);
 }
-")
+") "dangling stack pointer"
 
 -- [P0-11 (d)] Integer copy `u64 v = u; return reinterpret_cast<S *>(v);` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S s = {0};
@@ -1478,29 +1474,29 @@ S * bad(void) {
   u64 v = u;
   return reinterpret_cast<S *>(v);
 }
-")
+") "dangling stack pointer"
 
 -- [P0-11 (e)] Bitwise `| 0ULL` and double-neg `0ULL - (0ULL - ...)` escape REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S s = {0};
   u64 u = reinterpret_cast<u64>(&s) | 0ULL;
   return reinterpret_cast<S *>(u);
 }
-")
+") "dangling stack pointer"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 S * bad(void) {
   S s = {0};
   u64 u = 0ULL - (0ULL - reinterpret_cast<u64>(&s));
   return reinterpret_cast<S *>(u);
 }
-")
+") "dangling stack pointer"
 
 -- [P0-15 (a, b, c)] Unhoistable SROA temp receiver in `while`, `&&`, and `for` cond REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct State {
   u32 a; u32 b; u32 c;
   State(u32 x) : a(x), b(0u), c(0u) {}
@@ -1511,9 +1507,9 @@ u32 bad(u32 * cnt) {
   while (next_state(cnt).nonzero()) {}
   return *cnt;
 }
-")
+") "cannot hoist temporary SROA receiver"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct State {
   u32 a; u32 b; u32 c;
   State(u32 x) : a(x), b(0u), c(0u) {}
@@ -1523,9 +1519,9 @@ State next_state(u32 * cnt) { *cnt += 1u; return State(1u); }
 bool bad(u32 * cnt) {
   return false && next_state(cnt).nonzero();
 }
-")
+") "cannot hoist temporary SROA receiver"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct State {
   u32 a; u32 b; u32 c;
   State(u32 x) : a(x), b(0u), c(0u) {}
@@ -1536,78 +1532,77 @@ u32 bad(u32 * cnt) {
   for (u32 i = 0u; next_state(cnt).nonzero(); ++i) {}
   return *cnt;
 }
-")
+") "cannot hoist temporary SROA receiver"
 
 -- [P0-18 (a, b)] Unified `MoveConflictKey` across `p[0]`, `p[0].m_p`, `*(p + 0)` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 u32 bad(UniquePtr<u32> * p) {
   return *(p[0]) + consume(std::move(*p));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct Box { UniquePtr<u32> m_p; };
 u32 consume(UniquePtr<u32> p) { return *p; }
 u32 bad(Box * p) {
   return *(p[0].m_p) + consume(std::move(p->m_p));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 u32 bad(UniquePtr<u32> * p) {
   return *(*(p + 0)) + consume(std::move(*p));
 }
-")
+") "cannot read and std::move"
 
 -- [P0-19 (a, b, c)] `MoveAliasMap` ref / ptr / capturing-lambda alias + move REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 take_two(u32 v, UniquePtr<u32> p) { return v + *p; }
 u32 bad(void * h) {
   UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
   UniquePtr<u32> & r = p;
   return take_two(*r, std::move(p));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 take_two(u32 v, UniquePtr<u32> p) { return v + *p; }
 u32 bad(void * h) {
   UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
   UniquePtr<u32> * pp = &p;
   return take_two(**pp, std::move(p));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
-template<typename F>
-u32 invoke2(F f, UniquePtr<u32> p) { return f() + *p; }
+#guard errHas (compileCpp0ToC0 "
+u32 invoke2(cpp0::function_ref<u32()> f, UniquePtr<u32> p) { return f() + *p; }
 u32 bad(void * h) {
   UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
   auto lam = [&p]() { return *p; };
   return invoke2(lam, std::move(p));
 }
-")
+") "cannot read and std::move"
 
 -- [P0-20 (a, b)] Symmetric `consume(std::move(sp[0])) + *(sp[0])` & multi-return REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 u32 bad(span<UniquePtr<u32>> sp) {
   return consume(std::move(sp[0])) + *(sp[0]);
 }
-")
+") "cannot std::move and read"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 (u32, u32) bad(void * h) {
   UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
   return (*p, consume(std::move(p)));
 }
-")
+") "cannot read and std::move"
 
 -- [P0-21] `p->next = std::move(p);` lvalue-assign move conflict REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct Node {
   u32 val;
   UniquePtr<Node> next;
@@ -1616,23 +1611,23 @@ void bad(void * h) {
   UniquePtr<Node> p = MakeUnique<Node>(h);
   p->next = std::move(p);
 }
-")
+") "cannot read and std::move"
 
 -- [P0-22 (a, b)] `const Array<T> & ca`: `ca.__make_span()[0]` & `ca.__last(1ULL)[0]` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 void bad(const Array<UniquePtr<u32>> & ca) {
   auto s = std::move(ca.__make_span()[0]);
 }
-")
+") "cannot access private method"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 void bad(const Array<u32> & ca) {
   ca.__last(1ULL)[0] = 999u;
 }
-")
+") "cannot access private method"
 
 -- [P0-23 (a, b)] `const` method `for (auto & x : m_arr)` & `const` array decay to `Elem *`
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct ConstRangeBox {
   UniquePtr<u32> m_arr[2];
   ConstRangeBox(void * h) { m_arr[0] = MakeUnique<u32>(h, 1u); }
@@ -1642,9 +1637,9 @@ struct ConstRangeBox {
     }
   }
 };
-")
+") "cannot move from const"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct Elem { u32 x; };
 u32 take_elem(Elem * p) { return p->x; }
 struct ConstArrOv {
@@ -1652,10 +1647,10 @@ struct ConstArrOv {
   ConstArrOv() { m_arr[0].x = 1u; m_arr[1].x = 2u; }
   u32 bad(void) const { return take_elem(m_arr); }
 };
-")
+") "no matching overload for 'take_elem(const"
 
 -- [P0-24] `std::find` with move-only `RH` AND heterogeneous `UniquePtr<u32>` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 class RH {
   u32 * p;
 public:
@@ -1667,31 +1662,31 @@ public:
 };
 bool bad(span<RH> sp, u32 * p) {
   RH needle(p);
-  return std::find(sp.begin(), sp.end(), needle) != sp.end();
+  return std::find(sp, needle).has_value();
 }
-")
+") "std::find: move-only/RAII"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct UptrEq {
   u32 v;
   bool operator==(const UniquePtr<u32> & p) const { return p != nullptr && *p == v; }
 };
 bool bad(span<UptrEq> sp, void * h) {
   auto needle = MakeUnique<u32>(h, 1u);
-  return std::find(sp.begin(), sp.end(), needle) != sp.end();
+  return std::find(sp, needle).has_value();
 }
-")
+") "std::find: move-only/RAII"
 
 -- [P1-11] `const cpp0::function_ref<u32()> & r = [&x]() { return x; };` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 bad(u32 x) {
   const cpp0::function_ref<u32()> & r = [&x]() { return x; };
   return r();
 }
-")
+") "cannot bind 'const T &' for >8B aggregate to non-memory temporary"
 
 -- [P1-16] Register-only `const u32 & r = cond ? x : y; x = 10u;` frozen alias REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 bad(bool cond) {
   u32 x = 1u;
   u32 y = 2u;
@@ -1699,10 +1694,10 @@ u32 bad(bool cond) {
   x = 10u;
   return r;
 }
-")
+") "while const reference 'r' aliases it"
 
 -- [P1-18] `.fnPtr` taking `const TrackHandle &&` or `.memOnly &&` REJECTED!
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 class RH {
   u32 * p;
 public:
@@ -1715,9 +1710,9 @@ void bad(void (*fp)(const RH &&), u32 * p) {
   RH h(p);
   fp(std::move(h));
 }
-")
+") "cannot have type 'const RH &&' for move-only/RAII class"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct BigMem {
   u64 arr[4];
   BigMem() { arr[0] = 0ULL; }
@@ -1728,12 +1723,12 @@ void bad(void (*fp)(BigMem &&)) {
   BigMem m;
   fp(std::move(m));
 }
-")
+") "cannot pass non-SROA class 'BigMem' as rvalue reference"
 
 -- [P1-19] `optional<CopyHandle>`, `expected<CopyHandle, u32>`, `std::min` on non-regHandle RAII
 -- (8B `.regHandle` RAII `optional`/`expected` is now supported by `C0PP-M4c #1`; `.sroa` RAII and
 -- RAII `expected` error types remain strictly rejected.)
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 class CopyHandle {
   u32 * p;
   u64 tag;
@@ -1741,16 +1736,15 @@ public:
   CopyHandle() : p(nullptr), tag(0ULL) {}
   CopyHandle(u32 * x) : p(x), tag(1ULL) {}
   CopyHandle(const CopyHandle & o) : p(o.p), tag(o.tag) { if (p) *p += 1u; }
-  CopyHandle & operator=(const CopyHandle & o) { p = o.p; tag = o.tag; return *this; }
   ~CopyHandle() { if (p) *p -= 1u; }
 };
 void bad(u32 * p) {
   CopyHandle h(p);
   auto o = optional<CopyHandle>::some(h);
 }
-")
+") "non-.regHandle RAII class 'CopyHandle' is unsupported inside optional/expected"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 class CopyHandle {
   u32 * p;
   u64 tag;
@@ -1758,16 +1752,15 @@ public:
   CopyHandle() : p(nullptr), tag(0ULL) {}
   CopyHandle(u32 * x) : p(x), tag(1ULL) {}
   CopyHandle(const CopyHandle & o) : p(o.p), tag(o.tag) { if (p) *p += 1u; }
-  CopyHandle & operator=(const CopyHandle & o) { p = o.p; tag = o.tag; return *this; }
   ~CopyHandle() { if (p) *p -= 1u; }
 };
 void bad(u32 * p) {
   CopyHandle h(p);
   auto e = expected<CopyHandle, u32>::ok(h);
 }
-")
+") "non-.regHandle RAII class 'CopyHandle' is unsupported inside optional/expected"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 class CopyHandle {
   u32 * p;
 public:
@@ -1783,7 +1776,7 @@ void bad(u32 * p1, u32 * p2) {
   CopyHandle b(p2);
   CopyHandle c = std::min(a, b);
 }
-")
+") "std::min cannot copy move-only/RAII class 'CopyHandle' by value"
 
 -- [P2-17] `static const char buf[4] = "abcd";` & struct `char buf[4]` NUL overflow REJECTED!
 #guard errHas (preprocessCpp0Rodata "
@@ -1802,7 +1795,7 @@ char f(void) { return kS.buf[0]; }
 -- =========================================================================
 
 -- [B1 (a, b)] Ref-to-pointer alias (`Box * & r = bp; r = ext_box / &outer; bp->p = &local;`)
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 void bad(Box * ext_box) {
@@ -1810,12 +1803,12 @@ void bad(Box * ext_box) {
   Box * bp = &dummy;
   Box * & r = bp;
   r = ext_box;
-  S local = {99};
+  S local = {0};
   bp->p = &local;
 }
-")
+") "dangling pointer"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 S * bad(void) {
@@ -1825,15 +1818,15 @@ S * bad(void) {
     Box * bp = &dummy;
     Box * & r = bp;
     r = &outer;
-    S local = {99};
+    S local = {0};
     bp->p = &local;
   }
   return outer.p;
 }
-")
+") "use-after-scope"
 
 -- [B2 (a, b)] Method ref-param stash (`dst.p = &src`) & ref-param address return (`&x`)
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 struct H {
@@ -1848,9 +1841,9 @@ S * bad(void) {
   }
   return outer.p;
 }
-")
+") "use-after-scope"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct H {
   S * addr(S & x) { return &x; }
@@ -1860,10 +1853,10 @@ S * bad(void) {
   H h;
   return h.addr(local);
 }
-")
+") "dangling stack pointer"
 
 -- [B3] Constructor member-init taking address of by-value parameter `Bad(u32 a) : p(&a) {}`
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct Bad {
   u32 * p;
   Bad(u32 a) : p(&a) {}
@@ -1871,10 +1864,10 @@ struct Bad {
 Bad bad(u32 x) {
   return Bad(x);
 }
-")
+") "cannot take address of local variable"
 
 -- [B4] Laundering `&local` through struct `RawAddr { u64 raw; }` wrapper function
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct RawAddr { u64 raw; };
 RawAddr wrap(u64 x) {
@@ -1887,10 +1880,10 @@ S * bad(void) {
   RawAddr r = wrap(reinterpret_cast<u64>(&local));
   return reinterpret_cast<S *>(r.raw);
 }
-")
+") "dangling stack pointer"
 
 -- [B5 (a, b)] Pointer-difference laundering & double-indirection `copy2(Box **, Box **)`
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 void bad(Box * ext_box) {
@@ -1901,9 +1894,9 @@ void bad(Box * ext_box) {
   S local = {0};
   bp->p = &local;
 }
-")
+") "dangling pointer"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 struct S { u64 a; u64 b; };
 struct Box { S * p; };
 void copy2(Box ** dst, Box ** src) { (*dst)->p = (*src)->p; }
@@ -1915,18 +1908,18 @@ void bad(Box * ext_box) {
   Box * p_in = &in_b;
   copy2(&p_out, &p_in);
 }
-")
+") "dangling pointer"
 
 -- [B7 (a, b, c)] `*(i + p)`, `[pp]()` ptr-capture alias, & `arr[consume(move(sp[0]))] = *sp[0]`
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 u32 bad(UniquePtr<u32> * p) {
   u64 i = 0ULL;
   return **p + consume(std::move(*(i + p)));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 template<typename F>
 u32 invoke2(F f, UniquePtr<u32> p) { return f() + *p; }
 u32 bad(void * h) {
@@ -1935,14 +1928,14 @@ u32 bad(void * h) {
   auto lam = [pp]() { return **pp; };
   return invoke2(lam, std::move(p));
 }
-")
+") "cannot read and std::move"
 
-#guard isErr (compileCpp0ToC0 "
+#guard errHas (compileCpp0ToC0 "
 u32 consume(UniquePtr<u32> p) { return *p; }
 void bad(u32 * arr, span<UniquePtr<u32>> sp) {
   arr[consume(std::move(sp[0]))] = *(sp[0]);
 }
-")
+") "cannot std::move and read"
 
 end NegativeGuards
 
