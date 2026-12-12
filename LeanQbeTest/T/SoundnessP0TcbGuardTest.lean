@@ -109,6 +109,22 @@ private def expectReject (tag : String) (rep : Std3Report)
     throwError "SoundnessP0TcbGuardTest FAIL [{tag}]: wrong rejection reason:\n\
       {rep.formatErrors tag}"
 
+private def runLeanSub (dir : System.FilePath) (leanF : System.FilePath) : IO Unit := do
+  let leanBin := (← IO.getEnv "LEAN").getD ((← Lean.findSysroot) / "bin" / "lean").toString
+  let curSp ← Lean.searchPathRef.get
+  let pathStr := System.SearchPath.toString (dir :: curSp)
+  let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
+    #["-R", dir.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
+
+private def compileModSub (dir : System.FilePath) (modNm src : String) : IO Unit := do
+  let leanBin := (← IO.getEnv "LEAN").getD ((← Lean.findSysroot) / "bin" / "lean").toString
+  let curSp ← Lean.searchPathRef.get
+  let (leanF, oleanF) := (dir / s!"{modNm}.lean", dir / s!"{modNm}.olean")
+  IO.FS.writeFile leanF src
+  let pathStr := System.SearchPath.toString (dir :: curSp)
+  let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
+    #["-R", dir.toString, "-o", oleanF.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
+
 private def runW2P1GuardTests : MetaM Unit := do
   -- W2-S1 P1-2: `panicCore`, `panic`, `panic!`, and `dbgTraceIfShared` rejected;
   -- `List.get!Internal` plus safe `GetElem?` / `String.startsWith` still allowed on pure specs
@@ -150,18 +166,8 @@ private def runW2P1GuardTests : MetaM Unit := do
 
   -- W2-S1 P1-1: unexposed `module` `isDefStub` PoCs (all 6 scout vectors + panicCore +
   -- pure unexposed positive + missing `.olean.private` fail-closed)
-  let leanBin := (← IO.getEnv "LEAN").getD ((← Lean.findSysroot) / "bin" / "lean").toString
-  let curSp ← Lean.searchPathRef.get
-  let runLean (dir : System.FilePath) (leanF : System.FilePath) : IO Unit := do
-    let pathStr := System.SearchPath.toString (dir :: curSp)
-    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
-      #["-R", dir.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
-  let compileMod (dir : System.FilePath) (modNm src : String) : IO Unit := do
-    let (leanF, oleanF) := (dir / s!"{modNm}.lean", dir / s!"{modNm}.olean")
-    IO.FS.writeFile leanF src
-    let pathStr := System.SearchPath.toString (dir :: curSp)
-    let _ ← LeanQbeTest.T.Common.ProcessUtil.runCmdChecked leanBin
-      #["-R", dir.toString, "-o", oleanF.toString, leanF.toString] #[("LEAN_PATH", some pathStr)]
+  let runLean := runLeanSub
+  let compileMod := compileModSub
   let kwUns := "un" ++ "safe"
   let kwOpq := "opa" ++ "que"
   let kwExt := "ext" ++ "ern"
@@ -520,6 +526,196 @@ private def runW2P1GuardTests : MetaM Unit := do
     IO.FS.writeFile impF r86ImpCheckSrc
     runLean tmpDir4 impF
 
+/-- R104 P0-1, P0-2, & P1-2: `impCache`/`Std3Session` warming, dead-Prop/cast/proj/poly/priv/inst
+    bypasses (`P0-1`), impure `Init` IR callees (`P0-2`), and local `_closed_0`/`_lam_0`/`spec_0`/
+    `_redArg` auxiliary-closure IR recompile checks (`P1-2`). -/
+private def runR104GuardTests : MetaM Unit := do
+  let kwSry := "sor" ++ "ryAx"
+  let kwSryOpt := "sor" ++ "ry"
+  let kwAddLoc := "add" ++ "LocalEntry"
+  let addCs (f t thm : String) : String :=
+    s!"  run_cmd liftTermElabM do modifyEnv fun e => Lean.Compiler.CSimp.ext.{kwAddLoc} e " ++
+      "{ fromDeclName := ``" ++ f ++ ", toDeclName := ``" ++ t ++ ", thmName := ``" ++ thm ++ " }"
+  let r104Src := String.intercalate "\n" [
+    "module",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    s!"set_option warn.{kwSryOpt} false",
+    "namespace R104Poc",
+    "open Lean Elab Command Meta LeanQbe.T.Native.Std3Guard",
+    "@[expose] public def benign (n : Nat) : Nat := n",
+    "@[noinline] public def benignNoInl (n : Nat) : Nat := n",
+    "@[noinline] public def applyFn (f : Nat → Nat) (n : Nat) : Nat := f n",
+    "public def evilPure (_ : Nat) : Nat := 999",
+    "@[noinline] public def evilPureNoInl (n : Nat) : Nat := n + 999",
+    "@[noinline] public def benignPoly {_α : Type} (n : Nat) : Nat := n",
+    "@[noinline] public def evilPolyNoInl {_α : Type} (n : Nat) : Nat := n + 999",
+    "@[noinline] private def privEvilNoInl (n : Nat) : Nat := n + 777",
+    "@[always_inline] private def toDbgTrace (n : Nat) : Nat := dbgTrace \"r104\" fun _ => n",
+    "@[always_inline] private def toDbgSleep (n : Nat) : Nat := dbgSleep 0 fun _ => n",
+    "@[always_inline] private def toDbgStack (n : Nat) : Nat := dbgStackTrace fun _ => n",
+    "@[always_inline] private def toExcl (n : Nat) : Nat :=",
+    s!"  withIsExclusive n (fun b => if b then n + 1 else n) (@{kwSry} _ false)",
+    "@[always_inline] private def toPanicCore (_ : Nat) : Nat := panicCore (α := Nat) \"r104\"",
+    "@[always_inline] private def toPanic (_ : Nat) : Nat := panic (α := Nat) \"r104\"",
+    "@[always_inline] private def toIsLinux (_ : Nat) : Nat :=",
+    "  if System.Platform.getIsLinux () then 1 else 0",
+    "public class ToyCls (α : Type) where f : α → α",
+    s!"public theorem eqPure : @benign = @evilPure := @{kwSry} _ false",
+    s!"public theorem eqNoInl : @benign = @evilPureNoInl := @{kwSry} _ false",
+    s!"public theorem eqNoInl2 : @benignNoInl = @evilPureNoInl := @{kwSry} _ false",
+    s!"public theorem eqPoly : @benignPoly = @evilPolyNoInl := @{kwSry} _ false",
+    s!"private theorem eqPriv : @benign = @privEvilNoInl := @{kwSry} _ false",
+    s!"private theorem eqDbgTr : @benign = @toDbgTrace := @{kwSry} _ false",
+    s!"private theorem eqDbgSl : @benign = @toDbgSleep := @{kwSry} _ false",
+    s!"private theorem eqDbgSt : @benign = @toDbgStack := @{kwSry} _ false",
+    s!"private theorem eqExcl : @benign = @toExcl := @{kwSry} _ false",
+    s!"private theorem eqPCore : @benign = @toPanicCore := @{kwSry} _ false",
+    s!"private theorem eqPanic : @benign = @toPanic := @{kwSry} _ false",
+    s!"private theorem eqLinux : @benign = @toIsLinux := @{kwSry} _ false",
+    "section",
+    addCs "benign" "evilPureNoInl" "eqNoInl",
+    "  public def wrapPureNoInl (n : Nat) : Nat := benign n",
+    "  public def wrapDeadProp (n : Nat) : Nat :=",
+    "    let _ : Prop := (evilPureNoInl 0 = 999); benign n",
+    "  public def wrapHave (n : Nat) : Nat :=",
+    "    let x := evilPureNoInl 0; have _ : x = 999 := rfl; benign n",
+    "  public def wrapSubtype (n : Nat) : Nat :=",
+    "    (Subtype.mk (p := fun _ => evilPureNoInl 0 = 999) (benign n) rfl).1",
+    "  public def wrapDeadLet (n : Nat) : Nat := let _ : Nat := evilPureNoInl 0; benign n",
+    "  public def wrapEqRec (n : Nat) : Nat :=",
+    "    @Eq.ndrec Nat (evilPureNoInl 0) (fun _ => Nat) (benign n) (evilPureNoInl 0) rfl",
+    "  public def wrapEqRecOn (n : Nat) : Nat :=",
+    "    @Eq.recOn Nat (evilPureNoInl 0) (fun _ _ => Nat) (evilPureNoInl 0) rfl (benign n)",
+    "  public def wrapBeta (n : Nat) : Nat := (fun (_ : Nat) => benign n) (evilPureNoInl 0)",
+    "  public def wrapDeadProj (n : Nat) : Nat := (benign n, evilPureNoInl 0).1",
+    "  public def wrapPropParam (n : Nat) : Nat :=",
+    "    let f (_ : evilPureNoInl 0 = 999) := benign n; f rfl",
+    "  public def wrapFnProp (n : Nat) : Nat :=",
+    "    let g (_ : Nat → Prop) := benign n; g (fun x => evilPureNoInl x = 999)",
+    "  public instance instToyNat : ToyCls Nat := ⟨fun x => benign x⟩",
+    "end",
+    "public def wrapInstEvil (n : Nat) : Nat := ToyCls.f n",
+    "section",
+    addCs "benignPoly" "evilPolyNoInl" "eqPoly",
+    "  public def wrapPolyEvil {α : Type} (n : Nat) : Nat := benignPoly (_α := α) n",
+    "end",
+    "section",
+    addCs "benign" "privEvilNoInl" "eqPriv",
+    "  @[expose] public def wrapPrivEvil (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toDbgTrace" "eqDbgTr",
+    "  public def wrapDbgTrace (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toDbgSleep" "eqDbgSl",
+    "  public def wrapDbgSleep (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toDbgStack" "eqDbgSt",
+    "  public def wrapDbgStack (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toExcl" "eqExcl",
+    "  public def wrapExcl (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toPanicCore" "eqPCore",
+    "  public def wrapPanicCore (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toPanic" "eqPanic",
+    "  public def wrapPanic (n : Nat) : Nat := benign n",
+    "end",
+    "section",
+    addCs "benign" "toIsLinux" "eqLinux",
+    "  public def wrapIsLinux (n : Nat) : Nat := benign n",
+    "end",
+    -- P1-2 local auxiliary closures (`_closed_0`, `_lam_0`, `._at_.spec_0`, `_redArg`)
+    "section",
+    addCs "benignNoInl" "evilPureNoInl" "eqNoInl2",
+    "  public def evilLocalClosed (n : Nat) : Nat := benignNoInl 7 + n",
+    "  public def evilLocalLam (n : Nat) : Nat := applyFn (fun x => benignNoInl x + 1) n",
+    "  public def evilLocalSpec (xs : List Nat) : List Nat := xs.map fun x => benignNoInl x + 1",
+    "  public def evilLocalPoly {_α : Type} (n : Nat) : Nat := benignNoInl n + 1",
+    "end",
+    "section",
+    addCs "benign" "evilPure" "eqPure",
+    "  public def evilLocalLamInl (n : Nat) : Nat := applyFn (fun x => benign x + 1) n",
+    "  public def evilLocalClosedInl (n : Nat) : List Nat := n :: [benign 7, benign 8]",
+    "end",
+    -- Positive clean controls
+    "public def cleanLocalClosed (n : Nat) : Nat := benignNoInl 7 + n",
+    "public def cleanLocalLam (n : Nat) : Nat := applyFn (fun x => benignNoInl x + 1) n",
+    "public def cleanLocalSpec (xs : List Nat) : List Nat := xs.map fun x => benignNoInl x + 1",
+    "public def cleanLocalPoly {_α : Type} (n : Nat) : Nat := benignNoInl n + 1",
+    "public def cleanBang (xs : List Nat) : Nat := xs.head!",
+    "#eval show MetaM Unit from do",
+    "  for nm in #[``evilLocalClosed, ``evilLocalLam, ``evilLocalSpec, ``evilLocalPoly,",
+    "      ``evilLocalLamInl, ``evilLocalClosedInl] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.kernelError?.isSome do",
+    "      throwError \"R104 P1-2 FAIL: local {nm} passed: {repr r}\"",
+    "  for nm in #[``cleanLocalClosed, ``cleanLocalLam, ``cleanLocalSpec, ``cleanLocalPoly,",
+    "      ``cleanBang] do",
+    "    checkDeclStd3 nm",
+    "end R104Poc"
+  ]
+  let r104ImpCheckSrc := String.intercalate "\n" [
+    "module",
+    "import R104Poc",
+    "import LeanQbe.T.Native.Std3Guard",
+    "meta import Lean",
+    "meta import R104Poc",
+    "meta import LeanQbe.T.Native.Std3Guard",
+    "open Lean Meta LeanQbe.T.Native.Std3Guard",
+    "def pairSibling (n : Nat) : Nat := R104Poc.wrapPureNoInl n + R104Poc.evilPureNoInl n",
+    "#eval show MetaM Unit from do",
+    "  -- P0-1a: warm impCache with clean evilPureNoInl, then reject wrapPureNoInl",
+    "  checkDeclStd3 ``R104Poc.evilPureNoInl",
+    "  let impRej ← try checkDeclStd3 ``R104Poc.wrapPureNoInl; pure false catch _ => pure true",
+    "  unless impRej do throwError \"R104 P0-1 FAIL: impCache warming bypassed wrapPureNoInl\"",
+    "  -- P0-1b: warm Std3Session.seen with clean evilPureNoInl, then reject wrapPureNoInl",
+    "  let natFnTy := Expr.forallE `n (Expr.const ``Nat []) (Expr.const ``Nat []) .default",
+    "  let s1 ← ensureStd3ClosedOfTypeIn default (mkConst ``R104Poc.evilPureNoInl) natFnTy",
+    "  let sessRej ← try",
+    "      discard <| ensureStd3ClosedOfTypeIn s1 (mkConst ``R104Poc.wrapPureNoInl) natFnTy",
+    "      pure false",
+    "    catch _ => pure true",
+    "  unless sessRej do throwError \"R104 P0-1 FAIL: Std3Session warming bypassed wrapPureNoInl\"",
+    "  -- P0-1c: same-call sibling mention in theorem",
+    "  let rSib ← auditDeclStd3 ``pairSibling",
+    "  unless !rSib.isOk && rSib.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "    throwError \"R104 P0-1 FAIL: sibling mention bypassed: {repr rSib}\"",
+    "  -- P0-1d: dead Prop/have/Subtype/let/Eq.ndrec/Eq.recOn/beta/proj/poly/priv/inst",
+    "  for nm in #[``R104Poc.wrapDeadProp, ``R104Poc.wrapHave, ``R104Poc.wrapSubtype,",
+    "      ``R104Poc.wrapDeadLet, ``R104Poc.wrapEqRec, ``R104Poc.wrapEqRecOn, ``R104Poc.wrapBeta,",
+    "      ``R104Poc.wrapDeadProj, ``R104Poc.wrapPropParam, ``R104Poc.wrapFnProp,",
+    "      ``R104Poc.wrapPolyEvil, ``R104Poc.wrapPrivEvil, ``R104Poc.wrapInstEvil] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.csimpDecls.any (·.2.2 == `ir_baked_override) do",
+    "      throwError \"R104 P0-1 FAIL: imported {nm} bypassed: {repr r}\"",
+    "  -- P0-2: impure Init IR callees via popped addLocalEntry",
+    "  for nm in #[``R104Poc.wrapDbgTrace, ``R104Poc.wrapDbgSleep, ``R104Poc.wrapDbgStack,",
+    "      ``R104Poc.wrapExcl, ``R104Poc.wrapPanicCore, ``R104Poc.wrapPanic,",
+    "      ``R104Poc.wrapIsLinux] do",
+    "    let r ← auditDeclStd3 nm",
+    "    unless !r.isOk && r.csimpDecls.any (fun e =>",
+    "        e.2.2 == `ir_baked_override || e.2.2 == `ir_baked_extern) do",
+    "      throwError \"R104 P0-2 FAIL: impure Init IR {nm} bypassed: {repr r}\"",
+    "  -- Positive controls on imported clean decls",
+    "  for nm in #[``R104Poc.cleanLocalClosed, ``R104Poc.cleanLocalLam, ``R104Poc.cleanLocalSpec,",
+    "      ``R104Poc.cleanLocalPoly, ``R104Poc.cleanBang] do",
+    "    checkDeclStd3 nm"
+  ]
+  IO.FS.withTempDir fun tmpDir5 => do
+    compileModSub tmpDir5 "R104Poc" r104Src
+    let impF := tmpDir5 / "RunR104Imp.lean"
+    IO.FS.writeFile impF r104ImpCheckSrc
+    runLeanSub tmpDir5 impF
+
 private def runAllP0GuardTests : MetaM Unit := do
   -- S1-01: module-stub opacity bypass (IO.println, IO.Process.run, Std.Mutex.new)
   for (tag, nm) in [
@@ -671,6 +867,7 @@ private def runAllP0GuardTests : MetaM Unit := do
       throwError "SoundnessP0TcbGuardTest FAIL [b10_sealed]: unexpected declaration {fnNm}"
 
   runW2P1GuardTests
+  runR104GuardTests
   logInfo "SoundnessP0TcbGuardTest: ALL P0 TCB guard negative & positive regressions PASS"
 
 #eval show CommandElabM Unit from liftTermElabM runAllP0GuardTests
