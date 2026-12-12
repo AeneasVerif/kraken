@@ -39,6 +39,7 @@ Zero `Proof.*` imports, zero hub imports, zero `public section`, `framecalc.chec
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -83,12 +84,13 @@ public theorem vg_commit_tail_wp {Γ : Env}
       (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) →
       (SearchPrepMem hp h' ext' vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' → Q (r, ()) m') :
     wp Γ Q X (vgCommitTailSub hp) m := by
-  refine FC.Ext.wp_join0 (fun mJ =>
+  refine wp_join_group (fun (_ : Tup Val []) mJ =>
       ∃ hJ extJ vsJ, M6Geom hp extJ ∧ h.CfgEq hJ ∧ SearchHdrBounds hJ ∧
         ArrLensOk hJ preprocessArrs vsJ ∧ SearchSparseInvW F0 F_cur hJ vsJ ∧
         hJ.cur_level = 0#64 ∧ hJ.fuel.toNat ≤ h.fuel.toNat ∧
         (SearchPrepMem hp hJ extJ vsJ ⋆ wasmMemBytes memBase wmem ⋆ R) mJ) ?_ ?_
-  · intro _ mJ ⟨hJ, extJ, vsJ, hm6J, hcJ, hbJ, hlJ, hswJ, hclJ, hflJ, hmJ⟩
+  · intro _ _ mJ ⟨hJ, extJ, vsJ, hm6J, hcJ, hbJ, hlJ, hswJ, hclJ, hflJ, hmJ⟩
+    peel_blocks
     have hm0J := hmJ
     unfold SearchPrepMem FullHdr.At at hm0J
     sym =>
@@ -471,116 +473,96 @@ private theorem vg_commit_write_tmp_loop_wp {Γ : Env}
         wasmMemBytes memBase wmem ⋆ R)) m := by
     rw [searchPrepMem_carve_tmp] at hm
     framecalc
-  let St := List (BitVec 32) × Nat
-  fwhile (proj := fun st : St => (BitVec.ofNat 32 st.2, ()))
-    (μ := fun st : St => outK - st.2)
-    (inv := fun st : St =>
-      st.2 ≤ outK ∧ st.1.length = vs.tmp_lits.length ∧
-      (∀ j < st.2, st.1[j]?.getD 0#32 =
-        ((BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1) ||| ((m32 >>> j) &&& 1#32))))
-    (mem := fun st : St => array (t := i32) h.tmp_lits st.1)
-    (R := Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
-      wasmMemBytes memBase wmem ⋆ R)
-  · rename_i Jk hJk
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact hJk (vs.tmp_lits, 0) m ⟨Nat.zero_le _, rfl, fun _ h => by omega⟩ hRestInv
-  · rename_i Jk st mCur hmCur hRec hKLe hTmpLenCur hValsCur
-    rcases st with ⟨tmpCur, k⟩
-    dsimp only at *
+  let Inv : Tup Val [i32] → Mem 64 → Prop := fun (k32, ()) mCur =>
+    ∃ (tmpCur : List (BitVec 32)) (k : Nat),
+      k32 = BitVec.ofNat 32 k ∧ k ≤ outK ∧ tmpCur.length = vs.tmp_lits.length ∧
+      (∀ j < k, tmpCur[j]?.getD 0#32 =
+        ((BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1) ||| ((m32 >>> j) &&& 1#32))) ∧
+      (array (t := i32) h.tmp_lits tmpCur ⋆
+        Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+        ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
+        wasmMemBytes memBase wmem ⋆ R) mCur
+  refine wp_loop_inv Inv (fun (k32, ()) _ => outK - k32.toNat) ?_ ?_
+  · intro _ hJm
+    t_wp_unfold
+    exact hJm (0#32, ()) m ⟨vs.tmp_lits, 0, rfl, Nat.zero_le _, rfl, fun _ h => by omega,
+      sep_cast hRestInv (by ac_rfl)⟩
+  · rintro Jk ⟨k32, ⟨⟩⟩ mCur ⟨tmpCur, k, rfl, hKLe, hTmpLenCur, hValsCur, hmCur⟩ hRec
+    peel_blocks
     rw [hOutK32]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hk32 : k < 2 ^ 32 := by omega
-          have hOutK32Lt : outK < 2 ^ 32 := by omega
-          have hKLt : k < outK := by
-            have hC : k % 2 ^ 32 < outK % 2 ^ 32 := by assumption
-            rw [Nat.mod_eq_of_lt hk32, Nat.mod_eq_of_lt hOutK32Lt] at hC
-            exact hC
-          have hOvK4Bnd : ovOff + 4 * k + 4 ≤ wmem.length := by
-            rcases hK34 with rfl | rfl <;> omega
-          have hOvKAddr : ovAddr + BitVec.setWidth 64 (BitVec.ofNat 32 k) * 4 =
-              memBase + BitVec.ofNat 64 (ovOff + 4 * k) := by
-            rw [hOv, BitVec.add_assoc]; congr 1
-            apply BitVec.eq_of_toNat_eq
-            simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
-          have hmCurW : (wasmMemBytes memBase wmem ⋆ (array (t := i32) h.tmp_lits tmpCur ⋆
-              Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-              ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur := by
-            framecalc
-          rw [wp_load]
-          refine ⟨rdU32At wmem (ovOff + 4 * k),
-            load_wmem_u32_at hOvK4Bnd hw64 hOvKAddr hmCurW, ?_⟩
-          clear hmCurW
-          have hkNat : (BitVec.ofNat 32 k).toNat = k := by
-            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32]
-          have hIdx64 : (BitVec.setWidth 64 (BitVec.ofNat 32 k)).toNat = k := by
-            rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32,
-              Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
-          have hMod32 : (BitVec.ofNat 32 k).toNat % 32 = k := by
-            simp [Nat.mod_eq_of_lt (by omega : k < 32)]
-          have hkTmp : (BitVec.setWidth 64 (BitVec.ofNat 32 k)).toNat < tmpCur.length := by
-            rw [hIdx64]; omega
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              let vK : BitVec 32 :=
-                rdU32At wmem (ovOff + 4 * k) <<< 1#32 ||| m32 >>> k &&& 1#32
-              let tmpNext := tmpCur.set k vK
-              have hValsNext : ∀ j < k + 1,
-                  tmpNext[j]?.getD 0#32 =
-                    BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1 ||| m32 >>> j &&& 1#32 := by
-                intro j hj
-                by_cases hjk : j < k
-                · simpa [tmpNext, List.getElem?_set_ne (by omega : k ≠ j)] using hValsCur j hjk
-                · have hjeq : j = k := by omega
-                  rw [hjeq]
-                  have hkLen : k < tmpCur.length := by omega
-                  rw [show tmpNext[k]? = some vK by simp [tmpNext, hkLen], Option.getD_some]
-                  have hRd : rdU32At wmem (ovOff + 4 * k) = BitVec.ofNat 32 (ovs[k]?.getD 0) := by
-                    apply BitVec.eq_of_toNat_eq; simp [hOvsGet k hKLt]
-                  rw [← hRd]; rfl
-              have hk1bv : BitVec.ofNat 32 k + 1 = BitVec.ofNat 32 (k + 1) := by
-                apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]
-              rw [hk1bv]
-              have hWrap : ∀ (l : List (BitVec 32)) m',
-                  l = tmpCur.set (BitVec.ofNat 32 k).toNat
-                    (rdU32At wmem (ovOff + 4 * k) <<< 1 |||
-                      m32 >>> ((BitVec.ofNat 32 k).toNat % 32) &&& 1#32) →
-                  (array (t := i32) h.tmp_lits l ⋆
-                    (Eq (h.toBytes.At hp) ⋆
-                      (array64 (hp - 2304#64) ext ⋆
-                        (ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
-                          (swpSchedRegion h ⋆ (wasmMemBytes memBase wmem ⋆ R)))))) m' →
-                  (array (t := i32) h.tmp_lits tmpNext ⋆
-                    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-                      ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆
-                      wasmMemBytes memBase wmem ⋆ R)) m' := by
-                intro l m' hlEq hlMem
-                unfold FullHdr.At
-                have hTmpNextEq : tmpNext = l := by
-                  rw [hlEq, hkNat, Nat.mod_eq_of_lt (by omega : k < 32)]; rfl
-                rw [hTmpNextEq]
-                framecalc
-              exact hRec (tmpNext, k + 1) _ (by omega)
-                ⟨by omega, by simp [tmpNext, hTmpLenCur], hValsNext⟩
-                (hWrap _ _ (by assumption) (by assumption))
-      · ftactic =>
-          have hOutK32Lt : outK < 2 ^ 32 := by omega
-          have hk32 : k < 2 ^ 32 := by omega
-          have hkGe : outK ≤ k := by
-            have hNot : ¬ k % 2 ^ 32 < outK % 2 ^ 32 := by assumption
-            rw [Nat.mod_eq_of_lt hk32, Nat.mod_eq_of_lt hOutK32Lt] at hNot; omega
-          have hkEq : k = outK := by omega
-          subst hkEq
-          have hEq := commitStep_mask_clause_eq hOvsLen hVars (by omega) hValsCur
-          have hmRestored := searchPrepMem_set_tmp (hp := hp) (h := h) (ext := ext) (vs := vs)
-            (tmp' := tmpCur) (R := wasmMemBytes memBase wmem ⋆ R) (m := mCur)
-            (by unfold FullHdr.At; framecalc using hmCur)
-          exact hDone tmpCur mCur (hTmpLenCur.trans hTmpLenS) hEq (by framecalc using hmRestored)
+    t_wp_unfold
+    refine ⟨fun hlt => ?_, fun hge => ?_⟩
+    · have hk32 : k < 2 ^ 32 := by omega
+      have hOutK32Lt : outK < 2 ^ 32 := by omega
+      have hKLt : k < outK := by
+        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hk32, Nat.mod_eq_of_lt hOutK32Lt] at hlt
+        exact hlt
+      have hOvK4Bnd : ovOff + 4 * k + 4 ≤ wmem.length := by rcases hK34 with rfl | rfl <;> omega
+      have hOvKAddr : ovAddr + BitVec.setWidth 64 (BitVec.ofNat 32 k) * 4 =
+          memBase + BitVec.ofNat 64 (ovOff + 4 * k) := by
+        rw [hOv, BitVec.add_assoc]; congr 1
+        apply BitVec.eq_of_toNat_eq; simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
+      have hmCurW : (wasmMemBytes memBase wmem ⋆ (array (t := i32) h.tmp_lits tmpCur ⋆
+          Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆ swpSchedRegion h ⋆ R)) mCur :=
+        sep_cast hmCur (by ac_rfl)
+      have hkNat : (BitVec.ofNat 32 k).toNat = k := by
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32]
+      have hMod32 : (BitVec.ofNat 32 k).toNat % 32 = k := by
+        simp [Nat.mod_eq_of_lt (by omega : k < 32)]
+      have hkTmpLen : k < tmpCur.length := by omega
+      refine ⟨rdU32At wmem (ovOff + 4 * k),
+        load_wmem_u32_at hOvK4Bnd hw64 hOvKAddr hmCurW, ?_⟩
+      clear hmCurW
+      let vK : BitVec 32 :=
+        rdU32At wmem (ovOff + 4 * k) <<< 1 ||| m32 >>> k &&& 1#32
+      have hTmpAddr :
+          h.tmp_lits + BitVec.setWidth 64 (BitVec.ofNat 32 k) * 4 =
+            h.tmp_lits + BitVec.ofNat 64 (4 * k) := by
+        congr 1; apply BitVec.eq_of_toNat_eq
+        simp [Nat.mul_comm, Nat.mod_eq_of_lt hk32]
+      rw [hMod32, hTmpAddr]
+      refine store_array_step (t := i32) h.tmp_lits k vK
+        (R := Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+          ArrSet h (preprocessArrs.erase .tmp_lits) vs ⋆
+          swpSchedRegion h ⋆ wasmMemBytes memBase wmem ⋆ R)
+        (by decide) hkTmpLen (sep_cast hmCur (by ac_rfl))
+        (by dsimp only [Ty.bytes]; rfl) fun mNext hmNext => ?_
+      let tmpNext := tmpCur.set k vK
+      have hValsNext : ∀ j < k + 1,
+          tmpNext[j]?.getD 0#32 =
+            BitVec.ofNat 32 (ovs[j]?.getD 0) <<< 1 ||| m32 >>> j &&& 1#32 := by
+        intro j hj
+        by_cases hjk : j < k
+        · simpa [tmpNext, List.getElem?_set_ne (by omega : k ≠ j)] using hValsCur j hjk
+        · have hjeq : j = k := by omega
+          rw [hjeq]
+          rw [show tmpNext[k]? = some vK by simp [tmpNext, hkTmpLen], Option.getD_some]
+          have hRd : rdU32At wmem (ovOff + 4 * k) = BitVec.ofNat 32 (ovs[k]?.getD 0) := by
+            apply BitVec.eq_of_toNat_eq; simp [hOvsGet k hKLt]
+          rw [← hRd]
+      have hk1bv : BitVec.ofNat 32 k + 1 = BitVec.ofNat 32 (k + 1) := by
+        apply BitVec.eq_of_toNat_eq; simp [Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]
+      rw [hk1bv]
+      exact hRec (BitVec.ofNat 32 (k + 1), ()) mNext
+        (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk32,
+            Nat.mod_eq_of_lt (by omega : k + 1 < 2 ^ 32)]; omega)
+        ⟨tmpNext, k + 1, rfl, by omega, by simp [tmpNext, hTmpLenCur], hValsNext,
+          sep_cast hmNext (by ac_rfl)⟩
+    · have hOutK32Lt : outK < 2 ^ 32 := by omega
+      have hk32 : k < 2 ^ 32 := by omega
+      have hkGe : outK ≤ k := by
+        simp only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hk32, Nat.mod_eq_of_lt hOutK32Lt] at hge
+        exact hge
+      have hkEq : k = outK := by omega
+      subst hkEq
+      have hEq := commitStep_mask_clause_eq hOvsLen hVars (by omega) hValsCur
+      have hmRestored := searchPrepMem_set_tmp (hp := hp) (h := h) (ext := ext) (vs := vs)
+        (tmp' := tmpCur) (R := wasmMemBytes memBase wmem ⋆ R) (m := mCur)
+        (by unfold FullHdr.At; framecalc using hmCur)
+      exact hDone tmpCur mCur (hTmpLenCur.trans hTmpLenS) hEq (by framecalc using hmRestored)
 
 c0_subexpr! vgCommitClauseLoopSub from Part2.vibesat_commit_vxg1_body at
   [letSkip 1, jnzF, letSkip 1, jnzF, letSkip 1, loadSkip 1, body 0,
@@ -630,239 +612,190 @@ public theorem vg_commit_case_clause_loop_wp {Γ : Env}
     have := pairwise_lt_len_le hPw hVars; rw [hOvsLen] at this; omega
   have hLimVal : limit32 = BitVec.ofNat 32 (2 ^ outK) := by
     rw [hLim32, hOutK32]; rcases hK34 with rfl | rfl <;> decide
-  let St := FullHdr × ArrVals × Nat
-  fwhile (proj := fun st : St => (BitVec.ofNat 32 st.2.2, ()))
-    (μ := fun st : St => 2 ^ outK - st.2.2)
-    (inv := fun st : St =>
-      h.CfgEq st.1 ∧ st.1.cur_vars = h.cur_vars ∧ st.1.fuel = h.fuel ∧
-      st.2.2 ≤ 2 ^ outK ∧ XgHdrInv F0 F_cur hp st.1 ext st.2.1)
-    (mem := fun st : St => SearchPrepMem hp st.1 ext st.2.1)
-    (R := wasmMemBytes memBase wmem ⋆ R)
-  · rename_i Jm hJm
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        exact hJm (h, vs, 0) m ⟨rfl, rfl, rfl, Nat.zero_le _, hx⟩ (by framecalc using hm)
-  · rename_i Jm st mCur hmCur hRec hcfgCur hcvCur hflCur hMLe hxCur
-    rcases st with ⟨hCur, vsCur, mIdx⟩
-    dsimp only at *
+  let Inv : Tup Val [i32] → Mem 64 → Prop := fun (m32, ()) mCur =>
+    ∃ (hCur : FullHdr) (vsCur : ArrVals) (mIdx : Nat),
+      m32 = BitVec.ofNat 32 mIdx ∧
+      h.CfgEq hCur ∧ hCur.cur_vars = h.cur_vars ∧ hCur.fuel = h.fuel ∧
+      mIdx ≤ 2 ^ outK ∧ XgHdrInv F0 F_cur hp hCur ext vsCur ∧
+      (SearchPrepMem hp hCur ext vsCur ⋆ wasmMemBytes memBase wmem ⋆ R) mCur
+  refine wp_loop_inv Inv (fun (m32, ()) _ => 2 ^ outK - m32.toNat) ?_ ?_
+  · intro _ hJm
+    t_wp_unfold
+    exact hJm (0#32, ()) m ⟨h, vs, 0, rfl, rfl, rfl, rfl, Nat.zero_le _, hx, hm⟩
+  · rintro Jm ⟨m32, ⟨⟩⟩ mCur ⟨hCur, vsCur, mIdx, rfl, hcfgCur, hcvCur, hflCur, hMLe, hxCur, hmCur⟩
+      hRec
+    peel_blocks
     rw [hLimVal]
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hmLt : mIdx < 2 ^ outK := by
-            have h2k : 2 ^ outK ≤ 16 := by rcases hK34 with rfl | rfl <;> decide
-            have hm32 : mIdx < 2 ^ 32 := by omega
-            have hk32 : 2 ^ outK < 2 ^ 32 := by omega
-            have hC : mIdx % 2 ^ 32 < (2 ^ outK) % 2 ^ 32 := by assumption
-            rw [Nat.mod_eq_of_lt hm32, Nat.mod_eq_of_lt hk32] at hC
-            exact hC
-          have hmFin : mIdx < 32 := by
-            have h2k : 2 ^ outK ≤ 16 := by rcases hK34 with rfl | rfl <;> decide
-            omega
+    t_wp_unfold
+    refine ⟨fun hmLt_b => ?_, fun hmGe_b => ?_⟩
+    · have h2k : 2 ^ outK ≤ 16 := by rcases hK34 with rfl | rfl <;> decide
+      have hm32 : mIdx < 2 ^ 32 := by omega
+      have hk32 : 2 ^ outK < 2 ^ 32 := by omega
+      have hmLt : mIdx < 2 ^ outK := by
+        simp only [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt hm32, Nat.mod_eq_of_lt hk32] at hmLt_b
+        exact hmLt_b
+      have hmFin : mIdx < 32 := by omega
+      refine wp_join_state (ts := []) (fun _ : Unit => ())
+        (fun _ mJ =>
+          ∃ hJ vsJ, h.CfgEq hJ ∧ hJ.cur_vars = h.cur_vars ∧ hJ.fuel = h.fuel ∧
+            XgHdrInv F0 F_cur hp hJ ext vsJ ∧
+            (SearchPrepMem hp hJ ext vsJ ⋆ wasmMemBytes memBase wmem ⋆ R) mJ) ?_ ?_
+      · intro _ _ mJ ⟨hJ, vsJ, hcfgJ, hcvJ, hflJ, hxJ, hmJ⟩
+        t_wp_unfold
+        have hm1 : BitVec.setWidth 32 (BitVec.setWidth 64 (BitVec.ofNat 32 mIdx) + 1) =
+            BitVec.ofNat 32 (mIdx + 1) := by
+          apply BitVec.eq_of_toNat_eq
+          simp [Nat.mod_eq_of_lt (by omega : mIdx + 1 < 2 ^ 32)]
+        rw [hm1]
+        have hm_succ : mIdx + 1 ≤ 2 ^ outK := hmLt
+        have hDecr : 2 ^ outK - (BitVec.ofNat 32 (mIdx + 1)).toNat <
+            2 ^ outK - (BitVec.ofNat 32 mIdx).toNat := by
+          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : mIdx + 1 < 2 ^ 32),
+            BitVec.toNat_ofNat, Nat.mod_eq_of_lt hm32]
+          rcases hK34 with rfl | rfl <;> omega
+        exact hRec (BitVec.ofNat 32 (mIdx + 1), ()) mJ hDecr
+          ⟨hJ, vsJ, mIdx + 1, rfl, hcfgJ, hcvJ, hflJ, hm_succ, hxJ, hmJ⟩
+      · intro Js hJs
+        refine wp_call_of_spec _ _ (hPop (BitVec.ofNat 32 mIdx, ()) mCur _ X ?_)
+        dsimp only [vgPopcnt32Spec]
+        t_wp_unfold
+        refine ⟨fun hEq_ne => ?_, fun _ => hJs () mCur ⟨hCur, vsCur, hcfgCur, hcvCur, hflCur,
+            hxCur, hmCur⟩⟩
+        have hEq : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 = rhs32 ^^^ 1#32 := by
+          change swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& (1 : BitVec 32) =
+            rhs32 ^^^ (1 : BitVec 32)
+          simpa only [bne_eq_false_iff_eq] using hEq_ne
+        have hParEq : (swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 == 1#32) =
+            !(rhs == 1#8) := by
+          rw [hRhs32] at hEq
+          rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hRhs with h0 | h1
+          · have hr0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by simpa using h0)
+            subst hr0
+            have h1v : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 = 1#32 := by simpa using hEq
+            simp [h1v]
+          · have hr1 : rhs = 1#8 := BitVec.eq_of_toNat_eq (by simpa using h1)
+            subst hr1
+            have h0v : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 = 0#32 := by simpa using hEq
+            simp [h0v]
+        have hPar5 := swarPopcnt32_and1_eq_maskParity5 ⟨mIdx, hmFin⟩
+        have hParK : maskParity ovs.length mIdx = !(rhs == 1#8) := by
+          rw [hOvsLen, ← maskParity_5_eq_of_lt hK34 hmLt, ← hPar5, hParEq]
+        have hm32ToNat : (BitVec.ofNat 32 mIdx).toNat = mIdx := by
+          simp [Nat.mod_eq_of_lt (by omega : mIdx < 2 ^ 32)]
+        have hEnt : (cnfOfClauses F_cur).EntailsClause (cnfClause (xorMaskClause ovs mIdx)) :=
+          entails_xorMaskClause_of_xorVarsSound hXs hParK
+        have hVarsCur' : ∀ v ∈ ovs, v < 2 ^ 30 := fun v hv => by have := hVars v hv; omega
+        have hTakeCur : outK ≤ vsCur.tmp_lits.length := by
+          change outK ≤ (vsCur.get .tmp_lits).length
+          rw [hxCur.lens .tmp_lits preprocessArrs_has_tmp_lits]
+          dsimp only [expectedArrLen]
+          rw [show hCur.max_vars = h.max_vars from congrArg FullHdrCfg.max_vars hcfgCur,
+            ← hTmpLenS]
+          exact hTakeS
+        have hTmpPtr : hCur.tmp_lits = h.tmp_lits := congrArg FullHdrCfg.tmp_lits hcfgCur
+        rw [← hTmpPtr]
+        refine vg_commit_write_tmp_loop_wp hxCur hw64 hOvBnd hOv hK34 hOutK32 hOvsLen
+          hOvsGet hVarsCur' hTakeCur hmCur ?_
+        intro tmp' mTmp hTmpLen' hTmpMap hmTmp
+        let vsTmp := vsCur.set .tmp_lits tmp'
+        have hxTmp : XgHdrInv F0 F_cur hp hCur ext vsTmp := xgHdrInv_set_tmp hxCur hTmpLen'
+        rw [hm32ToNat] at hTmpMap
+        refine wp_join_state (ts := [.bool]) (fun b : Bool => (b, ()))
+          (fun _ mB => XgHdrInv F0 F_cur hp hCur ext vsTmp ∧
+            (SearchPrepMem hp hCur ext vsTmp ⋆ wasmMemBytes memBase wmem ⋆ R) mB) ?_ ?_
+        · intro found _ mB ⟨hxB, hmB⟩
           refine wp_join_state (ts := []) (fun _ : Unit => ())
             (fun _ mJ =>
               ∃ hJ vsJ, h.CfgEq hJ ∧ hJ.cur_vars = h.cur_vars ∧ hJ.fuel = h.fuel ∧
                 XgHdrInv F0 F_cur hp hJ ext vsJ ∧
                 (SearchPrepMem hp hJ ext vsJ ⋆ wasmMemBytes memBase wmem ⋆ R) mJ) ?_ ?_
           · intro _ _ mJ ⟨hJ, vsJ, hcfgJ, hcvJ, hflJ, hxJ, hmJ⟩
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                have hm1 : BitVec.setWidth 32 (BitVec.setWidth 64 (BitVec.ofNat 32 mIdx) + 1) =
-                    BitVec.ofNat 32 (mIdx + 1) := by
-                  apply BitVec.eq_of_toNat_eq
-                  simp [Nat.mod_eq_of_lt (by omega : mIdx + 1 < 2 ^ 32)]
-                rw [hm1]
-                have h2k_pos : 0 < 2 ^ outK := by rcases hK34 with rfl | rfl <;> decide
-                have hm_succ : mIdx + 1 ≤ 2 ^ outK := hmLt
-                have hDecr : 2 ^ outK - (mIdx + 1) < 2 ^ outK - mIdx := by
-                  rcases hK34 with rfl | rfl <;> omega
-                exact hRec (hJ, vsJ, mIdx + 1) mJ hDecr
-                  ⟨hcfgJ, hcvJ, hflJ, hm_succ, hxJ⟩ (by framecalc using hmJ)
-          · intro Js hJs
-            refine wp_call_of_spec _ _ (hPop (BitVec.ofNat 32 mIdx, ()) mCur _ X ?_)
-            dsimp only [vgPopcnt32Spec]
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hParEq : (swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 == 1#32) =
-                      !(rhs == 1#8) := by
-                    have hEq : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1 = rhs32 ^^^ 1 := by
-                      assumption
-                    rw [hRhs32] at hEq
-                    rcases Nat.le_one_iff_eq_zero_or_eq_one.mp hRhs with h0 | h1
-                    · have hr0 : rhs = 0#8 := BitVec.eq_of_toNat_eq (by simpa using h0)
-                      subst hr0
-                      have h1v : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 = 1#32 := by
-                        simpa using hEq
-                      simp [h1v]
-                    · have hr1 : rhs = 1#8 := BitVec.eq_of_toNat_eq (by simpa using h1)
-                      subst hr1
-                      have h0v : swarPopcnt32 (BitVec.ofNat 32 mIdx) &&& 1#32 = 0#32 := by
-                        simpa using hEq
-                      simp [h0v]
-                  have hPar5 := swarPopcnt32_and1_eq_maskParity5 ⟨mIdx, hmFin⟩
-                  have hParK : maskParity ovs.length mIdx = !(rhs == 1#8) := by
-                    rw [hOvsLen, ← maskParity_5_eq_of_lt hK34 hmLt, ← hPar5, hParEq]
-                  have hm32ToNat : (BitVec.ofNat 32 mIdx).toNat = mIdx := by
-                    simp [Nat.mod_eq_of_lt (by omega : mIdx < 2 ^ 32)]
-                  have hEnt : (cnfOfClauses F_cur).EntailsClause
-                      (cnfClause (xorMaskClause ovs mIdx)) :=
-                    entails_xorMaskClause_of_xorVarsSound hXs hParK
-                  have hVarsCur' : ∀ v ∈ ovs, v < 2 ^ 30 := fun v hv => by
-                    have := hVars v hv; omega
-                  have hTakeCur : outK ≤ vsCur.tmp_lits.length := by
-                    change outK ≤ (vsCur.get .tmp_lits).length
-                    rw [hxCur.lens .tmp_lits preprocessArrs_has_tmp_lits]
-                    dsimp only [expectedArrLen]
-                    rw [show hCur.max_vars = h.max_vars from congrArg FullHdrCfg.max_vars hcfgCur,
-                      ← hTmpLenS]
-                    exact hTakeS
-                  have hTmpPtr : hCur.tmp_lits = h.tmp_lits :=
-                    congrArg FullHdrCfg.tmp_lits hcfgCur
-                  rw [← hTmpPtr]
-                  refine vg_commit_write_tmp_loop_wp hxCur hw64 hOvBnd hOv hK34 hOutK32 hOvsLen
-                    hOvsGet hVarsCur' hTakeCur (by framecalc using hmCur) ?_
-                  intro tmp' mTmp hTmpLen' hTmpMap hmTmp
-                  let vsTmp := vsCur.set .tmp_lits tmp'
-                  have hxTmp : XgHdrInv F0 F_cur hp hCur ext vsTmp :=
-                    xgHdrInv_set_tmp hxCur hTmpLen'
-                  rw [hm32ToNat] at hTmpMap
-                  refine wp_join_state (ts := [.bool]) (fun b : Bool => (b, ()))
-                    (fun _ mB => XgHdrInv F0 F_cur hp hCur ext vsTmp ∧
-                      (SearchPrepMem hp hCur ext vsTmp ⋆ wasmMemBytes memBase wmem ⋆ R) mB) ?_ ?_
-                  · intro found _ mB ⟨hxB, hmB⟩
-                    refine wp_join_state (ts := []) (fun _ : Unit => ())
-                      (fun _ mJ =>
-                        ∃ hJ vsJ, h.CfgEq hJ ∧ hJ.cur_vars = h.cur_vars ∧ hJ.fuel = h.fuel ∧
-                          XgHdrInv F0 F_cur hp hJ ext vsJ ∧
-                          (SearchPrepMem hp hJ ext vsJ ⋆ wasmMemBytes memBase wmem ⋆ R) mJ) ?_ ?_
-                    · intro _ _ mJ ⟨hJ, vsJ, hcfgJ, hcvJ, hflJ, hxJ, hmJ⟩
-                      sym =>
-                        fsteps_nogrp
-                        ftactic => exact hJs () mJ ⟨hJ, vsJ, hcfgJ, hcvJ, hflJ, hxJ, hmJ⟩
-                    · intro Js3 hJs3
-                      sym =>
-                        fsteps_nogrp
-                        · ftactic =>
-                            exact hJs3 () mB ⟨hCur, vsTmp, hcfgCur, hcvCur, hflCur, hxB, hmB⟩
-                        · ftactic =>
-                            have hLenK : outK32.toNat = outK := by
-                              rw [hOutK32, BitVec.toNat_ofNat]
-                              exact Nat.mod_eq_of_lt (by omega : outK < 2 ^ 32)
-                            have hTakeBnd : outK32.toNat ≤ hCur.max_vars.toNat := by
-                              rw [hLenK, show hCur.max_vars = h.max_vars from
-                                congrArg FullHdrCfg.max_vars hcfgCur, ← hTmpLenS]
-                              exact hTakeS
-                            have hLitsLt :
-                                ∀ l ∈ (vsTmp.tmp_lits.take outK32.toNat).map BitVec.toNat,
-                                  l < 2 * hCur.cur_vars.toNat := by
-                              intro l hl
-                              change l ∈ (tmp'.take outK32.toNat).map BitVec.toNat at hl
-                              rw [hLenK, hTmpMap] at hl
-                              rw [hcvCur]
-                              exact xorMaskClause_lits_lt hVars l hl
-                            have hNodup : ((vsTmp.tmp_lits.take outK32.toNat).map fun x =>
-                                x.toNat / 2).Nodup := by
-                              change ((tmp'.take outK32.toNat).map fun x => x.toNat / 2).Nodup
-                              have hMapDiv : (List.take outK tmp').map (fun x => x.toNat / 2) =
-                                  (xorMaskClause ovs mIdx).map (· / 2) := by
-                                rw [← hTmpMap, List.map_map]; rfl
-                              rw [hLenK, hMapDiv, xorMaskClause_vars_eq]
-                              exact hPw.imp (fun {a b} hab => Nat.ne_of_lt hab)
-                            have hEntCl : (cnfOfClauses F_cur).EntailsClause
-                                (cnfClause
-                                  ((vsTmp.tmp_lits.take outK32.toNat).map BitVec.toNat)) := by
-                              change (cnfOfClauses F_cur).EntailsClause
-                                (cnfClause ((tmp'.take outK32.toNat).map BitVec.toNat))
-                              rw [hLenK, hTmpMap]; exact hEnt
-                            refine wp_call_of_spec _ _
-                              (prep_newClause_call_wp hAddC hxB
-                                (len := outK32) (glue := outK32) (red := false)
-                                (by omega) hTakeBnd hLitsLt hNodup hEntCl
-                                (R := wasmMemBytes memBase wmem ⋆ R) (by framecalc) ?_)
-                            intro r h' vs' m' hcfg1' hcv1' hcl1' hfl1' _ hx' hm'
-                            have hm'' : (SearchPrepMem hp h' ext vs' ⋆
-                                wasmMemBytes memBase wmem ⋆ R) m' := by framecalc
-                            sym =>
-                              fsteps_nogrp
-                              · ftactic =>
-                                  exact hk1 h' ext vs' m' (hcfg1'.trans hcfgCur) hx'.bounds
-                                    hx'.lens hcl1'
-                                    (by rw [hfl1', hflCur]; exact Nat.le_refl _) hx'.geom
-                                    hx'.inv.toSparse hm''
-                              · ftactic =>
-                                  exact hJs3 () m' ⟨h', vs', hcfg1'.trans hcfgCur,
-                                    hcv1'.trans hcvCur, hfl1'.trans hflCur, hx', hm''⟩
-                  · intro Js2 hJs2
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          have hK3 : outK = 3 := by
-                            have hc3 : outK32 = 3#32 := by assumption
-                            rw [hOutK32] at hc3
-                            have htn := congrArg BitVec.toNat hc3
-                            rw [BitVec.toNat_ofNat,
-                              Nat.mod_eq_of_lt (by omega : outK < 2 ^ 32)] at htn
-                            exact htn
-                          have hmv : hCur.max_vars.toNat = h.max_vars.toNat := by
-                            have := congrArg BitVec.toNat (congrArg FullHdrCfg.max_vars hcfgCur)
-                            exact this
-                          have hTake3 : 3 ≤ vsTmp.tmp_lits.length := by
-                            change 3 ≤ tmp'.length; rw [hTmpLen', hmv, ← hTmpLenS]
-                            have := hTakeS; omega
-                          have hTmpGe : outK ≤ tmp'.length := by
-                            rw [hTmpLen', hmv, ← hTmpLenS]
-                            exact hTakeS
-                          have hla : vsTmp.tmp_lits[0].toNat < 2 * hCur.cur_vars.toNat := by
-                            have h0len : 0 < tmp'.length := by omega
-                            have h0take : 0 < (List.take outK tmp').length := by
-                              rw [List.length_take, Nat.min_eq_left hTmpGe]; omega
-                            have hMem0 : tmp'[0] ∈ List.take outK tmp' := by
-                              simpa using List.getElem_mem h0take
-                            have h0mem : tmp'[0].toNat ∈
-                                List.map BitVec.toNat (List.take outK tmp') :=
-                              List.mem_map.mpr ⟨tmp'[0], hMem0, rfl⟩
-                            rw [hTmpMap] at h0mem
-                            have := xorMaskClause_lits_lt hVars _ h0mem
-                            change tmp'[0].toNat < _
-                            rw [hcvCur]; exact this
-                          have hmTmpF : (SearchPrepMem hp hCur ext vsTmp ⋆
-                              wasmMemBytes memBase wmem ⋆ R) mTmp := by framecalc
-                          have hmCarved : (array (t := i32) hCur.tmp_lits vsTmp.tmp_lits ⋆
-                              (Eq (hCur.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-                                ArrSet hCur (preprocessArrs.erase .tmp_lits) vsTmp ⋆
-                                swpSchedRegion hCur ⋆ wasmMemBytes memBase wmem ⋆ R)) mTmp := by
-                            have hmTmp' := hmTmpF
-                            rw [searchPrepMem_carve_tmp] at hmTmp'
-                            framecalc using hmTmp'
-                          sym =>
-                            fsteps_nogrp
-                            ftactic =>
-                              refine wp_call_of_spec _ _
-                                (prep_hasTernary_call_wp hHasTern hxTmp
-                                  (a := vsTmp.tmp_lits[0]) (b := vsTmp.tmp_lits[1])
-                                  (cl := vsTmp.tmp_lits[2]) hla
-                                  (R := wasmMemBytes memBase wmem ⋆ R)
-                                  (by framecalc using hmTmpF) ?_)
-                              intro ok
-                              sym =>
-                                fsteps_nogrp
-                                ftactic => exact ⟨hxTmp, hmTmpF⟩
-                      · ftactic =>
-                          have hmTmpF : (SearchPrepMem hp hCur ext vsTmp ⋆
-                              wasmMemBytes memBase wmem ⋆ R) mTmp := by framecalc
-                          exact ⟨hxTmp, hmTmpF⟩
-              · ftactic =>
-                  exact hJs () mCur ⟨hCur, vsCur, hcfgCur, hcvCur, hflCur, hxCur,
-                    by framecalc using hmCur⟩
-      · ftactic =>
-          have h2k : 2 ^ outK ≤ 16 := by rcases hK34 with rfl | rfl <;> decide
-          have hm32 : mIdx < 2 ^ 32 := by omega
-          have hk32 : 2 ^ outK < 2 ^ 32 := by omega
-          have hNot : ¬ mIdx % 2 ^ 32 < (2 ^ outK) % 2 ^ 32 := by assumption
-          rw [Nat.mod_eq_of_lt hm32, Nat.mod_eq_of_lt hk32] at hNot
-          exact hJ hCur vsCur mCur hcfgCur hcvCur hflCur hxCur (by framecalc using hmCur)
+            t_wp_unfold
+            exact hJs () mJ ⟨hJ, vsJ, hcfgJ, hcvJ, hflJ, hxJ, hmJ⟩
+          · intro Js3 hJs3
+            t_wp_unfold
+            refine ⟨fun _ => hJs3 () mB ⟨hCur, vsTmp, hcfgCur, hcvCur, hflCur, hxB, hmB⟩,
+              fun _ => ?_⟩
+            have hLenK : outK32.toNat = outK := by
+              rw [hOutK32, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega : outK < 2 ^ 32)
+            have hTakeBnd : outK32.toNat ≤ hCur.max_vars.toNat := by
+              rw [hLenK, show hCur.max_vars = h.max_vars from congrArg FullHdrCfg.max_vars hcfgCur,
+                ← hTmpLenS]
+              exact hTakeS
+            have hLitsLt : ∀ l ∈ (vsTmp.tmp_lits.take outK32.toNat).map BitVec.toNat,
+                l < 2 * hCur.cur_vars.toNat := by
+              intro l hl
+              change l ∈ (tmp'.take outK32.toNat).map BitVec.toNat at hl
+              rw [hLenK, hTmpMap] at hl; rw [hcvCur]; exact xorMaskClause_lits_lt hVars l hl
+            have hNodup : ((vsTmp.tmp_lits.take outK32.toNat).map fun x => x.toNat / 2).Nodup := by
+              change ((tmp'.take outK32.toNat).map fun x => x.toNat / 2).Nodup
+              have hMapDiv : (List.take outK tmp').map (fun x => x.toNat / 2) =
+                  (xorMaskClause ovs mIdx).map (· / 2) := by
+                rw [← hTmpMap, List.map_map]; rfl
+              rw [hLenK, hMapDiv, xorMaskClause_vars_eq]
+              exact hPw.imp (fun {a b} hab => Nat.ne_of_lt hab)
+            have hEntCl : (cnfOfClauses F_cur).EntailsClause
+                (cnfClause ((vsTmp.tmp_lits.take outK32.toNat).map BitVec.toNat)) := by
+              change (cnfOfClauses F_cur).EntailsClause
+                (cnfClause ((tmp'.take outK32.toNat).map BitVec.toNat))
+              rw [hLenK, hTmpMap]; exact hEnt
+            refine wp_call_of_spec _ _
+              (prep_newClause_call_wp hAddC hxB (len := outK32) (glue := outK32) (red := false)
+                (by omega) hTakeBnd hLitsLt hNodup hEntCl
+                (R := wasmMemBytes memBase wmem ⋆ R) (sep_cast hmB (by ac_rfl)) ?_)
+            intro r h' vs' m' hcfg1' hcv1' hcl1' hfl1' _ hx' hm'
+            have hm'' : (SearchPrepMem hp h' ext vs' ⋆ wasmMemBytes memBase wmem ⋆ R) m' := by
+              framecalc
+            t_wp_unfold
+            refine ⟨fun _ => hk1 h' ext vs' m' (hcfgCur.trans hcfg1') hx'.bounds hx'.lens hcl1'
+                (by rw [hfl1', hflCur]; exact Nat.le_refl _) hx'.geom hx'.inv.toSparse hm'',
+              fun _ => hJs3 () m' ⟨h', vs', hcfgCur.trans hcfg1', hcv1'.trans hcvCur,
+                hfl1'.trans hflCur, hx', hm''⟩⟩
+        · intro Js2 hJs2
+          t_wp_unfold
+          refine ⟨fun hc3 => ?_, fun _ => hJs2 false mTmp ⟨hxTmp, hmTmp⟩⟩
+          have hK3 : outK = 3 := by
+            rw [hOutK32] at hc3
+            have htn := congrArg BitVec.toNat hc3
+            rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : outK < 2 ^ 32)] at htn
+            exact htn
+          have hmv : hCur.max_vars.toNat = h.max_vars.toNat :=
+            congrArg BitVec.toNat (congrArg FullHdrCfg.max_vars hcfgCur)
+          have hTake3 : 3 ≤ vsTmp.tmp_lits.length := by
+            change 3 ≤ tmp'.length; rw [hTmpLen', hmv, ← hTmpLenS]; have := hTakeS; omega
+          have hTmpGe : outK ≤ tmp'.length := by rw [hTmpLen', hmv, ← hTmpLenS]; exact hTakeS
+          have hla : vsTmp.tmp_lits[0].toNat < 2 * hCur.cur_vars.toNat := by
+            have h0len : 0 < tmp'.length := by omega
+            have h0take : 0 < (List.take outK tmp').length := by
+              rw [List.length_take, Nat.min_eq_left hTmpGe]; omega
+            have hMem0 : tmp'[0] ∈ List.take outK tmp' := by simpa using List.getElem_mem h0take
+            have h0mem : tmp'[0].toNat ∈ List.map BitVec.toNat (List.take outK tmp') :=
+              List.mem_map.mpr ⟨tmp'[0], hMem0, rfl⟩
+            rw [hTmpMap] at h0mem
+            have := xorMaskClause_lits_lt hVars _ h0mem
+            change tmp'[0].toNat < _; rw [hcvCur]; exact this
+          have hmCarved : (array (t := i32) hCur.tmp_lits vsTmp.tmp_lits ⋆
+              (Eq (hCur.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+                ArrSet hCur (preprocessArrs.erase .tmp_lits) vsTmp ⋆
+                swpSchedRegion hCur ⋆ wasmMemBytes memBase wmem ⋆ R)) mTmp := by
+            have hmTmp' := hmTmp; rw [searchPrepMem_carve_tmp] at hmTmp'; framecalc using hmTmp'
+          refine ⟨vsTmp.tmp_lits[0],
+            (by rw [show BitVec.signExtend 64 0 * 4 = BitVec.ofNat 64 (i32.bytes * 0) from rfl]
+                exact loadVal_array (by decide) (by omega) hmCarved),
+            vsTmp.tmp_lits[1],
+            (by rw [show BitVec.signExtend 64 1 * 4 = BitVec.ofNat 64 (i32.bytes * 1) from rfl]
+                exact loadVal_array (by decide) (by omega) hmCarved),
+            vsTmp.tmp_lits[2],
+            (by rw [show BitVec.signExtend 64 2 * 4 = BitVec.ofNat 64 (i32.bytes * 2) from rfl]
+                exact loadVal_array (by decide) (by omega) hmCarved), ?_⟩
+          refine wp_call_of_spec _ _
+            (prep_hasTernary_call_wp hHasTern hxTmp
+              (a := vsTmp.tmp_lits[0]) (b := vsTmp.tmp_lits[1]) (cl := vsTmp.tmp_lits[2]) hla
+              (R := wasmMemBytes memBase wmem ⋆ R) (sep_cast hmTmp (by ac_rfl)) ?_)
+          intro ok
+          t_wp_unfold
+          exact hJs2 ok mTmp ⟨hxTmp, hmTmp⟩
+    · exact hJ hCur vsCur mCur hcfgCur hcvCur hflCur hxCur hmCur
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
