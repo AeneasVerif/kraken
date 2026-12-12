@@ -323,12 +323,13 @@ private def okInitIR (c : Std3Config) (iI : NS) (e : Env) (ce : KEnv) (skP : Boo
       `Init.Classical].contains m) && (ce.find? n).any fun ci => !isPart ci &&
     !(ci.isUnsafe && isExtern e n) && let (op, dS) := (isOp e n ci, isStub .defn e n ci)
     !(ci.isAxiom && !op && !dS) && (!op || isTrOp iI e true n ci) && (!dS || isPureIS iI e c n)))))
-
 private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (Nat × Env × PCS))
     (cs0 : CS3) (irs : Array (Nat × Env × KEnv × Name)) : CoreM CS3 := do
   let (peC, pE?) := (pe.checked.get, ps.map (·.2.1)); let mut cs := cs0
+  let isAux : Name → Bool | .str _ s => s.startsWith "_closed_" || s.startsWith "_lam_" | _ => false
   for (i, cE, cC, o) in irs do
     let isPS := isPartialPanicSiteName% iI.contains (modOf? cE); let hC n := (cC.find? n).isSome
+    let isPI n := isInitM iI cE n || (i > 0 && isInitM iI pe n)
     let okI n := okInitIR cfg iI cE cC (isPS o) n || (i > 0 && okInitIR cfg iI pe peC (isPS o) n)
     let mut (stk, iV, cnd) : Array Name × NS × CS3 := (#[o], {}, #[]); while !stk.isEmpty do
       let f := stk.back!; stk := stk.pop; if iV.contains f then continue
@@ -336,11 +337,12 @@ private def checkIRRoots (cfg : Std3Config) (pe : Env) (iI : NS) (ps : Option (N
       | some (.fdecl _ _ _ b _) => for cal in irCalls b do
           let noAt := (cal.toString.splitOn "._at_.").length == 1
           let t? := if hC cal then some cal else match cal with
-            | .str b "_redArg" | .str b "_boxed" =>
-              if b != o && (hC b || (noAt && (privatePrefix? b).isSome)) then some b else none
-            | _ => if !noAt then none else if (privatePrefix? cal).isSome && !o.isPrefixOf cal
-              then some cal else let w := irOwn cC cal
-              if isInitM iI cE w || (i > 0 && isInitM iI pe w) then some w else none
+            | .str b "_redArg" | .str b "_boxed" => if b != o && !o.isPrefixOf b && (hC b ||
+                (noAt && (privatePrefix? b).isSome && !isPI b && !isAux b)) then some b else none
+            | _ => if !noAt || isAux cal || o.isPrefixOf cal then none else if isPI cal then
+                (if isImpureInitDecl% cal || isPanicLeaf% cal then some cal else none)
+              else if (privatePrefix? cal).isSome then some cal
+              else let w := irOwn cC cal; if isPI w then some w else none
           match t? with | some t => if !okI t then cnd := cnd.push (t, cal, `ir_baked_override)
                         | none => if !iV.contains cal then stk := stk.push cal
       | some (.extern _ _ _ _) =>
@@ -451,13 +453,11 @@ private def mkReport (r : Std3Report) (fvs : Array String) (hM hLM hLP : Bool)
            kernelError? := kE?, violations := vs }
 
 private def trustRep? (e : Env) : CoreM (Option Std3Report) := do
-  let t := e.header.trustLevel
   let err? := if debug.skipKernelTC.get (← getOptions) then some "debug.skipKernelTC enabled" else
-    if ![0, 1024, 1025].contains t then some s!"unexpected trustLevel ({t})" else none
+    if ![0, 1024, 1025].contains e.header.trustLevel then some s!"unexpected trustLevel" else none
   return err?.map fun s => { kernelError? := some s, violations := #[s!"kernel trust failed: {s}"] }
 private def chkRep (l : String) (r : Std3Report) : CoreM Unit :=
   unless r.isOk do throwError "{r.formatErrors l}"
-
 private def auditExprCore (h : Expr) (e? : Option Expr := none) (cfg : Std3Config := {})
     (vI : Vis := {}) : MetaM SRes := do
   let pe := (← getEnv).setExporting false; if let some r ← trustRep? pe then return (r, #[])
@@ -467,12 +467,10 @@ private def auditExprCore (h : Expr) (e? : Option Expr := none) (cfg : Std3Confi
   let anyF f := f h || eT?.any f || e?.any f
   let (hM, hLM, hLP) := (anyF (·.hasMVar), anyF (·.hasLevelMVar), anyF (·.hasLevelParam))
   let (kT?, kE?) ← if fv.isEmpty && !(hM || hLM || hLP) then chkKVal pe h e? else pure (none, none)
-  let rts := #[eT?, kT?, e?].foldl (· ++ ·.elim #[] Expr.getUsedConstants) h.getUsedConstants
-  let (sc, nI) ← scanClosure rts cfg vI
+  let r := #[eT?, kT?, e?].foldl (· ++ ·.elim #[] Expr.getUsedConstants) h.getUsedConstants
+  let (sc, nI) ← scanClosure r cfg vI
   return (mkReport sc fv hM hLM (hLP || kT?.any (·.hasLevelParam)) (kE? <|> sc.kernelError?), nI)
-
-def auditExprStd3 (h : Expr) (e? : Option Expr := none) (c : Std3Config := {}) :=
-  (·.1) <$> auditExprCore h e? c
+def auditExprStd3 (h : Expr) (e? := none) (c : Std3Config := {}) := (·.1) <$> auditExprCore h e? c
 def ensureStd3Closed (h : Expr) (c : Std3Config := {}) : MetaM Unit := do
   chkRep "expression" (← auditExprStd3 h none c)
 def ensureStd3ClosedOfType (h e : Expr) (c : Std3Config := {}) : MetaM Unit := do
@@ -496,20 +494,18 @@ structure Std3Session where private mk ::
   private cfg : Std3Config := {}
   private stamp : Option ImportStamp := none
   private seen : Vis := {} deriving Inhabited
-
 def ensureStd3ClosedOfTypeIn (s : Std3Session) (h e : Expr) (c : Std3Config := {}) :
     MetaM Std3Session := do
   let k? ← importStamp? (← getEnv)
   let ini ← if !s.seen.isEmpty && s.cfg == c && s.stamp == k? then pure s.seen else updImp k? c
   let (rep, add) ← auditExprCore h (some e) c ini; chkRep "typed expression" rep
-  let ik'? ← if k?.isSome then importStamp? (← getEnv) else pure none
-  let sn ← if add.isEmpty && ik'? == k? then pure ini else updImp ik'? c add
-  return { cfg := c, stamp := ik'?, seen := if ik'?.isSome then sn else {} }
-
+  let j? ← if k?.isSome then importStamp? (← getEnv) else pure none
+  let sn ← if add.isEmpty && j? == k? then pure ini else updImp j? c add
+  return { cfg := c, stamp := j?, seen := if j?.isSome then sn else {} }
 private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : Vis := {}) : CoreM SRes := do
   let pe := (← getEnv).setExporting false; if let some r ← trustRep? pe then return (r, #[])
-  let some ci := pe.checked.get.find? d |
-    return ({ missingDecls := #[d], violations := #[s!"unknown declaration: {d}"] }, #[])
+  let some ci := pe.checked.get.find? d | return (
+    { missingDecls := #[d], violations := #[s!"unknown declaration: {d}"] }, #[])
   let has f := f ci.type || (ci.value? (allowOpaque := true)).any f
   let (hF, hM, hLM, hLP) := (has (·.hasFVar), has (·.hasMVar), has (·.hasLevelMVar),
     has (hasULP ci.levelParams))
@@ -522,8 +518,7 @@ private def auditDeclCore (d : Name) (c : Std3Config := {}) (vI : Vis := {}) : C
 def auditDeclStd3 (d : Name) (c : Std3Config := {}) := (·.1) <$> auditDeclCore d c
 def checkDeclStd3 (d : Name) (c : Std3Config := {}) : CoreM Unit := do
   let ik? ← importStamp? (← getEnv); let (r, add) ← auditDeclCore d c (← updImp ik? c)
-  chkRep s!"declaration `{d}`" r
-  if !add.isEmpty && ik?.isSome then discard <| updImp (← importStamp? (← getEnv)) c add
+  chkRep s!"declaration `{d}`" r; if !add.isEmpty && ik?.isSome then discard <| updImp ik? c add
 
 end
 end LeanQbe.T.Native.Std3Guard
