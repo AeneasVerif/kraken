@@ -18,7 +18,7 @@ meta import LeanQbe.T.Amd64.AsmV2.Sound
 meta import LeanQbe.T.Amd64.AsmV2.CodeImageBridge
 meta import LeanQbe.T.Amd64.AsmV2.CodeBlobCertBridge
 meta import LeanQbe.T.Asm.Elf64
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.Examples.Bitblast.Src.Split
 meta import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 meta import LeanQbe.T.Examples.LratBytes
@@ -39,7 +39,7 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 3. Verbatim Intel XED `292`-block containment check against
    `third_party/xed-v2026.08.23/dgen/all-dec-instructions.txt`.
 4. Differential disassembly via `objdump -d` and `llvm-objdump -d` across the full op suite and
-   compiled corpus (`KissatPlain`, `Bitblast+ARiSCA`, `ArrayDemo C0`, `LratBytes`).
+   compiled corpus (`KissatSrc`, `Bitblast+ARiSCA`, `ArrayDemo C0`, `LratBytes`).
 -/
 
 set_option autoImplicit false
@@ -750,7 +750,7 @@ run_meta do
   checkVerbatimXedBlocks
   checkCodeBlobRoundtripAndRelax
   let (uDirs, uBytes, uInsns) ← checkObjdumpParity "allOps" allOpsTestProg (some "entry_fn") true
-  let kProg ← compileCorpus "kissat" LeanQbe.T.Examples.Kissat.Plain.plainModule
+  let kProg ← compileCorpus "kissat" LeanQbeTest.T.KissatSrcCorpusCommon.srcClosedModule
   let bProg ← compileCorpus "bitblast"
     LeanQbe.T.Examples.Bitblast.Src.Split.bbCoreModule
   let aProg ← compileCorpus "arrayDemo" LeanQbe.T.LeanLCNF.arrayDemoLinkedMod

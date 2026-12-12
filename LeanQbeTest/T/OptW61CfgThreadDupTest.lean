@@ -14,7 +14,8 @@ meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
+meta import LeanQbe.T.Examples.Kissat.Src.Deduce
 
 /-!
 # Wave 6.1-A Activation & Soundness Tests (`OPT-1` `CondThreadOpt` + `OPT-4` `TailDup` Latch)
@@ -29,9 +30,9 @@ Verifies:
 2. `OPT-4` / `OPT-14` `TailDup` tiny `.jnz` loop-latch duplication (`allowJnzLatch := true`,
    `maxLatchInstrs := 1`, `maxLatchPreds := 8` default vs `false`, plus negative bounds).
 3. Formal `Wf`, `Func.spec`, and `callsOk` soundness + `#print axioms` (`≤ std3`).
-4. `Kissat.Plain` activation `#guard`s on `plain_prop_lit` (`LegalTarget.x64`,
+4. `Kissat.Src` activation `#guard`s on `kissat_dense_propagate_literal` (`LegalTarget.x64`,
    `LegalTarget.aarch64`, and `x64Target` instruction/spill-store bounds) and
-   `plain_analyze_rsn`.
+   `kissat_analyze_reason`.
 -/
 
 set_option autoImplicit false
@@ -418,15 +419,15 @@ theorem tinyJnzLatchLoop_td_wf :
     (Func.tailDup tinyJnzLatchLoop { maxLatchInstrs := 2 }).Wf :=
   Func.tailDup_wf tinyJnzLatchLoop_wf { maxLatchInstrs := 2 }
 
-/-! ## 4. `Kissat.Plain` Activation `#guard`s (`plain_prop_lit`, `plain_analyze_rsn`) -/
+/-! ## 4. `Kissat.Src` Activation `#guard`s (`kissat_dense_propagate_literal`,
+`kissat_analyze_reason`) -/
 
-meta def plainTargetFns : List Fn :=
-  let m := LeanQbe.T.Examples.Kissat.Plain.plainModule
-  (m.optInlinePolicy {}).fns.filter
-    fun f => ["plain_prop_lit", "plain_analyze_rsn"].contains f.name
+meta def kissatTargetFns : List Fn :=
+  [ LeanQbe.T.Examples.Kissat.Src.Dense.kissat_dense_propagate_literal
+  , LeanQbe.T.Examples.Kissat.Src.Deduce.kissat_analyze_reason ]
 
-meta def findPlainFn? (nm : String) : Option Fn :=
-  plainTargetFns.find? (·.name == nm)
+meta def findKissatFn? (nm : String) : Option Fn :=
+  kissatTargetFns.find? (·.name == nm)
 
 meta def flatCompileX64Lines (f : Fn) : Except String (List String) := do
   let dirs ← Driver.compileFnFlat x64Isa x64LegalTarget f
@@ -448,31 +449,29 @@ meta def midCheckIr (lt : LegalTarget) (f : Fn) : Bool × Nat × Nat :=
   let mf := midStageFlat lt ef
   (mf.wfCheck, tflatSize mf.body, countJnz mf.body)
 
-#guard match findPlainFn? "plain_prop_lit" with
+#guard match findKissatFn? "kissat_dense_propagate_literal" with
   | some f =>
     let (okX, nodesX, jnzX) := midCheckIr LegalTarget.x64 f
     let (okA, nodesA, jnzA) := midCheckIr LegalTarget.aarch64 f
-    -- `OPT-14` tight + `WAVE9-KISSAT-1` + `INL-2` places `plain_prop_lit` at
-    -- `irX=(375,46)`, `irA=(373,46)`, `x64Ins=330`, `spSt=21`.
     match flatCompileX64Lines f with
     | .ok lines =>
-      okX && okA && nodesX ≤ 375 && jnzX ≤ 46 && nodesA ≤ 373 && jnzA ≤ 46 &&
-        countX64Insns lines ≤ 330 && countX64SpSt lines ≤ 21
+      okX && okA && nodesX ≤ 260 && jnzX ≤ 35 && nodesA ≤ 260 && jnzA ≤ 35 &&
+        countX64Insns lines ≤ 180 && countX64SpSt lines ≤ 10
     | .error _ => false
   | none => false
 
-#guard match findPlainFn? "plain_analyze_rsn" with
+#guard match findKissatFn? "kissat_analyze_reason" with
   | some f =>
     let (okX, _, _) := midCheckIr LegalTarget.x64 f
     let (okA, _, _) := midCheckIr LegalTarget.aarch64 f
     match flatCompileX64Lines f with
-    | .ok lines => okX && okA && countX64Insns lines ≤ 90
+    | .ok lines => okX && okA && countX64Insns lines ≤ 195
     | .error _ => false
   | none => false
 
 #eval show IO Unit from do
-  for nm in ["plain_prop_lit", "plain_analyze_rsn"] do
-    if let some f := findPlainFn? nm then
+  for nm in ["kissat_dense_propagate_literal", "kissat_analyze_reason"] do
+    if let some f := findKissatFn? nm then
       let (_, nX, jX) := midCheckIr LegalTarget.x64 f
       let (_, nA, jA) := midCheckIr LegalTarget.aarch64 f
       let lines ← IO.ofExcept (flatCompileX64Lines f)

@@ -4,7 +4,13 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Driver
 import LeanQbe.T.MainInline
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Examples.Kissat.Src.Limits
+import LeanQbe.T.Examples.Kissat.Src.Backtrack
+import LeanQbe.T.Examples.Kissat.Src.Bump
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Restart
+import LeanQbe.T.Examples.Kissat.Src.Dense
+import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
 import LeanQbe.T.Native.Std3Guard
@@ -12,7 +18,13 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.MainInline
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Kissat.Src.Limits
+meta import LeanQbe.T.Examples.Kissat.Src.Backtrack
+meta import LeanQbe.T.Examples.Kissat.Src.Bump
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Restart
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
+meta import LeanQbe.T.Examples.Kissat.Src.Walk
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.RegaTestKit
 meta import Kraken.AArch64.Print
@@ -33,7 +45,7 @@ Wave 6.2-A `GprIsa` hooks switched off (`armIsaNoOpt710`):
   propagation elide redundant `UBFM #0, #7`/`#15`/`#31` and `ORR w, wzr, w`.
 * **`OPT-10b`**: `load i64` -> `trunc 64 32` narrows to single `LDR w` without narrow copy/mask.
 * **`OPT-10c`**: dead-low `umulw`/`smulw` emits single `UMULH`/`SMULH`.
-* Real `Kissat.Plain` hot functions emit strictly fewer instructions with Wave 6.2-A on.
+* Real `Kissat.Src` hot functions emit strictly fewer instructions with Wave 6.2-A on.
 -/
 
 set_option autoImplicit false
@@ -257,13 +269,19 @@ def mulHiSignedFn : Fn :=
 #guard insnCount (armCode [mulHiUnsignedFn]) < insnCount (armCodeOff [mulHiUnsignedFn])
 #guard insnCount (armCode [mulHiSignedFn]) < insnCount (armCodeOff [mulHiSignedFn])
 
-/-! ## 8. Real `Kissat.Plain` Hot-Function Activation -/
+/-! ## 8. Real `Kissat.Src` Hot-Function Activation -/
 
-meta def plainPolFns : List Fn :=
-  (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
+meta def kissatHotFns : List Fn :=
+  [ Examples.Kissat.Src.Limits.kissat_ilog10
+  , Examples.Kissat.Src.Backtrack.kissat_assign_at_level
+  , Examples.Kissat.Src.Bump.kissat_move_to_front
+  , Examples.Kissat.Src.Internal.kissat_zero_tables_part1
+  , Examples.Kissat.Src.Restart.kissat_switch_search_mode
+  , Examples.Kissat.Src.Dense.kissat_dense_propagate_literal
+  , Examples.Kissat.Src.Walk.kissat_rephase ]
 
 meta def hotPair (nm : Sym) : Nat × Nat :=
-  match plainPolFns.find? (·.name == nm) with
+  match kissatHotFns.find? (·.name == nm) with
   | some f =>
     (okInsns (Driver.compileFnFlat armIsa armLegalTarget f),
       okInsns (Driver.compileFnFlat armIsaNoOpt710 armLegalTarget f))
@@ -273,16 +291,14 @@ meta def hotWins (nm : Sym) : Bool :=
   let (on, off) := hotPair nm
   0 < on && on < off
 
-#guard hotWins "plain_watch_push"
-#guard hotWins "plain_prop_lit"
-#guard hotWins "plain_sweep"
-#guard hotWins "plain_shrink_blk"
-#guard hotWins "plain_rephase"
-#guard hotWins "plain_ema_update"
-#guard hotWins "plain_init_state"
-#guard hotWins "plain_reduce"
--- `OPT-14` tight duplicates 1-insn `.jnz` loop latches in `plain_sweep` (`613` insns).
-#guard (hotPair "plain_sweep").1 <= 613
+#guard hotWins "kissat_ilog10"
+#guard hotWins "kissat_assign_at_level"
+#guard hotWins "kissat_move_to_front"
+#guard hotWins "kissat_zero_tables_part1"
+#guard hotWins "kissat_switch_search_mode"
+#guard hotWins "kissat_dense_propagate_literal"
+#guard hotWins "kissat_rephase"
+#guard (hotPair "kissat_rephase").1 <= 175
 
 /-! ## 8b. Arm64 `MADD` / `MSUB` Fusion (`armMulAdd`) & Cross-Reg `UXTB` Elision -/
 

@@ -10,7 +10,7 @@ import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselPair
@@ -19,7 +19,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.IselPairLemmas6
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
@@ -731,7 +731,9 @@ meta def pairAscIdxStoreFn : Fn :=
 private meta def armIsaUnpaired : Isa := { armIsa with postPair? := some armLayoutDirs }
 
 run_meta do
-  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [pairStructFn, pairLoadFn]
+  let core22 := Examples.Kissat.Src.Dimacs.fns ++ Examples.Kissat.Src.Arena.fns ++
+    Examples.Kissat.Src.Heap.fns ++ Examples.Kissat.Src.Backtrack.fns
+  let fns := core22 ++ [pairStructFn, pairLoadFn]
   let orig := armCodeWith armIsaUnpaired fns
   let paired := armCode fns
   if paired != pairDirs orig then
@@ -762,7 +764,7 @@ run_meta do
   let globals := fns.map (·.name)
   let lm ← match lowerDirectives globals paired false true with
     | .ok o => pure o
-    | .error e => throwError "lowerDirectives failed on paired Plain1+pairStruct: {e}"
+    | .error e => throwError "lowerDirectives failed on paired KissatSrc+pairStruct: {e}"
   let text := lm.blob.bytes
   let mut off := 0
   while off < lm.blob.codeEnd do

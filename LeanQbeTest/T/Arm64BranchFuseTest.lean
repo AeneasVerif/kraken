@@ -4,7 +4,7 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
@@ -13,7 +13,7 @@ meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -22,7 +22,7 @@ meta import LeanQbeTest.T.Arm64DirPreds
 # AArch64 `CBZ`/`CBNZ` & `TBZ`/`TBNZ` Branch Fusion Tests
 
 Verifies compare-against-zero and single-bit test branch fusion through
-`armGpr`, `armTarget`, `Rega.lowerFn`, `Kissat.Plain1`, and `Arm64.LratBytes`.
+`armGpr`, `armTarget`, `Rega.lowerFn`, `Kissat.Src` core, and `Arm64.LratBytes`.
 -/
 
 set_option autoImplicit false
@@ -230,13 +230,17 @@ meta def cmpZeroReuseFn : Fn :=
 
 #guard armChk [cmpZeroReuseFn]
 
-/-! ## 3. `Kissat.Plain1` & `LratBytes` fusion counts -/
+/-! ## 3. `Kissat.Src` core & `LratBytes` fusion counts -/
 
-#guard armChk Examples.Kissat.Plain.plain1Module.fns
-#guard countDirs (fun d => isCbzDir d || isCbnzDir d)
-  (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
-#guard countDirs (fun d => isTbzDir d || isTbnzDir d)
-  (armCode Examples.Kissat.Plain.plain1Module.fns) ≥ 1
+meta def kissatFuseFns : List Fn :=
+  Examples.Kissat.Src.Dimacs.fns ++ Examples.Kissat.Src.Arena.fns ++
+    Examples.Kissat.Src.Heap.fns ++ Examples.Kissat.Src.Backtrack.fns
+
+meta def kissatFuseCode : List Directive := armCode kissatFuseFns
+
+#guard armChk kissatFuseFns
+#guard countDirs (fun d => isCbzDir d || isCbnzDir d) kissatFuseCode ≥ 1
+#guard countDirs (fun d => isTbzDir d || isTbnzDir d) kissatFuseCode ≥ 1
 
 #guard armChk Examples.LratBytes.lratBytesFns
 #guard countDirs (fun d => isCbzDir d || isCbnzDir d)

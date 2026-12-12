@@ -7,19 +7,19 @@ module
 public import LeanQbe.T.TailDupLemmas
 public import LeanQbe.T.Spill
 public import LeanQbe.T.Main
-public import LeanQbe.T.Examples.Kissat.Plain
+public import LeanQbeTest.T.KissatSrcCorpusCommon
 public import LeanQbeTest.T.RegaTestKit
 meta import LeanQbe.T.TailDup
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.Main
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.RegaTestKit
 
 /-!
 # Shared Arch-Free `TailDup` Fixtures & `Isa` Lowering Harness (`TailDupDualCommon`)
 
 Architecture-neutral (`0` Amd64/Arm64/Kraken imports) `ar_mcmp(...) == 0` compare-join fixture,
-`Kissat.Plain` sample set, and generic `Isa` `Rega.lowerFn` + `checkAndBoundMid` helpers shared by
+`Kissat.Src` sample set, and generic `Isa` `Rega.lowerFn` + `checkAndBoundMid` helpers shared by
 `TailDupX64Test` and `TailDupArm64Test`.
 -/
 
@@ -31,7 +31,7 @@ namespace LeanQbeTest.T.TailDupDualCommon
 
 open LeanQbe.T
 open LeanQbeTest.T.RegaTestKit
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-- Loop-backed `ar_mcmp(...) == 0` compare-join fixture for `TailDup` codegen checks. -/
 @[expose] def tdMcmpCnegFn (name : Sym) : Fn :=
@@ -91,10 +91,10 @@ meta def codeOfLegIsa (isa : Isa) (f : Fn) : List isa.Directive :=
   | .error _ => []
 
 meta def fidSampleNames : List String :=
-  ["kissat_skip_ws1", "plain_clear_marks", "plain_sort_tmp"]
+  ["kissat_skip_ws1", "kissat_reset_analyzed", "kissat_bubble_down"]
 
 meta def fidSampleFns : List Fn :=
-  plainFns.filter fun f => fidSampleNames.contains f.name
+  srcCorpusFns.filter fun f => fidSampleNames.contains f.name
 
 meta def lowersIsa (isa : Isa) (f : Fn) : Bool :=
   (Rega.lowerFn isa (Spill.hints isa f) f.ext f).isOk

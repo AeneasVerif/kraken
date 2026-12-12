@@ -7,13 +7,13 @@ import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.OptFlatLoop
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -36,7 +36,7 @@ native `TFlat` (`LeanQbe.T.OptFlatLoop`):
 4. Negative & adversarial validator guards: top-level `.store` blocked, mid-header
    `.store` truncates header (`hdrTests = 0`), `> maxJoinHdrTests` capped at `6`,
    and malformed `.groupRotJoin` (`maskSubset` violation) rejected cleanly.
-5. Real-corpus `LratBytes` / `Kissat.Plain` sanity and `#assert_std3`.
+5. Real-corpus `LratBytes` / `Kissat.Src` sanity and `#assert_std3`.
 -/
 
 set_option autoImplicit false
@@ -48,7 +48,7 @@ namespace LeanQbeTest.T.LoopRotateJoinTest
 open LeanQbe.T
 open LeanQbe.T.LoopRotate
 open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 mutual
 private def firstJoinInfo? :
@@ -173,7 +173,7 @@ theorem andScanJoinInline_src_spec (Γ : Env) (base x : BitVec 64)
       | zero =>
         have hirr : BitVec.slt 0#64 0#64 = false := by decide
         simp only [show (0 : BitVec 64) = 0#64 from rfl, hirr,
-          Bool.false_eq_true, ↓reduceIte]
+          Bool.false_eq_true]
         constructor
         · intro h; cases h
         · intro _
@@ -407,7 +407,7 @@ theorem partialJoinAndLoop_src_spec (Γ : Env) (bound acc0 : BitVec 64)
       | zero =>
         have hirr : BitVec.slt 0#64 0#64 = false := by decide
         simp only [show (0 : BitVec 64) = 0#64 from rfl, hirr,
-          Bool.false_eq_true, ↓reduceIte]
+          Bool.false_eq_true]
         constructor
         · intro h; cases h
         · intro _
@@ -652,7 +652,7 @@ theorem andChainDirectLoop_src_spec (Γ : Env) (base x : BitVec 64)
     cases j with
     | zero =>
       have hirr : BitVec.slt 0#64 0#64 = false := by decide
-      simp only [show (0 : BitVec 64) = 0#64 from rfl, hirr, Bool.false_eq_true, ↓reduceIte]
+      simp only [show (0 : BitVec 64) = 0#64 from rfl, hirr, Bool.false_eq_true]
       constructor
       · intro h; cases h
       · intro _
@@ -765,7 +765,7 @@ theorem multiBlockSingleLatch_flat_denote_eq :
 #guard lratBytesFns.all fun fn =>
   (OptFlatLoop.loopRotateFlat fn.as
     (reifyFunc (Func.earlyCore fn.body))).wfCheck (pushTypes fn.as []) []
-#guard plainFns.all fun fn =>
+#guard srcCorpusFns.all fun fn =>
   (OptFlatLoop.loopRotateFlat fn.as
     (reifyFunc (Func.earlyCore fn.body))).wfCheck (pushTypes fn.as []) []
 

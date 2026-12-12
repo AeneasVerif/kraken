@@ -3,7 +3,8 @@ module
 import LeanQbe.T.Amd64.Targ
 import LeanQbe.T.Amd64.PrintATTAlign
 import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
+import LeanQbe.T.Examples.Kissat.Src.Internal
 import LeanQbe.T.MainInline
 import LeanQbe.T.Spill
 import LeanQbe.T.SpillCoalesce
@@ -12,7 +13,8 @@ import LeanQbeTest.T.RegaTestKit
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.PrintATTAlign
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
 meta import LeanQbe.T.MainInline
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.SpillCoalesce
@@ -33,7 +35,7 @@ Tests the untrusted `Spill.Cfg` extensions and `SpillCoalesce` passes on x86-64 
 - `D4` (`dfKeep := false` default; unit-tested with `true`): avoids clobbering deferred-store
   cache registers in `allocDefs` under opt-in (`dfKeepFn`).
 - `D5` (`joinCoal := true`): unit-tests `addJumpAffAnti` (both non-latch and latch paths),
-  `swapColorsArr` pairwise recoloring (respecting `armEv`/`zext` invariants), and `Kissat.Plain`
+  `swapColorsArr` pairwise recoloring (respecting `armEv`/`zext` invariants), and `Kissat.Src`
   non-regression / byte-scan replacement elimination.
 -/
 
@@ -236,7 +238,7 @@ meta def dfKeepFn : Fn :=
   gprOf (hSwapped.getD 0 .none) == some 1 && gprOf (hSwapped.getD 1 .none) == some 0 &&
   gprOf (hPinned.getD 0 .none) == some 0 && gprOf (hPinned.getD 1 .none) == some 1
 
-/-! ## Replacement-Scan & `Kissat.Plain` Real-Benchmark Guards -/
+/-! ## Replacement-Scan & `Kissat.Src` Real-Benchmark Guards -/
 
 /-- Self-contained byte replacement-scan loop (`cmpb $0, ...; jb`) whose limit is spilled before
 the loop under `baseOracleCfg`, exercising `replLoopCmpRspCount` (`1 -> 0` under `loopRegIn`). -/
@@ -287,8 +289,10 @@ meta def replLoopCmpRspCount (asm : String) : Nat :=
       n + (ins.filter fun s => s.startsWith "cmp" && s.contains "(%rsp)").length
     else n) 0
 
-meta def plainPolMidFn? (nm : String) : Option Fn :=
-  let raw? := ((Examples.Kissat.Plain.plainModule).optInlinePolicy {}).fns.find? (·.name == nm)
+meta def kissatPolMidFn? (nm : String) : Option Fn :=
+  let cands := (LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusModule.optInlinePolicy {}).fns ++
+    [Examples.Kissat.Src.Internal.kissat_zero_tables_part1]
+  let raw? := cands.find? (·.name == nm)
   raw?.map fun raw => Fn.midFromEarly x64LegalTarget (Driver.matFn raw.earlyOpt)
 
 #guard
@@ -299,9 +303,9 @@ meta def plainPolMidFn? (nm : String) : Option Fn :=
   | _, _ => false
 
 #guard
-  ["plain_backtrack", "plain_zero_tables", "plain_prop_lit", "plain_sweep",
-   "plain_reduce"].all fun nm =>
-    match plainPolMidFn? nm with
+  ["kissat_backtrack", "kissat_zero_tables_part1", "kissat_push_watch_impl",
+   "kissat_analyze_reason", "kissat_reduce_purge"].all fun nm =>
+    match kissatPolMidFn? nm with
     | none => false
     | some fm =>
       match lowerAsm? baseOracleCfg fm, lowerAsm? {} fm with

@@ -1,17 +1,13 @@
 module
 
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.Examples.Kissat.Plain
-import LeanQbe.T.Examples.Kissat.Plain1
-import LeanQbe.T.Examples.Kissat.PlainLemmas
+import LeanQbe.T.Examples.Kissat.Src.Limits
 import LeanQbe.T.Examples.Kissat.Src.Full
 import Kraken.Mem
 import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Examples.Kissat.Plain
-meta import LeanQbe.T.Examples.Kissat.Plain1
-meta import LeanQbe.T.Examples.Kissat.PlainLemmas
+meta import LeanQbe.T.Examples.Kissat.Src.Limits
 meta import LeanQbe.T.Examples.Kissat.Src.Full
 
 /-!
@@ -19,9 +15,10 @@ meta import LeanQbe.T.Examples.Kissat.Src.Full
 
 This module validates the verified, fuel-indexed Lean executable interpreter for Kissat IL
 (`LeanQbe.T.FlatInterp`):
-1. Compile-time `#guard` execution checks on mathematical routines (`plain_isqrt`, `plain_ilog10`),
-2. Compile-time `#guard` execution checks on end-to-end SAT / UNSAT DIMACS payloads across
-   `Plain` (59 fns) and `Src.Full.kissatModule` (454 fns),
+1. Compile-time `#guard` execution checks on mathematical routines (`kissat_isqrt`,
+   `kissat_ilog10`),
+2. Compile-time `#guard` execution checks on end-to-end SAT / UNSAT / OOM DIMACS payloads across
+   `Src.Full.kissatModule` (`418` fns),
 3. Standalone audit restatements of all headline interpreter soundness theorems (`interpFlat_sound`,
    `interpModule_sound`, `interpModule_not_ub`, `interpModule_ok_witness`, `ModuleOk.env_sound`),
 4. `#print axioms` assertions verifying that the entire semantic and operational verification
@@ -37,9 +34,7 @@ namespace LeanQbe.T.InterpKissatTest
 
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
-open LeanQbe.T.Examples.Kissat.Plain
 open LeanQbe.T.Examples.Kissat.Src.Full
-open Kraken
 
 /-! ## 1. Headline Soundness Theorems Audit -/
 
@@ -123,44 +118,27 @@ theorem audit_moduleOk_env_sound :
 
 /-! ## 2. Executable Smoke Tests: Arithmetic & Control Flow -/
 
-#guard match interpFunc plainModule 1000 Plain.plain_isqrt_body (100#64, ()) default with
+#guard match interpFunc Src.Full.kissatModule 1000 Src.Limits.kissat_isqrt_body
+    (100#64, ()) default with
   | .ok (r, ()) _ => r == 10#64
   | _ => false
 
-#guard match interpFunc plainModule 1000 Plain.plain_isqrt_body (1000000#64, ()) default with
+#guard match interpFunc Src.Full.kissatModule 1000 Src.Limits.kissat_isqrt_body
+    (1000000#64, ()) default with
   | .ok (r, ()) _ => r == 1000#64
   | _ => false
 
-#guard match interpFunc plainModule 1000 Plain.plain_ilog10_body (1000#64, ()) default with
-  | .ok (r, ()) _ => r == 4#64
-  | _ => false
-
-#guard match interpFunc plainModule 1000 Plain.plain_ilog10_body (999#64, ()) default with
+#guard match interpFunc Src.Full.kissatModule 1000 Src.Limits.kissat_ilog10_body
+    (1000#64, ()) default with
   | .ok (r, ()) _ => r == 3#64
   | _ => false
 
-/-! ## 3. Executable Smoke Tests: Plain Kissat SAT / UNSAT Execution -/
-
-private def testPlainUnsat : Bool :=
-  let mUnsat : Mem 64 := (plainPayload plainNvUnsatBytes).At plainNvCnfPtr
-  let argsUnsat := (plainNvCnfPtr, BitVec.ofNat 64 plainNvUnsatBytes.length,
-                    plainNvWorkPtr plainNvUnsatBytes, 2048#64, 16#64, ())
-  match interpFunc plainModule 200000 Plain.kissat_solve_bytes_body argsUnsat mUnsat with
-  | .ok (r, ()) _ => r == 20#64
+#guard match interpFunc Src.Full.kissatModule 1000 Src.Limits.kissat_ilog10_body
+    (999#64, ()) default with
+  | .ok (r, ()) _ => r == 2#64
   | _ => false
 
-private def testPlainSat : Bool :=
-  let mSat : Mem 64 := (plainPayload plainNvSatBytes).At plainNvCnfPtr
-  let argsSat := (plainNvCnfPtr, BitVec.ofNat 64 plainNvSatBytes.length,
-                  plainNvWorkPtr plainNvSatBytes, 2048#64, 16#64, ())
-  match interpFunc plainModule 200000 Plain.kissat_solve_bytes_body argsSat mSat with
-  | .ok (r, ()) _ => r == 10#64
-  | _ => false
-
-#guard testPlainUnsat
-#guard testPlainSat
-
-/-! ## 4. Executable Smoke Tests: `Src.Full.kissatModule` (454 fns) UNSAT / SAT Execution -/
+/-! ## 3. Executable Smoke Tests: `Src.Full.kissatModule` (`418` fns) UNSAT / SAT / OOM -/
 
 private def srcFullCnfPtr : BitVec 64 := 0x1000#64
 private def srcFullWorkLen : Nat := 8192
@@ -173,16 +151,19 @@ private def srcFullUnsatBytes : List UInt8 :=
 private def srcFullSatBytes : List UInt8 :=
   [112, 32, 99, 110, 102, 32, 50, 32, 49, 10, 49, 32, 50, 32, 48, 10]
 
-private def runSrcFull (cnfBytes : List UInt8) : Option (BitVec 64) :=
-  let m : Mem 64 := (cnfBytes ++ List.replicate srcFullWorkLen 0).At srcFullCnfPtr
+private def runSrcFullWithWork (workLen : Nat) (cnfBytes : List UInt8) : Option (BitVec 64) :=
+  let m : Mem 64 := (cnfBytes ++ List.replicate workLen 0).At srcFullCnfPtr
   let workPtr := srcFullCnfPtr + BitVec.ofNat 64 cnfBytes.length
   let args : Tup Val [i64, i64, i64, i64, i64] :=
     (srcFullCnfPtr, BitVec.ofNat 64 cnfBytes.length,
-     workPtr, BitVec.ofNat 64 srcFullWorkLen, 16#64, ())
+     workPtr, BitVec.ofNat 64 workLen, 16#64, ())
   match interpModule Src.Full.kissatModule 300000 "kissat_solve_bytes"
       [i64, i64, i64, i64, i64] [i64] args m with
   | .ok (r, ()) _ => some r
   | _ => none
+
+private def runSrcFull (cnfBytes : List UInt8) : Option (BitVec 64) :=
+  runSrcFullWithWork srcFullWorkLen cnfBytes
 
 private def testSrcFullUnsat : Bool :=
   runSrcFull srcFullUnsatBytes == some 20#64
@@ -190,7 +171,11 @@ private def testSrcFullUnsat : Bool :=
 private def testSrcFullSat : Bool :=
   runSrcFull srcFullSatBytes == some 10#64
 
+private def testSrcFullTinyWorkReject : Bool :=
+  runSrcFullWithWork 512 srcFullUnsatBytes == some 0#64
+
 #guard testSrcFullUnsat
 #guard testSrcFullSat
+#guard testSrcFullTinyWorkReject
 
 end LeanQbe.T.InterpKissatTest

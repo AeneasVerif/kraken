@@ -12,7 +12,7 @@ import LeanQbe.T.Arm64.AsmV2.ElfLower
 import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselCore
@@ -22,7 +22,7 @@ meta import LeanQbe.T.Arm64.AsmV2.ElfLower
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
@@ -40,7 +40,7 @@ Verifies:
 8. Single-bit `armTestOpIns` (`UBFM`/`ANDS_i`) and `armTestJccIns` (`TBZ`/`TBNZ`/`CBZ`/`CBNZ`).
 9. `Arm64.AsmV2` `encodeInstr`/`decodeWord` soundness roundtrip theorems (`<= std3`) and
    end-to-end compilation + `lowerDirectives` + `decodeWord` verification on A8 stress functions
-   and Kissat `Plain1`.
+   and Kissat `Src` core.
 -/
 
 set_option autoImplicit false
@@ -455,7 +455,7 @@ run_meta do
         throwError "expected CBZ/CBNZ in a8BitBranch"
       if countDirs isTbzDir fnOut + countDirs isTbnzDir fnOut < 1 then
         throwError "expected TBZ/TBNZ in a8BitBranch"
-  let fns := Examples.Kissat.Plain.plain1Module.fns ++ stressFns
+  let fns := LeanQbeTest.T.KissatSrcCorpusCommon.srcCoreModule.fns ++ stressFns
   let compiled := armCode fns
   let globals := fns.map (·.name)
   let lm ← match lowerDirectives globals compiled false true with

@@ -1,13 +1,19 @@
 module
 
 import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Examples.Kissat.Src.Dense
+import LeanQbe.T.Examples.Kissat.Src.Reduce
+import LeanQbe.T.Examples.Kissat.Src.Internal
+import LeanQbe.T.Examples.Kissat.Src.Analyze
 import LeanQbe.T.Main
 import LeanQbe.T.Spill
 import LeanQbe.T.MainHints
 import LeanQbeTest.T.RegaTestKit
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
+meta import LeanQbe.T.Examples.Kissat.Src.Reduce
+meta import LeanQbe.T.Examples.Kissat.Src.Internal
+meta import LeanQbe.T.Examples.Kissat.Src.Analyze
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
 meta import LeanQbe.T.MainHints
@@ -18,7 +24,7 @@ meta import LeanQbeTest.T.RegaTestKit
 
 Covers the fast `Array`-backed coloring, rank-1 jump anti-affinity, single-pass sink/evict/regIn
 refinement, and `fastAddDeferHints` paths on `45+`-local multi-block loop/branch PHOAS functions
-and representative `Kissat.Plain` functions.
+and representative `Kissat.Src` functions.
 -/
 
 set_option autoImplicit false
@@ -81,11 +87,11 @@ meta def hintsStable (f : Fn) : Bool :=
 #guard (compile x64Isa x64LegalTarget [manyLocals46Fn]
   [Fn.computeHints x64Isa x64LegalTarget manyLocals46Fn]).isOk = true
 
-#guard lowersX64 Examples.Kissat.Plain.plain_prop_lit
-#guard lowersX64 Examples.Kissat.Plain.plain_sweep
-#guard lowersX64 Examples.Kissat.Plain.plain_zero_tables
-#guard lowersX64 Examples.Kissat.Plain.plain_analyze
-#guard hintsStable Examples.Kissat.Plain.plain_sweep
+#guard lowersX64 (Examples.Kissat.Src.Dense.kissat_dense_propagate_literal.legal x64LegalTarget)
+#guard lowersX64 (Examples.Kissat.Src.Reduce.kissat_reduce.legal x64LegalTarget)
+#guard lowersX64 (Examples.Kissat.Src.Internal.kissat_zero_tables_part1.legal x64LegalTarget)
+#guard lowersX64 (Examples.Kissat.Src.Analyze.kissat_analyze_core.legal x64LegalTarget)
+#guard hintsStable (Examples.Kissat.Src.Reduce.kissat_reduce.legal x64LegalTarget)
 
 end LeanQbeTest.T.SpillHintsSpeedTest
 

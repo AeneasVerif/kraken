@@ -18,7 +18,7 @@ meta import LeanQbeTest.T.TailDupDualCommon
 
 AArch64 twin of `LeanQbeTest.T.TailDupX64Test`: verifies end-to-end compilation
 (`Rega.lowerFn` + `checkCompile`) through `armTarget` for `Fn.tailDup` on loop-latch
-trampolines, multi-predecessor exit joins, 2-hop chains, and touched `Kissat.Plain`
+trampolines, multi-predecessor exit joins, 2-hop chains, and touched `Kissat.Src`
 functions, checking strict reduction in emitted Arm64 unconditional `B` branches and
 `.label` directives.
 -/
@@ -79,7 +79,7 @@ abbrev chainFn : Fn := tdChainFn "td_chain_arm64"
 #guard countDirs isLabelDir (codeOfLeg (Fn.tailDup (chainFn.legal armLegalTarget))) <
   countDirs isLabelDir (codeOfLeg (chainFn.legal armLegalTarget))
 
-/-! ## Kissat `Plain` Sample `Rega.lowerFn` Arm64 Verification -/
+/-! ## Kissat `Src` Sample `Rega.lowerFn` Arm64 Verification -/
 
 #guard fidSampleFns.length == 3
 #guard checkFidSampleIsa armIsa armLegalTarget isBDir

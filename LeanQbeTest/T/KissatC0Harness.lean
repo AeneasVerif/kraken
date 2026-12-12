@@ -14,8 +14,8 @@ meta import LeanQbe.T.Legal
 /-!
 # Shared Test Harness, DIMACS Generators, and C++ Differential Driver for Kissat C0
 
-Target-neutral test utilities shared across `KissatC0Test`, `KissatCorePlusC0Test`,
-`KissatPlainC0Test`, and `KissatFullC0Test`.
+Target-neutral test utilities shared across `KissatC0Test` and sibling C0 solver differential
+suites.
 -/
 
 set_option autoImplicit false
@@ -355,7 +355,8 @@ def mkBasicDiffDriverCpp (genHeader casesHeader : String) (passTag : String := "
   let passLine := if passTag.isEmpty then
     "  std::printf(\"PASS: cpp differential (%zu cases x 2 alignments)\\n\", kKissatCaseCount);"
   else
-    s!"  std::printf(\"PASS: {passTag} cpp differential (%zu cases x 2 alignments)\\n\", kKissatCaseCount);"
+    s!"  std::printf(\"PASS: {passTag} cpp differential (%zu cases x 2 alignments)\\n\"," ++
+      " kKissatCaseCount);"
   String.intercalate "\n"
     [ "#include <cstdint>"
     , "#include <cstdio>"
@@ -398,6 +399,10 @@ def mkBasicDiffDriverCpp (genHeader casesHeader : String) (passTag : String := "
     , "      uint64_t pad = (work_ptr & 7ULL) ? (8ULL - (work_ptr & 7ULL)) : 0ULL;"
     , "      uint64_t hdr = work_ptr + pad;"
     , "      uint64_t mv = ::tqbe::load<::tqbe::bits<64>>(mem, ::tqbe::bits<64>(hdr)).word(0);"
+    , "      if (mv == 0x4D36484452455831ULL) {"
+    , "        hdr += 288ULL * 8ULL;"
+    , "        mv = ::tqbe::load<::tqbe::bits<64>>(mem, ::tqbe::bits<64>(hdr)).word(0);"
+    , "      }"
     , "      uint64_t vp = ::tqbe::load<::tqbe::bits<64>>(mem, ::tqbe::bits<64>(hdr + 64)).word(0);"
     , "      std::vector<int8_t> vals(mv * 2ULL, 0);"
     , "      for (uint64_t j = 0; j < mv * 2ULL; ++j) {"
@@ -421,7 +426,7 @@ def mkBasicDiffDriverCpp (genHeader casesHeader : String) (passTag : String := "
 
 def writeC0Artifacts (outDir : System.FilePath) (mod : Module) (cases : List KissatCase)
     (prefix_ : String) (driverCpp : String) (isFull : Bool := false)
-    (passLabel : String := "") : IO UInt32 := do
+    (passLabel : String := "") (qbeMod? : Option Module := some mod) : IO UInt32 := do
   for c in cases do
     if !checkLayerACase c then
       throw (IO.userError s!"X2-LayerA cdclSolve mismatch on case '{c.name}'")
@@ -429,11 +434,12 @@ def writeC0Artifacts (outDir : System.FilePath) (mod : Module) (cases : List Kis
   let cpp ← match ppTModule mod with
     | .ok s => pure s
     | .error e => throw (IO.userError e)
-  let qbe ← match PrintQbe.module mod with
-    | .ok s => pure s
-    | .error e => throw (IO.userError e)
   IO.FS.writeFile (outDir / s!"{prefix_}_gen.hpp") cpp
-  IO.FS.writeFile (outDir / s!"{prefix_}.ssa") (qbe ++ "\n")
+  if let some qm := qbeMod? then
+    let qbe ← match PrintQbe.module qm with
+      | .ok s => pure s
+      | .error e => throw (IO.userError e)
+    IO.FS.writeFile (outDir / s!"{prefix_}.ssa") (qbe ++ "\n")
   let casesHeader := if isFull then mkFullCasesHeader cases else mkCasesHeader cases
   IO.FS.writeFile (outDir / s!"{prefix_}_cases.h") (casesHeader ++ "\n")
   IO.FS.writeFile (outDir / s!"{prefix_}_driver.cpp") (driverCpp ++ "\n")

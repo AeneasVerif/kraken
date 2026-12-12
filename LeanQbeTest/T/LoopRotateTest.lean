@@ -7,12 +7,12 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Tests of `LeanQbe.T.LoopRotate`
@@ -39,7 +39,7 @@ namespace LeanQbeTest.T.LoopRotateTest
 open LeanQbe.T
 open LeanQbe.T.LoopRotate
 open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-! ## 1. Standard `while` loop (`dir = true`, `.inline` exit) -/
 
@@ -526,8 +526,8 @@ theorem exitTrue_lateOpt_out : Func.lateOpt exitTrueLoop = fun _ _ (n, ()) =>
 #guard lratBytesFns.any fun fn =>
   (buildRotPlan (as := fn.as) defaultRotConfig (reifyFunc (Func.earlyCore fn.body))).hasRot
 
-#guard plainFns.length == 59
-#guard plainFns.all fun fn =>
+#guard srcCorpusFns.length == 61
+#guard srcCorpusFns.all fun fn =>
   (Func.loopRotate (Func.earlyCore fn.body)).checkTFlat
 
 /-! ## 7. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/

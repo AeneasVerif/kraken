@@ -12,7 +12,7 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.SpillEmit
 import LeanQbe.T.MainFlat
 import LeanQbe.T.Driver
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Arm64.IselPair
@@ -21,7 +21,7 @@ meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.SpillEmit
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Arm64DirPreds
 
 /-!
@@ -441,8 +441,8 @@ run_meta do
     , strD .W64 (gpr .W64 .X4) (baseReg .X1) 528, strD .W64 (gpr .W64 .X5) (baseReg .X1) 536
     , strD .W64 (gpr .W64 .X6) (baseReg .X1) 544, strD .W64 (gpr .W64 .X7) (baseReg .X1) 552
     , retD ])
-  -- End-to-end compile & ELF lower on OOB struct functions + Kissat Plain1.
-  let fns := Examples.Kissat.Plain.plain1Module.fns ++ [oobStore6Fn, oobLoad4Fn]
+  -- End-to-end compile & ELF lower on OOB struct functions + Kissat Src core.
+  let fns := LeanQbeTest.T.KissatSrcCorpusCommon.srcCoreModule.fns ++ [oobStore6Fn, oobLoad4Fn]
   for fn in [oobStore6Fn, oobLoad4Fn] do
     let h := Fn.computeHints armIsa armLegalTarget fn
     let fnOut ← match compileFn armIsa armLegalTarget h fn with

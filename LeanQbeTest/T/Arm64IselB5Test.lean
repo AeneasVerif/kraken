@@ -4,7 +4,7 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Arm64.IselLemmas4
 import LeanQbe.T.Arm64.LratBytes
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Spill
 import LeanQbeTest.T.RegaTestKit
 import LeanQbeTest.T.Arm64DirPreds
@@ -13,7 +13,7 @@ meta import LeanQbe.T.Arm64.Isel
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.LratBytes
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.Spill
 meta import LeanQbeTest.T.RegaTestKit
 meta import LeanQbeTest.T.Arm64DirPreds
@@ -30,7 +30,7 @@ Verifies AArch64 constant materialization and narrow-compare lowering through `a
    - `armCmpOpIns` `.imm` handling at `n ∈ {8, 16}` without `mov x17` or dual `sxtb`/`uxtb`;
    - `armGpr.zeroExtLoad = true` eliminating `ubfm #0, #7` / `#15` after `ldrb` / `ldrh`;
    - `0 - x` emitting `sub w/x, wzr/xzr, w/x` without `mov #0`.
-3. End-to-end checks on `Kissat.Plain1` (`plainBcpFns`), `Arm64.LratBytes.lratCert.code`, and
+3. End-to-end checks on `Kissat.Src` core (`kissatBcpFns`), `Arm64.LratBytes.lratCert.code`, and
    standard `#print axioms`.
 -/
 
@@ -222,20 +222,21 @@ meta def storeConstsFn : Fn :=
 #guard countDirs isMovkDir (armCode [storeConstsFn]) == 0
 #guard countDirs isLdrPoolDir (armCode [storeConstsFn]) == 0
 
-/-! ## 4. `Kissat.Plain1` (`plainBcpFns`) and `Arm64.LratBytes` codegen -/
+/-! ## 4. `Kissat.Src` core (`kissatBcpFns`) and `Arm64.LratBytes` codegen -/
 
-meta def plainBcpFns : List Fn :=
-  Examples.Kissat.Plain.plain1Module.fns.filter fun f =>
-    !["plain_bump_decay", "plain_ema_update", "plain_init_state", "plain_recompute_tiers"].contains
-      f.name
+meta def kissatBcpFns : List Fn :=
+  Examples.Kissat.Src.Arena.fns ++ Examples.Kissat.Src.Extend.fns
 
-#guard armChk plainBcpFns
-#guard countDirs isOrrImmDir (armCode plainBcpFns) ≥ 1
-#guard countDirs isLdrPoolDir (armCode plainBcpFns) == 0
+meta def kissatBcpCode : List Directive := armCode kissatBcpFns
+meta def lratArmCode : List Directive := armCode Examples.LratBytes.lratBytesFns
+
+#guard armChk kissatBcpFns
+#guard countDirs isOrrImmDir kissatBcpCode ≥ 1
+#guard countDirs isLdrPoolDir kissatBcpCode == 0
 
 #guard armChk Examples.LratBytes.lratBytesFns
-#guard countDirs isOrrImmDir (armCode Examples.LratBytes.lratBytesFns) ≥ 1
-#guard countDirs isLdrPoolDir (armCode Examples.LratBytes.lratBytesFns) == 0
+#guard countDirs isOrrImmDir lratArmCode ≥ 1
+#guard countDirs isLdrPoolDir lratArmCode == 0
 
 theorem lratBytes_compiled_check :
     checkCompile armTarget armLayout armLegalTarget [] [] 0

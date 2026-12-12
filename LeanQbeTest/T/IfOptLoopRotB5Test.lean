@@ -9,14 +9,16 @@ import LeanQbe.T.Opt
 import LeanQbe.T.OptLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
+import LeanQbe.T.Examples.Kissat.Src.Collect
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.IfOpt
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.Collect
 
 /-!
 # Regression, Soundness & Axiom Tests: Nested `IfOpt` + Partial `LoopRotate`
@@ -30,8 +32,9 @@ Covers:
    `Keep` + `Expand` 2-block rotation) for `dir = true`, `dir = false`, `.inline` & `.wrap`,
    exact `t_kernel_rfl` plan/output & `.checkTFlat`, `Func.loopRotate_{wf,spec,callsOk}`,
    `allowLoadHdr = false` & all-cond-back rejection, and adversarial `keepJumpPlan` rejection.
-3. Real-corpus validation on `LratBytes` (`6` fns) and targeted `Kissat.Plain` (`plain_prop_lit`,
-   `plain_min_lit`, `kissat_check_model`, `plain_parse_body`, `plain_clear_marks`).
+3. Real-corpus validation on `LratBytes` (`8` fns) and targeted `Kissat.Src`
+   (`kissat_dense_collect`, `kissat_check_model`, `kissat_reduce_purge`,
+   `kissat_reset_analyzed`, `kissat_skip_ws_comments`).
 4. `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
 
@@ -44,7 +47,7 @@ namespace LeanQbeTest.T.IfOptLoopRotB5Test
 open LeanQbe.T
 open LeanQbe.T.LoopRotate
 open LeanQbe.T.Examples.LratBytes
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 def ifSimpBits {as rs : List Ty} (f : Func as rs) : Func as rs :=
   Func.simplifyGroupPlan (Func.ifOptBits f)
@@ -334,7 +337,6 @@ theorem partialTailLoop_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XPost)
     dsimp only at hk hinv
     dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, lift2, CmpOp.evalBits, i64,
       Ty.hasFloat]
-    simp only [Bool.false_eq_true, ↓reduceIte]
     by_cases hz : i = 0#64
     · subst hz
       simp at hinv ⊢
@@ -483,35 +485,43 @@ theorem advKeepOutsideCont_noop :
     Func.loopRotateWithPlan keepJumpPlan topJnzFn = topJnzFn := by
   t_kernel_rfl
 
-/-! ## 3. Real-corpus validation (`LratBytes` + `Kissat.Plain` partial & nested) -/
+/-! ## 3. Real-corpus validation (`LratBytes` + `Kissat.Src` partial & nested) -/
 
 #guard lratBytesFns.length == 8
 #guard lratBytesFns.all fun fn =>
   (Func.loopRotate (Func.ifOptBits (Func.earlyCore fn.body))).checkTFlat
 
-def targetPlainNames : List String :=
-  ["plain_prop_lit", "plain_min_lit", "kissat_check_model", "plain_parse_body",
-    "plain_clear_marks"]
+meta def targetKissatNames : List String :=
+  ["kissat_dense_collect", "kissat_check_model", "kissat_reduce_purge",
+   "kissat_reset_analyzed", "kissat_skip_ws_comments"]
 
-def plainMidFns : List Fn :=
-  ((plainModule.optInline 40).fns.filter fun fn =>
-      targetPlainNames.contains fn.name).map fun f =>
+meta def kissatMidFns : List Fn :=
+  let subFns := Examples.Kissat.Src.Dimacs.fns ++
+    [ Examples.Kissat.Src.Reduce.kissat_reduce_purge
+    , Examples.Kissat.Src.Deduce.kissat_reset_analyzed ]
+  let subNames := subFns.map Fn.name
+  let subExts := (subFns.flatMap fun f => f.ext.1).eraseDups.filterMap fun (nm, as, rs) =>
+    if subNames.contains nm then none else some ⟨nm, as, rs⟩
+  let subMod : Module := { fns := subFns, externs := subExts }
+  let candFns := (subMod.optInline 40).fns ++
+    [Examples.Kissat.Src.Collect.kissat_dense_collect]
+  (candFns.filter fun fn => targetKissatNames.contains fn.name).map fun f =>
     let lf := (f.earlyOpt).legal LegalTarget.x64AVX512
     let body := Func.lateCfg (Func.lateCore lf.body)
     ⟨lf.name, lf.as, lf.rs, let tf := reifyFunc body; denoteFunc tf⟩
 
-#guard plainMidFns.length == 5
-#guard plainMidFns.all fun fn =>
+#guard kissatMidFns.length == 5
+#guard kissatMidFns.all fun fn =>
   let rf := fn.loopRotate LoopRotate.defaultRotConfig
   rf.body.checkTFlat
-#guard (plainMidFns.filter fun fn =>
-    fn.name == "plain_prop_lit" || fn.name == "plain_min_lit").all fun fn =>
+#guard (kissatMidFns.filter fun fn =>
+    fn.name == "kissat_dense_collect").all fun fn =>
   let plan := LoopRotate.buildRotPlan (as := fn.as) LoopRotate.defaultRotConfig
     (reifyFunc fn.body)
   isPartialPlan plan
-#guard (plainMidFns.filter fun fn =>
-    fn.name == "kissat_check_model" || fn.name == "plain_parse_body" ||
-      fn.name == "plain_clear_marks").all fun fn =>
+#guard (kissatMidFns.filter fun fn =>
+    fn.name == "kissat_check_model" || fn.name == "kissat_reduce_purge" ||
+      fn.name == "kissat_reset_analyzed").all fun fn =>
   let oldPlan := LoopRotate.buildRotPlan (as := fn.as)
     { allowLoadHdr := false, maxContLiveVars := 4 } (reifyFunc fn.body)
   let newPlan := LoopRotate.buildRotPlan (as := fn.as) LoopRotate.defaultRotConfig

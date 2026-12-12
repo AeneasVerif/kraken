@@ -10,7 +10,8 @@ import LeanQbe.T.WPLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Native.Std3Guard
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.Dense
 meta import LeanQbe.T.Inline
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Arm64.Isa
@@ -31,8 +32,8 @@ Covers:
    - Adjacent `.cmp` + `.select` with no intervening flag-clobber (`adjCmpNotMoved`) is untouched.
 4. Soundness (`Wf`, `Func.cmpSink_spec`, `Func.ifOptBits_spec`, `callsOk`, `OptFlatCfg.ifOptFlat`)
    and clean `#print axioms` (`std3`).
-5. Arm64 codegen activation + `Kissat.Plain` `#eval` guards (`plain_analyze_rsn`,
-   `plain_prop_lit`, `plain_sweep`, and `plain_sort_reds` `4× csel`).
+5. Arm64 codegen activation + `Kissat.Src` `#eval` guards (`kissat_analyze_reason`,
+   `kissat_dense_propagate_literal`, `kissat_reduce`, and `kissat_sort_reducibles` `3× csel`).
 -/
 
 set_option autoImplicit false
@@ -209,30 +210,30 @@ private meta def compileArmReport (f : LeanQbe.T.Fn) :
     throw (IO.userError s!"clobberCmpSelect arm64: expected 0 csinc, got {csincLit}")
   if cselLit != 2 then
     throw (IO.userError s!"clobberCmpSelect arm64: expected 2 csel, got {cselLit}")
-  -- 2. `Kissat.Plain` Arm64 activation & non-regression guards.
-  let m := LeanQbe.T.Examples.Kissat.Plain.plainModule
+  -- 2. `Kissat.Src` Arm64 activation & non-regression guards.
+  let m := LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusModule
   let mInl := m.inlinePolicy {}
+  let allFns := (mInl.fns.map LeanQbe.T.Fn.renorm) ++
+    [LeanQbe.T.Examples.Kissat.Src.Dense.kissat_dense_propagate_literal]
   let checkTarget := fun (name : String) => do
-    let some fn := (mInl.fns.map LeanQbe.T.Fn.renorm).find? (·.name == name)
+    let some fn := allFns.find? (·.name == name)
       | throw (IO.userError s!"missing fn {name}")
     match compileArmReport fn with
     | .ok r => pure r
     | .error e => throw (IO.userError e)
-  let (nRsn, lRsn) ← checkTarget "plain_analyze_rsn"
-  let (nPropLit, _) ← checkTarget "plain_prop_lit"
-  let (nSweep, _) ← checkTarget "plain_sweep"
-  let (nSrt, lSrt) ← checkTarget "plain_sort_reds"
+  let (nRsn, lRsn) ← checkTarget "kissat_analyze_reason"
+  let (nPropLit, _) ← checkTarget "kissat_dense_propagate_literal"
+  let (nRed, _) ← checkTarget "kissat_reduce"
+  let (nSrt, lSrt) ← checkTarget "kissat_sort_reducibles"
   let cselSrt := countInsnsArm lSrt "csel"
   let csincRsn := countInsnsArm lRsn "csinc"
-  if nRsn > 85 then
-    throw (IO.userError s!"plain_analyze_rsn insns {nRsn} > 85")
+  if nRsn > 165 then
+    throw (IO.userError s!"kissat_analyze_reason insns {nRsn} > 165")
   if csincRsn > 1 then
-    throw (IO.userError s!"plain_analyze_rsn csinc {csincRsn} > 1")
-  -- `OPT-14` (`allowJnzLatch := true`) + `MID-2` (`maxLatchInstrs := 2`) duplicates
-  -- `1–2`-insn `.jnz` loop latches in `plain_prop_lit`, `plain_sweep`, and `plain_sort_reds`.
-  if nPropLit > 331 then
-    throw (IO.userError s!"plain_prop_lit insns {nPropLit} > 331")
-  if nSweep > 642 then
-    throw (IO.userError s!"plain_sweep insns {nSweep} > 642")
-  if nSrt > 125 || cselSrt != 4 then
-    throw (IO.userError s!"plain_sort_reds regression: insns={nSrt} csel={cselSrt}")
+    throw (IO.userError s!"kissat_analyze_reason csinc {csincRsn} > 1")
+  if nPropLit > 180 then
+    throw (IO.userError s!"kissat_dense_propagate_literal insns {nPropLit} > 180")
+  if nRed > 270 then
+    throw (IO.userError s!"kissat_reduce insns {nRed} > 270")
+  if nSrt > 320 || cselSrt < 3 then
+    throw (IO.userError s!"kissat_sort_reducibles regression: insns={nSrt} csel={cselSrt}")

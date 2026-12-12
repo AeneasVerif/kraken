@@ -5,12 +5,12 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Main
 import LeanQbe.T.Examples.LratBytes
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.AssumeBits
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Examples.LratBytes
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Tests of `LeanQbe.T.AssumeBits`
@@ -23,8 +23,9 @@ Covers:
 2. Negative cases: the mask is kept on the arm where the tested bit is set and on `var &&& var`.
 3. `Func.assumeBits_{wf,spec,callsOk}` instantiations and an end-to-end contract transported
    from a source proof.
-4. Corpus checks after `Fn.mid`: the pass fires on the hot `Kissat.Plain` BCP functions (including
-   `plain_prop_lit`), and every rewritten `Kissat.Plain` / `LratBytes` body passes `checkTFlat`.
+4. Corpus checks after `Fn.mid`: the pass fires on hot `Kissat.Src` CDCL functions (including
+   `kissat_new_clause`, `kissat_reduce`, and `kissat_analyze_reason`), and every rewritten
+   `Kissat.Src` / `LratBytes` body passes `checkTFlat`.
 5. `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
 
@@ -36,7 +37,7 @@ namespace LeanQbeTest.T.AssumeBitsTest
 
 open LeanQbe.T
 
-/-! ## 1. `plain_prop_lit`-style watch scan: `(w0 & 0x80000000) != 0` dominates `w0 & 0x7fffffff` -/
+/-! ## 1. Watch scan: `(w0 & 0x80000000) != 0` dominates `w0 & 0x7fffffff` -/
 
 /-- Watch-scan step: binary watches keep the mask; clause watches have bit `31` clear. -/
 def propLitL5 : Func [i32, i64] [i64] := fun _ _ (w0, nlits, ()) =>
@@ -272,7 +273,7 @@ theorem propLitL5_ab_callsOk :
 theorem maskInLoop_ab_wf : (Func.assumeBits maskInLoop).Wf :=
   Func.assumeBits_wf (by t_wf_reify)
 
-/-! ## 5. Real-corpus checks (`Kissat.Plain` hot BCP loops and `LratBytes`) -/
+/-! ## 5. Real-corpus checks (`Kissat.Src` hot CDCL loops and `LratBytes`) -/
 
 /-- Eliminated op count at the `lateCore` `assumeBits` point and `Fn.mid` `checkTFlat`. -/
 def abDelta (f : Fn) : Nat × Bool :=
@@ -286,18 +287,20 @@ def abDelta (f : Fn) : Nat × Bool :=
     Func.checkTFlat a && Func.checkTFlat mf.body &&
       tflatSize (reifyFunc mf.body) == tflatSize (reifyFunc (as := mf.as) postMid))
 
-/-- Five `Kissat.Plain` functions with branch-implied redundant bitmasks (including
-`plain_prop_lit`, `plain_reduce`, and `plain_analyze_rsn`). -/
-def plainHot : List String :=
-  ["plain_prop_lit", "plain_reduce", "plain_analyze_rsn", "plain_sweep", "plain_find_repl"]
+/-- Five `Kissat.Src` functions with branch-implied redundant bitmasks (including
+`kissat_new_clause`, `kissat_sort_reducibles`, `kissat_reduce`, and `kissat_analyze_reason`). -/
+def kissatHot : List String :=
+  ["kissat_new_clause", "kissat_sort_reducibles", "kissat_reduce", "kissat_analyze_reason",
+   "kissat_push_watch_impl"]
 
-/-- `abDelta` of every present `plainHot` function. -/
-def plainHotDeltas : List (Nat × Bool) :=
-  plainHot.filterMap fun n =>
-    (LeanQbe.T.Examples.Kissat.Plain.plainFns.find? (·.name == n)).map abDelta
+/-- `abDelta` of every present `kissatHot` function. -/
+def kissatHotDeltas : List (Nat × Bool) :=
+  kissatHot.filterMap fun n =>
+    (LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns.find? (·.name == n)).map abDelta
 
-#guard plainHotDeltas.all (·.2)
-#guard plainHotDeltas.foldl (· + ·.1) 0 ≥ 1
+#guard kissatHotDeltas.length == 5
+#guard kissatHotDeltas.all (·.2)
+#guard kissatHotDeltas.foldl (· + ·.1) 0 ≥ 1
 #guard LeanQbe.T.Examples.LratBytes.lratBytesModule.fns.all fun f => (abDelta f).2
 
 /-! ## 6. Axiom audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/

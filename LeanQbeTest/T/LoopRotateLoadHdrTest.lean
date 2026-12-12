@@ -6,13 +6,13 @@ import LeanQbe.T.MainFlatLemmas
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Amd64.Targ
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LoopRotate
 meta import LeanQbe.T.OptFlatLoop
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-!
 # Regression, Soundness & Native `TFlat` Parity Tests: Relaxed `LoopRotate`
@@ -33,7 +33,7 @@ Covers:
 3. Negative guards (must NOT rotate under `defaultRotConfig`):
    - Header `.store`, header `.call`, header trapping ops (`.udiv`, `.sdiv`, `.fptoui`),
      adversarial `Func.loopRotateWithPlan` trapping-op rejection, and `allowLoadHdr := false`.
-4. Native `TFlat` parity & measured rotation counts on `Kissat.Plain` (`59` fns + `optInline 40`),
+4. Native `TFlat` parity & measured rotation counts on `Kissat.Src` (`61` fns + `optInline 40`),
    plus `#print axioms` audit (`⊆ std3`).
 -/
 
@@ -45,7 +45,7 @@ namespace LeanQbeTest.T.LoopRotateLoadHdrTest
 
 open LeanQbe.T
 open LeanQbe.T.LoopRotate
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-! ## 1. Safe header-load rotation (`while (a[i] != 0) i++;` & BCP watch-header) -/
 
@@ -153,7 +153,6 @@ theorem arrayScanLoadLoop_src_spec (Γ : Env) (base : BitVec 64) (xs : List (Bit
       have hdec : decide (xs[i] ≠ 0#32) = true := decide_eq_true hne
       constructor
       · intro _
-        simp only [Bool.false_eq_true, ↓reduceIte]
         have hlt_k : z - (i + 1) < k := by omega
         refine hJ (z - (i + 1)) (BitVec.ofNat 64 i + 1, ()) m' hlt_k
           ⟨i + 1, hlt, rfl, ?_, rfl⟩
@@ -294,7 +293,6 @@ theorem widePartialLoop_src_spec (Γ : Env) (n : BitVec 64) (m : Mem 64) (X : XP
     subst hv2 hv3 hv4 hv5 hv6 hv7
     dsimp only [wp, Op.wp, OpCode.wp, op2, vals, Arg.val, liftCmp, lift2, CmpOp.evalBits, i64,
       Ty.hasFloat, Closed]
-    simp only [Bool.false_eq_true, ↓reduceIte]
     by_cases hz : i = 0#64
     · subst hz
       simp at hinv ⊢
@@ -501,7 +499,7 @@ theorem hdrFptouiLoop_noRot :
       (reifyFunc hdrFptouiLoop)).hasRot = false := by
   t_kernel_rfl
 
-/-! ## 4. Measured `Kissat.Plain` rotation counts + native `TFlat` parity -/
+/-! ## 4. Measured `Kissat.Src` rotation counts + native `TFlat` parity -/
 
 private def fnToPreRot (lt : LegalTarget) (fn : Fn) :
     String × List Ty × TFlat (lt.legalSig fn.rs) :=
@@ -550,8 +548,8 @@ private def rotMonotoneGain (lt : LegalTarget) (fns : List Fn) : Bool :=
      ok && nc ≥ oc)) (0, 0, 0, 0, true)
   allMono && oldF > 0 && newF > oldF && newL > oldL && newF ≤ fns.length
 
-#guard rotMonotoneGain Amd64.x64LegalTarget plainFns
-#guard rotMonotoneGain Amd64.x64LegalTarget (plainModule.optInline 40).fns
+#guard rotMonotoneGain Amd64.x64LegalTarget srcCorpusFns
+#guard rotMonotoneGain Amd64.x64LegalTarget (srcCorpusModule.optInline 40).fns
 
 private def tupArgEq : {ts : List Ty} → Tup (Arg K) ts → Tup (Arg K) ts → Bool
   | [], (), () => true
@@ -612,7 +610,7 @@ end
 
 #guard
   let lt := Amd64.x64LegalTarget
-  plainFns.all fun fn =>
+  srcCorpusFns.all fun fn =>
     let (_, as', tf) := fnToPreRot lt fn
     let tfRot := OptFlatLoop.loopRotateFlat as' tf defaultRotConfig
     tf.wfCheck (pushTypes as' []) [] &&

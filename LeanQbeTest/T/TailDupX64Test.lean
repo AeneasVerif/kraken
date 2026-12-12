@@ -17,7 +17,7 @@ meta import LeanQbeTest.T.TailDupDualCommon
 
 Verifies end-to-end compilation (`Rega.lowerFn` + `checkCompile`) through `x64Target`
 for `Fn.tailDup` on loop-latch trampolines, multi-predecessor exit joins, 2-hop chains,
-and touched `Kissat.Plain` functions, checking strict reduction in emitted x64
+and touched `Kissat.Src` functions, checking strict reduction in emitted x64
 unconditional `jmp` and `.label` directives.
 -/
 
@@ -68,7 +68,7 @@ abbrev chainFn : Fn := tdChainFn "td_chain_x64"
 #guard countDirs isLabelDir (codeOfLeg (Fn.tailDup (chainFn.legal x64LegalTarget))) <
   countDirs isLabelDir (codeOfLeg (chainFn.legal x64LegalTarget))
 
-/-! ## Kissat `Plain` Sample `Rega.lowerFn` x64 Verification -/
+/-! ## Kissat `Src` Sample `Rega.lowerFn` x64 Verification -/
 
 #guard fidSampleFns.length == 3
 #guard checkFidSampleIsa x64Isa x64LegalTarget isJmpDir
