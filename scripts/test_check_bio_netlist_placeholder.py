@@ -910,7 +910,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
             _git(repo, "add", "docs/poison.v")
             bad_sha = _git(repo, "rev-parse", ":docs/poison.v").stdout.strip()
 
-            poison_file = cache_dir / "bio_guard_scan_v6.json"
+            poison_file = cache_dir / "bio_guard_scan_v7.json"
             poison_file.write_text(f'{{"script_key":"{script_key}","clean_blobs":["other:{bad_sha}"]}}', encoding="utf-8")
             os.chmod(poison_file, 0o666)
             res_gw = _run_guard(repo, extra_env={"XDG_CACHE_HOME": str(cache_home)})
@@ -1204,7 +1204,7 @@ class TestCheckBioNetlistPlaceholder(unittest.TestCase):
 
             # Assert strict 0o700 cache dir & 0o600 cache file permissions (`P1-16`).
             cdir = cache_home / "lean-qbe"
-            cfile = cdir / "bio_guard_scan_v6.json"
+            cfile = cdir / "bio_guard_scan_v7.json"
             self.assertEqual(os.stat(cdir).st_mode & 0o777, 0o700)
             self.assertEqual(os.stat(cfile).st_mode & 0o777, 0o600)
 

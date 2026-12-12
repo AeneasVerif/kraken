@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Audit R104 & R106 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104, R106 & R107 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
 
 Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
 variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
 after header line, Quoted-Printable, UTF-7), `P1-6` (commit-message Verilog/hierarchy & Python
-call-wrapper self-script normalization), `P1-7` (`timeout >= 120` in `_run_guard`), AND ALL 8
-Audit R106 `P0-1` `;`-comment / unspaced-Base85-prefix reproducers plus sibling comment/block vectors.
+call-wrapper self-script normalization), `P1-7` (`timeout >= 120` in `_run_guard`), ALL 8
+Audit R106 `P0-1` `;`-comment / unspaced-Base85-prefix reproducers plus sibling comment/block
+vectors, AND ALL 16 Audit R107 `P0-2` decoder bypass reproducers plus siblings.
 """
 from __future__ import annotations
 
@@ -212,6 +213,86 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r106=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r107_p0_2_all_sixteen_reproducers_and_siblings(self) -> None:
+        secret = b"module MB4SRLSDFCNQD (input CP, output Q1); assign Q1 = 1'b0; endmodule\n"
+        xz_net = lzma.compress(secret * 12)
+        b64_xz = base64.b64encode(xz_net)
+        b32_xz = base64.b32encode(xz_net)
+        hex_xz = xz_net.hex().encode("ascii")
+        b85_xz = base64.b85encode(xz_net)
+        a85_xz = base64.a85encode(xz_net)
+        a85_z_xz = base64.a85encode(b"\x00\x00\x00\x00" + xz_net)
+        self.assertTrue(a85_z_xz.startswith(b"z"))
+        co = zlib.compressobj(level=9, wbits=-15)
+        raw_def = co.compress(secret * 4) + co.flush()
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 24, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        def _spaced20(data: bytes) -> bytes:
+            toks = [data[i : i + 20] for i in range(0, len(data), 20)]
+            return b"\n".join(b" ".join(toks[i : i + 2]) for i in range(0, len(toks), 2)) + b"\n"
+
+        # Pad `xz_net` to multiple of 4 for uint32_t / 8 for uint64_t tables.
+        xz4 = xz_net + b"\x00" * ((-len(xz_net)) % 4)
+        u32_be = [int.from_bytes(xz4[i : i + 4], "big") for i in range(0, len(xz4), 4)]
+        u32_le = [int.from_bytes(xz4[i : i + 4], "little") for i in range(0, len(xz4), 4)]
+        u32_be_c = b"const uint32_t tbl[] = {\n" + b",\n".join(
+            b", ".join(f"0x{w:08x}".encode() for w in u32_be[i : i + 4]) for i in range(0, len(u32_be), 4)
+        ) + b"\n};\n"
+        u32_le_cmt_c = b"\n".join(
+            b", ".join(f"0x{w:08x}U".encode() for w in u32_le[i : i + 4]) + b", // row"
+            for i in range(0, len(u32_le), 4)
+        ) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # 1. `b85_unspaced_eq`: `x0=<b85_20ch>`
+            ("docs/b85_unspaced_eq.env", b"\n".join(f"x{k}=".encode() + b85_xz[i : i + 20] for k, i in enumerate(range(0, len(b85_xz), 20))) + b"\n", "forbidden compressed/archive"),
+            # 2. `lean_assign_coloneq`: `let c0 := "<b64_24ch>"` (+ typed `def c0 : String :=`)
+            ("docs/lean_assign_coloneq.lean", b"\n".join(f'let c{k} := "'.encode() + b64_xz[i : i + 24] + b'"' for k, i in enumerate(range(0, len(b64_xz), 24))) + b"\n", "forbidden compressed/archive"),
+            ("docs/lean_typed_def.lean", b"\n".join(f'def c{k} : String := "'.encode() + b64_xz[i : i + 24] + b'"' for k, i in enumerate(range(0, len(b64_xz), 24))) + b"\n", "forbidden compressed/archive"),
+            # 3. `py_plus_eq`: `s += "<b64_24ch>"` (+ `s .=` & `s <<`)
+            ("docs/py_plus_eq.py", b"\n".join(b's += "' + b64_xz[i : i + 24] + b'"' for i in range(0, len(b64_xz), 24)) + b"\n", "forbidden compressed/archive"),
+            ("docs/cpp_stream_shift.cc", b"\n".join(b's << "' + b64_xz[i : i + 24] + b'"' for i in range(0, len(b64_xz), 24)) + b"\n", "forbidden compressed/archive"),
+            # 4. `eol_comment_after_code`: `x = 1 # <b64_24ch>` (+ `x = 1; // <b85_24ch>` & `nop; <b64>`)
+            ("docs/eol_comment_after_code.py", b"\n".join(f"x{k} = {k} # ".encode() + b64_xz[i : i + 24] for k, i in enumerate(range(0, len(b64_xz), 24))) + b"\n", "forbidden compressed/archive"),
+            ("docs/eol_comment_c_b85.c", b"\n".join(f"int x{k} = {k}; // ".encode() + b85_xz[i : i + 24] for k, i in enumerate(range(0, len(b85_xz), 24))) + b"\n", "forbidden compressed/archive"),
+            # 5. `c_backslash_cont`: `<b64_24ch>\` (+ `<b85_24ch>\`)
+            ("docs/c_backslash_cont.c", _wrap(b"", b64_xz, 24, b"\\"), "forbidden compressed/archive"),
+            ("docs/c_backslash_b85.c", _wrap(b"", b85_xz, 24, b"\\"), "forbidden compressed/archive"),
+            # 6. `nested_blk_lean`: `/-\n<b64_24ch> /- x -/\n-/` (+ nested Haskell `{- ... {- x -} ... -}`)
+            ("docs/nested_blk_lean.lean", b"/-\n" + _wrap(b"", b64_xz, 24, b" /- x -/") + b"-/\n", "forbidden compressed/archive"),
+            ("docs/nested_blk_hs.hs", b"{-\n" + _wrap(b"", b64_xz, 24, b" {- x -}") + b"-}\n", "forbidden compressed/archive"),
+            # 7. `hex_0x_underscore`: `0x<hex_20ch>_` (+ Verilog `64'h<hex>`)
+            ("docs/hex_0x_underscore.rs", _wrap(b"0x", hex_xz, 20, b"_"), "forbidden compressed/archive"),
+            ("docs/verilog_hex_lines.txt", _wrap(b"64'h", hex_xz, 16, b""), "forbidden compressed/archive"),
+            # 8. `bytes_lit_list`: `[b"<b64_24ch>", ...]` (+ `s += b"<b64_24ch>"`)
+            ("docs/bytes_lit_list.py", b"[\n" + _wrap(b'  b"', b64_xz, 24, b'",') + b"]\n", "forbidden compressed/archive"),
+            ("docs/bytes_lit_plus_eq.py", _wrap(b's += b"', b64_xz, 24, b'"'), "forbidden compressed/archive"),
+            # 9. `dot_concat`: `"<b64_24ch>".\n"<b64_24ch>"` (+ Haskell `<>`)
+            ("docs/dot_concat.php", b".\n".join(b'"' + b64_xz[i : i + 24] + b'"' for i in range(0, len(b64_xz), 24)) + b"\n", "forbidden compressed/archive"),
+            ("docs/diamond_concat.hs", b" <>\n".join(b'"' + b64_xz[i : i + 24] + b'"' for i in range(0, len(b64_xz), 24)) + b"\n", "forbidden compressed/archive"),
+            # 10 & 11. `spaced_b64_20`, `spaced_b32_20`: `<20ch> <20ch>` per line
+            ("docs/spaced_b64_20.txt", _spaced20(b64_xz), "forbidden compressed/archive"),
+            ("docs/spaced_b32_20.txt", _spaced20(b32_xz), "forbidden compressed/archive"),
+            # 12. `b85_unspaced_dashdash_6ch`: `<b85_6ch>--c` per line
+            ("docs/b85_unspaced_dashdash_6ch.lean", _wrap(b"", b85_xz, 6, b"--c"), "forbidden compressed/archive"),
+            # 13. `a85_unspaced_slashslash`: `<a85_24ch>//c` per line
+            ("docs/a85_unspaced_slashslash.c", _wrap(b"", a85_xz, 24, b"//c"), "forbidden compressed/archive"),
+            # 14. `a85_z_bare`: bare wrapped `a85encode(b"\0"*4 + xz)` (width 24 & width 7)
+            ("docs/a85_z_bare_24.txt", _wrap(b"", a85_z_xz, 24), "forbidden compressed/archive"),
+            ("docs/a85_z_bare_7.txt", _wrap(b"", a85_z_xz, 7), "forbidden compressed/archive"),
+            # 15. `rawdef_512_ff`: `b64(A*512 + \xff + B*100 + raw_deflate)` (+ >4 KiB prefix!)
+            ("docs/rawdef_512_ff.txt", base64.b64encode(b"A" * 512 + b"\xff" + b"B" * 100 + raw_def) + b"\n", "raw-deflate"),
+            ("docs/rawdef_5000_ff.txt", base64.b64encode(b"A" * 5000 + b"\xff" + b"B" * 100 + raw_def) + b"\n", "raw-deflate"),
+            # 16. `u32_0x_array`: `0xfd377a58, 0x...` C uint32 table (BE & commented LE)
+            ("docs/u32_0x_array_be.c", u32_be_c, "forbidden compressed/archive"),
+            ("docs/u32_0x_array_le_cmt.c", u32_le_cmt_c, "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r107=rel):
                 self._assert_rejected(rel, body, expect)
 
 

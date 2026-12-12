@@ -17,24 +17,32 @@ _B64_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/_
 _B64_SP_CHARS = _B64_CHARS + b" \t"
 _HEX_CHARS = b"0123456789abcdefABCDEF"
 _B32_CHARS = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz234567="
-_A85_CHARS = bytes(range(0x21, 0x76))
+_A85_CHARS = bytes(range(0x21, 0x76)) + b"z"
 _B85_CHARS = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz!#$%&()*+-;<=>?@^_`{|}~"
 _PLAIN_ALPHA_UNDER = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz_"
-_LINE_TRIM = b" \t\r\"'`,;()[]{}"  # NEVER include `/`, `+`, `-`, `_`, `=`!
+_LINE_TRIM = b" \t\r\"'`,;()[]{}\\"  # NEVER include `/`, `+`, `-`, `_`, `=`!
 MIN_B64_BLOCK_LEN, MIN_HEX_BLOCK_LEN = 36, 48
 MAX_ENCODING_DEPTH, MAX_CROSS_ENCODING_DEPTH = 8, 4
 
-_BLK_CMT_RE = re.compile(
-    rb"/\*(?:[^*]|\*(?!/))*\*/|/-(?:[^-]|-(?!/))*-/|\{-(?:[^-]|-(?!\}))*-\}|<!--(?:[^-]|-(?!-)|-(?=-[^>]))*-->"
-)
+_BLK_DELIM_RE = re.compile(rb"/\*|\*/|/-|-/|\{-|-\}|<!--|-->")
+_BLK_OPEN_TO_CLOSE: dict[bytes, bytes] = {
+    b"/*": b"*/",
+    b"/-": b"-/",
+    b"{-": b"-}",
+    b"<!--": b"-->",
+}
+_BLK_NESTABLE = frozenset({b"-/", b"-}"})
 _NONWS_36_RE = re.compile(rb"[\x21-\x7e]{36,}")
 _INLINE_TOK_RE = re.compile(rb"[A-Za-z0-9+/_-]{36,}={0,6}")
 _DATA_URI_B64_RE = re.compile(rb"base64,([A-Za-z0-9+/_-]{20,}={0,2})")
-_QUOTED_CHUNK_RE = re.compile(rb'(["\'`])([A-Za-z0-9+/_=-]{1,})\1')
+_QUOTED_CHUNK_RE = re.compile(
+    rb'(?:(?<![A-Za-z0-9_])(?:[bBrRuUfFlL]|[bBfF][rR]|[rR][bBfF]|u8))?(["\'`])([A-Za-z0-9+/_=-]{1,})\1'
+)
+_STR_PFX_RE = re.compile(rb"^(?:[bBrRuUfFlL]|[bBfF][rR]|[rR][bBfF]|u8)(?=[\"'])")
 _QGAP_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[^\n]*")
-_QGAP_CHARS = b" \t\r\n,+\\[]"
+_QGAP_CHARS = b" \t\r\n,+\\[]().<>|"
 _ASSIGN_YAML_PREFIX_RE = re.compile(
-    rb"^(?:(?:-[ \t]+)?(?:[A-Za-z0-9_.-]{1,40}:[ \t]+)+|(?:[A-Za-z_][A-Za-z0-9_.*& \t]{0,48})=(?!=)[ \t]*)(?=\S)"
+    rb"^(?:(?:-[ \t]+)?(?:[A-Za-z0-9_.-]{1,40}:[ \t]+)+|[A-Za-z_][A-Za-z0-9_.*&:\[\] \t]{0,48}?(?:[:+.|&^-]?=(?!=)|<<)[ \t]*)(?=\S)"
 )
 _YAML_B85_PREFIX_RE = re.compile(rb"^(?:-[ \t]+)?[A-Za-z0-9_.-]{1,64}[ \t]*:[ \t]+")
 _CMT_LEAD_BYTES = (35, 37, 42, 45, 47, 59, 62)  # `#`, `%`, `*`, `-`, `/`, `;`, `>`
@@ -42,12 +50,22 @@ _SPACED_CMT_PFX_RE = re.compile(rb"^(?:(?://+|-+|[#>;%*]+)[ \t]+)+")
 _UNSPACED_CMT_PFX_RE = re.compile(rb"^(?://|--|[#>;%*]+)")
 _ONE_CMT_PFX_RE = re.compile(rb"^(?:(?:(?://+|-+|[#>;%*]+)[ \t]+)+|(?://|--|[#>;%*]))")
 _WS_EOL_CMT_RE = re.compile(rb"[ \t]+(?:#|//|--|;|%).*$")
+_ANY_EOL_CMT_RE = re.compile(rb"(?:#|//|--|;|%)[ \t]*(.+)$")
 _UNSPACED_EOL_CMT_RE = re.compile(rb"(?:(?<=[^/])//|(?<=[^-])--).*$")
-_SPACED_B64_LINE_RE = re.compile(rb"^(?:[A-Za-z0-9+/_-]{2,16}[ \t]+)+[A-Za-z0-9+/_-]{2,16}={0,6}$")
+_B85_UNSPACED_EOL_RE = re.compile(rb"(?:--|//)(?![-/]).*$")
+_SPACED_B64_LINE_RE = re.compile(rb"^(?:[A-Za-z0-9+/_-]{2,35}[ \t]+)+(?:={1,6}|[A-Za-z0-9+/_-]{1,35}={0,6})$")
 _SPACED_HEX_LINE_RE = re.compile(rb"^(?:(?:[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8})[ \t]+)+(?:[0-9A-Fa-f]{2}|[0-9A-Fa-f]{4}|[0-9A-Fa-f]{8})$")
 _BSX_HEX_RE = re.compile(rb"\\x[0-9A-Fa-f]{2}(?:[\"' \t\r\n,+\\]{0,8}\\x[0-9A-Fa-f]{2}){5,}")
 _BSX_PAIR_RE = re.compile(rb"\\x([0-9A-Fa-f]{2})")
 _ZEROX_ARR_RE = re.compile(rb"(?:0[xX][0-9A-Fa-f_]{1,3}(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)){5,}0[xX][0-9A-Fa-f_]{1,3}")
+_ZEROX_WORD_ARR_RE = re.compile(
+    rb"(?:0[xX][0-9A-Fa-f_]{4,20}(?:[uUlL]{1,3}|_[ui](?:16|32|64))?(?:[ \t\r\n]*,[ \t\r\n]*|[ \t\r\n]+)){2,}0[xX][0-9A-Fa-f_]{4,20}(?:[uUlL]{1,3}|_[ui](?:16|32|64))?"
+)
+_ZEROX_LINE_RE = re.compile(
+    rb"^(?:0[xX][0-9A-Fa-f_]{1,20}(?:[uUlL]{1,3}|_[ui](?:8|16|32|64))?(?:[ \t]*,[ \t]*|[ \t]+))*0[xX][0-9A-Fa-f_]{1,20}(?:[uUlL]{1,3}|_[ui](?:8|16|32|64))?,?$"
+)
+_HEX_WORD_SFX_RE = re.compile(rb"(?:_[ui](?:8|16|32|64|size)|[uUlL]+)$")
+_VERILOG_HEX_PFX_RE = re.compile(rb"^[0-9]*'[hH]([0-9A-Fa-f_]+)$")
 _LONG_0X_HEX_RE = re.compile(rb"(?:\b0[xX]|[0-9]+'[hH])([0-9A-Fa-f_]{48,})\b")
 _DEC_ARR_COMMA_PRE_RE = re.compile(rb",[ \t\r\n]*[0-9]{1,3}[ \t]*,[ \t\r\n]*[0-9]{1,3}[ \t]*,[ \t\r\n]*[0-9]{1,3}[ \t]*,")
 _DEC_ARR_SPACE_PRE_RE = re.compile(rb"(?:^|[\n\r\[\(\{=:])[ \t]*[0-9]{2,3}[ \t]+[0-9]{2,3}[ \t]+[0-9]{2,3}[ \t]+[0-9]{2,3}")
@@ -60,9 +78,10 @@ _PCT_ESC_RE = re.compile(rb"(?:%[0-9A-Fa-f]{2}|[A-Za-z0-9_.~+-]){18,}")
 _QP_PRE_RE = re.compile(rb"=[0-9A-Fa-f]{2}")
 _QP_ESC_RE = re.compile(rb"(?:=[0-9A-Fa-f]{2}|=[ \t]*\r?\n|[A-Za-z0-9_ \t\r\n]){18,}")
 _UTF7_RUN_RE = re.compile(rb"\+[A-Za-z0-9+/]{16,}-?")
-_A85_BLOCK_RE = re.compile(rb"<~([\x21-\x75\s]{20,})~>")
+_A85_BLOCK_RE = re.compile(rb"<~([\x21-\x75z\s]{20,})~>")
 _B85_BARE_RE = re.compile(rb"[0-9A-Za-z!#$%&()*+\-;<=>?@^_`{|}~]{36,}")
-_A85_BARE_RE = re.compile(rb"[\x21-\x75]{36,}")
+_A85_BARE_RE = re.compile(rb"[\x21-\x75z]{36,}")
+_PRINT_ASCII_BYTES = b"\t\n\r" + bytes(range(0x20, 0x7F))
 _B85_PUNCT_RE = re.compile(rb"[!#$%&*+;<=>?@^`{|}~]")
 _A85_PUNCT_RE = re.compile(rb"[!#$%&*+;<=>?@^`\"'/\\]")
 _ASCII_RUN16_RE = re.compile(rb"[\x20-\x7e\r\n\t]{16,}")
@@ -258,32 +277,62 @@ def _detect_decoded_archive(data: bytes, match_conf: Callable[[bytes], bytes | N
                 except Exception:
                     pass
 
-    # Raw deflate (`wbits=-15`): scan 0..min(512, len-11) PLUS boundaries after >512 B of
-    # repeated-byte or valid UTF-8 (ASCII or non-ASCII) prefix; also recurse low-entropy text
-    # outputs (e.g. octal/hex-escaped Verilog with <16 distinct bytes — R104 `P0-5`).
+    # Raw deflate (`wbits=-15`): scan 0..min(512, len-11) PLUS boundaries after >=32B repeated-byte
+    # runs, >=64B printable-ASCII runs, or >=32B valid UTF-8 runs (advancing past earlier invalid bytes
+    # like `\xff` at offset 512 independently — R107 `P0-2`); also recurse low-entropy text (`R104 P0-5`).
     if len(data) >= 12:
         max_lim = len(data) - 11
-        offs: list[int] = list(range(0, min(512, max_lim) if len(data) >= 24 else 1))
-        if max_lim > 512:
-            s_utf: int | None = None
-            try:
-                data[:512].decode("utf-8")
+        lim0 = min(512, max_lim) if len(data) >= 24 else 1
+        offs: list[int] = list(range(0, lim0))
+        if max_lim > lim0:
+            extra: set[int] = set()
+            # 1. Lossless stride-16 detector for any >=32B repeated-byte run ending >= lim0.
+            i = max(0, lim0 - 16)
+            while i <= max_lim - 16:
+                c = data[i]
+                if data[i + 1] == c and data[i + 7] == c and data[i + 15] == c and data[i : i + 16] == bytes([c]) * 16:
+                    p = i + 16
+                    while p < max_lim and data[p] == c:
+                        p += 1
+                    if p >= lim0:
+                        extra.update(range(p, min(p + 64, max_lim)))
+                    i = (p // 16 + 1) * 16
+                else:
+                    i += 16
+            # 2. Lossless stride-32 detector for any >=64B printable-ASCII run ending >= lim0.
+            i = max(0, lim0 - 32)
+            while i <= max_lim - 32:
+                c0, c1, c2 = data[i], data[i + 15], data[i + 31]
+                if (
+                    (32 <= c0 <= 126 or c0 in (9, 10, 13))
+                    and (32 <= c1 <= 126 or c1 in (9, 10, 13))
+                    and (32 <= c2 <= 126 or c2 in (9, 10, 13))
+                    and not data[i : i + 32].translate(None, _PRINT_ASCII_BYTES)
+                ):
+                    p = i + 32
+                    while p < max_lim and (32 <= data[p] <= 126 or data[p] in (9, 10, 13)):
+                        p += 1
+                    if p >= lim0:
+                        extra.update(range(p, min(p + 64, max_lim)))
+                    i = (p // 32 + 1) * 32
+                else:
+                    i += 32
+            # 3. Non-ASCII valid UTF-8 prefix transitions (up to 4 chunks, advancing past earlier invalid bytes).
+            pos_u = 0
+            for _ in range(4):
+                if pos_u >= max_lim:
+                    break
                 try:
-                    data.decode("utf-8")
+                    data[pos_u:].decode("utf-8")
+                    break
                 except UnicodeDecodeError as ue:
-                    if ue.start >= 512:
-                        s_utf = max(512, ue.start - 4)
-            except UnicodeDecodeError:
-                pass
-            if s_utf is not None:
-                offs.extend(range(s_utf, min(s_utf + 64, max_lim)))
-            elif data[511] == data[510] == data[509]:
-                pad_b = data[511]
-                p = 512
-                while p < max_lim and data[p] == pad_b:
-                    p += 1
-                if p < max_lim:
-                    offs.extend(range(p, min(p + 32, max_lim)))
+                    u_end = pos_u + ue.start
+                    if u_end >= lim0 and (u_end - pos_u) >= 32:
+                        s_utf = max(lim0, u_end - 4)
+                        extra.update(range(s_utf, min(u_end + 64, max_lim)))
+                    pos_u = u_end + 1
+            if extra:
+                offs.extend(sorted(extra))
         for off in offs:
             b0 = data[off]
             btype = b0 & 0x06
@@ -348,6 +397,107 @@ def _strip_comment_prefix(ln: bytes) -> bytes:
     return s[m.end() :] if m else s
 
 
+def _strip_str_lit_wrap(s: bytes, strip_bs: bool = False) -> bytes:
+    """Unwrap matched `"..."` / `'...'` (incl. `b"..."`/`r"..."`/`u8"..."` prefixes) safely."""
+    t = s.rstrip(b"\\") if strip_bs else s
+    if not t:
+        return t
+    m = _STR_PFX_RE.match(t)
+    if m:
+        q = t[m.end() : m.end() + 1]
+        u = t[m.end() :].rstrip(b";,.")
+        if len(u) >= 2 and u.endswith(q):
+            return u[1:-1]
+    if t[:1] in (b'"', b"'"):
+        q = t[:1]
+        u = t.rstrip(b";,.")
+        if len(u) >= 2 and u.endswith(q):
+            return u[1:-1]
+    return t.rstrip(b",")
+
+
+def _partition_block_comments(data: bytes) -> list[bytes]:
+    """Partition `data` by block-comment nesting depth in linear O(N) time (`R107 P0-2`)."""
+    if not (
+        (b"/*" in data and b"*/" in data)
+        or (b"/-" in data and b"-/" in data)
+        or (b"{-" in data and b"-}" in data)
+        or (b"<!--" in data and b"-->" in data)
+    ):
+        return [data]
+    depth_parts: dict[int, list[bytes]] = {0: []}
+    stack: list[bytes] = []
+    pos = 0
+    for m in _BLK_DELIM_RE.finditer(data):
+        tok = m.group(0)
+        s, e = m.start(), m.end()
+        if not stack:
+            closer = _BLK_OPEN_TO_CLOSE.get(tok)
+            if closer is not None:
+                depth_parts[0].append(data[pos:s])
+                stack.append(closer)
+                depth_parts.setdefault(1, [])
+                pos = e
+        else:
+            top = stack[-1]
+            if tok == top:
+                d = len(stack)
+                seg = data[pos:s]
+                if seg.strip():
+                    depth_parts[d].append(seg)
+                    depth_parts[d].append(b"\n")
+                stack.pop()
+                depth_parts[len(stack)].append(b" ")
+                pos = e
+            else:
+                closer = _BLK_OPEN_TO_CLOSE.get(tok)
+                if closer is not None and closer == top and top in _BLK_NESTABLE:
+                    d = len(stack)
+                    depth_parts[d].append(data[pos:s])
+                    stack.append(closer)
+                    depth_parts.setdefault(len(stack), [])
+                    pos = e
+    if pos < len(data):
+        depth_parts[len(stack)].append(data[pos:])
+    out_bufs: list[bytes] = []
+    for d in sorted(depth_parts):
+        buf = b"".join(depth_parts[d])
+        if d == 0 or len(buf.strip()) >= 16:
+            out_bufs.append(buf)
+    return out_bufs
+
+
+def _decode_hex_word_tokens(raw: bytes, out: list[tuple[str, bytes]]) -> None:
+    """Decode `0x...` u8/u16/u32/u64 word arrays in both big- and little-endian (`R107 P0-2`)."""
+    hs: list[bytes] = []
+    for tok in re.split(rb"[\s,]+", raw.strip()):
+        if not tok:
+            continue
+        t = tok[2:] if tok.startswith((b"0x", b"0X")) else tok
+        t = _HEX_WORD_SFX_RE.sub(b"", t).replace(b"_", b"")
+        if not t or len(t) > 16 or t.translate(None, _HEX_CHARS):
+            return
+        hs.append(t)
+    if len(hs) < 3:
+        return
+    mx = max(len(h) for h in hs)
+    w = 1 if mx <= 2 else (2 if mx <= 4 else (4 if mx <= 8 else 8))
+    if len(hs) * w < (6 if w == 1 else 12):
+        return
+    try:
+        vals = [int(h, 16) for h in hs]
+    except ValueError:
+        return
+    if w == 1:
+        out.append(("hex-array", bytes(vals)))
+        return
+    be = b"".join(v.to_bytes(w, "big") for v in vals)
+    le = b"".join(v.to_bytes(w, "little") for v in vals)
+    out.append(("hex-word-array-be", be))
+    if le != be:
+        out.append(("hex-word-array-le", le))
+
+
 def _is_plain_ident_token(tok: bytes) -> bool:
     return (not tok.translate(None, _PLAIN_ALPHA_UNDER)) and (tok.islower() or tok.isupper())
 
@@ -382,26 +532,9 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
     if _ASCII_RUN16_RE.search(data) is None:
         return out, False
 
-    # Partition `data` into outside-block-comment `scan_data` and inside-block-comment `blk_parts`
-    # (`/* ... */`, `/- ... -/`, `{- ... -}`, `<!-- ... -->`) so BOTH inter-chunk comments AND
-    # payloads hidden inside block comments are decoded in O(N) total bytes (R104 P0-3/P0-5, R106 P0-1).
-    blk_parts: list[bytes] = []
-    if (
-        (b"/*" in data and b"*/" in data)
-        or (b"/-" in data and b"-/" in data)
-        or (b"{-" in data and b"-}" in data)
-        or (b"<!--" in data and b"-->" in data)
-    ):
-        def _collect_blk(m: re.Match[bytes]) -> bytes:
-            g = m.group(0)
-            body = g[4:-3] if g.startswith(b"<!--") else g[2:-2]
-            if body.strip():
-                blk_parts.append(body)
-            return b" "
-
-        scan_data = _BLK_CMT_RE.sub(_collect_blk, data)
-    else:
-        scan_data = data
+    # Partition `data` by block-comment nesting depth (`/* */`, nested `/- -/` / `{- -}`, `<!-- -->`)
+    # so BOTH inter-chunk comments AND payloads hidden at any nesting depth are decoded in O(N) total bytes.
+    depth_bufs = _partition_block_comments(data)
 
     # 3. Framed Ascii85 `<~...~>` on raw `data` (catches both bare and commented `<~...~>`).
     if b"<~" in data and b"~>" in data:
@@ -429,7 +562,7 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         if len(j) >= 40 and not j.translate(None, _B32_CHARS):
             b32_groups.append(list(grp))
 
-    def _scan_text_buf(buf: bytes) -> None:
+    def _scan_text_buf(buf: bytes, collect_eol: bool = True) -> None:
         # 2. `\xHH`, `\uXXXX`/`\u{...}`, `\OOO`, `0x`/`0X`/`N'h`, comma/space decimal arrays, `%HH`, QP, UTF-7.
         if b"\\" in buf:
             if b"\\x" in buf and buf.count(b"\\x") >= 6:
@@ -455,7 +588,8 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                     pass
 
         if b"0x" in buf or b"0X" in buf or b"'h" in buf or b"'H" in buf:
-            if buf.count(b"0x") + buf.count(b"0X") >= 6:
+            ox_cnt = buf.count(b"0x") + buf.count(b"0X")
+            if ox_cnt >= 6:
                 for m in _ZEROX_ARR_RE.finditer(buf):
                     try:
                         vals = [int(t.replace(b"_", b""), 16) for t in re.split(rb"[\s,]+", m.group(0).strip()) if t]
@@ -463,6 +597,9 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                             out.append(("hex-array", bytes(vals)))
                     except ValueError:
                         pass
+            if ox_cnt >= 3:
+                for m in _ZEROX_WORD_ARR_RE.finditer(buf):
+                    _decode_hex_word_tokens(m.group(0), out)
             for m in _LONG_0X_HEX_RE.finditer(buf):
                 h = m.group(1).replace(b"_", b"")
                 if len(h) >= 48:
@@ -552,13 +689,22 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         cur_b64_nosh: list[bytes] = []
         nosh_hits = 0
         cur_hex: list[bytes] = []
+        cur_hexw: list[bytes] = []
+        hexw_cmt_hits = 0
         cur_b32: list[bytes] = []
         cur_b85: list[bytes] = []
         cur_a85: list[bytes] = []
         cur_b85_n: list[bytes] = []
         cur_a85_n: list[bytes] = []
+        cur_b85_eq: list[bytes] = []
+        cur_a85_eq: list[bytes] = []
+        eq85_hits = 0
+        cur_b85_eol: list[bytes] = []
+        cur_a85_eol: list[bytes] = []
+        eol85_hits = 0
         cur_shex: list[bytes] = []
         blank_hex_gap = 0
+        eol_cmt_lines: list[bytes] = []
 
         def _flush_b85_buf(b_buf: list[bytes], dst: list[list[bytes]], is_a85: bool) -> None:
             if not b_buf:
@@ -570,15 +716,19 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             b_buf.clear()
 
         def _flush(which: str = "all") -> None:
-            nonlocal blank_hex_gap, nosh_hits
-            if which == "all" and not (cur_b64 or cur_b64_nosh or cur_hex or cur_b32 or cur_b85 or cur_a85 or cur_b85_n or cur_a85_n or cur_shex):
+            nonlocal blank_hex_gap, nosh_hits, eq85_hits, eol85_hits, hexw_cmt_hits
+            if which == "all" and not (
+                cur_b64 or cur_b64_nosh or cur_hex or cur_hexw or cur_b32
+                or cur_b85 or cur_a85 or cur_b85_n or cur_a85_n
+                or cur_b85_eq or cur_a85_eq or cur_b85_eol or cur_a85_eol or cur_shex
+            ):
                 return
             if which in ("all", "text", "b64") and cur_b64:
                 j64 = b"".join(cur_b64)
                 if len(j64) >= MIN_B64_BLOCK_LEN and not _is_plain_ident_token(j64):
                     if len(cur_b64) > 4 and b"=" not in b"".join(cur_b64[:-1]):
-                        L0 = len(cur_b64[0])
-                        if L0 >= 40 and all(len(p) == L0 for p in cur_b64[:-1]):
+                        L1 = len(cur_b64[1])
+                        if L1 >= 40 and abs(len(cur_b64[0]) - L1) <= 2 and all(len(p) == L1 for p in cur_b64[1:-1]):
                             covered_toks.update(cur_b64)
                     b64_groups.append(list(cur_b64))
                 cur_b64.clear()
@@ -593,6 +743,11 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 if sum(len(x) for x in cur_hex) >= MIN_HEX_BLOCK_LEN:
                     hex_groups.append(list(cur_hex))
                 cur_hex.clear(); blank_hex_gap = 0
+            if which in ("all", "text", "hexw") and cur_hexw:
+                if hexw_cmt_hits > 0:
+                    _decode_hex_word_tokens(b" ".join(cur_hexw), out)
+                cur_hexw.clear()
+                hexw_cmt_hits = 0
             if which in ("all", "text", "b32") and cur_b32:
                 if sum(len(x) for x in cur_b32) >= 40:
                     b32_groups.append(list(cur_b32))
@@ -605,6 +760,34 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 _flush_b85_buf(cur_b85_n, b85_groups, False)
             if which in ("all", "a85n"):
                 _flush_b85_buf(cur_a85_n, a85_groups, True)
+            if which in ("all", "b85e"):
+                if eq85_hits > 0:
+                    _flush_b85_buf(cur_b85_eq, b85_groups, False)
+                else:
+                    cur_b85_eq.clear()
+                if not cur_a85_eq:
+                    eq85_hits = 0
+            if which in ("all", "a85e"):
+                if eq85_hits > 0:
+                    _flush_b85_buf(cur_a85_eq, a85_groups, True)
+                else:
+                    cur_a85_eq.clear()
+                if not cur_b85_eq:
+                    eq85_hits = 0
+            if which in ("all", "b85l"):
+                if eol85_hits > 0:
+                    _flush_b85_buf(cur_b85_eol, b85_groups, False)
+                else:
+                    cur_b85_eol.clear()
+                if not cur_a85_eol:
+                    eol85_hits = 0
+            if which in ("all", "a85l"):
+                if eol85_hits > 0:
+                    _flush_b85_buf(cur_a85_eol, a85_groups, True)
+                else:
+                    cur_a85_eol.clear()
+                if not cur_b85_eol:
+                    eol85_hits = 0
             if which in ("all", "text", "shex") and cur_shex:
                 j = b"".join(cur_shex)
                 if len(j) >= 12 and len(j) % 2 == 0:
@@ -617,12 +800,14 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         def _has_b64_signal(toks: list[bytes]) -> bool:
             if len(toks) >= 4:
                 return True
+            if all(len(t) >= 8 and t.isupper() and not t.translate(None, _B32_CHARS) for t in toks):
+                return True
             return any(not _is_plain_ident_token(t) and not (t[:1].isupper() and t[1:].islower() and t.isalpha()) for t in toks)
 
         for ln in buf.splitlines():
             s_raw = ln.strip()
             if not s_raw:
-                for k in ("b64", "b64n", "b32", "b85", "a85", "b85n", "a85n", "shex"):
+                for k in ("b64", "b64n", "b32", "hexw", "b85", "a85", "b85n", "a85n", "b85e", "a85e", "b85l", "a85l", "shex"):
                     _flush(k)
                 if cur_hex:
                     if blank_hex_gap == 0:
@@ -631,23 +816,36 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                         _flush("hex")
                 continue
 
-            # Lossless fast-skip ONLY when RHS after last `:`/`=` still has spaces AND no comment/quote/spaced-b64/hex.
+            # Lossless fast-skip ONLY when RHS after last `:`/`=`/`<` still has spaces AND no comment/quote/spaced-b64/hex.
             has_cmt_tok = b"#" in s_raw or b"//" in s_raw or b"--" in s_raw or b";" in s_raw or b"%" in s_raw
             is_cmt_lead = s_raw[0] in _CMT_LEAD_BYTES
             has_ws = b" " in s_raw or b"\t" in s_raw
             if has_ws and not is_cmt_lead and not has_cmt_tok:
-                rhs_idx = max(s_raw.rfind(b":"), s_raw.rfind(b"="))
+                rhs_idx = max(s_raw.rfind(b":"), s_raw.rfind(b"="), s_raw.rfind(b"<"))
                 rhs = s_raw[rhs_idx + 1 :].strip() if rhs_idx >= 0 else s_raw
-                if b" " in rhs and b'"' not in rhs and b"'" not in rhs and b"`" not in rhs:
+                if b" " in rhs and b'"' not in rhs and b"'" not in rhs and b"`" not in rhs and b"0x" not in rhs and b"0X" not in rhs:
                     sp0 = rhs.find(b" ")
                     if sp0 not in (2, 4, 8) and rhs.strip(_LINE_TRIM).translate(None, _B64_SP_CHARS):
                         _flush()
                         continue
 
+            # Collect EOL comment tails after code (e.g. `x = 1 # <b64>`, `x = 1; // <b64>`) into
+            # a separate O(N) pass so payloads hidden inside trailing comments are decoded (`R107 P0-2`).
+            # Skip pure-Base64 lines containing `//`/`--` (e.g. `CrossOracleS*` `////` varints).
+            if collect_eol and has_cmt_tok and not is_cmt_lead and (
+                has_ws or b"#" in s_raw or b";" in s_raw or b"%" in s_raw
+                or b"=" in s_raw.rstrip(b"=") or s_raw.translate(None, _B64_CHARS)
+            ):
+                m_eol = _ANY_EOL_CMT_RE.search(s_raw)
+                if m_eol:
+                    tail = m_eol.group(1).strip()
+                    if tail:
+                        eol_cmt_lines.append(tail)
+
             s_nocom = _WS_EOL_CMT_RE.sub(b"", s_raw).strip() if (has_cmt_tok and has_ws) else s_raw
 
-            # Track 1 Base85/Ascii85 (raw): preserves `#`, `>`, `-`, `=`, `;`, `%`, `*` as Base85 data chars (`b85_w7_hash`).
-            # Strip YAML `key: ` prefix BEFORE EOL comments so `k0: ;chunk # cmt` keeps `;chunk` intact.
+            # Track 1 Base85/Ascii85 (raw): preserves `#`, `>`, `-`, `=`, `;`, `%`, `*` as Base85 data chars
+            # (`b85_w7_hash`) AND keeps `"`/`'`/`, `/`z` untouched on Ascii85 (`a85_z_bare`, R107 `P0-2`).
             b85_raw = s_nocom
             if has_ws and b":" in s_raw:
                 cpos = s_raw.find(b":")
@@ -660,41 +858,96 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                         b85_raw = _WS_EOL_CMT_RE.sub(b"", b85_raw).strip()
             if b85_raw and b" " not in b85_raw and b"\t" not in b85_raw:
                 sc85 = b85_raw.rstrip(b",").strip(b"\"'")
-                if sc85 and not (covered_toks and sc85 in covered_toks):
-                    if not sc85.translate(None, _B85_CHARS): cur_b85.append(sc85)
-                    elif cur_b85: _flush("b85")
-                    if not sc85.translate(None, _A85_CHARS): cur_a85.append(sc85)
-                    elif cur_a85: _flush("a85")
-                else:
-                    if cur_b85: _flush("b85")
-                    if cur_a85: _flush("a85")
+                if sc85 and not (covered_toks and sc85 in covered_toks) and not sc85.translate(None, _B85_CHARS):
+                    cur_b85.append(sc85)
+                elif cur_b85:
+                    _flush("b85")
+                if not (covered_toks and b85_raw in covered_toks) and not b85_raw.translate(None, _A85_CHARS):
+                    cur_a85.append(b85_raw)
+                elif cur_a85:
+                    _flush("a85")
             else:
                 if cur_b85: _flush("b85")
                 if cur_a85: _flush("a85")
 
-            # Track 2 Base85/Ascii85 (normalized): strip ONE leading comment marker (spaced or unspaced:
-            # `#`, `//`, `--`, `;`, `>`, `%`, `*`, or spaced `- `) BEFORE EOL comments, then assignment/YAML prefix
-            # when whitespace or quotes are present (`R104 P0-4`, `R106 P0-1`).
+            # Track 2 Base85/Ascii85 (normalized): strip ONE leading comment marker (`#`, `//`, `--`, `;`, `>`,
+            # `%`, `*`, or spaced `- `) BEFORE EOL comments, then spaced/quoted assignment/YAML prefix.
             if is_cmt_lead:
                 b85_n = _ONE_CMT_PFX_RE.sub(b"", s_raw, count=1)
                 if has_cmt_tok and (b" " in b85_n or b"\t" in b85_n):
                     b85_n = _WS_EOL_CMT_RE.sub(b"", b85_n).strip()
             else:
                 b85_n = s_nocom
-            if (b":" in b85_n or b"=" in b85_n) and (b" " in b85_n or b"\t" in b85_n or b'"' in b85_n or b"'" in b85_n):
+            b85_n_pre = b85_n
+            if (b":" in b85_n or b"=" in b85_n or b"<<" in b85_n) and (
+                b" " in b85_n or b"\t" in b85_n or b'"' in b85_n or b"'" in b85_n
+            ):
                 b85_n = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n).strip()
-            sc85_n = b85_n.rstrip(b";,").strip(b"\"'") if b85_n.startswith((b'"', b"'")) else b85_n.rstrip(b",")
-            sc85_b85 = sc85_n.split(b"//", 1)[0] if (has_cmt_tok and b"//" in sc85_n) else sc85_n
-            if sc85_b85 and b" " not in sc85_b85 and b"\t" not in sc85_b85 and not (covered_toks and sc85_b85 in covered_toks):
-                if not sc85_b85.translate(None, _B85_CHARS): cur_b85_n.append(sc85_b85)
-                elif cur_b85_n: _flush("b85n")
+            sc85_n = _strip_str_lit_wrap(b85_n, strip_bs=False) if (b'"' in b85_n or b"'" in b85_n) else b85_n.rstrip(b",")
+            sc85_b85 = sc85_n.rstrip(b"\\") if sc85_n.endswith(b"\\") else sc85_n
+            if has_cmt_tok and b"//" in sc85_b85:
+                sc85_b85 = sc85_b85.split(b"//", 1)[0]
+            b85_n_valid = bool(
+                sc85_b85 and b" " not in sc85_b85 and b"\t" not in sc85_b85
+                and not (covered_toks and sc85_b85 in covered_toks)
+                and not sc85_b85.translate(None, _B85_CHARS)
+            )
+            if b85_n_valid:
+                cur_b85_n.append(sc85_b85)
             elif cur_b85_n:
                 _flush("b85n")
-            if sc85_n and b" " not in sc85_n and b"\t" not in sc85_n and not (covered_toks and sc85_n in covered_toks):
-                if not sc85_n.translate(None, _A85_CHARS): cur_a85_n.append(sc85_n)
-                elif cur_a85_n: _flush("a85n")
+            a85_n_valid = bool(
+                sc85_n and b" " not in sc85_n and b"\t" not in sc85_n
+                and not (covered_toks and sc85_n in covered_toks)
+                and not sc85_n.translate(None, _A85_CHARS)
+            )
+            if a85_n_valid:
+                cur_a85_n.append(sc85_n)
             elif cur_a85_n:
                 _flush("a85n")
+
+            # Track 3 Base85/Ascii85 (unspaced `=`/`:=`/`+=` assignment & trailing `\`, R107 `P0-2`):
+            # Reuses Track 2 validity booleans when unchanged; gated by `eq85_hits > 0`.
+            if b":" in b85_n_pre or b"=" in b85_n_pre or b"<<" in b85_n_pre or b85_n_pre.endswith(b"\\"):
+                b85_eq = _ASSIGN_YAML_PREFIX_RE.sub(b"", b85_n_pre).strip() if (b":" in b85_n_pre or b"=" in b85_n_pre or b"<<" in b85_n_pre) else b85_n_pre
+                sc85_eq = _strip_str_lit_wrap(b85_eq, strip_bs=True)
+            else:
+                sc85_eq = sc85_n
+            if sc85_eq == sc85_n:
+                if b85_n_valid: cur_b85_eq.append(sc85_b85)
+                elif cur_b85_eq: _flush("b85e")
+                if a85_n_valid: cur_a85_eq.append(sc85_n)
+                elif cur_a85_eq: _flush("a85e")
+            elif sc85_eq and b" " not in sc85_eq and b"\t" not in sc85_eq and not (covered_toks and sc85_eq in covered_toks):
+                eq85_hits += 1
+                if not sc85_eq.translate(None, _B85_CHARS): cur_b85_eq.append(sc85_eq)
+                elif cur_b85_eq: _flush("b85e")
+                if not sc85_eq.translate(None, _A85_CHARS): cur_a85_eq.append(sc85_eq)
+                elif cur_a85_eq: _flush("a85e")
+            else:
+                if cur_b85_eq: _flush("b85e")
+                if cur_a85_eq: _flush("a85e")
+
+            # Track 4 Base85/Ascii85 (unspaced `--c` / `//c` EOL comments on Base85/Ascii85, R107 `P0-2`):
+            # Reuses Track 2 validity booleans when unchanged; gated by `eol85_hits > 0`.
+            if has_cmt_tok and (b"--" in sc85_n or b"//" in sc85_n):
+                sc85_eol = _B85_UNSPACED_EOL_RE.sub(b"", sc85_n).strip()
+            else:
+                sc85_eol = sc85_n
+            if sc85_eol == sc85_n:
+                if b85_n_valid: cur_b85_eol.append(sc85_b85)
+                elif cur_b85_eol: _flush("b85l")
+                if a85_n_valid: cur_a85_eol.append(sc85_n)
+                elif cur_a85_eol: _flush("a85l")
+            elif sc85_eol and b" " not in sc85_eol and b"\t" not in sc85_eol and not (covered_toks and sc85_eol in covered_toks):
+                eol85_hits += 1
+                if not sc85_eol.translate(None, _B85_CHARS): cur_b85_eol.append(sc85_eol)
+                elif cur_b85_eol: _flush("b85l")
+                if not sc85_eol.translate(None, _A85_CHARS): cur_a85_eol.append(sc85_eol)
+                elif cur_a85_eol: _flush("a85l")
+            else:
+                if cur_b85_eol: _flush("b85l")
+                if cur_a85_eol: _flush("a85l")
 
             # Strip leading comment prefix BEFORE EOL comment stripping so `; ; <chunk>`, `; <chunk> ; cmt`,
             # and `; //chunk` keep their payload intact (`R106 P0-1`).
@@ -707,7 +960,7 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             if not cand or (cand[0] in (45, 96) and cand.startswith((b"-----", b"```"))):
                 _flush("text"); continue
             cand_norm = cand
-            if (b":" in cand_norm or b"=" in cand_norm) and (
+            if (b":" in cand_norm or b"=" in cand_norm or b"<<" in cand_norm) and (
                 b" " in cand_norm
                 or b"\t" in cand_norm
                 or b"=" in cand_norm.rstrip(b"=")
@@ -725,7 +978,24 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             cand_s = cand_t.strip()
             if not cand_s:
                 _flush("text"); continue
-            sc = cand_s.strip(_LINE_TRIM)
+
+            # Commented multi-line `0x...` hex word array accumulator (`u8`/`u16`/`u32`/`u64`, BE & LE).
+            if b"0x" in cand_s or b"0X" in cand_s:
+                cand_hw = cand_s.strip(b" \t\r()[]{}")
+                if _ZEROX_LINE_RE.match(cand_hw):
+                    cur_hexw.append(cand_hw)
+                    if has_cmt_tok:
+                        hexw_cmt_hits += 1
+                elif cur_hexw:
+                    _flush("hexw")
+            elif cur_hexw:
+                _flush("hexw")
+
+            if b'"' in cand_s or b"'" in cand_s:
+                cand_u = _strip_str_lit_wrap(cand_s.strip(b" \t\r()[]{}"), strip_bs=True)
+            else:
+                cand_u = cand_s
+            sc = cand_u.strip(_LINE_TRIM)
             if not sc or (covered_toks and sc in covered_toks):
                 _flush("text"); continue
 
@@ -760,8 +1030,12 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 if len(sc) >= 5 and not sc.translate(None, _B64_SP_CHARS) and _SPACED_B64_LINE_RE.match(sc):
                     toks = sc.split()
                     if _has_b64_signal(toks):
-                        sc = b"".join(toks)
-                        sc_ns = sc
+                        sc_joined = b"".join(toks)
+                        if sc_ns == sc or b" " in sc_ns or b"\t" in sc_ns:
+                            sc_ns = sc_joined
+                        sc = sc_joined
+                    elif sc_ns != sc and b" " not in sc_ns and b"\t" not in sc_ns:
+                        if cur_b64: _flush("b64")
                     else:
                         if cur_b64: _flush("b64")
                         if cur_hex: _flush("hex")
@@ -783,8 +1057,17 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
                 cur_b64.append(sc)
                 if sc.endswith(b"="):
                     _flush("b64")
-            if sc_ns and not sc_ns.translate(None, _HEX_CHARS):
-                cur_hex.append(sc_ns); blank_hex_gap = 0
+            sc_hex = sc_ns
+            if sc_hex.startswith((b"0x", b"0X")):
+                sc_hex = _HEX_WORD_SFX_RE.sub(b"", sc_hex[2:])
+            elif b"'h" in sc_hex or b"'H" in sc_hex:
+                m_vh = _VERILOG_HEX_PFX_RE.match(sc_hex)
+                if m_vh:
+                    sc_hex = m_vh.group(1)
+            if b"_" in sc_hex:
+                sc_hex = sc_hex.replace(b"_", b"")
+            if sc_hex and not sc_hex.translate(None, _HEX_CHARS):
+                cur_hex.append(sc_hex); blank_hex_gap = 0
             elif cur_hex:
                 _flush("hex")
             if sc_ns and not sc_ns.translate(None, _B32_CHARS):
@@ -794,12 +1077,13 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
             elif cur_b32:
                 _flush("b32")
         _flush()
+        if collect_eol and eol_cmt_lines:
+            eol_buf = b"\n".join(eol_cmt_lines)
+            if len(eol_buf) >= 16:
+                _scan_text_buf(eol_buf, collect_eol=False)
 
-    _scan_text_buf(scan_data)
-    if blk_parts:
-        blk_bodies = b"\n".join(blk_parts)
-        if len(blk_bodies) >= 16:
-            _scan_text_buf(blk_bodies)
+    for d_buf in depth_bufs:
+        _scan_text_buf(d_buf)
 
     if b"base64," in data:
         for m in _DATA_URI_B64_RE.finditer(data):
@@ -862,14 +1146,17 @@ def _extract_encoded_payloads(data: bytes) -> tuple[list[tuple[str, bytes]], boo
         n = len(group)
         if n <= 1:
             return [joined]
-        if n > 4 and b"=" not in b"".join(group[:-1]) and len(joined) % align != 1:
-            if all(len(p) % align == 0 for p in group[:-1]):
+        if n > 4 and b"=" not in b"".join(group[:-1]):
+            if len(joined) % align != 1 and all(len(p) % align == 0 for p in group[:-1]):
                 return [joined]
-            L0 = len(group[0])
-            if L0 >= 1 and all(len(p) == L0 for p in group[:-1]):
-                step = L0 % align
+            L1 = len(group[1])
+            if L1 >= 1 and all(len(p) == L1 for p in group[1:-1]):
+                step = L1 % align
                 period = align // (2 if (align == 4 and step == 2) else (4 if (align == 8 and step == 4) else (2 if (align == 8 and step in (2, 6)) else 1)))
-                return [b"".join(group[k:]) for k in range(min(period, n))]
+                k_lim = period if len(group[0]) == L1 else min(period + 1, n)
+                res = [b"".join(group[k:]) for k in range(min(k_lim, n))]
+                res.extend(b"".join(group[k:-1]) for k in range(min(2, n - 1)))
+                return res
         vs = [joined]
         l_starts: set[int] = set(range(0, min(n if n <= 24 else 12, n)))
         if n >= 5:
