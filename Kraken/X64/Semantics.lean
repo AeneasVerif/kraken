@@ -382,6 +382,13 @@ def CondCode.interp (cc : CondCode) (s : StatusFlags) : Bool := match cc with
 @[kstep] def ShiftCountExpr.interpMasked [Labels] (c : ShiftCountExpr) (s : MachineData) (p : Std.Rco Int64) (w : Width) : Nat :=
   (c.interp s p).toNat &&& match w with | .W64 => 0x3f | _ => 0x1f -- "masked to 5 bits (or 6 bits with a 64-bit operand)"
 
+@[kstep] def AvxShiftCount.interp [Labels] [AddressSize]
+  (c : AvxShiftCount) (s : MachineData) (p : Std.Rco Int64)
+  (ret : Nat → MachineData → Effects) :=
+  match c with
+  | .regOrMem rm => rm.interp s p (fun v s => ret (v.take 64).toNat s) -- "128 bits are loaded but the upper 64 bits are ignored"
+  | .imm8 v => ret ((v.interp! p).toBitVec.take 8).toNat s
+
 @[kstep] def RelRegOrMem.interp [Labels] [AddressSize]
   (o : RelRegOrMem) (s : MachineData) (p : Std.Rco Int64)
   (ret : BitVec 64 → MachineData → Effects) :=
@@ -864,10 +871,10 @@ match i with
   | .movdqa dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvxLegacy dst val p (checkAlign := true) next)
-  | .paddd dst src =>
+  | .padd n dst src =>
     src.interp s p (checkAlign := true) (fun a s =>
     dst.interp s p (fun b s =>
-      s.setAvxLegacy dst (BitVec.packedBinOp .W32 (· + ·) b a) p next))
+      s.setAvxLegacy dst (BitVec.packedBinOp n.toLaneWidth (· + ·) b a) p next))
   | .pshufb dst src =>
     src.interp s p (checkAlign := true) (fun m s =>
     dst.interp s p (fun a s =>
@@ -906,18 +913,14 @@ match i with
   | .vmovdqa32 dst src =>
     src.interp s p (checkAlign := true)
       (fun val s => s.setAvx dst val p (checkAlign := true) next)
-  | .vpaddd dst src1 src2 =>
+  | .vpadd n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
-      s.setAvx dst (BitVec.packedBinOp .W32 (· + ·) a b) p next))
-  | .vprord dst src imm =>
+      s.setAvx dst (BitVec.packedBinOp n.toLaneWidth (· + ·) a b) p next))
+  | .vpror n dst src imm =>
     src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat % 32
-      s.setAvx dst (a.mapLanes .W32 (·.rotateRight count)) p next)
-  | .vpsrld dst src imm =>
-    src.interp s p (fun a s =>
-      let count := ((imm.interp! p).toBitVec.take 8).toNat
-      s.setAvx dst (a.mapLanes .W32 (fun x => if count < 32 then x >>> count else 0#32)) p next)
+      let count := ((imm.interp! p).toBitVec.take 8).toNat % n.bits
+      s.setAvx dst (a.mapLanes n.toLaneWidth (·.rotateRight count)) p next)
   | .vpternlogd dst src2 src3 imm =>
     src3.interp s p (fun c s =>
     src2.interp s p (fun b s =>
@@ -932,22 +935,41 @@ match i with
     src1.interp s p (fun a s =>
       s.setAvx dst (a.shuffleDwordPairs b ((imm.interp! p).toBitVec.take 8)) p next))
   -- The destination holds the indices, and is then overwritten.
-  | .vpermi2q dst src1 src2 =>
+  | .vpermi2 n dst src1 src2 =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
     dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 64 idx a b) p next)))
-  | .vpermi2d dst src1 src2 =>
-    src2.interp s p (fun b s =>
-    src1.interp s p (fun a s =>
-    dst.interp s p (fun idx s =>
-      s.setAvx dst (BitVec.permute2 32 idx a b) p next)))
+      s.setAvx dst (BitVec.permute2 n.bits idx a b) p next)))
   -- Bit 0 of the immediate picks which 256-bit half of the first source is replaced.
   | .vinserti64x4 dst src1 src2 imm =>
     src2.interp s p (fun b s =>
     src1.interp s p (fun a s =>
       let half := ((imm.interp! p).toBitVec.take 8).toNat % 2
       s.setAvx dst (BitVec.ofLanes _ 256 fun i => if i == half then b else a.lane 256 i) p next))
+  | .vpsll n dst src count =>
+    count.interp s p (fun c s =>
+    src.interp s p (fun a s =>
+      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x <<< c else 0)) p next))
+  | .vpsrl n dst src count =>
+    count.interp s p (fun c s =>
+    src.interp s p (fun a s =>
+      s.setAvx dst (a.mapLanes n.toLaneWidth (fun x => if c < n.bits then x >>> c else 0)) p next))
+  | .vpand dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a &&& b) p next))
+  | .vpandn dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (~~~a &&& b) p next))
+  | .vpor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a ||| b) p next))
+  | .vpxor dst src1 src2 =>
+    src2.interp s p (fun b s =>
+    src1.interp s p (fun a s =>
+      s.setAvx dst (a ^^^ b) p next))
 
 @[kstep]
 def Instr.interp [Labels]

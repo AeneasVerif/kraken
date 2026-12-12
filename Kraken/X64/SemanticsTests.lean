@@ -186,3 +186,39 @@ example [layout : Kraken.WellFormedLayout divqStepProg] (s : MachineData)
     refine Eventually.done _ ⟨rfl, ?_, ?_, rfl, rfl, rfl⟩
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_udiv]
     · apply UInt64.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq; grind [BitVec.toNat_umod]
+
+/-! `vmovdqa` faults on a memory operand not aligned to its width, and `vmovdqu` does not. -/
+
+private def runAvx {w} (op : AvxOperation w) : Effects :=
+  let : Labels := ⟨fun _ => none⟩
+  let : AddressSize := ⟨.W64⟩
+  op.interp ⟨0, 1⟩ s (fun s => .done ⟨s, 1⟩)
+
+private def at0x1010 {w} : AvxRegOrMem w := .mem { base := none, idx := none, disp := .int64 0x1010 }
+
+#guard match runAvx (w := .W256) (.vmovdqa (.avx (.ymm .mm0)) at0x1010) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard match runAvx (w := .W256) (.vmovdqa at0x1010 (.avx (.ymm .mm0))) with
+  | .gp_unaligned addr bytes => addr == 0x1010 && bytes == 32
+  | _ => false
+#guard match runAvx (w := .W128) (.vmovdqa (.avx (.xmm .mm0)) at0x1010) with
+  | .require_read_access .. => true
+  | _ => false
+#guard match runAvx (w := .W256) (.vmovdqu (.avx (.ymm .mm0)) at0x1010) with
+  | .require_read_access .. => true
+  | _ => false
+
+/-! A shift count in memory is 128 bits wide whatever the operation width. -/
+
+#guard accessChecks (runAvx (w := .W512)
+    (.vpsll .W32 (.avx (.zmm .mm0)) (.avx (.zmm .mm1)) (.regOrMem at0x1010))) ==
+  some ([(0x1010, 0x1020)], [])
+
+/-! `vpermi2b` picks bytes by the low bits of each index byte, and the table by the next bit up. -/
+
+#guard
+  let a := 0x0f0e0d0c0b0a09080706050403020100#128
+  let b := 0x1f1e1d1c1b1a19181716151413121110#128
+  let idx := 0xff_e0_9f_80_7f_60_5f_40_3f_20_1f_10_0f_05_11_00#128
+  BitVec.permute2 8 idx a b == 0x1f_00_1f_00_1f_00_1f_00_1f_00_1f_10_0f_05_11_00#128
