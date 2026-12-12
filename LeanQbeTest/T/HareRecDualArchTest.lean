@@ -23,6 +23,7 @@ meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.Legal
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbeTest.T.Common.AxiomAudit
+meta import LeanQbeTest.T.Common.ProcessUtil
 
 /-!
 # End-to-End Recursive `.ha` Surface, `FlatInterp`, `FastInterp`, C99 ASan & Dual-Arch `byteSem`
@@ -64,6 +65,7 @@ open LeanQbe.T.Frontend.Hare
 open LeanQbeTest.T.HareRecFixture
 open LeanQbeTest.T.HareRecX64Cert
 open LeanQbeTest.T.HareRecArm64Cert
+open LeanQbeTest.T.Common.ProcessUtil (runCmdChecked withTempDir)
 open Std.ExtHashMap
 
 /-! ## 1. Tarjan SCC Ordering, Cyclic/Acyclic Checks & Multi-Target IL Legality -/
@@ -330,18 +332,8 @@ private theorem fast_surfMutFwdHelper_6_5 :
 
 #guard allSurfaceRecSuiteMods.all (fun M => (ppTModule M).isOk && (ppTHeader M).isOk)
 
-meta def runCmdChecked (cmd : String) (args : Array String) : IO String := do
-  let out ← IO.Process.output { cmd, args }
-  if out.exitCode != 0 then
-    throw <| IO.userError s!"{cmd} failed ({out.exitCode}):\n{out.stdout}\n{out.stderr}"
-  pure out.stdout
-
 -- Live `PrintC` C99 + `gcc -std=c99 -O2 -fsanitize=address,undefined` + `-DTQBE_C_EXIT_CALLBACK=1`
-#eval show Lean.Meta.MetaM Unit from do
-  let stamp ← IO.monoNanosNow
-  let dir : System.FilePath := s!"/tmp/hare_rec_asan_{stamp}"
-  IO.FS.createDirAll dir
-  try
+#eval show Lean.Meta.MetaM Unit from withTempDir "hare_rec_asan" fun dir => do
     let mods : List (String × LeanQbe.T.Module) :=
       [("fact", surfFactT), ("evenodd", surfEvenOddT), ("mutfwd", surfMutFwdHelperT),
        ("fib", surfFibT), ("deferabort", surfMutDeferAbortT), ("fwdacyc", surfFwdAcycT)]
@@ -412,8 +404,6 @@ meta def runCmdChecked (cmd : String) (args : Array String) : IO String := do
     let out ← runCmdChecked binF.toString #[]
     if out.trimAscii.toString != "HARE_REC_ASAN_UBSAN_OK" then
       throwError "unexpected ASan/UBSan output: {out}"
-  finally
-    IO.FS.removeDirAll dir
 
 /-! ## 6. Simultaneous Dual-Arch x86-64 & AArch64 Host-Free `byteSem` Composition -/
 
