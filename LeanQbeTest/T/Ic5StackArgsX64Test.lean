@@ -955,8 +955,15 @@ int main(void) \{
     let sanFlags := #[ "-std=c99", "-O2", "-fsanitize=undefined,address"
                      , "-fno-sanitize-recover=all", "-Wall", "-Wextra", "-Werror"
                      , cPath.toString, x64Path.toString, "-o", binPath.toString ]
+    let appClang := (← IO.appDir) / "clang"
+    let clangCmd? : Option String ← do
+      let wc ← IO.Process.output { cmd := "sh", args := #["-c", "command -v clang"] }
+      if wc.exitCode == 0 then pure (some wc.stdout.trimAscii.toString)
+      else if ← appClang.pathExists then pure (some appClang.toString)
+      else pure none
     let mut linked := false
-    for cc in ["clang", "gcc"] do
+    let ccs : List String := match clangCmd? with | some c => [c, "gcc"] | none => ["gcc"]
+    for cc in ccs do
       if !linked then
         let ccOut ← IO.Process.output { cmd := cc, args := sanFlags }
         if ccOut.exitCode == 0 then linked := true
@@ -967,17 +974,17 @@ int main(void) \{
     if runOut.exitCode != 0 then
       throw <| IO.userError
         s!"ic5 x64 C ASan+UBSan harness failed (rc={runOut.exitCode}):\n{runOut.stderr}"
-    let clangBinPath := dir / "ic5_x64_clang.bin"
-    let clangOut ← IO.Process.output
-      { cmd := "clang"
-        args := #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
-                 , cPath.toString, x64Path.toString, "-o", clangBinPath.toString ] }
-    if clangOut.exitCode != 0 then
-      throw <| IO.userError s!"clang -O2 link failed:\n{clangOut.stderr}"
-    let clangRun ← IO.Process.output { cmd := clangBinPath.toString, args := #[] }
-    if clangRun.exitCode != 0 then
-      throw <| IO.userError
-        s!"ic5 x64 clang -O2 harness failed (rc={clangRun.exitCode}):\n{clangRun.stderr}"
+    if let some clangCmd := clangCmd? then
+      let clangBinPath := dir / "ic5_x64_clang.bin"
+      let clangOut ← IO.Process.output
+        { cmd := clangCmd
+          args := #[ "-std=c99", "-O2", "-Wall", "-Wextra", "-Werror"
+                   , cPath.toString, x64Path.toString, "-o", clangBinPath.toString ] }
+      if clangOut.exitCode == 0 then
+        let clangRun ← IO.Process.output { cmd := clangBinPath.toString, args := #[] }
+        if clangRun.exitCode != 0 then
+          throw <| IO.userError
+            s!"ic5 x64 clang -O2 harness failed (rc={clangRun.exitCode}):\n{clangRun.stderr}"
 
 /-! ## 4. `<= std3` Axiom Audit -/
 

@@ -1871,24 +1871,31 @@ private theorem lowerExprStack_stackalloc_ok
     (region p size ⋆ (Eq m ⋆ tailSA)) (T.mach.mem s2))
   obtain ⟨hbs, hbytes⟩ := sep_pure_l.mp hbs_bytes
   rw [show (fun m => m = bs.At p) = bytes p bs from funext fun _ => propext eq_comm] at hbytes
-  obtain ⟨m_all, hm_all, hmem_all⟩ := sep_extract_eq2
-    (sep_cast hbytes (by ac_rfl) : ((Eq m ⋆ bytes p bs) ⋆ tailSA) _)
+  have hdisjRo : (bs.At p).inter ro.mem = ∅ := by
+    have hsepRo : ((bytes p bs ⋆ Eq ro.mem) ⋆ (Eq m ⋆ array64 (baseZ T hL s₀ false) σ1 ⋆
+        (if false then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+         else csSaved T hL s₀ ra) ⋆
+        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T hL false) ⋆
+        RfAt T hL s₀ false spNext (pad ⋆ Rest))) (T.mach.mem s2) := by
+      dsimp only [tailSA, FrZ] at hbytes; exact sep_cast hbytes (by ac_rfl)
+    obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
+    obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair; exact hd
+  obtain ⟨m_all, hm_all, hmem_all⟩ :=
+    sep_extract_eq2 (sep_cast hbytes (by ac_rfl) : ((Eq m ⋆ bytes p bs) ⋆ tailSA) _)
   have hExt : Agree T (⟨i64, p, nv⟩ :: G) (nv + 1)
-      { st1 with
-        regs := killRegs T.toIsa (rd :: T.frame.scratch) [] FlagMask.none st1.regs
-        zeroExt32 := killZeroExt (rd :: T.frame.scratch) st1.zeroExt32
-        flags := killFlags T.toIsa FlagMask.none st1.flags, scrConsts := [], scrAddr := none }
-      s2 σ1 :=
-    (hA1.kill hfr2).extend (Nat.le_succ _)
-      (fun q hq => (List.mem_cons.mp hq).elim
-        (fun h => .inr (by cases h; exact Nat.le_refl _)) .inl)
-      (fun q hq => (List.mem_cons.mp hq).elim (fun h => by cases h; exact Nat.lt_succ_self _)
-        (fun h => Nat.lt_succ_of_lt (hA1.ctx_lt q h)))
-      (fun _ h => List.mem_cons_of_mem _ h) (ctx_uniq_cons hA1.ctx_lt hA1.ctx_uniq)
-      (vw' := st1.vecWidths) (fun _ _ => rfl)
-      (fun x _ hx hge => absurd (hA1.vw_lt x _ hx) (Nat.not_lt.mpr hge))
-      (fun q hq hge => (List.mem_cons.mp hq).elim (fun h => by cases h; intro _ hc; exact hc)
-        (fun h => absurd (hA1.ctx_lt q h) (Nat.not_lt.mpr hge)))
+      { st1 with regs := killRegs T.toIsa (rd :: T.frame.scratch) [] FlagMask.none st1.regs
+                 zeroExt32 := killZeroExt (rd :: T.frame.scratch) st1.zeroExt32
+                 flags := killFlags T.toIsa FlagMask.none st1.flags
+                 scrConsts := [], scrAddr := none }
+      s2 σ1 := (hA1.kill hfr2).extend (Nat.le_succ _)
+    (fun q hq => (List.mem_cons.mp hq).elim (fun h => .inr (by cases h; exact Nat.le_refl _)) .inl)
+    (fun q hq => (List.mem_cons.mp hq).elim (fun h => by cases h; exact Nat.lt_succ_self _)
+      (fun h => Nat.lt_succ_of_lt (hA1.ctx_lt q h)))
+    (fun _ h => List.mem_cons_of_mem _ h) (ctx_uniq_cons hA1.ctx_lt hA1.ctx_uniq)
+    (vw' := st1.vecWidths) (fun _ _ => rfl)
+    (fun x _ hx hge => absurd (hA1.vw_lt x _ hx) (Nat.not_lt.mpr hge))
+    (fun q hq hge => (List.mem_cons.mp hq).elim (fun h => by cases h; intro _ hc; exact hc)
+      (fun h => absurd (hA1.ctx_lt q h) (Nat.not_lt.mpr hge)))
   have hrecomb : ∀ m' m_out M, (Eq m' ⋆ region p size) m_out →
       (Eq m_out ⋆ RfAt T hL s₀ zlS spNext (pad ⋆ Rest)) M →
       (Eq m' ⋆ RfAt T hL s₀ zlS spCur Rest) M := fun m' m_out M hsp hM => by
@@ -1934,7 +1941,7 @@ private theorem lowerExprStack_stackalloc_ok
             (fun hq' => hR' q hq' heq), hSg', hSz'⟩ }
       (MemDefsOk.empty _ _ _)
       (by rw [hzl]; exact ⟨hI2.1, hI2.2.1, hI2.2.2.1, hmem_all, hI2.2.2.2.2⟩)
-      (hwp.2 p bs haligned hbs m_all hm_all done fun res m_out ⟨m', hsp, hwpK⟩ =>
+      (hwp.2 p bs haligned hbs hdisjRo m_all hm_all done fun res m_out ⟨m', hsp, hwpK⟩ =>
         ⟨k + (mc ++ spOffFn rd ptrOff ++ cb).length, en, hlabExit, hen,
           fun sE σE hlive hparams hliveZ hparamsZ hIE => T.frameSpec.label_spec hlabExit (by
             have hA0 := buildEntryBaseZ_ok hbe hlive hliveZ (fun q hq => symArgScopeOk_mono

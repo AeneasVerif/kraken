@@ -324,7 +324,8 @@ private theorem ic5Arm_ro_fnSpecRoStack
     {img : RoCodeImage} {ablob : Arm64.AsmV2.Arm64RoBlob}
     (hbuild : Arm64.Native.assembleArm64RoCodeImage ic5ArmGlobals ic5ArmCode ic5Rodata =
       .ok (img, ablob))
-    (baseAddr : Int64) (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
+    (baseAddr : Int64) (halign : baseAddr.toUInt64.toNat % 4096 = 0)
+    (hfit : baseAddr.toUInt64.toNat + img.text.size < 2 ^ 64)
     {f : Fn} (hf : f ∈ ic5Module.fns)
     (has : Arm64.armLegalTarget.legalSig f.as = f.as)
     (hrs : Arm64.armLegalTarget.legalSig f.rs = f.rs)
@@ -342,7 +343,7 @@ private theorem ic5Arm_ro_fnSpecRoStack
     baseAddr
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, _⟩ :=
     Arm64.Native.arm64RoHostOfBuild_loaded ic5ArmGlobals ic5ArmCode ic5Rodata img ablob hbuild
-      baseAddr hfit
+      baseAddr halign hfit
   have hcm := ic5ArmCert.compile_eq
   dsimp only [compileModuleTablesStack] at hcm
   have htables : Arm64.armTarget.TablesOk h ic5Tables := by
@@ -407,7 +408,7 @@ theorem arm64_seal_scatter_dispatch_byteSemStack {img : RoCodeImage}
       ((Bool.and_eq_true _ _).mp hdom).1)
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true :=
     (Arm64.Native.arm64RoHostOfBuild_loaded ic5ArmGlobals ic5ArmCode ic5Rodata img ablob hbuild
-      0 (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
+      0 rfl (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   refine Arm64.Native.spec_byteSemStack_of_fnSpecRoStack
     (bound := ic5ArmCert.bound "bssl_aead_seal_scatter_dispatch") (nX := 0)
     (code := ic5ArmCode) (tail := Arm64.Native.arm64RoTailDirs ablob)
@@ -416,9 +417,9 @@ theorem arm64_seal_scatter_dispatch_byteSemStack {img : RoCodeImage}
     (Nat.le_trans (ic5ArmCert.bound_le_max (f := bsslAeadSealScatterDispatchFn)
       (by simp [ic5Module])) (by unfold maxNativeStack; decide))
     rfl ic5ArmCode_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, hcodeEnd, hload, hfn⟩ :=
-    ic5Arm_ro_fnSpecRoStack hbuild baseAddr hfit (f := bsslAeadSealScatterDispatchFn)
+    ic5Arm_ro_fnSpecRoStack hbuild baseAddr halign hfit (f := bsslAeadSealScatterDispatchFn)
       (by simp [ic5Module]) (by decide) (by decide) (fun _ _ _ _ _ h => h)
   refine ⟨hprog, hlay, hcodeEnd, hload,
     ic5Env "bssl_aead_seal_scatter_dispatch" sealScatterSig [i64], hfn, ?_⟩
@@ -534,7 +535,7 @@ theorem arm64_open_gather_dispatch_byteSemStack {img : RoCodeImage}
       ((Bool.and_eq_true _ _).mp hdom).1)
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true :=
     (Arm64.Native.arm64RoHostOfBuild_loaded ic5ArmGlobals ic5ArmCode ic5Rodata img ablob hbuild
-      0 (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
+      0 rfl (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   refine Arm64.Native.spec_byteSemStack_of_fnSpecRoStack
     (bound := ic5ArmCert.bound "bssl_aead_open_gather_dispatch") (nX := 0)
     (code := ic5ArmCode) (tail := Arm64.Native.arm64RoTailDirs ablob)
@@ -543,9 +544,9 @@ theorem arm64_open_gather_dispatch_byteSemStack {img : RoCodeImage}
     (Nat.le_trans (ic5ArmCert.bound_le_max (f := bsslAeadOpenGatherDispatchFn)
       (by simp [ic5Module])) (by unfold maxNativeStack; decide))
     rfl ic5ArmCode_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, hcodeEnd, hload, hfn⟩ :=
-    ic5Arm_ro_fnSpecRoStack hbuild baseAddr hfit (f := bsslAeadOpenGatherDispatchFn)
+    ic5Arm_ro_fnSpecRoStack hbuild baseAddr halign hfit (f := bsslAeadOpenGatherDispatchFn)
       (by simp [ic5Module]) (by decide) (by decide) (fun _ _ _ _ _ h => h)
   refine ⟨hprog, hlay, hcodeEnd, hload,
     ic5Env "bssl_aead_open_gather_dispatch" openGatherSig [i64], hfn, ?_⟩
@@ -637,7 +638,7 @@ theorem arm64_ec_method_mul_dispatch_byteSemStack {img : RoCodeImage}
       ((Bool.and_eq_true _ _).mp hdom).1)
   have hdo : Arm64.Native.isDataOnlyArmProg (Arm64.Native.arm64RoTailDirs ablob) = true :=
     (Arm64.Native.arm64RoHostOfBuild_loaded ic5ArmGlobals ic5ArmCode ic5Rodata img ablob hbuild
-      0 (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
+      0 rfl (by change 0 + img.text.size < 2 ^ 64; omega)).2.2.1
   refine Arm64.Native.spec_byteSemStack_of_fnSpecRoStack
     (bound := ic5ArmCert.bound "bssl_ec_method_mul_dispatch") (nX := 0)
     (code := ic5ArmCode) (tail := Arm64.Native.arm64RoTailDirs ablob)
@@ -646,9 +647,9 @@ theorem arm64_ec_method_mul_dispatch_byteSemStack {img : RoCodeImage}
     (Nat.le_trans (ic5ArmCert.bound_le_max (f := bsslEcMethodMulDispatchFn)
       (by simp [ic5Module])) (by unfold maxNativeStack; decide))
     rfl ic5ArmCode_noLitAddrRo hdo hconfEx ?_
-  intro baseAddr _ hfit
+  intro baseAddr halign hfit
   obtain ⟨hprog, hlay, hcodeEnd, hload, hfn⟩ :=
-    ic5Arm_ro_fnSpecRoStack hbuild baseAddr hfit (f := bsslEcMethodMulDispatchFn)
+    ic5Arm_ro_fnSpecRoStack hbuild baseAddr halign hfit (f := bsslEcMethodMulDispatchFn)
       (by simp [ic5Module]) (by decide) (by decide) (fun _ _ _ _ _ h => h)
   refine ⟨hprog, hlay, hcodeEnd, hload,
     ic5Env "bssl_ec_method_mul_dispatch" ecMethodMulSig [i64], hfn, ?_⟩

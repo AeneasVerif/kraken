@@ -334,7 +334,7 @@ public theorem byteSemStack_of_roCodeImage
     (arm64_conformingCallStack_of_dom hcr hrt hsz63 hentOk hmax hstkFit)
     (fun baseAddr halign hfit => ?_)
   obtain ⟨hprog, hlay, _, hcodeEnd, hload, _⟩ :=
-    arm64RoHostOfBuild_loaded globals code ds img ablob hbuild baseAddr hfit
+    arm64RoHostOfBuild_loaded globals code ds img ablob hbuild baseAddr halign hfit
   exact ⟨hprog, hlay, hcodeEnd, hload, hspecFn baseAddr halign hfit⟩
 
 end LeanQbe.T.Arm64.Native

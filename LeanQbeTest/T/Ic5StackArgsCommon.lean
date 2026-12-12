@@ -465,8 +465,13 @@ private theorem wp_iff_wpRo_empty_aux {Γ : Env} {rs : List Ty} (e : Expr Val Co
   | stackalloc size align body k ihb ihk =>
     intro Q X m; dsimp only [wp, wpRo]
     refine and_congr_right fun _ => forall_congr' fun p => forall_congr' fun bs =>
-      imp_congr_right fun _ => imp_congr_right fun _ => forall_congr' fun m_all =>
-        imp_congr_right fun _ => forall_congr' fun done => imp_congr ?_ (ihb p done m_all)
+      imp_congr_right fun _ => imp_congr_right fun _ => ?_
+    have hempty : (bs.At p).inter RoState.empty.mem = ∅ := by
+      apply ExtHashMap.ext_getElem?; intro k
+      simp [RoState.empty, ExtHashMap.inter_eq]
+    rw [imp_iff_right hempty]
+    refine forall_congr' fun m_all =>
+      imp_congr_right fun _ => forall_congr' fun done => imp_congr ?_ (ihb p done m_all)
     exact forall₂_congr fun res m_out => imp_congr_left
       (exists_congr fun m' => and_congr_right fun _ => ihk res m')
   | jnz c t e iht ihe =>
