@@ -15,8 +15,6 @@ Proves `legalFlat_eq`: exact kernel equality
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 private theorem legalOp_addcSubb_direct_heq (lt : LegalTarget)
@@ -33,7 +31,8 @@ private theorem legalOp_addcSubb_direct_heq (lt : LegalTarget)
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
     HEq (legalOp lt ⟨if isAdd then .addc n else .subb n, args₁⟩ k₁)
       (Expr.let_ ⟨if isAdd then .addc n else .subb n, args₂⟩ k₂) := by
-  cases isAdd <;> dsimp only [isDirectLegalOp] at hcode <;>
+  cases isAdd <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte] at hcode ⊢ <;>
+    dsimp only [isDirectLegalOp] at hcode <;>
     obtain ⟨hn, _, hw⟩ := directBits_parts hcode <;>
     have ht := directScalarTy_spec hcode <;>
     obtain ⟨ha, hb, hc⟩ := ternary_args_heq ht ht rfl hargs <;>
@@ -74,7 +73,8 @@ private theorem legalOp_mulw_direct_heq (lt : LegalTarget)
       DirectTupRel lt V xs₁ xs₂ → HEq (k₁ xs₁) (k₂ xs₂)) :
     HEq (legalOp lt ⟨if isSigned then .smulw n else .umulw n, args₁⟩ k₁)
       (Expr.let_ ⟨if isSigned then .smulw n else .umulw n, args₂⟩ k₂) := by
-  cases isSigned <;> dsimp only [isDirectLegalOp] at hcode <;>
+  cases isSigned <;> simp only [eq_self, Bool.false_eq_true, ↓reduceIte] at hcode ⊢ <;>
+    dsimp only [isDirectLegalOp] at hcode <;>
     obtain ⟨hn, _, hw⟩ := directBits_parts hcode <;>
     have ht := directScalarTy_spec hcode <;>
     obtain ⟨ha, hb⟩ := binary_args_heq ht ht hargs <;>
@@ -248,6 +248,109 @@ private theorem legalOp_itofp_direct_heq (lt : LegalTarget)
      subst hreq
      exact hk ((.var r₁, ()), ()) (r₁, ()) (DirectTupRel.single (t := .float f) fun _ => HEq.rfl))
 
+private theorem emitMaskToN_direct_eq {V L rs} {n w : Nat} (hn0 : ¬(n == 0) = true)
+    (hwn : w ≤ n) (x : Arg V (.bits w)) (k : Arg V (.bits w) → Expr V L rs) :
+    emitMaskToN n w x k = k x := by
+  dsimp only [emitMaskToN]
+  rw [ite_eq_right hn0, ite_eq_left hwn]
+
+private theorem legalBitsArith_add_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hwn : lt.widenWidth n ≤ n)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.add (.bits n)) a b k =
+      .let_ (op2 (.add (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else Expr.let_ (op2 (.add (.bits (lt.widenWidth n))) a b)
+    fun (r, ()) => emitMaskToN n (lt.widenWidth n) (.var r) k) = _
+  rw [ite_eq_right hn0]
+  exact congrArg _ (funext fun ⟨r, ⟨⟩⟩ => emitMaskToN_direct_eq hn0 hwn (.var r) k)
+
+private theorem legalBitsArith_sub_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hwn : lt.widenWidth n ≤ n)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.sub (.bits n)) a b k =
+      .let_ (op2 (.sub (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else Expr.let_ (op2 (.sub (.bits (lt.widenWidth n))) a b)
+    fun (r, ()) => emitMaskToN n (lt.widenWidth n) (.var r) k) = _
+  rw [ite_eq_right hn0]
+  exact congrArg _ (funext fun ⟨r, ⟨⟩⟩ => emitMaskToN_direct_eq hn0 hwn (.var r) k)
+
+private theorem legalBitsArith_mul_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hwn : lt.widenWidth n ≤ n)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.mul (.bits n)) a b k =
+      .let_ (op2 (.mul (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else Expr.let_ (op2 (.mul (.bits (lt.widenWidth n))) a b)
+    fun (r, ()) => emitMaskToN n (lt.widenWidth n) (.var r) k) = _
+  rw [ite_eq_right hn0]
+  exact congrArg _ (funext fun ⟨r, ⟨⟩⟩ => emitMaskToN_direct_eq hn0 hwn (.var r) k)
+
+private theorem legalBitsArith_and_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.and (.bits n)) a b k =
+      .let_ (op2 (.and (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else
+    Expr.let_ (op2 (.and (.bits (lt.widenWidth n))) a b) fun (r, ()) => k (.var r)) = _
+  rw [ite_eq_right hn0]
+
+private theorem legalBitsArith_or_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.or (.bits n)) a b k =
+      .let_ (op2 (.or (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else
+    Expr.let_ (op2 (.or (.bits (lt.widenWidth n))) a b) fun (r, ()) => k (.var r)) = _
+  rw [ite_eq_right hn0]
+
+private theorem legalBitsArith_xor_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.xor (.bits n)) a b k =
+      .let_ (op2 (.xor (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else
+    Expr.let_ (op2 (.xor (.bits (lt.widenWidth n))) a b) fun (r, ()) => k (.var r)) = _
+  rw [ite_eq_right hn0]
+
+private theorem legalBitsArith_shl_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hnw : (n == lt.widenWidth n) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.shl (.bits n)) a b k =
+      .let_ (op2 (.shl (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else if (n == lt.widenWidth n) = true then _ else _) = _
+  rw [ite_eq_right hn0, ite_eq_left hnw]
+
+private theorem legalBitsArith_lshr_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hnw : (n == lt.widenWidth n) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.lshr (.bits n)) a b k =
+      .let_ (op2 (.lshr (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else if (n == lt.widenWidth n) = true then _ else _) = _
+  rw [ite_eq_right hn0, ite_eq_left hnw]
+
+private theorem legalBitsArith_ashr_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hnw : (n == lt.widenWidth n) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.ashr (.bits n)) a b k =
+      .let_ (op2 (.ashr (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else if (n == lt.widenWidth n) = true then _ else _) = _
+  rw [ite_eq_right hn0, ite_eq_left hnw]
+
+private theorem legalBitsArith_rotl_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hnw : (n == lt.widenWidth n) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.rotl (.bits n)) a b k =
+      .let_ (op2 (.rotl (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else if (n == lt.widenWidth n) = true then _ else _) = _
+  rw [ite_eq_right hn0, ite_eq_left hnw]
+
+private theorem legalBitsArith_rotr_direct_eq (lt : LegalTarget) {V L rs} {n : Nat}
+    (hn0 : ¬(n == 0) = true) (hnw : (n == lt.widenWidth n) = true)
+    (a b : Arg V (.bits (lt.widenWidth n))) (k : Arg V (.bits (lt.widenWidth n)) → Expr V L rs) :
+    legalBitsArith lt n (.rotr (.bits n)) a b k =
+      .let_ (op2 (.rotr (.bits (lt.widenWidth n))) a b) fun x => k (.var x.1) := by
+  change (if (n == 0) = true then _ else if (n == lt.widenWidth n) = true then _ else _) = _
+  rw [ite_eq_right hn0, ite_eq_left hnw]
+
 private theorem castArgBits_heq {V : Ty → Type} {m n : Nat} (h : m = n) (x : Arg V (.bits m)) :
     HEq (castArgBits h x) x := by
   subst h; exact HEq.rfl
@@ -275,18 +378,21 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       dsimp only at ha hb
       dsimp only [legalOp]
       erw [legalBinTree_bits]
-      dsimp only [legalBitsArith, emitMaskToN]
-      have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
+      have hn0ne : ¬(n == 0) = true := by
+        rw [beq_false_ne (Nat.ne_of_gt hn)]; exact Bool.false_ne_true
       have hnw : (n == lt.widenWidth n) = true := beq_iff_eq.mpr hw.symm
       have hwn : lt.widenWidth n ≤ n := Nat.le_of_eq hw
-      simp only [hn0, Bool.false_eq_true, ↓reduceIte, hnw, hwn]
       let go := fun mk => bits2_let_heq lt hrs mk hw
         (tup1_list_heq ht ha) (tup1_list_heq ht hb) hk
       first
-      | exact go (fun w => .add (.bits w)) | exact go (fun w => .sub (.bits w))
-      | exact go (fun w => .mul (.bits w)) | exact go (fun w => .shl (.bits w))
-      | exact go (fun w => .lshr (.bits w)) | exact go (fun w => .ashr (.bits w))
-      | exact go (fun w => .rotl (.bits w)) | exact go (fun w => .rotr (.bits w))
+      | (erw [legalBitsArith_add_direct_eq lt hn0ne hwn]; exact go (fun w => .add (.bits w)))
+      | (erw [legalBitsArith_sub_direct_eq lt hn0ne hwn]; exact go (fun w => .sub (.bits w)))
+      | (erw [legalBitsArith_mul_direct_eq lt hn0ne hwn]; exact go (fun w => .mul (.bits w)))
+      | (erw [legalBitsArith_shl_direct_eq lt hn0ne hnw]; exact go (fun w => .shl (.bits w)))
+      | (erw [legalBitsArith_lshr_direct_eq lt hn0ne hnw]; exact go (fun w => .lshr (.bits w)))
+      | (erw [legalBitsArith_ashr_direct_eq lt hn0ne hnw]; exact go (fun w => .ashr (.bits w)))
+      | (erw [legalBitsArith_rotl_direct_eq lt hn0ne hnw]; exact go (fun w => .rotl (.bits w)))
+      | (erw [legalBitsArith_rotr_direct_eq lt hn0ne hnw]; exact go (fun w => .rotr (.bits w)))
   | neg t =>
     cases t with
     | bool | float _ | pair _ _ => cases hcode
@@ -322,14 +428,14 @@ private theorem legalOp_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, b₂, ⟨⟩⟩
       dsimp only at ha hb
       dsimp only [legalOp]; erw [legalBinTree_bits]
-      dsimp only [legalBitsArith]
-      have hn0 : (n == 0) = false := beq_false_ne (Nat.ne_of_gt hn)
-      simp only [hn0, Bool.false_eq_true, ↓reduceIte]
+      have hn0 : ¬(n == 0) = true := by
+        rw [beq_false_ne (Nat.ne_of_gt hn)]; exact Bool.false_ne_true
       let go := fun mk => bits2_let_heq lt hrs mk hw
         (tup1_list_heq ht ha) (tup1_list_heq ht hb) hk
       first
-      | exact go (fun w => .and (.bits w)) | exact go (fun w => .or (.bits w))
-      | exact go (fun w => .xor (.bits w))
+      | (erw [legalBitsArith_and_direct_eq lt hn0]; exact go (fun w => .and (.bits w)))
+      | (erw [legalBitsArith_or_direct_eq lt hn0]; exact go (fun w => .or (.bits w)))
+      | (erw [legalBitsArith_xor_direct_eq lt hn0]; exact go (fun w => .xor (.bits w)))
     | float f =>
       dsimp only [isDirectLegalOp] at hcode; simp only [Bool.and_eq_true] at hcode
       have ha := binary_args_heq rfl rfl hargs
@@ -1058,7 +1164,7 @@ private theorem legalTFlatBlocks_eq_denoteB (lt : LegalTarget) (allowTables allo
 end
 
 /-- `legalFlatGeneral` coincides identically with `reifyFunc (Func.legal lt (denoteFunc tf))`. -/
-theorem legalFlatGeneral_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
+private theorem legalFlatGeneral_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
     (allowTables : Bool := false) (allowCallInd : Bool := false) :
     legalFlatGeneral lt (as := as) tf allowTables allowCallInd =
       reifyFunc (Func.legal lt (denoteFunc (as := as) tf) allowTables allowCallInd) := by
@@ -1067,7 +1173,7 @@ theorem legalFlatGeneral_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
 
 /-- Table-aware kernel simulation: `legalFlatTables lt tf =
 reifyFunc (Func.legal lt (denoteFunc tf) true)` whenever `tf` passes `wfCheck`. -/
-theorem legalFlatTables_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
+public theorem legalFlatTables_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     legalFlatTables lt (as := as) tf =
       reifyFunc (Func.legal lt (denoteFunc (as := as) tf) true) := by
@@ -1091,7 +1197,7 @@ theorem legalFlatTables_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
 
 /-- Exact kernel simulation: `legalFlat lt tf = reifyFunc (Func.legal lt (denoteFunc tf))`
 whenever `tf` passes `wfCheck` (`std3` axioms only). -/
-theorem legalFlat_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
+public theorem legalFlat_eq (lt : LegalTarget) {as rs : List Ty} (tf : TFlat rs)
     (hwf : tf.wfCheck (pushTypes as []) [] = true) :
     legalFlat lt (as := as) tf = reifyFunc (Func.legal lt (denoteFunc (as := as) tf)) := by
   dsimp only [legalFlat]

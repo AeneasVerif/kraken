@@ -120,6 +120,34 @@ private theorem Words64Stream.finish_all {ws : List (Arg Val i64)} {acc : Arg Va
         exact hAccHi (i - 64 * ws.length) (by omega)
       · exact words64GetLsb_ge (ws ++ [acc]) (by simp; omega)
 
+private theorem bv64_toNat_mod {k : Nat} (hk : k < 64) :
+    (BitVec.ofNat 64 k).toNat % 64 = k := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hk (by decide)), Nat.mod_eq_of_lt hk]
+
+private theorem words64GetLsb_push_full (ws : List (Arg Val i64)) (lo : Arg Val i64)
+    {accBits w : Nat} {bits bits' : Nat → Bool}
+    (hAw : 64 ≤ accBits + w)
+    (hAgree : ∀ i, i < 64 * ws.length + accBits → bits' i = bits i)
+    (hWs : ∀ i, i < 64 * ws.length → words64GetLsb ws i = bits i)
+    (hLoGet : ∀ j, j < 64 → lo.val.getLsbD j =
+      if j < accBits then bits' (64 * ws.length + j)
+      else if j - accBits < w then bits' (64 * ws.length + j) else false) :
+    ∀ i, i < 64 * (ws ++ [lo]).length → words64GetLsb (ws ++ [lo]) i = bits' i := by
+  intro i hi
+  rw [List.length_append, List.length_singleton] at hi
+  by_cases hlt : i < 64 * ws.length
+  · rw [words64GetLsb_append_left ws [lo] hlt,
+      hAgree i (Nat.lt_of_lt_of_le hlt (Nat.le_add_right _ _))]
+    exact hWs i hlt
+  · have hge : 64 * ws.length ≤ i := Nat.le_of_not_lt hlt
+    have hj64 : i - 64 * ws.length < 64 := by clear lo hAgree hWs hLoGet; omega
+    have hadd : 64 * ws.length + (i - 64 * ws.length) = i := Nat.add_sub_of_le hge
+    rw [words64GetLsb_append_singleton_right ws lo hge hi, hLoGet _ hj64, hadd]
+    by_cases hjAcc : i - 64 * ws.length < accBits
+    · exact ite_eq_left hjAcc
+    · have hjw : i - 64 * ws.length - accBits < w := by clear lo hAgree hWs hLoGet hadd; omega
+      rw [ite_eq_right hjAcc, ite_eq_left hjw]
+
 theorem pushLeafWord64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {w : Nat} (hw : w ≤ 64) {leaf : Arg Val i64}
     {ws : List (Arg Val i64)} {acc : Arg Val i64} {accBits totalBits : Nat}
@@ -138,149 +166,124 @@ theorem pushLeafWord64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   by_cases hw0 : w = 0
   · subst hw0
     simp only [beq_self_eq_true, ↓reduceIte]
-    apply hk
-    refine ⟨hAccLt, by omega, hAccHi, ?_, ?_⟩
-    · intro i hi
-      rw [hAgree i (by omega)]
-      exact hWs i hi
-    · intro j hj
-      rw [hAgree (64 * ws.length + j) (by omega)]
-      exact hAccBits j hj
+    refine hk _ _ _ ⟨hAccLt, hTot, hAccHi,
+      fun i hi =>
+        (hWs i hi).trans (hAgree i (hTot ▸ Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _))).symm,
+      fun j hj => (hAccBits j hj).trans (hAgree _ (hTot ▸ Nat.add_lt_add_left hj _)).symm⟩
   · have hwNe : (w == 0) = false := beq_false_of_ne hw0
     simp only [hwNe, Bool.false_eq_true, ↓reduceIte]
     by_cases ha0 : accBits = 0
     · simp only [ha0, beq_self_eq_true, ↓reduceIte]
       rw [ha0, Nat.add_zero] at hTot
       by_cases hw64 : w ≥ 64
-      · have hwEq : w = 64 := by omega
+      · have hwEq : w = 64 := Nat.le_antisymm hw hw64
         subst hwEq
         simp only [ge_iff_le, Nat.le_refl, ↓reduceIte]
-        apply hk
-        refine ⟨by omega, by
-          simp only [List.length_append, List.length_singleton]; omega, fun j _ => by
-          simp, ?_, fun j hj => by omega⟩
+        refine hk _ _ _ ⟨by decide,
+          by rw [List.length_append, List.length_singleton, hTot, Nat.mul_add],
+          fun j _ => BitVec.getLsbD_zero, ?_, fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
         intro i hi
-        simp only [List.length_append, List.length_singleton] at hi
+        rw [List.length_append, List.length_singleton] at hi
         by_cases hlt : i < 64 * ws.length
-        · rw [words64GetLsb_append_left ws [leaf] hlt, hAgree i (by omega)]
+        · rw [words64GetLsb_append_left ws [leaf] hlt, hAgree i (hTot ▸ hlt)]
           exact hWs i hlt
         · have hge : 64 * ws.length ≤ i := Nat.le_of_not_lt hlt
           rw [words64GetLsb_append_singleton_right ws leaf hge hi]
-          have := hLeafBits (i - 64 * ws.length) (by omega)
-          rwa [show totalBits + (i - 64 * ws.length) = i by omega] at this
-      · have hwLt : w < 64 := by omega
-        simp only [show ¬(w ≥ 64) by omega, ↓reduceIte]
-        apply hk
-        refine ⟨hwLt, by omega, hLeafHi, ?_, ?_⟩
-        · intro i hi
-          rw [hAgree i (by omega)]
-          exact hWs i hi
-        · intro j hj
-          have := hLeafBits j hj
-          rwa [← hTot]
+          have hj64 : i - 64 * ws.length < 64 := by
+            clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hLeafBits hk; omega
+          have := hLeafBits (i - 64 * ws.length) hj64
+          rwa [hTot, Nat.add_sub_of_le hge] at this
+      · have hwLt : w < 64 := Nat.lt_of_not_le hw64
+        simp only [hw64, ↓reduceIte]
+        refine hk _ _ _ ⟨hwLt, by rw [hTot], hLeafHi,
+          fun i hi => (hWs i hi).trans (hAgree i (hTot ▸ hi)).symm,
+          fun j hj => by rw [← hTot]; exact hLeafBits j hj⟩
     · have haNe : (accBits == 0) = false := beq_false_of_ne ha0
       simp only [haNe, Bool.false_eq_true, ↓reduceIte]
       dsimp only [wp, Op.wp, op2, vals]
       rw [OpCode.wp_shl]
-      simp only [lift2, Arg.val_imm]
+      dsimp only [lift2, Arg.val_imm]
       rw [OpCode.wp_or]
       dsimp only [lift2, Arg.val_var]
-      have hModAcc : (BitVec.ofNat 64 accBits).toNat % 64 = accBits := by
-        rw [BitVec.toNat_ofNat]
-        simp [Nat.mod_eq_of_lt hAccLt]
       have hLoGet : ∀ j, j < 64 →
           (acc.val ||| leaf.val <<< ((BitVec.ofNat 64 accBits).toNat % 64)).getLsbD j =
             if j < accBits then bits' (64 * ws.length + j)
             else if j - accBits < w then bits' (64 * ws.length + j) else false := by
         intro j hj64
-        rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hModAcc]
+        rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, bv64_toNat_mod hAccLt]
         by_cases hjAcc : j < accBits
-        · simp [hjAcc, hAgree (64 * ws.length + j) (by omega), hAccBits j hjAcc]
-        · rw [hAccHi j (by omega)]
-          simp [hjAcc, hj64]
+        · rw [hAccBits j hjAcc, ← hAgree (64 * ws.length + j) (hTot ▸ Nat.add_lt_add_left hjAcc _)]
+          simp [hjAcc]
+        · rw [hAccHi j (Nat.le_of_not_lt hjAcc)]
+          simp only [hjAcc, hj64, decide_true, decide_false, Bool.not_false, Bool.true_and,
+            Bool.false_or, ↓reduceIte]
           by_cases hjw : j - accBits < w
-          · simp only [hjw]
-            have := hLeafBits (j - accBits) hjw
-            rwa [show totalBits + (j - accBits) = 64 * ws.length + j by omega] at this
-          · simp only [hjw]
-            exact hLeafHi (j - accBits) (by omega)
+          · rw [ite_eq_left hjw, hLeafBits (j - accBits) hjw]
+            congr 1; clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hLeafBits hk; omega
+          · rw [ite_eq_right hjw]; exact hLeafHi (j - accBits) (Nat.le_of_not_lt hjw)
+      have hAgree' : ∀ i, i < 64 * ws.length + accBits → bits' i = bits i :=
+        fun i hi => hAgree i (hTot ▸ hi)
       by_cases hSumLt : accBits + w < 64
       · simp only [hSumLt, ↓reduceIte]
-        apply hk
-        refine ⟨hSumLt, by omega, ?_, ?_, ?_⟩
+        refine hk _ _ _ ⟨hSumLt, by rw [hTot, Nat.add_assoc], ?_,
+          fun i hi =>
+            (hWs i hi).trans (hAgree' i (Nat.lt_of_lt_of_le hi (Nat.le_add_right _ _))).symm,
+          ?_⟩
         · intro j hj
           by_cases hj64 : j < 64
-          · dsimp only [Arg.val_var]
-            rw [hLoGet j hj64]
-            simp [show ¬(j < accBits) by omega, show ¬(j - accBits < w) by omega]
-          · exact BitVec.getLsbD_of_ge _ j (by omega)
-        · intro i hi
-          rw [hAgree i (by omega)]
-          exact hWs i hi
+          · dsimp only [Arg.val_var]; rw [hLoGet j hj64]
+            have h1 : ¬(j < accBits) := by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega
+            have h2 : ¬(j - accBits < w) := by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega
+            rw [ite_eq_right h1, ite_eq_right h2]
+          · exact BitVec.getLsbD_of_ge _ j (Nat.le_of_not_lt hj64)
         · intro j hj
           dsimp only [Arg.val_var]
-          rw [hLoGet j (by omega)]
-          by_cases hjAcc : j < accBits <;> simp [hjAcc, show j - accBits < w by omega]
+          rw [hLoGet j (Nat.lt_trans hj hSumLt)]
+          by_cases hjAcc : j < accBits
+          · exact ite_eq_left hjAcc
+          · have hjw : j - accBits < w := by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega
+            rw [ite_eq_right hjAcc, ite_eq_left hjw]
       · simp only [hSumLt, ↓reduceIte]
+        have hAw : 64 ≤ accBits + w := Nat.le_of_not_lt hSumLt
         by_cases hSumEq : accBits + w = 64
         · simp only [hSumEq, beq_self_eq_true, ↓reduceIte]
-          apply hk
-          refine ⟨by omega, by
-            simp only [List.length_append, List.length_singleton]; omega, fun j _ => by
-            simp, ?_, fun j hj => by omega⟩
-          intro i hi
-          simp only [List.length_append, List.length_singleton] at hi
-          by_cases hlt : i < 64 * ws.length
-          · rw [words64GetLsb_append_left ws [.var _] hlt, hAgree i (by omega)]
-            exact hWs i hlt
-          · have hge : 64 * ws.length ≤ i := Nat.le_of_not_lt hlt
-            rw [words64GetLsb_append_singleton_right ws (.var _) hge hi]
-            dsimp only [Arg.val_var]
-            have hj64 : i - 64 * ws.length < 64 := by omega
-            rw [hLoGet (i - 64 * ws.length) hj64]
-            by_cases hjAcc : i - 64 * ws.length < accBits
-            · simp [hjAcc, show 64 * ws.length + (i - 64 * ws.length) = i by omega]
-            · simp [hjAcc, show i - 64 * ws.length - accBits < w by omega,
-                show 64 * ws.length + (i - 64 * ws.length) = i by omega]
-        · have hSumGt : 64 < accBits + w := by omega
-          have hSumNe : (accBits + w == 64) = false := beq_false_of_ne hSumEq
+          refine hk _ _ _ ⟨by decide, ?_, fun _ _ => BitVec.getLsbD_zero,
+            words64GetLsb_push_full ws (.var _) hAw hAgree' hWs hLoGet,
+            fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
+          rw [List.length_append, List.length_singleton, hTot, Nat.add_assoc, hSumEq, Nat.mul_add]
+        · have hSumNe : (accBits + w == 64) = false := beq_false_of_ne hSumEq
+          have hSubLt : 64 - accBits < 64 := by
+            clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega
           simp only [hSumNe, Bool.false_eq_true, ↓reduceIte]
           dsimp only [wp, Op.wp, op2, vals]
           rw [OpCode.wp_lshr]
-          simp only [lift2, Arg.val_imm]
-          have hModSub : (BitVec.ofNat 64 (64 - accBits)).toNat % 64 = 64 - accBits := by
-            rw [BitVec.toNat_ofNat]
-            have haPos : 0 < accBits := Nat.pos_of_ne_zero ha0
-            simp [Nat.mod_eq_of_lt (by omega : 64 - accBits < 64)]
-          apply hk
-          refine ⟨by omega, by
-            simp only [List.length_append, List.length_singleton]; omega, ?_, ?_, ?_⟩
+          dsimp only [lift2, Arg.val_imm]
+          refine hk _ _ _ ⟨by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega,
+            by
+              rw [List.length_append, List.length_singleton]
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega,
+            ?_, words64GetLsb_push_full ws (.var _) hAw hAgree' hWs hLoGet, ?_⟩
           · intro j hj
             dsimp only [Arg.val_var]
-            rw [BitVec.getLsbD_ushiftRight, hModSub]
+            rw [BitVec.getLsbD_ushiftRight, bv64_toNat_mod hSubLt]
             by_cases hhi64 : 64 - accBits + j < 64
-            · exact hLeafHi (64 - accBits + j) (by omega)
-            · exact BitVec.getLsbD_of_ge leaf.val _ (by omega)
-          · intro i hi
-            simp only [List.length_append, List.length_singleton] at hi
-            by_cases hlt : i < 64 * ws.length
-            · rw [words64GetLsb_append_left ws [.var _] hlt, hAgree i (by omega)]
-              exact hWs i hlt
-            · have hge : 64 * ws.length ≤ i := Nat.le_of_not_lt hlt
-              rw [words64GetLsb_append_singleton_right ws (.var _) hge hi]
-              dsimp only [Arg.val_var]
-              have hj64 : i - 64 * ws.length < 64 := by omega
-              rw [hLoGet (i - 64 * ws.length) hj64]
-              by_cases hjAcc : i - 64 * ws.length < accBits
-              · simp [hjAcc, show 64 * ws.length + (i - 64 * ws.length) = i by omega]
-              · simp [hjAcc, show i - 64 * ws.length - accBits < w by omega,
-                  show 64 * ws.length + (i - 64 * ws.length) = i by omega]
+            · exact hLeafHi (64 - accBits + j) (by
+                clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet
+                omega)
+            · exact BitVec.getLsbD_of_ge leaf.val _ (Nat.le_of_not_lt hhi64)
           · intro j hj
             dsimp only [Arg.val_var]
-            rw [BitVec.getLsbD_ushiftRight, hModSub]
-            have h1 := hLeafBits (64 - accBits + j) (by omega)
-            simp only [List.length_append, List.length_singleton]
-            rwa [show totalBits + (64 - accBits + j) = 64 * (ws.length + 1) + j by omega] at h1
+            rw [BitVec.getLsbD_ushiftRight, bv64_toNat_mod hSubLt]
+            have h1 := hLeafBits (64 - accBits + j) (by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet; omega)
+            rw [List.length_append, List.length_singleton]
+            rwa [show totalBits + (64 - accBits + j) = 64 * (ws.length + 1) + j by
+              clear leaf acc hAccHi hWs hAccBits hLeafHi hAgree hAgree' hLeafBits hk hLoGet h1
+              omega] at h1
 
 theorem getLsbD_eq_rec {a b : Nat} (h : a = b) (x : BitVec a) (i : Nat) :
     (h ▸ x).getLsbD i = x.getLsbD i := by
@@ -469,43 +472,6 @@ private theorem packLeavesToWords64_go_wp (target : LegalTarget) (hv : target.va
       · intro ws2 acc2 bits2 hS2
         exact hk ws2 acc2 bits2 (by simpa [Ty.size, Nat.add_assoc] using hS2)
 
-theorem packLeavesToWords64_wp (target : LegalTarget) (hv : target.valid = true)
-    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (t : Ty) (ht : target.supportsTy t = true)
-    {fx : Tup (Arg Val) (target.leafTys t)} {x : Val t}
-    (hFx : valsTup fx = leafVals target t x)
-    {k : List (Arg Val i64) → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ words : List (Arg Val i64),
-      (∀ i, i < t.size → words64GetLsb words i = (toBits t x).getLsbD i) →
-      words.length = (t.size + 63) / 64 →
-      (t.size % 64 = 0 → words.length = t.size / 64) →
-      wp Γ Q X (k words) m) :
-    wp Γ Q X (packLeavesToWords64 target t fx k) m := by
-  unfold packLeavesToWords64
-  have hS0 : Words64Stream ([] : List (Arg Val i64)) (.imm 0#64) 0 0 (fun _ => false) :=
-    ⟨by omega, by simp, fun j _ => by simp, fun i hi => by simp at hi, fun j hj => by omega⟩
-  apply packLeavesToWords64_go_wp target hv t ht hFx hS0
-    (bits' := fun i => if i < t.size then (toBits t x).getLsbD i else false) (fun i hi => by omega)
-  · intro j hj; simp [hj]
-  · intro ws acc accBits hS
-    have ⟨hBits, hLen, hDiv⟩ := Words64Stream.finish hS
-    by_cases h0 : accBits = 0
-    · simp only [h0, beq_self_eq_true, ↓reduceIte] at hBits hLen hDiv ⊢
-      apply hk ws
-      · intro i hi
-        have := hBits i (by omega)
-        simpa [hi] using this
-      · simpa using hLen
-      · simpa using hDiv
-    · have hne : (accBits == 0) = false := beq_false_of_ne h0
-      simp only [hne, Bool.false_eq_true, ↓reduceIte] at hBits hLen hDiv ⊢
-      apply hk (ws ++ [acc])
-      · intro i hi
-        have := hBits i (by omega)
-        simpa [hi] using this
-      · simpa using hLen
-      · simpa using hDiv
-
 theorem packLeavesToWords64_wp_all (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (t : Ty) (ht : target.supportsTy t = true)
@@ -520,32 +486,57 @@ theorem packLeavesToWords64_wp_all (target : LegalTarget) (hv : target.valid = t
     wp Γ Q X (packLeavesToWords64 target t fx k) m := by
   unfold packLeavesToWords64
   have hS0 : Words64Stream ([] : List (Arg Val i64)) (.imm 0#64) 0 0 (fun _ => false) :=
-    ⟨by omega, by simp, fun j _ => by simp, fun i hi => by simp at hi, fun j hj => by omega⟩
+    ⟨by decide, rfl, fun _ _ => BitVec.getLsbD_zero, fun _ hi => absurd hi (Nat.not_lt_zero _),
+      fun _ hj => absurd hj (Nat.not_lt_zero _)⟩
   apply packLeavesToWords64_go_wp target hv t ht hFx hS0
-    (bits' := fun i => if i < t.size then (toBits t x).getLsbD i else false) (fun i hi => by omega)
+    (bits' := fun i => if i < t.size then (toBits t x).getLsbD i else false)
+    (fun _ hi => absurd hi (Nat.not_lt_zero _))
   · intro j hj; simp [hj]
   · intro ws acc accBits hS
+    rw [Nat.zero_add] at hS
     have ⟨hBits, hLen, hDiv⟩ := Words64Stream.finish_all hS
-    by_cases h0 : accBits = 0
-    · simp only [h0, beq_self_eq_true, ↓reduceIte] at hBits hLen hDiv ⊢
-      apply hk ws
-      · intro i
-        have := hBits i
-        by_cases hi : i < t.size
-        · simpa [hi] using this
-        · simpa [hi] using this
-      · simpa using hLen
-      · simpa using hDiv
-    · have hne : (accBits == 0) = false := beq_false_of_ne h0
-      simp only [hne, Bool.false_eq_true, ↓reduceIte] at hBits hLen hDiv ⊢
-      apply hk (ws ++ [acc])
-      · intro i
-        have := hBits i
-        by_cases hi : i < t.size
-        · simpa [hi] using this
-        · simpa [hi] using this
-      · simpa using hLen
-      · simpa using hDiv
+    have hBits' : ∀ i,
+        words64GetLsb (if accBits == 0 then ws else ws ++ [acc]) i =
+          if i < t.size then (toBits t x).getLsbD i else false := fun i => by
+      rw [hBits i]; by_cases hi : i < t.size <;> simp [hi]
+    by_cases h0 : (accBits == 0) = true
+    · rw [ite_eq_left h0] at hBits' hLen hDiv ⊢; exact hk ws hBits' hLen hDiv
+    · rw [ite_eq_right h0] at hBits' hLen hDiv ⊢; exact hk (ws ++ [acc]) hBits' hLen hDiv
+
+theorem packLeavesToWords64_wp (target : LegalTarget) (hv : target.valid = true)
+    {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    (t : Ty) (ht : target.supportsTy t = true)
+    {fx : Tup (Arg Val) (target.leafTys t)} {x : Val t}
+    (hFx : valsTup fx = leafVals target t x)
+    {k : List (Arg Val i64) → Expr Val Cont rs} {m : Mem 64}
+    (hk : ∀ words : List (Arg Val i64),
+      (∀ i, i < t.size → words64GetLsb words i = (toBits t x).getLsbD i) →
+      words.length = (t.size + 63) / 64 →
+      (t.size % 64 = 0 → words.length = t.size / 64) →
+      wp Γ Q X (k words) m) :
+    wp Γ Q X (packLeavesToWords64 target t fx k) m :=
+  packLeavesToWords64_wp_all target hv t ht hFx fun words hAll hLen hDiv =>
+    hk words (fun i hi => by rw [hAll i, ite_eq_left hi]) hLen hDiv
+
+private theorem off_add_div_mod_lt {off j : Nat} (hj : j < 64 - off % 64) :
+    (off + j) / 64 = off / 64 ∧ (off + j) % 64 = off % 64 + j := by
+  have hlt : off % 64 + j < 64 := by generalize off % 64 = r at hj ⊢; omega
+  have heq : off + j = 64 * (off / 64) + (off % 64 + j) := by
+    rw [← Nat.add_assoc, Nat.div_add_mod]
+  rw [heq, Nat.mul_add_div (by decide), Nat.mul_add_mod,
+    Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt, Nat.add_zero]
+  exact ⟨rfl, rfl⟩
+
+private theorem off_add_div_mod_ge {off i : Nat} (hi64 : i < 64) (hge : ¬(i < 64 - off % 64)) :
+    (off + i) / 64 = off / 64 + 1 ∧ (off + i) % 64 = i - (64 - off % 64) := by
+  have hmod : off % 64 < 64 := Nat.mod_lt off (by decide)
+  have hlt : i - (64 - off % 64) < 64 := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hi64
+  have heq : off + i = 64 * (off / 64 + 1) + (i - (64 - off % 64)) := by
+    have hd := Nat.div_add_mod off 64
+    generalize off / 64 = q at hd ⊢; generalize off % 64 = r at hd hmod hge ⊢; omega
+  rw [heq, Nat.mul_add_div (by decide), Nat.mul_add_mod,
+    Nat.div_eq_of_lt hlt, Nat.mod_eq_of_lt hlt, Nat.add_zero]
+  exact ⟨rfl, rfl⟩
 
 theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {words : List (Arg Val i64)} {off w : Nat} (hw : w ≤ 64)
@@ -560,14 +551,10 @@ theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   by_cases hw0 : w = 0
   · subst hw0
     simp only [beq_self_eq_true, ↓reduceIte]
-    apply hk
-    intro i; simp
+    apply hk; intro i; simp
   · have hwNe : (w == 0) = false := beq_false_of_ne hw0
     simp only [hwNe, Bool.false_eq_true, ↓reduceIte]
-    have hBitLt : off % 64 < 64 := Nat.mod_lt off (by omega)
-    have hOffEq : off = 64 * (off / 64) + off % 64 := by
-      have := Nat.div_add_mod off 64
-      omega
+    have hBitLt : off % 64 < 64 := Nat.mod_lt off (by decide)
     have hLoStep :
         ∀ (cont : Arg Val i64 → Expr Val Cont rs),
         (∀ lo : Arg Val i64,
@@ -584,29 +571,28 @@ theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       · simp only [hb0, beq_self_eq_true, ↓reduceIte]
         apply hcont
         · intro j hj
-          have hdiv : (off + j) / 64 = off / 64 := by omega
-          have hmod : (off + j) % 64 = j := by omega
-          simp [words64GetLsb, hdiv, hmod]
+          obtain ⟨hdiv, hmod⟩ := off_add_div_mod_lt hj
+          simp [words64GetLsb, hdiv, hmod, hb0]
         · intro j hj
-          exact BitVec.getLsbD_of_ge _ j (by omega)
+          rw [hb0, Nat.sub_zero] at hj
+          exact BitVec.getLsbD_of_ge _ j hj
       · have hbNe : (off % 64 == 0) = false := beq_false_of_ne hb0
-        simp only [hbNe, Bool.false_eq_true, ↓reduceIte, wp, Op.wp, op2, vals]
+        simp only [hbNe, Bool.false_eq_true, ↓reduceIte]
+        dsimp only [wp, Op.wp, op2, vals]
         rw [OpCode.wp_lshr]
-        simp only [lift2, Arg.val_imm]
-        have hModBo : (BitVec.ofNat 64 (off % 64)).toNat % 64 = off % 64 := by
-          rw [BitVec.toNat_ofNat]
-          simp [Nat.mod_eq_of_lt hBitLt]
+        dsimp only [lift2, Arg.val_imm]
         apply hcont
         · intro j hj
           dsimp only [Arg.val_var]
-          rw [BitVec.getLsbD_ushiftRight, hModBo]
-          have hdiv : (off + j) / 64 = off / 64 := by omega
-          have hmod : (off + j) % 64 = off % 64 + j := by omega
+          rw [BitVec.getLsbD_ushiftRight, bv64_toNat_mod hBitLt]
+          obtain ⟨hdiv, hmod⟩ := off_add_div_mod_lt hj
           simp [words64GetLsb, hdiv, hmod]
         · intro j hj
           dsimp only [Arg.val_var]
-          rw [BitVec.getLsbD_ushiftRight, hModBo]
-          exact BitVec.getLsbD_of_ge _ _ (by omega)
+          rw [BitVec.getLsbD_ushiftRight, bv64_toNat_mod hBitLt]
+          exact BitVec.getLsbD_of_ge _ _ (by
+            generalize off % 64 = r at hBitLt hj ⊢
+            clear words hW hk hcont hb0 hbNe; omega)
     apply hLoStep (fun lo =>
       if off % 64 + w ≤ 64 then emitMaskToN w 64 lo k
       else
@@ -624,43 +610,40 @@ theorem extractBitsFromWords64_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
       intro i
       rw [hr, BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth]
       by_cases hiw : i < w
-      · have hi64 : i < 64 := by omega
-        have hj : i < 64 - off % 64 := by omega
+      · have hi64 : i < 64 := Nat.lt_of_lt_of_le hiw hw
+        have hj : i < 64 - off % 64 := by
+          clear words lo r hr hW hk hLoStep hLoGood hLoHi hBitLt
+          generalize off % 64 = rem at hFit ⊢; omega
         rw [hLoGood i hj, hW i hiw]
         simp [hi64, hiw]
       · simp [hiw]
     · have hNotFit : ¬(off % 64 + w ≤ 64) := hFit
-      have hBPos : 0 < off % 64 := by omega
-      simp only [hNotFit, ↓reduceIte, wp, Op.wp, op2, vals]
+      have hSubLt : 64 - off % 64 < 64 := by
+        generalize off % 64 = r at hNotFit ⊢
+        clear words lo hW hk hLoStep hLoGood hLoHi hBitLt hFit; omega
+      simp only [hNotFit, ↓reduceIte]
+      dsimp only [wp, Op.wp, op2, vals]
       rw [OpCode.wp_shl]
-      simp only [lift2, Arg.val_imm]
+      dsimp only [lift2, Arg.val_imm]
       rw [OpCode.wp_or]
       dsimp only [lift2, Arg.val_var]
-      have hModSub : (BitVec.ofNat 64 (64 - off % 64)).toNat % 64 = 64 - off % 64 := by
-        rw [BitVec.toNat_ofNat]
-        simp [Nat.mod_eq_of_lt (by omega : 64 - off % 64 < 64)]
       apply emitMaskToN_wp hw rfl
       intro r hr
       apply hk
       intro i
       rw [hr, BitVec.getLsbD_setWidth, BitVec.getLsbD_setWidth]
       by_cases hiw : i < w
-      · have hi64 : i < 64 := by omega
+      · have hi64 : i < 64 := Nat.lt_of_lt_of_le hiw hw
         simp only [hi64, hiw, decide_true, Bool.true_and]
         dsimp only [Arg.val_var]
-        rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hModSub]
+        rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, bv64_toNat_mod hSubLt]
         by_cases hilt : i < 64 - off % 64
         · simp [hilt, hLoGood i hilt, hW i hiw]
-        · have hfLo : lo.val.getLsbD i = false := hLoHi i (by omega)
+        · have hfLo : lo.val.getLsbD i = false := hLoHi i (Nat.le_of_not_lt hilt)
           have ht1 : (decide (i < 64) && !decide (i < 64 - off % 64)) = true := by simp [hi64, hilt]
           simp only [hfLo, ht1, Bool.true_and, Bool.false_or]
-          have hdiv : (off + i) / 64 = off / 64 + 1 := by omega
-          have hmod : (off + i) % 64 = i - (64 - off % 64) := by omega
-          have hw1 :
-            (words.getD (off / 64 + 1) (.imm 0#64)).val.getLsbD (i - (64 - off % 64)) = bits i := by
-            have := hW i hiw
-            simpa [words64GetLsb, hdiv, hmod] using this
-          exact hw1
+          obtain ⟨hdiv, hmod⟩ := off_add_div_mod_ge hi64 hilt
+          simpa [words64GetLsb, hdiv, hmod] using hW i hiw
       · simp [hiw]
 
 theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = true)
@@ -679,8 +662,8 @@ theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = tru
     intro raw hRaw
     dsimp only [wp, Op.wp, op2, vals]
     rw [OpCode.wp_cmp]
-    simp only [liftCmp, CmpOp.evalBits, Arg.val_imm,
-      cast_eq]
+    dsimp only [liftCmp, CmpOp.evalBits, Arg.val_imm]
+    rw [cast_eq]
     have hEqVal : raw.val = if v then 1#64 else 0#64 := by
       apply BitVec.eq_of_getLsbD_eq
       intro i hi64
@@ -707,7 +690,7 @@ theorem unpackWords64ToLeaves_wp (target : LegalTarget) (hv : target.valid = tru
       apply hk (.imm 0#(target.widenWidth 0), ())
       have hv0 : v = 0#0 := Subsingleton.elim v 0#0
       subst hv0
-      simp only [LegalTarget.leafTys, leafVals]
+      dsimp only [LegalTarget.leafTys, leafVals]
       apply Prod.ext _ rfl
       apply BitVec.eq_of_getLsbD_eq
       intro i hi
@@ -892,36 +875,28 @@ theorem words2ToDwords4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       d3.val = bvLane 32 3 v →
       wp Γ Q X (k d0 d1 d2 d3) m) :
     wp Γ Q X (words2ToDwords4 w0 w1 k) m := by
-  unfold words2ToDwords4
-  dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_lshr]; simp only [lift2, Arg.val_imm]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_lshr]; simp only [lift2]
-  rw [OpCode.wp_trunc]
-  apply hk
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, hw0, BitVec.getLsbD_extractLsb', getLsbD_bvLane]
+  refine (words2ToDwords4_bundle .aarch64).wp (w0, w1, ())
+    (k := fun (d0, d1, d2, d3, ()) => k d0 d1 d2 d3) ?_
+  intro (d0, d1, d2, d3, ()) heq
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨h0, heq⟩
+  rcases Prod.mk.inj heq with ⟨h1, heq⟩
+  rcases Prod.mk.inj heq with ⟨h2, heq⟩
+  rcases Prod.mk.inj heq with ⟨h3, _⟩
+  apply hk d0 d1 d2 d3
+  · rw [h0, hw0]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', getLsbD_bvLane]
     simp [hi, show i < 64 by omega]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, hw0, BitVec.getLsbD_extractLsb',
+  · rw [h1, hw0]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_extractLsb',
       getLsbD_bvLane]
-    have hmod : (32#64).toNat % 64 = 32 := by decide
-    rw [hmod]
     simp [hi, show 32 + i < 64 by omega]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, hw1, BitVec.getLsbD_extractLsb', getLsbD_bvLane]
+  · rw [h2, hw1]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', getLsbD_bvLane]
     simp [hi, show i < 64 by omega]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, hw1, BitVec.getLsbD_extractLsb',
+  · rw [h3, hw1]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_extractLsb',
       getLsbD_bvLane]
-    have hmod : (32#64).toNat % 64 = 32 := by decide
-    rw [hmod]
     simp [hi, show 32 + i < 64 by omega, show 64 + (32 + i) = 32 * 3 + i by omega]
 
 theorem dwords4ToWords2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -936,39 +911,27 @@ theorem dwords4ToWords2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       w1.val = BitVec.extractLsb' 64 64 v →
       wp Γ Q X (k w0 w1) m) :
     wp Γ Q X (dwords4ToWords2 d0 d1 d2 d3 k) m := by
-  unfold dwords4ToWords2
-  dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_shl];
-    simp only [lift2, Arg.val_imm, Arg.val_var]
-  rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_shl]; simp only [lift2]
-  rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  have hmod : (32#64).toNat % 64 = 32 := by decide
-  apply hk
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi64
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hmod, BitVec.getLsbD_setWidth,
-        BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', hd0, hd1, getLsbD_bvLane,
-          getLsbD_bvLane]
+  refine (dwords4ToWords2_bundle .aarch64).wp (d0, d1, d2, d3, ())
+    (k := fun (w0, w1, ()) => k w0 w1) ?_
+  intro (w0, w1, ()) heq
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨hw0, heq⟩
+  rcases Prod.mk.inj heq with ⟨hw1, _⟩
+  apply hk w0 w1
+  · rw [hw0]; apply BitVec.eq_of_getLsbD_eq; intro i hi64
+    rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', hd0, hd1, getLsbD_bvLane, getLsbD_bvLane]
     by_cases hi32 : i < 32
     · simp [hi64, hi32]
-    · have ht32 : i - 32 < 32 := by omega
-      have ht64 : i - 32 < 64 := by omega
-      simp [hi64, hi32, ht32, ht64, show 32 + (i - 32) = i by omega]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi64
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, hmod, BitVec.getLsbD_setWidth,
-        BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', hd2, hd3, getLsbD_bvLane,
-          getLsbD_bvLane]
+    · simp [hi64, hi32, show i - 32 < 32 by omega, show i - 32 < 64 by omega,
+        show 32 + (i - 32) = i by omega]
+  · rw [hw1]; apply BitVec.eq_of_getLsbD_eq; intro i hi64
+    rw [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+      BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb', hd2, hd3, getLsbD_bvLane, getLsbD_bvLane]
     by_cases hi32 : i < 32
     · simp [hi64, hi32]
-    · have ht32 : i - 32 < 32 := by omega
-      have ht64 : i - 32 < 64 := by omega
-      simp [hi64, hi32, ht32, ht64, show 32 * 3 + (i - 32) = 64 + i by omega]
+    · simp [hi64, hi32, show i - 32 < 32 by omega, show i - 32 < 64 by omega,
+        show 32 * 3 + (i - 32) = 64 + i by omega]
 
 private theorem dwordToBytes4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {d : Arg Val i32} {v : BitVec 32} (hd : d.val = v)
@@ -980,31 +943,46 @@ private theorem dwordToBytes4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       b3.val = bvLane 8 3 v →
       wp Γ Q X (k b0 b1 b2 b3) m) :
     wp Γ Q X (dwordToBytes4 d k) m := by
-  unfold dwordToBytes4
-  dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_lshr]; simp only [lift2, Arg.val_imm]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_lshr]; simp only [lift2]
-  rw [OpCode.wp_trunc]
-  rw [OpCode.wp_lshr]; simp only [lift2]
-  rw [OpCode.wp_trunc]
-  have hm8 : (8#32).toNat % 32 = 8 := by decide
-  have hm16 : (16#32).toNat % 32 = 16 := by decide
-  have hm24 : (24#32).toNat % 32 = 24 := by decide
-  apply hk
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, hd, getLsbD_bvLane]; simp [hi]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, hm8, hd, getLsbD_bvLane]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, hm16, hd, getLsbD_bvLane]
-  · apply BitVec.eq_of_getLsbD_eq; intro i hi
-    dsimp only [Arg.val_var]
-    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, hm24, hd, getLsbD_bvLane]
+  refine (dwordToBytes4_bundle .aarch64).wp (d, ())
+    (k := fun (b0, b1, b2, b3, ()) => k b0 b1 b2 b3) ?_
+  intro (b0, b1, b2, b3, ()) heq
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨h0, heq⟩
+  rcases Prod.mk.inj heq with ⟨h1, heq⟩
+  rcases Prod.mk.inj heq with ⟨h2, heq⟩
+  rcases Prod.mk.inj heq with ⟨h3, _⟩
+  apply hk b0 b1 b2 b3
+  · rw [h0, hd]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, getLsbD_bvLane]; simp [hi]
+  · rw [h1, hd]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, getLsbD_bvLane]
+  · rw [h2, hd]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, getLsbD_bvLane]
+  · rw [h3, hd]; apply BitVec.eq_of_getLsbD_eq; intro i hi
+    rw [BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight, getLsbD_bvLane]
+
+private theorem bytes4ToDword_val_eq (v : BitVec 32) :
+    ((bvLane 8 0 v).setWidth 32 ||| ((bvLane 8 1 v).setWidth 32 <<< ((8#32).toNat % 32)) |||
+      ((bvLane 8 2 v).setWidth 32 <<< ((16#32).toNat % 32))) |||
+      ((bvLane 8 3 v).setWidth 32 <<< ((24#32).toNat % 32)) = v := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi32
+  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
+    getLsbD_bvLane, hi32, decide_true, Bool.true_and]
+  generalize v.getLsbD = f; clear v
+  by_cases h8 : i < 8
+  · simp [h8, decide_eq_true (show i < 16 by omega), decide_eq_true (show i < 24 by omega)]
+  · by_cases h16 : i < 16
+    · simp [h8, h16, decide_eq_true (show i - 8 < 32 by omega),
+        decide_eq_true (show i - 8 < 8 by omega), show ¬(24 ≤ i) by omega,
+        show 8 + (i - 8) = i by omega]
+    · by_cases h24 : i < 24
+      · simp [h8, h16, h24, decide_eq_false (show ¬(i - 8 < 8) by omega),
+          decide_eq_true (show i - 16 < 32 by omega), decide_eq_true (show i - 16 < 8 by omega),
+          show 16 + (i - 16) = i by omega]
+      · simp [h8, h16, h24, decide_eq_false (show ¬(i - 8 < 8) by omega),
+          decide_eq_false (show ¬(i - 16 < 8) by omega),
+          decide_eq_true (show i - 24 < 32 by omega), decide_eq_true (show i - 24 < 8 by omega),
+          show 24 + (i - 24) = i by omega]
 
 private theorem bytes4ToDword_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {b0 b1 b2 b3 : Arg Val i8} {v : BitVec 32}
@@ -1013,45 +991,10 @@ private theorem bytes4ToDword_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r : Arg Val i32, r.val = v → wp Γ Q X (k r) m) :
     wp Γ Q X (bytes4ToDword b0 b1 b2 b3 k) m := by
-  unfold bytes4ToDword
-  dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_shl];
-    simp only [lift2, Arg.val_imm, Arg.val_var]
-  rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_shl]; simp only [lift2]
-  rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_zext]
-  rw [OpCode.wp_shl]; simp only [lift2]
-  rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-  have hm8 : (8#32).toNat % 32 = 8 := by decide
-  have hm16 : (16#32).toNat % 32 = 16 := by decide
-  have hm24 : (24#32).toNat % 32 = 24 := by decide
-  apply hk
-  apply BitVec.eq_of_getLsbD_eq; intro i hi32
-  dsimp only [Arg.val_var]
-  simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth,
-    hm8, hm16, hm24, hb0, hb1, hb2, hb3, getLsbD_bvLane, hi32, decide_true, Bool.true_and]
-  by_cases h8 : i < 8
-  · have h16 : decide (i < 16) = true := decide_eq_true (by omega)
-    have h24 : decide (i < 24) = true := decide_eq_true (by omega)
-    simp [h8, h16, h24]
-  · by_cases h16 : i < 16
-    · have ht1 : decide (i - 8 < 32) = true := decide_eq_true (by omega)
-      have ht2 : decide (i - 8 < 8) = true := decide_eq_true (by omega)
-      simp [h8, h16, ht1, ht2, show ¬(24 ≤ i) by omega, show 8 + (i - 8) = i by omega]
-    · by_cases h24 : i < 24
-      · have hf1 : decide (i - 8 < 8) = false := decide_eq_false (by omega)
-        have ht1 : decide (i - 16 < 32) = true := decide_eq_true (by omega)
-        have ht2 : decide (i - 16 < 8) = true := decide_eq_true (by omega)
-        simp [h8, h16, h24, hf1, ht1, ht2, show 16 + (i - 16) = i by omega]
-      · have hf1 : decide (i - 8 < 8) = false := decide_eq_false (by omega)
-        have hf2 : decide (i - 16 < 8) = false := decide_eq_false (by omega)
-        have ht1 : decide (i - 24 < 32) = true := decide_eq_true (by omega)
-        have ht2 : decide (i - 24 < 8) = true := decide_eq_true (by omega)
-        simp [h8, h16, h24, hf1, hf2, ht1, ht2, show 24 + (i - 24) = i by omega]
+  refine (bytes4ToDword_bundle .aarch64).wp (b0, b1, b2, b3, ()) fun r hr => hk r (hr.trans ?_)
+  dsimp only [valsTup, Tup.map]
+  rw [hb0, hb1, hb2, hb3]
+  exact bytes4ToDword_val_eq v
 
 theorem dwords4ToBytes16_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {d0 d1 d2 d3 : Arg Val i32} {v : BitVec 128}
@@ -1067,28 +1010,27 @@ theorem dwords4ToBytes16_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   apply dwordToBytes4_wp hd1; intro b4 b5 b6 b7 h4 h5 h6 h7
   apply dwordToBytes4_wp hd2; intro b8 b9 b10 b11 h8 h9 h10 h11
   apply dwordToBytes4_wp hd3; intro b12 b13 b14 b15 h12 h13 h14 h15
-  apply hk _ (by simp)
+  apply hk _ rfl
   intro j hj
   have := bvLane8_bvLane32 v
-  rcases (by omega : j = 0 ∨ j = 1 ∨ j = 2 ∨ j = 3 ∨ j = 4 ∨ j = 5 ∨ j = 6 ∨ j = 7 ∨
-    j = 8 ∨ j = 9 ∨ j = 10 ∨ j = 11 ∨ j = 12 ∨ j = 13 ∨ j = 14 ∨ j = 15) with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact h0.trans (this 0 0 (by omega))
-  · exact h1.trans (this 0 1 (by omega))
-  · exact h2.trans (this 0 2 (by omega))
-  · exact h3.trans (this 0 3 (by omega))
-  · exact h4.trans (this 1 0 (by omega))
-  · exact h5.trans (this 1 1 (by omega))
-  · exact h6.trans (this 1 2 (by omega))
-  · exact h7.trans (this 1 3 (by omega))
-  · exact h8.trans (this 2 0 (by omega))
-  · exact h9.trans (this 2 1 (by omega))
-  · exact h10.trans (this 2 2 (by omega))
-  · exact h11.trans (this 2 3 (by omega))
-  · exact h12.trans (this 3 0 (by omega))
-  · exact h13.trans (this 3 1 (by omega))
-  · exact h14.trans (this 3 2 (by omega))
-  · exact h15.trans (this 3 3 (by omega))
+  rcases j with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | j
+  · exact h0.trans (this 0 0 (by decide))
+  · exact h1.trans (this 0 1 (by decide))
+  · exact h2.trans (this 0 2 (by decide))
+  · exact h3.trans (this 0 3 (by decide))
+  · exact h4.trans (this 1 0 (by decide))
+  · exact h5.trans (this 1 1 (by decide))
+  · exact h6.trans (this 1 2 (by decide))
+  · exact h7.trans (this 1 3 (by decide))
+  · exact h8.trans (this 2 0 (by decide))
+  · exact h9.trans (this 2 1 (by decide))
+  · exact h10.trans (this 2 2 (by decide))
+  · exact h11.trans (this 2 3 (by decide))
+  · exact h12.trans (this 3 0 (by decide))
+  · exact h13.trans (this 3 1 (by decide))
+  · exact h14.trans (this 3 2 (by decide))
+  · exact h15.trans (this 3 3 (by decide))
+  · omega
 
 theorem bytes16ToDwords4_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {bs : List (Arg Val i8)} {v : BitVec 128}
@@ -1153,110 +1095,49 @@ theorem scalarShufd128_eq (imm : BitVec 8) {d0 d1 d2 d3 : Arg Val i32} {v : BitV
       simp [hq, h0, h1, h2, h3]
   exact ⟨hPick 0 (by omega), hPick 1 (by omega), hPick 2 (by omega), hPick 3 (by omega)⟩
 
-private theorem scalarBlendwLane_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (imm : BitVec 8) (idx : Nat) (hIdx : idx < 4)
-    {ai bi : Arg Val i32} {a b : BitVec 128}
-    (ha : ai.val = bvLane 32 idx a) (hb : bi.val = bvLane 32 idx b)
-    {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ r : Arg Val i32, r.val = bvLane 32 idx (blendWords a b imm) → wp Γ Q X (k r) m) :
-    wp Γ Q X (scalarBlendwLane imm idx ai bi k) m := by
-  unfold scalarBlendwLane
-  dsimp only
-  have hTarget : ∀ j, j < 32 →
-      (bvLane 32 idx (blendWords a b imm)).getLsbD j =
-        (if imm.getLsbD (2 * idx + (if j < 16 then 0 else 1)) then bi.val else ai.val).getLsbD j :=
-          by
-    intro j hj32
-    unfold blendWords
-    rw [getLsbD_bvLane, getLsbD_bvOfLanes (by omega) _ (by omega)]
-    have hi_lt : (32 * idx + j) / 16 < 128 / 16 := by omega
-    simp only [hj32, decide_true, Bool.true_and, hi_lt, ↓reduceIte]
-    by_cases hj16 : j < 16
-    · have hd : (32 * idx + j) / 16 = 2 * idx := by omega
-      have hm : (32 * idx + j) % 16 = j := by omega
-      have h8 : (2 * idx) % 8 = 2 * idx := Nat.mod_eq_of_lt (by omega)
-      simp only [hj16, ↓reduceIte, Nat.add_zero, hd, hm, h8]
-      cases imm.getLsbD (2 * idx)
-      · rw [ha]; simp [bvLane, hj32, hj16, show 16 * (2 * idx) + j = 32 * idx + j by omega]
-      · rw [hb]; simp [bvLane, hj32, hj16, show 16 * (2 * idx) + j = 32 * idx + j by omega]
-    · have hd : (32 * idx + j) / 16 = 2 * idx + 1 := by omega
-      have hm : (32 * idx + j) % 16 = j - 16 := by omega
-      have h8 : (2 * idx + 1) % 8 = 2 * idx + 1 := Nat.mod_eq_of_lt (by omega)
-      simp only [hj16, ↓reduceIte, hd, hm, h8]
-      cases imm.getLsbD (2 * idx + 1)
-      · rw [ha]; simp [bvLane, hj32, show j - 16 < 16 by omega,
-          show 16 * (2 * idx + 1) + (j - 16) = 32 * idx + j by omega]
-      · rw [hb]; simp [bvLane, hj32, show j - 16 < 16 by omega,
-          show 16 * (2 * idx + 1) + (j - 16) = 32 * idx + j by omega]
-  cases hlo : imm.getLsbD (2 * idx) <;> cases hhi : imm.getLsbD (2 * idx + 1)
-  · dsimp only
-    apply hk
-    apply BitVec.eq_of_getLsbD_eq; intro j hj32
-    rw [hTarget j hj32]
-    by_cases hj16 : j < 16 <;> simp [hj16, hlo, hhi]
-  · dsimp only [wp, Op.wp, op2, vals]
-    rw [OpCode.wp_and]; dsimp only [lift2, Arg.val_imm]
-    rw [OpCode.wp_and]; dsimp only [lift2, Arg.val_imm]
-    rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-    apply hk
-    apply BitVec.eq_of_getLsbD_eq; intro j hj32
-    dsimp only [Arg.val_var]
-    rw [hTarget j hj32, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_and]
-    by_cases hj16 : j < 16
-    · have c1 : (65535#32).getLsbD j = true := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (65535 : Nat) = 2 ^ 16 - 1 := by decide
-        rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_true hj16
-      have c2 : (4294901760#32).getLsbD j = false := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (4294901760 : Nat) = (2 ^ 16 - 1) <<< 16 := by decide
-        rw [this, Nat.testBit_shiftLeft]; simp [show ¬(16 ≤ j) by omega]
-      simp [hj16, hlo, c1, c2]
-    · have c1 : (65535#32).getLsbD j = false := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        exact Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le (by decide : 65535 < 2 ^ 16)
-            (Nat.pow_le_pow_right (by omega) (by omega)))
-      have c2 : (4294901760#32).getLsbD j = true := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (4294901760 : Nat) = (2 ^ 16 - 1) <<< 16 := by decide
-        rw [this, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
-        simp [show 16 ≤ j by omega, show j - 16 < 16 by omega]
-      simp [hj16, hhi, c1, c2]
-  · dsimp only [wp, Op.wp, op2, vals]
-    rw [OpCode.wp_and]; dsimp only [lift2, Arg.val_imm]
-    rw [OpCode.wp_and]; dsimp only [lift2, Arg.val_imm]
-    rw [OpCode.wp_or]; dsimp only [lift2, Arg.val_var]
-    apply hk
-    apply BitVec.eq_of_getLsbD_eq; intro j hj32
-    dsimp only [Arg.val_var]
-    rw [hTarget j hj32, BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_and]
-    by_cases hj16 : j < 16
-    · have c1 : (65535#32).getLsbD j = true := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (65535 : Nat) = 2 ^ 16 - 1 := by decide
-        rw [this, Nat.testBit_two_pow_sub_one]; exact decide_eq_true hj16
-      have c2 : (4294901760#32).getLsbD j = false := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (4294901760 : Nat) = (2 ^ 16 - 1) <<< 16 := by decide
-        rw [this, Nat.testBit_shiftLeft]; simp [show ¬(16 ≤ j) by omega]
-      simp [hj16, hlo, c1, c2]
-    · have c1 : (65535#32).getLsbD j = false := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        exact Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le (by decide : 65535 < 2 ^ 16)
-            (Nat.pow_le_pow_right (by omega) (by omega)))
-      have c2 : (4294901760#32).getLsbD j = true := by
-        rw [BitVec.getLsbD_ofNat]; simp [hj32]
-        have : (4294901760 : Nat) = (2 ^ 16 - 1) <<< 16 := by decide
-        rw [this, Nat.testBit_shiftLeft, Nat.testBit_two_pow_sub_one]
-        simp [show 16 ≤ j by omega, show j - 16 < 16 by omega]
-      simp [hj16, hhi, c1, c2]
-  · dsimp only
-    apply hk
-    apply BitVec.eq_of_getLsbD_eq; intro j hj32
-    rw [hTarget j hj32]
-    by_cases hj16 : j < 16 <;> simp [hj16, hlo, hhi]
+private theorem blendw_mask_bits : ∀ j : Fin 32,
+    (0x0000ffff#32).getLsbD j.1 = decide (j.1 < 16) ∧
+    (0xffff0000#32).getLsbD j.1 = !decide (j.1 < 16) := by decide
+
+private theorem blendw_idx_arith : ∀ (idx : Fin 4) (j : Fin 32),
+    32 * idx.1 + j.1 < 128 ∧
+    (32 * idx.1 + j.1) / 16 < 128 / 16 ∧
+    (32 * idx.1 + j.1) / 16 = 2 * idx.1 + (if j.1 < 16 then 0 else 1) ∧
+    (32 * idx.1 + j.1) % 16 = (if j.1 < 16 then j.1 else j.1 - 16) ∧
+    (if j.1 < 16 then j.1 else j.1 - 16) < 16 ∧
+    (2 * idx.1 + (if j.1 < 16 then 0 else 1)) % 8 = 2 * idx.1 + (if j.1 < 16 then 0 else 1) ∧
+    16 * (2 * idx.1 + (if j.1 < 16 then 0 else 1)) + (if j.1 < 16 then j.1 else j.1 - 16) =
+      32 * idx.1 + j.1 := by decide
+
+private theorem scalarBlendwLanePure_eq (imm : BitVec 8) (idx : Nat) (hIdx : idx < 4)
+    {ai bi : BitVec 32} {a b : BitVec 128}
+    (ha : ai = bvLane 32 idx a) (hb : bi = bvLane 32 idx b) :
+    scalarBlendwLanePure imm idx ai bi = bvLane 32 idx (blendWords a b imm) := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj32
+  have hA := blendw_idx_arith ⟨idx, hIdx⟩ ⟨j, hj32⟩
+  have hM := blendw_mask_bits ⟨j, hj32⟩
+  dsimp only at hA hM
+  rcases hA with ⟨h128, hi_lt, hd, hm, hjSub, h8, hmul⟩
+  rcases hM with ⟨hmLo, hmHi⟩
+  unfold scalarBlendwLanePure blendWords
+  rw [getLsbD_bvLane, decide_eq_true hj32, Bool.true_and,
+    getLsbD_bvOfLanes (by decide) _ h128, ite_eq_left hi_lt, hd, hm, h8]
+  have hbit : ∀ x : BitVec 128,
+      (bvLane 16 (2 * idx + if j < 16 then 0 else 1) x).getLsbD
+        (if j < 16 then j else j - 16) = (bvLane 32 idx x).getLsbD j := fun x => by
+    rw [getLsbD_bvLane, getLsbD_bvLane, decide_eq_true hjSub, decide_eq_true hj32,
+      Bool.true_and, Bool.true_and, hmul]
+  by_cases hj16 : j < 16
+  · simp only [hj16, ↓reduceIte, Nat.add_zero] at hbit ⊢
+    cases imm.getLsbD (2 * idx) <;> cases imm.getLsbD (2 * idx + 1) <;>
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, hmLo, hmHi, decide_eq_true hj16,
+        Bool.not_true, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or,
+        Bool.false_eq_true, ↓reduceIte, ha, hb, hbit]
+  · simp only [hj16, ↓reduceIte] at hbit ⊢
+    cases imm.getLsbD (2 * idx) <;> cases imm.getLsbD (2 * idx + 1) <;>
+      simp only [BitVec.getLsbD_or, BitVec.getLsbD_and, hmLo, hmHi, decide_eq_false hj16,
+        Bool.not_false, Bool.and_true, Bool.and_false, Bool.or_false, Bool.false_or,
+        Bool.false_eq_true, ↓reduceIte, ha, hb, hbit]
 
 theorem scalarBlendw128_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (imm : BitVec 8) {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {a b : BitVec 128}
@@ -1272,12 +1153,19 @@ theorem scalarBlendw128_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (blendWords a b imm) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarBlendw128 imm a0 a1 a2 a3 b0 b1 b2 b3 k) m := by
-  unfold scalarBlendw128
-  apply scalarBlendwLane_wp imm 0 (by omega) ha0 hb0; intro r0 hr0
-  apply scalarBlendwLane_wp imm 1 (by omega) ha1 hb1; intro r1 hr1
-  apply scalarBlendwLane_wp imm 2 (by omega) ha2 hb2; intro r2 hr2
-  apply scalarBlendwLane_wp imm 3 (by omega) ha3 hb3; intro r3 hr3
-  exact hk r0 r1 r2 r3 hr0 hr1 hr2 hr3
+  refine (scalarBlendw128_bundle .aarch64 imm).wp (a0, a1, a2, a3, b0, b1, b2, b3, ())
+    (k := fun (r0, r1, r2, r3, ()) => k r0 r1 r2 r3)
+    fun (r0, r1, r2, r3, ()) heq => ?_
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨hr0, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr1, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr2, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr3, _⟩
+  exact hk r0 r1 r2 r3
+    (hr0.trans (scalarBlendwLanePure_eq imm 0 (by decide) ha0 hb0))
+    (hr1.trans (scalarBlendwLanePure_eq imm 1 (by decide) ha1 hb1))
+    (hr2.trans (scalarBlendwLanePure_eq imm 2 (by decide) ha2 hb2))
+    (hr3.trans (scalarBlendwLanePure_eq imm 3 (by decide) ha3 hb3))
 
 theorem scalarAlignr128_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (imm : BitVec 8) {h0 h1 h2 h3 l0 l1 l2 l3 : Arg Val i32} {hi lo : BitVec 128}

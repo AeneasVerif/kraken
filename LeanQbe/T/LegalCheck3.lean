@@ -39,11 +39,13 @@ private theorem TBlocks_supportsSourceGen_get (target : LegalTarget)
           allowTables allowCallInd = true
   | _, .cons b bs, nv, nl, hs, _, .here => by
     rw [toTBlocks_cons] at hs
-    simp only [TBlocks.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TBlocks.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     exact ⟨hs.1.1, hs.1.2⟩
   | _, .cons b bs, nv, nl, hs, ts, .there i => by
     rw [toTBlocks_cons] at hs
-    simp only [TBlocks.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TBlocks.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     exact TBlocks_supportsSourceGen_get target allowTables allowCallInd bs hs.2 i
 
 private theorem member_map_inv {α β : Type} (f : α → β) :
@@ -76,7 +78,8 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @let_ G D ts op₁ op₂ k₁ k₂ hop hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_let] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     dsimp only [legalExpr]
     refine legalOp_isLegal target hv hc hop hs.1 nv₁ fun Γ' res hExt hres => ?_
     exact ih (Tup.levels ts nv₁) res (nv₁ + ts.length) nl₁ (hc.mono hExt |>.pushTRel hres) hd hs.2
@@ -84,10 +87,10 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @roAddr G D sym k₁ k₂ hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_roAddr] at hs
-    simp only [TFlat.supportsSourceGen] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
     have h64 := valid_mem64 hv
     have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
-    have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64]
+    have hleg64 : target.isLegalTy i64 = true := decide_eq_true h64
     dsimp only [legalExpr]
     rw [dite_eq_left h64w, toTFlat_roAddr, TFlat.isLegal_roAddr]
     simp only [hleg64, Bool.true_and]
@@ -109,12 +112,12 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
     | false => rfl
     | true =>
       rw [toTFlat_fnAddr] at hs
-      simp only [TFlat.supportsSourceGen, Bool.true_and] at hs
+      dsimp only [TFlat.supportsSourceGen] at hs
+      simp only [Bool.true_and] at hs
       have h64 := valid_mem64 hv
       have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
-      have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64]
-      simp only [↓reduceIte]
-      rw [dite_eq_left h64w, toTFlat_fnAddr, TFlat.isLegal_fnAddr]
+      have hleg64 : target.isLegalTy i64 = true := decide_eq_true h64
+      rw [ite_eq_left rfl, dite_eq_left h64w, toTFlat_fnAddr, TFlat.isLegal_fnAddr]
       simp only [hleg64, Bool.true_and]
       let Γ' : List (Ty × VarKind) := (i64, .normal) :: Γ
       have hres : ArgsNormal target Γ' (ts := [Ty.bits (target.widenWidth 64)])
@@ -130,7 +133,8 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @load G D t a₁ a₂ k₁ k₂ ha hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_load] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true, decide_eq_true_eq] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     have h64 := valid_mem64 hv
     have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
     dsimp only [legalExpr]
@@ -148,7 +152,8 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @store G D t v₁ v₂ a₁ a₂ k₁ k₂ hv_rel ha hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_store] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true, decide_eq_true_eq] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at hs
     have h64 := valid_mem64 hv
     have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
     dsimp only [legalExpr]
@@ -163,7 +168,8 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @call G D f as bs _ args₁ args₂ k₁ k₂ hargs hk ih =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_call] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     dsimp only [legalExpr]
     rw [toTFlat_call, TFlat.isLegal_call]
     have hArgsN := joinArgs_isNormal hc hs.1.1 hargs
@@ -185,16 +191,14 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
       have hst := hat rfl
       subst hst
       rw [toTFlat_callTable] at hs
-      simp only [TFlat.supportsSourceGen, Bool.true_and, Bool.and_eq_true,
-        decide_eq_true_eq] at hs
+      dsimp only [TFlat.supportsSourceGen] at hs
+      simp only [Bool.true_and, Bool.and_eq_true, decide_eq_true_eq] at hs
       have h32 : 32 ∈ target.bitWidths := hs.1.1.1
       have h32w : target.widenWidth 32 = 32 := widenWidth_eq_self_of_mem target h32
       have hs32 : target.supportsTy i32 = true :=
         supportsTy_bits_iff.2 ⟨⟨32, h32, Nat.le_refl 32⟩, by omega⟩
-      have hleg32 : target.isLegalTy i32 = true := by
-        simp [LegalTarget.isLegalTy, h32]
-      simp only [↓reduceIte]
-      rw [dite_eq_left h32w, toTFlat_callTable, TFlat.isLegal_callTable]
+      have hleg32 : target.isLegalTy i32 = true := decide_eq_true h32
+      rw [ite_eq_left rfl, dite_eq_left h32w, toTFlat_callTable, TFlat.isLegal_callTable]
       have hIdxN : ArgNormal target Γ i32 (castArgBits h32w (legalArg target idx₂).1) :=
         ArgNormal.cast h32w (legalArg_isNormal hc hs32 hidx).1
       have hArgsN := joinArgs_isNormal hc hs.1.1.2 hargs
@@ -215,14 +219,14 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
     | false => rfl
     | true =>
       rw [toTFlat_callInd] at hs
-      simp only [TFlat.supportsSourceGen, Bool.true_and, Bool.and_eq_true] at hs
+      dsimp only [TFlat.supportsSourceGen] at hs
+      simp only [Bool.true_and, Bool.and_eq_true] at hs
       have h64 := valid_mem64 hv
       have h64w : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64
       have hs64 : target.supportsTy i64 = true :=
         supportsTy_bits_iff.2 ⟨⟨64, h64, Nat.le_refl 64⟩, by omega⟩
-      have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64]
-      simp only [↓reduceIte]
-      rw [dite_eq_left h64w, toTFlat_callInd, TFlat.isLegal_callInd]
+      have hleg64 : target.isLegalTy i64 = true := decide_eq_true h64
+      rw [ite_eq_left rfl, dite_eq_left h64w, toTFlat_callInd, TFlat.isLegal_callInd]
       have hFnN : ArgNormal target Γ i64 (castArgBits h64w (legalArg target fn₂).1) :=
         ArgNormal.cast h64w (legalArg_isNormal hc hs64 hfn).1
       have hArgsN := joinArgs_isNormal hc hs.1.1 hargs
@@ -239,11 +243,12 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @stackalloc G D size align ts body₁ body₂ k₁ k₂ _ _ ihb ihk =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_stackalloc] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     have h64mem : 64 ∈ target.bitWidths := by
       simp only [LegalTarget.valid, Bool.and_eq_true, decide_eq_true_eq] at hv; exact hv.1.1.2
     have h64 : target.widenWidth 64 = 64 := widenWidth_eq_self_of_mem target h64mem
-    have hleg64 : target.isLegalTy i64 = true := by simp [LegalTarget.isLegalTy, h64mem]
+    have hleg64 : target.isLegalTy i64 = true := decide_eq_true h64mem
     have hsigTs := isLegalSig_legalSig hv hs.1.1
     dsimp only [legalExpr]
     rw [dite_eq_left h64, toTFlat_stackalloc, TFlat.isLegal_stackalloc]
@@ -259,7 +264,7 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
       have hd' : DLegal target [target.legalSig ts] [⟨ts, (0, 0)⟩] := by
         intro ts' l₁ l₂ hl
         cases List.mem_singleton.1 hl
-        exact ⟨Nat.zero_lt_one, by simp [listGet?], hs.1.1⟩
+        exact ⟨Nat.zero_lt_one, rfl, hs.1.1⟩
       have hb := ihb nv₁ (castArgBits h64.symm (.var Γ.length), ()) 0 0 (nv₁ + 1) 1 hc' hd'
         hs.1.2 hrs
       simpa [List.length_cons, List.length_nil] using hb
@@ -273,18 +278,19 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @jnz G D c₁ c₂ t₁ t₂ e₁ e₂ hrel ht he iht ihe =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_jnz] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     rcases hpc : legalArg target c₂ with ⟨c', ⟨⟩⟩
     have hcN := legalArg_isNormal hc rfl hrel
     rw [hpc] at hcN
     dsimp only [legalExpr]
-    simp only [toTFlat_jnz, TFlat.isLegal_jnz, hpc, hcN.1.checkLegalArg, Bool.true_and,
-      Bool.and_eq_true]
+    rw [hpc, toTFlat_jnz, TFlat.isLegal_jnz]
+    simp only [hcN.1.checkLegalArg, Bool.true_and, Bool.and_eq_true]
     exact ⟨iht nv₁ nl₁ hc hd hs.1 hrs, ihe nv₁ nl₁ hc hd hs.2 hrs⟩
   | @jump G D ts j₁ j₂ args₁ args₂ hj hargs =>
     intro Γ Δ _ _ hc hd hs _
     rw [toTFlat_jump] at hs
-    simp only [TFlat.supportsSourceGen] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
     dsimp only [legalExpr]
     rw [toTFlat_jump, TFlat.isLegal_jump]
     obtain ⟨hlt, hget, hts⟩ := hd ts j₁ j₂ hj
@@ -304,7 +310,7 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @exit G D f as args₁ args₂ hargs =>
     intro Γ Δ _ _ hc _ hs _
     rw [toTFlat_exit] at hs
-    simp only [TFlat.supportsSourceGen] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
     dsimp only [legalExpr]
     rw [toTFlat_exit, TFlat.isLegal_exit]
     have hsigA := isLegalSig_legalSig hv hs
@@ -316,7 +322,8 @@ theorem legalExpr_isLegal_gen_wf (target : LegalTarget) (hv : target.valid = tru
   | @group G D sig b₁ b₂ k₁ k₂ hb hk ihb ihk =>
     intro Γ Δ nv₁ nl₁ hc hd hs hrs
     rw [toTFlat_group] at hs
-    simp only [TFlat.supportsSourceGen, Bool.and_eq_true] at hs
+    dsimp only [TFlat.supportsSourceGen] at hs
+    simp only [Bool.and_eq_true] at hs
     dsimp only [legalExpr]
     rw [toTFlat_group, TFlat.isLegal_group]
     have hsigAll : (sig.map target.legalSig).all target.isLegalSig = true := by
@@ -389,10 +396,11 @@ theorem legalExpr_isLegal_wf (target : LegalTarget) (hv : target.valid = true) :
 private theorem Func.legal_isLegal_with (target : LegalTarget) (allowTables : Bool)
     {as rs : List Ty} (f : Func as rs) (hf : f.Wf) (hsupp : f.supportsSourceTables target = true) :
     (f.legal target allowTables).isLegal target = true := by
-  simp only [Func.supportsSourceTables, Bool.and_eq_true] at hsupp
+  dsimp only [Func.supportsSourceTables] at hsupp
+  simp only [Bool.and_eq_true] at hsupp
   rcases hsupp with ⟨⟨⟨hv, has⟩, hrs⟩, hbody⟩
-  simp only [Func.isLegal, Bool.and_eq_true]
-  refine ⟨⟨isLegalSig_legalSig hv has, isLegalSig_legalSig hv hrs⟩, ?_⟩
+  refine Bool.and_eq_true _ _ |>.mpr
+    ⟨Bool.and_eq_true _ _ |>.mpr ⟨isLegalSig_legalSig hv has, isLegalSig_legalSig hv hrs⟩, ?_⟩
   let Γ₀ := pushNormal (target.legalSig as) []
   have hlen₀ : Γ₀.length = (target.legalSig as).length := by simp [Γ₀, pushNormal_length]
   change (toTFlat (legalExpr target (f (LVar target K) (LLab target KL)
@@ -429,10 +437,11 @@ theorem Func.legal_gen_isLegal (target : LegalTarget) (allowTables allowCallInd 
     {as rs : List Ty} (f : Func as rs) (hf : f.Wf)
     (hsupp : f.supportsSourceGen target allowTables allowCallInd = true) :
     (f.legal target allowTables allowCallInd).isLegal target = true := by
-  simp only [Func.supportsSourceGen, Bool.and_eq_true] at hsupp
+  dsimp only [Func.supportsSourceGen] at hsupp
+  simp only [Bool.and_eq_true] at hsupp
   rcases hsupp with ⟨⟨⟨hv, has⟩, hrs⟩, hbody⟩
-  simp only [Func.isLegal, Bool.and_eq_true]
-  refine ⟨⟨isLegalSig_legalSig hv has, isLegalSig_legalSig hv hrs⟩, ?_⟩
+  refine Bool.and_eq_true _ _ |>.mpr
+    ⟨Bool.and_eq_true _ _ |>.mpr ⟨isLegalSig_legalSig hv has, isLegalSig_legalSig hv hrs⟩, ?_⟩
   let Γ₀ := pushNormal (target.legalSig as) []
   have hlen₀ : Γ₀.length = (target.legalSig as).length := by simp [Γ₀, pushNormal_length]
   change (toTFlat (legalExpr target (f (LVar target K) (LLab target KL)

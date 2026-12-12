@@ -37,7 +37,8 @@ theorem opWp_setWidth_neg {n w : Nat} (hnw : n ≤ w) (a : BitVec n) :
       · simp at hk
       · exact Nat.succ_pos k'
     have hdecomp : 2 ^ w - a.toNat = 2 ^ n * (k - 1) + (2 ^ n - a.toNat) := by
-      rw [hk, Nat.mul_sub_left_distrib, Nat.mul_one]; omega
+      rw [hk, Nat.mul_sub_left_distrib, Nat.mul_one]
+      clear hlt1 hlt2; omega
     rw [hdecomp, Nat.mul_add_mod, Nat.mod_eq_of_lt hlt2]
 
 theorem opWp_not_setWidth {n w : Nat} (hnw : n ≤ w) (a : BitVec n) :
@@ -89,6 +90,21 @@ theorem opWp_ternaryLogic_setWidth {n w : Nat} (hnw : n ≤ w)
       rw [hbit a _, hbit b _, hbit c _]
     · exact hacc
 
+private theorem opWp_fsh_shift_vals {n w s : Nat} (hsn : s < n) (hnw : n < w) :
+    (BitVec.ofNat w s).toNat = s ∧
+    (BitVec.ofNat w n - BitVec.ofNat w s).toNat = n - s := by
+  have hnw2 : w < 2 ^ w := Nat.lt_two_pow_self
+  have hsn2 : s < 2 ^ w := Nat.lt_trans hsn (Nat.lt_trans hnw hnw2)
+  have hn2w : n < 2 ^ w := Nat.lt_trans hnw hnw2
+  have hs_val : (BitVec.ofNat w s).toNat = s := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsn2]
+  have hn_val : (BitVec.ofNat w n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn2w]
+  refine ⟨hs_val, ?_⟩
+  rw [BitVec.toNat_sub, hs_val, hn_val, ← Nat.sub_add_comm (Nat.le_of_lt hsn2),
+    Nat.add_sub_assoc (Nat.le_of_lt hsn), Nat.add_mod_left,
+    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le n s) hn2w)]
+
 theorem opWp_fshl_widened {n w : Nat} (hn : 0 < n) (hnw : n < w)
     (a b c : BitVec n) :
     BitVec.setWidth n
@@ -96,45 +112,35 @@ theorem opWp_fshl_widened {n w : Nat} (hn : 0 < n) (hnw : n < w)
        (BitVec.setWidth w b >>> (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)))) =
       BitVec.extractLsb' n n ((a ++ b) <<< (c.toNat % n)) := by
   have hsn : c.toNat % n < n := Nat.mod_lt _ hn
-  have hnw2 : w < 2 ^ w := Nat.lt_two_pow_self
-  have hsn2 : c.toNat % n < 2 ^ w := Nat.lt_trans hsn (Nat.lt_trans hnw hnw2)
-  have hn2w : n < 2 ^ w := Nat.lt_trans hnw hnw2
-  have hs_val : (BitVec.ofNat w (c.toNat % n)).toNat = c.toNat % n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsn2]
-  have hn_val : (BitVec.ofNat w n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn2w]
-  have hdiff_val : (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)).toNat = n - c.toNat % n := by
-    rw [BitVec.toNat_sub, hs_val, hn_val]
-    rw [← Nat.sub_add_comm (Nat.le_of_lt hsn2), Nat.add_sub_assoc (Nat.le_of_lt hsn),
-      Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-  have hsl_nat : ∀ (x y : BitVec w), x <<< y = x <<< y.toNat := fun _ _ => rfl
-  have hsr_nat : ∀ (x y : BitVec w), x >>> y = x >>> y.toNat := fun _ _ => rfl
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rw [hsl_nat, hsr_nat]
+  obtain ⟨hs_val, hdiff_val⟩ := opWp_fsh_shift_vals hsn hnw
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  change BitVec.getLsbD (BitVec.setWidth n
+    ((BitVec.setWidth w a <<< (BitVec.ofNat w (c.toNat % n)).toNat) |||
+     (BitVec.setWidth w b >>> (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)).toNat))) i = _
   simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
     BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_extractLsb']
-  rw [hs_val, hdiff_val]
-  have hiw : i < w := by omega
-  have hidw : decide (i < w) = true := decide_eq_true hiw
-  rw [BitVec.getLsbD_append]
-  have hni_lt : ¬ (n + i < n) := by omega
-  by_cases his : i < c.toNat % n
-  · have hins : n - c.toNat % n + i < w := by omega
-    have hsub : n + i - c.toNat % n < n := by omega
-    have hnis2 : ¬ (n + i < c.toNat % n) := by omega
+    BitVec.getLsbD_extractLsb', hs_val, hdiff_val, BitVec.getLsbD_append]
+  generalize hs_eq : c.toNat % n = s at hsn ⊢
+  clear hs_val hdiff_val hs_eq c
+  have hiw : i < w := Nat.lt_trans hi hnw
+  have hni2 : n + i < n + n := Nat.add_lt_add_left hi n
+  by_cases his : i < s
+  · have hins : n - s + i < w := by clear a b; omega
+    have hsub : n + i - s < n := by clear a b; omega
+    have hnis2 : ¬ (n + i < s) := by clear a b; omega
+    have heq : n - s + i = n + i - s := by clear a b; omega
     simp only [decide_eq_true his, Bool.not_true,
       decide_eq_true hins, Bool.true_and, decide_eq_false hnis2, Bool.not_false,
-      decide_eq_true (show n + i < n + n by omega)]
-    simp [hsub, show n - c.toNat % n + i = n + i - c.toNat % n by omega]
-  · have hnis2 : ¬ (n + i < c.toNat % n) := by omega
-    have hn_le : ¬ (n + i - c.toNat % n < n) := by omega
-    have hb0 : b.getLsbD (n - c.toNat % n + i) = false := BitVec.getLsbD_of_ge b _ (by omega)
-    simp only [decide_eq_false his, Bool.not_false, hidw, Bool.true_and,
-      decide_eq_true (show i - c.toNat % n < w by omega), hb0, Bool.and_false, Bool.or_false,
-      decide_eq_false hnis2, decide_eq_true (show n + i < n + n by omega), hn_le, ↓reduceIte]
-    congr 1; omega
+      decide_eq_true hni2]
+    simp [hsub, heq]
+  · have hnis2 : ¬ (n + i < s) := by clear a b; omega
+    have hn_le : ¬ (n + i - s < n) := by clear a b; omega
+    have hb0 : b.getLsbD (n - s + i) = false := BitVec.getLsbD_of_ge b _ (by clear a b; omega)
+    have hisw : i - s < w := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiw
+    simp only [decide_eq_false his, Bool.not_false, decide_eq_true hiw, Bool.true_and,
+      decide_eq_true hisw, hb0, Bool.and_false, Bool.or_false,
+      decide_eq_false hnis2, decide_eq_true hni2, hn_le, ↓reduceIte]
+    congr 1; clear a b hb0; omega
 
 theorem opWp_fshr_widened {n w : Nat} (hn : 0 < n) (hnw : n < w)
     (a b c : BitVec n) :
@@ -143,37 +149,28 @@ theorem opWp_fshr_widened {n w : Nat} (hn : 0 < n) (hnw : n < w)
        (BitVec.setWidth w a <<< (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)))) =
       BitVec.extractLsb' 0 n ((a ++ b) >>> (c.toNat % n)) := by
   have hsn : c.toNat % n < n := Nat.mod_lt _ hn
-  have hnw2 : w < 2 ^ w := Nat.lt_two_pow_self
-  have hsn2 : c.toNat % n < 2 ^ w := Nat.lt_trans hsn (Nat.lt_trans hnw hnw2)
-  have hn2w : n < 2 ^ w := Nat.lt_trans hnw hnw2
-  have hs_val : (BitVec.ofNat w (c.toNat % n)).toNat = c.toNat % n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hsn2]
-  have hn_val : (BitVec.ofNat w n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn2w]
-  have hdiff_val : (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)).toNat = n - c.toNat % n := by
-    rw [BitVec.toNat_sub, hs_val, hn_val]
-    rw [← Nat.sub_add_comm (Nat.le_of_lt hsn2), Nat.add_sub_assoc (Nat.le_of_lt hsn),
-      Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-  have hsl_nat : ∀ (x y : BitVec w), x <<< y = x <<< y.toNat := fun _ _ => rfl
-  have hsr_nat : ∀ (x y : BitVec w), x >>> y = x >>> y.toNat := fun _ _ => rfl
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  rw [hsl_nat, hsr_nat]
+  obtain ⟨hs_val, hdiff_val⟩ := opWp_fsh_shift_vals hsn hnw
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  change BitVec.getLsbD (BitVec.setWidth n
+    ((BitVec.setWidth w b >>> (BitVec.ofNat w (c.toNat % n)).toNat) |||
+     (BitVec.setWidth w a <<< (BitVec.ofNat w n - BitVec.ofNat w (c.toNat % n)).toNat))) i = _
   simp only [BitVec.getLsbD_setWidth, decide_eq_true hi, Bool.true_and,
     BitVec.getLsbD_or, BitVec.getLsbD_ushiftRight, BitVec.getLsbD_shiftLeft,
-    BitVec.getLsbD_extractLsb', Nat.zero_add]
-  rw [hs_val, hdiff_val, BitVec.getLsbD_append]
-  by_cases hins : i + c.toNat % n < n
-  · have hins_w : c.toNat % n + i < w := by omega
-    have hins_n : c.toNat % n + i < n := by omega
-    have hlt_ns : i < n - c.toNat % n := by omega
+    BitVec.getLsbD_extractLsb', Nat.zero_add, hs_val, hdiff_val, BitVec.getLsbD_append]
+  generalize hs_eq : c.toNat % n = s at hsn ⊢
+  clear hs_val hdiff_val hs_eq c
+  have hiw : i < w := Nat.lt_trans hi hnw
+  by_cases hins : i + s < n
+  · have hins_n : s + i < n := by clear a b; omega
+    have hins_w : s + i < w := Nat.lt_trans hins_n hnw
+    have hlt_ns : i < n - s := by clear a b; omega
     simp [hlt_ns, hins_w, hins_n]
-  · have hb0 : b.getLsbD (c.toNat % n + i) = false := BitVec.getLsbD_of_ge b _ (by omega)
-    have hge_ns : ¬ (i < n - c.toNat % n) := by omega
-    have hsub_w : i - (n - c.toNat % n) < w := by omega
-    have hnot : ¬ (c.toNat % n + i < n) := by omega
-    have hiw : i < w := by omega
-    simp [hb0, hge_ns, hsub_w, hnot, hiw, show c.toNat % n + i - n = i - (n - c.toNat % n) by omega]
+  · have hb0 : b.getLsbD (s + i) = false := BitVec.getLsbD_of_ge b _ (by clear a b; omega)
+    have hge_ns : ¬ (i < n - s) := by clear a b hb0; omega
+    have hsub_w : i - (n - s) < w := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hiw
+    have hnot : ¬ (s + i < n) := by clear a b hb0; omega
+    have heq : s + i - n = i - (n - s) := by clear a b hb0; omega
+    simp [hb0, hge_ns, hsub_w, hnot, hiw, heq]
 
 theorem opWp_clz_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
     (BitVec.setWidth w a).clz - BitVec.ofNat w (w - n) = BitVec.setWidth w a.clz := by
@@ -206,9 +203,16 @@ theorem opWp_clz_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
     have hlog : a.toNat.log2 < n := (Nat.log2_lt ha0nat).mpr a.isLt
     simp only [ha0, hsw_ne, ↓reduceIte, hsw]
     have hle1 : a.toNat.log2 + 1 ≤ n := hlog
-    have hle2 : w - n ≤ w - (a.toNat.log2 + 1) := by omega
-    rw [← Nat.sub_add_comm (show w - n ≤ 2 ^ w by omega), Nat.add_sub_assoc hle2,
-      Nat.add_mod_left, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+    have hle2 : w - n ≤ w - (a.toNat.log2 + 1) := Nat.sub_le_sub_left hle1 w
+    have hsub_lt_w : w - (a.toNat.log2 + 1) - (w - n) < 2 ^ w :=
+      Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) (Nat.sub_le _ _)) hnw2
+    have hsub_lt_n : n - (a.toNat.log2 + 1) < 2 ^ w :=
+      Nat.lt_of_le_of_lt (Nat.le_trans (Nat.sub_le _ _) (Nat.le_of_lt hnw)) hnw2
+    rw [← Nat.sub_add_comm (Nat.le_trans (Nat.sub_le w n) (Nat.le_of_lt hnw2)),
+      Nat.add_sub_assoc hle2, Nat.add_mod_left,
+      Nat.mod_eq_of_lt hsub_lt_w, Nat.mod_eq_of_lt hsub_lt_n]
+    generalize a.toNat.log2 = lg at hle1 ⊢
+    clear hnw2 hnn2 hp hwnsub hsw ha0 ha0nat hsw_ne hlog hle2 hsub_lt_w hsub_lt_n a
     omega
 
 private theorem opWp_clz_ge_one_of_msb_false {n : Nat} (hn : 0 < n) {x : BitVec n}
@@ -287,31 +291,27 @@ theorem opWp_cls_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
   rw [hassoc, hclz]
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_sub, BitVec.toNat_setWidth, BitVec.toNat_setWidth, BitVec.toNat_sub]
-  have h1w : (1#w).toNat = 1 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have h1n : (1#n).toNat = 1 := by
-    by_cases hn1 : n = 1
-    · subst hn1; decide
-    · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by
-        have : 2 ^ 1 ≤ 2 ^ n := Nat.pow_le_pow_right (by omega) (by omega)
-        omega)]
+  generalize x.clz.toNat = c at hclz_ge hclz_le ⊢
+  clear a x hmsb hxmsb hbody hbody2 hclz hassoc
+  have h1w : (1#w).toNat = 1 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hn (Nat.lt_of_lt_of_le hnn2 hp))]
   rw [h1w]
-  have hclzw : x.clz.toNat < 2 ^ w := Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt hclz_le hnn2) hp
+  have hclzw : c < 2 ^ w := Nat.lt_of_lt_of_le (Nat.lt_of_le_of_lt hclz_le hnn2) hp
   rw [Nat.mod_eq_of_lt hclzw]
-  have hsubw : (2 ^ w - 1 + x.clz.toNat) % 2 ^ w = x.clz.toNat - 1 := by
-    have h : 2 ^ w - 1 + x.clz.toNat = 2 ^ w + (x.clz.toNat - 1) := by omega
-    rw [h, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
+  have hsubw : (2 ^ w - 1 + c) % 2 ^ w = c - 1 := by
+    rw [show 2 ^ w - 1 + c = 2 ^ w + (c - 1) by omega, Nat.add_mod_left,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hclzw)]
   rw [hsubw]
   by_cases hn1 : n = 1
   · subst hn1
-    have hx1 : x.clz.toNat = 1 := by omega
+    have hx1 : c = 1 := Nat.le_antisymm hclz_le hclz_ge
     simp [hx1]
-  · have h2n : 1 < 2 ^ n := by
-      have : 2 ^ 1 ≤ 2 ^ n := Nat.pow_le_pow_right (by omega) (by omega); omega
-    rw [h1n]
-    have hsubn : (2 ^ n - 1 + x.clz.toNat) % 2 ^ n = x.clz.toNat - 1 := by
-      have h : 2 ^ n - 1 + x.clz.toNat = 2 ^ n + (x.clz.toNat - 1) := by omega
-      rw [h, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
-    rw [hsubn, Nat.mod_eq_of_lt (by omega)]
+  · have h2n : 1 < 2 ^ n := Nat.one_lt_pow (Nat.ne_of_gt hn) (by decide)
+    have h1n : (1#n).toNat = 1 := by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h2n]
+    have hclzn : c < 2 ^ n := Nat.lt_of_le_of_lt hclz_le hnn2
+    rw [h1n, show 2 ^ n - 1 + c = 2 ^ n + (c - 1) by omega, Nat.add_mod_left,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hclzn),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hclzw)]
 
 theorem opWp_rbit_widened {n w : Nat} (_hn : 0 < n) (hnw : n < w) (a : BitVec n) :
     (BitVec.setWidth w a).reverse >>> (w - n) = BitVec.setWidth w a.reverse := by
@@ -319,115 +319,137 @@ theorem opWp_rbit_widened {n w : Nat} (_hn : 0 < n) (hnw : n < w) (a : BitVec n)
   intro i hi
   rw [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_reverse, BitVec.getLsbD_setWidth]
   by_cases hin : i < n
-  · have hsum : w - n + i < w := by omega
+  · have hsum : w - n + i < w := by clear a; omega
     rw [BitVec.getMsbD_eq_getLsbD, decide_eq_true hsum, Bool.true_and, BitVec.getLsbD_setWidth]
-    have hidx : w - 1 - (w - n + i) = n - 1 - i := by omega
-    rw [hidx, decide_eq_true (by omega), Bool.true_and,
+    have hidx : w - 1 - (w - n + i) = n - 1 - i := by clear a; omega
+    rw [hidx, decide_eq_true (Nat.lt_of_le_of_lt (Nat.sub_le _ _)
+      (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hnw)), Bool.true_and,
       BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD, decide_eq_true hi, Bool.true_and,
       decide_eq_true hin, Bool.true_and]
   · have hge : n ≤ i := Nat.le_of_not_lt hin
-    have hsum : ¬ (w - n + i < w) := by omega
+    have hsum : ¬ (w - n + i < w) := by clear a; omega
     simp only [BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD, decide_eq_true hi,
       decide_eq_false hin, decide_eq_false hsum, Bool.true_and, Bool.false_and]
+
+private theorem ctz_reverse_eq {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
+    (BitVec.setWidth w a ||| BitVec.ofNat w (2 ^ n)).reverse =
+      (BitVec.setWidth w (a.reverse ++ 1#1)) <<< (w - 1 - n) := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD, decide_eq_true hi, Bool.true_and,
+    BitVec.getLsbD_or, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft]
+  have hwk : n + 1 + (w - 1 - n) = w := by clear a hi; omega
+  generalize w - 1 - n = k at hwk ⊢
+  by_cases hilt : i < k
+  · have hge_n : n + 1 ≤ w - 1 - i := by clear a; omega
+    have hne_n : n ≠ w - 1 - i := Nat.ne_of_lt hge_n
+    have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD (w - 1 - i) = false := by
+      rw [BitVec.getLsbD_ofNat]; simp [hne_n]
+    simp [hilt, hpow_bit, BitVec.getLsbD_of_ge a _ (Nat.le_of_succ_le hge_n)]
+  · by_cases hieq : i = k
+    · subst hieq
+      have hwn : w - 1 - i = n := by clear a; omega
+      have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD n = true := by
+        rw [BitVec.getLsbD_ofNat]; simp [hnw]
+      have h0w : 0 < w := Nat.lt_trans hn hnw
+      simp only [hwn, hpow_bit, Bool.or_true, Nat.lt_irrefl _,
+        Bool.true_and, Nat.sub_self, decide_eq_true h0w]
+      rw [BitVec.getLsbD_append]; simp
+    · have hlt_n : w - 1 - i < n := by clear a; omega
+      have hne_n : n ≠ w - 1 - i := Nat.ne_of_gt hlt_n
+      have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD (w - 1 - i) = false := by
+        rw [BitVec.getLsbD_ofNat]; simp [hne_n]
+      have hisub_w : i - k < w := Nat.lt_of_le_of_lt (Nat.sub_le _ _) hi
+      have hwi : w - 1 - i < w := Nat.lt_trans hlt_n hnw
+      simp only [hilt, decide_eq_true hwi, Bool.true_and, hpow_bit, Bool.or_false,
+        decide_eq_true hisub_w]
+      rw [BitVec.getLsbD_append]
+      have hpos : ¬ (i - k < 1) := by clear a hpow_bit; omega
+      simp only [hpos, ↓reduceIte, BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD]
+      have hlt1 : i - k - 1 < n := by clear a hpow_bit; omega
+      have heq_idx : n - 1 - (i - k - 1) = w - 1 - i := by clear a hpow_bit; omega
+      simp [hlt1, heq_idx]
+
+private theorem mul2_or_one (m : Nat) : (m * 2) ||| 1 = 2 * m + 1 := by
+  rw [Nat.mul_comm m 2]
+  apply Nat.eq_of_testBit_eq; intro k
+  cases k with
+  | zero => simp [Nat.testBit_zero, Nat.add_mod]
+  | succ k' =>
+    have h1' : (2 * m).testBit (k' + 1) = m.testBit k' := by
+      rw [← Nat.testBit_div_two, Nat.mul_div_right m (by decide : 0 < 2)]
+    have h2' : (2 * m + 1).testBit (k' + 1) = m.testBit k' := by
+      rw [← Nat.testBit_div_two, Nat.mul_add_div (by decide : 0 < 2)]
+      rfl
+    have h3' : (1 : Nat).testBit (k' + 1) = false := by
+      rw [Nat.testBit, Nat.shiftRight_eq_div_pow,
+        Nat.div_eq_of_lt (Nat.one_lt_pow (Nat.succ_ne_zero _) (by decide))]; rfl
+    simp [Nat.testBit_or, h1', h2', h3']
+
+private theorem ctz_shifted_log2 {n w x : Nat} (hnw : n < w) (hx0 : x ≠ 0) :
+    ((2 * x + 1) * 2 ^ (w - 1 - n)).log2 = w - n + x.log2 := by
+  let l := x.log2
+  have hpow_le : 2 ^ l ≤ x := (Nat.le_log2 hx0).mp (Nat.le_refl l)
+  have hpow_lt : x < 2 ^ (l + 1) := (Nat.log2_lt hx0).mp (Nat.lt_succ_self l)
+  have hr0 : (2 * x + 1) * 2 ^ (w - 1 - n) ≠ 0 :=
+    Nat.mul_ne_zero (by omega) (Nat.ne_of_gt (Nat.two_pow_pos _))
+  apply Nat.le_antisymm
+  · apply Nat.lt_succ_iff.mp
+    rw [Nat.log2_lt hr0]
+    calc (2 * x + 1) * 2 ^ (w - 1 - n)
+        < (2 * x + 2) * 2 ^ (w - 1 - n) :=
+          Nat.mul_lt_mul_of_pos_right (by omega) (Nat.two_pow_pos _)
+      _ ≤ (2 * 2 ^ (l + 1)) * 2 ^ (w - 1 - n) :=
+          Nat.mul_le_mul_right _ (by clear hr0; omega)
+      _ = 2 ^ (w - n + l + 1) := by
+          rw [Nat.mul_comm 2 (2 ^ (l + 1)), ← Nat.pow_succ, ← Nat.pow_add]
+          congr 1; clear hpow_le hpow_lt hr0; omega
+  · rw [Nat.le_log2 hr0]
+    have hp : 2 ^ (w - n + l) = (2 * 2 ^ l) * 2 ^ (w - 1 - n) := by
+      rw [Nat.mul_comm 2 (2 ^ l), ← Nat.pow_succ, ← Nat.pow_add]
+      congr 1; clear hpow_le hpow_lt hr0; omega
+    rw [hp]
+    exact Nat.mul_le_mul_right _ (Nat.le_succ_of_le (Nat.mul_le_mul_left 2 hpow_le))
 
 theorem opWp_ctz_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
     ((BitVec.setWidth w a ||| BitVec.ofNat w (2 ^ n)).reverse).clz = BitVec.setWidth w
       a.reverse.clz := by
-  have hnw2 : w < 2 ^ w := Nat.lt_two_pow_self
   have hnn2 : n < 2 ^ n := Nat.lt_two_pow_self
-  have hpnw : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by omega) hnw
-  let x' : BitVec w := BitVec.setWidth w a ||| BitVec.ofNat w (2 ^ n)
-  let r' : BitVec w := x'.reverse
-  have hr'_eq : r' = (BitVec.setWidth w (a.reverse ++ 1#1)) <<< (w - 1 - n) := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only
-      [r', x', BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD, decide_eq_true hi, Bool.true_and,
-      BitVec.getLsbD_or, BitVec.getLsbD_setWidth, BitVec.getLsbD_shiftLeft]
-    by_cases hilt : i < w - 1 - n
-    · have hgt : w - 1 - i > n := by omega
-      have hnot_lt_n : ¬ (w - 1 - i < n) := by omega
-      have hne_n : w - 1 - i ≠ n := by omega
-      have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD (w - 1 - i) = false := by
-        rw [BitVec.getLsbD_ofNat]
-        simp [Ne.symm hne_n]
-      simp [hilt, hpow_bit, BitVec.getLsbD_of_ge a _ (Nat.le_of_not_lt hnot_lt_n)]
-    · by_cases hieq : i = w - 1 - n
-      · subst hieq
-        have hwn : w - 1 - (w - 1 - n) = n := by omega
-        have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD n = true := by
-          rw [BitVec.getLsbD_ofNat]
-          simp [hnw]
-        have hlt_sub : ¬ (w - 1 - n < w - 1 - n) := Nat.lt_irrefl _
-        simp only [hwn, hpow_bit, Bool.or_true, hlt_sub,
-          Bool.true_and, Nat.sub_self, decide_eq_true (show 0 < w by omega)]
-        rw [BitVec.getLsbD_append]
-        simp
-      · have hgt : w - 1 - n < i := by omega
-        have hlt_n : w - 1 - i < n := by omega
-        have hne_n : w - 1 - i ≠ n := by omega
-        have hpow_bit : (BitVec.ofNat w (2 ^ n)).getLsbD (w - 1 - i) = false := by
-          rw [BitVec.getLsbD_ofNat]
-          simp [Ne.symm hne_n]
-        have hnot_lt : ¬ (i < w - 1 - n) := by omega
-        have hisub_lt : i - (w - 1 - n) < n + 1 := by omega
-        have hisub_w : i - (w - 1 - n) < w := by omega
-        simp only [hnot_lt, decide_eq_true (show w - 1 - i < w by omega),
-          Bool.true_and, hpow_bit, Bool.or_false, decide_eq_true hisub_w]
-        rw [BitVec.getLsbD_append]
-        have hpos : ¬ (i - (w - 1 - n) < 1) := by omega
-        simp only [hpos, ↓reduceIte, BitVec.getLsbD_reverse, BitVec.getMsbD_eq_getLsbD]
-        have hlt1 : i - (w - 1 - n) - 1 < n := by omega
-        have heq_idx : n - 1 - (i - (w - 1 - n) - 1) = w - 1 - i := by omega
-        simp [hlt1, heq_idx]
+  have hpnw : 2 ^ n < 2 ^ w := Nat.pow_lt_pow_right (by decide) hnw
+  let r' : BitVec w := (BitVec.setWidth w a ||| BitVec.ofNat w (2 ^ n)).reverse
+  have hr'_eq : r' = (BitVec.setWidth w (a.reverse ++ 1#1)) <<< (w - 1 - n) :=
+    ctz_reverse_eq hn hnw a
   have hr'_ne : r' ≠ 0 := by
     intro h0
     have hbit := congrArg (fun z : BitVec w => z.getLsbD (w - 1 - n)) h0
     rw [hr'_eq, BitVec.getLsbD_shiftLeft] at hbit
-    have hsub : ¬ (w - 1 - n < w - 1 - n) := Nat.lt_irrefl _
-    have hwn : w - 1 - n < w := by omega
-    simp only [BitVec.getLsbD_setWidth, hsub, decide_eq_true hwn,
-      Bool.true_and, Nat.sub_self, decide_eq_true (show 0 < w by omega)] at hbit
-    rw [BitVec.getLsbD_append] at hbit
+    have hwn : w - 1 - n < w := by clear hnn2 hpnw r' hr'_eq h0 hbit a; omega
+    have h0w : 0 < w := Nat.lt_trans hn hnw
+    simp only [BitVec.getLsbD_setWidth, Nat.lt_irrefl _, decide_eq_true hwn,
+      Bool.true_and, Nat.sub_self, decide_eq_true h0w, BitVec.getLsbD_append] at hbit
     simp at hbit
   have hrev_toNat : r'.toNat = (2 * a.reverse.toNat + 1) * 2 ^ (w - 1 - n) := by
     rw [hr'_eq]
     have happ_lt : (a.reverse ++ 1#1).toNat < 2 ^ (n + 1) := (a.reverse ++ 1#1).isLt
-    have h2n1 : 2 ^ (n + 1) ≤ 2 ^ w := Nat.pow_le_pow_right (by omega) hnw
+    have h2n1 : 2 ^ (n + 1) ≤ 2 ^ w := Nat.pow_le_pow_right (by decide) hnw
     have hsw : (BitVec.setWidth w (a.reverse ++ 1#1)).toNat = (a.reverse ++ 1#1).toNat := by
       rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le happ_lt h2n1)]
     have hprod_lt : (a.reverse ++ 1#1).toNat * 2 ^ (w - 1 - n) < 2 ^ w := by
       have hp1 : 2 ^ (n + 1) * 2 ^ (w - 1 - n) = 2 ^ w := by
-        rw [← Nat.pow_add, show n + 1 + (w - 1 - n) = w by omega]
+        rw [← Nat.pow_add, show n + 1 + (w - 1 - n) = w by
+          clear hnn2 hpnw r' hr'_eq hr'_ne happ_lt h2n1 hsw a; omega]
       calc (a.reverse ++ 1#1).toNat * 2 ^ (w - 1 - n)
           < 2 ^ (n + 1) * 2 ^ (w - 1 - n) :=
-            Nat.mul_lt_mul_of_pos_right happ_lt (Nat.pow_pos (by omega))
+            Nat.mul_lt_mul_of_pos_right happ_lt (Nat.two_pow_pos _)
         _ = 2 ^ w := hp1
     have hshift : (BitVec.setWidth w (a.reverse ++ 1#1) <<< (w - 1 - n)).toNat =
         (a.reverse ++ 1#1).toNat * 2 ^ (w - 1 - n) := by
       rw [BitVec.toNat_shiftLeft, hsw, Nat.shiftLeft_eq, Nat.mod_eq_of_lt hprod_lt]
     have happ_val : (a.reverse ++ 1#1).toNat = 2 * a.reverse.toNat + 1 := by
       rw [BitVec.toNat_append]
-      change (a.reverse.toNat <<< 1 ||| (1#1).toNat) = 2 * a.reverse.toNat + 1
-      have h1 : (1#1).toNat = 1 := rfl
-      rw [h1, Nat.shiftLeft_eq, Nat.pow_one]
-      have hor : ∀ m, (m * 2) ||| 1 = 2 * m + 1 := by
-        intro m; rw [Nat.mul_comm m 2]
-        apply Nat.eq_of_testBit_eq; intro k
-        cases k with
-        | zero => simp [Nat.testBit_zero, Nat.add_mod]
-        | succ k' =>
-          have h1' : (2 * m).testBit (k' + 1) = m.testBit k' := by
-            rw [← Nat.testBit_div_two, show (2 * m) / 2 = m by omega]
-          have h2' : (2 * m + 1).testBit (k' + 1) = m.testBit k' := by
-            rw [← Nat.testBit_div_two, show (2 * m + 1) / 2 = m by omega]
-          have h3' : (1 : Nat).testBit (k' + 1) = false := by
-            rw [Nat.testBit, Nat.shiftRight_eq_div_pow,
-              Nat.div_eq_of_lt (Nat.one_lt_pow (Nat.succ_ne_zero _) (by omega))]; rfl
-          simp [Nat.testBit_or, h1', h2', h3']
-      exact hor a.reverse.toNat
+      change (a.reverse.toNat <<< 1 ||| 1) = 2 * a.reverse.toNat + 1
+      rw [Nat.shiftLeft_eq, Nat.pow_one]
+      exact mul2_or_one a.reverse.toNat
     rw [hshift, happ_val]
-  have hr'_ne' : ((BitVec.setWidth w a ||| BitVec.ofNat w (2 ^ n)).reverse) ≠ 0 := hr'_ne
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_clz, BitVec.toNat_clz]
   change (if r' = 0 then w else w - (r'.toNat.log2 + 1)) = _
@@ -435,39 +457,22 @@ theorem opWp_ctz_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a : BitVec n) :
   by_cases ha0 : a.reverse = 0
   · simp only [ha0, ↓reduceIte]
     have hrev_0 : (0 : BitVec n).toNat = 0 := rfl
-    rw [ha0] at hrev_toNat;
-      simp only [hrev_0, Nat.mul_zero, Nat.zero_add, Nat.one_mul] at hrev_toNat
-    have hlog : r'.toNat.log2 = w - 1 - n := by
-      rw [hrev_toNat, Nat.log2_two_pow]
-    rw [hlog, show w - (w - 1 - n + 1) = n by omega,
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hnn2 (Nat.le_of_lt hpnw))]
+    rw [ha0] at hrev_toNat
+    simp only [hrev_0, Nat.mul_zero, Nat.zero_add, Nat.one_mul] at hrev_toNat
+    have hlog : r'.toNat.log2 = w - 1 - n := by rw [hrev_toNat, Nat.log2_two_pow]
+    have hsub : w - (w - 1 - n + 1) = n := by
+      clear hnn2 hpnw r' hr'_eq hr'_ne hrev_toNat ha0 hlog a; omega
+    rw [hlog, hsub, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le hnn2 (Nat.le_of_lt hpnw))]
   · simp only [ha0, ↓reduceIte]
     have ha0nat : a.reverse.toNat ≠ 0 := fun h => ha0 (BitVec.eq_of_toNat_eq h)
-    let l := a.reverse.toNat.log2
-    have hl_lt : l < n := (Nat.log2_lt ha0nat).mpr a.reverse.isLt
-    have hpow_le : 2 ^ l ≤ a.reverse.toNat := (Nat.le_log2 ha0nat).mp (Nat.le_refl l)
-    have hpow_lt : a.reverse.toNat < 2 ^ (l + 1) := (Nat.log2_lt ha0nat).mp (Nat.lt_succ_self l)
-    have hr0 : r'.toNat ≠ 0 := fun h => hr'_ne (BitVec.eq_of_toNat_eq h)
-    have hlog_eq : r'.toNat.log2 = w - n + l := by
-      apply Nat.le_antisymm
-      · apply Nat.lt_succ_iff.mp
-        rw [Nat.log2_lt hr0, hrev_toNat]
-        calc (2 * a.reverse.toNat + 1) * 2 ^ (w - 1 - n)
-            < (2 * a.reverse.toNat + 2) * 2 ^ (w - 1 - n) := by
-              exact Nat.mul_lt_mul_of_pos_right (by omega) (Nat.pow_pos (by omega))
-          _ ≤ (2 * 2 ^ (l + 1)) * 2 ^ (w - 1 - n) := by
-              apply Nat.mul_le_mul_right; omega
-          _ = 2 ^ (w - n + l + 1) := by
-              rw [Nat.mul_comm 2 (2 ^ (l + 1)), ← Nat.pow_succ, ← Nat.pow_add]
-              congr 1; omega
-      · rw [Nat.le_log2 hr0, hrev_toNat]
-        have hp : 2 ^ (w - n + l) = (2 * 2 ^ l) * 2 ^ (w - 1 - n) := by
-          rw [Nat.mul_comm 2 (2 ^ l), ← Nat.pow_succ, ← Nat.pow_add]
-          congr 1; omega
-        rw [hp]
-        exact Nat.mul_le_mul_right _ (by omega)
-    rw [hlog_eq, show w - (w - n + l + 1) = n - (l + 1) by omega,
-      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by omega) (Nat.le_of_lt hpnw))]
+    have hl_lt : a.reverse.toNat.log2 < n := (Nat.log2_lt ha0nat).mpr a.reverse.isLt
+    have hlog_eq : r'.toNat.log2 = w - n + a.reverse.toNat.log2 := by
+      rw [hrev_toNat]; exact ctz_shifted_log2 hnw ha0nat
+    have hsub : w - (w - n + a.reverse.toNat.log2 + 1) = n - (a.reverse.toNat.log2 + 1) := by
+      generalize a.reverse.toNat.log2 = l at hl_lt ⊢
+      clear hnn2 hpnw r' hr'_eq hr'_ne hrev_toNat ha0 ha0nat hlog_eq a; omega
+    rw [hlog_eq, hsub,
+      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hnn2) hpnw)]
 
 theorem opWp_popcnt_widened {n w : Nat} (hnw : n ≤ w) (a : BitVec n) :
     (BitVec.setWidth w a).cpop = BitVec.setWidth w a.cpop := by
@@ -658,7 +663,11 @@ theorem opWp_subb_widened {n w : Nat} (hn : 0 < n) (hnw : n < w) (a b : BitVec n
   rw [hmod1]
   have h1 : 2 ^ w - c.toNat + (2 ^ w - b.toNat + a.toNat) =
       (2 ^ w - 2 ^ n) + (2 ^ w - 2 ^ n) + (2 ^ n - c.toNat + (2 ^ n - b.toNat + a.toNat)) := by
-    have ha := a.isLt; have hb := b.isLt; omega
+    have ha := a.isLt; have hb := b.isLt
+    generalize a.toNat = an at ha ⊢; generalize b.toNat = bn at hb ⊢
+    generalize c.toNat = cn at hcc ⊢
+    clear hsa hsb hc_w hc_n hdvd hmod1 a b c
+    omega
   rw [h1]
   rcases hdvd with ⟨k, hk⟩
   have hk0 : 0 < k := by
@@ -887,7 +896,7 @@ theorem legalOp_intBin_wp (target : LegalTarget)
       fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
   · intro fmt _ a' b' a b cont m' ha' hb' hpre
     exact legalFloatBits2_wp (fun w => mkCode (.bits w)) fmt f
-      (fun x y post => by simp [hwp, lift2]) a' b' a b ha' hb' hpre
+      (fun x y post => by rw [hwp]; dsimp only [lift2]; exact Iff.rfl) a' b' a b ha' hb' hpre
   · intro u _ _ _ _ x y p htr
     rw [hwp]
     exact opWp_lift2_of_treeRel2 f g (fun _ a b q => q (f a b))
@@ -935,16 +944,18 @@ theorem legalOp_bitwiseBin_wp (target : LegalTarget)
     (opWp_treeRel2_lift2 f g (fun _ a b q => q (f a b)) (fun _ _ _ _ h => h) t _ _ _
       fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
   · intro a' b' a b cont m' ha' hb' hpre
-    rw [wp_let, op2_wp_eq, hwp]; exact hpre _ (by simp [lift2, ha', hb'])
+    rw [wp_let, op2_wp_eq, hwp]; dsimp only [lift2]
+    exact hpre _ (by rw [Arg.val_var, ha', hb'])
   · intro n hsn a' b' a b cont m' ha' hb' hpre
     refine legalBitsArith_wp target hsn (mkCode (Ty.bits n)) ?_ a' b' a b ha' hb'
-      (by dsimp only [Op.wp, vals]; rw [hwp]; simpa [lift2] using hpre)
+      (by dsimp only [Op.wp, vals]; rw [hwp]; dsimp only [lift2]; exact hpre)
     have h := hcok n
     cases hmc : mkCode (Ty.bits n) <;>
       (rw [hmc] at h; first | exact True.intro | exact (h : False).elim)
   · intro fmt _ a' b' a b cont m' ha' hb' hpre
     exact legalFloatBit2_wp target (fun w => mkCode (Ty.bits w)) (fun fmt => mkCode (Ty.float fmt))
-      fmt f (fun x y post => by simp [hwp, lift2]) (fun x y post => by simp [hwp, lift2])
+      fmt f (fun x y post => by rw [hwp]; dsimp only [lift2]; exact Iff.rfl)
+      (fun x y post => by rw [hwp]; dsimp only [lift2]; exact Iff.rfl)
       a' b' a b ha' hb' hpre
   · intro u _ _ _ _ x y p htr
     rw [hwp]
@@ -1018,7 +1029,7 @@ theorem legalOp_shiftBin_wp (target : LegalTarget)
   · intro a' _ a _ cont m' ha' _ hpre; exact hpre a' ha'
   · intro fmt _ a' b' a b cont m' ha' hb' hpre
     exact legalFloatBits2_wp (fun w => mkCode (.bits w)) fmt f
-      (fun x y post => by simp [hwp, lift2]) a' b' a b ha' hb' hpre
+      (fun x y post => by rw [hwp]; dsimp only [lift2]; exact Iff.rfl) a' b' a b ha' hb' hpre
   · intro u _ _ _ _ x y p htr
     rw [hwp]
     exact opWp_lift2_of_treeRel2 f (fun x _ => x) (fun _ a b q => q (f a b))

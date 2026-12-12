@@ -46,7 +46,8 @@ public theorem cast_cast_eq {α β : Type} (h₁ : α = β) (h₂ : β = α) (x 
     cast h₂ (cast h₁ x) = x := by
   subst h₁; rfl
 
-public theorem cast_inj {α β : Type} (h : α = β) {x y : α} (heq : cast h x = cast h y) : x = y := by
+private theorem cast_inj {α β : Type} (h : α = β) {x y : α} (heq : cast h x = cast h y) :
+    x = y := by
   subst h; exact heq
 
 @[simp] public theorem leafVals_pair (target : LegalTarget) (a b : Ty) (p : Val (.pair a b)) :
@@ -63,14 +64,14 @@ public theorem encodeVal_pair_packed (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true) (p : Val (.pair a b)) :
     encodeVal target (.pair a b) p =
       cast (by simp [LegalTarget.legalTys, h]) (show Tup Val [.pair a b] from (p, ())) := by
-  simp only [encodeVal, h, ↓reduceDIte]
+  dsimp only [encodeVal]; rw [dite_eq_left h]
 
-public theorem encodeVal_pair_split (target : LegalTarget) {a b : Ty}
+private theorem encodeVal_pair_split (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = false) (p : Val (.pair a b)) :
     encodeVal target (.pair a b) p =
       cast (by simp [LegalTarget.legalTys, h])
         (tupAppend (encodeVal target a p.1) (encodeVal target b p.2)) := by
-  simp only [encodeVal, h, Bool.false_eq_true, ↓reduceDIte]
+  dsimp only [encodeVal]; rw [dite_eq_right (by rw [h]; exact Bool.false_ne_true)]
 
 public theorem valsTup_packedToTup_encode (target : LegalTarget) {a b : Ty}
     (h : target.keepsPacked (.pair a b) = true)
@@ -104,11 +105,11 @@ public theorem legalTys_eq_singleton_of_isLegalTy (target : LegalTarget) :
   | .bool, _ => rfl
   | .bits n, ht => by
     have hmem : n ∈ target.bitWidths := by simpa [LegalTarget.isLegalTy] using ht
-    simp [LegalTarget.legalTys, widenWidth_eq_self_of_mem target hmem]
+    dsimp only [LegalTarget.legalTys]; rw [widenWidth_eq_self_of_mem target hmem]
   | .float _, _ => rfl
   | .pair a b, ht => by
     have hp : target.keepsPacked (.pair a b) = true := by simpa [LegalTarget.isLegalTy] using ht
-    simp [LegalTarget.legalTys, hp]
+    dsimp only [LegalTarget.legalTys]; rw [ite_eq_left hp]
 
 public theorem encodeVal_self (target : LegalTarget) :
     ∀ {t : Ty} (ht : target.isLegalTy t = true) (v : Val t),
@@ -126,7 +127,7 @@ public theorem encodeVal_self (target : LegalTarget) :
     have hp : target.keepsPacked (.pair a b) = true := by simpa [LegalTarget.isLegalTy] using ht
     exact encodeVal_pair_packed target hp v
 
-public theorem encodeVal_inj (target : LegalTarget) :
+private theorem encodeVal_inj (target : LegalTarget) :
     ∀ {t : Ty}, target.supportsTy t = true → Function.Injective (encodeVal target t)
   | .bool, _, a, b, h => congrArg Prod.fst h
   | .bits n, ht, a, b, h => by
@@ -148,7 +149,7 @@ public theorem encodeVal_inj (target : LegalTarget) :
       simp only [tupSplit_tupAppend, Prod.mk.injEq] at hsp
       exact Prod.ext (encodeVal_inj target ht.1 hsp.1) (encodeVal_inj target ht.2 hsp.2)
 
-public theorem tupAppend_inj {α : Type} {f : α → Type} :
+private theorem tupAppend_inj {α : Type} {f : α → Type} :
     {as bs : List α} → {x₁ x₂ : Tup f as} → {y₁ y₂ : Tup f bs} →
     tupAppend x₁ y₁ = tupAppend x₂ y₂ → x₁ = x₂ ∧ y₁ = y₂
   | [], _, (), (), _, _, h => ⟨rfl, h⟩
@@ -157,12 +158,12 @@ public theorem tupAppend_inj {α : Type} {f : α → Type} :
     have ih := tupAppend_inj (congrArg Prod.snd h)
     exact ⟨Prod.ext h1 ih.1, ih.2⟩
 
-public theorem encodeTup_inj (target : LegalTarget) :
+private theorem encodeTup_inj (target : LegalTarget) :
     ∀ {ts : List Ty}, ts.all target.supportsTy = true → Function.Injective (encodeTup target ts)
   | [], _, (), (), _ => rfl
   | _ :: _, ht, (_, _), (_, _), h => by
     simp only [List.all_cons, Bool.and_eq_true] at ht
-    simp only [encodeTup] at h
+    dsimp only [encodeTup] at h
     obtain ⟨h1, h2⟩ := tupAppend_inj h
     exact Prod.ext (encodeVal_inj target ht.1 h1) (encodeTup_inj target ht.2 h2)
 
@@ -172,7 +173,7 @@ private theorem encodeTup_one_of_eq {t : Ty} {l : List Ty} (hl : l = [t])
     tupAppend z () = cast (congrArg (Tup Val) heq.symm) (show Tup Val [t] from (v, ())) := by
   subst hl; rw [hz]; rfl
 
-public theorem encodeTup_singleton_eq_cast (target : LegalTarget) {t : Ty}
+private theorem encodeTup_singleton_eq_cast (target : LegalTarget) {t : Ty}
     (ht : target.isLegalTy t = true)
     (heq : target.legalSig [t] = [t]) (v : Val t) :
     encodeTup target [t] (v, ()) = cast (congrArg (Tup Val) heq.symm)
@@ -180,8 +181,8 @@ public theorem encodeTup_singleton_eq_cast (target : LegalTarget) {t : Ty}
   encodeTup_one_of_eq (legalTys_eq_singleton_of_isLegalTy target ht) heq v (encodeVal target t v)
     (encodeVal_self target ht v)
 
-public theorem legalPost_of_isLegal (target : LegalTarget) {t : Ty} (ht : target.isLegalTy t = true)
-    (Q : Post [t]) (y : Val t) (m : Mem 64)
+private theorem legalPost_of_isLegal (target : LegalTarget) {t : Ty}
+    (ht : target.isLegalTy t = true) (Q : Post [t]) (y : Val t) (m : Mem 64)
     (heq : target.legalSig [t] = [t] := by
       simp [LegalTarget.legalSig, legalTys_eq_singleton_of_isLegalTy target ht]) :
     legalPost target Q (cast (congrArg (Tup Val) heq.symm) (show Tup Val [t] from (y, ()))) m ↔
@@ -237,7 +238,7 @@ public theorem CGoodWp.pushTRel (target : LegalTarget) {G : Ctx Val (LVar target
     CGoodWp target (Tup.zip xs lxs ++ G)
   | [], (), (), .nil, _, _, _, hm => hc _ _ _ hm
   | _ :: _, (_, _), (_, _), .cons hx hxs, t, v, lv, hm => by
-    simp only [Tup.zip, List.cons_append] at hm
+    dsimp only [Tup.zip, List.cons_append] at hm
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; exact hx
     · exact CGoodWp.pushTRel target hc hxs t v lv htail
@@ -248,7 +249,8 @@ public theorem CGoodWp.pushSplit (target : LegalTarget) {G : Ctx Val (LVar targe
     CGoodWp target (Tup.zip xs (splitParams target ts (encodeTup target ts xs)) ++ G)
   | [], (), _, _, _, hm => hc _ _ _ hm
   | _ :: us, (x, xs), _, _, _, hm => by
-    simp only [encodeTup, splitParams, tupSplit_tupAppend, Tup.zip, List.cons_append] at hm
+    dsimp only [encodeTup, splitParams, Tup.zip, List.cons_append] at hm
+    rw [tupSplit_tupAppend] at hm
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; simp [varsTup_valsTup]
     · exact CGoodWp.pushSplit target hc us xs _ _ _ htail
@@ -274,23 +276,10 @@ public theorem DGoodWp.pushUnlegal (target : LegalTarget) {D : Ctx Cont (LLab ta
     DGoodWp target (Tup.zip (unlegalTupCont target Js) (tupLiftMap target.legalSig Cont Js) ++ D)
   | [], (), _, _, _, hm, xs, m, hj => hd _ _ _ hm xs m hj
   | _ :: _, (_, js), _, _, _, hm, xs, m, hj => by
-    simp only [unlegalTupCont, tupLiftMap, Tup.zip, List.cons_append] at hm
+    dsimp only [unlegalTupCont, tupLiftMap, Tup.zip, List.cons_append] at hm
     rcases List.mem_cons.1 hm with hhead | htail
     · cases hhead; exact hj
     · exact DGoodWp.pushUnlegal target hd js _ _ _ htail xs m hj
-
-public theorem toTBlocks_get (target : LegalTarget) {rs : List Ty} :
-    {sig : List (List Ty)} → (bs : Blocks K KL rs sig) →
-    {ts : List Ty} → (i : Member ts sig) → (nv nl : Nat) →
-    (toTBlocks bs nv nl).supportsSource target = true →
-    ts.all target.supportsTy = true ∧
-      (toTFlat (bs.get i (Tup.levels ts nv)) (nv + ts.length) nl).supportsSource target = true
-  | _ :: _, .cons _ _, _, .here, _, _, h => by
-    simp only [toTBlocks, TBlocks.supportsSource, Bool.and_eq_true] at h
-    exact ⟨h.1.1, h.1.2⟩
-  | _ :: _, .cons _ bs, _, .there i, nv, nl, h => by
-    simp only [toTBlocks, TBlocks.supportsSource, Bool.and_eq_true] at h
-    exact toTBlocks_get target bs i nv nl h.2
 
 /-! ### Bridge helper `_wp` theorems (`unpack*` / `pack*` / `splitLegalToLeaves`) -/
 
@@ -307,8 +296,8 @@ private theorem unpackToLeaves_wp (target : LegalTarget) {Γ : Env} {rs : List T
     split
     · next heq =>
       refine hk _ ?_
-      dsimp only [LegalTarget.leafTys]
-      rw [valsTup_single, val_castArgBits, leafVals, cast_eq_setWidth heq]
+      dsimp only [LegalTarget.leafTys, leafVals]
+      rw [valsTup_single, val_castArgBits, cast_eq_setWidth heq]
     · dsimp only [wp, Op.wp, OpCode.wp]
       exact hk _ rfl
   | .float _, _, a, k, _, hk => hk (a, ()) rfl
@@ -340,17 +329,17 @@ public theorem unpackToLegal_wp (target : LegalTarget) {Γ : Env} {rs : List Ty}
     split
     · next heq =>
       refine hk _ ?_
-      dsimp only [LegalTarget.legalTys]
-      rw [valsTup_single, val_castArgBits, encodeVal, cast_eq_setWidth heq]
+      dsimp only [LegalTarget.legalTys, encodeVal]
+      rw [valsTup_single, val_castArgBits, cast_eq_setWidth heq]
     · dsimp only [wp, Op.wp, OpCode.wp]
       exact hk _ rfl
   | .float _, _, a, k, _, hk => hk (a, ()) rfl
   | .pair a b, ht, p, k, m, hk => by
     dsimp only [unpackToLegal]
-    split
-    · next hp =>
+    by_cases hp : target.keepsPacked (.pair a b) = true
+    · rw [dite_eq_left hp]
       exact hk (tupToPacked hp (p, ())) (valsTup_tupToPacked_encode target hp rfl)
-    · next hp =>
+    · rw [dite_eq_right hp]
       have hf := Bool.eq_false_iff.mpr hp
       simp only [LegalTarget.supportsTy, Bool.and_eq_true] at ht
       cases p with
@@ -542,143 +531,135 @@ private theorem nat_add_half_diff_mod {a b : Nat} (h : a ≤ b) :
   rw [show a + b = (b - a) + 2 * a by omega, Nat.add_mul_div_left (b - a) a (by decide)]
   omega
 
+private theorem nat_add_half_diff_le {a b : Nat} (h : a ≤ b) : a + (b - a) / 2 ≤ b := by omega
+
+private theorem countModMul_val_eq {W n : Nat} (hn3 : 3 ≤ n) (hnW : n < W)
+    (hnot : n &&& (n - 1) ≠ 0) (v : BitVec W) :
+    let s := Nat.log2 n
+    let M := 2 ^ (W + (s + 1)) / n + 1
+    let mulImm : BitVec W := BitVec.ofNat W (M - 2 ^ W)
+    let hi : BitVec W := BitVec.ofNat W (v.toNat * mulImm.toNat / 2 ^ W)
+    let t1 : BitVec W := v - hi
+    let t2 : BitVec W := t1 >>> ((1#W : BitVec W).toNat % W)
+    let t3 : BitVec W := hi + t2
+    let q : BitVec W := t3 >>> ((BitVec.ofNat W s).toNat % W)
+    v - q * BitVec.ofNat W n = BitVec.ofNat W (v.toNat % n) := by
+  dsimp only
+  have hn0 : 0 < n := Nat.lt_of_lt_of_le (by decide) hn3
+  have hpowW : W < 2 ^ W := @Nat.lt_pow_self W 2 (by decide)
+  have hs1 : 1 ≤ Nat.log2 n := (Nat.le_log2 (Nat.ne_of_gt hn0)).mpr (Nat.le_trans (by decide) hn3)
+  have hs_le : 2 ^ Nat.log2 n ≤ n := Nat.log2_self_le (Nat.ne_of_gt hn0)
+  have hs_lt : n < 2 ^ (Nat.log2 n + 1) := Nat.lt_log2_self
+  have hs_ne : n ≠ 2 ^ Nat.log2 n := fun he => hnot (by
+    rw [he, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_self])
+  have h2s_lt : 2 ^ Nat.log2 n < n := Nat.lt_of_le_of_ne hs_le hs_ne.symm
+  have hs_pow : Nat.log2 n < 2 ^ Nat.log2 n := @Nat.lt_pow_self (Nat.log2 n) 2 (by decide)
+  have hsW : Nat.log2 n < W := Nat.lt_trans (Nat.lt_of_lt_of_le hs_pow hs_le) hnW
+  have hs2W : Nat.log2 n + 1 ≤ W := hsW
+  generalize hs_def : Nat.log2 n = s at hs1 hs_le hs_lt h2s_lt hsW hs2W ⊢
+  clear hs_ne hs_pow hnot hs_def
+  have hB_split : 2 ^ (W + (s + 1)) = 2 ^ W * 2 ^ (s + 1) := Nat.pow_add 2 W (s + 1)
+  have hB_split1 : 2 ^ (W + (s + 1)) = 2 ^ (W + 1) * 2 ^ s := by
+    rw [show W + (s + 1) = (W + 1) + s by clear v; omega, Nat.pow_add]
+  have hMge : 2 ^ W ≤ 2 ^ (W + (s + 1)) / n + 1 :=
+    Nat.le_succ_of_le ((Nat.le_div_iff_mul_le hn0).mpr (Nat.le_of_lt (by
+      rw [hB_split]; exact Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W))))
+  have hMlt : 2 ^ (W + (s + 1)) / n + 1 < 2 ^ (W + 1) := by
+    have h2s_powW : 2 ^ s + 1 ≤ 2 ^ W := by
+      have h1 := Nat.pow_le_pow_right (by decide : 1 ≤ 2) hs2W
+      have h2 := Nat.two_pow_pos s
+      rw [Nat.pow_succ] at h1; clear v hMge; omega
+    have hmul_lt : 2 ^ (W + (s + 1)) < (2 ^ (W + 1) - 1) * n := by
+      have hsub_mul : (2 ^ (W + 1) - 1) * (2 ^ s + 1) ≤ (2 ^ (W + 1) - 1) * n :=
+        Nat.mul_le_mul_left _ h2s_lt
+      have hpow2W1 : 2 ^ (W + 1) = 2 * 2 ^ W := by rw [Nat.pow_succ, Nat.mul_comm]
+      rw [Nat.sub_mul, Nat.one_mul, Nat.mul_add, Nat.mul_one, ← hB_split1] at hsub_mul
+      clear v hMge; omega
+    have hdiv_lt : 2 ^ (W + (s + 1)) / n < 2 ^ (W + 1) - 1 :=
+      (Nat.div_lt_iff_lt_mul hn0).mpr hmul_lt
+    have hpos : 1 ≤ 2 ^ (W + 1) := Nat.one_le_two_pow
+    clear v hmul_lt h2s_powW hMge; omega
+  have hdivB : n * (2 ^ (W + (s + 1)) / n) + 2 ^ (W + (s + 1)) % n = 2 ^ (W + (s + 1)) :=
+    Nat.div_add_mod _ _
+  have hmodB : 2 ^ (W + (s + 1)) % n < n := Nat.mod_lt _ hn0
+  generalize hqM : 2 ^ (W + (s + 1)) / n + 1 = M at hMge hMlt ⊢
+  have hlo : 2 ^ (W + (s + 1)) ≤ M * n := by
+    generalize 2 ^ (W + (s + 1)) / n = qB at hdivB hqM
+    generalize 2 ^ (W + (s + 1)) % n = rB at hdivB hmodB
+    subst hqM; rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm qB n, ← hdivB]
+    exact Nat.add_le_add_left (Nat.le_of_lt hmodB) _
+  have hhi : (2 ^ W - 1) * (M * n - 2 ^ (W + (s + 1))) < 2 ^ (W + (s + 1)) := by
+    have herr : M * n - 2 ^ (W + (s + 1)) ≤ n := by
+      generalize 2 ^ (W + (s + 1)) / n = qB at hdivB hqM
+      generalize 2 ^ (W + (s + 1)) % n = rB at hdivB hmodB
+      subst hqM; rw [Nat.add_mul, Nat.one_mul, Nat.mul_comm qB n, ← hdivB]
+      clear v hMge hMlt hlo; omega
+    calc (2 ^ W - 1) * (M * n - 2 ^ (W + (s + 1))) ≤ (2 ^ W - 1) * n := Nat.mul_le_mul_left _ herr
+      _ < 2 ^ W * n := Nat.mul_lt_mul_of_pos_right (Nat.sub_lt (Nat.two_pow_pos W) (by decide)) hn0
+      _ < 2 ^ W * 2 ^ (s + 1) := Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W)
+      _ = 2 ^ (W + (s + 1)) := hB_split.symm
+  clear hdivB hmodB hqM
+  have hmlt : M - 2 ^ W < 2 ^ W := by rw [Nat.pow_succ] at hMlt; clear v hlo hhi; omega
+  have hm_eq : M - 2 ^ W + 2 ^ W = M := Nat.sub_add_cancel hMge
+  have hm_toNat : (BitVec.ofNat W (M - 2 ^ W)).toNat = M - 2 ^ W := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmlt]
+  let hi : BitVec W := BitVec.ofNat W (v.toNat * (BitVec.ofNat W (M - 2 ^ W)).toNat / 2 ^ W)
+  have hhi_toNat : hi.toNat = v.toNat * (M - 2 ^ W) / 2 ^ W := by
+    dsimp only [hi]
+    rw [hm_toNat, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_lt_of_lt v.isLt hmlt))]
+  have hhi_le_x : hi.toNat ≤ v.toNat := by
+    rw [hhi_toNat]
+    exact Nat.div_le_of_le_mul (by
+      rw [Nat.mul_comm (2 ^ W) v.toNat]
+      exact Nat.mul_le_mul_left v.toNat (Nat.le_of_lt hmlt))
+  have h4W : 4 ≤ W := Nat.lt_of_le_of_lt hn3 hnW
+  have h2_le_2W : 2 ≤ 2 ^ W :=
+    Nat.le_trans (by decide : 2 ≤ 2 ^ 4) (Nat.pow_le_pow_right (by decide : 1 ≤ 2) h4W)
+  have h1_mod : (1#W : BitVec W).toNat % W = 1 := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by decide) h2_le_2W),
+      Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by decide) h4W)]
+  have hs_mod : (BitVec.ofNat W s).toNat % W = s := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsW hpowW), Nat.mod_eq_of_lt hsW]
+  have ht1 : (v - hi).toNat = v.toNat - hi.toNat :=
+    BitVec.toNat_sub_of_le (BitVec.le_def.mpr hhi_le_x)
+  have ht2 : ((v - hi) >>> ((1#W : BitVec W).toNat % W)).toNat = (v.toNat - hi.toNat) / 2 := by
+    rw [h1_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht1, Nat.pow_one]
+  let t3 : BitVec W := hi + ((v - hi) >>> ((1#W : BitVec W).toNat % W))
+  have ht3 : t3.toNat = (v.toNat * M) / 2 ^ (W + 1) := by
+    have ht3_half : t3.toNat = (hi.toNat + v.toNat) / 2 := by
+      dsimp only [t3]
+      rw [BitVec.toNat_add, ht2,
+        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (nat_add_half_diff_le hhi_le_x) v.isLt)]
+      exact nat_add_half_diff_mod hhi_le_x
+    have hhi_plus_x : hi.toNat + v.toNat = (v.toNat * M) / 2 ^ W := by
+      rw [hhi_toNat,
+        ← Nat.add_mul_div_left (v.toNat * (M - 2 ^ W)) v.toNat (Nat.two_pow_pos W),
+        Nat.mul_comm (2 ^ W) v.toNat, ← Nat.mul_add, hm_eq]
+    rw [ht3_half, hhi_plus_x, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
+  let q : BitVec W := t3 >>> ((BitVec.ofNat W s).toNat % W)
+  have hq : q.toNat = v.toNat / n := by
+    dsimp only [q]
+    rw [hs_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht3,
+      Nat.div_div_eq_div_mul, ← Nat.pow_add, Nat.add_right_comm W 1 s]
+    exact umagic_nat_eq hn0 (Nat.le_pred_of_lt v.isLt) hlo hhi
+  have hn_toNat : (BitVec.ofNat W n).toNat = n := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hnW hpowW)]
+  have hqn_le : q.toNat * n ≤ v.toNat := hq ▸ Nat.div_mul_le_self _ _
+  have hqn : (q * BitVec.ofNat W n).toNat = q.toNat * n := by
+    rw [BitVec.toNat_mul, hn_toNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hqn_le v.isLt)]
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (hqn ▸ hqn_le)), hqn, hq,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ hn0) (Nat.lt_trans hnW hpowW)),
+    Nat.mul_comm, ← Nat.mod_def]
+
 private theorem emitCountModMul_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {W n : Nat} (hn3 : 3 ≤ n) (hnW : n < W) (hnot : n &&& (n - 1) ≠ 0)
     {x : Arg Val (.bits W)} {k : Arg Val (.bits W) → Expr Val Cont rs} {m : Mem 64}
     (hk : ∀ r, r.val = BitVec.ofNat W (x.val.toNat % n) → wp Γ Q X (k r) m) :
-    wp Γ Q X (emitCountModMul W n x k) m := by
-  let s := Nat.log2 n
-  let s2 := s + 1
-  let B := 2 ^ (W + s2)
-  let M := B / n + 1
-  have hpowW : W < 2 ^ W := @Nat.lt_pow_self W 2 (by decide)
-  have hs1 : 1 ≤ s := (Nat.le_log2 (by omega)).mpr (by omega)
-  have hs_le : 2 ^ s ≤ n := Nat.log2_self_le (by omega)
-  have hs_lt : n < 2 ^ s2 := Nat.lt_log2_self
-  have hs_ne : n ≠ 2 ^ s := fun he => hnot (by
-    rw [he, Nat.and_two_pow_sub_one_eq_mod, Nat.mod_self])
-  have h2s_lt : 2 ^ s < n := Nat.lt_of_le_of_ne hs_le hs_ne.symm
-  have hs_pow : s < 2 ^ s := @Nat.lt_pow_self s 2 (by decide)
-  have hsW : s < W := by omega
-  have hs2W : s2 ≤ W := by omega
-  have hB_split : B = 2 ^ W * 2 ^ s2 := by dsimp only [B]; rw [Nat.pow_add]
-  have hB_split1 : B = 2 ^ (W + 1) * 2 ^ s := by
-    dsimp only [B, s2]
-    rw [show W + (s + 1) = (W + 1) + s by omega, Nat.pow_add]
-  have hMge : 2 ^ W ≤ M := by
-    have hlt : 2 ^ W * n < B := by
-      rw [hB_split]; exact Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W)
-    have hge : 2 ^ W ≤ B / n :=
-      (Nat.le_div_iff_mul_le (by omega)).mpr (Nat.le_of_lt hlt)
-    dsimp only [M]; omega
-  have hMlt : M < 2 ^ (W + 1) := by
-    have h2s_powW : 2 ^ s + 1 ≤ 2 ^ W := by
-      have := Nat.pow_le_pow_right (by decide : 1 ≤ 2) hs2W
-      rw [Nat.pow_succ] at this
-      have := Nat.two_pow_pos s
-      omega
-    have h2W1_n : n < 2 ^ (W + 1) := by
-      rw [Nat.pow_succ]
-      omega
-    have hmul_lt : B < (2 ^ (W + 1) - 1) * n := by
-      have hsub_mul : (2 ^ (W + 1) - 1) * (2 ^ s + 1) ≤ (2 ^ (W + 1) - 1) * n :=
-        Nat.mul_le_mul_left _ h2s_lt
-      have hpow2W1 : 2 ^ (W + 1) = 2 * 2 ^ W := by rw [Nat.pow_succ, Nat.mul_comm]
-      have h2s1_pos : 1 ≤ 2 ^ (W + 1) := Nat.one_le_two_pow
-      rw [Nat.sub_mul, Nat.one_mul, Nat.mul_add, Nat.mul_one, ← hB_split1] at hsub_mul
-      omega
-    have hdiv_lt : B / n < 2 ^ (W + 1) - 1 := (Nat.div_lt_iff_lt_mul (by omega)).mpr hmul_lt
-    dsimp only [M]; omega
-  have hlo : B ≤ M * n := by
-    have hdiv := Nat.div_add_mod B n
-    have hmod : B % n < n := Nat.mod_lt B (by omega)
-    dsimp only [M]
-    rw [Nat.add_mul, Nat.one_mul]
-    rw [Nat.mul_comm] at hdiv
-    omega
-  have hhi : (2 ^ W - 1) * (M * n - B) < B := by
-    have hdiv := Nat.div_add_mod B n
-    have herr : M * n - B ≤ n := by
-      dsimp only [M]
-      rw [Nat.add_mul, Nat.one_mul]
-      rw [Nat.mul_comm] at hdiv
-      omega
-    calc (2 ^ W - 1) * (M * n - B) ≤ (2 ^ W - 1) * n := Nat.mul_le_mul_left _ herr
-      _ < 2 ^ W * n :=
-        Nat.mul_lt_mul_of_pos_right (Nat.sub_lt (Nat.two_pow_pos W) (by decide)) (by omega)
-      _ < 2 ^ W * 2 ^ s2 := Nat.mul_lt_mul_of_pos_left hs_lt (Nat.two_pow_pos W)
-      _ = B := hB_split.symm
-  dsimp only [emitCountModMul]
-  change wp Γ Q X (.let_ (op2 (.umulw W) x (.imm (BitVec.ofNat W (M - 2 ^ W)))) _) m
-  rw [wp]
-  dsimp only [Op.wp, OpCode.wp, vals]
-  let mulImm : BitVec W := BitVec.ofNat W (M - 2 ^ W)
-  let hi : BitVec W := BitVec.ofNat W (x.val.toNat * mulImm.toNat / 2 ^ W)
-  let t1 : BitVec W := x.val - hi
-  let t2 : BitVec W := t1 >>> ((1#W : BitVec W).toNat % W)
-  let t3 : BitVec W := hi + t2
-  let q : BitVec W := t3 >>> ((BitVec.ofNat W s).toNat % W)
-  let qn : BitVec W := q * BitVec.ofNat W n
-  let rem : BitVec W := x.val - qn
-  change wp Γ Q X (.let_ (op2 (.sub (.bits W)) _ _) _) m
-  dsimp only [wp, Op.wp, OpCode.wp, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte,
-    op2, vals, lift2, Arg.val]
-  refine hk (.var _) ?_
-  have hmlt : M - 2 ^ W < 2 ^ W := by rw [Nat.pow_succ] at hMlt; omega
-  have hm_eq : M - 2 ^ W + 2 ^ W = M := Nat.sub_add_cancel hMge
-  have hm_toNat : mulImm.toNat = M - 2 ^ W := by
-    dsimp only [mulImm]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmlt]
-  have hhi_toNat : hi.toNat = x.val.toNat * (M - 2 ^ W) / 2 ^ W := by
-    dsimp only [hi]
-    rw [hm_toNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (Nat.div_lt_of_lt_mul (Nat.mul_lt_mul_of_lt_of_lt x.val.isLt hmlt))]
-  have hhi_le_x : x.val.toNat * (M - 2 ^ W) / 2 ^ W ≤ x.val.toNat :=
-    Nat.div_le_of_le_mul (by
-      rw [Nat.mul_comm (2 ^ W) x.val.toNat]
-      exact Nat.mul_le_mul_left x.val.toNat (Nat.le_of_lt hmlt))
-  have h2_le_2W : 2 ≤ 2 ^ W :=
-    Nat.le_trans (by decide : 2 ≤ 2 ^ 4) (Nat.pow_le_pow_right (by decide : 1 ≤ 2) (by omega))
-  have h1_mod : (1#W : BitVec W).toNat % W = 1 := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_of_lt_of_le (by decide) h2_le_2W),
-      Nat.mod_eq_of_lt (by omega)]
-  have hs_mod : (BitVec.ofNat W s).toNat % W = s := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hsW hpowW), Nat.mod_eq_of_lt hsW]
-  have ht1 : t1.toNat = x.val.toNat - hi.toNat :=
-    BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hhi_toNat]; exact hhi_le_x))
-  have ht2 : t2.toNat = (x.val.toNat - hi.toNat) / 2 := by
-    dsimp only [t2]
-    rw [h1_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht1, Nat.pow_one]
-  have ht3 : t3.toNat = (x.val.toNat * M) / 2 ^ (W + 1) := by
-    have ht3_half : t3.toNat = (hi.toNat + x.val.toNat) / 2 := by
-      dsimp only [t3]
-      rw [BitVec.toNat_add,
-        Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (by rw [ht2, hhi_toNat]; omega) x.val.isLt), ht2]
-      exact nat_add_half_diff_mod (hhi_toNat ▸ hhi_le_x)
-    have hhi_plus_x : hi.toNat + x.val.toNat = (x.val.toNat * M) / 2 ^ W := by
-      rw [hhi_toNat,
-        ← Nat.add_mul_div_left (x.val.toNat * (M - 2 ^ W)) x.val.toNat (Nat.two_pow_pos W),
-        Nat.mul_comm (2 ^ W) x.val.toNat, ← Nat.mul_add, hm_eq]
-    rw [ht3_half, hhi_plus_x, Nat.div_div_eq_div_mul, ← Nat.pow_succ]
-  have hq : q.toNat = x.val.toNat / n := by
-    dsimp only [q]
-    rw [hs_mod, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ht3,
-      Nat.div_div_eq_div_mul, ← Nat.pow_add, show W + 1 + s = W + s2 by omega]
-    exact umagic_nat_eq (by omega) (Nat.le_pred_of_lt x.val.isLt) hlo hhi
-  have hn_toNat : (BitVec.ofNat W n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hqn_le : q.toNat * n ≤ x.val.toNat := by
-    rw [hq]; exact Nat.div_mul_le_self _ _
-  have hqn : qn.toNat = q.toNat * n := by
-    dsimp only [qn]
-    rw [BitVec.toNat_mul, hn_toNat, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hqn_le x.val.isLt)]
-  apply BitVec.eq_of_toNat_eq
-  show rem.toNat = (BitVec.ofNat W (x.val.toNat % n)).toNat
-  dsimp only [rem]
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hqn]; exact hqn_le)), hqn, hq,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by omega)) (by omega))]
-  have hdiv := Nat.div_add_mod x.val.toNat n
-  rw [Nat.mul_comm] at hdiv
-  omega
+    wp Γ Q X (emitCountModMul W n x k) m :=
+  (emitCountModMul_bundle .aarch64 W n).wp (x, ()) fun r hr =>
+    hk r (hr.trans (countModMul_val_eq hn3 hnW hnot x.val))
 
 public theorem emitCountMod_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {n w : Nat} (hn0 : 0 < n) (hnw : n < w) {c : Arg Val (.bits w)} {b : BitVec n}

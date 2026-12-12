@@ -95,20 +95,6 @@ private theorem treeRel2_evalPcmpMask (o : CmpOp) :
     rw [← treeRel2_evalPcmpMask o a x.1 y.1]
     exact treeRel2_evalPcmpMask o b x.2 y.2 (fun r2 => p (evalPcmpMask o a x.1 y.1, r2))
 
-private theorem legalPcmpMaskBits_finish_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {n w : Nat} (o : CmpOp) (x y : Arg Val (.bits w)) (cond : Bool)
-    (hcond : o.evalBits x.val y.val = cond)
-    (cont : Arg Val (.bits w) → Expr Val Cont rs) (m : Mem 64)
-    (hpre : ∀ r : Arg Val (.bits w),
-      r.val = (if cond then BitVec.allOnes n else 0#n).setWidth w → wp Γ Q X (cont r) m) :
-    wp Γ Q X
-      (.let_ (op2 (.cmp o (.bits w)) x y) fun (c, ()) =>
-       .let_ (op3 (.select (.bits w)) (.var c) (.imm ((BitVec.allOnes n).setWidth w)) (.imm 0#w))
-         fun (r, ()) => cont (.var r)) m := by
-  rw [wp_let, op2_wp_eq, OpCode.wp_cmp]; dsimp only [liftCmp, eq_mp_eq_cast, cast_eq]
-  rw [wp_let, op3_wp_eq, OpCode.wp_select]; dsimp only [Arg.val_var, Arg.val_imm]
-  exact hpre (.var _) (by rw [hcond]; cases cond <;> simp)
-
 private theorem evalBits_setWidth_eq {n w : Nat} (h : n = w) (op : CmpOp) (a b : BitVec n) :
     op.evalBits (a.setWidth w) (b.setWidth w) = op.evalBits a b := by
   subst h; simp
@@ -147,28 +133,24 @@ public theorem legalOpPcmpMask_wp (target : LegalTarget) (hv : target.valid = tr
       fun fres hfres => hk _ _ (TRel.cons hfres TRel.nil) hw)
   intro n hPn a' b' a b cont m' ha' hb' hpre
   have hs := opWp_widen_spec hv hPn
-  unfold legalPcmpMaskBits
+  refine (legalPcmpMaskBits_bundle target o n).wp (a', b', ()) ?_
+  dsimp only [valsTup, Tup.map]
   by_cases hn0 : n = 0
-  · subst hn0; rw [ite_bool_true (beq_self_eq_true 0)]
+  · subst hn0; rw [ite_eq_left (beq_self_eq_true 0)]
     have ha0 : a = 0#0 := Subsingleton.elim _ _
     have hb0 : b = 0#0 := Subsingleton.elim _ _
-    exact hpre (.imm _) (by rw [ha0, hb0]; cases o.evalBits 0#0 0#0 <;> rfl)
-  · rw [ite_bool_false (by rw [beq_false_of_ne hn0]; exact Bool.false_ne_true)]
+    exact fun r hr => hpre r (hr.trans (by rw [ha0, hb0]; cases o.evalBits 0#0 0#0 <;> rfl))
+  · rw [ite_eq_right (by rw [beq_false_of_ne hn0]; exact Bool.false_ne_true)]
     by_cases hnw : n = target.widenWidth n
-    · rw [ite_bool_true (beq_iff_eq.mpr hnw)]
-      refine legalPcmpMaskBits_finish_wp o a' b' (o.evalBits a b) ?_ cont m' hpre
-      rw [ha', hb']; exact evalBits_setWidth_eq hnw o a b
-    · rw [ite_bool_false (by rw [beq_false_of_ne hnw]; exact Bool.false_ne_true)]
+    · rw [ite_eq_left (beq_iff_eq.mpr hnw)]
+      exact fun r hr => hpre r (hr.trans (by rw [ha', hb', evalBits_setWidth_eq hnw o a b]))
+    · rw [ite_eq_right (by rw [beq_false_of_ne hnw]; exact Bool.false_ne_true)]
       have hnPos := Nat.pos_of_ne_zero hn0
-      cases o with
-      | eq | ne | ult | ule | ugt | uge =>
-        refine legalPcmpMaskBits_finish_wp _ a' b' _ ?_ cont m' hpre
-        rw [ha', hb']; exact evalBits_setWidth_unsigned hs.2.1 _ trivial a b
-      | slt | sle | sgt | sge =>
-        refine emitSextToW_wp hnPos hs.2.1 ha' fun sa hsa =>
-          emitSextToW_wp hnPos hs.2.1 hb' fun sb hsb =>
-            legalPcmpMaskBits_finish_wp _ sa sb _ ?_ cont m' hpre
-        rw [hsa, hsb]; exact evalBits_signExtend_signed hnPos hs.2.1 _ trivial a b
+      cases o <;> first
+        | exact fun r hr => hpre r (hr.trans (by
+            rw [ha', hb', evalBits_setWidth_unsigned hs.2.1 _ trivial a b]))
+        | exact ⟨hnPos, hs.2.1, a, b, ha', hb', fun r hr => hpre r (hr.trans (by
+            rw [evalBits_signExtend_signed hnPos hs.2.1 _ trivial a b]))⟩
 
 private theorem leafCount_pos : ∀ (u : Ty), 1 ≤ leafCount u
   | .bool | .bits _ | .float _ => Nat.le_refl 1
@@ -852,11 +834,12 @@ public theorem legalPerm128_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} 
 private theorem permd_bit_test {w : Nat} (hw : 32 ≤ w) (vi : BitVec 32) (b : Nat) (hb : b < 3) :
     CmpOp.ne.evalBits (vi.setWidth w &&& BitVec.ofNat w (2 ^ b)) 0#w =
       decide (((vi.toNat % 8) / 2 ^ b) % 2 = 1) := by
-  have hb32 : b < 32 := by omega
-  have hbw : b < w := by omega
-  have hpow : 2 ^ b < 2 ^ w := Nat.pow_lt_pow_right (by omega) hbw
+  have hb32 : b < 32 := Nat.lt_trans hb (by decide)
+  have hbw : b < w := Nat.lt_of_lt_of_le hb32 hw
+  have hpow : 2 ^ b < 2 ^ w := Nat.pow_lt_pow_right (by decide) hbw
   have hmod : (vi.toNat / 2 ^ b) % 2 = ((vi.toNat % 8) / 2 ^ b) % 2 := by
-    rcases b with _ | _ | _ | _ <;> omega
+    generalize vi.toNat = vn; clear vi
+    rcases b with _ | _ | _ | _ <;> first | omega | exact absurd hb (by decide)
   have hget : (vi.setWidth w &&& BitVec.ofNat w (2 ^ b)) =
       if vi.getLsbD b then BitVec.ofNat w (2 ^ b) else 0#w := by
     apply BitVec.eq_of_getLsbD_eq; intro j hj
@@ -885,37 +868,27 @@ private theorem permd_bit_test {w : Nat} (hw : 32 ≤ w) (vi : BitVec 32) (b : N
     rcases hd : (vi.toNat / 2 ^ b) % 2 with _ | _ | k
     · rfl
     · rfl
-    · have := Nat.mod_lt (vi.toNat / 2 ^ b) (show 0 < 2 by omega); omega
+    · exfalso; have := Nat.mod_lt (vi.toNat / 2 ^ b) (by decide : 0 < 2)
+      rw [hd] at this; exact Nat.not_lt_zero k (Nat.lt_of_add_lt_add_right this)
   rw [hlsb, hmod]
   by_cases hd : ((vi.toNat % 8) / 2 ^ b) % 2 = 1 <;> simp [hd, hne]
 
-private theorem scalarPermdOne_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {w : Nat} (hw : 32 ≤ w)
-    {s0 s1 s2 s3 s4 s5 s6 s7 idx : Arg Val (.bits w)}
-    {v0 v1 v2 v3 v4 v5 v6 v7 vi : BitVec 32}
-    (hs0 : s0.val = v0.setWidth w) (hs1 : s1.val = v1.setWidth w)
-    (hs2 : s2.val = v2.setWidth w) (hs3 : s3.val = v3.setWidth w)
-    (hs4 : s4.val = v4.setWidth w) (hs5 : s5.val = v5.setWidth w)
-    (hs6 : s6.val = v6.setWidth w) (hs7 : s7.val = v7.setWidth w)
-    (hi : idx.val = vi.setWidth w)
-    {cont : Arg Val (.bits w) → Expr Val Cont rs} {m : Mem 64}
-    (hcont : ∀ r : Arg Val (.bits w),
-      r.val = (pick8Dwords v0 v1 v2 v3 v4 v5 v6 v7 vi.toNat).setWidth w → wp Γ Q X (cont r) m) :
-    wp Γ Q X (scalarPermdOne w s0 s1 s2 s3 s4 s5 s6 s7 idx cont) m := by
-  dsimp only [scalarPermdOne]
-  simp only [wp_let, op2_wp_eq, op3_wp_eq, OpCode.wp_and, OpCode.wp_cmp, OpCode.wp_select,
-    lift2, liftCmp, cast_eq, Arg.val_var]
-  refine hcont (.var _) ?_
-  dsimp only [Arg.val_var, Arg.val_imm]
-  rw [hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7, hi]
-  have hb0 := permd_bit_test hw vi 0 (by omega)
-  have hb1 := permd_bit_test hw vi 1 (by omega)
-  have hb2 := permd_bit_test hw vi 2 (by omega)
+private theorem scalarPermdOnePure_eq {w : Nat} (hw : 32 ≤ w)
+    (v0 v1 v2 v3 v4 v5 v6 v7 vi : BitVec 32) :
+    scalarPermdOnePure w (v0.setWidth w) (v1.setWidth w) (v2.setWidth w) (v3.setWidth w)
+      (v4.setWidth w) (v5.setWidth w) (v6.setWidth w) (v7.setWidth w) (vi.setWidth w) =
+      (pick8Dwords v0 v1 v2 v3 v4 v5 v6 v7 vi.toNat).setWidth w := by
+  dsimp only [scalarPermdOnePure]
+  have hb0 := permd_bit_test hw vi 0 (by decide)
+  have hb1 := permd_bit_test hw vi 1 (by decide)
+  have hb2 := permd_bit_test hw vi 2 (by decide)
   simp only [Nat.pow_zero, Nat.pow_one, show 2 ^ 2 = 4 from rfl] at hb0 hb1 hb2
   simp only [hb0, hb1, hb2]
   dsimp only [pick8Dwords]
-  have hlt8 : vi.toNat % 8 < 8 := Nat.mod_lt _ (by omega)
-  rcases h : vi.toNat % 8 with _ | _ | _ | _ | _ | _ | _ | _ | n <;> first | rfl | omega
+  have hlt8 : vi.toNat % 8 < 8 := Nat.mod_lt _ (by decide)
+  generalize vi.toNat % 8 = m at hlt8 hb0 hb1 hb2 ⊢
+  rcases m with _ | _ | _ | _ | _ | _ | _ | _ | n <;>
+    first | rfl | (exfalso; clear v0 v1 v2 v3 v4 v5 v6 v7 vi hb0 hb1 hb2; omega)
 
 public theorem legalOpPermd_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -970,49 +943,35 @@ public theorem legalOpPermd_wp (target : LegalTarget) (hv : target.valid = true)
               fun fs hfs => ?_
         rcases fi with ⟨i0, i1, i2, i3, i4, i5, i6, i7, ⟨⟩⟩
         rcases fs with ⟨s0, s1, s2, s3, s4, s5, s6, s7, ⟨⟩⟩
-        dsimp only [v8i32, Ty.vec, LegalTarget.leafTys, List.append, leafVals, tupAppend] at hfi hfs
-        have hi0 : i0.val = vi0.setWidth _ := (Prod.mk.inj hfi).1
-        have hfi1 := (Prod.mk.inj hfi).2
-        have hi1 : i1.val = vi1.setWidth _ := (Prod.mk.inj hfi1).1
-        have hfi2 := (Prod.mk.inj hfi1).2
-        have hi2 : i2.val = vi2.setWidth _ := (Prod.mk.inj hfi2).1
-        have hfi3 := (Prod.mk.inj hfi2).2
-        have hi3 : i3.val = vi3.setWidth _ := (Prod.mk.inj hfi3).1
-        have hfi4 := (Prod.mk.inj hfi3).2
-        have hi4 : i4.val = vi4.setWidth _ := (Prod.mk.inj hfi4).1
-        have hfi5 := (Prod.mk.inj hfi4).2
-        have hi5 : i5.val = vi5.setWidth _ := (Prod.mk.inj hfi5).1
-        have hfi6 := (Prod.mk.inj hfi5).2
-        have hi6 : i6.val = vi6.setWidth _ := (Prod.mk.inj hfi6).1
-        have hi7 : i7.val = vi7.setWidth _ := (Prod.mk.inj (Prod.mk.inj hfi6).2).1
-        have hs0 : s0.val = vs0.setWidth _ := (Prod.mk.inj hfs).1
-        have hfs1 := (Prod.mk.inj hfs).2
-        have hs1 : s1.val = vs1.setWidth _ := (Prod.mk.inj hfs1).1
-        have hfs2 := (Prod.mk.inj hfs1).2
-        have hs2 : s2.val = vs2.setWidth _ := (Prod.mk.inj hfs2).1
-        have hfs3 := (Prod.mk.inj hfs2).2
-        have hs3 : s3.val = vs3.setWidth _ := (Prod.mk.inj hfs3).1
-        have hfs4 := (Prod.mk.inj hfs3).2
-        have hs4 : s4.val = vs4.setWidth _ := (Prod.mk.inj hfs4).1
-        have hfs5 := (Prod.mk.inj hfs4).2
-        have hs5 : s5.val = vs5.setWidth _ := (Prod.mk.inj hfs5).1
-        have hfs6 := (Prod.mk.inj hfs5).2
-        have hs6 : s6.val = vs6.setWidth _ := (Prod.mk.inj hfs6).1
-        have hs7 : s7.val = vs7.setWidth _ := (Prod.mk.inj (Prod.mk.inj hfs6).2).1
-        refine scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi0 fun r0 hr0 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi1 fun r1 hr1 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi2 fun r2 hr2 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi3 fun r3 hr3 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi4 fun r4 hr4 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi5 fun r5 hr5 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi6 fun r6 hr6 =>
-          scalarPermdOne_wp hw32 hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hi7 fun r7 hr7 => ?_
-        refine packLeavesToLegal_wp target v8i32 hsupp.2 (r0, r1, r2, r3, r4, r5, r6, r7, ())
+        change (i0.val, i1.val, i2.val, i3.val, i4.val, i5.val, i6.val, i7.val, ()) =
+          (vi0.setWidth (target.widenWidth 32), vi1.setWidth (target.widenWidth 32),
+           vi2.setWidth (target.widenWidth 32), vi3.setWidth (target.widenWidth 32),
+           vi4.setWidth (target.widenWidth 32), vi5.setWidth (target.widenWidth 32),
+           vi6.setWidth (target.widenWidth 32), vi7.setWidth (target.widenWidth 32), ()) at hfi
+        change (s0.val, s1.val, s2.val, s3.val, s4.val, s5.val, s6.val, s7.val, ()) =
+          (vs0.setWidth (target.widenWidth 32), vs1.setWidth (target.widenWidth 32),
+           vs2.setWidth (target.widenWidth 32), vs3.setWidth (target.widenWidth 32),
+           vs4.setWidth (target.widenWidth 32), vs5.setWidth (target.widenWidth 32),
+           vs6.setWidth (target.widenWidth 32), vs7.setWidth (target.widenWidth 32), ()) at hfs
+        refine (scalarPermd8_bundle target (target.widenWidth 32)).wp
+          (i0, i1, i2, i3, i4, i5, i6, i7, s0, s1, s2, s3, s4, s5, s6, s7, ())
+          (k := fun rs8 => packLeavesToLegal target v8i32 rs8 fun res => k (res, ()))
+          fun rs8 hrs8 => ?_
+        dsimp only [valsTup, Tup.map] at hrs8
+        rcases Prod.mk.inj hfi with ⟨hi0, hfi⟩; rcases Prod.mk.inj hfi with ⟨hi1, hfi⟩
+        rcases Prod.mk.inj hfi with ⟨hi2, hfi⟩; rcases Prod.mk.inj hfi with ⟨hi3, hfi⟩
+        rcases Prod.mk.inj hfi with ⟨hi4, hfi⟩; rcases Prod.mk.inj hfi with ⟨hi5, hfi⟩
+        rcases Prod.mk.inj hfi with ⟨hi6, hfi⟩; rcases Prod.mk.inj hfi with ⟨hi7, _⟩
+        rcases Prod.mk.inj hfs with ⟨hs0, hfs⟩; rcases Prod.mk.inj hfs with ⟨hs1, hfs⟩
+        rcases Prod.mk.inj hfs with ⟨hs2, hfs⟩; rcases Prod.mk.inj hfs with ⟨hs3, hfs⟩
+        rcases Prod.mk.inj hfs with ⟨hs4, hfs⟩; rcases Prod.mk.inj hfs with ⟨hs5, hfs⟩
+        rcases Prod.mk.inj hfs with ⟨hs6, hfs⟩; rcases Prod.mk.inj hfs with ⟨hs7, _⟩
+        rw [hi0, hi1, hi2, hi3, hi4, hi5, hi6, hi7, hs0, hs1, hs2, hs3, hs4, hs5, hs6, hs7] at hrs8
+        simp only [scalarPermdOnePure_eq hw32] at hrs8
+        exact packLeavesToLegal_wp target v8i32 hsupp.2 rs8
           (evalPermdVec8 (((vi0, vi1), (vi2, vi3)), ((vi4, vi5), (vi6, vi7)))
             (((vs0, vs1), (vs2, vs3)), ((vs4, vs5), (vs6, vs7))))
-          (Prod.ext hr0 (Prod.ext hr1 (Prod.ext hr2 (Prod.ext hr3
-            (Prod.ext hr4 (Prod.ext hr5 (Prod.ext hr6 (Prod.ext hr7 rfl))))))))
-          fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw
+          hrs8 fun res hres => hk _ _ (TRel.cons hres TRel.nil) hw
       by_cases hkp : target.keepsPacked v8i32 = true
       · rw [dite_eq_left hkp]
         by_cases hsup : target.vecIntOpSupported (.permd v8i32 v8i32) v8i32 false = true

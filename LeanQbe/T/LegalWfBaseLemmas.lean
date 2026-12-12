@@ -14,7 +14,7 @@ section LegalWf
 
 variable (target : LegalTarget)
 
-public theorem pushLeafWord64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem pushLeafWord64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (w : Nat)
     {leaf₁ : Arg V₁ i64} {leaf₂ : Arg V₂ i64} (hl : ArgRel G i64 leaf₁ leaf₂)
     {ws₁ : List (Arg V₁ i64)} {ws₂ : List (Arg V₂ i64)} (hws : ListRel (ArgRel G i64) ws₁ ws₂)
@@ -52,7 +52,7 @@ public theorem pushLeafWord64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
             have hs2 := sub_trans hs h3
             hk hs2 _ _ _ _ _ ((listRel_weaken hs2 hws).append (.cons (hlw.weaken h3) .nil)) hhi
 
-public theorem packLeavesToWords64_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+private theorem packLeavesToWords64_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {rs : List Ty} :
     ∀ (u : Ty) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
       {xs₁ : Tup (Arg V₁) (target.leafTys u)} {xs₂ : Tup (Arg V₂) (target.leafTys u)},
@@ -129,7 +129,7 @@ public theorem packLeavesToWords64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : Lis
     · exact hk hG ws₁ ws₂ hws
     · exact hk hG _ _ (hws.append (.cons hacc .nil))
 
-public theorem extractBitsFromWords64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+private theorem extractBitsFromWords64_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {ws₁ : List (Arg V₁ i64)} {ws₂ : List (Arg V₂ i64)}
@@ -404,7 +404,7 @@ private theorem emitLoadBits_step_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List
     · exact Wf.let1 _ hraw fun h2 vw₁ vw₂ hvw => hafterVw (sub_trans h1 h2) hvw
     · exact Wf.let1 _ hraw fun h2 vw₁ vw₂ hvw => hafterVw (sub_trans h1 h2) hvw
 
-public theorem emitLoadBits_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem emitLoadBits_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (n w : Nat) {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64} :
     ∀ (byteOff : Nat) (cs : List Nat) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       ArgRel G i64 p₁ p₂ →
@@ -521,7 +521,7 @@ private theorem emitStoreBits_step_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : Lis
     · exact Wf.let1 _ hsv fun h2 val₁ val₂ hval => hafterVal h2 hval
     · exact Wf.let1 _ hsv fun h2 val₁ val₂ hval => hafterVal h2 hval
 
-public theorem emitStoreBits_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem emitStoreBits_go_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     (w : Nat) {v₁ : Arg V₁ (.bits w)} {v₂ : Arg V₂ (.bits w)} {p₁ : Arg V₁ i64} {p₂ : Arg V₂ i64} :
     ∀ (byteOff : Nat) (cs : List Nat) {G : Ctx V₁ V₂} {D : Ctx L₁ L₂},
       ArgRel G (.bits w) v₁ v₂ → ArgRel G i64 p₁ p₂ →
@@ -563,19 +563,12 @@ public theorem words2ToDwords4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
       ArgRel G' i32 a₁ a₂ → ArgRel G' i32 b₁ b₂ → ArgRel G' i32 c₁ c₂ → ArgRel G' i32 d₁ d₂ →
       Wf G' D (k₁ a₁ b₁ c₁ d₁) (k₂ a₂ b₂ c₂ d₂)) :
     Wf G D (words2ToDwords4 w0₁ w1₁ k₁) (words2ToDwords4 w0₂ w1₂ k₂) :=
-  Wf.let1 _ h0 fun s1 _ _ hd0 =>
-  Wf.let2 _ (h0.weaken s1) (.imm _) fun s2 _ _ hhi0 =>
-  Wf.let1 _ hhi0 fun s3 _ _ hd1 =>
-  have p3 := sub_trans s1 (sub_trans s2 s3)
-  Wf.let1 _ (h1.weaken p3) fun s4 _ _ hd2 =>
-  have p4 := sub_trans p3 s4
-  Wf.let2 _ (h1.weaken p4) (.imm _) fun s5 _ _ hhi1 =>
-  Wf.let1 _ hhi1 fun s6 _ _ hd3 =>
-  hk (sub_trans p4 (sub_trans s5 s6)) _ _ _ _ _ _ _ _
-    (hd0.weaken (sub_trans s2 (sub_trans s3 (sub_trans s4 (sub_trans s5 s6)))))
-    (hd1.weaken (sub_trans s4 (sub_trans s5 s6)))
-    (hd2.weaken (sub_trans s5 s6))
-    hd3
+  (words2ToDwords4_bundle .aarch64).wf (.cons h0 (.cons h1 .nil))
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨ha, hb, hc, hd⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ ha hb hc hd
 
 public theorem dwords4ToWords2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
@@ -587,19 +580,13 @@ public theorem dwords4ToWords2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ w0₁ w1₁ w0₂ w1₂,
       ArgRel G' i64 w0₁ w0₂ → ArgRel G' i64 w1₁ w1₂ → Wf G' D (k₁ w0₁ w1₁) (k₂ w0₂ w1₂)) :
     Wf G D (dwords4ToWords2 d0₁ d1₁ d2₁ d3₁ k₁) (dwords4ToWords2 d0₂ d1₂ d2₂ d3₂ k₂) :=
-  Wf.let1 _ h0 fun s1 _z0₁ _z0₂ hz0 =>
-  Wf.let1 _ (h1.weaken s1) fun s2 _z1₁ _z1₂ hz1 =>
-  Wf.let2 _ hz1 (.imm _) fun s3 _s1₁ _s1₂ hs1 =>
-  Wf.let2 _ (hz0.weaken (sub_trans s2 s3)) hs1 fun s4 _w0₁ _w0₂ hw0 =>
-  have p4 := sub_trans s1 (sub_trans s2 (sub_trans s3 s4))
-  Wf.let1 _ (h2.weaken p4) fun s5 _z2₁ _z2₂ hz2 =>
-  Wf.let1 _ (h3.weaken (sub_trans p4 s5)) fun s6 _z3₁ _z3₂ hz3 =>
-  Wf.let2 _ hz3 (.imm _) fun s7 _s3₁ _s3₂ hs3 =>
-  Wf.let2 _ (hz2.weaken (sub_trans s6 s7)) hs3 fun s8 _w1₁ _w1₂ hw1 =>
-  have q4 := sub_trans s5 (sub_trans s6 (sub_trans s7 s8))
-  hk (sub_trans p4 q4) _ _ _ _ (hw0.weaken q4) hw1
+  (dwords4ToWords2_bundle .aarch64).wf (.cons h0 (.cons h1 (.cons h2 (.cons h3 .nil))))
+    (k₁ := fun r => k₁ r.1 r.2.1) (k₂ := fun r => k₂ r.1 r.2.1)
+    fun sub _ _ h =>
+      let ⟨hw0, hw1⟩ := trel2 h
+      hk sub _ _ _ _ hw0 hw1
 
-public theorem dwordToBytes4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem dwordToBytes4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {d₁ : Arg V₁ i32} {d₂ : Arg V₂ i32} (hd : ArgRel G i32 d₁ d₂)
     {k₁ : Arg V₁ i8 → Arg V₁ i8 → Arg V₁ i8 → Arg V₁ i8 → Expr V₁ L₁ rs}
     {k₂ : Arg V₂ i8 → Arg V₂ i8 → Arg V₂ i8 → Arg V₂ i8 → Expr V₂ L₂ rs}
@@ -607,21 +594,14 @@ public theorem dwordToBytes4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
       ArgRel G' i8 a₁ a₂ → ArgRel G' i8 b₁ b₂ → ArgRel G' i8 c₁ c₂ → ArgRel G' i8 d₁' d₂' →
       Wf G' D (k₁ a₁ b₁ c₁ d₁') (k₂ a₂ b₂ c₂ d₂')) :
     Wf G D (dwordToBytes4 d₁ k₁) (dwordToBytes4 d₂ k₂) :=
-  Wf.let1 _ hd fun s1 _b0₁ _b0₂ hb0 =>
-  Wf.let2 _ (hd.weaken s1) (.imm _) fun s2 _x1₁ _x1₂ hx1 =>
-  Wf.let1 _ hx1 fun s3 _b1₁ _b1₂ hb1 =>
-  have p3 := sub_trans s1 (sub_trans s2 s3)
-  Wf.let2 _ (hd.weaken p3) (.imm _) fun s4 _x2₁ _x2₂ hx2 =>
-  Wf.let1 _ hx2 fun s5 _b2₁ _b2₂ hb2 =>
-  have p5 := sub_trans p3 (sub_trans s4 s5)
-  Wf.let2 _ (hd.weaken p5) (.imm _) fun s6 _x3₁ _x3₂ hx3 =>
-  Wf.let1 _ hx3 fun s7 _b3₁ _b3₂ hb3 =>
-  have q1 := sub_trans s2 (sub_trans s3 (sub_trans s4 (sub_trans s5 (sub_trans s6 s7))))
-  have q3 := sub_trans s4 (sub_trans s5 (sub_trans s6 s7))
-  have q5 := sub_trans s6 s7
-  hk (sub_trans p5 q5) _ _ _ _ _ _ _ _ (hb0.weaken q1) (hb1.weaken q3) (hb2.weaken q5) hb3
+  (dwordToBytes4_bundle .aarch64).wf (.cons hd .nil)
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨ha, hb, hc, hd'⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ ha hb hc hd'
 
-public theorem bytes4ToDword_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem bytes4ToDword_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {b0₁ b1₁ b2₁ b3₁ : Arg V₁ i8} {b0₂ b1₂ b2₂ b3₂ : Arg V₂ i8}
     (h0 : ArgRel G i8 b0₁ b0₂) (h1 : ArgRel G i8 b1₁ b1₂)
@@ -629,21 +609,9 @@ public theorem bytes4ToDword_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty �
     {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
     (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
     Wf G D (bytes4ToDword b0₁ b1₁ b2₁ b3₁ k₁) (bytes4ToDword b0₂ b1₂ b2₂ b3₂ k₂) :=
-  Wf.let1 _ h0 fun s1 _z0₁ _z0₂ hz0 =>
-  Wf.let1 _ (h1.weaken s1) fun s2 _z1₁ _z1₂ hz1 =>
-  Wf.let2 _ hz1 (.imm _) fun s3 _sh1₁ _sh1₂ hsh1 =>
-  Wf.let2 _ (hz0.weaken (sub_trans s2 s3)) hsh1 fun s4 _o1₁ _o1₂ ho1 =>
-  have p4 := sub_trans s1 (sub_trans s2 (sub_trans s3 s4))
-  Wf.let1 _ (h2.weaken p4) fun s5 _z2₁ _z2₂ hz2 =>
-  Wf.let2 _ hz2 (.imm _) fun s6 _sh2₁ _sh2₂ hsh2 =>
-  Wf.let2 _ (ho1.weaken (sub_trans s5 s6)) hsh2 fun s7 _o2₁ _o2₂ ho2 =>
-  have p7 := sub_trans p4 (sub_trans s5 (sub_trans s6 s7))
-  Wf.let1 _ (h3.weaken p7) fun s8 _z3₁ _z3₂ hz3 =>
-  Wf.let2 _ hz3 (.imm _) fun s9 _sh3₁ _sh3₂ hsh3 =>
-  Wf.let2 _ (ho2.weaken (sub_trans s8 s9)) hsh3 fun s10 r₁ r₂ hr =>
-  hk (sub_trans p7 (sub_trans s8 (sub_trans s9 s10))) r₁ r₂ hr
+  (bytes4ToDword_bundle .aarch64).wf (.cons h0 (.cons h1 (.cons h2 (.cons h3 .nil)))) hk
 
-public theorem dwords4ToBytes16_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem dwords4ToBytes16_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {d0₁ d1₁ d2₁ d3₁ : Arg V₁ i32} {d0₂ d1₂ d2₂ d3₂ : Arg V₂ i32}
     (h0 : ArgRel G i32 d0₁ d0₂) (h1 : ArgRel G i32 d1₁ d1₂)
@@ -672,7 +640,7 @@ public theorem dwords4ToBytes16_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
         (.cons (hb9.weaken hG3) (.cons (hb10.weaken hG3) (.cons (hb11.weaken hG3)
       (.cons hb12 (.cons hb13 (.cons hb14 (.cons hb15 .nil))))))))))))))))
 
-public theorem bytes16ToDwords4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem bytes16ToDwords4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {bs₁ : List (Arg V₁ i8)} {bs₂ : List (Arg V₂ i8)}
     (hbs : ListRel (ArgRel G i8) bs₁ bs₂)
@@ -698,26 +666,6 @@ public theorem bytes16ToDwords4_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
     (hd1.weaken (sub_trans hG2 hG3))
     (hd2.weaken hG3) hd3
 
-public theorem scalarBlendwLane_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (imm : BitVec 8) (idx : Nat)
-    {ai₁ bi₁ : Arg V₁ i32} {ai₂ bi₂ : Arg V₂ i32}
-    (hai : ArgRel G i32 ai₁ ai₂) (hbi : ArgRel G i32 bi₁ bi₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (scalarBlendwLane imm idx ai₁ bi₁ k₁) (scalarBlendwLane imm idx ai₂ bi₂ k₂) := by
-  cases hlo : imm.getLsbD (2 * idx) <;> cases hhi : imm.getLsbD (2 * idx + 1) <;>
-    (dsimp only [scalarBlendwLane]; rw [hlo, hhi]; dsimp only)
-  · exact hk (fun _ p => p) _ _ hai
-  · exact Wf.let2 _ hai (.imm _) fun h1 am₁ am₂ ham =>
-      Wf.let2 _ (hbi.weaken h1) (.imm _) fun h2 bm₁ bm₂ hbm =>
-        Wf.let2 _ (ham.weaken h2) hbm fun h3 r₁ r₂ hr =>
-          hk (sub_trans h1 (sub_trans h2 h3)) r₁ r₂ hr
-  · exact Wf.let2 _ hai (.imm _) fun h1 am₁ am₂ ham =>
-      Wf.let2 _ (hbi.weaken h1) (.imm _) fun h2 bm₁ bm₂ hbm =>
-        Wf.let2 _ (ham.weaken h2) hbm fun h3 r₁ r₂ hr =>
-          hk (sub_trans h1 (sub_trans h2 h3)) r₁ r₂ hr
-  · exact hk (fun _ p => p) _ _ hbi
-
 public theorem scalarBlendw128_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (imm : BitVec 8)
     {a0₁ a1₁ a2₁ a3₁ b0₁ b1₁ b2₁ b3₁ : Arg V₁ i32}
@@ -734,16 +682,14 @@ public theorem scalarBlendw128_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
       Wf G' D (k₁ r0₁ r1₁ r2₁ r3₁) (k₂ r0₂ r1₂ r2₂ r3₂)) :
     Wf G D (scalarBlendw128 imm a0₁ a1₁ a2₁ a3₁ b0₁ b1₁ b2₁ b3₁ k₁)
            (scalarBlendw128 imm a0₂ a1₂ a2₂ a3₂ b0₂ b1₂ b2₂ b3₂ k₂) :=
-  scalarBlendwLane_wf imm 0 ha0 hb0 fun hG0 _r0₁ _r0₂ hr0 =>
-  scalarBlendwLane_wf imm 1 (ha1.weaken hG0) (hb1.weaken hG0) fun hG1 _r1₁ _r1₂ hr1 =>
-  have s1 := sub_trans hG0 hG1
-  scalarBlendwLane_wf imm 2 (ha2.weaken s1) (hb2.weaken s1) fun hG2 _r2₁ _r2₂ hr2 =>
-  have s2 := sub_trans s1 hG2
-  scalarBlendwLane_wf imm 3 (ha3.weaken s2) (hb3.weaken s2) fun hG3 _r3₁ _r3₂ hr3 =>
-  hk (sub_trans s2 hG3) _ _ _ _ _ _ _ _
-    (hr0.weaken (sub_trans hG1 (sub_trans hG2 hG3)))
-    (hr1.weaken (sub_trans hG2 hG3))
-    (hr2.weaken hG3) hr3
+  (scalarBlendw128_bundle .aarch64 imm).wf
+    (.cons ha0 (.cons ha1 (.cons ha2 (.cons ha3
+      (.cons hb0 (.cons hb1 (.cons hb2 (.cons hb3 .nil))))))))
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨hr0, hr1, hr2, hr3⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ hr0 hr1 hr2 hr3
 
 public theorem scalarAlignr128_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} (imm : BitVec 8)
@@ -787,7 +733,7 @@ public theorem scalarAlignr128_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty
   exact bytes16ToDwords4_wf hout fun hG3 r0₁ r1₁ r2₁ r3₁ r0₂ r1₂ r2₂ r3₂ hr0 hr1 hr2 hr3 =>
     hk (sub_trans hG1 (sub_trans hG2 hG3)) _ _ _ _ _ _ _ _ hr0 hr1 hr2 hr3
 
-public theorem scalarShufb128_mux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem scalarShufb128_mux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {idx₁ : Arg V₁ i8} {idx₂ : Arg V₂ i8}
       (hidx : ArgRel G i8 idx₁ idx₂) :
     ∀ {bs₁ : List (Arg V₁ i8)} {bs₂ : List (Arg V₂ i8)} (_hbs : ListRel (ArgRel G i8) bs₁ bs₂)
@@ -803,7 +749,7 @@ public theorem scalarShufb128_mux_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List
       Wf.let3 _ heq (hb.weaken (sub_trans h1 h2)) (hr.weaken h2) fun h3 res₁ res₂ hres =>
         hk (sub_trans h1 (sub_trans h2 h3)) res₁ res₂ hres
 
-public theorem scalarShufb128_doBytes_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
+private theorem scalarShufb128_doBytes_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type}
     {rs : List Ty}
     {abs₁ mbs₁ : List (Arg V₁ i8)} {abs₂ mbs₂ : List (Arg V₂ i8)}
     {k₁ : Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Expr V₁ L₁ rs}
@@ -869,174 +815,6 @@ public theorem scalarShufb128_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty 
 
 section Sha256Wf
 
-public theorem emitRotr32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    (n : Nat) {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitRotr32 x₁ n k₁) (emitRotr32 x₂ n k₂) :=
-  Wf.let2 _ hx (.imm _) hk
-
-public theorem emitLshr32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    (n : Nat) {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitLshr32 x₁ n k₁) (emitLshr32 x₂ n k₂) :=
-  Wf.let2 _ hx (.imm _) hk
-
-public theorem emitXor32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a₁ b₁ : Arg V₁ i32} {a₂ b₂ : Arg V₂ i32}
-    (ha : ArgRel G i32 a₁ a₂) (hb : ArgRel G i32 b₁ b₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitXor32 a₁ b₁ k₁) (emitXor32 a₂ b₂ k₂) :=
-  Wf.let2 _ ha hb hk
-
-public theorem emitAdd32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a₁ b₁ : Arg V₁ i32} {a₂ b₂ : Arg V₂ i32}
-    (ha : ArgRel G i32 a₁ a₂) (hb : ArgRel G i32 b₁ b₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitAdd32 a₁ b₁ k₁) (emitAdd32 a₂ b₂ k₂) :=
-  Wf.let2 _ ha hb hk
-
-public theorem emitAnd32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a₁ b₁ : Arg V₁ i32} {a₂ b₂ : Arg V₂ i32}
-    (ha : ArgRel G i32 a₁ a₂) (hb : ArgRel G i32 b₁ b₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitAnd32 a₁ b₁ k₁) (emitAnd32 a₂ b₂ k₂) :=
-  Wf.let2 _ ha hb hk
-
-public theorem emitNot32_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {a₁ : Arg V₁ i32} {a₂ : Arg V₂ i32} (ha : ArgRel G i32 a₁ a₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitNot32 a₁ k₁) (emitNot32 a₂ k₂) :=
-  Wf.let1 _ ha hk
-
-public theorem emitShaSigma0_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaSigma0 x₁ k₁) (emitShaSigma0 x₂ k₂) :=
-  emitRotr32_wf hx 2 fun h0 _r2₁ _r2₂ h2 =>
-  emitRotr32_wf (hx.weaken h0) 13 fun h1 _r13₁ _r13₂ h13 =>
-  have s1 := sub_trans h0 h1
-  emitRotr32_wf (hx.weaken s1) 22 fun h2' _r22₁ _r22₂ h22 =>
-  have s2 := sub_trans s1 h2'
-  emitXor32_wf (h2.weaken (sub_trans h1 h2')) (h13.weaken h2') fun h3 _t₁ _t₂ ht =>
-  emitXor32_wf ht (h22.weaken h3) fun h4 r₁ r₂ hr => hk (sub_trans s2 (sub_trans h3 h4)) r₁ r₂ hr
-
-public theorem emitShaSigma1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaSigma1 x₁ k₁) (emitShaSigma1 x₂ k₂) :=
-  emitRotr32_wf hx 6 fun h0 _r6₁ _r6₂ h6 =>
-  emitRotr32_wf (hx.weaken h0) 11 fun h1 _r11₁ _r11₂ h11 =>
-  have s1 := sub_trans h0 h1
-  emitRotr32_wf (hx.weaken s1) 25 fun h2 _r25₁ _r25₂ h25 =>
-  have s2 := sub_trans s1 h2
-  emitXor32_wf (h6.weaken (sub_trans h1 h2)) (h11.weaken h2) fun h3 _t₁ _t₂ ht =>
-  emitXor32_wf ht (h25.weaken h3) fun h4 r₁ r₂ hr => hk (sub_trans s2 (sub_trans h3 h4)) r₁ r₂ hr
-
-public theorem emitShaSig0_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaSig0 x₁ k₁) (emitShaSig0 x₂ k₂) :=
-  emitRotr32_wf hx 7 fun h0 _r7₁ _r7₂ h7 =>
-  emitRotr32_wf (hx.weaken h0) 18 fun h1 _r18₁ _r18₂ h18 =>
-  have s1 := sub_trans h0 h1
-  emitLshr32_wf (hx.weaken s1) 3 fun h2 _s3₁ _s3₂ hs3 =>
-  have s2 := sub_trans s1 h2
-  emitXor32_wf (h7.weaken (sub_trans h1 h2)) (h18.weaken h2) fun h3 _t₁ _t₂ ht =>
-  emitXor32_wf ht (hs3.weaken h3) fun h4 r₁ r₂ hr => hk (sub_trans s2 (sub_trans h3 h4)) r₁ r₂ hr
-
-public theorem emitShaSig1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ : Arg V₁ i32} {x₂ : Arg V₂ i32} (hx : ArgRel G i32 x₁ x₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaSig1 x₁ k₁) (emitShaSig1 x₂ k₂) :=
-  emitRotr32_wf hx 17 fun h0 _r17₁ _r17₂ h17 =>
-  emitRotr32_wf (hx.weaken h0) 19 fun h1 _r19₁ _r19₂ h19 =>
-  have s1 := sub_trans h0 h1
-  emitLshr32_wf (hx.weaken s1) 10 fun h2 _s10₁ _s10₂ hs10 =>
-  have s2 := sub_trans s1 h2
-  emitXor32_wf (h17.weaken (sub_trans h1 h2)) (h19.weaken h2) fun h3 _t₁ _t₂ ht =>
-  emitXor32_wf ht (hs10.weaken h3) fun h4 r₁ r₂ hr => hk (sub_trans s2 (sub_trans h3 h4)) r₁ r₂ hr
-
-public theorem emitShaCh_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ y₁ z₁ : Arg V₁ i32} {x₂ y₂ z₂ : Arg V₂ i32}
-    (hx : ArgRel G i32 x₁ x₂) (hy : ArgRel G i32 y₁ y₂) (hz : ArgRel G i32 z₁ z₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaCh x₁ y₁ z₁ k₁) (emitShaCh x₂ y₂ z₂ k₂) :=
-  emitAnd32_wf hx hy fun h0 _xy₁ _xy₂ hxy =>
-  emitNot32_wf (hx.weaken h0) fun h1 _nx₁ _nx₂ hnx =>
-  have s1 := sub_trans h0 h1
-  emitAnd32_wf hnx (hz.weaken s1) fun h2 _nxz₁ _nxz₂ hnxz =>
-  emitXor32_wf (hxy.weaken (sub_trans h1 h2)) hnxz fun h3 r₁ r₂ hr =>
-    hk (sub_trans s1 (sub_trans h2 h3)) r₁ r₂ hr
-
-public theorem emitShaMaj_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {x₁ y₁ z₁ : Arg V₁ i32} {x₂ y₂ z₂ : Arg V₂ i32}
-    (hx : ArgRel G i32 x₁ x₂) (hy : ArgRel G i32 y₁ y₂) (hz : ArgRel G i32 z₁ z₂)
-    {k₁ : Arg V₁ i32 → Expr V₁ L₁ rs} {k₂ : Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ r₁ r₂, ArgRel G' i32 r₁ r₂ → Wf G' D (k₁ r₁) (k₂ r₂)) :
-    Wf G D (emitShaMaj x₁ y₁ z₁ k₁) (emitShaMaj x₂ y₂ z₂ k₂) :=
-  emitAnd32_wf hx hy fun h0 _xy₁ _xy₂ hxy =>
-  emitAnd32_wf (hx.weaken h0) (hz.weaken h0) fun h1 _xz₁ _xz₂ hxz =>
-  have s1 := sub_trans h0 h1
-  emitAnd32_wf (hy.weaken s1) (hz.weaken s1) fun h2 _yz₁ _yz₂ hyz =>
-  have s2 := sub_trans s1 h2
-  emitXor32_wf (hxy.weaken (sub_trans h1 h2)) (hxz.weaken h2) fun h3 _t₁ _t₂ ht =>
-  emitXor32_wf ht (hyz.weaken h3) fun h4 r₁ r₂ hr => hk (sub_trans s2 (sub_trans h3 h4)) r₁ r₂ hr
-
-public theorem emitShaRound_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
-    {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
-    {a₁ b₁ c₁ d₁ e₁ f₁ g₁ h₁ wk₁ : Arg V₁ i32}
-    {a₂ b₂ c₂ d₂ e₂ f₂ g₂ h₂ wk₂ : Arg V₂ i32}
-    (ha : ArgRel G i32 a₁ a₂) (hb : ArgRel G i32 b₁ b₂) (hc : ArgRel G i32 c₁ c₂)
-    (hd : ArgRel G i32 d₁ d₂) (he : ArgRel G i32 e₁ e₂) (hf : ArgRel G i32 f₁ f₂)
-    (hg : ArgRel G i32 g₁ g₂) (hh : ArgRel G i32 h₁ h₂) (hwk : ArgRel G i32 wk₁ wk₂)
-    {k₁ : Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 → Arg V₁ i32 →
-      Arg V₁ i32 → Expr V₁ L₁ rs}
-    {k₂ : Arg V₂ i32 → Arg V₂ i32 → Arg V₂ i32 → Arg V₂ i32 → Arg V₂ i32 → Arg V₂ i32 → Arg V₂ i32 →
-      Arg V₂ i32 → Expr V₂ L₂ rs}
-    (hk : ∀ {G'}, (∀ p ∈ G, p ∈ G') →
-      ∀ x0₁ x1₁ x2₁ x3₁ x4₁ x5₁ x6₁ x7₁ x0₂ x1₂ x2₂ x3₂ x4₂ x5₂ x6₂ x7₂,
-      ArgRel G' i32 x0₁ x0₂ → ArgRel G' i32 x1₁ x1₂ → ArgRel G' i32 x2₁ x2₂ →
-        ArgRel G' i32 x3₁ x3₂ →
-      ArgRel G' i32 x4₁ x4₂ → ArgRel G' i32 x5₁ x5₂ → ArgRel G' i32 x6₁ x6₂ →
-        ArgRel G' i32 x7₁ x7₂ →
-      Wf G' D (k₁ x0₁ x1₁ x2₁ x3₁ x4₁ x5₁ x6₁ x7₁) (k₂ x0₂ x1₂ x2₂ x3₂ x4₂ x5₂ x6₂ x7₂)) :
-    Wf G D (emitShaRound a₁ b₁ c₁ d₁ e₁ f₁ g₁ h₁ wk₁ k₁)
-      (emitShaRound a₂ b₂ c₂ d₂ e₂ f₂ g₂ h₂ wk₂ k₂) :=
-  emitShaCh_wf he hf hg fun p0 _ch₁ _ch₂ hch =>
-  emitShaSigma1_wf (he.weaken p0) fun p1 _s1₁ _s1₂ hs1 =>
-  have q1 := sub_trans p0 p1
-  emitAdd32_wf (hch.weaken p1) hs1 fun p2 _t1₁ _t1₂ ht1 =>
-  have q2 := sub_trans q1 p2
-  emitAdd32_wf ht1 (hwk.weaken q2) fun p3 _t2₁ _t2₂ ht2 =>
-  have q3 := sub_trans q2 p3
-  emitAdd32_wf ht2 (hh.weaken q3) fun p4 _t₁ _t₂ ht =>
-  have q4 := sub_trans q3 p4
-  emitShaMaj_wf (ha.weaken q4) (hb.weaken q4) (hc.weaken q4) fun p5 _maj₁ _maj₂ hmaj =>
-  have q5 := sub_trans q4 p5
-  emitShaSigma0_wf (ha.weaken q5) fun p6 _s0₁ _s0₂ hs0 =>
-  have q6 := sub_trans q5 p6
-  emitAdd32_wf (ht.weaken (sub_trans p5 p6)) (hmaj.weaken p6) fun p7 _m1₁ _m1₂ hm1 =>
-  have q7 := sub_trans q6 p7
-  emitAdd32_wf hm1 (hs0.weaken p7) fun p8 _a'₁ _a'₂ ha' =>
-  have q8 := sub_trans q7 p8
-  emitAdd32_wf (ht.weaken (sub_trans p5 (sub_trans p6 (sub_trans p7 p8)))) (hd.weaken q8) fun p9
-    _e'₁ _e'₂ he' =>
-  have q9 := sub_trans q8 p9
-  hk q9 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-    (ha'.weaken p9) (ha.weaken q9) (hb.weaken q9) (hc.weaken q9)
-    he' (he.weaken q9) (hf.weaken q9) (hg.weaken q9)
-
 public theorem scalarSha256rnds2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
     {cd0₁ cd1₁ cd2₁ cd3₁ ab0₁ ab1₁ ab2₁ ab3₁ wk0₁ wk1₁ wk2₁ wk3₁ : Arg V₁ i32}
@@ -1054,13 +832,16 @@ public theorem scalarSha256rnds2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List 
       Wf G' D (k₁ r0₁ r1₁ r2₁ r3₁) (k₂ r0₂ r1₂ r2₂ r3₂)) :
     Wf G D (scalarSha256rnds2 cd0₁ cd1₁ cd2₁ cd3₁ ab0₁ ab1₁ ab2₁ ab3₁ wk0₁ wk1₁ wk2₁ wk3₁ k₁)
            (scalarSha256rnds2 cd0₂ cd1₂ cd2₂ cd3₂ ab0₂ ab1₂ ab2₂ ab3₂ wk0₂ wk1₂ wk2₂ wk3₂ k₂) :=
-  emitShaRound_wf hab3 hab2 hcd3 hcd2 hab1 hab0 hcd1 hcd0 hwk0
-    fun p0 _a1₁ _b1₁ _c1₁ _d1₁ _e1₁ _f1₁ _g1₁ _h1₁ _a1₂ _b1₂ _c1₂ _d1₂ _e1₂ _f1₂ _g1₂ _h1₂ ha1 hb1
-      hc1 hd1 he1 hf1 hg1 hh1 =>
-  emitShaRound_wf ha1 hb1 hc1 hd1 he1 hf1 hg1 hh1 (hwk1.weaken p0)
-    fun p1 _a2₁ _ _ _ _e2₁ _ _ _ _a2₂ _ _ _ _e2₂ _ _ _ ha2 _ _ _ he2 _ _ _ =>
-  hk (sub_trans p0 p1) _ _ _ _ _ _ _ _
-    (he1.weaken p1) he2 (ha1.weaken p1) ha2
+  let hz : ArgRel G i32 (.imm 0#32) (.imm 0#32) := ArgRel.imm (G := G) (t := i32) 0#32
+  (scalarSha256rnds2_bundle .aarch64).wf
+    (.cons hcd0 (.cons hcd1 (.cons hcd2 (.cons hcd3
+      (.cons hab0 (.cons hab1 (.cons hab2 (.cons hab3
+        (.cons hwk0 (.cons hwk1 (.cons hz (.cons hz .nil))))))))))))
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨hr0, hr1, hr2, hr3⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ hr0 hr1 hr2 hr3
 
 public theorem scalarSha256msg1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
@@ -1077,25 +858,15 @@ public theorem scalarSha256msg1_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
       Wf G' D (k₁ r0₁ r1₁ r2₁ r3₁) (k₂ r0₂ r1₂ r2₂ r3₂)) :
     Wf G D (scalarSha256msg1 a0₁ a1₁ a2₁ a3₁ b0₁ b1₁ b2₁ b3₁ k₁)
            (scalarSha256msg1 a0₂ a1₂ a2₂ a3₂ b0₂ b1₂ b2₂ b3₂ k₂) :=
-  emitShaSig0_wf ha1 fun p0 _s0₁ _s0₂ hs0 =>
-  emitAdd32_wf (ha0.weaken p0) hs0 fun p1 _r0₁ _r0₂ hr0 =>
-  have q1 := sub_trans p0 p1
-  emitShaSig0_wf (ha2.weaken q1) fun p2 _s1₁ _s1₂ hs1 =>
-  have q2 := sub_trans q1 p2
-  emitAdd32_wf (ha1.weaken q2) hs1 fun p3 _r1₁ _r1₂ hr1 =>
-  have q3 := sub_trans q2 p3
-  emitShaSig0_wf (ha3.weaken q3) fun p4 _s2₁ _s2₂ hs2 =>
-  have q4 := sub_trans q3 p4
-  emitAdd32_wf (ha2.weaken q4) hs2 fun p5 _r2₁ _r2₂ hr2 =>
-  have q5 := sub_trans q4 p5
-  emitShaSig0_wf (hb0.weaken q5) fun p6 _s3₁ _s3₂ hs3 =>
-  have q6 := sub_trans q5 p6
-  emitAdd32_wf (ha3.weaken q6) hs3 fun p7 _r3₁ _r3₂ hr3 =>
-  hk (sub_trans q6 p7) _ _ _ _ _ _ _ _
-    (hr0.weaken (sub_trans p2 (sub_trans p3 (sub_trans p4 (sub_trans p5 (sub_trans p6 p7))))))
-    (hr1.weaken (sub_trans p4 (sub_trans p5 (sub_trans p6 p7))))
-    (hr2.weaken (sub_trans p6 p7))
-    hr3
+  let hz : ArgRel G i32 (.imm 0#32) (.imm 0#32) := ArgRel.imm (G := G) (t := i32) 0#32
+  (scalarSha256msg1_bundle .aarch64).wf
+    (.cons ha0 (.cons ha1 (.cons ha2 (.cons ha3
+      (.cons hb0 (.cons hz (.cons hz (.cons hz .nil))))))))
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨hr0, hr1, hr2, hr3⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ hr0 hr1 hr2 hr3
 
 public theorem scalarSha256msg2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂}
@@ -1112,25 +883,15 @@ public theorem scalarSha256msg2_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List T
       Wf G' D (k₁ r0₁ r1₁ r2₁ r3₁) (k₂ r0₂ r1₂ r2₂ r3₂)) :
     Wf G D (scalarSha256msg2 s0₁ s1₁ s2₁ s3₁ w0₁ w1₁ w2₁ w3₁ k₁)
            (scalarSha256msg2 s0₂ s1₂ s2₂ s3₂ w0₂ w1₂ w2₂ w3₂ k₂) :=
-  emitShaSig1_wf hw2 fun p0 _sig2₁ _sig2₂ hsig2 =>
-  emitAdd32_wf (hs0.weaken p0) hsig2 fun p1 _w16₁ _w16₂ hw16 =>
-  have q1 := sub_trans p0 p1
-  emitShaSig1_wf (hw3.weaken q1) fun p2 _sig3₁ _sig3₂ hsig3 =>
-  have q2 := sub_trans q1 p2
-  emitAdd32_wf (hs1.weaken q2) hsig3 fun p3 _w17₁ _w17₂ hw17 =>
-  have q3 := sub_trans q2 p3
-  emitShaSig1_wf (hw16.weaken (sub_trans p2 p3)) fun p4 _sig16₁ _sig16₂ hsig16 =>
-  have q4 := sub_trans q3 p4
-  emitAdd32_wf (hs2.weaken q4) hsig16 fun p5 _w18₁ _w18₂ hw18 =>
-  have q5 := sub_trans q4 p5
-  emitShaSig1_wf (hw17.weaken (sub_trans p4 p5)) fun p6 _sig17₁ _sig17₂ hsig17 =>
-  have q6 := sub_trans q5 p6
-  emitAdd32_wf (hs3.weaken q6) hsig17 fun p7 _w19₁ _w19₂ hw19 =>
-  hk (sub_trans q6 p7) _ _ _ _ _ _ _ _
-    (hw16.weaken (sub_trans p2 (sub_trans p3 (sub_trans p4 (sub_trans p5 (sub_trans p6 p7))))))
-    (hw17.weaken (sub_trans p4 (sub_trans p5 (sub_trans p6 p7))))
-    (hw18.weaken (sub_trans p6 p7))
-    hw19
+  let hz : ArgRel G i32 (.imm 0#32) (.imm 0#32) := ArgRel.imm (G := G) (t := i32) 0#32
+  (scalarSha256msg2_bundle .aarch64).wf
+    (.cons hs0 (.cons hs1 (.cons hs2 (.cons hs3
+      (.cons hz (.cons hz (.cons hw2 (.cons hw3 .nil))))))))
+    (k₁ := fun r => k₁ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    (k₂ := fun r => k₂ r.1 r.2.1 r.2.2.1 r.2.2.2.1)
+    fun sub _ _ h =>
+      let ⟨hr0, hr1, hr2, hr3⟩ := trel4 h
+      hk sub _ _ _ _ _ _ _ _ hr0 hr1 hr2 hr3
 
 end Sha256Wf
 

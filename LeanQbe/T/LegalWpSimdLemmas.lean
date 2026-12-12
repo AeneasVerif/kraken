@@ -8,8 +8,6 @@ public import LeanQbe.T.LegalWpSimdLemmas1
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T
 
 section LegalWp
@@ -123,8 +121,8 @@ private theorem scalarShufb128_doBytes_wp {Γ : Env} {rs : List Ty} {Q : Post rs
     rw [hDoLt i (by omega) acc]
     dsimp only [wp, Op.wp, op2, vals]
     rw [OpCode.wp_cmp]
-    simp only [liftCmp, CmpOp.evalBits, Arg.val_imm,
-      cast_eq]
+    dsimp only [liftCmp, CmpOp.evalBits, Arg.val_imm]
+    rw [cast_eq]
     rw [OpCode.wp_and]; dsimp only [lift2, Arg.val_imm]
     apply scalarShufb128_muxBytes_wp (.var _) abs 0
     intro sel hSel
@@ -197,111 +195,7 @@ private theorem scalarShufb128_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   exact scalarShufb128_doBytes_wp hAbsLen hAbs hMbs k 0 [] mem rfl (fun _ h => absurd h (by omega))
     hk
 
-private theorem emitRotr32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (x : Arg Val i32) (n : Nat) (hn : n < 32)
-    {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ r : Arg Val i32, r.val = x.val.rotateRight n → wp Γ Q X (k r) m) :
-    wp Γ Q X (emitRotr32 x n k) m := by
-  dsimp only [emitRotr32]
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_rotr]
-  dsimp only [lift2, Arg.val_imm, Arg.val_var]
-  have hmod : (BitVec.ofNat 32 n).toNat % 32 = n := by
-    rw [BitVec.toNat_ofNat]; simp [Nat.mod_eq_of_lt hn]
-  rw [hmod]
-  exact hk (.var _) rfl
-
-private theorem emitLshr32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (x : Arg Val i32) (n : Nat) (hn : n < 32)
-    {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ r : Arg Val i32, r.val = x.val >>> n → wp Γ Q X (k r) m) :
-    wp Γ Q X (emitLshr32 x n k) m := by
-  dsimp only [emitLshr32]
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_lshr]
-  dsimp only [lift2, Arg.val_imm, Arg.val_var]
-  have hmod : (BitVec.ofNat 32 n).toNat % 32 = n := by
-    rw [BitVec.toNat_ofNat]; simp [Nat.mod_eq_of_lt hn]
-  rw [hmod]
-  exact hk (.var _) rfl
-
-private theorem emitShaSig0_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (x : Arg Val i32) {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ r : Arg Val i32, r.val = Sha256.σ₀ x.val → wp Γ Q X (k r) m) :
-    wp Γ Q X (emitShaSig0 x k) m := by
-  dsimp only [emitShaSig0, emitShaMix3, emitXor32]; simp only [↓reduceIte]
-  apply emitRotr32_wp x 7 (by omega); intro r7 hr7
-  apply emitRotr32_wp x 18 (by omega); intro r18 hr18
-  apply emitLshr32_wp x 3 (by omega); intro s3 hs3
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_xor]; dsimp only [lift2]
-  rw [OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  exact hk (.var _) (by dsimp only [Sha256.σ₀]; simp [hr7, hr18, hs3])
-
-private theorem emitShaSig1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (x : Arg Val i32) {k : Arg Val i32 → Expr Val Cont rs} {m : Mem 64}
-    (hk : ∀ r : Arg Val i32, r.val = Sha256.σ₁ x.val → wp Γ Q X (k r) m) :
-    wp Γ Q X (emitShaSig1 x k) m := by
-  dsimp only [emitShaSig1, emitShaMix3, emitXor32]; simp only [↓reduceIte]
-  apply emitRotr32_wp x 17 (by omega); intro r17 hr17
-  apply emitRotr32_wp x 19 (by omega); intro r19 hr19
-  apply emitLshr32_wp x 10 (by omega); intro s10 hs10
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_xor]; dsimp only [lift2]
-  rw [OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  exact hk (.var _) (by dsimp only [Sha256.σ₁]; simp [hr17, hr19, hs10])
-
-private theorem emitShaRound_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    (a b c d e f g h wk : Arg Val i32)
-    {k : Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 →
-         Arg Val i32 → Arg Val i32 → Arg Val i32 → Arg Val i32 → Expr Val Cont rs}
-    {m : Mem 64}
-    (hk : ∀ a' b' c' d' e' f' g' h' : Arg Val i32,
-      a'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).a ∧
-      b'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).b ∧
-      c'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).c ∧
-      d'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).d ∧
-      e'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).e ∧
-      f'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).f ∧
-      g'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).g ∧
-      h'.val = (Sha256.State.round { a := a.val, b := b.val, c := c.val, d := d.val,
-                                     e := e.val, f := f.val, g := g.val, h := h.val } wk.val).h →
-      wp Γ Q X (k a' b' c' d' e' f' g' h') m) :
-    wp Γ Q X (emitShaRound a b c d e f g h wk k) m := by
-  dsimp only [emitShaRound, emitShaCh, emitShaMaj, emitShaSigma0, emitShaSigma1, emitShaMix3,
-    emitAnd32, emitNot32, emitXor32, emitAdd32]
-  simp only [Bool.false_eq_true, ↓reduceIte]
-  dsimp only [wp, Op.wp, op1, op2, vals]
-  rw [OpCode.wp_and, OpCode.wp_not, OpCode.wp_and, OpCode.wp_xor];
-    dsimp only [lift1, lift2, Arg.val_var]
-  apply emitRotr32_wp e 6 (by omega); intro r6 hr6
-  apply emitRotr32_wp e 11 (by omega); intro r11 hr11
-  apply emitRotr32_wp e 25 (by omega); intro r25 hr25
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_xor, OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_add, OpCode.wp_add, OpCode.wp_add]
-  simp only [lift2]
-  rw [OpCode.wp_and, OpCode.wp_and, OpCode.wp_and, OpCode.wp_xor, OpCode.wp_xor]
-  dsimp only [lift2, Arg.val_var]
-  apply emitRotr32_wp a 2 (by omega); intro r2 hr2
-  apply emitRotr32_wp a 13 (by omega); intro r13 hr13
-  apply emitRotr32_wp a 22 (by omega); intro r22 hr22
-  dsimp only [wp, Op.wp, op2, vals]
-  rw [OpCode.wp_xor, OpCode.wp_xor]; dsimp only [lift2, Arg.val_var]
-  rw [OpCode.wp_add, OpCode.wp_add, OpCode.wp_add]
-  simp only [lift2]
-  apply hk
-  dsimp only [Sha256.State.round, Sha256.ch, Sha256.maj, Sha256.«Σ₀», Sha256.«Σ₁»]
-  simp [hr6, hr11, hr25, hr2, hr13, hr22]
-
-theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {cd0 cd1 cd2 cd3 ab0 ab1 ab2 ab3 wk0 wk1 wk2 wk3 : Arg Val i32}
     {cdgh abef wk : BitVec 128}
     (hcd0 : cd0.val = bvLane 32 0 cdgh) (hcd1 : cd1.val = bvLane 32 1 cdgh)
@@ -317,11 +211,15 @@ theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.rounds2 cdgh abef wk) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256rnds2 cd0 cd1 cd2 cd3 ab0 ab1 ab2 ab3 wk0 wk1 wk2 wk3 k) m := by
-  dsimp only [scalarSha256rnds2]
-  apply emitShaRound_wp; intro a1 b1 c1 d1 e1 f1 g1 h1 hSt1
-  apply emitShaRound_wp; intro a2 b2 c2 d2 e2 f2 g2 h2 hSt2
-  rcases hSt1 with ⟨ha1, hb1, hc1, hd1, he1, hf1, hg1, hh1⟩
-  rcases hSt2 with ⟨ha2, _, _, _, he2, _, _, _⟩
+  refine (scalarSha256rnds2_bundle .aarch64).wp
+    (cd0, cd1, cd2, cd3, ab0, ab1, ab2, ab3, wk0, wk1, wk2, wk3, ())
+    (k := fun (r0, r1, r2, r3, ()) => k r0 r1 r2 r3)
+    fun (r0, r1, r2, r3, ()) heq => ?_
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨hr0, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr1, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr2, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr3, _⟩
   have hL : ∀ (idx : Nat), idx < 4 →
       bvLane 32 idx (Sha256.rounds2 cdgh abef wk) =
         let s : Sha256.State := { a := ab3.val, b := ab2.val, c := cd3.val, d := cd2.val,
@@ -339,13 +237,13 @@ theorem scalarSha256rnds2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     have hlt4 : idx < 128 / 32 := by omega
     simp only [hbit32, decide_true, Bool.true_and, hdiv, hmod, hlt4, ↓reduceIte]
     rcases idx with _ | _ | _ | _ | _ <;> first | omega | rfl
-  apply hk e1 e2 a1 a2
-  · rw [he1, hL 0 (by omega)]; rfl
-  · rw [he2, hL 1 (by omega), ha1, hb1, hc1, hd1, he1, hf1, hg1, hh1]; rfl
-  · rw [ha1, hL 2 (by omega)]; rfl
-  · rw [ha2, hL 3 (by omega), ha1, hb1, hc1, hd1, he1, hf1, hg1, hh1]; rfl
+  exact hk r0 r1 r2 r3
+    (hr0.trans (hL 0 (by decide)).symm)
+    (hr1.trans (hL 1 (by decide)).symm)
+    (hr2.trans (hL 2 (by decide)).symm)
+    (hr3.trans (hL 3 (by decide)).symm)
 
-theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {a0 a1 a2 a3 b0 b1 b2 b3 : Arg Val i32} {w0123 w4 : BitVec 128}
     (ha0 : a0.val = bvLane 32 0 w0123) (ha1 : a1.val = bvLane 32 1 w0123)
     (ha2 : a2.val = bvLane 32 2 w0123) (ha3 : a3.val = bvLane 32 3 w0123)
@@ -358,20 +256,15 @@ theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.msg1 w0123 w4) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256msg1 a0 a1 a2 a3 b0 b1 b2 b3 k) m := by
-  dsimp only [scalarSha256msg1, emitAdd32]
-  apply emitShaSig0_wp a1; intro s0 hs0
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig0_wp a2; intro s1 hs1
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig0_wp a3; intro s2 hs2
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig0_wp b0; intro s3 hs3
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  have hL : ∀ (idx : Nat) (hIdx : idx < 4),
+  refine (scalarSha256msg1_bundle .aarch64).wp (a0, a1, a2, a3, b0, b1, b2, b3, ())
+    (k := fun (r0, r1, r2, r3, ()) => k r0 r1 r2 r3) ?_
+  intro (r0, r1, r2, r3, ()) heq
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨hr0, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr1, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr2, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr3, _⟩
+  have hL : ∀ (idx : Nat), idx < 4 →
       bvLane 32 idx (Sha256.msg1 w0123 w4) =
         bvLane 32 idx w0123 + Sha256.σ₀
           (if idx < 3 then bvLane 32 (idx + 1) w0123 else bvLane 32 0 w4) := by
@@ -383,13 +276,13 @@ theorem scalarSha256msg1_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     have hmod : (32 * idx + bit) % 32 = bit := by omega
     have hlt4 : idx < 128 / 32 := by omega
     simp [hbit32, hdiv, hmod, hlt4]
-  apply hk
-  · dsimp only [Arg.val_var]; rw [hs0, ha0, ha1, hL 0 (by omega)]; simp
-  · dsimp only [Arg.val_var]; rw [hs1, ha1, ha2, hL 1 (by omega)]; simp
-  · dsimp only [Arg.val_var]; rw [hs2, ha2, ha3, hL 2 (by omega)]; simp
-  · dsimp only [Arg.val_var]; rw [hs3, ha3, hb0, hL 3 (by omega)]; simp
+  apply hk r0 r1 r2 r3
+  · rw [hr0, ha0, ha1, hL 0 (by decide)]; rfl
+  · rw [hr1, ha1, ha2, hL 1 (by decide)]; rfl
+  · rw [hr2, ha2, ha3, hL 2 (by decide)]; rfl
+  · rw [hr3, ha3, hb0, hL 3 (by decide)]; rfl
 
-theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {s0 s1 s2 s3 w0 w1 w2 w3 : Arg Val i32} {sums w : BitVec 128}
     (hs0 : s0.val = bvLane 32 0 sums) (hs1 : s1.val = bvLane 32 1 sums)
     (hs2 : s2.val = bvLane 32 2 sums) (hs3 : s3.val = bvLane 32 3 sums)
@@ -402,19 +295,14 @@ theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
       r3.val = bvLane 32 3 (Sha256.msg2 sums w) →
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (scalarSha256msg2 s0 s1 s2 s3 w0 w1 w2 w3 k) m := by
-  dsimp only [scalarSha256msg2, emitAdd32]
-  apply emitShaSig1_wp w2; intro sig2 hsig2
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig1_wp w3; intro sig3 hsig3
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig1_wp (.var _); intro sig16 hsig16
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
-  apply emitShaSig1_wp (.var _); intro sig17 hsig17
-  dsimp only [wp, Op.wp, op2, vals]; rw [OpCode.wp_add]
-  simp only [lift2]
+  refine (scalarSha256msg2_bundle .aarch64).wp (s0, s1, s2, s3, w0, w1, w2, w3, ())
+    (k := fun (r0, r1, r2, r3, ()) => k r0 r1 r2 r3)
+    fun (r0, r1, r2, r3, ()) heq => ?_
+  dsimp only [valsTup, Tup.map] at heq
+  rcases Prod.mk.inj heq with ⟨hr0, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr1, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr2, heq⟩
+  rcases Prod.mk.inj heq with ⟨hr3, _⟩
   have hL : ∀ (idx : Nat), idx < 4 →
       bvLane 32 idx (Sha256.msg2 sums w) =
         let w16 := bvLane 32 0 sums + Sha256.σ₁ (bvLane 32 2 w)
@@ -431,11 +319,77 @@ theorem scalarSha256msg2_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     have hlt4 : idx < 128 / 32 := by omega
     simp only [hbit32, decide_true, Bool.true_and, hdiv, hmod, hlt4, ↓reduceIte]
     rcases idx with _ | _ | _ | _ | _ <;> first | omega | rfl
-  apply hk
-  · dsimp only [Arg.val_var]; rw [hsig2, hs0, hw2, hL 0 (by omega)]; rfl
-  · dsimp only [Arg.val_var]; rw [hsig3, hs1, hw3, hL 1 (by omega)]; rfl
-  · dsimp only [Arg.val_var]; rw [hsig16, hsig2, hs0, hs2, hw2, hL 2 (by omega)]; rfl
-  · dsimp only [Arg.val_var]; rw [hsig17, hsig3, hs1, hs3, hw3, hL 3 (by omega)]; rfl
+  apply hk r0 r1 r2 r3
+  · rw [hr0, hs0, hw2, hL 0 (by decide)]; rfl
+  · rw [hr1, hs1, hw3, hL 1 (by decide)]; rfl
+  · rw [hr2, hs0, hs2, hw2, hL 2 (by decide)]; rfl
+  · rw [hr3, hs1, hs3, hw3, hL 3 (by decide)]; rfl
+
+private theorem words64_head2_extract128 {w : Nat} (bits : BitVec w) (q rem : Nat)
+    (w0 w1 : Arg Val i64) (ws : List (Arg Val i64))
+    (hR : ∀ i, i < 128 * (rem + 1) →
+      words64GetLsb (w0 :: w1 :: ws) i = bits.getLsbD (128 * q + i)) :
+    w0.val = BitVec.extractLsb' 0 64 (BitVec.extractLsb' (128 * q) 128 bits) ∧
+    w1.val = BitVec.extractLsb' 64 64 (BitVec.extractLsb' (128 * q) 128 bits) ∧
+    (∀ i, i < 128 * rem → words64GetLsb ws i = bits.getLsbD (128 * (q + 1) + i)) := by
+  refine ⟨?_, ?_, ?_⟩
+  · apply BitVec.eq_of_getLsbD_eq; intro j hj64
+    rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
+    have hw := hR j (by clear bits w0 w1 ws hR; omega)
+    have hlt128 : j < 128 := Nat.lt_trans hj64 (by decide)
+    simpa [words64GetLsb, Nat.div_eq_of_lt hj64, Nat.mod_eq_of_lt hj64, hj64, hlt128] using hw
+  · apply BitVec.eq_of_getLsbD_eq; intro j hj64
+    rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
+    have hdiv : (64 + j) / 64 = 1 := by clear bits w0 w1 ws hR; omega
+    have hmod : (64 + j) % 64 = j := by clear bits w0 w1 ws hR; omega
+    have hlt128 : 64 + j < 128 := by clear bits w0 w1 ws hR; omega
+    have hw := hR (64 + j) (by clear bits w0 w1 ws hR; omega)
+    simpa [words64GetLsb, hdiv, hmod, hj64, hlt128, Nat.add_assoc] using hw
+  · intro i hi
+    have hdiv : (128 + i) / 64 = i / 64 + 2 := by clear bits w0 w1 ws hR hi; omega
+    have hmod : (128 + i) % 64 = i % 64 := by clear bits w0 w1 ws hR hi; omega
+    have h := hR (128 + i) (by clear bits w0 w1 ws hR; omega)
+    simp only [words64GetLsb, hdiv, hmod, List.getD, List.getElem?_cons_succ] at h
+    rwa [show 128 * (q + 1) + i = 128 * q + (128 + i) by clear h bits w0 w1 ws hR hi; omega]
+
+private theorem words64_append2_chunk128 {sz : Nat} (specFull : BitVec sz) (chunk : BitVec 128)
+    (q : Nat) (acc : List (Arg Val i64)) (w0 w1 : Arg Val i64)
+    (haccLen : acc.length = 2 * q)
+    (hw0 : w0.val = BitVec.extractLsb' 0 64 chunk)
+    (hw1 : w1.val = BitVec.extractLsb' 64 64 chunk)
+    (hAcc : ∀ i, i < 128 * q → words64GetLsb acc i = specFull.getLsbD i)
+    (hChunk : ∀ j, j < 128 → specFull.getLsbD (128 * q + j) = chunk.getLsbD j) :
+    ∀ i, i < 128 * (q + 1) → words64GetLsb (acc ++ [w0, w1]) i = specFull.getLsbD i := by
+  intro i hi
+  by_cases hltOld : i < 128 * q
+  · rw [words64GetLsb_append_left acc [w0, w1]
+      (by rw [haccLen]; clear hw0 hw1 hAcc hChunk specFull chunk w0 w1; omega)]
+    exact hAcc i hltOld
+  · have hChunkEq := hChunk (i - 128 * q)
+      (by clear haccLen hw0 hw1 hAcc hChunk specFull chunk acc w0 w1; omega)
+    rw [show 128 * q + (i - 128 * q) = i by
+      clear hChunkEq haccLen hw0 hw1 hAcc hChunk specFull chunk acc w0 w1; omega] at hChunkEq
+    rw [hChunkEq]
+    clear hChunkEq hAcc hChunk specFull
+    by_cases hltMid : i < 128 * q + 64
+    · have hdiv : i / 64 = acc.length := by
+        rw [haccLen]; clear hw0 hw1 chunk w0 w1; omega
+      have hmod : i % 64 = i - 128 * q := by
+        clear hdiv haccLen hw0 hw1 chunk acc w0 w1; omega
+      have hj64 : i - 128 * q < 64 := by
+        clear hdiv haccLen hw0 hw1 chunk acc w0 w1; omega
+      simp only [words64GetLsb, hdiv, hmod, List.getD, List.getElem?_append_right (Nat.le_refl _)]
+      simp [hw0, hj64]
+    · have hdiv : i / 64 = acc.length + 1 := by
+        rw [haccLen]; clear hw0 hw1 chunk w0 w1; omega
+      have hmod : i % 64 = i - (128 * q + 64) := by
+        clear hdiv haccLen hw0 hw1 chunk acc w0 w1; omega
+      have hj64 : i - (128 * q + 64) < 64 := by
+        clear hdiv haccLen hw0 hw1 chunk acc w0 w1; omega
+      simp only [words64GetLsb, hdiv, hmod, List.getD,
+        List.getElem?_append_right (Nat.le_succ acc.length)]
+      simp [hw1, hj64, show 64 + (i - (128 * q + 64)) = i - 128 * q by
+        clear hdiv haccLen hw0 hw1 chunk acc w0 w1; omega]
 
 private theorem legalSimdScalar128_goWords_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -474,99 +428,55 @@ private theorem legalSimdScalar128_goWords_wp (target : LegalTarget) (hv : targe
           wp Γ Q X (k res) m) →
         wp Γ Q X (legalSimdScalar128.goWords target on128 t k rx ry acc) m
   | 0, q, hq, rx, ry, acc, k, m, hrxLen, hryLen, haccLen, _, _, hAcc, hk => by
-    have hrxNil : rx = [] := List.eq_nil_of_length_eq_zero (by omega)
-    have hryNil : ry = [] := List.eq_nil_of_length_eq_zero (by omega)
+    have hrxNil : rx = [] := List.eq_nil_of_length_eq_zero hrxLen
+    have hryNil : ry = [] := List.eq_nil_of_length_eq_zero hryLen
     subst hrxNil hryNil
     dsimp only [legalSimdScalar128.goWords]
     apply unpackWords64ToLeaves_wp target hv t ht (words := acc) (off := 0) (v := ofBits t specFull)
     · intro i hi
       rw [Nat.zero_add, toBits_ofBits]
-      exact hAcc i (by omega)
+      have hiq : i < 128 * q := by
+        have hdm := Nat.div_add_mod t.size 128
+        rw [hSize.2, Nat.add_zero] at hdm
+        rw [Nat.add_zero] at hq
+        rw [hq, hdm]; exact hi
+      exact hAcc i hiq
     · intro fres hFres
       exact packLeavesToLegal_wp target t ht fres (ofBits t specFull) hFres hk
   | rem + 1, q, hq, rx, ry, acc, k, m, hrxLen, hryLen, haccLen, hRx, hRy, hAcc, hk => by
     rcases rx with _ | ⟨x0, _ | ⟨x1, rxs⟩⟩
     · simp at hrxLen
-    · simp only [List.length_cons, List.length_nil] at hrxLen; omega
+    · simp only [List.length_cons, List.length_nil, Nat.mul_succ] at hrxLen
+      cases Nat.succ.inj hrxLen
     · rcases ry with _ | ⟨y0, _ | ⟨y1, rys⟩⟩
       · simp at hryLen
-      · simp only [List.length_cons, List.length_nil] at hryLen; omega
+      · simp only [List.length_cons, List.length_nil, Nat.mul_succ] at hryLen
+        cases Nat.succ.inj hryLen
       · dsimp only [legalSimdScalar128.goWords]
-        have hx0 : x0.val = BitVec.extractLsb' 0 64 (BitVec.extractLsb' (128 * q) 128 xBits) := by
-          apply BitVec.eq_of_getLsbD_eq; intro j hj64
-          rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
-          have hw := hRx j (by omega)
-          have hlt128 : j < 128 := by omega
-          simpa [words64GetLsb, Nat.div_eq_of_lt hj64, Nat.mod_eq_of_lt hj64, hj64, hlt128] using hw
-        have hx1 : x1.val = BitVec.extractLsb' 64 64 (BitVec.extractLsb' (128 * q) 128 xBits) := by
-          apply BitVec.eq_of_getLsbD_eq; intro j hj64
-          rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
-          have hw := hRx (64 + j) (by omega)
-          have hdiv : (64 + j) / 64 = 1 := by omega
-          have hmod : (64 + j) % 64 = j := by omega
-          have hlt128 : 64 + j < 128 := by omega
-          simpa [words64GetLsb, hdiv, hmod, hj64, hlt128, Nat.add_assoc] using hw
-        have hy0 : y0.val = BitVec.extractLsb' 0 64 (BitVec.extractLsb' (128 * q) 128 yBits) := by
-          apply BitVec.eq_of_getLsbD_eq; intro j hj64
-          rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
-          have hw := hRy j (by omega)
-          have hlt128 : j < 128 := by omega
-          simpa [words64GetLsb, Nat.div_eq_of_lt hj64, Nat.mod_eq_of_lt hj64, hj64, hlt128] using hw
-        have hy1 : y1.val = BitVec.extractLsb' 64 64 (BitVec.extractLsb' (128 * q) 128 yBits) := by
-          apply BitVec.eq_of_getLsbD_eq; intro j hj64
-          rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_extractLsb']
-          have hw := hRy (64 + j) (by omega)
-          have hdiv : (64 + j) / 64 = 1 := by omega
-          have hmod : (64 + j) % 64 = j := by omega
-          have hlt128 : 64 + j < 128 := by omega
-          simpa [words64GetLsb, hdiv, hmod, hj64, hlt128, Nat.add_assoc] using hw
+        obtain ⟨hx0, hx1, hRx'⟩ := words64_head2_extract128 xBits q rem x0 x1 rxs hRx
+        obtain ⟨hy0, hy1, hRy'⟩ := words64_head2_extract128 yBits q rem y0 y1 rys hRy
         apply words2ToDwords4_wp hx0 hx1; intro a0 a1 a2 a3 ha0 ha1 ha2 ha3
         apply words2ToDwords4_wp hy0 hy1; intro b0 b1 b2 b3 hb0 hb1 hb2 hb3
         apply h128 (u := BitVec.extractLsb' (128 * q) 128 xBits)
           (v := BitVec.extractLsb' (128 * q) 128 yBits) _ m ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3
         intro r0 r1 r2 r3 hr0 hr1 hr2 hr3
         apply dwords4ToWords2_wp hr0 hr1 hr2 hr3; intro w0 w1 hw0 hw1
-        apply legalSimdScalar128_goWords_wp target hv on128 spec128 h128 t ht hSize xBits yBits
-          specFull
-          hChunks rem (q + 1) (by omega) rxs rys (acc ++ [w0, w1]) k m
-          (by simp only [List.length_cons] at hrxLen; omega)
-          (by simp only [List.length_cons] at hryLen; omega)
-          (by simp [haccLen]; omega)
-        · intro i hi
-          have h := hRx (128 + i) (by omega)
-          have hdiv : (128 + i) / 64 = i / 64 + 2 := by omega
-          have hmod : (128 + i) % 64 = i % 64 := by omega
-          simp only [words64GetLsb, hdiv, hmod, List.getD, List.getElem?_cons_succ] at h
-          rwa [show 128 * (q + 1) + i = 128 * q + (128 + i) by omega]
-        · intro i hi
-          have h := hRy (128 + i) (by omega)
-          have hdiv : (128 + i) / 64 = i / 64 + 2 := by omega
-          have hmod : (128 + i) % 64 = i % 64 := by omega
-          simp only [words64GetLsb, hdiv, hmod, List.getD, List.getElem?_cons_succ] at h
-          rwa [show 128 * (q + 1) + i = 128 * q + (128 + i) by omega]
-        · intro i hi
-          by_cases hltOld : i < 128 * q
-          · rw [words64GetLsb_append_left acc [w0, w1] (by rw [haccLen]; omega)]
-            exact hAcc i hltOld
-          · have hChunkEq := hChunks q (by omega) (i - 128 * q) (by omega)
-            rw [show 128 * q + (i - 128 * q) = i by omega] at hChunkEq
-            rw [hChunkEq]
-            by_cases hltMid : i < 128 * q + 64
-            · have hdiv : i / 64 = acc.length := by rw [haccLen]; omega
-              have hmod : i % 64 = i - 128 * q := by omega
-              have hj64 : i - 128 * q < 64 := by omega
-              simp only
-                [words64GetLsb, hdiv, hmod, List.getD, List.getElem?_append_right (Nat.le_refl _)]
-              simp [hw0, hj64]
-            · have hdiv : i / 64 = acc.length + 1 := by rw [haccLen]; omega
-              have hmod : i % 64 = i - (128 * q + 64) := by omega
-              have hj64 : i - (128 * q + 64) < 64 := by omega
-              simp only
-                [words64GetLsb, hdiv, hmod, List.getD,
-                List.getElem?_append_right (by omega : acc.length ≤ acc.length + 1),
-                show acc.length + 1 - acc.length = 1 by omega]
-              simp [hw1, hj64, show 64 + (i - (128 * q + 64)) = i - 128 * q by omega]
-        · exact hk
+        have hq' : (q + 1) + rem = t.size / 128 := by
+          rw [Nat.add_assoc, Nat.add_comm 1 rem, ← Nat.add_assoc]; exact hq
+        have hrxLen' : rxs.length = 2 * rem := by
+          simp only [List.length_cons, Nat.mul_succ] at hrxLen
+          exact Nat.succ.inj (Nat.succ.inj hrxLen)
+        have hryLen' : rys.length = 2 * rem := by
+          simp only [List.length_cons, Nat.mul_succ] at hryLen
+          exact Nat.succ.inj (Nat.succ.inj hryLen)
+        have haccLen' : (acc ++ [w0, w1]).length = 2 * (q + 1) := by
+          rw [List.length_append, haccLen]; rfl
+        have hqLt : q < t.size / 128 := by
+          rw [← hq]; exact Nat.lt_add_of_pos_right (Nat.succ_pos rem)
+        exact legalSimdScalar128_goWords_wp target hv on128 spec128 h128 t ht hSize xBits yBits
+          specFull hChunks rem (q + 1) hq' rxs rys (acc ++ [w0, w1]) k m
+          hrxLen' hryLen' haccLen' hRx' hRy'
+          (words64_append2_chunk128 specFull _ q acc w0 w1 haccLen hw0 hw1 hAcc (hChunks q hqLt)) hk
 
 private theorem legalSimdScalar128_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -615,366 +525,180 @@ private theorem legalSimdScalar128_wp (target : LegalTarget) (hv : target.valid 
   · intro i hi; omega
   · exact hk
 
+private theorem bvLane_extractLsb_128 {w c k : Nat} (hck : c * k = 128) (v : BitVec w)
+    (q r : Nat) (hr : r < k) :
+    bvLane c (k * q + r) v = bvLane c r (BitVec.extractLsb' (128 * q) 128 v) := by
+  have hlt128 : ∀ bit, bit < c → c * r + bit < 128 := fun bit hbit =>
+    calc c * r + bit < c * r + c := Nat.add_lt_add_left hbit _
+      _ = c * (r + 1) := (Nat.mul_succ c r).symm
+      _ ≤ c * k := Nat.mul_le_mul_left c hr
+      _ = 128 := hck
+  have hadd : ∀ bit, 128 * q + (c * r + bit) = c * (k * q + r) + bit := by
+    intro bit; rw [← hck, Nat.mul_add, Nat.mul_assoc, Nat.add_assoc]
+  apply BitVec.eq_of_getLsbD_eq; intro bit hbit
+  rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
+  simp only [hbit, decide_true, Bool.true_and, hlt128 bit hbit, hadd bit]
+
+private theorem mul_add_div_mod {k q r : Nat} (hr : r < k) :
+    (k * q + r) / k = q ∧ (k * q + r) % k = r ∧ r / k = 0 ∧ r % k = r := by
+  have hk : 0 < k := Nat.lt_of_le_of_lt (Nat.zero_le _) hr
+  exact ⟨by rw [Nat.mul_add_div hk, Nat.div_eq_of_lt hr, Nat.add_zero],
+    by rw [Nat.mul_add_mod, Nat.mod_eq_of_lt hr],
+    Nat.div_eq_of_lt hr, Nat.mod_eq_of_lt hr⟩
+
+private theorem chunk128_lane_arith {w c k q j : Nat} (hw : w % 128 = 0)
+    (hc : 0 < c) (hck : c * k = 128) (hq : q < w / 128) (hj : j < 128) :
+    128 * q + j < w ∧ (128 * q + j) / c = k * q + j / c ∧ (128 * q + j) % c = j % c ∧
+      j / c < k ∧ k * q + j / c < w / c ∧ 128 / c = k := by
+  have h128eq : 128 * q = c * (k * q) := by rw [← hck, Nat.mul_assoc]
+  have h1 : 128 * q + j < w := by omega
+  have h2 : (128 * q + j) / c = k * q + j / c := by
+    rw [h128eq, Nat.mul_add_div hc]
+  have h3 : (128 * q + j) % c = j % c := by
+    rw [h128eq, Nat.mul_add_mod]
+  have h4 : j / c < k := (Nat.div_lt_iff_lt_mul hc).mpr (by rw [Nat.mul_comm k c, hck]; exact hj)
+  have hw_eq : w = c * (k * (w / 128)) :=
+    calc w = 128 * (w / 128) := by omega
+      _ = c * (k * (w / 128)) := by rw [← hck, Nat.mul_assoc]
+  have h5 : k * q + j / c < w / c := by
+    have hwc : w / c = k * (w / 128) := by
+      conv => lhs; rw [hw_eq]
+      exact Nat.mul_div_right _ hc
+    rw [hwc]
+    have : k * q + k ≤ k * (w / 128) := by
+      have hq1 : q + 1 ≤ w / 128 := hq
+      calc k * q + k = k * (q + 1) := (Nat.mul_succ k q).symm
+        _ ≤ k * (w / 128) := Nat.mul_le_mul_left k hq1
+    omega
+  have h6 : 128 / c = k := by rw [← hck]; exact Nat.mul_div_right k hc
+  exact ⟨h1, h2, h3, h4, h5, h6⟩
+
+private theorem extractLsb_128_bvOfLanes {w : Nat} (hw : w % 128 = 0)
+    (c k : Nat) (hc : 0 < c) (hck : c * k = 128) {q : Nat} (hq : q < w / 128)
+    (fW f128 : Nat → BitVec c) (hf : ∀ r, r < k → fW (k * q + r) = f128 r)
+    {j : Nat} (hj : j < 128) :
+    (bvOfLanes w c fW).getLsbD (128 * q + j) = (bvOfLanes 128 c f128).getLsbD j := by
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := chunk128_lane_arith hw hc hck hq hj
+  rw [getLsbD_bvOfLanes hc fW h1, getLsbD_bvOfLanes hc f128 hj, h2, h3, h6,
+    ite_eq_left h5, ite_eq_left h4, hf (j / c) h4]
+
 private theorem extractLsb_128_shuffleDwords {w : Nat} (hw : w % 128 = 0)
     (v : BitVec w) (q : Nat) (hq : q < w / 128) (imm : BitVec 8) :
     ∀ j, j < 128 →
       (shuffleDwords v imm).getLsbD (128 * q + j) =
-        (shuffleDwords (BitVec.extractLsb' (128 * q) 128 v) imm).getLsbD j := by
-  intro j hj
-  dsimp only [shuffleDwords]
-  have hLt : 128 * q + j < w := by omega
-  rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-  have hW : w / 32 = 4 * (w / 128) := by omega
-  have hdiv1 : (128 * q + j) / 32 = 4 * q + j / 32 := by omega
-  have hmod1 : (128 * q + j) % 32 = j % 32 := by omega
-  have hc1 : (128 * q + j) / 32 < w / 32 := by omega
-  have hc2 : j / 32 < 128 / 32 := by omega
-  have hInner : (4 * q + j / 32) / 4 = q + (j / 32) / 4 := by omega
-  have hInnerZ : (j / 32) / 4 = 0 := by omega
-  have hMod4 : (4 * q + j / 32) % 4 = (j / 32) % 4 := by omega
-  rw [hdiv1] at hc1
-  simp only [hc1, hc2, ↓reduceIte, hdiv1, hmod1, hInner, hInnerZ, hMod4, Nat.add_zero]
-  rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
-  have hj32 : j % 32 < 32 := Nat.mod_lt _ (by omega)
-  have hm4 : imm.toNat >>> (2 * ((j / 32) % 4)) % 4 < 4 := Nat.mod_lt _ (by omega)
-  have hlt128 : 32 * (0 + imm.toNat >>> (2 * ((j / 32) % 4)) % 4) + j % 32 < 128 := by omega
-  simp only [hj32, decide_true, Bool.true_and, hlt128]
-  congr 1
-  generalize imm.toNat >>> (2 * ((j / 32) % 4)) % 4 = laneIdx at *
-  omega
+        (shuffleDwords (BitVec.extractLsb' (128 * q) 128 v) imm).getLsbD j := fun _ hj =>
+  extractLsb_128_bvOfLanes hw 32 4 (by decide) rfl hq _ _ (fun r hr => by
+    obtain ⟨hd, hm, hd0, hm0⟩ := mul_add_div_mod (q := q) hr
+    simp only [hd, hm, hd0, hm0, Nat.mul_zero, Nat.zero_add]
+    exact bvLane_extractLsb_128 rfl v q _ (Nat.mod_lt _ (by decide))) hj
 
 private theorem extractLsb_128_blendWords {w : Nat} (hw : w % 128 = 0)
     (a b : BitVec w) (q : Nat) (hq : q < w / 128) (imm : BitVec 8) :
     ∀ j, j < 128 →
       (blendWords a b imm).getLsbD (128 * q + j) =
         (blendWords (BitVec.extractLsb' (128 * q) 128 a) (BitVec.extractLsb' (128 * q) 128 b)
-          imm).getLsbD j := by
-  intro j hj
-  dsimp only [blendWords]
-  have hLt : 128 * q + j < w := by omega
-  rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-  have hdiv1 : (128 * q + j) / 16 = 8 * q + j / 16 := by omega
-  have hmod1 : (128 * q + j) % 16 = j % 16 := by omega
-  have hc1 : (128 * q + j) / 16 < w / 16 := by omega
-  have hc2 : j / 16 < 128 / 16 := by omega
-  have hMod8 : (8 * q + j / 16) % 8 = (j / 16) % 8 := by omega
-  rw [hdiv1] at hc1
-  simp only [hc1, hc2, ↓reduceIte, hdiv1, hmod1, hMod8]
-  have hj16 : j % 16 < 16 := Nat.mod_lt _ (by omega)
-  have hlt128 : 16 * (j / 16) + j % 16 < 128 := by omega
-  cases imm.getLsbD (j / 16 % 8) <;>
-    simp only [Bool.false_eq_true, ↓reduceIte] <;>
-    rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb'] <;>
-    simp [hj16, hlt128, show 128 * q + (16 * (j / 16) + j % 16) = 16 * (8 * q + j / 16) + j % 16 by
-      omega]
+          imm).getLsbD j := fun _ hj =>
+  extractLsb_128_bvOfLanes hw 16 8 (by decide) rfl hq _ _ (fun r hr => by
+    obtain ⟨_, hm, _, hm0⟩ := mul_add_div_mod (q := q) hr
+    simp only [hm, hm0]
+    cases imm.getLsbD r <;> simp only [Bool.false_eq_true, ↓reduceIte] <;>
+      exact bvLane_extractLsb_128 rfl _ q r hr) hj
 
 private theorem extractLsb_128_alignBytes {w : Nat} (hw : w % 128 = 0)
     (hi lo : BitVec w) (q : Nat) (hq : q < w / 128) (imm : BitVec 8) :
     ∀ j, j < 128 →
       (alignBytes hi lo imm).getLsbD (128 * q + j) =
         (alignBytes (BitVec.extractLsb' (128 * q) 128 hi) (BitVec.extractLsb' (128 * q) 128 lo)
-          imm).getLsbD j := by
-  intro j hj
-  dsimp only [alignBytes]
-  have hLt : 128 * q + j < w := by omega
-  rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-  have hdiv1 : (128 * q + j) / 8 = 16 * q + j / 8 := by omega
-  have hmod1 : (128 * q + j) % 8 = j % 8 := by omega
-  have hc1 : (128 * q + j) / 8 < w / 8 := by omega
-  have hc2 : j / 8 < 128 / 8 := by omega
-  have hMod16 : (16 * q + j / 8) % 16 = (j / 8) % 16 := by omega
-  have hDiv16 : (16 * q + j / 8) / 16 = q + (j / 8) / 16 := by omega
-  have hDivZ : (j / 8) / 16 = 0 := by omega
-  rw [hdiv1] at hc1
-  simp only [hc1, hc2, ↓reduceIte, hdiv1, hmod1, hMod16, hDiv16, hDivZ, Nat.add_zero]
-  by_cases h16 : j / 8 % 16 + imm.toNat < 16
-  · simp only [h16, ↓reduceIte]
-    rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
-    have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-    have hlt128 : 8 * (0 + (j / 8 % 16 + imm.toNat)) + j % 8 < 128 := by omega
-    simp only [Nat.zero_add] at hlt128 ⊢
-    simp [hj8, hlt128, show 128 * q + (8 * (j / 8 % 16 + imm.toNat) + j % 8) =
-      8 * (16 * q + (j / 8 % 16 + imm.toNat)) + j % 8 by omega]
-  · by_cases h32 : j / 8 % 16 + imm.toNat < 32
-    · simp only [h16, h32, ↓reduceIte]
-      rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
-      have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-      have hlt128 : 8 * (0 + (j / 8 % 16 + imm.toNat) - 16) + j % 8 < 128 := by omega
-      simp only [Nat.zero_add] at hlt128 ⊢
-      simp [hj8, hlt128, show 128 * q + (8 * (j / 8 % 16 + imm.toNat - 16) + j % 8) =
-        8 * (16 * q + (j / 8 % 16 + imm.toNat) - 16) + j % 8 by omega]
-    · simp [h16, h32]
+          imm).getLsbD j := fun _ hj =>
+  extractLsb_128_bvOfLanes hw 8 16 (by decide) rfl hq _ _ (fun r hr => by
+    obtain ⟨hd, hm, hd0, hm0⟩ := mul_add_div_mod (q := q) hr
+    simp only [hd, hm, hd0, hm0, Nat.mul_zero, Nat.zero_add]
+    by_cases h16 : r + imm.toNat < 16
+    · simp only [h16, ↓reduceIte]; exact bvLane_extractLsb_128 rfl lo q _ h16
+    · by_cases h32 : r + imm.toNat < 32
+      · have hsub : 16 * q + (r + imm.toNat) - 16 = 16 * q + (r + imm.toNat - 16) := by
+          generalize imm.toNat = im at h16 h32 ⊢; clear hi lo imm hq hj hd hm hd0 hm0; omega
+        have hlt : r + imm.toNat - 16 < 16 := by
+          generalize imm.toNat = im at h16 h32 ⊢; clear hsub hi lo imm hq hj hd hm hd0 hm0; omega
+        simp only [h16, h32, ↓reduceIte, hsub]
+        exact bvLane_extractLsb_128 (c := 8) (k := 16) rfl hi q _ hlt
+      · simp only [h16, h32, ↓reduceIte]) hj
 
 private theorem extractLsb_128_shuffleBytes {w : Nat} (hw : w % 128 = 0)
     (a m : BitVec w) (q : Nat) (hq : q < w / 128) :
     ∀ j, j < 128 →
       (shuffleBytes a m).getLsbD (128 * q + j) =
         (shuffleBytes (BitVec.extractLsb' (128 * q) 128 a)
-          (BitVec.extractLsb' (128 * q) 128 m)).getLsbD j := by
-  intro j hj
-  dsimp only [shuffleBytes]
-  have hLt : 128 * q + j < w := by omega
-  rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-  have hdiv1 : (128 * q + j) / 8 = 16 * q + j / 8 := by omega
-  have hmod1 : (128 * q + j) % 8 = j % 8 := by omega
-  have hc1 : (128 * q + j) / 8 < w / 8 := by omega
-  have hc2 : j / 8 < 128 / 8 := by omega
-  have hDiv16 : (16 * q + j / 8) / 16 = q := by omega
-  have hDivZ : (j / 8) / 16 = 0 := by omega
-  rw [hdiv1] at hc1
-  simp only [hc1, hc2, ↓reduceIte, hdiv1, hmod1, hDiv16, hDivZ, Nat.mul_zero, Nat.zero_add]
-  have hIdxEq :
-    bvLane 8 (16 * q + j / 8) m = bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m) := by
-    apply BitVec.eq_of_getLsbD_eq; intro bit hbit8
-    rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
-    have hlt128 : 8 * (j / 8) + bit < 128 := by omega
-    simp [hbit8, hlt128, show 128 * q + (8 * (j / 8) + bit) = 8 * (16 * q + j / 8) + bit by omega]
-  rw [hIdxEq]
-  cases hmsb : (bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m)).msb
-  · simp only [Bool.false_eq_true, ↓reduceIte]
-    rw [getLsbD_bvLane, getLsbD_bvLane, BitVec.getLsbD_extractLsb']
-    have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-    have hm16 : (bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m)).toNat % 16 < 16 :=
-      Nat.mod_lt _ (by omega)
-    have hlt128 :
-      8 * ((bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m)).toNat % 16) + j % 8 < 128 := by
-      omega
-    simp [hj8, hlt128,
-      show 128 * q +
-      (8 * ((bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m)).toNat % 16) + j % 8) =
-      8 * (16 * q + (bvLane 8 (j / 8) (BitVec.extractLsb' (128 * q) 128 m)).toNat % 16) + j % 8 by
-        omega]
-  · simp
-
-private theorem simdPair_split_shuffleDwords (a b : Ty) (ha : a.size ≠ 0 ∧ a.size % 128 = 0)
-    (hb : b.size ≠ 0 ∧ b.size % 128 = 0) (x : Val (.pair a b)) (imm : BitVec 8) :
-    ofBits (.pair a b) (shuffleDwords (toBits (.pair a b) x) imm) =
-      (ofBits a (shuffleDwords (toBits a x.1) imm),
-       ofBits b (shuffleDwords (toBits b x.2) imm)) := by
-  dsimp only [ofBits]
-  congr 1
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    dsimp only [shuffleDwords]
-    have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : j / 32 < (a.pair b).size / 32 := by simp [Ty.size]; omega
-    have hc2 : j / 32 < a.size / 32 := by omega
-    have hSelLt : 4 * (j / 32 / 4) + imm.toNat >>> (2 * (j / 32 % 4)) % 4 < a.size / 32 := by
-      have : j / 32 / 4 < a.size / 128 := by omega
-      have : imm.toNat >>> (2 * (j / 32 % 4)) % 4 < 4 := Nat.mod_lt _ (by omega)
-      omega
-    simp only [hc1, hc2, ↓reduceIte]
-    rw [getLsbD_bvLane, getLsbD_bvLane]
-    have hj32 : j % 32 < 32 := Nat.mod_lt _ (by omega)
-    have hBitLt :
-      32 * (4 * (j / 32 / 4) + imm.toNat >>> (2 * (j / 32 % 4)) % 4) + j % 32 < a.size := by omega
-    simp [hj32, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    dsimp only [shuffleDwords]
-    have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : (a.size + j) / 32 < (a.pair b).size / 32 := by simp [Ty.size]; omega
-    have hc2 : j / 32 < b.size / 32 := by omega
-    have hdiv : (a.size + j) / 32 = a.size / 32 + j / 32 := by omega
-    have hmod : (a.size + j) % 32 = j % 32 := by omega
-    have hKa : (a.size / 32 + j / 32) / 4 = a.size / 128 + (j / 32) / 4 := by omega
-    have hMod4 : (a.size / 32 + j / 32) % 4 = (j / 32) % 4 := by omega
-    rw [hdiv] at hc1
-    simp only [hc1, hc2, ↓reduceIte, hdiv, hmod, hKa, hMod4]
-    rw [getLsbD_bvLane, getLsbD_bvLane]
-    have hj32 : j % 32 < 32 := Nat.mod_lt _ (by omega)
-    have hm4 : imm.toNat >>> (2 * (j / 32 % 4)) % 4 < 4 := Nat.mod_lt _ (by omega)
-    have hNotLt :
-      ¬(32 * (4 * (a.size / 128 + j / 32 / 4) + imm.toNat >>> (2 * (j / 32 % 4)) % 4) + j % 32 <
-      a.size) := by omega
-    simp only [hj32, decide_true, Bool.true_and, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append,
-      hNotLt, ↓reduceIte]
-    congr 1
-    generalize imm.toNat >>> (2 * (j / 32 % 4)) % 4 = laneIdx at *
-    omega
-
-private theorem simdPair_split_blendWords (a b : Ty) (ha : a.size ≠ 0 ∧ a.size % 128 = 0)
-    (hb : b.size ≠ 0 ∧ b.size % 128 = 0) (x y : Val (.pair a b)) (imm : BitVec 8) :
-    ofBits (.pair a b) (blendWords (toBits (.pair a b) x) (toBits (.pair a b) y) imm) =
-      (ofBits a (blendWords (toBits a x.1) (toBits a y.1) imm),
-       ofBits b (blendWords (toBits b x.2) (toBits b y.2) imm)) := by
-  dsimp only [ofBits]
-  congr 1
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    dsimp only [blendWords]
-    have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : j / 16 < (a.pair b).size / 16 := by simp [Ty.size]; omega
-    have hc2 : j / 16 < a.size / 16 := by omega
-    simp only [hc1, hc2, ↓reduceIte]
-    have hj16 : j % 16 < 16 := Nat.mod_lt _ (by omega)
-    have hBitLt : 16 * (j / 16) + j % 16 < a.size := by omega
-    cases imm.getLsbD (j / 16 % 8) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte] <;>
-      rw [getLsbD_bvLane, getLsbD_bvLane] <;>
-      simp [hj16, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    dsimp only [blendWords]
-    have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : (a.size + j) / 16 < (a.pair b).size / 16 := by simp [Ty.size]; omega
-    have hc2 : j / 16 < b.size / 16 := by omega
-    have hdiv : (a.size + j) / 16 = a.size / 16 + j / 16 := by omega
-    have hmod : (a.size + j) % 16 = j % 16 := by omega
-    have hMod8 : (a.size / 16 + j / 16) % 8 = (j / 16) % 8 := by omega
-    rw [hdiv] at hc1
-    simp only [hc1, hc2, ↓reduceIte, hdiv, hmod, hMod8]
-    have hj16 : j % 16 < 16 := Nat.mod_lt _ (by omega)
-    have hNotLt : ¬(16 * (a.size / 16 + j / 16) + j % 16 < a.size) := by omega
-    cases imm.getLsbD (j / 16 % 8) <;>
-      simp only [Bool.false_eq_true, ↓reduceIte] <;>
-      rw [getLsbD_bvLane, getLsbD_bvLane] <;>
-      simp [hj16, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hNotLt,
-        show 16 * (a.size / 16 + j / 16) + j % 16 - a.size = 16 * (j / 16) + j % 16 by omega]
-
-private theorem simdPair_split_alignBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.size % 128 = 0)
-    (hb : b.size ≠ 0 ∧ b.size % 128 = 0) (hi lo : Val (.pair a b)) (imm : BitVec 8) :
-    ofBits (.pair a b) (alignBytes (toBits (.pair a b) hi) (toBits (.pair a b) lo) imm) =
-      (ofBits a (alignBytes (toBits a hi.1) (toBits a lo.1) imm),
-       ofBits b (alignBytes (toBits b hi.2) (toBits b lo.2) imm)) := by
-  dsimp only [ofBits]
-  congr 1
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    dsimp only [alignBytes]
-    have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : j / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
-    have hc2 : j / 8 < a.size / 8 := by omega
-    simp only [hc1, hc2, ↓reduceIte]
-    have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-    by_cases h16 : j / 8 % 16 + imm.toNat < 16
-    · simp only [h16, ↓reduceIte]
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hBitLt : 8 * (16 * (j / 8 / 16) + (j / 8 % 16 + imm.toNat)) + j % 8 < a.size := by omega
-      simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-    · by_cases h32 : j / 8 % 16 + imm.toNat < 32
-      · simp only [h16, h32, ↓reduceIte]
-        rw [getLsbD_bvLane, getLsbD_bvLane]
-        have hBitLt : 8 * (16 * (j / 8 / 16) + (j / 8 % 16 + imm.toNat) - 16) + j % 8 < a.size := by
-          omega
-        simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-      · simp [h16, h32]
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    dsimp only [alignBytes]
-    have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : (a.size + j) / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
-    have hc2 : j / 8 < b.size / 8 := by omega
-    have hdiv : (a.size + j) / 8 = a.size / 8 + j / 8 := by omega
-    have hmod : (a.size + j) % 8 = j % 8 := by omega
-    have hMod16 : (a.size / 8 + j / 8) % 16 = (j / 8) % 16 := by omega
-    have hDiv16 : (a.size / 8 + j / 8) / 16 = a.size / 128 + (j / 8) / 16 := by omega
-    rw [hdiv] at hc1
-    simp only [hc1, hc2, ↓reduceIte, hdiv, hmod, hMod16, hDiv16]
-    have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-    by_cases h16 : j / 8 % 16 + imm.toNat < 16
-    · simp only [h16, ↓reduceIte]
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hNotLt :
-        ¬(8 * (16 * (a.size / 128 + j / 8 / 16) + (j / 8 % 16 + imm.toNat)) + j % 8 < a.size) := by
-        omega
-      simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hNotLt,
-        show 8 * (16 * (a.size / 128 + j / 8 / 16) + (j / 8 % 16 + imm.toNat)) + j % 8 - a.size =
-          8 * (16 * (j / 8 / 16) + (j / 8 % 16 + imm.toNat)) + j % 8 by omega]
-    · by_cases h32 : j / 8 % 16 + imm.toNat < 32
-      · simp only [h16, h32, ↓reduceIte]
-        rw [getLsbD_bvLane, getLsbD_bvLane]
-        have hNotLt :
-          ¬(8 * (16 * (a.size / 128 + j / 8 / 16) + (j / 8 % 16 + imm.toNat) - 16) + j % 8 <
-          a.size) := by omega
-        simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hNotLt,
-          show 8 * (16 * (a.size / 128 + j / 8 / 16) + (j / 8 % 16 + imm.toNat) - 16) + j % 8 -
-            a.size =
-            8 * (16 * (j / 8 / 16) + (j / 8 % 16 + imm.toNat) - 16) + j % 8 by omega]
-      · simp [h16, h32]
-
-private theorem simdPair_split_shuffleBytes (a b : Ty) (ha : a.size ≠ 0 ∧ a.size % 128 = 0)
-    (hb : b.size ≠ 0 ∧ b.size % 128 = 0) (x m : Val (.pair a b)) :
-    ofBits (.pair a b) (shuffleBytes (toBits (.pair a b) x) (toBits (.pair a b) m)) =
-      (ofBits a (shuffleBytes (toBits a x.1) (toBits a m.1)),
-       ofBits b (shuffleBytes (toBits b x.2) (toBits b m.2))) := by
-  dsimp only [ofBits]
-  congr 1
-  · congr 1
-    apply BitVec.eq_of_getLsbD_eq; intro j hj
-    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
-    dsimp only [shuffleBytes]
-    have hLt : j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : j / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
-    have hc2 : j / 8 < a.size / 8 := by omega
-    simp only [hc1, hc2, ↓reduceIte]
-    have hIdxEq : bvLane 8 (j / 8) (toBits (a.pair b) m) = bvLane 8 (j / 8) (toBits a m.1) := by
-      apply BitVec.eq_of_getLsbD_eq; intro bit hbit8
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hBitLt : 8 * (j / 8) + bit < a.size := by omega
-      simp [hbit8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-    rw [hIdxEq]
-    cases (bvLane 8 (j / 8) (toBits a m.1)).msb
+          (BitVec.extractLsb' (128 * q) 128 m)).getLsbD j := fun _ hj =>
+  extractLsb_128_bvOfLanes hw 8 16 (by decide) rfl hq _ _ (fun r hr => by
+    obtain ⟨hd, _, hd0, _⟩ := mul_add_div_mod (q := q) hr
+    dsimp only
+    rw [bvLane_extractLsb_128 (c := 8) (k := 16) rfl m q r hr, hd, hd0, Nat.mul_zero, Nat.zero_add]
+    cases (bvLane 8 r (BitVec.extractLsb' (128 * q) 128 m)).msb
     · simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-      have hm16 : (bvLane 8 (j / 8) (toBits a m.1)).toNat % 16 < 16 := Nat.mod_lt _ (by omega)
-      have hBitLt :
-        8 * (16 * (j / 8 / 16) + (bvLane 8 (j / 8) (toBits a m.1)).toNat % 16) + j % 8 < a.size :=
-        by
-        have : j / 8 / 16 < a.size / 128 := by omega
-        omega
-      simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hBitLt]
-    · simp
+      exact bvLane_extractLsb_128 (c := 8) (k := 16) rfl a q _ (Nat.mod_lt _ (by decide))
+    · rfl) hj
+
+private theorem extractLsb_128_toBits_pair_fst (a b : Ty) (ha : a.size % 128 = 0)
+    (x : Val (.pair a b)) {q : Nat} (hq : q < a.size / 128) :
+    BitVec.extractLsb' (128 * q) 128 (toBits (.pair a b) x) =
+      BitVec.extractLsb' (128 * q) 128 (toBits a x.1) := by
+  have hlt : ∀ i, i < 128 → 128 * q + i < a.size := by clear x; omega
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hi, hlt i hi]
+
+private theorem extractLsb_128_toBits_pair_snd (a b : Ty) (ha : a.size % 128 = 0)
+    (x : Val (.pair a b)) (q : Nat) :
+    BitVec.extractLsb' (128 * (a.size / 128 + q)) 128 (toBits (.pair a b) x) =
+      BitVec.extractLsb' (128 * q) 128 (toBits b x.2) := by
+  have hge : ∀ i, ¬(128 * (a.size / 128 + q) + i < a.size) := by clear x; omega
+  have hsub : ∀ i, 128 * (a.size / 128 + q) + i - a.size = 128 * q + i := by clear x; omega
+  apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp [toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hi, hge i, hsub i]
+
+private theorem simdPair_split_of_chunk128
+    (bvOp : {w : Nat} → BitVec w → BitVec w → BitVec w)
+    (hExt : ∀ {w : Nat} (_hw : w % 128 = 0) (u v : BitVec w) (q : Nat) (_hq : q < w / 128)
+      (j : Nat) (_hj : j < 128),
+      (bvOp u v).getLsbD (128 * q + j) =
+        (bvOp (BitVec.extractLsb' (128 * q) 128 u)
+          (BitVec.extractLsb' (128 * q) 128 v)).getLsbD j)
+    (a b : Ty) (ha : a.size ≠ 0 ∧ a.size % 128 = 0) (hb : b.size ≠ 0 ∧ b.size % 128 = 0)
+    (x y : Val (.pair a b)) :
+    ofBits (.pair a b) (bvOp (toBits (.pair a b) x) (toBits (.pair a b) y)) =
+      (ofBits a (bvOp (toBits a x.1) (toBits a y.1)),
+       ofBits b (bvOp (toBits b x.2) (toBits b y.2))) := by
+  have habMod : (a.pair b).size % 128 = 0 := by
+    dsimp only [Ty.size]; clear bvOp hExt x y; omega
+  dsimp only [ofBits]
+  congr 1
+  · congr 1
+    apply BitVec.eq_of_getLsbD_eq; intro j hj
+    rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and, Nat.zero_add]
+    have hqA : j / 128 < a.size / 128 := by clear bvOp hExt x y habMod; omega
+    have hqAB : j / 128 < (a.pair b).size / 128 := by
+      dsimp only [Ty.size]; clear bvOp hExt x y habMod; omega
+    have hjMod : j % 128 < 128 := Nat.mod_lt j (by decide)
+    conv => lhs; rw [← Nat.div_add_mod j 128]
+    rw [hExt habMod _ _ (j / 128) hqAB (j % 128) hjMod,
+      extractLsb_128_toBits_pair_fst a b ha.2 x hqA,
+      extractLsb_128_toBits_pair_fst a b ha.2 y hqA,
+      ← hExt ha.2 _ _ (j / 128) hqA (j % 128) hjMod, Nat.div_add_mod]
   · congr 1
     apply BitVec.eq_of_getLsbD_eq; intro j hj
     rw [BitVec.getLsbD_extractLsb']; simp only [hj, decide_true, Bool.true_and]
-    dsimp only [shuffleBytes]
-    have hLt : a.size + j < (a.pair b).size := by simp [Ty.size]; omega
-    rw [getLsbD_bvOfLanes (by omega) _ hLt, getLsbD_bvOfLanes (by omega) _ hj]
-    have hc1 : (a.size + j) / 8 < (a.pair b).size / 8 := by simp [Ty.size]; omega
-    have hc2 : j / 8 < b.size / 8 := by omega
-    have hdiv : (a.size + j) / 8 = a.size / 8 + j / 8 := by omega
-    have hmod : (a.size + j) % 8 = j % 8 := by omega
-    have hDiv16 : (a.size / 8 + j / 8) / 16 = a.size / 128 + (j / 8) / 16 := by omega
-    rw [hdiv] at hc1
-    simp only [hc1, hc2, ↓reduceIte, hdiv, hmod, hDiv16]
-    have hIdxEq :
-      bvLane 8 (a.size / 8 + j / 8) (toBits (a.pair b) m) = bvLane 8 (j / 8) (toBits b m.2) := by
-      apply BitVec.eq_of_getLsbD_eq; intro bit hbit8
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hNotLt : ¬(8 * (a.size / 8 + j / 8) + bit < a.size) := by omega
-      simp [hbit8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hNotLt,
-        show 8 * (a.size / 8 + j / 8) + bit - a.size = 8 * (j / 8) + bit by omega]
-    rw [hIdxEq]
-    cases (bvLane 8 (j / 8) (toBits b m.2)).msb
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-      rw [getLsbD_bvLane, getLsbD_bvLane]
-      have hj8 : j % 8 < 8 := Nat.mod_lt _ (by omega)
-      have hm16 : (bvLane 8 (j / 8) (toBits b m.2)).toNat % 16 < 16 := Nat.mod_lt _ (by omega)
-      have hNotLt :
-        ¬(8 * (16 * (a.size / 128 + j / 8 / 16) + (bvLane 8 (j / 8) (toBits b m.2)).toNat % 16) + j
-        % 8 < a.size) := by omega
-      simp [hj8, toBits, BitVec.getLsbD_cast, BitVec.getLsbD_append, hNotLt,
-        show 8 * (16 * (a.size / 128 + j / 8 / 16) + (bvLane 8 (j / 8) (toBits b m.2)).toNat % 16) +
-          j % 8 - a.size =
-          8 * (16 * (j / 8 / 16) + (bvLane 8 (j / 8) (toBits b m.2)).toNat % 16) + j % 8 by omega]
-    · simp
+    have hqB : j / 128 < b.size / 128 := by clear bvOp hExt x y habMod; omega
+    have hqAB : a.size / 128 + j / 128 < (a.pair b).size / 128 := by
+      dsimp only [Ty.size]; clear bvOp hExt x y habMod; omega
+    have hjMod : j % 128 < 128 := Nat.mod_lt j (by decide)
+    have hAdd : a.size + j = 128 * (a.size / 128 + j / 128) + j % 128 := by
+      clear bvOp hExt x y habMod hqB hqAB hjMod; omega
+    rw [hAdd, hExt habMod _ _ (a.size / 128 + j / 128) hqAB (j % 128) hjMod,
+      extractLsb_128_toBits_pair_snd a b ha.2 x (j / 128),
+      extractLsb_128_toBits_pair_snd a b ha.2 y (j / 128),
+      ← hExt hb.2 _ _ (j / 128) hqB (j % 128) hjMod, Nat.div_add_mod]
 
-theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
     ∀ (t : Ty), target.supportsTy t = true →
     ∀ (xs : Tup (Arg Val) (target.legalTys t)) (x : Val t),
@@ -1022,7 +746,8 @@ theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
         by_cases hPack : target.keepsPacked (.pair a b) = true
         · simp only [hPack, ↓reduceDIte]
           by_cases hVec : target.vecIntOpSupported (.shufd (.pair a b) imm) (.pair a b) false = true
-          · simp only [hVec, ↓reduceIte, wp, Op.wp, op1, vals]
+          · simp only [hVec, ↓reduceIte]
+            dsimp only [wp, Op.wp, op1, vals]
             rw [OpCode.wp_shufd]
             simp only [hok, ↓reduceIte]
             have hx' : (packedToTup hPack xs).fst.val = x := by
@@ -1062,7 +787,9 @@ theorem legalShufd_wp (target : LegalTarget) (hv : target.valid = true)
             intro rb hRb; simp only [hbOk, ↓reduceIte] at hRb
             apply hk
             apply valsTup_tupToSplit_encode target hPackF
-            rw [simdPair_split_shuffleDwords a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x imm]
+            rw [simdPair_split_of_chunk128 (fun u _ => shuffleDwords u imm)
+              (fun hw u _ q hq j hj => extractLsb_128_shuffleDwords hw u q hq imm j hj)
+              a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x x]
             rw [valsTup_tupAppend, hRa, hRb]
           · simp only [hSplit128, Bool.false_eq_true, ↓reduceIte]
             exact legalSimdScalar128_wp target hv _ (fun u _ => shuffleDwords u imm) hOn128
@@ -1099,11 +826,6 @@ private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true
       j (_hj : j < 128),
       (bvOp u v).getLsbD (128 * q + j) =
         (bvOp (BitVec.extractLsb' (128 * q) 128 u) (BitVec.extractLsb' (128 * q) 128 v)).getLsbD j)
-    (hSplit : ∀ a b, a.size ≠ 0 ∧ a.size % 128 = 0 → b.size ≠ 0 ∧ b.size % 128 = 0 →
-      ∀ (x y : Val (.pair a b)),
-      ofBits (.pair a b) (bvOp (toBits (.pair a b) x) (toBits (.pair a b) y)) =
-        (ofBits a (bvOp (toBits a x.1) (toBits a y.1)),
-         ofBits b (bvOp (toBits b x.2) (toBits b y.2))))
     (legalFn : (t : Ty) → Tup (Arg Val) (target.legalTys t) → Tup (Arg Val) (target.legalTys t) →
       (Tup (Arg Val) (target.legalTys t) → Expr Val Cont rs) → Expr Val Cont rs)
     (hlegal_pair : ∀ a b xs ys k,
@@ -1161,7 +883,8 @@ private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true
         by_cases hPack : target.keepsPacked (.pair a b) = true
         · simp only [hPack, ↓reduceDIte]
           by_cases hVec : target.vecIntOpSupported (mkCode (.pair a b)) (.pair a b) false = true
-          · simp only [hVec, ↓reduceIte, wp, Op.wp, op2, vals]
+          · simp only [hVec, ↓reduceIte]
+            dsimp only [wp, Op.wp, op2, vals]
             rw [hwp]
             simp only [hok, ↓reduceIte]
             have hx' : (packedToTup hPack xs).fst.val = x := by
@@ -1203,15 +926,17 @@ private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true
               simpa [tupSplit_tupAppend] using (congrArg Prod.fst hSplitYs).symm
             have hyb : valsTup (tupSplit (splitToTup hPackF ys)).2 = encodeVal target b y.2 := by
               simpa [tupSplit_tupAppend] using (congrArg Prod.snd hSplitYs).symm
-            apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt hSplit legalFn
+            apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt legalFn
               hlegal_pair hlegal_base a hSupPair.1 _ _ x.1 y.1 hxa hya
             intro ra hRa; simp only [haOk, ↓reduceIte] at hRa
-            apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt hSplit legalFn
+            apply legalSimdBin_wp target hv mkCode bvOp hwp scalar128 hOn128 hExt legalFn
               hlegal_pair hlegal_base b hSupPair.2 _ _ x.2 y.2 hxb hyb
             intro rb hRb; simp only [hbOk, ↓reduceIte] at hRb
             apply hk
             apply valsTup_tupToSplit_encode target hPackF
-            rw [hSplit a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y, valsTup_tupAppend, hRa, hRb]
+            rw [simdPair_split_of_chunk128 bvOp
+              (fun hw u v q hq j hj => hExt hw u v q hq j hj)
+              a b ⟨haNe, haMod⟩ ⟨hbNe, hbMod⟩ x y, valsTup_tupAppend, hRa, hRb]
           · simp only [hSplit128, Bool.false_eq_true, ↓reduceIte]
             exact legalSimdScalar128_wp target hv _ bvOp hOn128 (.pair a b) ht ⟨hNe, hMod⟩
               xs ys x y hx hy _
@@ -1233,7 +958,7 @@ private theorem legalSimdBin_wp (target : LegalTarget) (hv : target.valid = true
         rw [hlegal_pair]
         simp only [hokf, Bool.not_false, ↓reduceIte]; exact hk xs hx
 
-theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
     ∀ (t : Ty), target.supportsTy t = true →
     ∀ (xs ys : Tup (Arg Val) (target.legalTys t)) (x y : Val t),
@@ -1249,12 +974,11 @@ theorem legalBlendw_wp (target : LegalTarget) (hv : target.valid = true)
     (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
       scalarBlendw128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
     (fun hw u v q hq j hj => extractLsb_128_blendWords hw u v q hq imm j hj)
-    (fun a b ha hb x y => simdPair_split_blendWords a b ha hb x y imm)
     (legalBlendw target imm) (fun _ _ _ _ _ => rfl)
     (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
          | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 
-theorem legalAlignr_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalAlignr_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} (imm : BitVec 8) :
     ∀ (t : Ty), target.supportsTy t = true →
     ∀ (xs ys : Tup (Arg Val) (target.legalTys t)) (x y : Val t),
@@ -1270,12 +994,11 @@ theorem legalAlignr_wp (target : LegalTarget) (hv : target.valid = true)
     (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
       scalarAlignr128_wp imm ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
     (fun hw u v q hq j hj => extractLsb_128_alignBytes hw u v q hq imm j hj)
-    (fun a b ha hb x y => simdPair_split_alignBytes a b ha hb x y imm)
     (legalAlignr target imm) (fun _ _ _ _ _ => rfl)
     (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
          | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 
-theorem legalShufb_wp (target : LegalTarget) (hv : target.valid = true)
+public theorem legalShufb_wp (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} :
     ∀ (t : Ty), target.supportsTy t = true →
     ∀ (xs ys : Tup (Arg Val) (target.legalTys t)) (x y : Val t),
@@ -1291,7 +1014,7 @@ theorem legalShufb_wp (target : LegalTarget) (hv : target.valid = true)
     (fun _ _ ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc =>
       scalarShufb128_wp ha0 ha1 ha2 ha3 hb0 hb1 hb2 hb3 hc)
     (fun hw u v q hq j hj => extractLsb_128_shuffleBytes hw u v q hq j hj)
-    simdPair_split_shuffleBytes (legalShufb target) (fun _ _ _ _ _ => rfl)
+    (legalShufb target) (fun _ _ _ _ _ => rfl)
     (fun | .bool | .bits _ | .float _ => fun _ _ _ _ => rfl
          | .pair a b => fun h _ _ _ => absurd rfl (h a b))
 

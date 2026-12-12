@@ -27,7 +27,7 @@ theorem directScalarTy_spec {lt : LegalTarget} {t : Ty}
   cases t with
   | bool => rfl
   | bits n =>
-    unfold isDirectScalarTy at h
+    dsimp only [isDirectScalarTy] at h
     simp only [Bool.and_eq_true, beq_iff_eq] at h
     simp [LegalTarget.legalTys, h.2]
   | float _ => rfl
@@ -52,7 +52,7 @@ theorem directScalarTy_sig_map_spec {lt : LegalTarget} :
 theorem directBits_parts {lt : LegalTarget} {n : Nat}
     (h : isDirectScalarTy lt (.bits n) = true) :
     0 < n ∧ n ∈ lt.bitWidths ∧ lt.widenWidth n = n := by
-  unfold isDirectScalarTy at h
+  dsimp only [isDirectScalarTy] at h
   simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h
   exact ⟨h.1.1, h.1.2, h.2⟩
 
@@ -87,8 +87,8 @@ private theorem encodeImm_heq {lt : LegalTarget} {V : Ty → Type} {t : Ty}
   | float _ => exact HEq.rfl
   | pair a b =>
     have hp := keepsPacked_of_legalTys_pair ht
-    unfold encodeImm
-    simp only [hp, ↓reduceDIte, tupToPacked]
+    dsimp only [encodeImm]
+    rw [dite_eq_left hp]; dsimp only [tupToPacked]
     exact cast_heq _ _
 
 private theorem tupAppend_heq {α : Type} {f : α → Type} :
@@ -897,11 +897,13 @@ theorem legalOp_bitcast_direct_heq (lt : LegalTarget) {V : Ty → Type} {L : Lis
       cases u with
       | pair _ _ => cases hu_sc
       | bool | bits _ | float _ =>
-        simp only [isDirectScalarTy, Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]
-          at ht_sc hu_sc
+        try dsimp only [isDirectScalarTy] at ht_sc
+        try dsimp only [isDirectScalarTy] at hu_sc
+        try simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at ht_sc
+        try simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hu_sc
         first
         | exact absurd rfl hne
-        | (dsimp only [legalOp]; simp [eq_false hne, LegalTarget.isLegalTy, ht_sc, hu_sc])
+        | (dsimp only [legalOp, LegalTarget.isLegalTy]; simp [eq_false hne, ht_sc, hu_sc])
   rw [hBody]
   refine expr_let_gen_heq hrs rfl rfl HEq.rfl
     (single_tup_heq rfl (tup1_cast_heq ht ha')) fun xs₁ xs₂ hxs => ?_
