@@ -118,7 +118,7 @@ theorem typedStoreLang_wp_of_slot
 
 /-! ## 2. Scalar Expression Simulation (`evalValueLang_wp`) -/
 
-private abbrev ValEvalWp
+abbrev ValEvalWp
     (fn : Function) (N0 : Nat)
     (rLocs : SpecMap LocalName (Option (Value BasicProv)))
     (pre : List (StackFrame (BasicMem X86_64)))
@@ -139,326 +139,224 @@ private abbrev ValEvalWp
         (Thread.evalValueLang
           { stack := pre ++ [fr], state := st, unwind_payloads := up } env e).run sh
 
-private theorem evalValueLang_const_wp
+private theorem evalValueLang_typed_wp
     {fn : Function} {N0 : Nat}
     {rLocs : SpecMap LocalName (Option (Value BasicProv))}
     (pre : List (StackFrame (BasicMem X86_64)))
     (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
     (up : List (ThinPointer BasicProv))
     (env : GlobalEnv (BasicMem X86_64))
-    {fuel : Nat} {c : Constant} {cty eTy : Ty} {tv : TypedValue}
-    (hinfer : inferCoreExprTy fn (fuel + 1) (.Constant c cty) = some eTy)
-    (heval : regEvalVal fn rLocs (.Constant c cty) = some tv) :
-    tv.ty = eTy ∧ ValEvalWp fn N0 rLocs pre fr st up env (.Constant c cty) tv.val tv.ty := by
-  cases c with
-  | Int i =>
-      cases cty with
-      | Int it =>
-          dsimp only [inferCoreExprTy, regEvalVal] at hinfer heval
-          cases hof : STy.ofTy (.Int it) <;> rw [hof] at hinfer
-          · cases hinfer
-          · obtain ⟨hsz, _⟩ := sty_ofTy_int_inv hof
-            cases hrep : it.canRepresent i <;> rw [hrep] at hinfer heval
-            · cases heval
-            · cases hinfer; cases heval
-              refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_int hsz hrep, fun hPost => ?_⟩⟩
-              rw [evalValueLang_constant_eq]
-              exact hPost _ rfl rfl rfl
-      | _ => exact nomatch hinfer
-  | Bool b =>
-      cases cty with
-      | Bool =>
-          dsimp only [inferCoreExprTy, regEvalVal] at hinfer heval
-          cases hinfer; cases heval
-          refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
-          rw [evalValueLang_constant_eq]
-          exact hPost _ rfl rfl rfl
-      | _ => exact nomatch hinfer
-  | PointerWithoutProvenance addr =>
-      cases cty with
-      | Ptr pt =>
-          dsimp only [inferCoreExprTy, regEvalVal] at hinfer heval
-          cases hcond : (pt == .Raw .None &&
-              SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8)) <;>
-            rw [hcond] at hinfer heval
-          · cases heval
-          · cases hinfer; cases heval
-            rw [Bool.and_eq_true] at hcond
-            refine ⟨rfl, fun _ =>
-              ⟨ScalarExprValWf.of_ptr_eq (ptrType_beq_raw_none hcond.1) rfl hcond.2,
-                fun hPost => ?_⟩⟩
-            rw [evalValueLang_constant_eq]
-            exact hPost _ rfl rfl rfl
-      | _ => exact nomatch hinfer
-  | _ => exact nomatch hinfer
-
-private theorem evalValueLang_unOp_wp
-    {fn : Function} {N0 : Nat}
-    {rLocs : SpecMap LocalName (Option (Value BasicProv))}
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv))
-    (env : GlobalEnv (BasicMem X86_64))
-    {fuel : Nat} {uop : UnOp} {arg : ValueExpr} {eTy : Ty} {tv : TypedValue}
-    (ihArg : ∀ (aTy : Ty) (atv : TypedValue),
-      inferCoreExprTy fn fuel arg = some aTy →
-      regEvalVal fn rLocs arg = some atv →
-      atv.ty = aTy ∧ ValEvalWp fn N0 rLocs pre fr st up env arg atv.val atv.ty)
-    (hinfer : inferCoreExprTy fn (fuel + 1) (.UnOp uop arg) = some eTy)
-    (heval : regEvalVal fn rLocs (.UnOp uop arg) = some tv) :
-    tv.ty = eTy ∧ ValEvalWp fn N0 rLocs pre fr st up env (.UnOp uop arg) tv.val tv.ty := by
-  cases uop with
-  | Int iop =>
-      cases iop with
-      | Neg =>
-          dsimp only [inferCoreExprTy, regEvalVal, Bind.bind, Option.bind] at hinfer heval
-          cases hia : inferCoreExprTy fn fuel arg <;> rw [hia] at hinfer
-          · cases hinfer
-          · rename_i argTy
-            cases argTy with
-            | Int it =>
-                cases hinfer
-                cases hea : regEvalVal fn rLocs arg <;> rw [hea] at heval
-                · cases heval
-                · rename_i atv
-                  obtain ⟨haty, hargFn⟩ := ihArg (.Int it) atv hia hea
-                  rcases atv with ⟨aval, aty⟩
-                  dsimp only at haty; subst haty
-                  cases aval with
-                  | Int av =>
-                      cases heval
-                      refine ⟨rfl, fun {sh} hsim => ?_⟩
-                      obtain ⟨⟨hsz, _⟩, hwpA⟩ := hargFn hsim
-                      obtain ⟨hrepNeg, hunOp⟩ := evalUnOpLang_intNeg_eq env av hsz
-                      refine ⟨ScalarExprValWf.of_int hsz hrepNeg, fun hPost => ?_⟩
-                      rw [evalValueLang_unOp_eq]
-                      apply LangDirectWp.bind
-                      refine hwpA fun sh1 hm1 ha1 hi1 => ?_
-                      rw [exceptT_bind_ok _ hunOp]
-                      exact hPost sh1 hm1 ha1 hi1
-                  | _ => exact nomatch heval
-            | _ => exact nomatch hinfer
-      | _ => exact nomatch hinfer
-  | Cast cop =>
-      cases cop with
-      | Transmute dstTy =>
-          cases dstTy with
-          | Int dst =>
-              dsimp only [inferCoreExprTy, regEvalVal, Bind.bind, Option.bind] at hinfer heval
-              cases hia : inferCoreExprTy fn fuel arg <;> rw [hia] at hinfer
-              · cases hinfer
-              · rename_i argTy
-                cases argTy with
-                | Bool =>
-                    cases hdst1 : (dst.size.raw == 1) <;> rw [hdst1] at hinfer heval
-                    · cases hinfer
-                    · cases hinfer
-                      cases hea : regEvalVal fn rLocs arg <;> rw [hea] at heval
-                      · cases heval
-                      · rename_i atv
-                        obtain ⟨haty, hargFn⟩ := ihArg .Bool atv hia hea
-                        rcases atv with ⟨aval, aty⟩
-                        dsimp only at haty; subst haty
-                        cases aval with
-                        | Bool b =>
-                            cases heval
-                            have hsz1 : dst.size.raw = 1 := beq_iff_eq.mp hdst1
-                            obtain ⟨hrepD, htrEq⟩ :=
-                              evalUnOpLang_transmute_bool_1byte env b dst hsz1
-                            refine ⟨rfl, fun {sh} hsim => ?_⟩
-                            obtain ⟨_, hwpA⟩ := hargFn hsim
-                            refine ⟨ScalarExprValWf.of_int (Or.inl hsz1) hrepD, fun hPost => ?_⟩
-                            rw [evalValueLang_unOp_eq]
-                            apply LangDirectWp.bind
-                            refine hwpA fun sh1 hm1 ha1 hi1 => ?_
-                            rw [exceptT_bind_ok _ htrEq]
-                            exact hPost sh1 hm1 ha1 hi1
-                        | _ => exact nomatch heval
-                | _ => exact nomatch hinfer
-          | _ => exact nomatch hinfer
-      | _ => exact nomatch hinfer
-  | _ => exact nomatch hinfer
-
-private theorem evalValueLang_binOp_int_wp
-    {fn : Function} {N0 : Nat}
-    {rLocs : SpecMap LocalName (Option (Value BasicProv))}
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv))
-    (env : GlobalEnv (BasicMem X86_64))
-    {fuel : Nat} {iop : IntBinOp} {lhs rhs : ValueExpr} {eTy : Ty} {tv : TypedValue}
-    (ihBoth : ∀ (e : ValueExpr) (t : Ty) (ev : TypedValue),
-      inferCoreExprTy fn fuel e = some t →
-      regEvalVal fn rLocs e = some ev →
-      ev.ty = t ∧ ValEvalWp fn N0 rLocs pre fr st up env e ev.val ev.ty)
-    (hinfer : inferCoreExprTy fn (fuel + 1) (.BinOp (.Int iop) lhs rhs) = some eTy)
-    (heval : regEvalVal fn rLocs (.BinOp (.Int iop) lhs rhs) = some tv) :
-    tv.ty = eTy ∧
-    ValEvalWp fn N0 rLocs pre fr st up env (.BinOp (.Int iop) lhs rhs) tv.val tv.ty := by
-  dsimp only [inferCoreExprTy, regEvalVal, Bind.bind, Option.bind] at hinfer heval
-  cases hil : inferCoreExprTy fn fuel lhs <;> rw [hil] at hinfer
-  · cases hinfer
-  · rename_i lty
-    cases lty with
-    | Int it1 =>
-        cases hir : inferCoreExprTy fn fuel rhs <;> rw [hir] at hinfer
-        · cases hinfer
-        · rename_i rty
-          cases rty with
-          | Int it2 =>
-              dsimp only at hinfer
-              cases hguard : (it2 == it1 && coreIntBinOpAllowed iop it1) <;>
-                rw [hguard] at hinfer
-              · cases hinfer
-              · cases hinfer
-                rw [Bool.and_eq_true] at hguard
-                cases hel : regEvalVal fn rLocs lhs <;> rw [hel] at heval
-                · cases heval
-                · rename_i ltv
-                  cases her : regEvalVal fn rLocs rhs <;> rw [her] at heval
-                  · cases heval
-                  · rename_i rtv
-                    obtain ⟨hlty, hlFn⟩ := ihBoth lhs (.Int it1) ltv hil hel
-                    obtain ⟨hrty, hrFn⟩ := ihBoth rhs (.Int it2) rtv hir her
-                    rcases ltv with ⟨lval, lty'⟩
-                    rcases rtv with ⟨rval, rty'⟩
-                    dsimp only at hlty hrty; subst hlty hrty
-                    cases lval with
-                    | Int l =>
-                        cases rval with
-                        | Int r =>
-                            dsimp only at heval
-                            rw [hguard.1] at heval
-                            cases hp : evalPureIntBinOp iop it1 l r <;> rw [hp] at heval
-                            · cases heval
-                            · cases heval
-                              refine ⟨rfl, fun {sh} hsim => ?_⟩
-                              obtain ⟨⟨hsz1, _⟩, hwpL⟩ := hlFn hsim
-                              obtain ⟨hrepRes, hbinEq⟩ :=
-                                evalBinOpLang_int_eq env (rty := .Int it2) hsz1 hguard.2 hp
-                              refine ⟨ScalarExprValWf.of_int hsz1 hrepRes, fun hPost => ?_⟩
-                              rw [evalValueLang_binOp_eq]
-                              apply LangDirectWp.bind
-                              refine hwpL fun sh1 hm1 ha1 hi1 => ?_
-                              obtain ⟨_, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
-                              apply LangDirectWp.bind
-                              refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                              rw [exceptT_bind_ok _ hbinEq]
-                              exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
-                        | _ => exact nomatch heval
-                    | _ => exact nomatch heval
-          | _ => exact nomatch hinfer
-    | _ => exact nomatch hinfer
-
-private theorem evalValueLang_rel_wp
-    {fn : Function} {N0 : Nat}
-    {rLocs : SpecMap LocalName (Option (Value BasicProv))}
-    (pre : List (StackFrame (BasicMem X86_64)))
-    (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
-    (up : List (ThinPointer BasicProv))
-    (env : GlobalEnv (BasicMem X86_64))
-    {fuel : Nat} {rop : RelOp} {lhs rhs : ValueExpr} {eTy : Ty} {tv : TypedValue}
-    (ihBoth : ∀ (e : ValueExpr) (t : Ty) (ev : TypedValue),
-      inferCoreExprTy fn fuel e = some t →
-      regEvalVal fn rLocs e = some ev →
-      ev.ty = t ∧ ValEvalWp fn N0 rLocs pre fr st up env e ev.val ev.ty)
-    (hinfer : inferCoreExprTy fn (fuel + 1) (.BinOp (.Rel rop) lhs rhs) = some eTy)
-    (heval : regEvalVal fn rLocs (.BinOp (.Rel rop) lhs rhs) = some tv) :
-    tv.ty = eTy ∧
-    ValEvalWp fn N0 rLocs pre fr st up env (.BinOp (.Rel rop) lhs rhs) tv.val tv.ty := by
-  dsimp only [inferCoreExprTy, regEvalVal, Bind.bind, Option.bind] at hinfer heval
-  cases hnotCmp : (rop == .Cmp) <;> rw [hnotCmp] at hinfer
-  · cases hil : inferCoreExprTy fn fuel lhs <;> rw [hil] at hinfer
-    · cases hinfer
-    · rename_i lty
-      cases hir : inferCoreExprTy fn fuel rhs <;> rw [hir] at hinfer
-      · cases hinfer
-      · rename_i rty
-        cases hel : regEvalVal fn rLocs lhs <;> rw [hel] at heval
+    (hfunc : fr.func = fn)
+    {fuel : Nat} {e : ValueExpr} {eTy : Ty}
+    (ht : CoreExprTyped fn fuel e eTy) :
+    ∀ {tv : TypedValue},
+      regEvalVal fn rLocs e = some tv →
+      tv.ty = eTy ∧
+      ValEvalWp fn N0 rLocs pre fr st up env e tv.val tv.ty := by
+  induction ht with
+  | @constInt _ i it hsz hrep =>
+      intro tv heval
+      rw [regEvalVal_const_int hrep] at heval; injection heval with htv; subst htv
+      refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_int hsz hrep, fun hPost => ?_⟩⟩
+      rw [evalValueLang_constant_eq]; exact hPost _ rfl rfl rfl
+  | constBool b =>
+      intro tv heval; injection heval with htv; subst htv
+      refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
+      rw [evalValueLang_constant_eq]; exact hPost _ rfl rfl rfl
+  | @constPtr _ addr hinb =>
+      intro tv heval
+      have hraw : (PtrType.Raw .None == PtrType.Raw .None) = true := rfl
+      dsimp only [regEvalVal] at heval; rw [hraw, hinb] at heval
+      injection heval with htv; subst htv
+      refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_ptr rfl hinb, fun hPost => ?_⟩⟩
+      rw [evalValueLang_constant_eq]; exact hPost _ rfl rfl rfl
+  | unitTuple =>
+      intro tv heval
+      dsimp only [regEvalVal] at heval; rw [ty_beq_unit] at heval
+      injection heval with htv; subst htv
+      refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_unit, fun hPost => ?_⟩⟩
+      rw [evalValueLang_tuple_nil_eq]; exact hPost _ rfl rfl rfl
+  | @loadLocal _ nm eTy hty =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      rw [hty] at heval
+      cases hloc : rLocs.get nm <;> rw [hloc] at heval
+      · cases heval
+      · rename_i optV; cases optV with
+        | none => cases heval
+        | some v =>
+            injection heval with htv; subst htv
+            refine ⟨rfl, fun {sh} hsim => ?_⟩
+            obtain ⟨ty', sz, al, k, hk, hty', hlay, _, hfGet, hlive, _, _, _, hlen, hdec, hok⟩ :=
+              hsim.slots nm (some v) hloc
+            rw [hty] at hty'; cases hty'
+            have hrt := hsim.hScalar nm eTy hty
+            have hvOk := hok v rfl
+            refine ⟨ScalarExprValWf.of_scalarValOk hrt hvOk, fun hPost => ?_⟩
+            rw [evalValueLang_load_eq,
+              exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre fr st up env
+                (hfunc.symm ▸ hty) hfGet)]
+            unfold GlobalEnv.placeLoadLang
+            simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+            apply LangDirectWp.bind
+            exact typedLoadLang_wp_of_slot env hk hrt hlay hlive hlen
+              (align_one_isAligned _) hdec hvOk (fun _ => hPost _ rfl rfl rfl)
+  | @intNeg _ arg it _ ih =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      cases hea : regEvalVal fn rLocs arg <;> rw [hea] at heval
+      · cases heval
+      · rename_i atv
+        obtain ⟨haty, hargFn⟩ := ih hea
+        rcases atv with ⟨aval, aty⟩; dsimp only at haty; subst haty
+        cases aval with
+        | Int av =>
+            injection heval with htv; subst htv
+            refine ⟨rfl, fun {sh} hsim => ?_⟩
+            obtain ⟨⟨hsz, _⟩, hwpA⟩ := hargFn hsim
+            obtain ⟨hrepNeg, hunOp⟩ := evalUnOpLang_intNeg_eq env av hsz
+            refine ⟨ScalarExprValWf.of_int hsz hrepNeg, fun hPost => ?_⟩
+            rw [evalValueLang_unOp_eq]
+            apply LangDirectWp.bind
+            refine hwpA fun sh1 hm1 ha1 hi1 => ?_
+            rw [exceptT_bind_ok _ hunOp]; exact hPost sh1 hm1 ha1 hi1
+        | _ => exact nomatch heval
+  | @transmuteBool _ arg dst hsz1 _ ih =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      cases hea : regEvalVal fn rLocs arg <;> rw [hea] at heval
+      · cases heval
+      · rename_i atv
+        obtain ⟨haty, hargFn⟩ := ih hea
+        rcases atv with ⟨aval, aty⟩; dsimp only at haty; subst haty
+        cases aval with
+        | Bool b =>
+            have hdst1 : (dst.size.raw == 1) = true := beq_iff_eq.mpr hsz1
+            rw [hdst1] at heval; injection heval with htv; subst htv
+            obtain ⟨hrepD, htrEq⟩ := evalUnOpLang_transmute_bool_1byte env b dst hsz1
+            refine ⟨rfl, fun {sh} hsim => ?_⟩
+            obtain ⟨_, hwpA⟩ := hargFn hsim
+            refine ⟨ScalarExprValWf.of_int (Or.inl hsz1) hrepD, fun hPost => ?_⟩
+            rw [evalValueLang_unOp_eq]
+            apply LangDirectWp.bind
+            refine hwpA fun sh1 hm1 ha1 hi1 => ?_
+            rw [exceptT_bind_ok _ htrEq]; exact hPost sh1 hm1 ha1 hi1
+        | _ => exact nomatch heval
+  | @binInt _ iop lhs rhs it halw _ _ ihl ihr =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      cases hel : regEvalVal fn rLocs lhs <;> rw [hel] at heval
+      · cases heval
+      · rename_i ltv
+        cases her : regEvalVal fn rLocs rhs <;> rw [her] at heval
         · cases heval
-        · rename_i ltv
-          cases her : regEvalVal fn rLocs rhs <;> rw [her] at heval
-          · cases heval
-          · rename_i rtv
-            obtain ⟨hlty, hlFn⟩ := ihBoth lhs lty ltv hil hel
-            obtain ⟨hrty, hrFn⟩ := ihBoth rhs rty rtv hir her
-            rcases ltv with ⟨lval, lty'⟩
-            rcases rtv with ⟨rval, rty'⟩
-            dsimp only at hlty hrty; subst hlty hrty
-            cases lty' with
-            | Int it1 =>
-                cases rty' with
-                | Int it2 =>
-                    dsimp only [Bool.false_eq_true, ↓reduceIte] at hinfer heval
-                    cases heqIt : (it2 == it1) <;> rw [heqIt] at hinfer
-                    · cases hinfer
-                    · cases hinfer
-                      cases lval with
-                      | Int l =>
-                          cases rval with
-                          | Int r =>
-                              dsimp only [Bind.bind, Option.bind] at heval
-                              rw [heqIt] at heval
-                              obtain ⟨b, hp, hrelEq⟩ :=
-                                evalBinOpLang_rel_int_eq env it1 (.Int it2) l r hnotCmp
-                              rw [hp] at heval
-                              cases heval
-                              refine ⟨rfl, fun {sh} hsim =>
-                                ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
-                              obtain ⟨_, hwpL⟩ := hlFn hsim
-                              rw [evalValueLang_binOp_eq]
-                              apply LangDirectWp.bind
-                              refine hwpL fun sh1 hm1 ha1 hi1 => ?_
-                              obtain ⟨_, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
-                              apply LangDirectWp.bind
-                              refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                              rw [exceptT_bind_ok _ hrelEq]
-                              exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
-                          | _ => exact nomatch heval
-                      | _ => exact nomatch heval
-                | _ => exact nomatch hinfer
-            | Ptr pt1 =>
-                cases rty' with
-                | Ptr pt2 =>
-                    dsimp only [Bool.false_eq_true, ↓reduceIte] at hinfer heval
-                    cases hpCond : (pt1 == .Raw .None && pt2 == .Raw .None) <;>
-                      rw [hpCond] at hinfer
-                    · cases hinfer
-                    · cases hinfer
-                      cases lval with
-                      | Ptr lp =>
-                          cases rval with
-                          | Ptr rp =>
-                              dsimp only [Bind.bind, Option.bind] at heval
-                              cases hpCond2 :
-                                ((pt1 == .Raw .None && pt2 == .Raw .None) &&
-                                  lp.metadata.isNone && rp.metadata.isNone) <;>
-                                rw [hpCond2] at heval
-                              · cases heval
-                              · cases hp : evalPureRelOp rop
-                                    lp.thin_pointer.addr rp.thin_pointer.addr <;>
-                                  rw [hp] at heval
-                                · cases heval
-                                · rename_i b; cases heval
-                                  refine ⟨rfl, fun {sh} hsim =>
-                                    ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
-                                  obtain ⟨⟨_, hlm, _⟩, hwpL⟩ := hlFn hsim
-                                  rw [evalValueLang_binOp_eq]
-                                  apply LangDirectWp.bind
-                                  refine hwpL fun sh1 hm1 ha1 hi1 => ?_
-                                  obtain ⟨⟨_, hrm, _⟩, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
-                                  apply LangDirectWp.bind
-                                  refine hwpR fun sh2 hm2 ha2 hi2 => ?_
-                                  obtain ⟨b', hp', hrelEq⟩ :=
-                                    evalBinOpLang_rel_ptr_eq env pt1 (.Ptr pt2) hnotCmp hlm hrm
-                                  rw [hp] at hp'; injection hp' with hbEq; subst hbEq
-                                  rw [exceptT_bind_ok _ hrelEq]
-                                  exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
-                          | _ => exact nomatch heval
-                      | _ => exact nomatch heval
-                | _ => exact nomatch hinfer
-            | _ => exact nomatch hinfer
-  · cases hinfer
+        · rename_i rtv
+          obtain ⟨hlty, hlFn⟩ := ihl hel
+          obtain ⟨hrty, hrFn⟩ := ihr her
+          rcases ltv with ⟨lval, lty'⟩; rcases rtv with ⟨rval, rty'⟩
+          dsimp only at hlty hrty; subst hlty hrty
+          cases lval with
+          | Int l =>
+              cases rval with
+              | Int r =>
+                  dsimp only at heval
+                  rw [(intType_beq_iff it it).mpr rfl] at heval
+                  simp only [↓reduceIte] at heval
+                  cases hp : evalPureIntBinOp iop it l r <;> rw [hp] at heval
+                  · cases heval
+                  · injection heval with htv; subst htv
+                    refine ⟨rfl, fun {sh} hsim => ?_⟩
+                    obtain ⟨⟨hsz1, _⟩, hwpL⟩ := hlFn hsim
+                    obtain ⟨hrepRes, hbinEq⟩ :=
+                      evalBinOpLang_int_eq env (rty := .Int it) hsz1 halw hp
+                    refine ⟨ScalarExprValWf.of_int hsz1 hrepRes, fun hPost => ?_⟩
+                    rw [evalValueLang_binOp_eq]
+                    apply LangDirectWp.bind
+                    refine hwpL fun sh1 hm1 ha1 hi1 => ?_
+                    obtain ⟨_, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
+                    apply LangDirectWp.bind
+                    refine hwpR fun sh2 hm2 ha2 hi2 => ?_
+                    rw [exceptT_bind_ok _ hbinEq]
+                    exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
+              | _ => exact nomatch heval
+          | _ => exact nomatch heval
+  | @binRelInt _ rop lhs rhs it hnotCmp _ _ ihl ihr =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      cases hel : regEvalVal fn rLocs lhs <;> rw [hel] at heval
+      · cases heval
+      · rename_i ltv
+        cases her : regEvalVal fn rLocs rhs <;> rw [her] at heval
+        · cases heval
+        · rename_i rtv
+          obtain ⟨hlty, hlFn⟩ := ihl hel
+          obtain ⟨hrty, hrFn⟩ := ihr her
+          rcases ltv with ⟨lval, lty'⟩; rcases rtv with ⟨rval, rty'⟩
+          dsimp only at hlty hrty; subst hlty hrty
+          cases lval with
+          | Int l =>
+              cases rval with
+              | Int r =>
+                  dsimp only at heval
+                  rw [(intType_beq_iff it it).mpr rfl] at heval
+                  obtain ⟨b, hp, hrelEq⟩ := evalBinOpLang_rel_int_eq env it (.Int it) l r hnotCmp
+                  rw [hp] at heval; injection heval with htv; subst htv
+                  refine ⟨rfl, fun {sh} hsim =>
+                    ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
+                  obtain ⟨_, hwpL⟩ := hlFn hsim
+                  rw [evalValueLang_binOp_eq]
+                  apply LangDirectWp.bind
+                  refine hwpL fun sh1 hm1 ha1 hi1 => ?_
+                  obtain ⟨_, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
+                  apply LangDirectWp.bind
+                  refine hwpR fun sh2 hm2 ha2 hi2 => ?_
+                  rw [exceptT_bind_ok _ hrelEq]
+                  exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
+              | _ => exact nomatch heval
+          | _ => exact nomatch heval
+  | @binRelPtr _ rop lhs rhs hnotCmp _ _ ihl ihr =>
+      intro tv heval
+      dsimp only [regEvalVal, Bind.bind, Option.bind] at heval
+      cases hel : regEvalVal fn rLocs lhs <;> rw [hel] at heval
+      · cases heval
+      · rename_i ltv
+        cases her : regEvalVal fn rLocs rhs <;> rw [her] at heval
+        · cases heval
+        · rename_i rtv
+          obtain ⟨hlty, hlFn⟩ := ihl hel
+          obtain ⟨hrty, hrFn⟩ := ihr her
+          rcases ltv with ⟨lval, lty'⟩; rcases rtv with ⟨rval, rty'⟩
+          dsimp only at hlty hrty; subst hlty hrty
+          cases lval with
+          | Ptr lp =>
+              cases rval with
+              | Ptr rp =>
+                  dsimp only at heval
+                  cases hpCond2 :
+                    ((PtrType.Raw .None == .Raw .None && PtrType.Raw .None == .Raw .None) &&
+                      lp.metadata.isNone && rp.metadata.isNone) <;> rw [hpCond2] at heval
+                  · cases heval
+                  · cases hp : evalPureRelOp rop lp.thin_pointer.addr rp.thin_pointer.addr <;>
+                      rw [hp] at heval
+                    · cases heval
+                    · rename_i b; injection heval with htv; subst htv
+                      refine ⟨rfl, fun {sh} hsim =>
+                        ⟨ScalarExprValWf.of_bool b, fun hPost => ?_⟩⟩
+                      obtain ⟨⟨_, hlm, _⟩, hwpL⟩ := hlFn hsim
+                      rw [evalValueLang_binOp_eq]
+                      apply LangDirectWp.bind
+                      refine hwpL fun sh1 hm1 ha1 hi1 => ?_
+                      obtain ⟨⟨_, hrm, _⟩, hwpR⟩ := hrFn (hm1.symm ▸ hsim)
+                      apply LangDirectWp.bind
+                      refine hwpR fun sh2 hm2 ha2 hi2 => ?_
+                      obtain ⟨b', hp', hrelEq⟩ :=
+                        evalBinOpLang_rel_ptr_eq env (.Raw .None) (.Ptr (.Raw .None))
+                          hnotCmp hlm hrm
+                      rw [hp] at hp'; injection hp' with hbEq; subst hbEq
+                      rw [exceptT_bind_ok _ hrelEq]
+                      exact hPost sh2 (hm2.trans hm1) (ha2.trans ha1) (hi2.trans hi1)
+              | _ => exact nomatch heval
+          | _ => exact nomatch heval
 
 theorem evalValueLang_wp
     {fn : Function} {N0 : Nat}
@@ -467,87 +365,13 @@ theorem evalValueLang_wp
     (fr : StackFrame (BasicMem X86_64)) (st : ThreadState)
     (up : List (ThinPointer BasicProv))
     (env : GlobalEnv (BasicMem X86_64))
-    (hfunc : fr.func = fn) :
-    ∀ (fuel : Nat) (e : ValueExpr) (eTy : Ty) (tv : TypedValue),
-      inferCoreExprTy fn fuel e = some eTy →
-      regEvalVal fn rLocs e = some tv →
-      tv.ty = eTy ∧
-      (∀ {sh : SharedMem (BasicMem X86_64)},
-        LocalSlotSim fn N0 rLocs fr.locals sh.mem.memory →
-        ScalarExprValWf tv.ty tv.val ∧
-        ∀ {Post : ((Value BasicProv × Ty) × Thread (BasicMem X86_64)) →
-            SharedMem (BasicMem X86_64) → Prop}
-          {Amr : Prop},
-          (∀ sh1,
-            sh1.mem.memory = sh.mem.memory →
-            sh1.mem.active_accesses = sh.mem.active_accesses →
-            sh1.intptrcast = sh.intptrcast →
-            Post ((tv.val, tv.ty),
-              { stack := pre ++ [fr], state := st, unwind_payloads := up }) sh1) →
-          LangDirectWp Post Amr
-            (Thread.evalValueLang
-              { stack := pre ++ [fr], state := st, unwind_payloads := up } env e).run
-            sh) := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ _ h _; exact nomatch h
-  | succ fuel ih =>
-      intro e eTy tv hinfer heval
-      cases e with
-      | Constant c cty =>
-          exact evalValueLang_const_wp pre fr st up env hinfer heval
-      | Tuple es tty =>
-          cases es with
-          | nil =>
-              dsimp only [inferCoreExprTy, regEvalVal] at hinfer heval
-              cases hu : (tty == MiniRust.unitTy) <;> rw [hu] at hinfer heval
-              · cases heval
-              · cases hinfer; cases heval
-                have htty : eTy = MiniRust.unitTy := (ty_beq_unit_iff eTy).mp hu
-                subst htty
-                refine ⟨rfl, fun _ => ⟨ScalarExprValWf.of_unit, fun hPost => ?_⟩⟩
-                rw [evalValueLang_tuple_nil_eq]
-                exact hPost _ rfl rfl rfl
-          | cons _ _ => exact nomatch hinfer
-      | Load pe =>
-          cases pe with
-          | Local nm =>
-              dsimp only [inferCoreExprTy, regEvalVal, Bind.bind, Option.bind] at hinfer heval
-              rw [hinfer] at heval
-              cases hloc : rLocs.get nm <;> rw [hloc] at heval
-              · cases heval
-              · rename_i optV
-                cases optV with
-                | none => cases heval
-                | some v =>
-                    cases heval
-                    refine ⟨rfl, fun {sh} hsim => ?_⟩
-                    obtain ⟨ty', sz, al, k, hk, hty', hlay, _, hfGet,
-                            hlive, _, _, _, hlen, hdec, hok⟩ := hsim.slots nm (some v) hloc
-                    rw [hinfer] at hty'; cases hty'
-                    have hrt := hsim.hScalar nm eTy hinfer
-                    have hvOk := hok v rfl
-                    refine ⟨ScalarExprValWf.of_scalarValOk hrt hvOk, fun hPost => ?_⟩
-                    rw [evalValueLang_load_eq,
-                      exceptT_bind_ok _ (evalPlaceLang_local_snoc_eq pre fr st up env
-                        (hfunc.symm ▸ hinfer) hfGet)]
-                    unfold GlobalEnv.placeLoadLang
-                    simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-                    apply LangDirectWp.bind
-                    exact typedLoadLang_wp_of_slot env hk hrt hlay hlive hlen
-                      (align_one_isAligned _) hdec hvOk
-                      (fun _ => hPost _ rfl rfl rfl)
-          | _ => exact nomatch hinfer
-      | UnOp uop arg =>
-          exact evalValueLang_unOp_wp pre fr st up env (fun aTy atv => ih arg aTy atv) hinfer heval
-      | BinOp bop lhs rhs =>
-          cases bop with
-          | Int iop =>
-              exact evalValueLang_binOp_int_wp pre fr st up env ih hinfer heval
-          | Rel rop =>
-              exact evalValueLang_rel_wp pre fr st up env ih hinfer heval
-          | _ => exact nomatch hinfer
-      | _ => exact nomatch hinfer
+    (hfunc : fr.func = fn)
+    (fuel : Nat) (e : ValueExpr) (eTy : Ty) (tv : TypedValue)
+    (hinfer : inferCoreExprTy fn fuel e = some eTy)
+    (heval : regEvalVal fn rLocs e = some tv) :
+    tv.ty = eTy ∧
+    ValEvalWp fn N0 rLocs pre fr st up env e tv.val tv.ty :=
+  evalValueLang_typed_wp pre fr st up env hfunc (CoreExprTyped.of_infer hinfer) heval
 
 /-! ## 3. Statement Simulation (`storageDeadLang_wp`, `evalStatementLang_wp`) -/
 

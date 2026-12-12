@@ -57,6 +57,13 @@ def commitStepOutcome (env : GlobalEnv (BasicMem X86_64))
     stdout := env.stdout
     stderr := env.stderr }
 
+/-- Shorthand applying `commitStepOutcome` to an `(outcome, shared1, pool1)` triple on `m`. -/
+def mkPostMachine (m : Machine (BasicMem X86_64))
+    (res : (Thread (BasicMem X86_64) ⊕ PendingStep (BasicMem X86_64)) ×
+      SharedMem (BasicMem X86_64) × SchedulerPool (BasicMem X86_64)) :
+    Machine (BasicMem X86_64) :=
+  commitStepOutcome m.toGlobalEnv res.1 res.2.1 res.2.2
+
 /-- Pending continuation emitted by `expandNonAtomic` after yielding on a positive-size
 non-atomic load or store: releases access token `tok` and resumes `tr`. -/
 def mkEndAccessStep (tok : AccessId) (tr : PendingStep (BasicMem X86_64)) :
@@ -69,18 +76,31 @@ public section
 
 /-! ## 1. `ITree`, `OptionT`, `ExceptT`, `liftM`, and `NdResultMWp` Stepping Laws -/
 
-theorem itree_bind_optionT_liftM_ret {E : EffectSig} {α β : Type} (a : α)
+@[scoped grind =] theorem itree_bind_optionT_liftM_ret {E : EffectSig} {α β : Type} (a : α)
     (f : Option α → ITree E (Option β)) :
     ITree.bind (liftM (m := ITree E) (n := OptionT (ITree E)) (ITree.ret a) : ITree E (Option α))
       f = f (some a) := rfl
 
-theorem exceptT_pure_bind {E : EffectSig} {ε α β : Type} (a : α)
+@[scoped grind =] theorem exceptT_pure_bind {E : EffectSig} {ε α β : Type} (a : α)
     (f : α → ExceptT ε (ITree E) β) :
     (pure a >>= f : ExceptT ε (ITree E) β).run = (f a).run := rfl
 
-theorem exceptT_bind_run {E : EffectSig} {ε α β : Type}
+@[scoped grind =] theorem exceptT_bind_run {E : EffectSig} {ε α β : Type}
     (m : ExceptT ε (ITree E) α) (f : α → ExceptT ε (ITree E) β) :
     (m >>= f).run = ITree.bind m.run (ExceptT.bindCont f) := rfl
+
+@[scoped grind =] theorem expectSize_sized (sz : Size) (al : Align) (msg : String) :
+    (LayoutStrategy.Sized sz al).expectSize msg = .ret sz := rfl
+
+@[scoped grind =] theorem expectAlign_sized (sz : Size) (al : Align) (msg : String) :
+    (LayoutStrategy.Sized sz al).expectAlign msg = .ret al := rfl
+
+@[scoped grind =] theorem assertM_true (msg : String) :
+    assertM true msg = .ret () := rfl
+
+@[scoped grind =] theorem ensureElseUb_true {m : Type → Type} [Monad m]
+    [MonadExceptOf TerminationInfo m] (msg : String) :
+    ensureElseUb (m := m) true msg = pure () := rfl
 
 theorem exceptT_bind_ok {E : EffectSig} {ε α β : Type}
     {m : ExceptT ε (ITree E) α} {a : α} (f : α → ExceptT ε (ITree E) β)
@@ -94,7 +114,7 @@ theorem exceptT_bind_error {E : EffectSig} {ε α β : Type}
     (m >>= f).run = .ret (.error e) := by
   rw [exceptT_bind_run, hm]; rfl
 
-theorem bind_liftPanic_lang_ret {M : Type} [Memory M] {α β : Type} (x : α)
+@[scoped grind =] theorem bind_liftPanic_lang_ret {M : Type} [Memory M] {α β : Type} (x : α)
     (f : Except TerminationInfo α →
       ITree (LangStepSig M) (Except TerminationInfo β)) :
     ITree.bind (liftM (m := PanicM) (n := LangStepM M) (ITree.ret x)) f =
@@ -142,7 +162,7 @@ theorem specMap_indexAtM_of_none {K V : Type} [Ord K] {m : SpecMap K V} {k : K}
     (h : m.get k = none) : m.indexAtM k = specPanic "Map::index_at: missing key" := by
   unfold SpecMap.indexAtM; rw [h]; rfl
 
-theorem size_fromBytes_specList_len {α : Type} (xs : List α) (msg : String) :
+@[scoped grind =] theorem size_fromBytes_specList_len {α : Type} (xs : List α) (msg : String) :
     (Size.fromBytes (SpecList.len xs)).unwrapM msg = .ret ⟨xs.length⟩ := by
   have hfs : Size.fromBytes (SpecList.len xs) = some ⟨xs.length⟩ := by
     unfold Size.fromBytes SpecList.len
@@ -179,10 +199,10 @@ theorem NdResultMWp.bind {Prov α β : Type} {Q : β → Prop} {A : Prop}
 
 /-! ## 2. `expandNonAtomic`, `ConcurrentMemory`, `handleRaceMemCastReq` & `stepUntilYield` -/
 
-theorem expandNonAtomic_ret {M : Type} [inst : Memory M] {α : Type} (a : α) :
+@[scoped grind =] theorem expandNonAtomic_ret {M : Type} [inst : Memory M] {α : Type} (a : α) :
     expandNonAtomic (M := M) (.ret a) = .ret a := rfl
 
-theorem expandNonAtomic_load_none {M : Type} [inst : Memory M] {α : Type}
+@[scoped grind =] theorem expandNonAtomic_load_none {M : Type} [inst : Memory M] {α : Type}
     (ptr : ThinPointer inst.Provenance) (len : Size) (align : Align)
     (k : SpecList (AbstractByte inst.Provenance) → ITree (LangStepSig M) α) :
     expandNonAtomic (.vis (.inr (.inl (.load ptr len align .None))) k) =
@@ -193,7 +213,7 @@ theorem expandNonAtomic_load_none {M : Type} [inst : Memory M] {α : Type}
             .vis (.inr (.inl (.endAccess tok))) fun () => expandNonAtomic (k bytes)
         | none => expandNonAtomic (k bytes)) := rfl
 
-theorem expandNonAtomic_store_none {M : Type} [inst : Memory M] {α : Type}
+@[scoped grind =] theorem expandNonAtomic_store_none {M : Type} [inst : Memory M] {α : Type}
     (ptr : ThinPointer inst.Provenance) (bytes : SpecList (AbstractByte inst.Provenance))
     (align : Align) (k : Unit → ITree (LangStepSig M) α) :
     expandNonAtomic (.vis (.inr (.inl (.store ptr bytes align .None))) k) =
@@ -213,21 +233,21 @@ private theorem expandNonAtomic_storeUnwrap_none {M : Type} [inst : Memory M] {�
             .vis (.inr (.inl (.endAccess tok))) fun () => expandNonAtomic (k ())
         | none => expandNonAtomic (k ())) := rfl
 
-theorem expandNonAtomic_deallocate {M : Type} [inst : Memory M] {α : Type}
+@[scoped grind =] theorem expandNonAtomic_deallocate {M : Type} [inst : Memory M] {α : Type}
     (ptr : ThinPointer inst.Provenance) (kind : AllocationKind) (sz : Size) (al : Align)
     (k : Unit → ITree (LangStepSig M) α) :
     expandNonAtomic (.vis (.inr (.inl (.deallocate ptr kind sz al))) k) =
       .vis (.inr (.inl (.base (.deallocate ptr kind sz al))))
         (fun r => expandNonAtomic (k r)) := rfl
 
-theorem expandNonAtomic_allocate {M : Type} [inst : Memory M] {α : Type}
+@[scoped grind =] theorem expandNonAtomic_allocate {M : Type} [inst : Memory M] {α : Type}
     (kind : AllocationKind) (sz : Size) (al : Align)
     (k : ThinPointer inst.Provenance → ITree (LangStepSig M) α) :
     expandNonAtomic (.vis (.inr (.inl (.allocate kind sz al))) k) =
       .vis (.inr (.inl (.base (.allocate kind sz al))))
         (fun r => expandNonAtomic (k r)) := rfl
 
-theorem expandNonAtomic_endCall {M : Type} [inst : Memory M] {α : Type}
+@[scoped grind =] theorem expandNonAtomic_endCall {M : Type} [inst : Memory M] {α : Type}
     (ex : inst.FrameExtra) (k : Unit → ITree (LangStepSig M) α) :
     expandNonAtomic (.vis (.inr (.inl (.endCall ex))) k) =
       .vis (.inr (.inl (.base (.endCall ex)))) (fun r => expandNonAtomic (k r)) := rfl
@@ -403,7 +423,7 @@ theorem handleRaceMemCastReq_beginNaStore_pos
               next_access_id := sh.mem.next_access_id + 1 } })) :=
   liftResult_nd_bind_ok _ (concurrentMemory_beginNaStore_of_empty_pos hact hbs hsz hprov hstore)
 
-theorem handleRaceMemCastReq_beginNaStoreUnwrap_pos
+private theorem handleRaceMemCastReq_beginNaStoreUnwrap_pos
     {sh : SharedMem (BasicMem X86_64)}
     {ptr : ThinPointer BasicProv} {prov : BasicProv}
     {bs : List (AbstractByte BasicProv)} {sz : Size} {al : Align}
@@ -431,7 +451,8 @@ theorem handleRaceMemCastReq_deallocate_of_empty
       .ret (.ok ((), { sh with mem := { sh.mem with memory := mem' } })) :=
   liftResult_nd_bind_ok _ (concurrentMemory_deallocate_of_empty hact hde)
 
-theorem handleRaceMemCastReq_endCall (sh : SharedMem (BasicMem X86_64)) (fe : Unit) :
+@[scoped grind =] theorem handleRaceMemCastReq_endCall (sh : SharedMem (BasicMem X86_64))
+    (fe : Unit) :
     (sh.handleRaceMemCastReq (.inl (.base (.endCall fe)))).run = .ret (.ok ((), sh)) := rfl
 
 theorem handleRaceMemCastReq_leakCheck_of_ok
@@ -440,11 +461,11 @@ theorem handleRaceMemCastReq_leakCheck_of_ok
     (sh.handleRaceMemCastReq (.inl (.base .leakCheck))).run = .ret (.ok ((), sh)) :=
   liftResult_nd_bind_ok _ hlk
 
-theorem stepUntilYield_ret_ok (th : Thread (BasicMem X86_64))
+@[scoped grind =] theorem stepUntilYield_ret_ok (th : Thread (BasicMem X86_64))
     (sh : SharedMem (BasicMem X86_64)) (pool : SchedulerPool (BasicMem X86_64)) :
     stepUntilYield (.ret (.ok th)) sh pool = .ret (.ok (.inl th, sh, pool)) := rfl
 
-theorem stepUntilYield_ret_error (info : TerminationInfo)
+@[scoped grind =] theorem stepUntilYield_ret_error (info : TerminationInfo)
     (sh : SharedMem (BasicMem X86_64)) (pool : SchedulerPool (BasicMem X86_64)) :
     stepUntilYield (.ret (.error info)) sh pool = .ret (.error info) := rfl
 
@@ -458,9 +479,9 @@ theorem stepUntilYield_vis_inr
         | .error info => .ret (.error info)) := by
   rw [stepUntilYield.eq_def]
   dsimp only [Bind.bind]
-  congr 1; funext r; rcases r with ⟨_, _⟩ | _ <;> rfl
+  congr 1; funext r; rcases r with _ | ⟨_, _⟩ <;> rfl
 
-theorem stepUntilYield_endAccess_singleton
+@[scoped grind =] theorem stepUntilYield_endAccess_singleton
     (mm : BasicMem X86_64) (tok : AccessId) (acc : Access) (nextId : AccessId)
     (ipc : IntPtrCast BasicProv)
     (tr : PendingStep (BasicMem X86_64)) (pool : SchedulerPool (BasicMem X86_64)) :
@@ -586,7 +607,7 @@ theorem stepUntilYield_expand_dealloc
   rw [expandNonAtomic_deallocate, stepUntilYield_vis_inr,
     handleRaceMemCastReq_deallocate_of_empty hact hde]; rfl
 
-theorem stepUntilYield_expand_endCall
+@[scoped grind =] theorem stepUntilYield_expand_endCall
     (fe : Unit)
     (k : Unit → ITree (LangStepSig (BasicMem X86_64))
       (Except TerminationInfo (Thread (BasicMem X86_64))))
@@ -596,6 +617,41 @@ theorem stepUntilYield_expand_endCall
       sh pool =
     stepUntilYield (expandNonAtomic (k ())) sh pool := by
   rw [expandNonAtomic_endCall, stepUntilYield_vis_inr, handleRaceMemCastReq_endCall]; rfl
+
+theorem stepUntilYield_expand_allocate
+    (kind : AllocationKind) (sz : Size) (al : Align)
+    (k : ThinPointer BasicProv → ITree (LangStepSig (BasicMem X86_64))
+      (Except TerminationInfo (Thread (BasicMem X86_64))))
+    (mm : BasicMem X86_64) (next : AccessId) (ipc : IntPtrCast BasicProv)
+    (pool : SchedulerPool (BasicMem X86_64))
+    (hv : Target.validSize X86_64 sz = true) :
+    stepUntilYield (expandNonAtomic
+      (ITree.vis (E := LangStepSig (BasicMem X86_64))
+        (.inr (.inl (MemReq.allocate kind sz al))) k))
+      ⟨⟨mm, [], next⟩, ipc⟩ pool =
+    .vis (.pick .int (some {
+        start := 1
+        «end» := (2 : Int) ^ (Target.ptrSize X86_64).bits.toNat
+        divisor := al.bytes })
+        (fun addr =>
+          if addr ≤ 0 then false
+          else if !(al.isAligned addr) then false
+          else if !(SpecInt.inBounds (addr + sz.bytes) .Unsigned (Target.ptrSize X86_64))
+            then false
+          else if mm.allocations.any (fun a => a.live && a.overlaps addr sz) then false
+          else true))
+      (fun x =>
+        let alloc : Allocation Unit Unit :=
+          ⟨List.replicate sz.raw .Uninit, x.val, al, kind, true, ()⟩
+        let ptr : ThinPointer BasicProv :=
+          ⟨x.val, some (⟨Int.ofNat mm.allocations.length⟩, ())⟩
+        stepUntilYield (expandNonAtomic (k ptr))
+          ⟨⟨⟨mm.allocations ++ [alloc]⟩, [], next⟩, ipc⟩ pool) := by
+  rw [expandNonAtomic_allocate, stepUntilYield_vis_inr]
+  dsimp only [SharedMem.handleRaceMemCastReq, SharedMem.handleRaceMemReq, SharedMem.handleMemReq,
+    ConcurrentMemory.allocate, Memory.allocate]
+  unfold BasicMemory.allocate
+  rw [hv]; rfl
 
 theorem alloc_pick_isAligned {mm : BasicMem X86_64} {sz : Size} {al : Align} {addr : Int}
     (hp : (if addr ≤ 0 then false
@@ -698,7 +754,80 @@ theorem machine_step_singleThread_run (m : Machine (BasicMem X86_64))
     intro id
     cases SpecList.get? m.threads id <;> rfl
 
-theorem evalPlaceLang_local_eq {M : Type} [inst : Memory M]
+theorem machine_step_none_run (m : Machine (BasicMem X86_64))
+    (th : Thread (BasicMem X86_64))
+    (hth : m.threads = [th]) (hpend : m.pending = [none])
+    (hact : m.active_thread = 0) (hen : th.state = .Enabled) :
+    ∃ (pred : Int → Bool),
+      (∀ id, pred id = match SpecList.get? m.threads id with
+        | some thread => thread.state == .Enabled
+        | none => false) ∧
+      (Machine.step m).run =
+        .vis (.pick .int (some { start := 0, «end» := SpecList.len m.threads, divisor := 1 }) pred)
+          (fun _ =>
+            ITree.bind
+              (stepUntilYield (expandNonAtomic (th.stepLang m.toGlobalEnv).run)
+                ⟨m.mem, m.intptrcast⟩ m.toSchedulerPool)
+              (fun
+                | .ok res => .ret (.ok (mkPostMachine m res))
+                | .error e => .ret (.error e))) := by
+  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hen
+  refine ⟨pred, hpred, hrun.trans (congrArg (ITree.vis _) (funext fun ⟨tid, htid⟩ => ?_))⟩
+  have htid0 : tid = 0 :=
+    pick_unique_tid_zero m.threads th hth tid (by
+      have h := (hpred tid).symm.trans htid
+      revert h; cases SpecList.get? m.threads tid <;> exact id)
+  subst htid0
+  have hmeq : ({ m with active_thread := 0 } : Machine (BasicMem X86_64)) = m := by
+    cases m; dsimp at hact; subst hact; rfl
+  dsimp only
+  rw [hmeq]
+  have hidxP : SpecList.indexAtM m.pending 0 = .ret none := by rw [hpend]; rfl
+  have hidxT : SpecList.indexAtM m.threads 0 = .ret th := by rw [hth]; rfl
+  rw [liftPanic_nd_bind_ret _ hidxP]
+  dsimp only
+  rw [liftPanic_nd_bind_ret _ hidxT, exceptT_pure_bind, exceptT_bind_run]
+  exact congrArg (ITree.bind _) (funext fun r => by rcases r with _ | ⟨_, _, _⟩ <;> rfl)
+
+theorem machine_step_endAccess_run (m : Machine (BasicMem X86_64))
+    (th : Thread (BasicMem X86_64))
+    {mm : BasicMem X86_64} {tok : AccessId} {acc : Access} {next : AccessId}
+    {tr : PendingStep (BasicMem X86_64)}
+    (hth : m.threads = [th])
+    (hpend : m.pending = [some (.vis (.inr (.inl (.endAccess tok))) (fun () => tr))])
+    (hmem : m.mem = ⟨mm, [(tok, acc)], next⟩)
+    (hact : m.active_thread = 0) (hen : th.state = .Enabled) :
+    ∃ (pred : Int → Bool),
+      (∀ id, pred id = match SpecList.get? m.threads id with
+        | some thread => thread.state == .Enabled
+        | none => false) ∧
+      (Machine.step m).run =
+        .vis (.pick .int (some { start := 0, «end» := SpecList.len m.threads, divisor := 1 }) pred)
+          (fun _ =>
+            ITree.bind
+              (stepUntilYield tr ⟨⟨mm, [], next⟩, m.intptrcast⟩ m.toSchedulerPool)
+              (fun
+                | .ok res => .ret (.ok (mkPostMachine m res))
+                | .error e => .ret (.error e))) := by
+  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hen
+  refine ⟨pred, hpred, hrun.trans (congrArg (ITree.vis _) (funext fun ⟨tid, htid⟩ => ?_))⟩
+  have htid0 : tid = 0 :=
+    pick_unique_tid_zero m.threads th hth tid (by
+      have h := (hpred tid).symm.trans htid
+      revert h; cases SpecList.get? m.threads tid <;> exact id)
+  subst htid0
+  have hmeq : ({ m with active_thread := 0 } : Machine (BasicMem X86_64)) = m := by
+    cases m; dsimp at hact; subst hact; rfl
+  dsimp only
+  rw [hmeq]
+  have hidxP : SpecList.indexAtM m.pending 0 = .ret (some (mkEndAccessStep tok tr)) := by
+    rw [hpend]; rfl
+  rw [liftPanic_nd_bind_ret _ hidxP]
+  dsimp only
+  rw [exceptT_pure_bind, exceptT_bind_run, hmem, stepUntilYield_endAccess_singleton]
+  exact congrArg (ITree.bind _) (funext fun r => by rcases r with _ | ⟨_, _, _⟩ <;> rfl)
+
+@[scoped grind =] theorem evalPlaceLang_local_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (nm : LocalName) :
     th.evalPlaceLang env (.Local nm) = (do
       let cur ← liftM th.curFrame
@@ -707,37 +836,43 @@ theorem evalPlaceLang_local_eq {M : Type} [inst : Memory M]
         | throwUb "access to a dead local"
       return (({ ptr := ptr.widen none, aligned := true }, ty), th)) := rfl
 
-theorem evalValueLang_constant_eq {M : Type} [inst : Memory M]
+@[scoped grind =] theorem evalValueLang_constant_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (c : Constant) (ty : Ty) :
     th.evalValueLang env (.Constant c ty) = (do
       let v ← liftM (env.evalConstant c)
       return ((v, ty), th)) := rfl
 
-theorem evalValueLang_tuple_nil_eq {M : Type} [inst : Memory M]
+@[scoped grind =] theorem evalValueLang_tuple_nil_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (ty : Ty) :
     th.evalValueLang env (.Tuple [] ty) = pure ((.Tuple [], ty), th) := rfl
 
-theorem evalValueLang_load_eq {M : Type} [inst : Memory M]
+@[scoped grind =] theorem evalValueLang_load_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (pe : PlaceExpr) :
     th.evalValueLang env (.Load pe) = (do
       let ((place, ty), s1) ← th.evalPlaceLang env pe
       let v ← env.placeLoadLang place ty
       return ((v, ty), s1)) := rfl
 
-theorem evalValueLang_unOp_eq {M : Type} [inst : Memory M]
+@[scoped grind =] theorem evalValueLang_unOp_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (op : UnOp) (arg : ValueExpr) :
     th.evalValueLang env (.UnOp op arg) = (do
       let (ov, s1) ← th.evalValueLang env arg
       let res ← env.evalUnOpLang op ov
       return (res, s1)) := rfl
 
-theorem evalValueLang_binOp_eq {M : Type} [inst : Memory M]
+@[scoped grind =] theorem evalValueLang_binOp_eq {M : Type} [inst : Memory M]
     (th : Thread M) (env : GlobalEnv M) (op : BinOp) (l r : ValueExpr) :
     th.evalValueLang env (.BinOp op l r) = (do
       let (lv, s1) ← th.evalValueLang env l
       let (rv, s2) ← s1.evalValueLang env r
       let res ← env.evalBinOpLang op lv rv
       return (res, s2)) := rfl
+
+/-- Normalize monad-transformer (`ExceptT` / `OptionT` / `ITree` / `liftM` / `Sized`) chains. -/
+macro "mr_monad_norm" : tactic =>
+  `(tactic| simp only [exceptT_pure_bind, exceptT_bind_run, itree_bind_optionT_liftM_ret,
+    bind_liftPanic_lang_ret, expectSize_sized, expectAlign_sized, assertM_true, ensureElseUb_true,
+    pure_bind, bind_assoc])
 
 end
 

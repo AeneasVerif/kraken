@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Frontend.MiniRustSpec.BasicMemCodec
+public import LeanQbe.T.Frontend.MiniRustSpec.ScalarLangKit
 
 /-!
 # Finite `SafeStepsIO`, Canonical `u64` Harness AST & Relocation Invariants (`AeneasProgramHarness`)
@@ -432,8 +432,7 @@ private theorem nat_repr_inj {a b : Nat} (h : Nat.repr a = Nat.repr b) : a = b :
   simp only [nat_repr_toList, parseNatDigits_toDigits] at h1
   exact h1
 
-/-- Exact injectivity of MiniRust `evalPrint` integer stdout lines (`s!"{x}\n"`). -/
-theorem int_print_line_inj {x y : Int} (h : s!"{x}\n" = s!"{y}\n") : x = y := by
+private theorem int_print_line_inj {x y : Int} (h : s!"{x}\n" = s!"{y}\n") : x = y := by
   have hlist : (toString x).toList ++ (toString "\n").toList =
       (toString y).toList ++ (toString "\n").toList := by
     have htl := congrArg String.toList h
@@ -579,195 +578,6 @@ theorem basicMem_allocate_nonempty_le8 {mm : BasicMem X86_64} {sz : Size} {al : 
   refine ⟨⟨addr, ?_⟩⟩
   simp only [hnotLe, ↓reduceIte, halOk, Bool.not_true, Bool.false_eq_true, hinb, hnoov]
 
-private theorem findLocalIdx_getElem {locs : List (LocalName × STy)} {nm : LocalName}
-    {idx : Nat} {s : STy} (h : findLocalIdx locs nm = some (idx, s)) :
-    idx < locs.length ∧ locs[idx]? = some (nm, s) := by
-  unfold findLocalIdx at h
-  have go : ∀ (k : Nat) (xs : List (LocalName × STy)),
-      findLocalIdx.go nm k xs = some (idx, s) →
-      k ≤ idx ∧ idx - k < xs.length ∧ xs[idx - k]? = some (nm, s) := by
-    intro k xs
-    induction xs generalizing k with
-    | nil => intro hgo; exact nomatch hgo
-    | cons hd tl ih =>
-        intro hgo
-        rcases hd with ⟨k', s'⟩
-        dsimp only [findLocalIdx.go] at hgo
-        by_cases heq : (k' == nm) = true
-        · simp only [heq, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hgo
-          rcases hgo with ⟨rfl, rfl⟩
-          have hkEq : k' = nm := (localName_beq_iff k' nm).mp heq
-          subst hkEq
-          refine ⟨Nat.le_refl k, ?_, ?_⟩
-          · rw [Nat.sub_self]; exact Nat.zero_lt_succ _
-          · rw [Nat.sub_self]; rfl
-        · simp only [heq] at hgo
-          obtain ⟨hle, hlt, hget⟩ := ih (k + 1) hgo
-          have hsub : idx - k = (idx - (k + 1)) + 1 := by omega
-          refine ⟨by omega, ?_, ?_⟩
-          · simp only [List.length_cons]; omega
-          · rw [hsub, List.getElem?_cons_succ]; exact hget
-  obtain ⟨_, hlt, hget⟩ := go 0 locs h
-  rw [Nat.sub_zero] at hlt hget
-  exact ⟨hlt, hget⟩
-
-private theorem specMap_insertOnly_keys_eq {V₁ V₂ : Type}
-    {m₁ : SpecMap LocalName V₁} {m₂ : SpecMap LocalName V₂}
-    (hk : m₁.keys = m₂.keys) (k : LocalName) (v₁ : V₁) (v₂ : V₂) :
-    (m₁.insertOnly k v₁).keys = (m₂.insertOnly k v₂).keys := by
-  unfold SpecMap.keys at hk ⊢
-  unfold SpecMap.insertOnly SpecMap.insert
-  have go : ∀ (xs : List (LocalName × V₁)) (ys : List (LocalName × V₂)),
-      xs.map Prod.fst = ys.map Prod.fst →
-      (SpecMap.insertSorted k v₁ xs).2.map Prod.fst =
-        (SpecMap.insertSorted k v₂ ys).2.map Prod.fst := by
-    intro xs
-    induction xs with
-    | nil =>
-        intro ys h
-        cases ys with
-        | nil => rfl
-        | cons _ _ => cases h
-    | cons x xtl ih =>
-        intro ys h
-        cases ys with
-        | nil => cases h
-        | cons y ytl =>
-            rcases x with ⟨xk, xv⟩
-            rcases y with ⟨yk, yv⟩
-            injection h with hxy htl
-            subst hxy
-            dsimp only [SpecMap.insertSorted]
-            cases compare k xk with
-            | lt => simp only [List.map_cons, htl]
-            | eq => simp only [List.map_cons, htl]
-            | gt => simp only [List.map_cons, ih ytl htl]
-  exact go m₁.entries m₂.entries hk
-
-theorem specMap_remove_keys_eq {V₁ V₂ : Type}
-    {m₁ : SpecMap LocalName V₁} {m₂ : SpecMap LocalName V₂}
-    (hk : m₁.keys = m₂.keys) (k : LocalName) :
-    (m₁.remove k).2.keys = (m₂.remove k).2.keys := by
-  unfold SpecMap.keys at hk ⊢
-  unfold SpecMap.remove
-  have go : ∀ (xs : List (LocalName × V₁)) (ys : List (LocalName × V₂)),
-      xs.map Prod.fst = ys.map Prod.fst →
-      (SpecMap.removeSorted k xs).2.map Prod.fst =
-        (SpecMap.removeSorted k ys).2.map Prod.fst := by
-    intro xs
-    induction xs with
-    | nil =>
-        intro ys h
-        cases ys with
-        | nil => rfl
-        | cons _ _ => cases h
-    | cons x xtl ih =>
-        intro ys h
-        cases ys with
-        | nil => cases h
-        | cons y ytl =>
-            rcases x with ⟨xk, xv⟩
-            rcases y with ⟨yk, yv⟩
-            injection h with hxy htl
-            subst hxy
-            dsimp only [SpecMap.removeSorted]
-            cases compare k xk with
-            | lt => simp only [List.map_cons, htl]
-            | eq => exact htl
-            | gt => simp only [List.map_cons, ih ytl htl]
-  exact go m₁.entries m₂.entries hk
-
-theorem checkValue_env_irrel_of_scalarRoundTrip
-    (env₁ env₂ : GlobalEnv (BasicMem X86_64)) {ty : Ty} (hrt : ScalarRoundTrip ty)
-    (v : Value BasicProv) :
-    env₁.checkValue v ty = env₂.checkValue v ty ∧
-    env₁.checkValueDerefLang v ty = env₂.checkValueDerefLang v ty := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · constructor
-    · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
-      cases v <;> rfl
-    · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
-      cases v <;> rfl
-  · constructor
-    · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
-      cases v <;> rfl
-    · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
-      cases v <;> rfl
-  · constructor
-    · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
-      cases v <;> rfl
-    · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
-      cases v <;> rfl
-  · unfold MiniRust.unitTy
-    constructor
-    · rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
-      cases v with
-      | Tuple vs =>
-          dsimp only [Bind.bind, ExceptT.bind, ExceptT.mk, ExceptT.run, ExceptT.bindCont,
-            Pure.pure, ExceptT.pure, MonadLift.monadLift, MonadLiftT.monadLift, ExceptT.lift,
-            ITree.liftPanic, ITree.bind, ITree.pure, assertM, ensureElseUb]
-          cases vs <;>
-            (try rw [GlobalEnv.checkTupleFields.eq_def, GlobalEnv.checkTupleFields.eq_def]) <;>
-            rfl
-      | _ => rfl
-    · rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
-      cases v with
-      | Tuple vs =>
-          dsimp only
-          rw [GlobalEnv.checkTupleFieldsDerefLang.eq_def,
-              GlobalEnv.checkTupleFieldsDerefLang.eq_def]
-          cases vs <;> rfl
-      | _ => rfl
-
-theorem encode_length_of_scalarRoundTrip {ty : Ty} {sz : Size} {al : Align}
-    (hrt : ScalarRoundTrip ty) (hlay : ty.layout? X86_64 = some (.Sized sz al))
-    {v : Value BasicProv} {bs : List (AbstractByte BasicProv)}
-    (henc : ty.encode X86_64 v = .ret bs) :
-    bs.length = sz.raw := by
-  have hInt : ∀ (it : IntType),
-      (Ty.Int it).encode X86_64 v = .ret bs → bs.length = it.size.raw := by
-    intro it he
-    rw [MiniRust.Ty.encode.eq_def] at he
-    cases v with
-    | Int i =>
-        dsimp only at he; unfold encodeIntBytes Option.unwrapM at he
-        cases hopt : (Target.endianness X86_64).encode it.signed it.size i <;> rw [hopt] at he
-        · cases he
-        · rename_i rawBs
-          injection he with hbs; rw [← hbs, List.length_map]
-          have hend : Target.endianness X86_64 = .LittleEndian := rfl
-          rw [hend] at hopt; unfold Endianness.encode at hopt
-          split at hopt
-          · cases hopt
-          · injection hopt with hr
-            rw [← hr, List.length_reverse, List.length_map, List.length_reverse, List.length_range]
-    | _ => cases he
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · have : (Ty.Int u64IntTy).layout? X86_64 = some (.Sized u64IntTy.size (Align.mk 3)) := rfl
-    rw [this] at hlay; injection hlay with h; injection h with hs _; rw [← hs]
-    exact hInt u64IntTy henc
-  · have : (Ty.Int u8IntTy).layout? X86_64 = some (.Sized u8IntTy.size (Align.mk 0)) := rfl
-    rw [this] at hlay; injection hlay with h; injection h with hs _; rw [← hs]
-    exact hInt u8IntTy henc
-  · have : Ty.Bool.layout? X86_64 = some (.Sized (Size.mk 1) (Align.mk 0)) := rfl
-    rw [this] at hlay; injection hlay with h; injection h with hs _; rw [← hs]
-    rw [MiniRust.Ty.encode.eq_def] at henc
-    cases v with
-    | Bool _ => injection henc with hbs; rw [← hbs]; rfl
-    | _ => cases henc
-  · have : MiniRust.unitTy.layout? X86_64 = some (.Sized Size.ZERO Align.ONE) := rfl
-    rw [this] at hlay; injection hlay with h; injection h with hs _; rw [← hs]
-    unfold MiniRust.unitTy at henc; rw [MiniRust.Ty.encode.eq_def] at henc
-    cases v with
-    | Tuple vs =>
-        cases vs with
-        | nil =>
-            dsimp only [Bind.bind, Pure.pure, ITree.bind, ITree.pure, assertM] at henc
-            rw [MiniRust.Ty.encodeTupleFields.eq_def] at henc
-            injection henc with hbs; rw [← hbs]; rfl
-        | cons _ _ => cases henc
-    | _ => cases henc
-
 /-- When a `BasicMem X86_64` contains no live `.Heap` allocation, `leakCheck` succeeds
 deterministically without error or panic. -/
 theorem basicMemory_leakCheck_noHeap {mm : BasicMem X86_64}
@@ -792,37 +602,8 @@ theorem basicMemory_leakCheck_noHeap {mm : BasicMem X86_64}
         cases hlive : a.live
         · exact htl
         · have hne : a.kind ≠ .Heap := h a (List.mem_cons_self ..) hlive
-          cases hk : a.kind
-          · exact htl
-          · exact False.elim (hne hk)
-          · exact htl
-          · exact htl
-          · exact htl
+          cases hk : a.kind <;> first | exact htl | exact False.elim (hne hk)
   exact exceptT_bind_ok (fun _ => pure ()) (go mm.allocations hnoHeap)
-
-/-- `Ty.encode X86_64 (.Int u64IntTy) rv = .ret bs` implies `rv = .Int (Int.ofNat r)` for some
-`r < 2 ^ 64`. -/
-theorem encode_u64_inv {rv : Value BasicProv} {bs : List (AbstractByte BasicProv)}
-    (henc : (Ty.Int u64IntTy).encode X86_64 rv = .ret bs) :
-    ∃ r : Nat, r < 2 ^ 64 ∧ rv = .Int (Int.ofNat r) := by
-  rw [MiniRust.Ty.encode.eq_def] at henc
-  cases rv with
-  | Int i =>
-      dsimp only at henc
-      unfold encodeIntBytes Option.unwrapM at henc
-      have hend : Target.endianness X86_64 = .LittleEndian := rfl
-      rw [hend] at henc
-      unfold Endianness.encode at henc
-      by_cases hinb : SpecInt.inBounds i u64IntTy.signed u64IntTy.size = true
-      · have hb := canRepresent_unsigned_bounds u64IntTy i rfl hinb
-        have hhi : i < (2 ^ 64 : Nat) := by
-          have := hb.2; simp only [Size.fromBytesConst] at this; exact this
-        refine ⟨i.toNat, by omega, ?_⟩
-        rw [Int.ofNat_eq_natCast, Int.toNat_of_nonneg hb.1]
-      · simp only [hinb, Bool.not_false, ↓reduceIte] at henc
-        cases henc
-  | _ => cases henc
-
 
 end
 
@@ -1114,6 +895,143 @@ theorem memFrameInv_live_bounds {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
   rw [List.length_map, List.length_range] at hlenMap
   exact hlenMap
 
+/-- `Fin`-indexed / slot-index preservation of `MemFrameInv` across any in-place slot update at
+`k` preserving `AllocShapeEq`, `addr`, `kind`, `align`, `data.length`, and monotonicity of `live`
+(unifies `memFrameInv_store` and `memFrameInv_dealloc_remove`). -/
+private theorem memFrameInv_set_at {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
+    {locs1 locs2 locs1' locs2' : SpecMap LocalName (ThinPointer BasicProv)}
+    (hinv : MemFrameInv pf mm1 mm2 locs1 locs2)
+    {k : Nat} (hk1 : k < mm1.allocations.length) (hk2 : k < mm2.allocations.length)
+    (a1 a2 : Allocation Unit Unit)
+    (hnewShape : AllocShapeEq a1 a2)
+    (haddr1 : a1.addr = (mm1.allocations[k]'hk1).addr)
+    (haddr2 : a2.addr = (mm2.allocations[k]'hk2).addr)
+    (hkind2 : a2.kind = (mm2.allocations[k]'hk2).kind)
+    (halign2 : a2.align = (mm2.allocations[k]'hk2).align)
+    (hlen2 : a2.data.length = (mm2.allocations[k]'hk2).data.length)
+    (hliveMono : a2.live = true → (mm2.allocations[k]'hk2).live = true)
+    (hlive3 : k = 3 → a2.live = (mm2.allocations[k]'hk2).live)
+    (hs1' : LocalKeysSorted locs1') (hs2' : LocalKeysSorted locs2')
+    (hkeys' : locs1'.keys = locs2'.keys)
+    (hlocsRel : ∀ nm,
+      match locs1'.get nm, locs2'.get nm with
+      | some p1, some p2 =>
+          ∃ (ty : Ty) (sz : Size) (al : Align) (idx : Nat) (s : STy)
+            (j : Nat) (hj1 : j < mm1.allocations.length) (hj2 : j < mm2.allocations.length),
+            4 ≤ j ∧ pf.fn.locals.get nm = some ty ∧
+            ty.layout? X86_64 = some (.Sized sz al) ∧
+            findLocalIdx pf.localEntries nm = some (idx, s) ∧
+            p1 = ⟨(mm1.allocations[j]'hj1).addr, some (⟨Int.ofNat j⟩, ())⟩ ∧
+            p2 = ⟨(mm2.allocations[j]'hj2).addr, some (⟨Int.ofNat j⟩, ())⟩ ∧
+            (mm2.allocations[j]'hj2).addr = slotAddr 64 idx ∧
+            ((mm2.allocations.set k a2)[j]'(by rw [List.length_set]; exact hj2)).live = true ∧
+            (mm2.allocations[j]'hj2).kind = .Stack ∧
+            (mm2.allocations[j]'hj2).align = al ∧
+            (mm2.allocations[j]'hj2).data.length = sz.raw
+      | none, none => True
+      | _, _ => False)
+    (hliveAbove : ∀ (i : Fin mm2.allocations.length),
+      4 ≤ i.1 → ((mm2.allocations.set k a2)[i.1]'(by rw [List.length_set]; exact i.2)).live = true →
+        ∃ nm, locs2'.get nm = some ⟨(mm2.allocations[i.1]'i.2).addr, some (⟨Int.ofNat i.1⟩, ())⟩) :
+    MemFrameInv pf ⟨mm1.allocations.set k a1⟩ ⟨mm2.allocations.set k a2⟩ locs1' locs2' := by
+  have hmeta2 : ∀ (i : Fin mm2.allocations.length),
+      let a' := (mm2.allocations.set k a2)[i.1]'(by rw [List.length_set]; exact i.2)
+      let a0 := mm2.allocations[i.1]'i.2
+      a'.addr = a0.addr ∧ a'.kind = a0.kind ∧ a'.align = a0.align ∧
+      a'.data.length = a0.data.length ∧ (a'.live = true → a0.live = true) := by
+    intro ⟨i, hi⟩
+    by_cases hik : k = i
+    · subst hik; simp only [List.getElem_set_self]
+      exact ⟨haddr2, hkind2, halign2, hlen2, hliveMono⟩
+    · rw [List.getElem_set_ne hik]; exact ⟨rfl, rfl, rfl, rfl, id⟩
+  have haddr1_at : ∀ (i : Fin mm1.allocations.length),
+      ((mm1.allocations.set k a1)[i.1]'(by rw [List.length_set]; exact i.2)).addr =
+        (mm1.allocations[i.1]'i.2).addr := by
+    intro ⟨i, hi⟩
+    by_cases hik : k = i
+    · subst hik; rw [List.getElem_set_self]; exact haddr1
+    · rw [List.getElem_set_ne hik]
+  refine {
+    shape := forall2_set hinv.shape k hnewShape
+    len4 := by rw [List.length_set]; exact hinv.len4
+    noHeap2 := by
+      intro a ha hlive
+      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
+      have hi0 : i < mm2.allocations.length := by rwa [List.length_set] at hi
+      have hm := hmeta2 ⟨i, hi0⟩
+      rw [hm.2.1]; exact hinv.noHeap2 _ (List.getElem_mem _) (hm.2.2.2.2 hlive)
+    resSlot := by
+      have h30 : 3 < mm2.allocations.length := Nat.lt_of_lt_of_le (by decide) hinv.len4
+      have hm := hmeta2 ⟨3, h30⟩
+      have hl3 : ((mm2.allocations.set k a2)[3]'(by rw [List.length_set]; exact h30)).live =
+          (mm2.allocations[3]'h30).live := by
+        by_cases hk3 : k = 3
+        · subst hk3; simp only [List.getElem_set_self]; exact hlive3 rfl
+        · simp only [List.getElem_set_ne hk3]
+      exact ⟨hl3.trans hinv.resSlot.1, hm.2.1.trans hinv.resSlot.2.1,
+        hm.2.2.1.trans hinv.resSlot.2.2.1, hm.2.2.2.1.trans hinv.resSlot.2.2.2⟩
+    init4 := fun i hi4 => by
+      have hi0 : i < mm2.allocations.length := Nat.lt_of_lt_of_le hi4 hinv.len4
+      have hm := hmeta2 ⟨i, hi0⟩
+      have h0 := hinv.init4 i hi4; dsimp only at h0 ⊢
+      rw [hm.1, hm.2.2.2.1]; exact h0
+    sorted1 := hs1'
+    sorted2 := hs2'
+    keysEq := hkeys'
+    locsRel := fun nm => by
+      have hr := hlocsRel nm
+      cases hg1 : locs1'.get nm <;> cases hg2 : locs2'.get nm <;> rw [hg1, hg2] at hr
+      · trivial
+      · exact hr
+      · exact hr
+      · obtain ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
+          haddr, hlive, hkind, hal, hdl⟩ := hr
+        have hm := hmeta2 ⟨j, hj2⟩
+        have ha1 := haddr1_at ⟨j, hj1⟩
+        exact ⟨ty, sz, al, idx, s, j, by rw [List.length_set]; exact hj1,
+          by rw [List.length_set]; exact hj2, hj4, hty, hlay, hf,
+          by rw [ha1]; exact hp1, by rw [hm.1]; exact hp2, by rw [hm.1]; exact haddr,
+          hlive, by rw [hm.2.1]; exact hkind, by rw [hm.2.2.1]; exact hal,
+          by rw [hm.2.2.2.1]; exact hdl⟩
+    liveAbove4 := fun i hi hi4 hlive => by
+      have hi0 : i < mm2.allocations.length := by rwa [List.length_set] at hi
+      rw [(hmeta2 ⟨i, hi0⟩).1]
+      exact hliveAbove ⟨i, hi0⟩ hi4 hlive
+    disjLive2 := fun i j hi hj hne hli hlj => by
+      have hi0 : i < mm2.allocations.length := by rwa [List.length_set] at hi
+      have hj0 : j < mm2.allocations.length := by rwa [List.length_set] at hj
+      have hmi := hmeta2 ⟨i, hi0⟩; have hmj := hmeta2 ⟨j, hj0⟩
+      rw [hmi.1, hmj.1]
+      exact hinv.disjLive2 i j hi0 hj0 hne (hmi.2.2.2.2 hli) (hmj.2.2.2.2 hlj)
+  }
+
+/-- Removing an already-absent local preserves `MemFrameInv` unchanged. -/
+theorem memFrameInv_remove_none {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
+    {locs1 locs2 : SpecMap LocalName (ThinPointer BasicProv)}
+    (hinv : MemFrameInv pf mm1 mm2 locs1 locs2)
+    {nm : LocalName} (hnone2 : locs2.get nm = none) :
+    MemFrameInv pf mm1 mm2 (locs1.remove nm).2 (locs2.remove nm).2 where
+  shape := hinv.shape
+  len4 := hinv.len4
+  noHeap2 := hinv.noHeap2
+  resSlot := hinv.resSlot
+  init4 := hinv.init4
+  sorted1 := localKeysSorted_remove hinv.sorted1 nm
+  sorted2 := localKeysSorted_remove hinv.sorted2 nm
+  keysEq := specMap_remove_keys_eq hinv.keysEq nm
+  locsRel := fun nm' => by
+    by_cases hEq : nm' = nm
+    · subst hEq
+      rw [specMap_get_remove_self hinv.sorted1 nm', specMap_get_remove_self hinv.sorted2 nm']
+      trivial
+    · rw [specMap_get_remove_ne hinv.sorted1 hEq, specMap_get_remove_ne hinv.sorted2 hEq]
+      exact hinv.locsRel nm'
+  liveAbove4 := fun i hi hi4 hli => by
+    obtain ⟨nm', hg'⟩ := hinv.liveAbove4 i hi hi4 hli
+    have hne : nm' ≠ nm := fun hEq => by subst hEq; rw [hnone2] at hg'; cases hg'
+    exact ⟨nm', by rwa [specMap_get_remove_ne hinv.sorted2 hne]⟩
+  disjLive2 := hinv.disjLive2
+
 theorem memFrameInv_store {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
     {locs1 locs2 : SpecMap LocalName (ThinPointer BasicProv)}
     (hinv : MemFrameInv pf mm1 mm2 locs1 locs2)
@@ -1124,91 +1042,27 @@ theorem memFrameInv_store {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
       ⟨mm1.allocations.set k { (mm1.allocations[k]'hk1) with data := bs }⟩
       ⟨mm2.allocations.set k { (mm2.allocations[k]'hk2) with data := bs }⟩
       locs1 locs2 := by
-  have hkShape := forall2_getElem hinv.shape k hk1 hk2
-  have hnewShape : AllocShapeEq
-      { (mm1.allocations[k]'hk1) with data := bs }
-      { (mm2.allocations[k]'hk2) with data := bs } :=
-    ⟨rfl, hkShape.2.1, hkShape.2.2.1, hkShape.2.2.2.1, hkShape.2.2.2.2.1, hkShape.2.2.2.2.2⟩
-  have hgetAttr : ∀ (xs : List (Allocation Unit Unit)) (hx : k < xs.length)
-      (bs' : List (AbstractByte BasicProv)) (hb : bs'.length = (xs[k]'hx).data.length)
-      (i : Nat) (hi : i < (xs.set k { (xs[k]'hx) with data := bs' }).length),
-      let hi0 : i < xs.length := by rwa [List.length_set] at hi
-      let a' := (xs.set k { (xs[k]'hx) with data := bs' })[i]'hi
-      let a0 := xs[i]'hi0
-      a'.addr = a0.addr ∧ a'.live = a0.live ∧ a'.kind = a0.kind ∧
-      a'.align = a0.align ∧ a'.data.length = a0.data.length := by
-    intro xs hx bs' hb i hi
-    by_cases hik : k = i
-    · subst hik; simp only [List.getElem_set_self, hb, and_self]
-    · simp only [List.getElem_set_ne hik, and_self]
-  refine {
-    shape := forall2_set hinv.shape k hnewShape
-    len4 := by rw [List.length_set]; exact hinv.len4
-    noHeap2 := by
-      intro a ha hlive
-      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-      have ha' := hgetAttr mm2.allocations hk2 bs hbsLen i hi
-      rw [ha'.2.2.1]
-      exact hinv.noHeap2 _ (List.getElem_mem _) (ha'.2.1 ▸ hlive)
-    resSlot := by
-      have ha' := hgetAttr mm2.allocations hk2 bs hbsLen 3
-        (by rw [List.length_set]; have := hinv.len4; omega)
-      refine ⟨?_, ?_, ?_, ?_⟩
-      · rw [ha'.2.1]; exact hinv.resSlot.1
-      · rw [ha'.2.2.1]; exact hinv.resSlot.2.1
-      · rw [ha'.2.2.2.1]; exact hinv.resSlot.2.2.1
-      · rw [ha'.2.2.2.2]; exact hinv.resSlot.2.2.2
-    init4 := by
-      intro i hi4
-      have ha' := hgetAttr mm2.allocations hk2 bs hbsLen i
-        (by rw [List.length_set]; have := hinv.len4; omega)
-      have h0 := hinv.init4 i hi4
-      dsimp only at h0 ⊢
-      rw [ha'.1, ha'.2.2.2.2]
-      exact h0
-    sorted1 := hinv.sorted1
-    sorted2 := hinv.sorted2
-    keysEq := hinv.keysEq
-    locsRel := by
-      intro nm
-      have hr := hinv.locsRel nm
-      cases hg1 : locs1.get nm <;> cases hg2 : locs2.get nm <;> rw [hg1, hg2] at hr
-      · trivial
-      · exact hr
-      · exact hr
-      · obtain ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
-          haddr, hlive, hkind, hal, hdl⟩ := hr
-        have hj1' :
-            j < (mm1.allocations.set k { (mm1.allocations[k]'hk1) with data := bs }).length := by
-          rw [List.length_set]; exact hj1
-        have hj2' :
-            j < (mm2.allocations.set k { (mm2.allocations[k]'hk2) with data := bs }).length := by
-          rw [List.length_set]; exact hj2
-        have ha1 := hgetAttr mm1.allocations hk1 bs
-          (hbsLen.trans (congrArg List.length hkShape.1.symm)) j hj1'
-        have ha2 := hgetAttr mm2.allocations hk2 bs hbsLen j hj2'
-        refine ⟨ty, sz, al, idx, s, j, hj1', hj2', hj4,
-          hty, hlay, hf, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-        · rw [ha1.1]; exact hp1
-        · rw [ha2.1]; exact hp2
-        · rw [ha2.1]; exact haddr
-        · rw [ha2.2.1]; exact hlive
-        · rw [ha2.2.2.1]; exact hkind
-        · rw [ha2.2.2.2.1]; exact hal
-        · rw [ha2.2.2.2.2]; exact hdl
-    liveAbove4 := by
-      intro i hi hi4 hlive
-      have ha2 := hgetAttr mm2.allocations hk2 bs hbsLen i hi
-      rw [ha2.1]
-      exact hinv.liveAbove4 i (by rwa [List.length_set] at hi) hi4 (ha2.2.1 ▸ hlive)
-    disjLive2 := by
-      intro i j hi hj hne hli hlj
-      have hai := hgetAttr mm2.allocations hk2 bs hbsLen i hi
-      have haj := hgetAttr mm2.allocations hk2 bs hbsLen j hj
-      rw [hai.1, haj.1]
-      exact hinv.disjLive2 i j (by rwa [List.length_set] at hi) (by rwa [List.length_set] at hj) hne
-        (hai.2.1 ▸ hli) (haj.2.1 ▸ hlj)
-  }
+  have hkS := forall2_getElem hinv.shape k hk1 hk2
+  refine memFrameInv_set_at hinv hk1 hk2 _ _
+    ⟨rfl, hkS.2.1, hkS.2.2.1, hkS.2.2.2.1, hkS.2.2.2.2.1, hkS.2.2.2.2.2⟩
+    rfl rfl rfl rfl hbsLen id (fun _ => rfl) hinv.sorted1 hinv.sorted2 hinv.keysEq
+    (fun nm => ?_) (fun ⟨i, hi⟩ hi4 hli => ?_)
+  · have hr := hinv.locsRel nm
+    cases hg1 : locs1.get nm <;> cases hg2 : locs2.get nm <;> rw [hg1, hg2] at hr
+    · trivial
+    · exact hr
+    · exact hr
+    · obtain ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
+        haddr, hlive, hkind, hal, hdl⟩ := hr
+      refine ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
+        haddr, ?_, hkind, hal, hdl⟩
+      by_cases hkj : k = j
+      · subst hkj; simpa only [List.getElem_set_self] using hlive
+      · simpa only [List.getElem_set_ne hkj] using hlive
+  · refine hinv.liveAbove4 i hi hi4 ?_
+    by_cases hki : k = i
+    · subst hki; simpa only [List.getElem_set_self] using hli
+    · simpa only [List.getElem_set_ne hki] using hli
 
 theorem memFrameInv_dealloc_remove {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
     {locs1 locs2 : SpecMap LocalName (ThinPointer BasicProv)}
@@ -1221,91 +1075,47 @@ theorem memFrameInv_dealloc_remove {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
       ⟨mm1.allocations.set k { (mm1.allocations[k]'hk1) with live := false }⟩
       ⟨mm2.allocations.set k { (mm2.allocations[k]'hk2) with live := false }⟩
       (locs1.remove nm).2 (locs2.remove nm).2 := by
-  have hkShape := forall2_getElem hinv.shape k hk1 hk2
-  have hnewShape : AllocShapeEq
-      { (mm1.allocations[k]'hk1) with live := false }
-      { (mm2.allocations[k]'hk2) with live := false } :=
-    ⟨hkShape.1, hkShape.2.1, hkShape.2.2.1, rfl, hkShape.2.2.2.2.1, hkShape.2.2.2.2.2⟩
-  refine {
-    shape := forall2_set hinv.shape k hnewShape
-    len4 := by rw [List.length_set]; exact hinv.len4
-    noHeap2 := by
-      intro a ha hlive
-      obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
-      by_cases hik : k = i
-      · subst hik; simp only [List.getElem_set_self, Bool.false_eq_true] at hlive
-      · simp only [List.getElem_set_ne hik] at hlive ⊢
-        exact hinv.noHeap2 _ (List.getElem_mem _) hlive
-    resSlot := by
-      have hk3 : k ≠ 3 := by omega
-      simp only [List.getElem_set_ne hk3]
-      exact hinv.resSlot
-    init4 := by
-      intro i hi4
-      have hki : k ≠ i := by omega
-      simp only [List.getElem_set_ne hki]
-      exact hinv.init4 i hi4
-    sorted1 := localKeysSorted_remove hinv.sorted1 nm
-    sorted2 := localKeysSorted_remove hinv.sorted2 nm
-    keysEq := specMap_remove_keys_eq hinv.keysEq nm
-    locsRel := by
-      intro nm'
-      by_cases hEq : nm' = nm
-      · subst hEq
-        rw [specMap_get_remove_self hinv.sorted1 nm', specMap_get_remove_self hinv.sorted2 nm']
-        trivial
-      · rw [specMap_get_remove_ne hinv.sorted1 hEq, specMap_get_remove_ne hinv.sorted2 hEq]
-        have hr := hinv.locsRel nm'
-        cases hg1 : locs1.get nm' <;> cases hg2 : locs2.get nm' <;> rw [hg1, hg2] at hr
-        · trivial
-        · exact hr
-        · exact hr
-        · obtain ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
-            haddr, hlive, hkind, hal, hdl⟩ := hr
-          have hkj : k ≠ j := by
-            intro hkjEq; subst hkjEq
-            have hrNm := hinv.locsRel nm
-            rw [hget2] at hrNm
-            cases hg1Nm : locs1.get nm <;> rw [hg1Nm] at hrNm
-            · exact hrNm
-            · obtain ⟨_, _, _, idxNm, _, kNm, _, _, _, _, _, hfNm, _, hp2Nm, haddrNm, _⟩ := hrNm
-              have hkNm := thinPtr_index_inj hp2Nm; subst hkNm
-              have hidxEq : idx = idxNm :=
-                Classical.byContradiction fun hidxNe =>
-                  slotAddr_ne 64 hidxNe (haddr.symm.trans haddrNm)
-              subst hidxEq
-              have he1 := (findLocalIdx_getElem hf).2
-              have he2 := (findLocalIdx_getElem hfNm).2
-              rw [he1] at he2
-              injection he2 with hp; injection hp with hnmEq _
-              exact hEq hnmEq
-          refine ⟨ty, sz, al, idx, s, j, by rw [List.length_set]; exact hj1,
-            by rw [List.length_set]; exact hj2, hj4, hty, hlay, hf,
-            ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
-            (simp only [List.getElem_set_ne hkj]; assumption)
-    liveAbove4 := by
-      intro i hi hi4 hlive
-      by_cases hki : k = i
-      · subst hki; simp only [List.getElem_set_self, Bool.false_eq_true] at hlive
-      · simp only [List.getElem_set_ne hki] at hlive ⊢
-        obtain ⟨nm', hget'⟩ := hinv.liveAbove4 i (by rwa [List.length_set] at hi) hi4 hlive
-        have hne : nm' ≠ nm := by
-          intro hEq; subst hEq
-          rw [hget2] at hget'
-          injection hget' with hp
-          exact hki (thinPtr_index_inj hp)
-        refine ⟨nm', ?_⟩
-        rwa [specMap_get_remove_ne hinv.sorted2 hne]
-    disjLive2 := by
-      intro i j hi hj hne hli hlj
-      by_cases hki : k = i
-      · subst hki; simp only [List.getElem_set_self, Bool.false_eq_true] at hli
-      · by_cases hkj : k = j
-        · subst hkj; simp only [List.getElem_set_self, Bool.false_eq_true] at hlj
-        · simp only [List.getElem_set_ne hki, List.getElem_set_ne hkj] at hli hlj ⊢
-          exact hinv.disjLive2 i j (by rwa [List.length_set] at hi) (by rwa [List.length_set] at hj)
-            hne hli hlj
-  }
+  have hkS := forall2_getElem hinv.shape k hk1 hk2
+  refine memFrameInv_set_at hinv hk1 hk2 _ _
+    ⟨hkS.1, hkS.2.1, hkS.2.2.1, rfl, hkS.2.2.2.2.1, hkS.2.2.2.2.2⟩
+    rfl rfl rfl rfl rfl (fun h => nomatch h) (fun h => by omega)
+    (localKeysSorted_remove hinv.sorted1 nm) (localKeysSorted_remove hinv.sorted2 nm)
+    (specMap_remove_keys_eq hinv.keysEq nm)
+    (fun nm' => ?_) (fun ⟨i, hi⟩ hi4 hli => ?_)
+  · by_cases hEq : nm' = nm
+    · subst hEq
+      rw [specMap_get_remove_self hinv.sorted1 nm', specMap_get_remove_self hinv.sorted2 nm']
+      trivial
+    · rw [specMap_get_remove_ne hinv.sorted1 hEq, specMap_get_remove_ne hinv.sorted2 hEq]
+      have hr := hinv.locsRel nm'
+      cases hg1 : locs1.get nm' <;> cases hg2 : locs2.get nm' <;> rw [hg1, hg2] at hr
+      · trivial
+      · exact hr
+      · exact hr
+      · obtain ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
+          haddr, hlive, hkind, hal, hdl⟩ := hr
+        have hkj : k ≠ j := fun hkjEq => by
+          subst hkjEq
+          have hrNm := hinv.locsRel nm; rw [hget2] at hrNm
+          cases hg1Nm : locs1.get nm <;> rw [hg1Nm] at hrNm
+          · exact hrNm
+          · obtain ⟨_, _, _, idxNm, _, _, _, _, _, _, _, hfNm, _, hp2Nm, haddrNm, _⟩ := hrNm
+            have hkNm := thinPtr_index_inj hp2Nm; subst hkNm
+            have hidxEq : idx = idxNm := Classical.byContradiction fun hne =>
+              slotAddr_ne 64 hne (haddr.symm.trans haddrNm)
+            subst hidxEq
+            have he := (findLocalIdx_getElem hf).2.symm.trans (findLocalIdx_getElem hfNm).2
+            injection he with hp; injection hp with hnmEq _; exact hEq hnmEq
+        refine ⟨ty, sz, al, idx, s, j, hj1, hj2, hj4, hty, hlay, hf, hp1, hp2,
+          haddr, ?_, hkind, hal, hdl⟩
+        simpa only [List.getElem_set_ne hkj] using hlive
+  · by_cases hki : k = i
+    · subst hki; simp only [List.getElem_set_self, Bool.false_eq_true] at hli
+    · simp only [List.getElem_set_ne hki] at hli
+      obtain ⟨nm', hget'⟩ := hinv.liveAbove4 i hi hi4 hli
+      have hne : nm' ≠ nm := fun hEq => by
+        subst hEq; rw [hget2] at hget'; injection hget' with hp; exact hki (thinPtr_index_inj hp)
+      exact ⟨nm', by rwa [specMap_get_remove_ne hinv.sorted2 hne]⟩
 
 theorem memFrameInv_slotAddr_valid {pf : ParsedFn} {mm1 mm2 : BasicMem X86_64}
     {locs1 locs2 : SpecMap LocalName (ThinPointer BasicProv)}
@@ -1534,120 +1344,18 @@ end
 
 public section
 
-private theorem specMap_get_of_mem_entries {V : Type} {m : SpecMap LocalName V}
-    (hs : LocalKeysSorted m) {nm : LocalName} {v : V} (hmem : (nm, v) ∈ m.entries) :
-    m.get nm = some v := by
-  unfold LocalKeysSorted at hs
-  have go : ∀ (xs : List (LocalName × V)),
-      List.Pairwise (fun a b => lnNat a < lnNat b) (xs.map Prod.fst) →
-      (nm, v) ∈ xs →
-      xs.find? (fun (ek, _) => compare ek nm == .eq) = some (nm, v) := by
-    intro xs
-    induction xs with
-    | nil => intro _ h; exact nomatch h
-    | cons hd tl ih =>
-        intro hpw h
-        rcases hd with ⟨ek, ev⟩
-        rw [List.map_cons, List.pairwise_cons] at hpw
-        rcases List.mem_cons.mp h with hhead | htail
-        · injection hhead with hk hv
-          subst hk hv
-          have hcmp : (compare nm nm == .eq) = true :=
-            beq_iff_eq.mpr ((localName_compare_eq_iff nm nm).mpr rfl)
-          dsimp only [List.find?]
-          rw [hcmp]
-        · have hlt : lnNat ek < lnNat nm := hpw.1 nm (List.mem_map.mpr ⟨(nm, v), htail, rfl⟩)
-          have hne : ek ≠ nm := fun hEq => by subst hEq; exact Nat.lt_irrefl _ hlt
-          have hcmp : (compare ek nm == .eq) = false :=
-            Bool.eq_false_iff.mpr fun hb =>
-              hne ((localName_compare_eq_iff ek nm).mp (beq_iff_eq.mp hb))
-          dsimp only [List.find?]
-          rw [hcmp]
-          exact ih hpw.2 htail
-  unfold SpecMap.get
-  rw [go m.entries hs hmem]
-
 private theorem ty_int_checkWf_ok {it : IntType}
     (hsz : it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8)
     (prog : Program) :
     (MiniRust.Ty.Int it).checkWf X86_64 prog = .ok () ∧
     ∃ al, (MiniRust.Ty.Int it).layout? X86_64 = some (.Sized it.size al) := by
   rcases it with ⟨sg, ⟨raw⟩⟩
-  rcases hsz with rfl | rfl | rfl | rfl <;>
-    cases sg <;> exact ⟨rfl, _, rfl⟩
+  rcases hsz with rfl | rfl | rfl | rfl <;> cases sg <;> exact ⟨rfl, _, rfl⟩
 
 private theorem ty_scalarRoundTrip_checkWf_ok {ty : MiniRust.Ty}
     (hrt : ScalarRoundTrip ty) (prog : Program) :
     ty.checkWf X86_64 prog = .ok () := by
   rcases hrt.1 with rfl | rfl | rfl | rfl <;> rfl
-
-private theorem ty_beq_bool_eq {ty : MiniRust.Ty} (h : (ty == .Bool) = true) :
-    ty = .Bool := by
-  change MiniRust.Ty.beq ty .Bool = true at h
-  cases ty with
-  | Bool => rfl
-  | _ => unfold MiniRust.Ty.beq at h; cases h
-
-private theorem ty_beq_unit_eq {ty : MiniRust.Ty} (h : (ty == MiniRust.unitTy) = true) :
-    ty = MiniRust.unitTy := by
-  change MiniRust.Ty.beq ty MiniRust.unitTy = true at h
-  unfold MiniRust.unitTy at h ⊢
-  cases ty with
-  | Tuple fs head unsized =>
-      unfold MiniRust.Ty.beq at h
-      rw [Bool.and_eq_true, Bool.and_eq_true] at h
-      cases fs with
-      | cons _ _ => have h1 := h.1.1; unfold MiniRust.Ty.beqFields at h1; cases h1
-      | nil =>
-          cases unsized with
-          | some _ => have h2 := h.2; unfold MiniRust.Ty.beqOpt at h2; cases h2
-          | none =>
-              rcases head with ⟨⟨e⟩, ⟨a⟩, p⟩
-              have h1 := h.1.2
-              cases p with
-              | some _ =>
-                  change ((e == 0 && a == 0) && false) = true at h1
-                  rw [Bool.and_false] at h1; cases h1
-              | none =>
-                  change ((e == 0 && a == 0) && true) = true at h1
-                  rw [Bool.and_true, Bool.and_eq_true] at h1
-                  have he : e = 0 := beq_iff_eq.mp h1.1
-                  have ha : a = 0 := beq_iff_eq.mp h1.2
-                  subst he ha; rfl
-  | _ => unfold MiniRust.Ty.beq at h; cases h
-
-private theorem ty_beq_eq_of_scalarRoundTrip_right {t1 t2 : MiniRust.Ty}
-    (hrt : ScalarRoundTrip t2) (h : (t1 == t2) = true) :
-    t1 = t2 := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · change MiniRust.Ty.beq t1 (.Int u64IntTy) = true at h
-    cases t1 with
-    | Int it1 =>
-        unfold MiniRust.Ty.beq at h
-        exact congrArg MiniRust.Ty.Int ((intType_beq_iff it1 u64IntTy).mp h)
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · change MiniRust.Ty.beq t1 (.Int u8IntTy) = true at h
-    cases t1 with
-    | Int it1 =>
-        unfold MiniRust.Ty.beq at h
-        exact congrArg MiniRust.Ty.Int ((intType_beq_iff it1 u8IntTy).mp h)
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · exact ty_beq_bool_eq h
-  · exact ty_beq_unit_eq h
-
-private theorem sty_ofTy_int_sizes {it : IntType}
-    (h : (STy.ofTy (.Int it)).isSome = true) :
-    it.size.raw = 1 ∨ it.size.raw = 2 ∨ it.size.raw = 4 ∨ it.size.raw = 8 := by
-  unfold STy.ofTy at h
-  by_cases h1 : it.size.raw = 1
-  · exact Or.inl h1
-  · by_cases h2 : it.size.raw = 2
-    · exact Or.inr (Or.inl h2)
-    · by_cases h4 : it.size.raw = 4
-      · exact Or.inr (Or.inr (Or.inl h4))
-      · by_cases h8 : it.size.raw = 8
-        · exact Or.inr (Or.inr (Or.inr h8))
-        · simp only [h1, h2, h4, h8, ↓reduceDIte, Option.isSome_none, Bool.false_eq_true] at h
 
 private theorem placeExpr_checkWf_local (locals : SpecMap LocalName MiniRust.Ty)
     (prog : Program) (nm : LocalName) :
@@ -1680,271 +1388,63 @@ private theorem valueExpr_checkWf_binop_rel_ok {locals : SpecMap LocalName MiniR
   | Cmp => exact False.elim (Bool.noConfusion hcmp)
   | _ => rfl
 
-private theorem inferCoreExprTy_valueExpr_checkWf_ok {fn : Function}
-    (hLoc : ∀ nm ty, fn.locals.get nm = some ty → ScalarRoundTrip ty) :
-    ∀ (fuel : Nat) (e : ValueExpr) (ty : MiniRust.Ty),
-      inferCoreExprTy fn fuel e = some ty →
-      ∀ (prog : Program),
-        ValueExpr.checkWf X86_64 fn.locals prog e = .ok ty := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ h _; exact nomatch h
-  | succ fuel ih =>
-      intro e ty h prog
-      cases e with
-      | Constant c cty =>
-          cases c with
-          | Int i =>
-              cases cty with
-              | Int it =>
-                  change (if (STy.ofTy (.Int it)).isSome && it.canRepresent i then
-                    some (.Int it) else none) = some ty at h
-                  cases hcond : ((STy.ofTy (.Int it)).isSome && it.canRepresent i) with
-                  | false => rw [hcond] at h; cases h
-                  | true =>
-                      rw [hcond, ite_eq_left rfl] at h; injection h with hty; subst hty
-                      rw [Bool.and_eq_true] at hcond
-                      have htyWf := (ty_int_checkWf_ok (sty_ofTy_int_sizes hcond.1) prog).1
-                      have hcWf : Constant.checkWf X86_64 (.Int i) (.Int it) prog = .ok () := by
-                        change ensureWfPure (it.canRepresent i) _ = .ok (); rw [hcond.2]; rfl
-                      change ((MiniRust.Ty.Int it).checkWf X86_64 prog >>= fun _ =>
-                        Constant.checkWf X86_64 (.Int i) (.Int it) prog >>= fun _ =>
-                          .ok (MiniRust.Ty.Int it)) = .ok (.Int it)
-                      rw [htyWf]; dsimp only [Bind.bind, Except.bind]; rw [hcWf]
-              | _ => exact nomatch h
-          | Bool _ =>
-              cases cty with
-              | Bool => injection h with hty; subst hty; rfl
-              | _ => exact nomatch h
-          | PointerWithoutProvenance addr =>
-              cases cty with
-              | Ptr pt =>
-                  change (if pt == .Raw .None &&
-                      SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8) then
-                    some (.Ptr pt) else none) = some ty at h
-                  cases hcond : (pt == .Raw .None &&
-                      SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8)) with
-                  | false => rw [hcond] at h; cases h
-                  | true =>
-                      rw [hcond, ite_eq_left rfl] at h; injection h with hty; subst hty
-                      rw [Bool.and_eq_true] at hcond
-                      have hpt := ptrType_beq_raw_none hcond.1; subst hpt
-                      have hcWf : Constant.checkWf X86_64 (.PointerWithoutProvenance addr)
-                          (.Ptr (.Raw .None)) prog = .ok () := by
-                        change ensureWfPure
-                          (SpecInt.inBounds addr .Unsigned (Target.ptrSize X86_64)) _ = .ok ()
-                        have hps : Target.ptrSize X86_64 = Size.fromBytesConst 8 := rfl
-                        rw [hps, hcond.2]; rfl
-                      have htyWf :
-                          (MiniRust.Ty.Ptr (.Raw .None)).checkWf X86_64 prog = .ok () := rfl
-                      change ((MiniRust.Ty.Ptr (.Raw .None)).checkWf X86_64 prog >>= fun _ =>
-                        Constant.checkWf X86_64 (.PointerWithoutProvenance addr)
-                          (.Ptr (.Raw .None)) prog >>= fun _ =>
-                          .ok (MiniRust.Ty.Ptr (.Raw .None))) = .ok (.Ptr (.Raw .None))
-                      rw [htyWf]; dsimp only [Bind.bind, Except.bind]; rw [hcWf]
-              | _ => exact nomatch h
-          | _ => exact nomatch h
-      | Tuple es tty =>
-          cases es with
-          | nil =>
-              change (if tty == MiniRust.unitTy then some tty else none) = some ty at h
-              cases heq : (tty == MiniRust.unitTy) with
-              | false => rw [heq] at h; cases h
-              | true =>
-                  rw [heq, ite_eq_left rfl] at h; injection h with hty; subst hty
-                  have hu := ty_beq_unit_eq heq; subst hu; rfl
-          | cons _ _ => exact nomatch h
-      | Load pl =>
-          cases pl with
-          | Local nm =>
-              change fn.locals.get nm = some ty at h
-              obtain ⟨sz, al, hlay, _⟩ := (hLoc nm ty h).2
-              change (do
-                let val_ty ← PlaceExpr.checkWf X86_64 fn.locals prog (.Local nm)
-                let some lay := val_ty.layout? X86_64
-                  | throwWf "ValueExpr::Load: invalid value layout"
-                ensureWfPure lay.isSized "ValueExpr::Load: unsized value type"
-                return val_ty) = .ok ty
-              rw [placeExpr_checkWf_local, h]
-              dsimp only [Bind.bind, Except.bind]; rw [hlay]; rfl
-          | _ => exact nomatch h
-      | UnOp op arg =>
-          cases op with
-          | Int iop =>
-              cases iop with
-              | Neg =>
-                  change Option.bind (inferCoreExprTy fn fuel arg)
-                    (fun | .Int it => some (.Int it) | _ => none) = some ty at h
-                  cases harg : inferCoreExprTy fn fuel arg with
-                  | none => rw [harg] at h; cases h
-                  | some aty =>
-                      rw [harg] at h
-                      cases aty with
-                      | Int it =>
-                          dsimp only [Option.bind] at h; injection h with hty; subst hty
-                          change (ValueExpr.checkWf X86_64 fn.locals prog arg >>= fun
-                            | .Int int_ty => .ok (MiniRust.Ty.Int int_ty)
-                            | _ => throwWf "UnOp::Int: invalid operand") = .ok (.Int it)
-                          rw [ih arg (.Int it) harg prog]; rfl
-                      | _ => cases h
-              | _ => exact nomatch h
-          | Cast cop =>
-              cases cop with
-              | Transmute dstTy =>
-                  cases dstTy with
-                  | Int dst =>
-                      change Option.bind (inferCoreExprTy fn fuel arg)
-                        (fun | .Bool => if dst.size.raw == 1 then some (.Int dst) else none
-                             | _ => none) = some ty at h
-                      cases harg : inferCoreExprTy fn fuel arg with
-                      | none => rw [harg] at h; cases h
-                      | some aty =>
-                          rw [harg] at h
-                          cases aty with
-                          | Bool =>
-                              dsimp only [Option.bind] at h
-                              cases h1 : (dst.size.raw == 1) with
-                              | false => rw [h1] at h; cases h
-                              | true =>
-                                  rw [h1, ite_eq_left rfl] at h; injection h with hty; subst hty
-                                  obtain ⟨hdstWf, al, hdstLay⟩ :=
-                                    ty_int_checkWf_ok (Or.inl (beq_iff_eq.mp h1)) prog
-                                  change (do
-                                    let opTy ← ValueExpr.checkWf X86_64 fn.locals prog arg
-                                    let some opLay := opTy.layout? X86_64
-                                      | throwWf "Cast::Transmute: invalid source layout"
-                                    ensureWfPure opLay.isSized
-                                      "Cast::Transmute: unsized source type"
-                                    (MiniRust.Ty.Int dst).checkWf X86_64 prog
-                                    let some newLay := (MiniRust.Ty.Int dst).layout? X86_64
-                                      | throwWf "Cast::Transmute: invalid target layout"
-                                    ensureWfPure newLay.isSized
-                                      "Cast::Transmute: unsized target type"
-                                    return MiniRust.Ty.Int dst) = .ok (.Int dst)
-                                  rw [ih arg .Bool harg prog]; dsimp only [Bind.bind, Except.bind]
-                                  have hboolLay : MiniRust.Ty.Bool.layout? X86_64 =
-                                      some (.Sized (Size.fromBytesConst 1) Align.ONE) := rfl
-                                  rw [hboolLay]; dsimp only [Bind.bind, Except.bind]
-                                  rw [hdstWf]; dsimp only [Bind.bind, Except.bind]
-                                  rw [hdstLay]; rfl
-                          | _ => cases h
-                  | _ => exact nomatch h
-              | _ => exact nomatch h
-          | _ => exact nomatch h
-      | BinOp op lhs rhs =>
-          cases op with
-          | Int iop =>
-              change Option.bind (inferCoreExprTy fn fuel lhs)
-                (fun | .Int it1 => Option.bind (inferCoreExprTy fn fuel rhs)
-                         (fun | .Int it2 =>
-                                if it2 == it1 && coreIntBinOpAllowed iop it1 then some (.Int it1)
-                                else none
-                              | _ => none)
-                     | _ => none) = some ty at h
-              cases hl : inferCoreExprTy fn fuel lhs with
-              | none => rw [hl] at h; cases h
-              | some lty =>
-                  rw [hl] at h
-                  cases lty with
-                  | Int it1 =>
-                      dsimp only [Option.bind] at h
-                      cases hr : inferCoreExprTy fn fuel rhs with
-                      | none => rw [hr] at h; cases h
-                      | some rty =>
-                          rw [hr] at h
-                          cases rty with
-                          | Int it2 =>
-                              dsimp only [Option.bind] at h
-                              cases hcond : (it2 == it1 && coreIntBinOpAllowed iop it1) with
-                              | false => rw [hcond] at h; cases h
-                              | true =>
-                                  rw [hcond, ite_eq_left rfl] at h; injection h with hty; subst hty
-                                  rw [Bool.and_eq_true] at hcond
-                                  have hit := (intType_beq_iff it2 it1).mp hcond.1; subst hit
-                                  have hself : (it2 == it2) = true :=
-                                    (intType_beq_iff it2 it2).mpr rfl
-                                  change (do
-                                    let leftTy ← ValueExpr.checkWf X86_64 fn.locals prog lhs
-                                    let rightTy ← ValueExpr.checkWf X86_64 fn.locals prog rhs
-                                    let .Int l_int := leftTy
-                                      | throwWf "BinOp::Int: invalid left type"
-                                    let .Int r_int := rightTy
-                                      | throwWf "BinOp::Int: invalid right type"
-                                    match iop with
-                                    | .Shl | .Shr | .ShlUnchecked | .ShrUnchecked => .ok ()
-                                    | _ =>
-                                      ensureWfPure (l_int == r_int)
-                                        "BinOp:Int: right and left type are not equal"
-                                    return MiniRust.Ty.Int l_int) = .ok (.Int it2)
-                                  rw [ih lhs (.Int it2) hl prog, ih rhs (.Int it2) hr prog]
-                                  dsimp only [Bind.bind, Except.bind]
-                                  cases iop <;> first | rfl | (rw [hself]; rfl)
-                          | _ => cases h
-                  | _ => cases h
-          | Rel rop =>
-              change (if rop == .Cmp then none else
-                Option.bind (inferCoreExprTy fn fuel lhs) fun lty =>
-                  Option.bind (inferCoreExprTy fn fuel rhs) fun rty =>
-                    match lty, rty with
-                    | .Int it1, .Int it2 => if it2 == it1 then some .Bool else none
-                    | .Ptr pt1, .Ptr pt2 =>
-                        if pt1 == .Raw .None && pt2 == .Raw .None then some .Bool else none
-                    | _, _ => none) = some ty at h
-              cases hcmp : (rop == .Cmp) with
-              | true => rw [hcmp] at h; cases h
-              | false =>
-                  rw [hcmp, ite_eq_right Bool.false_ne_true] at h
-                  cases hl : inferCoreExprTy fn fuel lhs with
-                  | none => rw [hl] at h; cases h
-                  | some lty =>
-                      rw [hl] at h; dsimp only [Option.bind] at h
-                      cases hr : inferCoreExprTy fn fuel rhs with
-                      | none => rw [hr] at h; cases h
-                      | some rty =>
-                          rw [hr] at h; dsimp only [Option.bind] at h
-                          cases lty with
-                          | Int it1 =>
-                              cases rty with
-                              | Int it2 =>
-                                  dsimp only at h
-                                  cases heq : (it2 == it1) with
-                                  | false => rw [heq] at h; cases h
-                                  | true =>
-                                      rw [heq, ite_eq_left rfl] at h
-                                      injection h with hty; subst hty
-                                      have hit := (intType_beq_iff it2 it1).mp heq; subst hit
-                                      have hself : (MiniRust.Ty.Int it2 == .Int it2) = true := by
-                                        change MiniRust.Ty.beq (.Int it2) (.Int it2) = true
-                                        unfold MiniRust.Ty.beq
-                                        exact (intType_beq_iff it2 it2).mpr rfl
-                                      exact valueExpr_checkWf_binop_rel_ok rfl
-                                        (ih lhs (.Int it2) hl prog) (ih rhs (.Int it2) hr prog)
-                                        hself hcmp
-                              | _ => cases h
-                          | Ptr pt1 =>
-                              cases rty with
-                              | Ptr pt2 =>
-                                  dsimp only at h
-                                  cases hcond : (pt1 == .Raw .None && pt2 == .Raw .None) with
-                                  | false => rw [hcond] at h; cases h
-                                  | true =>
-                                      rw [hcond, ite_eq_left rfl] at h
-                                      injection h with hty; subst hty
-                                      rw [Bool.and_eq_true] at hcond
-                                      have hp1 := ptrType_beq_raw_none hcond.1
-                                      have hp2 := ptrType_beq_raw_none hcond.2; subst hp1 hp2
-                                      have hself : (MiniRust.Ty.Ptr (.Raw .None) ==
-                                          .Ptr (.Raw .None)) = true := by
-                                        change MiniRust.Ty.beq (.Ptr (.Raw .None))
-                                          (.Ptr (.Raw .None)) = true
-                                        unfold MiniRust.Ty.beq; rfl
-                                      exact valueExpr_checkWf_binop_rel_ok rfl
-                                        (ih lhs (.Ptr (.Raw .None)) hl prog)
-                                        (ih rhs (.Ptr (.Raw .None)) hr prog) hself hcmp
-                              | _ => cases h
-                          | _ => cases h
-          | _ => exact nomatch h
-      | _ => exact nomatch h
+private theorem coreExprTyped_valueExpr_checkWf_ok {fn : Function}
+    (hLoc : ∀ nm ty, fn.locals.get nm = some ty → ScalarRoundTrip ty)
+    {fuel : Nat} {e : ValueExpr} {ty : MiniRust.Ty}
+    (ht : CoreExprTyped fn fuel e ty) (prog : Program) :
+    ValueExpr.checkWf X86_64 fn.locals prog e = .ok ty := by
+  induction ht with
+  | @constInt _ i it hsz hrep =>
+      have htyWf := (ty_int_checkWf_ok hsz prog).1
+      have hcWf : Constant.checkWf X86_64 (.Int i) (.Int it) prog = .ok () := by
+        change ensureWfPure (it.canRepresent i) _ = .ok (); rw [hrep]; rfl
+      change ((MiniRust.Ty.Int it).checkWf X86_64 prog >>= fun _ =>
+        Constant.checkWf X86_64 (.Int i) (.Int it) prog >>= fun _ =>
+          .ok (MiniRust.Ty.Int it)) = .ok (.Int it)
+      rw [htyWf]; dsimp only [Bind.bind, Except.bind]; rw [hcWf]
+  | constBool _ => rfl
+  | @constPtr _ addr hinb =>
+      have hcWf : Constant.checkWf X86_64 (.PointerWithoutProvenance addr)
+          (.Ptr (.Raw .None)) prog = .ok () := by
+        change ensureWfPure (SpecInt.inBounds addr .Unsigned (Target.ptrSize X86_64)) _ = .ok ()
+        have hps : Target.ptrSize X86_64 = Size.fromBytesConst 8 := rfl
+        rw [hps, hinb]; rfl
+      have htyWf : (MiniRust.Ty.Ptr (.Raw .None)).checkWf X86_64 prog = .ok () := rfl
+      change ((MiniRust.Ty.Ptr (.Raw .None)).checkWf X86_64 prog >>= fun _ =>
+        Constant.checkWf X86_64 (.PointerWithoutProvenance addr) (.Ptr (.Raw .None)) prog >>=
+          fun _ => .ok (MiniRust.Ty.Ptr (.Raw .None))) = .ok (MiniRust.Ty.Ptr (.Raw .None))
+      rw [htyWf]; dsimp only [Bind.bind, Except.bind]; rw [hcWf]
+  | unitTuple => rfl
+  | loadLocal hget =>
+      obtain ⟨_, _, hlay, _⟩ := (hLoc _ _ hget).2
+      change (PlaceExpr.checkWf X86_64 fn.locals prog _ >>= _) = .ok _
+      rw [placeExpr_checkWf_local, hget]; dsimp only [Bind.bind, Except.bind]; rw [hlay]; rfl
+  | intNeg _ ih =>
+      change (ValueExpr.checkWf X86_64 fn.locals prog _ >>= _) = .ok _
+      rw [ih]; rfl
+  | @transmuteBool _ _ dst h1 _ ih =>
+      obtain ⟨hdstWf, _, hdstLay⟩ := ty_int_checkWf_ok (it := dst) (Or.inl h1) prog
+      change (ValueExpr.checkWf X86_64 fn.locals prog _ >>= _) = .ok (MiniRust.Ty.Int dst)
+      rw [ih]; dsimp only [Bind.bind, Except.bind]
+      have hbLay : MiniRust.Ty.Bool.layout? X86_64 =
+          some (.Sized (Size.fromBytesConst 1) Align.ONE) := rfl
+      rw [hbLay]; dsimp only [Bind.bind, Except.bind]
+      rw [hdstWf]; dsimp only [Bind.bind, Except.bind]; rw [hdstLay]; rfl
+  | @binInt _ iop lhs rhs it _ _ _ ihl ihr =>
+      have hself : (it == it) = true := (intType_beq_iff it it).mpr rfl
+      change (ValueExpr.checkWf X86_64 fn.locals prog lhs >>= _) = .ok (MiniRust.Ty.Int it)
+      rw [ihl]; dsimp only [Bind.bind, Except.bind]; rw [ihr]; dsimp only [Bind.bind, Except.bind]
+      cases iop <;> first | rfl | (rw [hself]; rfl)
+  | @binRelInt _ rop _ _ it hcmp _ _ ihl ihr =>
+      have hself : (MiniRust.Ty.Int it == .Int it) = true := by
+        show MiniRust.Ty.beq (.Int it) (.Int it) = true
+        unfold MiniRust.Ty.beq; exact (intType_beq_iff it it).mpr rfl
+      exact valueExpr_checkWf_binop_rel_ok rfl ihl ihr hself hcmp
+  | binRelPtr hcmp _ _ ihl ihr =>
+      have hself : (MiniRust.Ty.Ptr (.Raw .None) == .Ptr (.Raw .None)) = true := by
+        show MiniRust.Ty.beq (.Ptr (.Raw .None)) (.Ptr (.Raw .None)) = true
+        unfold MiniRust.Ty.beq; rfl
+      exact valueExpr_checkWf_binop_rel_ok rfl ihl ihr hself hcmp
 
 private theorem forIn_list_congr {α β : Type} {xs : List α}
     {f g : α → β → WfM (ForInStep β)}
@@ -1986,168 +1486,75 @@ private theorem coreStmtWf_checkWf_prog_irrel {fn : Function}
     (hLoc : ∀ nm ty, fn.locals.get nm = some ty → ScalarRoundTrip ty)
     {s : Statement} (hs : CoreStmtWf fn s = true) (prog1 prog2 : Program) :
     s.checkWf X86_64 fn prog1 = s.checkWf X86_64 fn prog2 := by
-  cases s with
-  | StorageLive _ | StorageDead _ => rfl
-  | Validate pl _ | PlaceMention pl | Deinit pl =>
-      cases pl with
-      | Local _ =>
-          unfold Statement.checkWf; dsimp only
-          rw [placeExpr_checkWf_local, placeExpr_checkWf_local]
-      | _ => cases hs
-  | Assign pl rhs =>
-      cases pl with
-      | Local nm =>
-          dsimp only [CoreStmtWf] at hs
-          cases hg : fn.locals.get nm with
-          | none => rw [hg] at hs; cases hs
-          | some _ =>
-              rw [hg] at hs
-              cases hinf : inferCoreExprTy fn 32 rhs with
-              | none => rw [hinf] at hs; cases hs
-              | some rhsTy =>
-                  have hr1 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 rhs rhsTy hinf prog1
-                  have hr2 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 rhs rhsTy hinf prog2
-                  unfold Statement.checkWf; dsimp only
-                  rw [placeExpr_checkWf_local, placeExpr_checkWf_local, hg, hr1, hr2]
-      | _ => cases hs
-  | _ => cases hs
+  cases CoreStmtTyped.of_wf hs with
+  | storageLive _ | storageDead _ => rfl
+  | validateLocal _ _ | placeMentionLocal _ | deinitLocal _ =>
+      unfold Statement.checkWf; dsimp only; rw [placeExpr_checkWf_local, placeExpr_checkWf_local]
+  | assignLocal hty hrhs _ =>
+      unfold Statement.checkWf; dsimp only
+      rw [placeExpr_checkWf_local, placeExpr_checkWf_local, hty,
+        coreExprTyped_valueExpr_checkWf_ok hLoc hrhs prog1,
+        coreExprTyped_valueExpr_checkWf_ok hLoc hrhs prog2]
 
 private theorem coreStmtWf_checkWf_ok {fn : Function}
     (hLoc : ∀ nm ty, fn.locals.get nm = some ty → ScalarRoundTrip ty)
     {s : Statement} (hDead : stmtDeadOk fn s = true) (hs : CoreStmtWf fn s = true)
     (prog : Program) :
     s.checkWf X86_64 fn prog = .ok () := by
-  cases s with
-  | StorageLive nm =>
-      dsimp only [CoreStmtWf] at hs
+  cases CoreStmtTyped.of_wf hs with
+  | storageLive hty =>
       unfold Statement.checkWf SpecMap.containsKey ensureWfPure
-      simp only [hs, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  | StorageDead nm =>
-      dsimp only [CoreStmtWf] at hs
-      unfold stmtDeadOk at hDead
-      rw [Bool.not_eq_true'] at hDead
+      dsimp only; rw [hty]; rfl
+  | storageDead hty =>
+      unfold stmtDeadOk at hDead; rw [Bool.not_eq_true'] at hDead
       unfold Statement.checkWf SpecMap.containsKey ensureWfPure
-      simp only [Bind.bind, Except.bind, Pure.pure, Except.pure, hs, hDead,
-        Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  | Validate pl _ | Deinit pl =>
-      cases pl with
-      | Local nm =>
-          dsimp only [CoreStmtWf] at hs
-          cases hg : fn.locals.get nm with
-          | none => rw [hg] at hs; cases hs
-          | some ty =>
-              obtain ⟨sz, al, hlay, _⟩ := (hLoc nm ty hg).2
-              unfold Statement.checkWf; dsimp only
-              rw [placeExpr_checkWf_local, hg]
-              dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-              rw [hlay]; rfl
-      | _ => cases hs
-  | PlaceMention pl =>
-      cases pl with
-      | Local nm =>
-          dsimp only [CoreStmtWf] at hs
-          cases hg : fn.locals.get nm with
-          | none => rw [hg] at hs; cases hs
-          | some _ =>
-              unfold Statement.checkWf; dsimp only
-              rw [placeExpr_checkWf_local, hg]; rfl
-      | _ => cases hs
-  | Assign pl rhs =>
-      cases pl with
-      | Local nm =>
-          dsimp only [CoreStmtWf] at hs
-          cases hg : fn.locals.get nm with
-          | none => rw [hg] at hs; cases hs
-          | some dstTy =>
-              rw [hg] at hs
-              cases hinf : inferCoreExprTy fn 32 rhs with
-              | none => rw [hinf] at hs; cases hs
-              | some rhsTy =>
-                  rw [hinf] at hs
-                  have hrt := hLoc nm dstTy hg
-                  have heq := ty_beq_eq_of_scalarRoundTrip_right hrt hs; subst heq
-                  have hwfR := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 rhs rhsTy hinf prog
-                  obtain ⟨sz, al, hlay, _, _, _, _, hbeq, _⟩ := hrt.2
-                  have hself : (rhsTy == rhsTy) = true := (hbeq rhsTy).mpr rfl
-                  unfold Statement.checkWf; dsimp only
-                  rw [placeExpr_checkWf_local, hg]
-                  dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-                  rw [hwfR]
-                  dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-                  rw [hself, ensureWfPure_true]
-                  dsimp only [Bind.bind, Except.bind]
-                  rw [hlay]; rfl
-      | _ => cases hs
-  | _ => cases hs
-
-private theorem inferCoreExprTy_eq_bool_of_beq {fn : Function} {cond : ValueExpr}
-    (h : (inferCoreExprTy fn 32 cond == some .Bool) = true) :
-    inferCoreExprTy fn 32 cond = some .Bool := by
-  cases hc : inferCoreExprTy fn 32 cond with
-  | none => rw [hc] at h; cases h
-  | some _ => rw [hc] at h; exact congrArg some (ty_beq_bool_eq h)
+      dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [hty, hDead]; rfl
+  | validateLocal _ hty | deinitLocal hty =>
+      obtain ⟨_, _, hlay, _⟩ := (hLoc _ _ hty).2
+      unfold Statement.checkWf; dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [placeExpr_checkWf_local, hty]; dsimp only; rw [hlay]; rfl
+  | placeMentionLocal hty =>
+      unfold Statement.checkWf; dsimp only; rw [placeExpr_checkWf_local, hty]; rfl
+  | assignLocal hty hrhs heq =>
+      have hrt := hLoc _ _ hty
+      have hEq := ty_beq_right_eq_of_scalarRoundTrip hrt heq; subst hEq
+      obtain ⟨_, _, hlay, _⟩ := hrt.2
+      unfold Statement.checkWf; dsimp only
+      rw [placeExpr_checkWf_local, hty]
+      dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [coreExprTyped_valueExpr_checkWf_ok hLoc hrhs prog]
+      dsimp only
+      rw [ty_beq_self_of_scalarRoundTrip hrt, ensureWfPure_true]
+      dsimp only; rw [hlay]; rfl
 
 private theorem coreTermWf_checkWf_prog_irrel {fn : Function}
     (hLoc : ∀ nm ty, fn.locals.get nm = some ty → ScalarRoundTrip ty)
     {term : Terminator} (ht : CoreTermWf fn term = true) (kind : BbKind)
     (prog1 prog2 : Program) :
     term.checkWf X86_64 kind fn prog1 = term.checkWf X86_64 kind fn prog2 := by
-  cases term with
-  | Goto _ | Unreachable | Return => rfl
-  | Intrinsic intr args ret nb =>
-      cases intr with
-      | Abort =>
-          cases args with
-          | cons _ _ => cases ht
-          | nil =>
-              cases ret with
-              | Local _ =>
-                  unfold Terminator.checkWf; dsimp only
-                  rw [placeExpr_checkWf_local, placeExpr_checkWf_local]; rfl
-              | _ => cases ht
-      | Assume =>
-          cases args with
-          | nil => cases ht
-          | cons cond rest =>
-              cases rest with
-              | cons _ _ => cases ht
-              | nil =>
-                  cases ret with
-                  | Local retLoc =>
-                      cases nb with
-                      | none => cases ht
-                      | some _ =>
-                          dsimp only [CoreTermWf] at ht
-                          rw [Bool.and_eq_true, Bool.and_eq_true] at ht
-                          have hinf := inferCoreExprTy_eq_bool_of_beq ht.2
-                          have hc1 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 cond .Bool
-                            hinf prog1
-                          have hc2 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 cond .Bool
-                            hinf prog2
-                          unfold Terminator.checkWf; dsimp only
-                          rw [placeExpr_checkWf_local, placeExpr_checkWf_local]
-                          refine wfM_bind_congr rfl fun rty => ?_
-                          cases rty.layout? X86_64 with
-                          | none => rfl
-                          | some lay =>
-                              refine wfM_bind_congr rfl fun _ =>
-                                wfM_bind_congr (forIn_list_congr (fun a ha _ => by
-                                  rw [List.mem_singleton.mp ha, hc1, hc2]) PUnit.unit) fun _ => rfl
-                  | _ => cases ht
-      | _ => cases ht
-  | Switch val _ _ =>
-      dsimp only [CoreTermWf] at ht
-      cases hv : inferCoreExprTy fn 32 val with
-      | none => rw [hv] at ht; cases ht
-      | some vty =>
-          rw [hv] at ht
-          cases vty with
-          | Int it =>
-              have hv1 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 val (.Int it) hv prog1
-              have hv2 := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 val (.Int it) hv prog2
-              unfold Terminator.checkWf; dsimp only; rw [hv1, hv2]
-          | _ => cases ht
-  | _ => cases ht
+  cases CoreTermTyped.of_wf ht with
+  | goto _ | unreachable | return_ => rfl
+  | abort _ =>
+      unfold Terminator.checkWf
+      dsimp only [ForIn.forIn, List.forIn'_nil, Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [placeExpr_checkWf_local, placeExpr_checkWf_local]
+  | assume _ _ hcond =>
+      unfold Terminator.checkWf; dsimp only
+      rw [placeExpr_checkWf_local, placeExpr_checkWf_local]
+      refine wfM_bind_congr rfl fun rty => ?_
+      cases rty.layout? X86_64 with
+      | none => rfl
+      | some _ =>
+          exact wfM_bind_congr rfl fun _ =>
+            wfM_bind_congr (forIn_list_congr (fun a ha _ => by
+              rw [List.mem_singleton.mp ha,
+                coreExprTyped_valueExpr_checkWf_ok hLoc hcond prog1,
+                coreExprTyped_valueExpr_checkWf_ok hLoc hcond prog2]) PUnit.unit) fun _ => rfl
+  | switchInt hval _ _ =>
+      unfold Terminator.checkWf; dsimp only
+      rw [coreExprTyped_valueExpr_checkWf_ok hLoc hval prog1,
+        coreExprTyped_valueExpr_checkWf_ok hLoc hval prog2]
 
 private theorem checkNextBlock_regular_ok {fn : Function}
     (hReg : ∀ blk ∈ fn.blocks.values, blk.kind = .Regular)
@@ -2173,81 +1580,35 @@ private theorem coreTermWf_checkWf_ok {fn : Function}
     {term : Terminator} (hAbortNb : termAbortNbOk fn term = true)
     (ht : CoreTermWf fn term = true) (prog : Program) :
     term.checkWf X86_64 .Regular fn prog = .ok () := by
-  cases term with
-  | Goto _ => exact checkNextBlock_regular_ok hReg ht
-  | Unreachable | Return => rfl
-  | Intrinsic intr args ret nb =>
-      cases intr with
-      | Abort =>
-          cases args with
-          | cons _ _ => cases ht
-          | nil =>
-              cases ret with
-              | Local retLoc =>
-                  dsimp only [CoreTermWf] at ht
-                  cases hg : fn.locals.get retLoc with
-                  | none => rw [hg] at ht; cases ht
-                  | some rty =>
-                      obtain ⟨sz, al, hlay, _⟩ := (hLoc retLoc rty hg).2
-                      unfold Terminator.checkWf; dsimp only
-                      rw [placeExpr_checkWf_local, hg]; dsimp only [Bind.bind, Except.bind]
-                      rw [hlay]; simp only [ForIn.forIn, List.forIn'_nil, Pure.pure, Except.pure]
-                      cases nb with
-                      | none => rfl
-                      | some _ => exact checkNextBlock_regular_ok hReg hAbortNb
-              | _ => cases ht
-      | Assume =>
-          cases args with
-          | nil => cases ht
-          | cons cond rest =>
-              cases rest with
-              | cons _ _ => cases ht
-              | nil =>
-                  cases ret with
-                  | Local retLoc =>
-                      cases nb with
-                      | none => cases ht
-                      | some _ =>
-                          dsimp only [CoreTermWf] at ht
-                          rw [Bool.and_eq_true, Bool.and_eq_true] at ht
-                          have hret : fn.locals.get retLoc = some MiniRust.unitTy := by
-                            cases hg : fn.locals.get retLoc with
-                            | none => rw [hg] at ht; cases ht.1.1
-                            | some _ => rw [hg] at ht; exact congrArg some (ty_beq_unit_eq ht.1.1)
-                          have hcondWf := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 cond .Bool
-                            (inferCoreExprTy_eq_bool_of_beq ht.2) prog
-                          unfold Terminator.checkWf; dsimp only
-                          rw [placeExpr_checkWf_local, hret]
-                          dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-                          rw [forIn_list_unit_ok (xs := [cond])]
-                          · exact checkNextBlock_regular_ok hReg ht.1.2
-                          · intro arg harg; rw [List.mem_singleton.mp harg, hcondWf]; rfl
-                  | _ => cases ht
-      | _ => cases ht
-  | Switch val casesMap fallback =>
-      dsimp only [CoreTermWf] at ht
-      cases hv : inferCoreExprTy fn 32 val with
-      | none => rw [hv] at ht; cases ht
-      | some vty =>
-          rw [hv] at ht
-          cases vty with
-          | Int it =>
-              rw [Bool.and_eq_true] at ht
-              have hvalWf := inferCoreExprTy_valueExpr_checkWf_ok hLoc 32 val (.Int it) hv prog
-              have hcases : ∀ p ∈ casesMap.entries,
-                  it.canRepresent p.1 = true ∧ (fn.blocks.get p.2).isSome = true := fun p hp =>
-                (Bool.and_eq_true _ _).mp (List.all_eq_true.mp ht.2 p hp)
-              unfold Terminator.checkWf; dsimp only; rw [hvalWf]
-              dsimp only [Bind.bind, Except.bind]
-              rw [forIn_list_unit_ok (xs := casesMap.entries)]
-              · exact checkNextBlock_regular_ok hReg ht.1
-              · intro p hp
-                obtain ⟨hrep, hnb⟩ := hcases p hp
-                dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
-                rw [hrep, ensureWfPure_true]; dsimp only [Bind.bind, Except.bind]
-                rw [checkNextBlock_regular_ok hReg hnb]
-          | _ => cases ht
-  | _ => cases ht
+  rcases CoreTermTyped.of_wf ht with hnb | _ | _ | hrty | ⟨hret, hnb, hcond⟩ | ⟨hval, hfb, hcases⟩
+  · exact checkNextBlock_regular_ok hReg hnb
+  · rfl
+  · rfl
+  · rename_i _ nb _
+    obtain ⟨_, _, hlay, _⟩ := (hLoc _ _ hrty).2
+    unfold Terminator.checkWf; dsimp only
+    rw [placeExpr_checkWf_local, hrty]; dsimp only [Bind.bind, Except.bind]
+    rw [hlay]; simp only [ForIn.forIn, List.forIn'_nil, Pure.pure, Except.pure]
+    cases nb with
+    | none => rfl
+    | some _ => exact checkNextBlock_regular_ok hReg hAbortNb
+  · unfold Terminator.checkWf; dsimp only
+    rw [placeExpr_checkWf_local, hret]
+    dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+    rw [forIn_list_unit_ok (xs := [_])]
+    · exact checkNextBlock_regular_ok hReg hnb
+    · intro arg harg
+      rw [List.mem_singleton.mp harg, coreExprTyped_valueExpr_checkWf_ok hLoc hcond prog]; rfl
+  · unfold Terminator.checkWf; dsimp only
+    rw [coreExprTyped_valueExpr_checkWf_ok hLoc hval prog]
+    dsimp only [Bind.bind, Except.bind]
+    rw [forIn_list_unit_ok (xs := _)]
+    · exact checkNextBlock_regular_ok hReg hfb
+    · intro p hp
+      obtain ⟨hrep, hnb⟩ := hcases p hp
+      dsimp only [Bind.bind, Except.bind, Pure.pure, Except.pure]
+      rw [hrep, ensureWfPure_true]; dsimp only [Bind.bind, Except.bind]
+      rw [checkNextBlock_regular_ok hReg hnb]
 
 private theorem specSet_contains_iff_mem (s : SpecSet LocalName) (x : LocalName) :
     s.contains x = true ↔ x ∈ s.elements := by
@@ -2270,8 +1631,7 @@ private theorem specSet_mem_insertSorted (x y : LocalName) :
       | lt => simp only [List.mem_cons]
       | eq =>
           have hxe : x = e := (localName_compare_eq_iff x e).mp hc
-          subst hxe
-          simp only [List.mem_cons, or_self_left]
+          subst hxe; simp only [List.mem_cons, or_self_left]
       | gt =>
           rw [List.mem_cons, ih, List.mem_cons, ← or_assoc, or_comm (a := y = e), or_assoc]
 
@@ -2301,8 +1661,7 @@ private theorem forIn_args_tryInsert_ok
       obtain ⟨s1, hs1Mem, hs1Run⟩ := ih (s0.insert a) hnd.2 hdisj'
         (fun b hb => hstep b (List.mem_cons_of_mem _ hb))
       refine ⟨s1, fun x => ?_, ?_⟩
-      · rw [hs1Mem x]
-        unfold SpecSet.insert
+      · rw [hs1Mem x]; unfold SpecSet.insert
         rw [specSet_mem_insertSorted, List.mem_cons, ← or_assoc, or_comm (a := x ∈ tl)]
       · simp only [ForIn.forIn, List.forIn'_cons, Bind.bind, Except.bind,
           hstep a (List.mem_cons_self ..) s0 haNot]
@@ -2318,13 +1677,10 @@ private theorem wfM_forIn_args_ok {β : Type}
       (∀ x, x ∈ s1.elements ↔ x ∈ args ∨ x ∈ s0.elements) → cont s1 = res) :
     (forIn args s0 step >>= cont) = res := by
   obtain ⟨s1, hmem, hrun⟩ := forIn_args_tryInsert_ok args s0 hnd hdisj hstep
-  rw [hrun]
-  exact hcont s1 hmem
+  rw [hrun]; exact hcont s1 hmem
 
 /-- Static `Function.checkWf X86_64` is completely independent of the ambient `Program` for any
-`PureLocalScalarFn` whose parsed block list matches `pf.fn.blocks.entries` (since neither
-locals nor core scalar statements/terminators can reference `TraitObject`, `VTable*`,
-`GlobalPointer`, or `FnPointer`). -/
+`PureLocalScalarFn` whose parsed block list matches `pf.fn.blocks.entries`. -/
 theorem pureLocalScalarFn_checkWf_prog_irrel {pf : ParsedFn}
     (hPure : PureLocalScalarFn pf) (hbb : pf.bbEntries = pf.fn.blocks.entries)
     (prog1 prog2 : Program) :
@@ -2354,33 +1710,6 @@ theorem pureLocalScalarFn_checkWf_prog_irrel {pf : ParsedFn}
         refine wfM_bind_congr (forIn_list_congr (fun s hs _ => ?_) PUnit.unit) fun _ => ?_
         · rw [coreStmtWf_checkWf_prog_irrel hPure.2.2.2.2.2 (hStmts s hs) prog1 prog2]
         · rw [coreTermWf_checkWf_prog_irrel hPure.2.2.2.2.2 hTerm blk.kind prog1 prog2]
-
-/-- Corollary of `pureLocalScalarFn_checkWf_prog_irrel` directly on `fn : Function`
-when `parseFn sym fn = some pf`. -/
-theorem pureLocalScalarFn_checkWf_prog_irrel_of_parseFn {sym : Sym} {fn : Function}
-    {pf : ParsedFn} (hParse : parseFn sym fn = some pf) (hPure : PureLocalScalarFn pf)
-    (prog1 prog2 : Program) :
-    fn.checkWf X86_64 prog1 = fn.checkWf X86_64 prog2 := by
-  have hEq : pf.fn = fn ∧ pf.bbEntries = fn.blocks.entries := by
-    unfold parseFn at hParse
-    cases h1 : fn.locals.entries.mapM (fun (nm, ty) => do
-        let s ← STy.ofTy ty; some (nm, s)) <;> rw [h1] at hParse
-    · cases hParse
-    · rename_i locs
-      dsimp only [Bind.bind, Option.bind] at hParse
-      cases h2 : fn.args.mapM (fun nm => findLocalIdx locs nm) <;> rw [h2] at hParse
-      · cases hParse
-      · dsimp only [Bind.bind, Option.bind] at hParse
-        cases h3 : findLocalIdx locs fn.ret <;> rw [h3] at hParse
-        · cases hParse
-        · dsimp only [Bind.bind, Option.bind] at hParse
-          cases h4 : findBbIdx fn.blocks.entries fn.start <;> rw [h4] at hParse
-          · cases hParse
-          · dsimp only [Bind.bind, Option.bind] at hParse
-            injection hParse with hpf; subst hpf; exact ⟨rfl, rfl⟩
-  have hbb : pf.bbEntries = pf.fn.blocks.entries := by rw [hEq.1, hEq.2]
-  rw [← hEq.1]
-  exact pureLocalScalarFn_checkWf_prog_irrel hPure hbb prog1 prog2
 
 /-- Direct static well-formedness (`pf.fn.checkWf X86_64 prog = .ok ()`) for any
 `PureLocalScalarFn` satisfying the decidable side conditions `pureLocalScalarWfSideConds`,

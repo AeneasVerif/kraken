@@ -235,195 +235,8 @@ private theorem runLangWp_placeStore_local
       (fun v' hv' => by injection hv' with he; subst he; exact hvOk)
   exact ⟨shared2, pool2, hact2, hpool2, hfm2, hwp2⟩
 
-/-- Evaluate a binary `ValueExpr.BinOp` under `RunLangWp` given the subexpression IH. -/
-private theorem runLangWp_evalBinOpLang
-    {pf : ParsedFn} {retSz : Size} {retAl : Align}
-    {P : Thread (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
-      SchedulerPool (BasicMem X86_64) → Prop}
-    {Amr : Prop}
-    {env : GlobalEnv (BasicMem X86_64)}
-    {calleeFr : StackFrame (BasicMem X86_64)}
-    {stR : RegFrameState}
-    {fuel : Nat} {bop : BinOp} {lhs rhs : ValueExpr} {ty : Ty}
-    {shared : SharedMem (BasicMem X86_64)}
-    {pool : SchedulerPool (BasicMem X86_64)}
-    {f : (Value BasicProv × Ty) × Thread (BasicMem X86_64) →
-      LangStepM (BasicMem X86_64) (Thread (BasicMem X86_64))}
-    (ih : ∀ (e : ValueExpr) (ty : Ty)
-      (shared : SharedMem (BasicMem X86_64))
-      (pool : SchedulerPool (BasicMem X86_64))
-      (f : (Value BasicProv × Ty) × Thread (BasicMem X86_64) →
-        LangStepM (BasicMem X86_64) (Thread (BasicMem X86_64))),
-      let th : Thread (BasicMem X86_64) :=
-        { stack := [callerDummyFrame pf.fn.calling_convention, calleeFr],
-          state := .Enabled, unwind_payloads := [] }
-      FrameMemSim pf retSz retAl calleeFr.locals stR.locals shared.mem.memory →
-      shared.mem.active_accesses = [] →
-      PoolSingle pool →
-      pool.threads = [th] →
-      inferCoreExprTy pf.fn fuel e = some ty →
-      RunLangWp P Amr (th.evalValueLang env e >>= f) shared pool →
-      ∃ tv shared' pool',
-        regEvalVal pf.fn stR.locals e = some tv ∧
-        tv.ty = ty ∧
-        ScalarExprValWf ty tv.val ∧
-        shared'.mem.memory = shared.mem.memory ∧
-        shared'.mem.active_accesses = [] ∧
-        PoolSingle pool' ∧
-        pool'.threads = [th] ∧
-        RunLangWp P Amr (f ((tv.val, ty), th)) shared' pool')
-    (hfm : FrameMemSim pf retSz retAl calleeFr.locals stR.locals shared.mem.memory)
-    (hact : shared.mem.active_accesses = [])
-    (hpool : PoolSingle pool)
-    (hthreads : pool.threads =
-      [{ stack := [callerDummyFrame pf.fn.calling_convention, calleeFr],
-         state := .Enabled, unwind_payloads := [] }])
-    (hty : inferCoreExprTy pf.fn (fuel + 1) (.BinOp bop lhs rhs) = some ty)
-    (hwp :
-      let th : Thread (BasicMem X86_64) :=
-        { stack := [callerDummyFrame pf.fn.calling_convention, calleeFr],
-          state := .Enabled, unwind_payloads := [] }
-      RunLangWp P Amr (th.evalValueLang env (.BinOp bop lhs rhs) >>= f) shared pool) :
-    let th : Thread (BasicMem X86_64) :=
-      { stack := [callerDummyFrame pf.fn.calling_convention, calleeFr],
-        state := .Enabled, unwind_payloads := [] }
-    ∃ tv shared' pool',
-      regEvalVal pf.fn stR.locals (.BinOp bop lhs rhs) = some tv ∧
-      tv.ty = ty ∧
-      ScalarExprValWf ty tv.val ∧
-      shared'.mem.memory = shared.mem.memory ∧
-      shared'.mem.active_accesses = [] ∧
-      PoolSingle pool' ∧
-      pool'.threads = [th] ∧
-      RunLangWp P Amr (f ((tv.val, ty), th)) shared' pool' := by
-  intro th
-  dsimp only at hwp
-  cases bop with
-  | Int iop =>
-      dsimp only [inferCoreExprTy] at hty
-      cases hlTy : inferCoreExprTy pf.fn fuel lhs <;> rw [hlTy] at hty
-      · cases hty
-      · rename_i lty
-        cases lty <;> try (cases hty; done)
-        rename_i it1
-        dsimp only [Bind.bind, Option.bind] at hty
-        cases hrTy : inferCoreExprTy pf.fn fuel rhs <;> rw [hrTy] at hty
-        · cases hty
-        · rename_i rty
-          cases rty <;> try (cases hty; done)
-          rename_i it2
-          dsimp only at hty
-          cases hcond : (it2 == it1 && coreIntBinOpAllowed iop it1) <;> rw [hcond] at hty
-          · cases hty
-          · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-            rw [Bool.and_eq_true] at hcond
-            have hitEq : it2 = it1 := (intType_beq_iff it2 it1).mp hcond.1
-            subst hitEq
-            rw [evalValueLang_binOp_eq] at hwp
-            simp only [bind_assoc] at hwp
-            obtain ⟨lv, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
-              hpool1, hth1, hwp1⟩ :=
-              ih lhs (.Int it2) shared pool _ hfm hact hpool hthreads hlTy hwp
-            have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals stR.locals
-                shared1.mem.memory := by rw [hmem1]; exact hfm
-            obtain ⟨rv, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
-              hpool2, hth2, hwp2⟩ :=
-              ih rhs (.Int it2) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
-            rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
-            dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
-            obtain ⟨l, rfl, hsz, _⟩ := hwfL.int_inv
-            obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
-            have hitSelf : (it2 == it2) = true := (intType_beq_iff it2 it2).mpr rfl
-            rcases evalBinOpLang_int_sim env iop it2 l r hsz hcond.2 with
-              ⟨res, hpureOp, hrepRes, hlangOp⟩ | ⟨_, _, hubOp⟩
-            · have hwp3 := runLangWp_bind_ok hlangOp hwp2
-              have hwp4 := runLangWp_bind_ok rfl hwp3
-              refine ⟨⟨.Int res, .Int it2⟩, shared2, pool2, ?_, rfl,
-                ScalarExprValWf.of_int hsz hrepRes, hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-              dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
-              rw [hitSelf]; simp only [↓reduceIte]; rw [hpureOp]
-            · exact False.elim (runLangWp_bind_ub hubOp hwp2)
-  | Rel rop =>
-      dsimp only [inferCoreExprTy] at hty
-      cases hcmp : (rop == .Cmp) <;> rw [hcmp] at hty
-      · simp only [Bool.false_eq_true, ↓reduceIte] at hty
-        cases hlTy : inferCoreExprTy pf.fn fuel lhs <;> rw [hlTy] at hty
-        · cases hty
-        · rename_i lty
-          dsimp only [Bind.bind, Option.bind] at hty
-          cases hrTy : inferCoreExprTy pf.fn fuel rhs <;> rw [hrTy] at hty
-          · cases hty
-          · rename_i rty
-            dsimp only at hty
-            cases lty <;> cases rty <;> try (cases hty; done)
-            case Int.Int it1 it2 =>
-              dsimp only at hty
-              cases hit : (it2 == it1) <;> rw [hit] at hty
-              · cases hty
-              · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-                have hitEq : it2 = it1 := (intType_beq_iff it2 it1).mp hit
-                subst hitEq
-                rw [evalValueLang_binOp_eq] at hwp
-                simp only [bind_assoc] at hwp
-                obtain ⟨lv, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
-                  hpool1, hth1, hwp1⟩ :=
-                  ih lhs (.Int it2) shared pool _ hfm hact hpool hthreads hlTy hwp
-                have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals stR.locals
-                    shared1.mem.memory := by rw [hmem1]; exact hfm
-                obtain ⟨rv, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
-                  hpool2, hth2, hwp2⟩ :=
-                  ih rhs (.Int it2) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
-                rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
-                dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
-                obtain ⟨l, rfl, _, _⟩ := hwfL.int_inv
-                obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
-                obtain ⟨b, hpureRel, hlang⟩ :=
-                  evalBinOpLang_rel_int_eq env it2 (.Int it2) l r hcmp
-                have hwp3 := runLangWp_bind_ok hlang hwp2
-                have hwp4 := runLangWp_bind_ok rfl hwp3
-                refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, ScalarExprValWf.of_bool b,
-                  hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-                dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
-                rw [hit]; simp only [↓reduceIte]; rw [hpureRel]
-            case Ptr.Ptr pt1 pt2 =>
-              dsimp only at hty
-              cases hpt : (pt1 == .Raw .None && pt2 == .Raw .None) <;> rw [hpt] at hty
-              · cases hty
-              · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-                rw [Bool.and_eq_true] at hpt
-                have hpt1 : pt1 = .Raw .None := ptrType_beq_raw_none hpt.1
-                have hpt2 : pt2 = .Raw .None := ptrType_beq_raw_none hpt.2
-                subst hpt1 hpt2
-                have hrawSelf : (PtrType.Raw .None == PtrType.Raw .None) = true := rfl
-                rw [evalValueLang_binOp_eq] at hwp
-                simp only [bind_assoc] at hwp
-                obtain ⟨lv, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
-                  hpool1, hth1, hwp1⟩ :=
-                  ih lhs (.Ptr (.Raw .None)) shared pool _ hfm hact hpool hthreads hlTy hwp
-                have hfm1 : FrameMemSim pf retSz retAl calleeFr.locals stR.locals
-                    shared1.mem.memory := by rw [hmem1]; exact hfm
-                obtain ⟨rv, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
-                  hpool2, hth2, hwp2⟩ :=
-                  ih rhs (.Ptr (.Raw .None)) shared1 pool1 _ hfm1 hact1 hpool1 hth1 hrTy hwp1
-                rcases lv with ⟨lval, lty'⟩; rcases rv with ⟨rval, rty'⟩
-                dsimp only at hlvTy hrvTy hwfL hwfR; subst hlvTy hrvTy
-                obtain ⟨_, lp, rfl, hlm, _⟩ := hwfL.ptr_inv
-                obtain ⟨_, rp, rfl, hrm, _⟩ := hwfR.ptr_inv
-                obtain ⟨b, hpureRel, hlang⟩ :=
-                  evalBinOpLang_rel_ptr_eq env (.Raw .None) (.Ptr (.Raw .None)) hcmp hlm hrm
-                have hwp3 := runLangWp_bind_ok hlang hwp2
-                have hwp4 := runLangWp_bind_ok rfl hwp3
-                refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, ScalarExprValWf.of_bool b,
-                  hmem2.trans hmem1, hact2, hpool2, hth2, hwp4⟩
-                dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
-                rw [hrawSelf, hlm, hrm]
-                simp only [Option.isNone_none, Bool.and_self, ↓reduceIte]
-                rw [hpureRel]
-      · cases hty
-  | _ => cases hty
-
-/-- Evaluate any `inferCoreExprTy`-typed `ValueExpr` under `RunLangWp`, matching `regEvalVal`. -/
-private theorem runLangWp_evalValueLang
+/-- Evaluate any `CoreExprTyped` `ValueExpr` under `RunLangWp`, matching `regEvalVal`. -/
+private theorem runLangWp_evalValueLang_typed
     {pf : ParsedFn} {retSz : Size} {retAl : Align}
     {P : Thread (BasicMem X86_64) → SharedMem (BasicMem X86_64) →
       SchedulerPool (BasicMem X86_64) → Prop}
@@ -432,9 +245,10 @@ private theorem runLangWp_evalValueLang
     {calleeFr : StackFrame (BasicMem X86_64)}
     {stR : RegFrameState}
     (hpure : PureLocalScalarFn pf)
-    (hfn : calleeFr.func = pf.fn) :
-    ∀ (fuel : Nat) (e : ValueExpr) (ty : Ty)
-      (shared : SharedMem (BasicMem X86_64))
+    (hfn : calleeFr.func = pf.fn)
+    {fuel : Nat} {e : ValueExpr} {ty : Ty}
+    (ht : CoreExprTyped pf.fn fuel e ty) :
+    ∀ (shared : SharedMem (BasicMem X86_64))
       (pool : SchedulerPool (BasicMem X86_64))
       (f : (Value BasicProv × Ty) × Thread (BasicMem X86_64) →
         LangStepM (BasicMem X86_64) (Thread (BasicMem X86_64))),
@@ -445,7 +259,6 @@ private theorem runLangWp_evalValueLang
       shared.mem.active_accesses = [] →
       PoolSingle pool →
       pool.threads = [th] →
-      inferCoreExprTy pf.fn fuel e = some ty →
       RunLangWp P Amr (th.evalValueLang env e >>= f) shared pool →
       ∃ tv shared' pool',
         regEvalVal pf.fn stR.locals e = some tv ∧
@@ -456,155 +269,125 @@ private theorem runLangWp_evalValueLang
         PoolSingle pool' ∧
         pool'.threads = [th] ∧
         RunLangWp P Amr (f ((tv.val, ty), th)) shared' pool' := by
-  intro fuel
-  induction fuel with
-  | zero => intro _ _ _ _ _ _ _ _ _ _ hty; cases hty
-  | succ fuel ih =>
-      intro e ty shared pool f th hfm hact hpool hthreads hty hwp
-      cases e with
-      | Constant c cty =>
-          cases c <;> cases cty <;> try (cases hty; done)
-          case Int.Int i it =>
-            dsimp only [inferCoreExprTy] at hty
-            cases hcond : ((STy.ofTy (.Int it)).isSome && it.canRepresent i) <;>
-              rw [hcond] at hty
-            · cases hty
-            · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-              rw [Bool.and_eq_true] at hcond
-              obtain ⟨_, hs⟩ := Option.isSome_iff_exists.mp hcond.1
-              obtain ⟨hsz, _⟩ := sty_ofTy_int_inv hs
-              have heval : (th.evalValueLang env (.Constant (.Int i) (.Int it))).run =
-                  .ret (.ok ((.Int i, .Int it), th)) := rfl
-              refine ⟨⟨.Int i, .Int it⟩, shared, pool, ?_, rfl,
-                ScalarExprValWf.of_int hsz hcond.2,
-                rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
-              dsimp only [regEvalVal]; rw [hcond.2]; simp only [↓reduceIte]
-          case Bool.Bool b =>
-            dsimp only [inferCoreExprTy] at hty
-            injection hty with hty; subst hty
-            have heval : (th.evalValueLang env (.Constant (.Bool b) .Bool)).run =
-                .ret (.ok ((.Bool b, .Bool), th)) := rfl
-            exact ⟨⟨.Bool b, .Bool⟩, shared, pool, rfl, rfl, ScalarExprValWf.of_bool b,
-              rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
-          case PointerWithoutProvenance.Ptr addr pt =>
-            dsimp only [inferCoreExprTy] at hty
-            cases hcond : (pt == .Raw .None &&
-                SpecInt.inBounds addr .Unsigned (Size.fromBytesConst 8)) <;> rw [hcond] at hty
-            · cases hty
-            · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-              rw [Bool.and_eq_true] at hcond
-              have hpt : pt = .Raw .None := ptrType_beq_raw_none hcond.1
-              subst hpt
-              have hrawSelf : (PtrType.Raw .None == PtrType.Raw .None) = true := rfl
-              have heval : (th.evalValueLang env
-                  (.Constant (.PointerWithoutProvenance addr) (.Ptr (.Raw .None)))).run =
-                  .ret (.ok ((.Ptr ⟨⟨addr, none⟩, none⟩, .Ptr (.Raw .None)), th)) := rfl
-              refine ⟨⟨.Ptr ⟨⟨addr, none⟩, none⟩, .Ptr (.Raw .None)⟩, shared, pool,
-                ?_, rfl, ScalarExprValWf.of_ptr rfl hcond.2, rfl, hact, hpool, hthreads,
-                runLangWp_bind_ok heval hwp⟩
-              dsimp only [regEvalVal]; rw [hrawSelf, hcond.2]; rfl
-      | Tuple es tty =>
-          cases es with
-          | cons _ _ => cases hty
-          | nil =>
-              dsimp only [inferCoreExprTy] at hty
-              cases hu : (tty == MiniRust.unitTy) <;> rw [hu] at hty
-              · cases hty
-              · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-                have huEq := (ty_beq_unit_iff tty).mp hu
-                subst huEq
-                have heval : (th.evalValueLang env (.Tuple [] MiniRust.unitTy)).run =
-                    .ret (.ok ((MiniRust.unitValue, MiniRust.unitTy), th)) := rfl
-                refine ⟨⟨MiniRust.unitValue, MiniRust.unitTy⟩, shared, pool, ?_, rfl,
-                  ScalarExprValWf.of_unit,
-                  rfl, hact, hpool, hthreads, runLangWp_bind_ok heval hwp⟩
-                dsimp only [regEvalVal]; rw [hu]; simp only [↓reduceIte]
-      | Load pe =>
-          cases pe with
-          | Local nm =>
-              dsimp only [inferCoreExprTy] at hty
-              have hrt := hpure.2.2.2.2.2 nm ty hty
-              have ⟨_, _, _, hlay?, _⟩ := hrt
-              rw [evalValueLang_load_eq, bind_assoc] at hwp
-              obtain ⟨optV, k, hk, hrNm, _, hlive, hlen, hdec, hok, hwp1⟩ :=
-                runLangWp_evalPlaceLocal hfn hfm hty hlay? hwp
-              dsimp only [GlobalEnv.placeLoadLang, ThinPointer.widen] at hwp1
-              simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc] at hwp1
-              obtain ⟨v, shared', pool', rfl, hvOk, hmemEq, hact', hpool', hthEq, hwp2⟩ :=
-                runLangWp_typedLoad_slot hrt hlay? hact hpool hk rfl hlive hlen
-                  (align_one_isAligned _) hdec hok hwp1
-              have hwp3 := runLangWp_bind_ok (a := ((v, ty), th)) rfl hwp2
-              refine ⟨⟨v, ty⟩, shared', pool', ?_, rfl,
-                ScalarExprValWf.of_scalarValOk hrt hvOk, hmemEq, hact', hpool',
-                hthEq.trans hthreads, hwp3⟩
-              dsimp only [regEvalVal]; rw [hty, hrNm]; rfl
-          | _ => cases hty
-      | UnOp uop arg =>
-          cases uop with
-          | Int iop =>
-              cases iop with
-              | Neg =>
-                  dsimp only [inferCoreExprTy] at hty
-                  cases hargTy : inferCoreExprTy pf.fn fuel arg <;> rw [hargTy] at hty
-                  · cases hty
-                  · rename_i aty
-                    cases aty <;> try (cases hty; done)
-                    rename_i it
-                    dsimp only [Bind.bind, Option.bind] at hty
-                    injection hty with hty; subst hty
-                    rw [evalValueLang_unOp_eq, bind_assoc] at hwp
-                    obtain ⟨tv, shared1, pool1, hregArg, htvTy, hwfArg, hmem1, hact1,
-                      hpool1, hth1, hwp1⟩ :=
-                      ih arg (.Int it) shared pool _ hfm hact hpool hthreads hargTy hwp
-                    rcases tv with ⟨aval, aty'⟩
-                    dsimp only at htvTy hwfArg; subst htvTy
-                    obtain ⟨v, rfl, hsz, _⟩ := hwfArg.int_inv
-                    obtain ⟨hrepNeg, hunop⟩ := evalUnOpLang_intNeg_eq env v hsz
-                    rw [bind_assoc] at hwp1
-                    have hwp2 := runLangWp_bind_ok hunop hwp1
-                    have hwp3 := runLangWp_bind_ok rfl hwp2
-                    refine ⟨⟨.Int (it.bringInBounds (-v)), .Int it⟩, shared1, pool1,
-                      ?_, rfl, ScalarExprValWf.of_int hsz hrepNeg,
-                      hmem1, hact1, hpool1, hth1, hwp3⟩
-                    dsimp only [regEvalVal]; rw [hregArg]; rfl
-              | _ => cases hty
-          | Cast cop =>
-              cases cop with
-              | Transmute dstTy =>
-                  cases dstTy with
-                  | Int dst =>
-                      dsimp only [inferCoreExprTy] at hty
-                      cases hargTy : inferCoreExprTy pf.fn fuel arg <;> rw [hargTy] at hty
-                      · cases hty
-                      · rename_i aty
-                        cases aty <;> try (cases hty; done)
-                        dsimp only [Bind.bind, Option.bind] at hty
-                        cases hsz1 : (dst.size.raw == 1) <;> rw [hsz1] at hty
-                        · cases hty
-                        · simp only [↓reduceIte, Option.some.injEq] at hty; subst hty
-                          rw [evalValueLang_unOp_eq, bind_assoc] at hwp
-                          obtain ⟨tv, shared1, pool1, hregArg, htvTy, hwfArg, hmem1, hact1,
-                            hpool1, hth1, hwp1⟩ :=
-                            ih arg .Bool shared pool _ hfm hact hpool hthreads hargTy hwp
-                          rcases tv with ⟨aval, aty'⟩
-                          dsimp only at htvTy hwfArg; subst htvTy
-                          obtain ⟨b, rfl⟩ := hwfArg.bool_inv
-                          have hszEq : dst.size.raw = 1 := beq_iff_eq.mp hsz1
-                          obtain ⟨hrepB, hcast⟩ := evalUnOpLang_transmute_bool_1byte env b dst hszEq
-                          rw [bind_assoc] at hwp1
-                          have hwp2 := runLangWp_bind_ok hcast hwp1
-                          have hwp3 := runLangWp_bind_ok rfl hwp2
-                          refine ⟨⟨.Int (if b then 1 else 0), .Int dst⟩,
-                            shared1, pool1, ?_, rfl, ScalarExprValWf.of_int (Or.inl hszEq) hrepB,
-                            hmem1, hact1, hpool1, hth1, hwp3⟩
-                          dsimp only [regEvalVal]; rw [hregArg]
-                          dsimp only [Bind.bind, Option.bind]; rw [hsz1]; rfl
-                  | _ => cases hty
-              | _ => cases hty
-          | _ => cases hty
-      | BinOp bop lhs rhs =>
-          exact runLangWp_evalBinOpLang ih hfm hact hpool hthreads hty hwp
-      | _ => cases hty
+  induction ht with
+  | @constInt _ i it hsz hrep =>
+      intro shared pool f th _ hact hpool hthreads hwp
+      refine ⟨⟨.Int i, .Int it⟩, shared, pool, regEvalVal_const_int hrep, rfl,
+        ScalarExprValWf.of_int hsz hrep, rfl, hact, hpool, hthreads, runLangWp_bind_ok rfl hwp⟩
+  | constBool b =>
+      intro shared pool f th _ hact hpool hthreads hwp
+      exact ⟨⟨.Bool b, .Bool⟩, shared, pool, rfl, rfl, ScalarExprValWf.of_bool b,
+        rfl, hact, hpool, hthreads, runLangWp_bind_ok rfl hwp⟩
+  | @constPtr _ addr hinb =>
+      intro shared pool f th _ hact hpool hthreads hwp
+      have hrawSelf : (PtrType.Raw .None == PtrType.Raw .None) = true := rfl
+      refine ⟨⟨.Ptr ⟨⟨addr, none⟩, none⟩, .Ptr (.Raw .None)⟩, shared, pool,
+        by dsimp only [regEvalVal]; rw [hrawSelf, hinb]; rfl,
+        rfl, ScalarExprValWf.of_ptr rfl hinb, rfl, hact, hpool, hthreads,
+        runLangWp_bind_ok rfl hwp⟩
+  | unitTuple =>
+      intro shared pool f th _ hact hpool hthreads hwp
+      refine ⟨⟨MiniRust.unitValue, MiniRust.unitTy⟩, shared, pool,
+        by dsimp only [regEvalVal]; rw [ty_beq_unit]; rfl,
+        rfl, ScalarExprValWf.of_unit, rfl, hact, hpool, hthreads, runLangWp_bind_ok rfl hwp⟩
+  | @loadLocal _ nm ty hty =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      have hrt := hpure.2.2.2.2.2 nm ty hty
+      have ⟨_, _, _, hlay?, _⟩ := hrt
+      rw [evalValueLang_load_eq, bind_assoc] at hwp
+      obtain ⟨optV, k, hk, hrNm, _, hlive, hlen, hdec, hok, hwp1⟩ :=
+        runLangWp_evalPlaceLocal hfn hfm hty hlay? hwp
+      dsimp only [GlobalEnv.placeLoadLang, ThinPointer.widen] at hwp1
+      simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc] at hwp1
+      obtain ⟨v, shared', pool', rfl, hvOk, hmemEq, hact', hpool', hthEq, hwp2⟩ :=
+        runLangWp_typedLoad_slot hrt hlay? hact hpool hk rfl hlive hlen
+          (align_one_isAligned _) hdec hok hwp1
+      exact ⟨⟨v, ty⟩, shared', pool', regEvalVal_load hty hrNm, rfl,
+        ScalarExprValWf.of_scalarValOk hrt hvOk, hmemEq, hact', hpool',
+        hthEq.trans hthreads, runLangWp_bind_ok (a := ((v, ty), th)) rfl hwp2⟩
+  | @intNeg _ _ it _ ih =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      rw [evalValueLang_unOp_eq, bind_assoc] at hwp
+      obtain ⟨⟨aval, aty'⟩, shared1, pool1, hregArg, htvTy, hwfArg, hmem1, hact1,
+        hpool1, hth1, hwp1⟩ := ih shared pool _ hfm hact hpool hthreads hwp
+      dsimp only at htvTy hwfArg; subst htvTy
+      obtain ⟨v, rfl, hsz, _⟩ := hwfArg.int_inv
+      obtain ⟨hrepNeg, hunop⟩ := evalUnOpLang_intNeg_eq env v hsz
+      dsimp only at hwp1; rw [bind_assoc] at hwp1
+      have hwp2 := runLangWp_bind_ok hunop hwp1
+      exact ⟨⟨.Int (it.bringInBounds (-v)), .Int it⟩, shared1, pool1,
+        by dsimp only [regEvalVal]; rw [hregArg]; rfl,
+        rfl, ScalarExprValWf.of_int hsz hrepNeg, hmem1, hact1, hpool1, hth1,
+        runLangWp_bind_ok rfl hwp2⟩
+  | @transmuteBool _ _ dst hszEq _ ih =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      rw [evalValueLang_unOp_eq, bind_assoc] at hwp
+      obtain ⟨⟨aval, aty'⟩, shared1, pool1, hregArg, htvTy, hwfArg, hmem1, hact1,
+        hpool1, hth1, hwp1⟩ := ih shared pool _ hfm hact hpool hthreads hwp
+      dsimp only at htvTy hwfArg; subst htvTy
+      obtain ⟨b, rfl⟩ := hwfArg.bool_inv
+      obtain ⟨hrepB, hcast⟩ := evalUnOpLang_transmute_bool_1byte env b dst hszEq
+      dsimp only at hwp1; rw [bind_assoc] at hwp1
+      have hwp2 := runLangWp_bind_ok hcast hwp1
+      have hsz1 : (dst.size.raw == 1) = true := beq_iff_eq.mpr hszEq
+      exact ⟨⟨.Int (if b then 1 else 0), .Int dst⟩, shared1, pool1,
+        by dsimp only [regEvalVal]; rw [hregArg]; dsimp only [Bind.bind, Option.bind]
+           rw [hsz1]; rfl,
+        rfl, ScalarExprValWf.of_int (Or.inl hszEq) hrepB, hmem1, hact1, hpool1, hth1,
+        runLangWp_bind_ok rfl hwp2⟩
+  | @binInt _ iop _ _ it halw _ _ ihl ihr =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      rw [evalValueLang_binOp_eq] at hwp; simp only [bind_assoc] at hwp
+      obtain ⟨⟨lval, lty'⟩, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
+        hpool1, hth1, hwp1⟩ := ihl shared pool _ hfm hact hpool hthreads hwp
+      obtain ⟨⟨rval, rty'⟩, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
+        hpool2, hth2, hwp2⟩ := ihr shared1 pool1 _ (hmem1.symm ▸ hfm) hact1 hpool1 hth1 hwp1
+      dsimp only at hlvTy hrvTy hwfL hwfR hwp2; subst hlvTy hrvTy
+      obtain ⟨l, rfl, hsz, _⟩ := hwfL.int_inv
+      obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
+      rcases evalBinOpLang_int_sim env iop it l r hsz halw with
+        ⟨res, hpureOp, hrepRes, hlangOp⟩ | ⟨_, _, hubOp⟩
+      · have hwp3 := runLangWp_bind_ok hlangOp hwp2
+        exact ⟨⟨.Int res, .Int it⟩, shared2, pool2,
+          regEvalBinOp_int hregL hregR hpureOp, rfl, ScalarExprValWf.of_int hsz hrepRes,
+          hmem2.trans hmem1, hact2, hpool2, hth2,
+          runLangWp_bind_ok rfl hwp3⟩
+      · exact False.elim (runLangWp_bind_ub hubOp hwp2)
+  | @binRelInt _ rop _ _ it hcmp _ _ ihl ihr =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      rw [evalValueLang_binOp_eq] at hwp; simp only [bind_assoc] at hwp
+      obtain ⟨⟨lval, lty'⟩, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
+        hpool1, hth1, hwp1⟩ := ihl shared pool _ hfm hact hpool hthreads hwp
+      obtain ⟨⟨rval, rty'⟩, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
+        hpool2, hth2, hwp2⟩ := ihr shared1 pool1 _ (hmem1.symm ▸ hfm) hact1 hpool1 hth1 hwp1
+      dsimp only at hlvTy hrvTy hwfL hwfR hwp2; subst hlvTy hrvTy
+      obtain ⟨l, rfl, _, _⟩ := hwfL.int_inv
+      obtain ⟨r, rfl, _, _⟩ := hwfR.int_inv
+      obtain ⟨b, hpureRel, hlang⟩ := evalBinOpLang_rel_int_eq env it (.Int it) l r hcmp
+      have hwp3 := runLangWp_bind_ok hlang hwp2
+      exact ⟨⟨.Bool b, .Bool⟩, shared2, pool2, regEvalBinOp_rel_int hregL hregR hpureRel,
+        rfl, ScalarExprValWf.of_bool b, hmem2.trans hmem1, hact2, hpool2, hth2,
+        runLangWp_bind_ok rfl hwp3⟩
+  | @binRelPtr _ rop _ _ hcmp _ _ ihl ihr =>
+      intro shared pool f th hfm hact hpool hthreads hwp
+      rw [evalValueLang_binOp_eq] at hwp; simp only [bind_assoc] at hwp
+      obtain ⟨⟨lval, lty'⟩, shared1, pool1, hregL, hlvTy, hwfL, hmem1, hact1,
+        hpool1, hth1, hwp1⟩ := ihl shared pool _ hfm hact hpool hthreads hwp
+      obtain ⟨⟨rval, rty'⟩, shared2, pool2, hregR, hrvTy, hwfR, hmem2, hact2,
+        hpool2, hth2, hwp2⟩ := ihr shared1 pool1 _ (hmem1.symm ▸ hfm) hact1 hpool1 hth1 hwp1
+      dsimp only at hlvTy hrvTy hwfL hwfR hwp2; subst hlvTy hrvTy
+      obtain ⟨_, lp, rfl, hlm, _⟩ := hwfL.ptr_inv
+      obtain ⟨_, rp, rfl, hrm, _⟩ := hwfR.ptr_inv
+      obtain ⟨b, hpureRel, hlang⟩ :=
+        evalBinOpLang_rel_ptr_eq env (.Raw .None) (.Ptr (.Raw .None)) hcmp hlm hrm
+      have hwp3 := runLangWp_bind_ok hlang hwp2
+      have hrawSelf : (PtrType.Raw .None == PtrType.Raw .None) = true := rfl
+      refine ⟨⟨.Bool b, .Bool⟩, shared2, pool2, ?_, rfl, ScalarExprValWf.of_bool b,
+        hmem2.trans hmem1, hact2, hpool2, hth2,
+        runLangWp_bind_ok rfl hwp3⟩
+      dsimp only [regEvalVal]; rw [hregL, hregR]; dsimp only [Bind.bind, Option.bind]
+      rw [hrawSelf, hlm, hrm]; simp only [Option.isNone_none, Bool.and_self, ↓reduceIte]
+      rw [hpureRel]
 
 /-! ## 2. `storageDeadLang`, `storageLiveLang`, and `teardownLocalsLang` Helpers -/
 
@@ -1026,8 +809,8 @@ private theorem boundaryStep_stmt_assign
         runLangWp_evalPlaceLocal hfn hfm hty hlay? hwp
       obtain ⟨tv, shared1, pool1, hregRhs, htvTy, hwfVal, hmem1, hact1,
         hpool1, _, hwp2⟩ :=
-        runLangWp_evalValueLang hpure hfn 32 rhs rhsTy shared0 pool0 _
-          hfm hact0 hpool0 hthreads0 hrhsTy hwp1
+        runLangWp_evalValueLang_typed hpure hfn (CoreExprTyped.of_infer hrhsTy) shared0 pool0 _
+          hfm hact0 hpool0 hthreads0 hwp1
       have hvOk := hwfVal.to_scalarValOk hrt
       obtain ⟨shared2, pool2, hact2, hpool2, hfm2, hwp3⟩ :=
         runLangWp_placeStore_local hrt hlay? hvOk hfm hmem1 hact1 hpool1 hk hty hcGet hlive hlen
@@ -1292,8 +1075,8 @@ private theorem boundaryStep_term_assume
   simp only [bind_assoc, pure_bind] at hwp1
   obtain ⟨tv, shared1, pool1, hregCond, htvTy, hwfVal, hmem1, hact1,
     hpool1, _, hwp2⟩ :=
-    runLangWp_evalValueLang hpure hfn 32 condExpr .Bool shared0 pool0 _
-      hfm hact0 hpool0 hthreads0 hcondTy hwp1
+    runLangWp_evalValueLang_typed hpure hfn (CoreExprTyped.of_infer hcondTy) shared0 pool0 _
+      hfm hact0 hpool0 hthreads0 hwp1
   rcases tv with ⟨cval, cty'⟩
   dsimp only at htvTy hwfVal; subst htvTy
   obtain ⟨b, rfl⟩ := hwfVal.bool_inv
@@ -1529,8 +1312,8 @@ private theorem boundaryStep_term
         dsimp only [Thread.evalTerminatorLang] at hwp
         obtain ⟨tv, shared1, pool1, hregVal, htvTy, hwfVal, hmem1, hact1,
           hpool1, _, hwp1⟩ :=
-          runLangWp_evalValueLang hpure hfn 32 val (.Int it) shared0 pool0 _
-            hfm hact0 hpool0 hthreads0 hvalTy hwp
+          runLangWp_evalValueLang_typed hpure hfn (CoreExprTyped.of_infer hvalTy) shared0 pool0 _
+            hfm hact0 hpool0 hthreads0 hwp
         rcases tv with ⟨vval, vty'⟩
         dsimp only at htvTy hwfVal; subst htvTy
         obtain ⟨i, rfl, _, _⟩ := hwfVal.int_inv
@@ -1763,7 +1546,7 @@ private theorem stop_implies_calleeBoundaryInv
   · intro v hretSim
     obtain ⟨_, _, _, hvOk, hdec0⟩ := hretSim
     obtain ⟨rv, bs, hQrv, hencRv, hslotRv⟩ := hretPost
-    have hrvOk := (ScalarExprValWf.of_encode_ret hRetRT hencRv).to_scalarValOk hRetRT
+    have hrvOk := scalarValOk_of_encode_ret hRetRT hencRv
     by_cases hpos : 0 < retSz.raw
     · obtain ⟨h0a, hdecV⟩ := hdec0 hpos
       obtain ⟨_, _, hdataBs⟩ := hslotRv hpos

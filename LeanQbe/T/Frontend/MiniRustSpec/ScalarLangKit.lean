@@ -124,47 +124,9 @@ private theorem intTypeBeq_eq {a b : IntType} (h : (a == b) = true) : a = b := b
   have hn : n1 = n2 := beq_iff_eq.mp h.2
   subst hs hn; rfl
 
-theorem ty_beq_unit_iff (t : Ty) :
-    (t == MiniRust.unitTy) = true ↔ t = MiniRust.unitTy := by
-  constructor
-  · intro h
-    change MiniRust.Ty.beq t MiniRust.unitTy = true at h
-    unfold MiniRust.unitTy at h ⊢
-    cases t with
-    | Tuple fs hd uf =>
-        unfold MiniRust.Ty.beq at h
-        cases fs with
-        | cons _ _ =>
-            unfold MiniRust.Ty.beqFields at h
-            rw [Bool.false_and, Bool.false_and] at h; cases h
-        | nil =>
-            unfold MiniRust.Ty.beqFields at h
-            cases uf with
-            | some _ => unfold MiniRust.Ty.beqOpt at h; rw [Bool.and_false] at h; cases h
-            | none =>
-                unfold MiniRust.Ty.beqOpt at h
-                rw [Bool.true_and, Bool.and_true] at h
-                rcases hd with ⟨⟨sz⟩, ⟨al⟩, pa⟩
-                cases pa with
-                | some _ =>
-                    change ((sz == 0 && al == 0) && false) = true at h
-                    rw [Bool.and_false] at h; cases h
-                | none =>
-                    change ((sz == 0 && al == 0) && true) = true at h
-                    rw [Bool.and_true, Bool.and_eq_true] at h
-                    have hsz : sz = 0 := beq_iff_eq.mp h.1
-                    have hal : al = 0 := beq_iff_eq.mp h.2
-                    subst hsz hal; rfl
-    | _ => unfold MiniRust.Ty.beq at h; cases h
-  · intro h; subst h; exact ty_beq_unit
-
-theorem ty_beq_left_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) (t' : Ty) :
+private theorem ty_beq_left_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) (t' : Ty) :
     (ty == t') = true ↔ t' = ty := by
   rcases hrt.2 with ⟨_, _, _, _, _, _, _, hiff, _⟩; exact hiff t'
-
-theorem ty_beq_left_of_scalarRoundTrip {ty t' : Ty}
-    (hrt : ScalarRoundTrip ty) (h : (ty == t') = true) : t' = ty :=
-  (ty_beq_left_iff_of_scalarRoundTrip hrt t').mp h
 
 theorem ty_beq_self_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) :
     (ty == ty) = true :=
@@ -174,11 +136,8 @@ theorem ty_bne_self_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) :
     (ty != ty) = false := by
   change (!(ty == ty)) = false; rw [ty_beq_self_of_scalarRoundTrip hrt]; rfl
 
-theorem ty_beq_unit_left_iff (t : Ty) :
-    (MiniRust.unitTy == t) = true ↔ t = MiniRust.unitTy :=
-  ty_beq_left_iff_of_scalarRoundTrip scalarRoundTrip_unit t
-
-theorem ty_beq_right_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) (t' : Ty) :
+private theorem ty_beq_right_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty)
+    (t' : Ty) :
     (t' == ty) = true ↔ t' = ty := by
   constructor
   · intro h
@@ -191,10 +150,7 @@ theorem ty_beq_right_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty)
       cases t' with
       | Int it' => unfold MiniRust.Ty.beq at h; exact congrArg MiniRust.Ty.Int (intTypeBeq_eq h)
       | _ => unfold MiniRust.Ty.beq at h; cases h
-    · change MiniRust.Ty.beq t' .Bool = true at h
-      cases t' with
-      | Bool => rfl
-      | _ => unfold MiniRust.Ty.beq at h; cases h
+    · exact (ty_beq_bool_iff t').mp h
     · exact (ty_beq_unit_iff t').mp h
   · intro h; subst h; exact ty_beq_self_of_scalarRoundTrip hrt
 
@@ -202,49 +158,8 @@ theorem ty_beq_right_eq_of_scalarRoundTrip {t' ty : Ty}
     (hrt : ScalarRoundTrip ty) (h : (t' == ty) = true) : t' = ty :=
   (ty_beq_right_iff_of_scalarRoundTrip hrt t').mp h
 
-theorem ty_bne_right_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty) (t' : Ty) :
-    (t' != ty) = true ↔ t' ≠ ty := by
-  change (!(t' == ty)) = true ↔ t' ≠ ty
-  rw [Bool.not_eq_true']
-  constructor
-  · intro hf heq
-    have ht := (ty_beq_right_iff_of_scalarRoundTrip hrt t').mpr heq
-    rw [hf] at ht; cases ht
-  · intro hne
-    cases hb : (t' == ty) with
-    | false => rfl
-    | true => exact False.elim (hne ((ty_beq_right_iff_of_scalarRoundTrip hrt t').mp hb))
-
-theorem ty_beq_bool_iff (t : Ty) : (t == .Bool) = true ↔ t = .Bool :=
-  ty_beq_right_iff_of_scalarRoundTrip scalarRoundTrip_bool t
-
 theorem ty_beq_u64_iff (t : Ty) : (t == .Int u64IntTy) = true ↔ t = .Int u64IntTy :=
   ty_beq_right_iff_of_scalarRoundTrip scalarRoundTrip_u64 t
-
-theorem ty_beq_u8_iff (t : Ty) : (t == .Int u8IntTy) = true ↔ t = .Int u8IntTy :=
-  ty_beq_right_iff_of_scalarRoundTrip scalarRoundTrip_u8 t
-
-theorem opt_ty_beq_some_iff_of_scalarRoundTrip {ty : Ty} (hrt : ScalarRoundTrip ty)
-    (o : Option Ty) :
-    (o == some ty) = true ↔ o = some ty := by
-  cases o with
-  | none => exact Iff.intro (fun h => nomatch h) (fun h => nomatch h)
-  | some t' =>
-      change (t' == ty) = true ↔ some t' = some ty
-      rw [ty_beq_right_iff_of_scalarRoundTrip hrt t']
-      exact Iff.intro (congrArg some) (fun h => by injection h)
-
-theorem opt_ty_beq_some_of_scalarRoundTrip {o : Option Ty} {ty : Ty}
-    (hrt : ScalarRoundTrip ty) (h : (o == some ty) = true) : o = some ty :=
-  (opt_ty_beq_some_iff_of_scalarRoundTrip hrt o).mp h
-
-theorem opt_ty_beq_some_unit {o : Option Ty} (h : (o == some MiniRust.unitTy) = true) :
-    o = some MiniRust.unitTy :=
-  opt_ty_beq_some_of_scalarRoundTrip scalarRoundTrip_unit h
-
-theorem opt_ty_beq_some_bool {o : Option Ty} (h : (o == some .Bool) = true) :
-    o = some .Bool :=
-  opt_ty_beq_some_of_scalarRoundTrip scalarRoundTrip_bool h
 
 /-! ## 3. `ScalarExprValWf` Constructors, Inversion & Codec Bridges -/
 
@@ -263,12 +178,6 @@ theorem ScalarExprValWf.of_ptr {p : Pointer BasicProv}
     (hinb : SpecInt.inBounds p.thin_pointer.addr .Unsigned (Size.fromBytesConst 8) = true) :
     ScalarExprValWf (.Ptr (.Raw .None)) (.Ptr p) :=
   ⟨rfl, hmeta, hinb⟩
-
-theorem ScalarExprValWf.of_ptr_eq {pt : PtrType} {p : Pointer BasicProv}
-    (hpt : pt = .Raw .None) (hmeta : p.metadata = none)
-    (hinb : SpecInt.inBounds p.thin_pointer.addr .Unsigned (Size.fromBytesConst 8) = true) :
-    ScalarExprValWf (.Ptr pt) (.Ptr p) :=
-  ⟨hpt, hmeta, hinb⟩
 
 theorem ScalarExprValWf.int_inv {it : IntType} {v : Value BasicProv}
     (h : ScalarExprValWf (.Int it) v) :
@@ -322,65 +231,8 @@ theorem ScalarExprValWf.to_scalarValOk {ty : Ty} {v : Value BasicProv}
     | Tuple vs => cases vs with | nil => rfl | cons _ _ => exact nomatch hv.1
     | _ => exact False.elim hv
 
-theorem ScalarExprValWf.of_scalarRoundTrip_decode {ty : Ty} {sz : Size} {al : Align}
-    {bs : List (AbstractByte BasicProv)} {v : Value BasicProv}
-    (hrt : ScalarRoundTrip ty)
-    (hlay : ty.layout? X86_64 = some (.Sized sz al))
-    (hlen : bs.length = sz.raw)
-    (hdec : (Ty.decode X86_64 (Prov := BasicProv) ty bs).run = .ret (some v)) :
-    ScalarExprValWf ty v := by
-  rcases hrt.2 with ⟨sz', al', hlay', _, _, _, _, _, _, hdecTot, _⟩
-  rw [hlay] at hlay'; injection hlay' with hls; injection hls with hszEq _; subst hszEq
-  obtain ⟨optV, hdec', hok⟩ := hdecTot bs hlen
-  rw [hdec] at hdec'; injection hdec' with hopt
-  exact ScalarExprValWf.of_scalarValOk hrt (hok v hopt.symm)
-
-theorem ScalarExprValWf.encode_of_wf {ty : Ty} {sz : Size} {al : Align}
-    {v : Value BasicProv} (hrt : ScalarRoundTrip ty)
-    (hlay : ty.layout? X86_64 = some (.Sized sz al))
-    (hwf : ScalarExprValWf ty v) :
-    ∃ bs,
-      Ty.encode X86_64 (Prov := BasicProv) ty v = .ret bs ∧
-      bs.length = sz.raw ∧
-      (Ty.decode X86_64 (Prov := BasicProv) ty bs).run = .ret (some v) := by
-  rcases hrt.2 with ⟨sz', al', hlay', _, _, _, _, _, hencFn, _, _⟩
-  rw [hlay] at hlay'; injection hlay' with hls; injection hls with hszEq _; subst hszEq
-  exact hencFn v (hwf.to_scalarValOk hrt)
-
-private theorem encode_int_inv {it : IntType} {v : Value BasicProv}
-    {bs : List (AbstractByte BasicProv)}
-    (henc : Ty.encode X86_64 (Prov := BasicProv) (.Int it) v = .ret bs) :
-    ∃ x, v = .Int x ∧ it.canRepresent x = true := by
-  rw [Ty.encode.eq_def] at henc
-  cases v with
-  | Int i =>
-      dsimp only at henc
-      unfold encodeIntBytes Option.unwrapM Endianness.encode at henc
-      cases hinb : SpecInt.inBounds i it.signed it.size with
-      | false =>
-          rw [hinb] at henc
-          dsimp only [Bool.not_false, ↓reduceIte, specPanic, Functor.map, Bind.bind,
-            ITree.bind] at henc
-          nomatch henc
-      | true => exact ⟨i, rfl, hinb⟩
-  | _ => nomatch henc
-
-theorem ScalarExprValWf.of_encode_ret {ty : Ty} {v : Value BasicProv}
-    {bs : List (AbstractByte BasicProv)} (hrt : ScalarRoundTrip ty)
-    (henc : Ty.encode X86_64 (Prov := BasicProv) ty v = .ret bs) :
-    ScalarExprValWf ty v := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · obtain ⟨x, rfl, hrep⟩ := encode_int_inv henc; exact ⟨validSize8, hrep⟩
-  · obtain ⟨x, rfl, hrep⟩ := encode_int_inv henc; exact ⟨validSize1, hrep⟩
-  · rw [Ty.encode.eq_def] at henc
-    cases v with | Bool _ => trivial | _ => nomatch henc
-  · unfold MiniRust.unitTy at henc; rw [Ty.encode.eq_def] at henc
-    cases v with
-    | Tuple vs => cases vs with | nil => exact ⟨rfl, rfl⟩ | cons _ _ => nomatch henc
-    | _ => nomatch henc
-
 theorem ScalarExprValWf.of_initLocalVal {ty : Ty} {v : Value BasicProv}
-    (hrt : ScalarRoundTrip ty) (hv : initLocalVal ty = some v) :
+    (_hrt : ScalarRoundTrip ty) (hv : initLocalVal ty = some v) :
     ScalarExprValWf ty v := by
   unfold initLocalVal at hv
   cases heq : (ty == MiniRust.unitTy) with
@@ -552,18 +404,9 @@ theorem evalUnOpLang_transmute_bool_1byte (env : GlobalEnv (BasicMem X86_64))
   have hlayB : MiniRust.Ty.Bool.layout X86_64 = .ret (.Sized ⟨1⟩ Align.ONE) := rfl
   have hlayI : (MiniRust.Ty.Int ⟨sg, ⟨1⟩⟩).layout X86_64 = .ret (.Sized ⟨1⟩ Align.ONE) := by
     cases sg <;> rfl
-  have hencB : MiniRust.Ty.Bool.encode X86_64 (Prov := BasicProv) (.Bool b) =
-      .ret [.Init (if b then 1 else 0) none] := by rw [MiniRust.Ty.encode.eq_def]; rfl
-  have hdecI :
-      (@MiniRust.Ty.decode X86_64 inferInstance (Memory.Provenance (BasicMem X86_64))
-        instBEqOfDecidableEq (.Int ⟨sg, ⟨1⟩⟩) [.Init (if b then 1 else 0) none]).run =
-      .ret (some (.Int (if b then 1 else 0))) := by
-    cases sg <;> cases b <;> (rw [MiniRust.Ty.decode.eq_def]; rfl)
-  have hchkI : (env.checkValue (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩)).run =
-      .ret (.ok ()) := by
-    rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]; rw [hrep]; rfl
-  have hderefI : (env.checkValueDerefLang (.Int (if b then 1 else 0)) (.Int ⟨sg, ⟨1⟩⟩)).run =
-      .ret (.ok ()) := by rw [GlobalEnv.checkValueDerefLang.eq_def]; rfl
+  have hencB := encode_bool_eq b
+  have hdecI := decode_int1_bool_eq sg b
+  obtain ⟨hchkI, hderefI⟩ := checkValue_int_of_canRepresent env (it := ⟨sg, ⟨1⟩⟩) hrep
   have htrans : (env.transmuteLang (.Bool b) .Bool (.Int ⟨sg, ⟨1⟩⟩)).run =
       .ret (.ok (.Int (if b then 1 else 0))) := by
     unfold GlobalEnv.transmuteLang; dsimp only [Memory.T]
@@ -593,8 +436,7 @@ theorem evalUnOpLang_intNeg_eq (env : GlobalEnv (BasicMem X86_64))
       .ret (.ok (.Int (it.bringInBounds (-v)), .Int it)) := by
   have hrep := canRepresent_bringInBounds it (-v) hsz
   refine ⟨hrep, ?_⟩
-  have hchk : (env.checkValue (.Int (it.bringInBounds (-v))) (.Int it)).run = .ret (.ok ()) := by
-    rw [GlobalEnv.checkValue.eq_def]; dsimp only [ensureElseUb]; rw [hrep]; rfl
+  have hchk := (checkValue_int_of_canRepresent env hrep).1
   unfold GlobalEnv.evalUnOpLang
   rw [liftResult_lang_bind_ok _
       (rfl : (GlobalEnv.evalIntUnOp .Neg v it).run = .ret (.ok (it.bringInBounds (-v)))),
@@ -602,7 +444,7 @@ theorem evalUnOpLang_intNeg_eq (env : GlobalEnv (BasicMem X86_64))
   rfl
 
 /-- `GlobalEnv.comparePtr` on thin pointers (`metadata = none`) reduces to address comparison. -/
-theorem comparePtr_of_metadata_none {Prov : Type} {lp rp : Pointer Prov}
+private theorem comparePtr_of_metadata_none {Prov : Type} {lp rp : Pointer Prov}
     (hlm : lp.metadata = none) (hrm : rp.metadata = none) :
     GlobalEnv.comparePtr lp rp = .ret (compare lp.thin_pointer.addr rp.thin_pointer.addr) := by
   unfold GlobalEnv.comparePtr; rw [hlm, hrm]
@@ -687,8 +529,8 @@ theorem evalUnOpLang_intNeg_noMem (env1 env2 : GlobalEnv (BasicMem X86_64))
       | Int i =>
           dsimp only
           have hchk : ∀ x : Int,
-              env1.checkValue (.Int x) (.Int it) = env2.checkValue (.Int x) (.Int it) := fun _ => by
-            rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]
+              env1.checkValue (.Int x) (.Int it) = env2.checkValue (.Int x) (.Int it) :=
+            fun x => (checkValue_int_irrel_noMem env1 env2 it (.Int x)).1
           refine ⟨?_, ?_⟩
           · congr 1; funext resInt; rw [hchk resInt]
           · refine liftResult_bind_pureOrPanic _ _ fun _ => ?_
@@ -704,19 +546,12 @@ theorem evalUnOpLang_transmuteInt_noMem (env1 env2 : GlobalEnv (BasicMem X86_64)
      (∃ msg k, (env2.evalUnOpLang (.Cast (.Transmute (.Int dst))) vt).run =
        .vis (.inl (.inl (.panic msg))) k)) := by
   rcases vt with ⟨v, oldTy⟩
-  have hchk : ∀ rv : Value BasicProv,
-      env1.checkValue rv (.Int dst) = env2.checkValue rv (.Int dst) := fun rv => by
-    rw [GlobalEnv.checkValue.eq_def, GlobalEnv.checkValue.eq_def]; cases rv <;> rfl
-  have hderef : ∀ rv : Value BasicProv,
-      env1.checkValueDerefLang rv (.Int dst) =
-        env2.checkValueDerefLang rv (.Int dst) := fun rv => by
-    rw [GlobalEnv.checkValueDerefLang.eq_def, GlobalEnv.checkValueDerefLang.eq_def]
-    cases rv <;> rfl
+  have hirr := checkValue_int_irrel_noMem env1 env2 dst
   have htrans : env1.transmuteLang v oldTy (.Int dst) = env2.transmuteLang v oldTy (.Int dst) := by
     unfold GlobalEnv.transmuteLang
     congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _
     congr 1; funext _; congr 1; funext _; congr 1; funext optV
-    cases optV with | none => rfl | some rv => dsimp only; rw [hchk rv, hderef rv]
+    cases optV with | none => rfl | some rv => dsimp only; rw [(hirr rv).1, (hirr rv).2.1]
   refine ⟨?_, ?_⟩
   · unfold GlobalEnv.evalUnOpLang GlobalEnv.evalCastOpLang; dsimp only
     congr 1; funext _; congr 1; funext _; congr 1; funext _; congr 1; funext _; rw [htrans]
@@ -742,10 +577,8 @@ theorem evalUnOpLang_transmuteInt_noMem (env1 env2 : GlobalEnv (BasicMem X86_64)
         | none => exact Or.inl ⟨_, rfl⟩
         | some rv =>
             dsimp only
-            refine liftResult_bind_pureOrPanic _ _ fun _ =>
-              exceptT_bind_pureOrPanic _ _ ?_ (fun _ => Or.inl ⟨_, rfl⟩)
-            rw [GlobalEnv.checkValueDerefLang.eq_def]
-            cases rv with | Int _ => exact Or.inl ⟨.ok (), rfl⟩ | _ => exact Or.inr ⟨_, _, rfl⟩
+            exact liftResult_bind_pureOrPanic _ _ fun _ =>
+              exceptT_bind_pureOrPanic _ _ (hirr rv).2.2 (fun _ => Or.inl ⟨_, rfl⟩)
 
 theorem evalBinOpLang_int_noMem (env1 env2 : GlobalEnv (BasicMem X86_64))
     (iop : IntBinOp) (lv rv : Value BasicProv × Ty) :
@@ -791,11 +624,37 @@ theorem evalBinOpLang_rel_noMem (env1 env2 : GlobalEnv (BasicMem X86_64))
 
 /-! ## 5. `SpecMap LocalName` Fold, `insertOnly`, `remove` & Lookup Algebra -/
 
-theorem specMap_get_empty {V : Type} (k : LocalName) :
-    (SpecMap.empty (K := LocalName) (V := V)).get k = none := rfl
-
-theorem specMap_remove_empty {V : Type} (k : LocalName) :
-    (SpecMap.empty (K := LocalName) (V := V)).remove k = (none, SpecMap.empty) := rfl
+theorem findLocalIdx_getElem {locs : List (LocalName × STy)} {nm : LocalName}
+    {idx : Nat} {s : STy} (h : findLocalIdx locs nm = some (idx, s)) :
+    idx < locs.length ∧ locs[idx]? = some (nm, s) := by
+  unfold findLocalIdx at h
+  have go : ∀ (k : Nat) (xs : List (LocalName × STy)),
+      findLocalIdx.go nm k xs = some (idx, s) →
+      k ≤ idx ∧ idx - k < xs.length ∧ xs[idx - k]? = some (nm, s) := by
+    intro k xs
+    induction xs generalizing k with
+    | nil => intro hgo; exact nomatch hgo
+    | cons hd tl ih =>
+        intro hgo
+        rcases hd with ⟨k', s'⟩
+        dsimp only [findLocalIdx.go] at hgo
+        by_cases heq : (k' == nm) = true
+        · simp only [heq, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hgo
+          rcases hgo with ⟨rfl, rfl⟩
+          have hkEq : k' = nm := (localName_beq_iff k' nm).mp heq
+          subst hkEq
+          refine ⟨Nat.le_refl k, ?_, ?_⟩
+          · rw [Nat.sub_self]; exact Nat.zero_lt_succ _
+          · rw [Nat.sub_self]; rfl
+        · simp only [heq] at hgo
+          obtain ⟨hle, hlt, hget⟩ := ih (k + 1) hgo
+          have hsub : idx - k = (idx - (k + 1)) + 1 := by omega
+          refine ⟨by omega, ?_, ?_⟩
+          · simp only [List.length_cons]; omega
+          · rw [hsub, List.getElem?_cons_succ]; exact hget
+  obtain ⟨_, hlt, hget⟩ := go 0 locs h
+  rw [Nat.sub_zero] at hlt hget
+  exact ⟨hlt, hget⟩
 
 theorem specMap_get_of_mem_entries {V : Type} {m : SpecMap LocalName V}
     (hs : LocalKeysSorted m) {nm : LocalName} {v : V} (hmem : (nm, v) ∈ m.entries) :
@@ -823,19 +682,6 @@ theorem specMap_get_of_mem_entries {V : Type} {m : SpecMap LocalName V}
           dsimp only [List.find?]; rw [hcmp]; exact ih hpw.2 htail
   unfold SpecMap.get; rw [go m.entries hs hmem]
 
-theorem specMap_mem_entries_of_get {V : Type} {m : SpecMap LocalName V}
-    {nm : LocalName} {v : V} (h : m.get nm = some v) : (nm, v) ∈ m.entries := by
-  unfold SpecMap.get at h
-  cases hf : m.entries.find? (fun (ek, _) => compare ek nm == .eq) with
-  | none => rw [hf] at h; cases h
-  | some p =>
-      rw [hf] at h; injection h with hpSnd
-      have hmem := List.mem_of_find?_eq_some hf
-      have hpred := List.find?_some hf
-      rcases p with ⟨ek, ev⟩; dsimp only at hpred hpSnd
-      have hpFst : ek = nm := (localName_compare_eq_iff ek nm).mp (beq_iff_eq.mp hpred)
-      subst hpFst hpSnd; exact hmem
-
 theorem specMap_insertOnly_keys_eq {V₁ V₂ : Type}
     {m₁ : SpecMap LocalName V₁} {m₂ : SpecMap LocalName V₂}
     (hk : m₁.keys = m₂.keys) (k : LocalName) (v₁ : V₁) (v₂ : V₂) :
@@ -853,7 +699,7 @@ theorem specMap_insertOnly_keys_eq {V₁ V₂ : Type}
         cases ys with
         | nil => cases h
         | cons y ytl =>
-            rcases x with ⟨xk, xv⟩; rcases y with ⟨yk, yv⟩
+            rcases x with ⟨xk, _⟩; rcases y with ⟨yk, _⟩
             injection h with hxy htl; subst hxy
             dsimp only [SpecMap.insertSorted]
             cases compare k xk with
@@ -862,7 +708,33 @@ theorem specMap_insertOnly_keys_eq {V₁ V₂ : Type}
             | gt => simp only [List.map_cons, ih ytl htl]
   exact go m₁.entries m₂.entries hk
 
-theorem specMap_remove_of_get_none {V : Type} {m : SpecMap LocalName V}
+theorem specMap_remove_keys_eq {V₁ V₂ : Type}
+    {m₁ : SpecMap LocalName V₁} {m₂ : SpecMap LocalName V₂}
+    (hk : m₁.keys = m₂.keys) (k : LocalName) :
+    (m₁.remove k).2.keys = (m₂.remove k).2.keys := by
+  unfold SpecMap.keys at hk ⊢; unfold SpecMap.remove
+  have go : ∀ (xs : List (LocalName × V₁)) (ys : List (LocalName × V₂)),
+      xs.map Prod.fst = ys.map Prod.fst →
+      (SpecMap.removeSorted k xs).2.map Prod.fst =
+        (SpecMap.removeSorted k ys).2.map Prod.fst := by
+    intro xs
+    induction xs with
+    | nil => intro ys h; cases ys with | nil => rfl | cons _ _ => cases h
+    | cons x xtl ih =>
+        intro ys h
+        cases ys with
+        | nil => cases h
+        | cons y ytl =>
+            rcases x with ⟨xk, _⟩; rcases y with ⟨yk, _⟩
+            injection h with hxy htl; subst hxy
+            dsimp only [SpecMap.removeSorted]
+            cases compare k xk with
+            | lt => simp only [List.map_cons, htl]
+            | eq => exact htl
+            | gt => simp only [List.map_cons, ih ytl htl]
+  exact go m₁.entries m₂.entries hk
+
+private theorem specMap_remove_of_get_none {V : Type} {m : SpecMap LocalName V}
     {k : LocalName} (hnone : m.get k = none) : m.remove k = (none, m) := by
   have hall : ∀ p ∈ m.entries, p.1 ≠ k := by
     unfold SpecMap.get at hnone
@@ -887,24 +759,14 @@ theorem specMap_remove_of_get_none {V : Type} {m : SpecMap LocalName V}
         | gt => rw [ih (fun p hp => hxs p (List.mem_cons_of_mem _ hp))]
   rcases m with ⟨entries⟩; unfold SpecMap.remove; dsimp only at hall ⊢; rw [go entries hall]
 
-theorem specMap_remove_snd_of_get_none {V : Type} {m : SpecMap LocalName V}
+private theorem specMap_remove_snd_of_get_none {V : Type} {m : SpecMap LocalName V}
     {k : LocalName} (hnone : m.get k = none) : (m.remove k).2 = m :=
   congrArg Prod.snd (specMap_remove_of_get_none hnone)
-
-theorem specMap_insertOnly_remove_of_get_none {V : Type} {m : SpecMap LocalName V}
-    {k : LocalName} (v : V) (hnone : m.get k = none) :
-    (m.remove k).2.insertOnly k v = m.insertOnly k v := by
-  rw [specMap_remove_snd_of_get_none hnone]
 
 theorem localKeysSorted_remove_insertOnly {V : Type} {m : SpecMap LocalName V}
     (hs : LocalKeysSorted m) (k : LocalName) (v : V) :
     LocalKeysSorted ((m.remove k).2.insertOnly k v) :=
   localKeysSorted_insertOnly (localKeysSorted_remove hs k) k v
-
-theorem specMap_get_remove_insertOnly_eq {V : Type} (m : SpecMap LocalName V)
-    (k : LocalName) (v : V) :
-    ((m.remove k).2.insertOnly k v).get k = some v :=
-  specMap_get_insertOnly_eq (m.remove k).2 k v
 
 theorem specMap_get_remove_insertOnly_ne {V : Type} {m : SpecMap LocalName V}
     (hs : LocalKeysSorted m) {k k' : LocalName} (v : V) (hne : k' ≠ k) :
@@ -927,7 +789,7 @@ theorem specMap_three_insertOnly_clean {V : Type}
     a1).2.insertOnly a1 p1 = _
   rw [h1, h2]
 
-theorem localKeysSorted_foldl_insertOnly_map {α V : Type} (f : α → V)
+private theorem localKeysSorted_foldl_insertOnly_map {α V : Type} (f : α → V)
     (pairs : List (LocalName × α)) :
     ∀ {m : SpecMap LocalName V}, LocalKeysSorted m →
       LocalKeysSorted (pairs.foldl (fun acc p => acc.insertOnly p.1 (f p.2)) m) := by
@@ -935,40 +797,12 @@ theorem localKeysSorted_foldl_insertOnly_map {α V : Type} (f : α → V)
   | nil => intro _ hs; exact hs
   | cons hd tl ih => intro m hs; exact ih (localKeysSorted_insertOnly hs hd.1 (f hd.2))
 
-theorem localKeysSorted_foldl_insertOnly {V : Type} (pairs : List (LocalName × V))
-    {m : SpecMap LocalName V} (hs : LocalKeysSorted m) :
-    LocalKeysSorted (pairs.foldl (fun acc p => acc.insertOnly p.1 p.2) m) :=
-  localKeysSorted_foldl_insertOnly_map id pairs hs
-
 theorem localKeysSorted_foldl_insertOnly_some {V : Type} (pairs : List (LocalName × V))
     {m : SpecMap LocalName (Option V)} (hs : LocalKeysSorted m) :
     LocalKeysSorted (pairs.foldl (fun acc p => acc.insertOnly p.1 (some p.2)) m) :=
   localKeysSorted_foldl_insertOnly_map some pairs hs
 
-theorem specMap_foldl_insertOnly_map_get_not_mem {α V : Type} (f : α → V)
-    (pairs : List (LocalName × α)) :
-    ∀ (m : SpecMap LocalName V) {k : LocalName},
-      k ∉ pairs.map Prod.fst →
-      (pairs.foldl (fun acc p => acc.insertOnly p.1 (f p.2)) m).get k = m.get k := by
-  induction pairs with
-  | nil => intro _ _ _; rfl
-  | cons hd tl ih =>
-      intro m k hnot; rcases hd with ⟨nm, v⟩; dsimp only [List.foldl_cons]
-      have hne : k ≠ nm := fun hEq => hnot (List.mem_cons.mpr (Or.inl hEq))
-      have htl : k ∉ tl.map Prod.fst := fun hm => hnot (List.mem_cons.mpr (Or.inr hm))
-      rw [ih (m.insertOnly nm (f v)) htl, specMap_get_insertOnly_ne m hne]
-
-theorem specMap_foldl_insertOnly_get_not_mem {V : Type} (pairs : List (LocalName × V))
-    (m : SpecMap LocalName V) {k : LocalName} (hnot : k ∉ pairs.map Prod.fst) :
-    (pairs.foldl (fun acc p => acc.insertOnly p.1 p.2) m).get k = m.get k :=
-  specMap_foldl_insertOnly_map_get_not_mem id pairs m hnot
-
-theorem specMap_foldl_insertOnly_some_get_not_mem {V : Type} (pairs : List (LocalName × V))
-    (m : SpecMap LocalName (Option V)) {k : LocalName} (hnot : k ∉ pairs.map Prod.fst) :
-    (pairs.foldl (fun acc p => acc.insertOnly p.1 (some p.2)) m).get k = m.get k :=
-  specMap_foldl_insertOnly_map_get_not_mem some pairs m hnot
-
-theorem specMap_foldl_insertOnly_map_get_agree {α V : Type} (f : α → V)
+private theorem specMap_foldl_insertOnly_map_get_agree {α V : Type} (f : α → V)
     (pairs : List (LocalName × α)) :
     ∀ (mA mB : SpecMap LocalName V),
       (∀ k, k ∉ pairs.map Prod.fst → mA.get k = mB.get k) →
@@ -988,20 +822,6 @@ theorem specMap_foldl_insertOnly_map_get_agree {α V : Type} (f : α → V)
           · exact hkn h1
           · exact hk' h2)
 
-theorem specMap_foldl_insertOnly_get_agree {V : Type} (pairs : List (LocalName × V))
-    (mA mB : SpecMap LocalName V)
-    (hout : ∀ k, k ∉ pairs.map Prod.fst → mA.get k = mB.get k) (k : LocalName) :
-    (pairs.foldl (fun m p => m.insertOnly p.1 p.2) mA).get k =
-    (pairs.foldl (fun m p => m.insertOnly p.1 p.2) mB).get k :=
-  specMap_foldl_insertOnly_map_get_agree id pairs mA mB hout k
-
-theorem specMap_foldl_insertOnly_some_get_agree {V : Type} (pairs : List (LocalName × V))
-    (mA mB : SpecMap LocalName (Option V))
-    (hout : ∀ k, k ∉ pairs.map Prod.fst → mA.get k = mB.get k) (k : LocalName) :
-    (pairs.foldl (fun m p => m.insertOnly p.1 (some p.2)) mA).get k =
-    (pairs.foldl (fun m p => m.insertOnly p.1 (some p.2)) mB).get k :=
-  specMap_foldl_insertOnly_map_get_agree some pairs mA mB hout k
-
 theorem specMap_foldl_zip_insertOnly_some_get_agree {V : Type}
     (nms : List LocalName) (vs : List V)
     (mA mB : SpecMap LocalName (Option V))
@@ -1010,7 +830,7 @@ theorem specMap_foldl_zip_insertOnly_some_get_agree {V : Type}
     ((nms.zip vs).foldl (fun m p => m.insertOnly p.1 (some p.2)) mA).get k =
     ((nms.zip vs).foldl (fun m p => m.insertOnly p.1 (some p.2)) mB).get k := by
   have hfst : (nms.zip vs).map Prod.fst = nms := List.map_fst_zip (by omega)
-  exact specMap_foldl_insertOnly_some_get_agree (nms.zip vs) mA mB
+  exact specMap_foldl_insertOnly_map_get_agree some (nms.zip vs) mA mB
     (fun k' hk' => hout k' (hfst ▸ hk')) k
 
 /-! ## 6. Stack-Snoc & Two-Frame `curFrame` / `mutateCurFrame` / `jumpToBlock` Helpers -/
@@ -1051,12 +871,6 @@ theorem thread_curFrame_snoc {M : Type} [inst : Memory M]
       .ret fr := by
   unfold Thread.curFrame SpecList.last; rw [list_getLast?_snoc_aux]; rfl
 
-theorem thread_curFrame_two {M : Type} [inst : Memory M]
-    (c0 c1 : StackFrame M) (st : ThreadState) (up : List (ThinPointer inst.Provenance)) :
-    ({ stack := [c0, c1], state := st, unwind_payloads := up } : Thread M).curFrame =
-      .ret c1 :=
-  thread_curFrame_snoc [c0] c1 st up
-
 theorem thread_mutateCurFrame_snoc_panic {M : Type} [inst : Memory M] {O : Type}
     (pre : List (StackFrame M)) (fr : StackFrame M)
     (st : ThreadState) (up : List (ThinPointer inst.Provenance))
@@ -1075,15 +889,6 @@ theorem thread_mutateCurFrame_snoc_panic {M : Type} [inst : Memory M] {O : Type}
   have hto : (Int.ofNat pre.length).toNat = pre.length := rfl
   rw [hto, list_set_snoc_len_aux]; rfl
 
-theorem thread_mutateCurFrame_two_panic {M : Type} [inst : Memory M] {O : Type}
-    (c0 c1 : StackFrame M) (st : ThreadState) (up : List (ThinPointer inst.Provenance))
-    (f : StackFrame M → PanicM (O × StackFrame M))
-    {out : O} {c1' : StackFrame M} (hf : f c1 = .ret (out, c1')) :
-    ({ stack := [c0, c1], state := st, unwind_payloads := up } : Thread M).mutateCurFrame
-        (m := PanicM) f =
-      .ret (out, { stack := [c0, c1'], state := st, unwind_payloads := up }) :=
-  thread_mutateCurFrame_snoc_panic [c0] c1 st up f hf
-
 theorem thread_jumpToBlock_snoc {M : Type} [inst : Memory M]
     (pre : List (StackFrame M)) (fr : StackFrame M)
     (st : ThreadState) (up : List (ThinPointer inst.Provenance)) (b : BbName) :
@@ -1091,13 +896,6 @@ theorem thread_jumpToBlock_snoc {M : Type} [inst : Memory M]
       .ret { stack := pre ++ [fr.jumpToBlock b], state := st, unwind_payloads := up } := by
   unfold Thread.jumpToBlock; dsimp only [Bind.bind, Pure.pure]
   rw [thread_mutateCurFrame_snoc_panic pre fr st up _ rfl]; rfl
-
-theorem thread_jumpToBlock_two {M : Type} [inst : Memory M]
-    (c0 c1 : StackFrame M) (st : ThreadState) (up : List (ThinPointer inst.Provenance))
-    (b : BbName) :
-    ({ stack := [c0, c1], state := st, unwind_payloads := up } : Thread M).jumpToBlock b =
-      .ret { stack := [c0, c1.jumpToBlock b], state := st, unwind_payloads := up } :=
-  thread_jumpToBlock_snoc [c0] c1 st up b
 
 theorem thread_mutateCurFrame_snoc_lang {M : Type} [inst : Memory M] {O : Type}
     (pre : List (StackFrame M)) (fr : StackFrame M)
@@ -1140,7 +938,7 @@ theorem prefixPreserved_refl (mm0 : BasicMem X86_64) :
     PrefixPreserved mm0.allocations.length mm0 mm0 :=
   ⟨Nat.le_refl _, Nat.le_refl _, fun _ _ => rfl⟩
 
-theorem prefixPreserved_push {N0 : Nat} {mm0 mm : BasicMem X86_64}
+private theorem prefixPreserved_push {N0 : Nat} {mm0 mm : BasicMem X86_64}
     (hpre : PrefixPreserved N0 mm0 mm) (alloc : Allocation Unit Unit) :
     PrefixPreserved N0 mm0 ⟨mm.allocations ++ [alloc]⟩ := by
   rcases hpre with ⟨h0, h1, heq⟩
@@ -1149,7 +947,7 @@ theorem prefixPreserved_push {N0 : Nat} {mm0 mm : BasicMem X86_64}
   rw [List.getElem_append_left hilt]
   exact heq i hi
 
-theorem prefixPreserved_set {N0 k : Nat} {mm0 mm : BasicMem X86_64}
+private theorem prefixPreserved_set {N0 k : Nat} {mm0 mm : BasicMem X86_64}
     (hpre : PrefixPreserved N0 mm0 mm) (hkN : N0 ≤ k)
     (alloc : Allocation Unit Unit) :
     PrefixPreserved N0 mm0 ⟨mm.allocations.set k alloc⟩ := by

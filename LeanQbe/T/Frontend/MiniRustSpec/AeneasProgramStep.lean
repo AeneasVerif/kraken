@@ -25,14 +25,6 @@ open Specr MiniRust
 
 @[expose] public section
 
-/-- Shorthand applying `commitStepOutcome` to a `(outcome, shared1, pool1)` triple on `m`. -/
-def mkPostMachine (m : Machine (BasicMem X86_64))
-    (res : (Thread (BasicMem X86_64) ⊕ PendingStep (BasicMem X86_64)) ×
-      SharedMem (BasicMem X86_64) × SchedulerPool (BasicMem X86_64)) :
-    Machine (BasicMem X86_64) :=
-  commitStepOutcome m.toGlobalEnv res.1 res.2.1 res.2.2
-
-
 /-- Exact caller stack frame shape of `harnessStartFn a b` at block `bb` (`stmt = stIdx`)
 with live locals `harnessRetLocal` and `harnessResLocal`. -/
 def mkCallerFr2Locs (a b : Nat) (retPtr resPtr : ThinPointer BasicProv)
@@ -65,79 +57,6 @@ private theorem AeneasMachineReach.cases_of
       · exact AeneasMachineReach.here hs
       · exact AeneasMachineReach.step hst
   | error e => cases e <;> exact hr
-
-private theorem machine_step_none_run (m : Machine (BasicMem X86_64))
-    (th : Thread (BasicMem X86_64))
-    (hth : m.threads = [th]) (hpend : m.pending = [none])
-    (hact : m.active_thread = 0) (hen : th.state = .Enabled) :
-    ∃ (pred : Int → Bool),
-      (∀ id, pred id = match SpecList.get? m.threads id with
-        | some thread => thread.state == .Enabled
-        | none => false) ∧
-      (Machine.step m).run =
-        .vis (.pick .int (some { start := 0, «end» := SpecList.len m.threads, divisor := 1 }) pred)
-          (fun _ =>
-            ITree.bind
-              (stepUntilYield (expandNonAtomic (th.stepLang m.toGlobalEnv).run)
-                ⟨m.mem, m.intptrcast⟩ m.toSchedulerPool)
-              (fun
-                | .ok res => .ret (.ok (mkPostMachine m res))
-                | .error e => .ret (.error e))) := by
-  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hen
-  refine ⟨pred, hpred, hrun.trans (congrArg (ITree.vis _) (funext fun ⟨tid, htid⟩ => ?_))⟩
-  have htid0 : tid = 0 :=
-    pick_unique_tid_zero m.threads th hth tid (by
-      have h := (hpred tid).symm.trans htid
-      revert h; cases SpecList.get? m.threads tid <;> exact id)
-  subst htid0
-  have hmeq : ({ m with active_thread := 0 } : Machine (BasicMem X86_64)) = m := by
-    cases m; dsimp at hact; subst hact; rfl
-  dsimp only
-  rw [hmeq]
-  have hidxP : SpecList.indexAtM m.pending 0 = .ret none := by rw [hpend]; rfl
-  have hidxT : SpecList.indexAtM m.threads 0 = .ret th := by rw [hth]; rfl
-  rw [liftPanic_nd_bind_ret _ hidxP]
-  dsimp only
-  rw [liftPanic_nd_bind_ret _ hidxT, exceptT_pure_bind, exceptT_bind_run]
-  exact congrArg (ITree.bind _) (funext fun r => by rcases r with _ | ⟨_, _, _⟩ <;> rfl)
-
-private theorem machine_step_endAccess_run (m : Machine (BasicMem X86_64))
-    (th : Thread (BasicMem X86_64))
-    {mm : BasicMem X86_64} {tok : AccessId} {acc : Access} {next : AccessId}
-    {tr : PendingStep (BasicMem X86_64)}
-    (hth : m.threads = [th])
-    (hpend : m.pending = [some (.vis (.inr (.inl (.endAccess tok))) (fun () => tr))])
-    (hmem : m.mem = ⟨mm, [(tok, acc)], next⟩)
-    (hact : m.active_thread = 0) (hen : th.state = .Enabled) :
-    ∃ (pred : Int → Bool),
-      (∀ id, pred id = match SpecList.get? m.threads id with
-        | some thread => thread.state == .Enabled
-        | none => false) ∧
-      (Machine.step m).run =
-        .vis (.pick .int (some { start := 0, «end» := SpecList.len m.threads, divisor := 1 }) pred)
-          (fun _ =>
-            ITree.bind
-              (stepUntilYield tr ⟨⟨mm, [], next⟩, m.intptrcast⟩ m.toSchedulerPool)
-              (fun
-                | .ok res => .ret (.ok (mkPostMachine m res))
-                | .error e => .ret (.error e))) := by
-  obtain ⟨pred, hpred, hrun⟩ := machine_step_singleThread_run m th hth hen
-  refine ⟨pred, hpred, hrun.trans (congrArg (ITree.vis _) (funext fun ⟨tid, htid⟩ => ?_))⟩
-  have htid0 : tid = 0 :=
-    pick_unique_tid_zero m.threads th hth tid (by
-      have h := (hpred tid).symm.trans htid
-      revert h; cases SpecList.get? m.threads tid <;> exact id)
-  subst htid0
-  have hmeq : ({ m with active_thread := 0 } : Machine (BasicMem X86_64)) = m := by
-    cases m; dsimp at hact; subst hact; rfl
-  dsimp only
-  rw [hmeq]
-  have hidxP : SpecList.indexAtM m.pending 0 = .ret (some (mkEndAccessStep tok tr)) := by
-    rw [hpend]; rfl
-  rw [liftPanic_nd_bind_ret _ hidxP]
-  dsimp only
-  rw [exceptT_pure_bind, exceptT_bind_run, hmem, stepUntilYield_endAccess_singleton]
-  exact congrArg (ITree.bind _) (funext fun r => by rcases r with _ | ⟨_, _, _⟩ <;> rfl)
 
 theorem finSafeStepsIO_step_none
     {TermOk : TerminationInfo → String → String → Prop}
@@ -288,11 +207,6 @@ private theorem harness_bb1_stepLang {a b : Nat} (env : GlobalEnv (BasicMem X86_
       (ty := .Int u64IntTy) (v := .Int iv) hvOk
     have hchkUnit := checkValue_of_scalarValOk env scalarRoundTrip_unit
       (ty := MiniRust.unitTy) (v := MiniRust.unitValue) rfl
-    have hencUnit : MiniRust.unitTy.encode X86_64 (Prov := BasicProv) MiniRust.unitValue =
-        .ret [] := by
-      unfold MiniRust.unitTy MiniRust.unitValue
-      rw [MiniRust.Ty.encode.eq_def]; dsimp only
-      rw [MiniRust.Ty.encodeTupleFields.eq_def]; rfl
     dsimp only [ITree.bind, ExceptT.bindCont, Memory.T, Memory.targetInst]
     change (Bind.bind (m := LangStepM (BasicMem X86_64)) _ _).run = _
     rw [liftPanic_lang_bind_ret _ ((ty_decode_beq_congr scalarRoundTrip_u64 _ _ bs).trans hdecBs)]
@@ -300,9 +214,8 @@ private theorem harness_bb1_stepLang {a b : Nat} (env : GlobalEnv (BasicMem X86_
     simp only [bind_assoc]
     rw [liftResult_lang_bind_ok _ hchkV.1, exceptT_bind_ok _ hchkV.2.2, exceptT_pure_bind]
     unfold Thread.evalIntrinsicLang GlobalEnv.evalSharedIntrinsicLang GlobalEnv.evalPrint
-    have hneUnitF : (MiniRust.unitTy != MiniRust.unitTy) = false := by
-      show (!(MiniRust.Ty.beq MiniRust.unitTy MiniRust.unitTy)) = false
-      unfold MiniRust.unitTy MiniRust.Ty.beq MiniRust.Ty.beqFields MiniRust.Ty.beqOpt; rfl
+    have hneUnitF : (MiniRust.unitTy != MiniRust.unitTy) = false :=
+      ty_bne_self_of_scalarRoundTrip scalarRoundTrip_unit
     simp only [hneUnitF, Bool.false_eq_true, ↓reduceIte,
       ForIn.forIn, List.forIn'_cons, List.forIn'_nil, pure_bind, bind_assoc]
     refine congrArg (ITree.vis (E := LangStepSig (BasicMem X86_64)) _) (funext fun u => ?_)
@@ -312,8 +225,8 @@ private theorem harness_bb1_stepLang {a b : Nat} (env : GlobalEnv (BasicMem X86_
     simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte, bind_assoc]
     dsimp only [Memory.T, Memory.targetInst]
     rw [liftPanic_lang_bind_ret _ hchkUnit.2.1,
-      liftPanic_lang_bind_ret _ (by rfl : assertM true _ = .ret ()),
-      liftPanic_lang_bind_ret _ hencUnit]
+      liftPanic_lang_bind_ret _ (assertM_true _),
+      liftPanic_lang_bind_ret _ encode_unit_eq]
     rfl
 
 /-- Post-call execution of `harnessStartFn a b` from `harnessBb1` (`PrintStdout` → `StorageDead`

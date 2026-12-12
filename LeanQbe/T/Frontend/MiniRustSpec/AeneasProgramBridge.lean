@@ -98,24 +98,6 @@ private theorem memFrameInv_init4 {pf : ParsedFn}
         (intro _ _; first | exact False.elim (hne rfl) | decide +revert)
   }
 
-private theorem checkAbi_u64_of_scalarRoundTrip {ty : Ty}
-    (hrt : ScalarRoundTrip ty) :
-    checkAbiCompatibility (.Int u64IntTy) ty = .ret (ty == .Int u64IntTy) := by
-  rcases hrt.1 with rfl | rfl | rfl | rfl
-  · rw [checkAbiCompatibility.eq_def]
-    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq (.Int u64IntTy) (.Int u64IntTy))
-    unfold MiniRust.Ty.beq; rfl
-  · rw [checkAbiCompatibility.eq_def]
-    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq (.Int u8IntTy) (.Int u64IntTy))
-    unfold MiniRust.Ty.beq; rfl
-  · rw [checkAbiCompatibility.eq_def]
-    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq .Bool (.Int u64IntTy))
-    unfold MiniRust.Ty.beq; rfl
-  · unfold MiniRust.unitTy
-    rw [checkAbiCompatibility.eq_def]
-    show ITree.ret _ = ITree.ret (MiniRust.Ty.beq _ (.Int u64IntTy))
-    unfold MiniRust.Ty.beq; rfl
-
 private theorem storageLive_low_wp_step {α : Type}
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
     {Q : α → Prop}
@@ -158,29 +140,8 @@ private theorem storageLive_low_wp_step {α : Type}
       have hr2 := specMap_remove_fst_eq_get hinv.sorted2 nm
       have hrem2 : fr.locals.remove nm = (none, (fr.locals.remove nm).2) :=
         Prod.ext (hr2.trans hnone) rfl
-      have hinvRem : MemFrameInv pf mm1 mm2 (locs1.remove nm).2 (fr.locals.remove nm).2 := {
-        shape := hinv.shape
-        len4 := hinv.len4
-        noHeap2 := hinv.noHeap2
-        resSlot := hinv.resSlot
-        init4 := hinv.init4
-        sorted1 := localKeysSorted_remove hinv.sorted1 nm
-        sorted2 := localKeysSorted_remove hinv.sorted2 nm
-        keysEq := specMap_remove_keys_eq hinv.keysEq nm
-        locsRel := fun nm' => by
-          by_cases hEq : nm' = nm
-          · subst hEq
-            rw [specMap_get_remove_self hinv.sorted1 nm',
-                specMap_get_remove_self hinv.sorted2 nm']
-            trivial
-          · rw [specMap_get_remove_ne hinv.sorted1 hEq, specMap_get_remove_ne hinv.sorted2 hEq]
-            exact hinv.locsRel nm'
-        liveAbove4 := fun i hi hi4 hli => by
-          obtain ⟨nm', hg'⟩ := hinv.liveAbove4 i hi hi4 hli
-          have hne : nm' ≠ nm := fun hEq => by subst hEq; rw [hnone] at hg'; cases hg'
-          exact ⟨nm', by rwa [specMap_get_remove_ne hinv.sorted2 hne]⟩
-        disjLive2 := hinv.disjLive2
-      }
+      have hinvRem : MemFrameInv pf mm1 mm2 (locs1.remove nm).2 (fr.locals.remove nm).2 :=
+        memFrameInv_remove_none hinv hnone
       have hnoneRem : (fr.locals.remove nm).2.get nm = none :=
         specMap_get_remove_self hinv.sorted2 nm
       have hvalid2 := memFrameInv_slotAddr_valid hpure hinvRem hnoneRem hfind hsz8 hal3
@@ -695,8 +656,7 @@ private theorem finSafeStepsIO_machine_new_harness
   have hlocRet : (harnessStartFn a b).locals.indexAtM (harnessStartFn a b).ret =
       .ret MiniRust.unitTy := rfl
   have hlayUnit : MiniRust.unitTy.layout (Memory.T (BasicMem X86_64)) =
-      .ret (.Sized Size.ZERO Align.ONE) := by
-    unfold MiniRust.unitTy; rw [MiniRust.Ty.layout.eq_def]; rfl
+      .ret (.Sized Size.ZERO Align.ONE) := rfl
   let initFr0 : StackFrame (BasicMem X86_64) :=
     { func := harnessStartFn a b
       locals := SpecMap.empty
@@ -1396,11 +1356,7 @@ private theorem finSafeStepsIO_of_aeneasCallWp_parsed_rv
 
 /-! ## 3. Public Bidirectional Whole-Program `SafeStepsIO` & `SafeProgram` Bridges -/
 
-/-- Forward whole-program `FinSafeStepsIO` bridge for a `ParsedFn` (`PureLocalScalarFn pf`):
-`AeneasMachineCallWp` implies finite, `.predict`-free whole-program `FinSafeStepsIO` starting
-from `Machine.new (BasicMem X86_64) (mkU64BinHarnessProg pf.fn a b) () .Stdout .Stderr`,
-terminating with `.MachineStop`, `stdout = s!"{Int.ofNat expected}\n"`, and `stderr = ""`. -/
-theorem finSafeStepsIO_of_aeneasCallWp_parsed_u64_bin
+private theorem finSafeStepsIO_of_aeneasCallWp_parsed_u64_bin
     {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
     {a b expected : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
     (hwf : (mkU64BinHarnessProg pf.fn a b).checkWf X86_64 = .ok ())
@@ -1421,8 +1377,7 @@ theorem finSafeStepsIO_of_aeneasCallWp_parsed_u64_bin
   subst hrEq
   exact ⟨hinfo, hout, herr⟩
 
-/-- Forward whole-program `FinSafeStepsIO` bridge directly on `targetFn : Function`. -/
-theorem finSafeStepsIO_of_aeneasCallWp_u64_bin
+private theorem finSafeStepsIO_of_aeneasCallWp_u64_bin
     {targetFn : Function}
     (hpure : ∃ pf : ParsedFn, pf.fn = targetFn ∧ PureLocalScalarFn pf)
     {a b expected : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
@@ -1440,26 +1395,6 @@ theorem finSafeStepsIO_of_aeneasCallWp_u64_bin
         (mkU64BinHarnessProg targetFn a b) () .Stdout .Stderr).run := by
   rcases hpure with ⟨pf, rfl, hp⟩
   exact finSafeStepsIO_of_aeneasCallWp_parsed_u64_bin hp ha hb hwf hcc hret hCall
-
-/-- Direction A (`ParsedFn` variant): function-level `AeneasMachineCallWp` implies whole-program
-AeneasBelt coinductive `Specr.SafeStepsIO` (matching `Proofs/LLBC/Adequacy.lean:1443`). -/
-theorem safeStepsIO_of_aeneasCallWp_parsed_u64_bin
-    {pf : ParsedFn} (hpure : PureLocalScalarFn pf)
-    {a b expected : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64)
-    (hwf : (mkU64BinHarnessProg pf.fn a b).checkWf X86_64 = .ok ())
-    (hcc : pf.fn.calling_convention = .Rust)
-    (hret : pf.fn.locals.get pf.fn.ret = some (.Int u64IntTy))
-    (hCall : AeneasMachineCallWp pf.fn
-      [(.Int (Int.ofNat a), .Int u64IntTy), (.Int (Int.ofNat b), .Int u64IntTy)]
-      (.Int u64IntTy) (fun rv => rv = .Int (Int.ofNat expected)) False) :
-    SafeStepsIO (fun s => (Machine.step s).run)
-      (fun info out err =>
-        (info = .MachineStop ∨ info = .MemoryLeak) ∧
-        out = s!"{Int.ofNat expected}\n" ∧ err = "")
-      "" ""
-      (Machine.new (BasicMem X86_64) (mkU64BinHarnessProg pf.fn a b) () .Stdout .Stderr).run :=
-  ((finSafeStepsIO_of_aeneasCallWp_parsed_u64_bin hpure ha hb hwf hcc hret hCall).mono
-    (fun _ _ _ ⟨hi, ho, he⟩ => ⟨Or.inl hi, ho, he⟩)).toSafeStepsIO
 
 /-- Direction A: function-level `AeneasMachineCallWp` on `targetFn` implies unmodified
 whole-program AeneasBelt coinductive `Specr.SafeStepsIO` on
@@ -1481,9 +1416,9 @@ theorem safeStepsIO_of_aeneasCallWp_u64_bin
         out = s!"{Int.ofNat expected}\n" ∧ err = "")
       "" ""
       (Machine.new (BasicMem X86_64)
-        (mkU64BinHarnessProg targetFn a b) () .Stdout .Stderr).run := by
-  rcases hpure with ⟨pf, rfl, hp⟩
-  exact safeStepsIO_of_aeneasCallWp_parsed_u64_bin hp ha hb hwf hcc hret hCall
+        (mkU64BinHarnessProg targetFn a b) () .Stdout .Stderr).run :=
+  ((finSafeStepsIO_of_aeneasCallWp_u64_bin hpure ha hb hwf hcc hret hCall).mono
+    (fun _ _ _ ⟨hi, ho, he⟩ => ⟨Or.inl hi, ho, he⟩)).toSafeStepsIO
 
 /-- Corollary of `safeStepsIO_of_aeneasCallWp_u64_bin`: whole-program `Machine.SafeProgramModLeak`
 (target of affine Iris adequacy in AeneasBelt). -/

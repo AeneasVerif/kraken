@@ -681,29 +681,18 @@ private theorem closed_compileBlocks_get {Γ : Env} {rs : List Ty} {Q : Post rs}
     {sigs : List CompiledSig} {retTy : STy} {hret : retTy.flatTys = rs}
     {retLocal : LocalId} {frame : FrameCtx QVal}
     {JsAll : Tup Cont (List.replicate numBlocks (flatTysList locals))}
-    (blks : List BasicBlock) :
-    ∀ (Js : Tup Cont (List.replicate blks.length (flatTysList locals))),
-      Closed Γ Q X (compileBlocks sigs retTy hret retLocal frame JsAll blks) Js →
-      ∀ (idx : BbId) (blk : BasicBlock),
-        blks[idx]? = some blk →
-        ∃ (j : Cont (flatTysList locals)),
-          lookupRepLabel Js idx = some j ∧
-          ∀ (xs : Tup QVal (flatTysList locals)) (km : Mem 64),
-            LeanQbe.T.wp Γ Q X
-              (compileBlockFrom sigs retTy hret retLocal frame JsAll (SEnv.unpack locals xs)
-                blk.stmts blk.term) km →
-            j xs km := by
-  induction blks with
-  | nil => intro _ _ _ _ h; cases h
-  | cons blk0 rest ih =>
-      intro (j0, js) hc idx blk h
-      dsimp only [compileBlocks, Closed] at hc
-      cases idx with
-      | zero =>
-          simp only [List.getElem?_cons_zero, Option.some.injEq] at h
-          subst h
-          exact ⟨j0, rfl, hc.1⟩
-      | succ k => exact ih js hc.2 k blk h
+    (blks : List BasicBlock)
+    (Js : Tup Cont (List.replicate blks.length (flatTysList locals)))
+    (hc : Closed Γ Q X (compileBlocks sigs retTy hret retLocal frame JsAll blks) Js)
+    (idx : BbId) (blk : BasicBlock) (h : blks[idx]? = some blk) :
+    ∃ (j : Cont (flatTysList locals)),
+      lookupRepLabel Js idx = some j ∧
+      ∀ (xs : Tup QVal (flatTysList locals)) (km : Mem 64),
+        LeanQbe.T.wp Γ Q X
+          (compileBlockFrom sigs retTy hret retLocal frame JsAll (SEnv.unpack locals xs)
+            blk.stmts blk.term) km →
+        j xs km :=
+  PhoasKit.closed_mapRepBlocks_get _ blks Js idx blk hc h
 
 private theorem computeFrameSlotsGo_meta (tgt : TargetSpec) (localTys : List MrType)
     (ids : List LocalId) :
@@ -1092,7 +1081,7 @@ private theorem compileParsedBody_sound_core {sigs : List CompiledSig} {calleeEn
       MemRel mm' km' →
       LeanQbe.T.wp Γ Q' X (jumpBlock Js target qEnv) km' := by
     intro target mrLocs' mm' qEnv km' ⟨tblk, htb, _, hwpBlk⟩ hfr' henv hmem'
-    dsimp only [jumpBlock]
+    dsimp only [jumpBlock, jumpRepLabel]
     obtain ⟨j, hj, hcl⟩ := closed_compileBlocks_get pf.func.blocks Js hClosed target tblk htb
     rw [hj]
     apply hcl (vals (SEnv.pack qEnv)) km'
@@ -1406,7 +1395,8 @@ private theorem compileFuncsGo_meta (fs : List MrFunc) :
               obtain ⟨hnames, hsplit⟩ := ih sigs' restFns hr hnd'
               have hpfFunc := parseFunc_func_eq hp
               constructor
-              · simp only [List.map_cons, compileParsedFn, hpfFunc, hnames]
+              · rw [List.map_cons, hnames]
+                exact congrArg (· :: _) (by dsimp only [compileParsedFn]; rw [hpfFunc])
               · intro preF fn postF hsp
                 cases preF with
                 | nil =>
@@ -1444,8 +1434,9 @@ private theorem compileFuncsGo_meta (fs : List MrFunc) :
                             have hqa : pf.qbeArgTys = flatTysList pf.argTys := by
                               rw [ParsedFunc.qbeArgTys, ite_eq_right hfr]
                             exact Or.inl (by
-                              simp only [List.map_cons, Fn.sig, compileParsedFn, hpfFunc, hqa,
-                                List.mem_cons, true_or])
+                              rw [List.map_cons]
+                              refine List.mem_cons.mpr (Or.inl ?_)
+                              dsimp only [Fn.sig, compileParsedFn]; rw [hpfFunc, hqa])
                           · exact Or.inr htail
                     · intro g0 hg0 hns0
                       rcases List.mem_cons.mp hg0 with rfl | htl

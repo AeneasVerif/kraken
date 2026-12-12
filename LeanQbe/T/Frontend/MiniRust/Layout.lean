@@ -30,7 +30,7 @@ namespace LeanQbe.T.Frontend.MiniRust
 inductive PtrSize where
   | p32
   | p64
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq
 
 namespace PtrSize
 
@@ -44,7 +44,6 @@ end PtrSize
 /-- MiniRust little-endian target specification parameterized by pointer size. -/
 structure TargetSpec where
   ptrSize : PtrSize
-  deriving DecidableEq, Repr, Inhabited
 
 namespace TargetSpec
 
@@ -62,7 +61,7 @@ end TargetSpec
 inductive Signedness where
   | unsigned
   | signed
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq
 
 /-- Fixed-width integer byte sizes (`8`, `16`, `32`, `64` bits). -/
 inductive IntSize where
@@ -70,7 +69,7 @@ inductive IntSize where
   | b16
   | b32
   | b64
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq
 
 namespace IntSize
 
@@ -98,7 +97,7 @@ end IntSize
 structure IntType where
   signedness : Signedness
   size : IntSize
-  deriving DecidableEq, Repr, Inhabited, Hashable
+  deriving DecidableEq
 
 namespace IntType
 
@@ -142,7 +141,6 @@ inductive MrType where
   | tuple (fields : List MrType)
   | array (elem : MrType) (count : Nat)
   | enum (tag : IntType) (variants : List (List MrType))
-  deriving Repr, Inhabited
 
 namespace MrType
 
@@ -209,7 +207,6 @@ MiniRust foundation. -/
 inductive MrByte where
   | uninit
   | init (val : UInt8)
-  deriving DecidableEq, Repr, Inhabited
 
 /-- Encode a natural number `v` into `n` little-endian `UInt8` bytes. -/
 def encodeNat : Nat → Nat → List UInt8
