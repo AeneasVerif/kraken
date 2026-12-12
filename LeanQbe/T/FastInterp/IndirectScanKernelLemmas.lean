@@ -14,6 +14,9 @@ meta import Lean.Elab.Tactic
 namespace LeanQbe.T.FastInterp
 open LeanQbe.T
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 local syntax (name := peelLets) "peel_lets" "at" ident : tactic
 @[local tactic peelLets] private meta def evalPeelLets : Lean.Elab.Tactic.Tactic := fun stx =>
   Lean.Elab.Tactic.withMainContext do
@@ -65,8 +68,45 @@ private theorem ite_ok_elim {P : Prop} [Decidable P] {exTy : Type} {nextOff : ex
   · exact ⟨hp, by rwa [ite_eq_left_of_eq_true _ _ (eq_true hp)] at h⟩
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hp)] at h; cases h
 /-! ## 6. Mode D (`link32_u8_skip`) Soundness -/
+private theorem indDist_ne {L : List Slot} (h : indSlotsAllDistinct L = true)
+    {a b : Slot} (i j : Nat)
+    (hi : i < L.length := by simp only [List.length_cons, List.length_nil]; decide)
+    (hj : j < L.length := by simp only [List.length_cons, List.length_nil]; decide)
+    (hne : i ≠ j := by decide) (ha : L[i]'hi = a := by rfl) (hb : L[j]'hj = b := by rfl) :
+    a ≠ b := ha ▸ hb ▸ indSlotsAllDistinct_ne h hi hj hne
+private theorem indNotIn_ne {s : Slot} {L : List Slot} (h : indSlotNotIn s L = true)
+    {t : Slot} (i : Nat)
+    (hi : i < L.length := by simp only [List.length_cons, List.length_nil]; decide)
+    (ht : L[i]'hi = t := by rfl) : s ≠ t := by
+  subst ht; induction L generalizing i with
+  | nil => contradiction
+  | cons x xs ih =>
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h
+    cases i with
+    | zero => exact (bne_iff_ne.mp h1).symm
+    | succ j => exact ih h2 j (Nat.lt_of_succ_lt_succ hi)
+private theorem indSlotNotIn_take {s : Slot} : ∀ {L : List Slot} (k : Nat),
+    indSlotNotIn s L = true → indSlotNotIn s (L.take k) = true
+  | [], k, _ => by cases k <;> rfl
+  | _ :: _, 0, _ => rfl
+  | _ :: _, k + 1, h => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h
+    exact Bool.and_eq_true .. |>.mpr ⟨h1, indSlotNotIn_take k h2⟩
+private theorem indSlotsAllDistinct_take : ∀ {L : List Slot} (k : Nat),
+    indSlotsAllDistinct L = true → indSlotsAllDistinct (L.take k) = true
+  | [], k, _ => by cases k <;> rfl
+  | _ :: _, 0, _ => rfl
+  | _ :: _, k + 1, h => by
+    obtain ⟨h1, h2⟩ := Bool.and_eq_true .. |>.mp h
+    exact Bool.and_eq_true .. |>.mpr ⟨indSlotNotIn_take k h1, indSlotsAllDistinct_take k h2⟩
+
+private theorem indIte_eq {α} {s : Slot} {a b : α} : (if s = s then a else b) = a :=
+  ite_eq_left rfl
+private theorem indIte_ne {α} {s d : Slot} {a b : α} (h : s ≠ d) : (if s = d then a else b) = b :=
+  ite_eq_right h
+
 private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    {bOff : Nat} {sW sVis sLink sNxt sWb sP0 sP1 sBv tWp tA0 tA1 tWp2 : Slot} {mask : UInt64}
+    {bOff : Nat} {sW sPrev sVis sLink sNxt sWb sP0 sP1 sBv tWp tA0 tA1 tWp2 : Slot} {mask : UInt64}
     {pc : USize} {hi mem : ByteArray} (hwf : Prog.wf P = true)
     (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
       P.code[fn.entry.toNat + k]? = slice[k]?)
@@ -80,16 +120,12 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
       sP1.toNat < fn.numSlots.toNat ∧ sBv.toNat < fn.numSlots.toNat ∧
       tWp.toNat < fn.numSlots.toNat ∧ tA0.toNat < fn.numSlots.toNat ∧
       tA1.toNat < fn.numSlots.toNat)
-    (hDisj :
-      sW ≠ sVis ∧ sW ≠ sNxt ∧ sW ≠ sWb ∧ sW ≠ sP0 ∧ sW ≠ sP1 ∧ sW ≠ sBv ∧
-      sVis ≠ sNxt ∧ sVis ≠ sWb ∧ sVis ≠ sP0 ∧ sVis ≠ sP1 ∧ sVis ≠ sBv ∧
-      sNxt ≠ sWb ∧ sNxt ≠ sP0 ∧ sNxt ≠ sP1 ∧ sNxt ≠ sBv ∧
-      sWb ≠ sP0 ∧ sWb ≠ sP1 ∧ sWb ≠ sBv ∧ sP0 ≠ sP1 ∧ sP0 ≠ sBv ∧ sP1 ≠ sBv ∧
-      sLink ≠ sW ∧ sLink ≠ sVis ∧ sLink ≠ sNxt ∧ sLink ≠ sWb ∧ sLink ≠ sP0 ∧ sLink ≠ sP1 ∧
-      sLink ≠ sBv ∧ sLink ≠ tWp ∧ sLink ≠ tA0 ∧ sLink ≠ tA1 ∧
-      tWp ≠ sW ∧ tWp ≠ sVis ∧ tWp ≠ sP0 ∧ tWp ≠ sNxt ∧ tWp ≠ sP1 ∧ tWp ≠ sWb ∧
-      tA0 ≠ sW ∧ tA0 ≠ sVis ∧ tA0 ≠ tWp ∧ tA0 ≠ sP0 ∧
-      tA1 ≠ sW ∧ tA1 ≠ sVis ∧ tA1 ≠ tWp ∧ tA1 ≠ sP0 ∧ tA1 ≠ sNxt ∧ tA1 ≠ sP1)
+    (hOut7 : indSlotsAllDistinct [sW, sPrev, sVis, sNxt, sWb, sP0, sP1] = true)
+    (hBv7 : indSlotNotIn sBv [sW, sPrev, sVis, sNxt, sWb, sP0, sP1] = true)
+    (hL3 : indSlotNotIn sLink [tWp, tA0, tA1] = true ∧ sLink ≠ sNxt ∧ sLink ≠ sP0)
+    (hWp7 : indSlotNotIn tWp [sW, sPrev, sVis, sNxt, sWb, sP0, sP1] = true)
+    (hA0D : indSlotNotIn tA0 [sW, sPrev, sVis, tWp, sP0] = true)
+    (hA1D : indSlotNotIn tA1 [sW, sPrev, sVis, tWp, sP0, sNxt, sP1] = true)
     (h0 : indAddr4Ok mem.size.toUInt64
       (getSlotD hi sLink + (((getSlotD hi sW <<< 1) &&& 0xffffffff) <<< 2)) = true)
     (h1 : indAddr4Ok mem.size.toUInt64
@@ -115,12 +151,7 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
   refine matchIndLinkPrefix_spec hpref fun a2 b2 a6 b6
       hs0 hs1 hs2 hs3 hs4 hs5 hs6 hs7 hs8 hs9 hmL0 hmL1 => ?_
   rcases hBds with ⟨hWLt, hVisLt, hLinkLt, hNxtLt, hWbLt, hP0Lt, hP1Lt, hBvLt, hWpLt, hA0Lt, hA1Lt⟩
-  rcases hDisj with ⟨hWVis, hWNxt, hWWb, hWP0, hWP1, hWBv,
-    hVisNxt, hVisWb, hVisP0, hVisP1, hVisBv, hNxtWb, hNxtP0, hNxtP1, hNxtBv,
-    hWbP0, hWbP1, hWbBv, hP0P1, hP0Bv, hP1Bv,
-    hLW, hLVis, hLNxt, hLWb, hLP0, hLP1, hLBv, hLWp, hLA0, hLA1,
-    hWpW, hWpVis, hWpP0, hWpNxt, hWpP1, hWpWb,
-    hA0W, hA0Vis, hA0Wp, hA0P0, hA1W, hA1Vis, hA1Wp, hA1P0, hA1Nxt, hA1P1⟩
+  obtain ⟨hLTmp, hLNxt, hLP0⟩ := hL3
   have hsh1 : (1 : UInt8).toUInt64 = 1 := rfl
   have hsh2 : (2 : UInt8).toUInt64 = 2 := rfl
   let wp0 := (getSlotD hi sW <<< 1) &&& 0xffffffff
@@ -135,18 +166,16 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
   obtain ⟨st0, hpc1⟩ := ind_step_shlI hwf hcode hs0 hpc (by omega) hsz hhi
     okWp0 (slotOk_of_lt hns hWLt)
   rw [hsh1] at st0
-  let hi1 := Frame.set hi tWp wp0 okWp0 hhi
-  have hsz1 : hi1.size = hi.size := Frame.set_size ..
-  have hhi1 : hi1.size < USize.size := by rw [hsz1]; exact hhi
-  have hns1 : fn.numSlots.toNat * 8 ≤ hi1.size := by rw [hsz1]; exact hns
+  obtain ⟨hi1, h1eq, hsz1, hg1⟩ := setSlot_opaque (v := wp0) okWp0 hhi
+  rw [← h1eq] at st0; clear h1eq
+  obtain ⟨hhi1, hns1⟩ := indMeta hsz1 hhi hns
   have okA0_1 := slotOk_of_lt hns1 hA0Lt
   obtain ⟨st1, hpc2⟩ := ind_step_shlI hwf hcode hs1 hpc1 (by omega) hsz hhi1
     okA0_1 (slotOk_of_lt hns1 hWpLt)
-  rw [hsh2, getSlotD_set_same okWp0 hhi, ind_u64_and_allOnes] at st1
-  let hi2 := Frame.set hi1 tA0 (wp0 <<< 2) okA0_1 hhi1
-  have hsz2 : hi2.size = hi.size := (Frame.set_size ..).trans hsz1
-  have hhi2 : hi2.size < USize.size := by rw [hsz2]; exact hhi
-  have hns2 : fn.numSlots.toNat * 8 ≤ hi2.size := by rw [hsz2]; exact hns
+  rw [hsh2, hg1 tWp, indIte_eq, ind_u64_and_allOnes] at st1
+  obtain ⟨hi2, h2eq, hsz2', hg2⟩ := setSlot_opaque (v := wp0 <<< 2) okA0_1 hhi1
+  rw [← h2eq] at st1; clear h2eq; have hsz2 := hsz2'.trans hsz1
+  obtain ⟨hhi2, hns2⟩ := indMeta hsz2 hhi hns
   have okP0_2 := slotOk_of_lt hns2 hP0Lt; have okA0_2 := slotOk_of_lt hns2 hA0Lt
   have okL_2 := slotOk_of_lt hns2 hLinkLt
   have okA2 : Frame.SlotOk hi2 a2 := by
@@ -155,45 +184,41 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
     rcases indCommArg?_spec hmL0 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
   obtain ⟨st2, hpc3⟩ := ind_step_addM hwf hcode hs2 hpc2 (by omega) hsz hhi2 okP0_2 okA2 okB2
   have h2L : getSlotD hi2 sLink = getSlotD hi sLink := by
-    rw [getSlotD_set_ne okA0_1 hhi1 hLA0, getSlotD_set_ne okWp0 hhi hLWp]
+    rw [hg2, indIte_ne (indNotIn_ne hLTmp 1), hg1, indIte_ne (indNotIn_ne hLTmp 0)]
   have hAdd2 : getSlotD hi2 a2 + getSlotD hi2 b2 = p0 := by
     rcases indCommArg?_spec hmL0 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
-    · rw [getSlotD_set_same okA0_1 hhi1, h2L, UInt64.add_comm]
-    · rw [getSlotD_set_same okA0_1 hhi1, h2L]
+    · rw [hg2, indIte_eq, h2L, UInt64.add_comm]
+    · rw [h2L, hg2, indIte_eq]
   rw [hAdd2] at st2
-  let hi3 := Frame.set hi2 sP0 p0 okP0_2 hhi2
-  have hsz3 : hi3.size = hi.size := (Frame.set_size ..).trans hsz2
-  have hhi3 : hi3.size < USize.size := by rw [hsz3]; exact hhi
-  have hns3 : fn.numSlots.toNat * 8 ≤ hi3.size := by rw [hsz3]; exact hns
+  obtain ⟨hi3, h3eq, hsz3', hg3⟩ := setSlot_opaque (v := p0) okP0_2 hhi2
+  rw [← h3eq] at st2; clear h3eq; have hsz3 := hsz3'.trans hsz2
+  obtain ⟨hhi3, hns3⟩ := indMeta hsz3 hhi hns
   have okNxt_3 := slotOk_of_lt hns3 hNxtLt
-  have h3P0 : getSlotD hi3 sP0 = p0 := getSlotD_set_same okP0_2 hhi2
+  have h3P0 : getSlotD hi3 sP0 = p0 := by rw [hg3, indIte_eq]
   have hfit0 : (getSlotD hi3 sP0).toUSize.toNat + 3 < mem.size := by
     rw [h3P0]; exact indAddr4Ok_lt hsz h0
   obtain ⟨st3, hpc4⟩ := ind_step_ld4 hwf hcode hs3 hpc3 (by omega) hsz hhi3
     okNxt_3 (slotOk_of_lt hns3 hP0Lt) hfit0
   rw [ld4_off_congr (congrArg UInt64.toUSize h3P0) hfit0 (indAddr4Ok_lt hsz h0) (hsz := hsz)] at st3
-  let hi4 := Frame.set hi3 sNxt nxt okNxt_3 hhi3
-  have hsz4 : hi4.size = hi.size := (Frame.set_size ..).trans hsz3
-  have hhi4 : hi4.size < USize.size := by rw [hsz4]; exact hhi
-  have hns4 : fn.numSlots.toNat * 8 ≤ hi4.size := by rw [hsz4]; exact hns
+  obtain ⟨hi4, h4eq, hsz4', hg4⟩ := setSlot_opaque (v := nxt) okNxt_3 hhi3
+  rw [← h4eq] at st3; clear h4eq; have hsz4 := hsz4'.trans hsz3
+  obtain ⟨hhi4, hns4⟩ := indMeta hsz4 hhi hns
   have okWp_4 := slotOk_of_lt hns4 hWpLt
   obtain ⟨st4, hpc5⟩ := ind_step_addI hwf hcode hs4 hpc4 (by omega) hsz hhi4 okWp_4 okWp_4
   have h4Wp : getSlotD hi4 tWp = wp0 := by
-    rw [getSlotD_set_ne okNxt_3 hhi3 hWpNxt, getSlotD_set_ne okP0_2 hhi2 hWpP0,
-      getSlotD_set_ne okA0_1 hhi1 hA0Wp.symm, getSlotD_set_same okWp0 hhi]
+    rw [hg4, indIte_ne (indNotIn_ne hWp7 3), hg3, indIte_ne (indNotIn_ne hWp7 5),
+      hg2, indIte_ne (indNotIn_ne hA0D 3).symm, hg1, indIte_eq]
   rw [h4Wp] at st4
-  let hi5 := Frame.set hi4 tWp wp1 okWp_4 hhi4
-  have hsz5 : hi5.size = hi.size := (Frame.set_size ..).trans hsz4
-  have hhi5 : hi5.size < USize.size := by rw [hsz5]; exact hhi
-  have hns5 : fn.numSlots.toNat * 8 ≤ hi5.size := by rw [hsz5]; exact hns
+  obtain ⟨hi5, h5eq, hsz5', hg5⟩ := setSlot_opaque (v := wp1) okWp_4 hhi4
+  rw [← h5eq] at st4; clear h5eq; have hsz5 := hsz5'.trans hsz4
+  obtain ⟨hhi5, hns5⟩ := indMeta hsz5 hhi hns
   have okA1_5 := slotOk_of_lt hns5 hA1Lt
   obtain ⟨st5, hpc6⟩ := ind_step_shlI hwf hcode hs5 hpc5 (by omega) hsz hhi5
     okA1_5 (slotOk_of_lt hns5 hWpLt)
-  rw [hsh2, getSlotD_set_same okWp_4 hhi4, ind_u64_and_allOnes] at st5
-  let hi6 := Frame.set hi5 tA1 (wp1 <<< 2) okA1_5 hhi5
-  have hsz6 : hi6.size = hi.size := (Frame.set_size ..).trans hsz5
-  have hhi6 : hi6.size < USize.size := by rw [hsz6]; exact hhi
-  have hns6 : fn.numSlots.toNat * 8 ≤ hi6.size := by rw [hsz6]; exact hns
+  rw [hsh2, hg5 tWp, indIte_eq, ind_u64_and_allOnes] at st5
+  obtain ⟨hi6, h6eq, hsz6', hg6⟩ := setSlot_opaque (v := wp1 <<< 2) okA1_5 hhi5
+  rw [← h6eq] at st5; clear h6eq; have hsz6 := hsz6'.trans hsz5
+  obtain ⟨hhi6, hns6⟩ := indMeta hsz6 hhi hns
   have okP1_6 := slotOk_of_lt hns6 hP1Lt; have okA1_6 := slotOk_of_lt hns6 hA1Lt
   have okL_6 := slotOk_of_lt hns6 hLinkLt
   have okA6 : Frame.SlotOk hi6 a6 := by
@@ -202,74 +227,80 @@ private theorem matchIndLinkPrefix_local {P : Prog} {fn : FnInfo} {slice : Array
     rcases indCommArg?_spec hmL1 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩ <;> assumption
   obtain ⟨st6, hpc7⟩ := ind_step_addM hwf hcode hs6 hpc6 (by omega) hsz hhi6 okP1_6 okA6 okB6
   have h6L : getSlotD hi6 sLink = getSlotD hi sLink := by
-    rw [getSlotD_set_ne okA1_5 hhi5 hLA1, getSlotD_set_ne okWp_4 hhi4 hLWp,
-      getSlotD_set_ne okNxt_3 hhi3 hLNxt, getSlotD_set_ne okP0_2 hhi2 hLP0, h2L]
+    rw [hg6, indIte_ne (indNotIn_ne hLTmp 2), hg5, indIte_ne (indNotIn_ne hLTmp 0),
+      hg4, indIte_ne hLNxt, hg3, indIte_ne hLP0, h2L]
   have hAdd6 : getSlotD hi6 a6 + getSlotD hi6 b6 = p1 := by
     rcases indCommArg?_spec hmL1 with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
-    · rw [getSlotD_set_same okA1_5 hhi5, h6L, UInt64.add_comm]
-    · rw [getSlotD_set_same okA1_5 hhi5, h6L]
+    · rw [hg6, indIte_eq, h6L, UInt64.add_comm]
+    · rw [h6L, hg6, indIte_eq]
   rw [hAdd6] at st6
-  let hi7 := Frame.set hi6 sP1 p1 okP1_6 hhi6
-  have hsz7 : hi7.size = hi.size := (Frame.set_size ..).trans hsz6
-  have hhi7 : hi7.size < USize.size := by rw [hsz7]; exact hhi
-  have hns7 : fn.numSlots.toNat * 8 ≤ hi7.size := by rw [hsz7]; exact hns
+  obtain ⟨hi7, h7eq, hsz7', hg7⟩ := setSlot_opaque (v := p1) okP1_6 hhi6
+  rw [← h7eq] at st6; clear h7eq; have hsz7 := hsz7'.trans hsz6
+  obtain ⟨hhi7, hns7⟩ := indMeta hsz7 hhi hns
   have okWb_7 := slotOk_of_lt hns7 hWbLt
-  have h7P1 : getSlotD hi7 sP1 = p1 := getSlotD_set_same okP1_6 hhi6
+  have h7P1 : getSlotD hi7 sP1 = p1 := by rw [hg7, indIte_eq]
   have hfit1 : (getSlotD hi7 sP1).toUSize.toNat + 3 < mem.size := by
     rw [h7P1]; exact indAddr4Ok_lt hsz h1
   obtain ⟨st7, hpc8⟩ := ind_step_ld4 hwf hcode hs7 hpc7 (by omega) hsz hhi7
     okWb_7 (slotOk_of_lt hns7 hP1Lt) hfit1
   rw [ld4_off_congr (congrArg UInt64.toUSize h7P1) hfit1 (indAddr4Ok_lt hsz h1) (hsz := hsz)] at st7
-  let hi8 := Frame.set hi7 sWb wb okWb_7 hhi7
-  have hsz8 : hi8.size = hi.size := (Frame.set_size ..).trans hsz7
-  have hhi8 : hi8.size < USize.size := by rw [hsz8]; exact hhi
-  have hns8 : fn.numSlots.toNat * 8 ≤ hi8.size := by rw [hsz8]; exact hns
+  obtain ⟨hi8, h8eq, hsz8', hg8⟩ := setSlot_opaque (v := wb) okWb_7 hhi7
+  rw [← h8eq] at st7; clear h8eq; have hsz8 := hsz8'.trans hsz7
+  obtain ⟨hhi8, hns8⟩ := indMeta hsz8 hhi hns
   have okVis_8 := slotOk_of_lt hns8 hVisLt
   obtain ⟨st8, hpc9⟩ := ind_step_addI hwf hcode hs8 hpc8 (by omega) hsz hhi8 okVis_8 okVis_8
   have h8Vis : getSlotD hi8 sVis = getSlotD hi sVis := by
-    rw [getSlotD_set_ne okWb_7 hhi7 hVisWb, getSlotD_set_ne okP1_6 hhi6 hVisP1,
-      getSlotD_set_ne okA1_5 hhi5 hA1Vis.symm, getSlotD_set_ne okWp_4 hhi4 hWpVis.symm,
-      getSlotD_set_ne okNxt_3 hhi3 hVisNxt, getSlotD_set_ne okP0_2 hhi2 hVisP0,
-      getSlotD_set_ne okA0_1 hhi1 hA0Vis.symm, getSlotD_set_ne okWp0 hhi hWpVis.symm]
+    rw [hg8, indIte_ne (indDist_ne hOut7 2 4), hg7, indIte_ne (indDist_ne hOut7 2 6),
+      hg6, indIte_ne (indNotIn_ne hA1D 2).symm, hg5, indIte_ne (indNotIn_ne hWp7 2).symm,
+      hg4, indIte_ne (indDist_ne hOut7 2 3), hg3, indIte_ne (indDist_ne hOut7 2 5),
+      hg2, indIte_ne (indNotIn_ne hA0D 2).symm, hg1, indIte_ne (indNotIn_ne hWp7 2).symm]
   rw [h8Vis, ind_u64_and_allOnes] at st8
-  let hi9 := Frame.set hi8 sVis vis1 okVis_8 hhi8
-  have hsz9 : hi9.size = hi.size := (Frame.set_size ..).trans hsz8
-  have hhi9 : hi9.size < USize.size := by rw [hsz9]; exact hhi
-  have hns9 : fn.numSlots.toNat * 8 ≤ hi9.size := by rw [hsz9]; exact hns
+  obtain ⟨hi9, h9eq, hsz9', hg9⟩ := setSlot_opaque (v := vis1) okVis_8 hhi8
+  rw [← h9eq] at st8; clear h9eq; have hsz9 := hsz9'.trans hsz8
+  obtain ⟨hhi9, hns9⟩ := indMeta hsz9 hhi hns
   have okBv_9 := slotOk_of_lt hns9 hBvLt
   obtain ⟨st9, hpc10⟩ := ind_step_andI hwf hcode hs9 hpc9 (by omega) hsz hhi9
     okBv_9 (slotOk_of_lt hns9 hWbLt)
   have h9Wb : getSlotD hi9 sWb = wb := by
-    rw [getSlotD_set_ne okVis_8 hhi8 hVisWb.symm, getSlotD_set_same okWb_7 hhi7]
+    rw [hg9, indIte_ne (indDist_ne hOut7 4 2), hg8, indIte_eq]
   rw [h9Wb] at st9
-  let hi10 := Frame.set hi9 sBv bv okBv_9 hhi9
-  have hsz10 : hi10.size = hi.size := (Frame.set_size ..).trans hsz9
+  obtain ⟨hi10, h10eq, hsz10', hg10⟩ := setSlot_opaque (v := bv) okBv_9 hhi9
+  rw [← h10eq] at st9; clear h10eq; have hsz10 := hsz10'.trans hsz9
   have hpres10 : ∀ s : Slot, s ≠ sVis → s ≠ sNxt → s ≠ sWb → s ≠ sP0 → s ≠ sP1 → s ≠ sBv →
       s ≠ tWp → s ≠ tA0 → s ≠ tA1 → getSlotD hi10 s = getSlotD hi s :=
     fun s hV hN hW' hP0 hP1 hBv hWp hA0 hA1 => by
-      rw [getSlotD_set_ne okBv_9 hhi9 hBv, getSlotD_set_ne okVis_8 hhi8 hV,
-        getSlotD_set_ne okWb_7 hhi7 hW', getSlotD_set_ne okP1_6 hhi6 hP1,
-        getSlotD_set_ne okA1_5 hhi5 hA1, getSlotD_set_ne okWp_4 hhi4 hWp,
-        getSlotD_set_ne okNxt_3 hhi3 hN, getSlotD_set_ne okP0_2 hhi2 hP0,
-        getSlotD_set_ne okA0_1 hhi1 hA0, getSlotD_set_ne okWp0 hhi hWp]
+      rw [hg10, indIte_ne hBv, hg9, indIte_ne hV, hg8, indIte_ne hW', hg7, indIte_ne hP1,
+        hg6, indIte_ne hA1, hg5, indIte_ne hWp, hg4, indIte_ne hN, hg3, indIte_ne hP0,
+        hg2, indIte_ne hA0, hg1, indIte_ne hWp]
   refine ⟨hi10,
     ((((((((st0.trans st1).trans st2).trans st3).trans st4).trans st5).trans
       st6).trans st7).trans st8).trans st9,
     hpc10, hsz10,
-    hpres10 sW hWVis hWNxt hWWb hWP0 hWP1 hWBv hWpW.symm hA0W.symm hA1W.symm,
-    by rw [getSlotD_set_ne okBv_9 hhi9 hVisBv, getSlotD_set_same okVis_8 hhi8],
-    by rw [getSlotD_set_ne okBv_9 hhi9 hNxtBv, getSlotD_set_ne okVis_8 hhi8 hVisNxt.symm,
-        getSlotD_set_ne okWb_7 hhi7 hNxtWb, getSlotD_set_ne okP1_6 hhi6 hNxtP1,
-        getSlotD_set_ne okA1_5 hhi5 hA1Nxt.symm, getSlotD_set_ne okWp_4 hhi4 hWpNxt.symm,
-        getSlotD_set_same okNxt_3 hhi3],
-    by rw [getSlotD_set_ne okBv_9 hhi9 hWbBv, h9Wb],
-    by rw [getSlotD_set_ne okBv_9 hhi9 hP0Bv, getSlotD_set_ne okVis_8 hhi8 hVisP0.symm,
-        getSlotD_set_ne okWb_7 hhi7 hWbP0.symm, getSlotD_set_ne okP1_6 hhi6 hP0P1,
-        getSlotD_set_ne okA1_5 hhi5 hA1P0.symm, getSlotD_set_ne okWp_4 hhi4 hWpP0.symm,
-        getSlotD_set_ne okNxt_3 hhi3 hNxtP0.symm, h3P0],
-    by rw [getSlotD_set_ne okBv_9 hhi9 hP1Bv, getSlotD_set_ne okVis_8 hhi8 hVisP1.symm,
-        getSlotD_set_ne okWb_7 hhi7 hWbP1.symm, h7P1],
-    getSlotD_set_same okBv_9 hhi9, hpres10⟩
+    hpres10 sW (indDist_ne hOut7 0 2) (indDist_ne hOut7 0 3) (indDist_ne hOut7 0 4)
+      (indDist_ne hOut7 0 5) (indDist_ne hOut7 0 6) (indNotIn_ne hBv7 0).symm
+      (indNotIn_ne hWp7 0).symm (indNotIn_ne hA0D 0).symm (indNotIn_ne hA1D 0).symm,
+    by rw [hg10, indIte_ne (indNotIn_ne hBv7 2).symm, hg9, indIte_eq],
+    by rw [hg10, indIte_ne (indNotIn_ne hBv7 3).symm, hg9, indIte_ne (indDist_ne hOut7 3 2),
+        hg8, indIte_ne (indDist_ne hOut7 3 4), hg7, indIte_ne (indDist_ne hOut7 3 6),
+        hg6, indIte_ne (indNotIn_ne hA1D 5).symm, hg5, indIte_ne (indNotIn_ne hWp7 3).symm,
+        hg4, indIte_eq],
+    by rw [hg10, indIte_ne (indNotIn_ne hBv7 4).symm, h9Wb],
+    by rw [hg10, indIte_ne (indNotIn_ne hBv7 5).symm, hg9, indIte_ne (indDist_ne hOut7 5 2),
+        hg8, indIte_ne (indDist_ne hOut7 5 4), hg7, indIte_ne (indDist_ne hOut7 5 6),
+        hg6, indIte_ne (indNotIn_ne hA1D 4).symm, hg5, indIte_ne (indNotIn_ne hWp7 5).symm,
+        hg4, indIte_ne (indDist_ne hOut7 5 3), h3P0],
+    by rw [hg10, indIte_ne (indNotIn_ne hBv7 6).symm, hg9, indIte_ne (indDist_ne hOut7 6 2),
+        hg8, indIte_ne (indDist_ne hOut7 6 4), h7P1],
+    by rw [hg10, indIte_eq], hpres10⟩
+
+private theorem indBv7_of_d1 {sW sPrev sVis sNxt sWb sP0 sP1 sBv sPv sBvv sLink sTbl : Slot}
+    (h : indSlotsAllDistinct
+      [sW, sPrev, sVis, sNxt, sWb, sP0, sP1, sBv, sPv, sBvv, sLink, sTbl] = true) :
+    indSlotNotIn sBv [sW, sPrev, sVis, sNxt, sWb, sP0, sP1] = true := by
+  simp only [indSlotNotIn, List.all_cons, List.all_nil, Bool.and_true, Bool.and_eq_true, bne_iff_ne]
+  exact ⟨indDist_ne h 0 7, indDist_ne h 1 7, indDist_ne h 2 7, indDist_ne h 3 7,
+    indDist_ne h 4 7, indDist_ne h 5 7, indDist_ne h 6 7⟩
+
 private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndLink32U8Desc}
     {pc : USize} {hi hi' mem mem' : ByteArray} {nextOff : Nat}
@@ -286,22 +317,12 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
       sBvv tWp tA0 tA1 _ a10 b10 mask imm sent contPc endPc backPc
       hst13 hContLe hCont3 hBkEq hEndLe hpref hs10 hs11 hs12 hmTbl hc0 hc1 hc2 hc3 hcond hdEq => ?_
   rw [hdEq] at hpc hexec; dsimp only at hpc; clear hdEq hd1; unfold indLinkD1Cond at hcond
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
-    List.all_cons, List.all_nil, Bool.and_true, indSlotNotIn, List.contains_eq_mem,
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_cons, List.all_nil, Bool.and_true, List.contains_eq_mem,
     List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true'] at hcond
-  rcases hcond with ⟨⟨⟨⟨⟨hEndLt, hBLvSz⟩, hELvSz⟩, ⟨⟨⟨⟨⟨hWLt, hPrevLt, hVisLt, hNxtLt, hWbLt,
-    hP0Lt, hP1Lt, hBvLt, hPvLt, hBvvLt⟩, hLinkLt, hTblLt⟩, hWpLt⟩, hA0Lt⟩, hA1Lt⟩⟩, hPw⟩,
-    ⟨⟨hWpD, hA0D⟩, hA1D⟩⟩
-  rcases hPw with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨
-    ⟨⟨hWPr, hWVis⟩, hWNxt⟩, hWWb⟩, hWP0⟩, hWP1⟩, hWBv⟩, hWPv⟩, hWBvv⟩,
-    hPrVis⟩, hPrNxt⟩, hPrWb⟩, hPrP0⟩, hPrP1⟩, hPrBv⟩, hPrPv⟩, hPrBvv⟩,
-    hVisNxt⟩, hVisWb⟩, hVisP0⟩, hVisP1⟩, hVisBv⟩, hVisPv⟩, hVisBvv⟩,
-    hNxtWb⟩, hNxtP0⟩, hNxtP1⟩, hNxtBv⟩, hNxtPv⟩, hNxtBvv⟩, hWbP0⟩, hWbP1⟩, hWbBv⟩, hWbPv⟩, hWbBvv⟩,
-    hP0P1⟩, hP0Bv⟩, hP0Pv⟩, hP0Bvv⟩, hP1Bv⟩, hP1Pv⟩, hP1Bvv⟩, hBvPv⟩, hBvBvv⟩, hPvBvv⟩, hLTbl⟩,
-    ⟨⟨⟨⟨⟨hLW, hLPr, hLVis, hLNxt, hLWb, hLP0, hLP1, hLBv, hLPv, hLBvv⟩, hLWp⟩, hLA0⟩, hLA1⟩,
-     ⟨⟨⟨⟨hTW, hTPr, hTVis, hTNxt, hTWb, hTP0, hTP1, hTBv, hTPv, hTBvv⟩, hTWp⟩, hTA0⟩, hTA1⟩⟩⟩,
-    hWpW⟩, hWpPr⟩, hWpVis⟩, hWpP0⟩, hWpNxt⟩, hWpP1⟩, hWpWb⟩, hWpBv⟩, hWpPv⟩,
-    hA0W⟩, hA0Pr⟩, hA0Vis⟩, hA0Wp⟩, hA0P0⟩, hA1W⟩, hA1Pr⟩, hA1Vis⟩, hA1Wp⟩, hA1P0⟩, hA1Nxt⟩, hA1P1⟩
+  rcases hcond with ⟨⟨⟨⟨⟨hEndLt, hBLvSz⟩, hELvSz⟩, ⟨⟨hWLt, hPrevLt, hVisLt, hNxtLt, hWbLt,
+    hP0Lt, hP1Lt, hBvLt, hPvLt, hBvvLt, hLinkLt, hTblLt⟩, hWpLt, hA0Lt, hA1Lt⟩⟩,
+    ⟨⟨⟨⟨⟨hPw, hLTmp⟩, hTTmp⟩, hWpI⟩, hA0I⟩, hA1I⟩⟩, ⟨⟨hWpD, hA0D⟩, hA1D⟩⟩
   have okW := indOk hns hWLt; have okPr := indOk hns hPrevLt; have okVis := indOk hns hVisLt
   have okL := indOk hns hLinkLt; have okT := indOk hns hTblLt; have okN := indOk hns hNxtLt
   have okWb := indOk hns hWbLt; have okP0 := indOk hns hP0Lt; have okP1 := indOk hns hP1Lt
@@ -327,6 +348,9 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
       hOptOk, ↓reduceDIte] at hexec
     injection hexec with hnextEq hhi'Eq hmem'Eq
     subst hnextEq; subst hmem'Eq
+    have hOut7 := indSlotsAllDistinct_take 7 hPw
+    have hBv7 := indBv7_of_d1 hPw
+    have hWp7 := indSlotNotIn_take 7 hWpI
     have hloop : ∀ (fuel : Nat) (pcC : USize) (hiC : ByteArray),
         hiC.size = hi.size → pcC.toNat = fn.entry.toNat + st →
         getSlotD hiC sLink = getSlotD hi sLink → getSlotD hiC sTbl = getSlotD hi sTbl →
@@ -366,12 +390,7 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
         obtain ⟨hi10, hst09, hpc10, hsz10, h10W, h10Vis, h10Nxt, h10Wb, h10P0, h10P1, h10Bv,
           h10Pres⟩ := matchIndLinkPrefix_local hwf hcode hpref (by omega) hsz hhiC hnsC hpcC
             ⟨hWLt, hVisLt, hLinkLt, hNxtLt, hWbLt, hP0Lt, hP1Lt, hBvLt, hWpLt, hA0Lt, hA1Lt⟩
-            ⟨hWVis, hWNxt, hWWb, hWP0, hWP1, hWBv, hVisNxt, hVisWb, hVisP0, hVisP1, hVisBv,
-              hNxtWb, hNxtP0, hNxtP1, hNxtBv, hWbP0, hWbP1, hWbBv, hP0P1, hP0Bv, hP1Bv,
-              hLW.symm, hLVis.symm, hLNxt.symm, hLWb.symm, hLP0.symm, hLP1.symm, hLBv.symm,
-              hLWp, hLA0, hLA1, hWpW, hWpVis, hWpP0, hWpNxt, hWpP1, hWpWb,
-              hA0W, hA0Vis, hA0Wp, hA0P0, hA1W, hA1Vis, hA1Wp, hA1P0, hA1Nxt, hA1P1⟩
-            h0C h1C
+            hOut7 hBv7 ⟨hLTmp, indDist_ne hPw 10 3, indDist_ne hPw 10 5⟩ hWp7 hA0I hA1I h0C h1C
         have hsz10' : hi10.size = hi.size := hsz10.trans hszC
         obtain ⟨hhi10, hns10⟩ := indMeta hsz10' hhi hns
         let wp0 := (getSlotD hiC sW <<< 1) &&& 0xffffffff
@@ -391,8 +410,9 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
           rw [h10Bv]; dsimp only [bv]; congr 1; exact ld4_off_congr (by simp [p1, wp1, wp0,
             hLC]) _ _
         have h10T : getSlotD hi10 sTbl = getSlotD hi sTbl :=
-          (h10Pres sTbl hTVis.symm hTNxt.symm hTWb.symm hTP0.symm hTP1.symm hTBv.symm
-            hTWp hTA0 hTA1).trans hTC
+          (h10Pres sTbl (indDist_ne hPw 11 2) (indDist_ne hPw 11 3) (indDist_ne hPw 11 4)
+            (indDist_ne hPw 11 5) (indDist_ne hPw 11 6) (indDist_ne hPw 11 7)
+            (indNotIn_ne hTTmp 0) (indNotIn_ne hTTmp 1) (indNotIn_ne hTTmp 2)).trans hTC
         have okPv10 := slotOk_of_lt hns10 hPvLt
         have okBv10 := slotOk_of_lt hns10 hBvLt; have okT10 := slotOk_of_lt hns10 hTblLt
         have okA10 : Frame.SlotOk hi10 a10 := by
@@ -449,23 +469,34 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
             rw [getSlotD_set_ne okBvv11 hhi11 hBvv', getSlotD_set_ne okPv10 hhi10 hPv']
             exact h10Pres s hVi hN hWb' hP0' hP1' hBv' (neT tWp hWpD) (neT tA0 hA0D) (neT tA1 hA1D)
         have h12W : getSlotD hi12 sW = getSlotD hiC sW := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hWBvv, getSlotD_set_ne okPv10 hhi10 hWPv, h10W]
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 0 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 0 8), h10W]
         have h12Pr : getSlotD hi12 sPrev = getSlotD hiC sPrev := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hPrBvv, getSlotD_set_ne okPv10 hhi10 hPrPv,
-            h10Pres sPrev hPrVis hPrNxt hPrWb hPrP0 hPrP1 hPrBv hWpPr.symm hA0Pr.symm hA1Pr.symm]
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 1 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 1 8),
+            h10Pres sPrev (indDist_ne hPw 1 2) (indDist_ne hPw 1 3) (indDist_ne hPw 1 4)
+              (indDist_ne hPw 1 5) (indDist_ne hPw 1 6) (indDist_ne hPw 1 7)
+              (indNotIn_ne hWpI 1).symm (indNotIn_ne hA0I 1).symm (indNotIn_ne hA1I 1).symm]
         have h12Vis : getSlotD hi12 sVis = vis1 := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hVisBvv, getSlotD_set_ne okPv10 hhi10 hVisPv, h10Vis]
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 2 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 2 8), h10Vis]
         have h12Nxt : getSlotD hi12 sNxt = nxt := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hNxtBvv, getSlotD_set_ne okPv10 hhi10 hNxtPv, h10Nxt']
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 3 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 3 8), h10Nxt']
         have h12Wb : getSlotD hi12 sWb = wb := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hWbBvv, getSlotD_set_ne okPv10 hhi10 hWbPv, h10Wb']
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 4 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 4 8), h10Wb']
         have h12P0 : getSlotD hi12 sP0 = p0 := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hP0Bvv, getSlotD_set_ne okPv10 hhi10 hP0Pv, h10P0']
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 5 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 5 8), h10P0']
         have h12P1 : getSlotD hi12 sP1 = p1 := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hP1Bvv, getSlotD_set_ne okPv10 hhi10 hP1Pv, h10P1']
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 6 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 6 8), h10P1']
         have h12Bv : getSlotD hi12 sBv = bv := by
-          rw [getSlotD_set_ne okBvv11 hhi11 hBvBvv, getSlotD_set_ne okPv10 hhi10 hBvPv, h10Bv']
-        have h12Pv : getSlotD hi12 sPv = pv := by rw [getSlotD_set_ne okBvv11 hhi11 hPvBvv, h11Pv]
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 7 9),
+            getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 7 8), h10Bv']
+        have h12Pv : getSlotD hi12 sPv = pv := by
+          rw [getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 8 9), h11Pv]
         have h12Bvv : getSlotD hi12 sBvv = bvv := getSlotD_set_same okBvv11 hhi11
         obtain ⟨st12, hpc13⟩ := ind_step_jeqI hwf hcode hs12 hpc12 (by omega) hsz hhi12
           (slotOk_of_lt hns12 hBvvLt)
@@ -507,7 +538,7 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
             obtain ⟨stc2, hpcC3⟩ := ind_step_mov hwf hcode hc2 hpcC2 (by omega) hsz hhi13
               okW13 (slotOk_of_lt hns13 hNxtLt)
             have h13Nxt : getSlotD hi13 sNxt = nxt := by
-              rw [getSlotD_set_ne okPr12 hhi12 hPrNxt.symm, h12Nxt]
+              rw [getSlotD_set_ne okPr12 hhi12 (indDist_ne hPw 3 1), h12Nxt]
             rw [h13Nxt] at stc2
             let hi14 := Frame.set hi13 sW nxt okW13 hhi13
             have hsz14 : hi14.size = hi.size := (Frame.set_size ..).trans hsz13
@@ -515,19 +546,23 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
             have stc3 := ind_step_jmp hcode hc3 hpcC3 hsz hhi14
             have h14W : getSlotD hi14 sW = nxt := getSlotD_set_same okW13 hhi13
             have h14Pr : getSlotD hi14 sPrev = getSlotD hiC sW := by
-              rw [getSlotD_set_ne okW13 hhi13 hWPr.symm, getSlotD_set_same okPr12 hhi12]
+              rw [getSlotD_set_ne okW13 hhi13 (indDist_ne hPw 1 0), getSlotD_set_same okPr12 hhi12]
             have h14Vis : getSlotD hi14 sVis = vis1 := by
-              rw [getSlotD_set_ne okW13 hhi13 hWVis.symm, getSlotD_set_ne okPr12 hhi12 hPrVis.symm,
-                h12Vis]
+              rw [getSlotD_set_ne okW13 hhi13 (indDist_ne hPw 2 0),
+                getSlotD_set_ne okPr12 hhi12 (indDist_ne hPw 2 1), h12Vis]
             have h14L : getSlotD hi14 sLink = getSlotD hi sLink := by
-              rw [getSlotD_set_ne okW13 hhi13 hLW.symm, getSlotD_set_ne okPr12 hhi12 hLPr.symm,
-                getSlotD_set_ne okBvv11 hhi11 hLBvv.symm, getSlotD_set_ne okPv10 hhi10 hLPv.symm,
-                h10Pres sLink hLVis.symm hLNxt.symm hLWb.symm hLP0.symm hLP1.symm hLBv.symm
-                  hLWp hLA0 hLA1, hLC]
+              rw [getSlotD_set_ne okW13 hhi13 (indDist_ne hPw 10 0),
+                getSlotD_set_ne okPr12 hhi12 (indDist_ne hPw 10 1),
+                getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 10 9),
+                getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 10 8),
+                h10Pres sLink (indDist_ne hPw 10 2) (indDist_ne hPw 10 3) (indDist_ne hPw 10 4)
+                  (indDist_ne hPw 10 5) (indDist_ne hPw 10 6) (indDist_ne hPw 10 7)
+                  (indNotIn_ne hLTmp 0) (indNotIn_ne hLTmp 1) (indNotIn_ne hLTmp 2), hLC]
             have h14T : getSlotD hi14 sTbl = getSlotD hi sTbl := by
-              rw [getSlotD_set_ne okW13 hhi13 hTW.symm, getSlotD_set_ne okPr12 hhi12 hTPr.symm,
-                getSlotD_set_ne okBvv11 hhi11 hTBvv.symm, getSlotD_set_ne okPv10 hhi10 hTPv.symm,
-                  h10T]
+              rw [getSlotD_set_ne okW13 hhi13 (indDist_ne hPw 11 0),
+                getSlotD_set_ne okPr12 hhi12 (indDist_ne hPw 11 1),
+                getSlotD_set_ne okBvv11 hhi11 (indDist_ne hPw 11 9),
+                getSlotD_set_ne okPv10 hhi10 (indDist_ne hPw 11 8), h10T]
             obtain ⟨pcE, hiE, hpcE, hstRest, hszE, hWE, hPrE, hViE, hNE, hWbE, hP0E, hP1E,
               hBvE, hPvE, hBvvE, hRestP⟩ :=
               ih backPc.toUSize hi14 hsz14 (by rw [UInt32.toNat_toUSize, hBkEq]) h14L h14T r
@@ -598,22 +633,14 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
       hst1 hBodyLe hBt15 hBkEq hBrkLe hsHdr hpref hb10 hb11 hb12 hb13 hb14 hb15 hmSkip
       hcond hdEq => ?_
   rw [hdEq] at hpc hexec; dsimp only at hpc; clear hdEq hd2; unfold indLinkD2Cond at hcond
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq,
-    List.all_cons, List.all_nil, Bool.and_true, indSlotNotIn, List.contains_eq_mem,
+  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq,
+    List.all_cons, List.all_nil, Bool.and_true, List.contains_eq_mem,
     List.mem_cons, List.not_mem_nil, or_false, Bool.not_eq_true'] at hcond
   rcases hcond with ⟨⟨⟨⟨⟨hBrkLt, hBLvSz⟩, hELvSz⟩, ⟨⟨⟨hWLt, hPrevLt, hVisLt, hNxtLt, hWbLt,
-    hP0Lt, hP1Lt⟩, hLinkLt, hTblLt, hSkipLt⟩, hWpLt, hA0Lt, hA1Lt, hBvLt, hBvvLt⟩⟩, hPw⟩,
+    hP0Lt, hP1Lt⟩, hLinkLt, hTblLt, hSkipLt⟩, hWpLt, hA0Lt, hA1Lt, hBvLt, hBvvLt⟩⟩,
+    ⟨⟨⟨⟨⟨⟨hPw, ⟨hLO, hLT⟩, ⟨hTO, hTT⟩, ⟨hSkO, hSkT⟩⟩, hWpO⟩, hA0I⟩, hA1I⟩, hBvO⟩, hBvvO⟩⟩,
     ⟨⟨⟨⟨⟨hWpD, hA0D, hA1D, hBvD, hBvvD⟩, hNxtED⟩, hWbED⟩, hP0ED⟩, hP1ED⟩⟩
-  rcases hPw with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨
-    hWPr, hWVis⟩, hWNxt⟩, hWWb⟩, hWP0⟩, hWP1⟩, hPrVis⟩, hPrNxt⟩, hPrWb⟩, hPrP0⟩, hPrP1⟩,
-    hVisNxt⟩, hVisWb⟩, hVisP0⟩, hVisP1⟩, hNxtWb⟩, hNxtP0⟩, hNxtP1⟩, hWbP0⟩, hWbP1⟩, hP0P1⟩,
-    ⟨⟨⟨hLW, hLPr, hLVis, hLNxt, hLWb, hLP0, hLP1⟩, hLWp, hLA0, hLA1, hLBv, hLBvv⟩,
-     ⟨⟨hTW, hTPr, hTVis, hTNxt, hTWb, hTP0, hTP1⟩, hTWp, hTA0, hTA1, hTBv, hTBvv⟩,
-     ⟨⟨hSkW, hSkPr, hSkVis, hSkNxt, hSkWb, hSkP0, hSkP1⟩, hSkWp, hSkA0, hSkA1, hSkBv, hSkBvv⟩⟩⟩,
-    hWpW⟩, hWpPr⟩, hWpVis⟩, hWpP0⟩, hWpNxt⟩, hWpP1⟩, hWpWb⟩, hA0W⟩, hA0Pr⟩, hA0Vis⟩, hA0Wp⟩, hA0P0⟩,
-    hA1W⟩, hA1Pr⟩, hA1Vis⟩, hA1Wp⟩, hA1P0⟩, hA1Nxt⟩, hA1P1⟩,
-    ⟨hBvW, hBvPr, hBvVis, hBvNxt, hBvWb, hBvP0, hBvP1⟩⟩,
-    ⟨hBvvW, hBvvPr, hBvvVis, hBvvNxt, hBvvWb, hBvvP0, hBvvP1⟩⟩
+  have hLT3 := indSlotNotIn_take 3 hLT
   have okW := indOk hns hWLt; have okPr := indOk hns hPrevLt; have okVis := indOk hns hVisLt
   have okL := indOk hns hLinkLt; have okT := indOk hns hTblLt; have okN := indOk hns hNxtLt
   have okWb := indOk hns hWbLt; have okP0 := indOk hns hP0Lt; have okP1 := indOk hns hP1Lt
@@ -691,13 +718,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
               obtain ⟨hi10, hst09, hpc10, hsz10, h10W, h10Vis, h10Nxt, h10Wb, h10P0, h10P1, h10Bv,
                 h10Pres⟩ := matchIndLinkPrefix_local hwf hcode hpref (by omega) hsz hhiC hnsC hpcB0
                   ⟨hWLt, hVisLt, hLinkLt, hNxtLt, hWbLt, hP0Lt, hP1Lt, hBvLt, hWpLt, hA0Lt, hA1Lt⟩
-                  ⟨hWVis, hWNxt, hWWb, hWP0, hWP1, hBvW, hVisNxt, hVisWb, hVisP0, hVisP1,
-                    hBvVis, hNxtWb, hNxtP0, hNxtP1, hBvNxt, hWbP0, hWbP1, hBvWb,
-                    hP0P1, hBvP0, hBvP1,
-                    hLW.symm, hLVis.symm, hLNxt.symm, hLWb.symm, hLP0.symm, hLP1.symm, hLBv.symm,
-                    hLWp.symm, hLA0.symm, hLA1.symm, hWpW, hWpVis, hWpP0, hWpNxt, hWpP1, hWpWb,
-                    hA0W, hA0Vis, hA0Wp, hA0P0, hA1W, hA1Vis, hA1Wp, hA1P0, hA1Nxt, hA1P1⟩
-                  h0C h1C
+                  hPw hBvO ⟨hLT3, indNotIn_ne hLO 3, indNotIn_ne hLO 5⟩ hWpO hA0I hA1I h0C h1C
               have hsz10' : hi10.size = hi.size := hsz10.trans hszC
               obtain ⟨hhi10, hns10⟩ := indMeta hsz10' hhi hns
               let wp0 := (getSlotD hiC sW <<< 1) &&& 0xffffffff
@@ -716,17 +737,21 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
                 rw [h10Bv]; dsimp only [bv]; congr 1
                 exact ld4_off_congr (by simp [p1, wp1, wp0, hLC]) _ _
               have h10Pr : getSlotD hi10 sPrev = getSlotD hiC sPrev :=
-                h10Pres sPrev hPrVis hPrNxt hPrWb hPrP0 hPrP1 hBvPr
-                  hWpPr.symm hA0Pr.symm hA1Pr.symm
+                h10Pres sPrev (indDist_ne hPw 1 2) (indDist_ne hPw 1 3) (indDist_ne hPw 1 4)
+                  (indDist_ne hPw 1 5) (indDist_ne hPw 1 6) (indNotIn_ne hBvO 1).symm
+                  (indNotIn_ne hWpO 1).symm (indNotIn_ne hA0I 1).symm (indNotIn_ne hA1I 1).symm
               have h10Sk : getSlotD hi10 sSkip = getSlotD hi sSkip :=
-                (h10Pres sSkip hSkVis.symm hSkNxt.symm hSkWb.symm hSkP0.symm hSkP1.symm hSkBv.symm
-                  hSkWp.symm hSkA0.symm hSkA1.symm).trans hSkC
+                (h10Pres sSkip (indNotIn_ne hSkO 2) (indNotIn_ne hSkO 3) (indNotIn_ne hSkO 4)
+                  (indNotIn_ne hSkO 5) (indNotIn_ne hSkO 6) (indNotIn_ne hSkT 3)
+                  (indNotIn_ne hSkT 0) (indNotIn_ne hSkT 1) (indNotIn_ne hSkT 2)).trans hSkC
               have h10T : getSlotD hi10 sTbl = getSlotD hi sTbl :=
-                (h10Pres sTbl hTVis.symm hTNxt.symm hTWb.symm hTP0.symm hTP1.symm hTBv.symm
-                  hTWp.symm hTA0.symm hTA1.symm).trans hTC
+                (h10Pres sTbl (indNotIn_ne hTO 2) (indNotIn_ne hTO 3) (indNotIn_ne hTO 4)
+                  (indNotIn_ne hTO 5) (indNotIn_ne hTO 6) (indNotIn_ne hTT 3)
+                  (indNotIn_ne hTT 0) (indNotIn_ne hTT 1) (indNotIn_ne hTT 2)).trans hTC
               have h10L : getSlotD hi10 sLink = getSlotD hi sLink :=
-                (h10Pres sLink hLVis.symm hLNxt.symm hLWb.symm hLP0.symm hLP1.symm hLBv.symm
-                  hLWp.symm hLA0.symm hLA1.symm).trans hLC
+                (h10Pres sLink (indNotIn_ne hLO 2) (indNotIn_ne hLO 3) (indNotIn_ne hLO 4)
+                  (indNotIn_ne hLO 5) (indNotIn_ne hLO 6) (indNotIn_ne hLT 3)
+                  (indNotIn_ne hLT 0) (indNotIn_ne hLT 1) (indNotIn_ne hLT 2)).trans hLC
               have neTD2 : ∀ (s t : Slot), s ≠ sW → s ≠ sPrev → s ≠ sVis →
                   s ≠ sNxt → s ≠ sWb → s ≠ sP0 → s ≠ sP1 →
                   ((t = sW ∨ t = sPrev ∨ t = sVis ∨ t = sNxt ∨ t = sWb ∨ t = sP0 ∨ t = sP1) ∨
@@ -810,19 +835,19 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
                     (slotOk_of_lt hns11 hBvvLt)
                   rw [getSlotD_set_same okBvv10 hhi10] at stb12
                   have h11W : getSlotD hi11 sW = getSlotD hiC sW := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvW, h10W]
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 0).symm, h10W]
                   have h11Pr : getSlotD hi11 sPrev = getSlotD hiC sPrev := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvPr, h10Pr]
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 1).symm, h10Pr]
                   have h11Vis : getSlotD hi11 sVis = vis1 := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvVis, h10Vis]
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 2).symm, h10Vis]
                   have h11Nxt : getSlotD hi11 sNxt = nxt := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvNxt, h10Nxt']
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 3).symm, h10Nxt']
                   have h11Wb : getSlotD hi11 sWb = wb := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvWb, h10Wb']
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 4).symm, h10Wb']
                   have h11P0 : getSlotD hi11 sP0 = p0 := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvP0, h10P0']
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 5).symm, h10P0']
                   have h11P1 : getSlotD hi11 sP1 = p1 := by
-                    rw [getSlotD_set_ne okBvv10 hhi10 hBvvP1, h10P1']
+                    rw [getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hBvvO 6).symm, h10P1']
                   have h11PresLive : ∀ s : Slot, s ≠ sW → s ≠ sPrev → s ≠ sVis →
                       s ≠ sNxt → s ≠ sWb → s ≠ sP0 → s ≠ sP1 →
                       ((liveIn.getD (breakPc1.toNat - fn.entry.toNat) #[]).getD s.toNat false =
@@ -861,7 +886,7 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
                     obtain ⟨stb14, hpc15⟩ := ind_step_mov hwf hcode hb14 hpc14 (by omega) hsz hhi12
                       okW12 (slotOk_of_lt hns12 hNxtLt)
                     have h12Nxt : getSlotD hi12 sNxt = nxt := by
-                      rw [getSlotD_set_ne okPr11 hhi11 hPrNxt.symm, h11Nxt]
+                      rw [getSlotD_set_ne okPr11 hhi11 (indDist_ne hPw 3 1), h11Nxt]
                     rw [h12Nxt] at stb14
                     let hi13 := Frame.set hi12 sW nxt okW12 hhi12
                     have hsz13 : hi13.size = hi.size := (Frame.set_size ..).trans hsz12
@@ -869,22 +894,23 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
                     have stb15 := ind_step_jmp hcode hb15 hpc15 hsz hhi13
                     have h13W : getSlotD hi13 sW = nxt := getSlotD_set_same okW12 hhi12
                     have h13Pr : getSlotD hi13 sPrev = getSlotD hiC sW := by
-                      rw [getSlotD_set_ne okW12 hhi12 hWPr.symm, getSlotD_set_same okPr11 hhi11]
+                      rw [getSlotD_set_ne okW12 hhi12 (indDist_ne hPw 1 0),
+                        getSlotD_set_same okPr11 hhi11]
                     have h13Vis : getSlotD hi13 sVis = vis1 := by
-                      rw [getSlotD_set_ne okW12 hhi12 hWVis.symm,
-                        getSlotD_set_ne okPr11 hhi11 hPrVis.symm, h11Vis]
+                      rw [getSlotD_set_ne okW12 hhi12 (indDist_ne hPw 2 0),
+                        getSlotD_set_ne okPr11 hhi11 (indDist_ne hPw 2 1), h11Vis]
                     have h13L : getSlotD hi13 sLink = getSlotD hi sLink := by
-                      rw [getSlotD_set_ne okW12 hhi12 hLW.symm,
-                        getSlotD_set_ne okPr11 hhi11 hLPr.symm,
-                        getSlotD_set_ne okBvv10 hhi10 hLBvv.symm, h10L]
+                      rw [getSlotD_set_ne okW12 hhi12 (indNotIn_ne hLO 0),
+                        getSlotD_set_ne okPr11 hhi11 (indNotIn_ne hLO 1),
+                        getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hLT 4), h10L]
                     have h13T : getSlotD hi13 sTbl = getSlotD hi sTbl := by
-                      rw [getSlotD_set_ne okW12 hhi12 hTW.symm,
-                        getSlotD_set_ne okPr11 hhi11 hTPr.symm,
-                        getSlotD_set_ne okBvv10 hhi10 hTBvv.symm, h10T]
+                      rw [getSlotD_set_ne okW12 hhi12 (indNotIn_ne hTO 0),
+                        getSlotD_set_ne okPr11 hhi11 (indNotIn_ne hTO 1),
+                        getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hTT 4), h10T]
                     have h13Sk : getSlotD hi13 sSkip = getSlotD hi sSkip := by
-                      rw [getSlotD_set_ne okW12 hhi12 hSkW.symm,
-                        getSlotD_set_ne okPr11 hhi11 hSkPr.symm,
-                        getSlotD_set_ne okBvv10 hhi10 hSkBvv.symm, h10Sk]
+                      rw [getSlotD_set_ne okW12 hhi12 (indNotIn_ne hSkO 0),
+                        getSlotD_set_ne okPr11 hhi11 (indNotIn_ne hSkO 1),
+                        getSlotD_set_ne okBvv10 hhi10 (indNotIn_ne hSkT 4), h10Sk]
                     obtain ⟨pcE, hiE, hpcE, hstRest, hszE, hWE, hPrE, hViE, hBrkE, hRestP⟩ :=
                       ih backPc.toUSize hi13 hsz13 (by rw [UInt32.toNat_toUSize, hBkEq])
                         h13L h13T h13Sk r (by rw [h13W, h13Pr, h13Vis]; exact hrun2)

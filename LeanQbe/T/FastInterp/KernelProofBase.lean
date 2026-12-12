@@ -8,6 +8,8 @@ public import LeanQbe.T.FastInterp.MemKernel
 public import LeanQbe.T.FastInterp.Pack64VMStep
 public import LeanQbe.T.FastInterp.CallBankLiveLemmas
 public import LeanQbe.T.FastInterp.FuseLiveLemmas
+public import LeanQbe.T.FastInterp.AVMFrameLemmas
+import LeanQbe.T.FastInterp.KernelMatchKit
 
 /-!
 # Shared FastInterp Kernel Proof Kit (`LeanQbe.T.FastInterp.KernelProofBase`)
@@ -172,17 +174,41 @@ public theorem getSlotD_set {hi : ByteArray} {d s : Slot} {v : UInt64}
     · have hs' : ¬ s.toNat * 8 + 7 < (Frame.set hi d v hd hhi).size := by rw [hsz]; exact hs
       unfold getSlotD; simp only [hs, hs', false_and, ↓reduceDIte]
 
+/-- Size preservation of `Frame.set` registered for `grind`. -/
+@[grind =] public theorem frame_set_size (hi : ByteArray) (d : Slot) (v : UInt64)
+    (hd : Frame.SlotOk hi d) (hhi : hi.size < USize.size) :
+    (Frame.set hi d v hd hhi).size = hi.size :=
+  Frame.set_size hi d v hd hhi
+
 /-- Same-slot read-after-write equation for `getSlotD` and `Frame.set`. -/
-public theorem getSlotD_set_same {hi : ByteArray} {d : Slot} {v : UInt64}
+@[grind =] public theorem getSlotD_set_same {hi : ByteArray} {d : Slot} {v : UInt64}
     (hd : Frame.SlotOk hi d) (hhi : hi.size < USize.size) :
     getSlotD (Frame.set hi d v hd hhi) d = v := by
   simp [getSlotD_set hd hhi]
 
 /-- Distinct-slot read-after-write equation for `getSlotD` and `Frame.set`. -/
-public theorem getSlotD_set_ne {hi : ByteArray} {d s : Slot} {v : UInt64}
+@[grind =] public theorem getSlotD_set_ne {hi : ByteArray} {d s : Slot} {v : UInt64}
     (hd : Frame.SlotOk hi d) (hhi : hi.size < USize.size) (hne : s ≠ d) :
     getSlotD (Frame.set hi d v hd hhi) s = getSlotD hi s := by
   simp [getSlotD_set hd hhi, hne]
+
+/-- Opaque flat-frame slot update witness preventing nested `Frame.set` term growth across
+multi-instruction straight-line basic blocks. -/
+public theorem setSlot_opaque {hi : ByteArray} {d : Slot} {v : UInt64}
+    (hd : Frame.SlotOk hi d) (hhi : hi.size < USize.size) :
+    ∃ hi' : ByteArray, hi' = Frame.set hi d v hd hhi ∧ hi'.size = hi.size ∧
+      ∀ s, getSlotD hi' s = if s = d then v else getSlotD hi s :=
+  ⟨Frame.set hi d v hd hhi, rfl, Frame.set_size .., fun _ => getSlotD_set hd hhi⟩
+
+/-- `O(1)` index-based distinctness projection from `List.Pairwise (· ≠ ·) L` without nested
+`And.casesOn` destructuring. -/
+public theorem list_pairwise_ne_at {α : Type} {L : List α} (h : List.Pairwise (· ≠ ·) L)
+    (i j : Nat) (hi : i < L.length) (hj : j < L.length) (hne : i ≠ j) :
+    L[i]'hi ≠ L[j]'hj := by
+  have hpw := List.pairwise_iff_getElem.mp h
+  by_cases hij : i < j
+  · exact hpw i j hi hj hij
+  · exact (hpw j i hj hi (by omega)).symm
 
 /-- Read-after-write equation for abstract `AVM.frameGet` and `AVM.frameSet`. -/
 public theorem frameGet_frameSet {ns : Nat} {xs : List UInt64} {d t : Slot} {v : UInt64}
@@ -562,6 +588,8 @@ public theorem matchMemHeaders?_exec {hdr : Nat} {hinfo : MemHeaderInfo}
         obtain ⟨pc', hpc', hst⟩ := jcmp_step (isJuge := true) hwf hcode hns hhi hmem
           hfLt hge (hlimLt a rfl) hsIdx hget hpc
         exact ⟨by omega, htLt, hfLt, pc', hi, hpc', hst, rfl, fun _ _ _ => rfl⟩
+  have hnil : ∀ {l : List MemHeaderInfo}, l = [] → hinfo ∈ l → False := by
+    rintro _ rfl hm; cases hm
   have hcmpCase : ∀ (o : CmpCode) (hCmp sIdx : Slot) (lim : MemLim) (sh : UInt8), (o = 2 ∨ o = 3) →
       slice[hdr]? = some (cmpLimInstr o hCmp sIdx lim sh) →
       hinfo ∈ (match slice[hdr + 1]? with
@@ -580,40 +608,88 @@ public theorem matchMemHeaders?_exec {hdr : Nat} {hinfo : MemHeaderInfo}
                 (exitPc.toNat - fn.entry.toNat)]
             else [] else []
         | _ => []) → Goal := by
-    intro o hCmp sIdx lim sh ho hget0 hm; split at hm
-    · rename_i cSlot bodyPc hget1; split at hm; rotate_left; simp at hm
-      rename_i hc2; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
-      split at hm; rotate_left; simp at hm
-      rename_i hc3; simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc3
+    intro o hCmp sIdx lim sh ho hget0 hm
+    rcases hget1 : slice[hdr + 1]? with _ | ins1 <;> rw [hget1] at hm
+    · exact False.elim (hnil rfl hm)
+    cases ins1 <;> (try dsimp only at hm) <;> try exact False.elim (hnil rfl hm)
+    case jnz cSlot bodyPc =>
+      by_cases hc2 : (cSlot == hCmp && decide (fn.entry.toNat ≤ bodyPc.toNat)) = true; rotate_left
+      · rw [ite_eq_right hc2] at hm; exact False.elim (hnil rfl hm)
+      rw [ite_eq_left hc2] at hm
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
+      by_cases hc3 : (decide (bodyPc.toNat - fn.entry.toNat < slice.size) &&
+          decide (hdr + 2 < slice.size) && (bodyPc.toNat - fn.entry.toNat != hdr)) = true
+      rotate_left; · rw [ite_eq_right hc3] at hm; exact False.elim (hnil rfl hm)
+      rw [ite_eq_left hc3] at hm
+      simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc3
       simp only [List.mem_singleton] at hm; subst hm; obtain ⟨rfl, hge⟩ := hc2
       exact ⟨by omega, hc3.1.1, hc3.1.2, cmp_branch_exec (lim := lim) (isJeq0 := false) hwf hcode
         hns hhi hmem ho (by omega) hge hc3.1.2 hsIdx (hcmpLt cSlot rfl) hlimLt hget0 hget1 hpc⟩
-    · rename_i cSlot exitPc hget1; split at hm; rotate_left; simp at hm
-      rename_i hc2; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
-      split at hm; rotate_left; simp at hm
-      rename_i hc3; simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc3
-      simp only [List.mem_singleton] at hm; subst hm; obtain ⟨rfl, hge⟩ := hc2
-      exact ⟨by omega, hc3.1.1, hc3.1.2, cmp_branch_exec (lim := lim) (isJeq0 := true) hwf hcode
-        hns hhi hmem ho (by omega) hge hc3.1.1 hsIdx (hcmpLt cSlot rfl) hlimLt hget0 hget1 hpc⟩
-    · simp at hm
-  unfold matchMemHeaders? at hmemL; split at hmemL
-  · rename_i a b tgtPc hget; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc1; simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc1
-    simp only [] at hmemL; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc2; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
-    exact hjcmpHdr false a b tgtPc hget hc1.1 hc2.1 hc2.2 hmemL
-  · rename_i a b tgtPc hget; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc1; simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc1
-    simp only [] at hmemL; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc2; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
-    exact hjcmpHdr true a b tgtPc hget hc1.1 hc2.1 hc2.2 hmemL
-  · rename_i o hCmp sIdx sLim sh hget0; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc1; simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hc1
+    case jeqI cSlot imm0 exitPc =>
+      by_cases himm : imm0 = 0
+      · subst himm
+        change hinfo ∈ (if (cSlot == hCmp && decide (fn.entry.toNat ≤ exitPc.toNat)) = true then
+          if (decide (hdr + 2 < slice.size) &&
+              decide (exitPc.toNat - fn.entry.toNat < slice.size) &&
+              (hdr + 2 != hdr)) = true then
+            [MemHeaderInfo.mk sIdx lim (o == 3) (some hCmp) (hdr + 2)
+              (exitPc.toNat - fn.entry.toNat)]
+          else [] else []) at hm
+        by_cases hc2 : (cSlot == hCmp && decide (fn.entry.toNat ≤ exitPc.toNat)) = true; rotate_left
+        · rw [ite_eq_right hc2] at hm; exact False.elim (hnil rfl hm)
+        rw [ite_eq_left hc2] at hm
+        simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
+        by_cases hc3 : (decide (hdr + 2 < slice.size) &&
+            decide (exitPc.toNat - fn.entry.toNat < slice.size) && (hdr + 2 != hdr)) = true
+        rotate_left; · rw [ite_eq_right hc3] at hm; exact False.elim (hnil rfl hm)
+        rw [ite_eq_left hc3] at hm
+        simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc3
+        simp only [List.mem_singleton] at hm; subst hm; obtain ⟨rfl, hge⟩ := hc2
+        exact ⟨by omega, hc3.1.1, hc3.1.2, cmp_branch_exec (lim := lim) (isJeq0 := true) hwf hcode
+          hns hhi hmem ho (by omega) hge hc3.1.1 hsIdx (hcmpLt cSlot rfl) hlimLt hget0 hget1 hpc⟩
+      · have hne : ¬ (imm0 = 0) := himm
+        cases imm0 with | ofBitVec bv =>
+        cases bv with | ofFin f =>
+        cases f with | mk v hv =>
+        cases v with
+        | zero => exact absurd rfl hne
+        | succ _ => exact False.elim (hnil rfl hm)
+  rcases hget0 : slice[hdr]? with _ | ins0
+  · unfold matchMemHeaders? at hmemL; rw [hget0] at hmemL; exact False.elim (hnil rfl hmemL)
+  unfold matchMemHeaders? at hmemL; rw [hget0] at hmemL
+  cases ins0 <;> (try dsimp only at hmemL) <;> try exact False.elim (hnil rfl hmemL)
+  case jult a b tgtPc =>
+    by_cases hc1 : (decide (fn.entry.toNat ≤ tgtPc.toNat) && (a != b)) = true; rotate_left
+    · rw [ite_eq_right hc1] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc1] at hmemL
+    simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc1
+    by_cases hc2 : (decide (tgtPc.toNat - fn.entry.toNat < slice.size) &&
+        decide (hdr + 1 < slice.size)) = true; rotate_left
+    · rw [ite_eq_right hc2] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc2] at hmemL; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+    exact hjcmpHdr false a b tgtPc hget0 hc1.1 hc2.1 hc2.2 hmemL
+  case juge a b tgtPc =>
+    by_cases hc1 : (decide (fn.entry.toNat ≤ tgtPc.toNat) && (a != b)) = true; rotate_left
+    · rw [ite_eq_right hc1] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc1] at hmemL
+    simp only [Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne] at hc1
+    by_cases hc2 : (decide (tgtPc.toNat - fn.entry.toNat < slice.size) &&
+        decide (hdr + 1 < slice.size)) = true; rotate_left
+    · rw [ite_eq_right hc2] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc2] at hmemL; simp only [Bool.and_eq_true, decide_eq_true_eq] at hc2
+    exact hjcmpHdr true a b tgtPc hget0 hc1.1 hc2.1 hc2.2 hmemL
+  case cmp o hCmp sIdx sLim sh =>
+    by_cases hc1 : (((o == 2 || o == 3) && sIdx != sLim && hCmp != sIdx) && hCmp != sLim) = true
+    rotate_left; · rw [ite_eq_right hc1] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc1] at hmemL
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hc1
     exact hcmpCase o hCmp sIdx (.slot sLim) sh hc1.1.1.1 hget0 hmemL
-  · rename_i o hCmp sIdx limVal sh hget0; split at hmemL; rotate_left; simp at hmemL
-    rename_i hc1; simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hc1
+  case cmpI o hCmp sIdx limVal sh =>
+    by_cases hc1 : ((o == 2 || o == 3) && hCmp != sIdx) = true
+    rotate_left; · rw [ite_eq_right hc1] at hmemL; exact False.elim (hnil rfl hmemL)
+    rw [ite_eq_left hc1] at hmemL
+    simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne] at hc1
     exact hcmpCase o hCmp sIdx (.imm limVal) sh hc1.1 hget0 hmemL
-  · simp at hmemL
 
 /-- State-agnostic execution lemma for any rotated loop latch recognized by `matchMemRotLatch?`. -/
 public theorem matchMemRotLatch?_exec_raw {hdr latch : Nat} {linfo : MemRotLatchInfo}
@@ -674,30 +750,36 @@ public theorem matchMemRotLatch?_exec_raw {hdr latch : Nat} {linfo : MemRotLatch
           then some (MemRotLatchInfo.mk sIdx lim (o == 3) (some hCmp) latch (latch + 2) false)
           else none
         | _ => none) = some linfo → Goal := by
-    intro o hCmp sIdx lim sh hleH ho hneI hneL hlt2 hget0 hm1; split at hm1; rotate_left; cases hm1
-    rename_i cSlot backPc hget1; split at hm1; rotate_left; cases hm1
-    rename_i hc2; simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
-    simp only [Option.some.injEq] at hm1; subst hm1; dsimp only at hpc
-    rcases hc2 with ⟨⟨rfl, hgeB⟩, hsubB⟩
-    obtain ⟨pc', hi', hpc', hsteps, hhi'Sz, hag⟩ := cmp_branch_exec (lim := lim) (isJeq0 := false)
-      hwf hcode hns hhi hmem ho (by omega) hgeB hlt2 hsIdx (hcmpLt cSlot rfl) hlimLt
-      hget0 hget1 hpc
-    refine ⟨Nat.lt_of_succ_lt (Nat.lt_of_succ_lt hlt2), hlt2, hleH, pc', hi', ?_, hsteps, hhi'Sz,
-      (fun h => by cases h), (fun _ h => by cases h),
-      (fun _ _ hEq s hs hne => hag s hs (Option.some.inj hEq ▸ hne))⟩
-    rw [hag sIdx hsIdx (fun h => hneI (Option.some.inj h)),
-      show evalLimSlotD lim hi' = evalLimSlotD lim hi from by
-        cases lim with
-        | imm _ => rfl
-        | slot sL => exact hag sL (hlimLt sL rfl) (fun h => hneL sL rfl (Option.some.inj h))]
-    rw [hsubB] at hpc'; exact hpc'
-  unfold matchMemRotLatch? at hm; split at hm; rotate_left; cases hm
-  rename_i hleH; split at hm
-  · rename_i sIdx sLim backPc hget; split at hm; rotate_left; cases hm
-    rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
-    simp only [Option.some.injEq] at hm; subst hm; dsimp only at hpc
+    intro o hCmp sIdx lim sh hleH ho hneI hneL hlt2 hget0 hm1
+    rcases hget1 : slice[latch + 1]? with _ | ins1 <;> rw [hget1] at hm1
+    · cases hm1
+    cases ins1 <;> (try dsimp only at hm1) <;> try (cases hm1; done)
+    case jnz cSlot backPc =>
+      obtain ⟨hc2, hm1⟩ := km_ite_some hm1; subst hm1
+      simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at hc2
+      dsimp only at hpc; rcases hc2 with ⟨⟨rfl, hgeB⟩, hsubB⟩
+      obtain ⟨pc', hi', hpc', hsteps, hhi'Sz, hag⟩ := cmp_branch_exec (lim := lim) (isJeq0 := false)
+        hwf hcode hns hhi hmem ho (by omega) hgeB hlt2 hsIdx (hcmpLt cSlot rfl) hlimLt
+        hget0 hget1 hpc
+      refine ⟨Nat.lt_of_succ_lt (Nat.lt_of_succ_lt hlt2), hlt2, hleH, pc', hi', ?_, hsteps, hhi'Sz,
+        (fun h => by cases h), (fun _ h => by cases h),
+        (fun _ _ hEq s hs hne => hag s hs (Option.some.inj hEq ▸ hne))⟩
+      rw [hag sIdx hsIdx (fun h => hneI (Option.some.inj h)),
+        show evalLimSlotD lim hi' = evalLimSlotD lim hi from by
+          cases lim with
+          | imm _ => rfl
+          | slot sL => exact hag sL (hlimLt sL rfl) (fun h => hneL sL rfl (Option.some.inj h))]
+      rw [hsubB] at hpc'; exact hpc'
+  unfold matchMemRotLatch? at hm
+  obtain ⟨hleH, hm⟩ := km_prop_ite hm
+  rcases hget0 : slice[latch]? with _ | ins0 <;> rw [hget0] at hm
+  · cases hm
+  cases ins0 <;> (try dsimp only at hm) <;> try (cases hm; done)
+  case incjlt sIdx sLim backPc =>
+    obtain ⟨hc, hm⟩ := km_ite_some hm; subst hm; dsimp only at hpc
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
     have hpc1Lt : pc.toNat + 1 < P.code.size := by have := (hcode (latch + 1) hc.2).1; omega
-    obtain ⟨hpc0, hcode0⟩ := code_at_pc hcode hpc hget
+    obtain ⟨hpc0, hcode0⟩ := code_at_pc hcode hpc hget0
     have hiOk := slotOk_of_lt hns hsIdx; have hlOk := slotOk_of_lt hns (hlimLt sLim rfl)
     let vi := getSlotD hi sIdx + 1; let hi' := Frame.set hi sIdx vi hiOk hhi
     have hsz' : hi'.size = hi.size := Frame.set_size ..
@@ -716,23 +798,122 @@ public theorem matchMemRotLatch?_exec_raw {hdr latch : Nat} {linfo : MemRotLatch
       have := hc.1.1.1; have := hc.1.1.2; omega
     · simp only [hlt, decide_false, Bool.false_eq_true, ↓reduceIte]
       rw [pc_add1_toNat hwf hpc1Lt, hpc]; omega
-  · rename_i sIdx sLim backPc hget; split at hm; rotate_left; cases hm
-    rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
-    exact hjcmpL false sIdx sLim backPc hleH hget hc.1.1.1 hc.1.1.2 hc.2 (Option.some.inj hm).symm
-  · rename_i sLim sIdx backPc hget; split at hm; rotate_left; cases hm
-    rename_i hc; simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
-    exact hjcmpL true sLim sIdx backPc hleH hget hc.1.1.1 hc.1.1.2 hc.2 (Option.some.inj hm).symm
-  · rename_i o hCmp sIdx sLim sh hget0; split at hm; rotate_left; cases hm
-    rename_i hc1
+  case jult sIdx sLim backPc =>
+    obtain ⟨hc, hm⟩ := km_ite_some hm
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
+    exact hjcmpL false sIdx sLim backPc hleH hget0 hc.1.1.1 hc.1.1.2 hc.2 hm.symm
+  case juge sLim sIdx backPc =>
+    obtain ⟨hc, hm⟩ := km_ite_some hm
+    simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, bne_iff_ne] at hc
+    exact hjcmpL true sLim sIdx backPc hleH hget0 hc.1.1.1 hc.1.1.2 hc.2 hm.symm
+  case cmp o hCmp sIdx sLim sh =>
+    obtain ⟨hc1, hm⟩ := km_ite_bind hm
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc1
     exact hcmpL o hCmp sIdx (.slot sLim) sh hleH hc1.1.1.1.1 hc1.1.1.2
       (fun _ h => by cases h; exact hc1.1.2) hc1.2 hget0 hm
-  · rename_i o hCmp sIdx limVal sh hget0; split at hm; rotate_left; cases hm
-    rename_i hc1
+  case cmpI o hCmp sIdx limVal sh =>
+    obtain ⟨hc1, hm⟩ := km_ite_bind hm
     simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, bne_iff_ne, decide_eq_true_eq] at hc1
     exact hcmpL o hCmp sIdx (.imm limVal) sh hleH hc1.1.1 hc1.1.2 (fun _ h => by cases h)
       hc1.2 hget0 hm
-  · cases hm
+
+/-- Structural slot-distinctness facts for any `MemRotLatchInfo` matched by `matchMemRotLatch?`. -/
+public theorem matchMemRotLatch?_slot_props {fnEntry hdr latch : Nat} {linfo : MemRotLatchInfo}
+    (hm : matchMemRotLatch? fnEntry slice hdr latch = some linfo) :
+    (linfo.isIncJlt = true → linfo.hCmp? = none ∧ ∀ sL, linfo.lim = .slot sL → sL ≠ linfo.sIdx) ∧
+    (∀ hc, linfo.hCmp? = some hc → hc ≠ linfo.sIdx ∧ ∀ sL, linfo.lim = .slot sL → hc ≠ sL) := by
+  unfold matchMemRotLatch? at hm; obtain ⟨_, hm⟩ := km_prop_ite hm
+  rcases h0 : slice[latch]? with _ | ins0 <;> rw [h0] at hm; · cases hm
+  cases ins0 <;> (try dsimp only at hm) <;> try (cases hm; done)
+  case incjlt sI sL _ =>
+    obtain ⟨hc, rfl⟩ := km_ite_some hm; simp only [Bool.and_eq_true, bne_iff_ne] at hc
+    exact ⟨(fun _ => ⟨rfl, fun _ h => by cases h; exact hc.1.2.symm⟩), (fun _ h => by cases h)⟩
+  case jult _ _ _ =>
+    obtain ⟨_, rfl⟩ := km_ite_some hm
+    exact ⟨(fun h => by cases h), (fun _ h => by cases h)⟩
+  case juge _ _ _ =>
+    obtain ⟨_, rfl⟩ := km_ite_some hm
+    exact ⟨(fun h => by cases h), (fun _ h => by cases h)⟩
+  case cmp _ _ _ _ _ =>
+    obtain ⟨hc1, hm⟩ := km_ite_bind hm; simp only [Bool.and_eq_true, bne_iff_ne] at hc1
+    rcases h1 : slice[latch + 1]? with _ | ins1 <;> rw [h1] at hm; · cases hm
+    cases ins1 <;> (try dsimp only at hm) <;> try (cases hm; done)
+    obtain ⟨_, rfl⟩ := km_ite_some hm
+    refine ⟨(fun h => by cases h), ?_⟩
+    rintro hc ⟨⟩; exact ⟨hc1.1.1.2, fun sL hL => by cases hL; exact hc1.1.2⟩
+  case cmpI _ _ _ _ _ =>
+    obtain ⟨hc1, hm⟩ := km_ite_bind hm; simp only [Bool.and_eq_true, bne_iff_ne] at hc1
+    rcases h1 : slice[latch + 1]? with _ | ins1 <;> rw [h1] at hm; · cases hm
+    cases ins1 <;> (try dsimp only at hm) <;> try (cases hm; done)
+    obtain ⟨_, rfl⟩ := km_ite_some hm
+    refine ⟨(fun h => by cases h), ?_⟩
+    rintro hc ⟨⟩; exact ⟨hc1.1.2, fun sL hL => by cases hL⟩
+
+/-- Extract `linfo.hCmp? = none` and `sLim ≠ linfo.sIdx` when `linfo.isIncJlt = true`. -/
+public theorem matchMemRotLatch?_incJlt_props {fnEntry hdr latch : Nat} {linfo : MemRotLatchInfo}
+    (hm : matchMemRotLatch? fnEntry slice hdr latch = some linfo)
+    (hinc : linfo.isIncJlt = true) :
+    linfo.hCmp? = none ∧ ∀ sL, linfo.lim = .slot sL → sL ≠ linfo.sIdx :=
+  (matchMemRotLatch?_slot_props hm).1 hinc
+
+/-- Pre-state `iNext`-indexed rotated latch execution lemma (deriving `evalLimSlotD linfo.lim hi'
+= evalLimSlotD linfo.lim hi` and `getSlotD hi' linfo.sIdx = iNext`). -/
+public theorem matchMemRotLatch?_exec_inext {hdr latch : Nat} {linfo : MemRotLatchInfo}
+    (hwf : Prog.wf P = true)
+    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
+      P.code[fn.entry.toNat + k]? = slice[k]?)
+    (hns : ns * 8 ≤ hi.size) (hhi : hi.size < USize.size) (hmem : mem.size < USize.size)
+    (hm : matchMemRotLatch? fn.entry.toNat slice hdr latch = some linfo)
+    (hsIdx : linfo.sIdx.toNat < ns) (hlimLt : ∀ sL, linfo.lim = .slot sL → sL.toNat < ns)
+    (hcmpLt : ∀ hc, linfo.hCmp? = some hc → hc.toNat < ns)
+    (hpc : pc.toNat = fn.entry.toNat + linfo.latchOff) :
+    hdr ≤ linfo.latchOff ∧ linfo.latchOff < slice.size ∧ linfo.exitOff < slice.size ∧
+      ∃ pc' hi',
+        let iNext := if linfo.isIncJlt then getSlotD hi linfo.sIdx + 1 else getSlotD hi linfo.sIdx
+        pc'.toNat = fn.entry.toNat +
+          (if loopCond linfo.inclusive iNext (evalLimSlotD linfo.lim hi)
+           then hdr else linfo.exitOff) ∧
+        LocalSteps P pc hi mem pc' hi' mem ∧ hi'.size = hi.size ∧
+        getSlotD hi' linfo.sIdx = iNext ∧
+        (∀ s : Slot, s.toNat < ns → s ≠ linfo.sIdx → linfo.hCmp? ≠ some s →
+          getSlotD hi' s = getSlotD hi s) := by
+  obtain ⟨hIncP, hCmpP⟩ := matchMemRotLatch?_slot_props hm
+  obtain ⟨hlLt, heLt, hleH, pc', hi', hpc', hst, hsz', hIncT, hIncFN, hIncFS⟩ :=
+    matchMemRotLatch?_exec_raw hwf hcode hns hhi hmem hm hsIdx hlimLt hcmpLt hpc
+  refine ⟨hleH, hlLt, heLt, pc', hi', ?_, hst, hsz', ?_, fun s hs hneI hneC => ?_⟩
+  · cases hinc : linfo.isIncJlt
+    · cases hhc : linfo.hCmp?
+      · rw [hIncFN hinc hhc] at hpc'; simpa using hpc'
+      · rename_i hc
+        obtain ⟨hneI, hneL⟩ := hCmpP hc hhc
+        have hidx' := hIncFS hinc hc hhc linfo.sIdx hsIdx (fun h => hneI (Option.some.inj h))
+        have hlim' : evalLimSlotD linfo.lim hi' = evalLimSlotD linfo.lim hi := by
+          cases hL : linfo.lim with
+          | imm _ => rfl
+          | slot sL =>
+            exact hIncFS hinc hc hhc sL (hlimLt sL hL) (fun h => hneL sL hL (Option.some.inj h))
+        rw [hidx', hlim'] at hpc'; simpa using hpc'
+    · obtain ⟨_, hhi'⟩ := hIncT hinc
+      obtain ⟨_, hneL⟩ := hIncP hinc
+      have hidx' : getSlotD hi' linfo.sIdx = getSlotD hi linfo.sIdx + 1 := by
+        rw [hhi', getSlotD_set_same]
+      have hlim' : evalLimSlotD linfo.lim hi' = evalLimSlotD linfo.lim hi := by
+        cases hL : linfo.lim with
+        | imm _ => rfl
+        | slot sL => rw [evalLimSlotD, evalLimSlotD, hhi', getSlotD_set_ne _ _ (hneL sL hL)]
+      rw [hidx', hlim'] at hpc'; simpa using hpc'
+  · cases hinc : linfo.isIncJlt
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      cases hhc : linfo.hCmp?
+      · rw [hIncFN hinc hhc]
+      · rename_i hc
+        exact hIncFS hinc hc hhc linfo.sIdx hsIdx (fun h => (hCmpP hc hhc).1 (Option.some.inj h))
+    · simp only [↓reduceIte]; rw [(hIncT hinc).2, getSlotD_set_same]
+  · cases hinc : linfo.isIncJlt
+    · cases hhc : linfo.hCmp?
+      · rw [hIncFN hinc hhc]
+      · rename_i hc; exact hIncFS hinc hc hhc s hs (hhc ▸ hneC)
+    · rw [(hIncT hinc).2, getSlotD_set_ne _ _ hneI]
 
 end HeaderLatch
 

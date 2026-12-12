@@ -330,6 +330,40 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
   have hslot_eq : ∀ (s : Slot) (hsOk : Frame.SlotOk c.hi s),
       s.toNat < fn.numSlots.toNat → AVM.frameGet a.frame s = Frame.get c.hi s hsOk hs.hhi :=
     fun s hsOk hltS => (hfr.get hltS hsOk hs.hhi).symm
+  have hNextOk : ∀ {st1 : AVM.State}, st1.mem = a.mem →
+      (AVM.StepResult.next st1 ≠ .trap) ∧
+      (∀ (a1 : AVM.State), AVM.StepResult.next st1 = .next a1 → MemTotal c.mem.size a1.mem) ∧
+      (∀ (rs : List UInt64) (m' : Mem 64),
+        AVM.StepResult.next st1 = .done rs m' → MemTotal c.mem.size m') :=
+    fun hm => ⟨(fun h => by cases h),
+      (fun _ he => by injection he with he; rw [← he, hm]; exact htot),
+      (fun _ _ he => by cases he)⟩
+  have hFinishLd : ∀ {res : AVM.StepResult} {d : Slot} {k : Nat} {addr m : UInt64},
+      (∀ val, AVM.memLoad a.mem k false addr m = some val →
+        res = .next { a with pc := a.pc + 1, frame := AVM.frameSet a.frame d val }) →
+      addr.toNat + k ≤ c.mem.size →
+      res ≠ .trap ∧
+      (∀ (a1 : AVM.State), res = .next a1 → MemTotal c.mem.size a1.mem) ∧
+      (∀ (rs : List UInt64) (m' : Mem 64), res = .done rs m' → MemTotal c.mem.size m') := by
+    intro res d k addr m hres hbd
+    have hml :=
+      memLoad_false_isSome_of_memTotal hmemSz htot (addr := addr) (mask := m) (k := k) hbd
+    cases h : AVM.memLoad a.mem k false addr m with
+    | none => rw [h] at hml; cases hml
+    | some val => rw [hres val h]; exact hNextOk rfl
+  have hFinishSt : ∀ {res : AVM.StepResult} {k : Nat} {addr val : UInt64},
+      (∀ m1, AVM.memStore a.mem k addr val = some m1 →
+        res = .next { a with pc := a.pc + 1, mem := m1 }) →
+      addr.toNat + k ≤ c.mem.size →
+      res ≠ .trap ∧
+      (∀ (a1 : AVM.State), res = .next a1 → MemTotal c.mem.size a1.mem) ∧
+      (∀ (rs : List UInt64) (m' : Mem 64), res = .done rs m' → MemTotal c.mem.size m') := by
+    intro res k addr val hres hbd
+    obtain ⟨m1, hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
+      (addr := addr) (val := val) (k := k) hbd
+    rw [hres m1 hst]
+    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
+      (fun _ _ he => by cases he)⟩
   cases ins with
   | trap => cases hins
   | call fnIdx argBase retBase =>
@@ -337,7 +371,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     rw [Array.getElem?_eq_getElem hins.1]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | callTable tblIdx idxSlot argBase retBase arity retCount =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     rw [hslot_eq idxSlot hins.1 hinsWf.1.1]
     have hv := hins.2.2 hs.hhi hins.1 hins.2.1
@@ -348,7 +382,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
       hcal.1, hcal.2.1, beq_self_eq_true, Bool.and_self, ↓reduceIte]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | callInd ptrSlot argBase retBase arity retCount =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     rw [hslot_eq ptrSlot hins.1 hinsWf.1.1]
     have hv := hins.2 hs.hhi hins.1
@@ -364,7 +398,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     | cons _ _ =>
       exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | udiv d x y =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hy : AVM.frameGet a.frame y ≠ 0 := by
       rw [hslot_eq y hins.2.2.1 hinsWf.2]; exact hins.2.2.2 hs.hhi hins.2.2.1
@@ -372,7 +406,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     simp only [hyF, Bool.false_eq_true, ↓reduceIte]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | urem d x y =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hy : AVM.frameGet a.frame y ≠ 0 := by
       rw [hslot_eq y hins.2.2.1 hinsWf.2]; exact hins.2.2.2 hs.hhi hins.2.2.1
@@ -380,7 +414,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     simp only [hyF, Bool.false_eq_true, ↓reduceIte]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | sdiv d x y sh m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hok := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [← hslot_eq x hins.2.1 hinsWf.1.1.2, ← hslot_eq y hins.2.2.1 hinsWf.1.2] at hok
@@ -389,7 +423,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     | some _ =>
       exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | srem d x y sh m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hok := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [← hslot_eq x hins.2.1 hinsWf.1.1.2, ← hslot_eq y hins.2.2.1 hinsWf.1.2] at hok
@@ -398,7 +432,7 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     | some _ =>
       exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | ldBool d x =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     obtain ⟨hfit, hle1⟩ := hins.2.2 hs.hhi hins.2.1
     have hx := hslot_eq x hins.2.1 hinsWf.2
@@ -414,262 +448,119 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
     simp only [Option.bind_some, ↓reduceIte, hcond]
     exact ⟨(fun h => by cases h), (fun _ h => by cases h; exact htot), (fun _ _ h => by cases h)⟩
   | ld1 d x m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (mask := m) (k := 1) (by omega)
-    cases h : AVM.memLoad a.mem 1 false (Frame.get c.hi x hins.2.1 hs.hhi) m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | ld2 d x m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (mask := m) (k := 2) (by omega)
-    cases h : AVM.memLoad a.mem 2 false (Frame.get c.hi x hins.2.1 hs.hhi) m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | ld4 d x m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (mask := m) (k := 4) (by omega)
-    cases h : AVM.memLoad a.mem 4 false (Frame.get c.hi x hins.2.1 hs.hhi) m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | ld8 d x m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (mask := m) (k := 8) (by omega)
-    cases h : AVM.memLoad a.mem 8 false (Frame.get c.hi x hins.2.1 hs.hhi) m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st1 v x =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (val := AVM.frameGet a.frame v) (k := 1) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | st2 v x =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (val := AVM.frameGet a.frame v) (k := 2) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | st4 v x =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (val := AVM.frameGet a.frame v) (k := 4) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | st8 v x =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq x hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi x hins.2.1 hs.hhi) (val := AVM.frameGet a.frame v) (k := 8) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq x hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | ld1x d b i disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    have hsh0 : Frame.get c.hi i hins.2.2.1 hs.hhi <<< 0 = Frame.get c.hi i hins.2.2.1 hs.hhi := by
-      simp
-    rw [hsh0]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + Frame.get c.hi i hins.2.2.1 hs.hhi + disp)
-      (mask := m) (k := 1) (by omega)
-    cases h : AVM.memLoad a.mem 1 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2, UInt64.shiftLeft_zero]
+    exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | ld4x d b i disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
     rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 2) + disp)
-      (mask := m) (k := 4) (by omega)
-    cases h : AVM.memLoad a.mem 4 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st1x v b i disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    have hsh0 : Frame.get c.hi i hins.2.2.1 hs.hhi <<< 0 = Frame.get c.hi i hins.2.2.1 hs.hhi := by
-      simp
-    rw [hsh0]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + Frame.get c.hi i hins.2.2.1 hs.hhi + disp)
-      (val := AVM.frameGet a.frame v) (k := 1) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2, UInt64.shiftLeft_zero]
+    exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | st4x v b i disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
     rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 2) + disp)
-      (val := AVM.frameGet a.frame v) (k := 4) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | ld8d d b disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp) (mask := m) (k := 8) (by omega)
-    cases h : AVM.memLoad a.mem 8 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st8d v b disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp)
-      (val := AVM.frameGet a.frame v) (k := 8) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | ld8x d b i disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
     rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 3) + disp)
-      (mask := m) (k := 8) (by omega)
-    cases h : AVM.memLoad a.mem 8 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st8x v b i disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2.2 hs.hhi hins.2.1 hins.2.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
     rw [hslot_eq b hins.2.1 hinsWf.1.2, hslot_eq i hins.2.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + (Frame.get c.hi i hins.2.2.1 hs.hhi <<< 3) + disp)
-      (val := AVM.frameGet a.frame v) (k := 8) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | ld4d d b disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp) (mask := m) (k := 4) (by omega)
-    cases h : AVM.memLoad a.mem 4 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st4d v b disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp)
-      (val := AVM.frameGet a.frame v) (k := 4) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | ld1d d b disp m =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    have hml := memLoad_false_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp) (mask := m) (k := 1) (by omega)
-    cases h : AVM.memLoad a.mem 1 false _ m with
-    | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishLd (fun _ h => by rw [h]) (by omega)
   | st1d v b disp =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
-    have hfit := hins.2.2 hs.hhi hins.2.1
-    rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
-    rw [hslot_eq b hins.2.1 hinsWf.2]
-    obtain ⟨m', hst, htot'⟩ := memStore_isSome_of_memTotal hmemSz htot
-      (addr := Frame.get c.hi b hins.2.1 hs.hhi + disp)
-      (val := AVM.frameGet a.frame v) (k := 1) (by omega)
-    rw [hst]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot'),
-      (fun _ _ he => by cases he)⟩
+    have hfit := hins.2.2 hs.hhi hins.2.1; rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
+    rw [hslot_eq b hins.2.1 hinsWf.2]; exact hFinishSt (fun _ h => by rw [h]) (by omega)
   | jvge b i tgt | jvgt b i tgt =>
-    simp only [Instr.wf, Bool.and_eq_true, decide_eq_true_eq] at hinsWf
+    dsimp only [Instr.wf] at hinsWf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hinsWf
     dsimp only [Instr.sem, AVM.dstep]
     have hfit := hins.2.2 hs.hhi hins.1 hins.2.1
     rw [u64_toUSize_toNat_eq_of_64 h64] at hfit
@@ -679,13 +570,9 @@ private theorem avm_step_not_trap_of_safeStep {P : Prog} {a : AVM.State} {c : VM
       (mask := 0xff) (k := 1) (by omega)
     cases h : AVM.memLoad a.mem 1 false _ 0xff with
     | none => rw [h] at hml; cases hml
-    | some _ =>
-      exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-        (fun _ _ he => by cases he)⟩
+    | some _ => exact hNextOk rfl
   | _ =>
-    dsimp only [Instr.sem, AVM.dstep]
-    exact ⟨(fun h => by cases h), (fun _ he => by cases he; exact htot),
-      (fun _ _ he => by cases he)⟩
+    dsimp only [Instr.sem, AVM.dstep]; exact hNextOk rfl
 
 private theorem runSafeSlow_of_done {P : Prog} {s : VM.State} (hsh : VM.SafeHalts P s)
     {rs : List UInt64} {mem' : ByteArray}

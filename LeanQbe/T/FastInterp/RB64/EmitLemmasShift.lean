@@ -14,15 +14,15 @@ import LeanQbe.T.FastInterp.AVMFrameLemmas
 /-!
 # Shift, Rotate, and Bit-Count Emission Soundness (`EmitLemmasShift`)
 
-Proves:
-* `emitOp_shift_sound`: `shl`, `lshr`, `ashr`, `rotl`, `rotr` across `.bool` and `.bits n`
-  (`n ∈ [0, 64]`).
-* `emitOp_bit_sound`: `bswap`, `clz`, `ctz`, `popcnt`.
+Proves per-opcode emission soundness:
+* `emitOp_{shl,lshr,ashr,rotl,rotr}_sound` across `.bool` and `.bits n` (`n ∈ [0, 64]`).
+* `emitOp_{bswap,clz,ctz,popcnt}_sound`.
 -/
 
 set_option autoImplicit false
-
-public section
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 namespace LeanQbe.T.FastInterp.RB64
 
@@ -45,15 +45,12 @@ private theorem evalSra64_eq_ashrWord64 (va vb : BitVec 64) :
 private theorem evalSrai64_eq_ashrWord64 (va vb : BitVec 64) :
     evalSrai64 (UInt8.ofNat (vb.toNat % 64)) (encVal (t := .bits 64) va) =
       ashrWord 64 (enc (.bits 64) va) (enc (.bits 64) vb) := by
-  rw [← evalSra64_eq_ashrWord64 va vb]
-  dsimp only [evalSrai64, evalSra64]
+  rw [← evalSra64_eq_ashrWord64 va vb]; dsimp only [evalSrai64, evalSra64]
   have h : (UInt8.ofNat (vb.toNat % 64) &&& 63).toUInt64 =
       encVal (t := .bits 64) vb &&& 63 := by
-    rw [u8_and63_ofNat_toUInt64 (Nat.mod_lt _ (by decide)), u64_and63_eq_mod64]
-    apply UInt64.toNat.inj
-    rw [UInt64.toNat_ofNat', UInt64.toNat_mod, encVal_bits_toNat (Nat.le_refl 64),
-      show (64 : UInt64).toNat = 64 by decide,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+    rw [u8_and63_ofNat_toUInt64 (Nat.mod_lt _ (by decide)), u64_and63_eq_mod64,
+      ← u8_ofNat_toUInt64 (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)),
+      u8_mod_toUInt64 (by decide) (Nat.le_refl 64) vb]; rfl
   rw [h]
 
 private theorem evalSrazw_eq_ashrWord32 (va vb : BitVec 32) :
@@ -68,15 +65,12 @@ private theorem evalSrazw_eq_ashrWord32 (va vb : BitVec 32) :
 private theorem zext32_evalSraiw_eq_ashrWord32 (va vb : BitVec 32) :
     zext32 (evalSraiw (UInt8.ofNat (vb.toNat % 32)) (encVal (t := .bits 32) va)) =
       ashrWord 32 (enc (.bits 32) va) (enc (.bits 32) vb) := by
-  rw [← evalSrazw_eq_ashrWord32 va vb]
-  dsimp only [zext32, evalSraiw, evalSrazw]
+  rw [← evalSrazw_eq_ashrWord32 va vb]; dsimp only [zext32, evalSraiw, evalSrazw]
   have h : (UInt8.ofNat (vb.toNat % 32) &&& 31).toUInt64 =
       encVal (t := .bits 32) vb &&& 31 := by
-    rw [u8_and31_ofNat_toUInt64 (Nat.mod_lt _ (by decide)), u64_and31_eq_mod32]
-    apply UInt64.toNat.inj
-    rw [UInt64.toNat_ofNat', UInt64.toNat_mod, encVal_bits_toNat (by decide),
-      show (32 : UInt64).toNat = 32 by decide,
-      Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+    rw [u8_and31_ofNat_toUInt64 (Nat.mod_lt _ (by decide)), u64_and31_eq_mod32,
+      ← u8_ofNat_toUInt64 (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide)),
+      u8_mod_toUInt64 (by decide) (by decide) vb]; rfl
   rw [h]
 
 private theorem evalRol64_eq_rotlWord64 (va vb : BitVec 64) :
@@ -86,22 +80,10 @@ private theorem evalRol64_eq_rotlWord64 (va vb : BitVec 64) :
   dsimp only [evalRol64, evalRotl]
   rw [show (UInt8.ofNat 64).toUInt64 = (64 : UInt64) by decide, widthMask_64, u64_and_mask64,
     u64_and63_eq_mod64, encVal_eq_enc, encVal_eq_enc]
-  have hmod : (enc (.bits 64) vb % 64).toNat < 64 := by
-    rw [UInt64.toNat_mod, show (64 : UInt64).toNat = 64 by decide]
-    exact Nat.mod_lt _ (by decide)
   by_cases hz : enc (.bits 64) vb % 64 = 0
-  · rw [hz, show ((64 : UInt64) - 0) &&& 63 = 0 by decide,
-      show (64 : UInt64) - 0 = 64 by decide]
-    apply UInt64.toNat.inj
-    simp [UInt64.toNat_or, UInt64.toNat_shiftRight]
-  · have hlt : (64 - enc (.bits 64) vb % 64).toNat < 64 := by
-      have hpos : 0 < (enc (.bits 64) vb % 64).toNat :=
-        Nat.pos_of_ne_zero (fun h => hz (UInt64.toNat.inj h))
-      rw [UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le, show (64 : UInt64).toNat = 64 by decide]; omega),
-        show (64 : UInt64).toNat = 64 by decide]
-      omega
-    rw [u64_and63_of_lt hlt]
+  · rw [hz, show ((64 : UInt64) - 0) &&& 63 = 0 by decide, show (64 : UInt64) - 0 = 64 by decide]
+    apply UInt64.toNat.inj; simp [UInt64.toNat_or, UInt64.toNat_shiftRight]
+  · rw [u64_and63_of_lt (by have := (enc (.bits 64) vb).toNat_lt; u64_omega)]
 
 private theorem evalRor64_eq_rotrWord64 (va vb : BitVec 64) :
     evalRor64 (encVal (t := .bits 64) va) (encVal (t := .bits 64) vb) =
@@ -110,74 +92,36 @@ private theorem evalRor64_eq_rotrWord64 (va vb : BitVec 64) :
   dsimp only [evalRor64, evalRotr]
   rw [show (UInt8.ofNat 64).toUInt64 = (64 : UInt64) by decide, widthMask_64, u64_and_mask64,
     u64_and63_eq_mod64, encVal_eq_enc, encVal_eq_enc]
-  have hmod : (enc (.bits 64) vb % 64).toNat < 64 := by
-    rw [UInt64.toNat_mod, show (64 : UInt64).toNat = 64 by decide]
-    exact Nat.mod_lt _ (by decide)
   by_cases hz : enc (.bits 64) vb % 64 = 0
-  · rw [hz, show ((64 : UInt64) - 0) &&& 63 = 0 by decide,
-      show (64 : UInt64) - 0 = 64 by decide]
-    apply UInt64.toNat.inj
-    simp [UInt64.toNat_or, UInt64.toNat_shiftLeft]
-  · have hlt : (64 - enc (.bits 64) vb % 64).toNat < 64 := by
-      have hpos : 0 < (enc (.bits 64) vb % 64).toNat :=
-        Nat.pos_of_ne_zero (fun h => hz (UInt64.toNat.inj h))
-      rw [UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le, show (64 : UInt64).toNat = 64 by decide]; omega),
-        show (64 : UInt64).toNat = 64 by decide]
-      omega
-    rw [u64_and63_of_lt hlt]
+  · rw [hz, show ((64 : UInt64) - 0) &&& 63 = 0 by decide, show (64 : UInt64) - 0 = 64 by decide]
+    apply UInt64.toNat.inj; simp [UInt64.toNat_or, UInt64.toNat_shiftLeft]
+  · rw [u64_and63_of_lt (by have := (enc (.bits 64) vb).toNat_lt; u64_omega)]
 
 private theorem evalRori64_rotl64 (va vb : BitVec 64) (hpos : 0 < vb.toNat % 64) :
     evalRori64 (UInt8.ofNat (64 - vb.toNat % 64)) (encVal (t := .bits 64) va) =
       rotlWord 64 (enc (.bits 64) va) (enc (.bits 64) vb) := by
-  rw [← evalRol64_eq_rotlWord64 va vb]
-  dsimp only [evalRori64, evalRol64]
+  rw [← evalRol64_eq_rotlWord64 va vb]; dsimp only [evalRori64, evalRol64]
   have hbm : vb.toNat % 64 < 64 := Nat.mod_lt _ (by decide)
   have hsh : encVal (t := .bits 64) vb &&& 63 = UInt64.ofNat (vb.toNat % 64) := by
-    rw [u64_and63_eq_mod64]
-    apply UInt64.toNat.inj
-    rw [UInt64.toNat_mod, encVal_bits_toNat (Nat.le_refl 64),
-      show (64 : UInt64).toNat = 64 by decide, UInt64.toNat_ofNat',
-      Nat.mod_eq_of_lt (by omega : vb.toNat % 64 < 2 ^ 64)]
+    rw [u64_and63_eq_mod64, ← u8_ofNat_toUInt64 (by omega),
+      u8_mod_toUInt64 (by decide) (Nat.le_refl 64) vb]; rfl
   have h1 : (UInt8.ofNat (64 - vb.toNat % 64) &&& 63).toUInt64 =
       UInt64.ofNat (64 - vb.toNat % 64) := u8_and63_ofNat_toUInt64 (by omega)
-  have hlt1 : 64 - vb.toNat % 64 < 2 ^ 64 := by omega
-  have hlt2 : vb.toNat % 64 < 2 ^ 64 := by omega
   have h2 : (64 - UInt64.ofNat (64 - vb.toNat % 64)) &&& 63 = UInt64.ofNat (vb.toNat % 64) := by
-    have hsub : 64 - UInt64.ofNat (64 - vb.toNat % 64) = UInt64.ofNat (vb.toNat % 64) := by
-      apply UInt64.toNat.inj
-      rw [UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', show (64 : UInt64).toNat = 64 by decide,
-          Nat.mod_eq_of_lt hlt1]; omega),
-        show (64 : UInt64).toNat = 64 by decide, UInt64.toNat_ofNat', UInt64.toNat_ofNat',
-        Nat.mod_eq_of_lt hlt1, Nat.mod_eq_of_lt hlt2]
-      omega
-    rw [hsub]
-    exact u64_and63_of_lt (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt2]; omega)
+    u64_omega
   have h3 : (64 - UInt64.ofNat (vb.toNat % 64)) &&& 63 = UInt64.ofNat (64 - vb.toNat % 64) := by
-    have hsub : 64 - UInt64.ofNat (vb.toNat % 64) = UInt64.ofNat (64 - vb.toNat % 64) := by
-      apply UInt64.toNat.inj
-      rw [UInt64.toNat_sub_of_le _ _ (by
-        rw [UInt64.le_iff_toNat_le, UInt64.toNat_ofNat', show (64 : UInt64).toNat = 64 by decide,
-          Nat.mod_eq_of_lt hlt2]; omega),
-        show (64 : UInt64).toNat = 64 by decide, UInt64.toNat_ofNat', UInt64.toNat_ofNat',
-        Nat.mod_eq_of_lt hlt2, Nat.mod_eq_of_lt hlt1]
-    rw [hsub]
-    exact u64_and63_of_lt (by rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt hlt1]; omega)
+    u64_omega
   rw [h1, h2, hsh, h3, UInt64.or_comm]
 
 private theorem evalRori64_rotr64 (va vb : BitVec 64) :
     evalRori64 (UInt8.ofNat (vb.toNat % 64)) (encVal (t := .bits 64) va) =
       rotrWord 64 (enc (.bits 64) va) (enc (.bits 64) vb) := by
-  rw [← evalRor64_eq_rotrWord64 va vb]
-  dsimp only [evalRori64, evalRor64]
+  rw [← evalRor64_eq_rotrWord64 va vb]; dsimp only [evalRori64, evalRor64]
   have hbm : vb.toNat % 64 < 64 := Nat.mod_lt _ (by decide)
   have h1 : (UInt8.ofNat (vb.toNat % 64) &&& 63).toUInt64 =
       encVal (t := .bits 64) vb &&& 63 := by
-    rw [u8_and63_ofNat_toUInt64 hbm, u64_and63_eq_mod64]
-    apply UInt64.toNat.inj
-    rw [UInt64.toNat_ofNat', UInt64.toNat_mod, encVal_bits_toNat (Nat.le_refl 64),
-      show (64 : UInt64).toNat = 64 by decide, Nat.mod_eq_of_lt (by omega)]
+    rw [u8_and63_ofNat_toUInt64 hbm, u64_and63_eq_mod64,
+      ← u8_ofNat_toUInt64 (by omega), u8_mod_toUInt64 (by decide) (Nat.le_refl 64) vb]; rfl
   rw [h1]
 
 /-! ## `ctz64 (x ||| (1 <<< n)) = evalCtz n x` -/
@@ -429,7 +373,7 @@ private theorem ctz64_or_pow2_eq_evalCtz {n : Nat} (hn0 : 0 < n) (hn : n < 64) (
 
 /-! ## Shift Cases (`shl`, `lshr`, `ashr`) -/
 
-private theorem emitOp_shift_shl {R : RB64.Prog} {info : RB64.FnInfo}
+public theorem emitOp_shl_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (a b : Arg K t) (r : Tup Val [t])
@@ -676,7 +620,7 @@ private theorem emitOp_shift_shl {R : RB64.Prog} {info : RB64.FnInfo}
               hpres6⟩
   | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
 
-private theorem emitOp_shift_lshr {R : RB64.Prog} {info : RB64.FnInfo}
+public theorem emitOp_lshr_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (a b : Arg K t) (r : Tup Val [t])
@@ -893,7 +837,7 @@ private theorem emitOp_shift_lshr {R : RB64.Prog} {info : RB64.FnInfo}
               hpres5⟩
   | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
 
-private theorem emitOp_shift_ashr {R : RB64.Prog} {info : RB64.FnInfo}
+public theorem emitOp_ashr_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (a b : Arg K t) (r : Tup Val [t])
@@ -1126,20 +1070,7 @@ private theorem emitOp_shift_ashr {R : RB64.Prog} {info : RB64.FnInfo}
             have hsum_lt : (64 - n) + c.toNat % n < 64 := by
               have := Nat.mod_lt c.toNat hpos; omega
             have hsh_add : ((sh + amt) &&& 63).toUInt64 = sh.toUInt64 + amt.toUInt64 := by
-              apply UInt64.toNat.inj
-              rw [UInt8.toNat_toUInt64, UInt8.toNat_and, UInt8.toNat_add,
-                UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                Nat.mod_eq_of_lt (by omega : 64 - n < 2 ^ 8),
-                Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                Nat.mod_eq_of_lt (by omega : 64 - n + c.toNat % n < 2 ^ 8),
-                show (63 : UInt8).toNat = 2 ^ 6 - 1 by decide,
-                Nat.and_two_pow_sub_one_eq_mod,
-                  Nat.mod_eq_of_lt (by omega : 64 - n + c.toNat % n < 2 ^ 6),
-                UInt64.toNat_add, UInt8.toNat_toUInt64, UInt8.toNat_toUInt64,
-                UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                Nat.mod_eq_of_lt (by omega : 64 - n < 2 ^ 8),
-                Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                Nat.mod_eq_of_lt (by omega : 64 - n + c.toNat % n < 2 ^ 64)]
+              dsimp only [sh, amt]; u64_omega
             let v2 := evalSrai64 (sh + amt) v1
             let f3 := AVM.frameSet f2 (UInt16.ofNat vs.length) v2
             let s3 : AVM.State := { s2 with pc := s2.pc + 1, frame := f3 }
@@ -1622,7 +1553,7 @@ private theorem reachIn_rot_sub64_var {R : RB64.Prog} {info : RB64.FnInfo}
       (by omega) (by omega) hpres9 vr hv9,
     hpres9⟩
 
-private theorem emitOp_shift_rotl {R : RB64.Prog} {info : RB64.FnInfo}
+public theorem emitOp_rotl_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (a b : Arg K t) (r : Tup Val [t])
@@ -1791,16 +1722,7 @@ private theorem emitOp_shift_rotl {R : RB64.Prog} {info : RB64.FnInfo}
               rw [← h0]; dsimp only [evalRotlI]
               have hlt : c.toNat % n < n := Nat.mod_lt _ hpos
               have hsub : (UInt8.ofNat n - UInt8.ofNat (c.toNat % n)).toUInt64 =
-                  UInt64.ofNat (n - c.toNat % n) := by
-                apply UInt64.toNat.inj
-                rw [UInt8.toNat_toUInt64, UInt8.toNat_sub_of_le _ _ (by
-                  rw [UInt8.le_iff_toNat_le, UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                    Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                    Nat.mod_eq_of_lt (by omega : n < 2 ^ 8)]; omega),
-                  UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                  Nat.mod_eq_of_lt (by omega : n < 2 ^ 8),
-                  Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                  UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n - c.toNat % n < 2 ^ 64)]
+                  UInt64.ofNat (n - c.toNat % n) := by u64_omega
               rw [u8_ofNat_toUInt64 (by omega), hsub, encVal_eq_enc]
             exact reachIn_rot_sub64_imm h65 s vs hpos (by omega) a va vr (c.toNat % n)
               (Nat.pos_of_ne_zero hamt) (Nat.mod_lt _ hpos) true hres hcode hrel hreq hlen ha
@@ -1817,7 +1739,7 @@ private theorem emitOp_shift_rotl {R : RB64.Prog} {info : RB64.FnInfo}
             hres hcode hrel hreq hlen ha hb
   | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
 
-private theorem emitOp_shift_rotr {R : RB64.Prog} {info : RB64.FnInfo}
+public theorem emitOp_rotr_sound {R : RB64.Prog} {info : RB64.FnInfo}
     (h65 : info.numSlots.toNat < 65536)
     (s : AVM.State) (vs : List ((t : Ty) × Val t))
     {t : Ty} (a b : Arg K t) (r : Tup Val [t])
@@ -1986,16 +1908,7 @@ private theorem emitOp_shift_rotr {R : RB64.Prog} {info : RB64.FnInfo}
               rw [← h0]; dsimp only [evalRotrI]
               have hlt : c.toNat % n < n := Nat.mod_lt _ hpos
               have hsub : (UInt8.ofNat n - UInt8.ofNat (c.toNat % n)).toUInt64 =
-                  UInt64.ofNat (n - c.toNat % n) := by
-                apply UInt64.toNat.inj
-                rw [UInt8.toNat_toUInt64, UInt8.toNat_sub_of_le _ _ (by
-                  rw [UInt8.le_iff_toNat_le, UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                    Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                    Nat.mod_eq_of_lt (by omega : n < 2 ^ 8)]; omega),
-                  UInt8.toNat_ofNat', UInt8.toNat_ofNat',
-                  Nat.mod_eq_of_lt (by omega : n < 2 ^ 8),
-                  Nat.mod_eq_of_lt (by omega : c.toNat % n < 2 ^ 8),
-                  UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : n - c.toNat % n < 2 ^ 64)]
+                  UInt64.ofNat (n - c.toNat % n) := by u64_omega
               rw [u8_ofNat_toUInt64 (by omega), hsub, encVal_eq_enc]
             exact reachIn_rot_sub64_imm h65 s vs hpos (by omega) a va vr (c.toNat % n)
               (Nat.pos_of_ne_zero hamt) (Nat.mod_lt _ hpos) false hres hcode hrel hreq hlen ha
@@ -2012,234 +1925,215 @@ private theorem emitOp_shift_rotr {R : RB64.Prog} {info : RB64.FnInfo}
             hres hcode hrel hreq hlen ha hb
   | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
 
-/-! ## Public Shift & Bit-Count Dispatchers -/
+/-! ## Per-Opcode Bit-Count Soundness (`bswap`, `clz`, `ctz`, `popcnt`) -/
 
-theorem emitOp_shift_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSlots.toNat < 65536)
-    (s : AVM.State) (vs : List ((t : Ty) × Val t))
-    {as rs : List Ty} (c : OpCode as rs) (args : Tup (Arg K) as) (r : Tup Val rs)
-    (hsup : opRB64Supported c = true)
-    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨c,
-      args⟩))
-    (hrel : EnvRel vs s.frame)
-    (hreq : QbeToRB64.opReqSlots vs.length ⟨c, args⟩ ≤ info.numSlots.toNat)
-    (hlen : s.frame.length = info.numSlots.toNat)
-    (heval : evalOp vs ⟨c, args⟩ = some r)
-    (hc : match c with | .shl _ | .lshr _ | .ashr _ | .rotl _ | .rotr _ => True | _ => False) :
-    ∃ frame',
-      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨c, args⟩).length s
-        { s with
-          pc := s.pc + (QbeToRB64.emitOp vs.length ⟨c, args⟩).length
-          frame := frame' } ∧
-      frame'.length = info.numSlots.toNat ∧
-      vs.length + rs.length ≤ info.numSlots.toNat ∧
-      EnvRel (pushTup r vs) frame' ∧
-      (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
-  cases c with
-  | shl _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact emitOp_shift_shl h65 s vs a b r hsup hcode hrel hreq hlen heval
-  | lshr _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact emitOp_shift_lshr h65 s vs a b r hsup hcode hrel hreq hlen heval
-  | ashr _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact emitOp_shift_ashr h65 s vs a b r hsup hcode hrel hreq hlen heval
-  | rotl _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact emitOp_shift_rotl h65 s vs a b r hsup hcode hrel hreq hlen heval
-  | rotr _ =>
-    rcases args with ⟨a, b, ⟨⟩⟩
-    exact emitOp_shift_rotr h65 s vs a b r hsup hcode hrel hreq hlen heval
-  | _ => cases hc
+public section
 
-theorem emitOp_bit_sound {R : RB64.Prog} {info : RB64.FnInfo} (h65 : info.numSlots.toNat < 65536)
-    (s : AVM.State) (vs : List ((t : Ty) × Val t))
-    {as rs : List Ty} (c : OpCode as rs) (args : Tup (Arg K) as) (r : Tup Val rs)
-    (hsup : opRB64Supported c = true)
-    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨c,
-      args⟩))
+theorem emitOp_bswap_sound {R : RB64.Prog} {info : RB64.FnInfo}
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    {t : Ty} (a : Arg K t) (r : Tup Val [t]) (hsup : opRB64Supported (.bswap t) = true)
+    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨.bswap t, (a, ())⟩))
     (hrel : EnvRel vs s.frame)
-    (hreq : QbeToRB64.opReqSlots vs.length ⟨c, args⟩ ≤ info.numSlots.toNat)
+    (hreq : QbeToRB64.opReqSlots vs.length ⟨.bswap t, (a, ())⟩ ≤ info.numSlots.toNat)
     (hlen : s.frame.length = info.numSlots.toNat)
-    (heval : evalOp vs ⟨c, args⟩ = some r)
-    (hc : match c with | .bswap _ | .clz _ | .ctz _ | .popcnt _ => True | _ => False) :
+    (heval : evalOp vs ⟨.bswap t, (a, ())⟩ = some r) :
     ∃ frame',
-      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨c, args⟩).length s
-        { s with
-          pc := s.pc + (QbeToRB64.emitOp vs.length ⟨c, args⟩).length
-          frame := frame' } ∧
-      frame'.length = info.numSlots.toNat ∧
-      vs.length + rs.length ≤ info.numSlots.toNat ∧
-      EnvRel (pushTup r vs) frame' ∧
-      (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
-  rcases evalOp_unfold c args r heval with ⟨xs, hxs, hceval⟩
-  have hsim := opSim c (opRB64Supported_eq c ▸ hsup) xs r hceval
-  cases c with
-  | bswap t =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
-    cases t with
-    | bool =>
-      simp only [Ty.wordSupported, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-      have hval : encVal vr = encVal va := by rw [encVal_eq_enc, encVal_eq_enc, hsim.1]
-      exact reachIn_emitMoveArg h65 s vs a va vr hval hcode hrel hreq hlen ha
-    | bits n =>
-      rw [opReqSlots_bswap] at hreq
-      simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
-      simp only [Ty.wordSupported, hsup, decide_true, ↓reduceIte, Option.some.injEq,
-        Prod.mk.injEq] at hsim
-      let nb := 8 * (n / 8)
-      let code : List RB64.Instr :=
-        let d := UInt16.ofNat vs.length
-        if nb == 0 then [.movi d 0]
-        else if nb == 64 then QbeToRB64.emitUnary vs.length a .rev8
-        else QbeToRB64.emitUnary vs.length a
-          (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
-      change RB64.CodeSliceAt R.code s.pc code at hcode
-      change ∃ frame', RB64.ReachIn R code.length s
-        { s with pc := s.pc + code.length, frame := frame' } ∧ _
-      dsimp only [code] at hcode ⊢
-      by_cases hnb0 : nb = 0
-      · have hdiv0 : n / 8 = 0 := by omega
-        simp only [hnb0, beq_self_eq_true, ↓reduceIte] at hcode ⊢
-        have hvr : 0 = encVal vr := by
-          rw [encVal_eq_enc, ← hsim.1]; simp [bswapWord, Ty.wordWidth, hdiv0, bswapBytes]
-        exact reachIn_emitMovi h65 s vs vr 0 hvr hcode hrel hreq hlen
-      · have hnbpos : 0 < nb := Nat.pos_of_ne_zero hnb0
-        have hne0 : (nb == 0) = false := beq_false_of_ne hnb0
-        simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - nb)).toUInt64 = encVal vr := by
-          rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hnbpos hsup va]
-          exact hsim.1
-        by_cases hnb64 : nb = 64
-        · simp only [hnb64, beq_self_eq_true, ↓reduceIte] at hcode ⊢
-          rw [hnb64, show (UInt8.ofNat (64 - 64)).toUInt64 = 0 by decide,
-            UInt64.shiftRight_zero] at hx
-          exact reachIn_emitUnary h65 s vs a va vr .rev8 bswap64
-            (fun _ _ _ hg => step_of_codeAt_rev8 hg) hx hcode hrel hreq hlen ha
-        · have hne64 : (nb == 64) = false := beq_false_of_ne hnb64
-          simp only [hne64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-          exact reachIn_emitUnary h65 s vs a va vr
-            (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
-            (fun x => bswap64 x >>> (UInt8.ofNat (64 - nb)).toUInt64)
-            (fun _ _ _ hg => step_of_codeAt_bswapw hg) hx hcode hrel hreq hlen ha
-    | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
-  | clz n =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_clz] at hreq
+      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨.bswap t, (a, ())⟩).length s
+        { s with pc := s.pc + (QbeToRB64.emitOp vs.length ⟨.bswap t, (a, ())⟩).length,
+                 frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧ vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup r vs) frame' ∧ (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  rcases evalOp_unfold (.bswap t) (a, ()) r heval with ⟨⟨va, ⟨⟩⟩, hxs, hceval⟩
+  rcases r with ⟨vr, ⟨⟩⟩; have ha := evalArgs_one hxs
+  have hsim := opSim (.bswap t) (opRB64Supported_eq _ ▸ hsup) (va, ()) (vr, ()) hceval
+  dsimp only [evalWord, encWordTup] at hsim
+  dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [tyFiSupported_eq] at hsup
+  cases t with
+  | bool =>
+    simp only [Ty.wordSupported, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+    exact reachIn_emitMoveArg h65 s vs a va vr (by rw [encVal_eq_enc, encVal_eq_enc, hsim.1])
+      hcode hrel hreq hlen ha
+  | bits n =>
+    rw [opReqSlots_bswap] at hreq
+    simp only [Ty.wordSupported, decide_eq_true_eq] at hsup
+    simp only [Ty.wordSupported, hsup, decide_true, ↓reduceIte, Option.some.injEq,
+      Prod.mk.injEq] at hsim
+    let nb := 8 * (n / 8)
     let code : List RB64.Instr :=
       let d := UInt16.ofNat vs.length
-      if n == 0 then [.movi d 0]
-      else if n == 64 then QbeToRB64.emitUnary vs.length a .clz
+      if nb == 0 then [.movi d 0]
+      else if nb == 64 then QbeToRB64.emitUnary vs.length a .rev8
       else QbeToRB64.emitUnary vs.length a
+        (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
+    change RB64.CodeSliceAt R.code s.pc code at hcode
+    change ∃ frame', RB64.ReachIn R code.length s
+      { s with pc := s.pc + code.length, frame := frame' } ∧ _
+    dsimp only [code] at hcode ⊢
+    by_cases hnb0 : nb = 0
+    · have hdiv0 : n / 8 = 0 := by omega
+      simp only [hnb0, beq_self_eq_true, ↓reduceIte] at hcode ⊢
+      have hvr : 0 = encVal vr := by
+        rw [encVal_eq_enc, ← hsim.1]; simp [bswapWord, Ty.wordWidth, hdiv0, bswapBytes]
+      exact reachIn_emitMovi h65 s vs vr 0 hvr hcode hrel hreq hlen
+    · have hnbpos : 0 < nb := Nat.pos_of_ne_zero hnb0
+      simp only [beq_false_of_ne hnb0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      have hx : bswap64 (encVal va) >>> (UInt8.ofNat (64 - nb)).toUInt64 = encVal vr := by
+        rw [encVal_eq_enc, encVal_eq_enc, bswap64_shr_eq_bswapWord hnbpos hsup va]; exact hsim.1
+      by_cases hnb64 : nb = 64
+      · simp only [hnb64, beq_self_eq_true, ↓reduceIte] at hcode ⊢
+        rw [hnb64, show (UInt8.ofNat (64 - 64)).toUInt64 = 0 by decide,
+          UInt64.shiftRight_zero] at hx
+        exact reachIn_emitUnary h65 s vs a va vr .rev8 bswap64
+          (fun _ _ _ hg => step_of_codeAt_rev8 hg) hx hcode hrel hreq hlen ha
+      · simp only [beq_false_of_ne hnb64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+        exact reachIn_emitUnary h65 s vs a va vr
+          (fun dst sa => .opt (.bswapw dst sa (UInt8.ofNat (64 - nb))))
+          (fun x => bswap64 x >>> (UInt8.ofNat (64 - nb)).toUInt64)
+          (fun _ _ _ hg => step_of_codeAt_bswapw hg) hx hcode hrel hreq hlen ha
+  | float _ | pair _ _ => simp [Ty.wordSupported] at hsup
+
+theorem emitOp_clz_sound {R : RB64.Prog} {info : RB64.FnInfo}
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    (n : Nat) (a : Arg K (.bits n)) (r : Tup Val [.bits n])
+    (hsup : opRB64Supported (.clz n) = true)
+    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨.clz n, (a, ())⟩))
+    (hrel : EnvRel vs s.frame)
+    (hreq : QbeToRB64.opReqSlots vs.length ⟨.clz n, (a, ())⟩ ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat)
+    (heval : evalOp vs ⟨.clz n, (a, ())⟩ = some r) :
+    ∃ frame',
+      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨.clz n, (a, ())⟩).length s
+        { s with pc := s.pc + (QbeToRB64.emitOp vs.length ⟨.clz n, (a, ())⟩).length,
+                 frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧ vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup r vs) frame' ∧ (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  rcases evalOp_unfold (.clz n) (a, ()) r heval with ⟨⟨va, ⟨⟩⟩, hxs, hceval⟩
+  rcases r with ⟨vr, ⟨⟩⟩; have ha := evalArgs_one hxs
+  have hsim := opSim (.clz n) (opRB64Supported_eq _ ▸ hsup) (va, ()) (vr, ()) hceval
+  dsimp only [evalWord, encWordTup] at hsim
+  dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
+  simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+  rw [opReqSlots_clz] at hreq
+  let code : List RB64.Instr :=
+    let d := UInt16.ofNat vs.length
+    if n == 0 then [.movi d 0]
+    else if n == 64 then QbeToRB64.emitUnary vs.length a .clz
+    else QbeToRB64.emitUnary vs.length a
+      (fun dst sa => .opt (.clzw dst sa (UInt8.ofNat (64 - n))))
+  change RB64.CodeSliceAt R.code s.pc code at hcode
+  change ∃ frame', RB64.ReachIn R code.length s
+    { s with pc := s.pc + code.length, frame := frame' } ∧ _
+  dsimp only [code] at hcode ⊢
+  by_cases hn0 : n = 0
+  · subst hn0; simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+    exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+  · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
+    simp only [beq_false_of_ne hn0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+    have hx : clz64 (encVal va) - (UInt8.ofNat (64 - n)).toUInt64 = encVal vr := by
+      rw [encVal_eq_enc, encVal_eq_enc, clz64_sub_eq_clzAux hpos hsup va]; exact hsim.1
+    by_cases hn64 : n = 64
+    · subst hn64; simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+      rw [show (UInt8.ofNat 0).toUInt64 = 0 by decide, UInt64.sub_zero] at hx
+      exact reachIn_emitUnary h65 s vs a va vr .clz clz64
+        (fun _ _ _ hg => step_of_codeAt_clz hg) hx hcode hrel hreq hlen ha
+    · simp only [beq_false_of_ne hn64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      exact reachIn_emitUnary h65 s vs a va vr
         (fun dst sa => .opt (.clzw dst sa (UInt8.ofNat (64 - n))))
-    change RB64.CodeSliceAt R.code s.pc code at hcode
-    change ∃ frame', RB64.ReachIn R code.length s
-      { s with pc := s.pc + code.length, frame := frame' } ∧ _
-    dsimp only [code] at hcode ⊢
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      have hx : clz64 (encVal va) - (UInt8.ofNat (64 - n)).toUInt64 = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, clz64_sub_eq_clzAux hpos hsup va]; exact hsim.1
-      by_cases hn64 : n = 64
-      · subst hn64
-        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-        rw [show (UInt8.ofNat 0).toUInt64 = 0 by decide, UInt64.sub_zero] at hx
-        exact reachIn_emitUnary h65 s vs a va vr .clz clz64
-          (fun _ _ _ hg => step_of_codeAt_clz hg) hx hcode hrel hreq hlen ha
-      · have hne64 : (n == 64) = false := beq_false_of_ne hn64
-        simp only [hne64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        exact reachIn_emitUnary h65 s vs a va vr
-          (fun dst sa => .opt (.clzw dst sa (UInt8.ofNat (64 - n))))
-          (fun x => clz64 x - (UInt8.ofNat (64 - n)).toUInt64)
-          (fun _ _ _ hg => step_of_codeAt_clzw hg) hx hcode hrel hreq hlen ha
-  | ctz n =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_ctz] at hreq
-    let code : List RB64.Instr :=
-      let d := UInt16.ofNat vs.length
-      if n == 0 then [.movi d 0]
-      else if n == 64 then QbeToRB64.emitUnary vs.length a .ctz
-      else QbeToRB64.emitUnary vs.length a (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
-    change RB64.CodeSliceAt R.code s.pc code at hcode
-    change ∃ frame', RB64.ReachIn R code.length s
-      { s with pc := s.pc + code.length, frame := frame' } ∧ _
-    dsimp only [code] at hcode ⊢
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      have hx : evalCtz (UInt8.ofNat n) (enc (.bits n) va) = encVal vr := by
-        rw [encVal_eq_enc, evalCtz_eq_ctzAux hpos hsup va]; exact hsim.1
-      by_cases hn64 : n = 64
-      · subst hn64
-        simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-        have hx64 : ctz64 (encVal va) = encVal vr := by
-          rw [← hx, encVal_eq_enc]; dsimp only [evalCtz]
-          rw [show (UInt8.ofNat 64).toUInt64 = (64 : UInt64) by decide]
-          have hle : ¬ (ctz64 (enc (.bits 64) va) > (64 : UInt64)) := by
-            have h64 := ctz64_le_64 (enc (.bits 64) va)
-            rw [show (ctz64 (enc (.bits 64) va) > (64 : UInt64)) =
-              ((64 : UInt64).toNat < (ctz64 (enc (.bits 64) va)).toNat) from rfl,
-              show (64 : UInt64).toNat = 64 by decide]
-            omega
-          simp [hle]
-        exact reachIn_emitUnary h65 s vs a va vr .ctz ctz64
-          (fun _ _ _ hg => step_of_codeAt_ctz hg) hx64 hcode hrel hreq hlen ha
-      · have hne64 : (n == 64) = false := beq_false_of_ne hn64
-        simp only [hne64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-        exact reachIn_emitUnary h65 s vs a va vr
-          (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
-          (evalCtz (UInt8.ofNat n))
-          (fun _ _ _ hg => step_of_codeAt_ctzw hg)
-          (by rw [encVal_eq_enc]; exact hx) hcode hrel hreq hlen ha
-  | popcnt n =>
-    clear hc
-    rcases args with ⟨a, ⟨⟩⟩; rcases xs with ⟨va, ⟨⟩⟩; rcases r with ⟨vr, ⟨⟩⟩
-    have ha := evalArgs_one hxs
-    dsimp only [evalWord, encWordTup] at hsim
-    dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
-    simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
-    rw [opReqSlots_popcnt] at hreq
-    let code : List RB64.Instr :=
-      if n == 0 then [.movi (UInt16.ofNat vs.length) 0]
-      else QbeToRB64.emitUnary vs.length a .cpop
-    change RB64.CodeSliceAt R.code s.pc code at hcode
-    change ∃ frame', RB64.ReachIn R code.length s
-      { s with pc := s.pc + code.length, frame := frame' } ∧ _
-    dsimp only [code] at hcode ⊢
-    by_cases hn0 : n = 0
-    · subst hn0
-      simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
-      exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
-    · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
-      have hne0 : (n == 0) = false := beq_false_of_ne hn0
-      simp only [hne0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
-      have hx : popcnt64 (encVal va) = encVal vr := by
-        rw [encVal_eq_enc, encVal_eq_enc, popcnt64_eq_popcntAux hpos hsup va]; exact hsim.1
-      exact reachIn_emitUnary h65 s vs a va vr .cpop popcnt64
-        (fun _ _ _ hg => step_of_codeAt_cpop hg) hx hcode hrel hreq hlen ha
-  | _ => cases hc
+        (fun x => clz64 x - (UInt8.ofNat (64 - n)).toUInt64)
+        (fun _ _ _ hg => step_of_codeAt_clzw hg) hx hcode hrel hreq hlen ha
+
+theorem emitOp_ctz_sound {R : RB64.Prog} {info : RB64.FnInfo}
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    (n : Nat) (a : Arg K (.bits n)) (r : Tup Val [.bits n])
+    (hsup : opRB64Supported (.ctz n) = true)
+    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨.ctz n, (a, ())⟩))
+    (hrel : EnvRel vs s.frame)
+    (hreq : QbeToRB64.opReqSlots vs.length ⟨.ctz n, (a, ())⟩ ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat)
+    (heval : evalOp vs ⟨.ctz n, (a, ())⟩ = some r) :
+    ∃ frame',
+      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨.ctz n, (a, ())⟩).length s
+        { s with pc := s.pc + (QbeToRB64.emitOp vs.length ⟨.ctz n, (a, ())⟩).length,
+                 frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧ vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup r vs) frame' ∧ (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  rcases evalOp_unfold (.ctz n) (a, ()) r heval with ⟨⟨va, ⟨⟩⟩, hxs, hceval⟩
+  rcases r with ⟨vr, ⟨⟩⟩; have ha := evalArgs_one hxs
+  have hsim := opSim (.ctz n) (opRB64Supported_eq _ ▸ hsup) (va, ()) (vr, ()) hceval
+  dsimp only [evalWord, encWordTup] at hsim
+  dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
+  simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+  rw [opReqSlots_ctz] at hreq
+  let code : List RB64.Instr :=
+    let d := UInt16.ofNat vs.length
+    if n == 0 then [.movi d 0]
+    else if n == 64 then QbeToRB64.emitUnary vs.length a .ctz
+    else QbeToRB64.emitUnary vs.length a (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
+  change RB64.CodeSliceAt R.code s.pc code at hcode
+  change ∃ frame', RB64.ReachIn R code.length s
+    { s with pc := s.pc + code.length, frame := frame' } ∧ _
+  dsimp only [code] at hcode ⊢
+  by_cases hn0 : n = 0
+  · subst hn0; simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+    exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+  · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
+    simp only [beq_false_of_ne hn0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+    have hx : evalCtz (UInt8.ofNat n) (enc (.bits n) va) = encVal vr := by
+      rw [encVal_eq_enc, evalCtz_eq_ctzAux hpos hsup va]; exact hsim.1
+    by_cases hn64 : n = 64
+    · subst hn64; simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+      have hx64 : ctz64 (encVal va) = encVal vr := by
+        rw [← hx, encVal_eq_enc]; dsimp only [evalCtz]
+        rw [show (UInt8.ofNat 64).toUInt64 = (64 : UInt64) by decide]
+        have hle : ¬ (ctz64 (enc (.bits 64) va) > (64 : UInt64)) := by
+          have := ctz64_le_64 (enc (.bits 64) va); u64_omega
+        simp [hle]
+      exact reachIn_emitUnary h65 s vs a va vr .ctz ctz64
+        (fun _ _ _ hg => step_of_codeAt_ctz hg) hx64 hcode hrel hreq hlen ha
+    · simp only [beq_false_of_ne hn64, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+      exact reachIn_emitUnary h65 s vs a va vr
+        (fun dst sa => .opt (.ctzw dst sa (UInt8.ofNat n)))
+        (evalCtz (UInt8.ofNat n)) (fun _ _ _ hg => step_of_codeAt_ctzw hg)
+        (by rw [encVal_eq_enc]; exact hx) hcode hrel hreq hlen ha
+
+theorem emitOp_popcnt_sound {R : RB64.Prog} {info : RB64.FnInfo}
+    (h65 : info.numSlots.toNat < 65536) (s : AVM.State) (vs : List ((t : Ty) × Val t))
+    (n : Nat) (a : Arg K (.bits n)) (r : Tup Val [.bits n])
+    (hsup : opRB64Supported (.popcnt n) = true)
+    (hcode : RB64.CodeSliceAt R.code s.pc (QbeToRB64.emitOp vs.length ⟨.popcnt n, (a, ())⟩))
+    (hrel : EnvRel vs s.frame)
+    (hreq : QbeToRB64.opReqSlots vs.length ⟨.popcnt n, (a, ())⟩ ≤ info.numSlots.toNat)
+    (hlen : s.frame.length = info.numSlots.toNat)
+    (heval : evalOp vs ⟨.popcnt n, (a, ())⟩ = some r) :
+    ∃ frame',
+      RB64.ReachIn R (QbeToRB64.emitOp vs.length ⟨.popcnt n, (a, ())⟩).length s
+        { s with pc := s.pc + (QbeToRB64.emitOp vs.length ⟨.popcnt n, (a, ())⟩).length,
+                 frame := frame' } ∧
+      frame'.length = info.numSlots.toNat ∧ vs.length + 1 ≤ info.numSlots.toNat ∧
+      EnvRel (pushTup r vs) frame' ∧ (∀ k, k < vs.length → frame'[k]? = s.frame[k]?) := by
+  rcases evalOp_unfold (.popcnt n) (a, ()) r heval with ⟨⟨va, ⟨⟩⟩, hxs, hceval⟩
+  rcases r with ⟨vr, ⟨⟩⟩; have ha := evalArgs_one hxs
+  have hsim := opSim (.popcnt n) (opRB64Supported_eq _ ▸ hsup) (va, ()) (vr, ()) hceval
+  dsimp only [evalWord, encWordTup] at hsim
+  dsimp only [opRB64Supported, opCodeFiSupported] at hsup; simp only [decide_eq_true_eq] at hsup
+  simp only [hsup, ↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hsim
+  rw [opReqSlots_popcnt] at hreq
+  let code : List RB64.Instr :=
+    if n == 0 then [.movi (UInt16.ofNat vs.length) 0] else QbeToRB64.emitUnary vs.length a .cpop
+  change RB64.CodeSliceAt R.code s.pc code at hcode
+  change ∃ frame', RB64.ReachIn R code.length s
+    { s with pc := s.pc + code.length, frame := frame' } ∧ _
+  dsimp only [code] at hcode ⊢
+  by_cases hn0 : n = 0
+  · subst hn0; simp only [beq_self_eq_true, ↓reduceIte] at hcode ⊢
+    exact reachIn_emitMovi h65 s vs vr 0 (bv0_encVal_eq_zero vr).symm hcode hrel hreq hlen
+  · have hpos : 0 < n := Nat.pos_of_ne_zero hn0
+    simp only [beq_false_of_ne hn0, Bool.false_eq_true, ↓reduceIte] at hcode ⊢
+    have hx : popcnt64 (encVal va) = encVal vr := by
+      rw [encVal_eq_enc, encVal_eq_enc, popcnt64_eq_popcntAux hpos hsup va]; exact hsim.1
+    exact reachIn_emitUnary h65 s vs a va vr .cpop popcnt64
+      (fun _ _ _ hg => step_of_codeAt_cpop hg) hx hcode hrel hreq hlen ha
+
+end
 
 end LeanQbe.T.FastInterp.RB64

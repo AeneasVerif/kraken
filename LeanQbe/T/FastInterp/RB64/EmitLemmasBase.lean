@@ -9,6 +9,7 @@ public import LeanQbe.T.FastInterp.RB64.SemLemmas
 import LeanQbe.T.FastInterp.WordLemmas
 import LeanQbe.T.FastInterp.WordDescrLemmas
 import LeanQbe.T.FastInterp.AVMFrameLemmas
+import LeanQbe.T.FastInterp.RB64.CompileLemmasCode
 
 /-!
 # Shared Combinators for `QbeToRB64` Emission Soundness (`EmitLemmasBase`)
@@ -24,6 +25,9 @@ Provides foundational `<= std3` helpers shared across
 -/
 
 set_option autoImplicit false
+set_option genSizeOf false
+set_option genSizeOfSpec false
+set_option genInjectivity false
 
 public section
 
@@ -99,53 +103,46 @@ theorem opRB64Supported_eq {as rs : List Ty} (c : OpCode as rs) :
     opRB64Supported c = c.wordSupported :=
   opCodeFiSupported_eq c
 
+theorem nat_and_31 (n : Nat) : n &&& 31 = n % 32 := Nat.and_two_pow_sub_one_eq_mod n 5
+theorem nat_and_63 (n : Nat) : n &&& 63 = n % 64 := Nat.and_two_pow_sub_one_eq_mod n 6
+theorem nat_and_255 (n : Nat) : n &&& 255 = n % 256 := Nat.and_two_pow_sub_one_eq_mod n 8
+theorem nat_and_65535 (n : Nat) : n &&& 65535 = n % 65536 := Nat.and_two_pow_sub_one_eq_mod n 16
+theorem nat_and_u32 (n : Nat) : n &&& 4294967295 = n % 4294967296 :=
+  Nat.and_two_pow_sub_one_eq_mod n 32
+theorem nat_and_u64 (n : Nat) : n &&& 18446744073709551615 = n % 18446744073709551616 :=
+  Nat.and_two_pow_sub_one_eq_mod n 64
+
+/-- Shared `UInt64`/`UInt8` bitmask, shift, and modular-arithmetic tactic lowering word goals
+to `bv_omega`. -/
+macro "u64_omega" : tactic => `(tactic| (
+  try simp only [← UInt64.toNat_inj, UInt64.lt_iff_toNat_lt, UInt64.le_iff_toNat_le,
+    gt_iff_lt, ge_iff_le, RB64.mask32, RB64.mask64, Nat.toUInt64,
+    UInt64.toNat_add, UInt64.toNat_sub, UInt64.toNat_mod, UInt64.toNat_and,
+    UInt64.toNat_shiftLeft, UInt64.toNat_ofNat, UInt64.toNat_ofNat',
+    UInt64.toNat_zero, UInt64.toNat_one,
+    UInt8.toNat_toUInt64, UInt8.toNat_add, UInt8.toNat_sub, UInt8.toNat_and,
+    UInt8.toNat_ofNat, UInt8.toNat_ofNat', Nat.reduceMod, Nat.reducePow,
+    Nat.shiftLeft_eq, nat_and_31, nat_and_63, nat_and_255, nat_and_65535,
+    nat_and_u32, nat_and_u64] at *
+  try bv_omega))
+
 theorem u8_ofNat_toUInt64 {k : Nat} (hk : k < 256) :
-    (UInt8.ofNat k).toUInt64 = UInt64.ofNat k := by
-  apply UInt64.toNat.inj
-  rw [UInt8.toNat_toUInt64, UInt8.toNat_ofNat', UInt64.toNat_ofNat',
-    Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+    (UInt8.ofNat k).toUInt64 = UInt64.ofNat k := by u64_omega
 
 theorem u8_and63_ofNat_toUInt64 {k : Nat} (hk : k < 64) :
-    (UInt8.ofNat k &&& 63).toUInt64 = UInt64.ofNat k := by
-  apply UInt64.toNat.inj
-  rw [UInt8.toNat_toUInt64, UInt8.toNat_and, UInt8.toNat_ofNat',
-    Nat.mod_eq_of_lt (by omega : k < 2 ^ 8),
-    show (63 : UInt8).toNat = 2 ^ 6 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega : k < 2 ^ 6),
-    UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+    (UInt8.ofNat k &&& 63).toUInt64 = UInt64.ofNat k := by u64_omega
 
 theorem u8_and31_ofNat_toUInt64 {k : Nat} (hk : k < 32) :
-    (UInt8.ofNat k &&& 31).toUInt64 = UInt64.ofNat k := by
-  apply UInt64.toNat.inj
-  rw [UInt8.toNat_toUInt64, UInt8.toNat_and, UInt8.toNat_ofNat',
-    Nat.mod_eq_of_lt (by omega : k < 2 ^ 8),
-    show (31 : UInt8).toNat = 2 ^ 5 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega : k < 2 ^ 5),
-    UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)]
+    (UInt8.ofNat k &&& 31).toUInt64 = UInt64.ofNat k := by u64_omega
 
-theorem u64_and63_eq_mod64 (x : UInt64) : x &&& 63 = x % 64 := by
-  apply UInt64.toNat.inj
-  rw [UInt64.toNat_and, UInt64.toNat_mod,
-    show (63 : UInt64).toNat = 2 ^ 6 - 1 by decide,
-    show (64 : UInt64).toNat = 2 ^ 6 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
+theorem u64_and63_eq_mod64 (x : UInt64) : x &&& 63 = x % 64 := by u64_omega
 
-theorem u64_and31_eq_mod32 (x : UInt64) : x &&& 31 = x % 32 := by
-  apply UInt64.toNat.inj
-  rw [UInt64.toNat_and, UInt64.toNat_mod,
-    show (31 : UInt64).toNat = 2 ^ 5 - 1 by decide,
-    show (32 : UInt64).toNat = 2 ^ 5 by decide,
-    Nat.and_two_pow_sub_one_eq_mod]
+theorem u64_and31_eq_mod32 (x : UInt64) : x &&& 31 = x % 32 := by u64_omega
 
-theorem u64_and63_of_lt {x : UInt64} (hx : x.toNat < 64) : x &&& 63 = x := by
-  apply UInt64.toNat.inj
-  rw [UInt64.toNat_and, show (63 : UInt64).toNat = 2 ^ 6 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt (by omega : x.toNat < 2 ^ 6)]
+theorem u64_and63_of_lt {x : UInt64} (hx : x.toNat < 64) : x &&& 63 = x := by u64_omega
 
 theorem u64_and_mask64 (x : UInt64) : x &&& RB64.mask64 = x := by
-  have hm : RB64.mask64 = FastInterp.mask64 64 := by decide
-  rw [hm]
-  exact and_mask64_eq_of_lt (Nat.le_refl 64) x.toNat_lt_size
+  have := x.toNat_lt; u64_omega
 
 theorem widthMask_64 : widthMask 64 = RB64.mask64 := by decide
 
@@ -170,30 +167,11 @@ theorem encVal_bits32_le_mask32 (v : BitVec 32) : encVal (t := .bits 32) v ≤ R
   omega
 
 theorem u64_add_neg_eq_sub (x y : UInt64) : x + (0 - y) = x - y := by
-  apply UInt64.eq_of_toBitVec_eq
-  rw [UInt64.toBitVec_add, UInt64.toBitVec_sub, UInt64.toBitVec_sub]
-  simp only [UInt64.toBitVec_zero, BitVec.zero_sub]
-  exact BitVec.sub_eq_add_neg _ _ |>.symm
+  have := x.toNat_lt; have := y.toNat_lt; u64_omega
 
 theorem u64_add_neg_mask32 (x y : UInt64) :
     (x + ((0 - y) &&& RB64.mask32)) &&& RB64.mask32 = (x - y) &&& RB64.mask32 := by
-  have h32 : RB64.mask32 = FastInterp.mask64 32 := by decide
-  rw [h32]
-  apply UInt64.toNat.inj
-  rw [and_mask64_toNat (by decide), and_mask64_toNat (by decide),
-    UInt64.toNat_add, and_mask64_toNat (by decide),
-    Nat.mod_mod_of_dvd _ ⟨2 ^ 32, by decide⟩,
-    Nat.add_mod_mod]
-  rw [UInt64.toNat_sub, UInt64.toNat_sub, UInt64.toNat_zero]
-  have hd : 2 ^ 32 ∣ 2 ^ 64 := ⟨2 ^ 32, by decide⟩
-  rw [Nat.mod_mod_of_dvd _ hd]
-  have hy := y.toNat_lt_size
-  have hx := x.toNat_lt_size
-  have hsz : UInt64.size = 2 ^ 64 := rfl
-  rw [hsz] at hx hy
-  rw [show (2 ^ 64 - y.toNat + 0) % 2 ^ 64 = (2 ^ 64 - y.toNat) % 2 ^ 64 by omega]
-  rw [← Nat.add_mod_mod, Nat.mod_mod_of_dvd _ hd, Nat.add_mod_mod]
-  rw [Nat.add_comm x.toNat (2 ^ 64 - y.toNat)]
+  have := x.toNat_lt; have := y.toNat_lt; u64_omega
 
 /-! ## 2. Frame & `EnvRel` Finalization Helpers -/
 
@@ -1561,75 +1539,69 @@ theorem reachIn_emitArgsTo {R : RB64.Prog} {vs : List ((t : Ty) × Val t)} {numS
 
 /-! ## 5. `opReqSlots` Evaluation Lemmas -/
 
-local macro "prove_opReq_bits" n:ident : tactic =>
-  `(tactic| (
-    by_cases h64 : $n = 64
-    · subst h64; rfl
-    · unfold QbeToRB64.opReqSlots QbeToRB64.opReqSlots.match_1
-      dsimp only [QbeToRB64.emitOp._sparseCasesOn_6, QbeToRB64.opReqSlots._sparseCasesOn_1]
-      rw [dite_eq_right (fun h => absurd h h64)]
-      try rfl))
-
 theorem opReqSlots_copy (depth : Nat) {t : Ty} (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.copy t, (a, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_declassify (depth : Nat) {t : Ty} (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.declassify t, (a, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_add (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.add t, (a, b, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_sub (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.sub t, (a, b, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_mul (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.mul t, (a, b, ())⟩ = depth + 2 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_neg (depth : Nat) {t : Ty} (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.neg t, (a, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_and (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.and t, (a, b, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_or (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.or t, (a, b, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_xor (depth : Nat) {t : Ty} (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.xor t, (a, b, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_not (depth : Nat) {t : Ty} (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.not t, (a, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_shl_bool (depth : Nat) (a b : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.shl .bool, (a, b, ())⟩ = depth + 1 := rfl
 
 theorem opReqSlots_shl_bits (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.shl (.bits n), (a, b, ())⟩ =
-      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by prove_opReq_bits n
+      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_lshr_bool (depth : Nat) (a b : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.lshr .bool, (a, b, ())⟩ = depth + 1 := rfl
 
 theorem opReqSlots_lshr_bits (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.lshr (.bits n), (a, b, ())⟩ =
-      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by prove_opReq_bits n
+      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_ashr_bool (depth : Nat) (a b : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.ashr .bool, (a, b, ())⟩ = depth + 1 := rfl
 
 theorem opReqSlots_ashr_bits (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.ashr (.bits n), (a, b, ())⟩ =
-      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by prove_opReq_bits n
+      if n == 0 || n == 32 || n == 64 then depth + 1 else depth + 3 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_rotl_bool (depth : Nat) (a b : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.rotl .bool, (a, b, ())⟩ = depth + 1 := rfl
@@ -1637,7 +1609,7 @@ theorem opReqSlots_rotl_bool (depth : Nat) (a b : Arg K .bool) :
 theorem opReqSlots_rotl_bits (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.rotl (.bits n), (a, b, ())⟩ =
       if n == 0 then depth + 1 else if n == 64 then depth + 2 else depth + 6 := by
-  prove_opReq_bits n
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_rotr_bool (depth : Nat) (a b : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.rotr .bool, (a, b, ())⟩ = depth + 1 := rfl
@@ -1645,82 +1617,96 @@ theorem opReqSlots_rotr_bool (depth : Nat) (a b : Arg K .bool) :
 theorem opReqSlots_rotr_bits (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.rotr (.bits n), (a, b, ())⟩ =
       if n == 0 then depth + 1 else if n == 64 then depth + 2 else depth + 6 := by
-  prove_opReq_bits n
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_bswap (depth n : Nat) (a : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.bswap (.bits n), (a, ())⟩ = depth + 1 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.bswap (.bits n), (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_clz (depth n : Nat) (a : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.clz n, (a, ())⟩ = depth + 1 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.clz n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_ctz (depth n : Nat) (a : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.ctz n, (a, ())⟩ = depth + 1 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.ctz n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_popcnt (depth n : Nat) (a : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.popcnt n, (a, ())⟩ = depth + 1 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.popcnt n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_cmp (depth : Nat) (o : CmpOp) {t dst : Ty}
     (hdst : dst = t.mask) (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.cmp o t dst hdst, (a, b, ())⟩ = depth + 2 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_select (depth : Nat) {t : Ty} (c : Arg K .bool) (a b : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.select t, (c, a, b, ())⟩ = depth + 3 := rfl
 
 theorem opReqSlots_zext (depth m n : Nat) (a : Arg K (.bits m)) :
-    QbeToRB64.opReqSlots depth ⟨.zext m n, (a, ())⟩ = depth + 1 := by prove_opReq_bits m
+    QbeToRB64.opReqSlots depth ⟨.zext m n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_sext (depth m n : Nat) (a : Arg K (.bits m)) :
-    QbeToRB64.opReqSlots depth ⟨.sext m n, (a, ())⟩ = depth + 1 := by prove_opReq_bits m
+    QbeToRB64.opReqSlots depth ⟨.sext m n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_trunc (depth m n : Nat) (a : Arg K (.bits m)) :
-    QbeToRB64.opReqSlots depth ⟨.trunc m n, (a, ())⟩ = depth + 1 := by prove_opReq_bits m
+    QbeToRB64.opReqSlots depth ⟨.trunc m n, (a, ())⟩ = depth + 1 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_ofBool (depth n : Nat) (c : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.ofBool n, (c, ())⟩ = depth + 1 := rfl
 
 theorem opReqSlots_bitcast (depth : Nat) {t u : Ty} (hsz : t.size = u.size) (a : Arg K t) :
     QbeToRB64.opReqSlots depth ⟨.bitcast t u hsz, (a, ())⟩ = depth + 1 := by
-  cases t with | bits n => prove_opReq_bits n | bool | float _ | pair _ _ => rfl
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_addc (depth n : Nat) (a b : Arg K (.bits n)) (c : Arg K .bool) :
     QbeToRB64.opReqSlots depth ⟨.addc n, (a, b, c, ())⟩ =
-      if n == 64 then depth + 3 else depth + 5 := by prove_opReq_bits n
+      if n == 64 then depth + 3 else depth + 5 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_subb (depth n : Nat) (a b : Arg K (.bits n)) (c : Arg K .bool) :
-    QbeToRB64.opReqSlots depth ⟨.subb n, (a, b, c, ())⟩ = depth + 3 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.subb n, (a, b, c, ())⟩ = depth + 3 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_umulw (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.umulw n, (a, b, ())⟩ =
-      if n == 0 || n == 64 then depth + 2 else depth + 5 := by prove_opReq_bits n
+      if n == 0 || n == 64 then depth + 2 else depth + 5 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_smulw (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.smulw n, (a, b, ())⟩ =
-      if n == 0 then depth + 2 else depth + 7 := by prove_opReq_bits n
+      if n == 0 then depth + 2 else depth + 7 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_udiv (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.udiv n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.udiv n, (a, b, ())⟩ = depth + 2 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_urem (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.urem n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.urem n, (a, b, ())⟩ = depth + 2 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_sdiv (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.sdiv n, (a, b, ())⟩ =
       if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
-  prove_opReq_bits n
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_srem (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.srem n, (a, b, ())⟩ =
       if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
-  prove_opReq_bits n
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_udiv0 (depth n : Nat) (a b : Arg K (.bits n)) :
-    QbeToRB64.opReqSlots depth ⟨.udiv0 n, (a, b, ())⟩ = depth + 2 := by prove_opReq_bits n
+    QbeToRB64.opReqSlots depth ⟨.udiv0 n, (a, b, ())⟩ = depth + 2 := by
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_sdiv0 (depth n : Nat) (a b : Arg K (.bits n)) :
     QbeToRB64.opReqSlots depth ⟨.sdiv0 n, (a, b, ())⟩ =
       if n == 0 || (QbeToRB64.widthOfNat? n).isSome then depth + 2 else depth + 5 := by
-  prove_opReq_bits n
+  rw [opReqSlots_eq_norm]; rfl
 
 theorem opReqSlots_prefetch (depth : Nat) (hint : PrefetchHint) (a : Arg K (.bits 64)) :
     QbeToRB64.opReqSlots depth ⟨.prefetch hint, (a, ())⟩ = depth := rfl
