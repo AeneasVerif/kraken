@@ -8,14 +8,16 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Examples.UnionFind
 import LeanQbe.T.Examples.LratBytes
 import LeanQbe.T.Examples.LratTrimProg
-import LeanQbe.T.Examples.Kissat.Plain1
+import LeanQbeTest.T.KissatSrcCorpusCommon
+import LeanQbe.T.Examples.Kissat.Src.PropSearch
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Licm
 meta import LeanQbe.T.Opt
 meta import LeanQbe.T.Flat
 meta import LeanQbe.T.Examples.LratBytesProg
 meta import LeanQbe.T.Examples.LratTrimProg
-meta import LeanQbe.T.Examples.Kissat.Plain1
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
+meta import LeanQbe.T.Examples.Kissat.Src.PropSearch
 
 /-!
 # Tests of `LeanQbe.T.Licm` (`Func.licm`)
@@ -613,7 +615,7 @@ def acyclicJoin : Func [.bool, i64, i64] [i64] := fun _ _ (c, a, b, ()) =>
 
 theorem acyclicJoin_licm_untouched : Func.licm acyclicJoin = acyclicJoin := by t_kernel_rfl
 
-/-! ## 7. Real codebase functions (`UnionFind`, `LratBytes`, `LratTrim`, `Kissat.Plain`) -/
+/-! ## 7. Real codebase functions (`UnionFind`, `LratBytes`, `LratTrim`, `Kissat.Src`) -/
 
 /-- `UnionFind.find` and `UnionFind.unionInline`: fast-path zero-regression + `Wf`. -/
 theorem uf_find_licm_untouched :
@@ -660,35 +662,39 @@ meta def funcLoopLetsM {as rs : List Ty} (f : Func as rs) : Nat :=
   let f1 := Func.licm f0
   Func.checkTFlat f1 && funcLoopLetsM f1 < funcLoopLetsM f0
 
-/-- `Kissat.Plain`: `plain_propagate` (`≥ 4`), `plain_add_clause` (`≥ 5`), and hot `plain1_fns`
-all verify `Wf`, `checkTFlat`, and strictly reduce loop `.let_` counts under `Func.licm`. -/
-theorem plain_propagate_licm_wf :
-    (Func.licm Examples.Kissat.Plain.plain_propagate_body).Wf :=
-  Func.licm_wf Examples.Kissat.Plain.plain_propagate_wf
+/-- `Kissat.Src`: `kissat_search_propagate` (`≥ 4`), `kissat_new_clause` (`≥ 5`), and hot
+`srcCorpusFns` / `PropSearch.fns` all verify `Wf`, `checkTFlat`, and strictly reduce loop `.let_`
+counts under `Func.licm`. -/
+theorem kissat_search_propagate_licm_wf :
+    (Func.licm Examples.Kissat.Src.PropSearch.kissat_search_propagate_body).Wf :=
+  Func.licm_wf Examples.Kissat.Src.PropSearch.kissat_search_propagate_wf
 
-theorem plain1_fns_licm_wf :
-    ∀ f ∈ Examples.Kissat.Plain.plain1_fns, (Fn.licm f).Wf := fun f hf =>
-  Fn.licm_wf (Examples.Kissat.Plain.plain1_fns_wf f hf)
+theorem srcCorpusFns_licm_wf :
+    ∀ f ∈ LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns, (Fn.licm f).Wf := fun f hf =>
+  Fn.licm_wf (LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns_wf f hf)
 
 #guard
-  let f0 := Func.earlyOpt Examples.Kissat.Plain.plain_propagate_body
+  let f0 := Func.earlyOpt Examples.Kissat.Src.PropSearch.kissat_search_propagate_body
   let f1 := Func.licm f0
   Func.checkTFlat f1 && funcLoopLetsM f1 + 4 ≤ funcLoopLetsM f0
 
 #guard
-  let f0 := Func.earlyOpt Examples.Kissat.Plain.plain_add_clause_body
+  let f0 := Func.earlyOpt Examples.Kissat.Src.Clause.kissat_new_clause_body
   let f1 := Func.licm f0
   Func.checkTFlat f1 && funcLoopLetsM f1 + 5 ≤ funcLoopLetsM f0
 
 #guard
-  let targets := ["plain_prop_lit", "plain_propagate", "plain_find_repl",
-    "plain_add_clause", "plain_backtrack"]
-  Examples.Kissat.Plain.plain1_fns.all fun fn =>
-    if targets.contains fn.name then
+  let targets := ["kissat_propagate_ignore_hot", "kissat_search_propagate", "kissat_new_clause",
+    "kissat_reduce_purge", "kissat_deduce_first_uip_clause"]
+  let corpus :=
+    LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns ++ Examples.Kissat.Src.PropSearch.fns
+  targets.all fun nm =>
+    match corpus.find? (·.name == nm) with
+    | none => false
+    | some fn =>
       let f0 := Func.earlyOpt fn.body
       let f1 := Func.licm f0
       Func.checkTFlat f1 && funcLoopLetsM f1 < funcLoopLetsM f0
-    else true
 
 /-! ## 8. `Fn.licm` signature preservation and `#print axioms` audit -/
 

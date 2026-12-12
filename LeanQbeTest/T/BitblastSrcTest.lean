@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.FlatInterp
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbe.T.Examples.Kissat.Src.Full
 import LeanQbe.T.Examples.Bitblast.Src.Header
 import LeanQbe.T.Examples.Bitblast.Src.Full
 import LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -14,7 +14,7 @@ import LeanQbeTest.T.BitblastRefTest
 import LeanQbe.T.Native.Std3Guard
 
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbe.T.Examples.Kissat.Src.Full
 meta import LeanQbe.T.Examples.Bitblast.Src.Header
 meta import LeanQbe.T.Examples.Bitblast.Src.Full
 meta import LeanQbe.T.Examples.Bitblast.Ref.BVProg
@@ -25,7 +25,7 @@ meta import LeanQbeTest.T.BitblastRefTest
 # Verification Tests & Axiom Audit for `Bitblast.Src` (`S2b`)
 
 Tests C0 `bv_validate`, `bv_mk_and`, `bv_lits_*`, `bv_coi_mark`, `bv_dimacs_write`, and
-`bv_solve_bytes` (linked against `Kissat.Plain` via `interpModule`) on:
+`bv_solve_bytes` (linked against `Kissat.Src` via `interpModule`) on:
 1. Valid and malformed `BVP1` inputs (`bv_validate`)
 2. AIG folding, commutative HT deduplication, untrusted HT collision rejection, and OOM
 3. COI backward sweep & exact byte-for-byte DIMACS emission vs `Bitblast.Ref.Tseitin`
@@ -49,12 +49,12 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Src
 open LeanQbe.T.Examples.Bitblast.Src.Full
 
-private def linkedPlainBitblastModule : Module :=
-  { fns := Plain.plainModule.fns ++ bitblastModule.fns
+private def linkedKbModule : Module :=
+  { fns := Src.Full.kissatModule.fns ++ bitblastModule.fns
     externs := []
     exits := [] }
 
-#guard linkedPlainBitblastModule.checkAcyclic == true
+#guard linkedKbModule.checkAcyclic == true
 
 private def readMemBytes (m : Mem 64) (addr : BitVec 64) (len : Nat) : Option (List UInt8) :=
   go len 0 []
@@ -80,7 +80,7 @@ private def runValidateWords (ws : List Nat) : Option Bool :=
   let bs := BVProg.wordsToBytesLE ws
   let ptr : BitVec 64 := 0x1000#64
   let m0 : Mem 64 := bs.At ptr
-  match interpFunc linkedPlainBitblastModule 100000 Validate.bv_validate_body
+  match interpFunc linkedKbModule 100000 Validate.bv_validate_body
       (ptr, BitVec.ofNat 64 bs.length, ()) m0 with
   | .ok (res, ()) _ => some res
   | _ => none
@@ -92,13 +92,13 @@ private def runValidateWords (ws : List Nat) : Option Bool :=
 #guard runValidateWords BitblastRefTest.dag120Ws == some true
 
 -- Null / short / unaligned length / bad magic / bad version / n_nodes == 0 / root >= n_nodes
-#guard match interpFunc linkedPlainBitblastModule 1000 Validate.bv_validate_body
+#guard match interpFunc linkedKbModule 1000 Validate.bv_validate_body
     (0#64, 32#64, ()) default with
   | .ok (false, ()) _ => true | _ => false
-#guard match interpFunc linkedPlainBitblastModule 1000 Validate.bv_validate_body
+#guard match interpFunc linkedKbModule 1000 Validate.bv_validate_body
     (0x1000#64, 28#64, ()) ((List.replicate 28 0).At 0x1000#64) with
   | .ok (false, ()) _ => true | _ => false
-#guard match interpFunc linkedPlainBitblastModule 1000 Validate.bv_validate_body
+#guard match interpFunc linkedKbModule 1000 Validate.bv_validate_body
     (0x1000#64, 33#64, ()) ((List.replicate 33 0).At 0x1000#64) with
   | .ok (false, ()) _ => true | _ => false
 #guard runValidateWords [0x12345678, 1, 0, 1, 0, 0, 0, 0, 25, 1, 1, 0, 0] == some false
@@ -152,19 +152,19 @@ private def testMkAndAndUntrustedHt : Bool :=
   let hdrPtr : BitVec 64 := 0x1000#64
   let m0 := mkSyntheticHdrMem 8 7 16 2
   -- Fold rules
-  let r0 := interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 0#32, 4#32, ()) m0
-  let r1 := interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 1#32, 5#32, ()) m0
-  let r2 := interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 4#32, 4#32, ()) m0
-  let r3 := interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 4#32, 5#32, ()) m0
+  let r0 := interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 0#32, 4#32, ()) m0
+  let r1 := interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 1#32, 5#32, ()) m0
+  let r2 := interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 4#32, 4#32, ()) m0
+  let r3 := interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 4#32, 5#32, ()) m0
   let foldOk := match r0, r1, r2, r3 with
     | .ok (x0, ()) _, .ok (x1, ()) _, .ok (x2, ()) _, .ok (x3, ()) _ =>
       x0 == 0#32 && x1 == 5#32 && x2 == 4#32 && x3 == 0#32
     | _, _, _, _ => false
   -- Create gate (2, 4) -> lit 6 (node 3), then test commutative HT hit (4, 2) -> lit 6
-  let g1 := interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ()) m0
+  let g1 := interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ()) m0
   let commOk := match g1 with
     | .ok (lit1, ()) m1 =>
-      match interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body
+      match interpFunc linkedKbModule 5000 Aig.bv_mk_and_body
           (hdrPtr, 4#32, 2#32, ()) m1 with
       | .ok (lit2, ()) m2 =>
         lit1 == 6#32 && lit2 == 6#32 && readMemU32 m2 (hdrPtr + 100) == some 4
@@ -174,14 +174,14 @@ private def testMkAndAndUntrustedHt : Bool :=
   let mBadHt := (List.range 8).foldl (fun acc s =>
     storeMem acc i32 (0x2000#64 + BitVec.ofNat 64 (4 * s)) (if s % 2 == 0 then 2#32 else 99#32)) m0
   let untrustedHtOk :=
-    match interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ())
+    match interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ())
         mBadHt with
     | .ok (lit, ()) m2 => lit == 6#32 && readMemU32 m2 (hdrPtr + 100) == some 4
     | _ => false
   -- OOM check when aig_len == aig_cap
   let mFull := mkSyntheticHdrMem 3 7 16 2
   let oomOk :=
-    match interpFunc linkedPlainBitblastModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ())
+    match interpFunc linkedKbModule 5000 Aig.bv_mk_and_body (hdrPtr, 2#32, 4#32, ())
         mFull with
     | .ok (lit, ()) m2 => lit == 0#32 && readMemU32 m2 (hdrPtr + 120) == some 1
     | _ => false
@@ -192,19 +192,19 @@ private def testMkAndAndUntrustedHt : Bool :=
 private def testLitsPool : Bool :=
   let hdrPtr : BitVec 64 := 0x1000#64
   let m0 := mkSyntheticHdrMem 8 7 8 2
-  match interpFunc linkedPlainBitblastModule 1000 Aig.bv_lits_alloc_body (hdrPtr, 5#32, ()) m0 with
+  match interpFunc linkedKbModule 1000 Aig.bv_lits_alloc_body (hdrPtr, 5#32, ()) m0 with
   | .ok (o1, ()) m1 =>
-    match interpFunc linkedPlainBitblastModule 1000 Aig.bv_lits_mark_body (hdrPtr, ()) m1 with
+    match interpFunc linkedKbModule 1000 Aig.bv_lits_mark_body (hdrPtr, ()) m1 with
     | .ok (mk1, ()) m2 =>
-      match interpFunc linkedPlainBitblastModule 1000 Aig.bv_lits_alloc_body
+      match interpFunc linkedKbModule 1000 Aig.bv_lits_alloc_body
           (hdrPtr, 4#32, ()) m2 with
       | .ok (oomOff, ()) m3 =>
         let oomOk := oomOff == 0xFFFFFFFF#32 && readMemU32 m3 (hdrPtr + 120) == some 1
         let mReset := storeMem m2 i32 (hdrPtr + 120) 0#32
-        match interpFunc linkedPlainBitblastModule 1000 Aig.bv_lits_alloc_body
+        match interpFunc linkedKbModule 1000 Aig.bv_lits_alloc_body
             (hdrPtr, 3#32, ()) mReset with
         | .ok (o2, ()) m4 =>
-          match interpFunc linkedPlainBitblastModule 1000 Aig.bv_lits_release_body
+          match interpFunc linkedKbModule 1000 Aig.bv_lits_release_body
               (hdrPtr, mk1, ()) m4 with
           | .ok _ m5 =>
             o1 == 0#32 && mk1 == 5#32 && oomOk && o2 == 5#32 &&
@@ -229,7 +229,7 @@ private def testCoiAndDimacsParity : Bool :=
   let hdrPtr : BitVec 64 := 0x1000#64
   let marksPtr : BitVec 64 := 0x2800#64
   let m0 := mkSyntheticHdrMem 16 7 16 2 sampleAigPacked
-  match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_coi_mark_body
+  match interpFunc linkedKbModule 50000 Tseitin.bv_coi_mark_body
       (hdrPtr, 10#32, ()) m0 with
   | .ok _ m1 =>
     let marksOk :=
@@ -238,7 +238,7 @@ private def testCoiAndDimacsParity : Bool :=
         bs.map (fun b => b != 0) == (Tseitin.coiMark sampleAigRef 10).toList
       | none => false
     let dimacs10Ok :=
-      match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_dimacs_write_body
+      match interpFunc linkedKbModule 50000 Tseitin.bv_dimacs_write_body
           (hdrPtr, 10#32, ()) m1 with
       | .ok (true, ()) m2 =>
         match readMemU64 m2 (hdrPtr + 72), readMemU32 m2 (hdrPtr + 124) with
@@ -248,7 +248,7 @@ private def testCoiAndDimacsParity : Bool :=
         | _, _ => false
       | _ => false
     let dimacs0Ok :=
-      match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_dimacs_write_body
+      match interpFunc linkedKbModule 50000 Tseitin.bv_dimacs_write_body
           (hdrPtr, 0#32, ()) m1 with
       | .ok (true, ()) m2 =>
         match readMemU64 m2 (hdrPtr + 72), readMemU32 m2 (hdrPtr + 124) with
@@ -260,7 +260,7 @@ private def testCoiAndDimacsParity : Bool :=
     -- OOM when work_end leaves < 12 bytes
     let mTiny := storeMem m1 i64 (hdrPtr + 8) (0x1000#64 + 132#64)
     let dimacsOomOk :=
-      match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_dimacs_write_body
+      match interpFunc linkedKbModule 50000 Tseitin.bv_dimacs_write_body
           (hdrPtr, 0#32, ()) mTiny with
       | .ok (false, ()) m2 => readMemU32 m2 (hdrPtr + 120) == some 1
       | _ => false
@@ -280,7 +280,7 @@ private def testIteCoiAndDimacsParity : Bool :=
   let hdrPtr : BitVec 64 := 0x1000#64
   let marksPtr : BitVec 64 := 0x2800#64
   let m0 := mkSyntheticHdrMem 16 7 16 3 sampleIteAigPacked
-  match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_coi_mark_body
+  match interpFunc linkedKbModule 50000 Tseitin.bv_coi_mark_body
       (hdrPtr, 12#32, ()) m0 with
   | .ok _ m1 =>
     let marksOk :=
@@ -289,7 +289,7 @@ private def testIteCoiAndDimacsParity : Bool :=
         bs.map (fun b => b != 0) == (Tseitin.coiMark sampleIteAigRef 12).toList
       | none => false
     let dimacsOk :=
-      match interpFunc linkedPlainBitblastModule 50000 Tseitin.bv_dimacs_write_body
+      match interpFunc linkedKbModule 50000 Tseitin.bv_dimacs_write_body
           (hdrPtr, 12#32, ()) m1 with
       | .ok (true, ()) m2 =>
         match readMemU64 m2 (hdrPtr + 72), readMemU32 m2 (hdrPtr + 124) with
@@ -312,7 +312,7 @@ private def testWorkspaceHtSizing : Bool :=
   let progBytes := BVProg.wordsToBytesLE BitblastRefTest.smallWs
   let padGap := workPtr.toNat - (progPtr.toNat + progBytes.length)
   let m0 : Mem 64 := (progBytes ++ List.replicate padGap 0 ++ List.replicate workCap 0).At progPtr
-  match interpFunc linkedPlainBitblastModule 200000 Driver.bv_init_workspace_body
+  match interpFunc linkedKbModule 200000 Driver.bv_init_workspace_body
       (workPtr, workPtr, BitVec.ofNat 64 workCap, progPtr, ()) m0 with
   | .ok (true, ()) m1 =>
     match readMemU32 m1 (workPtr + 104), readMemU32 m1 (workPtr + 108) with
@@ -324,7 +324,7 @@ private def testWorkspaceHtSizing : Bool :=
 
 #guard testWorkspaceHtSizing
 
-/-! ## 4. End-to-End `bv_solve_bytes` Linked with `Kissat.Plain` via `interpModule` -/
+/-! ## 4. End-to-End `bv_solve_bytes` Linked with `Kissat.Src` via `interpModule` -/
 
 private def runSolveExpr (e : BVLogicalExpr) (progPtr workPtr : BitVec 64) (workCap : Nat)
     (fuel : UInt64 := 500000) : Option (UInt64 × Option UInt64) :=
@@ -340,7 +340,7 @@ private def runSolveExpr (e : BVLogicalExpr) (progPtr workPtr : BitVec 64) (work
       let m0 : Mem 64 := initBytes.At progPtr
       let args : Tup Val [i64, i64, i64, i64, i64] :=
         (progPtr, BitVec.ofNat 64 progBytes.length, workPtr, BitVec.ofNat 64 workCap, fuel, ())
-      match interpModule linkedPlainBitblastModule 800000 "bv_solve_bytes"
+      match interpModule linkedKbModule 800000 "bv_solve_bytes"
           [i64, i64, i64, i64, i64] [i64] args m0 with
       | .ok (r, ()) m' =>
         let pad := (8 - (workPtr.toNat % 8)) % 8
@@ -379,11 +379,11 @@ private def nonTrivIteUnsat : BVLogicalExpr :=
   let eq3 := .literal (.bin x .eq (.const 3#2))
   .gate .and (.ite b0 eq3 (.const false)) (.gate .and (.not b1) (.gate .beq b0 (.const true)))
 
-#guard (runSolveExpr nonTrivGateUnsat 0x1000#64 0x2000#64 8192).map (·.1) == some 20
-#guard (runSolveExpr nonTrivIteUnsat 0x1000#64 0x2000#64 8192).map (·.1) == some 20
+#guard (runSolveExpr nonTrivGateUnsat 0x1000#64 0x2000#64 32768).map (·.1) == some 20
+#guard (runSolveExpr nonTrivIteUnsat 0x1000#64 0x2000#64 32768).map (·.1) == some 20
 
 -- Non-trivial UNSAT with unaligned `prog_ptr` and `work_ptr`
-#guard (runSolveExpr nonTrivGateUnsat 0x1001#64 0x2003#64 8192).map (·.1) == some 20
+#guard (runSolveExpr nonTrivGateUnsat 0x1001#64 0x2003#64 32768).map (·.1) == some 20
 
 -- Non-trivial SAT using `var`, `const`, `not`, `eq`, `gate .xor`
 private def nonTrivGateSat : BVLogicalExpr :=
@@ -391,10 +391,10 @@ private def nonTrivGateSat : BVLogicalExpr :=
   let nx : BVExpr 4 := .un .not x
   .gate .and (.literal (.bin nx .eq (.const 0xA#4))) (.literal (.getLsbD x 0))
 
-#guard (runSolveExpr nonTrivGateSat 0x1000#64 0x2000#64 8192).map (·.1) == some 10
+#guard (runSolveExpr nonTrivGateSat 0x1000#64 0x2000#64 32768).map (·.1) == some 10
 
 -- Malformed BVP1 passed to `bv_solve_bytes` cleanly returns 0
-#guard match interpModule linkedPlainBitblastModule 10000 "bv_solve_bytes"
+#guard match interpModule linkedKbModule 10000 "bv_solve_bytes"
     [i64, i64, i64, i64, i64] [i64]
     (0x1000#64, 32#64, 0x2000#64, 4096#64, 1000#64, ())
     ((List.replicate 8192 0).At 0x1000#64) with

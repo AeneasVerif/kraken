@@ -8,12 +8,12 @@ public import Lean
 public import LeanQbe.T.Driver
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.LratBytesProg
-public import LeanQbe.T.Examples.Kissat.Plain
+public import LeanQbeTest.T.KissatSrcCorpusCommon
 public import LeanQbeTest.T.Common.StrUtil
 meta import LeanQbe.T.Driver
 meta import LeanQbe.T.Examples.Programs
 meta import LeanQbe.T.Examples.LratBytesProg
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Common.StrUtil
 
 /-!
@@ -97,7 +97,7 @@ meta def gl0ProgSuites : List (String × List String × Bool) :=
 meta def callincExpectedOut : String := "callinc(40, 1) = 42 ok"
 
 meta inductive Gl0SuiteSummary where
-  | mk (lratB lratOur lratRef plainB plainOur plainRef numProgs suiteBytes : Nat)
+  | mk (lratB lratOur lratRef kisB kisOur kisRef numProgs suiteBytes : Nat)
 
 meta def withGl0OutDir (archTag : String) (body : System.FilePath → MetaM Unit) : MetaM Unit := do
   let ts ← IO.monoMsNow
@@ -115,21 +115,21 @@ meta def runGl0ClosedSuites (outDir : System.FilePath)
     Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] true true
   let _ ← checkMod outDir "lrat_no"
     Examples.LratBytes.lratBytesFns ["lrat_check_bytes"] false true
-  let (plainB, plainOur, plainRef) ← checkMod outDir "kissat_plain"
-    Examples.Kissat.Plain.plainModule.fns ["kissat_solve_bytes"] true true
+  let (kisB, kisOur, kisRef) ← checkMod outDir "kissat_src"
+    LeanQbeTest.T.KissatSrcCorpusCommon.srcClosedModule.fns ["kissat_extend"] true true
   let mut suiteBytes := 0
   for (nm, entries, zeroRel) in gl0ProgSuites do
     let some fs := LeanQbe.T.programs.lookup nm | throwError "missing {nm}"
     let inl := (Module.optInline { fns := fs }).fns
     let (sz, _, _) ← checkMod outDir nm inl entries true zeroRel
     suiteBytes := suiteBytes + sz
-  pure (.mk lratB lratOur lratRef plainB plainOur plainRef gl0ProgSuites.length suiteBytes)
+  pure (.mk lratB lratOur lratRef kisB kisOur kisRef gl0ProgSuites.length suiteBytes)
 
 meta def formatGl0OkMsg (suiteName : String) (s : Gl0SuiteSummary)
     (arCmd asmTag tailTag : String) : String :=
-  let .mk lratB lratOur lratRef plainB plainOur plainRef numProgs suiteBytes := s
+  let .mk lratB lratOur lratRef kisB kisOur kisRef numProgs suiteBytes := s
   s!"OK ({suiteName}): lrat={lratB}B ({lratOur}ms vs {lratRef}ms), " ++
-    s!"plain={plainB}B ({plainOur}ms vs {plainRef}ms), " ++
+    s!"kissat={kisB}B ({kisOur}ms vs {kisRef}ms), " ++
     s!"{numProgs} progs ({suiteBytes}B), ar={arCmd}, 0 relocs, {asmTag} exact, {tailTag}"
 
 end LeanQbeTest.T.ObjEmitDiffCommon
