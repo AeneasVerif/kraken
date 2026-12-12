@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""Audit R104, R106 & R107 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
+"""Audit R104, R106, R107 & R108 PoC regression tests for `scripts/_bio_guard.py` and `check_bio_netlist_placeholder.sh`.
 
 Covers ALL 14 directly verified R104 `/tmp` reproducers (`P0-3`, `P0-4`, `P0-5`), sibling
 variants (`{- ... -}`, `; c`, `let x0 =`, non-ASCII UTF-8 raw-deflate prefix, ASCII cpio
-after header line, Quoted-Printable, UTF-7), `P1-6` (commit-message Verilog/hierarchy & Python
-call-wrapper self-script normalization), `P1-7` (`timeout >= 120` in `_run_guard`), ALL 8
-Audit R106 `P0-1` `;`-comment / unspaced-Base85-prefix reproducers plus sibling comment/block
-vectors, AND ALL 16 Audit R107 `P0-2` decoder bypass reproducers plus siblings.
+after header line, Quoted-Printable, UTF-7), `P1-6`, `P1-7`, ALL 8 Audit R106 `P0-1`
+reproducers + siblings, ALL 16 Audit R107 `P0-2` reproducers + siblings, AND ALL 5 Audit R108
+`P1` string-wrapper / Rust raw-string reproducers + siblings.
 """
 from __future__ import annotations
 
@@ -293,6 +292,54 @@ class TestCheckBioNetlistPlaceholderR104(unittest.TestCase):
         ]
         for rel, body, expect in cases:
             with self.subTest(r107=rel):
+                self._assert_rejected(rel, body, expect)
+
+    def test_r108_p1_string_literal_wrappers_and_raw_strings(self) -> None:
+        secret = b"module bio_bdma_wrap (input CP, output Q); CKLNQDD1 u0 (.CP(CP), .Q(Q)); endmodule\n"
+        xz_net = lzma.compress(secret * 10)
+        b64_xz = base64.b64encode(xz_net)
+        b85_s = base64.b85encode(secret)
+        b85_xz = base64.b85encode(xz_net)
+        a85_s = base64.a85encode(secret)
+
+        def _wrap(pfx: bytes, data: bytes, w: int = 20, sfx: bytes = b"") -> bytes:
+            return b"\n".join(pfx + data[i : i + w] + sfx for i in range(0, len(data), w)) + b"\n"
+
+        def _concat_assign(data: bytes, op: bytes, q: bytes = b'"', w: int = 20) -> bytes:
+            chunks = [data[i : i + w] for i in range(0, len(data), w)]
+            lines = [b"s = " + q + chunks[0] + q + b" " + op]
+            for c in chunks[1:-1]:
+                lines.append(q + c + q + b" " + op)
+            lines.append(q + chunks[-1] + q)
+            return b"\n".join(lines) + b"\n"
+
+        # Same-line multi-chunk Base85 concat (`"<12ch>" + "<12ch>"`)
+        b85_same_line_pairs = b"\n".join(
+            b" + ".join(b'"' + b85_xz[i + j : i + j + 12] + b'"' for j in (0, 12) if i + j < len(b85_xz))
+            for i in range(0, len(b85_xz), 24)
+        ) + b"\n"
+
+        cases: list[tuple[str, bytes, str]] = [
+            # All 5 exact Audit R108 `P1` reproduced vectors (20-char chunks):
+            ("docs/r108_b85_parens.py", _wrap(b'("', b85_s, 20, b'")'), "CKLNQDD1"),
+            ("docs/r108_b85_plus_concat.py", _concat_assign(b85_s, b"+"), "CKLNQDD1"),
+            ("docs/r108_b85_diamond_concat.lean", _concat_assign(b85_s, b"<>"), "CKLNQDD1"),
+            ("docs/r108_b85_rust_raw.rs", _wrap(b'r#"', b85_s, 20, b'"#'), "CKLNQDD1"),
+            ("docs/r108_a85_plus_concat.py", _concat_assign(a85_s, b"+"), "CKLNQDD1"),
+            # Sibling string-literal & expression-wrapper variants (Base85, Ascii85, Base64):
+            ("docs/r108_b85_rust_raw2.rs", _wrap(b'r##"', b85_xz, 20, b'"##,'), "forbidden compressed/archive"),
+            ("docs/r108_b85_rust_braw.rs", _wrap(b'br#"', b85_xz, 20, b'"# +'), "forbidden compressed/archive"),
+            ("docs/r108_b64_rust_raw_ml.rs", _wrap(b'r#"', b64_xz, 24, b'"#,'), "forbidden compressed/archive"),
+            ("docs/r108_b64_rust_raw_1l.rs", b"[" + b", ".join(b'r#"' + b64_xz[i : i + 24] + b'"#' for i in range(0, len(b64_xz), 24)) + b"]\n", "forbidden compressed/archive"),
+            ("docs/r108_b85_cpp_raw.cc", _wrap(b'R"tag(', b85_xz, 20, b')tag"'), "forbidden compressed/archive"),
+            ("docs/r108_b85_triple_q.py", _wrap(b'"""', b85_xz, 20, b'""" +'), "forbidden compressed/archive"),
+            ("docs/r108_b85_backtick.js", _wrap(b"`", b85_xz, 20, b"` +"), "forbidden compressed/archive"),
+            ("docs/r108_b85_leading_plus.py", b's = ("' + b85_xz[:20] + b'"\n' + _wrap(b'  + "', b85_xz[20:], 20, b'"') + b")\n", "forbidden compressed/archive"),
+            ("docs/r108_a85_rust_raw.rs", _wrap(b'r#"', a85_s, 20, b'"#'), "CKLNQDD1"),
+            ("docs/r108_b85_same_line_pairs.py", b85_same_line_pairs, "forbidden compressed/archive"),
+        ]
+        for rel, body, expect in cases:
+            with self.subTest(r108=rel):
                 self._assert_rejected(rel, body, expect)
 
 
