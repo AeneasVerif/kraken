@@ -160,7 +160,7 @@ theorem bio_blackbox_port_accounting :
   | _, _ => false
 
 /-- Kernel-reducible equality on `.comb` `CellKind`s. -/
-@[expose] def combKindEq : CellKind → CellKind → Bool
+@[expose] noncomputable def combKindEq : CellKind → CellKind → Bool
   | .comb s1, .comb s2 =>
     s1.inputs == s2.inputs &&
     s1.outputs.length == s2.outputs.length &&

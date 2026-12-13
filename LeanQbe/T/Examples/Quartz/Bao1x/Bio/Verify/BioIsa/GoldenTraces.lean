@@ -72,7 +72,8 @@ for quantum (`x20`), sets `0xA` (`x22` → `0xF`), waits for quantum, clears-on-
 ⸩
 
 /-- Assembled words for `progGpioBitbang`. -/
-@[expose] def wordsGpioBitbang : List (BitVec 32) := bioAssembleWords! progGpioBitbang
+@[expose] noncomputable def wordsGpioBitbang : List (BitVec 32) :=
+  bioAssembleWords! progGpioBitbang
 
 /-- Trace 1 verifies:
 - `bioAssembleWords` succeeds and passes `checkBioWords` (zero silicon errata).

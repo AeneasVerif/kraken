@@ -80,18 +80,20 @@ loop1:
 ⸩
 
 /-- Assembled 32-bit instruction words for Core 0 (`fifoPipeCore0Prog`, 5 words). -/
-@[expose] def fifoPipeCore0Words : List (BitVec 32) := bioAssembleWords! fifoPipeCore0Prog
+@[expose] noncomputable def fifoPipeCore0Words : List (BitVec 32) :=
+  bioAssembleWords! fifoPipeCore0Prog
 
 /-- Assembled 32-bit instruction words for Core 1 (`fifoPipeCore1Prog`, 4 words). -/
-@[expose] def fifoPipeCore1Words : List (BitVec 32) := bioAssembleWords! fifoPipeCore1Prog
+@[expose] noncomputable def fifoPipeCore1Words : List (BitVec 32) :=
+  bioAssembleWords! fifoPipeCore1Prog
 
 /-- Pure RV32E+Zmmul compute slice of Core 0 at `baseAddr = 4#32`
 (`mul a3, a1, a0; add a3, a3, a2`). -/
-@[expose] def fifoPipeCore0ComputeWords : List (BitVec 32) :=
+@[expose] noncomputable def fifoPipeCore0ComputeWords : List (BitVec 32) :=
   (fifoPipeCore0Words.drop 1).take 2
 
 /-- Little-endian byte image of Core 0's compute slice (8 bytes at `baseAddr = 4#32`). -/
-@[expose] def fifoPipeCore0ComputeImg : ByteArray :=
+@[expose] noncomputable def fifoPipeCore0ComputeImg : ByteArray :=
   bioWordsToBytes fifoPipeCore0ComputeWords
 
 /-- Predicate: `im` holds `fifoPipeCore0Words` at words `0..4`. -/

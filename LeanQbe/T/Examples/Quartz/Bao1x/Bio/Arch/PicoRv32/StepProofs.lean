@@ -163,7 +163,7 @@ theorem picoAluLive_eq (inp : PicoAluIn) :
   rfl
 
 /-- Pure evaluator matching `MemIf.memCombFn`. -/
-@[expose] def memCombEval (inp : MemCombIn) : MemCombOut :=
+@[expose] noncomputable def memCombEval (inp : MemCombIn) : MemCombOut :=
   let rstn := inp.resetn != 0#1; let m := inp.mem
   let op1 := inp.reg_op1; let op2 := inp.reg_op2
   let rdata := inp.mem_rdata; let npHi := inp.next_pc_hi
@@ -295,7 +295,7 @@ theorem fsmFetchLive_eq (inp : StepFsmIn) :
   rfl
 
 /-- Pure evaluator matching `Fsm.fsmLdRs1Fn`. -/
-@[expose] def fsmLdRs1Eval (inp : StepFsmIn) : FsmLdRs1Out :=
+@[expose] noncomputable def fsmLdRs1Eval (inp : StepFsmIn) : FsmLdRs1Out :=
   let ex := inp.exec; let d := inp.dec; let m := inp.mem
   let fl := d.flow; let cl := d.cls
   let regPc := ex.reg_pc_hi ++ 0#1
@@ -422,7 +422,7 @@ theorem fsmExecMemLive_eq (inp : StepFsmIn) :
   rfl
 
 /-- Pure evaluator matching `Fsm.stepCpuFsmFn`. -/
-@[expose] def stepCpuFsmEval (inp : StepFsmIn) : StepFsmOut :=
+@[expose] noncomputable def stepCpuFsmEval (inp : StepFsmIn) : StepFsmOut :=
   let rstn := inp.resetn != 0#1
   let ex := inp.exec; let d := inp.dec; let m := inp.mem
   let f := fsmFetchEval inp
@@ -569,7 +569,7 @@ theorem stepCpuFsmLive_eq (inp : StepFsmIn) :
   rfl
 
 /-- Pure evaluator matching `MemIf.stepMemIfFn`. -/
-@[expose] def stepMemIfEval (inp : StepMemIfIn) : PicoMemState :=
+@[expose] noncomputable def stepMemIfEval (inp : StepMemIfIn) : PicoMemState :=
   let rstn := inp.resetn != 0#1; let m := inp.mem; let mc := inp.mc
   let rdata := inp.mem_rdata
   let firstRegNext :=
@@ -725,7 +725,7 @@ theorem picoFastMulStepLive_eq (st : PicoFastMulState) (inp : PicoFastMulIn) :
   (PicoRv32State.ofQ r.1, PicoRv32Out.ofQ r.2)
 
 /-- Pure composed single-cycle evaluator matching `qPicoRv32.stepFn` bit-for-bit. -/
-@[expose] def picoRv32StepEval (st : PicoRv32State) (inp : PicoRv32In) :
+@[expose] noncomputable def picoRv32StepEval (st : PicoRv32State) (inp : PicoRv32In) :
     PicoRv32State × PicoRv32Out :=
   let m := st.core.mem; let d := st.core.dec; let ex := st.core.exec
   let wb := wbCombEval { resetn := inp.resetn, exec := ex, dec := d }

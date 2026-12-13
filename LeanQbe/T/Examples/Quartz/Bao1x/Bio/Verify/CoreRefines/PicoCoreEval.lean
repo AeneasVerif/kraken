@@ -124,7 +124,7 @@ public section
   , mem_rdata_word := rWord }
 
 /-- Pure Lean evaluator for `MemIf.stepMemIfFn`. -/
-@[expose] def stepMemIfEval (inp : StepMemIfIn) : PicoMemState :=
+@[expose] noncomputable def stepMemIfEval (inp : StepMemIfIn) : PicoMemState :=
   let rstn := inp.resetn != 0#1
   let m := inp.mem
   let mc := inp.mc
@@ -270,7 +270,7 @@ public section
   , cpu_state := if fStep then cpuStateLdRs1 else ex.cpu_state }
 
 /-- Pure Lean evaluator for `Fsm.fsmLdRs1Fn`. -/
-@[expose] def fsmLdRs1Eval (inp : StepFsmIn) : FsmLdRs1Out :=
+@[expose] noncomputable def fsmLdRs1Eval (inp : StepFsmIn) : FsmLdRs1Out :=
   let ex := inp.exec; let d := inp.dec; let m := inp.mem
   let fl := d.flow; let cl := d.cls
   let regPc : BitVec 32 := (ex.reg_pc_hi ++ 0#1).cast (by decide)
@@ -379,7 +379,7 @@ public section
   , l_dec_pseudo := BitVec.ofBool lFin }
 
 /-- Pure Lean evaluator for `Fsm.stepCpuFsmFn`. -/
-@[expose] def stepCpuFsmEval (inp : StepFsmIn) : StepFsmOut :=
+@[expose] noncomputable def stepCpuFsmEval (inp : StepFsmIn) : StepFsmOut :=
   let rstn := inp.resetn != 0#1
   let ex := inp.exec; let d := inp.dec; let m := inp.mem
   let f := fsmFetchEval inp
@@ -496,7 +496,7 @@ public section
       else if isLdmem then em.l_dec_pseudo else 0#1 }
 
 /-- Pure single-cycle evaluator matching `qPicoRv32.stepFn` (`1,202` FF). -/
-@[expose] def picoRv32EvalStep (st : PicoRv32State) (inp : PicoRv32In) :
+@[expose] noncomputable def picoRv32EvalStep (st : PicoRv32State) (inp : PicoRv32In) :
     PicoRv32State × PicoRv32Out :=
   let core := st.core
   let m := core.mem; let d := core.dec; let ex := core.exec
