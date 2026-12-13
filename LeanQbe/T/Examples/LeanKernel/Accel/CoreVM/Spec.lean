@@ -9,6 +9,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.SpecTable
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.Mem
+public import LeanQbe.T.Native.NatBytes
 public import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 public import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 
@@ -59,17 +60,7 @@ contiguous `[in | out | scr]` arena (so `vm_state` is always 8-byte aligned when
 def requiredWorkLen (arenaLen maxDepth : Nat) : Nat :=
   vmResultHdrBytes + ((arenaLen + 7) / 8) * 8 + 8 * vmHeaderWords + (maxDepth + 1) * vmFrameBytes
 
-/-- Convert a `List UInt8` byte buffer to the pure `List Nat` representation used by `Lqb0`. -/
-def bytesToNats (bs : List UInt8) : List Nat :=
-  bs.map UInt8.toNat
-
-/-- Encode a `List UInt8` byte buffer as a length-sentineled `Lqb0` `SizedBytes` `Nat`. -/
-def encodeBytesU8 (bs : List UInt8) : Nat :=
-  encodeBytesNat (bytesToNats bs)
-
-/-- Encode a natural number modulo `2^64` as 8 little-endian bytes. -/
-def encodeU64LE (v : Nat) : List UInt8 :=
-  (List.range 8).map fun i => UInt8.ofNat ((v >>> (8 * i)) &&& 0xFF)
+export LeanQbe.T.Native.NatBytes (bytesToNats encodeBytesU8 encodeU64LE memToBytes)
 
 /-- Decode the first 8 little-endian bytes of `bs` as a natural number (`< 2^64`). -/
 def decodeU64LE (bs : List UInt8) : Nat :=

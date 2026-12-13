@@ -4,13 +4,15 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Native.NatBytesCore
+
 /-!
 # Pure-`Nat` `LQB0` Bytecode & `SizedBytes` Wire Codec (`Examples/LeanKernel/Accel/Lqb0`)
 
-Minimal, self-contained (`0` project imports, pure `Nat`/`List`/`Bool`/`Option`/`Prod` ONLY —
-no `String`, `Array`, `ByteArray`, `Quot`, `BitVec`, `UInt8`, or `NativeAbi` in the `EnvPinned`
-kernel trigger closure!) flat integer-indexed bytecode ISA (`30` opcodes `0..29`) shared
-identically by Proven-VM (`CoreVM`) and Proven-JIT (`Option J-A`):
+Minimal, pure-CIC (`LeanQbe.T.Native.NatBytesCore` `0`-import base ONLY — pure
+`Nat`/`List`/`Bool`/`Option`/`Prod`, no `String`, `Array`, `ByteArray`, `Quot`, `BitVec`, `UInt8`,
+or `NativeAbi` in the `EnvPinned` kernel trigger closure!) flat integer-indexed bytecode ISA
+(`30` opcodes `0..29`) shared identically by Proven-VM (`CoreVM`) and Proven-JIT (`Option J-A`):
 
 1. **Length-Sentineled `SizedBytes` `Nat` Codec**:
    - `encodeBytesNat bs := littleEndianNat bs + (1 <<< (8 * bs.length))`
@@ -39,13 +41,16 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LeanKernel.Accel
 
+export LeanQbe.T.NatBytesCore (
+  u64Mod u32Mod sizedBytesLenAux sizedBytesLen? decodeBytesNatAux decodeBytesNat?
+  littleEndianNat encodeBytesNat readWord64 littleEndianWords
+)
+
 @[expose] public section
 
 /-! ## 1. Fixed ABI, Bounds, and 30-Opcode Table (`0..29`) -/
 
-abbrev u64Mod : Nat := 18446744073709551616
 abbrev u64SignBit : Nat := 9223372036854775808
-abbrev u32Mod : Nat := 4294967296
 abbrev lqb0Magic : Nat := 0x4142514C
 abbrev maxBufLen : Nat := 134217728
 abbrev maxArenaLen : Nat := 268435456
@@ -104,10 +109,7 @@ inductive OpKind : Type
 /-- Classify a raw `Nat` opcode into its `OpKind` dispatch tag. -/
 def opKind (op : Nat) : OpKind :=
   if Nat.ble op 2 then
-    match op with
-    | 0 => .constLo
-    | 1 => .constHi
-    | _ => .mov
+    if Nat.beq op 0 then .constLo else if Nat.beq op 1 then .constHi else .mov
   else if Nat.ble op 16 then .binOp
   else if Nat.ble op 19 then .load
   else if Nat.ble op 22 then .store
@@ -161,52 +163,7 @@ structure FlatMod0 where
   fns : List FlatFn0
   deriving DecidableEq
 
-/-! ## 3. Pure-`Nat` `SizedBytes` Wire Codec (Kernel-Fast, Zero `Nat.log2`) -/
-
-/-- 28-step binary search for the highest byte position `len < 2^28` with `n >>> (8 * len) ≥ 1`.
-Guards recursion on `match n with | 0 => 0 | _ + 1 => ...` so symbolic `whnf` stops at depth `1`
-(zero symbolic blowup) while concrete `Nat` literals reduce in `28` kernel shifts via `rfl`. -/
-def sizedBytesLenAux (n acc : Nat) : Nat → Nat
-  | 0 => acc
-  | k + 1 =>
-    match n with
-    | 0 => 0
-    | _ + 1 =>
-      let step := Nat.shiftLeft 1 k
-      let acc' := if Nat.ble 1 (Nat.shiftRight n (8 * (acc + step))) then acc + step else acc
-      sizedBytesLenAux n acc' k
-
-/-- Exact length check for a length-sentineled `SizedBytes` `Nat` (`n >>> (8 * len) = 1`,
-`len < 2^28`), using only native kernel `Nat.shiftRight` / `Nat.shiftLeft` / `Nat.ble`. -/
-def sizedBytesLen? (n : Nat) : Option Nat :=
-  let len := sizedBytesLenAux n 0 28
-  if Nat.beq (Nat.shiftRight n (8 * len)) 1 then some len else none
-
-/-- Decode the lowest `k` little-endian bytes (`0..255`) of `n`. -/
-def decodeBytesNatAux (n : Nat) : Nat → List Nat
-  | 0 => []
-  | k + 1 => (n % 256) :: decodeBytesNatAux (n / 256) k
-
-/-- Decode a valid length-sentineled `SizedBytes` `Nat` into its exact byte list. -/
-def decodeBytesNat? (n : Nat) : Option (List Nat) :=
-  match sizedBytesLen? n with
-  | none => none
-  | some len => some (decodeBytesNatAux n len)
-
-/-- Little-endian natural value of a byte list (each byte reduced mod 256). -/
-def littleEndianNat : List Nat → Nat
-  | [] => 0
-  | b :: bs => (b % 256) + 256 * littleEndianNat bs
-
-/-- Encode a byte list as a length-sentineled `SizedBytes` `Nat` literal. -/
-def encodeBytesNat (bs : List Nat) : Nat :=
-  littleEndianNat bs + Nat.shiftLeft 1 (8 * bs.length)
-
-/-! ## 4. 64-Bit Word-Aligned `LQB0` Program Decoder & Encoder -/
-
-/-- Extract the `idx`-th 64-bit little-endian word of `prog`. -/
-def readWord64 (prog idx : Nat) : Nat :=
-  (Nat.shiftRight prog (64 * idx)) % u64Mod
+/-! ## 3. 64-Bit Word-Aligned `LQB0` Program Decoder & Encoder -/
 
 /-- Unpack one 64-bit word into an `Instr0`. -/
 def decodeInstr0 (w : Nat) : Instr0 :=
@@ -241,9 +198,7 @@ def decodeFns (prog wordIdx totalWords : Nat) : Nat → Option (List FlatFn0 × 
 
 /-- Decode a `SizedBytes` `Nat` program literal into a `FlatMod0` (rejects trailing bytes). -/
 def decodeMod0 (prog : Nat) : Option FlatMod0 :=
-  match sizedBytesLen? prog with
-  | none => none
-  | some byteLen =>
+  Option.casesOn (sizedBytesLen? prog) none fun byteLen =>
     if Nat.beq (byteLen % 8) 0 then
       let totalWords := byteLen / 8
       if Nat.ble 2 totalWords then
@@ -286,17 +241,12 @@ def encodeMod0Words (m : FlatMod0) : List Nat :=
   let w1 := (m.outLen % u32Mod) + u32Mod * (m.maxDepth % u32Mod)
   w0 :: w1 :: encodeFnsWords m.fns
 
-/-- Little-endian natural value of a list of 64-bit words. -/
-def littleEndianWords : List Nat → Nat
-  | [] => 0
-  | w :: ws => (w % u64Mod) + u64Mod * littleEndianWords ws
-
 /-- Encode a `FlatMod0` as a single length-sentineled `SizedBytes` `Nat` literal. -/
 def encodeMod0 (m : FlatMod0) : Nat :=
   let ws := encodeMod0Words m
   littleEndianWords ws + Nat.shiftLeft 1 (64 * ws.length)
 
-/-! ## 5. Convenient Instruction Builders (Outside `EnvPinned`) -/
+/-! ## 4. Convenient Instruction Builders (Outside `EnvPinned`) -/
 
 def mkInstr0 (op dst src1 src2 imm : Nat) : Instr0 := { op, dst, src1, src2, imm }
 def mkConstLo (dst imm : Nat) : Instr0 := mkInstr0 opConstLo dst 0 0 imm

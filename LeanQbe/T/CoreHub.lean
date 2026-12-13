@@ -490,6 +490,7 @@ public import LeanQbe.T.Native.InterpCodecBytes
 public import LeanQbe.T.Native.InterpVM
 public import LeanQbe.T.Native.Machine
 public import LeanQbe.T.Native.NatBytes
+public import LeanQbe.T.Native.NatBytesCore
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.RealizeCommonElab
 public import LeanQbe.T.Native.RealizeRoCommon
