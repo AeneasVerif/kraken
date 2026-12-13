@@ -185,6 +185,21 @@ ensure_cache_worktree() {
   git -C "$WORKTREE" checkout --detach "$sha" >/dev/null
 }
 
+prune_cache_worktree() {
+  local wt="$1"
+  [ -e "$wt/.git" ] && [ -d "$wt/.lake/build" ] || return 0
+  local pruner="$wt/scripts/prune_lake_stale.py"
+  if [ ! -f "$pruner" ]; then
+    pruner="$ROOT/scripts/prune_lake_stale.py"
+  fi
+  [ -f "$pruner" ] || return 0
+  echo "warm_main_cache: pruning stale .lake/build artifacts in $wt"
+  timeout 120 python3 -B "$pruner" --root "$wt" --apply || {
+    echo "warm_main_cache: prune_lake_stale.py failed in $wt (rc=$?)" >&2
+    exit 1
+  }
+}
+
 read -ra TARGETS <<<"$TARGETS_STR"
 LAST_SHA_FILE="$WORKTREE/.lake/warm_main_last_sha"
 iter=0
@@ -195,11 +210,13 @@ while [ "$iter" -lt "$MAX_ITERS" ]; do
     exit 1
   }
   if [ -f "$LAST_SHA_FILE" ] && [ "$(cat "$LAST_SHA_FILE" 2>/dev/null || true)" = "$cur_sha" ]; then
+    prune_cache_worktree "$WORKTREE"
     echo "warm_main_cache: already warm at ${cur_sha:0:9} ($WARM_REF)"
     break
   fi
 
   ensure_cache_worktree "$cur_sha"
+  prune_cache_worktree "$WORKTREE"
   leanqbe_export_lake_cache "$WORKTREE"
   read -r EFF_JOBS EFF_MEM <<<"$(resolve_jobs_and_mem)"
   echo "warm_main_cache: iter=$iter warming ${cur_sha:0:9} ($WARM_REF) in $WORKTREE (jobs=$EFF_JOBS, mem=$EFF_MEM, cache=$LAKE_CACHE_DIR)"

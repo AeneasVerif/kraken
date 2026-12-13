@@ -15,15 +15,16 @@ sentineled `Nat` image literal and `checkImage_loaded` yields `X64V2CodeLoaded` 
 - `checkImage rc prog w n len entries` walks `prog` once. Each directive is encoded with the
   verified encoder (`encodeDirectiveAt`) and compared against its slice of `n` by one native
   shift and modulus (`natSlice`). Nothing about the witness `w` is trusted.
-- Labels live in a block-packed path-indexed binary tree (`LabelTree` of 16-label `LabelBlock`s:
-  16 `String` literals + one packed 128-bit-per-slot `(off, rank, sorted)` `Nat` literal per block,
-  `O(log(n / 16))` lookup by 1-based program index). Every instruction carries one untrusted hint:
-  the index of the label it references.
+- Labels live in a block-packed path-indexed binary tree (`LabelTree` of 32-label `LabelBlock`s:
+  packed `labelKey` + 96/128-bit `(off, rank, sorted)` `Nat` literals per pure-ASCII block with
+  zero-branch proof-irrelevant `asciiStrOfKey`, or fallback `LabelRaw16` string banks for non-ASCII
+  UTF-8 labels; `O(log(n / 32))` lookup by 1-based program index). Every instruction carries one
+  untrusted hint: the index of the label it references.
 - No string is ever compared via `DecidableEq String` (a kernel `String` equality proof reduction
   is expensive). The walk only *collects* `(program string, label index)` pairs, and the validated
   statement is `checkImage … = some w.expected`, so the kernel compares each program string against
-  the literal `e.name : String` stored in the table by definitional equality when it checks
-  `Eq.refl`. RIP-relative label operands compare `Nat` keys (`labelKey`) in `hintLookup`.
+  `e.name : String` from the table by definitional equality (`Eq.refl`, proof-irrelevant on
+  `IsValidUTF8`). RIP-relative label operands compare `Nat` keys (`labelKey`) in `hintLookup`.
 - Label uniqueness (`Host.LabelsUnique`) comes from a rank permutation stored in the table and
   strictly increasing `Nat` keys of the label names (`labelKey`, `sortedFrom`), not `String.lt`.
 - `checkImage_loaded` / `checkImage_hostsImage`: soundness, reusing
@@ -57,17 +58,69 @@ public structure LabelEntry where
   rank : Nat
   sorted : Nat
 
-/-- Packed block of up to 16 consecutive labels: `infos` packs 16 little-endian 128-bit records
-`off (64b) | (rank <<< 64, 32b) | (sorted <<< 96, 32b)` (`sorted = 0` marks an unoccupied slot),
-paired with the 16 label name literals `s0 .. s15`. -/
-public inductive LabelBlock where
-  | mk (infos : Nat)
-      (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 : String)
+/-- Unpack up to `fuel` length-sentineled ASCII bytes (`< 128`) from `n` (`encodeBytes`). -/
+@[expose] public def decAsciiBytes : Nat → Nat → List UInt8
+  | 0, _ => []
+  | fuel + 1, n =>
+    bif Nat.ble n 1 then []
+    else UInt8.ofNat (n % 128) :: decAsciiBytes fuel (n >>> 8)
 
-/-- Name stored in slot `i` (`0 ≤ i < 16`) of a `LabelBlock`. -/
-@[expose] public def LabelBlock.nameAt (b : LabelBlock) (i : Nat) : String :=
+private def asciiCharOfLt (k : Nat) (hk : k < 128) : Char :=
+  ⟨UInt32.ofNatLT k (Nat.lt_trans hk (by decide)), Or.inl (Nat.lt_trans hk (by decide))⟩
+
+private theorem asciiChar_utf8 (k : Nat) (hk : k < 128) :
+    String.utf8EncodeChar (asciiCharOfLt k hk) = [UInt8.ofNat k] := by
+  have hsz : (asciiCharOfLt k hk).utf8Size = 1 := by
+    dsimp only [Char.utf8Size, asciiCharOfLt]
+    have hle : UInt32.ofNatLT k (Nat.lt_trans hk (by decide)) ≤
+        UInt32.ofNatLT 127 (by decide) := Nat.le_of_lt_succ hk
+    simp only [hle, ↓reduceIte]
+  rw [String.utf8EncodeChar_eq_singleton hsz]
+  have hval : (asciiCharOfLt k hk).val.toUInt8 = UInt8.ofNat k := by
+    apply UInt8.eq_of_toBitVec_eq
+    apply BitVec.eq_of_toNat_eq
+    change k % 256 = k % 256
+    rfl
+  rw [hval]
+
+private def decAsciiChars : Nat → Nat → List Char
+  | 0, _ => []
+  | fuel + 1, n =>
+    bif Nat.ble n 1 then []
+    else asciiCharOfLt (n % 128) (Nat.mod_lt _ (by decide)) :: decAsciiChars fuel (n >>> 8)
+
+private theorem decAsciiChars_encode :
+    ∀ (fuel n : Nat),
+      (decAsciiChars fuel n).flatMap String.utf8EncodeChar = decAsciiBytes fuel n
+  | 0, _ => rfl
+  | fuel + 1, n => by
+    dsimp only [decAsciiChars, decAsciiBytes]
+    cases Nat.ble n 1 with
+    | true => rfl
+    | false =>
+      dsimp only [Bool.cond_false]
+      rw [List.flatMap_cons, asciiChar_utf8, List.singleton_append,
+        decAsciiChars_encode fuel (n >>> 8)]
+
+/-- Every byte list unpacked by `decAsciiBytes` is unconditionally valid UTF-8. -/
+public theorem decAsciiBytes_isValidUTF8 (fuel n : Nat) :
+    (ByteArray.mk ⟨decAsciiBytes fuel n⟩).IsValidUTF8 :=
+  ⟨decAsciiChars fuel n, by
+    dsimp only [List.utf8Encode]
+    rw [decAsciiChars_encode]⟩
+
+/-- Proof-irrelevant `O(|s|)` ASCII string reconstruction from a sentineled `labelKey`. -/
+@[expose] public def asciiStrOfKey (fuel k : Nat) : String :=
+  String.ofByteArray ⟨⟨decAsciiBytes fuel k⟩⟩ (decAsciiBytes_isValidUTF8 fuel k)
+
+/-- Fallback 16-string literal bank for blocks containing non-ASCII UTF-8 label names. -/
+public inductive LabelRaw16 where
+  | mk (s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 : String)
+
+/-- Name stored in slot `i` (`0 ≤ i < 16`) of a `LabelRaw16`. -/
+@[expose] public def LabelRaw16.nameAt (b : LabelRaw16) (i : Nat) : String :=
   match b with
-  | .mk _ s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 =>
+  | .mk s0 s1 s2 s3 s4 s5 s6 s7 s8 s9 s10 s11 s12 s13 s14 s15 =>
     bif Nat.blt i 8 then
       bif Nat.blt i 4 then
         bif Nat.blt i 2 then bif Nat.beq i 0 then s0 else s1
@@ -83,16 +136,33 @@ public inductive LabelBlock where
         bif Nat.blt i 14 then bif Nat.beq i 12 then s12 else s13
         else bif Nat.beq i 14 then s14 else s15
 
-/-- Unpack slot `i` (`0 ≤ i < 16`) of a `LabelBlock` (`none` when `sorted = 0`). -/
+/-- Packed block of up to 32 consecutive labels (`sorted = 0` marks an unoccupied slot):
+- `ascii offBits maxBytes keyBits infos keys`: 32 pure-ASCII labels (`offBits`-bit `off` +
+  32-bit `rank` + 32-bit `sorted` records in `infos` and `keyBits`-bit `labelKey`s in `keys`).
+- `raw32 infos lo hi`: 32 arbitrary UTF-8 labels (`128`-bit `infos` + two 16-string banks). -/
+public inductive LabelBlock where
+  | ascii (offBits maxBytes keyBits infos keys : Nat)
+  | raw32 (infos : Nat) (lo hi : LabelRaw16)
+
+/-- Unpack slot `i` (`0 ≤ i < 32`) of a `LabelBlock` (`none` when `sorted = 0`). -/
 @[expose] public def LabelBlock.get? (b : LabelBlock) (i : Nat) : Option LabelEntry :=
   match b with
-  | .mk infos _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  | .ascii offBits maxBytes keyBits infos keys =>
+    let w := infos >>> ((offBits + 64) * i)
+    let sorted := (w >>> (offBits + 32)) % (2 ^ 32)
+    bif Nat.beq sorted 0 then none
+    else
+      let k := (keys >>> (keyBits * i)) % (2 ^ keyBits)
+      some ⟨asciiStrOfKey maxBytes k, w % (2 ^ offBits), (w >>> offBits) % (2 ^ 32), sorted⟩
+  | .raw32 infos lo hi =>
     let w := infos >>> (128 * i)
     let sorted := (w >>> 96) % (2 ^ 32)
     bif Nat.beq sorted 0 then none
-    else some ⟨b.nameAt i, w % (2 ^ 64), (w >>> 64) % (2 ^ 32), sorted⟩
+    else
+      let nm := bif Nat.blt i 16 then lo.nameAt i else hi.nameAt (i - 16)
+      some ⟨nm, w % (2 ^ 64), (w >>> 64) % (2 ^ 32), sorted⟩
 
-/-- Path-indexed binary tree of 16-label blocks: block `1` is the root, and block `b > 1` lives in
+/-- Path-indexed binary tree of 32-label blocks: block `1` is the root, and block `b > 1` lives in
 the left (`b` even) or right (`b` odd) subtree under block `b / 2`. -/
 public inductive LabelTree where
   | leaf
@@ -111,8 +181,8 @@ public inductive LabelTree where
   bif Nat.beq k 0 then none
   else
     let k0 := k - 1
-    match t.getBlock? (k0 / 16 + 1) with
-    | some b => b.get? (k0 % 16)
+    match t.getBlock? (k0 / 32 + 1) with
+    | some b => b.get? (k0 % 32)
     | none => none
 
 /-- Injective `Nat` sort key of a label name: its UTF-8 bytes, length-sentineled (`encodeBytes`). -/
@@ -737,6 +807,103 @@ private theorem expected_name (w : ImageWitness) :
     ∀ p ∈ w.expected, p.1 = w.labels.name p.2 :=
   ImageWitness.mem_expectedOf w.labels w.syms
 
+private theorem checkDirs_cons_some (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
+    {d : _root_.Directive} {rest : _root_.Program} {hs : List Nat} {pc br li : Nat}
+    {acc : List (String × Nat)} {out : Nat × Nat × Nat × List (String × Nat)}
+    (h : checkDirs rc t nL n (d :: rest) hs pc br li acc = some out) :
+    ∃ (hs' : List Nat) (pc' br' li' : Nat) (ps : List (String × Nat)),
+      checkDirs rc t nL n rest hs' pc' br' li' (ps ++ acc) = some out ∧
+      (∀ ds₂ acc₂, checkDirs rc t nL n (d :: ds₂) hs pc br li acc₂ =
+        checkDirs rc t nL n ds₂ hs' pc' br' li' (ps ++ acc₂)) ∧
+      (∀ hs₂, hs.length = instrCount (d :: rest) →
+        hs'.length = instrCount rest ∧
+        ∀ ds₂ acc₂, checkDirs rc t nL n (d :: ds₂) (hs ++ hs₂) pc br li acc₂ =
+          checkDirs rc t nL n ds₂ (hs' ++ hs₂) pc' br' li' (ps ++ acc₂)) := by
+  cases d with
+  | label l =>
+    dsimp only [checkDirs] at h
+    cases hg : t.get? li with
+    | none => rw [hg] at h; cases h
+    | some e =>
+      rw [hg] at h; dsimp only at h
+      split at h
+      · next hc =>
+        have hstep (hs₂ ds₂ acc₂) :
+            checkDirs rc t nL n (.label l :: ds₂) hs₂ pc br li acc₂ =
+              checkDirs rc t nL n ds₂ hs₂ pc br (li + 1) ([(l, li)] ++ acc₂) := by
+          dsimp only [checkDirs, List.cons_append, List.nil_append]; rw [hg]; dsimp only
+          simp only [hc, and_self, ↓reduceIte]
+        exact ⟨hs, pc, br, li + 1, [(l, li)], h, hstep hs,
+          fun hs₂ hlen => ⟨hlen, hstep (hs ++ hs₂)⟩⟩
+      · cases h
+  | byteArray a =>
+    dsimp only [checkDirs] at h
+    split at h
+    · next hsl =>
+      exact ⟨hs, pc + a.data.toList.length, br, li, [], h,
+        fun _ _ => by dsimp only [checkDirs, List.nil_append]; simp only [hsl, ↓reduceIte],
+        fun _ hlen => ⟨hlen,
+          fun _ _ => by dsimp only [checkDirs, List.nil_append]; simp only [hsl, ↓reduceIte]⟩⟩
+    · cases h
+  | word w e =>
+    dsimp only [checkDirs] at h
+    cases hew : evalWordBytesX64 w e with
+    | none => rw [hew] at h; cases h
+    | some bs =>
+      rw [hew] at h; dsimp only at h
+      split at h
+      · next hsl =>
+        exact ⟨hs, pc + bs.length, br, li, [], h,
+          fun _ _ => by
+            dsimp only [checkDirs, List.nil_append]; rw [hew]; dsimp only
+            simp only [hsl, ↓reduceIte],
+          fun _ hlen => ⟨hlen, fun _ _ => by
+            dsimp only [checkDirs, List.nil_append]; rw [hew]; dsimp only
+            simp only [hsl, ↓reduceIte]⟩⟩
+      · cases h
+  | instr ins =>
+    cases hs with
+    | nil => dsimp only [checkDirs] at h; cases h
+    | cons hh hs' =>
+      dsimp only [checkDirs] at h
+      cases ht : instrTarget ins with
+      | some sym =>
+        rw [ht] at h; dsimp only at h
+        cases hg : (if hh ≤ nL then t.get? hh else none) with
+        | none => rw [hg] at h; cases h
+        | some e =>
+          rw [hg] at h; dsimp only at h
+          cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc br (.instr ins) with
+          | error _ => rw [henc] at h; cases h
+          | ok r =>
+            rcases r with ⟨bs, br'⟩; rw [henc] at h; dsimp only at h
+            split at h
+            · next hsl =>
+              have hstep (hs₂ ds₂ acc₂) :
+                  checkDirs rc t nL n (.instr ins :: ds₂) (hh :: hs₂) pc br li acc₂ =
+                    checkDirs rc t nL n ds₂ hs₂ (pc + bs.length) br' li ((sym, hh) :: acc₂) := by
+                dsimp only [checkDirs]; rw [ht]; dsimp only; rw [hg]; dsimp only
+                rw [henc]; dsimp only; simp only [hsl, ↓reduceIte]
+              exact ⟨hs', pc + bs.length, br', li, [(sym, hh)], h, hstep hs',
+                fun hs₂ hlen => ⟨Nat.succ.inj hlen, hstep (hs' ++ hs₂)⟩⟩
+            · cases h
+      | none =>
+        rw [ht] at h; dsimp only at h
+        cases henc : encodeDirectiveAt rc (hintLookup t nL hh) pc br (.instr ins) with
+        | error _ => rw [henc] at h; cases h
+        | ok r =>
+          rcases r with ⟨bs, br'⟩; rw [henc] at h; dsimp only at h
+          split at h
+          · next hsl =>
+            have hstep (hs₂ ds₂ acc₂) :
+                checkDirs rc t nL n (.instr ins :: ds₂) (hh :: hs₂) pc br li acc₂ =
+                  checkDirs rc t nL n ds₂ hs₂ (pc + bs.length) br' li acc₂ := by
+              dsimp only [checkDirs]; rw [ht]; dsimp only; rw [henc]; dsimp only
+              simp only [hsl, ↓reduceIte]
+            exact ⟨hs', pc + bs.length, br', li, [], h, hstep hs',
+              fun hs₂ hlen => ⟨Nat.succ.inj hlen, hstep (hs' ++ hs₂)⟩⟩
+          · cases h
+
 /-- Shifting the initial accumulator `acc₁` of `checkDirs` by `++ acc₂` appends `++ acc₂` to the
 output list. -/
 public theorem checkDirs_acc_shift (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
@@ -744,78 +911,16 @@ public theorem checkDirs_acc_shift (rc : RelaxChoices) (t : LabelTree) (nL n : N
       (acc₁ acc₂ col : List (String × Nat)) {pc' br' li' : Nat},
       checkDirs rc t nL n ds hs pc br li acc₁ = some (pc', br', li', col) →
       checkDirs rc t nL n ds hs pc br li (acc₁ ++ acc₂) = some (pc', br', li', col ++ acc₂) := by
-  intro ds
-  induction ds with
+  intro ds; induction ds with
   | nil =>
-    intro hs pc br li acc₁ acc₂ col pc' br' li' h
-    dsimp only [checkDirs] at h ⊢
-    simp only [Option.some.injEq, Prod.mk.injEq] at h ⊢
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := h
-    exact ⟨rfl, rfl, rfl, rfl⟩
-  | cons d rest ih =>
-    intro hs pc br li acc₁ acc₂ col pc' br' li' h
-    cases d with
-    | label l =>
-      dsimp only [checkDirs] at h ⊢
-      cases hg : t.get? li with
-      | none => rw [hg] at h; cases h
-      | some e =>
-        rw [hg] at h; dsimp only at h ⊢
-        split at h
-        · next hc => simp only [hc]; exact ih hs pc br (li + 1) ((l, li) :: acc₁) acc₂ col h
-        · cases h
-    | byteArray a =>
-      dsimp only [checkDirs] at h ⊢
-      split at h
-      · next hsl =>
-        simp only [hsl, ↓reduceIte]
-        exact ih hs (pc + a.data.toList.length) br li acc₁ acc₂ col h
-      · cases h
-    | word w e =>
-      dsimp only [checkDirs] at h ⊢
-      cases hew : evalWordBytesX64 w e with
-      | none => rw [hew] at h; cases h
-      | some bs =>
-        rw [hew] at h; dsimp only at h ⊢
-        split at h
-        · next hsl =>
-          simp only [hsl, ↓reduceIte]
-          exact ih hs (pc + bs.length) br li acc₁ acc₂ col h
-        · cases h
-    | instr ins =>
-      cases hs with
-      | nil => dsimp only [checkDirs] at h; cases h
-      | cons hh hs' =>
-        dsimp only [checkDirs] at h ⊢
-        cases ht : instrTarget ins with
-        | some sym =>
-          rw [ht] at h; dsimp only at h ⊢
-          cases hg : (if hh ≤ nL then t.get? hh else none) with
-          | none => rw [hg] at h; cases h
-          | some e =>
-            rw [hg] at h; dsimp only at h ⊢
-            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc br (.instr ins) with
-            | error _ => rw [henc] at h; cases h
-            | ok r =>
-              rcases r with ⟨bs, br'⟩
-              rw [henc] at h; dsimp only at h ⊢
-              split at h
-              · next hsl =>
-                simp only [hsl, ↓reduceIte]
-                exact ih hs' (pc + bs.length) br' li ((sym, hh) :: acc₁) acc₂ col h
-              · cases h
-        | none =>
-          rw [ht] at h; dsimp only at h ⊢
-          cases henc : encodeDirectiveAt rc (hintLookup t nL hh) pc br (.instr ins) with
-          | error _ => rw [henc] at h; cases h
-          | ok r =>
-            rcases r with ⟨bs, br'⟩
-            rw [henc] at h; dsimp only at h ⊢
-            split at h
-            · next hsl =>
-              simp only [hsl, ↓reduceIte]
-              exact ih hs' (pc + bs.length) br' li acc₁ acc₂ col h
-            · cases h
+    intro _ _ _ _ _ _ _ _ _ _ h
+    dsimp only [checkDirs] at h ⊢; simp only [Option.some.injEq, Prod.mk.injEq] at h ⊢
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h; exact ⟨rfl, rfl, rfl, rfl⟩
+  | cons _ rest ih =>
+    intro _ _ _ _ acc₁ acc₂ col _ _ _ h
+    obtain ⟨hs', pc', br', li', ps, h₁, heq, _⟩ := checkDirs_cons_some rc t nL n h
+    rw [heq rest (acc₁ ++ acc₂), ← List.append_assoc]
+    exact ih hs' pc' br' li' (ps ++ acc₁) acc₂ col h₁
 
 /-- Starting `checkDirs` from `acc` instead of `[]` appends `acc` onto the collected pairs. -/
 public theorem checkDirs_acc (rc : RelaxChoices) (t : LabelTree) (nL n : Nat)
@@ -834,78 +939,18 @@ public theorem checkDirs_append_of (rc : RelaxChoices) (t : LabelTree) (nL n : N
         checkDirs rc t nL n ds₂ hs₂ pc₁ br₁ li₁ col₁ = some (pc₂, br₂, li₂, col₂) →
         checkDirs rc t nL n (ds₁ ++ ds₂) (hs₁ ++ hs₂) pc₀ br₀ li₀ acc =
           some (pc₂, br₂, li₂, col₂) := by
-  intro ds₁
-  induction ds₁ with
+  intro ds₁; induction ds₁ with
   | nil =>
-    intro ds₂ hs₁ hs₂ hlen pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ acc col₁ col₂ h₁ h₂
-    dsimp only [instrCount] at hlen
-    have hnil : hs₁ = [] := List.eq_nil_of_length_eq_zero hlen
-    subst hnil
-    dsimp only [checkDirs] at h₁
-    simp only [Option.some.injEq, Prod.mk.injEq] at h₁
-    obtain ⟨rfl, rfl, rfl, rfl⟩ := h₁
-    exact h₂
-  | cons d rest ih =>
-    intro ds₂ hs₁ hs₂ hlen pc₀ pc₁ pc₂ br₀ br₁ br₂ li₀ li₁ li₂ acc col₁ col₂ h₁ h₂
-    cases d with
-    | label l =>
-      dsimp only [instrCount] at hlen
-      rw [List.cons_append]; dsimp only [checkDirs] at h₁ ⊢
-      cases hg : t.get? li₀ with
-      | none => rw [hg] at h₁; cases h₁
-      | some e =>
-        rw [hg] at h₁; dsimp only at h₁ ⊢
-        split at h₁
-        · next hc => simp only [hc]; exact ih hlen h₁ h₂
-        · cases h₁
-    | byteArray a =>
-      dsimp only [instrCount] at hlen
-      rw [List.cons_append]; dsimp only [checkDirs] at h₁ ⊢
-      split at h₁
-      · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen h₁ h₂
-      · cases h₁
-    | word w e =>
-      dsimp only [instrCount] at hlen
-      rw [List.cons_append]; dsimp only [checkDirs] at h₁ ⊢
-      cases hew : evalWordBytesX64 w e with
-      | none => rw [hew] at h₁; cases h₁
-      | some bs =>
-        rw [hew] at h₁; dsimp only at h₁ ⊢
-        split at h₁
-        · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen h₁ h₂
-        · cases h₁
-    | instr ins =>
-      dsimp only [instrCount] at hlen
-      cases hs₁ with
-      | nil => cases hlen
-      | cons hh hs₁' =>
-        have hlen' : hs₁'.length = instrCount rest := Nat.succ.inj hlen
-        rw [List.cons_append, List.cons_append]; dsimp only [checkDirs] at h₁ ⊢
-        cases ht : instrTarget ins with
-        | some sym =>
-          rw [ht] at h₁; dsimp only at h₁ ⊢
-          cases hg : (if hh ≤ nL then t.get? hh else none) with
-          | none => rw [hg] at h₁; cases h₁
-          | some e =>
-            rw [hg] at h₁; dsimp only at h₁ ⊢
-            cases henc : encodeDirectiveAt rc (fun _ => some e.off) pc₀ br₀ (.instr ins) with
-            | error _ => rw [henc] at h₁; cases h₁
-            | ok r =>
-              rcases r with ⟨bs, br'⟩
-              rw [henc] at h₁; dsimp only at h₁ ⊢
-              split at h₁
-              · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen' h₁ h₂
-              · cases h₁
-        | none =>
-          rw [ht] at h₁; dsimp only at h₁ ⊢
-          cases henc : encodeDirectiveAt rc (hintLookup t nL hh) pc₀ br₀ (.instr ins) with
-          | error _ => rw [henc] at h₁; cases h₁
-          | ok r =>
-            rcases r with ⟨bs, br'⟩
-            rw [henc] at h₁; dsimp only at h₁ ⊢
-            split at h₁
-            · next hsl => simp only [hsl, ↓reduceIte]; exact ih hlen' h₁ h₂
-            · cases h₁
+    intro _ hs₁ _ hlen _ _ _ _ _ _ _ _ _ _ _ _ h₁ h₂
+    have hnil : hs₁ = [] := List.eq_nil_of_length_eq_zero hlen; subst hnil
+    dsimp only [checkDirs] at h₁; simp only [Option.some.injEq, Prod.mk.injEq] at h₁
+    obtain ⟨rfl, rfl, rfl, rfl⟩ := h₁; exact h₂
+  | cons _ rest ih =>
+    intro ds₂ _ hs₂ hlen _ _ _ _ _ _ _ _ _ acc _ _ h₁ h₂
+    obtain ⟨hs', _, _, _, _, h₁', _, happ⟩ := checkDirs_cons_some rc t nL n h₁
+    obtain ⟨hlen', heq⟩ := happ hs₂ hlen
+    rw [List.cons_append, heq (rest ++ ds₂) acc]
+    exact ih hlen' h₁' h₂
 
 private theorem dirChainOk_sound (rc : RelaxChoices) (t : LabelTree) (nL n : Nat) :
     ∀ (chunks : List _root_.Program) (pc₀ pc₁ br₀ br₁ li₀ li₁ : Nat)
@@ -1034,43 +1079,6 @@ private theorem sliceOk_extract {n len pc : Nat} {bs : List UInt8}
   exact (CodeImage.ofNat_text_slice_eq_iff .x86_64 n entries bs
     (by rw [byteLen_of_shiftRight_eq_one hsh]; exact hle)).mpr (by simpa [sliceOk] using h)
 
-/-- Everything a chain of validated chunks establishes, at one base address. -/
-private theorem checkImageFacts_of_chain
-    {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree} {nL n len : Nat}
-    {entries : List (String × Nat)} {entryHints hs : List Nat} {br₁ : Nat}
-    {col : List (String × Nat)}
-    (hsh : n >>> (8 * len) = 1) (hlen : len < 2 ^ 64)
-    (hsort : sortedFrom t nL 1 0 = true)
-    (hent : entriesOk t nL entries entryHints = true)
-    (hwalk : checkDirs rc t nL n prog hs 0 0 1 (entryPairs entries entryHints) =
-      some (len, br₁, nL + 1, col))
-    (hacc : ∀ p ∈ col, p.1 = t.name p.2) (base : Int64) :
-    n >>> (8 * len) = 1 ∧ len < 2 ^ 64 ∧ offAt rc prog base prog.length = len ∧
-    (∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d) ∧
-    (∀ (i j : Nat) (l : String),
-      prog[i]? = some (.label l) → prog[j]? = some (.label l) → i = j) ∧
-    (∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
-      ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc) ∧
-    (∀ e ∈ entries, ∃ k, prog[k]? = some (.label e.1) ∧ offAt rc prog base k = e.2) := by
-  obtain ⟨hpcF, hliF, hmem, hfacts⟩ := checkDirs_sound rc prog base t nL n len br₁
-    (nL + 1) col hacc prog hs 0 0 0 1 _ (Nat.zero_le _) rfl
-    (by simp [offAt, Kraken.Executable.sizeBefore]) (by cases prog <;> rfl) (by simp [lblIdx])
-    hwalk
-  have hfacts' : ∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d :=
-    fun j d hd => hfacts j d (Nat.zero_le _) hd
-  have hres : ∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
-      ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc :=
-    fun hh sym tpc hl => resolve_of_facts hfacts' hliF.symm hl
-  refine ⟨hsh, hlen, hpcF.symm, hfacts', labels_unique_of_facts hsort hfacts', hres,
-    fun e he => ?_⟩
-  obtain ⟨hint, en, hmem', hle, hg, hoff⟩ := entriesOk_spec entries entryHints hent e he
-  have hname : e.1 = t.name hint := hacc (e.1, hint) (hmem _ hmem')
-  dsimp only [LabelTree.name] at hname
-  rw [hg] at hname
-  exact hres hint e.1 e.2 (by
-    dsimp only [hintLookup]
-    simp only [hle, ↓reduceIte, hg, hname, Nat.beq_refl, Bool.cond_true, hoff])
-
 /-- Prop-level summary of a validated image (from either single-shot `checkImage` or a chunked
 `DirChainOk`). -/
 public structure CheckImageOk (rc : RelaxChoices) (prog : _root_.Program)
@@ -1119,8 +1127,24 @@ private theorem checkImageOk_facts {rc : RelaxChoices} {prog : _root_.Program} {
     (∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
       ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc) ∧
     (∀ e ∈ entries, ∃ k, prog[k]? = some (.label e.1) ∧ offAt rc prog base k = e.2) := by
-  obtain ⟨entryHints, hints, brFinal, col, hent, hwalk, hcol⟩ := hc.walk_exists
-  exact checkImageFacts_of_chain hc.shift_ok hc.len_lt hc.sorted_ok hent hwalk hcol base
+  obtain ⟨entryHints, hs, br₁, col, hent, hwalk, hacc⟩ := hc.walk_exists
+  obtain ⟨hpcF, hliF, hmem, hfacts⟩ := checkDirs_sound rc prog base t nL n len br₁
+    (nL + 1) col hacc prog hs 0 0 0 1 _ (Nat.zero_le _) rfl
+    (by simp [offAt, Kraken.Executable.sizeBefore]) (by cases prog <;> rfl) (by simp [lblIdx])
+    hwalk
+  have hfacts' : ∀ j d, prog[j]? = some d → DirFact rc prog base t nL n j d :=
+    fun j d hd => hfacts j d (Nat.zero_le _) hd
+  have hres : ∀ hh sym tpc, hintLookup t nL hh sym = some tpc →
+      ∃ k, prog[k]? = some (.label sym) ∧ offAt rc prog base k = tpc :=
+    fun hh sym tpc hl => resolve_of_facts hfacts' hliF.symm hl
+  refine ⟨hc.shift_ok, hc.len_lt, hpcF.symm, hfacts', labels_unique_of_facts hc.sorted_ok hfacts',
+    hres, fun e he => ?_⟩
+  obtain ⟨hint, en, hmem', hle, hg, hoff⟩ := entriesOk_spec entries entryHints hent e he
+  have hname : e.1 = t.name hint := hacc (e.1, hint) (hmem _ hmem')
+  dsimp only [LabelTree.name] at hname; rw [hg] at hname
+  exact hres hint e.1 e.2 (by
+    dsimp only [hintLookup]
+    simp only [hle, ↓reduceIte, hg, hname, Nat.beq_refl, Bool.cond_true, hoff])
 
 /-- The layout of a `CheckImageOk` program is smaller than `2 ^ 64` bytes at every base. -/
 public theorem checkImageOk_small {rc : RelaxChoices} {prog : _root_.Program} {t : LabelTree}
