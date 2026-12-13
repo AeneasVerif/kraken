@@ -199,17 +199,13 @@ private theorem bv64_align8_eq (x : BitVec 64) (hno : x.toNat + 7 < 2 ^ 64) :
     rw [hpow, ← Nat.div_div_eq_div_mul, ← Nat.div_div_eq_div_mul,
       Nat.mul_div_cancel _ (by decide : 0 < 8)]
 
-private theorem lkMkPersistHdr_toWord_eq (sz tag other : BitVec 32) :
-    (((sz.setWidth 64 &&& 0xFFFF#64) <<< (32 : Nat)) |||
+private theorem lkMkPersistHdr_toWord_eq (cs : BitVec 64) (sz tag other : BitVec 32)
+    (hcs_eq : cs = (BitVec.ofNat 16
+      (if sz.toNat = 0 then 1 else if sz.toNat < 65536 then sz.toNat else 65535)).setWidth 64) :
+    ((cs <<< (32 : Nat)) |||
       ((other &&& 255#32).setWidth 64 <<< (48 : Nat)) |||
       ((tag &&& 255#32).setWidth 64 <<< (56 : Nat))) =
       (lkMkPersistHdr sz.toNat tag.toNat other.toNat).toWord := by
-  have hcs : sz.setWidth 64 &&& 0xFFFF#64 = (BitVec.ofNat 16 sz.toNat).setWidth 64 := by
-    apply BitVec.eq_of_toNat_eq; have := sz.isLt
-    rw [BitVec.toNat_and, bv32_setWidth64_toNat,
-      show (0xFFFF#64 : BitVec 64).toNat = 2 ^ 16 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod,
-      BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (by omega : sz.toNat % 2 ^ 16 < 2 ^ 64)]
   have h8 : ∀ x : BitVec 32,
       (x &&& 255#32).setWidth 64 = (BitVec.ofNat 8 x.toNat).setWidth 64 := fun x => by
     apply BitVec.eq_of_toNat_eq; have := x.isLt
@@ -218,7 +214,7 @@ private theorem lkMkPersistHdr_toWord_eq (sz tag other : BitVec 32) :
       BitVec.toNat_setWidth, BitVec.toNat_ofNat,
       Nat.mod_eq_of_lt (by omega : x.toNat % 2 ^ 8 < 2 ^ 64)]
   unfold LeanObjHdr.toWord lkMkPersistHdr; dsimp only
-  rw [hcs, h8 other, h8 tag, show (0#32 : BitVec 32).setWidth 64 = 0#64 from rfl, BitVec.zero_or]
+  rw [hcs_eq, h8 other, h8 tag, show (0#32 : BitVec 32).setWidth 64 = 0#64 from rfl, BitVec.zero_or]
 
 private theorem lkMkCtorHdr_toWord_eq (tag numObjs scalarSz : BitVec 32)
     (htag : tag.toNat ≤ lkMaxCtorTag) (hno : numObjs.toNat ≤ lkMaxCtorNumObjs)
@@ -534,11 +530,43 @@ theorem lk_set_non_heap_header_wp (Γ : Env) :
       Func.wp Γ lk_set_non_heap_header.body xs m Q X := by
   dsimp [lk_set_non_heap_header]; rintro ⟨o, sz, tag, other, ⟨⟩⟩ m Q X ⟨old, R, hm, hQ⟩
   unfold Func.wp lk_set_non_heap_header_body
-  sym =>
-    fsteps
-    tactic =>
-      rename_i hm1; change (cell64 o (lkMkPersistHdr sz.toNat tag.toNat other.toNat).toWord ⋆ R) _
-      rw [← lkMkPersistHdr_toWord_eq sz tag other]; exact hm1
+  by_cases h0 : sz = 0#32
+  · subst h0
+    sym =>
+      fsteps
+      tactic =>
+        rename_i hm1
+        change (cell64 o
+          (lkMkPersistHdr (0#32 : BitVec 32).toNat tag.toNat other.toNat).toWord ⋆ R) _
+        rw [← lkMkPersistHdr_toWord_eq 1#64 0#32 tag other (by decide)]; exact hm1
+  · have hsz_pos : sz.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+    by_cases hlt : sz.toNat < 65536
+    · have hult : sz.ult 65536#32 = true := by simp [BitVec.ult, hlt]
+      have hcs : sz.setWidth 64 = (BitVec.ofNat 16
+          (if sz.toNat = 0 then 1
+           else if sz.toNat < 65536 then sz.toNat else 65535)).setWidth 64 := by
+        simp only [hsz_pos, hlt, ↓reduceIte]
+        apply BitVec.eq_of_toNat_eq
+        rw [bv32_setWidth64_toNat, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
+          Nat.mod_eq_of_lt (by omega : sz.toNat < 2 ^ 16),
+          Nat.mod_eq_of_lt (by omega : sz.toNat < 2 ^ 64)]
+      sym =>
+        fsteps
+        tactic =>
+          rename_i hm1
+          change (cell64 o (lkMkPersistHdr sz.toNat tag.toNat other.toNat).toWord ⋆ R) _
+          rw [← lkMkPersistHdr_toWord_eq (sz.setWidth 64) sz tag other hcs]; exact hm1
+    · have hult : sz.ult 65536#32 = false := by simp [BitVec.ult, hlt]
+      have hcs : (65535#64 : BitVec 64) = (BitVec.ofNat 16
+          (if sz.toNat = 0 then 1
+           else if sz.toNat < 65536 then sz.toNat else 65535)).setWidth 64 := by
+        simp only [hsz_pos, hlt, ↓reduceIte]; decide
+      sym =>
+        fsteps
+        tactic =>
+          rename_i hm1
+          change (cell64 o (lkMkPersistHdr sz.toNat tag.toNat other.toNat).toWord ⋆ R) _
+          rw [← lkMkPersistHdr_toWord_eq 65535#64 sz tag other hcs]; exact hm1
 
 /-! ## 4. Exact Upstream RC Operations WP Proofs (`lk_inc_n`, `lk_inc`, `lk_dec_ref_inline`) -/
 

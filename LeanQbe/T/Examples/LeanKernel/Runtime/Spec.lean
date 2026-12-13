@@ -152,12 +152,28 @@ sticky-drop `[2^31, LK_RC_STICKY_DROP]`, or last-ref (`1`, `0xFFFFFFFF`). -/
     other := BitVec.ofNat 8 numObjs
     tag := BitVec.ofNat 8 tag }
 
-/-- Exact `LeanObjHdr` initialized by `lk_set_non_heap_header` (`m_rc = 0` persistent). -/
+/-- Exact `LeanObjHdr` initialized by `lk_set_non_heap_header` (`m_rc = 0` persistent,
+clamping `sz` to `[1, 65535]` so `sz = 0` or `sz ≥ 65536` never wraps `m_cs_sz` to `0`). -/
 @[expose] def lkMkPersistHdr (sz tag other : Nat) : LeanObjHdr :=
+  let cs := if sz = 0 then 1 else if sz < 65536 then sz else 65535
   { rc := 0#32
-    csSz := BitVec.ofNat 16 sz
+    csSz := BitVec.ofNat 16 cs
     other := BitVec.ofNat 8 other
     tag := BitVec.ofNat 8 tag }
+
+/-- `lkMkPersistHdr` never produces `m_cs_sz = 0` (matching upstream `lean.h:832-845`). -/
+theorem lkMkPersistHdr_csSz_ne_zero (sz tag other : Nat) :
+    (lkMkPersistHdr sz tag other).csSz ≠ 0#16 := by
+  unfold lkMkPersistHdr; dsimp only
+  intro h
+  have htn := congrArg BitVec.toNat h
+  rw [BitVec.toNat_ofNat] at htn
+  change (if sz = 0 then 1 else if sz < 65536 then sz else 65535) % 2 ^ 16 = 0 at htn
+  split at htn
+  · simp at htn
+  · split at htn
+    · rw [Nat.mod_eq_of_lt (by omega)] at htn; omega
+    · simp at htn
 
 /-- Exact `LeanObjHdr` for a freshly allocated 24-byte `LkMpz` (`m_tag = 250`). -/
 @[expose] def lkMkMpzHdr : LeanObjHdr :=
@@ -546,6 +562,49 @@ abbrev LkHeapMap : Type := BitVec 64 → Option LkHeapObj
 /-- Abstract read-only persistent `.olean` zone map (`p ↦ Option LkPersistObj`). -/
 abbrev LkPersistMap : Type := BitVec 64 → Option LkPersistObj
 
+/-- Alias for `LkPersistMap` (`H_persist` zone). -/
+abbrev LkPersistHeap : Type := LkPersistMap
+
+/-- Read a little-endian `k`-byte unsigned integer from `bs` starting at byte offset `off`. -/
+@[expose] def lkBytesLeNat (bs : List UInt8) (off : Nat) : Nat → Nat
+  | 0 => 0
+  | k + 1 => (bs.getD off 0).toNat + 256 * lkBytesLeNat bs (off + 1) k
+
+/-- Read an 8-byte little-endian `BitVec 64` word from `bs` at byte offset `off`, if in bounds. -/
+@[expose] def lkBytesU64? (bs : List UInt8) (off : Nat) : Option (BitVec 64) :=
+  if off + 8 ≤ bs.length then some (BitVec.ofNat 64 (lkBytesLeNat bs off 8)) else none
+
+/-- Read `count` consecutive 8-byte little-endian child pointers starting at byte offset `off`. -/
+@[expose] def lkBytesPtrList (bs : List UInt8) (off : Nat) : Nat → List (BitVec 64)
+  | 0 => []
+  | k + 1 =>
+      match lkBytesU64? bs off with
+      | some w => w :: lkBytesPtrList bs (off + 8) k
+      | none => []
+
+/-- Exact child object pointers stored inside a persistent `LkPersistObj` (`payBytes` starts at
+object offset `+8`, matching `LkObjPayload.children` and `lk_drop_children`). -/
+@[expose] def LkPersistObj.childPtrs (o : LkPersistObj) : List (BitVec 64) :=
+  let tag := o.hdr.tag.toNat
+  if tag ≤ lkMaxCtorTag then
+    lkBytesPtrList o.payBytes 0 o.hdr.other.toNat
+  else if tag = lkTagClosure then
+    lkBytesPtrList o.payBytes 16 (lkBytesLeNat o.payBytes 10 2)
+  else if tag = lkTagArray then
+    lkBytesPtrList o.payBytes 16 (lkBytesLeNat o.payBytes 0 8)
+  else if tag = lkTagThunk then
+    lkBytesPtrList o.payBytes 0 2
+  else if tag = lkTagTask ∨ tag = lkTagRef ∨ tag = lkTagPromise then
+    lkBytesPtrList o.payBytes 0 1
+  else []
+
+/-- **`H_persist`-Closedness (`P0-2`):** every non-null, non-scalar child pointer stored inside
+any persistent object in `P` belongs to `dom(P)` (never pointing into `H_heap`). -/
+@[expose] def LkPersistClosed (P : LkPersistHeap) : Prop :=
+  ∀ p o, P p = some o →
+    ∀ c ∈ o.childPtrs,
+      c ≠ 0#64 → isTaggedScalar c = false → ∃ po, P c = some po
+
 @[expose] def LkHeapMap.empty : LkHeapMap := fun _ => none
 @[expose] def LkPersistMap.empty : LkPersistMap := fun _ => none
 
@@ -644,6 +703,70 @@ disjointness `dom(H_heap) ∩ dom(H_persist) = ∅`. -/
   fun m =>
     (∀ p, H_heap p = none ∨ H_persist p = none) ∧
     (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ LkPersistMem H_persist) m
+
+/-- Two-zone invariant strengthened with `H_persist`-closedness (`P0-2`), keeping `LkTwoZoneInv`
+signatures 100% backward-compatible for `Core`/`Env`/`TypeChecker`. -/
+@[expose] def LkTwoZoneClosedInv (rt : BitVec 64) (H_heap : LkHeapMap)
+    (H_persist : LkPersistMap) : Mem 64 → Prop :=
+  fun m => LkPersistClosed H_persist ∧ LkTwoZoneInv rt H_heap H_persist m
+
+theorem lkPersistClosed_empty : LkPersistClosed LkPersistMap.empty := by
+  intro _ _ h; simp [LkPersistMap.empty] at h
+
+/-- `LkPersistClosed P` is trivially invariant under ALL `H_heap` operations (depends solely on
+read-only `P`, never on `H_heap`, `rt`, or memory `m`). -/
+theorem lkPersistClosed_preserved {P : LkPersistHeap} (_H _H' : LkHeapMap)
+    (hclosed : LkPersistClosed P) : LkPersistClosed P :=
+  hclosed
+
+/-- Under two-zone disjointness and `LkPersistClosed P`, no persistent object can hold a child
+pointer into the mutable heap zone `H_heap`. -/
+theorem lkPersistClosed_no_heap_ptr {H : LkHeapMap} {P : LkPersistHeap}
+    (hdisj : ∀ q, H q = none ∨ P q = none) (hclosed : LkPersistClosed P)
+    {p c : BitVec 64} {o : LkPersistObj}
+    (hp : P p = some o) (hc : c ∈ o.childPtrs)
+    (hc0 : c ≠ 0#64) (hcns : isTaggedScalar c = false) :
+    H c = none := by
+  obtain ⟨po, hPc⟩ := hclosed p o hp c hc hc0 hcns
+  exact (hdisj c).resolve_right (by simp [hPc])
+
+theorem lkTwoZoneClosedInv_to_twoZoneInv {rt : BitVec 64} {H : LkHeapMap} {P : LkPersistMap}
+    {m : Mem 64} (h : LkTwoZoneClosedInv rt H P m) : LkTwoZoneInv rt H P m :=
+  h.2
+
+theorem lkTwoZoneClosedInv_preserved {rt : BitVec 64} {H H' : LkHeapMap} {P : LkPersistMap}
+    {F : Mem 64 → Prop} {m m' : Mem 64}
+    (hpre : (LkTwoZoneClosedInv rt H P ⋆ F) m)
+    (hstep : (LkTwoZoneInv rt H' P ⋆ F) m') :
+    (LkTwoZoneClosedInv rt H' P ⋆ F) m' := by
+  rcases sep_pure_l.mp hpre with ⟨hclosed, _⟩
+  exact sep_pure_l.mpr ⟨lkPersistClosed_preserved H H' hclosed, hstep⟩
+
+private theorem lkBytesPtrList_mem_of_lt (bs : List UInt8) (off n i : Nat)
+    (hi : i < n) (hbound : off + n * 8 ≤ bs.length) :
+    BitVec.ofNat 64 (lkBytesLeNat bs (off + i * 8) 8) ∈ lkBytesPtrList bs off n := by
+  induction n generalizing off i with
+  | zero => omega
+  | succ k ih =>
+    have h8 : off + 8 ≤ bs.length := by omega
+    unfold lkBytesPtrList lkBytesU64?
+    rw [ite_eq_left h8]
+    cases i with
+    | zero => simp
+    | succ j =>
+      apply List.mem_cons_of_mem
+      have := ih (off + 8) j (by omega) (by omega)
+      simpa [show off + 8 + j * 8 = off + (j + 1) * 8 by omega] using this
+
+/-- Every in-bounds child slot `i < o.hdr.other.toNat` of a persistent `LkCtor` appears in
+`o.childPtrs`, so under `LkPersistClosed P` it is null, scalar, or in `dom(P)`. -/
+theorem lkPersistClosed_ctor_child_mem {o : LkPersistObj} {i : Nat}
+    (htag : o.hdr.tag.toNat ≤ lkMaxCtorTag) (hi : i < o.hdr.other.toNat)
+    (hbound : o.hdr.other.toNat * 8 ≤ o.payBytes.length) :
+    BitVec.ofNat 64 (lkBytesLeNat o.payBytes (i * 8) 8) ∈ o.childPtrs := by
+  unfold LkPersistObj.childPtrs
+  rw [ite_eq_left htag]
+  simpa using lkBytesPtrList_mem_of_lt o.payBytes 0 o.hdr.other.toNat i hi (by omega)
 
 /-! ## 4. Exact `LkNatDenotes` Bridge Predicate (`LK_MAX_SMALL_NAT = 2^63 - 1`) -/
 

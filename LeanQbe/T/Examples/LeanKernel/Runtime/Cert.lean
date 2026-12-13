@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 public import LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
+public import LeanQbe.T.LeanLCNF.LcnfC0BigNum
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef
@@ -14,14 +16,31 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge2
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridgeGcdPow
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge3
 public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers2
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsHashMap
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsObjPset
+public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsRbMap
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Arena
 import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
 import LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_copy
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_bitwise
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shl
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shr
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
@@ -51,16 +70,22 @@ import Kraken.Separation
 /-!
 # Closed Whole-Module Certificate for `LK-2a` `LeanObj` Runtime & Containers (`Runtime/Cert.lean`)
 
-Closed whole-module soundness certificate for `lkRuntimeCertMod` (`109` acyclic C0/C++0 fns,
+Closed whole-module soundness certificate for `lkRuntimeCertMod` (`174` acyclic C0/C++0 fns,
 `0` externs, `0` exits, `XPost := False`, `<= std3`, `0` ISA imports, `0` `BiPool`/`LeanNat`):
 - `35` `C0MultiHeap` growable slab+buddy allocator fns (`c0MultiHeapCert`),
-- `30` `LeanObj` core runtime fns: 5-band sequential `lean.h` v4.37.0 RC semantics, two-zone
-  `H_heap ∪ H_persist` iterative `del_stack` drop (exact `lkDecSpec` + unconditional OOM
-  sticky-freeze `lkDecUncondSpec`), `lk_rt_reserve_del_stack`, `lk_alloc_ctor`, accessors,
-- `10` direct raw-limb `LkMpz` (`24B`, `m_tag = 250`, `LK_MAX_SMALL_NAT = 2^63 - 1`) fns,
-- `34` container & RAII fns (`ObjectRef`, `LkU64Buf`, `RbMap`, `HashMap`, `PtrPairSet`,
-  `LkReplaceCache16`), plus shared arch-free native `QbeUnit`s (`lk2aRcUnit`, `lk2aBridgeUnit`)
-  and exhaustive `<= std3` axiom hygiene guards.
+- `9` reused zero-exit raw-limb `bn_*` BigNum primitives (`LcnfC0BigNum` + `bn_mul_full_wp`),
+- `51` kernel-reachable `LeanObj` core runtime fns: 5-band sequential `lean.h` v4.37.0 RC
+  semantics, two-zone `H_heap ∪ H_persist` + `LkTwoZoneExtInv` iterative `del_stack` drop,
+  `lk_rt_reserve_del_stack`, `lk_alloc_ctor`, all `lk_ctor_*` accessors & release, `lk_expr_data`,
+  `lk_alloc_array` + `lk_array_*`, `lk_utf8_strlen`, `lk_alloc_string`, `lk_mk_string_from_bytes`,
+  and `lk_string_*`,
+- `27` direct raw-limb `LkMpz` (`24B`, `m_tag = 250`, `LK_MAX_SMALL_NAT = 2^63 - 1`) fns (100% of
+  `MpzBridge.lean`, including `lk_nat_size_in_bytes`, `lk_nat_lt`, `lk_nat_to_u64_mod`,
+  `lk_nat_{sub,mul,divmod,div,mod,gcd,pow,bitwise_slow,land,lor,lxor,shl,shr}`),
+- `52` container & RAII fns (`ObjectRef`, `LkU64Buf`, full `RbMap` incl. `make_black`/`balance`/
+  `insert`/`check_inv`, full `HashMap`/`ObjHashMap`, `PtrPairSet`, inline-16 RC-owned symmetric
+  `LkObjPtrPairSet`, and `LkReplaceCache16`), plus shared arch-free native `QbeUnit`s
+  (`lk2aRcUnit`, `lk2aBridgeUnit`) and exhaustive `<= std3` axiom hygiene guards.
 -/
 
 set_option autoImplicit false
@@ -73,732 +98,56 @@ namespace LeanQbe.T.Examples.LeanKernel.Runtime.Cert
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Index64 LeanQbe.T.Rep LeanQbe.T.Native
 open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap LeanQbe.T.Std.Alloc.Growable.Proofs.Cert
-open LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF LeanQbe.T.LeanLCNF.Runtime.Ref
+open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj LeanQbe.T.Examples.LeanKernel.Runtime.MpzBridge
 open LeanQbe.T.Examples.LeanKernel.Runtime.ObjectRef LeanQbe.T.Examples.LeanKernel.Runtime.Buffer
 open LeanQbe.T.Examples.LeanKernel.Runtime.RbMap LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObj2
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDec
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsLeanObjDecOom
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsTwoZoneExt
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge2
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridgeGcdPow
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge3
 open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers2
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsHashMap
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsObjPset
+open LeanQbe.T.Examples.LeanKernel.Runtime.ProofsRbMap
 open scoped LeanQbe.T.FC
 
-/-! ## 0. Additional Certified Container Mutators & Probers (`P1-10`) -/
-
-private theorem lkTwoZone_update_ctor3_u64 {rt p a0 a1 a2 : BitVec 64} {hdr : LeanObjHdr}
-    {cap : Nat} {sc : List UInt8} {H_heap : LkHeapMap} {H_persist : LkPersistMap}
-    {F : Mem 64 → Prop} {m : Mem 64}
-    (hHp : H_heap p = some { hdr := hdr, cap := cap, pay := .ctor [a0, a1, a2] sc })
-    (hsc : sc.length = 8)
-    (hm : (LkTwoZoneInv rt H_heap H_persist ⋆ F) m) :
-    ∃ (k0 : BitVec 64) (G : Mem 64 → Prop),
-      (cell64 (p + 8#64) a0 ⋆ cell64 (p + 16#64) a1 ⋆
-       cell64 (p + 24#64) a2 ⋆ cell64 (p + 32#64) k0 ⋆ G) m ∧
-      ∀ (b0 b1 b2 k1 : BitVec 64) (m' : Mem 64),
-        (cell64 (p + 8#64) b0 ⋆ cell64 (p + 16#64) b1 ⋆
-         cell64 (p + 24#64) b2 ⋆ cell64 (p + 32#64) k1 ⋆ G) m' →
-        (LkTwoZoneInv rt
-          (H_heap.insert p {
-            hdr := hdr, cap := cap,
-            pay := .ctor [b0, b1, b2] (scalarToBytes i64 k1) })
-          H_persist ⋆ F) m' := by
-  let eo : LkHeapObj := { hdr := hdr, cap := cap, pay := .ctor [a0, a1, a2] sc }
-  rcases sep_pure_l.mp hm with ⟨hdisjHP, hm1⟩
-  rcases sep_iff.mp (sep_cast hm1 (by ac_rfl) :
-    (LkHeapZoneInv rt H_heap [] LkHeapMap.empty ⋆ (LkPersistMem H_persist ⋆ F)) m) with
-    ⟨mH, mR, hmEq, hdisjM, hHZ, hMR⟩
-  rcases hHZ with ⟨regs, live, rm, addrs, dsRest, dsCapBytes, hnd, hqnd, hdisjQ, hdomH, hdomQ,
-    hdelLen, hdelLe, hliveObjs, hcap0, hcapPos, hobjWf, hliveDom, hmH⟩
-  have hp_mem : p ∈ addrs := (hdomH p).mp ⟨eo, hHp⟩
-  have hwf_p := hobjWf p eo (Or.inl hHp)
-  have hsplit := lkHeapObjsMem_split_mem H_heap hnd hp_mem hHp
-  let dsMem := if rm.delCap = 0 then emp
-    else array64 rm.delStack ([] ++ dsRest) ⋆
-      region (rm.delStack + BitVec.ofNat 64 (rm.delCap * 8)) (dsCapBytes - rm.delCap * 8)
-  have hmFull : (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ dsMem ⋆
-      lkHeapObjsMem H_heap addrs ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
-      (LkPersistMem H_persist ⋆ F)) m :=
-    sep_cast (sep_iff.mpr ⟨mH, mR, hmEq, hdisjM, hmH, hMR⟩) (by dsimp only [dsMem])
-  rw [hsplit] at hmFull
-  unfold LkHeapObj.atPtr LkObjPayload.atPtr at hmFull
-  dsimp only at hmFull
-  rw [show [a0, a1, a2].length = 3 from rfl, array64_cons, array64_cons, array64_cons, array64_nil,
-    hsc, BitVec.add_assoc, show (8#64 : BitVec 64) + 8 = 16#64 by decide,
-    BitVec.add_assoc, show (16#64 : BitVec 64) + 8 = 24#64 by decide,
-    show BitVec.ofNat 64 (8 + 3 * 8) = 32#64 by decide] at hmFull
-  let tailReg := region (p + BitVec.ofNat 64 (8 + 3 * 8 + 8)) (cap - (8 + 3 * 8 + 8))
-  let Frame := LeanObjHdr.bytesRep.atPtr p hdr ⋆ tailReg ⋆
-    MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ dsMem ⋆
-    lkHeapObjsMem H_heap (addrs.erase p) ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
-    LkPersistMem H_persist ⋆ F
-  have hmSc : (region (p + 32#64) 8 ⋆
-      (cell64 (p + 8#64) a0 ⋆ cell64 (p + 16#64) a1 ⋆ cell64 (p + 24#64) a2 ⋆ Frame)) m :=
-    sep_mono (P := bytes (p + 32#64) sc) (P' := region (p + 32#64) 8)
-      (fun _ hx => ⟨sc, hsc, hx.symm⟩)
-      (sep_cast hmFull (by dsimp only [Frame, tailReg]; simp only [sep_emp]; ac_rfl))
-  obtain ⟨mSc, mRest, hmuS, hdS, hrS, hRestS⟩ := sep_iff.mp hmSc
-  obtain ⟨k0, hk0⟩ := region_to_cell_bits (b := 8) hrS
-  refine ⟨k0, Frame,
-    sep_cast (sep_iff.mpr ⟨mSc, mRest, hmuS, hdS, hk0, hRestS⟩) (by ac_rfl),
-    fun b0 b1 b2 k1 m' hm' => ?_⟩
-  let eo' : LkHeapObj :=
-    { hdr := hdr, cap := cap, pay := .ctor [b0, b1, b2] (scalarToBytes i64 k1) }
-  let H' := H_heap.insert p eo'
-  have hscLen' : (scalarToBytes i64 k1).length = 8 := by
-    show (Int.toBytes 8 (BitVec.setWidth 64 k1).toInt).length = 8; exact Int.toBytes_length 8 _
-  have heo'_wf : eo'.pay.Wf hdr cap := by
-    have h0 := hwf_p.2.2.2.2.2.1; unfold LkObjPayload.Wf at h0 ⊢
-    simpa [eo, eo', hsc, hscLen'] using h0
-  have hcongr := lkHeapObjsMem_congr (addrs.erase p) fun q hq =>
-    (lkHeapMap_insert_ne H_heap (ne_of_mem_erase_nodup hnd hq) eo').symm
-  have hsplit' := lkHeapObjsMem_split_mem H' hnd hp_mem (lkHeapMap_insert_self _ _ _)
-  have hmObj' : (eo'.atPtr p ⋆
-      (MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ dsMem ⋆
-       lkHeapObjsMem H' (addrs.erase p) ⋆ lkHeapObjsMem LkHeapMap.empty [] ⋆
-       LkPersistMem H_persist ⋆ F)) m' := by
-    unfold LkHeapObj.atPtr LkObjPayload.atPtr eo'; dsimp only
-    rw [show [b0, b1, b2].length = 3 from rfl, array64_cons, array64_cons, array64_cons,
-      array64_nil, hscLen',
-      BitVec.add_assoc, show (8#64 : BitVec 64) + 8 = 16#64 by decide,
-      BitVec.add_assoc, show (16#64 : BitVec 64) + 8 = 24#64 by decide,
-      show BitVec.ofNat 64 (8 + 3 * 8) = 32#64 by decide, bytes_scalarToBytes_i64, ← hcongr]
-    dsimp only [Frame, tailReg] at hm'; simp only [sep_emp]; framecalc using hm'
-  have hm1' : ((MultiHeapInv rt regs live ⋆ lkRtMetaMem rt rm ⋆ dsMem ⋆
-      lkHeapObjsMem H' addrs ⋆ lkHeapObjsMem LkHeapMap.empty []) ⋆
-      (LkPersistMem H_persist ⋆ F)) m' := by
-    rw [hsplit']; exact sep_cast hmObj' (by ac_rfl)
-  refine sep_pure_l.mpr ⟨fun q => ?_, ?_⟩
-  · by_cases hqp : q = p
-    · subst hqp; exact Or.inr ((hdisjHP q).resolve_left (by simp [hHp]))
-    · rw [lkHeapMap_insert_ne _ hqp]; exact hdisjHP q
-  · refine sep_cast
-      (sep_mono (P' := LkHeapZoneInv rt H' [] LkHeapMap.empty) (fun m0 hm0 => ?_) hm1') (by ac_rfl)
-    refine ⟨regs, live, rm, addrs, dsRest, dsCapBytes, hnd, hqnd, fun _ => Or.inr rfl,
-      fun q => ?_, hdomQ, hdelLen, hdelLe, hliveObjs, hcap0, hcapPos, fun q o hqo => ?_,
-      fun q => ?_, hm0⟩
-    · by_cases hqp : q = p
-      · subst hqp; simp [H', lkHeapMap_insert_self, hp_mem]
-      · simp [H', lkHeapMap_insert_ne _ hqp, hdomH q]
-    · rcases hqo with h1 | h2
-      · by_cases hqp : q = p
-        · subst hqp; dsimp only [H'] at h1; rw [lkHeapMap_insert_self, Option.some.injEq] at h1
-          subst h1
-          exact ⟨hwf_p.1, hwf_p.2.1, hwf_p.2.2.1, hwf_p.2.2.2.1, hwf_p.2.2.2.2.1, heo'_wf,
-            fun _ _ h => by simp [eo', LkObjPayload.mpzBuf?] at h⟩
-        · dsimp only [H'] at h1; rw [lkHeapMap_insert_ne _ hqp] at h1; exact hobjWf q o (Or.inl h1)
-      · exact hobjWf q o (Or.inr h2)
-    · rw [hliveDom q]
-      have hmpz : (∃ q0 o0 lc, (H_heap q0 = some o0 ∨ LkHeapMap.empty q0 = some o0) ∧
-          o0.pay.mpzBuf? = some (q, lc)) ↔
-          (∃ q0 o0 lc, (H' q0 = some o0 ∨ LkHeapMap.empty q0 = some o0) ∧
-          o0.pay.mpzBuf? = some (q, lc)) := by
-        constructor <;> rintro ⟨q0, o0, lc, h1 | h2, hmb⟩
-        · by_cases hqp : q0 = p
-          · subst hqp; rw [hHp, Option.some.injEq] at h1; subst h1
-            simp [LkObjPayload.mpzBuf?] at hmb
-          · exact ⟨q0, o0, lc,
-              Or.inl (by dsimp only [H']; rw [lkHeapMap_insert_ne _ hqp]; exact h1),
-              hmb⟩
-        · exact ⟨q0, o0, lc, Or.inr h2, hmb⟩
-        · by_cases hqp : q0 = p
-          · subst hqp; dsimp only [H'] at h1; rw [lkHeapMap_insert_self, Option.some.injEq] at h1
-            subst h1; simp [eo', LkObjPayload.mpzBuf?] at hmb
-          · dsimp only [H'] at h1; rw [lkHeapMap_insert_ne _ hqp] at h1
-            exact ⟨q0, o0, lc, Or.inl h1, hmb⟩
-        · exact ⟨q0, o0, lc, Or.inr h2, hmb⟩
-      simp only [hmpz]
-
-public section
-
-/-- `lk_rb_mk_node(rt, color, left, right, key, val)` specification over `LkTwoZoneInv`:
-on OOM, drops `left`, `right`, and `val` in order via `lk_dec` with `0` leak; on success,
-allocates a fresh `LkCtor(color, 3, 8)` initialized with `(left, right, val)` and `key`. -/
-@[expose] def lkRbMkNodeSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
-  fun (rt, color, left, right, key, val, ()) m Q _ =>
-    ∃ (H_heap H1 H2 H_oom : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop),
-      color.toNat ≤ lkMaxCtorTag ∧
-      LkDecReady rt H_persist H_heap left H1 m ∧
-      (∀ m1, (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m1) →
-        LkDecReady rt H_persist H1 right H2 m1) ∧
-      (∀ m2, (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m2) →
-        LkDecReady rt H_persist H2 val H_oom m2) ∧
-      (LkTwoZoneInv rt H_heap H_persist ⋆ F) m ∧
-      ∀ n m',
-        ((n = 0#64 ∧ (LkTwoZoneInv rt H_oom H_persist ⋆ F) m') ∨
-         (n ≠ 0#64 ∧ isTaggedScalar n = false ∧ H_heap n = none ∧ H_persist n = none ∧
-          ∃ cap : Nat, lkCtorAlignedSize 3 8 ≤ cap ∧
-            let eo : LkHeapObj :=
-              { hdr := lkMkCtorHdr color.toNat 3 8, cap := cap,
-                pay := .ctor [left, right, val] (scalarToBytes i64 key) }
-            (LkTwoZoneInv rt (H_heap.insert n eo) H_persist ⋆ F) m')) →
-        Q (n, ()) m'
-
-theorem lk_rb_mk_node_wp (Γ : Env)
-    (hAlloc : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec)
-    (hDec : Γ.Has "lk_dec" lkDecSpec)
-    (hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec)
-    (hSetU64 : Γ.Has "lk_ctor_set_uint64" lkCtorSetU64Spec) :
-    ∀ xs m Q X, lkRbMkNodeSpec xs m Q X → Func.wp Γ lk_rb_mk_node.body xs m Q X := by
-  rintro ⟨rt, color, left, right, key, val, ⟨⟩⟩ m Q X
-    ⟨H_heap, H1, H2, H_oom, H_persist, F, hcol, hdL, hdR, hdV, hm, hQ⟩
-  dsimp only [Func.wp, lk_rb_mk_node, lk_rb_mk_node_body]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      apply wp_call_of_spec; refine hAlloc _ _ _ _ ?_; dsimp only [vals, Arg.val]
-      refine lkAllocCtorSpec_twoZone rt color 3#32 8#32 H_heap H_persist F m _ X
-        hcol (by unfold lkMaxCtorNumObjs; decide) (by unfold lkMaxCtorScalarsSize; decide) hm
-        fun n m1 hres => ?_
-      rcases hres with ⟨rfl, hc1, hm1⟩ |
-        ⟨hn0, hnsc, hHn, hPn, _, cap, sc, hscLen, hcapLe, hm1⟩
-      · sym =>
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
-            refine lkDecSpec_of_ready (lkDecReady_mono hc1 hdL) hm1 fun _ m2 hc2 hm2 => ?_
-            have hc12 : ∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m2 :=
-              fun k hk => hc2 k (hc1 k hk)
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
-                refine lkDecSpec_of_ready (hdR m2 hc12) hm2 fun _ m3 hc3 hm3 => ?_
-                have hc13 : ∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m3 :=
-                  fun k hk => hc3 k (hc12 k hk)
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
-                    refine lkDecSpec_of_ready (hdV m3 hc13) hm3 fun _ m4 _ hm4 => ?_
-                    sym => fsteps; tactic => exact Or.inl ⟨rfl, hm4⟩
-      · have hHins : (LkHeapMap.insert H_heap n {
-            hdr := lkMkCtorHdr color.toNat 3 8, cap := cap,
-            pay := .ctor [1#64, 1#64, 1#64] sc }) n =
-            some {
-              hdr := lkMkCtorHdr color.toNat 3 8, cap := cap,
-              pay := .ctor [1#64, 1#64, 1#64] sc } := lkHeapMap_insert_self _ _ _
-        obtain ⟨k0, G, hmG, hClose⟩ := lkTwoZone_update_ctor3_u64 hHins hscLen hm1
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_of_spec; refine hSet _ _ _ _ ?_; dsimp only [lkCtorSetSpec, vals, Arg.val]
-            refine ⟨1#64, cell64 (n + 16#64) 1#64 ⋆ cell64 (n + 24#64) 1#64 ⋆
-              cell64 (n + 32#64) k0 ⋆ G,
-              by rw [show ((0 : BitVec 32).setWidth 64 <<< 3) = 0#64 by decide, BitVec.add_zero]
-                 framecalc using hmG, fun m2 hm2 => ?_⟩
-            rw [show ((0 : BitVec 32).setWidth 64 <<< 3) = 0#64 by decide, BitVec.add_zero] at hm2
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; refine hSet _ _ _ _ ?_
-                dsimp only [lkCtorSetSpec, vals, Arg.val]
-                refine ⟨1#64, cell64 (n + 8#64) left ⋆ cell64 (n + 24#64) 1#64 ⋆
-                  cell64 (n + 32#64) k0 ⋆ G,
-                  by rw [BitVec.add_assoc,
-                      show (8#64 : BitVec 64) + ((1 : BitVec 32).setWidth 64 <<< 3) =
-                        16#64 by decide]
-                     framecalc using hm2, fun m3 hm3 => ?_⟩
-                rw [BitVec.add_assoc,
-                  show (8#64 : BitVec 64) + ((1 : BitVec 32).setWidth 64 <<< 3) =
-                    16#64 by decide] at hm3
-                sym =>
-                  fsteps_nogrp
-                  ftactic =>
-                    apply wp_call_of_spec; refine hSet _ _ _ _ ?_
-                    dsimp only [lkCtorSetSpec, vals, Arg.val]
-                    refine ⟨1#64, cell64 (n + 8#64) left ⋆ cell64 (n + 16#64) right ⋆
-                      cell64 (n + 32#64) k0 ⋆ G,
-                      by rw [BitVec.add_assoc,
-                          show (8#64 : BitVec 64) + ((2 : BitVec 32).setWidth 64 <<< 3) =
-                            24#64 by decide]
-                         framecalc using hm3, fun m4 hm4 => ?_⟩
-                    rw [BitVec.add_assoc,
-                      show (8#64 : BitVec 64) + ((2 : BitVec 32).setWidth 64 <<< 3) =
-                        24#64 by decide] at hm4
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        apply wp_call_of_spec; refine hSetU64 _ _ _ _ ?_
-                        dsimp only [lkCtorSetU64Spec, vals, Arg.val]
-                        refine ⟨k0, cell64 (n + 8#64) left ⋆ cell64 (n + 16#64) right ⋆
-                          cell64 (n + 24#64) val ⋆ G,
-                          by rw [BitVec.add_assoc,
-                              show (8#64 : BitVec 64) + (24 : BitVec 32).setWidth 64 =
-                                32#64 by decide]
-                             framecalc using hm4, fun m5 hm5 => ?_⟩
-                        rw [BitVec.add_assoc,
-                          show (8#64 : BitVec 64) + (24 : BitVec 32).setWidth 64 =
-                            32#64 by decide] at hm5
-                        have hm5' := hClose left right val key m5 (by framecalc using hm5)
-                        have hEqH : LkHeapMap.insert (LkHeapMap.insert H_heap n {
-                            hdr := lkMkCtorHdr color.toNat 3 8,
-                            cap := cap, pay := .ctor [1#64, 1#64, 1#64] sc }) n {
-                              hdr := lkMkCtorHdr color.toNat 3 8, cap := cap,
-                              pay := .ctor [left, right, val] (scalarToBytes i64 key) } =
-                            LkHeapMap.insert H_heap n {
-                              hdr := lkMkCtorHdr color.toNat 3 8, cap := cap,
-                              pay := .ctor [left, right, val] (scalarToBytes i64 key) } := by
-                          funext q; by_cases hq : q = n <;> simp [LkHeapMap.insert, hq]
-                        rw [hEqH] at hm5'
-                        sym =>
-                          fsteps
-                          tactic => exact Or.inr ⟨hn0, hnsc, hHn, hPn, cap, hcapLe, hm5'⟩
-
-@[expose] def lkPsetClearSpec : Spec [i64] [] :=
-  fun (s, ()) m Q _ =>
-    ∃ (entries cap len : BitVec 64)
-      (es : List (BitVec 64 × BitVec 64 × BitVec 64)) (R : Mem 64 → Prop),
-      (entries ≠ 0#64 → es.length = cap.toNat ∧ cap.toNat < 2 ^ 59) ∧
-      (lkPsetHdrMem s entries cap len ⋆
-        (if entries = 0#64 then emp else lkSlot24Array entries es) ⋆ R) m ∧
-      ∀ m', (lkPsetHdrMem s entries cap 0#64 ⋆
-        (if entries = 0#64 then emp
-         else lkSlot24Array entries (List.replicate cap.toNat (0#64, 0#64, 0#64))) ⋆ R) m' →
-        Q () m'
-
-theorem lk_pset_clear_wp (Γ : Env) :
-    ∀ xs m Q X, lkPsetClearSpec xs m Q X → Func.wp Γ lk_pset_clear.body xs m Q X := by
-  rintro ⟨s, ⟨⟩⟩ m Q X ⟨entries, cap, len, es, R, hlen, hm, hQ⟩
-  dsimp only [Func.wp, lk_pset_clear, lk_pset_clear_body]
-  unfold lkPsetHdrMem at hm
-  by_cases he0 : entries = 0#64
-  · subst he0; simp only [↓reduceIte, sep_emp] at hm hQ
-    sym => fsteps; tactic => unfold lkPsetHdrMem; framecalc
-  · simp only [he0, ↓reduceIte] at hm hQ
-    have ⟨hesLen, hcapLt⟩ := hlen he0
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine wp_join_group
-          (fun _ mJ => (cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆
-            lkSlot24Array entries (List.replicate cap.toNat (0#64, 0#64, 0#64)) ⋆ R) mJ)
-          (fun _ _ mJ hmJ => ?_) (fun J hJ => ?_)
-        · sym => fsteps; tactic => unfold lkPsetHdrMem; framecalc
-        · sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_while_record (ts := [i64])
-                (α := BitVec 64 × List (BitVec 64 × BitVec 64 × BitVec 64))
-                (fun st => (st.1, ())) (fun st => cap.toNat - st.1.toNat)
-                (fun st => st.1.toNat ≤ cap.toNat ∧ st.2.length = cap.toNat ∧
-                  ∀ j, j < st.1.toNat → st.2[j]? = some (0#64, 0#64, 0#64))
-                (fun st => lkSlot24Array entries st.2)
-                (cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆ R)
-                (fun _ hL => hL (0#64, es) m
-                  ⟨Nat.zero_le _, hesLen, fun _ h => by simp at h⟩ (by framecalc using hm))
-                fun _ ⟨i, es'⟩ m1 ⟨hile, helen, hall⟩ hm1 ih => ?_
-              dsimp only [Blocks.get] at hile helen hall hm1 ⊢
-              by_cases hilt : i.toNat < cap.toNat
-              · have hult : i.ult cap = true := by simp [BitVec.ult, hilt]
-                have hi1 := bv64_add1_toNat (a := i) (by omega)
-                have hiB : i.toNat < es'.length := by omega
-                obtain ⟨R', hslot, hClose⟩ := lkSlot24Array_focus_frame (m := m1) hiB
-                  (F := cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆ R) hm1
-                rw [bv64_mul24_eq i (by omega)] at hslot hClose; unfold lkSlot24Cell at hslot
-                sym =>
-                  fsteps
-                  tactic =>
-                    rename_i m2 hm2
-                    have hm2' := hClose
-                      (cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆ R)
-                      (0#64, 0#64, 0#64) m2 (by unfold lkSlot24Cell; framecalc using hm2)
-                    refine ih (i + 1#64, es'.set i.toNat (0#64, 0#64, 0#64)) m2
-                      (by dsimp only; omega)
-                      ⟨by dsimp only; omega, by simp [helen], fun j hj => by
-                        dsimp only at hj ⊢; by_cases hji : j = i.toNat
-                        · subst hji; simp [helen, hilt]
-                        · rw [List.getElem?_set_ne (Ne.symm hji)]; exact hall j (by omega)⟩
-                      hm2'
-              · have hult : i.ult cap = false := by simp [BitVec.ult, hilt]
-                have hesEq := list_eq_replicate_of_all helen (fun j hj => hall j (by omega))
-                sym => fsteps; tactic => rw [← hesEq]; framecalc using hm1
-
-@[expose] def lkPsetProbeAux (es : List (BitVec 64 × BitVec 64 × BitVec 64))
-    (mask a b idx : BitVec 64) : Nat → Bool
-  | 0 => false
-  | rem + 1 =>
-    let e := es.getD idx.toNat (0#64, 0#64, 0#64)
-    if e.2.2 = 0#64 then false
-    else if e.2.2 = 1#64 ∧ e.1 = a ∧ e.2.1 = b then true
-    else lkPsetProbeAux es mask a b ((idx + 1#64) &&& mask) rem
-
-@[expose] def lkPsetContainsSpec : Spec [i64, i64, i64] [i32] :=
-  fun (s, a, b, ()) m Q _ =>
-    ∃ (entries cap len : BitVec 64)
-      (es : List (BitVec 64 × BitVec 64 × BitVec 64)) (R : Mem 64 → Prop),
-      let hit := if cap = 0#64 ∨ entries = 0#64 then false
-        else lkPsetProbeAux es (cap - 1#64) a b (lkHashPair a b &&& (cap - 1#64)) cap.toNat
-      (cap ≠ 0#64 → entries ≠ 0#64 → es.length = cap.toNat ∧ cap.toNat < 2 ^ 59) ∧
-      (lkPsetHdrMem s entries cap len ⋆
-        (if cap = 0#64 ∨ entries = 0#64 then emp else lkSlot24Array entries es) ⋆ R) m ∧
-      Q (if hit then 1#32 else 0#32, ()) m
-
-theorem lk_pset_contains_wp (Γ : Env) (hPair : Γ.Has "lk_hash_pair" lkHashPairSpec) :
-    ∀ xs m Q X, lkPsetContainsSpec xs m Q X → Func.wp Γ lk_pset_contains.body xs m Q X := by
-  rintro ⟨s, a, b, ⟨⟩⟩ m Q X ⟨entries, cap, len, es, R, hlen, hm, hQ⟩
-  dsimp only [Func.wp, lk_pset_contains, lk_pset_contains_body]
-  unfold lkPsetHdrMem at hm
-  by_cases hc0 : cap = 0#64
-  · subst hc0; simp only [true_or, ↓reduceIte, Bool.false_eq_true] at hQ; sym => fsteps
-  · by_cases he0 : entries = 0#64
-    · subst he0; simp only [or_true, ↓reduceIte, Bool.false_eq_true] at hQ; sym => fsteps
-    · have hne : ¬ (cap = 0#64 ∨ entries = 0#64) := fun h => h.elim hc0 he0
-      simp only [hne, ↓reduceIte] at hm hQ
-      have ⟨hesLen, hcapLt⟩ := hlen hc0 he0
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          apply wp_call_of_spec; refine hPair _ _ _ _ ?_; dsimp only [lkHashPairSpec, vals, Arg.val]
-          sym =>
-            fsteps_nogrp
-            ftactic =>
-              let target := lkPsetProbeAux es (cap - 1#64) a b
-                (lkHashPair a b &&& (cap - 1#64)) cap.toNat
-              refine wp_while_record_pure (ts := [i64, i64]) (α := BitVec 64 × BitVec 64)
-                (fun st => (st.1, st.2, ())) (fun st => cap.toNat - st.2.toNat)
-                (fun st => st.2.toNat ≤ cap.toNat ∧ st.1.toNat < cap.toNat ∧
-                  lkPsetProbeAux es (cap - 1#64) a b st.1 (cap.toNat - st.2.toNat) = target)
-                (fun _ hL => hL (lkHashPair a b &&& (cap - 1#64), 0#64)
-                  ⟨Nat.zero_le _, bv64_and_sub1_lt _ _ hc0, rfl⟩)
-                fun _ ⟨idx, step⟩ ⟨hsle, hilt, hpr⟩ ih => ?_
-              dsimp only [Blocks.get] at hsle hilt hpr ⊢
-              by_cases hslt : step.toNat < cap.toNat
-              · have hult : step.ult cap = true := by simp [BitVec.ult, hslt]
-                have hidxB : idx.toNat < es.length := by omega
-                obtain ⟨R', hslot, _⟩ := lkSlot24Array_focus_frame (m := m) hidxB
-                  (F := cell64 s entries ⋆ cell64 (s + 8#64) cap ⋆ cell64 (s + 16#64) len ⋆ R)
-                  (by framecalc using hm)
-                rw [bv64_mul24_eq idx (by omega)] at hslot; unfold lkSlot24Cell at hslot
-                have hrem : cap.toNat - step.toNat = (cap.toNat - (step.toNat + 1)) + 1 := by omega
-                rw [hrem] at hpr; unfold lkPsetProbeAux at hpr; rw [getD_eq_getElem hidxB] at hpr
-                by_cases hst0 : (es[idx.toNat]'hidxB).2.2 = 0#64
-                · simp only [hst0, ↓reduceIte] at hpr
-                  change Q (if target = true then 1#32 else 0#32, ()) m at hQ
-                  rw [← hpr] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ; sym => fsteps
-                · simp only [hst0, ↓reduceIte] at hpr
-                  sym =>
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_join_group
-                        (fun _ mJ => mJ = m ∧
-                          lkPsetProbeAux es (cap - 1#64) a b ((idx + 1#64) &&& (cap - 1#64))
-                            (cap.toNat - (step.toNat + 1)) = target)
-                        (fun _ _ mJ ⟨hmJ, hpr'⟩ => ?_) (fun J hJ => ?_)
-                      · subst hmJ
-                        have hs1 := bv64_add1_toNat (a := step) (by omega)
-                        sym =>
-                          fsteps
-                          tactic =>
-                            exact ih ((idx + 1#64) &&& (cap - 1#64), step + 1#64)
-                              (by dsimp only; omega)
-                              ⟨by dsimp only; omega, bv64_and_sub1_lt _ _ hc0,
-                                by simpa [hs1] using hpr'⟩
-                      · by_cases hst1 : (es[idx.toNat]'hidxB).2.2 = 1#64
-                        · by_cases ha : (es[idx.toNat]'hidxB).1 = a
-                          · by_cases hb : (es[idx.toNat]'hidxB).2.1 = b
-                            · simp only [hst1, ha, hb, and_self, ↓reduceIte] at hpr
-                              change Q (if target = true then 1#32 else 0#32, ()) m at hQ
-                              rw [← hpr] at hQ; simp only [↓reduceIte] at hQ; sym => fsteps
-                            · simp only [hst1, ha, hb, and_false, ↓reduceIte] at hpr
-                              sym => fsteps; tactic => exact ⟨rfl, hpr⟩
-                          · simp only [hst1, ha, false_and, and_false, ↓reduceIte] at hpr
-                            sym => fsteps; tactic => exact ⟨rfl, hpr⟩
-                        · simp only [hst1, false_and, ↓reduceIte] at hpr
-                          sym => fsteps; tactic => exact ⟨rfl, hpr⟩
-              · have hult : step.ult cap = false := by simp [BitVec.ult, hslt]
-                have hzero : cap.toNat - step.toNat = 0 := by omega
-                rw [hzero] at hpr; unfold lkPsetProbeAux at hpr
-                change Q (if target = true then 1#32 else 0#32, ()) m at hQ
-                rw [← hpr] at hQ; simp only [Bool.false_eq_true, ↓reduceIte] at hQ; sym => fsteps
-
-@[expose] def lkRcache16InsertSpec : Spec [i64, i64, i64, i64] [] :=
-  fun (rt, c, key, val, ()) m Q _ =>
-    if key = 0#64 then Q () m
-    else
-      ∃ (H_heap H_heap' : LkHeapMap) (H_persist : LkPersistMap)
-        (ks vs : List (BitVec 64)) (R : Mem 64 → Prop),
-        let slot := (lkRcache16Slot key).toNat
-        let H1 := lkTwoZoneShareStep H_heap val
-        ks.length = 16 ∧ vs.length = 16 ∧
-        LkTwoZoneWf H_persist H_heap val ∧
-        (if ks.getD slot 0#64 = 0#64 then H_heap' = H1
-         else LkDecReady rt H_persist H1 (vs.getD slot 0#64) H_heap' m) ∧
-        (LkTwoZoneInv rt H_heap H_persist ⋆ array64 c ks ⋆ array64 (c + 128#64) vs ⋆ R) m ∧
-        ∀ m', (LkTwoZoneInv rt H_heap' H_persist ⋆
-          array64 c (ks.set slot key) ⋆ array64 (c + 128#64) (vs.set slot val) ⋆ R) m' →
-          Q () m'
-
-theorem lk_rcache16_insert_wp (Γ : Env)
-    (hSlot : Γ.Has "lk_rcache16_slot" lkRcache16SlotSpec)
-    (hInc : Γ.Has "lk_inc" lkIncSpec)
-    (hDec : Γ.Has "lk_dec" lkDecSpec) :
-    ∀ xs m Q X, lkRcache16InsertSpec xs m Q X → Func.wp Γ lk_rcache16_insert.body xs m Q X := by
-  rintro ⟨rt, c, key, val, ⟨⟩⟩ m Q X hspec
-  dsimp only [Func.wp, lk_rcache16_insert, lk_rcache16_insert_body]
-  unfold lkRcache16InsertSpec at hspec
-  by_cases hk0 : key = 0#64
-  · subst hk0; simp only [↓reduceIte] at hspec; sym => fsteps
-  · simp only [hk0, ↓reduceIte] at hspec
-    rcases hspec with ⟨H_heap, H_heap', H_persist, ks, vs, R, hks, hvs, hwf, hev, hm, hQ⟩
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        apply wp_call_of_spec; refine hSlot _ _ _ _ ?_
-        dsimp only [lkRcache16SlotSpec, vals, Arg.val]
-        sym =>
-          fsteps_nogrp
-          ftactic =>
-            apply wp_call_of_spec; refine hInc _ _ _ _ ?_; dsimp only [vals, Arg.val]
-            refine lkIncSpec_twoZone hwf
-              (sep_cast hm (by ac_rfl) : (LkTwoZoneInv rt H_heap H_persist ⋆
-                (array64 c ks ⋆ array64 (c + 128#64) vs ⋆ R)) m) fun m1 hc1 hm1 => ?_
-            have hlt := lkRcache16Slot_lt key
-            have hkB : (lkRcache16Slot key).toNat < ks.length := by omega
-            have hvB : (lkRcache16Slot key).toNat < vs.length := by omega
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                refine wp_join_group
-                  (fun _ mJ => (LkTwoZoneInv rt H_heap' H_persist ⋆
-                    array64 c ks ⋆ array64 (c + 128#64) vs ⋆ R) mJ)
-                  (fun _ _ mJ hmJ => ?_) (fun J hJ => ?_)
-                · sym =>
-                    fsteps_nogrp
-                    tactic =>
-                      rename_i m2 pk hpk_eq _ hm2
-                      dsimp only [wp, vals, Arg.val]
-                      have hst := store_array64 (a := c + 128#64) (xs := vs)
-                        (i := (lkRcache16Slot key).toNat) (v := val) (m := m2) (hi := hvB)
-                        (R := LkTwoZoneInv rt H_heap' H_persist ⋆ array64 c pk ⋆ R)
-                        (by framecalc using hm2)
-                      have haddr : c + 128#64 + BitVec.ofNat 64 (8 * (lkRcache16Slot key).toNat) =
-                          c + 128#64 + lkRcache16Slot key * 8#64 := by
-                        congr 1; apply BitVec.eq_of_toNat_eq
-                        rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-                          BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                          Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-                      rw [haddr] at hst; refine ⟨hst.1, ?_⟩
-                      have hst2 := hst.2
-                      exact hQ _ (by subst hpk_eq; framecalc using hst2)
-                · rw [getD_eq_getElem hkB, getD_eq_getElem hvB] at hev
-                  by_cases hocc : ks[(lkRcache16Slot key).toNat]'hkB = 0#64
-                  · simp only [hocc, ↓reduceIte] at hev; subst hev
-                    sym => fsteps; tactic => framecalc using hm1
-                  · simp only [hocc, ↓reduceIte] at hev
-                    sym =>
-                      fsteps_nogrp
-                      tactic =>
-                        rw [wp]; dsimp only [vals, Arg.val]
-                        have hld := loadVal_array64 (a := c + 128#64) (xs := vs)
-                          (i := (lkRcache16Slot key).toNat) (m := m1) (hi := hvB)
-                          (R := LkTwoZoneInv rt (lkTwoZoneShareStep H_heap val) H_persist ⋆
-                            array64 c ks ⋆ R)
-                          (by framecalc using hm1)
-                        have haddr : c + 128#64 +
-                            BitVec.ofNat 64 (8 * (lkRcache16Slot key).toNat) =
-                            c + 128#64 + lkRcache16Slot key * 8#64 := by
-                          congr 1; apply BitVec.eq_of_toNat_eq
-                          rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl,
-                            BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-                            Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
-                        rw [haddr] at hld
-                        refine ⟨vs[(lkRcache16Slot key).toNat]'hvB, hld, ?_⟩
-                        apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
-                        refine lkDecSpec_of_ready (lkDecReady_mono hc1 hev) hm1 fun _ m2 _ hm2 => ?_
-                        sym => fsteps; tactic => framecalc using hm2
-
-@[expose] def LkRcacheClearRel (rt : BitVec 64) (H_persist : LkPersistMap)
-    (ks vs : List (BitVec 64)) (m : Mem 64) : Nat → LkHeapMap → LkHeapMap → Prop
-  | 0, H, H' => H' = H
-  | n + 1, H, H' =>
-    let idx := 16 - (n + 1)
-    if ks.getD idx 0#64 = 0#64 then LkRcacheClearRel rt H_persist ks vs m n H H'
-    else ∃ H1, LkDecReady rt H_persist H (vs.getD idx 0#64) H1 m ∧
-      LkRcacheClearRel rt H_persist ks vs m n H1 H'
-
-private theorem lkHasDelCap_of_eq_subheap {rt : BitVec 64} {H : LkHeapMap}
-    {H_persist : LkPersistMap} {F1 F2 : Mem 64 → Prop} {mTZ m1 m2 : Mem 64}
-    (hmTZ : LkTwoZoneInv rt H H_persist mTZ)
-    (h1 : (Eq mTZ ⋆ F1) m1) (h2 : (Eq mTZ ⋆ F2) m2) :
-    ∀ k, LkHasDelCap rt k m1 → LkHasDelCap rt k m2 := by
-  unfold LkTwoZoneInv at hmTZ
-  rcases hmTZ with ⟨_, hHZP⟩
-  rcases sep_iff.mp hHZP with ⟨mH, mP, hmU, hdHP, hHZ, _⟩
-  rcases hHZ with ⟨regs, live, rm, addrs, dsRest, dsCapBytes,
-    _, _, _, _, _, _, _, _, _, _, _, _, hmH⟩
-  have hFull1 : (lkRtMetaMem rt rm ⋆ (MultiHeapInv rt regs live ⋆
-      lkDelStackMem rm [] dsRest dsCapBytes ⋆ lkHeapObjsMem H addrs ⋆
-      lkHeapObjsMem LkHeapMap.empty [] ⋆ Eq mP ⋆ F1)) m1 := by
-    have hTZ1 : ((lkRtMetaMem rt rm ⋆ (MultiHeapInv rt regs live ⋆
-        lkDelStackMem rm [] dsRest dsCapBytes ⋆ lkHeapObjsMem H addrs ⋆
-        lkHeapObjsMem LkHeapMap.empty [])) ⋆ Eq mP) mTZ :=
-      sep_iff.mpr ⟨mH, mP, hmU, hdHP, sep_cast hmH (by ac_rfl), rfl⟩
-    exact sep_cast (sep_mono (fun _ h => h ▸ hTZ1) h1) (by ac_rfl)
-  have hFull2 : (lkRtMetaMem rt rm ⋆ (MultiHeapInv rt regs live ⋆
-      lkDelStackMem rm [] dsRest dsCapBytes ⋆ lkHeapObjsMem H addrs ⋆
-      lkHeapObjsMem LkHeapMap.empty [] ⋆ Eq mP ⋆ F2)) m2 := by
-    have hTZ2 : ((lkRtMetaMem rt rm ⋆ (MultiHeapInv rt regs live ⋆
-        lkDelStackMem rm [] dsRest dsCapBytes ⋆ lkHeapObjsMem H addrs ⋆
-        lkHeapObjsMem LkHeapMap.empty [])) ⋆ Eq mP) mTZ :=
-      sep_iff.mpr ⟨mH, mP, hmU, hdHP, sep_cast hmH (by ac_rfl), rfl⟩
-    exact sep_cast (sep_mono (fun _ h => h ▸ hTZ2) h2) (by ac_rfl)
-  have hld1 := lkRtMetaMem_load_delCap hFull1
-  have hld2 := lkRtMetaMem_load_delCap hFull2
-  intro k ⟨c, hl, hle⟩; rw [hld1] at hl; cases hl; exact ⟨_, hld2, hle⟩
-
-@[expose] def lkRcache16ClearSpec : Spec [i64, i64] [] :=
-  fun (rt, c, ()) m Q _ =>
-    ∃ (H_heap H_heap' : LkHeapMap) (H_persist : LkPersistMap)
-      (ks vs : List (BitVec 64)) (R : Mem 64 → Prop),
-      ks.length = 16 ∧ vs.length = 16 ∧
-      LkRcacheClearRel rt H_persist ks vs m 16 H_heap H_heap' ∧
-      (LkTwoZoneInv rt H_heap H_persist ⋆ array64 c ks ⋆ array64 (c + 128#64) vs ⋆ R) m ∧
-      ∀ m', (LkTwoZoneInv rt H_heap' H_persist ⋆
-        array64 c (List.replicate 16 0#64) ⋆
-        array64 (c + 128#64) (List.zipWith (fun k v => if k = 0#64 then v else 1#64) ks vs) ⋆
-        R) m' → Q () m'
-
-theorem lk_rcache16_clear_wp (Γ : Env) (hDec : Γ.Has "lk_dec" lkDecSpec) :
-    ∀ xs m Q X, lkRcache16ClearSpec xs m Q X → Func.wp Γ lk_rcache16_clear.body xs m Q X := by
-  rintro ⟨rt, c, ⟨⟩⟩ m Q X ⟨H_heap, H_heap', H_persist, ks, vs, R, hks, hvs, hrel, hm, hQ⟩
-  dsimp only [Func.wp, lk_rcache16_clear, lk_rcache16_clear_body]
-  refine wp_while_record_mem (ts := [i64])
-    (α := BitVec 64 × List (BitVec 64) × List (BitVec 64) × LkHeapMap)
-    (fun s => (s.1, ())) (fun s => 16 - s.1.toNat)
-    (fun s ml => s.1.toNat ≤ 16 ∧ s.2.1.length = 16 ∧ s.2.2.1.length = 16 ∧
-      (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k ml) ∧
-      LkRcacheClearRel rt H_persist ks vs m (16 - s.1.toNat) s.2.2.2 H_heap' ∧
-      (∀ j, j < s.1.toNat → s.2.1[j]? = some 0#64 ∧
-        s.2.2.1[j]? = if ks.getD j 0#64 = 0#64 then vs[j]? else some 1#64) ∧
-      (∀ j, s.1.toNat ≤ j → j < 16 → s.2.1[j]? = ks[j]? ∧ s.2.2.1[j]? = vs[j]?) ∧
-      (LkTwoZoneInv rt s.2.2.2 H_persist ⋆ array64 c s.2.1 ⋆
-        array64 (c + 128#64) s.2.2.1 ⋆ R) ml)
-    (fun _ hL => hL (0#64, ks, vs, H_heap) m
-      ⟨Nat.zero_le _, hks, hvs, fun _ h => h, hrel, fun _ h => absurd h (Nat.not_lt_zero _),
-        fun _ _ _ => ⟨rfl, rfl⟩, hm⟩)
-    fun _ ⟨i, ks', vs', Hcur⟩ m1 ⟨hile, hkl, hvl, hcap, hrc, hpre, hsuf, hm1⟩ ih => ?_
-  dsimp only [Blocks.get] at hile hkl hvl hcap hrc hpre hsuf hm1 ⊢
-  by_cases hilt : i.toNat < 16
-  · have hult : i.ult 16#64 = true := by simp [BitVec.ult, hilt]
-    have hi1 := bv64_add1_of_lt16 i hilt
-    have hrem : 16 - i.toNat = (16 - (i.toNat + 1)) + 1 := by omega
-    rw [hrem] at hrc; unfold LkRcacheClearRel at hrc
-    have hidxEq : 16 - (16 - (i.toNat + 1) + 1) = i.toNat := by omega
-    rw [hidxEq] at hrc
-    have hkB : i.toNat < ks.length := by omega
-    have hvB : i.toNat < vs.length := by omega
-    have hk'B : i.toNat < ks'.length := by omega
-    have hv'B : i.toNat < vs'.length := by omega
-    have ⟨hksEq, hvsEq⟩ := hsuf i.toNat (Nat.le_refl _) hilt
-    have hki : ks'[i.toNat]'hk'B = ks[i.toNat]'hkB := by
-      have := hksEq; rw [List.getElem?_eq_getElem hk'B, List.getElem?_eq_getElem hkB] at this
-      exact Option.some.inj this
-    have hvi : vs'[i.toNat]'hv'B = vs[i.toNat]'hvB := by
-      have := hvsEq; rw [List.getElem?_eq_getElem hv'B, List.getElem?_eq_getElem hvB] at this
-      exact Option.some.inj this
-    dsimp only at hrc
-    rw [getD_eq_getElem hkB, getD_eq_getElem hvB] at hrc
-    sym =>
-      fsteps_nogrp
-      ftactic =>
-        refine wp_join_group
-          (fun _ mJ => ∃ ksN vsN HN, ksN.length = 16 ∧ vsN.length = 16 ∧
-            (∀ k, LkHasDelCap rt k m → LkHasDelCap rt k mJ) ∧
-            LkRcacheClearRel rt H_persist ks vs m (16 - (i.toNat + 1)) HN H_heap' ∧
-            (∀ j, j < i.toNat + 1 → ksN[j]? = some 0#64 ∧
-              vsN[j]? = if ks.getD j 0#64 = 0#64 then vs[j]? else some 1#64) ∧
-            (∀ j, i.toNat + 1 ≤ j → j < 16 → ksN[j]? = ks[j]? ∧ vsN[j]? = vs[j]?) ∧
-            (LkTwoZoneInv rt HN H_persist ⋆ array64 c ksN ⋆ array64 (c + 128#64) vsN ⋆ R) mJ)
-          (fun _ _ mJ ⟨ksN, vsN, HN, hklN, hvlN, hcN, hrN, hprN, hsfN, hmN⟩ => ?_)
-          (fun J hJ => ?_)
-        · sym =>
-            fsteps
-            tactic =>
-              exact ih (i + 1#64, ksN, vsN, HN) mJ (by dsimp only; omega)
-                ⟨by dsimp only; omega, hklN, hvlN, hcN, by simpa [hi1] using hrN,
-                  by simpa [hi1] using hprN, by simpa [hi1] using hsfN, hmN⟩
-        · by_cases hki0 : ks[i.toNat]'hkB = 0#64
-          · simp only [hki0, ↓reduceIte] at hrc
-            have hki0' : ks'[i.toNat]'hk'B = 0#64 := hki.trans hki0
-            sym =>
-              fsteps
-              tactic =>
-                refine ⟨ks', vs', Hcur, hkl, hvl, hcap, hrc, fun j hj => ?_,
-                  fun j hj1 hj2 => hsuf j (by omega) hj2, hm1⟩
-                by_cases hji : j = i.toNat
-                · subst hji; rw [getD_eq_getElem hkB, hki0]; simp only [↓reduceIte]
-                  exact ⟨by rw [List.getElem?_eq_getElem hk'B, hki0'], hvsEq⟩
-                · exact hpre j (by omega)
-          · simp only [hki0, ↓reduceIte] at hrc
-            rcases hrc with ⟨H1, hready, hrc1⟩
-            have hkiNe' : ks'[i.toNat]'hk'B ≠ 0#64 := fun h => hki0 (hki.symm.trans h)
-            sym =>
-              fsteps_nogrp
-              ftactic =>
-                apply wp_call_of_spec; refine hDec _ _ _ _ ?_; dsimp only [vals, Arg.val]
-                rw [hvi]
-                refine lkDecSpec_of_ready (lkDecReady_mono hcap hready)
-                  (sep_cast hm1 (by ac_rfl) : (LkTwoZoneInv rt Hcur H_persist ⋆
-                    (array64 c ks' ⋆ array64 (c + 128#64) vs' ⋆ R)) m1) fun _ m2 hc2 hm2 => ?_
-                obtain ⟨mTZ, mRest, hmu2, hd2, hmTZ, hmRest⟩ := sep_iff.mp hm2
-                have hm2eq : (Eq mTZ ⋆ array64 c ks' ⋆ array64 (c + 128#64) vs' ⋆ R) m2 :=
-                  sep_cast (sep_iff.mpr ⟨mTZ, mRest, hmu2, hd2, rfl, hmRest⟩) (by ac_rfl)
-                sym =>
-                  fsteps_nogrp
-                  tactic =>
-                    rename_i pk1 hpk1 _ _ m4 _ _ _ _ pk2 hpk2 _ hm4eq
-                    have hcap3 : ∀ k, LkHasDelCap rt k m → LkHasDelCap rt k m4 := fun k hk =>
-                      lkHasDelCap_of_eq_subheap hmTZ
-                        (sep_cast hm2eq (by ac_rfl) : (Eq mTZ ⋆ (array64 c ks' ⋆
-                          array64 (c + 128#64) vs' ⋆ R)) m2)
-                        hm4eq k (hc2 k (hcap k hk))
-                    have hm4' : (LkTwoZoneInv rt H1 H_persist ⋆
-                        array64 c (ks'.set i.toNat 0#64) ⋆
-                        array64 (c + 128#64) (vs'.set i.toNat 1#64) ⋆ R) m4 := by
-                      subst hpk1 hpk2
-                      exact sep_cast (sep_mono (fun _ h => h ▸ hmTZ) hm4eq) (by ac_rfl)
-                    refine ⟨ks'.set i.toNat 0#64, vs'.set i.toNat 1#64, H1,
-                      by simp [hkl], by simp [hvl], hcap3, hrc1, fun j hj => ?_,
-                      fun j hj1 hj2 => ?_, hm4'⟩
-                    · by_cases hji : j = i.toNat
-                      · subst hji; rw [getD_eq_getElem hkB]; simp [hki0, hkl, hvl, hilt]
-                      · have ⟨hkj, hvj⟩ := hpre j (by omega)
-                        rw [List.getElem?_set_ne (Ne.symm hji), List.getElem?_set_ne (Ne.symm hji)]
-                        exact ⟨hkj, hvj⟩
-                    · have ⟨hkj, hvj⟩ := hsuf j (by omega) hj2
-                      rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-                      exact ⟨hkj, hvj⟩
-  · have hult : i.ult 16#64 = false := by simp [BitVec.ult, hilt]
-    have hi16 : i.toNat = 16 := by omega
-    have hzero : 16 - i.toNat = 0 := by omega
-    rw [hzero] at hrc; unfold LkRcacheClearRel at hrc; subst hrc
-    have hksEq := list_eq_replicate_of_all hkl (fun j hj => (hpre j (by omega)).1)
-    have hvsEq : vs' = List.zipWith (fun k v => if k = 0#64 then v else 1#64) ks vs := by
-      apply List.ext_getElem
-      · rw [hvl, List.length_zipWith, hks, hvs]; simp
-      · intro j hj1 hj2
-        have h2 := (hpre j (by omega)).2
-        rw [List.getElem?_eq_getElem hj1, getD_eq_getElem (by omega : j < ks.length),
-          List.getElem?_eq_getElem (by omega : j < vs.length)] at h2
-        rw [List.getElem_zipWith]
-        by_cases hkj0 : ks[j]'(by omega) = 0#64
-        · simp only [hkj0, ↓reduceIte] at h2 ⊢; exact Option.some.inj h2
-        · simp only [hkj0, ↓reduceIte] at h2 ⊢; exact Option.some.inj h2
-    sym => fsteps_nogrp; tactic => rw [← hksEq, ← hvsEq]; exact hm1
-
-theorem lkRbMkNodeSpec_xfree : lkRbMkNodeSpec.XFree := by xfree
-theorem lkPsetClearSpec_xfree : lkPsetClearSpec.XFree := by xfree
-theorem lkPsetContainsSpec_xfree : lkPsetContainsSpec.XFree := by xfree
-theorem lkRcache16InsertSpec_xfree : lkRcache16InsertSpec.XFree := by xfree
-theorem lkRcache16ClearSpec_xfree : lkRcache16ClearSpec.XFree := by xfree
-
-end
+export LeanQbe.T.Examples.LeanKernel.Runtime.ProofsContainers2 (
+  lkRbMkNodeSpec lk_rb_mk_node_wp lkRbMkNodeSpec_xfree
+  lkPsetClearSpec lk_pset_clear_wp lkPsetClearSpec_xfree
+  lkPsetProbeAux lkPsetContainsSpec lk_pset_contains_wp lkPsetContainsSpec_xfree
+  lkRcache16InsertSpec lk_rcache16_insert_wp lkRcache16InsertSpec_xfree
+  LkRcacheClearRel lkRcache16ClearSpec lk_rcache16_clear_wp lkRcache16ClearSpec_xfree
+)
 
 /-! ## 1. Certified Function Lists, Specification Tables, & Closed `ModuleOk` -/
 
 public section
+
+/-- Combined `lk_drop_children` contract supporting `LkTwoZoneInv`, unconditional OOM sticky-freeze,
+and `LkTwoZoneExtInv` (`extLive`). -/
+@[expose] def lkDropChildrenCertSpec : Spec [i64, i64] [i64] :=
+  fun xs m Q X => lkDropChildrenFullSpec xs m Q X ∨ lkDropChildrenExtSpec xs m Q X
+
+/-- Combined `lk_dec` contract supporting `LkTwoZoneInv`, unconditional OOM sticky-freeze, and
+`LkTwoZoneExtInv` (`extLive`). -/
+@[expose] def lkDecCertSpec : Spec [i64, i64] [i32] :=
+  fun xs m Q X => lkDecFullSpec xs m Q X ∨ lkDecExtSpec xs m Q X
+
+/-- Combined `lk_rb_mk_node` contract supporting both `LkTwoZoneInv` and `LkTwoZoneExtInv`. -/
+@[expose] def lkRbMkNodeCertSpec : Spec [i64, i32, i64, i64, i64, i64] [i64] :=
+  fun xs m Q X => lkRbMkNodeSpec xs m Q X ∨ lkRbMkNodeExtSpec xs m Q X
+
+@[expose] def lkBnCert_fns : List Fn :=
+  [ bn_trim, bn_copy, bn_zero, bn_sub, bn_mul, bn_divmod, bn_bitwise, bn_shl, bn_shr ]
 
 @[expose] def lkLeanObjCert_fns : List Fn :=
   [ lk_rt_init, lk_rt_add_region, lk_rt_reserve_del_stack, lk_rt_destroy
@@ -807,13 +156,22 @@ public section
   , lk_is_shared, lk_is_mt_or_sticky, lk_set_non_heap_header
   , lk_inc_n, lk_inc, lk_dec_ref_inline
   , lk_del_push, lk_dec_child, lk_drop_children, lk_dec
-  , lk_alloc_ctor, lk_ctor_set_tag, lk_ctor_get, lk_ctor_set
-  , lk_ctor_get_uint64, lk_ctor_set_uint64
-  , lk_sarray_elem_size, lk_string_size, lk_string_len ]
+  , lk_alloc_ctor, lk_ctor_num_objs, lk_ctor_set_tag, lk_ctor_get, lk_ctor_set, lk_ctor_release
+  , lk_ctor_get_uint8, lk_ctor_set_uint8, lk_ctor_get_uint16, lk_ctor_set_uint16
+  , lk_ctor_get_uint32, lk_ctor_set_uint32, lk_ctor_get_uint64, lk_ctor_set_uint64
+  , lk_ctor_get_usize, lk_ctor_set_usize, lk_expr_data
+  , lk_alloc_array, lk_array_size, lk_array_capacity, lk_array_get, lk_array_set
+  , lk_sarray_elem_size
+  , lk_utf8_strlen, lk_alloc_string, lk_mk_string_from_bytes
+  , lk_string_size, lk_string_capacity, lk_string_len, lk_string_byte_at ]
 
 @[expose] def lkMpzCert_fns : List Fn :=
-  [ lk_finish_mpz_limbs, lk_alloc_mpz_u64, lk_nat_from_u64, lk_nat_to_u64_sat
-  , lk_nat_beq, lk_nat_ble, lk_mpz_add_u64, lk_mpz_add_mpz, lk_nat_succ, lk_nat_add ]
+  [ lk_finish_mpz_limbs, lk_alloc_mpz_limbs, lk_alloc_mpz_u64
+  , lk_nat_from_u64, lk_nat_to_u64_sat, lk_nat_to_u64_mod, lk_nat_size_in_bytes
+  , lk_nat_beq, lk_nat_ble, lk_nat_lt
+  , lk_mpz_add_u64, lk_mpz_add_mpz, lk_nat_succ, lk_nat_add
+  , lk_nat_sub, lk_nat_mul, lk_nat_divmod, lk_nat_div, lk_nat_mod, lk_nat_gcd, lk_nat_pow
+  , lk_nat_bitwise_slow, lk_nat_land, lk_nat_lor, lk_nat_lxor, lk_nat_shl, lk_nat_shr ]
 
 @[expose] def lkContainersCert_fns : List Fn :=
   [ lean__borrow_ref_const, lean__take_ref_by_val, lean__make_shared_ref
@@ -821,11 +179,26 @@ public section
   , lk_buf8_init, lk_buf8_push, lk_buf8_get, lk_buf8_pop, lk_buf8_destroy
   , lk_rb_empty, lk_rb_is_empty, lk_rb_is_red, lk_rb_mk_node
   , lk_rb_find_or, lk_rb_contains, lk_rb_find
-  , lk_hash_u64, lk_hash_pair, lk_hmap_init, lk_hmap_destroy
-  , lk_hmap_find, lk_hmap_get_or, lk_hmap_erase
-  , lk_pset_init, lk_pset_destroy, lk_pset_clear, lk_pset_contains
+  , lk_rb_make_black, lk_rb_balance, lk_rb_insert, lk_rb_check_inv
+  , lk_hash_u64, lk_hash_pair, lk_hmap_init, lk_hmap_destroy, lk_hmap_rehash
+  , lk_hmap_find, lk_hmap_get_or, lk_hmap_insert, lk_hmap_erase
+  , lk_obj_hmap_insert, lk_obj_hmap_erase, lk_obj_hmap_destroy
+  , lk_pset_init, lk_pset_destroy, lk_pset_clear, lk_pset_rehash, lk_pset_contains, lk_pset_insert
   , lk_rcache16_init, lk_rcache16_slot, lk_rcache16_lookup
-  , lk_rcache16_insert, lk_rcache16_clear ]
+  , lk_rcache16_insert, lk_rcache16_clear
+  , lk_obj_pset_init, lk_obj_pset_rehash, lk_obj_pset_contains, lk_obj_pset_contains_sym
+  , lk_obj_pset_clear, lk_obj_pset_destroy, lk_obj_pset_insert_sym ]
+
+@[expose] def lkBnCertSpecs : List SpecEntry :=
+  [ ⟨"bn_trim", [i64, i64], [i64], bnTrimSpec, false⟩
+  , ⟨"bn_copy", [i64, i64, i64], [], bnCopySpec, false⟩
+  , ⟨"bn_zero", [i64, i64], [], bnZeroSpec, false⟩
+  , ⟨"bn_sub", [i64, i64, i64, i64, i64], [i64], bnSubSpec, false⟩
+  , ⟨"bn_mul", [i64, i64, i64, i64, i64], [i64], bnMulFullSpec, false⟩
+  , ⟨"bn_divmod", [i64, i64, i64, i64, i64, i64], [], bnDivModSpec, false⟩
+  , ⟨"bn_bitwise", [i64, i64, i64, i64, i64, i64], [i64], bnBitwiseSpec, false⟩
+  , ⟨"bn_shl", [i64, i64, i64, i64, i64], [i64], bnShlSpec, false⟩
+  , ⟨"bn_shr", [i64, i64, i64, i64, i64], [i64], bnShrSpec, false⟩ ]
 
 @[expose] def lkLeanObjCertSpecs : List SpecEntry :=
   [ ⟨"lk_rt_init", [i64], [], lkRtInitSpec, false⟩
@@ -847,29 +220,67 @@ public section
   , ⟨"lk_dec_ref_inline", [i64], [], lkDecRefInlineSpec, false⟩
   , ⟨"lk_del_push", [i64, i64], [i64], lkDelPushSpec, false⟩
   , ⟨"lk_dec_child", [i64, i64], [i64], lkDecChildFullSpec, false⟩
-  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenFullSpec, false⟩
-  , ⟨"lk_dec", [i64, i64], [i32], lkDecFullSpec, false⟩
+  , ⟨"lk_drop_children", [i64, i64], [i64], lkDropChildrenCertSpec, false⟩
+  , ⟨"lk_dec", [i64, i64], [i32], lkDecCertSpec, false⟩
   , ⟨"lk_alloc_ctor", [i64, i32, i32, i32], [i64], lkAllocCtorSpec, false⟩
+  , ⟨"lk_ctor_num_objs", [i64], [i32], lkCtorNumObjsSpec, false⟩
   , ⟨"lk_ctor_set_tag", [i64, i32], [], lkCtorSetTagSpec, false⟩
   , ⟨"lk_ctor_get", [i64, i32], [i64], lkCtorGetSpec, false⟩
   , ⟨"lk_ctor_set", [i64, i32, i64], [], lkCtorSetSpec, false⟩
+  , ⟨"lk_ctor_release", [i64, i64, i32], [], lkCtorReleaseSpec, false⟩
+  , ⟨"lk_ctor_get_uint8", [i64, i32], [i32], lkCtorGetU8Spec, false⟩
+  , ⟨"lk_ctor_set_uint8", [i64, i32, i32], [], lkCtorSetU8Spec, false⟩
+  , ⟨"lk_ctor_get_uint16", [i64, i32], [i32], lkCtorGetU16Spec, false⟩
+  , ⟨"lk_ctor_set_uint16", [i64, i32, i32], [], lkCtorSetU16Spec, false⟩
+  , ⟨"lk_ctor_get_uint32", [i64, i32], [i32], lkCtorGetU32RtSpec, false⟩
+  , ⟨"lk_ctor_set_uint32", [i64, i32, i32], [], lkCtorSetU32RtSpec, false⟩
   , ⟨"lk_ctor_get_uint64", [i64, i32], [i64], lkCtorGetU64Spec, false⟩
   , ⟨"lk_ctor_set_uint64", [i64, i32, i64], [], lkCtorSetU64Spec, false⟩
+  , ⟨"lk_ctor_get_usize", [i64, i32], [i64], lkCtorGetUsizeSpec, false⟩
+  , ⟨"lk_ctor_set_usize", [i64, i32, i64], [], lkCtorSetUsizeSpec, false⟩
+  , ⟨"lk_expr_data", [i64], [i64], lkExprDataRtSpec, false⟩
+  , ⟨"lk_alloc_array", [i64, i64, i64], [i64], lkAllocArraySpec, false⟩
+  , ⟨"lk_array_size", [i64], [i64], lkArraySizeSpec, false⟩
+  , ⟨"lk_array_capacity", [i64], [i64], lkArrayCapacitySpec, false⟩
+  , ⟨"lk_array_get", [i64, i64], [i64], lkArrayGetSpec, false⟩
+  , ⟨"lk_array_set", [i64, i64, i64], [], lkArraySetSpec, false⟩
   , ⟨"lk_sarray_elem_size", [i64], [i32], lkSArrayElemSizeSpec, false⟩
+  , ⟨"lk_utf8_strlen", [i64, i64], [i64], lkUtf8StrlenSpec, false⟩
+  , ⟨"lk_alloc_string", [i64, i64, i64, i64], [i64], lkAllocStringSpec, false⟩
+  , ⟨"lk_mk_string_from_bytes", [i64, i64, i64], [i64], lkMkStringFromBytesSpec, false⟩
   , ⟨"lk_string_size", [i64], [i64], lkStringSizeSpec, false⟩
-  , ⟨"lk_string_len", [i64], [i64], lkStringLenSpec, false⟩ ]
+  , ⟨"lk_string_capacity", [i64], [i64], lkStringCapacitySpec, false⟩
+  , ⟨"lk_string_len", [i64], [i64], lkStringLenSpec, false⟩
+  , ⟨"lk_string_byte_at", [i64, i64], [i32], lkStringByteAtSpec, false⟩ ]
 
 @[expose] def lkMpzCertSpecs : List SpecEntry :=
   [ ⟨"lk_finish_mpz_limbs", [i64, i64, i64], [i64], lkFinishMpzLimbsSpec, false⟩
+  , ⟨"lk_alloc_mpz_limbs", [i64, i64, i64], [i64], lkAllocMpzLimbsSpec, false⟩
   , ⟨"lk_alloc_mpz_u64", [i64, i64], [i64], lkAllocMpzU64Spec, false⟩
   , ⟨"lk_nat_from_u64", [i64, i64], [i64], lkNatFromU64Spec, false⟩
   , ⟨"lk_nat_to_u64_sat", [i64], [i64], lkNatToU64SatSpec, false⟩
+  , ⟨"lk_nat_to_u64_mod", [i64], [i64], lkNatToU64ModSpec, false⟩
+  , ⟨"lk_nat_size_in_bytes", [i64], [i64], lkNatSizeInBytesSpec, false⟩
   , ⟨"lk_nat_beq", [i64, i64, i64], [i64], lkNatBeqSpec, false⟩
   , ⟨"lk_nat_ble", [i64, i64, i64], [i64], lkNatBleSpec, false⟩
+  , ⟨"lk_nat_lt", [i64, i64, i64], [i64], lkNatLtSpec, false⟩
   , ⟨"lk_mpz_add_u64", [i64, i64, i64], [i64], lkMpzAddU64Spec, false⟩
   , ⟨"lk_mpz_add_mpz", [i64, i64, i64], [i64], lkMpzAddMpzSpec, false⟩
   , ⟨"lk_nat_succ", [i64, i64, i64], [i64], lkNatSuccSpec, false⟩
-  , ⟨"lk_nat_add", [i64, i64, i64, i64], [i64], lkNatAddSpec, false⟩ ]
+  , ⟨"lk_nat_add", [i64, i64, i64, i64], [i64], lkNatAddSpec, false⟩
+  , ⟨"lk_nat_sub", [i64, i64, i64, i64], [i64], lkNatSubSpec, false⟩
+  , ⟨"lk_nat_mul", [i64, i64, i64, i64], [i64], lkNatMulSpec, false⟩
+  , ⟨"lk_nat_divmod", [i64, i64, i64, i64], [i64], lkNatDivModSpec, false⟩
+  , ⟨"lk_nat_div", [i64, i64, i64, i64], [i64], lkNatDivSpec, false⟩
+  , ⟨"lk_nat_mod", [i64, i64, i64, i64], [i64], lkNatModSpec, false⟩
+  , ⟨"lk_nat_gcd", [i64, i64, i64, i64], [i64], lkNatGcdSpec, false⟩
+  , ⟨"lk_nat_pow", [i64, i64, i64, i64], [i64], lkNatPowSpec, false⟩
+  , ⟨"lk_nat_bitwise_slow", [i64, i64, i64, i64], [i64], lkNatBitwiseSlowSpec, false⟩
+  , ⟨"lk_nat_land", [i64, i64, i64, i64], [i64], lkNatLandSpec, false⟩
+  , ⟨"lk_nat_lor", [i64, i64, i64, i64], [i64], lkNatLorSpec, false⟩
+  , ⟨"lk_nat_lxor", [i64, i64, i64, i64], [i64], lkNatLxorSpec, false⟩
+  , ⟨"lk_nat_shl", [i64, i64, i64, i64], [i64], lkNatShlSpec, false⟩
+  , ⟨"lk_nat_shr", [i64, i64, i64, i64], [i64], lkNatShrSpec, false⟩ ]
 
 @[expose] def lkContainersCertSpecs : List SpecEntry :=
   [ ⟨"lean__borrow_ref_const", [i64], [i64], lkBorrowRefConstSpec, false⟩
@@ -886,32 +297,50 @@ public section
   , ⟨"lk_rb_empty", [], [i64], lkRbEmptySpec, false⟩
   , ⟨"lk_rb_is_empty", [i64], [i32], lkRbIsEmptySpec, false⟩
   , ⟨"lk_rb_is_red", [i64], [i32], lkRbIsRedSpec, false⟩
-  , ⟨"lk_rb_mk_node", [i64, i32, i64, i64, i64, i64], [i64], lkRbMkNodeSpec, false⟩
+  , ⟨"lk_rb_mk_node", [i64, i32, i64, i64, i64, i64], [i64], lkRbMkNodeCertSpec, false⟩
   , ⟨"lk_rb_find_or", [i64, i64, i64], [i64], lkRbFindOrSpec, false⟩
   , ⟨"lk_rb_contains", [i64, i64], [i32], lkRbContainsSpec, false⟩
   , ⟨"lk_rb_find", [i64, i64, i64], [i32], lkRbFindSpec, false⟩
+  , ⟨"lk_rb_make_black", [i64, i64], [i64], lkRbMakeBlackSpec, false⟩
+  , ⟨"lk_rb_balance", [i64, i32, i64, i64, i64, i64], [i64], lkRbBalanceSpec, false⟩
+  , ⟨"lk_rb_insert", [i64, i64, i64, i64], [i64], lkRbInsertSpec, false⟩
+  , ⟨"lk_rb_check_inv", [i64, i64], [i32], lkRbCheckInvSpec, false⟩
   , ⟨"lk_hash_u64", [i64], [i64], lkHashU64Spec, false⟩
   , ⟨"lk_hash_pair", [i64, i64], [i64], lkHashPairSpec, false⟩
   , ⟨"lk_hmap_init", [i64], [], lkHmapInitSpec, false⟩
   , ⟨"lk_hmap_destroy", [i64, i64], [], lkHmapDestroySpec, false⟩
+  , ⟨"lk_hmap_rehash", [i64, i64, i64], [i64], lkHmapRehashSpec, false⟩
   , ⟨"lk_hmap_find", [i64, i64, i64], [i32], lkHmapFindSpec, false⟩
   , ⟨"lk_hmap_get_or", [i64, i64, i64], [i64], lkHmapGetOrSpec, false⟩
+  , ⟨"lk_hmap_insert", [i64, i64, i64, i64], [i64], lkHmapInsertSpec, false⟩
   , ⟨"lk_hmap_erase", [i64, i64], [i32], lkHmapEraseSpec, false⟩
+  , ⟨"lk_obj_hmap_insert", [i64, i64, i64, i64], [i64], lkObjHmapInsertSpec, false⟩
+  , ⟨"lk_obj_hmap_erase", [i64, i64, i64], [i32], lkObjHmapEraseSpec, false⟩
+  , ⟨"lk_obj_hmap_destroy", [i64, i64], [], lkObjHmapDestroySpec, false⟩
   , ⟨"lk_pset_init", [i64], [], lkPsetInitSpec, false⟩
   , ⟨"lk_pset_destroy", [i64, i64], [], lkPsetDestroySpec, false⟩
   , ⟨"lk_pset_clear", [i64], [], lkPsetClearSpec, false⟩
+  , ⟨"lk_pset_rehash", [i64, i64, i64], [i64], lkPsetRehashSpec, false⟩
   , ⟨"lk_pset_contains", [i64, i64, i64], [i32], lkPsetContainsSpec, false⟩
+  , ⟨"lk_pset_insert", [i64, i64, i64, i64], [i32], lkPsetInsertSpec, false⟩
   , ⟨"lk_rcache16_init", [i64], [], lkRcache16InitSpec, false⟩
   , ⟨"lk_rcache16_slot", [i64], [i64], lkRcache16SlotSpec, false⟩
   , ⟨"lk_rcache16_lookup", [i64, i64], [i64], lkRcache16LookupSpec, false⟩
   , ⟨"lk_rcache16_insert", [i64, i64, i64, i64], [], lkRcache16InsertSpec, false⟩
-  , ⟨"lk_rcache16_clear", [i64, i64], [], lkRcache16ClearSpec, false⟩ ]
+  , ⟨"lk_rcache16_clear", [i64, i64], [], lkRcache16ClearSpec, false⟩
+  , ⟨"lk_obj_pset_init", [i64], [], lkObjPsetInitSpec, false⟩
+  , ⟨"lk_obj_pset_rehash", [i64, i64, i64], [i64], lkObjPsetRehashSpec, false⟩
+  , ⟨"lk_obj_pset_contains", [i64, i64, i64], [i32], lkObjPsetContainsSpec, false⟩
+  , ⟨"lk_obj_pset_contains_sym", [i64, i64, i64], [i32], lkObjPsetContainsSymSpec, false⟩
+  , ⟨"lk_obj_pset_clear", [i64, i64], [], lkObjPsetClearSpec, false⟩
+  , ⟨"lk_obj_pset_destroy", [i64, i64], [], lkObjPsetDestroySpec, false⟩
+  , ⟨"lk_obj_pset_insert_sym", [i64, i64, i64, i64], [i32], lkObjPsetInsertSymSpec, false⟩ ]
 
 @[expose] def lkRuntimeCertSpecs : List SpecEntry :=
-  multiHeapSpecs ++ lkLeanObjCertSpecs ++ lkMpzCertSpecs ++ lkContainersCertSpecs
+  multiHeapSpecs ++ lkBnCertSpecs ++ lkLeanObjCertSpecs ++ lkMpzCertSpecs ++ lkContainersCertSpecs
 
 @[expose] def lkRuntimeCertMod : LeanQbe.T.Module :=
-  { fns := c0MultiHeapMod.fns ++
+  { fns := c0MultiHeapMod.fns ++ lkBnCert_fns ++
       lkLeanObjCert_fns ++ lkMpzCert_fns ++ lkContainersCert_fns
     externs := []
     exits := [] }
@@ -969,8 +398,24 @@ theorem lkRuntimeCertSpecs_nodup : (lkRuntimeCertSpecs.map SpecEntry.name).Nodup
   exact nodup_of_checkAcyclicTrie lkRuntimeCertMod_checkAcyclicTrie hnames
 
 local macro "mem_spec" : tactic =>
-  `(tactic| (dsimp only [lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs]
+  `(tactic| (dsimp only [lkBnCertSpecs, lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs]
              repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+
+theorem lkBnSegCert : SegCert [] lkBnCert_fns lkBnCertSpecs := by
+  intro Γ _hDeps hOwn
+  have hTrim : Γ.Has "bn_trim" bnTrimSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hCopy : Γ.Has "bn_copy" bnCopySpec := has_of_sat_mem hOwn (by mem_spec)
+  have hZero : Γ.Has "bn_zero" bnZeroSpec := has_of_sat_mem hOwn (by mem_spec)
+  simp only [TableImpl, lkBnCert_fns, lkBnCertSpecs]
+  refine ⟨⟨⟨rfl, rfl, rfl⟩, bn_trim_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_copy_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_zero_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_sub_wp Γ hTrim⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_mul_full_wp Γ hZero hTrim⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_divmod_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_bitwise_wp Γ hTrim⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_shl_wp Γ hZero hCopy hTrim⟩,
+    ⟨⟨rfl, rfl, rfl⟩, bn_shr_wp Γ hCopy hTrim⟩, trivial⟩
 
 theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCertSpecs := by
   intro Γ hMh hOwn
@@ -982,8 +427,19 @@ theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCer
   have hIncN : Γ.Has "lk_inc_n" lkIncNSpec := has_of_sat_mem hOwn (by mem_spec)
   have hDelPush : Γ.Has "lk_del_push" lkDelPushSpec := has_of_sat_mem hOwn (by mem_spec)
   have hDecChild : Γ.Has "lk_dec_child" lkDecChildFullSpec := has_of_sat_mem hOwn (by mem_spec)
-  have hDropChildren : Γ.Has "lk_drop_children" lkDropChildrenFullSpec :=
+  have hDecChildPlain : Γ.Has "lk_dec_child" lkDecChildSpec :=
+    fun xs m Q X h => hDecChild xs m Q X (Or.inl h)
+  have hDropChildrenCert : Γ.Has "lk_drop_children" lkDropChildrenCertSpec :=
     has_of_sat_mem hOwn (by mem_spec)
+  have hDropChildrenFull : Γ.Has "lk_drop_children" lkDropChildrenFullSpec :=
+    fun xs m Q X h => hDropChildrenCert xs m Q X (Or.inl h)
+  have hDropChildrenExt : Γ.Has "lk_drop_children" lkDropChildrenExtSpec :=
+    fun xs m Q X h => hDropChildrenCert xs m Q X (Or.inr h)
+  have hDecCert : Γ.Has "lk_dec" lkDecCertSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hDecPlain : Γ.Has "lk_dec" lkDecSpec :=
+    fun xs m Q X h => hDecCert xs m Q X (Or.inl (Or.inl h))
+  have hUtf8 : Γ.Has "lk_utf8_strlen" lkUtf8StrlenSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hAllocStr : Γ.Has "lk_alloc_string" lkAllocStringSpec := has_of_sat_mem hOwn (by mem_spec)
   simp only [TableImpl, lkLeanObjCert_fns, lkLeanObjCertSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_rt_init_wp Γ hInit⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rt_add_region_wp Γ hAdd⟩,
@@ -997,33 +453,94 @@ theorem lkLeanObjSegCert : SegCert multiHeapSpecs lkLeanObjCert_fns lkLeanObjCer
     ⟨⟨rfl, rfl, rfl⟩, lk_inc_n_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_inc_wp Γ hIncN⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_dec_ref_inline_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_del_push_wp Γ hRealloc⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_dec_child_full_wp Γ hDelPush⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_drop_children_full_wp Γ hDecChild hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_dec_full_wp Γ hDropChildren hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_ctor_wp Γ hMalloc⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_tag_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X h => h.elim
+      (lk_drop_children_full_wp Γ hDecChild hFree xs m Q X)
+      (lk_drop_children_ext_wp Γ hDecChildPlain hFree xs m Q X)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X h => h.elim
+      (lk_dec_full_wp Γ hDropChildrenFull hFree xs m Q X)
+      (lk_dec_ext_wp Γ hDropChildrenExt hFree xs m Q X)⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_ctor_wp Γ hMalloc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_num_objs_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_tag_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_release_wp Γ hDecPlain⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint8_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint8_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint16_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint16_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint32_rt_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint32_rt_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_uint64_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_uint64_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_sarray_elem_size_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_string_size_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_string_len_wp Γ⟩, trivial⟩
+    ⟨⟨rfl, rfl, rfl⟩, lk_ctor_get_usize_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_ctor_set_usize_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_expr_data_rt_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_array_wp Γ hMalloc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_array_size_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_array_capacity_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_array_get_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_array_set_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_sarray_elem_size_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_utf8_strlen_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_string_wp Γ hMalloc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_mk_string_from_bytes_wp Γ hUtf8 hAllocStr⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_size_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_string_capacity_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_string_len_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_string_byte_at_wp Γ⟩, trivial⟩
 
-theorem lkMpzSegCert : SegCert multiHeapSpecs lkMpzCert_fns lkMpzCertSpecs := by
-  intro Γ hMh hOwn
+theorem lkMpzSegCert :
+    SegCert (multiHeapSpecs ++ lkBnCertSpecs ++ lkLeanObjCertSpecs)
+      lkMpzCert_fns lkMpzCertSpecs := by
+  intro Γ hDeps hOwn
+  obtain ⟨hMhBn, hObj⟩ := sat_append_split hDeps
+  obtain ⟨hMh, hBn⟩ := sat_append_split hMhBn
   have hMalloc := has_c0_mheap_malloc hMh.right
   have hFree := has_c0_mheap_free hMh.right
+  have hTrim : Γ.Has "bn_trim" bnTrimSpec := has_of_sat_mem hBn (by mem_spec)
+  have hCopy : Γ.Has "bn_copy" bnCopySpec := has_of_sat_mem hBn (by mem_spec)
+  have hZero : Γ.Has "bn_zero" bnZeroSpec := has_of_sat_mem hBn (by mem_spec)
+  have hSub : Γ.Has "bn_sub" bnSubSpec := has_of_sat_mem hBn (by mem_spec)
+  have hMulFull : Γ.Has "bn_mul" bnMulFullSpec := has_of_sat_mem hBn (by mem_spec)
+  have hMul : Γ.Has "bn_mul" bnMulSpec := fun xs m Q X h => hMulFull xs m Q X (Or.inl h)
+  have hMulSqr : Γ.Has "bn_mul" bnMulSqrSpec := fun xs m Q X h => hMulFull xs m Q X (Or.inr h)
+  have hDivMod : Γ.Has "bn_divmod" bnDivModSpec := has_of_sat_mem hBn (by mem_spec)
+  have hBw : Γ.Has "bn_bitwise" bnBitwiseSpec := has_of_sat_mem hBn (by mem_spec)
+  have hShl : Γ.Has "bn_shl" bnShlSpec := has_of_sat_mem hBn (by mem_spec)
+  have hShr : Γ.Has "bn_shr" bnShrSpec := has_of_sat_mem hBn (by mem_spec)
+  have hDecCert : Γ.Has "lk_dec" lkDecCertSpec := has_of_sat_mem hObj (by mem_spec)
+  have hDec : Γ.Has "lk_dec" lkDecSpec := fun xs m Q X h => hDecCert xs m Q X (Or.inl (Or.inl h))
   have hFinish : Γ.Has "lk_finish_mpz_limbs" lkFinishMpzLimbsSpec :=
     has_of_sat_mem hOwn (by mem_spec)
+  have hAllocLimbs : Γ.Has "lk_alloc_mpz_limbs" lkAllocMpzLimbsSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
   have hAllocU64 : Γ.Has "lk_alloc_mpz_u64" lkAllocMpzU64Spec := has_of_sat_mem hOwn (by mem_spec)
+  have hBeq : Γ.Has "lk_nat_beq" lkNatBeqSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hBle : Γ.Has "lk_nat_ble" lkNatBleSpec := has_of_sat_mem hOwn (by mem_spec)
   have hAddU64 : Γ.Has "lk_mpz_add_u64" lkMpzAddU64Spec := has_of_sat_mem hOwn (by mem_spec)
   have hAddMpz : Γ.Has "lk_mpz_add_mpz" lkMpzAddMpzSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hNatMul : Γ.Has "lk_nat_mul" lkNatMulSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hNatDivMod : Γ.Has "lk_nat_divmod" lkNatDivModSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hBwSlow : Γ.Has "lk_nat_bitwise_slow" lkNatBitwiseSlowSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
   simp only [TableImpl, lkMpzCert_fns, lkMpzCertSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_finish_mpz_limbs_wp Γ hMalloc hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_alloc_mpz_limbs_wp Γ hTrim hMalloc hFree hCopy⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_alloc_mpz_u64_wp Γ hMalloc hFree⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_from_u64_wp Γ hAllocU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_to_u64_sat_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_to_u64_mod_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_size_in_bytes_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_beq_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_nat_ble_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_lt_wp Γ hBle⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_mpz_add_u64_wp Γ hMalloc hFinish⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_mpz_add_mpz_wp Γ hMalloc hFinish⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_nat_succ_wp Γ hAllocU64 hAddU64⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_nat_add_wp Γ hAllocU64 hAddU64 hAddMpz⟩, trivial⟩
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_add_wp Γ hAllocU64 hAddU64 hAddMpz⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_sub_wp Γ hBle hMalloc hSub hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_mul_wp Γ hAllocU64 hMalloc hMul hMulSqr hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_divmod_wp Γ hAllocLimbs hBeq hBle hMalloc hFree hDivMod hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_div_wp Γ hNatDivMod⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_mod_wp Γ hNatDivMod⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_gcd_wp Γ hAllocLimbs hBeq hMalloc hFree hCopy hDivMod hTrim hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_pow_wp Γ hAllocLimbs hNatMul hDec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_bitwise_slow_wp Γ hMalloc hBw hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_land_wp Γ hBwSlow⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_lor_wp Γ hBwSlow⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_lxor_wp Γ hBwSlow⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_shl_wp Γ hMalloc hZero hShl hFinish⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_nat_shr_wp Γ hMalloc hShr hFinish⟩, trivial⟩
 
 theorem lkContainersSegCert :
     SegCert (multiHeapSpecs ++ lkLeanObjCertSpecs) lkContainersCert_fns lkContainersCertSpecs := by
@@ -1032,11 +549,14 @@ theorem lkContainersSegCert :
   have hMalloc := has_c0_mheap_malloc hMh.right
   have hFree := has_c0_mheap_free hMh.right
   have hTag : Γ.Has "lk_obj_tag" lkObjTagSpec := has_of_sat_mem hObj (by mem_spec)
+  have hExcl : Γ.Has "lk_is_exclusive" lkIsExclusiveSpec := has_of_sat_mem hObj (by mem_spec)
   have hInc : Γ.Has "lk_inc" lkIncSpec := has_of_sat_mem hObj (by mem_spec)
   have hDecInl : Γ.Has "lk_dec_ref_inline" lkDecRefInlineSpec := has_of_sat_mem hObj (by mem_spec)
-  have hDecFull : Γ.Has "lk_dec" lkDecFullSpec := has_of_sat_mem hObj (by mem_spec)
-  have hDec : Γ.Has "lk_dec" lkDecSpec := fun xs m Q X h => hDecFull xs m Q X (Or.inl h)
+  have hDecCert : Γ.Has "lk_dec" lkDecCertSpec := has_of_sat_mem hObj (by mem_spec)
+  have hDec : Γ.Has "lk_dec" lkDecSpec := fun xs m Q X h => hDecCert xs m Q X (Or.inl (Or.inl h))
+  have hDecExt : Γ.Has "lk_dec" lkDecExtSpec := fun xs m Q X h => hDecCert xs m Q X (Or.inr h)
   have hAllocCtor : Γ.Has "lk_alloc_ctor" lkAllocCtorSpec := has_of_sat_mem hObj (by mem_spec)
+  have hSetTag : Γ.Has "lk_ctor_set_tag" lkCtorSetTagSpec := has_of_sat_mem hObj (by mem_spec)
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec := has_of_sat_mem hObj (by mem_spec)
   have hSet : Γ.Has "lk_ctor_set" lkCtorSetSpec := has_of_sat_mem hObj (by mem_spec)
   have hGetU64 : Γ.Has "lk_ctor_get_uint64" lkCtorGetU64Spec := has_of_sat_mem hObj (by mem_spec)
@@ -1046,9 +566,31 @@ theorem lkContainersSegCert :
   have hTake : Γ.Has "lean__take_ref_by_val" lkTakeRefByValSpec := has_of_sat_mem hOwn (by mem_spec)
   have hMake : Γ.Has "lean__make_shared_ref" lkMakeSharedRefSpec :=
     has_of_sat_mem hOwn (by mem_spec)
+  have hRbIsRed : Γ.Has "lk_rb_is_red" lkRbIsRedSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hRbMkCert : Γ.Has "lk_rb_mk_node" lkRbMkNodeCertSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hRbMk : Γ.Has "lk_rb_mk_node" lkRbMkNodeSpec :=
+    fun xs m Q X h => hRbMkCert xs m Q X (Or.inl h)
+  have hRbMkExt : Γ.Has "lk_rb_mk_node" lkRbMkNodeExtSpec :=
+    fun xs m Q X h => hRbMkCert xs m Q X (Or.inr h)
+  have hRbMakeBlack : Γ.Has "lk_rb_make_black" lkRbMakeBlackSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
+  have hRbBalance : Γ.Has "lk_rb_balance" lkRbBalanceSpec := has_of_sat_mem hOwn (by mem_spec)
   have hHash : Γ.Has "lk_hash_u64" lkHashU64Spec := has_of_sat_mem hOwn (by mem_spec)
   have hPair : Γ.Has "lk_hash_pair" lkHashPairSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hHmapDestroy : Γ.Has "lk_hmap_destroy" lkHmapDestroySpec :=
+    has_of_sat_mem hOwn (by mem_spec)
+  have hHmapRehash : Γ.Has "lk_hmap_rehash" lkHmapRehashSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hPsetRehash : Γ.Has "lk_pset_rehash" lkPsetRehashSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hPsetCont : Γ.Has "lk_pset_contains" lkPsetContainsSpec := has_of_sat_mem hOwn (by mem_spec)
   have hSlot : Γ.Has "lk_rcache16_slot" lkRcache16SlotSpec := has_of_sat_mem hOwn (by mem_spec)
+  have hObjPsetInit : Γ.Has "lk_obj_pset_init" lkObjPsetInitSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
+  have hObjPsetRehash : Γ.Has "lk_obj_pset_rehash" lkObjPsetRehashSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
+  have hObjPsetCont : Γ.Has "lk_obj_pset_contains" lkObjPsetContainsSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
+  have hObjPsetClear : Γ.Has "lk_obj_pset_clear" lkObjPsetClearSpec :=
+    has_of_sat_mem hOwn (by mem_spec)
   simp only [TableImpl, lkContainersCert_fns, lkContainersCertSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lean__borrow_ref_const_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lean__take_ref_by_val_wp Γ hDecInl⟩,
@@ -1060,41 +602,76 @@ theorem lkContainersSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_buf8_get_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_buf8_pop_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_buf8_destroy_wp Γ hFree⟩, ⟨⟨rfl, rfl, rfl⟩, lk_rb_empty_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rb_is_empty_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_rb_is_red_wp Γ hTag⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_rb_mk_node_wp Γ hAllocCtor hDec hSet hSetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, fun xs m Q X h => h.elim
+      (lk_rb_mk_node_wp Γ hAllocCtor hDec hSet hSetU64 xs m Q X)
+      (lk_rb_mk_node_ext_wp Γ hAllocCtor hDecExt hSet hSetU64 xs m Q X)⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rb_find_or_wp Γ hGet hGetU64⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rb_contains_wp Γ hGet hGetU64⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_rb_find_wp Γ hGet hGetU64⟩, ⟨⟨rfl, rfl, rfl⟩, lk_hash_u64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_rb_find_wp Γ hGet hGetU64⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_rb_make_black_wp Γ hTag hExcl hSetTag hGet hGetU64 hInc hRbMk hDec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_rb_balance_wp Γ hRbIsRed hGet hGetU64 hInc hDecExt hRbMkExt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_rb_insert_wp Γ hMalloc hFree hTag hInc hGet hGetU64 hRbMkExt hRbMakeBlack
+      hRbBalance⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_rb_check_inv_wp Γ hTag hMalloc hGetU64 hGet hRbIsRed hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hash_u64_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_hash_pair_wp Γ hHash⟩, ⟨⟨rfl, rfl, rfl⟩, lk_hmap_init_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_destroy_wp Γ hFree⟩, ⟨⟨rfl, rfl, rfl⟩, lk_hmap_find_wp Γ hHash⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_get_or_wp Γ hHash⟩, ⟨⟨rfl, rfl, rfl⟩, lk_hmap_erase_wp Γ hHash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_destroy_wp Γ hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_rehash_wp Γ hMalloc hHash hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_find_wp Γ hHash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_get_or_wp Γ hHash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_insert_wp Γ hHash hHmapRehash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_hmap_erase_wp Γ hHash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_hmap_insert_wp Γ hInc hHash hDecExt hHmapRehash⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_hmap_erase_wp Γ hHash hDecExt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_hmap_destroy_wp Γ hDecExt hHmapDestroy⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_pset_init_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_pset_destroy_wp Γ hFree⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_pset_clear_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_pset_contains_wp Γ hPair⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_pset_clear_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_pset_rehash_wp Γ hMalloc hPair hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_pset_contains_wp Γ hPair⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_pset_insert_wp Γ hPsetCont hPsetRehash hPair⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_init_wp Γ⟩, ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_slot_wp Γ hHash⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_lookup_wp Γ hSlot⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_insert_wp Γ hSlot hInc hDec⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_clear_wp Γ hDec⟩, trivial⟩
+    ⟨⟨rfl, rfl, rfl⟩, lk_rcache16_clear_wp Γ hDec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_init_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_rehash_wp Γ hMalloc hPair hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_contains_wp Γ hPair⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_contains_sym_wp Γ hObjPsetCont⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_clear_wp Γ hDecExt⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_destroy_wp Γ hObjPsetClear hFree⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_obj_pset_insert_sym_wp Γ hObjPsetCont hObjPsetInit hObjPsetRehash
+      hPair hInc⟩, trivial⟩
 
-/-- Closed whole-module segment certificate for all `109` verified `LK-2a` runtime functions. -/
+/-- Closed whole-module segment certificate for all `174` verified `LK-2a` runtime functions. -/
 theorem lkRuntimeCert : SegCert [] lkRuntimeCertMod.fns lkRuntimeCertSpecs := by
   intro Γ _hDeps hOwn
   obtain ⟨hRest1, hCont⟩ := sat_append_split hOwn
-  obtain ⟨hMhObj, hMpz⟩ := sat_append_split hRest1
-  obtain ⟨hMh, hObj⟩ := sat_append_split hMhObj
+  obtain ⟨hMhBnObj, hMpz⟩ := sat_append_split hRest1
+  obtain ⟨hMhBn, hObj⟩ := sat_append_split hMhBnObj
+  obtain ⟨hMh, hBn⟩ := sat_append_split hMhBn
+  have hMhObj : Γ.Sat (multiHeapSpecs ++ lkLeanObjCertSpecs) := fun e he =>
+    (List.mem_append.mp he).elim (hMh e) (hObj e)
   have hMhImpl := c0MultiHeapCert Γ (Env.Sat.nil Γ) hMh
+  have hBnImpl := lkBnSegCert Γ (Env.Sat.nil Γ) hBn
   have hObjImpl := lkLeanObjSegCert Γ hMh hObj
-  have hMpzImpl := lkMpzSegCert Γ hMh hMpz
+  have hMpzImpl := lkMpzSegCert Γ hMhBnObj hMpz
   have hContImpl := lkContainersSegCert Γ hMhObj hCont
   have hLenMh : c0MultiHeapMod.fns.length = multiHeapSpecs.length := by
     have h := congrArg List.length multiHeapSpecs_sigs
     simp only [List.length_map] at h; exact h.symm
-  have h1 := tableImpl_append hLenMh hMhImpl hObjImpl
-  have h2 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h1 hMpzImpl
-  exact tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h2 hContImpl
+  have h1 := tableImpl_append hLenMh hMhImpl hBnImpl
+  have h2 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h1 hObjImpl
+  have h3 := tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h2 hMpzImpl
+  exact tableImpl_append (by simp only [List.length_append, hLenMh]; rfl) h3 hContImpl
 
 theorem lkRuntimeCertEnv_sat : lkRuntimeCertEnv.Sat lkRuntimeCertSpecs :=
   Env.Sat.ofTable_self lkRuntimeCertSpecs_nodup
 
 theorem lkRuntimeCertMod_allFns_wf : AllFns Fn.Wf lkRuntimeCertMod.fns := by
+  have hBnWf : AllFns Fn.Wf lkBnCert_fns := by
+    simp only [AllFns, lkBnCert_fns]
+    exact ⟨bn_trim_wf, bn_copy_wf, bn_zero_wf, bn_sub_wf, bn_mul_wf, bn_divmod_wf,
+      bn_bitwise_wf, bn_shl_wf, bn_shr_wf, trivial⟩
   have hObjWf : AllFns Fn.Wf lkLeanObjCert_fns := by
     simp only [AllFns, lkLeanObjCert_fns]
     exact ⟨lk_rt_init_wf, lk_rt_add_region_wf, lk_rt_reserve_del_stack_wf, lk_rt_destroy_wf,
@@ -1103,14 +680,23 @@ theorem lkRuntimeCertMod_allFns_wf : AllFns Fn.Wf lkRuntimeCertMod.fns := by
       lk_is_shared_wf, lk_is_mt_or_sticky_wf, lk_set_non_heap_header_wf,
       lk_inc_n_wf, lk_inc_wf, lk_dec_ref_inline_wf,
       lk_del_push_wf, lk_dec_child_wf, lk_drop_children_wf, lk_dec_wf,
-      lk_alloc_ctor_wf, lk_ctor_set_tag_wf, lk_ctor_get_wf, lk_ctor_set_wf,
-      lk_ctor_get_uint64_wf, lk_ctor_set_uint64_wf,
-      lk_sarray_elem_size_wf, lk_string_size_wf, lk_string_len_wf, trivial⟩
+      lk_alloc_ctor_wf, lk_ctor_num_objs_wf, lk_ctor_set_tag_wf, lk_ctor_get_wf, lk_ctor_set_wf,
+      lk_ctor_release_wf, lk_ctor_get_uint8_wf, lk_ctor_set_uint8_wf, lk_ctor_get_uint16_wf,
+      lk_ctor_set_uint16_wf, lk_ctor_get_uint32_wf, lk_ctor_set_uint32_wf,
+      lk_ctor_get_uint64_wf, lk_ctor_set_uint64_wf, lk_ctor_get_usize_wf, lk_ctor_set_usize_wf,
+      lk_expr_data_wf, lk_alloc_array_wf, lk_array_size_wf, lk_array_capacity_wf, lk_array_get_wf,
+      lk_array_set_wf, lk_sarray_elem_size_wf, lk_utf8_strlen_wf, lk_alloc_string_wf,
+      lk_mk_string_from_bytes_wf, lk_string_size_wf, lk_string_capacity_wf, lk_string_len_wf,
+      lk_string_byte_at_wf, trivial⟩
   have hMpzWf : AllFns Fn.Wf lkMpzCert_fns := by
     simp only [AllFns, lkMpzCert_fns]
-    exact ⟨lk_finish_mpz_limbs_wf, lk_alloc_mpz_u64_wf, lk_nat_from_u64_wf, lk_nat_to_u64_sat_wf,
-      lk_nat_beq_wf, lk_nat_ble_wf, lk_mpz_add_u64_wf, lk_mpz_add_mpz_wf,
-      lk_nat_succ_wf, lk_nat_add_wf, trivial⟩
+    exact ⟨lk_finish_mpz_limbs_wf, lk_alloc_mpz_limbs_wf, lk_alloc_mpz_u64_wf,
+      lk_nat_from_u64_wf, lk_nat_to_u64_sat_wf, lk_nat_to_u64_mod_wf, lk_nat_size_in_bytes_wf,
+      lk_nat_beq_wf, lk_nat_ble_wf, lk_nat_lt_wf,
+      lk_mpz_add_u64_wf, lk_mpz_add_mpz_wf, lk_nat_succ_wf, lk_nat_add_wf,
+      lk_nat_sub_wf, lk_nat_mul_wf, lk_nat_divmod_wf, lk_nat_div_wf, lk_nat_mod_wf,
+      lk_nat_gcd_wf, lk_nat_pow_wf, lk_nat_bitwise_slow_wf, lk_nat_land_wf, lk_nat_lor_wf,
+      lk_nat_lxor_wf, lk_nat_shl_wf, lk_nat_shr_wf, trivial⟩
   have hContWf : AllFns Fn.Wf lkContainersCert_fns := by
     simp only [AllFns, lkContainersCert_fns]
     exact ⟨lean__borrow_ref_const_wf, lean__take_ref_by_val_wf, lean__make_shared_ref_wf,
@@ -1118,19 +704,25 @@ theorem lkRuntimeCertMod_allFns_wf : AllFns Fn.Wf lkRuntimeCertMod.fns := by
       lk_buf8_init_wf, lk_buf8_push_wf, lk_buf8_get_wf, lk_buf8_pop_wf, lk_buf8_destroy_wf,
       lk_rb_empty_wf, lk_rb_is_empty_wf, lk_rb_is_red_wf, lk_rb_mk_node_wf,
       lk_rb_find_or_wf, lk_rb_contains_wf, lk_rb_find_wf,
-      lk_hash_u64_wf, lk_hash_pair_wf, lk_hmap_init_wf, lk_hmap_destroy_wf,
-      lk_hmap_find_wf, lk_hmap_get_or_wf, lk_hmap_erase_wf,
-      lk_pset_init_wf, lk_pset_destroy_wf, lk_pset_clear_wf, lk_pset_contains_wf,
+      lk_rb_make_black_wf, lk_rb_balance_wf, lk_rb_insert_wf, lk_rb_check_inv_wf,
+      lk_hash_u64_wf, lk_hash_pair_wf, lk_hmap_init_wf, lk_hmap_destroy_wf, lk_hmap_rehash_wf,
+      lk_hmap_find_wf, lk_hmap_get_or_wf, lk_hmap_insert_wf, lk_hmap_erase_wf,
+      lk_obj_hmap_insert_wf, lk_obj_hmap_erase_wf, lk_obj_hmap_destroy_wf,
+      lk_pset_init_wf, lk_pset_destroy_wf, lk_pset_clear_wf, lk_pset_rehash_wf,
+      lk_pset_contains_wf, lk_pset_insert_wf,
       lk_rcache16_init_wf, lk_rcache16_slot_wf, lk_rcache16_lookup_wf,
-      lk_rcache16_insert_wf, lk_rcache16_clear_wf, trivial⟩
-  exact allFns_append (allFns_append (allFns_append
-    c0MultiHeapMod_allFns_wf hObjWf) hMpzWf) hContWf
+      lk_rcache16_insert_wf, lk_rcache16_clear_wf,
+      lk_obj_pset_init_wf, lk_obj_pset_rehash_wf, lk_obj_pset_contains_wf,
+      lk_obj_pset_contains_sym_wf, lk_obj_pset_clear_wf, lk_obj_pset_destroy_wf,
+      lk_obj_pset_insert_sym_wf, trivial⟩
+  exact allFns_append (allFns_append (allFns_append (allFns_append
+    c0MultiHeapMod_allFns_wf hBnWf) hObjWf) hMpzWf) hContWf
 
 theorem lkRuntimeCertMod_tableImpl :
     TableImpl lkRuntimeCertEnv lkRuntimeCertMod.fns lkRuntimeCertSpecs :=
   lkRuntimeCert lkRuntimeCertEnv (Env.Sat.nil lkRuntimeCertEnv) lkRuntimeCertEnv_sat
 
-/-- Closed whole-module soundness proof for `lkRuntimeCertMod` (`109` acyclic fns). -/
+/-- Closed whole-module soundness proof for `lkRuntimeCertMod` (`174` acyclic fns). -/
 theorem lkRuntimeCertMod_moduleOk : ModuleOk lkRuntimeCertEnv lkRuntimeCertMod :=
   ModuleOk.ofCanonicalTrie lkRuntimeCertMod_checkAcyclicTrie lkRuntimeCertMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkRuntimeCertSpecs_sigs
@@ -1150,28 +742,34 @@ end
 
 private theorem env_sat_all :
     lkRuntimeCertEnv.Sat multiHeapSpecs ∧
+    lkRuntimeCertEnv.Sat lkBnCertSpecs ∧
     lkRuntimeCertEnv.Sat lkLeanObjCertSpecs ∧
     lkRuntimeCertEnv.Sat lkMpzCertSpecs ∧
     lkRuntimeCertEnv.Sat lkContainersCertSpecs := by
   obtain ⟨h1, hCont⟩ := sat_append_split lkRuntimeCertEnv_sat
   obtain ⟨h2, hMpz⟩ := sat_append_split h1
-  obtain ⟨hMh, hObj⟩ := sat_append_split h2
-  exact ⟨hMh, hObj, hMpz, hCont⟩
+  obtain ⟨h3, hObj⟩ := sat_append_split h2
+  obtain ⟨hMh, hBn⟩ := sat_append_split h3
+  exact ⟨hMh, hBn, hObj, hMpz, hCont⟩
+
+private theorem env_has_bn {nm : Sym} {as bs : List Ty} {S : Spec as bs}
+    (h : ⟨nm, as, bs, S, false⟩ ∈ lkBnCertSpecs) : lkRuntimeCertEnv.Has nm S :=
+  has_of_sat_mem env_sat_all.2.1 h
 
 private theorem env_has_obj {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkLeanObjCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.1 h
+  has_of_sat_mem env_sat_all.2.2.1 h
 
 private theorem env_has_mpz {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkMpzCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.1 h
+  has_of_sat_mem env_sat_all.2.2.2.1 h
 
 private theorem env_has_cont {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (h : ⟨nm, as, bs, S, false⟩ ∈ lkContainersCertSpecs) : lkRuntimeCertEnv.Has nm S :=
-  has_of_sat_mem env_sat_all.2.2.2 h
+  has_of_sat_mem env_sat_all.2.2.2.2 h
 
 local macro "mem_spec" : tactic =>
-  `(tactic| (dsimp only [lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs]
+  `(tactic| (dsimp only [lkBnCertSpecs, lkLeanObjCertSpecs, lkMpzCertSpecs, lkContainersCertSpecs]
              repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
 
 public section
@@ -1220,13 +818,16 @@ theorem lk_dec_ref_inline_sound :
     ∀ xs m Q X, lkDecRefInlineSpec xs m Q X →
       Func.wp lkRuntimeCertEnv lk_dec_ref_inline.body xs m Q X :=
   lk_dec_ref_inline_wp lkRuntimeCertEnv
+private theorem env_has_drop_full :
+    lkRuntimeCertEnv.Has "lk_drop_children" lkDropChildrenFullSpec :=
+  fun xs m Q X h => env_has_obj (by mem_spec) xs m Q X (Or.inl h)
 theorem lk_dec_sound :
     ∀ xs m Q X, lkDecSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_dec.body xs m Q X :=
-  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
+  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv env_has_drop_full
     (has_c0_mheap_free env_sat_all.1.right) xs m Q X (Or.inl h)
 theorem lk_dec_uncond_sound :
     ∀ xs m Q X, lkDecUncondSpec xs m Q X → Func.wp lkRuntimeCertEnv lk_dec.body xs m Q X :=
-  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv (env_has_obj (by mem_spec))
+  fun xs m Q X h => lk_dec_full_wp lkRuntimeCertEnv env_has_drop_full
     (has_c0_mheap_free env_sat_all.1.right) xs m Q X (Or.inr h)
 theorem lk_inc_n_twoZone_sound (rt p n : BitVec 64)
     (H_heap : LkHeapMap) (H_persist : LkPersistMap) (F : Mem 64 → Prop)
@@ -1293,7 +894,13 @@ theorem lk_objref_nrvo_make_sound :
       Func.wp lkRuntimeCertEnv lk_objref_nrvo_make.body xs m Q X :=
   lk_objref_nrvo_make_wp lkRuntimeCertEnv (env_has_obj (by mem_spec)) (env_has_cont (by mem_spec))
 private theorem env_has_dec : lkRuntimeCertEnv.Has "lk_dec" lkDecSpec :=
-  fun xs m Q X h => env_has_obj (by mem_spec) xs m Q X (Or.inl h)
+  fun xs m Q X h => env_has_obj (by mem_spec) xs m Q X (Or.inl (Or.inl h))
+private theorem env_has_dec_ext : lkRuntimeCertEnv.Has "lk_dec" lkDecExtSpec :=
+  fun xs m Q X h => env_has_obj (by mem_spec) xs m Q X (Or.inr h)
+private theorem env_has_rb_mk : lkRuntimeCertEnv.Has "lk_rb_mk_node" lkRbMkNodeSpec :=
+  fun xs m Q X h => env_has_cont (by mem_spec) xs m Q X (Or.inl h)
+private theorem env_has_rb_mk_ext : lkRuntimeCertEnv.Has "lk_rb_mk_node" lkRbMkNodeExtSpec :=
+  fun xs m Q X h => env_has_cont (by mem_spec) xs m Q X (Or.inr h)
 
 theorem lk_scoped_objref_outlive_sound :
     ∀ xs m Q X, lkScopedObjrefOutliveSpec xs m Q X →
