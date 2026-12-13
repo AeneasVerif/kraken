@@ -835,7 +835,8 @@ private theorem RcObjCellAt.step_hdr_frame {β : Type} (R : BytesRep β)
     (hStep : ∀ (G : Mem 64 → Prop),
       (cell64 p e.hdr.toWord ⋆ G) m → (cell64 p hdr'.toWord ⋆ G) m') :
     (RcObjCellAt R p { e with hdr := hdr' } ⋆ F) m' := by
-  dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hm ⊢
+  dsimp only [RcObjCellAt] at hm ⊢
+  rw [LeanObjHdr.bytesRep_atPtr_eq_cell64] at hm ⊢
   have hm1 := hStep (region (p + 8#64) (rcObjPayOff R - 8) ⋆
     R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F) (by fperm hm)
   fperm hm1
@@ -997,7 +998,7 @@ theorem rcObjRefOwnedRep_incValSpec_nonvacuous_scalar {β : Type}
   refine ⟨H, p, F, Or.inr (Or.inl hSc), ?_, ?_, ?_⟩
   · intro H' hShare
     dsimp only [rcObjRefOwnedRep] at hShare; subst hShare; exact Or.inr (Or.inl hSc)
-  · have h0 := rcObjRefArgPred_scalar hSc hm; fperm h0
+  · have h0 := rcObjRefArgPred_scalar hSc hm; dsimp only [rcObjRefOwnedRep]; fperm h0
   · intro H' m' hShare _ hm'
     dsimp only [rcObjRefOwnedRep] at hShare hm'
     simp only [hSc, or_true, ↓reduceIte] at hShare; subst hShare; exact hm'
