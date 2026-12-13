@@ -4,14 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mhas_from
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_sigbit
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_compact
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_munion
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cmul
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
+public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyLoop
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude

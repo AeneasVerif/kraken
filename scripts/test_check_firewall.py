@@ -486,11 +486,11 @@ class TestPurityFirewalls(unittest.TestCase):
             self.assertGreaterEqual(cap, 1, rel)
             self.assertRegex(rel, cf.PURITY_SPEC_PATH_RE)
 
-        gf_rel = "LeanQbe/T/Examples/Arisca/Spec/Driver/ar_check_main.lean"
+        gf_rel = "LeanQbe/T/Examples/Arisca/Spec/Module/arisca_full_solve_and_check_aig.lean"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             gf_p = root / gf_rel
-            new_p = root / "LeanQbe/T/Examples/Arisca/Spec/Driver/ar_new_fn.lean"
+            new_p = root / "LeanQbe/T/Examples/Arisca/Spec/Module/ar_new_fn.lean"
             gf_p.parent.mkdir(parents=True, exist_ok=True)
             # At ceiling (1) and shrunk (0) both pass; exceeding ceiling (2) or any new file fails.
             gf_p.write_text("module\ntheorem ok_gf : True := trivial\n", encoding="utf-8")

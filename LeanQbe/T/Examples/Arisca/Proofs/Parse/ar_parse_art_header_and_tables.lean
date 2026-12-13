@@ -4,9 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Parse.ar_parse_art_header_and_tables
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
+public import LeanQbe.T.Examples.Arisca.Spec.Parse
+public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Examples.Arisca.Src.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Parse.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude

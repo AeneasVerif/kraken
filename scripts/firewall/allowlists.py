@@ -157,20 +157,10 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 
 # Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
 _PURITY_SPEC_GF_SPEC = """\
-Examples/Arisca/Spec: Driver=31 Header=23 Module=12 Parse=13 Poly=35 Sem=2
-Examples/Arisca/Spec/Driver: Base ar_check_main ar_daxpy ar_dcanon ar_dlit ar_dmul ar_do_cone
-  ar_do_gate ar_dzero ar_install_rule ar_mask6 ar_setup_dynamic ar_ttsim arisca_check_aig
-  arisca_check_bytes
-Examples/Arisca/Spec/Header: Base ar_aalloc ar_cadd ar_cfrom_small ar_cmul ar_cneg ar_cpow2
-  ar_csub ar_next_word ar_rd32 u64_mul128
+Examples/Arisca/Spec: Driver=19 Header=14 Module=12 Parse=9 Poly=20 Sem=2
 Examples/Arisca/Spec/Lib: WasmGuest
 Examples/Arisca/Spec/Module: Base arisca_full_solve_and_check_aig
   arisca_full_solve_and_check_bytes
-Examples/Arisca/Spec/Parse: Base ar_parse_aig ar_parse_art_header_and_tables ar_pch ar_pnum
-  ar_pvarint
-Examples/Arisca/Spec/Poly: Base ar_add_q ar_apply ar_build_R ar_build_sp0 ar_compact ar_gallop
-  ar_load_rule ar_mcmp ar_merge_products ar_mhas_from ar_msig ar_munion ar_mvanish ar_sigbit
-  ar_sort_combine ar_store_rule
 Examples/Bitblast/Spec: Aig=25 ArtSolver=11 Driver=17 Hdr=3 OpsCore=29 OpsDivCpop=21
   OpsShiftMul=27 Tseitin=19 Validate=11
 Examples/Bitblast/Spec/Aig: Base bv_aig_beq bv_aig_init bv_aig_ite bv_aig_not bv_aig_or bv_aig_xor

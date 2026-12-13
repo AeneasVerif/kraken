@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_setup_dynamic
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_aalloc
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Geom

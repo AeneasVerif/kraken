@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_load_rule
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_msig
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers

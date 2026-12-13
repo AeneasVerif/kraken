@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude

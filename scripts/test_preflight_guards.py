@@ -823,9 +823,9 @@ class TestPreflightGuards(unittest.TestCase):
         ar = "LeanQbe/T/Examples/Arisca"
         src_parse = 'module\narisca_c0! parse "\nu32 ar_pnum(u64 x) { return 0; }\nu32 ar_pch(u64 x) { return 0; }\n"\n'
         res_bad = self._run_guards(
-            {f"{ar}/Spec/Parse.lean": "module\ndef h : Nat := 1\n", f"{ar}/Src/Parse.lean": src_parse},
+            {f"{ar}/Spec/Module.lean": "module\ndef h : Nat := 1\n", f"{ar}/Src/Parse.lean": src_parse},
             {
-                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Parse\npublic theorem ar_mcmp_wp : True := trivial\n",
+                f"{ar}/Proofs/Poly/ar_mcmp.lean": "module\nimport LeanQbe.T.Examples.Arisca.Spec.Module\npublic theorem ar_mcmp_wp : True := trivial\n",
                 f"{ar}/Proofs/Parse/Helpers.lean": "module\npublic theorem ar_pnum_wp : True := trivial\n",
             },
             mode="tcb_c0",

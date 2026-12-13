@@ -4,10 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dcanon
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cfrom_small
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cadd
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mcmp
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude

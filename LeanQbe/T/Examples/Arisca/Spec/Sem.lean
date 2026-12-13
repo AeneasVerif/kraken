@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.ArtSoundPoly
 public import LeanQbe.T.Examples.Arisca.ArtSoundAux
 public import LeanQbe.T.Examples.Arisca.ArtSound
 public import LeanQbe.T.Examples.Arisca.Spec.Ctx
-public import LeanQbe.T.Examples.Arisca.Spec.Header.Base
+public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules

@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Module.arisca_full_solve_and_check_aig
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_rd32
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.arisca_check_aig
+public import LeanQbe.T.Examples.Arisca.Spec.Header
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
 public import LeanQbe.T.Examples.Arisca.Spec.Lib.WasmGuest
 public import LeanQbe.T.Examples.Arisca.WasmFull.Module
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic

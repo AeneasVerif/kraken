@@ -5,17 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Src.Driver
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.Base
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
-public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cadd
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_mask6
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_ttsim
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dzero
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dlit
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dmul
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_daxpy
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dcanon
-public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_install_rule
+public import LeanQbe.T.Examples.Arisca.Spec.Driver
+public import LeanQbe.T.Examples.Arisca.Spec.Header
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 

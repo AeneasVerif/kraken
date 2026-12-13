@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_merge_products
+public import LeanQbe.T.Examples.Arisca.Spec.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyVq
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
