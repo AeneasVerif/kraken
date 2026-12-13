@@ -340,7 +340,6 @@ private theorem d3_loop_ws_perm_test (Γ : Env) (X : XPost)
       · fperm
     · ftactic =>
         rename_i _J st _ml _hws _ih _hle hlen
-        dsimp only [Ws6.At] at _hws
       fsteps_nogrp
       · ftactic =>
           rename_i _m' pk _hpk_eq hpk_len _hm'
@@ -418,6 +417,120 @@ private theorem d4_anchors_check (arg : BitVec 64) :
     d4PhoasSlowByLbl arg = Expr.ret (Arg.var arg, ()) ∧
     d4PhoasSlowByParam arg = Expr.ret (Arg.var arg, ()) :=
   ⟨rfl, rfl⟩
+
+/-! ## 4b. Track 2: Struct-Backed `c0_state_lens!`, Shared-Base Auto-Focus, & `floop_inv` Frame -/
+
+private structure T2Bufs where
+  vals : List (BitVec 64)
+  idx  : List (BitVec 32)
+  out  : List UInt8
+
+private c0_state_lens! T2Ws on T2Bufs (base : BitVec 64) (offIdx offOut : Nat)
+    (pRo : BitVec 64) (roTab : List (BitVec 64)) where
+  [vals at base,
+   idx at base + BitVec.ofNat 64 offIdx,
+   out at base + BitVec.ofNat 64 offOut,
+   ro : const (array64 pRo roTab)]
+
+c0_decl! t2Track2Mod "
+u64 t2_shared_base_ops(u64 *vals, u32 *idx, u8 *out, u64 *ro) {
+  u64 r = ro[0];
+  u32 k = idx[0];
+  u64 v = vals[0] + r + (u64)k;
+  vals[0] = v;
+  out[0] = (u8)(v & 255ULL);
+  out[1] = (u8)((v >> 8ULL) & 255ULL);
+  return v;
+}
+
+void t2_loop_one_of_many(u64 *a, u64 n) {
+  u64 i = 0ULL;
+  while (i < n) {
+    a[i] = i;
+    i = i + 1ULL;
+  }
+}
+
+void t2_loop_ws_slice(u64 *a0, u32 *b3, u64 n) {
+  u64 i = 0ULL;
+  while (i < n) {
+    u32 x = b3[i];
+    a0[i] = (u64)x;
+    i = i + 1ULL;
+  }
+}
+"
+
+private theorem t2_struct_lens_autofocus_test (Γ : Env) (X : XPost)
+    (base pRo : BitVec 64) (offIdx offOut : Nat) (roTab : List (BitVec 64))
+    (st : T2Bufs) (R : Mem 64 → Prop) (m : Mem 64)
+    (hro : 0 < roTab.length) (hidx : 0 < st.idx.length)
+    (hvals : 0 < st.vals.length) (hout : 2 ≤ st.out.length) (houtFit : st.out.length < 2 ^ 64)
+    (hm : (T2Ws.At base offIdx offOut pRo roTab st ⋆ R) m) :
+    Func.wp Γ t2_shared_base_ops_body
+      (base, base + BitVec.ofNat 64 offIdx, base + BitVec.ofNat 64 offOut, pRo, ()) m
+      (fun r m' => ∃ st' : T2Bufs,
+        r.1 = st.vals[0] + roTab[0] + BitVec.setWidth 64 st.idx[0] ∧
+        st'.vals = st.vals.set 0 r.1 ∧
+        st'.idx = st.idx ∧
+        st'.out.length = st.out.length ∧
+        (T2Ws.At base offIdx offOut pRo roTab st' ⋆ R) m') X := by
+  unfold Func.wp t2_shared_base_ops_body
+  sym =>
+    -- Zero `focus_slice` / `unfocus_slice`: `fsteps_nogrp` focuses `.ro`, `.idx`, `.vals`, `.out`
+    -- across shared-base arena addresses (`base`, `base + offIdx`, `base + offOut`), folds the
+    -- 2-byte `out` store chain, and unfocuses into `{ vals := ..., idx := st.idx, out := ... }`.
+    fsteps_nogrp
+    framecalc
+
+private theorem t2_floop_inv_autoframe_multiarray_test (Γ : Env) (X : XPost)
+    (a b1 b2 b3 b4 b5 n : BitVec 64)
+    (xs ys1 ys2 ys3 : List (BitVec 64)) (zs4 : List (BitVec 32)) (bs5 : List UInt8)
+    (R : Mem 64 → Prop) (m : Mem 64)
+    (hlen : xs.length = n.toNat) (hn : n.toNat ≤ 1024)
+    (hm : (array64 a xs ⋆ array64 b1 ys1 ⋆ array64 b2 ys2 ⋆ array64 b3 ys3 ⋆
+           array (t := i32) b4 zs4 ⋆ bytes b5 bs5 ⋆ R) m) :
+    Func.wp Γ t2_loop_one_of_many_body (a, n, ()) m
+      (fun _ m' => ∃ xs' : List (BitVec 64), xs'.length = n.toNat ∧
+        (array64 a xs' ⋆ array64 b1 ys1 ⋆ array64 b2 ys2 ⋆ array64 b3 ys3 ⋆
+         array (t := i32) b4 zs4 ⋆ bytes b5 bs5 ⋆ R) m') X := by
+  unfold Func.wp t2_loop_one_of_many_body
+  sym =>
+    fsteps_nogrp
+    -- `floop_inv` mentions ONLY `array64 a xs' ml`; all 5 untouched arrays + `R` are auto-framed.
+    floop_inv
+      (inv := fun (i, ()) ml => ∃ xs' : List (BitVec 64),
+        xs'.length = n.toNat ∧ i.toNat ≤ n.toNat ∧ array64 a xs' ml)
+      (μ := fun (i, ()) => n.toNat - i.toNat)
+    · fsteps_nogrp
+      ftactic => refine ⟨xs, hlen, Nat.zero_le _, by fperm hm⟩
+    · fsteps_nogrp
+      · tactic => bv_omega
+      · framecalc
+      · framecalc
+
+private theorem t2_floop_inv_ws_slice_autofocus_frame_test (Γ : Env) (X : XPost)
+    (p0 p1 p2 p3 p4 p5 n : BitVec 64) (s0 : Ws6) (R : Mem 64 → Prop) (m : Mem 64)
+    (ha0 : s0.a0.length = n.toNat) (hb3 : s0.b3.length = n.toNat) (hn : n.toNat ≤ 1024)
+    (hm : (Ws6.At p0 p1 p2 p3 p4 p5 s0 ⋆ R) m) :
+    Func.wp Γ t2_loop_ws_slice_body (p0, p3, n, ()) m
+      (fun _ m' => ∃ a0' : List (BitVec 64), a0'.length = n.toNat ∧
+        (Ws6.At p0 p1 p2 p3 p4 p5 (s0.set .a0 a0') ⋆ R) m') X := by
+  unfold Func.wp t2_loop_ws_slice_body
+  sym =>
+    fsteps_nogrp
+    -- `floop_inv` mentions ONLY `array64 p0 a0' ml`: it auto-focuses `.a0` out of `Ws6.At`,
+    -- frames `Ws.Rest ... [.a0] ⋆ R`, and `fsteps_nogrp` reads `b3[i]` from `Ws.Rest`.
+    floop_inv
+      (inv := fun (i, ()) ml => ∃ a0' : List (BitVec 64),
+        a0'.length = n.toNat ∧ i.toNat ≤ n.toNat ∧ array64 p0 a0' ml)
+      (μ := fun (i, ()) => n.toNat - i.toNat)
+    · fsteps_nogrp
+      ftactic => refine ⟨s0.a0, ha0, Nat.zero_le _, by framecalc⟩
+    · fsteps_nogrp
+      · tactic => bv_omega
+      · framecalc
+      · framecalc
 
 /-! ## 5. Track 3: `compactSteps` Regression Gate, `OpCode.bswap`/`rotr`, & `BytesWord` Codecs -/
 
@@ -528,6 +641,8 @@ private theorem d5_bytesword_u8_get_set_test (Γ : Env) (X : XPost)
   ``d1b_partial_frame_and_contains_test, ``d1b_sep_frame_mono_test,
   ``d2_in_grind_jnz_prune_test, ``d2_compact_steps_on_test, ``d2_compact_steps_off_test,
   ``d3_statelens_autofocus_fcall_test, ``d3_loop_ws_perm_test, ``d4_anchors_check,
+  ``t2_struct_lens_autofocus_test, ``t2_floop_inv_autoframe_multiarray_test,
+  ``t2_floop_inv_ws_slice_autofocus_frame_test,
   ``d5_bytesword_be_bswap_rotr_test, ``d5_bytesword_slice_and_wordsToBytes_test,
   ``d5_bytesword_u8_get_set_test
 ]

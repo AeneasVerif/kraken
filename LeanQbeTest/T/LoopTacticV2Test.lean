@@ -96,6 +96,28 @@ theorem fill_bytes_floop_inv (Γ : Env) (X : XPost) (a : BitVec 64) (v : BitVec 
       · framecalc
       · framecalc
 
+theorem fill_bytes_floop_inv_autoframe (Γ : Env) (X : XPost)
+    (a b1 b2 : BitVec 64) (v : BitVec 8) (n : BitVec 64)
+    (bs : List UInt8) (xs1 : List (BitVec 64)) (xs2 : List (BitVec 32))
+    (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = n.toNat)
+    (hm : (bytes a bs ⋆ array64 b1 xs1 ⋆ array (t := i32) b2 xs2 ⋆ R) m) :
+    Func.wp Γ fill_bytes_body (a, v, n, ()) m
+      (fun _ m' => ∃ bs' : List UInt8, bs'.length = bs.length ∧
+        (bytes a bs' ⋆ array64 b1 xs1 ⋆ array (t := i32) b2 xs2 ⋆ R) m') X := by
+  sym =>
+    fsteps_nogrp
+    -- `inv` mentions ONLY `bytes a bs' ml`; `array64 b1 xs1 ⋆ array b2 xs2 ⋆ R` is auto-framed!
+    floop_inv
+      (inv := fun (i, ()) ml => ∃ bs' : List UInt8,
+        bs'.length = bs.length ∧ i.toNat ≤ n.toNat ∧ bytes a bs' ml)
+      (μ := fun (i, ()) => n.toNat - i.toNat)
+    · fsteps
+      ftactic => refine ⟨bs, rfl, Nat.zero_le _, by fperm hm⟩
+    · fsteps_nogrp
+      · tactic => bv_omega
+      · framecalc
+      · framecalc
+
 theorem count_nonzero_floop_inv_subst (Γ : Env) (X : XPost) (a n : BitVec 64)
     (bs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64) (hlen : bs.length = n.toNat)
     (hm : (bytes a bs ⋆ R) m) :
@@ -244,6 +266,7 @@ theorem fjump_nondefeq_arg_test (Γ : Env) (Q : Post []) (X : XPost) (q : BitVec
 -- Verify strictly `<= std3` axioms on every test theorem:
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms [
     ``fill_bytes_floop_inv,
+    ``fill_bytes_floop_inv_autoframe,
     ``count_nonzero_floop_inv_subst,
     ``count_nonzero_floop_inv_pure_tac,
     ``scan_or_write_stop_fwhile_brk_state,

@@ -222,7 +222,6 @@ private theorem frameproc_autocarve_c0_test (Γ : Env) (X : XPost)
     fsteps_nogrp
     tactic =>
       rename_i _m' _pk hpk_eq _hpk_len hm'
-      dsimp only [id_eq] at hm'
       rw [hpk_eq] at hm'
       exact ⟨s.set .b2 (s.b2.set 0 (BitVec.setWidth 32 s.a3[0])), rfl, hm'⟩
 
@@ -274,6 +273,44 @@ theorem ws14_pack_loop_safe (Γ : Env) (X : XPost)
         ftactic => refine ⟨st.2.1, st.2.2, ha0', hpk', h1, ?_⟩
         framecalc
 
+fc_budget 40000 in
+theorem ws14_pack_loop_zero_ceremony (Γ : Env) (X : XPost)
+    (p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 n : BitVec 64)
+    (s : Ws14) (R : Mem 64 → Prop) (m : Mem 64)
+    (ha0 : s.a0.length = n.toNat) (hb0 : s.b0.length = n.toNat) (hpk : s.pk.length = 4 * n.toNat)
+    (hn : 4 * n.toNat < 2 ^ 61)
+    (hinv1 : ∀ k < 1000, (s.a1.getD k 0#64).toNat < 2 ^ 60)
+    (hinv2 : ∀ k < 1000, (s.a2.getD k 0#64).toNat < 2 ^ 60)
+    (hinv3 : ∀ k < 1000, (s.a4.getD k 0#64).toNat < 2 ^ 60)
+    (hinv4 : ∀ k < 1000, (s.b1.getD k 0#32).toNat < 2 ^ 30)
+    (hinv5 : ∀ k < 1000, (s.b3.getD k 0#32).toNat < 2 ^ 30)
+    (hm : (Ws14.At p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 s ⋆ R) m) :
+    Func.wp Γ ws14_pack_loop_body
+      (p0, p1, p2, p3, p4, p5, p6, p7, p8, p9, p10, p11, p12, p13, n, ()) m
+      (fun _ m' => ∃ (a0' : List (BitVec 64)) (pk' : List UInt8),
+        a0'.length = n.toNat ∧ pk'.length = 4 * n.toNat ∧
+        (∀ k < 1000, (s.a1.getD k 0#64).toNat < 2 ^ 60) ∧
+        (Ws14.At p0 p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13
+          ((s.set .a0 a0').set .pk pk') ⋆ R) m') X := by
+  fbox_ctx hbox := [hinv1, hinv2, hinv3, hinv4, hinv5]
+  sym =>
+    fsteps_nogrp
+    -- Zero `focus_slice`, zero `unfocus_slice`, zero explicit `(R := Ws.Rest ...)`:
+    -- `floop_inv` auto-focuses `[.a0, .pk]` and frames `Ws.Rest ... [.a0, .pk] ⋆ R`,
+    -- while `b0[i]` is read directly from `Ws.Rest` inside the loop!
+    floop_inv
+      (inv := fun (i, ()) ml => ∃ (a0' : List (BitVec 64)) (pk' : List UInt8),
+        a0'.length = n.toNat ∧ pk'.length = 4 * n.toNat ∧ i.toNat ≤ n.toNat ∧
+        (array64 p0 a0' ⋆ bytes p13 pk') ml)
+      (μ := fun (i, ()) => n.toNat - i.toNat)
+    · fsteps_nogrp
+      ftactic => refine ⟨s.a0, s.pk, ha0, hpk, Nat.zero_le _, by framecalc⟩
+    · fsteps_nogrp
+      · tactic => bv_omega
+      · framecalc
+      · funbox_ctx hbox => [h1, _h2, _h3, _h4, _h5]
+        framecalc
+
 /-! ## 4. `#assert_std3` Kernel Purity Gates -/
 
 #assert_std3 LeanQbe.T.FC.Ext.CtxBox.intro
@@ -298,6 +335,6 @@ theorem ws14_pack_loop_safe (Γ : Env) (X : XPost)
   ``setlens_withSlice_readWrite_test, ``ws14_focus_unfocus1_by_test,
   ``ws14_focus_unfocus2_sym_test, ``ws14_focus_unfocus3_test,
   ``ws14_focus_rest_and_explicit_unfocus_test, ``fbox_funbox_ctx_test,
-  ``frameproc_autocarve_c0_test, ``ws14_pack_loop_safe]
+  ``frameproc_autocarve_c0_test, ``ws14_pack_loop_safe, ``ws14_pack_loop_zero_ceremony]
 
 end LeanQbeTest.T.FrameCalcStateLensTest

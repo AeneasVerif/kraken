@@ -558,8 +558,7 @@ private theorem k3ShuffleMem_eq_ws (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
     (R : Mem 64 → Prop) :
     K3ShuffleMem E kPtr ks R =
       (K3ShWs.At E kPtr (k3ShWsOf ks) ⋆ (k3ShuffleRest E kPtr ks ⋆ R)) := by
-  simp [K3ShuffleMem, K3ShWs.At, Ws.At, K3ShWs.lens, SetLens.toStateLens,
-    K3ShWs.Tag.all, Ws.sepL, K3ShWs.pred, K3ShWs.get, k3ShWsOf, sep_emp, sep_assoc]
+  simp only [K3ShuffleMem, K3ShWs.At_eq, k3ShWsOf, sep_assoc]
 
 /-! ## 3. Extracted Loop Sub-Expressions -/
 
@@ -681,8 +680,7 @@ public theorem k3sh_units_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
       (inv := fun (rng, ui, ()) mc => ui.toNat ≤ nunits.toNat ∧
         ∃ un : List (BitVec 32),
           KittenInv E.cap P { ks with units := un } ∧
-          (K3ShWs.At E kPtr (k3ShWsOf { ks with units := un }) ⋆
-            (k3ShuffleRest E kPtr ks ⋆ Rtail)) mc)
+          K3ShWs.At E kPtr (k3ShWsOf { ks with units := un }) mc)
       (μ := fun (_rng, ui, ()) => nunits.toNat - ui.toNat)
     · fjump
       ftactic => exact ⟨Nat.zero_le _, ks.units, hinv, hm0⟩
@@ -699,8 +697,7 @@ public theorem k3sh_units_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             subst hm1_eq
           fjoin0 (fun m2 => ∃ un' : List (BitVec 32),
             KittenInv E.cap P { ks with units := un' } ∧
-            (K3ShWs.At E kPtr (k3ShWsOf { ks with units := un' }) ⋆
-              (k3ShuffleRest E kPtr ks ⋆ Rtail)) m2)
+            K3ShWs.At E kPtr (k3ShWsOf { ks with units := un' }) m2)
           · ftactic =>
               rename_i _ m2 un' hinv' hm2
               have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
@@ -718,14 +715,12 @@ public theorem k3sh_units_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                 have hj1_lt_nu : j1.toNat < nunits.toNat := by omega
                 have hj1_len : j1.toNat < un.length := by rw [hsh_u.units_len]; omega
                 have hui_len : ui.toNat < un.length := by rw [hsh_u.units_len]; omega
-                focus_slice .units at hmc
               fsteps_nogrp
               ftactic =>
                 rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
                 rw [hpk1, hpk0] at hm_st
                 let un' := (un.set ui.toNat (un[j1.toNat]'hj1_len)).set j1.toNat
                   (un[ui.toNat]'hui_len)
-                unfocus_slice at hm_st
                 rw [k3ShWs_congr (s₂ := k3ShWsOf { ks with units := un' })] at hm_st
                 have hinv_sw := kittenInv_units_swap hinv_u hui_lt hj1_lt_nu
                 rw [List.getElem?_eq_getElem hj1_len, List.getElem?_eq_getElem hui_len,
@@ -858,7 +853,9 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hlit_len : lit.toNat < ks0.wtail.length := by
     rw [hsh0.wtail_len]; have := hcl0.nv_le; omega
   obtain ⟨wh1, hwh1⟩ : ∃ wh1, wh1 = ks0.whead.set lit.toNat first_w := ⟨_, rfl⟩
-  rw [← hwh1, k3ShuffleMem_eq_ws] at hm0
+  rw [← hwh1, k3ShuffleMem_eq_ws,
+    show k3ShuffleRest E kPtr { ks0 with arena := ar, whead := wh1 } = k3ShuffleRest E kPtr ks0
+      from rfl] at hm0
   fbox_ctx hctx := [hJ, har_old]
   unfold k3shRelinkLoopSub
   sym =>
@@ -870,8 +867,7 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           (∀ t, t + 1 < kk.toNat →
             wn[ws'[t]?.getD 0]? = some (BitVec.ofNat 32 (ws'[t + 1]?.getD 0))) ∧
           (∀ u, (∀ t, t + 1 < kk.toNat → u ≠ ws'[t]?.getD 0) → wn[u]? = ks0.wnext[u]?) ∧
-          (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn }) ⋆
-            (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) mc)
+          K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn }) mc)
       (μ := fun (kk, _, ()) => cnt.toNat - kk.toNat)
     · fjump
       ftactic =>
@@ -893,70 +889,60 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           rw [kittenInterleave_length (hwn_len.trans hsh0.wblit_len.symm), hwn_len]; omega
       fsteps_nogrp
       · ftactic =>
+          have hkk1_eq : (kk + 1).toNat = kk.toNat + 1 := by wnf_omega
+          erw [hkk1_eq]; omega
+      · ftactic =>
           have hkk_lt : kk.toNat < cnt.toNat := hc
-          have har_add : (alen + kk).toNat = alen.toNat + kk.toNat := by
-            unfold dimacsBound at hac_b; wnf_omega
-          have hcur_len : (alen + kk).toNat < ar.length := by rw [har_add, har_len]; omega
+          have hkk1_eq : (kk + 1).toNat = kk.toNat + 1 := by wnf_omega
+          have har_add : (alen.toNat + kk.toNat) % 4294967296 = alen.toNat + kk.toNat := by
+            unfold dimacsBound at hac_b; omega
           have hcur_len' : alen.toNat + kk.toNat < ar.length := by rw [har_len]; omega
-          have hcur_ar := har_ws kk.toNat hkk_lt
           have hcur_eq' : ar[alen.toNat + kk.toNat]'hcur_len' =
               BitVec.ofNat 32 (ws'[kk.toNat]'(by omega)) :=
-            Option.some.inj ((List.getElem?_eq_getElem hcur_len').symm.trans hcur_ar)
-          have hpw_bd : (prev_w <<< (1 : Nat)).toNat <
-              (kittenInterleave wn ks0.wblit).length := by
-            rw [hpw_eq, hprev_eq, hwl_len]; wnf_omega
-          have hkk1_eq : (kk + 1).toNat = kk.toNat + 1 := by wnf_omega
-          focus_slice [.arena, .wlink] at hmc
-        fsteps_nogrp
-        · ftactic => erw [hkk1_eq]; omega
-        · ftactic =>
-            rename_i m_st pk0 hpk0 _ hm_st
-            dsimp only at hpk0
-            rw [hpk0, hprev_2, hcur_eq',
-              kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
-                (hwn_len ▸ hpm1_lt)] at hm_st
-            let wn' := wn.set (ws'[kk.toNat - 1]'(by omega))
-              (BitVec.ofNat 32 (ws'[kk.toNat]'(by omega)))
-            unfocus_slice at hm_st
-            rw [k3ShWs_congr
-              (s₂ := k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn' })] at hm_st
-            have hp_next : ws'[(kk + 1).toNat - 1]?.getD 0 = ws'[kk.toNat]'(by omega) := by
-              rw [hkk1_eq, Nat.add_sub_cancel, List.getElem?_eq_getElem (by omega),
-                Option.getD_some]
-            refine ⟨by rw [hkk1_eq]; omega, by rw [hkk1_eq]; omega,
-              by rw [hcur_eq', hp_next], wn', by simp [wn', hwn_len],
-              fun t ht => ?_, fun u hu => ?_, hm_st⟩
-            · rw [hkk1_eq] at ht
-              have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
-              by_cases htk : t = kk.toNat - 1
-              · subst htk
-                have hk_lt : kk.toNat < ws'.length := by rw [hws'_len]; omega
-                rw [show kk.toNat - 1 + 1 = kk.toNat by omega,
-                  List.getElem?_eq_getElem (l := ws') hkm1_lt,
-                  List.getElem?_eq_getElem (l := ws') hk_lt,
-                  Option.getD_some, Option.getD_some,
-                  List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)]
-              · have ht_lt : t < ws'.length := by rw [hws'_len]; omega
-                rw [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some,
-                  List.getElem?_set_ne (fun heq => htk
-                    (k3sh_nodup_inj hws'_nd hkm1_lt ht_lt heq).symm)]
-                have hs := hstep t (by omega)
-                rwa [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some] at hs
-            · rw [hkk1_eq] at hu
-              have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
-              rw [List.getElem?_set_ne (by
-                intro heq; apply hu (kk.toNat - 1) (by omega)
-                rw [List.getElem?_eq_getElem (l := ws') hkm1_lt, Option.getD_some]
-                exact heq.symm)]
-              exact hframe u (fun t ht => hu t (by omega))
+            Option.some.inj
+              ((List.getElem?_eq_getElem hcur_len').symm.trans (har_ws kk.toNat hkk_lt))
+          rename_i m_st pk0 hpk0 _ hm_st
+          dsimp only at hpk0
+          rw [hpk0] at hm_st
+          simp only [har_add] at hm_st
+          rw [hprev_2, hcur_eq',
+            kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
+              (hwn_len ▸ hpm1_lt)] at hm_st
+          let wn' := wn.set (ws'[kk.toNat - 1]'(by omega))
+            (BitVec.ofNat 32 (ws'[kk.toNat]'(by omega)))
+          rw [k3ShWs_congr
+            (s₂ := k3ShWsOf { ks0 with arena := ar, whead := wh1, wnext := wn' })] at hm_st
+          have hp_next : ws'[(kk + 1).toNat - 1]?.getD 0 = ws'[kk.toNat]'(by omega) := by
+            rw [hkk1_eq, Nat.add_sub_cancel, List.getElem?_eq_getElem (by omega),
+              Option.getD_some]
+          refine ⟨by rw [hkk1_eq]; omega, by rw [hkk1_eq]; omega,
+            by simp only [har_add]; rw [hcur_eq', hp_next], wn', by simp [wn', hwn_len],
+            fun t ht => ?_, fun u hu => ?_, hm_st⟩
+          · rw [hkk1_eq] at ht
+            have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
+            by_cases htk : t = kk.toNat - 1
+            · subst htk
+              have hk_lt : kk.toNat < ws'.length := by rw [hws'_len]; omega
+              rw [show kk.toNat - 1 + 1 = kk.toNat by omega,
+                List.getElem?_eq_getElem (l := ws') hkm1_lt,
+                List.getElem?_eq_getElem (l := ws') hk_lt,
+                Option.getD_some, Option.getD_some,
+                List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)]
+            · have ht_lt : t < ws'.length := by rw [hws'_len]; omega
+              rw [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some,
+                List.getElem?_set_ne (fun heq => htk
+                  (k3sh_nodup_inj hws'_nd hkm1_lt ht_lt heq).symm)]
+              have hs := hstep t (by omega)
+              rwa [List.getElem?_eq_getElem (l := ws') ht_lt, Option.getD_some] at hs
+          · rw [hkk1_eq] at hu
+            have hkm1_lt : kk.toNat - 1 < ws'.length := by rw [hws'_len]; omega
+            rw [List.getElem?_set_ne (by
+              intro heq; apply hu (kk.toNat - 1) (by omega)
+              rw [List.getElem?_eq_getElem (l := ws') hkm1_lt, Option.getD_some]
+              exact heq.symm)]
+            exact hframe u (fun t ht => hu t (by omega))
       · ftactic =>
           have hkk_eq : kk.toNat = cnt.toNat := by omega
-          have hpw_bd : (prev_w <<< (1 : Nat)).toNat <
-              (kittenInterleave wn ks0.wblit).length := by
-            rw [hpw_eq, hprev_eq, hwl_len]; wnf_omega
-          focus_slice [.wlink, .wtail] at hmc
-        fsteps_nogrp
-        ftactic =>
           funbox_ctx hctx => [hJ, har_old]
           rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
           dsimp only at hpk0 hpk1
@@ -970,10 +956,9 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           rw [hpk1, hpk0, hprev_2,
             kittenInterleave_set_even _ (hwn_len.trans hsh0.wblit_len.symm)
               (hwn_len ▸ hpm1_lt)] at hm_st
-          unfocus_slice at hm_st
           rw [k3ShWs_congr (s₂ := k3ShWsOf ks') (by
-              intro t; cases t <;> simp +zetaDelta [K3ShWs.lens, K3ShWs.get, K3ShWs.set,
-                k3ShWsOf, kittenHdrWords, hwh1]),
+              intro t; cases t <;> simp +zetaDelta [K3ShWs.get, K3ShWs.set,
+                kittenHdrWords, hwh1]),
             show k3ShuffleRest E kPtr ks0 = k3ShuffleRest E kPtr ks' from rfl,
             ← k3ShuffleMem_eq_ws] at hm_st
           have hfirst_hd : first_w = BitVec.ofNat 32 (ws'.head hne) := by
@@ -1059,7 +1044,9 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
         hw0_bnd _ (List.getElem_mem (by rw [hws_len]; exact ht_c))
       rw [hg, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [heq]
-  rw [k3ShuffleMem_eq_ws] at hm0
+  rw [k3ShuffleMem_eq_ws,
+    show k3ShuffleRest E kPtr { ks0 with arena := ar0 } = k3ShuffleRest E kPtr ks0
+      from rfl] at hm0
   fbox_ctx hctx := [hJ, hchain, har0_ws]
   unfold k3shFyLoopExpr k3shFyLoopSub
   sym =>
@@ -1068,8 +1055,7 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
         ∃ ar : List (BitVec 32), ar.length = E.acap ∧
           (∀ j < ks0.alen.toNat, ar[j]? = ks0.arena[j]?) ∧
           (((ar.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws ∧
-          (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar }) ⋆
-            (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) mc)
+          K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar }) mc)
       (μ := fun (_rng, kk, ()) => cnt.toNat - kk.toNat)
     · fjump
       ftactic => exact ⟨Nat.zero_le _, ar0, har0_len, har0_old, har0_perm, hm0⟩
@@ -1086,8 +1072,7 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           fjoin0 (fun m2 => ∃ ar' : List (BitVec 32), ar'.length = E.acap ∧
             (∀ j < ks0.alen.toNat, ar'[j]? = ks0.arena[j]?) ∧
             (((ar'.drop alen.toNat).take cnt.toNat).map BitVec.toNat).Perm ws ∧
-            (K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar' }) ⋆
-              (k3ShuffleRest E kPtr ks0 ⋆ Rtail)) m2)
+            K3ShWs.At E kPtr (k3ShWsOf { ks0 with arena := ar' }) m2)
           · ftactic =>
               rename_i _ m2 ar' har'_len har'_old har'_perm hm2
               have hkk1 : (kk + 1#32).toNat = kk.toNat + 1 := by wnf_omega
@@ -1108,15 +1093,18 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                   unfold dimacsBound at hac_b; wnf_omega
                 have hkk_ar : (alen + kk).toNat < ar.length := by rw [hal_kk, har_len]; omega
                 have hj1_ar : (alen + j1).toNat < ar.length := by rw [hal_j1, har_len]; omega
-                focus_slice .arena at hmc
               fsteps_nogrp
               ftactic =>
+                have hkk_mod : (alen.toNat + kk.toNat) % 4294967296 = alen.toNat + kk.toNat := by
+                  unfold dimacsBound at hac_b; omega
+                have hj1_mod : (alen.toNat + j1.toNat) % 4294967296 = alen.toNat + j1.toNat := by
+                  unfold dimacsBound at hac_b; omega
                 rename_i _ pk0 hpk0 _ _ m_st pk1 hpk1 _ hm_st
                 rw [hpk1, hpk0] at hm_st
+                simp only [hkk_mod, hj1_mod] at hm_st
                 let ar' := (ar.set (alen.toNat + kk.toNat) (ar[alen.toNat + j1.toNat]'(by
                     rw [har_len]; omega))).set (alen.toNat + j1.toNat)
                   (ar[alen.toNat + kk.toNat]'(by rw [har_len]; omega))
-                unfocus_slice at hm_st
                 rw [k3ShWs_congr (s₂ := k3ShWsOf { ks0 with arena := ar' })] at hm_st
                 have hsw := k3_slice_swap_perm (ar := ar) (off := alen.toNat) (n := cnt.toNat)
                   (i := kk.toNat) (j := j1.toNat) (by rw [har_len]; exact hfit) hkk_lt (by omega)
@@ -1143,13 +1131,11 @@ public theorem k3sh_fy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hal_lt : alen.toNat < ar.length := by rw [har_len]; omega
           have hwh_lt : lit.toNat < ks0.whead.length := by
             rw [hsh0.whead_len]; have := hcl0.nv_le; have := kittenSub_effV_bounds hE; omega
-          focus_slice [.arena, .whead] at hmc
         fsteps_nogrp
         ftactic =>
           funbox_ctx hctx => [hJ, hchain, har0_ws]
           rename_i m_st pk0 hpk0 _ hm_st
           rw [hpk0] at hm_st
-          unfocus_slice at hm_st
           rw [k3ShWs_congr (s₂ := k3ShWsOf
             { ks0 with arena := ar, whead := ks0.whead.set lit.toNat (ar[alen.toNat]'hal_lt) }),
             show k3ShuffleRest E kPtr ks0 = k3ShuffleRest E kPtr
