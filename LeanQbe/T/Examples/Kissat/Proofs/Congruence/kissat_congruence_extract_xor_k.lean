@@ -30,7 +30,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -46,7 +45,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
 open LeanQbe.T.Examples.Kissat.Proofs.Watch
-
 
 local macro "step_exk" : tactic =>
   `(tactic| (

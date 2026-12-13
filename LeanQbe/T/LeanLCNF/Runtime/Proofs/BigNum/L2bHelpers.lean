@@ -33,7 +33,6 @@ Zero legacy `LcnfC0*Proof/Spec` imports, zero hub imports, zero `public section`
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 

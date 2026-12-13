@@ -17,7 +17,6 @@ meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
 meta import LeanQbe.T.Native.Std3Guard
 import Init.Omega
 
-
 /-!
 # Shared `CRP1` Backwards RPN Matcher & DAG Typing Helpers (`Sub.CrpMatch`)
 
@@ -27,7 +26,6 @@ byte-slice, scratch-stack, and DAG operator-typing helpers re-exported via `Sub.
 -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 

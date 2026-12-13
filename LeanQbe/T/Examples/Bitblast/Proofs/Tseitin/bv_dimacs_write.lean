@@ -27,9 +27,7 @@ Proves `bv_dimacs_write_bytes_at_wp`, `bv_dimacs_write_at_wp`, and `bv_dimacs_wr
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 

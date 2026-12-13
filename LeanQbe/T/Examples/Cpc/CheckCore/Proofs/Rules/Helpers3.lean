@@ -32,7 +32,6 @@ Proves `<= std3` FrameCalc WP soundness (`cpc_term_is_closed_wp`, `cpc_check_sub
 -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Rules
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext

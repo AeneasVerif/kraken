@@ -46,7 +46,6 @@ FrameCalc `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -61,7 +60,6 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.ValidateExt
 open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCore.Spec.SubDispatch
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC CpcWpKit
-
 
 /-! ## 2. Pure BitVec & Join Helpers -/
 
@@ -1400,8 +1398,6 @@ public theorem bv64_hyp_off1 {j : Val i64} (hj : 8 * (2 + 2 * j.toNat) < 2 ^ 64)
     show (2#64 : BitVec 64).toNat = 2 from rfl, show (3#64 : BitVec 64).toNat = 3 from rfl,
     BitVec.toNat_shiftLeft, BitVec.toNat_add, Nat.shiftLeft_eq]
   omega
-
-
 
 public theorem wp_match_lfk_zero_check {Γ : Env} {Q : Post [i64]} {X : XPost} {mlJ : Mem 64}
     {nvBv scratchPtr : Val i64} {accJ : List (BitVec 64)} {R : Mem 64 → Prop} {h1 h2 : _}

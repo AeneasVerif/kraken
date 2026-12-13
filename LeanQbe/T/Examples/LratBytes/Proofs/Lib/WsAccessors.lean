@@ -28,7 +28,6 @@ meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes
 

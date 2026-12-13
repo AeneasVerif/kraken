@@ -36,7 +36,6 @@ round-trip soundness.
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -1457,7 +1456,6 @@ theorem cborLexLt_wp (Γ : Env) (hMin : Γ.Has "cbor_u64_min" cborU64MinSpec) :
                     have hend := cborLexLt_sliceRange_end src s1.toNat e1.toNat s2.toNat e2.toNat
                       n.toNat h1 h2 he1 he2 hnEq (fun j hj => hpre j (by omega) hj)
                     simpa [hend, (by grind : ¬ e1.toNat - s1.toNat < e2.toNat - s2.toNat)] using hQ)
-
 
 theorem cborDecodeDetHeadAt_mt7_float (bs : List UInt8) (pos : Nat)
     (hlt : pos < bs.length) (hm7 : bs[pos].toNat / 32 = 7)

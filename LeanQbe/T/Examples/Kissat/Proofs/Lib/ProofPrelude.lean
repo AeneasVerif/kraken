@@ -38,7 +38,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Common
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 -- Keep framecalc.addr.boundedFirst = false (per docs/framecalc_guide.md §1.8)
 ```

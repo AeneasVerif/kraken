@@ -28,7 +28,6 @@ Shared `bbCoreModule` membership, byte/header conversion helpers, `Env.ofModule`
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -385,7 +384,7 @@ public theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceC
       exact hf
     rwa [sep_comm] at hb
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h5
-  exact ⟨dataBs, hlen, by fperm hm_b⟩
+  exact ⟨dataBs, hlen, by dsimp only [bytes] at hm_b ⊢; fperm hm_b⟩
 
 private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
     {dataAvail : Nat} {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8}
@@ -440,7 +439,7 @@ private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : Bi
   have h3 := sep_mono_r r3 h2
   have h4 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := by fperm h3
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h4
-  exact ⟨dataBs, hlen, by fperm hm_b⟩
+  exact ⟨dataBs, hlen, by dsimp only [bytes] at hm_b ⊢; fperm hm_b⟩
 
 public theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
     (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)

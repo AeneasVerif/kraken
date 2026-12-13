@@ -31,7 +31,6 @@ precondition lemmas shared across `Proofs/{BitSet,RingBuf,BinaryHeap}`:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
 
@@ -44,7 +43,6 @@ open LeanQbe.T.Std.Containers.Spec.ExecCommon
 local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.u64ToLeBytes)
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open scoped LeanQbe.T.FC
-
 
 /-! ## 1. Address, Arithmetic, Branch, & Post-Dispatch Call Combinators -/
 

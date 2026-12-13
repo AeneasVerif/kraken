@@ -412,9 +412,7 @@ theorem store_into_let_array_then_load (Γ : Env) (X : XPost)
   fsteps
   ftactic => refine ⟨?_, ?_⟩
   · tactic =>
-      rename_i pk pk_h _ _
-      simp only [hdiv4] at *
-      simp [pk_h, List.getElem_set_self]
+      simp only [hdiv4, List.getElem_set_self]
   · framecalc
 
 /-! ## 8. Multi-store `10`-set chain resolution, `fold_pk`, and `framecalc.foldPk` tests -/
@@ -496,7 +494,6 @@ theorem foldPk_false_preserves_pk_until_manual_fold (Γ : Env) (X : XPost)
       simp only [hdiv4, List.getElem_set_self]
   · framecalc
 
-set_option framecalc.foldPk true in
 set_option framecalc.normIdx true in
 fc_budget 3500 in
 theorem foldPk_true_with_normIdx_closes_without_rename (Γ : Env) (X : XPost)
@@ -512,7 +509,6 @@ theorem foldPk_true_with_normIdx_closes_without_rename (Γ : Env) (X : XPost)
   ftactic => refine ⟨List.getElem_set_self _, ?_⟩
   framecalc
 
-set_option framecalc.foldPk true in
 fc_budget 8500 in
 theorem foldPk_true_branch_pure_hyp_and_target (Γ : Env) (X : XPost)
     (a idx : BitVec 64) (v : BitVec 32)

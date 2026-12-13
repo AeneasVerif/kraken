@@ -25,7 +25,6 @@ Single shared `FrameCalc` WP verification (`≤ std3`) of:
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 

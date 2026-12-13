@@ -70,7 +70,7 @@ register_option framecalc.normIdx : Bool := {
 }
 
 register_option framecalc.foldPk : Bool := {
-  defValue := false
+  defValue := true
   descr :=
     "framecalc: fold post-store pk chains into targets and pure postconditions at fsteps exit"
 }

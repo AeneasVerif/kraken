@@ -17,7 +17,6 @@ Verifies (`<= std3`) the 6 core array/UF/unlink functions:
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 

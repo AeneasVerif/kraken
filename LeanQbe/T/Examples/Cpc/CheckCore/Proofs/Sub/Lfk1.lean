@@ -37,7 +37,6 @@ FrameCalc `<= std3` WP proofs for `cpc_lin_read_const` and `cpc_lin_accum_expr`.
 -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.RegionBytes
   LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Examples.Cpc.SmtLib2

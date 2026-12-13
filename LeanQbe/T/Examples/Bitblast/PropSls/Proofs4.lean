@@ -31,7 +31,6 @@ Proves (`set_option framecalc.check true`, `<= std3`, `0` `sorry`):
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.PropSls
 

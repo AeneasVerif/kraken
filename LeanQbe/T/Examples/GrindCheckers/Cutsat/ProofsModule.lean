@@ -63,7 +63,6 @@ fast-path functions + `15` Mode 1 BigNum and top-level dispatch functions) into:
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

@@ -18,7 +18,6 @@ Verifies (`<= std3`) `cc_check_nodes`, `cc_check_pairs`, `cc_run_closure`,
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 

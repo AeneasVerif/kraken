@@ -24,7 +24,6 @@ and initializing slot `0` live) and the `O(1)` fast path (`c0_bm_first_bit` + `c
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 

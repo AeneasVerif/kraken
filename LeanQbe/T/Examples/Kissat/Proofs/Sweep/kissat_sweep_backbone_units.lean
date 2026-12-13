@@ -29,7 +29,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
@@ -43,7 +42,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 c0_arr_set_lens!
-
 
 /-! ## 1. Loop State Invariant & `ArrSet` Carve/Merge Lemmas -/
 

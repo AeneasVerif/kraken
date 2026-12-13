@@ -32,7 +32,6 @@ Kernel-checked (`set_option framecalc.check true`, `<= std3`) SWAR/CTZ/bitwise b
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 

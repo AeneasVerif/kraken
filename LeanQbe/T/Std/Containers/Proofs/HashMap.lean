@@ -24,7 +24,6 @@ FrameCalc WP proofs (`framecalc.check true`, `<= std3`) for all `8` hash-map fun
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.HashMap
 
@@ -110,7 +109,6 @@ private theorem probe_step_facts {mPtr tbl : BitVec 64} {len used cap bufCap s :
   have hm_sp := HashMap.At_split_slot htbl0 hslen hidx_lt hm
   dsimp only [mapHdr] at hm_sp ⊢; rw [← hmul] at hm_sp
   exact ⟨bv64_ofNat_toNat_of_lt (by unfold mapMaxCap at hmax; omega), hidx_lt, hmul, hm_sp⟩
-
 
 /-! ## 1. Function WP Proofs -/
 

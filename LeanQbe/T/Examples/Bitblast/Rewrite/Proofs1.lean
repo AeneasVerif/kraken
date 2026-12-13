@@ -26,7 +26,6 @@ helpers of `Rewrite.Program`: `rw_rd32`, `rw_wr32`, `rw_mask64`, `rw_mod_inv64`,
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 

@@ -24,7 +24,6 @@ replacement scan (`k1_flip_scan`), and non-binary watch relocation (`k1_flip_rel
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 

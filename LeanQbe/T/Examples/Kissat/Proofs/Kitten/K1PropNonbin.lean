@@ -23,7 +23,6 @@ Contains `k1PropRelocExpr`/`k1_prop_reloc`, `k1PropNonbinTailExpr`/`k1_prop_nonb
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 

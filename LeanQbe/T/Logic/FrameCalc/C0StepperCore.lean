@@ -185,25 +185,6 @@ private def tryVecF64Step (g : Meta.Grind.Goal) (using? : Option Expr := none) :
             (stepStoreVecF64 args ea[3]! d ea[4]! ea[5]! ea[6]! using?))
   return none
 
-private def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
-    GrindTacticM (Option Meta.Grind.Goal) := do
-  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
-    FC.foldPkOnGoal g.mvarId .wildcard (egoal? := some g) (entryFVars? := some entryFVars)
-  match mNew? with
-  | none => return none
-  | some mNew =>
-    if mNew == g.mvarId then
-      return some g
-    else if lctxChanged then
-      let g' ← Elab.Tactic.Grind.liftGrindM do
-        let g0 ← Meta.Grind.mkGoal mNew
-        let d ← mNew.getDecl
-        Meta.Grind.GoalM.run' g0 <|
-          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
-      return some g'
-    else
-      return some { g with mvarId := mNew }
-
 private def stepOneGoal (g : Meta.Grind.Goal) (unrollGroup : Bool) :
     GrindTacticM VecStepResult := do
   if let some r ← tryVecF64Step g then

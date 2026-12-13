@@ -24,7 +24,6 @@ Verifies (`set_option framecalc.check true`, `<= std3`, `0` sorry, `0` warnings)
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 

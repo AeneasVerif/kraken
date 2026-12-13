@@ -29,7 +29,6 @@ wire primitive functions of `barevm_module` directly against `Bare.Varint` and `
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -628,8 +627,10 @@ theorem bare_read_uint_wp (Γ : Env) :
     ∀ xs m Q X, readUintSpec xs m Q X → Func.wp Γ bare_read_uint_body xs m Q X := by
   rintro ⟨buf, pos, len, outVal, ⟨⟩⟩ mem Q X ⟨bs, v0, R, hm, hlen, hfit, hQ⟩
   have h64 : bs.length ≤ 2 ^ 64 := by wnf_omega
-  have hmB : (bytes buf bs ⋆ (array64 outVal [v0] ⋆ R)) mem := by fperm hm
-  have hmA : (array64 outVal [v0] ⋆ (bytes buf bs ⋆ R)) mem := by fperm hm
+  have hmB : (bytes buf bs ⋆ (array64 outVal [v0] ⋆ R)) mem := by
+    dsimp only [array, array64, cell, cell64] at hm ⊢; fperm hm
+  have hmA : (array64 outVal [v0] ⋆ (bytes buf bs ⋆ R)) mem := by
+    dsimp only [array, array64, cell, cell64] at hm ⊢; fperm hm
   unfold Func.wp bare_read_uint_body
   by_cases hge : len.toNat ≤ pos.toNat
   · have hnone : decodeUintAt (toBA bs) pos.toNat = none := by
@@ -669,7 +670,9 @@ theorem bare_read_uint_wp (Γ : Env) :
         hmA (by rfl) ?_
       intro m' hm'
       rw [hret]
-      exact hQ m' (by rw [← hveq]; simp only [List.set_cons_zero] at hm'; fperm hm')
+      exact hQ m' (by
+        rw [← hveq]; simp only [List.set_cons_zero] at hm'
+        dsimp only [array, array64, cell, cell64] at hm' ⊢; fperm hm')
     · have hb0 : ¬ ((bs[pos.toNat]'hposLt).toNat < 128) := by
         have := nat_le_of_bv64_ult_false hge128; rw [hb0z] at this; wnf_omega
       have hcont : decodeUintAt (toBA bs) pos.toNat =

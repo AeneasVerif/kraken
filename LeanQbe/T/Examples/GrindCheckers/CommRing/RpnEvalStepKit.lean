@@ -21,7 +21,6 @@ PHOAS continuation of `crp_int_eval_step_body` equals `exprRenameCalls bv64ToInt
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

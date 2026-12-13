@@ -30,7 +30,6 @@ import LeanQbe.T.Logic.MemLemmas
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
@@ -542,62 +541,47 @@ private theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost
   sym =>
     fsteps_nogrp
     ftactic =>
-      rename_i m1 rp1 hrp1 hlen1 hm1
+      rename_i m1 rp1 hrp1 _ hm1 m2 rp2 hrp2 _ hm2 m3 fl' hfl' _ hm3
       clear hm_rf
-      have hx1_bd1 : (BitVec.setWidth 64 (el ^^^ 1#32)).toNat < rp1.length := by
-        rw [hlen1, hrp_len, FC.C0Stepper.normIdx_bv32_setWidth64_toNat]
-        exact classes_xor1_lt (by omega)
-      have hx1_a : (el ^^^ 1#32).toNat < rp1.length := by
-        rw [hlen1, hrp_len]; exact classes_xor1_lt (by omega)
-      have hx1_b : el.toNat ^^^ 1 < rp1.length := by
-        simpa only [bv32_lit_xor1] using hx1_a
-      have hev_a : (el >>> 1#32).toNat < vs.flags.length := by
-        rw [classes_bv32_lshr1_toNat]; omega
-      have hev_b : el.toNat / 2 < vs.flags.length := by omega
-      dsimp only
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rename_i m2 rp2 hrp2 _ hm2 m3 fl' hfl' _ hm3
-          have hrp' : rp2 = (vs.repr.set el.toNat rl).set (el ^^^ 1#32).toNat (rl ^^^ 1#32) := by
-            rw [hrp2, hrp1]
-          have hcv_even : (2 * h.cur_vars.toNat) % 2 = 0 := by omega
-          obtain ⟨hrp_len', hrepr'⟩ := congReprInv_merge_pair hu.repr_ok hcv_even hrl_lt
-            hel_lt hlt_re hdiv heq
-          have hrp2_len : rp2.length = 2 * h.max_vars.toNat := by
-            rw [hrp']; exact hrp_len'.trans hrp_len
-          have hfl_len' : fl'.length = h.max_vars.toNat := by
-            rw [hfl', List.length_set, hfl_len]
-          let vs_r := vs.set .repr rp2
-          let vs1 := vs_r.set .flags fl'
-          have hrest : ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs1 =
-              ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs :=
-            ArrSet.congr_vals fun a ha => by
-              simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false, not_or,
-                decide_eq_true_eq] at ha
-              rw [ArrVals.get_set_ne vs_r (a := .flags) (b := a) (fun he => ha.2.2 he) fl',
-                ArrVals.get_set_ne vs (a := .repr) (b := a) (fun he => ha.2.1 he) rp2]
-          have hm1' : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs1 ⋆ R) m3 := by
-            rw [sweepClasses_carve_reprFlags h vs1, hrest]
-            exact sep_cast hm3 (by dsimp only [vs1, vs_r]; fperm)
-          have hu1 : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs1 part_n' neq :=
-            { hu with
-              dense := sweepDenseInvW_set_flags (vs := vs_r)
-                (sweepDenseInvW_congr hu.dense rfl rfl rfl rfl hu.dense.cur_level_zero rfl
-                  hu.dense.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
-                  hu.dense.lit_marks_clear) fl'
-              lens := arrLensOk_set (arrLensOk_set hu.lens .repr rp2 hrp2_len) .flags fl'
-                hfl_len'
-              out := fun a ha => by
-                rw [ArrVals.get_set_ne vs_r (a := .flags) (b := a)
-                    (fun he => ha (by subst he; decide)) fl',
-                  ArrVals.get_set_ne vs (a := .repr) (b := a)
-                    (fun he => ha (by subst he; decide)) rp2]
-                exact hu.out a ha
-              repr_ok := show CongReprInv F_cur (2 * h.cur_vars.toNat) rp2 from hrp' ▸ hrepr'
-              cone := sweepConeOk_congr hu.cone rfl rfl rfl (fun _ _ => rfl) hu.cone.inv rfl }
-          clear hm1 hm2 hm3
-          exact classes_merge_subPart_wp E hu1 hpt hrl_lt hel_lt hdiv heq hm1' J_after hJ_after
+      have hrp' : rp2 = (vs.repr.set el.toNat rl).set (el ^^^ 1#32).toNat (rl ^^^ 1#32) := by
+        rw [hrp2, hrp1]
+      have hcv_even : (2 * h.cur_vars.toNat) % 2 = 0 := by omega
+      obtain ⟨hrp_len', hrepr'⟩ := congReprInv_merge_pair hu.repr_ok hcv_even hrl_lt
+        hel_lt hlt_re hdiv heq
+      have hrp2_len : rp2.length = 2 * h.max_vars.toNat := by
+        rw [hrp']; exact hrp_len'.trans hrp_len
+      have hfl_len' : fl'.length = h.max_vars.toNat := by
+        rw [hfl', List.length_set, hfl_len]
+      let vs_r := vs.set .repr rp2
+      let vs1 := vs_r.set .flags fl'
+      have hrest : ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs1 =
+          ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs :=
+        ArrSet.congr_vals fun a ha => by
+          simp only [List.mem_filter, List.mem_cons, List.not_mem_nil, or_false, not_or,
+            decide_eq_true_eq] at ha
+          rw [ArrVals.get_set_ne vs_r (a := .flags) (b := a) (fun he => ha.2.2 he) fl',
+            ArrVals.get_set_ne vs (a := .repr) (b := a) (fun he => ha.2.1 he) rp2]
+      have hm1' : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs1 ⋆ R) m3 := by
+        rw [sweepClasses_carve_reprFlags h vs1, hrest]
+        exact sep_cast hm3 (by dsimp only [vs1, vs_r]; fperm)
+      have hu1 : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs1 part_n' neq :=
+        { hu with
+          dense := sweepDenseInvW_set_flags (vs := vs_r)
+            (sweepDenseInvW_congr hu.dense rfl rfl rfl rfl hu.dense.cur_level_zero rfl
+              hu.dense.witness.inconsistent_sound rfl rfl rfl rfl rfl rfl rfl rfl rfl
+              hu.dense.lit_marks_clear) fl'
+          lens := arrLensOk_set (arrLensOk_set hu.lens .repr rp2 hrp2_len) .flags fl'
+            hfl_len'
+          out := fun a ha => by
+            rw [ArrVals.get_set_ne vs_r (a := .flags) (b := a)
+                (fun he => ha (by subst he; decide)) fl',
+              ArrVals.get_set_ne vs (a := .repr) (b := a)
+                (fun he => ha (by subst he; decide)) rp2]
+            exact hu.out a ha
+          repr_ok := show CongReprInv F_cur (2 * h.cur_vars.toNat) rp2 from hrp' ▸ hrepr'
+          cone := sweepConeOk_congr hu.cone rfl rfl rfl (fun _ _ => rfl) hu.cone.inv rfl }
+      clear hm1 hm2 hm3
+      exact classes_merge_subPart_wp E hu1 hpt hrl_lt hel_lt hdiv heq hm1' J_after hJ_after
 
 set_option framecalc.foldPk false in
 private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}

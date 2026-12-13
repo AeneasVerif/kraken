@@ -20,7 +20,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 
@@ -677,25 +676,6 @@ private theorem reasons_rollback_wp {Γ : Env} {Q : Post []} {X : XPost} {exactH
                                 analyzeReasonsHdr h1 (mcl_r - 1) tk_r := by
                               rw [← hh_r, analyzeReasonsHdr_set_mcl]; rfl
                             rw [← hsm]; framecalc
-                      · ftactic =>
-                          exfalso
-                          have h1' : ¬ (ws1_r[h_r.min_clr_len.toNat - 1]'(by
-                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).toNat % 2 ^ 64 <
-                              h.cur_vars.toNat := by
-                            assumption
-                          have hlt_cur : (ws1_r[h_r.min_clr_len.toNat - 1]'(by
-                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).toNat <
-                              h.cur_vars.toNat := by
-                            have heq_el : ws1_r[h_r.min_clr_len.toNat - 1]'(by
-                                rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws) =
-                                ws1_r[(mcl_r - 1).toNat]'hm1_ws :=
-                              getElem_congr_idx (by rw [hmcl_r_eq, hm1_toNat])
-                            rw [heq_el]; exact hrv_cv
-                          have h32 := (ws1_r[h_r.min_clr_len.toNat - 1]'(by
-                              rw [hmcl_r_eq, ← hm1_toNat]; exact hm1_ws)).isLt
-                          rw [Nat.mod_eq_of_lt
-                            (Nat.lt_trans h32 (by decide : 2 ^ 32 < 2 ^ 64))] at h1'
-                          exact h1' hlt_cur
           · ftactic =>
               refine callDelay "kissat_bump_delay" hBumpDelay mcl_r tk_r mrk_r ws1_r mr' J24
                 hml_r hwl_r (hh_r ▸ hcov_r) ?_ (fun mp hpp => hJ24 () mp hpp)

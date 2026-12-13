@@ -43,7 +43,6 @@ FrameCalc `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -1093,7 +1092,6 @@ public theorem cpc_justify_lfk_hyp_wp (Γ : Env)
       (of_decide_eq_true hnt1B) (of_decide_eq_true htv0B)
     exact hQ 1#64 m (Or.inr rfl) hm fun _ => Or.inl ⟨(auxRd64 hypBs 16).toInt, htcNeg, hEq⟩
 
-
 /-! ## 5b. Fast-Mode Scratch Carve/Uncarve & `wp_lfk_fast_init` -/
 
 public theorem bv64_pack_nv_as_fm_hint {nv asBv fmBv hintBv : BitVec 64}
@@ -1648,7 +1646,6 @@ public theorem wp_lfk_fast_init {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem
       (by dsimp only; rw [hsh1, hpow, Nat.pow_succ]; omega)
       ⟨rfl, k + 1, by omega, by omega, hsh1⟩
 
-
 /-! ## 6. `cpc_check_ord_edges_fixed_wp` -/
 
 private theorem auxRd64_len8_eq_littleEndian (bs : List UInt8) (h8 : bs.length = 8) :
@@ -2175,7 +2172,6 @@ public theorem cpc_check_ord_edges_wp (Γ : Env)
         have h1 := hEdgesOk i hi
         dsimp only at h1 ⊢
         rwa [show 3 + 2 * i = 2 + 2 * i + 1 by omega] at h1) e heMem
-
 
 #assert_std3 cpc_lin_mul_i64_wp
 #assert_std3 cpc_validate_vmap_wp

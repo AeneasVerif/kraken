@@ -22,7 +22,6 @@ Proves `bv_blast_add_into_wp` (`bvBlastAddIntoSpec.Le (Func.wp Γ bv_blast_add_i
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop

@@ -24,7 +24,6 @@ Shared memory predicates, BitVec/Nat arithmetic lemmas, and Loop 1 proof for
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 

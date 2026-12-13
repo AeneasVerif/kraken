@@ -116,7 +116,7 @@ private theorem bump_analyzed_mtf_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hqp3 : qp3.length = arrs.q_prev.length) (hqn3 : qn3.length = arrs.q_next.length)
     (hqs3 : qs3.length = arrs.q_stamp.length)
     (hbv_cv : bv.toNat < h3.cur_vars.toNat) (hbv_fl : bv.toNat < arrs.flags.length)
-    (hbv4 : (bv.setWidth 64 * 4#64).toNat / 4 = bv.toNat)
+    (_hbv4 : (bv.setWidth 64 * 4#64).toNat / 4 = bv.toNat)
     (_hfl_lt : arrs.flags.length < 2 ^ 62)
     (hm3 : (array (t := i32) h3.work_stk1 ws2 ⋆ (array (t := i32) h3.flags arrs.flags ⋆
       MtfRem hp h3 ext1 arrs mrk1 rp2 qp3 qn3 qs3 ws_arr2 sb2 R)) m3)
@@ -541,7 +541,7 @@ private theorem bump_analyzed_vsids_step_wp {Γ : Env} {Q : Post []} {X : XPost}
     (hhp2 : hp2.length = arrs.heap.length) (hps2 : ps2.length = arrs.pos.length)
     (hsc2 : sc2.length = arrs.score.length)
     (hbv_cv : bv.toNat < h2.cur_vars.toNat) (hbv_fl : bv.toNat < arrs.flags.length)
-    (hbv4 : (bv.setWidth 64 * 4#64).toNat / 4 = bv.toNat)
+    (_hbv4 : (bv.setWidth 64 * 4#64).toNat / 4 = bv.toNat)
     (_hfl_lt : arrs.flags.length < 2 ^ 62)
     (hm2 : (array (t := i32) h2.work_stk1 ws1 ⋆ (array (t := i32) h2.flags arrs.flags ⋆
       VsidsRem hp h2 ext1 arrs mrk1 hp2 ps2 sc2 R)) m2)

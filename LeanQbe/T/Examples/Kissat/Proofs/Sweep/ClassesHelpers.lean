@@ -36,7 +36,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
@@ -52,7 +51,6 @@ open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 
 c0_arr_set_lens!
-
 
 /-! ## 1. Loop State Invariant, Partition Compaction, & Pure Helpers -/
 
@@ -912,7 +910,6 @@ public theorem classes_subLit_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       hcfg fun a ha => hout1 a (by simpa using (List.mem_filter.mp ha).2)]
     framecalc)
 
-
 public structure ClassesPtrs (h₀ h : FullHdr) (vs₀ : ArrVals)
     (k assump k_ext : BitVec 64) : Prop where
   k_eq : k = h.scratch_buf +
@@ -992,7 +989,6 @@ public theorem sweepPartU32Ok_prefix_eq {ks_nv max_vars dst : Nat} {p1 p2 : List
       exact hp1.2.2.2.1 hgt i hi,
     fun i hi j hj => by rw [hpre i hi, hpre j hj]; exact hp1.2.2.2.2 i hi j hj⟩
 
-
 public theorem classesInv_set_cfg_same {F0 F_cur h₀ hp nv vs₀ h h' vs part_n neq}
     (hu : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs part_n neq)
     (hcfg : h.CfgEq h') (hfr : SweepDenseFrame h h') (hcv : h'.cur_vars = h.cur_vars)
@@ -1045,7 +1041,6 @@ public theorem classes_part_upd_inv {F0 F_cur h₀ hp nv vs₀ h vs part_n dst n
     show (vs.set .sim_sig sig').sim_sig = sig' from rfl,
     swp_array_i64_pack_eq_i32 h.sim_sig part_u32' hpeq hp_fit]
   framecalc
-
 
 public theorem classes_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
     (x ^^^ 1#32).toNat < 2 * n := by
@@ -1159,7 +1154,6 @@ public theorem classes_part_m3_m2_lt {ks_nv max_vars part_n : Nat} {part : List 
     simpa [show part_n - 1 - 1 = part_n - 2 by omega] using hmem.2.1
   exact ⟨(hp.2.1 (part_n - 3) (by omega)).elim (absurd · hne3) id,
     (hp.2.1 (part_n - 2) (by omega)).elim (absurd · hne2) id⟩
-
 
 /-! ## Shared Inline Core-Filter WP Proof (`D4a`) -/
 

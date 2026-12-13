@@ -15,7 +15,6 @@ Proves `crp_int_op_pow_wp` (`<= std3`, `0` sorry), delegating the post-initializ
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

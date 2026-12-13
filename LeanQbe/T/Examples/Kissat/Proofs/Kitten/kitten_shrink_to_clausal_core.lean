@@ -29,7 +29,6 @@ under canonical `set_option framecalc.check true` (`0` `Proof.*` imports, `0` `p
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 

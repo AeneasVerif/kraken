@@ -19,7 +19,6 @@ unified onto `RuleSemantics` (`GrindScalarCoeff.i64`, `dvdtight_rule_holds`).
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

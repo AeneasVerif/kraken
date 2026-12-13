@@ -44,7 +44,6 @@ FrameCalc `<= std3` WP proofs for `cpc_lin_scale_const` and `cpc_lin_expr_lcm`, 
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 

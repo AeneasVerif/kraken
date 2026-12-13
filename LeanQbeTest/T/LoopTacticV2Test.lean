@@ -19,7 +19,6 @@ with `framecalc.check = true` and `<= std3` axioms.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbeTest.T.LoopTacticV2Test

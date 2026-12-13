@@ -17,7 +17,6 @@ Completes the WP verification (`<= std3`) of `ac_module`:
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 

@@ -25,7 +25,6 @@ Pure helper lemmas (`<= std3`, zero `sorry`) shared across all Mode 1 WP proof f
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

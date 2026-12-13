@@ -19,7 +19,6 @@ Proves (`set_option framecalc.check true`, `<= std3`) `lia_farkas_fast_wp` and s
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

@@ -30,7 +30,6 @@ Provides reusable separation-logic and pure lemmas for `ProofsExec.lean`:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 

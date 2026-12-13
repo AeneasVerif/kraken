@@ -15,7 +15,6 @@ Verifies (`<= std3`) `cc_sig_probe` and `cc_drain_wl`.
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 

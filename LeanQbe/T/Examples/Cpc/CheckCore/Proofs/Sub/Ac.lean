@@ -29,7 +29,6 @@ overrides) for `cpc_ac_match_rpn` and `cpc_check_sub_ac` in `Cpc.CheckCore.Src.S
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 

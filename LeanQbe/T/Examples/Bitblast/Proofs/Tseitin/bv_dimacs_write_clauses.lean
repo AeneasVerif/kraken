@@ -22,7 +22,6 @@ Factoring `wp_writeLitGrow`, `wp_writeEndGrow`, `wp_writeClause{1,2,3}`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin

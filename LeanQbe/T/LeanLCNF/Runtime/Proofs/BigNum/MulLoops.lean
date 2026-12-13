@@ -29,7 +29,6 @@ Sub-AST extractions (`mulSmallExpr`, `mulFastExpr`) and WP soundness proofs (`mu
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 

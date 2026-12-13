@@ -21,10 +21,8 @@ builders: `rw_is_const`, `rw_emit_raw`, `rw_emit_const64`, `rw_emit_bconst`, `rw
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 

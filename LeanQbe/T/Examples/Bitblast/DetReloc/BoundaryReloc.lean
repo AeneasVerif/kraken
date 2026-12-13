@@ -26,7 +26,6 @@ Header-move relocation & `CalleeBoundaryReloc` proofs for `bv_eval_program` (`bv
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -810,12 +809,13 @@ public theorem bv_dimacs_write_reloc {ρ₁ ρ₂ : Placement}
   have hm1_3 : (region (marksPtr₁ + BitVec.ofNat 64 marks.length)
         ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)) ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ bytes (ρ₁.base 2) preBs ⋆
-       array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by fperm hm1_2
+       array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by
+    dsimp only [bytes] at hm1_2 ⊢; fperm hm1_2
   obtain ⟨tailBs, htail_len, hm1_bytes⟩ := region_sep_elim hm1_3
   have hm1_pack : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆
       bytes (ρ₁.base 2) preBs ⋆ array64 aigPtr₁ aigUsed ⋆
       bytes marksPtr₁ marks ⋆ bytes (marksPtr₁ + BitVec.ofNat 64 marks.length) tailBs) m₁ := by
-    fperm hm1_bytes
+    dsimp only [bytes] at hm1_bytes ⊢; fperm hm1_bytes
   have hm2_pack := memRel_bvCoiBytes_transfer (Or.inr rfl) hvp hsz1 hm hp_len hpre_len haig_ge
     hmptr htail_len haig_end hm1_pack
   dsimp only at hm2_pack

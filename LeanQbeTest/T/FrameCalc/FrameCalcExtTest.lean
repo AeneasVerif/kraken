@@ -17,7 +17,6 @@ Exercises `c0_subexpr`, `fsplit_wp`, `fwhile`, `fwhile_break`, `fjoin`, `fjoin_i
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbeTest.T.FrameCalcExtTest

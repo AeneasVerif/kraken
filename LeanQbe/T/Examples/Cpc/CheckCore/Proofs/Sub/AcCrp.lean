@@ -30,7 +30,6 @@ overrides) for the `AC01` and `CRP1` (`Bv64` + `Int`/`Real`) sub-checker functio
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 

@@ -18,7 +18,6 @@ divisibility combination (`OP_DVD_COMB`: `lia_dvdcomb_fast`), unified onto `Rule
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 

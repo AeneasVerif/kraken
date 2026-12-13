@@ -22,7 +22,6 @@ Small-footprint `6`-array WP proof of `kissat_large_on_the_fly_strengthen_body` 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 open Std.Sat LeanQbe.T LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat

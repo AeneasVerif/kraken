@@ -25,7 +25,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 
@@ -1614,7 +1613,6 @@ public theorem newClauseCopyLoop
     sym =>
       fstep
       exact hJ sz.toNat (0#32, ()) m hinv0
-
 
 /-- Binary (`sz = 2#32`) branch soundness proof for `kissat_new_clause_wp_framed`. -/
 public theorem newClauseBinCase

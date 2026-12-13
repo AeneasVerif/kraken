@@ -20,7 +20,6 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

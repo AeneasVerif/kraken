@@ -25,7 +25,6 @@ used by `Proofs.Kitten.kitten_compute_failing_cid` under canonical `framecalc.ch
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -2045,6 +2044,5 @@ public theorem kcf_cleanup_learn_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                       henc_le henc_16 hmOff hQ
 
 /-! ## 3. Inner Reason-Clause Loop (`kcf_j_step_add_lit`, `kcf_j_step_push`, `kcf_j_loop_wp`) -/
-
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

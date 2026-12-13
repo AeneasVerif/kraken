@@ -35,7 +35,6 @@ and strict UTF-8 JSON string scanning.
 set_option autoImplicit false
 set_option linter.unusedVariables true
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
