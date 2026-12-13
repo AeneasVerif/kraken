@@ -10,6 +10,8 @@ public import Kraken.OmniSemantics
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 open Kraken (Layout WellFormedLayout Labels label?_isSome_of_mem
   labels_append_left_subset labels_append_right_subset)
 
@@ -123,3 +125,5 @@ theorem Eventually.append_right (p₁ p₂ : Program) [layout : Kraken.WellForme
   letI := layout.drop p₁
   Eventually.mono_of_zeroSizePrefix (labels_append_right_subset p₁ p₂) hbound
     (Kraken.Program.directivesAtAddress_append_right p₁ p₂) h
+
+end Kraken.AArch64

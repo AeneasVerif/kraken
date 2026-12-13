@@ -4,6 +4,8 @@ public import Kraken.AArch64.Syntax
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 def ConstExpr.usedLabels : ConstExpr → List Label
   | .label l => [l]
   | .int64 _ | .before_current_instruction | .after_current_instruction => []
@@ -67,3 +69,5 @@ def Directive.usedLabels : Directive → List Label
   | .label _ | .byteArray _ => []
 
 def Program.usedLabels (p : Program) : List Label := p.flatMap Directive.usedLabels
+
+end Kraken.AArch64

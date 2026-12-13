@@ -14,6 +14,8 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 -- injective coercions only
 attribute [-instance] BitVec.instNatCast
 attribute [-instance] BitVec.instIntCast
@@ -215,7 +217,7 @@ open Kraken (Labels label!)
   | .int64 imm => p.lower + imm
   | _ => target.interp! p
 
-@[kstep] def BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
+@[kstep] def _root_.BitVec.apply_extend (v : BitVec 64) (ext : Extend) :=
   let extended := match ext.type with
                | .UXTB => (v.take MemWidth.W8.bits).unsigned
                | .SXTB => (v.take MemWidth.W8.bits).signed
@@ -233,7 +235,7 @@ open Kraken (Labels label!)
                  | .E4 => extended <<< 4
   shifted
 
-@[kstep] def BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
+@[kstep] def _root_.BitVec.apply_mem_extend (v : BitVec 64) (ext : MemExtend) :=
   let extended := match ext.type with
                | .UXTW => (v.take MemWidth.W32.bits).unsigned
                | .SXTW => (v.take MemWidth.W32.bits).signed
@@ -1018,3 +1020,5 @@ abbrev eval (prog : Program) [layout : Layout prog] := Executable.eval prog.toEx
     | some v => .ok (v, s.1.regs.SP)
     | none => .error "Memory store failed"
   )
+
+end Kraken.AArch64

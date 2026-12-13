@@ -7,6 +7,8 @@ meta import Lean.Elab.Deriving.ToExpr
 
 @[expose] public section
 
+namespace Kraken.AArch64
+
 /--
 Memory access width.
 -/
@@ -639,3 +641,5 @@ namespace RegOrZr
 @[match_pattern] abbrev W30 := low (.reg .X30) .W32
 @[match_pattern] abbrev WZR := low .XZR .W32
 end RegOrZr
+
+end Kraken.AArch64
