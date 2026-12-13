@@ -2154,6 +2154,166 @@ private def checkR119RegressionChecks : IO Unit := do
       throw <| IO.userError s!"R119 P1 positive mismatch: got {r}, expected 19"
   | .error e => throw <| IO.userError s!"R119 P1 positive failed: {e}"
 
+private def r120NegCases : List (String × Bool) := [
+  ("R120 P1-1 Variant 1 C0 parametric 8B struct return RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box8 { uint32_t * a; };
+    static struct Box8 make_box8(uint32_t * x) {
+      struct Box8 b = { 0 };
+      b.a = x;
+      return b;
+    }
+    uint32_t bad(void) {
+      struct Box8 r1 = make_box8((uint32_t *)kArr);
+      *(r1.a) = 99u;
+      return kArr[0];
+    }"),
+  ("R120 P1-1 Variant 1 C0 parametric 16B struct return RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box16 { uint32_t * a; uint32_t * out; };
+    static struct Box16 make_box16(uint32_t * x, uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = x;
+      b.out = y;
+      return b;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box16 r1 = make_box16((uint32_t *)kArr, &loc);
+      *(r1.a) = 99u;
+      return kArr[0];
+    }"),
+  ("R120 P1-1 Variant 1b C0 direct call field deref RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box16 { uint32_t * a; uint32_t * out; };
+    static struct Box16 make_box16(uint32_t * x, uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = x;
+      b.out = y;
+      return b;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      *(make_box16((uint32_t *)kArr, &loc).a) = 99u;
+      return kArr[0];
+    }"),
+  ("R120 P1-1 Variant 2 C0 forward-declared 8B struct return RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box8 { uint32_t * a; };
+    struct Box8 get_ro_box8(void);
+    uint32_t bad(void) {
+      struct Box8 r1 = get_ro_box8();
+      *(r1.a) = 99u;
+      return kArr[0];
+    }
+    struct Box8 get_ro_box8(void) {
+      struct Box8 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      return b;
+    }"),
+  ("R120 P1-1 Variant 2 C0 forward-declared 16B struct return RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box16 { uint32_t * a; uint32_t * out; };
+    struct Box16 get_ro_box16(uint32_t * y);
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box16 r1 = get_ro_box16(&loc);
+      *(r1.a) = 99u;
+      return kArr[0];
+    }
+    struct Box16 get_ro_box16(uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      b.out = y;
+      return b;
+    }"),
+  ("R120 P1-1 Variant 3 C0 out-param 8B struct store RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box8 { uint32_t * a; };
+    static void write_ro_box8(struct Box8 * out) {
+      struct Box8 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      *out = b;
+    }
+    uint32_t bad(void) {
+      struct Box8 r2 = { 0 };
+      write_ro_box8(&r2);
+      *(r2.a) = 88u;
+      return kArr[0];
+    }"),
+  ("R120 P1-1 Variant 3 C0 out-param 16B struct store RO write", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box16 { uint32_t * a; uint32_t * out; };
+    static void write_ro_box16(struct Box16 * out, uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      b.out = y;
+      *out = b;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box16 r2 = { 0 };
+      write_ro_box16(&r2, &loc);
+      *(r2.a) = 88u;
+      return kArr[0];
+    }")
+]
+
+private def checkR120RegressionChecks : IO Unit := do
+  for (lbl, ok) in r120NegCases do
+    if !ok then
+      throw <| IO.userError s!"R120 expected rejection failed: {lbl}"
+  -- R120 P1-1 positive: sibling writable field in 16B struct return & out-param store still works
+  let r120PosSrc := "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box16 { uint32_t * a; uint32_t * out; };
+    struct Box16 get_ro_box16(uint32_t * y);
+    static struct Box16 make_box16(uint32_t * x, uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = x;
+      b.out = y;
+      return b;
+    }
+    static void write_ro_box16(struct Box16 * out, uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      b.out = y;
+      *out = b;
+    }
+    struct Box16 get_ro_box16(uint32_t * y) {
+      struct Box16 b = { 0 };
+      b.a = (uint32_t *)kArr;
+      b.out = y;
+      return b;
+    }
+    uint64_t test_r120_pos(uint64_t x) {
+      uint32_t loc1 = 1u;
+      uint32_t loc2 = 2u;
+      uint32_t loc3 = 3u;
+      struct Box16 r1 = make_box16((uint32_t *)kArr, &loc1);
+      *(r1.out) = 11u;
+      struct Box16 r2 = get_ro_box16(&loc2);
+      *(r2.out) = 22u;
+      struct Box16 r3 = { 0 };
+      write_ro_box16(&r3, &loc3);
+      *(r3.out) = 33u + (uint32_t)x;
+      return (uint64_t)(r1.a[0]) + (uint64_t)(r2.a[1]) + (uint64_t)(r3.a[0]) +
+        (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3;
+    }"
+  match runC0Flat1 r120PosSrc "test_r120_pos" 4#64 with
+  | .ok r =>
+    if r != 110#64 then
+      throw <| IO.userError s!"R120 P1-1 positive mismatch: got {r}, expected 110"
+  | .error e => throw <| IO.userError s!"R120 P1-1 positive failed: {e}"
+
 -- W4-P0-4 + R112 P2-1 negative: RodataElab rejects out-of-bounds byte-cast pointer offset
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   match Cpp.preprocessCpp0Rodata "
@@ -2176,6 +2336,7 @@ private def checkR119RegressionChecks : IO Unit := do
   checkR116RegressionChecks
   checkR118RegressionChecks
   checkR119RegressionChecks
+  checkR120RegressionChecks
   -- 1. FlatInterpRo + FastInterp RB64 parity
   checkFlatRoParity
   checkRB64Parity
