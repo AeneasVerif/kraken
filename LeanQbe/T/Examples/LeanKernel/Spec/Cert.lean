@@ -1478,18 +1478,133 @@ theorem nv_trExpr_prod_proj :
         rcases hl with rfl | rfl <;> trivial),
       rfl, rfl, hPairTySort, hPeel, ?_⟩
     refine .done hFieldsTy hNatTy (fun hzero => by have := hzero (fun _ => 0); cases this) ?_
+    have hMotiveApp : envPrelude.IsDefEq 0 [] (VExpr.apps motiveE ([] ++ [pairV]))
+        (.const vNameNat []) (.sort (.succ .zero)) :=
+      VEnv.IsDefEq.beta hPairTySort
+        (VEnv.IsDefEq.weaken (B := pairTy) nv_prelude_wf.closed hNatTy) hPairTy
     exact ⟨⟨3, vProdDecl.recTypeExpr 0 prodIt⟩, [.succ .zero, .zero, .zero], motiveE, minorE,
+      [pairTy], .const vNameNat [], [.const vNameNat [], .const vNameBool []], [],
       hProdRecC, Or.inl rfl, rfl,
       (fun l hl => by
         simp only [List.mem_cons, List.not_mem_nil, or_false] at hl
         rcases hl with rfl | rfl | rfl <;> trivial),
-      hProjEq, hProjTy⟩
+      rfl, rfl, hMotiveApp, Nat.zero_lt_two, rfl, (fun _ => rfl), rfl, hProjEq, hProjTy⟩
   refine ⟨projE, .proj hTrPair hPairTy hTrProj, hProjTy⟩
 
 /-- Negative witness: `.mvar` is rejected by `TrExprS`. -/
 theorem nv_trExpr_mvar_rejected (id : LkName) (e' : VExpr) :
     ¬ TrExprS envPrelude lkEnvProd [] .empty (.mvar id) e' :=
   TrExprS.no_mvar
+
+/-- Positive `std3` axiom witness: `envPrelude` validly extends with `Quot.sound` at its exact
+canonical `vQuotSoundType` under `VEnv.WFStd3`! -/
+@[expose] def envPreludeQuotSound : VEnv :=
+  envPrelude.addConstRaw vNameQuotSound ⟨1, vQuotSoundType⟩
+
+theorem nv_quot_sound_wfStd3 : VEnv.WFStd3 envPreludeQuotSound := by
+  have hQuotLe : envQuot.LE envPrelude :=
+    VEnv.le_trans (VInductDecl.le_addInduct vNatDecl_wf) envNat_le_envPrelude
+  have hEqLe : envEq.LE envPrelude :=
+    VEnv.le_trans (VEnv.le_addQuot nv_quot_precond) hQuotLe
+  have hfresh : envPrelude.constants vNameQuotSound = none := by
+    have hne1 : vNameQuotSound ≠ vNameIdRfl := VName.mkStr2_ne_mkStr1 "Quot" "sound" "id_rfl"
+    have hne2 : vNameQuotSound ≠ vNameId := VName.mkStr2_ne_mkStr1 "Quot" "sound" "id"
+    have hqNone : envQuot.constants vNameQuotSound = none := by
+      have h1 : vNameQuotSound ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
+      have h2 : vNameQuotSound ≠ vNameQuotLift := VName.mkStr2_ne_of_snd_ne (by decide)
+      have h3 : vNameQuotSound ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
+      have h4 : vNameQuotSound ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "sound" "Quot"
+      have hEqNone : envEq.constants vNameQuotSound = none :=
+        addInduct_const_none_of_root rfl rfl vEqDecl_roots (by decide)
+      simp [envQuot, VEnv.addQuot, VEnv.addDefEqList, VEnv.addConstRaw, h1, h2, h3, h4, hEqNone]
+    have htrue : envTrue.constants vNameQuotSound = none :=
+      addInduct_const_none_of_root
+        (addInduct_const_none_of_root
+          (addInduct_const_none_of_root
+            (addInduct_const_none_of_root
+              (addInduct_const_none_of_root
+                (addInduct_const_none_of_root hqNone rfl vNatDecl_roots (by decide))
+                rfl vBoolDecl_roots (by decide))
+              rfl vProdDecl_roots (by decide))
+            rfl vPUnitDecl_roots (by decide))
+          rfl vFalseDecl_roots (by decide))
+        rfl vTrueDecl_roots (by decide)
+    simp [envPrelude, envId, VEnv.addDefEq, VEnv.addConstRaw, hne1, hne2, htrue]
+  -- Typecheck `vQuotSoundType : Prop` in `envPrelude` at `U = 1`!
+  have hEqC : envPrelude.constants vNameEq = some ⟨1, vEqType⟩ :=
+    hEqLe.1 _ _ nv_quot_precond.1
+  have hQuotC : envPrelude.constants vNameQuot = some ⟨1, vQuotType⟩ :=
+    hQuotLe.1 _ _ (VEnv.quotInitialized_addQuot envEq).1
+  have hQuotMkC : envPrelude.constants vNameQuotMk = some ⟨1, vQuotMkType⟩ :=
+    hQuotLe.1 _ _ (VEnv.quotInitialized_addQuot envEq).2.1
+  let Γ1 : List VExpr := [.sort (.param 0)]
+  let Γ2 : List VExpr := [vQuotRelTy, .sort (.param 0)]
+  let Γ3 : List VExpr := [.bvar 1, vQuotRelTy, .sort (.param 0)]
+  let Γ4 : List VExpr := [.bvar 2, .bvar 1, vQuotRelTy, .sort (.param 0)]
+  let Γ5 : List VExpr :=
+    [VExpr.apps (.bvar 2) [.bvar 1, .bvar 0], .bvar 2, .bvar 1, vQuotRelTy, .sort (.param 0)]
+  have hRelTy : envPrelude.HasType 1 Γ1 vQuotRelTy
+      (.sort (.imax (.param 0) (.imax (.param 0) (.succ .zero)))) :=
+    .forallEDF (VEnv.HasType.bvar .zero)
+      (.forallEDF (VEnv.HasType.bvar (.succ .zero)) (VEnv.HasType.sort (l := .zero) trivial))
+  have hRabTy : envPrelude.HasType 1 Γ4 (VExpr.apps (.bvar 2) [.bvar 1, .bvar 0])
+      (.sort .zero) := by
+    have hr : envPrelude.HasType 1 Γ4 (.bvar 2)
+        (.forallE (.bvar 3) (.forallE (.bvar 4) (.sort .zero))) :=
+      VEnv.HasType.bvar (.succ (.succ .zero))
+    have h1 := VEnv.IsDefEq.appDF hr (VEnv.HasType.bvar (.succ .zero))
+    exact VEnv.IsDefEq.appDF h1 (VEnv.HasType.bvar .zero)
+  have hEq5 : envPrelude.HasType 1 Γ5 (.const vNameEq [.param 0]) vEqType := by
+    have h := VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
+      (ls := VLevel.params 1) hEqC rfl (VLevel.params_wf 1)
+    rwa [VExpr.instL_id vEqType_wf.1] at h
+  have hQuot5 : envPrelude.HasType 1 Γ5 (.const vNameQuot [.param 0]) vQuotType := by
+    have h := VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
+      (ls := VLevel.params 1) hQuotC rfl (VLevel.params_wf 1)
+    rwa [VExpr.instL_id vQuotType_wf.1] at h
+  have hQuotMk5 : envPrelude.HasType 1 Γ5 (.const vNameQuotMk [.param 0]) vQuotMkType := by
+    have h := VEnv.HasType.const (env := envPrelude) (U := 1) (Γ := Γ5)
+      (ls := VLevel.params 1) hQuotMkC rfl (VLevel.params_wf 1)
+    rwa [VExpr.instL_id vQuotMkType_wf.1] at h
+  have hAlpha5 : envPrelude.HasType 1 Γ5 (.bvar 4) (.sort (.param 0)) :=
+    VEnv.HasType.bvar (.succ (.succ (.succ (.succ .zero))))
+  have hR5 : envPrelude.HasType 1 Γ5 (.bvar 3)
+      (.forallE (.bvar 4) (.forallE (.bvar 5) (.sort .zero))) :=
+    VEnv.HasType.bvar (.succ (.succ (.succ .zero)))
+  have hA5 : envPrelude.HasType 1 Γ5 (.bvar 2) (.bvar 4) :=
+    VEnv.HasType.bvar (.succ (.succ .zero))
+  have hB5 : envPrelude.HasType 1 Γ5 (.bvar 1) (.bvar 4) :=
+    VEnv.HasType.bvar (.succ .zero)
+  have hQuotTy5 : envPrelude.HasType 1 Γ5
+      (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]) (.sort (.param 0)) :=
+    VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hQuot5 hAlpha5) hR5
+  have hMkA5 : envPrelude.HasType 1 Γ5
+      (VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2])
+      (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]) :=
+    VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hQuotMk5 hAlpha5) hR5) hA5
+  have hMkB5 : envPrelude.HasType 1 Γ5
+      (VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 1])
+      (VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]) :=
+    VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hQuotMk5 hAlpha5) hR5) hB5
+  have hBody5 : envPrelude.HasType 1 Γ5
+      (VExpr.apps (.const vNameEq [.param 0])
+        [VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3],
+         VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2],
+         VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 1]])
+      (.sort .zero) :=
+    VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF (VEnv.IsDefEq.appDF hEq5 hQuotTy5) hMkA5) hMkB5
+  have hSoundTy : envPrelude.HasType 1 [] vQuotSoundType
+      (.sort (.imax (.succ (.param 0))
+        (.imax (.imax (.param 0) (.imax (.param 0) (.succ .zero)))
+          (.imax (.param 0) (.imax (.param 0) (.imax .zero .zero)))))) :=
+    .forallEDF (VEnv.HasType.sort Nat.zero_lt_one)
+      (.forallEDF hRelTy
+        (.forallEDF (VEnv.HasType.bvar (.succ .zero))
+          (.forallEDF (VEnv.HasType.bvar (.succ (.succ .zero)))
+            (.forallEDF hRabTy hBody5))))
+  have hSafe : (VDecl.ax vNameQuotSound 1 vQuotSoundType).IsStd3Safe :=
+    Or.inr (Or.inl ⟨rfl, rfl, rfl⟩)
+  exact .decl nv_id_rfl_wfStd3 hSafe (.ax hfresh hSoundTy vQuotSoundType_wf)
 
 /-! ## 7. `#assert_std3` Axiom Hygiene Guards (`<= std3`, `0` Extra Axioms) -/
 
@@ -1505,6 +1620,9 @@ theorem nv_trExpr_mvar_rejected (id : LkName) (e' : VExpr) :
 #assert_std3 VEnv.closed_addQuot
 #assert_std3 VInductDecl.le_addInduct
 #assert_std3 VInductDecl.closed_addInduct
+#assert_std3 vPropextType_wf
+#assert_std3 vQuotSoundType_wf
+#assert_std3 vClassicalChoiceType_wf
 #assert_std3 VEnv.AddDecl.le
 #assert_std3 VEnv.AddDecl.closed
 #assert_std3 VEnv.WF.closed
@@ -1574,6 +1692,7 @@ theorem nv_trExpr_mvar_rejected (id : LkName) (e' : VExpr) :
 #assert_std3 nv_trExpr_let_mdata_lit
 #assert_std3 nv_trExpr_prod_proj
 #assert_std3 nv_trExpr_mvar_rejected
+#assert_std3 nv_quot_sound_wfStd3
 
 end
 

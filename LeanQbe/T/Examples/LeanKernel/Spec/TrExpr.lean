@@ -643,55 +643,72 @@ inductive TrProjPeelParams (env : VEnv) (U : Nat) (Γ : List VExpr) :
       TrProjPeelParams env U Γ (body.inst p 0) ps rOut →
       TrProjPeelParams env U Γ r (p :: ps) rOut
 
-/-- Single-field recursor projection witness for field `i` of a 1-constructor inductive `I`:
-`projE` is a well-typed application of `I.rec` to `params`, a motive, a minor premise selecting
-field `i`, `idxs`, and `e'`. -/
+/-- Single-field recursor projection witness for field `curIdx` (out of `nfields`) of a
+1-constructor inductive `I`:
+- `motive` has exact arity `idxs.length + 1` and its application `apps motive (idxs ++ [e'])`
+  is definitionally equal to the target field type `projTy` at `Sort s`,
+- `minor` has exact field binders `fieldTys` (`fieldTys.length = nfields`, plus any recursive IH
+  binders `ihTys`, which must be empty when `isRec = false`) and body
+  `.bvar (ihTys.length + (nfields - 1 - curIdx))`, uniquely selecting field `curIdx`,
+- `projE = apps (const I.rec recLs) (params ++ [motive, minor] ++ idxs ++ [e']) : projTy`. -/
 @[expose] def IsRecProjApp (env : VEnv) (U : Nat) (Γ : List VExpr)
     (I : VName) (ls : List VLevel) (params idxs : List VExpr) (e' : VExpr)
-    (s : VLevel) (projE projTy : VExpr) : Prop :=
-  ∃ (rci : VConstant) (recLs : List VLevel) (motive minor : VExpr),
+    (isRec : Bool) (nfields curIdx : Nat) (s : VLevel) (projE projTy : VExpr) : Prop :=
+  ∃ (rci : VConstant) (recLs : List VLevel) (motive minor : VExpr)
+    (motiveDom : List VExpr) (motiveBody : VExpr) (fieldTys ihTys : List VExpr),
     env.constants I.mkRec = some rci ∧
     (recLs = s :: ls ∨ recLs = ls) ∧
     recLs.length = rci.uvars ∧
     (∀ l ∈ recLs, l.WF U) ∧
+    motiveDom.length = idxs.length + 1 ∧
+    motive = VExpr.lams motiveDom motiveBody ∧
+    env.IsDefEq U Γ (VExpr.apps motive (idxs ++ [e'])) projTy (.sort s) ∧
+    curIdx < nfields ∧
+    fieldTys.length = nfields ∧
+    (isRec = false → ihTys = []) ∧
+    minor = VExpr.lams (fieldTys ++ ihTys) (.bvar (ihTys.length + (nfields - 1 - curIdx))) ∧
     projE = VExpr.apps (.const I.mkRec recLs) (params ++ [motive, minor] ++ idxs ++ [e']) ∧
     env.HasType U Γ projE projTy
 
 /-- Field-walking judgment for `TrProj` matching `src/kernel/type_checker.cpp:267-284`,
-including the exact `is_prop` Prop-elimination guard on both dependent intermediate fields and
-the target field `idx`. -/
+tracking current field index `curIdx` alongside remaining steps `rem`, enforcing the exact
+`is_prop` Prop-elimination guard on both dependent intermediate fields and the target field. -/
 inductive TrProjFields (env : VEnv) (U : Nat) (Γ : List VExpr)
     (I : VName) (ls : List VLevel) (params idxs : List VExpr) (e' : VExpr)
-    (isPropType : Prop) :
-    VExpr → Nat → VExpr → VExpr → Prop where
-  | done {r dom body projE : VExpr} {u s : VLevel} :
+    (isRec : Bool) (nfields : Nat) (isPropType : Prop) :
+    VExpr → Nat → Nat → VExpr → VExpr → Prop where
+  | done {r dom body projE : VExpr} {curIdx : Nat} {u s : VLevel} :
       env.IsDefEq U Γ r (.forallE dom body) (.sort u) →
       env.HasType U Γ dom (.sort s) →
       (isPropType → env.HasType U Γ dom (.sort .zero)) →
-      IsRecProjApp env U Γ I ls params idxs e' s projE dom →
-      TrProjFields env U Γ I ls params idxs e' isPropType r 0 projE dom
-  | stepNonDep {r dom body : VExpr} {rem : Nat} {projE projTy : VExpr} {u : VLevel} :
+      IsRecProjApp env U Γ I ls params idxs e' isRec nfields curIdx s projE dom →
+      TrProjFields env U Γ I ls params idxs e' isRec nfields isPropType r curIdx 0 projE dom
+  | stepNonDep {r dom body : VExpr} {curIdx rem : Nat} {projE projTy : VExpr} {u : VLevel} :
       env.IsDefEq U Γ r (.forallE dom body) (.sort u) →
       body.hasBVar 0 = false →
-      TrProjFields env U Γ I ls params idxs e' isPropType (body.inst (.sort .zero) 0)
-        rem projE projTy →
-      TrProjFields env U Γ I ls params idxs e' isPropType r (rem + 1) projE projTy
-  | stepDep {r dom body projCur : VExpr} {rem : Nat} {projE projTy : VExpr} {u s : VLevel} :
+      TrProjFields env U Γ I ls params idxs e' isRec nfields isPropType
+        (body.inst (.sort .zero) 0) (curIdx + 1) rem projE projTy →
+      TrProjFields env U Γ I ls params idxs e' isRec nfields isPropType
+        r curIdx (rem + 1) projE projTy
+  | stepDep {r dom body projCur : VExpr} {curIdx rem : Nat} {projE projTy : VExpr}
+      {u s : VLevel} :
       env.IsDefEq U Γ r (.forallE dom body) (.sort u) →
       body.hasBVar 0 = true →
       env.HasType U Γ dom (.sort s) →
       (isPropType → env.HasType U Γ dom (.sort .zero)) →
-      IsRecProjApp env U Γ I ls params idxs e' s projCur dom →
-      TrProjFields env U Γ I ls params idxs e' isPropType (body.inst projCur 0)
-        rem projE projTy →
-      TrProjFields env U Γ I ls params idxs e' isPropType r (rem + 1) projE projTy
+      IsRecProjApp env U Γ I ls params idxs e' isRec nfields curIdx s projCur dom →
+      TrProjFields env U Γ I ls params idxs e' isRec nfields isPropType
+        (body.inst projCur 0) (curIdx + 1) rem projE projTy →
+      TrProjFields env U Γ I ls params idxs e' isRec nfields isPropType
+        r curIdx (rem + 1) projE projTy
 
 /-- Real `0`-`sorry` projection translation `TrProj` matching `src/kernel/type_checker.cpp:240-285`:
 - validates that `sname` is a 1-constructor inductive in `lkenv`,
 - checks `eTy ≡ I.{ls} params idxs` with `params.length = numParams` and `idxs.length = numIndices`,
 - peels parameters from the constructor type,
-- walks fields `0 .. idx` enforcing the exact `is_prop` guard (`env.HasType U Γ eTy (.sort .zero)`
-  captures semantic `normalizes_to_zero`, including `imax 1 0`!),
+- walks fields `0 .. idx` enforcing the exact `is_prop` guard (`uTy.IsZero` captures semantic
+  `normalizes_to_zero`, including `imax 1 0`!) and pinning the recursor `motive` & `minor` to the
+  exact field index `curIdx`,
 - produces the recursor-based projection `projE : projTy`. -/
 @[expose] def TrProj (env : VEnv) (lkenv : LkEnv) (U : Nat) (Γ : List VExpr)
     (sname : LkName) (idx : Nat) (e' eTy projE projTy : VExpr) : Prop :=
@@ -712,7 +729,7 @@ inductive TrProjFields (env : VEnv) (U : Nat) (Γ : List VExpr)
       (.sort uTy) ∧
     TrProjPeelParams env U Γ (cci.type.instL ls) params rFields ∧
     TrProjFields env U Γ (lkNameToVName sname) ls params idxs e'
-      uTy.IsZero rFields idx projE projTy
+      iv.isRec cv.numFields uTy.IsZero rFields 0 idx projE projTy
 
 /-! ## 6. 12-to-6 Kernel Expression Translation (`TrExprS`, `TrExpr`, `TrTyping`) -/
 
@@ -809,22 +826,29 @@ theorem TrProjPeelParams.mono_env {env env' : VEnv} {U : Nat} {Γ : List VExpr}
 
 theorem TrProjFields.mono_env {env env' : VEnv} {U : Nat} {Γ : List VExpr}
     {I : VName} {ls : List VLevel} {params idxs : List VExpr} {e' : VExpr}
-    {P1 P2 : Prop} {r : VExpr} {rem : Nat} {projE projTy : VExpr}
+    {isRec : Bool} {nfields : Nat} {P1 P2 : Prop} {r : VExpr} {curIdx rem : Nat}
+    {projE projTy : VExpr}
     (hle : env.LE env') (hP : P2 → P1)
-    (h : TrProjFields env U Γ I ls params idxs e' P1 r rem projE projTy) :
-    TrProjFields env' U Γ I ls params idxs e' P2 r rem projE projTy := by
+    (h : TrProjFields env U Γ I ls params idxs e' isRec nfields P1 r curIdx rem projE projTy) :
+    TrProjFields env' U Γ I ls params idxs e' isRec nfields P2 r curIdx rem projE projTy := by
   induction h with
   | done hdeq hdom hguard hrec =>
-    obtain ⟨rci, recLs, motive, minor, hrc, hls, hlen, hwf, heq, hty⟩ := hrec
+    obtain ⟨rci, recLs, motive, minor, mDom, mBody, fTys, ihTys,
+      hrc, hls, hlen, hwf, hmd, hmeq, hmdef, hlt, hft, hih, hmin, heq, hty⟩ := hrec
     exact .done (hdeq.mono_env hle) (hdom.mono_env hle)
       (fun hp => (hguard (hP hp)).mono_env hle)
-      ⟨rci, recLs, motive, minor, hle.1 _ _ hrc, hls, hlen, hwf, heq, hty.mono_env hle⟩
+      ⟨rci, recLs, motive, minor, mDom, mBody, fTys, ihTys,
+        hle.1 _ _ hrc, hls, hlen, hwf, hmd, hmeq, hmdef.mono_env hle,
+        hlt, hft, hih, hmin, heq, hty.mono_env hle⟩
   | stepNonDep hdeq hnb _ ih => exact .stepNonDep (hdeq.mono_env hle) hnb ih
   | stepDep hdeq hb hdom hguard hrec _ ih =>
-    obtain ⟨rci, recLs, motive, minor, hrc, hls, hlen, hwf, heq, hty⟩ := hrec
+    obtain ⟨rci, recLs, motive, minor, mDom, mBody, fTys, ihTys,
+      hrc, hls, hlen, hwf, hmd, hmeq, hmdef, hlt, hft, hih, hmin, heq, hty⟩ := hrec
     exact .stepDep (hdeq.mono_env hle) hb (hdom.mono_env hle)
       (fun hp => (hguard (hP hp)).mono_env hle)
-      ⟨rci, recLs, motive, minor, hle.1 _ _ hrc, hls, hlen, hwf, heq, hty.mono_env hle⟩ ih
+      ⟨rci, recLs, motive, minor, mDom, mBody, fTys, ihTys,
+        hle.1 _ _ hrc, hls, hlen, hwf, hmd, hmeq, hmdef.mono_env hle,
+        hlt, hft, hih, hmin, heq, hty.mono_env hle⟩ ih
 
 theorem TrExprS.bvar_and_flags {env : VEnv} {lkenv : LkEnv} {lps : List LkName}
     {Δ : VLCtx} {e : LkExpr} {e' : VExpr}

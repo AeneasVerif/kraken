@@ -247,6 +247,10 @@ non-mutual, lives in `Prop` (`level.IsZero`), 1 constructor, 0 fields. -/
     | it :: rest => it.ctors.map (fun c => (d, c)) ++ go (d + 1) rest
   go 0 decl.types
 
+/-- Global minor-premise index for constructor `ci` of inductive `d` in `decl`. -/
+@[expose] def VInductDecl.minorIdxOf (decl : VInductDecl) (d ci : Nat) : Nat :=
+  (decl.types.take d).foldl (fun acc it => acc + it.ctors.length) 0 + ci
+
 /-- Motive type `∀ indices (major : I_k params indices), Sort elimLevel` in `params` context. -/
 @[expose] def VInductDecl.motiveBase (decl : VInductDecl) (it : VInductType) : VExpr :=
   let idxs := it.indices.map decl.shiftRec

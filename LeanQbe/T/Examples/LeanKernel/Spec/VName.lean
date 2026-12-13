@@ -87,6 +87,8 @@ instance : DecidableEq VName := VName.decEq
 @[expose] def vNamePropext : VName := VName.mkStr1 "propext"
 @[expose] def vNameQuotSound : VName := VName.mkStr2 "Quot" "sound"
 @[expose] def vNameClassicalChoice : VName := VName.mkStr2 "Classical" "choice"
+@[expose] def vNameIff : VName := VName.mkStr1 "Iff"
+@[expose] def vNameNonempty : VName := VName.mkStr1 "Nonempty"
 
 /-- Standard Lean 4 three-axiom predicate (`<= std3`). -/
 @[expose] def VName.isStd3Axiom (nm : VName) : Prop :=

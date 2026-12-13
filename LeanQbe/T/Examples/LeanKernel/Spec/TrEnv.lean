@@ -236,6 +236,16 @@ names; modeled explicitly as an unsafe/partial kernel extension). -/
         rv.k = vd.isK ∧
         rv.isUnsafe = false ∧
         rv.rules.length = vIt.ctors.length ∧
+        (∀ (ci : Nat) (lkRule : LkRecursorRule) (lkC : LkConstructor) (vC : VInductCtor),
+          rv.rules[ci]? = some lkRule →
+          lkIt.ctors[ci]? = some lkC →
+          vIt.ctors[ci]? = some vC →
+          let vRule := vd.mkRecRule (vd.minorIdxOf d ci) vC
+          lkRule.ctor = lkC.name ∧
+          lkRule.nfields = vRule.nfields ∧
+          ∃ (rhs' rhsTy : VExpr),
+            TrExprS env' lkenv' rv.toConstantVal.levelParams .empty lkRule.rhs rhs' ∧
+            env'.IsDefEq vd.recUvars [] rhs' vRule.rhs rhsTy) ∧
         TrConstVal env' lkenv' rv.toConstantVal ⟨vd.recUvars, vd.recTypeExpr d vIt⟩))
 
 /-- Unified declarative kernel declaration step covering all 7 `Env.Spec.LkDecl` variants. -/

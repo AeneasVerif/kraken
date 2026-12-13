@@ -76,10 +76,52 @@ inductive VEnv.AddDecl : VEnv → VDecl → VEnv → Prop where
       d.WF env →
       VEnv.AddDecl env (.induct d) (d.addInduct env)
 
-/-- Whether a `VDecl` obeys the `<= std3` axiom-hygiene policy (only `propext`, `Quot.sound`,
-`Classical.choice` are permitted as axioms, and `opaque` declarations are excluded). -/
+/-- Verbatim Lean `4.37.0` (`Init/Core.lean:1605`) type of `propext`:
+`∀ {a b : Prop}, Iff a b → Eq.{0} Prop a b` (`uvars = 0`). -/
+@[expose] def vPropextType : VExpr :=
+  .forallE (.sort .zero)
+    (.forallE (.sort .zero)
+      (.forallE (VExpr.apps (.const vNameIff []) [.bvar 1, .bvar 0])
+        (VExpr.apps (.const vNameEq [.zero]) [.sort .zero, .bvar 2, .bvar 1])))
+
+/-- Verbatim Lean `4.37.0` (`Init/Prelude.lean:543`) type of `Quot.sound`:
+`∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Eq.{u} (Quot.{u} α r) (Quot.mk.{u} α r a)
+(Quot.mk.{u} α r b)` (`uvars = 1`). -/
+@[expose] def vQuotSoundType : VExpr :=
+  let quotTy := VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]
+  let mkA := VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2]
+  let mkB := VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 1]
+  .forallE (.sort (.param 0))
+    (.forallE vQuotRelTy
+      (.forallE (.bvar 1)
+        (.forallE (.bvar 2)
+          (.forallE (VExpr.apps (.bvar 2) [.bvar 1, .bvar 0])
+            (VExpr.apps (.const vNameEq [.param 0]) [quotTy, mkA, mkB])))))
+
+/-- Verbatim Lean `4.37.0` (`Init/Prelude.lean:865`) type of `Classical.choice`:
+`∀ {α : Sort u}, Nonempty.{u} α → α` (`uvars = 1`). -/
+@[expose] def vClassicalChoiceType : VExpr :=
+  .forallE (.sort (.param 0))
+    (.forallE (.app (.const vNameNonempty [.param 0]) (.bvar 0)) (.bvar 1))
+
+theorem vPropextType_wf : vPropextType.WF 0 0 :=
+  VExpr.wf_of_wfBool (by decide)
+
+theorem vQuotSoundType_wf : vQuotSoundType.WF 1 0 :=
+  VExpr.wf_of_wfBool (by decide)
+
+theorem vClassicalChoiceType_wf : vClassicalChoiceType.WF 1 0 :=
+  VExpr.wf_of_wfBool (by decide)
+
+/-- Whether a `VDecl` obeys the `<= std3` axiom-hygiene policy:
+- axioms must match the exact `(name, uvars, type)` of `propext`, `Quot.sound`, or
+  `Classical.choice` (rejecting spoofed signatures such as `axiom propext : False`),
+- `opaque` declarations are excluded. -/
 @[expose] def VDecl.IsStd3Safe : VDecl → Prop
-  | .ax name _ _ => name.isStd3Axiom
+  | .ax name uvars ty =>
+    (name = vNamePropext ∧ uvars = 0 ∧ ty = vPropextType) ∨
+    (name = vNameQuotSound ∧ uvars = 1 ∧ ty = vQuotSoundType) ∨
+    (name = vNameClassicalChoice ∧ uvars = 1 ∧ ty = vClassicalChoiceType)
   | .defn _ _ _ _ => True
   | .thm _ _ _ _ => True
   | .opaq _ _ _ _ => False
