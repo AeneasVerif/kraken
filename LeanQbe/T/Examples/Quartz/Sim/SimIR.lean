@@ -22,8 +22,9 @@ simulation metadata and reference semantics (`<= std3`, `0` `sorry`, `0` warning
   implementing coincident multi-domain NBA semantics, async-reset precedence over clock updates
   (`dfrbp`/`dfstp`), arbitrary non-zero `resetVal`, and split-bank ICG stutter (`ite effEn d q`).
 - Zero-cost embeddings `SimModule.ofWordModule` and `SimModule.ofGatedWordModule` with exact
-  equivalence proofs (`evalEnv_ofWordModule`, `stepMask_ofWordModule`, `checkWf_ofWordModule`,
-  `stateAt_ofWordModule`, `asyncReset_precedence`, `icg_stutter`).
+  equivalence & well-formedness proofs (`evalEnv_ofWordModule`, `stepMask_ofWordModule`,
+  `checkWf_ofWordModule`, `stateAt_ofWordModule`, `runTrace_ofWordModule`,
+  `checkWf_ofGatedWordModule`, `asyncReset_precedence_head`, `icg_stutter_head`).
 -/
 
 set_option autoImplicit false
@@ -194,15 +195,11 @@ def SimModule.computeCones {In Reg Out : List Nat} (m : SimModule In Reg Out) : 
       combRoots := combRoots.push p.slot
     for b in m.badSlots do
       combRoots := combRoots.push b
-    for d in m.domains do
-      if let some enSlot := d.icgEnSlot? then
-        combRoots := combRoots.push enSlot
-    for r in m.regs do
-      if let some ar := r.asyncReset? then
-        combRoots := combRoots.push ar.rstSlot
     for bb in m.blackboxes do
       for s in bb.inSlots do
         combRoots := combRoots.push s
+    for ds in m.debugSignals do
+      combRoots := combRoots.push ds.slot
     let combOps := collectCone baseSlot m.stmts combRoots
     let domOps := m.domains.map fun dom =>
       let roots := m.regs.foldl (init := #[]) fun acc r =>
@@ -247,6 +244,18 @@ def checkRegDescsWf (widths : Array Nat) (numDomains : Nat) (regs : Array RegDes
        | some ar => checkSlotWidth widths ar.rstSlot 1) &&
       checkRegDescsWf widths numDomains regs ws (k + 1)
 
+/-- Validate input `PortDesc` entries against `widths`, `In`, and strict slot `p.slot == k`. -/
+def checkInPortDescsWf (widths : Array Nat) (ports : Array PortDesc) : List Nat → Nat → Bool
+  | [], _ => true
+  | w :: ws, k =>
+    match ports[k]? with
+    | none => false
+    | some p =>
+      (p.slot == k) &&
+      (p.width == w) &&
+      checkSlotWidth widths p.slot w &&
+      checkInPortDescsWf widths ports ws (k + 1)
+
 /-- Validate `PortDesc` entries against `widths` and expected port width list `ws`. -/
 def checkPortDescsWf (widths : Array Nat) (ports : Array PortDesc) : List Nat → Nat → Bool
   | [], _ => true
@@ -282,7 +291,7 @@ def SimModule.checkWf {In Reg Out : List Nat} (m : SimModule In Reg Out) : Bool 
     (m.outPorts.size == Out.length) &&
     checkDomainsWf widths m.domains &&
     checkRegDescsWf widths m.domains.size m.regs Reg 0 &&
-    checkPortDescsWf widths m.inPorts In 0 &&
+    checkInPortDescsWf widths m.inPorts In 0 &&
     checkPortDescsWf widths m.outPorts Out 0 &&
     checkBadSlots widths m.badSlots.toList &&
     checkBlackboxesWf widths.size m.domains.size m.blackboxes
@@ -428,20 +437,25 @@ def mkUniformRegDescsGo (nextRegSlots : Array Nat) :
 def mkUniformRegDescs (nextRegSlots : Array Nat) (Reg : List Nat) : Array RegDesc :=
   mkUniformRegDescsGo nextRegSlots Reg 0 #[]
 
+/-- Return domain `1` (`gclk`) if `gatedMask[k]` is `true`, else `0` (`clk`). -/
+def gatedDomainOf (gatedMask : Array Bool) (k : Nat) : Nat :=
+  if gatedMask.getD k false then 1 else 0
+
+/-- Helper for `mkGatedRegDescs`. -/
+def mkGatedRegDescsGo (nextRegSlots : Array Nat) (gatedMask : Array Bool) :
+    List Nat → Nat → Array RegDesc → Array RegDesc
+  | [], _, acc => acc
+  | w :: rest, k, acc =>
+    mkGatedRegDescsGo nextRegSlots gatedMask rest (k + 1) (acc.push {
+      name := "", width := w, domainId := gatedDomainOf gatedMask k,
+      nextSlot := nextRegSlots.getD k 0,
+      asyncReset? := none, isCdcSync := false, initVal? := none
+    })
+
 /-- Build gated `RegDesc` array from `nextRegSlots`, `Reg`, and `gatedMask`. -/
 def mkGatedRegDescs (nextRegSlots : Array Nat) (Reg : List Nat)
     (gatedMask : Array Bool) : Array RegDesc :=
-  let rec go (ws : List Nat) (k : Nat) (acc : Array RegDesc) : Array RegDesc :=
-    match ws with
-    | [] => acc
-    | w :: rest =>
-      let dom := if gatedMask.getD k false then 1 else 0
-      go rest (k + 1) (acc.push {
-        name := "", width := w, domainId := dom,
-        nextSlot := nextRegSlots.getD k 0,
-        asyncReset? := none, isCdcSync := false, initVal? := none
-      })
-  go Reg 0 #[]
+  mkGatedRegDescsGo nextRegSlots gatedMask Reg 0 #[]
 
 /-- Zero-cost embedding of any single-clock `WordModule` into `SimModule` (domain 0 = `clk`). -/
 def ofWordModule {In Reg Out : List Nat} (name : String) (wm : WordModule In Reg Out) :
@@ -759,11 +773,11 @@ private theorem checkWordOpsWf_prefix (base : Array Nat) (ops : List WordOp) (wi
         Array.getElem?_eq_getElem hj]
     · cases h
 
-private theorem checkPortDescsWf_mkInPorts (widths : Array Nat) (In Reg : List Nat)
+private theorem checkInPortDescsWf_mkInPorts (widths : Array Nat) (In Reg : List Nat)
     (hpref : ∀ j < (In ++ Reg).toArray.size, widths[j]? = (In ++ Reg).toArray[j]?) :
     ∀ (ws : List Nat) (k : Nat),
       (∀ i w, ws[i]? = some w → In[k + i]? = some w) →
-      checkPortDescsWf widths (mkInPorts In) ws k = true
+      checkInPortDescsWf widths (mkInPorts In) ws k = true
   | [], _, _ => rfl
   | w :: ws, k, hsub => by
     have h0 : In[k]? = some w := by
@@ -784,9 +798,9 @@ private theorem checkPortDescsWf_mkInPorts (widths : Array Nat) (In Reg : List N
       have := hsub (i + 1) w' (by simpa using hi)
       have hidx : k + (i + 1) = (k + 1) + i := by omega
       rwa [← hidx]
-    simp only [checkPortDescsWf, mkInPorts_get?, h0, checkSlotWidth, hw, beq_self_eq_true,
+    simp only [checkInPortDescsWf, mkInPorts_get?, h0, checkSlotWidth, hw, beq_self_eq_true,
       Bool.true_and]
-    exact checkPortDescsWf_mkInPorts widths In Reg hpref ws (k + 1) hrest
+    exact checkInPortDescsWf_mkInPorts widths In Reg hpref ws (k + 1) hrest
 
 private theorem checkPortDescsWf_mkOutPorts (widths : Array Nat) (outSlots : Array Nat)
     (Out : List Nat) :
@@ -858,7 +872,149 @@ theorem checkWf_ofWordModule {In Reg Out : List Nat} (name : String) (wm : WordM
     have hbbWf : checkBlackboxesWf widths.size 1 #[] = true := rfl
     have hregWf := checkRegDescsWf_mkUniformRegDescs widths wm.nextRegSlots Reg Reg 0
       (fun i w h => by simpa using h) hreg
-    have hinWf := checkPortDescsWf_mkInPorts widths In Reg hpref In 0
+    have hinWf := checkInPortDescsWf_mkInPorts widths In Reg hpref In 0
+      (fun i w h => by simpa using h)
+    have houtWf := checkPortDescsWf_mkOutPorts widths wm.outSlots Out Out 0
+      (fun i w h => by simpa using h) hout
+    simp only [hlr, Bool.true_and, hregSz, hinSz, houtSz, beq_self_eq_true,
+      hdomWf, hdomSz, hregWf, hinWf, houtWf, hbad, hbbWf]
+
+private theorem mkGatedRegDescsGo_size (nextRegSlots : Array Nat) (gatedMask : Array Bool)
+    (ws : List Nat) (k : Nat) (acc : Array RegDesc) :
+    (mkGatedRegDescsGo nextRegSlots gatedMask ws k acc).size = acc.size + ws.length := by
+  induction ws generalizing k acc with
+  | nil => simp [mkGatedRegDescsGo]
+  | cons w rest ih =>
+    simp only [mkGatedRegDescsGo, List.length_cons]
+    rw [ih, Array.size_push]
+    omega
+
+private theorem mkGatedRegDescsGo_get? (nextRegSlots : Array Nat) (gatedMask : Array Bool)
+    (ws : List Nat) (k : Nat) (acc : Array RegDesc) (j : Nat) :
+    (mkGatedRegDescsGo nextRegSlots gatedMask ws k acc)[j]? =
+      if j < acc.size then acc[j]?
+      else
+        match ws[j - acc.size]? with
+        | some w =>
+          let idx := k + (j - acc.size)
+          some { name := "", width := w,
+                 domainId := gatedDomainOf gatedMask idx,
+                 nextSlot := nextRegSlots.getD idx 0,
+                 asyncReset? := none, isCdcSync := false, initVal? := none }
+        | none => none := by
+  induction ws generalizing k acc with
+  | nil =>
+    simp only [mkGatedRegDescsGo, List.getElem?_nil]
+    split
+    · rfl
+    · rename_i hge
+      exact Array.getElem?_eq_none (Nat.le_of_not_lt hge)
+  | cons w rest ih =>
+    simp only [mkGatedRegDescsGo]
+    let elem : RegDesc := {
+      name := "", width := w,
+      domainId := gatedDomainOf gatedMask k,
+      nextSlot := nextRegSlots.getD k 0,
+      asyncReset? := none, isCdcSync := false, initVal? := none
+    }
+    change (mkGatedRegDescsGo nextRegSlots gatedMask rest (k + 1) (acc.push elem))[j]? = _
+    rw [ih]
+    by_cases hlt : j < acc.size
+    · have hlt' : j < acc.size + 1 := by omega
+      simp only [Array.size_push, hlt, hlt', ↓reduceIte, Array.getElem?_push_lt hlt,
+        Array.getElem?_eq_getElem hlt]
+    · by_cases heq : j = acc.size
+      · subst heq
+        have hlt' : acc.size < acc.size + 1 := by omega
+        simp only [Array.size_push, Nat.lt_irrefl, hlt', ↓reduceIte, Array.getElem?_push_size,
+          Nat.sub_self, List.getElem?_cons_zero, Nat.add_zero, elem]
+      · have hnot' : ¬ j < acc.size + 1 := by omega
+        have hsub : j - acc.size = (j - (acc.size + 1)) + 1 := by omega
+        simp only [Array.size_push, hlt, hnot', ↓reduceIte, hsub, List.getElem?_cons_succ]
+        cases rest[j - (acc.size + 1)]? with
+        | none => rfl
+        | some w' =>
+          have hidx : k + 1 + (j - (acc.size + 1)) = k + (j - (acc.size + 1) + 1) := by omega
+          simp [hidx]
+
+private theorem mkGatedRegDescs_get? (nextRegSlots : Array Nat) (gatedMask : Array Bool)
+    (Reg : List Nat) (j : Nat) :
+    (mkGatedRegDescs nextRegSlots Reg gatedMask)[j]? =
+      match Reg[j]? with
+      | some w => some { name := "", width := w,
+                         domainId := gatedDomainOf gatedMask j,
+                         nextSlot := nextRegSlots.getD j 0 }
+      | none => none := by
+  unfold mkGatedRegDescs
+  rw [mkGatedRegDescsGo_get?]
+  simp
+
+private theorem checkRegDescsWf_mkGatedRegDescs (widths : Array Nat) (nextRegSlots : Array Nat)
+    (gatedMask : Array Bool) (Reg : List Nat) :
+    ∀ (ws : List Nat) (k : Nat),
+      (∀ i w, ws[i]? = some w → Reg[k + i]? = some w) →
+      checkSlotsList widths nextRegSlots ws k = true →
+      checkRegDescsWf widths 2 (mkGatedRegDescs nextRegSlots Reg gatedMask) ws k = true
+  | [], _, _, _ => rfl
+  | w :: ws, k, hsub, hchk => by
+    have h0 : Reg[k]? = some w := by
+      have := hsub 0 w rfl
+      simpa using this
+    have hrest : ∀ i w', ws[i]? = some w' → Reg[(k + 1) + i]? = some w' := by
+      intro i w' hi
+      have := hsub (i + 1) w' (by simpa using hi)
+      have hidx : k + (i + 1) = (k + 1) + i := by omega
+      rwa [← hidx]
+    have hdomLt : decide (gatedDomainOf gatedMask k < 2) = true := by
+      unfold gatedDomainOf
+      cases gatedMask.getD k false <;> decide
+    simp only [checkSlotsList, Bool.and_eq_true] at hchk
+    simp only [checkRegDescsWf, mkGatedRegDescs_get?, h0, beq_self_eq_true,
+      hdomLt, Bool.true_and, hchk.1]
+    exact checkRegDescsWf_mkGatedRegDescs widths nextRegSlots gatedMask Reg ws (k + 1)
+      hrest hchk.2
+
+/-- Well-formedness is preserved by `SimModule.ofGatedWordModule` whenever `icgEnSlot` is a
+well-typed 1-bit slot in `wm`'s slot table. -/
+theorem checkWf_ofGatedWordModule {In Reg Out : List Nat} (name : String)
+    (wm : WordModule In Reg Out) (icgEnSlot : Nat) (gatedMask : Array Bool)
+    (hwf : wm.checkWf = true)
+    (hicg : ∀ widths, checkWordOpsWf (In ++ Reg).toArray wm.stmts.toList = some widths →
+      checkSlotWidth widths icgEnSlot 1 = true) :
+    (ofGatedWordModule name wm icgEnSlot gatedMask).checkWf = true := by
+  unfold WordModule.checkWf at hwf
+  unfold SimModule.checkWf ofGatedWordModule
+  simp only [Bool.and_eq_true] at hwf
+  rcases hwf with ⟨hlr, hrest⟩
+  cases hops : checkWordOpsWf (In ++ Reg).toArray wm.stmts.toList with
+  | none => rw [hops] at hrest; cases hrest
+  | some widths =>
+    rw [hops] at hrest
+    simp only [Bool.and_eq_true] at hrest
+    rcases hrest with ⟨⟨⟨⟨_, _⟩, hreg⟩, hout⟩, hbad⟩
+    have hpref := checkWordOpsWf_prefix (In ++ Reg).toArray wm.stmts.toList widths hops
+    have hregSz : (mkGatedRegDescs wm.nextRegSlots Reg gatedMask).size = Reg.length := by
+      unfold mkGatedRegDescs; rw [mkGatedRegDescsGo_size]; simp
+    have hinSz : (mkInPorts In).size = In.length := by
+      unfold mkInPorts; rw [mkInPortsGo_size]; simp
+    have houtSz : (mkOutPorts wm.outSlots Out).size = Out.length := by
+      unfold mkOutPorts; rw [mkOutPortsGo_size]; simp
+    have hdomSz : (#[ { id := 0, name := "clk", edge := .pos, icgEnSlot? := none }
+                    , { id := 1, name := "gclk", edge := .pos, icgEnSlot? := some icgEnSlot } ] :
+        Array ClockDomain).size = 2 := rfl
+    have hdomWf : checkDomainsWf widths
+        #[ { id := 0, name := "clk", edge := .pos, icgEnSlot? := none }
+         , { id := 1, name := "gclk", edge := .pos, icgEnSlot? := some icgEnSlot } ] = true := by
+      simp only [checkDomainsWf, hdomSz, List.all_eq_true, List.mem_range]
+      intro x hx
+      match x with
+      | 0 => rfl
+      | 1 => simpa using hicg widths hops
+      | _ + 2 => omega
+    have hbbWf : checkBlackboxesWf widths.size 2 #[] = true := rfl
+    have hregWf := checkRegDescsWf_mkGatedRegDescs widths wm.nextRegSlots gatedMask Reg Reg 0
+      (fun i w h => by simpa using h) hreg
+    have hinWf := checkInPortDescsWf_mkInPorts widths In Reg hpref In 0
       (fun i w h => by simpa using h)
     have houtWf := checkPortDescsWf_mkOutPorts widths wm.outSlots Out Out 0
       (fun i w h => by simpa using h) hout
@@ -881,16 +1037,23 @@ and its domain's ICG enable is `0#1`, `evalDomainNextAux` holds its previous val
 theorem icg_stutter_head (domains : Array ClockDomain) (regDescs : Array RegDesc)
     (env : Array (Σ w : Nat, BitVec w)) (domMask : Nat) (w : Nat) (ws : List Nat)
     (cur : BitVec w) (rest : BitVecs ws) (k : Nat) (rd : RegDesc)
-    (hrd : regDescs[k]? = some rd) (hnoRst : rd.asyncReset? = none)
+    (hrd : regDescs[k]? = some rd)
+    (hnoRst : ∀ ar, rd.asyncReset? = some ar → ar.isAsserted env = false)
     (hdis : domainIcgEnabled domains env rd.domainId = false) :
     (evalDomainNextAux domains regDescs env domMask (w :: ws) (cur, rest) k).1 = cur := by
-  simp [evalDomainNextAux, hrd, hnoRst, hdis]
+  simp only [evalDomainNextAux, hrd]
+  cases har : rd.asyncReset? with
+  | none => simp [hdis]
+  | some ar =>
+    have hfa := hnoRst ar har
+    simp [hfa, hdis]
 
 #assert_std3 evalEnv_ofWordModule
 #assert_std3 stepMask_ofWordModule
 #assert_std3 stateAt_ofWordModule
 #assert_std3 runTrace_ofWordModule
 #assert_std3 checkWf_ofWordModule
+#assert_std3 checkWf_ofGatedWordModule
 #assert_std3 asyncReset_precedence_head
 #assert_std3 icg_stutter_head
 

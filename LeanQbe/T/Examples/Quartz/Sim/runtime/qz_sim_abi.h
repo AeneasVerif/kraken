@@ -20,6 +20,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#if defined(__GNUC__) || defined(__clang__)
+#define QZ_ABI_EXPORT __attribute__((visibility("default")))
+#else
+#define QZ_ABI_EXPORT
+#endif
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -82,6 +88,8 @@ const qz_signal_desc_t* qz_signal_info(const void* ctx, uint32_t idx);
 int32_t                 qz_find_signal(const void* ctx, const char* name);
 
 void     qz_get_bits(const void* ctx, uint32_t sig_id, uint64_t* dst_limbs);
+/* In 4-state (Bits4X) builds, `qz_set_bits` writes a fully known value (clearing
+ * xmask to 0); call `qz_set_bits` BEFORE `qz_set_xmask` to apply partial X bits. */
 void     qz_set_bits(void* ctx, uint32_t sig_id, const uint64_t* src_limbs);
 
 /* 4-State (Bits4X) X-mask accessors; no-op / writes zeros in 2-state builds */

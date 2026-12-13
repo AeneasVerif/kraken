@@ -114,6 +114,8 @@ def is_sg13g2_seq_cell(ctype: str) -> bool:
         (
             "sg13g2_dfrbp_",
             "sg13g2_dfrbpq_",
+            "sg13g2_sdfrbp_",
+            "sg13g2_sdfrbpq_",
             "sg13g2_dfstp_",
             "sg13g2_dfbbp_",
             "sg13g2_sdfbbp_",
@@ -123,6 +125,18 @@ def is_sg13g2_seq_cell(ctype: str) -> bool:
 
 def is_sg13g2_icg_cell(ctype: str) -> bool:
     return ctype.startswith(("sg13g2_lgcp_", "sg13g2_slgcp_"))
+
+
+def is_sg13g2_phys_cell(ctype: str) -> bool:
+    return ctype.startswith(
+        (
+            "sg13g2_fill_",
+            "sg13g2_decap_",
+            "sg13g2_antennanp",
+            "sg13g2_sighold",
+            "sg13g2_tap",
+        )
+    )
 
 
 def is_seq_cell(ctype: str) -> bool:
@@ -218,7 +232,7 @@ class YosysJsonBuilder:
         return self._push_op(WordOp("not", (w, a), w))
 
     def emit_bin(self, kind: str, w: int, a: int, b: int) -> int:
-        out_w = 1 if kind in ("eq", "ult", "slt") else w
+        out_w = 1 if kind in ("eq", "eqx", "ult", "slt") else w
         return self._push_op(WordOp(kind, (w, a, b), out_w))
 
     def emit_shift(self, kind: str, w: int, nw: int, a: int, s: int) -> int:
@@ -388,37 +402,58 @@ class YosysJsonBuilder:
         out_port_names: set[str] = set()
         bit_to_inport_name: dict[int, str] = {}
 
-        # 1. Partition top-level ports
+        # 1. Partition top-level ports (reject unsplit bidirectional `inout` ports cleanly)
         for pname, pdata in ports.items():
             direction = pdata.get("direction", "input")
             bits = list(pdata.get("bits", []))
             w = len(bits)
             if w == 0:
                 continue
-            if direction in ("input", "inout"):
+            if direction == "inout":
+                raise SimIRLoweringError(
+                    f"Unsupported unsplit top-level inout port '{pname}' in module "
+                    f"'{self.mod_name}'; split bidirectional pads into explicit "
+                    f"_in/_out/_oe signals before lowering."
+                )
+            if direction == "input":
                 in_port_names.add(pname)
                 if len(bits) == 1 and isinstance(bits[0], int):
                     bit_to_inport_name[bits[0]] = pname
                 self.in_ports.append(PortDescIR(name=pname, width=w, slot=len(self.in_ports)))
-            if direction in ("output", "inout"):
+            elif direction == "output":
                 out_port_names.add(pname)
                 self.out_ports_raw.append((pname, bits))
+            else:
+                raise SimIRLoweringError(
+                    f"Unsupported port direction '{direction}' on port '{pname}' "
+                    f"in module '{self.mod_name}'"
+                )
 
-        # 2. Separate sequential cells, ICG cells, and combinational cells
+        # 2. Separate sequential cells, ICG cells, physical cells, and combinational cells
         cells = self.mod_json.get("cells", {})
         seq_records: list[_SeqRecord] = []
-        icg_map: dict[int, tuple[Any, Any]] = {}  # gclk_bit -> (parent_clk_bit, en_bit)
+        # gclk_bit -> (parent_clk_bit, gate_bit, sce_bit)
+        icg_map: dict[int, tuple[Any, Any, Any]] = {}
+        # Single-bit clock-buffer pass-throughs (for CTS trees around ICGs)
+        clk_buf_map: dict[int, Any] = {}
         comb_cells: list[tuple[str, dict[str, Any]]] = []
 
         for cname, cdata in cells.items():
             ctype = cdata.get("type", "")
+            if is_sg13g2_phys_cell(ctype):
+                continue
             if is_sg13g2_icg_cell(ctype):
                 conns = cdata.get("connections", {})
                 gclk_b = conns.get("GCLK", [None])[0]
                 clk_b = conns.get("CLK", [None])[0]
                 gate_b = conns.get("GATE", ["1"])[0]
+                sce_b = (
+                    conns.get("SCE", ["0"])[0]
+                    if ctype.startswith("sg13g2_slgcp_")
+                    else "0"
+                )
                 if isinstance(gclk_b, int) and clk_b is not None:
-                    icg_map[gclk_b] = (clk_b, gate_b)
+                    icg_map[gclk_b] = (clk_b, gate_b, sce_b)
                 continue
 
             if is_seq_cell(ctype):
@@ -427,6 +462,26 @@ class YosysJsonBuilder:
                 )
                 seq_records.append(rec)
             else:
+                conns = cdata.get("connections", {})
+                if ctype == "$_BUF_":
+                    a_l = conns.get("A", [])
+                    y_l = conns.get("Y", [])
+                    if len(a_l) == 1 and len(y_l) == 1 and isinstance(y_l[0], int):
+                        clk_buf_map[y_l[0]] = a_l[0]
+                elif ctype == "$buf":
+                    a_l = conns.get("A", [])
+                    y_l = conns.get("Y", [])
+                    if len(a_l) == len(y_l):
+                        for ab, yb in zip(a_l, y_l):
+                            if isinstance(yb, int):
+                                clk_buf_map[yb] = ab
+                elif ctype.startswith(
+                    ("sg13g2_buf_", "sg13g2_clkbuf_", "sg13g2_dlygate")
+                ):
+                    a_l = conns.get("A", [])
+                    x_l = conns.get("X", [])
+                    if len(a_l) == 1 and len(x_l) == 1 and isinstance(x_l[0], int):
+                        clk_buf_map[x_l[0]] = a_l[0]
                 comb_cells.append((cname, cdata))
 
         # 3. Analyze combinational cell dependencies & topologically sort
@@ -485,7 +540,8 @@ class YosysJsonBuilder:
         n_in = len(self.in_ports)
         for rec in seq_records:
             reg_slot = n_in + rec.reg_idx
-            self._register_bus_bits(rec.q_bits, reg_slot, rec.width)
+            if rec.q_bits:
+                self._register_bus_bits(rec.q_bits, reg_slot, rec.width)
 
         # Emit complementary Q_N wires for standard-cell FFs (`dfrbp`, `dfstp`, `dfbbp`)
         for rec in seq_records:
@@ -521,9 +577,9 @@ class YosysJsonBuilder:
                 )
             )
 
-        # 6. Build ClockDomain table (`posedge` & `negedge`, plus ICG sub-domains)
+        # 6. Build ClockDomain table (`posedge` & `negedge`, plus chained ICG sub-domains)
         domains_ir, dom_key_to_id = self._build_clock_domains(
-            seq_records, icg_map, bit_to_inport_name, ports
+            seq_records, icg_map, clk_buf_map, bit_to_inport_name, ports
         )
 
         # 7. Lower sequential cell next-state & async-reset cones into `RegDescIR`
@@ -531,11 +587,8 @@ class YosysJsonBuilder:
         latch_reset: list[str] = []
 
         for rec in seq_records:
-            raw_clk = rec.clk_bit
-            icg_en_bit: Any | None = None
-            if isinstance(raw_clk, int) and raw_clk in icg_map:
-                raw_clk, icg_en_bit = icg_map[raw_clk]
-            dom_id = dom_key_to_id[(raw_clk, rec.clk_edge, icg_en_bit)]
+            raw_clk, icg_en_terms = self._unwrap_clk(rec.clk_bit, icg_map, clk_buf_map)
+            dom_id = dom_key_to_id[(raw_clk, rec.clk_edge, icg_en_terms)]
             reg_slot = n_in + rec.reg_idx
             next_slot, async_rst = self._lower_seq_logic(rec, reg_slot)
 
@@ -557,6 +610,7 @@ class YosysJsonBuilder:
             eff_x = rec.init_xmask
             if eff_init is None and eff_x == 0 and async_rst is not None:
                 eff_init = async_rst.reset_val_nat
+                eff_x = async_rst.reset_xmask
             v_bits = eff_init if eff_init is not None else 0
             for bit_i in range(rec.width):
                 if (eff_x >> bit_i) & 1:
@@ -604,9 +658,11 @@ class YosysJsonBuilder:
 
         q_bits = list(conns.get("Q", []))
         qn_bits = list(conns.get("Q_N", []))
-        w = len(q_bits)
+        w = len(q_bits) if q_bits else len(qn_bits)
         if w == 0:
-            raise SimIRLoweringError(f"Sequential cell {cname} ({ctype}) has empty Q")
+            raise SimIRLoweringError(
+                f"Sequential cell {cname} ({ctype}) has empty Q and Q_N"
+            )
 
         m_gate = _RE_GATE_DFF.match(ctype)
         if ctype in SEQ_WORD_CELLS:
@@ -626,16 +682,19 @@ class YosysJsonBuilder:
         else:
             raise SimIRLoweringError(f"Unhandled sequential cell {ctype}")
 
-        raw_name = self._name_for_bits(q_bits, cname)
+        name_bits = q_bits if q_bits else qn_bits
+        raw_name = self._name_for_bits(name_bits, cname)
+        if not q_bits and qn_bits and raw_name != cname:
+            raw_name = f"{raw_name}$q"
         if raw_name in reserved_port_names:
             reg_name = f"{raw_name}$reg"
         else:
             reg_name = raw_name
 
-        # Detect `(* cdc_sync *)` on either the cell OR any wire bit of Q!
+        # Detect `(* cdc_sync *)` on either the cell OR any wire bit of Q / Q_N!
         cell_cdc = parse_yosys_param(attrs.get("cdc_sync"), 0) != 0
         wire_cdc = any(
-            isinstance(b, int) and b in self.bit_cdc_sync for b in q_bits
+            isinstance(b, int) and b in self.bit_cdc_sync for b in (q_bits or qn_bits)
         )
         is_cdc = cell_cdc or wire_cdc
 
@@ -643,14 +702,19 @@ class YosysJsonBuilder:
         has_init = False
         iv = 0
         ix = 0
-        for idx, b in enumerate(q_bits):
+        init_src = q_bits if q_bits else qn_bits
+        invert_init = not bool(q_bits) and bool(qn_bits)
+        for idx, b in enumerate(init_src):
             if isinstance(b, int) and b in self.bit_init_val:
                 ch = self.bit_init_val[b]
                 if ch == "1":
                     has_init = True
-                    iv |= 1 << idx
+                    if not invert_init:
+                        iv |= 1 << idx
                 elif ch == "0":
                     has_init = True
+                    if invert_init:
+                        iv |= 1 << idx
                 elif ch in "xXzZ?":
                     has_init = True
                     ix |= 1 << idx
@@ -717,12 +781,13 @@ class YosysJsonBuilder:
 
             if ctype in ("$adff", "$adffe"):
                 ar_pol = parse_yosys_param(params.get("ARST_POLARITY"), 1)
-                ar_val = parse_yosys_param(params.get("ARST_VALUE"), 0)
+                ar_val, ar_x = parse_yosys_param_4state(params.get("ARST_VALUE"), w)
                 ar_slot = self.resolve_bits(list(conns.get("ARST", ["0"]))[:1])
                 arst = AsyncResetIR(
                     rst_slot=ar_slot,
                     active_low=(ar_pol == 0),
-                    reset_val_nat=ar_val & ((1 << w) - 1),
+                    reset_val_nat=ar_val,
+                    reset_xmask=ar_x,
                 )
 
             if ctype in ("$aldff", "$aldffe"):
@@ -738,10 +803,14 @@ class YosysJsonBuilder:
                     cval = sum(
                         (1 << i) for i, b in enumerate(ad_bits) if b == "1"
                     )
+                    cxmask = sum(
+                        (1 << i) for i, b in enumerate(ad_bits) if b in "xXzZ?"
+                    )
                     arst = AsyncResetIR(
                         rst_slot=al_slot,
                         active_low=(al_pol == 0),
-                        reset_val_nat=cval,
+                        reset_val_nat=cval & ~cxmask,
+                        reset_xmask=cxmask,
                     )
                 else:
                     ad_slot = self.resolve_bits(ad_bits)
@@ -818,12 +887,14 @@ class YosysJsonBuilder:
         # 3. IHP `sg13g2_*` standard-cell flip-flops
         if is_sg13g2_seq_cell(ctype):
             d_slot = self.resolve_bits(list(conns.get("D", ["0"]))[:1])
-            if ctype.startswith("sg13g2_sdfbbp_"):
+            if ctype.startswith(("sg13g2_sdfbbp_", "sg13g2_sdfrbp_", "sg13g2_sdfrbpq_")):
                 scd = self.resolve_bits(list(conns.get("SCD", ["0"]))[:1])
                 sce = self.resolve_bits(list(conns.get("SCE", ["0"]))[:1])
                 d_slot = self.emit_ite(1, sce, scd, d_slot)
 
-            if ctype.startswith(("sg13g2_dfrbp_", "sg13g2_dfrbpq_")):
+            if ctype.startswith(
+                ("sg13g2_dfrbp_", "sg13g2_dfrbpq_", "sg13g2_sdfrbp_", "sg13g2_sdfrbpq_")
+            ):
                 rb = self.resolve_bits(list(conns.get("RESET_B", ["1"]))[:1])
                 return d_slot, AsyncResetIR(rst_slot=rb, active_low=True, reset_val_nat=0)
 
@@ -850,55 +921,99 @@ class YosysJsonBuilder:
 
     # ---- Clock Domain Extraction ----
 
+    @staticmethod
+    def _unwrap_clk(
+        raw_clk: Any,
+        icg_map: dict[int, tuple[Any, Any, Any]],
+        clk_buf_map: dict[int, Any],
+    ) -> tuple[Any, tuple[tuple[Any, Any], ...]]:
+        """Iteratively unwrap chained ICGs and CTS clock buffers."""
+        en_terms: list[tuple[Any, Any]] = []
+        visited: set[int] = set()
+        cur = raw_clk
+        while isinstance(cur, int) and cur not in visited:
+            if cur in icg_map:
+                visited.add(cur)
+                parent_clk, gate_b, sce_b = icg_map[cur]
+                en_terms.append((gate_b, sce_b))
+                cur = parent_clk
+            elif cur in clk_buf_map:
+                visited.add(cur)
+                cur = clk_buf_map[cur]
+            else:
+                break
+        return cur, tuple(en_terms)
+
     def _build_clock_domains(
         self,
         seq_records: list[_SeqRecord],
-        icg_map: dict[int, tuple[Any, Any]],
+        icg_map: dict[int, tuple[Any, Any, Any]],
+        clk_buf_map: dict[int, Any],
         bit_to_inport_name: dict[int, str],
         ports: dict[str, Any],
-    ) -> tuple[list[ClockDomainIR], dict[tuple[Any, str, Any], int]]:
-        raw_keys: set[tuple[Any, str, Any]] = set()
+    ) -> tuple[
+        list[ClockDomainIR],
+        dict[tuple[Any, str, tuple[tuple[Any, Any], ...]], int],
+    ]:
+        raw_keys: set[tuple[Any, str, tuple[tuple[Any, Any], ...]]] = set()
         for rec in seq_records:
-            cb = rec.clk_bit
-            icg_en: Any | None = None
-            if isinstance(cb, int) and cb in icg_map:
-                cb, icg_en = icg_map[cb]
-            raw_keys.add((cb, rec.clk_edge, icg_en))
+            cb, en_terms = self._unwrap_clk(rec.clk_bit, icg_map, clk_buf_map)
+            raw_keys.add((cb, rec.clk_edge, en_terms))
 
         if not raw_keys:
             # Purely combinational module: add default `clk` domain if `clk` port exists
             dom0_name = "clk" if "clk" in ports else "comb_clk"
             return [ClockDomainIR(id=0, name=dom0_name, edge="pos", icg_en_slot=None)], {}
 
-        def dom_name_of(clk_b: Any, icg_b: Any | None) -> str:
+        def dom_name_of(clk_b: Any, en_terms: tuple[tuple[Any, Any], ...]) -> str:
             if isinstance(clk_b, int) and clk_b in bit_to_inport_name:
                 base = bit_to_inport_name[clk_b]
             elif isinstance(clk_b, int):
                 base = self._name_for_bits([clk_b], f"clk_{clk_b}")
             else:
                 base = f"const_clk_{clk_b}"
-            if icg_b is not None:
-                return f"{base}$icg_{icg_b}"
+            if en_terms:
+                if len(en_terms) == 1 and en_terms[0][1] == "0":
+                    return f"{base}$icg_{en_terms[0][0]}"
+                suffix = "_".join(
+                    f"{g}" if s == "0" else f"{g}or{s}" for g, s in en_terms
+                )
+                return f"{base}$icg_{suffix}"
             return base
 
-        # Sort deterministically: `("clk", "pos", None)` first if present, then
+        # Sort deterministically: `("clk", "pos", ())` first if present, then
         # primary input clocks before derived clocks, then alphabetical by `(name, edge)`.
-        def sort_key(item: tuple[Any, str, Any]) -> tuple[int, int, str, int, str]:
-            cb, edge, icg_b = item
-            nm = dom_name_of(cb, icg_b)
-            is_sys_clk = 0 if (nm == "clk" and edge == "pos" and icg_b is None) else 1
+        def sort_key(
+            item: tuple[Any, str, tuple[tuple[Any, Any], ...]]
+        ) -> tuple[int, int, str, int, str]:
+            cb, edge, en_terms = item
+            nm = dom_name_of(cb, en_terms)
+            is_sys_clk = 0 if (nm == "clk" and edge == "pos" and not en_terms) else 1
             is_in_port = 0 if (isinstance(cb, int) and cb in bit_to_inport_name) else 1
             edge_ord = 0 if edge == "pos" else 1
-            return (is_sys_clk, is_in_port, nm, edge_ord, str(icg_b))
+            return (is_sys_clk, is_in_port, nm, edge_ord, str(en_terms))
 
         sorted_keys = sorted(raw_keys, key=sort_key)
         domains: list[ClockDomainIR] = []
-        key_to_id: dict[tuple[Any, str, Any], int] = {}
+        key_to_id: dict[tuple[Any, str, tuple[tuple[Any, Any], ...]], int] = {}
 
         for idx, k in enumerate(sorted_keys):
-            cb, edge, icg_b = k
-            nm = dom_name_of(cb, icg_b)
-            icg_slot = self.resolve_bits([icg_b]) if icg_b is not None else None
+            cb, edge, en_terms = k
+            nm = dom_name_of(cb, en_terms)
+            icg_slot: int | None = None
+            if en_terms:
+                term_slots: list[int] = []
+                for gate_b, sce_b in en_terms:
+                    g_slot = self.resolve_bits([gate_b])
+                    if sce_b != "0":
+                        s_slot = self.resolve_bits([sce_b])
+                        term_slots.append(self.emit_bin("or", 1, g_slot, s_slot))
+                    else:
+                        term_slots.append(g_slot)
+                acc_en = term_slots[0]
+                for ts in term_slots[1:]:
+                    acc_en = self.emit_bin("and", 1, acc_en, ts)
+                icg_slot = acc_en
             domains.append(
                 ClockDomainIR(id=idx, name=nm, edge=edge, icg_en_slot=icg_slot)
             )
@@ -1119,9 +1234,14 @@ class YosysJsonBuilder:
             y_bits = list(conns["Y"])
             aw = len(a_bits)
             yw = len(y_bits)
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             a_signed = p_int("A_SIGNED") != 0
-            a_s = self.resolve_bits(a_bits)
-            a_ext = self.emit_ext(a_signed, aw, yw, a_s)
+            a_ext = (
+                self.emit_const(yw, 0)
+                if aw == 0
+                else self.emit_ext(a_signed, aw, yw, self.resolve_bits(a_bits))
+            )
             if ctype in ("$pos", "$buf"):
                 y_s = a_ext
             elif ctype == "$not":
@@ -1144,20 +1264,27 @@ class YosysJsonBuilder:
             y_bits = list(conns["Y"])
             aw = len(a_bits)
             yw = len(y_bits)
-            a_s = self.resolve_bits(a_bits)
-            if ctype == "$reduce_and":
-                ones = self.emit_const(aw, (1 << aw) - 1)
-                b1 = self.emit_bin("eq", aw, a_s, ones)
-            elif ctype in ("$reduce_or", "$reduce_bool"):
-                z = self.emit_const(aw, 0)
-                b1 = self.emit_not(1, self.emit_bin("eq", aw, a_s, z))
-            elif ctype == "$logic_not":
-                z = self.emit_const(aw, 0)
-                b1 = self.emit_bin("eq", aw, a_s, z)
-            elif ctype == "$reduce_xor":
-                b1 = self._reduce_xor_slot(aw, a_s)
-            else:  # $reduce_xnor
-                b1 = self.emit_not(1, self._reduce_xor_slot(aw, a_s))
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
+            if aw == 0:
+                b1 = self.emit_const(
+                    1, 1 if ctype in ("$reduce_and", "$reduce_xnor", "$logic_not") else 0
+                )
+            else:
+                a_s = self.resolve_bits(a_bits)
+                if ctype == "$reduce_and":
+                    ones = self.emit_const(aw, (1 << aw) - 1)
+                    b1 = self.emit_bin("eq", aw, a_s, ones)
+                elif ctype in ("$reduce_or", "$reduce_bool"):
+                    z = self.emit_const(aw, 0)
+                    b1 = self.emit_not(1, self.emit_bin("eq", aw, a_s, z))
+                elif ctype == "$logic_not":
+                    z = self.emit_const(aw, 0)
+                    b1 = self.emit_bin("eq", aw, a_s, z)
+                elif ctype == "$reduce_xor":
+                    b1 = self._reduce_xor_slot(aw, a_s)
+                else:  # $reduce_xnor
+                    b1 = self.emit_not(1, self._reduce_xor_slot(aw, a_s))
             y_s = self.emit_ext(False, 1, yw, b1)
             return [(y_bits, y_s, yw)]
 
@@ -1167,10 +1294,22 @@ class YosysJsonBuilder:
             b_bits = list(conns["B"])
             y_bits = list(conns["Y"])
             aw, bw, yw = len(a_bits), len(b_bits), len(y_bits)
-            a_s = self.resolve_bits(a_bits)
-            b_s = self.resolve_bits(b_bits)
-            a_nz = self.emit_not(1, self.emit_bin("eq", aw, a_s, self.emit_const(aw, 0)))
-            b_nz = self.emit_not(1, self.emit_bin("eq", bw, b_s, self.emit_const(bw, 0)))
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
+            a_nz = (
+                self.emit_const(1, 0)
+                if aw == 0
+                else self.emit_not(
+                    1, self.emit_bin("eq", aw, self.resolve_bits(a_bits), self.emit_const(aw, 0))
+                )
+            )
+            b_nz = (
+                self.emit_const(1, 0)
+                if bw == 0
+                else self.emit_not(
+                    1, self.emit_bin("eq", bw, self.resolve_bits(b_bits), self.emit_const(bw, 0))
+                )
+            )
             op_k = "and" if ctype == "$logic_and" else "or"
             b1 = self.emit_bin(op_k, 1, a_nz, b_nz)
             return [(y_bits, self.emit_ext(False, 1, yw, b1), yw)]
@@ -1181,11 +1320,21 @@ class YosysJsonBuilder:
             b_bits = list(conns["B"])
             y_bits = list(conns["Y"])
             aw, bw, yw = len(a_bits), len(b_bits), len(y_bits)
-            a_signed = p_int("A_SIGNED") != 0
-            b_signed = p_int("B_SIGNED") != 0
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
+            # IEEE 1364 & Yosys simlib.v: binary operands sign-extend IFF BOTH are signed!
+            is_signed = (p_int("A_SIGNED") != 0) and (p_int("B_SIGNED") != 0)
             cw = max(aw, bw, yw)
-            a_ext = self.emit_ext(a_signed, aw, cw, self.resolve_bits(a_bits))
-            b_ext = self.emit_ext(b_signed, bw, cw, self.resolve_bits(b_bits))
+            a_ext = (
+                self.emit_const(cw, 0)
+                if aw == 0
+                else self.emit_ext(is_signed, aw, cw, self.resolve_bits(a_bits))
+            )
+            b_ext = (
+                self.emit_const(cw, 0)
+                if bw == 0
+                else self.emit_ext(is_signed, bw, cw, self.resolve_bits(b_bits))
+            )
             if ctype == "$xnor":
                 res = self.emit_not(cw, self.emit_bin("xor", cw, a_ext, b_ext))
             else:
@@ -1199,31 +1348,80 @@ class YosysJsonBuilder:
             b_bits = list(conns["B"])
             y_bits = list(conns["Y"])
             aw, bw, yw = len(a_bits), len(b_bits), len(y_bits)
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             a_signed = p_int("A_SIGNED") != 0
             b_signed = p_int("B_SIGNED") != 0
-            a_s = self.resolve_bits(a_bits)
-            b_s = self.resolve_bits(b_bits)
             cw = max(aw, yw)
 
+            if ctype == "$shiftx":
+                if aw == 0:
+                    a_ext = self.emit_shift(
+                        "shiftx", cw, 32, self.emit_const(cw, 0), self.emit_const(32, cw)
+                    )
+                else:
+                    a_s = self.resolve_bits(a_bits)
+                    if aw < cw:
+                        pad_w = cw - aw
+                        pad_x = self.emit_shift(
+                            "shiftx",
+                            pad_w,
+                            32,
+                            self.emit_const(pad_w, 0),
+                            self.emit_const(32, pad_w),
+                        )
+                        a_ext = self.emit_concat(pad_w, aw, pad_x, a_s)
+                    else:
+                        a_ext = a_s
+            else:
+                a_ext = (
+                    self.emit_const(cw, 0)
+                    if aw == 0
+                    else self.emit_ext(a_signed, aw, cw, self.resolve_bits(a_bits))
+                )
+
+            if bw == 0:
+                return [(y_bits, self.emit_ext(False, cw, yw, a_ext), yw)]
+            b_s = self.resolve_bits(b_bits)
+
             if ctype in ("$shl", "$sshl"):
-                a_ext = self.emit_ext(a_signed, aw, cw, a_s)
                 sh = self.emit_shift("shl", cw, bw, a_ext, b_s)
                 return [(y_bits, self.emit_ext(False, cw, yw, sh), yw)]
 
             if ctype == "$shr":
                 # In Yosys simlib.v: `A_SIGNED ? ($signed(A) >> B) : (A >> B)`
-                a_ext = self.emit_ext(a_signed, aw, cw, a_s)
                 sh = self.emit_shift("lshr", cw, bw, a_ext, b_s)
                 return [(y_bits, self.emit_ext(False, cw, yw, sh), yw)]
 
             if ctype == "$sshr":
-                a_ext = self.emit_ext(a_signed, aw, cw, a_s)
                 kind = "ashr" if a_signed else "lshr"
                 sh = self.emit_shift(kind, cw, bw, a_ext, b_s)
                 return [(y_bits, self.emit_ext(False, cw, yw, sh), yw)]
 
-            # `$shift` / `$shiftx`: right shift by B (if B_SIGNED and B < 0, left shift by -B)
-            a_ext = self.emit_ext(a_signed if ctype == "$shift" else False, aw, cw, a_s)
+            if ctype == "$shiftx":
+                rsh = self.emit_shift("shiftx", cw, bw, a_ext, b_s)
+                if b_signed:
+                    b_neg_cond = self.emit_extract(bw, bw - 1, 1, b_s)
+                    neg_b = self.emit_bin("sub", bw, self.emit_const(bw, 0), b_s)
+                    lsh = self.emit_shift("shl", cw, bw, a_ext, neg_b)
+                    all_x_cw = self.emit_shift(
+                        "shiftx", cw, 32, self.emit_const(cw, 0), self.emit_const(32, cw)
+                    )
+                    low_mask = self.emit_not(
+                        cw,
+                        self.emit_shift(
+                            "shl", cw, bw, self.emit_const(cw, (1 << cw) - 1), neg_b
+                        ),
+                    )
+                    lsh_x = self.emit_bin(
+                        "or", cw, lsh, self.emit_bin("and", cw, all_x_cw, low_mask)
+                    )
+                    res = self.emit_ite(cw, b_neg_cond, lsh_x, rsh)
+                else:
+                    res = rsh
+                return [(y_bits, self.emit_ext(False, cw, yw, res), yw)]
+
+            # `$shift`: right shift by B (if B_SIGNED and B < 0, left shift by -B)
             rsh = self.emit_shift("lshr", cw, bw, a_ext, b_s)
             if b_signed:
                 b_neg_cond = self.emit_extract(bw, bw - 1, 1, b_s)
@@ -1240,16 +1438,35 @@ class YosysJsonBuilder:
             b_bits = list(conns["B"])
             y_bits = list(conns["Y"])
             aw, bw, yw = len(a_bits), len(b_bits), len(y_bits)
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             is_signed = (p_int("A_SIGNED") != 0) and (p_int("B_SIGNED") != 0)
             cw = max(aw, bw)
-            a_ext = self.emit_ext(is_signed, aw, cw, self.resolve_bits(a_bits))
-            b_ext = self.emit_ext(is_signed, bw, cw, self.resolve_bits(b_bits))
+            if cw == 0:
+                b1 = self.emit_const(
+                    1, 1 if ctype in ("$eq", "$eqx", "$le", "$ge") else 0
+                )
+                return [(y_bits, self.emit_ext(False, 1, yw, b1), yw)]
+            a_ext = (
+                self.emit_const(cw, 0)
+                if aw == 0
+                else self.emit_ext(is_signed, aw, cw, self.resolve_bits(a_bits))
+            )
+            b_ext = (
+                self.emit_const(cw, 0)
+                if bw == 0
+                else self.emit_ext(is_signed, bw, cw, self.resolve_bits(b_bits))
+            )
             lt_op = "slt" if is_signed else "ult"
 
-            if ctype in ("$eq", "$eqx"):
+            if ctype == "$eq":
                 b1 = self.emit_bin("eq", cw, a_ext, b_ext)
-            elif ctype in ("$ne", "$nex"):
+            elif ctype == "$ne":
                 b1 = self.emit_not(1, self.emit_bin("eq", cw, a_ext, b_ext))
+            elif ctype == "$eqx":
+                b1 = self.emit_bin("eqx", cw, a_ext, b_ext)
+            elif ctype == "$nex":
+                b1 = self.emit_not(1, self.emit_bin("eqx", cw, a_ext, b_ext))
             elif ctype == "$lt":
                 b1 = self.emit_bin(lt_op, cw, a_ext, b_ext)
             elif ctype == "$gt":
@@ -1267,6 +1484,8 @@ class YosysJsonBuilder:
             s_bits = list(conns["S"])
             y_bits = list(conns["Y"])
             w = len(y_bits)
+            if w == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             y_s = self.emit_ite(
                 w,
                 self.resolve_bits(s_bits[:1]),
@@ -1282,11 +1501,47 @@ class YosysJsonBuilder:
             y_bits = list(conns["Y"])
             w = len(y_bits)
             sw = len(s_bits)
-            acc = self.resolve_bits(a_bits)
+            if w == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
+            attrs = cdata.get("attributes", {})
+            full_case_x_def = (
+                parse_yosys_param(attrs.get("full_case"), 0) != 0
+                and sw > 0
+                and all(isinstance(b, str) and b in "xXzZ?" for b in a_bits)
+            )
+            acc = self.emit_const(w, 0) if full_case_x_def else self.resolve_bits(a_bits)
+            if sw == 0:
+                return [(y_bits, acc, w)]
             for idx in range(sw):
                 si = self.resolve_bits([s_bits[idx]])
                 bi = self.resolve_bits(b_bits[idx * w : (idx + 1) * w])
                 acc = self.emit_ite(w, si, bi, acc)
+            # Match Yosys `simlib.v:1712-1727`: in 4-state (`Bits4X`), propagate
+            # all-X whenever ANY select bit is X, S is multi-hot (`(S & (S-1)) != 0`),
+            # or a `full_case` all-X default is selected (`S == 0`), while keeping
+            # 2-state clean (`ambig_ok == 1`) with zero spurious `const_xmask` ops!
+            s_vec = self.resolve_bits(s_bits)
+            s_known = self.emit_bin("eq", sw, s_vec, s_vec)
+            bad_cond: int | None = None
+            if sw >= 2:
+                s_m1 = self.emit_bin("sub", sw, s_vec, self.emit_const(sw, 1))
+                s_mh_bits = self.emit_bin("and", sw, s_vec, s_m1)
+                bad_cond = self.emit_not(
+                    1, self.emit_bin("eq", sw, s_mh_bits, self.emit_const(sw, 0))
+                )
+            if full_case_x_def:
+                s_zero = self.emit_bin("eq", sw, s_vec, self.emit_const(sw, 0))
+                bad_cond = (
+                    s_zero
+                    if bad_cond is None
+                    else self.emit_bin("or", 1, bad_cond, s_zero)
+                )
+            if bad_cond is not None:
+                bad_x = self.emit_shift("shiftx", 1, 1, self.emit_const(1, 0), bad_cond)
+                ambig_ok = self.emit_bin("and", 1, s_known, self.emit_not(1, bad_x))
+            else:
+                ambig_ok = s_known
+            acc = self.emit_ite(w, ambig_ok, acc, self.emit_not(w, acc))
             return [(y_bits, acc, w)]
 
         if ctype == "$bwmux":
@@ -1295,12 +1550,17 @@ class YosysJsonBuilder:
             s_bits = list(conns["S"])
             y_bits = list(conns["Y"])
             w = len(y_bits)
+            if w == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             a_s = self.resolve_bits(a_bits)
             b_s = self.resolve_bits(b_bits)
             s_s = self.resolve_bits(s_bits)
+            # IEEE 1364 consensus term `(A & B)` keeps `X ? 1 : 1 == 1` in Bits4X!
             t_part = self.emit_bin("and", w, s_s, b_s)
             f_part = self.emit_bin("and", w, self.emit_not(w, s_s), a_s)
-            return [(y_bits, self.emit_bin("or", w, t_part, f_part), w)]
+            cons = self.emit_bin("and", w, a_s, b_s)
+            res = self.emit_bin("or", w, self.emit_bin("or", w, t_part, f_part), cons)
+            return [(y_bits, res, w)]
 
         if ctype == "$bmux":
             a_bits = list(conns["A"])
@@ -1308,6 +1568,8 @@ class YosysJsonBuilder:
             y_bits = list(conns["Y"])
             w = len(y_bits)
             sw = len(s_bits)
+            if w == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
             chunks = [
                 self.resolve_bits(a_bits[i * w : (i + 1) * w])
                 for i in range(1 << sw)
@@ -1323,9 +1585,14 @@ class YosysJsonBuilder:
         if ctype == "$slice":
             a_bits = list(conns["A"])
             y_bits = list(conns["Y"])
-            off = p_int("OFFSET", 0)
+            off = max(0, p_int("OFFSET", 0))
             yw = len(y_bits)
-            return [(y_bits, self.resolve_bits(a_bits[off : off + yw]), yw)]
+            if yw == 0:
+                return [(y_bits, self.emit_const(0, 0), 0)]
+            sliced = list(a_bits[off : off + yw])
+            if len(sliced) < yw:
+                sliced.extend(["0"] * (yw - len(sliced)))
+            return [(y_bits, self.resolve_bits(sliced), yw)]
 
         if ctype == "$concat":
             a_bits = list(conns["A"])
@@ -1418,7 +1685,7 @@ class YosysJsonBuilder:
             return [(list(conns[pin]), self.emit_const(1, 0), 1)]
         if ctype.startswith("sg13g2_inv_"):
             return [(list(conns["Y"]), self.emit_not(1, b1("A")), 1)]
-        if ctype.startswith(("sg13g2_buf_", "sg13g2_dlygate")):
+        if ctype.startswith(("sg13g2_buf_", "sg13g2_clkbuf_", "sg13g2_dlygate")):
             return [(list(conns["X"]), b1("A"), 1)]
         if ctype.startswith(("sg13g2_and2_", "sg13g2_and3_", "sg13g2_and4_")):
             pins = [p for p in ("A", "B", "C", "D") if p in conns]
@@ -1483,6 +1750,13 @@ class YosysJsonBuilder:
             if "oi_" in ctype:
                 return [(list(conns["Y"]), self.emit_not(1, v), 1)]
             return [(list(conns["X"]), v, 1)]
+        if ctype.startswith(("sg13g2_a221o_", "sg13g2_a221oi_")):
+            a = self.emit_bin("and", 1, b1("A1"), b1("A2"))
+            b = self.emit_bin("and", 1, b1("B1"), b1("B2"))
+            v = self.emit_bin("or", 1, self.emit_bin("or", 1, a, b), b1("C1"))
+            if "oi_" in ctype:
+                return [(list(conns["Y"]), self.emit_not(1, v), 1)]
+            return [(list(conns["X"]), v, 1)]
         if ctype.startswith(("sg13g2_o21a_", "sg13g2_o21ai_")):
             v = self.emit_bin("and", 1, self.emit_bin("or", 1, b1("A1"), b1("A2")), b1("B1"))
             if "ai_" in ctype:
@@ -1500,6 +1774,20 @@ class YosysJsonBuilder:
 
 
 # =============================================================================
+def _escape_yosys_tcl_arg(arg: str) -> str:
+    """Safely quote a single argument for Yosys TCL (`-c`) invocation."""
+    if any(ch in arg for ch in ("\x00", "\n", "\r")):
+        raise ValueError(f"Illegal control character in Yosys argument: {arg!r}")
+    escaped = (
+        arg.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("$", "\\$")
+        .replace("[", "\\[")
+        .replace("]", "\\]")
+    )
+    return f'"{escaped}"'
+
+
 def run_yosys_to_json(
     verilog_files: list[str | Path],
     top_module: str,
@@ -1511,29 +1799,36 @@ def run_yosys_to_json(
     """Synthesize `.v`/`.sv` files through Yosys into RTLIL-JSON."""
     out_p = Path(out_json_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    read_cmds = [f"read_verilog -sv {Path(vf).resolve()}" for vf in verilog_files]
-    passes = [
-        f"hierarchy -check -top {top_module}",
-        "proc",
+    tcl_lines = [
+        f"yosys read_verilog -sv {_escape_yosys_tcl_arg(str(Path(vf).resolve()))}"
+        for vf in verilog_files
     ]
-    if flatten:
-        passes.append("flatten")
-    passes.extend(
+    tcl_lines.extend(
         [
-            "opt_expr",
-            "opt_clean",
-            "memory_map",
-            "opt",
-            f"write_json {out_p.resolve()}",
+            f"yosys hierarchy -check -top {_escape_yosys_tcl_arg(top_module)}",
+            "yosys proc",
         ]
     )
-    script = "; ".join(read_cmds + passes)
-    res = subprocess.run(
-        [yosys_bin, "-q", "-p", script],
-        capture_output=True,
-        text=True,
-        check=False,
+    if flatten:
+        tcl_lines.append("yosys flatten")
+    tcl_lines.extend(
+        [
+            "yosys opt_expr",
+            "yosys opt_clean",
+            "yosys memory_map",
+            "yosys opt",
+            f"yosys write_json {_escape_yosys_tcl_arg(str(out_p.resolve()))}",
+        ]
     )
+    with tempfile.TemporaryDirectory(prefix="qz_yosys_tcl_") as td:
+        tcl_path = Path(td) / "synth.tcl"
+        tcl_path.write_text("\n".join(tcl_lines) + "\n", encoding="utf-8")
+        res = subprocess.run(
+            [yosys_bin, "-q", "-c", str(tcl_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
     if res.returncode != 0:
         raise RuntimeError(
             f"Yosys synthesis failed (rc={res.returncode}):\n{res.stderr}\n{res.stdout}"

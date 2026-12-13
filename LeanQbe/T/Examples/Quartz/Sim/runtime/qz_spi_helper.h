@@ -27,23 +27,45 @@ typedef struct qz_spi_pins_t {
   uint32_t sys_ticks_per_half_sclk;
 } qz_spi_pins_t;
 
+static inline int qz_spi_pin_valid_u64(const void* ctx, uint32_t sig_id) {
+  const qz_signal_desc_t* info = qz_signal_info(ctx, sig_id);
+  return info != NULL && info->width >= 1U && info->width <= 64U;
+}
+
+static inline void qz_spi_drive_known(void* ctx, uint32_t sig_id, uint64_t val) {
+  uint64_t zero = 0U;
+  qz_set_bits(ctx, sig_id, &val);
+  if (qz_is_4state(ctx)) qz_set_xmask(ctx, sig_id, &zero);
+}
+
 /* Execute an N-bit MSB-first SPI Mode-0 transaction (e.g. 24-bit SiGeLink frame). */
 static inline uint64_t qz_spi_xfer_n(
     void* ctx, const qz_spi_pins_t* p, uint64_t tx_word, uint32_t nbits) {
-  if (nbits == 0U || nbits > 64U) return 0U;
-  uint64_t lo = 0, hi = 1, rx = 0;
-  qz_set_bits(ctx, p->sig_cs_n, &lo);
-  qz_set_bits(ctx, p->sig_sclk, &lo);
+  if (!ctx || !p || nbits == 0U || nbits > 64U) return 0U;
+  if (!qz_spi_pin_valid_u64(ctx, p->sig_cs_n) ||
+      !qz_spi_pin_valid_u64(ctx, p->sig_sclk) ||
+      !qz_spi_pin_valid_u64(ctx, p->sig_mosi) ||
+      !qz_spi_pin_valid_u64(ctx, p->sig_miso)) {
+    return 0U;
+  }
+  uint64_t rx = 0U;
+  qz_spi_drive_known(ctx, p->sig_cs_n, 0U);
+  qz_spi_drive_known(ctx, p->sig_sclk, 0U);
   qz_apply_async_resets(ctx);
   qz_eval_comb(ctx);
 
   for (uint32_t i = 0; i < nbits; ++i) {
     uint64_t bit = (tx_word >> (nbits - 1U - i)) & UINT64_C(1);
-    qz_set_bits(ctx, p->sig_mosi, &bit);
+    qz_spi_drive_known(ctx, p->sig_mosi, bit);
     qz_eval_comb(ctx);
 
+    /* Sample Mode-0 MISO right before rising SCLK edge (matches SPI Mode-0 setup) */
+    uint64_t miso = 0U;
+    qz_get_bits(ctx, p->sig_miso, &miso);
+    rx = (rx << 1) | (miso & UINT64_C(1));
+
     /* Rising edge of SCLK */
-    qz_set_bits(ctx, p->sig_sclk, &hi);
+    qz_spi_drive_known(ctx, p->sig_sclk, 1U);
     qz_tick_domain(ctx, p->dom_sclk_pos);
     if (p->dom_sys_clk != UINT32_MAX) {
       for (uint32_t k = 0; k < p->sys_ticks_per_half_sclk; ++k) {
@@ -52,12 +74,8 @@ static inline uint64_t qz_spi_xfer_n(
     }
     qz_eval_comb(ctx);
 
-    uint64_t miso = 0;
-    qz_get_bits(ctx, p->sig_miso, &miso);
-    rx = (rx << 1) | (miso & UINT64_C(1));
-
     /* Falling edge of SCLK */
-    qz_set_bits(ctx, p->sig_sclk, &lo);
+    qz_spi_drive_known(ctx, p->sig_sclk, 0U);
     if (p->dom_sclk_neg != UINT32_MAX) {
       qz_tick_domain(ctx, p->dom_sclk_neg);
     }
@@ -69,7 +87,7 @@ static inline uint64_t qz_spi_xfer_n(
     qz_eval_comb(ctx);
   }
 
-  qz_set_bits(ctx, p->sig_cs_n, &hi);
+  qz_spi_drive_known(ctx, p->sig_cs_n, 1U);
   qz_apply_async_resets(ctx);
   qz_eval_comb(ctx);
   return rx;

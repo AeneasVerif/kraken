@@ -2057,9 +2057,15 @@ public import LeanQbe.T.Examples.Quartz.Rv32im.Cpu
 public import LeanQbe.T.Examples.Quartz.Rv32im.Isa
 public import LeanQbe.T.Examples.Quartz.Rv32im.MulDiv
 public import LeanQbe.T.Examples.Quartz.Rv32im.Refinement
+public import LeanQbe.T.Examples.Quartz.Sim.Cert
 public import LeanQbe.T.Examples.Quartz.Sim.EmitCppSim
 public import LeanQbe.T.Examples.Quartz.Sim.FrontendQuartz
+public import LeanQbe.T.Examples.Quartz.Sim.LimbSpec
+public import LeanQbe.T.Examples.Quartz.Sim.LowerTFlat
+public import LeanQbe.T.Examples.Quartz.Sim.SerdesCanaryVerified
 public import LeanQbe.T.Examples.Quartz.Sim.SimIR
+public import LeanQbe.T.Examples.Quartz.Sim.StepSound
+public import LeanQbe.T.Examples.Quartz.Sim.TraceSound
 public import LeanQbe.T.Examples.Quartz.Sim.Tv0HarvardSim
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Emit.Verilog2001

@@ -9,7 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 import json
 from pathlib import Path
+import platform
 import subprocess
+import sys
 from typing import Any
 
 # 1. Exceptions & Low-Level Helpers
@@ -74,24 +76,23 @@ def parse_yosys_param_4state(val: Any, width: int) -> tuple[int, int]:
 
 
 def escape_cpp_string(s: str) -> str:
-    """Escape arbitrary Yosys names (including `\\` and `\"`) for C++ literals."""
+    """Escape arbitrary Yosys names (UTF-8 + fixed 3-digit octal, never `\\x..`)."""
     out: list[str] = []
-    for ch in s:
-        code = ord(ch)
-        if ch == "\\":
+    for b in s.encode("utf-8"):
+        if b == 0x5C:  # '\\'
             out.append("\\\\")
-        elif ch == '"':
+        elif b == 0x22:  # '"'
             out.append('\\"')
-        elif ch == "\n":
+        elif b == 0x0A:  # '\n'
             out.append("\\n")
-        elif ch == "\r":
+        elif b == 0x0D:  # '\r'
             out.append("\\r")
-        elif ch == "\t":
+        elif b == 0x09:  # '\t'
             out.append("\\t")
-        elif 32 <= code <= 126:
-            out.append(ch)
+        elif 32 <= b <= 126:
+            out.append(chr(b))
         else:
-            out.append(f"\\x{code:02x}")
+            out.append(f"\\{b:03o}")
     return "".join(out)
 
 
@@ -101,7 +102,9 @@ def escape_lean_string(s: str) -> str:
         s.replace("\\", "\\\\")
         .replace('"', '\\"')
         .replace("\n", "\\n")
+        .replace("\r", "\\r")
         .replace("\t", "\\t")
+        .replace("\0", "\\x00")
     )
 
 
@@ -148,11 +151,12 @@ class WordOp:
             "sub",
             "mul",
             "eq",
+            "eqx",
             "ult",
             "slt",
         ):
             return (self.args[1], self.args[2])
-        if k in ("shl", "lshr", "ashr", "concat"):
+        if k in ("shl", "lshr", "ashr", "shiftx", "concat"):
             return (self.args[2], self.args[3])
         if k == "ite":
             return (self.args[1], self.args[2], self.args[3])
@@ -178,8 +182,12 @@ class WordOp:
             return f".not {a[0]} {a[1]}"
         if k in ("and", "or", "xor", "add", "sub", "mul", "eq", "ult", "slt"):
             return f".{k} {a[0]} {a[1]} {a[2]}"
+        if k == "eqx":
+            return f".eq {a[0]} {a[1]} {a[2]}"
         if k in ("shl", "lshr", "ashr"):
             return f".{k} {a[0]} {a[1]} {a[2]} {a[3]}"
+        if k == "shiftx":
+            return f".lshr {a[0]} {a[1]} {a[2]} {a[3]}"
         if k == "extract":
             return f".extract {a[0]} {a[1]} {a[2]} {a[3]}"
         if k == "concat":
@@ -198,6 +206,8 @@ class AsyncResetIR:
     reset_val_nat: int = 0
     # Optional dynamic async-load data slot (for `$aldff` with non-const `AD`)
     dyn_ad_slot: int | None = None
+    # Optional 4-state X-mask for `ARST_VALUE` / constant `AD` in `Bits4X`
+    reset_xmask: int = 0
 
 
 @dataclass
@@ -337,9 +347,9 @@ class SimModuleIR:
             return True
         if k == "not":
             return chk(a[1], a[0])
-        if k in ("and", "or", "xor", "add", "sub", "mul", "eq", "ult", "slt"):
+        if k in ("and", "or", "xor", "add", "sub", "mul", "eq", "eqx", "ult", "slt"):
             return chk(a[1], a[0]) and chk(a[2], a[0])
-        if k in ("shl", "lshr", "ashr"):
+        if k in ("shl", "lshr", "ashr", "shiftx"):
             return chk(a[2], a[0]) and chk(a[3], a[1])
         if k == "extract":
             return chk(a[3], a[0])
@@ -367,7 +377,7 @@ class SimModuleIR:
         return [i for i in range(n) if marked[i]]
 
     def compute_cones(self) -> tuple[list[int], list[list[int]]]:
-        """Exact mirror of `SimModule.computeCones`."""
+        """Exact mirror of `SimModule.computeCones` (excluding dead guard cones)."""
         comb_roots: list[int] = []
         for p in self.out_ports:
             comb_roots.append(p.slot)
@@ -375,14 +385,6 @@ class SimModuleIR:
             comb_roots.append(b)
         for lc in self.loop_cuts:
             comb_roots.append(lc.feedback_slot)
-        for d in self.domains:
-            if d.icg_en_slot is not None:
-                comb_roots.append(d.icg_en_slot)
-        for r in self.regs:
-            if r.async_reset is not None:
-                comb_roots.append(r.async_reset.rst_slot)
-                if r.async_reset.dyn_ad_slot is not None:
-                    comb_roots.append(r.async_reset.dyn_ad_slot)
         for bb in self.blackboxes:
             comb_roots.extend(bb.in_slots)
 
@@ -430,12 +432,15 @@ class SimModuleIR:
                             "rstSlot": r.async_reset.rst_slot,
                             "activeLow": r.async_reset.active_low,
                             "resetValNat": r.async_reset.reset_val_nat,
+                            "dynAdSlot": r.async_reset.dyn_ad_slot,
+                            "resetXmask": r.async_reset.reset_xmask,
                         }
                         if r.async_reset is not None
                         else None
                     ),
                     "isCdcSync": r.is_cdc_sync,
                     "initVal": r.init_val,
+                    "initXmask": r.init_xmask,
                 }
                 for r in self.regs
             ],
@@ -448,11 +453,47 @@ class SimModuleIR:
                 for p in self.out_ports
             ],
             "badSlots": self.bad_slots,
+            "loopCuts": [
+                {
+                    "name": lc.name,
+                    "width": lc.width,
+                    "stateInIdx": lc.state_in_idx,
+                    "feedbackSlot": lc.feedback_slot,
+                }
+                for lc in self.loop_cuts
+            ],
             "combCyclesDetected": self.comb_cycles_detected,
         }
 
     def to_lean(self, def_name: str | None = None) -> str:
-        """Emit a Lean 4 `SimModule` literal compatible with `Quartz.Sim.SimIR`."""
+        """Emit a Lean 4 `SimModule` literal compatible with `Quartz.Sim.SimIR`.
+
+        Rejects modules containing constructs not representable in Tier-0 Lean 4
+        `SimModule` (`dyn_ad_slot`, `loop_cuts`, `const_xmask != 0`, or
+        `reset_xmask != 0`) rather than silently dropping semantics.
+        """
+        if self.loop_cuts:
+            raise SimIRLoweringError(
+                f"Cannot export module '{self.name}' with {len(self.loop_cuts)} "
+                "combinational loop_cuts to Lean 4 SimModule"
+            )
+        for r in self.regs:
+            if r.async_reset is not None and r.async_reset.dyn_ad_slot is not None:
+                raise SimIRLoweringError(
+                    f"Cannot export Reg '{r.name}' with dynamic async load "
+                    f"(dyn_ad_slot={r.async_reset.dyn_ad_slot}) to Lean 4 SimModule"
+                )
+            if r.async_reset is not None and r.async_reset.reset_xmask != 0:
+                raise SimIRLoweringError(
+                    f"Cannot export Reg '{r.name}' with 4-state async reset "
+                    f"(reset_xmask=0x{r.async_reset.reset_xmask:x}) to Lean 4 SimModule"
+                )
+        for idx, op in enumerate(self.stmts):
+            if op.const_xmask != 0:
+                raise SimIRLoweringError(
+                    f"Cannot export WordOp {idx} with 4-state const_xmask="
+                    f"0x{op.const_xmask:x} to Lean 4 SimModule"
+                )
         ident = def_name or f"{sanitize_cpp_ident(self.name)}SimModule"
         in_list = "[" + ", ".join(str(p.width) for p in self.in_ports) + "]"
         reg_list = "[" + ", ".join(str(r.width) for r in self.regs) + "]"
@@ -562,6 +603,9 @@ class CppSimEmitter:
         self.n_in = len(m.in_ports)
         self.n_reg = len(m.regs)
         self.base_slot = self.n_in + self.n_reg
+        self.mod_id = sanitize_cpp_ident(m.name)
+        self.ns = f"qz_mod_{self.mod_id}"
+        self._loop_cut_in_indices: set[int] = {lc.state_in_idx for lc in m.loop_cuts}
 
     def val_type(self, w: int) -> str:
         return f"qz::UVal<{w}>" if self.pol == "bitInt23" else f"qz::Bits4<{w}>"
@@ -572,14 +616,15 @@ class CppSimEmitter:
         masked = val & ((1 << w) - 1)
         if w <= 64:
             return f"qz::u_from_u64<{w}>({masked}ULL)"
+        if w <= 128:
+            lo = masked & 0xFFFFFFFFFFFFFFFF
+            hi = (masked >> 64) & 0xFFFFFFFFFFFFFFFF
+            return f"qz::u_from_u128<{w}>({lo}ULL, {hi}ULL)"
         nl = num_limbs(w)
         limbs = ", ".join(
             f"{(masked >> (64 * i)) & 0xFFFFFFFFFFFFFFFF}ULL" for i in range(nl)
         )
-        return (
-            f"([&](){{ const uint64_t l[{nl}]={{{limbs}}}; "
-            f"return qz::u_from_limbs<{w}>(l); }}())"
-        )
+        return f"qz::QBits<{w}>::of_words({limbs})"
 
     def const_expr(self, w: int, val: int, xmask: int = 0) -> str:
         if w == 0:
@@ -594,6 +639,8 @@ class CppSimEmitter:
 
     def slot_expr(self, slot_idx: int) -> str:
         if slot_idx < self.n_in:
+            if slot_idx in self._loop_cut_in_indices:
+                return f"c->stg.lc_{slot_idx}"
             return f"c->st.in_{slot_idx}"
         if slot_idx < self.base_slot:
             return f"c->st.r_{slot_idx - self.n_in}"
@@ -602,7 +649,7 @@ class CppSimEmitter:
     def emit_op_stmt(self, stmt_idx: int, op: WordOp, indent: str = "  ") -> str:
         dst = f"s_{self.base_slot + stmt_idx}"
         if op.out_width == 0:
-            return f"{indent}const int {dst} = 0; (void){dst};\n"
+            return f"{indent}[[maybe_unused]] const int {dst} = 0;\n"
         k = op.op
         a = op.args
         ref = self.slot_expr
@@ -621,29 +668,55 @@ class CppSimEmitter:
                 if b2
                 else f"qz::b4_{k}<{w}>({ref(x)}, {ref(y)})"
             )
-        elif k in ("shl", "lshr", "ashr"):
+        elif k in ("shl", "lshr", "ashr", "shiftx"):
             w, nw, x, s = a
             if nw == 0:
                 rhs = ref(x)
+            elif k == "shiftx":
+                rhs = (
+                    f"qz::u_lshr<{w}, {nw}>({ref(x)}, {ref(s)})"
+                    if b2
+                    else f"qz::b4_shiftx<{w}, {nw}>({ref(x)}, {ref(s)})"
+                )
             else:
                 pfx = "u" if b2 else "b4"
                 rhs = f"qz::{pfx}_{k}<{w}, {nw}>({ref(x)}, {ref(s)})"
-        elif k in ("eq", "ult", "slt"):
+        elif k in ("eq", "eqx", "ult", "slt"):
             w, x, y = a
-            pfx = "u" if b2 else "b4"
-            rhs = f"qz::{pfx}_{k}<{w}>({ref(x)}, {ref(y)})"
+            if w == 0:
+                rhs = self.const_expr(1, 1 if k in ("eq", "eqx") else 0)
+            elif k == "eqx":
+                rhs = (
+                    f"qz::u_eq<{w}>({ref(x)}, {ref(y)})"
+                    if b2
+                    else f"qz::b4_eqx<{w}>({ref(x)}, {ref(y)})"
+                )
+            else:
+                pfx = "u" if b2 else "b4"
+                rhs = f"qz::{pfx}_{k}<{w}>({ref(x)}, {ref(y)})"
         elif k == "extract":
             aw, lo, ln, x = a
-            pfx = "u" if b2 else "b4"
-            rhs = f"qz::{pfx}_extract<{aw}, {lo}, {ln}>({ref(x)})"
+            if aw == 0:
+                rhs = self.const_expr(ln, 0)
+            else:
+                pfx = "u" if b2 else "b4"
+                rhs = f"qz::{pfx}_extract<{aw}, {lo}, {ln}>({ref(x)})"
         elif k == "concat":
             w1, w2, hi, lo = a
-            pfx = "u" if b2 else "b4"
-            rhs = f"qz::{pfx}_concat<{w1}, {w2}>({ref(hi)}, {ref(lo)})"
+            if w1 == 0:
+                rhs = ref(lo)
+            elif w2 == 0:
+                rhs = ref(hi)
+            else:
+                pfx = "u" if b2 else "b4"
+                rhs = f"qz::{pfx}_concat<{w1}, {w2}>({ref(hi)}, {ref(lo)})"
         elif k in ("zext", "sext"):
             aw, w2, x = a
-            pfx = "u" if b2 else "b4"
-            rhs = f"qz::{pfx}_{k}<{aw}, {w2}>({ref(x)})"
+            if aw == 0:
+                rhs = self.const_expr(w2, 0)
+            else:
+                pfx = "u" if b2 else "b4"
+                rhs = f"qz::{pfx}_{k}<{aw}, {w2}>({ref(x)})"
         elif k == "rep":
             ew, n, x = a
             pfx = "u" if b2 else "b4"
@@ -693,7 +766,7 @@ class CppSimEmitter:
             s.append(self.emit_op_stmt(idx, self.m.stmts[idx], indent="      "))
         s.append("      bool _all_eq = true;\n")
         for lc in self.m.loop_cuts:
-            cur_e = f"c->st.in_{lc.state_in_idx}"
+            cur_e = f"c->stg.lc_{lc.state_in_idx}"
             nxt_e = self.slot_expr(lc.feedback_slot)
             if self.pol == "bitInt23":
                 eq_c = f"({cur_e} == {nxt_e})"
@@ -712,7 +785,7 @@ class CppSimEmitter:
 
     def emit_header(self) -> str:
         m = self.m
-        guard = f"QZ_MODEL_{sanitize_cpp_ident(m.name)}_HPP"
+        guard = f"QZ_MODEL_{self.mod_id}_HPP"
         s: list[str] = [
             f"#ifndef {guard}\n",
             f"#define {guard}\n",
@@ -720,10 +793,11 @@ class CppSimEmitter:
             '#include "qz_spi_helper.h"\n',
             "#include <cstring>\n",
             "#include <type_traits>\n\n",
+            f"namespace {self.ns} {{\n\n",
             "struct QzModelState {\n",
         ]
         for i, p in enumerate(m.in_ports):
-            if p.width > 0:
+            if p.width > 0 and i not in self._loop_cut_in_indices:
                 s.append(f"  {self.val_type(p.width)} in_{i}{{}};\n")
         for i, r in enumerate(m.regs):
             if r.width > 0:
@@ -745,6 +819,11 @@ class CppSimEmitter:
                 if self.opts.enable_cdc_fuzz and r.is_cdc_sync:
                     s.append(f"  {self.val_type(r.width)} cdc_prev_d_{i}{{}};\n")
                     s.append(f"  {self.val_type(r.width)} cdc_cur_d_{i}{{}};\n")
+        for lc in m.loop_cuts:
+            if lc.width > 0:
+                s.append(f"  {self.val_type(lc.width)} lc_{lc.state_in_idx}{{}};\n")
+        n_dom_arr = max(1, len(m.domains))
+        s.append(f"  bool dom_noop[{n_dom_arr}]{{}};\n")
         s.append("  uint8_t _pad = 0;\n};\n\n")
         s.append(
             "struct QzBbEntry { qz_bb_fn_t fn = nullptr; void* user = nullptr; };\n\n"
@@ -768,12 +847,16 @@ class CppSimEmitter:
         )
         for d in m.domains:
             s.append(f"void qz_eval_domain_next_{d.id}(QzModelCtx* c);\n")
+        s.append(f"\n}}  // namespace {self.ns}\n")
         s.append(f"\n#endif /* {guard} */\n")
         return "".join(s)
 
     def emit_eval_comb_fn(self, comb_ops: list[int]) -> str:
         m = self.m
-        s = ["void qz_eval_comb_impl(QzModelCtx* c) {\n  (void)c;\n"]
+        s = [
+            f"namespace {self.ns} {{\n\n",
+            "void qz_eval_comb_impl(QzModelCtx* c) {\n  (void)c;\n",
+        ]
         s.append(self._emit_delta_converge_prefix(comb_ops))
         for i, p in enumerate(m.out_ports):
             if p.width > 0:
@@ -786,46 +869,61 @@ class CppSimEmitter:
                     f"  if (c->bbs[{bb.id}].fn) {{\n"
                     f"    c->bbs[{bb.id}].fn(c, {bb.id}U, c->bbs[{bb.id}].user);\n  }}\n"
                 )
-        s.append("}\n\n")
+        s.append(f"}}\n\n}}  // namespace {self.ns}\n\n")
         return "".join(s)
 
     def emit_async_reset_fn(self) -> str:
         m = self.m
         rst_roots: list[int] = []
-        for r in m.regs:
-            if r.async_reset is not None:
+        arst_regs: list[tuple[int, RegDescIR]] = []
+        for i, r in enumerate(m.regs):
+            if r.width > 0 and r.async_reset is not None:
+                arst_regs.append((i, r))
                 rst_roots.append(r.async_reset.rst_slot)
                 if r.async_reset.dyn_ad_slot is not None:
                     rst_roots.append(r.async_reset.dyn_ad_slot)
         rst_cone = m.collect_cone(rst_roots)
         s = [
+            f"namespace {self.ns} {{\n\n",
             "void qz_apply_async_resets_impl("
             "QzModelCtx* c, const uint64_t* mask, uint32_t nw) {\n",
             "  (void)c; (void)mask; (void)nw;\n",
         ]
         s.append(self._emit_delta_converge_prefix(rst_cone))
-        for i, r in enumerate(m.regs):
-            if r.width > 0 and r.async_reset is not None:
+        if arst_regs:
+            n_words = max(1, (len(m.regs) + 63) // 64)
+            s.append(f"  uint64_t rst_hit[{n_words}]{{}};\n")
+            # Phase 1: evaluate all asserted async resets against pre-reset `c->st` into `c->stg.nr_i`
+            for i, r in arst_regs:
+                assert r.async_reset is not None
                 ar = r.async_reset
                 act = self.rst_active_val(ar)
                 not_zero = f"!{self.is_def_zero(act)}"
                 rval = (
                     self.slot_expr(ar.dyn_ad_slot)
                     if ar.dyn_ad_slot is not None
-                    else self.const_expr(r.width, ar.reset_val_nat)
+                    else self.const_expr(r.width, ar.reset_val_nat, ar.reset_xmask)
                 )
                 merged = self.mux_expr(r.width, act, rval, f"c->st.r_{i}")
                 w_idx, b_idx = i // 64, i % 64
                 s.append(
                     f"  if ((!mask || ({w_idx}U < nw && ((mask[{w_idx}U] >> {b_idx}U) & 1ULL)))"
                     f" && {not_zero}) {{\n"
-                    f"    c->st.r_{i} = {merged};\n"
-                    f"    c->stg.nr_{i} = c->st.r_{i};\n"
+                    f"    c->stg.nr_{i} = {merged};\n"
+                    f"    rst_hit[{w_idx}U] |= (UINT64_C(1) << {b_idx}U);\n"
+                    "  }\n"
+                )
+            # Phase 2: commit staged async resets simultaneously (no ordering race!)
+            for i, _ in arst_regs:
+                w_idx, b_idx = i // 64, i % 64
+                s.append(
+                    f"  if ((rst_hit[{w_idx}U] >> {b_idx}U) & 1ULL) {{\n"
+                    f"    c->st.r_{i} = c->stg.nr_{i};\n"
                     "  }\n"
                 )
         s.append("  qz_refresh_cdc_wires_impl(c, true);\n")
         s.append("  qz_eval_comb_impl(c);\n")
-        s.append("}\n\n")
+        s.append(f"}}\n\n}}  // namespace {self.ns}\n\n")
         return "".join(s)
 
     def emit_cdc_wires_fn(self) -> str:
@@ -835,10 +933,13 @@ class CppSimEmitter:
             for i, r in enumerate(m.regs)
             if self.opts.enable_cdc_fuzz and r.is_cdc_sync and r.width > 0
         ]
-        s = ["void qz_refresh_cdc_wires_impl(QzModelCtx* c, bool is_init) {\n"]
-        s.append("  (void)c; (void)is_init;\n")
+        s = [
+            f"namespace {self.ns} {{\n\n",
+            "void qz_refresh_cdc_wires_impl(QzModelCtx* c, bool is_init) {\n",
+            "  (void)c; (void)is_init;\n",
+        ]
         if not cdc_regs:
-            s.append("}\n\n")
+            s.append(f"}}\n\n}}  // namespace {self.ns}\n\n")
             return "".join(s)
         roots = [r.next_slot for _, r in cdc_regs]
         cone = m.collect_cone(roots)
@@ -858,12 +959,16 @@ class CppSimEmitter:
                 f"    c->stg.cdc_cur_d_{i} = {de};\n"
                 f"  }}\n"
             )
-        s.append("}\n\n")
+        s.append(f"}}\n\n}}  // namespace {self.ns}\n\n")
         return "".join(s)
 
     def emit_domain_next_fn(self, dom: ClockDomainIR, dom_ops: list[int]) -> str:
         m = self.m
-        s = [f"void qz_eval_domain_next_{dom.id}(QzModelCtx* c) {{\n  (void)c;\n"]
+        s = [
+            f"namespace {self.ns} {{\n\n",
+            f"void qz_eval_domain_next_{dom.id}(QzModelCtx* c) {{\n",
+            f"  (void)c;\n  c->stg.dom_noop[{dom.id}] = false;\n",
+        ]
 
         guard_roots: list[int] = [lc.feedback_slot for lc in m.loop_cuts]
         if dom.icg_en_slot is not None:
@@ -881,21 +986,39 @@ class CppSimEmitter:
             en_val = self.slot_expr(dom.icg_en_slot)
             s.append(f"  const auto icg_val = {en_val};\n")
             s.append(f"  if ({self.is_def_zero('icg_val')}) {{\n")
-            for i, r in enumerate(m.regs):
-                if r.domain_id == dom.id and r.width > 0:
-                    if r.async_reset is not None:
-                        ar = r.async_reset
-                        act = self.rst_active_val(ar)
-                        rval = (
-                            self.slot_expr(ar.dyn_ad_slot)
-                            if ar.dyn_ad_slot is not None
-                            else self.const_expr(r.width, ar.reset_val_nat)
-                        )
-                        mux = self.mux_expr(r.width, act, rval, f"c->st.r_{i}")
-                        s.append(f"    c->stg.nr_{i} = {mux};\n")
-                    else:
-                        s.append(f"    c->stg.nr_{i} = c->st.r_{i};\n")
-            s.append("    return;\n  }\n")
+            dom_arst_regs = [
+                (i, r)
+                for i, r in enumerate(m.regs)
+                if r.domain_id == dom.id and r.width > 0 and r.async_reset is not None
+            ]
+            if not dom_arst_regs:
+                s.append(f"    c->stg.dom_noop[{dom.id}] = true;\n    return;\n")
+            else:
+                s.append("    bool _any_arst = false;\n")
+                for _, r in dom_arst_regs:
+                    assert r.async_reset is not None
+                    act = self.rst_active_val(r.async_reset)
+                    s.append(f"    if (!{self.is_def_zero(act)}) _any_arst = true;\n")
+                s.append("    if (!_any_arst) {\n")
+                s.append(f"      c->stg.dom_noop[{dom.id}] = true;\n      return;\n    }}\n")
+                for i, r in enumerate(m.regs):
+                    if r.domain_id == dom.id and r.width > 0:
+                        if r.async_reset is not None:
+                            ar = r.async_reset
+                            act = self.rst_active_val(ar)
+                            rval = (
+                                self.slot_expr(ar.dyn_ad_slot)
+                                if ar.dyn_ad_slot is not None
+                                else self.const_expr(
+                                    r.width, ar.reset_val_nat, ar.reset_xmask
+                                )
+                            )
+                            mux = self.mux_expr(r.width, act, rval, f"c->st.r_{i}")
+                            s.append(f"    c->stg.nr_{i} = {mux};\n")
+                        else:
+                            s.append(f"    c->stg.nr_{i} = c->st.r_{i};\n")
+                s.append("    return;\n")
+            s.append("  }\n")
 
         for idx in dom_ops:
             if idx not in in_guard:
@@ -918,7 +1041,7 @@ class CppSimEmitter:
                         else "true"
                     )
                     s.append(f"    if ({rst_not_act}) {{\n")
-                    s.append(f"      const auto raw_d = nxt_v;\n")
+                    s.append("      const auto raw_d = nxt_v;\n")
                     s.append(f"      const auto prev_d = c->stg.cdc_prev_d_{i};\n")
                     s.append("      uint32_t flt = c->cdc_fuzz.sample_fault();\n")
                     s.append("      if (flt == 1U) nxt_v = prev_d;\n")
@@ -955,19 +1078,22 @@ class CppSimEmitter:
                     rval = (
                         self.slot_expr(ar.dyn_ad_slot)
                         if ar.dyn_ad_slot is not None
-                        else self.const_expr(r.width, ar.reset_val_nat)
+                        else self.const_expr(r.width, ar.reset_val_nat, ar.reset_xmask)
                     )
                     final_e = self.mux_expr(r.width, act, rval, "nxt_v")
                     s.append(f"    c->stg.nr_{i} = {final_e};\n")
                 else:
                     s.append(f"    c->stg.nr_{i} = nxt_v;\n")
                 s.append("  }\n")
-        s.append("}\n\n")
+        s.append(f"}}\n\n}}  // namespace {self.ns}\n\n")
         return "".join(s)
 
     def emit_abi_body(self) -> str:
         m = self.m
-        s: list[str] = ["static const qz_domain_desc_t kDomains[] = {\n"]
+        s: list[str] = [
+            f"using namespace {self.ns};\n\n",
+            "static const qz_domain_desc_t kDomains[] = {\n",
+        ]
         for d in m.domains:
             edge_n = 0 if d.edge == "pos" else 1
             icg_n = 1 if d.icg_en_slot is not None else 0
@@ -1016,7 +1142,7 @@ class CppSimEmitter:
 
         s.append('extern "C" {\n\n')
         s.append(
-            "void qz_reset_state(void* ctx) {\n"
+            "QZ_ABI_EXPORT void qz_reset_state(void* ctx) {\n"
             "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
             "  std::memset(&c->st, 0, sizeof(QzModelState));\n"
             "  std::memset(&c->stg, 0, sizeof(QzModelStaging));\n"
@@ -1030,6 +1156,7 @@ class CppSimEmitter:
             init_x = r.init_xmask
             if init_v is None and init_x == 0 and r.async_reset is not None:
                 init_v = r.async_reset.reset_val_nat
+                init_x = r.async_reset.reset_xmask
             iv = init_v if init_v is not None else 0
             if self.pol == "bitInt23":
                 if iv != 0:
@@ -1045,33 +1172,40 @@ class CppSimEmitter:
                     )
         s.append("  qz_refresh_cdc_wires_impl(c, true);\n  qz_eval_comb_impl(c);\n}\n\n")
 
+        restore_lc_reset = "".join(
+            f"  c->stg.lc_{lc.state_in_idx} = {{}};\n"
+            for lc in m.loop_cuts
+            if lc.width > 0
+        )
         s.extend(
             [
-                "void* qz_create(void) {\n"
+                "QZ_ABI_EXPORT void* qz_create(void) {\n"
                 "  auto* c = new QzModelCtx{};\n"
                 "  qz_reset_state(c);\n  return c;\n}\n\n",
-                "void qz_destroy(void* ctx) { delete static_cast<QzModelCtx*>(ctx); }\n",
-                "size_t qz_state_bytes(const void*) { return sizeof(QzModelState); }\n",
-                "void qz_snapshot(const void* ctx, void* dst) {\n"
+                "QZ_ABI_EXPORT void qz_destroy(void* ctx) { delete static_cast<QzModelCtx*>(ctx); }\n",
+                "QZ_ABI_EXPORT size_t qz_state_bytes(const void*) { return sizeof(QzModelState); }\n",
+                "QZ_ABI_EXPORT void qz_snapshot(const void* ctx, void* dst) {\n"
                 "  const auto* c = static_cast<const QzModelCtx*>(ctx);\n"
                 "  std::memcpy(dst, &c->st, sizeof(QzModelState));\n}\n",
-                "void qz_restore(void* ctx, const void* src) {\n"
+                "QZ_ABI_EXPORT void qz_restore(void* ctx, const void* src) {\n"
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
                 "  std::memcpy(&c->st, src, sizeof(QzModelState));\n"
-                "  c->sched.now_fs = c->st.time_fs;\n}\n\n",
-                "void qz_eval_comb(void* ctx) { qz_eval_comb_impl(static_cast<QzModelCtx*>(ctx)); }\n",
-                "void qz_apply_async_resets(void* ctx) {\n"
+                f"{restore_lc_reset}"
+                "  c->sched.now_fs = c->st.time_fs;\n"
+                "  qz_refresh_cdc_wires_impl(c, true);\n}\n\n",
+                "QZ_ABI_EXPORT void qz_eval_comb(void* ctx) { qz_eval_comb_impl(static_cast<QzModelCtx*>(ctx)); }\n",
+                "QZ_ABI_EXPORT void qz_apply_async_resets(void* ctx) {\n"
                 "  qz_apply_async_resets_impl(static_cast<QzModelCtx*>(ctx), nullptr, 0U);\n}\n",
-                "void qz_apply_async_resets_mask(void* ctx, const uint64_t* m, uint32_t nw) {\n"
+                "QZ_ABI_EXPORT void qz_apply_async_resets_mask(void* ctx, const uint64_t* m, uint32_t nw) {\n"
                 "  qz_apply_async_resets_impl(static_cast<QzModelCtx*>(ctx), m, nw);\n}\n\n",
-                "uint64_t qz_comb_loop_errors(const void* ctx) {\n"
+                "QZ_ABI_EXPORT uint64_t qz_comb_loop_errors(const void* ctx) {\n"
                 "  return static_cast<const QzModelCtx*>(ctx)->comb_loop_errors;\n}\n\n",
             ]
         )
 
         # eval_domain_next & commit_domain
         s.append(
-            "void qz_eval_domain_next(void* ctx, uint32_t dom_id) {\n"
+            "QZ_ABI_EXPORT void qz_eval_domain_next(void* ctx, uint32_t dom_id) {\n"
             "  auto* c = static_cast<QzModelCtx*>(ctx);\n  switch (dom_id) {\n"
         )
         for d in m.domains:
@@ -1079,37 +1213,39 @@ class CppSimEmitter:
         s.append("    default: break;\n  }\n}\n\n")
 
         s.append(
-            "void qz_commit_domain(void* ctx, uint32_t dom_id) {\n"
-            "  auto* c = static_cast<QzModelCtx*>(ctx);\n  switch (dom_id) {\n"
+            "QZ_ABI_EXPORT void qz_commit_domain(void* ctx, uint32_t dom_id) {\n"
+            "  auto* c = static_cast<QzModelCtx*>(ctx);\n  (void)c;\n  switch (dom_id) {\n"
         )
         for d in m.domains:
             s.append(f"    case {d.id}U:\n")
+            s.append(f"      if (!c->stg.dom_noop[{d.id}]) {{\n")
             for i, r in enumerate(m.regs):
                 if r.domain_id == d.id and r.width > 0:
-                    s.append(f"      c->st.r_{i} = c->stg.nr_{i};\n")
+                    s.append(f"        c->st.r_{i} = c->stg.nr_{i};\n")
             for bb in m.blackboxes:
                 if bb.is_seq and bb.clock_dom == d.id:
                     s.append(
-                        f"      if (c->bbs[{bb.id}].fn) {{\n"
-                        f"        c->bbs[{bb.id}].fn(c, {bb.id}U, c->bbs[{bb.id}].user);\n"
-                        "      }\n"
+                        f"        if (c->bbs[{bb.id}].fn) {{\n"
+                        f"          c->bbs[{bb.id}].fn(c, {bb.id}U, c->bbs[{bb.id}].user);\n"
+                        "        }\n"
                     )
-            s.append("      break;\n")
-        s.append("    default: break;\n  }\n")
-        s.append("  qz_refresh_cdc_wires_impl(c, false);\n}\n\n")
+            s.append("      }\n      break;\n")
+        s.append("    default: break;\n  }\n}\n\n")
 
+        nd = len(m.domains)
+        nd_clamped = min(nd, 64)
         s.append(
-            "void qz_tick_domains_mask(void* ctx, uint64_t dom_mask) {\n"
-            f"  const uint32_t nd = {len(m.domains)}U;\n"
+            "QZ_ABI_EXPORT void qz_tick_domains_mask(void* ctx, uint64_t dom_mask) {\n"
+            f"  const uint32_t nd = {nd_clamped}U;\n"
             "  for (uint32_t d = 0; d < nd; ++d) {\n"
             "    if ((dom_mask >> d) & UINT64_C(1)) qz_eval_domain_next(ctx, d);\n  }\n"
             "  for (uint32_t d = 0; d < nd; ++d) {\n"
             "    if ((dom_mask >> d) & UINT64_C(1)) qz_commit_domain(ctx, d);\n  }\n"
+            "  qz_refresh_cdc_wires_impl(static_cast<QzModelCtx*>(ctx), false);\n"
             "  qz_eval_comb(ctx);\n}\n\n"
         )
 
         # Reflection
-        nd = len(m.domains)
         dom_info_body = (
             f"  return (idx < {nd}U) ? &kDomains[idx] : nullptr;\n"
             if nd > 0
@@ -1129,11 +1265,11 @@ class CppSimEmitter:
         )
         s.extend(
             [
-                f"uint32_t qz_num_domains(const void*) {{ return {nd}U; }}\n",
-                f"const qz_domain_desc_t* qz_domain_info(const void*, uint32_t idx) {{\n{dom_info_body}}}\n",
-                f"uint32_t qz_num_signals(const void*) {{ return {n_tot}U; }}\n",
-                f"const qz_signal_desc_t* qz_signal_info(const void*, uint32_t idx) {{\n{sig_info_body}}}\n",
-                f"int32_t qz_find_signal(const void*, const char* name) {{\n{find_sig_body}}}\n\n",
+                f"QZ_ABI_EXPORT uint32_t qz_num_domains(const void*) {{ return {nd}U; }}\n",
+                f"QZ_ABI_EXPORT const qz_domain_desc_t* qz_domain_info(const void*, uint32_t idx) {{\n{dom_info_body}}}\n",
+                f"QZ_ABI_EXPORT uint32_t qz_num_signals(const void*) {{ return {n_tot}U; }}\n",
+                f"QZ_ABI_EXPORT const qz_signal_desc_t* qz_signal_info(const void*, uint32_t idx) {{\n{sig_info_body}}}\n",
+                f"QZ_ABI_EXPORT int32_t qz_find_signal(const void*, const char* name) {{\n{find_sig_body}}}\n\n",
             ]
         )
 
@@ -1147,7 +1283,7 @@ class CppSimEmitter:
 
         def emit_getter(fn_name: str, is_x: bool) -> str:
             g = [
-                f"void {fn_name}(const void* ctx, uint32_t sig_id, uint64_t* dst) {{\n",
+                f"QZ_ABI_EXPORT void {fn_name}(const void* ctx, uint32_t sig_id, uint64_t* dst) {{\n",
                 "  const auto* c = static_cast<const QzModelCtx*>(ctx);\n",
                 "  (void)c; (void)dst;\n  switch (sig_id) {\n",
             ]
@@ -1170,15 +1306,21 @@ class CppSimEmitter:
                 if is_x:
                     return ""
                 return f"    case {cid}U: c->st.{fld} = qz::u_from_limbs<{w}>(src); break;\n"
-            sub = "x" if is_x else "v"
+            if not is_x:
+                # `qz_sim_abi.h` 4-state contract: `qz_set_bits` writes a known value
+                # (clearing stale xmask so `X -> 1` transitions are never wiped to `0`!).
+                return (
+                    f"    case {cid}U: c->st.{fld} = "
+                    f"qz::Bits4<{w}>::known(qz::u_from_limbs<{w}>(src)); break;\n"
+                )
             return (
-                f"    case {cid}U: c->st.{fld}.{sub} = qz::u_from_limbs<{w}>(src);\n"
+                f"    case {cid}U: c->st.{fld}.x = qz::u_from_limbs<{w}>(src);\n"
                 f"      c->st.{fld} = c->st.{fld}.canon(); break;\n"
             )
 
         def emit_setter(fn_name: str, is_x: bool) -> str:
             g = [
-                f"void {fn_name}(void* ctx, uint32_t sig_id, const uint64_t* src) {{\n",
+                f"QZ_ABI_EXPORT void {fn_name}(void* ctx, uint32_t sig_id, const uint64_t* src) {{\n",
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n",
                 "  (void)c; (void)src;\n  switch (sig_id) {\n",
             ]
@@ -1194,15 +1336,18 @@ class CppSimEmitter:
         s.append(emit_getter("qz_get_bits", False))
         s.append(emit_setter("qz_set_bits", False))
         is_4s = 0 if self.pol == "bitInt23" else 1
-        s.append(f"int qz_is_4state(const void*) {{ return {is_4s}; }}\n")
+        s.append(f"QZ_ABI_EXPORT int qz_is_4state(const void*) {{ return {is_4s}; }}\n")
         s.append(emit_getter("qz_get_xmask", True))
         s.append(emit_setter("qz_set_xmask", True))
 
         # Fast batch cycle runners
         has_bb = len(m.blackboxes) > 0
+        has_cdc = self.opts.enable_cdc_fuzz and any(
+            r.is_cdc_sync and r.width > 0 for r in m.regs
+        )
         s.append(
-            "void qz_run_cycles_mask(void* ctx, uint64_t dom_mask, uint64_t n_cycles) {\n"
-            f"  const uint32_t nd = {nd}U;\n"
+            "QZ_ABI_EXPORT void qz_run_cycles_mask(void* ctx, uint64_t dom_mask, uint64_t n_cycles) {\n"
+            f"  const uint32_t nd = {nd_clamped}U;\n"
         )
         if has_bb:
             s.append("  qz_eval_comb(ctx);\n")
@@ -1215,6 +1360,8 @@ class CppSimEmitter:
             "      if ((dom_mask >> d) & UINT64_C(1)) qz_commit_domain(ctx, d);\n"
             "    }\n"
         )
+        if has_cdc:
+            s.append("    qz_refresh_cdc_wires_impl(static_cast<QzModelCtx*>(ctx), false);\n")
         if has_bb:
             s.append("    qz_eval_comb(ctx);\n")
         s.append("  }\n")
@@ -1222,31 +1369,36 @@ class CppSimEmitter:
             s.append("  qz_eval_comb(ctx);\n")
         s.append("}\n\n")
         s.append(
-            "void qz_run_cycles(void* ctx, uint32_t dom_id, uint64_t n_cycles) {\n"
+            "QZ_ABI_EXPORT void qz_run_cycles(void* ctx, uint32_t dom_id, uint64_t n_cycles) {\n"
             "  uint64_t mask = (dom_id < 64U) ? (UINT64_C(1) << dom_id) : 0U;\n"
             "  qz_run_cycles_mask(ctx, mask, n_cycles);\n"
             "}\n\n"
         )
 
         # Scheduler, Blackboxes, CDC Fuzz, VCD
-        n_bb = max(1, len(m.blackboxes))
+        n_bb_actual = len(m.blackboxes)
+        reg_bb_body = (
+            f"  auto* c = static_cast<QzModelCtx*>(ctx);\n"
+            f"  if (bb_id < {n_bb_actual}U) c->bbs[bb_id] = {{cb, user}};\n"
+            if n_bb_actual > 0
+            else "  (void)ctx; (void)bb_id; (void)cb; (void)user;\n"
+        )
         mod_esc = escape_cpp_string(m.name)
         neg_expr = f"(d < {nd}U) && (kDomains[d].edge == 1U)" if nd > 0 else "false"
         s.extend(
             [
-                "void qz_register_blackbox(void* ctx, uint32_t bb_id, qz_bb_fn_t cb, void* user) {\n"
-                "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
-                f"  if (bb_id < {n_bb}U) c->bbs[bb_id] = {{cb, user}};\n}}\n",
-                "void qz_add_clock(void* ctx, uint32_t d, uint64_t hp, int64_t ph) {\n"
+                "QZ_ABI_EXPORT void qz_register_blackbox(void* ctx, uint32_t bb_id, qz_bb_fn_t cb, void* user) {\n"
+                f"{reg_bb_body}}}\n",
+                "QZ_ABI_EXPORT void qz_add_clock(void* ctx, uint32_t d, uint64_t hp, int64_t ph) {\n"
                 f"  bool neg = {neg_expr};\n"
                 "  static_cast<QzModelCtx*>(ctx)->sched.add_clock(d, hp, ph, neg);\n}\n",
-                "void qz_clear_clocks(void* ctx) { static_cast<QzModelCtx*>(ctx)->sched.clear(); }\n",
-                "uint64_t qz_get_time_fs(const void* ctx) {\n"
+                "QZ_ABI_EXPORT void qz_clear_clocks(void* ctx) { static_cast<QzModelCtx*>(ctx)->sched.clear(); }\n",
+                "QZ_ABI_EXPORT uint64_t qz_get_time_fs(const void* ctx) {\n"
                 "  return static_cast<const QzModelCtx*>(ctx)->st.time_fs;\n}\n",
-                "void qz_set_time_fs(void* ctx, uint64_t t_fs) {\n"
+                "QZ_ABI_EXPORT void qz_set_time_fs(void* ctx, uint64_t t_fs) {\n"
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
                 "  c->st.time_fs = t_fs; c->sched.now_fs = t_fs;\n}\n",
-                "void qz_step_until_fs(void* ctx, uint64_t target, qz_analog_cb_t cb, void* u) {\n"
+                "QZ_ABI_EXPORT void qz_step_until_fs(void* ctx, uint64_t target, qz_analog_cb_t cb, void* u) {\n"
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
                 "  c->sched.now_fs = c->st.time_fs;\n"
                 "  c->sched.step_until(target, ctx, cb, u,\n"
@@ -1255,17 +1407,17 @@ class CppSimEmitter:
                 "      qz_tick_domains_mask(ctx, mask);\n    },\n"
                 "    [&]() { c->st.time_fs = c->sched.now_fs; qz_eval_comb(ctx); });\n"
                 "  c->st.time_fs = c->sched.now_fs;\n}\n",
-                "void qz_set_cdc_fuzz(void* ctx, uint64_t seed, uint64_t ap, uint32_t ppm) {\n"
+                "QZ_ABI_EXPORT void qz_set_cdc_fuzz(void* ctx, uint64_t seed, uint64_t ap, uint32_t ppm) {\n"
                 "  static_cast<QzModelCtx*>(ctx)->cdc_fuzz.configure(seed, ap, ppm);\n}\n",
-                "int qz_vcd_open(void* ctx, const char* path) {\n"
+                "QZ_ABI_EXPORT int qz_vcd_open(void* ctx, const char* path) {\n"
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
                 f'  return c->vcd.open(path, "{mod_esc}", kSignals, {n_tot}U);\n}}\n',
-                "void qz_vcd_dump(void* ctx, uint64_t t_fs) {\n"
+                "QZ_ABI_EXPORT void qz_vcd_dump(void* ctx, uint64_t t_fs) {\n"
                 "  auto* c = static_cast<QzModelCtx*>(ctx);\n"
                 f"  c->vcd.dump(t_fs, kSignals, {n_tot}U, qz_is_4state(ctx) != 0,\n"
                 "    [&](uint32_t id, uint64_t* dst) { qz_get_bits(ctx, id, dst); },\n"
                 "    [&](uint32_t id, uint64_t* dst) { qz_get_xmask(ctx, id, dst); });\n}\n",
-                "void qz_vcd_close(void* ctx) { static_cast<QzModelCtx*>(ctx)->vcd.close(); }\n\n",
+                "QZ_ABI_EXPORT void qz_vcd_close(void* ctx) { static_cast<QzModelCtx*>(ctx)->vcd.close(); }\n\n",
             ]
         )
 
@@ -1274,12 +1426,13 @@ class CppSimEmitter:
         if self.opts.emit_spi_accel:
             s.extend(
                 [
-                    "uint64_t qz_spi_xfer_n_host("
+                    "QZ_ABI_EXPORT uint64_t qz_spi_xfer_n_host("
                     "void* ctx, const qz_spi_pins_t* p, uint64_t tx, uint32_t nb) {\n"
                     "  return qz_spi_xfer_n(ctx, p, tx, nb);\n}\n",
-                    "void qz_spi_xfer24_batch_host("
+                    "QZ_ABI_EXPORT void qz_spi_xfer24_batch_host("
                     "void* ctx, const qz_spi_pins_t* p, const uint32_t* tx, "
                     "uint32_t* rx, size_t n) {\n"
+                    "  if (!ctx || !p || (!tx && n > 0U)) return;\n"
                     "  for (size_t i = 0; i < n; ++i) {\n"
                     "    uint32_t r = qz_spi_xfer24(ctx, p, tx[i]);\n"
                     "    if (rx) rx[i] = r;\n"
@@ -1382,6 +1535,7 @@ def compile_cpp_bundle(
         "-std=c++23",
         opt_level,
         "-fPIC",
+        "-fvisibility=hidden",
         "-Wall",
         "-Wextra",
         "-Werror",
@@ -1389,8 +1543,9 @@ def compile_cpp_bundle(
         f"-I{od}",
     ]
     if sanitize:
+        arch = platform.machine() or "x86_64"
         asan_so = subprocess.check_output(
-            [cxx, "-print-file-name=libclang_rt.asan-x86_64.so"], text=True
+            [cxx, f"-print-file-name=libclang_rt.asan-{arch}.so"], text=True
         ).strip()
         asan_dir = str(Path(asan_so).resolve().parent)
         base_flags.extend(
@@ -1405,8 +1560,9 @@ def compile_cpp_bundle(
     if extra_cxxflags:
         base_flags.extend(extra_cxxflags)
 
+    link_extra = ["-Wl,-Bsymbolic-functions"] if sys.platform.startswith("linux") else []
     if len(tu_paths) == 1:
-        cmd = base_flags + ["-shared", str(tu_paths[0]), "-o", str(so_p)]
+        cmd = base_flags + ["-shared"] + link_extra + [str(tu_paths[0]), "-o", str(so_p)]
         res = subprocess.run(cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             raise RuntimeError(
@@ -1428,7 +1584,13 @@ def compile_cpp_bundle(
         with ThreadPoolExecutor(max_workers=min(8, len(tu_paths))) as pool:
             obj_paths = list(pool.map(_compile_one, tu_paths))
 
-        link_cmd = base_flags + ["-shared"] + [str(o) for o in obj_paths] + ["-o", str(so_p)]
+        link_cmd = (
+            base_flags
+            + ["-shared"]
+            + link_extra
+            + [str(o) for o in obj_paths]
+            + ["-o", str(so_p)]
+        )
         res = subprocess.run(link_cmd, capture_output=True, text=True, check=False)
         if res.returncode != 0:
             raise RuntimeError(f"clang++ link failed:\n{res.stderr}")

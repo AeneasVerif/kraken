@@ -33,8 +33,11 @@ Verifies all Phase 2 deliverables under strict `-Wall -Wextra -Werror` and
 from __future__ import annotations
 
 import atexit
+import ctypes
+import json
 import os
 from pathlib import Path
+import platform
 import shutil
 import subprocess
 import sys
@@ -49,6 +52,15 @@ from quartz_ctypes import (  # noqa: E402
     QuartzCtypesTransport,
     QuartzSimModel,
     SigmaDeltaAdcComparator,
+)
+from simir_cpp_emit import (  # noqa: E402
+    AsyncResetIR,
+    ClockDomainIR,
+    PortDescIR,
+    RegDescIR,
+    SimIRLoweringError,
+    SimModuleIR,
+    WordOp,
 )
 from yosys_json_to_simir import (  # noqa: E402
     CombinationalLoopError,
@@ -70,10 +82,15 @@ else:
 NGSPICE_BIN = Path.home() / ".local/eda/ngspice/bin/ngspice"
 
 
-def get_asan_env() -> dict[str, str]:
-    asan_so = subprocess.check_output(
-        ["clang++", "-print-file-name=libclang_rt.asan-x86_64.so"], text=True
+def get_asan_so_path() -> str:
+    arch = platform.machine() or "x86_64"
+    return subprocess.check_output(
+        ["clang++", f"-print-file-name=libclang_rt.asan-{arch}.so"], text=True
     ).strip()
+
+
+def get_asan_env() -> dict[str, str]:
+    asan_so = get_asan_so_path()
     return {
         **os.environ,
         "LD_PRELOAD": asan_so,
@@ -571,6 +588,12 @@ def run_test_xspice_dcosim() -> dict[str, float]:
     so_dut_san, _ = build_verilog_so(
         v_dut, "xspice_mixed_dut", "xspice_dut_ubsan", sanitize=True
     )
+    so_dut_x4, _ = build_verilog_so(
+        v_dut, "xspice_mixed_dut", "xspice_dut_x4_fast", policy="bits4X"
+    )
+    so_dut_x4_san, _ = build_verilog_so(
+        v_dut, "xspice_mixed_dut", "xspice_dut_x4_ubsan", policy="bits4X", sanitize=True
+    )
 
     rt_dir = find_runtime_dir()
     dcosim_c = rt_dir / "qz_xspice_dcosim.c"
@@ -626,9 +649,7 @@ def run_test_xspice_dcosim() -> dict[str, float]:
         ],
         check=True,
     )
-    asan_so = subprocess.check_output(
-        ["clang++", "-print-file-name=libclang_rt.asan-x86_64.so"], text=True
-    ).strip()
+    asan_so = get_asan_so_path()
     asan_dir = str(Path(asan_so).resolve().parent)
     subprocess.run(
         [
@@ -658,13 +679,16 @@ def run_test_xspice_dcosim() -> dict[str, float]:
 
     t0 = time.perf_counter()
     r_fast = subprocess.run(
-        [str(bin_fast), str(so_dut_fast)], capture_output=True, text=True, check=True
+        [str(bin_fast), str(so_dut_fast), str(so_dut_x4)],
+        capture_output=True,
+        text=True,
+        check=True,
     )
     rb_ms = (time.perf_counter() - t0) * 1000.0
-    print(f"  [OK] {r_fast.stdout.strip()} ({rb_ms:.2f} ms)")
+    print(f"  [OK] {' | '.join(r_fast.stdout.strip().splitlines())} ({rb_ms:.2f} ms)")
 
     r_san = subprocess.run(
-        [str(bin_san), str(so_dut_san)],
+        [str(bin_san), str(so_dut_san), str(so_dut_x4_san)],
         env={**os.environ, "ASAN_OPTIONS": "detect_leaks=1"},
         capture_output=True,
         text=True,
@@ -834,6 +858,27 @@ endmodule
             f"IEEE 1364 bit-merging ITE failed: v={hex(v_out)}, x={hex(x_out)}"
         )
 
+        # Regression: Bits4X `X -> 1` transition via `set_4state` & `set` MUST NOT corrupt to `0`!
+        m.set_4state("a_bus", 0x00, 0xFF)
+        assert m.get_4state("a_bus") == (0x00, 0xFF)
+        m.set_4state("a_bus", 0xFF, 0x00)
+        assert m.get_4state("a_bus") == (0xFF, 0x00), (
+            f"Bits4X X->1 corruption via set_4state: got {m.get_4state('a_bus')}"
+        )
+        m.set_4state("a_bus", 0x00, 0xFF)
+        m.set("a_bus", 0x5A)
+        assert m.get_4state("a_bus") == (0x5A, 0x00), (
+            f"Bits4X X->1 corruption via set: got {m.get_4state('a_bus')}"
+        )
+        m.set_4state("a_bus", 0xF5, 0x0F)
+        assert m.get_4state("a_bus") == (0xF0, 0x0F)
+
+        # Regression: QzScheduler `half_period_fs = 1 << 63` MUST NOT SIGFPE or loop forever!
+        m.clear_clocks()
+        m.add_clock("clk", half_period_fs=(1 << 63))
+        m.step_until_fs(10_000)
+        m.clear_clocks()
+
         # Closed-loop SigmaDeltaAdcComparator + event scheduler (`step_until_fs`) + VCD
         vcd_p = extra_dir / "sd_trace.vcd"
         m.vcd_open(vcd_p)
@@ -910,13 +955,14 @@ endmodule
         mg.apply_async_resets()
         assert mg.get("q_clr_out") == 0 and mg.get("q_set_out") == 1
         # Release reset while ICG is disabled (icg_en=0) -> gated FFs must stutter!
+        # Also verify `tick_domain("clk")` resolves `<clk>$icg_*` sub-domains automatically!
         mg.set("rst_n", 1)
         mg.eval_comb()
-        mg.tick_domain(0)
+        mg.tick_domain("clk")
         assert mg.get("q_clr_out") == 0 and mg.get("q_set_out") == 1
         # Enable ICG (`icg_en = 1`) -> FFs capture `d_in=1` and `~d_in=0`!
         mg.set("icg_en", 1)
-        mg.tick_domain(0)
+        mg.tick_domain("clk")
         assert mg.get("q_clr_out") == 1 and mg.get("q_set_out") == 0
         print("  [OK] IHP `sg13g2_*` standard cells (`lgcp` ICG, `dfrbp`, `dfstp`) verified")
 
@@ -969,6 +1015,317 @@ endmodule
             "  [OK] Combinational loop detection (`--strict-acyclic` + bounded delta "
             "oscillation trap) verified"
         )
+
+    # 4d. Audit P0/P1 Regressions: Yosys mixed-signedness, Bits4X ($bwmux/$eqx/$shiftx/$pmux/$slice),
+    #     sg13g2_slgcp.SCE + chained ICG + CTS buf + sdfrbp + a221oi + fill + Q_N-only DFF,
+    #     inout rejection, to_lean() guards, 0-width ops, >64 domains, SPI pin width guard, ELF isolation!
+    reg_dir = extra_dir / "audit_regressions"
+    reg_dir.mkdir(parents=True, exist_ok=True)
+
+    # (i) Mixed-signedness `$add`/`$mul` (`A_SIGNED=1, B_SIGNED=0`), `$bwmux`, `$eqx`/`$nex`,
+    #     `$shiftx`, `$pmux`, `$slice` zero-pad via synthetic Yosys RTLIL-JSON!
+    yosys_ops_json = reg_dir / "yosys_ops_reg.json"
+    yosys_ops_doc = {
+        "modules": {
+            "yosys_ops_reg": {
+                "ports": {
+                    "a4": {"direction": "input", "bits": [2, 3, 4, 5]},
+                    "b4": {"direction": "input", "bits": [6, 7, 8, 9]},
+                    "s4": {"direction": "input", "bits": [10, 11, 12, 13]},
+                    "sh3": {"direction": "input", "bits": [14, 15, 16]},
+                    "ps2": {"direction": "input", "bits": [17, 18]},
+                    "add_mix": {"direction": "output", "bits": [20, 21, 22, 23, 24, 25, 26, 27]},
+                    "mul_mix": {"direction": "output", "bits": [28, 29, 30, 31, 32, 33, 34, 35]},
+                    "bwmux_y": {"direction": "output", "bits": [36, 37, 38, 39]},
+                    "eqx_y": {"direction": "output", "bits": [40]},
+                    "nex_y": {"direction": "output", "bits": [41]},
+                    "shiftx_y": {"direction": "output", "bits": [42, 43, 44, 45]},
+                    "pmux_y": {"direction": "output", "bits": [46, 47, 48, 49]},
+                    "slice_y": {"direction": "output", "bits": [50, 51, 52, 53, 54, 55]},
+                },
+                "cells": {
+                    "c_add": {
+                        "type": "$add",
+                        "parameters": {"A_SIGNED": 1, "B_SIGNED": 0, "A_WIDTH": 4, "B_WIDTH": 4, "Y_WIDTH": 8},
+                        "port_directions": {"A": "input", "B": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "Y": [20, 21, 22, 23, 24, 25, 26, 27]},
+                    },
+                    "c_mul": {
+                        "type": "$mul",
+                        "parameters": {"A_SIGNED": 1, "B_SIGNED": 0, "A_WIDTH": 4, "B_WIDTH": 4, "Y_WIDTH": 8},
+                        "port_directions": {"A": "input", "B": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "Y": [28, 29, 30, 31, 32, 33, 34, 35]},
+                    },
+                    "c_bwmux": {
+                        "type": "$bwmux",
+                        "parameters": {"WIDTH": 4},
+                        "port_directions": {"A": "input", "B": "input", "S": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "S": [10, 11, 12, 13], "Y": [36, 37, 38, 39]},
+                    },
+                    "c_eqx": {
+                        "type": "$eqx",
+                        "parameters": {"A_SIGNED": 0, "B_SIGNED": 0, "A_WIDTH": 4, "B_WIDTH": 4, "Y_WIDTH": 1},
+                        "port_directions": {"A": "input", "B": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "Y": [40]},
+                    },
+                    "c_nex": {
+                        "type": "$nex",
+                        "parameters": {"A_SIGNED": 0, "B_SIGNED": 0, "A_WIDTH": 4, "B_WIDTH": 4, "Y_WIDTH": 1},
+                        "port_directions": {"A": "input", "B": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9], "Y": [41]},
+                    },
+                    "c_shiftx": {
+                        "type": "$shiftx",
+                        "parameters": {"A_SIGNED": 0, "B_SIGNED": 0, "A_WIDTH": 4, "B_WIDTH": 3, "Y_WIDTH": 4},
+                        "port_directions": {"A": "input", "B": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [14, 15, 16], "Y": [42, 43, 44, 45]},
+                    },
+                    "c_pmux": {
+                        "type": "$pmux",
+                        "parameters": {"WIDTH": 4, "S_WIDTH": 2},
+                        "port_directions": {"A": "input", "B": "input", "S": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "B": [6, 7, 8, 9, 10, 11, 12, 13], "S": [17, 18], "Y": [46, 47, 48, 49]},
+                    },
+                    "c_slice": {
+                        "type": "$slice",
+                        "parameters": {"A_WIDTH": 4, "OFFSET": 2, "Y_WIDTH": 6},
+                        "port_directions": {"A": "input", "Y": "output"},
+                        "connections": {"A": [2, 3, 4, 5], "Y": [50, 51, 52, 53, 54, 55]},
+                    },
+                },
+            }
+        }
+    }
+    yosys_ops_json.write_text(json.dumps(yosys_ops_doc), encoding="utf-8")
+    yops_mod = load_simir_from_yosys_json(yosys_ops_json, "yosys_ops_reg")
+    _, yops_so = compile_cpp_bundle(
+        CppSimEmitter(yops_mod, CppEmitOptions(policy="bits4X")).emit_bundle(),
+        reg_dir / "yops",
+        so_path=reg_dir / "libyosys_ops_reg.so",
+    )
+    assert yops_so is not None
+    with QuartzSimModel(yops_so) as mo:
+        # Mixed signedness: 4'b1111 + 4'b0001 = 8'h10 (NOT 8'h00!), 4'b1000 * 4'b0010 = 8'h10 (NOT 8'hF0!)
+        mo.set_4state("a4", 0xF, 0x0)
+        mo.set_4state("b4", 0x1, 0x0)
+        mo.eval_comb()
+        assert mo.get_4state("add_mix") == (0x10, 0x0), f"mixed $add failed: {mo.get_4state('add_mix')}"
+        mo.set_4state("a4", 0x8, 0x0)
+        mo.set_4state("b4", 0x2, 0x0)
+        mo.eval_comb()
+        assert mo.get_4state("mul_mix") == (0x10, 0x0), f"mixed $mul failed: {mo.get_4state('mul_mix')}"
+        # $slice zero-pad: a4=4'b1101 -> a4[2 +: 6] = 6'b000011 = 0x03
+        mo.set_4state("a4", 0b1101, 0)
+        mo.eval_comb()
+        assert mo.get_4state("slice_y") == (0b000011, 0), f"$slice pad failed: {mo.get_4state('slice_y')}"
+        # $bwmux IEEE 1364 consensus: S=4'bxxxx, A=4'b1010, B=4'b1100 -> bit3=1, bit0=0, bits2..1=X!
+        mo.set_4state("a4", 0b1010, 0)
+        mo.set_4state("b4", 0b1100, 0)
+        mo.set_4state("s4", 0, 0b1111)
+        mo.eval_comb()
+        assert mo.get_4state("bwmux_y") == (0b1000, 0b0110), f"$bwmux failed: {mo.get_4state('bwmux_y')}"
+        # $eqx / $nex: X === X == 1 (known!), X !== X == 0 (known!)
+        mo.set_4state("a4", 0b1000, 0b0101)
+        mo.set_4state("b4", 0b1000, 0b0101)
+        mo.eval_comb()
+        assert mo.get_4state("eqx_y") == (1, 0) and mo.get_4state("nex_y") == (0, 0)
+        mo.set_4state("b4", 0b1000, 0b0100)
+        mo.eval_comb()
+        assert mo.get_4state("eqx_y") == (0, 0) and mo.get_4state("nex_y") == (1, 0)
+        # $shiftx: a4=4'b1010 >> 2 -> {2'bxx, 2'b10}
+        mo.set_4state("a4", 0b1010, 0)
+        mo.set_4state("sh3", 2, 0)
+        mo.eval_comb()
+        assert mo.get_4state("shiftx_y") == (0b0010, 0b1100), f"$shiftx failed: {mo.get_4state('shiftx_y')}"
+        # $pmux: 1-hot S=2'b10 selects s4; multi-hot S=2'b11 or S=2'b1x -> all X!
+        mo.set_4state("a4", 0x1, 0)
+        mo.set_4state("b4", 0x5, 0)
+        mo.set_4state("s4", 0xA, 0)
+        mo.set_4state("ps2", 0b10, 0)
+        mo.eval_comb()
+        assert mo.get_4state("pmux_y") == (0xA, 0)
+        mo.set_4state("ps2", 0b11, 0)
+        mo.eval_comb()
+        assert mo.get_4state("pmux_y") == (0, 0xF), f"$pmux multi-hot failed: {mo.get_4state('pmux_y')}"
+        mo.set_4state("ps2", 0b10, 0b01)  # S = 2'b1x (shadowed X bit!)
+        mo.eval_comb()
+        assert mo.get_4state("pmux_y") == (0, 0xF), f"$pmux X-sel failed: {mo.get_4state('pmux_y')}"
+
+    # (ii) Post-P&R IHP `sg13g2_slgcp_1` (SCE=1, GATE=0), chained ICG + `sg13g2_buf_2`,
+    #      `sg13g2_sdfrbp_1`, `sg13g2_a221oi_1`, `sg13g2_fill_1`, and `.Q()`-unconnected `Q_N`-only DFF!
+    pnr_v = reg_dir / "sg13g2_pnr_reg.v"
+    pnr_v.write_text(
+        """
+module sg13g2_pnr_reg (
+    input  wire clk,
+    input  wire rst_n,
+    input  wire gate0,
+    input  wire sce0,
+    input  wire gate1,
+    input  wire d_in,
+    input  wire scd_in,
+    input  wire ff_sce,
+    output wire q_scan,
+    output wire qn_only,
+    output wire comb_y
+);
+    wire gclk0, gclk0_buf, gclk1;
+    sg13g2_fill_1    u_fill ();
+    sg13g2_decap_4   u_decap ();
+    sg13g2_antennanp u_ant (.A(d_in));
+    sg13g2_sighold   u_sh  (.SH(d_in));
+    sg13g2_slgcp_1   u_icg0 (.CLK(clk), .GATE(gate0), .SCE(sce0), .GCLK(gclk0));
+    sg13g2_buf_2     u_cts  (.A(gclk0), .X(gclk0_buf));
+    sg13g2_lgcp_1    u_icg1 (.CLK(gclk0_buf), .GATE(gate1), .GCLK(gclk1));
+    sg13g2_sdfrbp_1  u_sff  (.CLK(gclk1), .D(d_in), .SCD(scd_in), .SCE(ff_sce),
+                             .RESET_B(rst_n), .Q(q_scan), .Q_N());
+    sg13g2_dfrbp_1   u_qnff (.CLK(gclk0_buf), .D(d_in), .RESET_B(rst_n), .Q(), .Q_N(qn_only));
+    sg13g2_a221oi_1  u_a221 (.A1(d_in), .A2(scd_in), .B1(gate0), .B2(gate1), .C1(ff_sce), .Y(comb_y));
+endmodule
+""",
+        encoding="utf-8",
+    )
+    pnr_json = reg_dir / "sg13g2_pnr_reg.json"
+    subprocess.run(
+        ["/usr/bin/yosys", "-q", "-p", f"read_verilog {pnr_v}; proc; write_json {pnr_json}"],
+        check=True,
+    )
+    pnr_mod = load_simir_from_yosys_json(pnr_json, "sg13g2_pnr_reg")
+    _, pnr_so = compile_cpp_bundle(
+        CppSimEmitter(pnr_mod, CppEmitOptions()).emit_bundle(),
+        reg_dir / "pnr",
+        so_path=reg_dir / "libsg13g2_pnr.so",
+    )
+    assert pnr_so is not None
+    with QuartzSimModel(pnr_so) as mp:
+        mp.set("rst_n", 0)
+        mp.apply_async_resets()
+        # Q_N-only FF resets internal Q=0 -> Q_N=1!
+        assert mp.get("q_scan") == 0 and mp.get("qn_only") == 1
+        mp.set("rst_n", 1)
+        mp.set("gate0", 0)
+        mp.set("sce0", 1)  # slgcp SCE=1 overrides GATE=0!
+        mp.set("gate1", 1)
+        mp.set("d_in", 1)
+        mp.set("scd_in", 1)
+        mp.set("ff_sce", 1)
+        mp.eval_comb()
+        # a221oi: ~((1&1)|(0&1)|1) = 0
+        assert mp.get("comb_y") == 0
+        # Ticking `"clk"` clocks BOTH chained ICG sub-domains!
+        mp.tick_domain("clk")
+        assert mp.get("q_scan") == 1 and mp.get("qn_only") == 0
+        # Now disable inner gate1=0 while keeping outer sce0=1: u_sff stutters, u_qnff updates!
+        mp.set("gate1", 0)
+        mp.set("d_in", 0)
+        mp.set("scd_in", 0)
+        mp.tick_domain("clk")
+        assert mp.get("q_scan") == 1 and mp.get("qn_only") == 1
+        # Verify `run_cycles_mask` binding works cleanly
+        mp.run_cycles_mask(mp.clock_domain_mask("clk"), 4)
+
+    # (iii) Top-level `inout` rejection & `SimModuleIR.to_lean()` soundness guards
+    inout_json = reg_dir / "inout_reject.json"
+    inout_json.write_text(
+        json.dumps({"modules": {"bad_io": {"ports": {"pad": {"direction": "inout", "bits": [2]}}, "cells": {}}}}),
+        encoding="utf-8",
+    )
+    caught_inout = False
+    try:
+        load_simir_from_yosys_json(inout_json, "bad_io")
+    except SimIRLoweringError:
+        caught_inout = True
+    assert caught_inout, "Top-level inout port was not rejected!"
+
+    caught_lean_loop = False
+    try:
+        loop_mod.to_lean()
+    except SimIRLoweringError:
+        caught_lean_loop = True
+    assert caught_lean_loop, "to_lean() failed to reject loop_cuts!"
+
+    dyn_mod = SimModuleIR(
+        name="dyn_arst_mod",
+        latch_reset=["zero"],
+        stmts=[],
+        domains=[ClockDomainIR(0, "clk", "pos", None)],
+        regs=[RegDescIR("q", 1, 0, 0, AsyncResetIR(rst_slot=0, active_low=True, reset_val_nat=0, dyn_ad_slot=0))],
+        in_ports=[PortDescIR("d", 1, 0)],
+        out_ports=[PortDescIR("y", 1, 1)],
+    )
+    caught_lean_dyn = False
+    try:
+        dyn_mod.to_lean()
+    except SimIRLoweringError:
+        caught_lean_dyn = True
+    assert caught_lean_dyn, "to_lean() failed to reject dyn_ad_slot!"
+    assert dyn_mod.to_json_dict()["regs"][0]["asyncReset"]["dynAdSlot"] == 0
+
+    xconst_mod = SimModuleIR(
+        name="xconst_mod",
+        latch_reset=[],
+        stmts=[WordOp("const", (4, 0), 4, const_xmask=0xF)],
+        domains=[ClockDomainIR(0, "clk", "pos", None)],
+        regs=[],
+        in_ports=[],
+        out_ports=[PortDescIR("y", 4, 0)],
+    )
+    caught_lean_xc = False
+    try:
+        xconst_mod.to_lean()
+    except SimIRLoweringError:
+        caught_lean_xc = True
+    assert caught_lean_xc, "to_lean() failed to reject const_xmask != 0!"
+    assert xconst_mod.to_json_dict()["stmts"][0]["constXmask"] == 0xF
+
+    # (iv) 0-width operand C++ compilation + >64-domain shift-UB guard + SPI width!=1 guard + ELF isolation
+    w0_mod = SimModuleIR(
+        name="zero_width_and_66dom",
+        latch_reset=[],
+        stmts=[
+            WordOp("const", (0, 0), 0),
+            WordOp("eq", (0, 1, 1), 1),
+            WordOp("ult", (0, 1, 1), 1),
+            WordOp("slt", (0, 1, 1), 1),
+            WordOp("extract", (0, 0, 4, 1), 4),
+            WordOp("zext", (0, 4, 1), 4),
+            WordOp("sext", (0, 4, 1), 4),
+            WordOp("concat", (0, 4, 1, 5), 4),
+            WordOp("concat", (4, 0, 5, 1), 4),
+        ],
+        domains=[ClockDomainIR(i, f"d_{i}", "pos", None) for i in range(66)],
+        regs=[],
+        in_ports=[PortDescIR("wide_pin", 8, 0)],
+        out_ports=[PortDescIR("eq0", 1, 2), PortDescIR("cat0", 4, 8)],
+    )
+    w0_mod.check_wf()
+    _, w0_so = compile_cpp_bundle(
+        CppSimEmitter(w0_mod, CppEmitOptions()).emit_bundle(),
+        reg_dir / "w0_66d",
+        so_path=reg_dir / "libw0_66d.so",
+    )
+    assert w0_so is not None
+    # Load TWO distinct QuartzSim `.so` models simultaneously under RTLD_GLOBAL to verify symbol isolation!
+    h1 = ctypes.CDLL(str(yops_so), mode=ctypes.RTLD_GLOBAL)
+    h2 = ctypes.CDLL(str(w0_so), mode=ctypes.RTLD_GLOBAL)
+    assert h1 is not None and h2 is not None
+    with QuartzSimModel(w0_so) as mw:
+        mw.tick_domains_mask(1)
+        assert mw.get("eq0") == 1 and mw.get("cat0") == 0
+        caught_spi_w = False
+        try:
+            QuartzCtypesTransport(
+                mw, cs_n="wide_pin", sclk="wide_pin", mosi="wide_pin", miso="wide_pin",
+                sclk_domain_name="d_0", sys_clk_domain=None,
+            )
+        except ValueError:
+            caught_spi_w = True
+        assert caught_spi_w, "QuartzCtypesTransport failed to reject non-1b SPI pin!"
+
+    print(
+        "  [OK] Audit P0/P1 regressions (Bits4X X->1, mixed-sign, $bwmux/$eqx/$shiftx/$pmux/$slice, "
+        "sg13g2 post-P&R, 0-width, >64 dom, QzScheduler overflow, SPI pin guard, ELF isolation) verified!"
+    )
 
 
 def main() -> int:
