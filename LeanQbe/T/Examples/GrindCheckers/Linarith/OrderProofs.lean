@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Examples.GrindCheckers.Linarith.OrderProgram
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
 # `GrindCheckers.Linarith.OrderProofs`: WP Proofs for Direct C0 Bellman-Ford Solver
@@ -16,12 +18,14 @@ and `orderModule_ok : ModuleOk orderEnv ordC0_module` (`<= std3`, zero `sorry`).
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers
-open scoped LeanQbe.T.C0Grind
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Arithmetic & `decodeEdges` Helpers -/
 
@@ -208,81 +212,56 @@ private theorem order_relax_keep_inv {edges : List OrdEdge} {ds ds' : List (BitV
 
 /-! ## 2. WP Proofs (`order_zero`, `order_relax_pass`, `order_check_words`, `order_check_unsat`) -/
 
-private theorem ord_load64 {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop} {P : BitVec 64 → Prop}
-    (hi : i < xs.length) (hm : (array64 a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (8 * i)) (hk : P xs[i]) :
-    ∃ v, loadVal m i64 p = some v ∧ P v :=
-  ⟨xs[i], heq ▸ loadVal_array64 hi hm, hk⟩
-
-private theorem ord_store64 {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 64)} (v : BitVec 64) {R : Mem 64 → Prop} {P : Prop}
-    (hi : i < xs.length) (hm : (array64 a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (8 * i))
-    (hk : (array64 a (xs.set i v) ⋆ R) (storeMem m i64 p v) → P) :
-    storeOk m i64 p ∧ P := by
-  obtain ⟨h1, h2⟩ := store_array64 v hi hm
-  rw [← heq] at h1 h2
-  exact ⟨h1, hk h2⟩
-
-private theorem ord_addr_mul2_add (p e : BitVec 64) (d : Nat)
-    (h2e : 2 * e.toNat + d < 2 ^ 58) :
-    (p + (2 * e + BitVec.ofNat 64 d) * 8) =
-      p + BitVec.ofNat 64 (8 * (2 * e.toNat + d)) := by
-  have h2lt : 2 * e.toNat < 2 ^ 64 :=
-    Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_right _ d) h2e) (by decide)
-  have h2eq : (2 * e).toNat = 2 * e.toNat := by
-    rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h2lt]
-  have hdeq : (2 * e + BitVec.ofNat 64 d).toNat = 2 * e.toNat + d := by
-    rw [BitVec.toNat_add, h2eq,
-      Common.toNat_ofNat_lt64
-        (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_add_left d _) h2e) (by decide)),
-      Nat.mod_eq_of_lt (Nat.lt_trans h2e (by decide))]
-  exact Common.addr_mul8 p (2 * e + BitVec.ofNat 64 d) (2 * e.toNat + d) hdeq
-
 /-- `order_zero` satisfies `orderZeroSpec`. -/
 theorem order_zero_wp (Γ : Env) :
     ∀ xs m Q X, orderZeroSpec xs m Q X → Func.wp Γ order_zero_body xs m Q X := by
   rintro ⟨dist, n, ⟨⟩⟩ mem Q X ⟨ds, R, hm, hlen, hfit, hQ⟩
+  change BitVec 64 at dist n
   unfold Func.wp order_zero_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ i.toNat ≤ n.toNat ∧
       (∀ j < i.toNat, ds'.getD j 0#64 = 0#64) ∧
       (array64 dist ds' ⋆ R) ml)
-    (fun (i, ()) _ => n.toNat - i.toNat) (fun J hJ => ?_) (fun J (i, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, ()) mem ⟨ds, rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _), hm⟩
-  · rcases hi with ⟨ds', hdl, hil, hzero, hml⟩
-    dsimp only [Blocks.get_here]; wp_unfold
-    refine ⟨fun hc => ?_, fun hge => ?_⟩
-    · have hlt_i : i.toNat < n.toNat := BitVec.ult_iff_toNat_lt.mp hc
-      have hi1 : (i + 1).toNat = i.toNat + 1 :=
-        Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hlt_i (Nat.lt_trans
-          (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
-      have hlt : i.toNat < ds'.length := hdl ▸ Nat.lt_of_lt_of_le hlt_i hlen
-      refine ord_store64 0#64 hlt hml (Common.addr_mul8 dist i i.toNat rfl) fun hm' => ?_
-      refine ih (i + 1, ()) _ (order_sub_succ_lt hlt_i hi1)
-        ⟨ds'.set i.toNat 0#64, (List.length_set ..).trans hdl, hi1 ▸ hlt_i, fun j hj => ?_, hm'⟩
-      rw [hi1] at hj
-      by_cases heq : j = i.toNat
-      · subst heq; exact Common.getD_set_self ds' i.toNat 0#64 0#64 hlt
-      · rw [Common.getD_set_ne ds' i.toNat j 0#64 0#64 heq]
-        exact hzero j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) heq)
-    · have hge' : n.toNat ≤ i.toNat := Nat.le_of_not_lt fun h =>
-        Bool.false_ne_true (hge.symm.trans (BitVec.ult_iff_toNat_lt.mpr h))
-      exact hQ ds' ml hdl (fun j hj => hzero j (Nat.lt_of_lt_of_le hj hge')) hml
+    (fun (i, ()) _ => n.toNat - i.toNat)
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, ()) mem ⟨ds, rfl, Nat.zero_le _, fun _ hj => absurd hj (Nat.not_lt_zero _),
+        hm⟩)
+    (fun J (i, ()) ml hi ih => ?_)
+  change BitVec 64 at i
+  rcases hi with ⟨ds', hdl, hil, hzero, hml⟩
+  fbranch hlt_i hge'
+  · have hi1 : (i + 1).toNat = i.toNat + 1 :=
+      Common.bv64_add1_toNat i (Nat.lt_of_le_of_lt hlt_i (Nat.lt_trans
+        (Nat.lt_of_le_of_lt hlen hfit) (by decide : 2 ^ 60 < 2 ^ 64)))
+    have hlt : i.toNat < ds'.length := hdl ▸ Nat.lt_of_lt_of_le hlt_i hlen
+    c0_hstraight
+    refine wp_store_array64 (i := i.toNat) (Common.addr_mul8_var dist i) hlt hml
+      fun ml1 hml1 => ?_
+    c0_hsteps
+    refine ih (i + 1, ()) ml1 (order_sub_succ_lt hlt_i hi1)
+      ⟨ds'.set i.toNat 0#64, (List.length_set ..).trans hdl, hi1 ▸ hlt_i,
+        fun j hj => ?_, hml1⟩
+    rw [hi1] at hj
+    by_cases heq : j = i.toNat
+    · subst heq; exact Common.getD_set_self ds' i.toNat 0#64 0#64 hlt
+    · rw [Common.getD_set_ne ds' i.toNat j 0#64 0#64 heq]
+      exact hzero j (Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp hj) heq)
+  · c0_hsteps
+    exact hQ ds' ml hdl (fun j hj => hzero j (Nat.lt_of_lt_of_le hj hge')) hml
 
 /-- `order_relax_pass` satisfies `orderRelaxPassSpec`. -/
 theorem order_relax_pass_wp (Γ : Env) :
     ∀ xs m Q X, orderRelaxPassSpec xs m Q X → Func.wp Γ order_relax_pass_body xs m Q X := by
   rintro ⟨edgesPtr, nVars, nEdges, distPtr, ⟨⟩⟩ mem Q X
     ⟨es, ds, R, hm, hesl, hnv, hefit, _hdfit, _hnv32, hall, hQ⟩
+  change BitVec 64 at edgesPtr nVars nEdges distPtr
   let edges := decodeEdges es 0 nEdges.toNat
   have hedLen : edges.length = nEdges.toNat := decodeEdges_length es 0 nEdges.toNat
   unfold Func.wp order_relax_pass_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64, i64])
     (fun (changed, e, ()) ml => ∃ ds' : List (BitVec 64),
       ds'.length = ds.length ∧ e.toNat ≤ nEdges.toNat ∧
@@ -294,105 +273,115 @@ theorem order_relax_pass_wp (Γ : Env) :
       (changed = 0#64 ∨ changed = 1#64) ∧
       (changed = 1#64 → ∃ ed ∈ edges.take e.toNat, ∃ t len dv du,
         Nonempty (Walk edges ed.v t len dv) ∧ du ≤ distI ds ed.u ∧ dv + ed.k < du))
-    (fun (_, e, ()) _ => nEdges.toNat - e.toNat) (fun J hJ => ?_)
+    (fun (_, e, ()) _ => nEdges.toNat - e.toNat)
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, 0#64, ()) mem
+        ⟨ds, rfl, Nat.zero_le _, hm,
+          fun _ h => by
+            rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
+            exact absurd h List.not_mem_nil,
+          hall, fun _ _ => Int.le_refl _,
+          fun _ h => by
+            rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
+            exact absurd h List.not_mem_nil,
+          Or.inl rfl, fun h => absurd h (by decide)⟩)
     (fun J (changed, e, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, 0#64, ()) mem
-      ⟨ds, rfl, Nat.zero_le _, hm,
-        fun _ h => by
-          rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
-          exact absurd h List.not_mem_nil,
-        hall, fun _ _ => Int.le_refl _,
-        fun _ h => by
-          rw [show (0#64 : BitVec 64).toNat = 0 from rfl, List.take_zero] at h
-          exact absurd h List.not_mem_nil,
-        Or.inl rfl, fun h => absurd h (by decide)⟩
-  · rcases hi with ⟨ds', hdl, hel, hml, hval, hall', hmono, hrel, hch, hch1⟩
-    have hfail2 : Q (2#64, ()) ml := hQ 2#64 ds' ml hdl hml (fun h => absurd h (by decide))
-    dsimp only [Blocks.get_here]; wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hlt_e : e.toNat < nEdges.toNat := BitVec.ult_iff_toNat_lt.mp hlt
-      obtain ⟨he1, hel1, h2e, h2e1⟩ := order_edge_bounds hesl hefit hlt_e
-      have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
-      have h2e_58 : 2 * e.toNat + 0 < 2 ^ 58 := Nat.lt_trans h2e hefit
-      have h2e1_58 : 2 * e.toNat + 1 < 2 ^ 58 := Nat.lt_trans h2e1 hefit
-      refine ord_load64 h2e (Common.sep2_1 hml)
-        (by
-          have h0 := ord_addr_mul2_add edgesPtr e 0 h2e_58
-          rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Nat.add_zero] at h0
-          exact h0) ?_
-      refine ⟨fun _ => hfail2, fun hc_u => ⟨fun _ => hfail2, fun hc_v => ?_⟩⟩
-      have hc_u' : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e &&& 4294967295#64).toNat := by
-        simpa [BitVec.ule] using hc_u
-      have hc_v' : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e >>> (32 : BitVec 64)).toNat := by
-        simpa [BitVec.ule] using hc_v
-      obtain ⟨hu_lt, hv_lt, hu_ds', hv_ds', hed_eq⟩ :=
-        order_relax_edge_info hnv hdl hlt_e h2e h2e1 hc_u' hc_v'
-      let uvW := es[2 * e.toNat]'h2e
-      let kW := es[2 * e.toNat + 1]'h2e1
-      let u := uvW.toNat % 2 ^ 32
-      let v := uvW.toNat / 2 ^ 32
-      have huv_u : (uvW &&& 4294967295#64).toNat = u := bv_and_mask32 uvW
-      have huv_v : (uvW >>> (32 : BitVec 64)).toNat = v := bv_shr32 uvW
-      refine ord_load64 h2e1 (Common.sep2_1 hml) (ord_addr_mul2_add edgesPtr e 1 h2e1_58) ?_
-      refine ord_load64 hv_ds' (Common.sep2_2 hml)
-        (Common.addr_mul8 distPtr (uvW >>> (32 : BitVec 64)) v huv_v) ?_
-      refine ord_load64 hu_ds' (Common.sep2_2 hml)
-        (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) ?_
-      refine ⟨fun _ => hfail2, fun hnov => ?_⟩
-      let s := ds'[v]'hv_ds' + kW
-      have hnov' : (((ds'[v]'hv_ds' ^^^ s) &&& (kW ^^^ s)) >>> (63 : BitVec 64)) = 0#64 := by
-        simpa [s] using hnov
-      have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
-        rw [distI, ← Common.getElem_eq_getD ds' 0#64 hv_ds' rfl]
-        exact Common.bv64_add_no_ovf_toInt (ds'[v]'hv_ds') kW hnov'
-      refine Common.gc_wp_join_tup (ts := [i64]) _ _
-        (fun (ch', ()) m' => ∃ ds'' : List (BitVec 64),
-          ds''.length = ds.length ∧
-          (array64 edgesPtr es ⋆ array64 distPtr ds'' ⋆ R) m' ∧
-          (∀ ed ∈ edges.take (e + 1).toNat, ed.u < nVars.toNat ∧ ed.v < nVars.toNat) ∧
-          AllWalks edges nVars.toNat ds'' ∧
-          (∀ u < nVars.toNat, distI ds'' u ≤ distI ds u) ∧
-          (∀ ed ∈ edges.take (e + 1).toNat, distI ds'' ed.u ≤ distI ds ed.v + ed.k) ∧
-          (ch' = 0#64 ∨ ch' = 1#64) ∧
-          (ch' = 1#64 → ∃ ed ∈ edges.take (e + 1).toNat, ∃ t len dv du,
-            Nonempty (Walk edges ed.v t len dv) ∧ du ≤ distI ds ed.u ∧ dv + ed.k < du))
-        (fun (ch', ()) m' ⟨ds'', hdl'', hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩ => by
-          wp_unfold
-          exact ih (ch', e + 1, ()) m' (order_sub_succ_lt hlt_e he1)
-            ⟨ds'', hdl'', he1 ▸ hel1, hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩)
-        (fun Js hJs => ?_)
-      wp_unfold
-      refine ⟨fun hcmp => ?_, fun hcmp => ?_⟩
+  change BitVec 64 at changed e
+  rcases hi with ⟨ds', hdl, hel, hml, hval, hall', hmono, hrel, hch, hch1⟩
+  clear hm
+  have hfail2 : Q (2#64, ()) ml := hQ 2#64 ds' ml hdl hml (fun h => absurd h (by decide))
+  fbranch hlt_e hge
+  · obtain ⟨he1, hel1, h2e, h2e1⟩ := order_edge_bounds hesl hefit hlt_e
+    have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
+    have h2e_fit : 2 * e.toNat + 1 < 2 ^ 64 :=
+      Nat.lt_trans h2e1 (Nat.lt_trans hefit (by decide : 2 ^ 58 < 2 ^ 64))
+    have h2e_nat : (2#64 * e).toNat = 2 * e.toNat := by
+      rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+        Nat.mod_eq_of_lt (Nat.lt_trans (Nat.lt_succ_self _) h2e_fit)]
+    have h2e1_nat : (2#64 * e + 1#64).toNat = 2 * e.toNat + 1 := by
+      rw [Common.bv64_add_toNat (2#64 * e) 1#64 (h2e_nat ▸ h2e_fit), h2e_nat]; rfl
+    c0_hstraight
+    refine wp_load_array64 (i := 2 * e.toNat)
+      (Common.addr_mul8 edgesPtr (2#64 * e) (2 * e.toNat) h2e_nat) h2e (by fperm hml) ?_
+    fbranch hc_u_bad hc_u'
+    · c0_hsteps; exact hfail2
+    fbranch hc_v_bad hc_v'
+    · c0_hsteps; exact hfail2
+    have hc_u : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e &&& 4294967295#64).toNat :=
+      Nat.not_le_of_gt hc_u'
+    have hc_v : ¬ nVars.toNat ≤ (es[2 * e.toNat]'h2e >>> (32 : BitVec 64)).toNat :=
+      Nat.not_le_of_gt hc_v'
+    obtain ⟨hu_lt, hv_lt, hu_ds', hv_ds', hed_eq⟩ :=
+      order_relax_edge_info hnv hdl hlt_e h2e h2e1 hc_u hc_v
+    let uvW := es[2 * e.toNat]'h2e
+    let kW := es[2 * e.toNat + 1]'h2e1
+    let u := uvW.toNat % 2 ^ 32
+    let v := uvW.toNat / 2 ^ 32
+    have huv_u : (uvW &&& 4294967295#64).toNat = u := bv_and_mask32 uvW
+    have huv_v : (uvW >>> (32 : BitVec 64)).toNat = v := bv_shr32 uvW
+    c0_hstraight
+    refine wp_load_array64 (i := 2 * e.toNat + 1)
+      (Common.addr_mul8 edgesPtr (2#64 * e + 1#64) (2 * e.toNat + 1) h2e1_nat)
+      h2e1 (by fperm hml) ?_
+    c0_hstraight
+    refine wp_load_array64 (i := v)
+      (Common.addr_mul8 distPtr (uvW >>> 32#64) v huv_v) hv_ds' (by fperm hml) ?_
+    c0_hstraight
+    refine wp_load_array64 (i := u)
+      (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) hu_ds' (by fperm hml) ?_
+    fbranch hovf_bad hnov'
+    · c0_hsteps; exact hfail2
+    let s := ds'[v]'hv_ds' + kW
+    have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
+      rw [distI, ← Common.getElem_eq_getD ds' 0#64 hv_ds' rfl]
+      exact Common.bv64_add_no_ovf_toInt (ds'[v]'hv_ds') kW hnov'
+    c0_hstraight
+    fjoin_tup (fun (ch' : Tup Val [i64]) m' => ∃ ds'' : List (BitVec 64),
+      ds''.length = ds.length ∧
+      (array64 edgesPtr es ⋆ array64 distPtr ds'' ⋆ R) m' ∧
+      (∀ ed ∈ edges.take (e + 1).toNat, ed.u < nVars.toNat ∧ ed.v < nVars.toNat) ∧
+      AllWalks edges nVars.toNat ds'' ∧
+      (∀ u < nVars.toNat, distI ds'' u ≤ distI ds u) ∧
+      (∀ ed ∈ edges.take (e + 1).toNat, distI ds'' ed.u ≤ distI ds ed.v + ed.k) ∧
+      (ch'.1 = 0#64 ∨ ch'.1 = 1#64) ∧
+      (ch'.1 = 1#64 → ∃ ed ∈ edges.take (e + 1).toNat, ∃ t len dv du,
+        Nonempty (Walk edges ed.v t len dv) ∧ du ≤ distI ds ed.u ∧ dv + ed.k < du))
+    · rintro ⟨ch', ⟨⟩⟩ m'
+        ⟨ds'', hdl'', hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩
+      c0_hsteps
+      exact ih (ch', e + 1, ()) m' (order_sub_succ_lt hlt_e he1)
+        ⟨ds'', hdl'', he1 ▸ hel1, hm'', hval'', hall'', hmono'', hrel'', hch'', hch1''⟩
+    · intro ⟨Js, ⟨⟩⟩ hJs
+      fbranch hcmpLt hcmpGe
       · have hs_lt : s.toInt < distI ds' u := by
-          have hcmp' : s.slt (ds'[u]'hu_ds') = true := by simpa [s] using hcmp
-          rw [BitVec.slt, decide_eq_true_eq] at hcmp'
-          rwa [distI, ← Common.getElem_eq_getD ds' 0#64 hu_ds' rfl]
-        refine ord_store64 s hu_ds' (Common.sep2_2 hml)
-          (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) fun hm' => ?_
+          rw [distI, ← Common.getElem_eq_getD ds' 0#64 hu_ds' rfl]
+          exact hcmpLt
         obtain ⟨hval', hall'', hmono', hrel', hch1'⟩ :=
           order_relax_upd_inv he_lt hu_lt hv_lt hu_ds' hed_eq hs_toInt hs_lt
             hval hall' hmono hrel
-        exact hJs (1#64, ()) _
-          ⟨ds'.set u s, (List.length_set ..).trans hdl, Common.sep2_2_back hm',
-            he1 ▸ hval', hall'', hmono', he1 ▸ hrel', Or.inr rfl, fun _ => he1 ▸ hch1'⟩
+        c0_hstraight
+        refine wp_store_array64 (i := u)
+          (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) hu_ds'
+          (by fperm hml) fun m1 hm1 => ?_
+        c0_hsteps
+        exact hJs (1#64, ()) m1 ⟨ds'.set u s, (List.length_set ..).trans hdl, by fperm hm1,
+          he1 ▸ hval', hall'', hmono', he1 ▸ hrel', Or.inr rfl, fun _ => he1 ▸ hch1'⟩
       · have hs_ge : distI ds' u ≤ s.toInt := by
-          have hcmp' : s.slt (ds'[u]'hu_ds') = false := by simpa [s] using hcmp
-          rw [BitVec.slt, decide_eq_false_iff_not] at hcmp'
           rw [distI, ← Common.getElem_eq_getD ds' 0#64 hu_ds' rfl]
-          exact Int.not_lt.mp hcmp'
+          exact hcmpGe
         obtain ⟨hval', hrel', hch1'⟩ :=
           order_relax_keep_inv he_lt hu_lt hv_lt hed_eq hs_toInt hs_ge
             hval hmono hrel hch1
+        c0_hsteps
         exact hJs (changed, ()) ml
           ⟨ds', hdl, hml, he1 ▸ hval', hall', hmono, he1 ▸ hrel', hch, he1 ▸ hch1'⟩
-    · have he_eq : e.toNat = nEdges.toNat :=
-        Nat.le_antisymm hel (Nat.le_of_not_lt fun h =>
-          Bool.false_ne_true (hge.symm.trans (BitVec.ult_iff_toNat_lt.mpr h)))
-      have htake : edges.take e.toNat = edges := by
-        rw [he_eq, ← hedLen, List.take_length]
-      rw [htake] at hval hrel hch1
-      exact hQ changed ds' ml hdl hml fun h1 => ⟨hval, hall', hmono, hrel, hch1 h1⟩
+  · c0_hsteps
+    have he_eq : e.toNat = nEdges.toNat := Nat.le_antisymm hel hge
+    have htake : edges.take e.toNat = edges := by
+      rw [he_eq, ← hedLen, List.take_length]
+    rw [htake] at hval hrel hch1
+    exact hQ changed ds' ml hdl hml fun h1 => ⟨hval, hall', hmono, hrel, hch1 h1⟩
 
 private theorem walk_bound_step {edges : List OrdEdge} {nVars r : Nat}
     {ds ds' : List (BitVec 64)}
@@ -547,32 +536,36 @@ theorem order_check_words_wp (Γ : Env)
     ∀ xs m Q X, orderCheckWordsSpec xs m Q X → Func.wp Γ order_check_words_body xs m Q X := by
   rintro ⟨probPtr, plenW, workPtr, wlenW, ⟨⟩⟩ mem Q X
     ⟨pws, wws, R, hm, hpl, hwl, hpfit, hwfit, hQ⟩
+  change BitVec 64 at probPtr plenW workPtr wlenW
   have hret0 : Q (0#64, ()) mem := hQ 0#64 wws mem rfl hm (fun h => absurd h (by decide))
   unfold Func.wp order_check_words_body
-  wp_unfold
-  refine ⟨fun _ => hret0, fun hp2_ok => ?_⟩
-  have hlen2 : 2 ≤ pws.length := by
-    have : ¬ plenW.toNat < (2 : BitVec 64).toNat := by simpa [BitVec.ult] using hp2_ok
-    exact hpl ▸ Nat.le_of_not_lt this
+  fbranch hp2_bad hp2_ok
+  · c0_hsteps; exact hret0
+  have hlen2 : 2 ≤ pws.length := hpl ▸ hp2_ok
   have h0lt : 0 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
   have h1lt : 1 < pws.length := Nat.lt_of_lt_of_le (by decide) hlen2
-  have hm_p : (array64 probPtr pws ⋆ (array64 workPtr wws ⋆ R)) mem := (by fperm hm)
-  have hld0 : loadVal mem i64 (probPtr + 0 * 8) = some (pws[0]'h0lt) := by
-    rw [Common.addr_mul8 probPtr 0 0 rfl]; exact loadVal_array64 h0lt hm_p
-  have hld1 : loadVal mem i64 (probPtr + 1 * 8) = some (pws[1]'h1lt) := by
-    rw [Common.addr_mul8 probPtr 1 1 rfl]; exact loadVal_array64 h1lt hm_p
   let nVarsBv : BitVec 64 := pws[0]'h0lt >>> (32 : BitVec 64)
   let nEdgesBv : BitVec 64 := pws[1]'h1lt
   have h1eq : nEdgesBv = pws.getD 1 0#64 := Common.getElem_eq_getD pws 0#64 h1lt rfl
-  refine ⟨pws[0]'h0lt, hld0, fun _ => hret0, fun _ => ⟨pws[1]'h1lt, hld1,
-    fun _ => hret0, fun hne0 => ⟨fun _ => hret0, fun hnv_ok => ⟨fun _ => hret0,
-    fun hne_ok => ⟨fun _ => hret0, fun hpl_ok => ⟨fun _ => hret0, fun hwl_ok => ?_⟩⟩⟩⟩⟩⟩
-  have hnv_le_raw : ¬ (1048576 : BitVec 64).toNat < nVarsBv.toNat := by
-    simpa [BitVec.ult, nVarsBv] using hnv_ok
-  have hne_le_raw : ¬ (16777216 : BitVec 64).toNat < nEdgesBv.toNat := by
-    simpa [BitVec.ult, nEdgesBv] using hne_ok
-  have hpl_bv : plenW = 2 + 2 * nEdgesBv := hpl_ok
-  have hwl_raw : ¬ wlenW.toNat < nVarsBv.toNat := by simpa [BitVec.ult, nVarsBv] using hwl_ok
+  c0_hstraight
+  refine wp_load_array64 (i := 0) (Common.addr_mul8_imm probPtr 0) h0lt (by fperm hm) ?_
+  fbranch hmagic_bad _hmagic_ok
+  · c0_hsteps; exact hret0
+  c0_hstraight
+  refine wp_load_array64 (i := 1) (Common.addr_mul8_imm probPtr 1) h1lt (by fperm hm) ?_
+  fbranch hnv0_bad hne0
+  · c0_hsteps; exact hret0
+  fbranch hnv_hi_bad hnv_le'
+  · c0_hsteps; exact hret0
+  fbranch hne_hi_bad hne_le'
+  · c0_hsteps; exact hret0
+  fbranch hpl_bad hpl_bv
+  · c0_hsteps; exact hret0
+  fbranch hwl_bad hwl_ge'
+  · c0_hsteps; exact hret0
+  have hnv_le_raw : ¬ (1048576 : BitVec 64).toNat < nVarsBv.toNat := Nat.not_lt_of_ge hnv_le'
+  have hne_le_raw : ¬ (16777216 : BitVec 64).toNat < nEdgesBv.toNat := Nat.not_lt_of_ge hne_le'
+  have hwl_raw : ¬ wlenW.toNat < nVarsBv.toNat := Nat.not_lt_of_ge hwl_ge'
   obtain ⟨hnv_pos, hnv_le, hne_le, hpl_eq, hwl_ge, hrounds⟩ :=
     order_check_words_bounds hpl hwl hne0 hnv_le_raw hne_le_raw hpl_bv hwl_raw
   have hsplit := array64_split probPtr pws 2 hlen2
@@ -580,74 +573,76 @@ theorem order_check_words_wp (Γ : Env)
   have hptr2 : probPtr + 2#64 * 8#64 = probPtr + BitVec.ofNat 64 (8 * 2) :=
     Common.addr_mul8 probPtr 2#64 2 rfl
   let edges := decodeEdges pws 2 nEdgesBv.toNat
-  refine ⟨fun _ m0 => ∃ wws0 : List (BitVec 64), wws0.length = wws.length ∧
-      (∀ i < nVarsBv.toNat, wws0.getD i 0#64 = 0#64) ∧
-      (array64 workPtr wws0 ⋆ (array64 probPtr pws ⋆ R)) m0,
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · exact hZero _ mem _ X ⟨wws, _, (by fperm hm), hwl_ge,
-      Nat.lt_trans hwfit (by decide), fun wws0 m0 hwl0 hz0 hm0 => ⟨wws0, hwl0, hz0, hm0⟩⟩
-  · rintro ⟨⟩ m0 ⟨wws0, hwl0, hzero0, hm0⟩
-    have hm0_split : (array64 probPtr (pws.take 2) ⋆
-        array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws0 ⋆ R) m0 := by
-      have hm0' : (array64 probPtr pws ⋆ (array64 workPtr wws0 ⋆ R)) m0 :=
-        (by fperm hm0)
-      rw [hsplit] at hm0'
-      rw [hptr2]
-      fperm hm0'
-    have hall0 : AllWalks edges nVarsBv.toNat wws0 := fun u hu =>
-      ⟨u, 0, by rw [distI, hzero0 u hu]; exact ⟨.nil u⟩⟩
-    have hbound0 : ∀ u < nVarsBv.toNat, ∀ t len w, len ≤ 0 →
-        Nonempty (Walk edges u t len w) → distI wws0 u ≤ w := by
-      intro u hu t len w hlen ⟨p⟩
-      cases p with
-      | nil _ => rw [distI, hzero0 u hu]; exact Int.le_refl 0
-      | cons _ _ => exact absurd hlen (Nat.not_le_of_gt (Nat.zero_lt_succ _))
-    let rounds := nVarsBv - 1#64
-    wp_unfold
-    refine wp_loop_inv (ts := [i64])
-      (fun (r, ()) ml => ∃ wws' : List (BitVec 64),
-        wws'.length = wws.length ∧ r.toNat ≤ rounds.toNat ∧
-        (array64 probPtr (pws.take 2) ⋆
-          array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws' ⋆ R) ml ∧
-        AllWalks edges nVarsBv.toNat wws' ∧
-        (∀ u < nVarsBv.toNat, ∀ t len w, len ≤ r.toNat →
-          Nonempty (Walk edges u t len w) → distI wws' u ≤ w))
-      (fun (r, ()) _ => rounds.toNat - r.toNat) (fun J hJ => ?_)
-      (fun J (r, ()) ml hi ih => ?_)
-    · wp_unfold
-      exact hJ (0#64, ()) m0 ⟨wws0, hwl0, Nat.zero_le _, hm0_split, hall0, hbound0⟩
-    · rcases hi with ⟨wws', hwl', hrl, hml, hall', hbound'⟩
-      have hwfit' : wws'.length < 2 ^ 58 := hwl' ▸ hwfit
-      have hnv_ge' : nVarsBv.toNat ≤ wws'.length := hwl' ▸ hwl_ge
-      dsimp only [Blocks.get_here]; wp_unfold
-      refine ⟨fun hlt => ?_, fun hge => ?_⟩
-      · have hr_lt : r.toNat < rounds.toNat := BitVec.ult_iff_toNat_lt.mp hlt
-        have hr1 : (r + 1).toNat = r.toNat + 1 :=
-          Common.bv64_add1_toNat r (Nat.lt_of_le_of_lt hr_lt (Nat.lt_of_le_of_lt
-            (hrounds ▸ Nat.sub_le _ _) (Nat.lt_of_le_of_lt hnv_le (by decide : 0x100000 < 2 ^ 64))))
-        refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
-          fun st wws1 m1 hwl1 hm1 hst => ?_
-        wp_unfold
-        refine ⟨fun _ => hQ 0#64 wws1 m1 (hwl1.trans hwl')
-            (order_rejoin_mem hsplit hptr2 hm1) (fun h => absurd h (by decide)),
-          fun hst1 => ?_⟩
-        obtain ⟨hval, hall1, hmono1, hrel1, _⟩ := hst hst1
-        refine ih (r + 1, ()) m1 (order_sub_succ_lt hr_lt hr1)
-          ⟨wws1, hwl1.trans hwl', hr1 ▸ hr_lt, hm1, hall1, ?_⟩
-        rw [hr1]
-        exact walk_bound_step hval hmono1 hrel1 hbound'
-      · have hr_ge : rounds.toNat ≤ r.toNat := Nat.le_of_not_lt fun h =>
-          Bool.false_ne_true (hge.symm.trans (BitVec.ult_iff_toNat_lt.mpr h))
-        have hr_eq : r.toNat = nVarsBv.toNat - 1 :=
-          Nat.le_antisymm (hrounds ▸ hrl) (hrounds ▸ hr_ge)
-        refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
-          fun fin wws2 m2 hwl2 hm2 hfin => ?_
-        wp_unfold
-        refine ⟨fun hfin1 => ?_, fun _ => hQ 0#64 wws2 m2 (hwl2.trans hwl')
-            (order_rejoin_mem hsplit hptr2 hm2) (fun h => absurd h (by decide))⟩
-        obtain ⟨hval, _, _, _, hneg⟩ := hfin hfin1
-        refine hQ 1#64 wws2 m2 (hwl2.trans hwl') (order_rejoin_mem hsplit hptr2 hm2) fun _ =>
-          order_check_words_witness h1eq hpl_eq hnv_ge' hval (hr_eq ▸ hbound') hneg
+  c0_hstraight
+  apply wp_call_of_spec
+  apply hZero
+  dsimp only [orderZeroSpec, vals, Tup.map, Arg.val]
+  refine ⟨wws, _, by fperm hm, hwl_ge,
+    Nat.lt_trans hwfit (by decide), fun wws0 m0 hwl0 hzero0 hm0 => ?_⟩
+  have hm0_split : (array64 probPtr (pws.take 2) ⋆
+      array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws0 ⋆ R) m0 := by
+    have hm0' : (array64 probPtr pws ⋆ (array64 workPtr wws0 ⋆ R)) m0 := by fperm hm0
+    rw [hsplit] at hm0'
+    rw [hptr2]
+    fperm hm0'
+  have hall0 : AllWalks edges nVarsBv.toNat wws0 := fun u hu =>
+    ⟨u, 0, by rw [distI, hzero0 u hu]; exact ⟨.nil u⟩⟩
+  have hbound0 : ∀ u < nVarsBv.toNat, ∀ t len w, len ≤ 0 →
+      Nonempty (Walk edges u t len w) → distI wws0 u ≤ w := by
+    intro u hu t len w hlen ⟨p⟩
+    cases p with
+    | nil _ => rw [distI, hzero0 u hu]; exact Int.le_refl 0
+    | cons _ _ => exact absurd hlen (Nat.not_le_of_gt (Nat.zero_lt_succ _))
+  let rounds := nVarsBv - 1#64
+  c0_hstraight
+  refine wp_loop_inv (ts := [i64])
+    (fun (r, ()) ml => ∃ wws' : List (BitVec 64),
+      wws'.length = wws.length ∧ r.toNat ≤ rounds.toNat ∧
+      (array64 probPtr (pws.take 2) ⋆
+        array64 (probPtr + 2#64 * 8#64) (pws.drop 2) ⋆ array64 workPtr wws' ⋆ R) ml ∧
+      AllWalks edges nVarsBv.toNat wws' ∧
+      (∀ u < nVarsBv.toNat, ∀ t len w, len ≤ r.toNat →
+        Nonempty (Walk edges u t len w) → distI wws' u ≤ w))
+    (fun (r, ()) _ => rounds.toNat - r.toNat)
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, ()) m0 ⟨wws0, hwl0, Nat.zero_le _, hm0_split, hall0, hbound0⟩)
+    (fun J (r, ()) ml hi ih => ?_)
+  change BitVec 64 at r
+  rcases hi with ⟨wws', hwl', hrl, hml, hall', hbound'⟩
+  have hwfit' : wws'.length < 2 ^ 58 := hwl' ▸ hwfit
+  have hnv_ge' : nVarsBv.toNat ≤ wws'.length := hwl' ▸ hwl_ge
+  fbranch hr_lt hr_ge
+  · have hr1 : (r + 1).toNat = r.toNat + 1 :=
+      Common.bv64_add1_toNat r (Nat.lt_of_le_of_lt hr_lt (Nat.lt_of_le_of_lt
+        (hrounds ▸ Nat.sub_le _ _)
+        (Nat.lt_of_le_of_lt hnv_le (by decide : 0x100000 < 2 ^ 64))))
+    c0_hstraight
+    refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
+      fun st wws1 m1 hwl1 hm1 hst => ?_
+    fbranch hst_ne1 hst1
+    · c0_hsteps
+      exact hQ 0#64 wws1 m1 (hwl1.trans hwl')
+        (order_rejoin_mem hsplit hptr2 hm1) (fun h => absurd h (by decide))
+    · obtain ⟨hval, hall1, hmono1, hrel1, _⟩ := hst hst1
+      c0_hsteps
+      refine ih (r + 1, ()) m1 (order_sub_succ_lt hr_lt hr1)
+        ⟨wws1, hwl1.trans hwl', hr1 ▸ hr_lt, hm1, hall1, ?_⟩
+      rw [hr1]
+      exact walk_bound_step hval hmono1 hrel1 hbound'
+  · have hr_eq : r.toNat = nVarsBv.toNat - 1 :=
+      Nat.le_antisymm (hrounds ▸ hrl) (hrounds ▸ hr_ge)
+    c0_hstraight
+    refine order_relax_call hRelax hpfit hwfit' hpl_eq hnv_ge' hnv_le hall' hml
+      fun fin wws2 m2 hwl2 hm2 hfin => ?_
+    fbranch hfin1 hfinNe1
+    · obtain ⟨hval, _, _, _, hneg⟩ := hfin hfin1
+      c0_hsteps
+      exact hQ 1#64 wws2 m2 (hwl2.trans hwl') (order_rejoin_mem hsplit hptr2 hm2) fun _ =>
+        order_check_words_witness h1eq hpl_eq hnv_ge' hval (hr_eq ▸ hbound') hneg
+    · c0_hsteps
+      exact hQ 0#64 wws2 m2 (hwl2.trans hwl')
+        (order_rejoin_mem hsplit hptr2 hm2) (fun h => absurd h (by decide))
 
 /-- `order_check_unsat_bytes` satisfies `orderCheckBytesSpec`. -/
 public theorem order_check_unsat_bytes_wp (Γ : Env)
@@ -656,14 +651,15 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
       Func.wp Γ order_check_unsat_bytes_body xs m Q X := by
   rintro ⟨probPtr, probLen, auxPtr, auxLen, workPtr, workLen, ⟨⟩⟩ mem Q X
     ⟨pb, ab, wb, R, hm, hpl, hal, hwl, hpb, hab, hwb, hQ⟩
+  change BitVec 64 at probPtr probLen auxPtr auxLen workPtr workLen
   let wn := wb.length / 8
   have hwn_le : 8 * wn ≤ wb.length := Nat.mul_div_le wb.length 8
   have hwb64 : wb.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_trans hwb (by decide : 2 ^ 60 < 2 ^ 64))
   rw [Common.bytes_split_at workPtr wb (8 * wn) hwn_le hwb64] at hm
   unfold Func.wp order_check_unsat_bytes_body
-  wp_unfold
-  refine ⟨fun _ => ?_, fun hp8_ok => ?_⟩
-  · have hm0 : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) mem := by
+  fbranch hp8_bad hp8_ok
+  · c0_hsteps
+    have hm0 : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb ⋆ R) mem := by
       rw [Common.bytes_split_at workPtr wb (8 * wn) hwn_le hwb64]; exact hm
     exact hQ 0#64 wb mem rfl hm0 (fun h => absurd h (by decide))
   · have hp8 := Common.toNat_mod8_of_and7 probLen hp8_ok
@@ -685,34 +681,32 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
           (wb.drop (8 * wn)) ⋆ R)) mem := by
       rw [array64_eq_bytes probPtr pws hpws_64, array64_eq_bytes workPtr wws hwws_64, hpbEq, hwbEq]
       fperm hm
-    refine ⟨fun r m' => ∃ wws' : List (BitVec 64), wws'.length = wn ∧
-        (array64 probPtr pws ⋆ array64 workPtr wws' ⋆
-          (bytes auxPtr ab ⋆ bytes (workPtr + BitVec.ofNat 64 (8 * wn))
-            (wb.drop (8 * wn)) ⋆ R)) m' ∧
-        (r.1 = 1#64 → OrderUnsatWitness pws),
-      X, ?_, ?_, fun _ _ _ _ h => h⟩
-    · exact hWords _ mem _ X ⟨pws, wws, _, hm',
-        by dsimp only [Arg.val]; rw [Common.toNat_shr3_nat, hpl, hpws],
-        by dsimp only [Arg.val]; rw [Common.toNat_shr3_nat, hwl, hwws],
-        hpws_fit, hwws_fit, fun rc wws' m' hwl' hm_out hrc => ⟨wws', hwl'.trans hwws, hm_out, hrc⟩⟩
-    · rintro ⟨rc, ⟨⟩⟩ m' ⟨wws', hwl', hm_out, hrc⟩
-      wp_unfold
-      let wb' := bytes64 wws' ++ wb.drop (8 * wn)
-      have hlen_w : (bytes64 wws').length = 8 * wn := by rw [bytes64_length_eq, hwl']
-      have hwb'len : wb'.length = wb.length := by
-        rw [List.length_append, hlen_w, List.length_drop, Nat.add_sub_cancel' hwn_le]
-      have hm_out' : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' := by
-        have hsp := Common.bytes_split_at workPtr wb' (8 * wn)
-          (hwb'len ▸ hwn_le) (hwb'len ▸ hwb64)
-        have htk : wb'.take (8 * wn) = bytes64 wws' := by
-          dsimp only [wb']; rw [← hlen_w, List.take_left]
-        have hdr : wb'.drop (8 * wn) = wb.drop (8 * wn) := by
-          dsimp only [wb']; rw [← hlen_w, List.drop_left]
-        rw [hsp, htk, hdr]
-        rw [array64_eq_bytes probPtr pws hpws_64,
-          array64_eq_bytes workPtr wws' (hwl' ▸ hwws ▸ hwws_64), hpbEq] at hm_out
-        fperm hm_out
-      exact hQ rc wb' m' hwb'len hm_out' fun h1 => ⟨pws, hpbEq, hrc h1⟩
+    c0_hstraight
+    apply wp_call_of_spec
+    apply hWords
+    dsimp only [orderCheckWordsSpec, vals, Tup.map, Arg.val]
+    refine ⟨pws, wws, _, hm',
+      by rw [Common.toNat_shr3_nat, hpl, hpws],
+      by rw [Common.toNat_shr3_nat, hwl, hwws],
+      hpws_fit, hwws_fit, fun rc wws' m' hwl'_raw hm_out hrc => ?_⟩
+    have hwl' : wws'.length = wn := hwl'_raw.trans hwws
+    c0_hsteps
+    let wb' := bytes64 wws' ++ wb.drop (8 * wn)
+    have hlen_w : (bytes64 wws').length = 8 * wn := by rw [bytes64_length_eq, hwl']
+    have hwb'len : wb'.length = wb.length := by
+      rw [List.length_append, hlen_w, List.length_drop, Nat.add_sub_cancel' hwn_le]
+    have hm_out' : (bytes probPtr pb ⋆ bytes auxPtr ab ⋆ bytes workPtr wb' ⋆ R) m' := by
+      have hsp := Common.bytes_split_at workPtr wb' (8 * wn)
+        (hwb'len ▸ hwn_le) (hwb'len ▸ hwb64)
+      have htk : wb'.take (8 * wn) = bytes64 wws' := by
+        dsimp only [wb']; rw [← hlen_w, List.take_left]
+      have hdr : wb'.drop (8 * wn) = wb.drop (8 * wn) := by
+        dsimp only [wb']; rw [← hlen_w, List.drop_left]
+      rw [hsp, htk, hdr]
+      rw [array64_eq_bytes probPtr pws hpws_64,
+        array64_eq_bytes workPtr wws' (hwl' ▸ hwws ▸ hwws_64), hpbEq] at hm_out
+      fperm hm_out
+    exact hQ rc wb' m' hwb'len hm_out' fun h1 => ⟨pws, hpbEq, hrc h1⟩
 
 /-! ## 3. Verified Module (`orderModule_ok`) -/
 

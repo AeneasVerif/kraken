@@ -9,6 +9,8 @@ import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsCommon
 import LeanQbe.T.Examples.GrindCheckers.Linarith.LfkProofsI128
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
 # `GrindCheckers.Linarith.LfkProofsBn`: `LcnfC0BigNum` Helper WP Proofs for `LFK1`
@@ -23,14 +25,17 @@ Proves:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Ref
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Multi-Limb, Slot & Pointer Helpers -/
 
@@ -313,99 +318,68 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
     ∀ xs m Q X, lfkBnAddAccSpec xs m Q X → Func.wp Γ lfk_bn_add_acc_body xs m Q X := by
   rintro ⟨accPtr, accLen, accCap, prodPtr, prodLen, sumPtr, ⟨⟩⟩ mem Q X
     ⟨accWs, prodWs, sumWs, R, hm, haccl, hsuml, hlenLe, hplenLe, hplenFit, hcapFit, hQ⟩
+  change BitVec 64 at accPtr accLen accCap prodPtr prodLen sumPtr
   unfold Func.wp lfk_bn_add_acc_body
-  wp_unfold
-  refine wp_join_group (ts := [i64]) (fun mv m' => m' = mem ∧
-      mv.1.toNat = max accLen.toNat prodLen.toNat) ?_ ?_
-  · rintro _ ⟨mv, ⟨⟩⟩ m1 ⟨hm1, hmv⟩
-    subst m1; dsimp only [Blocks.get_here] at hmv ⊢; wp_unfold
-    refine ⟨fun _ => hQ 18446744073709551615#64 accWs sumWs mem rfl rfl hm
-        (fun h => absurd rfl h), fun hfit => ?_⟩
+  c0_hstraight
+  fjoin_tup (fun (mv : Tup Val [i64]) m' => m' = mem ∧
+    mv.1.toNat = max accLen.toNat prodLen.toNat)
+  · rintro ⟨mv, ⟨⟩⟩ m1 ⟨hm1, hmv⟩; subst m1
+    change BitVec 64 at mv
+    dsimp only at hmv
+    fbranch hbad hfit
+    · c0_hsteps
+      exact hQ 18446744073709551615#64 accWs sumWs mem rfl rfl hm (fun h => absurd rfl h)
     have hmax58 : max accLen.toNat prodLen.toNat < 2 ^ 58 :=
       Nat.max_lt.mpr ⟨Nat.lt_of_le_of_lt hlenLe hcapFit, hplenFit⟩
     have hmv1 : (mv + 1).toNat = mv.toNat + 1 :=
       bv64_add1_toNat mv (Nat.lt_trans (Nat.succ_lt_succ (hmv ▸ hmax58)) (by decide))
     have hm1_le : max accLen.toNat prodLen.toNat + 1 ≤ accCap.toNat := by
-      have h1 := le_of_ult_false hfit
+      have h1 : (mv + 1).toNat ≤ accCap.toNat := hfit
       rwa [hmv1, hmv] at h1
-    refine ⟨fun r m2 => ∃ sumWs',
-        sumWs'.length = sumWs.length ∧
-        r.1 = BitVec.ofNat 64 (limbLenNat (limbsVal (accWs.take accLen.toNat) +
-          limbsVal (prodWs.take prodLen.toNat))) ∧
-        limbLenNat (limbsVal (accWs.take accLen.toNat) +
-          limbsVal (prodWs.take prodLen.toNat)) ≤ sumWs.length ∧
-        limbsVal (sumWs'.take (limbLenNat (limbsVal (accWs.take accLen.toNat) +
-          limbsVal (prodWs.take prodLen.toNat)))) =
-          limbsVal (accWs.take accLen.toNat) + limbsVal (prodWs.take prodLen.toNat) ∧
-        (array64 accPtr accWs ⋆ array64 prodPtr prodWs ⋆ array64 sumPtr sumWs' ⋆ R) m2,
-      X, ?_, ?_, fun _ _ _ _ h => h⟩
-    · exact hAdd _ mem _ X ⟨accWs, prodWs, sumWs, R,
-        by dsimp only [Arg.val]; exact haccl.symm ▸ hlenLe,
-        by dsimp only [Arg.val]; exact hplenLe,
-        by dsimp only [Arg.val]; exact hsuml.symm ▸ hm1_le,
-        by
-          dsimp only [Arg.val]
-          exact Nat.lt_trans (Nat.succ_lt_succ hmax58) (by decide : 2 ^ 58 + 1 < 2 ^ 64),
-        hm,
-        fun sumWs' m2 hsl htn hval hm2 => ⟨sumWs', hsl, rfl, htn, hval, hm2⟩⟩
-    · rintro ⟨nl, ⟨⟩⟩ m2 ⟨sumWs', hsl', rfl, htn, hval, hm2⟩
-      let tn := limbLenNat (limbsVal (accWs.take accLen.toNat) +
-        limbsVal (prodWs.take prodLen.toNat))
-      have htn_cap : tn ≤ accCap.toNat := hsuml ▸ htn
-      have htn_64 : tn < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt htn_cap (Nat.lt_trans hcapFit (by decide : 2 ^ 58 < 2 ^ 64))
-      have htn_eq : (BitVec.ofNat 64 tn).toNat = tn := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
-      refine ⟨fun _ m3 => (array64 accPtr (sumWs'.take tn ++ accWs.drop tn) ⋆
-          array64 prodPtr prodWs ⋆ array64 sumPtr sumWs' ⋆ R) m3,
-        X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · have hm2_c : (array64 accPtr accWs ⋆ array64 sumPtr sumWs' ⋆
-            (array64 prodPtr prodWs ⋆ R)) m2 := by
-          have hm' := hm2
-          rw [sep_assoc (array64 accPtr accWs),
-            sep_comm (array64 prodPtr prodWs) (array64 sumPtr sumWs'),
-            ← sep_assoc (array64 accPtr accWs),
-            sep_assoc (array64 accPtr accWs ⋆ array64 sumPtr sumWs')] at hm'
-          exact hm'
-        exact hCopy _ m2 _ X ⟨accWs, sumWs', _,
-          by dsimp only [Arg.val]; rw [htn_eq, haccl]; exact htn_cap,
-          by dsimp only [Arg.val]; rw [htn_eq, hsl', hsuml]; exact htn_cap,
-          hm2_c, fun m3 hm3 => by
-            dsimp only [Arg.val] at hm3 ⊢
-            change (array64 accPtr (sumWs'.take (BitVec.ofNat 64 tn).toNat ++
-                accWs.drop (BitVec.ofNat 64 tn).toNat) ⋆ array64 sumPtr sumWs' ⋆
-              (array64 prodPtr prodWs ⋆ R)) m3 at hm3
-            rw [htn_eq] at hm3
-            rw [← sep_assoc (array64 accPtr _ ⋆ array64 sumPtr sumWs'),
-              sep_assoc (array64 accPtr _),
-              sep_comm (array64 sumPtr sumWs') (array64 prodPtr prodWs),
-              ← sep_assoc (array64 accPtr _)] at hm3
-            exact hm3⟩
-      · rintro ⟨⟩ m3 hm3
-        wp_unfold
-        let accWs' := sumWs'.take tn ++ accWs.drop tn
-        have hsl_tn : tn ≤ sumWs'.length := hsl' ▸ htn
-        have htk : accWs'.take tn = sumWs'.take tn := by
-          have hl : (sumWs'.take tn).length = tn := List.length_take_of_le hsl_tn
-          have h1 : (sumWs'.take tn ++ accWs.drop tn).take (sumWs'.take tn).length =
-              sumWs'.take tn := List.take_left
-          rwa [hl] at h1
-        have hlen' : accWs'.length = accWs.length := by
-          have htn_acc : tn ≤ accWs.length := haccl.symm ▸ htn_cap
-          rw [List.length_append, List.length_take_of_le hsl_tn, List.length_drop,
-            Nat.add_sub_cancel' htn_acc]
-        refine hQ (BitVec.ofNat 64 tn) accWs' sumWs' m3 hlen' hsl' hm3
-          fun _ => ⟨htn_eq.symm ▸ htn_cap, by rw [htn_eq, htk, hval]⟩
-  · intro Jm hJm
-    wp_unfold
-    exact ⟨fun hgt => hJm (accLen, ()) mem ⟨rfl, by
-        dsimp only
-        have hlt : prodLen.toNat < accLen.toNat := lt_of_ult_true hgt
-        exact (Nat.max_eq_left (Nat.le_of_lt hlt)).symm⟩,
-      fun hle => hJm (prodLen, ()) mem ⟨rfl, by
-        dsimp only
-        have hge : accLen.toNat ≤ prodLen.toNat := le_of_ult_false hle
-        exact (Nat.max_eq_right hge).symm⟩⟩
+    c0_hstraight
+    apply wp_call_of_spec
+    apply hAdd
+    dsimp only [bnAddSpec, vals, Tup.map, Arg.val]
+    refine ⟨accWs, prodWs, sumWs, R, haccl.symm ▸ hlenLe, hplenLe, hsuml.symm ▸ hm1_le,
+      Nat.lt_trans (Nat.succ_lt_succ hmax58) (by decide : 2 ^ 58 + 1 < 2 ^ 64), hm,
+      fun sumWs' m2 hsl' htn hval hm2 => ?_⟩
+    let tn := limbLenNat (limbsVal (accWs.take accLen.toNat) +
+      limbsVal (prodWs.take prodLen.toNat))
+    have htn_cap : tn ≤ accCap.toNat := hsuml ▸ htn
+    have htn_64 : tn < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt htn_cap (Nat.lt_trans hcapFit (by decide : 2 ^ 58 < 2 ^ 64))
+    have htn_eq : (BitVec.ofNat 64 tn).toNat = tn := by
+      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
+    c0_hstraight
+    apply wp_call_of_spec
+    apply hCopy
+    dsimp only [bnCopySpec, vals, Tup.map, Arg.val]
+    refine ⟨accWs, sumWs', _, by rw [htn_eq, haccl]; exact htn_cap,
+      by rw [htn_eq, hsl', hsuml]; exact htn_cap, by fperm hm2, fun m3 hm3_raw => ?_⟩
+    c0_hsteps
+    let accWs' := sumWs'.take tn ++ accWs.drop tn
+    have hm3 : (array64 accPtr accWs' ⋆ array64 prodPtr prodWs ⋆
+        array64 sumPtr sumWs' ⋆ R) m3 := by
+      rw [htn_eq] at hm3_raw
+      dsimp only [accWs']; fperm hm3_raw
+    have hsl_tn : tn ≤ sumWs'.length := hsl' ▸ htn
+    have htk : accWs'.take tn = sumWs'.take tn := by
+      have hl : (sumWs'.take tn).length = tn := List.length_take_of_le hsl_tn
+      have h1 : (sumWs'.take tn ++ accWs.drop tn).take (sumWs'.take tn).length =
+          sumWs'.take tn := List.take_left
+      rwa [hl] at h1
+    have hlen' : accWs'.length = accWs.length := by
+      have htn_acc : tn ≤ accWs.length := haccl.symm ▸ htn_cap
+      rw [List.length_append, List.length_take_of_le hsl_tn, List.length_drop,
+        Nat.add_sub_cancel' htn_acc]
+    exact hQ (BitVec.ofNat 64 tn) accWs' sumWs' m3 hlen' hsl' hm3
+      fun _ => ⟨htn_eq.symm ▸ htn_cap, by rw [htn_eq, htk, hval]⟩
+  · intro ⟨Jm, ⟨⟩⟩ hJm
+    fbranch hgt hle
+    · c0_hsteps
+      exact hJm (accLen, ()) mem ⟨rfl, (Nat.max_eq_left (Nat.le_of_lt hgt)).symm⟩
+    · c0_hsteps
+      exact hJm (prodLen, ()) mem ⟨rfl, (Nat.max_eq_right hle).symm⟩
 
 /-- Shared helper for updating either the `pos` or `neg` multi-limb accumulator slot `v` in
 `lfk_accum_hyp_bn` via `lfk_bn_add_acc` followed by storing the updated limb length. -/
@@ -475,73 +449,62 @@ private theorem lfk_bn_update_side {Γ : Env}
     Nat.lt_of_le_of_lt (Nat.le_trans hplenLe hcapLe) (by decide : 1026 < 2 ^ 58)
   have hcap_lt58 : accCapBv.toNat < 2 ^ 58 := by
     rw [hcapEq]; exact Nat.lt_of_le_of_lt hcapLe (by decide : 1026 < 2 ^ 58)
-  rw [wp]
-  refine ⟨fun r m_add => ∃ slot' sum1 : List (BitVec 64),
-      slot'.length = accCap ∧ sum1.length = accCap ∧
-      (array64 arrPtr (arrWs.take (v * accCap) ++ slot' ++ arrWs.drop ((v + 1) * accCap)) ⋆
-       array64 lenPtr lenWs ⋆ array64 prodPtr prodWs ⋆ array64 sumPtr sum1 ⋆ RF) m_add ∧
-      (r.1 ≠ 18446744073709551615#64 → r.1.toNat ≤ accCap ∧
-        limbsVal (slot'.take r.1.toNat) = bnSlotVal arrWs lenWs v accCap + prodVal),
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · dsimp only [vals, Arg.val]
-    rw [haccPtr]
-    exact hAddAcc _ m_mul _ X ⟨slot, prodWs, sumWs, _, hm_add_in,
-      hcapEq ▸ hslot_len, hcapEq ▸ hsuml,
-      by rw [hcapEq, lfk_getElem_getD0]; exact hcurLe,
-      hprodl.symm ▸ hplenLe, hplen_lt58, hcap_lt58,
-      fun rc slot' sum1 m_add hsl' hsm' hm_add hrc => by
-        have hsl'' : slot'.length = accCap := hslot_len ▸ hsl'
-        have hsm'' : sum1.length = accCap := hsuml ▸ hsm'
-        have htk : (arrWs.take (v * accCap)).length = v * accCap := List.length_take_of_le hvc_le
-        have hsum_len : (arrWs.take (v * accCap)).length + slot'.length +
-            (arrWs.drop ((v + 1) * accCap)).length = nVars * accCap := by
-          rw [htk, hsl'', ← hsucc, List.length_drop, Nat.add_sub_cancel' hv_cap_le, harrl]
-        have ha := array64_unslice arrPtr (arrWs.take (v * accCap)) slot'
-          (arrWs.drop ((v + 1) * accCap)) (hsum_len ▸ hfit)
-        rw [htk, hsl'', ← hsucc] at ha
-        have hm_add' : (array64 (arrPtr + BitVec.ofNat 64 (8 * (v * accCap))) slot' ⋆
-            array64 prodPtr prodWs ⋆ array64 sumPtr sum1 ⋆
-            (array64 arrPtr (arrWs.take (v * accCap)) ⋆
-             array64 (arrPtr + BitVec.ofNat 64 (8 * ((v + 1) * accCap)))
-               (arrWs.drop ((v + 1) * accCap)) ⋆
-             array64 lenPtr lenWs ⋆ RF)) m_add := by
-          rw [hsucc]; exact hm_add
-        have hgrp : (array64 arrPtr (arrWs.take (v * accCap) ++ slot' ++
-              arrWs.drop ((v + 1) * accCap)) ⋆
-            array64 lenPtr lenWs ⋆ array64 prodPtr prodWs ⋆ array64 sumPtr sum1 ⋆ RF) m_add := by
-          rw [← ha]; fperm hm_add'
-        refine ⟨slot', sum1, hsl'', hsm'', hgrp, fun hne => ?_⟩
-        obtain ⟨hle, hval⟩ := hrc hne
-        rw [hcapEq] at hle
-        rw [hprodVal, lfk_getElem_getD0] at hval
-        exact ⟨hle, hval⟩⟩
-  · rintro ⟨nl, ⟨⟩⟩ m_add ⟨slot', sum1, hsl', hsm', hm_add, hnl⟩
-    let arr1 := arrWs.take (v * accCap) ++ slot' ++ arrWs.drop ((v + 1) * accCap)
-    have htk : (arrWs.take (v * accCap)).length = v * accCap := List.length_take_of_le hvc_le
-    have harr1l : arr1.length = nVars * accCap := by
-      dsimp only [arr1]
-      rw [List.length_append, List.length_append, htk, hsl', ← hsucc, List.length_drop,
-        Nat.add_sub_cancel' hv_cap_le, harrl]
-    wp_unfold
-    refine ⟨fun _ => hFail arr1 sum1 m_add harr1l hsm' hm_add, fun hne => ?_⟩
-    obtain ⟨hnl_le, hnl_val⟩ := hnl hne
-    have hv_len : v < lenWs.length := hlenl ▸ hv_lt
-    obtain ⟨hst_ok, hst_mem⟩ := store_array64 nl (i := v) hv_len (Common.sep4_2 hm_add)
-    rw [hlenElemPtr]
-    have hset_len : (lenWs.set v nl).length = nVars := by rw [List.length_set, hlenl]
-    refine ⟨hst_ok, hK arr1 (lenWs.set v nl) sum1 _ harr1l hset_len hsm'
-      ((by fperm hst_mem)) ⟨?_, ?_, ?_, ?_⟩⟩
-    · rw [getD_set_self lenWs v nl 0#64 hv_len]; exact hnl_le
-    · intro u hne_u; exact getD_set_ne lenWs v u nl 0#64 hne_u
-    · have hgd := getD_set_self lenWs v nl 0#64 hv_len
-      have hspl := limbSlot_splice arrWs v accCap slot' hsl' hv_cap_le v
-      unfold bnSlotVal
-      rw [hspl]; simp only [↓reduceIte, hgd]; exact hnl_val
-    · intro u hne_u
-      have hgd := getD_set_ne lenWs v u nl 0#64 hne_u
-      have hspl := limbSlot_splice arrWs v accCap slot' hsl' hv_cap_le u
-      unfold bnSlotVal
-      rw [hspl]; simp only [hne_u, ↓reduceIte, hgd]
+  rw [haccPtr]
+  apply wp_call_of_spec
+  apply hAddAcc
+  dsimp only [lfkBnAddAccSpec, vals, Tup.map, Arg.val]
+  refine ⟨slot, prodWs, sumWs, _, hm_add_in, hcapEq ▸ hslot_len, hcapEq ▸ hsuml,
+    by rw [hcapEq, lfk_getElem_getD0]; exact hcurLe,
+    hprodl.symm ▸ hplenLe, hplen_lt58, hcap_lt58,
+    fun nl slot' sum1 m_add hsl' hsm' hm_add_raw hrc => ?_⟩
+  have hsl'' : slot'.length = accCap := hslot_len ▸ hsl'
+  have hsm'' : sum1.length = accCap := hsuml ▸ hsm'
+  have htk : (arrWs.take (v * accCap)).length = v * accCap := List.length_take_of_le hvc_le
+  have hsum_len : (arrWs.take (v * accCap)).length + slot'.length +
+      (arrWs.drop ((v + 1) * accCap)).length = nVars * accCap := by
+    rw [htk, hsl'', ← hsucc, List.length_drop, Nat.add_sub_cancel' hv_cap_le, harrl]
+  have ha := array64_unslice arrPtr (arrWs.take (v * accCap)) slot'
+    (arrWs.drop ((v + 1) * accCap)) (hsum_len ▸ hfit)
+  rw [htk, hsl'', ← hsucc] at ha
+  let arr1 := arrWs.take (v * accCap) ++ slot' ++ arrWs.drop ((v + 1) * accCap)
+  have harr1l : arr1.length = nVars * accCap := by
+    dsimp only [arr1]
+    rw [List.length_append, List.length_append, htk, hsl'', ← hsucc, List.length_drop,
+      Nat.add_sub_cancel' hv_cap_le, harrl]
+  have hm_add : (array64 arrPtr arr1 ⋆ array64 lenPtr lenWs ⋆ array64 prodPtr prodWs ⋆
+      array64 sumPtr sum1 ⋆ RF) m_add := by
+    have hm_add' : (array64 (arrPtr + BitVec.ofNat 64 (8 * (v * accCap))) slot' ⋆
+        array64 prodPtr prodWs ⋆ array64 sumPtr sum1 ⋆
+        (array64 arrPtr (arrWs.take (v * accCap)) ⋆
+         array64 (arrPtr + BitVec.ofNat 64 (8 * ((v + 1) * accCap)))
+           (arrWs.drop ((v + 1) * accCap)) ⋆
+         array64 lenPtr lenWs ⋆ RF)) m_add := by
+      rw [hsucc]; exact hm_add_raw
+    dsimp only [arr1]; rw [← ha]; fperm hm_add'
+  fbranch hfail hne
+  · c0_hsteps; exact hFail arr1 sum1 m_add harr1l hsm'' hm_add
+  obtain ⟨hnl_le_raw, hnl_val_raw⟩ := hrc hne
+  have hnl_le : nl.toNat ≤ accCap := hcapEq ▸ hnl_le_raw
+  have hnl_val : limbsVal (slot'.take nl.toNat) = bnSlotVal arrWs lenWs v accCap + prodVal := by
+    rwa [hprodVal, lfk_getElem_getD0] at hnl_val_raw
+  have hv_len : v < lenWs.length := hlenl ▸ hv_lt
+  have hset_len : (lenWs.set v nl).length = nVars := by rw [List.length_set, hlenl]
+  rw [hlenElemPtr]
+  refine wp_store_array64 (i := v) rfl hv_len (by fperm hm_add) fun m2 hm2 => ?_
+  c0_hsteps
+  refine hK arr1 (lenWs.set v nl) sum1 m2 harr1l hset_len hsm'' (by fperm hm2)
+    ⟨?_, ?_, ?_, ?_⟩
+  · rw [getD_set_self lenWs v nl 0#64 hv_len]; exact hnl_le
+  · intro u hne_u; exact getD_set_ne lenWs v u nl 0#64 hne_u
+  · have hgd := getD_set_self lenWs v nl 0#64 hv_len
+    have hspl := limbSlot_splice arrWs v accCap slot' hsl'' hv_cap_le v
+    unfold bnSlotVal
+    rw [hspl]; simp only [↓reduceIte, hgd]; exact hnl_val
+  · intro u hne_u
+    have hgd := getD_set_ne lenWs v u nl 0#64 hne_u
+    have hspl := limbSlot_splice arrWs v accCap slot' hsl'' hv_cap_le u
+    unfold bnSlotVal
+    rw [hspl]; simp only [hne_u, ↓reduceIte, hgd]
 
 /-! ## 3. `lfk_accum_hyp_bn_wp` -/
 
@@ -709,8 +672,8 @@ private theorem lfk_bn_accum_side_step {Γ : Env}
        bnSlotVal arr1 len1 v accCap = bnSlotVal arrWs lenWs v accCap + prodVal ∧
        (∀ u, u ≠ v → bnSlotVal arr1 len1 u accCap = bnSlotVal arrWs lenWs u accCap)) →
       Jp () m2) :
-    ∃ lv, loadVal m_mul i64 lenElemPtr = some lv ∧
-      wp Γ Q X (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+    wp Γ Q X (Expr.load i64 (Arg.var lenElemPtr) fun lv =>
+      Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
         "lfk_bn_add_acc"
         (Arg.var accPtr, Arg.var lv, Arg.var accCapBv, Arg.var prodPtrRaw,
          Arg.var plenBv, Arg.var sumPtrRaw, PUnit.unit)
@@ -721,17 +684,12 @@ private theorem lfk_bn_accum_side_step {Γ : Env}
             (Expr.store (t := i64) (Arg.var p.fst) (Arg.var lenElemPtr)
               (Expr.jump Jp PUnit.unit))) m_mul := by
   have hv_len : v < lenWs.length := hlenl ▸ hv_lt
-  have hm_ld : (array64 lenPtr lenWs ⋆
-      (array64 arrPtr arrWs ⋆ array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs' ⋆ RF)) m_mul :=
-    Common.sep4_2 hm_side
-  have hld_len : loadVal m_mul i64 lenElemPtr = some (lenWs[v]'hv_len) := by
-    rw [hlenPtr]; exact loadVal_array64 hv_len hm_ld
-  refine ⟨lenWs[v]'hv_len, hld_len, ?_⟩
-  rw [hptr_pr, hptr_sm]
   have hfit8 : 8 * (nVars * accCap) ≤ 2 ^ 64 :=
     Nat.le_trans (Nat.mul_le_mul_left 8 hnvCap_le) (by decide)
+  rw [hlenPtr, hptr_pr, hptr_sm]
+  refine wp_load_array64 (i := v) rfl hv_len (by fperm hm_side) ?_
   exact lfk_bn_update_side hAddAcc hv_lt hcapBv hcapLe harrl hlenl hpr1l hsuml'
-    hcurLe hplen_le hprod_val haccPtr hlenPtr hfit8 hm_side hFail Jp hOk
+    hcurLe hplen_le hprod_val haccPtr rfl hfit8 hm_side hFail Jp hOk
 
 /-- `lfk_accum_hyp_bn` satisfies `lfkAccumHypBnSpec`. -/
 public theorem lfk_accum_hyp_bn_wp (Γ : Env)
@@ -742,6 +700,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     ⟨ts, wWs, posWs, negWs, plenWs, nlenWs, coeffWs, prodWs, sumWs, R,
      hm, htsl, htfit, hwl, hwcap, hposl, hnegl, hplenl, hnlenl, hcoeffl, hprodl, hsuml,
      _hnvPos, hnvLe, _hcapGe, hcapLe, hlenOk, hQ⟩
+  change BitVec 64 at termsPtr nt wptr wdesc workPtr metaWord
   let nVars := metaWord.toNat % 2 ^ 32
   let accCap := metaWord.toNat / 2 ^ 32
   let wneg := wdesc &&& 1#64
@@ -759,7 +718,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     ha_coeff, ha_prod, ha_sum⟩ :=
     lfk_bn_hyp_meta_ptrs workPtr metaWord wdesc rfl rfl rfl rfl hnvLe hcapLe
   unfold Func.wp lfk_accum_hyp_bn_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64])
     (fun (t, ()) ml => ∃ posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' : List (BitVec 64),
       t.toNat ≤ nt.toNat ∧
@@ -775,263 +734,300 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
         accValBn posWs' negWs' plenWs' nlenWs' v accCap =
           accValBn posWs negWs plenWs nlenWs v accCap +
             signedMag (limbsVal (wWs.take wlimbs)) wneg * termsCoeff (terms.take t.toNat) v))
-    (fun (t, ()) _ => nt.toNat - t.toNat) (fun J hJ => ?_) (fun J (t, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, ()) mem ⟨posWs, negWs, plenWs, nlenWs, coeffWs, prodWs, sumWs,
-      Nat.zero_le _, hposl, hnegl, hplenl, hnlenl, hcoeffl, hprodl, hsuml, hm,
-      (fun _ h => by
-        rw [BitVec.toNat_zero, List.take_zero] at h; exact False.elim (List.not_mem_nil h)),
-      fun v hv => ⟨(hlenOk v hv).1, (hlenOk v hv).2, by
-        simp only [BitVec.toNat_zero, List.take_zero, termsCoeff, Int.mul_zero, Int.add_zero]⟩⟩
-  · rcases hi with ⟨posWs', negWs', plenWs', nlenWs', coeffWs', prodWs', sumWs',
-      htl, hposl', hnegl', hplenl', hnlenl', hcoeffl', hprodl', hsuml', hml, hvars, hacc⟩
-    dsimp only [Blocks.get_here]; wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · obtain ⟨ht_lt_nt, ht1, hld_v, hld_c, htm_eq⟩ :=
-        lfk_term_hdr_loads (termsPtr := termsPtr) (ml := ml) htsl htfit hlt (by framecalc using hml)
-      have ht_lt : t.toNat < terms.length := htmLen ▸ ht_lt_nt
-      let vW := ts[2 * t.toNat]'(Nat.lt_of_lt_of_le
-        (Nat.mul_lt_mul_of_pos_left ht_lt_nt Nat.two_pos) (Nat.le_of_eq htsl.symm))
-      let cW := ts[2 * t.toNat + 1]'(by
-        have := Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt ht_lt_nt)
-        exact Nat.lt_of_lt_of_le (Nat.succ_le_of_lt (Nat.lt_of_succ_le this))
-          (Nat.le_of_eq htsl.symm))
-      refine ⟨vW, hld_v, cW, hld_c,
-        fun _ => hQ 0#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
-          hposl' hnegl' hplenl' hnlenl' hcoeffl' hprodl' hsuml' hml (fun h => absurd rfl h),
-        fun hv_ok => ?_⟩
-      have hv_lt : vW.toNat < nVars := by
-        change vW.toNat < metaWord.toNat % 2 ^ 32
-        rw [← hnvBv]; exact lt_of_ule_false hv_ok
-      refine wp_join_group (ts := []) (fun _ m' =>
-        ∃ posWs1 negWs1 plenWs1 nlenWs1 coeffWs1 prodWs1 sumWs1 : List (BitVec 64),
-          posWs1.length = nvCap ∧ negWs1.length = nvCap ∧
-          plenWs1.length = nVars ∧ nlenWs1.length = nVars ∧
-          coeffWs1.length = 1 ∧ prodWs1.length = accCap ∧ sumWs1.length = accCap ∧
-          (array64 termsPtr ts ⋆ array64 wptr wWs ⋆ array64 workPtr posWs1 ⋆
-           array64 negPtr negWs1 ⋆ array64 plenPtr plenWs1 ⋆ array64 nlenPtr nlenWs1 ⋆
-           array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs1 ⋆ R) m' ∧
-          (∀ u < nVars,
-            (plenWs1.getD u 0#64).toNat ≤ accCap ∧ (nlenWs1.getD u 0#64).toNat ≤ accCap ∧
-            accValBn posWs1 negWs1 plenWs1 nlenWs1 u accCap =
-              accValBn posWs' negWs' plenWs' nlenWs' u accCap +
-                (if vW.toNat = u then
-                  signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt else 0)))
-        ?_ ?_
-      · rintro _ ⟨⟩ m' ⟨pos1, neg1, pl1, nl1, cf1, pr1, sm1,
-            hp1, hn1, hpl1, hnl1, hcf1, hpr1, hsm1, hm', hupd⟩
-        dsimp only [Blocks.get_here]; wp_unfold
-        obtain ⟨hvars', hacc'⟩ := lfk_hyp_step_inv terms
-          (fun u => accValBn posWs negWs plenWs nlenWs u accCap)
-          (fun u => accValBn posWs' negWs' plenWs' nlenWs' u accCap)
-          (fun u => accValBn pos1 neg1 pl1 nl1 u accCap)
-          (signedMag (limbsVal (wWs.take wlimbs)) wneg)
-          t.toNat vW.toNat nVars cW ht_lt htm_eq hv_lt hvars
-          (fun u hu => (hacc u hu).2.2) (fun u hu => (hupd u hu).2.2)
-        exact ih (t + 1, ()) m'
-          (by dsimp only; rw [ht1]; exact Nat.sub_succ_lt_self nt.toNat t.toNat ht_lt_nt)
-          ⟨pos1, neg1, pl1, nl1, cf1, pr1, sm1, ht1 ▸ ht_lt_nt,
-            hp1, hn1, hpl1, hnl1, hcf1, hpr1, hsm1, hm', ht1 ▸ hvars',
-            fun u hu => ⟨(hupd u hu).1, (hupd u hu).2.1, ht1 ▸ hacc' u hu⟩⟩
-      · intro Jskip hJskip
-        have hskip : ∀ (hz : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt = 0),
-            Jskip () ml := by
-          intro hz
-          exact hJskip () ml ⟨posWs', negWs', plenWs', nlenWs', coeffWs', prodWs', sumWs',
-            hposl', hnegl', hplenl', hnlenl', hcoeffl', hprodl', hsuml', hml,
-            fun u hu => ⟨(hacc u hu).1, (hacc u hu).2.1,
-              by simp only [hz, ite_self, Int.add_zero]⟩⟩
-        wp_unfold
-        refine ⟨fun hwl_nz => ⟨fun hcw_nz => ?_, fun hcw_z => hskip (by
-            have hcw' : cW = 0#64 := hcw_z
-            simp only [hcw', BitVec.toInt_zero, Int.mul_zero])⟩,
-          fun hwl_z => hskip (by
-            have h0 : wdesc >>> (1 : BitVec 64) = 0#64 := hwl_z
-            have hw0 : wlimbs = 0 := by
-              change wdesc.toNat / 2 = 0
-              rw [← hwlimbsBv, h0]; rfl
-            simp only [hw0, List.take_zero, limbsVal, Int.ofNat_zero, signedMag, Int.neg_zero,
-              ite_self, Int.zero_mul])⟩
-        let cneg := cW >>> (63 : BitVec 64)
-        have hcneg : cneg = 0#64 ∨ cneg = 1#64 := bv_shr63_eq cW
-        refine wp_join_group (ts := [i64]) (fun cm m' => m' = ml ∧
-            cm.1 = (if cneg ≠ 0#64 then 0#64 - cW else cW)) ?_ ?_
-        · rintro _ ⟨cmag, ⟨⟩⟩ m_cm ⟨hm_cm, hcmag⟩
-          subst m_cm; dsimp only [Blocks.get_here] at hcmag ⊢
-          have hcRaw : signedMag cmag.toNat cneg = cW.toInt := hcmag ▸ signedMag_of_raw cW
-          wp_unfold
-          let coeffRaw := workPtr + (2 : BitVec 64) *
-              ((metaWord &&& (4294967295 : BitVec 64)) * (metaWord >>> (32 : BitVec 64))) * 8 +
-              (metaWord &&& (4294967295 : BitVec 64)) * 8 +
-              (metaWord &&& (4294967295 : BitVec 64)) * 8
-          have hptr_cf : coeffRaw = coeffPtr := by
-            dsimp only [coeffRaw]; rw [ha_plen, ha_nlen, ha_coeff]
-          have hptr_pr : coeffRaw + (2 : BitVec 64) * 8 = prodPtr := by rw [hptr_cf, ha_prod]
-          have hptr_sm : coeffRaw + (2 : BitVec 64) * 8 + (metaWord >>> (32 : BitVec 64)) * 8 =
-              sumPtr := by rw [hptr_pr, ha_sum]
-          have hcf_addr := addr_mul8 coeffPtr 0 0 rfl
-          obtain ⟨hst_ok, hst_mem⟩ :=
-            store_array64 cmag (a := coeffPtr) (xs := coeffWs') (m := ml) (i := 0)
-              (hcoeffl' ▸ Nat.zero_lt_one) (by framecalc using hml)
-          have hcf_all : coeffRaw + 0 * 8 = coeffPtr + BitVec.ofNat 64 (8 * 0) := by
-            rw [hptr_cf, hcf_addr]
-          refine ⟨by change storeOk ml i64 (coeffRaw + 0 * 8); rw [hcf_all]; exact hst_ok, ?_⟩
-          let m_cf := storeMem ml i64 (coeffPtr + BitVec.ofNat 64 (8 * 0)) cmag
-          let coeffWs1 := coeffWs'.set 0 cmag
-          have hcf1_len : coeffWs1.length = 1 := by simp only [coeffWs1, List.length_set, hcoeffl']
-          have hcf1_val : limbsVal (coeffWs1.take 1) = cmag.toNat := by
-            cases coeffWs' with
-            | nil => exact absurd hcoeffl' (Nat.ne_of_lt (Nat.zero_lt_one))
-            | cons x rest =>
-              cases rest with
-              | nil =>
-                simp only [coeffWs1, List.set_cons_zero, List.take_succ_cons, List.take_zero,
-                  limbsVal, Nat.mul_zero, Nat.add_zero]
-              | cons _ _ =>
-                exact absurd hcoeffl' (Nat.ne_of_gt (by
-                  rw [List.length_cons, List.length_cons]
-                  exact Nat.succ_lt_succ (Nat.zero_lt_succ _)))
-          refine ⟨fun r m_mul => ∃ prodWs1 : List (BitVec 64),
-              prodWs1.length = accCap ∧
-              r.1.toNat ≤ accCap ∧
-              limbsVal (prodWs1.take r.1.toNat) = limbsVal (wWs.take wlimbs) * cmag.toNat ∧
-              (array64 termsPtr ts ⋆ array64 wptr wWs ⋆ array64 workPtr posWs' ⋆
-               array64 negPtr negWs' ⋆ array64 plenPtr plenWs' ⋆ array64 nlenPtr nlenWs' ⋆
-               array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs1 ⋆
-               array64 sumPtr sumWs' ⋆ R) m_mul,
-            X, ?_, ?_, fun _ _ _ _ h => h⟩
-          · have hm_mul_in :
-                (array64 wptr wWs ⋆ array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs' ⋆
-                 (array64 termsPtr ts ⋆ array64 workPtr posWs' ⋆ array64 negPtr negWs' ⋆
-                  array64 plenPtr plenWs' ⋆ array64 nlenPtr nlenWs' ⋆
-                  array64 sumPtr sumWs' ⋆ R)) m_cf := (by fperm hst_mem)
-            change Γ "bn_mul" [i64, i64, i64, i64, i64] [i64]
-              (wptr, wdesc >>> (1 : BitVec 64), coeffRaw, 1, coeffRaw + (2 : BitVec 64) * 8, ())
-              (storeMem ml i64 (coeffRaw + 0 * 8) cmag) _ X
-            rw [hptr_cf, ha_prod, hcf_addr]
-            exact hMul _ m_cf _ X ⟨wWs, coeffWs1, prodWs', _,
+    (fun (t, ()) _ => nt.toNat - t.toNat)
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, ()) mem ⟨posWs, negWs, plenWs, nlenWs, coeffWs, prodWs, sumWs,
+        Nat.zero_le _, hposl, hnegl, hplenl, hnlenl, hcoeffl, hprodl, hsuml, hm,
+        (fun _ h => by
+          rw [BitVec.toNat_zero, List.take_zero] at h; exact False.elim (List.not_mem_nil h)),
+        fun v hv => ⟨(hlenOk v hv).1, (hlenOk v hv).2, by
+          simp only [BitVec.toNat_zero, List.take_zero, termsCoeff, Int.mul_zero, Int.add_zero]⟩⟩)
+    (fun J (t, ()) ml hi ih => ?_)
+  change BitVec 64 at t
+  rcases hi with ⟨posWs', negWs', plenWs', nlenWs', coeffWs', prodWs', sumWs',
+    htl, hposl', hnegl', hplenl', hnlenl', hcoeffl', hprodl', hsuml', hml, hvars, hacc⟩
+  fbranch ht_lt_nt ht_ge
+  · obtain ⟨_, ht1, hld0, hld1, htm_eq⟩ :=
+      lfk_term_hdr_loads (termsPtr := termsPtr) (ml := ml) htsl htfit
+        (BitVec.ult_iff_toNat_lt.mpr ht_lt_nt) (by fperm hml)
+    have ht_lt : t.toNat < terms.length := htmLen ▸ ht_lt_nt
+    have h2t_lt : 2 * t.toNat < ts.length := by omega
+    have h2t1_lt : 2 * t.toNat + 1 < ts.length := by omega
+    let vW := ts[2 * t.toNat]'h2t_lt
+    let cW := ts[2 * t.toNat + 1]'h2t1_lt
+    c0_hstraight
+    refine FC.Head.head_wp_load rfl hld0 ?_
+    c0_hstraight
+    refine FC.Head.head_wp_load rfl hld1 ?_
+    fbranch hv_bad hv_lt_raw
+    · c0_hsteps
+      exact hQ 0#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
+        hposl' hnegl' hplenl' hnlenl' hcoeffl' hprodl' hsuml' hml (fun h => absurd rfl h)
+    have hv_lt : vW.toNat < nVars := by
+      change vW.toNat < metaWord.toNat % 2 ^ 32
+      rw [← hnvBv]; exact hv_lt_raw
+    c0_hstraight
+    fjoin_tup (fun (_ : Tup Val []) m' =>
+      ∃ posWs1 negWs1 plenWs1 nlenWs1 coeffWs1 prodWs1 sumWs1 : List (BitVec 64),
+        posWs1.length = nvCap ∧ negWs1.length = nvCap ∧
+        plenWs1.length = nVars ∧ nlenWs1.length = nVars ∧
+        coeffWs1.length = 1 ∧ prodWs1.length = accCap ∧ sumWs1.length = accCap ∧
+        (array64 termsPtr ts ⋆ array64 wptr wWs ⋆ array64 workPtr posWs1 ⋆
+         array64 negPtr negWs1 ⋆ array64 plenPtr plenWs1 ⋆ array64 nlenPtr nlenWs1 ⋆
+         array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs1 ⋆ R) m' ∧
+        (∀ u < nVars,
+          (plenWs1.getD u 0#64).toNat ≤ accCap ∧ (nlenWs1.getD u 0#64).toNat ≤ accCap ∧
+          accValBn posWs1 negWs1 plenWs1 nlenWs1 u accCap =
+            accValBn posWs' negWs' plenWs' nlenWs' u accCap +
+              (if vW.toNat = u then
+                signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt else 0)))
+    · rintro _ m' ⟨pos1, neg1, pl1, nl1, cf1, pr1, sm1,
+          hp1, hn1, hpl1, hnl1, hcf1, hpr1, hsm1, hm', hupd⟩
+      c0_hsteps
+      obtain ⟨hvars', hacc'⟩ := lfk_hyp_step_inv terms
+        (fun u => accValBn posWs negWs plenWs nlenWs u accCap)
+        (fun u => accValBn posWs' negWs' plenWs' nlenWs' u accCap)
+        (fun u => accValBn pos1 neg1 pl1 nl1 u accCap)
+        (signedMag (limbsVal (wWs.take wlimbs)) wneg)
+        t.toNat vW.toNat nVars cW ht_lt htm_eq hv_lt hvars
+        (fun u hu => (hacc u hu).2.2) (fun u hu => (hupd u hu).2.2)
+      exact ih (t + 1, ()) m'
+        (by dsimp only; rw [ht1]; exact Nat.sub_succ_lt_self nt.toNat t.toNat ht_lt_nt)
+        ⟨pos1, neg1, pl1, nl1, cf1, pr1, sm1, ht1 ▸ ht_lt_nt,
+          hp1, hn1, hpl1, hnl1, hcf1, hpr1, hsm1, hm', ht1 ▸ hvars',
+          fun u hu => ⟨(hupd u hu).1, (hupd u hu).2.1, ht1 ▸ hacc' u hu⟩⟩
+    · intro ⟨Jskip, ⟨⟩⟩ hJskip
+      have hskip : ∀ (hz : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt = 0),
+          Jskip () ml := by
+        intro hz
+        exact hJskip () ml ⟨posWs', negWs', plenWs', nlenWs', coeffWs', prodWs', sumWs',
+          hposl', hnegl', hplenl', hnlenl', hcoeffl', hprodl', hsuml', hml,
+          fun u hu => ⟨(hacc u hu).1, (hacc u hu).2.1,
+            by simp only [hz, ite_self, Int.add_zero]⟩⟩
+      fbranch hwl_nz hwl_z
+      · fbranch hcw_nz hcw_z
+        · let cneg := cW >>> (63 : BitVec 64)
+          have hcneg : cneg = 0#64 ∨ cneg = 1#64 := bv_shr63_eq cW
+          c0_hstraight
+          fjoin_tup (fun (cm : Tup Val [i64]) m' => m' = ml ∧
+            cm.1 = (if cneg ≠ 0#64 then 0#64 - cW else cW))
+          · rintro ⟨cmag, ⟨⟩⟩ m_cm ⟨hm_cm, hcmag⟩; subst m_cm
+            change BitVec 64 at cmag
+            dsimp only at hcmag
+            have hcRaw : signedMag cmag.toNat cneg = cW.toInt := hcmag ▸ signedMag_of_raw cW
+            let coeffRaw := workPtr + (2 : BitVec 64) *
+                ((metaWord &&& (4294967295 : BitVec 64)) * (metaWord >>> (32 : BitVec 64))) *
+                  8 +
+                (metaWord &&& (4294967295 : BitVec 64)) * 8 +
+                (metaWord &&& (4294967295 : BitVec 64)) * 8
+            have hptr_cf : coeffRaw = coeffPtr := by
+              dsimp only [coeffRaw]; rw [ha_plen, ha_nlen, ha_coeff]
+            have hptr_pr : coeffRaw + (2 : BitVec 64) * 8 = prodPtr := by
+              rw [hptr_cf, ha_prod]
+            have hptr_sm :
+                coeffRaw + (2 : BitVec 64) * 8 + (metaWord >>> (32 : BitVec 64)) * 8 =
+                sumPtr := by rw [hptr_pr, ha_sum]
+            let coeffWs1 := coeffWs'.set 0 cmag
+            have hcf1_len : coeffWs1.length = 1 := by
+              simp only [coeffWs1, List.length_set, hcoeffl']
+            have hcf1_val : limbsVal (coeffWs1.take 1) = cmag.toNat := by
+              cases coeffWs' with
+              | nil => exact absurd hcoeffl' (Nat.ne_of_lt Nat.zero_lt_one)
+              | cons x rest =>
+                cases rest with
+                | nil =>
+                  simp only [coeffWs1, List.set_cons_zero, List.take_succ_cons,
+                    List.take_zero, limbsVal, Nat.mul_zero, Nat.add_zero]
+                | cons _ _ =>
+                  exact absurd hcoeffl' (Nat.ne_of_gt (by
+                    rw [List.length_cons, List.length_cons]
+                    exact Nat.succ_lt_succ (Nat.zero_lt_succ _)))
+            c0_hstraight
+            have hml_cf := hml
+            rw [← hptr_cf, ← hptr_pr] at hml_cf
+            clear hml
+            have h0_cf : 0 < coeffWs'.length := hcoeffl' ▸ Nat.zero_lt_one
+            refine wp_store_array64 (i := 0) (Common.addr_mul8_imm coeffRaw 0) h0_cf
+              (by fperm hml_cf) fun m_cf hm_cf => ?_
+            dsimp only [Arg.val] at hm_cf
+            have hwlimbs_of : (wdesc >>> OfNat.ofNat 1).toNat = wlimbs := hwlimbsBv
+            c0_hstraight
+            apply wp_call_of_spec
+            apply hMul
+            dsimp only [bnMulSpec, vals, Tup.map, Arg.val]
+            refine ⟨wWs, coeffWs1, prodWs', _,
               hwlimbsBv ▸ hwl,
-              by rw [show (1 : BitVec 64).toNat = 1 from rfl, hcf1_len]; exact Nat.le_refl _,
-              by rw [hwlimbsBv, show (1 : BitVec 64).toNat = 1 from rfl, hprodl']; exact hwcap,
-              by rw [hwlimbsBv, show (1 : BitVec 64).toNat = 1 from rfl]
+              by rw [show (1 : BitVec 64).toNat = 1 from rfl, hcf1_len]
+                 exact Nat.le_refl _,
+              by rw [hwlimbs_of, show (1 : BitVec 64).toNat = 1 from rfl, hprodl']
+                 exact hwcap,
+              by rw [hwlimbs_of, show (1 : BitVec 64).toNat = 1 from rfl]
                  exact Nat.lt_of_le_of_lt (Nat.le_trans hwcap hcapLe) (by decide),
-              hm_mul_in,
-              fun prodWs1 m_mul hpl1 htn hval hm_mul => by
-                rw [hwlimbsBv, show (1 : BitVec 64).toNat = 1 from rfl, hcf1_val] at htn hval ⊢
-                have htn_cap : limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) ≤ accCap :=
-                  Nat.le_trans htn (Nat.le_of_eq hprodl')
-                have htn_64 : limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) < 2 ^ 64 :=
-                  Nat.lt_of_le_of_lt htn_cap (Nat.lt_of_le_of_lt hcapLe (by decide : 1026 < 2 ^ 64))
-                have htn_eq :
-                    (BitVec.ofNat 64 (limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat))).toNat =
-                    limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) := by
-                  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
-                exact ⟨prodWs1, hprodl' ▸ hpl1, htn_eq.symm ▸ htn_cap, htn_eq.symm ▸ hval,
-                  (by fperm hm_mul)⟩⟩
-          · rintro ⟨plenBv, ⟨⟩⟩ m_mul ⟨prodWs1, hpr1l, hplen_le, hprod_val, hm_mul⟩
-            dsimp only at hplen_le hprod_val
-            rw [wp]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals]
-            refine wp_join_group (ts := []) (fun _ m' => Jskip () m')
-              (fun _ _ _ h => by dsimp only [Blocks.get_here]; wp_unfold; exact h)
-              (fun Jp hJp => ?_)
-            wp_unfold
-            have hpsign_eq : (wneg ^^^ cneg = 0#64 ↔ wneg = cneg) := by
-              dsimp only [wneg, cneg] at hwneg_eq hcneg ⊢
-              rcases hwneg_eq with hw | hw <;> rcases hcneg with hc | hc <;>
-                rw [hw, hc] <;> decide
-            have hvc_lt64 : vW.toNat * accCap < 2 ^ 64 :=
-              Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right accCap (Nat.le_of_lt hv_lt))
-                hnvCap_le) (by decide)
-            have hvc_bv : (vW * (metaWord >>> (32 : BitVec 64))).toNat = vW.toNat * accCap := by
-              rw [bv64_mul_toNat vW _ (hcapBv ▸ hvc_lt64), hcapBv]
-            have hsgn_all := signedMag_limbsVal_mul (limbsVal (wWs.take wlimbs)) wneg cneg cmag cW
-              hwneg_eq hcneg hcRaw
-            refine ⟨fun hps0 => ?_, fun hps1 => ?_⟩
-            · have hptr_v : workPtr + vW * (metaWord >>> (32 : BitVec 64)) * 8 =
-                  workPtr + BitVec.ofNat 64 (8 * (vW.toNat * accCap)) :=
-                addr_mul8 workPtr _ (vW.toNat * accCap) hvc_bv
-              have hpl_ptr : workPtr + (2 : BitVec 64) *
-                  ((metaWord &&& (4294967295 : BitVec 64)) *
-                      (metaWord >>> (32 : BitVec 64))) * 8 +
-                  vW * 8 = plenPtr + BitVec.ofNat 64 (8 * vW.toNat) := by
-                rw [ha_plen, addr_mul8 plenPtr vW vW.toNat rfl]
-              have hsgn : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt =
-                  if true then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
-                  else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
-                rw [hsgn_all]; simp only [eq_true (hpsign_eq.mp hps0), ↓reduceIte]
-              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
-                hposl' hplenl' hpr1l hsuml' (hacc vW.toNat hv_lt).1
-                hplen_le hprod_val
-                hptr_v hpl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
-                  array64 negPtr negWs' ⋆ array64 nlenPtr nlenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
-                ((by fperm hm_mul))
-                (fun pos1 sm1 m1 hp1 hsm1 hm1 =>
-                  hQ 0#64 pos1 negWs' plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
-                    hp1 hnegl' hplenl' hnlenl' hcf1_len hpr1l hsm1 ((by fperm hm1))
-                    (fun h => absurd rfl h))
-                (fun pos1 pl1 sm1 m2 hp1 hpl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
-                  hJp () m2 (hJskip () m2 ⟨pos1, negWs', pl1, nlenWs', coeffWs1, prodWs1, sm1,
-                    hp1, hnegl', hpl1, hnlenl', hcf1_len, hpr1l, hsm1,
-                    (by fperm hm2),
-                    accValBn_upd_side true pos1 negWs' pl1 nlenWs' posWs' negWs' plenWs' nlenWs'
-                      vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
-                      (fun u hu => ⟨rfl, rfl,
-                        (if huv : u = vW.toNat then by
-                          subst huv; exact hvl_le
-                         else by rw [hlen_ne u huv]; exact (hacc u hu).1),
-                        (hacc u hu).2.1, hslot_eq, hslot_ne u⟩)⟩))
-            · have hptr_v : workPtr + (metaWord &&& (4294967295 : BitVec 64)) *
-                  (metaWord >>> (32 : BitVec 64)) * 8 +
-                  vW * (metaWord >>> (32 : BitVec 64)) * 8 =
-                  negPtr + BitVec.ofNat 64 (8 * (vW.toNat * accCap)) := by
-                rw [ha_neg]; exact addr_mul8 negPtr _ (vW.toNat * accCap) hvc_bv
-              have hnl_ptr : workPtr + (2 : BitVec 64) *
-                  ((metaWord &&& (4294967295 : BitVec 64)) *
-                      (metaWord >>> (32 : BitVec 64))) * 8 +
-                  (metaWord &&& (4294967295 : BitVec 64)) * 8 + vW * 8 =
-                  nlenPtr + BitVec.ofNat 64 (8 * vW.toNat) := by
-                rw [ha_plen, ha_nlen, addr_mul8 nlenPtr vW vW.toNat rfl]
-              have hwne : wneg ≠ cneg := fun h => hps1 (hpsign_eq.mpr h)
-              have hsgn : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt =
-                  if false then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
-                  else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
-                rw [hsgn_all]; simp only [eq_false hwne, Bool.false_eq_true, ↓reduceIte]
-              exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
-                hnegl' hnlenl' hpr1l hsuml' (hacc vW.toNat hv_lt).2.1
-                hplen_le hprod_val
-                hptr_v hnl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆ array64 wptr wWs ⋆
-                  array64 workPtr posWs' ⋆ array64 plenPtr plenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
-                ((by fperm hm_mul))
-                (fun neg1 sm1 m1 hn1 hsm1 hm1 =>
-                  hQ 0#64 posWs' neg1 plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
-                    hposl' hn1 hplenl' hnlenl' hcf1_len hpr1l hsm1 ((by fperm hm1))
-                    (fun h => absurd rfl h))
-                (fun neg1 nl1 sm1 m2 hn1 hnl1 hsm1 hm2 ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
-                  hJp () m2 (hJskip () m2 ⟨posWs', neg1, plenWs', nl1, coeffWs1, prodWs1, sm1,
-                    hposl', hn1, hplenl', hnl1, hcf1_len, hpr1l, hsm1,
-                    (by fperm hm2),
-                    accValBn_upd_side false posWs' neg1 plenWs' nl1 posWs' negWs' plenWs' nlenWs'
-                      vW.toNat nVars accCap (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
-                      (fun u hu => ⟨rfl, rfl, (hacc u hu).1,
-                        (if huv : u = vW.toNat then by
-                          subst huv; exact hvl_le
-                         else by rw [hlen_ne u huv]; exact (hacc u hu).2.1),
-                        hslot_eq, hslot_ne u⟩)⟩))
-        · intro Jcm hJcm; wp_unfold
-          exact ⟨fun hne => hJcm (0 - cW, ()) ml ⟨rfl, by
+              by
+                change (array64 wptr wWs ⋆ array64 coeffRaw coeffWs1 ⋆
+                  array64 (coeffRaw + (2 : BitVec 64) * 8) prodWs' ⋆ _) m_cf
+                dsimp only [coeffWs1]; fperm hm_cf,
+              fun prodWs1 m_mul hpl1 htn hval hm_mul_raw => ?_⟩
+            change (array64 wptr wWs ⋆ array64 coeffRaw coeffWs1 ⋆
+              array64 (coeffRaw + (2 : BitVec 64) * 8) prodWs1 ⋆ _) m_mul at hm_mul_raw
+            rw [hptr_cf, ha_prod] at hm_mul_raw
+            rw [hwlimbs_of, show (1 : BitVec 64).toNat = 1 from rfl, hcf1_val]
+              at htn hval
+            have hpr1l : prodWs1.length = accCap := hprodl' ▸ hpl1
+            have htn_cap : limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) ≤
+                accCap :=
+              Nat.le_trans htn (Nat.le_of_eq hprodl')
+            have htn_64 : limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) <
+                2 ^ 64 :=
+              Nat.lt_of_le_of_lt htn_cap
+                (Nat.lt_of_le_of_lt hcapLe (by decide : 1026 < 2 ^ 64))
+            let plenBv := BitVec.ofNat 64
+              (limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat))
+            have htn_eq : plenBv.toNat =
+                limbLenNat (limbsVal (wWs.take wlimbs) * cmag.toNat) := by
+              dsimp only [plenBv]; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htn_64]
+            have hplen_le : plenBv.toNat ≤ accCap := htn_eq.symm ▸ htn_cap
+            have hprod_val : limbsVal (prodWs1.take plenBv.toNat) =
+                limbsVal (wWs.take wlimbs) * cmag.toNat := htn_eq.symm ▸ hval
+            have hm_mul : (array64 termsPtr ts ⋆ array64 wptr wWs ⋆
+                array64 workPtr posWs' ⋆ array64 negPtr negWs' ⋆
+                array64 plenPtr plenWs' ⋆ array64 nlenPtr nlenWs' ⋆
+                array64 coeffPtr coeffWs1 ⋆ array64 prodPtr prodWs1 ⋆
+                array64 sumPtr sumWs' ⋆ R) m_mul := by fperm hm_mul_raw
+            have hplen_eq : BitVec.ofNat 64
+                (limbLenNat (limbsVal (wWs.take (wdesc >>> OfNat.ofNat 1).toNat) *
+                  limbsVal (coeffWs1.take (1 : BitVec 64).toNat))) = plenBv := by
+              dsimp only [plenBv]
+              rw [hwlimbs_of, show (1 : BitVec 64).toNat = 1 from rfl, hcf1_val]
+            rw [hplen_eq]
+            c0_hstraight
+            fjoin_tup (fun (_ : Tup Val []) m' => Jskip () m')
+            · rintro _ m' h; c0_hsteps; exact h
+            · intro ⟨Jp, ⟨⟩⟩ hJp
+              have hpsign_eq : (wneg ^^^ cneg = 0#64 ↔ wneg = cneg) := by
+                dsimp only [wneg, cneg] at hwneg_eq hcneg ⊢
+                rcases hwneg_eq with hw | hw <;> rcases hcneg with hc | hc <;>
+                  rw [hw, hc] <;> decide
+              have hvc_lt64 : vW.toNat * accCap < 2 ^ 64 :=
+                Nat.lt_of_le_of_lt (Nat.le_trans
+                  (Nat.mul_le_mul_right accCap (Nat.le_of_lt hv_lt)) hnvCap_le)
+                  (by decide)
+              have hvc_bv : (vW * (metaWord >>> (32 : BitVec 64))).toNat =
+                  vW.toNat * accCap := by
+                rw [bv64_mul_toNat vW _ (hcapBv ▸ hvc_lt64), hcapBv]
+              have hsgn_all := signedMag_limbsVal_mul (limbsVal (wWs.take wlimbs)) wneg
+                cneg cmag cW hwneg_eq hcneg hcRaw
+              fbranch hps0 hps1
+              · have hptr_v : workPtr + vW * (metaWord >>> (32 : BitVec 64)) * 8 =
+                    workPtr + BitVec.ofNat 64 (8 * (vW.toNat * accCap)) :=
+                  addr_mul8 workPtr _ (vW.toNat * accCap) hvc_bv
+                have hpl_ptr : workPtr + (2 : BitVec 64) *
+                    ((metaWord &&& (4294967295 : BitVec 64)) *
+                        (metaWord >>> (32 : BitVec 64))) * 8 +
+                    vW * 8 = plenPtr + BitVec.ofNat 64 (8 * vW.toNat) := by
+                  rw [ha_plen, addr_mul8 plenPtr vW vW.toNat rfl]
+                have hsgn : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt =
+                    if true then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
+                    else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
+                  rw [hsgn_all]; simp only [eq_true (hpsign_eq.mp hps0), ↓reduceIte]
+                c0_hstraight
+                exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
+                  hposl' hplenl' hpr1l hsuml' (hacc vW.toNat hv_lt).1
+                  hplen_le hprod_val
+                  hptr_v hpl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆
+                    array64 wptr wWs ⋆ array64 negPtr negWs' ⋆ array64 nlenPtr nlenWs' ⋆
+                    array64 coeffPtr coeffWs1 ⋆ R)
+                  (by fperm hm_mul)
+                  (fun pos1 sm1 m1 hp1 hsm1 hm1 =>
+                    hQ 0#64 pos1 negWs' plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
+                      hp1 hnegl' hplenl' hnlenl' hcf1_len hpr1l hsm1 (by fperm hm1)
+                      (fun h => absurd rfl h))
+                  (fun pos1 pl1 sm1 m2 hp1 hpl1 hsm1 hm2
+                      ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
+                    hJp () m2 (hJskip () m2 ⟨pos1, negWs', pl1, nlenWs', coeffWs1,
+                      prodWs1, sm1, hp1, hnegl', hpl1, hnlenl', hcf1_len, hpr1l, hsm1,
+                      by fperm hm2,
+                      accValBn_upd_side true pos1 negWs' pl1 nlenWs' posWs' negWs'
+                        plenWs' nlenWs' vW.toNat nVars accCap
+                        (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
+                        (fun u hu => ⟨rfl, rfl,
+                          (if huv : u = vW.toNat then by
+                            subst huv; exact hvl_le
+                           else by rw [hlen_ne u huv]; exact (hacc u hu).1),
+                          (hacc u hu).2.1, hslot_eq, hslot_ne u⟩)⟩))
+              · have hptr_v : workPtr + (metaWord &&& (4294967295 : BitVec 64)) *
+                    (metaWord >>> (32 : BitVec 64)) * 8 +
+                    vW * (metaWord >>> (32 : BitVec 64)) * 8 =
+                    negPtr + BitVec.ofNat 64 (8 * (vW.toNat * accCap)) := by
+                  rw [ha_neg]; exact addr_mul8 negPtr _ (vW.toNat * accCap) hvc_bv
+                have hnl_ptr : workPtr + (2 : BitVec 64) *
+                    ((metaWord &&& (4294967295 : BitVec 64)) *
+                        (metaWord >>> (32 : BitVec 64))) * 8 +
+                    (metaWord &&& (4294967295 : BitVec 64)) * 8 + vW * 8 =
+                    nlenPtr + BitVec.ofNat 64 (8 * vW.toNat) := by
+                  rw [ha_plen, ha_nlen, addr_mul8 nlenPtr vW vW.toNat rfl]
+                have hwne : wneg ≠ cneg := fun h => hps1 (hpsign_eq.mpr h)
+                have hsgn : signedMag (limbsVal (wWs.take wlimbs)) wneg * cW.toInt =
+                    if false then ((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int)
+                    else -((limbsVal (wWs.take wlimbs) * cmag.toNat : Nat) : Int) := by
+                  rw [hsgn_all]
+                  simp only [eq_false hwne, Bool.false_eq_true, ↓reduceIte]
+                c0_hstraight
+                exact lfk_bn_accum_side_step hAddAcc hv_lt hcapBv hcapLe hnvCap_le
+                  hnegl' hnlenl' hpr1l hsuml' (hacc vW.toNat hv_lt).2.1
+                  hplen_le hprod_val
+                  hptr_v hnl_ptr hptr_pr hptr_sm (RF := array64 termsPtr ts ⋆
+                    array64 wptr wWs ⋆ array64 workPtr posWs' ⋆
+                    array64 plenPtr plenWs' ⋆ array64 coeffPtr coeffWs1 ⋆ R)
+                  (by fperm hm_mul)
+                  (fun neg1 sm1 m1 hn1 hsm1 hm1 =>
+                    hQ 0#64 posWs' neg1 plenWs' nlenWs' coeffWs1 prodWs1 sm1 m1
+                      hposl' hn1 hplenl' hnlenl' hcf1_len hpr1l hsm1 (by fperm hm1)
+                      (fun h => absurd rfl h))
+                  (fun neg1 nl1 sm1 m2 hn1 hnl1 hsm1 hm2
+                      ⟨hvl_le, hlen_ne, hslot_eq, hslot_ne⟩ =>
+                    hJp () m2 (hJskip () m2 ⟨posWs', neg1, plenWs', nl1, coeffWs1,
+                      prodWs1, sm1, hposl', hn1, hplenl', hnl1, hcf1_len, hpr1l, hsm1,
+                      by fperm hm2,
+                      accValBn_upd_side false posWs' neg1 plenWs' nl1 posWs' negWs'
+                        plenWs' nlenWs' vW.toNat nVars accCap
+                        (limbsVal (wWs.take wlimbs) * cmag.toNat) _ hsgn
+                        (fun u hu => ⟨rfl, rfl, (hacc u hu).1,
+                          (if huv : u = vW.toNat then by
+                            subst huv; exact hvl_le
+                           else by rw [hlen_ne u huv]; exact (hacc u hu).2.1),
+                          hslot_eq, hslot_ne u⟩)⟩))
+          · intro ⟨Jcm, ⟨⟩⟩ hJcm
+            fbranch hne heq
+            · c0_hsteps
+              refine hJcm (0 - cW, ()) ml ⟨rfl, ?_⟩
               have h : cneg ≠ 0#64 := hne
               change 0 - cW = if cneg ≠ 0#64 then 0#64 - cW else cW
-              simp only [h, ne_eq, not_false_eq_true, ↓reduceIte]; rfl⟩,
-            fun heq => hJcm (cW, ()) ml ⟨rfl, by
+              simp only [h, ne_eq, not_false_eq_true, ↓reduceIte]; rfl
+            · c0_hsteps
+              refine hJcm (cW, ()) ml ⟨rfl, ?_⟩
               have h : cneg = 0#64 := heq
               change cW = if cneg ≠ 0#64 then 0#64 - cW else cW
-              simp only [h, ne_eq, not_true_eq_false, ↓reduceIte]⟩⟩
-    · have ht_ge : nt.toNat ≤ t.toNat := le_of_ult_false hge
-      have htake : terms.take t.toNat = terms := by
-        rw [Nat.le_antisymm htl ht_ge, ← htmLen, List.take_length]
-      rw [htake] at hvars hacc
-      exact hQ 1#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
-        hposl' hnegl' hplenl' hnlenl' hcoeffl' hprodl' hsuml' hml fun _ => ⟨hvars, hacc⟩
+              simp only [h, ne_eq, not_true_eq_false, ↓reduceIte]
+        · c0_hsteps
+          exact hskip (by
+            have hcw' : cW = 0#64 := hcw_z
+            simp only [hcw', BitVec.toInt_zero, Int.mul_zero])
+      · c0_hsteps
+        exact hskip (by
+          have h0 : wdesc >>> (1 : BitVec 64) = 0#64 := hwl_z
+          have hw0 : wlimbs = 0 := by
+            change wdesc.toNat / 2 = 0
+            rw [← hwlimbsBv, h0]; rfl
+          simp only [hw0, List.take_zero, limbsVal, Int.ofNat_zero, signedMag, Int.neg_zero,
+            ite_self, Int.zero_mul])
+  · c0_hsteps
+    have htake : terms.take t.toNat = terms := by
+      rw [Nat.le_antisymm htl ht_ge, ← htmLen, List.take_length]
+    rw [htake] at hvars hacc
+    exact hQ 1#64 posWs' negWs' plenWs' nlenWs' coeffWs' prodWs' sumWs' ml
+      hposl' hnegl' hplenl' hnlenl' hcoeffl' hprodl' hsuml' hml fun _ => ⟨hvars, hacc⟩
 
 /-! ## 4. `lfk_check_eq_bn_wp` -/
 
@@ -1048,6 +1044,7 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
     ∀ xs m Q X, lfkCheckEqBnSpec xs m Q X → Func.wp Γ lfk_check_eq_bn_body xs m Q X := by
   rintro ⟨workPtr, nVars, accCap, ⟨⟩⟩ mem Q X
     ⟨posWs, negWs, plenWs, nlenWs, R, hm, hposl, hnegl, hplenl, hnlenl, hnvLe, hcapLe, hlenOk, hQ⟩
+  change BitVec 64 at workPtr nVars accCap
   let nvCap := nVars.toNat * accCap.toNat
   have hnvCap_le : nvCap ≤ 0x100000 * 1026 := Nat.mul_le_mul hnvLe hcapLe
   have hlt58 := bn_work_lt_2p58 hnvLe hcapLe
@@ -1072,100 +1069,97 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
   have hfit8 : 8 * nvCap ≤ 2 ^ 64 := Nat.le_trans (Nat.mul_le_mul_left 8 hnvCap_le) (by decide)
   have hnv64 : nVars.toNat < 2 ^ 64 := Nat.lt_trans hnv_lt58 (by decide)
   unfold Func.wp lfk_check_eq_bn_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64])
     (fun (v, ()) ml => ml = mem ∧ v.toNat ≤ nVars.toNat ∧
       (∀ u < v.toNat, accValBn posWs negWs plenWs nlenWs u accCap.toNat = 0))
-    (fun (v, ()) _ => nVars.toNat - v.toNat) (fun J hJ => ?_) (fun J (v, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, ()) mem ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩
-  · rcases hi with ⟨rfl, _, hzero⟩
-    dsimp only [Blocks.get_here]; wp_unfold
-    refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hv_lt : v.toNat < nVars.toNat := lt_of_ult_true hlt
-      have hv_pl : v.toNat < plenWs.length := hplenl ▸ hv_lt
-      have hv_nl : v.toNat < nlenWs.length := hnlenl ▸ hv_lt
-      have hld_pl : loadVal ml i64 (plenPtr + v * 8) = some (plenWs[v.toNat]'hv_pl) := by
-        rw [addr_mul8 plenPtr v v.toNat rfl]
-        exact loadVal_array64 hv_pl (Common.sep4_3 hm)
-      have hld_nl : loadVal ml i64 (nlenPtr + v * 8) = some (nlenWs[v.toNat]'hv_nl) := by
-        rw [addr_mul8 nlenPtr v v.toNat rfl]
-        exact loadVal_array64 hv_nl (Common.sep4_4 hm)
-      rw [ha_plen, ha_nlen]
-      refine ⟨plenWs[v.toNat]'hv_pl, hld_pl, nlenWs[v.toNat]'hv_nl, hld_nl, ?_⟩
-      have hv_cap_le : (v.toNat + 1) * accCap.toNat ≤ nvCap :=
-        Nat.mul_le_mul_right accCap.toNat hv_lt
-      have hsucc_v : (v.toNat + 1) * accCap.toNat = v.toNat * accCap.toNat + accCap.toNat :=
-        Nat.succ_mul v.toNat accCap.toNat
-      have hvc_plus_pos : v.toNat * accCap.toNat + accCap.toNat ≤ posWs.length :=
-        hposl.symm ▸ hsucc_v ▸ hv_cap_le
-      have hvc_plus_neg : v.toNat * accCap.toNat + accCap.toNat ≤ negWs.length :=
-        hnegl.symm ▸ hsucc_v ▸ hv_cap_le
-      have hvc_lt64 : v.toNat * accCap.toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_of_lt hv_lt)) hnvCap_le)
-          (by decide)
-      have hpsl := array64_slice workPtr posWs (v.toNat * accCap.toNat) accCap.toNat
-        hvc_plus_pos (hposl.symm ▸ hfit8)
-      have hnsl := array64_slice negPtr negWs (v.toNat * accCap.toNat) accCap.toNat
-        hvc_plus_neg (hnegl.symm ▸ hfit8)
-      have hptr_p : workPtr + v * accCap * 8 =
-          workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)) :=
-        addr_mul8 workPtr _ (v.toNat * accCap.toNat) (bv64_mul_toNat v accCap hvc_lt64)
-      have hptr_n : workPtr + nVars * accCap * 8 + v * accCap * 8 =
-          negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)) := by
-        rw [ha_neg]
-        exact addr_mul8 negPtr _ (v.toNat * accCap.toNat) (bv64_mul_toNat v accCap hvc_lt64)
-      have hpSlot_len : (limbSlot posWs v.toNat accCap.toNat).length = accCap.toNat :=
-        limbSlot_length posWs v.toNat accCap.toNat (hposl.symm ▸ hv_cap_le)
-      have hnSlot_len : (limbSlot negWs v.toNat accCap.toNat).length = accCap.toNat :=
-        limbSlot_length negWs v.toNat accCap.toNat (hnegl.symm ▸ hv_cap_le)
-      have hm_cmp : (array64 (workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)))
-            ((posWs.drop (v.toNat * accCap.toNat)).take accCap.toNat) ⋆
-          array64 (negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)))
-            ((negWs.drop (v.toNat * accCap.toNat)).take accCap.toNat) ⋆
-          (array64 workPtr (posWs.take (v.toNat * accCap.toNat)) ⋆
-           array64 (workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat + accCap.toNat)))
-             (posWs.drop (v.toNat * accCap.toNat + accCap.toNat)) ⋆
-           array64 negPtr (negWs.take (v.toNat * accCap.toNat)) ⋆
-           array64 (negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat + accCap.toNat)))
-             (negWs.drop (v.toNat * accCap.toNat + accCap.toNat)) ⋆
-           array64 plenPtr plenWs ⋆ array64 nlenPtr nlenWs ⋆ R)) ml := by
-        have hm1 := hm
-        rw [hpsl, hnsl] at hm1
-        fperm hm1
-      rw [hptr_p, hptr_n]
-      refine ⟨fun r m' => m' = ml ∧
-          r.1 = cmpResult64 (bnSlotVal posWs plenWs v.toNat accCap.toNat)
-            (bnSlotVal negWs nlenWs v.toNat accCap.toNat),
-        X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · exact hCmp _ ml _ X ⟨_, _, _,
-          by dsimp only [Arg.val]; rw [lfk_getElem_getD0]
-             exact Nat.le_trans (hlenOk v.toNat hv_lt).1
-               (by rw [← limbSlot, hpSlot_len]; exact Nat.le_refl _),
-          by dsimp only [Arg.val]; rw [lfk_getElem_getD0]
-             exact Nat.le_trans (hlenOk v.toNat hv_lt).2
-               (by rw [← limbSlot, hnSlot_len]; exact Nat.le_refl _),
-          hm_cmp,
-          ⟨rfl, by dsimp only [Arg.val]; simp only [bnSlotVal, limbSlot, lfk_getElem_getD0]⟩⟩
-      · rintro ⟨c, ⟨⟩⟩ m' ⟨hm_eq, hc⟩
-        subst m'
-        dsimp only at hc
-        wp_unfold
-        refine ⟨fun _ => hQ 0#64 (fun h => absurd h (by decide)), fun hc0 => ?_⟩
-        have hc0' : c = 0#64 := hc0
-        have heq_val : bnSlotVal posWs plenWs v.toNat accCap.toNat =
-            bnSlotVal negWs nlenWs v.toNat accCap.toNat :=
-          eq_of_cmpResult64_zero (hc.symm.trans hc0')
-        have hv1 : (v + 1).toNat = v.toNat + 1 :=
-          bv64_add1_toNat v (Nat.lt_of_le_of_lt hv_lt hnv64)
-        refine ih (v + 1, ()) ml
-          (by dsimp only; rw [hv1]; exact Nat.sub_succ_lt_self nVars.toNat v.toNat hv_lt)
-          ⟨rfl, hv1 ▸ hv_lt, fun u hu => ?_⟩
-        rw [hv1] at hu
-        rcases Nat.lt_succ_iff_lt_or_eq.mp hu with hlt' | rfl
-        · exact hzero u hlt'
-        · unfold accValBn; rw [heq_val, Int.sub_self]
-    · have hv_ge : nVars.toNat ≤ v.toNat := le_of_ult_false hge
-      exact hQ 1#64 (fun _ u hu => hzero u (Nat.lt_of_lt_of_le hu hv_ge))
+    (fun (v, ()) _ => nVars.toNat - v.toNat)
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, ()) mem ⟨rfl, Nat.zero_le _, fun _ h => absurd h (Nat.not_lt_zero _)⟩)
+    (fun J (v, ()) ml hi ih => ?_)
+  change BitVec 64 at v
+  rcases hi with ⟨rfl, _, hzero⟩
+  fbranch hv_lt hv_ge
+  · have hv_pl : v.toNat < plenWs.length := hplenl ▸ hv_lt
+    have hv_nl : v.toNat < nlenWs.length := hnlenl ▸ hv_lt
+    have hv_cap_le : (v.toNat + 1) * accCap.toNat ≤ nvCap :=
+      Nat.mul_le_mul_right accCap.toNat hv_lt
+    have hsucc_v : (v.toNat + 1) * accCap.toNat = v.toNat * accCap.toNat + accCap.toNat :=
+      Nat.succ_mul v.toNat accCap.toNat
+    have hvc_plus_pos : v.toNat * accCap.toNat + accCap.toNat ≤ posWs.length :=
+      hposl.symm ▸ hsucc_v ▸ hv_cap_le
+    have hvc_plus_neg : v.toNat * accCap.toNat + accCap.toNat ≤ negWs.length :=
+      hnegl.symm ▸ hsucc_v ▸ hv_cap_le
+    have hvc_lt64 : v.toNat * accCap.toNat < 2 ^ 64 :=
+      Nat.lt_of_le_of_lt (Nat.le_trans (Nat.mul_le_mul_right _ (Nat.le_of_lt hv_lt)) hnvCap_le)
+        (by decide)
+    have hpsl := array64_slice workPtr posWs (v.toNat * accCap.toNat) accCap.toNat
+      hvc_plus_pos (hposl.symm ▸ hfit8)
+    have hnsl := array64_slice negPtr negWs (v.toNat * accCap.toNat) accCap.toNat
+      hvc_plus_neg (hnegl.symm ▸ hfit8)
+    have hptr_p : workPtr + v * accCap * 8 =
+        workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)) :=
+      addr_mul8 workPtr _ (v.toNat * accCap.toNat) (bv64_mul_toNat v accCap hvc_lt64)
+    have hptr_n : workPtr + nVars * accCap * 8 + v * accCap * 8 =
+        negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)) := by
+      rw [ha_neg]
+      exact addr_mul8 negPtr _ (v.toNat * accCap.toNat) (bv64_mul_toNat v accCap hvc_lt64)
+    have hpSlot_len : (limbSlot posWs v.toNat accCap.toNat).length = accCap.toNat :=
+      limbSlot_length posWs v.toNat accCap.toNat (hposl.symm ▸ hv_cap_le)
+    have hnSlot_len : (limbSlot negWs v.toNat accCap.toNat).length = accCap.toNat :=
+      limbSlot_length negWs v.toNat accCap.toNat (hnegl.symm ▸ hv_cap_le)
+    have hm_cmp : (array64 (workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)))
+          ((posWs.drop (v.toNat * accCap.toNat)).take accCap.toNat) ⋆
+        array64 (negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat)))
+          ((negWs.drop (v.toNat * accCap.toNat)).take accCap.toNat) ⋆
+        (array64 workPtr (posWs.take (v.toNat * accCap.toNat)) ⋆
+         array64 (workPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat + accCap.toNat)))
+           (posWs.drop (v.toNat * accCap.toNat + accCap.toNat)) ⋆
+         array64 negPtr (negWs.take (v.toNat * accCap.toNat)) ⋆
+         array64 (negPtr + BitVec.ofNat 64 (8 * (v.toNat * accCap.toNat + accCap.toNat)))
+           (negWs.drop (v.toNat * accCap.toNat + accCap.toNat)) ⋆
+         array64 plenPtr plenWs ⋆ array64 nlenPtr nlenWs ⋆ R)) ml := by
+      have hm1 := hm
+      rw [hpsl, hnsl] at hm1
+      fperm hm1
+    c0_hstraight
+    have hm_ld : (array64 workPtr posWs ⋆ array64 negPtr negWs ⋆
+        array64 plenPtr plenWs ⋆ array64 nlenPtr nlenWs ⋆ R) ml := hm
+    rw [← ha_nlen, ← ha_plen] at hm_ld
+    refine wp_load_array64 (i := v.toNat) (Common.addr_mul8_var _ v) hv_pl (by fperm hm_ld) ?_
+    c0_hstraight
+    refine wp_load_array64 (i := v.toNat) (Common.addr_mul8_var _ v) hv_nl (by fperm hm_ld) ?_
+    c0_hstraight
+    rw [← hptr_p, ← hptr_n] at hm_cmp
+    apply wp_call_of_spec
+    apply hCmp
+    dsimp only [bnCmpSpec, vals, Tup.map, Arg.val]
+    refine ⟨_, _, _,
+      by rw [lfk_getElem_getD0]
+         exact Nat.le_trans (hlenOk v.toNat hv_lt).1
+           (by rw [← limbSlot, hpSlot_len]; exact Nat.le_refl _),
+      by rw [lfk_getElem_getD0]
+         exact Nat.le_trans (hlenOk v.toNat hv_lt).2
+           (by rw [← limbSlot, hnSlot_len]; exact Nat.le_refl _),
+      hm_cmp, ?_⟩
+    fbranch hc_nz hc0
+    · c0_hsteps; exact hQ 0#64 (fun h => absurd h (by decide))
+    · have heq_val : bnSlotVal posWs plenWs v.toNat accCap.toNat =
+          bnSlotVal negWs nlenWs v.toNat accCap.toNat := by
+        unfold bnSlotVal limbSlot
+        simpa only [lfk_getElem_getD0] using eq_of_cmpResult64_zero hc0
+      have hv1 : (v + 1).toNat = v.toNat + 1 :=
+        bv64_add1_toNat v (Nat.lt_of_le_of_lt hv_lt hnv64)
+      c0_hsteps
+      refine ih (v + 1, ()) ml
+        (by dsimp only; rw [hv1]; exact Nat.sub_succ_lt_self nVars.toNat v.toNat hv_lt)
+        ⟨rfl, hv1 ▸ hv_lt, fun u hu => ?_⟩
+      rw [hv1] at hu
+      rcases Nat.lt_succ_iff_lt_or_eq.mp hu with hlt' | rfl
+      · exact hzero u hlt'
+      · unfold accValBn; rw [heq_val, Int.sub_self]
+  · c0_hsteps
+    exact hQ 1#64 (fun _ u hu => hzero u (Nat.lt_of_lt_of_le hu hv_ge))
 
 end LeanQbe.T.Examples.GrindCheckers.Linarith

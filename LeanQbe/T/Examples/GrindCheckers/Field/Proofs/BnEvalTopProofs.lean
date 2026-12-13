@@ -18,6 +18,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.WPLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Top-Level WP Proofs for `frat_bn_eval_expr` and `frat_eval_bn`
@@ -589,7 +590,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
           some (wXs.length - pos.toNat, limbsVal wXs >>> (64 * pos.toNat), rstk) ∧
         BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk' R ml
   dsimp only [Func.wp, frat_bn_eval_expr, frat_bn_eval_expr_body]
-  t_wp_unfold
+  c0_hstraight
   refine wp_loop_group Inv ?_ ?_
   · rintro J n ⟨pos, opsDone, sp, ⟨⟩⟩ ml hIH
       ⟨stk', rstk, hn, hopsLe, hposLe, hinv, hpre, hmL⟩
@@ -666,11 +667,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
           · rw [wp_ret]
             have hmOut : (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
                 bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stk' ⋆ R) ml := by
-              have hac : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stk' R =
-                  (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
-                    bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stk' ⋆ R) := by
-                unfold BnEvalMem; sep_perm
-              exact hac ▸ hmL
+              fperm [BnEvalMem] hmL
             refine hQ 1#64 stk' ml hinv.1 (Or.inr rfl) (fun _ => ?_) hmOut
             rw [hopsEq, hposEq, Nat.sub_self, h0, ← hnWords] at hpre
             refine ⟨q, runRpnRat_of_runRpnPrefix hpre, ?_⟩
@@ -681,11 +678,7 @@ public theorem frat_bn_eval_expr_wp (Γ : Env)
     rw [wp_jump]; dsimp only [vals, Arg.val]
     have hstkInv0 : BnStackInv stkXs 0 [] := ⟨hstkL, by decide, rfl, fun _ h => by omega⟩
     have hm0 : BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stkXs R m := by
-      have hac : (array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
-          bnScrAny (workPtr + 792#64) ⋆ array64 stkPtr stkXs ⋆ R) =
-          BnEvalMem wordsPtr stkPtr workPtr wXs lhsSave stkXs R := by
-        unfold BnEvalMem; sep_perm
-      exact hac ▸ hm
+      fperm [BnEvalMem] hm
     exact hJ nOps.toNat (0#64, 0#64, 0#64, ()) m
       ⟨stkXs, [], by simp, Nat.zero_le _, Nat.zero_le _, hstkInv0, rfl, hm0⟩
 
@@ -758,15 +751,6 @@ private theorem bn_work_decompose {wXs : List (BitVec 64)} (hlen : 7335 ≤ wXs.
     by simp [tail, hr10]; omega, ?_⟩
   simp only [List.append_assoc, stkXs, tail, g, r, q, gb, ga, t2, t1, p2, p1, lhsSave,
     List.take_append_drop, r10, r9, r8, r7, r6, r5, r4, r3, r2, r1]
-
-private theorem bnScrMem_eq_p12 (scrBase : BitVec 64) (p1 p2 t1 t2 ga gb q r g : List (BitVec 64)) :
-    bnScrMem scrBase p1 p2 t1 t2 ga gb q r g =
-      (array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
-        (array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆
-         array64 (scrBase + 3200#64) ga ⋆ array64 (scrBase + 4000#64) gb ⋆
-         array64 (scrBase + 4800#64) q ⋆ array64 (scrBase + 5600#64) r ⋆
-         array64 (scrBase + 6400#64) g)) := by
-  unfold bnScrMem; sep_perm
 
 private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -873,8 +857,8 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
          array64 (workPtr + 792#64 + 3200#64) ga ⋆ array64 (workPtr + 792#64 + 4000#64) gb ⋆
          array64 (workPtr + 792#64 + 4800#64) q ⋆ array64 (workPtr + 792#64 + 5600#64) r ⋆
          array64 (workPtr + 792#64 + 6400#64) g) ⋆ R)) m3 := by
-    rw [hspStk2, hspSlotL, hspSlotR, bnScrMem_eq_p12] at hm3Scr
-    fperm hm3Scr
+    rw [hspStk2, hspSlotL, hspSlotR] at hm3Scr
+    fperm [bnScrMem] hm3Scr
   have hmHdrR : (array64 stkPtr hdrR ⋆
       (array64 workPtr hdrL ⋆ array64 (workPtr + 24#64) numL ⋆
         array64 (workPtr + 408#64) denL ⋆
@@ -933,7 +917,7 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
           refine wp_load_array64 (i := 2) (by dsimp [Arg.val]) (by omega) hmHdrL ?_
           refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
           refine wp_load_array64 (i := 2) (by dsimp [Arg.val, stkPtr]) (by omega) hmHdrR ?_
-          t_wp_unfold
+          c0_hstraight
           rcases hslot1Inv with ⟨_, hnLLe, _, hdLLe, hllNL, _, _, hdLPos, hqLEq⟩
           rcases hslot2Inv with ⟨_, hnRLe, _, hdRLe, hllNR, _, _, hdRPos, hqREq⟩
           let nL := limbsVal (numL.take slot1[1]!.toNat)
@@ -970,7 +954,7 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
           have hlp1_to : (BitVec.ofNat 64 (limbLenNat (nL * dR))).toNat =
               limbLenNat (nL * dR) := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nL, dR]; omega)]
-          t_wp_unfold
+          c0_hstraight
           apply frat_bn_mul_call_wp hMul numR denL p2
             (R := array64 workPtr hdrL ⋆ array64 (workPtr + 24#64) numL ⋆
               array64 stkPtr hdrR ⋆ array64 (stkPtr + 408#64) denR ⋆
@@ -993,15 +977,14 @@ private theorem frat_eval_bn_cmp_slots_wp {Γ : Env}
           have hlp2_to : (BitVec.ofNat 64 (limbLenNat (nR * dL))).toNat =
               limbLenNat (nR * dL) := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by dsimp [nR, dL]; omega)]
-          have hm5Scr : (bnScrMem (workPtr + 792#64) p1' p2' t1 t2 ga gb q r g ⋆
-              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 := by
-            rw [hspStk2, hspSlotL, hspSlotR, bnScrMem_eq_p12]
-            fperm hm5
           have hwf5 : BnScrWf p1' p2' t1 t2 ga gb q r g :=
             ⟨by omega, by omega, ht1L, ht2L, hgaL, hgbL, hqL_len, hrL, hgL⟩
           have hm5Any : (bnScrAny (workPtr + 792#64) ⋆
-              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 :=
-            sep_mono (fun _ => bnScrMem_intro_any hwf5) hm5Scr
+              (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 := by
+            have hm5Scr : (bnScrMem (workPtr + 792#64) p1' p2' t1 t2 ga gb q r g ⋆
+                (array64 workPtr slot1 ⋆ array64 (workPtr + 7992#64) stk2 ⋆ R)) m5 := by
+              rw [hspStk2, hspSlotL, hspSlotR]; fperm [bnScrMem] hm5
+            sep_frame hm5Scr using [bnScrMem_intro_any hwf5]
           intro ⟨Jret, ⟨⟩⟩ ⟨hJret, _⟩
           dsimp only
           apply frat_bn_cmp_call_wp hCmp p1' p2'
@@ -1142,7 +1125,7 @@ public theorem frat_eval_bn_wp (Γ : Env)
       rw [← getElem!_pos hdr 2 (by omega)]; exact hg2
     have hh3 : hdr[3]'(by omega) = pWords[3]! := by
       rw [← getElem!_pos hdr 3 (by omega)]; exact hg3
-    t_wp_unfold
+    c0_hstraight
     have hmEvalL : (array64 (probPtr + 32#64) lhsWXs ⋆ array64 workPtr lhsSave0 ⋆
         bnScrAny (workPtr + 792#64) ⋆ array64 (workPtr + 7992#64) stk0 ⋆
         (array64 probPtr hdr ⋆ array64 (probPtr + BitVec.ofNat 64 (8 * (4 + lw))) rhsWXs ⋆

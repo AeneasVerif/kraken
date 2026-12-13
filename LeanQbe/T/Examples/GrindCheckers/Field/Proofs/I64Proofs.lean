@@ -767,11 +767,11 @@ private theorem ratOfSigned_mul_gcd {isNeg1 isNeg2 : Bool} {n1 d1 n2 d2 g1 g2 : 
   have hd12 : 0 < (d1 / g2) * (d2 / g1) := Nat.mul_pos hd1' hd2'
   have hg12_pos : 0 < g1 * g2 := Nat.mul_pos hg1_pos hg2_pos
   have hn_mul : n1 * n2 = ((n1 / g1) * (n2 / g2)) * (g1 * g2) := by
-    calc n1 * n2 = (n1 / g1 * g1) * (n2 / g2 * g2) := congr (congrArg (· * ·) hn1_eq) hn2_eq
-      _ = ((n1 / g1) * (n2 / g2)) * (g1 * g2) := by ac_rfl
+    conv => lhs; rw [hn1_eq, hn2_eq]
+    exact Nat.mul_mul_mul_comm _ _ _ _
   have hd_mul : d1 * d2 = ((d1 / g2) * (d2 / g1)) * (g1 * g2) := by
-    calc d1 * d2 = (d1 / g2 * g2) * (d2 / g1 * g1) := congr (congrArg (· * ·) hd1_eq) hd2_eq
-      _ = ((d1 / g2) * (d2 / g1)) * (g1 * g2) := by ac_rfl
+    conv => lhs; rw [hd1_eq, hd2_eq]
+    rw [Nat.mul_comm g1 g2]; exact Nat.mul_mul_mul_comm _ _ _ _
   have hdvd_n : g1 * g2 ∣ n1 * n2 := ⟨(n1 / g1) * (n2 / g2), by rw [hn_mul, Nat.mul_comm]⟩
   have hdvd_d : g1 * g2 ∣ d1 * d2 := ⟨(d1 / g2) * (d2 / g1), by rw [hd_mul, Nat.mul_comm]⟩
   have hdiv_n : (n1 * n2) / (g1 * g2) = (n1 / g1) * (n2 / g2) := by

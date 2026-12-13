@@ -109,25 +109,12 @@ private def bnScrRestT2 (scrBase : BitVec 64)
   array64 (scrBase + 4000#64) gb ⋆ array64 (scrBase + 4800#64) q ⋆
   array64 (scrBase + 5600#64) r ⋆ array64 (scrBase + 6400#64) g
 
-private theorem bnScrMem_eq_t2 (scrBase : BitVec 64)
-    (p1 p2 t1 t2 ga gb q r g : List (BitVec 64)) :
-    bnScrMem scrBase p1 p2 t1 t2 ga gb q r g =
-      array64 (scrBase + 2400#64) t2 ⋆ bnScrRestT2 scrBase p1 p2 t1 ga gb q r g := by
-  unfold bnScrMem bnScrRestT2; sep_perm
-
 private def bnScrRestT12 (scrBase : BitVec 64)
     (p1 p2 ga gb q r g : List (BitVec 64)) : Mem 64 → Prop :=
   array64 scrBase p1 ⋆ array64 (scrBase + 800#64) p2 ⋆
   array64 (scrBase + 3200#64) ga ⋆ array64 (scrBase + 4000#64) gb ⋆
   array64 (scrBase + 4800#64) q ⋆ array64 (scrBase + 5600#64) r ⋆
   array64 (scrBase + 6400#64) g
-
-private theorem bnScrMem_eq_t12 (scrBase : BitVec 64)
-    (p1 p2 t1 t2 ga gb q r g : List (BitVec 64)) :
-    bnScrMem scrBase p1 p2 t1 t2 ga gb q r g =
-      array64 (scrBase + 1600#64) t1 ⋆ array64 (scrBase + 2400#64) t2 ⋆
-        bnScrRestT12 scrBase p1 p2 ga gb q r g := by
-  unfold bnScrMem bnScrRestT12; sep_perm
 
 /-! ## 1. Loop Memory Predicate, Join Combinators, and Stream Slice Copy -/
 
@@ -259,24 +246,11 @@ private def bnEvalSlotRest (wordsPtr stkPtr workPtr : BitVec 64)
     array64 wordsPtr wXs ⋆ array64 workPtr lhsSave ⋆
     bnScrAny (workPtr + 792#64) ⋆ R
 
-private theorem bnEvalSlotRest_eq_noW (wordsPtr stkPtr workPtr : BitVec 64)
-    (wXs lhsSave pre post : List (BitVec 64)) (idx : Nat) (R : Mem 64 → Prop) :
-    bnEvalSlotRest wordsPtr stkPtr workPtr wXs lhsSave pre post idx R =
-      array64 wordsPtr wXs ⋆ bnEvalSlotRestNoW stkPtr workPtr lhsSave pre post idx R := by
-  unfold bnEvalSlotRest bnEvalSlotRestNoW; sep_perm
-
 private def bnEvalSlotRestNoWork (wordsPtr stkPtr : BitVec 64)
     (wXs pre post : List (BitVec 64)) (idx : Nat) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array64 stkPtr pre ⋆
     array64 (stkPtr + BitVec.ofNat 64 (8 * (99 * idx + 99))) post ⋆
     array64 wordsPtr wXs ⋆ R
-
-private theorem bnEvalSlotRest_eq_noWork (wordsPtr stkPtr workPtr : BitVec 64)
-    (wXs lhsSave pre post : List (BitVec 64)) (idx : Nat) (R : Mem 64 → Prop) :
-    bnEvalSlotRest wordsPtr stkPtr workPtr wXs lhsSave pre post idx R =
-      array64 workPtr lhsSave ⋆ bnScrAny (workPtr + 792#64) ⋆
-        bnEvalSlotRestNoWork wordsPtr stkPtr wXs pre post idx R := by
-  unfold bnEvalSlotRest bnEvalSlotRestNoWork; sep_perm
 
 private theorem bnEvalMem_split_slot {wordsPtr stkPtr workPtr slotPtr : BitVec 64}
     {wXs lhsSave stk pre slotXs post : List (BitVec 64)} {idx : Nat}
@@ -623,14 +597,13 @@ public theorem bn_inv_top_wp {Γ : Env}
       rw [hR0, hscrBase]; fperm hmSlot
     obtain ⟨p1, p2, t1, t2, ga, gb, q, r, g,
       ⟨hp1L, hp2L, ht1L, ht2L, hgaL, hgbL, hqL, hrL, hgL⟩, hmScr⟩ := unpack_bnScrAny hmUnp
-    rw [bnScrMem_eq_t2] at hmScr
     apply frat_bn_swap_call_wp hSwap slotXs t2 a haNz htopInv ht2L
       (R := bnScrRestT2 scrBase p1 p2 t1 ga gb q r g ⋆ R0)
-      (by dsimp only [Arg.val]; rw [htmpPtr, ← hscrBase]; fperm hmScr)
+      (by dsimp only [Arg.val]; rw [htmpPtr, ← hscrBase]; fperm [bnScrMem, bnScrRestT2] hmScr)
     intro slot' t2' m1 ht2'L hslot' hm1
     dsimp only [Arg.val] at hm1
     have hm1Scr : (bnScrMem scrBase p1 p2 t1 t2' ga gb q r g ⋆ (array64 topPtr slot' ⋆ R0)) m1 := by
-      rw [bnScrMem_eq_t2]; rw [htmpPtr, ← hscrBase] at hm1; fperm hm1
+      rw [htmpPtr, ← hscrBase] at hm1; fperm [bnScrMem, bnScrRestT2] hm1
     have hm1Any := bnScr_to_any ⟨hp1L, hp2L, ht1L, ht2'L, hgaL, hgbL, hqL, hrL, hgL⟩ hm1Scr
     have hm1Slot : (array64 topPtr slot' ⋆
         bnEvalSlotRest wordsPtr stkPtr workPtr wXs lhsSave pre post (sp.toNat - 1) R) m1 := by
@@ -1197,8 +1170,7 @@ public theorem bn_eval_tag9_wp {Γ : Env}
             have hmSplit : (array64 (dstPtr + 24#64) num ⋆ array64 wordsPtr wXs ⋆
                 (array64 dstPtr hdr ⋆ array64 (dstPtr + 408#64) den ⋆ RnoW)) ml := by
               have hmS := bnEvalMem_split_slot hdstAddr hspStk hm
-              rw [bnEvalSlotRest_eq_noW, ← hRnoW, hspSlot] at hmS
-              fperm hmS
+              rw [hspSlot] at hmS; rw [hRnoW]; fperm [bnEvalSlotRest, bnEvalSlotRestNoW] hmS
             refine wp_step_mul_i64 ?_; refine wp_step_mul_i64 ?_; refine wp_step_add_i64 ?_
             dsimp only [Arg.val]
             rw [show stkPtr + (8#64 : BitVec 64) * (99#64 * sp) = dstPtr from hdstDef.symm]
@@ -1252,8 +1224,8 @@ public theorem bn_eval_tag9_wp {Γ : Env}
                 num' den' rfl hnum'L hden'L
               have hm5Slot : (array64 dstPtr slot' ⋆
                   bnEvalSlotRest wordsPtr stkPtr workPtr wXs lhsSave pre post sp.toNat R) m5 := by
-                rw [bnEvalSlotRest_eq_noW, ← hRnoW, ← hjSlot.2]
-                dsimp only [den']; fperm hm5
+                rw [hRnoW] at hm5; rw [← hjSlot.2]
+                fperm [bnEvalSlotRest, bnEvalSlotRestNoW, den'] hm5
               have hd0 : den'[0]! = 1#64 := bn_set0_get0 (by rw [hdenL]; decide)
               have hslot' := bnSlotInv_of_trimmed_nat hnum'L hden'L hnl48 hd0
               dsimp only at hslot'
@@ -1476,9 +1448,7 @@ public theorem bn_eval_tag11_wp {Γ : Env}
                 obtain ⟨p1, p2, t1, t2, ga, gb, q, r, g,
                   ⟨hp1L, hp2L, ht1L, ht2L, hgaL, hgbL, hqL, hrL, hgL⟩, hmScr⟩ :=
                   unpack_bnScrAny hmUnp
-                rw [bnScrMem_eq_t12] at hmScr
                 rw [← hscrBase] at hscrT1 hscrT2
-                rw [← hscrT1, ← hscrT2] at hmScr
                 obtain ⟨pre, slotXs, post, hpreDef, _, hpostDef, _, hslotL, _, hspStk⟩ :=
                   bnStack_split_slot stkPtr stk sp.toNat hinv.1 hspLt
                 obtain ⟨dstPtr, hdstDef⟩ :
@@ -1530,9 +1500,9 @@ public theorem bn_eval_tag11_wp {Γ : Env}
                   have hm2Red : (array64 workPtr lhsSave ⋆
                       bnScrMem (workPtr + 792#64) p1 p2 t1' t2' ga gb q r g ⋆
                       array64 dstPtr slotXs ⋆ Rpost) m2 := by
-                    rw [← hscrBase, bnScrMem_eq_t12, hRpost]; unfold bnEvalSlotRestNoWork
+                    rw [← hscrBase, hRpost]
                     rw [hR0, hspStk, ← hdstAddr, hscrT1, hscrT2] at hm2
-                    fperm hm2
+                    fperm [bnScrMem, bnScrRestT12, bnEvalSlotRestNoWork] hm2
                   apply frat_bn_reduce_call_wp hRed lhsSave p1 p2 t1' t2' ga gb q r g slotXs
                     (by exact hneg01)
                     (by change nl.toNat ≤ 100; exact Nat.le_trans hnl48 (by decide))
@@ -1548,7 +1518,7 @@ public theorem bn_eval_tag11_wp {Γ : Env}
                   have hm3Slot : (array64 dstPtr slot' ⋆
                       bnEvalSlotRest wordsPtr stkPtr workPtr wXs lhsSave
                         pre post sp.toNat R) m3 := by
-                    rw [bnEvalSlotRest_eq_noWork, ← hRpost]; fperm hm3
+                    rw [hRpost] at hm3; fperm [bnEvalSlotRest, bnEvalSlotRestNoWork] hm3
                   have hjStk := bnStack_join_slot stkPtr stk pre slot' post sp.toNat
                     hinv.1 hspLt hpreDef hpostDef hslot'L
                   dsimp only at hjStk
@@ -1618,7 +1588,9 @@ public theorem bn_eval_tag11_wp {Γ : Env}
                     (by
                       change nl.toNat ≤ t2.length; rw [ht2L]
                       exact Nat.le_trans hnl48 (by decide))
-                    (by dsimp only [Arg.val]; rw [hR0]; fperm hmScr)
+                    (by
+                      dsimp only [Arg.val]; rw [hR0, hscrT1, hscrT2]
+                      fperm [bnScrMem, bnScrRestT12] hmScr)
                   intro t2' m1 ht2'L ht2'V hm1
                   change limbsVal (t2'.take nl.toNat) =
                     (limbsVal wXs >>> (64 * pos1.toNat)) % 2 ^ (64 * nl.toNat) at ht2'V
@@ -1630,7 +1602,7 @@ public theorem bn_eval_tag11_wp {Γ : Env}
                   exact hAfterT2 t2 ml ht2L
                     (by rw [hnl0, List.take_zero, limbsVal_nil, Nat.mul_zero, Nat.pow_zero,
                       Nat.mod_one])
-                    (by rw [hR0]; fperm hmScr)
+                    (by rw [hR0, hscrT1, hscrT2]; fperm [bnScrMem, bnScrRestT12] hmScr)
   · intro hne11B
     dsimp only [Arg.val, CmpOp.evalBits] at hne11B
     exact bn_wp_forward_join2 hJs (hRest (of_decide_eq_false hne11B))

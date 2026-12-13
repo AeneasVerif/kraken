@@ -45,10 +45,9 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
   unfold Func.wp crp_int_mul_slices_body
   dsimp only [op1, op2]
   refine wp_mul_add (wp_load_array64 (i := 1) (addr_mul8_imm work 1) hh1 hsepH ?_)
-  refine wp_join_group (ts := [])
-    (fun () ml => ml = mem ∧ (alen = 0#64 ∨ blen = 0#64))
-    (fun _ () ml ⟨hml, h0⟩ => ?_) (fun J0 hJ0 => ?_)
-  · subst hml; dsimp only [Blocks.get_here]
+  fjoin_tup (fun (_ : Tup Val []) ml => ml = mem ∧ (alen = 0#64 ∨ blen = 0#64))
+  · rintro ⟨⟩ ml ⟨hml, h0⟩
+    subst hml
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 5) (hhL ▸ by decide)
       hsepH fun m1 hm1 => ?_)
     refine wp_mul_add (wp_store_array64 (addr_mul8_imm work 6)
@@ -59,7 +58,8 @@ public theorem crp_int_mul_slices_wp (Γ : Env)
     have hwm2 := hreH _ m2 (len_set (len_set hhL)) hm2
     exact hQ 1#64 _ pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut m2 hwm2
       fun _ => int_mul_slices_zero_post hhL hpL htmL htcL hbpL hwf hideal h0 hpk2'
-  · refine wp_jnz_eq (fun ha0 => by rw [wp_jump]; exact hJ0 () mem ⟨rfl, Or.inl ha0⟩) fun _ => ?_
+  · intro ⟨J0, ⟨⟩⟩ hJ0
+    refine wp_jnz_eq (fun ha0 => by rw [wp_jump]; exact hJ0 () mem ⟨rfl, Or.inl ha0⟩) fun _ => ?_
     refine wp_jnz_eq (fun hb0 => by rw [wp_jump]; exact hJ0 () mem ⟨rfl, Or.inr hb0⟩) fun _ => ?_
     clear hJ0
     refine wp_mul_add (wp_step_mul_i64 (wp_mul_add (wp_mul_add ?_)))

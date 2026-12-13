@@ -8,6 +8,8 @@ public import LeanQbe.T.Examples.GrindCheckers.CC.Program
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 
 /-!
 # `GrindCheckers.CC.Proofs1`: WP Proofs for CC Primitives
@@ -17,55 +19,17 @@ Verifies (`<= std3`) the 6 core array/UF/unlink functions:
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CC
 
-open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.Frontend.C0
+open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Frontend.C0
 open LeanQbe.T.Examples.GrindCheckers.Common
+open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 export Common (idx32_nat idx32_bv idx32_add_bv setWidth64_toNat_32 bv64_add1_toNat)
 
 /-! ## 1. Pure Array, Arithmetic, & `SoundUFRel` Helpers -/
-
-public theorem cc_arg_val_var {t : Ty} (x : Val t) : Arg.val (.var x) = x := rfl
-private theorem cc_arg_val_imm {t : Ty} (c : Val t) : Arg.val (.imm c) = c := rfl
-
-private theorem bv32_toNat_lt60 (w : BitVec 32) : w.toNat < 2 ^ 60 :=
-  nat_lt_pow60_of_lt32 w.isLt
-
-public theorem addr_mul4_eq (base idx : BitVec 64) :
-    base + idx * 4 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, show (4 : BitVec 64).toNat = 4 from rfl, BitVec.toNat_ofNat,
-    Nat.mul_comm]
-
-public theorem addr_mul4_c_add (base : BitVec 64) (c : Nat) (n idx : BitVec 64)
-    (hc : c < 2 ^ 16) (h : c * n.toNat + idx.toNat < 2 ^ 60) :
-    base + (BitVec.ofNat 64 c * n + idx) * 4 =
-      base + BitVec.ofNat 64 (4 * (c * n.toNat + idx.toNat)) := by
-  rw [addr_mul4_eq]
-  congr 1; refine congrArg (fun x => BitVec.ofNat 64 (4 * x)) ?_
-  have hc64 : c < 2 ^ 64 := Nat.lt_trans hc (by decide)
-  have hlt64 : c * n.toNat + idx.toNat < 2 ^ 64 := Nat.lt_trans h (by decide : 2 ^ 60 < 2 ^ 64)
-  have hcn64 : c * n.toNat < 2 ^ 64 := Nat.lt_of_le_of_lt (Nat.le_add_right _ idx.toNat) hlt64
-  have hcn : (BitVec.ofNat 64 c * n).toNat = c * n.toNat := by
-    rw [BitVec.toNat_mul, toNat_ofNat_lt64 hc64, Nat.mod_eq_of_lt hcn64]
-  rw [BitVec.toNat_add, hcn, Nat.mod_eq_of_lt hlt64]
-
-private theorem addr_mul4_add (base n idx : BitVec 64) (h : n.toNat + idx.toNat < 2 ^ 60) :
-    base + (n + idx) * 4 = base + BitVec.ofNat 64 (4 * (n.toNat + idx.toNat)) := by
-  simpa only [BitVec.ofNat_one, BitVec.one_mul, Nat.one_mul] using
-    addr_mul4_c_add base 1 n idx (by decide) (by simpa only [Nat.one_mul] using h)
-
-private theorem idx32_mul_add_bv (c : Nat) (n i : BitVec 64) (hc : c < 2 ^ 16)
-    (h : c * n.toNat + i.toNat < 2 ^ 60) :
-    ((BitVec.ofNat 64 c * n + i) * 4#64).toNat / 4 = c * n.toNat + i.toNat := by
-  have hcn : (BitVec.ofNat 64 c * n).toNat = c * n.toNat := by
-    have hc64 : c < 2 ^ 64 := Nat.lt_trans hc (by decide)
-    have hcn64 : c * n.toNat < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ i.toNat) (Nat.lt_trans h (by decide))
-    rw [BitVec.toNat_mul, toNat_ofNat_lt64 hc64, Nat.mod_eq_of_lt hcn64]
-  have h1 := idx32_add_bv (BitVec.ofNat 64 c * n) i (by rw [hcn]; exact h)
-  rwa [hcn] at h1
 
 public theorem bv64_step_le {x n : BitVec 64} (hlt : x.toNat < n.toNat) (hn : n.toNat < 2 ^ 60) :
     (x + 1#64).toNat ≤ n.toNat := by
@@ -132,10 +96,6 @@ private theorem ten_mul_add_lt_fit {n j cap len : Nat} (hj : j < cap) (hfit : 10
     10 * n + j < len :=
   Nat.lt_of_lt_of_le (Nat.add_lt_add_left hj _) hfit
 
-public theorem fit_mul_lt_2p60 {c n x len : Nat} (hle : c * n + x < len) (hlen : len < 2 ^ 60) :
-    c * n + x < 2 ^ 60 :=
-  Nat.lt_trans hle hlen
-
 private theorem soundUF_set_bv {R : Nat → Nat → Prop} (_hR : EquivRel R) {n : Nat}
     {ws : List (BitVec 32)} (huf : SoundUFRel R n ws) {idx : Nat} {val : BitVec 32}
     (hidx : idx < n) (hval : val.toNat < n) (hrel : R idx val.toNat) :
@@ -167,41 +127,72 @@ private theorem len_set2 {α : Type} (xs : List α) (a b : α) (i0 i1 : Nat) :
     ((xs.set i0 a).set i1 b).length = xs.length := by
   simp only [List.length_set]
 
-public theorem load32_with {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 32)} {R : Mem 64 → Prop} {P : BitVec 32 → Prop}
-    (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (4 * i)) (hk : ∀ v, v = xs[i] → P v) :
-    ∃ v, loadVal m i32 p = some v ∧ P v :=
-  load32_step hi hm heq (hk xs[i] rfl)
-
-public theorem store32_step {m : Mem 64} {p a : BitVec 64} {i : Nat}
-    {xs : List (BitVec 32)} (v : BitVec 32) {R : Mem 64 → Prop} {P : Prop}
-    (hi : i < xs.length) (hm : (array (t := i32) a xs ⋆ R) m)
-    (heq : p = a + BitVec.ofNat 64 (4 * i))
-    (hk : (array (t := i32) a (xs.set i v) ⋆ R) (storeMem m i32 p v) → P) :
-    storeOk m i32 p ∧ P := by
-  obtain ⟨h1, h2⟩ := store_array v (t := i32) i32_bytes_le_pow64 hi hm
-  change storeOk m i32 (a + BitVec.ofNat 64 (4 * i)) at h1
-  change (array (t := i32) a (xs.set i v) ⋆ R)
-    (storeMem m i32 (a + BitVec.ofNat 64 (4 * i)) v) at h2
-  rw [← heq] at h1 h2
-  exact ⟨h1, hk h2⟩
-
 public theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := (by fperm h)
+    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
 
 public theorem sep_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := (by fperm h)
-
-public theorem sep_swap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := (by fperm h)
-
-public theorem sep_unswap12 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := (by fperm h)
+    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by fperm h
 
 private theorem one_mul_add_lt_mul {d n x : Nat} (hd : 1 < d) (hx : x < n) :
     n + x < d * n := by
   simpa only [Nat.one_mul] using mul_add_lt_mul hd hx
+
+public theorem addr_imm_mul4 (p : BitVec 64) (k : Nat) (hk : k < 2 ^ 60) :
+    p + BitVec.ofNat 64 k * 4#64 = p + BitVec.ofNat 64 (i32.bytes * k) := by
+  rw [Common.addr_mul4, Common.toNat_ofNat_lt64 (Nat.lt_trans hk (by decide))]; rfl
+
+public theorem addr_cn_add_mul4 (p : BitVec 64) (c : Nat) (n x : BitVec 64)
+    (hc : c ≤ 10) (h : c * n.toNat + x.toNat < 2 ^ 60) :
+    p + (BitVec.ofNat 64 c * n + x) * 4#64 =
+      p + BitVec.ofNat 64 (i32.bytes * (c * n.toNat + x.toNat)) := by
+  have hcn : (BitVec.ofNat 64 c * n).toNat = c * n.toNat := by
+    rw [BitVec.toNat_mul, Common.toNat_ofNat_lt64 (by omega),
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_right _ _) (Nat.lt_trans h (by decide)))]
+  rw [Common.addr_add_mul4 p (BitVec.ofNat 64 c * n) x (hcn ▸ h), hcn]; rfl
+
+public theorem addr_node0_mul4 (p i : BitVec 64) (h : 6 + 4 * i.toNat < 2 ^ 60) :
+    p + (6#64 + 4#64 * i) * 4#64 =
+      p + BitVec.ofNat 64 (i32.bytes * (6 + 4 * i.toNat)) := by
+  have h4i : (4#64 * i).toNat = 4 * i.toNat := by
+    rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  have h6 : (6#64 : BitVec 64).toNat = 6 := rfl
+  rw [Common.addr_add_mul4 p 6#64 (4#64 * i) (by rw [h6, h4i]; exact h), h6, h4i]; rfl
+
+public theorem addr_node_off_mul4 (p i : BitVec 64) (j : Nat) (hj : j ≤ 3)
+    (h : 6 + 4 * i.toNat + j < 2 ^ 60) :
+    p + (6#64 + 4#64 * i + BitVec.ofNat 64 j) * 4#64 =
+      p + BitVec.ofNat 64 (i32.bytes * (6 + 4 * i.toNat + j)) := by
+  have h6 : (6#64 : BitVec 64).toNat = 6 := rfl
+  have h0 : (6#64 + 4#64 * i).toNat = 6 + 4 * i.toNat := by
+    have h4i : (4#64 * i).toNat = 4 * i.toNat := by
+      rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    rw [Common.bv64_add_toNat 6#64 (4#64 * i) (by rw [h6, h4i]; omega), h6, h4i]
+  rw [Common.addr_add_mul4 p (6#64 + 4#64 * i) (BitVec.ofNat 64 j)
+    (by rw [h0, Common.toNat_ofNat_lt64 (by omega)]; exact h),
+    h0, Common.toNat_ofNat_lt64 (by omega)]; rfl
+
+public theorem addr_pair0_mul4 (p off k : BitVec 64) {offN : Nat}
+    (hoff : off.toNat = offN) (h : offN + 2 * k.toNat < 2 ^ 60) :
+    p + (off + 2#64 * k) * 4#64 =
+      p + BitVec.ofNat 64 (i32.bytes * (offN + 2 * k.toNat)) := by
+  have h2k : (2#64 * k).toNat = 2 * k.toNat := by
+    rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+      Nat.mod_eq_of_lt (by omega)]
+  rw [Common.addr_add_mul4 p off (2#64 * k) (by rw [hoff, h2k]; exact h), hoff, h2k]; rfl
+
+public theorem addr_pair1_mul4 (p off k : BitVec 64) {offN : Nat}
+    (hoff : off.toNat = offN) (h : offN + 2 * k.toNat + 1 < 2 ^ 60) :
+    p + (off + 2#64 * k + 1#64) * 4#64 =
+      p + BitVec.ofNat 64 (i32.bytes * (offN + 2 * k.toNat + 1)) := by
+  have h1 : (1#64 : BitVec 64).toNat = 1 := rfl
+  have h0 : (off + 2#64 * k).toNat = offN + 2 * k.toNat := by
+    have h2k : (2#64 * k).toNat = 2 * k.toNat := by
+      rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    rw [Common.bv64_add_toNat off (2#64 * k) (by rw [hoff, h2k]; omega), hoff, h2k]
+  rw [Common.addr_add_mul4 p (off + 2#64 * k) 1#64 (by rw [h0, h1]; exact h), h0, h1]; rfl
 
 /-! ## 2. WP Proofs (Primitives & Unlink) -/
 
@@ -209,166 +200,156 @@ private theorem one_mul_add_lt_mul {d n x : Nat} (hd : 1 < d) (hx : x < n) :
 public theorem cc_init_arrays_wp (Γ : Env) :
     ∀ xs m Q X, initArraysSpec xs m Q X → Func.wp Γ cc_init_arrays_body xs m Q X := by
   rintro ⟨work, n, cap, ⟨⟩⟩ mem Q X ⟨ws, F, hm, hn1, hcap1, hfit, hwlt, hQ⟩
+  change BitVec 64 at work n cap
   unfold Func.wp cc_init_arrays_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64])
     (fun (i, ()) ml => ∃ ws' : List (BitVec 32),
       ws'.length = ws.length ∧ i.toNat ≤ n.toNat ∧
       (∀ k < i.toNat, ws'.getD k 0#32 = BitVec.ofNat 32 k) ∧
       (array (t := i32) work ws' ⋆ F) ml)
     (fun (i, ()) _ => n.toNat - i.toNat)
-    (fun J hJ => ?_) (fun J (i, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, ()) mem ⟨ws, rfl, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _), hm⟩
-  · rcases hi with ⟨ws', hwl, hile, hinit, hml⟩
-    have hn60 : n.toNat < 2 ^ 60 :=
-      Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_left n.toNat (by decide : 0 < 10))
-        (Nat.le_trans (Nat.le_add_right _ cap.toNat) hfit)) hwlt
-    dsimp only [Blocks.get_here]
-    wp_unfold
-    refine ⟨fun hcB => ?_, fun hncB => ?_⟩
-    · have hc : i.toNat < n.toNat := lt_of_ult_true hcB
-      have hi0 : i.toNat < ws'.length :=
-        hwl.symm ▸ (by simpa only [Nat.zero_mul, Nat.zero_add] using
-          mul_add_lt_fit (c := 0) (by decide) hc hfit)
-      have h1lt : n.toNat + i.toNat < ws'.length :=
-        hwl.symm ▸ (by simpa only [Nat.one_mul] using
-          mul_add_lt_fit (c := 1) (by decide) hc hfit)
-      have h2lt : 2 * n.toNat + i.toNat < ws'.length :=
-        hwl.symm ▸ mul_add_lt_fit (c := 2) (by decide) hc hfit
-      have h4lt : 4 * n.toNat + i.toNat < ws'.length :=
-        hwl.symm ▸ mul_add_lt_fit (c := 4) (by decide) hc hfit
-      have h5lt : 5 * n.toNat + i.toNat < ws'.length :=
-        hwl.symm ▸ mul_add_lt_fit (c := 5) (by decide) hc hfit
-      have ha0 : work + i * 4 = work + BitVec.ofNat 64 (4 * i.toNat) := addr_mul4_eq work i
-      have ha1 : work + (n + i) * 4 = work + BitVec.ofNat 64 (4 * (n.toNat + i.toNat)) :=
-        addr_mul4_add work n i (Nat.lt_trans (hwl ▸ h1lt) hwlt)
-      have ha2 : work + (2 * n + i) * 4 =
-          work + BitVec.ofNat 64 (4 * (2 * n.toNat + i.toNat)) :=
-        addr_mul4_c_add work 2 n i (by decide) (fit_mul_lt_2p60 (hwl ▸ h2lt) hwlt)
-      have ha4 : work + (4 * n + i) * 4 =
-          work + BitVec.ofNat 64 (4 * (4 * n.toNat + i.toNat)) :=
-        addr_mul4_c_add work 4 n i (by decide) (fit_mul_lt_2p60 (hwl ▸ h4lt) hwlt)
-      have ha5 : work + (5 * n + i) * 4 =
-          work + BitVec.ofNat 64 (4 * (5 * n.toNat + i.toNat)) :=
-        addr_mul4_c_add work 5 n i (by decide) (fit_mul_lt_2p60 (hwl ▸ h5lt) hwlt)
-      refine store32_step (BitVec.setWidth 32 i) hi0 hml ha0 fun hm1 => ?_
-      refine store32_step 1#32 (by rw [List.length_set]; exact h1lt) hm1 ha1 fun hm2 => ?_
-      refine store32_step 4294967295#32 (by rw [List.length_set, List.length_set]; exact h2lt)
-        hm2 ha2 fun hm3 => ?_
-      refine store32_step 4294967295#32 (by rw [len_set3]; exact h4lt) hm3 ha4 fun hm4 => ?_
-      refine store32_step 4294967295#32 (by rw [List.length_set, len_set3]; exact h5lt)
-        hm4 ha5 fun hm5 => ?_
-      have hi1 : (i + 1).toNat = i.toNat + 1 :=
-        bv64_add1_toNat i (Nat.lt_trans (Nat.succ_lt_succ hc)
-          (Nat.lt_trans (Nat.succ_lt_succ hn60) (by decide : (2 ^ 60).succ < 2 ^ 64)))
-      refine ih (i + 1, ()) _ (bv64_step_sub_lt hc hn60)
-        ⟨_, by rw [len_set5, hwl], hi1 ▸ hc, ?_, hm5⟩
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, ()) mem ⟨ws, rfl, Nat.zero_le _, fun _ hk => absurd hk (Nat.not_lt_zero _),
+        hm⟩)
+    (fun J (i, ()) ml hi ih => ?_)
+  change BitVec 64 at i
+  rcases hi with ⟨ws', hwl, hile, hinit, hml⟩
+  clear hm
+  have hn60 : n.toNat < 2 ^ 60 := by omega
+  have hfit' : 10 * n.toNat + cap.toNat ≤ ws'.length := hwl ▸ hfit
+  have hwlt' : ws'.length < 2 ^ 60 := hwl ▸ hwlt
+  fbranch hc hnc
+  · have hi0 : i.toNat < ws'.length := by
+      simpa only [Nat.zero_mul, Nat.zero_add] using mul_add_lt_fit (c := 0) (by decide) hc hfit'
+    have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+    have hni : n.toNat + i.toNat < ws'.length := by
+      simpa only [Nat.one_mul] using mul_add_lt_fit (c := 1) (by decide) hc hfit'
+    have h2ni : 2 * n.toNat + i.toNat < ws'.length := mul_add_lt_fit (c := 2) (by decide) hc hfit'
+    have h4ni : 4 * n.toNat + i.toNat < ws'.length := mul_add_lt_fit (c := 4) (by decide) hc hfit'
+    have h5ni : 5 * n.toNat + i.toNat < ws'.length := mul_add_lt_fit (c := 5) (by decide) hc hfit'
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := i.toNat) i32_bytes_le_pow64
+      (Common.addr_mul4 work i) hi0 hml fun m1 hm1 => ?_
+    dsimp only [Arg.val] at hm1
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := n.toNat + i.toNat) i32_bytes_le_pow64
+      (Common.addr_add_mul4 work n i (Nat.lt_trans hni hwlt'))
+      (by simp only [List.length_set]; exact hni) hm1 fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := 2 * n.toNat + i.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 2 n i (by decide) (Nat.lt_trans h2ni hwlt'))
+      (by simp only [List.length_set]; exact h2ni) hm2 fun m3 hm3 => ?_
+    dsimp only [Arg.val] at hm3
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := 4 * n.toNat + i.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 4 n i (by decide) (Nat.lt_trans h4ni hwlt'))
+      (by simp only [List.length_set]; exact h4ni) hm3 fun m4 hm4 => ?_
+    dsimp only [Arg.val] at hm4
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := 5 * n.toNat + i.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 5 n i (by decide) (Nat.lt_trans h5ni hwlt'))
+      (by simp only [List.length_set]; exact h5ni) hm4 fun m5 hm5 => ?_
+    dsimp only [Arg.val] at hm5
+    c0_hsteps
+    refine ih (i + 1, ()) m5 (bv64_step_sub_lt hc hn60)
+      ⟨_, by simp only [List.length_set, hwl], hi1 ▸ hc, ?_, hm5⟩
+    intro k hk
+    rw [hi1] at hk
+    have hkn : k < n.toNat := Nat.lt_of_lt_of_le hk hc
+    rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
+      getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
+      getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
+      getD0_set_ne _ _ _ _ (by simpa only [Nat.one_mul] using
+        (mul_add_ne_zero (d := 1) (by decide) hkn).symm)]
+    by_cases hki : k = i.toNat
+    · subst hki
+      rw [getD0_set_self _ _ _ hi0]
+      apply BitVec.eq_of_toNat_eq
+      rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
+    · rw [getD0_set_ne _ _ _ _ hki]
+      exact hinit k (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hki)
+  · have hiEq : i.toNat = n.toNat := Nat.le_antisymm hile hnc
+    have hinitN : ∀ k < n.toNat, ws'.getD k 0#32 = BitVec.ofNat 32 k := hiEq ▸ hinit
+    have hcap60 : cap.toNat < 2 ^ 60 := by omega
+    c0_hstraight
+    refine wp_loop_inv (ts := [i64])
+      (fun (j, ()) ml2 => ∃ ws2 : List (BitVec 32),
+        ws2.length = ws.length ∧ j.toNat ≤ cap.toNat ∧
+        (∀ k < n.toNat, ws2.getD k 0#32 = BitVec.ofNat 32 k) ∧
+        (array (t := i32) work ws2 ⋆ F) ml2)
+      (fun (j, ()) _ => cap.toNat - j.toNat)
+      (fun J2 hJ2 => by
+        c0_hsteps; exact hJ2 (0#64, ()) ml ⟨ws', hwl, Nat.zero_le _, hinitN, hml⟩)
+      (fun J2 (j, ()) ml2 hj ih2 => ?_)
+    change BitVec 64 at j
+    rcases hj with ⟨ws2, hwl2, hjle, hinit2, hml2⟩
+    clear hml
+    have hfit2 : 10 * n.toNat + cap.toNat ≤ ws2.length := hwl2 ▸ hfit
+    have hwlt2 : ws2.length < 2 ^ 60 := hwl2 ▸ hwlt
+    fbranch hjLt _hjGe
+    · have h10nj : 10 * n.toNat + j.toNat < ws2.length := ten_mul_add_lt_fit hjLt hfit2
+      c0_hstraight
+      refine wp_store_array (t := i32) (i := 10 * n.toNat + j.toNat) i32_bytes_le_pow64
+        (addr_cn_add_mul4 work 10 n j (by decide) (Nat.lt_trans h10nj hwlt2))
+        h10nj hml2 fun m3 hm3 => ?_
+      dsimp only [Arg.val] at hm3
+      c0_hsteps
+      refine ih2 (j + 1, ()) m3 (bv64_step_sub_lt hjLt hcap60)
+        ⟨ws2.set (10 * n.toNat + j.toNat) 4294967295#32,
+          by rw [List.length_set, hwl2], bv64_step_le hjLt hcap60, ?_, hm3⟩
       intro k hk
-      rw [hi1] at hk
-      have hkn : k < n.toNat := Nat.lt_of_lt_of_le hk hc
-      rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
-        getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
-        getD0_set_ne _ _ _ _ (mul_add_ne_zero (by decide) hkn).symm,
-        getD0_set_ne _ _ _ _ (by simpa only [Nat.one_mul] using
-          (mul_add_ne_zero (d := 1) (by decide) hkn).symm)]
-      by_cases hki : k = i.toNat
-      · subst hki
-        rw [getD0_set_self _ _ _ hi0]
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-      · rw [getD0_set_ne _ _ _ _ hki]
-        exact hinit k (Nat.lt_of_le_of_ne (Nat.le_of_lt_succ hk) hki)
-    · have hiEq : i.toNat = n.toNat := Nat.le_antisymm hile (le_of_ult_false hncB)
-      have hinitN : ∀ k < n.toNat, ws'.getD k 0#32 = BitVec.ofNat 32 k := hiEq ▸ hinit
-      have hcap60 : cap.toNat < 2 ^ 60 :=
-        Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_left _ _) hfit) hwlt
-      refine wp_loop_inv (ts := [i64])
-        (fun (j, ()) ml2 => ∃ ws2 : List (BitVec 32),
-          ws2.length = ws.length ∧ j.toNat ≤ cap.toNat ∧
-          (∀ k < n.toNat, ws2.getD k 0#32 = BitVec.ofNat 32 k) ∧
-          (array (t := i32) work ws2 ⋆ F) ml2)
-        (fun (j, ()) _ => cap.toNat - j.toNat)
-        (fun J2 hJ2 => ?_) (fun J2 (j, ()) ml2 hj ih2 => ?_)
-      · wp_unfold
-        exact hJ2 (0#64, ()) ml ⟨ws', hwl, Nat.zero_le _, hinitN, hml⟩
-      · rcases hj with ⟨ws2, hwl2, hjle, hinit2, hml2⟩
-        dsimp only [Blocks.get_here]
-        wp_unfold
-        refine ⟨fun hcB => ?_, fun _ => hQ ws2 ml2 hwl2 hinit2 hml2⟩
-        have hc : j.toNat < cap.toNat := lt_of_ult_true hcB
-        have h10lt : 10 * n.toNat + j.toNat < ws2.length :=
-          hwl2.symm ▸ ten_mul_add_lt_fit hc hfit
-        have ha10 : work + (10 * n + j) * 4 =
-            work + BitVec.ofNat 64 (4 * (10 * n.toNat + j.toNat)) :=
-          addr_mul4_c_add work 10 n j (by decide) (fit_mul_lt_2p60 (hwl2 ▸ h10lt) hwlt)
-        refine store32_step 4294967295#32 h10lt hml2 ha10 fun hm1 => ?_
-        refine ih2 (j + 1, ()) _ (bv64_step_sub_lt hc hcap60)
-          ⟨_, by rw [List.length_set, hwl2], bv64_step_le hc hcap60, ?_, hm1⟩
-        intro k hk
-        rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 10) (by decide) hk).symm]
-        exact hinit2 k hk
+      rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 10) (by decide) hk).symm]
+      exact hinit2 k hk
+    · c0_hsteps; exact hQ ws2 ml2 hwl2 hinit2 hml2
 
 /-- `cc_push_use` satisfies `pushUseSpec`. -/
 public theorem cc_push_use_wp (Γ : Env) :
     ∀ xs m Q X, pushUseSpec xs m Q X → Func.wp Γ cc_push_use_body xs m Q X := by
   rintro ⟨work, n, child, pnode, edgeCnt, ⟨⟩⟩ mem Q X ⟨ws, F, hm, hwlen, hwlt, hec, hQ⟩
+  change BitVec 64 at work n child pnode edgeCnt
   unfold Func.wp cc_push_use_body
-  wp_unfold
-  refine ⟨fun hchB => ?_, fun _ => hQ edgeCnt ws mem rfl hec (fun _ _ => rfl) hm⟩
-  have hch : child.toNat < n.toNat := lt_of_ult_true hchB
-  have hn60 : n.toNat < 2 ^ 60 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_left n.toNat (by decide : 0 < 10)) hwlen)
-      hwlt
-  have h2n64 : 2 * n.toNat < 2 ^ 64 := by
-    have h1 : 2 * n.toNat < 2 * 2 ^ 60 := Nat.mul_lt_mul_of_pos_left hn60 (by decide)
-    exact Nat.lt_trans h1 (by decide : 2 * 2 ^ 60 < 2 ^ 64)
-  have h2n_eq : (2#64 * n).toNat = 2 * n.toNat := by
-    rw [BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl, Nat.mod_eq_of_lt h2n64]
-  refine ⟨fun hecLtB => ?_, fun _ => hQ edgeCnt ws mem rfl hec (fun _ _ => rfl) hm⟩
-  have hecLt : edgeCnt.toNat < 2 * n.toNat := h2n_eq ▸ lt_of_ult_true hecLtB
-  have h6lt : 6 * n.toNat + edgeCnt.toNat < ws.length := by
-    have h1 : 6 * n.toNat + edgeCnt.toNat < 6 * n.toNat + 2 * n.toNat :=
-      Nat.add_lt_add_left hecLt _
-    have h2 : 6 * n.toNat + 2 * n.toNat = 8 * n.toNat := by rw [← Nat.add_mul]
-    exact Nat.lt_of_lt_of_le (h2 ▸ h1)
-      (Nat.le_trans (Nat.mul_le_mul_right n.toNat (by decide : 8 ≤ 10)) hwlen)
-  have h8lt : 8 * n.toNat + edgeCnt.toNat < ws.length := by
-    have h1 : 8 * n.toNat + edgeCnt.toNat < 8 * n.toNat + 2 * n.toNat :=
-      Nat.add_lt_add_left hecLt _
-    have h2 : 8 * n.toNat + 2 * n.toNat = 10 * n.toNat := by rw [← Nat.add_mul]
-    exact Nat.lt_of_lt_of_le (h2 ▸ h1) hwlen
-  have h2lt : 2 * n.toNat + child.toNat < ws.length :=
-    Nat.lt_of_lt_of_le (mul_add_lt_mul (c := 2) (d := 10) (by decide) hch) hwlen
-  have ha6 : work + (6 * n + edgeCnt) * 4 =
-      work + BitVec.ofNat 64 (4 * (6 * n.toNat + edgeCnt.toNat)) :=
-    addr_mul4_c_add work 6 n edgeCnt (by decide) (fit_mul_lt_2p60 h6lt hwlt)
-  have ha8 : work + (8 * n + edgeCnt) * 4 =
-      work + BitVec.ofNat 64 (4 * (8 * n.toNat + edgeCnt.toNat)) :=
-    addr_mul4_c_add work 8 n edgeCnt (by decide) (fit_mul_lt_2p60 h8lt hwlt)
-  have ha2 : work + (2 * n + child) * 4 =
-      work + BitVec.ofNat 64 (4 * (2 * n.toNat + child.toNat)) :=
-    addr_mul4_c_add work 2 n child (by decide) (fit_mul_lt_2p60 h2lt hwlt)
-  refine store32_step (BitVec.setWidth 32 pnode) h6lt hm ha6 fun hm1 => ?_
-  refine load32_step (by rw [List.length_set]; exact h2lt) hm1 ha2 ?_
-  refine store32_step
-    ((ws.set (6 * n.toNat + edgeCnt.toNat) (BitVec.setWidth 32 pnode))[2 * n.toNat + child.toNat]'(
-      by rw [List.length_set]; exact h2lt))
-    (by rw [List.length_set]; exact h8lt) hm1 ha8 fun hm2 => ?_
-  refine store32_step (BitVec.setWidth 32 edgeCnt) (by rw [len_set2]; exact h2lt) hm2 ha2
-    fun hm3 => ?_
-  have hec1 : (edgeCnt + 1#64).toNat ≤ 2 * n.toNat := by
-    change (edgeCnt + 1).toNat ≤ 2 * n.toNat
-    have h2n1 : (2 * n.toNat).succ < 2 ^ 64 :=
-      Nat.lt_trans (Nat.succ_lt_succ (Nat.mul_lt_mul_of_pos_left hn60 (by decide : 0 < 2)))
-        (by decide : (2 * 2 ^ 60).succ < 2 ^ 64)
-    rw [bv64_add1_toNat edgeCnt (Nat.lt_trans (Nat.succ_lt_succ hecLt) h2n1)]
-    exact hecLt
-  refine hQ (edgeCnt + 1#64) _ _ (by rw [len_set3]) hec1 ?_ hm3
-  intro k hk
-  rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 2) (by decide) hk).symm,
-    getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 8) (by decide) hk).symm,
-    getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 6) (by decide) hk).symm]
+  have hn60 : n.toNat < 2 ^ 60 := by omega
+  fbranch hch _hchGe
+  · fbranch hecLtRaw _hecGeRaw
+    · have hecLt : edgeCnt.toNat < 2 * n.toNat := by wnf_omega
+      have hec1 : (edgeCnt + 1#64).toNat ≤ 2 * n.toNat := by wnf_omega
+      have h6ec : 6 * n.toNat + edgeCnt.toNat < ws.length := by omega
+      have h8ec : 8 * n.toNat + edgeCnt.toNat < ws.length := by omega
+      have h2ch : 2 * n.toNat + child.toNat < ws.length := by omega
+      c0_hstraight
+      refine wp_store_array (t := i32) (i := 6 * n.toNat + edgeCnt.toNat) i32_bytes_le_pow64
+        (addr_cn_add_mul4 work 6 n edgeCnt (by decide) (Nat.lt_trans h6ec hwlt))
+        h6ec hm fun m1 hm1 => ?_
+      dsimp only [Arg.val] at hm1
+      let ws1 := ws.set (6 * n.toNat + edgeCnt.toNat) (BitVec.setWidth 32 pnode)
+      have h2lt : 2 * n.toNat + child.toNat < ws1.length := by rw [List.length_set]; exact h2ch
+      c0_hstraight
+      refine wp_load_array (t := i32) (i := 2 * n.toNat + child.toNat) i32_bytes_le_pow64
+        (addr_cn_add_mul4 work 2 n child (by decide) (Nat.lt_trans h2ch hwlt))
+        h2lt hm1 ?_
+      refine wp_store_array (t := i32) (i := 8 * n.toNat + edgeCnt.toNat) i32_bytes_le_pow64
+        (addr_cn_add_mul4 work 8 n edgeCnt (by decide) (Nat.lt_trans h8ec hwlt))
+        (by rw [List.length_set]; exact h8ec) hm1 fun m2 hm2 => ?_
+      dsimp only [Arg.val] at hm2
+      c0_hstraight
+      refine wp_store_array (t := i32) (i := 2 * n.toNat + child.toNat) i32_bytes_le_pow64
+        (addr_cn_add_mul4 work 2 n child (by decide) (Nat.lt_trans h2ch hwlt))
+        (by simp only [List.length_set]; exact h2ch) hm2 fun m3 hm3 => ?_
+      dsimp only [Arg.val] at hm3
+      c0_hsteps
+      refine hQ (edgeCnt + 1#64)
+        ((ws1.set (8 * n.toNat + edgeCnt.toNat) (ws1[2 * n.toNat + child.toNat]'h2lt)).set
+          (2 * n.toNat + child.toNat) (BitVec.setWidth 32 edgeCnt))
+        m3 (by rw [len_set3]) hec1 ?_ hm3
+      intro k hk
+      rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 2) (by decide) hk).symm,
+        getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 8) (by decide) hk).symm,
+        getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 6) (by decide) hk).symm]
+    · c0_hsteps; exact hQ edgeCnt ws mem rfl hec (fun _ _ => rfl) hm
+  · c0_hsteps; exact hQ edgeCnt ws mem rfl hec (fun _ _ => rfl) hm
 
 /-- `cc_build_uses` satisfies `buildUsesSpec`. -/
 public theorem cc_build_uses_wp (Γ : Env)
@@ -376,184 +357,171 @@ public theorem cc_build_uses_wp (Γ : Env)
       pushUseSpec args m Q X → Γ "cc_push_use" [i64, i64, i64, i64, i64] [i64] args m Q X) :
     ∀ xs m Q X, buildUsesSpec xs m Q X → Func.wp Γ cc_build_uses_body xs m Q X := by
   rintro ⟨prob, work, n, ⟨⟩⟩ mem Q X ⟨ps, ws, F, hm, hpslen, hpslt, hwslen, hwslt, hQ⟩
-  have hn60 : n.toNat < 2 ^ 60 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_left n.toNat (by decide : 0 < 10)) hwslen)
-      hwslt
+  change BitVec 64 at prob work n
+  have hn60 : n.toNat < 2 ^ 60 := by omega
   unfold Func.wp cc_build_uses_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64, i64])
     (fun (edgeCnt, i, ()) ml => ∃ ws' : List (BitVec 32),
       ws'.length = ws.length ∧ i.toNat ≤ n.toNat ∧ edgeCnt.toNat ≤ 2 * n.toNat ∧
       (∀ k < n.toNat, ws'.getD k 0#32 = ws.getD k 0#32) ∧
       (array (t := i32) prob ps ⋆ array (t := i32) work ws' ⋆ F) ml)
     (fun (_, i, ()) _ => n.toNat - i.toNat)
-    (fun J hJ => ?_) (fun J (edgeCnt, i, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (0#64, 0#64, ()) mem ⟨ws, rfl, Nat.zero_le _, Nat.zero_le _, fun _ _ => rfl, hm⟩
-  · rcases hi with ⟨ws', hwl, hile, hec, hpres, hml⟩
-    dsimp only [Blocks.get_here]
-    wp_unfold
-    refine ⟨fun hiLtB => ?_, fun _ => hQ ws' ml hwl hpres hml⟩
-    have hiLt : i.toNat < n.toNat := lt_of_ult_true hiLtB
-    have hi60 : i.toNat < 2 ^ 60 := Nat.lt_trans hiLt hn60
-    have h4i60 : 6 + 4 * i.toNat + 3 < ps.length := by
-      have h1 : 4 * (i.toNat + 1) ≤ 4 * n.toNat := Nat.mul_le_mul_left 4 hiLt
-      have h2 : 6 + 4 * i.toNat + 3 + 1 = 6 + 4 * (i.toNat + 1) := by
-        rw [Nat.mul_add, Nat.mul_one, ← Nat.add_assoc]
-      exact Nat.lt_of_lt_of_le (Nat.lt_of_lt_of_eq (Nat.lt_succ_self _) h2)
-        (Nat.le_trans (Nat.add_le_add_left h1 6) hpslen)
-    have h0lt : 6 + 4 * i.toNat < ps.length :=
-      Nat.lt_of_le_of_lt (Nat.le_add_right _ 3) h4i60
-    have h2lt : 6 + 4 * i.toNat + 2 < ps.length :=
-      Nat.lt_of_lt_of_le (Nat.lt_succ_self _) (Nat.le_of_lt h4i60)
-    have hps_lt64 : ps.length < 2 ^ 64 := Nat.lt_trans hpslt (by decide : 2 ^ 60 < 2 ^ 64)
-    have h64i : (6 + 4 * i).toNat = 6 + 4 * i.toNat := by
-      have h4i64 : 4 * i.toNat < 2 ^ 64 :=
-        Nat.lt_of_le_of_lt (Nat.le_add_left _ 6) (Nat.lt_trans h0lt hps_lt64)
-      have h4i' : (4 * i).toNat = 4 * i.toNat := by
-        rw [BitVec.toNat_mul, show (4 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt h4i64]
-      rw [BitVec.toNat_add, show (6 : BitVec 64).toNat = 6 from rfl, h4i',
-        Nat.mod_eq_of_lt (Nat.lt_trans h0lt hps_lt64)]
-    have hp0 : prob + (6 + 4 * i) * 4 =
-        prob + BitVec.ofNat 64 (4 * (6 + 4 * i.toNat)) := by
-      rw [addr_mul4_eq, h64i]
-    have hp2 : prob + (6 + 4 * i + 2) * 4 =
-        prob + BitVec.ofNat 64 (4 * (6 + 4 * i.toNat + 2)) := by
-      rw [addr_mul4_eq]
-      congr 1; refine congrArg (fun x => BitVec.ofNat 64 (4 * x)) ?_
-      rw [BitVec.toNat_add, h64i, show (2 : BitVec 64).toNat = 2 from rfl,
-        Nat.mod_eq_of_lt (Nat.lt_trans h2lt hps_lt64)]
-    have hp3 : prob + (6 + 4 * i + 3) * 4 =
-        prob + BitVec.ofNat 64 (4 * (6 + 4 * i.toNat + 3)) := by
-      rw [addr_mul4_eq]
-      congr 1; refine congrArg (fun x => BitVec.ofNat 64 (4 * x)) ?_
-      rw [BitVec.toNat_add, h64i, show (3 : BitVec 64).toNat = 3 from rfl,
-        Nat.mod_eq_of_lt (Nat.lt_trans h4i60 hps_lt64)]
-    have hml_p : (array (t := i32) prob ps ⋆ (array (t := i32) work ws' ⋆ F)) ml :=
-      (by fperm hml)
-    refine load32_step h0lt hml_p hp0 ?_
-    refine wp_join_group (ts := [i64])
-      (fun (ec', ()) m' => ∃ ws1 : List (BitVec 32),
-        ws1.length = ws.length ∧ ec'.toNat ≤ 2 * n.toNat ∧
-        (∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32) ∧
-        (array (t := i32) prob ps ⋆ array (t := i32) work ws1 ⋆ F) m')
-      ?_ ?_
-    · rintro _ ⟨ec', ⟨⟩⟩ m' ⟨ws1, hwl1, hec1, hpres1, hm1⟩
-      dsimp only [Blocks.get_here]
-      wp_unfold
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (0#64, 0#64, ()) mem ⟨ws, rfl, Nat.zero_le _, Nat.zero_le _, fun _ _ => rfl, hm⟩)
+    (fun J (edgeCnt, i, ()) ml hi ih => ?_)
+  change BitVec 64 at edgeCnt i
+  rcases hi with ⟨ws', hwl, hile, hec, hpres, hml⟩
+  clear hm
+  fbranch hiLt hiGe
+  · have h4i0 : 6 + 4 * i.toNat < ps.length := lt_6_4_add_of_le hiLt hpslen 0 (by decide)
+    have h4i2 : 6 + 4 * i.toNat + 2 < ps.length := lt_6_4_add_of_le hiLt hpslen 2 (by decide)
+    have h4i3 : 6 + 4 * i.toNat + 3 < ps.length := lt_6_4_add_of_le hiLt hpslen 3 (by decide)
+    c0_hstraight
+    refine wp_load_array (t := i32) (i := 6 + 4 * i.toNat) i32_bytes_le_pow64
+      (addr_node0_mul4 prob i (Nat.lt_trans h4i0 hpslt)) h4i0 (by fperm hml) ?_
+    c0_hstraight
+    fjoin_tup (fun (ec : Tup Val [i64]) m' => ∃ ws1 : List (BitVec 32),
+      ws1.length = ws.length ∧ ec.1.toNat ≤ 2 * n.toNat ∧
+      (∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32) ∧
+      (array (t := i32) prob ps ⋆ array (t := i32) work ws1 ⋆ F) m')
+    · rintro ⟨ec', ⟨⟩⟩ m' ⟨ws1, hwl1, hec1, hpres1, hm1⟩
+      c0_hsteps
       exact ih (ec', i + 1, ()) m' (bv64_step_sub_lt hiLt hn60)
         ⟨ws1, hwl1, bv64_step_le hiLt hn60, hec1, hpres1, hm1⟩
-    · intro J_ec hJ_ec
-      wp_unfold
-      refine ⟨fun _ => ?_, fun _ => hJ_ec (edgeCnt, ()) ml ⟨ws', hwl, hec, hpres, hml⟩⟩
-      refine load32_step h2lt hml_p hp2 ?_
-      refine ⟨fun ec1 m1 => ∃ ws1 : List (BitVec 32),
-          ws1.length = ws.length ∧ ec1.1.toNat ≤ 2 * n.toNat ∧
-          (∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32) ∧
-          (array (t := i32) prob ps ⋆ array (t := i32) work ws1 ⋆ F) m1,
-        X, ?_, ?_, fun _ _ _ _ h => h⟩
-      · apply hPush
-        refine ⟨ws', array (t := i32) prob ps ⋆ F, (by fperm hml),
+    · intro ⟨J_ec, ⟨⟩⟩ hJ_ec
+      fbranch _htagGe1 _htag0
+      · c0_hstraight
+        refine wp_load_array (t := i32) (i := 6 + 4 * i.toNat + 2) i32_bytes_le_pow64
+          (addr_node_off_mul4 prob i 2 (by decide) (Nat.lt_trans h4i2 hpslt))
+          h4i2 (by fperm hml) ?_
+        c0_hstraight
+        apply wp_call_of_spec
+        apply hPush
+        refine ⟨ws', array (t := i32) prob ps ⋆ F, by fperm hml,
           hwl ▸ hwslen, hwl ▸ hwslt, hec, fun ec1 ws1 m1 hwl1 hec1 hpr1 hm1 => ?_⟩
-        exact ⟨ws1, hwl1.trans hwl, hec1, fun k hk => (hpr1 k hk).trans (hpres k hk),
-          (by fperm hm1)⟩
-      · rintro ⟨ec1, ⟨⟩⟩ m1 ⟨ws1, hwl1, hec1, hpres1, hm1⟩
-        wp_unfold
-        refine wp_join_group (ts := [i64])
-          (fun (ec', ()) m' => ∃ ws2 : List (BitVec 32),
-            ws2.length = ws.length ∧ ec'.toNat ≤ 2 * n.toNat ∧
-            (∀ k < n.toNat, ws2.getD k 0#32 = ws.getD k 0#32) ∧
-            (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m')
-          (fun _ ⟨ec', ⟨⟩⟩ m' h => hJ_ec (ec', ()) m' h) ?_
-        intro J2 hJ2
-        wp_unfold
-        refine ⟨fun _ => ?_, fun _ => hJ2 (ec1, ()) m1 ⟨ws1, hwl1, hec1, hpres1, hm1⟩⟩
-        have hm1_p : (array (t := i32) prob ps ⋆ (array (t := i32) work ws1 ⋆ F)) m1 :=
-          (by fperm hm1)
-        refine load32_step h4i60 hm1_p hp3 ?_
-        refine wp_join_group (ts := [i64])
-          (fun (ec', ()) m' => ∃ ws2 : List (BitVec 32),
-            ws2.length = ws.length ∧ ec'.toNat ≤ 2 * n.toNat ∧
-            (∀ k < n.toNat, ws2.getD k 0#32 = ws.getD k 0#32) ∧
-            (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m')
-          (fun _ ⟨ec', ⟨⟩⟩ m' h => hJ2 (ec', ()) m' h) ?_
-        intro J3 hJ3
-        wp_unfold
-        refine ⟨fun _ => ?_, fun _ => hJ3 (ec1, ()) m1 ⟨ws1, hwl1, hec1, hpres1, hm1⟩⟩
-        refine ⟨fun ec2 m2 => ∃ ws2 : List (BitVec 32),
-            ws2.length = ws.length ∧ ec2.1.toNat ≤ 2 * n.toNat ∧
-            (∀ k < n.toNat, ws2.getD k 0#32 = ws.getD k 0#32) ∧
-            (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m2,
-          X, ?_, ?_, fun _ _ _ _ h => h⟩
-        · apply hPush
-          refine ⟨ws1, array (t := i32) prob ps ⋆ F, (by fperm hm1),
-            hwl1 ▸ hwslen, hwl1 ▸ hwslt, hec1, fun ec2 ws2 m2 hwl2 hec2 hpr2 hm2 => ?_⟩
-          exact ⟨ws2, hwl2.trans hwl1, hec2, fun k hk => (hpr2 k hk).trans (hpres1 k hk),
-            (by fperm hm2)⟩
-        · rintro ⟨ec2, ⟨⟩⟩ m2 ⟨ws2, hwl2, hec2, hpres2, hm2⟩
-          wp_unfold
-          exact hJ3 (ec2, ()) m2 ⟨ws2, hwl2, hec2, hpres2, hm2⟩
+        clear hml
+        c0_hstraight
+        fjoin_tup (fun (ec : Tup Val [i64]) m' => ∃ ws2 : List (BitVec 32),
+          ws2.length = ws.length ∧ ec.1.toNat ≤ 2 * n.toNat ∧
+          (∀ k < n.toNat, ws2.getD k 0#32 = ws.getD k 0#32) ∧
+          (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m')
+        · rintro ⟨ec', ⟨⟩⟩ m' h; c0_hsteps; exact hJ_ec (ec', ()) m' h
+        · intro ⟨J2, ⟨⟩⟩ hJ2
+          have hpres1 : ∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32 :=
+            fun k hk => (hpr1 k hk).trans (hpres k hk)
+          have hwl1' : ws1.length = ws.length := hwl1.trans hwl
+          fbranch _htag2 _htagNe2
+          · c0_hstraight
+            refine wp_load_array (t := i32) (i := 6 + 4 * i.toNat + 3) i32_bytes_le_pow64
+              (addr_node_off_mul4 prob i 3 (by decide) (Nat.lt_trans h4i3 hpslt))
+              h4i3 (by fperm hm1) ?_
+            c0_hstraight
+            fjoin_tup (fun (ec : Tup Val [i64]) m' => ∃ ws2 : List (BitVec 32),
+              ws2.length = ws.length ∧ ec.1.toNat ≤ 2 * n.toNat ∧
+              (∀ k < n.toNat, ws2.getD k 0#32 = ws.getD k 0#32) ∧
+              (array (t := i32) prob ps ⋆ array (t := i32) work ws2 ⋆ F) m')
+            · rintro ⟨ec', ⟨⟩⟩ m' h; c0_hsteps; exact hJ2 (ec', ()) m' h
+            · intro ⟨J3, ⟨⟩⟩ hJ3
+              fbranch hT hF
+              · c0_hstraight
+                apply wp_call_of_spec
+                apply hPush
+                refine ⟨ws1, array (t := i32) prob ps ⋆ F, by fperm hm1,
+                  hwl1' ▸ hwslen, hwl1' ▸ hwslt, hec1,
+                  fun ec2 ws2 m2 hwl2 hec2 hpr2 hm2 => ?_⟩
+                c0_hsteps
+                exact hJ3 (ec2, ()) m2 ⟨ws2, hwl2.trans hwl1', hec2,
+                  fun k hk => (hpr2 k hk).trans (hpres1 k hk), by fperm hm2⟩
+              · c0_hsteps
+                exact hJ3 (ec1, ()) m1 ⟨ws1, hwl1', hec1, hpres1, by fperm hm1⟩
+          · c0_hsteps
+            exact hJ2 (ec1, ()) m1 ⟨ws1, hwl1', hec1, hpres1, by fperm hm1⟩
+      · c0_hsteps; exact hJ_ec (edgeCnt, ()) ml ⟨ws', hwl, hec, hpres, hml⟩
+  · c0_hsteps; exact hQ ws' ml hwl hpres hml
 
 /-- `cc_find` satisfies `findSpec`. -/
 public theorem cc_find_wp (Γ : Env) :
     ∀ xs m Q X, findSpec xs m Q X → Func.wp Γ cc_find_body xs m Q X := by
   rintro ⟨parent, x, n, ⟨⟩⟩ mem Q X ⟨ws, R, F, hm, hR, hnle, hwslt, hxlt, huf, hQ⟩
+  change BitVec 64 at parent x n
   have hn60 : n.toNat < 2 ^ 60 := Nat.lt_of_le_of_lt hnle hwslt
   unfold Func.wp cc_find_body
-  wp_unfold
+  c0_hstraight
   refine wp_loop_inv (ts := [i64, i64])
     (fun (cur, steps, ()) ml => ∃ ws' : List (BitVec 32),
       ws'.length = ws.length ∧
       (∀ k, n.toNat ≤ k → ws'.getD k 0#32 = ws.getD k 0#32) ∧
       cur.toNat < n.toNat ∧ steps.toNat ≤ n.toNat ∧
-      R x.toNat cur.toNat ∧
-      SoundUFRel R n.toNat ws' ∧
+      R x.toNat cur.toNat ∧ SoundUFRel R n.toNat ws' ∧
       (array (t := i32) parent ws' ⋆ F) ml)
     (fun (_, steps, ()) _ => n.toNat - steps.toNat)
-    (fun J hJ => ?_) (fun J (cur, steps, ()) ml hi ih => ?_)
-  · wp_unfold
-    exact hJ (x, 0#64, ()) mem ⟨ws, rfl, fun _ _ => rfl, hxlt, Nat.zero_le _, hR.1 _, huf, hm⟩
-  · rcases hi with ⟨ws', hwl, hpres, hcur, hst, hRx, huf', hml⟩
-    have hcur_len : cur.toNat < ws'.length :=
-      Nat.lt_of_lt_of_le hcur (hwl.symm ▸ huf'.1)
-    have hp_prop := huf'.2 cur.toNat hcur
-    have hp_lt : (ws'.getD cur.toNat 0#32).toNat < n.toNat := hp_prop.1
-    have hp_len : (ws'.getD cur.toNat 0#32).toNat < ws'.length :=
-      Nat.lt_of_lt_of_le hp_lt (hwl.symm ▸ huf'.1)
-    have ha_cur : parent + cur * 4 = parent + BitVec.ofNat 64 (4 * cur.toNat) :=
-      addr_mul4_eq parent cur
-    dsimp only [Blocks.get_here]
-    wp_unfold
-    refine ⟨fun hstLtB => ?_, fun _ => hQ cur ws' ml hwl hpres hcur hRx huf' hml⟩
-    have hstLt : steps.toNat < n.toNat := lt_of_ult_true hstLtB
-    refine load32_step hcur_len hml ha_cur ?_
-    rw [← getD0_eq_getElem ws' cur.toNat hcur_len]
-    refine ⟨fun _ => hQ cur ws' ml hwl hpres hcur hRx huf' hml, fun _ => ?_⟩
-    refine ⟨fun hge => hQ cur ws' ml hwl hpres hcur hRx huf' hml, fun _ => ?_⟩
-    have ha_p : parent + BitVec.setWidth 64 (ws'.getD cur.toNat 0#32) * 4 =
-        parent + BitVec.ofNat 64 (4 * (ws'.getD cur.toNat 0#32).toNat) := by
-      rw [addr_mul4_eq, setWidth64_toNat_32]
-    refine load32_step hp_len hml ha_p ?_
-    rw [← getD0_eq_getElem ws' _ hp_len]
-    have hgp_prop := huf'.2 (ws'.getD cur.toNat 0#32).toNat hp_lt
-    refine ⟨fun hgpGeB => by
-        have hgpGe := le_of_ule_true hgpGeB
-        rw [setWidth64_toNat_32] at hgpGe
-        exact absurd hgp_prop.1 (Nat.not_lt_of_ge hgpGe),
-      fun _ => ?_⟩
+    (fun J hJ => by
+      c0_hsteps
+      exact hJ (x, 0#64, ()) mem ⟨ws, rfl, fun _ _ => rfl, hxlt, Nat.zero_le _, hR.1 _, huf, hm⟩)
+    (fun J (cur, steps, ()) ml hi ih => ?_)
+  change BitVec 64 at cur steps
+  rcases hi with ⟨ws', hwl, hpres, hcur, hst, hRx, huf', hml⟩
+  clear hm
+  have hwslt' : ws'.length < 2 ^ 60 := hwl ▸ hwslt
+  have hcur_len : cur.toNat < ws'.length := Nat.lt_of_lt_of_le hcur (hwl.symm ▸ huf'.1)
+  have hp_prop := huf'.2 cur.toNat hcur
+  have hp_lt : (ws'[cur.toNat]'hcur_len).toNat < n.toNat := by
+    rw [← getD0_eq_getElem ws' cur.toNat hcur_len]; exact hp_prop.1
+  have hp_len : (ws'[cur.toNat]'hcur_len).toNat < ws'.length :=
+    Nat.lt_of_lt_of_le hp_lt (hwl.symm ▸ huf'.1)
+  have hgp_prop : (ws'[(ws'[cur.toNat]'hcur_len).toNat]'hp_len).toNat < n.toNat ∧
+      R (ws'.getD cur.toNat 0#32).toNat (ws'.getD (ws'.getD cur.toNat 0#32).toNat 0#32).toNat := by
+    have h := huf'.2 (ws'.getD cur.toNat 0#32).toNat hp_prop.1
+    refine ⟨?_, h.2⟩
+    simpa only [getD0_eq_getElem ws' cur.toNat hcur_len, getD0_eq_getElem ws' _ hp_len] using h.1
+  fbranch hstLt _hstGe
+  · c0_hstraight
+    refine wp_load_array (t := i32) (i := cur.toNat) i32_bytes_le_pow64
+      (Common.addr_mul4 parent cur) hcur_len hml ?_
+    fbranch _hpEq _hpNe
+    · c0_hsteps; exact hQ cur ws' ml hwl hpres hcur hRx huf' hml
+    fbranch hpGeN _hpLtN
+    · exfalso; rw [setWidth64_toNat_32] at hpGeN; exact Nat.not_lt_of_ge hpGeN hp_lt
+    have hp_sw : (BitVec.setWidth 64 (ws'[cur.toNat]'hcur_len)).toNat =
+        (ws'[cur.toNat]'hcur_len).toNat := setWidth64_toNat_32 _
+    c0_hstraight
+    refine wp_load_array (t := i32) (i := (ws'[cur.toNat]'hcur_len).toNat) i32_bytes_le_pow64
+      (by
+        dsimp only [Arg.val]
+        show parent + BitVec.setWidth 64 (ws'[cur.toNat]'hcur_len) * 4#64 = _
+        rw [Common.addr_mul4, hp_sw]; rfl) hp_len hml ?_
+    fbranch hgpGeN _hgpLtN
+    · exfalso; rw [setWidth64_toNat_32] at hgpGeN; exact Nat.not_lt_of_ge hgpGeN hgp_prop.1
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := cur.toNat) i32_bytes_le_pow64
+      (Common.addr_mul4 parent cur) hcur_len hml fun m1 hm1 => ?_
+    dsimp only [Arg.val] at hm1
+    c0_hsteps
     let gp := ws'.getD (ws'.getD cur.toNat 0#32).toNat 0#32
-    rw [show BitVec.setWidth 32 (BitVec.setWidth 64 gp) = gp from bv64_setWidth32_roundtrip gp]
-    refine store32_step gp hcur_len hml ha_cur fun hm1 => ?_
+    have hgp_lt : gp.toNat < n.toNat := (huf'.2 _ hp_prop.1).1
+    have hgp_eq :
+        BitVec.setWidth 32 (BitVec.setWidth 64 (ws'[(ws'[cur.toNat]'hcur_len).toNat]'hp_len)) =
+          gp := by
+      dsimp only [gp]
+      simp only [getD0_eq_getElem ws' cur.toNat hcur_len, getD0_eq_getElem ws' _ hp_len,
+        bv64_setWidth32_roundtrip]
     have hRcur_gp : R cur.toNat gp.toNat := hR.2.2 _ _ _ hp_prop.2 hgp_prop.2
     have hR_x_gp : R x.toNat gp.toNat := hR.2.2 _ _ _ hRx hRcur_gp
-    refine ih (BitVec.setWidth 64 gp, steps + 1, ()) _ (bv64_step_sub_lt hstLt hn60)
-      ⟨ws'.set cur.toNat gp, by rw [List.length_set, hwl], ?_, ?_, bv64_step_le hstLt hn60,
-        ?_, soundUF_set_bv hR huf' hcur hgp_prop.1 hRcur_gp, hm1⟩
+    rw [hgp_eq] at hm1
+    refine ih (BitVec.setWidth 64 (ws'[(ws'[cur.toNat]'hcur_len).toNat]'hp_len), steps + 1, ()) m1
+      (bv64_step_sub_lt hstLt hn60)
+      ⟨ws'.set cur.toNat gp, by rw [List.length_set, hwl], ?_, ?_,
+        bv64_step_le hstLt hn60, ?_,
+        soundUF_set_bv hR huf' hcur hgp_lt hRcur_gp, hm1⟩
     · intro k hk
       rw [getD0_set_ne _ _ _ _ (Nat.ne_of_gt (Nat.lt_of_lt_of_le hcur hk))]
       exact hpres k hk
-    · rw [setWidth64_toNat_32]; exact hgp_prop.1
-    · rw [setWidth64_toNat_32]; exact hR_x_gp
+    · simpa only [setWidth64_toNat_32] using hgp_prop.1
+    · simpa only [setWidth64_toNat_32, gp, getD0_eq_getElem ws' cur.toNat hcur_len,
+        getD0_eq_getElem ws' _ hp_len] using hR_x_gp
+  · c0_hsteps; exact hQ cur ws' ml hwl hpres hcur hRx huf' hml
 
 /-- `cc_merge` satisfies `mergeSpec`. -/
 public theorem cc_merge_wp (Γ : Env)
@@ -561,198 +529,202 @@ public theorem cc_merge_wp (Γ : Env)
     ∀ xs m Q X, mergeSpec xs m Q X → Func.wp Γ cc_merge_body xs m Q X := by
   rintro ⟨work, n, u, v, wlTail, ⟨⟩⟩ mem Q X
     ⟨ws, R, F, hm, hR, hn1, hn32, hw4, hwlt, hu, hv, hwl, hRuv, huf, hQ⟩
-  have hn60 : n.toNat < 2 ^ 60 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_left n.toNat (by decide : 0 < 4)) hw4)
-      hwlt
-  have hw1_le : n.toNat ≤ ws.length :=
-    Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 4)) hw4
+  change BitVec 64 at work n u v wlTail
+  have hn60 : n.toNat < 2 ^ 60 := by omega
+  have hw1_le : n.toNat ≤ ws.length := by omega
   unfold Func.wp cc_merge_body
-  wp_unfold
-  refine ⟨fun ru m1 => ∃ ws1 : List (BitVec 32),
-      ws1.length = ws.length ∧ ru.1.toNat < n.toNat ∧ R u.toNat ru.1.toNat ∧
-      SoundUFRel R n.toNat ws1 ∧ (array (t := i32) work ws1 ⋆ F) m1,
-    X, ?_, ?_, fun _ _ _ _ h => h⟩
-  · exact hFind _ mem _ X ⟨ws, R, F, hm, hR, hw1_le, hwlt, hu, huf,
-      fun ru ws1 m1 hwl1 _ hru hRru huf1 hm1 => ⟨ws1, hwl1, hru, hRru, huf1, hm1⟩⟩
-  · rintro ⟨ru, ⟨⟩⟩ m1 ⟨ws1, hwl1, hru, hRru, huf1, hm1⟩
-    wp_unfold
-    refine ⟨fun rv m2 => ∃ ws2 : List (BitVec 32),
-        ws2.length = ws.length ∧ rv.1.toNat < n.toNat ∧ R v.toNat rv.1.toNat ∧
-        SoundUFRel R n.toNat ws2 ∧ (array (t := i32) work ws2 ⋆ F) m2,
-      X, ?_, ?_, fun _ _ _ _ h => h⟩
-    · exact hFind _ m1 _ X ⟨ws1, R, F, hm1, hR, hwl1 ▸ hw1_le, hwl1 ▸ hwlt, hv, huf1,
-        fun rv ws2 m2 hwl2 _ hrv hRrv huf2 hm2 => ⟨ws2, hwl2.trans hwl1, hrv, hRrv, huf2, hm2⟩⟩
-    · rintro ⟨rv, ⟨⟩⟩ m2 ⟨ws2, hwl2, hrv, hRrv, huf2, hm2⟩
-      have hRru_rv : R ru.toNat rv.toNat :=
-        hR.2.2 _ _ _ (hR.2.1 _ _ hRru) (hR.2.2 _ _ _ hRuv hRrv)
-      have hRrv_ru : R rv.toNat ru.toNat := hR.2.1 _ _ hRru_rv
-      have hw2_4 : 4 * n.toNat ≤ ws2.length := hwl2 ▸ hw4
-      have hw2_lt : ws2.length < 2 ^ 60 := hwl2 ▸ hwlt
-      have hStep : ∀ (ch pr : BitVec 64) (szVal : BitVec 32)
-          (hch : ch.toNat < n.toNat) (hpr : pr.toNat < n.toNat) (hRcp : R ch.toNat pr.toNat),
-          let m_ch := ch.toNat
-          let m_np := n.toNat + pr.toNat
-          m_ch < ws2.length ∧ m_np < ws2.length ∧
-          work + ch * 4 = work + BitVec.ofNat 64 (4 * m_ch) ∧
-          work + (n + pr) * 4 = work + BitVec.ofNat 64 (4 * m_np) ∧
-          SoundUFRel R n.toNat ((ws2.set m_ch (BitVec.setWidth 32 pr)).set m_np szVal) := by
-        intro ch pr szVal hch hpr hRcp
-        have hch_l : ch.toNat < ws2.length :=
-          Nat.lt_of_lt_of_le hch (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 4)) hw2_4)
-        have hnp_l : n.toNat + pr.toNat < ws2.length :=
-          Nat.lt_of_lt_of_le (one_mul_add_lt_mul (by decide) hpr) hw2_4
-        refine ⟨hch_l, hnp_l, addr_mul4_eq work ch,
-          addr_mul4_add work n pr (Nat.lt_trans hnp_l hw2_lt),
-          soundUF_set_ge (soundUF_set_bv hR huf2 hch
-            (bv64_setWidth32_toNat pr (Nat.lt_trans hpr hn32) ▸ hpr)
-            (bv64_setWidth32_toNat pr (Nat.lt_trans hpr hn32) ▸ hRcp)) (Nat.le_add_right _ _)⟩
-      have hTail : ∀ (ch pr : BitVec 64) (szVal wlVal : BitVec 32)
-          (hch : ch.toNat < n.toNat) (hpr : pr.toNat < n.toNat) (hRcp : R ch.toNat pr.toNat)
-          (hwl_lt : wlTail.toNat < n.toNat),
-          3 * n.toNat + wlTail.toNat < ws2.length ∧
-          work + (3 * n + wlTail) * 4 =
-            work + BitVec.ofNat 64 (4 * (3 * n.toNat + wlTail.toNat)) ∧
-          SoundUFRel R n.toNat
-            (((ws2.set ch.toNat (BitVec.setWidth 32 pr)).set
-              (n.toNat + pr.toNat) szVal).set (3 * n.toNat + wlTail.toNat) wlVal) := by
-        intro ch pr szVal wlVal hch hpr hRcp hwl_lt
-        have h3w_l : 3 * n.toNat + wlTail.toNat < ws2.length :=
-          Nat.lt_of_lt_of_le (mul_add_lt_mul (c := 3) (d := 4) (by decide) hwl_lt) hw2_4
-        refine ⟨h3w_l, addr_mul4_c_add work 3 n wlTail (by decide) (fit_mul_lt_2p60 h3w_l hw2_lt),
-          soundUF_set_ge (hStep ch pr szVal hch hpr hRcp).2.2.2.2
-            (Nat.le_trans (Nat.le_mul_of_pos_left _ (by decide : 0 < 3)) (Nat.le_add_right _ _))⟩
-      have hnu_lt : n.toNat + ru.toNat < ws2.length := (hStep rv ru 0#32 hrv hru hRrv_ru).2.1
-      have hnv_lt : n.toNat + rv.toNat < ws2.length := (hStep ru rv 0#32 hru hrv hRru_rv).2.1
-      have hanu : work + (n + ru) * 4 = work + BitVec.ofNat 64 (4 * (n.toNat + ru.toNat)) :=
-        (hStep rv ru 0#32 hrv hru hRrv_ru).2.2.2.1
-      have hanv : work + (n + rv) * 4 = work + BitVec.ofNat 64 (4 * (n.toNat + rv.toNat)) :=
-        (hStep ru rv 0#32 hru hrv hRru_rv).2.2.2.1
-      wp_unfold
-      refine ⟨fun _ => hQ wlTail ws2 m2 hwl2 hwl huf2 hm2, fun _ => ?_⟩
-      refine load32_step hnu_lt hm2 hanu ?_
-      refine load32_step hnv_lt hm2 hanv ?_
-      refine wp_join_group (ts := [i64, i64, i32, i32])
-        (fun (ch, pr, su', sv', ()) mJ => mJ = m2 ∧
-          ch.toNat < n.toNat ∧ pr.toNat < n.toNat ∧ R ch.toNat pr.toNat)
-        ?_ ?_
-      · rintro _ ⟨ch, pr, su', sv', ⟨⟩⟩ mJ ⟨rfl, hch, hpr, hRcp⟩
-        dsimp only [Blocks.get_here]
-        wp_unfold
-        have hs := hStep ch pr (su' + sv') hch hpr hRcp
-        refine store32_step (BitVec.setWidth 32 pr) hs.1 hm2 hs.2.2.1 fun hm3 => ?_
-        refine store32_step (su' + sv') (by rw [List.length_set]; exact hs.2.1) hm3 hs.2.2.2.1
-          fun hm4 => ?_
-        refine wp_join_group (ts := [i64])
-          (fun (wl', ()) m' => ∃ ws3 : List (BitVec 32),
-            ws3.length = ws.length ∧ wl'.toNat ≤ n.toNat ∧
-            SoundUFRel R n.toNat ws3 ∧ (array (t := i32) work ws3 ⋆ F) m')
-          ?_ ?_
-        · rintro _ ⟨wl', ⟨⟩⟩ m' ⟨ws3, hwl3, hwl'_le, huf3, hm3'⟩
-          dsimp only [Blocks.get_here]
-          exact hQ wl' ws3 m' hwl3 hwl'_le huf3 hm3'
-        · intro J_wl hJ_wl
-          wp_unfold
-          refine ⟨fun hwl_ltB => ?_, fun _ => hJ_wl (wlTail, ()) _
-            ⟨_, by rw [len_set2, hwl2], hwl, hs.2.2.2.2, hm4⟩⟩
-          have hwl_lt : wlTail.toNat < n.toNat := lt_of_ult_true hwl_ltB
-          have ht := hTail ch pr (su' + sv') (BitVec.setWidth 32 ch) hch hpr hRcp hwl_lt
-          refine store32_step (BitVec.setWidth 32 ch) (by rw [len_set2]; exact ht.1) hm4 ht.2.1
-            fun hm5 => ?_
-          exact hJ_wl (wlTail + 1#64, ()) _
-            ⟨_, by rw [len_set3, hwl2], bv64_step_le hwl_lt hn60, ht.2.2, hm5⟩
-      · intro J_swap hJ_swap
-        wp_unfold
-        refine ⟨fun _ => hJ_swap (rv, ru, _, _, ()) m2 ⟨rfl, hrv, hru, hRrv_ru⟩,
-          fun _ => hJ_swap (ru, rv, _, _, ()) m2 ⟨rfl, hru, hrv, hRru_rv⟩⟩
+  c0_hstraight
+  apply wp_call_of_spec
+  apply hFind
+  dsimp only [findSpec, vals, Tup.map, Arg.val]
+  refine ⟨ws, R, F, hm, hR, hw1_le, hwlt, hu, huf,
+    fun ru ws1 m1 hwl1 _ hru hRru huf1 hm1 => ?_⟩
+  clear hm
+  c0_hstraight
+  apply wp_call_of_spec
+  apply hFind
+  dsimp only [findSpec, vals, Tup.map, Arg.val]
+  refine ⟨ws1, R, F, hm1, hR, hwl1 ▸ hw1_le, hwl1 ▸ hwlt, hv, huf1,
+    fun rv ws2 m2 hwl2' _ hrv hRrv huf2 hm2 => ?_⟩
+  clear hm1
+  have hwl2 : ws2.length = ws.length := hwl2'.trans hwl1
+  have hRru_rv : R ru.toNat rv.toNat := hR.2.2 _ _ _ (hR.2.1 _ _ hRru) (hR.2.2 _ _ _ hRuv hRrv)
+  have hRrv_ru : R rv.toNat ru.toNat := hR.2.1 _ _ hRru_rv
+  have hw2_4 : 4 * n.toNat ≤ ws2.length := hwl2 ▸ hw4
+  have hw2_lt : ws2.length < 2 ^ 60 := hwl2 ▸ hwlt
+  have hnu_lt : n.toNat + ru.toNat < ws2.length := by omega
+  have hnv_lt : n.toNat + rv.toNat < ws2.length := by omega
+  fbranch _hruEq _hruNe
+  · c0_hsteps; exact hQ wlTail ws2 m2 hwl2 hwl huf2 hm2
+  c0_hstraight
+  refine wp_load_array (t := i32) (i := n.toNat + ru.toNat) i32_bytes_le_pow64
+    (Common.addr_add_mul4 work n ru (Nat.lt_trans hnu_lt hw2_lt)) hnu_lt hm2 ?_
+  c0_hstraight
+  refine wp_load_array (t := i32) (i := n.toNat + rv.toNat) i32_bytes_le_pow64
+    (Common.addr_add_mul4 work n rv (Nat.lt_trans hnv_lt hw2_lt)) hnv_lt hm2 ?_
+  c0_hstraight
+  fjoin_tup (fun (st : Tup Val [i64, i64, i32, i32]) mJ => mJ = m2 ∧
+    st.1.toNat < n.toNat ∧ st.2.1.toNat < n.toNat ∧ R st.1.toNat st.2.1.toNat)
+  · rintro ⟨ch, pr, su', sv', ⟨⟩⟩ mJ ⟨hmJ, hch, hpr, hRcp⟩; subst mJ
+    change BitVec 64 at ch pr
+    change BitVec 32 at su' sv'
+    dsimp only at hch hpr hRcp
+    have hch_lt : ch.toNat < ws2.length := Nat.lt_of_lt_of_le hch (by omega)
+    have hnpr_lt : n.toNat + pr.toNat < ws2.length := by omega
+    have huf_step : SoundUFRel R n.toNat
+        ((ws2.set ch.toNat (BitVec.setWidth 32 pr)).set (n.toNat + pr.toNat) (su' + sv')) :=
+      soundUF_set_ge (soundUF_set_bv hR huf2 hch
+        (bv64_setWidth32_toNat pr (Nat.lt_trans hpr hn32) ▸ hpr)
+        (bv64_setWidth32_toNat pr (Nat.lt_trans hpr hn32) ▸ hRcp)) (Nat.le_add_right _ _)
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := ch.toNat) i32_bytes_le_pow64
+      (Common.addr_mul4 work ch) hch_lt hm2 fun m3 hm3 => ?_
+    dsimp only [Arg.val] at hm3
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := n.toNat + pr.toNat) i32_bytes_le_pow64
+      (Common.addr_add_mul4 work n pr (Nat.lt_trans hnpr_lt hw2_lt))
+      (by rw [List.length_set]; exact hnpr_lt) hm3 fun m4 hm4 => ?_
+    dsimp only [Arg.val] at hm4
+    c0_hstraight
+    fjoin_tup (fun (wl : Tup Val [i64]) m' => ∃ ws3 : List (BitVec 32),
+      ws3.length = ws.length ∧ wl.1.toNat ≤ n.toNat ∧
+      SoundUFRel R n.toNat ws3 ∧ (array (t := i32) work ws3 ⋆ F) m')
+    · rintro ⟨wl', ⟨⟩⟩ m' ⟨ws3, hwl3, hwl'_le, huf3, hm3'⟩
+      c0_hsteps; exact hQ wl' ws3 m' hwl3 hwl'_le huf3 hm3'
+    · intro ⟨J_wl, ⟨⟩⟩ hJ_wl
+      fbranch hwl_lt _hwl_ge
+      · have h3wl : 3 * n.toNat + wlTail.toNat < ws2.length := by omega
+        c0_hstraight
+        refine wp_store_array (t := i32) (i := 3 * n.toNat + wlTail.toNat) i32_bytes_le_pow64
+          (addr_cn_add_mul4 work 3 n wlTail (by decide) (Nat.lt_trans h3wl hw2_lt))
+          (by simp only [List.length_set]; exact h3wl) hm4 fun m5 hm5 => ?_
+        dsimp only [Arg.val] at hm5
+        c0_hsteps
+        exact hJ_wl (wlTail + 1, ()) m5 ⟨_, by simp only [List.length_set, hwl2],
+          bv64_step_le hwl_lt hn60, soundUF_set_ge huf_step (by omega), hm5⟩
+      · c0_hsteps
+        exact hJ_wl (wlTail, ()) m4 ⟨_, by simp only [List.length_set, hwl2], hwl, huf_step, hm4⟩
+  · intro ⟨J_swap, ⟨⟩⟩ hJ_swap
+    fbranch _hsuGt _hsuLe
+    · c0_hsteps; exact hJ_swap _ m2 ⟨rfl, hrv, hru, hRrv_ru⟩
+    · c0_hsteps; exact hJ_swap _ m2 ⟨rfl, hru, hrv, hRru_rv⟩
 
 /-- `cc_sig_unlink` satisfies `sigUnlinkSpec`. -/
 public theorem cc_sig_unlink_wp (Γ : Env) :
     ∀ xs m Q X, sigUnlinkSpec xs m Q X → Func.wp Γ cc_sig_unlink_body xs m Q X := by
   rintro ⟨work, n, cap, u, ⟨⟩⟩ mem Q X ⟨ws, F, hm, hn1, hcap1, hfit, hwlt, hu, hQ⟩
-  have hn60 : n.toNat < 2 ^ 60 :=
-    Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_mul_of_pos_left n.toNat (by decide : 0 < 10))
-      (Nat.le_trans (Nat.le_add_right _ cap.toNat) hfit)) hwlt
-  have h4lt : 4 * n.toNat + u.toNat < ws.length := mul_add_lt_fit (c := 4) (by decide) hu hfit
-  have h5lt : 5 * n.toNat + u.toNat < ws.length := mul_add_lt_fit (c := 5) (by decide) hu hfit
-  have ha4 : work + (4 * n + u) * 4 = work + BitVec.ofNat 64 (4 * (4 * n.toNat + u.toNat)) :=
-    addr_mul4_c_add work 4 n u (by decide) (fit_mul_lt_2p60 h4lt hwlt)
-  have ha5 : work + (5 * n + u) * 4 = work + BitVec.ofNat 64 (4 * (5 * n.toNat + u.toNat)) :=
-    addr_mul4_c_add work 5 n u (by decide) (fit_mul_lt_2p60 h5lt hwlt)
+  change BitVec 64 at work n cap u
+  have hn60 : n.toNat < 2 ^ 60 := by omega
   unfold Func.wp cc_sig_unlink_body
-  wp_unfold
-  refine load32_step h4lt hm ha4 ?_
-  refine ⟨fun _ => hQ ws mem rfl (fun _ _ => rfl) hm, fun hbLtB => ?_⟩
-  let b := BitVec.setWidth 64 ws[4 * n.toNat + u.toNat]
-  have hb_cap : b.toNat < cap.toNat := lt_of_ule_false hbLtB
-  have h10b_lt : 10 * n.toNat + b.toNat < ws.length := ten_mul_add_lt_fit hb_cap hfit
-  have ha10b : work + (10 * n + b) * 4 =
-      work + BitVec.ofNat 64 (4 * (10 * n.toNat + b.toNat)) :=
-    addr_mul4_c_add work 10 n b (by decide) (fit_mul_lt_2p60 h10b_lt hwlt)
-  refine store32_step 4294967295#32 h4lt hm ha4 fun hm0 => ?_
+  have h4u : 4 * n.toNat + u.toNat < ws.length := mul_add_lt_fit (c := 4) (by decide) hu hfit
+  have h5u : 5 * n.toNat + u.toNat < ws.length := mul_add_lt_fit (c := 5) (by decide) hu hfit
+  c0_hstraight
+  refine wp_load_array (t := i32) (i := 4 * n.toNat + u.toNat) i32_bytes_le_pow64
+    (addr_cn_add_mul4 work 4 n u (by decide) (Nat.lt_trans h4u hwlt)) h4u hm ?_
+  fbranch _hbGe hbLt
+  · c0_hsteps; exact hQ ws mem rfl (fun _ _ => rfl) hm
+  let b := BitVec.setWidth 64 (ws[4 * n.toNat + u.toNat]'h4u)
+  have hb_lt : b.toNat < cap.toNat := hbLt
+  have h10b : 10 * n.toNat + b.toNat < ws.length := ten_mul_add_lt_fit hb_lt hfit
+  c0_hstraight
+  refine wp_store_array (t := i32) (i := 4 * n.toNat + u.toNat) i32_bytes_le_pow64
+    (addr_cn_add_mul4 work 4 n u (by decide) (Nat.lt_trans h4u hwlt)) h4u hm fun m0 hm0 => ?_
+  dsimp only [Arg.val] at hm0
   let ws0 := ws.set (4 * n.toNat + u.toNat) 4294967295#32
   have hws0L : ws0.length = ws.length := List.length_set
   have hws0Pres : ∀ k < n.toNat, ws0.getD k 0#32 = ws.getD k 0#32 := fun k hk =>
     getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 4) (by decide) hk).symm
-  refine load32_step (hws0L ▸ h10b_lt) hm0 ha10b ?_
-  refine ⟨fun _ => ?_, fun _ => ?_⟩
-  · refine load32_step (hws0L ▸ h5lt) hm0 ha5 ?_
-    refine store32_step ws0[5 * n.toNat + u.toNat] (hws0L ▸ h10b_lt) hm0 ha10b fun hm1 => ?_
-    refine store32_step 4294967295#32 (by rw [List.length_set, hws0L]; exact h5lt) hm1 ha5
-      fun hm2 => ?_
-    refine hQ _ _ (by rw [len_set2, hws0L]) ?_ hm2
+  c0_hstraight
+  refine wp_load_array (t := i32) (i := 10 * n.toNat + b.toNat) i32_bytes_le_pow64
+    (addr_cn_add_mul4 work 10 n b (by decide) (Nat.lt_trans h10b hwlt))
+    (hws0L ▸ h10b) hm0 ?_
+  fbranch _hcurEq _hcurNe
+  · c0_hstraight
+    refine wp_load_array (t := i32) (i := 5 * n.toNat + u.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 5 n u (by decide) (Nat.lt_trans h5u hwlt))
+      (hws0L ▸ h5u) hm0 ?_
+    refine wp_store_array (t := i32) (i := 10 * n.toNat + b.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 10 n b (by decide) (Nat.lt_trans h10b hwlt))
+      (hws0L ▸ h10b) hm0 fun m1 hm1 => ?_
+    dsimp only [Arg.val] at hm1
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := 5 * n.toNat + u.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 5 n u (by decide) (Nat.lt_trans h5u hwlt))
+      (by simp only [List.length_set]; exact hws0L ▸ h5u) hm1 fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    c0_hsteps
+    refine hQ _ m2 (by simp only [List.length_set]) ?_ hm2
     intro k hk
     rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm,
-      getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 10) (by decide) hk).symm]
-    exact hws0Pres k hk
-  · refine wp_loop_inv (ts := [i64, i64])
-      (fun (cur, steps, ()) ml => ∃ ws' : List (BitVec 32),
-        ws'.length = ws.length ∧ steps.toNat ≤ n.toNat ∧
-        (∀ k < n.toNat, ws'.getD k 0#32 = ws.getD k 0#32) ∧
-        (array (t := i32) work ws' ⋆ F) ml)
-      (fun (_, steps, ()) _ => n.toNat - steps.toNat)
-      (fun J hJ => ?_) (fun J (cur, steps, ()) ml hi ih => ?_)
-    · wp_unfold
-      exact hJ (BitVec.setWidth 64 ws0[10 * n.toNat + b.toNat], 0#64, ()) _
-        ⟨ws0, hws0L, Nat.zero_le _, hws0Pres, hm0⟩
-    · rcases hi with ⟨ws', hwl, hst, hpres, hml⟩
-      dsimp only [Blocks.get_here]
-      refine wp_join_group (ts := [])
-        (fun _ m' => ∃ ws1 : List (BitVec 32), ws1.length = ws.length ∧
-          (∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32) ∧
-          (array (t := i32) work ws1 ⋆ F) m')
-        ?_ ?_
-      · rintro _ ⟨⟩ m1 ⟨ws1, hwl1, hpres1, hm1⟩
-        dsimp only [Blocks.get_here]
-        wp_unfold
-        refine store32_step 4294967295#32 (hwl1 ▸ h5lt) hm1 ha5 fun hm2 => ?_
-        refine hQ _ _ (by rw [List.length_set, hwl1]) ?_ hm2
-        intro k hk
-        rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm]
-        exact hpres1 k hk
-      · intro J1 hJ1
-        wp_unfold
-        refine ⟨fun hcurLtB => ⟨fun hstLtB => ?_, fun _ => hJ1 () ml ⟨ws', hwl, hpres, hml⟩⟩,
-          fun _ => hJ1 () ml ⟨ws', hwl, hpres, hml⟩⟩
-        have hcurLt : cur.toNat < n.toNat := lt_of_ult_true hcurLtB
-        have hstLt : steps.toNat < n.toNat := lt_of_ult_true hstLtB
-        have h5c_lt : 5 * n.toNat + cur.toNat < ws'.length :=
-          hwl.symm ▸ mul_add_lt_fit (c := 5) (by decide) hcurLt hfit
-        have ha5c : work + (5 * n + cur) * 4 =
-            work + BitVec.ofNat 64 (4 * (5 * n.toNat + cur.toNat)) :=
-          addr_mul4_c_add work 5 n cur (by decide) (fit_mul_lt_2p60 (hwl ▸ h5c_lt) hwlt)
-        refine load32_step h5c_lt hml ha5c ?_
-        refine ⟨fun _ => ?_, fun _ => ih (BitVec.setWidth 64 ws'[5 * n.toNat + cur.toNat],
-          steps + 1, ()) ml (bv64_step_sub_lt hstLt hn60)
-          ⟨ws', hwl, bv64_step_le hstLt hn60, hpres, hml⟩⟩
-        refine load32_step (hwl.symm ▸ h5lt) hml ha5 ?_
-        refine store32_step (ws'[5 * n.toNat + u.toNat]'(hwl.symm ▸ h5lt)) h5c_lt hml ha5c
-          fun hm1 => ?_
-        refine store32_step 4294967295#32 (by rw [List.length_set, hwl]; exact h5lt) hm1 ha5
-          fun hm2 => ?_
-        refine hQ _ _ (by rw [len_set2, hwl]) ?_ hm2
-        intro k hk
-        rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm,
-          getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm]
-        exact hpres k hk
+      getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 10) (by decide) hk).symm,
+      getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 4) (by decide) hk).symm]
+  c0_hstraight
+  refine wp_loop_inv (ts := [i64, i64])
+    (fun (cur, steps, ()) ml => ∃ ws' : List (BitVec 32),
+      ws'.length = ws.length ∧ steps.toNat ≤ n.toNat ∧
+      (∀ k < n.toNat, ws'.getD k 0#32 = ws.getD k 0#32) ∧
+      (array (t := i32) work ws' ⋆ F) ml)
+    (fun (_, steps, ()) _ => n.toNat - steps.toNat)
+    (fun J hJ => by
+      c0_hsteps; exact hJ (_, 0#64, ()) m0 ⟨ws0, hws0L, Nat.zero_le _, hws0Pres, hm0⟩)
+    (fun J (cur, steps, ()) ml hi ih => ?_)
+  change BitVec 64 at cur steps
+  rcases hi with ⟨ws', hwl, hst, hpres, hml⟩
+  have hfit' : 10 * n.toNat + cap.toNat ≤ ws'.length := hwl ▸ hfit
+  have hwlt' : ws'.length < 2 ^ 60 := hwl ▸ hwlt
+  c0_hstraight
+  fjoin_tup (fun (_ : Tup Val []) m' => ∃ ws1 : List (BitVec 32), ws1.length = ws.length ∧
+    (∀ k < n.toNat, ws1.getD k 0#32 = ws.getD k 0#32) ∧
+    (array (t := i32) work ws1 ⋆ F) m')
+  · rintro _ m1 ⟨ws1, hwl1, hpres1, hm1⟩
+    have hfit1 : 10 * n.toNat + cap.toNat ≤ ws1.length := hwl1 ▸ hfit
+    have hwlt1 : ws1.length < 2 ^ 60 := hwl1 ▸ hwlt
+    have h5u1 : 5 * n.toNat + u.toNat < ws1.length := mul_add_lt_fit (c := 5) (by decide) hu hfit1
+    c0_hstraight
+    refine wp_store_array (t := i32) (i := 5 * n.toNat + u.toNat) i32_bytes_le_pow64
+      (addr_cn_add_mul4 work 5 n u (by decide) (Nat.lt_trans h5u1 hwlt1))
+      h5u1 hm1 fun m2 hm2 => ?_
+    dsimp only [Arg.val] at hm2
+    c0_hsteps
+    refine hQ _ m2 (by simp only [List.length_set, hwl1]) ?_ hm2
+    intro k hk
+    rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm]
+    exact hpres1 k hk
+  · intro ⟨J1, ⟨⟩⟩ hJ1
+    fbranch hcurLt _hcurGe
+    · fbranch hstLt _hstGe
+      · have h5cur : 5 * n.toNat + cur.toNat < ws'.length :=
+          mul_add_lt_fit (c := 5) (by decide) hcurLt hfit'
+        have h5u' : 5 * n.toNat + u.toNat < ws'.length :=
+          mul_add_lt_fit (c := 5) (by decide) hu hfit'
+        c0_hstraight
+        refine wp_load_array (t := i32) (i := 5 * n.toNat + cur.toNat) i32_bytes_le_pow64
+          (addr_cn_add_mul4 work 5 n cur (by decide) (Nat.lt_trans h5cur hwlt'))
+          h5cur hml ?_
+        fbranch _hnxtEq _hnxtNe
+        · c0_hstraight
+          refine wp_load_array (t := i32) (i := 5 * n.toNat + u.toNat) i32_bytes_le_pow64
+            (addr_cn_add_mul4 work 5 n u (by decide) (Nat.lt_trans h5u' hwlt'))
+            h5u' hml ?_
+          refine wp_store_array (t := i32) (i := 5 * n.toNat + cur.toNat) i32_bytes_le_pow64
+            (addr_cn_add_mul4 work 5 n cur (by decide) (Nat.lt_trans h5cur hwlt'))
+            h5cur hml fun m1 hm1 => ?_
+          dsimp only [Arg.val] at hm1
+          c0_hstraight
+          refine wp_store_array (t := i32) (i := 5 * n.toNat + u.toNat) i32_bytes_le_pow64
+            (addr_cn_add_mul4 work 5 n u (by decide) (Nat.lt_trans h5u' hwlt'))
+            (by rw [List.length_set]; exact h5u') hm1 fun m2 hm2 => ?_
+          dsimp only [Arg.val] at hm2
+          c0_hsteps
+          refine hQ _ m2 (by simp only [List.length_set, hwl]) ?_ hm2
+          intro k hk
+          rw [getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm,
+            getD0_set_ne _ _ _ _ (mul_add_ne_zero (d := 5) (by decide) hk).symm]
+          exact hpres k hk
+        · c0_hsteps
+          exact ih (_, steps + 1, ()) ml (bv64_step_sub_lt hstLt hn60)
+            ⟨ws', hwl, bv64_step_le hstLt hn60, hpres, hml⟩
+      · c0_hsteps; exact hJ1 () ml ⟨ws', hwl, hpres, hml⟩
+    · c0_hsteps; exact hJ1 () ml ⟨ws', hwl, hpres, hml⟩
 
 end LeanQbe.T.Examples.GrindCheckers.CC
