@@ -4,36 +4,13 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-meta import LeanQbe.T.CompileGuard
 meta import LeanQbe.T.Arm64.Isa
-meta import LeanQbe.T.Examples.Kissat.Src.Full
-meta import LeanQbe.T.Examples.Kissat.Src.InlPolicy
+meta import LeanQbeTest.T.Common.KissatFidelityGuard
 
-/-!
-# KissatFidelity (`418` fns) AAPCS64 Arm64 Fail-Closed Preflight Compile Guard
-
-Pure `IO` preflight verifying that `Src.Full.kissatModule` (`418` fns)
-under `Src.InlPolicy.kissatInlPolicy` passes acyclicity, legal signatures, `fnNameOk`,
-`stringsNodup`, `supportsSource`, `Spill.hints`, `Rega.lowerFn`, `checkAndBoundExt <= 2048`,
-and `progSmall` on AAPCS64 Arm64. Emits zero declarations and zero axioms; fails
-`lake build --wfail` via `IO.userError` on any regression.
--/
+/-! # KissatFidelity (`418` fns) AAPCS64 Arm64 Fail-Closed Preflight Compile Guard -/
 
 set_option autoImplicit false
 
-private meta def armGuardDirSize : LeanQbe.T.Arm64.armIsa.Directive → Nat
-  | .instr _ => 4
-  | .label _ => 0
-  | .byteArray arr => arr.size
-  | .word bytes _ => bytes
-
 #eval show IO Unit from
-  LeanQbe.T.CompileGuard.runModuleGuard
-    LeanQbe.T.Arm64.armIsa
-    LeanQbe.T.Arm64.armLegalTarget
-    armGuardDirSize
-    LeanQbe.T.Examples.Kissat.Src.Full.kissatModule
-    LeanQbe.T.Examples.Kissat.Src.InlPolicy.kissatInlPolicy
-    { label := "KissatFidelity-arm64"
-      maxBound := 2048
-      entryFn? := some "kissat_solve_bytes" }
+  LeanQbeTest.T.Common.KissatFidelityGuard.runKissatFidelityGuard
+    LeanQbe.T.Arm64.armIsa LeanQbe.T.Arm64.armLegalTarget rfl "KissatFidelity-arm64"

@@ -1,181 +1,75 @@
 module
 
-public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubNative
-public import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
-meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+import LeanQbe.T.Examples.FiatCrypto.NativeCommon
+meta import LeanQbe.T.Examples.FiatCrypto.NativeCommon
 import LeanQbe.T.Amd64.Native.Realize
 import LeanQbe.T.Amd64.AsmV2.ImageCheck
 import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
 import LeanQbe.T.Amd64.SemExt
 import LeanQbe.T.Amd64.DebugAsm
-import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainHints
 import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.FlatMatElab
 meta import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubNative
-meta import LeanQbe.T.Native.ExecConfig
-meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
-
-/-!
-# Closed x86-64 Realization & DOIT Audit for P-256 Add/Sub/Opp/Select (`NativeP256AddSub`)
-
-Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, private `Amd64` import boundary:
-1. `p256AddSubReal : Realization x64ByteSem p256AddSubUnit`: closed host-free x86-64 `byteSem`
-   realization for all 8 functions of `p256AddSubUnit.mod`.
-2. Kernel-checked `abiClean`, syntactic `x64ProgIsDoit`, and branchless straight-line
-   certification (`x64ProgNoCtl`) on the 4 core C-ABI kernels.
-3. Computable AT&T x86-64 `.s` emitter (`emitX64P256AddSubAsm`).
--/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256AddSub
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.P256
-open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
-open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck
-open LeanQbe.T.Amd64.Native
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit LeanQbe.T.Examples.FiatCrypto.NativeCommon
+open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.AsmV2.ImageCheck LeanQbe.T.Amd64.Native
 
-/-! ## 1. Opaque Host-Free x86-64 `byteSem` Handle -/
-
-public def x64ByteSem : NativeSem := byteSem
-
-public theorem x64ByteSem_arch : x64ByteSem.arch = .x86_64 := by
-  unfold x64ByteSem; rfl
-
-/-! ## 2. Materialized Flat Module, `linked_seg_cert!`, & `x64_native_image` -/
-
-meta section
-
-run_cmd do
-  LeanQbe.T.Examples.FlatMatElab.materializeFlatMod
-    `p256ASFlatMod `p256ASFlatFns
-    ``LeanQbe.T.Examples.FiatCrypto.P256.p256AddSubNativeMod
-    p256AddSubNativeMod
-
-end
-
-private theorem p256ASFlatMod_eq : p256ASFlatMod = p256AddSubUnit.mod :=
-  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module)) p256ASFlatMod_fns_eq
+fiat_arch_bytesem! x64ByteSem x64ByteSem_arch byteSem .x86_64
 
 open scoped LeanQbe.T in
-linked_seg_cert! p256ASFlatCert
-  x64Target x64Layout x64LegalTarget x64LabelClean p256ASFlatMod
+linked_seg_cert! p256ASCert x64Target x64Layout x64LegalTarget x64LabelClean p256AddSubUnit.mod
   (hints := live) (chunkSize := 1)
 
-private noncomputable def p256ASCert :=
-  p256ASFlatCert.castModule (mod₂ := p256AddSubUnit.mod) p256ASFlatMod_eq
-
 open LeanQbe.T.Amd64.AsmV2.ImageCheck in
-x64_native_image p256ASImg := p256ASCert.code
-  exports ["p256_add", "p256_sub", "p256_opp", "p256_selectznz",
-    "p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
+x64_native_image p256ASImg := p256ASCert.code exports ["p256_add", "p256_sub", "p256_opp",
+  "p256_selectznz", "p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
 
 private def isX64RetDir : x64Target.toIsa.Directive → Bool
-  | .instr (.regular _ _ .ret) => true
-  | _ => false
+  | .instr (.regular _ _ .ret) => true | _ => false
 
-private theorem p256AS_x64_abiClean_raw : abiClean p256ASCert.code = true := by
-  t_kernel_rfl
-
-private theorem p256AS_x64_doit_raw : x64ProgIsDoit p256ASCert.code = true := by
-  t_kernel_rfl
-
-private theorem p256AS_x64_core_fns_eq :
-    chunksFns (p256ASCert.chunks.take 4) = p256AddSubModule.fns :=
-  calc
-    chunksFns (p256ASCert.chunks.take 4) = (chunksFns p256ASCert.chunks).take 4 := rfl
-    _ = p256AddSubUnit.mod.fns.take 4 := congrArg (List.take 4) p256ASCert.fns_eq.symm
-    _ = p256AddSubModule.fns := rfl
-
-private theorem p256AS_x64_core_branchless_raw :
-    x64ProgNoCtl ((chunksCode (p256ASCert.chunks.take 4)).filter (fun d => !isX64RetDir d)) =
-      true := by
-  t_kernel_rfl
-
-private theorem p256AS_noBareRelLabel :
-    ∀ base : Int64, base.toUInt64.toNat + p256ASImg.text.size < 2 ^ 64 →
-      noBareRelLabelProg (p256ASImg.hostOf base).prog = true := by
-  intro base hfit
-  change noBareRelLabelProg (x64V2HostOfCheck p256ASImg.check base).prog = true
-  rw [(checkImage_loaded p256ASImg.check base hfit).1]
-  t_kernel_rfl
+fiat_doit_audit! p256AS_x64_abiClean_raw p256AS_x64_doit_raw p256AS_x64_core_fns_eq
+  p256AS_x64_core_branchless_raw p256ASX64AbiClean p256ASX64DoitSafe p256ASX64CoreBranchless
+  p256AS_x64_abiClean p256AS_x64_doit_syntactic p256AS_x64_core_branchless
+  p256ASCert p256AddSubUnit p256AddSubModule 4 abiClean x64ProgIsDoit x64ProgNoCtl isX64RetDir
 
 private noncomputable def p256ASRealRaw : Realization x64ByteSem p256AddSubUnit :=
-  realizeLinked p256AddSubUnit p256ASCert (by decide)
-    p256ASImg
-    ["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
-    (ImageOk.of_checkValidNat p256ASImg.valid)
-    p256ASImg.hostOf p256ASImg.loaded p256AS_x64_abiClean_raw p256AS_noBareRelLabel
-
-/-! ## 3. Public Arch-Free Realization, DOIT Witnesses, & Assembly Emitter -/
+  realizeLinked p256AddSubUnit p256ASCert (by decide) p256ASImg p256as_limbs_exports!
+    (ImageOk.of_checkValidNat p256ASImg.valid) p256ASImg.hostOf p256ASImg.loaded
+    p256AS_x64_abiClean_raw fun base hfit => by
+      change noBareRelLabelProg (x64V2HostOfCheck p256ASImg.check base).prog = true
+      rw [(checkImage_loaded p256ASImg.check base hfit).1]; t_kernel_rfl
 
 fiat_realization_defs! p256AddSubCodeImage p256AddSubReal_lift p256AddSubReal
   p256AddSubReal_exports p256AddSubReal_image
-  x64ByteSem p256AddSubUnit p256ASImg p256ASRealRaw
-  ["p256_add_limbs", "p256_sub_limbs", "p256_opp_limbs", "p256_selectznz_limbs"]
+  x64ByteSem p256AddSubUnit p256ASImg p256ASRealRaw p256as_limbs_exports!
 
-public noncomputable def p256ASX64AbiClean : Bool := abiClean p256ASCert.code
-public noncomputable def p256ASX64DoitSafe : Bool := x64ProgIsDoit p256ASCert.code
-public noncomputable def p256ASX64CoreBranchless : Bool :=
-  x64ProgNoCtl ((chunksCode (p256ASCert.chunks.take 4)).filter (fun d => !isX64RetDir d))
+fiat_p256as_suite! p256_add_x64_spec p256_sub_x64_spec p256_opp_x64_spec p256_selectznz_x64_spec
+  p256_add_x64_exists_returns p256_sub_x64_exists_returns p256_opp_x64_exists_returns
+  p256_selectznz_x64_exists_returns p256AddSubCodeImage x64ByteSem p256AddSubReal
+  p256AddSubReal_lift p256AddSubReal_exports p256AddSubReal_image p256ASBinAbi p256ASUnaryAbi
+  p256SelectznzAbi p256ASBinDom p256ASUnaryDom p256SelectznzDom p256ASBinDom_sized32
+  p256ASUnaryDom_sized32 p256SelectznzDom_sized p256AddPost p256SubPost p256OppPost
+  p256SelectznzPost p256Add_callSpec p256Sub_callSpec p256Opp_callSpec p256Selectznz_callSpec
+  p256AddProc p256SubProc p256OppProc p256SelectznzProc
 
-public theorem p256AS_x64_abiClean : p256ASX64AbiClean = true := p256AS_x64_abiClean_raw
-public theorem p256AS_x64_doit_syntactic : p256ASX64DoitSafe = true := p256AS_x64_doit_raw
-public theorem p256AS_x64_core_branchless : p256ASX64CoreBranchless = true :=
-  p256AS_x64_core_branchless_raw
+public def emitX64P256AddSubAsm : Except String String :=
+  emitLiveDebugAsm x64Target.toIsa x64LegalTarget p256AddSubModule.fns fun fs c hs =>
+    pure (emitX64DebugAsm fs c (some hs))
 
-fiat_proc_spec! p256_add_x64_spec p256AddSubCodeImage x64ByteSem p256ASBinDom
-  "p256_add_limbs" p256ASBinAbi p256AddPost p256AddSubReal_lift p256Add_callSpec
-fiat_proc_spec! p256_sub_x64_spec p256AddSubCodeImage x64ByteSem p256ASBinDom
-  "p256_sub_limbs" p256ASBinAbi p256SubPost p256AddSubReal_lift p256Sub_callSpec
-fiat_proc_spec! p256_opp_x64_spec p256AddSubCodeImage x64ByteSem p256ASUnaryDom
-  "p256_opp_limbs" p256ASUnaryAbi p256OppPost p256AddSubReal_lift p256Opp_callSpec
-fiat_proc_spec! p256_selectznz_x64_spec p256AddSubCodeImage x64ByteSem p256SelectznzDom
-  "p256_selectznz_limbs" p256SelectznzAbi p256SelectznzPost p256AddSubReal_lift
-  p256Selectznz_callSpec
-
-fiat_proc_exists_bin! p256_add_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
-  "p256_add_limbs" p256ASBinAbi p256AddProc p256AddPost p256AddSubReal p256AddSubReal_exports
-  p256AddSubReal_image p256ASBinDom_sized32
-fiat_proc_exists_bin! p256_sub_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
-  "p256_sub_limbs" p256ASBinAbi p256SubProc p256SubPost p256AddSubReal p256AddSubReal_exports
-  p256AddSubReal_image p256ASBinDom_sized32
-fiat_proc_exists_unary! p256_opp_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
-  "p256_opp_limbs" p256ASUnaryAbi p256OppProc p256OppPost p256AddSubReal p256AddSubReal_exports
-  p256AddSubReal_image p256ASUnaryDom_sized32
-fiat_proc_exists_tern! p256_selectznz_x64_exists_returns 32 p256AddSubCodeImage x64ByteSem
-  "p256_selectznz_limbs" p256SelectznzAbi p256SelectznzProc p256SelectznzPost p256AddSubReal
-  p256AddSubReal_exports p256AddSubReal_image p256SelectznzDom_sized
-
-public def emitX64P256AddSubAsm : Except String String := do
-  let hs := p256AddSubModule.fns.map (Fn.computeHints x64Target.toIsa x64LegalTarget)
-  let code ← compile x64Target.toIsa x64LegalTarget p256AddSubModule.fns hs
-  pure (emitX64DebugAsm p256AddSubModule.fns code (some hs))
-
-/-! ## 4. Strict `<= std3` Axiom Assertions -/
-
-#assert_std3 x64ByteSem
-#assert_std3 p256AS_x64_abiClean_raw
-#assert_std3 p256AS_x64_doit_raw
-#assert_std3 p256AS_x64_core_fns_eq
-#assert_std3 p256AS_x64_core_branchless_raw
-#assert_std3 p256AddSubReal
-#assert_std3 p256_add_x64_spec
-#assert_std3 p256_sub_x64_spec
-#assert_std3 p256_opp_x64_spec
-#assert_std3 p256_selectznz_x64_spec
-#assert_std3 p256_add_x64_exists_returns
-#assert_std3 p256_sub_x64_exists_returns
-#assert_std3 p256_opp_x64_exists_returns
-#assert_std3 p256_selectznz_x64_exists_returns
+fiat_assert_std3_suite! [x64ByteSem, p256AS_x64_abiClean_raw, p256AS_x64_doit_raw,
+  p256AS_x64_core_fns_eq, p256AS_x64_core_branchless_raw, p256AddSubReal,
+  p256_add_x64_spec, p256_sub_x64_spec, p256_opp_x64_spec, p256_selectznz_x64_spec,
+  p256_add_x64_exists_returns, p256_sub_x64_exists_returns, p256_opp_x64_exists_returns,
+  p256_selectznz_x64_exists_returns]
 
 end LeanQbe.T.Amd64.Examples.FiatCrypto.NativeP256AddSub
